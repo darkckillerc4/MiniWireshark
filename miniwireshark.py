@@ -56714,6 +56714,18 @@ _CAPS_KEEP = {"DNS", "IP", "IPV4", "IPV6", "TLS", "TCP", "UDP", "MAC", "VPN",
               "WARNING", "INFO"}
 
 
+def split_lead(text):
+    """(first sentence, the rest) of a state line for the Modern look,
+    which sets the first one in bold; ("", text) when it has no short
+    first sentence (or two lines)."""
+    if "\n" in text:
+        return "", text
+    m = re.match(r"(.{4,90}?[.!?])(\s+)(\S.*)$", text, re.S)
+    if not m:
+        return "", text
+    return m.group(1), m.group(3)
+
+
 def calm_caps(text):
     """V6 UX: Modern: a run of two or more words in capitals
     ("DEMO DATA — NOT LIVE TRAFFIC.", "KILL SWITCH ON —") is written in
@@ -57799,6 +57811,13 @@ class MiniWireshark:
         self.mode_power_lbl = tk.Label(self.mode_banner, text="",
                                        font=mw_font(9, "bold"))
         self.mode_lbl.bind("<Button-1>", lambda e: self.toggle_state_panel())
+        # V6 (Mode: Modern): the first sentence in bold on its own, as in
+        # the previews; the rest stays in mode_lbl. Legacy: not packed.
+        self.mode_lead = tk.Label(self.mode_banner, anchor="w",
+                                  justify="left", font=mw_font(10, "bold"),
+                                  cursor="hand2")
+        self.mode_lead.bind("<Button-1>",
+                            lambda e: self.toggle_state_panel())
         self.state_panel = None
         Tooltip(self.mode_lbl,
                 "This banner always tells the truth about whether "
@@ -58130,6 +58149,17 @@ class MiniWireshark:
         fn()
         return "break"
 
+    def _nav_arrow_fg(self, lbl, ok):
+        """Back / Forward: the text colour when they go somewhere, a dim
+        one when not. In the side list both come from its own colours
+        (nav_fg / nav_muted, 4.5:1 on its band): the window's border
+        colour vanished on the dark bands (Swiss, Root)."""
+        t = self.theme
+        sn = getattr(self, "sidenav", None)
+        if sn is not None and str(lbl).startswith(str(sn.frame)):
+            return nav_color(t, "nav_fg" if ok else "nav_muted")
+        return t["text_fg"] if ok else t["border"]
+
     def _sync_nav(self):
         r = getattr(self, "router", None)
         if r is None or not hasattr(self, "nav_back"):
@@ -58149,7 +58179,7 @@ class MiniWireshark:
                 lbl.configure(bg=nav_color(t, "nav_bg") if sn is not None
                               and str(lbl).startswith(str(sn.frame))
                               else t["window_bg"],
-                              fg=t["text_fg"] if ok else t["border"],
+                              fg=self._nav_arrow_fg(lbl, ok),
                               cursor="hand2" if ok else "arrow")
             if ok:
                 dest = r.stack[r.pos + step]
@@ -58667,8 +58697,15 @@ class MiniWireshark:
         power = translate_text(self.mode_pill_text())
         with contextlib.suppress(tk.TclError):
             self.mode_banner.configure(bg=bg)
-            self.mode_lbl.configure(bg=bg, fg=fg, text=text,
+            lead, rest = split_lead(text) if self._modern_on() \
+                else ("", text)
+            self.mode_lbl.configure(bg=bg, fg=fg, text=rest,
                                     cursor="hand2")
+            self.mode_lead.configure(bg=bg, fg=fg, text=lead)
+            if lead and not self.mode_lead.winfo_manager():
+                self.mode_lead.pack(side="left", before=self.mode_lbl)
+            elif not lead and self.mode_lead.winfo_manager():
+                self.mode_lead.pack_forget()
             set_command(self.mode_toggle_btn, cmd, text=btn_text)
             self.mode_power_lbl.configure(text=power, bg=bg, fg=fg)
             if power and not self.mode_power_lbl.winfo_manager():
@@ -116417,6 +116454,10 @@ def t_v6_calm_caps(ctx):
     assert calm_caps("Your DNS is fine") == "Your DNS is fine"
     assert calm_caps("CHECK DNS NOW") == "Check DNS now"
     assert calm_caps("[simulated]  ·  Nothing") == "[simulated]  ·  Nothing"
+    assert split_lead("Demo data — not live traffic. Everything shown.") == \
+        ("Demo data — not live traffic.", "Everything shown.")
+    assert split_lead("No sentence end here") == ("", "No sentence end here")
+    assert split_lead("A. b\nC") == ("", "A. b\nC")
 
 
 @gui_test_step("V6 UX: Modern header and state line: rules, the search "
@@ -116454,7 +116495,19 @@ def gt_v6_modern_chrome(app, ctx):
             text = str(app.mode_lbl.cget("text"))
             assert calm_caps(text) == text, text
             assert int(app.mode_banner.cget("highlightthickness")) == 1
+            # the first sentence in bold on its own, the rest beside it
+            if app.data_mode == "demo":
+                lead = str(app.mode_lead.cget("text"))
+                assert lead and app.mode_lead.winfo_ismapped(), lead
+                assert "bold" in str(tkfont.Font(
+                    font=app.mode_lead.cget("font")).actual("weight"))
+                assert lead not in text, (lead, text)
             sn = app.sidenav
+            # Back / Forward readable on the list's band, gone or not
+            for w in (sn.back, sn.fwd):
+                assert wcag_contrast(str(w.cget("fg")),
+                                     str(w.cget("bg"))) >= 3, \
+                    (style, w.cget("fg"), w.cget("bg"))
             lbl = sn.selected_label()
             if style == "Root":
                 assert str(app.hdr_title.cget("text")).startswith("root@")
@@ -116474,6 +116527,11 @@ def gt_v6_modern_chrome(app, ctx):
         assert not app.search_hint.winfo_ismapped()
         assert str(app.hdr_title.cget("text")) == tr("app_title")
         assert int(app.mode_banner.cget("highlightthickness")) == 0
+        assert not app.mode_lead.winfo_manager()
+        if app.data_mode == "demo":         # Legacy: the whole line, as 5.x
+            assert str(app.mode_lbl.cget("text")).startswith(
+                translate_text(DATA_MODE_TEXT["demo"])[:4]), \
+                app.mode_lbl.cget("text")
     finally:
         app.config.set("appearance.mode", keep[0])
         app.config.set("appearance.modern_style", keep[1])
