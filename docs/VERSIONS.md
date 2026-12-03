@@ -38,9 +38,9 @@ Releases that already exist are skipped, so the workflow can be run again safely
 
 The **Release** workflow ([`release.yml`](../.github/workflows/release.yml)) runs on every push to `main` that changes `miniwireshark.py` or `CHANGELOG.md`. It publishes `SCRIPT_VERSION` once that version is finished:
 
-1. `CHANGELOG.md` has a `## [x.y.z] — date` section for it. While the heading says `[Unreleased]`, nothing is published.
+1. `CHANGELOG.md` has a `## [x.y.z]` section for it. The release adds the date to the heading. While a section is headed `[Unreleased]`, nothing is published.
 2. No release `vx.y.z` exists yet.
 
 It then creates the tag and the release with `miniwireshark-x.y.z.py` and its `.sha256`, using `.github/release-notes/vx.y.z.md` as the notes when that file exists, or else the changelog section. Finally it commits the new row to this table, the README badge and version table, and `.github/archive-releases.json`. A version with a `-` in it (`5.3.0-rc.1`) becomes a pre-release and doesn't change *latest*.
 
-So releasing is: set `SCRIPT_VERSION`, turn `[Unreleased]` into `[x.y.z] — date` in the changelog, and merge. To check first, run **Actions → Release → Run workflow** with **dry run** ticked.
+So releasing is: set `SCRIPT_VERSION`, turn `[Unreleased]` into `[x.y.z]` in the changelog, and merge; the release adds the date. To check first, run **Actions → Release → Run workflow** with **dry run** ticked.

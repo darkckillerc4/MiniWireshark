@@ -233,7 +233,7 @@ The file's docstring lists every region in order (bootstrap, capture pipeline, p
 
 ## Roadmap
 
-**5.3.4** is in testing and not released yet; the latest release is 5.2.3. It is a medium release: every finding of the 5.2.3 security audit fixed in the code (four of the fixes still need a check on real hardware), a Ready? list, Story mode, Unusual activity, seven guided questions, call quality, notifications and a one-page check-up. See the [changelog](CHANGELOG.md).
+**5.3.4** is the latest release (2026-11-27). It is a medium release: every finding of the 5.2.3 security audit fixed in the code (four of the fixes still need a check on real hardware), a Ready? list, Story mode, Unusual activity, seven guided questions, call quality, notifications and a one-page check-up. See the [changelog](CHANGELOG.md).
 
 No later release is planned yet. Waiting for measurements on a real Windows PC: a lower Windows memory limit. The single `.py` file stays until 6.0, which is not opened.
 
