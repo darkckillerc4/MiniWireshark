@@ -8794,8 +8794,9 @@ MODERN_FIELDS = ("bg side surface raised line text muted faint accent "
 # downloaded the first time someone picks Modern, with their consent, and
 # used only if its SHA-256 matches the one below. The pack is data only.
 MODERN_STYLES = ('Sleek', 'Signal / Voltage', 'Atlas', 'Scope', 'Fiber', 'Blueprint', 'Studio', 'Swiss', 'Root')
-MODERN_PACK_URL = ("https://raw.githubusercontent.com/darkckillerc4/"
-                   "MiniWireshark/main/themes/modern-pack.json")
+# the same official repository the update check trusts, and no other
+MODERN_PACK_URL = ("https://raw.githubusercontent.com/" + OFFICIAL_UPDATE_REPO +
+                   "/main/themes/modern-pack.json")
 MODERN_PACK_SHA256 = "30cc2aeb03824b44d8648acd57c4d8add28a2f2479687f5b7af66d6a30be9f9d"
 MODERN_PACK_MAX = 64 * 1024
 MODERN_LINES = {}        # style -> (light line, dark line), from the pack
@@ -8873,6 +8874,26 @@ def modern_tokens(line):
     return th, extra
 
 
+def modern_nav(style, th, extra):
+    """The UX side list's colours for a style: a quiet column whose
+    selected row carries the style's accent."""
+    import colorsys
+    r, g, b = (c / 255 for c in _hex_rgb(th["accent"]))
+    chroma = colorsys.rgb_to_hls(r, g, b)[2] > .3 and max(r, g, b) - min(
+        r, g, b) > .25
+    nav = {"nav_bg": th["side_bg"], "nav_fg": th["info_fg"],
+           "nav_sel": extra["select"], "nav_sel_fg": th["text_fg"],
+           "nav_tick": th["accent"] if chroma else extra["link"],
+           "nav_muted": th["muted_fg"], "nav_rule": th["border"]}
+    if style in ("Root", "Studio"):         # the terminal and the console:
+        nav.update(nav_sel=th["accent"], nav_sel_fg=extra["on_accent"])
+    if style == "Swiss":                    # the black band
+        nav.update(nav_bg="#111111", nav_fg="#d4d4d4", nav_muted="#9a9a9a",
+                   nav_sel=th["accent"], nav_sel_fg="#111111",
+                   nav_tick=th["accent"], nav_rule="#111111")
+    return nav
+
+
 def _modern_unique(h, taken, canon):
     """`h`, or the nearest value no other canonical colour uses: the walk
     maps colour to colour through the canonical one, so a value may stand
@@ -8930,6 +8951,7 @@ def ensure_modern_palette(style, dark, cvd=""):
                 th[k] = table[canon]
                 break
     PALETTES[name] = table
+    th.update(modern_nav(style, th, extra))
     THEMES[name] = th
     MODERN_EXTRA[name] = extra
     return name
@@ -31630,11 +31652,16 @@ Dark ¦ Sombre ¦ Oscuro
 System ¦ Système ¦ Sistema
 Mode ¦ Mode ¦ Modo
 Legacy ¦ Classique ¦ Clásico
-Modern ¦ Moderne ¦ Moderno
 Modern style ¦ Style moderne ¦ Estilo moderno
 Atlas ¦ Atlas ¦ Atlas
 Blueprint ¦ Plan ¦ Plano
 Fiber ¦ Fibre ¦ Fibra
+Download now ¦ Téléchargement actuel ¦ Descarga actual
+Upload now ¦ Envoi actuel ¦ Subida actual
+Peak download ¦ Téléchargement maximal ¦ Descarga máxima
+Drawing ¦ Plan ¦ Plano
+of the peak ¦ du maximum ¦ del máximo
+Right now ¦ En ce moment ¦ Ahora mismo
 The Modern look is installed. ¦ L'aspect moderne est installé. ¦ El aspecto moderno está instalado.
 The Modern look could not be downloaded, so the classic look stays. Try again from Settings → Appearance. ¦ L'aspect moderne n'a pas pu être téléchargé, l'aspect classique reste. Réessayez depuis Réglages → Apparence. ¦ No se pudo descargar el aspecto moderno, así que se mantiene el aspecto clásico. Vuelva a intentarlo desde Ajustes → Apariencia.
 Downloading the Modern look… ¦ Téléchargement de l'aspect moderne… ¦ Descargando el aspecto moderno…
@@ -43304,6 +43331,204 @@ class Charts:
     # ---- V6 Modern: each style draws its traces its own way ---------------
     # Tk 9 renders SVG (anti-aliased, gradients, opacity) into an image;
     # Tk 8.6 and any failure fall back to the Legacy canvas lines.
+    @classmethod
+    def _svg_image(cls, c, x, y, w, h, body):
+        """Put an SVG drawing on the canvas (Tk 9) -> False if it can't."""
+        if not str(c.tk.call("info", "patchlevel")).startswith("9"):
+            return False
+        svg = ('<svg xmlns="http://www.w3.org/2000/svg" width="%d" '
+               'height="%d" viewBox="0 0 %d %d">%s</svg>'
+               % (w, h, w, h, body))
+        try:
+            img = tk.PhotoImage(master=c, data=svg, format="svg")
+        except tk.TclError:
+            return False
+        imgs = c.__dict__.setdefault("_mw_svg", [])
+        imgs.append(img)
+        del imgs[:-12]
+        c.create_image(x, y, anchor="nw", image=img)
+        return True
+
+    @classmethod
+    def modern_panel(cls, c, x, y, w, h, down, up, pps, t):
+        """The right half of the dashboard's chart row in a Modern style's
+        own form (the previews): rings, VU meters, poster figures, scope
+        readouts, a drawing's title block, a terminal meter. -> False for
+        styles that keep the packets chart."""
+        style = MODERN_STATE["style"]
+        kind = {"Sleek": "rings", "Signal / Voltage": "rings",
+                "Studio": "vu", "Swiss": "poster", "Scope": "readout",
+                "Blueprint": "titleblock", "Root": "terminal"}.get(style)
+        if not kind or w < 200 or h < 120:
+            return False
+        now = [(sum(v[-5:]) / len(v[-5:]) if v else 0)
+               for v in (down, up, pps)]
+        peak = [max(v) if v else 0 for v in (down, up, pps)]
+        frac = [min(1.0, n / p) if p else 0 for n, p in zip(now, peak)]
+        text = [human_rate(now[0]), human_rate(now[1]), f"{now[2]:.0f}/s"]
+        names = [translate_text(n) for n in ("Download", "Upload",
+                                             "Packets per second")]
+        big = default_font(22)
+        small = default_font(9)
+        fg, muted = t["text_fg"], t["muted_fg"]
+        title = translate_text("Right now")
+        c.create_text(x, y, anchor="nw", text=title, fill=fg,
+                      font=default_font(10, "bold"))
+        top = y + 26
+        if kind == "rings":
+            r = min((w - 40) / 6, (h - 70) / 2.4, 46)
+            cols = (t["chart_down"], t["chart_up"], t["chart_a"])
+            body = ""
+            for i in range(3):
+                cx = (i + .5) * w / 3
+                cy = r + 8
+                circ = 2 * math.pi * r
+                body += ('<circle cx="%.1f" cy="%.1f" r="%.1f" fill="none" '
+                         'stroke="%s" stroke-width="%.1f"/>'
+                         % (cx, cy, r, t["grid"], r * .28))
+                body += ('<circle cx="%.1f" cy="%.1f" r="%.1f" fill="none" '
+                         'stroke="%s" stroke-width="%.1f" '
+                         'stroke-linecap="round" stroke-dasharray="%.1f %.1f" '
+                         'transform="rotate(-90 %.1f %.1f)"/>'
+                         % (cx, cy, r, cols[i], r * .28,
+                            max(.01, frac[i]) * circ, circ, cx, cy))
+            if not cls._svg_image(c, x, top, int(w), int(2 * r + 16), body):
+                return False
+            for i in range(3):
+                cx = x + (i + .5) * w / 3
+                c.create_text(cx, top + 2 * r + 24, text=text[i], fill=fg,
+                              font=default_font(11, "bold"))
+                c.create_text(cx, top + 2 * r + 42, text=names[i] + "\n" +
+                              translate_text("of the peak"), fill=muted,
+                              font=small, justify="center", anchor="n")
+            return True
+        if kind == "vu":
+            vw = min((w - 90) / 2, (h - 40) * 1.6)
+            vh = vw * .62
+            for i in range(2):
+                a = -50 + 100 * frac[i]
+                body = ('<rect x="2" y="2" width="%.0f" height="%.0f" rx="10" '
+                        'fill="#efe6cf" stroke="#0c0c0c" stroke-width="4"/>'
+                        '<path d="M%.1f,%.1f A%.1f,%.1f 0 0 1 %.1f,%.1f" '
+                        'fill="none" stroke="#2b2b2b" stroke-width="1.5"/>'
+                        % (vw - 4, vh - 4, vw * .15, vh * .78, vw * .4,
+                           vw * .4, vw * .85, vh * .78))
+                body += ('<path d="M%.1f,%.1f A%.1f,%.1f 0 0 1 %.1f,%.1f" '
+                         'fill="none" stroke="#c0281d" stroke-width="5"/>'
+                         % (vw * .7, vh * .38, vw * .4, vw * .4, vw * .85,
+                            vh * .78))
+                px, py = vw / 2, vh * .9
+                body += ('<line x1="%.1f" y1="%.1f" x2="%.1f" y2="%.1f" '
+                         'stroke="#111" stroke-width="2.2" '
+                         'transform="rotate(%.1f %.1f %.1f)"/>'
+                         '<circle cx="%.1f" cy="%.1f" r="5" fill="#111"/>'
+                         % (px, py, px, py - vh * .62, a, px, py, px, py))
+                if not cls._svg_image(c, x + i * (vw + 12), top, int(vw),
+                                      int(vh), body):
+                    return False
+                c.create_text(x + i * (vw + 12) + 12, top + 10, anchor="nw",
+                              text=names[i].upper() if False else names[i],
+                              fill="#333333", font=small)
+                c.create_text(x + i * (vw + 12) + vw / 2, top + vh + 12,
+                              text=text[i], fill=fg,
+                              font=default_font(11, "bold"))
+            lx, lw = x + 2 * (vw + 12), 60
+            n = 12
+            body = '<rect x="0" y="0" width="%d" height="%d" rx="8" fill="#0c0c0c"/>' % (lw, int(vh))
+            for k in range(n):
+                on = k < round(frac[2] * n)
+                col = ("#ff3b30" if k >= n - 2 else "#ffcf66" if k >= n - 4
+                       else "#7fd07f") if on else "#222222"
+                hy = vh - 10 - (k + 1) * (vh - 20) / n
+                body += ('<rect x="10" y="%.1f" width="%d" height="%.1f" '
+                         'rx="2" fill="%s"/>' % (hy, lw - 20,
+                                                 (vh - 20) / n - 3, col))
+            cls._svg_image(c, lx, top, lw, int(vh), body)
+            c.create_text(lx + lw / 2, top + vh + 12, text=text[2], fill=muted,
+                          font=small)
+            return True
+        if kind == "poster":
+            fonts = (default_font(40, "bold"), default_font(20, "bold"))
+            c.create_text(x, top + 4, anchor="nw", text=text[0], fill=fg,
+                          font=fonts[0])
+            c.create_text(x, top + 64, anchor="nw", text=names[0], fill=muted,
+                          font=small)
+            for i in (1, 2):
+                xx = x + (i - 1) * w / 2
+                c.create_text(xx, top + 96, anchor="nw", text=text[i],
+                              fill=fg, font=fonts[1])
+                c.create_text(xx, top + 128, anchor="nw", text=names[i],
+                              fill=muted, font=small)
+            c.create_rectangle(x, top - 8, x + w, top - 4, fill=t["accent"],
+                               width=0)
+            return True
+        if kind == "readout":
+            body = ('<rect x="0" y="0" width="%d" height="%d" rx="12" '
+                    'fill="%s" stroke="%s" stroke-width="1"/>'
+                    % (int(w), int(h - 30), t["tab_bg"], t["border"]))
+            for i, cx in enumerate((w - 90, w - 40)):
+                body += ('<circle cx="%d" cy="%d" r="16" fill="%s" '
+                         'stroke="%s"/><line x1="%d" y1="%d" x2="%d" '
+                         'y2="%d" stroke="%s" stroke-width="2.5" '
+                         'stroke-linecap="round" transform="rotate(%d %d %d)"/>'
+                         % (cx, 34, t["grid"], t["border"], cx, 34, cx, 22,
+                            t["accent"], 40 - 100 * i, cx, 34))
+            if not cls._svg_image(c, x, top, int(w), int(h - 30), body):
+                return False
+            fig = default_font(16)
+            for i, lab in enumerate(("CH1", "CH2", "CH3")):
+                yy = top + 66 + i * 30
+                c.create_text(x + 16, yy, anchor="w", text=lab,
+                              fill=t["accent"], font=small)
+                c.create_text(x + 60, yy, anchor="w", text=text[i],
+                              fill=fg, font=fig)
+                c.create_text(x + w - 16, yy, anchor="e", text=names[i],
+                              fill=muted, font=small)
+            c.create_text(x + 16, top + 30, anchor="w", fill=muted,
+                          font=small, text=translate_text("Time window"))
+            return True
+        if kind == "titleblock":
+            rows = ((translate_text("Drawing"), translate_text("Dashboard")),
+                    (translate_text("Download now"), text[0]),
+                    (translate_text("Upload now"), text[1]),
+                    (translate_text("Peak download"), human_rate(peak[0])),
+                    (translate_text("Packets per second"), text[2]))
+            rh = 26
+            bx, by = x, top
+            c.create_rectangle(bx, by, bx + w, by + rh * len(rows), outline=fg,
+                               width=2)
+            for i, (k, v) in enumerate(rows):
+                yy = by + i * rh
+                if i:
+                    c.create_line(bx, yy, bx + w, yy, fill=fg)
+                c.create_line(bx + w * .45, yy, bx + w * .45, yy + rh, fill=fg)
+                c.create_text(bx + 8, yy + rh / 2, anchor="w", text=k,
+                              fill=muted, font=small)
+                c.create_text(bx + w * .45 + 8, yy + rh / 2, anchor="w",
+                              text=v, fill=fg, font=default_font(10, "bold"))
+            return True
+        if kind == "terminal":
+            mono = (MODERN_FONTS.get("Root", ("Cascadia Mono",))[0], 11)
+            bars = "\u2581\u2582\u2583\u2584\u2585\u2586\u2587\u2588"
+            n = max(8, int((w - 220) / 9))
+            for i, (vals, col) in enumerate(((down, t["chart_down"]),
+                                             (up, t["chart_up"]),
+                                             (pps, t["chart_e"]))):
+                tail = vals[-n:] if vals else []
+                m = max(tail) if tail and max(tail) > 0 else 1
+                spark = "".join(bars[min(7, int(v / m * 7.99))] for v in tail)
+                yy = top + 10 + i * 34
+                c.create_text(x, yy, anchor="w", text=names[i][:10].lower(),
+                              fill=muted, font=mono)
+                c.create_text(x + 110, yy, anchor="w", text=spark, fill=col,
+                              font=mono)
+                c.create_text(x + w, yy, anchor="e", text=text[i], fill=fg,
+                              font=mono)
+            c.create_text(x, top + 120, anchor="w", fill=muted, font=mono,
+                          text="$ tshark -q -z io,stat,1")
+            return True
+        return False
+
     @staticmethod
     def svg_path(pts):
         """A smooth path through the points that never overshoots them
@@ -44849,10 +45074,12 @@ class DashboardTab(BaseTab):
                      ("Upload", up, t["chart_up"])], t,
                     "Internet traffic", fmt=human_rate, xlabels=xl,
                     empty="No Internet traffic measured yet")
-        Charts.line(c, half + 8, 4, half - 20, top_h,
-                    [("Packets/sec", pps, t["chart_a"])], t,
-                    "Packets per second", fmt=lambda v: f"{v:.0f}",
-                    xlabels=xl, empty="No packets yet")
+        if not (MODERN_STATE["on"] and Charts.modern_panel(
+                c, half + 8, 4, half - 20, top_h, down, up, pps, t)):
+            Charts.line(c, half + 8, 4, half - 20, top_h,
+                        [("Packets/sec", pps, t["chart_a"])], t,
+                        "Packets per second", fmt=lambda v: f"{v:.0f}",
+                        xlabels=xl, empty="No packets yet")
         if not bars:
             self._click_items = {}
             return
@@ -62191,9 +62418,176 @@ proc ::mw_retheme {w map fgnew deffg} {
         with contextlib.suppress(Exception):
             self._apply_text_size(defer=False)     # table rows and headings
 
+    # how each Modern style draws its cards (the previews): round with a
+    # soft shadow, round with a glow, a rule on top, a drawing's border...
+    MODERN_CARDS = {"Sleek": ("round", 14), "Signal / Voltage": ("round", 16),
+                    "Atlas": ("marks", 10), "Scope": ("bevel", 8),
+                    "Fiber": ("round", 12), "Blueprint": ("drawing", 3),
+                    "Studio": ("round", 16), "Swiss": ("rule", 0),
+                    "Root": ("box", 0)}
+    ACRONYMS = {"dns": "DNS", "ip": "IP", "tls": "TLS", "tcp": "TCP",
+                "udp": "UDP", "http": "HTTP", "quic": "QUIC", "arp": "ARP",
+                "mac": "MAC", "vpn": "VPN", "lan": "LAN", "wi-fi": "Wi-Fi"}
+
+    @classmethod
+    def sentence_case(cls, text):
+        """"DNS HEALTH" -> "DNS health"; acronyms stay in capitals."""
+        words = text.lower().split(" ")
+        out = [cls.ACRONYMS.get(w, w) for w in words]
+        for i, w in enumerate(out):
+            if w and w not in cls.ACRONYMS.values():
+                out[i] = w[0].upper() + w[1:]
+                break
+        return " ".join(out)
+
+    def _modern_card_paint(self, card, pal):
+        t, x = THEMES.get(pal), MODERN_EXTRA.get(pal)
+        lbl = getattr(card, "_mw_card_bg", None)
+        if t is None or x is None or lbl is None:
+            return
+        try:
+            w, h = card.winfo_width(), card.winfo_height()
+        except tk.TclError:
+            return
+        if w < 8 or h < 8 or getattr(card, "_mw_card_sig", None) == \
+                (w, h, pal):
+            return
+        card._mw_card_sig = (w, h, pal)
+        kind, r = self.MODERN_CARDS.get(MODERN_STATE["style"], ("round", 12))
+        surf, line, dark = t["card_bg"], t["border"], pal.startswith("Dark")
+        surf = getattr(card, "_mw_surf", surf)       # the card's own colour
+        body = ""
+        if kind in ("round", "bevel"):
+            if not dark:                       # a soft shadow, light only
+                for k, o in ((3, .05), (2, .06), (1, .07)):
+                    body += ('<rect x="%d" y="%d" width="%d" height="%d" '
+                             'rx="%d" fill="#000" fill-opacity="%s"/>'
+                             % (k, k + 1, w - 2 * k, h - 2 * k - 1, r + k, o))
+            body += ('<rect x="3.5" y="2.5" width="%.1f" height="%.1f" rx="%d" '
+                     'fill="%s" stroke="%s" stroke-width="1"/>'
+                     % (w - 7, h - 7, r, surf, line))
+            if kind == "bevel":
+                body += ('<line x1="%d" x2="%d" y1="3.5" y2="3.5" stroke="#fff" '
+                         'stroke-opacity=".08"/>' % (r, w - r))
+        elif kind == "marks":
+            body += ('<rect x="5.5" y="5.5" width="%.1f" height="%.1f" rx="%d" '
+                     'fill="%s" stroke="%s"/>' % (w - 11, h - 11, r, surf, line))
+            a = t["accent"]
+            body += ('<path d="M1,9 V1 H9 M%d,%d H%d V%d" fill="none" '
+                     'stroke="%s" stroke-width="1.2" stroke-opacity=".7"/>'
+                     % (w - 9, h - 1, w - 1, h - 9, a))
+        elif kind == "drawing":
+            body += ('<rect x="1.5" y="1.5" width="%.1f" height="%.1f" '
+                     'rx="%d" fill="%s" stroke="%s"/><rect x="5.5" y="5.5" '
+                     'width="%.1f" height="%.1f" fill="none" stroke="%s" '
+                     'stroke-opacity=".35" stroke-dasharray="4 3"/>'
+                     % (w - 3, h - 3, r, surf, line, w - 11, h - 11,
+                        t["accent"]))
+        svg = ('<svg xmlns="http://www.w3.org/2000/svg" width="%d" '
+               'height="%d">%s</svg>' % (w, h, body))
+        try:
+            img = tk.PhotoImage(master=card, data=svg, format="svg")
+        except tk.TclError:
+            return
+        lbl.configure(image=img, bg=t["window_bg"])
+        lbl._mw_img = img
+
+    def _modern_cards(self, pal):
+        """Give the cards (the frames drawn with a 1-pixel border on the
+        card colour) the style's shape; undo it for Legacy."""
+        cards = self.__dict__.setdefault("_mw_cards", {})
+        x = MODERN_EXTRA.get(pal)
+        kind = self.MODERN_CARDS.get(MODERN_STATE["style"],
+                                     ("round", 12))[0] if x else None
+        for card, orig in list(cards.items()):     # back to the drawn border
+            try:
+                for name in ("_mw_card_bg", "_mw_card_rule"):
+                    w = getattr(card, name, None)
+                    if w is not None:
+                        w.destroy()
+                        setattr(card, name, None)
+                card.configure(**orig)
+                card._mw_card_sig = None
+            except tk.TclError:
+                pass
+        cards.clear()
+        if not x or kind == "box" or \
+                not str(self.root.tk.call("info", "patchlevel")).startswith("9"):
+            return
+        t = self.theme
+        stack = [self.root]
+        while stack:
+            w = stack.pop()
+            with contextlib.suppress(Exception):
+                stack.extend(w.winfo_children())
+            if w.winfo_class() != "Frame":
+                continue
+            try:
+                if int(str(w.cget("highlightthickness"))) < 1 or \
+                        str(w.cget("bg")).lower() != t["card_bg"]:
+                    continue
+            except (tk.TclError, ValueError):
+                continue
+            w._mw_surf = str(w.cget("bg"))
+            # place() measures from inside the padding and the border
+            try:
+                px, py = (int(str(w.cget(o))) + int(str(w.cget(
+                    "highlightthickness"))) for o in ("padx", "pady"))
+            except (tk.TclError, ValueError):
+                px = py = 0
+            cards[w] = {"bg": w.cget("bg"),
+                        "highlightbackground": w.cget("highlightbackground")}
+            if kind == "rule":                    # Swiss: a heavy top rule
+                w.configure(highlightbackground=t["card_bg"])
+                rule = tk.Frame(w, height=4, bg=t["text_fg"], bd=0)
+                rule.place(x=-px, y=-py, relwidth=1, width=2 * px)
+                w._mw_card_rule = rule
+                continue
+            # the border goes (its 1 pixel stays, for the focus ring)
+            w.configure(bg=t["window_bg"],
+                        highlightbackground=t["window_bg"])
+            lbl = tk.Label(w, bd=0, bg=t["window_bg"])
+            lbl.place(x=-px, y=-py, relwidth=1, relheight=1, width=2 * px,
+                      height=2 * py)
+            lbl.lower()
+            for seq in ("<Button-1>", "<Enter>", "<Leave>"):
+                lbl.bind(seq, lambda e, c=w, s=seq: c.event_generate(s))
+            w._mw_card_bg = lbl
+            w.bind("<Configure>", lambda e, c=w, p=pal: self.root.after_idle(
+                self._modern_card_paint, c, p), add="+")
+            self.root.after_idle(self._modern_card_paint, w, pal)
+
+    def _modern_labels(self, pal):
+        """Capitals labels become sentence case in Modern; back for Legacy."""
+        orig = self.__dict__.setdefault("_mw_caps", {})
+        for w, text in list(orig.items()):
+            with contextlib.suppress(tk.TclError):
+                w.configure(text=text)
+        orig.clear()
+        if pal not in MODERN_EXTRA:
+            return
+        stack = [self.root]
+        while stack:
+            w = stack.pop()
+            with contextlib.suppress(Exception):
+                stack.extend(w.winfo_children())
+            if w.winfo_class() != "Label":
+                continue
+            try:
+                text = str(w.cget("text"))
+            except tk.TclError:
+                continue
+            letters = [ch for ch in text if ch.isalpha()]
+            if len(letters) >= 4 and text.isupper() and \
+                    not str(w.cget("textvariable")):
+                orig[w] = text
+                w.configure(text=self.sentence_case(text))
+
     def _modern_sweep(self, pal):
         """Swap the literal colours above for theme keys (Modern), or put
         the originals back (Legacy, high contrast)."""
+        self._modern_labels(pal)
+        self._modern_cards(pal)
         orig = self.__dict__.setdefault("_modern_orig", {})
         t, x = self.theme, MODERN_EXTRA.get(pal)
         for (w, opt), val in list(orig.items()):
@@ -79419,8 +79813,10 @@ def run_self_tests(verbose=True, only=None):
             vals = list(table.values())
             assert len(vals) == len(set(vals)), f"{name} not one-to-one"
         keys = set(THEME_LIGHT)
+        nav = {"nav_bg", "nav_fg", "nav_sel", "nav_sel_fg", "nav_tick",
+               "nav_muted", "nav_rule"}
         for name, th in THEMES.items():
-            assert set(th) == keys, f"theme {name} missing tokens"
+            assert set(th) - nav == keys, f"theme {name} missing tokens"
             for k, v in th.items():
                 assert re.match(r"^#[0-9a-f]{6}$", v), f"{name}.{k}={v}"
         assert _CANON[LIGHT_TO_DARK_HEX["#ffffff"]] == "#ffffff"
@@ -96631,7 +97027,12 @@ def t_v6_modern_palettes(ctx):
             for cvd in ("", "deutan", "protan", "tritan"):
                 name = ensure_modern_palette(style, dark, cvd)
                 th, x, tbl = THEMES[name], MODERN_EXTRA[name], PALETTES[name]
-                assert set(th) == keys, (name, keys ^ set(th))
+                assert set(th) - set(modern_nav(style, th, x)) == keys, \
+                    (name, keys ^ set(th))
+                for fg, bg in (("nav_fg", "nav_bg"), ("nav_muted", "nav_bg"),
+                               ("nav_sel_fg", "nav_sel")):
+                    assert wcag_contrast(th[fg], th[bg]) >= 4.5, \
+                        (name, fg, th[fg], bg, th[bg])
                 own = {"warn_fg": "warn_bg", "danger_fg": "danger_bg",
                        "mode_active_fg": "mode_active_bg",
                        "mode_quiet_fg": "mode_quiet_bg",
