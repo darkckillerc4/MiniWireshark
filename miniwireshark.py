@@ -56149,7 +56149,7 @@ class SearchDrop:
         for group, items in groups:
             if n >= self.MAX_ROWS:
                 break
-            tk.Label(fr, text=translate_text(group).upper(), bg=t["card_bg"],
+            tk.Label(fr, text=group_caption(group), bg=t["card_bg"],
                      fg=t["muted_fg"], font=mw_font(7, "bold"), anchor="w",
                      padx=8).pack(fill="x", pady=(4, 0))
             for text, action in items:
@@ -56518,7 +56518,7 @@ class TabStrip:
         if lbl is None:
             _win, _side, _sel, _fg, _acc, _border = self._colors()
             lbl = tk.Label(self.frame,
-                           text=translate_text(TAB_GROUPS[gi][0]).upper(),
+                           text=group_caption(TAB_GROUPS[gi][0]),
                            font=mw_font(7, "bold"), padx=2, pady=0,
                            bg=self.app.theme["window_bg"],
                            fg=self.app.theme["muted_fg"])
@@ -56659,8 +56659,7 @@ class TabStrip:
                     if cap:
                         lbl = self._caption(gi)
                         lbl.configure(bg=t["window_bg"], fg=t["muted_fg"],
-                                      text=translate_text(
-                                          TAB_GROUPS[gi][0]).upper())
+                                      text=group_caption(TAB_GROUPS[gi][0]))
                         lbl.place(x=x, y=y + max(0, (
                             h - lbl.winfo_reqheight()) // 2))
                         used_caps.add(gi)
@@ -56700,6 +56699,13 @@ def nav_color(theme, key):
                 "nav_sel_fg": "text_fg"}
     return theme.get(key) or theme.get(fallback.get(key, ""), "") or \
         THEME_LIGHT.get(fallback.get(key, key), "#000000")
+
+
+def group_caption(name):
+    """A group name over its items: in capitals (Legacy), as written in
+    Mode: Modern (the previews have no all-capitals labels)."""
+    text = translate_text(name)
+    return text if MODERN_STATE.get("on") else text.upper()
 
 
 _CAPS_KEEP = {"DNS", "IP", "IPV4", "IPV6", "TLS", "TCP", "UDP", "MAC", "VPN",
