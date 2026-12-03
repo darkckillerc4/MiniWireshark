@@ -81,6 +81,7 @@ import bisect
 import contextlib
 import csv
 import base64
+import binascii
 import ctypes
 import dataclasses
 import errno
@@ -8797,13 +8798,14 @@ MODERN_STYLES = ('Sleek', 'Signal / Voltage', 'Atlas', 'Scope', 'Fiber', 'Bluepr
 # the same official repository the update check trusts, and no other
 MODERN_PACK_URL = ("https://raw.githubusercontent.com/" + OFFICIAL_UPDATE_REPO +
                    "/main/themes/modern-pack.json")
-MODERN_PACK_SHA256 = "6abe591209665718dc3dabc8241127f706cfea26d362375011f941d7429fe365"
-MODERN_PACK_MAX = 64 * 1024
+MODERN_PACK_SHA256 = "33d756e24218d00a46aa3fa9f315aa7eed31f28fd74e64e23efb8c4226f3d7f1"
+MODERN_PACK_MAX = 256 * 1024
 MODERN_LINES = {}        # style -> (light line, dark line), from the pack
 MODERN_FONTS = {}        # style -> (body font, title font)
 MODERN_PLOT = {}         # style -> how its charts are drawn
 MODERN_ICONS = {}        # name -> SVG drawing (24 x 24, stroke only)
 MODERN_EMOJI = {}        # an emoji used as an icon -> icon name
+MODERN_MASKS = {}        # (icon, size) -> alpha bytes, for Tk 8.6
 MODERN_STATE = {"on": False, "style": "Sleek", "pending": False}
 MODERN_EXTRA = {}        # palette -> on_accent, select, edge, raised, link
 # canonical (Legacy light) colour -> the theme key it plays in Modern
@@ -8891,7 +8893,7 @@ def modern_nav(style, th, extra):
         nav.update(nav_sel=th["accent"], nav_sel_fg=extra["on_accent"])
     if style == "Swiss":                    # the black band
         nav.update(nav_bg="#111111", nav_fg="#d4d4d4", nav_muted="#9a9a9a",
-                   nav_sel=th["accent"], nav_sel_fg="#111111",
+                   nav_sel="#2a2a2a", nav_sel_fg="#ffffff",
                    nav_tick=th["accent"], nav_rule="#111111")
     return nav
 
@@ -9010,8 +9012,15 @@ def load_modern_pack(path=None, sha=None):
                  if len(str(v)) < 2000 and _ICON_SAFE.match(str(v))}
         emo = {str(k)[:4]: str(v) for k, v in pack.get("emoji", {}).items()
                if str(v) in icons}
+        masks = {}
+        for k, by in pack.get("masks", {}).items():
+            for n, b64 in by.items():
+                n = int(n)
+                data = zlib.decompress(base64.b64decode(b64), bufsize=n * n)
+                if 8 <= n <= 48 and len(data) == n * n:
+                    masks[(str(k), n)] = data
     except (ValueError, KeyError, TypeError, AttributeError,
-            AssertionError) as e:
+            AssertionError, zlib.error, binascii.Error) as e:
         LOG.warning("Modern pack: not readable (%s), not used", e)
         return False
     MODERN_LINES.clear()
@@ -9024,6 +9033,8 @@ def load_modern_pack(path=None, sha=None):
     MODERN_ICONS.update(icons)
     MODERN_EMOJI.clear()
     MODERN_EMOJI.update(emo)
+    MODERN_MASKS.clear()
+    MODERN_MASKS.update(masks)
     return True
 
 
@@ -9037,6 +9048,26 @@ def install_modern_pack(progress=None, cancel=lambda: False):
     if not load_modern_pack(dest):
         raise RuntimeError_("download", "the Modern pack did not check out")
     return dest
+
+
+def modern_mask_photo(master, name, n, color, bg):
+    """A pack icon drawn from its pre-drawn mask: colour over the widget's
+    background, fully clear where the mask is (no SVG, works on Tk 8.6)."""
+    alpha = MODERN_MASKS[(name, n)]
+    img = tk.PhotoImage(master=master, width=n, height=n)
+    fg, back = _hex_rgb(color), _hex_rgb(bg)
+    rows = []
+    for y in range(n):
+        rows.append("{" + " ".join(
+            _rgb_hex(*(b + (f - b) * alpha[y * n + x] / 255
+                       for f, b in zip(fg, back)))
+            for x in range(n)) + "}")
+    img.put(" ".join(rows))
+    for y in range(n):
+        for x in range(n):
+            if alpha[y * n + x] < 8:
+                img.transparency_set(x, y, True)
+    return img
 
 
 def set_modern(mode, style):
@@ -9055,18 +9086,34 @@ def modern_font(title=False):
     fam = MODERN_FONTS.get(MODERN_STATE["style"],
                            ("Segoe UI Variable Text",
                             "Segoe UI Variable Display"))[1 if title else 0]
-    have = _MODERN_FAMILIES.get(fam)      # families() lists every font: once
-    if have is None:
-        try:
-            have = _MODERN_FAMILIES[fam] = fam in set(tkfont.families())
-        except (tk.TclError, RuntimeError):
-            have = False
-    if have:
-        return fam
+    mono = fam in _MODERN_MONO
+    for f in (fam,) + _MODERN_FALLBACK.get(fam, ()):
+        have = _MODERN_FAMILIES.get(f)    # families() lists every font: once
+        if have is None:
+            try:
+                have = _MODERN_FAMILIES[f] = f in set(tkfont.families())
+            except (tk.TclError, RuntimeError):
+                have = False
+        if have:
+            return f
+    if mono:                             # a terminal style stays monospaced
+        with contextlib.suppress(tk.TclError, RuntimeError):
+            return tkfont.nametofont("TkFixedFont").actual("family")
     return "Segoe UI" if IS_WINDOWS else "TkDefaultFont"
 
 
 _MODERN_FAMILIES = {}
+_MODERN_MONO = {"Cascadia Mono", "Cascadia Code", "Consolas"}
+_MODERN_FALLBACK = {
+    "Cascadia Mono": ("Cascadia Code", "Consolas", "DejaVu Sans Mono",
+                      "Liberation Mono", "Menlo", "Courier New"),
+    "Segoe UI Variable Text": ("Segoe UI", "Noto Sans", "DejaVu Sans",
+                               "Helvetica Neue"),
+    "Segoe UI Variable Display": ("Segoe UI", "Noto Sans", "DejaVu Sans",
+                                  "Helvetica Neue"),
+    "Segoe UI Black": ("Arial Black", "Segoe UI", "DejaVu Sans"),
+    "Bahnschrift": ("DIN Alternate", "Segoe UI", "DejaVu Sans Condensed",
+                    "DejaVu Sans")}
 
 
 
@@ -62606,6 +62653,8 @@ proc ::mw_retheme {w map fgnew deffg} {
             fg if hc else focus, "#7a808c" if dark else "#a0a4ab")
         if pal in MODERN_EXTRA:                        # V6 Modern
             self._restyle_ttk_modern(pal)
+        else:
+            self._modern_restore_layouts()
         self._restyle_check()
 
     # ---- V6: the Modern look ---------------------------------------------
@@ -62687,6 +62736,113 @@ proc ::mw_retheme {w map fgnew deffg} {
                   "TCombobox", "Treeview"):
             s.configure(w, focuscolor=t["focus"])
         self._check_colours = (surf, edge, acc, t["border"])
+        self._modern_button_shapes(pal)
+
+    # corner radius of buttons per style (0: square, as the style's cards)
+    MODERN_RADIUS = {"Sleek": 8, "Signal / Voltage": 10, "Atlas": 6,
+                     "Scope": 5, "Fiber": 8, "Blueprint": 2, "Studio": 10,
+                     "Swiss": 0, "Root": 0}
+
+    @staticmethod
+    def rounded_photo(master, n, r, fill, line, back, width=1):
+        """An n x n rounded box (edge `line`, inside `fill`) on `back`, drawn
+        with 4 x 4 samples per pixel: works on Tk 8.6 (no SVG needed)."""
+        def inside(px, py, inset):
+            x0, y0, x1, y1, rr = inset, inset, n - inset, n - inset, \
+                max(0.0, r - inset)
+            cx = min(max(px, x0 + rr), x1 - rr)
+            cy = min(max(py, y0 + rr), y1 - rr)
+            if not (x0 <= px <= x1 and y0 <= py <= y1):
+                return False
+            return (px - cx) ** 2 + (py - cy) ** 2 <= rr * rr + 1e-9
+        f, ln, b = _hex_rgb(fill), _hex_rgb(line), _hex_rgb(back)
+        img = tk.PhotoImage(master=master, width=n, height=n)
+        rows, clear = [], []
+        for y in range(n):
+            row = []
+            for x in range(n):
+                outer = inner = 0
+                for sy in range(4):
+                    for sx in range(4):
+                        px, py = x + (sx + .5) / 4, y + (sy + .5) / 4
+                        if inside(px, py, 0):
+                            outer += 1
+                            if inside(px, py, width):
+                                inner += 1
+                if outer == 0:
+                    clear.append((x, y))
+                a_out, a_in = outer / 16, inner / 16
+                col = [b[i] + (ln[i] - b[i]) * a_out for i in range(3)]
+                col = [col[i] + (f[i] - ln[i]) * a_in for i in range(3)]
+                row.append(_rgb_hex(*col))
+            rows.append("{" + " ".join(row) + "}")
+        img.put(" ".join(rows))
+        for x, y in clear:
+            img.transparency_set(x, y, True)
+        return img
+
+    def _modern_button_shapes(self, pal):
+        """Buttons, the main button and the Beginner / Advanced switch take
+        the style's corner shape: ttk image elements, redrawn per palette."""
+        s = ttk.Style()
+        saved = self.__dict__.setdefault("_mw_layouts", {})
+        for name in ("TButton", "Accent.TButton", "View.Toolbutton"):
+            saved.setdefault(name, s.layout(name))
+        r = self.MODERN_RADIUS.get(MODERN_STATE["style"], 8)
+        if pal not in MODERN_EXTRA or r <= 0:
+            self._modern_restore_layouts()
+            return
+        t, x = THEMES[pal], MODERN_EXTRA[pal]
+        n = 2 * r + 6
+        back = t["window_bg"]
+        sets = {
+            "btn": ((t["tab_bg"], x["edge"]), (x["raised"], x["edge"]),
+                    (t["window_bg"], t["border"])),
+            "acc": ((t["accent"], t["accent"]),
+                    (_modern_mix(t["accent"], t["tab_bg"], .15),) * 2,
+                    (x["raised"], t["border"])),
+            "seg": ((t["tab_bg"], x["edge"]), (x["raised"], x["raised"]),
+                    (t["side_bg"], t["side_bg"]))}
+        imgs = {k: [self.rounded_photo(self.root, n, r, f, ln, back)
+                    for f, ln in v] for k, v in sets.items()}
+        self._mw_btn_imgs = imgs              # keep them alive
+        k = self.__dict__.get("_mw_elem_n", 0) + 1
+        self._mw_elem_n = k
+        b = r + 2
+        s.element_create(f"Mw{k}btn.border", "image", imgs["btn"][0],
+                         ("disabled", imgs["btn"][2]),
+                         ("pressed", imgs["btn"][1]),
+                         ("active", imgs["btn"][1]),
+                         border=b, sticky="nsew")
+        s.element_create(f"Mw{k}acc.border", "image", imgs["acc"][0],
+                         ("disabled", imgs["acc"][2]),
+                         ("pressed", imgs["acc"][1]),
+                         ("active", imgs["acc"][1]),
+                         border=b, sticky="nsew")
+        s.element_create(f"Mw{k}seg.border", "image", imgs["seg"][2],
+                         ("selected", imgs["seg"][0]),
+                         ("active", imgs["seg"][1]),
+                         border=b, sticky="nsew")
+
+        def lay(elem, focus="Button.focus", pad="Button.padding",
+                label="Button.label"):
+            return [(elem, {"sticky": "nsew", "children": [
+                (focus, {"sticky": "nsew", "children": [
+                    (pad, {"sticky": "nsew", "children": [
+                        (label, {"sticky": "nsew"})]})]})]})]
+        s.layout("TButton", lay(f"Mw{k}btn.border"))
+        s.layout("Accent.TButton", lay(f"Mw{k}acc.border"))
+        s.layout("View.Toolbutton", lay(
+            f"Mw{k}seg.border", "Toolbutton.focus", "Toolbutton.padding",
+            "Toolbutton.label"))
+        for name in ("TButton", "Accent.TButton", "View.Toolbutton"):
+            s.configure(name, background=back)
+
+    def _modern_restore_layouts(self):
+        s = ttk.Style()
+        for name, lay in self.__dict__.get("_mw_layouts", {}).items():
+            with contextlib.suppress(tk.TclError):
+                s.layout(name, lay)
 
     def offer_modern_pack(self):
         """Modern was picked but its pack is not here: ask, then download it
@@ -62930,8 +63086,17 @@ proc ::mw_retheme {w map fgnew deffg} {
                 orig[w] = text
                 w.configure(text=self.sentence_case(text))
 
-    def _modern_icon(self, name, size, color):
+    def _modern_icon(self, name, size, color, bg="#ffffff"):
         cache = self.__dict__.setdefault("_mw_icon_cache", {})
+        if not str(self.root.tk.call("info", "patchlevel")).startswith("9"):
+            sizes = sorted({n for (k, n) in MODERN_MASKS if k == name})
+            if not sizes:
+                raise KeyError(name)
+            n = min(sizes, key=lambda v: abs(v - size))
+            key = (name, n, color, bg)
+            if key not in cache:          # Tk 8.6: no SVG, a coloured mask
+                cache[key] = modern_mask_photo(self.root, name, n, color, bg)
+            return cache[key]
         key = (name, size, color)
         if key not in cache:
             svg = ('<svg xmlns="http://www.w3.org/2000/svg" width="%d" '
@@ -62956,8 +63121,9 @@ proc ::mw_retheme {w map fgnew deffg} {
             with contextlib.suppress(tk.TclError):
                 w.configure(text=text, image=image, compound=compound)
         orig.clear()
-        if pal not in MODERN_EXTRA or not MODERN_ICONS or not str(
-                self.root.tk.call("info", "patchlevel")).startswith("9"):
+        tk9 = str(self.root.tk.call("info", "patchlevel")).startswith("9")
+        if pal not in MODERN_EXTRA or not MODERN_ICONS or \
+                (not tk9 and not MODERN_MASKS):
             return
         stack = [self.root]
         while stack:
@@ -62981,7 +63147,8 @@ proc ::mw_retheme {w map fgnew deffg} {
             try:
                 f = tkfont.Font(font=w.cget("font"))
                 size = max(12, int(f.metrics("linespace") * .9))
-                img = self._modern_icon(name, size, str(w.cget("fg")))
+                img = self._modern_icon(name, size, str(w.cget("fg")),
+                                        str(w.cget("bg")))
             except (tk.TclError, KeyError):
                 continue
             orig[w] = (text, "", str(w.cget("compound")) or "none")
@@ -97445,6 +97612,9 @@ def t_v6_modern_pack_checked(ctx):
         assert not _ICON_SAFE.match('<image href="http://x/y.png"/>')
         assert not _ICON_SAFE.match('<path d="M0 0" onload="x"/>')
         assert all(_ICON_SAFE.match(v) for v in MODERN_ICONS.values())
+        # every icon also has pre-drawn masks, for Tk 8.6
+        assert all(any(k == name for (k, _n) in MODERN_MASKS)
+                   for name in MODERN_ICONS), "icon without a mask"
         was = LEDGER.killed
         LEDGER.killed = True
         try:
