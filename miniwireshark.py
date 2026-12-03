@@ -61924,11 +61924,19 @@ class MiniWireshark:
         if sw is not None and sw.alive():
             sw.sync_key("mode.active_scanning", not cur)
 
+    def _modern_icons_again(self):
+        """V6: views shown later (Advanced) get their icons too."""
+        pal = palette_name(self.theme_name, self.high_contrast)
+        if pal in MODERN_EXTRA:
+            with contextlib.suppress(tk.TclError):
+                self._modern_icons(pal)
+
     def _on_ui_mode_change(self, _e=None):
         self.beginner_mode = (self.mode_ui_var.get() == "Beginner")
         self.config.set("appearance.beginner_mode", self.beginner_mode)
         self.config.save()
         self._apply_ui_mode()
+        self.root.after_idle(self._modern_icons_again)
         # an open Settings window shows it as saved, not as a change of
         # its own (crowd test 5.3.4 #14), and its OK can't undo it
         sw = getattr(self, "_settings_win", None)
@@ -62813,16 +62821,16 @@ proc ::mw_retheme {w map fgnew deffg} {
                          ("disabled", imgs["btn"][2]),
                          ("pressed", imgs["btn"][1]),
                          ("active", imgs["btn"][1]),
-                         border=b, sticky="nsew")
+                         border=b, padding=(4, 1), sticky="nsew")
         s.element_create(f"Mw{k}acc.border", "image", imgs["acc"][0],
                          ("disabled", imgs["acc"][2]),
                          ("pressed", imgs["acc"][1]),
                          ("active", imgs["acc"][1]),
-                         border=b, sticky="nsew")
+                         border=b, padding=(4, 1), sticky="nsew")
         s.element_create(f"Mw{k}seg.border", "image", imgs["seg"][2],
                          ("selected", imgs["seg"][0]),
                          ("active", imgs["seg"][1]),
-                         border=b, sticky="nsew")
+                         border=b, padding=(4, 1), sticky="nsew")
 
         def lay(elem, focus="Button.focus", pad="Button.padding",
                 label="Button.label"):
@@ -63125,6 +63133,14 @@ proc ::mw_retheme {w map fgnew deffg} {
         if pal not in MODERN_EXTRA or not MODERN_ICONS or \
                 (not tk9 and not MODERN_MASKS):
             return
+        by_name = {}                          # "Connections" -> its icon
+        for tid in self.nb.tabs():
+            with contextlib.suppress(tk.TclError):
+                text = str(self.nb.tab(tid, "text"))
+                first = text.split(" ", 1)[0].replace("\ufe0f", "")
+                if first in MODERN_EMOJI and " " in text:
+                    by_name[text.split(" ", 1)[1].strip()] = \
+                        MODERN_EMOJI[first]
         stack = [self.root]
         while stack:
             w = stack.pop()
@@ -63142,8 +63158,12 @@ proc ::mw_retheme {w map fgnew deffg} {
             first = text.split(" ", 1)[0].replace("\ufe0f", "")
             name = MODERN_EMOJI.get(first)
             if name is None:
-                continue
-            rest = text[len(text.split(" ", 1)[0]):].lstrip()
+                name = by_name.get(text.strip())
+                if name is None:
+                    continue
+                rest = text.strip()
+            else:
+                rest = text[len(text.split(" ", 1)[0]):].lstrip()
             try:
                 f = tkfont.Font(font=w.cget("font"))
                 size = max(12, int(f.metrics("linespace") * .9))
