@@ -1,0 +1,106 @@
+{
+ "fields": "bg side surface raised line text muted faint accent on_accent select link c1 c2 c3 c4 good warn danger warn_bg danger_bg good_bg info_bg",
+ "fonts": {
+  "Root": [
+   "Cascadia Mono",
+   "Cascadia Mono"
+  ],
+  "Scope": [
+   "Segoe UI Variable Text",
+   "Bahnschrift"
+  ],
+  "Swiss": [
+   "Segoe UI Variable Text",
+   "Segoe UI Black"
+  ]
+ },
+ "format": 1,
+ "name": "MiniWireshark Modern look",
+ "plot": {
+  "Atlas": {
+   "kind": "contour",
+   "width": 1.6
+  },
+  "Blueprint": {
+   "area": 0,
+   "kind": "line",
+   "peak": true,
+   "width": 1.6
+  },
+  "Fiber": {
+   "glow": true,
+   "kind": "strands",
+   "width": 1.8
+  },
+  "Root": {
+   "kind": "blocks"
+  },
+  "Scope": {
+   "area": 0,
+   "ghosts": 3,
+   "glow": true,
+   "graticule": true,
+   "kind": "line",
+   "width": 2
+  },
+  "Signal / Voltage": {
+   "area": 0.3,
+   "glow": true,
+   "kind": "line",
+   "width": 2.4
+  },
+  "Sleek": {
+   "area": 0.2,
+   "dot": true,
+   "kind": "line",
+   "width": 2.6
+  },
+  "Studio": {
+   "area": 0.1,
+   "dot": true,
+   "kind": "line",
+   "width": 2.2
+  },
+  "Swiss": {
+   "kind": "bars"
+  }
+ },
+ "styles": {
+  "Atlas": {
+   "dark": "#0a1618 #0d1c1f #102226 #17302f #23403f #e3f0ec #a9c3bd #86a39d #4fd1b5 #04201a #15403a #6fe0c6 #4fd1b5 #f2a65a #8fb4ff #d9a0e0 #7fdc9f #f0c25e #ff8a7a #2a2410 #321816 #10291d #12302f",
+   "light": "#ecf1ef #f8faf9 #fbfcfc #e4ebe8 #d3ddd9 #0f2420 #3c524d #566c67 #0d6b5f #ffffff #d2ebe4 #0d6b5f #0d6b5f #c05f1c #3a5db0 #8a559c #1b7743 #8f5d00 #b3261e #fbf1dc #f9e6e3 #e1f1e8 #e2eef0"
+  },
+  "Blueprint": {
+   "dark": "#123563 #0f2d55 #163d70 #1d4a85 #3a64a0 #f2f6ff #c9d7f2 #a9bde3 #ffffff #123563 #2b5b9c #bfe0ff #ffffff #ffb38a #9fe0d8 #d6c4ff #9fe6b0 #ffd98a #ffb0a8 #3d3a2c #4a2a3a #1f4a4a #1d4a85",
+   "light": "#eaf0fa #f6f9fe #fbfdff #e2eaf7 #c9d6ec #0b2148 #354a72 #52668c #1747c9 #ffffff #d6e2fb #1747c9 #1747c9 #d9480f #0b7a75 #7048e8 #2b7a3d #8f5f00 #c92a2a #fbf0d9 #fbe4e4 #e2f2e6 #dde7fa"
+  },
+  "Fiber": {
+   "dark": "#070b16 #0b1020 #0f1628 #18213a #22304f #e6eefc #a7b6d4 #8193b6 #4fd1ff #04121c #16365a #6fdcff #4fd1ff #ff6fae #a990ff #6fe3b0 #6fe3b0 #ffd166 #ff6b7d #2a2410 #2c1420 #0f2a22 #0f2140",
+   "light": "#f3f6fb #ffffff #ffffff #eaf0f8 #d9e2ef #0c1630 #3b4766 #5a6684 #0b6fb8 #ffffff #dcefff #0b6fb8 #0b8fd6 #d63384 #6b4fd0 #0f9a6e #117a45 #8a5900 #b8203a #fff3d6 #fde4ea #e2f5ec #e2f0fd"
+  },
+  "Root": {
+   "dark": "#0c0d10 #101216 #101216 #151820 #2a2f3a #d9dce3 #9198a6 #7a8191 #e5484d #120304 #232a38 #7cc7d9 #e5484d #e8b45c #7cc7d9 #8cc084 #8cc084 #e8b45c #ff8a8e #2a2210 #3a1416 #15241a #1a1d26",
+   "light": "#fdf6e3 #f5eedb #fdf6e3 #eee8d5 #d8cfb6 #073642 #4f5f63 #5f6f70 #b8241f #ffffff #e6dcc0 #1a6aa3 #b8241f #9a6a00 #1a6aa3 #4f7a00 #4b7300 #7d5800 #b8241f #f5e6c0 #f6dcd2 #e6ecc9 #eee8d5"
+  },
+  "Scope": {
+   "dark": "#0b0a08 #110f0c #15130f #1f1b15 #2d271e #f4ead9 #c9b99f #a39277 #ffb547 #1d1404 #3a2b11 #ffc56e #ffb547 #7fd2ff #ff8370 #b9e27c #b9e27c #ffd47e #ff8a76 #2b220f #2f1813 #1c2412 #2a2112",
+   "light": "#e4e2da #efede6 #f6f5f0 #e2dfd4 #cfcabb #1d1b16 #4a463b #625d50 #1f5c3a #ffffff #d5e4d2 #1f5c3a #1f6e44 #a8540d #2b5a9e #7a3f8a #1f6e44 #7f5600 #a52a1c #f3e8c8 #f2ddd6 #dbe9d6 #dde5dc"
+  },
+  "Signal / Voltage": {
+   "dark": "#000000 #121214 #0b0b0c #232327 #202024 #f5f5f2 #c3c3c0 #96968f #c9f65a #0c1200 #2f3a14 #9fcbff #c9f65a #b69cff #9fcbff #5ee08f #5ee08f #ffc24d #ff7a70 #2b2005 #351210 #10261a #0d1c2e",
+   "light": "#eef0f6 #ffffff #ffffff #e4e8fb #dde1ee #0e1230 #3a4061 #575e7c #2433d6 #ffffff #e0e6ff #2433d6 #2433d6 #ffb84d #6b4fd0 #11713f #11713f #855300 #b3261e #ffeecb #fde3e0 #e2f3e8 #e0e6ff"
+  },
+  "Sleek": {
+   "dark": "#0d0e10 #121316 #17181c #202126 #2a2c32 #ececef #aaadb6 #8a8d98 #ececef #121316 #1f2b44 #8db4ff #7ea8ff #f2a65a #c4a0ff #5fd3a6 #5fd3a6 #f0c25e #ff7a6b #2a2210 #311715 #11291f #18223a",
+   "light": "#f4f5f8 #ffffff #ffffff #f0f1f4 #e3e5ea #121318 #4b4f5c #6a6f7d #121318 #ffffff #e7eeff #2a5bd7 #2a5bd7 #e07b2e #7c5ce0 #12957a #167a3d #9a5a00 #c0281d #fff5e6 #fdecea #e8f6ee #eef3ff"
+  },
+  "Studio": {
+   "dark": "#101010 #141414 #1a1a1a #262626 #303030 #f2f2f2 #b8b8b8 #949494 #ff3b30 #1a0300 #353535 #ff9b93 #f2f2f2 #ff3b30 #8f8f8f #cfcfcf #7fd07f #ffcf66 #ff6b61 #2a2412 #2e1512 #16261a #202020",
+   "light": "#ece6da #f5f1e8 #fbf8f2 #e5ddcd #d2c8b4 #1c1a16 #4a443a #655d4f #c8231a #ffffff #efd9cf #a3241a #2a2723 #c8231a #6e675b #8a7a5c #2c6e2f #7c5400 #b0241a #f5e7c4 #f5dcd6 #dfe9d6 #ebe2d2"
+  },
+  "Swiss": {
+   "dark": "#0e0e0e #151515 #151515 #222222 #eeeeee #f4f4f4 #c8c8c8 #a3a3a3 #ff5a14 #0e0e0e #3a1c0e #ff8a4d #f4f4f4 #ff5a14 #8a8a8a #5aa2ff #7fd38f #ffcf66 #ff6b5e #2b230f #32150f #12261a #2a160c",
+   "light": "#f1f1ee #ffffff #ffffff #e9e9e6 #141414 #111111 #3a3a3a #595959 #ff4f00 #111111 #ffe1d2 #b33600 #111111 #ff4f00 #8a8a8a #0a6cff #1d7a3a #8a5600 #c41f14 #fff0d4 #fde2df #e2f2e6 #ffe9de"
+  }
+ }
+}

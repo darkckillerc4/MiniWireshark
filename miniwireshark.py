@@ -3341,6 +3341,7 @@ OUTBOUND_FEATURES = {
     "connector": "Connected helpers (Pi-hole, AdGuard Home)",
     "release": "Release tooling (developers only)",
     "packages": "Components and packages (downloads you approved)",
+    "themes": "Modern look (a download you approved)",
     # 5.3.4: a page of a service on this computer, opened in the browser
     # from Websites → Local services (it goes to 127.0.0.1 only, but the
     # page may load more, so it is recorded and the kill switch stops it)
@@ -8592,6 +8593,9 @@ def palette_name(theme, high_contrast, cvd=None):
     """Light/Dark, + " HC", + " deutan|protan|tritan" (colour-blind)."""
     theme = resolve_theme(theme)
     cvd = CVD_STATE["mode"] if cvd is None else cvd
+    if MODERN_STATE["on"] and not high_contrast:     # V6: high contrast wins
+        return ensure_modern_palette(MODERN_STATE["style"], theme == "Dark",
+                                     cvd)
     return f"{theme}{' HC' if high_contrast else ''}" + \
         (f" {cvd}" if cvd else "")
 
@@ -8774,6 +8778,259 @@ def set_colorblind_mode(label_or_code):
     CVD_STATE["mode"] = code if code in ("deutan", "protan",
                                          "tritan") else ""
     return CVD_STATE["mode"]
+
+
+# ---- V6: the Modern look (Settings → Appearance → Mode) -------------------
+# Mode "Legacy" is the look above, untouched. Mode "Modern" picks a style
+# family; the Theme setting (Light / Dark / System) picks that family's light
+# or dark palette. Each pair is designed on its own, not an inverted copy.
+# High contrast always uses the Legacy high-contrast palettes. A palette is
+# built the first time it is used (startup does not pay for 18 of them).
+MODERN_FIELDS = ("bg side surface raised line text muted faint accent "
+                 "on_accent select link c1 c2 c3 c4 good warn danger "
+                 "warn_bg danger_bg good_bg info_bg").split()
+# The colours, fonts and chart styles are not in this file: they are the
+# Modern pack in the project's GitHub repository (themes/modern-pack.json),
+# downloaded the first time someone picks Modern, with their consent, and
+# used only if its SHA-256 matches the one below. The pack is data only.
+MODERN_STYLES = ('Sleek', 'Signal / Voltage', 'Atlas', 'Scope', 'Fiber', 'Blueprint', 'Studio', 'Swiss', 'Root')
+MODERN_PACK_URL = ("https://raw.githubusercontent.com/darkckillerc4/"
+                   "MiniWireshark/main/themes/modern-pack.json")
+MODERN_PACK_SHA256 = "30cc2aeb03824b44d8648acd57c4d8add28a2f2479687f5b7af66d6a30be9f9d"
+MODERN_PACK_MAX = 64 * 1024
+MODERN_LINES = {}        # style -> (light line, dark line), from the pack
+MODERN_FONTS = {}        # style -> (body font, title font)
+MODERN_PLOT = {}         # style -> how its charts are drawn
+MODERN_STATE = {"on": False, "style": "Sleek", "pending": False}
+MODERN_EXTRA = {}        # palette -> on_accent, select, edge, raised, link
+# canonical (Legacy light) colour -> the theme key it plays in Modern
+_MODERN_ROLES = {
+    "#ffffff": "tab_bg", "#f4f5f7": "window_bg", "#fbfbfb": "text_bg",
+    "#f6f7fa": "card_bg", "#e6e8ec": "grid", "#e3e6eb": "side_bg",
+    "#fff5e0": "warn_bg", "#fff4e0": "warn_bg", "#f6ecff": "grid",
+    "#e8f0fe": "mode_quiet_bg", "#eef4fb": "mode_quiet_bg",
+    "#fbe9e7": "danger_bg", "#eafaf0": "mode_active_bg",
+    "#e6f4ea": "mode_active_bg", "#cfd6e0": "border", "#e0e2e8": "border",
+    "#8a5a00": "warn_fg", "#a05608": "conf_low", "#7a4a00": "warn_fg",
+    "#0b6b3a": "good_fg", "#1d6b2e": "good_fg", "#6a2ca0": "chart_a",
+    "#333333": "info_fg", "#222222": "text_fg", "#3a3a3a": "text_fg",
+    "#a01a08": "danger_fg", "#8a1a08": "danger_fg",
+    "#0b5394": "mode_quiet_fg", "#124e8c": "mode_quiet_fg",
+    "#1a3a6b": "mode_quiet_fg", "#666666": "muted_fg", "#888888": "muted_fg",
+    "#2b3a56": "text_fg", "#fffbe6": "tooltip_bg", "#fff2a8": "warn_bg"}
+
+
+def _modern_mix(a, b, t):
+    pa, pb = _hex_rgb(a), _hex_rgb(b)
+    return _rgb_hex(*(x + (y - x) * t for x, y in zip(pa, pb)))
+
+
+def _modern_readable(fg, bgs, need=4.5):
+    """`fg`, moved towards black or white until it reads on every bg."""
+    target = "#000000" if _hex_lum(bgs[0]) > 0.45 else "#ffffff"
+    for _ in range(20):
+        if min(wcag_contrast(fg, b) for b in bgs) >= need:
+            break
+        fg = _modern_mix(fg, target, 0.05)
+    return fg
+
+
+def modern_tokens(line):
+    """The 41 theme keys and the extras from one palette line."""
+    v = dict(zip(MODERN_FIELDS, line.split()))
+    s = (v["bg"], v["side"], v["surface"])
+    edge = v["line"]                 # buttons and fields: 3:1 at least
+    for i in range(1, 21):
+        if min(wcag_contrast(edge, v["bg"]),
+               wcag_contrast(edge, v["surface"])) >= 3.3:
+            break
+        edge = _modern_mix(v["line"], v["faint"], i / 20)
+    low = v["c2"] if min(wcag_contrast(v["c2"], b) for b in s) >= 4.5 \
+        else _modern_readable(v["warn"], s)
+    th = {"window_bg": v["bg"], "tab_bg": v["surface"],
+          "text_bg": v["surface"], "card_bg": v["surface"],
+          "side_bg": v["side"], "side_sel": v["raised"],
+          "border": v["line"], "line": v["line"], "grid": v["raised"],
+          "tooltip_bg": v["raised"], "text_fg": v["text"],
+          "tooltip_fg": v["text"], "info_fg": v["muted"],
+          "muted_fg": v["faint"], "axis": v["faint"],
+          "node_remote": v["faint"], "conf_none": v["faint"],
+          "warn_fg": v["warn"], "conf_med": v["warn"], "chart_d": v["warn"],
+          "warn_bg": v["warn_bg"], "danger_fg": v["danger"],
+          "chart_c": v["danger"], "danger_bg": v["danger_bg"],
+          "good_fg": v["good"], "mode_active_fg": v["good"],
+          "conf_high": v["good"], "chart_b": v["good"],
+          "node_site": v["good"], "mode_active_bg": v["good_bg"],
+          "mode_quiet_bg": v["info_bg"],
+          "mode_quiet_fg": _modern_readable(v["link"],
+                                            (v["info_bg"],) + s, 4.8),
+          "accent": v["accent"], "focus": v["link"], "line_hi": v["c1"],
+          "chart_down": v["c1"], "node_router": v["c1"],
+          "chart_up": v["c2"], "chart_a": v["c3"], "chart_e": v["c4"],
+          "conf_low": low}
+    extra = {"on_accent": v["on_accent"], "select": v["select"],
+             "edge": edge, "raised": v["raised"], "link": v["link"]}
+    return th, extra
+
+
+def _modern_unique(h, taken, canon):
+    """`h`, or the nearest value no other canonical colour uses: the walk
+    maps colour to colour through the canonical one, so a value may stand
+    for one canonical colour only (in any palette). Never wraps (255 + 1
+    turned white surfaces bright yellow)."""
+    base = _hex_rgb(h)
+    # away from the middle: dark colours darker, light ones lighter, so a
+    # nudge never lowers contrast (at the end of the scale: the other way)
+    sign = 1 if _hex_lum(h) > .5 else -1
+    k = 0
+    while taken.get(h, canon) != canon:    # all three channels: greys stay grey
+        k += 1
+        d = (k // 3 + (k % 3 > 2), k // 3 + (k % 3 > 1), k // 3 + (k % 3 > 0))
+        vals = [c + sign * x for c, x in zip(base, d)]
+        if not all(0 <= v <= 255 for v in vals):
+            vals = [c - sign * x for c, x in zip(base, d)]
+        h = _rgb_hex(*vals)
+    taken[h] = canon
+    return h
+
+
+def ensure_modern_palette(style, dark, cvd=""):
+    """Build (once) and register THEMES/PALETTES for a Modern palette.
+    -> its name, e.g. "Dark Sleek" or "Light Atlas deutan"."""
+    name = f"{'Dark' if dark else 'Light'} {style}" + (f" {cvd}" if cvd
+                                                         else "")
+    if name in THEMES:
+        return name
+    th, extra = modern_tokens(MODERN_LINES[style][1 if dark else 0])
+    if cvd:                          # the mode's safe good / warn / danger
+        good, warn, bad = CVD_TRIPLES[(cvd, dark)]
+        s = (th["window_bg"], th["tab_bg"], th["side_bg"])
+        good = _modern_readable(good, s + (th["mode_active_bg"],), 4.8)
+        warn = _modern_readable(warn, s + (th["warn_bg"],), 4.8)
+        bad = _modern_readable(bad, s + (th["danger_bg"],), 4.8)
+        for k in ("good_fg", "mode_active_fg", "conf_high", "chart_b",
+                  "node_site"):
+            th[k] = good
+        for k in ("warn_fg", "conf_med", "chart_d"):
+            th[k] = warn
+        th["danger_fg"] = th["chart_c"] = bad
+    taken = {c: c for c in LIGHT_TO_DARK_HEX}
+    taken.update(_CANON)
+    table = {}
+    for canon in LIGHT_TO_DARK_HEX:
+        role = _MODERN_ROLES.get(canon)
+        val = th[role] if role else (th["text_fg"] if _hex_lum(canon) < .5
+                                     else th["tab_bg"])
+        table[canon] = _modern_unique(val, taken, canon)
+        _CANON[table[canon]] = canon
+    # the tokens use the same (unique) values, so a later walk finds them
+    for k, val in list(th.items()):
+        for canon, role in _MODERN_ROLES.items():
+            if role == k:
+                th[k] = table[canon]
+                break
+    PALETTES[name] = table
+    THEMES[name] = th
+    MODERN_EXTRA[name] = extra
+    return name
+
+
+def on_accent_fg(app):
+    """Text drawn on the accent colour."""
+    pal = palette_name(app.theme_name, app.high_contrast)
+    if pal in MODERN_EXTRA:
+        return MODERN_EXTRA[pal]["on_accent"]
+    dark_hc = app.high_contrast and app.theme_name == "Dark"
+    return "#000000" if dark_hc else "#ffffff"
+
+
+_HEX_LINE = re.compile(r"^(#[0-9a-f]{6} ){22}#[0-9a-f]{6}$")
+
+
+def modern_pack_path():
+    return os.path.join(PATHS.cache, "themes", "modern-pack.json")
+
+
+def load_modern_pack(path=None, sha=None):
+    """Read and check the Modern pack -> True when it is in use. A pack
+    whose fingerprint differs from the one this version expects, or that
+    is not the shape expected, is ignored (Legacy stays)."""
+    path = path or modern_pack_path()
+    try:
+        if os.path.getsize(path) > MODERN_PACK_MAX:
+            return False
+        with open(path, "rb") as f:
+            raw = f.read()
+    except OSError:
+        return False
+    if hashlib.sha256(raw).hexdigest() != (sha or MODERN_PACK_SHA256):
+        LOG.warning("Modern pack: fingerprint does not match, not used")
+        return False
+    try:
+        pack = json.loads(raw.decode("utf-8"))
+        styles = {k: (v["light"].lower(), v["dark"].lower())
+                  for k, v in pack["styles"].items()}
+        assert pack.get("format") == 1 and set(styles) == set(MODERN_STYLES)
+        assert all(_HEX_LINE.match(x) for pair in styles.values()
+                   for x in pair)
+        fonts = {k: (str(v[0])[:40], str(v[1])[:40])
+                 for k, v in pack.get("fonts", {}).items()
+                 if k in styles}
+        plot = {k: dict(v) for k, v in pack.get("plot", {}).items()
+                if k in styles and isinstance(v, dict)}
+    except (ValueError, KeyError, TypeError, AttributeError,
+            AssertionError) as e:
+        LOG.warning("Modern pack: not readable (%s), not used", e)
+        return False
+    MODERN_LINES.clear()
+    MODERN_LINES.update(styles)
+    MODERN_FONTS.clear()
+    MODERN_FONTS.update(fonts)
+    MODERN_PLOT.clear()
+    MODERN_PLOT.update(plot)
+    return True
+
+
+def install_modern_pack(progress=None, cancel=lambda: False):
+    """Download the Modern pack from the project's GitHub page (behind the
+    outbound gate: recorded, stopped by the kill switch), check it, use
+    it. Raises RuntimeError_ / OutboundBlocked when it can't."""
+    dest = modern_pack_path()
+    fetch_to_file(MODERN_PACK_URL, dest, MODERN_PACK_SHA256, "themes",
+                  progress, cancel, max_bytes=MODERN_PACK_MAX, timeout=30)
+    if not load_modern_pack(dest):
+        raise RuntimeError_("download", "the Modern pack did not check out")
+    return dest
+
+
+def set_modern(mode, style):
+    """-> True when Modern is in use. Modern without its pack stays Legacy
+    and is marked pending (the window offers the download)."""
+    want = (mode == "Modern")
+    MODERN_STATE["style"] = style if style in MODERN_STYLES else "Sleek"
+    if want and not MODERN_LINES:
+        load_modern_pack()
+    MODERN_STATE["on"] = want and bool(MODERN_LINES)
+    MODERN_STATE["pending"] = want and not MODERN_STATE["on"]
+    return MODERN_STATE["on"]
+
+
+def modern_font(title=False):
+    fam = MODERN_FONTS.get(MODERN_STATE["style"],
+                           ("Segoe UI Variable Text",
+                            "Segoe UI Variable Display"))[1 if title else 0]
+    have = _MODERN_FAMILIES.get(fam)      # families() lists every font: once
+    if have is None:
+        try:
+            have = _MODERN_FAMILIES[fam] = fam in set(tkfont.families())
+        except (tk.TclError, RuntimeError):
+            have = False
+    if have:
+        return fam
+    return "Segoe UI" if IS_WINDOWS else "TkDefaultFont"
+
+
+_MODERN_FAMILIES = {}
 
 
 
@@ -28036,7 +28293,8 @@ def _default_config():
                     "welcome_version": "", "tours_done": [],
                     "tips": True, "story_seen": 0.0},
         "accessibility": {"colorblind": "Off", "ui_scale": "Automatic"},
-        "appearance": {"theme": "Light", "beginner_mode": True,
+        "appearance": {"theme": "Light", "mode": "Legacy",
+                       "modern_style": "Sleek", "beginner_mode": True,
                        "high_contrast": False, "text_size": "Normal",
                        "inspector": None, "tables": {}, "window": "",
                        "explain_inline": False, "folds": {},
@@ -31370,6 +31628,27 @@ Theme ¦ Thème ¦ Tema
 Light ¦ Clair ¦ Claro
 Dark ¦ Sombre ¦ Oscuro
 System ¦ Système ¦ Sistema
+Mode ¦ Mode ¦ Modo
+Legacy ¦ Classique ¦ Clásico
+Modern ¦ Moderne ¦ Moderno
+Modern style ¦ Style moderne ¦ Estilo moderno
+Atlas ¦ Atlas ¦ Atlas
+Blueprint ¦ Plan ¦ Plano
+Fiber ¦ Fibre ¦ Fibra
+The Modern look is installed. ¦ L'aspect moderne est installé. ¦ El aspecto moderno está instalado.
+The Modern look could not be downloaded, so the classic look stays. Try again from Settings → Appearance. ¦ L'aspect moderne n'a pas pu être téléchargé, l'aspect classique reste. Réessayez depuis Réglages → Apparence. ¦ No se pudo descargar el aspecto moderno, así que se mantiene el aspecto clásico. Vuelva a intentarlo desde Ajustes → Apariencia.
+Downloading the Modern look… ¦ Téléchargement de l'aspect moderne… ¦ Descargando el aspecto moderno…
+The Modern look is a small download (about 5 KB of colours and settings, no programs) from the official MiniWireshark page on GitHub. It is checked against a fingerprint built into MiniWireshark before it is used.⏎⏎Download it now? ¦ L'aspect moderne est un petit téléchargement (environ 5 Ko de couleurs et de réglages, aucun programme) depuis la page officielle de MiniWireshark sur GitHub. Il est vérifié avec une empreinte intégrée à MiniWireshark avant d'être utilisé.⏎⏎Le télécharger maintenant ? ¦ El aspecto moderno es una descarga pequeña (unos 5 KB de colores y ajustes, ningún programa) desde la página oficial de MiniWireshark en GitHub. Se comprueba con una huella incluida en MiniWireshark antes de usarlo.⏎⏎¿Descargarlo ahora?
+Modern look ¦ Aspect moderne ¦ Aspecto moderno
+Modern look (a download you approved) ¦ Aspect moderne (un téléchargement que vous avez accepté) ¦ Aspecto moderno (una descarga que usted aceptó)
+Root ¦ Root ¦ Root
+Scope ¦ Oscilloscope ¦ Osciloscopio
+Signal / Voltage ¦ Signal / Voltage ¦ Señal / Voltaje
+Sleek ¦ Épuré ¦ Pulido
+Studio ¦ Studio ¦ Estudio
+Swiss ¦ Suisse ¦ Suizo
+Legacy is the classic look. Modern is a new look in one of several styles; Theme picks its light or dark version. High contrast always uses the classic colours. ¦ Classique est l'aspect habituel. Moderne est un nouvel aspect, en plusieurs styles ; Thème choisit sa version claire ou sombre. Le contraste élevé utilise toujours les couleurs classiques. ¦ Clásico es el aspecto de siempre. Moderno es un aspecto nuevo con varios estilos; Tema elige su versión clara u oscura. El alto contraste usa siempre los colores clásicos.
+Used when Mode is Modern. Every style has its own light and dark design. ¦ Utilisé quand le mode est Moderne. Chaque style a son propre design clair et sombre. ¦ Se usa cuando el modo es Moderno. Cada estilo tiene su propio diseño claro y oscuro.
 Applies to every window, table, chart and dialog. ¦ S'applique à chaque fenêtre, tableau, graphique et boîte de dialogue. ¦ Se aplica a cada ventana, tabla, gráfico y cuadro de diálogo.
 Layout ¦ Disposition ¦ Diseño
 Beginner view ¦ Vue débutant ¦ Vista para principiantes
@@ -38776,6 +39055,16 @@ SETTINGS_PAGES = [
               "help": "Applies to every window, table, chart and dialog. "
                       "System follows your computer's light or dark "
                       "setting (read when MiniWireshark starts)."},
+             {"key": "appearance.mode", "type": "choice",
+              "choices": ["Legacy", "Modern"], "label": "Mode",
+              "help": "Legacy is the classic look. Modern is a new look "
+                      "in one of several styles; Theme picks its light or "
+                      "dark version. High contrast always uses the "
+                      "classic colours."},
+             {"key": "appearance.modern_style", "type": "choice",
+              "choices": list(MODERN_STYLES), "label": "Modern style",
+              "help": "Used when Mode is Modern. Every style has its own "
+                      "light and dark design."},
          ]},
          {"title": "Layout", "controls": [
              {"key": "appearance.ux", "type": "choice",
@@ -40767,6 +41056,8 @@ class SettingsWindow:
                 self._show_error(k)
             return False
         before = (self.cfg.get("appearance.theme"),
+                  self.cfg.get("appearance.mode"),
+                  self.cfg.get("appearance.modern_style"),
                   self.cfg.get("appearance.high_contrast"),
                   self.cfg.get("appearance.text_size"))
         for key in self.controls:
@@ -40780,6 +41071,8 @@ class SettingsWindow:
         self.baseline = self._snapshot()
         self.saved_once = True
         after = (self.cfg.get("appearance.theme"),
+                 self.cfg.get("appearance.mode"),
+                 self.cfg.get("appearance.modern_style"),
                  self.cfg.get("appearance.high_contrast"),
                  self.cfg.get("appearance.text_size"))
         if before != after:
@@ -42242,6 +42535,12 @@ def default_font(size, *style):
 
 
 def _mw_family():
+    if MODERN_STATE["on"]:                          # V6 Modern
+        return modern_font()
+    return _mw_family_legacy()
+
+
+def _mw_family_legacy():
     """The family mw_font builds on. In a font tuple Tk reads
     "TkDefaultFont" as a family name, not the named font. On X11 with
     Xft, fontconfig maps that unknown name to the default sans, which is
@@ -42310,8 +42609,7 @@ def themed_menu(app):
     return recycle_popup(tk.Menu(
         app.root, tearoff=0, bg=t["tab_bg"], fg=t["text_fg"],
         activebackground=t["accent"],
-        activeforeground="#000000" if app.high_contrast and
-        app.theme_name == "Dark" else "#ffffff"))
+        activeforeground=on_accent_fg(app)))
 
 
 def popup_menu(app, event, items):
@@ -42987,6 +43285,9 @@ class Charts:
         if vmax <= 0:
             c.create_text(left + pw / 2, top + ph / 2, text=empty,
                           fill=t["muted_fg"], font=default_font(9))
+        if vmax > 0 and MODERN_STATE["on"] and cls.modern_plot(
+                c, left, top, pw, ph, nm, series, t):        # V6 Modern
+            return left, pw
         for i, (label, vals, color) in enumerate(series):
             if not vals:
                 continue
@@ -42999,6 +43300,136 @@ class Charts:
                 c.create_line(*pts, fill=color, width=2,
                               dash=cls.DASHES[i % len(cls.DASHES)])
         return left, pw
+
+    # ---- V6 Modern: each style draws its traces its own way ---------------
+    # Tk 9 renders SVG (anti-aliased, gradients, opacity) into an image;
+    # Tk 8.6 and any failure fall back to the Legacy canvas lines.
+    @staticmethod
+    def svg_path(pts):
+        """A smooth path through the points that never overshoots them
+        (control points share the neighbours' heights)."""
+        d = "M%.1f,%.1f" % pts[0]
+        for (ax, ay), (bx, by) in zip(pts, pts[1:]):
+            m = (ax + bx) / 2
+            d += " C%.1f,%.1f %.1f,%.1f %.1f,%.1f" % (m, ay, m, by, bx, by)
+        return d
+
+    @classmethod
+    def modern_plot(cls, c, left, top, pw, ph, nm, series, t):
+        """Draw the series in the Modern style -> True when drawn."""
+        pal = next((n for n, th in THEMES.items() if th is t), None)
+        if pal not in MODERN_EXTRA or not str(c.tk.call(
+                "info", "patchlevel")).startswith("9"):
+            return False
+        spec = dict(MODERN_PLOT.get(MODERN_STATE["style"], {}))
+        dark = pal.startswith("Dark")
+        if not dark:
+            spec.pop("glow", None)              # light: depth, not light
+            spec["area"] = spec.get("area", 0) * 1.3
+        w, h = max(8, int(pw)), max(8, int(ph))
+        out = []
+        if spec.get("graticule"):
+            for i in range(1, 10):
+                out.append('<line x1="%d" x2="%d" y1="0" y2="%d" stroke="%s" '
+                           'stroke-width="%s"/>' % (w * i // 10, w * i // 10, h,
+                                                    t["grid"], 1.2 if i == 5
+                                                    else .6))
+        for i, (_label, vals, color) in enumerate(series):
+            if len(vals) < 2:
+                continue
+            n = len(vals)
+            pts = [(w * j / (n - 1), h - h * min(v, nm) / nm)
+                   for j, v in enumerate(vals)]
+            kind = spec.get("kind", "line")
+            dash = ' stroke-dasharray="6 4"' if i else ""
+            if kind == "bars":
+                bw = w / n
+                for j, (x, y) in enumerate(pts):
+                    out.append('<rect x="%.1f" y="%.1f" width="%.1f" '
+                               'height="%.1f" fill="%s" fill-opacity="%s"/>'
+                               % (x - bw * .5 + 1 + i * bw * .25, y,
+                                  max(1, bw * (.7 if not i else .3)), h - y,
+                                  t["accent"] if j == n - 1 and not i
+                                  else color, 1 if not i else .8))
+                continue
+            if kind == "blocks":
+                bw = w / n
+                for j, (x, y) in enumerate(pts):
+                    lv = round((h - y) / h * 8) / 8 * h
+                    out.append('<rect x="%.1f" y="%.1f" width="%.1f" '
+                               'height="%.1f" fill="%s" fill-opacity="%s"/>'
+                               % (j * bw + 1, h - lv, max(1, bw - 2), lv,
+                                  color, .9 if not i else .55))
+                continue
+            d = cls.svg_path(pts)
+            if kind == "contour" and not i:
+                for b in range(5, 0, -1):
+                    k = b / 6
+                    sub = [(x, h - (h - y) * k) for x, y in pts]
+                    sd = cls.svg_path(sub)
+                    out.append('<path d="%s L%d,%d L0,%d Z" fill="%s" '
+                               'fill-opacity="%.2f" stroke="%s" '
+                               'stroke-opacity="%.2f"/>'
+                               % (sd, w, h, h, color, .05 + (5 - b) * .03,
+                                  color, .2 + (5 - b) * .1))
+            area = spec.get("area", 0)
+            if area and not i:
+                gid = "g%d" % id(c)
+                out.append('<defs><linearGradient id="%s" x1="0" y1="0" '
+                           'x2="0" y2="1"><stop offset="0" stop-color="%s" '
+                           'stop-opacity="%.2f"/><stop offset="1" '
+                           'stop-color="%s" stop-opacity="0"/>'
+                           '</linearGradient></defs>' % (gid, color,
+                                                          min(.6, area), color))
+                out.append('<path d="%s L%d,%d L0,%d Z" fill="url(#%s)"/>'
+                           % (d, w, h, h, gid))
+            if spec.get("ghosts") and not i:
+                for g in range(spec["ghosts"], 0, -1):
+                    gp = [(x - g * 6, y) for x, y in pts]
+                    out.append('<path d="%s" fill="none" stroke="%s" '
+                               'stroke-opacity="%.2f" stroke-width="1.4"/>'
+                               % (cls.svg_path(gp), color, .1 * (4 - g)))
+            if kind == "strands":
+                for s in (-2, -1, 1, 2):
+                    sp = [(x, y + s * 1.6) for x, y in pts]
+                    out.append('<path d="%s" fill="none" stroke="%s" '
+                               'stroke-opacity=".3" stroke-width=".8"/>'
+                               % (cls.svg_path(sp), color))
+            if spec.get("glow"):
+                for gw, go in ((9, .08), (5, .16)):
+                    out.append('<path d="%s" fill="none" stroke="%s" '
+                               'stroke-opacity="%s" stroke-width="%d" '
+                               'stroke-linecap="round"%s/>'
+                               % (d, color, go, gw, dash))
+            out.append('<path d="%s" fill="none" stroke="%s" '
+                       'stroke-width="%s" stroke-linecap="round" '
+                       'stroke-linejoin="round"%s/>'
+                       % (d, color, spec.get("width", 2) if not i else 1.6,
+                          dash))
+            if spec.get("dot") and not i:
+                x, y = pts[-1]
+                out.append('<circle cx="%.1f" cy="%.1f" r="4.5" fill="%s" '
+                           'stroke="%s" stroke-width="2.5"/>'
+                           % (x, y, t["tab_bg"], color))
+            if spec.get("peak") and not i:
+                j = max(range(n), key=lambda k: vals[k])
+                x, y = pts[j]
+                out.append('<line x1="%.1f" x2="%.1f" y1="%.1f" y2="%d" '
+                           'stroke="%s" stroke-dasharray="3 3"/>'
+                           % (x, x, y, h, t["chart_up"]))
+        if not out:
+            return False
+        svg = ('<svg xmlns="http://www.w3.org/2000/svg" width="%d" height="%d" '
+               'viewBox="0 0 %d %d">%s</svg>' % (w, h, w, h, "".join(out)))
+        try:
+            img = tk.PhotoImage(master=c, data=svg, format="svg")
+        except tk.TclError:
+            return False
+        imgs = c.__dict__.setdefault("_mw_svg", [])
+        imgs.append(img)
+        del imgs[:-6]                       # the canvas keeps the last few
+        c.create_image(left, top, anchor="nw", image=img)
+        return True
 
     # 5.1.2: each chart keeps the numbers it drew; right-click copies them
     # as text or CSV (also for screen-reader users)
@@ -51831,9 +52262,7 @@ class PacketsTab(BaseTab):
             sel = n == name
             with contextlib.suppress(tk.TclError):
                 b.config(bg=t["accent"] if sel else t["side_bg"],
-                         fg=("#000000" if self.app.high_contrast and
-                             self.app.theme_name == "Dark" else "#ffffff")
-                         if sel else t["text_fg"],
+                         fg=on_accent_fg(self.app) if sel else t["text_fg"],
                          activebackground=t["border"],
                          relief="sunken" if sel else "flat")
         if redraw:
@@ -56484,6 +56913,8 @@ class MiniWireshark:
         setup_logging(self.config.get("diagnostics.verbose_logging", False))
         self.theme_name = resolve_theme(self.config.get("appearance.theme",
                                                         "Light"))
+        set_modern(self.config.get("appearance.mode", "Legacy"),
+                   self.config.get("appearance.modern_style", "Sleek"))
         set_colorblind_mode(self.config.get("accessibility.colorblind",
                                             "Off"))
         self.high_contrast = bool(self.config.get("appearance.high_contrast",
@@ -61195,6 +61626,7 @@ class MiniWireshark:
         pal = palette_name(self.theme_name, self.high_contrast)
         self.theme = THEMES[pal]
         Tooltip.theme = self.theme
+        self._apply_modern_fonts()                     # V6
         # (Windows run, 161 ms against 145) the tabs you can't see are
         # recoloured just after, one per callback (they are 3/4 of the
         # widgets); a tab shown before its turn is recoloured first
@@ -61227,6 +61659,7 @@ class MiniWireshark:
         mt = self.tabs.get("map")
         if mt and mt.is_visible():
             mt.redraw(force=True)
+        self._modern_sweep(pal)                        # V6
         self.config.set("appearance.theme", self.theme_name)
         self.config.set("appearance.high_contrast", self.high_contrast)
         self.config.save()
@@ -61597,7 +62030,206 @@ proc ::mw_retheme {w map fgnew deffg} {
         self._check_colours = (field, "#000000" if hc and not dark else (
             "#ffffff" if hc else ("#8a93a3" if dark else "#6b7280")),
             fg if hc else focus, "#7a808c" if dark else "#a0a4ab")
+        if pal in MODERN_EXTRA:                        # V6 Modern
+            self._restyle_ttk_modern(pal)
         self._restyle_check()
+
+    # ---- V6: the Modern look ---------------------------------------------
+    # header, sub-header and accent colours that are written as literals
+    # where the widgets are built; Modern swaps them for theme keys and
+    # puts the originals back for Legacy
+    MODERN_LITERALS = {"#2b3a55": "side_bg", "#3a4a68": "side_bg",
+                       "#c8d2e0": "info_fg", "#2b7de9": "accent"}
+
+    def _restyle_ttk_modern(self, pal):
+        t, x = THEMES[pal], MODERN_EXTRA[pal]
+        bg, side, surf, raised = (t["window_bg"], t["side_bg"], t["tab_bg"],
+                                  x["raised"])
+        text, muted, faint = t["text_fg"], t["info_fg"], t["muted_fg"]
+        acc, on_acc, edge, sel = (t["accent"], x["on_accent"], x["edge"],
+                                  x["select"])
+        s = ttk.Style()
+        flat = dict(bordercolor=edge, lightcolor=surf, darkcolor=surf)
+        s.configure("TFrame", background=bg)
+        s.configure("TLabel", background=bg, foreground=text)
+        for name in ("TButton", "TMenubutton"):
+            s.configure(name, background=surf, foreground=text,
+                        arrowcolor=text, **flat)
+            s.map(name, background=[("disabled", bg), ("active", raised)],
+                  foreground=[("disabled", faint)],
+                  bordercolor=[("disabled", t["border"])])
+        s.configure("Accent.TButton", background=acc, foreground=on_acc,
+                    bordercolor=acc, lightcolor=acc, darkcolor=acc)
+        s.map("Accent.TButton", background=[("disabled", raised),
+                                            ("active", acc)],
+              foreground=[("disabled", faint)])
+        for name in ("TCheckbutton", "TRadiobutton", "TLabelframe",
+                     "TLabelframe.Label", "Card.TLabel"):
+            s.configure(name, background=surf, foreground=text)
+        s.map("TCheckbutton", background=[("active", surf)])
+        s.map("TRadiobutton", background=[("active", surf)])
+        for name in ("TCombobox", "TEntry", "TSpinbox"):
+            s.configure(name, fieldbackground=surf, foreground=text,
+                        background=surf, arrowcolor=text, insertcolor=text,
+                        **flat)
+        s.map("TCombobox", fieldbackground=[("readonly", surf),
+                                            ("disabled", bg)],
+              foreground=[("readonly", text), ("disabled", faint)],
+              selectbackground=[("readonly", surf)],
+              selectforeground=[("readonly", text)])
+        for opt, val in (("background", surf), ("foreground", text),
+                         ("selectBackground", sel),
+                         ("selectForeground", text)):
+            self.root.option_add(f"*TCombobox*Listbox.{opt}", val)
+        s.configure("Treeview", background=surf, fieldbackground=surf,
+                    foreground=text, bordercolor=t["border"],
+                    lightcolor=surf, darkcolor=surf)
+        s.map("Treeview", background=[("selected", sel)],
+              foreground=[("selected", text)])
+        s.configure("Treeview.Heading", background=surf, foreground=faint,
+                    relief="flat", bordercolor=t["border"], lightcolor=surf,
+                    darkcolor=surf)
+        s.map("Treeview.Heading", background=[("active", raised)],
+              foreground=[("active", text)])
+        s.configure("TNotebook", background=bg, bordercolor=t["border"],
+                    lightcolor=bg, darkcolor=bg)
+        s.configure("TNotebook.Tab", background=bg, foreground=muted,
+                    bordercolor=t["border"], lightcolor=bg, darkcolor=bg)
+        s.map("TNotebook.Tab", background=[("selected", surf)],
+              foreground=[("selected", text)],
+              lightcolor=[("selected", surf)])
+        s.configure("TScrollbar", background=raised, troughcolor=bg,
+                    arrowcolor=faint, bordercolor=bg, lightcolor=raised,
+                    darkcolor=raised)
+        s.configure("TPanedwindow", background=bg)
+        s.configure("Horizontal.TProgressbar", background=acc)
+        s.configure("Bad.TEntry", fieldbackground=t["danger_bg"],
+                    foreground=text)
+        s.configure("View.Toolbutton", background=side, foreground=muted)
+        s.map("View.Toolbutton",
+              background=[("selected", raised), ("active", raised)],
+              foreground=[("selected", text), ("active", text)])
+        for w in ("TButton", "TCheckbutton", "TRadiobutton", "TEntry",
+                  "TCombobox", "Treeview"):
+            s.configure(w, focuscolor=t["focus"])
+        self._check_colours = (surf, edge, acc, t["border"])
+
+    def offer_modern_pack(self):
+        """Modern was picked but its pack is not here: ask, then download it
+        in the background; the classic look stays until it checks out."""
+        if not MODERN_STATE["pending"] or getattr(self, "_pack_busy", False):
+            return
+        cfg = self.config
+        ok = messagebox.askyesno(
+            translate_text("Modern look"),
+            translate_text("The Modern look is a small download (about "
+                           "5 KB of colours and settings, no programs) from "
+                           "the official MiniWireshark page on GitHub. It is "
+                           "checked against a fingerprint built into "
+                           "MiniWireshark before it is used.\n\n"
+                           "Download it now?"), parent=self.root)
+        if not ok:
+            cfg.set("appearance.mode", "Legacy")
+            cfg.save()
+            MODERN_STATE["pending"] = False
+            return
+        self._pack_busy = True
+        self._set_banner(translate_text("Downloading the Modern look…"))
+
+        def work():
+            try:
+                install_modern_pack()
+                err = None
+            except Exception as e:                     # noqa: BLE001
+                err = str(e) or type(e).__name__
+            self._async_results.put(lambda: self._modern_pack_done(err))
+        threading.Thread(target=work, name="modern-pack",
+                         daemon=True).start()
+
+    def _modern_pack_done(self, err):
+        self._pack_busy = False
+        cfg = self.config
+        if err:
+            LOG.warning("Modern pack: %s", err)
+            cfg.set("appearance.mode", "Legacy")
+            cfg.save()
+            MODERN_STATE["pending"] = False
+            self._set_banner(translate_text(
+                "The Modern look could not be downloaded, so the classic "
+                "look stays. Try again from Settings → Appearance.") +
+                f" ({err})", kind="warn")
+            return
+        set_modern("Modern", cfg.get("appearance.modern_style", "Sleek"))
+        self._apply_theme(self.theme_name, self.high_contrast)
+        self._set_banner(translate_text("The Modern look is installed."))
+
+    def _apply_modern_fonts(self):
+        """Modern styles bring their own families; Legacy gets the families
+        back. Named fonts change in place, so every widget follows."""
+        want = (MODERN_STATE["on"], MODERN_STATE["style"])
+        if getattr(self, "_modern_fonts", (False, None)) == want:
+            return
+        orig = self.__dict__.setdefault("_font_families", {})
+        names = list(MW_FONT_OBJ) + ["TkDefaultFont", "TkTextFont",
+                                     "TkMenuFont", "TkHeadingFont",
+                                     "TkCaptionFont", "TkSmallCaptionFont",
+                                     "TkIconFont", "TkTooltipFont"]
+        body = modern_font() if want[0] else None
+        title = modern_font(title=True) if want[0] else None
+        for n in names:
+            try:
+                f = tkfont.nametofont(n)
+            except (tk.TclError, RuntimeError):
+                continue
+            orig.setdefault(n, f.cget("family"))
+            if not want[0]:
+                f.configure(family=orig[n])
+                continue
+            size = MW_FONTS.get(n, (0, ()))[0]
+            f.configure(family=title if abs(size) >= 14 else body)
+        self._modern_fonts = want
+        with contextlib.suppress(Exception):
+            self._apply_text_size(defer=False)     # table rows and headings
+
+    def _modern_sweep(self, pal):
+        """Swap the literal colours above for theme keys (Modern), or put
+        the originals back (Legacy, high contrast)."""
+        orig = self.__dict__.setdefault("_modern_orig", {})
+        t, x = self.theme, MODERN_EXTRA.get(pal)
+        for (w, opt), val in list(orig.items()):
+            try:
+                w.configure(**{opt: val})
+            except tk.TclError:
+                orig.pop((w, opt), None)
+        if x is None:
+            orig.clear()
+            return
+        stack = [self.root]
+        while stack:
+            w = stack.pop()
+            with contextlib.suppress(Exception):
+                stack.extend(w.winfo_children())
+            for opt in ("bg", "fg", "activebackground",
+                        "highlightbackground"):
+                try:
+                    cur = str(w.cget(opt)).lower()
+                except (tk.TclError, AttributeError):
+                    continue
+                key = self.MODERN_LITERALS.get(cur)
+                if key is None:
+                    continue
+                orig.setdefault((w, opt), cur)
+                w.configure(**{opt: t[key]})
+                if opt != "bg":
+                    continue
+                try:
+                    fg = str(w.cget("fg")).lower()
+                except tk.TclError:
+                    continue
+                if fg in ("white", "#ffffff", "#fff"):
+                    orig.setdefault((w, "fg"), fg)
+                    w.configure(fg=x["on_accent"] if key == "accent"
+                                else t["text_fg"])
 
     CHECK_PX = 14             # the tick box at the Normal text size
 
@@ -67882,8 +68514,14 @@ proc ::mw_explicit_fonts {top names} {
         hc = bool(cfg.get("appearance.high_contrast", False))
         cvd_before = CVD_STATE["mode"]
         set_colorblind_mode(cfg.get("accessibility.colorblind", "Off"))
+        modern_before = (MODERN_STATE["on"], MODERN_STATE["style"])
+        set_modern(cfg.get("appearance.mode", "Legacy"),
+                   cfg.get("appearance.modern_style", "Sleek"))
+        if MODERN_STATE["pending"]:
+            self.root.after_idle(self.offer_modern_pack)
         if theme != self.theme_name or hc != self.high_contrast or \
-                cvd_before != CVD_STATE["mode"]:
+                cvd_before != CVD_STATE["mode"] or \
+                modern_before != (MODERN_STATE["on"], MODERN_STATE["style"]):
             self._apply_theme(theme, hc)
         self._apply_text_size(cfg.get("appearance.text_size", "Normal"))
         self.apply_reduce_motion()
@@ -95922,6 +96560,122 @@ def t_st09_security_words(ctx):
     for gone in ("Nothing leaves your computer", "someone may have "
                  "changed", "All your internet", "translate_text('packets')"):
         assert gone not in src, gone
+
+
+def _modern_pack_for_tests():
+    """The repository's own pack (beside this file); None when absent."""
+    path = os.path.join(os.path.dirname(SCRIPT_PATH), "themes",
+                        "modern-pack.json")
+    if MODERN_LINES or (os.path.exists(path) and load_modern_pack(path)):
+        return path
+    return None
+
+
+@self_test(needs_source=True)
+def t_v6_modern_pack_checked(ctx):
+    """V6: the repository's Modern pack matches the fingerprint this
+    version pins; a changed pack, a too-big one and the kill switch each
+    leave the classic look."""
+    path = os.path.join(os.path.dirname(SCRIPT_PATH), "themes",
+                        "modern-pack.json")
+    if not os.path.exists(path):
+        return "skip"
+    raw = open(path, "rb").read()
+    assert hashlib.sha256(raw).hexdigest() == MODERN_PACK_SHA256, \
+        "themes/modern-pack.json changed: update MODERN_PACK_SHA256"
+    assert len(raw) < MODERN_PACK_MAX
+    saved = (dict(MODERN_LINES), dict(MODERN_FONTS), dict(MODERN_PLOT))
+    tmp = tempfile.mkdtemp(prefix="mw_pack_")
+    try:
+        bad = os.path.join(tmp, "modern-pack.json")
+        with open(bad, "wb") as f:
+            f.write(raw.replace(b"#", b"#", 1) + b" ")
+        assert not load_modern_pack(bad)              # fingerprint differs
+        with open(bad, "wb") as f:
+            f.write(b"{}")
+        assert not load_modern_pack(bad, hashlib.sha256(b"{}").hexdigest())
+        assert load_modern_pack(path)
+        was = LEDGER.killed
+        LEDGER.killed = True
+        try:
+            try:
+                install_modern_pack()
+                raise AssertionError("downloaded with the kill switch on")
+            except (OutboundBlocked, RuntimeError_) as e:
+                assert "kill switch" in str(e), e
+        finally:
+            LEDGER.killed = was
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+        for d, old in zip((MODERN_LINES, MODERN_FONTS, MODERN_PLOT), saved):
+            if old:
+                d.clear()
+                d.update(old)
+
+
+@self_test(needs_source=True)
+def t_v6_modern_palettes(ctx):
+    """V6: every Modern style has a light and a dark palette with all
+    theme keys, text at 4.5:1 on its surfaces, controls and the focus ring
+    at 3:1, a one-to-one colour table (the theme walk needs it), and no
+    nudged colour far from its design value (the old nudge wrapped white
+    to yellow)."""
+    if _modern_pack_for_tests() is None:
+        return "skip"
+    keys = set(THEME_LIGHT)
+    fgs = ("text_fg", "muted_fg", "info_fg", "warn_fg", "danger_fg",
+           "good_fg", "mode_active_fg", "mode_quiet_fg", "tooltip_fg",
+           "conf_high", "conf_med", "conf_low", "conf_none")
+    for style in MODERN_STYLES:
+        for dark in (False, True):
+            for cvd in ("", "deutan", "protan", "tritan"):
+                name = ensure_modern_palette(style, dark, cvd)
+                th, x, tbl = THEMES[name], MODERN_EXTRA[name], PALETTES[name]
+                assert set(th) == keys, (name, keys ^ set(th))
+                own = {"warn_fg": "warn_bg", "danger_fg": "danger_bg",
+                       "mode_active_fg": "mode_active_bg",
+                       "mode_quiet_fg": "mode_quiet_bg",
+                       "tooltip_fg": "tooltip_bg"}
+                for f in fgs:
+                    for b in ("window_bg", "tab_bg", "card_bg") + (
+                            (own[f],) if f in own else ()):
+                        assert wcag_contrast(th[f], th[b]) >= 4.5, \
+                            (name, f, b, th[f], th[b])
+                assert wcag_contrast(x["on_accent"], th["accent"]) >= 4.5, name
+                assert wcag_contrast(th["text_fg"], x["select"]) >= 4.5, name
+                for k in ("edge",):
+                    assert min(wcag_contrast(x[k], th["window_bg"]),
+                               wcag_contrast(x[k], th["tab_bg"])) >= 3, name
+                vals = list(tbl.values())
+                assert len(vals) == len(set(vals)), name
+                want = modern_tokens(MODERN_LINES[style][int(dark)])[0]
+                for canon, role in _MODERN_ROLES.items():
+                    if cvd:
+                        break
+                    a, b = _hex_rgb(tbl[canon]), _hex_rgb(want[role])
+                    assert max(abs(p - q) for p, q in zip(a, b)) <= 12, \
+                        (name, canon, tbl[canon], want[role])
+    assert palette_name("Dark", True) == "Dark HC"   # high contrast wins
+    old = dict(MODERN_STATE)
+    try:
+        set_modern("Modern", "Scope")
+        assert MODERN_STATE["on"]
+        assert palette_name("Light", False, "") == "Light Scope"
+        set_modern("Modern", "Nonsense")
+        assert MODERN_STATE["style"] == "Sleek"
+        lines = dict(MODERN_LINES)
+        MODERN_LINES.clear()
+        try:                     # no pack: Modern waits, the look stays classic
+            set_modern("Modern", "Scope")
+            if not MODERN_LINES:
+                assert not MODERN_STATE["on"] and MODERN_STATE["pending"]
+                assert palette_name("Light", False, "") == "Light"
+        finally:
+            MODERN_LINES.update(lines)
+        set_modern("Legacy", "Scope")
+        assert palette_name("Dark", False, "") == "Dark"
+    finally:
+        MODERN_STATE.update(old)
 
 
 @self_test()
