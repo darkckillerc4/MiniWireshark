@@ -34507,6 +34507,10 @@ UX: %s ¦ UX : %s ¦ UX: %s
 Alt+← / Alt+→ ¦ Alt+← / Alt+→ ¦ Alt+← / Alt+→
 UX: Modern (views in a list at the left) ¦ UX : Moderne (vues en liste à gauche) ¦ UX: Moderna (vistas en una lista a la izquierda)
 UX: Old (the 5.x layout) ¦ UX : Ancienne (la disposition 5.x) ¦ UX: Antigua (la disposición 5.x)
+Search devices, sites, alerts ¦ Chercher appareils, sites, alertes ¦ Buscar dispositivos, sitios, alertas
+%d views ¦ %d vues ¦ %d vistas
+%s next ¦ %s : suivante ¦ %s: siguiente
+%s moves here ¦ %s vient ici ¦ %s viene aquí
 """
 
 I18N = {"fr": {}, "es": {}}
@@ -56698,6 +56702,62 @@ def nav_color(theme, key):
         THEME_LIGHT.get(fallback.get(key, key), "#000000")
 
 
+_CAPS_KEEP = {"DNS", "IP", "IPV4", "IPV6", "TLS", "TCP", "UDP", "MAC", "VPN",
+              "LAN", "WI-FI", "HTTP", "HTTPS", "ARP", "DHCP", "QUIC", "ICMP",
+              "NDP", "SSDP", "MDNS", "BPF", "CSV", "PDF", "OK", "DANGER",
+              "WARNING", "INFO"}
+
+
+def calm_caps(text):
+    """V6 UX: Modern: a run of two or more words in capitals
+    ("DEMO DATA — NOT LIVE TRAFFIC.", "KILL SWITCH ON —") is written in
+    sentence case, as in the previews; one word in capitals and names
+    like DNS stay. Any language."""
+    toks = re.split(r"(\s+)", text)
+
+    def caps(w):
+        core = re.sub(r"[^\w'’-]", "", w)
+        letters = [c for c in core if c.isalpha()]
+        return len(letters) >= 2 and core.isupper()
+
+    def clear(w):            # no letters: a dash or a sign inside a run
+        return not any(c.isalpha() for c in w)
+    i, n = 0, len(toks)
+    while i < n:
+        if not toks[i].strip() or not caps(toks[i]):
+            i += 1
+            continue
+        run, j = [i], i + 1
+        while j < n:
+            if not toks[j].strip() or clear(toks[j]):
+                j += 1
+                continue
+            if caps(toks[j]):
+                run.append(j)
+                j += 1
+                continue
+            break
+        if len(run) >= 2:
+            first = True
+            for k in run:
+                w = toks[k]
+                core = re.sub(r"[^\w'’-]", "", w)
+                if core.upper() in _CAPS_KEEP and core not in (
+                        "DANGER", "WARNING", "INFO", "OK"):
+                    first = False
+                    continue
+                low = w.lower()
+                if first:
+                    m = re.search(r"[^\W\d_]", low)
+                    if m:
+                        low = low[:m.start()] + low[m.start()].upper() + \
+                            low[m.start() + 1:]
+                    first = False
+                toks[k] = low
+        i = j
+    return "".join(toks)
+
+
 class SideNav:
     """UX: Modern. The views as a list at the left of the window, in the
     four TAB_GROUPS with their names and their Ctrl+1..4 keys, Back and
@@ -56759,6 +56819,11 @@ class SideNav:
         self._height = 0
         self.frame.bind("<Configure>", self._resized, add="+")
         self._bind_wheel(self.frame, self.inner, top)
+        # the previews' foot: how many views, and the keys that move
+        # between them and to this list (only when every row fits)
+        self.foot = tk.Label(self.frame, anchor="w", justify="left",
+                             padx=0, pady=0, font=mw_font(8))
+        self._bind_wheel(self.foot)
 
     # ---- the TabStrip interface ------------------------------------------
     def _selected(self):
@@ -56821,6 +56886,28 @@ class SideNav:
                 return name
         return ""
 
+    # ---- the styles' own touches (the per-style UX sheet) -----------------
+    def look(self):
+        """The Modern style whose list touches apply ("" in Legacy)."""
+        app = self.app
+        on = getattr(app, "_modern_on", None)
+        return MODERN_STATE.get("style", "") if on and on() else ""
+
+    def row_text(self, text, on):
+        """Root (a terminal): names in lower case without their symbol,
+        the shown one as "> name*". Interface words only: no data."""
+        if self.look() != "Root":
+            return text
+        parts = text.split(" ", 1)
+        if len(parts) == 2 and not any(c.isalnum() for c in parts[0]):
+            text = parts[1]
+        text = text.lower()
+        return f"> {text}*" if on else f"  {text}"
+
+    def caption_text(self, gi):
+        cap = translate_text(TAB_GROUPS[gi][0])
+        return cap.lower() + "/" if self.look() == "Root" else cap
+
     def _caption(self, gi):
         cap = self.captions.get(gi)
         if cap is None:
@@ -56828,6 +56915,8 @@ class SideNav:
             name = tk.Label(f, anchor="w", padx=8, pady=0,
                             font=mw_font(8, "bold"))
             key = tk.Label(f, anchor="e", padx=4, pady=0, font=mw_font(8))
+            # Swiss: a rule under each group name (shown by relayout)
+            f._mw_rule = tk.Frame(f, height=1, bd=0, highlightthickness=0)
             name.pack(side="left")
             key.pack(side="right")
             self._bind_wheel(f, name, key)
@@ -56894,7 +56983,7 @@ class SideNav:
             row, tick, lbl, badge = self.tabs.get(tid) or self._make(tid)
             on = tid == sel
             try:
-                text = str(nb.tab(tid, "text"))
+                text = self.row_text(str(nb.tab(tid, "text")), on)
                 if str(lbl.cget("text")) != text:
                     lbl.configure(text=text)
                 rbg = sel_bg if on else bg
@@ -56939,6 +57028,7 @@ class SideNav:
                 top_h = self.top.winfo_reqheight() + 4
                 pad = 2 * int(str(self.inner.cget("pady")).split()[0])
                 rest = avail - pad - top_h - groups * (cap_h + gap)
+                foot_room = rest - h * len(self.order)
                 if rest < h * len(self.order):
                     gap = 3
                     rest = avail - pad - top_h - groups * (cap_h + gap)
@@ -56946,6 +57036,7 @@ class SideNav:
                         "linespace") + 2
                     h = max(line, min(h, rest // len(self.order)))
         self._row_h = h
+        self._paint_foot(locals().get("foot_room", 0))
         for row, _t, _l, _b in self.tabs.values():
             with contextlib.suppress(tk.TclError):
                 row.pack_forget()
@@ -56962,10 +57053,23 @@ class SideNav:
             if gi != last:
                 f, nl, kl = self._caption(gi)
                 with contextlib.suppress(tk.TclError):
+                    swiss = self.look() == "Swiss"
                     f.configure(bg=bg)
-                    nl.configure(bg=bg, fg=muted,
-                                 text=translate_text(TAB_GROUPS[gi][0]))
-                    cap, key = translate_text(TAB_GROUPS[gi][0]), keys[gi] or ""
+                    cap, key = self.caption_text(gi), keys[gi] or ""
+                    if self.look() == "Root":
+                        key = key.lower()
+                    # Swiss: the group names bold in the list's own
+                    # colour over a rule, like its printed headings
+                    nl.configure(bg=bg, fg=nav_color(t, "nav_fg") if swiss
+                                 else muted, text=cap)
+                    rule = f._mw_rule
+                    if swiss:
+                        rule.configure(bg=nav_color(t, "nav_muted"))
+                        if not rule.winfo_manager():
+                            rule.pack(side="bottom", fill="x", padx=(8, 4),
+                                      before=nl)
+                    elif rule.winfo_manager():
+                        rule.pack_forget()
                     # the narrow list: a group name too long to share its
                     # line (Spanish “Herramientas y ayuda”) keeps
                     # the line and leaves the key to Shift+F1
@@ -56986,6 +57090,28 @@ class SideNav:
                 row.pack(fill="x")
         with contextlib.suppress(tk.TclError, RuntimeError):
             self.frame.after_idle(self.scroll_to_selected)
+
+    def _paint_foot(self, room):
+        t, app = self.app.theme, self.app
+        keys = "Ctrl+Tab"                   # a fixed key, as on the tabs
+        f6 = (app.shortcut_text("regions") if hasattr(
+            app, "shortcut_text") else "") or "F6"
+        text = "  ·  ".join((
+            translate_text("%d views") % len(self.order),
+            translate_text("%s next") % keys,
+            translate_text("%s moves here") % f6))
+        if self.look() == "Root":
+            text = "$ " + text.lower()
+        with contextlib.suppress(tk.TclError):
+            pad = int(str(self.inner.cget("padx")).split()[0]) + 4
+            self.foot.configure(text=text, bg=nav_color(t, "nav_bg"),
+                                fg=nav_color(t, "nav_muted"),
+                                wraplength=max(60, self.width - 2 * pad))
+            if room >= self.foot.winfo_reqheight() + 12:
+                self.foot.place(x=pad, rely=1.0, y=-8, anchor="sw")
+                self.foot.lift()
+            else:
+                self.foot.place_forget()
 
     # ---- a list taller than the window -----------------------------------
     def _place(self, off):
@@ -57091,6 +57217,8 @@ class SideNav:
                 # “Dispositivos” no room at 1024 px)
                 text = f"+{text}" if self.narrow else \
                     translate_text("%d new") % text
+            if name == "alerts" and text and self.look() == "Root":
+                text = f"[{text}]"
             with contextlib.suppress(tk.TclError):
                 if not text:
                     if badge.winfo_manager():
@@ -57620,16 +57748,24 @@ class MiniWireshark:
                         "tabs, "
                         "technical columns and filter expressions. Same "
                         "data either way.")
-        tk.Label(search_grp, text="Search", bg="#2b3a55",
-                 fg="#c8d2e0").pack(side="left", padx=(10, 4))
+        self.search_lbl = tk.Label(search_grp, text="Search", bg="#2b3a55",
+                                   fg="#c8d2e0")
+        self.search_lbl.pack(side="left", padx=(10, 4))
         self.global_search_var = tk.StringVar()
         se = ttk.Entry(search_grp, textvariable=self.global_search_var,
                        width=20)
         se.pack(side="left")
-        ttk.Button(search_grp, text="\U0001F50D", width=3,
-                   command=self._run_global_search).pack(side="left",
-                                                         padx=(0, 6))
+        self.search_btn = ttk.Button(search_grp, text="\U0001F50D", width=3,
+                                     command=self._run_global_search)
+        self.search_btn.pack(side="left", padx=(0, 6))
         self.search_entry = se
+        # V6 UX: Modern: the hint inside the empty box and its key (the
+        # header of the previews); made by _modern_chrome
+        self.search_hint = None
+        self.search_key = None
+        self.header_rule = None
+        self.bar_rule = None
+        self._chrome_key = None
         se.bind("<Return>", lambda e: self._search_enter())
         self.search_drop = SearchDrop(self, se)
         # every widget of the main window carries its tag: a click
@@ -58417,7 +58553,7 @@ class MiniWireshark:
             if merged:
                 self.mode_banner.pack_forget()
             elif not self.mode_banner.winfo_manager():
-                self.mode_banner.pack(fill="x", after=self.header_frame)
+                self.mode_banner.pack(fill="x", after=self._below_header())
         self._restyle_data_banner()
 
     def state_line_parts(self):
@@ -58519,6 +58655,8 @@ class MiniWireshark:
         t = self.theme
         text, bgk, fgk, btn_text, cmd, _acts = self.state_line_parts()
         text = "  ".join(translate_text(p) for p in text.split("  "))
+        if self._modern_on():
+            text = calm_caps(text)          # V6: sentence case, as previewed
         bg, fg = t[bgk], t[fgk]
         power = translate_text(self.mode_pill_text())
         with contextlib.suppress(tk.TclError):
@@ -58533,7 +58671,7 @@ class MiniWireshark:
             elif not power and self.mode_power_lbl.winfo_manager():
                 self.mode_power_lbl.pack_forget()
             if not self.mode_banner.winfo_manager():
-                self.mode_banner.pack(fill="x", after=self.header_frame)
+                self.mode_banner.pack(fill="x", after=self._below_header())
             self.data_banner.pack_forget()
             # the old second banner's label follows the line (an alias)
             self.data_banner.configure(bg=bg)
@@ -58541,6 +58679,7 @@ class MiniWireshark:
         self._mode_merged = bool(DATA_MODE_TEXT.get(self.data_mode))
         if self.state_panel is not None:
             self._fill_state_panel()
+        self._modern_chrome()
 
     def toggle_state_panel(self, show=None):
         if not FEATURES.get("state_line", True):
@@ -58691,7 +58830,7 @@ class MiniWireshark:
                                 else "Return to live capture")
         self.data_banner.pack(fill="x", after=self.mode_banner
                               if self.mode_banner.winfo_manager()
-                              else self.header_frame)
+                              else self._below_header())
 
     # ---- networks and consent (section 7b) ---------------------------------------
     def active_mode(self):
@@ -61767,6 +61906,153 @@ class MiniWireshark:
                     not had.winfo_viewable():
                 lbl = self._nav().selected_label()
                 (lbl or self.nb).focus_set()
+
+    # ---- V6: the header and the state line of the Modern previews ------------
+    def _modern_on(self):
+        return bool(MODERN_STATE.get("on")) and not getattr(
+            self, "high_contrast", False)
+
+    def _below_header(self):
+        """What the state line is packed after: the header, or its rule."""
+        r = getattr(self, "header_rule", None)
+        with contextlib.suppress(tk.TclError):
+            if r is not None and r.winfo_manager():
+                return r
+        return self.header_frame
+
+    def _search_hint_sync(self, *_a):
+        hint = self.search_hint
+        if hint is None:
+            return
+        with contextlib.suppress(tk.TclError):
+            se = self.search_entry
+            # shown while the box is empty, focused or not (the window
+            # starts with the focus in it): typing hides it
+            show = self._modern_on() and not self.global_search_var.get()
+            if show:
+                hint.place(x=6, rely=0.5, anchor="w")
+            else:
+                hint.place_forget()
+
+    def _modern_chrome(self):
+        """V6 (Mode: Modern): the header and the state line as previewed.
+        A thin rule under the header and under the capture bar; the search
+        box says what it finds and shows its key (Ctrl+K), without the
+        "Search" word and the magnifier button (Enter searches, as
+        before); Settings shows its key; the state line is a card with a
+        border, in sentence case, not in capitals. Only looks: the same
+        widgets in the same places, so every key, region and test path is
+        the one of Legacy. Colours come from the theme."""
+        on = self._modern_on()
+        t = self.theme
+        pal = palette_name(getattr(self, "theme_name", "Light"),
+                           getattr(self, "high_contrast", False))
+        x = MODERN_EXTRA.get(pal, {}) if on else {}
+        edge = x.get("edge", t["border"])
+        field = t["window_bg"]
+        with contextlib.suppress(tk.TclError):
+            field = ttk.Style().lookup("TEntry", "fieldbackground") or field
+        style = MODERN_STATE.get("style", "") if on else ""
+        key = (on, pal, edge, field, CURRENT_LOCALE, style,
+               tr("app_title"), tr("app_subtitle"),
+               self.shortcut_text("palette"), self.shortcut_text("settings"))
+        try:
+            self._modern_state_card(on, t)
+            if key == self._chrome_key:
+                return
+            self._chrome_key = key
+            se = self.search_entry
+            grp = se.master
+            if on and self.header_rule is None:
+                self.header_rule = tk.Frame(self.root, height=1, bd=0,
+                                            highlightthickness=0)
+                self.bar_rule = tk.Frame(self.root, height=1, bd=0,
+                                         highlightthickness=0)
+                # a child of the box, so always drawn over it
+                self.search_hint = tk.Label(se, anchor="w", cursor="xterm",
+                                            padx=0, pady=0, bd=0,
+                                            font=mw_font(10))
+                self.search_hint.bind("<Button-1>",
+                                      lambda e: self.search_entry.focus_set())
+                self.search_key = tk.Label(grp, padx=4, pady=0, bd=0,
+                                           font=mw_font(8),
+                                           highlightthickness=1)
+                for seq in ("<FocusIn>", "<FocusOut>"):
+                    se.bind(seq, self._search_hint_sync, add="+")
+                self.global_search_var.trace_add(
+                    "write", self._search_hint_sync)
+            if on:
+                for r in (self.header_rule, self.bar_rule):
+                    r.configure(bg=edge)
+                if not self.header_rule.winfo_manager():
+                    self.header_rule.pack(fill="x", after=self.header_frame)
+                if not self.bar_rule.winfo_manager():
+                    self.bar_rule.pack(fill="x", after=self.toolbar_frame)
+                self.search_lbl.pack_forget()
+                self.search_btn.pack_forget()
+                se.configure(width=30)
+                self.search_hint.configure(
+                    bg=field, fg=t["muted_fg"],
+                    text="\U0001F50D  " + translate_text(
+                        "Search devices, sites, alerts"))
+                self.search_key.configure(
+                    text=self.shortcut_text("palette"), bg=t["window_bg"],
+                    fg=t["muted_fg"], highlightbackground=edge,
+                    highlightcolor=edge)
+                if not self.search_key.winfo_manager():
+                    self.search_key.pack(side="left", padx=(6, 6), after=se)
+                sk = self.shortcut_text("settings")
+                self.btn_settings_w.configure(
+                    text=translate_text(tr("btn_settings")) +
+                    (f"   {sk}" if sk else ""))
+                # Root (a terminal): the title is a prompt, the subtitle
+                # in lower case (interface words only)
+                root_look = style == "Root"
+                self.hdr_title.configure(
+                    text="root@miniwireshark:~#" if root_look
+                    else tr("app_title"))
+                self.hdr_subtitle.configure(
+                    text=translate_text(tr("app_subtitle")).lower()
+                    if root_look
+                    else tr("app_subtitle"))
+            else:
+                for r in (self.header_rule, self.bar_rule):
+                    if r is not None:
+                        r.pack_forget()
+                if self.search_key is not None:
+                    self.search_key.pack_forget()
+                se.configure(width=20)
+                if not self.search_lbl.winfo_manager():
+                    self.search_lbl.pack(side="left", padx=(10, 4), before=se)
+                if not self.search_btn.winfo_manager():
+                    self.search_btn.pack(side="left", padx=(0, 6), after=se)
+                self.btn_settings_w.configure(text=tr("btn_settings"))
+                self.hdr_title.configure(text=tr("app_title"))
+                self.hdr_subtitle.configure(text=tr("app_subtitle"))
+            self._search_hint_sync()
+        except (tk.TclError, AttributeError):
+            LOG.debug("modern chrome", exc_info=True)
+
+    def _modern_state_card(self, on, t):
+        """The state line as a card: a margin, a one-pixel border a shade
+        darker than its own colour, its sentence in regular weight."""
+        mb = self.mode_banner
+        bg = str(mb.cget("bg"))
+        if on:
+            try:
+                line = _modern_mix(bg, t["text_fg"], 0.22)
+            except (ValueError, TypeError, KeyError):
+                line = t["border"]
+            mb.configure(highlightthickness=1, highlightbackground=line,
+                         highlightcolor=line)
+            self.mode_lbl.configure(font=mw_font(10))
+            if mb.winfo_manager():
+                mb.pack_configure(padx=16, pady=(8, 2))
+        else:
+            mb.configure(highlightthickness=0)
+            self.mode_lbl.configure(font=mw_font(10, "bold"))
+            if mb.winfo_manager():
+                mb.pack_configure(padx=0, pady=0)
 
     def set_ux(self, name):
         """Settings, Ctrl+K: switch UX and remember it."""
@@ -116111,6 +116397,85 @@ def t_v6_ux_setting_checked(ctx):
         _norm_seq(DEFAULT_SHORTCUTS["stop"])
     assert shortcut_reserved("settings", "<Control-comma>") == ""
     assert "ux_modern" in FEATURES and "ux_modern" in FEATURE_HELP
+
+
+@self_test()
+def t_v6_calm_caps(ctx):
+    """V6 UX: Modern: runs of capitals in the state line read in sentence
+    case; one word in capitals and names like DNS stay."""
+    assert calm_caps("\U0001F3AE DEMO DATA — NOT LIVE TRAFFIC. Everything") \
+        == "\U0001F3AE Demo data — not live traffic. Everything"
+    assert calm_caps("KILL SWITCH ON — nothing") == "Kill switch on — nothing"
+    assert calm_caps("DONNÉES DE DÉMO — PAS DU TRAFIC") == \
+        "Données de démo — pas du trafic"
+    assert calm_caps("Your DNS is fine") == "Your DNS is fine"
+    assert calm_caps("CHECK DNS NOW") == "Check DNS now"
+    assert calm_caps("[simulated]  ·  Nothing") == "[simulated]  ·  Nothing"
+
+
+@gui_test_step("V6 UX: Modern header and state line: rules, the search "
+               "hint and its key, Settings' key, a calm state line, the "
+               "Root prompt and list; Legacy gets its header back")
+def gt_v6_modern_chrome(app, ctx):
+    if _modern_pack_for_tests() is None:
+        return "skip"
+    root = app.root
+    keep = (app.config.get("appearance.mode", "Legacy"),
+            app.config.get("appearance.modern_style", "Sleek"),
+            app.config.get("appearance.ux", "Old"))
+    try:
+        app.config.set("appearance.ux", "Modern")
+        app._apply_ux("Modern")
+        for style in ("Sleek", "Root"):
+            app.config.set("appearance.mode", "Modern")
+            app.config.set("appearance.modern_style", style)
+            set_modern("Modern", style)
+            app._apply_theme()
+            _gui_pump(root, 0.5)
+            assert app._modern_on()
+            assert app.header_rule.winfo_ismapped()
+            assert app.bar_rule.winfo_ismapped()
+            assert not app.search_lbl.winfo_ismapped()
+            app.global_search_var.set("")
+            _gui_pump(root, 0.1)
+            assert app.search_hint.winfo_ismapped(), "no search hint"
+            app.global_search_var.set("tv")
+            _gui_pump(root, 0.1)
+            assert not app.search_hint.winfo_ismapped()
+            app.global_search_var.set("")
+            assert app.shortcut_text("settings") in str(
+                app.btn_settings_w.cget("text"))
+            text = str(app.mode_lbl.cget("text"))
+            assert calm_caps(text) == text, text
+            assert int(app.mode_banner.cget("highlightthickness")) == 1
+            sn = app.sidenav
+            lbl = sn.selected_label()
+            if style == "Root":
+                assert str(app.hdr_title.cget("text")).startswith("root@")
+                t = str(lbl.cget("text"))
+                assert t.startswith("> ") and t.endswith("*") and \
+                    t == t.lower(), t
+            else:
+                assert str(app.hdr_title.cget("text")) == tr("app_title")
+        app.config.set("appearance.mode", "Legacy")
+        set_modern("Legacy", keep[1])
+        app._apply_theme()
+        _gui_pump(root, 0.5)
+        assert not app._modern_on()
+        assert app.search_lbl.winfo_ismapped() and \
+            app.search_btn.winfo_ismapped()
+        assert not app.header_rule.winfo_ismapped()
+        assert not app.search_hint.winfo_ismapped()
+        assert str(app.hdr_title.cget("text")) == tr("app_title")
+        assert int(app.mode_banner.cget("highlightthickness")) == 0
+    finally:
+        app.config.set("appearance.mode", keep[0])
+        app.config.set("appearance.modern_style", keep[1])
+        set_modern(keep[0], keep[1])
+        app._apply_theme()
+        app.config.set("appearance.ux", keep[2])
+        app._apply_ux(keep[2])
+        _gui_pump(root, 0.4)
 
 
 @gui_test_step("V6 UX: Old to Modern and back keeps the view, its filter "
