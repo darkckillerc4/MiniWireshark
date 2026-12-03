@@ -13221,6 +13221,7 @@ FEATURES = {
     "route_pick": True,      # the card Windows' own route uses (IP-004)
     "compiled_start": True,  # Windows writes and starts from the copy (M4)
     "theme_steps": True,     # hidden tabs recoloured just after (5.3.4)
+    "ux_modern": True,       # V6: UX: Modern, the views in a side list
     # Local services may ask this computer's ports "GET /", only once the
     # person turns it on there (local_services.probe; third audit #1)
     "local_probe": True,
@@ -13375,6 +13376,8 @@ FEATURE_HELP = {
     "sticky_sort": "tables keep their sort, columns and selection",
     "tab_groups": "tabs in four groups, with Back and Forward",
     "state_line": "one state line instead of two banners",
+    "ux_modern": "UX: Modern can list the views at the left instead of "
+                 "tabs in a row (Settings > Appearance)",
     "answer_cards": "three answer cards on the Dashboard",
     "dpi": "sharp text at 125 % and more on Windows",
     "warm_start": "the window is built and warmed behind the loading "
@@ -27947,6 +27950,9 @@ DEFAULT_SHORTCUTS = {
     "shortcut_sheet": "<Shift-F1>", "mode_toggle": "<F8>",
     "refresh": "<F5>", "pane_narrower": "<Control-Shift-Left>",
     "pane_wider": "<Control-Shift-Right>",
+    # V6: Settings, as in most programs (Ctrl+comma). Not a key a text box
+    # uses, and far enough from Ctrl+period (Stop) to be tested apart.
+    "settings": "<Control-comma>",
 }
 
 # Keys the text boxes keep for themselves (Tk's Entry / Text bindings, and
@@ -28035,7 +28041,7 @@ def _default_config():
                        "inspector": None, "tables": {}, "window": "",
                        "explain_inline": False, "folds": {},
                        "panes": {}, "reduce_motion": False,
-                       "last_tab": ""},
+                       "last_tab": "", "ux": "Old"},
         "capture": {"max_stored_events": 5000, "promiscuous": True,
                     "auto_select_interface": True,
                     "preferred_interface": "", "follow_newest": True,
@@ -34170,6 +34176,16 @@ Refreshed this tab. ¦ Onglet actualisé. ¦ Pestaña actualizada.
 %s: divider at %d%%. ¦ %s : séparation à %d %%. ¦ %s: divisor al %d %%.
 Packet list ¦ Liste des paquets ¦ Lista de paquetes
 There is no divider to move: show the Inspector (F2) first. ¦ Aucune séparation à déplacer : affichez d'abord l'inspecteur (F2). ¦ No hay divisor que mover: muestre antes el inspector (F2).
+UX ¦ UX ¦ UX
+Old ¦ Ancienne ¦ Antigua
+Modern ¦ Moderne ¦ Moderna
+Old is the layout of the 5.x versions, with the tabs in a row above the page. Modern lists the views at the left, in their four groups, so no name is ever cut or wrapped. The header, the state line, the capture buttons and every key stay the same. Works with every theme. ¦ Ancienne est la disposition des versions 5.x, avec les onglets en rangée au-dessus de la page. Moderne liste les vues à gauche, dans leurs quatre groupes, pour qu'aucun nom ne soit coupé ni renvoyé à la ligne. L'en-tête, la ligne d'état, les boutons de capture et toutes les touches restent les mêmes. Fonctionne avec tous les thèmes. ¦ Antigua es la disposición de las versiones 5.x, con las pestañas en una fila sobre la página. Moderna muestra las vistas a la izquierda, en sus cuatro grupos, para que ningún nombre se corte ni pase a otra línea. La cabecera, la línea de estado, los botones de captura y todas las teclas siguen igual. Funciona con todos los temas.
+Open Settings ¦ Ouvrir les paramètres ¦ Abrir la configuración
+UX: %s ¦ UX : %s ¦ UX: %s
+%d new ¦ %d nouveaux ¦ %d nuevos
+Alt+← / Alt+→ ¦ Alt+← / Alt+→ ¦ Alt+← / Alt+→
+UX: Modern (views in a list at the left) ¦ UX : Moderne (vues en liste à gauche) ¦ UX: Moderna (vistas en una lista a la izquierda)
+UX: Old (the 5.x layout) ¦ UX : Ancienne (la disposition 5.x) ¦ UX: Antigua (la disposición 5.x)
 """
 
 I18N = {"fr": {}, "es": {}}
@@ -38762,6 +38778,14 @@ SETTINGS_PAGES = [
                       "setting (read when MiniWireshark starts)."},
          ]},
          {"title": "Layout", "controls": [
+             {"key": "appearance.ux", "type": "choice",
+              "choices": ["Old", "Modern"], "label": "UX",
+              "help": "Old is the layout of the 5.x versions, with the "
+                      "tabs in a row above the page. Modern lists the "
+                      "views at the left, in their four groups, so no "
+                      "name is ever cut or wrapped. The header, the state "
+                      "line, the capture buttons and every key stay the "
+                      "same. Works with every theme."},
              {"key": "appearance.beginner_mode", "type": "bool",
               "label": "Beginner view",
               "help": "Hides the technical Connections, Internet hosts, "
@@ -39394,6 +39418,8 @@ SETTINGS_PAGES = [
               "label": "Move the divider left"},
              {"key": "shortcuts.pane_wider", "type": "shortcut",
               "label": "Move the divider right"},
+             {"key": "shortcuts.settings", "type": "shortcut",
+              "label": "Open Settings"},
          ]},
      ]},
     {"id": "data", "icon": "\U0001F4BE", "title": "Data & Export",
@@ -55978,6 +56004,452 @@ class TabStrip:
             pass
 
 
+# V6 (idea 1): UX: Modern. The four groups and their views in a list at the
+# left, instead of the tab strip above the tabs. Below this window width the
+# list is narrower; its names and group captions always stay.
+SIDENAV_WIDTH = 232
+SIDENAV_NARROW = 176
+SIDENAV_NARROW_BELOW = 1400
+
+
+def nav_color(theme, key):
+    """A sidebar colour from the theme, with a fallback to an older token,
+    so every palette (Legacy, high contrast, colour-blind, and the Modern
+    styles to come) draws the sidebar without listing these keys."""
+    fallback = {"nav_bg": "side_bg", "nav_sel": "side_sel",
+                "nav_tick": "accent", "nav_rule": "border",
+                "nav_fg": "text_fg", "nav_muted": "muted_fg",
+                "nav_sel_fg": "text_fg"}
+    return theme.get(key) or theme.get(fallback.get(key, ""), "") or \
+        THEME_LIGHT.get(fallback.get(key, key), "#000000")
+
+
+class SideNav:
+    """UX: Modern. The views as a list at the left of the window, in the
+    four TAB_GROUPS with their names and their Ctrl+1..4 keys, Back and
+    Forward above them. Like TabStrip, the notebook keeps doing the
+    switching; this only draws the list, and it offers the same interface
+    (sync, select, move, cycle, selected_label, schedule, order, tabs,
+    frame), so the callers work with either.
+
+    One Tab stop: the shown view's row. Up / Down / Home / End move along
+    the views (and show them), Enter or Space shows the one with the
+    focus. Nothing here is a new key."""
+
+    ROW_H = 30
+    ROW_H_COMPACT = 24
+
+    def __init__(self, app, parent):
+        self.app = app
+        t = app.theme
+        self.frame = tk.Frame(parent, bd=0, highlightthickness=0,
+                              bg=nav_color(t, "nav_bg"))
+        self.frame.pack_propagate(False)
+        self.rule = tk.Frame(self.frame, width=1, bd=0,
+                             bg=nav_color(t, "nav_rule"))
+        self.rule.pack(side="right", fill="y")
+        self.inner = tk.Frame(self.frame, bd=0, highlightthickness=0,
+                              bg=nav_color(t, "nav_bg"), padx=8, pady=8)
+        # placed, not packed: a window too short for every row (below
+        # about 600 px in Spanish) scrolls the list instead of letting pack
+        # hide the last views; the shown view's row is always in sight
+        self.inner.place(x=0, y=0, relwidth=1, width=-1)
+        self._off = 0
+        top = tk.Frame(self.inner, bd=0, highlightthickness=0,
+                       bg=nav_color(t, "nav_bg"))
+        top.pack(fill="x", pady=(0, 4))
+        self.top = top
+        self.back = tk.Label(top, text="◀", padx=6, pady=2,
+                             font=mw_font(10, "bold"), cursor="hand2")
+        self.fwd = tk.Label(top, text="▶", padx=6, pady=2,
+                            font=mw_font(10, "bold"), cursor="hand2")
+        self.back.pack(side="left")
+        self.fwd.pack(side="left", padx=(2, 0))
+        self.back.bind("<Button-1>", lambda e: app.router.back())
+        self.fwd.bind("<Button-1>", lambda e: app.router.forward())
+        self.back_tip = Tooltip(self.back, "Back (Alt+Left)")
+        self.fwd_tip = Tooltip(self.fwd, "Forward (Alt+Right)")
+        self.hint = tk.Label(top, text=translate_text("Alt+← / Alt+→"), padx=6,
+                             font=mw_font(8))
+        self.hint.pack(side="left")
+        self.tabs = {}           # notebook tab id -> (row, tick, label, badge)
+        self.order = []
+        self.captions = {}       # group index -> (frame, name label, key)
+        self.compact = False
+        self.width = SIDENAV_WIDTH
+        self._job = None
+        self._badge_job = None
+        self.badges = {}         # tab name -> badge text (devices: a count)
+        self.narrow = False
+        self._row_h = self.ROW_H
+        self._height = 0
+        self.frame.bind("<Configure>", self._resized, add="+")
+        self._bind_wheel(self.frame, self.inner, top)
+
+    # ---- the TabStrip interface ------------------------------------------
+    def _selected(self):
+        try:
+            return str(self.app.nb.select())
+        except tk.TclError:
+            return ""
+
+    def select(self, tid):
+        with contextlib.suppress(tk.TclError):
+            self.app.nb.select(tid)
+            self.app.nb.focus_set()     # arrows and Ctrl+Tab keep working
+
+    def move(self, how):
+        """Up / Down / Home / End on a row (and Home / End on the
+        notebook): show the neighbour view and keep the focus on the list,
+        on the row of the view now shown."""
+        if not self.order:
+            return "break"
+        cur = self._selected()
+        i = self.order.index(cur) if cur in self.order else 0
+        if how == "first":
+            j = 0
+        elif how == "last":
+            j = len(self.order) - 1
+        else:
+            j = (i + how) % len(self.order)
+        tid = self.order[j]
+        with contextlib.suppress(tk.TclError):
+            self.app.nb.select(tid)
+            self.tabs[tid][2].focus_set()
+        return "break"
+
+    def cycle(self, step):
+        if not self.order:
+            return "break"
+        cur = self._selected()
+        i = self.order.index(cur) if cur in self.order else -1
+        self.select(self.order[(i + step) % len(self.order)])
+        return "break"
+
+    def selected_label(self):
+        entry = self.tabs.get(self._selected())
+        if entry is None:
+            return None
+        try:
+            return entry[2] if entry[2].winfo_viewable() else None
+        except tk.TclError:
+            return None
+
+    def schedule(self):
+        if self._job is None:
+            with contextlib.suppress(tk.TclError, RuntimeError):
+                self._job = self.frame.after_idle(self.relayout)
+
+    # ---- drawing -----------------------------------------------------------
+    def _name_of(self, tid):
+        for name, tab in self.app.tabs.items():
+            if str(tab.frame) == tid:
+                return name
+        return ""
+
+    def _caption(self, gi):
+        cap = self.captions.get(gi)
+        if cap is None:
+            f = tk.Frame(self.inner, bd=0, highlightthickness=0)
+            name = tk.Label(f, anchor="w", padx=8, pady=0,
+                            font=mw_font(8, "bold"))
+            key = tk.Label(f, anchor="e", padx=4, pady=0, font=mw_font(8))
+            name.pack(side="left")
+            key.pack(side="right")
+            self._bind_wheel(f, name, key)
+            cap = self.captions[gi] = (f, name, key)
+        return cap
+
+    def _make(self, tid):
+        row = tk.Frame(self.inner, bd=0, highlightthickness=0,
+                       cursor="hand2", height=self.ROW_H)
+        row.pack_propagate(False)
+        tick = tk.Frame(row, width=3, bd=0, highlightthickness=0)
+        tick.pack(side="left", fill="y", pady=5)
+        badge = tk.Label(row, padx=6, pady=0, font=mw_font(8, "bold"))
+        lbl = tk.Label(row, anchor="w", padx=6 if self.narrow else 8,
+                       pady=0, font=mw_font(10), takefocus=0)
+        focus_ring(lbl)
+        lbl.pack(side="left", fill="both", expand=True)
+        for w in (row, tick, lbl, badge):
+            w.bind("<Button-1>", lambda e, t=tid: self.select(t))
+        lbl.bind("<Return>", lambda e, t=tid: self.select(t))
+        lbl.bind("<space>", lambda e, t=tid: self.select(t))
+        for seq, how in (("<Up>", -1), ("<Down>", 1), ("<Home>", "first"),
+                         ("<End>", "last"), ("<Left>", -1),
+                         ("<Right>", 1)):
+            lbl.bind(seq, lambda e, h=how: None if _modified(e)
+                     else self.move(h))
+        for w in (row, lbl):
+            w.bind("<Enter>", lambda e, t=tid: self._hover(t, True))
+            w.bind("<Leave>", lambda e, t=tid: self._hover(t, False))
+        self._bind_wheel(row, tick, lbl, badge)
+        self.tabs[tid] = (row, tick, lbl, badge)
+        return self.tabs[tid]
+
+    def _hover(self, tid, on):
+        if tid == self._selected() or tid not in self.tabs:
+            return
+        t = self.app.theme
+        bg = nav_color(t, "nav_sel") if on else nav_color(t, "nav_bg")
+        row, tick, lbl, badge = self.tabs[tid]
+        with contextlib.suppress(tk.TclError):
+            for w in (row, tick, lbl):
+                w.configure(bg=bg)
+
+    def sync(self):
+        """Mirror the notebook: its visible tabs, their names and the
+        selected one, in their groups."""
+        nb = self.app.nb
+        try:
+            ids = [str(x) for x in nb.tabs()
+                   if str(nb.tab(x, "state")) != "hidden"]
+        except tk.TclError:
+            return
+        sel = self._selected()
+        t = self.app.theme
+        bg, fg = nav_color(t, "nav_bg"), nav_color(t, "nav_fg")
+        sel_bg, sel_fg = nav_color(t, "nav_sel"), nav_color(t, "nav_sel_fg")
+        tick_c, muted = nav_color(t, "nav_tick"), nav_color(t, "nav_muted")
+        with contextlib.suppress(tk.TclError):
+            for w in (self.frame, self.inner, self.top, self.hint):
+                w.configure(bg=bg)
+            self.hint.configure(fg=muted)
+            self.rule.configure(bg=nav_color(t, "nav_rule"))
+        for tid in ids:
+            row, tick, lbl, badge = self.tabs.get(tid) or self._make(tid)
+            on = tid == sel
+            try:
+                text = str(nb.tab(tid, "text"))
+                if str(lbl.cget("text")) != text:
+                    lbl.configure(text=text)
+                rbg = sel_bg if on else bg
+                row.configure(bg=rbg)
+                tick.configure(bg=tick_c if on else rbg)
+                lbl.configure(bg=rbg, fg=sel_fg if on else fg,
+                              font=mw_font(10, "bold") if on
+                              else mw_font(10),
+                              takefocus=1 if on else 0)
+            except tk.TclError:
+                pass
+        self.order = ids
+        self._paint_badges()
+        self.schedule()
+        with contextlib.suppress(tk.TclError, RuntimeError):
+            self.frame.after_idle(self.scroll_to_selected)
+
+    def relayout(self):
+        """Pack the captions and rows in group order; a group with no
+        visible view (Beginner) shows no caption."""
+        self._job = None
+        try:
+            if not self.frame.winfo_exists():
+                return
+        except tk.TclError:
+            return
+        t = self.app.theme
+        bg, muted = nav_color(t, "nav_bg"), nav_color(t, "nav_muted")
+        h = self.ROW_H_COMPACT if self.compact else self.ROW_H
+        gap = 8
+        # a short window (1024x690 in Spanish, whose state line takes two
+        # lines) left no room for the last rows, and pack hides what does
+        # not fit: the rows and gaps shrink, down to one line of text, so
+        # every view stays on screen
+        with contextlib.suppress(tk.TclError, ValueError):
+            avail = self.frame.winfo_height()
+            if avail > 1 and self.order:
+                groups = len({tab_group_of(self._name_of(t))
+                              for t in self.order})
+                cap_h = tkfont.Font(font=mw_font(8, "bold")).metrics(
+                    "linespace") + 3
+                top_h = self.top.winfo_reqheight() + 4
+                pad = 2 * int(str(self.inner.cget("pady")).split()[0])
+                rest = avail - pad - top_h - groups * (cap_h + gap)
+                if rest < h * len(self.order):
+                    gap = 3
+                    rest = avail - pad - top_h - groups * (cap_h + gap)
+                    line = tkfont.Font(font=mw_font(10, "bold")).metrics(
+                        "linespace") + 2
+                    h = max(line, min(h, rest // len(self.order)))
+        self._row_h = h
+        for row, _t, _l, _b in self.tabs.values():
+            with contextlib.suppress(tk.TclError):
+                row.pack_forget()
+        for f, _n, _k in self.captions.values():
+            with contextlib.suppress(tk.TclError):
+                f.pack_forget()
+        keys = [self.app.shortcut_text(f"group{i + 1}")
+                for i in range(len(TAB_GROUPS))] \
+            if hasattr(self.app, "shortcut_text") else [""] * len(TAB_GROUPS)
+        last = None
+        for tid in self.order:
+            name = self._name_of(tid)
+            gi = tab_group_of(name)
+            if gi != last:
+                f, nl, kl = self._caption(gi)
+                with contextlib.suppress(tk.TclError):
+                    f.configure(bg=bg)
+                    nl.configure(bg=bg, fg=muted,
+                                 text=translate_text(TAB_GROUPS[gi][0]))
+                    cap, key = translate_text(TAB_GROUPS[gi][0]), keys[gi] or ""
+                    # the narrow list: a group name too long to share its
+                    # line (Spanish “Herramientas y ayuda”) keeps
+                    # the line and leaves the key to Shift+F1
+                    fnt = tkfont.Font(font=nl.cget("font"))
+                    room = self.width - 2 * int(
+                        str(self.inner.cget("padx")).split()[0]) - 1
+                    if key and fnt.measure(cap) + fnt.measure(key) + 28 \
+                            > room:
+                        key = ""
+                    kl.configure(bg=bg, fg=muted, text=key)
+                    f.pack(fill="x", pady=(gap if last is not None else 2,
+                                           1 if self.compact or gap < 8
+                                           else 2))
+                last = gi
+            row = self.tabs[tid][0]
+            with contextlib.suppress(tk.TclError):
+                row.configure(height=h)
+                row.pack(fill="x")
+        with contextlib.suppress(tk.TclError, RuntimeError):
+            self.frame.after_idle(self.scroll_to_selected)
+
+    # ---- a list taller than the window -----------------------------------
+    def _place(self, off):
+        """Show the list from `off` pixels down (0 when it all fits)."""
+        try:
+            req = self.inner.winfo_reqheight()
+            avail = self.frame.winfo_height()
+        except tk.TclError:
+            return
+        off = max(0, min(off, req - avail)) if avail > 1 else 0
+        self._off = off
+        with contextlib.suppress(tk.TclError):
+            self.inner.place_configure(y=-off, height=max(req, avail))
+
+    def scroll_to_selected(self):
+        entry = self.tabs.get(self._selected())
+        off = self._off
+        with contextlib.suppress(tk.TclError):
+            if entry is not None and entry[0].winfo_manager():
+                y, h = entry[0].winfo_y(), entry[0].winfo_height()
+                avail = self.frame.winfo_height()
+                if y < off:
+                    off = max(0, y - 24)       # with its group's name
+                elif y + h > off + avail:
+                    off = y + h - avail + 4
+        self._place(off)
+
+    def wheel(self, event):
+        if getattr(event, "num", 0) == 4:
+            step = -1
+        elif getattr(event, "num", 0) == 5:
+            step = 1
+        else:
+            step = -1 if getattr(event, "delta", 0) > 0 else 1
+        self._place(self._off + step * 3 * self._row_h)
+        return "break"
+
+    def _bind_wheel(self, *widgets):
+        for w in widgets:
+            for seq in ("<MouseWheel>", "<Button-4>", "<Button-5>"):
+                w.bind(seq, self.wheel, add="+")
+
+    def _resized(self, event):
+        """A taller or shorter window: the rows fit again."""
+        if event.widget is self.frame and event.height != self._height:
+            self._height = event.height
+            self.schedule()
+
+    def set_width(self, window_width):
+        """The wide list above SIDENAV_NARROW_BELOW pixels of window,
+        the narrow one below; both keep every name and caption."""
+        narrow = window_width < px(SIDENAV_NARROW_BELOW)
+        w = px(SIDENAV_NARROW if narrow else SIDENAV_WIDTH)
+        if w != self.width or not _int(self.frame.cget("width")):
+            self.width = w
+            self.narrow = narrow
+            # the narrow list gives its room to the names (Spanish
+            # “Equipos de Internet” needs 163 of 176 px)
+            pad = 4 if narrow else 8
+            with contextlib.suppress(tk.TclError):
+                self.inner.configure(padx=pad)
+                for _row, _tk, lbl, _b in self.tabs.values():
+                    lbl.configure(padx=6 if narrow else 8)
+            self._paint_badges()
+            with contextlib.suppress(tk.TclError):
+                self.frame.configure(width=w)
+                if narrow:
+                    self.hint.pack_forget()
+                elif not self.hint.winfo_manager():
+                    self.hint.pack(side="left")
+
+    def set_compact(self, compact):
+        if compact != self.compact:
+            self.compact = compact
+            self.schedule()
+
+    # ---- badges --------------------------------------------------------------
+    def refresh_badges(self):
+        """Open warnings and dangers on Alerts; new devices in the last hour
+        on Devices. The same numbers the Dashboard and the title show."""
+        app, out = self.app, {}
+        with contextlib.suppress(Exception):
+            n = sum(1 for a in app.model.alerts.alerts.values()
+                    if a.severity in ("WARNING", "DANGER")
+                    and not a.acknowledged)
+            if n:
+                out["alerts"] = str(n)
+        with contextlib.suppress(Exception):
+            n = len(app._digest("Last hour")["new_devices"])
+            if n:
+                out["devices"] = n
+        if out != self.badges:
+            self.badges = out
+            self._paint_badges()
+
+    def _paint_badges(self):
+        t = self.app.theme
+        for tid, (row, _tick, lbl, badge) in self.tabs.items():
+            name = self._name_of(tid)
+            text = self.badges.get(name, "")
+            if name == "devices" and text:
+                # the narrow list: "+6" (“6 nuevos” left Spanish
+                # “Dispositivos” no room at 1024 px)
+                text = f"+{text}" if self.narrow else \
+                    translate_text("%d new") % text
+            with contextlib.suppress(tk.TclError):
+                if not text:
+                    if badge.winfo_manager():
+                        badge.pack_forget()
+                    continue
+                bad = name == "alerts"
+                badge.configure(
+                    text=text,
+                    bg=t.get("danger_bg" if bad else "mode_quiet_bg",
+                             t["window_bg"]),
+                    fg=t.get("danger_fg" if bad else "mode_quiet_fg",
+                             t["text_fg"]))
+                if not badge.winfo_manager():
+                    badge.pack(side="right", padx=(0, 6), before=lbl)
+
+    def start_badges(self):
+        if self._badge_job is not None:
+            return
+
+        def tick():
+            self._badge_job = None
+            if not getattr(self.app, "ux_modern", False):
+                return
+            self.refresh_badges()
+            with contextlib.suppress(tk.TclError):
+                self._badge_job = self.frame.after(3000, tick)
+        tick()
+
+    # ---- Back / Forward ----------------------------------------------------
+    def nav_pairs(self):
+        return ((self.back, self.back_tip, -1), (self.fwd, self.fwd_tip, 1))
+
+
 class MiniWireshark:
     MAX_ROWS = 5000
     SEVERITY_ICON = {"INFO": "ℹ", "WARNING": "⚠", "DANGER": "‼"}
@@ -56622,6 +57094,10 @@ class MiniWireshark:
         self.nav_fwd_tip = Tooltip(self.nav_fwd, "Forward (Alt+Right)")
         self.tabstrip = TabStrip(self, strip_row)
         self.tabstrip.frame.pack(side="left", fill="x", expand=True)
+        # V6: UX: Modern draws the views in a list at the left instead
+        # (built on first use, see _apply_ux)
+        self.sidenav = None
+        self.ux_modern = False
         self.nb = ttk.Notebook(left, style="Main.TNotebook")
         self.nb.pack(fill="both", expand=True)
         self.nb.enable_traversal()
@@ -56629,9 +57105,9 @@ class MiniWireshark:
         # notebook keeps the arrow keys (class binding) and gets Home / End
         self.nb.configure(takefocus=0)
         self.nb.bind("<Home>", lambda e: None if _modified(e)
-                     else self.tabstrip.move("first"))
+                     else self._nav().move("first"))
         self.nb.bind("<End>", lambda e: None if _modified(e)
-                     else self.tabstrip.move("last"))
+                     else self._nav().move("last"))
         self.tabs = OrderedDict()
         classes = {c.name: c for c in (
             DashboardTab, FeedTab, TimelineTab, DevicesTab, WebsitesTab,
@@ -56653,11 +57129,11 @@ class MiniWireshark:
                         ("<Button-9>", self.router.forward)):
             with contextlib.suppress(tk.TclError):
                 self.root.bind(seq, lambda e, f=fn: f())
-        self.tabstrip.sync()
+        self._sync_navs()
         for seq, step in (("<Control-Tab>", 1), ("<Control-Shift-Tab>", -1),
                           ("<Control-ISO_Left_Tab>", -1)):
             with contextlib.suppress(tk.TclError):
-                self.root.bind(seq, lambda e, s=step: self.tabstrip.cycle(s))
+                self.root.bind(seq, lambda e, s=step: self._nav().cycle(s))
         # the Packets list | details divider (the Left / Right pair is a
         # setting, see _apply_shortcuts)
         for seq, step in (("<Control-Shift-Up>", -1),
@@ -56723,10 +57199,11 @@ class MiniWireshark:
         Tooltip(foot, "What this computer can and can't see. Click for "
                       "the full coverage report.")
         self._restyle_mode_banner()
+        self._apply_ux(self.config.get("appearance.ux", "Old"))
 
     def _on_tab_changed(self, _e=None):
         with contextlib.suppress(AttributeError):
-            self.tabstrip.sync()
+            self._sync_navs()
         cur = self.current_tab_name()
         if getattr(self, "_theme_pending", None):
             # a theme change is still recolouring the hidden tabs
@@ -56840,13 +57317,20 @@ class MiniWireshark:
         if r is None or not hasattr(self, "nav_back"):
             return
         t = self.theme
-        for lbl, ok, tip, step, word in (
-                (self.nav_back, r.can_back(), self.nav_back_tip, -1,
-                 "Back to"),
-                (self.nav_fwd, r.can_forward(), self.nav_fwd_tip, 1,
-                 "Forward to")):
+        pairs = [(self.nav_back, r.can_back(), self.nav_back_tip, -1,
+                  "Back to"),
+                 (self.nav_fwd, r.can_forward(), self.nav_fwd_tip, 1,
+                  "Forward to")]
+        sn = getattr(self, "sidenav", None)
+        if sn is not None:
+            pairs += [(sn.back, r.can_back(), sn.back_tip, -1, "Back to"),
+                      (sn.fwd, r.can_forward(), sn.fwd_tip, 1,
+                       "Forward to")]
+        for lbl, ok, tip, step, word in pairs:
             with contextlib.suppress(tk.TclError):
-                lbl.configure(bg=t["window_bg"],
+                lbl.configure(bg=nav_color(t, "nav_bg") if sn is not None
+                              and str(lbl).startswith(str(sn.frame))
+                              else t["window_bg"],
                               fg=t["text_fg"] if ok else t["border"],
                               cursor="hand2" if ok else "arrow")
             if ok:
@@ -56941,6 +57425,8 @@ class MiniWireshark:
             for _o, _b, lbl in self.tabstrip.tabs.values():
                 ring_padding(lbl, pady=1 if c else 3)
             self.tabstrip.schedule()
+            if self.sidenav is not None:
+                self.sidenav.set_compact(c)
             if self.config.get("capture.quick_filters", None) is None:
                 self.tabs["packets"].toggle_quick_filters(not c,
                                                           remember=False)
@@ -57281,6 +57767,10 @@ class MiniWireshark:
                         self._toggle_active_scanning))
         if LEDGER.killed:
             text = "\U0001F6D1 KILL SWITCH ON — " + KILL_SWITCH_EFFECT
+            if data:
+                # V6 step 1: the data was not live and the kill switch hid
+                # that (it came first); both are true, so both are said
+                text += "\n" + translate_text(data) + self._data_label_tag()
             colors = ("mode_quiet_bg", "mode_quiet_fg")
         elif data:
             # 5.3.4 (ST-08): each piece in the current language (the
@@ -57893,7 +58383,11 @@ class MiniWireshark:
         def run():
             self._insp_job = None
             with contextlib.suppress(tk.TclError):
-                self._inspector_fit(self.root.winfo_width())
+                w = self.root.winfo_width()
+                if self.ux_modern and self.sidenav is not None:
+                    self.sidenav.set_width(w)
+                    w -= self.sidenav.width    # the Inspector's room
+                self._inspector_fit(w)
             self._inspector_width(floor=px(200))
         self._insp_job = self.root.after(120, run)
 
@@ -57981,6 +58475,12 @@ class MiniWireshark:
                 ("Measure this computer's speed again",
                  lambda: self.start_calibration(force=True)),
                 ("Save this view as a workspace…", self.save_workspace)]
+        if FEATURES.get("ux_modern", True):
+            # actions, like Full Power: a "setting" row is named
+            # "Settings › …" and opens that page
+            acts += [("UX: Modern (views in a list at the left)",
+                      lambda: self.set_ux("Modern")),
+                     ("UX: Old (the 5.x layout)", lambda: self.set_ux("Old"))]
         items += [(a, "action", fn) for a, fn in acts]
         for name in TASK_WORKSPACES:
             items.append((f"Workspace: {name}", "workspace",
@@ -58046,7 +58546,8 @@ class MiniWireshark:
                     "Go to packet…": "goto_packet",
                     "Clear and start fresh…": "clear", "Export…": "export",
                     "Back": "back", "Forward": "forward",
-                    "Explain inline (on / off)": "explain"}
+                    "Explain inline (on / off)": "explain",
+                    "Settings": "settings"}
 
     def shortcut_text(self, name):
         """The key for a configurable shortcut as people read it
@@ -60529,6 +61030,76 @@ class MiniWireshark:
         if sw is not None and sw.alive():
             sw.sync_key("appearance.beginner_mode", self.beginner_mode)
 
+    # ---- V6: UX: Old / Modern ---------------------------------------------
+    def _nav(self):
+        """The list of views in use: the sidebar (UX: Modern) or the tab
+        strip (UX: Old). Both offer the same interface."""
+        sn = getattr(self, "sidenav", None)
+        if sn is not None and getattr(self, "ux_modern", False):
+            return sn
+        return self.tabstrip
+
+    def _sync_navs(self):
+        with contextlib.suppress(AttributeError):
+            self.tabstrip.sync()
+        sn = getattr(self, "sidenav", None)
+        if sn is not None and getattr(self, "ux_modern", False):
+            sn.sync()
+
+    def _apply_ux(self, name):
+        """UX: Old is the 5.x window. UX: Modern shows the views in a list
+        at the left instead of the tab strip. Only that row changes: the
+        header, the state line, the capture bar, the Inspector and the
+        status bar are never unpacked or moved, and no widget changes
+        parent (Tk cannot). The tab, its filter and its selection stay as
+        they are, so the switch is live."""
+        modern = name == "Modern" and FEATURES.get("ux_modern", True)
+        if modern == self.ux_modern and (not modern or (
+                self.sidenav is not None and
+                self.sidenav.frame.winfo_manager())):
+            return
+        had = self.root.focus_get() if self.root.winfo_exists() else None
+        try:
+            if modern:
+                if self.sidenav is None:
+                    self.sidenav = SideNav(self, self.root)
+                self.ux_modern = True
+                self.sidenav.set_width(self.root.winfo_width()
+                                       if self.root.winfo_width() > 1
+                                       else self.root.winfo_screenwidth())
+                self.sidenav.set_compact(bool(getattr(self, "_compact", False)))
+                self.sidenav.frame.pack(side="left", fill="y",
+                                        before=self.body)
+                self.strip_row.pack_forget()
+            else:
+                self.ux_modern = False
+                if self.sidenav is not None:
+                    self.sidenav.frame.pack_forget()
+                if not self.strip_row.winfo_manager():
+                    self.strip_row.pack(fill="x", before=self.nb)
+        except tk.TclError:
+            LOG.debug("apply ux", exc_info=True)
+        self._sync_navs()
+        self._sync_nav()
+        if modern:
+            self.sidenav.start_badges()
+        self._body_resized()
+        # the focus was on a row of the list that is now hidden: the same
+        # place in the other list
+        with contextlib.suppress(tk.TclError, AttributeError):
+            if had is not None and self._region_of(had) == "tabs" and \
+                    not had.winfo_viewable():
+                lbl = self._nav().selected_label()
+                (lbl or self.nb).focus_set()
+
+    def set_ux(self, name):
+        """Settings, Ctrl+K: switch UX and remember it."""
+        name = "Modern" if name == "Modern" else "Old"
+        self.config.set("appearance.ux", name)
+        self.config.save()
+        self._apply_ux(name)
+        self._set_banner(translate_text("UX: %s") % translate_text(name))
+
     def _apply_ui_mode(self):
         """Beginner hides the technical tabs and fields; Advanced shows
         them. Nothing is removed and the data is identical."""
@@ -60560,7 +61131,7 @@ class MiniWireshark:
                 lbl.pack_forget()
                 ent.pack_forget()
         with contextlib.suppress(AttributeError):
-            self.tabstrip.sync()
+            self._sync_navs()
 
     def _apply_locale(self):
         shown = getattr(self, "_locale_shown", "en")
@@ -60610,7 +61181,7 @@ class MiniWireshark:
             self.clear_btn.configure(text=tr("btn_clear"))
             for tab in self.tabs.values():
                 self.nb.tab(tab.frame, text=tr(tab.label_key))
-            self.tabstrip.sync()
+            self._sync_navs()
         except (tk.TclError, AttributeError):
             pass
         self._restyle_mode_banner()
@@ -60647,7 +61218,7 @@ class MiniWireshark:
             self.inspector.refresh()
         self._restyle_mode_banner()
         with contextlib.suppress(AttributeError):
-            self.tabstrip.sync()
+            self._sync_navs()
         self._sync_nav()
         for tab in self.tabs.values():
             if tab.is_visible():
@@ -61343,7 +61914,7 @@ proc ::mw_explicit_fonts {top names} {
     def _first_stop_in(self, frame, start=None):
         """The first widget inside `frame` that Tab reaches (after
         `start`, else the shown tab's label)."""
-        w = start or self.tabstrip.selected_label() or self.search_entry
+        w = start or self._nav().selected_label() or self.search_entry
         first = w
         prefix = str(frame) + "."
         for _ in range(600):
@@ -61405,7 +61976,7 @@ proc ::mw_explicit_fonts {top names} {
         has one on screen), its table, the Inspector (when shown) and the
         status line."""
         out = [("search", self.search_entry)]
-        lbl = self.tabstrip.selected_label()
+        lbl = self._nav().selected_label()
         if lbl is not None:
             out.append(("tabs", lbl))
         tab = self.tabs.get(self.current_tab_name())
@@ -61443,7 +62014,9 @@ proc ::mw_explicit_fonts {top names} {
         if self._under(widget, getattr(self, "status_frame", None)):
             return "status"
         if self._under(widget, self.tabstrip.frame) or self._under(
-                widget, self.nav_frame):
+                widget, self.nav_frame) or (
+                self.sidenav is not None and self.ux_modern and
+                self._under(widget, self.sidenav.frame)):
             return "tabs"
         if fe is not None and (widget is fe or (
                 tab is not None and str(fe.winfo_parent()) != str(tab.frame)
@@ -61504,6 +62077,13 @@ proc ::mw_explicit_fonts {top names} {
             return None
         self._refresh_shown_tab()
         self._set_banner("\U0001F504  Refreshed this tab.")
+        return "break"
+
+    def _settings_key(self, event=None):
+        """Ctrl+comma: Settings (only from the main window)."""
+        if event is not None and not self._in_main(event):
+            return None
+        self._open_settings()
         return "break"
 
     def _sheet_key(self, event=None):
@@ -61645,6 +62225,7 @@ proc ::mw_explicit_fonts {top names} {
             "refresh": lambda e=None: self._refresh_key(e),
             "pane_narrower": lambda e=None: self._resize_pane(-1, e),
             "pane_wider": lambda e=None: self._resize_pane(1, e),
+            "settings": lambda e=None: self._settings_key(e),
         }
         shortcuts = dict(DEFAULT_SHORTCUTS)
         shortcuts.update(self.config.data.get("shortcuts") or {})
@@ -67293,6 +67874,7 @@ proc ::mw_explicit_fonts {top names} {
         self.mode_ui_var.set("Beginner" if self.beginner_mode else
                              "Advanced")
         self._apply_ui_mode()
+        self._apply_ux(cfg.get("appearance.ux", "Old"))
         set_locale(cfg.get("general.language", "English"))
         self._apply_locale()
         self._apply_shortcuts()
@@ -94920,7 +95502,7 @@ def _m16_tk():
 
 # visible literals that are rightly the same in a language
 I18N_SAME = {"MiniWireshark": ("fr", "es"), "Session ▾": ("fr",),
-             "DNS…": ("fr", "es")}
+             "DNS…": ("fr", "es"), "Alt+← / Alt+→": ("fr", "es")}
 
 
 @self_test()
@@ -112971,7 +113553,7 @@ def t_q35_gui_test_counts_skips(ctx):
 # ---- keyboard-only navigation, slice C (focus regions, tab strip, keys) ----
 NEW_KEYBOARD_SHORTCUTS = ("regions", "regions_back", "focus_table",
                           "shortcut_sheet", "mode_toggle", "refresh",
-                          "pane_narrower", "pane_wider")
+                          "pane_narrower", "pane_wider", "settings")
 # the defaults older than the reserved list: they keep their keys
 OLDER_SHORTCUTS = ("start", "stop", "clear", "export", "find", "undo",
                    "inspector", "palette", "goto_packet", "back", "forward",
@@ -114226,6 +114808,185 @@ def gt_a6_alerts_1024(app, ctx):
         root.maxsize(*max0)
         root.geometry(geo0)
         _gui_pump(root, 0.4)
+
+
+@self_test()
+def t_v6_ux_setting_checked(ctx):
+    """V6 (UX: Old / Modern): the setting is a choice of the two, Old by
+    default, so a 5.x settings file opens as before; a damaged value goes
+    back to Old; Ctrl+comma opens Settings and is not Ctrl+period."""
+    d = _default_config()
+    assert d["appearance"]["ux"] == "Old"
+    bad = _default_config()
+    bad["appearance"]["ux"] = "Purple"
+    assert "appearance.ux" in clean_config_values(bad)
+    assert bad["appearance"]["ux"] == "Old"
+    for ok in ("Old", "Modern"):
+        good = _default_config()
+        good["appearance"]["ux"] = ok
+        assert "appearance.ux" not in clean_config_values(good)
+    assert _norm_seq(DEFAULT_SHORTCUTS["settings"]) == \
+        _norm_seq("<Control-comma>")
+    assert _norm_seq(DEFAULT_SHORTCUTS["settings"]) != \
+        _norm_seq(DEFAULT_SHORTCUTS["stop"])
+    assert shortcut_reserved("settings", "<Control-comma>") == ""
+    assert "ux_modern" in FEATURES and "ux_modern" in FEATURE_HELP
+
+
+@gui_test_step("V6 UX: Old to Modern and back keeps the view, its filter "
+               "and selection; header, state line and tool bar stay; the "
+               "side list's keys, F6, Ctrl+1..4 and Beginner work; every "
+               "row fits at 1024x690 in English, French and Spanish")
+def gt_v6_ux_modern(app, ctx):
+    root = app.root
+    keep = (root.geometry(), root.maxsize(), app.beginner_mode,
+            app.config.get("general.language", "English"),
+            app.config.get("appearance.ux", "Old"))
+    fixed = [app.mode_banner, app.search_entry, app.start_btn]
+    try:
+        root.maxsize(px(4000), px(3000))
+        root.geometry(px_geo("1440x900"))
+        app.config.set("appearance.ux", "Old")
+        app._apply_ux("Old")
+        _gui_pump(root, 0.4)
+        tab = app._select_tab("devices")
+        fe = getattr(tab, "filter_entry", None)
+        if fe is not None:
+            fe.delete(0, "end")
+            fe.insert(0, "a")
+        _gui_pump(root, 0.3)
+        sel_tab = str(app.nb.select())
+        seen = [w.winfo_viewable() for w in fixed]
+        # as Settings does: the setting, then the window (a later
+        # settings change applies what is saved)
+        app.config.set("appearance.ux", "Modern")
+        app._apply_ux("Modern")
+        _gui_pump(root, 0.5)
+        sn = app.sidenav
+        assert app.ux_modern and sn is not None
+        assert sn.frame.winfo_viewable(), "the side list is not shown"
+        assert not app.strip_row.winfo_ismapped(), "tabs still in a row"
+        assert str(app.nb.select()) == sel_tab
+        assert [w.winfo_viewable() for w in fixed] == seen, \
+            "the header, state line or tool bar moved"
+        if fe is not None:
+            assert fe.get() == "a", fe.get()
+        # every visible view has a row, in the notebook's order
+        assert sn.order and all(t in sn.tabs for t in sn.order)
+        lbl = sn.selected_label()
+        assert lbl is not None and str(lbl.cget("takefocus")) == "1"
+        # Up / Down / Home / End along the rows show the views
+        _kbd_press(root, lbl, "<End>")
+        assert str(app.nb.select()) == sn.order[-1]
+        _kbd_press(root, None, "<Home>")
+        assert str(app.nb.select()) == sn.order[0]
+        _kbd_press(root, None, "<Down>")
+        assert str(app.nb.select()) == sn.order[1]
+        assert root.focus_get() is sn.tabs[sn.order[1]][2]
+        # F6 reaches the list: it is a region
+        assert "tabs" in [n for n, _w in app._regions()]
+        assert app._region_of(root.focus_get()) == "tabs"
+        # Ctrl+1..4 still pick the groups
+        for gi in range(len(TAB_GROUPS)):
+            app.select_group(gi)
+            _gui_pump(root, 0.1)
+            assert tab_group_of(app.current_tab_name()) == gi, gi
+        # Beginner: fewer rows, no empty caption
+        n_adv = len(sn.order)
+        app.beginner_mode = True
+        app._apply_ui_mode()
+        _gui_pump(root, 0.4)
+        assert len(sn.order) < n_adv, (len(sn.order), n_adv)
+        for gi, (f, _n, _k) in sn.captions.items():
+            has = any(tab_group_of(sn._name_of(t)) == gi for t in sn.order)
+            assert bool(f.winfo_ismapped()) == has, gi
+        app.beginner_mode = False
+        app._apply_ui_mode()
+        _gui_pump(root, 0.4)
+        # 1024x690: the narrow list; every row and caption whole
+        root.geometry(px_geo("1024x690"))
+        _gui_pump(root, 0.8)
+        assert sn.width == px(SIDENAV_NARROW), sn.width
+        for lang in ("English", "Français", "Español"):
+            app.config.set("general.language", lang)
+            app._apply_runtime_settings()
+            _gui_pump(root, 0.6)
+            bottom = sn.frame.winfo_rooty() + sn.frame.winfo_height()
+            for t in sn.order:
+                row, _tk, lb, badge = sn.tabs[t]
+                assert row.winfo_ismapped(), (
+                    lang, lb.cget("text"), row.winfo_manager(),
+                    sn.frame.winfo_ismapped(), sn.frame.winfo_height(),
+                    root.winfo_height(), app.ux_modern)
+                assert row.winfo_rooty() + row.winfo_height() <= bottom, \
+                    (lang, lb.cget("text"), "below the window")
+                room = row.winfo_width() - 3 - (badge.winfo_width()
+                                                if badge.winfo_ismapped()
+                                                else 0)
+                need = tkfont.Font(font=lb.cget("font")).measure(
+                    lb.cget("text")) + 2 * int(lb.cget("padx"))
+                assert need <= room, (lang, lb.cget("text"), need, room)
+            for f, nl, kl in sn.captions.values():
+                if f.winfo_ismapped():
+                    need = tkfont.Font(font=nl.cget("font")).measure(
+                        nl.cget("text")) + tkfont.Font(
+                        font=kl.cget("font")).measure(kl.cget("text")) + 28
+                    assert need <= f.winfo_width(), (lang, nl.cget("text"))
+                    # English keeps every group's key on its line
+                    assert lang != "English" or kl.cget("text"), \
+                        nl.cget("text")
+        # shorter still (Spanish, 1024x560): the list scrolls, and the
+        # shown view's row is always on screen
+        root.geometry(px_geo("1024x560"))
+        _gui_pump(root, 0.8)
+        for t in (sn.order[-1], sn.order[0], sn.order[-2]):
+            app.nb.select(t)
+            _gui_pump(root, 0.4)
+            row = sn.tabs[t][0]
+            top_y = sn.frame.winfo_rooty()
+            bottom = top_y + sn.frame.winfo_height()
+            assert row.winfo_ismapped(), t
+            assert top_y <= row.winfo_rooty() and \
+                row.winfo_rooty() + row.winfo_height() <= bottom, \
+                (sn.tabs[t][2].cget("text"), row.winfo_rooty(), top_y,
+                 bottom, sn._off)
+        b4 = sn._off
+        sn.frame.event_generate("<Button-5>" if b4 == 0 else "<Button-4>")
+        _gui_pump(root, 0.2)
+        assert sn._off != b4 or sn.inner.winfo_reqheight() <= \
+            sn.frame.winfo_height(), "the wheel does not scroll the list"
+        # the kill switch in demo data: both are said
+        was = LEDGER.killed
+        LEDGER.killed = True
+        try:
+            if DATA_MODE_TEXT.get(app.data_mode):
+                text = app.state_line_parts()[0]
+                assert "KILL SWITCH" in text and "\n" in text, text
+        finally:
+            LEDGER.killed = was
+        # and back: the tab row as before, same view
+        sel_tab = str(app.nb.select())
+        app.config.set("appearance.ux", "Old")
+        app._apply_ux("Old")
+        _gui_pump(root, 0.5)
+        assert app.strip_row.winfo_ismapped()
+        assert not sn.frame.winfo_ismapped()
+        assert str(app.nb.select()) == sel_tab
+    finally:
+        if fe is not None:
+            fe.delete(0, "end")
+        app.config.set("general.language", keep[3])
+        app._apply_runtime_settings()
+        app.beginner_mode = keep[2]
+        app._apply_ui_mode()
+        app.config.set("appearance.ux", keep[4])
+        app._apply_ux(keep[4])
+        root.maxsize(*keep[1])
+        root.geometry(keep[0])
+        _gui_pump(root, 0.5)
+
+
+
 
 
 
