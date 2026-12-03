@@ -2,6 +2,14 @@
 
 All notable changes to MiniWireshark. Versions follow `MAJOR.MINOR.PATCH`; each release is one `.py` file attached to its [GitHub release](https://github.com/darkckillerc4/MiniWireshark/releases). Checksums are in [docs/VERSIONS.md](docs/VERSIONS.md).
 
+## [Unreleased] — 6.0
+
+**UX: Old / Modern**
+
+- **A new UX setting.** Settings → Appearance → UX picks *Old* (the 5.x window, the default) or *Modern*. Modern lists the views at the left in their four groups, with each group's `Ctrl+1` … `Ctrl+4` key beside its name, a count of new devices and open alerts beside those views, and Back and Forward above. No view name is cut or wrapped, even at 1024 pixels wide in French or Spanish. The header, the state line, the capture bar, the Inspector and the status bar stay where they are, and switching keeps the view, its filter and its selection. `Ctrl+K` also switches it.
+- **`Ctrl+,` opens Settings.** It is the only new key.
+- **The state line says both.** With the kill switch on while you look at demo data or a file, it now says both, instead of only the kill switch.
+
 ## [5.3.4] — 2026-11-27
 
 A medium release that makes MiniWireshark safer, easier to start and easier to understand. Every finding of the 5.2.3 security audit is fixed in the code (four of the fixes still need a check on real hardware: a Windows PC, a Mac and a real Wi-Fi roam), new screens explain your network to a beginner, and the largest bug campaign so far ran before, during and after the new features.
