@@ -8797,11 +8797,13 @@ MODERN_STYLES = ('Sleek', 'Signal / Voltage', 'Atlas', 'Scope', 'Fiber', 'Bluepr
 # the same official repository the update check trusts, and no other
 MODERN_PACK_URL = ("https://raw.githubusercontent.com/" + OFFICIAL_UPDATE_REPO +
                    "/main/themes/modern-pack.json")
-MODERN_PACK_SHA256 = "30cc2aeb03824b44d8648acd57c4d8add28a2f2479687f5b7af66d6a30be9f9d"
+MODERN_PACK_SHA256 = "6abe591209665718dc3dabc8241127f706cfea26d362375011f941d7429fe365"
 MODERN_PACK_MAX = 64 * 1024
 MODERN_LINES = {}        # style -> (light line, dark line), from the pack
 MODERN_FONTS = {}        # style -> (body font, title font)
 MODERN_PLOT = {}         # style -> how its charts are drawn
+MODERN_ICONS = {}        # name -> SVG drawing (24 x 24, stroke only)
+MODERN_EMOJI = {}        # an emoji used as an icon -> icon name
 MODERN_STATE = {"on": False, "style": "Sleek", "pending": False}
 MODERN_EXTRA = {}        # palette -> on_accent, select, edge, raised, link
 # canonical (Legacy light) colour -> the theme key it plays in Modern
@@ -8967,6 +8969,9 @@ def on_accent_fg(app):
 
 
 _HEX_LINE = re.compile(r"^(#[0-9a-f]{6} ){22}#[0-9a-f]{6}$")
+_ICON_SAFE = re.compile(
+    r'^(<(path|rect|circle|line|polyline)(?: (?:d|x|y|x1|x2|y1|y2|cx|cy|r|rx|'
+    r'width|height|points|fill|stroke|stroke-width)="[-0-9a-zA-Z .,]*")*/>)+$')
 
 
 def modern_pack_path():
@@ -9000,6 +9005,11 @@ def load_modern_pack(path=None, sha=None):
                  if k in styles}
         plot = {k: dict(v) for k, v in pack.get("plot", {}).items()
                 if k in styles and isinstance(v, dict)}
+        # icons are drawings only: no text, scripts, links or images
+        icons = {str(k)[:20]: str(v) for k, v in pack.get("icons", {}).items()
+                 if len(str(v)) < 2000 and _ICON_SAFE.match(str(v))}
+        emo = {str(k)[:4]: str(v) for k, v in pack.get("emoji", {}).items()
+               if str(v) in icons}
     except (ValueError, KeyError, TypeError, AttributeError,
             AssertionError) as e:
         LOG.warning("Modern pack: not readable (%s), not used", e)
@@ -9010,6 +9020,10 @@ def load_modern_pack(path=None, sha=None):
     MODERN_FONTS.update(fonts)
     MODERN_PLOT.clear()
     MODERN_PLOT.update(plot)
+    MODERN_ICONS.clear()
+    MODERN_ICONS.update(icons)
+    MODERN_EMOJI.clear()
+    MODERN_EMOJI.update(emo)
     return True
 
 
@@ -31656,6 +31670,7 @@ Modern style ¦ Style moderne ¦ Estilo moderno
 Atlas ¦ Atlas ¦ Atlas
 Blueprint ¦ Plan ¦ Plano
 Fiber ¦ Fibre ¦ Fibra
+Wi-Fi signal, this computer ¦ Signal Wi-Fi, cet ordinateur ¦ Señal Wi-Fi, este equipo
 Download now ¦ Téléchargement actuel ¦ Descarga actual
 Upload now ¦ Envoi actuel ¦ Subida actual
 Peak download ¦ Téléchargement maximal ¦ Descarga máxima
@@ -44921,6 +44936,9 @@ class DashboardTab(BaseTab):
             with contextlib.suppress(tk.TclError):
                 if lbl.cget("text") != text or lbl.cget("fg") != fg:
                     lbl.configure(text=text, fg=fg)
+            if key == self.ANSWERS[0][0]:           # V6 Modern
+                with contextlib.suppress(tk.TclError, AttributeError):
+                    app.modern_signal(self.answer_cards[key][0], text)
         with contextlib.suppress(tk.TclError):
             h = app.honesty_line()
             if self.honest_lbl.cget("text") != h:
@@ -62583,9 +62601,111 @@ proc ::mw_retheme {w map fgnew deffg} {
                 orig[w] = text
                 w.configure(text=self.sentence_case(text))
 
+    def _modern_icon(self, name, size, color):
+        cache = self.__dict__.setdefault("_mw_icon_cache", {})
+        key = (name, size, color)
+        if key not in cache:
+            svg = ('<svg xmlns="http://www.w3.org/2000/svg" width="%d" '
+                   'height="%d" viewBox="0 0 24 24"><g fill="none" '
+                   'stroke="%s" stroke-width="1.8" stroke-linecap="round" '
+                   'stroke-linejoin="round">%s</g></svg>'
+                   % (size, size, color, MODERN_ICONS[name]))
+            cache[key] = tk.PhotoImage(master=self.root, data=svg,
+                                       format="svg")
+        return cache[key]
+
+    def _modern_icons(self, pal):
+        """Emoji used as icons become the style's line icons (Modern);
+        Legacy gets its text back."""
+        orig = self.__dict__.setdefault("_mw_icons", {})
+        tabs = self.__dict__.setdefault("_mw_tab_names", {})
+        for tid, text in list(tabs.items()):
+            with contextlib.suppress(tk.TclError):
+                self.nb.tab(tid, text=text)
+        tabs.clear()
+        for w, (text, image, compound) in list(orig.items()):
+            with contextlib.suppress(tk.TclError):
+                w.configure(text=text, image=image, compound=compound)
+        orig.clear()
+        if pal not in MODERN_EXTRA or not MODERN_ICONS or not str(
+                self.root.tk.call("info", "patchlevel")).startswith("9"):
+            return
+        stack = [self.root]
+        while stack:
+            w = stack.pop()
+            with contextlib.suppress(Exception):
+                stack.extend(w.winfo_children())
+            if w.winfo_class() not in ("Label", "Button"):
+                continue
+            try:
+                text = str(w.cget("text"))
+                if not text or str(w.cget("image")) or \
+                        str(w.cget("textvariable")):
+                    continue
+            except tk.TclError:
+                continue
+            first = text.split(" ", 1)[0].replace("\ufe0f", "")
+            name = MODERN_EMOJI.get(first)
+            if name is None:
+                continue
+            rest = text[len(text.split(" ", 1)[0]):].lstrip()
+            try:
+                f = tkfont.Font(font=w.cget("font"))
+                size = max(12, int(f.metrics("linespace") * .9))
+                img = self._modern_icon(name, size, str(w.cget("fg")))
+            except (tk.TclError, KeyError):
+                continue
+            orig[w] = (text, "", str(w.cget("compound")) or "none")
+            w.configure(image=img, text=(" " + rest) if rest else "",
+                        compound="left" if rest else "center")
+        for tid in self.nb.tabs():
+            with contextlib.suppress(tk.TclError):
+                text = str(self.nb.tab(tid, "text"))
+                first = text.split(" ", 1)[0].replace("\ufe0f", "")
+                if first in MODERN_EMOJI and " " in text:
+                    tabs[tid] = text
+                    self.nb.tab(tid, text=" " + text.split(" ", 1)[1])
+
+    def modern_signal(self, card, answer_text):
+        """A Wi-Fi signal meter in the "Is anything wrong?" card when the
+        answer quotes a signal strength (Modern); gone in Legacy."""
+        meter = getattr(card, "_mw_signal", None)
+        m = re.search(r"(-\d{2,3}) ?dBm", answer_text or "")
+        pal = palette_name(self.theme_name, self.high_contrast)
+        if pal not in MODERN_EXTRA or not m:
+            if meter is not None:
+                meter.destroy()
+                card._mw_signal = None
+            return
+        dbm = int(m.group(1))
+        lit = 4 if dbm >= -55 else 3 if dbm >= -65 else 2 if dbm >= -75 else 1
+        t = self.theme
+        col = t["good_fg"] if lit >= 3 else t["warn_fg"] if lit == 2 \
+            else t["danger_fg"]
+        if meter is None:
+            meter = tk.Canvas(card, height=46, highlightthickness=0, bd=0)
+            kids = card.pack_slaves()
+            meter.pack(anchor="w", pady=(4, 0),
+                       before=kids[1] if len(kids) > 1 else None)
+            card._mw_signal = meter
+        meter.configure(bg=str(card._mw_surf) if hasattr(card, "_mw_surf")
+                        else t["card_bg"], width=220)
+        meter.delete("all")
+        for i in range(4):
+            h = 9 + i * 8
+            meter.create_rectangle(2 + i * 9, 42 - h, 8 + i * 9, 42,
+                                   fill=col if i < lit else t["grid"],
+                                   width=0)
+        meter.create_text(46, 0, anchor="nw", text=f"{dbm} dBm", fill=col,
+                          font=default_font(15))
+        meter.create_text(46, 44, anchor="sw", fill=t["muted_fg"],
+                          font=default_font(8),
+                          text=translate_text("Wi-Fi signal, this computer"))
+
     def _modern_sweep(self, pal):
         """Swap the literal colours above for theme keys (Modern), or put
         the originals back (Legacy, high contrast)."""
+        self._modern_icons(pal)
         self._modern_labels(pal)
         self._modern_cards(pal)
         orig = self.__dict__.setdefault("_modern_orig", {})
@@ -96991,6 +97111,11 @@ def t_v6_modern_pack_checked(ctx):
             f.write(b"{}")
         assert not load_modern_pack(bad, hashlib.sha256(b"{}").hexdigest())
         assert load_modern_pack(path)
+        assert MODERN_ICONS and set(MODERN_EMOJI.values()) <= set(MODERN_ICONS)
+        assert not _ICON_SAFE.match('<script>alert(1)</script>')
+        assert not _ICON_SAFE.match('<image href="http://x/y.png"/>')
+        assert not _ICON_SAFE.match('<path d="M0 0" onload="x"/>')
+        assert all(_ICON_SAFE.match(v) for v in MODERN_ICONS.values())
         was = LEDGER.killed
         LEDGER.killed = True
         try:
