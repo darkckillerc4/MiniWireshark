@@ -117768,6 +117768,66 @@ def gt_v6_modern_chrome(app, ctx):
         _gui_pump(root, 0.4)
 
 
+@gui_test_step("V6 Modern: each style's folio in the status bar names "
+               "the shown tab, readable, and follows a tab switch; banded "
+               "rows in Phosphor and Blueprint only; Legacy has neither")
+def gt_v6_modern_folio(app, ctx):
+    if _modern_pack_for_tests() is None:
+        return "skip"
+    root = app.root
+    keep = (app.config.get("appearance.mode", "Legacy"),
+            app.config.get("appearance.modern_style", "Sleek"),
+            app.current_tab_name())
+    probe = ttk.Treeview(root)
+    striped = "striped" in probe.configure()        # Tk 9 only
+    probe.destroy()
+    try:
+        for style in ("Sleek", "Blueprint", "Root", "Phosphor"):
+            app.config.set("appearance.mode", "Modern")
+            app.config.set("appearance.modern_style", style)
+            set_modern("Modern", style)
+            app._apply_theme()
+            for name in ("devices", "alerts"):
+                tab = app._select_tab(name)
+                _gui_pump(root, 0.4)
+                f = getattr(app, "_folio", None)
+                if style == "Sleek":            # the quiet one has none
+                    assert f is None or not f.winfo_ismapped(), style
+                else:
+                    assert f is not None and f.winfo_ismapped(), style
+                    assert f.winfo_toplevel() is root and \
+                        f.master is app.status_frame
+                    text = str(f.cget("text"))
+                    if style in ("Root", "Phosphor"):
+                        assert name[:3] in text.lower(), (style, text)
+                    n = str(len(tab.tree.get_children()))
+                    if style == "Blueprint":
+                        assert f"QTY {n}" in text, (text, n)
+                    assert wcag_contrast(str(f.cget("fg")),
+                                         str(f.cget("bg"))) >= 4.5, \
+                        (style, f.cget("fg"), f.cget("bg"))
+                if striped:
+                    want = style in ("Phosphor", "Blueprint")
+                    assert bool(int(tab.tree.cget("striped"))) == want, \
+                        (style, name)
+        app.config.set("appearance.mode", "Legacy")
+        set_modern("Legacy", keep[1])
+        app._apply_theme()
+        _gui_pump(root, 0.4)
+        f = getattr(app, "_folio", None)
+        assert f is None or not f.winfo_ismapped()
+        if striped:
+            assert not int(app.tabs["devices"].tree.cget("striped"))
+    finally:
+        app.config.set("appearance.mode", keep[0])
+        app.config.set("appearance.modern_style", keep[1])
+        set_modern(keep[0], keep[1])
+        app._apply_theme()
+        with contextlib.suppress(KeyError):
+            app._select_tab(keep[2])
+        _gui_pump(root, 0.4)
+
+
 @gui_test_step("V6 UX: Old to Modern and back keeps the view, its filter "
                "and selection; header, state line and tool bar stay; the "
                "side list's keys, F6, Ctrl+1..4 and Beginner work; every "
