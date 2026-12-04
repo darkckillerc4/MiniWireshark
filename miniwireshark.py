@@ -58228,6 +58228,7 @@ class MiniWireshark:
     def _on_tab_changed(self, _e=None):
         with contextlib.suppress(AttributeError):
             self._sync_navs()
+            self._folio_draw()
         cur = self.current_tab_name()
         if getattr(self, "_theme_pending", None):
             # a theme change is still recolouring the hidden tabs
@@ -63481,6 +63482,8 @@ proc ::mw_retheme {w map fgnew deffg} {
                 tab._mw_plate_no = i + 1
                 tab._mw_plate_sig = None
                 self._plate_draw(tab)
+        self._folio_draw()
+        self._modern_stripes(pal if on else None)
         if on and getattr(self, "_plate_job", None) is None:
             self._plate_job = self.root.after(2000, self._plate_tick)
 
@@ -63493,7 +63496,94 @@ proc ::mw_retheme {w map fgnew deffg} {
             if getattr(tab, "_mw_plate", None) is not None and \
                     tab.is_visible():
                 self._plate_draw(tab)
+        self._folio_draw()
         self._plate_job = self.root.after(2000, self._plate_tick)
+
+    # banded rows: green-bar paper, a drawing's ruled list, a split-flap
+    # board. Tk 9 Treeview -striped; Tk 8.6 has none and stays plain.
+    STRIPED = ("Phosphor", "Blueprint", "Signal / Voltage")
+
+    def _modern_stripes(self, pal):
+        on = pal is not None and MODERN_STATE["style"] in self.STRIPED
+        with contextlib.suppress(tk.TclError):
+            if on:
+                ttk.Style().configure(
+                    "Treeview", stripedbackground=MODERN_EXTRA[pal]["raised"])
+            for tab in getattr(self, "tabs", {}).values():
+                tree = getattr(tab, "tree", None)
+                if tree is not None:
+                    tree.configure(striped=on)
+
+    # each style's folio at the left of the status bar: where you are, in
+    # the style's own voice (a tmux status line, a scope readout, a CRT
+    # operator row, a drawing's sheet number...). Sleek has none.
+    @staticmethod
+    def _roman(n):
+        out = ""
+        for v, r in ((10, "X"), (9, "IX"), (5, "V"), (4, "IV"), (1, "I")):
+            while n >= v:
+                out, n = out + r, n - v
+        return out
+
+    def folio_text(self, style, name, i, total, n, alerts, clock):
+        """The folio's words; '' for none."""
+        k = min(7, max(0, n).bit_length())
+        return {
+            "Signal / Voltage": f"{name.upper()}  ▸ {n:04d}",
+            "Atlas": f"Plate {self._roman(i)} of {self._roman(total)}"
+                     f" · {n} entries",
+            "Scope": f"CH{i} {name[:3].upper()} {n} │ ALRT {alerts} │ "
+                     f"{clock}",
+            "Fiber": f"port {i:03d} · {n} lit",
+            "Blueprint": f"SHEET {i} OF {total} · QTY {n} · REV A",
+            "Studio": f"CH {i:02d}  {'▮' * k}{'▯' * (7 - k)}",
+            "Swiss": f"{i:02d} / {total:02d}",
+            "Root": f"[mw] {i - 1}:{name.lower()}*  {clock}",
+            "Phosphor": f"{name.upper()}  ▮  ALRT {alerts:02d}  {clock}",
+        }.get(style, "")
+
+    REVERSED_FOLIO = ("Signal / Voltage", "Root", "Phosphor")
+
+    def _folio_draw(self):
+        bar = getattr(self, "status_frame", None)
+        if bar is None:
+            return
+        lbl = getattr(self, "_folio", None)
+        pal = palette_name(self.theme_name, self.high_contrast)
+        x, style = MODERN_EXTRA.get(pal), MODERN_STATE["style"]
+        text = ""
+        with contextlib.suppress(tk.TclError, AttributeError, ValueError):
+            if x is not None and self._modern_on():
+                cur = self.current_tab_name()
+                tabs = list(self.tabs)
+                tab = self.tabs[cur]
+                tree = getattr(tab, "tree", None)
+                n = len(tree.get_children()) if tree is not None else 0
+                al = self.tabs.get("alerts")
+                alerts = len(al.tree.get_children()) if al is not None \
+                    and getattr(al, "tree", None) is not None else 0
+                name = re.sub(r"^\W+", "", str(self.nb.tab(tab.frame,
+                                                            "text")))
+                text = self.folio_text(style, name, tabs.index(cur) + 1,
+                                       len(tabs), n, alerts,
+                                       time.strftime("%H:%M"))
+        with contextlib.suppress(tk.TclError):
+            if not text:
+                if lbl is not None and lbl.winfo_manager():
+                    lbl.pack_forget()
+                return
+            if lbl is None:
+                lbl = self._folio = tk.Label(bar, padx=8, pady=4)
+                lbl._mw_noflow = True
+            t = THEMES[pal]
+            rev = style in self.REVERSED_FOLIO
+            size = tkfont.Font(font=self.status_lbl.cget("font")).actual(
+                "size")                  # the status bar's own size
+            lbl.configure(text=text, font=(modern_font(), size),
+                          bg=t["accent"] if rev else t["side_bg"],
+                          fg=x["on_accent"] if rev else t["text_fg"])
+            if not lbl.winfo_manager():
+                lbl.pack(side="left", before=self.msg_btn)
 
     def _plate_draw(self, tab):
         c = getattr(tab, "_mw_plate", None)
