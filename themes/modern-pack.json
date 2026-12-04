@@ -24,16 +24,44 @@
  },
  "fields": "bg side surface raised line text muted faint accent on_accent select link c1 c2 c3 c4 good warn danger warn_bg danger_bg good_bg info_bg",
  "fonts": {
+  "Atlas": [
+   "Corbel",
+   "Constantia"
+  ],
+  "Blueprint": [
+   "Tahoma",
+   "Century Gothic"
+  ],
+  "Fiber": [
+   "Candara",
+   "Segoe UI Variable Display Light"
+  ],
+  "Phosphor": [
+   "Lucida Console",
+   "Lucida Console"
+  ],
   "Root": [
    "Cascadia Mono",
    "Cascadia Mono"
   ],
   "Scope": [
-   "Segoe UI Variable Text",
+   "Bahnschrift SemiLight",
    "Bahnschrift"
   ],
-  "Swiss": [
+  "Signal / Voltage": [
+   "Franklin Gothic Book",
+   "Franklin Gothic Demi Cond"
+  ],
+  "Sleek": [
    "Segoe UI Variable Text",
+   "Segoe UI Variable Display Semib"
+  ],
+  "Studio": [
+   "Segoe UI Variable Small",
+   "Bahnschrift SemiBold Condensed"
+  ],
+  "Swiss": [
+   "Arial",
    "Segoe UI Black"
   ]
  },
@@ -198,6 +226,13 @@
    "kind": "strands",
    "width": 1.8
   },
+  "Phosphor": {
+   "area": 0,
+   "ghosts": 2,
+   "glow": true,
+   "kind": "line",
+   "width": 1.8
+  },
   "Root": {
    "kind": "blocks"
   },
@@ -243,6 +278,10 @@
   "Fiber": {
    "dark": "#070b16 #0b1020 #0f1628 #18213a #22304f #e6eefc #a7b6d4 #8193b6 #4fd1ff #04121c #16365a #6fdcff #4fd1ff #ff6fae #a990ff #6fe3b0 #6fe3b0 #ffd166 #ff6b7d #2a2410 #2c1420 #0f2a22 #0f2140",
    "light": "#f3f6fb #ffffff #ffffff #eaf0f8 #d9e2ef #0c1630 #3b4766 #5a6684 #0b6fb8 #ffffff #dcefff #0b6fb8 #0b8fd6 #d63384 #6b4fd0 #0f9a6e #117a45 #8a5900 #b8203a #fff3d6 #fde4ea #e2f5ec #e2f0fd"
+  },
+  "Phosphor": {
+   "dark": "#020a05 #03120a #03120a #062014 #1d5c34 #a8f5bd #6fc487 #4f9d66 #5dff8e #021007 #0d3a1f #5dff8e #5dff8e #ffcf4a #8ad8ff #a8f5bd #5dff8e #ffcf4a #ff6b57 #2a2208 #2e0e0a #0a2a16 #062014",
+   "light": "#f3f6ee #e8eee2 #fbfcf8 #e2efdc #9cbf9f #17331f #3d5f46 #4a6651 #0f5a2a #fbfcf8 #cfe6c9 #0f5a2a #0f5a2a #8a5a00 #1f5f8a #3d5f46 #0f5a2a #8a5a00 #b3261e #f5ead0 #f6dcd6 #dcefd9 #e2efdc"
   },
   "Root": {
    "dark": "#0c0d10 #101216 #101216 #151820 #2a2f3a #d9dce3 #9198a6 #7a8191 #e5484d #120304 #232a38 #7cc7d9 #e5484d #e8b45c #7cc7d9 #8cc084 #8cc084 #e8b45c #ff8a8e #2a2210 #3a1416 #15241a #1a1d26",

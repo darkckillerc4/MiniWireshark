@@ -8794,11 +8794,11 @@ MODERN_FIELDS = ("bg side surface raised line text muted faint accent "
 # Modern pack in the project's GitHub repository (themes/modern-pack.json),
 # downloaded the first time someone picks Modern, with their consent, and
 # used only if its SHA-256 matches the one below. The pack is data only.
-MODERN_STYLES = ('Sleek', 'Signal / Voltage', 'Atlas', 'Scope', 'Fiber', 'Blueprint', 'Studio', 'Swiss', 'Root')
+MODERN_STYLES = ('Sleek', 'Signal / Voltage', 'Atlas', 'Scope', 'Fiber', 'Blueprint', 'Studio', 'Swiss', 'Root', 'Phosphor')
 # the same official repository the update check trusts, and no other
 MODERN_PACK_URL = ("https://raw.githubusercontent.com/" + OFFICIAL_UPDATE_REPO +
                    "/main/themes/modern-pack.json")
-MODERN_PACK_SHA256 = "ccfba9d01bb0374765346113c46ae97242ae21df4b726b23ce2411021ba09c84"
+MODERN_PACK_SHA256 = "44abeec57c15fb8d14143a5f57547909261501b1a44bb1fdea18aaefa0f17cd0"
 MODERN_PACK_MAX = 256 * 1024
 MODERN_LINES = {}        # style -> (light line, dark line), from the pack
 MODERN_FONTS = {}        # style -> (body font, title font)
@@ -8891,7 +8891,7 @@ def modern_nav(style, th, extra):
            "nav_sel": extra["select"], "nav_sel_fg": th["text_fg"],
            "nav_tick": th["accent"] if chroma else extra["link"],
            "nav_muted": th["muted_fg"], "nav_rule": th["border"]}
-    if style in ("Root", "Studio"):         # the terminal and the console:
+    if style in ("Root", "Studio", "Phosphor"):   # terminals, the console:
         nav.update(nav_sel=th["accent"], nav_sel_fg=extra["on_accent"])
     if style == "Swiss":                    # the black band
         nav.update(nav_bg="#111111", nav_fg="#d4d4d4", nav_muted="#9a9a9a",
@@ -9105,7 +9105,8 @@ def modern_font(title=False):
 
 
 _MODERN_FAMILIES = {}
-_MODERN_MONO = {"Cascadia Mono", "Cascadia Code", "Consolas"}
+_MODERN_MONO = {"Cascadia Mono", "Cascadia Code", "Consolas",
+                "Lucida Console"}
 _MODERN_FALLBACK = {
     "Cascadia Mono": ("Cascadia Code", "Consolas", "DejaVu Sans Mono",
                       "Liberation Mono", "Menlo", "Courier New"),
@@ -31733,6 +31734,7 @@ Last 60 s ¦ 60 dernières s ¦ Últimos 60 s
 The Modern look is a small download (about 25 KB of colours, icons and settings, no programs) from the official MiniWireshark page on GitHub. It is checked against a fingerprint built into MiniWireshark before it is used.⏎⏎Download it now? ¦ L'aspect moderne est un petit téléchargement (environ 25 Ko de couleurs, d’icônes et de réglages, aucun programme) depuis la page officielle de MiniWireshark sur GitHub. Il est vérifié avec une empreinte intégrée à MiniWireshark avant d'être utilisé.⏎⏎Le télécharger maintenant ? ¦ El aspecto moderno es una descarga pequeña (unos 25 KB de colores, iconos y ajustes, ningún programa) desde la página oficial de MiniWireshark en GitHub. Se comprueba con una huella incluida en MiniWireshark antes de usarlo.⏎⏎¿Descargarlo ahora?
 Modern look ¦ Aspect moderne ¦ Aspecto moderno
 Modern look (a download you approved) ¦ Aspect moderne (un téléchargement que vous avez accepté) ¦ Aspecto moderno (una descarga que usted aceptó)
+Phosphor ¦ Phosphore ¦ Fósforo
 Root ¦ Root ¦ Root
 Scope ¦ Oscilloscope ¦ Osciloscopio
 Signal / Voltage ¦ Signal / Voltage ¦ Señal / Voltaje
@@ -42619,6 +42621,8 @@ def mw_font(size, *style):
 
 
 MW_FONT_SCALE = [1.0]
+# a Modern style's page titles (14-15 pt): size factor, weight, slant
+MW_TITLE_LOOK = [(1.0, None, None)]
 
 
 def default_font(size, *style):
@@ -42662,8 +42666,9 @@ def scale_mw_fonts(scale):
     callback of its own cost one walk over every widget per font)."""
     MW_FONT_SCALE[0] = scale
     for name, (size, _style) in list(MW_FONTS.items()):
+        k = MW_TITLE_LOOK[0][0] if 14 <= abs(size) <= 15 else 1.0
         set_font_size(name, (-1 if size < 0 else 1) * max(
-            6, int(round(abs(size) * scale))))
+            6, int(round(abs(size) * scale * k))))
 
 
 def set_font_size(name, size):
@@ -44388,7 +44393,8 @@ class Inspector:
         back = _modern_mix(t["card_bg"], x["raised"], .6)
         c = tk.Canvas(self.txt, width=w, height=h, bg=t["card_bg"], bd=0,
                       highlightthickness=0)
-        r = 0 if MODERN_STATE["style"] in ("Root", "Swiss") else 8
+        r = 0 if MODERN_STATE["style"] in ("Root", "Swiss", "Phosphor") \
+            else 8
         c.create_image(0, 0, anchor="nw", image=self.app._mw_shape(
             w, h, [((0, 0, w, h), (r,) * 4, back)], t["card_bg"]))
         c.create_text(px(12), px(10), anchor="nw", fill=t["info_fg"],
@@ -57084,18 +57090,22 @@ class SideNav:
     def row_text(self, text, on):
         """Root (a terminal): names in lower case without their symbol,
         the shown one as "> name*". Interface words only: no data."""
-        if self.look() != "Root":
+        if self.look() not in ("Root", "Phosphor"):
             return text
         parts = text.split(" ", 1)
         if len(parts) == 2 and not any(c.isalnum() for c in parts[0]):
             text = parts[1]
         text = text.lower()
+        if self.look() == "Phosphor":       # a CRT screen: plain words
+            return text
         if self.narrow:         # 176 px: "equipos de internet" needs it all
             return f">{text}*" if on else text
         return f"> {text}*" if on else f"  {text}"
 
     def caption_text(self, gi):
         cap = translate_text(TAB_GROUPS[gi][0])
+        if self.look() == "Phosphor":
+            return cap.upper()
         return cap.lower() + "/" if self.look() == "Root" else cap
 
     def _caption(self, gi):
@@ -57176,7 +57186,8 @@ class SideNav:
                 text = self.row_text(str(nb.tab(tid, "text")), on)
                 if str(lbl.cget("text")) != text:
                     lbl.configure(text=text)
-                if self.look() == "Root" and str(lbl.cget("image")):
+                if self.look() in ("Root", "Phosphor") and \
+                        str(lbl.cget("image")):
                     lbl.configure(image="")     # a terminal: words only
                 rbg = sel_bg if on else bg
                 row.configure(bg=rbg)
@@ -57368,7 +57379,7 @@ class SideNav:
                 for _row, _tk, lbl, _b in self.tabs.values():
                     lbl.configure(padx=6 if narrow else 8)
             self._paint_badges()
-            if self.look() == "Root":
+            if self.look() in ("Root", "Phosphor"):
                 self.sync()                 # its names depend on the width
             with contextlib.suppress(tk.TclError):
                 self.frame.configure(width=w)
@@ -62227,6 +62238,7 @@ class MiniWireshark:
                     r.configure(bg=edge)
                 if not self.header_rule.winfo_manager():
                     self.header_rule.pack(fill="x", after=self.header_frame)
+                self._crt_strip(style == "Phosphor", t)
                 if not self.bar_rule.winfo_manager():
                     self.bar_rule.pack(fill="x", after=self.toolbar_frame)
                 self.search_lbl.pack_forget()
@@ -62257,14 +62269,18 @@ class MiniWireshark:
                 # Root (a terminal): the title is a prompt, the subtitle
                 # in lower case (interface words only)
                 root_look = style == "Root"
+                crt = style == "Phosphor"
                 self.hdr_title.configure(
                     text="root@miniwireshark:~#" if root_look
+                    else str(tr("app_title")).upper() if crt
                     else tr("app_title"))
                 self.hdr_subtitle.configure(
                     text=translate_text(tr("app_subtitle")).lower()
                     if root_look
+                    else "// " + translate_text(tr("app_subtitle")) if crt
                     else tr("app_subtitle"))
             else:
+                self._crt_strip(False, t)
                 for r in (self.header_rule, self.bar_rule):
                     if r is not None:
                         r.pack_forget()
@@ -62887,10 +62903,24 @@ proc ::mw_retheme {w map fgnew deffg} {
                     darkcolor=surf)
         s.map("Treeview.Heading", background=[("active", raised)],
               foreground=[("active", text)])
-        if MODERN_STATE["style"] == "Swiss":     # the black heading band
-            s.configure("Treeview.Heading", background=text, foreground=surf)
-            s.map("Treeview.Heading", background=[("active", text)],
-                  foreground=[("active", surf)])
+        head = self.MODERN_GRAMMAR.get(MODERN_STATE["style"], {}).get(
+            "head", "plain")
+        hb, hf = {"ink": (text, surf),                  # Swiss: black band
+                  "band": (_modern_mix(surf, text, .82), surf),   # console
+                  "raised": (raised, text),             # instrument plate
+                  "accent": (surf, _modern_readable(acc, (surf,))),
+                  "box": (surf, text)}.get(head, (surf, faint))
+        if head == "band":
+            hf = _modern_readable(surf, (hb,))
+        if head != "plain":
+            s.configure("Treeview.Heading", background=hb, foreground=hf)
+            s.map("Treeview.Heading", background=[("active", hb)],
+                  foreground=[("active", hf)])
+        if head == "box":                        # a drawing's ruled cells
+            s.configure("Treeview.Heading", relief="solid", borderwidth=1,
+                        bordercolor=edge)
+        else:
+            s.configure("Treeview.Heading", borderwidth=1)
         s.configure("TNotebook", background=bg, bordercolor=t["border"],
                     lightcolor=bg, darkcolor=bg)
         s.configure("TNotebook.Tab", background=bg, foreground=muted,
@@ -62918,7 +62948,7 @@ proc ::mw_retheme {w map fgnew deffg} {
     # corner radius of buttons per style (0: square, as the style's cards)
     MODERN_RADIUS = {"Sleek": 8, "Signal / Voltage": 10, "Atlas": 6,
                      "Scope": 5, "Fiber": 8, "Blueprint": 2, "Studio": 10,
-                     "Swiss": 0, "Root": 0}
+                     "Swiss": 0, "Root": 0, "Phosphor": 0}
 
     @staticmethod
     def rounded_photo(master, n, r, fill, line, back, width=1):
@@ -63220,22 +63250,38 @@ proc ::mw_retheme {w map fgnew deffg} {
         s.map("TNotebook.Tab", background=[("selected", page)],
               foreground=[("selected", text)], lightcolor=[("selected", page)])
         # the views of a tab (Packets | Streams | ...): one segmented switch
-        if look == "Swiss":
+        seg = self.MODERN_GRAMMAR.get(look, {}).get("seg", "seg")
+        if seg == "ink":
             on_fill, on_fg = text, surf
-        elif look == "Root":
+        elif seg in ("fill", "box"):
             on_fill, on_fg = acc, x["on_accent"]
         else:
             on_fill, on_fg = (raised if dark else surf), text
         track = _modern_mix(page, raised, .6) if dark else \
             _modern_mix(page, t["border"], .5)
+        if seg in ("under", "box"):            # no track: a line or a box
+            track = page
         off_fg = _modern_readable(muted, (track,))
         R = fr + 3
         m = 2 * R + 8
         for pos, rad in (("L", (R, 0, 0, R)), ("M", (0, 0, 0, 0)),
                          ("R", (0, R, R, 0)), ("LR", (R,) * 4)):
-            off = self._mw_shape(m, m, [((0, 0, m, m), rad, track)], page)
-            on = self._mw_shape(m, m, [((0, 0, m, m), rad, track), (
-                (3, 3, m - 3, m - 3), (fr,) * 4, on_fill)], page)
+            if seg == "under":       # tabs of a map case: an inked line
+                off = self._mw_shape(m, m, [((0, 0, m, m), (0,) * 4, page), (
+                    (0, m - 1, m, m), (0,) * 4, edge)], page)
+                on = self._mw_shape(m, m, [((0, 0, m, m), (0,) * 4, page), (
+                    (0, m - 3, m, m), (0,) * 4, acc)], page)
+                on_fg = text
+            elif seg == "box":       # a drawing's ruled cells
+                off = self._mw_shape(m, m, [((0, 0, m, m), (0,) * 4, edge), (
+                    (1, 1, m - 1, m - 1), (0,) * 4, page)], page)
+                on = self._mw_shape(m, m, [((0, 0, m, m), (0,) * 4, acc)],
+                                    page)
+            else:
+                off = self._mw_shape(m, m, [((0, 0, m, m), rad, track)],
+                                     page)
+                on = self._mw_shape(m, m, [((0, 0, m, m), rad, track), (
+                    (3, 3, m - 3, m - 3), (fr,) * 4, on_fill)], page)
             imgs["seg" + pos] = (off, on)
             s.element_create(f"Mw{k}g{pos}.border", "image", off,
                              border=R + 1, padding=(4, 1), sticky="nsew")
@@ -63260,7 +63306,8 @@ proc ::mw_retheme {w map fgnew deffg} {
         pal = palette_name(self.theme_name, self.high_contrast)
         t, x = THEMES[pal], MODERN_EXTRA[pal]
         look = MODERN_STATE["style"]
-        text = name.lower() if look == "Root" else name
+        text = name.lower() if look == "Root" else \
+            name.upper() if look == "Phosphor" else name
         f = tkfont.Font(font=b.cget("font"))
         dot = TAG_COLORS.get(name, (None,))[0]
         dot = PALETTES[pal].get(dot, dot) if dot else None
@@ -63270,7 +63317,8 @@ proc ::mw_retheme {w map fgnew deffg} {
         # image is wider by the dot's room on both sides and the pill stops
         # short on the right (the clear part is the gap to the next chip)
         w = f.measure(text) + 2 * (pad + db)
-        r = 0 if look == "Root" else 2 if look == "Blueprint" else h // 2
+        r = 0 if look in ("Root", "Phosphor") else 2 if look == "Blueprint" \
+            else h // 2
         back = t["tab_bg"]
         fill = t["accent"] if sel else back
         line = t["accent"] if sel else x["edge"]
@@ -63355,15 +63403,56 @@ proc ::mw_retheme {w map fgnew deffg} {
                 if w.winfo_class() in ("Frame", "Label", "Text"):
                     put(w, bg=card)
 
+    def _crt_strip(self, show, t):
+        """Phosphor (the CRT): under the header, a strip of fallen hex on
+        the dark tube, the feed holes of the printout in light. Drawn once
+        per palette and still (no motion): decoration, no information."""
+        c = getattr(self, "_crt_canvas", None)
+        if not show:
+            if c is not None:
+                c.pack_forget()
+            return
+        if c is None:
+            c = self._crt_canvas = tk.Canvas(self.root, height=px(20), bd=0,
+                                             highlightthickness=0)
+        if not c.winfo_manager():
+            c.pack(fill="x", after=self.header_rule)
+        bg = t["window_bg"]
+        c.configure(bg=bg)
+        c.delete("all")
+        step = px(11)
+        if _hex_lum(bg) < .5:                 # the tube: two rows of hex
+            rnd = random.Random(7)            # the same rain every time
+            font = (MODERN_FONTS.get("Phosphor", ("Cascadia Mono",))[0], 7)
+            dim = _modern_mix(bg, t["muted_fg"], .45)
+            for i in range(400):
+                for row in (0, 1):
+                    if rnd.random() < .45:
+                        continue
+                    lit = rnd.random() < .06
+                    c.create_text(px(8) + i * step, px(5) + row * px(10),
+                                  text=rnd.choice("0123456789abcdef"),
+                                  fill=t["accent"] if lit else dim,
+                                  font=font)
+        else:                                 # the printout: feed holes
+            line = t["border"]
+            for i in range(200):
+                x, y = px(12) + i * px(24), px(10)
+                c.create_oval(x - px(4), y - px(4), x + px(4), y + px(4),
+                              outline=line, fill=t["card_bg"])
+
     def _modern_root_words(self, pal):
         """Root, the terminal: buttons in brackets and lower case, labels
-        and boxes in lower case ("[ apply ]", "device:"); back for others."""
+        and boxes in lower case ("[ apply ]", "device:"); Phosphor, the CRT,
+        the same words in capitals ("APPLY", "DEVICE"); back for others."""
         orig = self.__dict__.setdefault("_mw_root_words", {})
         for w, text in list(orig.items()):
             with contextlib.suppress(tk.TclError):
                 w.configure(text=text)
         orig.clear()
-        if pal not in MODERN_EXTRA or MODERN_STATE["style"] != "Root":
+        look = MODERN_STATE["style"]
+        voice = self.MODERN_GRAMMAR.get(look, {}).get("voice", "")
+        if pal not in MODERN_EXTRA or not voice:
             return
         caps = self.__dict__.get("_mw_caps", {})
         stack = [self.root]
@@ -63372,6 +63461,26 @@ proc ::mw_retheme {w map fgnew deffg} {
             with contextlib.suppress(Exception):
                 stack.extend(w.winfo_children())
             cls = w.winfo_class()
+            if cls == "Label" and voice in ("bracket", "upper") and \
+                    w not in caps and look in ("Root", "Phosphor",
+                                               "Blueprint"):
+                with contextlib.suppress(tk.TclError):
+                    if str(w.cget("font")) == mw_font(14, "bold") and \
+                            not str(w.cget("textvariable")):
+                        text = str(w.cget("text"))
+                        i = next((j for j, ch in enumerate(text)
+                                  if ch.isalnum()), len(text))
+                        lead, core = text[:i], text[i:].strip()
+                        if core and not core.startswith(("~", ">")) and \
+                                "  " not in core:
+                            core = ("~/" + core.lower().replace(" ", "-")
+                                    if look == "Root" else
+                                    "> " + core.upper() + "_"
+                                    if look == "Phosphor" else
+                                    " ".join(core.upper()))
+                            orig[w] = text
+                            w.configure(text=lead + core)
+                        continue
             if cls not in ("TButton", "Button", "TCheckbutton", "Label") or                     w in caps:
                 continue
             try:
@@ -63382,7 +63491,11 @@ proc ::mw_retheme {w map fgnew deffg} {
             except tk.TclError:
                 continue
             if cls in ("TButton", "Button"):
-                new = f"[ {text.strip().lower()} ]"
+                if voice == "labels":
+                    continue
+                new = text.strip().upper() if voice == "upper" else \
+                    text.strip().lower() if voice == "lower" else \
+                    f"[ {text.strip().lower()} ]"
                 try:                  # icons, and boxes too narrow for it
                     if str(w.cget("image")) or 0 < int(str(
                             w.cget("width")) or 0) < len(new):
@@ -63392,8 +63505,15 @@ proc ::mw_retheme {w map fgnew deffg} {
             elif cls == "Label" and not (text.rstrip().endswith(":") and
                                          len(text) <= 24):
                 continue
-            else:
+            elif cls == "Label" and voice == "bracket":
                 new = text.lower()
+            elif cls == "Label":             # "Device:" -> "DEVICE"
+                new = text.rstrip().rstrip(":")
+                new = new.lower() if voice == "lower" else new.upper()
+            elif voice == "labels":
+                continue
+            else:
+                new = text.upper() if voice == "upper" else text.lower()
             if new != text:
                 orig[w] = text
                 w.configure(text=new)
@@ -63461,6 +63581,9 @@ proc ::mw_retheme {w map fgnew deffg} {
                                      "TkIconFont", "TkTooltipFont"]
         body = modern_font() if want[0] else None
         title = modern_font(title=True) if want[0] else None
+        MW_TITLE_LOOK[0] = self.MODERN_TITLES.get(want[1], (
+            1.0, None, None)) if want[0] else (1.0, None, None)
+        k, weight, slant = MW_TITLE_LOOK[0]
         for n in names:
             try:
                 f = tkfont.nametofont(n)
@@ -63469,9 +63592,21 @@ proc ::mw_retheme {w map fgnew deffg} {
             orig.setdefault(n, f.cget("family"))
             if not want[0]:
                 f.configure(family=orig[n])
+                size, style = MW_FONTS.get(n, (0, ()))
+                if 14 <= abs(size) <= 15:
+                    f.configure(weight="bold" if "bold" in style
+                                else "normal",
+                                slant="italic" if "italic" in style
+                                else "roman")
                 continue
-            size = MW_FONTS.get(n, (0, ()))[0]
+            size, style = MW_FONTS.get(n, (0, ()))
             f.configure(family=title if abs(size) >= 14 else body)
+            if 14 <= abs(size) <= 15:            # the page titles
+                f.configure(
+                    weight=weight or ("bold" if "bold" in style
+                                      else "normal"),
+                    slant=slant or ("italic" if "italic" in style
+                                    else "roman"))
         self._modern_fonts = want
         with contextlib.suppress(Exception):
             self._apply_text_size(defer=False)     # table rows and headings
@@ -63482,7 +63617,37 @@ proc ::mw_retheme {w map fgnew deffg} {
                     "Atlas": ("marks", 10), "Scope": ("bevel", 8),
                     "Fiber": ("round", 12), "Blueprint": ("drawing", 3),
                     "Studio": ("round", 16), "Swiss": ("rule", 0),
-                    "Root": ("box", 0)}
+                    "Root": ("box", 0), "Phosphor": ("box", 0)}
+    # what each style changes beyond colour, on every tab: table row height
+    # (density), table headings, the view switch (Packets | Streams ...)
+    # and the voice of interface words (never data)
+    MODERN_GRAMMAR = {
+        "Sleek": dict(row=30, head="plain", seg="seg", voice=""),
+        "Signal / Voltage": dict(row=26, head="accent", seg="fill",
+                                 voice="upper"),
+        "Atlas": dict(row=28, head="plain", seg="under", voice=""),
+        "Scope": dict(row=24, head="raised", seg="seg", voice="labels"),
+        "Fiber": dict(row=32, head="plain", seg="under", voice="lower"),
+        "Blueprint": dict(row=22, head="box", seg="box", voice="upper"),
+        "Studio": dict(row=26, head="band", seg="fill", voice="labels"),
+        "Swiss": dict(row=26, head="ink", seg="ink", voice=""),
+        "Root": dict(row=22, head="plain", seg="fill", voice="bracket"),
+        "Phosphor": dict(row=21, head="accent", seg="fill", voice="upper")}
+
+    # page titles per style: size factor, weight, slant (None: as built)
+    MODERN_TITLES = {"Sleek": (1.15, None, None),
+                     "Signal / Voltage": (1.3, "bold", None),
+                     "Atlas": (1.2, "normal", "italic"),
+                     "Fiber": (1.25, "normal", None),
+                     "Studio": (1.1, None, None),
+                     "Swiss": (1.45, "bold", None)}
+
+    def modern_grammar(self, key, default=None):
+        """This style's `key` from MODERN_GRAMMAR; `default` in Legacy."""
+        if not (MODERN_STATE["on"] and self._modern_on()):
+            return default
+        return self.MODERN_GRAMMAR.get(MODERN_STATE["style"], {}).get(
+            key, default)
     ACRONYMS = {"dns": "DNS", "ip": "IP", "tls": "TLS", "tcp": "TCP",
                 "udp": "UDP", "http": "HTTP", "quic": "QUIC", "arp": "ARP",
                 "mac": "MAC", "vpn": "VPN", "lan": "LAN", "wi-fi": "Wi-Fi"}
@@ -63621,13 +63786,14 @@ proc ::mw_retheme {w map fgnew deffg} {
             self.root.after_idle(self._modern_card_paint, w, pal)
 
     def _modern_labels(self, pal):
-        """Capitals labels become sentence case in Modern; back for Legacy."""
+        """Capitals labels become sentence case in Modern (not Phosphor,
+        whose voice they are); back for Legacy."""
         orig = self.__dict__.setdefault("_mw_caps", {})
         for w, text in list(orig.items()):
             with contextlib.suppress(tk.TclError):
                 w.configure(text=text)
         orig.clear()
-        if pal not in MODERN_EXTRA:
+        if pal not in MODERN_EXTRA or MODERN_STATE["style"] == "Phosphor":
             return
         stack = [self.root]
         while stack:
@@ -63904,9 +64070,11 @@ proc ::mw_retheme {w map fgnew deffg} {
         try:
             # table text follows the text size too (it stayed at 10 pt)
             st = ttk.Style()
-            row = int(24 * scale)
+            row = int(self.modern_grammar("row", 24) * scale)
             body = default_font(int(round(10 * scale)))
             head = body + ("bold",)
+            if self.modern_grammar("row"):     # Modern: the title face
+                head = (modern_font(title=True),) + head[1:]
             # a style change, even to the same values, makes every ttk
             # widget of the window rebuild its layout
             if str(st.lookup("Treeview", "rowheight")) != str(row) or \
@@ -117222,7 +117390,7 @@ def gt_v6_modern_chrome(app, ctx):
     try:
         app.config.set("appearance.ux", "Modern")
         app._apply_ux("Modern")
-        for style in ("Sleek", "Root"):
+        for style in ("Sleek", "Root", "Phosphor"):
             app.config.set("appearance.mode", "Modern")
             app.config.set("appearance.modern_style", style)
             set_modern("Modern", style)
@@ -117265,6 +117433,9 @@ def gt_v6_modern_chrome(app, ctx):
                 t = str(lbl.cget("text"))
                 assert t.startswith("> ") and t.endswith("*") and \
                     t == t.lower(), t
+            elif style == "Phosphor":       # the CRT: its name in capitals
+                assert str(app.hdr_title.cget("text")) == \
+                    str(tr("app_title")).upper()
             else:
                 assert str(app.hdr_title.cget("text")) == tr("app_title")
         app.config.set("appearance.mode", "Legacy")
