@@ -117142,8 +117142,10 @@ def gt_v6_modern_chrome(app, ctx):
             _gui_pump(root, 0.1)
             assert not app.search_hint.winfo_ismapped()
             app.global_search_var.set("")
-            assert app.shortcut_text("settings") in str(
-                app.btn_settings_w.cget("text"))
+            # (Root writes its buttons in lower case: "[ settings ctrl+, ]")
+            assert app.shortcut_text("settings").lower() in str(
+                app.btn_settings_w.cget("text")).lower(), \
+                (style, app.btn_settings_w.cget("text"))
             text = str(app.mode_lbl.cget("text"))
             assert calm_caps(text) == text, text
             assert int(app.mode_banner.cget("highlightthickness")) == 1
