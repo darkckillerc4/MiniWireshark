@@ -63441,6 +63441,219 @@ proc ::mw_retheme {w map fgnew deffg} {
                 c.create_oval(x - px(4), y - px(4), x + px(4), y + px(4),
                               outline=line, fill=t["card_bg"])
 
+    # each style's page plate (V6-plan/idea1-structure-research.md): the
+    # tab's name in the style's own form, with the style's signature device
+    # (a subway stripe, an atlas neatline, a scope bezel, fibre strands, a
+    # drawing's title block, a console plate and meter, a Swiss numeral, a
+    # terminal pane, a CRT report line). Drawn, so it moves no control.
+    PLATE_H = {"Sleek": 46, "Signal / Voltage": 58, "Atlas": 56,
+               "Scope": 48, "Fiber": 50, "Blueprint": 56, "Studio": 50,
+               "Swiss": 68, "Root": 44, "Phosphor": 56}
+
+    def _modern_plates(self, pal):
+        """Modern: a plate at the top of every list tab; Legacy: none."""
+        on = pal in MODERN_EXTRA and self._modern_on()
+        style = MODERN_STATE["style"]
+        for i, tab in enumerate(getattr(self, "tabs", {}).values()):
+            head = getattr(tab, "_head", None)
+            if head is None:
+                continue
+            top = head[1]
+            c = getattr(tab, "_mw_plate", None)
+            with contextlib.suppress(tk.TclError):
+                if not on:
+                    if c is not None and c.winfo_manager():
+                        c.pack_forget()
+                    continue
+                if c is None:
+                    c = tab._mw_plate = tk.Canvas(top, bd=0,
+                                                  highlightthickness=0)
+                    c.bind("<Configure>",
+                           lambda e, tb=tab: self._plate_draw(tb), add="+")
+                c.configure(height=px(self.PLATE_H.get(style, 46)),
+                            bg=str(top.cget("bg")))
+                if not c.winfo_manager():
+                    kids = [k for k in top.pack_slaves() if k is not c]
+                    if kids:
+                        c.pack(fill="x", pady=(0, px(6)), before=kids[0])
+                    else:
+                        c.pack(fill="x", pady=(0, px(6)))
+                tab._mw_plate_no = i + 1
+                tab._mw_plate_sig = None
+                self._plate_draw(tab)
+        if on and getattr(self, "_plate_job", None) is None:
+            self._plate_job = self.root.after(2000, self._plate_tick)
+
+    def _plate_tick(self):
+        """The shown tab's plate follows its row count (every 2 s)."""
+        self._plate_job = None
+        if not self._modern_on():
+            return
+        for tab in getattr(self, "tabs", {}).values():
+            if getattr(tab, "_mw_plate", None) is not None and \
+                    tab.is_visible():
+                self._plate_draw(tab)
+        self._plate_job = self.root.after(2000, self._plate_tick)
+
+    def _plate_draw(self, tab):
+        c = getattr(tab, "_mw_plate", None)
+        pal = palette_name(self.theme_name, self.high_contrast)
+        t, x = THEMES.get(pal), MODERN_EXTRA.get(pal)
+        try:
+            if c is None or x is None or not c.winfo_manager():
+                return
+            w, h = c.winfo_width(), int(float(str(c.cget("height"))))
+            name = re.sub(r"^\W+", "", str(self.nb.tab(tab.frame, "text")))
+            tree = getattr(tab, "tree", None)
+            n = len(tree.get_children()) if tree is not None else None
+        except (tk.TclError, ValueError):
+            return
+        style = MODERN_STATE["style"]
+        sig = (pal, style, w, h, name, n)
+        if w < 60 or getattr(tab, "_mw_plate_sig", None) == sig:
+            return
+        tab._mw_plate_sig = sig
+        c.delete("all")
+        T, B = modern_font(title=True), modern_font()
+        page, text, muted = str(c.cget("bg")), t["text_fg"], t["info_fg"]
+        acc, edge, faint = t["accent"], x["edge"], t["muted_fg"]
+        cnt, no, m = ("" if n is None else str(n)), tab._mw_plate_no, h / 2
+        up = name.upper()
+        if style == "Signal / Voltage":       # the subway stripe
+            c.create_rectangle(0, 0, w, h - px(8), fill=text, width=0)
+            c.create_line(0, h - px(3), w, h - px(3), fill=text)
+            c.create_text(px(14), (h - px(8)) / 2, anchor="w", text=up,
+                          fill=page, font=(T, 20, "bold"))
+            c.create_text(w - px(14), (h - px(8)) / 2, anchor="e", text=cnt,
+                          fill=page, font=(T, 24, "bold"))
+        elif style == "Atlas":                # neatline and cartouche
+            c.create_rectangle(1, 1, w - 2, h - 2, outline=text, width=2)
+            c.create_rectangle(px(5), px(5), w - px(6), h - px(6),
+                               outline=text, width=1)
+            for k in range(1, int(w / px(48))):
+                xx = k * px(48)
+                c.create_line(xx, px(5), xx, px(9), fill=text)
+                c.create_line(xx, h - px(6), xx, h - px(10), fill=text)
+            roman = ("I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX",
+                     "X", "XI", "XII", "XIII", "XIV", "XV", "XVI")
+            c.create_text(w / 2, m, text="PL. %s  \u00b7  %s" % (
+                roman[(no - 1) % 16], " ".join(up)), fill=text,
+                font=(T, 13, "italic"))
+            for k in range(4):                # the scale bar
+                xx = w - px(110) + k * px(18)
+                c.create_rectangle(xx, m - px(3), xx + px(18), m + px(3),
+                                   outline=text, fill=text if k % 2 else page)
+            c.create_text(w - px(110) + px(80), m, anchor="w", text=cnt,
+                          fill=text, font=(B, 10))
+        elif style == "Scope":                # a bezel with a graticule
+            c.create_rectangle(1, 1, w - 2, h - 2, fill=x["raised"],
+                               outline=edge, width=2)
+            for k in range(51):
+                xx = px(4) + k * (w - px(8)) / 50
+                ln = px(7) if k % 5 == 0 else px(3)
+                c.create_line(xx, h - px(4), xx, h - px(4) - ln, fill=faint)
+            c.create_text(px(14), m - px(3), anchor="w", text=up,
+                          fill=text, font=(B, 10, "bold"))
+            c.create_text(w - px(14), m - px(3), anchor="e",
+                          text="%s %s" % (up[:3], cnt.rjust(4, "0")),
+                          fill=acc, font=("Consolas", 12, "bold"))
+        elif style == "Fiber":                # strands in the fibre code
+            c.create_text(0, m - px(8), anchor="w", text=name, fill=text,
+                          font=(T, 20))
+            c.create_text(w, m - px(8), anchor="e", text=cnt, fill=muted,
+                          font=(T, 20))
+            for k, col in enumerate(("#2f6fd6", "#e8892b", "#2f9a52",
+                                     "#8a5a33")):
+                y0 = h - px(14) + k * px(2)
+                c.create_line(0, y0, w, y0 + k * px(2), fill=col, width=1,
+                              smooth=True)
+        elif style == "Blueprint":            # zones and a title block
+            for k in range(1, 9):
+                xx = w * (k - .5) / 8
+                c.create_text(xx, px(6), text=str(k), fill=faint,
+                              font=(B, 7))
+                c.create_line(w * k / 8, 0, w * k / 8, px(10), fill=faint)
+            bw = px(300)
+            bx, by = w - bw, px(14)
+            c.create_rectangle(bx, by, w - 1, h - 1, outline=text)
+            c.create_line(bx + px(190), by, bx + px(190), h - 1, fill=text)
+            c.create_line(bx, (by + h) / 2, w - 1, (by + h) / 2, fill=text)
+            for xx, yy, k, v in ((bx, by, "TITLE", up),
+                                 (bx + px(190), by, "DWG", "%02d" % no),
+                                 (bx, (by + h) / 2, "QTY", cnt),
+                                 (bx + px(190), (by + h) / 2, "REV",
+                                  time.strftime("%H:%M"))):
+                c.create_text(xx + px(4), yy + px(2), anchor="nw", text=k,
+                              fill=faint, font=(B, 6))
+                c.create_text(xx + px(40), yy + px(2), anchor="nw", text=v,
+                              fill=text, font=(T, 9, "bold"))
+            if bx > px(120):                  # a dimension line
+                yy = (by + h) / 2
+                c.create_line(px(4), yy, bx - px(14), yy, fill=text,
+                              arrow="both", arrowshape=(8, 8, 3))
+                c.create_text((bx - px(10)) / 2, yy - px(8),
+                              text=" ".join(up), fill=text, font=(T, 10))
+        elif style == "Studio":               # an engraved plate, a meter
+            pw = min(w * .55, px(420))
+            plate = _modern_mix(t["card_bg"], "#000000", .55)
+            c.create_rectangle(0, px(4), pw, h - px(4), fill=plate,
+                               outline=edge)
+            c.create_rectangle(px(10), m - px(5), px(20), m + px(5),
+                               fill=acc, width=0)
+            c.create_text(px(30), m, anchor="w", text=up,
+                          fill=_modern_readable("#f2f2f2", (plate,)),
+                          font=(T, 15, "bold"))
+            lit = min(12, n or 0)
+            for k in range(12):
+                col = (t["good_fg"] if k < 8 else t["warn_fg"] if k < 10
+                       else t["danger_fg"])
+                xx = pw + px(24) + k * px(14)
+                c.create_rectangle(xx, m - px(8), xx + px(10), m + px(8),
+                                   fill=col if k < lit else page,
+                                   outline=col)
+            c.create_text(pw + px(24) + 12 * px(14) + px(8), m, anchor="w",
+                          text=cnt, fill=muted, font=(B, 10, "bold"))
+        elif style == "Swiss":                # a big numeral, a black band
+            num = c.create_text(0, m, anchor="w", text=cnt or "\u2014",
+                                fill=text, font=(T, 38, "bold"))
+            x0 = (c.bbox(num) or (0, 0, px(60), 0))[2] + px(16)
+            c.create_rectangle(x0, px(14), w, h - px(14), fill=text, width=0)
+            c.create_text(x0 + px(12), m, anchor="w", text=name, fill=page,
+                          font=(T, 15, "bold"))
+            c.create_rectangle(w - px(22), m - px(5), w - px(12), m + px(5),
+                               fill=acc, width=0)
+        elif style == "Root":                 # a terminal pane
+            f = (B, 11)
+            cw = tkfont.Font(font=f).measure("\u2500") or 8
+            low = name.lower().replace(" ", "-")
+            head = "\u250c\u2500 %s \u2500[%s]" % (low, cnt)
+            fill = max(0, int((w - tkfont.Font(font=f).measure(head)) / cw)
+                       - 1)
+            c.create_text(0, px(12), anchor="w", fill=faint, font=f,
+                          text=head + "\u2500" * fill + "\u2510")
+            c.create_text(0, px(32), anchor="w", fill=faint, font=f,
+                          text="\u2502")
+            c.create_text(cw * 2, px(32), anchor="w", fill=acc, font=f,
+                          text="root@mw:~#")
+            c.create_text(cw * 13, px(32), anchor="w", fill=text, font=f,
+                          text="ls %s/" % low)
+        elif style == "Phosphor":             # a CRT report heading
+            tid = c.create_text(0, px(20), anchor="w", text=up, fill=acc,
+                                font=(T, 22, "bold"))
+            bx = (c.bbox(tid) or (0, 0, px(100), 0))[2] + px(6)
+            c.create_rectangle(bx, px(8), bx + px(12), px(32), fill=acc,
+                               width=0)
+            c.create_text(0, px(44), anchor="w", fill=muted, font=(B, 9),
+                          text="%s REPORT   RUN %s   ROWS %s   PAGE %04d" % (
+                              up, time.strftime("%Y-%m-%d %H:%M"),
+                              cnt or "-", no))
+        else:                                 # Sleek: a title and a count
+            tid = c.create_text(0, m, anchor="w", text=name, fill=text,
+                                font=(T, 19, "bold"))
+            bx = (c.bbox(tid) or (0, 0, px(100), 0))[2] + px(12)
+            c.create_text(bx, m + px(2), anchor="w", text=cnt, fill=muted,
+                          font=(B, 12))
+
     def _modern_root_words(self, pal):
         """Root, the terminal: buttons in brackets and lower case, labels
         and boxes in lower case ("[ apply ]", "device:"); Phosphor, the CRT,
@@ -63945,6 +64158,7 @@ proc ::mw_retheme {w map fgnew deffg} {
         self._modern_icons(pal)
         self._modern_labels(pal)
         self._modern_root_words(pal)
+        self._modern_plates(pal)
         self._modern_cards(pal, prepare=lambda: self._modern_panels(pal))
         for tab in getattr(self, "tabs", {}).values():
             with contextlib.suppress(tk.TclError, AttributeError):
