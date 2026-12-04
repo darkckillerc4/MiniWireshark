@@ -56967,6 +56967,8 @@ class SideNav:
         if len(parts) == 2 and not any(c.isalnum() for c in parts[0]):
             text = parts[1]
         text = text.lower()
+        if self.narrow:         # 176 px: "equipos de internet" needs it all
+            return f">{text}*" if on else text
         return f"> {text}*" if on else f"  {text}"
 
     def caption_text(self, gi):
@@ -57051,6 +57053,8 @@ class SideNav:
                 text = self.row_text(str(nb.tab(tid, "text")), on)
                 if str(lbl.cget("text")) != text:
                     lbl.configure(text=text)
+                if self.look() == "Root" and str(lbl.cget("image")):
+                    lbl.configure(image="")     # a terminal: words only
                 rbg = sel_bg if on else bg
                 row.configure(bg=rbg)
                 tick.configure(bg=tick_c if on else rbg)
@@ -57241,6 +57245,8 @@ class SideNav:
                 for _row, _tk, lbl, _b in self.tabs.values():
                     lbl.configure(padx=6 if narrow else 8)
             self._paint_badges()
+            if self.look() == "Root":
+                self.sync()                 # its names depend on the width
             with contextlib.suppress(tk.TclError):
                 self.frame.configure(width=w)
                 if narrow:
@@ -58281,14 +58287,17 @@ class MiniWireshark:
         try:
             sub = self.hdr_subtitle
             fl = getattr(self.header_frame, "_mw_flow", None)
-            if fl is None:
-                return
             others = sum(w.winfo_reqwidth() + 14 for w in
                          self.header_frame.winfo_children()
                          if w is not sub and w.winfo_manager())
             fits = others + sub.winfo_reqwidth() + 40 <= width
-            it = fl.find(sub)
-            if it is not None and it["shown"] != fits:
+            # V6: also before the header becomes a wrapping row (the
+            # window's first sizes come first; Root's wider title needs it)
+            it = fl.find(sub) if fl is not None else \
+                {"shown": bool(sub.winfo_manager())}
+            if it is None:          # forgotten before the row took over
+                it = {"shown": False}
+            if it["shown"] != fits:
                 if fits:
                     sub.pack(side="left", after=self.hdr_title)
                 else:
@@ -58746,6 +58755,17 @@ class MiniWireshark:
             self.mode_banner.configure(bg=bg)
             lead, rest = split_lead(text) if self._modern_on() \
                 else ("", text)
+            if lead:
+                # two labels side by side read well on one line only; a
+                # line that has to wrap (1024 px, French) stays one label
+                with contextlib.suppress(tk.TclError, ValueError):
+                    room = self.mode_banner.winfo_width() - \
+                        self.mode_toggle_btn.winfo_reqwidth() - 80
+                    f_b = tkfont.Font(font=self.mode_lead.cget("font"))
+                    f_r = tkfont.Font(font=self.mode_lbl.cget("font"))
+                    if room < 200 or f_b.measure(lead) + \
+                            f_r.measure(rest) + 12 > room:
+                        lead, rest = "", text
             self.mode_lbl.configure(bg=bg, fg=fg, text=rest,
                                     cursor="hand2")
             self.mode_lead.configure(bg=bg, fg=fg, text=lead)
@@ -62088,11 +62108,19 @@ class MiniWireshark:
                     self.bar_rule.pack(fill="x", after=self.toolbar_frame)
                 self.search_lbl.pack_forget()
                 self.search_btn.pack_forget()
-                se.configure(width=30)
                 self.search_hint.configure(
                     bg=field, fg=t["muted_fg"],
                     text="\U0001F50D  " + translate_text(
                         "Search devices, sites, alerts"))
+                # wide enough for its hint in the style's font (Root's
+                # monospace cut it to "aler")
+                with contextlib.suppress(tk.TclError, ValueError):
+                    efont = tkfont.Font(font=se.cget("font") or
+                                        "TkTextFont")
+                    need = tkfont.Font(font=self.search_hint.cget(
+                        "font")).measure(self.search_hint.cget("text")) + 14
+                    se.configure(width=max(20, -(-need // max(
+                        1, efont.measure("0")))))
                 self.search_key.configure(
                     text=self.shortcut_text("palette"), bg=t["window_bg"],
                     fg=t["muted_fg"], highlightbackground=edge,
@@ -62128,6 +62156,13 @@ class MiniWireshark:
                 self.hdr_title.configure(text=tr("app_title"))
                 self.hdr_subtitle.configure(text=tr("app_subtitle"))
             self._search_hint_sync()
+            # new widths (the title, the search box): the subtitle gives
+            # way before the header wraps
+            with contextlib.suppress(tk.TclError):
+                w = self.root.winfo_width()
+                if w > 1:
+                    self.root.after_idle(lambda: self._fit_header(
+                        self.root.winfo_width()))
         except (tk.TclError, AttributeError):
             LOG.debug("modern chrome", exc_info=True)
 
@@ -62289,6 +62324,11 @@ class MiniWireshark:
         if mt and mt.is_visible():
             mt.redraw(force=True)
         self._modern_sweep(pal)                        # V6
+        # the sweep gives labels their icons and back their old text; the
+        # side list's names are its own (Root: "> name*"), so after it
+        with contextlib.suppress(AttributeError, tk.TclError):
+            if self.sidenav is not None:
+                self.sidenav.sync()
         self.config.set("appearance.theme", self.theme_name)
         self.config.set("appearance.high_contrast", self.high_contrast)
         self.config.save()
