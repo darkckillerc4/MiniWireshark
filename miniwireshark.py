@@ -8798,7 +8798,7 @@ MODERN_STYLES = ('Sleek', 'Signal / Voltage', 'Atlas', 'Scope', 'Fiber', 'Bluepr
 # the same official repository the update check trusts, and no other
 MODERN_PACK_URL = ("https://raw.githubusercontent.com/" + OFFICIAL_UPDATE_REPO +
                    "/main/themes/modern-pack.json")
-MODERN_PACK_SHA256 = "33d756e24218d00a46aa3fa9f315aa7eed31f28fd74e64e23efb8c4226f3d7f1"
+MODERN_PACK_SHA256 = "ccfba9d01bb0374765346113c46ae97242ae21df4b726b23ce2411021ba09c84"
 MODERN_PACK_MAX = 256 * 1024
 MODERN_LINES = {}        # style -> (light line, dark line), from the pack
 MODERN_FONTS = {}        # style -> (body font, title font)
@@ -8852,7 +8852,9 @@ def modern_tokens(line):
         edge = _modern_mix(v["line"], v["faint"], i / 20)
     low = v["c2"] if min(wcag_contrast(v["c2"], b) for b in s) >= 4.5 \
         else _modern_readable(v["warn"], s)
-    th = {"window_bg": v["bg"], "tab_bg": v["surface"],
+    # the pages are the window colour; tables, fields, the Inspector and
+    # the cards are the surface on it (as every preview draws them)
+    th = {"window_bg": v["bg"], "tab_bg": v["bg"],
           "text_bg": v["surface"], "card_bg": v["surface"],
           "side_bg": v["side"], "side_sel": v["raised"],
           "border": v["line"], "line": v["line"], "grid": v["raised"],
@@ -8929,7 +8931,7 @@ def ensure_modern_palette(style, dark, cvd=""):
     th, extra = modern_tokens(MODERN_LINES[style][1 if dark else 0])
     if cvd:                          # the mode's safe good / warn / danger
         good, warn, bad = CVD_TRIPLES[(cvd, dark)]
-        s = (th["window_bg"], th["tab_bg"], th["side_bg"])
+        s = (th["window_bg"], th["card_bg"], th["side_bg"])  # page, surface
         good = _modern_readable(good, s + (th["mode_active_bg"],), 4.8)
         warn = _modern_readable(warn, s + (th["warn_bg"],), 4.8)
         bad = _modern_readable(bad, s + (th["danger_bg"],), 4.8)
@@ -31727,7 +31729,7 @@ Right now ¦ En ce moment ¦ Ahora mismo
 The Modern look is installed. ¦ L'aspect moderne est installé. ¦ El aspecto moderno está instalado.
 The Modern look could not be downloaded, so the classic look stays. Try again from Settings → Appearance. ¦ L'aspect moderne n'a pas pu être téléchargé, l'aspect classique reste. Réessayez depuis Réglages → Apparence. ¦ No se pudo descargar el aspecto moderno, así que se mantiene el aspecto clásico. Vuelva a intentarlo desde Ajustes → Apariencia.
 Downloading the Modern look… ¦ Téléchargement de l'aspect moderne… ¦ Descargando el aspecto moderno…
-The Modern look is a small download (about 5 KB of colours and settings, no programs) from the official MiniWireshark page on GitHub. It is checked against a fingerprint built into MiniWireshark before it is used.⏎⏎Download it now? ¦ L'aspect moderne est un petit téléchargement (environ 5 Ko de couleurs et de réglages, aucun programme) depuis la page officielle de MiniWireshark sur GitHub. Il est vérifié avec une empreinte intégrée à MiniWireshark avant d'être utilisé.⏎⏎Le télécharger maintenant ? ¦ El aspecto moderno es una descarga pequeña (unos 5 KB de colores y ajustes, ningún programa) desde la página oficial de MiniWireshark en GitHub. Se comprueba con una huella incluida en MiniWireshark antes de usarlo.⏎⏎¿Descargarlo ahora?
+The Modern look is a small download (about 25 KB of colours, icons and settings, no programs) from the official MiniWireshark page on GitHub. It is checked against a fingerprint built into MiniWireshark before it is used.⏎⏎Download it now? ¦ L'aspect moderne est un petit téléchargement (environ 25 Ko de couleurs, d’icônes et de réglages, aucun programme) depuis la page officielle de MiniWireshark sur GitHub. Il est vérifié avec une empreinte intégrée à MiniWireshark avant d'être utilisé.⏎⏎Le télécharger maintenant ? ¦ El aspecto moderno es una descarga pequeña (unos 25 KB de colores, iconos y ajustes, ningún programa) desde la página oficial de MiniWireshark en GitHub. Se comprueba con una huella incluida en MiniWireshark antes de usarlo.⏎⏎¿Descargarlo ahora?
 Modern look ¦ Aspect moderne ¦ Aspecto moderno
 Modern look (a download you approved) ¦ Aspect moderne (un téléchargement que vous avez accepté) ¦ Aspecto moderno (una descarga que usted aceptó)
 Root ¦ Root ¦ Root
@@ -41390,6 +41392,7 @@ def make_tree(parent, columns, bg="#ffffff", show="headings",
               selectmode="browse", hscroll=False, sortable=True):
     """columns: list of (id, title, width, anchor, stretch)."""
     frame = tk.Frame(parent, bg=bg)
+    frame._mw_table = True               # V6: a card in Mode: Modern
     tree = ttk.Treeview(frame, columns=[c[0] for c in columns], show=show,
                         selectmode=selectmode)
     for cid, title, width, anchor, stretch in columns:
@@ -44097,11 +44100,21 @@ class BaseTab:
         return self._sub_frames
 
     def _style_subviews(self):
-        for n, b in getattr(self, "_sub_btns", {}).items():
+        btns = getattr(self, "_sub_btns", {})
+        # V6 Modern: one segmented switch, as previewed
+        seg = palette_name(self.app.theme_name, self.app.high_contrast) in \
+            MODERN_EXTRA
+        last = len(btns) - 1
+        for i, (n, b) in enumerate(btns.items()):
+            on = n == self.subview
+            style = "Sub.Accent.TButton" if on else "Sub.TButton"
+            if seg:
+                pos = "LR" if last == 0 else "L" if i == 0 else \
+                    "R" if i == last else "M"
+                style = f"Seg{pos}." + style
             with contextlib.suppress(tk.TclError):
-                b.configure(style="Sub.Accent.TButton" if n == self.subview
-                            else "Sub.TButton",
-                            takefocus=1 if n == self.subview else 0)
+                b.configure(style=style, takefocus=1 if on else 0)
+                b.pack_configure(padx=0 if seg else (0, 4))
 
     def _subview_move(self, how):
         """Left / Right / Home / End on a sub-view button: show the
@@ -44221,6 +44234,7 @@ class Inspector:
         self.frame = tk.Frame(parent, bg=WHITE, width=px(self.WIDTH))
         head = tk.Frame(self.frame, bg=WHITE, padx=10, pady=6)
         head.pack(fill="x")
+        self.head = head
         self.title_var = DisplayVar(value="Inspector")
         tk.Label(head, textvariable=self.title_var, bg=WHITE, fg="#2b3a56",
                  font=mw_font(11, "bold"), anchor="w",
@@ -44261,13 +44275,20 @@ class Inspector:
         w = max(120, event.width - 30)
         with contextlib.suppress(tk.TclError):
             self.legend.configure(wraplength=w)
-            for child in self.frame.winfo_children()[0].winfo_children():
+            for child in self.head.winfo_children():
                 if isinstance(child, tk.Label) and child.cget("textvariable"):
                     child.configure(wraplength=w - 20)
 
     # ---- rendering helpers
     def on_theme(self):
         t = self.app.theme
+        # V6 Modern: label | value rows (the evidence word under the value)
+        self._kv = palette_name(self.app.theme_name,
+                                self.app.high_contrast) in MODERN_EXTRA
+        with contextlib.suppress(tk.TclError):
+            self.txt.tag_configure("kv", tabs=(px(96),), lmargin2=px(96),
+                                   spacing1=px(5))
+            self.txt.tag_configure("kvl", foreground=t["info_fg"])
         with contextlib.suppress(tk.TclError):
             self.txt.configure(bg=t["tab_bg"], fg=t["text_fg"],
                                insertbackground=t["text_fg"])
@@ -44310,6 +44331,20 @@ class Inspector:
     def _claim(self, label, value, level, why=""):
         # French puts a space before the colon
         colon = " : " if CURRENT_LOCALE == "fr" else ": "
+        if getattr(self, "_kv", False):
+            if why and "; " in why and CURRENT_LOCALE != "en":
+                why = "; ".join(translate_text(x) for x in why.split("; "))
+            word = translate_text(LEVEL_WORD.get(level, "Unknown"))
+            self._w(f"{translate_text(label)}\t", "kv", "kvl")
+            self._w(f"{value}\n", "kv")
+            if why.strip().lower() == word.lower():
+                why = ""
+            self._w(f"\t{LEVEL_GLYPH.get(level, '?')} {word}" +
+                    (f"{colon}{why}" if why else "") + "\n", "kv", "muted")
+            if self.app.explain_on():
+                self._w(f"\t{translate_text(explain('level', level))}\n",
+                        "kv", "explain")
+            return
         self._w(f"{LEVEL_GLYPH.get(level, '?')} {translate_text(label)}"
                 f"{colon}", "h")
         self._w(f"{value}\n")
@@ -44327,7 +44362,10 @@ class Inspector:
         obs = [o for o in obs if o[5]][-limit:]
         if not obs:
             return
-        self._w("   proof: ", "muted")
+        if getattr(self, "_kv", False):
+            self._w("\tproof: ", "kv", "muted")
+        else:
+            self._w("   proof: ", "muted")
         for o in obs:
             no = o[5]
             self._clickable(f"#{no}", lambda n=no: self.app.jump_to_packet(n),
@@ -52542,25 +52580,33 @@ class PacketsTab(BaseTab):
             with contextlib.suppress(tk.TclError):
                 self.tree.tag_configure(tag, foreground=table.get(fg, fg),
                                         background=table.get(bg, bg))
+        pal = palette_name(self.app.theme_name, self.app.high_contrast)
+        plain = pal in MODERN_EXTRA          # V6: rows plain, as previewed
         for tag, (fg, bg) in TAG_COLORS.items():
-            table = PALETTES[palette_name(self.app.theme_name,
-                                          self.app.high_contrast)]
+            table = PALETTES[pal]
             with contextlib.suppress(tk.TclError):
-                self.tree.tag_configure(tag, foreground=table.get(fg, fg),
-                                        background=table.get(bg, bg) if bg
-                                        else "")
+                self.tree.tag_configure(
+                    tag, foreground=t["text_fg"] if plain else
+                    table.get(fg, fg), background=table.get(bg, bg) if bg
+                    and not plain else "")
         _ = t
 
     def set_proto(self, name, redraw=True):
         self.proto = name
         t = self.t
+        modern = palette_name(self.app.theme_name,
+                              self.app.high_contrast) in MODERN_EXTRA
         for n, b in self.pill_buttons.items():
             sel = n == name
             with contextlib.suppress(tk.TclError):
+                if modern:                       # V6: pills, as previewed
+                    self.app.modern_chip(b, n, sel)
+                    continue
                 b.config(bg=t["accent"] if sel else t["side_bg"],
                          fg=on_accent_fg(self.app) if sel else t["text_fg"],
                          activebackground=t["border"],
-                         relief="sunken" if sel else "flat")
+                         relief="sunken" if sel else "flat", image="",
+                         compound="none", text=n, bd=1, padx=8, pady=2)
         if redraw:
             self.apply()
 
@@ -62714,7 +62760,7 @@ proc ::mw_retheme {w map fgnew deffg} {
 
     def _restyle_ttk_modern(self, pal):
         t, x = THEMES[pal], MODERN_EXTRA[pal]
-        bg, side, surf, raised = (t["window_bg"], t["side_bg"], t["tab_bg"],
+        bg, side, surf, raised = (t["window_bg"], t["side_bg"], t["card_bg"],
                                   x["raised"])
         text, muted, faint = t["text_fg"], t["info_fg"], t["muted_fg"]
         acc, on_acc, edge, sel = (t["accent"], x["on_accent"], x["edge"],
@@ -62734,11 +62780,13 @@ proc ::mw_retheme {w map fgnew deffg} {
         s.map("Accent.TButton", background=[("disabled", raised),
                                             ("active", acc)],
               foreground=[("disabled", faint)])
+        page = t["tab_bg"]
         for name in ("TCheckbutton", "TRadiobutton", "TLabelframe",
-                     "TLabelframe.Label", "Card.TLabel"):
-            s.configure(name, background=surf, foreground=text)
-        s.map("TCheckbutton", background=[("active", surf)])
-        s.map("TRadiobutton", background=[("active", surf)])
+                     "TLabelframe.Label"):
+            s.configure(name, background=page, foreground=text)
+        s.configure("Card.TLabel", background=surf, foreground=text)
+        s.map("TCheckbutton", background=[("active", page)])
+        s.map("TRadiobutton", background=[("active", page)])
         for name in ("TCombobox", "TEntry", "TSpinbox"):
             s.configure(name, fieldbackground=surf, foreground=text,
                         background=surf, arrowcolor=text, insertcolor=text,
@@ -62753,7 +62801,7 @@ proc ::mw_retheme {w map fgnew deffg} {
                          ("selectForeground", text)):
             self.root.option_add(f"*TCombobox*Listbox.{opt}", val)
         s.configure("Treeview", background=surf, fieldbackground=surf,
-                    foreground=text, bordercolor=t["border"],
+                    foreground=text, bordercolor=surf,
                     lightcolor=surf, darkcolor=surf)
         s.map("Treeview", background=[("selected", sel)],
               foreground=[("selected", text)])
@@ -62762,6 +62810,10 @@ proc ::mw_retheme {w map fgnew deffg} {
                     darkcolor=surf)
         s.map("Treeview.Heading", background=[("active", raised)],
               foreground=[("active", text)])
+        if MODERN_STATE["style"] == "Swiss":     # the black heading band
+            s.configure("Treeview.Heading", background=text, foreground=surf)
+            s.map("Treeview.Heading", background=[("active", text)],
+                  foreground=[("active", surf)])
         s.configure("TNotebook", background=bg, bordercolor=t["border"],
                     lightcolor=bg, darkcolor=bg)
         s.configure("TNotebook.Tab", background=bg, foreground=muted,
@@ -62834,22 +62886,24 @@ proc ::mw_retheme {w map fgnew deffg} {
         the style's corner shape: ttk image elements, redrawn per palette."""
         s = ttk.Style()
         saved = self.__dict__.setdefault("_mw_layouts", {})
-        for name in ("TButton", "Accent.TButton", "View.Toolbutton"):
+        for name in ("TButton", "Accent.TButton", "View.Toolbutton",
+                     "TEntry", "TCombobox", "Vertical.TScrollbar",
+                     "Horizontal.TScrollbar", "TNotebook.Tab"):
             saved.setdefault(name, s.layout(name))
         r = self.MODERN_RADIUS.get(MODERN_STATE["style"], 8)
-        if pal not in MODERN_EXTRA or r <= 0:
+        if pal not in MODERN_EXTRA:
             self._modern_restore_layouts()
             return
         t, x = THEMES[pal], MODERN_EXTRA[pal]
         n = 2 * r + 6
         back = t["window_bg"]
         sets = {
-            "btn": ((t["tab_bg"], x["edge"]), (x["raised"], x["edge"]),
+            "btn": ((t["card_bg"], x["edge"]), (x["raised"], x["edge"]),
                     (t["window_bg"], t["border"])),
             "acc": ((t["accent"], t["accent"]),
-                    (_modern_mix(t["accent"], t["tab_bg"], .15),) * 2,
+                    (_modern_mix(t["accent"], t["card_bg"], .15),) * 2,
                     (x["raised"], t["border"])),
-            "seg": ((t["tab_bg"], x["edge"]), (x["raised"], x["raised"]),
+            "seg": ((t["card_bg"], x["edge"]), (x["raised"], x["raised"]),
                     (t["side_bg"], t["side_bg"]))}
         imgs = {k: [self.rounded_photo(self.root, n, r, f, ln, back)
                     for f, ln in v] for k, v in sets.items()}
@@ -62885,12 +62939,367 @@ proc ::mw_retheme {w map fgnew deffg} {
             "Toolbutton.label"))
         for name in ("TButton", "Accent.TButton", "View.Toolbutton"):
             s.configure(name, background=back)
+        self._modern_more_shapes(pal, k, r, lay)
 
     def _modern_restore_layouts(self):
         s = ttk.Style()
-        for name, lay in self.__dict__.get("_mw_layouts", {}).items():
+        saved = self.__dict__.get("_mw_layouts", {})
+        for name, lay in saved.items():
             with contextlib.suppress(tk.TclError):
                 s.layout(name, lay)
+        if "TEntry" in saved:                # it followed TEntry's shape
+            with contextlib.suppress(tk.TclError):
+                s.layout("Bad.TEntry", saved["TEntry"])
+        for (name, opt), val in self.__dict__.get("_mw_opts", {}).items():
+            with contextlib.suppress(tk.TclError):
+                s.configure(name, **{opt: val})
+
+    # ---- V6: the shapes of the previews past the dashboard ------------------
+    @staticmethod
+    def _mw_inside(px_, py_, box, rad):
+        x0, y0, x1, y1 = box
+        if not (x0 <= px_ <= x1 and y0 <= py_ <= y1):
+            return False
+        left, top = px_ < (x0 + x1) / 2, py_ < (y0 + y1) / 2
+        r = rad[0] if left and top else rad[1] if top else \
+            rad[3] if left else rad[2]
+        cx = min(max(px_, x0 + r), x1 - r)
+        cy = min(max(py_, y0 + r), y1 - r)
+        return (px_ - cx) ** 2 + (py_ - cy) ** 2 <= r * r + 1e-9
+
+    def _mw_shape(self, w, h, layers, back):
+        """A w x h image of filled shapes, each ((x0, y0, x1, y1), corner
+        radii (tl, tr, br, bl), colour), drawn in order and clear outside
+        them. Tk 9 draws it as SVG; Tk 8.6 samples 3 x 3 per pixel over
+        `back`. Drawn once per shape (cached)."""
+        cache = self.__dict__.setdefault("_mw_shape_cache", {})
+        key = (w, h, tuple(layers), back)
+        if key in cache:
+            return cache[key]
+        if str(self.root.tk.call("info", "patchlevel")).startswith("9"):
+            def path(b, rad):
+                x0, y0, x1, y1 = b
+                tl, tr, br, bl = rad
+                return (f"M{x0 + tl},{y0}H{x1 - tr}A{tr},{tr} 0 0 1 "
+                        f"{x1},{y0 + tr}V{y1 - br}A{br},{br} 0 0 1 "
+                        f"{x1 - br},{y1}H{x0 + bl}A{bl},{bl} 0 0 1 "
+                        f"{x0},{y1 - bl}V{y0 + tl}A{tl},{tl} 0 0 1 "
+                        f"{x0 + tl},{y0}Z")
+            body = "".join(f'<path d="{path(b, rad)}" fill="{c}"/>'
+                           for b, rad, c in layers)
+            img = tk.PhotoImage(master=self.root, format="svg", data=(
+                f'<svg xmlns="http://www.w3.org/2000/svg" width="{w}" '
+                f'height="{h}">{body}</svg>'))
+        else:
+            img = tk.PhotoImage(master=self.root, width=w, height=h)
+            cols = [(b, rad, _hex_rgb(c)) for b, rad, c in layers]
+            bk = _hex_rgb(back)
+            rows, clear = [], []
+            for y in range(h):
+                row = []
+                for x in range(w):
+                    col, hit = list(bk), False
+                    for b, rad, c in cols:
+                        x0, y0, x1, y1 = b
+                        if x + 1 <= x0 or x >= x1 or y + 1 <= y0 or y >= y1:
+                            continue
+                        rr = max(rad)
+                        if x0 + rr <= x and x + 1 <= x1 - rr or \
+                                y0 + rr <= y and y + 1 <= y1 - rr:
+                            n = 9 if (x0 <= x and x + 1 <= x1 and y0 <= y
+                                      and y + 1 <= y1) else sum(
+                                self._mw_inside(x + (i + .5) / 3,
+                                                y + (j + .5) / 3, b, rad)
+                                for i in range(3) for j in range(3))
+                        else:
+                            n = sum(self._mw_inside(x + (i + .5) / 3,
+                                                    y + (j + .5) / 3, b, rad)
+                                    for i in range(3) for j in range(3))
+                        if n:
+                            hit = True
+                            col = [p + (q - p) * n / 9
+                                   for p, q in zip(col, c)]
+                    if not hit:
+                        clear.append((x, y))
+                    row.append(_rgb_hex(*col))
+                rows.append("{" + " ".join(row) + "}")
+            img.put(" ".join(rows))
+            for x, y in clear:
+                img.transparency_set(x, y, True)
+        cache[key] = img
+        return img
+
+    def _mw_chevron(self, w, h, color, back):
+        """The drop-down arrow: a small chevron in the middle of w x h."""
+        cache = self.__dict__.setdefault("_mw_shape_cache", {})
+        key = ("chevron", w, h, color, back)
+        if key in cache:
+            return cache[key]
+        cx, cy = w / 2, h / 2
+        segs = (((cx - 4, cy - 2), (cx, cy + 2)),
+                ((cx, cy + 2), (cx + 4, cy - 2)))
+
+        def near(px_, py_):
+            for (ax, ay), (bx, by) in segs:
+                dx, dy = bx - ax, by - ay
+                u = max(0.0, min(1.0, ((px_ - ax) * dx + (py_ - ay) * dy) /
+                                 (dx * dx + dy * dy)))
+                if (px_ - ax - u * dx) ** 2 + (py_ - ay - u * dy) ** 2 <= .64:
+                    return True
+            return False
+        fg, bk = _hex_rgb(color), _hex_rgb(back)
+        img = tk.PhotoImage(master=self.root, width=w, height=h)
+        rows, clear = [], []
+        for y in range(h):
+            row = []
+            for x in range(w):
+                n = sum(near(x + (i + .5) / 3, y + (j + .5) / 3)
+                        for i in range(3) for j in range(3))
+                if not n:
+                    clear.append((x, y))
+                row.append(_rgb_hex(*(p + (q - p) * n / 9
+                                      for p, q in zip(bk, fg))))
+            rows.append("{" + " ".join(row) + "}")
+        img.put(" ".join(rows))
+        for x, y in clear:
+            img.transparency_set(x, y, True)
+        cache[key] = img
+        return img
+
+    def _modern_more_shapes(self, pal, k, r, lay):
+        """Fields and drop-downs, slim scroll bars, the detail tabs and the
+        views' segmented switch, in the style's corner shape."""
+        s = ttk.Style()
+        t, x = THEMES[pal], MODERN_EXTRA[pal]
+        dark, look = pal.startswith("Dark"), MODERN_STATE["style"]
+        surf, page, edge, acc = (t["card_bg"], t["tab_bg"], x["edge"],
+                                 t["accent"])
+        text, raised, muted = t["text_fg"], x["raised"], t["info_fg"]
+        opts = self.__dict__.setdefault("_mw_opts", {})
+
+        def conf(name, **kw):
+            for opt, val in kw.items():
+                if (name, opt) not in opts:
+                    opts[(name, opt)] = s.configure(name, opt)
+            s.configure(name, **kw)
+        fr = max(0, min(r, 8))
+        n = 2 * fr + 8
+        box = (0, 0, n, n)
+
+        def framed(line, fill, back=page):
+            return self._mw_shape(n, n, [(box, (fr,) * 4, line), (
+                (1, 1, n - 1, n - 1), (max(0, fr - 1),) * 4, fill)], back)
+        hover = _modern_mix(edge, text, .35)
+        f = [framed(edge, surf), framed(acc, surf), framed(hover, surf),
+             framed(t["border"], page)]
+        imgs = self.__dict__.setdefault("_mw_more_imgs", {})
+        imgs["field"] = f
+        s.element_create(f"Mw{k}f.field", "image", f[0], ("disabled", f[3]),
+                         ("focus", f[1]), ("hover", f[2]), border=fr + 2,
+                         padding=(max(6, fr), 3), sticky="nsew")
+        chev = [self._mw_chevron(22, 12, muted, surf),
+                self._mw_chevron(22, 12, t["muted_fg"], page)]
+        imgs["chev"] = chev
+        s.element_create(f"Mw{k}c.downarrow", "image", chev[0],
+                         ("disabled", chev[1]), sticky="")
+        inner = [("Entry.padding", {"sticky": "nswe", "children": [
+            ("Entry.textarea", {"sticky": "nswe"})]})]
+        s.layout("TEntry", [(f"Mw{k}f.field", {"sticky": "nswe",
+                                               "children": inner})])
+        s.layout("Bad.TEntry", self._mw_layouts["TEntry"])
+        s.layout("TCombobox", [
+            (f"Mw{k}f.field", {"sticky": "nswe", "children": [
+                (f"Mw{k}c.downarrow", {"side": "right", "sticky": "ns"}),
+                ("Combobox.padding", {"sticky": "nswe", "children": [
+                    ("Combobox.textarea", {"sticky": "nswe"})]})]})])
+        # slim scroll bars: a rounded thumb, no arrows
+        th = [self._mw_shape(10, 10, [((2, 2, 8, 8), (min(3, fr),) * 4, c)],
+                             surf)
+              for c in (_modern_mix(surf, text, .28),
+                        _modern_mix(surf, text, .45))]
+        imgs["thumb"] = th
+        for o, st in (("Vertical", "ns"), ("Horizontal", "we")):
+            s.element_create(f"Mw{k}s.{o}.Scrollbar.thumb", "image", th[0],
+                             ("active", th[1]), ("pressed", th[1]),
+                             border=4, sticky="nsew")
+            s.layout(f"{o}.TScrollbar", [(f"{o}.Scrollbar.trough", {
+                "sticky": st, "children": [(f"Mw{k}s.{o}.Scrollbar.thumb", {
+                    "sticky": "nswe", "expand": "1"})]})])
+        conf("TScrollbar", troughcolor=surf, bordercolor=surf)
+        # the detail tabs (Packet details | Text dump | Hex dump): a line
+        # under the shown one
+        tb = [self._mw_shape(8, 8, [((0, 0, 8, 8), (0,) * 4, page)], page),
+              self._mw_shape(8, 8, [((0, 0, 8, 8), (0,) * 4, page),
+                                    ((0, 6, 8, 8), (0,) * 4, acc)], page)]
+        imgs["tab"] = tb
+        s.element_create(f"Mw{k}t.tab", "image", tb[0], ("selected", tb[1]),
+                         border=3, sticky="nsew")
+        s.layout("TNotebook.Tab", [(f"Mw{k}t.tab", {
+            "sticky": "nswe", "children": [("Notebook.padding", {
+                "sticky": "nswe", "children": [("Notebook.focus", {
+                    "sticky": "nswe", "children": [("Notebook.label", {
+                        "sticky": "nswe"})]})]})]})])
+        conf("TNotebook.Tab", padding=(12, 6))
+        s.map("TNotebook.Tab", background=[("selected", page)],
+              foreground=[("selected", text)], lightcolor=[("selected", page)])
+        # the views of a tab (Packets | Streams | ...): one segmented switch
+        if look == "Swiss":
+            on_fill, on_fg = text, surf
+        elif look == "Root":
+            on_fill, on_fg = acc, x["on_accent"]
+        else:
+            on_fill, on_fg = (raised if dark else surf), text
+        track = _modern_mix(page, raised, .6) if dark else \
+            _modern_mix(page, t["border"], .5)
+        off_fg = _modern_readable(muted, (track,))
+        R = fr + 3
+        m = 2 * R + 8
+        for pos, rad in (("L", (R, 0, 0, R)), ("M", (0, 0, 0, 0)),
+                         ("R", (0, R, R, 0)), ("LR", (R,) * 4)):
+            off = self._mw_shape(m, m, [((0, 0, m, m), rad, track)], page)
+            on = self._mw_shape(m, m, [((0, 0, m, m), rad, track), (
+                (3, 3, m - 3, m - 3), (fr,) * 4, on_fill)], page)
+            imgs["seg" + pos] = (off, on)
+            s.element_create(f"Mw{k}g{pos}.border", "image", off,
+                             border=R + 1, padding=(4, 1), sticky="nsew")
+            s.element_create(f"Mw{k}G{pos}.border", "image", on,
+                             border=R + 1, padding=(4, 1), sticky="nsew")
+            s.layout(f"Seg{pos}.Sub.TButton", lay(f"Mw{k}g{pos}.border"))
+            s.layout(f"Seg{pos}.Sub.Accent.TButton",
+                     lay(f"Mw{k}G{pos}.border"))
+            s.configure(f"Seg{pos}.Sub.TButton", background=page,
+                        foreground=off_fg, padding=(12, 4))
+            s.map(f"Seg{pos}.Sub.TButton", foreground=[("active", text)],
+                  background=[("active", page)])
+            s.configure(f"Seg{pos}.Sub.Accent.TButton", background=page,
+                        foreground=on_fg, padding=(12, 4))
+            s.map(f"Seg{pos}.Sub.Accent.TButton",
+                  foreground=[("active", on_fg)],
+                  background=[("active", page)])
+
+    def modern_chip(self, b, name, sel):
+        """A protocol chip of the Packets view as previewed: a pill with
+        the protocol's colour dot; the chosen one filled."""
+        pal = palette_name(self.theme_name, self.high_contrast)
+        t, x = THEMES[pal], MODERN_EXTRA[pal]
+        look = MODERN_STATE["style"]
+        text = name.lower() if look == "Root" else name
+        f = tkfont.Font(font=b.cget("font"))
+        dot = TAG_COLORS.get(name, (None,))[0]
+        dot = PALETTES[pal].get(dot, dot) if dot else None
+        db, pad = (9 if dot else 0), (8 if dot else 10)
+        h = f.metrics("linespace") + 8
+        # the text is drawn in the middle of the image: with a dot, the
+        # image is wider by the dot's room on both sides and the pill stops
+        # short on the right (the clear part is the gap to the next chip)
+        w = f.measure(text) + 2 * (pad + db)
+        r = 0 if look == "Root" else 2 if look == "Blueprint" else h // 2
+        back = t["tab_bg"]
+        fill = t["accent"] if sel else back
+        line = t["accent"] if sel else x["edge"]
+        fg = x["on_accent"] if sel else t["text_fg"]
+        e = w - db
+        layers = [((0, 0, e, h), (r,) * 4, line),
+                  ((1, 1, e - 1, h - 1), (max(0, r - 1),) * 4, fill)]
+        if dot:
+            cy = h // 2
+            layers.append(((pad, cy - 3, pad + 6, cy + 3), (3,) * 4,
+                           x["on_accent"] if sel else dot))
+        img = self._mw_shape(w, h, layers, back)
+        b.configure(image=img, compound="center", text=text, fg=fg, bg=back,
+                    activebackground=back, activeforeground=fg, bd=0, padx=0,
+                    pady=0, relief="flat", highlightbackground=back)
+
+    def _mw_remap(self, val, pal):
+        """A colour of another palette, in `pal` (through its canonical)."""
+        v = str(val).lower()
+        if not v.startswith("#"):
+            return val
+        canon = _CANON.get(v, v)
+        return PALETTES.get(pal, {}).get(canon, canon)
+
+    def _modern_panels(self, pal):
+        """Tables and the Inspector as cards on the page (Modern); back as
+        they were for Legacy."""
+        orig = self.__dict__.setdefault("_mw_panels", {})
+        for (w, opt), val in list(orig.items()):
+            with contextlib.suppress(tk.TclError):
+                w.configure(**{opt: self._mw_remap(val, pal)})
+        orig.clear()
+        if pal not in MODERN_EXTRA:
+            return
+        t = self.theme
+        card, line = t["card_bg"], t["border"]
+        rad = self.MODERN_CARDS.get(MODERN_STATE["style"], ("round", 12))[1]
+        pad = 4 + int(.3 * rad + .99)     # the table clears the round corner
+
+        def put(w, **kw):
+            for opt, val in kw.items():
+                with contextlib.suppress(tk.TclError):
+                    orig.setdefault((w, opt), str(w.cget(opt)))
+                    w.configure(**{opt: val})
+        stack = [self.root]
+        while stack:
+            w = stack.pop()
+            with contextlib.suppress(Exception):
+                stack.extend(w.winfo_children())
+            if getattr(w, "_mw_table", False):
+                put(w, bg=card, highlightthickness=1, highlightbackground=line,
+                    highlightcolor=line, padx=pad, pady=pad)
+        insp = getattr(self, "inspector", None)
+        if insp is not None:
+            put(insp.frame, bg=card, highlightthickness=1,
+                highlightbackground=line, highlightcolor=line)
+            stack = list(insp.frame.winfo_children())
+            while stack:
+                w = stack.pop()
+                with contextlib.suppress(Exception):
+                    stack.extend(w.winfo_children())
+                if w.winfo_class() in ("Frame", "Label", "Text"):
+                    put(w, bg=card)
+
+    def _modern_root_words(self, pal):
+        """Root, the terminal: buttons in brackets and lower case, labels
+        and boxes in lower case ("[ apply ]", "device:"); back for others."""
+        orig = self.__dict__.setdefault("_mw_root_words", {})
+        for w, text in list(orig.items()):
+            with contextlib.suppress(tk.TclError):
+                w.configure(text=text)
+        orig.clear()
+        if pal not in MODERN_EXTRA or MODERN_STATE["style"] != "Root":
+            return
+        caps = self.__dict__.get("_mw_caps", {})
+        stack = [self.root]
+        while stack:
+            w = stack.pop()
+            with contextlib.suppress(Exception):
+                stack.extend(w.winfo_children())
+            cls = w.winfo_class()
+            if cls not in ("TButton", "Button", "TCheckbutton", "Label") or                     w in caps:
+                continue
+            try:
+                text = str(w.cget("text"))
+                if not text.strip() or str(w.cget("textvariable")) or \
+                        text.startswith("[") or text.startswith(">"):
+                    continue
+            except tk.TclError:
+                continue
+            if cls in ("TButton", "Button"):
+                new = f"[ {text.strip().lower()} ]"
+                try:                  # icons, and boxes too narrow for it
+                    if str(w.cget("image")) or 0 < int(str(
+                            w.cget("width")) or 0) < len(new):
+                        continue
+                except (tk.TclError, ValueError):
+                    continue
+            elif cls == "Label" and not (text.rstrip().endswith(":") and
+                                         len(text) <= 24):
+                continue
+            else:
+                new = text.lower()
+            if new != text:
+                orig[w] = text
+                w.configure(text=new)
 
     def offer_modern_pack(self):
         """Modern was picked but its pack is not here: ask, then download it
@@ -62901,9 +63310,10 @@ proc ::mw_retheme {w map fgnew deffg} {
         ok = messagebox.askyesno(
             translate_text("Modern look"),
             translate_text("The Modern look is a small download (about "
-                           "5 KB of colours and settings, no programs) from "
-                           "the official MiniWireshark page on GitHub. It is "
-                           "checked against a fingerprint built into "
+                           "25 KB of colours, icons and settings, no "
+                           "programs) from the official MiniWireshark "
+                           "page on GitHub. It is checked against a "
+                           "fingerprint built into "
                            "MiniWireshark before it is used.\n\n"
                            "Download it now?"), parent=self.root)
         if not ok:
@@ -63043,9 +63453,10 @@ proc ::mw_retheme {w map fgnew deffg} {
         lbl.configure(image=img, bg=t["window_bg"])
         lbl._mw_img = img
 
-    def _modern_cards(self, pal):
+    def _modern_cards(self, pal, prepare=None):
         """Give the cards (the frames drawn with a 1-pixel border on the
-        card colour) the style's shape; undo it for Legacy."""
+        card colour) the style's shape; undo it for Legacy. `prepare` runs
+        between the two (more frames become cards)."""
         cards = self.__dict__.setdefault("_mw_cards", {})
         x = MODERN_EXTRA.get(pal)
         kind = self.MODERN_CARDS.get(MODERN_STATE["style"],
@@ -63057,11 +63468,15 @@ proc ::mw_retheme {w map fgnew deffg} {
                     if w is not None:
                         w.destroy()
                         setattr(card, name, None)
-                card.configure(**orig)
+                # in the new palette (the walk ran before this)
+                card.configure(**{k: self._mw_remap(v, pal)
+                                  for k, v in orig.items()})
                 card._mw_card_sig = None
             except tk.TclError:
                 pass
         cards.clear()
+        if prepare is not None:
+            prepare()
         if not x or kind == "box" or \
                 not str(self.root.tk.call("info", "patchlevel")).startswith("9"):
             return
@@ -63244,8 +63659,12 @@ proc ::mw_retheme {w map fgnew deffg} {
             meter.pack(anchor="w", pady=(4, 0),
                        before=kids[1] if len(kids) > 1 else None)
             card._mw_signal = meter
+        cap, wide = translate_text("Wi-Fi signal, this computer"), 220
+        with contextlib.suppress(tk.TclError):
+            wide = max(wide, 52 + tkfont.Font(
+                font=default_font(8)).measure(cap))
         meter.configure(bg=str(card._mw_surf) if hasattr(card, "_mw_surf")
-                        else t["card_bg"], width=220)
+                        else t["card_bg"], width=wide)
         meter.delete("all")
         for i in range(4):
             h = 9 + i * 8
@@ -63255,15 +63674,18 @@ proc ::mw_retheme {w map fgnew deffg} {
         meter.create_text(46, 0, anchor="nw", text=f"{dbm} dBm", fill=col,
                           font=default_font(15))
         meter.create_text(46, 44, anchor="sw", fill=t["muted_fg"],
-                          font=default_font(8),
-                          text=translate_text("Wi-Fi signal, this computer"))
+                          font=default_font(8), text=cap)
 
     def _modern_sweep(self, pal):
         """Swap the literal colours above for theme keys (Modern), or put
         the originals back (Legacy, high contrast)."""
         self._modern_icons(pal)
         self._modern_labels(pal)
-        self._modern_cards(pal)
+        self._modern_root_words(pal)
+        self._modern_cards(pal, prepare=lambda: self._modern_panels(pal))
+        for tab in getattr(self, "tabs", {}).values():
+            with contextlib.suppress(tk.TclError, AttributeError):
+                tab._style_subviews()
         orig = self.__dict__.setdefault("_modern_orig", {})
         t, x = self.theme, MODERN_EXTRA.get(pal)
         for (w, opt), val in list(orig.items()):

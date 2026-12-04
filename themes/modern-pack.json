@@ -4,7 +4,7 @@
   "✉": "mail",
   "❓": "help",
   "🌍": "globe",
-  "🎮": "game",
+  "🎮": "dot",
   "🏠": "devices",
   "💬": "chat",
   "📊": "home",
@@ -44,6 +44,7 @@
   "chat": "<path d=\"M4 5h16v11H9l-5 4z\"/>",
   "clock": "<circle cx=\"12\" cy=\"12\" r=\"9\"/><path d=\"M12 7v5l3 2\"/>",
   "devices": "<rect x=\"3\" y=\"4\" width=\"14\" height=\"10\" rx=\"1.5\"/><path d=\"M7 18h6\"/><rect x=\"18\" y=\"9\" width=\"4\" height=\"10\" rx=\"1\"/>",
+  "dot": "<circle cx=\"12\" cy=\"12\" r=\"8\"/><circle cx=\"12\" cy=\"12\" r=\"1.5\"/>",
   "game": "<rect x=\"2\" y=\"7\" width=\"20\" height=\"11\" rx=\"5\"/><path d=\"M7 11v3M5.5 12.5h3\"/><circle cx=\"16\" cy=\"11.5\" r=\"1\"/><circle cx=\"18\" cy=\"14\" r=\"1\"/>",
   "globe": "<circle cx=\"12\" cy=\"12\" r=\"9\"/><path d=\"M3 12h18M12 3c3 3.5 3 14.5 0 18M12 3c-3 3.5-3 14.5 0 18\"/>",
   "help": "<circle cx=\"12\" cy=\"12\" r=\"9\"/><path d=\"M9.5 9.5a2.5 2.5 0 0 1 4.9.7c0 1.7-2.4 2.2-2.4 3.8M12 17h.01\"/>",
@@ -94,6 +95,12 @@
    "16": "eNpjYCAAVA7/h4Cn4WB+2wkTYzBovQ3mT5sGVej4Go3/pnNmHjL/6/WZPw2R+N+mMbx2RDLvA5iPsG8nmI8A02B8g5kzZ6YB+dMZ3iDzc////yON7HRtYylCvmMAAA/AOyw=",
    "20": "eNpjYCAWcISmwYA1VIjx2n8EaIKIGf7Pgung3HYbwrD5bwM3ZuIzbGJKxsboYh+AZh5GE/txwbjnvwCa2D6GzP8iqPZ+hYgxXkVy3z2IGIo/9kHFkAGSWMYZIDimBRTbz5CFLjYNaOZzFlS9Qg0zJxozUAIAwlFcpQ==",
    "24": "eNq10LENgCAQBVAGsGUWF2IdGIiEDWiprC7E2BmpTLQ4g3oiYqKF/gpe4OdyjH0Vrlo80ipOLrG3R3qU5E2o0udqaOgIcG5Nt5feaURdlz6ic2hKnz1jHm4cdsrnDBO5xCyBnCt7ivJwrU5jP7rYukV0mnP1rTy6iQ9M2VNra9c9/JsFqeKHAA=="
+  },
+  "dot": {
+   "14": "eNpjYMAEkpJwJlPF0+/fn1YwgTnMu4+ZMTCYHdvNDOKVHQVTzEfLQNRDQwYGa2sGBsOHQI74ZyYGiw8fLBiYPgONkkThMTyGqXyMaQqqDai2o7kMCQAAugMjqw==",
+   "16": "eNpjYCACBC++fn1xMIwnsPrLjISEGV9WC0D4q84ogSilM6vA3KAvihBxxS9BIGrBZAYGzvx8TgaGyQtA/MvxDAw5L17kMDDEXwXxryH41+DqCwrg6oM+w8z7HAS1TxlEKUPtw3AP0L1Lrl9fEkyMzxgAZnwunQ==",
+   "20": "eNpjYCANKISEKKCK5L/5DwRv8hEi0gf+70kzMkrb8/+ANFSIcf/naAgr+vN+Rggr738MTEfM/zwI49UWhDFbXoEpuf8pQNLrxg0vIJXyXw4kFvDfCEheuXXrCpAy+h+ASwybXmx2YHULNjdj8xtIOyQM8giFFWEAADceSQc=",
+   "24": "eNpjYKAuUM6ce+bM3ExlVFG2lt//weB3CxuSsOql/88KLFhZLQqe/b+kChdmvfh/KT+Eyb/0/0VWmHjT/8UIvYv/N0FZar+fCCLEBZ/8VoOw0v/ngmlnZzCV+z8dIj77vzmIOv7//3EQbf5/NkT8zG9OIGn9/+zZ/9ZABuevM1Dxn+zI4uw/z+A3JxPd3kyIuCa6OzXx+4uBDRgOAhCmADAc2AiFG85wxhkvlAMAfj5pIg=="
   },
   "game": {
    "14": "eNpjYCAeCIemgUGoMJDj+Gb3TDDY/caRgee5H1gFpzaD33Mex1MMIXlAXu9/C4ZTjmFbGbbdB/Jslp0y3Bqm+5xdTB6kNPx/9HNdhi3rNSBme6zfwsDAM+3lfzB4OY2HBHcBAJoIJ9A=",
