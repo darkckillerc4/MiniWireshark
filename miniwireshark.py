@@ -31729,6 +31729,7 @@ Right now ¦ En ce moment ¦ Ahora mismo
 The Modern look is installed. ¦ L'aspect moderne est installé. ¦ El aspecto moderno está instalado.
 The Modern look could not be downloaded, so the classic look stays. Try again from Settings → Appearance. ¦ L'aspect moderne n'a pas pu être téléchargé, l'aspect classique reste. Réessayez depuis Réglages → Apparence. ¦ No se pudo descargar el aspecto moderno, así que se mantiene el aspecto clásico. Vuelva a intentarlo desde Ajustes → Apariencia.
 Downloading the Modern look… ¦ Téléchargement de l'aspect moderne… ¦ Descargando el aspecto moderno…
+Last 60 s ¦ 60 dernières s ¦ Últimos 60 s
 The Modern look is a small download (about 25 KB of colours, icons and settings, no programs) from the official MiniWireshark page on GitHub. It is checked against a fingerprint built into MiniWireshark before it is used.⏎⏎Download it now? ¦ L'aspect moderne est un petit téléchargement (environ 25 Ko de couleurs, d’icônes et de réglages, aucun programme) depuis la page officielle de MiniWireshark sur GitHub. Il est vérifié avec une empreinte intégrée à MiniWireshark avant d'être utilisé.⏎⏎Le télécharger maintenant ? ¦ El aspecto moderno es una descarga pequeña (unos 25 KB de colores, iconos y ajustes, ningún programa) desde la página oficial de MiniWireshark en GitHub. Se comprueba con una huella incluida en MiniWireshark antes de usarlo.⏎⏎¿Descargarlo ahora?
 Modern look ¦ Aspect moderne ¦ Aspecto moderno
 Modern look (a download you approved) ¦ Aspect moderne (un téléchargement que vous avez accepté) ¦ Aspecto moderno (una descarga que usted aceptó)
@@ -44311,6 +44312,11 @@ class Inspector:
         self.title_var.set(title)
         self.txt.configure(state="normal")
         self.txt.delete("1.0", "end")
+        old = getattr(self, "_spark_c", None)
+        if old is not None:
+            with contextlib.suppress(tk.TclError):
+                old.destroy()
+            self._spark_c = None
         self._tlinks.clear()
 
     def _end(self):
@@ -44357,6 +44363,52 @@ class Inspector:
                     f"{translate_text(LEVEL_WORD.get(level, 'Unknown'))}: "
                     f"{translate_text(explain('level', level))}\n",
                     "explain")
+
+    def _spark(self, f):
+        """The connection's bytes per second over its last 60 seconds, a
+        small line in the Inspector (Mode: Modern, as previewed)."""
+        end = f.last_seen
+        bins = [0] * 60
+        for k, d in enumerate(reversed(self.app.all_rows)):
+            ts = d.get("time", 0)
+            if ts < end - 60 or k > 20000:
+                break
+            if d.get("flow_id") == f.fid and ts <= end:
+                bins[min(59, int(ts - (end - 60)))] += d.get("length", 0)
+        t = self.app.theme
+        pal = palette_name(self.app.theme_name, self.app.high_contrast)
+        x = MODERN_EXTRA.get(pal)
+        if x is None:
+            return
+        try:
+            w = max(160, self.txt.winfo_width() - px(24))
+        except tk.TclError:
+            w = 300
+        h = px(76)
+        back = _modern_mix(t["card_bg"], x["raised"], .6)
+        c = tk.Canvas(self.txt, width=w, height=h, bg=t["card_bg"], bd=0,
+                      highlightthickness=0)
+        r = 0 if MODERN_STATE["style"] in ("Root", "Swiss") else 8
+        c.create_image(0, 0, anchor="nw", image=self.app._mw_shape(
+            w, h, [((0, 0, w, h), (r,) * 4, back)], t["card_bg"]))
+        c.create_text(px(12), px(10), anchor="nw", fill=t["info_fg"],
+                      font=mw_font(8), text=translate_text("Last 60 s"))
+        top, low = px(30), h - px(12)
+        peak = max(bins) or 1
+        pts = []
+        for i, v in enumerate(bins):
+            pts += [px(12) + i * (w - px(24)) / 59,
+                    low - (low - top) * v / peak]
+        if MODERN_STATE["style"] == "Root":      # a terminal: bars
+            for i in range(0, 120, 2):
+                c.create_rectangle(pts[i] - 1, pts[i + 1], pts[i] + 2, low,
+                                   fill=t["accent"], width=0)
+        else:
+            c.create_line(*pts, fill=t["accent"], width=2, smooth=True)
+        self._spark_c = c
+        self.txt.insert("end", "\n")
+        self.txt.window_create("end", window=c, padx=0, pady=px(4))
+        self.txt.insert("end", "\n")
 
     def _chips(self, obs, limit=5):
         obs = [o for o in obs if o[5]][-limit:]
@@ -44606,6 +44658,8 @@ class Inspector:
                                f"↓{_human_bytes(f.bytes_in)} · "
                                f"{f.packets} packets · {f.status_text()}",
                     LV_OBSERVED)
+        if getattr(self, "_kv", False):             # V6 Modern
+            self._spark(f)
         self._chips(m.observations_for(f"flow:{f.fid}"), 3)
         self._w("\n")
         self._clickable("Show its packets", lambda: self.app.goto(
@@ -52582,13 +52636,32 @@ class PacketsTab(BaseTab):
                                         background=table.get(bg, bg))
         pal = palette_name(self.app.theme_name, self.app.high_contrast)
         plain = pal in MODERN_EXTRA          # V6: rows plain, as previewed
+        stripes = self.app.modern_stripes(pal) if plain else {}
         for tag, (fg, bg) in TAG_COLORS.items():
             table = PALETTES[pal]
             with contextlib.suppress(tk.TclError):
                 self.tree.tag_configure(
                     tag, foreground=t["text_fg"] if plain else
                     table.get(fg, fg), background=table.get(bg, bg) if bg
-                    and not plain else "")
+                    and not plain else "", image=stripes.get(tag, ""))
+        for tag in EXPERT_ROW_COLORS:
+            with contextlib.suppress(tk.TclError):
+                self.tree.tag_configure(tag, image=stripes.get(tag, ""))
+        if plain and MODERN_STATE["style"] == "Root":   # alarms in red
+            with contextlib.suppress(tk.TclError):
+                self.tree.tag_configure(
+                    "x_error", background=t["accent"],
+                    foreground=MODERN_EXTRA[pal]["on_accent"])
+        # the stripe lives in the tree column: shown in Modern only
+        with contextlib.suppress(tk.TclError):
+            if plain:
+                self.tree.configure(show="tree headings",
+                                    style="Stripe.Treeview")
+                self.tree.column("#0", width=px(10), minwidth=0,
+                                 stretch=False)
+                self.tree.heading("#0", text="")
+            else:
+                self.tree.configure(show="headings", style="Treeview")
         _ = t
 
     def set_proto(self, name, redraw=True):
@@ -53557,8 +53630,12 @@ class PacketsTab(BaseTab):
             if rng and rng[1] > 0:
                 table = PALETTES[palette_name(self.app.theme_name,
                                               self.app.high_contrast)]
+                pal = palette_name(self.app.theme_name,
+                                   self.app.high_contrast)
                 bv.tag_configure("hl", background=self.t["accent"],
-                                 foreground=table.get("#ffffff", "#ffffff"))
+                                 foreground=MODERN_EXTRA[pal]["on_accent"]
+                                 if pal in MODERN_EXTRA else
+                                 table.get("#ffffff", "#ffffff"))
                 spans = hex_dump_ranges(*rng)
                 for a, b in spans:
                     bv.tag_add("hl", a, b)
@@ -63209,6 +63286,26 @@ proc ::mw_retheme {w map fgnew deffg} {
         b.configure(image=img, compound="center", text=text, fg=fg, bg=back,
                     activebackground=back, activeforeground=fg, bd=0, padx=0,
                     pady=0, relief="flat", highlightbackground=back)
+
+    def modern_stripes(self, pal):
+        """Packet rows: tag -> a thin bar in the protocol's colour (the
+        alert colours for findings), as the previews draw at the left."""
+        t = THEMES[pal]
+        h = max(8, int(str(ttk.Style().lookup("Treeview", "rowheight")
+                           or 26)) - 8)
+        table = PALETTES[pal]
+        out = {}
+        cols = {tag: table.get(fg, fg) for tag, (fg, _b) in
+                TAG_COLORS.items()}
+        cols.update(x_error=t["danger_fg"], x_warn=t["warn_fg"])
+        for tag, col in cols.items():
+            out[tag] = self._mw_shape(4, h, [((0, 0, 4, h), (2,) * 4, col)],
+                                      t["card_bg"])
+        with contextlib.suppress(tk.TclError):
+            ttk.Style().layout("Stripe.Treeview.Item", [(
+                "Treeitem.padding", {"sticky": "nswe", "children": [
+                    ("Treeitem.image", {"side": "left", "sticky": ""})]})])
+        return out
 
     def _mw_remap(self, val, pal):
         """A colour of another palette, in `pal` (through its canonical)."""
