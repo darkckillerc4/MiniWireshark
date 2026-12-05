@@ -8807,6 +8807,33 @@ MODERN_ICONS = {}        # name -> SVG drawing (24 x 24, stroke only)
 MODERN_EMOJI = {}        # an emoji used as an icon -> icon name
 MODERN_MASKS = {}        # (icon, size) -> alpha bytes, for Tk 8.6
 MODERN_STATE = {"on": False, "style": "Sleek", "pending": False}
+# each Modern style reads Devices and Alerts its own way: which columns,
+# in what order (a departure board leads with the time, `arp -a` with the
+# address, a poster keeps two). A column the user picked wins; every other
+# column is one right-click on a heading away.
+MODERN_COLS = {
+    "Sleek": {"devices": ["icon", "name", "cls", "status", "last"],
+              "alerts": ["reason", "sev", "when"]},
+    "Signal / Voltage": {"devices": ["status", "name", "last", "ip",
+                                     "traffic"],
+                         "alerts": ["when", "sev", "reason", "status"]},
+    "Atlas": {"devices": ["icon", "name", "tags", "cls", "ip", "vendor"],
+              "alerts": ["device", "reason", "sev"]},
+    "Scope": {"devices": ["name", "traffic", "packets", "status", "last"],
+              "alerts": ["when", "count", "sev", "reason"]},
+    "Fiber": {"devices": ["ip", "mac", "icon", "name", "status"],
+              "alerts": ["device", "sev", "status", "reason"]},
+    "Blueprint": {"devices": ["icon", "name", "cls", "vendor", "ip", "mac",
+                              "conf", "status"],
+                  "alerts": ["sev", "reason", "device", "conf", "count",
+                             "status", "when"]},
+    "Studio": {"devices": ["icon", "name", "traffic", "packets", "status"],
+               "alerts": ["sev", "count", "reason", "device"]},
+    "Swiss": {"devices": ["name", "cls"], "alerts": ["reason", "when"]},
+    "Root": {"devices": ["ip", "mac", "name", "vendor", "status"],
+             "alerts": ["when", "sev", "device", "reason"]},
+    "Phosphor": {"devices": ["name", "ip", "status", "conf", "last"],
+                 "alerts": ["sev", "when", "reason", "status"]}}
 MODERN_EXTRA = {}        # palette -> on_accent, select, edge, raised, link
 # canonical (Legacy light) colour -> the theme key it plays in Modern
 _MODERN_ROLES = {
@@ -41793,6 +41820,12 @@ class TableKit:
 
     def defaults(self):
         cols = self.default_cols() if self.default_cols else None
+        lens = MODERN_COLS.get(MODERN_STATE["style"], {}).get(
+            self.table_id) if MODERN_STATE["on"] else None
+        if lens:        # the style's own reading; the rest: heading menu
+            pick = [c for c in lens if c in self.col_index]
+            if pick:
+                return pick
         return list(cols) if cols else list(self.columns)
 
     def shown_cols(self):
@@ -63883,7 +63916,7 @@ proc ::mw_retheme {w map fgnew deffg} {
     # drawing's title block, a console plate and meter, a Swiss numeral, a
     # terminal pane, a CRT report line). Drawn, so it moves no control.
     PLATE_H = {"Sleek": 46, "Signal / Voltage": 58, "Atlas": 56,
-               "Scope": 48, "Fiber": 50, "Blueprint": 56, "Studio": 50,
+               "Scope": 78, "Fiber": 72, "Blueprint": 56, "Studio": 50,
                "Swiss": 68, "Root": 44, "Phosphor": 56}
 
     def _modern_plates(self, pal):
@@ -63921,6 +63954,10 @@ proc ::mw_retheme {w map fgnew deffg} {
         self._modern_stripes(pal if on else None)
         self._modern_voice(style if on else None)
         self._dash_compose(style if on else None)
+        for tab in getattr(self, "tabs", {}).values():     # MODERN_COLS
+            kit = getattr(tab, "kit", None)
+            if kit is not None and kit.table_id in ("devices", "alerts"):
+                kit.apply_columns()
         if on and getattr(self, "_plate_job", None) is None:
             self._plate_job = self.root.after(2000, self._plate_tick)
 
@@ -64286,28 +64323,53 @@ proc ::mw_retheme {w map fgnew deffg} {
                                    outline=text, fill=text if k % 2 else page)
             c.create_text(w - px(110) + px(80), m, anchor="w", text=cnt,
                           fill=text, font=(B, 10))
-        elif style == "Scope":                # a bezel with a graticule
+        elif style == "Scope":                # a screen: graticule, trace
             c.create_rectangle(1, 1, w - 2, h - 2, fill=x["raised"],
                                outline=edge, width=2)
-            for k in range(51):
-                xx = px(4) + k * (w - px(8)) / 50
-                ln = px(7) if k % 5 == 0 else px(3)
-                c.create_line(xx, h - px(4), xx, h - px(4) - ln, fill=faint)
-            c.create_text(px(14), m - px(3), anchor="w", text=up,
+            sx0, sy0, sx1, sy1 = px(150), px(6), w - px(110), h - px(6)
+            c.create_rectangle(sx0, sy0, sx1, sy1, fill="#060a08",
+                               outline=edge)
+            for k in range(1, 10):            # 10 x 4 divisions
+                xx = sx0 + k * (sx1 - sx0) / 10
+                c.create_line(xx, sy0, xx, sy1, fill="#1d2a22", dash=(1, 3))
+            for k in range(1, 4):
+                yy = sy0 + k * (sy1 - sy0) / 4
+                c.create_line(sx0, yy, sx1, yy, fill="#1d2a22", dash=(1, 3))
+            # the trace is the row count as a DC level, nothing made up:
+            # full scale is 10 rows or the count, whichever is larger
+            lvl = sy1 - (sy1 - sy0) * (n or 0) / max(10, n or 0) * .9
+            c.create_line(sx0, sy1 - px(2), sx0 + px(12), sy1 - px(2),
+                          sx0 + px(12), lvl, sx1, lvl, fill=acc, width=2)
+            c.create_text(px(14), m - px(8), anchor="w", text=up,
                           fill=text, font=(B, 10, "bold"))
-            c.create_text(w - px(14), m - px(3), anchor="e",
+            c.create_text(px(14), m + px(10), anchor="w", text="CH1  DC",
+                          fill=faint, font=("Consolas", 9))
+            c.create_text(w - px(14), m, anchor="e",
                           text="%s %s" % (up[:3], cnt.rjust(4, "0")),
                           fill=acc, font=("Consolas", 12, "bold"))
-        elif style == "Fiber":                # strands in the fibre code
-            c.create_text(0, m - px(8), anchor="w", text=name, fill=text,
-                          font=(T, 20))
-            c.create_text(w, m - px(8), anchor="e", text=cnt, fill=muted,
-                          font=(T, 20))
-            for k, col in enumerate(("#2f6fd6", "#e8892b", "#2f9a52",
-                                     "#8a5a33")):
-                y0 = h - px(14) + k * px(2)
-                c.create_line(0, y0, w, y0 + k * px(2), fill=col, width=1,
-                              smooth=True)
+        elif style == "Fiber":                # a patch panel: one port a row
+            c.create_rectangle(0, px(24), w, h - 1, fill="#16191d",
+                               outline=edge)
+            c.create_text(0, px(11), anchor="w", text=name, fill=text,
+                          font=(T, 15))
+            c.create_text(w, px(11), anchor="e", text=cnt, fill=muted,
+                          font=(T, 15))
+            pw = px(30)
+            ports = max(1, int((w - px(20)) / pw))
+            for k in range(ports):
+                x0, y0 = px(10) + k * pw, px(34)
+                lit = n is not None and k < n
+                c.create_oval(x0 + px(10), y0 - px(6), x0 + px(15),
+                              y0 - px(1), width=0,
+                              fill="#3ad27a" if lit else "#2a2f35")
+                c.create_rectangle(x0 + px(3), y0 + px(2), x0 + pw - px(5),
+                                   y0 + px(20), fill="#050607",
+                                   outline="#4a5058")
+                c.create_rectangle(x0 + px(9), y0 + px(17), x0 + pw - px(11),
+                                   y0 + px(20), fill="#4a5058", width=0)
+                c.create_text(x0 + pw / 2 - px(1), y0 + px(28),
+                              text=str(k + 1), fill="#8a9098",
+                              font=("Consolas", 7))
         elif style == "Blueprint":            # zones and a title block
             for k in range(1, 9):
                 xx = w * (k - .5) / 8
