@@ -63915,6 +63915,24 @@ proc ::mw_retheme {w map fgnew deffg} {
                 self._plate_draw(tab)
         self._folio_draw()
         self._plate_job = self.root.after(2000, self._plate_tick)
+        if getattr(self, "_blink_job", None) is None:
+            self._blink_job = self.root.after(530, self._plate_blink)
+
+    def _plate_blink(self):
+        """The shown plate's cursor blinks at 530 ms, as a VT220 did; it
+        stays lit with Reduce motion, and stops in Legacy."""
+        self._blink_job = None
+        if not self._modern_on():
+            return
+        self._blink_on = not getattr(self, "_blink_on", True) or \
+            self.reduce_motion()
+        for tab in getattr(self, "tabs", {}).values():
+            c = getattr(tab, "_mw_plate", None)
+            if c is not None and tab.is_visible():
+                with contextlib.suppress(tk.TclError):
+                    c.itemconfigure("blink", state="normal" if
+                                    self._blink_on else "hidden")
+        self._blink_job = self.root.after(530, self._plate_blink)
 
     # banded rows: green-bar paper, a drawing's ruled list, a split-flap
     # board. Tk 9 Treeview -striped; Tk 8.6 has none and stays plain.
@@ -63955,7 +63973,8 @@ proc ::mw_retheme {w map fgnew deffg} {
             "Blueprint": f"SHEET {i} OF {total} · QTY {n} · REV A",
             "Studio": f"CH {i:02d}  {'▮' * k}{'▯' * (7 - k)}",
             "Swiss": f"{i:02d} / {total:02d}",
-            "Root": f"[mw] {i - 1}:{name.lower()}*  {clock}",
+            # (the tmux bar names the window; this is htop's meter)
+            "Root": f"rows[{'|' * k}{' ' * (7 - k)}] {n}  {clock}",
             "Phosphor": f"{name.upper()}  ▮  ALRT {alerts:02d}  {clock}",
         }.get(style, "")
 
@@ -64142,14 +64161,17 @@ proc ::mw_retheme {w map fgnew deffg} {
                           text="\u2502")
             c.create_text(cw * 2, px(32), anchor="w", fill=acc, font=f,
                           text="root@mw:~#")
-            c.create_text(cw * 13, px(32), anchor="w", fill=text, font=f,
-                          text="ls %s/" % low)
+            cmd = c.create_text(cw * 13, px(32), anchor="w", fill=text,
+                                font=f, text="ls %s/" % low)
+            bx = (c.bbox(cmd) or (0, 0, px(100), 0))[2] + px(4)
+            c.create_rectangle(bx, px(24), bx + cw, px(40), fill=text,
+                               width=0, tags=("blink",))
         elif style == "Phosphor":             # a CRT report heading
             tid = c.create_text(0, px(20), anchor="w", text=up, fill=acc,
                                 font=(T, 22, "bold"))
             bx = (c.bbox(tid) or (0, 0, px(100), 0))[2] + px(6)
             c.create_rectangle(bx, px(8), bx + px(12), px(32), fill=acc,
-                               width=0)
+                               width=0, tags=("blink",))
             c.create_text(0, px(44), anchor="w", fill=muted, font=(B, 9),
                           text="%s REPORT   RUN %s   ROWS %s   PAGE %04d" % (
                               up, time.strftime("%Y-%m-%d %H:%M"),
@@ -64333,11 +64355,13 @@ proc ::mw_retheme {w map fgnew deffg} {
 
     # how each Modern style draws its cards (the previews): round with a
     # soft shadow, round with a glow, a rule on top, a drawing's border...
-    MODERN_CARDS = {"Sleek": ("round", 14), "Signal / Voltage": ("round", 16),
+    MODERN_CARDS = {"Sleek": ("quiet", 14), "Signal / Voltage": ("band", 4),
                     "Atlas": ("marks", 10), "Scope": ("bevel", 8),
-                    "Fiber": ("round", 12), "Blueprint": ("drawing", 3),
-                    "Studio": ("round", 16), "Swiss": ("rule", 0),
-                    "Root": ("box", 0), "Phosphor": ("box", 0)}
+                    "Fiber": ("strand", 12), "Blueprint": ("drawing", 3),
+                    "Studio": ("console", 10), "Swiss": ("rule", 0),
+                    "Root": ("tty", 0), "Phosphor": ("crt", 0)}
+    # the TIA-598 fibre colour code: blue, orange, green, brown
+    FIBRE = ("#2f6fdc", "#f08a24", "#2fa84f", "#8a5a2b")
     # what each style changes beyond colour, on every tab: table row height
     # (density), table headings, the view switch (Packets | Streams ...)
     # and the voice of interface words (never data)
@@ -64400,7 +64424,54 @@ proc ::mw_retheme {w map fgnew deffg} {
         surf, line, dark = t["card_bg"], t["border"], pal.startswith("Dark")
         surf = getattr(card, "_mw_surf", surf)       # the card's own colour
         body = ""
-        if kind in ("round", "bevel"):
+        acc = t["accent"]
+        if kind == "quiet":                   # Sleek: a hairline, nearly not
+            body += ('<rect x="3.5" y="2.5" width="%.1f" height="%.1f" rx="%d" '
+                     'fill="%s" stroke="%s" stroke-opacity=".45"/>'
+                     % (w - 7, h - 7, r, surf, line))
+        elif kind == "band":                  # Signal: a sign's top band
+            body += ('<rect x="1.5" y="1.5" width="%.1f" height="%.1f" rx="%d" '
+                     'fill="%s" stroke="%s"/><rect x="1.5" y="1.5" width="%.1f" '
+                     'height="4" fill="%s"/>'
+                     % (w - 3, h - 3, r, surf, line, w - 3, t["text_fg"]))
+        elif kind == "strand":                # Fiber: four strands, left
+            body += ('<rect x="9.5" y="2.5" width="%.1f" height="%.1f" rx="%d" '
+                     'fill="%s" stroke="%s" stroke-opacity=".6"/>'
+                     % (w - 13, h - 7, r, surf, line))
+            for i, col in enumerate(self.FIBRE):
+                body += ('<line x1="%.1f" x2="%.1f" y1="%d" y2="%d" '
+                         'stroke="%s" stroke-width="1.4" '
+                         'stroke-linecap="round"/>'
+                         % (1.5 + i * 2.2, 1.5 + i * 2.2, r + i * 3,
+                            h - r - 6 + i * 3 // 2, col))
+        elif kind == "console":               # Studio: a module, 4 screws
+            body += ('<rect x="2.5" y="2.5" width="%.1f" height="%.1f" rx="%d" '
+                     'fill="%s" stroke="%s"/>' % (w - 5, h - 5, r, surf, line))
+            for cx, cy in ((7, 7), (w - 7, 7), (7, h - 7), (w - 7, h - 7)):
+                body += ('<circle cx="%.1f" cy="%.1f" r="3.3" fill="%s" '
+                         'stroke="%s"/><line x1="%.1f" x2="%.1f" y1="%.1f" '
+                         'y2="%.1f" stroke="%s" stroke-width="1.1"/>'
+                         % (cx, cy, t["grid"], t["muted_fg"], cx - 2.3,
+                            cx + 2.3, cy + 1.5, cy - 1.5, t["muted_fg"]))
+            # a channel's colour cap, top centre
+            body += ('<rect x="%.1f" y="2.5" width="22" height="3" rx="1" '
+                     'fill="%s"/>' % (w / 2 - 11, acc))
+        elif kind == "tty":                   # Root: a pane's corners
+            body += ('<rect x="0" y="0" width="%d" height="%d" fill="%s"/>'
+                     % (w, h, surf))
+            g = 10
+            body += ('<path d="M1.5,%d V1.5 H%d M%d,1.5 H%.1f V%d '
+                     'M1.5,%d V%.1f H%d M%d,%.1f H%.1f V%d" fill="none" '
+                     'stroke="%s" stroke-width="1.2"/>'
+                     % (g, g, w - g, w - 1.5, g, h - g, h - 1.5, g, w - g,
+                        h - 1.5, w - 1.5, h - g, t["muted_fg"]))
+        elif kind == "crt":                   # Phosphor: a VT box, doubled
+            body += ('<rect x="1.5" y="1.5" width="%.1f" height="%.1f" '
+                     'fill="%s" stroke="%s" stroke-opacity=".8"/><rect '
+                     'x="4.5" y="4.5" width="%.1f" height="%.1f" fill="none" '
+                     'stroke="%s" stroke-opacity=".35"/>'
+                     % (w - 3, h - 3, surf, acc, w - 9, h - 9, acc))
+        elif kind in ("round", "bevel"):
             if not dark:                       # a soft shadow, light only
                 for k, o in ((3, .05), (2, .06), (1, .07)):
                     body += ('<rect x="%d" y="%d" width="%d" height="%d" '
@@ -64412,6 +64483,11 @@ proc ::mw_retheme {w map fgnew deffg} {
             if kind == "bevel":
                 body += ('<line x1="%d" x2="%d" y1="3.5" y2="3.5" stroke="#fff" '
                          'stroke-opacity=".08"/>' % (r, w - r))
+                for i, xx in enumerate(range(r + 6, w - r, 10)):
+                    body += ('<line x1="%d" x2="%d" y1="%.1f" y2="%.1f" '
+                             'stroke="%s" stroke-opacity=".55"/>'
+                             % (xx, xx, h - 4.5, h - (8 if i % 5 else 10),
+                                acc))
         elif kind == "marks":
             body += ('<rect x="5.5" y="5.5" width="%.1f" height="%.1f" rx="%d" '
                      'fill="%s" stroke="%s"/>' % (w - 11, h - 11, r, surf, line))
@@ -64643,21 +64719,28 @@ proc ::mw_retheme {w map fgnew deffg} {
                        before=kids[1] if len(kids) > 1 else None)
             card._mw_signal = meter
         cap, wide = translate_text("Wi-Fi signal, this computer"), 220
+        big, small = default_font(15), default_font(8)
+        top, low = 26, 14                    # line heights at 100 %
         with contextlib.suppress(tk.TclError):
-            wide = max(wide, 52 + tkfont.Font(
-                font=default_font(8)).measure(cap))
+            top = tkfont.Font(font=big).metrics("linespace")
+            low = tkfont.Font(font=small).metrics("linespace")
+            wide = max(wide, 52 + tkfont.Font(font=small).measure(cap))
+        h_all, x0 = top + low + 2, px(46)    # text sizes follow the scale
         meter.configure(bg=str(card._mw_surf) if hasattr(card, "_mw_surf")
-                        else t["card_bg"], width=wide)
+                        else t["card_bg"], width=wide + x0 - 46,
+                        height=h_all)
         meter.delete("all")
+        bw, step = max(6, x0 // 8), max(9, x0 // 5)
         for i in range(4):
-            h = 9 + i * 8
-            meter.create_rectangle(2 + i * 9, 42 - h, 8 + i * 9, 42,
+            h = (h_all - 4) * (i + 1) // 4
+            meter.create_rectangle(2 + i * step, h_all - 2 - h,
+                                   2 + i * step + bw, h_all - 2,
                                    fill=col if i < lit else t["grid"],
                                    width=0)
-        meter.create_text(46, 0, anchor="nw", text=f"{dbm} dBm", fill=col,
-                          font=default_font(15))
-        meter.create_text(46, 44, anchor="sw", fill=t["muted_fg"],
-                          font=default_font(8), text=cap)
+        meter.create_text(x0, 0, anchor="nw", text=f"{dbm} dBm", fill=col,
+                          font=big)
+        meter.create_text(x0, h_all, anchor="sw", fill=t["muted_fg"],
+                          font=small, text=cap)
 
     def _modern_sweep(self, pal):
         """Swap the literal colours above for theme keys (Modern), or put
@@ -118222,8 +118305,10 @@ def gt_v6_modern_folio(app, ctx):
                     assert f.winfo_toplevel() is root and \
                         f.master is app.status_frame
                     text = str(f.cget("text"))
-                    if style in ("Root", "Phosphor"):
+                    if style == "Phosphor":
                         assert name[:3] in text.lower(), (style, text)
+                    if style == "Root":         # htop's meter, then rows
+                        assert text.startswith("rows[") and                             f"] {len(tab.tree.get_children())}" in text, text
                     n = str(len(tab.tree.get_children()))
                     if style == "Blueprint":
                         assert f"QTY {n}" in text, (text, n)
