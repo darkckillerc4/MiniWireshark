@@ -44898,7 +44898,13 @@ class DashboardTab(BaseTab):
                 else:
                     if same_row or (y - cy) * d[1] <= 0:
                         continue
-                    k = (abs(y - cy), abs(x - cx))
+                    # a card in the same column first (Root's meters are
+                    # a column beside the panes: Down went to the pane
+                    # on the right, a little lower than the next meter)
+                    over = min(c.winfo_rootx() + c.winfo_width(),
+                               card.winfo_rootx() + card.winfo_width()) > \
+                        max(c.winfo_rootx(), card.winfo_rootx())
+                    k = (not over, abs(y - cy), abs(x - cx))
                 if key is None or k < key:
                     best, key = c, k
             if best is not None:
