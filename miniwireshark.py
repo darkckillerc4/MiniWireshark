@@ -44761,9 +44761,10 @@ class DashboardTab(BaseTab):
         cb.bind("<<ComboboxSelected>>", lambda e: self._window_changed())
         tk.Label(head, text="Time window:", bg=WHITE, fg="#666666").pack(
             side="right", padx=6)
-        tk.Label(outer, text="A quick overview — click any card to open "
-                             "the full picture.", bg=WHITE,
-                 fg="#666666").pack(anchor="w", pady=(0, 8))
+        self.sub_lbl = tk.Label(outer, text="A quick overview — click any "
+                                "card to open the full picture.", bg=WHITE,
+                                fg="#666666")
+        self.sub_lbl.pack(anchor="w", pady=(0, 8))
         self.state_var = DisplayVar(value="Getting started …")
         self.state_lbl = tk.Label(outer, textvariable=self.state_var,
                                   bg="#eef4fb", fg="#0b5394", anchor="w",
@@ -63901,8 +63902,40 @@ proc ::mw_retheme {w map fgnew deffg} {
                 self._plate_draw(tab)
         self._folio_draw()
         self._modern_stripes(pal if on else None)
+        self._modern_voice(style if on else None)
         if on and getattr(self, "_plate_job", None) is None:
             self._plate_job = self.root.after(2000, self._plate_tick)
+
+    # the Dashboard's first line in each style's voice (English only: the
+    # other languages keep their translated line)
+    VOICE = {"Sleek": "Your network at a glance. Click any card for more.",
+             "Signal / Voltage": "NETWORK STATUS · ALL LINES · CLICK A "
+                                 "PANEL FOR THE DETAIL",
+             "Atlas": "General map of your network. Each card opens its "
+                      "own sheet.",
+             "Scope": "CH1–CH3 · live trace · press a card to zoom in",
+             "Fiber": "every strand of your network, lit. click a card to "
+                      "follow it.",
+             "Blueprint": "GENERAL ARRANGEMENT · YOUR NETWORK · SEE "
+                          "DETAIL ON EACH CARD",
+             "Studio": "Master bus. Every channel of your network, solo "
+                       "one to hear it.",
+             "Swiss": "Network. Overview. Detail on each card.",
+             "Root": "$ watch -n1 netstat --summary   # enter a card "
+                     "to drill down",
+             "Phosphor": "SYSTEM OVERVIEW. SELECT A PANEL. READY."}
+
+    def _modern_voice(self, style):
+        dash = getattr(self, "tabs", {}).get("dash")
+        lbl = getattr(dash, "sub_lbl", None)
+        if lbl is None:
+            return
+        orig = getattr(dash, "_mw_sub_orig", None)
+        with contextlib.suppress(tk.TclError):
+            if orig is None:
+                orig = dash._mw_sub_orig = str(lbl.cget("text"))
+            line = self.VOICE.get(style) if CURRENT_LOCALE == "en" else None
+            lbl.configure(text=line or orig)
 
     def _plate_tick(self):
         """The shown tab's plate follows its row count (every 2 s)."""
