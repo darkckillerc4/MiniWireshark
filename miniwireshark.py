@@ -45116,11 +45116,14 @@ class DashboardTab(BaseTab):
         """Six cards a row on a wide window, four or three on a narrow
         one (they were squeezed until their titles were cut)."""
         cols = 6 if e.width >= 1150 else 4 if e.width >= 760 else 3
+        want = self.app.dash_cols(e.width)
+        if want:
+            cols = want
         if cols == self._card_cols:
             return
         self._card_cols = cols
         g = self.card_grid
-        for c in range(6):
+        for c in range(12):
             g.columnconfigure(c, weight=1 if c < cols else 0,
                               uniform="card" if c < cols else "",
                               minsize=0)
@@ -63903,6 +63906,7 @@ proc ::mw_retheme {w map fgnew deffg} {
         self._folio_draw()
         self._modern_stripes(pal if on else None)
         self._modern_voice(style if on else None)
+        self._dash_compose(style if on else None)
         if on and getattr(self, "_plate_job", None) is None:
             self._plate_job = self.root.after(2000, self._plate_tick)
 
@@ -63936,6 +63940,167 @@ proc ::mw_retheme {w map fgnew deffg} {
                 orig = dash._mw_sub_orig = str(lbl.cget("text"))
             line = self.VOICE.get(style) if CURRENT_LOCALE == "en" else None
             lbl.configure(text=line or orig)
+
+    # each style's Dashboard: one page built from the same widgets.
+    # order: what is packed, top to bottom; ("cards", "right") packs a
+    # column beside everything after it. cols: the number cards per row
+    # (wide, narrow). row: a card is one line, its name left, its value
+    # right. strip: a tall card, its value at the foot (a channel strip).
+    # answers: the three answers in a row, or stacked. hero: the first
+    # number's size, in points.
+    DASH = {
+        # calm: one answer leads, full width, the rest beneath it
+        "Sleek": dict(order=["head", "sub", "answers", "cards", "story",
+                             "unusual", "honest", "chart"], cols=(4, 3),
+                      answers="lead"),
+        # a departure board first: every number a full-width line
+        "Signal / Voltage": dict(order=["head", "sub", "cards", "answers",
+                                        "story", "unusual", "honest",
+                                        "chart"], cols=(1, 1), row=True),
+        # the map plate is the page, the answers its margin notes
+        "Atlas": dict(order=["head", "sub", ("answers", "right"), "chart",
+                             "cards", "story", "unusual", "honest"],
+                      cols=(3, 2), answers="stack"),
+        # the readouts in a band over the screen, the screen the page
+        "Scope": dict(order=["head", "sub", "cards", "chart", "answers",
+                             "story", "unusual", "honest"], cols=(4, 3),
+                      row=True),
+        # a patch panel: twelve ports in one row across the top
+        "Fiber": dict(order=["head", "sub", "cards", "chart", "answers",
+                             "story", "unusual", "honest"], cols=(12, 6),
+                      strip=True),
+        # the drawing, its title block on the right, callouts at the foot
+        "Blueprint": dict(order=["head", "sub", ("answers", "bottom"),
+                                 ("cards", "right"), "chart", "story",
+                                 "unusual", "honest"], cols=(1, 1),
+                          row=True),
+        # the meter bridge above, the desk's channel strips along the foot
+        "Studio": dict(order=["head", "sub", ("cards", "bottom"), "answers",
+                              "chart", "story", "unusual", "honest"],
+                       cols=(12, 6), strip=True),
+        # a poster: one huge number, a narrow column of text beside it
+        "Swiss": dict(order=["head", "sub", ("answers", "left"), "cards",
+                             "story", "unusual", "honest", "chart"],
+                      cols=(2, 2), answers="stack", hero=44),
+        # htop: the meters on top, then the panes, one under another
+        "Root": dict(order=["head", "sub", ("cards", "left"), "story",
+                            "unusual", "answers", "honest", "chart"],
+                     cols=(1, 1), row=True, answers="stack"),
+        # a console: output scrolls in the middle, the operator area at
+        # the foot of the screen
+        "Phosphor": dict(order=["head", "sub", ("cards", "bottom"), "story",
+                                "unusual", "answers", "honest", "chart"],
+                         cols=(3, 2), row=True, answers="stack")}
+
+    def dash_cols(self, width):
+        """The style's cards per row at this width; None in Legacy."""
+        spec = self.DASH.get(MODERN_STATE["style"]) if \
+            self._modern_on() else None
+        if not spec:
+            return None
+        return spec["cols"][0] if width >= 1100 else spec["cols"][1]
+
+    def _dash_compose(self, style):
+        """Lay the Dashboard out as `style` draws it; None: as built."""
+        dash = getattr(self, "tabs", {}).get("dash")
+        outer = getattr(dash, "_outer", None)
+        if outer is None:
+            return
+        try:
+            built = dash.__dict__.get("_mw_built")
+            if built is None:              # the page as 5.x packed it
+                built = dash._mw_built = [(w, w.pack_info())
+                                          for w in outer.pack_slaves()]
+            spec = self.DASH.get(style) if style else None
+            if getattr(dash, "_mw_composed", None) == style:
+                return
+            dash._mw_composed = style
+            for w, _i in built:
+                w.pack_forget()
+            named = {"head": built[0][0], "sub": getattr(dash, "sub_lbl", 0),
+                     "answers": getattr(dash, "answer_box", 0),
+                     "story": dash.story_card, "unusual": dash.unusual_card,
+                     "honest": getattr(dash, "honest_lbl", 0),
+                     "cards": dash.card_grid, "chart": dash.canvas}
+            infos = {str(w): {k: v for k, v in i.items() if k != "in"}
+                     for w, i in built}
+            if spec is None:
+                for w, i in built:
+                    w.pack(**infos[str(w)])
+            else:
+                done = set()
+                for item in spec["order"]:
+                    key, side = item if isinstance(item, tuple) else \
+                        (item, "top")
+                    w = named.get(key)
+                    if not w or str(w) not in infos:
+                        continue
+                    opts = dict(infos[str(w)])
+                    opts["side"] = side
+                    if side in ("left", "right"):
+                        opts.update(fill="y", padx=(px(10), 0) if
+                                    side == "right" else (0, px(10)))
+                    if key == "chart":
+                        opts.update(fill="both", expand=True)
+                    w.pack(**opts)
+                    done.add(str(w))
+                for w, i in built:            # anything else, after
+                    if str(w) not in done:
+                        w.pack(**infos[str(w)])
+            self._dash_cards(dash, spec or {})
+        except (tk.TclError, AttributeError, KeyError, IndexError):
+            pass
+
+    def _dash_cards(self, dash, spec):
+        """The number cards and the answers in the style's form."""
+        row, strip = spec.get("row"), spec.get("strip")
+        for i, card in enumerate(dash.card_frames):
+            kids = card.winfo_children()
+            tl, vl = kids[0], kids[-1]
+            if not hasattr(card, "_mw_pady"):
+                card._mw_pady = card.cget("pady")
+                vl._mw_font = vl.cget("font")
+            card.configure(pady=px(20) if strip else card._mw_pady)
+            for lab in (tl, vl):            # a strip or a chip is narrow
+                lab.configure(wraplength=px(76) if strip or
+                              spec.get("chip") else 170)
+            tl.pack_configure(side="left" if row else "top")
+            vl.pack_configure(side="right" if row else
+                              "bottom" if strip else "top")
+            # the poster's one huge number: the devices on the network
+            big = spec.get("hero") if dash.CARDS[i][0] == "active" else None
+            vl.configure(font=(modern_font(title=True), big, "bold")
+                         if big else vl._mw_font)
+            if big:
+                vl.configure(wraplength=px(400))
+        stack = spec.get("answers") == "stack"
+        lead = spec.get("answers") == "lead"
+        box = getattr(dash, "answer_box", None)
+        if box is not None:
+            for i, (key, _q) in enumerate(dash.ANSWERS):
+                card = dash.answer_cards[key][0]
+                if lead:                    # one wide, two beneath it
+                    card.grid_configure(row=0 if i == 0 else 1,
+                                        column=0 if i < 2 else 1,
+                                        columnspan=2 if i == 0 else 1,
+                                        pady=(0, px(6)))
+                else:
+                    card.grid_configure(row=i if stack else 0,
+                                        column=0 if stack else i,
+                                        columnspan=1,
+                                        pady=(0, px(6)) if stack else 0)
+                box.columnconfigure(i, weight=1 if (i == 0 or not stack)
+                                    and not (lead and i == 2) else 0,
+                                    uniform="answer" if not (stack or lead)
+                                    else "")
+            if lead:
+                box.columnconfigure(1, weight=1)
+                lbl = dash.answer_lbls.get(key)
+                if lbl is not None and stack:
+                    lbl.configure(wraplength=px(300))
+        dash._card_cols = None
+        dash._reflow_cards(type("E", (), {
+            "width": dash.card_grid.winfo_width() or 1200})())
 
     def _plate_tick(self):
         """The shown tab's plate follows its row count (every 2 s)."""
@@ -118367,6 +118532,55 @@ def gt_v6_modern_folio(app, ctx):
         app._apply_theme()
         with contextlib.suppress(KeyError):
             app._select_tab(keep[2])
+        _gui_pump(root, 0.4)
+
+
+@gui_test_step("V6 Modern: each style lays the Dashboard out its own way, "
+               "loses no card, answer or chart, keeps the card keys; Legacy "
+               "gets the 5.x page back")
+def gt_v6_modern_dash_compose(app, ctx):
+    if _modern_pack_for_tests() is None:
+        return "skip"
+    root = app.root
+    keep = (app.config.get("appearance.mode", "Legacy"),
+            app.config.get("appearance.modern_style", "Sleek"))
+    dash = app._select_tab("dash")
+    _gui_pump(root, 0.4)
+    legacy = [str(w) for w in dash._outer.pack_slaves()]
+    try:
+        seen = set()
+        for style in MODERN_STYLES:
+            app.config.set("appearance.mode", "Modern")
+            app.config.set("appearance.modern_style", style)
+            set_modern("Modern", style)
+            app._apply_theme()
+            _gui_pump(root, 0.4)
+            assert dash._mw_composed == style, (style, dash._mw_composed)
+            packed = [str(w) for w in dash._outer.pack_slaves()]
+            assert sorted(packed) == sorted(legacy), (style, packed)
+            want = app.DASH[style]["cols"]
+            assert dash._card_cols in want, (style, dash._card_cols)
+            for c in dash.card_frames + [dash.answer_cards[k][0]
+                                         for k, _q in dash.ANSWERS]:
+                assert c.winfo_manager() == "grid", (style, str(c))
+            seen.add((tuple(packed), dash._card_cols))
+            dash.card_frames[0].focus_force()       # the keys still work
+            _gui_pump(root, 0.1)
+            _kbd_press(root, dash.card_frames[0], "<Right>" if
+                       dash._card_cols > 1 else "<Down>")
+            assert root.focus_get() is dash.card_frames[1], style
+        assert len(seen) >= 8, len(seen)            # not one page, recoloured
+        app.config.set("appearance.mode", "Legacy")
+        set_modern("Legacy", keep[1])
+        app._apply_theme()
+        _gui_pump(root, 0.4)
+        assert [str(w) for w in dash._outer.pack_slaves()] == legacy
+        assert dash._card_cols in (3, 4, 6)
+    finally:
+        app.config.set("appearance.mode", keep[0])
+        app.config.set("appearance.modern_style", keep[1])
+        set_modern(keep[0], keep[1])
+        app._apply_theme()
         _gui_pump(root, 0.4)
 
 
