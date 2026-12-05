@@ -57457,6 +57457,300 @@ class SideNav:
         return ((self.back, self.back_tip, -1), (self.fwd, self.fwd_tip, 1))
 
 
+# V6 UX: Modern: each style's own way of showing the views. "side" is the
+# list at the left (SideNav); the others are a bar (TopNav):
+#   top    - one row across the window, each group's name above its views
+#            (the previews); the shown view marked as `mark` says:
+#            "under" a line under it, "pill" a filled block, "box" a hairline
+#            frame, "block" a filled block with a line under it
+#   line   - one terminal line at the top, group names inline (Phosphor)
+#   tmux   - a tmux status line at the bottom, above the status bar (Root)
+# A bar that does not fit the window in one row gives way to the side list,
+# so no view name is ever cut. (Root's "[mw]" and clock, and Scope's
+# readout, are the status bar's folio.)
+MODERN_NAV = {"Sleek": ("top", "pill"), "Signal / Voltage": ("top", "block"),
+              "Atlas": ("top", "under"), "Scope": ("top", "under"),
+              "Fiber": ("top", "under"), "Blueprint": ("top", "box"),
+              "Studio": ("top", "under"), "Swiss": ("side", ""),
+              "Root": ("tmux", ""), "Phosphor": ("line", "")}
+
+
+class TopNav(SideNav):
+    """The views as one bar (see MODERN_NAV). The same interface as
+    SideNav and TabStrip; one Tab stop (the shown view), Left / Right /
+    Home / End move along it and show each view. No new key."""
+
+    def __init__(self, app, parent):
+        self.app = app
+        self.kind, self.mark = "top", "under"
+        self.frame = tk.Frame(parent, bd=0, highlightthickness=0)
+        self.rule = tk.Frame(self.frame, height=1, bd=0,
+                             highlightthickness=0)
+        self.inner = tk.Frame(self.frame, bd=0, highlightthickness=0)
+        self.inner.pack(side="left", fill="y")
+        self.top = tk.Frame(self.inner, bd=0, highlightthickness=0)
+        self.top.pack(side="left", fill="y", padx=(0, 6))
+        self.back = tk.Label(self.top, text="◀", padx=4, pady=0,
+                             font=mw_font(9), cursor="hand2")
+        self.fwd = tk.Label(self.top, text="▶", padx=4, pady=0,
+                            font=mw_font(9), cursor="hand2")
+        self.back.pack(side="left", anchor="s")
+        self.fwd.pack(side="left", anchor="s")
+        self.back.bind("<Button-1>", lambda e: app.router.back())
+        self.fwd.bind("<Button-1>", lambda e: app.router.forward())
+        self.back_tip = Tooltip(self.back, "Back (Alt+Left)")
+        self.fwd_tip = Tooltip(self.fwd, "Forward (Alt+Right)")
+        self.hint = tk.Label(self.top)          # (SideNav's; not shown)
+        self.tabs = {}           # tab id -> (cell, tick, label, badge)
+        self.order = []
+        self.captions = {}       # group -> (group frame, name label, row)
+        self.compact = False
+        self.width = 0
+        self.narrow = False
+        self._job = None
+        self._badge_job = None
+        self.badges = {}
+        self._row_h = 0
+        self._off = 0
+        self.narrow = True       # badges as "+6": a bar has no room
+        self.show_caps = True    # the groups' names (dropped to fit)
+
+    # ---- what this bar is -----------------------------------------------
+    def set_skin(self, kind, mark):
+        if (kind, mark) != (self.kind, self.mark):
+            self.kind, self.mark = kind, mark
+            self.sync()
+
+    def inline(self):
+        return self.kind in ("tmux", "line")
+
+    def colors(self):
+        """(band, text, muted, selected fill, selected text, mark)."""
+        t = self.app.theme
+        if self.inline():
+            return (nav_color(t, "nav_bg"), nav_color(t, "nav_fg"),
+                    nav_color(t, "nav_muted"), nav_color(t, "nav_sel"),
+                    nav_color(t, "nav_sel_fg"), nav_color(t, "nav_tick"))
+        sel = nav_color(t, "nav_sel") if self.mark in ("pill", "block") \
+            else t["window_bg"]
+        return (t["window_bg"], t["info_fg"], t["muted_fg"], sel,
+                nav_color(t, "nav_sel_fg") if self.mark in ("pill", "block")
+                else t["text_fg"], nav_color(t, "nav_tick"))
+
+    def band_bg(self):
+        return self.colors()[0]
+
+    def arrow_fg(self, ok):
+        c = self.colors()
+        return c[1] if ok else c[2]
+
+    def need_width(self):
+        """The bar's width in one row, added up from its labels' own sizes
+        (a frame's size waits for idle time, and update_idletasks here
+        would run this bar's own checks inside themselves)."""
+        try:
+            w = self.back.winfo_reqwidth() + self.fwd.winfo_reqwidth() + 6
+            groups = {}
+            for tid in self.order:
+                cell, _t, lbl, badge = self.tabs[tid]
+                cw = lbl.winfo_reqwidth() + 2 + 2 * int(
+                    cell.cget("highlightthickness"))
+                if badge.winfo_manager():
+                    cw += badge.winfo_reqwidth() + 6
+                gi = tab_group_of(self._name_of(tid))
+                groups[gi] = groups.get(gi, 0) + cw
+            first = True
+            for gi, cells in groups.items():
+                name = self._caption(gi)[1]
+                shown = self.show_caps and self.kind != "tmux"
+                cap = name.winfo_reqwidth() if shown else 0
+                w += (cap + cells if self.inline() else max(cap, cells))
+                w += 0 if first else (4 if self.inline() and shown else 10)
+                first = False
+            return w + 4
+        except (tk.TclError, KeyError):
+            return 10 ** 6
+
+    # ---- drawing ------------------------------------------------------------
+    def _caption(self, gi):
+        cap = self.captions.get(gi)
+        if cap is None:
+            g = tk.Frame(self.inner, bd=0, highlightthickness=0)
+            name = tk.Label(g, anchor="w", padx=4, pady=0,
+                            font=mw_font(8))
+            row = tk.Frame(g, bd=0, highlightthickness=0)
+            cap = self.captions[gi] = (g, name, row)
+            key = self.app.shortcut_text(f"group{gi + 1}") if hasattr(
+                self.app, "shortcut_text") else ""
+            if key:
+                Tooltip(name, key)
+        return cap
+
+    def _make(self, tid):
+        gi = tab_group_of(self._name_of(tid))
+        _g, _n, row = self._caption(gi)
+        cell = tk.Frame(row, bd=0, highlightthickness=0, cursor="hand2")
+        tick = tk.Frame(cell, height=2, bd=0, highlightthickness=0)
+        tick.pack(side="bottom", fill="x")
+        badge = tk.Label(cell, padx=3, pady=0, font=mw_font(8, "bold"))
+        lbl = tk.Label(cell, padx=7, pady=3, font=mw_font(10), takefocus=0)
+        focus_ring(lbl)
+        lbl.pack(side="left")
+        for w in (cell, tick, lbl, badge):
+            w.bind("<Button-1>", lambda e, t=tid: self.select(t))
+        lbl.bind("<Return>", lambda e, t=tid: self.select(t))
+        lbl.bind("<space>", lambda e, t=tid: self.select(t))
+        for seq, how in (("<Left>", -1), ("<Right>", 1), ("<Home>", "first"),
+                         ("<End>", "last")):
+            lbl.bind(seq, lambda e, h=how: None if _modified(e)
+                     else self.move(h))
+        lbl.bind("<Enter>", lambda e, t=tid: self._hover(t, True))
+        lbl.bind("<Leave>", lambda e, t=tid: self._hover(t, False))
+        self.tabs[tid] = (cell, tick, lbl, badge)
+        return self.tabs[tid]
+
+    def _hover(self, tid, on):
+        if tid == self._selected() or tid not in self.tabs:
+            return
+        band, fg, _m, _s, sel_fg, _k = self.colors()
+        with contextlib.suppress(tk.TclError):
+            self.tabs[tid][2].configure(fg=sel_fg if on and not
+                                        self.inline() else fg)
+
+    def sync(self):
+        nb = self.app.nb
+        try:
+            ids = [str(x) for x in nb.tabs()
+                   if str(nb.tab(x, "state")) != "hidden"]
+        except tk.TclError:
+            return
+        sel = self._selected()
+        t = self.app.theme
+        band, fg, muted, sel_bg, sel_fg, mark = self.colors()
+        mono = self.inline()
+        with contextlib.suppress(tk.TclError):
+            for w in (self.frame, self.inner, self.top):
+                w.configure(bg=band)
+            self.rule.configure(bg=nav_color(t, "nav_rule") if mono
+                                else t["border"])
+        for n, tid in enumerate(ids):
+            cell, tick, lbl, badge = self.tabs.get(tid) or self._make(tid)
+            on = tid == sel
+            try:
+                text = self.row_text(str(nb.tab(tid, "text")), on).strip()
+                if self.look() == "Root":       # tmux: "3:devices*"
+                    text = f"{n}:{text.lstrip('>')}"
+                if str(lbl.cget("text")) != text:
+                    lbl.configure(text=text)
+                if mono and str(lbl.cget("image")):
+                    lbl.configure(image="")     # a terminal: words only
+                fill = sel_bg if on and (mono or self.mark in (
+                    "pill", "block")) else band
+                # (box: every cell has the frame, in the band's colour
+                # but the shown one's, so no name moves by a pixel)
+                edge = t["border"] if on else fill
+                cell.configure(bg=fill, highlightthickness=1 if (
+                    self.mark == "box" and not mono) else 0,
+                    highlightbackground=edge, highlightcolor=edge)
+                tick.configure(bg=mark if on and not mono and self.mark in (
+                    "under", "block") else fill)
+                lbl.configure(bg=fill, fg=sel_fg if on else fg,
+                              font=mw_font(9, "bold") if on
+                              else mw_font(9),
+                              padx=2 if mono else 5,
+                              pady=1 if mono or self.compact else 3,
+                              takefocus=1 if on else 0)
+            except tk.TclError:
+                pass
+        self.order = ids
+        self._paint_badges()
+        self.schedule()
+
+    def relayout(self):
+        """Pack the groups in order, each with its name (above its views,
+        or before them on a terminal line); a group with no visible view
+        (Beginner) is not shown."""
+        self._job = None
+        try:
+            if not self.frame.winfo_exists():
+                return
+        except tk.TclError:
+            return
+        band, fg, muted, _s, _f, _m = self.colors()
+        mono = self.inline()
+        for g, _n, _r in self.captions.values():
+            with contextlib.suppress(tk.TclError):
+                g.pack_forget()
+        for cell, _t, _l, _b in self.tabs.values():
+            with contextlib.suppress(tk.TclError):
+                cell.pack_forget()
+        with contextlib.suppress(tk.TclError):
+            self.rule.pack_forget()
+            self.rule.pack(side="top" if self.kind == "tmux" else "bottom",
+                           fill="x", before=self.inner)
+        last, first = None, True
+        for tid in self.order:
+            gi = tab_group_of(self._name_of(tid))
+            g, nl, row = self._caption(gi)
+            if gi != last:
+                text = self.caption_text(gi)
+                with contextlib.suppress(tk.TclError):
+                    g.configure(bg=band)
+                    row.configure(bg=band)
+                    nl.configure(bg=band, fg=muted, text=text,
+                                 font=mw_font(8))
+                    nl.pack_forget()
+                    row.pack_forget()
+                    if self.kind == "tmux" or not self.show_caps:
+                        row.pack(side="left")   # windows only (tmux)
+                    elif mono:
+                        nl.pack(side="left")
+                        row.pack(side="left")
+                    else:
+                        nl.pack(side="top", anchor="w")
+                        row.pack(side="top", anchor="w")
+                    g.pack(side="left", fill="y",
+                           padx=(0 if first else (
+                               4 if mono and self.show_caps else 10), 0))
+                first = False
+                last = gi
+            with contextlib.suppress(tk.TclError):
+                self.tabs[tid][0].pack(side="left", padx=(0, 2))
+
+    def _paint_badges(self):
+        SideNav._paint_badges(self)
+        app = self.app
+        if getattr(app, "ux_modern", False) and getattr(
+                app, "_nav_kind", "side") != "side":
+            with contextlib.suppress(tk.TclError):   # still fits?
+                if self.frame.winfo_ismapped() and self.need_width() > \
+                        self.frame.winfo_width():
+                    self.frame.after_idle(app._place_navs)
+        if self.inline():                   # terminal: no coloured chips
+            band, fg, muted, sel_bg, sel_fg, _m = self.colors()
+            for tid, (cell, _t, _l, badge) in self.tabs.items():
+                with contextlib.suppress(tk.TclError):
+                    if badge.winfo_manager():
+                        on = tid == self._selected()
+                        badge.configure(bg=sel_bg if on else band,
+                                        fg=sel_fg if on else muted)
+
+    # (SideNav's scrolling and foot have no use in one row)
+    def _paint_foot(self, room):
+        pass
+
+    def scroll_to_selected(self):
+        pass
+
+    def set_width(self, window_width):
+        self.width = window_width
+
+    def set_compact(self, compact):
+        if compact != self.compact:
+            self.compact = compact
+            self.sync()
+
+
 class MiniWireshark:
     MAX_ROWS = 5000
     SEVERITY_ICON = {"INFO": "ℹ", "WARNING": "⚠", "DANGER": "‼"}
@@ -58121,6 +58415,8 @@ class MiniWireshark:
         # V6: UX: Modern draws the views in a list at the left instead
         # (built on first use, see _apply_ux)
         self.sidenav = None
+        self.topnav = None       # V6: the styles' bar (MODERN_NAV)
+        self._nav_kind = "side"
         self.ux_modern = False
         self.nb = ttk.Notebook(left, style="Main.TNotebook")
         self.nb.pack(fill="both", expand=True)
@@ -58343,6 +58639,9 @@ class MiniWireshark:
         (nav_fg / nav_muted, 4.5:1 on its band): the window's border
         colour vanished on the dark bands (Swiss, Root)."""
         t = self.theme
+        tn = getattr(self, "topnav", None)
+        if tn is not None and str(lbl).startswith(str(tn.frame)):
+            return tn.arrow_fg(ok)
         sn = getattr(self, "sidenav", None)
         if sn is not None and str(lbl).startswith(str(sn.frame)):
             return nav_color(t, "nav_fg" if ok else "nav_muted")
@@ -58358,15 +58657,25 @@ class MiniWireshark:
                  (self.nav_fwd, r.can_forward(), self.nav_fwd_tip, 1,
                   "Forward to")]
         sn = getattr(self, "sidenav", None)
-        if sn is not None:
-            pairs += [(sn.back, r.can_back(), sn.back_tip, -1, "Back to"),
-                      (sn.fwd, r.can_forward(), sn.fwd_tip, 1,
-                       "Forward to")]
+        tn = getattr(self, "topnav", None)
+        bands = []
+        for nav in (tn, sn):
+            if nav is not None:
+                pairs += [(nav.back, r.can_back(), nav.back_tip, -1,
+                           "Back to"),
+                          (nav.fwd, r.can_forward(), nav.fwd_tip, 1,
+                           "Forward to")]
+                bands.append((str(nav.frame), nav.band_bg() if nav is tn
+                              else nav_color(t, "nav_bg")))
+
+        def band(lbl):
+            for top, bg in bands:
+                if str(lbl).startswith(top + "."):
+                    return bg
+            return t["window_bg"]
         for lbl, ok, tip, step, word in pairs:
             with contextlib.suppress(tk.TclError):
-                lbl.configure(bg=nav_color(t, "nav_bg") if sn is not None
-                              and str(lbl).startswith(str(sn.frame))
-                              else t["window_bg"],
+                lbl.configure(bg=band(lbl),
                               fg=self._nav_arrow_fg(lbl, ok),
                               cursor="hand2" if ok else "arrow")
             if ok:
@@ -58466,6 +58775,8 @@ class MiniWireshark:
             self.tabstrip.schedule()
             if self.sidenav is not None:
                 self.sidenav.set_compact(c)
+            if self.topnav is not None:
+                self.topnav.set_compact(c)
             if self.config.get("capture.quick_filters", None) is None:
                 self.tabs["packets"].toggle_quick_filters(not c,
                                                           remember=False)
@@ -59444,7 +59755,10 @@ class MiniWireshark:
             self._insp_job = None
             with contextlib.suppress(tk.TclError):
                 w = self.root.winfo_width()
-                if self.ux_modern and self.sidenav is not None:
+                if self.ux_modern:
+                    self._place_navs(w)
+                if self.ux_modern and self.sidenav is not None and \
+                        self._nav_kind == "side":
                     self.sidenav.set_width(w)
                     w -= self.sidenav.width    # the Inspector's room
                 self._inspector_fit(w)
@@ -62102,17 +62416,116 @@ class MiniWireshark:
     def _nav(self):
         """The list of views in use: the sidebar (UX: Modern) or the tab
         strip (UX: Old). Both offer the same interface."""
-        sn = getattr(self, "sidenav", None)
-        if sn is not None and getattr(self, "ux_modern", False):
-            return sn
+        if getattr(self, "ux_modern", False):
+            if getattr(self, "_nav_kind", "side") != "side" and \
+                    self.topnav is not None:
+                return self.topnav
+            if self.sidenav is not None:
+                return self.sidenav
         return self.tabstrip
 
     def _sync_navs(self):
         with contextlib.suppress(AttributeError):
             self.tabstrip.sync()
-        sn = getattr(self, "sidenav", None)
-        if sn is not None and getattr(self, "ux_modern", False):
-            sn.sync()
+        if getattr(self, "ux_modern", False):
+            for nav in (getattr(self, "sidenav", None),
+                        getattr(self, "topnav", None)):
+                if nav is not None and nav.frame.winfo_manager():
+                    nav.sync()
+
+    def _nav_wanted(self):
+        """The Modern style's own way of showing the views (MODERN_NAV);
+        "side" when Modern looks are off (UX: Modern in Legacy) or in high
+        contrast, which keeps the plain list."""
+        if not self._modern_on():
+            return "side", ""
+        return MODERN_NAV.get(MODERN_STATE.get("style", ""), ("side", ""))
+
+    def _place_navs(self, width=None):
+        """Show the style's bar, or the side list when the style has none
+        or the bar does not fit the window in one row (no name is ever
+        cut). Only these rows are packed or unpacked: the header, the
+        state line and the status bar are never moved (Tk cannot change a
+        widget's parent; nothing does)."""
+        if not getattr(self, "ux_modern", False) or getattr(
+                self, "_placing", False):
+            return
+        self._placing = True
+        try:
+            self._place_navs_now(width)
+        finally:
+            self._placing = False
+
+    def _place_navs_now(self, width):
+        kind, mark = self._nav_wanted()
+        try:
+            if width is None or width <= 1:
+                width = self.root.winfo_width()
+                if width <= 1:
+                    width = self.root.winfo_screenwidth()
+            if kind != "side":
+                if self.topnav is None:
+                    self.topnav = TopNav(self, self.root)
+                    self.topnav.set_compact(bool(getattr(self, "_compact",
+                                                         False)))
+                tn = self.topnav
+                tn.set_skin(kind, mark)
+                tn.sync()
+                if tn._job is not None:
+                    tn.frame.after_cancel(tn._job)
+                # one row with the groups' names, else one without them,
+                # else the side list
+                for caps in (True, False):
+                    tn.show_caps = caps
+                    tn.relayout()
+                    if tn.need_width() <= width - 24:
+                        break
+                else:
+                    kind = "side"
+            new = "side" if kind == "side" else (
+                "bottom" if kind == "tmux" else "top")
+            tn = self.topnav
+            if new == "side":
+                if tn is not None and tn.frame.winfo_manager():
+                    tn.frame.pack_forget()
+                if self.sidenav is None:
+                    self.sidenav = SideNav(self, self.root)
+                if not self.sidenav.frame.winfo_manager():
+                    self.sidenav.set_compact(bool(getattr(
+                        self, "_compact", False)))
+                    self.sidenav.frame.pack(side="left", fill="y",
+                                            before=self.body)
+            else:
+                if self.sidenav is not None and \
+                        self.sidenav.frame.winfo_manager():
+                    self.sidenav.frame.pack_forget()
+                where = tn.frame.pack_info().get("side") if \
+                    tn.frame.winfo_manager() else None
+                if where != ("bottom" if new == "bottom" else "top"):
+                    tn.frame.pack_forget()
+                    if new == "bottom":     # tmux: above the status bar
+                        tn.frame.pack(side="bottom", fill="x",
+                                      before=self.body)
+                    else:
+                        tn.frame.pack(side="top", fill="x", padx=12,
+                                      pady=(6, 0), before=self.body)
+        except tk.TclError:
+            LOG.debug("place navs", exc_info=True)
+            return
+        changed = new != self._nav_kind
+        self._nav_kind = new
+        if changed:
+            self._sync_navs()
+            self._sync_nav()
+            self._nav().start_badges()
+
+            def icons():
+                # a new bar's names get the style's icons, then its own
+                # text back (Root's "3:devices*")
+                self._modern_icons_again()
+                self._sync_navs()
+            with contextlib.suppress(tk.TclError):
+                self.root.after_idle(icons)
 
     def _apply_ux(self, name):
         """UX: Old is the 5.x window. UX: Modern shows the views in a list
@@ -62122,9 +62535,9 @@ class MiniWireshark:
         parent (Tk cannot). The tab, its filter and its selection stay as
         they are, so the switch is live."""
         modern = name == "Modern" and FEATURES.get("ux_modern", True)
-        if modern == self.ux_modern and (not modern or (
-                self.sidenav is not None and
-                self.sidenav.frame.winfo_manager())):
+        if modern == self.ux_modern and (not modern or any(
+                nav is not None and nav.frame.winfo_manager()
+                for nav in (self.sidenav, self.topnav))):
             return
         had = self.root.focus_get() if self.root.winfo_exists() else None
         try:
@@ -62135,14 +62548,15 @@ class MiniWireshark:
                 self.sidenav.set_width(self.root.winfo_width()
                                        if self.root.winfo_width() > 1
                                        else self.root.winfo_screenwidth())
-                self.sidenav.set_compact(bool(getattr(self, "_compact", False)))
-                self.sidenav.frame.pack(side="left", fill="y",
-                                        before=self.body)
+                self._nav_kind = ""             # place it afresh
+                self._place_navs()
                 self.strip_row.pack_forget()
             else:
                 self.ux_modern = False
-                if self.sidenav is not None:
-                    self.sidenav.frame.pack_forget()
+                self._nav_kind = "side"
+                for nav in (self.sidenav, self.topnav):
+                    if nav is not None:
+                        nav.frame.pack_forget()
                 if not self.strip_row.winfo_manager():
                     self.strip_row.pack(fill="x", before=self.nb)
         except tk.TclError:
@@ -62150,7 +62564,7 @@ class MiniWireshark:
         self._sync_navs()
         self._sync_nav()
         if modern:
-            self.sidenav.start_badges()
+            self._nav().start_badges()
         self._body_resized()
         # the focus was on a row of the list that is now hidden: the same
         # place in the other list
@@ -62467,8 +62881,11 @@ class MiniWireshark:
         # the sweep gives labels their icons and back their old text; the
         # side list's names are its own (Root: "> name*"), so after it
         with contextlib.suppress(AttributeError, tk.TclError):
-            if self.sidenav is not None:
-                self.sidenav.sync()
+            if getattr(self, "ux_modern", False):
+                self._place_navs()      # the style's own bar (MODERN_NAV)
+            for nav in (self.sidenav, self.topnav):
+                if nav is not None and nav.frame.winfo_manager():
+                    nav.sync()
         self.config.set("appearance.theme", self.theme_name)
         self.config.set("appearance.high_contrast", self.high_contrast)
         self.config.save()
@@ -64708,8 +65125,9 @@ proc ::mw_explicit_fonts {top names} {
             return "status"
         if self._under(widget, self.tabstrip.frame) or self._under(
                 widget, self.nav_frame) or (
-                self.sidenav is not None and self.ux_modern and
-                self._under(widget, self.sidenav.frame)):
+                self.ux_modern and any(
+                    nav is not None and self._under(widget, nav.frame)
+                    for nav in (self.sidenav, self.topnav))):
             return "tabs"
         if fe is not None and (widget is fe or (
                 tab is not None and str(fe.winfo_parent()) != str(tab.frame)
@@ -117725,18 +118143,24 @@ def gt_v6_modern_chrome(app, ctx):
                 assert "bold" in str(tkfont.Font(
                     font=app.mode_lead.cget("font")).actual("weight"))
                 assert lead not in text, (lead, text)
-            sn = app.sidenav
+            # the style's own list or bar (MODERN_NAV), whichever shows
+            sn = app._nav()
             # Back / Forward readable on the list's band, gone or not
             for w in (sn.back, sn.fwd):
                 assert wcag_contrast(str(w.cget("fg")),
                                      str(w.cget("bg"))) >= 3, \
                     (style, w.cget("fg"), w.cget("bg"))
             lbl = sn.selected_label()
+            assert lbl is not None, (style, app._nav_kind)
             if style == "Root":
                 assert str(app.hdr_title.cget("text")).startswith("root@")
                 t = str(lbl.cget("text"))
-                assert t.startswith("> ") and t.endswith("*") and \
-                    t == t.lower(), t
+                if app._nav_kind == "side":     # the list: "> name*"
+                    assert t.startswith("> ") and t.endswith("*") and \
+                        t == t.lower(), t
+                else:                           # tmux: "0:dashboard*"
+                    assert re.fullmatch(r"\d+:\S.*\*", t) and \
+                        t == t.lower(), t
             elif style == "Phosphor":       # the CRT: its name in capitals
                 assert str(app.hdr_title.cget("text")) == \
                     str(tr("app_title")).upper()
@@ -117981,6 +118405,134 @@ def gt_v6_ux_modern(app, ctx):
         _gui_pump(root, 0.5)
 
 
+@gui_test_step("V6 UX: Modern layouts follow the style: a bar at the top, "
+               "Swiss's left column, Root's tmux line above the status bar, "
+               "Phosphor's terminal line; one row, no name cut, the side "
+               "list when a bar does not fit; keys, F6, Ctrl+1..4, "
+               "Back / Forward and the always-visible controls work in each")
+def gt_v6_ux_layouts(app, ctx):
+    if _modern_pack_for_tests() is None:
+        return "skip"
+    root = app.root
+    keep = (root.geometry(), root.maxsize(),
+            app.config.get("appearance.mode", "Legacy"),
+            app.config.get("appearance.modern_style", "Sleek"),
+            app.config.get("appearance.ux", "Old"))
+    fixed = [app.mode_banner, app.search_entry, app.start_btn,
+             app.btn_settings_w, app.status_frame]
+    try:
+        root.maxsize(px(4000), px(3000))
+        root.geometry(px_geo("1440x900"))
+        app.config.set("appearance.ux", "Modern")
+        app._apply_ux("Modern")
+        app.config.set("appearance.mode", "Modern")
+        for style in MODERN_STYLES:
+            app.config.set("appearance.modern_style", style)
+            set_modern("Modern", style)
+            app._apply_theme()
+            _gui_pump(root, 0.6)
+            kind = MODERN_NAV[style][0]
+            nav = app._nav()
+            want = "side" if kind == "side" else (
+                "bottom" if kind == "tmux" else "top")
+            assert app._nav_kind == want, (style, app._nav_kind)
+            assert nav.frame.winfo_viewable(), style
+            other = app.sidenav if nav is app.topnav else app.topnav
+            assert other is None or not other.frame.winfo_ismapped(), style
+            assert all(w.winfo_viewable() for w in fixed), style
+            assert not app.strip_row.winfo_ismapped(), style
+            if want != "side":
+                # one row: every name whole and inside the window
+                right = root.winfo_rootx() + root.winfo_width()
+                for t in nav.order:
+                    cell, _tk, lbl, _b = nav.tabs[t]
+                    assert cell.winfo_ismapped(), (style, lbl.cget("text"))
+                    assert cell.winfo_rootx() + cell.winfo_width() <= \
+                        right, (style, lbl.cget("text"))
+                    assert lbl.winfo_width() >= lbl.winfo_reqwidth(), \
+                        (style, lbl.cget("text"))
+                ys = {nav.tabs[t][0].winfo_rooty() for t in nav.order}
+                assert len(ys) == 1, (style, sorted(ys))
+                if want == "bottom":    # tmux: just above the status bar
+                    assert nav.frame.winfo_rooty() + nav.frame.winfo_height() \
+                        <= app.status_frame.winfo_rooty() + 1, style
+                    assert nav.frame.winfo_rooty() > app.body.winfo_rooty()
+                else:                   # above the view and the Inspector
+                    assert nav.frame.winfo_rooty() < app.body.winfo_rooty()
+                if style in ("Root", "Phosphor"):   # a terminal: words
+                    assert all(not str(nav.tabs[t][2].cget("image"))
+                               for t in nav.order), style
+            # the keys along it, F6, Ctrl+1..4, Back
+            lbl = nav.selected_label()
+            assert lbl is not None and str(lbl.cget("takefocus")) == "1"
+            app.nb.select(nav.order[0])
+            _gui_pump(root, 0.1)
+            lbl = nav.selected_label()
+            _kbd_press(root, lbl, "<End>")
+            assert str(app.nb.select()) == nav.order[-1], style
+            assert app._region_of(root.focus_get()) == "tabs", style
+            _kbd_press(root, None, "<Home>")
+            assert str(app.nb.select()) == nav.order[0], style
+            step = "<Down>" if want == "side" else "<Right>"
+            _kbd_press(root, None, step)
+            assert str(app.nb.select()) == nav.order[1], style
+            assert root.focus_get() is nav.tabs[nav.order[1]][2], style
+            assert "tabs" in [n for n, _w in app._regions()]
+            for gi in range(len(TAB_GROUPS)):
+                app.select_group(gi)
+                _gui_pump(root, 0.05)
+                assert tab_group_of(app.current_tab_name()) == gi, gi
+            _gui_pump(root, 0.1)
+            assert app.router.can_back(), style
+            assert wcag_contrast(str(nav.back.cget("fg")),
+                                 str(nav.back.cget("bg"))) >= 3, style
+            # the shown view's name in the bar follows Ctrl+Tab
+            before = str(app.nb.select())
+            nav.cycle(1)
+            _gui_pump(root, 0.1)
+            assert str(app.nb.select()) != before, style
+            assert nav.selected_label() is nav.tabs[str(app.nb.select())][2]
+        # 1024x690 in Spanish: a bar that does not fit in one row gives
+        # way to the side list (no name cut), and comes back when it fits
+        app.config.set("appearance.modern_style", "Atlas")
+        set_modern("Modern", "Atlas")
+        app._apply_theme()
+        root.geometry(px_geo("1024x690"))
+        _gui_pump(root, 0.8)
+        assert app._nav_kind == "side" or app.topnav.need_width() <= \
+            root.winfo_width() - 24, app._nav_kind
+        if app._nav_kind == "side":
+            assert app.sidenav.frame.winfo_viewable()
+            assert not app.topnav.frame.winfo_ismapped()
+        root.geometry(px_geo("1440x900"))
+        _gui_pump(root, 0.8)
+        assert app._nav_kind == "top", app._nav_kind
+        # UX: Modern in Legacy looks: the plain side list
+        app.config.set("appearance.mode", "Legacy")
+        set_modern("Legacy", "Atlas")
+        app._apply_theme()
+        _gui_pump(root, 0.5)
+        assert app._nav_kind == "side" and app._nav() is app.sidenav
+        assert app.sidenav.frame.winfo_viewable()
+        assert app.topnav is None or not app.topnav.frame.winfo_ismapped()
+        # UX: Old: neither
+        app.config.set("appearance.ux", "Old")
+        app._apply_ux("Old")
+        _gui_pump(root, 0.4)
+        assert app.strip_row.winfo_ismapped()
+        assert app._nav() is app.tabstrip
+        for nav in (app.sidenav, app.topnav):
+            assert nav is None or not nav.frame.winfo_ismapped()
+    finally:
+        app.config.set("appearance.mode", keep[2])
+        app.config.set("appearance.modern_style", keep[3])
+        set_modern(keep[2], keep[3])
+        app._apply_theme()
+        app.config.set("appearance.ux", keep[4])
+        app._apply_ux(keep[4])
+        root.maxsize(*keep[1])
+        root.geometry(keep[0])
+        _gui_pump(root, 0.5)
 
 
 

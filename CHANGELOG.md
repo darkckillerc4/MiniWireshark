@@ -7,6 +7,7 @@ All notable changes to MiniWireshark. Versions follow `MAJOR.MINOR.PATCH`; each 
 **UX: Old / Modern**
 
 - **A new UX setting.** Settings → Appearance → UX picks *Old* (the 5.x window, the default) or *Modern*. Modern lists the views at the left in their four groups, with each group's `Ctrl+1` … `Ctrl+4` key beside its name, a count of new devices and open alerts beside those views, and Back and Forward above. No view name is cut or wrapped, even at 1024 pixels wide in French or Spanish. The header, the state line, the capture bar, the Inspector and the status bar stay where they are, and switching keeps the view, its filter and its selection. `Ctrl+K` also switches it.
+- **Each Modern style lays out the views its own way.** With Modern looks, Sleek, Signal / Voltage, Atlas, Scope, Fiber, Blueprint and Studio show the views as one bar along the top, each group named above its views and the shown view marked in the style's own way (a pill, a block, an underline or a hairline box). Phosphor shows them as one terminal line, Root as a tmux window line above the status bar (`0:dashboard*  1:happening …`), and Swiss keeps its strong column at the left. When a bar does not fit the window in one row, it drops the group names, then becomes the list at the left, so no name is ever cut. The keys are the same in every layout.
 - **`Ctrl+,` opens Settings.** It is the only new key.
 - **The state line says both.** With the kill switch on while you look at demo data or a file, it now says both, instead of only the kill switch.
 
