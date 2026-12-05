@@ -107834,6 +107834,14 @@ def run_gui_test(live=False):
                    "privacy.auto_download_reference": False,
                    "history.enabled": True,
                    "history.retention": "7 days"})
+    # developers: the whole run in another setting, e.g.
+    # MW_GUI_SET='{"general.language": "Français"}' or
+    # '{"accessibility.colorblind": "deutan"}' (dotted keys)
+    extra = os.environ.get("MW_GUI_SET", "")
+    if extra:
+        for k, v in json.loads(extra).items():
+            cfg.set(k, v)
+        print(f"  (settings for this run: {extra})")
     cfg.save()
     # round 4: what an interrupted write left, swept when the window starts
     # (a name "Delete ALL history" doesn't remove, so only the sweep can)
@@ -107845,6 +107853,9 @@ def run_gui_test(live=False):
     root = tk.Tk()
     gw, ips, macs, nets = scenario_identity()
     app = MiniWireshark(root, "", set(), set(), "", config=cfg)
+    if extra:
+        print(f"  (in use: language {CURRENT_LOCALE}, colour-blind "
+              f"{CVD_STATE['mode'] or 'off'})")
     if not live:
         # 5.3.4: Websites → Local services shows a fixed set of listeners,
         # so what the steps count and lay out doesn't depend on this
