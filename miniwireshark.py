@@ -43557,8 +43557,11 @@ class Charts:
                               fill=t["accent"], font=small)
                 c.create_text(x + 60, yy, anchor="w", text=text[i],
                               fill=fg, font=fig)
-                c.create_text(x + w - 16, yy, anchor="e", text=names[i],
-                              fill=muted, font=small)
+                # the channel's name only where it clears the figure (a
+                # narrow screen at 1440 with the Inspector open)
+                if 72 + tkfont.Font(font=fig).measure(text[i]) +                         tkfont.Font(font=small).measure(names[i]) < w - 16:
+                    c.create_text(x + w - 16, yy, anchor="e", text=names[i],
+                                  fill=muted, font=small)
             c.create_text(x + 16, top + 30, anchor="w", fill=muted,
                           font=small, text=translate_text("Time window"))
             return True
@@ -45251,8 +45254,13 @@ class DashboardTab(BaseTab):
                      ("Upload", up, t["chart_up"])], t,
                     "Internet traffic", fmt=human_rate, xlabels=xl,
                     empty="No Internet traffic measured yet")
+        drawn = set(c.find_all())
         if not (MODERN_STATE["on"] and Charts.modern_panel(
                 c, half + 8, 4, half - 20, top_h, down, up, pps, t)):
+            # a panel that gave up part way leaves no "Right now" title
+            # under the packets chart's own
+            for item in set(c.find_all()) - drawn:
+                c.delete(item)
             Charts.line(c, half + 8, 4, half - 20, top_h,
                         [("Packets/sec", pps, t["chart_a"])], t,
                         "Packets per second", fmt=lambda v: f"{v:.0f}",
@@ -63963,17 +63971,19 @@ proc ::mw_retheme {w map fgnew deffg} {
         "Signal / Voltage": dict(order=["head", "sub", "cards", "answers",
                                         "story", "unusual", "honest",
                                         "chart"], cols=(1, 1), row=True),
-        # the map plate is the page, the answers its margin notes
-        "Atlas": dict(order=["head", "sub", ("answers", "right"), "chart",
-                             "cards", "story", "unusual", "honest"],
-                      cols=(3, 2), answers="stack"),
+        # the map plate is the page, the answers its margin notes, the
+        # numbers its legend along the foot
+        "Atlas": dict(order=["head", "sub", ("answers", "right"),
+                             ("cards", "bottom"), "chart", "story",
+                             "unusual", "honest"],
+                      cols=(4, 3), row=True, answers="stack"),
         # the readouts in a band over the screen, the screen the page
         "Scope": dict(order=["head", "sub", "cards", "chart", "answers",
                              "story", "unusual", "honest"], cols=(4, 3),
                       row=True),
-        # a patch panel: twelve ports in one row across the top
+        # a patch panel: a row of six ports across the top
         "Fiber": dict(order=["head", "sub", "cards", "chart", "answers",
-                             "story", "unusual", "honest"], cols=(12, 6),
+                             "story", "unusual", "honest"], cols=(6, 4),
                       strip=True),
         # the drawing, its title block on the right, callouts at the foot
         "Blueprint": dict(order=["head", "sub", ("answers", "bottom"),
@@ -63983,7 +63993,7 @@ proc ::mw_retheme {w map fgnew deffg} {
         # the meter bridge above, the desk's channel strips along the foot
         "Studio": dict(order=["head", "sub", ("cards", "bottom"), "answers",
                               "chart", "story", "unusual", "honest"],
-                       cols=(12, 6), strip=True),
+                       cols=(6, 4), strip=True),
         # a poster: one huge number, a narrow column of text beside it
         "Swiss": dict(order=["head", "sub", ("answers", "left"), "cards",
                              "story", "unusual", "honest", "chart"],
@@ -63992,10 +64002,10 @@ proc ::mw_retheme {w map fgnew deffg} {
         "Root": dict(order=["head", "sub", ("cards", "left"), "story",
                             "unusual", "answers", "honest", "chart"],
                      cols=(1, 1), row=True, answers="stack"),
-        # a console: output scrolls in the middle, the operator area at
-        # the foot of the screen
-        "Phosphor": dict(order=["head", "sub", ("cards", "bottom"), "story",
-                                "unusual", "answers", "honest", "chart"],
+        # a console: the output screen fills the top, the panes print
+        # under it, the operator area at the foot (Root: meters at left)
+        "Phosphor": dict(order=["head", "sub", ("cards", "bottom"), "chart",
+                                "story", "unusual", "answers", "honest"],
                          cols=(3, 2), row=True, answers="stack")}
 
     def dash_cols(self, width):
@@ -64055,7 +64065,8 @@ proc ::mw_retheme {w map fgnew deffg} {
                         w.pack(**infos[str(w)])
             self._dash_cards(dash, spec or {})
         except (tk.TclError, AttributeError, KeyError, IndexError):
-            pass
+            # the page keeps the widgets it has; the style's order is lost
+            LOG.warning("Dashboard layout for %s", style, exc_info=True)
 
     def _dash_cards(self, dash, spec):
         """The number cards and the answers in the style's form."""
@@ -64068,8 +64079,8 @@ proc ::mw_retheme {w map fgnew deffg} {
                 vl._mw_font = vl.cget("font")
             card.configure(pady=px(20) if strip else card._mw_pady)
             for lab in (tl, vl):            # a strip or a chip is narrow
-                lab.configure(wraplength=px(76) if strip or
-                              spec.get("chip") else 170)
+                lab.configure(wraplength=px(140) if strip else px(76)
+                              if spec.get("chip") else 170)
             tl.pack_configure(side="left" if row else "top")
             vl.pack_configure(side="right" if row else
                               "bottom" if strip else "top")
