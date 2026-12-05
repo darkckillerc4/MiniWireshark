@@ -62771,6 +62771,323 @@ class MiniWireshark:
         except (tk.TclError, AttributeError):
             LOG.debug("modern chrome", exc_info=True)
 
+    # ---- V6 Modern: the header and the Inspector in each style's form ------
+    # Only looks, and only around the same widgets: no control is removed,
+    # moved to another parent or hidden; keys, regions and tests are
+    # Legacy's. What a form changes is written down first and put back
+    # before the next theme change, so the theme walk maps true colours.
+    FORM_STRANDS = ("#3d7be0", "#e8892c", "#3aa85a", "#8a5a3c")
+
+    def _form_set(self, w, **opts):
+        saved = self.__dict__.setdefault("_form_saved", [])
+        try:
+            saved.append((w, {k: w.cget(k) for k in opts}))
+            w.configure(**opts)
+        except tk.TclError:
+            LOG.debug("form set", exc_info=True)
+
+    def _forms_undo(self):
+        """Back to the window as the theme drew it (before a theme
+        change, so its walk maps the theme's own colours)."""
+        for w, opts in reversed(self.__dict__.pop("_form_saved", [])):
+            with contextlib.suppress(tk.TclError):
+                w.configure(**opts)
+        hp = self.__dict__.pop("_form_hpack", None)
+        if hp is not None:
+            with contextlib.suppress(tk.TclError):
+                self.header_frame.pack_configure(**hp)
+        for name in ("_form_mark", "_form_strip", "_form_icap"):
+            w = getattr(self, name, None)
+            if w is not None:
+                with contextlib.suppress(tk.TclError):
+                    w.pack_forget()
+        self._form_style = None
+
+    def _forms_apply(self):
+        """Draw the header and the Inspector in the style's form."""
+        self._forms_undo()
+        if not self._modern_on() or not hasattr(self, "header_frame"):
+            return
+        style = MODERN_STATE.get("style", "")
+        t = self.theme
+        self._form_style = style
+        hdr = self.header_frame
+        heads = [hdr, self.hdr_title, self.hdr_subtitle] + [
+            w for w in hdr.winfo_children()
+            if isinstance(w, tk.Frame)]
+        edge = MODERN_EXTRA.get(palette_name(
+            self.theme_name, self.high_contrast), {}).get("edge",
+                                                          t["border"])
+        try:
+            def band(bg, title, sub):
+                for w in heads:
+                    self._form_set(w, bg=bg)
+                self._form_set(self.hdr_title, fg=title)
+                self._form_set(self.hdr_subtitle, fg=sub)
+
+            def framed(width, colour, padx=12, pady=(8, 0)):
+                self._form_set(hdr, highlightthickness=width,
+                               highlightbackground=colour,
+                               highlightcolor=colour)
+                info = hdr.pack_info()
+                self._form_hpack = {"padx": info.get("padx", 0),
+                                    "pady": info.get("pady", 0)}
+                hdr.pack_configure(padx=padx, pady=pady)
+            if style == "Sleek":            # a sheet floating on the page
+                framed(1, edge)
+            elif style == "Signal / Voltage":   # the black header stripe
+                band("#0b0b0b", "#ffffff", "#b4b4b4")
+            elif style == "Atlas":          # the plate's neatline: framed
+                framed(2, t["text_fg"], padx=10, pady=(8, 0))
+            elif style == "Scope":          # the instrument's bezel
+                framed(3, _modern_mix(t["window_bg"], t["text_fg"], .28),
+                       padx=8, pady=(6, 0))
+            elif style == "Phosphor":       # a boxed CRT banner
+                framed(2, t["accent"])
+            elif style == "Swiss":          # a flush black band, one red
+                band("#000000", "#ffffff", "#9c9c9c")  # square
+                self._form_mark_show("#e3231b")
+            elif style == "Root":           # tmux's status line
+                band(nav_color(t, "nav_bg"), nav_color(t, "nav_fg"),
+                     nav_color(t, "nav_muted"))
+                self._form_mark_show(nav_color(t, "nav_tick"), "[0] mw",
+                                     nav_color(t, "nav_sel_fg"))
+            if style in ("Signal / Voltage", "Atlas", "Scope", "Fiber",
+                         "Blueprint", "Studio"):
+                self._form_strip_show(style)
+            self._form_inspector(style, t, edge)
+        except (tk.TclError, KeyError, ValueError, TypeError):
+            LOG.debug("style forms", exc_info=True)
+
+    def _form_mark_show(self, bg, text="", fg=None):
+        """A mark before the title: Swiss's red square, tmux's session."""
+        m = getattr(self, "_form_mark", None)
+        if m is None:
+            m = self._form_mark = tk.Label(self.header_frame, bd=0,
+                                           padx=0, pady=0)
+        if text:
+            m.configure(text=text, bg=bg, fg=fg, padx=6,
+                        font=mw_font(10, "bold"), width=0, height=0)
+        else:
+            m.configure(text="", bg=bg, padx=px(6), pady=0,
+                        font=mw_font(4), width=1, height=1)
+        if not m.winfo_manager():
+            m.pack(side="left", padx=(0, 10), before=self.hdr_title)
+
+    def _form_strip_show(self, style):
+        c = getattr(self, "_form_strip", None)
+        if c is None:
+            c = self._form_strip = tk.Canvas(self.root, bd=0,
+                                             highlightthickness=0)
+            c.bind("<Configure>", lambda e: self._form_strip_draw())
+        h = {"Signal / Voltage": 6, "Atlas": 16, "Scope": 12,
+             "Fiber": 16, "Blueprint": 22, "Studio": 20}[style]
+        c.configure(height=px(h), bg=self.theme["window_bg"])
+        crt = getattr(self, "_crt_canvas", None)
+        after = crt if crt is not None and crt.winfo_manager() else \
+            self._below_header()
+        c.pack(fill="x", after=after)
+        self._form_strip_draw()
+        if style == "Studio":
+            self._form_meters_tick()
+
+    def _form_strip_draw(self):
+        c = getattr(self, "_form_strip", None)
+        style = getattr(self, "_form_style", None)
+        if c is None or not style or not c.winfo_manager():
+            return
+        t = self.theme
+        c.delete("all")
+        w = max(c.winfo_width(), self.root.winfo_width(), 200)
+        h = int(c.cget("height"))
+        ink, muted = t["text_fg"], t["muted_fg"]
+        mono = (MODERN_FONTS.get("Root", ("Courier",))[0], 7)
+        if style == "Signal / Voltage":     # the stripe's ghost line
+            c.create_line(0, px(3), w, px(3), fill=muted)
+        elif style == "Atlas":              # neatline, ticks, grid letters
+            c.create_line(0, px(1), w, px(1), fill=ink, width=px(2))
+            c.create_line(0, px(5), w, px(5), fill=ink)
+            step = px(64)
+            for i, x in enumerate(range(px(16), w, step)):
+                c.create_line(x, px(5), x, px(10), fill=ink)
+                c.create_text(x + step // 2, px(11), text=chr(65 + i % 26),
+                              fill=muted, font=(modern_font(), 7))
+        elif style == "Scope":              # the graticule's scale
+            c.create_line(0, px(1), w, px(1), fill=muted)
+            for i, x in enumerate(range(px(8), w, px(8))):
+                c.create_line(x, px(1), x, px(8) if i % 5 == 4 else px(4),
+                              fill=t["accent"] if i % 5 == 4 else muted)
+        elif style == "Fiber":              # four strands that fan apart
+            for i, col in enumerate(self.FORM_STRANDS):
+                c.create_line(0, h / 2 + (i - 1.5) * px(1.5), w,
+                              h / 2 + (i - 1.5) * px(3.5), fill=col,
+                              width=px(2))
+        elif style == "Blueprint":          # the drawing's title block
+            cells = (("TITLE", str(tr("app_title")).upper()),
+                     ("DWG NO", "MW-6"), ("SCALE", "1:1"),
+                     ("DATE", time.strftime("%Y-%m-%d")), ("REV", "A"))
+            widths = [px(260), px(110), px(90), px(140), px(70)]
+            x = w - px(12) - sum(widths)
+            c.create_line(px(12), px(2), w - px(12), px(2), fill=ink)
+            c.create_line(px(12), h - px(2), w - px(12), h - px(2),
+                          fill=ink)
+            c.create_line(px(12), px(2), px(12), h - px(2), fill=ink)
+            for (k, v), cw in zip(cells, widths):
+                c.create_line(x, px(2), x, h - px(2), fill=ink)
+                c.create_text(x + px(5), h / 2, text=k, anchor="w",
+                              fill=muted, font=mono)
+                c.create_text(x + cw - px(6), h / 2, text=v, anchor="e",
+                              fill=ink, font=(mono[0], 8, "bold"))
+                x += cw
+            c.create_line(w - px(12), px(2), w - px(12), h - px(2),
+                          fill=ink)
+        elif style == "Studio":             # the meter bridge
+            self._form_meters_draw(c, w, h)
+
+    def _form_meters_draw(self, c, w, h):
+        t = self.theme
+        panel = _modern_mix(t["window_bg"], "#000000", .35)
+        c.create_rectangle(0, 0, w, h, fill=panel, outline="")
+        levels = getattr(self, "_form_levels", None) or []
+        n, seg = 40, 7
+        gap = max(px(28), (w - px(24)) // n)
+        for i in range(n):
+            lv = levels[i] if i < len(levels) else 0.0
+            lit = round(lv * seg)
+            x = px(12) + i * gap
+            for s in range(seg):
+                y1 = h - px(3) - s * px(2.2) - px(1.4)
+                on = s < lit
+                col = ("#e5484d" if s >= seg - 1 else "#f5a524"
+                       if s >= seg - 3 else "#46a758") if on else \
+                    _modern_mix(panel, t["muted_fg"], .25)
+                c.create_rectangle(x, y1, x + gap - px(6), y1 + px(1.4),
+                                   fill=col, outline="")
+
+    def _form_meters_tick(self):
+        """Studio: the bridge's ladders follow the packets a second of
+        the last 40 seconds (the same series the Dashboard draws)."""
+        if getattr(self, "_form_meter_job", None) is not None:
+            return
+        if getattr(self, "_form_style", None) != "Studio":
+            return
+        try:
+            m = self.model
+            vals = [v for _b, v in m.metrics.series["packets"].series(
+                1, 40, m.now())]
+            top = max(vals + [1.0])
+            self._form_levels = [min(1.0, v / top) for v in vals]
+        except (AttributeError, KeyError, TypeError, ValueError):
+            LOG.debug("meter bridge", exc_info=True)
+        self._form_strip_draw()
+        with contextlib.suppress(tk.TclError):
+            def again():
+                self._form_meter_job = None
+                self._form_meters_tick()
+            self._form_meter_job = self.root.after(1500, again)
+
+    def _form_inspector(self, style, t, edge):
+        """The Inspector's frame and cap in the style's form."""
+        ins = getattr(self, "inspector", None)
+        if ins is None:
+            return
+        fr = ins.frame
+        border = {"Sleek": (1, edge), "Atlas": (2, t["text_fg"]),
+                  "Scope": (3, _modern_mix(t["window_bg"], t["text_fg"],
+                                           .28)),
+                  "Blueprint": (1, t["text_fg"]),
+                  "Root": (1, nav_color(t, "nav_rule")),
+                  "Phosphor": (2, t["accent"]),
+                  "Studio": (2, _modern_mix(t["window_bg"], "#000000",
+                                            .35))}.get(style)
+        if border:
+            self._form_set(fr, highlightthickness=border[0],
+                           highlightbackground=border[1],
+                           highlightcolor=border[1])
+        cap = getattr(self, "_form_icap", None)
+        if cap is None or str(cap.master) != str(fr):
+            cap = self._form_icap = tk.Canvas(fr, bd=0,
+                                              highlightthickness=0)
+            cap.bind("<Configure>", lambda e: self._form_icap_draw())
+        if style == "Sleek":
+            return
+        cap.configure(height=px(22), bg=t["window_bg"])
+        if not cap.winfo_manager():
+            cap.pack(fill="x", side="top", before=ins.head)
+        self._form_icap_draw()
+
+    def _form_icap_draw(self):
+        cap = getattr(self, "_form_icap", None)
+        style = getattr(self, "_form_style", None)
+        if cap is None or not style or not cap.winfo_manager():
+            return
+        t = self.theme
+        cap.delete("all")
+        w = max(cap.winfo_width(), 120)
+        h = int(cap.cget("height"))
+        word = translate_text("Inspector")
+        mono = (MODERN_FONTS.get("Root", ("Courier",))[0], 9)
+        mid = h / 2
+        if style == "Signal / Voltage":
+            cap.create_rectangle(0, 0, w, h, fill="#0b0b0b", outline="")
+            cap.create_text(px(10), mid, text=word.upper(), anchor="w",
+                            fill="#ffffff", font=(modern_font(True), 10,
+                                                  "bold"))
+        elif style == "Atlas":
+            cap.create_line(0, px(2), w, px(2), fill=t["text_fg"])
+            cap.create_line(0, h - px(3), w, h - px(3), fill=t["text_fg"])
+            cap.create_text(w / 2, mid, text=f"LEGEND · {word.upper()}",
+                            fill=t["text_fg"], font=(modern_font(), 8))
+        elif style == "Scope":
+            bez = _modern_mix(t["window_bg"], t["text_fg"], .18)
+            cap.create_rectangle(0, 0, w, h, fill=bez, outline="")
+            cap.create_text(px(8), mid, text=f"CH2 ─ {word.upper()} ─ ×1",
+                            anchor="w", fill=t["accent"], font=mono)
+        elif style == "Fiber":
+            for i, col in enumerate(self.FORM_STRANDS):
+                y = px(5) + i * px(4)
+                cap.create_line(0, y, w, y, fill=col)
+        elif style == "Blueprint":
+            cap.create_rectangle(px(4), px(2), w - px(4), h - px(2),
+                                 outline=t["text_fg"])
+            cap.create_text(px(10), mid, text="DETAIL A", anchor="w",
+                            fill=t["text_fg"], font=(mono[0], 8, "bold"))
+            cap.create_text(w - px(10), mid, text="SCALE 2:1", anchor="e",
+                            fill=t["muted_fg"], font=(mono[0], 8))
+        elif style == "Studio":
+            plate = _modern_mix(t["window_bg"], "#000000", .35)
+            cap.create_rectangle(0, 0, w, h, fill=plate, outline="")
+            for x in (px(8), w - px(8)):
+                cap.create_oval(x - px(3), mid - px(3), x + px(3),
+                                mid + px(3), outline=t["muted_fg"])
+                cap.create_line(x - px(2), mid, x + px(2), mid,
+                                fill=t["muted_fg"])
+            cap.create_text(w / 2, mid, text=f"INSERT · {word.upper()}",
+                            fill="#e8e8e8", font=(modern_font(), 8, "bold"))
+        elif style == "Swiss":
+            cap.create_rectangle(0, 0, w, h, fill="#000000", outline="")
+            cap.create_rectangle(px(8), mid - px(4), px(16), mid + px(4),
+                                 fill="#e3231b", outline="")
+            cap.create_text(px(24), mid, text=word, anchor="w",
+                            fill="#ffffff", font=(modern_font(True), 10,
+                                                  "bold"))
+        elif style == "Root":
+            cap.configure(bg=nav_color(t, "nav_bg"))
+            n = max(0, int((w - px(130)) / max(1, tkfont.Font(
+                font=mono).measure("─"))))
+            cap.create_text(px(4), mid, anchor="w",
+                            text=f"┌─ {word.lower()} " + "─" * n + "┐",
+                            fill=nav_color(t, "nav_fg"), font=mono)
+        elif style == "Phosphor":
+            label = f"[ {word.upper()} ]"
+            f = tkfont.Font(font=mono)
+            cap.create_rectangle(px(4), px(3), px(12) + f.measure(label),
+                                 h - px(3), fill=t["accent"], outline="")
+            cap.create_text(px(8), mid, text=label, anchor="w",
+                            fill=t["window_bg"], font=mono)
+            cap.create_line(px(16) + f.measure(label), mid, w - px(4), mid,
+                            fill=t["accent"], dash=(2, 3))
+
     def _modern_state_card(self, on, t):
         """The state line as a card: a margin, a one-pixel border a shade
         darker than its own colour, its sentence in regular weight."""
@@ -62900,6 +63217,7 @@ class MiniWireshark:
         # recoloured just after, one per callback (they are 3/4 of the
         # widgets); a tab shown before its turn is recoloured first
         later = self._theme_steps_start()
+        self._forms_undo()                             # V6: theme colours
         self._retheme_widget_tree(self.root, pal,
                                   skip=[t.frame for t in later])
         self._restyle_ttk(dark, self.high_contrast)
@@ -62937,6 +63255,7 @@ class MiniWireshark:
             for nav in (self.sidenav, self.topnav):
                 if nav is not None and nav.frame.winfo_manager():
                     nav.sync()
+        self._forms_apply()             # V6: the header's, Inspector's form
         self.config.set("appearance.theme", self.theme_name)
         self.config.set("appearance.high_contrast", self.high_contrast)
         self.config.save()
@@ -98981,7 +99300,8 @@ def _m16_tk():
 
 # visible literals that are rightly the same in a language
 I18N_SAME = {"MiniWireshark": ("fr", "es"), "Session ▾": ("fr",),
-             "DNS…": ("fr", "es"), "Alt+← / Alt+→": ("fr", "es")}
+             "DNS…": ("fr", "es"), "Alt+← / Alt+→": ("fr", "es"),
+             "Inspector": ("es",)}   # Spanish: "Inspector" too
 
 
 @self_test()
@@ -118945,6 +119265,89 @@ def gt_v6_ux_layouts(app, ctx):
         root.geometry(keep[0])
         _gui_pump(root, 0.5)
 
+
+
+
+@gui_test_step("V6 Modern: the header and the Inspector take each style's "
+               "form (a band, a frame, a strip under the header, a cap on "
+               "the Inspector), no two alike; every header control stays "
+               "shown and works; Legacy gets them back as they were")
+def gt_v6_modern_forms(app, ctx):
+    if _modern_pack_for_tests() is None:
+        return "skip"
+    root = app.root
+    keep = (app.config.get("appearance.mode", "Legacy"),
+            app.config.get("appearance.modern_style", "Sleek"),
+            app.inspector_visible)
+    hdr = app.header_frame
+    controls = [app.hdr_title, app.search_entry, app.btn_settings_w,
+                app.btn_help_w, app.explain_btn]
+    app.config.set("appearance.mode", "Legacy")
+    set_modern("Legacy", keep[1])
+    app._apply_theme()
+    _gui_pump(root, 0.3)
+    legacy = (str(hdr.cget("bg")), int(hdr.cget("highlightthickness")),
+              str(app.hdr_title.cget("fg")),
+              int(app.inspector.frame.cget("highlightthickness")))
+    try:
+        app.toggle_inspector(True, remember=False)
+        seen = {}
+        for style in MODERN_STYLES:
+            app.config.set("appearance.mode", "Modern")
+            app.config.set("appearance.modern_style", style)
+            set_modern("Modern", style)
+            app._apply_theme()
+            _gui_pump(root, 0.4)
+            assert app._form_style == style, (style, app._form_style)
+            for w in controls:
+                assert w.winfo_viewable(), (style, str(w))
+            strip = getattr(app, "_form_strip", None)
+            has_strip = bool(strip is not None and strip.winfo_ismapped())
+            if has_strip:
+                assert strip.find_all(), style          # drawn
+                # under the header, above the state line
+                assert strip.winfo_rooty() >= hdr.winfo_rooty() + \
+                    hdr.winfo_height() - 1, style
+            cap = getattr(app, "_form_icap", None)
+            has_cap = bool(cap is not None and cap.winfo_ismapped())
+            assert has_cap == (style != "Sleek"), style
+            if has_cap:
+                assert cap.find_all(), style
+            mark = getattr(app, "_form_mark", None)
+            band = _hex_lum(str(hdr.cget("bg"))) < .2 and \
+                _hex_lum(app.theme["window_bg"]) > .5
+            seen[style] = (band, int(hdr.cget("highlightthickness")),
+                           has_strip, bool(mark is not None and
+                                           mark.winfo_ismapped()),
+                           str(mark.cget("text")) if mark is not None
+                           and mark.winfo_ismapped() else "",
+                           int(app.inspector.frame.cget(
+                               "highlightthickness")),
+                           style if has_strip or has_cap else "")
+            # a band keeps its title readable
+            assert wcag_contrast(str(app.hdr_title.cget("fg")),
+                                 str(hdr.cget("bg"))) >= 4.5, style
+            # Settings still opens from the header (its own command)
+            assert str(app.btn_settings_w.cget("command")), style
+        assert len(set(seen.values())) == len(MODERN_STYLES), seen
+        app.config.set("appearance.mode", "Legacy")
+        set_modern("Legacy", keep[1])
+        app._apply_theme()
+        _gui_pump(root, 0.4)
+        assert (str(hdr.cget("bg")), int(hdr.cget("highlightthickness")),
+                str(app.hdr_title.cget("fg")),
+                int(app.inspector.frame.cget("highlightthickness"))) == \
+            legacy
+        for name in ("_form_strip", "_form_icap", "_form_mark"):
+            w = getattr(app, name, None)
+            assert w is None or not w.winfo_ismapped(), name
+    finally:
+        app.config.set("appearance.mode", keep[0])
+        app.config.set("appearance.modern_style", keep[1])
+        set_modern(keep[0], keep[1])
+        app._apply_theme()
+        app.toggle_inspector(keep[2], remember=False)
+        _gui_pump(root, 0.4)
 
 
 
