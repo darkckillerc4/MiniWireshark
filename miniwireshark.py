@@ -64239,14 +64239,17 @@ proc ::mw_retheme {w map fgnew deffg} {
                "Swiss": 68, "Root": 44, "Phosphor": 56}
 
     def _modern_plates(self, pal):
-        """Modern: a plate at the top of every list tab; Legacy: none."""
+        """Modern: a plate at the top of every tab but the Dashboard (its
+        own composition); Legacy: none. A tab without the shared header
+        (Happening, Map, Health, Security, Packets, Help) takes it at the
+        top of its page."""
         on = pal in MODERN_EXTRA and self._modern_on()
         style = MODERN_STATE["style"]
-        for i, tab in enumerate(getattr(self, "tabs", {}).values()):
+        for i, (key, tab) in enumerate(getattr(self, "tabs", {}).items()):
             head = getattr(tab, "_head", None)
-            if head is None:
+            if key == "dash" or getattr(tab, "frame", None) is None:
                 continue
-            top = head[1]
+            top = head[1] if head is not None else tab.frame
             c = getattr(tab, "_mw_plate", None)
             with contextlib.suppress(tk.TclError):
                 if not on:
@@ -64736,7 +64739,7 @@ proc ::mw_retheme {w map fgnew deffg} {
             c.create_text(pw + px(24) + 12 * px(14) + px(8), m, anchor="w",
                           text=cnt, fill=muted, font=(B, 10, "bold"))
         elif style == "Swiss":                # a big numeral, a black band
-            num = c.create_text(0, m, anchor="w", text=cnt or "\u2014",
+            num = c.create_text(0, m, anchor="w", text=cnt or "%02d." % no,  # no rows: section no.
                                 fill=text, font=(T, 38, "bold"))
             x0 = (c.bbox(num) or (0, 0, px(60), 0))[2] + px(16)
             c.create_rectangle(x0, px(14), w, h - px(14), fill=text, width=0)
