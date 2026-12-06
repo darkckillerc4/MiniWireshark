@@ -1,0 +1,1749 @@
+"""MiniWireshark V6 Modern on Qt (PySide6): the controller and the shell.
+
+A repo add-on (V6 plan: large features are downloaded, not packed into the
+one file). miniwireshark.py stays the core: the model, capture, analysis,
+the alerts and every rule. This file owns, for the Qt window:
+
+  Controller  the packet pipeline without Tk: the same RawRing, the same
+              AnalysisWorker (which only needs a small app interface), the
+              same NetworkModel, demo generator and file reader; a 700 ms
+              tick hands the model's new events to the views
+  Window      header, state line, capture bar, navigation (each style's own
+              form: MODERN_NAV), the view stack, the Inspector, the status
+              bar, every key of the Tk window
+  QtInspector the Tk Inspector's own claim builders (_show_device, ...),
+              written into a QTextBrowser instead of a Tk Text
+
+Views register with register_tab(); the style engine (mw_qt_style.py, the
+themes thread's) is optional: without it the shell draws itself from the
+palette tokens. See qt/CONTRACT.md.
+
+Every Qt callback that reads the model holds the GUI gate (the analysis
+worker takes it per slice), as every Tk callback does in the Tk window.
+"""
+from __future__ import annotations
+
+import collections
+import contextlib
+import functools
+import importlib.util
+import os
+import sys
+import threading
+import time
+
+from PySide6 import QtCore, QtGui, QtWidgets
+from PySide6.QtCore import Qt
+
+mw = None                  # the core module (miniwireshark), set by run()
+TAB_CLASSES = {}           # view name -> QtTab subclass
+QT_DIR = os.path.dirname(os.path.abspath(__file__))
+
+
+def register_tab(cls):
+    """Decorator: a view of the Qt window (see QtTab)."""
+    TAB_CLASSES[cls.name] = cls
+    return cls
+
+
+def T(s):
+    """The interface text in the current language (the core's catalog)."""
+    return mw.translate_text(s) if mw is not None else s
+
+
+# ---------------------------------------------------------------------------
+#  the GUI gate: Qt callbacks that read the model hold it
+# ---------------------------------------------------------------------------
+@contextlib.contextmanager
+def gate():
+    g = mw.GUI_GATE
+    g.enter_tk()
+    try:
+        yield
+    finally:
+        g.leave_tk()
+
+
+def gated(fn):
+    @functools.wraps(fn)
+    def wrapper(*a, **k):
+        with gate():
+            return fn(*a, **k)
+    return wrapper
+
+
+# ---------------------------------------------------------------------------
+#  Controller: the pipeline and the session, no widgets
+# ---------------------------------------------------------------------------
+class Controller(QtCore.QObject):
+    """What the Tk MiniWireshark class does for data, without Tk. The
+    analysis worker talks to it through the attributes it already uses
+    (model, ring, gen, count, all_rows, pending_rows, deep, sync_deep,
+    on_rows_analysed, _analysis_errors)."""
+
+    tick = QtCore.Signal()                 # the model was flushed
+    events = QtCore.Signal(str, list)      # feed / timeline / alerts / banner
+    rows = QtCore.Signal(list)             # analysed packets, in order
+    model_replaced = QtCore.Signal()
+    state_changed = QtCore.Signal()        # data mode, capture, kill switch
+
+    MAX_ROWS = 5000
+    TICK_MS = 700
+    DRAIN_ROWS = 400
+
+    def __init__(self, config, identity=None, parent=None):
+        super().__init__(parent)
+        self.config = config
+        gw, ips, macs = (identity or ("", set(), set()))[:3]
+        self.real_identity = (gw, set(ips), set(macs))
+        self.gate = mw.GUI_GATE
+        self.ring = mw.RawRing()
+        self.gen = 0
+        self.count = 0
+        self._analysis_errors = 0
+        self.deep = mw.DeepEngine()
+        self.max_rows = self.MAX_ROWS
+        self.all_rows = collections.deque(maxlen=self.max_rows)
+        self.pending_rows = collections.deque()
+        self.worker = None
+        self.demo = None
+        self.reader = None
+        self.data_mode = "idle"            # idle / live / demo / offline
+        self.data_label = ""
+        self.full_power_override = False
+        self.model = self._new_model(identity=self.real_identity)
+        self.timer = QtCore.QTimer(self)
+        self.timer.timeout.connect(self._tick)
+        self.row_timer = QtCore.QTimer(self)
+        self.row_timer.timeout.connect(self._drain_rows)
+
+    # ---- the worker's interface --------------------------------------
+    def effective_perf_mode(self):
+        return self.config.get("performance.mode", "Automatic"), ""
+
+    def sync_deep(self):
+        cfg = self.config
+        self.deep.configure(
+            self.effective_perf_mode()[0],
+            cores=mw._int(cfg.get("performance.full_power_cores", 2), 2),
+            ram_mb=mw._int(cfg.get("performance.ram_cap_mb", 1536), 1536),
+            policy=cfg.get("performance.shedding", "Smart"),
+            my_ips=self.model.my_ips,
+            prefer_process=cfg.get("performance.deep_runner",
+                                   "Automatic") != "Thread")
+        if self.deep.active():
+            self.deep._ensure_backend()
+
+    def on_rows_analysed(self, rows):
+        if len(self.pending_rows) > self.max_rows * 2:
+            for _ in range(len(self.pending_rows) - self.max_rows):
+                self.pending_rows.popleft()
+
+    # ---- the session ---------------------------------------------------
+    def _new_model(self, offline=False, identity=None):
+        gw, ips, macs = identity or self.real_identity
+        m = mw.NetworkModel(self.config, gw, ips, macs)
+        m.use_packet_clock = offline
+        m.obs_sink = False
+        return m
+
+    def start(self):
+        self.timer.start(self.TICK_MS)
+        self.row_timer.start(80)
+
+    def ensure_worker(self):
+        if self.worker is None or not self.worker.is_alive():
+            self.worker = mw.AnalysisWorker(self, self.gate)
+            self.worker.start()
+
+    def replace_model(self, model):
+        with gate():
+            self.gen += 1
+            self.ring.clear()
+            self.ring.reset_counters()
+            self.deep.reset()
+            self.pending_rows.clear()
+            self.all_rows.clear()
+            self.model = model
+            self.count = 0
+            if self.worker is not None:
+                self.worker.reset()
+        self.model_replaced.emit()
+
+    def lossless_sink(self):
+        ring, gen = self.ring, self.gen
+
+        def sink(raw, ts, lt, cancelled=lambda: False):
+            return ring.put_wait(raw, ts, lt, gen, cancelled)
+        return sink
+
+    def start_demo(self):
+        self.stop_all()
+        self.ensure_worker()
+        ident = ("192.168.50.1", {"192.168.50.10"}, {"02:00:5e:10:00:10"})
+        m = self._new_model(identity=ident)
+        m.set_identity(local_nets=[mw.ipaddress.ip_network(
+            "192.168.50.0/24")])
+        m.demo = True
+        m.capture_started = time.time() - 60
+        m.registry.labels = None
+        self.replace_model(m)
+        self.data_mode, self.data_label = "demo", "simulated"
+        self.demo = mw.DemoGenerator(self.lossless_sink())
+        self.demo.start()
+        mw.LOG.info("demo mode started (Qt)")
+        self.state_changed.emit()
+
+    def stop_demo(self):
+        if self.demo is not None:
+            self.demo.stop()
+            self.demo = None
+        self.data_mode = "idle"
+        self.state_changed.emit()
+
+    def stop_all(self):
+        if self.demo is not None:
+            self.demo.stop()
+            self.demo = None
+        self.data_mode = "idle"
+
+    def shutdown(self):
+        self.timer.stop()
+        self.row_timer.stop()
+        self.stop_all()
+        if self.worker is not None:
+            self.worker.stop_flag = True
+
+    # ---- the 700 ms tick: the model's news to the views -------------------
+    def _tick(self):
+        with gate():
+            m = self.model
+            out = []
+            for kind, attr in (("feed", "ev_feed"),
+                               ("timeline", "ev_timeline"),
+                               ("alerts", "ev_alerts"),
+                               ("banner", "ev_banner")):
+                ev = getattr(m, attr, None)
+                if ev:
+                    setattr(m, attr, [])
+                    out.append((kind, ev))
+        for kind, ev in out:
+            self.events.emit(kind, ev)
+        self.tick.emit()
+
+    def _drain_rows(self):
+        pr = self.pending_rows
+        batch = []
+        while pr and len(batch) < self.DRAIN_ROWS:
+            batch.append(pr.popleft())
+        if batch:
+            self.rows.emit(batch)
+
+    # ---- what the window says about the session --------------------------
+    def capturing(self):
+        return self.data_mode == "live"
+
+
+class FlowLayout(QtWidgets.QLayout):
+    """Items left to right, wrapping to the next line when the width runs
+    out (toolbars at 1024 px and in French or Spanish: nothing is cut)."""
+
+    def __init__(self, parent=None, spacing=6):
+        super().__init__(parent)
+        self._items = []
+        self._sp = spacing
+        self.setContentsMargins(0, 0, 0, 0)
+
+    def addItem(self, item):
+        self._items.append(item)
+
+    def addStretch(self, _n=0):
+        pass                                  # a flow has no stretch
+
+    def addSpacing(self, n):
+        self.addItem(QtWidgets.QSpacerItem(n, 1))
+
+    def addWidget(self, w, _stretch=0, *_a):
+        super().addWidget(w)
+
+    def count(self):
+        return len(self._items)
+
+    def itemAt(self, i):
+        return self._items[i] if 0 <= i < len(self._items) else None
+
+    def takeAt(self, i):
+        return self._items.pop(i) if 0 <= i < len(self._items) else None
+
+    def expandingDirections(self):
+        return Qt.Orientations()
+
+    def hasHeightForWidth(self):
+        return True
+
+    def heightForWidth(self, w):
+        return self._do(QtCore.QRect(0, 0, w, 0), True)
+
+    def setGeometry(self, rect):
+        super().setGeometry(rect)
+        self._do(rect, False)
+
+    def sizeHint(self):
+        return self.minimumSize()
+
+    def minimumSize(self):
+        size = QtCore.QSize()
+        for it in self._items:
+            size = size.expandedTo(it.minimumSize())
+        m = self.contentsMargins()
+        return size + QtCore.QSize(m.left() + m.right(),
+                                   m.top() + m.bottom())
+
+    def _do(self, rect, test):
+        m = self.contentsMargins()
+        r = rect.adjusted(m.left(), m.top(), -m.right(), -m.bottom())
+        rows, row, x = [], [], r.x()
+        for it in self._items:
+            if it.widget() is not None and it.widget().isHidden():
+                continue
+            w = it.sizeHint().width()
+            if row and x + w > r.right() + 1:
+                rows.append(row)
+                row, x = [], r.x()
+            row.append((it, x))
+            x += w + self._sp
+        if row:
+            rows.append(row)
+        y = r.y()
+        for row in rows:
+            line = max(it.sizeHint().height() for it, _x in row)
+            if not test:
+                for it, x in row:           # a row's items share its middle
+                    h = it.sizeHint()
+                    it.setGeometry(QtCore.QRect(
+                        x, y + (line - h.height()) // 2, h.width(),
+                        h.height()))
+            y += line + self._sp
+        return max(0, y - self._sp - rect.y()) + m.bottom()
+
+
+class ElidedLabel(QtWidgets.QLabel):
+    """A label that gives up width before anything else does and ends
+    with … when it must (the header's subtitle)."""
+
+    def __init__(self, text=""):
+        super().__init__(text)
+        self.setSizePolicy(QtWidgets.QSizePolicy.Ignored,
+                           QtWidgets.QSizePolicy.Preferred)
+        self.setMinimumWidth(0)
+
+    def paintEvent(self, _ev):
+        p = QtGui.QPainter(self)
+        fm = self.fontMetrics()
+        text = fm.elidedText(self.text(), Qt.ElideRight, self.width())
+        if text in ("…", "...") or len(text) < 6:
+            text = ""                         # a stub says nothing
+        p.setPen(self.palette().color(QtGui.QPalette.WindowText))
+        p.drawText(self.rect(), int(Qt.AlignVCenter | Qt.AlignLeft), text)
+        p.end()
+
+
+# ---------------------------------------------------------------------------
+#  the view contract
+# ---------------------------------------------------------------------------
+class QtTab(QtWidgets.QWidget):
+    """One view. Subclasses set `name` (a TAB_ORDER name) and build their
+    widgets in build(). The window calls:
+      refresh()           every tick while shown (the gate is held)
+      on_events(k, ev)    the model's new feed / timeline / alerts events,
+                          shown or not (keep them; draw when shown)
+      on_rows(rows)       analysed packets
+      reset()             a new model (Clear, demo, a file)
+      controls()          [(id, widget)] the control manifest (parity tests)
+    """
+    name = ""
+    advanced = False          # hidden in Beginner, as in the Tk window
+
+    def __init__(self, win):
+        super().__init__()
+        self.win = win
+        self.ctl = win.ctl
+        self.setObjectName(f"view_{self.name}")
+        self.build()
+
+    @property
+    def model(self):
+        return self.ctl.model
+
+    def build(self):
+        pass
+
+    def refresh(self):
+        pass
+
+    def on_events(self, kind, events):
+        pass
+
+    def on_rows(self, rows):
+        pass
+
+    def reset(self):
+        pass
+
+    def controls(self):
+        return []
+
+    def is_shown(self):
+        return self.win.current_name() == self.name
+
+    # helpers -------------------------------------------------------------
+    def intro(self, text):
+        lbl = QtWidgets.QLabel(T(text))
+        lbl.setWordWrap(True)
+        lbl.setObjectName("intro")
+        return lbl
+
+
+class PendingTab(QtTab):
+    """A view another part of the work still has to move to Qt: it says
+    so, and where to see it today (the window is never empty)."""
+
+    def build(self):
+        lay = QtWidgets.QVBoxLayout(self)
+        lay.setContentsMargins(24, 24, 24, 24)
+        head = QtWidgets.QLabel(self.win.tab_label(self.name))
+        head.setObjectName("pageTitle")
+        lay.addWidget(head)
+        msg = QtWidgets.QLabel(T(
+            "This view is still being moved to the new window. Until then "
+            "it is in the Legacy window (Settings → Appearance → Mode: "
+            "Legacy)."))
+        msg.setWordWrap(True)
+        msg.setObjectName("muted")
+        lay.addWidget(msg)
+        lay.addStretch(1)
+
+
+# ---------------------------------------------------------------------------
+#  navigation: each style's own form (MODERN_NAV in the core)
+# ---------------------------------------------------------------------------
+class NavBar(QtWidgets.QFrame):
+    """The views as one row (top / line / tmux) or a column (side). One
+    Tab stop: the shown view; Left / Right (Up / Down in the column),
+    Home / End move along and show each view. No new key."""
+
+    picked = QtCore.Signal(str)
+
+    def __init__(self, win):
+        super().__init__()
+        self.win = win
+        self.kind, self.mark = "side", ""
+        self.setObjectName("nav")
+        self.buttons = {}          # name -> QToolButton
+        self.captions = []
+        self.order = []
+        self.badges = {}
+        self.back = QtWidgets.QToolButton(text="◀")
+        self.fwd = QtWidgets.QToolButton(text="▶")
+        for b, tip in ((self.back, "Back (Alt+Left)"),
+                       (self.fwd, "Forward (Alt+Right)")):
+            b.setObjectName("navArrow")
+            b.setToolTip(T(tip))
+            b.setFocusPolicy(Qt.NoFocus)
+        self.back.clicked.connect(lambda: win.go_back())
+        self.fwd.clicked.connect(lambda: win.go_forward())
+        self._lay = None
+
+    # ---- building ------------------------------------------------------
+    def set_form(self, kind, mark, names, captions=True, rows=1):
+        """kind: top / line / tmux (one row), side (a column); rows=2 is
+        the narrow form of a bar (design §4): the four groups on the first
+        row, the shown group's views on the second, every name whole."""
+        self.kind, self.mark, self.rows = kind, mark, rows
+        self.with_captions = captions
+        self.setProperty("navKind", kind)
+        self.setProperty("navMark", mark)
+        self.setProperty("navRows", rows)
+        for w in list(self.buttons.values()) + self.captions + \
+                list(getattr(self, "group_buttons", [])):
+            w.setParent(None)
+            w.deleteLater()
+        self.back.setParent(None)          # kept: re-added below
+        self.fwd.setParent(None)
+        old = self.layout()
+        if old is not None:
+            QtWidgets.QWidget().setLayout(old)      # drop it (now empty)
+        self.buttons.clear()
+        self.captions = []
+        self.group_buttons = []
+        self.order = list(names)
+        side = kind == "side"
+        arrows = QtWidgets.QHBoxLayout()
+        arrows.setSpacing(0)
+        arrows.addWidget(self.back)
+        arrows.addWidget(self.fwd)
+        if side:
+            lay = QtWidgets.QVBoxLayout(self)
+            lay.setContentsMargins(8, 6, 8, 6)
+            lay.setSpacing(0)
+            arrows.addStretch(1)
+            row = lay
+        elif rows == 2:
+            lay = QtWidgets.QVBoxLayout(self)
+            lay.setContentsMargins(4, 2, 4, 2)
+            lay.setSpacing(2)
+            top = QtWidgets.QHBoxLayout()
+            top.setSpacing(2)
+            row = QtWidgets.QHBoxLayout()
+            row.setSpacing(2)
+            lay.addLayout(top)
+            lay.addLayout(row)
+        else:
+            lay = QtWidgets.QHBoxLayout(self)
+            lay.setContentsMargins(4, 2, 4, 2)
+            lay.setSpacing(2)
+            row = lay
+        (top if rows == 2 and not side else lay).addLayout(arrows)
+        if rows == 2 and not side:
+            groups = []
+            for name in self.order:
+                gi = mw.tab_group_of(name)
+                if gi not in groups:
+                    groups.append(gi)
+            for gi in groups:
+                g = QtWidgets.QToolButton()
+                g.setObjectName("navGroup")
+                g.setCheckable(True)
+                g.setAutoRaise(True)
+                g.setFocusPolicy(Qt.NoFocus)       # Ctrl+1..4 reach them
+                g.setText(self.caption_text(gi))
+                key = self.win.shortcut_text(f"group{gi + 1}")
+                if key:
+                    g.setToolTip(key)
+                g.setProperty("group", gi)
+                g.clicked.connect(lambda _c=False, i=gi:
+                                  self.win.select_group(i))
+                self.group_buttons.append(g)
+                top.addWidget(g)
+            top.addStretch(1)
+        last = None
+        for name in self.order:
+            gi = mw.tab_group_of(name)
+            if rows == 2 and not side:
+                pass                              # the first row names it
+            elif gi != last and kind != "tmux" and not captions:
+                if not side and last is not None:
+                    row.addSpacing(12)            # the group gap stays
+                last = gi
+            elif gi != last and kind != "tmux":
+                cap = QtWidgets.QLabel(self.caption_text(gi))
+                cap.setObjectName("navCaption")
+                key = self.win.shortcut_text(f"group{gi + 1}")
+                if key:
+                    cap.setToolTip(key)
+                self.captions.append(cap)
+                if not side:
+                    row.addSpacing(10 if last is not None else 6)
+                row.addWidget(cap)
+                last = gi
+            b = QtWidgets.QToolButton()
+            b.setObjectName("navItem")
+            b.setCheckable(True)
+            b.setAutoRaise(True)
+            b.setFocusPolicy(Qt.TabFocus)
+            b.setToolButtonStyle(Qt.ToolButtonTextOnly)
+            b.setSizePolicy(QtWidgets.QSizePolicy.Expanding if side else
+                            QtWidgets.QSizePolicy.Fixed,
+                            QtWidgets.QSizePolicy.Fixed)
+            b.setProperty("group", gi)
+            b.clicked.connect(lambda _c=False, n=name: self.picked.emit(n))
+            b.installEventFilter(self)
+            self.buttons[name] = b
+            row.addWidget(b)
+        row.addStretch(1)
+        self.sync()
+
+    def caption_text(self, gi):
+        cap = T(mw.TAB_GROUPS[gi][0])
+        look = self.win.style_name()
+        if look == "Phosphor":
+            return cap.upper()
+        if look == "Root":
+            return cap.lower() + "/"
+        return cap
+
+    def item_text(self, name, on, index):
+        text = self.win.tab_label(name)
+        look = self.win.style_name()
+        if look in ("Root", "Phosphor"):
+            parts = text.split(" ", 1)
+            if len(parts) == 2 and not any(c.isalnum() for c in parts[0]):
+                text = parts[1]
+            text = text.lower()
+            if look == "Root" and self.kind == "tmux":
+                text = f"{index}:{text}" + ("*" if on else "")
+            elif look == "Root":
+                text = (f"> {text}*" if on else f"  {text}")
+        n = self.badges.get(name)
+        if n:
+            text += f"  [{n}]" if look == "Root" else f"  {n}"
+        return text
+
+    def sync(self):
+        cur = self.win.current_name()
+        for i, name in enumerate(self.order):
+            b = self.buttons.get(name)
+            if b is None:
+                continue
+            on = name == cur
+            b.setChecked(on)
+            b.setText(self.item_text(name, on, i))
+            b.setFocusPolicy(Qt.TabFocus if on else Qt.NoFocus)
+        gcur = mw.tab_group_of(cur) if cur else -1
+        if getattr(self, "rows", 1) == 2 and self.kind != "side":
+            for name, b in self.buttons.items():
+                b.setVisible(b.property("group") == gcur)
+            for g in self.group_buttons:
+                g.setChecked(g.property("group") == gcur)
+        self.back.setEnabled(self.win.can_back())
+        self.fwd.setEnabled(self.win.can_forward())
+
+    def selected_button(self):
+        return self.buttons.get(self.win.current_name())
+
+    def move(self, how):
+        if not self.order:
+            return
+        cur = self.win.current_name()
+        i = self.order.index(cur) if cur in self.order else 0
+        j = {"first": 0, "last": len(self.order) - 1}.get(
+            how, (i + (how if isinstance(how, int) else 0)) % len(self.order))
+        self.picked.emit(self.order[j])
+        b = self.buttons.get(self.order[j])
+        if b is not None:
+            b.setFocus(Qt.TabFocusReason)
+
+    def need_width(self):
+        """The row's full width with every name whole (measured after the
+        style sheet's fonts and padding apply)."""
+        lay = self.layout()
+        if lay is None:
+            return 0
+        total, n = 0, 0
+        for i in range(lay.count()):
+            it = lay.itemAt(i)
+            w = it.widget()
+            if w is not None:
+                w.ensurePolished()
+                total += w.sizeHint().width()
+            elif it.layout() is not None:
+                for j in range(it.layout().count()):
+                    ww = it.layout().itemAt(j).widget()
+                    if ww is not None:
+                        ww.ensurePolished()
+                        total += ww.sizeHint().width()
+            else:
+                total += it.sizeHint().width()
+            n += 1
+        m = lay.contentsMargins()
+        return total + max(0, n - 1) * lay.spacing() + m.left() + m.right()
+
+    def eventFilter(self, obj, ev):
+        if ev.type() == QtCore.QEvent.KeyPress and \
+                ev.modifiers() in (Qt.NoModifier, Qt.KeypadModifier):
+            k = ev.key()
+            side = self.kind == "side"
+            prev = Qt.Key_Up if side else Qt.Key_Left
+            nxt = Qt.Key_Down if side else Qt.Key_Right
+            if k == prev:
+                self.move(-1)
+                return True
+            if k == nxt:
+                self.move(1)
+                return True
+            if k == Qt.Key_Home:
+                self.move("first")
+                return True
+            if k == Qt.Key_End:
+                self.move("last")
+                return True
+        return super().eventFilter(obj, ev)
+
+
+# ---------------------------------------------------------------------------
+#  the Inspector: the Tk Inspector's claim builders, written into Qt
+# ---------------------------------------------------------------------------
+class QtInspector(QtWidgets.QFrame):
+    """Shows the selected device / website / remote host / connection /
+    alert as claims with their evidence level and proof chips. The text is
+    built by the core's own Inspector methods (borrowed below), so the
+    words, levels and proofs are the Tk window's, word for word."""
+
+    def __init__(self, win):
+        super().__init__()
+        self.win = win
+        self.app = win              # the borrowed methods read self.app
+        self.setObjectName("inspector")
+        self.current = None
+        self._kv = True
+        self._chip = 0
+        self._links = {}
+        lay = QtWidgets.QVBoxLayout(self)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(0)
+        self.cap = QtWidgets.QLabel()
+        self.cap.setObjectName("inspectorCap")
+        lay.addWidget(self.cap)
+        head = QtWidgets.QHBoxLayout()
+        head.setContentsMargins(12, 8, 8, 4)
+        self.title = QtWidgets.QLabel()
+        self.title.setObjectName("inspectorTitle")
+        self.title.setWordWrap(True)
+        close = QtWidgets.QToolButton(text="✕")
+        close.setObjectName("inspectorClose")
+        close.setToolTip(T("Hide the inspector (F2 shows it again)"))
+        close.clicked.connect(lambda: win.toggle_inspector(False))
+        head.addWidget(self.title, 1)
+        head.addWidget(close, 0, Qt.AlignTop)
+        lay.addLayout(head)
+        self.view = QtWidgets.QTextBrowser()
+        self.view.setObjectName("inspectorText")
+        self.view.setOpenLinks(False)
+        self.view.anchorClicked.connect(self._anchor)
+        lay.addWidget(self.view, 1)
+        self.legend = QtWidgets.QLabel(
+            "◉ observed  ◈ reported  ◎ correlated  ◌ inferred  ? unknown")
+        self.legend.setObjectName("inspectorLegend")
+        self.legend.setWordWrap(True)
+        lay.addWidget(self.legend)
+        self._html = []
+        self._empty()
+
+    # ---- the writer the borrowed methods use -----------------------------
+    def _begin(self, title):
+        self.title.setText(T(title))
+        self._html = []
+        self._links = {}
+        self._chip = 0
+
+    def _end(self):
+        self.view.setHtml("<div style='white-space:pre-wrap'>" +
+                          "".join(self._html) + "</div>")
+
+    @staticmethod
+    def _esc(s):
+        return (s.replace("&", "&amp;").replace("<", "&lt;")
+                .replace(">", "&gt;"))
+
+    def _w(self, text, *tags):
+        text = self._esc(mw.translate_lines(text))
+        css = []
+        if "h" in tags:
+            css.append("font-weight:600")
+        if "muted" in tags or "kvl" in tags:
+            css.append("color:%s" % self.win.tok("muted_fg"))
+        if "explain" in tags:
+            css.append("font-style:italic")
+        for t, c in (("good", "good_fg"), ("warn", "warn_fg"),
+                     ("bad", "danger_fg")):
+            if t in tags:
+                css.append("color:%s" % self.win.tok(c))
+        text = text.replace("\t", "&nbsp;&nbsp;&nbsp;&nbsp;")
+        self._html.append(f"<span style='{';'.join(css)}'>{text}</span>"
+                          if css else text)
+
+    def _clickable(self, text, fn, base="link"):
+        self._chip += 1
+        key = f"mw:{self._chip}"
+        self._links[key] = fn
+        cls = "chip" if base == "chip" else "link"
+        self._html.append(f"<a class='{cls}' href='{key}'>"
+                          f"{self._esc(T(text))}</a>")
+
+    def _spark(self, f):
+        """The connection's last 60 s: a small text sparkline here (the
+        style engine may draw it richer)."""
+        end = f.last_seen
+        bins = [0] * 60
+        for k, d in enumerate(reversed(self.win.ctl.all_rows)):
+            ts = d.get("time", 0)
+            if ts < end - 60 or k > 20000:
+                break
+            if d.get("flow_id") == f.fid and ts <= end:
+                bins[min(59, int(ts - (end - 60)))] += d.get("length", 0)
+        peak = max(bins) or 1
+        bars = "▁▂▃▄▅▆▇█"
+        line = "".join(bars[min(7, int(v * 8 / (peak + 1)))] for v in bins)
+        self._w(T("Last 60 s") + "\n", "muted")
+        self._w(line + "\n")
+
+    def _anchor(self, url):
+        fn = self._links.get(url.toString())
+        if fn is not None:
+            with gate():
+                fn()
+
+    # ---- entry points (the same as the Tk Inspector's) -------------------
+    def show(self, kind, key):
+        self.current = (kind, key)
+        fn = {"device": self._show_device, "website": self._show_website,
+              "remote": self._show_remote, "flow": self._show_flow,
+              "alert": self._show_alert}.get(kind)
+        try:
+            with gate():
+                ok = fn is not None and fn(key)
+            if not ok:
+                self._empty()
+        except Exception:                            # noqa: BLE001
+            mw.LOG.exception("Qt inspector %s", kind)
+            self._empty()
+
+    def refresh(self):
+        if self.current:
+            self.show(*self.current)
+
+
+def _borrow_inspector():
+    """The core Inspector's builders become QtInspector methods (they only
+    call the writer above, self.app and the model)."""
+    for name in ("_claim", "_chips", "_empty", "_show_device",
+                 "_show_website", "_show_remote", "_show_flow",
+                 "_show_alert"):
+        fn = getattr(mw.Inspector, name, None)
+        if fn is not None:
+            setattr(QtInspector, name, fn)
+
+
+# ---------------------------------------------------------------------------
+#  the window
+# ---------------------------------------------------------------------------
+class Window(QtWidgets.QMainWindow):
+
+    def __init__(self, ctl):
+        super().__init__()
+        self.ctl = ctl
+        self.config = ctl.config
+        self.setWindowTitle("MiniWireshark")
+        self.setObjectName("mw")
+        self.beginner_mode = bool(self.config.get(
+            "appearance.beginner_mode", False))
+        self.inspector_visible = True
+        self._history, self._hpos = [], -1
+        self.tabs = {}
+        self.theme = {}
+        self._build()
+        self.apply_style()
+        ctl.events.connect(self._on_events)
+        ctl.rows.connect(self._on_rows)
+        ctl.tick.connect(self._on_tick)
+        ctl.model_replaced.connect(self._on_model_replaced)
+        ctl.state_changed.connect(self.sync_state)
+        self._keys()
+        self.goto(self.config.get("appearance.last_tab", "") or "dash")
+
+    # ---- the core's app interface (the borrowed Inspector code calls it) --
+    @property
+    def model(self):
+        return self.ctl.model
+
+    @property
+    def all_rows(self):
+        return self.ctl.all_rows
+
+    def explain_on(self):
+        return bool(self.config.get("appearance.explain_inline", False))
+
+    def inspect(self, kind, key):
+        if not self.inspector_visible:
+            self.toggle_inspector(True)
+        self.inspector.show(kind, key)
+
+    def show_device(self, key):
+        self.inspect("device", key)
+
+    def jump_to_packet(self, no):
+        self.goto("packets", f"no:{no}")
+
+    def investigate(self, *_a):
+        pass
+
+    def shortcut_text(self, name):
+        seq = (self.config.get("shortcuts", {}) or {}).get(name) or \
+            mw.DEFAULT_SHORTCUTS.get(name, "")
+        return mw._pretty_seq(seq) if seq else ""
+
+    # ---- building --------------------------------------------------------
+    def _build(self):
+        central = QtWidgets.QWidget()
+        central.setObjectName("central")
+        self.setCentralWidget(central)
+        root = QtWidgets.QVBoxLayout(central)
+        root.setContentsMargins(0, 0, 0, 0)
+        root.setSpacing(0)
+        self.root_layout = root
+        root.addWidget(self._build_header())
+        self.header_strip = QtWidgets.QFrame()
+        self.header_strip.setObjectName("headerStrip")
+        self.header_strip.setFixedHeight(1)
+        root.addWidget(self.header_strip)
+        root.addWidget(self._build_state_line())
+        root.addWidget(self._build_capture_bar())
+        self.nav = NavBar(self)
+        self.nav.picked.connect(self.goto)
+        # the body: [side nav] [views | Inspector]
+        self.body = QtWidgets.QWidget()
+        self.body.setObjectName("body")
+        body = QtWidgets.QHBoxLayout(self.body)
+        body.setContentsMargins(12, 6, 12, 4)
+        body.setSpacing(8)
+        self.body_layout = body
+        self.stack = QtWidgets.QStackedWidget()
+        self.stack.setObjectName("views")
+        self.split = QtWidgets.QSplitter(Qt.Horizontal)
+        self.split.setObjectName("split")
+        self.split.addWidget(self.stack)
+        self.inspector = QtInspector(self)
+        self.split.addWidget(self.inspector)
+        self.split.setStretchFactor(0, 1)
+        self.split.setStretchFactor(1, 0)
+        self.split.setCollapsible(0, False)
+        self.inspector.setMinimumWidth(260)
+        body.addWidget(self.split, 1)
+        root.addWidget(self.nav)           # placed by _place_nav
+        root.addWidget(self.body, 1)
+        root.addWidget(self._build_status())
+        for name in mw.TAB_ORDER:
+            cls = TAB_CLASSES.get(name, None)
+            if cls is None:
+                cls = type(f"Pending_{name}", (PendingTab,), {"name": name})
+            try:
+                tab = cls(self)
+            except Exception:                        # noqa: BLE001
+                mw.LOG.exception("Qt view %s", name)
+                tab = type(f"Pending_{name}", (PendingTab,),
+                           {"name": name})(self)
+            self.tabs[name] = tab
+            self.stack.addWidget(tab)
+
+    def _build_header(self):
+        h = QtWidgets.QFrame()
+        h.setObjectName("header")
+        lay = QtWidgets.QHBoxLayout(h)
+        lay.setContentsMargins(16, 10, 16, 10)
+        lay.setSpacing(8)
+        self.mark = QtWidgets.QLabel()
+        self.mark.setObjectName("headerMark")
+        self.mark.hide()
+        self.hdr_title = QtWidgets.QLabel()
+        self.hdr_title.setObjectName("headerTitle")
+        self.hdr_subtitle = ElidedLabel()
+        self.hdr_subtitle.setObjectName("headerSubtitle")
+        lay.addWidget(self.mark)
+        lay.addWidget(self.hdr_title)
+        lay.addWidget(self.hdr_subtitle, 1)
+        self.search = QtWidgets.QLineEdit()
+        self.search.setObjectName("search")
+        self.search.setClearButtonEnabled(True)
+        self.search.setMinimumWidth(150)
+        self.search.setMaximumWidth(320)
+        self.search.setSizePolicy(QtWidgets.QSizePolicy.Expanding,
+                                  QtWidgets.QSizePolicy.Fixed)
+        self.search.setToolTip(T(
+            "Search devices, names, MACs, IPs, vendors, websites, Internet "
+            "hosts, countries, providers, alerts, timeline, settings and "
+            "help — or Ctrl+K for anything. Tokens: device: site: ip: "
+            "port: alert:"))
+        self.search.returnPressed.connect(self.run_search)
+        self.search_key = QtWidgets.QLabel()
+        self.search_key.setObjectName("keyHint")
+        lay.addWidget(self.search)
+        lay.addWidget(self.search_key)
+        self.view_group = QtWidgets.QButtonGroup(self)
+        seg = QtWidgets.QFrame()
+        seg.setObjectName("segmented")
+        sl = QtWidgets.QHBoxLayout(seg)
+        sl.setContentsMargins(0, 0, 0, 0)
+        sl.setSpacing(0)
+        self.btn_beginner = QtWidgets.QToolButton(text=T("Beginner"))
+        self.btn_advanced = QtWidgets.QToolButton(text=T("Advanced"))
+        for b in (self.btn_beginner, self.btn_advanced):
+            b.setCheckable(True)
+            b.setObjectName("segment")
+            b.setToolTip(T(
+                "Beginner shows the essentials. Advanced adds the "
+                "Connections, Internet hosts, Packets and Sources tabs, "
+                "technical columns and filter expressions. Same data either "
+                "way."))
+            self.view_group.addButton(b)
+            sl.addWidget(b)
+        (self.btn_beginner if self.beginner_mode else
+         self.btn_advanced).setChecked(True)
+        self.view_group.buttonClicked.connect(self._on_view_mode)
+        lay.addWidget(seg)
+        self.btn_help = QtWidgets.QPushButton(mw.tr("btn_help"))
+        self.btn_help.setObjectName("headerButton")
+        self.btn_help.clicked.connect(self.open_help)
+        self.btn_explain = QtWidgets.QToolButton(text="?")
+        self.btn_explain.setCheckable(True)
+        self.btn_explain.setObjectName("headerButton")
+        self.btn_explain.setChecked(self.explain_on())
+        self.btn_explain.setToolTip(T(
+            "Explain inline (F1): write out what marks, states and alerts "
+            "mean, right where they are"))
+        self.btn_explain.toggled.connect(self.set_explain)
+        self.btn_settings = QtWidgets.QPushButton()
+        self.btn_settings.setObjectName("headerButton")
+        self.btn_settings.clicked.connect(self.open_settings)
+        lay.addWidget(self.btn_help)
+        lay.addWidget(self.btn_explain)
+        lay.addWidget(self.btn_settings)
+        self.header = h
+        return h
+
+    def _build_state_line(self):
+        f = QtWidgets.QFrame()
+        f.setObjectName("stateLine")
+        lay = QtWidgets.QHBoxLayout(f)
+        lay.setContentsMargins(14, 8, 10, 8)
+        self.state_lead = QtWidgets.QLabel()
+        self.state_lead.setObjectName("stateLead")
+        self.state_text = QtWidgets.QLabel()
+        self.state_text.setObjectName("stateText")
+        self.state_text.setWordWrap(True)
+        self.state_btn = QtWidgets.QPushButton()
+        self.state_btn.setObjectName("stateButton")
+        self.state_btn.clicked.connect(self._state_action)
+        lay.addWidget(self.state_lead)
+        lay.addWidget(self.state_text, 1)
+        lay.addWidget(self.state_btn)
+        wrap = QtWidgets.QWidget()
+        wl = QtWidgets.QVBoxLayout(wrap)
+        wl.setContentsMargins(16, 8, 16, 2)
+        wl.addWidget(f)
+        self.state_line = f
+        return wrap
+
+    def _build_capture_bar(self):
+        bar = QtWidgets.QFrame()
+        bar.setObjectName("captureBar")
+        lay = QtWidgets.QHBoxLayout(bar)
+        lay.setContentsMargins(16, 6, 16, 6)
+        lay.setSpacing(6)
+        lay.addWidget(QtWidgets.QLabel(T("Network card:")))
+        self.iface_box = QtWidgets.QComboBox()
+        self.iface_box.setObjectName("ifaceBox")
+        self.iface_box.setMinimumWidth(180)
+        lay.addWidget(self.iface_box)
+        self.adapters_btn = QtWidgets.QToolButton(text="↻")
+        self.adapters_btn.setToolTip(T("Look for network cards again"))
+        lay.addWidget(self.adapters_btn)
+        lay.addSpacing(8)
+        lay.addWidget(QtWidgets.QLabel(T("Capture filter:")))
+        self.cap_filter = QtWidgets.QLineEdit()
+        self.cap_filter.setObjectName("capFilter")
+        self.cap_filter.setFixedWidth(120)
+        self.cap_filter.setToolTip(T(
+            "Optional (advanced): only CAPTURE packets matching a BPF "
+            "filter, e.g. “host 192.168.1.20”. Leave empty to see "
+            "everything. For viewing, use the display filters on the "
+            "Packets tab instead."))
+        lay.addWidget(self.cap_filter)
+        lay.addSpacing(8)
+        self.start_btn = QtWidgets.QPushButton(mw.tr("btn_start"))
+        self.start_btn.setObjectName("primary")
+        self.stop_btn = QtWidgets.QPushButton(mw.tr("btn_stop"))
+        self.stop_btn.setObjectName("stop")
+        self.start_btn.clicked.connect(self.start_capture)
+        self.stop_btn.clicked.connect(self.stop_capture)
+        lay.addWidget(self.start_btn)
+        lay.addWidget(self.stop_btn)
+        lay.addStretch(1)
+        self.export_btn = QtWidgets.QPushButton(T("Export ▾"))
+        self.session_btn = QtWidgets.QPushButton(T("Session ▾"))
+        self.export_menu = QtWidgets.QMenu(self)
+        self.session_menu = QtWidgets.QMenu(self)
+        self._fill_session_menu()
+        self.export_btn.setMenu(self.export_menu)
+        self.session_btn.setMenu(self.session_menu)
+        lay.addWidget(self.export_btn)
+        lay.addWidget(self.session_btn)
+        self.capture_bar = bar
+        return bar
+
+    def _fill_session_menu(self):
+        m = self.session_menu
+        m.clear()
+        demo = self.ctl.data_mode == "demo"
+        a = m.addAction(T("Exit demo") if demo else T("Demo Mode"))
+        a.triggered.connect(self.toggle_demo)
+
+    def _build_status(self):
+        s = QtWidgets.QFrame()
+        s.setObjectName("statusBar")
+        lay = QtWidgets.QHBoxLayout(s)
+        lay.setContentsMargins(10, 3, 10, 3)
+        lay.setSpacing(8)
+        self.folio = QtWidgets.QLabel()
+        self.folio.setObjectName("folio")
+        self.msg_btn = QtWidgets.QToolButton(text="✉")
+        self.msg_btn.setObjectName("statusButton")
+        self.msg_btn.setToolTip(T("The last 50 messages"))
+        self.status_text = QtWidgets.QLabel()
+        self.status_text.setObjectName("statusText")
+        self.status_text.setSizePolicy(QtWidgets.QSizePolicy.Ignored,
+                                       QtWidgets.QSizePolicy.Preferred)
+        self.job_text = QtWidgets.QLabel()
+        self.job_text.setObjectName("statusJob")
+        self.footer = QtWidgets.QLabel()
+        self.footer.setObjectName("statusFooter")
+        lay.addWidget(self.folio)
+        lay.addWidget(self.msg_btn)
+        lay.addWidget(self.status_text, 1)
+        lay.addWidget(self.job_text)
+        lay.addWidget(self.footer)
+        self.status = s
+        return s
+
+    # ---- keys (the Tk window's, no new one but Ctrl+,) -------------------
+    def _keys(self):
+        def sc(seq, fn):
+            a = QtGui.QShortcut(QtGui.QKeySequence(seq), self)
+            a.setContext(Qt.WindowShortcut)
+            a.activated.connect(fn)
+            return a
+        for i in range(len(mw.TAB_GROUPS)):
+            sc(f"Ctrl+{i + 1}", lambda gi=i: self.select_group(gi))
+        sc("Ctrl+Tab", lambda: self.cycle(1))
+        sc("Ctrl+Shift+Tab", lambda: self.cycle(-1))
+        sc("Ctrl+K", self.focus_search)
+        sc("Ctrl+,", self.open_settings)
+        sc("F1", lambda: self.btn_explain.toggle())
+        sc("F2", lambda: self.toggle_inspector(not self.inspector_visible))
+        sc("F6", lambda: self.cycle_region(1))
+        sc("Shift+F6", lambda: self.cycle_region(-1))
+        sc("Alt+Left", self.go_back)
+        sc("Alt+Right", self.go_forward)
+
+    def regions(self):
+        """F6 regions, in order: the search box, the views list, the view,
+        the Inspector, the status bar."""
+        tab = self.tabs.get(self.current_name())
+        out = [("search", self.search),
+               ("tabs", self.nav.selected_button())]
+        first = getattr(tab, "first_focus", lambda: None)() if tab else None
+        out.append(("table", first or tab))
+        if self.inspector_visible:
+            out.append(("inspector", self.inspector.view))
+        out.append(("status", self.msg_btn))
+        return [(n, w) for n, w in out if w is not None]
+
+    def region_of(self, w):
+        for name, top in (("search", self.header), ("tabs", self.nav),
+                          ("inspector", self.inspector),
+                          ("status", self.status), ("table", self.stack)):
+            p = w
+            while p is not None:
+                if p is top:
+                    return name
+                p = p.parentWidget()
+        return ""
+
+    def cycle_region(self, step):
+        regs = self.regions()
+        cur = self.region_of(QtWidgets.QApplication.focusWidget())
+        names = [n for n, _w in regs]
+        i = names.index(cur) if cur in names else -1
+        regs[(i + step) % len(regs)][1].setFocus(Qt.OtherFocusReason)
+
+    # ---- navigation ------------------------------------------------------
+    def tab_label(self, name):
+        cls = TAB_LABEL_KEYS.get(name)
+        return mw.tr(cls) if cls else name
+
+    def visible_names(self):
+        return [n for n in mw.TAB_ORDER
+                if not (self.beginner_mode and n in ADVANCED_TABS)]
+
+    def current_name(self):
+        w = self.stack.currentWidget()
+        return getattr(w, "name", "")
+
+    def goto(self, name, arg=None, record=True):
+        tab = self.tabs.get(name)
+        if tab is None:
+            return
+        if name not in self.visible_names():
+            self.set_beginner(False)
+        prev = self.current_name()
+        self.stack.setCurrentWidget(tab)
+        if record and name != prev:
+            del self._history[self._hpos + 1:]
+            self._history.append(name)
+            self._hpos = len(self._history) - 1
+        if arg is not None and hasattr(tab, "set_arg"):
+            tab.set_arg(arg)
+        self.config.set("appearance.last_tab", name)
+        with gate():
+            with contextlib.suppress(Exception):
+                tab.refresh()
+        self.nav.sync()
+        self._sync_folio()
+
+    def can_back(self):
+        return self._hpos > 0
+
+    def can_forward(self):
+        return 0 <= self._hpos < len(self._history) - 1
+
+    def go_back(self):
+        if self.can_back():
+            self._hpos -= 1
+            self.goto(self._history[self._hpos], record=False)
+
+    def go_forward(self):
+        if self.can_forward():
+            self._hpos += 1
+            self.goto(self._history[self._hpos], record=False)
+
+    def select_group(self, gi):
+        names = [n for n in mw.TAB_GROUPS[gi][1] if n in
+                 self.visible_names()]
+        if not names:
+            return
+        cur = self.current_name()
+        if cur in names:            # again: the next view of the group
+            names = names[names.index(cur) + 1:] + names[:names.index(cur)
+                                                         + 1]
+        self.goto(names[0])
+
+    def cycle(self, step):
+        order = self.visible_names()
+        cur = self.current_name()
+        i = order.index(cur) if cur in order else -1
+        self.goto(order[(i + step) % len(order)])
+
+    def _place_nav(self):
+        """The style's own form (MODERN_NAV); a bar that does not fit in
+        one row becomes the column at the left (no name is ever cut)."""
+        kind, mark = mw.MODERN_NAV.get(self.style_name(), ("side", ""))
+        if not self.modern_on():
+            kind, mark = "side", ""
+        names = self.visible_names()
+        self.nav.set_form(kind, mark, names)
+        room = self.width() - 8
+        if kind != "side" and self.nav.need_width() > room:
+            self.nav.set_form(kind, mark, names, captions=False)
+            if self.nav.need_width() > room:
+                # design §4: two rows, never a "More" menu, never a cut name
+                self.nav.set_form(kind, mark, names, rows=2)
+        self.root_layout.removeWidget(self.nav)
+        self.body_layout.removeWidget(self.nav)
+        if kind == "side":
+            self.body_layout.insertWidget(0, self.nav)
+        elif kind == "tmux":            # above the status bar
+            self.root_layout.insertWidget(
+                self.root_layout.indexOf(self.status), self.nav)
+        else:
+            self.root_layout.insertWidget(
+                self.root_layout.indexOf(self.body), self.nav)
+        self.nav_kind_now = kind
+        self.nav.setSizePolicy(
+            QtWidgets.QSizePolicy.Preferred if kind == "side" else
+            QtWidgets.QSizePolicy.Ignored, QtWidgets.QSizePolicy.Preferred)
+        self.nav.setProperty("navKind", kind)
+        self._repolish(self.nav)
+
+    INSPECTOR_W = 320            # docked width (design decision §6)
+
+    def _size_inspector(self):
+        total = sum(self.split.sizes()) or self.split.width()
+        if total > 0 and self.inspector_visible:
+            w = self.INSPECTOR_W if self.width() >= 1280 else 280
+            self.split.setSizes([max(200, total - w), w])
+
+    def resizeEvent(self, ev):
+        super().resizeEvent(ev)
+        QtCore.QTimer.singleShot(0, self._size_inspector)
+        want = mw.MODERN_NAV.get(self.style_name(), ("side", ""))[0]
+        if want != "side" and getattr(self, "_placed_w", 0) != self.width():
+            self._placed_w = self.width()
+            QtCore.QTimer.singleShot(0, self._place_nav)
+
+    # ---- the view mode, explain, Inspector -------------------------------
+    def _on_view_mode(self, btn):
+        self.set_beginner(btn is self.btn_beginner)
+
+    def set_beginner(self, on):
+        self.beginner_mode = bool(on)
+        self.config.set("appearance.beginner_mode", self.beginner_mode)
+        (self.btn_beginner if on else self.btn_advanced).setChecked(True)
+        if self.current_name() not in self.visible_names():
+            self.goto("dash")
+        self._place_nav()
+
+    def set_explain(self, on):
+        self.config.set("appearance.explain_inline", bool(on))
+        self.inspector.refresh()
+
+    def toggle_inspector(self, show):
+        self.inspector_visible = bool(show)
+        self.inspector.setVisible(self.inspector_visible)
+
+    def focus_search(self):
+        self.search.setFocus(Qt.ShortcutFocusReason)
+        self.search.selectAll()
+
+    @gated
+    def run_search(self):
+        q = self.search.text().strip()
+        if not q:
+            return
+        m = self.model
+        ql = q.lower()
+        for dev in m.registry.visible_devices():
+            if ql in (dev.display_name() or "").lower() or \
+                    ql in (dev.ip or "") or ql in (dev.mac or "").lower():
+                self.goto("devices")
+                self.inspect("device", dev.key)
+                return
+        for dom in m.websites:
+            if ql in dom:
+                self.goto("websites")
+                self.inspect("website", dom)
+                return
+        self.status_text.setText(T("Nothing found for") + f" “{q}”")
+
+    def open_help(self):
+        self.goto("help")
+
+    def open_settings(self):
+        self.status_text.setText(T(
+            "Settings open in the Legacy window for now (Settings → "
+            "Appearance → Mode: Legacy)."))
+
+    # ---- capture ---------------------------------------------------------
+    def start_capture(self):
+        self.status_text.setText(T(
+            "Live capture in the new window is coming next; Demo Mode "
+            "works now (Session ▾)."))
+
+    def stop_capture(self):
+        if self.ctl.data_mode == "demo":
+            self.ctl.stop_demo()
+
+    def toggle_demo(self):
+        if self.ctl.data_mode == "demo":
+            self.ctl.stop_demo()
+            self.status_text.setText(T(
+                "Demo Mode ended — all demo data was discarded."))
+        else:
+            self.ctl.start_demo()
+            self.status_text.setText(T(
+                "Demo Mode — showing made-up traffic. Nothing is being "
+                "captured."))
+            self.goto("dash")
+
+    # ---- the state line, the folio --------------------------------------
+    def sync_state(self):
+        mode = self.ctl.data_mode
+        data = mw.DATA_MODE_TEXT.get(mode)
+        if mw.LEDGER.killed:
+            lead, rest, btn = (T("Kill switch on."), T(
+                "MiniWireshark sends nothing: no discovery probes, health "
+                "checks, name lookups, downloads or update checks. Watching "
+                "continues."), T("Turn the kill switch off"))
+        elif data:
+            text = mw.calm_caps(T(data)) if hasattr(mw, "calm_caps") \
+                else T(data)
+            lead, _s, rest = text.partition(". ")
+            lead += "."
+            btn = T("Exit demo") if mode == "demo" else ""
+        elif mode == "idle":
+            lead, rest, btn = (T("Not watching."), T(
+                "Click “Start watching” to watch your network, or try Demo "
+                "Mode from the Session menu."), "")
+        else:
+            lead, rest, btn = T("Watching."), "", ""
+        self.state_lead.setText(lead)
+        self.state_text.setText(rest)
+        self.state_btn.setText(btn)
+        self.state_btn.setVisible(bool(btn))
+        self.state_line.setProperty("mode", mode)
+        self._repolish(self.state_line)
+        demo = mode == "demo"
+        self.start_btn.setEnabled(not demo and mode != "live")
+        self.stop_btn.setEnabled(demo or mode == "live")
+        self._fill_session_menu()
+
+    def _state_action(self):
+        if mw.LEDGER.killed:
+            mw.LEDGER.killed = False
+            self.config.set("privacy.kill_switch", False)
+        elif self.ctl.data_mode == "demo":
+            self.toggle_demo()
+        self.sync_state()
+
+    def _sync_folio(self):
+        name = self.current_name()
+        look = self.style_name()
+        label = self.tab_label(name)
+        parts = label.split(" ", 1)
+        if len(parts) == 2 and not any(c.isalnum() for c in parts[0]):
+            label = parts[1]
+        n = mw.TAB_ORDER.index(name) + 1 if name in mw.TAB_ORDER else 0
+        total = len(self.visible_names())
+        self.folio.setText({
+            "Root": f"[mw] {label.lower()}  {time.strftime('%H:%M')}",
+            "Phosphor": f"{label.upper()} ▮  {time.strftime('%H:%M')}",
+            "Blueprint": f"SHEET {n} OF {total} · REV A",
+            "Atlas": f"Plate {n} of {total}",
+            "Scope": f"CH{n}  {time.strftime('%H:%M')}",
+            "Fiber": f"port {n:03d}",
+            "Studio": f"CH {n:02d}",
+            "Swiss": f"{n:02d} / {total}",
+            "Signal / Voltage": f"{label.upper()} ▸ {n:04d}",
+        }.get(look, ""))
+        self.folio.setVisible(bool(self.folio.text()))
+
+    # ---- model news ------------------------------------------------------
+    def _on_events(self, kind, events):
+        for tab in self.tabs.values():
+            try:
+                tab.on_events(kind, events)
+            except Exception:                        # noqa: BLE001
+                mw.LOG.exception("Qt view %s events", tab.name)
+        if kind == "alerts":
+            self._badges()
+
+    def _on_rows(self, rows):
+        for tab in self.tabs.values():
+            try:
+                tab.on_rows(rows)
+            except Exception:                        # noqa: BLE001
+                mw.LOG.exception("Qt view %s rows", tab.name)
+
+    def _on_tick(self):
+        tab = self.tabs.get(self.current_name())
+        with gate():
+            if tab is not None:
+                try:
+                    tab.refresh()
+                except Exception:                    # noqa: BLE001
+                    mw.LOG.exception("Qt view %s refresh", tab.name)
+            if self.ctl.data_mode in ("idle",) and \
+                    self.status_text.text() == "":
+                self.status_text.setText(T(
+                    "Getting ready — pick a network card and click Start "
+                    "watching."))
+        self._badges()
+        if int(time.time()) % 20 == 0:
+            self._sync_folio()
+
+    @gated
+    def _badges(self):
+        m = self.model
+        b = {}
+        n = sum(1 for a in m.alerts.alerts.values()
+                if a.severity in ("WARNING", "DANGER") and not a.acknowledged)
+        if n:
+            b["alerts"] = str(n)
+        if b != self.nav.badges:
+            self.nav.badges = b
+            self.nav.sync()
+
+    def _on_model_replaced(self):
+        for tab in self.tabs.values():
+            with contextlib.suppress(Exception):
+                tab.reset()
+        self.inspector.current = None
+        self.inspector._empty()
+        self.sync_state()
+
+    # ---- looks -----------------------------------------------------------
+    def modern_on(self):
+        return bool(mw.MODERN_STATE.get("on")) and not bool(
+            self.config.get("appearance.high_contrast", False))
+
+    def style_name(self):
+        return mw.MODERN_STATE.get("style", "Sleek") if self.modern_on() \
+            else ""
+
+    def tok(self, key):
+        return self.theme.get(key) or self.theme.get("text_fg", "#222222")
+
+    @staticmethod
+    def _repolish(w):
+        st = w.style()
+        st.unpolish(w)
+        st.polish(w)
+
+    def apply_style(self):
+        """The palette, the header texts, the navigation's form; then the
+        style engine (mw_qt_style.apply), when it is installed, draws the
+        style's own look over the shell's plain one."""
+        name = mw.resolve_theme(self.config.get("appearance.theme",
+                                                "System"))
+        hc = bool(self.config.get("appearance.high_contrast", False))
+        pal = mw.palette_name(name, hc)
+        self.theme = dict(mw.THEMES[pal])
+        look = self.style_name()
+        self.hdr_title.setText(
+            "root@miniwireshark:~#" if look == "Root"
+            else str(mw.tr("app_title")).upper() if look == "Phosphor"
+            else mw.tr("app_title"))
+        sub = T(mw.tr("app_subtitle"))
+        self.hdr_subtitle.setText(sub.lower() if look == "Root" else
+                                  "// " + sub if look == "Phosphor" else sub)
+        self.search.setPlaceholderText("🔍  " + T(
+            "Search devices, sites, alerts"))
+        self.search_key.setText(self.shortcut_text("palette") or "Ctrl+K")
+        sk = self.shortcut_text("settings") or "Ctrl+,"
+        self.btn_settings.setText(T(mw.tr("btn_settings")) + f"   {sk}")
+        self.setProperty("mwStyle", look or "Legacy")
+        apply_palette(QtWidgets.QApplication.instance(),
+                      shell_tokens(self.theme, look))
+        self.setStyleSheet(base_qss(self.theme, look))
+        style_mod = load_style_engine()
+        if style_mod is not None:
+            try:
+                style_mod.apply(self, look, pal)
+            except Exception:                        # noqa: BLE001
+                mw.LOG.exception("Qt style engine")
+        self._place_nav()
+        self.sync_state()
+        self._sync_folio()
+
+
+TAB_LABEL_KEYS = {}
+ADVANCED_TABS = set()
+
+
+def _scan_core_tabs():
+    """Each view's label key and Beginner rule, from the core's Tk tab
+    classes (one source of truth for the names in every language)."""
+    for obj in vars(mw).values():
+        if isinstance(obj, type) and issubclass(obj, mw.BaseTab) and \
+                getattr(obj, "name", "") in mw.TAB_ORDER:
+            TAB_LABEL_KEYS[obj.name] = getattr(obj, "label_key", "")
+            if getattr(obj, "advanced", False):
+                ADVANCED_TABS.add(obj.name)
+
+
+def shell_tokens(t, look):
+    """The few colours the shell needs, from a THEMES entry (Modern
+    palettes have nav_* tokens; Legacy ones have the classic set)."""
+    g = t.get
+    mix = mw._hex_mix
+    bg = g("window_bg", "#ffffff")
+    fg = g("text_fg", "#222222")
+    dark = mw._hex_lum(bg) < 0.4
+    accent = g("accent", "#2b6cb0")
+    card = g("card_bg", bg)
+    field = g("text_bg", card)
+    border = g("border", mix(bg, fg, 0.2))
+    sel = mw.nav_color(t, "nav_sel") if look else accent
+    sel_fg = mw.nav_color(t, "nav_sel_fg") if look else "#ffffff"
+    acc_fg = "#000000" if mw._hex_lum(accent) > 0.45 else "#ffffff"
+    return {
+        "bg": bg, "fg": fg, "dark": dark, "muted": g("muted_fg", "#666666"),
+        "border": border, "card": card, "field": field, "accent": accent,
+        "accent_fg": acc_fg, "focus": g("focus", accent),
+        "sel": sel, "sel_fg": sel_fg,
+        "button": mix(card, fg, 0.06), "button_hover": mix(card, fg, 0.12),
+        "stripe": mix(card, fg, 0.035), "nav_bg": g("nav_bg", bg),
+        "nav_fg": g("nav_fg", fg), "status": g("side_bg", card),
+        "quiet": g("mode_quiet_bg", card), "disabled": mix(fg, bg, 0.55),
+        "tip_bg": g("tooltip_bg", card), "tip_fg": g("tooltip_fg", fg),
+        "danger": g("danger_fg", "#a01a08"),
+    }
+
+
+def apply_palette(app, k):
+    """The Qt palette from the tokens: what Fusion draws native parts
+    (scroll bars, combo arrows, check marks) with."""
+    pal = QtGui.QPalette()
+    C = QtGui.QColor
+    R = QtGui.QPalette
+    for role, key in ((R.Window, "bg"), (R.WindowText, "fg"),
+                      (R.Base, "field"), (R.AlternateBase, "stripe"),
+                      (R.Text, "fg"), (R.Button, "button"),
+                      (R.ButtonText, "fg"), (R.Highlight, "sel"),
+                      (R.HighlightedText, "sel_fg"), (R.ToolTipBase, "tip_bg"),
+                      (R.ToolTipText, "tip_fg"), (R.Link, "accent"),
+                      (R.PlaceholderText, "muted"), (R.Mid, "border"),
+                      (R.Dark, "border"), (R.Light, "card")):
+        pal.setColor(role, C(k[key]))
+    for role in (R.WindowText, R.Text, R.ButtonText):
+        pal.setColor(R.Disabled, role, C(k["disabled"]))
+    app.setPalette(pal)
+
+
+def base_qss(t, look):
+    """The shell drawn plainly from the palette tokens (what the style
+    engine starts from). Selectors use object names (see CONTRACT.md)."""
+    k = shell_tokens(t, look)
+    mono = look in ("Root", "Phosphor")
+    font = "font-family:'Cascadia Mono','Consolas','DejaVu Sans Mono'," \
+        "monospace;" if mono else ""
+    radius = "0px" if look in ("Root", "Phosphor", "Blueprint", "Swiss") \
+        else "4px"
+    return f"""
+    QWidget {{ color:{k['fg']}; {font} }}
+    QMainWindow#mw, QWidget#central, QWidget#body, QStackedWidget#views,
+    QStackedWidget#views > QWidget {{ background:{k['bg']}; }}
+    QToolTip {{ background:{k['tip_bg']}; color:{k['tip_fg']};
+                border:1px solid {k['border']}; padding:4px; }}
+    QFrame#header {{ background:{k['bg']}; border-bottom:1px solid
+                     {k['border']}; }}
+    QLabel#headerTitle {{ font-size:16pt; font-weight:700; }}
+    QLabel#headerSubtitle, QLabel#muted, QLabel#intro,
+    QLabel#statusFooter, QLabel#statusJob {{ color:{k['muted']}; }}
+    QLabel#keyHint {{ color:{k['muted']}; border:1px solid {k['border']};
+                      border-radius:{radius}; padding:1px 5px;
+                      font-size:8pt; }}
+    QFrame#stateLine {{ background:{k['quiet']}; border:1px solid
+                        {k['border']}; border-radius:{radius}; }}
+    QLabel#stateLead {{ font-weight:700; }}
+    QFrame#captureBar {{ background:{k['bg']}; }}
+    QPushButton, QToolButton {{ background:{k['button']}; border:1px solid
+        {k['border']}; border-radius:{radius}; padding:3px 10px; }}
+    QPushButton:hover, QToolButton:hover {{ background:{k['button_hover']}; }}
+    QPushButton:checked, QToolButton:checked {{ background:{k['sel']};
+        color:{k['sel_fg']}; border-color:{k['sel']}; }}
+    QPushButton:disabled, QToolButton:disabled {{ color:{k['disabled']}; }}
+    QPushButton:focus, QToolButton:focus, QLineEdit:focus, QComboBox:focus,
+    QCheckBox:focus {{ border:2px solid {k['focus']}; }}
+    QPushButton::menu-indicator {{ subcontrol-position:right center;
+        right:4px; }}
+    QPushButton#primary {{ background:{k['accent']}; color:{k['accent_fg']};
+        border-color:{k['accent']}; font-weight:700; padding:4px 16px; }}
+    QLineEdit, QComboBox {{ background:{k['field']}; border:1px solid
+        {k['border']}; border-radius:{radius}; padding:2px 6px;
+        selection-background-color:{k['sel']};
+        selection-color:{k['sel_fg']}; }}
+    QComboBox QAbstractItemView {{ background:{k['card']};
+        border:1px solid {k['border']}; selection-background-color:
+        {k['sel']}; selection-color:{k['sel_fg']}; }}
+    QCheckBox::indicator {{ width:13px; height:13px; border:1px solid
+        {k['muted']}; background:{k['field']}; border-radius:2px; }}
+    QCheckBox::indicator:checked {{ background:{k['accent']};
+        border-color:{k['accent']}; }}
+    QMenu {{ background:{k['card']}; border:1px solid {k['border']}; }}
+    QMenu::item:selected {{ background:{k['sel']}; color:{k['sel_fg']}; }}
+    QFrame#nav {{ background:{k['nav_bg']}; }}
+    QLabel#navCaption {{ color:{k['muted']}; font-size:8pt;
+                         padding:6px 6px 1px 6px; }}
+    QToolButton#navItem {{ background:transparent; color:{k['nav_fg']};
+        padding:4px 9px; border:0; text-align:left; }}
+    QToolButton#navItem:hover {{ background:{k['button_hover']}; }}
+    QToolButton#navItem:checked {{ background:{k['sel']};
+        color:{k['sel_fg']}; font-weight:700; }}
+    QToolButton#navItem:focus {{ border:2px solid {k['focus']}; }}
+    QToolButton#navGroup {{ background:transparent; color:{k['muted']};
+        border:0; padding:3px 10px; font-weight:600; }}
+    QToolButton#navGroup:checked {{ color:{k['fg']}; border-bottom:2px solid
+        {k['sel']}; }}
+    QToolButton#navArrow {{ padding:2px 6px; }}
+    QFrame#inspector {{ background:{k['card']}; border-left:1px solid
+                        {k['border']}; }}
+    QLabel#inspectorTitle {{ font-size:12pt; font-weight:700; }}
+    QLabel#inspectorLegend {{ color:{k['muted']}; font-size:8pt;
+                              padding:4px 10px; }}
+    QTextBrowser#inspectorText {{ background:{k['card']}; border:0;
+                                  padding:0 8px; }}
+    QFrame#statusBar {{ background:{k['status']}; border-top:1px solid
+                        {k['border']}; }}
+    QLabel#pageTitle {{ font-size:14pt; font-weight:700; }}
+    QTableView, QTreeView, QListView, QTextBrowser {{ background:{k['card']};
+        alternate-background-color:{k['stripe']}; border:1px solid
+        {k['border']}; gridline-color:{k['border']};
+        selection-background-color:{k['sel']};
+        selection-color:{k['sel_fg']}; }}
+    QHeaderView::section {{ background:{k['card']}; color:{k['muted']};
+        border:0; border-bottom:1px solid {k['border']}; padding:4px; }}
+    QSplitter::handle {{ background:{k['bg']}; }}
+    QScrollBar {{ background:{k['bg']}; }}
+    """
+
+
+_STYLE_ENGINE = [False, None]
+
+
+def load_style_engine():
+    """mw_qt_style.py beside this file (the themes thread's), or None."""
+    if _STYLE_ENGINE[0]:
+        return _STYLE_ENGINE[1]
+    _STYLE_ENGINE[0] = True
+    path = os.path.join(QT_DIR, "mw_qt_style.py")
+    if os.path.isfile(path):
+        try:
+            spec = importlib.util.spec_from_file_location("mw_qt_style", path)
+            mod = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(mod)
+            if hasattr(mod, "bind"):
+                mod.bind(sys.modules[__name__], mw)
+            _STYLE_ENGINE[1] = mod
+        except Exception:                            # noqa: BLE001
+            mw.LOG.exception("Qt style engine failed to load")
+    return _STYLE_ENGINE[1]
+
+
+def load_views():
+    """Every mw_qt_tabs_*.py beside this file registers its views."""
+    for fn in sorted(os.listdir(QT_DIR)):
+        if fn.startswith("mw_qt_tabs_") and fn.endswith(".py"):
+            name = fn[:-3]
+            try:
+                spec = importlib.util.spec_from_file_location(
+                    name, os.path.join(QT_DIR, fn))
+                mod = importlib.util.module_from_spec(spec)
+                sys.modules[name] = mod
+                spec.loader.exec_module(mod)
+            except Exception:                        # noqa: BLE001
+                mw.LOG.exception("Qt views %s failed to load", fn)
+
+
+# ---------------------------------------------------------------------------
+#  entry point
+# ---------------------------------------------------------------------------
+def run(core, config, identity=None, action=None, argv=None,
+        on_shown=None):
+    """Start the Qt window. -> exit code. Raises before the window shows
+    when Qt can't start (the caller then opens the Tk window)."""
+    global mw
+    mw = core
+    sys.modules.setdefault("mw_qt_app", sys.modules[__name__])
+    _scan_core_tabs()
+    _borrow_inspector()
+    mode = config.get("appearance.mode", "Legacy")
+    style = config.get("appearance.modern_style", "Sleek")
+    if mode == "Modern" and not mw.MODERN_LINES:
+        # the style palettes ship beside this add-on (the same checked
+        # file the Tk window downloads); the fingerprint is still checked
+        mw.load_modern_pack(os.path.join(os.path.dirname(QT_DIR), "themes",
+                                         "modern-pack.json"))
+    mw.set_modern(mode, style)
+    app = QtWidgets.QApplication.instance() or \
+        QtWidgets.QApplication(argv or sys.argv[:1])
+    app.setApplicationName("MiniWireshark")
+    app.setStyle("Fusion")          # draws from the palette on every OS
+    load_views()
+    ctl = Controller(config, identity)
+    win = Window(ctl)
+    win.resize(*_initial_size(app))
+    ctl.start()
+    if action == "demo" or os.environ.get("MW_QT_DEMO"):
+        QtCore.QTimer.singleShot(0, win.toggle_demo)
+    win.show()
+    if on_shown is not None:
+        QtCore.QTimer.singleShot(0, on_shown)     # the first frame is up
+    code = app.exec()
+    ctl.shutdown()
+    with contextlib.suppress(Exception):
+        config.save()
+    return code
+
+
+def _initial_size(app):
+    scr = app.primaryScreen().availableGeometry()
+    return min(1440, scr.width()), min(900, scr.height())

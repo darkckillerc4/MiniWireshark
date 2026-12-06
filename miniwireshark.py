@@ -4841,6 +4841,192 @@ def open_main_window(root, loader, cfg, ident, action, welcomed=False):
     return app
 
 
+# ---- V6: the Qt window (Modern) ------------------------------------------
+# Modern is drawn with Qt (PySide6) by the add-on in the qt folder (beside
+# this file in the repository, or downloaded into the data folder). The Tk
+# window stays: it is Legacy, and the fallback whenever Qt is missing,
+# turned off or fails before its window shows.
+QT_ADDON_MODULE = "mw_qt_app"
+
+
+def qt_addon_dir(script=None, data=None):
+    """The Qt add-on's folder ('' when it is not here)."""
+    here = os.path.dirname(os.path.abspath(script or __file__))
+    for d in (os.path.join(here, "qt"),
+              os.path.join(data or PATHS.data or "", "addons", "qt")):
+        if os.path.isfile(os.path.join(d, QT_ADDON_MODULE + ".py")):
+            return d
+    return ""
+
+
+def qt_window_wanted(cfg, environ=None, addon=None, have_qt=None):
+    """-> (folder, reason): the add-on folder when this start opens the Qt
+    window ('' and why not otherwise)."""
+    env = os.environ if environ is None else environ
+    engine = cfg.get("appearance.toolkit", "Automatic")
+    if env.get("MW_NO_QT"):
+        return "", "turned off (MW_NO_QT)"
+    if SAFE_MODE:
+        return "", "Safe Mode uses the classic window"
+    if engine == "Tk":
+        return "", "Window engine: Tk"
+    if engine == "Automatic" and cfg.get("appearance.mode",
+                                         "Legacy") != "Modern":
+        return "", "Legacy uses the classic window"
+    folder = qt_addon_dir() if addon is None else addon
+    if not folder:
+        return "", "the Qt add-on is not installed"
+    if have_qt is None:
+        try:
+            have_qt = importlib.util.find_spec("PySide6") is not None
+        except (ImportError, ValueError):
+            have_qt = False
+    if not have_qt:
+        return "", "PySide6 is not installed"
+    return folder, ""
+
+
+# Qt itself: PySide6-Essentials and shiboken6, one exact version, from
+# pypi.org, each file checked against the SHA-256 below before it is used
+# (abi3 wheels: one file serves Python 3.10 and newer). Downloaded only
+# when you agree, into MiniWireshark's own packages folder.
+QT_VERSION = "6.12.1"
+QT_WHEELS = {
+    "win_amd64": (
+        ("pyside6_essentials-6.12.1-cp310-abi3-win_amd64.whl",
+         "b5b31abbf2d5c64e8b756d81b198744ef62b0a3c47f0e33ca87523fdd369a9ea",
+         81906382),
+        ("shiboken6-6.12.1-cp310-abi3-win_amd64.whl",
+         "2f1946526681a6b18c5cb9bc3dd40c30d1eb1e074d5ae092ab05ecdd9b50b8ff",
+         1284082)),
+    "win_arm64": (
+        ("pyside6_essentials-6.12.1-cp310-abi3-win_arm64.whl",
+         "5a7896a4778b44305181a25770edd324d6177ca89a984ec8d2327285b8e2cbcd",
+         61959001),
+        ("shiboken6-6.12.1-cp310-abi3-win_arm64.whl",
+         "91d3cc78364fb9c0c493d1d1bf5ea7815d74ddeac7241f714538006c9ff911d0",
+         1857319)),
+    "linux_x86_64": (
+        ("pyside6_essentials-6.12.1-cp310-abi3-manylinux_2_34_x86_64.whl",
+         "a00502f8690532b30eb5a40fc2b9268cb43448c668030812f29b542c09f5cec2",
+         84588205),
+        ("shiboken6-6.12.1-cp310-abi3-manylinux_2_34_x86_64.whl",
+         "d03e14ac31e1c14929ac3962120000165a14d87ffef518c6b06457786c1b6f03",
+         296599)),
+    "linux_aarch64": (
+        ("pyside6_essentials-6.12.1-cp310-abi3-manylinux_2_39_aarch64.whl",
+         "4974e608791e40f5280a5f6f001151705be0a3f5624c789b953a54ca56939b55",
+         83999011),
+        ("shiboken6-6.12.1-cp310-abi3-manylinux_2_39_aarch64.whl",
+         "dfaa78c84515c0ca6c960092e0482e92792073020afaa986e6ac5d4e35fb4cab",
+         293860)),
+    "macos": (
+        ("pyside6_essentials-6.12.1-cp310-abi3-macosx_14_0_universal2.whl",
+         "57145211a3d42fef0e03053e2e95558e9f46e719a7144533b04d50820666c66c",
+         116204328),
+        ("shiboken6-6.12.1-cp310-abi3-macosx_14_0_universal2.whl",
+         "65674daaf4722d392c7d01859bf26a38e878a7a7d9d49ae2a8eba49ff70df084",
+         498476)),
+}
+
+
+def qt_wheel_key(plat=None, machine=None, version=None):
+    """Which QT_WHEELS entry fits this Python ('' when none does)."""
+    plat = plat or sys.platform
+    machine = (machine or platform.machine() or "").lower()
+    if tuple(version or sys.version_info[:2]) < (3, 10):
+        return ""
+    arm = machine in ("arm64", "aarch64")
+    if plat.startswith("win"):
+        return "win_arm64" if arm else "win_amd64"
+    if plat.startswith("linux"):
+        return "linux_aarch64" if arm else "linux_x86_64"
+    if plat == "darwin":
+        return "macos"
+    return ""
+
+
+def qt_download_mb(key=None):
+    key = qt_wheel_key() if key is None else key
+    return round(sum(w[2] for w in QT_WHEELS.get(key, ())) / 1e6)
+
+
+def install_qt(progress=None, cancel=lambda: False, packages=None):
+    """Download and install Qt for the Modern window (pinned, hashed, behind
+    the outbound gate: recorded, stopped by the kill switch). Also the
+    Modern pack when it is missing. -> the installed version. Raises
+    RuntimeError_ / OutboundBlocked."""
+    if FROZEN:
+        raise RuntimeError_("other", "the single-file program can't add Qt; "
+                                     "use the Python version")
+    key = qt_wheel_key()
+    if not key:
+        raise RuntimeError_("other", "Qt needs Python 3.10 or newer on "
+                                     "Windows, Linux or macOS")
+    pk = packages or PRIVATE_PACKAGES
+    for i, (filename, sha, size) in enumerate(QT_WHEELS[key]):
+        dest = os.path.join(pk.cache, filename)
+        url = pypi_file_url(filename)
+        if progress:
+            progress("Download", 0.0, f"{filename} ({size / 1e6:.0f} MB)",
+                     {"step": i})
+        fetch_to_file(url, dest, sha, "packages", progress, cancel,
+                      size_hint=size, max_bytes=size + (1 << 20),
+                      timeout=120)
+        pk.install_wheel_file(dest, source=url, sha=sha)
+    pk.activate()
+    importlib.invalidate_caches()
+    if not MODERN_LINES and not load_modern_pack():
+        install_modern_pack(progress, cancel)
+    return QT_VERSION
+
+
+def qt_offer_wanted(cfg, environ=None, addon=None, have_qt=None):
+    """Modern was picked, Qt would be used, but Qt itself is missing:
+    the window offers the download (once: No sets the engine to Tk)."""
+    folder, why = qt_window_wanted(cfg, environ, addon, have_qt)
+    return not folder and why == "PySide6 is not installed" and \
+        bool(qt_wheel_key()) and not FROZEN
+
+
+def run_qt_window(root, loader, cfg, ident, action, folder):
+    """Open the Qt window. -> True when it ran (the app is closed now),
+    False when it could not start (the caller opens the Tk window; the
+    loading screen is still up)."""
+    shown = []
+
+    def on_shown():
+        shown.append(time.perf_counter())
+        with contextlib.suppress(tk.TclError):
+            loader.destroy()
+        with contextlib.suppress(tk.TclError):
+            root.withdraw()
+
+    t0 = time.perf_counter()
+    try:
+        if folder not in sys.path:
+            sys.path.insert(0, folder)
+        mod = importlib.import_module(QT_ADDON_MODULE)
+        mod.run(sys.modules[__name__], cfg, ident[:3], action,
+                on_shown=on_shown)
+    except Exception as e:                           # noqa: BLE001
+        if shown:
+            raise                     # it ran: a real error, not a start
+        LOG.exception("Qt window did not start; opening the classic one")
+        boot_step("Qt window", False, error=e)
+        HANDOFF_NOTE[0] = ("The new Modern window could not start "
+                           f"({type(e).__name__}); the classic window "
+                           "opened instead. Details are in the log.")
+        return False
+    if not shown:
+        return False
+    LAUNCH_TIMES["window_built"] = shown[0] - t0
+    boot_step("Qt window", True, f"{shown[0] - t0:.2f} s to show")
+    with contextlib.suppress(tk.TclError):
+        root.destroy()
+    return True
+
+
 _CRED_RES = (
     # a request line's query string (GET /login?user=a&password=b HTTP/1.1)
     (re.compile(r"\b([A-Z]{3,7} [^\s?]*)\?\S*( (?:HTTP|RTSP)/\d\.\d)"),
@@ -28412,7 +28598,8 @@ def _default_config():
                        "inspector": None, "tables": {}, "window": "",
                        "explain_inline": False, "folds": {},
                        "panes": {}, "reduce_motion": False,
-                       "last_tab": "", "ux": "Old"},
+                       "last_tab": "", "ux": "Old",
+                       "toolkit": "Automatic"},
         "capture": {"max_stored_events": 5000, "promiscuous": True,
                     "auto_select_interface": True,
                     "preferred_interface": "", "follow_newest": True,
@@ -39190,6 +39377,16 @@ SETTINGS_PAGES = [
               "choices": list(MODERN_STYLES), "label": "Modern style",
               "help": "Used when Mode is Modern. Every style has its own "
                       "light and dark design."},
+             {"key": "appearance.toolkit", "type": "choice",
+              "choices": ["Automatic", "Qt", "Tk"],
+              "label": "Window engine",
+              "help": "V6: Modern draws its window with Qt, which gives "
+                      "smooth charts and sharp text. Automatic uses Qt for "
+                      "Modern when it is installed and the classic window "
+                      "otherwise. Qt uses it for Legacy too. Tk always uses "
+                      "the classic window. Whenever Qt is missing or fails "
+                      "to start, the classic window opens instead. Takes "
+                      "effect at the next start."},
          ]},
          {"title": "Layout", "controls": [
              {"key": "appearance.ux", "type": "choice",
@@ -64889,6 +65086,58 @@ proc ::mw_retheme {w map fgnew deffg} {
         threading.Thread(target=work, name="modern-pack",
                          daemon=True).start()
 
+    def offer_qt(self):
+        """V6: Modern was picked; its own window needs Qt. Ask, then
+        download it in the background. No keeps Modern in this window
+        (Window engine: Tk); the window can be changed in Settings."""
+        if getattr(self, "_qt_busy", False) or \
+                not qt_offer_wanted(self.config):
+            return
+        cfg = self.config
+        ok = messagebox.askyesno(
+            translate_text("Modern window"),
+            translate_text("Modern looks its best in its own window, drawn "
+                           "with Qt: smooth charts and sharp text.") +
+            "\n\n" + translate_text(
+                "That needs Qt (PySide6 {v}, about {mb} MB, LGPL licence) "
+                "from pypi.org, the official Python package site. Each "
+                "file is checked against a fingerprint built into "
+                "MiniWireshark before it is used, and it goes into "
+                "MiniWireshark's own folder, not into your Python.").format(
+                    v=QT_VERSION, mb=qt_download_mb()) + "\n\n" +
+            translate_text("Download it now? No keeps Modern in this "
+                           "window."), parent=self.root)
+        if not ok:
+            cfg.set("appearance.toolkit", "Tk")
+            cfg.save()
+            return
+        self._qt_busy = True
+        self._set_banner(translate_text("Downloading Qt for the Modern "
+                                        "window…"))
+
+        def work():
+            try:
+                install_qt()
+                err = None
+            except Exception as e:                     # noqa: BLE001
+                LOG.exception("Qt download")
+                err = str(e) or type(e).__name__
+            self._async_results.put(lambda: self._qt_done(err))
+        threading.Thread(target=work, name="qt-download",
+                         daemon=True).start()
+
+    def _qt_done(self, err):
+        self._qt_busy = False
+        if err:
+            self._set_banner(translate_text(
+                "Qt could not be downloaded, so Modern stays in this "
+                "window. Try again by choosing Modern in Settings → "
+                "Appearance.") + f" ({err})", kind="warn")
+            return
+        self._set_banner(translate_text(
+            "Qt is installed: the Modern window opens the next time "
+            "MiniWireshark starts."))
+
     def _modern_pack_done(self, err):
         self._pack_busy = False
         cfg = self.config
@@ -71677,6 +71926,8 @@ proc ::mw_explicit_fonts {top names} {
                    cfg.get("appearance.modern_style", "Sleek"))
         if MODERN_STATE["pending"]:
             self.root.after_idle(self.offer_modern_pack)
+        elif qt_offer_wanted(cfg):
+            self.root.after_idle(self.offer_qt)
         if theme != self.theme_name or hc != self.high_contrast or \
                 cvd_before != CVD_STATE["mode"] or \
                 modern_before != (MODERN_STATE["on"], MODERN_STATE["style"]):
@@ -118750,6 +119001,87 @@ def gt_a6_alerts_1024(app, ctx):
 
 
 @self_test()
+def t_v6_qt_window_choice(ctx):
+    """V6: the Qt window opens only for Modern (or Window engine: Qt), only
+    when the add-on and PySide6 are both here; MW_NO_QT, Safe Mode and
+    Window engine: Tk always keep the classic window."""
+    cfg = types.SimpleNamespace(v={"appearance.mode": "Modern",
+                                   "appearance.toolkit": "Automatic"})
+    cfg.get = lambda k, d=None: cfg.v.get(k, d)
+    want = functools.partial(qt_window_wanted, cfg, {}, "/x/qt", True)
+    assert want() == ("/x/qt", "")
+    cfg.v["appearance.mode"] = "Legacy"
+    assert want()[0] == "" and "Legacy" in want()[1]
+    cfg.v["appearance.toolkit"] = "Qt"
+    assert want()[0] == "/x/qt"                 # Classic on Qt, opted in
+    cfg.v["appearance.toolkit"] = "Tk"
+    cfg.v["appearance.mode"] = "Modern"
+    assert want()[0] == ""
+    cfg.v["appearance.toolkit"] = "Automatic"
+    assert qt_window_wanted(cfg, {"MW_NO_QT": "1"}, "/x/qt", True)[0] == ""
+    assert qt_window_wanted(cfg, {}, "", True)[1] == \
+        "the Qt add-on is not installed"
+    assert qt_window_wanted(cfg, {}, "/x/qt", False)[1] == \
+        "PySide6 is not installed"
+    d = _default_config()
+    assert d["appearance"]["toolkit"] == "Automatic"
+    bad = _default_config()
+    bad["appearance"]["toolkit"] = "GTK"
+    assert "appearance.toolkit" in clean_config_values(bad)
+
+
+@self_test()
+def t_v6_qt_wheels_pinned(ctx):
+    """V6: Qt comes as exact files with their SHA-256 (no "latest", no
+    unchecked download); one entry per platform, abi3 for Python 3.10+."""
+    assert qt_wheel_key("win32", "AMD64", (3, 12)) == "win_amd64"
+    assert qt_wheel_key("win32", "ARM64", (3, 12)) == "win_arm64"
+    assert qt_wheel_key("linux", "x86_64", (3, 14)) == "linux_x86_64"
+    assert qt_wheel_key("darwin", "arm64", (3, 11)) == "macos"
+    assert qt_wheel_key("win32", "AMD64", (3, 9)) == ""
+    for key, wheels in QT_WHEELS.items():
+        names = [w[0] for w in wheels]
+        assert any(n.startswith("pyside6_essentials-" + QT_VERSION)
+                   for n in names), key
+        assert any(n.startswith("shiboken6-" + QT_VERSION)
+                   for n in names), key
+        for filename, sha, size in wheels:
+            assert re.fullmatch(r"[0-9a-f]{64}", sha), filename
+            assert "-cp310-abi3-" in filename and size > 100_000
+            assert pypi_file_url(filename).startswith(
+                "https://files.pythonhosted.org/packages/cp310/")
+    assert 50 < qt_download_mb("win_amd64") < 120
+
+
+@self_test()
+def t_v6_qt_start_falls_back(ctx):
+    """V6: a Qt window that fails before it shows leaves the loading
+    screen up and returns False at once (the classic window opens), and
+    is never counted as a start that ran."""
+    d = ctx.path("qtfail")
+    os.makedirs(d, exist_ok=True)
+    with open(os.path.join(d, QT_ADDON_MODULE + ".py"), "w") as f:
+        f.write("def run(*a, **k):\n    raise ImportError('no Qt here')\n")
+    sys.modules.pop(QT_ADDON_MODULE, None)
+    calls = []
+    loader = types.SimpleNamespace(destroy=lambda: calls.append("loader"))
+    root = types.SimpleNamespace(withdraw=lambda: calls.append("withdraw"),
+                                 destroy=lambda: calls.append("root"))
+    note = HANDOFF_NOTE[0]
+    t0 = time.perf_counter()
+    try:
+        ok = run_qt_window(root, loader, {}, ("", set(), set(), ""), None, d)
+    finally:
+        sys.modules.pop(QT_ADDON_MODULE, None)
+        with contextlib.suppress(ValueError):
+            sys.path.remove(d)
+    assert ok is False and calls == [], calls
+    assert time.perf_counter() - t0 < 3.0
+    assert "classic window" in HANDOFF_NOTE[0]
+    HANDOFF_NOTE[0] = note
+
+
+@self_test()
 def t_v6_ux_setting_checked(ctx):
     """V6 (UX: Old / Modern): the setting is a choice of the two, Old by
     default, so a 5.x settings file opens as before; a damaged value goes
@@ -119762,6 +120094,15 @@ def main():
     if elevate_for_capture(root, cfg, action):
         return
 
+    qt_folder, why = qt_window_wanted(cfg)
+    if why and cfg.get("appearance.mode", "Legacy") == "Modern":
+        LOG.info("Modern in the classic window: %s", why)
+    if qt_folder and run_qt_window(root, loader, cfg, (
+            gw, my_ips, my_macs, default_iface_name), action, qt_folder):
+        if BOOT is not None:
+            BOOT.mark(reached_main_window=True, outcome="closed")
+        LOG.info("MiniWireshark closed")
+        return
     try:
         app = open_main_window(root, loader, cfg, (
             gw, my_ips, my_macs, default_iface_name), action,

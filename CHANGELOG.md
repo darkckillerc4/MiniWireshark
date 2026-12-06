@@ -4,6 +4,12 @@ All notable changes to MiniWireshark. Versions follow `MAJOR.MINOR.PATCH`; each 
 
 ## [Unreleased] — 6.0
 
+**Modern in its own Qt window**
+
+- **Modern gets a new window, drawn with Qt.** When you pick Modern, MiniWireshark offers to download Qt (PySide6 6.12.1 from pypi.org, about 83 MB on Windows, LGPL licence). Each file is checked against a fingerprint built into MiniWireshark before it is used, and it goes into MiniWireshark's own packages folder, not into your Python. The next start opens Modern in the Qt window, with smooth charts and sharp text. Saying no keeps Modern in the classic window.
+- **The classic window is always there.** Legacy keeps the classic window, and it opens instead whenever Qt is missing, turned off or fails to start, with the loading screen still up. Settings → Appearance → Window engine picks *Automatic* (Qt for Modern), *Qt* (also for Legacy) or *Tk* (always the classic window); the `MW_NO_QT` environment variable and Safe Mode always use the classic window.
+- **Work in progress.** In this preview the Qt window has the header, state line, capture bar, the views list in each style's own form (two rows when one does not fit, never a cut name), the Inspector, the status bar and the Happening, Timeline, Packets and Help views. The other views say so and point to Legacy until they move.
+
 **UX: Old / Modern**
 
 - **A new UX setting.** Settings → Appearance → UX picks *Old* (the 5.x window, the default) or *Modern*. Modern lists the views at the left in their four groups, with each group's `Ctrl+1` … `Ctrl+4` key beside its name, a count of new devices and open alerts beside those views, and Back and Forward above. No view name is cut or wrapped, even at 1024 pixels wide in French or Spanish. The header, the state line, the capture bar, the Inspector and the status bar stay where they are, and switching keeps the view, its filter and its selection. `Ctrl+K` also switches it.
