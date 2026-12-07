@@ -1,0 +1,887 @@
+"""Classic on Qt: the Legacy look for the V6 Qt shell (Classic-on-Qt
+thread; one writer). The shell draws its plain look (base_qss), then calls
+apply(window, palette_name) when the style is "" (Legacy); this only adds.
+
+Rule: same words, same regions, same colours as the Tk Classic window,
+better rendering. Square corners, no gradients, no shadows, no motion.
+Every colour comes from the core's THEMES entry or from a Tk Classic
+literal mapped through the same PALETTES table, so Dark, high contrast and
+the colourblind modes apply exactly as in Tk.
+
+Also here, for the shell and the views to import (no edits to their
+files): FocusOverlay (keyboard focus ring), ElidedLabel, ItemsLabel,
+ClassicLineChart (anti-aliased chart, readout, keyboard), nice_max and
+time_ticks. Spec: v6-plan/qt-classic/CLASSIC-QT-SPEC.md.
+"""
+import math
+import os
+
+from PySide6 import QtCore, QtGui, QtWidgets
+
+Qt = QtCore.Qt
+mw = None                      # the core, set by bind() or apply()
+
+# ---- metrics (px at 100 %; multiplied by the UI scale and text size) ----
+CLASSIC_QT = {
+    "radius": 0,
+    "space": (2, 4, 8, 12, 16, 24),
+    "gutter": 12, "panel_pad": 16, "card_pad": (16, 10), "card_gap": 8,
+    "tab_gap": 2, "group_gap": 5, "banner_inset": 24,
+    "h_header": 42, "h_control": 28, "h_primary": 32, "h_tab": 26,
+    "tab_pad": 12, "h_row": 24, "h_table_header": 26, "h_status": 24,
+    "scrollbar": 12, "hit_min": 24, "help_measure": 720,
+    "type": {  # px, weight (captions 11: Unslop crit, small text grows)
+        "wordmark": (20, 700), "tagline": (13, 400), "body": (13, 400),
+        "th": (13, 600), "page_title": (19, 700), "card_value": (16, 400),
+        "primary": (15, 700), "caption": (11, 600), "status": (12, 400),
+        "chart_title": (13, 700), "axis": (11, 400), "legend": (12, 400),
+    },
+    "caption_tracking": 0.4,
+    "focus_width": 2, "focus_gap": 2,
+    "chart": {"line": 2.0, "line_hc": 3.0,
+              # QPen dash lengths are in pen widths: 5/4 px and 4/3 px
+              "dash": (2.5, 2.0), "dash_hc": (4 / 3, 1.0), "ticks": 5, "gutter": 44,
+              "dot": 4, "swatch": 20},
+    "header_bg": "#2b3a55", "header_fg": "#ffffff",
+    "motion_ms": 0,
+}
+
+FONT_STACK = {
+    "win": ["Segoe UI Variable Text", "Segoe UI"],
+    "mac": [],                       # QFontDatabase.systemFont(GeneralFont)
+    "linux": ["Noto Sans", "DejaVu Sans"],   # after the system font
+}
+
+
+def _hex(c):
+    return QtGui.QColor(c)
+
+
+def _mix(a, b, f):
+    a, b = _hex(a), _hex(b)
+    return QtGui.QColor(round(a.red() + (b.red() - a.red()) * f),
+                        round(a.green() + (b.green() - a.green()) * f),
+                        round(a.blue() + (b.blue() - a.blue()) * f)).name()
+
+
+def _lum(c):
+    def ch(v):
+        v /= 255
+        return v / 12.92 if v <= 0.04045 else ((v + 0.055) / 1.055) ** 2.4
+    q = _hex(c)
+    return 0.2126 * ch(q.red()) + 0.7152 * ch(q.green()) + \
+        0.0722 * ch(q.blue())
+
+
+def contrast(a, b):
+    la, lb = sorted((_lum(a), _lum(b)), reverse=True)
+    return (la + 0.05) / (lb + 0.05)
+
+
+def is_dark(t):
+    return _lum(t["window_bg"]) < 0.2
+
+
+def classic_qt_tokens(t, palette=None, name=""):
+    """THEMES entry (+ its PALETTES hex map) -> Classic-on-Qt colours.
+    Every colour comes from the theme or from Tk Classic's own literal
+    colours mapped through the same palette, so Dark, HC and the
+    colourblind modes apply exactly as in Tk; only state steps are
+    derived here."""
+    pal = palette or {}
+
+    def tk(hexcol):              # a Tk Classic literal, as this palette
+        return pal.get(hexcol, hexcol)
+    dark = is_dark(t)
+    hc = " HC" in f" {name}" or bool(t.get("hc")) or (contrast(t["text_fg"], t["window_bg"]) >= 15
+                               and t.get("focus", "").lower() in
+                               ("#0a246a", "#ffd400"))
+    k = dict(t)
+    k["heading_fg"] = tk("#2b3a56")      # page, card and row titles
+    k["caption_fg"] = tk("#666666")
+    k["value_fg"] = tk("#222222")
+    k["status_bg"] = tk("#e3e6eb")
+    k["status_link"] = tk("#1a3a6b")
+    k["header_bg"] = tk(CLASSIC_QT["header_bg"])    # Tk's navy band
+    # links as text need 4.5:1 (accent is 3.8:1 light, 2.9:1 dark)
+    k["link_fg"] = t["accent"] if hc else ("#8ab4f8" if dark else "#1f66c7")
+    k["dark"], k["hc"] = dark, hc
+    k.setdefault("field_border", "#727a8c" if dark else "#858b97")
+    if hc:
+        k["field_border"] = t["text_fg"]
+    base = t["side_bg"] if not dark else t["card_bg"]
+    if dark:
+        k["btn_bg"] = base
+        k["btn_hover"] = _mix(base, "#ffffff", 0.08)
+        k["btn_pressed"] = _mix(base, "#ffffff", 0.14)
+        k["disabled_fg"] = "#8a919e"
+    else:
+        k["btn_bg"] = "#e6e8ec"
+        k["btn_hover"] = "#dadbdf"
+        k["btn_pressed"] = "#cecfd2"
+        k["disabled_fg"] = "#6f6f6f"
+    k["primary"] = "#1f66c7"
+    k["primary_hover"] = _mix("#1f66c7", "#000000", 0.05)
+    k["primary_pressed"] = _mix("#1f66c7", "#000000", 0.10)
+    k["axis_text"] = t["muted_fg"]
+    return k
+
+
+def classic_qt_assets(k, folder):
+    """Tiny per-theme SVGs the stylesheet points at (QSS can only draw an
+    arrow from a file). Returns {name: path}."""
+    import os
+    os.makedirs(folder, exist_ok=True)
+    out = {}
+    for name, col in (("chevron", k["muted_fg"]),
+                      ("chevron_off", k["disabled_fg"])):
+        path = os.path.join(folder, f"{name}-{col.lstrip('#')}.svg")
+        with open(path, "w", encoding="utf-8") as f:
+            f.write('<svg xmlns="http://www.w3.org/2000/svg" width="10" '
+                    'height="6" viewBox="0 0 10 6"><path d="M1 1l4 4 4-4" '
+                    f'fill="none" stroke="{col}" stroke-width="1.5" '
+                    'stroke-linecap="round" stroke-linejoin="round"/></svg>')
+        out[name] = path.replace("\\", "/")
+    return out
+
+
+
+def classic_shell_qss(k, assets=None):
+    """The Classic look over the shell's object names (CONTRACT.md)."""
+    m, a = CLASSIC_QT, assets or {}
+    ty = m["type"]
+    font = ("font-family:'Segoe UI Variable Text','Segoe UI',"
+            "'Noto Sans','DejaVu Sans',sans-serif;")
+    return f"""
+    QWidget {{ {font} font-size:{ty['body'][0]}px; }}
+    QMainWindow#mw, QWidget#central, QWidget#body, QStackedWidget#views,
+    QWidget#main, QStackedWidget#views > QWidget {{
+        background:{k['window_bg']}; }}
+    QToolTip {{ background:{k['tooltip_bg']}; color:{k['tooltip_fg']};
+        border:1px solid {k['border']}; border-radius:0; padding:4px 6px; }}
+
+    /* header: the navy band, white wordmark, quiet tagline */
+    QFrame#header, QFrame#headerStrip {{ background:{k['header_bg']};
+        border:0; }}
+    QFrame#header QLabel {{ background:transparent; color:#c9d2e3; }}
+    QLabel#headerTitle {{ color:{m['header_fg']};
+        font-size:{ty['wordmark'][0]}px; font-weight:700; }}
+    QLabel#headerSubtitle {{ font-size:{ty['tagline'][0]}px; }}
+    QLabel#keyHint {{ color:#c9d2e3; border:1px solid #56688a;
+        border-radius:0; }}
+    QFrame#header QPushButton, QFrame#header QToolButton {{
+        background:#3a4a68; color:#ffffff; border:1px solid #56688a;
+        border-radius:0; }}
+    QFrame#header QPushButton:hover, QFrame#header QToolButton:hover {{
+        background:#46577a; }}
+    QFrame#header QToolButton#segment:checked,
+    QFrame#header QPushButton:checked {{ background:#ffffff;
+        color:{k['header_bg']}; border-color:#ffffff; font-weight:400; }}
+    QFrame#header QLineEdit {{ background:{k['text_bg']};
+        color:{k['text_fg']}; border:1px solid #56688a; }}
+
+    /* the state line: Tk's own colours per mode */
+    QFrame#stateLine {{ background:{k['mode_quiet_bg']}; border:0;
+        border-radius:0; }}
+    QFrame#stateLine[mode="offline"] {{ background:{k['warn_bg']}; }}
+    QFrame#stateLine[mode="live"] {{ background:{k['mode_active_bg']}; }}
+    QFrame#stateLine QLabel {{ background:transparent;
+        color:{k['mode_quiet_fg']}; }}
+    QFrame#stateLine[mode="offline"] QLabel {{ color:{k['warn_fg']}; }}
+    QFrame#stateLine[mode="live"] QLabel {{ color:{k['mode_active_fg']}; }}
+    QLabel#stateLead {{ font-weight:700; }}
+
+    /* controls: square, flat, 1 px field border; state = colour step */
+    QPushButton, QToolButton {{ background:{k['btn_bg']};
+        color:{k['text_fg']}; border:1px solid {k['field_border']};
+        border-radius:0; padding:4px 12px; min-height:18px; }}
+    QPushButton:hover, QToolButton:hover {{ background:{k['btn_hover']}; }}
+    QPushButton:pressed, QToolButton:pressed {{
+        background:{k['btn_pressed']}; }}
+    QPushButton:checked, QToolButton:checked {{ background:{k['tab_bg']};
+        color:{k['text_fg']}; border-color:{k['field_border']}; }}
+    QPushButton:disabled, QToolButton:disabled {{
+        color:{k['disabled_fg']}; background:{k['btn_bg']};
+        border:1px solid {k['border']}; }}
+    QPushButton:focus, QToolButton:focus, QLineEdit:focus,
+    QComboBox:focus, QCheckBox:focus {{ border-width:1px; }}
+    QPushButton#primary {{ background:{k['primary']}; color:#ffffff;
+        border:1px solid {k['primary']}; font-size:{ty['primary'][0]}px;
+        font-weight:700; padding:5px 16px; }}
+    QPushButton#primary:hover {{ background:{k['primary_hover']}; }}
+    QPushButton#primary:pressed {{ background:{k['primary_pressed']}; }}
+    QPushButton#primary:focus {{ border:1px solid {k['primary']}; }}
+    QPushButton#primary:disabled {{ background:{k['btn_bg']};
+        color:{k['disabled_fg']}; border:1px solid {k['border']};
+        font-size:{ty['body'][0]}px; font-weight:400; }}
+    QLineEdit, QComboBox {{ background:{k['text_bg']};
+        color:{k['text_fg']}; border:1px solid {k['field_border']};
+        border-radius:0; padding:3px 6px; min-height:20px; }}
+    QComboBox::drop-down {{ border:0; border-left:1px solid
+        {k['field_border']}; width:20px; background:{k['btn_bg']}; }}
+    QComboBox::down-arrow {{ image:url({a.get('chevron', '')});
+        width:10px; height:6px; }}
+    QComboBox::down-arrow:disabled {{ image:url({a.get('chevron_off', '')}); }}
+    QComboBox QAbstractItemView {{ background:{k['text_bg']};
+        border:1px solid {k['field_border']}; }}
+    QCheckBox::indicator {{ border-radius:0; border:1px solid
+        {k['field_border']}; }}
+    QMenu {{ background:{k['text_bg']}; border:1px solid
+        {k['field_border']}; border-radius:0; }}
+    QFrame#captureBar {{ background:{k['window_bg']}; }}
+
+    /* the view names: Classic tabs (square, 2 px accent top rule) */
+    QFrame#nav {{ background:{k['window_bg']}; border:0; }}
+    QLabel#navCaption {{ color:{k['caption_fg']};
+        font-size:{ty['caption'][0]}px; font-weight:600;
+        padding:6px 6px 2px 6px; }}
+    QPushButton#navItem {{ background:{k['btn_bg']}; color:{k['text_fg']};
+        border:1px solid {k['border']}; border-radius:0;
+        padding:4px 12px; font-weight:400; }}
+    QPushButton#navItem:hover {{ background:{k['btn_hover']}; }}
+    QPushButton#navItem:checked {{ background:{k['tab_bg']};
+        color:{k['text_fg']}; border:1px solid {k['border']};
+        border-top:2px solid {k['accent']}; font-weight:400; }}
+    QPushButton#navItem:focus {{ border-width:1px; }}
+    QFrame#nav[navKind="side"] QPushButton#navItem {{ text-align:left;
+        border:0; border-left:3px solid transparent;
+        background:transparent; }}
+    QFrame#nav[navKind="side"] QPushButton#navItem:checked {{
+        background:{k['tab_bg']}; border-left:3px solid {k['accent']};
+        border-top:0; }}
+    QToolButton#navGroup {{ background:transparent; border:0;
+        color:{k['caption_fg']}; font-weight:600; }}
+    QToolButton#navGroup:checked {{ color:{k['text_fg']};
+        border-bottom:2px solid {k['accent']}; background:transparent; }}
+
+    /* the page: Tk's heading colour, quiet intro, links that read */
+    QLabel#pageTitle, QLabel#pageName, QLabel#inspectorTitle {{
+        color:{k['heading_fg']}; font-weight:700; }}
+    QLabel#pageTitle {{ font-size:{ty['page_title'][0]}px; }}
+    QLabel#pageFolio {{ color:{k['caption_fg']}; }}
+    QLabel#muted, QLabel#intro, QLabel#statusFooter, QLabel#statusJob,
+    QLabel#folio, QLabel#levelChip {{ color:{k['muted_fg']}; }}
+    QLabel#levelChip, QLabel#keyHint {{ border-radius:0; }}
+    QFrame#inspector {{ background:{k['card_bg']}; border:1px solid
+        {k['border']}; border-radius:0; }}
+    QTextBrowser#inspectorText {{ background:{k['card_bg']}; }}
+
+    /* tables: flat, 24 px rows, header in the button grey */
+    QTableView, QTreeView, QListView, QTextBrowser {{
+        background:{k['text_bg']}; color:{k['text_fg']};
+        alternate-background-color:{k['card_bg']};
+        border:1px solid {k['border']}; border-radius:0;
+        gridline-color:{k['border']};
+        selection-background-color:{k['accent']};
+        selection-color:#ffffff; }}
+    QTreeView::item, QListView::item {{ min-height:{m['h_row']}px; }}
+    QTreeView::item:selected, QListView::item:selected,
+    QTableView::item:selected {{ background:{k['accent']};
+        color:#ffffff; }}
+    QHeaderView::section {{ background:{k['btn_bg']}; color:{k['text_fg']};
+        border:0; border-right:1px solid {k['border']};
+        border-bottom:1px solid {k['border']}; padding:4px 6px;
+        font-weight:600; }}
+
+    /* status line: Tk's grey band, messages and coverage as links */
+    QFrame#statusBar {{ background:{k['status_bg']}; border-top:1px solid
+        {k['border']}; }}
+    QFrame#statusBar QLabel {{ background:transparent; }}
+    QLabel#statusText {{ color:{k['value_fg']};
+        font-size:{ty['status'][0]}px; }}
+    QFrame#statusBar QPushButton, QFrame#statusBar QToolButton {{
+        background:transparent; border:0; color:{k['status_link']};
+        min-height:{m['hit_min'] - 6}px; padding:2px 8px; }}
+    QFrame#statusBar QPushButton:hover, QFrame#statusBar QToolButton:hover {{
+        background:{k['btn_hover']}; }}
+
+    QScrollBar:vertical {{ background:{k['window_bg']};
+        width:{m['scrollbar']}px; margin:0; }}
+    QScrollBar:horizontal {{ background:{k['window_bg']};
+        height:{m['scrollbar']}px; margin:0; }}
+    QScrollBar::handle {{ background:{k['btn_pressed']}; border-radius:0;
+        min-height:24px; min-width:24px; }}
+    QScrollBar::add-line, QScrollBar::sub-line {{ width:0; height:0; }}
+    QScrollBar::add-page, QScrollBar::sub-page {{ background:none; }}
+    QSplitter::handle {{ background:{k['window_bg']}; }}
+    """
+
+
+def bind(app_module, core):
+    """The style-engine hook's signature, for a shell that loads this
+    file like mw_qt_style.py."""
+    global mw
+    mw = core
+
+
+class _Captions(QtCore.QObject):
+    """Classic's group captions are upper case (Tk's own); QSS has no
+    text-transform, so the font says it, on every rebuild of the nav."""
+
+    def __init__(self, nav):
+        super().__init__(nav)
+        self.nav = nav
+        nav.installEventFilter(self)
+        self.sync()
+
+    def eventFilter(self, obj, ev):
+        if ev.type() in (QtCore.QEvent.LayoutRequest,
+                         QtCore.QEvent.ChildAdded):
+            QtCore.QTimer.singleShot(0, self.sync)
+        return False
+
+    def sync(self):
+        if not ON[0]:
+            return
+        for lab in self.nav.findChildren(QtWidgets.QLabel, "navCaption"):
+            f = lab.font()
+            if f.capitalization() != QtGui.QFont.AllUppercase:
+                f.setCapitalization(QtGui.QFont.AllUppercase)
+                f.setLetterSpacing(QtGui.QFont.AbsoluteSpacing,
+                                   CLASSIC_QT["caption_tracking"])
+                lab.setFont(f)
+
+
+ON = [False]
+_STATE = {}
+
+
+def apply(win, palette_name, core=None):
+    """Add the Classic look to the window the shell has just drawn
+    plainly. Safe to call on every look change."""
+    global mw
+    mw = core or mw or __import__("sys").modules.get("miniwireshark")
+    t = mw.THEMES[palette_name]
+    k = classic_qt_tokens(t, mw.PALETTES.get(palette_name), palette_name)
+    folder = os.path.join(mw.PATHS.cache, "qt-classic")
+    assets = classic_qt_assets(k, folder)
+    win.setStyleSheet(win.styleSheet() + classic_shell_qss(k, assets))
+    win.classic_k = k
+    mark = getattr(win, "mark", None)
+    if mark is not None:            # Tk Classic has the wordmark only
+        mark.setVisible(False)
+    ON[0] = True
+    app = QtWidgets.QApplication.instance()
+    ring = _STATE.get("focus")
+    if ring is None:
+        ring = _STATE["focus"] = FocusOverlay(app, k)
+    ring.k = k
+    ring.enabled = True
+    nav = getattr(win, "nav", None)
+    if nav is not None and _STATE.get("nav") is not nav:
+        _STATE["nav"] = nav
+        _STATE["captions"] = _Captions(nav)
+    elif nav is not None:
+        _STATE["captions"].sync()
+    pal = app.palette()
+    pal.setColor(QtGui.QPalette.Link, QtGui.QColor(k["link_fg"]))
+    app.setPalette(pal)
+    return k
+
+
+def remove(win=None):
+    """Leaving Legacy: the focus ring and caption case step aside (the
+    shell redraws its own look)."""
+    ON[0] = False
+    ring = _STATE.get("focus")
+    if ring is not None:
+        ring.enabled = False
+        ring.hide()
+
+
+
+class FocusOverlay(QtWidgets.QWidget):
+    """Keyboard focus ring: one transparent overlay per window (it never
+    takes clicks) that draws a 2 px `focus` ring with a 2 px window_bg gap
+    around the focused control, clipped to the part of it that is visible
+    (so it never floats over the header when a page scrolls). Shown only
+    when focus arrived without a mouse button down; follows moves, resizes
+    and scrolling by re-checking the rectangle while it is shown."""
+
+    def __init__(self, app, k, scale=1.0):
+        super().__init__(None)
+        self.k, self.s = k, scale
+        self.target = None
+        self.hide()
+        self.setAttribute(Qt.WA_TransparentForMouseEvents)
+        self.setAttribute(Qt.WA_NoSystemBackground)
+        self.timer = QtCore.QTimer(self, interval=60, timeout=self._track)
+        self.last = QtCore.QRect()
+        self.enabled = True
+        app.focusChanged.connect(self._moved)
+
+    def _moved(self, _old, new):
+        mouse = QtGui.QGuiApplication.mouseButtons() != Qt.NoButton
+        if not self.enabled or new is None or mouse or new.window() is None or \
+                new.window() is new:
+            self.target = None
+            self.timer.stop()
+            self.hide()
+            return
+        win = new.window()
+        if self.parent() is not win:
+            self.setParent(win)
+        self.target = new
+        self.setGeometry(win.rect())
+        self.raise_()
+        self.show()
+        self.timer.start()
+        self._track(force=True)
+
+    def _ring_rect(self):
+        t = self.target
+        if t is None or not t.isVisible():
+            return QtCore.QRect()
+        vis = t.visibleRegion().boundingRect()
+        if vis.isEmpty():
+            return QtCore.QRect()
+        return QtCore.QRect(t.mapTo(self.parent(), vis.topLeft()), vis.size())
+
+    def _track(self, force=False):
+        r = self._ring_rect()
+        if force or r != self.last:
+            self.last = r
+            if self.parent() is not None:
+                self.setGeometry(self.parent().rect())
+                self.raise_()
+            self.update()
+
+    def paintEvent(self, _e):
+        r = self.last
+        if r.isEmpty():
+            return
+        w = max(1, round(CLASSIC_QT["focus_width"] * self.s))
+        g = max(1, round(CLASSIC_QT["focus_gap"] * self.s))
+        p = QtGui.QPainter(self)
+        p.setPen(Qt.NoPen)
+        p.setBrush(Qt.NoBrush)
+        outer = r.adjusted(-(w + g), -(w + g), w + g, w + g)
+        gap = r.adjusted(-g, -g, g, g)
+        path = QtGui.QPainterPath()
+        path.addRect(QtCore.QRectF(gap))
+        ring = QtGui.QPainterPath()
+        ring.addRect(QtCore.QRectF(outer))
+        p.fillPath(ring.subtracted(path), _hex(self.k["focus"]))
+        gp = QtGui.QPainterPath()
+        gp.addRect(QtCore.QRectF(gap))
+        inner = QtGui.QPainterPath()
+        inner.addRect(QtCore.QRectF(r))
+        p.fillPath(gp.subtracted(inner), _hex(self.k["window_bg"]))
+        p.end()
+
+
+class ElidedLabel(QtWidgets.QLabel):
+    """One line that ends in "…" when it doesn't fit; the full text stays
+    the label's text (screen readers) and its tooltip."""
+
+    def __init__(self, text="", name=None, parent=None):
+        super().__init__(text, parent)
+        if name:
+            self.setObjectName(name)
+        self.setToolTip(text)
+        self.setAccessibleName(text)
+        self.setSizePolicy(QtWidgets.QSizePolicy.Ignored,
+                           QtWidgets.QSizePolicy.Preferred)
+        self.setMinimumWidth(0)
+
+    def setText(self, text):
+        super().setText(text)
+        self.setToolTip(text)
+        self.setAccessibleName(text)
+        self.updateGeometry()
+
+    def full_width(self):
+        return self.fontMetrics().horizontalAdvance(self.text()) + 2
+
+    def sizeHint(self):
+        return QtCore.QSize(self.full_width(), super().sizeHint().height())
+
+    def paintEvent(self, _e):
+        p = QtGui.QPainter(self)
+        p.setPen(self.palette().color(QtGui.QPalette.WindowText))
+        p.drawText(self.rect(), Qt.AlignLeft | Qt.AlignVCenter,
+                   self.fontMetrics().elidedText(self.text(), Qt.ElideRight,
+                                                 self.width()))
+
+
+class ItemsLabel(QtWidgets.QLabel):
+    """Items joined with " · " on as few lines as fit; lines break only
+    between items, and a line never starts or ends with the dot
+    ("Danger 0 · Warning 0" / "Info 61")."""
+
+    def __init__(self, items, name=None, parent=None):
+        super().__init__(parent)
+        self.items = [s.replace(" ", "\u00a0") for s in items]
+        if name:
+            self.setObjectName(name)
+        self.setAccessibleName(" · ".join(items))
+        self.setSizePolicy(QtWidgets.QSizePolicy.Ignored,
+                           QtWidgets.QSizePolicy.Preferred)
+        self._lay(10 ** 6)
+
+    def _lay(self, width):
+        fm, lines, cur = self.fontMetrics(), [], ""
+        for it in self.items:
+            nxt = f"{cur} · {it}" if cur else it
+            if cur and fm.horizontalAdvance(nxt) > width:
+                lines.append(cur)
+                cur = it
+            else:
+                cur = nxt
+        lines.append(cur)
+        text = "\n".join(lines)
+        if text != super().text():
+            super().setText(text)
+
+    def resizeEvent(self, e):
+        self._lay(max(1, self.contentsRect().width()))
+        super().resizeEvent(e)
+
+    def minimumSizeHint(self):
+        return QtCore.QSize(10, super().minimumSizeHint().height())
+
+
+def nice_max(v, floor):
+    """(max, intervals): the smallest max >= 1.05 x the peak whose step is
+    1, 2, 2.5 or 5 x 10^n, with 3 to 5 intervals: 55 -> 60 (3 x 20),
+    125 -> 150 (3 x 50)."""
+    v = max(v * 1.05, floor)
+    best = None
+    for n in (3, 4, 5):
+        raw = v / n
+        e = 10 ** math.floor(math.log10(raw))
+        for s in (1, 2, 2.5, 5, 10):
+            if s * e >= raw - 1e-9:
+                cand = (s * e * n, n)
+                if best is None or cand[0] < best[0] - 1e-9:
+                    best = cand
+                break
+    return best
+
+
+def time_ticks(span):
+    """Elapsed-time ticks for a span in seconds: (seconds, label) at a
+    round step (10 s … 1 h), ending with the span itself when it sits at
+    least 0.6 of a step past the last tick."""
+    for step in (5, 10, 15, 20, 30, 60, 120, 300, 600, 900, 1800, 3600):
+        if span / step <= 5:
+            break
+
+    def lab(t):
+        t = int(round(t))
+        return f"{t // 3600}:{t % 3600 // 60:02d}:{t % 60:02d}" \
+            if span >= 3600 else f"{t // 60}:{t % 60:02d}"
+    out = [(t, lab(t)) for t in range(0, int(span) + 1, step)]
+    if span - out[-1][0] >= 0.6 * step:
+        out.append((span, lab(span)))
+    return out, lab
+
+
+class ClassicLineChart(QtWidgets.QWidget):
+    """Anti-aliased line chart for Classic.
+
+    Straight segments, no smoothing, no fill. Per pixel column only the
+    min and max survive, in time order, so spikes stay; a None (no data)
+    anywhere in a column breaks the line there. Upload is dashed with one
+    path per unbroken run, so the dash never restarts. Aliased hairline
+    grid on 1-2-5 steps; elapsed-time x axis at true positions; legend on
+    the title row; the hover/keyboard readout is painted inside the plot
+    (instant, square, no shadow) with a pen sample per series.
+
+    series: [(label, values, colour, dashed)], one value per sample over
+    `span` seconds. fmt(v, unit) formats a value; clock(i) -> wall-clock
+    text of sample i (shown after the elapsed time); tr translates."""
+
+    def __init__(self, k, title, series, fmt, floor=1.0, scale=1.0,
+                 span=None, clock=None, tr=None, parent=None):
+        super().__init__(parent)
+        self.k, self.title, self.series = k, title, series
+        self.fmt, self.floor, self.s = fmt, floor, scale
+        self.span = span
+        self.clock = clock or (lambda i: "")
+        self.tr = tr or (lambda s: s)
+        self.hover = None
+        self.plot = QtCore.QRect()
+        self._cache = None
+        self.setMouseTracking(True)
+        self.setFocusPolicy(Qt.StrongFocus)
+        self.setAccessibleName(title)
+        self.setMinimumHeight(round(170 * scale))
+
+    def set_series(self, series, span=None):
+        self.series, self.span, self._cache = series, span, None
+        self.update()
+
+    # ---- helpers -----------------------------------------------------
+    def _n(self):
+        return max((len(vs) for _l, vs, _c, _d in self.series), default=0)
+
+    def _font(self, key):
+        px, wt = CLASSIC_QT["type"][key]
+        f = QtGui.QFont(self.font())
+        f.setPixelSize(round(px * self.s))
+        f.setWeight(QtGui.QFont.Weight(wt))
+        if hasattr(QtGui.QFont, "Tag"):      # tabular figures (Qt 6.7+)
+            f.setFeature(QtGui.QFont.Tag("tnum"), 1)
+        return f
+
+    def _pen(self, color, dashed):
+        c = CLASSIC_QT["chart"]
+        w = (c["line_hc"] if self.k.get("hc") else c["line"]) * self.s
+        pen = QtGui.QPen(_hex(color), w)
+        pen.setJoinStyle(Qt.RoundJoin)
+        if dashed:
+            pen.setCapStyle(Qt.FlatCap)
+            pen.setDashPattern(list(c["dash_hc"] if self.k.get("hc")
+                                    else c["dash"]))
+        else:
+            pen.setCapStyle(Qt.RoundCap)
+        return pen
+
+    def _x(self, i, n):
+        return self.plot.left() + self.plot.width() * i / max(1, n - 1)
+
+    def _span(self):
+        return self.span if self.span else max(1, self._n() - 1)
+
+    def _runs(self, vs, ymax):
+        """Unbroken runs of screen points (min/max per pixel column, in
+        time order); lone points are runs of one."""
+        n, plot = len(vs), self.plot
+        runs, cur, col, bucket = [], [], None, []
+
+        def flush():
+            nonlocal cur
+            if not bucket:
+                return
+            if any(v is None for _i, v in bucket):
+                got = [(i, v) for i, v in bucket if v is not None]
+                if cur:
+                    runs.append(cur)
+                cur = []
+                if got:      # values after the gap start the next run
+                    cur = [QtCore.QPointF(col, plot.bottom() -
+                                          plot.height() * got[-1][1] / ymax)]
+                return
+            lo = min(bucket, key=lambda iv: iv[1])
+            hi = max(bucket, key=lambda iv: iv[1])
+            for _i, v in sorted({lo, hi}):
+                cur.append(QtCore.QPointF(
+                    col, plot.bottom() - plot.height() * v / ymax))
+        for i, v in enumerate(vs):
+            c = int(self._x(i, n))
+            if c != col:
+                flush()
+                col, bucket = c, []
+            bucket.append((i, v))
+        flush()
+        if cur:
+            runs.append(cur)
+        return runs
+
+    def _geometry(self):
+        """Plot rect, y max and the series runs, cached until resize or
+        new data (hover only repaints the readout)."""
+        key = (self.size().width(), self.size().height(), self._n())
+        if self._cache and self._cache[0] == key:
+            return self._cache[1:]
+        fm = QtGui.QFontMetrics(self._font("chart_title"))
+        afm = QtGui.QFontMetrics(self._font("axis"))
+        s = self.s
+        top = round(4 * s)
+        gut = round(CLASSIC_QT["chart"]["gutter"] * s)
+        self.plot = QtCore.QRect(
+            gut, top + fm.height() + afm.height() + round(10 * s),
+            self.width() - gut - round(8 * s),
+            self.height() - top - fm.height() - round(10 * s) -
+            2 * afm.height() - round(6 * s))
+        vals = [v for _l, vs, _c, _d in self.series for v in vs
+                if v is not None]
+        ymax, nint = nice_max(max(vals), self.floor) if vals else (0, 0)
+        runs = [self._runs(vs, ymax) for _l, vs, _c, _d in self.series] \
+            if vals else []
+        self._cache = (key, ymax, nint, runs)
+        return ymax, nint, runs
+
+    # ---- painting ----------------------------------------------------
+    def paintEvent(self, _e):
+        k, s = self.k, self.s
+        ymax, nint, runs = self._geometry()
+        plot = self.plot
+        p = QtGui.QPainter(self)
+        p.fillRect(self.rect(), _hex(k["tab_bg"]))
+        p.setRenderHint(QtGui.QPainter.TextAntialiasing, True)
+        p.setFont(self._font("chart_title"))
+        p.setPen(_hex(k["heading_fg"]))
+        fm = p.fontMetrics()
+        top = round(4 * s)
+        p.drawText(0, top + fm.ascent(), self.title)
+        p.setFont(self._font("legend"))
+        lfm = p.fontMetrics()
+        x = self.width()
+        sw = round(CLASSIC_QT["chart"]["swatch"] * s)
+        for label, _v, color, dashed in reversed(self.series):
+            x -= lfm.horizontalAdvance(label)
+            p.setPen(_hex(k["text_fg"]))
+            p.drawText(x, top + fm.ascent(), label)
+            x -= round(6 * s) + sw
+            self._swatch(p, x, top + fm.ascent() - lfm.ascent() // 2 + 1,
+                         sw, color, dashed)
+            x -= round(12 * s)
+        gut = plot.left()
+        p.setFont(self._font("axis"))
+        afm = p.fontMetrics()
+        if not runs:
+            p.setPen(QtGui.QPen(_hex(k["axis"]), 1))
+            p.drawLine(QtCore.QPointF(plot.left(), plot.bottom() + 0.5),
+                       QtCore.QPointF(plot.right(), plot.bottom() + 0.5))
+            p.setPen(_hex(k["muted_fg"]))
+            p.drawText(plot, Qt.AlignCenter | Qt.TextWordWrap, self.tr(
+                "No traffic recorded yet — start watching to see the "
+                "chart."))
+            p.end()
+            return
+        for i in range(nint + 1):
+            y = plot.bottom() - round(plot.height() * i / nint)
+            p.setPen(QtGui.QPen(_hex(k["axis"] if i == 0 else k["grid"]), 1))
+            p.drawLine(QtCore.QPointF(plot.left(), y + 0.5),
+                       QtCore.QPointF(plot.right(), y + 0.5))
+            p.setPen(_hex(k["axis_text"]))
+            p.drawText(QtCore.QRect(0, y - afm.height() // 2,
+                                    gut - round(6 * s), afm.height()),
+                       Qt.AlignRight | Qt.AlignVCenter,
+                       self.fmt(ymax * i / nint, False))
+        full = self.fmt(ymax, True)
+        unit = full.split(" ", 1)[1] if " " in full else ""
+        if unit:                 # the unit once, above the top label
+            p.drawText(QtCore.QRect(0, plot.top() - afm.height() -
+                                    afm.height() // 2, gut * 3,
+                                    afm.height()),
+                       Qt.AlignLeft | Qt.AlignVCenter, unit)
+        span = self._span()
+        ticks, _lab = time_ticks(span)
+        for n_, (t, lab) in enumerate(ticks):
+            x = plot.left() + plot.width() * t / span
+            w = afm.horizontalAdvance(lab) + 4
+            xr = x if n_ == 0 else (x - w if t == span else x - w / 2)
+            p.drawText(QtCore.QRectF(xr, plot.bottom() + round(4 * s), w,
+                                     afm.height()),
+                       Qt.AlignHCenter, lab)
+        p.setRenderHint(QtGui.QPainter.Antialiasing, True)
+        p.setClipRect(plot.adjusted(-3, -3, 3, 3))
+        r = CLASSIC_QT["chart"]["dot"] * s / 2
+        for (_label, _vs, color, dashed), sruns in zip(self.series, runs):
+            path = QtGui.QPainterPath()
+            lone = []
+            for run in sruns:
+                if len(run) == 1:
+                    lone.append(run[0])
+                    continue
+                path.moveTo(run[0])
+                for pt in run[1:]:
+                    path.lineTo(pt)
+            p.setPen(self._pen(color, dashed))
+            p.setBrush(Qt.NoBrush)
+            p.drawPath(path)
+            p.setPen(Qt.NoPen)
+            p.setBrush(_hex(color))
+            for pt in lone:
+                p.drawEllipse(pt, r, r)
+        p.setClipping(False)
+        if self.hover is not None:
+            self._paint_readout(p, ymax, afm)
+        p.end()
+
+    def _swatch(self, p, x, y, w, color, dashed):
+        p.setRenderHint(QtGui.QPainter.Antialiasing, True)
+        p.setPen(self._pen(color, dashed))
+        p.drawLine(QtCore.QPointF(x, y), QtCore.QPointF(x + w, y))
+        p.setRenderHint(QtGui.QPainter.Antialiasing, False)
+
+    def _paint_readout(self, p, ymax, afm):
+        k, s, plot, i = self.k, self.s, self.plot, self.hover
+        n = self._n()
+        x = round(self._x(i, n))
+        p.setRenderHint(QtGui.QPainter.Antialiasing, False)
+        p.setPen(QtGui.QPen(_hex(k["axis"]), 1))
+        p.drawLine(QtCore.QPointF(x + 0.5, plot.top()),
+                   QtCore.QPointF(x + 0.5, plot.bottom()))
+        p.setRenderHint(QtGui.QPainter.Antialiasing, True)
+        _t, lab = time_ticks(self._span())
+        when = lab(self._span() * i / max(1, n - 1))
+        if self.clock(i):
+            when += f" ({self.clock(i)})"
+        parts, top_y = [], plot.bottom()
+        for label, vs, color, dashed in self.series:
+            v = vs[i] if i < len(vs) else None
+            parts.append((f"{label} " + (self.tr("No data") if v is None
+                                          else self.fmt(v, True)),
+                          color, dashed))
+            if v is None:
+                continue
+            y = plot.bottom() - plot.height() * v / ymax
+            top_y = min(top_y, y)
+            p.setPen(QtGui.QPen(_hex(k["tab_bg"]), 2 * s))
+            p.setBrush(_hex(color))
+            p.drawEllipse(QtCore.QPointF(x + 0.5, y), 4 * s, 4 * s)
+        pad, sw, gap = round(6 * s), round(14 * s), round(5 * s)
+        w = pad * 2 + afm.horizontalAdvance(when) + sum(
+            round(12 * s) + sw + gap + afm.horizontalAdvance(t)
+            for t, _c, _d in parts)
+        h = afm.height() + 2 * pad
+        bx = x + round(10 * s)
+        if bx + w > plot.right():
+            bx = x - round(10 * s) - w      # flip near the right edge
+        bx = max(plot.left(), bx)
+        by = plot.top()
+        if top_y < plot.top() + h + round(8 * s):
+            by = plot.bottom() - h          # don't cover the point
+        box = QtCore.QRect(bx, by, w, h)
+        p.setRenderHint(QtGui.QPainter.Antialiasing, False)
+        p.setPen(QtGui.QPen(_hex(k["border"]), 1))
+        p.setBrush(_hex(k["tooltip_bg"]))
+        p.drawRect(box.adjusted(0, 0, -1, -1))
+        p.setPen(_hex(k["tooltip_fg"]))
+        tx = bx + pad
+        base = by + pad + afm.ascent()
+        p.drawText(tx, base, when)
+        tx += afm.horizontalAdvance(when)
+        for t, color, dashed in parts:
+            tx += round(12 * s)
+            self._swatch(p, tx, by + h / 2, sw, color, dashed)
+            tx += sw + gap
+            p.setPen(_hex(k["tooltip_fg"]))
+            p.drawText(tx, base, t)
+            tx += afm.horizontalAdvance(t)
+
+    # ---- interaction -------------------------------------------------
+    def _set_hover(self, i):
+        n = self._n()
+        self.hover = None if n == 0 or i is None else min(n - 1, max(0, i))
+        self.update()
+
+    def mouseMoveEvent(self, e):
+        n = self._n()
+        if n == 0 or self.plot.width() <= 0:
+            return self._set_hover(None)
+        f = (e.position().x() - self.plot.left()) / self.plot.width()
+        self._set_hover(round(f * (n - 1)))
+
+    def leaveEvent(self, _e):
+        if not self.hasFocus():
+            self._set_hover(None)
+
+    def resizeEvent(self, e):
+        self._cache = None
+        super().resizeEvent(e)
+
+    def keyPressEvent(self, e):
+        n = self._n()
+        if e.key() in (Qt.Key_Left, Qt.Key_Right) and n:
+            step = -1 if e.key() == Qt.Key_Left else 1
+            self._set_hover((n - 1 if self.hover is None else self.hover)
+                            + (0 if self.hover is None else step))
+        elif e.key() == Qt.Key_Escape and self.hover is not None:
+            self._set_hover(None)
+        else:
+            super().keyPressEvent(e)
