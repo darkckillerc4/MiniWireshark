@@ -51,6 +51,8 @@ class DevicesView(QtTab):
     def controls(self): return [("devices.filter", self.q), ...]
     def first_focus(self): return self.table # F6 lands here
     def set_arg(self, arg): ...              # optional: goto(name, arg)
+    def on_style(self): ...   # optional: the look changed; redraw colours
+                              # you baked into items
 ```
 
 * Every file named `mw_qt_tabs_*.py` here is loaded at start; a view that
@@ -80,9 +82,18 @@ class DevicesView(QtTab):
 `navItem`, `navGroup`, `navArrow`, `body`, `views`, `view_<name>`,
 `toolbar`, `inspector`, `inspectorCap`, `inspectorTitle`, `inspectorText`,
 `inspectorLegend`, `statusBar`, `folio`, `statusText`, `statusJob`,
-`statusFooter`, `pageTitle`, `intro`, `muted`, and per view: `feedList`,
+`statusFooter`, `pageHead`, `pageFolio`, `pageName`, `pageIcon` (the
+view's name and the style's folio above every view), `levelChip`,
+`insp_btn` (`statusButton`), `pageTitle`, `intro`, `muted`, and per view: `feedList`,
 `timelineList`, `timelineStrip`, `packetTable`, `packetDetail`,
 `filterExpr`, `helpTopics`, `helpText`.
+
+## Icons
+
+No emoji as icons. `pack_icon(name, colour, size)` draws a line icon from
+the Modern pack (`MODERN_ICONS`, 24 x 24 strokes); `emoji_icon_name(e)`
+maps the core's label emoji to it (`MODERN_EMOJI`); `split_emoji(label)`
+splits a label. Root and Phosphor use no icons.
 
 ## The style engine hook
 

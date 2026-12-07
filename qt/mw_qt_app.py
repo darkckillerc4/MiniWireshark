@@ -246,6 +246,50 @@ class Controller(QtCore.QObject):
         return self.data_mode == "live"
 
 
+_ICON_CACHE = {}
+
+
+def pack_icon(name, color, size=16):
+    """A line icon from the Modern pack's set (24 x 24 strokes), drawn in
+    the style's colour; None when the pack has no such icon."""
+    body = (mw.MODERN_ICONS or {}).get(name)
+    if not body:
+        return None
+    key = (name, color, size)
+    icon = _ICON_CACHE.get(key)
+    if icon is None:
+        from PySide6 import QtSvg
+        svg = ("<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' "
+               f"fill='none' stroke='{color}' stroke-width='2' "
+               "stroke-linecap='round' stroke-linejoin='round'>"
+               f"{body}</svg>").encode()
+        r = QtSvg.QSvgRenderer(QtCore.QByteArray(svg))
+        pm = QtGui.QPixmap(size * 2, size * 2)
+        pm.fill(Qt.transparent)
+        p = QtGui.QPainter(pm)
+        r.render(p)
+        p.end()
+        pm.setDevicePixelRatio(2.0)
+        icon = _ICON_CACHE[key] = QtGui.QIcon(pm)
+    return icon
+
+
+def split_emoji(text):
+    """("📊", "Dashboard") for "📊  Dashboard"; ("", text) when the label
+    does not start with a symbol."""
+    parts = text.split(" ", 1)
+    if len(parts) == 2 and parts[0] and not any(c.isalnum()
+                                                for c in parts[0]):
+        return parts[0], parts[1].strip()
+    return "", text
+
+
+def emoji_icon_name(emoji):
+    em = emoji.replace("\ufe0f", "")
+    return (mw.MODERN_EMOJI or {}).get(em) or (mw.MODERN_EMOJI or {}).get(
+        emoji)
+
+
 class FlowLayout(QtWidgets.QLayout):
     """Items left to right, wrapping to the next line when the width runs
     out (toolbars at 1024 px and in French or Spanish: nothing is cut)."""
@@ -412,18 +456,22 @@ class PendingTab(QtTab):
 
     def build(self):
         lay = QtWidgets.QVBoxLayout(self)
-        lay.setContentsMargins(24, 24, 24, 24)
-        head = QtWidgets.QLabel(self.win.tab_label(self.name))
-        head.setObjectName("pageTitle")
-        lay.addWidget(head)
+        lay.setContentsMargins(8, 16, 8, 8)
         msg = QtWidgets.QLabel(T(
-            "This view is still being moved to the new window. Until then "
-            "it is in the Legacy window (Settings → Appearance → Mode: "
-            "Legacy)."))
+            "This view is still being moved to the new window. You can "
+            "see it in the classic window now."))
         msg.setWordWrap(True)
         msg.setObjectName("muted")
         lay.addWidget(msg)
+        self.classic_btn = QtWidgets.QPushButton(T("Open the classic "
+                                                   "window"))
+        self.classic_btn.setObjectName("primary")
+        self.classic_btn.clicked.connect(self.win.open_classic)
+        lay.addWidget(self.classic_btn, 0, Qt.AlignLeft)
         lay.addStretch(1)
+
+    def controls(self):
+        return [(f"{self.name}.classic", self.classic_btn)]
 
 
 # ---------------------------------------------------------------------------
@@ -548,12 +596,11 @@ class NavBar(QtWidgets.QFrame):
                     row.addSpacing(10 if last is not None else 6)
                 row.addWidget(cap)
                 last = gi
-            b = QtWidgets.QToolButton()
+            b = QtWidgets.QPushButton()
             b.setObjectName("navItem")
             b.setCheckable(True)
-            b.setAutoRaise(True)
+            b.setFlat(True)
             b.setFocusPolicy(Qt.TabFocus)
-            b.setToolButtonStyle(Qt.ToolButtonTextOnly)
             b.setSizePolicy(QtWidgets.QSizePolicy.Expanding if side else
                             QtWidgets.QSizePolicy.Fixed,
                             QtWidgets.QSizePolicy.Fixed)
@@ -574,13 +621,27 @@ class NavBar(QtWidgets.QFrame):
             return cap.lower() + "/"
         return cap
 
+    def item_icon(self, name, on):
+        """The pack's line icon for the view (not in the terminal styles,
+        which are text only)."""
+        look = self.win.style_name()
+        if look in ("Root", "Phosphor"):
+            return None
+        em, _t = split_emoji(self.win.tab_label(name))
+        icon_name = emoji_icon_name(em) if em else None
+        if not icon_name:
+            return None
+        k = self.win.shell_k
+        return pack_icon(icon_name, k["sel_fg"] if on and self.mark in (
+            "pill", "block") else k["nav_fg"])
+
     def item_text(self, name, on, index):
         text = self.win.tab_label(name)
         look = self.win.style_name()
+        em, rest = split_emoji(text)
+        if em and (look in ("Root", "Phosphor") or emoji_icon_name(em)):
+            text = rest            # the icon is drawn, or none is wanted
         if look in ("Root", "Phosphor"):
-            parts = text.split(" ", 1)
-            if len(parts) == 2 and not any(c.isalnum() for c in parts[0]):
-                text = parts[1]
             text = text.lower()
             if look == "Root" and self.kind == "tmux":
                 text = f"{index}:{text}" + ("*" if on else "")
@@ -600,6 +661,8 @@ class NavBar(QtWidgets.QFrame):
             on = name == cur
             b.setChecked(on)
             b.setText(self.item_text(name, on, i))
+            icon = self.item_icon(name, on)
+            b.setIcon(icon if icon is not None else QtGui.QIcon())
             b.setFocusPolicy(Qt.TabFocus if on else Qt.NoFocus)
         gcur = mw.tab_group_of(cur) if cur else -1
         if getattr(self, "rows", 1) == 2 and self.kind != "side":
@@ -713,10 +776,17 @@ class QtInspector(QtWidgets.QFrame):
         self.view.setOpenLinks(False)
         self.view.anchorClicked.connect(self._anchor)
         lay.addWidget(self.view, 1)
-        self.legend = QtWidgets.QLabel(
-            "◉ observed  ◈ reported  ◎ correlated  ◌ inferred  ? unknown")
+        self.legend = QtWidgets.QWidget()
         self.legend.setObjectName("inspectorLegend")
-        self.legend.setWordWrap(True)
+        flow = FlowLayout(self.legend, spacing=4)
+        flow.setContentsMargins(10, 6, 10, 8)
+        for lv in (mw.LV_OBSERVED, mw.LV_REPORTED, mw.LV_CORRELATED,
+                   mw.LV_INFERRED, mw.LV_UNKNOWN):
+            chip = QtWidgets.QLabel(f"{mw.LEVEL_GLYPH[lv]} "
+                                    f"{T(mw.LEVEL_WORD[lv]).lower()}")
+            chip.setObjectName("levelChip")
+            chip.setToolTip(T(mw.LEVEL_HELP[lv]))
+            flow.addWidget(chip)
         lay.addWidget(self.legend)
         self._html = []
         self._empty()
@@ -784,6 +854,14 @@ class QtInspector(QtWidgets.QFrame):
         if fn is not None:
             with gate():
                 fn()
+
+    def _empty(self):
+        """Nothing picked: one line, not a glossary (the marks are the
+        chips below, each with its meaning as a tooltip)."""
+        self._begin("Inspector")
+        self._w("Click a device, website, connection or alert to see what "
+                "MiniWireshark knows about it — and how it knows.", "muted")
+        self._end()
 
     # ---- entry points (the same as the Tk Inspector's) -------------------
     def show(self, kind, key):
@@ -866,7 +944,7 @@ class TextShim:
 def _borrow_inspector():
     """The core Inspector's builders become QtInspector methods (they only
     call the writer above, self.app and the model)."""
-    for name in ("_claim", "_chips", "_empty", "_show_device",
+    for name in ("_claim", "_chips", "_show_device",
                  "_show_website", "_show_remote", "_show_flow",
                  "_show_alert"):
         fn = getattr(mw.Inspector, name, None)
@@ -887,7 +965,10 @@ class Window(QtWidgets.QMainWindow):
         self.setObjectName("mw")
         self.beginner_mode = bool(self.config.get(
             "appearance.beginner_mode", False))
-        self.inspector_visible = True
+        # design §6 and the panel: the Inspector opens when you pick
+        # something (or F2 / its status-bar button), not as a fixed glossary
+        self.inspector_visible = False
+        self.shell_k = {}
         self._history, self._hpos = [], -1
         self.tabs = {}
         self.theme = {}
@@ -899,7 +980,12 @@ class Window(QtWidgets.QMainWindow):
         ctl.model_replaced.connect(self._on_model_replaced)
         ctl.state_changed.connect(self.sync_state)
         self._keys()
-        self.goto(self.config.get("appearance.last_tab", "") or "dash")
+        self.toggle_inspector(False)
+        first = self.config.get("appearance.last_tab", "") or "dash"
+        if isinstance(self.tabs.get(first), PendingTab) or \
+                first not in self.tabs:
+            first = "feed"           # open on a view that is here
+        self.goto(first)
 
     # ---- the core's app interface (the borrowed Inspector code calls it) --
     @property
@@ -976,9 +1062,16 @@ class Window(QtWidgets.QMainWindow):
         self.body_layout = body
         self.stack = QtWidgets.QStackedWidget()
         self.stack.setObjectName("views")
+        main = QtWidgets.QWidget()
+        main.setObjectName("main")
+        ml = QtWidgets.QVBoxLayout(main)
+        ml.setContentsMargins(0, 0, 0, 0)
+        ml.setSpacing(0)
+        ml.addWidget(self._build_page_head())
+        ml.addWidget(self.stack, 1)
         self.split = QtWidgets.QSplitter(Qt.Horizontal)
         self.split.setObjectName("split")
-        self.split.addWidget(self.stack)
+        self.split.addWidget(main)
         self.inspector = QtInspector(self)
         self.split.addWidget(self.inspector)
         self.split.setStretchFactor(0, 1)
@@ -1002,6 +1095,28 @@ class Window(QtWidgets.QMainWindow):
             self.tabs[name] = tab
             self.stack.addWidget(tab)
 
+    def _build_page_head(self):
+        """The view's name and its folio, set in the style's own way (a
+        plate number, a channel, a sheet, a slate): the style's signature
+        on every view, not only in the status bar."""
+        f = QtWidgets.QFrame()
+        f.setObjectName("pageHead")
+        lay = QtWidgets.QHBoxLayout(f)
+        lay.setContentsMargins(4, 6, 4, 6)
+        lay.setSpacing(10)
+        self.page_folio = QtWidgets.QLabel()
+        self.page_folio.setObjectName("pageFolio")
+        self.page_name = QtWidgets.QLabel()
+        self.page_name.setObjectName("pageName")
+        self.page_icon = QtWidgets.QLabel()
+        self.page_icon.setObjectName("pageIcon")
+        lay.addWidget(self.page_icon)
+        lay.addWidget(self.page_folio)
+        lay.addWidget(self.page_name)
+        lay.addStretch(1)
+        self.page_head = f
+        return f
+
     def _build_header(self):
         h = QtWidgets.QFrame()
         h.setObjectName("header")
@@ -1021,7 +1136,7 @@ class Window(QtWidgets.QMainWindow):
         self.search = QtWidgets.QLineEdit()
         self.search.setObjectName("search")
         self.search.setClearButtonEnabled(True)
-        self.search.setMinimumWidth(150)
+        self.search.setMinimumWidth(120)
         self.search.setMaximumWidth(320)
         self.search.setSizePolicy(QtWidgets.QSizePolicy.Expanding,
                                   QtWidgets.QSizePolicy.Fixed)
@@ -1060,7 +1175,7 @@ class Window(QtWidgets.QMainWindow):
         self.btn_help = QtWidgets.QPushButton(mw.tr("btn_help"))
         self.btn_help.setObjectName("headerButton")
         self.btn_help.clicked.connect(self.open_help)
-        self.btn_explain = QtWidgets.QToolButton(text="?")
+        self.btn_explain = QtWidgets.QToolButton(text=T("Explain"))
         self.btn_explain.setCheckable(True)
         self.btn_explain.setObjectName("headerButton")
         self.btn_explain.setChecked(self.explain_on())
@@ -1103,19 +1218,32 @@ class Window(QtWidgets.QMainWindow):
     def _build_capture_bar(self):
         bar = QtWidgets.QFrame()
         bar.setObjectName("captureBar")
-        lay = QtWidgets.QHBoxLayout(bar)
-        lay.setContentsMargins(16, 6, 16, 6)
-        lay.setSpacing(6)
-        lay.addWidget(QtWidgets.QLabel(T("Network card:")))
+        outer = QtWidgets.QHBoxLayout(bar)
+        outer.setContentsMargins(16, 6, 16, 6)
+        outer.setSpacing(6)
+        left = QtWidgets.QWidget()
+        lay = FlowLayout(left, spacing=6)     # wraps whole groups at 1024
+        outer.addWidget(left, 1)
+
+        def group(*widgets):
+            g = QtWidgets.QWidget()
+            gl = QtWidgets.QHBoxLayout(g)
+            gl.setContentsMargins(0, 0, 0, 0)
+            gl.setSpacing(6)
+            for w in widgets:
+                gl.addWidget(w)
+            lay.addWidget(g)
+            return g
+        card_lbl = QtWidgets.QLabel(T("Network card:"))
         self.iface_box = QtWidgets.QComboBox()
         self.iface_box.setObjectName("ifaceBox")
         self.iface_box.setMinimumWidth(180)
-        lay.addWidget(self.iface_box)
+        self.iface_box.setPlaceholderText(T("Picked when you start"))
+
         self.adapters_btn = QtWidgets.QToolButton(text="↻")
         self.adapters_btn.setToolTip(T("Look for network cards again"))
-        lay.addWidget(self.adapters_btn)
-        lay.addSpacing(8)
-        lay.addWidget(QtWidgets.QLabel(T("Capture filter:")))
+        group(card_lbl, self.iface_box, self.adapters_btn)
+        filt_lbl = QtWidgets.QLabel(T("Capture filter:"))
         self.cap_filter = QtWidgets.QLineEdit()
         self.cap_filter.setObjectName("capFilter")
         self.cap_filter.setFixedWidth(120)
@@ -1124,17 +1252,19 @@ class Window(QtWidgets.QMainWindow):
             "filter, e.g. “host 192.168.1.20”. Leave empty to see "
             "everything. For viewing, use the display filters on the "
             "Packets tab instead."))
-        lay.addWidget(self.cap_filter)
-        lay.addSpacing(8)
+        group(filt_lbl, self.cap_filter)
         self.start_btn = QtWidgets.QPushButton(mw.tr("btn_start"))
         self.start_btn.setObjectName("primary")
         self.stop_btn = QtWidgets.QPushButton(mw.tr("btn_stop"))
         self.stop_btn.setObjectName("stop")
         self.start_btn.clicked.connect(self.start_capture)
         self.stop_btn.clicked.connect(self.stop_capture)
-        lay.addWidget(self.start_btn)
-        lay.addWidget(self.stop_btn)
-        lay.addStretch(1)
+        group(self.start_btn, self.stop_btn)
+        self.live_note = QtWidgets.QLabel(T("Watching live opens the "
+                                            "classic window for now."))
+        self.live_note.setObjectName("muted")
+        self.live_note.setToolTip(self.live_note.text())
+        lay.addWidget(self.live_note)
         self.export_btn = QtWidgets.QPushButton(T("Export ▾"))
         self.session_btn = QtWidgets.QPushButton(T("Session ▾"))
         self.export_menu = QtWidgets.QMenu(self)
@@ -1142,8 +1272,8 @@ class Window(QtWidgets.QMainWindow):
         self._fill_session_menu()
         self.export_btn.setMenu(self.export_menu)
         self.session_btn.setMenu(self.session_menu)
-        lay.addWidget(self.export_btn)
-        lay.addWidget(self.session_btn)
+        outer.addWidget(self.export_btn, 0, Qt.AlignTop)
+        outer.addWidget(self.session_btn, 0, Qt.AlignTop)
         self.capture_bar = bar
         return bar
 
@@ -1162,7 +1292,7 @@ class Window(QtWidgets.QMainWindow):
         lay.setSpacing(8)
         self.folio = QtWidgets.QLabel()
         self.folio.setObjectName("folio")
-        self.msg_btn = QtWidgets.QToolButton(text="✉")
+        self.msg_btn = QtWidgets.QToolButton(text=T("Messages"))
         self.msg_btn.setObjectName("statusButton")
         self.msg_btn.setToolTip(T("The last 50 messages"))
         self.status_text = QtWidgets.QLabel()
@@ -1176,6 +1306,15 @@ class Window(QtWidgets.QMainWindow):
         lay.addWidget(self.folio)
         lay.addWidget(self.msg_btn)
         lay.addWidget(self.status_text, 1)
+        self.insp_btn = QtWidgets.QToolButton()
+        self.insp_btn.setObjectName("statusButton")
+        self.insp_btn.setCheckable(True)
+        self.insp_btn.setText(T("Inspector") + "  F2")
+        self.insp_btn.setToolTip(T("Show or hide the Inspector: what "
+                                   "MiniWireshark knows about the thing you "
+                                   "picked, and how it knows (F2)"))
+        self.insp_btn.toggled.connect(self.toggle_inspector)
+        lay.addWidget(self.insp_btn)
         lay.addWidget(self.job_text)
         lay.addWidget(self.footer)
         self.status = s
@@ -1338,8 +1477,22 @@ class Window(QtWidgets.QMainWindow):
             w = self.INSPECTOR_W if self.width() >= 1280 else 280
             self.split.setSizes([max(200, total - w), w])
 
+    def _fit_header(self):
+        """Narrow window: the key hints leave the header buttons (they stay
+        in the tooltips), so nothing is cut."""
+        wide = self.width() >= 1180
+        self.search_key.setVisible(wide)
+        self.hdr_subtitle.setVisible(self.width() >= 1100)
+        sk = self.shortcut_text("settings") or "Ctrl+,"
+        self.btn_settings.setText(T(mw.tr("btn_settings")) +
+                                  (f"   {sk}" if wide else ""))
+        self.btn_settings.setToolTip(f"{T(mw.tr('btn_settings'))} ({sk})")
+        self.search.setToolTip(self.search.toolTip().split("\n")[0] +
+                               ("" if wide else "\n(Ctrl+K)"))
+
     def resizeEvent(self, ev):
         super().resizeEvent(ev)
+        self._fit_header()
         QtCore.QTimer.singleShot(0, self._size_inspector)
         want = mw.MODERN_NAV.get(self.style_name(), ("side", ""))[0]
         if want != "side" and getattr(self, "_placed_w", 0) != self.width():
@@ -1365,6 +1518,12 @@ class Window(QtWidgets.QMainWindow):
     def toggle_inspector(self, show):
         self.inspector_visible = bool(show)
         self.inspector.setVisible(self.inspector_visible)
+        if hasattr(self, "insp_btn"):
+            self.insp_btn.blockSignals(True)
+            self.insp_btn.setChecked(self.inspector_visible)
+            self.insp_btn.blockSignals(False)
+        if self.inspector_visible:
+            QtCore.QTimer.singleShot(0, self._size_inspector)
 
     def focus_search(self):
         self.search.setFocus(Qt.ShortcutFocusReason)
@@ -1400,9 +1559,23 @@ class Window(QtWidgets.QMainWindow):
 
     # ---- capture ---------------------------------------------------------
     def start_capture(self):
-        self.status_text.setText(T(
-            "Live capture in the new window is coming next; Demo Mode "
-            "works now (Session ▾)."))
+        self.open_classic()
+
+    def open_classic(self):
+        """Start the classic window for this session (MW_NO_QT) and close
+        this one: the way to a view or a dialog not moved yet."""
+        env = QtCore.QProcessEnvironment.systemEnvironment()
+        env.insert("MW_NO_QT", "1")
+        proc = QtCore.QProcess()
+        proc.setProcessEnvironment(env)
+        proc.setProgram(sys.executable)
+        proc.setArguments([os.path.abspath(mw.__file__)])
+        ok, _pid = proc.startDetached()
+        if ok:
+            self.close()
+        else:
+            self.status_text.setText(T("The classic window could not be "
+                                       "started."))
 
     def stop_capture(self):
         if self.ctl.data_mode == "demo":
@@ -1415,10 +1588,10 @@ class Window(QtWidgets.QMainWindow):
                 "Demo Mode ended — all demo data was discarded."))
         else:
             self.ctl.start_demo()
-            self.status_text.setText(T(
-                "Demo Mode — showing made-up traffic. Nothing is being "
-                "captured."))
-            self.goto("dash")
+            self.status_text.setText("")    # the state line says it
+            first = "dash" if not isinstance(self.tabs.get("dash"),
+                                             PendingTab) else "feed"
+            self.goto(first)
 
     # ---- the state line, the folio --------------------------------------
     def sync_state(self):
@@ -1441,7 +1614,7 @@ class Window(QtWidgets.QMainWindow):
                 "Mode from the Session menu."), "")
         else:
             lead, rest, btn = T("Watching."), "", ""
-        self.state_lead.setText(lead)
+        self.state_lead.setText(split_emoji(lead)[1])
         self.state_text.setText(rest)
         self.state_btn.setText(btn)
         self.state_btn.setVisible(bool(btn))
@@ -1460,25 +1633,53 @@ class Window(QtWidgets.QMainWindow):
             self.toggle_demo()
         self.sync_state()
 
+    @staticmethod
+    def _roman(n):
+        out = ""
+        for v, r in ((10, "X"), (9, "IX"), (5, "V"), (4, "IV"), (1, "I")):
+            while n >= v:
+                out, n = out + r, n - v
+        return out
+
     def _sync_folio(self):
+        """The page head (the view's name and the style's folio) and the
+        status bar's clock line for the terminal and instrument styles."""
         name = self.current_name()
         look = self.style_name()
-        label = self.tab_label(name)
-        parts = label.split(" ", 1)
-        if len(parts) == 2 and not any(c.isalnum() for c in parts[0]):
-            label = parts[1]
-        n = mw.TAB_ORDER.index(name) + 1 if name in mw.TAB_ORDER else 0
-        total = len(self.visible_names())
+        em, label = split_emoji(self.tab_label(name))
+        vis = self.visible_names()
+        n = vis.index(name) + 1 if name in vis else 0
+        total = len(vis)
+        now = time.strftime("%H:%M")
+        folio, title = {
+            "Sleek": ("", label),
+            "Signal / Voltage": (f"{n:04d}", label.upper()),
+            "Atlas": (T("Plate") + f" {self._roman(n)}", label),
+            "Scope": (f"CH{n}", label.upper()),
+            "Fiber": (f"port {n:03d}", label.lower()),
+            "Blueprint": (f"SHEET {n:02d}/{total}", label.upper()),
+            "Studio": (f"{n:02d}", label.upper()),
+            "Swiss": (f"{n:02d}", label),
+            "Root": ("", ""),
+            "Phosphor": (">", label.upper() + "_"),
+        }.get(look, ("", label))
+        self.page_folio.setText(folio)
+        self.page_folio.setVisible(bool(folio))
+        self.page_name.setText(title)
+        self.page_head.setVisible(bool(title))
+        icon = None
+        if look in ("", "Sleek", "Atlas") and em:
+            icon_name = emoji_icon_name(em)
+            if icon_name:
+                icon = pack_icon(icon_name, self.shell_k.get("accent",
+                                                             "#2b6cb0"), 20)
+        self.page_icon.setVisible(icon is not None)
+        if icon is not None:
+            self.page_icon.setPixmap(icon.pixmap(20, 20))
         self.folio.setText({
-            "Root": f"[mw] {label.lower()}  {time.strftime('%H:%M')}",
-            "Phosphor": f"{label.upper()} ▮  {time.strftime('%H:%M')}",
-            "Blueprint": f"SHEET {n} OF {total} · REV A",
-            "Atlas": f"Plate {n} of {total}",
-            "Scope": f"CH{n}  {time.strftime('%H:%M')}",
-            "Fiber": f"port {n:03d}",
-            "Studio": f"CH {n:02d}",
-            "Swiss": f"{n:02d} / {total}",
-            "Signal / Voltage": f"{label.upper()} ▸ {n:04d}",
+            "Root": f"[mw] {label.lower()}  {now}",
+            "Phosphor": f"{label.upper()} ▮  {now}",
+            "Scope": f"CH{n}  {now}",
         }.get(look, ""))
         self.folio.setVisible(bool(self.folio.text()))
 
@@ -1574,11 +1775,10 @@ class Window(QtWidgets.QMainWindow):
         self.search.setPlaceholderText("🔍  " + T(
             "Search devices, sites, alerts"))
         self.search_key.setText(self.shortcut_text("palette") or "Ctrl+K")
-        sk = self.shortcut_text("settings") or "Ctrl+,"
-        self.btn_settings.setText(T(mw.tr("btn_settings")) + f"   {sk}")
+        self._fit_header()
         self.setProperty("mwStyle", look or "Legacy")
-        apply_palette(QtWidgets.QApplication.instance(),
-                      shell_tokens(self.theme, look))
+        self.shell_k = shell_tokens(self.theme, look)
+        apply_palette(QtWidgets.QApplication.instance(), self.shell_k)
         self.setStyleSheet(base_qss(self.theme, look))
         style_mod = load_style_engine()
         if style_mod is not None:
@@ -1589,6 +1789,13 @@ class Window(QtWidgets.QMainWindow):
         self._place_nav()
         self.sync_state()
         self._sync_folio()
+        for tab in self.tabs.values():          # colours drawn into rows
+            fn = getattr(tab, "on_style", None)
+            if fn is not None:
+                try:
+                    fn()
+                except Exception:                    # noqa: BLE001
+                    mw.LOG.exception("Qt view %s restyle", tab.name)
 
 
 TAB_LABEL_KEYS = {}
@@ -1627,7 +1834,7 @@ def shell_tokens(t, look):
         "accent_fg": acc_fg, "focus": g("focus", accent),
         "sel": sel, "sel_fg": sel_fg,
         "button": mix(card, fg, 0.06), "button_hover": mix(card, fg, 0.12),
-        "stripe": mix(card, fg, 0.035), "nav_bg": g("nav_bg", bg),
+        "stripe": mix(card, fg, 0.06 if dark else 0.035), "nav_bg": g("nav_bg", bg),
         "nav_fg": g("nav_fg", fg), "status": g("side_bg", card),
         "quiet": g("mode_quiet_bg", card), "disabled": mix(fg, bg, 0.55),
         "tip_bg": g("tooltip_bg", card), "tip_fg": g("tooltip_fg", fg),
@@ -1655,21 +1862,75 @@ def apply_palette(app, k):
     app.setPalette(pal)
 
 
+NAV_MARK_QSS = {
+    # the selected view, marked the style's own way (MODERN_NAV's mark)
+    "pill": "background:{sel}; color:{sel_fg}; border-radius:13px;",
+    "block": "background:{sel}; color:{sel_fg}; border-radius:0;",
+    "under": "background:transparent; color:{fg}; border-radius:0;"
+             "border-bottom:3px solid {accent}; padding-bottom:2px;",
+    "box": "background:transparent; color:{fg}; border-radius:0;"
+           "border:1px solid {fg};",
+    "": "background:{sel}; color:{sel_fg};",
+}
+
+PAGE_HEAD_QSS = {
+    # (folio, name): each style's page head
+    "": ("", "font-size:15pt; font-weight:700;"),
+    "Sleek": ("", "font-size:17pt; font-weight:600;"),
+    "Signal / Voltage": ("background:{fg}; color:{bg}; font-weight:800;"
+                         "font-size:12pt; padding:3px 8px;",
+                         "font-size:15pt; font-weight:800;"
+                         "letter-spacing:2px;"),
+    "Atlas": ("color:{muted}; font-size:10pt; letter-spacing:3px;"
+              "text-transform:uppercase; font-family:Georgia,serif;",
+              "font-size:19pt; font-family:Georgia,'DejaVu Serif',serif;"
+              "font-style:italic;"),
+    "Scope": ("color:{accent}; border:1px solid {accent}; padding:1px 6px;"
+              "font-family:'Cascadia Mono',monospace; font-size:10pt;",
+              "font-size:13pt; font-weight:700; letter-spacing:3px;"),
+    "Fiber": ("color:{accent}; font-family:'Cascadia Mono',monospace;"
+              "font-size:10pt;", "font-size:15pt; font-weight:500;"),
+    "Blueprint": ("border:1px solid {fg}; padding:2px 8px; font-size:9pt;"
+                  "letter-spacing:2px; font-family:'Cascadia Mono',"
+                  "monospace;", "font-size:14pt; font-weight:600;"
+                  "letter-spacing:4px;"),
+    "Studio": ("background:{accent}; color:{accent_fg}; font-size:15pt;"
+               "font-weight:800; padding:2px 9px;",
+               "font-size:14pt; font-weight:700; letter-spacing:5px;"),
+    "Swiss": ("font-size:30pt; font-weight:800; color:{accent};",
+              "font-size:22pt; font-weight:800;"),
+    "Root": ("", ""),
+    "Phosphor": ("color:{accent}; font-size:15pt;",
+                 "font-size:15pt; letter-spacing:2px;"),
+}
+
+
 def base_qss(t, look):
     """The shell drawn plainly from the palette tokens (what the style
-    engine starts from). Selectors use object names (see CONTRACT.md)."""
+    engine starts from), with the shell's share of each style's form:
+    the selection mark, the page head, the corners, the type voice.
+    Selectors use object names (see CONTRACT.md)."""
     k = shell_tokens(t, look)
     mono = look in ("Root", "Phosphor")
     font = "font-family:'Cascadia Mono','Consolas','DejaVu Sans Mono'," \
         "monospace;" if mono else ""
-    radius = "0px" if look in ("Root", "Phosphor", "Blueprint", "Swiss") \
-        else "4px"
+    radius = "0px" if look in ("Root", "Phosphor", "Blueprint", "Swiss",
+                               "Studio", "Signal / Voltage") else "5px"
+    mark = mw.MODERN_NAV.get(look, ("side", ""))[1] if look else ""
+    sel_css = NAV_MARK_QSS.get(mark, NAV_MARK_QSS[""]).format(**k)
+    folio_css, name_css = PAGE_HEAD_QSS.get(look, PAGE_HEAD_QSS[""])
+    folio_css, name_css = folio_css.format(**k), name_css.format(**k)
+    swiss = look == "Swiss"
+    side_item = (f"text-align:left; padding:6px 10px; border:0;"
+                 f"border-left:3px solid transparent; color:{k['fg']};")
+    side_sel = (f"background:transparent; color:{k['fg']};"
+                f"font-weight:800; border-left:3px solid {k['accent']};")
     return f"""
     QWidget {{ color:{k['fg']}; {font} }}
     QMainWindow#mw, QWidget#central, QWidget#body, QStackedWidget#views,
-    QStackedWidget#views > QWidget {{ background:{k['bg']}; }}
+    QWidget#main, QStackedWidget#views > QWidget {{ background:{k['bg']}; }}
     QToolTip {{ background:{k['tip_bg']}; color:{k['tip_fg']};
-                border:1px solid {k['border']}; padding:4px; }}
+                border:1px solid {k['border']}; padding:5px; }}
     QFrame#header {{ background:{k['bg']}; border-bottom:1px solid
                      {k['border']}; }}
     QLabel#headerTitle {{ font-size:16pt; font-weight:700; }}
@@ -1683,63 +1944,90 @@ def base_qss(t, look):
     QLabel#stateLead {{ font-weight:700; }}
     QFrame#captureBar {{ background:{k['bg']}; }}
     QPushButton, QToolButton {{ background:{k['button']}; border:1px solid
-        {k['border']}; border-radius:{radius}; padding:3px 10px; }}
+        {k['border']}; border-radius:{radius}; padding:4px 11px;
+        min-height:20px; }}
     QPushButton:hover, QToolButton:hover {{ background:{k['button_hover']}; }}
     QPushButton:checked, QToolButton:checked {{ background:{k['sel']};
         color:{k['sel_fg']}; border-color:{k['sel']}; }}
-    QPushButton:disabled, QToolButton:disabled {{ color:{k['disabled']}; }}
+    QToolButton#segment {{ padding:4px 14px; }}
+    QToolButton#segment:checked {{ background:{k['accent']};
+        color:{k['accent_fg']}; border-color:{k['accent']};
+        font-weight:600; }}
+    QPushButton:disabled, QToolButton:disabled {{ color:{k['disabled']};
+        background:{k['bg']}; border-style:dashed; }}
     QPushButton:focus, QToolButton:focus, QLineEdit:focus, QComboBox:focus,
     QCheckBox:focus {{ border:2px solid {k['focus']}; }}
     QPushButton::menu-indicator {{ subcontrol-position:right center;
         right:4px; }}
     QPushButton#primary {{ background:{k['accent']}; color:{k['accent_fg']};
-        border-color:{k['accent']}; font-weight:700; padding:4px 16px; }}
+        border-color:{k['accent']}; font-weight:700; padding:5px 16px; }}
     QLineEdit, QComboBox {{ background:{k['field']}; border:1px solid
-        {k['border']}; border-radius:{radius}; padding:2px 6px;
-        selection-background-color:{k['sel']};
+        {k['border']}; border-radius:{radius}; padding:3px 6px;
+        min-height:20px; selection-background-color:{k['sel']};
         selection-color:{k['sel_fg']}; }}
+    QComboBox::drop-down {{ border:0; width:18px; }}
     QComboBox QAbstractItemView {{ background:{k['card']};
         border:1px solid {k['border']}; selection-background-color:
         {k['sel']}; selection-color:{k['sel_fg']}; }}
-    QCheckBox::indicator {{ width:13px; height:13px; border:1px solid
+    QCheckBox::indicator {{ width:14px; height:14px; border:1px solid
         {k['muted']}; background:{k['field']}; border-radius:2px; }}
     QCheckBox::indicator:checked {{ background:{k['accent']};
         border-color:{k['accent']}; }}
     QMenu {{ background:{k['card']}; border:1px solid {k['border']}; }}
+    QMenu::item {{ padding:5px 18px; }}
     QMenu::item:selected {{ background:{k['sel']}; color:{k['sel_fg']}; }}
-    QFrame#nav {{ background:{k['nav_bg']}; }}
+    QFrame#nav {{ background:{k['bg'] if swiss else k['nav_bg']};
+        {('border-right:1px solid ' + k['fg'] + ';') if swiss else ''} }}
     QLabel#navCaption {{ color:{k['muted']}; font-size:8pt;
-                         padding:6px 6px 1px 6px; }}
-    QToolButton#navItem {{ background:transparent; color:{k['nav_fg']};
-        padding:4px 9px; border:0; text-align:left; }}
-    QToolButton#navItem:hover {{ background:{k['button_hover']}; }}
-    QToolButton#navItem:checked {{ background:{k['sel']};
-        color:{k['sel_fg']}; font-weight:700; }}
-    QToolButton#navItem:focus {{ border:2px solid {k['focus']}; }}
+        padding:6px 6px 1px 6px; {'font-weight:700;' if swiss else ''} }}
+    QPushButton#navItem {{ background:transparent; color:{k['nav_fg']};
+        padding:5px 10px; border:0; border-radius:{radius};
+        {side_item if swiss else ''} }}
+    QPushButton#navItem:hover {{ background:{k['button_hover']}; }}
+    QPushButton#navItem:checked {{ font-weight:700;
+        {side_sel if swiss else sel_css} }}
+    QPushButton#navItem:focus {{ border:2px solid {k['focus']}; }}
     QToolButton#navGroup {{ background:transparent; color:{k['muted']};
-        border:0; padding:3px 10px; font-weight:600; }}
+        border:0; padding:4px 12px; font-weight:600; }}
     QToolButton#navGroup:checked {{ color:{k['fg']}; border-bottom:2px solid
-        {k['sel']}; }}
-    QToolButton#navArrow {{ padding:2px 6px; }}
-    QFrame#inspector {{ background:{k['card']}; border-left:1px solid
-                        {k['border']}; }}
+        {k['accent']}; }}
+    QToolButton#navArrow {{ padding:2px 7px; }}
+    QFrame#pageHead {{ background:transparent; }}
+    QLabel#pageFolio {{ {folio_css} }}
+    QLabel#pageName {{ {name_css} }}
+    QFrame#inspector {{ background:{k['card']}; border:1px solid
+        {k['border']}; border-radius:{radius}; }}
     QLabel#inspectorTitle {{ font-size:12pt; font-weight:700; }}
-    QLabel#inspectorLegend {{ color:{k['muted']}; font-size:8pt;
-                              padding:4px 10px; }}
+    QLabel#levelChip {{ color:{k['muted']}; border:1px solid {k['border']};
+        border-radius:{radius}; padding:1px 6px; font-size:8pt; }}
     QTextBrowser#inspectorText {{ background:{k['card']}; border:0;
-                                  padding:0 8px; }}
+        padding:0 8px; }}
     QFrame#statusBar {{ background:{k['status']}; border-top:1px solid
                         {k['border']}; }}
+    QLabel#folio {{ color:{k['muted']}; }}
     QLabel#pageTitle {{ font-size:14pt; font-weight:700; }}
     QTableView, QTreeView, QListView, QTextBrowser {{ background:{k['card']};
         alternate-background-color:{k['stripe']}; border:1px solid
-        {k['border']}; gridline-color:{k['border']};
+        {k['border']}; border-radius:{radius}; gridline-color:{k['border']};
         selection-background-color:{k['sel']};
         selection-color:{k['sel_fg']}; }}
+    QTreeView::item, QListView::item {{ min-height:24px; padding:0 4px; }}
+    QTableView::item {{ padding:0 8px; }}
+    QTreeView::item:selected, QListView::item:selected {{
+        background:{k['sel']}; color:{k['sel_fg']}; }}
+    QTextBrowser#securityText {{ background:{k['bg']}; border:0; }}
     QHeaderView::section {{ background:{k['card']}; color:{k['muted']};
-        border:0; border-bottom:1px solid {k['border']}; padding:4px; }}
+        border:0; border-bottom:1px solid {k['border']};
+        padding:5px 6px; font-weight:600; }}
     QSplitter::handle {{ background:{k['bg']}; }}
-    QScrollBar {{ background:{k['bg']}; }}
+    QScrollBar:vertical {{ background:transparent; width:10px; margin:0; }}
+    QScrollBar:horizontal {{ background:transparent; height:10px;
+        margin:0; }}
+    QScrollBar::handle {{ background:{k['border']}; border-radius:4px;
+        min-height:24px; min-width:24px; }}
+    QScrollBar::handle:hover {{ background:{k['muted']}; }}
+    QScrollBar::add-line, QScrollBar::sub-line {{ width:0; height:0; }}
+    QScrollBar::add-page, QScrollBar::sub-page {{ background:none; }}
     """
 
 

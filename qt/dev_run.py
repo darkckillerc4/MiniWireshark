@@ -18,7 +18,7 @@ if "MINIWIRESHARK_DATA" not in os.environ:      # never the real settings
     os.environ["MINIWIRESHARK_CONFIG"] = os.path.join(_tmp, "c.json")
 import miniwireshark as mw  # noqa: E402
 import mw_qt_app as qa
-from PySide6 import QtCore, QtWidgets
+from PySide6 import QtCore, QtGui, QtWidgets
 cfg = mw.AppConfig()
 cfg.set("appearance.mode", "Modern")
 cfg.set("appearance.beginner_mode", os.environ.get("BEG", "0") == "1")
@@ -35,6 +35,7 @@ def pump(ms):
 def go():
     win = [w for w in _app.topLevelWidgets() if isinstance(w, qa.Window)][0]
     win.resize(W, H); pump(300)
+    QtGui.QCursor.setPos(win.mapToGlobal(QtCore.QPoint(W - 5, 5)))  # not over a list
     for style, theme in looks:
         cfg.set("appearance.modern_style", style); cfg.set("appearance.theme", theme)
         mw.set_modern("Modern", style); win.apply_style(); pump(300); win.resize(W, H); pump(300)

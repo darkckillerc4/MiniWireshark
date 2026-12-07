@@ -8,6 +8,7 @@ DisplayFilter, help_topics), so the words and rules are the Tk window's.
 from __future__ import annotations
 
 import collections
+import contextlib
 import time
 import types
 
@@ -47,6 +48,8 @@ def pair(text, widget):
 def label(text, muted=False):
     lbl = QtWidgets.QLabel(T(text))
     if muted:
+        lbl.setWordWrap(True)          # a sentence wraps, never widens
+    if muted:
         lbl.setObjectName("muted")
     return lbl
 
@@ -54,7 +57,8 @@ def label(text, muted=False):
 def combo(values, current=None):
     box = QtWidgets.QComboBox()
     for v in values:
-        box.addItem(T(v), v)                 # shown translated, kept English
+        box.addItem(qa.split_emoji(T(v))[1], v)   # shown translated and
+                                             # without its emoji; kept English
     if current is not None:
         box.setCurrentIndex(max(0, list(values).index(current)))
     return box
@@ -74,8 +78,30 @@ def tree(columns):
         if stretch:
             hdr.setSectionResizeMode(i, QtWidgets.QHeaderView.Stretch)
     hdr.setStretchLastSection(False)
+    hdr.setDefaultAlignment(Qt.AlignLeft | Qt.AlignVCenter)
     t.setSelectionMode(QtWidgets.QAbstractItemView.SingleSelection)
     return t
+
+
+def dot_icon(color, size=10):
+    """A filled dot: a category or a level, beside its word (colour is
+    never the only sign)."""
+    pm = QtGui.QPixmap(size * 2, size * 2)
+    pm.fill(Qt.transparent)
+    p = QtGui.QPainter(pm)
+    p.setRenderHint(QtGui.QPainter.Antialiasing)
+    p.setPen(Qt.NoPen)
+    p.setBrush(QtGui.QColor(color))
+    p.drawEllipse(QtCore.QRectF(2, 2, size * 2 - 4, size * 2 - 4))
+    p.end()
+    pm.setDevicePixelRatio(2.0)
+    return QtGui.QIcon(pm)
+
+
+def strip_symbol(text):
+    """"🔎 192.168.50.40 said…" -> "192.168.50.40 said…" (the category
+    column carries the meaning the symbol carried)."""
+    return qa.split_emoji(str(text))[1]
 
 
 def empty_line():
@@ -88,11 +114,13 @@ def empty_line():
 # ---------------------------------------------------------------------------
 #  Happening (the live feed)
 # ---------------------------------------------------------------------------
-TAG_TOKEN = {"dns": "feed_dns", "secure": "feed_secure",
-             "unsecure": "feed_unsecure", "device": "feed_device",
-             "other": "text_fg", "alert": "danger_fg"}
-TAG_FALLBACK = {"dns": "#6a2ca0", "secure": "#0b5394", "unsecure": "#0b6b3a",
-                "device": "#8a5a00", "other": "", "alert": "#a01a08"}
+TAG_TOKEN = {"dns": "chart_c", "secure": "chart_a",
+             "unsecure": "warn_fg", "device": "chart_d",
+             "other": "muted_fg", "alert": "danger_fg"}
+TAG_FALLBACK = {"dns": "#6a2ca0", "secure": "#0b5394", "unsecure": "#a05608",
+                "device": "#8a5a00", "other": "#666666", "alert": "#a01a08"}
+TAG_WORD = {"dns": "Lookup", "secure": "Secure", "unsecure": "Not secure",
+            "device": "Device", "other": "Other", "alert": "Alert"}
 
 
 @register_tab
@@ -133,8 +161,8 @@ class FeedView(QtTab):
         lay.addWidget(hint)
         self.hint = empty_line()
         lay.addWidget(self.hint)
-        self.tree = tree([("Who", 260, False), ("What they did", 600, True),
-                          ("When", 110, False)])
+        self.tree = tree([("Kind", 120, False), ("Who", 230, False),
+                          ("What they did", 600, True), ("When", 90, False)])
         self.tree.setObjectName("feedList")
         self.tree.viewport().installEventFilter(self)
         self.tree.itemActivated.connect(self._activated)
@@ -175,12 +203,18 @@ class FeedView(QtTab):
 
     def _item(self, row):
         tag, who, did, when = row
-        it = QtWidgets.QTreeWidgetItem([str(who), self.shown(did),
-                                        str(when)])
+        it = QtWidgets.QTreeWidgetItem([
+            T(TAG_WORD.get(tag, "Other")), strip_symbol(who),
+            strip_symbol(self.shown(did)), str(when)])
         col = self.win.theme.get(TAG_TOKEN.get(tag, "")) or \
-            TAG_FALLBACK.get(tag)
-        if col:
-            it.setForeground(1, QtGui.QBrush(QtGui.QColor(col)))
+            TAG_FALLBACK.get(tag, "#666666")
+        it.setIcon(0, dot_icon(col))
+        if str(who) == "…":                  # a digest line
+            f = it.font(2)
+            f.setItalic(True)
+            it.setFont(2, f)
+            it.setForeground(2, QtGui.QBrush(QtGui.QColor(
+                self.win.tok("muted_fg"))))
         it.setData(0, Qt.UserRole, row)
         return it
 
@@ -204,12 +238,12 @@ class FeedView(QtTab):
     def update_pause_label(self):
         n = len(self.buffer)
         if self.paused:
-            text = (T("▶  Resume") + f" ({n} " + T("waiting") + ")") if n \
-                else T("▶  Resume")
+            text = (strip_symbol(T("▶  Resume")) + f" ({n} " + T("waiting")
+                    + ")") if n else strip_symbol(T("▶  Resume"))
         else:
-            text = T("⏸  Pause feed")
+            text = strip_symbol(T("⏸  Pause feed"))
         self.pause_btn.setText(text)
-        if self.hover and not self.paused:
+        if self.holding() and not self.paused:
             self.hint.setText(T(
                 "Paused while the pointer is over the list — move it away "
                 "to resume") + (f" ({n} " + T("waiting") + ")" if n else ""))
@@ -229,7 +263,7 @@ class FeedView(QtTab):
         m = mw()
         cfg = m.FEED_SPEEDS.get(self.speed,
                                 m.FEED_SPEEDS[m.DEFAULT_FEED_SPEED])
-        if self.paused or self.hover:
+        if self.paused or self.holding():
             self.update_pause_label()
             return 300
         buf, self.buffer = self.buffer, []
@@ -251,8 +285,13 @@ class FeedView(QtTab):
             self.refresh()
         return cfg["interval"]
 
+    def holding(self):
+        """The pointer over a list that has lines holds it still; over an
+        empty list there is nothing to hold, so new lines come in."""
+        return self.hover and self.tree.topLevelItemCount() > 0
+
     def refresh(self):
-        if self.hover and not self.paused:
+        if self.holding() and not self.paused:
             return
         if self.tree.topLevelItemCount():
             text = ""
@@ -265,6 +304,9 @@ class FeedView(QtTab):
                      "MiniWireshark is watching and devices do something.")
         self.hint.setText(text)
         self.hint.setVisible(bool(text))
+
+    def on_style(self):
+        self.refilter()
 
     def _activated(self, item, _col):
         row = item.data(0, Qt.UserRole)
@@ -281,8 +323,10 @@ class FeedView(QtTab):
 # ---------------------------------------------------------------------------
 #  Timeline
 # ---------------------------------------------------------------------------
-SEV_TOKEN = {"WARNING": ("warn_fg", "#8a5a00"),
+SEV_TOKEN = {"INFO": ("muted_fg", "#666666"),
+             "WARNING": ("warn_fg", "#8a5a00"),
              "DANGER": ("danger_fg", "#a01a08")}
+SEV_WORD = {"INFO": "Info", "WARNING": "Warning", "DANGER": "Danger"}
 
 
 @register_tab
@@ -362,18 +406,29 @@ class TimelineView(QtTab):
 
     def _item(self, e):
         m = mw()
-        icon = m.MiniWireshark.SEVERITY_ICON.get(e["severity"], "•")
         old = e.get("live", True) is False and time.time() - e["when"] > 86400
+        sev = e["severity"]
         it = QtWidgets.QTreeWidgetItem([
-            f"{icon} {e['severity']}", m.fmt_clock(e["when"], with_date=old),
+            T(SEV_WORD.get(sev, sev)), m.fmt_clock(e["when"], with_date=old),
             m.translate_text(e["kind"]),
-            m.translate_event(m.timeline_text(self.model, e))])
-        tok = SEV_TOKEN.get(e["severity"])
-        if tok:
-            col = self.win.theme.get(tok[0]) or tok[1]
+            strip_symbol(m.translate_event(m.timeline_text(self.model, e)))])
+        tok = SEV_TOKEN.get(sev, ("muted_fg", "#666666"))
+        col = self.win.theme.get(tok[0]) or tok[1]
+        it.setIcon(0, dot_icon(col))
+        if sev != "INFO":
             it.setForeground(0, QtGui.QBrush(QtGui.QColor(col)))
+            f = it.font(0)
+            f.setBold(True)
+            it.setFont(0, f)
         it.setData(0, Qt.UserRole, e)
         return it
+
+    def _sev_column(self):
+        """The level column only when levels differ (a column of fifteen
+        "Info" says nothing)."""
+        levels = {self.tree.topLevelItem(i).data(0, Qt.UserRole)["severity"]
+                  for i in range(min(self.tree.topLevelItemCount(), 400))}
+        self.tree.setColumnHidden(0, len(levels) <= 1)
 
     def _fill_devices(self):
         cur = self.dev_box.currentData()
@@ -401,6 +456,9 @@ class TimelineView(QtTab):
         self.pending = []
         self._status()
         self.strip.update()
+
+    def on_style(self):
+        self.rebuild()
 
     def on_events(self, kind, events):
         if kind != "timeline":
@@ -430,6 +488,7 @@ class TimelineView(QtTab):
             self._fill_devices()
 
     def _status(self):
+        self._sev_column()
         n = self.tree.topLevelItemCount()
         total = len(self.model.timeline)
         if n:
@@ -464,50 +523,114 @@ class TimelineView(QtTab):
 
 
 class Strip(QtWidgets.QWidget):
-    """Events per minute for the last hour, anti-aliased (the Tk strip's
-    job; the style engine may restyle it)."""
+    """Events over the session: up to 60 bars on a time axis (start and
+    end times under it, the busiest bar's count above it), each bar
+    stacked by level. With less than two minutes of events it is one
+    plain sentence instead of a lone bar. Hover: that bar's time and
+    count."""
+
+    BINS = 60
 
     def __init__(self, view):
         super().__init__()
         self.view = view
         self.setObjectName("timelineStrip")
-        self.setFixedHeight(34)
+        self.setFixedHeight(64)
         self.setFocusPolicy(Qt.TabFocus)
-        self.setToolTip(T("Events per minute"))
+        self.setMouseTracking(True)
+        self._bins = []
+        self._span = (0, 0, 1)
+
+    def compute(self):
+        with gate():
+            tl = list(self.view.model.timeline)
+            now = self.view.model.now()
+        if not tl:
+            return [], (now, now, 1)
+        t0 = tl[0]["when"]
+        span = now - t0
+        if span < 120:                 # under two minutes: a sentence
+            return [[len(tl), 0, 0]], (t0, now, 60.0)
+        # the axis covers at least 30 minutes, so a young session's bars
+        # stay thin at the right and the axis means the same as it grows
+        t0 = min(t0, now - 1800)
+        width = (now - t0) / self.BINS
+        n = self.BINS
+        bins = [[0, 0, 0] for _ in range(n)]
+        rank = {"INFO": 0, "WARNING": 1, "DANGER": 2}
+        for e in tl:
+            i = min(n - 1, max(0, int((e["when"] - t0) // width)))
+            bins[i][rank.get(e["severity"], 0)] += 1
+        return bins, (t0, now, width)
 
     def paintEvent(self, _ev):
         win = self.view.win
+        bins, (t0, t1, width) = self.compute()
+        self._bins, self._span = bins, (t0, t1, width)
         p = QtGui.QPainter(self)
         p.setRenderHint(QtGui.QPainter.Antialiasing)
         w, h = self.width(), self.height()
-        with gate():
-            tl = self.view.model.timeline
-            now = self.view.model.now()
-            bins = [0] * 60
-            for e in reversed(tl):
-                age = now - e["when"]
-                if age > 3600:
-                    break
-                if age >= 0:
-                    bins[59 - min(59, int(age // 60))] += 1
-        peak = max(bins) or 1
-        bw = w / 60.0
-        acc = QtGui.QColor(win.tok("accent"))
-        base = QtGui.QColor(win.tok("border"))
-        p.setPen(QtGui.QPen(base, 1))
-        p.drawLine(0, h - 1, w, h - 1)
+        muted = QtGui.QColor(win.tok("muted_fg"))
+        f = p.font()
+        f.setPointSizeF(max(8.0, f.pointSizeF() - 1))
+        p.setFont(f)
+        total = sum(sum(b) for b in bins)
+        if len(bins) < 2:
+            p.setPen(muted)
+            text = T("No events yet.") if not total else (
+                f"{total} " + T("events so far, in the last two minutes. "
+                                "The chart starts after two minutes."))
+            p.drawText(QtCore.QRectF(0, 0, w, h),
+                       int(Qt.AlignVCenter | Qt.AlignLeft), text)
+            p.end()
+            return
+        top, base = 16, h - 16
+        peak = max(sum(b) for b in bins) or 1
+        bw = w / len(bins)
+        cols = [QtGui.QColor(win.tok("chart_a")),
+                QtGui.QColor(win.tok("warn_fg")),
+                QtGui.QColor(win.tok("danger_fg"))]
         p.setPen(Qt.NoPen)
-        p.setBrush(acc)
-        for i, v in enumerate(bins):
-            if v:
-                bh = max(2.0, (h - 6) * v / peak)
-                p.drawRoundedRect(QtCore.QRectF(i * bw + 1, h - 1 - bh,
-                                                max(1.0, bw - 2), bh), 1, 1)
+        for i, b in enumerate(bins):
+            y = base
+            for lvl, v in enumerate(b):
+                if not v:
+                    continue
+                bh = (base - top) * v / peak
+                p.setBrush(cols[lvl])
+                p.drawRect(QtCore.QRectF(i * bw + 1, y - bh,
+                                         max(1.0, bw - 2), bh))
+                y -= bh
+        p.setPen(QtGui.QPen(QtGui.QColor(win.tok("border")), 1))
+        p.drawLine(0, base, w, base)
+        p.setPen(muted)
+        m = qa.mw
+        p.drawText(QtCore.QRectF(0, base + 2, w / 2, 14),
+                   int(Qt.AlignLeft | Qt.AlignTop), m.fmt_clock(t0))
+        p.drawText(QtCore.QRectF(w / 2, base + 2, w / 2, 14),
+                   int(Qt.AlignRight | Qt.AlignTop), T("now"))
+        mins = width / 60
+        per = f"{mins:.0f} min" if mins >= 1 else f"{width:.0f} s"
+        p.drawText(QtCore.QRectF(0, 0, w, 14), int(Qt.AlignLeft),
+                   f"{T('Events per')} {per} · {T('busiest')}: {peak}")
         if self.hasFocus():
-            p.setPen(QtGui.QPen(acc, 2))
+            p.setPen(QtGui.QPen(QtGui.QColor(win.tok("focus")), 2))
             p.setBrush(Qt.NoBrush)
             p.drawRect(1, 1, w - 2, h - 2)
         p.end()
+
+    def mouseMoveEvent(self, ev):
+        if len(self._bins) < 2:
+            return
+        i = min(len(self._bins) - 1, int(ev.position().x() /
+                                         (self.width() / len(self._bins))))
+        t0, _t1, width = self._span
+        b = self._bins[i]
+        QtWidgets.QToolTip.showText(
+            ev.globalPosition().toPoint(),
+            f"{qa.mw.fmt_clock(t0 + i * width)}: {sum(b)} " + T("events") +
+            (f" ({b[1]} " + T("warnings") + ")" if b[1] else "") +
+            (f" ({b[2]} " + T("dangers") + ")" if b[2] else ""), self)
 
 
 # ---------------------------------------------------------------------------
@@ -529,14 +652,23 @@ class PacketModel(QtCore.QAbstractTableModel):
         return len(self.COLS)
 
     def headerData(self, s, orient, role=Qt.DisplayRole):
-        if orient == Qt.Horizontal and role == Qt.DisplayRole:
+        if orient != Qt.Horizontal:
+            return None
+        if role == Qt.DisplayRole:
+            if s == 1 and self.view.ctx.time_zero():
+                return T("Time") + " (s)"
             return T(self.COLS[s])
+        if role == Qt.TextAlignmentRole:          # over its data
+            return int((Qt.AlignRight if s in (0, 1, 5, 6) else
+                        Qt.AlignLeft) | Qt.AlignVCenter)
         return None
 
     def data(self, idx, role=Qt.DisplayRole):
         if role == Qt.TextAlignmentRole:
             return int(Qt.AlignRight | Qt.AlignVCenter) if idx.column() in \
-                (0, 5, 6) else int(Qt.AlignLeft | Qt.AlignVCenter)
+                (0, 1, 5, 6) else int(Qt.AlignLeft | Qt.AlignVCenter)
+        if role == Qt.FontRole and idx.column() in (0, 1, 5, 6):
+            return self.view.num_font
         if role != Qt.DisplayRole:
             return None
         d = self.rows[idx.row()]
@@ -622,9 +754,14 @@ class PacketsView(QtTab):
         self.table.setSelectionMode(
             QtWidgets.QAbstractItemView.SingleSelection)
         self.table.verticalHeader().setVisible(False)
-        self.table.verticalHeader().setDefaultSectionSize(22)
+        self.table.verticalHeader().setDefaultSectionSize(24)
+        self.num_font = QtGui.QFont(self.table.font())
+        self.num_font.setStyleHint(QtGui.QFont.Monospace)
+        if hasattr(QtGui.QFont, "Tag"):              # tabular digits
+            with contextlib.suppress(Exception):
+                self.num_font.setFeature(QtGui.QFont.Tag("tnum"), 1)
         hdr = self.table.horizontalHeader()
-        for i, w in enumerate((70, 95, 180, 180, 80, 60, 55)):
+        for i, w in enumerate((64, 86, 170, 170, 76, 64, 56)):
             self.table.setColumnWidth(i, w)
         hdr.setStretchLastSection(True)
         self.table.selectionModel().currentRowChanged.connect(self._picked)
@@ -778,9 +915,6 @@ class SecurityView(QtTab):
     def build(self):
         lay = QtWidgets.QVBoxLayout(self)
         lay.setContentsMargins(14, 10, 14, 10)
-        head = QtWidgets.QLabel("🔒  " + T("Security check"))
-        head.setObjectName("pageTitle")
-        lay.addWidget(head)
         lay.addWidget(label("Friendly explanations of what I've noticed. "
                             "Unusual is not the same as dangerous.", True))
         bar = toolbar(lay)
@@ -795,6 +929,8 @@ class SecurityView(QtTab):
         bar.addWidget(self.fold_btn)
         self.text = QtWidgets.QTextBrowser()
         self.text.setObjectName("securityText")
+        self.text.setLineWrapMode(QtWidgets.QTextEdit.FixedPixelWidth)
+        self.text.setLineWrapColumnOrWidth(860)    # about 100 characters
         lay.addWidget(self.text, 1)
         self.shim = None
         self._sig = None
@@ -838,17 +974,66 @@ class SecurityView(QtTab):
         if sig == self._sig:
             return
         self._sig = sig
-        w = self.win
-        styles = {"h1": "font-size:13pt;font-weight:700",
-                  "good": f"color:{w.tok('good_fg')}",
-                  "warn": f"color:{w.tok('warn_fg')}",
-                  "bad": f"color:{w.tok('danger_fg')}",
-                  "dim": f"color:{w.tok('muted_fg')}",
-                  "fold_h": "font-weight:700"}
         bar = self.text.verticalScrollBar()
         y = bar.value()
-        self.text.setHtml(shim.html(styles))
+        self.text.setHtml(self.cards(shim.parts))
         bar.setValue(y)
+
+    def cards(self, parts):
+        """One card per section: a coloured edge and a word for its worst
+        line (colour is never the only sign), the title, then the lines;
+        quiet text in the muted colour."""
+        w = self.win
+        esc = qa.QtInspector._esc
+        secs, cur = [], None
+        for text, tags in parts:
+            if "h1" in tags:
+                cur = [text.strip(), []]
+                secs.append(cur)
+                continue
+            if cur is None:
+                cur = ["", []]
+                secs.append(cur)
+            cur[1].append((text, tags))
+        tone = {"bad": ("danger_fg", "Check this"),
+                "warn": ("warn_fg", "Worth a look"),
+                "good": ("good_fg", "Fine")}
+        html = []
+        for title, lines in secs:
+            tags = {t for _x, ts in lines for t in ts}
+            worst = next((k for k in ("bad", "warn", "good") if k in tags),
+                         None)
+            edge = w.tok(tone[worst][0]) if worst else w.tok("border")
+            badge = (f"<span style='color:{edge};font-weight:600'>"
+                     f"{esc(T(tone[worst][1]))}</span>") if worst else ""
+            body = []
+            for text, ts in lines:
+                css = ""
+                if "good" in ts:
+                    css = f"color:{w.tok('good_fg')}"
+                elif "warn" in ts:
+                    css = f"color:{w.tok('warn_fg')}"
+                elif "bad" in ts:
+                    css = f"color:{w.tok('danger_fg')}"
+                elif "dim" in ts or "body" in ts:
+                    css = f"color:{w.tok('muted_fg')}"
+                elif "fold_h" in ts:
+                    css = "font-weight:600"
+                t = esc(text.strip("\n")).replace("\n", "<br>")
+                t = t.lstrip()
+                body.append(f"<div style='{css};margin-top:2px'>{t}</div>")
+            html.append(
+                "<table width='100%' cellspacing='0' cellpadding='0' "
+                "style='margin-bottom:10px'><tr>"
+                f"<td width='4' style='background:{edge}'></td>"
+                f"<td style='background:{w.tok('card_bg')};"
+                f"padding:10px 14px'>"
+                f"<table width='100%' cellspacing='0' cellpadding='0'><tr>"
+                f"<td style='font-size:12pt;font-weight:700'>"
+                f"{esc(T(title)) if title else ''}</td>"
+                f"<td align='right'>{badge}</td></tr></table>"
+                + "".join(body) + "</td></tr></table>")
+        return "".join(html)
 
     def reset(self):
         self._sig = None
@@ -973,9 +1158,8 @@ class HelpView(QtTab):
         m = mw()
         lay = QtWidgets.QVBoxLayout(self)
         lay.setContentsMargins(14, 10, 14, 10)
-        head = QtWidgets.QLabel("❓  " + T("Help / About") +
-                                f" — MiniWireshark {m.SCRIPT_VERSION}")
-        head.setObjectName("pageTitle")
+        head = QtWidgets.QLabel(f"MiniWireshark {m.SCRIPT_VERSION}")
+        head.setObjectName("muted")
         lay.addWidget(head)
         bar = toolbar(lay)
         self.demo_btn = QtWidgets.QPushButton()
@@ -1001,6 +1185,9 @@ class HelpView(QtTab):
         left.addWidget(self.q)
         self.list = QtWidgets.QListWidget()
         self.list.setObjectName("helpTopics")
+        self.list.setWordWrap(True)
+        self.list.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.list.setTextElideMode(Qt.ElideNone)
         self.list.currentItemChanged.connect(self._picked)
         left.addWidget(self.list, 1)
         lw = QtWidgets.QWidget()
