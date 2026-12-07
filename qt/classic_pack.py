@@ -41,7 +41,7 @@ CLASSIC_QT = {
     "chart": {"line": 2.0, "line_hc": 3.0,
               # QPen dash lengths are in pen widths: 5/4 px and 4/3 px
               "dash": (2.5, 2.0), "dash_hc": (4 / 3, 1.0), "ticks": 5, "gutter": 44,
-              "dot": 4, "swatch": 20},
+              "dot": 8, "swatch": 20},
     "header_bg": "#2b3a55", "header_fg": "#ffffff",
     "motion_ms": 0,
 }
@@ -120,6 +120,13 @@ def classic_qt_tokens(t, palette=None, name=""):
         k["btn_hover"] = "#dadbdf"
         k["btn_pressed"] = "#cecfd2"
         k["disabled_fg"] = "#6f6f6f"
+    if hc:          # disabled must still read at 4.5:1 in high contrast
+        k["disabled_fg"] = "#b0b6c0" if dark else "#444444"
+    k["placeholder_fg"] = t["muted_fg"]     # 6:1 light, 7:1 dark
+    # Tk's TabStrip: shown tab = tab_bg (the panel) under a 3 px accent
+    # bar; the others side_bg with a side_bg bar; all labels text_fg bold
+    k["tab_off_bg"] = t.get("side_bg", k["btn_bg"])
+    k["panel_bg"] = t.get("tab_bg", t["text_bg"])
     k["primary"] = "#1f66c7"
     k["primary_hover"] = _mix("#1f66c7", "#000000", 0.05)
     k["primary_pressed"] = _mix("#1f66c7", "#000000", 0.10)
@@ -142,6 +149,22 @@ def classic_qt_assets(k, folder):
                     f'fill="none" stroke="{col}" stroke-width="1.5" '
                     'stroke-linecap="round" stroke-linejoin="round"/></svg>')
         out[name] = path.replace("\\", "/")
+    # a check box: square, the tick drawn (state is never colour alone)
+    for name, fill, edge, tick in (
+            ("check_on", k["accent"], k["accent"], "#ffffff"),
+            ("check_off", k["text_bg"], k["field_border"], None),
+            ("check_on_off", k["btn_bg"], k["border"], k["disabled_fg"])):
+        key = "-".join(c.lstrip("#") for c in (fill, edge, tick or "0"))
+        path = os.path.join(folder, f"{name}-{key}.svg")
+        mark = ('<path d="M3.5 7.2l2.4 2.4 4.6-5" fill="none" '
+                f'stroke="{tick}" stroke-width="2" stroke-linecap="square"/>'
+                if tick else "")
+        with open(path, "w", encoding="utf-8") as f:
+            f.write('<svg xmlns="http://www.w3.org/2000/svg" width="14" '
+                    'height="14" viewBox="0 0 14 14"><rect x=".5" y=".5" '
+                    f'width="13" height="13" fill="{fill}" stroke="{edge}"/>'
+                    f'{mark}</svg>')
+        out[name] = path.replace("\\", "/")
     return out
 
 
@@ -154,9 +177,14 @@ def classic_shell_qss(k, assets=None):
             "'Noto Sans','DejaVu Sans',sans-serif;")
     return f"""
     QWidget {{ {font} font-size:{ty['body'][0]}px; }}
-    QMainWindow#mw, QWidget#central, QWidget#body, QStackedWidget#views,
-    QWidget#main, QStackedWidget#views > QWidget {{
+    QMainWindow#mw, QWidget#central, QWidget#body {{
         background:{k['window_bg']}; }}
+    /* Tk's panel: the shown tab's colour, inside a 1 px border */
+    QWidget#main {{ background:{k['panel_bg']}; border:1px solid
+        {k['border']}; }}
+    QStackedWidget#views, QStackedWidget#views > QWidget,
+    QFrame#pageHead {{ background:{k['panel_bg']}; border:0; }}
+    QLabel#pageIcon {{ max-width:0; max-height:0; margin:0; padding:0; }}
     QToolTip {{ background:{k['tooltip_bg']}; color:{k['tooltip_fg']};
         border:1px solid {k['border']}; border-radius:0; padding:4px 6px; }}
 
@@ -164,7 +192,7 @@ def classic_shell_qss(k, assets=None):
     QFrame#header, QFrame#headerStrip {{ background:{k['header_bg']};
         border:0; }}
     QFrame#header QLabel {{ background:transparent; color:#c9d2e3; }}
-    QLabel#headerTitle {{ color:{m['header_fg']};
+    QFrame#header QLabel#headerTitle {{ color:{m['header_fg']};
         font-size:{ty['wordmark'][0]}px; font-weight:700; }}
     QLabel#headerSubtitle {{ font-size:{ty['tagline'][0]}px; }}
     QLabel#keyHint {{ color:#c9d2e3; border:1px solid #56688a;
@@ -203,6 +231,11 @@ def classic_shell_qss(k, assets=None):
     QPushButton:disabled, QToolButton:disabled {{
         color:{k['disabled_fg']}; background:{k['btn_bg']};
         border:1px solid {k['border']}; }}
+    /* a field's own icon (search) is not a button to draw */
+    QLineEdit QToolButton, QLineEdit QToolButton:hover,
+    QFrame#header QLineEdit QToolButton,
+    QFrame#header QLineEdit QToolButton:hover {{ background:transparent;
+        border:0; padding:0; min-height:0; }}
     QPushButton:focus, QToolButton:focus, QLineEdit:focus,
     QComboBox:focus, QCheckBox:focus {{ border-width:1px; }}
     QPushButton#primary {{ background:{k['primary']}; color:#ffffff;
@@ -224,28 +257,37 @@ def classic_shell_qss(k, assets=None):
     QComboBox::down-arrow:disabled {{ image:url({a.get('chevron_off', '')}); }}
     QComboBox QAbstractItemView {{ background:{k['text_bg']};
         border:1px solid {k['field_border']}; }}
-    QCheckBox::indicator {{ border-radius:0; border:1px solid
-        {k['field_border']}; }}
+    QCheckBox::indicator {{ width:14px; height:14px; border:0;
+        image:url({a.get('check_off', '')}); }}
+    QCheckBox::indicator:checked {{ image:url({a.get('check_on', '')}); }}
+    QCheckBox::indicator:checked:disabled {{
+        image:url({a.get('check_on_off', '')}); }}
     QMenu {{ background:{k['text_bg']}; border:1px solid
         {k['field_border']}; border-radius:0; }}
     QFrame#captureBar {{ background:{k['window_bg']}; }}
 
     /* the view names: Classic tabs (square, 2 px accent top rule) */
     QFrame#nav {{ background:{k['window_bg']}; border:0; }}
-    QLabel#navCaption {{ color:{k['caption_fg']};
-        font-size:{ty['caption'][0]}px; font-weight:600;
-        padding:6px 6px 2px 6px; }}
-    QPushButton#navItem {{ background:{k['btn_bg']}; color:{k['text_fg']};
-        border:1px solid {k['border']}; border-radius:0;
-        padding:4px 12px; font-weight:400; }}
-    QPushButton#navItem:hover {{ background:{k['btn_hover']}; }}
-    QPushButton#navItem:checked {{ background:{k['tab_bg']};
+    QFrame#nav QLabel#navCaption {{ color:{k['caption_fg']};
+        background:transparent; font-size:{ty['caption'][0]}px;
+        font-weight:700; padding:0 6px; }}
+    QFrame#nav QPushButton#navItem {{ background:{k['tab_off_bg']};
         color:{k['text_fg']}; border:1px solid {k['border']};
-        border-top:2px solid {k['accent']}; font-weight:400; }}
-    QPushButton#navItem:focus {{ border-width:1px; }}
+        border-top:3px solid {k['tab_off_bg']}; border-radius:0;
+        padding:2px 8px 3px 8px; font-weight:700; }}
+    QFrame#nav QPushButton#navItem:hover {{ background:{k['btn_hover']};
+        border-top-color:{k['btn_hover']}; }}
+    QFrame#nav QPushButton#navItem:checked {{ background:{k['panel_bg']};
+        color:{k['text_fg']}; border:1px solid {k['border']};
+        border-top:3px solid {k['accent']}; }}
+    QFrame#nav QWidget#navGroupBox {{ background:transparent;
+        border:0; border-right:1px solid {k['border']}; }}
+    QFrame#nav QWidget#navGroupBox[lastGroup="true"] {{ border-right:0; }}
+    QFrame#nav[navKind="side"] QLabel#navCaption {{
+        padding:10px 6px 2px 6px; }}
     QFrame#nav[navKind="side"] QPushButton#navItem {{ text-align:left;
         border:0; border-left:3px solid transparent;
-        background:transparent; }}
+        background:transparent; font-weight:400; }}
     QFrame#nav[navKind="side"] QPushButton#navItem:checked {{
         background:{k['tab_bg']}; border-left:3px solid {k['accent']};
         border-top:0; }}
@@ -299,8 +341,9 @@ def classic_shell_qss(k, assets=None):
         width:{m['scrollbar']}px; margin:0; }}
     QScrollBar:horizontal {{ background:{k['window_bg']};
         height:{m['scrollbar']}px; margin:0; }}
-    QScrollBar::handle {{ background:{k['btn_pressed']}; border-radius:0;
-        min-height:24px; min-width:24px; }}
+    QScrollBar::handle, QScrollBar::handle:vertical,
+    QScrollBar::handle:horizontal {{ background:{k['btn_pressed']};
+        border-radius:0; min-height:24px; min-width:24px; }}
     QScrollBar::add-line, QScrollBar::sub-line {{ width:0; height:0; }}
     QScrollBar::add-page, QScrollBar::sub-page {{ background:none; }}
     QSplitter::handle {{ background:{k['window_bg']}; }}
@@ -315,8 +358,10 @@ def bind(app_module, core):
 
 
 class _Captions(QtCore.QObject):
-    """Classic's group captions are upper case (Tk's own); QSS has no
-    text-transform, so the font says it, on every rebuild of the nav."""
+    """What QSS cannot say about Tk's tab strip, kept on every rebuild and
+    view change of the nav: upper-case group captions (QSS has no
+    text-transform), no icons on the tabs (Tk's have none), and a 1 px
+    divider after every group but the last."""
 
     def __init__(self, nav):
         super().__init__(nav)
@@ -330,9 +375,26 @@ class _Captions(QtCore.QObject):
             QtCore.QTimer.singleShot(0, self.sync)
         return False
 
+    def view_changed(self, *_a):
+        self.sync()
+
     def sync(self):
         if not ON[0]:
             return
+        try:
+            boxes = self.nav.findChildren(QtWidgets.QWidget, "navGroupBox")
+        except RuntimeError:            # the nav is gone
+            return
+        for i, box in enumerate(boxes):
+            box.setAttribute(Qt.WA_StyledBackground, True)
+            last = i == len(boxes) - 1
+            if box.property("lastGroup") != last:
+                box.setProperty("lastGroup", last)
+                box.style().unpolish(box)
+                box.style().polish(box)
+        for b in self.nav.findChildren(QtWidgets.QPushButton, "navItem"):
+            if not b.icon().isNull():
+                b.setIcon(QtGui.QIcon())
         for lab in self.nav.findChildren(QtWidgets.QLabel, "navCaption"):
             f = lab.font()
             if f.capitalization() != QtGui.QFont.AllUppercase:
@@ -375,14 +437,53 @@ def apply(win, palette_name, core=None):
         _STATE["captions"].sync()
     pal = app.palette()
     pal.setColor(QtGui.QPalette.Link, QtGui.QColor(k["link_fg"]))
+    pal.setColor(QtGui.QPalette.PlaceholderText,
+                 QtGui.QColor(k["placeholder_fg"]))
     app.setPalette(pal)
+    _seat_panel(win, True)
+    QtCore.QTimer.singleShot(0, lambda: _reseat_field_icons(win))
     return k
+
+
+def _seat_panel(win, on):
+    """Tk's tabs stand on the panel: no gap between the tab strip and the
+    bordered view (the shell's body has a 6 px top margin for the
+    Modern looks; it comes back on remove)."""
+    lay = getattr(win, "body_layout", None)
+    if lay is None:
+        return
+    m = lay.contentsMargins()
+    if on and "body_margins" not in _STATE:
+        _STATE["body_margins"] = (m.left(), m.top(), m.right(), m.bottom())
+    if on:
+        cfg = getattr(win, "config", None)
+        side = cfg is not None and cfg.get("appearance.ux", "Old") != "Old"
+        top = _STATE["body_margins"][1] if side else 0
+        lay.setContentsMargins(m.left(), top, m.right(), m.bottom())
+    elif "body_margins" in _STATE:
+        lay.setContentsMargins(*_STATE.pop("body_margins"))
+
+
+def _reseat_field_icons(win):
+    """Qt places a field's icon (the search glass) only when the field is
+    resized, so after a restyle it keeps the size the previous sheet gave
+    it and sits low. A same-size resize event places it again."""
+    try:
+        fields = win.findChildren(QtWidgets.QLineEdit)
+    except RuntimeError:            # the window is gone
+        return
+    for f in fields:
+        if f.actions():
+            QtWidgets.QApplication.sendEvent(
+                f, QtGui.QResizeEvent(f.size(), f.size()))
 
 
 def remove(win=None):
     """Leaving Legacy: the focus ring and caption case step aside (the
     shell redraws its own look)."""
     ON[0] = False
+    if win is not None:
+        _seat_panel(win, False)
     ring = _STATE.get("focus")
     if ring is not None:
         ring.enabled = False
@@ -395,8 +496,10 @@ class FocusOverlay(QtWidgets.QWidget):
     takes clicks) that draws a 2 px `focus` ring with a 2 px window_bg gap
     around the focused control, clipped to the part of it that is visible
     (so it never floats over the header when a page scrolls). Shown only
-    when focus arrived without a mouse button down; follows moves, resizes
-    and scrolling by re-checking the rectangle while it is shown."""
+    when the last input was the keyboard (like a browser's :focus-visible):
+    not for the focus a window gets when it opens, nor after a click;
+    follows moves, resizes and scrolling by re-checking the rectangle while
+    it is shown."""
 
     def __init__(self, app, k, scale=1.0):
         super().__init__(None)
@@ -408,11 +511,24 @@ class FocusOverlay(QtWidgets.QWidget):
         self.timer = QtCore.QTimer(self, interval=60, timeout=self._track)
         self.last = QtCore.QRect()
         self.enabled = True
+        self.keyboard = False           # last input: a key (True) or mouse
         app.focusChanged.connect(self._moved)
+        app.installEventFilter(self)
+
+    def eventFilter(self, _obj, ev):
+        t = ev.type()
+        if t == QtCore.QEvent.KeyPress:
+            self.keyboard = True
+        elif t == QtCore.QEvent.MouseButtonPress and self.keyboard:
+            self.keyboard = False
+            if self.target is not None:
+                self._moved(None, None)
+        return False
 
     def _moved(self, _old, new):
         mouse = QtGui.QGuiApplication.mouseButtons() != Qt.NoButton
-        if not self.enabled or new is None or mouse or new.window() is None or \
+        if not self.enabled or new is None or mouse or not self.keyboard \
+                or new.window() is None or \
                 new.window() is new:
             self.target = None
             self.timer.stop()
@@ -541,16 +657,19 @@ class ItemsLabel(QtWidgets.QLabel):
         return QtCore.QSize(10, super().minimumSizeHint().height())
 
 
-def nice_max(v, floor):
+def nice_max(v, floor, integer=False):
     """(max, intervals): the smallest max >= 1.05 x the peak whose step is
     1, 2, 2.5 or 5 x 10^n, with 3 to 5 intervals: 55 -> 60 (3 x 20),
-    125 -> 150 (3 x 50)."""
+    125 -> 150 (3 x 50). integer (counts): whole steps only, no 2.5 (a
+    peak of 9 gives 0 / 4 / 8 / 12, never 7.5 packets)."""
     v = max(v * 1.05, floor)
     best = None
     for n in (3, 4, 5):
         raw = v / n
         e = 10 ** math.floor(math.log10(raw))
-        for s in (1, 2, 2.5, 5, 10):
+        for s in ((1, 2, 5, 10) if integer else (1, 2, 2.5, 5, 10)):
+            if integer and s * e < 1:
+                continue
             if s * e >= raw - 1e-9:
                 cand = (s * e * n, n)
                 if best is None or cand[0] < best[0] - 1e-9:
@@ -561,9 +680,11 @@ def nice_max(v, floor):
 
 def time_ticks(span):
     """Elapsed-time ticks for a span in seconds: (seconds, label) at a
-    round step (10 s … 1 h), ending with the span itself when it sits at
-    least 0.6 of a step past the last tick."""
-    for step in (5, 10, 15, 20, 30, 60, 120, 300, 600, 900, 1800, 3600):
+    round step (5 s … 1 day, so a day-long capture still has at most 5
+    or 6 labels), ending with the span itself when it sits at least 0.6 of
+    a step past the last tick (the chart drops it if it has no room)."""
+    for step in (5, 10, 15, 20, 30, 60, 120, 300, 600, 900, 1800, 3600,
+                 7200, 10800, 21600, 43200, 86400):
         if span / step <= 5:
             break
 
@@ -593,10 +714,12 @@ class ClassicLineChart(QtWidgets.QWidget):
     text of sample i (shown after the elapsed time); tr translates."""
 
     def __init__(self, k, title, series, fmt, floor=1.0, scale=1.0,
-                 span=None, clock=None, tr=None, parent=None):
+                 span=None, clock=None, tr=None, parent=None,
+                 integer=False):
         super().__init__(parent)
         self.k, self.title, self.series = k, title, series
         self.fmt, self.floor, self.s = fmt, floor, scale
+        self.integer = integer          # counts: whole axis steps
         self.span = span
         self.clock = clock or (lambda i: "")
         self.tr = tr or (lambda s: s)
@@ -697,7 +820,7 @@ class ClassicLineChart(QtWidgets.QWidget):
             2 * afm.height() - round(6 * s))
         vals = [v for _l, vs, _c, _d in self.series for v in vs
                 if v is not None]
-        ymax, nint = nice_max(max(vals), self.floor) if vals else (0, 0)
+        ymax, nint = nice_max(max(vals), self.floor, self.integer) if vals else (0, 0)
         runs = [self._runs(vs, ymax) for _l, vs, _c, _d in self.series] \
             if vals else []
         self._cache = (key, ymax, nint, runs)
@@ -760,10 +883,14 @@ class ClassicLineChart(QtWidgets.QWidget):
                        Qt.AlignLeft | Qt.AlignVCenter, unit)
         span = self._span()
         ticks, _lab = time_ticks(span)
+        right = -1e9
         for n_, (t, lab) in enumerate(ticks):
             x = plot.left() + plot.width() * t / span
             w = afm.horizontalAdvance(lab) + 4
             xr = x if n_ == 0 else (x - w if t == span else x - w / 2)
+            if xr < right + round(8 * s):      # no room: never overlap
+                continue
+            right = xr + w
             p.drawText(QtCore.QRectF(xr, plot.bottom() + round(4 * s), w,
                                      afm.height()),
                        Qt.AlignHCenter, lab)
