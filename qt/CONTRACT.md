@@ -17,9 +17,10 @@ folder only draw. One writer per file.
 `main()` in the core calls `qt_window_wanted(cfg)`. The Qt window opens when
 all of these hold, otherwise the Tk window opens as before:
 
-* Settings → Appearance → Window engine is `Automatic` and Mode is
-  `Modern`, or the engine is `Qt` (any mode; that is how Classic on Qt
-  opts in);
+* Settings → Appearance → Window engine is `Automatic` or `Qt` and Mode
+  is `Modern`. Legacy with engine `Qt` opens Qt only when `MW_QT_LEGACY`
+  is set (Classic on Qt is still being built: until it watches live and
+  shows the Dashboard, a Classic user would lose more than they gain);
 * `MW_NO_QT` is not set and this is not Safe Mode;
 * this folder is beside the script (or in `<data>/addons/qt`);
 * PySide6 imports (the core's `install_qt()` downloads the pinned,

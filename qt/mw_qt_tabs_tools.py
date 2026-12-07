@@ -100,6 +100,17 @@ def dot_icon(color, size=10):
     return QtGui.QIcon(pm)
 
 
+ACRONYMS = ("dhcp", "dns", "arp", "mdns", "upnp", "ip", "mac", "tls",
+            "http", "https", "ssdp", "nbns", "llmnr", "ntp", "vpn")
+
+
+def acronyms(text):
+    """"Dhcp lease" -> "DHCP lease": a label's protocol words in capitals
+    (a label, not data)."""
+    return " ".join(w.upper() if w.lower() in ACRONYMS else w
+                    for w in str(text).split(" "))
+
+
 def cap_first(text):
     """"new device" -> "New device" (a label's first letter only; the
     rest, which may be data, is kept as it is)."""
@@ -133,7 +144,11 @@ def kind_colour(win, tag):
     the status colours, so red and amber keep their meaning."""
     if tag in ("alert", "unsecure"):
         return win.theme.get(TAG_TOKEN[tag]) or TAG_FALLBACK[tag]
-    c = qa.kind_colours(win.shell_k.get("dark", False)).get(tag)
+    cfg = win.config
+    adapted = bool(cfg.get("appearance.high_contrast", False)) or \
+        cfg.get("accessibility.colorblind", "Off") not in ("Off", "", None)
+    c = qa.kind_colours(win.shell_k.get("dark", False), win.theme,
+                        adapted).get(tag)
     return c or win.shell_k.get("muted", "#666666")
 
 
@@ -236,7 +251,7 @@ class FeedView(QtTab):
     def _item(self, row):
         tag, who, did, when = row
         it = QtWidgets.QTreeWidgetItem([
-            T(TAG_WORD.get(tag, "Other")), strip_symbol(who),
+            T(TAG_WORD.get(tag, "Other")), T(strip_symbol(who)),
             strip_symbol(self.shown(did)), str(when)])
         col = kind_colour(self.win, tag)
         it.setIcon(0, dot_icon(col))
@@ -442,13 +457,17 @@ class TimelineView(QtTab):
         sev = e["severity"]
         it = QtWidgets.QTreeWidgetItem([
             T(SEV_WORD.get(sev, sev)), m.fmt_clock(e["when"], with_date=old),
-            cap_first(m.translate_text(e["kind"])),
+            acronyms(cap_first(m.translate_text(e["kind"]))),
             strip_symbol(m.translate_event(m.timeline_text(self.model, e)))])
         kind = event_kind(e["kind"])
         tok = SEV_TOKEN.get(sev, ("muted_fg", "#666666"))
         col = self.win.theme.get(tok[0]) or tok[1]
-        it.setIcon(2, dot_icon(col if kind == "alert"
-                               else kind_colour(self.win, kind)))
+        if kind == "alert":                # never grey: an alert is news
+            acol = col if sev != "INFO" else (self.win.theme.get("warn_fg")
+                                              or "#8a5a00")
+            it.setIcon(2, dot_icon(acol))
+        else:
+            it.setIcon(2, dot_icon(kind_colour(self.win, kind)))
         it.setIcon(0, dot_icon(col))
         if sev != "INFO":
             it.setForeground(0, QtGui.QBrush(QtGui.QColor(col)))
@@ -461,6 +480,12 @@ class TimelineView(QtTab):
     def _sev_column(self):
         """The level column only when levels differ (a column of fifteen
         "Info" says nothing)."""
+        legacy = not self.win.style_name()
+        self.tree.headerItem().setText(0, T("Severity" if legacy
+                                            else "Level"))
+        if legacy:                             # Tk's Severity column stays
+            self.tree.setColumnHidden(0, False)
+            return
         levels = {self.tree.topLevelItem(i).data(0, Qt.UserRole)["severity"]
                   for i in range(min(self.tree.topLevelItemCount(), 400))}
         self.tree.setColumnHidden(0, len(levels) <= 1)
@@ -488,6 +513,8 @@ class TimelineView(QtTab):
                      reversed(rows[-self.ROWS_KEEP:])]
         self.tree.clear()
         self.tree.addTopLevelItems(items)
+        # held, not only their ids, so an id is never a reused one
+        self.listed = {id(e): e for e in rows[-self.ROWS_KEEP:]}
         self.pending = []
         self._status()
         self.strip.sync()
@@ -507,7 +534,14 @@ class TimelineView(QtTab):
     def _add(self, events):
         with gate():
             f = self._filters()
-            items = [self._item(e) for e in events if self._match(e, f)]
+            new = [e for e in events if self.listed.get(id(e)) is not e]
+            # an event the last rebuild already took from the model comes
+            # again in the next tick's news: listed once
+            self.listed.update((id(e), e) for e in new)
+            if len(self.listed) > 4 * self.ROWS_KEEP:
+                self.listed = {id(e): e for e in
+                               list(self.model.timeline)[-self.ROWS_KEEP:]}
+            items = [self._item(e) for e in new if self._match(e, f)]
         for it in items:
             self.tree.insertTopLevelItem(0, it)
         while self.tree.topLevelItemCount() > self.ROWS_KEEP:
@@ -549,6 +583,7 @@ class TimelineView(QtTab):
 
     def reset(self):
         self.pending = []
+        self.listed = {}
         self.tree.clear()
         self.dev_box.blockSignals(True)
         self.dev_box.clear()
@@ -619,6 +654,7 @@ class Strip(QtWidgets.QWidget):
             return
         top, base = 16, h - 16
         peak = max(sum(b) for b in bins) or 1
+        total = sum(sum(b) for b in bins)
         bw = w / len(bins)
         cols = [QtGui.QColor(win.shell_k.get("accent", "#2b6cb0")),
                 QtGui.QColor(win.tok("warn_fg")),
@@ -634,7 +670,7 @@ class Strip(QtWidgets.QWidget):
                 p.drawRect(QtCore.QRectF(i * bw + 1, y - bh,
                                          max(1.0, bw - 2), bh))
                 y -= bh
-        p.setPen(QtGui.QPen(QtGui.QColor(win.tok("border")), 1))
+        p.setPen(QtGui.QPen(muted, 1))          # 3:1 or more, not border
         p.drawLine(0, base, w, base)
         p.setPen(muted)
         m = qa.mw
@@ -644,8 +680,14 @@ class Strip(QtWidgets.QWidget):
                    int(Qt.AlignRight | Qt.AlignTop), T("now"))
         mins = width / 60
         per = f"{mins:.0f} min" if mins >= 1 else f"{width:.0f} s"
-        p.drawText(QtCore.QRectF(0, 0, w, 14), int(Qt.AlignLeft),
+        # the scale sits over the bars' end, where a young session's bars are
+        p.drawText(QtCore.QRectF(0, 0, w, 14), int(Qt.AlignRight),
                    f"{T('Events per')} {per} · {T('busiest')}: {peak}")
+        if t1 - self.view.model.timeline[0]["when"] < 120:
+            p.drawText(QtCore.QRectF(0, 0, w * 0.6, 14), int(Qt.AlignLeft),
+                       f"{total} " + T("events so far, in the last two "
+                                       "minutes. The chart fills in as the "
+                                       "session goes on."))
         if self.hasFocus():
             p.setPen(QtGui.QPen(QtGui.QColor(win.tok("focus")), 2))
             p.setBrush(Qt.NoBrush)
@@ -797,8 +839,11 @@ class PacketsView(QtTab):
             with contextlib.suppress(Exception):
                 self.num_font.setFeature(QtGui.QFont.Tag("tnum"), 1)
         hdr = self.table.horizontalHeader()
+        fm = self.table.horizontalHeader().fontMetrics()
         for i, w in enumerate((64, 86, 170, 170, 76, 64, 56)):
-            self.table.setColumnWidth(i, w)
+            head = str(self.model_.headerData(i, Qt.Horizontal))
+            self.table.setColumnWidth(i, max(w, fm.horizontalAdvance(head)
+                                             + 28))   # translated heads fit
         hdr.setStretchLastSection(True)
         self.table.selectionModel().currentRowChanged.connect(self._picked)
         split = QtWidgets.QSplitter(Qt.Vertical)
@@ -863,6 +908,8 @@ class PacketsView(QtTab):
         self.model_.append(new, self.ctl.max_rows)
         if new and self.follow.isChecked() and self.is_shown():
             self.table.scrollToBottom()
+        if new:
+            self._count()                   # the counter keeps up
 
     def refresh(self):
         self._count()
@@ -870,7 +917,8 @@ class PacketsView(QtTab):
     def _count(self):
         shown, total = self.model_.rowCount(), self.ctl.count
         self.count.setText(T("Packets") + f": {shown:,}" + (
-            f" / {total:,}" if self.filter is not None else ""))
+            f" / {total:,}" if self.filter is not None or shown < total
+            else ""))
 
     def _hint(self):
         it = QtWidgets.QTreeWidgetItem([T("Select a packet above to see "
@@ -878,6 +926,7 @@ class PacketsView(QtTab):
         it.setForeground(0, QtGui.QBrush(QtGui.QColor(
             self.win.tok("muted_fg"))))
         self.detail.addTopLevelItem(it)
+        it.setFirstColumnSpanned(True)      # the whole sentence, not cut
 
     def on_style(self):
         grid = qa.TABLE_GRID.get(self.win.style_name())
@@ -994,6 +1043,7 @@ class SecurityView(QtTab):
         self.text = QtWidgets.QTextBrowser()
         self.text.setObjectName("securityText")
         self.text.setLineWrapMode(QtWidgets.QTextEdit.WidgetWidth)
+        self.text.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         lay.addWidget(self.text, 1)
         self._cols = 1
         self.shim = None
@@ -1087,9 +1137,7 @@ class SecurityView(QtTab):
             body = []
             for text, ts in lines:
                 css = ""
-                if "bad" in ts or "warn" in ts:     # the finding itself
-                    css = "font-weight:600"
-                elif "dim" in ts or "body" in ts:
+                if "dim" in ts or "body" in ts:
                     css = f"color:{w.tok('muted_fg')}"
                 elif "fold_h" in ts:
                     css = "font-weight:600"
@@ -1097,24 +1145,29 @@ class SecurityView(QtTab):
                 t = t.lstrip()
                 t = strip_symbol(t)          # the badge says it in words
                 body.append(f"<div style='{css};margin-top:3px'>{t}</div>")
-            cards.append(
-                "<table width='100%' cellspacing='0' cellpadding='0' "
-                "style='margin-bottom:10px'><tr>"
-                f"<td width='4' style='background:{edge}'></td>"
-                f"<td style='background:{w.tok('card_bg')};"
-                f"padding:10px 14px'>"
-                f"<div><span style='font-size:12pt;font-weight:700'>"
-                f"{esc(T(title)) if title else ''}</span>{badge}</div>"
-                + "".join(body) + "</td></tr></table>")
-        if self._cols == 1:
-            return "".join(cards)
+            cards.append((edge,
+                          f"<div><span style='font-size:12pt;"
+                          f"font-weight:700'>"
+                          f"{esc(T(title)) if title else ''}</span>{badge}"
+                          "</div>" + "".join(body)))
+        card_bg = w.tok("card_bg")
+
+        def cell(card):
+            if card is None:
+                return "<td width='4'></td><td></td>"
+            edge, inner = card
+            return (f"<td width='4' style='background:{edge}'></td>"
+                    f"<td width='{100 // per}%' valign='top' "
+                    f"style='background:{card_bg};"
+                    f"padding:10px 14px'>{inner}</td>")
         rows = []
-        for i in range(0, len(cards), 2):
-            pair_ = cards[i:i + 2] + [""]
-            rows.append("<tr><td width='50%' valign='top' style='padding-"
-                        f"right:6px'>{pair_[0]}</td><td width='50%' "
-                        f"valign='top' style='padding-left:6px'>{pair_[1]}"
-                        "</td></tr>")
+        per = self._cols
+        for i in range(0, len(cards), per):
+            group = cards[i:i + per] + [None] * (per - len(cards[i:i + per]))
+            gap = "<td width='12'></td>"
+            # one table row per pair: both cards share its height
+            rows.append("<tr>" + gap.join(cell(c) for c in group) + "</tr>"
+                        f"<tr><td colspan='{per * 3}' height='10'></td></tr>")
         return ("<table width='100%' cellspacing='0' cellpadding='0'>" +
                 "".join(rows) + "</table>")
 
@@ -1258,7 +1311,8 @@ class HelpView(QtTab):
         head.setObjectName("muted")
         lay.addWidget(head)
         bar = toolbar(lay)
-        self.demo_btn = QtWidgets.QPushButton()
+        self.demo_btn = QtWidgets.QPushButton(T("Demo Mode"))
+        self.demo_btn.setCheckable(True)      # on / off, one name
         self.demo_btn.clicked.connect(self.win.toggle_demo)
         bar.addWidget(self.demo_btn)
         self.folder_btn = QtWidgets.QPushButton(T("Open data folder"))
@@ -1425,6 +1479,4 @@ class HelpView(QtTab):
 
     def refresh(self):
         demo = self.ctl.data_mode == "demo"
-        self.demo_btn.setText(T("Exit demo") if demo     # the state line's
-                              else strip_symbol(T("\U0001F3AE Try Demo "
-                                                  "Mode")))   # words
+        self.demo_btn.setChecked(demo)

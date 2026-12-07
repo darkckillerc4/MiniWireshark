@@ -4847,6 +4847,7 @@ def open_main_window(root, loader, cfg, ident, action, welcomed=False):
 # window stays: it is Legacy, and the fallback whenever Qt is missing,
 # turned off or fails before its window shows.
 QT_ADDON_MODULE = "mw_qt_app"
+QT_LEGACY_ENV = "MW_QT_LEGACY"     # set: Legacy + Window engine Qt opens Qt
 
 
 def qt_addon_dir(script=None, data=None):
@@ -4870,9 +4871,14 @@ def qt_window_wanted(cfg, environ=None, addon=None, have_qt=None):
         return "", "Safe Mode uses the classic window"
     if engine == "Tk":
         return "", "Window engine: Tk"
-    if engine == "Automatic" and cfg.get("appearance.mode",
-                                         "Legacy") != "Modern":
+    legacy = cfg.get("appearance.mode", "Legacy") != "Modern"
+    if engine == "Automatic" and legacy:
         return "", "Legacy uses the classic window"
+    if legacy and not env.get(QT_LEGACY_ENV):
+        # Classic on Qt can't watch live or show the Dashboard yet, so a
+        # Classic user would lose more than they gain: it opens only for
+        # the people building it (QT_LEGACY_ENV) until it can
+        return "", "Classic on Qt is still being built"
     folder = qt_addon_dir() if addon is None else addon
     if not folder:
         return "", "the Qt add-on is not installed"
@@ -31992,7 +31998,8 @@ Worth a look ¦ À regarder ¦ Merece un vistazo
 Fine ¦ Normal ¦ Bien
 Level ¦ Niveau ¦ Nivel
 Time (s) ¦ Temps (s) ¦ Tiempo (s)
-V6: Modern draws its window with Qt, which gives smooth charts and sharp text. Automatic uses Qt for Modern when it is installed and the classic window otherwise. Qt uses it for Legacy too. Tk always uses the classic window. Whenever Qt is missing or fails to start, the classic window opens instead. Takes effect at the next start. ¦ V6 : le mode Moderne dessine sa fenêtre avec Qt, pour des graphiques fluides et un texte net. Automatique utilise Qt pour Moderne quand il est installé, et la fenêtre classique sinon. Qt l'utilise aussi pour Classique. Tk utilise toujours la fenêtre classique. Si Qt manque ou ne démarre pas, la fenêtre classique s'ouvre à sa place. Prend effet au prochain démarrage. ¦ V6: el modo Moderno dibuja su ventana con Qt, con gráficos suaves y texto nítido. Automático usa Qt para Moderno cuando está instalado, y la ventana clásica si no. Qt lo usa también para Clásico. Tk usa siempre la ventana clásica. Si Qt falta o no arranca, se abre la ventana clásica en su lugar. Se aplica en el próximo inicio.
+events so far, in the last two minutes. The chart fills in as the session goes on. ¦ événements jusqu'ici, au cours des deux dernières minutes. Le graphique se remplit au fil de la session. ¦ eventos hasta ahora, en los últimos dos minutos. El gráfico se completa a medida que avanza la sesión.
+V6: Modern draws its window with Qt, which gives smooth charts and sharp text. Automatic uses Qt for Modern when it is installed and the classic window otherwise. Legacy keeps the classic window until its Qt version can watch live and show the Dashboard. Tk always uses the classic window. Whenever Qt is missing or fails to start, the classic window opens instead. Takes effect at the next start. ¦ V6 : le mode Moderne dessine sa fenêtre avec Qt, pour des graphiques fluides et un texte net. Automatique utilise Qt pour Moderne quand il est installé, et la fenêtre classique sinon. Classique garde la fenêtre classique tant que sa version Qt ne peut pas observer en direct ni afficher le tableau de bord. Tk utilise toujours la fenêtre classique. Si Qt manque ou ne démarre pas, la fenêtre classique s'ouvre à sa place. Prend effet au prochain démarrage. ¦ V6: el modo Moderno dibuja su ventana con Qt, con gráficos suaves y texto nítido. Automático usa Qt para Moderno cuando está instalado, y la ventana clásica si no. Clásico mantiene la ventana clásica hasta que su versión Qt pueda observar en directo y mostrar el panel. Tk usa siempre la ventana clásica. Si Qt falta o no arranca, se abre la ventana clásica en su lugar. Se aplica en el próximo inicio.
 Modern window ¦ Fenêtre moderne ¦ Ventana moderna
 Modern looks its best in its own window, drawn with Qt: smooth charts and sharp text. ¦ Le mode Moderne est à son meilleur dans sa propre fenêtre, dessinée avec Qt : graphiques fluides et texte net. ¦ El modo Moderno luce mejor en su propia ventana, dibujada con Qt: gráficos suaves y texto nítido.
 That needs Qt (PySide6 {v}, about {mb} MB, LGPL licence) from pypi.org, the official Python package site. Each file is checked against a fingerprint built into MiniWireshark before it is used, and it goes into MiniWireshark's own folder, not into your Python. ¦ Il faut pour cela Qt (PySide6 {v}, environ {mb} Mo, licence LGPL) depuis pypi.org, le site officiel des paquets Python. Chaque fichier est vérifié avec une empreinte intégrée à MiniWireshark avant d'être utilisé, et il va dans le dossier de MiniWireshark, pas dans votre Python. ¦ Para ello hace falta Qt (PySide6 {v}, unos {mb} MB, licencia LGPL) desde pypi.org, el sitio oficial de paquetes de Python. Cada archivo se comprueba con una huella incluida en MiniWireshark antes de usarlo, y va a la carpeta de MiniWireshark, no a su Python.
@@ -39435,10 +39442,11 @@ SETTINGS_PAGES = [
               "help": "V6: Modern draws its window with Qt, which gives "
                       "smooth charts and sharp text. Automatic uses Qt for "
                       "Modern when it is installed and the classic window "
-                      "otherwise. Qt uses it for Legacy too. Tk always uses "
-                      "the classic window. Whenever Qt is missing or fails "
-                      "to start, the classic window opens instead. Takes "
-                      "effect at the next start."},
+                      "otherwise. Legacy keeps the classic window until its "
+                      "Qt version can watch live and show the Dashboard. Tk "
+                      "always uses the classic window. Whenever Qt is "
+                      "missing or fails to start, the classic window opens "
+                      "instead. Takes effect at the next start."},
          ]},
          {"title": "Layout", "controls": [
              {"key": "appearance.ux", "type": "choice",
@@ -119067,7 +119075,9 @@ def t_v6_qt_window_choice(ctx):
     cfg.v["appearance.mode"] = "Legacy"
     assert want()[0] == "" and "Legacy" in want()[1]
     cfg.v["appearance.toolkit"] = "Qt"
-    assert want()[0] == "/x/qt"                 # Classic on Qt, opted in
+    assert want() == ("", "Classic on Qt is still being built")
+    assert qt_window_wanted(cfg, {QT_LEGACY_ENV: "1"}, "/x/qt",
+                            True)[0] == "/x/qt"   # Classic on Qt, building
     cfg.v["appearance.toolkit"] = "Tk"
     cfg.v["appearance.mode"] = "Modern"
     assert want()[0] == ""
