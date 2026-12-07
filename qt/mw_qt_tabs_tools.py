@@ -711,6 +711,22 @@ class Strip(QtWidgets.QWidget):
 # ---------------------------------------------------------------------------
 #  Packets (Advanced)
 # ---------------------------------------------------------------------------
+class WholeRowsTable(QtWidgets.QTableView):
+    """A table whose rows area is a whole number of rows tall (the rest
+    is an empty margin under the last row), so no row is ever cut, at
+    either end, whatever the pane's height."""
+
+    def updateGeometries(self):
+        super().updateGeometries()          # sets the header's top margin
+        m = self.viewportMargins()
+        rh = self.verticalHeader().defaultSectionSize() or 24
+        inner = self.height() - 2 * self.frameWidth() - m.top()
+        spare = max(0, inner - self.horizontalScrollBar().height()
+                    if self.horizontalScrollBar().isVisible() else inner) % rh
+        if m.bottom() != spare:
+            self.setViewportMargins(m.left(), m.top(), m.right(), spare)
+
+
 class PacketModel(QtCore.QAbstractTableModel):
     COLS = ("No.", "Time", "Source", "Destination", "Protocol", "Length",
             "Conn.", "Info")
@@ -820,7 +836,7 @@ class PacketsView(QtTab):
         self.err.hide()                     # shown only with an error
         lay.addWidget(self.err)
         self.model_ = PacketModel(self)
-        self.table = QtWidgets.QTableView()
+        self.table = WholeRowsTable()
         self.table.setObjectName("packetTable")
         self.table.setModel(self.model_)
         self.table.setAlternatingRowColors(True)
@@ -899,7 +915,7 @@ class PacketsView(QtTab):
         self.model_.set_rows(rows[-self.ctl.max_rows:])
         self._count()
         if self.follow.isChecked():
-            self.table.scrollToBottom()
+            self._to_end()
 
     def on_rows(self, rows):
         with gate():
@@ -907,9 +923,15 @@ class PacketsView(QtTab):
             new = [d for d in rows if self._keep(d)]
         self.model_.append(new, self.ctl.max_rows)
         if new and self.follow.isChecked() and self.is_shown():
-            self.table.scrollToBottom()
+            self._to_end()
         if new:
             self._count()                   # the counter keeps up
+
+    def _to_end(self):
+        """Follow: the newest packet in view, every row whole."""
+        # the table is a whole number of rows tall (WholeRowsTable), so
+        # the newest row at the bottom leaves the top row whole too
+        self.table.scrollToBottom()
 
     def refresh(self):
         self._count()
