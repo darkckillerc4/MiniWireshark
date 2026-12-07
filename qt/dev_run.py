@@ -42,7 +42,11 @@ def go():
         for tab in tabs:
             win.goto(tab)
             if tab == "packets":
-                win.tabs["packets"].table.selectRow(5)
+                pv = win.tabs["packets"]
+                pv.follow.setChecked(False)
+                last = pv.model_.rowCount() - 4
+                pv.table.selectRow(last)
+                pv.table.scrollTo(pv.model_.index(last, 0))
             if tab == "timeline":
                 win.tabs["timeline"].rebuild()
             pump(900)

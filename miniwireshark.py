@@ -31949,6 +31949,8 @@ The Modern look is a small download (about 25 KB of colours, icons and settings,
 Modern look ¦ Aspect moderne ¦ Aspecto moderno
 Modern look (a download you approved) ¦ Aspect moderne (un téléchargement que vous avez accepté) ¦ Aspecto moderno (una descarga que usted aceptó)
 Window engine ¦ Moteur de fenêtre ¦ Motor de ventana
+Qt ¦ Qt ¦ Qt
+Tk ¦ Tk ¦ Tk
 V6: Modern draws its window with Qt, which gives smooth charts and sharp text. Automatic uses Qt for Modern when it is installed and the classic window otherwise. Qt uses it for Legacy too. Tk always uses the classic window. Whenever Qt is missing or fails to start, the classic window opens instead. Takes effect at the next start. ¦ V6 : le mode Moderne dessine sa fenêtre avec Qt, pour des graphiques fluides et un texte net. Automatique utilise Qt pour Moderne quand il est installé, et la fenêtre classique sinon. Qt l'utilise aussi pour Classique. Tk utilise toujours la fenêtre classique. Si Qt manque ou ne démarre pas, la fenêtre classique s'ouvre à sa place. Prend effet au prochain démarrage. ¦ V6: el modo Moderno dibuja su ventana con Qt, con gráficos suaves y texto nítido. Automático usa Qt para Moderno cuando está instalado, y la ventana clásica si no. Qt lo usa también para Clásico. Tk usa siempre la ventana clásica. Si Qt falta o no arranca, se abre la ventana clásica en su lugar. Se aplica en el próximo inicio.
 Modern window ¦ Fenêtre moderne ¦ Ventana moderna
 Modern looks its best in its own window, drawn with Qt: smooth charts and sharp text. ¦ Le mode Moderne est à son meilleur dans sa propre fenêtre, dessinée avec Qt : graphiques fluides et texte net. ¦ El modo Moderno luce mejor en su propia ventana, dibujada con Qt: gráficos suaves y texto nítido.

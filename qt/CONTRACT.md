@@ -88,6 +88,32 @@ view's name and the style's folio above every view), `levelChip`,
 `timelineList`, `timelineStrip`, `packetTable`, `packetDetail`,
 `filterExpr`, `helpTopics`, `helpText`.
 
+## Each style's share in the shell
+
+The shell gives every style a structural voice of its own, beside its
+palette: the navigation form and selection mark (`nav_form(look)`: the
+core's MODERN_NAV, with Qt's own marks for Studio "onair", Scope
+"bracket", Atlas "engraved"), the view-name type (`NAV_ITEM_QSS`), the
+page head (`PAGE_HEAD_QSS` and `_sync_folio`), the table voice
+(`table_qss`: header rule, stripe, grid, selection; `TABLE_GRID` for the
+packet grid) and the status-bar cell (Root, Phosphor, Scope, Studio
+timecode, Blueprint title block). The style engine adds on top.
+
+Colour rules: kinds (Device, Lookup, Secure, Other) use
+`kind_colours(dark)`, one categorical set for every style; red and amber
+mean only warning and danger. `reach(colour, toward, bg, ratio)` lifts a
+colour to a WCAG contrast: muted text 4.5:1, disabled 3:1. Text on the
+accent is black or white, whichever reads better. Disabled controls are
+solid and muted (never dashed) and say why beside them.
+
+## Checks
+
+`python qt/check_qt.py` (needs a display or Xvfb) walks every style, light
+and dark, at 1024 and 1440 px: the window fits, every view here builds and
+refreshes, each control in `controls()` exists, shows, takes the focus
+and says what it is, no view name is cut and no emoji is used as an
+icon. Run it before handing a change over.
+
 ## Icons
 
 No emoji as icons. `pack_icon(name, colour, size)` draws a line icon from

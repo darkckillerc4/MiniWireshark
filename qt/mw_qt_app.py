@@ -274,6 +274,34 @@ def pack_icon(name, color, size=16):
     return icon
 
 
+def fin_mark(colour, size):
+    """The product's mark: a fin cutting a wave line (drawn, so it is
+    the same on every OS and sharp at any scale)."""
+    dpr = 2
+    pm = QtGui.QPixmap(size * dpr, size * dpr)
+    pm.fill(Qt.transparent)
+    pm.setDevicePixelRatio(dpr)
+    p = QtGui.QPainter(pm)
+    p.setRenderHint(QtGui.QPainter.Antialiasing)
+    s = size / 24.0
+    fin = QtGui.QPainterPath(QtCore.QPointF(5 * s, 16 * s))
+    fin.cubicTo(9 * s, 13 * s, 12 * s, 7 * s, 13 * s, 2.5 * s)
+    fin.cubicTo(15.5 * s, 7 * s, 17 * s, 12 * s, 19 * s, 16 * s)
+    fin.closeSubpath()
+    p.fillPath(fin, QtGui.QColor(colour))
+    pen = QtGui.QPen(QtGui.QColor(colour), 1.8 * s)
+    pen.setCapStyle(Qt.RoundCap)
+    p.setPen(pen)
+    wave = QtGui.QPainterPath(QtCore.QPointF(1.5 * s, 19.5 * s))
+    for i in range(3):
+        x = 1.5 + i * 7
+        wave.cubicTo((x + 1.75) * s, 17.5 * s, (x + 5.25) * s, 21.5 * s,
+                     (x + 7) * s, 19.5 * s)
+    p.drawPath(wave)
+    p.end()
+    return pm
+
+
 def split_emoji(text):
     """("📊", "Dashboard") for "📊  Dashboard"; ("", text) when the label
     does not start with a symbol."""
@@ -386,9 +414,9 @@ class ElidedLabel(QtWidgets.QLabel):
     def paintEvent(self, _ev):
         p = QtGui.QPainter(self)
         fm = self.fontMetrics()
-        text = fm.elidedText(self.text(), Qt.ElideRight, self.width())
-        if text in ("…", "...") or len(text) < 6:
-            text = ""                         # a stub says nothing
+        text = self.text()
+        if fm.horizontalAdvance(text) > self.width():
+            text = ""            # whole or not at all: a cut motto says less
         p.setPen(self.palette().color(QtGui.QPalette.WindowText))
         p.drawText(self.rect(), int(Qt.AlignVCenter | Qt.AlignLeft), text)
         p.end()
@@ -444,7 +472,13 @@ class QtTab(QtWidgets.QWidget):
 
     # helpers -------------------------------------------------------------
     def intro(self, text):
-        lbl = QtWidgets.QLabel(T(text))
+        """The view's one-line purpose, without the emoji and without the
+        "Name — " opening the page head already says."""
+        body = split_emoji(T(text))[1]
+        head, dash, rest = body.partition(" — ")
+        if dash and len(head.split()) <= 3 and rest:
+            body = rest[:1].upper() + rest[1:]
+        lbl = QtWidgets.QLabel(body)
         lbl.setWordWrap(True)
         lbl.setObjectName("intro")
         return lbl
@@ -623,9 +657,9 @@ class NavBar(QtWidgets.QFrame):
 
     def item_icon(self, name, on):
         """The pack's line icon for the view (not in the terminal styles,
-        which are text only)."""
+        which are text only, nor in Swiss, which is type only)."""
         look = self.win.style_name()
-        if look in ("Root", "Phosphor"):
+        if look in ("Root", "Phosphor", "Swiss"):
             return None
         em, _t = split_emoji(self.win.tab_label(name))
         icon_name = emoji_icon_name(em) if em else None
@@ -641,6 +675,8 @@ class NavBar(QtWidgets.QFrame):
         em, rest = split_emoji(text)
         if em and (look in ("Root", "Phosphor") or emoji_icon_name(em)):
             text = rest            # the icon is drawn, or none is wanted
+        if look in ("Scope", "Studio"):
+            text = text.upper()        # an instrument's engraved legend
         if look in ("Root", "Phosphor"):
             text = text.lower()
             if look == "Root" and self.kind == "tmux":
@@ -972,6 +1008,7 @@ class Window(QtWidgets.QMainWindow):
         self._history, self._hpos = [], -1
         self.tabs = {}
         self.theme = {}
+        self._t0 = time.time()
         self._build()
         self.apply_style()
         ctl.events.connect(self._on_events)
@@ -1125,7 +1162,6 @@ class Window(QtWidgets.QMainWindow):
         lay.setSpacing(8)
         self.mark = QtWidgets.QLabel()
         self.mark.setObjectName("headerMark")
-        self.mark.hide()
         self.hdr_title = QtWidgets.QLabel()
         self.hdr_title.setObjectName("headerTitle")
         self.hdr_subtitle = ElidedLabel()
@@ -1146,6 +1182,8 @@ class Window(QtWidgets.QMainWindow):
             "help — or Ctrl+K for anything. Tokens: device: site: ip: "
             "port: alert:"))
         self.search.returnPressed.connect(self.run_search)
+        self._search_icon = self.search.addAction(
+            QtGui.QIcon(), QtWidgets.QLineEdit.LeadingPosition)
         self.search_key = QtWidgets.QLabel()
         self.search_key.setObjectName("keyHint")
         lay.addWidget(self.search)
@@ -1196,7 +1234,7 @@ class Window(QtWidgets.QMainWindow):
         f = QtWidgets.QFrame()
         f.setObjectName("stateLine")
         lay = QtWidgets.QHBoxLayout(f)
-        lay.setContentsMargins(14, 8, 10, 8)
+        lay.setContentsMargins(12, 3, 6, 3)
         self.state_lead = QtWidgets.QLabel()
         self.state_lead.setObjectName("stateLead")
         self.state_text = QtWidgets.QLabel()
@@ -1265,8 +1303,10 @@ class Window(QtWidgets.QMainWindow):
         self.live_note.setObjectName("muted")
         self.live_note.setToolTip(self.live_note.text())
         lay.addWidget(self.live_note)
-        self.export_btn = QtWidgets.QPushButton(T("Export ▾"))
-        self.session_btn = QtWidgets.QPushButton(T("Session ▾"))
+        self.export_btn = QtWidgets.QPushButton(
+            T("Export ▾").replace("▾", "").strip())   # Qt draws the arrow
+        self.session_btn = QtWidgets.QPushButton(
+            T("Session ▾").replace("▾", "").strip())
         self.export_menu = QtWidgets.QMenu(self)
         self.session_menu = QtWidgets.QMenu(self)
         self._fill_session_menu()
@@ -1441,7 +1481,7 @@ class Window(QtWidgets.QMainWindow):
     def _place_nav(self):
         """The style's own form (MODERN_NAV); a bar that does not fit in
         one row becomes the column at the left (no name is ever cut)."""
-        kind, mark = mw.MODERN_NAV.get(self.style_name(), ("side", ""))
+        kind, mark = nav_form(self.style_name())
         if not self.modern_on():
             kind, mark = "side", ""
         names = self.visible_names()
@@ -1484,7 +1524,7 @@ class Window(QtWidgets.QMainWindow):
         self.search_key.setVisible(wide)
         self.hdr_subtitle.setVisible(self.width() >= 1100)
         sk = self.shortcut_text("settings") or "Ctrl+,"
-        self.btn_settings.setText(T(mw.tr("btn_settings")) +
+        self.btn_settings.setText(split_emoji(T(mw.tr("btn_settings")))[1] +
                                   (f"   {sk}" if wide else ""))
         self.btn_settings.setToolTip(f"{T(mw.tr('btn_settings'))} ({sk})")
         self.search.setToolTip(self.search.toolTip().split("\n")[0] +
@@ -1660,7 +1700,8 @@ class Window(QtWidgets.QMainWindow):
             "Blueprint": (f"SHEET {n:02d}/{total}", label.upper()),
             "Studio": (f"{n:02d}", label.upper()),
             "Swiss": (f"{n:02d}", label),
-            "Root": ("", ""),
+            "Root": ("root@mw:~/" + label.lower().replace(" ", "-") + "#",
+                     label),
             "Phosphor": (">", label.upper() + "_"),
         }.get(look, ("", label))
         self.page_folio.setText(folio)
@@ -1676,10 +1717,14 @@ class Window(QtWidgets.QMainWindow):
         self.page_icon.setVisible(icon is not None)
         if icon is not None:
             self.page_icon.setPixmap(icon.pixmap(20, 20))
+        up = int(time.time() - self._t0)
         self.folio.setText({
             "Root": f"[mw] {label.lower()}  {now}",
             "Phosphor": f"{label.upper()} ▮  {now}",
             "Scope": f"CH{n}  {now}",
+            "Studio": "TC {:02d}:{:02d}:{:02d}".format(
+                up // 3600, up // 60 % 60, up % 60),
+            "Blueprint": f"MINIWIRESHARK · SHEET {n:02d}/{total} · REV 6.0",
         }.get(look, ""))
         self.folio.setVisible(bool(self.folio.text()))
 
@@ -1714,8 +1759,8 @@ class Window(QtWidgets.QMainWindow):
                     "Getting ready — pick a network card and click Start "
                     "watching."))
         self._badges()
-        if int(time.time()) % 20 == 0:
-            self._sync_folio()
+        if self.style_name() == "Studio" or int(time.time()) % 20 == 0:
+            self._sync_folio()          # Studio's timecode runs
 
     @gated
     def _badges(self):
@@ -1765,15 +1810,21 @@ class Window(QtWidgets.QMainWindow):
         pal = mw.palette_name(name, hc)
         self.theme = dict(mw.THEMES[pal])
         look = self.style_name()
+        title = split_emoji(str(mw.tr("app_title")))[1]
         self.hdr_title.setText(
             "root@miniwireshark:~#" if look == "Root"
-            else str(mw.tr("app_title")).upper() if look == "Phosphor"
-            else mw.tr("app_title"))
+            else title.upper() if look == "Phosphor" else title)
         sub = T(mw.tr("app_subtitle"))
         self.hdr_subtitle.setText(sub.lower() if look == "Root" else
                                   "// " + sub if look == "Phosphor" else sub)
-        self.search.setPlaceholderText("🔍  " + T(
-            "Search devices, sites, alerts"))
+        self.search.setPlaceholderText(T("Search devices, sites, alerts"))
+        k = shell_tokens(self.theme, look)
+        self._search_icon.setIcon(pack_icon("search", k["muted"], 16))
+        self.btn_help.setText(split_emoji(str(mw.tr("btn_help")))[1])
+        terminal = look in ("Root", "Phosphor")
+        self.mark.setVisible(not terminal)
+        if not terminal:
+            self.mark.setPixmap(fin_mark(k["accent"], 22))
         self.search_key.setText(self.shortcut_text("palette") or "Ctrl+K")
         self._fit_header()
         self.setProperty("mwStyle", look or "Legacy")
@@ -1813,6 +1864,26 @@ def _scan_core_tabs():
                 ADVANCED_TABS.add(obj.name)
 
 
+def reach(colour, toward, bg, ratio):
+    """colour, moved toward `toward` just far enough to reach the WCAG
+    contrast `ratio` against bg (muted text 4.5:1, disabled 3:1)."""
+    c = colour
+    for step in range(1, 11):
+        if mw.wcag_contrast(c, bg) >= ratio:
+            return c
+        c = mw._hex_mix(colour, toward, step / 10)
+    return c
+
+
+def kind_colours(dark):
+    """What a row is (not how bad it is): one categorical set for every
+    style, so red and amber only ever mean warning and danger."""
+    return ({"device": "#7cb8ff", "dns": "#c4a0ff", "secure": "#5fd3c4",
+             "other": None} if dark else
+            {"device": "#1d5fbf", "dns": "#7048e8", "secure": "#0b7a75",
+             "other": None})
+
+
 def shell_tokens(t, look):
     """The few colours the shell needs, from a THEMES entry (Modern
     palettes have nav_* tokens; Legacy ones have the classic set)."""
@@ -1827,16 +1898,19 @@ def shell_tokens(t, look):
     border = g("border", mix(bg, fg, 0.2))
     sel = mw.nav_color(t, "nav_sel") if look else accent
     sel_fg = mw.nav_color(t, "nav_sel_fg") if look else "#ffffff"
-    acc_fg = "#000000" if mw._hex_lum(accent) > 0.45 else "#ffffff"
+    acc_fg = max(("#000000", "#ffffff"),
+                 key=lambda c: mw.wcag_contrast(accent, c))
     return {
-        "bg": bg, "fg": fg, "dark": dark, "muted": g("muted_fg", "#666666"),
+        "bg": bg, "fg": fg, "dark": dark,
+        "muted": reach(g("muted_fg", "#666666"), fg, bg, 4.5),
         "border": border, "card": card, "field": field, "accent": accent,
         "accent_fg": acc_fg, "focus": g("focus", accent),
         "sel": sel, "sel_fg": sel_fg,
         "button": mix(card, fg, 0.06), "button_hover": mix(card, fg, 0.12),
         "stripe": mix(card, fg, 0.06 if dark else 0.035), "nav_bg": g("nav_bg", bg),
         "nav_fg": g("nav_fg", fg), "status": g("side_bg", card),
-        "quiet": g("mode_quiet_bg", card), "disabled": mix(fg, bg, 0.55),
+        "quiet": g("mode_quiet_bg", card),
+        "disabled": reach(mix(fg, bg, 0.55), fg, bg, 3.0),
         "tip_bg": g("tooltip_bg", card), "tip_fg": g("tooltip_fg", fg),
         "danger": g("danger_fg", "#a01a08"),
     }
@@ -1862,6 +1936,27 @@ def apply_palette(app, k):
     app.setPalette(pal)
 
 
+QT_NAV_MARK = {        # Qt draws these three their own way (the Tk bar
+    "Studio": "onair",  # shares "under"): a lit key, a probe bracket,
+    "Scope": "bracket",  # an engraved italic
+    "Atlas": "engraved"}
+
+
+def nav_form(look):
+    kind, mark = mw.MODERN_NAV.get(look, ("side", ""))
+    return kind, QT_NAV_MARK.get(look, mark)
+
+
+NAV_ITEM_QSS = {       # each style's voice for every view name
+    "Scope": "font-family:'Cascadia Mono','Consolas','DejaVu Sans Mono',"
+             "monospace; text-transform:uppercase; font-size:9pt;",
+    "Atlas": "font-family:'Iowan Old Style','Palatino Linotype','Georgia',"
+             "serif; font-size:11pt;",
+    "Studio": "font-weight:700; text-transform:uppercase; font-size:8pt;"
+              "letter-spacing:1px;",
+}
+
+
 NAV_MARK_QSS = {
     # the selected view, marked the style's own way (MODERN_NAV's mark)
     "pill": "background:{sel}; color:{sel_fg}; border-radius:13px;",
@@ -1870,6 +1965,11 @@ NAV_MARK_QSS = {
              "border-bottom:3px solid {accent}; padding-bottom:2px;",
     "box": "background:transparent; color:{fg}; border-radius:0;"
            "border:1px solid {fg};",
+    "onair": "background:{accent}; color:{accent_fg}; border-radius:0;",
+    "bracket": "background:transparent; color:{accent}; border-radius:0;"
+               "border:1px solid {accent}; border-top:0;",
+    "engraved": "background:transparent; color:{accent}; font-style:italic;"
+                "border-radius:0; border-bottom:1px solid {accent};",
     "": "background:{sel}; color:{sel_fg};",
 }
 
@@ -1899,7 +1999,8 @@ PAGE_HEAD_QSS = {
                "font-size:14pt; font-weight:700; letter-spacing:5px;"),
     "Swiss": ("font-size:30pt; font-weight:800; color:{accent};",
               "font-size:22pt; font-weight:800;"),
-    "Root": ("", ""),
+    "Root": ("color:{muted};", "font-size:13pt; font-weight:700;"
+             "color:{accent};"),
     "Phosphor": ("color:{accent}; font-size:15pt;",
                  "font-size:15pt; letter-spacing:2px;"),
 }
@@ -1916,7 +2017,7 @@ def base_qss(t, look):
         "monospace;" if mono else ""
     radius = "0px" if look in ("Root", "Phosphor", "Blueprint", "Swiss",
                                "Studio", "Signal / Voltage") else "5px"
-    mark = mw.MODERN_NAV.get(look, ("side", ""))[1] if look else ""
+    mark = nav_form(look)[1] if look else ""
     sel_css = NAV_MARK_QSS.get(mark, NAV_MARK_QSS[""]).format(**k)
     folio_css, name_css = PAGE_HEAD_QSS.get(look, PAGE_HEAD_QSS[""])
     folio_css, name_css = folio_css.format(**k), name_css.format(**k)
@@ -1954,13 +2055,17 @@ def base_qss(t, look):
         color:{k['accent_fg']}; border-color:{k['accent']};
         font-weight:600; }}
     QPushButton:disabled, QToolButton:disabled {{ color:{k['disabled']};
-        background:{k['bg']}; border-style:dashed; }}
+        background:{k['bg']}; border:1px solid {k['disabled']}; }}
     QPushButton:focus, QToolButton:focus, QLineEdit:focus, QComboBox:focus,
     QCheckBox:focus {{ border:2px solid {k['focus']}; }}
     QPushButton::menu-indicator {{ subcontrol-position:right center;
         right:4px; }}
     QPushButton#primary {{ background:{k['accent']}; color:{k['accent_fg']};
-        border-color:{k['accent']}; font-weight:700; padding:5px 16px; }}
+        border:1px solid {k['accent']}; font-weight:700; padding:5px 16px; }}
+    QPushButton#primary:focus {{ border:2px solid {k['accent_fg']}; }}
+    QPushButton#primary:disabled {{ background:{k['bg']};
+        color:{k['disabled']}; border:1px solid {k['disabled']};
+        font-weight:400; }}
     QLineEdit, QComboBox {{ background:{k['field']}; border:1px solid
         {k['border']}; border-radius:{radius}; padding:3px 6px;
         min-height:20px; selection-background-color:{k['sel']};
@@ -1982,7 +2087,7 @@ def base_qss(t, look):
         padding:6px 6px 1px 6px; {'font-weight:700;' if swiss else ''} }}
     QPushButton#navItem {{ background:transparent; color:{k['nav_fg']};
         padding:5px 10px; border:0; border-radius:{radius};
-        {side_item if swiss else ''} }}
+        {side_item if swiss else ''} {NAV_ITEM_QSS.get(look, '')} }}
     QPushButton#navItem:hover {{ background:{k['button_hover']}; }}
     QPushButton#navItem:checked {{ font-weight:700;
         {side_sel if swiss else sel_css} }}
@@ -2020,6 +2125,7 @@ def base_qss(t, look):
         border:0; border-bottom:1px solid {k['border']};
         padding:5px 6px; font-weight:600; }}
     QSplitter::handle {{ background:{k['bg']}; }}
+    {table_qss(look, k)}
     QScrollBar:vertical {{ background:transparent; width:10px; margin:0; }}
     QScrollBar:horizontal {{ background:transparent; height:10px;
         margin:0; }}
@@ -2029,6 +2135,57 @@ def base_qss(t, look):
     QScrollBar::add-line, QScrollBar::sub-line {{ width:0; height:0; }}
     QScrollBar::add-page, QScrollBar::sub-page {{ background:none; }}
     """
+
+
+def table_qss(look, k):
+    """Each style's table voice: the grid, the header rule, the stripe and
+    the selection (the shell's share of a style's signature)."""
+    serif = "'Iowan Old Style','Palatino Linotype','Georgia',serif"
+    mono = "'Cascadia Mono','Consolas','DejaVu Sans Mono',monospace"
+    inverse = (f"QTreeView::item:selected, QTableView::item:selected {{"
+               f" background:{k['accent']}; color:{k['bg']}; }}")
+    return {
+        "Swiss": f"""
+    QTableView, QTreeView {{ alternate-background-color:{k['card']};
+        border:0; border-top:2px solid {k['fg']}; }}
+    QHeaderView::section {{ color:{k['fg']}; font-weight:800;
+        border-bottom:2px solid {k['fg']}; }}""",
+        "Atlas": f"""
+    QHeaderView::section {{ font-family:{serif}; font-style:italic;
+        font-weight:400; color:{k['fg']}; border-bottom:3px double
+        {k['accent']}; }}
+    QTableView, QTreeView {{ alternate-background-color:{k['card']};
+        gridline-color:{k['stripe']}; }}""",
+        "Blueprint": f"""
+    QHeaderView::section {{ font-family:{mono}; font-size:8pt;
+        color:{k['accent']}; background:{k['bg']}; border:0;
+        border-right:1px solid {k['border']}; border-bottom:2px solid
+        {k['accent']}; }}
+    QTableView, QTreeView {{ border:1px solid {k['accent']};
+        alternate-background-color:{k['card']}; }}""",
+        "Scope": f"""
+    QHeaderView::section {{ font-family:{mono}; color:{k['accent']};
+        background:{k['bg']}; border-bottom:1px dotted {k['accent']}; }}
+    QTableView, QTreeView {{ gridline-color:{k['stripe']};
+        alternate-background-color:{k['card']}; }}""",
+        "Studio": f"""
+    QHeaderView::section {{ background:{k['fg']}; color:{k['bg']};
+        font-weight:800; border:0; border-right:1px solid {k['bg']}; }}""",
+        "Root": f"""
+    QHeaderView::section {{ color:{k['accent']}; background:{k['bg']};
+        border-bottom:1px solid {k['border']}; font-weight:400; }}
+    QTableView, QTreeView {{ alternate-background-color:{k['card']};
+        border:0; }}
+    {inverse}""",
+        "Phosphor": f"""
+    QHeaderView::section {{ color:{k['bg']}; background:{k['accent']};
+        font-weight:700; border:0; }}
+    {inverse}""",
+    }.get(look, "")
+
+
+TABLE_GRID = {        # style -> the packet table's grid (None: no grid)
+    "Blueprint": Qt.DashLine, "Scope": Qt.DotLine, "Atlas": Qt.SolidLine}
 
 
 _STYLE_ENGINE = [False, None]
