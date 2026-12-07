@@ -300,8 +300,8 @@
    "light": "#f4f5f8 #ffffff #ffffff #f0f1f4 #e3e5ea #121318 #4b4f5c #6a6f7d #121318 #ffffff #e7eeff #2a5bd7 #2a5bd7 #e07b2e #7c5ce0 #12957a #167a3d #9a5a00 #c0281d #fff5e6 #fdecea #e8f6ee #eef3ff"
   },
   "Studio": {
-   "dark": "#101010 #141414 #1a1a1a #262626 #303030 #f2f2f2 #b8b8b8 #949494 #ff3b30 #1a0300 #353535 #ff9b93 #f2f2f2 #ff3b30 #8f8f8f #cfcfcf #7fd07f #ffcf66 #ff6b61 #2a2412 #2e1512 #16261a #202020",
-   "light": "#ece6da #f5f1e8 #fbf8f2 #e5ddcd #d2c8b4 #1c1a16 #4a443a #655d4f #c8231a #ffffff #efd9cf #a3241a #2a2723 #c8231a #6e675b #8a7a5c #2c6e2f #7c5400 #b0241a #f5e7c4 #f5dcd6 #dfe9d6 #ebe2d2"
+   "dark": "#101010 #141414 #1a1a1a #262626 #303030 #f2f2f2 #b8b8b8 #949494 #f08a3c #1a0300 #353535 #ffb27a #f2f2f2 #f08a3c #8f8f8f #cfcfcf #7fd07f #ffcf66 #ff6b61 #2a2412 #2e1512 #16261a #202020",
+   "light": "#ece6da #f5f1e8 #fbf8f2 #e5ddcd #d2c8b4 #1c1a16 #4a443a #655d4f #9c480a #ffffff #efd9cf #8a3f08 #2a2723 #b4540f #6e675b #8a7a5c #2c6e2f #7c5400 #b0241a #f5e7c4 #f5dcd6 #dfe9d6 #ebe2d2"
   },
   "Swiss": {
    "dark": "#0e0e0e #151515 #151515 #222222 #eeeeee #f4f4f4 #c8c8c8 #a3a3a3 #ff5a14 #0e0e0e #3a1c0e #ff8a4d #f4f4f4 #ff5a14 #8a8a8a #5aa2ff #7fd38f #ffcf66 #ff6b5e #2b230f #32150f #12261a #2a160c",

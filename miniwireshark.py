@@ -8990,7 +8990,7 @@ MODERN_STYLES = ('Sleek', 'Signal / Voltage', 'Atlas', 'Scope', 'Fiber', 'Bluepr
 # the same official repository the update check trusts, and no other
 MODERN_PACK_URL = ("https://raw.githubusercontent.com/" + OFFICIAL_UPDATE_REPO +
                    "/main/themes/modern-pack.json")
-MODERN_PACK_SHA256 = "44abeec57c15fb8d14143a5f57547909261501b1a44bb1fdea18aaefa0f17cd0"
+MODERN_PACK_SHA256 = "7747fde1c4e8fed1f60636feffee7b6773a0aa20d0d04a4940a35b19f2196074"
 MODERN_PACK_MAX = 256 * 1024
 MODERN_LINES = {}        # style -> (light line, dark line), from the pack
 MODERN_FONTS = {}        # style -> (body font, title font)
