@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import collections
 import time
+import types
 
 from PySide6 import QtCore, QtGui, QtWidgets
 from PySide6.QtCore import Qt
@@ -753,6 +754,212 @@ class PacketsView(QtTab):
         self.model_.set_rows([])
         self.detail.clear()
         self._count()
+
+
+# ---------------------------------------------------------------------------
+#  Security
+# ---------------------------------------------------------------------------
+def later_button(text):
+    """A control whose dialog is still in the classic window: shown,
+    disabled, and it says why (design §7: a reason, never a mystery)."""
+    b = QtWidgets.QPushButton(T(text))
+    b.setEnabled(False)
+    b.setToolTip(T("In the classic window for now (Settings → Appearance "
+                   "→ Window engine: Tk)."))
+    return b
+
+
+@register_tab
+class SecurityView(QtTab):
+    """The Security check: the core's own page writer (SecurityTab.render
+    and emit), its words and its folding, drawn as rich text."""
+    name = "security"
+
+    def build(self):
+        lay = QtWidgets.QVBoxLayout(self)
+        lay.setContentsMargins(14, 10, 14, 10)
+        head = QtWidgets.QLabel("🔒  " + T("Security check"))
+        head.setObjectName("pageTitle")
+        lay.addWidget(head)
+        lay.addWidget(label("Friendly explanations of what I've noticed. "
+                            "Unusual is not the same as dangerous.", True))
+        bar = toolbar(lay)
+        self.upnp_btn = later_button(
+            "Check my router's port forwarding (UPnP)…")
+        self.ledger_btn = later_button("What MiniWireshark sent…")
+        self.posture_btn = later_button("Privacy posture…")
+        for b in (self.upnp_btn, self.ledger_btn, self.posture_btn):
+            bar.addWidget(b)
+        self.fold_btn = QtWidgets.QPushButton()
+        self.fold_btn.clicked.connect(self.toggle_fold)
+        bar.addWidget(self.fold_btn)
+        self.text = QtWidgets.QTextBrowser()
+        self.text.setObjectName("securityText")
+        lay.addWidget(self.text, 1)
+        self.shim = None
+        self._sig = None
+
+    def first_focus(self):
+        return self.text
+
+    def controls(self):
+        return [("security.upnp", self.upnp_btn),
+                ("security.ledger", self.ledger_btn),
+                ("security.posture", self.posture_btn),
+                ("security.fold", self.fold_btn),
+                ("security.text", self.text)]
+
+    def toggle_fold(self):
+        self.win.set_fold("security", not self.win.fold_closed("security"))
+        self._sig = None
+        with gate():
+            self.refresh()
+
+    def _page(self):
+        """Run the core's writer against a text shim."""
+        m = mw()
+        shim = qa.TextShim()
+        fold = types.SimpleNamespace(text="")
+        page = types.SimpleNamespace(
+            text=shim, app=self.win, model=self.model, unusual=None,
+            ALWAYS=m.SecurityTab.ALWAYS, folded_titles=[],
+            fold_btn=types.SimpleNamespace(
+                configure=lambda **k: setattr(fold, "text", k.get("text",
+                                                                  ""))))
+        page._place_unusual = lambda: m.SecurityTab._place_unusual(page)
+        page.emit = lambda secs: m.SecurityTab.emit(page, secs)
+        m.SecurityTab.render(page)
+        return shim, fold.text
+
+    def refresh(self):
+        shim, fold = self._page()
+        self.fold_btn.setText(fold)
+        sig = tuple(shim.parts)
+        if sig == self._sig:
+            return
+        self._sig = sig
+        w = self.win
+        styles = {"h1": "font-size:13pt;font-weight:700",
+                  "good": f"color:{w.tok('good_fg')}",
+                  "warn": f"color:{w.tok('warn_fg')}",
+                  "bad": f"color:{w.tok('danger_fg')}",
+                  "dim": f"color:{w.tok('muted_fg')}",
+                  "fold_h": "font-weight:700"}
+        bar = self.text.verticalScrollBar()
+        y = bar.value()
+        self.text.setHtml(shim.html(styles))
+        bar.setValue(y)
+
+    def reset(self):
+        self._sig = None
+
+
+# ---------------------------------------------------------------------------
+#  Sources (Advanced)
+# ---------------------------------------------------------------------------
+@register_tab
+class SourcesView(QtTab):
+    name = "sources"
+    advanced = True
+
+    def build(self):
+        lay = QtWidgets.QVBoxLayout(self)
+        lay.setContentsMargins(4, 4, 4, 4)
+        lay.addWidget(self.intro(
+            "\U0001F50C  Sources — where MiniWireshark's information comes "
+            "from. What this computer sees itself is “Observed”; what a "
+            "connected helper tells it is “Reported”, shown beside it and "
+            "never added to it."))
+        lay.addWidget(label("Optional: connect your Pi-hole or AdGuard Home "
+                            "to see the lookups of devices this computer "
+                            "can't hear. Read-only — nothing is ever "
+                            "changed on them.", True))
+        bar = toolbar(lay)
+        self.buttons = [later_button(t) for t in (
+            "Add Pi-hole…", "Add AdGuard Home…", "Edit…", "Ask now",
+            "Pause / resume", "Remove")]
+        for b in self.buttons:
+            bar.addWidget(b)
+        split = QtWidgets.QSplitter(Qt.Vertical)
+        self.tree = tree([("Source", 260, True), ("Gives", 230, False),
+                          ("Evidence", 100, False), ("Status", 150, False),
+                          ("Last update", 100, False),
+                          ("Details", 380, True)])
+        self.tree.setObjectName("sourcesList")
+        split.addWidget(self.tree)
+        box = QtWidgets.QWidget()
+        bl = QtWidgets.QVBoxLayout(box)
+        bl.setContentsMargins(0, 6, 0, 0)
+        cap = QtWidgets.QLabel(T("Reported vs observed"))
+        cap.setObjectName("pageTitle")
+        bl.addWidget(cap)
+        self.recon = QtWidgets.QTextBrowser()
+        self.recon.setObjectName("sourcesRecon")
+        bl.addWidget(self.recon, 1)
+        split.addWidget(box)
+        lay.addWidget(split, 1)
+        self._sig = None
+
+    def first_focus(self):
+        return self.tree
+
+    def controls(self):
+        return [(f"sources.button{i}", b) for i, b in
+                enumerate(self.buttons)] + [("sources.list", self.tree),
+                                            ("sources.recon", self.recon)]
+
+    def rows(self):
+        m = mw()
+        app, model = self.win, self.model
+        mode = app.data_mode
+        v = model.vantage.classify(offline=mode in ("offline", "session"))
+        tr = m.translate_text
+        out = [tuple(tr(x) for x in (
+            "This computer's network card", "Packets on the wire",
+            "◉ Observed", {"live": "✔ Watching", "idle": "Stopped",
+                           "offline": "Reading a file, not live",
+                           "session": "Saved session, not live",
+                           "demo": "Demo data"}.get(mode, mode),
+            "now" if mode == "live" else "—",
+            m.VANTAGE_TEXT.get(v, ("",))[0]))]
+        pm = app.procmap
+        bits = []
+        if pm.available:
+            bits.append("programs" + (" (some need admin)"
+                                      if pm.needs_admin else ""))
+        out.append(tuple(tr(x) for x in (
+            "This computer's operating system",
+            "Programs, listening ports, ARP cache, Wi-Fi", "◉ Observed",
+            "✔ Available" if bits else "—",
+            m.fmt_clock(pm.at) if pm.at else "—",
+            ", ".join(bits) or "Needs live capture" + (
+                "" if pm.available else
+                " and the optional psutil component"))))
+        for sp in m.connector_specs(app.config.get("connectors.list", [])):
+            kind = m.CONNECTOR_KINDS.get(sp.get("kind"))
+            out.append((
+                f"{sp.get('name') or (kind.title if kind else '?')} — "
+                f"{sp.get('url', '')}",
+                tr("Lookups and device names of every client"),
+                tr("◈ Reported"),
+                tr("⏸ Paused") if not sp.get("enabled", True)
+                else T("Not asked from this window yet"), "—", ""))
+        return out
+
+    def refresh(self):
+        rows = self.rows()
+        text = mw().translate_lines(self.win.reconciliation_text())
+        sig = (tuple(rows), text)
+        if sig == self._sig:
+            return
+        self._sig = sig
+        self.tree.clear()
+        self.tree.addTopLevelItems(
+            [QtWidgets.QTreeWidgetItem([str(c) for c in r]) for r in rows])
+        self.recon.setPlainText(text)
+
+    def reset(self):
+        self._sig = None
 
 
 # ---------------------------------------------------------------------------

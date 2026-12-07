@@ -112,6 +112,8 @@ class Controller(QtCore.QObject):
         self.data_label = ""
         self.full_power_override = False
         self.model = self._new_model(identity=self.real_identity)
+        self.procmap = mw.ProcessMap()          # filled while watching live
+        self.wifi = mw.types.SimpleNamespace(last=None, hidden=False)
         self.timer = QtCore.QTimer(self)
         self.timer.timeout.connect(self._tick)
         self.row_timer = QtCore.QTimer(self)
@@ -803,6 +805,64 @@ class QtInspector(QtWidgets.QFrame):
             self.show(*self.current)
 
 
+APP_BORROWED = ("short_device_name_ip", "device_label", "upnp_mapping_text",
+                "listening_rows", "fold_closed", "set_fold", "disp_addr",
+                "reconciliation_text")
+
+
+def _borrow_app():
+    """Plain-logic methods of the core's Tk app (they read only the
+    model, the config and each other) become Window methods, so a page
+    says exactly what the Tk window says."""
+    for name in APP_BORROWED:
+        fn = getattr(mw.MiniWireshark, name, None)
+        if fn is not None and not hasattr(Window, name):
+            setattr(Window, name, fn)
+
+
+class TextShim:
+    """Just enough of a Tk Text for the core's page writers (insert with
+    tags, delete, config): the pieces are then drawn as HTML."""
+
+    def __init__(self):
+        self.parts = []
+
+    def insert(self, _index, text, tags=()):
+        if isinstance(tags, str):
+            tags = (tags,)
+        self.parts.append((str(text), tuple(tags or ())))
+
+    def delete(self, *_a):
+        self.parts = []
+
+    def config(self, **_k):
+        pass
+
+    configure = config
+
+    def index(self, _i):
+        return "1.0"
+
+    def window_names(self):
+        return []
+
+    def window_create(self, *_a, **_k):
+        pass
+
+    def yview(self, *_a):
+        return (0.0, 1.0)
+
+    def html(self, styles):
+        """styles: tag -> CSS."""
+        out = []
+        for text, tags in self.parts:
+            css = ";".join(styles[t] for t in tags if t in styles)
+            esc = QtInspector._esc(text)
+            out.append(f"<span style='{css}'>{esc}</span>" if css else esc)
+        return "<div style='white-space:pre-wrap'>" + "".join(out) + \
+            "</div>"
+
+
 def _borrow_inspector():
     """The core Inspector's builders become QtInspector methods (they only
     call the writer above, self.app and the model)."""
@@ -866,6 +926,23 @@ class Window(QtWidgets.QMainWindow):
 
     def investigate(self, *_a):
         pass
+
+    # what the borrowed page builders read from the app
+    sniffer = None
+    arp_cache = {}
+    connectors = None
+
+    @property
+    def data_mode(self):
+        return self.ctl.data_mode
+
+    @property
+    def procmap(self):
+        return self.ctl.procmap
+
+    @property
+    def wifi(self):
+        return self.ctl.wifi
 
     def shortcut_text(self, name):
         seq = (self.config.get("shortcuts", {}) or {}).get(name) or \
@@ -1715,6 +1792,7 @@ def run(core, config, identity=None, action=None, argv=None,
     sys.modules.setdefault("mw_qt_app", sys.modules[__name__])
     _scan_core_tabs()
     _borrow_inspector()
+    _borrow_app()
     mode = config.get("appearance.mode", "Legacy")
     style = config.get("appearance.modern_style", "Sleek")
     if mode == "Modern" and not mw.MODERN_LINES:

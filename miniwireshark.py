@@ -31948,6 +31948,15 @@ Last 60 s ¦ 60 dernières s ¦ Últimos 60 s
 The Modern look is a small download (about 25 KB of colours, icons and settings, no programs) from the official MiniWireshark page on GitHub. It is checked against a fingerprint built into MiniWireshark before it is used.⏎⏎Download it now? ¦ L'aspect moderne est un petit téléchargement (environ 25 Ko de couleurs, d’icônes et de réglages, aucun programme) depuis la page officielle de MiniWireshark sur GitHub. Il est vérifié avec une empreinte intégrée à MiniWireshark avant d'être utilisé.⏎⏎Le télécharger maintenant ? ¦ El aspecto moderno es una descarga pequeña (unos 25 KB de colores, iconos y ajustes, ningún programa) desde la página oficial de MiniWireshark en GitHub. Se comprueba con una huella incluida en MiniWireshark antes de usarlo.⏎⏎¿Descargarlo ahora?
 Modern look ¦ Aspect moderne ¦ Aspecto moderno
 Modern look (a download you approved) ¦ Aspect moderne (un téléchargement que vous avez accepté) ¦ Aspecto moderno (una descarga que usted aceptó)
+Window engine ¦ Moteur de fenêtre ¦ Motor de ventana
+V6: Modern draws its window with Qt, which gives smooth charts and sharp text. Automatic uses Qt for Modern when it is installed and the classic window otherwise. Qt uses it for Legacy too. Tk always uses the classic window. Whenever Qt is missing or fails to start, the classic window opens instead. Takes effect at the next start. ¦ V6 : le mode Moderne dessine sa fenêtre avec Qt, pour des graphiques fluides et un texte net. Automatique utilise Qt pour Moderne quand il est installé, et la fenêtre classique sinon. Qt l'utilise aussi pour Classique. Tk utilise toujours la fenêtre classique. Si Qt manque ou ne démarre pas, la fenêtre classique s'ouvre à sa place. Prend effet au prochain démarrage. ¦ V6: el modo Moderno dibuja su ventana con Qt, con gráficos suaves y texto nítido. Automático usa Qt para Moderno cuando está instalado, y la ventana clásica si no. Qt lo usa también para Clásico. Tk usa siempre la ventana clásica. Si Qt falta o no arranca, se abre la ventana clásica en su lugar. Se aplica en el próximo inicio.
+Modern window ¦ Fenêtre moderne ¦ Ventana moderna
+Modern looks its best in its own window, drawn with Qt: smooth charts and sharp text. ¦ Le mode Moderne est à son meilleur dans sa propre fenêtre, dessinée avec Qt : graphiques fluides et texte net. ¦ El modo Moderno luce mejor en su propia ventana, dibujada con Qt: gráficos suaves y texto nítido.
+That needs Qt (PySide6 {v}, about {mb} MB, LGPL licence) from pypi.org, the official Python package site. Each file is checked against a fingerprint built into MiniWireshark before it is used, and it goes into MiniWireshark's own folder, not into your Python. ¦ Il faut pour cela Qt (PySide6 {v}, environ {mb} Mo, licence LGPL) depuis pypi.org, le site officiel des paquets Python. Chaque fichier est vérifié avec une empreinte intégrée à MiniWireshark avant d'être utilisé, et il va dans le dossier de MiniWireshark, pas dans votre Python. ¦ Para ello hace falta Qt (PySide6 {v}, unos {mb} MB, licencia LGPL) desde pypi.org, el sitio oficial de paquetes de Python. Cada archivo se comprueba con una huella incluida en MiniWireshark antes de usarlo, y va a la carpeta de MiniWireshark, no a su Python.
+Download it now? No keeps Modern in this window. ¦ Le télécharger maintenant ? Non garde le mode Moderne dans cette fenêtre. ¦ ¿Descargarlo ahora? No mantiene el modo Moderno en esta ventana.
+Downloading Qt for the Modern window… ¦ Téléchargement de Qt pour la fenêtre moderne… ¦ Descargando Qt para la ventana moderna…
+Qt could not be downloaded, so Modern stays in this window. Try again by choosing Modern in Settings → Appearance. ¦ Qt n'a pas pu être téléchargé, le mode Moderne reste donc dans cette fenêtre. Réessayez en choisissant Moderne dans Réglages → Apparence. ¦ No se pudo descargar Qt, así que el modo Moderno se queda en esta ventana. Vuelva a intentarlo eligiendo Moderno en Ajustes → Apariencia.
+Qt is installed: the Modern window opens the next time MiniWireshark starts. ¦ Qt est installé : la fenêtre moderne s'ouvre au prochain démarrage de MiniWireshark. ¦ Qt está instalado: la ventana moderna se abre la próxima vez que se inicie MiniWireshark.
 Phosphor ¦ Phosphore ¦ Fósforo
 Root ¦ Root ¦ Root
 Scope ¦ Oscilloscope ¦ Osciloscopio
@@ -99550,7 +99559,8 @@ def _m16_tk():
 
 
 # visible literals that are rightly the same in a language
-I18N_SAME = {"MiniWireshark": ("fr", "es"), "Session ▾": ("fr",),
+I18N_SAME = {"MiniWireshark": ("fr", "es"), "Qt": ("fr", "es"),
+             "Tk": ("fr", "es"), "Session ▾": ("fr",),
              "DNS…": ("fr", "es"), "Alt+← / Alt+→": ("fr", "es"),
              "Inspector": ("es",)}   # Spanish: "Inspector" too
 
