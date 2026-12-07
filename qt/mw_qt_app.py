@@ -712,7 +712,7 @@ class NavBar(QtWidgets.QFrame):
         """The pack's line icon for the view (not in the terminal styles,
         which are text only, nor in Swiss, which is type only)."""
         look = self.win.style_name()
-        if look in ("Root", "Phosphor", "Swiss"):
+        if look in ("", "Root", "Phosphor", "Swiss"):   # Tk Classic: words
             return None
         em, _t = split_emoji(self.win.tab_label(name))
         icon_name = emoji_icon_name(em) if em else None
@@ -1575,7 +1575,7 @@ class Window(QtWidgets.QMainWindow):
     def _fit_header(self):
         """Narrow window: the key hints leave the header buttons (they stay
         in the tooltips), so nothing is cut."""
-        wide = self.width() >= 1180
+        wide = self.width() >= 1180 and bool(self.style_name())  # Tk: none
         self.search_key.setVisible(wide)
         self.hdr_subtitle.setVisible(self.width() >= 1100)
         sk = self.shortcut_text("settings") or "Ctrl+,"
@@ -1584,6 +1584,24 @@ class Window(QtWidgets.QMainWindow):
         self.btn_settings.setToolTip(f"{T(mw.tr('btn_settings'))} ({sk})")
         self.search.setToolTip(self.search.toolTip().split("\n")[0] +
                                ("" if wide else "\n(Ctrl+K)"))
+        QtCore.QTimer.singleShot(0, self._fit_placeholder)
+
+    def focus_view(self):
+        """Start: the keyboard is in the shown view (not the search box
+        in one look and nowhere in another)."""
+        tab = self.tabs.get(self.current_name())
+        w = tab.first_focus() if tab is not None and \
+            hasattr(tab, "first_focus") else None
+        if w is not None and w.isVisible():
+            w.setFocus(Qt.OtherFocusReason)
+
+    def _fit_placeholder(self):
+        """The whole hint or the short one, never a cut one."""
+        full = T("Search devices, sites, alerts")
+        room = self.search.width() - 48           # icon, clear button
+        self.search.setPlaceholderText(
+            full if self.search.fontMetrics().horizontalAdvance(full) <= room
+            else T("Search"))
 
     def resizeEvent(self, ev):
         super().resizeEvent(ev)
@@ -1764,7 +1782,7 @@ class Window(QtWidgets.QMainWindow):
         self.page_name.setText(title)
         self.page_head.setVisible(bool(title))
         icon = None
-        if look in ("", "Sleek", "Atlas") and em:
+        if look in ("Sleek", "Atlas") and em:
             icon_name = emoji_icon_name(em)
             if icon_name:
                 icon = pack_icon(icon_name, self.shell_k.get("accent",
@@ -1780,6 +1798,11 @@ class Window(QtWidgets.QMainWindow):
             "Studio": "TC {:02d}:{:02d}:{:02d}".format(
                 up // 3600, up // 60 % 60, up % 60),
             "Blueprint": f"MINIWIRESHARK · SHEET {n:02d}/{total} · REV 6.0",
+            "": T({"idle": "Stopped", "live": "Watching",      # Tk's state
+                   "demo": "Demo data",
+                   "offline": "Reading a file, not live",
+                   "session": "Saved session, not live"}.get(
+                       self.ctl.data_mode, "")),
         }.get(look, ""))
         self.folio.setVisible(bool(self.folio.text()))
 
@@ -1862,6 +1885,8 @@ class Window(QtWidgets.QMainWindow):
         name = mw.resolve_theme(self.config.get("appearance.theme",
                                                 "System"))
         hc = bool(self.config.get("appearance.high_contrast", False))
+        mw.set_colorblind_mode(self.config.get("accessibility.colorblind",
+                                               "Off"))
         pal = mw.palette_name(name, hc)
         self.theme = dict(mw.THEMES[pal])
         look = self.style_name()
@@ -1872,7 +1897,7 @@ class Window(QtWidgets.QMainWindow):
         sub = T(mw.tr("app_subtitle"))
         self.hdr_subtitle.setText(sub.lower() if look == "Root" else
                                   "// " + sub if look == "Phosphor" else sub)
-        self.search.setPlaceholderText(T("Search devices, sites, alerts"))
+        self._fit_placeholder()
         k = shell_tokens(self.theme, look)
         self._search_icon.setIcon(pack_icon("search", k["muted"], 16)
                                   or QtGui.QIcon())   # no pack: no icon
@@ -1940,9 +1965,15 @@ def reach(colour, toward, bg, ratio):
     return c
 
 
-def kind_colours(dark):
+def kind_colours(dark, theme=None, adapted=False):
     """What a row is (not how bad it is): one categorical set for every
-    style, so red and amber only ever mean warning and danger."""
+    style, so red and amber only ever mean warning and danger. With a
+    colour-blind or high-contrast palette (`adapted`) the kinds take that
+    palette's own chart colours, which are chosen for it."""
+    if adapted and theme:
+        return {"device": theme.get("chart_e"), "dns": theme.get("chart_a"),
+                "secure": theme.get("good_fg") or theme.get("chart_b"),
+                "other": None}
     return ({"device": "#7cb8ff", "dns": "#c4a0ff", "secure": "#5fd3c4",
              "other": None} if dark else
             {"device": "#1d5fbf", "dns": "#7048e8", "secure": "#0b7a75",
@@ -2335,6 +2366,8 @@ def run(core, config, identity=None, action=None, argv=None,
     if action == "demo" or os.environ.get("MW_QT_DEMO"):
         QtCore.QTimer.singleShot(0, win.toggle_demo)
     win.show()
+    QtCore.QTimer.singleShot(0, win.focus_view)   # the same start focus
+                                                  # in every look
     if on_shown is not None:
         QtCore.QTimer.singleShot(0, on_shown)     # the first frame is up
     code = app.exec()
