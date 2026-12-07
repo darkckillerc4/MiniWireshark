@@ -1,6 +1,6 @@
 """Checks for the Qt window (needs PySide6; run under a display or Xvfb):
 
-    python qt/check_qt.py
+    python qt/check_qt.py            (MW_LANG=fr or es: in that language)
 
 For every Modern style (light and dark where it has both) and Legacy, at
 1024 x 690 and 1440 x 900, with demo data:
@@ -36,11 +36,14 @@ from PySide6 import QtCore, QtWidgets  # noqa: E402
 LOOKS = [("Sleek", "Light"), ("Sleek", "Dark"), ("Signal / Voltage", "Light"),
          ("Atlas", "Light"), ("Scope", "Dark"), ("Fiber", "Dark"),
          ("Blueprint", "Light"), ("Studio", "Dark"), ("Swiss", "Light"),
-         ("Root", "Dark"), ("Phosphor", "Dark"), ("", "Light")]
+         ("Root", "Dark"), ("Phosphor", "Dark"), ("", "Light", "Old"),
+         ("", "Light", "Modern"), ("", "Dark", "Old")]   # "": Legacy (UX)
 SIZES = [(1024, 690), (1440, 900)]
 MINE = ("feed", "timeline", "packets", "security", "sources", "help")
 
 cfg = mw.AppConfig()
+lang = mw.set_locale(os.environ.get("MW_LANG", "English"))   # fr / es too
+cfg.set("general.language", os.environ.get("MW_LANG", "English"))
 cfg.set("appearance.mode", "Modern")
 cfg.set("appearance.beginner_mode", False)
 app = QtWidgets.QApplication(sys.argv[:1])
@@ -78,14 +81,15 @@ def says_what(w):
 
 
 def check(win):
-    for style, theme in LOOKS:
+    for style, theme, *ux in LOOKS:
+        cfg.set("appearance.ux", ux[0] if ux else "Old")
         cfg.set("appearance.mode", "Modern" if style else "Legacy")
         cfg.set("appearance.modern_style", style or "Sleek")
         cfg.set("appearance.theme", theme)
         mw.set_modern("Modern" if style else "Legacy", style or "Sleek")
         win.apply_style()
         for w, h in SIZES:
-            tag = f"{style or 'Legacy'}/{theme}/{w}"
+            tag = f"{style or 'Legacy ' + ux[0]}/{theme}/{w}"
             win.resize(w, h)
             pump(250)
             win.resize(w, h)
@@ -96,6 +100,16 @@ def check(win):
                 if b.isVisible() and b.width() < \
                         b.fontMetrics().horizontalAdvance(b.text()):
                     fail(f"{tag}: nav name cut: {b.text()!r}")
+            if lang != "en":
+                for b in win.nav.findChildren(QtWidgets.QPushButton,
+                                              "navItem"):
+                    if b.text().strip(" *>").split(":")[-1].lower() in (
+                            "dashboard", "happening", "timeline", "help"):
+                        fail(f"{tag}: nav name in English: {b.text()!r}")
+                for b in (win.start_btn, win.btn_explain, win.btn_help):
+                    if b.text() == mw.translate_text(b.text(), "en") and \
+                            mw.translate_text(b.text(), lang) != b.text():
+                        fail(f"{tag}: not translated: {b.text()!r}")
             for lbl in (win.hdr_title, win.btn_help, win.btn_settings):
                 if has_emoji(lbl.text()):
                     fail(f"{tag}: emoji in the header: {lbl.text()!r}")

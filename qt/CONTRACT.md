@@ -129,9 +129,21 @@ the window calls `apply(window, style, palette_name)` after it has set the
 plain look (`base_qss` and the palette), so the engine only adds. `style`
 is "" for Legacy. Exceptions are logged, never fatal.
 
+## The Classic pack hook
+
+`classic_pack.py` (the Classic-on-Qt thread's), when present, is loaded
+like the style engine (`load_addon`). In Legacy (`style` "") the window
+calls `classic_pack.apply(window, palette_name, core)` after the plain
+look; in a Modern style it calls `classic_pack.remove(window)`. The
+Modern pack's icons are loaded in Legacy too (the search field and the
+nav use them); without the pack there is simply no icon.
+
 ## Navigation forms (from the core's MODERN_NAV and design §4)
 
-One row (top / line / tmux) when every name fits whole; the same row
+Legacy: UX Old gives `wrap`, Tk's tab strip (every view name in its four
+captioned groups, whole groups wrapping onto the next row); UX Modern
+gives the side column. Modern: one row (top / line / tmux) when every
+name fits whole; the same row
 without group captions; then two rows (the four groups, then the shown
 group's views). Swiss is a column. Root's tmux line sits above the status
 bar. No name is ever cut and there is no "More" menu.

@@ -31951,6 +31951,47 @@ Modern look (a download you approved) ¦ Aspect moderne (un téléchargement que
 Window engine ¦ Moteur de fenêtre ¦ Motor de ventana
 Qt ¦ Qt ¦ Qt
 Tk ¦ Tk ¦ Tk
+Alert ¦ Alerte ¦ Alerta
+Click “Start watching” to watch your network, or try Demo Mode from the Session menu. ¦ Cliquez sur « Commencer à observer » pour observer votre réseau, ou essayez le mode démo depuis le menu Session. ¦ Haga clic en «Empezar a observar» para observar su red, o pruebe el modo demo desde el menú Sesión.
+Display filter: ¦ Filtre d'affichage : ¦ Filtro de visualización:
+Events per ¦ Événements par ¦ Eventos por
+Explain ¦ Expliquer ¦ Explicar
+Follow new packets ¦ Suivre les nouveaux paquets ¦ Seguir los paquetes nuevos
+Getting ready — pick a network card and click Start watching. ¦ Préparation — choisissez une carte réseau et cliquez sur Commencer à observer. ¦ Preparando — elija una tarjeta de red y haga clic en Empezar a observar.
+Greyed buttons open in the classic window for now. ¦ Les boutons grisés s'ouvrent pour l'instant dans la fenêtre classique. ¦ Por ahora, los botones en gris se abren en la ventana clásica.
+In the classic window for now (Settings → Appearance → Window engine: Tk). ¦ Dans la fenêtre classique pour l'instant (Paramètres → Apparence → Moteur de fenêtre : Tk). ¦ En la ventana clásica por ahora (Ajustes → Apariencia → Motor de ventana: Tk).
+Kill switch on. ¦ Arrêt d'urgence activé. ¦ Interruptor de corte activado.
+Look for network cards again ¦ Rechercher à nouveau les cartes réseau ¦ Buscar de nuevo las tarjetas de red
+Lookup ¦ Recherche ¦ Búsqueda
+Not asked from this window yet ¦ Pas encore interrogé depuis cette fenêtre ¦ Aún no consultado desde esta ventana
+Not secure ¦ Non sécurisé ¦ No seguro
+Not watching. ¦ Pas en observation. ¦ Sin observar.
+Nothing found for ¦ Rien trouvé pour ¦ Nada encontrado para
+Nothing matches these filters. ¦ Rien ne correspond à ces filtres. ¦ Nada coincide con estos filtros.
+Open the classic window ¦ Ouvrir la fenêtre classique ¦ Abrir la ventana clásica
+Other ¦ Autre ¦ Otro
+Picked when you start ¦ Choisie au démarrage ¦ Se elige al empezar
+Plate ¦ Planche ¦ Lámina
+Secure ¦ Sécurisé ¦ Seguro
+Select a packet above to see its fields. ¦ Sélectionnez un paquet ci-dessus pour voir ses champs. ¦ Seleccione un paquete arriba para ver sus campos.
+Settings open in the Legacy window for now (Settings → Appearance → Mode: Legacy). ¦ Les paramètres s'ouvrent pour l'instant dans la fenêtre classique (Paramètres → Apparence → Mode : Classique). ¦ Por ahora, los ajustes se abren en la ventana clásica (Ajustes → Apariencia → Modo: Clásico).
+Show or hide the Inspector: what MiniWireshark knows about the thing you picked, and how it knows (F2) ¦ Afficher ou masquer l'Inspecteur : ce que MiniWireshark sait de l'élément choisi, et comment il le sait (F2) ¦ Mostrar u ocultar el Inspector: lo que MiniWireshark sabe de lo que eligió y cómo lo sabe (F2)
+Showing ¦ Affichés ¦ Mostrando
+Terms are ANDed, “or” separates alternatives, -term or not term negates. Fields: proto: ip: src: dst: port: sport: dport: site: device: dir: mac: stream: sev: len>N len<N, the word “marked”, or any word. ¦ Les termes sont combinés par ET, « or » sépare des alternatives, -terme ou not terme les inverse. Champs : proto: ip: src: dst: port: sport: dport: site: device: dir: mac: stream: sev: len>N len<N, le mot « marked », ou n'importe quel mot. ¦ Los términos se combinan con Y, «or» separa alternativas, -término o not término los niega. Campos: proto: ip: src: dst: port: sport: dport: site: device: dir: mac: stream: sev: len>N len<N, la palabra «marked» o cualquier palabra.
+The classic window could not be started. ¦ La fenêtre classique n'a pas pu démarrer. ¦ No se pudo iniciar la ventana clásica.
+This view is still being moved to the new window. You can see it in the classic window now. ¦ Cette vue est encore en cours de transfert vers la nouvelle fenêtre. Vous pouvez la voir dès maintenant dans la fenêtre classique. ¦ Esta vista aún se está trasladando a la ventana nueva. Ya puede verla en la ventana clásica.
+Watching live opens the classic window for now. ¦ Pour l'instant, l'observation en direct ouvre la fenêtre classique. ¦ Por ahora, observar en directo abre la ventana clásica.
+Watching. ¦ En observation. ¦ Observando.
+busiest ¦ maximum ¦ máximo
+dangers ¦ dangers ¦ peligros
+events ¦ événements ¦ eventos
+waiting ¦ en attente ¦ en espera
+▶  Resume ¦ ▶  Reprendre ¦ ▶  Reanudar
+Check this ¦ À vérifier ¦ Revisar
+Worth a look ¦ À regarder ¦ Merece un vistazo
+Fine ¦ Normal ¦ Bien
+Level ¦ Niveau ¦ Nivel
+Time (s) ¦ Temps (s) ¦ Tiempo (s)
 V6: Modern draws its window with Qt, which gives smooth charts and sharp text. Automatic uses Qt for Modern when it is installed and the classic window otherwise. Qt uses it for Legacy too. Tk always uses the classic window. Whenever Qt is missing or fails to start, the classic window opens instead. Takes effect at the next start. ¦ V6 : le mode Moderne dessine sa fenêtre avec Qt, pour des graphiques fluides et un texte net. Automatique utilise Qt pour Moderne quand il est installé, et la fenêtre classique sinon. Qt l'utilise aussi pour Classique. Tk utilise toujours la fenêtre classique. Si Qt manque ou ne démarre pas, la fenêtre classique s'ouvre à sa place. Prend effet au prochain démarrage. ¦ V6: el modo Moderno dibuja su ventana con Qt, con gráficos suaves y texto nítido. Automático usa Qt para Moderno cuando está instalado, y la ventana clásica si no. Qt lo usa también para Clásico. Tk usa siempre la ventana clásica. Si Qt falta o no arranca, se abre la ventana clásica en su lugar. Se aplica en el próximo inicio.
 Modern window ¦ Fenêtre moderne ¦ Ventana moderna
 Modern looks its best in its own window, drawn with Qt: smooth charts and sharp text. ¦ Le mode Moderne est à son meilleur dans sa propre fenêtre, dessinée avec Qt : graphiques fluides et texte net. ¦ El modo Moderno luce mejor en su propia ventana, dibujada con Qt: gráficos suaves y texto nítido.
@@ -99562,6 +99603,7 @@ def _m16_tk():
 
 # visible literals that are rightly the same in a language
 I18N_SAME = {"MiniWireshark": ("fr", "es"), "Qt": ("fr", "es"),
+             "Info": ("fr", "es"), "dangers": ("fr",),
              "Tk": ("fr", "es"), "Session ▾": ("fr",),
              "DNS…": ("fr", "es"), "Alt+← / Alt+→": ("fr", "es"),
              "Inspector": ("es",)}   # Spanish: "Inspector" too

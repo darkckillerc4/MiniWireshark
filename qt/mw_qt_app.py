@@ -549,7 +549,8 @@ class NavBar(QtWidgets.QFrame):
         self.setProperty("navMark", mark)
         self.setProperty("navRows", rows)
         for w in list(self.buttons.values()) + self.captions + \
-                list(getattr(self, "group_buttons", [])):
+                list(getattr(self, "group_buttons", [])) + \
+                list(getattr(self, "group_boxes", [])):
             w.setParent(None)
             w.deleteLater()
         self.back.setParent(None)          # kept: re-added below
@@ -560,8 +561,12 @@ class NavBar(QtWidgets.QFrame):
         self.buttons.clear()
         self.captions = []
         self.group_buttons = []
+        self.group_boxes = []
         self.order = list(names)
         side = kind == "side"
+        if kind == "wrap":
+            self._wrap_form(captions)
+            return
         arrows = QtWidgets.QHBoxLayout()
         arrows.setSpacing(0)
         arrows.addWidget(self.back)
@@ -644,6 +649,54 @@ class NavBar(QtWidgets.QFrame):
             self.buttons[name] = b
             row.addWidget(b)
         row.addStretch(1)
+        self.sync()
+
+    def _wrap_form(self, captions):
+        """Classic's tab strip (Legacy with UX Old): every view name in its
+        four groups, each group with its caption, whole groups wrapping
+        onto the next row; never the groups-then-views form."""
+        lay = FlowLayout(self, spacing=2)
+        lay.setContentsMargins(4, 2, 4, 2)
+        arrows = QtWidgets.QWidget()
+        al = QtWidgets.QHBoxLayout(arrows)
+        al.setContentsMargins(0, 0, 6, 0)
+        al.setSpacing(0)
+        al.addWidget(self.back)
+        al.addWidget(self.fwd)
+        lay.addWidget(arrows)
+        self.group_boxes = []
+        box, last = None, None
+        for name in self.order:
+            gi = mw.tab_group_of(name)
+            if gi != last:
+                box = QtWidgets.QWidget()
+                box.setObjectName("navGroupBox")
+                bl = QtWidgets.QHBoxLayout(box)
+                bl.setContentsMargins(0, 0, 10, 0)
+                bl.setSpacing(2)
+                if captions:
+                    cap = QtWidgets.QLabel(self.caption_text(gi))
+                    cap.setObjectName("navCaption")
+                    key = self.win.shortcut_text(f"group{gi + 1}")
+                    if key:
+                        cap.setToolTip(key)
+                    self.captions.append(cap)
+                    bl.addWidget(cap)
+                lay.addWidget(box)
+                self.group_boxes.append(box)
+                last = gi
+            b = QtWidgets.QPushButton()
+            b.setObjectName("navItem")
+            b.setCheckable(True)
+            b.setFlat(True)
+            b.setFocusPolicy(Qt.TabFocus)
+            b.setSizePolicy(QtWidgets.QSizePolicy.Fixed,
+                            QtWidgets.QSizePolicy.Fixed)
+            b.setProperty("group", gi)
+            b.clicked.connect(lambda _c=False, n=name: self.picked.emit(n))
+            b.installEventFilter(self)
+            self.buttons[name] = b
+            box.layout().addWidget(b)
         self.sync()
 
     def caption_text(self, gi):
@@ -1172,7 +1225,7 @@ class Window(QtWidgets.QMainWindow):
         self.search = QtWidgets.QLineEdit()
         self.search.setObjectName("search")
         self.search.setClearButtonEnabled(True)
-        self.search.setMinimumWidth(120)
+        self.search.setMinimumWidth(100)
         self.search.setMaximumWidth(320)
         self.search.setSizePolicy(QtWidgets.QSizePolicy.Expanding,
                                   QtWidgets.QSizePolicy.Fixed)
@@ -1291,9 +1344,9 @@ class Window(QtWidgets.QMainWindow):
             "everything. For viewing, use the display filters on the "
             "Packets tab instead."))
         group(filt_lbl, self.cap_filter)
-        self.start_btn = QtWidgets.QPushButton(mw.tr("btn_start"))
+        self.start_btn = QtWidgets.QPushButton(T(mw.tr("btn_start")))
         self.start_btn.setObjectName("primary")
-        self.stop_btn = QtWidgets.QPushButton(mw.tr("btn_stop"))
+        self.stop_btn = QtWidgets.QPushButton(T(mw.tr("btn_stop")))
         self.stop_btn.setObjectName("stop")
         self.start_btn.clicked.connect(self.start_capture)
         self.stop_btn.clicked.connect(self.stop_capture)
@@ -1414,7 +1467,7 @@ class Window(QtWidgets.QMainWindow):
     # ---- navigation ------------------------------------------------------
     def tab_label(self, name):
         cls = TAB_LABEL_KEYS.get(name)
-        return mw.tr(cls) if cls else name
+        return T(mw.tr(cls)) if cls else name
 
     def visible_names(self):
         return [n for n in mw.TAB_ORDER
@@ -1482,12 +1535,14 @@ class Window(QtWidgets.QMainWindow):
         """The style's own form (MODERN_NAV); a bar that does not fit in
         one row becomes the column at the left (no name is ever cut)."""
         kind, mark = nav_form(self.style_name())
-        if not self.modern_on():
-            kind, mark = "side", ""
+        if not self.modern_on():          # Classic: UX Old is Tk's strip
+            kind = "wrap" if self.config.get("appearance.ux", "Old") == \
+                "Old" else "side"
+            mark = ""
         names = self.visible_names()
         self.nav.set_form(kind, mark, names)
         room = self.width() - 8
-        if kind != "side" and self.nav.need_width() > room:
+        if kind not in ("side", "wrap") and self.nav.need_width() > room:
             self.nav.set_form(kind, mark, names, captions=False)
             if self.nav.need_width() > room:
                 # design §4: two rows, never a "More" menu, never a cut name
@@ -1819,8 +1874,9 @@ class Window(QtWidgets.QMainWindow):
                                   "// " + sub if look == "Phosphor" else sub)
         self.search.setPlaceholderText(T("Search devices, sites, alerts"))
         k = shell_tokens(self.theme, look)
-        self._search_icon.setIcon(pack_icon("search", k["muted"], 16))
-        self.btn_help.setText(split_emoji(str(mw.tr("btn_help")))[1])
+        self._search_icon.setIcon(pack_icon("search", k["muted"], 16)
+                                  or QtGui.QIcon())   # no pack: no icon
+        self.btn_help.setText(split_emoji(T(str(mw.tr("btn_help"))))[1])
         terminal = look in ("Root", "Phosphor")
         self.mark.setVisible(not terminal)
         if not terminal:
@@ -1837,6 +1893,15 @@ class Window(QtWidgets.QMainWindow):
                 style_mod.apply(self, look, pal)
             except Exception:                        # noqa: BLE001
                 mw.LOG.exception("Qt style engine")
+        classic = load_addon("classic_pack")        # the Classic thread's
+        if classic is not None:
+            try:
+                if look:
+                    classic.remove(self)
+                else:
+                    classic.apply(self, pal, mw)
+            except Exception:                        # noqa: BLE001
+                mw.LOG.exception("Qt Classic pack")
         self._place_nav()
         self.sync_state()
         self._sync_folio()
@@ -2188,26 +2253,33 @@ TABLE_GRID = {        # style -> the packet table's grid (None: no grid)
     "Blueprint": Qt.DashLine, "Scope": Qt.DotLine, "Atlas": Qt.SolidLine}
 
 
-_STYLE_ENGINE = [False, None]
+_ADDONS = {}
+
+
+def load_addon(name):
+    """<name>.py beside this file, loaded once (bind(app, core) first when
+    it has one), or None when it is not there or fails to load."""
+    if name in _ADDONS:
+        return _ADDONS[name]
+    _ADDONS[name] = None
+    path = os.path.join(QT_DIR, name + ".py")
+    if os.path.isfile(path):
+        try:
+            spec = importlib.util.spec_from_file_location(name, path)
+            mod = importlib.util.module_from_spec(spec)
+            sys.modules[name] = mod
+            spec.loader.exec_module(mod)
+            if hasattr(mod, "bind"):
+                mod.bind(sys.modules[__name__], mw)
+            _ADDONS[name] = mod
+        except Exception:                            # noqa: BLE001
+            mw.LOG.exception("Qt add-on %s failed to load", name)
+    return _ADDONS[name]
 
 
 def load_style_engine():
     """mw_qt_style.py beside this file (the themes thread's), or None."""
-    if _STYLE_ENGINE[0]:
-        return _STYLE_ENGINE[1]
-    _STYLE_ENGINE[0] = True
-    path = os.path.join(QT_DIR, "mw_qt_style.py")
-    if os.path.isfile(path):
-        try:
-            spec = importlib.util.spec_from_file_location("mw_qt_style", path)
-            mod = importlib.util.module_from_spec(spec)
-            spec.loader.exec_module(mod)
-            if hasattr(mod, "bind"):
-                mod.bind(sys.modules[__name__], mw)
-            _STYLE_ENGINE[1] = mod
-        except Exception:                            # noqa: BLE001
-            mw.LOG.exception("Qt style engine failed to load")
-    return _STYLE_ENGINE[1]
+    return load_addon("mw_qt_style")
 
 
 def load_views():
@@ -2240,11 +2312,16 @@ def run(core, config, identity=None, action=None, argv=None,
     _borrow_app()
     mode = config.get("appearance.mode", "Legacy")
     style = config.get("appearance.modern_style", "Sleek")
-    if mode == "Modern" and not mw.MODERN_LINES:
+    if not mw.MODERN_LINES:      # Legacy needs the icons too (search, nav)
         # the style palettes ship beside this add-on (the same checked
         # file the Tk window downloads); the fingerprint is still checked
-        mw.load_modern_pack(os.path.join(os.path.dirname(QT_DIR), "themes",
-                                         "modern-pack.json"))
+        try:
+            mw.load_modern_pack(os.path.join(os.path.dirname(QT_DIR),
+                                             "themes", "modern-pack.json"))
+        except Exception:                            # noqa: BLE001
+            if mode == "Modern":
+                raise                   # Modern needs it: the Tk window
+            mw.LOG.exception("Modern pack (icons) not loaded")
     mw.set_modern(mode, style)
     app = QtWidgets.QApplication.instance() or \
         QtWidgets.QApplication(argv or sys.argv[:1])
