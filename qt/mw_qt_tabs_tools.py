@@ -647,7 +647,7 @@ class Strip(QtWidgets.QWidget):
         w, h = self.width(), self.height()
         muted = QtGui.QColor(win.tok("muted_fg"))
         f = p.font()
-        f.setPointSizeF(max(8.0, f.pointSizeF() - 1))
+        f.setPointSizeF(max(9.0, f.pointSizeF() - 1))   # 12 px or more
         p.setFont(f)
         if not bins:                   # hidden by the view; nothing to draw
             p.end()
@@ -1426,7 +1426,7 @@ class HelpView(QtTab):
                         m.translate_text(group).upper())
                     cap.setFlags(Qt.NoItemFlags)
                     f = cap.font()
-                    f.setPointSizeF(max(8.0, f.pointSizeF() - 1))
+                    f.setPointSizeF(max(9.0, f.pointSizeF() - 1))   # 12 px or more
                     cap.setFont(f)
                     self.list.addItem(cap)
                 it = QtWidgets.QListWidgetItem(
