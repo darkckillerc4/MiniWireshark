@@ -167,8 +167,9 @@ class Data:
         self.warn = [a for a in self.alerts if a["sev"] in ("WARNING", "CRITICAL", "HIGH")]
         B = 5
         self.bin = B
-        def bins(s, f):
-            return [f(s[i:i + B]) for i in range(0, len(s), B)]
+        def bins(s, f):  # aligned to now and only whole bins, so the last point is never a half-empty cliff
+            s = s[len(s) % B:]
+            return [f(s[i:i + B]) for i in range(0, len(s), B)] or [0]
         mean = lambda c: sum(c) / len(c)
         self.dn_mean, self.dn_max = bins(self.down, mean), bins(self.down, max)
         self.up_mean, self.up_max = bins(self.up, mean), bins(self.up, max)
