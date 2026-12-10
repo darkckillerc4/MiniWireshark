@@ -868,6 +868,137 @@ def paint_list_head(p, w, h, title, detail, warn=False):
         p.restore()
 
 
+# ---- Alerts: one row form per style. Severity is always a word or a mark, never colour alone.
+ALERT_H = dict(Sleek=72, Signal=44, Atlas=48, Scope=34, Fiber=56, Blueprint=32, Studio=48, Swiss=72, Root=24, Phosphor=30)
+SEV_WORD = {"DANGER": "Danger", "CRITICAL": "Danger", "HIGH": "Danger", "WARNING": "Warning", "INFO": "Info"}
+SEV_MARK = {"Danger": "‼", "Warning": "⚠", "Info": "ℹ"}
+
+
+def _sev(a):
+    return SEV_WORD.get(a["sev"], a["sev"].title())
+
+
+def _sev_col(t, a):
+    s = _sev(a)
+    return t["danger"] if s == "Danger" else t["warn"] if s == "Warning" else t["muted"]
+
+
+def paint_alert_row(p, r, a, i, sel):
+    """a: the core's alert words (sev, when, reason, who, conf, count, status, ack)."""
+    k = STATE["style"] or "Sleek"; t = tokens(); dark = STATE["dark"]
+    r = QRectF(r.x(), r.y(), min(r.width(), ROW_MAX), r.height())
+    p.save(); p.setRenderHint(QPainter.Antialiasing); p.setRenderHint(QPainter.TextAntialiasing)
+    try:
+        ink = t["muted"] if a["ack"] else t["text"]
+        ARows[k](p, r, a, i, sel, t, dark, k, ink)
+    finally:
+        p.restore()
+
+
+def _meta(a):
+    return "%s  ·  %s%s" % (a["who"], a["when"], "  ·  %d times" % a["count"] if a["count"] > 1 else "")
+
+
+def _a_sleek(p, r, a, i, sel, t, dark, st, ink):
+    x, y, w, h = r.x() + 8, r.y() + 4, r.width() - 16, r.height() - 8
+    box(p, (x, y, w, h), t["surf"], t["accent"] if sel else (t["border"] if dark else None), 1.5 if sel else 1, radius=10)
+    box(p, (x, y + 10, 4, h - 20), _sev_col(t, a), radius=2)
+    fb, f = font(st, 15, True), font(st, 13)
+    text(p, x + 20, y + 12, _sev(a), font(st, 12, True), _sev_col(t, a))
+    text(p, x + 96, y + 10, fit(a["reason"], fb, w * .62), fb, ink)
+    text(p, x + 96, y + 34, fit(_meta(a), f, w * .62), f, t["muted"])
+    if a["ack"]:  # "New" on every row says nothing; only "seen" is news
+        text(p, x + w - 20, y + 12, a["status"], f, t["muted"] if a["ack"] else ink, "r")
+
+def _a_signal(p, r, a, i, sel, t, dark, st, ink):
+    _row_bg(p, r, t, i, sel, stripe=True)
+    x, y, w = r.x() + 16, r.y() + 10, r.width() - 32
+    fr, fv = font(st, T18, True), font(st, T18)
+    text(p, x, y, a["when"], fv, t["accent"] if dark else t["s1"])
+    text(p, x + 96, y, fit(a["reason"], fr, w * .5), fr, ink)
+    text(p, x + w * .62, y, fit(a["who"], fv, w * .2), fv, t["muted"])
+    text(p, x + w, y, ("%s %s" % (SEV_MARK.get(_sev(a), ""), _sev(a))).upper() if not a["ack"] else "SEEN", fv, _sev_col(t, a) if not a["ack"] else t["muted"], "r")
+
+def _a_atlas(p, r, a, i, sel, t, dark, st, ink):
+    _row_bg(p, r, t, i, sel)
+    fs = font(st, T18, families=["Sitka Text", "Georgia"]); f = font(st, T12, families=["Segoe UI Variable Text", "Segoe UI"])
+    x, y, w = r.x() + 16, r.y() + 6, r.width() - 32
+    text(p, x, y + 2, SEV_MARK.get(_sev(a), "·"), fs, _sev_col(t, a))
+    text(p, x + 28, y, fit(a["reason"], fs, w - 140), fs, ink)
+    text(p, x + 28, y + 24, ("%s. " % _sev(a)) + _meta(a), f, t["muted"])
+    text(p, x + w, y + 4, a["when"], font(st, T14, families=["Sitka Text", "Georgia"]), t["muted"], "r")
+
+def _a_scope(p, r, a, i, sel, t, dark, st, ink):
+    _row_bg(p, r, t, i, sel)
+    f = font(st, 13); x, y, w = r.x() + 16, r.y() + 9, r.width() - 32
+    tag = {"Danger": "TRIG!", "Warning": "TRIG ", "Info": "note "}[_sev(a)] if _sev(a) in SEV_MARK else _sev(a)
+    text(p, x, y, tag, f, _sev_col(t, a) if not a["ack"] else t["muted"])
+    text(p, x + 64, y, a["when"], f, t["muted"])
+    text(p, x + 150, y, fit(a["reason"], f, w * .55), f, ink)
+    text(p, x + w, y, fit(a["who"] + ("  x%d" % a["count"] if a["count"] > 1 else ""), f, w * .25), f, t["muted"], "r")
+    hline(p, r.x(), r.right(), r.bottom() - .5, t["text"], 1, .08, [1, 4])
+
+def _a_fiber(p, r, a, i, sel, t, dark, st, ink):
+    _row_bg(p, r, t, i, sel, radius=6)
+    x, y, w = r.x() + 16, r.y(), r.width() - 32
+    on = not a["ack"]
+    p.setPen(pen(t["border"], 1.5)); p.setBrush(C(_sev_col(t, a) if on else t["raised"])); p.drawEllipse(QPointF(x + 8, y + 20), 6, 6); p.setBrush(Qt.NoBrush)
+    fn, f = font(st, 14, True), font(st, 12)
+    text(p, x + 28, y + 10, fit(a["reason"], fn, w * .66), fn, ink)
+    text(p, x + 28, y + 30, "%s  ·  %s" % (_sev(a), _meta(a)), f, t["muted"])
+    if a["ack"]:  # "New" on every row says nothing; only "seen" is news
+        text(p, x + w, y + 19, a["status"], f, t["muted"], "r")
+
+def _a_blueprint(p, r, a, i, sel, t, dark, st, ink):
+    _row_bg(p, r, t, i, sel); line = t["text"]
+    x, y, w = r.x() + 8, r.y(), r.width() - 16; f = font(st, T14)
+    cols = (0, .1, .2, .74, 1)
+    hline(p, x, x + w, y + r.height() - .5, line, .6)
+    for c in cols: vline(p, x + w * c, y, y + r.height(), line, .6)
+    text(p, x + 10, y + 7, _sev(a), f, ink); text(p, x + w * .1 + 10, y + 7, a["when"], f, ink)
+    text(p, x + w * .2 + 10, y + 7, fit(a["reason"], f, w * .52), f, ink); text(p, x + w * .74 + 10, y + 7, fit(a["who"], f, w * .24), f, ink)
+
+def _a_studio(p, r, a, i, sel, t, dark, st, ink):
+    _row_bg(p, r, t, i, sel)
+    x, y, w = r.x() + 16, r.y() + 7, r.width() - 32
+    lit = not a["ack"]  # a clip light per channel: lit until seen
+    box(p, (x, y + 4, 22, 12), _sev_col(t, a) if lit else t["raised"], t["border"], radius=2)
+    f = font(st, T14); fs = font(st, T12)
+    text(p, x + 36, y, fit(a["reason"], f, w * .7), f, ink)
+    text(p, x + 36, y + 19, "%s  ·  %s" % (_sev(a), _meta(a)), fs, t["muted"])
+    text(p, x + w, y, a["when"], f, t["muted"], "r")
+
+def _a_swiss(p, r, a, i, sel, t, dark, st, ink):
+    _row_bg(p, r, t, i, sel)
+    x, y, w = r.x() + 16, r.y(), r.width() - 32
+    hline(p, x, x + w, y + 1, t["text"], 2 if _sev(a) == "Danger" else 1)
+    text(p, x, y + 12, _sev(a), font(st, T14, True), t["text"])
+    text(p, x + 120, y + 10, fit(a["reason"], font(st, T18, True), w - 240), font(st, T18, True), ink)
+    text(p, x + 120, y + 36, fit(_meta(a), font(st, T14), w - 240), font(st, T14), t["muted"])
+    if a["ack"]:  # "New" on every row says nothing; only "seen" is news
+        text(p, x + w, y + 12, a["status"], font(st, T14), t["muted"], "r")
+
+def _a_root(p, r, a, i, sel, t, dark, st, ink):
+    _row_bg(p, r, t, i, sel)
+    f = font(st, 13); x, y = r.x() + 12, r.y() + 3; ch = QFontMetricsF(f).horizontalAdvance("M")
+    lv = {"Danger": "crit", "Warning": "warn", "Info": "info"}.get(_sev(a), "info")
+    text(p, x, y, a["when"], f, t["muted"])
+    text(p, x + 10 * ch, y, lv, font(st, 13, True) if lv != "info" else f, ink if lv != "info" else t["muted"])
+    text(p, x + 16 * ch, y, fit("%s (%s)%s" % (a["reason"], a["who"], " x%d" % a["count"] if a["count"] > 1 else ""), f, r.width() - 20 * ch), f, ink)
+
+def _a_phosphor(p, r, a, i, sel, t, dark, st, ink):
+    _row_bg(p, r, t, i, sel)
+    f = font(st, T14); x, y, w = r.x() + 16, r.y() + 7, r.width() - 32
+    text(p, x, y, _sev(a).upper(), font(st, T14, True) if not a["ack"] else f, ink)
+    text(p, x + 120, y, a["when"], f, t["muted"])
+    text(p, x + 220, y, fit(a["reason"], f, w - 220 - 200), f, ink)
+    text(p, x + w, y, fit(a["who"].upper(), f, 190), f, t["muted"], "r")
+
+
+ARows = dict(Sleek=_a_sleek, Signal=_a_signal, Atlas=_a_atlas, Scope=_a_scope, Fiber=_a_fiber, Blueprint=_a_blueprint,
+             Studio=_a_studio, Swiss=_a_swiss, Root=_a_root, Phosphor=_a_phosphor)
+
+
 DRAW = dict(Sleek=sleek, Signal=signal, Atlas=atlas, Scope=scope, Fiber=fiber, Blueprint=blueprint,
             Studio=studio, Swiss=swiss, Root=root, Phosphor=phosphor)
 
@@ -904,6 +1035,7 @@ def tokens():
         if sh.get(theirs):
             t[mine] = sh[theirs]
     t["warn"] = STATE.get("warn") or ("#E0A030" if STATE["dark"] else "#A86400")
+    t["danger"] = sh.get("danger") or ("#FF6B5E" if STATE["dark"] else "#A01A08")
     t["good"] = STATE.get("good") or ("#3FB950" if STATE["dark"] else "#1A7F37")
     if sh.get("card") and CORE:
         t["raised"] = CORE._hex_mix(sh["card"], sh.get("fg", "#000000"), .05)

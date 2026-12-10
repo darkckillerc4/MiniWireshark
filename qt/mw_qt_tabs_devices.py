@@ -49,17 +49,25 @@ class Cols(QtWidgets.QWidget):
 
 
 class RowDelegate(QtWidgets.QStyledItemDelegate):
+    """Rows painted by the style engine: paint = its painter's name, heights = its row-height table."""
+    def __init__(self, parent, paint="paint_device_row", heights="ROW_H"):
+        super().__init__(parent)
+        self.fn, self.heights = paint, heights
+
     def sizeHint(self, _opt, _idx):
         eng = load_style_engine()
         k = (eng.STATE["style"] if eng else "") or "Sleek"
-        return QtCore.QSize(200, eng.ROW_H.get(k, 40) if eng else 40)
+        return QtCore.QSize(200, getattr(eng, self.heights).get(k, 40) if eng else 40)
 
     def paint(self, p, opt, idx):
         eng = load_style_engine()
         if eng is None:
             return super().paint(p, opt, idx)
         sel = bool(opt.state & QtWidgets.QStyle.State_Selected)
-        eng.paint_device_row(p, QtCore.QRectF(opt.rect), idx.data(ROW), idx.data(RANK), idx.data(VMAX), sel)
+        if self.fn == "paint_device_row":
+            eng.paint_device_row(p, QtCore.QRectF(opt.rect), idx.data(ROW), idx.data(RANK), idx.data(VMAX), sel)
+        else:
+            getattr(eng, self.fn)(p, QtCore.QRectF(opt.rect), idx.data(ROW), idx.data(RANK), sel)
         if opt.state & QtWidgets.QStyle.State_HasFocus:
             p.save(); p.setPen(QtGui.QPen(opt.palette.highlight().color(), 1, Qt.DotLine))
             p.drawRect(opt.rect.adjusted(1, 1, -2, -2)); p.restore()
