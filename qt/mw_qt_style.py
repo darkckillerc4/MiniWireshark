@@ -671,6 +671,173 @@ def phosphor(p, D, t, dark, st="Phosphor"):
         text(p, W - M, y + i * 30, size(d["up"] + d["down"]), f, ink if i == 0 else dim, "r")
 
 
+# ---- Devices: one row form per style (the list is a real, selectable list; this only paints a row)
+ROW_H = dict(Sleek=68, Signal=44, Atlas=34, Scope=34, Fiber=56, Blueprint=30, Studio=40, Swiss=60, Root=42, Phosphor=30)
+
+
+def _row_bg(p, r, t, i, sel, radius=0, stripe=False):
+    if sel:
+        box(p, r, C(t["accent"], .16), t["accent"], 1, radius=radius)
+    elif stripe and i % 2 == 0:
+        box(p, r, t["surf"], radius=radius)
+
+
+def paint_device_row(p, r, d, i, vmax, sel):
+    """d: the core's row words (name, cls, ip, status, last, ...) plus up/down/active. r: QRectF."""
+    k = STATE["style"] or "Sleek"; t = tokens(); dark = STATE["dark"]
+    p.save(); p.setRenderHint(QPainter.Antialiasing); p.setRenderHint(QPainter.TextAntialiasing)
+    try:
+        ROWS[k](p, r, d, i, max(vmax, 1), sel, t, dark, k)
+    finally:
+        p.restore()
+
+
+def _tot(d):
+    return d["up"] + d["down"]
+
+
+def _sleek_row(p, r, d, i, vmax, sel, t, dark, st):
+    x, y, w, h = r.x() + 8, r.y() + 4, r.width() - 16, r.height() - 8
+    box(p, (x, y, w, h), t["surf"], t["accent"] if sel else (t["border"] if dark else None), 1.5 if sel else 1, radius=10)
+    fn, f = font(st, 15, True), font(st, 13)
+    text(p, x + 20, y + 12, fit(d["name"], fn, w * .38), fn, t["text"])
+    text(p, x + 20, y + 34, fit("%s  ·  %s" % (d["cls"], d["ip"]), f, w * .38), f, t["muted"])
+    dot = t["good"] if d["active"] else t["border"]
+    p.setPen(Qt.NoPen); p.setBrush(C(dot)); p.drawEllipse(QPointF(x + w * .45, y + h / 2), 4, 4); p.setBrush(Qt.NoBrush)
+    text(p, x + w * .45 + 12, y + h / 2 - 9, d["status"].lstrip("●◌○◉• "), f, t["text"])
+    bx, bw = x + w * .62, w * .26
+    box(p, (bx, y + h / 2 - 3, bw, 6), t["border"], radius=3); box(p, (bx, y + h / 2 - 3, max(6, bw * _tot(d) / vmax), 6), t["s1"], radius=3)
+    text(p, x + w - 20, y + h / 2 - 9, size(_tot(d)), f, t["text"], "r")
+
+def _signal_row(p, r, d, i, vmax, sel, t, dark, st):
+    _row_bg(p, r, t, i, sel, stripe=True)
+    x, y, w = r.x() + 16, r.y() + 10, r.width() - 32
+    fr, fv = font(st, T18, True), font(st, T18)
+    text(p, x, y, "%02d" % (i + 1), fr, t["accent"] if dark else t["s1"])
+    text(p, x + 48, y, fit(d["name"], fr, w * .34), fr, t["text"])
+    text(p, x + w * .42, y, "active" if d["active"] else "idle", fv, t["text"] if d["active"] else t["muted"])
+    text(p, x + w * .56, y, fit(d["ip"], fv, w * .14), fv, t["muted"])
+    text(p, x + w * .84, y, size(d["down"]), fv, t["text"], "r")
+    text(p, x + w, y, size(d["up"]), fv, t["text"], "r")
+
+def _atlas_row(p, r, d, i, vmax, sel, t, dark, st):
+    _row_bg(p, r, t, i, sel)
+    f = font(st, T14, families=["Sitka Text", "Georgia"]); fs = font(st, T12, families=["Segoe UI Variable Text", "Segoe UI"])
+    fm = QFontMetricsF(f)
+    x, y, w = r.x() + 16, r.y() + 8, r.width() - 32
+    v = size(_tot(d)); right = "%s     %s" % (d["ip"], v)
+    a = text(p, x, y, fit(d["name"], f, w * .45), f, t["text"])
+    text(p, x + a + 8, y + 2, d["cls"].lower(), fs, t["muted"])
+    a += 8 + QFontMetricsF(fs).horizontalAdvance(d["cls"].lower())
+    b = fm.horizontalAdvance(right); dots = ""
+    while fm.horizontalAdvance(dots + " .") < w - a - b - 16: dots += " ."
+    text(p, x + a + 4, y, dots, f, t["muted"]); text(p, x + w, y, right, f, t["text"], "r")
+
+def _scope_row(p, r, d, i, vmax, sel, t, dark, st):
+    _row_bg(p, r, t, i, sel)
+    f = font(st, 13); x, y, w = r.x() + 16, r.y() + 9, r.width() - 32
+    text(p, x, y, "CH%02d" % (i + 1), f, t["s1"])
+    text(p, x + 56, y, fit(d["name"], f, w * .3), f, t["text"])
+    text(p, x + w * .38, y, fit(d["ip"], f, w * .14), f, t["muted"])
+    lx, lw = x + w * .55, w * .25  # level: dotted track, solid level
+    hline(p, lx, lx + lw, y + 8, t["text"], 1, .25, [1, 3]); hline(p, lx, lx + lw * _tot(d) / vmax, y + 8, t["s1"], 3)
+    text(p, x + w, y, size(_tot(d)), f, t["text"], "r")
+    hline(p, r.x(), r.right(), r.bottom() - .5, t["text"], 1, .08, [1, 4])
+
+def _fiber_row(p, r, d, i, vmax, sel, t, dark, st):
+    _row_bg(p, r, t, i, sel, radius=6)
+    x, y, w, h = r.x() + 16, r.y(), r.width() - 32, r.height()
+    box(p, (x, y + 14, 36, 24), t["raised"], t["border"], 1.5, radius=4); box(p, (x + 9, y + 21, 18, 10), t["border"], radius=2)
+    p.setPen(Qt.NoPen); p.setBrush(C(t["s3"] if d["active"] else t["border"])); p.drawEllipse(QPointF(x + 42, y + 18), 3, 3); p.setBrush(Qt.NoBrush)
+    fn, f = font(st, 14, True), font(st, 12)
+    text(p, x + 56, y + 10, fit(d["name"], fn, w * .32), fn, t["text"])
+    text(p, x + 56, y + 30, "port %02d  ·  %s" % (i + 1, fit(d["cls"], f, w * .24)), f, t["muted"])
+    text(p, x + w * .42, y + 19, fit(d["ip"], f, w * .14), f, t["text"])
+    bx, bw = x + w * .6, w * .28
+    box(p, (bx, y + h / 2 - 2, bw, 4), t["border"], radius=2); box(p, (bx, y + h / 2 - 2, max(4, bw * _tot(d) / vmax), 4), t["s1"], radius=2)
+    text(p, x + w, y + 19, size(_tot(d)), f, t["text"], "r")
+
+def _blueprint_row(p, r, d, i, vmax, sel, t, dark, st):
+    ink = t["text"]; _row_bg(p, r, t, i, sel)
+    x, y, w = r.x() + 8, r.y(), r.width() - 16
+    f = font(st, T14)
+    cols = (0, .34, .56, .76, 1)
+    hline(p, x, x + w, y + r.height() - .5, ink, .6)
+    for c in cols: vline(p, x + w * c, y, y + r.height(), ink, .6)
+    for c, s, al in ((0, d["name"], "l"), (.34, d["cls"], "l"), (.56, d["ip"], "l"), (1, size(_tot(d)), "r")):
+        xx = x + w * c + (10 if al == "l" else -10)
+        text(p, xx, y + 6, fit(s, f, w * .2 if c else w * .32), f, ink, al)
+
+def _studio_row(p, r, d, i, vmax, sel, t, dark, st):
+    _row_bg(p, r, t, i, sel)
+    f = font(st, T14); x, y, w = r.x() + 16, r.y() + 10, r.width() - 32
+    text(p, x, y, fit(d["name"], f, 200), f, t["text"])
+    segs = 40; sx = x + 220; sw = w - 220 - 110; lit = round(segs * _tot(d) / vmax)
+    for s in range(segs):
+        box(p, (sx + s * sw / segs, y + 6, sw / segs - 3, 8), t["text"] if s < lit else t["raised"], radius=1)
+    text(p, x + w, y, size(_tot(d)), f, t["muted"], "r")
+
+def _swiss_row(p, r, d, i, vmax, sel, t, dark, st):
+    ink = t["text"]; _row_bg(p, r, t, i, sel)
+    x, y, w = r.x() + 16, r.y(), r.width() - 32
+    hline(p, x, x + w, y + 1, ink, 1)
+    fb, f = font(st, T18, True), font(st, T14)
+    text(p, x, y + 10, fit(d["name"], fb, w * .5), fb, ink)
+    text(p, x, y + 34, fit("%s, %s" % (d["cls"], d["ip"]), f, w * .5), f, t["muted"])
+    text(p, x + w * .6, y + 12, d["status"].lstrip("●◌○◉• "), f, ink)
+    text(p, x + w, y + 12, size(_tot(d)), f, ink, "r")
+
+def _root_row(p, r, d, i, vmax, sel, t, dark, st):
+    _row_bg(p, r, t, i, sel)
+    f = font(st, 13); fm = QFontMetricsF(f); ch = fm.horizontalAdvance("M")
+    x, y, w = r.x() + 12, r.y() + 2, r.width() - 24
+    text(p, x, y, fit(d["name"], f, w * .5), f, t["text"]); text(p, x + w, y, d["ip"], f, t["muted"], "r")
+    nb = 30; n = int(round(_tot(d) / vmax * nb))
+    text(p, x, y + 19, "[", f, t["muted"]); text(p, x + ch, y + 19, "|" * n, f, t["s1"]); text(p, x + ch * (1 + nb), y + 19, "]", f, t["muted"])
+    text(p, x + ch * (3 + nb), y + 19, size(_tot(d)), f, t["text"])
+    text(p, x + w, y + 19, "up" if d["active"] else "down", f, t["accent"] if d["active"] else t["muted"], "r")
+
+def _phosphor_row(p, r, d, i, vmax, sel, t, dark, st):
+    _row_bg(p, r, t, i, sel)
+    f = font(st, T14); x, y, w = r.x() + 16, r.y() + 7, r.width() - 32
+    col = t["text"] if d["active"] else t["muted"]
+    text(p, x, y, fit(d["name"], f, w * .4), f, col)
+    text(p, x + w * .45, y, d["ip"], f, col)
+    text(p, x + w * .66, y, ("ONLINE" if d["active"] else "IDLE"), f, col)
+    text(p, x + w, y, size(_tot(d)).upper(), f, col, "r")
+
+
+ROWS = dict(Sleek=_sleek_row, Signal=_signal_row, Atlas=_atlas_row, Scope=_scope_row, Fiber=_fiber_row,
+            Blueprint=_blueprint_row, Studio=_studio_row, Swiss=_swiss_row, Root=_root_row, Phosphor=_phosphor_row)
+
+
+def paint_list_head(p, w, h, title, detail, warn=False):
+    """A list page's headline in the style's own voice (the Dashboard's status line, smaller)."""
+    k = STATE["style"] or "Sleek"; t = tokens()
+    p.save(); p.setRenderHint(QPainter.Antialiasing); p.setRenderHint(QPainter.TextAntialiasing)
+    try:
+        p.fillRect(QRectF(0, 0, w, h), C(t["bg"]))
+        if k == "Root":
+            f = font(k, 13); fb = font(k, 13, True)
+            text(p, 16, 14, "$ " + title.lower(), fb, t["accent"]); text(p, 16, 36, "# " + detail, f, t["muted"])
+        elif k == "Swiss":
+            hline(p, 16, w - 16, 12, t["text"], 2)
+            text(p, 16, 24, title, font(k, T24, True), t["text"]); text(p, w - 16, 30, detail, font(k, T14), t["text"], "r")
+        elif k == "Blueprint":
+            box(p, (8, 8, w - 16, h - 12), None, t["text"], 1.5)
+            text(p, 24, 18, title, font(k, T18 + 2, True), t["text"]); text(p, 24, 46, detail, font(k, T14), t["text"])
+        elif k == "Phosphor":
+            text(p, 16, 14, title, font(k, T24, True), t["text"]); text(p, 16, 48, detail, font(k, T14), t["muted"])
+        else:
+            fam = ["Sitka Heading", "Sitka Text", "Georgia"] if k == "Atlas" else None
+            f = font(k, 24, True, fam); x = 16
+            p.setPen(Qt.NoPen); p.setBrush(C(t["warn"] if warn else t["good"]))
+            p.drawEllipse(QPointF(x + 6, 14 + QFontMetricsF(f).ascent() * .62), 6, 6); p.setBrush(Qt.NoBrush)
+            text(p, x + 22, 14, title, f, t["text"]); text(p, x + 22, 50, detail, font(k, 15, families=fam), t["text"])
+    finally:
+        p.restore()
+
+
 DRAW = dict(Sleek=sleek, Signal=signal, Atlas=atlas, Scope=scope, Fiber=fiber, Blueprint=blueprint,
             Studio=studio, Swiss=swiss, Root=root, Phosphor=phosphor)
 

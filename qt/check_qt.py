@@ -39,7 +39,8 @@ LOOKS = [("Sleek", "Light"), ("Sleek", "Dark"), ("Signal / Voltage", "Light"),
          ("Root", "Dark"), ("Phosphor", "Dark"), ("", "Light", "Old"),
          ("", "Light", "Modern"), ("", "Dark", "Old")]   # "": Legacy (UX)
 SIZES = [(1024, 690), (1440, 900)]
-MINE = ("feed", "timeline", "packets", "security", "sources", "help")
+MINE = ("feed", "timeline", "packets", "security", "sources", "help",
+        "dash", "devices")          # dash, devices: the themes thread's views
 
 cfg = mw.AppConfig()
 lang = mw.set_locale(os.environ.get("MW_LANG", "English"))   # fr / es too
