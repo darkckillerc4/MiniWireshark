@@ -889,7 +889,7 @@ def paint_alert_row(p, r, a, i, sel):
     r = QRectF(r.x(), r.y(), min(r.width(), ROW_MAX), r.height())
     p.save(); p.setRenderHint(QPainter.Antialiasing); p.setRenderHint(QPainter.TextAntialiasing)
     try:
-        ink = t["muted"] if a["ack"] else t["text"]
+        ink = t["muted"] if a["ack"] or _sev(a) == "Info" else t["text"]  # only what needs attention is loud
         ARows[k](p, r, a, i, sel, t, dark, k, ink)
     finally:
         p.restore()
@@ -931,10 +931,10 @@ def _a_atlas(p, r, a, i, sel, t, dark, st, ink):
 def _a_scope(p, r, a, i, sel, t, dark, st, ink):
     _row_bg(p, r, t, i, sel)
     f = font(st, 13); x, y, w = r.x() + 16, r.y() + 9, r.width() - 32
-    tag = {"Danger": "TRIG!", "Warning": "TRIG ", "Info": "note "}[_sev(a)] if _sev(a) in SEV_MARK else _sev(a)
+    tag = {"Danger": "DANGER", "Warning": "WARN", "Info": "info"}.get(_sev(a), _sev(a))
     text(p, x, y, tag, f, _sev_col(t, a) if not a["ack"] else t["muted"])
-    text(p, x + 64, y, a["when"], f, t["muted"])
-    text(p, x + 150, y, fit(a["reason"], f, w * .55), f, ink)
+    text(p, x + 72, y, a["when"], f, t["muted"])
+    text(p, x + 158, y, fit(a["reason"], f, w * .55), f, ink)
     text(p, x + w, y, fit(a["who"] + ("  x%d" % a["count"] if a["count"] > 1 else ""), f, w * .25), f, t["muted"], "r")
     hline(p, r.x(), r.right(), r.bottom() - .5, t["text"], 1, .08, [1, 4])
 

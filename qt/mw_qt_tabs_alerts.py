@@ -72,12 +72,17 @@ class AlertsView(QtTab):
         self.list.setAccessibleName(T("Alerts"))
         self.list.doubleClicked.connect(lambda _i: self._open()); self.list.activated.connect(lambda _i: self._open())
         self.list.setContextMenuPolicy(Qt.CustomContextMenu)
+        self.list.selectionModel().selectionChanged.connect(self._sel_changed)
         self.list.customContextMenuRequested.connect(lambda pos: self._more_menu().exec(self.list.viewport().mapToGlobal(pos)))
         lay.addWidget(self.list, 1)
         self.empty = QtWidgets.QLabel(""); self.empty.setObjectName("muted"); self.empty.setAlignment(Qt.AlignCenter)
         self.empty.setWordWrap(True); self.empty.hide()
         lay.addWidget(self.empty, 1)
         self._sig = None
+
+    def _sel_changed(self, *_a):
+        on = bool(self.list.selectionModel().selectedIndexes())
+        self.ackb.setEnabled(on); self.details.setEnabled(on)
 
     def _more_menu(self):
         m = QtWidgets.QMenu(self)
@@ -101,7 +106,10 @@ class AlertsView(QtTab):
 
     def rows(self):
         tab = qa.mw.AlertsTab; sh = self._shim(); out = []
-        alerts = sorted(self.model.alerts.alerts.values(), key=lambda a: -(a.last_seen or a.when or 0))
+        # what needs attention first (new danger, then new warning), then the rest, newest first
+        rank = {"DANGER": 0, "WARNING": 1}
+        alerts = sorted(self.model.alerts.alerts.values(), key=lambda a: (
+            rank.get(a.severity, 2) if not a.acknowledged else 3, -(a.last_seen or a.when or 0)))
         for a in alerts:
             if not tab._visible(sh, a):
                 continue
@@ -122,8 +130,9 @@ class AlertsView(QtTab):
         allx = list(self.model.alerts.alerts.values())
         new = [a for a in allx if not a.acknowledged]
         serious = [a for a in new if a.severity in ("DANGER", "WARNING")]
-        self.head.title = (T("%d new alerts") % len(new) if len(new) != 1 else T("1 new alert")) if new else T("Nothing new")
-        self.head.detail = T("%d in total, %d acknowledged") % (len(allx), len(allx) - len(new))
+        # one count everywhere: what needs attention (the nav badge counts the same)
+        self.head.title = (T("%d need attention") % len(serious) if len(serious) != 1 else T("1 needs attention"))             if serious else T("Nothing needs attention")
+        self.head.detail = T("%d other new alerts, %d in total") % (len(new) - len(serious), len(allx))
         self.head.warn = bool(serious)
         self.head.update()
         self.count.setText(T("%d shown") % len(rows))
@@ -142,6 +151,7 @@ class AlertsView(QtTab):
             self.items.appendRow(it)
             if d["key"] in keep:
                 self.list.selectionModel().select(self.items.index(i, 0), QtCore.QItemSelectionModel.Select)
+        self._sel_changed()
         has = bool(rows)
         self.list.setVisible(has); self.empty.setVisible(not has)
         if not has:
