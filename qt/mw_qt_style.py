@@ -145,7 +145,7 @@ def box(p, r, fill=None, line=None, w=1, radius=0, a=None):
 # Status, the numbers, the chart and the top devices sit above the fold at 1440x900. Style = form, not props.
 M, PAD, GAP = 32, 24, 16
 T12, T14, T18, T24 = 12, 14, 18, 24
-SLOTS = 60         # 5 min of 5 s bins
+SLOTS = 60         # at most 5 min of 5 s bins
 SMOOTH_FROM = 24   # fewer bins than this draw as steps
 DASH = [4, 3]      # upload, in every style
 
@@ -176,20 +176,20 @@ class Data:
         self.nb = len(self.dn_mean)
         self.step = self.nb < SMOOTH_FROM
         self.top = nice(max(self.dn_mean + [1]) * 1.1)  # scale to the 5 s means; bursts show in the band + one label
+        self.win = min(5, max(1, -(-self.nb * B // 60)))  # whole minutes that hold the data, up to 5: never an empty box
+        self.slots = self.win * 60 // B
+        # the big numbers are the chart's last point (last whole 5 s), so number and line always agree
+        self.now_down, self.now_up, self.now_pk = self.dn_mean[-1], self.up_mean[-1], round(self.pk_mean[-1])
 
     def X(self, x, w, i):
-        """Bin i on the fixed 5 min axis: the data fills in from the right, now is the right edge."""
-        return x + w * (SLOTS - self.nb + i) / (SLOTS - 1)
+        """Bin i on the axis; now is the right edge."""
+        return x + w * (self.slots - self.nb + i) / max(self.slots - 1, 1)
 
-    def collecting(self):
-        if self.nb >= SLOTS:
-            return ""
-        s = self.nb * self.bin
-        got = ("%d s" % s) if s < 60 else ("%d min" % (s // 60)) if s % 60 == 0 else ("%d min %02d s" % (s // 60, s % 60))
-        return "Collecting: %s of 5 min so far" % got
+    def sw(self, w):
+        return w / max(self.slots - 1, 1)
 
     def span_label(self):
-        return "last 5 min"
+        return "last %d min" % self.win
 
     def ago(self, i):
         s = self.span - 1 - i
@@ -246,16 +246,6 @@ def close_to(path, base):
     return fp
 
 
-def caption_empty(p, x, w, y, D, f, ink):
-    """'Collecting' in the empty left part of a 5 min axis, while it fills."""
-    if D.collecting():
-        empty = w * (SLOTS - D.nb) / (SLOTS - 1)
-        if empty > QFontMetricsF(f).horizontalAdvance(D.collecting()) + 32:
-            text(p, x + empty / 2, y, D.collecting(), f, ink, "c")
-        else:
-            text(p, x + w, y, D.collecting(), f, ink, "r")
-
-
 def mirror(p, r, D, t, dark, st, line=2.0, step=False, linear=False, fill=.22, band=True, grid=True, labels=True,
            ink=None, up_col=None, dn_col=None, f=None):
     """Download above zero, upload below, same scale, on the fixed 5 min axis.
@@ -267,7 +257,7 @@ def mirror(p, r, D, t, dark, st, line=2.0, step=False, linear=False, fill=.22, b
     lower = max(28, min(h * .35, h * max(D.up_max + [1]) / (top + max(D.up_max + [1]))))
     mid = y + h - lower
     ppb = (mid - y) / top  # pixels per byte/s, shared by both halves
-    sw = w / (SLOTS - 1)
+    sw = D.sw(w)
     dn = [(D.X(x, w, i), mid - min(v, top) * ppb) for i, v in enumerate(D.dn_mean)]
     up = [(D.X(x, w, i), mid + min(v * ppb, lower - 2)) for i, v in enumerate(D.up_mean)]
     if grid:
@@ -289,12 +279,12 @@ def mirror(p, r, D, t, dark, st, line=2.0, step=False, linear=False, fill=.22, b
     for (ex, ey), col in ((dn[-1], dn_col), (up[-1], up_col)):
         p.setPen(Qt.NoPen); p.setBrush(C(col)); p.drawEllipse(QPointF(ex, ey), 3, 3); p.setBrush(Qt.NoBrush)
     if labels:
-        text(p, x, y + h + 8, "5 min ago", f, ink)
+        text(p, x, y + h + 8, "%d min ago" % D.win, f, ink)
         text(p, x + w, y + h + 8, "now", f, ink, "r")
-        text(p, x + 8, mid + 6, "upload below the line, dashed", f, ink)
-        caption_empty(p, x, w, y + (mid - y) / 2 - 8, D, f, ink)
-        if D.max > top:  # one honest note instead of a row of triangles
-            text(p, x + w / 2, y + h + 8, "busiest second %s, %s" % (rate(D.max), D.ago(D.max_at)), f, ink, "c")
+        text(p, x + w / 2, y + h + 8, "solid: download    dashed: upload", f, ink, "c")
+        if D.max > top:  # the clipped burst gets one direct label at its bin
+            bx = min(max(D.X(x, w, min(D.nb - 1, max(0, (D.max_at - D.span % D.bin) // D.bin))), x + 60), x + w - 60)
+            text(p, bx, y - 18, "peak %s" % rate(D.max), f, ink, "c")
     return mid
 
 
@@ -396,7 +386,7 @@ def atlas(p, D, t, dark, st="Atlas"):
     pw = nw - 2 * PAD - 64
     mirror(p, (nx + PAD + 64, ny + 96, pw, nh - 96 - 72), D, t, dark, st, line=1.75, fill=.18, f=sans(T12))
     # scale bar = one minute on this axis (so it is true)
-    mn = pw / 5
+    mn = pw / D.win
     sx, sy = nx + PAD + 64, ny + nh - 32
     for k in range(4):
         box(p, (sx + k * mn / 4, sy, mn / 4, 6), t["text"] if k % 2 == 0 else t["surf"], t["text"])
@@ -428,15 +418,14 @@ def scope(p, D, t, dark, st="Scope"):
     box(p, (sx, sy, sw, sh), "#000000" if dark else "#FFFFFF")
     for i in range(1, 10): vline(p, sx + sw * i / 10, sy, sy + sh, t["text"], 1, .16, [1, 4])
     for j in range(1, 8): hline(p, sx, sx + sw, sy + sh * j / 8, t["text"], 1, .16, [1, 4])
-    top = D.top; mid = sy + sh * .72; k = (mid - sy - 8) / top; bw = sw / (SLOTS - 1)
+    top = D.top; mid = sy + sh * .72; k = (mid - sy - 8) / top; bw = D.sw(sw)
     dn = [(D.X(sx, sw, i), mid - min(v, top) * k) for i, v in enumerate(D.dn_mean)]
     up = [(D.X(sx, sw, i), mid + min(v, top) * k) for i, v in enumerate(D.up_mean)]
     hline(p, sx, sx + sw, mid, t["text"], 1, .35)
     p.strokePath(trace(dn, D, bw, linear=True), pen(t["s1"], 1.5)); p.strokePath(trace(up, D, bw, linear=True), pen(t["s2"], 1.5, DASH))
     text(p, sx + 12, sy + 12, "1  download", mono(T12), t["s1"]); text(p, sx + 12, mid + 10, "2  upload, dashed", mono(T12), t["s2"])
     text(p, sx + sw - 12, sy + 12, "%s per division" % rate(top * sh / 8 / (mid - sy - 8)), mono(T12), t["muted"], "r")
-    text(p, sx + sw - 12, sy + sh - 24, "%s, 30 s per division" % D.span_label(), mono(T12), t["muted"], "r")
-    caption_empty(p, sx, sw, sy + sh * .36, D, mono(T12), t["muted"])
+    text(p, sx + sw - 12, sy + sh - 24, "%s, %d s per division" % (D.span_label(), D.win * 6), mono(T12), t["muted"], "r")
     # readouts: one row, neutral, numbers lead
     rd = [("Download", rate(D.now_down)), ("Upload", rate(D.now_up)), ("Busiest second", rate(D.max)), ("Packets per second", str(D.now_pk))]
     cw = (W - 2 * M - 3 * GAP) / 4
@@ -496,18 +485,17 @@ def blueprint(p, D, t, dark, st="Blueprint"):
     mid = mirror(p, (gx, gy, gw, gh), D, t, dark, st, line=1.25, linear=True, fill=0, band=False, grid=False, labels=False, ink=ink, dn_col=ink)
     # hatch under the trace (6 px pitch), the drawing's one texture
     pts = [(D.X(gx, gw, i), mid - min(v, D.top) * (mid - gy) / D.top) for i, v in enumerate(D.dn_mean)]
-    p.save(); p.setClipPath(close_to(trace(pts, D, gw / (SLOTS - 1), linear=True), mid))
+    p.save(); p.setClipPath(close_to(trace(pts, D, D.sw(gw), linear=True), mid))
     for k in range(-gh, gw + gh, 6):
         p.setPen(pen(t["s1"], .8, a=.6)); p.drawLine(QPointF(gx + k, mid), QPointF(gx + k + gh, mid - gh))
     p.restore()
     label(gx - 8, gy - 8, rate(D.top), font(st, T12), t["muted"], "r")
-    caption_empty(p, gx, gw, gy + (mid - gy) / 2 - 8, D, font(st, T12), t["muted"])
     # dimension line under the drawing: the real window
     dy = gy + gh + 28
     hline(p, gx, gx + gw, dy, ink, .8); vline(p, gx, dy - 8, dy + 8, ink, .8); vline(p, gx + gw, dy - 8, dy + 8, ink, .8)
     for ax, sg in ((gx, 1), (gx + gw, -1)):
         a = QPainterPath(); a.moveTo(ax, dy); a.lineTo(ax + 10 * sg, dy - 4); a.lineTo(ax + 10 * sg, dy + 4); a.closeSubpath(); p.fillPath(a, C(ink))
-    label(gx + gw / 2, dy - 9, "5 min", font(st, T12), ink, "c")
+    label(gx + gw / 2, dy - 9, "%d min" % D.win, font(st, T12), ink, "c")
     # schedule of devices, then the title block under it (never over the drawing)
     sx0, sy0, sw0 = gx + gw + 48, gy - 36, W - M - 16 - (gx + gw + 48)
     label(sx0, sy0, "Schedule of devices", head)
@@ -562,7 +550,7 @@ def studio(p, D, t, dark, st="Studio"):
         text(p, M, y, fit(d["name"], f, 220), f, t["text"])
         lit = round(segs * (d["up"] + d["down"]) / vmax)
         for s in range(segs):
-            box(p, (sx + s * sw / segs, y + 3, sw / segs - 3, 14), t["accent"] if s < lit else t["raised"], radius=1)
+            box(p, (sx + s * sw / segs, y + 6, sw / segs - 3, 8), t["text"] if s < lit else t["raised"], radius=1, a=None)
         text(p, W - M, y, size(d["up"] + d["down"]), f, t["muted"], "r")
     more(p, M, 352 + 5 * 40 + 4, 5, D, st, t)
 
@@ -591,10 +579,8 @@ def swiss(p, D, t, dark, st="Swiss"):
         text(p, x0, 228, lab, font(st, T14, True), ink); text(p, x1, 228, now, font(st, T14), ink, "r")
         vm = nice(max(vals + [1]) * 1.1)
         pts = [(D.X(x0, x1 - x0, k), 356 - min(vv, vm) / vm * 96) for k, vv in enumerate(vals)]
-        p.strokePath(trace(pts, D, (x1 - x0) / (SLOTS - 1), linear=True), pen(ink, lw, DASH if lab == "Upload" else None)); hline(p, x0, x1, 356, ink, 2)
-        text(p, x0, 364, "5 min", font(st, T12), t["muted"]); text(p, x1, 364, "top %s" % (rate(vm) if lab != "Packets per second" else int(vm)), font(st, T12), t["muted"], "r")
-    if D.collecting():
-        text(p, gx(0), 384, D.collecting(), font(st, T12), t["muted"])
+        p.strokePath(trace(pts, D, D.sw(x1 - x0), linear=True), pen(ink, lw, DASH if lab == "Upload" else None)); hline(p, x0, x1, 356, ink, 2)
+        text(p, x0, 364, D.span_label(), font(st, T12), t["muted"]); text(p, x1, 364, "top %s" % (rate(vm) if lab != "Packets per second" else int(vm)), font(st, T12), t["muted"], "r")
     # devices: a typographic list, rule above each row, no props
     text(p, gx(0), 424, "Devices", font(st, T14, True), ink)
     for i, d in enumerate(D.busy()[:8]):
@@ -625,7 +611,7 @@ def root(p, D, t, dark, st="Root"):
     cols_n = int((PW - 32) / ch); rows_n = 12; n2 = cols_n * 2
     vals = []
     for i in range(n2):
-        b = int(i * SLOTS / n2) - (SLOTS - D.nb)
+        b = int(i * D.slots / n2) - (D.slots - D.nb)
         vals.append(D.dn_mean[b] if b >= 0 else None)
     grid = [[0] * cols_n for _ in range(rows_n)]
     for i, v in enumerate(vals):
@@ -641,8 +627,6 @@ def root(p, D, t, dark, st="Root"):
     yb = gy + rows_n * 17 + 12
     text(p, L + 16, yb, "rx %-12s tx %-12s max %s" % (rate(D.now_down), rate(D.now_up), rate(D.max)), f, t["text"])
     text(p, L + 16, yb + lh, "data received, 5 s a column, %s, top %s" % (D.span_label(), rate(D.top)), f, t["text"])
-    if D.collecting():
-        text(p, L + 16, yb + 2 * lh, "# " + D.collecting().lower(), f, t["muted"])
     # devices: one line each, htop bar
     x0 = L + PW + 32; nb = 14; busy = D.busy(); vmax2 = (busy[0]["up"] + busy[0]["down"] or 1) if busy else 1
     for i, d in enumerate(busy[:8]):
@@ -671,14 +655,13 @@ def phosphor(p, D, t, dark, st="Phosphor"):
     sx, sy, sw, sh = M, 120, W - 2 * M, 260
     for k in range(1, 10): vline(p, sx + sw * k / 10, sy, sy + sh, dim, 1, .35, [1, 6])
     for k in range(1, 4): hline(p, sx, sx + sw, sy + sh * k / 4, dim, 1, .35, [1, 6])
-    bw = sw / (SLOTS - 1)
+    bw = D.sw(sw)
     pts = [(D.X(sx, sw, i), sy + sh - min(v, D.top) / D.top * sh) for i, v in enumerate(D.dn_mean)]
     p.strokePath(trace(pts, D, bw), pen(ink if dark else t["s1"], 1.5))
     ups = [(D.X(sx, sw, i), sy + sh - min(v, D.top) / D.top * sh) for i, v in enumerate(D.up_mean)]
     p.strokePath(trace(ups, D, bw), pen(dim if dark else t["s2"], 1.25, DASH))
     text(p, sx, sy + sh + 8, "RECEIVED, SOLID   SENT, DASHED   " + D.span_label().upper(), font(st, T12), dim)
     text(p, sx + sw, sy - 22, "FULL SCALE " + rate(D.top).upper(), font(st, T12), dim, "r")
-    caption_empty(p, sx, sw, sy + sh / 2 - 8, D, font(st, T12), dim)
     # readout: label column, values lead, right-aligned; devices beside it
     y = 432
     for i, (lab, val) in enumerate((("RECEIVING", rate(D.now_down)), ("SENDING", rate(D.now_up)), ("BUSIEST SECOND", rate(D.max)), ("PACKETS / S", str(D.now_pk)))):
