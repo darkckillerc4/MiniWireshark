@@ -41,6 +41,7 @@ class DashCanvas(QtWidgets.QWidget):
 @register_tab
 class DashboardView(QtTab):
     name = "dash"
+    page_head = False  # the page's own status sentence is the headline
 
     def build(self):
         lay = QtWidgets.QVBoxLayout(self)

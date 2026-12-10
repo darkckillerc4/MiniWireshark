@@ -1,7 +1,7 @@
 """MiniWireshark V6 Modern on Qt: the style engine (themes thread; see CONTRACT.md).
 
 Tokens per style (from the six-skill design panel: V6-plan/qt/decision.md), a chart painter
-(monotone cubic, 5 s bins, true mirror, glow on the hero trace only, dark only) and one page
+(5 s bins on a fixed 5 min axis, steps until 2 min exist, true mirror, no glow) and one page
 composition per style. Views ask `tokens()` and `paint_dashboard(p, w, h, data)`.
 apply() only adds to the shell's plain look.
 """
@@ -118,12 +118,6 @@ def mono_path(pts, step=False):
         path.cubicTo(xs[i] + h / 3, ys[i] + m[i] * h / 3, xs[i + 1] - h / 3, ys[i + 1] - m[i + 1] * h / 3, xs[i + 1], ys[i + 1])
     return path
 
-def glow(p, path, col, radius, alpha):
-    """Halo = the path redrawn wider at low alpha (no QGraphicsEffect, never on text)."""
-    for k in range(4, 0, -1):
-        pen = QPen(C(col, alpha / 4), radius * k / 2, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin)
-        p.strokePath(path, pen)
-
 def pen(col, w=1.0, dash=None, a=None):
     pn = QPen(C(col, a) if isinstance(col, str) else col, w, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin)
     if dash:
@@ -145,11 +139,15 @@ def box(p, r, fill=None, line=None, w=1, radius=0, a=None):
     p.setBrush(Qt.NoBrush)
 
 
-# ---- system (round 2, from the six-skill panel): type 12/14/18/24 + one hero; 8 px grid; margins 32,
-# padding 24, gaps 16; one accent used <= 3 times; <= 2 metaphor props, each showing real data; no fake values;
-# one chart, 5 s bins (mean line + faint max band), true mirror, one peak label; names never cut.
+# ---- system (round 3, eight-reviewer panel: V6-plan/qt/crit3-*.md). The status sentence is the headline,
+# with a coloured dot and the reasons in full text colour. One fixed 5 min axis that fills in from the right,
+# drawn as steps until 2 min of data exist (a curve through a few points invents values). No glow anywhere.
+# Status, the numbers, the chart and the top devices sit above the fold at 1440x900. Style = form, not props.
 M, PAD, GAP = 32, 24, 16
 T12, T14, T18, T24 = 12, 14, 18, 24
+SLOTS = 60         # 5 min of 5 s bins
+SMOOTH_FROM = 24   # fewer bins than this draw as steps
+DASH = [4, 3]      # upload, in every style
 
 
 class Data:
@@ -163,22 +161,35 @@ class Data:
         live = lambda s: next((v for v in reversed(s[-5:]) if v), 0)
         self.now_down, self.now_up, self.now_pk = live(self.down), live(self.up), live(self.pk)
         self.max = max(self.down + [1]); self.max_at = self.span - 1 - self.down[::-1].index(self.max)
+        self.up_peak = max(self.up + [1])
         self.devices = d["devices"]; self.sites = d["sites"]; self.alerts = d["alerts"]; self.protocols = d["protocols"]
         self.warn = [a for a in self.alerts if a["sev"] in ("WARNING", "CRITICAL", "HIGH")]
         B = 5
         self.bin = B
         def bins(s, f):  # aligned to now and only whole bins, so the last point is never a half-empty cliff
-            s = s[len(s) % B:]
+            s = s[len(s) % B:][-SLOTS * B:]
             return [f(s[i:i + B]) for i in range(0, len(s), B)] or [0]
         mean = lambda c: sum(c) / len(c)
         self.dn_mean, self.dn_max = bins(self.down, mean), bins(self.down, max)
         self.up_mean, self.up_max = bins(self.up, mean), bins(self.up, max)
         self.pk_mean = bins(self.pk, mean)
+        self.nb = len(self.dn_mean)
+        self.step = self.nb < SMOOTH_FROM
         self.top = nice(max(self.dn_mean + [1]) * 1.1)  # scale to the 5 s means; bursts show in the band + one label
 
+    def X(self, x, w, i):
+        """Bin i on the fixed 5 min axis: the data fills in from the right, now is the right edge."""
+        return x + w * (SLOTS - self.nb + i) / (SLOTS - 1)
+
+    def collecting(self):
+        if self.nb >= SLOTS:
+            return ""
+        s = self.nb * self.bin
+        got = ("%d s" % s) if s < 60 else ("%d min" % (s // 60)) if s % 60 == 0 else ("%d min %02d s" % (s // 60, s % 60))
+        return "Collecting: %s of 5 min so far" % got
+
     def span_label(self):
-        s = self.span
-        return ("last %d s" % s) if s < 120 else ("last %d min" % round(s / 60))
+        return "last 5 min"
 
     def ago(self, i):
         s = self.span - 1 - i
@@ -186,8 +197,13 @@ class Data:
 
     def status(self):
         if not self.warn:
-            return "Everything looks normal"
+            return "Your network looks fine"
         return "%d thing%s to check" % (len(self.warn), "" if len(self.warn) == 1 else "s")
+
+    def detail(self):
+        if not self.warn:
+            return "%d devices seen, nothing unusual" % len(self.devices)
+        return "  ·  ".join(a["text"] for a in self.warn[:2]) + ("  ·  %d more" % (len(self.warn) - 2) if len(self.warn) > 2 else "")
 
     def busy(self):
         return sorted(self.devices, key=lambda d: -(d["up"] + d["down"]))
@@ -208,60 +224,75 @@ def fit(s, f, w):
     return s[:k - 1] + "…" + s[k:]
 
 
-def mirror(p, r, D, t, dark, st, line=2.0, step=False, linear=False, glow_r=0, glow_a=.0, fill=.22,
-           band=True, grid=True, labels=True, ink=None, up_col=None, dn_col=None, f=None):
-    """Download above zero, upload below, same scale. 5 s means as the line, the 5 s max as a faint band."""
+def trace(pts, D, sw, linear=False, step=False):
+    """One series as a path. Steps (each bin a flat run of width sw ending at its point) while data is short;
+    then a monotone curve, or straight segments for the drawn styles."""
+    if step or D.step:
+        path = QPainterPath(); path.moveTo(pts[0][0] - sw, pts[0][1]); path.lineTo(*pts[0])
+        for (x0, _y0), (x1, y1) in zip(pts, pts[1:]):
+            path.lineTo(x0, y1); path.lineTo(x1, y1)
+        return path
+    if linear:
+        path = QPainterPath(); path.moveTo(*pts[0])
+        for q in pts[1:]: path.lineTo(*q)
+        return path
+    return mono_path(pts)
+
+
+def close_to(path, base):
+    """The area between a trace and the baseline y=base (never a wedge: both ends drop straight down)."""
+    fp = QPainterPath(path)
+    fp.lineTo(fp.currentPosition().x(), base); fp.lineTo(path.elementAt(0).x, base); fp.closeSubpath()
+    return fp
+
+
+def caption_empty(p, x, w, y, D, f, ink):
+    """'Collecting' in the empty left part of a 5 min axis, while it fills."""
+    if D.collecting():
+        empty = w * (SLOTS - D.nb) / (SLOTS - 1)
+        if empty > QFontMetricsF(f).horizontalAdvance(D.collecting()) + 32:
+            text(p, x + empty / 2, y, D.collecting(), f, ink, "c")
+        else:
+            text(p, x + w, y, D.collecting(), f, ink, "r")
+
+
+def mirror(p, r, D, t, dark, st, line=2.0, step=False, linear=False, fill=.22, band=True, grid=True, labels=True,
+           ink=None, up_col=None, dn_col=None, f=None):
+    """Download above zero, upload below, same scale, on the fixed 5 min axis.
+    5 s means as the line, the 5 s max as a faint band."""
     x, y, w, h = r
     ink = ink or t["muted"]; dn_col = dn_col or t["s1"]; up_col = up_col or t["s2"]
     f = f or font(st, T12)
     top = D.top
-    up_peak = max(D.up_max + [1])
-    lower = max(28, min(h * .35, h * up_peak / (top + up_peak)))
+    lower = max(28, min(h * .35, h * max(D.up_max + [1]) / (top + max(D.up_max + [1]))))
     mid = y + h - lower
     ppb = (mid - y) / top  # pixels per byte/s, shared by both halves
-    n = max(len(D.dn_mean) - 1, 1)
-    X = lambda i: x + w * i / n
-    dn = [(X(i), mid - min(v, top) * ppb) for i, v in enumerate(D.dn_mean)]
-    up = [(X(i), mid + min(v * ppb, lower - 2)) for i, v in enumerate(D.up_mean)]
+    sw = w / (SLOTS - 1)
+    dn = [(D.X(x, w, i), mid - min(v, top) * ppb) for i, v in enumerate(D.dn_mean)]
+    up = [(D.X(x, w, i), mid + min(v * ppb, lower - 2)) for i, v in enumerate(D.up_mean)]
     if grid:
         for k in (.5, 1):
             hline(p, x, x + w, mid - (mid - y) * k, t["text"], 1, .07)
             if labels:
                 text(p, x - 8, mid - (mid - y) * k - 8, rate(top * k), f, ink, "r")
-    if band:
-        hi = [(X(i), mid - min(v, top) * ppb) for i, v in enumerate(D.dn_max)]
-        bp = QPainterPath(); bp.moveTo(*hi[0])
-        for q in hi[1:]: bp.lineTo(*q)
-        for q in reversed(dn): bp.lineTo(*q)
-        bp.closeSubpath(); p.fillPath(bp, C(dn_col, .10 if dark else .08))
-    path = QPainterPath(); path.moveTo(*dn[0])
-    if linear or step:
-        for (x0, y0), (x1, y1) in zip(dn, dn[1:]):
-            if step: path.lineTo(x1, y0)
-            path.lineTo(x1, y1)
-    else:
-        path = mono_path(dn)
+    path = trace(dn, D, sw, linear, step)
+    if band and not D.step:  # while short, a max band over steps reads as a block
+        hi = [(D.X(x, w, i), mid - min(v, top) * ppb) for i, v in enumerate(D.dn_max)]
+        bp = trace(hi, D, sw, linear, step); bp.connectPath(path.toReversed()); bp.closeSubpath()
+        p.fillPath(bp, C(dn_col, .10 if dark else .08))
     if fill:
-        fp = QPainterPath(path); fp.lineTo(dn[-1][0], mid); fp.lineTo(dn[0][0], mid); fp.closeSubpath()
         g = QLinearGradient(0, y, 0, mid); g.setColorAt(0, C(dn_col, fill)); g.setColorAt(1, C(dn_col, 0))
-        p.fillPath(fp, QBrush(g))
-    if dark and glow_r:
-        glow(p, path, dn_col, glow_r, glow_a)
+        p.fillPath(close_to(path, mid), QBrush(g))
     p.strokePath(path, pen(dn_col, line))
-    upath = mono_path(up) if not (linear or step) else None
-    if upath is None:
-        upath = QPainterPath(); upath.moveTo(*up[0])
-        for (x0, y0), (x1, y1) in zip(up, up[1:]):
-            if step: upath.lineTo(x1, y0)
-            upath.lineTo(x1, y1)
-    p.strokePath(upath, pen(up_col, max(1.25, line * .75), [5, 3]))
+    p.strokePath(trace(up, D, sw, linear, step), pen(up_col, max(1.25, line * .75), DASH))
     hline(p, x, x + w, mid, t["text"], 1, .35)
     for (ex, ey), col in ((dn[-1], dn_col), (up[-1], up_col)):
         p.setPen(Qt.NoPen); p.setBrush(C(col)); p.drawEllipse(QPointF(ex, ey), 3, 3); p.setBrush(Qt.NoBrush)
     if labels:
-        text(p, x, y + h + 8, D.span_label(), f, ink)
+        text(p, x, y + h + 8, "5 min ago", f, ink)
         text(p, x + w, y + h + 8, "now", f, ink, "r")
-        text(p, x + w - 8, mid + 4, "upload, dashed", f, ink, "r")
+        text(p, x + 8, mid + 6, "upload below the line, dashed", f, ink)
+        caption_empty(p, x, w, y + (mid - y) / 2 - 8, D, f, ink)
         if D.max > top:  # one honest note instead of a row of triangles
             text(p, x + w / 2, y + h + 8, "busiest second %s, %s" % (rate(D.max), D.ago(D.max_at)), f, ink, "c")
     return mid
@@ -279,14 +310,24 @@ def ranked(p, x, y, w, rows, t, st, col, gap=40, bar=6, f=None, fv=None):
         box(p, (x, yy + 22, max(bar, w * v / vmax), bar), col, radius=bar / 2)
 
 
-def status_line(p, x, y, D, t, st, f=None, f2=None, warn_col=None):
-    f = f or font(st, T24, True); f2 = f2 or font(st, T14)
+def status_line(p, x, y, D, t, st, f=None, f2=None, dot=True):
+    """The page's one headline: is the network OK, and if not, what. Dot colour repeats the words."""
+    f = f or font(st, 26, True); f2 = f2 or font(st, 15)
+    fm = QFontMetricsF(f)
+    if dot:
+        p.setPen(Qt.NoPen); p.setBrush(C(t["warn"] if D.warn else t["good"]))
+        p.drawEllipse(QPointF(x + 6, y + fm.ascent() * .62), 6, 6); p.setBrush(Qt.NoBrush)
+        x += 22
     text(p, x, y, D.status(), f, t["text"])
-    sub = (D.warn[0]["text"] + ("" if len(D.warn) == 1 else "  ·  " + D.warn[1]["text"])) if D.warn else "%d devices, nothing unusual" % len(D.devices)
-    text(p, x, y + 36, sub, f2, t["muted"])
+    text(p, x, y + fm.height() + 6, fit(D.detail(), f2, W - x - M), f2, t["text"])
 
 
-# ---- the ten styles: one identity detail each, done properly; everything else is plain and quiet
+def more(p, x, y, shown, D, st, t):
+    if len(D.devices) > shown:
+        text(p, x, y, "%d more on the Devices page" % (len(D.devices) - shown), font(st, T14), t["muted"])
+
+
+# ---- the ten styles: one identity, done properly; everything else plain and quiet
 def sleek(p, D, t, dark, st="Sleek"):
     p.fillRect(0, 0, W, H, C(t["bg"]))
     status_line(p, M, M, D, t, st)
@@ -294,34 +335,37 @@ def sleek(p, D, t, dark, st="Sleek"):
         if not dark:
             box(p, (r[0], r[1] + 2, r[2], r[3]), "#0000000D", radius=12)
         box(p, r, t["surf"], t["border"] if dark else None, radius=12)
-    card((M, 112, int(W * 0.6375), 424))
+    cw = int(W * 0.6375)
+    card((M, 112, cw, 360))
     text(p, M + PAD, 136, "Download right now", font(st, T14), t["muted"])
-    text(p, M + PAD, 158, rate(D.now_down), font(st, 48, True), t["text"])
-    text(p, M + PAD, 222, "Upload " + rate(D.now_up), font(st, T14), t["muted"])
-    mirror(p, (M + PAD + 64, 264, int(W * 0.6375) - 2 * PAD - 64, 232), D, t, dark, st, glow_r=4, glow_a=.25)
+    text(p, M + PAD, 156, rate(D.now_down), font(st, 40, True), t["text"])
+    text(p, M + PAD, 208, "Upload " + rate(D.now_up), font(st, T14), t["text"])
+    mirror(p, (M + PAD + 64, 248, cw - 2 * PAD - 64, 176), D, t, dark, st)
     for i, (lab, val, sub) in enumerate((("Devices online", str(len([d for d in D.devices if d["state"] == "ACTIVE"])), "%d seen" % len(D.devices)),
                                          ("Packets per second", str(D.now_pk), "right now"))):
-        r = (M + int(W * 0.6375) + GAP, 112 + i * (204 + GAP), W - 2 * M - int(W * 0.6375) - GAP, 204); card(r)
+        r = (M + cw + GAP, 112 + i * (172 + GAP), W - 2 * M - cw - GAP, 172); card(r)
         text(p, r[0] + PAD, r[1] + PAD, lab, font(st, T14), t["muted"])
-        text(p, r[0] + PAD, r[1] + PAD + 28, val, font(st, 40, True), t["text"])
-        text(p, r[0] + PAD, r[1] + PAD + 84, sub, font(st, T14), t["muted"])
-    card((M, 552, int(W * 0.4688), 216)); text(p, M + PAD, 552 + PAD, "Busiest devices", font(st, T18, True), t["text"])
-    ranked(p, M + PAD, 552 + PAD + 40, int(W * 0.4688) - 2 * PAD, [(d["name"], d["up"] + d["down"]) for d in D.busy()[:3]], t, st, t["s1"])
-    card((M + int(W * 0.4688) + GAP, 552, W - 2 * M - int(W * 0.4688) - GAP, 216)); text(p, M + int(W * 0.4688) + GAP + PAD, 552 + PAD, "What's using the network", font(st, T18, True), t["text"])
-    ranked(p, M + int(W * 0.4688) + GAP + PAD, 552 + PAD + 40, W - 2 * M - int(W * 0.4688) - GAP - 2 * PAD, D.protocols[:3], t, st, t["muted"])
+        text(p, r[0] + PAD, r[1] + PAD + 24, val, font(st, 40, True), t["text"])
+        text(p, r[0] + PAD, r[1] + PAD + 80, sub, font(st, T14), t["muted"])
+    lw = int(W * 0.4688)
+    card((M, 488, lw, 208)); text(p, M + PAD, 488 + PAD, "Busiest devices", font(st, T18, True), t["text"])
+    ranked(p, M + PAD, 488 + PAD + 40, lw - 2 * PAD, [(d["name"], d["up"] + d["down"]) for d in D.busy()[:3]], t, st, t["s1"])
+    rx = M + lw + GAP; rw = W - 2 * M - lw - GAP
+    card((rx, 488, rw, 208)); text(p, rx + PAD, 488 + PAD, "What's using the network", font(st, T18, True), t["text"])
+    ranked(p, rx + PAD, 488 + PAD + 40, rw - 2 * PAD, D.protocols[:3], t, st, t["muted"])
 
 def signal(p, D, t, dark, st="Signal"):
     p.fillRect(0, 0, W, H, C(t["bg"]))
     acc = t["accent"] if dark else t["s1"]
-    status_line(p, M, M, D, t, st, font(st, T24, True))
-    # the board: identity = Bahnschrift condensed rows with an amber index column; real state only
-    cols = [("", M), ("Device", M + 56), ("State", M + int(W * 0.4375)), ("Received", M + int(W * 0.6719)), ("Sent", W - M)]
-    y = 120
-    for lab, x in cols[1:]:
+    status_line(p, M, M, D, t, st)
+    # the board: Bahnschrift condensed rows with an amber index column; five rows, the rest one click away
+    cols = [("Device", M + 56), ("State", M + int(W * 0.4375)), ("Received", M + int(W * 0.6719)), ("Sent", W - M)]
+    y = 112
+    for lab, x in cols:
         text(p, x, y, lab, font(st, T14), t["muted"], "r" if lab in ("Received", "Sent") else "l")
     hline(p, M, W - M, y + 28, t["text"], 2)
     fr = font(st, T18, True); fv = font(st, T18)
-    for i, d in enumerate(D.busy()):
+    for i, d in enumerate(D.busy()[:5]):
         yy = y + 40 + i * 44
         if i % 2 == 0: box(p, (M, yy - 8, W - 2 * M, 44), t["surf"])
         text(p, M + 8, yy, "%02d" % (i + 1), fr, acc)
@@ -329,39 +373,40 @@ def signal(p, D, t, dark, st="Signal"):
         text(p, M + int(W * 0.4375), yy, "active" if d["state"] == "ACTIVE" else "idle", fv, t["text"] if d["state"] == "ACTIVE" else t["muted"])
         text(p, M + int(W * 0.6719), yy, size(d["down"]), fv, t["text"], "r")
         text(p, W - M, yy, size(d["up"]), fv, t["text"], "r")
-    sy = y + 40 + 8 * 44 + 24
+    more(p, M + 56, y + 40 + 5 * 44, 5, D, st, t)
+    sy = 420
+    hline(p, M, W - M, sy - 8, t["text"], 2)
     text(p, M, sy, "Traffic, %s" % D.span_label(), font(st, T14), t["muted"])
     text(p, W - M, sy, "↓ %s   ↑ %s" % (rate(D.now_down), rate(D.now_up)), font(st, T18, True), t["text"], "r")
-    mirror(p, (M + 72, sy + 32, W - 2 * M - 72, 112), D, t, dark, st, line=2, step=True, fill=0, band=False, labels=True)
+    mirror(p, (M + 72, sy + 40, W - 2 * M - 72, 160), D, t, dark, st, line=2, step=True, fill=0, band=False)
 
 def atlas(p, D, t, dark, st="Atlas"):
     p.fillRect(0, 0, W, H, C(t["bg"]))
     serif = lambda px, b=False: font(st, px, b, ["Sitka Heading", "Sitka Text", "Georgia"])
     sans = lambda px, b=False: font(st, px, b, ["Segoe UI Variable Text", "Segoe UI"])
-    text(p, M, M, "Your network", serif(T24 + 4, True), t["text"])
-    text(p, M, M + 40, D.status() + (": " + D.warn[0]["text"] if D.warn else ""), sans(T14), t["muted"])
-    # the plate: identity = a neatline (1 px, 3 px gap, 1 px) with graticule ticks outside it, and a true scale bar
-    nx, ny, nw, nh = M + 8, 120, int(W * 0.6250), 440
+    status_line(p, M, M, D, t, st, serif(28, True), sans(15))
+    # the plate: a neatline (1 px, 3 px gap, 1 px) with graticule ticks outside it, and a true scale bar
+    nx, ny, nw, nh = M + 8, 120, int(W * 0.6250), 480
     box(p, (nx, ny, nw, nh), t["surf"], t["text"], 1); box(p, (nx + 4, ny + 4, nw - 8, nh - 8), None, t["text"], 1)
     for k in range(1, 10):
         vline(p, nx + nw * k / 10, ny - 6, ny, t["text"]); vline(p, nx + nw * k / 10, ny + nh, ny + nh + 6, t["text"])
     text(p, nx + PAD, ny + PAD, "Data received", serif(T18, True), t["text"])
     text(p, nx + PAD, ny + PAD + 26, "profile, %s" % D.span_label(), sans(T12), t["muted"])
-    mirror(p, (nx + PAD + 64, ny + 96, nw - 2 * PAD - 64, nh - 96 - 64), D, t, dark, st, line=1.75, fill=.18, labels=False,
-           f=sans(T12))
-    # scale bar = one minute, measured on this axis (so it is true)
-    pw = nw - 2 * PAD - 64; mn = pw * 60 / D.span
-    sx, sy = nx + PAD + 64, ny + nh - 40
+    text(p, nx + nw - PAD, ny + PAD + 2, "↓ " + rate(D.now_down) + "   ↑ " + rate(D.now_up), sans(T14, True), t["text"], "r")
+    pw = nw - 2 * PAD - 64
+    mirror(p, (nx + PAD + 64, ny + 96, pw, nh - 96 - 72), D, t, dark, st, line=1.75, fill=.18, f=sans(T12))
+    # scale bar = one minute on this axis (so it is true)
+    mn = pw / 5
+    sx, sy = nx + PAD + 64, ny + nh - 32
     for k in range(4):
         box(p, (sx + k * mn / 4, sy, mn / 4, 6), t["text"] if k % 2 == 0 else t["surf"], t["text"])
-    text(p, sx, sy + 12, "0", sans(T12), t["muted"]); text(p, sx + mn, sy + 12, "1 min", sans(T12), t["muted"], "c")
-    text(p, nx + nw - PAD, sy + 4, "↓ " + rate(D.now_down) + "   ↑ " + rate(D.now_up), sans(T14, True), t["text"], "r")
+    text(p, sx - 4, sy - 4, "0", sans(T12), t["muted"], "r"); text(p, sx + mn + 6, sy - 4, "1 min", sans(T12), t["muted"])
     # gazetteer: the atlas index, with dot leaders, instead of a fake map
     gx, gw = nx + nw + 40, W - M - (nx + nw + 40)
     text(p, gx, ny, "Index of devices", serif(T18, True), t["text"])
     hline(p, gx, gx + gw, ny + 32, t["text"], 1)
     f = serif(T14); fm = QFontMetricsF(f)
-    for i, d in enumerate(D.busy()):
+    for i, d in enumerate(D.busy()[:10]):
         yy = ny + 48 + i * 34
         v = size(d["up"] + d["down"])
         nm = fit(d["name"], f, gw - fm.horizontalAdvance(v) - 24)
@@ -370,169 +415,156 @@ def atlas(p, D, t, dark, st="Atlas"):
         while fm.horizontalAdvance(dots + " .") < gw - a - b - 12: dots += " ."
         text(p, gx + a + 4, yy, dots, f, t["muted"])
         text(p, gx + gw, yy, v, f, t["text"], "r")
-    text(p, gx, ny + 48 + 8 * 34 + 16, "Sorted by data moved.", sans(T12), t["muted"])
+    text(p, gx, ny + 48 + len(D.devices[:10]) * 34 + 8, "Sorted by data moved.", sans(T12), t["muted"])
+    more(p, gx, ny + 48 + len(D.devices[:10]) * 34 + 32, 10, D, st, t)
 
 def scope(p, D, t, dark, st="Scope"):
     p.fillRect(0, 0, W, H, C(t["bg"]))
     mono = lambda px, b=False: font(st, px, b)
-    status_line(p, M, M, D, t, st, mono(T18 + 2, True), mono(T14))
-    # identity = one dotted 10x8 graticule; download above centre, upload below (same screen, same scale)
-    sx, sy, sw, sh = M, 112, W - 2 * M, 440
+    status_line(p, M, M, D, t, st, mono(22, True), mono(T14))
+    # one dotted 10x8 graticule, 30 s per division; download above centre, upload below (same scale)
+    sx, sy, sw, sh = M, 112, W - 2 * M, 360
     box(p, (sx - 8, sy - 8, sw + 16, sh + 16), t["raised"], t["border"], 1, radius=6)
     box(p, (sx, sy, sw, sh), "#000000" if dark else "#FFFFFF")
     for i in range(1, 10): vline(p, sx + sw * i / 10, sy, sy + sh, t["text"], 1, .16, [1, 4])
     for j in range(1, 8): hline(p, sx, sx + sw, sy + sh * j / 8, t["text"], 1, .16, [1, 4])
-    top = D.top
-    n = max(len(D.dn_mean) - 1, 1); mid = sy + sh * .72
-    X = lambda i: sx + sw * i / n
-    dn = [(X(i), mid - min(v, top) / top * (mid - sy - 8)) for i, v in enumerate(D.dn_mean)]
-    up = [(X(i), mid + min(v, top) / top * (mid - sy - 8)) for i, v in enumerate(D.up_mean)]
-    p1 = QPainterPath(); p1.moveTo(*dn[0]); [p1.lineTo(*q) for q in dn[1:]]
-    p2 = QPainterPath(); p2.moveTo(*up[0]); [p2.lineTo(*q) for q in up[1:]]
+    top = D.top; mid = sy + sh * .72; k = (mid - sy - 8) / top; bw = sw / (SLOTS - 1)
+    dn = [(D.X(sx, sw, i), mid - min(v, top) * k) for i, v in enumerate(D.dn_mean)]
+    up = [(D.X(sx, sw, i), mid + min(v, top) * k) for i, v in enumerate(D.up_mean)]
     hline(p, sx, sx + sw, mid, t["text"], 1, .35)
-    if dark: glow(p, p1, t["s1"], 6, .45)
-    p.strokePath(p1, pen(t["s1"], 1.5)); p.strokePath(p2, pen(t["s2"], 1.5, [4, 3]))
-    text(p, sx + 12, sy + 12, "1  download", mono(T12), t["s1"]); text(p, sx + 12, mid + 10, "2  upload", mono(T12), t["s2"])
-    text(p, sx + sw - 12, sy + 12, "%s per division" % rate(top / 4 * (8 * .72) / 8 * 8 / 5.76 / 1), mono(T12), t["muted"], "r") if False else \
-        text(p, sx + sw - 12, sy + 12, "%s per division" % rate(top * sh / 8 / (mid - sy - 8)), mono(T12), t["muted"], "r")
-    text(p, sx + sw - 12, sy + sh - 24, "%s, %d s per division" % (D.span_label(), round(D.span / 10)), mono(T12), t["muted"], "r")
+    p.strokePath(trace(dn, D, bw, linear=True), pen(t["s1"], 1.5)); p.strokePath(trace(up, D, bw, linear=True), pen(t["s2"], 1.5, DASH))
+    text(p, sx + 12, sy + 12, "1  download", mono(T12), t["s1"]); text(p, sx + 12, mid + 10, "2  upload, dashed", mono(T12), t["s2"])
+    text(p, sx + sw - 12, sy + 12, "%s per division" % rate(top * sh / 8 / (mid - sy - 8)), mono(T12), t["muted"], "r")
+    text(p, sx + sw - 12, sy + sh - 24, "%s, 30 s per division" % D.span_label(), mono(T12), t["muted"], "r")
+    caption_empty(p, sx, sw, sy + sh * .36, D, mono(T12), t["muted"])
     # readouts: one row, neutral, numbers lead
     rd = [("Download", rate(D.now_down)), ("Upload", rate(D.now_up)), ("Busiest second", rate(D.max)), ("Packets per second", str(D.now_pk))]
     cw = (W - 2 * M - 3 * GAP) / 4
     for i, (lab, val) in enumerate(rd):
         x = M + i * (cw + GAP)
-        box(p, (x, 584, cw, 88), t["surf"], t["border"], radius=4)
-        text(p, x + 16, 596, lab, mono(T12), t["muted"]); text(p, x + 16, 620, val, mono(T24, True), t["text"])
+        box(p, (x, 496, cw, 80), t["surf"], t["border"], radius=4)
+        text(p, x + 16, 506, lab, mono(T12), t["muted"]); text(p, x + 16, 530, val, mono(T24, True), t["text"])
     # busiest devices as a plain mono list
     for i, d in enumerate(D.busy()[:3]):
         x = M + i * (cw + GAP)
-        text(p, x, 700, fit(d["name"], mono(T14), cw - 96), mono(T14), t["text"]); text(p, x + cw, 700, size(d["up"] + d["down"]), mono(T14), t["muted"], "r")
-    text(p, M + 3 * (cw + GAP), 700, "%d devices" % len(D.devices), mono(T14), t["muted"])
+        text(p, x, 600, fit(d["name"], mono(T14), cw - 96), mono(T14), t["text"]); text(p, x + cw, 600, size(d["up"] + d["down"]), mono(T14), t["muted"], "r")
+    text(p, M + 3 * (cw + GAP), 600, "%d devices" % len(D.devices), mono(T14), t["muted"])
 
 def fiber(p, D, t, dark, st="Fiber"):
     p.fillRect(0, 0, W, H, C(t["bg"]))
     status_line(p, M, M, D, t, st)
-    # identity = one port per device with its link light; strand weight = data moved; nothing else
-    devs = D.busy(); n = len(devs)
-    px, py, pw, ph = M, 112, W - 2 * M, 168
+    # a patch panel: one port per device, its link light, and a 4 px bar under it for its share of the data
+    devs = D.busy()[:10]; n = len(devs) or 1
+    px, py, pw, ph = M, 112, W - 2 * M, 96
     box(p, (px, py, pw, ph), t["raised"], t["border"], 1.5, radius=6)
-    slot = (pw - 2 * PAD) / n; vmax = devs[0]["up"] + devs[0]["down"] or 1
-    num = font(st, T14, True, ["Bahnschrift", "Segoe UI"]); f = font(st, T12)
-    ports = []
+    slot = (pw - 2 * PAD) / n; vmax = (devs[0]["up"] + devs[0]["down"] or 1) if devs else 1
+    f = font(st, T12)
     for i, d in enumerate(devs):
-        x = px + PAD + i * slot + slot / 2; ports.append(x)
-        box(p, (x - 22, py + 28, 44, 34), t["bg"], t["border"], 1.5, radius=4)
-        box(p, (x - 11, py + 38, 22, 14), t["border"], None, radius=2)
+        x = px + PAD + i * slot + slot / 2
+        box(p, (x - 18, py + 14, 36, 24), t["bg"], t["border"], 1.5, radius=4)
+        box(p, (x - 9, py + 21, 18, 10), t["border"], None, radius=2)
         on = d["state"] == "ACTIVE"
-        p.setPen(Qt.NoPen); p.setBrush(C(t["s3"] if on else t["border"])); p.drawEllipse(QPointF(x + 16, py + 22), 3, 3); p.setBrush(Qt.NoBrush)
-        text(p, x, py + 72, "%02d" % (i + 1), num, t["text"], "c")
-        # full name on up to two lines, never chopped
-        words = d["name"].replace("/", "/ ").split(); l1 = ""; l2 = ""
-        for wd in words:
-            if not l2 and QFontMetricsF(f).horizontalAdvance((l1 + " " + wd).strip()) <= slot - 12: l1 = (l1 + " " + wd).strip()
-            else: l2 = (l2 + " " + wd).strip()
-        text(p, x, py + 98, l1, f, t["muted"], "c"); text(p, x, py + 116, fit(l2, f, slot - 12), f, t["muted"], "c")
-    # strands drop from each port into the chart's top edge, weight = share of data (one hue)
-    cy = 400
-    for x, d in zip(ports, devs):
-        wgt = 1.5 + 7 * math.sqrt((d["up"] + d["down"]) / vmax)
-        path = QPainterPath(); path.moveTo(x, py + ph); path.cubicTo(x, py + ph + 56, W / 2 + (x - W / 2) * .25, cy - 72, W / 2 + (x - W / 2) * .2, cy - 24)
-        p.strokePath(path, pen(t["bg"], wgt + 3)); p.strokePath(path, pen(t["s1"], wgt, a=.85))
-    text(p, W / 2, cy - 20, "all devices", font(st, T12), t["muted"], "c")
-    mirror(p, (M + 72, cy + 16, W - 2 * M - 72, 300), D, t, dark, st, line=2.5, fill=.12, glow_r=0)
+        p.setPen(Qt.NoPen); p.setBrush(C(t["s3"] if on else t["border"])); p.drawEllipse(QPointF(x + 24, py + 18), 3, 3); p.setBrush(Qt.NoBrush)
+        text(p, x, py + 46, fit(d["name"], f, slot - 12), f, t["text"], "c")
+        bw = slot - 32
+        box(p, (x - bw / 2, py + 72, bw, 4), t["border"], radius=2)
+        box(p, (x - bw / 2, py + 72, max(4, bw * (d["up"] + d["down"]) / vmax), 4), t["s1"], radius=2)
+    more(p, px, py + ph + 8, n, D, st, t)
+    cy = 248
+    text(p, M, cy, "All devices together, %s" % D.span_label(), font(st, T14), t["muted"])
+    text(p, W - M, cy - 4, "↓ %s   ↑ %s" % (rate(D.now_down), rate(D.now_up)), font(st, T18, True), t["text"], "r")
+    mirror(p, (M + 72, cy + 40, W - 2 * M - 72, 300), D, t, dark, st, line=2.5, fill=.12)
 
 def blueprint(p, D, t, dark, st="Blueprint"):
     p.fillRect(0, 0, W, H, C(t["bg"]))
-    ink = t["text"]
-    for k in range(0, W, 16): vline(p, k, 0, H, ink, .5, .06 if k % 80 else .12)
-    for k in range(0, H, 16): hline(p, 0, W, k, ink, .5, .06 if k % 80 else .12)
+    ink = t["text"]; FB = 712  # the sheet ends above the fold
+    for k in range(0, W, 16): vline(p, k, 0, FB + 8, ink, .5, .06 if k % 80 else .12)
+    for k in range(0, FB + 8, 16): hline(p, 0, W, k, ink, .5, .06 if k % 80 else .12)
     def label(x, y, s, f, col=ink, align="l"):  # knock the grid out behind text so it never strikes through
         fm = QFontMetricsF(f); tw = fm.horizontalAdvance(s)
         lx = x - tw if align == "r" else x - tw / 2 if align == "c" else x
         p.fillRect(QRectF(lx - 6, y - 3, tw + 12, fm.height() + 6), C(t["bg"]))
         text(p, x, y, s, f, col, align)
     head = font(st, T14, True); body = font(st, T14)
-    box(p, (M - 8, M - 8, W - 2 * M + 16, H - 2 * M + 16), None, ink, 1.5)
-    label(M + 16, M + 8, "Elevation: data received", head)
-    gx, gy, gw, gh = M + 96, M + 64, int(W * 0.5938), 360
-    p.fillRect(QRectF(gx - 88, gy - 16, gw + 104, gh + 72), C(t["bg"]))
+    box(p, (M - 8, M - 8, W - 2 * M + 16, FB - M + 8), None, ink, 1.5)
+    hd = font(st, 24, True)
+    label(M + 16, M + 8, D.status(), hd)
+    label(M + 16, M + 44, fit(D.detail(), body, W * .6), body)
+    gx, gy, gw, gh = M + 96, 160, int(W * 0.5938), 272
+    label(gx - 88, gy - 36, "Elevation: data received, %s" % D.span_label(), head)
+    p.fillRect(QRectF(gx - 88, gy - 12, gw + 104, gh + 64), C(t["bg"]))
     mid = mirror(p, (gx, gy, gw, gh), D, t, dark, st, line=1.25, linear=True, fill=0, band=False, grid=False, labels=False, ink=ink, dn_col=ink)
     # hatch under the trace (6 px pitch), the drawing's one texture
-    n = max(len(D.dn_mean) - 1, 1)
-    pts = [(gx + gw * i / n, mid - min(v, D.top) * (mid - gy) / D.top) for i, v in enumerate(D.dn_mean)]
-    fp = QPainterPath(); fp.moveTo(pts[0][0], mid)
-    for q in pts: fp.lineTo(*q)
-    fp.lineTo(pts[-1][0], mid); fp.closeSubpath()
-    p.save(); p.setClipPath(fp)
+    pts = [(D.X(gx, gw, i), mid - min(v, D.top) * (mid - gy) / D.top) for i, v in enumerate(D.dn_mean)]
+    p.save(); p.setClipPath(close_to(trace(pts, D, gw / (SLOTS - 1), linear=True), mid))
     for k in range(-gh, gw + gh, 6):
         p.setPen(pen(t["s1"], .8, a=.6)); p.drawLine(QPointF(gx + k, mid), QPointF(gx + k + gh, mid - gh))
     p.restore()
     label(gx - 8, gy - 8, rate(D.top), font(st, T12), t["muted"], "r")
+    caption_empty(p, gx, gw, gy + (mid - gy) / 2 - 8, D, font(st, T12), t["muted"])
     # dimension line under the drawing: the real window
     dy = gy + gh + 28
     hline(p, gx, gx + gw, dy, ink, .8); vline(p, gx, dy - 8, dy + 8, ink, .8); vline(p, gx + gw, dy - 8, dy + 8, ink, .8)
     for ax, sg in ((gx, 1), (gx + gw, -1)):
         a = QPainterPath(); a.moveTo(ax, dy); a.lineTo(ax + 10 * sg, dy - 4); a.lineTo(ax + 10 * sg, dy + 4); a.closeSubpath(); p.fillPath(a, C(ink))
-    label(gx + gw / 2, dy - 9, D.span_label(), font(st, T12), ink, "c")
-    # schedule of devices
-    sx0, sy0, sw0 = gx + gw + 48, M + 64, W - M - 16 - (gx + gw + 48)
-    label(sx0, M + 8, "Schedule of devices", head)
-    box(p, (sx0, sy0, sw0, 32 + 28 * 8), t["bg"], ink, 1)
+    label(gx + gw / 2, dy - 9, "5 min", font(st, T12), ink, "c")
+    # schedule of devices, then the title block under it (never over the drawing)
+    sx0, sy0, sw0 = gx + gw + 48, gy - 36, W - M - 16 - (gx + gw + 48)
+    label(sx0, sy0, "Schedule of devices", head)
+    sy0 += 28
+    rows = D.busy()[:7]
+    box(p, (sx0, sy0, sw0, 32 + 28 * len(rows)), t["bg"], ink, 1)
     text(p, sx0 + 12, sy0 + 8, "Device", font(st, T12, True), ink); text(p, sx0 + sw0 - 12, sy0 + 8, "Data", font(st, T12, True), ink, "r")
-    for i, d in enumerate(D.busy()):
+    for i, d in enumerate(rows):
         yy = sy0 + 32 + i * 28; hline(p, sx0, sx0 + sw0, yy, ink, .6)
         text(p, sx0 + 12, yy + 6, fit(d["name"], body, sw0 - 100), body, ink); text(p, sx0 + sw0 - 12, yy + 6, size(d["up"] + d["down"]), body, ink, "r")
-    # notes = the real things to check
-    label(M + 16, 520, "Notes", head)
-    notes = [a["text"] for a in D.warn] or ["Nothing unusual."]
-    for i, s in enumerate(notes[:3]):
-        label(M + 16, 552 + i * 28, "%d.  %s" % (i + 1, s), body)
-    # title block: real values only
-    tw_, th_ = 440, 136; tx, ty = W - M - tw_, H - M - th_
-    box(p, (tx, ty, tw_, th_), t["bg"], ink, 2); hline(p, tx, tx + tw_, ty + 56, ink); vline(p, tx + tw_ / 2, ty + 56, ty + th_, ink)
-    hline(p, tx, tx + tw_, ty + 96, ink)
-    text(p, tx + 16, ty + 12, "Home network: dashboard", font(st, T18 + 2, True), ink)
-    for lab, val, x, y in (("Download now", rate(D.now_down), tx + 16, ty + 62), ("Upload now", rate(D.now_up), tx + tw_ / 2 + 16, ty + 62),
-                           ("Devices", str(len(D.devices)), tx + 16, ty + 102), ("Window", D.span_label(), tx + tw_ / 2 + 16, ty + 102)):
-        text(p, x, y, lab, font(st, T12), t["muted"]); text(p, x + 200 - 16, y, val, font(st, T14, True), ink, "r")
+    tx, ty, tw_, th_ = sx0, sy0 + 32 + 28 * len(rows) + 24, sw0, 112
+    half = tw_ / 2
+    box(p, (tx, ty, tw_, th_), t["bg"], ink, 2); hline(p, tx, tx + tw_, ty + 56, ink); vline(p, tx + half, ty, ty + th_, ink)
+    for lab, val, x, y in (("Download now", rate(D.now_down), tx + 12, ty + 8), ("Upload now", rate(D.now_up), tx + half + 12, ty + 8),
+                           ("Devices", str(len(D.devices)), tx + 12, ty + 64), ("Busiest second", rate(D.max), tx + half + 12, ty + 64)):
+        text(p, x, y, lab, font(st, T12), t["muted"]); text(p, x, y + 20, val, font(st, T18, True), ink)
 
 def studio(p, D, t, dark, st="Studio"):
     p.fillRect(0, 0, W, H, C(t["bg"]))
     status_line(p, M, M, D, t, st)
-    # identity = a meter bridge with two VU meters; needles clipped to the face
-    box(p, (M, 112, W - 2 * M, 248), t["surf"], t["border"], radius=8)
-    face = "#EFE9D8" if dark else "#FFFFFF"; fi = "#1A1A1A"
-    for k, (lab, v) in enumerate((("Receive", D.now_down), ("Send", D.now_up))):
-        mx, my, mw, mh = M + PAD + k * (min(360, int(W * .28)) + GAP), 112 + PAD, min(360, int(W * .28)), 200
-        box(p, (mx, my, mw, mh), face, t["border"], radius=6)
-        p.save(); p.setClipRect(QRectF(mx + 2, my + 2, mw - 4, mh - 4))
-        cx, cy, R = mx + mw / 2, my + mh + 40, 200
-        for i in range(21):
-            a = math.radians(130 - i * 4)
-            r1, r2 = R * .80, R * (.86 if i % 5 else .9)
-            p.setPen(pen(fi, 1.5 if i % 5 == 0 else 1)); p.drawLine(QPointF(cx + math.cos(a) * r1, cy - math.sin(a) * r1), QPointF(cx + math.cos(a) * r2, cy - math.sin(a) * r2))
-        p.setPen(pen(t["accent"], 3)); p.drawArc(QRectF(cx - R * .92, cy - R * .92, R * 1.84, R * 1.84), 50 * 16, 16 * 16)
-        fl = math.log10(max(v, 1)) / math.log10(max(D.max, 10))
-        a = math.radians(130 - 80 * min(1, fl))
-        p.setPen(pen(fi, 2)); p.drawLine(QPointF(cx, cy), QPointF(cx + math.cos(a) * R * .9, cy - math.sin(a) * R * .9))
-        p.restore()
-        text(p, mx + 16, my + 14, lab, font(st, T14, True), fi); text(p, mx + mw - 16, my + 12, rate(v), font(st, T18, True), fi, "r")
-    bx = M + PAD + 2 * (min(360, int(W * .28)) + GAP)
-    text(p, bx, 112 + PAD + 14, "Packets per second", font(st, T14), t["muted"])
-    text(p, bx, 112 + PAD + 40, str(D.now_pk), font(st, 48, True), t["text"])
-    text(p, bx, 112 + PAD + 108, "right now", font(st, T14), t["muted"])
-    text(p, bx, 112 + PAD + 150, "Meters on a log scale, full scale = busiest second", font(st, T12), t["muted"])
-    # channels: one horizontal segmented LED bar per device, sorted, height carries no colour meaning
-    text(p, M, 384, "Channels", font(st, T18, True), t["text"])
-    devs = D.busy(); vmax = devs[0]["up"] + devs[0]["down"] or 1
+    # a meter bridge: big readouts over log-scale LED meters with labelled ticks and a peak-hold mark
+    bridge = "#EFE9D8" if dark else t["surf"]; fi = "#1A1A1A"; fmu = "#55524A"
+    box(p, (M, 112, W - 2 * M, 176), bridge, t["border"], radius=8)
+    cw = (W - 2 * M - 2 * PAD - 2 * 40) / 3
+    lo = 100.0
+    for k, (lab, v, peak) in enumerate((("Receive", D.now_down, D.max), ("Send", D.now_up, D.up_peak))):
+        mx, my = M + PAD + k * (cw + 40), 112 + PAD
+        hi = nice(max(D.max, D.up_peak, 1000))
+        pos = lambda b: max(0.0, min(1.0, math.log10(max(b, lo) / lo) / math.log10(hi / lo)))
+        text(p, mx, my, lab, font(st, T14, True), fi); text(p, mx + cw, my - 4, rate(v), font(st, 32, True), fi, "r")
+        segs = 32; sw_ = cw / segs
+        for s in range(segs):
+            box(p, (mx + s * sw_, my + 56, sw_ - 3, 16), t["accent"] if (s + .5) / segs < pos(v) else "#D6CFBC", radius=1)
+        vline(p, mx + cw * pos(peak), my + 50, my + 78, fi, 2)
+        dec = lo
+        while dec <= hi:
+            x = mx + cw * pos(dec)
+            vline(p, x, my + 80, my + 86, fmu, 1)
+            text(p, x, my + 90, size(dec).replace(".0", ""), font(st, T12), fmu, "c")
+            dec *= 10
+        text(p, mx, my + 112, "bar = now, line = busiest second", font(st, T12), fmu)
+    bx = M + PAD + 2 * (cw + 40)
+    text(p, bx, 112 + PAD, "Packets per second", font(st, T14, True), fi)
+    text(p, bx, 112 + PAD + 24, str(D.now_pk), font(st, 40, True), fi)
+    text(p, bx, 112 + PAD + 80, "right now", font(st, T14), fmu)
+    # channels: one horizontal segmented bar per device, the top five
+    text(p, M, 312, "Channels", font(st, T18, True), t["text"])
+    devs = D.busy(); vmax = (devs[0]["up"] + devs[0]["down"] or 1) if devs else 1
     f = font(st, T14); segs = 40; sx = M + 240; sw = W - 2 * M - 240 - 120
-    for i, d in enumerate(devs):
-        y = 424 + i * 40
+    for i, d in enumerate(devs[:5]):
+        y = 352 + i * 40
         text(p, M, y, fit(d["name"], f, 220), f, t["text"])
         lit = round(segs * (d["up"] + d["down"]) / vmax)
         for s in range(segs):
             box(p, (sx + s * sw / segs, y + 3, sw / segs - 3, 14), t["accent"] if s < lit else t["raised"], radius=1)
         text(p, W - M, y, size(d["up"] + d["down"]), f, t["muted"], "r")
+    more(p, M, 352 + 5 * 40 + 4, 5, D, st, t)
 
 def swiss(p, D, t, dark, st="Swiss"):
     p.fillRect(0, 0, W, H, C(t["bg"]))
@@ -541,29 +573,36 @@ def swiss(p, D, t, dark, st="Swiss"):
     hline(p, M, W - M, M, ink, 2)
     text(p, gx(0), M + 12, "Network", font(st, T14, True), ink)
     text(p, gx(3), M + 12, "Received now", font(st, T14), ink)
-    text(p, gx(9), M + 12, D.status(), font(st, T14, True), ink)
+    text(p, gx(8), M + 12, "Status", font(st, T14), ink)
     v, u = rate(D.now_down).split(" ")
-    fb = font(st, 160, True, ["Arial", "Segoe UI"]); w1 = text(p, gx(3) - 10, M + 32, v, fb, ink)
-    asc = QFontMetricsF(fb).ascent(); fu = font(st, 40, True, ["Arial"])
+    fb = font(st, 96, True, ["Arial", "Segoe UI"]); w1 = text(p, gx(3) - 6, M + 32, v, fb, ink)
+    asc = QFontMetricsF(fb).ascent(); fu = font(st, 28, True, ["Arial"])
     text(p, gx(3) + w1 + 4, M + 32 + asc - QFontMetricsF(fu).ascent(), u, fu, ink)
-    box(p, (M, 260, W - 2 * M, 8), red)  # red appears once
-    # small multiples: the three real series on one row, 3 px / 1 px
+    fs = font(st, T24, True); f14 = font(st, T14); sw_ = gx(12) - 24 - gx(8)
+    text(p, gx(8), M + 36, D.status(), fs, ink)
+    lines = [a["text"] for a in D.warn[:3]] or [D.detail()]
+    for i, s in enumerate(lines):
+        text(p, gx(8), M + 74 + i * 22, fit(s, f14, sw_), f14, ink)
+    box(p, (M, 196, W - 2 * M, 8), red)  # red appears once
+    # small multiples: the three real series on one row, 3 px / 1 px, the same 5 min axis
     series = (("Download", D.dn_mean, rate(D.now_down), 3), ("Upload", D.up_mean, rate(D.now_up), 1), ("Packets per second", D.pk_mean, str(D.now_pk), 1))
     for i, (lab, vals, now, lw) in enumerate(series):
         x0, x1 = gx(i * 4), gx(i * 4 + 3) + col
-        text(p, x0, 292, lab, font(st, T14, True), ink); text(p, x1, 292, now, font(st, T14), ink, "r")
+        text(p, x0, 228, lab, font(st, T14, True), ink); text(p, x1, 228, now, font(st, T14), ink, "r")
         vm = nice(max(vals + [1]) * 1.1)
-        pts = [(x0 + (x1 - x0) * k / max(len(vals) - 1, 1), 440 - min(vv, vm) / vm * 112) for k, vv in enumerate(vals)]
-        pp = QPainterPath(); pp.moveTo(*pts[0]); [pp.lineTo(*q) for q in pts[1:]]
-        p.strokePath(pp, pen(ink, lw, [5, 3] if lab == "Upload" else None)); hline(p, x0, x1, 440, ink, 2)
-        text(p, x0, 452, D.span_label(), font(st, T12), t["muted"])
+        pts = [(D.X(x0, x1 - x0, k), 356 - min(vv, vm) / vm * 96) for k, vv in enumerate(vals)]
+        p.strokePath(trace(pts, D, (x1 - x0) / (SLOTS - 1), linear=True), pen(ink, lw, DASH if lab == "Upload" else None)); hline(p, x0, x1, 356, ink, 2)
+        text(p, x0, 364, "5 min", font(st, T12), t["muted"]); text(p, x1, 364, "top %s" % (rate(vm) if lab != "Packets per second" else int(vm)), font(st, T12), t["muted"], "r")
+    if D.collecting():
+        text(p, gx(0), 384, D.collecting(), font(st, T12), t["muted"])
     # devices: a typographic list, rule above each row, no props
-    text(p, gx(0), 512, "Devices", font(st, T14, True), ink)
-    for i, d in enumerate(D.busy()):
-        c = 3 + (i % 2) * 5; r = 512 + (i // 2) * 56
+    text(p, gx(0), 424, "Devices", font(st, T14, True), ink)
+    for i, d in enumerate(D.busy()[:8]):
+        c = 3 + (i % 2) * 5; r = 424 + (i // 2) * 56
         hline(p, gx(c), gx(c + 3) + col, r, ink, 1)
-        text(p, gx(c), r + 10, d["name"], font(st, T18, True), ink)
+        text(p, gx(c), r + 10, fit(d["name"], font(st, T18, True), gx(c + 3) + col - gx(c) - 96), font(st, T18, True), ink)
         text(p, gx(c + 3) + col, r + 12, size(d["up"] + d["down"]), font(st, T14), ink, "r")
+    more(p, gx(3), 424 + 4 * 56 + 4, 8, D, st, t)
 
 def root(p, D, t, dark, st="Root"):
     p.fillRect(0, 0, W, H, C(t["bg"]))
@@ -573,70 +612,79 @@ def root(p, D, t, dark, st="Root"):
         box(p, (x, y, w, h), None, t["border"], 1)
         tw = fm.horizontalAdvance(" %s " % title)
         box(p, (x + 12, y - 9, tw, 18), t["bg"]); text(p, x + 12, y - 9, " %s " % title, fb, green)
-    L, R_, TOP, MID, BOT = 16, W - 16, 24, 452, H - 44
+    L, R_, TOP, MID, BOT = 16, W - 16, 24, 412, 676
     PW = int(W * 0.6094)
-    pane(L, TOP, PW, MID - TOP - 16, "traffic, 5 s per column")
+    pane(L, TOP, PW, MID - TOP - 16, "traffic")
     pane(L + PW + 16, TOP, R_ - L - PW - 16, MID - TOP - 16, "devices")
     pane(L, MID, PW, BOT - MID, "events")
     pane(L + PW + 16, MID, R_ - L - PW - 16, BOT - MID, "protocols")
-    # braille graph: binned so it fills the pane, 2 columns x 4 dots per cell
-    cols_n = int((PW - 32) / ch); rows_n = 15
-    src = D.dn_mean; n2 = cols_n * 2
-    vals = [src[min(len(src) - 1, int(i * len(src) / n2))] for i in range(n2)]
-    vmax = D.top
+    # the status, as the shell would print it
+    text(p, L + 16, TOP + 18, "$ status", f, t["muted"])
+    text(p, L + 16 + 9 * ch, TOP + 18, D.status() + ("" if not D.warn else ": " + D.warn[0]["text"]), fb, t["text"])
+    # braille graph on the 5 min axis, 2 columns x 4 dots per cell; empty until data exists
+    cols_n = int((PW - 32) / ch); rows_n = 12; n2 = cols_n * 2
+    vals = []
+    for i in range(n2):
+        b = int(i * SLOTS / n2) - (SLOTS - D.nb)
+        vals.append(D.dn_mean[b] if b >= 0 else None)
     grid = [[0] * cols_n for _ in range(rows_n)]
     for i, v in enumerate(vals):
+        if v is None: continue
         cx, dx = divmod(i, 2)
-        for k in range(int(round(min(v, vmax) / vmax * rows_n * 4))):
+        for k in range(max(1, int(round(min(v, D.top) / D.top * rows_n * 4)))):
             r = rows_n - 1 - k // 4; dy = k % 4
             grid[r][cx] |= ((0x40, 0x04, 0x02, 0x01) if dx == 0 else (0x80, 0x20, 0x10, 0x08))[dy]
     fbr = font(st, 13, families=["Cascadia Mono", "Segoe UI Symbol", "Consolas"])
+    gy = TOP + 52
     for r in range(rows_n):
-        text(p, L + 16, TOP + 20 + r * 17, "".join(chr(0x2800 + b) for b in grid[r]), fbr, t["s1"])
-    text(p, L + 16, TOP + 20 + rows_n * 17 + 16, "rx %-12s tx %-12s max %s" % (rate(D.now_down), rate(D.now_up), rate(D.max)), f, t["text"])
-    text(p, L + 16, TOP + 20 + rows_n * 17 + 36, "%s, scale 0-%s" % (D.span_label(), rate(vmax)), f, t["muted"])
+        text(p, L + 16, gy + r * 17, "".join(chr(0x2800 + b) for b in grid[r]), fbr, t["s1"])
+    yb = gy + rows_n * 17 + 12
+    text(p, L + 16, yb, "rx %-12s tx %-12s max %s" % (rate(D.now_down), rate(D.now_up), rate(D.max)), f, t["text"])
+    text(p, L + 16, yb + lh, "data received, 5 s a column, %s, top %s" % (D.span_label(), rate(D.top)), f, t["text"])
+    if D.collecting():
+        text(p, L + 16, yb + 2 * lh, "# " + D.collecting().lower(), f, t["muted"])
     # devices: one line each, htop bar
-    x0 = L + PW + 32; nb = 14; vmax2 = D.busy()[0]["up"] + D.busy()[0]["down"] or 1
-    for i, d in enumerate(D.busy()):
+    x0 = L + PW + 32; nb = 14; busy = D.busy(); vmax2 = (busy[0]["up"] + busy[0]["down"] or 1) if busy else 1
+    for i, d in enumerate(busy[:8]):
         y = TOP + 20 + i * 2 * lh
         n = int(round((d["up"] + d["down"]) / vmax2 * nb))
         text(p, x0, y, fit(d["name"], f, R_ - x0 - 16), f, t["text"])
         text(p, x0, y + lh, "[", f, t["muted"]); text(p, x0 + ch, y + lh, "|" * n, f, t["s1"])
-        text(p, x0 + ch * (1 + nb), y + lh, "]", f, t["muted"]); text(p, R_ - 16, y + lh, size(d["up"] + d["down"]), f, t["muted"], "r")
-    for i, a in enumerate(D.alerts[-8:]):
+        text(p, x0 + ch * (1 + nb), y + lh, "]", f, t["muted"]); text(p, R_ - 16, y + lh, size(d["up"] + d["down"]), f, t["text"], "r")
+    for i, a in enumerate(D.alerts[-11:]):
         warn = a["sev"] != "INFO"
-        text(p, L + 16, MID + 20 + i * lh, ("warn  " if warn else "info  ") + a["text"], f, t["text"] if warn else t["muted"])
-    for i, (n_, b) in enumerate(D.protocols[:6]):
-        text(p, x0, MID + 20 + i * lh, "%-6s" % n_, f, t["text"]); text(p, R_ - 16, MID + 20 + i * lh, size(b), f, t["muted"], "r")
-    box(p, (0, H - 28, W, 28), green); p.fillRect(QRectF(0, H - 28, W, 28), C(t["bg"], .6))
-    text(p, 12, H - 24, "[mw] 0:dashboard*  1:devices  2:alerts  3:map", fb, t["text"])
-    text(p, W - 12, H - 24, "%d devices" % len(D.devices), fb, t["text"], "r")
+        text(p, L + 16, MID + 20 + i * lh, "warn" if warn else "info", fb if warn else f, t["text"] if warn else t["muted"])
+        text(p, L + 16 + 6 * ch, MID + 20 + i * lh, fit(a["text"], f, PW - 32 - 6 * ch), f, t["text"])
+    for i, (n_, b) in enumerate(D.protocols[:11]):
+        text(p, x0, MID + 20 + i * lh, "%-6s" % n_, f, t["text"]); text(p, R_ - 16, MID + 20 + i * lh, size(b), f, t["text"], "r")
+    by = BOT + 12
+    box(p, (0, by, W, 28), green); p.fillRect(QRectF(0, by, W, 28), C(t["bg"], .6))
+    text(p, 12, by + 4, "[mw] 0:dashboard*  1:devices  2:alerts  3:map", fb, t["text"])
+    text(p, W - 12, by + 4, "%d devices" % len(D.devices), fb, t["text"], "r")
 
 def phosphor(p, D, t, dark, st="Phosphor"):
     p.fillRect(0, 0, W, H, C(t["bg"]))
     ink, dim = t["text"], t["muted"]
-    f = font(st, T14); fb = font(st, T14, True); big = font(st, T24, True)
-    text(p, M, M, D.status().upper(), big, ink)
-    text(p, M, M + 36, (D.warn[0]["text"] if D.warn else "%d devices" % len(D.devices)), f, dim)
-    # identity = one beam: a full-width trace with phosphor glow (dark) or a pen line on paper (light)
-    sx, sy, sw, sh = M, 112, W - 2 * M, 360
+    f = font(st, T14); fb = font(st, T14, True)
+    status_line(p, M, M, D, t, st, font(st, T24, True), f, dot=False)
+    # one beam: a full-width trace on a dotted graticule, a pen line on paper in light
+    sx, sy, sw, sh = M, 120, W - 2 * M, 260
     for k in range(1, 10): vline(p, sx + sw * k / 10, sy, sy + sh, dim, 1, .35, [1, 6])
     for k in range(1, 4): hline(p, sx, sx + sw, sy + sh * k / 4, dim, 1, .35, [1, 6])
-    n = max(len(D.dn_mean) - 1, 1)
-    pts = [(sx + sw * i / n, sy + sh - min(v, D.top) / D.top * sh) for i, v in enumerate(D.dn_mean)]
-    path = mono_path(pts)
-    if dark: glow(p, path, t["s1"], 6, .35)
-    p.strokePath(path, pen(ink if dark else t["s1"], 1.5))
-    ups = [(sx + sw * i / n, sy + sh - min(v, D.top) / D.top * sh) for i, v in enumerate(D.up_mean)]
-    p.strokePath(mono_path(ups), pen(dim if dark else t["s2"], 1.25, [5, 4]))
+    bw = sw / (SLOTS - 1)
+    pts = [(D.X(sx, sw, i), sy + sh - min(v, D.top) / D.top * sh) for i, v in enumerate(D.dn_mean)]
+    p.strokePath(trace(pts, D, bw), pen(ink if dark else t["s1"], 1.5))
+    ups = [(D.X(sx, sw, i), sy + sh - min(v, D.top) / D.top * sh) for i, v in enumerate(D.up_mean)]
+    p.strokePath(trace(ups, D, bw), pen(dim if dark else t["s2"], 1.25, DASH))
     text(p, sx, sy + sh + 8, "RECEIVED, SOLID   SENT, DASHED   " + D.span_label().upper(), font(st, T12), dim)
     text(p, sx + sw, sy - 22, "FULL SCALE " + rate(D.top).upper(), font(st, T12), dim, "r")
-    # readout: label column 60 % ink, values lead, right-aligned
-    y = 528
+    caption_empty(p, sx, sw, sy + sh / 2 - 8, D, font(st, T12), dim)
+    # readout: label column, values lead, right-aligned; devices beside it
+    y = 432
     for i, (lab, val) in enumerate((("RECEIVING", rate(D.now_down)), ("SENDING", rate(D.now_up)), ("BUSIEST SECOND", rate(D.max)), ("PACKETS / S", str(D.now_pk)))):
         text(p, M, y + i * 30, lab, f, dim); text(p, M + int(W * 0.3125), y + i * 30, val.upper(), fb, ink, "r")
     for i, d in enumerate(D.busy()[:7]):
-        text(p, int(W * 0.4375), y + i * 30 - 8 * (i > 6), d["name"], f, ink if i == 0 else dim)
+        text(p, int(W * 0.4375), y + i * 30, fit(d["name"], f, W - M - int(W * 0.4375) - 120), f, ink if i == 0 else dim)
         text(p, W - M, y + i * 30, size(d["up"] + d["down"]), f, ink if i == 0 else dim, "r")
 
 
@@ -661,7 +709,8 @@ def style_key(style):
 def apply(window, style, palette_name):
     k = style_key(style)
     dark = CORE._hex_lum(window.theme.get("window_bg", "#ffffff")) < 0.4 if CORE else False
-    STATE.update(style=k, dark=dark, pal=palette_name, shell=dict(getattr(window, "shell_k", {}) or {}))
+    STATE.update(style=k, dark=dark, pal=palette_name, shell=dict(getattr(window, "shell_k", {}) or {}),
+                 warn=window.theme.get("warn_fg", ""), good=window.theme.get("good_fg", ""))
 
 
 def tokens():
@@ -674,6 +723,8 @@ def tokens():
                          ("border", "border"), ("accent", "accent")):
         if sh.get(theirs):
             t[mine] = sh[theirs]
+    t["warn"] = STATE.get("warn") or ("#E0A030" if STATE["dark"] else "#A86400")
+    t["good"] = STATE.get("good") or ("#3FB950" if STATE["dark"] else "#1A7F37")
     if sh.get("card") and CORE:
         t["raised"] = CORE._hex_mix(sh["card"], sh.get("fg", "#000000"), .05)
     return t
