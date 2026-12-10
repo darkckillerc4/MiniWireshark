@@ -40,7 +40,7 @@ LOOKS = [("Sleek", "Light"), ("Sleek", "Dark"), ("Signal / Voltage", "Light"),
          ("", "Light", "Modern"), ("", "Dark", "Old")]   # "": Legacy (UX)
 SIZES = [(1024, 690), (1440, 900)]
 MINE = ("feed", "timeline", "packets", "security", "sources", "help",
-        "dash", "devices", "alerts")  # the themes thread's views
+        "dash", "devices", "alerts", "websites", "connections", "remote")  # the themes thread's views
 
 cfg = mw.AppConfig()
 lang = mw.set_locale(os.environ.get("MW_LANG", "English"))   # fr / es too
@@ -49,6 +49,15 @@ cfg.set("appearance.mode", "Modern")
 cfg.set("appearance.beginner_mode", False)
 app = QtWidgets.QApplication(sys.argv[:1])
 fails = []
+
+
+def _hook(t, e, tb):
+    """An exception inside a Qt callback (a paint, a slot) is a failure too, not only a printed trace."""
+    fails.append(f"{t.__name__}: {e}")
+    sys.__excepthook__(t, e, tb)
+
+
+sys.excepthook = _hook
 
 
 def fail(msg):

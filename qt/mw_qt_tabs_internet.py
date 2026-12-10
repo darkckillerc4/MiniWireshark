@@ -1,0 +1,275 @@
+"""MiniWireshark V6 Modern on Qt: Websites, Connections and Internet hosts (themes thread; see CONTRACT.md).
+
+Each is a RowsView (mw_qt_tabs_devices): filters and words are the core's own
+tab methods (_match, values), run with this view's controls in place of Tk
+variables; the style engine paints the rows in the style's list form, with
+the view's own column words. Details open in the Inspector.
+"""
+import sys
+import types
+
+from PySide6 import QtWidgets
+
+import mw_qt_app as qa
+from mw_qt_app import register_tab, T
+
+base = sys.modules["mw_qt_tabs_devices"]  # loaded first (the shell loads views in name order)
+
+
+def var(get):
+    return types.SimpleNamespace(get=get)
+
+
+class NetView(base.RowsView):
+    def dev_combo(self, fl):
+        self.dev = self.combo(fl, "Device:", ["All devices"], "Show one device")
+        self._choices = ["All devices"]
+
+    def _dev_key(self, sh):
+        """The core's device choices ("Name  [ip]"), refilled when devices come or go."""
+        mw = qa.mw
+        ch = mw.BaseTab.device_choices(sh)
+        if ch != self._choices:
+            cur = self.dev.currentData() or "All devices"
+            self.dev.blockSignals(True)
+            self.dev.clear()
+            for c in ch:
+                self.dev.addItem(T(c) if c == "All devices" else c, c)
+            self.dev.setCurrentIndex(max(0, self.dev.findData(cur)))
+            self.dev.blockSignals(False)
+            self._choices = ch
+        return mw.BaseTab.device_key_from_choice(sh, self.dev.currentData())
+
+    def val(self, c):
+        return c.currentData() or c.itemData(0)
+
+    def controls_of(self, prefix, pairs):
+        return [(f"{prefix}.{n}", w) for n, w in pairs] + [(f"{prefix}.list", self.list)]
+
+
+@register_tab
+class WebsitesView(NetView):
+    name, kind, list_name = "websites", "website", "Websites your devices looked up or connected to"
+    SORTS = ("Most contacted", "Most traffic", "Recently seen", "First seen")
+
+    def toolbar(self, fl):
+        self.q = self.search(fl, "Search: site name", "Search websites")
+        self.dev_combo(fl)
+        self.src = self.combo(fl, "Seen via:", ["Any source", "DNS", "TLS SNI", "QUIC first packet", "HTTP Host"], "Seen via")
+        self.ev = self.combo(fl, "Evidence:", ["Any evidence", "Connected", "Looked up only", "Possibly"], "Evidence")
+        self.enc = self.combo(fl, "Security:", ["Any", "Encrypted", "Not encrypted"], "Security")
+        self.cat = self.combo(fl, "Category:", ["Any category", "Advertising", "Analytics", "Tracking", "Social", "CDN",
+                                                "Content", "Uncategorised"], "Category")
+        self.sort = self.combo(fl, "Sort:", list(self.SORTS), "Sort websites")
+        self.local = self.later(fl, "Local services")
+
+    def _shim(self):
+        sh = types.SimpleNamespace(app=self.win, model=self.model, q_var=var(self.q.text),
+                                   src_var=var(lambda: self.val(self.src)), ev_var=var(lambda: self.val(self.ev)),
+                                   enc_var=var(lambda: self.val(self.enc)), cat_var=var(lambda: self.val(self.cat)),
+                                   sort_var=var(lambda: self.val(self.sort)))
+        sh._assoc = lambda w, k=None: qa.mw.WebsitesTab._assoc(sh, w, k)
+        return sh
+
+    def rows(self):
+        mw = qa.mw; tab = mw.WebsitesTab; sh = self._shim()
+        dk = self._dev_key(sh)
+        recs = [w for w in list(self.model.websites.values()) if tab._match(sh, w, dk)]
+        groups = {}
+        if self.win.config.get("websites.group_subdomains", True):
+            for w in recs:
+                groups.setdefault(w.registrable or w.domain, []).append(w)
+        else:
+            groups = {w.domain: [w] for w in recs}
+        s = self.val(self.sort)
+        out = []
+        for reg, ms in groups.items():
+            top = max(ms, key=lambda w: w.requests)
+            devs = set().union(*(w.devices for w in ms))
+            best = ""
+            for w in ms:
+                best = mw.better_assoc(tab._assoc(sh, w, dk), best)
+            cats = sorted({w.category for w in ms if w.category})
+            who = ", ".join(mw.translate_cell(self.win.short_device_name(k)) for k in sorted(devs)[:3]) or "—"
+            if len(devs) > 3:
+                who += f" +{len(devs) - 3}"
+            req, b = sum(w.requests for w in ms), sum(w.bytes for w in ms)
+            clear = any(w.cleartext for w in ms)
+            name = reg + (f"  ({len(ms)})" if len(ms) > 1 else "")
+            out.append(dict(key=top.domain, name=name, cls=" · ".join(T(x) for x in [mw.assoc_label(best)] + cats if x),
+                            ip=who, status=T("Not encrypted") if clear else "", active=not clear, up=0, down=b,
+                            req=req, first=min(w.first_seen for w in ms), last=max(w.last_seen for w in ms),
+                            v=b if s == "Most traffic" else req,
+                            big=mw._human_bytes(b) if s == "Most traffic" else self.times(req),
+                            pair=(mw._human_bytes(b) if b else "—", self.times(req)), ranked=s in self.SORTS[:2]))
+        out.sort(key={"Most traffic": lambda d: -d["down"], "Recently seen": lambda d: -d["last"],
+                      "First seen": lambda d: d["first"]}.get(s, lambda d: -d["req"]))
+        return out[:3000]
+
+    @staticmethod
+    def times(n):
+        return T("once") if n == 1 else T("%d times") % n
+
+    def words(self):
+        data = "Traffic" if self.val(self.sort) == "Most traffic" else "Contacted"
+        return {"Data moved": data, "Data": data, "Device": "Website", "Kind": "How we know",
+                "Address": "Contacted by", "Received": "Traffic", "Sent": "Contacted"}
+
+    def headline(self, rows):
+        n = len(rows); bad = sum(not d["active"] for d in rows)
+        title = T("1 website") if n == 1 else T("%d websites") % n
+        if bad:
+            return title, (T("1 is not encrypted") if bad == 1 else T("%d are not encrypted") % bad), True
+        return title, T("Secure sites show only their name, never the page."), False
+
+    def empty_text(self):
+        if self.q.text().strip():
+            return T("No websites match the search.")
+        if any(c.currentIndex() for c in (self.dev, self.src, self.ev, self.enc, self.cat)):
+            return T("No websites match these filters.")
+        return T("No websites yet. Names appear when a device looks one up or connects.")
+
+    def menu(self, m, k):
+        cb = QtWidgets.QApplication.clipboard()
+        m.addAction(T("Filter packets to this site"), lambda: self.win.goto("packets", f"site:{k}"))
+        m.addAction(T("Copy domain"), lambda: cb.setText(k))
+
+    def controls(self):
+        return self.controls_of("websites", [("search", self.q), ("device", self.dev), ("source", self.src),
+                                             ("evidence", self.ev), ("security", self.enc), ("category", self.cat),
+                                             ("sort", self.sort), ("local", self.local)])
+
+
+@register_tab
+class ConnectionsView(NetView):
+    name, kind, list_name = "connections", "flow", "Connections: one conversation each"
+    advanced = True
+    SORTS = ("Newest first", "Most traffic", "Longest")
+
+    def toolbar(self, fl):
+        self.q = self.search(fl, "Search: address, site, device…", "Search connections")
+        self.dev_combo(fl)
+        self.st = self.combo(fl, "Status:", ["All", "Open", "Finished", "Reset", "Not encrypted"], "Status")
+        self.sort = self.combo(fl, "Sort:", list(self.SORTS), "Sort connections")
+        self.group = self.later(fl, "Group by…")
+        self.tech = self.later(fl, "Technical columns")
+        self.mail = self.later(fl, "Mail")
+
+    def rows(self):
+        mw = qa.mw; tab = mw.ConnectionsTab
+        sh = types.SimpleNamespace(app=self.win, model=self.model, status_var=var(lambda: self.val(self.st)))
+        dk = self._dev_key(sh); q = self.q.text().strip().lower()
+        flows = [f for f in self.model.flows.all_flows() if tab._match(sh, f, dk, q)]
+        s = self.sort.currentIndex()
+        flows.sort(key=[lambda f: -f.last_seen, lambda f: -(f.bytes_in + f.bytes_out), lambda f: -f.duration][s])
+        out = []
+        for f in flows[:3000]:
+            v = tab.values(sh, f)
+            news = T("Reset") if f.rst else ""  # news only: a lookup to the router is plain text and normal
+            cls = str(v[2]) + (" · " + T("not encrypted") if f.encrypted == "no" and f.remote_public else "")
+            out.append(dict(key=f.fid, name=str(v[1]), cls=cls, ip=str(v[0]), status=news or str(v[6]),
+                            active=not news, up=f.bytes_out, down=f.bytes_in, open=not f.closed, dur=str(v[5]),
+                            ranked=s == 1))
+        return out
+
+    def tip(self, d):
+        return "%s\n%s\n%s · %s" % (d["name"], d["ip"], d["status"], d["dur"])
+
+    def words(self):
+        return {"Device": "Connected to", "Kind": "Purpose", "Address": "Device"}
+
+    def headline(self, rows):
+        n = len(rows); bad = sum(not d["active"] for d in rows); live = sum(d["open"] for d in rows)
+        title = T("1 connection") if n == 1 else T("%d connections") % n
+        size = qa.mw._human_bytes
+        detail = T("%d open right now") % live + " · " + T("%s received, %s sent") % (
+            size(sum(d["down"] for d in rows)), size(sum(d["up"] for d in rows)))
+        if bad:
+            detail += ", " + (T("1 was reset") if bad == 1 else T("%d were reset") % bad)
+        return title, detail, bool(bad)
+
+    def empty_text(self):
+        if self.q.text().strip():
+            return T("No connections match the search.")
+        if self.st.currentIndex() or self.dev.currentIndex():
+            return T("No connections match these filters.")
+        if self.win.beginner_mode and self.win.config.get("connections.hide_short_beginner", True):
+            return T("No connections in this view. Short ones are hidden in Beginner.")
+        return T("No connections yet.")
+
+    def menu(self, m, k):
+        f = self.model.flows.get(k)
+        if f is None:
+            return False
+        cb = QtWidgets.QApplication.clipboard()
+        m.addAction(T("Show its packets"), lambda: self.win.goto("packets", f"stream:{k}"))
+        m.addAction(T("Copy remote address"), lambda: cb.setText(f"{f.remote_ip}:{f.remote_port}"))
+        if f.domain:
+            m.addAction(T("Website") + " — " + f.domain, lambda: self.win.goto("websites", f.domain))
+        if f.remote_public:
+            m.addAction(T("Internet host") + " — " + f.remote_ip, lambda: self.win.goto("remote", f.remote_ip))
+
+    def controls(self):
+        return self.controls_of("connections", [("search", self.q), ("device", self.dev), ("status", self.st),
+                                                ("sort", self.sort), ("group", self.group), ("tech", self.tech),
+                                                ("mail", self.mail)])
+
+
+@register_tab
+class RemoteView(NetView):
+    name, kind, list_name = "remote", "remote", "Internet hosts your devices talked to"
+    advanced = True
+
+    def toolbar(self, fl):
+        self.geo = QtWidgets.QCheckBox(T("Online country lookup"))
+        self.geo.setChecked(bool(self.win.config.get("privacy.geoip_enabled", False)))
+        self.geo.setEnabled(False)  # it sends addresses out: changed only where its full warning is shown
+        self.geo.setToolTip(T(base.CLASSIC))
+        fl.addWidget(self.geo)
+        self.test = self.later(fl, "Test")
+        self.retry = self.later(fl, "Retry failed")
+        self.q = self.search(fl, "Search: IP, name, country, provider…", "Search Internet hosts")
+
+    def rows(self):
+        mw = qa.mw; tab = mw.RemoteTab
+        sh = types.SimpleNamespace(app=self.win, model=self.model, q_var=var(self.q.text))
+        recs = sorted((r for r in list(self.model.remote_hosts.values()) if tab._match(sh, r)),
+                      key=lambda r: -r.bytes_total)
+        out = []
+        for r in recs[:5000]:
+            v = tab.values(sh, r)
+            prov = " · ".join(x for x in (str(v[2]), str(v[1])) if x and x != "—")
+            out.append(dict(key=r.ip, name=str(v[3]), cls=prov, ip=r.ip, status="",
+                            active=True, up=r.bytes_out, down=r.bytes_in, who=str(v[6]), ranked=True))
+        return out
+
+    def tip(self, d):
+        return "%s\n%s\n%s\n%s" % (d["name"], d["ip"], d["cls"], T("Contacted by") + ": " + d["who"])
+
+    def words(self):
+        return {"Device": "Internet host", "Kind": "Provider", "Address": "IP address"}
+
+    def headline(self, rows):
+        n = len(rows)
+        return (T("1 Internet host") if n == 1 else T("%d Internet hosts") % n,
+                T("Public addresses your devices talked to. Never devices on your network."), False)
+
+    def empty_text(self):
+        if self.q.text().strip():
+            return T("No Internet hosts match the search.")
+        return T("No Internet hosts yet. They appear when a device talks to a public address.")
+
+    def menu(self, m, k):
+        r = self.model.remote_hosts.get(k)
+        if r is None:
+            return False
+        cb = QtWidgets.QApplication.clipboard()
+        m.addAction(T("Show its packets"), lambda: self.win.goto("packets", k))
+        m.addAction(T("Show its connections"), lambda: self.win.goto("connections", k))
+        m.addAction(T("Copy IP"), lambda: cb.setText(k))
+        if r.domain:
+            m.addAction(T("Website") + " — " + r.domain, lambda: self.win.goto("websites", r.domain))
+
+    def controls(self):
+        return self.controls_of("remote", [("geoip", self.geo), ("test", self.test), ("retry", self.retry),
+                                           ("search", self.q)])

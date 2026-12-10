@@ -973,7 +973,7 @@ class QtInspector(QtWidgets.QFrame):
             self.show(*self.current)
 
 
-APP_BORROWED = ("short_device_name_ip", "device_label", "upnp_mapping_text",
+APP_BORROWED = ("short_device_name", "short_device_name_ip", "device_label", "upnp_mapping_text",
                 "listening_rows", "fold_closed", "set_fold", "disp_addr",
                 "reconciliation_text")
 

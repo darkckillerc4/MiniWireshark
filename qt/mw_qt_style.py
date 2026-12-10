@@ -695,7 +695,13 @@ def paint_device_row(p, r, d, i, vmax, sel):
 
 
 def _tot(d):
-    return d["up"] + d["down"]
+    return d.get("v", d["up"] + d["down"])  # v: the view's own measure (Websites: times contacted)
+
+def _big(d):
+    return d.get("big") or size(_tot(d))
+
+def _pair(d):
+    return d.get("pair") or (size(d["down"]), size(d["up"]))
 
 def _share(d, vmax):
     """Bar length: square root, so a small device is a short bar, not an empty track."""
@@ -716,7 +722,7 @@ def _sleek_row(p, r, d, i, vmax, sel, t, dark, st):
         text(p, x + w * .45, y + h / 2 - 9, _exc(d), f, t["warn"])
     bx, bw = x + w * .62, w * .26
     box(p, (bx, y + h / 2 - 3, bw, 6), t["border"], radius=3); box(p, (bx, y + h / 2 - 3, max(6, bw * _share(d, vmax)), 6), t["s1"], radius=3)
-    text(p, x + w - 20, y + h / 2 - 9, size(_tot(d)), f, t["text"], "r")
+    text(p, x + w - 20, y + h / 2 - 9, _big(d), f, t["text"], "r")
 
 def _signal_row(p, r, d, i, vmax, sel, t, dark, st):
     _row_bg(p, r, t, i, sel, stripe=True)
@@ -727,15 +733,16 @@ def _signal_row(p, r, d, i, vmax, sel, t, dark, st):
     text(p, x + 48, y, fit(d["name"], fr, w * .34), fr, t["text"])
     text(p, x + w * .42, y, fit(_exc(d) or d["cls"], fv, w * .13), fv, t["warn"] if _exc(d) else t["muted"])
     text(p, x + w * .56, y, fit(d["ip"], fv, w * .14), fv, t["muted"])
-    text(p, x + w * .84, y, size(d["down"]), fv, t["text"], "r")
-    text(p, x + w, y, size(d["up"]), fv, t["text"], "r")
+    a, b = _pair(d)
+    text(p, x + w * .84, y, a, fv, t["text"], "r")
+    text(p, x + w, y, b, fv, t["text"], "r")
 
 def _atlas_row(p, r, d, i, vmax, sel, t, dark, st):
     _row_bg(p, r, t, i, sel)
     f = font(st, T14, families=["Sitka Text", "Georgia"]); fs = font(st, T12, families=["Segoe UI Variable Text", "Segoe UI"])
     fm = QFontMetricsF(f)
     x, y, w = r.x() + 16, r.y() + 8, r.width() - 32
-    v = size(_tot(d)); right = "%s     %s" % (d["ip"], v)
+    v = _big(d); right = "%s     %s" % (d["ip"], v)
     a = text(p, x, y, fit(d["name"], f, w * .45), f, t["text"])
     text(p, x + a + 8, y + 2, d["cls"].lower(), fs, t["muted"])
     a += 8 + QFontMetricsF(fs).horizontalAdvance(d["cls"].lower())
@@ -750,7 +757,7 @@ def _scope_row(p, r, d, i, vmax, sel, t, dark, st):
     text(p, x + w * .38, y, fit(d["ip"], f, w * .14), f, t["muted"])
     lx, lw = x + w * .55, w * .25  # level: dotted track, solid level
     hline(p, lx, lx + lw, y + 8, t["text"], 1, .25, [1, 3]); hline(p, lx, lx + max(3, lw * _share(d, vmax)), y + 8, t["s1"], 3)
-    text(p, x + w, y, size(_tot(d)), f, t["text"], "r")
+    text(p, x + w, y, _big(d), f, t["text"], "r")
     hline(p, r.x(), r.right(), r.bottom() - .5, t["text"], 1, .08, [1, 4])
 
 def _fiber_row(p, r, d, i, vmax, sel, t, dark, st):
@@ -764,7 +771,7 @@ def _fiber_row(p, r, d, i, vmax, sel, t, dark, st):
     text(p, x + w * .42, y + 19, fit(d["ip"], f, w * .14), f, t["text"])
     bx, bw = x + w * .6, w * .28
     box(p, (bx, y + h / 2 - 2, bw, 4), t["border"], radius=2); box(p, (bx, y + h / 2 - 2, max(4, bw * _share(d, vmax)), 4), t["s1"], radius=2)
-    text(p, x + w, y + 19, size(_tot(d)), f, t["text"], "r")
+    text(p, x + w, y + 19, _big(d), f, t["text"], "r")
 
 def _blueprint_row(p, r, d, i, vmax, sel, t, dark, st):
     ink = t["text"]; _row_bg(p, r, t, i, sel)
@@ -773,7 +780,7 @@ def _blueprint_row(p, r, d, i, vmax, sel, t, dark, st):
     cols = (0, .34, .56, .76, 1)
     hline(p, x, x + w, y + r.height() - .5, ink, .6)
     for c in cols: vline(p, x + w * c, y, y + r.height(), ink, .6)
-    for c, s, al in ((0, d["name"], "l"), (.34, d["cls"], "l"), (.56, d["ip"], "l"), (1, size(_tot(d)), "r")):
+    for c, s, al in ((0, d["name"], "l"), (.34, d["cls"], "l"), (.56, d["ip"], "l"), (1, _big(d), "r")):
         xx = x + w * c + (10 if al == "l" else -10)
         text(p, xx, y + 6, fit(s, f, w * .2 if c else w * .32), f, ink, al)
 
@@ -785,7 +792,7 @@ def _studio_row(p, r, d, i, vmax, sel, t, dark, st):
     segs = 60; sx = x + 220; sw = w - 220 - 110; lit = max(1, round(segs * _share(d, vmax))) if _tot(d) else 0
     for s in range(segs):
         box(p, (sx + s * sw / segs, y + 6, sw / segs - 3, 8), t["text"] if s < lit else t["raised"], radius=1)
-    text(p, x + w, y, size(_tot(d)), f, t["muted"], "r")
+    text(p, x + w, y, _big(d), f, t["muted"], "r")
 
 def _swiss_row(p, r, d, i, vmax, sel, t, dark, st):
     ink = t["text"]; _row_bg(p, r, t, i, sel)
@@ -796,16 +803,16 @@ def _swiss_row(p, r, d, i, vmax, sel, t, dark, st):
     text(p, x, y + 34, fit("%s, %s" % (d["cls"], d["ip"]), f, w * .5), f, t["muted"])
     if _exc(d):
         text(p, x + w * .6, y + 12, _exc(d), f, ink)
-    text(p, x + w, y + 12, size(_tot(d)), f, ink, "r")
+    text(p, x + w, y + 12, _big(d), f, ink, "r")
 
 def _root_row(p, r, d, i, vmax, sel, t, dark, st):
     _row_bg(p, r, t, i, sel)
     f = font(st, 13); fm = QFontMetricsF(f); ch = fm.horizontalAdvance("M")
     x, y, w = r.x() + 12, r.y() + 2, r.width() - 24
-    text(p, x, y, fit(d["name"], f, w * .5), f, t["text"]); text(p, x + w, y, d["ip"], f, t["muted"], "r")
+    text(p, x, y, fit(d["name"], f, w * .5), f, t["text"]); text(p, x + w, y, fit(d["ip"], f, w * .45), f, t["muted"], "r")
     nb = 30; n = max(1, int(round(_share(d, vmax) * nb))) if _tot(d) else 0
     text(p, x, y + 19, "[", f, t["muted"]); text(p, x + ch, y + 19, "|" * n, f, t["s1"]); text(p, x + ch * (1 + nb), y + 19, "]", f, t["muted"])
-    text(p, x + ch * (3 + nb), y + 19, size(_tot(d)), f, t["text"])
+    text(p, x + ch * (3 + nb), y + 19, _big(d), f, t["text"])
     if _exc(d):
         text(p, x + w, y + 19, _exc(d).lower(), f, t["muted"], "r")
 
@@ -814,9 +821,9 @@ def _phosphor_row(p, r, d, i, vmax, sel, t, dark, st):
     f = font(st, T14); x, y, w = r.x() + 16, r.y() + 7, r.width() - 32
     col = t["text"] if d["active"] else t["muted"]
     text(p, x, y, fit(d["name"], f, w * .4), f, col)
-    text(p, x + w * .45, y, d["ip"], f, col)
+    text(p, x + w * .45, y, fit(d["ip"], f, w * .19), f, col)
     text(p, x + w * .66, y, fit((_exc(d) or d["cls"]).upper(), f, w * .2), f, col)
-    text(p, x + w, y, size(_tot(d)).upper(), f, col, "r")
+    text(p, x + w, y, _big(d).upper(), f, col, "r")
 
 
 ROWS = dict(Sleek=_sleek_row, Signal=_signal_row, Atlas=_atlas_row, Scope=_scope_row, Fiber=_fiber_row,
@@ -828,7 +835,7 @@ COLS = dict(Signal=((.42, "Kind", "l"), (.56, "Address", "l"), (.84, "Received",
             Root=())  # Root's sizes sit after each bar, already labelled by the bar
 
 
-def paint_list_cols(p, w, h):
+def paint_list_cols(p, w, h, words=None):
     """A muted column line above the rows, so every number says what it is."""
     k = STATE["style"] or "Sleek"; t = tokens(); f = font(k, T12)
     p.save(); p.setRenderHint(QPainter.TextAntialiasing)
@@ -836,7 +843,8 @@ def paint_list_cols(p, w, h):
         p.fillRect(QRectF(0, 0, w, h), C(t["bg"])); w = min(w, ROW_MAX)
         x0, ww = (16, w - 32) if k == "Signal" else (8 + 10, w - 16 - 20) if k == "Blueprint" else (16, w - 32)
         for c, lab, al in COLS.get(k, ((1, "Data moved", "r"),)):
-            text(p, x0 + ww * c - (8 if k == "Blueprint" and al == "r" else 0), 4, lab, f, t["muted"], al)
+            lab = (words or {}).get(lab, lab)
+            text(p, x0 + ww * c - (8 if k == "Blueprint" and al == "r" else 0), 4, T_(lab), f, t["muted"], al)
     finally:
         p.restore()
 
@@ -1004,6 +1012,11 @@ DRAW = dict(Sleek=sleek, Signal=signal, Atlas=atlas, Scope=scope, Fiber=fiber, B
 
 APP = CORE = None
 STATE = {"style": "", "dark": False, "pal": ""}
+
+
+def T_(s):
+    """Interface words in the user's language (the core's catalog)."""
+    return CORE.translate_text(s) if CORE is not None else s
 
 
 def bind(app_module, core):
