@@ -106,6 +106,8 @@ def classic_qt_tokens(t, palette=None, name=""):
     # links as text need 4.5:1 (accent is 3.8:1 light, 2.9:1 dark)
     k["link_fg"] = t["accent"] if hc else ("#8ab4f8" if dark else "#1f66c7")
     k["dark"], k["hc"] = dark, hc
+    if dark and not hc:     # Tk's link navy maps to a grey in Dark: keep
+        k["status_link"] = k["link_fg"]     # the status links link-blue
     k.setdefault("field_border", "#727a8c" if dark else "#858b97")
     if hc:
         k["field_border"] = t["text_fg"]
@@ -236,6 +238,11 @@ def classic_shell_qss(k, assets=None):
     QFrame#header QLineEdit QToolButton,
     QFrame#header QLineEdit QToolButton:hover {{ background:transparent;
         border:0; padding:0; min-height:0; }}
+    /* buttons: the focus ring (FocusOverlay, keyboard only) shows focus;
+       the border stays as it is, so the focus a view gets when it opens
+       never makes a button look selected */
+    QPushButton:focus, QToolButton:focus {{
+        border-color:{k['field_border']}; }}
     QPushButton:focus, QToolButton:focus, QLineEdit:focus,
     QComboBox:focus, QCheckBox:focus {{ border-width:1px; }}
     QPushButton#primary {{ background:{k['primary']}; color:#ffffff;
