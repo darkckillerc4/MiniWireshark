@@ -42,6 +42,8 @@ from mw_qt_app import QtTab, register_tab, T, gate
 class DevicesView(QtTab):
     name = "devices"          # a name from the core's TAB_ORDER
     advanced = False          # True: hidden in Beginner view
+    page_head = True          # False: the view draws its own headline, so
+                              # the shell's page head (name, folio) hides
 
     def build(self): ...      # make widgets; self.win, self.ctl, self.model
     def refresh(self): ...    # each 700 ms tick while shown (gate held)
@@ -77,8 +79,10 @@ class DevicesView(QtTab):
 
 `mw` (window), `header`, `headerTitle`, `headerSubtitle`, `headerMark`,
 `search`, `keyHint`, `segmented`/`segment`, `headerButton`, `stateLine`
-(property `mode` = idle/live/demo/offline), `stateLead`, `stateText`,
-`stateButton`, `captureBar`, `primary` (Start), `stop`, `nav` (properties
+(the state pill at the start of the control row; property `mode` =
+idle/live/demo/offline; its explanation is its tooltip), `stateLead`,
+`stateText` (hidden), `stateButton`, `captureBar` (one row: the state pill,
+the capture controls, Export and Session), `primary` (Start), `stop`, `nav` (properties
 `navKind` = top/line/tmux/side, `navMark`, `navRows` = 1/2), `navCaption`,
 `navItem`, `navGroup`, `navArrow`, `body`, `views`, `view_<name>`,
 `toolbar`, `inspector`, `inspectorCap`, `inspectorTitle`, `inspectorText`,
