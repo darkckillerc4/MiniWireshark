@@ -32,6 +32,22 @@ class Head(QtWidgets.QWidget):
             p.end()
 
 
+class Cols(QtWidgets.QWidget):
+    def __init__(self):
+        super().__init__()
+        self.setFixedHeight(22)
+
+    def paintEvent(self, _ev):
+        eng = load_style_engine()
+        if eng is None:
+            return
+        p = QtGui.QPainter(self)
+        try:
+            eng.paint_list_cols(p, self.width(), self.height())
+        finally:
+            p.end()
+
+
 class RowDelegate(QtWidgets.QStyledItemDelegate):
     def sizeHint(self, _opt, _idx):
         eng = load_style_engine()
@@ -88,6 +104,8 @@ class DevicesView(QtTab):
         self.count = QtWidgets.QLabel(""); self.count.setObjectName("muted")
         fl.addWidget(self.count)
         lay.addWidget(bar)
+        self.cols = Cols()
+        lay.addWidget(self.cols)
         self.items = QtGui.QStandardItemModel(self)
         self.list = QtWidgets.QListView()
         self.list.setObjectName("devicesList")
@@ -127,6 +145,8 @@ class DevicesView(QtTab):
                             last=str(v[10]), up=dev.bytes_up, down=dev.bytes_down, seen=dev.last_seen or 0,
                             active=dev.state == mw.STATE_ACTIVE))
         s = self.sort.currentIndex()
+        for d in out:
+            d["ranked"] = s == 0  # a rank number only means something when sorted by data
         out.sort(key=[lambda d: -(d["up"] + d["down"]), lambda d: d["name"].lower(), lambda d: -d["seen"]][s])
         return out
 
@@ -157,7 +177,7 @@ class DevicesView(QtTab):
             if d["key"] in keep:
                 self.list.selectionModel().select(self.items.index(i, 0), QtCore.QItemSelectionModel.Select)
         has = bool(rows)
-        self.list.setVisible(has); self.empty.setVisible(not has)
+        self.list.setVisible(has); self.cols.setVisible(has); self.empty.setVisible(not has)
         if not has:
             self.empty.setText(T("No devices match the filter.") if self.q.text().strip() else
                                T("No devices yet. They appear as soon as they send something on your network."))
@@ -199,7 +219,7 @@ class DevicesView(QtTab):
     def on_style(self):
         self._sig = None
         self.list.doItemsLayout()
-        self.head.update()
+        self.head.update(); self.cols.update()
         self.rebuild()
 
     def set_arg(self, arg):
