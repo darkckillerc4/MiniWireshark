@@ -82,7 +82,28 @@ def tree(columns):
     hdr.setStretchLastSection(False)
     hdr.setDefaultAlignment(Qt.AlignLeft | Qt.AlignVCenter)
     t.setSelectionMode(QtWidgets.QAbstractItemView.SingleSelection)
+    t.installEventFilter(QUIET)
     return t
+
+
+class QuietFocus(QtCore.QObject):
+    """A list given the focus by the window (a view opening), not by the
+    user, shows no current row: the outline appears with the user's first
+    key or click."""
+
+    def eventFilter(self, obj, ev):
+        if ev.type() == QtCore.QEvent.FocusIn and ev.reason() not in (
+                Qt.TabFocusReason, Qt.BacktabFocusReason,
+                Qt.ShortcutFocusReason, Qt.MouseFocusReason):
+            sm = obj.selectionModel()
+            if sm is not None and not sm.hasSelection():
+                QtCore.QTimer.singleShot(0, lambda o=obj: o.selectionModel(
+                ).clearCurrentIndex() if not o.selectionModel(
+                ).hasSelection() else None)
+        return False
+
+
+QUIET = QuietFocus()
 
 
 def dot_icon(color, size=10):
@@ -209,10 +230,12 @@ class FeedView(QtTab):
         self.hint = empty_line()
         lay.addWidget(self.hint)
         self.tree = tree([("Kind", 120, False), ("Who", 230, False),
-                          ("What they did", 600, True), ("When", 90, False)])
+                          ("What they did", 600, False), ("When", 90, False)])
+        self.tree.header().setStretchLastSection(True)
         self.tree.setObjectName("feedList")
         self.tree.viewport().installEventFilter(self)
         self.tree.itemActivated.connect(self._activated)
+        self.tree.itemClicked.connect(self._clicked)
         lay.addWidget(self.tree, 1)
         self.timer = QtCore.QTimer(self, singleShot=True)
         self.timer.timeout.connect(self._flush_tick)
@@ -227,9 +250,18 @@ class FeedView(QtTab):
                 ("feed.now", self.now_btn), ("feed.filter", self.q),
                 ("feed.list", self.tree)]
 
+    WHAT_MAX = 720          # "When" stays near the event it times
+
+    def _fit_columns(self):
+        free = self.tree.viewport().width() - sum(
+            self.tree.columnWidth(i) for i in (0, 1)) - 90
+        self.tree.setColumnWidth(2, max(240, min(self.WHAT_MAX, free)))
+
     def eventFilter(self, obj, ev):
         if obj is self.tree.viewport():
-            if ev.type() == QtCore.QEvent.Enter:
+            if ev.type() == QtCore.QEvent.Resize:
+                self._fit_columns()
+            elif ev.type() == QtCore.QEvent.Enter:
                 self.hover = True
                 self.update_pause_label()
             elif ev.type() == QtCore.QEvent.Leave:
@@ -248,26 +280,53 @@ class FeedView(QtTab):
         return not q or q in f"{row[1]} {row[2]}".lower() or \
             q in self.shown(row[2]).lower()
 
+    @staticmethod
+    def digest_line(row):
+        return str(row[1]) == "…"
+
     def _item(self, row):
         tag, who, did, when = row
-        it = QtWidgets.QTreeWidgetItem([
-            T(TAG_WORD.get(tag, "Other")), T(strip_symbol(who)),
-            strip_symbol(self.shown(did)), str(when)])
-        col = kind_colour(self.win, tag)
-        it.setIcon(0, dot_icon(col))
-        if str(who) == "…":                  # a digest line
-            f = it.font(2)
+        if self.digest_line(row):
+            # a digest line is not an event: one muted line across the
+            # row (no dot, no kind); a click shows every line
+            it = QtWidgets.QTreeWidgetItem(
+                [strip_symbol(self.shown(did)), "", "", ""])
+            f = it.font(0)
             f.setItalic(True)
-            it.setFont(2, f)
-            it.setForeground(2, QtGui.QBrush(QtGui.QColor(
+            it.setFont(0, f)
+            it.setForeground(0, QtGui.QBrush(QtGui.QColor(
                 self.win.tok("muted_fg"))))
+        else:
+            it = QtWidgets.QTreeWidgetItem([
+                T(TAG_WORD.get(tag, "Other")), T(strip_symbol(who)),
+                strip_symbol(self.shown(did)), str(when)])
+            it.setIcon(0, dot_icon(kind_colour(self.win, tag)))
         it.setData(0, Qt.UserRole, row)
         return it
 
+    def _span(self, items):
+        for it in items:
+            if self.digest_line(it.data(0, Qt.UserRole)):
+                it.setFirstColumnSpanned(True)
+
+    def _clicked(self, item, _col):
+        row = item.data(0, Qt.UserRole)
+        if row and self.digest_line(row):
+            self.full_speed()
+
+    def full_speed(self):
+        m = mw()
+        full = [k for k, v in m.FEED_SPEEDS.items() if not v["digest"]]
+        i = self.speed_box.findData(full[0]) if full else -1
+        if i >= 0:
+            self.speed_box.setCurrentIndex(i)
+
     def refilter(self):
         self.tree.clear()
-        self.tree.addTopLevelItems([self._item(r) for r in
-                                    reversed(self.rows) if self._match(r)])
+        items = [self._item(r) for r in reversed(self.rows)
+                 if self._match(r)]
+        self.tree.addTopLevelItems(items)
+        self._span(items)
         self.refresh()
 
     def on_events(self, kind, events):
@@ -326,6 +385,7 @@ class FeedView(QtTab):
                     items.append(self._item(row))
             for it in items:
                 self.tree.insertTopLevelItem(0, it)
+            self._span(items)
             while self.tree.topLevelItemCount() > self.ROWS_KEEP:
                 self.tree.takeTopLevelItem(self.tree.topLevelItemCount() - 1)
             self.refresh()
@@ -356,7 +416,9 @@ class FeedView(QtTab):
 
     def _activated(self, item, _col):
         row = item.data(0, Qt.UserRole)
-        if row:
+        if row and self.digest_line(row):
+            self.full_speed()
+        elif row:
             self.q.setText(str(row[1]))
 
     def reset(self):
@@ -387,11 +449,17 @@ class TimelineView(QtTab):
     def build(self):
         lay = QtWidgets.QVBoxLayout(self)
         lay.setContentsMargins(4, 4, 4, 4)
-        lay.addWidget(self.intro(
+        head = QtWidgets.QHBoxLayout()       # the purpose and the count:
+        head.setSpacing(16)                  # one line
+        head.addWidget(self.intro(
             "\U0001F553  Timeline — devices joining and leaving, address "
             "and name changes, first visits to websites, DNS changes, "
             "capture events and alerts, in order. Double-click a row to "
-            "jump to it."))
+            "jump to it."), 1)
+        self.status = empty_line()
+        self.status.setWordWrap(False)
+        head.addWidget(self.status, 0, Qt.AlignRight | Qt.AlignTop)
+        lay.addLayout(head)
         bar = toolbar(lay)
         self.q = QtWidgets.QLineEdit()
         self.q.setClearButtonEnabled(True)
@@ -417,8 +485,6 @@ class TimelineView(QtTab):
         self.q.textChanged.connect(lambda _t: self._soon.start())
         self.strip = Strip(self)
         lay.addWidget(self.strip)
-        self.status = empty_line()
-        lay.addWidget(self.status)
         self.tree = tree([("Level", 110, False), ("Time", 90, False),
                           ("Type", 140, False), ("What happened", 600, True)])
         self.tree.setObjectName("timelineList")
@@ -593,11 +659,11 @@ class TimelineView(QtTab):
 
 
 class Strip(QtWidgets.QWidget):
-    """Events over the session: up to 60 bars on a time axis (start and
-    end times under it, the busiest bar's count above it), each bar
-    stacked by level. With less than two minutes of events it is one
-    plain sentence instead of a lone bar. Hover: that bar's time and
-    count."""
+    """Events over the session: 60 bars on a time axis from the first
+    event (two minutes at least) to now, start and end times under it,
+    the busiest bar's count above it, each bar stacked by level. Shown
+    once three bars have events (one or two bars say nothing a list
+    does not). Hover: that bar's time and count."""
 
     BINS = 60
 
@@ -605,17 +671,18 @@ class Strip(QtWidgets.QWidget):
         super().__init__()
         self.view = view
         self.setObjectName("timelineStrip")
-        self.setFixedHeight(64)
+        self.setFixedHeight(80)              # the bars: 48 px
         self.setFocusPolicy(Qt.TabFocus)
         self.setMouseTracking(True)
         self._bins = []
         self._span = (0, 0, 1)
 
+    MIN_BARS = 3
+
     def sync(self):
-        """Shown once there is an event; no empty band before that."""
-        with gate():
-            has = bool(self.view.model.timeline)
-        self.setVisible(has)
+        """Shown once three bars have events; no thin band before that."""
+        bins, _span = self.compute()
+        self.setVisible(sum(1 for b in bins if any(b)) >= self.MIN_BARS)
         self.update()
 
     def compute(self):
@@ -624,11 +691,8 @@ class Strip(QtWidgets.QWidget):
             now = self.view.model.now()
         if not tl:
             return [], (now, now, 1)
-        t0 = tl[0]["when"]
-        span = now - t0
-        # the axis covers at least 10 minutes, so a young session's bars
-        # stay thin at the right and the axis means the same as it grows
-        t0 = min(t0, now - 600)
+        # from the first event, two minutes at least
+        t0 = min(tl[0]["when"], now - 120)
         width = (now - t0) / self.BINS
         n = self.BINS
         bins = [[0, 0, 0] for _ in range(n)]
@@ -1022,19 +1086,12 @@ class PacketsView(QtTab):
 # ---------------------------------------------------------------------------
 #  Security
 # ---------------------------------------------------------------------------
-def later_note():
-    """The inline reason beside greyed buttons (not only a tooltip)."""
-    lbl = QtWidgets.QLabel(T("Greyed buttons open in the classic window "
-                             "for now."))
-    lbl.setObjectName("muted")
-    return lbl
-
-
-def later_button(text):
-    """A control whose dialog is still in the classic window: shown,
-    disabled, and it says why (design §7: a reason, never a mystery)."""
+def later_button(win, text):
+    """A control whose dialog is still in the classic window: it can be
+    pressed and opens that window (a greyed button reads as broken); its
+    tooltip says so (design §7: a reason, never a mystery)."""
     b = QtWidgets.QPushButton(T(text))
-    b.setEnabled(False)
+    b.clicked.connect(win.open_classic)
     b.setToolTip(T("In the classic window for now (Settings → Appearance "
                    "→ Window engine: Tk)."))
     return b
@@ -1053,15 +1110,14 @@ class SecurityView(QtTab):
                             "Unusual is not the same as dangerous.", True))
         bar = toolbar(lay)
         self.upnp_btn = later_button(
-            "Check my router's port forwarding (UPnP)…")
-        self.ledger_btn = later_button("What MiniWireshark sent…")
-        self.posture_btn = later_button("Privacy posture…")
+            self.win, "Check my router's port forwarding (UPnP)…")
+        self.ledger_btn = later_button(self.win, "What MiniWireshark sent…")
+        self.posture_btn = later_button(self.win, "Privacy posture…")
         self.fold_btn = QtWidgets.QPushButton()
         self.fold_btn.clicked.connect(self.toggle_fold)
         bar.addWidget(self.fold_btn)
         for b in (self.upnp_btn, self.ledger_btn, self.posture_btn):
             bar.addWidget(b)
-        bar.addWidget(later_note())
         self.text = QtWidgets.QTextBrowser()
         self.text.setObjectName("securityText")
         self.text.setLineWrapMode(QtWidgets.QTextEdit.WidgetWidth)
@@ -1218,12 +1274,11 @@ class SourcesView(QtTab):
                             "can't hear. Read-only — nothing is ever "
                             "changed on them.", True))
         bar = toolbar(lay)
-        self.buttons = [later_button(t) for t in (
+        self.buttons = [later_button(self.win, t) for t in (
             "Add Pi-hole…", "Add AdGuard Home…", "Edit…", "Ask now",
             "Pause / resume", "Remove")]
         for b in self.buttons:
             bar.addWidget(b)
-        bar.addWidget(later_note())
         self.tree = tree([("Source", 260, True), ("Gives", 230, False),
                           ("Evidence", 100, False), ("Status", 150, False),
                           ("Last update", 100, False),

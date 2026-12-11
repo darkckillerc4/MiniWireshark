@@ -1296,6 +1296,9 @@ class Window(QtWidgets.QMainWindow):
             QtGui.QIcon(), QtWidgets.QLineEdit.LeadingPosition)
         self.search_key = QtWidgets.QLabel()
         self.search_key.setObjectName("keyHint")
+        self.search_lbl = QtWidgets.QLabel(T("Search"))   # Legacy: Tk's
+        self.search_lbl.setBuddy(self.search)
+        lay.addWidget(self.search_lbl)
         lay.addWidget(self.search)
         lay.addWidget(self.search_key)
         self.view_group = QtWidgets.QButtonGroup(self)
@@ -1757,7 +1760,16 @@ class Window(QtWidgets.QMainWindow):
         self.hdr_subtitle.setVisible(self.width() >= 1100 and not one)
         self.hdr_title.setVisible(self._chrome_level < 2)
         sk = self.shortcut_text("settings") or "Ctrl+,"
-        help_t = split_emoji(T(str(mw.tr("btn_help"))))[1]
+        legacy = not self.style_name()      # Tk's own words there
+        help_t = T(str(mw.tr("btn_help")))
+        if not legacy:
+            help_t = split_emoji(help_t)[1]
+        self.btn_explain.setText("?" if legacy else T("Explain"))
+        self.btn_explain.setAccessibleName(T("Explain inline on / off"))
+        self.search_lbl.setVisible(legacy)
+        if getattr(self, "nav", None) is not None:
+            self.nav.back.setText("◂" if legacy else "◀")
+            self.nav.fwd.setText("▸" if legacy else "▶")
         set_t = split_emoji(T(mw.tr("btn_settings")))[1]
         k = getattr(self, "shell_k", None)
         icons = self._chrome_level >= 3 and k is not None and \
@@ -2314,6 +2326,9 @@ def base_qss(t, look):
     radius = "0px" if look in ("Root", "Phosphor", "Blueprint", "Swiss",
                                "Studio", "Signal / Voltage") else "5px"
     mark = nav_form(look)[1] if look else ""
+    legacy_arrows = "" if look else (   # Tk's ◂ ▸: plain in every state
+        "QToolButton#navArrow, QToolButton#navArrow:disabled, "
+        "QToolButton#navArrow:hover { background:transparent; border:0; }")
     sel_css = NAV_MARK_QSS.get(mark, NAV_MARK_QSS[""]).format(**k)
     folio_css, name_css = PAGE_HEAD_QSS.get(look, PAGE_HEAD_QSS[""])
     folio_css, name_css = folio_css.format(**k), name_css.format(**k)
@@ -2395,6 +2410,7 @@ def base_qss(t, look):
     QToolButton#navGroup:checked {{ color:{k['fg']}; border-bottom:2px solid
         {k['accent']}; }}
     QToolButton#navArrow {{ padding:2px 7px; }}
+    {legacy_arrows}
     QFrame#navSep {{ background:{k['border']}; }}
     QFrame#pageHead {{ background:transparent; }}
     QLabel#pageFolio {{ {folio_css} }}
