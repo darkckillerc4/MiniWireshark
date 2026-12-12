@@ -1592,51 +1592,87 @@ def need_root(w):
 
 
 # ---------------------------------------------------------------- Phosphor: one beam, one rotating readout
+def _blocks(frac, n, full="█", empty="░"):
+    k = max(0, min(n, int(round(frac * n))))
+    return full * k + empty * (n - k)
+
+
 def phosphor(p, D, t, dark, st, w, h):
     m = _gm(w); narrow = w < 1100; ink, dim = t["text"], t["muted"]
-    f = font(st, T14); fb = font(st, T14)
+    f = font(st, T14); fm = font(st, T14, role="mono"); fs = font(st, FLOOR)
     elt, now = _clock()
     head = "> " + D.status().upper() + ("_" if (int(now * 2) % 2 == 0 or reduced_motion()) else " ")
-    text(p, m, m, fit(head, font(st, 24 if not narrow else 18), w - 2 * m), font(st, 24 if not narrow else 18), ink, raw=True)
-    yy = m + 38
-    for ln in wrap(D.detail(), f, w - 2 * m, 2):
-        text(p, m, yy, ln, f, dim, raw=True); yy += 20
-    sx, sy = m + 56, yy + 36; sw = w - 2 * m - 56
-    sh = max(200, min(h - sy - 56 - 240, 340)) if not narrow else 150
+    hf = font(st, 24 if not narrow else 18)
+    text(p, m, m - 4, fit(head, hf, w - 2 * m), hf, ink, raw=True)
+    yy = m + 34
+    for ln in wrap(D.detail(), f, w - 2 * m, 1):
+        text(p, m, yy, ln, f, dim, raw=True)
+    gy = yy + 38; gap = 16; foot = 56
+    avail = h - gy - foot
+    if narrow:
+        sc = (m, gy, w - 2 * m, 190); ro = (m, gy + 190 + gap, w - 2 * m, 150)
+        dv = (m, gy + 340 + 2 * gap, w - 2 * m, 230); sp = (m, gy + 570 + 3 * gap, w - 2 * m, 190)
+    else:
+        hb = int(max(210, min(300, avail * .38))); ha = max(240, avail - hb - gap)
+        lw = int((w - 2 * m - gap) * .64)
+        sc = (m, gy, lw, ha); ro = (m + lw + gap, gy, w - 2 * m - lw - gap, ha)
+        dv = (m, gy + ha + gap, lw, hb); sp = (m + lw + gap, gy + ha + gap, w - 2 * m - lw - gap, hb)
+    for r_, ttl in ((sc, "scope"), (ro, "readout"), (dv, "devices"), (sp, "protocols")):
+        paint_card(p, r_, st, t, ttl, dark=dark)
+    # ---- scope: the beam, one scale, a persistence glow under the trace (static, never flickering)
+    sx, sy, sw, sh = sc[0] + 84, sc[1] + 34, sc[2] - 84 - 16, sc[3] - 34 - 58
     box(p, (sx, sy, sw, sh), t["screen"], t["border"], 1)
-    for k in range(1, 10): vline(p, sx + sw * k / 10, sy, sy + sh, t["muted"], 1, .5, [1, 5])
-    for k in range(1, 4): hline(p, sx, sx + sw, sy + sh * k / 4, t["muted"], 1, .5, [1, 5])
-    for k, v in ((0, 1.0), (1, .5), (2, 0.0)):
-        text(p, sx - 8, sy + sh * (.0 if k == 0 else .5 if k == 1 else 1.0) - (0 if k == 0 else 8 if k == 1 else 14), fmt_axis(D.top * v) if v else "0", font(st, FLOOR), t["muted"], "r", raw=True)
+    for k in range(1, 10): vline(p, sx + sw * k / 10, sy, sy + sh, dim, 1, .5, [1, 5])
+    for k in range(1, 4): hline(p, sx, sx + sw, sy + sh * k / 4, dim, 1, .5, [1, 5])
+    for v, yv in ((1.0, sy), (.5, sy + sh / 2 - 8), (0.0, sy + sh - 14)):
+        text(p, sx - 8, yv, fmt_axis(D.top * v) if v else "0", fs, dim, "r", raw=True)
     pts = [(D.X(sx, sw, i), sy + sh - min(v, D.top) / D.top * sh) for i, v in enumerate(D.dn_mean)]
     tr = trace(pts, D, D.sw(sw), linear=True, step=True)
-    p.strokePath(tr, pen(t["s1"], 6, a=.18)); p.strokePath(tr, pen(t["s1"], 2))
+    p.strokePath(tr, pen(t["s1"], 9, a=.10)); p.strokePath(tr, pen(t["s1"], 5, a=.20)); p.strokePath(tr, pen(t["s1"], 2))
     ups = [(D.X(sx, sw, i), sy + sh - min(v, D.top) / D.top * sh) for i, v in enumerate(D.up_mean)]
     p.strokePath(trace(ups, D, D.sw(sw), linear=True, step=True), pen(t["s2"], 1.5, DASH))
     for k, lab in ((0, "%s ago" % fmt_duration(D.axis_s)), (1, "%s ago" % fmt_duration(D.axis_s / 2)), (2, "now")):
-        text(p, sx + sw * k / 2, sy + sh + 6, lab, font(st, FLOOR), dim, "l" if k == 0 else "c" if k == 1 else "r", raw=True)
-    text(p, sx, sy - 24, T_("SOLID = RECEIVED · DASHED = SENT"), font(st, FLOOR), dim, raw=True)
-    text(p, sx + sw, sy - 24, T_("FULL SCALE") + " " + fmt_rate(D.top), font(st, FLOOR), dim, "r", raw=True)
-    # the rotating readout: one metric at a time, 5 s each, never moving text
-    ry = sy + sh + 44
-    mets = (("RECEIVING", fmt_rate(D.now_down)), ("SENDING", fmt_rate(D.now_up)), ("BUSIEST SECOND", fmt_rate(D.max)), ("PACKETS / S", str(D.now_pk)))
+        text(p, sx + sw * k / 2, sy + sh + 4, lab, fs, dim, "l" if k == 0 else "c" if k == 1 else "r", raw=True)
+    text(p, sc[0] + 16, sc[1] + sc[3] - 26, T_("SOLID = RECEIVED · DASHED = SENT"), fs, dim, raw=True)
+    text(p, sc[0] + sc[2] - 16, sc[1] + sc[3] - 26, T_("FULL SCALE") + " " + fmt_rate(D.top), fs, dim, "r", raw=True)
+    # ---- readout: all four meters at once; a > marks the one that is being read out (moves every 5 s)
+    mets = ((T_("RECEIVING"), D.now_down, fmt_rate(D.now_down), max(D.top, 1)), (T_("SENDING"), D.now_up, fmt_rate(D.now_up), max(D.up_peak, 1)),
+            (T_("BUSIEST SECOND"), D.max, fmt_rate(D.max), max(D.max, 1)), (T_("PACKETS / S"), D.now_pk, str(D.now_pk), max(max(D.pk_mean + [1]), 1)))
     idx = 0 if reduced_motion() else int(now / 5) % 4
-    lab, val = mets[idx]
-    text(p, m, ry, T_(lab), f, dim, raw=True)
-    text(p, m, ry + 22, val, font(st, 40 if not narrow else 24), t["s1"], raw=True)
-    for k in range(4):
-        text(p, m + k * 18, ry + (80 if not narrow else 60), "●" if k == idx else "○", f, ink if k == idx else dim, raw=True)
+    cw_ = int((ro[2] - 28) / (QFontMetricsF(fm).horizontalAdvance("M")))
+    rh = (ro[3] - 28) / (4 if not narrow else 4)
+    for i, (lab, v, val, mx) in enumerate(mets):
+        y = ro[1] + 24 + i * rh
+        text(p, ro[0] + 14, y, ("> " if i == idx else "  ") + lab, fm, ink if i == idx else dim, raw=True)
+        text(p, ro[0] + 14, y + 20, val, font(st, 24), t["s1"] if i != 1 else t["s2"], raw=True)
+        text(p, ro[0] + ro[2] - 14, y + 28, _blocks(v / mx, max(8, min(18, cw_ // 2))), fm, t["s1"] if i != 1 else t["s2"], "r", raw=True)
     _live(p, 250)
-    dx = m + (int((w - 2 * m) * .46) if not narrow else 0); dy = ry if not narrow else ry + 84
-    dwid = w - m - dx
-    n = max(3, min(7, int((h - dy - 56) // 28))) if not narrow else 3
-    for i, d in enumerate(D.busy()[:n]):
-        text(p, dx, dy + i * 28, fit(d["name"], f, dwid - 100), f, ink if i == 0 else dim, raw=True)
-        text(p, dx + dwid, dy + i * 28, fmt_size(d["up"] + d["down"]), num_font(st, T14), ink if i == 0 else dim, "r", raw=True)
+    # ---- devices: name, size, a block bar
+    vmax = max([d["up"] + d["down"] for d in D.busy()] + [1]); chw = QFontMetricsF(fm).horizontalAdvance("M")
+    nrows = int((dv[3] - 40) // 24); bw = max(6, min(24, int((dv[2] - 28) / chw) // 3))
+    for i, d in enumerate(D.busy()[:nrows]):
+        y = dv[1] + 26 + i * 24; tot = d["up"] + d["down"]
+        text(p, dv[0] + 14, y, "%02d" % (i + 1), fm, dim, raw=True)
+        text(p, dv[0] + 14 + 3 * chw, y, fit(d["name"].upper(), fm, dv[2] - 28 - (bw + 14) * chw - 3 * chw), fm, ink if i == 0 else dim, raw=True)
+        text(p, dv[0] + dv[2] - 14 - (bw + 1) * chw, y, fmt_size(tot), num_font(st, T14), ink, "r", raw=True)
+        text(p, dv[0] + dv[2] - 14, y, _blocks(tot / vmax, bw), fm, t["s1"] if i == 0 else dim, "r", raw=True)
+    # ---- protocols: a spectrum of vertical bars, the biggest first
+    prs = D.protocols[:7]; pv = max([b for _n, b in prs] + [1]); n = max(len(prs), 1)
+    pw_ = (sp[2] - 28) / n; ph = sp[3] - 34 - 40
+    for i, (nm, b) in enumerate(prs):
+        bx = sp[0] + 14 + i * pw_; bh = max(2 if b else 0, ph * b / pv)
+        box(p, (bx + pw_ * .2, sp[1] + 30 + ph - bh, pw_ * .6, bh), C(t["s1"], .85 if i == 0 else .45), t["s1"], 1)
+        text(p, bx + pw_ / 2, sp[1] + 30 + ph + 4, fit(nm, fs, pw_ - 2), fs, ink if i == 0 else dim, "c", raw=True)
+        text(p, bx + pw_ / 2, sp[1] + 30 + ph - bh - 16, fmt_size(b), fs, ink if i == 0 else dim, "c", raw=True)
+    # ---- the screen itself: fixed scanlines, no flicker, no rolling band
+    if not dark or True:
+        p.save(); p.setPen(pen("#000000", 1, a=.10))
+        for yv in range(0, int(h), 3): p.drawLine(QPointF(0, yv), QPointF(w, yv))
+        p.restore()
 
 
 def need_phosphor(w):
-    return (16 + 100 + 200 + 330 + 120 + 3 * 28 + 56) if w < 1100 else (32 + 100 + 200 + 240 + 56)
+    return (16 + 40 + 190 + 150 + 230 + 190 + 4 * 16 + 56 + 60) if w < 1100 else (32 + 70 + 240 + 16 + 210 + 56)
 
 
 DRAW = dict(Sleek=sleek, Signal=signal, Atlas=atlas, Scope=scope, Fiber=fiber, Blueprint=blueprint,
