@@ -159,6 +159,9 @@ class MapView(QtTab):
         w, h = max(self.canvas.width(), 200), max(self.canvas.height(), 160)
         # the core puts the ring at 36 % of the width (its list sits right); here it is the whole page
         pos, (cx, cy), radius = mw.MapTab.layout_topology(sh, devs, w / .72, h)
+        grow = max(1.0, min(w, h) * .38 / max(radius, 1))  # round 8: the ring fills the page
+        pos = {k: (cx + (x - cx) * grow, cy + (y - cy) * grow) for k, (x, y) in pos.items()}
+        radius *= grow
         alerted = {a.device_key for a in m.alerts.alerts.values()
                    if a.severity in ("WARNING", "DANGER") and not getattr(a, "acknowledged", False)}
         nodes = []
@@ -204,7 +207,7 @@ class MapView(QtTab):
 class HealthView(QtTab):
     name = "health"
     page_head = False
-    ORDER = {"Needs attention": 0, "Degraded": 1, "Partly checked": 2, "Unknown": 3, "Info": 4, "Healthy": 5}
+    ORDER = {"Needs attention": 0, "Degraded": 1, "Partly checked": 2, "Info": 3, "Healthy": 4, "Unknown": 5}
 
     def build(self):
         lay = QtWidgets.QVBoxLayout(self); lay.setContentsMargins(0, 0, 0, 0); lay.setSpacing(0)
@@ -239,7 +242,8 @@ class HealthView(QtTab):
         bad = [r for r in rows if r[1] in ("Needs attention", "Degraded")]
         self.head.title = T("Your network looks healthy") if not bad else (
             T("1 thing needs a look") if len(bad) == 1 else T("%d things need a look") % len(bad))
-        self.head.detail = (", ".join(T(labels[r[0]]) for r in bad[:3]) if bad else
+        self.head.detail = ((T(labels[bad[0][0]]) + ": " + T(bad[0][2])) if len(bad) == 1 else  # the advice, whole
+                            ", ".join(T(labels[r[0]]) for r in bad[:3]) if bad else
                             T("%d checks, none with a problem") % len(rows))
         self.head.warn = bool(bad); self.head.update()
         self.note.setText(T(note) if note else "")

@@ -860,7 +860,12 @@ def paint_list_head(p, w, h, title, detail, warn=False):
             text(p, 16, 14, "$ " + title.lower(), fb, t["accent"]); text(p, 16, 36, "# " + detail, f, t["muted"])
         elif k == "Swiss":
             hline(p, 16, w - 16, 12, t["text"], 2)
-            text(p, 16, 24, title, font(k, T24, True), t["text"]); text(p, w - 16, 30, detail, font(k, T14), t["text"], "r")
+            ft, fd = font(k, T24, True), font(k, T14)
+            tw = text(p, 16, 24, title, ft, t["text"])
+            if QFontMetricsF(fd).horizontalAdvance(detail) < w - tw - 64:
+                text(p, w - 16, 30, detail, fd, t["text"], "r")
+            else:  # a long detail goes under the title, never over it
+                text(p, 16, 58, fit(detail, fd, w - 32), fd, t["text"])
         elif k == "Blueprint":
             box(p, (8, 8, w - 16, h - 12), None, t["text"], 1.5)
             text(p, 24, 18, title, font(k, T18 + 2, True), t["text"]); text(p, 24, 46, detail, font(k, T14), t["text"])
@@ -880,11 +885,12 @@ def paint_list_head(p, w, h, title, detail, warn=False):
 ALERT_H = dict(Sleek=72, Signal=44, Atlas=48, Scope=34, Fiber=56, Blueprint=32, Studio=48, Swiss=72, Root=24, Phosphor=30)
 SEV_WORD = {"DANGER": "Danger", "CRITICAL": "Danger", "HIGH": "Danger", "WARNING": "Warning", "INFO": "Info",
             # Health's statuses, short enough for every form's severity slot
-            "Needs attention": "Attention", "Degraded": "Degraded", "Healthy": "OK", "Partly checked": "Partly"}
+            "Needs attention": "Attention", "Degraded": "Degraded", "Healthy": "OK", "Partly checked": "Partly",
+            "Unknown": "Not checked"}
 DANGERS, WARNS = ("Danger", "Attention"), ("Warning", "Degraded")
 SEV_MARK = {"Danger": "‼", "Warning": "⚠", "Info": "ℹ", "Attention": "‼", "Degraded": "⚠", "OK": "✓",
-            "Unknown": "?", "Partly": "◐"}
-QUIET = ("Info", "OK", "Unknown", "Partly")  # Health reuses the alert forms: only problems are loud
+            "Not checked": "?", "Partly": "◐"}
+QUIET = ("Info", "OK", "Not checked", "Partly")  # Health reuses the alert forms: only problems are loud
 
 
 def _sev(a):
@@ -975,7 +981,7 @@ def _a_blueprint(p, r, a, i, sel, t, dark, st, ink):
 def _a_studio(p, r, a, i, sel, t, dark, st, ink):
     _row_bg(p, r, t, i, sel)
     x, y, w = r.x() + 16, r.y() + 7, r.width() - 32
-    lit = not a["ack"]  # a clip light per channel: lit until seen
+    lit = not a["ack"] and _sev(a) not in QUIET  # a clip light lights for news only, until seen
     box(p, (x, y + 4, 22, 12), _sev_col(t, a) if lit else t["raised"], t["border"], radius=2)
     f = font(st, T14); fs = font(st, T12)
     text(p, x + 36, y, fit(a["reason"], f, w * .7), f, ink)
@@ -995,8 +1001,8 @@ def _a_swiss(p, r, a, i, sel, t, dark, st, ink):
 def _a_root(p, r, a, i, sel, t, dark, st, ink):
     _row_bg(p, r, t, i, sel)
     f = font(st, 13); x, y = r.x() + 12, r.y() + 3; ch = QFontMetricsF(f).horizontalAdvance("M")
-    lv = {"Danger": "crit", "Warning": "warn", "Attention": "crit", "Degraded": "warn", "OK": "ok",
-          "Unknown": "????"}.get(_sev(a), "info")
+    lv = {"Danger": "crit", "Warning": "warn", "Attention": "attn", "Degraded": "warn", "OK": "ok",
+          "Not checked": "----"}.get(_sev(a), "info")
     text(p, x, y, a["when"], f, t["muted"])
     text(p, x + 10 * ch, y, lv, font(st, 13, True) if lv != "info" else f, ink if lv != "info" else t["muted"])
     text(p, x + 16 * ch, y, fit("%s (%s)%s" % (a["reason"], a["who"], " x%d" % a["count"] if a["count"] > 1 else ""), f, r.width() - 20 * ch), f, ink)
@@ -1017,7 +1023,7 @@ ARows = dict(Sleek=_a_sleek, Signal=_a_signal, Atlas=_a_atlas, Scope=_a_scope, F
 # ---- the map: one node form per style; the router in the middle; lines dashed (logical, inferred) --------
 def _node(p, k, x, y, n, t, sel):
     """n: label, letter (H/M/L/?), hollow (offline), alert. Returns the label's left x."""
-    col = t["muted"] if n["hollow"] else t["s1"]
+    col = t["muted"] if n["hollow"] else t["text"]  # round 8: normal nodes in neutral ink; colour is for news
     fill = None if n["hollow"] else col
     ring = t["accent"] if sel else None
     if k in ("Root", "Phosphor"):
@@ -1025,23 +1031,24 @@ def _node(p, k, x, y, n, t, sel):
     if k in ("Signal", "Swiss"):
         box(p, (x - 7, y - 7, 14, 14), t["text"] if k == "Swiss" and not n["hollow"] else fill, col, 1.5)
     elif k == "Fiber":
-        box(p, (x - 9, y - 6, 18, 12), t["raised"], t["border"], 1.5, radius=3)
+        box(p, (x - 9, y - 6, 18, 12), t["raised"], t["muted"], 1.5, radius=3)
         p.setPen(Qt.NoPen); p.setBrush(C(t["s3"] if not n["hollow"] else t["border"]))
         p.drawEllipse(QPointF(x + 12, y - 6), 2.5, 2.5); p.setBrush(Qt.NoBrush)
     elif k == "Scope":
         p.setPen(pen(col, 1.5)); p.drawLine(QPointF(x - 8, y), QPointF(x + 8, y)); p.drawLine(QPointF(x, y - 8), QPointF(x, y + 8))
-    elif k == "Studio":
-        p.setPen(pen(col, 2)); p.setBrush(C(t["raised"])); p.drawEllipse(QPointF(x, y), 9, 9); p.setBrush(Qt.NoBrush)
-        p.drawLine(QPointF(x, y), QPointF(x + 6, y - 6))
+    elif k == "Studio":  # a fader cap
+        box(p, (x - 8, y - 5, 16, 10), fill or t["raised"], col, 1.5, radius=2); hline(p, x - 5, x + 5, y, t["bg"], 1.5)
     else:  # Sleek, Atlas (ring), Blueprint (hollow, thin)
         p.setPen(pen(col, 1 if k == "Blueprint" else 2))
         p.setBrush(Qt.NoBrush if k in ("Atlas", "Blueprint") or n["hollow"] else C(col))
         p.drawEllipse(QPointF(x, y), 8, 8); p.setBrush(Qt.NoBrush)
+        if k in ("Atlas", "Blueprint") and not n["hollow"]:  # hollow means offline, nothing else
+            p.setPen(Qt.NoPen); p.setBrush(C(col)); p.drawEllipse(QPointF(x, y), 3.5, 3.5); p.setBrush(Qt.NoBrush)
     if n["alert"]:
         p.setPen(pen(t["danger"] if "danger" in t else t["s2"], 2)); p.drawEllipse(QPointF(x, y), 14, 14)
     if ring:
         p.setPen(pen(ring, 1.5, [2, 2])); p.drawEllipse(QPointF(x, y), 17, 17)
-    return x + 14
+    return x + (22 if n["alert"] else 14)
 
 
 def paint_map(p, w, h, nodes, centre, radius, sel_key):
@@ -1056,7 +1063,6 @@ def paint_map(p, w, h, nodes, centre, radius, sel_key):
         if k == "Blueprint":  # a drawing: grid and a dimensioned ring
             for gx in range(0, int(w), 24): vline(p, gx, 0, h, t["text"], .5, .08)
             for gy in range(0, int(h), 24): hline(p, 0, w, gy, t["text"], .5, .08)
-        p.setPen(pen(t["muted"], 1, [4, 3])); p.drawEllipse(QPointF(cx, cy), radius, radius)
         for n in nodes:  # logical links: dashed, we know they use the router, not the path
             p.setPen(pen(t["border"] if not dark else t["muted"], 1, [5, 4], .7))
             p.drawLine(QPointF(cx, cy), QPointF(n["x"], n["y"]))
@@ -1067,12 +1073,14 @@ def paint_map(p, w, h, nodes, centre, radius, sel_key):
                 lab = "[%s] %s" % (n["letter"], lab.lower())
             elif k == "Phosphor":
                 lab = "+ " + lab.upper() + " " + n["letter"]
-            elif k == "Scope":
-                lab = lab + "  " + n["letter"]
-            col = t["muted"] if n["hollow"] else t["text"]
+            else:
+                lab = lab + "  " + n["letter"]  # how sure it is real, in every style (the legend says so)
+            if n["alert"]:
+                lab += "  · " + T_("open alert")
+            col = t["danger"] if n["alert"] else t["muted"] if n["hollow"] else t["text"]
             left = n["x"] < cx - 4  # names point away from the router, so they never cross its spokes
             lx = (2 * n["x"] - lx) if left else lx
-            text(p, lx, n["y"] - QFontMetricsF(f).height() / 2, fit(lab, f, 180), f, col, "r" if left else "l")
+            text(p, lx, n["y"] - QFontMetricsF(f).height() / 2, fit(lab, f, 260), f, col, "r" if left else "l")
         rb = font(k, T14, True)
         router = {"Root": "$ router", "Phosphor": "ROUTER", "Swiss": "Router"}.get(k, T_("Router"))
         if k not in ("Root", "Phosphor"):
