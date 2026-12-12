@@ -611,10 +611,10 @@ def status_mark(p, cx, cy, s, st, level, t, tone=None):
     p.restore()
 
 
-def head_block(p, x, y, w, D, t, st, size=26, detail_lines=2, tone=None, mono=False, mark=True):
+def head_block(p, x, y, w, D, t, st, size=24, detail_lines=2, tone=None, mono=False, mark=True):
     """The page's one headline: status sentence + reasons wrapped to 2 lines. Returns the bottom y."""
     f = head_font(st, size, True) if not mono else font(st, size, True, role="mono")
-    f2 = font(st, 15 if size >= 24 else T14, role="mono" if mono else None)
+    f2 = font(st, 14 if size >= 24 else T14, role="mono" if mono else None)
     fm = QFontMetricsF(f); x0 = x
     if mark:
         status_mark(p, x + 8, y + fm.ascent() * .62, 14, st, D.level, t, tone); x += 28
@@ -625,9 +625,9 @@ def head_block(p, x, y, w, D, t, st, size=26, detail_lines=2, tone=None, mono=Fa
     return yy
 
 
-def stat(p, x, y, label, value, unit, st, t, vpx=32, w=None, num_col=None, sub=None):
+def stat(p, x, y, label, value, unit, st, t, vpx=24, w=None, num_col=None, sub=None):
     """One stat-tile grammar: label 12, value 32-40, unit 16 on the figure's baseline."""
-    fl = font(st, T12); fv = num_font(st, vpx, True); fu = font(st, 16)
+    fl = font(st, T12); fv = num_font(st, vpx, True); fu = font(st, 14)
     text(p, x, y, label, fl, t["muted"])
     asc_v = QFontMetricsF(fv).ascent()
     y1 = y + 18
@@ -639,7 +639,7 @@ def stat(p, x, y, label, value, unit, st, t, vpx=32, w=None, num_col=None, sub=N
     return y1 + QFontMetricsF(fv).height()
 
 
-def rate_stat(p, x, y, label, b, st, t, vpx=32, sub=None, num_col=None):
+def rate_stat(p, x, y, label, b, st, t, vpx=24, sub=None, num_col=None):
     v, u = split_rate(b)
     return stat(p, x, y, label, v, u, st, t, vpx, num_col=num_col, sub=sub)
 
@@ -719,7 +719,7 @@ def paint_card(p, rect, style, t, title=None, tone=None, selected=False, dark=Fa
         if title: text(p, r.x() + m["pad"] + 6, r.y() + 12, title, fh, t["muted"])
     elif style == "Swiss":
         hline(p, r.x(), r.right(), r.y() + 1, ink, 2)
-        if title: text(p, r.x(), r.y() + 10, title, head_font(style, 22, True), ink)
+        if title: text(p, r.x(), r.y() + 10, title, head_font(style, 24, True), ink)
         hh = m["head_h"] + 8 if title else 0
     elif style == "Root":
         f = font(style, T12, role="mono"); ch = QFontMetricsF(f).horizontalAdvance("M")
@@ -870,7 +870,7 @@ def _fade_foot(p, w, h, t, vh=None):
 # ---------------------------------------------------------------- Sleek: soft cards, one big chart, a quiet right column
 def sleek(p, D, t, dark, st, w, h):
     m = _gm(w); narrow = w < 1100; g = 16
-    f_h = head_font(st, 34 if not narrow else 26, True)
+    f_h = head_font(st, 40 if not narrow else 24, True)
     y = head_block(p, m, m, w - 2 * m, D, t, st, 34 if not narrow else 26, 2, tone=tone_of(D, t)) + 16
     # hero card + the "Right now" column
     cwid = w - 2 * m
@@ -890,7 +890,7 @@ def sleek(p, D, t, dark, st, w, h):
     if side:
         paint_card(p, side, st, t, "Right now", dark=dark)
         rows = ((T_("Devices online"), str(D.active())), (T_("Upload"), fmt_rate(D.now_up)), (T_("Packets per second"), str(D.now_pk)))
-        fn = num_font(st, 26, True)
+        fn = num_font(st, 24, True)
         for i, (lab, val) in enumerate(rows):
             yy = side[1] + 52 + i * 44
             if i: hline(p, side[0] + 20, side[0] + side[2] - 20, yy - 8, t["border"], 1)
@@ -918,13 +918,13 @@ def need_sleek(w):
 def signal(p, D, t, dark, st, w, h):
     m = _gm(w); narrow = w < 1100; acc = t["accent"]; ink = t["text"]
     n = len(D.warn) or D.count
-    nf = head_font(st, 56 if not narrow else 44, True)
+    nf = head_font(st, 40 if not narrow else 40, True)
     yy = m
     num = "%02d" % (n if D.level != "ok" else 0)
     nw = text(p, m, yy, num, nf, t["warn_dot"] if D.level in ("warn", "danger") else t["good"] if D.level == "ok" else t["muted"], raw=True)
     fm = QFontMetricsF(nf)
     hx = m + nw + 16
-    text(p, hx, yy + 4, fit(D.status(), head_font(st, 26 if not narrow else 20, True), w - m - hx), head_font(st, 26 if not narrow else 20, True), ink, raw=True)
+    text(p, hx, yy + 4, fit(D.status(), head_font(st, 24 if not narrow else 18, True), w - m - hx), head_font(st, 24 if not narrow else 18, True), ink, raw=True)
     for i, ln in enumerate(wrap(D.detail(), font(st, T14), w - m - hx, 2)):
         text(p, hx, yy + 4 + 34 + i * 20, ln, font(st, T14), ink, raw=True)
     yy += fm.height() + 6
@@ -942,7 +942,7 @@ def signal(p, D, t, dark, st, w, h):
     avail = h - yy - 56 - 40
     nrows = 8 if not narrow else 3
     nrows = max(3, min(nrows, int(avail // rowh))) if not narrow else 3
-    fr = font(st, 16, True); fv = num_font(st, 16)
+    fr = font(st, 14, True); fv = num_font(st, 14)
     for i, d in enumerate(D.busy()[:nrows]):
         ry = yy + 30 + i * rowh
         if i % 2 == 0: box(p, (bx, ry - 4, bw, rowh), t["surf"])
@@ -959,7 +959,7 @@ def signal(p, D, t, dark, st, w, h):
     # traffic: navy line (the series), amber only ever means warning
     cy = yy if not narrow else yy + 30 + nrows * rowh + 40
     text(p, cx_, cy, "Traffic", font(st, T14, True), ink)
-    text(p, cx_ + cw, cy, "↓ %s   ↑ %s" % (fmt_rate(D.now_down), fmt_rate(D.now_up)), num_font(st, 16, True), ink, "r", raw=True)
+    text(p, cx_ + cw, cy, "↓ %s   ↑ %s" % (fmt_rate(D.now_down), fmt_rate(D.now_up)), num_font(st, 14, True), ink, "r", raw=True)
     hline(p, cx_, cx_ + cw, cy + 22, ink, 2)
     chh = max(200, min(h - cy - 68 - 56 - 130, 420)) if not narrow else 200
     mirror(p, (cx_ + 56, cy + 68, cw - 56, chh), D, t, dark, st, line=2, step=True, fill=0, band=False, dn_col=t["s1"], up_col=t["s2"])
@@ -1258,7 +1258,7 @@ def blueprint(p, D, t, dark, st, w, h):
     cells = (("Download now", fmt_rate(D.now_down), tx + 14, ty + 8), ("Upload now", fmt_rate(D.now_up), tx + half + 14, ty + 8),
              ("Devices", str(len(D.devices)), tx + 14, ty + th_b / 2 + 8), ("Busiest second", fmt_rate(D.max), tx + half + 14, ty + th_b / 2 + 8))
     for lab, val, x, y_ in cells:
-        text(p, x, y_, lab, font(st, T12), t["muted"]); text(p, x, y_ + 18, val, num_font(st, 20 if not narrow else 16, True, role="mono"), ink, raw=True)
+        text(p, x, y_, lab, font(st, T12), t["muted"]); text(p, x, y_ + 18, val, num_font(st, 18 if not narrow else 14, True, role="mono"), ink, raw=True)
     if not narrow:
         py_ = ty + th_b + 24
         label(tx, py_, "Protocols", head)
@@ -1309,7 +1309,7 @@ def _vu(p, cx, cy, r, frac, peak, t, label, value, st, col):
     p.drawLine(QPointF(cx + (r - 2) * math.cos(pa), cy - (r - 2) * math.sin(pa)), QPointF(cx + (r + 6) * math.cos(pa), cy - (r + 6) * math.sin(pa)))
     p.restore()
     text(p, cx, cy + 12, label, font(st, T12, True), t["panel_text"], "c")
-    text(p, cx, cy + 30, value, num_font(st, 20, True), t["panel_text"], "c", raw=True)
+    text(p, cx, cy + 30, value, num_font(st, 18, True), t["panel_text"], "c", raw=True)
 
 
 def studio(p, D, t, dark, st, w, h):
@@ -1356,7 +1356,7 @@ def studio(p, D, t, dark, st, w, h):
         for s in range(10):
             yy = ly + 24 + (9 - s) * ((lh - 60) / 10)
             box(p, (lx, yy, 60, (lh - 60) / 10 - 4), t["accent"] if s < lit else t["rail"], radius=1)
-        text(p, lx + 74, ly + 24, str(D.now_pk), num_font(st, 32, True), t["panel_text"], raw=True)
+        text(p, lx + 74, ly + 24, str(D.now_pk), num_font(st, 24, True), t["panel_text"], raw=True)
         text(p, lx + 74, ly + 62, "log scale, each tick x10" if False else "pkt/s", font(st, T12), t["panel_text"], raw=True)
         text(p, pin, bridge[1] + ph - 26, "Log scale, each tick x10. Tick on the arc = busiest second.", f12, t["panel_text"])
     if el < 1.5 or abs(lev.get("Receive", 0) - pos(D.now_down)) > .01:
@@ -1399,11 +1399,11 @@ def swiss(p, D, t, dark, st, w, h):
     hs = 72 if not narrow else 48
     fb = head_font(st, hs, True); v, u = split_rate(D.now_down)
     wv = text(p, gx(0 if narrow else 3), y, v, fb, ink, raw=True)
-    fu = head_font(st, 28 if not narrow else 22, True)
+    fu = head_font(st, 24 if not narrow else 24, True)
     text(p, gx(0 if narrow else 3) + wv + 8, y + QFontMetricsF(fb).ascent() - QFontMetricsF(fu).ascent(), u, fu, ink, raw=True)
     if narrow:
         y2 = y + QFontMetricsF(fb).height() + 10
-        f_s = head_font(st, 22, True); text(p, gx(0), y2, fit(D.status(), f_s, w - 2 * m), f_s, ink, raw=True); y2 += 32
+        f_s = head_font(st, 24, True); text(p, gx(0), y2, fit(D.status(), f_s, w - 2 * m), f_s, ink, raw=True); y2 += 32
         for ln in wrap(D.detail(), font(st, T14), w - 2 * m, 2):
             text(p, gx(0), y2, ln, font(st, T14), ink, raw=True); y2 += 20
         y = y2 + 8
@@ -1457,75 +1457,138 @@ def need_swiss(w):
 
 
 # ---------------------------------------------------------------- Root: tmux panes, monospace everything
+def _braille(vals, top, cols_n, rows_n):
+    """vals: 2 per column (None = no data yet); returns rows of braille glyphs, bottom-up fill."""
+    grid = [[0] * cols_n for _ in range(rows_n)]
+    for i, v in enumerate(vals[:cols_n * 2]):
+        if v is None:
+            continue
+        cx, dx = divmod(i, 2)
+        for k in range(max(1 if v else 0, int(round(min(v, top) / max(top, 1) * rows_n * 4)))):
+            r = rows_n - 1 - k // 4; dy = k % 4
+            grid[r][cx] |= ((0x40, 0x04, 0x02, 0x01) if dx == 0 else (0x80, 0x20, 0x10, 0x08))[dy]
+    return ["".join(chr(0x2800 + b) for b in row) for row in grid]
+
+
+def _samples(series, D, n2):
+    out = []
+    for i in range(n2):
+        b = int(i * D.slots / n2) - (D.slots - D.nb)
+        out.append(series[b] if 0 <= b < len(series) else None)
+    return out
+
+
+def _meter(frac, n):
+    k = max(0, min(n, int(round(frac * n))))
+    return "[" + "|" * k + " " * (n - k) + "]"
+
+
 def root(p, D, t, dark, st, w, h):
     narrow = w < 1100
     f = font(st, 14, role="mono"); fb = font(st, 14, True, role="mono"); fm = QFontMetricsF(f)
-    ch = fm.horizontalAdvance("M"); lh = 20; ink = t["text"]; red = t["accent"]
-    def pane(x, y, w_, h_, title):
-        return paint_card(p, (x, y, w_, h_), st, t, title, tone=red, dark=dark)
-    L = 16; R_ = w - 16; TOP = 28
-    gap = 16
-    if narrow:
-        c1 = (L, TOP, R_ - L)
-    cwid = R_ - L
-    if narrow:
-        tr_ = (L, TOP, cwid, 300); dv = (L, TOP + 300 + gap, cwid, 220); ev = (L, TOP + 520 + 2 * gap, cwid, 220); pr_ = (L, TOP + 740 + 3 * gap, cwid, 200)
-    else:
-        pw_ = 220; dw = 330
-        fl = cwid - dw - pw_ - 2 * gap
-        tr_ = (L, TOP, fl, 270); ev = (L, TOP + 270 + gap, fl, max(200, h - TOP - 270 - gap - 56))
-        dv = (L + fl + gap, TOP, dw, h - TOP - 56); pr_ = (L + fl + gap + dw + gap, TOP, pw_, h - TOP - 56)
-    # traffic: the status line, then the braille graph
-    pane(*tr_, "traffic"); ev_i = pane(*ev, "events"); dv_i = pane(*dv, "devices"); pr_i = pane(*pr_, "protocols")
-    x0, y0 = tr_[0] + 14, tr_[1] + 14
+    ch = fm.horizontalAdvance("M"); lh = 20; ink = t["text"]; red = t["accent"]; dim = t["muted"]; tx = t["s2"]
+    L = 16; R_ = w - 16; TOP = 28; gap = 16; cwid = R_ - L
     cursor = "█" if (int(time.monotonic() * 2) % 2 == 0 and not reduced_motion()) else " "
     elt, now = _clock()
+    # ---- the htop strip: three live meters and the counts, always one screen
+    tot_pk = max(max(D.pk_mean + [1]), 1)
     line = "$ status  " + D.status() + (": " + D.warn[0]["text"] if D.warn else "")
     nshow = len(line) if reduced_motion() else min(len(line), int(elt / .025))
-    text(p, x0, y0, fit(line[:nshow], fb, tr_[2] - 28) + (cursor if nshow >= len(line) else ""), fb, ink, raw=True)
+    text(p, L, TOP - 2, fit(line[:nshow], fb, cwid - 24) + (cursor if nshow >= len(line) else ""), fb, ink, raw=True)
     if nshow < len(line): _live(p, 33)
-    cols_n = max(10, int((tr_[2] - 28 - 36) / ch)); rows_n = 8; n2 = cols_n * 2
-    vals = []
-    for i in range(n2):
-        b = int(i * D.slots / n2) - (D.slots - D.nb)
-        vals.append(D.dn_mean[b] if b >= 0 else None)
-    grid = [[0] * cols_n for _ in range(rows_n)]
-    for i, v in enumerate(vals):
-        if v is None: continue
-        cx, dx = divmod(i, 2)
-        for k in range(max(1, int(round(min(v, D.top) / D.top * rows_n * 4)))):
-            r = rows_n - 1 - k // 4; dy = k % 4
-            grid[r][cx] |= ((0x40, 0x04, 0x02, 0x01) if dx == 0 else (0x80, 0x20, 0x10, 0x08))[dy]
+    mw_ = max(10, min(26, int((cwid / (1 if narrow else 3) - 22 * ch) / ch)))
+    sy = TOP + 28
+    mets = (("rx", D.now_down / max(D.top, 1), fmt_rate(D.now_down), ink), ("tx", D.now_up / max(D.top, 1), fmt_rate(D.now_up), tx),
+            ("pk", D.now_pk / tot_pk, T_("%d packets/s") % D.now_pk, ink))
+    for i, (nm, fr, val, col) in enumerate(mets):
+        x = L + (0 if narrow else i * cwid / 3); y = sy + (i * lh if narrow else 0)
+        text(p, x, y, nm, fb, dim, raw=True)
+        text(p, x + 3 * ch, y, _meter(fr, mw_), f, red if fr > .85 else col, raw=True)
+        text(p, x + (4 + mw_ + 2) * ch, y, val, f, ink, raw=True)
+    sy2 = sy + (3 * lh if narrow else lh)
+    act = D.active()
+    text(p, L, sy2, "%s %d (%d %s)   %s %d   %s %s   %s %s" % (T_("devices"), len(D.devices), act, T_("active"), T_("alerts"), D.count,
+                                                         T_("window"), fmt_duration(D.axis_s), T_("scale"), fmt_rate(D.top)), f, dim, raw=True)
+    hline(p, L, R_, sy2 + 24, t["border"], 1, dash=[2, 3])
+    PY = sy2 + 36
+    foot = 56
+    avail = h - PY - foot
+    if narrow:
+        fl = cwid; hb = 200
+        ha = 300
+        tr_ = (L, PY, cwid, ha); dv = (L, PY + ha + gap, cwid, 240); ev = (L, PY + ha + 240 + 2 * gap, cwid, 200); pr_ = (L, PY + ha + 440 + 3 * gap, cwid, 220)
+    else:
+        fl = int((cwid - gap) * .56); hb = int(max(170, min(280, avail * .38)))
+        ha = max(260, avail - hb - gap)
+        tr_ = (L, PY, fl, ha); dv = (L + fl + gap, PY, cwid - fl - gap, ha)
+        ev = (L, PY + ha + gap, fl, hb); pr_ = (L + fl + gap, PY + ha + gap, cwid - fl - gap, hb)
+    def pane(r, title):
+        paint_card(p, r, st, t, title, tone=red, dark=dark)
+    pane(tr_, "traffic  rx / tx"); pane(dv, "devices"); pane(ev, "events"); pane(pr_, "protocols")
+    # ---- traffic: rx graph (text ink), tx graph (green) under it, one shared scale
+    x0, y0 = tr_[0] + 14, tr_[1] + 16
+    cols_n = max(10, int((tr_[2] - 28 - 6 * ch) / ch)); n2 = cols_n * 2
+    tx_rows = 3
+    rows_n = max(4, min(14, int((tr_[3] - 16 - 2 * 14 - tx_rows * 17 - 4 * lh) // 17)))
     fbr = font(st, 14, families=["Cascadia Mono", "DejaVu Sans Mono", "Segoe UI Symbol", "Consolas", "monospace"])
-    gy = y0 + 32
-    gx0 = x0 + 5 * ch
-    text(p, x0, gy, fmt_axis(D.top), f, t["muted"], raw=True); text(p, x0, gy + (rows_n - 1) * 17, "0", f, t["muted"], raw=True)
-    for r in range(rows_n):
-        text(p, gx0, gy + r * 17, "".join(chr(0x2800 + b) for b in grid[r]), fbr, ink, raw=True)
-    yb = gy + rows_n * 17 + 6
-    text(p, x0, yb, "rx %-10s tx %-10s max %s" % (fmt_rate(D.now_down), fmt_rate(D.now_up), fmt_rate(D.max)), f, ink, raw=True)
-    text(p, x0, yb + lh, T_("Each column = 5 seconds"), f, t["muted"], raw=True)
-    # devices: name, then [#####   ] size on one line
+    gx0 = x0 + 6 * ch; gy = y0
+    text(p, x0, gy, fmt_axis(D.top), f, dim, raw=True); text(p, x0, gy + (rows_n - 1) * 17, "rx", f, dim, raw=True)
+    for r_, s_ in enumerate(_braille(_samples(D.dn_mean, D, n2), D.top, cols_n, rows_n)):
+        text(p, gx0, gy + r_ * 17, s_, fbr, ink, raw=True)
+    ty = gy + rows_n * 17 + 8
+    hline(p, x0, tr_[0] + tr_[2] - 14, ty - 4, t["border"], 1, dash=[1, 3])
+    text(p, x0, ty + (tx_rows - 1) * 17, "tx", f, dim, raw=True)
+    txtop = nice(max(D.up_mean + [1]) * 1.1)
+    for r_, s_ in enumerate(_braille(_samples(D.up_mean, D, n2), txtop, cols_n, tx_rows)):
+        text(p, gx0, ty + r_ * 17, s_, fbr, tx, raw=True)
+    yb = ty + tx_rows * 17 + 2 + lh
+    text(p, gx0, yb - lh, "-" + fmt_duration(D.axis_s), f, dim, raw=True); text(p, gx0 + cols_n * ch, yb - lh, T_("now"), f, dim, "r", raw=True)
+    text(p, x0, yb, "rx %-10s tx %-10s max %s   tx scale %s" % (fmt_rate(D.now_down), fmt_rate(D.now_up), fmt_rate(D.max), fmt_rate(txtop)), f, ink, raw=True)
+    text(p, x0, yb + lh, T_("Each column = 5 seconds"), f, dim, raw=True)
+    # ---- devices: an iftop table: name, rx, tx, share
+    inner = int((dv[2] - 28) / ch)
     vmax = max([d["up"] + d["down"] for d in D.busy()] + [1])
-    nb = max(8, int((dv[2] - 28 - 14 * ch) / ch)); bw = max(8, int((dv[2] - 28) / ch) - 11)
-    nrows = int((dv[3] - 40) // (2 * lh))
-    for i, d in enumerate(D.busy()[:nrows]):
-        y = dv[1] + 22 + i * 2 * lh
-        text(p, dv[0] + 14, y, fit(d["name"], f, dv[2] - 28 - (7 * ch if d.get("unnamed") else 0)), f, ink, raw=True)
-        if d.get("unnamed"): text(p, dv[0] + dv[2] - 14, y, "[new]", f, red, "r", raw=True)
-        tot = d["up"] + d["down"]; n = max(1 if tot else 0, int(round(tot / vmax * bw)))
-        text(p, dv[0] + 14, y + lh, "[" + "#" * n + " " * (bw - n) + "]", f, ink, raw=True)
-        text(p, dv[0] + 14 + (bw + 2) * ch + 6, y + lh, fmt_size(tot), f, ink, raw=True)
-    for i, a in enumerate(D.alerts[:int((ev[3] - 36) // lh)]):
+    nw_ = max(10, inner - 2 * 11 - 14); bw = max(6, inner - nw_ - 2 * 11)
+    text(p, dv[0] + 14, dv[1] + 16, "%-*s%*s%*s  %s" % (nw_, T_("NAME"), 11, "RX", 11, "TX", T_("SHARE")), f, dim, raw=True)
+    nrows = int((dv[3] - 58) // lh)
+    busy = D.busy()
+    for i, d in enumerate(busy[:nrows]):
+        y = dv[1] + 16 + (i + 1) * lh + 4
+        new = "!" if d.get("unnamed") else ""
+        text(p, dv[0] + 14, y, fit(d["name"], f, (nw_ - (6 if new else 1)) * ch), f, ink, raw=True)
+        if new: text(p, dv[0] + 14 + (nw_ - 6) * ch, y, "[new]", f, red, raw=True)
+        text(p, dv[0] + 14 + (nw_ + 11) * ch, y, fmt_size(d["down"]), f, ink, "r", raw=True)
+        text(p, dv[0] + 14 + (nw_ + 22) * ch, y, fmt_size(d["up"]), f, tx, "r", raw=True)
+        tot = d["up"] + d["down"]; n = max(1 if tot else 0, int(round(tot / vmax * (bw - 2))))
+        text(p, dv[0] + 14 + (nw_ + 22) * ch + 2 * ch, y, "[" + "#" * n + " " * (bw - 2 - n) + "]", f, red if i == 0 and tot else ink, raw=True)
+    rest = len(busy) - nrows
+    yy = dv[1] + dv[3] - lh - 8
+    text(p, dv[0] + 14, yy, (T_("%d more not shown") % rest) if rest > 0 else "-- %d %s, %d %s --" % (len(busy), T_("devices"), act, T_("active")), f, dim, raw=True)
+    # ---- events: a journal, loud only when it is news
+    nev = int((ev[3] - 40) // lh)
+    if not D.alerts:
+        text(p, ev[0] + 14, ev[1] + 20, "-- " + T_("No events") + " --", f, dim, raw=True)
+    for i, a in enumerate(D.alerts[:nev]):
         warn = a["sev"] != "INFO"
-        text(p, ev[0] + 14, ev[1] + 22 + i * lh, "!! warn" if warn else "   info", fb if warn else f, t["danger"] if warn else t["muted"], raw=True)
-        text(p, ev[0] + 14 + 9 * ch, ev[1] + 22 + i * lh, fit(a["text"], f, ev[2] - 28 - 9 * ch), f, ink, raw=True)
-    for i, (n_, b) in enumerate(D.protocols[:int((pr_[3] - 36) // lh)]):
-        text(p, pr_[0] + 14, pr_[1] + 22 + i * lh, n_, f, ink, raw=True); text(p, pr_[0] + pr_[2] - 14, pr_[1] + 22 + i * lh, fmt_size(b), f, ink, "r", raw=True)
+        y = ev[1] + 20 + i * lh
+        text(p, ev[0] + 14, y, "%02d" % (i + 1), f, dim, raw=True)
+        text(p, ev[0] + 14 + 4 * ch, y, "!! warn" if warn else "   info", fb if warn else f, t["danger"] if warn else dim, raw=True)
+        text(p, ev[0] + 14 + 13 * ch, y, fit(a["text"], f, ev[2] - 28 - 13 * ch), f, ink, raw=True)
+    if len(D.alerts) > nev > 0:
+        text(p, ev[0] + 14, ev[1] + ev[3] - lh - 4, "-- %s --" % (T_("%d more") % (len(D.alerts) - nev)), f, dim, raw=True)
+    # ---- protocols: name, bar, size, share
+    ptot = max(sum(b for _n, b in D.protocols), 1); pv = max([b for _n, b in D.protocols] + [1])
+    pin = int((pr_[2] - 28) / ch); pb = max(6, pin - 8 - 11 - 5)
+    for i, (n_, b) in enumerate(D.protocols[:int((pr_[3] - 40) // lh)]):
+        y = pr_[1] + 20 + i * lh; k = max(1 if b else 0, int(round(b / pv * (pb - 2))))
+        text(p, pr_[0] + 14, y, fit(n_, f, 7 * ch), f, ink, raw=True)
+        text(p, pr_[0] + 14 + 8 * ch, y, "[" + "#" * k + " " * (pb - 2 - k) + "]", f, red if i == 0 else ink, raw=True)
+        text(p, pr_[0] + pr_[2] - 14 - 5 * ch, y, fmt_size(b), f, ink, "r", raw=True)
+        text(p, pr_[0] + pr_[2] - 14, y, "%d%%" % round(100 * b / ptot), f, dim, "r", raw=True)
 
 
 def need_root(w):
-    return (28 + 300 + 220 + 220 + 200 + 4 * 16 + 56) if w < 1100 else (28 + 270 + 16 + 200 + 56)
+    return (28 + 28 + 3 * 20 + 36 + 300 + 240 + 200 + 220 + 4 * 16 + 56) if w < 1100 else (28 + 28 + 20 + 36 + 260 + 16 + 170 + 56)
 
 
 # ---------------------------------------------------------------- Phosphor: one beam, one rotating readout
@@ -1560,7 +1623,7 @@ def phosphor(p, D, t, dark, st, w, h):
     idx = 0 if reduced_motion() else int(now / 5) % 4
     lab, val = mets[idx]
     text(p, m, ry, T_(lab), f, dim, raw=True)
-    text(p, m, ry + 22, val, font(st, 44 if not narrow else 30), t["s1"], raw=True)
+    text(p, m, ry + 22, val, font(st, 40 if not narrow else 24), t["s1"], raw=True)
     for k in range(4):
         text(p, m + k * 18, ry + (80 if not narrow else 60), "●" if k == idx else "○", f, ink if k == idx else dim, raw=True)
     _live(p, 250)
