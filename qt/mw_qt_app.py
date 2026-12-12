@@ -249,10 +249,17 @@ class Controller(QtCore.QObject):
 _ICON_CACHE = {}
 
 
+SHELL_ICONS = {         # drawn here: the pack has no such icon
+    "settings": "<path d='M4 6h9M19 6h1M4 12h3M13 12h7M4 18h11M21 18h-1'/>"
+                "<circle cx='16' cy='6' r='2.5'/><circle cx='10' cy='12' "
+                "r='2.5'/><circle cx='18' cy='18' r='2.5'/>",
+}
+
+
 def pack_icon(name, color, size=16):
     """A line icon from the Modern pack's set (24 x 24 strokes), drawn in
     the style's colour; None when the pack has no such icon."""
-    body = (mw.MODERN_ICONS or {}).get(name)
+    body = (mw.MODERN_ICONS or {}).get(name) or SHELL_ICONS.get(name)
     if not body:
         return None
     key = (name, color, size)
@@ -372,6 +379,15 @@ class FlowLayout(QtWidgets.QLayout):
         m = self.contentsMargins()
         return size + QtCore.QSize(m.left() + m.right(),
                                    m.top() + m.bottom())
+
+    def line_width(self):
+        """The width of every shown item on one line."""
+        ws = [(it.widget().sizeHint() if it.widget() is not None else
+               it.sizeHint()).width() for it in self._items
+              if not (it.widget() is not None and it.widget().isHidden())]
+        m = self.contentsMargins()
+        return sum(ws) + max(0, len(ws) - 1) * self.spacing() + \
+            m.left() + m.right()
 
     def _do(self, rect, test):
         m = self.contentsMargins()
@@ -540,11 +556,14 @@ class NavBar(QtWidgets.QFrame):
         self._lay = None
 
     # ---- building ------------------------------------------------------
-    def set_form(self, kind, mark, names, captions=True, rows=1):
+    def set_form(self, kind, mark, names, captions=True, rows=1,
+                 joined=False):
         """kind: top / line / tmux (one row), side (a column); rows=2 is
-        the narrow form of a bar (design §4): the four groups on the first
-        row, the shown group's views on the second, every name whole."""
+        the narrow form of a bar (design §4): the four groups, then the
+        shown group's views, every name whole: on one row (joined) when
+        that fits, else the views on a second row."""
         self.kind, self.mark, self.rows = kind, mark, rows
+        self.joined = joined and rows == 2 and kind != "side"
         self.with_captions = captions
         self.setProperty("navKind", kind)
         self.setProperty("navMark", mark)
@@ -578,6 +597,11 @@ class NavBar(QtWidgets.QFrame):
             lay.setSpacing(0)
             arrows.addStretch(1)
             row = lay
+        elif rows == 2 and self.joined:
+            lay = QtWidgets.QHBoxLayout(self)
+            lay.setContentsMargins(4, 2, 4, 2)
+            lay.setSpacing(2)
+            top = row = lay
         elif rows == 2:
             lay = QtWidgets.QVBoxLayout(self)
             lay.setContentsMargins(4, 2, 4, 2)
@@ -615,7 +639,16 @@ class NavBar(QtWidgets.QFrame):
                                   self.win.select_group(i))
                 self.group_buttons.append(g)
                 top.addWidget(g)
-            top.addStretch(1)
+            if self.joined:                 # groups | the group's views
+                sep = QtWidgets.QFrame()
+                sep.setObjectName("navSep")
+                sep.setFixedSize(1, 18)
+                self.captions.append(sep)
+                top.addSpacing(6)
+                top.addWidget(sep)
+                top.addSpacing(6)
+            else:
+                top.addStretch(1)
         last = None
         for name in self.order:
             gi = mw.tab_group_of(name)
@@ -784,6 +817,8 @@ class NavBar(QtWidgets.QFrame):
         lay = self.layout()
         if lay is None:
             return 0
+        if getattr(self, "joined", False):
+            return self._joined_width(lay)
         total, n = 0, 0
         for i in range(lay.count()):
             it = lay.itemAt(i)
@@ -802,6 +837,28 @@ class NavBar(QtWidgets.QFrame):
             n += 1
         m = lay.contentsMargins()
         return total + max(0, n - 1) * lay.spacing() + m.left() + m.right()
+
+    def _joined_width(self, lay):
+        """The joined row: everything but the views, plus the widest
+        group's views (the row must hold any group's)."""
+        fixed, per = 0, {}
+        for i in range(lay.count()):
+            it = lay.itemAt(i)
+            w = it.widget()
+            if w is not None:
+                w.ensurePolished()
+                wd = w.sizeHint().width() + lay.spacing()
+                if w.objectName() == "navItem":
+                    g = w.property("group")
+                    per[g] = per.get(g, 0) + wd
+                    continue
+                fixed += wd
+            elif it.layout() is not None:
+                fixed += it.layout().sizeHint().width() + lay.spacing()
+            else:
+                fixed += it.sizeHint().width()
+        m = lay.contentsMargins()
+        return fixed + max(per.values() or [0]) + m.left() + m.right()
 
     def eventFilter(self, obj, ev):
         if ev.type() == QtCore.QEvent.KeyPress and \
@@ -1239,6 +1296,9 @@ class Window(QtWidgets.QMainWindow):
             QtGui.QIcon(), QtWidgets.QLineEdit.LeadingPosition)
         self.search_key = QtWidgets.QLabel()
         self.search_key.setObjectName("keyHint")
+        self.search_lbl = QtWidgets.QLabel(T("Search"))   # Legacy: Tk's
+        self.search_lbl.setBuddy(self.search)
+        lay.addWidget(self.search_lbl)
         lay.addWidget(self.search)
         lay.addWidget(self.search_key)
         self.view_group = QtWidgets.QButtonGroup(self)
@@ -1318,6 +1378,7 @@ class Window(QtWidgets.QMainWindow):
         left = QtWidgets.QWidget()
         lay = FlowLayout(left, spacing=6)     # wraps whole groups at 1024
         outer.addWidget(left, 1)
+        self._cap_groups, self.cap_flow, self.cap_left = [], lay, left
 
         def group(*widgets):
             g = QtWidgets.QWidget()
@@ -1327,6 +1388,7 @@ class Window(QtWidgets.QMainWindow):
             for w in widgets:
                 gl.addWidget(w)
             lay.addWidget(g)
+            self._cap_groups.append(g)
             return g
         card_lbl = QtWidgets.QLabel(T("Network card:"))
         self.iface_box = QtWidgets.QComboBox()
@@ -1549,8 +1611,11 @@ class Window(QtWidgets.QMainWindow):
         if kind not in ("side", "wrap") and self.nav.need_width() > room:
             self.nav.set_form(kind, mark, names, captions=False)
             if self.nav.need_width() > room:
-                # design §4: two rows, never a "More" menu, never a cut name
-                self.nav.set_form(kind, mark, names, rows=2)
+                # design §4: the groups, then the shown group's views (on
+                # one row when it fits); never a "More" menu or a cut name
+                self.nav.set_form(kind, mark, names, rows=2, joined=True)
+                if self.nav.need_width() > room:
+                    self.nav.set_form(kind, mark, names, rows=2)
         self.root_layout.removeWidget(self.nav)
         self.body_layout.removeWidget(self.nav)
         if kind == "side":
@@ -1576,6 +1641,90 @@ class Window(QtWidgets.QMainWindow):
             w = self.INSPECTOR_W if self.width() >= 1280 else 280
             self.split.setSizes([max(200, total - w), w])
 
+    _chrome_level = -1       # -1: header, then the control row under it
+    SEARCH_MIN = 150         # the search field in the one row
+
+    def _place_chrome(self):
+        """Modern: the header and the capture controls share one row when
+        everything fits whole: first with every label, then with the
+        field labels as placeholders and the pill's first words, then
+        without the product name beside the mark, then with Help and
+        Settings as their icons (named in the tooltip and to a screen
+        reader) and Stop alone ending the demo.
+        Otherwise (and always in Legacy) the controls keep their own row
+        under the header."""
+        if not hasattr(self, "capture_bar"):
+            return
+        chosen = -1
+        if self.modern_on():
+            for level in range(4):
+                self._chrome_level = level
+                self._fit_header()
+                self._fit_controls()
+                if self._one_row_need() <= self.width():
+                    chosen = level
+                    break
+        self._chrome_level = chosen
+        self._fit_header()
+        self._fit_controls()
+        self._seat_capture_bar(chosen >= 0)
+
+    def _one_row_need(self):
+        """The width of the header and the controls on one row, every
+        shown name whole."""
+        self.iface_box.setMinimumWidth(140)
+        for g in self._cap_groups:
+            g.layout().invalidate()
+        self.cap_flow.invalidate()
+        hl = self.header.layout()
+        ws = []
+        for i in range(hl.count()):
+            w = hl.itemAt(i).widget()
+            if w is None or w is self.capture_bar or w.isHidden() or \
+                    w is self.hdr_subtitle:
+                continue
+            w.ensurePolished()
+            ws.append(self.SEARCH_MIN if w is self.search else
+                      w.sizeHint().width())
+        for w in (self.state_line, self.export_btn, self.session_btn):
+            w.ensurePolished()
+            ws.append(w.sizeHint().width())
+        ws.append(self.cap_flow.line_width())
+        m = hl.contentsMargins()
+        return sum(ws) + (len(ws) - 1) * hl.spacing() + m.left() + m.right()
+
+    def _seat_capture_bar(self, one):
+        """Put the capture controls in the header's row (one) or in their
+        own row under it."""
+        hl = self.header.layout()
+        bar = self.capture_bar
+        inside = hl.indexOf(bar) >= 0
+        self.cap_left.setMinimumWidth(self.cap_flow.line_width() if one
+                                      else 0)
+        self.search.setMinimumWidth(self.SEARCH_MIN if one else 100)
+        self.iface_box.setMinimumWidth(140 if one else 160)
+        # in the row the bar never holds the window wide: a narrower
+        # window puts it back under the header instead (resizeEvent)
+        bar.setMinimumWidth(1 if one else 0)
+        outer = bar.layout()
+        for w in (self.state_line, self.export_btn, self.session_btn):
+            outer.setAlignment(w, Qt.AlignVCenter if one else Qt.AlignTop)
+        self.header.layout().setContentsMargins(
+            *((12, 7, 12, 7) if one else (16, 10, 16, 10)))
+        if one == inside:
+            return
+        if one:
+            self.root_layout.removeWidget(bar)
+            hl.insertWidget(hl.indexOf(self.hdr_subtitle) + 1, bar, 1)
+            bar.layout().setContentsMargins(4, 0, 4, 0)
+        else:
+            hl.removeWidget(bar)
+            self.root_layout.insertWidget(
+                self.root_layout.indexOf(self.header_strip) + 1, bar)
+            bar.layout().setContentsMargins(16, 5, 16, 5)
+        bar.setProperty("inHeader", one)
+        self._repolish(bar)
+
     def _fit_controls(self):
         """Narrow window: the control row keeps one line. The field labels
         become the fields' placeholders (and stay their accessible names),
@@ -1583,7 +1732,7 @@ class Window(QtWidgets.QMainWindow):
         tooltip."""
         if not hasattr(self, "card_lbl"):
             return
-        wide = self.width() >= 1280
+        wide = self.width() >= 1280 and self._chrome_level < 1
         self.card_lbl.setVisible(wide)
         self.filt_lbl.setVisible(wide)
         self.iface_box.setPlaceholderText(
@@ -1593,15 +1742,46 @@ class Window(QtWidgets.QMainWindow):
         lead = getattr(self, "_lead", "")
         short = lead.split(" — ")[0].rstrip(".") if not wide else lead
         self.state_lead.setText(short)
+        # Stop ends the demo too: in the tightest row the pill's own
+        # "Exit demo" gives way to it (Stop's tooltip says so)
+        demo = self.ctl.data_mode == "demo"
+        self.state_btn.setVisible(bool(self.state_btn.text()) and not (
+            demo and self._chrome_level >= 3))
+        self.stop_btn.setToolTip(T("Exit demo") if demo else "")
+        self.state_line.layout().setContentsMargins(
+            10, 1, 10 if self.state_btn.isHidden() else 3, 1)
 
     def _fit_header(self):
         """Narrow window: the key hints leave the header buttons (they stay
         in the tooltips), so nothing is cut."""
+        one = self._chrome_level >= 0      # the one control row
         wide = self.width() >= 1180 and bool(self.style_name())  # Tk: none
-        self.search_key.setVisible(wide)
-        self.hdr_subtitle.setVisible(self.width() >= 1100)
+        self.search_key.setVisible(wide and not one)
+        self.hdr_subtitle.setVisible(self.width() >= 1100 and not one)
+        self.hdr_title.setVisible(self._chrome_level < 2)
         sk = self.shortcut_text("settings") or "Ctrl+,"
-        self.btn_settings.setText(split_emoji(T(mw.tr("btn_settings")))[1])
+        legacy = not self.style_name()      # Tk's own words there
+        help_t = T(str(mw.tr("btn_help")))
+        if not legacy:
+            help_t = split_emoji(help_t)[1]
+        self.btn_explain.setText("?" if legacy else T("Explain"))
+        self.btn_explain.setAccessibleName(T("Explain inline on / off"))
+        self.search_lbl.setVisible(legacy)
+        if getattr(self, "nav", None) is not None:
+            self.nav.back.setText("◂" if legacy else "◀")
+            self.nav.fwd.setText("▸" if legacy else "▶")
+        set_t = split_emoji(T(mw.tr("btn_settings")))[1]
+        k = getattr(self, "shell_k", None)
+        icons = self._chrome_level >= 3 and k is not None and \
+            self.style_name() not in ("", "Root", "Phosphor", "Swiss")
+        for b, text, icon in ((self.btn_help, help_t, "help"),
+                              (self.btn_settings, set_t, "settings")):
+            ic = pack_icon(icon, k["fg"], 18) if icons else None
+            b.setText("" if ic is not None else text)
+            b.setIcon(ic if ic is not None else QtGui.QIcon())
+            b.setAccessibleName(text)
+        self.btn_help.setToolTip(help_t if self.btn_help.text() == "" else
+                                 "")
         self.btn_settings.setToolTip(f"{T(mw.tr('btn_settings'))} ({sk})")
         self.search.setToolTip(self.search.toolTip().split("\n")[0] +
                                ("" if wide else "\n(Ctrl+K)"))
@@ -1626,8 +1806,7 @@ class Window(QtWidgets.QMainWindow):
 
     def resizeEvent(self, ev):
         super().resizeEvent(ev)
-        self._fit_header()
-        self._fit_controls()
+        self._place_chrome()
         QtCore.QTimer.singleShot(0, self._size_inspector)
         want = mw.MODERN_NAV.get(self.style_name(), ("side", ""))[0]
         if want != "side" and getattr(self, "_placed_w", 0) != self.width():
@@ -1751,19 +1930,19 @@ class Window(QtWidgets.QMainWindow):
             lead, rest, btn = T("Watching."), "", ""
         self._lead = split_emoji(lead)[1]
         self.state_lead.setText(self._lead)
-        self._fit_controls()
         self.state_text.setText(rest)
         tip = f"{split_emoji(lead)[1]} {rest}".strip()
         self.state_line.setToolTip(tip)
         self.state_line.setAccessibleName(split_emoji(lead)[1])
         self.state_line.setAccessibleDescription(rest)
         self.state_btn.setText(btn)
-        self.state_btn.setVisible(bool(btn))
+        self.state_btn.setVisible(bool(btn))      # _fit_controls may hide
         self.state_line.setProperty("mode", mode)
         self._repolish(self.state_line)
         demo = mode == "demo"
-        self.start_btn.setEnabled(not demo and mode != "live")
+        self.start_btn.setEnabled(mode != "live")
         self.stop_btn.setEnabled(demo or mode == "live")
+        self._place_chrome()
         self._fill_session_menu()
 
     def _state_action(self):
@@ -1932,13 +2111,11 @@ class Window(QtWidgets.QMainWindow):
         k = shell_tokens(self.theme, look)
         self._search_icon.setIcon(pack_icon("search", k["muted"], 16)
                                   or QtGui.QIcon())   # no pack: no icon
-        self.btn_help.setText(split_emoji(T(str(mw.tr("btn_help"))))[1])
         terminal = look in ("Root", "Phosphor")
         self.mark.setVisible(not terminal)
         if not terminal:
             self.mark.setPixmap(fin_mark(k["accent"], 22))
         self.search_key.setText(self.shortcut_text("palette") or "Ctrl+K")
-        self._fit_header()
         self.setProperty("mwStyle", look or "Legacy")
         self.shell_k = shell_tokens(self.theme, look)
         apply_palette(QtWidgets.QApplication.instance(), self.shell_k)
@@ -1958,6 +2135,7 @@ class Window(QtWidgets.QMainWindow):
                     classic.apply(self, pal, mw)
             except Exception:                        # noqa: BLE001
                 mw.LOG.exception("Qt Classic pack")
+        self._place_chrome()           # measured in the style's fonts
         self._place_nav()
         self.sync_state()
         self._sync_folio()
@@ -2035,7 +2213,8 @@ def shell_tokens(t, look):
         "sel": sel, "sel_fg": sel_fg,
         "button": mix(card, fg, 0.06), "button_hover": mix(card, fg, 0.12),
         "stripe": mix(card, fg, 0.06 if dark else 0.035), "nav_bg": g("nav_bg", bg),
-        "nav_fg": g("nav_fg", fg), "status": g("side_bg", card),
+        "nav_fg": reach(g("nav_fg", fg), fg, g("nav_bg", bg), 7.0),
+        "status": g("side_bg", card),
         "quiet": g("mode_quiet_bg", card),
         "disabled": reach(mix(fg, bg, 0.55), fg, bg, 3.0),
         "tip_bg": g("tooltip_bg", card), "tip_fg": g("tooltip_fg", fg),
@@ -2078,7 +2257,7 @@ def nav_form(look):
 
 NAV_ITEM_QSS = {       # each style's voice for every view name
     "Scope": "font-family:'Cascadia Mono','Consolas','DejaVu Sans Mono',"
-             "monospace; text-transform:uppercase; font-size:10pt;",
+             "monospace; text-transform:uppercase; font-size:10.5pt;",
     "Atlas": "font-family:'Iowan Old Style','Palatino Linotype','Georgia',"
              "serif; font-size:11pt;",
     "Studio": "font-weight:700; text-transform:uppercase; font-size:9.5pt;"
@@ -2147,6 +2326,9 @@ def base_qss(t, look):
     radius = "0px" if look in ("Root", "Phosphor", "Blueprint", "Swiss",
                                "Studio", "Signal / Voltage") else "5px"
     mark = nav_form(look)[1] if look else ""
+    legacy_arrows = "" if look else (   # Tk's ◂ ▸: plain in every state
+        "QToolButton#navArrow, QToolButton#navArrow:disabled, "
+        "QToolButton#navArrow:hover { background:transparent; border:0; }")
     sel_css = NAV_MARK_QSS.get(mark, NAV_MARK_QSS[""]).format(**k)
     folio_css, name_css = PAGE_HEAD_QSS.get(look, PAGE_HEAD_QSS[""])
     folio_css, name_css = folio_css.format(**k), name_css.format(**k)
@@ -2173,6 +2355,7 @@ def base_qss(t, look):
                         {k['border']}; border-radius:{radius}; }}
     QLabel#stateLead {{ font-weight:700; }}
     QFrame#captureBar {{ background:{k['bg']}; }}
+    QFrame#captureBar[inHeader="true"] {{ background:transparent; }}
     QPushButton, QToolButton {{ background:{k['button']}; border:1px solid
         {k['border']}; border-radius:{radius}; padding:4px 11px;
         min-height:20px; }}
@@ -2223,10 +2406,12 @@ def base_qss(t, look):
         else 'border-bottom:2px solid ' + k['mark'] + ';'} }}
     QPushButton#navItem:focus {{ border:2px solid {k['focus']}; }}
     QToolButton#navGroup {{ background:transparent; color:{k['caption']};
-        border:0; padding:4px 12px; font-weight:600; font-size:10pt; }}
+        border:0; padding:4px 12px; font-weight:600; font-size:10.5pt; }}
     QToolButton#navGroup:checked {{ color:{k['fg']}; border-bottom:2px solid
         {k['accent']}; }}
     QToolButton#navArrow {{ padding:2px 7px; }}
+    {legacy_arrows}
+    QFrame#navSep {{ background:{k['border']}; }}
     QFrame#pageHead {{ background:transparent; }}
     QLabel#pageFolio {{ {folio_css} }}
     QLabel#pageName {{ {name_css} }}
