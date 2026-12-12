@@ -992,6 +992,8 @@ class NavBar(QtWidgets.QFrame):
             lay.setSpacing(0)
             arrows.addStretch(1)
             row = lay
+            if getattr(self.win, "_run_in_rail", False):
+                lay.addWidget(self.win.rail_run)
         elif rows == 2 and self.joined:
             lay = QtWidgets.QHBoxLayout(self)
             lay.setContentsMargins(4, 2, 4, 2)
@@ -1749,10 +1751,6 @@ class Window(QtWidgets.QMainWindow):
         self.hdr_title.setObjectName("headerTitle")
         self.hdr_subtitle = ElidedLabel()
         self.hdr_subtitle.setObjectName("headerSubtitle")
-        lay.addWidget(self.mark)
-        lay.addWidget(self.hdr_title)
-        lay.addWidget(self.hdr_subtitle, 1)
-        lay.addStretch(1)
         self.search = QtWidgets.QLineEdit()
         self.search.setObjectName("search")
         self.search.setClearButtonEnabled(True)
@@ -1772,9 +1770,6 @@ class Window(QtWidgets.QMainWindow):
         self.search_key.setObjectName("keyHint")
         self.search_lbl = QtWidgets.QLabel(T("Search"))   # Legacy: Tk's
         self.search_lbl.setBuddy(self.search)
-        lay.addWidget(self.search_lbl)
-        lay.addWidget(self.search)
-        lay.addWidget(self.search_key)
         self.view_group = QtWidgets.QButtonGroup(self)
         seg = QtWidgets.QFrame()
         seg.setObjectName("segmented")
@@ -1798,7 +1793,6 @@ class Window(QtWidgets.QMainWindow):
         (self.btn_beginner if self.beginner_mode else
          self.btn_advanced).setChecked(True)
         self.view_group.buttonClicked.connect(self._on_view_mode)
-        lay.addWidget(seg)
         self.btn_help = QtWidgets.QPushButton(mw.tr("btn_help"))
         self.btn_help.setObjectName("headerButton")
         self.btn_help.clicked.connect(self.open_help)
@@ -1813,11 +1807,109 @@ class Window(QtWidgets.QMainWindow):
         self.btn_settings = QtWidgets.QPushButton()
         self.btn_settings.setObjectName("headerButton")
         self.btn_settings.clicked.connect(self.open_settings)
-        lay.addWidget(self.btn_help)
-        lay.addWidget(self.btn_explain)
-        lay.addWidget(self.btn_settings)
+        self.btn_overflow = QtWidgets.QToolButton(text="…")
+        self.btn_overflow.setObjectName("headerButton")
+        self.btn_overflow.setToolTip(T("More: Help, What's this?, Settings"))
+        self.btn_overflow.setAccessibleName(T("More"))
+        self.btn_overflow.setPopupMode(QtWidgets.QToolButton.InstantPopup)
+        self.overflow_menu = QtWidgets.QMenu(self)
+        self.btn_overflow.setMenu(self.overflow_menu)
+        self.btn_overflow.hide()
+        self.hw = {"mark": self.mark, "title": self.hdr_title,
+                   "sub": self.hdr_subtitle, "search_lbl": self.search_lbl,
+                   "search": self.search, "key": self.search_key,
+                   "seg": seg, "help": self.btn_help,
+                   "explain": self.btn_explain,
+                   "settings": self.btn_settings, "ov": self.btn_overflow}
         self.header = h
+        self._arrange_header(False)
         return h
+
+    # ---- per-style chrome (SH-05, SH-09, SH-13, SH-14) ----------------------
+    def _arrange_header(self, one):
+        """The header's parts in the style's own order: a centred search
+        (Sleek), a masthead (Atlas), the mode first (Scope), a text row
+        (Swiss, terminals). The capture bar joins the row when `one`."""
+        look = self.style_name()
+        wide, merged = HEADER_ORDER.get(look, HEADER_ORDER[""])
+        hl = self.header.layout()
+        for i in reversed(range(hl.count())):
+            hl.takeAt(i)
+        bar = getattr(self, "capture_bar", None)
+        for tok in (merged if one else wide).split():
+            if tok == "*":
+                hl.addStretch(1)
+            elif tok == "sub":
+                hl.addWidget(self.hdr_subtitle, 1)
+            elif tok == "bar":
+                if bar is not None and one:
+                    bar.setParent(self.header)
+                    hl.addWidget(bar, 1)
+            else:
+                hl.addWidget(self.hw[tok])
+        self.header.setProperty("rowForm", "one" if one else "two")
+        if bar is not None and not one and self.root_layout.indexOf(bar) < 0:
+            self.root_layout.insertWidget(
+                self.root_layout.indexOf(self.header_strip) + 1, bar)
+        self._header_form = (look, one)
+
+    def _arrange_capture(self):
+        """Capture cluster order: Studio / Sleek / Signal lead with the
+        transport (Start, Stop); the others with the network card."""
+        look = self.style_name()
+        lead_run = look in ("Studio", "Sleek", "Signal / Voltage", "Fiber")
+        order = ([self.run_group, self.card_group, self.filter_group]
+                 if lead_run else
+                 [self.card_group, self.filter_group, self.run_group])
+        lay = self.cap_flow
+        if [it.widget() for it in lay._items] == order:
+            return
+        lay._items.clear()
+        for g in order:
+            lay.addWidget(g)
+        lay.invalidate()
+
+    def _seat_run(self, rail):
+        """Swiss: Start and Stop are full-width blocks at the top of the
+        rail; everywhere else they sit in the capture bar."""
+        if rail == getattr(self, "_run_in_rail", False):
+            return
+        self._run_in_rail = rail
+        for b in (self.start_btn, self.stop_btn):
+            b.setParent(None)
+        if rail:
+            if not hasattr(self, "rail_run"):
+                self.rail_run = QtWidgets.QWidget()
+                self.rail_run.setObjectName("railRun")
+                rl = QtWidgets.QVBoxLayout(self.rail_run)
+                rl.setContentsMargins(0, 0, 0, 8)
+                rl.setSpacing(4)
+            rl = self.rail_run.layout()
+            rl.addWidget(self.start_btn)
+            rl.addWidget(self.stop_btn)
+            self.run_group.hide()
+        else:
+            gl = self.run_group.layout()
+            gl.addWidget(self.start_btn)
+            gl.addWidget(self.stop_btn)
+            self.run_group.show()
+            if hasattr(self, "rail_run"):
+                self.rail_run.setParent(None)
+        for b in (self.start_btn, self.stop_btn):
+            b.show()
+
+    def _terminal_labels(self):
+        """Root / Phosphor: the buttons are bracketed words, the mode is
+        `mode: [beginner] advanced`; elsewhere plain words."""
+        term = self.style_name() in ("Root", "Phosphor")
+        for b, text in ((self.start_btn, T(mw.tr("btn_start"))),
+                        (self.stop_btn, T(mw.tr("btn_stop"))),
+                        (self.more_btn, T("More"))):
+            b.setText(f"[ {text} ]" if term else text)
+        for b in (self.btn_beginner, self.btn_advanced):
+            name = T("Beginner") if b is self.btn_beginner else T("Advanced")
+            name = name.lower() if term else name
+            b.setText(f"[{name}]" if term and b.isChecked() else name)
 
     def _build_state_line(self):
         """The data state, at the left of the status bar: lead words and
@@ -2220,7 +2312,7 @@ class Window(QtWidgets.QMainWindow):
         state line are never dropped. Legacy keeps its own two rows."""
         if not hasattr(self, "capture_bar"):
             return
-        one = self.modern_on() and self.beginner_mode
+        one = self._merged_row()
         self._chrome_level = 0
         for level in range(4):
             self._chrome_level = level
@@ -2235,6 +2327,15 @@ class Window(QtWidgets.QMainWindow):
                 self._fit_header()
                 self._fit_controls()
         self._seat_capture_bar(one)
+
+    def _merged_row(self):
+        """Beginner puts the capture controls in the brand row only where
+        height is short (under 1280 px wide) or the style is a terminal
+        command line; a wide window keeps two intentional rows."""
+        if not (self.modern_on() and self.beginner_mode):
+            return False
+        return self.width() < 1280 or self.style_name() in (
+            "Root", "Phosphor", "Swiss")
 
     def _row_min(self, one):
         """What the header row really needs (its layout's own minimum, with
@@ -2276,6 +2377,7 @@ class Window(QtWidgets.QMainWindow):
         hl = self.header.layout()
         bar = self.capture_bar
         inside = hl.indexOf(bar) >= 0
+        self._arrange_capture()
         self.cap_left.setMinimumWidth(self.cap_flow.line_width() if one
                                       else 0)
         self.search.setMinimumWidth(self.SEARCH_MIN if one else 100)
@@ -2294,17 +2396,13 @@ class Window(QtWidgets.QMainWindow):
         outer.setAlignment(self.session_box, Qt.AlignVCenter)
         self.header.layout().setContentsMargins(
             *((12, 8, 12, 8) if one else (16, 8, 16, 8)))
-        if one == inside:
+        if one == inside and getattr(self, "_header_form", None) == \
+                (self.style_name(), one):
             return
-        if one:
-            self.root_layout.removeWidget(bar)
-            hl.insertWidget(hl.indexOf(self.hdr_subtitle) + 1, bar, 1)
-            bar.layout().setContentsMargins(4, 0, 4, 0)
-        else:
-            hl.removeWidget(bar)
-            self.root_layout.insertWidget(
-                self.root_layout.indexOf(self.header_strip) + 1, bar)
-            bar.layout().setContentsMargins(16, 6, 16, 6)
+        self.root_layout.removeWidget(bar)
+        self._arrange_header(one)
+        bar.layout().setContentsMargins(*((4, 0, 4, 0) if one else
+                                          (16, 6, 16, 6)))
         bar.setProperty("inHeader", one)
         self._repolish(bar)
 
@@ -2320,7 +2418,7 @@ class Window(QtWidgets.QMainWindow):
                   self.session_btn):
             w.setVisible(not beg)
         self.more_btn.setVisible(beg)
-        self.btn_help.setVisible(not beg)      # Beginner: Help is a tab
+        self.btn_help.setVisible(not beg and self._chrome_level < 1)
         self.cap_sep.setVisible(not beg)
         wide = self.width() >= 1280 and self._chrome_level < 1
         self.card_lbl.setVisible(wide)
@@ -2334,7 +2432,7 @@ class Window(QtWidgets.QMainWindow):
     def _fit_header(self):
         """Narrow window: the key hints leave the header buttons (they stay
         in the tooltips), so nothing is cut."""
-        one = self.modern_on() and self.beginner_mode   # the one row
+        one = self._merged_row()                        # the one row
         wide = self.width() >= 1180 and bool(self.style_name())  # Tk: none
         self.search_key.setVisible(wide and not one)
         self.hdr_subtitle.setVisible(self.width() >= 1100 and not one)
@@ -2352,8 +2450,19 @@ class Window(QtWidgets.QMainWindow):
             self.nav.fwd.setText("▸" if legacy else "▶")
         set_t = split_emoji(T(mw.tr("btn_settings")))[1]
         k = getattr(self, "shell_k", None)
-        icons = self._chrome_level >= 3 and k is not None and \
-            self.style_name() not in ("", "Root", "Phosphor", "Swiss")
+        icons = False
+        ov = self._chrome_level >= 1 and bool(self.style_name())
+        self.btn_overflow.setVisible(ov)
+        self.btn_explain.setVisible(not ov)
+        self.btn_settings.setVisible(not ov)
+        self.overflow_menu.clear()
+        self.overflow_menu.addAction(help_t,
+                                     self.open_help)
+        ex = self.overflow_menu.addAction(T("What's this?"))
+        ex.setCheckable(True)
+        ex.setChecked(self.explain_on())
+        ex.toggled.connect(self.btn_explain.setChecked)
+        self.overflow_menu.addAction(set_t, self.open_settings)
         for b, text, icon in ((self.btn_help, help_t, "help"),
                               (self.btn_settings, set_t, "settings")):
             ic = pack_icon(icon, k["fg"], 18) if icons else None
@@ -2402,6 +2511,7 @@ class Window(QtWidgets.QMainWindow):
     # ---- the view mode, explain, Inspector -------------------------------
     def _on_view_mode(self, btn):
         self.set_beginner(btn is self.btn_beginner)
+        self._terminal_labels()
 
     def set_beginner(self, on):
         self.beginner_mode = bool(on)
@@ -2872,7 +2982,9 @@ class Window(QtWidgets.QMainWindow):
         title = split_emoji(str(mw.tr("app_title")))[1]
         self.hdr_title.setText(
             "root@miniwireshark:~#" if look == "Root"
-            else title.upper() if look == "Phosphor" else title)
+            else title.upper() if look in ("Phosphor", "Signal / Voltage",
+                                           "Scope", "Studio", "Blueprint")
+            else title.lower() if look == "Fiber" else title)
         sub = T(mw.tr("app_subtitle"))
         self.hdr_subtitle.setText(sub.lower() if look == "Root" else
                                   "// " + sub if look == "Phosphor" else sub)
@@ -2881,7 +2993,7 @@ class Window(QtWidgets.QMainWindow):
         self._search_icon.setIcon(pack_icon("search", k["muted"], 16)
                                   or QtGui.QIcon())   # no pack: no icon
         terminal = look in ("Root", "Phosphor")
-        self.mark.setVisible(not terminal)
+        self.mark.setVisible(not terminal and look != "Swiss")
         if not terminal:
             self.mark.setPixmap(fin_mark(k["accent"], 22))
         self.search_key.setText(self.shortcut_text("palette") or "Ctrl+K")
@@ -2905,6 +3017,8 @@ class Window(QtWidgets.QMainWindow):
             except Exception:                        # noqa: BLE001
                 mw.LOG.exception("Qt Classic pack")
         self.crt.sync()
+        self._seat_run(look == "Swiss")
+        self._terminal_labels()
         self._place_chrome()           # measured in the style's fonts
         for tab in self.tabs.values():
             apply_table_spec(tab, look) if look else None
@@ -3123,6 +3237,32 @@ PAGE_HEAD_QSS = {
 }
 
 
+HEADER_ORDER = {        # (two rows, one merged row) per style
+    "": ("mark title sub * search_lbl search key seg ov help explain settings",
+         "mark title bar * search_lbl search key seg ov help explain settings"),
+    "Sleek": ("mark title * search key * seg ov help explain settings",
+              "mark title bar search key seg ov help explain settings"),
+    "Signal / Voltage": ("mark title sub * seg search key ov help explain settings",
+                         "mark title bar seg search key ov help explain settings"),
+    "Atlas": ("search key * mark title * seg ov help explain settings",
+              "mark title bar search key seg ov help explain settings"),
+    "Scope": ("mark title * seg search key ov help explain settings",
+              "mark title bar seg search key ov help explain settings"),
+    "Fiber": ("mark title sub * search key seg ov help explain settings",
+              "mark title bar * search key seg ov help explain settings"),
+    "Blueprint": ("mark title sub * seg search key ov help explain settings",
+                  "mark title bar seg search key ov help explain settings"),
+    "Studio": ("mark title * seg * search key ov help explain settings",
+               "mark title bar seg search key ov help explain settings"),
+    "Swiss": ("mark title sub * search key seg ov settings help explain",
+              "mark title bar search key seg ov settings help explain"),
+    "Root": ("title sub * seg search key ov help explain settings",
+             "title bar seg search key ov help explain settings"),
+    "Phosphor": ("title sub * seg search key ov help explain settings",
+                 "title bar seg search key ov help explain settings"),
+}
+
+
 def base_qss(t, look):
     """The shell drawn plainly from the palette tokens (what the style
     engine starts from), with the shell's share of each style's form:
@@ -3272,6 +3412,7 @@ def base_qss(t, look):
     QScrollBar::add-line, QScrollBar::sub-line {{ width:0; height:0; }}
     QScrollBar::add-page, QScrollBar::sub-page {{ background:none; }}
     {modern_qss(k, look) if look else ""}
+    {chrome_qss(k, look) if look else ""}
     """
 
 
@@ -3603,6 +3744,186 @@ def modern_qss(k, look):
     QScrollBar::add-line, QScrollBar::sub-line {{ width:0; height:0; }}
     QScrollBar::add-page, QScrollBar::sub-page {{ background:none; }}
     """
+
+
+def chrome_qss(k, look):
+    """The header and the capture row, each style's own: a band, a
+    masthead, a title block, a transport, a text row, a command line."""
+    mix = mw._hex_mix
+    bg, fg, card, acc, afg = k["bg"], k["fg"], k["card"], k["accent"], \
+        k["accent_fg"]
+    mono = "font-family:'Cascadia Mono','Consolas','DejaVu Sans Mono'," \
+        "monospace;"
+    H = "QFrame#header "
+    HB = "QFrame#header QPushButton#headerButton, " \
+        "QFrame#header QToolButton#headerButton"
+    cap = 'QFrame#captureBar'
+    cap_in = 'QFrame#captureBar[inHeader="true"]'
+    quiet_in = f"{cap_in} {{ background:transparent; border:0; }}"
+    strip = "QFrame#headerStrip"
+    forms = {
+        "Sleek": f"""
+        {H} {{ background:{bg}; border:0; }}
+        {strip} {{ background:{bg}; }}
+        QLabel#headerTitle {{ font-size:18px; font-weight:600; }}
+        {cap} {{ background:{mix(bg, fg, .035)}; border:0; }}
+        {quiet_in}
+        QLineEdit#search {{ border-radius:16px; min-width:300px;
+            background:{mix(bg, fg, .04)}; border:1px solid {k['border']}; }}
+        {HB} {{ background:transparent; border:0; color:{k['muted']}; }}
+        """,
+        "Signal / Voltage": f"""
+        {H} {{ background:{fg}; border:0; border-bottom:4px solid {acc}; }}
+        {strip} {{ background:{acc}; }}
+        {H} QLabel {{ color:{bg}; }}
+        QLabel#headerTitle {{ font-size:17px; font-weight:800;
+            letter-spacing:3px; color:{bg}; }}
+        {HB} {{ background:transparent; color:{bg}; border:2px solid {bg};
+            border-radius:0; font-weight:700; }}
+        {H} QFrame#segmented {{ background:transparent;
+            border:2px solid {bg}; border-radius:0; }}
+        {H} QToolButton#segment {{ background:transparent; color:{bg};
+            border:0; border-radius:0; }}
+        {H} QToolButton#segment:checked {{ background:{acc}; color:{afg};
+            border:0; font-weight:800; }}
+        {H} QLineEdit#search {{ background:{bg}; color:{fg}; border:0;
+            border-radius:0; }}
+        {H} QPushButton:disabled, {H} QToolButton:disabled {{
+            background:transparent; color:{mix(fg, bg, .45)};
+            border:2px solid {mix(fg, bg, .55)}; }}
+        {cap} {{ background:{mix(bg, fg, .08)}; border:0;
+            border-bottom:2px solid {fg}; }}
+        {quiet_in}
+        """,
+        "Atlas": f"""
+        {H} {{ background:{card}; border:0; border-bottom:3px double {acc}; }}
+        {strip} {{ background:{card}; }}
+        QLabel#headerTitle {{ font-family:{SERIF}; font-size:26px;
+            font-style:italic; font-weight:400; }}
+        {HB} {{ background:transparent; border:0; border-radius:0;
+            font-family:{SERIF}; font-style:italic; font-size:14px; }}
+        QLineEdit#search {{ background:transparent; border:0;
+            border-bottom:1px solid {k['border']}; border-radius:0;
+            font-family:{SERIF}; font-style:italic; min-width:180px; }}
+        {cap} {{ background:{bg}; border:0;
+            border-bottom:1px solid {k['border']}; }}
+        {quiet_in}
+        """,
+        "Scope": f"""
+        {H} {{ background:{bg}; border:0; border-bottom:1px dotted {acc}; }}
+        {strip} {{ background:{bg}; }}
+        QLabel#headerTitle {{ {mono} font-size:13px; letter-spacing:4px;
+            color:{acc}; font-weight:700; }}
+        {HB} {{ background:transparent; border:1px solid {k['border']};
+            border-radius:0; {mono} font-size:12px; color:{acc}; }}
+        {cap} {{ background:{bg}; border:0; border-bottom:1px solid {acc}; }}
+        {quiet_in}
+        QPushButton, QToolButton {{ {mono} font-size:12px; }}
+        """,
+        "Fiber": f"""
+        {H} {{ background:{mix(bg, acc, .07)}; border:0;
+            border-bottom:1px solid {mix(bg, acc, .45)}; }}
+        {strip} {{ background:{mix(bg, acc, .07)}; }}
+        QLabel#headerTitle {{ {mono} font-size:15px; color:{acc};
+            font-weight:500; }}
+        {cap} {{ background:{mix(bg, acc, .03)}; border:0;
+            border-bottom:1px solid {mix(bg, acc, .3)}; }}
+        {quiet_in}
+        {HB} {{ background:transparent; border:1px solid {mix(bg, acc, .4)};
+            border-radius:6px; color:{acc}; }}
+        """,
+        "Blueprint": f"""
+        {H} {{ background:{bg}; border:0; border-bottom:2px solid {acc}; }}
+        {strip} {{ background:{bg}; }}
+        QLabel#headerTitle {{ {mono} font-size:12px; letter-spacing:3px;
+            color:{acc}; border:1.5px solid {acc}; padding:3px 10px; }}
+        {HB} {{ background:transparent; border:1px solid {acc};
+            border-radius:0; {mono} font-size:11px; color:{acc}; }}
+        {cap} {{ background:{mix(bg, acc, .08)}; border:0;
+            border-bottom:1px dashed {acc}; }}
+        {quiet_in}
+        """,
+        "Studio": f"""
+        {H} {{ background:{mix(bg, fg, .08) if k['dark'] else '#2a2825'};
+            border:0; border-bottom:3px solid {acc}; }}
+        {strip} {{ background:{acc}; }}
+        {H} QLabel {{ color:#f2f2f2; }}
+        QLabel#headerTitle {{ font-size:15px; font-weight:800;
+            letter-spacing:4px; color:#f2f2f2; }}
+        {HB} {{ background:#3a3733; color:#f2f2f2; border:1px solid #55514a;
+            border-radius:4px; font-weight:700; }}
+        {H} QToolButton#segment {{ color:#d8d2c8; background:transparent;
+            border:0; }}
+        {H} QToolButton#segment:checked {{ color:#fff; background:#3a3733;
+            border-bottom:3px solid {acc}; }}
+        {cap} {{ background:{mix(bg, fg, .13)}; border:0;
+            border-bottom:1px solid {k['border']}; }}
+        {quiet_in}
+        QPushButton#primary, QPushButton#stop {{ min-height:34px;
+            max-height:34px; font-weight:800; }}
+        """,
+        "Swiss": f"""
+        {H} {{ background:{bg}; border:0; border-bottom:3px solid {fg}; }}
+        {strip} {{ background:{bg}; }}
+        QLabel#headerTitle {{ font-size:24px; font-weight:800;
+            letter-spacing:-1px; }}
+        {HB} {{ background:transparent; border:0; border-radius:0;
+            text-decoration:underline; font-weight:500; padding:0 6px; }}
+        {H} QToolButton#segment {{ background:transparent; border:0;
+            border-radius:0; font-weight:500; }}
+        {H} QToolButton#segment:checked {{ background:transparent;
+            font-weight:800; border-bottom:2px solid {acc}; }}
+        {cap} {{ background:{bg}; border:0;
+            border-bottom:1px solid {k['border']}; }}
+        {quiet_in}
+        QFrame#railRun QPushButton {{ min-height:36px; max-height:36px;
+            border-radius:0; font-weight:700; text-align:center; }}
+        QFrame#railRun QPushButton#stop, QWidget#railRun QPushButton#stop {{
+            background:transparent; border:1px solid {fg}; }}
+        """,
+        "Root": f"""
+        {H} {{ background:{bg}; border:0; border-bottom:1px dashed
+            {k['border']}; }}
+        {strip} {{ background:{bg}; }}
+        QLabel#headerTitle {{ font-size:15px; font-weight:700; color:{acc}; }}
+        {cap} {{ background:{bg}; border:0; }}
+        {quiet_in}
+        QPushButton, QToolButton {{ background:transparent; border:0;
+            border-radius:0; padding:0 6px; }}
+        QPushButton:hover, QToolButton:hover {{ background:{fg}; color:{bg}; }}
+        QPushButton#primary {{ background:transparent; color:{acc};
+            border:0; font-weight:700; }}
+        QToolButton#segment:checked {{ background:transparent; border:0;
+            color:{acc}; font-weight:700; }}
+        QLineEdit#search, QLineEdit#capFilter {{ background:transparent;
+            border:0; border-bottom:1px solid {fg}; border-radius:0;
+            padding:0 4px; }}
+        QPushButton::menu-indicator {{ image:none; width:0; }}
+        QFrame#segmented {{ border:0; background:transparent; }}
+        """,
+        "Phosphor": f"""
+        {H} {{ background:{bg}; border:0; border-bottom:1px solid
+            {mix(bg, acc, .5)}; }}
+        {strip} {{ background:{bg}; }}
+        QLabel#headerTitle {{ font-size:15px; letter-spacing:3px;
+            color:{acc}; }}
+        {cap} {{ background:{bg}; border:0; }}
+        {quiet_in}
+        QPushButton, QToolButton {{ background:transparent; border:0;
+            border-radius:0; padding:0 6px; color:{acc}; }}
+        QPushButton:hover, QToolButton:hover {{ background:{acc};
+            color:{bg}; }}
+        QPushButton#primary {{ background:transparent; color:{acc};
+            border:0; font-weight:700; }}
+        QLineEdit#search, QLineEdit#capFilter {{ background:transparent;
+            border:0; border-bottom:1px solid {mix(bg, acc, .6)};
+            border-radius:0; padding:0 4px; color:{acc}; }}
+        QPushButton::menu-indicator {{ image:none; width:0; }}
+        QFrame#segmented {{ border:0; background:transparent; }}
+        """,
+    }
+    return forms.get(look, "") + \
+        "QToolButton#headerButton::menu-indicator { image:none; width:0; }"
 
 
 def apply_table_spec(root, look):
