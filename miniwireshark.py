@@ -3872,6 +3872,193 @@ def _suppress_tcl(fn, *args):
         fn(*args)
 
 
+# ---- the loading screen's own look (V6) --------------------------------------
+# The loading screen is Tk and runs before Qt is imported, so it cannot use
+# the Qt style engine: it reads the colours and font names of the chosen
+# Modern style straight from themes/modern-pack.json. (fields order of a
+# pack line: bg side surface raised line text muted faint accent ...)
+_LOADER_FIELDS = ("bg", "side", "surface", "raised", "line", "text",
+                  "muted", "faint", "accent", "on_accent")
+# per style: (bar kind, rounded?, bar height px, mono title?)
+_LOADER_SHAPE = {
+    "Sleek": ("line", True, 6), "Signal / Voltage": ("line", False, 6),
+    "Atlas": ("line", False, 4), "Scope": ("line", False, 4),
+    "Fiber": ("line", True, 5), "Blueprint": ("line", False, 4),
+    "Studio": ("line", True, 6), "Swiss": ("line", False, 8),
+    "Root": ("cells", False, 14), "Phosphor": ("cells", False, 14)}
+_LOADER_MONO = ("Root", "Phosphor")
+_LOADER_MONO_FALLBACK = ("Cascadia Mono", "Consolas", "DejaVu Sans Mono",
+                         "Menlo", "Liberation Mono", "Courier New")
+
+
+def _loader_pack_lines(style, dark):
+    """-> {field: '#rrggbb'} and the style's font names, from the pack
+    already loaded or, before that, from the pack file (the add-on's own
+    copy next to this script, or the downloaded one). {} when none."""
+    line = None
+    fonts = ()
+    if MODERN_LINES.get(style):
+        line = MODERN_LINES[style][1 if dark else 0]
+        fonts = MODERN_FONTS.get(style, ())
+    else:
+        for path in (os.path.join(os.path.dirname(os.path.abspath(
+                __file__)), "themes", "modern-pack.json"),
+                modern_pack_path()):
+            try:
+                if os.path.getsize(path) > MODERN_PACK_MAX:
+                    continue
+                with open(path, "rb") as f:
+                    pack = json.loads(f.read().decode("utf-8"))
+                line = pack["styles"][style]["dark" if dark else "light"]
+                fonts = tuple(pack.get("fonts", {}).get(style, ()))
+                break
+            except (OSError, ValueError, KeyError, TypeError):
+                continue
+    if not line:
+        return {}, ()
+    vals = str(line).lower().split()
+    out = {k: v for k, v in zip(_LOADER_FIELDS, vals)
+           if re.fullmatch(r"#[0-9a-f]{6}", v)}
+    return (out if len(out) == len(_LOADER_FIELDS) else {}), fonts
+
+
+def loader_look(config):
+    """-> dict(style, dark, bg, side, surface, line, text, muted, accent,
+    on_accent, fonts) for the loading screen when Modern is the chosen
+    look (and the colour-contrast mode is off), else None (Legacy)."""
+    if not config or config.get("appearance.mode", "Legacy") != "Modern":
+        return None
+    if config.get("appearance.high_contrast", False):
+        return None
+    style = config.get("appearance.modern_style", "Sleek")
+    if style not in MODERN_STYLES:
+        style = "Sleek"
+    dark = resolve_theme(config.get("appearance.theme", "Light")) == "Dark"
+    vals, fonts = _loader_pack_lines(style, dark)
+    if not vals:
+        return None
+    vals.update(style=style, dark=dark, fonts=tuple(fonts))
+    return vals
+
+
+def _loader_family(names, mono=False):
+    """First installed family out of `names` (then a monospaced or sans
+    fallback). Called with a Tk root alive."""
+    try:
+        have = set(tkfont.families())
+    except (tk.TclError, RuntimeError):
+        have = set()
+    for f in tuple(names) + (_LOADER_MONO_FALLBACK if mono else ()):
+        if f in have:
+            return f
+    if mono:
+        with contextlib.suppress(tk.TclError, RuntimeError):
+            return tkfont.nametofont("TkFixedFont").actual("family")
+    return _mw_family_legacy()
+
+
+class _LoaderBar(tk.Frame):
+    """The loading screen's progress bar: drawn on a canvas, in the style's
+    accent, and eased towards each new value (about 120 ms, so a jump from
+    38 to 52 % glides instead of snapping). Styles with a terminal look
+    draw it as a row of cells. `bar["value"]` works like ttk's."""
+
+    EASE_S = 0.12
+
+    def __init__(self, master, look, fonts, reduce_motion=False):
+        self.look = look
+        super().__init__(master, bg=look["bg"])
+        kind, rounded, height = look["shape"]
+        self.kind, self.rounded, self.h = kind, rounded, height
+        self.target = self.shown = 0.0
+        self._t = time.perf_counter()
+        self._job = None
+        self._still = bool(reduce_motion)
+        self.canvas = tk.Canvas(self, height=height, bg=look["bg"],
+                                highlightthickness=0, bd=0)
+        self.pct = tk.Label(self, text="0%", bg=look["bg"],
+                            fg=look["muted"], font=fonts["mono_small"],
+                            width=5, anchor="e")
+        self.pct.pack(side="right", padx=(12, 0))
+        self.canvas.pack(side="left", fill="x", expand=True)
+        self.canvas.bind("<Configure>", lambda e: self._draw())
+
+    def __setitem__(self, key, value):
+        if key == "value":
+            self.set(value)
+        else:
+            super().__setitem__(key, value)
+
+    def __getitem__(self, key):
+        return self.target if key == "value" else super().__getitem__(key)
+
+    def set(self, value):
+        try:
+            value = max(0.0, min(100.0, float(value)))
+        except (TypeError, ValueError):
+            return
+        if value < self.target:          # a new phase: start again, no glide
+            self.shown = value
+        self.target = value
+        self.tick()
+
+    def tick(self):
+        now = time.perf_counter()
+        dt = max(0.0, min(0.5, now - self._t))
+        self._t = now
+        if self._still or abs(self.target - self.shown) < 0.15:
+            self.shown = self.target
+        else:
+            self.shown += (self.target - self.shown) * (
+                1.0 - math.exp(-dt / self.EASE_S))
+        self._draw()
+        if self.shown != self.target and self._job is None:
+            with contextlib.suppress(tk.TclError):
+                self._job = self.after(16, self._again)
+
+    def _again(self):
+        self._job = None
+        if self.winfo_exists():
+            self.tick()
+
+    def _draw(self):
+        c = self.canvas
+        try:
+            w = max(2, c.winfo_width())
+        except tk.TclError:
+            return
+        lk, h = self.look, self.h
+        c.delete("all")
+        frac = self.shown / 100.0
+        if self.kind == "cells":                 # [#####-----]
+            n = 24
+            gap = 2
+            cw = (w - gap * (n - 1)) / n
+            full = int(round(frac * n))
+            for i in range(n):
+                x0 = i * (cw + gap)
+                c.create_rectangle(
+                    x0, 0, x0 + cw, h, width=0,
+                    fill=lk["accent"] if i < full else lk["line"])
+        else:
+            r = h / 2.0 if self.rounded else 0
+            self._bar(c, 0, w, lk["line"], r, h)
+            fw = w * frac
+            if fw >= 1:
+                self._bar(c, 0, max(fw, 2 * r) if r else fw,
+                          lk["accent"], r, h)
+        self.pct.config(text=f"{int(self.shown)}%")
+
+    @staticmethod
+    def _bar(c, x0, x1, color, r, h):
+        if not r:
+            c.create_rectangle(x0, 0, x1, h, width=0, fill=color)
+            return
+        c.create_oval(x0, 0, x0 + 2 * r, h, width=0, fill=color)
+        c.create_oval(x1 - 2 * r, 0, x1, h, width=0, fill=color)
+        c.create_rectangle(x0 + r, 0, x1 - r, h, width=0, fill=color)
+
+
 class LoaderWindow(tk.Frame):
     """Runtime Manager & Welcome Center.
 
@@ -3927,6 +4114,14 @@ class LoaderWindow(tk.Frame):
         self.good = t.get("good_fg", "#0b6b3a")
         self.warn = t.get("warn_fg", "#8a5a00")
         self.bad = t.get("danger_fg", "#a01a08")
+        self.look = loader_look(config)
+        if self.look:
+            lk = self.look
+            self.bg, self.fg, self.muted = lk["bg"], lk["text"], lk["muted"]
+            self.accent, self.card_bg = lk["accent"], lk["surface"]
+            self.line = lk["line"]
+        else:
+            self.line = t.get("border", "#e0e2e8")
         super().__init__(master, bg=self.bg)
         self.mode = mode
         self.q = queue.Queue()
@@ -3941,52 +4136,103 @@ class LoaderWindow(tk.Frame):
                   if e.widget is self else None)
 
     # ---- layout ------------------------------------------------------------------
+    def _make_fonts(self):
+        """The loading screen's fonts: the chosen style's own families
+        when Modern, the classic window's otherwise."""
+        lk = self.look
+        F = tkfont.Font
+        if lk:
+            mono = lk["style"] in _LOADER_MONO
+            names = lk["fonts"]
+            body = _loader_family(names[:1], mono)
+            disp = _loader_family(tuple(names[1:2]) + tuple(names[:1]), mono)
+            mono_fam = _loader_family(("Cascadia Mono",), True)
+            self._fonts = dict(
+                title=F(root=self, family=disp, size=22, weight="bold"),
+                sub=F(root=self, family=body, size=12),
+                status=F(root=self, family=body, size=12, weight="bold"),
+                small=F(root=self, family=body, size=10),
+                small_b=F(root=self, family=body, size=10, weight="bold"),
+                mono_small=F(root=self, family=mono_fam, size=10))
+            self._font_names = {k: v for k, v in self._fonts.items()}
+        else:
+            self._fonts = {}
+            self._font_names = dict(
+                title=mw_font(16, "bold"), sub=mw_font(10),
+                status=mw_font(11, "bold"), small=mw_font(9),
+                small_b=mw_font(9, "bold"), mono_small=mw_font(9))
+
     def _build(self):
-        hdr = tk.Frame(self, bg="#2b3a55", padx=18, pady=12)
-        hdr.pack(fill="x")
-        left = tk.Frame(hdr, bg="#2b3a55")
+        lk = self.look
+        self._make_fonts()
+        fn = self._font_names
+        style = lk["style"] if lk else ""
+        mono_title = style in _LOADER_MONO
+        # one plain sentence; the style's own voice only in its title
+        title = {"Root": "root@miniwireshark:~# starting",
+                 "Phosphor": "> BOOT_"}.get(
+            style, f"MiniWireshark {SCRIPT_VERSION}"
+            if self.mode == "maintenance" else "MiniWireshark")
+        hdr = tk.Frame(self, bg=self.bg, padx=28,
+                       pady=(10 if self.mode == "maintenance" else 8))
+        self.hdr = hdr
+        hdr.pack(fill="x", pady=(0 if self.mode == "maintenance" else 48,
+                                 0))
+        left = tk.Frame(hdr, bg=self.bg)
         left.pack(side="left", fill="x", expand=True)
-        tk.Label(left, text=f"MiniWireshark {SCRIPT_VERSION}", fg="white",
-                 bg="#2b3a55", font=mw_font(16, "bold")).pack(
-            anchor="w")
+        tk.Label(left, text=title, fg=self.accent if mono_title
+                 else self.fg, bg=self.bg,
+                 font=fn["title"] if not mono_title else fn["status"],
+                 anchor="w").pack(anchor="w")
         self.sub_var = DisplayVar(
             value="Runtime Manager — checking everything is ready"
             if self.mode == "maintenance" else
-            "Getting everything ready — quick after the first time")
-        tk.Label(left, textvariable=self.sub_var, fg="#c8d2e0",
-                 bg="#2b3a55").pack(anchor="w")
-        self.health_lbl = tk.Label(hdr, text="● Checking", fg="#2b3a55",
-                                   bg="#c8d2e0", padx=10, pady=4,
-                                   font=mw_font(10, "bold"))
-        self.health_lbl.pack(side="right")
-        body = tk.Frame(self, bg=self.bg, padx=18, pady=10)
+            "Getting your network ready")
+        tk.Label(left, textvariable=self.sub_var, fg=self.muted,
+                 bg=self.bg, font=fn["sub"], anchor="w").pack(
+            anchor="w", pady=(2, 0))
+        # the health chip appears only once there is something to say
+        # (never a green "Healthy" before the checks have run)
+        self.health_lbl = tk.Label(hdr, text="● Checking",
+                                   fg=self.muted, bg=self.card_bg,
+                                   padx=10, pady=4, font=fn["small_b"])
+        body = tk.Frame(self, bg=self.bg, padx=28, pady=10)
         body.pack(fill="both", expand=True)
         self.body = body
         stages = tk.Frame(body, bg=self.bg)
-        stages.pack(fill="x", pady=(0, 6))
-        self.stage_lbls = {}
+        self.stages_frame = stages       # shown only while something is
+        self.stage_lbls = {}             # really being installed
         for i, name in enumerate(RuntimeManager.STAGES):
             lb = tk.Label(stages, text=f"○ {name}", bg=self.bg, fg=self.muted,
-                          font=mw_font(9))
+                          font=fn["small"])
             lb.pack(side="left", padx=(0, 4))
             if i < len(RuntimeManager.STAGES) - 1:
                 tk.Label(stages, text="›", bg=self.bg,
                          fg=self.muted).pack(side="left", padx=(0, 4))
             self.stage_lbls[name] = lb
-        self.status_var = DisplayVar(value="Starting …")
-        tk.Label(body, textvariable=self.status_var, bg=self.bg, fg=self.fg,
-                 font=mw_font(11, "bold"), anchor="w",
-                 justify="left", wraplength=600).pack(fill="x")
-        self.progress = ttk.Progressbar(body, mode="determinate",
-                                        maximum=100)
-        self.progress.pack(fill="x", pady=(6, 2))
+        self.status_var = DisplayVar(value="Starting…")
+        self.status_lbl = tk.Label(
+            body, textvariable=self.status_var, bg=self.bg, fg=self.fg,
+            font=fn["status"], anchor="w", justify="left", wraplength=640)
+        self.status_lbl.pack(fill="x")
+        blook = lk or {"bg": self.bg, "line": self.line,
+                       "accent": self.accent, "muted": self.muted}
+        blook["shape"] = _LOADER_SHAPE.get(style, ("line", True, 6))
+        self.progress = _LoaderBar(
+            body, blook, {"mono_small": fn["mono_small"]},
+            reduce_motion=bool(self.config.get(
+                "appearance.reduce_motion", False)) if self.config
+            else False)
+        self.progress.pack(fill="x", pady=(10, 4))
         self.speed_var = DisplayVar(value="")
         tk.Label(body, textvariable=self.speed_var, bg=self.bg,
-                 fg=self.muted, anchor="w").pack(fill="x")
+                 fg=self.muted, anchor="w", font=fn["small"]).pack(fill="x")
         self.card = tk.Frame(body, bg=self.bg)
         self.card.pack(fill="both", expand=True, pady=(6, 4))
+        # the details bar (technical details, Copy) is for when something
+        # went wrong: it appears with the first error, not before
         bar = tk.Frame(body, bg=self.bg)
-        bar.pack(fill="x")
+        self.details_bar = bar
         tk.Checkbutton(bar, text="Show technical details",
                        variable=self.details_var, bg=self.bg, fg=self.fg,
                        selectcolor=self.card_bg, activebackground=self.bg,
@@ -4013,13 +4259,33 @@ class LoaderWindow(tk.Frame):
         self.log.tag_configure("warn", foreground=t.get("warn_fg",
                                                         "#8a5a00"))
         self.log.tag_configure("detail", foreground=self.muted)
-        self.footer = tk.Label(self, text="Please wait …",
-                               bg=t.get("side_bg", "#e3e6eb"), fg=self.fg,
+        self.footer = tk.Label(self, text="",
+                               bg=t.get("side_bg", "#e3e6eb") if not self.look
+                               else self.card_bg, fg=self.fg if not self.look
+                               else self.muted,
                                anchor="w", justify="left", wraplength=740,
-                               padx=12, pady=5)
-        # packed ahead of the body so a short screen squeezes the body,
-        # not the hint line at the bottom
-        self.footer.pack(side="bottom", fill="x", before=self.body)
+                               padx=12, pady=5, font=fn["small"])
+        self._footer_shown = False
+
+    def _set_footer(self, text):
+        """The hint line at the bottom exists only while it has something
+        to say. Packed ahead of the body so a short screen squeezes the
+        body, not the hint line."""
+        with contextlib.suppress(tk.TclError):
+            if text:
+                self.footer.config(text=text)
+                if not self._footer_shown:
+                    self.footer.pack(side="bottom", fill="x",
+                                     before=self.body)
+                    self._footer_shown = True
+            elif self._footer_shown:
+                self.footer.pack_forget()
+                self._footer_shown = False
+
+    def _show_details_bar(self):
+        with contextlib.suppress(tk.TclError):
+            if not self.details_bar.winfo_ismapped():
+                self.details_bar.pack(fill="x", after=self.card)
 
     def _toggle_details(self):
         if self.details_var.get():
@@ -4133,6 +4399,8 @@ class LoaderWindow(tk.Frame):
             k = it[0]
             try:
                 if k == "log":
+                    if it[2] == "err":
+                        self._show_details_bar()
                     self.log.config(state="normal")
                     self.log.insert("end", it[1] + "\n", it[2] or ())
                     self.log.see("end")
@@ -4142,7 +4410,7 @@ class LoaderWindow(tk.Frame):
                 elif k == "progress":
                     self.progress["value"] = it[1]
                 elif k == "footer":
-                    self.footer.config(text=it[1])
+                    self._set_footer(it[1])
                 elif k == "speed":
                     self.speed_var.set(it[1])
                 elif k == "stage":
@@ -4159,6 +4427,8 @@ class LoaderWindow(tk.Frame):
                 pass
         if self.mode == "maintenance":
             return          # inside the app: its own main loop draws
+        with contextlib.suppress(AttributeError, tk.TclError):
+            self.progress.tick()
         try:
             self.update_idletasks()
             self.update()
@@ -4167,6 +4437,10 @@ class LoaderWindow(tk.Frame):
 
     def _set_stage(self, name, state):
         self.stage_state[name] = state
+        with contextlib.suppress(tk.TclError):
+            if not self.stages_frame.winfo_manager():
+                self.stages_frame.pack(fill="x", pady=(0, 6),
+                                       before=self.status_lbl)
         lb = self.stage_lbls.get(name)
         if lb is None:
             return
@@ -4191,8 +4465,15 @@ class LoaderWindow(tk.Frame):
                          t.get("warn_fg", "#8a5a00")),
             "failed": ("✖ Problem", t.get("danger_bg", "#fbe9e7"),
                        t.get("danger_fg", "#8a1a08"))}.get(
-            kind, ("● Checking", "#c8d2e0", "#2b3a55"))
+            kind, ("", "", ""))
+        if not text:                       # still checking: say nothing
+            self.health_lbl.pack_forget()
+            return
+        if self.look:      # the style's own tint, not the classic palette
+            bg, fg = self.card_bg, {"healthy": self.fg, "failed": self.bad
+                                    }.get(kind, self.warn)
         self.health_lbl.configure(text=text, bg=bg, fg=fg)
+        self.health_lbl.pack(side="right")
 
     def _bring_forward(self):
         """5.3.4 (review): a question the start waits for is shown where
@@ -4285,6 +4566,7 @@ class LoaderWindow(tk.Frame):
             ttk.Button(row, text="Copy details",
                        command=self._copy_details).pack(side="right")
             self._set_health("failed")
+            self._show_details_bar()
         else:
             f = self._card_frame(kw.get("title", "Question"),
                                  kw.get("text", ""))
@@ -4318,6 +4600,7 @@ class LoaderWindow(tk.Frame):
         self.post_log(m, "err")
         self.post_footer("Close this window to exit. Details are in the "
                          "log: " + PATHS.log_file)
+        self._show_details_bar()
         self.pump()
         choice = {"v": None}
         try:
@@ -4372,10 +4655,11 @@ class LoaderWindow(tk.Frame):
         self.speed_var.set("")
         self._set_health(health)
         with contextlib.suppress(tk.TclError):
-            self.copy_btn.master.pack_forget()      # details bar
+            self.details_bar.pack_forget()
             self.logf.pack_forget()
         self.sub_var.set("Welcome — your network, explained in plain "
                          "English")
+        self.hdr.pack_configure(pady=(0, 0))
         self.status_var.set("Welcome back!" if not first_time else
                             f"Welcome to MiniWireshark "
                             f"{'.'.join(SCRIPT_VERSION.split('.')[:2])}!")
@@ -4463,10 +4747,9 @@ class LoaderWindow(tk.Frame):
                        font=mw_font(10, "underline"))
         rep.pack(side="right")
         rep.bind("<Button-1>", lambda e: self._choose("repair"))
-        self.footer.config(text="Enter = Start Monitoring · Tab moves "
-                                "between choices · new networks start in "
-                                "Quiet Mode", wraplength=720,
-                           justify="left")
+        self._set_footer(translate_text(
+            "Enter = Start Monitoring · Tab moves between choices · new "
+            "networks start in Quiet Mode"))
         self.winfo_toplevel().bind("<Return>",
                                    lambda e: self._choose("monitor"))
         self.winfo_toplevel().protocol("WM_DELETE_WINDOW",
@@ -4597,7 +4880,7 @@ class LoaderWindow(tk.Frame):
             self.progress["value"] = 0
             self.sub_var.set(title)
             self.speed_var.set("")
-            self.footer.config(text="Please wait …")
+            self._set_footer("")
 
     def cover(self):
         """Lie over the whole window, so the main window can be built and
@@ -4615,14 +4898,12 @@ class LoaderWindow(tk.Frame):
         steps = self.__dict__.setdefault("_warm", [])
         if steps and steps[-1][2] is None:
             steps[-1][2] = now - steps[-1][1]
-        if text:
+        if text and not (steps and steps[-1][0] == text):
             steps.append([text, now, None])
         lines = []
-        for t, _t0, took in steps:
+        for t, _t0, took in steps[-4:]:       # the last few, no timings
             mark = "\u2713" if took is not None else "\u25b8"
-            lines.append(f"{mark}  {translate_text(t)}" + (
-                f"   {took:.2f} s" if took is not None and took >= 0.05
-                else ""))
+            lines.append(f"{mark}  {translate_text(t)}")
         try:
             for lb in self.stage_lbls.values():   # the Runtime Manager's
                 lb.master.pack_forget()           # stages: not these
@@ -4631,11 +4912,11 @@ class LoaderWindow(tk.Frame):
             if lbl is None or not lbl.winfo_exists():
                 lbl = self._warm_lbl = tk.Label(
                     self.card, bg=self.bg, fg=self.muted, anchor="nw",
-                    justify="left", font=mw_font(10))
+                    justify="left", font=self._font_names["small"])
                 lbl.pack(fill="x", anchor="w", pady=(8, 0))
             lbl.configure(text="\n".join(lines))
             if text:
-                self.status_var.set(text + " …")
+                self.status_var.set(text + "…")
             if pct is not None:
                 self.progress["value"] = pct
             if live:
@@ -4669,13 +4950,13 @@ def warm_up_before_window(loader, cfg):
     if not FEATURES.get("warm_start", True) or SAFE_MODE:
         return done
     t0 = time.perf_counter()
-    loader.post_health("degraded" if CAPTURE_LIMITED[0] or HANDOFF_NOTE[0]
-                       else "healthy")
+    if CAPTURE_LIMITED[0] or HANDOFF_NOTE[0]:   # never "Healthy" before the
+        loader.post_health("degraded")          # checks have actually run
     loader.warm_step("Remembering text sizes from last time", 0)
     done["text_widths"] = TEXT_WIDTHS.load(loader)
     if needs_calibration(cfg) and not os.environ.get("MW_NO_CALIBRATION"):
-        loader.warm_step("Measuring this computer's speed — only on the "
-                         "first start (about 2 seconds)", 0)
+        loader.warm_step("Measuring this computer's speed (first start "
+                         "only)", 0)
         box = []
 
         def run():
@@ -4970,20 +5251,36 @@ def install_qt(progress=None, cancel=lambda: False, packages=None):
         raise RuntimeError_("other", "Qt needs Python 3.10 or newer on "
                                      "Windows, Linux or macOS")
     pk = packages or PRIVATE_PACKAGES
-    for i, (filename, sha, size) in enumerate(QT_WHEELS[key]):
+    wheels = QT_WHEELS[key]
+    total = sum(w[2] for w in wheels)
+
+    def adapt(i):
+        """fetch_to_file's (stage, fraction, text, extra) -> the plain
+        progress(done_bytes, total_bytes, label) the callers use"""
+        before = sum(w[2] for w in wheels[:i])
+        size = wheels[i][2]
+
+        def cb(stage, frac, text, extra):
+            if progress:
+                progress(before + min(1.0, max(0.0, frac)) * size, total,
+                         text)
+        return cb
+    for i, (filename, sha, size) in enumerate(wheels):
         dest = os.path.join(pk.cache, filename)
         url = pypi_file_url(filename)
-        if progress:
-            progress("Download", 0.0, f"{filename} ({size / 1e6:.0f} MB)",
-                     {"step": i})
-        fetch_to_file(url, dest, sha, "packages", progress, cancel,
+        cb = adapt(i)
+        cb("Download", 0.0, f"{filename} ({size / 1e6:.0f} MB)", {})
+        fetch_to_file(url, dest, sha, "packages", cb, cancel,
                       size_hint=size, max_bytes=size + (1 << 20),
                       timeout=120)
         pk.install_wheel_file(dest, source=url, sha=sha)
+        if progress:
+            progress(sum(w[2] for w in wheels[:i + 1]), total,
+                     "Unpacking")
     pk.activate()
     importlib.invalidate_caches()
     if not MODERN_LINES and not load_modern_pack():
-        install_modern_pack(progress, cancel)
+        install_modern_pack(None, cancel)
     return QT_VERSION
 
 
@@ -4993,6 +5290,45 @@ def qt_offer_wanted(cfg, environ=None, addon=None, have_qt=None):
     folder, why = qt_window_wanted(cfg, environ, addon, have_qt)
     return not folder and why == "PySide6 is not installed" and \
         bool(qt_wheel_key()) and not FROZEN
+
+
+def _accepts_kwarg(fn, name):
+    try:
+        ps = inspect.signature(fn).parameters
+    except (TypeError, ValueError):
+        return False
+    return name in ps or any(p.kind == p.VAR_KEYWORD for p in ps.values())
+
+
+def _loader_geometry(root):
+    """(x, y, w, h) of the loading window on the screen, or None."""
+    with contextlib.suppress(tk.TclError):
+        root.update_idletasks()
+        return (root.winfo_rootx(), root.winfo_rooty(),
+                root.winfo_width(), root.winfo_height())
+    return None
+
+
+def _import_qt_beside_loader(loader):
+    """Import PySide6's widgets on a helper thread while the loading
+    screen keeps drawing, so the bar never freezes in the hand-off."""
+    err = []
+
+    def work():
+        try:
+            importlib.import_module("PySide6.QtWidgets")
+        except Exception as e:                       # noqa: BLE001
+            err.append(e)
+    th = threading.Thread(target=work, daemon=True, name="qt-import")
+    th.start()
+    pct = 90.0
+    while th.is_alive():
+        pct = min(95.0, pct + 0.25)
+        loader.post_progress(pct)
+        loader.pump()
+        th.join(0.03)
+    if err:
+        raise err[0]
 
 
 def run_qt_window(root, loader, cfg, ident, action, folder):
@@ -5012,9 +5348,17 @@ def run_qt_window(root, loader, cfg, ident, action, folder):
     try:
         if folder not in sys.path:
             sys.path.insert(0, folder)
+        # the bar keeps moving while Qt is imported (a second or two on a
+        # cold start): the heavy import runs beside the loading screen
+        loader.build_step("Opening the Modern window", 90)
+        _import_qt_beside_loader(loader)
         mod = importlib.import_module(QT_ADDON_MODULE)
-        mod.run(sys.modules[__name__], cfg, ident[:3], action,
-                on_shown=on_shown)
+        loader.build_step("Opening the Modern window", 96)
+        kw = {"on_shown": on_shown}
+        geo = _loader_geometry(root)
+        if geo and _accepts_kwarg(mod.run, "start_geometry"):
+            kw["start_geometry"] = geo       # the Qt window opens on it
+        mod.run(sys.modules[__name__], cfg, ident[:3], action, **kw)
     except Exception as e:                           # noqa: BLE001
         if shown:
             raise                     # it ran: a real error, not a start
@@ -9363,14 +9707,8 @@ def is_private_ip(ip):
 
 
 def _human_bytes(n):
-    # 5.3.4 QA: the unit is chosen after rounding, so 1,048,575 bytes is
-    # "1.0 MB", not "1024.0 KB".
-    n = float(n or 0)
-    for unit in ("B", "KB", "MB", "GB"):
-        if round(n, 0 if unit == "B" else 1) < 1024 or unit == "GB":
-            return f"{n:.0f} {unit}" if unit == "B" else f"{n:.1f} {unit}"
-        n /= 1024
-    return f"{n:.1f} GB"
+    """Kept for its many callers: the canonical size text."""
+    return format_size(n)
 
 
 # 5.3.4: carrier-grade NAT / Tailscale space (RFC 6598), never the Internet
@@ -9732,19 +10070,100 @@ DHCPV6_MSG = {1: "looking for an IPv6 address (Solicit)",
               9: "declining an address", 11: "asking for network settings"}
 
 
+def _decimal_mark():
+    """The decimal separator of the current language."""
+    return "," if CURRENT_LOCALE in ("fr", "es") else "."
+
+
+_SI_UNITS = {"en": ("B", "kB", "MB", "GB", "TB"),
+             "es": ("B", "kB", "MB", "GB", "TB"),
+             "fr": ("o", "ko", "Mo", "Go", "To")}
+
+
+def _si_number(v, axis=False):
+    """v (already scaled) -> at most 3 significant digits: 1.5, 12.3, 123
+    (the same digits an axis shows, without a trailing ".0")."""
+    a = abs(v)
+    text = f"{v:.1f}" if a < 100 else f"{v:.0f}"
+    if axis and "." in text:
+        text = text.rstrip("0").rstrip(".")
+    return text.replace(".", _decimal_mark())
+
+
+def _si_scale(v, steps):
+    """-> (scaled value, index of unit): the unit is chosen after
+    rounding, so 999,950 bytes read "1.0 MB", never "1000.0 kB"."""
+    v = float(v or 0)
+    k = 0
+    while k < steps - 1 and round(abs(v), 0 if k == 0 else 1) >= 1000:
+        v /= 1000.0
+        k += 1
+    if k and k < steps - 1 and round(abs(v), 1 if abs(v) < 100 else 0) \
+            >= 1000:
+        v /= 1000.0
+        k += 1
+    return v, k
+
+
+def format_size(b, axis=False):
+    """Bytes -> "512 B", "1.5 kB", "12.3 MB", "123 GB" (SI, 1000 based;
+    French "ko", "Mo"; locale decimal mark)."""
+    units = _SI_UNITS.get(CURRENT_LOCALE, _SI_UNITS["en"])
+    v, k = _si_scale(b, len(units))
+    num = f"{v:.0f}" if k == 0 else _si_number(v, axis)
+    return f"{num} {units[k]}"
+
+
+def format_rate(b, axis=False):
+    """Bytes per second -> "512 B/s", "1.5 kB/s", "12.3 MB/s"."""
+    units = _SI_UNITS.get(CURRENT_LOCALE, _SI_UNITS["en"])
+    v, k = _si_scale(b, len(units))
+    num = f"{v:.0f}" if k == 0 else _si_number(v, axis)
+    return f"{num} {units[k]}/s"
+
+
+_DURATION_WORDS = {"en": ("s", "min", "h", "d"), "es": ("s", "min", "h", "d"),
+                   "fr": ("s", "min", "h", "j")}
+
+
+def format_duration(sec):
+    """Seconds -> "<1 s", "42 s", "1 min 05 s", "2 h 05 min", "3 d 4 h"."""
+    try:
+        raw = max(0.0, float(sec or 0))
+    except (TypeError, ValueError):
+        raw = 0.0
+    s_, m_, h_, d_ = _DURATION_WORDS.get(CURRENT_LOCALE,
+                                         _DURATION_WORDS["en"])
+    if 0 < raw < 1:
+        return f"<1 {s_}"
+    n = int(raw)
+    if n < 60:
+        return f"{n} {s_}"
+    if n < 3600:
+        return f"{n // 60} {m_} {n % 60:02d} {s_}"
+    if n < 86400:
+        return f"{n // 3600} {h_} {(n % 3600) // 60:02d} {m_}"
+    return f"{n // 86400} {d_} {(n % 86400) // 3600} {h_}"
+
+
 def axis_number(v):
     """A chart axis number with as many decimals as small values need,
     so neighbouring grid lines never read the same (crowd test #27: a
-    DNS axis from 0 to 0.5 ms read "0" twice)."""
+    DNS axis from 0 to 0.5 ms read "0" twice). No trailing ".0"; the
+    decimal mark of the current language."""
     v = float(v or 0)
     if v == 0:
         return "0"
     a = abs(v)
     if a < 1:
-        return f"{v:.2f}"
-    if a < 10:
-        return f"{v:.1f}"
-    return f"{v:,.0f}"
+        text = f"{v:.2f}"
+    elif a < 10:
+        text = f"{v:.1f}"
+    else:
+        return f"{v:,.0f}"
+    if "." in text:
+        text = text.rstrip("0").rstrip(".")
+    return text.replace(".", _decimal_mark())
 
 
 def bit_rate(bps):
@@ -9758,31 +10177,12 @@ def bit_rate(bps):
 
 
 def human_rate(bps):
-    """Bytes per second → friendly text."""
-    bps = float(bps or 0)
-    for unit in ("B/s", "KB/s", "MB/s", "GB/s"):
-        if round(bps, 0 if unit == "B/s" else 1) < 1024 or unit == "GB/s":
-            return f"{bps:.0f} {unit}" if unit == "B/s" else \
-                f"{bps:.1f} {unit}"
-        bps /= 1024
-    return f"{bps:.1f} GB/s"
+    """Bytes per second → friendly text (the canonical format_rate)."""
+    return format_rate(bps)
 
 
 def human_duration(sec):
-    try:
-        raw = max(0.0, float(sec or 0))
-    except (TypeError, ValueError):
-        raw = 0.0
-    if 0 < raw < 1:
-        return "<1s"            # was "0s" for a connection that lasted 0.4 s
-    sec = int(raw)
-    if sec < 60:
-        return f"{sec}s"
-    if sec < 3600:
-        return f"{sec // 60}m {sec % 60:02d}s"
-    if sec < 86400:
-        return f"{sec // 3600}h {(sec % 3600) // 60:02d}m"
-    return f"{sec // 86400}d {(sec % 86400) // 3600}h"
+    return format_duration(sec)
 
 
 def fmt_clock(ts, with_date=False):
@@ -31627,7 +32027,7 @@ Yes ¦ Oui ¦ Sí
 Welcome — your network, explained in plain English ¦ Bienvenue — votre réseau expliqué simplement ¦ Bienvenido — su red, explicada con palabras sencillas
 Healthy ¦ Sain ¦ Correcto
 Start Monitoring ¦ Commencer la surveillance ¦ Empezar a vigilar
-Pick the best network card and start watching. ¦ Choisit la meilleure carte réseau et commence à observer. ¦ Elige la mejor tarjeta de red y empieza a observar.
+Pick the best network card and start watching. ¦ Choisit la meilleure carte réseau et commence à observer. ¦ Elija la mejor tarjeta de red y empiece a observar.
 Try Demo Mode ¦ Essayer le mode démo ¦ Probar el modo demo
 Explore with simulated data. Nothing real is shown. ¦ Explorer avec des données simulées. Rien de réel n'est affiché. ¦ Explore con datos simulados. No se muestra nada real.
 Quick Start Guide ¦ Guide de démarrage rapide ¦ Guía de inicio rápido
@@ -31734,7 +32134,7 @@ Local IP ¦ IP locale ¦ IP local
 MAC address ¦ Adresse MAC ¦ Dirección MAC
 Made by ¦ Fabricant ¦ Fabricante
 Confidence ¦ Confiance ¦ Confianza
-Evidence ¦ Preuve ¦ Prueba
+Evidence ¦ Preuve ¦ Evidencia
 Status ¦ État ¦ Estado
 Traffic ↑/↓ ¦ Trafic ↑/↓ ¦ Tráfico ↑/↓
 Last seen ¦ Vu en dernier ¦ Última vez
@@ -31802,7 +32202,7 @@ New this hour ¦ Nouveaux cette heure ¦ Nuevos en esta hora
 Forget dragged positions ¦ Oublier les positions déplacées ¦ Olvidar posiciones movidas
 List view ¦ Vue en liste ¦ Vista de lista
 Map view ¦ Vue en carte ¦ Vista de mapa
-Kind ¦ Genre ¦ Clase
+Kind ¦ Type ¦ Tipo
 Address ¦ Adresse ¦ Dirección
 Connected via ¦ Connecté via ¦ Conectado mediante
 Network health ¦ Santé du réseau ¦ Salud de la red
@@ -33364,7 +33764,7 @@ This device is no longer listed (it expired, or the data was cleared). ¦ Cet ap
 This item is no longer listed (it expired, or the data was cleared or replaced). ¦ Cet élément n'est plus dans la liste (il a expiré, ou les données ont été effacées ou remplacées). ¦ Este elemento ya no está en la lista (caducó o los datos se borraron o se reemplazaron).
 Open it ¦ L'ouvrir ¦ Abrirlo
 Paused while the pointer is over the list — move it away to resume ¦ En pause tant que le pointeur est sur la liste — éloignez-le pour reprendre ¦ En pausa mientras el puntero está sobre la lista: apártelo para continuar
-Start here ¦ Commencer ici ¦ Empieza aquí
+Start here ¦ Commencer ici ¦ Empiece aquí
 The device list ¦ La liste des appareils ¦ La lista de dispositivos
 How we know column ¦ La colonne « Comment on le sait » ¦ La columna «Cómo lo sabemos»
 The state line ¦ La ligne d'état ¦ La línea de estado
@@ -33960,7 +34360,7 @@ Unexpected answer ¦ Réponse inattendue ¦ Respuesta inesperada
 Waiting ¦ En attente ¦ En espera
 Paused ¦ En pause ¦ En pausa
 Remembering text sizes from last time ¦ Rappel des tailles de texte de la dernière fois ¦ Recuperando los tamaños de texto de la última vez
-Measuring this computer's speed — only on the first start (about 2 seconds) ¦ Mesure de la vitesse de cet ordinateur — seulement au premier démarrage (environ 2 secondes) ¦ Midiendo la velocidad de este ordenador — solo en el primer inicio (unos 2 segundos)
+Measuring this computer's speed (first start only) ¦ Mesure de la vitesse de cet ordinateur (premier démarrage seulement) ¦ Midiendo la velocidad de este ordenador (solo en el primer inicio)
 Opening the main window ¦ Ouverture de la fenêtre principale ¦ Abriendo la ventana principal
 Building the tabs and tables ¦ Construction des onglets et des tableaux ¦ Construyendo las pestañas y las tablas
 Listing your network adapters ¦ Liste de vos cartes réseau ¦ Listando sus adaptadores de red
@@ -34836,6 +35236,146 @@ Search devices, sites, alerts ¦ Chercher appareils, sites, alertes ¦ Buscar di
 %d views ¦ %d vues ¦ %d vistas
 %s next ¦ %s : suivante ¦ %s: siguiente
 %s moves here ¦ %s vient ici ¦ %s viene aquí
+Tools ¦ Outils ¦ Herramientas
+open alert ¦ alerte ouverte ¦ alerta abierta
+Alerts are unusual behaviour, never a verdict that something is hacked. Each one keeps what was seen apart from what it might mean. ¦ Une alerte signale un comportement inhabituel, jamais la preuve d'un piratage. Chacune sépare ce qui a été vu de ce que cela peut signifier. ¦ Una alerta señala un comportamiento inusual, nunca un veredicto de que algo ha sido hackeado. Cada una separa lo que se vio de lo que podría significar.
+Search alerts ¦ Rechercher dans les alertes ¦ Buscar alertas
+The newest serious alert first ¦ L'alerte grave la plus récente d'abord ¦ Primero la alerta grave más reciente
+Nothing needs attention ¦ Rien à signaler ¦ Nada requiere atención
+%d other new alerts, %d in total ¦ %d autres nouvelles alertes, %d au total ¦ %d alertas nuevas más, %d en total
+1 needs attention ¦ 1 demande votre attention ¦ 1 requiere atención
+%d shown ¦ %d affichés ¦ %d mostrados
+%d need attention ¦ %d demandent votre attention ¦ %d requieren atención
+No alerts match. ¦ Aucune alerte ne correspond. ¦ Ninguna alerta coincide.
+No alerts. Anything unusual on your network shows up here. ¦ Aucune alerte. Tout ce qui sort de l'ordinaire sur votre réseau apparaît ici. ¦ Sin alertas. Todo lo inusual en su red aparece aquí.
+Dashboard: your network at a glance ¦ Tableau de bord : votre réseau en un coup d'œil ¦ Panel: su red de un vistazo
+Sort devices ¦ Trier les appareils ¦ Ordenar dispositivos
+Double-click a device for details, or right-click for actions. ¦ Double-cliquez sur un appareil pour les détails, ou faites un clic droit pour les actions. ¦ Haga doble clic en un dispositivo para ver los detalles, o clic derecho para las acciones.
+Merging opens in the classic window for now. ¦ La fusion s'ouvre pour l'instant dans la fenêtre classique. ¦ Por ahora, la fusión se abre en la ventana clásica.
+No devices match the filter. ¦ Aucun appareil ne correspond au filtre. ¦ Ningún dispositivo coincide con el filtro.
+%d devices ¦ %d appareils ¦ %d dispositivos
+%d online right now ¦ %d en ligne en ce moment ¦ %d en línea ahora mismo
+, filtered ¦ , filtrés ¦ , filtrados
+once ¦ une fois ¦ una vez
+Secure sites show only their name, never the page. ¦ Les sites sécurisés n'affichent que leur nom, jamais la page. ¦ Los sitios seguros solo muestran su nombre, nunca la página.
+No websites match the search. ¦ Aucun site ne correspond à la recherche. ¦ Ningún sitio web coincide con la búsqueda.
+Filter packets to this site ¦ Filtrer les paquets sur ce site ¦ Filtrar los paquetes de este sitio
+Show lookups ¦ Afficher les recherches de noms ¦ Mostrar consultas de nombres
+Website-name lookups sent to your router. Normal, and hidden unless you ask. ¦ Recherches de noms de sites envoyées à votre box. Normal, et masqué sauf demande. ¦ Consultas de nombres de sitios enviadas a su router. Es normal, y se ocultan salvo que usted lo pida.
+No connections match the search. ¦ Aucune connexion ne correspond à la recherche. ¦ Ninguna conexión coincide con la búsqueda.
+Public addresses your devices talked to. Never devices on your network. ¦ Adresses publiques avec lesquelles vos appareils ont communiqué. Jamais des appareils de votre réseau. ¦ Direcciones públicas con las que hablaron sus dispositivos. Nunca dispositivos de su red.
+No Internet hosts match the search. ¦ Aucun hôte Internet ne correspond à la recherche. ¦ Ningún host de Internet coincide con la búsqueda.
+Show its connections ¦ Afficher ses connexions ¦ Mostrar sus conexiones
+%d times ¦ %d fois ¦ %d veces
+%d connections ¦ %d connexions ¦ %d conexiones
+%s received, %s sent ¦ %s reçus, %s envoyés ¦ %s recibidos, %s enviados
+1 Internet host ¦ 1 hôte Internet ¦ 1 host de Internet
+1 is not encrypted ¦ 1 n'est pas chiffré ¦ 1 no está cifrado
+%d open right now ¦ %d ouvertes en ce moment ¦ %d abiertas ahora mismo
+1 was reset ¦ 1 a été réinitialisée ¦ 1 fue restablecida
+%d Internet hosts ¦ %d hôtes Internet ¦ %d hosts de Internet
+%d are not encrypted ¦ %d ne sont pas chiffrées ¦ %d no están cifradas
+not encrypted ¦ non chiffré ¦ sin cifrar
+%d were reset ¦ %d ont été réinitialisées ¦ %d fueron restablecidas
+%d names ¦ %d noms ¦ %d nombres
+Letter = how sure a device is real: H high, M medium, L low, ? unconfirmed · hollow = offline · dashed line = logical (inferred) · ring = open alert ¦ Lettre = degré de certitude qu'un appareil existe : H élevé, M moyen, L faible, ? non confirmé · creux = hors ligne · trait en pointillés = lien logique (déduit) · anneau = alerte ouverte ¦ Letra = qué tan seguro es que un dispositivo existe: H alta, M media, L baja, ? sin confirmar · hueco = sin conexión · línea discontinua = lógica (deducida) · anillo = alerta abierta
+1 device around your router ¦ 1 appareil autour de votre box ¦ 1 dispositivo alrededor de su router
+%d online. Lines are logical: they show who uses the router, not the cables. ¦ %d en ligne. Les traits sont logiques : ils montrent qui utilise la box, pas les câbles. ¦ %d en línea. Las líneas son lógicas: muestran quién usa el router, no los cables.
+Network health checks ¦ Contrôles de l'état du réseau ¦ Comprobaciones de salud de la red
+Your network looks healthy ¦ Votre réseau semble en bonne santé ¦ Su red parece estar sana
+%d devices around your router ¦ %d appareils autour de votre box ¦ %d dispositivos alrededor de su router
+1 thing needs a look ¦ 1 point à vérifier ¦ 1 cosa merece una revisión
+%d things need a look ¦ %d points à vérifier ¦ %d cosas merecen una revisión
+%d checks, none with a problem ¦ %d contrôles, aucun problème ¦ %d comprobaciones, ninguna con problemas
+Not in the new window yet ¦ Pas encore dans la nouvelle fenêtre ¦ Todavía no está en la ventana nueva
+You can use this view in the Legacy window for now. ¦ Pour l'instant, vous pouvez utiliser cette vue dans la fenêtre classique. ¦ Por ahora puede usar esta vista en la ventana clásica.
+Not in this window yet. Switch to Legacy to use it. ¦ Pas encore dans cette fenêtre. Passez en mode classique pour l'utiliser. ¦ Todavía no está en esta ventana. Cambie a Clásico para usarlo.
+Showing %d of %d ¦ %d affichés sur %d ¦ Mostrando %d de %d
+1 alert needs attention ¦ 1 alerte demande votre attention ¦ 1 alerta requiere atención
+%d alerts need attention ¦ %d alertes demandent votre attention ¦ %d alertas requieren atención
+%d things to check ¦ %d points à vérifier ¦ %d cosas por revisar
+Nothing checked yet ¦ Rien n'a encore été vérifié ¦ Aún no se ha comprobado nada
+Nothing wrong so far ¦ Rien d'anormal pour l'instant ¦ Nada raro por ahora
+Your network looks fine ¦ Votre réseau semble en ordre ¦ Su red parece estar bien
+Start watching or try Demo Mode to see your network. ¦ Lancez la surveillance ou essayez le mode démo pour voir votre réseau. ¦ Empiece a observar o pruebe el modo demo para ver su red.
+The health checks have not run yet. ¦ Les contrôles n'ont pas encore été lancés. ¦ Las comprobaciones todavía no se han ejecutado.
+No open alerts, no failing checks. ¦ Aucune alerte ouverte, aucun contrôle en échec. ¦ Sin alertas abiertas ni comprobaciones fallidas.
+port ¦ port ¦ puerto
+Sheet ¦ Feuille ¦ Hoja
+Not checked ¦ Non vérifié ¦ Sin comprobar
+What's this? ¦ Qu'est-ce que c'est ? ¦ ¿Qué es esto?
+Explain this page (F1): write out what marks, states and alerts mean, right where they are ¦ Expliquer cette page (F1) : écrit sur place ce que signifient les repères, les états et les alertes ¦ Explicar esta página (F1): escribe, justo donde están, lo que significan las marcas, los estados y las alertas
+Refresh network cards ¦ Actualiser les cartes réseau ¦ Actualizar las tarjetas de red
+Demo ¦ Démo ¦ Demo
+Export, Demo Mode, network card and capture filter ¦ Export, mode démo, carte réseau et filtre de capture ¦ Exportar, modo demo, tarjeta de red y filtro de captura
+Network card and capture filter (Advanced) ¦ Carte réseau et filtre de capture (avancé) ¦ Tarjeta de red y filtro de captura (avanzado)
+Nothing leaves this computer. MiniWireshark sends no discovery probes, health checks, name lookups, downloads or update checks. Watching continues. ¦ Rien ne quitte cet ordinateur. MiniWireshark n'envoie ni sondes de découverte, ni contrôles d'état, ni recherches de noms, ni téléchargements, ni recherches de mises à jour. La surveillance continue. ¦ Nada sale de este equipo. MiniWireshark no envía sondeos de descubrimiento, comprobaciones de salud, consultas de nombres, descargas ni búsquedas de actualizaciones. La observación continúa.
+Demo data - not live traffic ¦ Données de démonstration, pas du trafic réel ¦ Datos de demostración, no tráfico real
+Everything shown is simulated sample data. ¦ Tout ce qui est affiché est un exemple simulé. ¦ Todo lo que se muestra son datos de ejemplo simulados.
+Not watching ¦ Pas de surveillance ¦ Sin observar
+Click “Start watching” to watch your network, or try Demo Mode from the Demo menu. ¦ Cliquez sur « Lancer la surveillance » pour observer votre réseau, ou essayez le mode démo dans le menu Démo. ¦ Pulse «Empezar a observar» para observar su red, o pruebe el modo demo desde el menú Demo.
+Stop watching ¦ Arrêter la surveillance ¦ Dejar de observar
+Stop watching (demo data: use Exit demo to leave) ¦ Arrêter la surveillance (données de démo : utilisez « Quitter la démo ») ¦ Dejar de observar (datos de demo: use «Salir de la demo»)
+Show or hide the Details panel: what MiniWireshark knows about the thing you picked, and how it knows (F2) ¦ Afficher ou masquer le panneau Détails : ce que MiniWireshark sait de l'élément choisi, et comment il le sait (F2) ¦ Mostrar u ocultar el panel Detalles: lo que MiniWireshark sabe del elemento elegido y cómo lo sabe (F2)
+Select any row to see what it means ¦ Sélectionnez une ligne pour voir ce qu'elle signifie ¦ Seleccione una fila para ver qué significa
+Click a device, website, connection or alert: MiniWireshark shows what it knows about it, and how it knows. ¦ Cliquez sur un appareil, un site, une connexion ou une alerte : MiniWireshark montre ce qu'il en sait, et comment il le sait. ¦ Haga clic en un dispositivo, sitio web, conexión o alerta: MiniWireshark muestra lo que sabe de él y cómo lo sabe.
+show or hide this panel ¦ afficher ou masquer ce panneau ¦ mostrar u ocultar este panel
+move between the areas ¦ passer d'une zone à l'autre ¦ moverse entre las áreas
+search everything ¦ tout rechercher ¦ buscar en todo
+Getting your network ready ¦ Préparation de votre réseau ¦ Preparando su red
+Opening the Modern window ¦ Ouverture de la fenêtre moderne ¦ Abriendo la ventana moderna
+Downloading the Modern window ¦ Téléchargement de la fenêtre moderne ¦ Descargando la ventana moderna
+({a} of {b} MB) ¦ ({a} sur {b} Mo) ¦ ({a} de {b} MB)
+about {t} left ¦ environ {t} restantes ¦ quedan unos {t}
+Keep classic ¦ Garder le classique ¦ Mantener el clásico
+Download cancelled. Modern stays in this window; choose Modern in Settings → Appearance to try again. ¦ Téléchargement annulé. Le style moderne reste dans cette fenêtre ; choisissez Moderne dans Réglages → Apparence pour réessayer. ¦ Descarga cancelada. Moderno se queda en esta ventana; elija Moderno en Ajustes → Apariencia para intentarlo de nuevo.
+The Modern window could not be downloaded, so the classic window stays. Try again by choosing Modern in Settings → Appearance. ¦ La fenêtre moderne n'a pas pu être téléchargée : la fenêtre classique reste en place. Réessayez en choisissant Moderne dans Réglages → Apparence. ¦ No se pudo descargar la ventana moderna, así que se queda la ventana clásica. Vuelva a intentarlo eligiendo Moderno en Ajustes → Apariencia.
+  ·  %d more ¦   ·  %d de plus ¦   ·  %d más
+%d devices seen, nothing unusual ¦ %d appareils vus, rien d'inhabituel ¦ %d dispositivos vistos, nada inusual
+%d min ¦ %d min ¦ %d min
+%d min %02d s ¦ %d min %02d s ¦ %d min %02d s
+%d more on the Devices page ¦ %d de plus sur la page Appareils ¦ %d más en la página Dispositivos
+%d s ¦ %d s ¦ %d s
+%d s per division ¦ %d s par division ¦ %d s por división
+%d seen ¦ %d vus ¦ %d vistos
+%s ago ¦ il y a %s ¦ hace %s
+%s per division ¦ %s par division ¦ %s por división
+1 device seen, nothing unusual ¦ 1 appareil vu, rien d'inhabituel ¦ 1 dispositivo visto, nada inusual
+1 thing to check ¦ 1 point à vérifier ¦ 1 cosa por revisar
+BUSIEST SECOND ¦ SECONDE LA PLUS CHARGÉE ¦ SEGUNDO MÁS ACTIVO
+Bars are relative to the busiest. ¦ Les barres sont relatives à la plus grande. ¦ Las barras son relativas a la más grande.
+Busiest devices ¦ Appareils les plus actifs ¦ Dispositivos más activos
+Busiest second ¦ Seconde la plus chargée ¦ Segundo más activo
+Click Start watching to see your network live, or turn on Demo Mode. ¦ Cliquez sur « Lancer la surveillance » pour voir votre réseau en direct, ou activez le mode démo. ¦ Pulse «Empezar a observar» para ver su red en directo, o active el modo demo.
+Data received ¦ Données reçues ¦ Datos recibidos
+Devices online ¦ Appareils en ligne ¦ Dispositivos en línea
+Each column = 5 seconds ¦ Chaque colonne = 5 secondes ¦ Cada columna = 5 segundos
+Events ¦ Événements ¦ Eventos
+FULL SCALE ¦ PLEINE ÉCHELLE ¦ ESCALA COMPLETA
+INSTRUMENTS ¦ INSTRUMENTS ¦ INSTRUMENTOS
+Log scale, each tick x10. Tick on the arc = busiest second. ¦ Échelle logarithmique, chaque graduation ×10. Le repère sur l'arc = la seconde la plus chargée. ¦ Escala logarítmica, cada marca ×10. La marca en el arco = el segundo más activo.
+NO DATA ¦ AUCUNE DONNÉE ¦ SIN DATOS
+Nothing seen yet ¦ Rien vu pour l'instant ¦ Nada visto todavía
+PACKETS / S ¦ PAQUETS / S ¦ PAQUETES / S
+Protocols ¦ Protocoles ¦ Protocolos
+RECEIVING ¦ RÉCEPTION ¦ RECIBIENDO
+Receive ¦ Réception ¦ Recepción
+Received now ¦ Reçu maintenant ¦ Recibido ahora
+SENDING ¦ ENVOI ¦ ENVIANDO
+SOLID = RECEIVED · DASHED = SENT ¦ TRAIT PLEIN = REÇU · POINTILLÉS = ENVOYÉ ¦ LÍNEA CONTINUA = RECIBIDO · DISCONTINUA = ENVIADO
+Send ¦ Envoi ¦ Envío
+Speed right now ¦ Vitesse en ce moment ¦ Velocidad ahora mismo
+What's using the network ¦ Ce qui utilise le réseau ¦ Qué está usando la red
+active ¦ actif ¦ activo
+idle ¦ inactif ¦ inactivo
+last %d min ¦ %d dernières min ¦ últimos %d min
+linear scale, busiest = full ¦ échelle linéaire, le plus actif = plein ¦ escala lineal, el más activo = lleno
+no data before this ¦ pas de données avant ceci ¦ sin datos antes de esto
+no soundings yet ¦ aucun sondage pour l'instant ¦ aún no hay sondeos
+peak %s ¦ pic %s ¦ pico %s
+same scale as download ¦ même échelle que la réception ¦ misma escala que la descarga
+top %s ¦ max. %s ¦ máx. %s
+x%.2f of download ¦ ×%.2f de la réception ¦ ×%.2f de la descarga
 """
 
 I18N = {"fr": {}, "es": {}}
@@ -36454,6 +36994,23 @@ def translate_text(s, locale=None):
     return out
 
 
+def untranslated(strings, locale):
+    """CO-05: the strings (of `strings`) that stay English in `locale`
+    although they hold words: no catalog entry, no pattern that fits.
+    qt/check_qt.py fails on any T() literal listed here for fr and es."""
+    if locale == "en":
+        return []
+    table = I18N.get(locale) or {}
+    out = []
+    for text in strings:
+        if not isinstance(text, str) or not re.search(r"[A-Za-z]{2}", text):
+            continue
+        if text in table or translate_text(text, locale) != text:
+            continue
+        out.append(text)
+    return out
+
+
 def translate_lines(text, locale=None):
     """Translate a multi-line report line by line (values stay as they
     are; lines without a translation stay English)."""
@@ -36540,6 +37097,24 @@ def timeline_text(model, e):
     if looks_like_address(new) and not looks_like_address(old):
         return text           # "A device got address …" stays readable
     return text.replace(old, new, 1) if new and new != old else text
+
+
+_JARGON_PAREN = re.compile(
+    r"\s*[(\[][^()\[\]]*\b(?:HTTP/3|QUIC|mDNS|SSDP|LLDP|CDP|DHCP|ARP|"
+    r"SNI|TLS)\b[^()\[\]]*[)\]]", re.I)
+
+
+def plain_event_text(text):
+    """CO-06: a feed / timeline sentence for Beginner mode without the
+    protocol-jargon parentheses ("(HTTP/3 — the name was read from the
+    first packet)"); MAC addresses stay a decoder-level matter. Works on the text as shown
+    (any language); Advanced and the Inspector keep the full sentence.
+    Never returns an empty string."""
+    if not isinstance(text, str):
+        return text
+    out = _JARGON_PAREN.sub("", text)
+    out = re.sub(r"\s{2,}", " ", re.sub(r"\s+([,.;:])", r"\1", out)).strip()
+    return out or text
 
 
 def translate_event(text):
@@ -41497,15 +42072,21 @@ class SettingsWindow:
 #  every new widget is themed through the same palette (no hard-coded white
 #  panels in Dark mode).
 # ============================================================================
-_UNIT_MULT = {"B": 1, "KB": 1024, "MB": 1024 ** 2, "GB": 1024 ** 3,
-              "B/s": 1, "KB/s": 1024, "MB/s": 1024 ** 2, "GB/s": 1024 ** 3}
+_UNIT_MULT = {}
+for _p, _m in (("", 1), ("k", 1e3), ("K", 1e3), ("M", 1e6), ("G", 1e9),
+               ("T", 1e12)):
+    for _b in ("B", "o"):                  # B, and French "ko", "Mo"
+        _UNIT_MULT[_p + _b] = _m
+        _UNIT_MULT[_p + _b + "/s"] = _m
 
 
-_DURATION_PART = re.compile(r"(\d+(?:\.\d+)?)\s*(d|h|m|s|ms)\b")
+_DUR_UNITS = r"(?:ms|min|d|j|h|m|s)"
+_DURATION_PART = re.compile(r"(\d+(?:\.\d+)?)\s*(ms|min|d|j|h|m|s)\b")
 _DURATION_CELL = re.compile(
-    r"^<?\s*\d+(?:\.\d+)?\s*(?:d|h|m|s|ms)"
-    r"(?:\s+\d+(?:\.\d+)?\s*(?:d|h|m|s|ms))*$")
-_DURATION_SECS = {"d": 86400, "h": 3600, "m": 60, "s": 1, "ms": 0.001}
+    r"^<?\s*\d+(?:\.\d+)?\s*" + _DUR_UNITS +
+    r"(?:\s+\d+(?:\.\d+)?\s*" + _DUR_UNITS + r")*$")
+_DURATION_SECS = {"d": 86400, "j": 86400, "h": 3600, "m": 60, "min": 60,
+                  "s": 1, "ms": 0.001}
 
 
 def _cell_number(s):
@@ -41535,10 +42116,15 @@ def sort_key(v):
     n = _cell_number(s)
     if n is not None:
         return (0, n, "")
-    m = re.match(r"^[^\d\-]*(-?[\d,]*\.?\d+)\s*([KMG]?B(?:/s)?)?", s)
+    m = re.match(r"^[^\d\-]*(-?[\d,]*\.?\d+)\s*([kKMGT]?[Bo](?:/s)?)?",
+                 s)
     if m and (m.group(2) or re.match(r"^-?[\d,]*\.?\d+$", s.replace(" ", ""))):
         try:
-            n = float(m.group(1).replace(",", ""))
+            num = m.group(1)
+            if CURRENT_LOCALE in ("fr", "es") and \
+                    re.fullmatch(r"-?\d+,\d{1,2}", num):
+                num = num.replace(",", ".")      # a decimal comma
+            n = float(num.replace(",", ""))
             return (0, n * _UNIT_MULT.get(m.group(2) or "", 1), "")
         except ValueError:
             pass
@@ -65157,31 +65743,57 @@ proc ::mw_retheme {w map fgnew deffg} {
                 not qt_offer_wanted(self.config):
             return
         cfg = self.config
-        ok = messagebox.askyesno(
+        ok = self._ask_two(
             translate_text("Modern window"),
-            translate_text("Modern looks its best in its own window, drawn "
-                           "with Qt: smooth charts and sharp text.") +
-            "\n\n" + translate_text(
-                "That needs Qt (PySide6 {v}, about {mb} MB, LGPL licence) "
-                "from pypi.org, the official Python package site. Each "
-                "file is checked against a fingerprint built into "
-                "MiniWireshark before it is used, and it goes into "
-                "MiniWireshark's own folder, not into your Python.").format(
-                    v=QT_VERSION, mb=qt_download_mb()) + "\n\n" +
-            translate_text("Download it now? No keeps Modern in this "
-                           "window."), parent=self.root)
+            translate_text(
+                "Modern looks its best in its own window, drawn with Qt: "
+                "smooth charts and sharp text.") + "\n\n" + translate_text(
+                "That is a one-time download of about {mb} MB from "
+                "pypi.org, the official Python package site. Each file "
+                "is checked before it is used, and it goes into "
+                "MiniWireshark's own folder, not into your Python."
+            ).format(mb=qt_download_mb()),
+            translate_text("Download now"), translate_text("Keep classic"))
         if not ok:
             cfg.set("appearance.toolkit", "Tk")
             cfg.save()
             return
         self._qt_busy = True
-        self._set_banner(translate_text("Downloading Qt for the Modern "
-                                        "window…"))
+        self._qt_cancel = [False]
+        self._qt_started = time.time()
+        self._qt_shown = [0.0]
+        self._set_banner(
+            translate_text("Downloading the Modern window") + "  0%",
+            kind="warn", action=(translate_text("Cancel"),
+                                 lambda: self._qt_cancel.__setitem__(
+                                     0, True)))
+
+        def progress(done, total, label):
+            now = time.time()
+            if now - self._qt_shown[0] < 0.4 and done < total:
+                return
+            self._qt_shown[0] = now
+            el = max(0.5, now - self._qt_started)
+            speed = done / el
+            left = (total - done) / speed if speed else 0
+            text = translate_text("Downloading the Modern window") + \
+                f"  {int(100 * done / max(1, total))}%  " + \
+                translate_text("({a} of {b} MB)").format(
+                    a=int(done / 1e6), b=int(total / 1e6))
+            if el > 3 and left:
+                text += "  ·  " + translate_text("about {t} left").format(
+                    t=human_duration(left))
+            self._async_results.put(lambda t=text: self._qt_banner(t))
 
         def work():
             try:
-                install_qt()
+                install_qt(progress, lambda: self._qt_cancel[0])
                 err = None
+            except RuntimeError_ as e:
+                LOG.exception("Qt download")
+                err = "cancelled" if getattr(e, "kind", "") == \
+                    "cancelled" or "cancelled" in str(e) else (
+                    str(e) or type(e).__name__)
             except Exception as e:                     # noqa: BLE001
                 LOG.exception("Qt download")
                 err = str(e) or type(e).__name__
@@ -65189,13 +65801,67 @@ proc ::mw_retheme {w map fgnew deffg} {
         threading.Thread(target=work, name="qt-download",
                          daemon=True).start()
 
+    def _qt_banner(self, text):
+        """The download's running line: replaced in place, not added to
+        the message history on every update."""
+        if not getattr(self, "_qt_busy", False):
+            return
+        with contextlib.suppress(tk.TclError, AttributeError):
+            self.banner_lbl.config(text=text)
+
+    def _ask_two(self, title, text, yes_label, no_label):
+        """A plain question with two named buttons (not Yes / No) ->
+        True for the first. Escape or closing the window is the second."""
+        win = tk.Toplevel(self.root)
+        win.title(title)
+        win.transient(self.root)
+        win.resizable(False, False)
+        box = ttk.Frame(win, padding=18)
+        box.pack(fill="both", expand=True)
+        ttk.Label(box, text=text, wraplength=460, justify="left").pack(
+            anchor="w")
+        row = ttk.Frame(box)
+        row.pack(fill="x", pady=(16, 0))
+        out = [False]
+
+        def done(v):
+            out[0] = v
+            win.destroy()
+        go = ttk.Button(row, text=yes_label, style="Accent.TButton",
+                        command=lambda: done(True))
+        go.pack(side="right")
+        ttk.Button(row, text=no_label, command=lambda: done(False)).pack(
+            side="right", padx=(0, 8))
+        win.bind("<Escape>", lambda e: done(False))
+        win.bind("<Return>", lambda e: done(True))
+        win.protocol("WM_DELETE_WINDOW", lambda: done(False))
+        win.update_idletasks()
+        with contextlib.suppress(tk.TclError):
+            x = self.root.winfo_rootx() + (self.root.winfo_width() -
+                                           win.winfo_reqwidth()) // 2
+            y = self.root.winfo_rooty() + (self.root.winfo_height() -
+                                           win.winfo_reqheight()) // 3
+            win.geometry(f"+{max(0, x)}+{max(0, y)}")
+        go.focus_set()
+        with contextlib.suppress(tk.TclError):
+            win.grab_set()
+        win.wait_window()
+        return out[0]
+
     def _qt_done(self, err):
         self._qt_busy = False
+        self._banner_action(None)
+        if err == "cancelled":
+            self._set_banner(translate_text(
+                "Download cancelled. Modern stays in this window; choose "
+                "Modern in Settings → Appearance to try again."))
+            return
         if err:
             self._set_banner(translate_text(
-                "Qt could not be downloaded, so Modern stays in this "
-                "window. Try again by choosing Modern in Settings → "
-                "Appearance.") + f" ({err})", kind="warn")
+                "The Modern window could not be downloaded, so the "
+                "classic window stays. Try again by choosing Modern in "
+                "Settings → Appearance.") + " " + translate_text(
+                "Details") + f": {err}", kind="warn")
             return
         self._set_banner(translate_text(
             "Qt is installed: the Modern window opens the next time "
@@ -81089,6 +81755,16 @@ def build_client_hello(sni, alpn=("h2", "http/1.1"), pad=600, rnd=None):
     return b"\x16\x03\x01" + struct.pack(">H", len(hs)) + hs
 
 
+DEMO_SEED = [1]
+
+
+def demo_seed(seed=1):
+    """CO-08: seed the demo generator: the same devices, visits and
+    alerts every time (the screenshot harness and tests call this)."""
+    DEMO_SEED[0] = seed
+    return seed
+
+
 class DemoGenerator(threading.Thread):
     L = PK                    # our own packet builder: works without scapy
     GW = ("192.168.50.1", "02:00:5e:10:00:01")
@@ -81117,8 +81793,10 @@ class DemoGenerator(threading.Thread):
              ("photos.example.org", "185.199.108.153"),
              ("mail.example.com", "23.215.0.136")]
 
-    def __init__(self, sink):
+    def __init__(self, sink, seed=None):
         super().__init__(daemon=True, name="demo")
+        # CO-08: the same story in every run (and in Light and Dark)
+        self.rng = random.Random(DEMO_SEED[0] if seed is None else seed)
         self.sink = sink              # sink(raw, ts, lt, cancelled)
         self.stop_flag = False
         self.t0 = time.time()
@@ -81177,7 +81855,7 @@ class DemoGenerator(threading.Thread):
         dcid = os.urandom(8)
         self._emit(base / self.L.Raw(quic_build_initial(
             dcid, os.urandom(4), tls_client_hello(site))))
-        time.sleep(random.uniform(0.018, 0.045))
+        time.sleep(self.rng.uniform(0.018, 0.045))
         sent = 0
         while sent < size and not self.stop_flag:
             chunk = min(1250, size - sent)
@@ -81189,7 +81867,7 @@ class DemoGenerator(threading.Thread):
         ip, mac = dev[0], dev[1]
         self.port += 1
         sp = self.port
-        qid = random.randint(1, 65000)
+        qid = self.rng.randint(1, 65000)
         self._emit(self.L.Ether(src=mac, dst=self.GW[1]) / self.L.IP(src=ip, dst=self.GW[0])
                    / self.L.UDP(sport=sp, dport=53) /
                    self.L.DNS(id=qid, rd=1, qd=self.L.DNSQR(qname=site)))
@@ -81198,14 +81876,14 @@ class DemoGenerator(threading.Thread):
                    / self.L.UDP(sport=53, dport=sp) /
                    self.L.DNS(id=qid, qr=1, qd=self.L.DNSQR(qname=site),
                        an=self.L.DNSRR(rrname=site, rdata=sip, ttl=300)))
-        seq = random.randint(1000, 10 ** 9)
+        seq = self.rng.randint(1000, 10 ** 9)
         base = self.L.Ether(src=mac, dst=self.GW[1]) / self.L.IP(src=ip, dst=sip)
         back = self.L.Ether(src=self.GW[1], dst=mac) / self.L.IP(src=sip, dst=ip, ttl=54)
-        if random.random() < 0.3:
+        if self.rng.random() < 0.3:
             self._visit_quic(dev, site, sip, sp, size)
             return
         self._emit(base / self.L.TCP(sport=sp, dport=443, flags="S", seq=seq))
-        time.sleep(random.uniform(0.018, 0.045))     # an Internet round trip
+        time.sleep(self.rng.uniform(0.018, 0.045))     # an Internet round trip
         self._emit(back / self.L.TCP(sport=443, dport=sp, flags="SA", seq=7,
                               ack=seq + 1))
         hello = build_client_hello(site)
@@ -81259,10 +81937,10 @@ class DemoGenerator(threading.Thread):
         while not self.stop_flag:
             tick += 1
             people = [me, self.DEVICES[0], self.DEVICES[1]]
-            dev = random.choice(people)
-            site, sip = random.choice(self.SITES)
+            dev = self.rng.choice(people)
+            site, sip = self.rng.choice(self.SITES)
             big = dev is self.DEVICES[1] and site.startswith("video")
-            self._visit(dev, site, sip, size=random.choice(
+            self._visit(dev, site, sip, size=self.rng.choice(
                 (8000, 20000, 60000)) * (8 if big else 1))
             if tick % 4 == 0:
                 plug = self.DEVICES[3]
@@ -81305,7 +81983,7 @@ class DemoGenerator(threading.Thread):
                            self.L.IP(src=me[0], dst=ph[0]) /
                            self.L.TCP(sport=22, dport=50022, flags="PA") /
                            self.L.Raw(b"SSH-2.0-OpenSSH_9.6\r\n"))
-            for _ in range(int(random.uniform(8, 20))):
+            for _ in range(int(self.rng.uniform(8, 20))):
                 if self.stop_flag:
                     return
                 time.sleep(0.1)
@@ -94562,7 +95240,7 @@ def t_warm_up_on_the_loading_screen(ctx):
         done = warm_up_before_window(ld, cfg)
         assert ran == [1.5] and done.get("calibration_pps") == 12345
         assert any("speed" in (t or "") for t in ld.steps), ld.steps
-        assert ld.pumps >= 1 and ld.health in ("healthy", "degraded")
+        assert ld.pumps >= 1 and ld.health in (None, "degraded")
         cal = cfg.get("performance.calibration")
         assert cal["pps"] == 12345 and cal["cores"] == (os.cpu_count() or 1)
         assert not needs_calibration(cfg)
@@ -95647,8 +96325,8 @@ def test_v501_fixes_and_filters(ctx):
     filters, frame.time_relative (was always empty), time formats, CSV
     cells that cannot run as formulas, and the stream text that is saved
     exactly as shown (redacted in Hex too)."""
-    assert human_duration(0.4) == "<1s" and human_duration(0) == "0s"
-    assert human_duration(None) == "0s" and human_duration(75) == "1m 15s"
+    assert human_duration(0.4) == "<1 s" and human_duration(0) == "0 s"
+    assert human_duration(None) == "0 s" and human_duration(75) == "1 min 15 s"
     frames = ScenarioBuilder().home_network() + \
         ScenarioBuilder(t0=SCENARIO_T0 + 9000).protocol_exchanges() + \
         ScenarioBuilder(t0=SCENARIO_T0 + 9500).mail_sessions()
@@ -96006,19 +96684,19 @@ def t_qa_small_text_details(ctx):
     language; a zero-length conversation has no average rate; durations,
     clock times and percentages sort by value; a cut error detail ends in
     "…"; --boot-check doesn't say "Data folder: Data folder:"."""
-    assert _human_bytes(1048575) == "1.0 MB", _human_bytes(1048575)
-    assert _human_bytes(1073741800) == "1.0 GB"
-    assert _human_bytes(1023) == "1023 B" and _human_bytes(1024) == "1.0 KB"
-    assert human_rate(1048575) == "1.0 MB/s" and human_rate(5) == "5 B/s"
+    assert _human_bytes(999999) == "1.0 MB", _human_bytes(999999)
+    assert _human_bytes(999999999) == "1.0 GB"
+    assert _human_bytes(999) == "999 B" and _human_bytes(1000) == "1.0 kB"
+    assert human_rate(999999) == "1.0 MB/s" and human_rate(5) == "5 B/s"
     assert usual_hours_text([22, 23, 0, 1]) == "22:00–02:00"
     assert usual_hours_text(range(8, 23)) == "08:00–23:00"
     assert usual_hours_text(range(24)) == "00:00–24:00"
     assert usual_hours_text([]) == ""
     assert conversation_rate_text(1500, 0) == "—"
-    assert conversation_rate_text(2048, 2) == "1.0 KB/s"
+    assert conversation_rate_text(2000, 2) == "1.0 kB/s"
     cells = [human_duration(x) for x in (90000, 0.4, 61, 59, 3700, 5)]
     assert sorted(cells, key=sort_key) == [
-        "<1s", "5s", "59s", "1m 01s", "1h 01m", "1d 1h"], cells
+        "<1 s", "5 s", "59 s", "1 min 01 s", "1 h 01 min", "1 d 1 h"], cells
     assert sorted(["1000 ms", "35 ms", "—", "120 ms"], key=sort_key) == [
         "35 ms", "120 ms", "1000 ms", "—"]
     assert sorted(["12:01:05", "9:59:59", "10:00:00"], key=sort_key) == [
@@ -96892,13 +97570,13 @@ def t_story_spike_names_program(ctx):
     assert m.spike_program(me, True, now - 60) == ""      # unknown
     other = types.SimpleNamespace(key="aa:tv", display_name=lambda: "TV")
     assert m.spike_program(other, True, now - 60) is None
-    a = m.alerts.baseline_anomaly(me, "bytes_up", 80 * 1024 * 1024, 1000.0)
-    e = m._spike_story(me, a, True, 80 * 1024 * 1024)
+    a = m.alerts.baseline_anomaly(me, "bytes_up", 80 * 10 ** 6, 1000.0)
+    e = m._spike_story(me, a, True, 80 * 10 ** 6)
     assert e["kind"] == "traffic spike" and "an unknown program on this " \
         "computer sent 80.0 MB in one minute" in e["text"], e["text"]
     m.use_packet_clock = True                    # a file: no program
     assert m.spike_program(me, True, 0) is None
-    e = m._spike_story(other, a, False, 5 * 1024 * 1024)
+    e = m._spike_story(other, a, False, 5 * 10 ** 6)
     assert e["text"].endswith("TV received 5.0 MB in one minute"), e
     assert TIMELINE_CATEGORY["traffic spike"] == "Devices"
 
@@ -103257,22 +103935,37 @@ def t_534_ci_inspector_lent_when_opening_narrow(ctx):
 
 @self_test()
 def t_b9_human_bytes(ctx):
-    """B9: sizes in B (whole), KB/MB/GB (one decimal), never past GB."""
+    """D-UNITS: sizes in SI (1000-based): B whole, kB/MB/GB/TB with at
+    most three digits, the unit chosen after rounding."""
     assert _human_bytes(None) == _human_bytes(0) == "0 B"
-    assert _human_bytes(1023) == "1023 B" and _human_bytes(1024) == "1.0 KB"
-    assert _human_bytes(1536) == "1.5 KB"
-    assert _human_bytes(1048576) == "1.0 MB"
-    assert _human_bytes(5 * 2 ** 30) == "5.0 GB"
-    assert _human_bytes(3 * 2 ** 40) == "3072.0 GB"
+    assert _human_bytes(999) == "999 B" and _human_bytes(1000) == "1.0 kB"
+    assert _human_bytes(1536) == "1.5 kB"
+    assert _human_bytes(999950) == "1.0 MB"
+    assert _human_bytes(5 * 10 ** 9) == "5.0 GB"
+    assert format_size(12345, axis=True) == "12.3 kB"
+    assert format_size(2000, axis=True) == "2 kB"
 
 
 @self_test()
 def t_b9_human_rate(ctx):
-    """B9: rates in B/s (whole), KB/s, MB/s, GB/s (one decimal)."""
+    """D-UNITS: rates in B/s, kB/s, MB/s, GB/s; French "ko/s" with a
+    decimal comma; durations in one form."""
     assert human_rate(None) == human_rate(0) == "0 B/s"
-    assert human_rate(1023) == "1023 B/s" and human_rate(1024) == "1.0 KB/s"
-    assert human_rate(2.5 * 2 ** 20) == "2.5 MB/s"
-    assert human_rate(2000 * 2 ** 30) == "2000.0 GB/s"
+    assert human_rate(999) == "999 B/s" and human_rate(1000) == "1.0 kB/s"
+    assert human_rate(2.5e6) == "2.5 MB/s"
+    assert human_rate(150e9) == "150 GB/s"
+    assert format_duration(65) == "1 min 05 s" and \
+        format_duration(0.4) == "<1 s" and format_duration(7500) == \
+        "2 h 05 min"
+    global CURRENT_LOCALE
+    old = CURRENT_LOCALE
+    CURRENT_LOCALE = "fr"
+    try:
+        assert format_rate(1500) == "1,5 ko/s"
+        assert format_size(2.5e6) == "2,5 Mo"
+        assert axis_number(0.5) == "0,5"
+    finally:
+        CURRENT_LOCALE = old
 
 
 @self_test()
@@ -120037,11 +120730,16 @@ def main():
         no_display_exit(e)
     apply_ui_scale(root, "Automatic" if SAFE_MODE else
                    cfg.get("accessibility.ui_scale", "Automatic"))
+    # hidden until it is dressed in the chosen style and placed: no flash
+    # of the system's white window, no jump from a corner to the middle
+    root.withdraw()
     root.title("MiniWireshark")
     root.minsize(640, 520)
-    _center_window(root, 760, 680)
+    sw, sh = root.winfo_screenwidth(), root.winfo_screenheight()
+    _center_window(root, min(760, int(sw * 0.6)), min(680, int(sh * 0.8)))
     base_ttk_style()
     loader = LoaderWindow(root, cfg)
+    root.configure(background=loader.bg)
     loader.pack(fill="both", expand=True)
     if rolled:
         # audit 2026-11-12 (#12): never a message box here, which held the
@@ -120051,7 +120749,8 @@ def main():
         LOG.warning("update rolled back: %s", rolled)
         loader.post_log("⚠ " + translate_text("Update rolled back") +
                         ": " + rolled, "warn")
-    root.configure(background=loader.bg)
+    root.update_idletasks()
+    root.deiconify()
     root.update()
     boot_step("window", True, f"Tk {tk.TkVersion}")
     if BOOT is not None:
@@ -120078,7 +120777,7 @@ def main():
         return
     if loader.handoff:
         # the private Python is ready: continue inside it
-        loader.post_status("Starting inside the private Python …")
+        loader.post_status("Starting inside the private Python…")
         loader.pump()
         with contextlib.suppress(tk.TclError):
             root.destroy()
@@ -120089,7 +120788,7 @@ def main():
                           "problem persists.")
         return
 
-    loader.post_status("Loading the packet engine ...")
+    loader.post_status("Loading the packet engine…")
     loader.post_progress(100)
     loader.pump()
     if not CAPTURE_LIMITED[0]:
@@ -120103,7 +120802,7 @@ def main():
             CAPTURE_LIMITED[0] = (f"The capture engine (scapy) didn't load: "
                                   f"{type(e).__name__}: {str(e)[:160]}")
             boot_step("capture engine", False, error=e)
-    loader.post_status("Looking at your network adapters ...")
+    loader.post_status("Looking at your network adapters…")
     loader.pump()
     gw, my_ips, my_macs, default_iface_name = detect_gateway_and_self()
     LOG.info("default iface=%s gateway=%s my_ips=%s", default_iface_name, gw,

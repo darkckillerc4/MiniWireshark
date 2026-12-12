@@ -11,7 +11,17 @@ For every Modern style (light and dark where it has both) and Legacy, at
   visible on its view, can take the keyboard focus, and says what it is
   (its text, a tooltip or an accessible name);
 * no view name in the navigation is cut;
-* the header and the views show no emoji as icons.
+* the header and the views show no emoji as icons;
+* (shell, Modern) every header and capture control is 32 px high (Start 36),
+  Start is the only solid accent fill and differs from Stop, the mode
+  control and the selected nav item, the mode control is ONE segmented
+  frame, the keyboard focus ring is visible on every `controls()` entry
+  (focused crop differs from the idle crop), the shell's muted text, focus
+  ring and control edge meet their contrast ratios, one status feeds the
+  page head, the nav badge and the Dashboard, the shared helpers exist
+  (empty_state, set_head, view_folio, set_busy, field, note, ...), the folio
+  is the same in Beginner and Advanced, no shell string stays English under
+  fr / es (reported as a warning until the catalog has them).
 
 Exit code 0 when all hold; each failure is printed. Uses a temporary
 data folder, never the real settings.
@@ -90,6 +100,212 @@ def says_what(w):
         bool(w.objectName())
 
 
+def px(img, w, dx=4, dy=None):
+    """The colour of the window pixel inside widget w, dx px from its left
+    edge, at its vertical middle (a button's fill, not its label)."""
+    tl = w.mapTo(w.window(), QtCore.QPoint(0, 0))
+    y = tl.y() + (w.height() // 2 if dy is None else dy)
+    return img.pixelColor(tl.x() + dx, y)
+
+
+def dist(a, b):
+    return abs(a.red() - b.red()) + abs(a.green() - b.green()) + \
+        abs(a.blue() - b.blue())
+
+
+def crop_hash(win, w, pad=10):
+    """The pixels around widget w (with room for a focus ring offset)."""
+    tl = w.mapTo(win, QtCore.QPoint(0, 0))
+    r = QtCore.QRect(tl, w.size()).adjusted(-pad, -pad, pad, pad)
+    r = r.intersected(win.rect())
+    img = win.grab(r).toImage()
+    return bytes(img.constBits())[:img.sizeInBytes()]
+
+
+def shell_checks(win, tag, style, theme, w):
+    """What the shell owns: heights, the primary action, the segmented
+    mode control, the focus ring, contrast, one status, the helpers."""
+    modern = bool(style)
+    img = win.grab().toImage()
+    k = win.shell_k
+    # contrast of what the shell draws itself
+    for what, fg, bg, need in (
+            ("muted text", k["muted"], k["bg"], 4.5),
+            ("focus ring", k["focus"], k["bg"], 3.0),
+            ("control edge", k["edge"], k["field"], 3.0),
+            ("nav text", k["nav_fg"], k["nav_bg"], 4.5)):
+        if modern and mw.wcag_contrast(fg, bg) < need - 0.01:
+            fail(f"{tag}: {what} contrast {mw.wcag_contrast(fg, bg):.2f}"
+                 f" < {need}")
+    if not modern:
+        return
+    # one height for every control in the header and the capture row
+    for host in (win.header, win.capture_bar):
+        for c in [x for t in (QtWidgets.QPushButton, QtWidgets.QToolButton,
+                              QtWidgets.QComboBox, QtWidgets.QLineEdit)
+                  for x in host.findChildren(t)]:
+            if not c.isVisible() or c.objectName() in (
+                    "stateButton", "navArrow", "headerMark", "segment") or \
+                    c.parent() is not None and isinstance(
+                        c.parent(), QtWidgets.QLineEdit):
+                continue
+            want = qa.PRIMARY_H if c.objectName() == "primary" else \
+                qa.CONTROL_H
+            if c.height() != want:
+                fail(f"{tag}: {c.objectName() or c.text() or c.metaObject().className()}"
+                     f" is {c.height()} px high, not {want}")
+    seg = win.segmented
+    if seg.height() != qa.CONTROL_H:
+        fail(f"{tag}: the mode control is {seg.height()} px high")
+    if not isinstance(seg, QtWidgets.QFrame) or \
+            win.btn_beginner.parent() is not seg or \
+            win.btn_advanced.parent() is not seg:
+        fail(f"{tag}: Beginner / Advanced are not ONE segmented control")
+    # the primary action is distinct from every toggle
+    if win.start_btn.isVisible() and win.start_btn.isEnabled():
+        fill = px(img, win.start_btn, 6)
+        for other in (win.stop_btn, win.btn_beginner, win.btn_advanced,
+                      win.export_btn, win.session_btn):
+            if other.isVisible() and other.isEnabled() and \
+                    dist(px(img, other, 4), fill) < 60:
+                fail(f"{tag}: Start and {other.text() or other.objectName()}"
+                     f" are the same fill {fill.name()}")
+        sel = win.nav.selected_button()
+        if sel is not None and sel.isVisible() and \
+                dist(px(img, sel, 4), fill) < 40:
+            fail(f"{tag}: the selected nav item is as filled as Start")
+    # the one status
+    win.overall_status(force=True)
+    win._badges()
+    st = win.overall_status()
+    alerts = [a for a in win.model.alerts.alerts.values()
+              if a.severity in ("WARNING", "DANGER") and not a.acknowledged]
+    if alerts and st.level not in ("warn", "danger"):
+        fail(f"{tag}: {len(alerts)} open alert(s) but the status is "
+             f"{st.level!r}")
+    if st.level == "ok" and (alerts or st.count):
+        fail(f"{tag}: status ok with {st.count} item(s) to look at")
+    badge = win.nav.badges.get("alerts")
+    n_alert = sum(1 for i in st.items if i[0] == "alert")
+    if (badge or "0") != str(n_alert):
+        fail(f"{tag}: nav badge {badge!r} but the status has {n_alert} "
+             f"alert(s)")
+    if win.page_mark.level != st.level and \
+            win.current_name() not in win._heads:
+        fail(f"{tag}: the page head shows {win.page_mark.level!r}, the "
+             f"status {st.level!r}")
+    # the folio does not move with Beginner / Advanced
+    was = win.beginner_mode
+    f1 = win.view_folio("dash")
+    win.set_beginner(not was)
+    f2 = win.view_folio("dash")
+    win.set_beginner(was)
+    if f1 != f2:
+        fail(f"{tag}: folio of dash changes with the mode: {f1!r} {f2!r}")
+
+
+FOCUS_STATS = {"asked": 0, "tested": 0}
+
+
+def focus_checks(win, tag, tab, name):
+    """Each control of a view shows the keyboard focus: its focused crop
+    differs from its idle crop."""
+    win.activateWindow()
+    win.raise_()
+    FOCUS_STATS["asked"] += len(tab.controls())
+    for cname, c in tab.controls():
+        if c is None or not c.isVisibleTo(tab) or \
+                c.focusPolicy() == QtCore.Qt.NoFocus:
+            continue
+        if not isinstance(c, (QtWidgets.QAbstractButton,
+                              QtWidgets.QLineEdit, QtWidgets.QComboBox,
+                              QtWidgets.QAbstractItemView,
+                              QtWidgets.QTextEdit,
+                              QtWidgets.QAbstractSpinBox)):
+            continue            # a painted canvas draws its own ring
+        c.clearFocus()
+        pump(40)
+        idle = crop_hash(win, c)
+        c.setFocus(QtCore.Qt.TabFocusReason)
+        pump(60)
+        if not c.hasFocus():
+            continue            # the window is not active here
+        FOCUS_STATS["tested"] += 1
+        if crop_hash(win, c) == idle:
+            fail(f"{tag}: {name}: {cname} shows no focus ring")
+        c.clearFocus()
+
+
+def api_checks(win, tag):
+    """The shell's interface for the views (BACKLOG 1B) is there and works."""
+    for n in ("field", "fit_combo", "note", "count_text", "later_button",
+              "page_margin"):
+        if not callable(getattr(qa, n, None)):
+            fail(f"{tag}: qa.{n} is missing")
+    if qa.PAGE_MARGIN != 24 or qa.CONTROL_H != 32:
+        fail(f"{tag}: PAGE_MARGIN/CONTROL_H are {qa.PAGE_MARGIN}/"
+             f"{qa.CONTROL_H}")
+    if not str(qa.NOT_YET).strip():
+        fail(f"{tag}: qa.NOT_YET is empty")
+    if qa.count_text(7, 14, "device", "devices") != T_("Showing %d of %d") % (7, 14) or \
+            not qa.count_text(14, 14, "device", "devices").startswith("14 "):
+        fail(f"{tag}: count_text is wrong")
+    box = QtWidgets.QComboBox()
+    box.addItems(["a", "a much longer item"])
+    qa.fit_combo(box)
+    if box.minimumContentsLength() < len("a much longer item"):
+        fail(f"{tag}: fit_combo does not size to the longest item")
+    lbl = qa.note("x " * 200)
+    if lbl.maximumWidth() > 640 or not lbl.wordWrap():
+        fail(f"{tag}: note is not wrapped to 640 px")
+    holder = QtWidgets.QWidget()
+    lay = QtWidgets.QVBoxLayout(holder)
+    b = qa.later_button(lay, "Later")
+    if b.isEnabled() or b.toolTip() != qa.NOT_YET:
+        fail(f"{tag}: later_button is not a disabled stub with the reason")
+    for kind in qa.EmptyState.KINDS:
+        es = win.empty_state(holder, kind, "A title", "A body")
+        if kind in ("idle", "nodata") and not es.button.isVisibleTo(es) and \
+                es.button.isHidden():
+            fail(f"{tag}: empty_state({kind}) has no default action")
+        if es.button.focusPolicy() == QtCore.Qt.NoFocus:
+            fail(f"{tag}: empty_state({kind}) button cannot take focus")
+        es.set("Other", "Words", ("Go", lambda: None))
+        if es.button.text() != "Go":
+            fail(f"{tag}: empty_state.set did not change the action")
+    win.set_head("dash", "Title", "Detail", "warn")
+    if win.current_name() == "dash" and win.page_detail.text() != "Detail":
+        fail(f"{tag}: set_head did not reach the page head")
+    win._heads.pop("dash", None)
+    win.set_busy("Checking")
+    if not win.busy_line.active or win.busy_line.height() != 2:
+        fail(f"{tag}: set_busy does not show the 2 px line")
+    win.set_busy(None)
+    if win.busy_line.active:
+        fail(f"{tag}: set_busy(None) does not clear")
+    if not hasattr(win, "status_changed") or not hasattr(win, "overall_status"):
+        fail(f"{tag}: status API missing")
+
+
+def T_(s):
+    return mw.translate_text(s)
+
+
+def warn_untranslated():
+    """Shell strings still English under fr / es: a warning (the catalog
+    is merged by the core's owner), never a silent pass."""
+    if lang == "en":
+        return
+    path = "/tmp/audit/work/i18n-new/ENG-SHELL.txt"
+    if not os.path.isfile(path):
+        return
+    miss = [x for x in open(path, encoding="utf-8").read().splitlines()
+            if x.strip() and mw.translate_text(x) == x and
+            len(x) > 5 and " " in x]
+    print(f"WARN {len(miss)} shell string(s) not yet in the {lang} catalog"
+          + (f", e.g. {miss[0]!r}" if miss else ""), flush=True)
+
+
 def check(win):
     for style, theme, *ux in LOOKS:
         cfg.set("appearance.ux", ux[0] if ux else "Old")
@@ -106,10 +322,45 @@ def check(win):
             pump(250)
             if win.width() > w:
                 fail(f"{tag}: the window is {win.width()} px wide")
+            try:
+                shell_checks(win, tag, style, theme, w)
+            except Exception as e:                   # noqa: BLE001
+                fail(f"{tag}: shell checks raised {e!r}")
+            if w == 1440 and style == "Sleek" and theme == "Light":
+                api_checks(win, tag)
             for b in win.nav.findChildren(QtWidgets.QPushButton):
                 if b.isVisible() and b.width() < \
                         b.fontMetrics().horizontalAdvance(b.text()):
                     fail(f"{tag}: nav name cut: {b.text()!r}")
+            # Beginner: the same window must fit, nothing cut, the same
+            # always-visible controls (Start/Stop, Search, the mode, state
+            # line, Messages, Details) are there and shown
+            win.set_beginner(True)
+            pump(150)
+            win.resize(w, h)
+            pump(250)
+            btag = tag + "/beginner"
+            if win.width() > w:
+                fail(f"{btag}: the window is {win.width()} px wide")
+            for b in win.nav.findChildren(QtWidgets.QPushButton):
+                if b.isVisible() and b.width() < \
+                        b.fontMetrics().horizontalAdvance(b.text()):
+                    fail(f"{btag}: nav name cut: {b.text()!r}")
+            for nm in ("start_btn", "stop_btn", "search", "segmented",
+                       "state_line", "msg_btn", "insp_btn"):
+                if not getattr(win, nm).isVisible():
+                    fail(f"{btag}: {nm} is not shown")
+            if style and win.card_group.isVisible():
+                fail(f"{btag}: the network card is still in the Beginner "
+                     f"toolbar")
+            try:
+                shell_checks(win, btag, style, theme, w)
+            except Exception as e:                   # noqa: BLE001
+                fail(f"{btag}: shell checks raised {e!r}")
+            win.set_beginner(False)
+            pump(150)
+            win.resize(w, h)
+            pump(250)
             if lang != "en":
                 for b in win.nav.findChildren(QtWidgets.QPushButton,
                                               "navItem"):
@@ -136,6 +387,8 @@ def check(win):
                 except Exception as e:            # noqa: BLE001
                     fail(f"{tag}: {name} raised {e!r}")
                     continue
+                if style and w == 1440:
+                    focus_checks(win, tag, tab, name)
                 for cname, c in tab.controls():
                     if c is None:
                         fail(f"{tag}: {cname} is missing")
@@ -149,6 +402,12 @@ def check(win):
                 for lbl in tab.findChildren(QtWidgets.QLabel):
                     if lbl.isVisibleTo(tab) and has_emoji(lbl.text()):
                         fail(f"{tag}: {name}: emoji in {lbl.text()[:40]!r}")
+    warn_untranslated()
+    print(f"focus ring probed on {FOCUS_STATS['tested']} of "
+          f"{FOCUS_STATS['asked']} view controls", flush=True)
+    if FOCUS_STATS["tested"] < 0.5 * FOCUS_STATS["asked"]:
+        fail("the focus-ring probe could not run on half of the controls "
+             "(is the window active?)")
     app.quit()
 
 
