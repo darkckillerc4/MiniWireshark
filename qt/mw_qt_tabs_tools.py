@@ -1442,18 +1442,49 @@ class SourcesView(QtTab):
 # ---------------------------------------------------------------------------
 #  Help / About
 # ---------------------------------------------------------------------------
+def hm():
+    import sys
+    return sys.modules.get("mw_qt_tabs_tools_help") or __import__(
+        "mw_qt_tabs_tools_help")
+
+
 @register_tab
 class HelpView(QtTab):
     name = "help"
 
+    QUICK = (
+        ("My Wi-Fi feels slow",
+         "Find out which device is using the connection.",
+         "Slow Wi-Fi is usually one device using most of the connection. "
+         "The Devices list shows who is using the most right now: a phone "
+         "or TV updating, a computer backing up, a video call. Open that "
+         "device for details.",
+         (("Show me the devices", "devices"),)),
+        ("Is that device mine?",
+         "Names, makers and when each device joined.",
+         "Every device on your network is listed with its name and its "
+         "maker. A name you do not recognise is worth a look: open it to "
+         "see its maker and when it joined, then give it a name you will "
+         "remember. Unusual is not the same as dangerous.",
+         (("Show me the devices", "devices"),)),
+        ("Is someone on my network?",
+         "New devices are announced as they join.",
+         "A new device is announced in Alerts the first time it joins. If "
+         "you see one you do not know, open it to see its maker and the "
+         "time it joined. If it still looks wrong, change your Wi-Fi "
+         "password in your router's settings.",
+         (("Show me the alerts", "alerts"),)),
+    )
+
     def build(self):
         m = mw()
         lay = QtWidgets.QVBoxLayout(self)
-        lay.setContentsMargins(14, 10, 14, 10)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(10)
         head = QtWidgets.QLabel(f"MiniWireshark {m.SCRIPT_VERSION}")
         head.setObjectName("muted")
-        lay.addWidget(head)
         bar = toolbar(lay)
+        bar.addWidget(head)
         self.demo_btn = QtWidgets.QPushButton(T("Demo Mode"))
         self.demo_btn.setCheckable(True)      # on / off, one name
         self.demo_btn.clicked.connect(self.win.toggle_demo)
@@ -1464,40 +1495,70 @@ class HelpView(QtTab):
         self.logs_btn = QtWidgets.QPushButton(T("Open logs"))
         self.logs_btn.clicked.connect(lambda: QtGui.QDesktopServices.openUrl(
             QtCore.QUrl.fromLocalFile(str(m.PATHS.logs))))
-        bar.addWidget(self.folder_btn)
-        bar.addWidget(self.logs_btn)
-        bar.addStretch(1)
+        # the three questions people actually ask
+        self.cards = QtWidgets.QWidget()
+        cl = QtWidgets.QHBoxLayout(self.cards)
+        cl.setContentsMargins(0, 0, 0, 0)
+        cl.setSpacing(12)
+        self.quick_cards = []
+        for i, (title, line, _body, _show) in enumerate(self.QUICK):
+            card = hm().QuickCard(self.win, T(title), T(line))
+            card.clicked.connect(lambda _b=False, i=i: self.open_topic(
+                self.QUICK[i][0]))
+            cl.addWidget(card)
+            self.quick_cards.append(card)
+        lay.addWidget(self.cards)
         body = QtWidgets.QHBoxLayout()
+        body.setSpacing(0)
         lay.addLayout(body, 1)
         left = QtWidgets.QVBoxLayout()
-        left.addWidget(label("Search help", True))
+        left.setContentsMargins(0, 0, 12, 0)
         self.q = QtWidgets.QLineEdit()
         self.q.setAccessibleName(T("Search help"))
+        self.q.setPlaceholderText(T("Search help"))
         self.q.setClearButtonEnabled(True)
         self.q.textChanged.connect(lambda _t: self.refill())
         self.q.returnPressed.connect(self._open_first)
         left.addWidget(self.q)
-        self.list = QtWidgets.QListWidget()
+        self.list = hm().make_toc(self.win)
+        self.list.setAccessibleName(T("Help topics"))
         self.list.setObjectName("helpTopics")
-        self.list.setWordWrap(True)
-        self.list.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
-        self.list.setTextElideMode(Qt.ElideNone)
-        self.list.currentItemChanged.connect(self._picked)
         left.addWidget(self.list, 1)
         lw = QtWidgets.QWidget()
         lw.setLayout(left)
-        lw.setFixedWidth(262)
+        lw.setFixedWidth(268)
         body.addWidget(lw)
+        col = QtWidgets.QVBoxLayout()
+        col.setContentsMargins(8, 0, 0, 0)
         self.text = QtWidgets.QTextBrowser()
         self.text.setObjectName("helpText")
-        self.text.document().setDocumentMargin(16)
-        self.text.setLineWrapMode(QtWidgets.QTextEdit.FixedPixelWidth)
-        self.text.setLineWrapColumnOrWidth(700)      # a reading column
+        self.text.setAccessibleName(T("Help article"))
+        self.text.document().setDocumentMargin(20)
+        self.text.setLineWrapMode(QtWidgets.QTextEdit.WidgetWidth)
+        self.text.setWordWrapMode(
+            QtGui.QTextOption.WrapAtWordBoundaryOrAnywhere)
+        self.text.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self.text.setOpenLinks(False)
-        self.text.anchorClicked.connect(self._link)
-        body.addWidget(self.text, 1)
+        col.addWidget(self.text, 1)
+        self.show_bar = QtWidgets.QHBoxLayout()
+        self.show_bar.setContentsMargins(20, 0, 0, 0)
+        col.addLayout(self.show_bar)
+        tr = QtWidgets.QHBoxLayout()
+        tr.setContentsMargins(20, 0, 0, 0)
+        tr.addWidget(QtWidgets.QLabel(T("Troubleshooting")))
+        tr.addWidget(self.folder_btn)
+        tr.addWidget(self.logs_btn)
+        tr.addStretch(1)
+        col.addLayout(tr)
+        holder = QtWidgets.QWidget()
+        holder.setLayout(col)
+        holder.setMaximumWidth(780)
+        body.addWidget(holder, 1)
+        body.addStretch(0)
         self.topic = None
         self._show = {}
+        self.list.restyle()
+        self.list.selectionModel().currentChanged.connect(self._picked)
         self.refill()
         self.open_topic("Start here")
 
@@ -1509,12 +1570,19 @@ class HelpView(QtTab):
                 ("help.logs", self.logs_btn), ("help.search", self.q),
                 ("help.topics", self.list), ("help.text", self.text)]
 
+    def topics(self):
+        """The quick answers first, then the core's topics."""
+        quick = [dict(title=t, group="Quick answers", body=b, quick=True,
+                      show=tuple((lbl, tab, "") for lbl, tab in sh))
+                 for t, _l, b, sh in self.QUICK]
+        return quick + list(mw().help_topics())
+
     def _matches(self, q):
         m = mw()
         ql = m.search_fold(q.lower()) if hasattr(m, "search_fold") \
             else q.lower()
         out = []
-        for tp in m.help_topics():
+        for tp in self.topics():
             title = tp["title"]
             hay = f"{title} {m.translate_text(title)}".lower()
             if hasattr(m, "search_fold"):
@@ -1526,97 +1594,105 @@ class HelpView(QtTab):
     def refill(self):
         m = mw()
         q = self.q.text().strip()
-        self.list.blockSignals(True)
-        self.list.clear()
-        if q:
-            hits = self._matches(q)
-            for tp in hits:
-                it = QtWidgets.QListWidgetItem(m.translate_text(tp["title"]))
-                it.setData(Qt.UserRole, tp["title"])
-                self.list.addItem(it)
-            if not hits:
-                it = QtWidgets.QListWidgetItem(T("No topic matches."))
-                it.setFlags(Qt.NoItemFlags)
-                self.list.addItem(it)
-        else:
-            group = None
-            for tp in m.help_topics():
-                if tp["group"] != group:
-                    group = tp["group"]
-                    cap = QtWidgets.QListWidgetItem(
-                        m.translate_text(group).upper())
-                    cap.setFlags(Qt.NoItemFlags)
-                    f = cap.font()
-                    f.setPointSizeF(max(9.0, f.pointSizeF() - 1))   # 12 px or more
-                    cap.setFont(f)
-                    self.list.addItem(cap)
-                it = QtWidgets.QListWidgetItem(
-                    "  " + m.translate_text(tp["title"]))
-                it.setData(Qt.UserRole, tp["title"])
-                self.list.addItem(it)
-        self.list.blockSignals(False)
+        items, n = [], 0
+        topics = self._matches(q) if q else self.topics()
+        group = None
+        for tp in topics:
+            n += 1
+            if not q and tp["group"] != group:
+                group = tp["group"]
+                items.append(dict(cap=True, noselect=True,
+                                  text=m.translate_text(group), a11y=group))
+            items.append(dict(key=tp["title"], n=n,
+                              text=m.translate_text(tp["title"]),
+                              a11y=m.translate_text(tp["title"])))
+        if not topics:
+            items.append(dict(cap=True, noselect=True,
+                              text=T("No topic matches."), a11y=""))
+        self.list.selectionModel().blockSignals(True)
+        self.list.set_items(items)
+        self.list.selectionModel().blockSignals(False)
         self._mark()
 
     def _mark(self):
-        for i in range(self.list.count()):
-            it = self.list.item(i)
-            if self.topic and it.data(Qt.UserRole) == self.topic["title"]:
-                self.list.blockSignals(True)
-                self.list.setCurrentRow(i)
-                self.list.blockSignals(False)
+        for i, it in enumerate(self.list.pm.items):
+            if self.topic and it.get("key") == self.topic["title"]:
+                self.list.selectionModel().blockSignals(True)
+                self.list.setCurrentIndex(self.list.pm.index(i))
+                self.list.selectionModel().blockSignals(False)
+                self.list.viewport().update()
                 return
 
     def _picked(self, cur, _prev):
-        if cur is not None and cur.data(Qt.UserRole):
-            self.open_topic(cur.data(Qt.UserRole))
+        it = cur.data(Qt.UserRole) if cur.isValid() else None
+        if it and it.get("key"):
+            self.open_topic(it["key"])
 
     def _open_first(self):
-        for i in range(self.list.count()):
-            t = self.list.item(i).data(Qt.UserRole)
-            if t:
-                self.open_topic(t)
+        for it in self.list.pm.items:
+            if it.get("key"):
+                self.open_topic(it["key"])
                 return
 
     def on_style(self):
+        self.list.restyle()
+        for card in self.quick_cards:
+            card.update()
         if self.topic is not None:
             self.open_topic(self.topic["title"])     # links take the colour
 
     def open_topic(self, title):
         m = mw()
-        tp = next((x for x in m.help_topics() if x["title"] == title), None)
+        topics = self.topics()
+        tp = next((x for x in topics if x["title"] == title), None)
         if tp is None:
             return False
         self.topic = tp
-        try:
-            with gate():
-                body = m.translate_lines(m.help_body(tp, self.win))
-        except Exception:                            # noqa: BLE001
-            m.LOG.exception("Qt help %s", title)
-            b = tp["body"]
-            body = m.translate_lines(b if isinstance(b, str) else "")
+        n = topics.index(tp) + 1
+        if tp.get("quick"):
+            body = T(tp["body"])
+            shown = T(tp["title"])
+        else:
+            shown = m.translate_text(tp["title"])
+            try:
+                with gate():
+                    body = m.translate_lines(m.help_body(tp, self.win))
+            except Exception:                        # noqa: BLE001
+                m.LOG.exception("Qt help %s", title)
+                b = tp["body"]
+                body = m.translate_lines(b if isinstance(b, str) else "")
         esc = qa.QtInspector._esc
-        html = [f"<h2>{esc(m.translate_text(tp['title']))}</h2>",
-                "<div style='white-space:pre-wrap'>" + esc(body) + "</div>"]
+        c = sk().ctx(self.win)
+        html = [hm().heading_html(c, shown, n),
+                "<div style='white-space:pre-wrap;line-height:155%'>"
+                + esc(body) + "</div>"]
+        while self.show_bar.count():
+            w = self.show_bar.takeAt(0).widget()
+            if w is not None:
+                w.hide()
+                w.setParent(None)
+                w.deleteLater()
         self._show = {}
         for i, (lbl, tab, _attr) in enumerate(tp.get("show") or ()):
             if tab == "tour":
                 continue
-            key = f"show:{i}"
-            self._show[key] = tab
-            html.append(f"<p><a href='{key}'>{esc(T('Show me'))}: "
-                        f"{esc(m.translate_text(lbl))}</a></p>")
+            btn = QtWidgets.QPushButton(
+                T("Show me") + ": " + (T(lbl) if tp.get("quick")
+                                       else m.translate_text(lbl)))
+            btn.clicked.connect(lambda _b=False, tab=tab: self._go(tab))
+            self.show_bar.addWidget(btn)
+        self.show_bar.addStretch(1)
         acc = self.win.tok("accent")
         link = qa.reach(acc, self.win.tok("text_fg"),
                         self.win.tok("card_bg"), 4.5)
         self.text.document().setDefaultStyleSheet(
             f"a {{ color:{link}; text-decoration:none; font-weight:600; }}"
-            "h2 { margin-bottom:8px; }")
+            "div { font-size:15px; }")
         self.text.setHtml("".join(html))
         self._mark()
         return True
 
-    def _link(self, url):
-        tab = self._show.get(url.toString())
+    def _go(self, tab):
         if tab in self.win.tabs:
             self.win.goto(tab)
 
