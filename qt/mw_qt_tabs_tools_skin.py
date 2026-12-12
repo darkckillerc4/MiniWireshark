@@ -4,6 +4,7 @@ Happening compositions (BACKLOG TL-01). A helper module: it registers
 nothing and is fetched lazily as sys.modules["mw_qt_tabs_tools_skin"]."""
 from __future__ import annotations
 
+import sys
 import time
 
 from PySide6 import QtCore, QtGui, QtWidgets
@@ -756,3 +757,44 @@ def show_empty(view, shown, kind=None, title=None, body=None):
         es.raise_()
     else:
         es.hide()
+
+
+# ---------------------------------------------------------------------------
+#  Security cards and Sources rows (painters live in ..._cards)
+# ---------------------------------------------------------------------------
+def cards():
+    return sys.modules.get("mw_qt_tabs_tools_cards") or __import__(
+        "mw_qt_tabs_tools_cards")
+
+
+class CardList(PaintView):
+    """kind "security" (hero + cards) or "sources" (register rows)."""
+
+    def __init__(self, win, name, kind):
+        super().__init__(win, name)
+        self.kind = kind
+
+    def key(self):
+        return "" if self.c().legacy else self.c().st
+
+    def item_h(self, it):
+        cm = cards()
+        if it.get("kind") == "hero":
+            return cm.HERO_H.get(self.key(), 100)
+        if it.get("kind") == "card":
+            return int(cm.measure(self.c(), it, self.viewport().width())["h"])
+        return cm.SRC_H.get(self.key(), 56)
+
+    def paint_back(self, c, p, r):
+        back_for(c, p, r)
+
+    def paint_item(self, c, p, r, it, sel, hov, row):
+        cm = cards()
+        k = self.key()
+        if it.get("kind") == "hero":
+            cm.hero(c, p, r, it, sel, hov, row)
+        elif it.get("kind") == "card":
+            m = cm.measure(c, it, r.width())
+            cm.CARD[k](c, p, r, it, m, cm.SPEC[k], sel)
+        else:
+            cm.SRC[k](c, p, r, it, sel, hov, row)

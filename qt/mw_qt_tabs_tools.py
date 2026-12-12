@@ -1193,46 +1193,41 @@ class PacketsView(QtTab):
 # ---------------------------------------------------------------------------
 #  Security
 # ---------------------------------------------------------------------------
-def later_button(win, text):
-    """A control whose dialog is still in the classic window: it can be
-    pressed and opens that window (a greyed button reads as broken); its
-    tooltip says so (design §7: a reason, never a mystery)."""
-    b = QtWidgets.QPushButton(T(text))
-    b.clicked.connect(win.open_classic)
-    b.setToolTip(T("In the classic window for now (Settings → Appearance "
-                   "→ Window engine: Tk)."))
-    return b
+def cm():
+    import sys
+    return sys.modules.get("mw_qt_tabs_tools_cards") or __import__(
+        "mw_qt_tabs_tools_cards")
 
 
 @register_tab
 class SecurityView(QtTab):
     """The Security check: the core's own page writer (SecurityTab.render
-    and emit), its words and its folding, drawn as rich text."""
+    and emit), its words and its folding, as cards in the look's own
+    composition, worst first."""
     name = "security"
 
     def build(self):
         lay = QtWidgets.QVBoxLayout(self)
-        lay.setContentsMargins(14, 10, 14, 10)
-        lay.addWidget(label("Friendly explanations of what I've noticed. "
-                            "Unusual is not the same as dangerous.", True))
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(8)
+        lay.addWidget(qa.note(T(
+            "What MiniWireshark noticed, in plain words. Unusual is not "
+            "the same as dangerous."), 720))
         bar = toolbar(lay)
-        self.upnp_btn = later_button(
-            self.win, "Check my router's port forwarding (UPnP)…")
-        self.ledger_btn = later_button(self.win, "What MiniWireshark sent…")
-        self.posture_btn = later_button(self.win, "Privacy posture…")
         self.fold_btn = QtWidgets.QPushButton()
         self.fold_btn.clicked.connect(self.toggle_fold)
         bar.addWidget(self.fold_btn)
-        for b in (self.upnp_btn, self.ledger_btn, self.posture_btn):
-            bar.addWidget(b)
-        self.text = QtWidgets.QTextBrowser()
-        self.text.setObjectName("securityText")
-        self.text.setLineWrapMode(QtWidgets.QTextEdit.WidgetWidth)
-        self.text.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.upnp_btn = qa.later_button(
+            bar, T("Check your router's open ports (UPnP)…"))
+        self.ledger_btn = qa.later_button(bar, T("What MiniWireshark sent…"))
+        self.posture_btn = qa.later_button(bar, T("Privacy summary…"))
+        self.text = sk().CardList(self.win, "securityList", "security")
+        self.text.setAccessibleName(T("Security"))
+        sk().attach_empty(self.win, self.text, "pending", T("Nothing to show"), "")
         lay.addWidget(self.text, 1)
-        self._cols = 1
         self.shim = None
         self._sig = None
+        self.text.restyle()
 
     def first_focus(self):
         return self.text
@@ -1268,93 +1263,31 @@ class SecurityView(QtTab):
 
     def on_style(self):
         self._sig = None
-
-    def resizeEvent(self, ev):
-        super().resizeEvent(ev)
-        cols = 2 if self.width() >= 1150 else 1
-        if cols != self._cols:
-            self._cols = cols
-            self._sig = None
-            with gate():
-                self.refresh()
+        self.text.restyle()
+        with gate():
+            self.refresh()
 
     def refresh(self):
         shim, fold = self._page()
         self.fold_btn.setText(fold)
-        sig = tuple(shim.parts)
+        cards = cm().parse(shim.parts, bool(self.win.beginner_mode))
+        head = self.win.overall_status().headline
+        sig = (tuple(shim.parts), bool(self.win.beginner_mode), head,
+               self.win.style_name())
         if sig == self._sig:
             return
         self._sig = sig
+        items = [dict(kind="hero", n=cm().counts(cards), headline=head,
+                      cards=cards, noselect=True, a11y=head)] + cards if \
+            cards else []
         bar = self.text.verticalScrollBar()
         y = bar.value()
-        self.text.setHtml(self.cards(shim.parts))
+        self.text.set_items(items)
         bar.setValue(y)
-
-    def cards(self, parts):
-        """One card per section: a coloured edge and a word for its worst
-        line (colour is never the only sign), the title, then the lines;
-        quiet text in the muted colour."""
-        w = self.win
-        esc = qa.QtInspector._esc
-        secs, cur = [], None
-        for text, tags in parts:
-            if "h1" in tags:
-                cur = [text.strip(), []]
-                secs.append(cur)
-                continue
-            if cur is None:
-                cur = ["", []]
-                secs.append(cur)
-            cur[1].append((text, tags))
-        tone = {"bad": ("danger_fg", "Check this"),
-                "warn": ("warn_fg", "Worth a look"),
-                "good": ("good_fg", "Fine"),
-                None: ("muted_fg", "Info")}
-        cards = []
-        for title, lines in secs:
-            tags = {t for _x, ts in lines for t in ts}
-            worst = next((k for k in ("bad", "warn", "good") if k in tags),
-                         None)
-            edge = w.tok(tone[worst][0])
-            badge = (f"&nbsp;&nbsp;<span style='color:{edge};"
-                     f"font-weight:700;font-size:9pt'>"
-                     f"{esc(T(tone[worst][1]).upper())}</span>")
-            body = []
-            for text, ts in lines:
-                css = ""
-                if "dim" in ts or "body" in ts:
-                    css = f"color:{w.tok('muted_fg')}"
-                elif "fold_h" in ts:
-                    css = "font-weight:600"
-                t = esc(text.strip("\n")).replace("\n", "<br>")
-                t = t.lstrip()
-                t = strip_symbol(t)          # the badge says it in words
-                body.append(f"<div style='{css};margin-top:3px'>{t}</div>")
-            cards.append((edge,
-                          f"<div><span style='font-size:12pt;"
-                          f"font-weight:700'>"
-                          f"{esc(T(title)) if title else ''}</span>{badge}"
-                          "</div>" + "".join(body)))
-        card_bg = w.tok("card_bg")
-
-        def cell(card):
-            if card is None:
-                return "<td width='4'></td><td></td>"
-            edge, inner = card
-            return (f"<td width='4' style='background:{edge}'></td>"
-                    f"<td width='{100 // per}%' valign='top' "
-                    f"style='background:{card_bg};"
-                    f"padding:10px 14px'>{inner}</td>")
-        rows = []
-        per = self._cols
-        for i in range(0, len(cards), per):
-            group = cards[i:i + per] + [None] * (per - len(cards[i:i + per]))
-            gap = "<td width='12'></td>"
-            # one table row per pair: both cards share its height
-            rows.append("<tr>" + gap.join(cell(c) for c in group) + "</tr>"
-                        f"<tr><td colspan='{per * 3}' height='10'></td></tr>")
-        return ("<table width='100%' cellspacing='0' cellpadding='0'>" +
-                "".join(rows) + "</table>")
+        sk().show_empty(self.text, not cards, "pending", T(
+            "Nothing to show yet"), T("The checks appear here once "
+                                      "MiniWireshark has watched for a "
+                                      "moment."))
 
     def reset(self):
         self._sig = None
@@ -1368,39 +1301,52 @@ class SourcesView(QtTab):
     name = "sources"
     advanced = True
 
+    ADD = (("Pi-hole", "Shows the lookups of every device on your network, "
+            "not only this computer's. Read-only."),
+           ("AdGuard Home", "Shows the lookups of every device on your "
+            "network, not only this computer's. Read-only."))
+
     def build(self):
         lay = QtWidgets.QVBoxLayout(self)
-        lay.setContentsMargins(4, 4, 4, 4)
-        lay.addWidget(self.intro(
-            "\U0001F50C  Sources — where MiniWireshark's information comes "
-            "from. What this computer sees itself is “Observed”; what a "
-            "connected helper tells it is “Reported”, shown beside it and "
-            "never added to it."))
-        lay.addWidget(label("Optional: connect your Pi-hole or AdGuard Home "
-                            "to see the lookups of devices this computer "
-                            "can't hear. Read-only — nothing is ever "
-                            "changed on them.", True))
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(8)
+        lay.addWidget(qa.note(T(
+            "Where MiniWireshark's information comes from. What this "
+            "computer sees itself is “Seen by this computer”; what a "
+            "connected helper tells it is “Told by a helper”, shown beside "
+            "it and never added to it."), 760))
         bar = toolbar(lay)
-        self.buttons = [later_button(self.win, t) for t in (
+        self.buttons = [qa.later_button(bar, T(t)) for t in (
             "Add Pi-hole…", "Add AdGuard Home…", "Edit…", "Ask now",
             "Pause / resume", "Remove")]
-        for b in self.buttons:
-            bar.addWidget(b)
-        self.tree = tree([("Source", 260, True), ("Gives", 230, False),
-                          ("Evidence", 100, False), ("Status", 150, False),
-                          ("Last update", 100, False),
-                          ("Details", 380, True)])
-        self.tree.setObjectName("sourcesList")
+        self.tree = sk().CardList(self.win, "sourcesList", "sources")
+        self.tree.setAccessibleName(T("Sources"))
         lay.addWidget(self.tree)
-        lay.addSpacing(10)
-        cap = QtWidgets.QLabel(T("Reported vs observed"))
-        cap.setObjectName("pageTitle")
-        lay.addWidget(cap)
+        self.adds = QtWidgets.QWidget()
+        al = QtWidgets.QHBoxLayout(self.adds)
+        al.setContentsMargins(0, 0, 0, 0)
+        al.setSpacing(12)
+        self.add_frames = []
+        for title, body in self.ADD:
+            inner = QtWidgets.QWidget()
+            il = QtWidgets.QVBoxLayout(inner)
+            il.setContentsMargins(0, 0, 0, 0)
+            il.addWidget(qa.note(T(body), 420))
+            qa.later_button(il, T("Add") + " " + title + "…")
+            fr = sk().cards().CardFrame(self.win, T(title), inner)
+            al.addWidget(fr)
+            self.add_frames.append(fr)
+        al.addStretch(1)
+        lay.addWidget(self.adds)
         self.recon = QtWidgets.QTextBrowser()
         self.recon.setObjectName("sourcesRecon")
-        lay.addWidget(self.recon)
-        lay.addStretch(1)               # the lists take what they show
+        self.recon.setAccessibleName(T("Reported vs observed"))
+        self.recon_frame = sk().cards().CardFrame(
+            self.win, T("Reported vs observed"), self.recon)
+        lay.addWidget(self.recon_frame)
+        lay.addStretch(1)               # the list is as tall as its rows
         self._sig = None
+        self.tree.restyle()
 
     def first_focus(self):
         return self.tree
@@ -1416,61 +1362,74 @@ class SourcesView(QtTab):
         mode = app.data_mode
         v = model.vantage.classify(offline=mode in ("offline", "session"))
         tr = m.translate_text
-        out = [tuple(tr(x) for x in (
-            "This computer's network card", "Packets on the wire",
-            "◉ Observed", {"live": "✔ Watching", "idle": "Stopped",
-                           "offline": "Reading a file, not live",
-                           "session": "Saved session, not live",
-                           "demo": "Demo data"}.get(mode, mode),
-            "now" if mode == "live" else "—",
-            m.VANTAGE_TEXT.get(v, ("",))[0]))]
+        cell = getattr(m, "translate_cell", tr)
+        seen, told = T("Seen by this computer"), T("Told by a helper")
+        out = [dict(name=tr("This computer's network card"),
+                    gives=tr("Packets on the wire"), evidence=seen,
+                    observed=True,
+                    status=tr({"live": "Watching", "idle": "Stopped",
+                               "offline": "Reading a file, not live",
+                               "session": "Saved session, not live",
+                               "demo": "Demo data"}.get(mode, mode)),
+                    live=mode in ("live", "demo"),
+                    updated=T("now") if mode == "live" else "—",
+                    details=tr(m.VANTAGE_TEXT.get(v, ("",))[0]))]
         pm = app.procmap
         bits = []
         if pm.available:
-            bits.append("programs" + (" (some need admin)"
-                                      if pm.needs_admin else ""))
-        out.append(tuple(tr(x) for x in (
-            "This computer's operating system",
-            "Programs, listening ports, ARP cache, Wi-Fi", "◉ Observed",
-            "✔ Available" if bits else "—",
-            m.fmt_clock(pm.at) if pm.at else "—",
-            ", ".join(bits) or "Needs live capture" + (
-                "" if pm.available else
-                " and the optional psutil component"))))
+            bits.append(cell("programs") + (" (" + T("some need admin") + ")"
+                                            if pm.needs_admin else ""))
+        out.append(dict(
+            name=tr("This computer's operating system"),
+            gives=tr("Programs, listening ports, ARP cache, Wi-Fi"),
+            evidence=seen, observed=True,
+            status=tr("Available") if bits else "—", live=bool(bits),
+            updated=m.fmt_clock(pm.at) if pm.at else "—",
+            details=", ".join(bits) or T("Needs live capture") + (
+                "" if pm.available else " " + T("and the optional psutil "
+                                                "component"))))
         for sp in m.connector_specs(app.config.get("connectors.list", [])):
             kind = m.CONNECTOR_KINDS.get(sp.get("kind"))
-            out.append((
-                f"{sp.get('name') or (kind.title if kind else '?')} — "
-                f"{sp.get('url', '')}",
-                tr("Lookups and device names of every client"),
-                tr("◈ Reported"),
-                tr("⏸ Paused") if not sp.get("enabled", True)
-                else T("Not asked from this window yet"), "—", ""))
+            paused = not sp.get("enabled", True)
+            out.append(dict(
+                name=f"{sp.get('name') or (kind.title if kind else '?')} — "
+                     f"{sp.get('url', '')}",
+                gives=tr("Lookups and device names of every client"),
+                evidence=told, observed=False, live=False,
+                status=tr("Paused") if paused
+                else T("Not asked from this window yet"),
+                updated="—", details=""))
+        for d in out:
+            d["a11y"] = "%s: %s, %s" % (d["name"], d["evidence"], d["status"])
+            d["tip"] = d["details"] or d["gives"]
         return out
 
     def refresh(self):
         rows = self.rows()
         text = mw().translate_lines(self.win.reconciliation_text())
-        sig = (tuple(rows), text)
+        sig = (tuple(tuple(r.items()) for r in rows), text,
+               self.win.style_name())
         if sig == self._sig:
             return
         self._sig = sig
-        self.tree.clear()
-        self.tree.addTopLevelItems(
-            [QtWidgets.QTreeWidgetItem([str(c) for c in r]) for r in rows])
+        self.tree.set_items(rows)
+        self.adds.setVisible(len(rows) <= 2)
         self.recon.setPlainText(text)
         self._fit()
 
     def _fit(self):
-        """Each list as tall as its rows (up to a limit), so a short list
-        is not a tall empty box."""
-        n = self.tree.topLevelItemCount()
-        rh = self.tree.sizeHintForRow(0) if n else 24
-        self.tree.setFixedHeight(min(360, self.tree.header().height() +
-                                     max(1, n) * max(rh, 24) + 8))
+        n = self.tree.pm.rowCount()
+        h = sum(self.tree.item_h(it) for it in self.tree.pm.items)
+        self.tree.setFixedHeight(h + self.tree.head_h() + 4 if n else 60)
         doc = self.recon.document()
         doc.setTextWidth(self.recon.viewport().width() or 800)
-        self.recon.setFixedHeight(min(320, int(doc.size().height()) + 14))
+        self.recon.setFixedHeight(min(220, int(doc.size().height()) + 14))
+
+    def on_style(self):
+        self.tree.restyle()
+        for fr in self.add_frames + [self.recon_frame]:
+            fr.restyle()
+        self._sig = None
 
     def resizeEvent(self, ev):
         super().resizeEvent(ev)
