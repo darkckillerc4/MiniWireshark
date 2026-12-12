@@ -175,8 +175,9 @@ def shell_checks(win, tag, style, theme, w):
                 dist(px(img, sel, 4), fill) < 40:
             fail(f"{tag}: the selected nav item is as filled as Start")
     # the one status
+    win.overall_status(force=True)
     win._badges()
-    st = win.overall_status(force=True)
+    st = win.overall_status()
     alerts = [a for a in win.model.alerts.alerts.values()
               if a.severity in ("WARNING", "DANGER") and not a.acknowledged]
     if alerts and st.level not in ("warn", "danger"):
@@ -331,6 +332,35 @@ def check(win):
                 if b.isVisible() and b.width() < \
                         b.fontMetrics().horizontalAdvance(b.text()):
                     fail(f"{tag}: nav name cut: {b.text()!r}")
+            # Beginner: the same window must fit, nothing cut, the same
+            # always-visible controls (Start/Stop, Search, the mode, state
+            # line, Messages, Details) are there and shown
+            win.set_beginner(True)
+            pump(150)
+            win.resize(w, h)
+            pump(250)
+            btag = tag + "/beginner"
+            if win.width() > w:
+                fail(f"{btag}: the window is {win.width()} px wide")
+            for b in win.nav.findChildren(QtWidgets.QPushButton):
+                if b.isVisible() and b.width() < \
+                        b.fontMetrics().horizontalAdvance(b.text()):
+                    fail(f"{btag}: nav name cut: {b.text()!r}")
+            for nm in ("start_btn", "stop_btn", "search", "segmented",
+                       "state_line", "msg_btn", "insp_btn"):
+                if not getattr(win, nm).isVisible():
+                    fail(f"{btag}: {nm} is not shown")
+            if style and win.card_group.isVisible():
+                fail(f"{btag}: the network card is still in the Beginner "
+                     f"toolbar")
+            try:
+                shell_checks(win, btag, style, theme, w)
+            except Exception as e:                   # noqa: BLE001
+                fail(f"{btag}: shell checks raised {e!r}")
+            win.set_beginner(False)
+            pump(150)
+            win.resize(w, h)
+            pump(250)
             if lang != "en":
                 for b in win.nav.findChildren(QtWidgets.QPushButton,
                                               "navItem"):

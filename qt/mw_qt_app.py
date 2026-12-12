@@ -1571,6 +1571,10 @@ class Window(QtWidgets.QMainWindow):
         self.config = ctl.config
         self.setWindowTitle("MiniWireshark")
         self.setObjectName("mw")
+        # an explicit floor: the header's layout minimum must not push the
+        # window wider than the person made it (the chrome collapses to fit
+        # the width it is given, _place_chrome), down to 880 px
+        self.setMinimumSize(880, 560)
         self.beginner_mode = bool(self.config.get(
             "appearance.beginner_mode", False))
         # design §6 and the panel: the Inspector opens when you pick
@@ -1665,7 +1669,7 @@ class Window(QtWidgets.QMainWindow):
         self.body = QtWidgets.QWidget()
         self.body.setObjectName("body")
         body = QtWidgets.QHBoxLayout(self.body)
-        body.setContentsMargins(12, 6, 12, 4)
+        body.setContentsMargins(PAGE_MARGIN, 8, PAGE_MARGIN, 8)
         body.setSpacing(8)
         self.body_layout = body
         self.stack = QtWidgets.QStackedWidget()
@@ -1713,7 +1717,7 @@ class Window(QtWidgets.QMainWindow):
         f = QtWidgets.QFrame()
         f.setObjectName("pageHead")
         lay = QtWidgets.QHBoxLayout(f)
-        lay.setContentsMargins(4, 6, 4, 6)
+        lay.setContentsMargins(0, 12, 0, 8)
         lay.setSpacing(10)
         self.page_folio = QtWidgets.QLabel()
         self.page_folio.setObjectName("pageFolio")
@@ -2222,9 +2226,25 @@ class Window(QtWidgets.QMainWindow):
             self._chrome_level = level
             self._fit_header()
             self._fit_controls()
-            if self._one_row_need(one) <= self.width():
+            if self._row_min(one) <= self.width():
                 break
+        else:
+            if one:            # even the tightest one row does not fit
+                one = False    # (wide mono type, a long language): the
+                               # controls keep their own row, nothing cut
+                self._fit_header()
+                self._fit_controls()
         self._seat_capture_bar(one)
+
+    def _row_min(self, one):
+        """What the header row really needs (its layout's own minimum, with
+        the capture bar inside it when `one`), never less than the sum of
+        the shown parts."""
+        self._seat_capture_bar(one)
+        hl = self.header.layout()
+        hl.invalidate()
+        hl.activate()
+        return max(hl.minimumSize().width(), self._one_row_need(one))
 
     def _one_row_need(self, one=True):
         """The width of the header (and, in the one row, the controls),
@@ -2262,7 +2282,14 @@ class Window(QtWidgets.QMainWindow):
         self.iface_box.setMinimumWidth(140 if one else 160)
         # in the row the bar never holds the window wide: a narrower
         # window puts it back under the header instead (resizeEvent)
-        bar.setMinimumWidth(1 if one else 0)
+        # (its own parts keep their width, the Search field gives way: its
+        # floor is SEARCH_MIN, and _place_chrome counted exactly that)
+        if one:
+            self.session_box.ensurePolished()
+            bar.setMinimumWidth(self.cap_flow.line_width() + 24 +
+                                self.session_box.sizeHint().width() + 8)
+        else:
+            bar.setMinimumWidth(0)
         outer = bar.layout()
         outer.setAlignment(self.session_box, Qt.AlignVCenter)
         self.header.layout().setContentsMargins(
@@ -2362,6 +2389,10 @@ class Window(QtWidgets.QMainWindow):
         self._place_chrome()
         self._place_busy()
         self.crt.sync()
+        pm = page_margin(self.width())      # one grid: 24 px, 16 below 1100
+        m = self.body_layout.contentsMargins()
+        if m.left() != pm:
+            self.body_layout.setContentsMargins(pm, 8, pm, 8)
         QtCore.QTimer.singleShot(0, self._size_inspector)
         want = mw.MODERN_NAV.get(self.style_name(), ("side", ""))[0]
         if want != "side" and getattr(self, "_placed_w", 0) != self.width():
@@ -2378,6 +2409,7 @@ class Window(QtWidgets.QMainWindow):
         (self.btn_beginner if on else self.btn_advanced).setChecked(True)
         if self.current_name() not in self.visible_names():
             self.goto("dash")
+        self._place_chrome()        # Beginner: the essentials + "More"
         self._place_nav()
 
     def set_explain(self, on):
