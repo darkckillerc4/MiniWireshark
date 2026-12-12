@@ -738,6 +738,57 @@ class EmptyState(QtWidgets.QWidget):
             p.end()
 
 
+class CrtLayer(QtWidgets.QWidget):
+    """Phosphor only: a still CRT layer over the window: faint scanlines
+    (1 px every 3 px) and a corner vignette. Never flickers or rolls
+    (photosensitivity); off under reduced motion or when
+    appearance.crt_layer is false. Mouse events pass through."""
+
+    def __init__(self, win):
+        super().__init__(win.centralWidget())
+        self.win = win
+        self.setAttribute(Qt.WA_TransparentForMouseEvents)
+        self.setFocusPolicy(Qt.NoFocus)
+        self._cache = None
+        self.hide()
+
+    def wanted(self):
+        w = self.win
+        return w.style_name() == "Phosphor" and not reduced_motion() and \
+            bool(w.config.get("appearance.crt_layer", True))
+
+    def sync(self):
+        on = self.wanted()
+        self.setVisible(on)
+        if on:
+            self.setGeometry(self.parentWidget().rect())
+            self.raise_()
+            self._cache = None
+            self.update()
+
+    def paintEvent(self, _ev):
+        if not self.wanted():
+            return
+        w, h = self.width(), self.height()
+        if self._cache is None or self._cache.size() != self.size():
+            pm = QtGui.QPixmap(self.size())
+            pm.fill(Qt.transparent)
+            q = QtGui.QPainter(pm)
+            line = QtGui.QColor(0, 0, 0, 22)
+            for y in range(0, h, 3):
+                q.fillRect(0, y, w, 1, line)
+            g = QtGui.QRadialGradient(w / 2, h / 2, max(w, h) * .72)
+            g.setColorAt(0.0, QtGui.QColor(0, 0, 0, 0))
+            g.setColorAt(0.65, QtGui.QColor(0, 0, 0, 0))
+            g.setColorAt(1.0, QtGui.QColor(0, 0, 0, 90))
+            q.fillRect(0, 0, w, h, g)
+            q.end()
+            self._cache = pm
+        p = QtGui.QPainter(self)
+        p.drawPixmap(0, 0, self._cache)
+        p.end()
+
+
 class BusyLine(QtWidgets.QWidget):
     """The 2 px indeterminate accent line under the toolbar."""
 
@@ -849,24 +900,21 @@ class QtTab(QtWidgets.QWidget):
 
 
 class PendingTab(QtTab):
-    """A view another part of the work still has to move to Qt: it says
-    so, and where to see it today (the window is never empty)."""
+    """A view another part of the work still has to move to Qt: it says so
+    plainly, and where to see it today (the window is never empty)."""
 
     def build(self):
         lay = QtWidgets.QVBoxLayout(self)
-        lay.setContentsMargins(8, 16, 8, 8)
-        msg = QtWidgets.QLabel(T(
-            "This view is still being moved to the new window. You can "
-            "see it in the classic window now."))
-        msg.setWordWrap(True)
-        msg.setObjectName("muted")
-        lay.addWidget(msg)
-        self.classic_btn = QtWidgets.QPushButton(T("Open the classic "
-                                                   "window"))
-        self.classic_btn.setObjectName("primary")
-        self.classic_btn.clicked.connect(self.win.open_classic)
-        lay.addWidget(self.classic_btn, 0, Qt.AlignLeft)
-        lay.addStretch(1)
+        lay.setContentsMargins(0, 0, 0, 0)
+        self.empty = self.win.empty_state(
+            self, "pending", "Not in the new window yet",
+            "You can use this view in the Legacy window for now.",
+            action=(T("Open the classic window"), self.win.open_classic))
+        self.classic_btn = self.empty.button
+        lay.addWidget(self.empty)
+
+    def first_focus(self):
+        return self.classic_btn
 
     def controls(self):
         return [(f"{self.name}.classic", self.classic_btn)]
@@ -1294,11 +1342,6 @@ class QtInspector(QtWidgets.QFrame):
         head.addWidget(self.title, 1)
         head.addWidget(close, 0, Qt.AlignTop)
         lay.addLayout(head)
-        self.view = QtWidgets.QTextBrowser()
-        self.view.setObjectName("inspectorText")
-        self.view.setOpenLinks(False)
-        self.view.anchorClicked.connect(self._anchor)
-        lay.addWidget(self.view, 1)
         self.legend = QtWidgets.QWidget()
         self.legend.setObjectName("inspectorLegend")
         flow = FlowLayout(self.legend, spacing=4)
@@ -1311,6 +1354,11 @@ class QtInspector(QtWidgets.QFrame):
             chip.setToolTip(T(mw.LEVEL_HELP[lv]))
             flow.addWidget(chip)
         lay.addWidget(self.legend)
+        self.view = QtWidgets.QTextBrowser()
+        self.view.setObjectName("inspectorText")
+        self.view.setOpenLinks(False)
+        self.view.anchorClicked.connect(self._anchor)
+        lay.addWidget(self.view, 1)
         self._html = []
         self._empty()
 
@@ -1322,6 +1370,7 @@ class QtInspector(QtWidgets.QFrame):
         self._chip = 0
 
     def _end(self):
+        self.legend.setVisible(True)
         self.view.setHtml("<div style='white-space:pre-wrap'>" +
                           "".join(self._html) + "</div>")
 
@@ -1379,12 +1428,22 @@ class QtInspector(QtWidgets.QFrame):
                 fn()
 
     def _empty(self):
-        """Nothing picked: one line, not a glossary (the marks are the
-        chips below, each with its meaning as a tooltip)."""
-        self._begin("Inspector")
-        self._w("Click a device, website, connection or alert to see what "
-                "MiniWireshark knows about it — and how it knows.", "muted")
-        self._end()
+        """Nothing picked: what to do, and the three keys; the legend of
+        evidence marks stays hidden until there is something to read."""
+        self._begin("Details")
+        self.legend.setVisible(False)
+        muted = self.win.tok("muted_fg")
+        keys = "".join(
+            f"<tr><td style='padding:2px 10px 2px 0'><b>{self._esc(k)}</b>"
+            f"</td><td style='color:{muted}'>{self._esc(T(t))}</td></tr>"
+            for k, t in (("F2", "show or hide this panel"),
+                         ("F6", "move between the areas"),
+                         ("Ctrl+K", "search everything")))
+        self.view.setHtml(
+            "<div style='margin-top:18px'>"
+            f"<p style='font-size:15px'><b>{self._esc(T('Select any row to see what it means'))}</b></p>"
+            f"<p style='color:{muted}'>{self._esc(T('Click a device, website, connection or alert: MiniWireshark shows what it knows about it, and how it knows.'))}</p>"
+            f"<table>{keys}</table></div>")
 
     # ---- entry points (the same as the Tk Inspector's) -------------------
     def show(self, kind, key):
@@ -1633,6 +1692,7 @@ class Window(QtWidgets.QMainWindow):
         root.addWidget(self._build_status())
         self.busy_line = BusyLine(self)
         self.focus_ring = FocusRing(self)
+        self.crt = CrtLayer(self)
         for name in mw.TAB_ORDER:
             cls = TAB_CLASSES.get(name, None)
             if cls is None:
@@ -2005,6 +2065,8 @@ class Window(QtWidgets.QMainWindow):
             self.set_beginner(False)
         prev = self.current_name()
         self.stack.setCurrentWidget(tab)
+        if prev and prev != name:
+            self._fade_in(tab)
         if record and name != prev:
             del self._history[self._hpos + 1:]
             self._history.append(name)
@@ -2017,6 +2079,52 @@ class Window(QtWidgets.QMainWindow):
                 tab.refresh()
         self.nav.sync()
         self._sync_folio()
+
+    def _motion_ok(self):
+        """Transitions run only in Modern, never for Swiss (hard cuts), never
+        when the person asked for no motion."""
+        return bool(self.style_name()) and self.style_name() != "Swiss" \
+            and self.isVisible() and not reduced_motion()
+
+    def _fade_in(self, w, ms=120):
+        """The new page fades in; the opacity effect is removed after, so
+        a painted canvas is never left on the slow path."""
+        if not self._motion_ok():
+            return
+        eff = QtWidgets.QGraphicsOpacityEffect(w)
+        eff.setOpacity(0.0)
+        w.setGraphicsEffect(eff)
+        anim = QtCore.QPropertyAnimation(eff, b"opacity", eff)
+        anim.setDuration(ms)
+        anim.setStartValue(0.0)
+        anim.setEndValue(1.0)
+
+        def done():
+            with contextlib.suppress(RuntimeError):
+                w.setGraphicsEffect(None)
+        anim.finished.connect(done)
+        anim.start(QtCore.QAbstractAnimation.DeleteWhenStopped)
+        self._fade_anim = anim
+
+    def _cross_fade(self, before, ms=120):
+        """A style change: the old frame (a grab) over the new one, fading
+        out, so the switch is not a flash."""
+        if before is None or before.isNull() or not self._motion_ok():
+            return
+        ov = QtWidgets.QLabel(self.centralWidget())
+        ov.setPixmap(before)
+        ov.setGeometry(self.centralWidget().rect())
+        ov.setAttribute(Qt.WA_TransparentForMouseEvents)
+        ov.show()
+        ov.raise_()
+        eff = QtWidgets.QGraphicsOpacityEffect(ov)
+        ov.setGraphicsEffect(eff)
+        anim = QtCore.QPropertyAnimation(eff, b"opacity", ov)
+        anim.setDuration(ms)
+        anim.setStartValue(1.0)
+        anim.setEndValue(0.0)
+        anim.finished.connect(ov.deleteLater)
+        anim.start(QtCore.QAbstractAnimation.DeleteWhenStopped)
 
     def can_back(self):
         return self._hpos > 0
@@ -2253,6 +2361,7 @@ class Window(QtWidgets.QMainWindow):
         super().resizeEvent(ev)
         self._place_chrome()
         self._place_busy()
+        self.crt.sync()
         QtCore.QTimer.singleShot(0, self._size_inspector)
         want = mw.MODERN_NAV.get(self.style_name(), ("side", ""))[0]
         if want != "side" and getattr(self, "_placed_w", 0) != self.width():
@@ -2710,6 +2819,16 @@ class Window(QtWidgets.QMainWindow):
         """The palette, the header texts, the navigation's form; then the
         style engine (mw_qt_style.apply), when it is installed, draws the
         style's own look over the shell's plain one."""
+        before = self.centralWidget().grab() if self._motion_ok() and \
+            self.theme else None
+        self.setUpdatesEnabled(False)
+        try:
+            self._apply_style()
+        finally:
+            self.setUpdatesEnabled(True)
+        self._cross_fade(before)
+
+    def _apply_style(self):
         name = mw.resolve_theme(self.config.get("appearance.theme",
                                                 "System"))
         hc = bool(self.config.get("appearance.high_contrast", False))
@@ -2753,6 +2872,7 @@ class Window(QtWidgets.QMainWindow):
                     classic.apply(self, pal, mw)
             except Exception:                        # noqa: BLE001
                 mw.LOG.exception("Qt Classic pack")
+        self.crt.sync()
         self._place_chrome()           # measured in the style's fonts
         for tab in self.tabs.values():
             apply_table_spec(tab, look) if look else None
@@ -2794,19 +2914,45 @@ def reach(colour, toward, bg, ratio):
     return c
 
 
+KIND_SETS = {   # (style, dark) -> (device, lookup, secure); "other" is none
+    ("Swiss", False): ("#111111", "#8A8A8A", "#111111"),
+    ("Swiss", True): ("#F2F2F2", "#9A9A9A", "#F2F2F2"),
+    ("Atlas", False): ("#2E6FA8", "#8A559C", "#0D6B5F"),
+    ("Root", False): ("#268BD2", "#6C71C4", "#2AA198"),
+    ("Studio", False): ("#5C5C60", "#7C7C80", "#3F3F43"),
+    ("Studio", True): ("#B8B8BC", "#8C8C90", "#D8D8DC"),
+    ("Phosphor", True): ("#39FF14", "#2FBF12", "#8CFF73"),
+    ("Phosphor", False): ("#0F7A0F", "#3F9A3F", "#0A5A0A"),
+}
+
+
 def kind_colours(dark, theme=None, adapted=False):
-    """What a row is (not how bad it is): one categorical set for every
-    style, so red and amber only ever mean warning and danger. With a
-    colour-blind or high-contrast palette (`adapted`) the kinds take that
-    palette's own chart colours, which are chosen for it."""
+    """What a row is (not how bad it is): the CURRENT look's own
+    categorical set (the style engine's kind_set when it has one), so red
+    and amber only ever mean warning and danger. `alert` is None: a
+    neutral ring, never amber. With a colour-blind or high-contrast
+    palette (`adapted`) the kinds take that palette's own chart colours."""
     if adapted and theme:
         return {"device": theme.get("chart_e"), "dns": theme.get("chart_a"),
+                "lookup": theme.get("chart_a"),
                 "secure": theme.get("good_fg") or theme.get("chart_b"),
-                "other": None}
-    return ({"device": "#7cb8ff", "dns": "#c4a0ff", "secure": "#5fd3c4",
-             "other": None} if dark else
-            {"device": "#1d5fbf", "dns": "#7048e8", "secure": "#0b7a75",
-             "other": None})
+                "other": None, "alert": None}
+    win = _WINDOW[0] if _WINDOW else None
+    look = win.style_name() if win is not None else ""
+    eng = load_style_engine()
+    fn = getattr(eng, "kind_set", None) if eng is not None else None
+    if callable(fn) and look:
+        with contextlib.suppress(Exception):
+            ks = fn(look, dark)
+            return {"device": ks["device"], "dns": ks["lookup"],
+                    "lookup": ks["lookup"], "secure": ks["secure"],
+                    "other": ks.get("other"), "alert": None}
+    trio = KIND_SETS.get((look, bool(dark)))
+    if trio is None:
+        trio = ("#7cb8ff", "#c4a0ff", "#5fd3c4") if dark else \
+            ("#1d5fbf", "#7048e8", "#0b7a75")
+    return {"device": trio[0], "dns": trio[1], "lookup": trio[1],
+            "secure": trio[2], "other": None, "alert": None}
 
 
 def shell_tokens(t, look):
@@ -2908,6 +3054,7 @@ NAV_MARK_QSS = {
                "border:0;",
     "engraved": "background:transparent; color:{accent}; border-radius:0;"
                 "border:0; border-bottom:2px solid {accent};",
+    "reverse": "background:{fg}; color:{bg}; border-radius:0; border:0;",
     "": "background:{sel}; color:{sel_fg};",
 }
 
@@ -2953,9 +3100,16 @@ def base_qss(t, look):
     mono = look in ("Root", "Phosphor")
     font = "font-family:'Cascadia Mono','Consolas','DejaVu Sans Mono'," \
         "monospace;" if mono else ""
+    eng = load_style_engine()
+    fc = getattr(eng, "font_css", None) if eng is not None else None
+    if callable(fc) and look:           # the style engine's own families
+        with contextlib.suppress(Exception):
+            font = "font-family:%s;" % fc(look, "mono" if mono else "sans")
     radius = "0px" if look in ("Root", "Phosphor", "Blueprint", "Swiss",
                                "Studio", "Signal / Voltage") else "5px"
     mark = nav_form(look)[1] if look else ""
+    if look in ("Root", "Phosphor"):
+        mark = "reverse"          # D-ROOT: the chosen window is reverse video
     legacy_arrows = "" if look else (   # Tk's ◂ ▸: plain in every state
         "QToolButton#navArrow, QToolButton#navArrow:disabled, "
         "QToolButton#navArrow:hover { background:transparent; border:0; }")
@@ -3340,6 +3494,8 @@ def modern_qss(k, look):
     QLabel#keyHint {{ font-size:12px; }}
     QLabel#emptyTitle {{ font-size:16px; font-weight:600; }}
     QLabel#emptyBody {{ font-size:13px; color:{mix(fg, bg, .3)}; }}
+    QLineEdit QToolButton {{ min-height:0; max-height:none; padding:0;
+        border:0; background:transparent; min-width:0; }}
     /* ---- chrome: state line, bottom bar, nav arrows, separators -------- */
     QFrame#clusterSep {{ background:{k['border']}; }}
     QFrame#stateLine {{ background:transparent; border:0;
@@ -3599,9 +3755,12 @@ def load_views():
 #  entry point
 # ---------------------------------------------------------------------------
 def run(core, config, identity=None, action=None, argv=None,
-        on_shown=None):
+        on_shown=None, start_geometry=None):
     """Start the Qt window. -> exit code. Raises before the window shows
-    when Qt can't start (the caller then opens the Tk window)."""
+    when Qt can't start (the caller then opens the Tk window).
+    start_geometry=(x, y, w, h): the loader's rectangle; the window opens
+    centred on it, fades in over 140 ms after its first paint, then
+    on_shown() runs. A missing start_geometry is fine."""
     global mw
     mw = core
     sys.modules.setdefault("mw_qt_app", sys.modules[__name__])
@@ -3627,16 +3786,41 @@ def run(core, config, identity=None, action=None, argv=None,
     app.setStyle("Fusion")          # draws from the palette on every OS
     load_views()
     ctl = Controller(config, identity)
-    win = Window(ctl)
-    win.resize(*_initial_size(app))
+    win = Window(ctl)               # style, state line, folio: set in here
+    size = _initial_size(app)
+    win.resize(*size)
+    if start_geometry:              # open centred on the loader
+        try:
+            x, y, w, h = [int(v) for v in start_geometry]
+            scr = app.primaryScreen().availableGeometry()
+            nx = max(scr.left(), min(x + (w - size[0]) // 2,
+                                     scr.right() - size[0]))
+            ny = max(scr.top(), min(y + (h - size[1]) // 2,
+                                    scr.bottom() - size[1]))
+            win.move(nx, ny)
+        except (TypeError, ValueError):
+            pass
     ctl.start()
     if action == "demo" or os.environ.get("MW_QT_DEMO"):
         QtCore.QTimer.singleShot(0, win.toggle_demo)
+    fade = bool(start_geometry) and not reduced_motion() and \
+        not os.environ.get("MW_QT_DEMO")
+    if fade:
+        win.setWindowOpacity(0.0)
     win.show()
     QtCore.QTimer.singleShot(0, win.focus_view)   # the same start focus
                                                   # in every look
-    if on_shown is not None:
-        QtCore.QTimer.singleShot(0, on_shown)     # the first frame is up
+
+    def shown():
+        if fade:                    # first frame painted: fade in 140 ms
+            anim = QtCore.QPropertyAnimation(win, b"windowOpacity", win)
+            anim.setDuration(140)
+            anim.setStartValue(0.0)
+            anim.setEndValue(1.0)
+            anim.start(QtCore.QAbstractAnimation.DeleteWhenStopped)
+        if on_shown is not None:
+            on_shown()
+    QtCore.QTimer.singleShot(0, shown)
     code = app.exec()
     ctl.shutdown()
     with contextlib.suppress(Exception):
