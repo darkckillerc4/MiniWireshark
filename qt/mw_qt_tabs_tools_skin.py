@@ -798,3 +798,76 @@ class CardList(PaintView):
             cm.CARD[k](c, p, r, it, m, cm.SPEC[k], sel)
         else:
             cm.SRC[k](c, p, r, it, sel, hov, row)
+
+
+# ---------------------------------------------------------------------------
+#  Packets: the Protocol column in the look's own mark
+# ---------------------------------------------------------------------------
+PROTO_KIND = {"DNS": "dns", "MDNS": "dns", "LLMNR": "dns", "TLS": "secure",
+              "TLSV1.3": "secure", "TLSV1.2": "secure", "QUIC": "secure",
+              "HTTPS": "secure", "HTTP": "unsecure", "TELNET": "unsecure",
+              "FTP": "unsecure", "ARP": "device", "DHCP": "device",
+              "SSDP": "device", "NBNS": "device", "ICMP": "other"}
+
+
+class ProtoDelegate(QtWidgets.QStyledItemDelegate):
+    def __init__(self, view):
+        super().__init__(view.table)
+        self.view = view
+
+    def paint(self, p, opt, idx):
+        super().paint(p, opt, idx)
+        c = ctx(self.view.win)
+        proto = str(idx.data() or "")
+        kind = PROTO_KIND.get(proto.upper(), "other")
+        col = c.kc(kind)
+        st = "" if c.legacy else c.st
+        r = QRectF(opt.rect)
+        sel = bool(opt.state & QtWidgets.QStyle.State_Selected)
+        p.save()
+        p.setRenderHint(QtGui.QPainter.Antialiasing)
+        # cover the plain text the base paint drew
+        bg = idx.data(Qt.BackgroundRole)
+        base = opt.palette.highlight() if sel else (
+            bg if bg is not None else opt.palette.base())
+        p.fillRect(opt.rect, base)
+        e, t = c.eng, c.t
+        cy = r.center().y()
+        fg = opt.palette.highlightedText().color().name() if sel else t["text"]
+        x = r.x() + 8
+        w = r.width() - 12
+        if st == "Sleek":
+            tint(p, QRectF(x - 2, cy - 10, min(w, twid(proto, c.f(12, True)) + 16), 20), col, .16, 10)
+            tx(c, p, x + 6, cy, proto, c.f(12, True), fg, w - 12)
+        elif st == "Signal / Voltage":
+            ww = min(w, twid(proto, c.f(12, True)) + 14)
+            e.box(p, QRectF(x - 2, cy - 10, ww, 20), col)
+            tx(c, p, x - 2 + ww / 2, cy, proto, c.f(12, True), t["on_accent"], ww - 4, "c")
+        elif st == "Atlas":
+            f = c.serif(14)
+            f.setItalic(True)
+            tx(c, p, x, cy, proto.lower(), f, fg, w)
+            e.hline(p, x, x + min(w, twid(proto, f)), cy + 9, col, 1.5)
+        elif st == "Scope":
+            tx(c, p, x, cy, "[%s]" % proto, c.mono(12, True), col if not sel else fg, w)
+        elif st == "Fiber":
+            e.dot(p, x + 3, cy, 4, col)
+            tx(c, p, x + 14, cy, proto, c.f(13), fg, w - 14)
+        elif st == "Blueprint":
+            ww = min(w, twid(proto, c.mono(12, True)) + 12)
+            e.box(p, QRectF(x - 2, cy - 10, ww, 20), None, fg if sel else t["text"], 1)
+            tx(c, p, x + 4, cy, proto, c.mono(12, True), fg, ww - 8)
+        elif st == "Studio":
+            e.dot(p, x + 3, cy, 4, col)
+            tx(c, p, x + 14, cy, proto.upper(), c.f(12, True), fg, w - 14)
+        elif st == "Swiss":
+            e.box(p, QRectF(x, cy - 5, 10, 10), col)
+            tx(c, p, x + 18, cy, proto, c.f(13, True), fg, w - 18)
+        elif st == "Root":
+            tx(c, p, x, cy, proto.lower(), c.mono(12), col if not sel else fg, w)
+        elif st == "Phosphor":
+            tx(c, p, x, cy, proto.upper(), c.mono(12, True), t["accent"] if not sel else fg, w)
+        else:
+            e.dot(p, x + 3, cy, 4, col)
+            tx(c, p, x + 14, cy, proto, c.f(13), fg, w - 14)
+        p.restore()

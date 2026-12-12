@@ -218,6 +218,7 @@ class FeedView(QtTab):
         self.q = QtWidgets.QLineEdit()
         self.q.setClearButtonEnabled(True)
         self.q.setFixedWidth(180)
+        self.q.setAccessibleName(T("Show only"))
         self._soon = QtCore.QTimer(self, singleShot=True, interval=150)
         self._soon.timeout.connect(self.refilter)
         self.q.textChanged.connect(lambda _t: self._soon.start())
@@ -980,7 +981,8 @@ class PacketsView(QtTab):
         self.ctx = m.FilterContext(self.ctl)
         self.filter = None
         lay = QtWidgets.QVBoxLayout(self)
-        lay.setContentsMargins(4, 4, 4, 4)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(8)
         bar = QtWidgets.QHBoxLayout()           # the filter takes the width
         bar.setSpacing(6)
         lay.addLayout(bar)
@@ -1033,16 +1035,26 @@ class PacketsView(QtTab):
                                              + 28))   # translated heads fit
         hdr.setStretchLastSection(True)
         self.table.selectionModel().currentRowChanged.connect(self._picked)
-        split = QtWidgets.QSplitter(Qt.Vertical)
-        split.addWidget(self.table)
         self.detail = QtWidgets.QTreeWidget()
         self.detail.setObjectName("packetDetail")
         self.detail.setHeaderLabels([T("Field"), T("Value")])
         self.detail.setColumnWidth(0, 260)
-        split.addWidget(self.detail)
-        split.setStretchFactor(0, 3)
-        split.setStretchFactor(1, 2)
-        lay.addWidget(split, 1)
+        self.detail.setUniformRowHeights(True)
+        self.detail.currentItemChanged.connect(self._field_picked)
+        self.hex = QtWidgets.QPlainTextEdit()
+        self.hex.setObjectName("packetHex")
+        self.hex.setReadOnly(True)
+        self.hex.setLineWrapMode(QtWidgets.QPlainTextEdit.NoWrap)
+        self.hex.setAccessibleName(T("Packet bytes"))
+        self.hex.setPlaceholderText(T("The packet's bytes appear here."))
+        sk().attach_empty(self.win, self.table, "nodata", T("No packets yet"), "")
+        self.frames = [sk().cards().CardFrame(self.win, T(t), w) for t, w in (
+            ("Packets", self.table), ("Details", self.detail),
+            ("Bytes", self.hex))]
+        self.holder = QtWidgets.QVBoxLayout()
+        self.holder.setContentsMargins(0, 0, 0, 0)
+        lay.addLayout(self.holder, 1)
+        self.split = None
         self.count = empty_line()
         lay.addWidget(self.count)
         self.on_style()
@@ -1055,7 +1067,7 @@ class PacketsView(QtTab):
                                                 self.apply_btn),
                 ("packets.follow", self.follow),
                 ("packets.table", self.table),
-                ("packets.detail", self.detail)]
+                ("packets.detail", self.detail), ("packets.hex", self.hex)]
 
     def addr(self, ip, mac):
         if ip:
@@ -1109,9 +1121,21 @@ class PacketsView(QtTab):
 
     def _count(self):
         shown, total = self.model_.rowCount(), self.ctl.count
-        self.count.setText(T("Packets") + f": {shown:,}" + (
-            f" / {total:,}" if self.filter is not None or shown < total
-            else ""))
+        self.count.setText(qa.count_text(shown, max(total, shown),
+                                         "packet", "packets"))
+        if shown:
+            sk().show_empty(self.table, False)
+        elif self.filter is not None and total:
+            sk().show_empty(self.table, True, "filtered", T(
+                "No packet matches this filter"), T(
+                "Edit or clear the display filter to see packets again."))
+        elif self.ctl.data_mode == "idle":
+            sk().show_empty(self.table, True, "idle", T("Not watching yet"),
+                            T("Start watching and every packet is listed "
+                              "here, with its fields and bytes."))
+        else:
+            sk().show_empty(self.table, True, "nodata", T("No packets yet"),
+                            T("Packets appear here as they arrive."))
 
     def _hint(self):
         it = QtWidgets.QTreeWidgetItem([T("Select a packet above to see "
@@ -1121,14 +1145,69 @@ class PacketsView(QtTab):
         self.detail.addTopLevelItem(it)
         it.setFirstColumnSpanned(True)      # the whole sentence, not cut
 
+    LAYOUT = {"Sleek": "stack", "Signal / Voltage": "stack3", "Atlas": "stack3",
+              "Scope": "cols3", "Fiber": "stack", "Blueprint": "right",
+              "Studio": "cols3", "Swiss": "stack3", "Root": "right",
+              "Phosphor": "cols3", "": "stack"}
+
+    def _relayout(self):
+        """Each look arranges the three panes its own way."""
+        mode = self.LAYOUT.get(self.win.style_name(), "stack")
+        if getattr(self, "_mode", None) == mode and self.split is not None:
+            return
+        self._mode = mode
+        S = QtWidgets.QSplitter
+        f_tab, f_det, f_hex = self.frames
+        for f in self.frames:
+            f.setParent(None)
+        if self.split is not None:
+            self.split.hide()
+            self.split.setParent(None)
+            self.split.deleteLater()
+
+        def sp(orient, *ws):
+            w = S(orient)
+            w.setChildrenCollapsible(False)
+            for x in ws:
+                w.addWidget(x)
+            return w
+        V, H = Qt.Vertical, Qt.Horizontal
+        if mode == "stack":
+            top = sp(V, f_tab, sp(H, f_det, f_hex))
+            top.setStretchFactor(0, 3)
+            top.setStretchFactor(1, 2)
+        elif mode == "stack3":
+            top = sp(V, f_tab, f_det, f_hex)
+            for i, k in enumerate((6, 3, 2)):
+                top.setStretchFactor(i, k)
+        elif mode == "right":
+            top = sp(H, f_tab, sp(V, f_det, f_hex))
+            top.setStretchFactor(0, 3)
+            top.setStretchFactor(1, 2)
+        else:
+            top = sp(H, f_tab, f_det, f_hex)
+            for i, k in enumerate((5, 3, 3)):
+                top.setStretchFactor(i, k)
+        self.split = top
+        self.holder.addWidget(top)
+
     def on_style(self):
+        c = sk().ctx(self.win)
         grid = qa.TABLE_GRID.get(self.win.style_name())
         self.table.setShowGrid(grid is not None)
         if grid is not None:
             self.table.setGridStyle(grid)
+        self.num_font = c.nf(13)
+        self.hex.setFont(c.mono(12))
+        self.table.setItemDelegateForColumn(4, sk().ProtoDelegate(self))
+        self._relayout()
+        for f in self.frames:
+            f.restyle()
+        self.table.model().layoutChanged.emit()
         if not self.table.selectionModel().hasSelection():
             self.detail.clear()
             self._hint()
+            self.hex.clear()
 
     def _picked(self, cur, _prev):
         self.detail.clear()
@@ -1149,6 +1228,34 @@ class PacketsView(QtTab):
                          "dport", "length", "text")]
         self.detail.addTopLevelItems(items)
         self.detail.expandToDepth(0)
+        self._raw = d.get("raw") or b""
+        self.hex.setPlainText(mw().hex_dump_lines(self._raw)
+                              if self._raw else "")
+
+    def _field_picked(self, cur, _prev):
+        """A field is selected: its bytes are marked in the byte pane."""
+        rng = cur.data(0, Qt.UserRole) if cur is not None else None
+        sel = []
+        if rng and getattr(self, "_raw", b""):
+            off, ln = rng
+            ln = max(1, int(ln))
+            fmt = QtGui.QTextCharFormat()
+            fmt.setBackground(QtGui.QColor(self.win.tok("accent")))
+            fmt.setForeground(QtGui.QColor(self.win.tok("accent_fg")
+                                           if self.win.tok("accent_fg")
+                                           else "#ffffff"))
+            for i in range(int(off), min(int(off) + ln, len(self._raw))):
+                line, col = divmod(i, 16)
+                for base in (6 + 3 * col, 55 + col):
+                    cur_ = self.hex.textCursor()
+                    cur_.setPosition(line * 72 + base)
+                    cur_.setPosition(line * 72 + base + (2 if base < 55
+                                                         else 1),
+                                     QtGui.QTextCursor.KeepAnchor)
+                    es = QtWidgets.QTextEdit.ExtraSelection()
+                    es.cursor, es.format = cur_, fmt
+                    sel.append(es)
+        self.hex.setExtraSelections(sel)
 
     @staticmethod
     def _dis_items(dis):
@@ -1160,6 +1267,8 @@ class PacketsView(QtTab):
                 w = f"  ⚠ {f.warning}" if f.warning else ""
                 it = QtWidgets.QTreeWidgetItem([str(f.name),
                                                 f"{f.value}{w}"])
+                it.setData(0, Qt.UserRole, (f.offset, f.length))
+                it.setSizeHint(0, QtCore.QSize(0, 22))
                 parent.addChild(it)
                 add(it, f.children)
         out = []
@@ -1168,6 +1277,8 @@ class PacketsView(QtTab):
             if n.warning:
                 head += f"  ⚠ {n.warning}"
             top = QtWidgets.QTreeWidgetItem([head, ""])
+            top.setData(0, Qt.UserRole, (n.offset, n.length))
+            top.setSizeHint(0, QtCore.QSize(0, 22))
             add(top, n.fields)
             out.append(top)
         return out
@@ -1186,6 +1297,7 @@ class PacketsView(QtTab):
         self.ctx = mw().FilterContext(self.ctl)
         self.model_.set_rows([])
         self.detail.clear()
+        self.hex.clear()
         self._hint()
         self._count()
 
