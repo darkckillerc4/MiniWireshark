@@ -274,8 +274,8 @@ class Blueprint(Base):
     def decor(self, ink, board, W, H):
         t = ink.t; c = self.cx(W)
         ink.rect(QRectF(c[0], 4, W - 2 * self.m, 26), t["raised"], t["text"], 1.2)
-        for x, s in zip(c[:5], (T("No."), T("Rev"), T("Status"), T("What happened"), T("Where / when"))):
-            ink.tx(x + 8, 9, s.upper(), 12, t["text"], True, w=100)
+        for i, (x, s) in enumerate(zip(c[:5], (T("No."), T("Rev"), T("Status"), T("What happened"), T("Where / when")))):
+            ink.tx(x + 8, 9, s.upper(), 12, t["text"], True, w=c[i + 1] - x - 10)
         for x in c[1:5]:
             ink.vl(x, 4, 30, t["text"], 1)
         ink.rect(QRectF(c[0], 30, W - 2 * self.m, max(H - 56, 0)), None, t["text"], 1.2)

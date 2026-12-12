@@ -293,7 +293,7 @@ class AlertsView(QtTab):
         self._rows = {d["key"]: d for d in rows}
         ents = self._entries(rows)
         ts = [d["ts"] for d in rows if d["ts"]]
-        ctx = dict(t0=min(ts) if ts else time.time() - 3600, t1=max(ts) if ts else time.time(),
+        ctx = dict(t0=min(ts + [time.time() - 3600]), t1=max(ts + [time.time()]),
                    serious=len(serious), headline=(T("%d need attention") % len(serious) if len(serious) != 1 else T("1 needs attention"))
                    if serious else T("Nothing needs attention"))
         self.list.set_entries(ents, ctx)

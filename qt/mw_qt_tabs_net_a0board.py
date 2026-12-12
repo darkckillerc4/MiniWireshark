@@ -28,6 +28,10 @@ def look(win=None):
     return e, st, dark, (e.palette(st, dark) if e else {})
 
 
+def sys_word(k):
+    return {"danger": T("Needs attention"), "warning": T("Look at this"), "info": T("Info"), "ok": T("Fine"), "unknown": T("Not checked")}.get(k, "")
+
+
 def sevcol(t, k):
     return {"danger": t["danger"], "warning": t["warn_dot"], "info": t["info"], "ok": t["good"], "unknown": t["muted"]}.get(SEV.get(k, k), t["muted"])
 

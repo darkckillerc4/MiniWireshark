@@ -1,0 +1,382 @@
+"""Health: ten instrument/checklist compositions (helper; registers nothing). Skins for mw_qt_tabs_net_a0board.Board.
+
+Entry: kind row|group|head; key, sev danger|warning|info|ok|unknown, title, detail, todo (attention rows only), word, n.
+Not one of them reuses the Alerts row: Health is a panel of readings, not a list of events.
+"""
+import sys
+
+from PySide6.QtCore import QRectF, QPointF, Qt
+from PySide6.QtGui import QFontMetricsF, QPainterPath
+
+from mw_qt_app import T
+
+
+def B():
+    return sys.modules["mw_qt_tabs_net_a0board"]
+
+
+FRAC = {"ok": 1.0, "info": .75, "warning": .45, "danger": .18, "unknown": 0.0}
+SHORT = {"danger": "FIX", "warning": "CHECK", "info": "INFO", "ok": "OK", "unknown": "--"}
+
+
+def word(k):
+    return {"danger": T("Needs attention"), "warning": T("Look at this"), "info": T("Info"), "ok": T("Fine"), "unknown": T("Not checked")}[k]
+
+
+def loud(e):
+    return e["sev"] in ("danger", "warning")
+
+
+def col(ink, e):
+    return B().sevcol(ink.t, e["sev"])
+
+
+def tail(e):
+    return e.get("todo") or ""
+
+
+class Base(B().Skin):
+    def nlines(self, board, e, px, w, n=2, role=None):
+        eng, style, _d, _t = B().look()
+        return len(eng.wrap(e["detail"], eng.font(style, px, False, role=role), w, n)) if e.get("detail") else 0
+
+
+# ---------------------------------------------------------------- Sleek: traffic-light cards, 3 columns
+class Sleek(Base):
+    m, gap, head_h, minw = 16, 12, 34, 290
+
+    def rh(self, e, cw, board):
+        return 128 if not tail(e) else 156
+
+    def head_paint(self, ink, r, e, st):
+        ink.tx(r.x() + 2, r.y() + 8, e["title"], 14, ink.t["text"], True)
+
+    def row_paint(self, ink, r, e, st):
+        t = ink.t; c = col(ink, e)
+        ink.e.paint_elevation(ink.p, r, ink.style, t, 1, 12, ink.dark)
+        ink.rect(r, t["warn_bg"] if e["sev"] == "warning" else t["danger_bg"] if e["sev"] == "danger" else t["surf"],
+                 t["select"] if st.sel else t["border"], 2 if st.sel else 1, 12)
+        for i, k in enumerate(("danger", "warning", "ok")):      # the traffic light: one lamp lit, the others hollow
+            lit = (e["sev"] == k) or (e["sev"] == "info" and k == "ok")
+            y = r.y() + 24 + i * 20
+            if lit:
+                ink.dot(r.x() + 22, y, 7, B().sevcol(t, k), None)
+            else:
+                ink.rect(QRectF(r.x() + 16, y - 6, 12, 12), None, t["edge"], 1.2, 6, 0.6)
+        x = r.x() + 46
+        ink.tx(x, r.y() + 14, e["title"], 15, t["text"], True, w=r.width() - 60)
+        ink.sev(x, r.y() + 48, e["sev"], False, 16); ink.tx(x + 24, r.y() + 41, word(e["sev"]), 13, t["text"], True)
+        h = ink.para(x, r.y() + 68, e["detail"], 13, t["muted"] if e["sev"] in ("ok", "unknown") else t["text"], r.width() - 62, 2)
+        if tail(e):
+            ink.para(x, r.y() + 72 + h, T("What to do") + ": " + e["todo"], 13, t["text"], r.width() - 62, 2, True)
+
+
+# ---------------------------------------------------------------- Signal: status board
+class Signal(Base):
+    m, gap, head_h, top = 0, 0, 30, 28
+
+    def rh(self, e, cw, board):
+        return 24 + 20 * max(1, self.nlines(board, e, 13, cw - 330)) + (22 if tail(e) else 0)
+
+    def decor(self, ink, board, W, H):
+        t = ink.t
+        ink.rect(QRectF(0, 0, W, 28), t["text"])
+        for x, s in ((18, T("STATUS")), (170, T("CHECK")), (400, T("WHAT WE FOUND"))):
+            ink.tx(x, 6, s, 12, t["bg"], True, "mono")
+
+    def head_paint(self, ink, r, e, st):
+        t = ink.t
+        ink.hl(0, 4000, r.y() + 1, t["text"], 2)
+        ink.tx(18, r.y() + 7, e["title"].upper(), 13, t["text"], True, "mono")
+
+    def row_paint(self, ink, r, e, st):
+        t = ink.t; c = col(ink, e); W = st.W
+        if st.sel:
+            ink.rect(QRectF(0, r.y(), W, r.height()), t["select"], None, 1, 0, 0.35)
+        ink.hl(0, W, r.bottom() - .5, t["text"], 1, .3)
+        ink.rect(QRectF(0, r.y() + 1, 8, r.height() - 2), c)
+        ink.sev(20, r.y() + 20, e["sev"], False, 16)
+        ink.tx(44, r.y() + 12, word(e["sev"]).upper(), 12, t["text"], True, "mono", w=116)
+        ink.tx(170, r.y() + 10, e["title"], 15, t["text"], True, w=220)
+        h = ink.para(400, r.y() + 12, e["detail"], 13, t["text"], W - 420, 2)
+        if tail(e):
+            ink.tx(400, r.y() + 14 + h, T("What to do") + ": " + e["todo"], 13, t["text"], True, w=W - 420)
+
+
+# ---------------------------------------------------------------- Atlas: compass rose and a gazetteer
+class Atlas(Base):
+    m, gap, head_h, top = 22, 0, 38, 200
+
+    def rh(self, e, cw, board):
+        return 54 + (20 if tail(e) else 0)
+
+    def decor(self, ink, board, W, H):
+        t = ink.t; c = board.ctx.get("counts", {})
+        cx, cy, R = self.m + 110, 106, 74
+        ink.rect(QRectF(self.m, 14, W - 2 * self.m, 172), None, t["text"], 1.5); ink.rect(QRectF(self.m + 4, 18, W - 2 * self.m - 8, 164), None, t["text"], .8)
+        p = ink.p; p.setPen(ink.e.pen(t["border"], 1)); p.setBrush(Qt.NoBrush); p.drawEllipse(QPointF(cx, cy), R, R); p.drawEllipse(QPointF(cx, cy), R * .55, R * .55)
+        for (dx, dy, key, lab) in ((0, -1, "danger", T("Needs attention")), (1, 0, "ok", T("Fine")), (0, 1, "unknown", T("Not checked")), (-1, 0, "warning", T("Look at this"))):
+            n = c.get(key, 0); ln = R * (.35 + .65 * min(1, n / max(1, board.ctx.get("total", 1))))
+            col = B().sevcol(t, key)
+            ink.e.hline(p, cx, cx + dx * ln, cy, col, 4) if dy == 0 else ink.e.vline(p, cx, cy, cy + dy * ln, col, 4)
+            tx_, ty_ = cx + dx * (R + 10), cy + dy * (R + 8)
+            ink.tx(tx_ if dx >= 0 else tx_ - ink.tw(str(n), 14, True, "serif"), ty_ - 8, "%d" % n, 14, t["text"], True, "serif", num=True) if dy == 0 else \
+                ink.tx(cx - ink.tw(str(n), 14, True, "serif") / 2, ty_ - (14 if dy < 0 else -2), "%d" % n, 14, t["text"], True, "serif", num=True)
+        ink.tx(cx - 4, cy - 6, "N", 12, t["muted"], True, "serif")
+        lx = self.m + 260
+        ink.tx(lx, 28, T("Legend").upper(), 12, t["text"], True, "serif")
+        for i, k in enumerate(("danger", "warning", "ok", "unknown")):
+            y = 54 + i * 28
+            ink.sev(lx, y + 8, k, False, 16)
+            ink.tx(lx + 28, y, word(k), 14, t["text"], False, "serif")
+            ink.tx(lx + 170, y, {"danger": T("North: something is wrong"), "warning": T("West: worth a look"), "ok": T("East: working"), "unknown": T("South: no reading yet")}[k], 13, t["muted"], False, "serif")
+
+    def head_paint(self, ink, r, e, st):
+        t = ink.t
+        ink.tx(r.x(), r.y() + 12, e["title"].upper(), 12, t["text"], True, "serif")
+        ink.hl(r.x(), r.right(), r.bottom() - 4, t["text"], 1.5); ink.hl(r.x(), r.right(), r.bottom() - 1, t["text"], .8)
+
+    def row_paint(self, ink, r, e, st):
+        t = ink.t; c = col(ink, e)
+        if st.sel:
+            ink.rect(r, t["select"], None, 1, 0, .3)
+        w = ink.tw(word(e["sev"]), 14, True, "serif")
+        ink.tx(r.x() + 6, r.y() + 6, e["title"], 16, t["text"], loud(e), "serif", w=r.width() - w - 60)
+        x0 = r.x() + 12 + ink.tw(e["title"], 16, loud(e), "serif"); x1 = r.right() - w - 30
+        if x1 > x0 + 20:
+            ink.hl(x0, x1, r.y() + 20, t["muted"], 1.2, None, [1, 4])
+        ink.sev(r.right() - w - 26, r.y() + 14, e["sev"], False, 16)
+        ink.tx(r.right() - 4, r.y() + 6, word(e["sev"]), 14, c if False else t["text"], True, "serif", align="r")
+        ink.tx(r.x() + 6, r.y() + 30, e["detail"], 13, t["muted"], False, "serif", w=r.width() - 20)
+        if tail(e):
+            ink.tx(r.x() + 6, r.y() + 50, T("What to do") + ": " + e["todo"], 13, t["text"], True, "serif", w=r.width() - 20)
+        ink.hl(r.x(), r.right(), r.bottom() - 1, t["border"], 1)
+
+
+# ---------------------------------------------------------------- Scope: dial readouts, 3 per row
+class Scope(Base):
+    m, gap, head_h, minw = 14, 12, 26, 260
+
+    def rh(self, e, cw, board):
+        return 176
+
+    def head_paint(self, ink, r, e, st):
+        t = ink.t
+        ink.tx(r.x(), r.y() + 5, e["title"].upper(), 12, t["accent"], True, "mono")
+        ink.hl(r.x() + ink.tw(e["title"].upper(), 12, True, "mono") + 10, r.right(), r.y() + 13, t["border"], 1)
+
+    def row_paint(self, ink, r, e, st):
+        t = ink.t; c = col(ink, e)
+        ink.rect(r, t["raised"], t["select"] if st.sel else t["border"], 2, 3); ink.rect(r.adjusted(4, 4, -4, -4), None, t["border"], 1)
+        cx, cy, R = r.center().x(), r.y() + 78, 52
+        p = ink.p
+        rect = QRectF(cx - R, cy - R, 2 * R, 2 * R)
+        p.setBrush(Qt.NoBrush); p.setPen(ink.e.pen(t["border"], 6)); p.drawArc(rect, 180 * 16, -180 * 16)
+        f = FRAC[e["sev"]]
+        if f:
+            p.setPen(ink.e.pen(c, 6)); p.drawArc(rect, 180 * 16, int(-180 * 16 * f))
+        else:
+            p.setPen(ink.e.pen(t["muted"], 2, [3, 4])); p.drawArc(rect, 180 * 16, -180 * 16)
+        for i in range(0, 11):                                       # tick marks
+            import math
+            a = math.pi * (1 - i / 10); ink.e.hline(p, 0, 0, 0, t["muted"], 0)
+            p.setPen(ink.e.pen(t["muted"], 1)); p.drawLine(QPointF(cx + (R + 8) * math.cos(a), cy - (R + 8) * math.sin(a)), QPointF(cx + (R + 13) * math.cos(a), cy - (R + 13) * math.sin(a)))
+        ink.tx(cx, cy - 26, SHORT[e["sev"]], 22, c if e["sev"] != "unknown" else t["muted"], True, "mono", align="c")
+        ink.tx(cx, cy + 2, word(e["sev"]).upper(), 12, t["text"], False, "mono", align="c", w=r.width() - 24)
+        ink.tx(cx, r.y() + 112, e["title"], 14, t["text"], True, w=r.width() - 24, align="c")
+        ink.para(r.x() + 12, r.y() + 134, tail(e) or e["detail"], 12, t["muted"], r.width() - 24, 2, False, "mono", 15) if False else \
+            ink.tx(cx, r.y() + 134, tail(e) or e["detail"], 12, t["muted"], False, "mono", w=r.width() - 24, align="c")
+
+
+# ---------------------------------------------------------------- Fiber: a rack of LED strips
+class Fiber(Base):
+    m, gap, head_h = 16, 8, 34
+
+    def rh(self, e, cw, board):
+        return 58 + (20 if tail(e) else 0)
+
+    def head_paint(self, ink, r, e, st):
+        ink.tx(r.x(), r.y() + 8, e["title"], 13, ink.t["accent"], True)
+        ink.hl(r.x() + ink.tw(e["title"], 13, True) + 10, r.right(), r.y() + 17, ink.t["border"], 1)
+
+    def row_paint(self, ink, r, e, st):
+        t = ink.t; c = col(ink, e)
+        ink.rect(r, t["surf"], t["select"] if st.sel else t["border"], 2 if st.sel else 1, 8)
+        ink.rect(QRectF(r.x(), r.y() + 6, 4, r.height() - 12), c, None, 1, 2)           # the strand edge
+        ink.tx(r.x() + 18, r.y() + 10, e["title"], 14, t["text"], True, w=r.width() * .3)
+        n = 16; lit = int(round(n * FRAC[e["sev"]])); x0 = r.x() + 18; y = r.y() + 38
+        for i in range(n):
+            if i < lit:
+                ink.dot(x0 + i * 15 + 5, y, 4.5, c); ink.dot(x0 + i * 15 + 5, y, 8, c, None, 0.12)
+            else:
+                ink.rect(QRectF(x0 + i * 15 + 1, y - 4, 8, 8), None, t["edge"], 1, 4, .5)
+        tx = x0 + n * 15 + 20
+        ink.sev(tx, r.y() + 20, e["sev"], False, 16); ink.tx(tx + 22, r.y() + 13, word(e["sev"]), 13, t["text"], True)
+        ink.tx(tx, r.y() + 34, e["detail"], 13, t["muted"] if not loud(e) else t["text"], False, w=r.right() - tx - 12)
+        if tail(e):
+            ink.tx(r.x() + 18, r.y() + 58, T("What to do") + ": " + e["todo"], 13, t["text"], True, w=r.width() - 30)
+
+
+# ---------------------------------------------------------------- Blueprint: an inspection checklist
+class Blueprint(Base):
+    m, gap, head_h, top = 12, 0, 28, 30
+
+    def rh(self, e, cw, board):
+        return 38 + (20 if tail(e) else 0)
+
+    def cx(self, W):
+        w = W - 2 * self.m
+        return [self.m, self.m + 56, self.m + 100, self.m + 340, self.m + w * .9, self.m + w]
+
+    def decor(self, ink, board, W, H):
+        t = ink.t; c = self.cx(W)
+        ink.rect(QRectF(c[0], 4, W - 2 * self.m, 26), t["raised"], t["text"], 1.2)
+        for i, (x, s) in enumerate(zip(c[:5], (T("Item"), T("OK?"), T("Check"), T("Finding"), T("Sign")))):
+            ink.tx(x + 8, 9, s.upper(), 12, t["text"], True, w=c[i + 1] - x - 10)
+        for x in c[1:5]:
+            ink.vl(x, 4, 30, t["text"], 1)
+        ink.rect(QRectF(c[0], 30, W - 2 * self.m, max(H - 56, 0)), None, t["text"], 1.2)
+        for x in c[1:5]:
+            ink.vl(x, 30, max(H - 26, 30), t["text"], .8, .6)
+
+    def head_paint(self, ink, r, e, st):
+        t = ink.t
+        ink.rect(r, t["select"], t["text"], 1, 0, .25); ink.tx(r.x() + 8, r.y() + 6, e["title"].upper(), 12, t["text"], True)
+
+    def row_paint(self, ink, r, e, st):
+        t = ink.t; c = self.cx(st.W)
+        if st.sel:
+            ink.rect(r, t["select"], None, 1, 0, .35)
+        ink.hl(r.x(), r.right(), r.bottom(), t["text"], .8, .6)
+        ink.tx(c[0] + 8, r.y() + 10, "%02d" % e["n"], 13, t["muted"], False, "mono", num=True)
+        b = QRectF(c[1] + 12, r.y() + 9, 20, 20)                      # the sign-off box
+        ink.rect(b, None, t["text"], 1.5)
+        pp = ink.p; pp.setPen(ink.e.pen(t["text"], 2)); k = e["sev"]
+        if k == "ok":
+            pp.drawLine(QPointF(b.x() + 4, b.y() + 10), QPointF(b.x() + 9, b.y() + 15)); pp.drawLine(QPointF(b.x() + 9, b.y() + 15), QPointF(b.x() + 17, b.y() + 5))
+        elif k in ("danger", "warning"):
+            pp.drawLine(QPointF(b.x() + 5, b.y() + 5), QPointF(b.x() + 15, b.y() + 15)); pp.drawLine(QPointF(b.x() + 15, b.y() + 5), QPointF(b.x() + 5, b.y() + 15))
+        elif k == "unknown":
+            pp.drawLine(QPointF(b.x() + 5, b.y() + 10), QPointF(b.x() + 15, b.y() + 10))
+        else:
+            pp.drawEllipse(QPointF(b.center()), 4, 4)
+        ink.tx(c[2] + 8, r.y() + 10, e["title"], 14, t["text"], loud(e), w=c[3] - c[2] - 14)
+        ink.tx(c[3] + 8, r.y() + 10, word(k) + ": " + e["detail"] if loud(e) else e["detail"], 13, t["text"], False, w=c[4] - c[3] - 14)
+        if tail(e):
+            ink.tx(c[3] + 8, r.y() + 32, T("What to do") + ": " + e["todo"], 13, t["text"], True, w=c[4] - c[3] - 14)
+        ink.tx(c[4] + 10, r.y() + 10, "—" if k in ("unknown",) else "MW", 13, t["muted"], False, "mono")
+        if loud(e):
+            ink.rect(QRectF(c[0], r.y(), 4, r.height()), t["danger"] if k == "danger" else t["warn_dot"])
+
+
+# ---------------------------------------------------------------- Studio: channel meters
+class Studio(Base):
+    m, gap, head_h, minw = 16, 10, 28, 150
+
+    def rh(self, e, cw, board):
+        return 262
+
+    def head_paint(self, ink, r, e, st):
+        t = ink.t
+        ink.tx(r.x(), r.y() + 5, e["title"].upper(), 12, t["muted"], True)
+        ink.hl(r.x() + ink.tw(e["title"].upper(), 12, True) + 10, r.right(), r.y() + 13, t["rail"], 2)
+
+    def row_paint(self, ink, r, e, st):
+        t = ink.t; c = col(ink, e)
+        ink.e.paint_elevation(ink.p, r, ink.style, t, 1, 6, ink.dark)
+        ink.rect(r, t["surf"], t["select"] if st.sel else t["border"], 2 if st.sel else 1.2, 6)
+        ink.tx(r.x() + 10, r.y() + 8, "CH %02d" % e["n"], 12, t["muted"], True, num=True)
+        n = 14; lit = int(round(n * FRAC[e["sev"]])); mx = r.x() + 22
+        for i in range(n):                                          # a vertical segmented meter, bottom up
+            y = r.y() + 30 + (n - 1 - i) * 12
+            on = i < lit
+            ink.rect(QRectF(mx, y, 30, 9), c if on else None, None if on else t["rail"], 1, 2, None if on else .8)
+        ink.vl(mx + 46, r.y() + 30, r.y() + 30 + n * 12, t["rail"], 2)
+        ink.rect(QRectF(mx + 38, r.y() + 30 + (n - lit) * 12 - 4, 16, 9), t["raised"], t["border"], 1, 2)
+        ink.sev(r.right() - 36, r.y() + 20, e["sev"], False, 16)
+        ink.para(r.x() + 10, r.y() + 202, e["title"], 13, t["text"], r.width() - 20, 2, True)
+        ink.tx(r.x() + 10, r.bottom() - 22, word(e["sev"]), 12, t["muted"], False, w=r.width() - 16)
+
+
+# ---------------------------------------------------------------- Swiss: a typographic checklist in two columns
+class Swiss(Base):
+    m, gap, head_h, minw = 24, 32, 44, 380
+
+    def rh(self, e, cw, board):
+        return 96 + (22 if tail(e) else 0)
+
+    def head_paint(self, ink, r, e, st):
+        t = ink.t
+        ink.rect(QRectF(r.x(), r.y() + 6, r.width(), 3), t["text"]); ink.tx(r.x(), r.y() + 16, e["title"], 14, t["text"], True)
+
+    def row_paint(self, ink, r, e, st):
+        t = ink.t
+        if st.sel:
+            ink.rect(QRectF(r.x() - 6, r.y(), r.width() + 12, r.height()), t["select"], None, 1, 0, .3)
+        ink.hl(r.x(), r.right(), r.y() + .5, t["text"], 1)
+        ink.tx(r.x(), r.y() + 10, word(e["sev"]), 12, t["muted"])
+        ink.tx(r.x(), r.y() + 28, e["title"], 17, t["text"], True, w=r.width())
+        h = ink.para(r.x(), r.y() + 54, e["detail"], 13, t["muted"] if not loud(e) else t["text"], r.width(), 2)
+        if tail(e):
+            ink.tx(r.x(), r.y() + 58 + h, T("What to do") + ": " + e["todo"], 13, t["text"], True, w=r.width())
+
+
+# ---------------------------------------------------------------- Root: systemctl status
+class Root(Base):
+    m, gap, head_h, row = 8, 0, 26, 22
+
+    def rh(self, e, cw, board):
+        return 22 + (20 if tail(e) else 0)
+
+    def head_paint(self, ink, r, e, st):
+        ink.tx(r.x(), r.y() + 5, "$ systemctl status --failed" if e["key"] == "h:att" else "-- %s --" % e["title"], 14, ink.t["accent"], True, "mono")
+
+    def row_paint(self, ink, r, e, st):
+        t = ink.t; k = e["sev"]; y = r.y()
+        c = {"danger": t["danger"], "warning": t["warn"], "info": t["muted"], "ok": t["text"], "unknown": t["muted"]}[k]
+        fg = t["text"]
+        if st.sel:
+            ink.rect(QRectF(r.x() - 4, y, r.width() + 8, 22), t["text"]); c = fg = t["bg"]
+        glyph = {"danger": "x", "warning": "!", "ok": "*", "info": "i", "unknown": "?"}[k]
+        ink.dot(r.x() + 7, y + 11, 5, c) if k in ("ok", "info") else (ink.rect(QRectF(r.x() + 2, y + 6, 10, 10), None, c, 1.5) if k == "unknown" else ink.dot(r.x() + 7, y + 11, 5, c))
+        ink.tx(r.x() + 22, y + 2, {"danger": "failed", "warning": "degraded", "ok": "active", "info": "active", "unknown": "unknown"}[k], 14, c, k in ("danger", "warning"), "mono", w=90)
+        ink.tx(r.x() + 118, y + 2, e["key"] + ".check", 14, fg, False, "mono", w=190)
+        ink.tx(r.x() + 318, y + 2, e["detail"], 14, fg if not st.sel else fg, False, "mono", w=r.width() - 330)
+        if tail(e):
+            ink.tx(r.x() + 118, y + 22, "-> " + e["todo"], 14, t["text"], False, "mono", w=r.width() - 130)
+
+
+# ---------------------------------------------------------------- Phosphor: SYSTEM DIAGNOSTICS
+class Phosphor(Base):
+    m, gap, head_h, top, row = 22, 0, 28, 52, 26
+
+    def rh(self, e, cw, board):
+        return 26 + (20 if tail(e) else 0)
+
+    def decor(self, ink, board, W, H):
+        t = ink.t
+        ink.tx(self.m, 12, "== " + T("SYSTEM DIAGNOSTICS") + " ==", 18, t["accent"], True, "mono")
+        p = ink.p; p.setPen(ink.e.pen(t["muted"], 1, [3, 3])); p.setBrush(Qt.NoBrush)
+        p.drawRect(QRectF(self.m - 10, 46, W - 2 * self.m + 20, max(H - 56, 20)))
+
+    def head_paint(self, ink, r, e, st):
+        ink.tx(r.x(), r.y() + 6, "== %s ==" % e["title"].upper(), 14, ink.t["accent"], True, "mono")
+
+    def row_paint(self, ink, r, e, st):
+        t = ink.t; k = e["sev"]; y = r.y()
+        tag = {"danger": "[FAIL]", "warning": "[WARN]", "ok": "[ OK ]", "info": "[INFO]", "unknown": "[ -- ]"}[k]
+        fg = t["text"]
+        if st.sel or loud(e):
+            ink.rect(QRectF(r.x() - 8, y, r.width() + 16, r.height()), t["accent"] if k == "danger" or st.sel else t["muted"], None, 1, 0, 1 if st.sel or k == "danger" else .35)
+            fg = t["on_accent"] if (st.sel or k == "danger") else t["text"]
+        elif k in ("info", "unknown"):
+            fg = t["muted"]
+        ink.tx(r.x(), y + 4, tag, 14, fg, True, "mono")
+        ink.tx(r.x() + 76, y + 4, e["title"].upper(), 14, fg, loud(e), "mono", w=280)
+        ink.tx(r.x() + 370, y + 4, e["detail"], 14, fg, False, "mono", w=r.width() - 380)
+        if tail(e):
+            ink.tx(r.x() + 76, y + 26, "> " + e["todo"], 14, fg, False, "mono", w=r.width() - 90)
+
+
+SKINS = {"Sleek": Sleek, "Signal": Signal, "Atlas": Atlas, "Scope": Scope, "Fiber": Fiber, "Blueprint": Blueprint,
+         "Studio": Studio, "Swiss": Swiss, "Root": Root, "Phosphor": Phosphor}

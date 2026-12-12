@@ -18,6 +18,22 @@ base = sys.modules["mw_qt_tabs_devices"]          # loaded first (name order)
 CLASSIC = base.CLASSIC
 
 
+def board():
+    return sys.modules["mw_qt_tabs_net_a0board"]
+
+
+def _txt():
+    return sys.modules["mw_qt_tabs_net_text"]
+
+
+class _H(dict):
+    def get(self, k, d=None):
+        return _txt().HEALTH_DO.get(k, d)
+
+
+HEALTH_DO = _H()
+
+
 def later(fl, label):
     b = QtWidgets.QPushButton(T(label)); b.setToolTip(T(CLASSIC)); b.setEnabled(False)
     fl.addWidget(b)
@@ -206,27 +222,39 @@ class MapView(QtTab):
 @register_tab
 class HealthView(QtTab):
     name = "health"
-    page_head = False
-    ORDER = {"Needs attention": 0, "Degraded": 1, "Partly checked": 2, "Info": 3, "Healthy": 4, "Unknown": 5}
+    page_head = True
+    SEV = {"Needs attention": "danger", "Degraded": "warning", "Info": "info", "Healthy": "ok",
+           "Partly checked": "unknown", "Unknown": "unknown"}
+    ORDER = {"danger": 0, "warning": 1, "unknown": 2, "ok": 3, "info": 4}
 
     def build(self):
         lay = QtWidgets.QVBoxLayout(self); lay.setContentsMargins(0, 0, 0, 0); lay.setSpacing(0)
-        self.head = base.Head(); lay.addWidget(self.head)
         bar = QtWidgets.QWidget(); bar.setObjectName("toolbar"); fl = qa.FlowLayout(bar)
-        self.run = later(fl, "Run checks now")
+        self.run = QtWidgets.QPushButton(T("Run checks now")); self.run.setObjectName("primary")
+        self.run.clicked.connect(self._run); fl.addWidget(self.run)
         self.note = QtWidgets.QLabel(""); self.note.setObjectName("muted"); self.note.setWordWrap(True)
         self.note.setMinimumWidth(420)
         fl.addWidget(self.note)
         lay.addWidget(bar)
-        self.items = QtGui.QStandardItemModel(self)
-        self.list = QtWidgets.QListView(); self.list.setObjectName("healthList"); self.list.setModel(self.items)
-        self.list.setItemDelegate(base.RowDelegate(self.list, "paint_alert_row", "ALERT_H"))
-        self.list.setUniformItemSizes(True); self.list.setFrameShape(QtWidgets.QFrame.NoFrame)
-        self.list.setEditTriggers(QtWidgets.QAbstractItemView.NoEditTriggers)
-        self.list.setAccessibleName(T("Network health checks"))
+        self.list = board().Board(self.win, "health", T("Network health checks"))
+        self.list.toggled.connect(self._toggle)
         lay.addWidget(self.list, 1)
+        self.empty = self.win.empty_state(self, "nodata", "Nothing checked yet", "Start watching, then press Run checks now.")
+        lay.addWidget(self.empty, 1); self.empty.hide()
         self.app = CoreApp(self.win)
-        self._sig = None
+        self._sig = None; self._open = False; self._why = ""
+
+    def _toggle(self, _k):
+        self._open = not self._open
+        self._sig = None; self.refresh()
+
+    def _run(self):
+        pr = getattr(self.ctl, "prober", None)
+        if pr is None or self._why:
+            return
+        pr.run_now.set()
+        self.win.set_busy(T("Checking your network..."))
+        QtCore.QTimer.singleShot(4000, lambda: self.win.set_busy(None))
 
     def refresh(self):
         labels = dict(qa.mw.HealthTab.CHECKS)
@@ -237,37 +265,70 @@ class HealthView(QtTab):
         except Exception:                            # noqa: BLE001
             qa.mw.LOG.exception("Qt health")
             res, note, why = {}, "", ""
-        rows = sorted(((k, st, txt) for k, (st, txt) in res.items() if k in labels and k != "overall"),  # Overall is the headline
-                      key=lambda r: (self.ORDER.get(r[1], 9), list(labels).index(r[0])))
-        bad = [r for r in rows if r[1] in ("Needs attention", "Degraded")]
-        self.head.title = T("Your network looks healthy") if not bad else (
-            T("1 thing needs a look") if len(bad) == 1 else T("%d things need a look") % len(bad))
-        self.head.detail = ((T(labels[bad[0][0]]) + ": " + T(bad[0][2])) if len(bad) == 1 else  # the advice, whole
-                            ", ".join(T(labels[r[0]]) for r in bad[:3]) if bad else
-                            T("%d checks, none with a problem") % len(rows))
-        self.head.warn = bool(bad); self.head.update()
-        self.note.setText(T(note) if note else "")
-        self.run.setToolTip(T(why) if why else T(CLASSIC))
-        sig = tuple(rows)
+        demo = self.ctl.data_mode == "demo"
+        self._why = T("Demo data - checks run on live traffic") if demo else (T(why) if why else "")
+        if getattr(self.ctl, "prober", None) is None and not self._why:
+            self._why = T("Checks run from the classic window for now.")
+        self.run.setEnabled(not self._why)
+        self.run.setToolTip(self._why or T("Check the router, DNS and the Internet now (a few tiny test connections)."))
+        self.note.setText(self._why or (T(note) if note else ""))
+        rows = [(k, self.SEV.get(st, "unknown"), txt_) for k, (st, txt_) in res.items() if k in labels and k != "overall"]
+        order = list(labels)
+        rows.sort(key=lambda r: (self.ORDER.get(r[1], 9), order.index(r[0])))
+        n = len(rows); cnt = {k: sum(1 for r in rows if r[1] == k) for k in ("danger", "warning", "info", "ok", "unknown")}
+        bad = cnt["danger"] + cnt["warning"]
+        st = self.win.overall_status()
+        title = qa.split_emoji(self.win.tab_label("health"))[1]
+        if not rows or (cnt["unknown"] == n):
+            detail = T("Nothing checked yet") + ". " + (T("%d of %d checks haven't run. Start watching, then Run checks now.") % (cnt["unknown"], n) if n else "")
+            level = "unknown"
+        else:
+            fine = cnt["ok"] + cnt["info"]
+            detail = (T("%d of %d fine") % (fine, n)) + (", " + T("%d not checked yet") % cnt["unknown"] if cnt["unknown"] else "")
+            if bad:
+                names = [T(labels[r[0]]) for r in rows if r[1] in ("danger", "warning")][:2]
+                detail = st.headline + ". " + detail + ". " + ", ".join(names)
+                level = st.level if st.level in ("warn", "danger") else "warn"
+            elif cnt["unknown"]:
+                detail = T("Nothing wrong so far") + ". " + detail; level = "notice"
+            else:
+                detail = T("Your network looks fine") + ". " + detail; level = "ok" if st.level == "ok" else st.level
+        self.win.set_head("health", title, detail.strip(), level)
+        sig = (tuple(rows), self._open, bool(self.win.beginner_mode), self._why)
         if sig == self._sig:
             return
         self._sig = sig
-        self.items.clear()
-        for i, (k, st, txt) in enumerate(rows):
-            d = dict(key=k, sev=st, when="", reason=T(labels[k]), who=T(txt), conf="", count=1, status="", ack=False)
-            it = QtGui.QStandardItem(d["reason"])
-            it.setData(k, base.KEY); it.setData(d, base.ROW); it.setData(i, base.RANK)
-            it.setToolTip("%s: %s\n%s" % (d["reason"], T(st), d["who"]))
-            it.setAccessibleDescription("%s, %s" % (T(st), d["who"]))
-            self.items.appendRow(it)
+        beg = bool(self.win.beginner_mode)
+        ents = []; i = 0
+        def mk(k, sev, txt_):
+            nonlocal i
+            i += 1
+            todo = T(HEALTH_DO.get(k, "")) if sev in ("danger", "warning") and HEALTH_DO.get(k) else ""
+            return dict(kind="row", key=k, sev=sev, title=T(labels[k]), detail=T(txt_) if txt_ else "", todo=todo, n=i, i=i,
+                        tip="%s: %s\n%s" % (T(labels[k]), board().sys_word(sev), T(txt_)))
+        att = [r for r in rows if r[1] in ("danger", "warning")]; unk = [r for r in rows if r[1] == "unknown"]
+        ok = [r for r in rows if r[1] == "ok"]; info = [r for r in rows if r[1] == "info"]
+        for key, ttl, grp in (("att", T("Needs attention (%d)"), att), ("unk", T("Not checked (%d)"), unk), ("ok", T("Fine (%d)"), ok + ([] if beg else info))):
+            if grp:
+                ents.append(dict(kind="head", key="h:" + key, title=ttl % len(grp)))
+                ents += [mk(*r) for r in grp]
+        if beg and info:
+            ents.append(dict(kind="group", key="grp:info", sev="info", i=i + 1, n=i + 1, group=True, open=self._open, count=len(info),
+                             title=T("Show all %d checks") % n, detail="", todo="", ack=False, when="", ago=""))
+            if self._open:
+                ents += [mk(*r) for r in info]
+        self.list.set_entries(ents, dict(counts=cnt, total=n))
+        self.body_show(bool(rows))
+
+    def body_show(self, has):
+        self.list.setVisible(has); self.empty.setVisible(not has)
 
     def reset(self):
         self._sig = None
 
     def on_style(self):
-        self._sig = None
-        self.list.doItemsLayout(); self.head.update()
-        self.refresh()
+        self._sig = None; self.list.skins = {}
+        self.refresh(); self.list.relayout()
 
     def controls(self):
         return [("health.run", self.run), ("health.list", self.list)]
