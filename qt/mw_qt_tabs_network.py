@@ -60,22 +60,33 @@ class CoreApp:
         return v.__get__(self) if callable(v) else v
 
 
+def maps():
+    return sys.modules["mw_qt_tabs_net_map"]
+
+
 class Canvas(QtWidgets.QWidget):
     def __init__(self, view):
         super().__init__()
         self.view = view
         self.nodes, self.centre, self.radius, self.sel = [], (0, 0), 10, None
+        self.hot, self.legend = [], False
         self.setFocusPolicy(Qt.StrongFocus)
         self.setAccessibleName(T("Network map"))
         self.setMouseTracking(True)
 
     def paintEvent(self, _ev):
-        eng = load_style_engine()
-        if eng is None:
+        b = board()
+        e, style, dark, t = b.look()
+        if e is None:
             return
         p = QtGui.QPainter(self)
         try:
-            eng.paint_map(p, self.width(), self.height(), self.nodes, self.centre, self.radius, self.sel)
+            p.setRenderHint(QtGui.QPainter.Antialiasing); p.setRenderHint(QtGui.QPainter.TextAntialiasing)
+            self.hot = []
+            ink = b.Ink(p, e, style, dark, t, self.hot)
+            maps().paint(ink, style, self.nodes, self.centre, self.sel, self.width(), self.height(), self.legend)
+            if self.hasFocus():
+                p.setBrush(Qt.NoBrush); p.setPen(e.pen(self.view.win.tok("focus"), 2)); p.drawRect(QtCore.QRectF(1, 1, self.width() - 2, self.height() - 2))
         finally:
             p.end()
 
@@ -84,11 +95,15 @@ class Canvas(QtWidgets.QWidget):
 
     def _at(self, pos):
         best = min(self.nodes, key=lambda n: (n["x"] - pos.x()) ** 2 + (n["y"] - pos.y()) ** 2, default=None)
-        if best and (best["x"] - pos.x()) ** 2 + (best["y"] - pos.y()) ** 2 < 20 ** 2:
+        if best and (best["x"] - pos.x()) ** 2 + (best["y"] - pos.y()) ** 2 < 22 ** 2:
             return best
         return None
 
     def mousePressEvent(self, ev):
+        self.setFocus()
+        for r, _k, act in self.hot:
+            if r.contains(ev.position()):
+                self.legend = not self.legend; self.update(); return
         n = self._at(ev.position())
         self.sel = n["key"] if n else None
         self.update()
@@ -100,7 +115,7 @@ class Canvas(QtWidgets.QWidget):
 
     def mouseMoveEvent(self, ev):
         n = self._at(ev.position())
-        self.setToolTip(n["info"] if n else "")
+        self.setToolTip(n["info"] if n else (T("What do the marks mean? Click the question mark.") if any(r.contains(ev.position()) for r, _k, _a in self.hot) else ""))
 
     def keyPressEvent(self, ev):
         keys = [n["key"] for n in self.nodes]
@@ -110,6 +125,8 @@ class Canvas(QtWidgets.QWidget):
             self.update()
         elif ev.key() in (Qt.Key_Return, Qt.Key_Enter) and self.sel:
             self.view.win.inspect("device", self.sel)
+        elif ev.key() in (Qt.Key_Question, Qt.Key_F1) or ev.text() == "?":
+            self.legend = not self.legend; self.update()
         else:
             super().keyPressEvent(ev)
 
@@ -117,11 +134,10 @@ class Canvas(QtWidgets.QWidget):
 @register_tab
 class MapView(QtTab):
     name = "map"
-    page_head = False
+    page_head = True
 
     def build(self):
         lay = QtWidgets.QVBoxLayout(self); lay.setContentsMargins(0, 0, 0, 0); lay.setSpacing(0)
-        self.head = base.Head(); lay.addWidget(self.head)
         bar = QtWidgets.QWidget(); bar.setObjectName("toolbar"); fl = qa.FlowLayout(bar)
         self.topo = QtWidgets.QRadioButton(T("Topology (your LAN)")); self.topo.setChecked(True)
         self.conn = QtWidgets.QRadioButton(T("Connections (device → website → remote host)"))
@@ -140,10 +156,10 @@ class MapView(QtTab):
         self.forget = later(fl, "Forget dragged positions")
         self.list_btn = later(fl, "List view")
         lay.addWidget(bar)
+        self.bar_widgets = [self.conn, lab, self.dev, self.off, self.show_btn, self.reset_btn, self.forget, self.list_btn]
         self.canvas = Canvas(self); lay.addWidget(self.canvas, 1)
-        self.legend = QtWidgets.QLabel(T("Letter = how sure a device is real: H high, M medium, L low, ? unconfirmed · "
-                                         "hollow = offline · dashed line = logical (inferred) · ring = open alert"))
-        self.legend.setObjectName("muted"); self.legend.setWordWrap(True); lay.addWidget(self.legend)
+        self.empty = self.win.empty_state(self, "nodata", "No devices yet", "Start watching and your devices appear around your router.")
+        lay.addWidget(self.empty, 1); self.empty.hide()
         self._sig = None
 
     def _shim(self):
@@ -175,7 +191,7 @@ class MapView(QtTab):
         w, h = max(self.canvas.width(), 200), max(self.canvas.height(), 160)
         # the core puts the ring at 36 % of the width (its list sits right); here it is the whole page
         pos, (cx, cy), radius = mw.MapTab.layout_topology(sh, devs, w / .72, h)
-        grow = max(1.0, min(w, h) * .38 / max(radius, 1))  # round 8: the ring fills the page
+        grow = max(1.0, min(w, h) * .42 / max(radius, 1))  # the ring fills the page (0.42 of the short side)
         pos = {k: (cx + (x - cx) * grow, cy + (y - cy) * grow) for k, (x, y) in pos.items()}
         radius *= grow
         alerted = {a.device_key for a in m.alerts.alerts.values()
@@ -184,22 +200,32 @@ class MapView(QtTab):
         for d in devs:
             x, y = pos[d.key]
             letter = d.confidence[:1] if d.confidence != mw.CONFIDENCE_UNCONFIRMED else "?"
-            nodes.append(dict(key=d.key, x=x, y=y, label=self.win.device_label(d), letter=letter,
+            nodes.append(dict(key=d.key, x=x, y=y, label=self.win.device_label(d), letter=letter, kind=d.type or "unknown",
+                              w=int((d.bytes_up or 0) + (d.bytes_down or 0)),
                               hollow=d.live and d.state not in (mw.STATE_ACTIVE, mw.STATE_IDLE),
                               alert=d.key in alerted,
                               info=f"{self.win.device_label(d)}\n{d.ip or d.mac} · {d.confidence} confidence · "
                                    f"{mw.STATE_LABEL.get(d.state, d.state)}"))
         c = self.canvas
-        c.nodes, c.centre, c.radius = nodes, (cx, cy), radius
+        _e, style, _d, _t = board().look()
+        c.nodes = nodes
+        c.centre = maps().place(style, nodes, c.width(), c.height()) if nodes else (cx, cy)
+        c.radius = radius
         on = sum(not n["hollow"] for n in nodes)
-        self.head.title = T("1 device around your router") if len(nodes) == 1 else \
-            T("%d devices around your router") % len(nodes)
-        self.head.detail = T("%d online. Lines are logical: they show who uses the router, not the cables.") % on
-        self.head.warn = bool(alerted & {n["key"] for n in nodes})
-        self.head.update(); c.update()
+        st = self.win.overall_status()
+        title = qa.split_emoji(self.win.tab_label("map"))[1]
+        what = T("1 device around your router") if len(nodes) == 1 else T("%d devices around your router") % len(nodes)
+        self.win.set_head("map", title, what + ". " + T("%d online. Lines are logical: they show who uses the router, not the cables.") % on,
+                          "warn" if alerted & {n["key"] for n in nodes} else st.level)
+        beg = bool(self.win.beginner_mode)
+        for wdg in self.bar_widgets:
+            wdg.setVisible(not beg)
+        self.topo.setText(T("Who talks to whom") if beg else T("Topology (your LAN)"))
+        self.canvas.setVisible(bool(nodes)); self.empty.setVisible(not nodes)
+        c.update()
 
     def refresh(self):
-        sig = tuple((k, d.state, d.confidence) for k, d in list(self.model.registry.by_key.items()))
+        sig = (tuple((k, d.state, d.confidence) for k, d in list(self.model.registry.by_key.items())), bool(self.win.beginner_mode), self.canvas.size().toTuple())
         if sig != self._sig:
             self._sig = sig
             self.relayout()
@@ -208,7 +234,7 @@ class MapView(QtTab):
         self._sig = None
 
     def on_style(self):
-        self.head.update(); self.canvas.update()
+        self.relayout()
 
     def controls(self):
         return [("map.topology", self.topo), ("map.connections", self.conn), ("map.device", self.dev),
