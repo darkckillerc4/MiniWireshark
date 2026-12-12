@@ -99,6 +99,19 @@ def tx(c, p, x, cy, s, f, col, w=None, al="l"):
     return c.eng.text(p, x, y, s, f, col, al, raw=True)
 
 
+def tint(p, r, col, a, radius=0):
+    """A translucent fill (eng.box's alpha is for the line only)."""
+    q = QtGui.QColor(col)
+    q.setAlphaF(a)
+    p.setPen(Qt.NoPen)
+    p.setBrush(q)
+    if radius:
+        p.drawRoundedRect(r, radius, radius)
+    else:
+        p.drawRect(r)
+    p.setBrush(Qt.NoBrush)
+
+
 def twid(s, f):
     return QtGui.QFontMetricsF(f).horizontalAdvance(s)
 
@@ -371,7 +384,7 @@ def f_atlas(c, p, r, it, sel, hov, row):
                 dash=[1, 3])
     f = c.serif(15)
     x = mx + 18
-    w1 = tx(c, p, x, cy, it["who"], c.serif(15, True), t["text"], 200)
+    w1 = tx(c, p, x, cy, it["who"] + it.get("sep", ""), c.serif(15, True), t["text"], 200)
     tx(c, p, x + w1 + 8, cy, it["text_do"], c.serif(15), t["text"],
        r.right() - x - w1 - 28)
 
@@ -407,7 +420,7 @@ def f_scope(c, p, r, it, sel, hov, row):
     p.setBrush(QtGui.QColor(it["kc"]))
     p.drawPath(path)
     x = gx + len(LANES) * LANE_W + 14
-    w1 = tx(c, p, x, cy, it["who"], c.mono(13, True), t["accent"], 170)
+    w1 = tx(c, p, x, cy, it["who"] + it.get("sep", ""), c.mono(13, True), t["accent"], 170)
     tx(c, p, x + w1 + 8, cy, it["text_do"], c.mono(13), t["text"],
        r.right() - x - w1 - 20)
 
@@ -426,7 +439,8 @@ def f_fiber(c, p, r, it, sel, hov, row):
     cr = QRectF(x, r.y() + 6, r.right() - x - 20, r.height() - 12)
     c.eng.box(p, cr, t["raised"] if (sel or hov) else t["surf"],
               col if sel else t["border"], 1.5 if sel else 1, radius=10)
-    w1 = tx(c, p, x + 14, cy, it["who"], c.f(14, True), t["text"], 200)
+    w1 = tx(c, p, x + 14, cy, it["who"] + it.get("sep", ""), c.f(14, True),
+            t["text"], 200)
     tx(c, p, x + 14 + w1 + 8, cy, it["text_do"], c.f(14), t["text"],
        cr.width() - w1 - 38)
 
@@ -475,8 +489,8 @@ def f_studio(c, p, r, it, sel, hov, row):
     frac = it.get("frac", 1.0)
     bx = lx + 4 + (lw - bw - 8) * frac
     col = it["kc"]
-    c.eng.box(p, QRectF(bx, r.y() + 6, bw, r.height() - 12), col, None, 0,
-              radius=3, a=.32 if not sel else .6)
+    tint(p, QRectF(bx, r.y() + 6, bw, r.height() - 12), col,
+         .28 if not sel else .5, 3)
     c.eng.box(p, QRectF(bx, r.y() + 6, bw, r.height() - 12), None, col, 1.2,
               radius=3)
     tx(c, p, bx + 8, cy, it["text_do"], c.f(13), t["text"], bw - 14)
@@ -489,10 +503,13 @@ def f_swiss(c, p, r, it, sel, hov, row):
         c.eng.box(p, r, t["select"])
     c.eng.hline(p, r.x() + 8, r.right() - 8, r.y() + 1, ink, 2 if row == 0
                 else 1, None if row == 0 else .35)
-    hm = it["when"][:5]
     cy = r.y() + 33
-    w = tx(c, p, r.x() + 16, cy, hm, c.nf(34, True), ink)
-    tx(c, p, r.x() + 16 + w + 3, cy + 8, it["when"][5:], c.nf(16), t["muted"])
+    if it["when"].count(":") == 2 and len(it["when"]) == 8:
+        w = tx(c, p, r.x() + 16, cy, it["when"][:5], c.nf(34, True), ink)
+        tx(c, p, r.x() + 16 + w + 3, cy + 8, it["when"][5:], c.nf(16),
+           t["muted"])
+    else:
+        tx(c, p, r.x() + 16, cy, it["when"], c.nf(20, True), ink, 190)
     x = r.x() + 220
     tx(c, p, x, r.y() + 20, kind_word(it["tag"]).upper(), c.f(12, True),
        t["accent"])
@@ -575,15 +592,15 @@ def _band_text(c, p, r, labels):
         tx(c, p, x, cy, s, f, c.t["muted"], al=al)
 
 
-def head_feed(c, p, r):
+def head_feed(c, p, r, heads=("Who", "What happened")):
     st, t = ("" if c.legacy else c.st), c.t
     cy = r.center().y()
     if st == "Signal / Voltage":
         c.eng.box(p, r, t["text"])
         f = c.mono(12, True)
-        for x, s in ((16, "TIME"), (146, "KIND"), (258, "WHO"),
-                     (444, "WHAT HAPPENED")):
-            tx(c, p, r.x() + x, cy, T(s.title()).upper(), f, t["bg"])
+        for x, s in ((16, "Time"), (146, "Kind"), (258, heads[0]),
+                     (444, heads[1])):
+            tx(c, p, r.x() + x, cy, T(s).upper(), f, t["bg"])
     elif st == "Scope":
         gx = r.x() + 100
         f = c.mono(12, True)
@@ -611,16 +628,16 @@ def head_feed(c, p, r):
             c.eng.vline(p, xx, r.bottom() - 9, r.bottom() - 1, t["muted"], 1)
             tx(c, p, xx + 4, cy - 2, "-%d" % ((8 - k) * 15) + "s", f,
                t["muted"])
-        tx(c, p, r.x() + 14, cy, T("Device"), c.f(12, True), t["muted"])
+        tx(c, p, r.x() + 14, cy, T(heads[0]), c.f(12, True), t["muted"])
     elif st == "Swiss":
         c.eng.hline(p, r.x() + 8, r.right() - 8, r.bottom() - 1, t["text"], 3)
         tx(c, p, r.x() + 16, cy, T("Time"), c.f(12, True), t["muted"])
-        tx(c, p, r.x() + 220, cy, T("What happened"), c.f(12, True),
-           t["muted"])
+        tx(c, p, r.x() + 220, cy, T(heads[1]), c.f(12, True), t["muted"])
     elif st == "Atlas":
         tx(c, p, r.x() + 106, cy, T("Date"), c.serif(13), t["muted"],
            al="r")
-        tx(c, p, r.x() + 138, cy, T("Entry"), c.serif(13), t["muted"])
+        tx(c, p, r.x() + 138, cy, T(heads[0]) + " / " + T(heads[1]),
+           c.serif(13), t["muted"])
         c.eng.hline(p, r.x(), r.right(), r.bottom() - 4, t["text"], 1.5)
         c.eng.hline(p, r.x(), r.right(), r.bottom() - 1, t["text"], 1)
     elif st == "Root":
@@ -636,8 +653,8 @@ def head_feed(c, p, r):
     elif st == "":
         f = c.f(12, True)
         c.eng.box(p, r, t["raised"])
-        for x, s, al in ((28, "Kind", "l"), (130, "Who", "l"),
-                         (340, "What they did", "l")):
+        for x, s, al in ((28, "Kind", "l"), (130, heads[0], "l"),
+                         (340, heads[1], "l")):
             tx(c, p, r.x() + x, cy, T(s), f, t["text"], al=al)
         tx(c, p, r.right() - 10, cy, T("When"), f, t["text"], al="r")
 
@@ -665,8 +682,9 @@ def back_for(c, p, r):
 class FeedList(PaintView):
     """The Happening stream (Timeline reuses it with event rows)."""
 
-    def __init__(self, win, name="feedList"):
+    def __init__(self, win, name="feedList", heads=("Who", "What happened")):
         super().__init__(win, name)
+        self.heads = heads
 
     def key(self):
         c = self.c()
@@ -681,7 +699,7 @@ class FeedList(PaintView):
         return HEAD_H.get(self.key(), 0)
 
     def paint_head(self, c, p, r):
-        head_feed(c, p, r)
+        head_feed(c, p, r, self.heads)
 
     def paint_back(self, c, p, r):
         back_for(c, p, r)
@@ -694,6 +712,10 @@ class FeedList(PaintView):
                         c.t["border"], 1, dash=[3, 3])
             return
         FEED_PAINT[self.key()](c, p, r, it, sel, hov, row)
+        if it.get("sev") in ("WARNING", "DANGER"):      # shape + tone
+            c.eng.paint_sev(p, QRectF(r.right() - 34, r.center().y() - 8, 16,
+                                      16), it["sev"], c.st, c.t, word=False,
+                            dark=c.dark)
 
 
 # ---------------------------------------------------------------------------

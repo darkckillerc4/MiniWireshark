@@ -308,14 +308,17 @@ class FeedView(QtTab):
                 self.shown(did)), a11y=strip_symbol(self.shown(did)))
         who_s = T(strip_symbol(who))
         do_s = strip_symbol(self.shown(did))
-        if do_s.startswith(who_s) or str(who) in do_s[:len(str(who)) + 1]:
+        sep = ""
+        if do_s.startswith(who_s):
             sentence = do_s
-            do_only = do_s[len(who_s):].lstrip() if do_s.startswith(who_s) \
-                else do_s
+            do_only = do_s[len(who_s):].lstrip()
+        elif do_s[:1].isupper() and not do_s[1:2].isupper():
+            sentence = f"{who_s}: {do_s}"      # a noun phrase, not a verb
+            do_only, sep = do_s, ":"
         else:
             sentence = f"{who_s} {do_s}"
             do_only = do_s
-        return dict(tag=tag, who=who_s, text_do=do_only, text=sentence,
+        return dict(tag=tag, who=who_s, text_do=do_only, text=sentence, sep=sep,
                     when=str(when), kc=c.kc(tag), n=row[4] if len(row) > 4
                     else 0, t=sk().clock_secs(when), row=row,
                     a11y=f"{sk().kind_word(tag)}: {sentence}, {when}",
@@ -525,10 +528,12 @@ class FeedView(QtTab):
 # ---------------------------------------------------------------------------
 #  Timeline
 # ---------------------------------------------------------------------------
-SEV_TOKEN = {"INFO": ("muted_fg", "#666666"),
-             "WARNING": ("warn_fg", "#8a5a00"),
-             "DANGER": ("danger_fg", "#a01a08")}
 SEV_WORD = {"INFO": "Info", "WARNING": "Warning", "DANGER": "Danger"}
+
+
+def tmod(name):
+    import sys
+    return sys.modules.get(name) or __import__(name)
 
 
 @register_tab
@@ -542,14 +547,15 @@ class TimelineView(QtTab):
 
     def build(self):
         lay = QtWidgets.QVBoxLayout(self)
-        lay.setContentsMargins(4, 4, 4, 4)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(8)
         head = QtWidgets.QHBoxLayout()       # the purpose and the count:
         head.setSpacing(16)                  # one line
-        head.addWidget(self.intro(
-            "\U0001F553  Timeline — devices joining and leaving, address "
-            "and name changes, first visits to websites, DNS changes, "
-            "capture events and alerts, in order. Double-click a row to "
-            "jump to it."), 1)
+        intro = label("Devices joining and leaving, name changes, first "
+                      "visits to websites, alerts, in order. Double-click a "
+                      "row to jump to it.", True)
+        intro.setMaximumWidth(720)
+        head.addWidget(intro, 1)
         self.status = empty_line()
         self.status.setWordWrap(False)
         head.addWidget(self.status, 0, Qt.AlignRight | Qt.AlignTop)
@@ -558,7 +564,8 @@ class TimelineView(QtTab):
         self.q = QtWidgets.QLineEdit()
         self.q.setClearButtonEnabled(True)
         self.q.setFixedWidth(170)
-        bar.addWidget(pair("Search:", self.q))
+        bar.addWidget(qa.field(T("Search:"), self.q))
+        self.q.setAccessibleName(T("Search"))
         self.type_box = combo(self.TYPES)
         self.sev_box = combo(self.SEVS)
         self.dev_box = QtWidgets.QComboBox()
@@ -569,23 +576,27 @@ class TimelineView(QtTab):
                           ("Severity:", self.sev_box),
                           ("Device:", self.dev_box),
                           ("Show:", self.zoom_box)):
-            bar.addWidget(pair(text, box))
+            box.setAccessibleName(T(text).rstrip(":"))
+            if box is not self.dev_box:
+                qa.fit_combo(box)
+            bar.addWidget(qa.field(T(text), box))
             box.currentIndexChanged.connect(lambda _i: self.rebuild())
         self.pause = QtWidgets.QCheckBox(T("Pause live updates"))
         bar.addWidget(self.pause)
-        bar.addStretch(1)
         self._soon = QtCore.QTimer(self, singleShot=True, interval=150)
         self._soon.timeout.connect(self.rebuild)
         self.q.textChanged.connect(lambda _t: self._soon.start())
         self.strip = Strip(self)
         lay.addWidget(self.strip)
-        self.tree = tree([("Level", 110, False), ("Time", 90, False),
-                          ("Type", 140, False), ("What happened", 600, True)])
-        self.tree.setObjectName("timelineList")
-        self.tree.setIconSize(QtCore.QSize(10, 10))
-        self.tree.itemActivated.connect(self._open)
+        self.tree = sk().FeedList(self.win, "timelineList",
+                                  heads=("Type", "What happened"))
+        self.tree.setAccessibleName(T("Timeline"))
+        self.tree.activated.connect(self._open)
+        sk().attach_empty(self.win, self.tree, "nodata", T("Nothing yet"), "")
         lay.addWidget(self.tree, 1)
         self.pending = []
+        self.listed = {}
+        self.tree.restyle()
         self.rebuild()
 
     def first_focus(self):
@@ -611,44 +622,21 @@ class TimelineView(QtTab):
         return mw().timeline_match(e, cutoff, self.sev_box.currentData(),
                                    self.type_box.currentData(), dev, q)
 
-    def _item(self, e):
+    def _item(self, e, c, n=0):
         m = mw()
         old = e.get("live", True) is False and time.time() - e["when"] > 86400
         sev = e["severity"]
-        it = QtWidgets.QTreeWidgetItem([
-            T(SEV_WORD.get(sev, sev)), m.fmt_clock(e["when"], with_date=old),
-            acronyms(cap_first(m.translate_text(e["kind"]))),
-            strip_symbol(m.translate_event(m.timeline_text(self.model, e)))])
-        kind = event_kind(e["kind"])
-        tok = SEV_TOKEN.get(sev, ("muted_fg", "#666666"))
-        col = self.win.theme.get(tok[0]) or tok[1]
-        if kind == "alert":                # never grey: an alert is news
-            acol = col if sev != "INFO" else (self.win.theme.get("warn_fg")
-                                              or "#8a5a00")
-            it.setIcon(2, dot_icon(acol))
-        else:
-            it.setIcon(2, dot_icon(sk().ctx(self.win).kc(kind)))
-        it.setIcon(0, dot_icon(col))
-        if sev != "INFO":
-            it.setForeground(0, QtGui.QBrush(QtGui.QColor(col)))
-            f = it.font(0)
-            f.setBold(True)
-            it.setFont(0, f)
-        it.setData(0, Qt.UserRole, e)
-        return it
-
-    def _sev_column(self):
-        """The level column only when levels differ (a column of fifteen
-        "Info" says nothing)."""
-        legacy = not self.win.style_name()
-        self.tree.headerItem().setText(0, T("Severity" if legacy
-                                            else "Level"))
-        if legacy:                             # Tk's Severity column stays
-            self.tree.setColumnHidden(0, False)
-            return
-        levels = {self.tree.topLevelItem(i).data(0, Qt.UserRole)["severity"]
-                  for i in range(min(self.tree.topLevelItemCount(), 400))}
-        self.tree.setColumnHidden(0, len(levels) <= 1)
+        tag = event_kind(e["kind"])
+        what = strip_symbol(m.translate_event(m.timeline_text(self.model, e)))
+        if self.win.beginner_mode:
+            what = m.plain_event_text(what)
+        typ = acronyms(cap_first(m.translate_text(e["kind"])))
+        when = m.fmt_clock(e["when"], with_date=old)
+        sw = T(SEV_WORD.get(sev, sev))
+        return dict(tag=tag, who=typ, text_do=what, text=f"{typ}: {what}",
+                    sep="", when=when, kc=c.kc(tag), t=e["when"], sev=sev,
+                    n=n, ev=e,
+                    a11y=f"{typ}, {sw}, {when}: {what}", tip=what)
 
     def _fill_devices(self):
         cur = self.dev_box.currentData()
@@ -665,21 +653,36 @@ class TimelineView(QtTab):
         self.dev_box.setCurrentIndex(max(0, i))
         self.dev_box.blockSignals(False)
 
+    def _decorate(self, items):
+        prev = None
+        for it in items:
+            it["prev_lane"] = prev
+            prev = sk().LANE_OF.get(it["tag"], 3)
+        if items:
+            top = max(i["t"] for i in items)
+            span = max(60, top - min(i["t"] for i in items))
+            for it in items:
+                it["frac"] = max(0.0, 1 - (top - it["t"]) / span)
+        return items
+
     def rebuild(self):
+        c = sk().ctx(self.win)
         with gate():
             f = self._filters()
             rows = [e for e in self.model.timeline if self._match(e, f)]
-            items = [self._item(e) for e in
-                     reversed(rows[-self.ROWS_KEEP:])]
-        self.tree.clear()
-        self.tree.addTopLevelItems(items)
+            kept = rows[-self.ROWS_KEEP:]
+            items = [self._item(e, c, len(kept) - i)
+                     for i, e in enumerate(reversed(kept))]
+        self.tree.set_items(self._decorate(items))
         # held, not only their ids, so an id is never a reused one
-        self.listed = {id(e): e for e in rows[-self.ROWS_KEEP:]}
+        self.listed = {id(e): e for e in kept}
         self.pending = []
         self._status()
         self.strip.sync()
 
     def on_style(self):
+        self.tree.restyle()
+        self.strip.restyle()
         self.rebuild()
 
     def on_events(self, kind, events):
@@ -693,21 +696,15 @@ class TimelineView(QtTab):
 
     def _add(self, events):
         with gate():
-            f = self._filters()
             new = [e for e in events if self.listed.get(id(e)) is not e]
-            # an event the last rebuild already took from the model comes
-            # again in the next tick's news: listed once
             self.listed.update((id(e), e) for e in new)
             if len(self.listed) > 4 * self.ROWS_KEEP:
                 self.listed = {id(e): e for e in
                                list(self.model.timeline)[-self.ROWS_KEEP:]}
-            items = [self._item(e) for e in new if self._match(e, f)]
-        for it in items:
-            self.tree.insertTopLevelItem(0, it)
-        while self.tree.topLevelItemCount() > self.ROWS_KEEP:
-            self.tree.takeTopLevelItem(self.tree.topLevelItemCount() - 1)
-        self._status()
-        self.strip.sync()
+        if new:
+            self.rebuild()
+        else:
+            self._status()
 
     def refresh(self):
         if self.pending and not self.pause.isChecked():
@@ -715,20 +712,40 @@ class TimelineView(QtTab):
             self._add(ev)
         if self.dev_box.count() <= 1 and self.model.registry.by_key:
             self._fill_devices()
+        self.strip.sync()
 
     def _status(self):
-        self._sev_column()
-        n = self.tree.topLevelItemCount()
+        n = self.tree.pm.rowCount()
         total = len(self.model.timeline)
+        self.status.setText(qa.count_text(n, total, "event", "events")
+                            if total else "")
         if n:
-            self.status.setText(T("Showing") + f" {n:,} / {total:,}")
+            sk().show_empty(self.tree, False)
         elif total:
-            self.status.setText(T("Nothing matches these filters."))
+            sk().show_empty(self.tree, True, "filtered", T(
+                "Nothing matches these filters"), T(
+                "Try a wider time range, or clear the search."))
+        elif self.ctl.data_mode == "idle":
+            sk().show_empty(self.tree, True, "idle", T("Not watching yet"),
+                            T("Start watching and every join, leave and "
+                              "alert is listed here, in order."))
         else:
-            self.status.setText(T("Nothing in this view yet."))
+            sk().show_empty(self.tree, True, "nodata", T("Nothing yet"), T(
+                "Events appear here as devices join, leave or change."))
 
-    def _open(self, item, _col):
-        e = item.data(0, Qt.UserRole)
+    def select_span(self, t0, t1):
+        """A double-click on the chart: the first row inside that span."""
+        for i, it in enumerate(self.tree.pm.items):
+            if t0 <= it["t"] < t1:
+                idx = self.tree.pm.index(i)
+                self.tree.setCurrentIndex(idx)
+                self.tree.scrollTo(idx, QtWidgets.QAbstractItemView.PositionAtCenter)
+                self.tree.setFocus(Qt.OtherFocusReason)
+                return
+
+    def _open(self, idx):
+        it = idx.data(Qt.UserRole)
+        e = (it or {}).get("ev")
         if not e:
             return
         ref = e.get("ref") or ()
@@ -744,20 +761,21 @@ class TimelineView(QtTab):
     def reset(self):
         self.pending = []
         self.listed = {}
-        self.tree.clear()
+        self.tree.set_items([])
         self.dev_box.blockSignals(True)
         self.dev_box.clear()
         self.dev_box.addItem(T("All devices"), None)
         self.dev_box.blockSignals(False)
         self._status()
+        self.strip.sync()
 
 
 class Strip(QtWidgets.QWidget):
-    """Events over the session: 60 bars on a time axis from the first
-    event (two minutes at least) to now, start and end times under it,
-    the busiest bar's count above it, each bar stacked by level. Shown
-    once three bars have events (one or two bars say nothing a list
-    does not). Hover: that bar's time and count."""
+    """Events over the session, the Timeline's hero: 60 bars on a time
+    axis ending now (a window of five minutes at least, so a young
+    session sits at the right), drawn in the look's own composition
+    (mw_qt_tabs_tools_time). Hover: that bar's time and count.
+    Double-click: the first row in that span."""
 
     BINS = 60
 
@@ -765,18 +783,22 @@ class Strip(QtWidgets.QWidget):
         super().__init__()
         self.view = view
         self.setObjectName("timelineStrip")
-        self.setFixedHeight(80)              # the bars: 48 px
         self.setFocusPolicy(Qt.TabFocus)
         self.setMouseTracking(True)
-        self._bins = []
-        self._span = (0, 0, 1)
+        self.setAccessibleName(T("Events over time"))
+        self.data = None
+        self.restyle()
 
-    MIN_BARS = 3
+    def restyle(self):
+        c = sk().ctx(self.view.win)
+        self.setFixedHeight(tmod("mw_qt_tabs_tools_time").height_for(
+            "" if c.legacy else c.st))
+        self.update()
 
     def sync(self):
-        """Shown once three bars have events; no thin band before that."""
-        bins, _span = self.compute()
-        self.setVisible(sum(1 for b in bins if any(b)) >= self.MIN_BARS)
+        d = self.compute()
+        self.data = d
+        self.setVisible(d is not None)
         self.update()
 
     def compute(self):
@@ -784,86 +806,77 @@ class Strip(QtWidgets.QWidget):
             tl = list(self.view.model.timeline)
             now = self.view.model.now()
         if not tl:
-            return [], (now, now, 1)
-        # from the first event, two minutes at least
-        t0 = min(tl[0]["when"], now - 120)
-        width = (now - t0) / self.BINS
+            return None
+        window = max(now - tl[0]["when"], 300.0)
+        t0 = now - window
+        width = window / self.BINS
         n = self.BINS
         bins = [[0, 0, 0] for _ in range(n)]
+        lanes = [[0] * n for _ in sk().LANES]
         rank = {"INFO": 0, "WARNING": 1, "DANGER": 2}
         for e in tl:
-            i = min(n - 1, max(0, int((e["when"] - t0) // width)))
+            i = int((e["when"] - t0) // width)
+            if not 0 <= i < n:
+                continue
             bins[i][rank.get(e["severity"], 0)] += 1
-        return bins, (t0, now, width)
+            lanes[sk().LANE_OF.get(event_kind(e["kind"]), 3)][i] += 1
+        return tmod("mw_qt_tabs_tools_time").Data(bins, lanes, t0, now, width)
 
     def paintEvent(self, _ev):
         win = self.view.win
-        bins, (t0, t1, width) = self.compute()
-        self._bins, self._span = bins, (t0, t1, width)
+        d = self.data
+        if d is None:
+            return
+        c = sk().ctx(win)
+        tm = tmod("mw_qt_tabs_tools_time")
         p = QtGui.QPainter(self)
         p.setRenderHint(QtGui.QPainter.Antialiasing)
-        w, h = self.width(), self.height()
-        muted = QtGui.QColor(win.tok("muted_fg"))
-        f = p.font()
-        f.setPointSizeF(max(9.0, f.pointSizeF() - 1))   # 12 px or more
-        p.setFont(f)
-        if not bins:                   # hidden by the view; nothing to draw
-            p.end()
-            return
-        top, base = 16, h - 16
-        peak = max(sum(b) for b in bins) or 1
-        total = sum(sum(b) for b in bins)
-        bw = w / len(bins)
-        cols = [QtGui.QColor(win.shell_k.get("accent", "#2b6cb0")),
-                QtGui.QColor(win.tok("warn_fg")),
-                QtGui.QColor(win.tok("danger_fg"))]
-        p.setPen(Qt.NoPen)
-        for i, b in enumerate(bins):
-            y = base
-            for lvl, v in enumerate(b):
-                if not v:
-                    continue
-                bh = (base - top) * v / peak
-                p.setBrush(cols[lvl])
-                p.drawRect(QtCore.QRectF(i * bw + 1, y - bh,
-                                         max(1.0, bw - 2), bh))
-                y -= bh
-        p.setPen(QtGui.QPen(muted, 1))          # 3:1 or more, not border
-        p.drawLine(0, base, w, base)
-        p.setPen(muted)
-        m = qa.mw
-        p.drawText(QtCore.QRectF(0, base + 2, w / 2, 14),
-                   int(Qt.AlignLeft | Qt.AlignTop), m.fmt_clock(t0))
-        p.drawText(QtCore.QRectF(w / 2, base + 2, w / 2, 14),
-                   int(Qt.AlignRight | Qt.AlignTop), T("now"))
-        mins = width / 60
-        per = f"{mins:.0f} min" if mins >= 1 else f"{width:.0f} s"
-        # the scale sits over the bars' end, where a young session's bars are
-        p.drawText(QtCore.QRectF(0, 0, w, 14), int(Qt.AlignRight),
-                   f"{T('Events per')} {per} · {T('busiest')}: {peak}")
-        if t1 - self.view.model.timeline[0]["when"] < 120:
-            p.drawText(QtCore.QRectF(0, 0, w * 0.6, 14), int(Qt.AlignLeft),
-                       f"{total} " + T("events so far, in the last two "
-                                       "minutes. The chart fills in as the "
-                                       "session goes on."))
+        r = QtCore.QRectF(self.rect())
+        sk().back_for(c, p, r)
+        key = "" if c.legacy else c.st
+        sk().tx(c, p, r.x() + 8, r.y() + 10, tm.cap_text(d, T), c.f(12),
+                c.t["muted"], r.width() - 16) if key not in (
+                    "Swiss", "Root") else None
+        if key == "Swiss":
+            sk().tx(c, p, r.right() - 10, r.y() + 10, tm.cap_text(d, T),
+                    c.f(12), c.t["muted"], al="r")
+        tm.CHART.get(key, tm.ch_signal)(c, p, r, d, T)
+        c.eng.hline(p, r.x(), r.right(), r.bottom() - .5, c.t["border"], 1)
         if self.hasFocus():
             p.setPen(QtGui.QPen(QtGui.QColor(win.tok("focus")), 2))
             p.setBrush(Qt.NoBrush)
-            p.drawRect(1, 1, w - 2, h - 2)
+            p.drawRect(1, 1, self.width() - 2, self.height() - 2)
         p.end()
 
+    def _bin_at(self, x):
+        d = self.data
+        if d is None:
+            return None
+        left = 34 if sk().ctx(self.view.win).st not in (
+            "Blueprint", "Studio") else 100
+        w = max(1, self.width() - left - 10)
+        i = int((x - left) / (w / len(d.bins)))
+        return i if 0 <= i < len(d.bins) else None
+
     def mouseMoveEvent(self, ev):
-        if len(self._bins) < 2:
+        i = self._bin_at(ev.position().x())
+        d = self.data
+        if i is None or d is None:
             return
-        i = min(len(self._bins) - 1, int(ev.position().x() /
-                                         (self.width() / len(self._bins))))
-        t0, _t1, width = self._span
-        b = self._bins[i]
+        b = d.bins[i]
+        t0 = d.t0 + i * d.width
         QtWidgets.QToolTip.showText(
             ev.globalPosition().toPoint(),
-            f"{qa.mw.fmt_clock(t0 + i * width)}: {sum(b)} " + T("events") +
+            f"{qa.mw.fmt_clock(t0)}: {sum(b)} " + T("events") +
             (f" ({b[1]} " + T("warnings") + ")" if b[1] else "") +
             (f" ({b[2]} " + T("dangers") + ")" if b[2] else ""), self)
+
+    def mouseDoubleClickEvent(self, ev):
+        i = self._bin_at(ev.position().x())
+        d = self.data
+        if i is not None and d is not None:
+            self.view.select_span(d.t0 + i * d.width,
+                                  d.t0 + (i + 1) * d.width)
 
 
 # ---------------------------------------------------------------------------
