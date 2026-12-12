@@ -14,6 +14,7 @@ ClassicLineChart (anti-aliased chart, readout, keyboard), nice_max and
 time_ticks. Spec: v6-plan/qt-classic/CLASSIC-QT-SPEC.md.
 """
 import math
+from PySide6.QtCore import QRectF
 import os
 
 from PySide6 import QtCore, QtGui, QtWidgets
@@ -1460,3 +1461,57 @@ def register_lists(L1):
     for kind in L1.KINDS:
         L1.reg("", kind, L1.Spec("rows", 28, _table_row(L1, kind),
                                  head=(26, _table_head(L1, kind))))
+
+
+def font_stack(role="sans"):
+    """The native UI face for the engine's font_stack("") (spec: native UI
+    font; Windows Segoe UI Variable Text then Segoe UI, macOS the system
+    font, Linux the system font then Noto Sans then DejaVu Sans)."""
+    if role == "mono":
+        return ["Consolas", "Menlo", "DejaVu Sans Mono", "monospace"]
+    sysf = QtWidgets.QApplication.font().family()
+    return [f for f in (sysf, *FONT_STACK["win"], *FONT_STACK["linux"])
+            if f] + ["sans-serif"]
+
+
+def alerts_skin(M):
+    """The Classic Alerts composition: M is mw_qt_tabs_net_alerts_skins.
+    Register with M.SKINS[""] = classic_pack.alerts_skin(M). Flat rows with
+    a hairline, severity as mark plus word, serious alerts keep their text
+    and buttons; square, no fill, no radius."""
+    class Classic(M.Base):
+        m, gap, head_h, top, bottom = 0, 0, 28, 0, 8
+
+        def rh(self, e, cw, board):
+            if M.serious(e):
+                return 30 + 8 + 20 * self.wrapn(board, e, 13, cw - 64) + 38
+            return 34
+
+        def head_paint(self, ink, r, e, st):
+            t = ink.t
+            ink.tx(12, r.y() + 6, e["title"], 13, t["text"], True)
+            ink.hl(0, 4000, r.bottom() - 1.5, t["border"], 1)
+
+        def row_paint(self, ink, r, e, st):
+            t = ink.t
+            s = M.serious(e)
+            y, W = r.y(), st.W
+            if st.sel:
+                ink.rect(QRectF(0, y, W, r.height()), t["select"], None, 1,
+                         0, 0.18)
+            ink.hl(0, W, r.bottom() - 0.5, t["border"], 1, 0.6)
+            if e.get("group"):
+                ink.chev(20, y + 17, e.get("open"), t["muted"])
+            else:
+                ink.sev(12, y + 17, e["sev"], True)
+            x = 110 if not e.get("group") else 34
+            ink.tx(x, y + 8, e["title"], 13, t["text"], s or e.get("group"),
+                   w=W - x - 110)
+            ink.tx(W - 12, y + 9, e["ago"], 12, t["muted"], align="r",
+                   num=True)
+            if s:
+                h = ink.para(x, y + 32, e["meaning"], 13, t["text"], W - x - 24, 2)
+                M.buttons(ink, x, y + 36 + h, e, W - x)
+            elif M.meta(e) and r.height() > 40:
+                ink.tx(x, y + 24, M.meta(e), 12, t["muted"], w=W - x - 24)
+    return Classic
