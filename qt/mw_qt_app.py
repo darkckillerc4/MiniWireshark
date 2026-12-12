@@ -1034,12 +1034,15 @@ class NavBar(QtWidgets.QFrame):
 
     # ---- building ------------------------------------------------------
     def set_form(self, kind, mark, names, captions=True, rows=1,
-                 joined=False):
+                 joined=False, compact=False):
         """kind: top / line / tmux (one row), side (a column); rows=2 is
         the narrow form of a bar (design §4): the four groups, then the
         shown group's views, every name whole: on one row (joined) when
         that fits, else the views on a second row."""
         self.kind, self.mark, self.rows = kind, mark, rows
+        self.compact = compact
+        self.setProperty("navCompact", compact)
+        self.setProperty("mwStyle", self.win.style_name())
         self.joined = joined and rows == 2 and kind != "side"
         self.with_captions = captions
         self.setProperty("navKind", kind)
@@ -1140,6 +1143,10 @@ class NavBar(QtWidgets.QFrame):
             elif gi != last and kind != "tmux":
                 cap = QtWidgets.QLabel(self.caption_text(gi))
                 cap.setObjectName("navCaption")
+                if compact:
+                    cap.setStyleSheet("padding:6px 2px 1px 2px;" + (
+                        "font-size:10px;" if self.win.style_name() in (
+                            "Scope", "Studio") else ""))
                 key = self.win.shortcut_text(f"group{gi + 1}")
                 if key:
                     cap.setToolTip(key)
@@ -1164,10 +1171,17 @@ class NavBar(QtWidgets.QFrame):
             b.setProperty("group", gi)
             b.clicked.connect(lambda _c=False, n=name: self.picked.emit(n))
             b.installEventFilter(self)
+            if compact:
+                b.setStyleSheet(self._compact_css())
             self.buttons[name] = b
             row.addWidget(b)
         row.addStretch(1)
         self.sync()
+
+    def _compact_css(self):
+        small = self.win.style_name() in ("Scope", "Studio")
+        return ("padding:0 3px; letter-spacing:0;" +
+                (" font-size:10px;" if small else ""))
 
     def _wrap_form(self, captions):
         """Classic's tab strip (Legacy with UX Old): every view name in its
@@ -1243,6 +1257,8 @@ class NavBar(QtWidgets.QFrame):
         """The pack's line icon for the view (not in the terminal styles,
         which are text only, nor in Swiss, which is type only)."""
         look = self.win.style_name()
+        if getattr(self, "compact", False):
+            return None
         if look in ("", "Root", "Phosphor", "Swiss", "Scope"):   # words
             return None
         em, _t = split_emoji(self.win.tab_label(name))
@@ -1977,6 +1993,9 @@ class Window(QtWidgets.QMainWindow):
                     hl.addWidget(bar, 1)
             else:
                 hl.addWidget(self.hw[tok])
+        for tok, w in (("sub", self.hdr_subtitle), ("key", self.search_key)):
+            if tok not in self._hdr_tokens:
+                w.hide()
         self.header.setProperty("rowForm", "one" if one else "two")
         if bar is not None and not one and self.root_layout.indexOf(bar) < 0:
             self.root_layout.insertWidget(
@@ -2410,6 +2429,10 @@ class Window(QtWidgets.QMainWindow):
         names = self.visible_names()
         self.nav.set_form(kind, mark, names)
         room = self.width() - 8
+        if kind not in ("side", "wrap") and self.nav.need_width() > room:
+            # keep the group captions: first without icons, tighter
+            self.nav.set_form(kind, mark, names, compact=True)
+            self._repolish(self.nav)
         if kind not in ("side", "wrap") and self.nav.need_width() > room:
             self.nav.set_form(kind, mark, names, captions=False)
             if self.nav.need_width() > room:
@@ -4191,6 +4214,10 @@ def chrome_qss(k, look):
         """,
     }
     return forms.get(look, "") + \
+        """QFrame#nav[navCompact="true"] QPushButton#navItem {
+            padding:0 5px; }
+        QFrame#nav[navCompact="true"] QLabel#navCaption {
+            padding:6px 3px 1px 3px; }""" + \
         "QToolButton#headerButton::menu-indicator { image:none; width:0; }"
 
 
