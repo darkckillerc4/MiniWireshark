@@ -43,13 +43,12 @@ class DashboardView(QtTab):
         pl.addWidget(self.canvas)
         strip = QtWidgets.QWidget(); sl = QtWidgets.QHBoxLayout(strip)
         m = getattr(qa, "PAGE_MARGIN", 24)
-        sl.setContentsMargins(m, 8, m, 24); sl.setSpacing(8)
+        sl.setContentsMargins(m, 6, m, 10); sl.setSpacing(8)
         self.b1 = QtWidgets.QPushButton(); self.b2 = QtWidgets.QPushButton()
         sl.addWidget(self.b1); sl.addWidget(self.b2); sl.addStretch(1)
         self._fn = (lambda: None, lambda: None)
         self.b1.clicked.connect(lambda: self._fn[0]()); self.b2.clicked.connect(lambda: self._fn[1]())
         self.strip = strip
-        pl.addWidget(strip)                      # the 56 px bottom pad: real buttons, then air
         self.scroll = QtWidgets.QScrollArea()
         self.scroll.setFrameShape(QtWidgets.QFrame.NoFrame)
         self.scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
@@ -58,6 +57,7 @@ class DashboardView(QtTab):
         self.scroll.viewport().installEventFilter(self)
         self.scroll.setFocusPolicy(Qt.NoFocus)
         lay.addWidget(self.scroll, 1)
+        lay.addWidget(strip)                     # real buttons under the picture, always in view
         self._mode = None
         self._buttons()
 
@@ -79,7 +79,7 @@ class DashboardView(QtTab):
         if ev.type() == QtCore.QEvent.Resize:
             eng = load_style_engine()
             w = self.scroll.viewport().width(); vh = self.scroll.viewport().height()
-            self.canvas.setFixedHeight(max(200, (eng.page_height(w, vh - self.strip.sizeHint().height()) if eng else 400)))
+            self.canvas.setFixedHeight(max(200, (eng.page_height(w, vh) if eng else 400)))
         return False
 
     def refresh(self):
