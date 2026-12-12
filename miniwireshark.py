@@ -35376,6 +35376,263 @@ peak %s ¦ pic %s ¦ pico %s
 same scale as download ¦ même échelle que la réception ¦ misma escala que la descarga
 top %s ¦ max. %s ¦ máx. %s
 x%.2f of download ¦ ×%.2f de la réception ¦ ×%.2f de la descarga
+A fast connection (QUIC) ¦ Une connexion rapide (QUIC) ¦ Una conexión rápida (QUIC)
+A name lookup ¦ Une recherche de nom ¦ Una búsqueda de nombre
+A plain web page ¦ Une page web simple ¦ Una página web sin cifrar
+A secure connection ¦ Une connexion sécurisée ¦ Una conexión segura
+Any way ¦ N'importe comment ¦ De cualquier forma
+Data moved ¦ Données échangées ¦ Datos movidos
+Hosts ¦ Hôtes ¦ Servidores
+Items ¦ Éléments ¦ Elementos
+Name A to Z ¦ Nom de A à Z ¦ Nombre de A a Z
+Nothing matches ¦ Aucun résultat ¦ Nada coincide
+Open a website on a phone and it shows up here. ¦ Ouvrez un site web sur un téléphone et il apparaît ici. ¦ Abra un sitio web en un teléfono y aparecerá aquí.
+Open for ¦ Ouverte depuis ¦ Abierta desde hace
+Open the details of the selected device. ¦ Ouvrir les détails de l'appareil sélectionné. ¦ Abrir los detalles del dispositivo seleccionado.
+Peak ¦ Pic ¦ Máximo
+Press Enter for details. ¦ Appuyez sur Entrée pour les détails. ¦ Pulse Intro para ver los detalles.
+Provider ¦ Fournisseur ¦ Proveedor
+Schedule ¦ Liste ¦ Lista
+Select a row first ¦ Sélectionnez d'abord une ligne ¦ Seleccione primero una fila
+Select one and press Enter for details. ¦ Sélectionnez-en un et appuyez sur Entrée pour les détails. ¦ Seleccione uno y pulse Intro para ver los detalles.
+Show devices that left ¦ Afficher les appareils partis ¦ Mostrar los dispositivos que se fueron
+Together these devices moved %s. The busiest is %s. ¦ Ensemble, ces appareils ont échangé %s. Le plus actif est %s. ¦ En conjunto, estos dispositivos movieron %s. El más activo es %s.
+Together these sites were contacted %d times. ¦ Ensemble, ces sites ont été contactés %d fois. ¦ En conjunto, estos sitios fueron contactados %d veces.
+Used by ¦ Utilisé par ¦ Usado por
+Visited %s ¦ Visité %s ¦ Visitado %s
+Visited %s by %s ¦ Visité %s par %s ¦ Visitado %s por %s
+Who used it: ¦ Qui l'a utilisé : ¦ Quién lo usó:
+ok ¦ ok ¦ correcto
+Search: site name ¦ Rechercher : nom du site ¦ Buscar: nombre del sitio
+Search: address, site, device… ¦ Rechercher : adresse, site, appareil… ¦ Buscar: dirección, sitio, dispositivo…
+Search: IP, name, country, provider… ¦ Rechercher : IP, nom, pays, fournisseur… ¦ Buscar: IP, nombre, país, proveedor…
+Filter: name, IP, MAC, maker… ¦ Filtrer : nom, IP, MAC, fabricant… ¦ Filtrar: nombre, IP, MAC, fabricante…
+Group by… ¦ Regrouper par… ¦ Agrupar por…
+Data ¦ Données ¦ Datos
+%d not checked yet ¦ %d pas encore vérifiés ¦ %d sin comprobar todavía
+%d of %d checks haven't run. Start watching, then Run checks now. ¦ %d contrôles sur %d n'ont pas encore été faits. Lancez la surveillance, puis « Lancer les contrôles ». ¦ %d de %d comprobaciones aún no se han hecho. Inicie la vigilancia y pulse «Comprobar ahora».
+%d of %d fine ¦ %d sur %d sont en ordre ¦ %d de %d están bien
+%d other notices. ¦ %d autres avis. ¦ %d avisos más.
+%d similar notices ¦ %d avis semblables ¦ %d avisos parecidos
+1 hop ¦ 1 saut ¦ 1 salto
+A device contacted an address that appears on a public list of bad servers. ¦ Un appareil a contacté une adresse qui figure sur une liste publique de serveurs dangereux. ¦ Un dispositivo contactó una dirección que figura en una lista pública de servidores peligrosos.
+A device has been talking for a while but the program cannot tell what it is. ¦ Un appareil communique depuis un moment, mais le programme ne sait pas ce que c'est. ¦ Un dispositivo lleva un rato comunicándose, pero el programa no sabe qué es.
+A device is sending far more than usual right now. ¦ Un appareil envoie beaucoup plus que d'habitude en ce moment. ¦ Un dispositivo está enviando mucho más de lo habitual en este momento.
+A device joined your network that this program had not seen before. Usually it is a phone, TV or guest you let in. ¦ Un appareil que le programme n'avait jamais vu s'est connecté à votre réseau. C'est souvent un téléphone, un téléviseur ou un invité. ¦ Un dispositivo que el programa no había visto se ha conectado a su red. Suele ser un teléfono, un televisor o un invitado.
+A device keeps contacting the same server at even intervals. Some apps do this; so can malware. ¦ Un appareil contacte le même serveur à intervalles réguliers. Certaines applications le font, un logiciel malveillant aussi. ¦ Un dispositivo contacta con el mismo servidor a intervalos regulares. Algunas aplicaciones lo hacen, y el malware también.
+A device keeps dropping off and coming back. This is often weak Wi-Fi or a flaky cable. ¦ Un appareil se déconnecte puis revient sans cesse. C'est souvent dû à un Wi-Fi faible ou à un câble défectueux. ¦ Un dispositivo se desconecta y vuelve a conectarse sin parar. Suele deberse a un Wi-Fi débil o a un cable defectuoso.
+A device made many strange, long website lookups. This can be a way to hide data inside lookups. ¦ Un appareil a fait beaucoup de recherches de sites longues et étranges. Cela peut servir à cacher des données. ¦ Un dispositivo hizo muchas consultas de sitios largas y extrañas. Pueden servir para ocultar datos.
+A device other than your router announced itself as an IPv6 router. It could steer traffic through itself. ¦ Un appareil autre que votre routeur s'est présenté comme routeur IPv6. Il pourrait faire passer le trafic par lui. ¦ Un dispositivo distinto de su router se presentó como router IPv6. Podría desviar el tráfico hacia sí mismo.
+A device reached a server in a country it had not contacted before. ¦ Un appareil a joint un serveur dans un pays qu'il n'avait jamais contacté. ¦ Un dispositivo contactó con un servidor de un país al que nunca se había conectado.
+A device sent far more data than usual to the Internet at night. ¦ Un appareil a envoyé bien plus de données que d'habitude vers Internet pendant la nuit. ¦ Un dispositivo envió por la noche muchos más datos de lo habitual a Internet.
+A device sent information without encryption. Anyone on your Wi-Fi could read it. ¦ Un appareil a envoyé des informations sans chiffrement. Toute personne sur votre Wi-Fi pourrait les lire. ¦ Un dispositivo envió información sin cifrar. Cualquiera en su Wi-Fi podría leerla.
+A flood of broadcast traffic is slowing your network down. A network loop is a common cause. ¦ Un flot de trafic de diffusion ralentit votre réseau. Une boucle réseau en est une cause fréquente. ¦ Una avalancha de tráfico de difusión está ralentizando su red. Un bucle de red es una causa frecuente.
+A letter-less name: a device we are sure about ¦ Un nom sans repère : un appareil dont nous sommes sûrs ¦ Un nombre sin marca: un dispositivo del que estamos seguros
+A sign-in travelled across your Wi-Fi without encryption, so anyone on it could read the password. ¦ Une connexion a circulé sur votre Wi-Fi sans chiffrement : n'importe qui pouvait lire le mot de passe. ¦ Un inicio de sesión viajó por su Wi-Fi sin cifrar, así que cualquiera podía leer la contraseña.
+All clear ¦ Tout est calme ¦ Todo en calma
+Already handled ¦ Déjà traité ¦ Ya atendido
+Already handled (%d) ¦ Déjà traités (%d) ¦ Ya atendidas (%d)
+An alert means something looked different. It does not mean you have been hacked. ¦ Une alerte signifie que quelque chose a semblé différent. Cela ne veut pas dire que vous avez été piraté. ¦ Una alerta significa que algo se vio distinto. No significa que le hayan hackeado.
+Anything unusual on your network shows up here. ¦ Tout ce qui est inhabituel sur votre réseau apparaît ici. ¦ Todo lo inusual en su red aparece aquí.
+CHECK ¦ À VOIR ¦ REVISAR
+Change that password, then use the secure (https) version. ¦ Changez ce mot de passe, puis utilisez la version sécurisée (https). ¦ Cambie esa contraseña y use la versión segura (https).
+Change your Wi-Fi password if it keeps happening. ¦ Changez le mot de passe du Wi-Fi si cela continue. ¦ Cambie la contraseña del Wi-Fi si sigue ocurriendo.
+Check for a download, update or video call. ¦ Vérifiez s'il y a un téléchargement, une mise à jour ou un appel vidéo. ¦ Compruebe si hay una descarga, una actualización o una videollamada.
+Check for weak Wi-Fi or a bad cable. ¦ Vérifiez si le Wi-Fi est faible ou si un câble est défectueux. ¦ Compruebe si el Wi-Fi es débil o si hay un cable defectuoso.
+Check the cable or the Wi-Fi switch on this computer. ¦ Vérifiez le câble ou l'interrupteur Wi-Fi de cet ordinateur. ¦ Revise el cable o el interruptor de Wi-Fi de este ordenador.
+Check the device is doing something you expect, like a backup. ¦ Vérifiez que l'appareil fait quelque chose d'attendu, comme une sauvegarde. ¦ Compruebe que el dispositivo hace algo esperado, como una copia de seguridad.
+Check the device name and maker below. ¦ Vérifiez le nom et le fabricant de l'appareil ci-dessous. ¦ Revise el nombre y el fabricante del dispositivo que aparecen abajo.
+Check whether the problem is one device or all of them. ¦ Regardez si le problème touche un seul appareil ou tous. ¦ Compruebe si el problema afecta a un solo dispositivo o a todos.
+Check whether your router was restarted. ¦ Vérifiez si votre routeur a redémarré. ¦ Compruebe si su router se reinició.
+Checking your network... ¦ Vérification de votre réseau... ¦ Comprobando su red...
+Checks run from the classic window for now. ¦ Les contrôles se lancent pour l'instant depuis la fenêtre classique. ¦ Por ahora las comprobaciones se hacen desde la ventana clásica.
+Choose an alert first ¦ Choisissez d'abord une alerte ¦ Elija primero una alerta
+Clear filters ¦ Effacer les filtres ¦ Quitar los filtros
+Clear the search or pick All severities. ¦ Effacez la recherche ou choisissez Toutes les gravités. ¦ Borre la búsqueda o elija Todas las gravedades.
+Click to show or hide them ¦ Cliquez pour les afficher ou les masquer ¦ Haga clic para mostrarlos u ocultarlos
+Closed ¦ Clos ¦ Cerrado
+Dashed line: guessed link, not a cable ¦ Ligne en pointillés : lien supposé, pas un câble ¦ Línea discontinua: enlace supuesto, no un cable
+Demo data - checks run on live traffic ¦ Données de démonstration : les contrôles se font sur le trafic réel ¦ Datos de demostración: las comprobaciones se hacen con tráfico real
+Disconnect it if you do not recognise it. ¦ Déconnectez-le si vous ne le reconnaissez pas. ¦ Desconéctelo si no lo reconoce.
+East: working ¦ Est : en état de marche ¦ Este: funciona
+Fine (%d) ¦ En ordre (%d) ¦ Bien (%d)
+Got it ¦ Compris ¦ Entendido
+Grey name: offline ¦ Nom grisé : hors ligne ¦ Nombre gris: sin conexión
+Half dot: probably real ¦ Demi-point : probablement réel ¦ Medio punto: probablemente real
+Hollow dot: not sure ¦ Point creux : pas sûr ¦ Punto hueco: no seguro
+How sure: %s ¦ Degré de certitude : %s ¦ Grado de certeza: %s
+If it is expected, press Got it. ¦ Si c'est normal, appuyez sur Compris. ¦ Si es lo esperado, pulse Entendido.
+If it is not, disconnect it. ¦ Sinon, déconnectez-le. ¦ Si no lo es, desconéctelo.
+If it is yours, give it a name so it is easy to recognise. ¦ S'il est à vous, donnez-lui un nom pour le reconnaître facilement. ¦ Si es suyo, póngale un nombre para reconocerlo fácilmente.
+If it looks wrong, turn the device off and scan it. ¦ Si cela vous semble anormal, éteignez l'appareil et analysez-le. ¦ Si le parece raro, apague el dispositivo y analícelo.
+If it was not, disconnect unknown devices and change the Wi-Fi password. ¦ Sinon, déconnectez les appareils inconnus et changez le mot de passe du Wi-Fi. ¦ Si no fue así, desconecte los dispositivos desconocidos y cambie la contraseña del Wi-Fi.
+If not, turn it off and look at the website it sent data to. ¦ Sinon, éteignez-le et regardez le site vers lequel il a envoyé des données. ¦ Si no, apáguelo y mire el sitio al que envió datos.
+If nothing explains it, restart the device. ¦ Si rien ne l'explique, redémarrez l'appareil. ¦ Si nada lo explica, reinicie el dispositivo.
+If you do not recognise it, press Got it only after checking the device. ¦ Si vous ne le reconnaissez pas, n'appuyez sur Compris qu'après avoir vérifié l'appareil. ¦ Si no lo reconoce, pulse Entendido solo después de revisar el dispositivo.
+If you do not trust it, disconnect it. ¦ Si vous ne lui faites pas confiance, déconnectez-le. ¦ Si no confía en él, desconéctelo.
+If you do not, change your Wi-Fi password. ¦ Sinon, changez le mot de passe de votre Wi-Fi. ¦ Si no, cambie la contraseña de su Wi-Fi.
+If you know it, press Got it. ¦ Si vous le connaissez, appuyez sur Compris. ¦ Si lo conoce, pulse Entendido.
+Ignore: I know this ¦ Ignorer : je sais ce que c'est ¦ Ignorar: lo conozco
+Item ¦ N° ¦ N.º
+Joined ¦ Arrivé ¦ Se unió
+Legend ¦ Légende ¦ Leyenda
+Look at this ¦ À regarder ¦ Revisar
+Look for a second router handing out addresses and unplug it. ¦ Cherchez un second routeur qui distribue des adresses et débranchez-le. ¦ Busque un segundo router que reparta direcciones y desenchúfelo.
+Look for a second router or extender you plugged in. ¦ Cherchez un second routeur ou un répéteur que vous auriez branché. ¦ Busque un segundo router o repetidor que haya enchufado.
+MESSAGES ¦ MESSAGES ¦ MENSAJES
+Many connections were cut off suddenly. This can mean a flaky network or a service refusing connections. ¦ De nombreuses connexions ont été coupées d'un coup. Le réseau est peut-être instable, ou un service refuse les connexions. ¦ Muchas conexiones se cortaron de golpe. Puede ser una red inestable o un servicio que rechaza conexiones.
+Many website lookups are failing, so pages may load slowly or not at all. ¦ Beaucoup de recherches de sites échouent : les pages peuvent s'ouvrir lentement ou pas du tout. ¦ Muchas consultas de sitios fallan, así que las páginas pueden cargar despacio o no cargar.
+Map of your network ¦ Plan de votre réseau ¦ Plano de su red
+Mark the chosen alerts as seen ¦ Marquer les alertes choisies comme vues ¦ Marcar las alertas elegidas como vistas
+More than one device is handing out network addresses. Normally only your router does that. ¦ Plus d'un appareil distribue des adresses réseau. Normalement, seul votre routeur le fait. ¦ Más de un dispositivo está repartiendo direcciones de red. Normalmente solo lo hace su router.
+Move closer to the router or remove walls in between. ¦ Rapprochez-vous du routeur ou retirez les obstacles entre vous. ¦ Acérquese al router o quite los obstáculos que haya entre ambos.
+Move closer to the router, or try a cable. ¦ Rapprochez-vous du routeur, ou essayez un câble. ¦ Acérquese al router o pruebe con un cable.
+Move the device closer to the router. ¦ Rapprochez l'appareil du routeur. ¦ Acerque el dispositivo al router.
+Needs attention (%d) ¦ À surveiller (%d) ¦ Requiere atención (%d)
+No devices yet ¦ Aucun appareil pour l'instant ¦ Aún no hay dispositivos
+North: something is wrong ¦ Nord : quelque chose ne va pas ¦ Norte: algo va mal
+Not checked (%d) ¦ Pas encore vérifiés (%d) ¦ Sin comprobar (%d)
+Not watching yet ¦ Pas encore de surveillance ¦ Aún no se vigila
+Nothing urgent. ¦ Rien d'urgent. ¦ Nada urgente.
+Nothing urgent. %d notices: %s. ¦ Rien d'urgent. %d avis : %s. ¦ Nada urgente. %d avisos: %s.
+Notices (%d) ¦ Avis (%d) ¦ Avisos (%d)
+OK? ¦ OK ? ¦ ¿OK?
+One device tried many doors on other devices in a short time. That is how a scanner works. ¦ Un appareil a essayé beaucoup de « portes » sur d'autres appareils en peu de temps. C'est ainsi qu'agit un scanner. ¦ Un dispositivo probó muchas «puertas» de otros dispositivos en poco tiempo. Así actúa un escáner.
+Open the details to see what was seen. ¦ Ouvrez les détails pour voir ce qui a été observé. ¦ Abra los detalles para ver lo que se observó.
+Open the device and check it is one you know. ¦ Ouvrez l'appareil et vérifiez que vous le connaissez. ¦ Abra el dispositivo y compruebe que lo conoce.
+Open the device and check what it is. ¦ Ouvrez l'appareil et vérifiez ce que c'est. ¦ Abra el dispositivo y compruebe qué es.
+Open the device and look at its maker and name. ¦ Ouvrez l'appareil et regardez son fabricant et son nom. ¦ Abra el dispositivo y mire su fabricante y su nombre.
+Open the device to see which service it used. ¦ Ouvrez l'appareil pour voir quel service il a utilisé. ¦ Abra el dispositivo para ver qué servicio usó.
+Open the website for details. ¦ Ouvrez le site pour plus de détails. ¦ Abra el sitio para ver los detalles.
+Open the website it contacts and see if you know it. ¦ Ouvrez le site qu'il contacte et voyez si vous le connaissez. ¦ Abra el sitio con el que contacta y vea si lo conoce.
+Open the website to see who runs it. ¦ Ouvrez le site pour voir qui l'exploite. ¦ Abra el sitio para ver quién lo gestiona.
+Pause big downloads and video calls, then check again. ¦ Mettez en pause les gros téléchargements et les appels vidéo, puis vérifiez de nouveau. ¦ Pause las descargas grandes y las videollamadas y vuelva a comprobar.
+Question mark: not confirmed ¦ Point d'interrogation : non confirmé ¦ Signo de interrogación: sin confirmar
+Red frame: an open alert ¦ Cadre rouge : une alerte ouverte ¦ Marco rojo: una alerta abierta
+Reinstall the capture driver from the Components Center. ¦ Réinstallez le pilote de capture depuis le Centre des composants. ¦ Reinstale el controlador de captura desde el Centro de componentes.
+Report copied ¦ Rapport copié ¦ Informe copiado
+Restart the device and the router. ¦ Redémarrez l'appareil et le routeur. ¦ Reinicie el dispositivo y el router.
+Restart the device that has the most resets. ¦ Redémarrez l'appareil qui a le plus de coupures. ¦ Reinicie el dispositivo con más cortes.
+Restart the device you added last. ¦ Redémarrez le dernier appareil que vous avez ajouté. ¦ Reinicie el último dispositivo que añadió.
+Restart the device you added most recently. ¦ Redémarrez l'appareil ajouté le plus récemment. ¦ Reinicie el dispositivo que añadió más recientemente.
+Restart the router if it affects everything. ¦ Redémarrez le routeur si tout est touché. ¦ Reinicie el router si afecta a todo.
+Restart the switch or router. ¦ Redémarrez le commutateur ou le routeur. ¦ Reinicie el conmutador o el router.
+Restart your router and modem, then call your provider if it stays down. ¦ Redémarrez votre routeur et votre modem, puis appelez votre fournisseur si cela persiste. ¦ Reinicie su router y su módem y llame a su proveedor si sigue sin funcionar.
+Restart your router, or try another DNS server in its settings. ¦ Redémarrez votre routeur, ou essayez un autre serveur DNS dans ses réglages. ¦ Reinicie su router o pruebe otro servidor DNS en sus ajustes.
+Restart your router. ¦ Redémarrez votre routeur. ¦ Reinicie su router.
+Restart your router. Check the cable or Wi-Fi to it. ¦ Redémarrez votre routeur. Vérifiez le câble ou le Wi-Fi qui y mène. ¦ Reinicie su router. Revise el cable o el Wi-Fi que llega a él.
+Rev ¦ Rév ¦ Rev
+STATUS ¦ ÉTAT ¦ ESTADO
+SYSTEM DIAGNOSTICS ¦ DIAGNOSTIC DU SYSTÈME ¦ DIAGNÓSTICO DEL SISTEMA
+Scale: not to scale ¦ Échelle : non respectée ¦ Escala: sin escala
+See alerts ¦ Voir les alertes ¦ Ver las alertas
+See the website ¦ Voir le site ¦ Ver el sitio
+Set your router to give out addresses automatically. ¦ Réglez votre routeur pour qu'il distribue les adresses automatiquement. ¦ Configure su router para que reparta las direcciones automáticamente.
+Show all %d checks ¦ Afficher les %d contrôles ¦ Mostrar las %d comprobaciones
+Show details ¦ Afficher les détails ¦ Mostrar los detalles
+Sign ¦ Visa ¦ Firma
+Something looked different from this network's normal behaviour. That does not mean you have been hacked. ¦ Quelque chose a semblé différent du comportement habituel de ce réseau. Cela ne veut pas dire que vous avez été piraté. ¦ Algo se vio distinto del comportamiento normal de esta red. Eso no significa que le hayan hackeado.
+South: no reading yet ¦ Sud : pas encore de mesure ¦ Sur: aún sin lectura
+Start watching and unusual things on your network will show up here. ¦ Lancez la surveillance : les événements inhabituels de votre réseau apparaîtront ici. ¦ Inicie la vigilancia y lo inusual de su red aparecerá aquí.
+Start watching and your devices appear around your router. ¦ Lancez la surveillance et vos appareils apparaîtront autour de votre routeur. ¦ Inicie la vigilancia y sus dispositivos aparecerán alrededor de su router.
+Start watching, then press Run checks now. ¦ Lancez la surveillance, puis appuyez sur « Lancer les contrôles ». ¦ Inicie la vigilancia y pulse «Comprobar ahora».
+Stop using that app or website on this network. ¦ Cessez d'utiliser cette application ou ce site sur ce réseau. ¦ Deje de usar esa aplicación o sitio en esta red.
+Switch it to a secure option if it has one, such as https or SFTP. ¦ Passez à une option sécurisée si elle existe, comme https ou SFTP. ¦ Cambie a una opción segura si la hay, como https o SFTP.
+Try another DNS server in your router settings. ¦ Essayez un autre serveur DNS dans les réglages de votre routeur. ¦ Pruebe otro servidor DNS en los ajustes de su router.
+Try another port or cable on the switch. ¦ Essayez un autre port ou un autre câble sur le commutateur. ¦ Pruebe otro puerto u otro cable en el conmutador.
+Turn off IPv6 routing on it, or disconnect it. ¦ Désactivez le routage IPv6 sur cet appareil, ou déconnectez-le. ¦ Desactive el enrutamiento IPv6 en él o desconéctelo.
+Turn the VPN off and on, or check its app. ¦ Désactivez puis réactivez le VPN, ou vérifiez son application. ¦ Apague y vuelva a encender la VPN, o revise su aplicación.
+Turn the device off if you do not trust it, and scan it. ¦ Éteignez l'appareil si vous ne lui faites pas confiance, et analysez-le. ¦ Apague el dispositivo si no confía en él y analícelo.
+Two devices are using the same address, which makes both of them unreliable. ¦ Deux appareils utilisent la même adresse, ce qui les rend tous deux peu fiables. ¦ Dos dispositivos usan la misma dirección, lo que hace que ambos sean poco fiables.
+Two different devices claimed the same address on your network within a minute. Someone may be pretending to be another device. ¦ Deux appareils différents ont revendiqué la même adresse sur votre réseau en une minute. Quelqu'un fait peut-être semblant d'être un autre appareil. ¦ Dos dispositivos distintos reclamaron la misma dirección en su red en un minuto. Alguien podría estar haciéndose pasar por otro dispositivo.
+Unplug extra network cables between switches. ¦ Débranchez les câbles réseau en trop entre les commutateurs. ¦ Desenchufe los cables de red sobrantes entre conmutadores.
+Unplug it and see if the alert goes away. ¦ Débranchez-le et voyez si l'alerte disparaît. ¦ Desenchúfelo y vea si la alerta desaparece.
+Up/Down: choose   Enter: open   Space: mark ¦ Haut/Bas : choisir   Entrée : ouvrir   Espace : marquer ¦ Arriba/Abajo: elegir   Intro: abrir   Espacio: marcar
+WHAT HAPPENED ¦ CE QUI S'EST PASSÉ ¦ QUÉ PASÓ
+WHAT WE FOUND ¦ CE QUE NOUS AVONS TROUVÉ ¦ LO QUE ENCONTRAMOS
+WHEN ¦ QUAND ¦ CUÁNDO
+WHERE ¦ OÙ ¦ DÓNDE
+Website lookups are slow, which makes everything feel slow. ¦ Les recherches de sites sont lentes, ce qui ralentit tout. ¦ Las consultas de sitios son lentas, lo que hace que todo parezca lento.
+West: worth a look ¦ Ouest : à regarder ¦ Oeste: conviene revisar
+What do the marks mean? Click the question mark. ¦ Que signifient les repères ? Cliquez sur le point d'interrogation. ¦ ¿Qué significan las marcas? Haga clic en el signo de interrogación.
+What it means ¦ Ce que cela signifie ¦ Qué significa
+What to do ¦ Que faire ¦ Qué hacer
+Where / when ¦ Où / quand ¦ Dónde / cuándo
+Who talks to whom ¦ Qui parle à qui ¦ Quién habla con quién
+Your router's hardware address changed while you were watching. Either the router restarted, or something is posing as it. ¦ L'adresse matérielle de votre routeur a changé pendant la surveillance. Soit le routeur a redémarré, soit quelque chose se fait passer pour lui. ¦ La dirección física de su router cambió mientras vigilaba. O el router se reinició, o algo se hace pasar por él.
+hop ¦ saut ¦ salto
+new devices joined ¦ de nouveaux appareils se sont connectés ¦ se han conectado dispositivos nuevos
+offline ¦ hors ligne ¦ sin conexión
+router ¦ routeur ¦ router
+seen %d times ¦ vu %d fois ¦ visto %d veces
+worth a look when you have a minute ¦ à regarder quand vous aurez un instant ¦ conviene revisar cuando tenga un momento
+Show technical chatter ¦ Afficher les messages techniques ¦ Mostrar mensajes técnicos
+Routine background messages between devices (name lookups on the local network, clock checks). Off keeps the list to what matters. ¦ Messages de routine entre appareils (recherches de noms sur le réseau local, vérifications d'horloge). Désactivé, la liste ne garde que l'essentiel. ¦ Mensajes de rutina entre dispositivos (búsquedas de nombres en la red local, comprobaciones de reloj). Desactivado, la lista muestra solo lo importante.
+“Calm” groups busy moments; “Full speed” shows every line. ¦ « Calme » regroupe les moments chargés ; « Pleine vitesse » affiche chaque ligne. ¦ «Tranquilo» agrupa los momentos de mucha actividad; «Máxima velocidad» muestra cada línea.
+%d lookups from %s ¦ %d recherches de %s ¦ %d búsquedas de %s
+%d background messages from %s ¦ %d messages de fond de %s ¦ %d mensajes de fondo de %s
+Nothing yet ¦ Rien pour l'instant ¦ Todavía nada
+Everything is hidden by “Show only” or by the technical-chatter switch. Clear them to see it. ¦ Tout est masqué par « Afficher seulement » ou par l'option des messages techniques. Effacez-les pour tout voir. ¦ Todo está oculto por «Mostrar solo» o por la opción de mensajes técnicos. Bórrelos para verlo.
+This feed is for live watching ¦ Ce flux sert à la surveillance en direct ¦ Este flujo es para la vigilancia en directo
+It shows what happens while MiniWireshark is watching live. For this capture, see the Timeline, Devices and Connections tabs. ¦ Il montre ce qui se passe pendant que MiniWireshark surveille en direct. Pour cette capture, voyez les onglets Chronologie, Appareils et Connexions. ¦ Muestra lo que ocurre mientras MiniWireshark vigila en directo. Para esta captura, vea las pestañas Cronología, Dispositivos y Conexiones.
+Start watching and what your devices do will appear here as it happens. ¦ Lancez la surveillance et ce que font vos appareils apparaîtra ici en direct. ¦ Inicie la vigilancia y lo que hagan sus dispositivos aparecerá aquí en directo.
+This feed fills in as soon as devices do something. ¦ Ce flux se remplit dès que des appareils font quelque chose. ¦ Este flujo se llena en cuanto los dispositivos hacen algo.
+Devices joining and leaving, name changes, first visits to websites, alerts, in order. Double-click a row to jump to it. ¦ Appareils qui arrivent et partent, changements de nom, premières visites de sites, alertes, dans l'ordre. Double-cliquez sur une ligne pour l'ouvrir. ¦ Dispositivos que entran y salen, cambios de nombre, primeras visitas a sitios, alertas, en orden. Haga doble clic en una fila para abrirla.
+Nothing matches these filters ¦ Aucun résultat avec ces filtres ¦ Nada coincide con estos filtros
+Try a wider time range, or clear the search. ¦ Essayez une période plus large ou effacez la recherche. ¦ Pruebe un rango de tiempo más amplio o borre la búsqueda.
+Start watching and every join, leave and alert is listed here, in order. ¦ Lancez la surveillance : chaque arrivée, départ et alerte sera listé ici, dans l'ordre. ¦ Inicie la vigilancia y cada entrada, salida y alerta se listará aquí, en orden.
+Events appear here as devices join, leave or change. ¦ Les événements apparaissent ici quand des appareils arrivent, partent ou changent. ¦ Los eventos aparecen aquí cuando los dispositivos entran, salen o cambian.
+Events over time ¦ Événements dans le temps ¦ Eventos a lo largo del tiempo
+Events per %s (peak %d) ¦ Événements par %s (pic : %d) ¦ Eventos por %s (máximo: %d)
+busiest moment ¦ moment le plus chargé ¦ momento de más actividad
+What MiniWireshark noticed, in plain words. Unusual is not the same as dangerous. ¦ Ce que MiniWireshark a remarqué, en mots simples. Inhabituel ne veut pas dire dangereux. ¦ Lo que MiniWireshark ha notado, en palabras sencillas. Inusual no es lo mismo que peligroso.
+Check your router's open ports (UPnP)… ¦ Vérifier les ports ouverts de votre routeur (UPnP)… ¦ Comprobar los puertos abiertos de su router (UPnP)…
+What MiniWireshark sent… ¦ Ce que MiniWireshark a envoyé… ¦ Lo que MiniWireshark ha enviado…
+Privacy summary… ¦ Résumé de confidentialité… ¦ Resumen de privacidad…
+Nothing to show ¦ Rien à afficher ¦ Nada que mostrar
+Nothing to show yet ¦ Rien à afficher pour l'instant ¦ Nada que mostrar todavía
+The checks appear here once MiniWireshark has watched for a moment. ¦ Les vérifications apparaissent ici après un moment de surveillance. ¦ Las comprobaciones aparecen aquí cuando MiniWireshark haya vigilado un momento.
+Good to know ¦ Bon à savoir ¦ Bueno saber
+Attention ¦ Attention ¦ Atención
+to look at ¦ à regarder ¦ por revisar
+A field guide to this network ¦ Guide de terrain de ce réseau ¦ Guía de campo de esta red
+Layers of protection ¦ Couches de protection ¦ Capas de protección
+Where MiniWireshark's information comes from. What this computer sees itself is “Seen by this computer”; what a connected helper tells it is “Told by a helper”, shown beside it and never added to it. ¦ D'où viennent les informations de MiniWireshark. Ce que cet ordinateur voit lui-même est « Vu par cet ordinateur » ; ce que lui dit un assistant connecté est « Indiqué par un assistant », affiché à côté et jamais mélangé. ¦ De dónde vienen los datos de MiniWireshark. Lo que este equipo ve por sí mismo es «Visto por este equipo»; lo que le dice un ayudante conectado es «Indicado por un ayudante», mostrado al lado y nunca mezclado.
+Seen by this computer ¦ Vu par cet ordinateur ¦ Visto por este equipo
+Told by a helper ¦ Indiqué par un assistant ¦ Indicado por un ayudante
+What it tells us ¦ Ce qu'elle nous apprend ¦ Qué nos dice
+Add ¦ Ajouter ¦ Añadir
+Shows the lookups of every device on your network, not only this computer's. Read-only. ¦ Montre les recherches de chaque appareil du réseau, pas seulement celles de cet ordinateur. Lecture seule. ¦ Muestra las búsquedas de cada dispositivo de la red, no solo las de este equipo. Solo lectura.
+some need admin ¦ certains demandent les droits admin ¦ algunos requieren permisos de administrador
+and the optional psutil component ¦ et le composant facultatif psutil ¦ y el componente opcional psutil
+My Wi-Fi feels slow ¦ Mon Wi-Fi est lent ¦ Mi Wi-Fi va lento
+Find out which device is using the connection. ¦ Trouvez quel appareil utilise la connexion. ¦ Descubra qué dispositivo usa la conexión.
+Is that device mine? ¦ Cet appareil est-il à moi ? ¦ ¿Ese dispositivo es mío?
+Names, makers and when each device joined. ¦ Noms, fabricants et heure d'arrivée de chaque appareil. ¦ Nombres, fabricantes y cuándo se unió cada dispositivo.
+Is someone on my network? ¦ Quelqu'un est-il sur mon réseau ? ¦ ¿Hay alguien en mi red?
+New devices are announced as they join. ¦ Les nouveaux appareils sont signalés à leur arrivée. ¦ Los dispositivos nuevos se avisan al unirse.
+Slow Wi-Fi is usually one device using most of the connection. The Devices list shows who is using the most right now: a phone or TV updating, a computer backing up, a video call. Open that device for details. ¦ Un Wi-Fi lent vient souvent d'un seul appareil qui utilise presque toute la connexion. La liste des appareils montre qui en utilise le plus : un téléphone ou une télé qui se met à jour, une sauvegarde, un appel vidéo. Ouvrez cet appareil pour les détails. ¦ Un Wi-Fi lento suele deberse a un solo dispositivo que usa casi toda la conexión. La lista de dispositivos muestra quién usa más: un teléfono o TV actualizándose, una copia de seguridad, una videollamada. Abra ese dispositivo para ver los detalles.
+Every device on your network is listed with its name and its maker. A name you do not recognise is worth a look: open it to see its maker and when it joined, then give it a name you will remember. Unusual is not the same as dangerous. ¦ Chaque appareil du réseau est listé avec son nom et son fabricant. Un nom inconnu mérite un coup d'œil : ouvrez-le pour voir son fabricant et son heure d'arrivée, puis donnez-lui un nom facile à retenir. Inhabituel ne veut pas dire dangereux. ¦ Cada dispositivo de la red aparece con su nombre y su fabricante. Un nombre que no reconoce merece un vistazo: ábralo para ver su fabricante y cuándo se unió, y póngale un nombre que recuerde. Inusual no es lo mismo que peligroso.
+A new device is announced in Alerts the first time it joins. If you see one you do not know, open it to see its maker and the time it joined. If it still looks wrong, change your Wi-Fi password in your router's settings. ¦ Un nouvel appareil est signalé dans Alertes dès sa première arrivée. Si vous en voyez un inconnu, ouvrez-le pour voir son fabricant et son heure d'arrivée. Si cela vous semble toujours anormal, changez le mot de passe Wi-Fi dans les réglages du routeur. ¦ Un dispositivo nuevo se avisa en Alertas la primera vez que se une. Si ve uno desconocido, ábralo para ver su fabricante y la hora en que se unió. Si sigue pareciendo raro, cambie la contraseña del Wi-Fi en los ajustes del router.
+Show me the devices ¦ Voir les appareils ¦ Ver los dispositivos
+Show me the alerts ¦ Voir les alertes ¦ Ver las alertas
+Quick answers ¦ Réponses rapides ¦ Respuestas rápidas
+Help topics ¦ Sujets d'aide ¦ Temas de ayuda
+Help article ¦ Article d'aide ¦ Artículo de ayuda
+help page ¦ page d'aide ¦ página de ayuda
+SHEET ¦ FEUILLE ¦ HOJA
+No packet matches this filter ¦ Aucun paquet ne correspond à ce filtre ¦ Ningún paquete coincide con este filtro
+Edit or clear the display filter to see packets again. ¦ Modifiez ou effacez le filtre d'affichage pour revoir les paquets. ¦ Edite o borre el filtro de visualización para volver a ver paquetes.
+Start watching and every packet is listed here, with its fields and bytes. ¦ Lancez la surveillance : chaque paquet sera listé ici avec ses champs et ses octets. ¦ Inicie la vigilancia y cada paquete se listará aquí con sus campos y bytes.
+No packets yet ¦ Aucun paquet pour l'instant ¦ Aún no hay paquetes
+Packets appear here as they arrive. ¦ Les paquets apparaissent ici à leur arrivée. ¦ Los paquetes aparecen aquí a medida que llegan.
+Packet bytes ¦ Octets du paquet ¦ Bytes del paquet
+The packet's bytes appear here. ¦ Les octets du paquet apparaissent ici. ¦ Los bytes del paquet aparecen aquí.
+Latest first ¦ Plus récent d'abord ¦ Más reciente primero
+Date ¦ Date ¦ Fecha
+Entry ¦ Entrée ¦ Entrada
+EVENT LOG ¦ JOURNAL DES ÉVÉNEMENTS ¦ REGISTRO DE EVENTOS
+Description ¦ Description ¦ Descripción
 """
 
 I18N = {"fr": {}, "es": {}}
