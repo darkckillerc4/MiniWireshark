@@ -309,7 +309,7 @@ def warn_untranslated():
 # ---- greyscale similarity: no two styles may share a composition ---------
 GREY = {}                  # (width, view, style, theme) -> 128 x 80 grey bytes
 GW, GH = 128, 80
-SIM_LIMIT = float(os.environ.get("MW_SIM_LIMIT", "0.90"))
+SIM_LIMIT = float(os.environ.get("MW_SIM_LIMIT", "0.85"))
 
 
 def small_grey(win):

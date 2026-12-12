@@ -1054,6 +1054,8 @@ class NavBar(QtWidgets.QFrame):
             w.setParent(None)
             w.deleteLater()
         self.back.setParent(None)          # kept: re-added below
+        if hasattr(self.win, "rail_run"):
+            self.win.rail_run.setParent(None)   # kept for the Swiss rail
         self.fwd.setParent(None)
         old = self.layout()
         if old is not None:

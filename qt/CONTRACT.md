@@ -217,5 +217,5 @@ person made it (explicit 880 x 560 floor); the toolbar collapses instead.
   (`appearance.crt_boot = False` mutes only the boot lines).
 * `qt/check_qt.py` prints a greyscale similarity score per view and size, the
   highest over every pair of different styles (128 x 80 greyscale, max of the
-  luminance and edge-map correlation), and FAILS above `MW_SIM_LIMIT` (0.90).
+  luminance and edge-map correlation), and FAILS above `MW_SIM_LIMIT` (0.85).
   `MW_SIM_ONLY=1` runs only that pass.
