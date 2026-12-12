@@ -1,0 +1,349 @@
+"""The painted board shared by Alerts and Health (helper; registers nothing).
+
+`Board` is a scrolling, keyboard-driven, painted list. What it LOOKS like is a Skin per
+(view, style): different geometry (list, grid, spine, register, launcher), not just paint.
+Skins for Alerts live in mw_qt_tabs_net_alerts_skins.py, for Health in mw_qt_tabs_net_health_skins.py
+(fetched lazily: files load in name order, so never at import time).
+"""
+import sys
+import types
+
+from PySide6 import QtCore, QtGui, QtWidgets
+from PySide6.QtCore import Qt, QRectF, QPointF
+from PySide6.QtGui import QPainterPath, QFontMetricsF
+
+from mw_qt_app import T, load_style_engine
+
+SEV = {"DANGER": "danger", "WARNING": "warning", "INFO": "info", "ok": "ok", "unknown": "unknown"}
+
+
+def eng():
+    return load_style_engine()
+
+
+def look(win=None):
+    e = eng()
+    st = (e.STATE.get("style") if e else "") or "Sleek"
+    dark = bool(e.STATE.get("dark")) if e else False
+    return e, st, dark, (e.palette(st, dark) if e else {})
+
+
+def sevcol(t, k):
+    return {"danger": t["danger"], "warning": t["warn_dot"], "info": t["info"], "ok": t["good"], "unknown": t["muted"]}.get(SEV.get(k, k), t["muted"])
+
+
+class Ink:
+    """Small painting kit bound to one painter + the live style."""
+
+    def __init__(self, p, e, style, dark, t, hot=None):
+        self.p, self.e, self.style, self.dark, self.t = p, e, style, dark, t
+        self.hot = hot if hot is not None else []     # clickable rects painted this frame: (QRectF, key, action)
+
+    def btn(self, x, y, label, key, act, primary=False, h=26, w_max=None):
+        """An in-row action in the style's own form. Returns its width; registers the hit rect."""
+        e, st, t = self.e, self.style, self.t
+        if st in ("Root", "Phosphor"):
+            s = "[ %s ]" % label
+            f = self.f(14, False, "mono"); w = QFontMetricsF(f).horizontalAdvance(s) + 4
+            self.tx(x, y + (h - QFontMetricsF(f).height()) / 2, s, 14, t["accent"] if primary else t["text"], False, "mono")
+        else:
+            f = self.f(13, True); w = QFontMetricsF(f).horizontalAdvance(label) + 24
+            r = QRectF(x, y, w, h)
+            rad = e.METRICS[st]["radius"] if st not in ("Signal", "Atlas", "Swiss", "Blueprint") else 0
+            if st == "Swiss":
+                self.rect(r, t["text"] if primary else None, t["text"], 1)
+                col = t["bg"] if primary else t["text"]
+            elif primary:
+                self.rect(r, t["accent"], None, 1, rad); col = t["on_accent"]
+            else:
+                self.rect(r, None, t["edge"], 1.5, rad); col = t["text"]
+            self.tx(x + 12, y + (h - QFontMetricsF(f).height()) / 2, label, 13, col, True)
+        self.hot.append((QRectF(x, y, w, h), key, act))
+        return w
+
+    def f(self, px, bold=False, role=None, num=False):
+        return (self.e.num_font(self.style, px, bold, role=role) if num else self.e.font(self.style, px, bold, role=role))
+
+    def tx(self, x, y, s, px=14, col=None, bold=False, role=None, w=None, align="l", num=False):
+        """Text with its top at y, elided on the right to w. Returns the width drawn."""
+        if not s:
+            return 0
+        f = self.f(px, bold, role, num)
+        if w is not None:
+            s = self.e.fit(s, f, w)
+        if align == "r":
+            pass
+        return self.e.text(self.p, x, y, s, f, col or self.t["text"], align, raw=True)
+
+    def para(self, x, y, s, px, col, w, n=2, bold=False, role=None, lh=None):
+        """Wrapped text (at most n lines). Returns the height used."""
+        f = self.f(px, bold, role)
+        lh = lh or QFontMetricsF(f).height() + 2
+        for i, ln in enumerate(self.e.wrap(s, f, w, n)):
+            self.e.text(self.p, x, y + i * lh, ln, f, col, raw=True)
+        return lh * len(self.e.wrap(s, f, w, n))
+
+    def tw(self, s, px, bold=False, role=None, num=False):
+        return QFontMetricsF(self.f(px, bold, role, num)).horizontalAdvance(s)
+
+    def lh(self, px, role=None):
+        return QFontMetricsF(self.f(px, False, role)).height()
+
+    def sev(self, x, cy, k, word=False, size=16):
+        return self.e.paint_sev(self.p, QRectF(x, cy - size / 2, 220, size), k, self.style, self.t, word=word, dark=self.dark)
+
+    def chev(self, x, cy, open_, col=None, s=5):
+        pa = QPainterPath()
+        if open_:
+            pa.moveTo(x - s, cy - s / 2); pa.lineTo(x + s, cy - s / 2); pa.lineTo(x, cy + s)
+        else:
+            pa.moveTo(x - s / 2, cy - s); pa.lineTo(x - s / 2, cy + s); pa.lineTo(x + s, cy)
+        pa.closeSubpath()
+        self.p.save(); self.p.setRenderHint(QtGui.QPainter.Antialiasing)
+        self.p.setPen(Qt.NoPen); self.p.setBrush(self.e.C(col or self.t["muted"])); self.p.drawPath(pa); self.p.restore()
+
+    def rect(self, r, fill=None, line=None, w=1, radius=0, a=None):
+        self.e.box(self.p, r, fill, line, w, radius, a)
+
+    def hl(self, x0, x1, y, col, w=1, a=None, dash=None):
+        self.e.hline(self.p, x0, x1, y, col, w, a, dash)
+
+    def vl(self, x, y0, y1, col, w=1, a=None, dash=None):
+        self.e.vline(self.p, x, y0, y1, col, w, a, dash)
+
+    def dot(self, x, y, r, col, ring=None, a=None):
+        self.e.dot(self.p, x, y, r, col, ring, a)
+
+
+class Skin:
+    """Geometry + painters for one (view, style). Subclass and override."""
+    m = 16               # side margin
+    gap = 8
+    head_h = 34
+    row = 48
+    top = 0              # space above the first entry for the decor
+    bottom = 24
+    minw = 0             # grid: min cell width (0 = one column)
+    left = 0             # extra left inset for the list (Swiss numeral column, Atlas margin)
+
+    def cols(self, W):
+        return 1 if not self.minw else max(1, int((W - 2 * self.m + self.gap) // (self.minw + self.gap)))
+
+    def rh(self, e, cw, board):
+        return self.row
+
+    def decor(self, ink, board, W, H):           # painted in content coordinates, under the entries
+        pass
+
+    def head_paint(self, ink, r, e, st):
+        pass
+
+    def row_paint(self, ink, r, e, st):
+        pass
+
+
+class Board(QtWidgets.QAbstractScrollArea):
+    changed = QtCore.Signal()                 # the selection moved
+    opened = QtCore.Signal(str)               # Enter / double-click on a row
+    toggled = QtCore.Signal(str)              # a group row was opened or closed
+    acted = QtCore.Signal(str, str)           # an in-row button: (key, action)
+
+    def __init__(self, win, view, name):
+        super().__init__()
+        self.win, self.view = win, view
+        self.entries, self.cells, self.total = [], [], 0
+        self.sel, self.cur, self.hover = set(), None, None
+        self.hot = []
+        self.ctx = {}
+        self.skins = {}
+        self.setFrameShape(QtWidgets.QFrame.NoFrame)
+        self.setFocusPolicy(Qt.StrongFocus)
+        self.setAccessibleName(name)
+        self.setMouseTracking(True)
+        self.viewport().setMouseTracking(True)
+        self.horizontalScrollBar().setRange(0, 0)
+        self.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.verticalScrollBar().setSingleStep(24)
+
+    # --- skins -----------------------------------------------------------
+    def skin(self):
+        _e, style, _d, _t = look()
+        mod = sys.modules.get("mw_qt_tabs_net_%s_skins" % self.view)
+        if mod is None:
+            return Skin()
+        sk = self.skins.get(style)
+        if sk is None:
+            sk = self.skins[style] = mod.SKINS.get(style, mod.SKINS["Sleek"])()
+        return sk
+
+    # --- data ------------------------------------------------------------
+    def set_entries(self, entries, ctx=None):
+        self.entries = entries
+        self.ctx = ctx or {}
+        keys = {e["key"] for e in entries if e["kind"] == "row"}
+        self.sel &= keys
+        if self.cur not in keys:
+            self.cur = None
+        self.relayout()
+
+    def rows(self):
+        return [c for c in self.cells if c[1]["kind"] in ("row", "group")]
+
+    def relayout(self):
+        sk = self.skin()
+        W = max(self.viewport().width(), 100)
+        cols = sk.cols(W)
+        inner = W - 2 * sk.m - sk.left
+        cw = (inner - sk.gap * (cols - 1)) / cols
+        y, cells, line, x0 = sk.top + sk.m / 2, [], [], sk.m + sk.left
+        self.cols = cols
+
+        def flush():
+            nonlocal y, line
+            if line:
+                hh = max(h for _r, _e, h in line)
+                for i, (_r, e, _h) in enumerate(line):
+                    cells.append((QRectF(x0 + i * (cw + sk.gap), y, cw, hh), e))
+                y += hh + sk.gap
+                line = []
+        for e in self.entries:
+            if e["kind"] == "head":
+                flush()
+                cells.append((QRectF(x0, y, inner, sk.head_h), e)); y += sk.head_h + sk.gap / 2
+            else:
+                h = sk.rh(e, cw, self)
+                line.append((None, e, h))
+                if len(line) >= cols:
+                    flush()
+        flush()
+        self.total = int(y + sk.bottom)
+        self.cells = cells
+        sb = self.verticalScrollBar()
+        sb.setRange(0, max(0, self.total - self.viewport().height())); sb.setPageStep(self.viewport().height())
+        self.viewport().update()
+
+    def resizeEvent(self, ev):
+        super().resizeEvent(ev)
+        self.relayout()
+
+    # --- painting --------------------------------------------------------
+    def paintEvent(self, _ev):
+        e, style, dark, t = look()
+        p = QtGui.QPainter(self.viewport())
+        if e is None:
+            p.end(); return
+        try:
+            p.setRenderHint(QtGui.QPainter.Antialiasing)
+            p.fillRect(self.viewport().rect(), e.C(t["bg"]))
+            sk = self.skin(); self.hot = []; ink = Ink(p, e, style, dark, t, self.hot)
+            off = self.verticalScrollBar().value()
+            p.translate(0, -off)
+            W = self.viewport().width()
+            sk.decor(ink, self, W, max(self.total, self.viewport().height()))
+            vis = QRectF(0, off - 120, W, self.viewport().height() + 240)
+            focus = self.hasFocus()
+            for r, en in self.cells:
+                if not r.intersects(vis):
+                    continue
+                if en["kind"] == "head":
+                    sk.head_paint(ink, r, en, None)
+                else:
+                    st = types.SimpleNamespace(sel=en["key"] in self.sel, cur=(en["key"] == self.cur), focus=focus,
+                                               hover=(en["key"] == self.hover), W=W, board=self, i=en.get("i", 0), ctx=self.ctx)
+                    sk.row_paint(ink, r, en, st)
+                    if st.cur and focus:      # the keyboard ring: 2 px, from the shell's focus token
+                        ring = self.win.tok("focus")
+                        p.setBrush(Qt.NoBrush); p.setPen(e.pen(ring, 2))
+                        p.drawRect(r.adjusted(1, 1, -1, -1))
+        finally:
+            p.end()
+
+    # --- input -----------------------------------------------------------
+    def _at(self, pos):
+        y = pos.y() + self.verticalScrollBar().value()
+        for r, en in self.cells:
+            if en["kind"] != "head" and r.contains(pos.x(), y):
+                return en
+        return None
+
+    def _select(self, en, add=False):
+        k = en["key"]
+        if add:
+            self.sel ^= {k}
+        else:
+            self.sel = {k}
+        self.cur = k
+        self.changed.emit(); self._reveal(); self.viewport().update()
+
+    def _reveal(self):
+        for r, en in self.cells:
+            if en.get("key") == self.cur:
+                sb = self.verticalScrollBar(); h = self.viewport().height()
+                if r.top() < sb.value():
+                    sb.setValue(int(r.top() - 8))
+                elif r.bottom() > sb.value() + h:
+                    sb.setValue(int(r.bottom() - h + 8))
+
+    def mousePressEvent(self, ev):
+        self.setFocus()
+        cy = ev.position().y() + self.verticalScrollBar().value()
+        for r, key, act in self.hot:
+            if r.contains(ev.position().x(), cy):
+                self.cur = key; self.sel = {key}; self.changed.emit(); self.acted.emit(key, act); return
+        en = self._at(ev.position())
+        if en:
+            self._select(en, bool(ev.modifiers() & Qt.ControlModifier))
+            if en["kind"] == "group":
+                self.toggled.emit(en["key"])
+
+    def mouseDoubleClickEvent(self, ev):
+        en = self._at(ev.position())
+        if en and en["kind"] == "row":
+            self.opened.emit(en["key"])
+
+    def mouseMoveEvent(self, ev):
+        en = self._at(ev.position())
+        k = en["key"] if en else None
+        if k != self.hover:
+            self.hover = k; self.viewport().update()
+        self.setToolTip(en.get("tip", "") if en else "")
+
+    def leaveEvent(self, _ev):
+        self.hover = None; self.viewport().update()
+
+    def keyPressEvent(self, ev):
+        rows = self.rows(); keys = [c[1]["key"] for c in rows]
+        k = ev.key()
+        if not keys or k not in (Qt.Key_Up, Qt.Key_Down, Qt.Key_Left, Qt.Key_Right, Qt.Key_Home, Qt.Key_End,
+                                 Qt.Key_Return, Qt.Key_Enter, Qt.Key_Space, Qt.Key_PageUp, Qt.Key_PageDown):
+            super().keyPressEvent(ev); return
+        i = keys.index(self.cur) if self.cur in keys else -1
+        if k in (Qt.Key_Return, Qt.Key_Enter, Qt.Key_Space) and i >= 0:
+            en = rows[i][1]
+            if en["kind"] == "group":
+                self.toggled.emit(en["key"])
+            elif k != Qt.Key_Space:
+                self.opened.emit(en["key"])
+            return
+        step = {Qt.Key_Down: 1, Qt.Key_Right: 1 if self.cols > 1 else 0, Qt.Key_Up: -1, Qt.Key_Left: -1 if self.cols > 1 else 0,
+                Qt.Key_PageDown: 6, Qt.Key_PageUp: -6}.get(k)
+        if k in (Qt.Key_Down, Qt.Key_Up) and self.cols > 1:
+            step = self.cols * (1 if k == Qt.Key_Down else -1)
+        if k == Qt.Key_Home:
+            j = 0
+        elif k == Qt.Key_End:
+            j = len(keys) - 1
+        elif step:
+            j = max(0, min(len(keys) - 1, (i if i >= 0 else (0 if step > 0 else 0)) + step if i >= 0 else 0))
+        else:
+            return
+        self._select(rows[j][1])
+
+    def focusInEvent(self, ev):
+        super().focusInEvent(ev)
+        if self.cur is None and self.rows():
+            self._select(self.rows()[0][1])
+        self.viewport().update()
+
+    def focusOutEvent(self, ev):
+        super().focusOutEvent(ev); self.viewport().update()
