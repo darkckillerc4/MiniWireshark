@@ -28,6 +28,7 @@ import contextlib
 import functools
 import importlib.util
 import os
+import re
 import sys
 import threading
 import time
@@ -750,7 +751,35 @@ class CrtLayer(QtWidgets.QWidget):
         self.setAttribute(Qt.WA_TransparentForMouseEvents)
         self.setFocusPolicy(Qt.NoFocus)
         self._cache = None
+        self._boot, self._shown, self._was_on = [], 0, False
+        self._timer = QtCore.QTimer(self)
+        self._timer.timeout.connect(self._step)
+        self._fade = QtCore.QTimer(self)
+        self._fade.setSingleShot(True)
+        self._fade.timeout.connect(self._end_boot)
         self.hide()
+
+    def boot(self, lines, stagger_ms, hold_ms):
+        """Boot lines, one after another (`[ OK ] capture engine`), then
+        gone. Not under reduced motion; not when the layer is off."""
+        if not self.wanted() or self.win.config.get(
+                "appearance.crt_boot", True) is False:
+            return
+        self._boot, self._shown, self._hold = list(lines), 0, hold_ms
+        self._timer.start(max(10, int(stagger_ms)))
+        self._fade.stop()
+        self.update()
+
+    def _step(self):
+        self._shown += 1
+        if self._shown >= len(self._boot):
+            self._timer.stop()
+            self._fade.start(self._hold)
+        self.update()
+
+    def _end_boot(self):
+        self._boot, self._shown = [], 0
+        self.update()
 
     def wanted(self):
         w = self.win
@@ -765,6 +794,45 @@ class CrtLayer(QtWidgets.QWidget):
             self.raise_()
             self._cache = None
             self.update()
+            if not self._was_on:
+                self.boot(["[ OK ] " + T(x) for x in (
+                    "capture engine", "device table", "alert rules",
+                    "display")], 40, 700)
+        elif self._boot:
+            self._end_boot()
+        self._was_on = on
+        self._glow(on)
+
+    def _glow(self, on):
+        """The glow pass: a soft phosphor halo round the headings."""
+        w = self.win
+        for lab in (w.page_name, w.hdr_title):
+            if on:
+                ef = QtWidgets.QGraphicsDropShadowEffect(lab)
+                ef.setBlurRadius(6)
+                ef.setOffset(0, 0)
+                c = QtGui.QColor(w.shell_k["accent"])
+                c.setAlphaF(.55)
+                ef.setColor(c)
+                lab.setGraphicsEffect(ef)
+            elif lab.graphicsEffect() is not None:
+                lab.setGraphicsEffect(None)
+
+    def _fringe(self, p):
+        """0.4 px RGB offset on the headings: the text drawn twice, a red
+        and a blue copy at alpha .15."""
+        w = self.win
+        for lab in (w.page_name, w.hdr_title):
+            if not lab.isVisible():
+                continue
+            pos = lab.mapTo(self.parentWidget(), QtCore.QPoint(0, 0))
+            p.setFont(lab.font())
+            for dx, col in ((-0.4, QtGui.QColor(255, 40, 40, 38)),
+                            (0.4, QtGui.QColor(60, 90, 255, 38))):
+                p.setPen(col)
+                p.drawText(QtCore.QRectF(pos.x() + dx, pos.y(),
+                                         lab.width(), lab.height()),
+                           int(Qt.AlignLeft | Qt.AlignVCenter), lab.text())
 
     def paintEvent(self, _ev):
         if not self.wanted():
@@ -786,6 +854,20 @@ class CrtLayer(QtWidgets.QWidget):
             self._cache = pm
         p = QtGui.QPainter(self)
         p.drawPixmap(0, 0, self._cache)
+        p.setRenderHint(QtGui.QPainter.TextAntialiasing)
+        self._fringe(p)
+        if self._boot:
+            f = QtGui.QFont("DejaVu Sans Mono", 10)
+            p.setFont(f)
+            lines = self._boot[:self._shown + 1]
+            fm = p.fontMetrics()
+            bw = max(fm.horizontalAdvance(x) for x in self._boot) + 24
+            y0 = self.height() - 28 - 14 * 0 - (len(lines) * 18 + 14)
+            p.fillRect(12, y0, bw, len(lines) * 18 + 10,
+                       QtGui.QColor(0, 0, 0, 215))
+            p.setPen(QtGui.QColor(self.win.shell_k["accent"]))
+            for i, ln in enumerate(lines):
+                p.drawText(24, y0 + 18 + i * 18, ln)
         p.end()
 
 
@@ -1591,6 +1673,10 @@ class Window(QtWidgets.QMainWindow):
         self.tabs = {}
         self.theme = {}
         self._t0 = time.time()
+        self._cursor_on = True
+        self._cursor_timer = QtCore.QTimer(self)
+        self._cursor_timer.timeout.connect(self._blink)
+        self._cursor_timer.start(472)        # 1.06 Hz, Phosphor's cursor
         self._build()
         self.apply_style()
         ctl.events.connect(self._on_events)
@@ -1878,7 +1964,9 @@ class Window(QtWidgets.QMainWindow):
         for i in reversed(range(hl.count())):
             hl.takeAt(i)
         bar = getattr(self, "capture_bar", None)
-        for tok in (merged if one else wide).split():
+        toks = (merged if one else wide).split()
+        self._hdr_tokens = set(toks)
+        for tok in toks:
             if tok == "*":
                 hl.addStretch(1)
             elif tok == "sub":
@@ -2222,6 +2310,15 @@ class Window(QtWidgets.QMainWindow):
                 tab.refresh()
         self.nav.sync()
         self._sync_folio()
+        if prev and prev != name:
+            self.crt.boot(["[ OK ] " + self.tab_label(name).lower()
+                           .split(" ", 1)[-1]], 200, 300)
+
+    def _blink(self):
+        if self.style_name() == "Phosphor" and not reduced_motion() \
+                and self.isVisible():
+            self._cursor_on = not self._cursor_on
+            self._sync_folio()
 
     def _motion_ok(self):
         """Transitions run only in Modern, never for Swiss (hard cuts), never
@@ -2489,8 +2586,10 @@ class Window(QtWidgets.QMainWindow):
         in the tooltips), so nothing is cut."""
         one = self._merged_row()                        # the one row
         wide = self.width() >= 1180 and bool(self.style_name())  # Tk: none
-        self.search_key.setVisible(wide and not one)
-        self.hdr_subtitle.setVisible(self.width() >= 1100 and not one)
+        tk = getattr(self, "_hdr_tokens", {"key", "sub"})
+        self.search_key.setVisible(wide and not one and "key" in tk)
+        self.hdr_subtitle.setVisible(self.width() >= 1100 and not one and
+                                     "sub" in tk)
         self.hdr_title.setVisible(self._chrome_level < 2)
         sk = self.shortcut_text("settings") or "Ctrl+,"
         legacy = not self.style_name()      # Tk's own words there
@@ -2554,9 +2653,16 @@ class Window(QtWidgets.QMainWindow):
         self._place_busy()
         self.crt.sync()
         pm = page_margin(self.width())      # one grid: 24 px, 16 below 1100
+        look = self.style_name()
+        extra = 0
+        if look in ("Sleek", "Fiber", "Atlas"):    # a 1280 px column,
+            extra = max(0, (self.width() - 2 * pm - 1280) // 2)   # centred
         m = self.body_layout.contentsMargins()
-        if m.left() != pm:
-            self.body_layout.setContentsMargins(pm, 8, pm, 8)
+        if (m.left(), m.right()) != (pm + extra, pm + extra):
+            self.body_layout.setContentsMargins(pm + extra, 8, pm + extra, 8)
+        gut = 24 if look == "Swiss" else 8          # Swiss: 24 px gutters
+        if self.body_layout.spacing() != gut:
+            self.body_layout.setSpacing(gut)
         QtCore.QTimer.singleShot(0, self._size_inspector)
         want = mw.MODERN_NAV.get(self.style_name(), ("side", ""))[0]
         if want != "side" and getattr(self, "_placed_w", 0) != self.width():
@@ -2758,6 +2864,12 @@ class Window(QtWidgets.QMainWindow):
         self.state_dot.setProperty("mode", "kill" if mw.LEDGER.killed
                                    else mode)
         self._repolish(self.state_dot)
+        if mode in ("live", "demo") and not hasattr(self, "_cap_mode"):
+            self._cap_t0 = time.time()
+        if mode in ("live", "demo"):
+            self._cap_mode = mode
+        elif hasattr(self, "_cap_mode"):
+            del self._cap_mode
         demo = mode == "demo"
         self.start_btn.setEnabled(mode != "live")
         self.stop_btn.setEnabled(demo or mode == "live")
@@ -2806,6 +2918,30 @@ class Window(QtWidgets.QMainWindow):
         st = self.overall_status()
         level = head[2] if head else st.level
         detail = head[1] if head else st.headline
+        slug = label.lower().replace(" ", "-")
+        up_s = int(time.time() - getattr(self, "_cap_t0", time.time()))
+        live = self.ctl.data_mode in ("live", "demo")
+        detail_h = head[1] if head else self.overall_status().headline
+        self.page_folio.setTextFormat(Qt.PlainText)
+        if look == "Blueprint":       # title block: DWG | SCALE | REV
+            folio = (f"{T('DWG')} {n:02d}/{len(vis)}  |  {T('SCALE')} 1:1"
+                     f"  |  {T('REV')} {getattr(mw, 'SCRIPT_VERSION', '')}")
+        elif look == "Fiber":         # a port line with a live LED
+            led = self.shell_k["good"] if live else self.shell_k["muted"]
+            folio = (f"<span style='color:{led}'>●</span> " + T("port") +
+                     f" {n:03d} · " + (T("link up") if live else
+                                        T("link idle")))
+            self.page_folio.setTextFormat(Qt.RichText)
+        elif look == "Studio":        # the slate: real capture duration
+            folio = (T("Session") + " {:02d}:{:02d}:{:02d}".format(
+                up_s // 3600, up_s // 60 % 60, up_s % 60)) if live else ""
+        if look == "Root":            # prompt, command, comment, cursor
+            title = "./" + slug
+            detail_h = "# " + (detail or detail_h) + " ▮"
+            detail = detail_h
+        if look == "Phosphor":
+            title = title.rstrip("_") + ("_" if getattr(
+                self, "_cursor_on", True) or reduced_motion() else " ")
         self.page_folio.setText(folio)
         self.page_folio.setVisible(bool(folio))
         self.page_name.setText(title)
@@ -3344,8 +3480,8 @@ PAGE_HEAD_QSS = {
                   "letter-spacing:2px; font-family:'Cascadia Mono',"
                   "monospace;", "font-size:14pt; font-weight:600;"
                   "letter-spacing:4px;"),
-    "Studio": ("background:{accent}; color:{accent_fg}; font-size:15pt;"
-               "font-weight:800; padding:2px 9px;",
+    "Studio": ("background:{accent}; color:{accent_fg}; font-size:11pt;"
+               "font-weight:800; padding:3px 9px;",
                "font-size:14pt; font-weight:700; letter-spacing:5px;"),
     "Swiss": ("font-size:30pt; font-weight:800; color:{accent};",
               "font-size:22pt; font-weight:800;"),
@@ -3677,7 +3813,7 @@ def modern_qss(k, look):
                else f"background:{fg}; color:{bg};")
     thick, srad = SCROLL.get(look, (10, 5))
     thumb = {"Phosphor": mix(bg, accent, .55)}.get(look, k["border"])
-    thumb_hover = accent if look != "Phosphor" else accent
+    thumb_hover = k['muted'] if look != "Phosphor" else accent
     head_css = {
         "Sleek": f"color:{k['muted']}; font-size:12px; font-weight:600;"
                  f"border-bottom:1px solid {k['border']};",
@@ -3688,7 +3824,7 @@ def modern_qss(k, look):
                  f"color:{fg}; background:{card};"
                  f"border-bottom:3px double {accent};",
         "Scope": f"font-family:{MONO}; color:{k['muted']}; background:{bg};"
-                 f"border-bottom:1px dotted {accent}; font-size:12px;",
+                 f"border-bottom:1px dotted {k['muted']}; font-size:12px;",
         "Fiber": f"color:{k['muted']}; border-bottom:1px solid "
                  f"{mix(bg, accent, .5)};",
         "Blueprint": f"font-family:{MONO}; font-size:12px; color:{accent};"
@@ -3760,7 +3896,7 @@ def modern_qss(k, look):
         max-height:{CONTROL_H - 4}px; margin:1px; }}
     QToolButton#segment:hover {{ background:{hover}; color:{fg}; }}
     QToolButton#segment:checked {{ background:{mix(card, fg, .12)};
-        color:{fg}; border:0; border-bottom:2px solid {accent};
+        color:{fg}; border:0; border-bottom:2px solid {fg};
         font-weight:600; }}
     /* ---- check boxes and radios: empty when off, accent when on -------- */
     QCheckBox, QRadioButton {{ spacing:8px; padding:2px 6px;
@@ -3803,7 +3939,7 @@ def modern_qss(k, look):
         background:{k['warn']}; }}
     QLabel#stateLead {{ font-weight:600; font-size:12px; }}
     QPushButton#stateButton {{ background:transparent; border:0;
-        color:{k['mark']}; text-decoration:underline; font-size:12px;
+        color:{fg}; text-decoration:underline; font-size:12px;
         font-weight:600; min-height:22px; max-height:22px; padding:0 8px; }}
     QPushButton#stateButton:hover {{ background:{hover}; }}
     QFrame#statusBar {{ background:{k['status']}; border-top:1px solid
@@ -3812,8 +3948,8 @@ def modern_qss(k, look):
         border:1px solid {mix(bg, k['warn'], .5)}; border-radius:{min(r, 8)}px;
         margin:0 0 6px 0; }}
     QLabel#bannerText {{ background:transparent; font-size:13px; }}
-    QPushButton#bannerAction {{ background:{accent}; color:{k['accent_fg']};
-        border:1px solid {accent}; font-weight:700; }}
+    QPushButton#bannerAction {{ background:transparent; color:{fg};
+        border:1px solid {fg}; font-weight:700; }}
     QToolButton#statusButton::menu-indicator {{ image:none; width:0; }}
     QToolButton#statusButton[unread="true"] {{ font-weight:700; }}
     QToolButton#statusButton {{ min-height:22px; max-height:22px;
@@ -3855,10 +3991,10 @@ def modern_qss(k, look):
         background:{mix(card, fg, .05)}; }}
     QHeaderView::section {{ {head_css} padding:0 8px;
         min-height:{spec['head']}px; max-height:{spec['head']}px; }}
-    QHeaderView::up-arrow {{ image:url({_glyph('up', fg)}); width:12px;
-        height:12px; subcontrol-position:right center; right:4px; }}
-    QHeaderView::down-arrow {{ image:url({_glyph('down', fg)}); width:12px;
-        height:12px; subcontrol-position:right center; right:4px; }}
+    QHeaderView::up-arrow {{ image:url({_glyph('up', fg)}); width:8px;
+        height:8px; subcontrol-position:right center; right:4px; }}
+    QHeaderView::down-arrow {{ image:url({_glyph('down', fg)}); width:8px;
+        height:8px; subcontrol-position:right center; right:4px; }}
     /* ---- scrollbars: overlay, quiet, the style's own ------------------- */
     QScrollBar:vertical {{ background:transparent; width:{thick}px;
         margin:0; }}
@@ -4058,6 +4194,35 @@ def chrome_qss(k, look):
         "QToolButton#headerButton::menu-indicator { image:none; width:0; }"
 
 
+_NUMERIC = re.compile(r"^[\s+\-−]?\d[\d\s.,:]*\s?[%A-Za-zµ/]*$")
+
+
+class TableDelegate(QtWidgets.QStyledItemDelegate):
+    """Plain tables, the shell's way: numbers are right-aligned in tabular
+    figures (digits keep their width), and the selected row carries a
+    3 px accent bar at its left edge, its text unchanged."""
+
+    def __init__(self, accent, parent=None):
+        super().__init__(parent)
+        self.accent = QtGui.QColor(accent)
+
+    def initStyleOption(self, option, index):
+        super().initStyleOption(option, index)
+        text = option.text or ""
+        if text and len(text) < 24 and _NUMERIC.match(text):
+            option.displayAlignment = Qt.AlignRight | Qt.AlignVCenter
+            f = QtGui.QFont(option.font)
+            f.setFeature("tnum", 1)
+            option.font = f
+
+    def paint(self, painter, option, index):
+        super().paint(painter, option, index)
+        if index.column() == 0 and (option.state &
+                                    QtWidgets.QStyle.State_Selected):
+            painter.fillRect(option.rect.left(), option.rect.top(), 3,
+                             option.rect.height(), self.accent)
+
+
 def apply_table_spec(root, look):
     """The parts of a table skin QSS cannot set: header and row heights,
     the last column stretching. Only plain Qt tables (the painted lists
@@ -4065,7 +4230,11 @@ def apply_table_spec(root, look):
     spec = TABLE_SPEC.get(look)
     if not spec:
         return
+    acc = getattr(getattr(root, "win", None), "shell_k", None)
     for tv in root.findChildren(QtWidgets.QTableView):
+        if type(tv.itemDelegate()) is QtWidgets.QStyledItemDelegate:
+            tv.setItemDelegate(TableDelegate(
+                (acc or {}).get("accent", "#2b6cb0"), tv))
         hh = tv.horizontalHeader()
         hh.setFixedHeight(spec["head"])
         hh.setStretchLastSection(True)
