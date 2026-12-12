@@ -13,7 +13,7 @@ from collections import Counter
 
 from PySide6.QtCore import Qt, QPointF, QRectF, QObject, QEvent
 from PySide6.QtGui import (QCursor, QBrush, QColor, QFont, QLinearGradient, QRadialGradient, QPainter, QPainterPath,
-                           QPen, QFontMetricsF)
+                           QPen, QFontMetricsF, QImage)
 
 # ---- the pack: palette, fonts, radius, motion. Embedded copy is only the fallback when the file is missing.
 _PACK_FILE = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "themes", "modern-pack.json")
@@ -112,7 +112,7 @@ def font(style, px, bold=False, families=None, role=None, track=None):
 def num_font(style, px, bold=False, role=None):
     """Tabular + lining figures: every numeric column and readout."""
     f = font(style, px, bold, role=role)
-    for tag in ("tnum", "lnum"):
+    for tag in (("tnum", "onum") if style == "Atlas" and role != "sans" else ("tnum", "lnum")):   # Atlas: old-style figures in the serif
         try:
             f.setFeature(QFont.Tag(tag), 1)
         except Exception:                            # noqa: BLE001
@@ -983,7 +983,7 @@ def sleek(p, D, t, dark, st, w, h):
     inner = paint_card(p, hero, st, t, None, dark=dark)
     pad = 24
     v, u = split_rate(D.now_down)
-    stat(p, hero[0] + pad, hero[1] + 18, "Speed right now", v, u, st, t, 28)
+    stat(p, hero[0] + pad, hero[1] + 18, "Speed right now", v, u, st, t, 24)
     mirror(p, (hero[0] + pad + 56, hero[1] + (96 if not narrow else 84), hero[2] - 2 * pad - 56, hero[3] - (96 if not narrow else 84) - 38 - 14), D, t, dark, st, line=2, fill=.12)
     if side:
         paint_card(p, side, st, t, "Right now", dark=dark)
@@ -1002,10 +1002,27 @@ def sleek(p, D, t, dark, st, w, h):
     pr = (m, py, cwid, ph)
     paint_card(p, pr, st, t, "What's using the network", dark=dark)
     rows = [(n_, b) for n_, b in D.protocols[:6]]
-    colw = (cwid - 48 - 32) / 2 if not narrow else cwid - 48
+    dn_w = 0 if narrow else 170          # the donut: the same protocols as shares of the whole
+    colw = (cwid - 48 - 32 - dn_w) / 2 if not narrow else cwid - 48
+    if not narrow:
+        _donut(p, pr[0] + pr[2] - 24 - 140 + 70, pr[1] + 56 + (pr[3] - 56 - 24) / 2, min(62, (pr[3] - 80) / 2), D, t, st)
     for k in range(2 if not narrow else 1):
         ranked(p, pr[0] + 24 + k * (colw + 32), pr[1] + 56, colw, rows[k * 3:k * 3 + 3] if not narrow else rows[:3], t, st, t["s3"], gap=44 if not narrow else 28, ticks=False)
     text(p, pr[0] + pr[2] - 24, pr[1] + 16, "Bars are relative to the busiest.", font(st, T12), t["muted"], "r")
+
+
+def _donut(p, cx, cy, r, D, t, st):
+    """Protocols as shares of the whole (ring segments, largest first); the centre says the total."""
+    tot = max(sum(b for _n, b in D.protocols), 1); a0 = 90 * 16; cols = (t["s1"], t["s2"], t["s3"], t["info"], t["warn_dot"], t["good"], t["muted"])
+    rect = QRectF(cx - r, cy - r, 2 * r, 2 * r); p.save()
+    for i, (_n, b) in enumerate(D.protocols[:7]):
+        span = -int(360 * 16 * b / tot)
+        if not span: continue
+        pn = QPen(C(cols[i % len(cols)]), r * .34, Qt.SolidLine, Qt.FlatCap); p.setPen(pn); p.setBrush(Qt.NoBrush)
+        p.drawArc(rect.adjusted(r * .17, r * .17, -r * .17, -r * .17), a0, span + (16 if span < -32 else 0)); a0 += span
+    text(p, cx, cy - 12, fmt_size(tot), num_font(st, T14, True), t["text"], "c", raw=True)
+    text(p, cx, cy + 4, T_("total"), font(st, FLOOR), t["muted"], "c")
+    p.restore()
 
 
 def need_sleek(w):
@@ -1064,7 +1081,7 @@ def signal(p, D, t, dark, st, w, h):
     ky = cy + 68 + chh + 52
     if not narrow:
         for i, (lab, val) in enumerate((("Devices online", str(D.active())), pk_stat(D)[:2], ("Busiest second", fmt_rate(D.max)))):
-            stat(p, cx_ + i * (cw / 3), ky, lab, val.split(" ")[0], " ".join(val.split(" ")[1:]), st, t, 28)
+            stat(p, cx_ + i * (cw / 3), ky, lab, val.split(" ")[0], " ".join(val.split(" ")[1:]), st, t, 24)
 
 
 def need_signal(w):
@@ -1072,8 +1089,26 @@ def need_signal(w):
 
 
 # ---------------------------------------------------------------- Atlas: engraved plates on parchment
+_TEX = {}
+
+
+def _parchment(p, w, h, t):
+    """A subtle paper grain (a 256 px noise tile at alpha .03) and a 1.5% edge vignette; painted once per size."""
+    if "img" not in _TEX:
+        import random
+        rnd = random.Random(7); im = QImage(256, 256, QImage.Format_ARGB32)
+        for yy in range(256):
+            for xx in range(256):
+                v = rnd.randint(0, 255); im.setPixelColor(xx, yy, QColor(v, int(v * .93), int(v * .8), 8))
+        _TEX["img"] = im
+    p.fillRect(QRectF(0, 0, w, h), QBrush(_TEX["img"]))
+    g = QRadialGradient(w / 2, h / 2, max(w, h) * .75); g.setColorAt(.7, C(t["text"], 0)); g.setColorAt(1, C(t["text"], .045))
+    p.fillRect(QRectF(0, 0, w, h), QBrush(g))
+
+
 def atlas(p, D, t, dark, st, w, h):
     m = _gm(w); narrow = w < 1100; ink = t["text"]; serif = lambda px, b=False: font(st, px, b, role="serif")
+    _parchment(p, w, h, t)
     sans = lambda px, b=False: font(st, px, b, role="sans")
     fh = serif(28 if not narrow else 22, True)
     y = m
@@ -1091,7 +1126,7 @@ def atlas(p, D, t, dark, st, w, h):
         pw = int((w - 2 * m - g) * .64); p1 = (m, y, pw, ph)
     paint_card(p, p1, st, t, "Data received", dark=dark)
     px, pw_ = p1[0] + 22 + 56, p1[2] - 44 - 56
-    text(p, p1[0] + p1[2] - 22, p1[1] + 14, "↓ %s   ↑ %s" % (fmt_rate(D.now_down), fmt_rate(D.now_up)), num_font(st, 14, True, role="sans"), ink, "r", raw=True)
+    text(p, p1[0] + p1[2] - 22, p1[1] + 14, "↓ %s   ↑ %s" % (fmt_rate(D.now_down), fmt_rate(D.now_up)), num_font(st, 14, True, role="serif"), ink, "r", raw=True)
     gy = p1[1] + 84; gh = p1[3] - 84 - 56
     mirror(p, (px, gy, pw_, gh), D, t, dark, st, line=1.75, fill=0, f=sans(T12))
     # engraving: hatch under the trace only where data exists
@@ -1121,7 +1156,7 @@ def atlas(p, D, t, dark, st, w, h):
         v = fmt_size(d["up"] + d["down"]); nm = fit(d["name"], f, cwid - fm.horizontalAdvance(v) - 30)
         a = text(p, cx_, yy, nm, f, ink, raw=True); b = fm.horizontalAdvance(v); dots = ""
         while fm.horizontalAdvance(dots + " .") < cwid - a - b - 14: dots += " ."
-        text(p, cx_ + a + 4, yy, dots, f, t["muted"], raw=True); text(p, cx_ + cwid, yy, v, f, ink, "r", raw=True)
+        text(p, cx_ + a + 4, yy, dots, f, t["muted"], raw=True); text(p, cx_ + cwid, yy, v, num_font(st, T14, role="serif"), ink, "r", raw=True)
     more_line(p, p3[0] + 22, p3[1] + p3[3] - 24, len(devs), D, st, t)
 
 
@@ -1226,6 +1261,26 @@ def need_scope(w):
 
 
 # ---------------------------------------------------------------- Fiber: the network as a topology, links glow with traffic
+def _glyph(p, kind, cx, cy, r, col):
+    """A tiny line pictogram for a device kind (phone, TV, printer, storage, computer, router), drawn inside a node."""
+    k = (kind or "").lower(); p.save(); p.setBrush(Qt.NoBrush); pn = pen(col, 1.4); p.setPen(pn)
+    if any(x in k for x in ("phone", "tablet", "watch")):
+        p.drawRoundedRect(QRectF(cx - r * .38, cy - r * .62, r * .76, r * 1.24), 2, 2)
+    elif any(x in k for x in ("tv", "stream", "display", "speaker", "cast")):
+        p.drawRect(QRectF(cx - r * .7, cy - r * .5, r * 1.4, r * .95)); p.drawLine(QPointF(cx - r * .3, cy + r * .7), QPointF(cx + r * .3, cy + r * .7))
+    elif "print" in k:
+        p.drawRect(QRectF(cx - r * .6, cy - r * .1, r * 1.2, r * .6)); p.drawRect(QRectF(cx - r * .35, cy - r * .6, r * .7, r * .5))
+    elif any(x in k for x in ("nas", "storage", "server", "disk")):
+        for j in (-1, 0, 1): p.drawRoundedRect(QRectF(cx - r * .6, cy + j * r * .5 - r * .2, r * 1.2, r * .36), 1, 1)
+    elif any(x in k for x in ("router", "gateway", "modem")):
+        p.drawArc(QRectF(cx - r * .7, cy - r * .5, r * 1.4, r * 1.4), 30 * 16, 120 * 16); p.drawArc(QRectF(cx - r * .38, cy - r * .12, r * .76, r * .76), 30 * 16, 120 * 16)
+    elif any(x in k for x in ("computer", "laptop", "pc", "mac", "desktop")):
+        p.drawRect(QRectF(cx - r * .6, cy - r * .5, r * 1.2, r * .8)); p.drawLine(QPointF(cx - r * .8, cy + r * .6), QPointF(cx + r * .8, cy + r * .6))
+    else:
+        p.drawEllipse(QPointF(cx, cy), r * .3, r * .3)
+    p.restore()
+
+
 def fiber(p, D, t, dark, st, w, h):
     m = _gm(w); narrow = w < 1100
     y = head_block(p, m, m, w - 2 * m, D, t, st, 30 if not narrow else 24, 2, tone=tone_of(D, t)) + 14
@@ -1255,7 +1310,8 @@ def fiber(p, D, t, dark, st, w, h):
     for nx, ny, d in pts:
         fr = (d["up"] + d["down"]) / vmax
         path = QPainterPath(); path.moveTo(cx, cy); path.cubicTo(cx + (nx - cx) * .5, cy, cx + (nx - cx) * .5, ny, nx, ny)
-        p.strokePath(path, pen(t["s1"], 8, a=.05 + .10 * fr)); p.strokePath(path, pen(t["s1"], 1 + 2.2 * fr, a=.35 + .55 * fr))
+        p.strokePath(path, pen(t["s1"], 16, a=.03 + .04 * fr)); p.strokePath(path, pen(t["s1"], 8, a=.05 + .10 * fr))   # three layers: haze, glow, core
+        p.strokePath(path, pen(t["s1"], 1 + 2.2 * fr, a=.35 + .55 * fr)); p.strokePath(path, pen(t["text"], .8, a=.25 * fr))
         if fr > .02 and not reduced_motion():
             ph = ((now * (.3 + fr)) + nx * .01) % 1.0; pt = path.pointAtPercent(ph)
             dot(p, pt.x(), pt.y(), 3, t["text"], a=.9)
@@ -1266,8 +1322,10 @@ def fiber(p, D, t, dark, st, w, h):
     nf = font(st, T12); nb = font(st, T14, True)
     for nx, ny, d in pts:
         act = d["state"] == "ACTIVE"; fr = (d["up"] + d["down"]) / vmax
-        dot(p, nx, ny, 9, t["raised"], ring=t["s1"] if act else t["border"])
-        dot(p, nx, ny, 4, t["s1"] if act else t["border"], a=.4 + .6 * fr)
+        if act:
+            gl = QRadialGradient(nx, ny, 22); gl.setColorAt(0, C(t["s1"], .35 * (.4 + fr))); gl.setColorAt(1, C(t["s1"], 0)); p.setPen(Qt.NoPen); p.setBrush(QBrush(gl)); p.drawEllipse(QPointF(nx, ny), 22, 22); p.setBrush(Qt.NoBrush)
+        dot(p, nx, ny, 12, t["raised"], ring=t["s1"] if act else t["border"])
+        _glyph(p, d.get("cls") or d["name"], nx, ny, 9, t["s1"] if act else t["muted"])
         lw = (box_[0] + tw0 - nx - 22) if not narrow else (box_[0] + tw0 - nx - 18)
         text(p, nx + 16, ny - 18, fit(d["name"], nb, lw - (34 if d.get("unnamed") else 0)), nb, t["text"], raw=True)
         if d.get("unnamed"):
@@ -1282,8 +1340,8 @@ def fiber(p, D, t, dark, st, w, h):
         sx, sy, sw_, sh = m + tw0 + g, y, w - m - (m + tw0 + g), th
     paint_card(p, (sx, sy, sw_, sh), st, t, "Speed right now", dark=dark)
     v, u = split_rate(D.now_down)
-    stat(p, sx + 20, sy + 44, "Download", v, u, st, t, 32); v2, u2 = split_rate(D.now_up)
-    stat(p, sx + 20 + (sw_ - 40) / 2, sy + 44, "Upload", v2, u2, st, t, 32, num_col=t["s2"])
+    stat(p, sx + 20, sy + 44, "Download", v, u, st, t, 24); v2, u2 = split_rate(D.now_up)
+    stat(p, sx + 20 + (sw_ - 40) / 2, sy + 44, "Upload", v2, u2, st, t, 24, num_col=t["s2"])
     mirror(p, (sx + 56, sy + 150, sw_ - 76, sh - 150 - 50), D, t, dark, st, line=2.5, fill=.30, under=True)
     # bottom row of KPIs
     by = (sy + sh + g) if narrow else (y + th + g)
@@ -1292,7 +1350,7 @@ def fiber(p, D, t, dark, st, w, h):
         r = (m + i * (kw + g), by, kw, 120 if not narrow else 100)
         paint_card(p, r, st, t, None, dark=dark)
         a_, b_ = (val.split(" ", 1) + [""])[:2]
-        stat(p, r[0] + 20, r[1] + 18, lab, a_, b_, st, t, 32)
+        stat(p, r[0] + 20, r[1] + 18, lab, a_, b_, st, t, 24)
 
 
 def need_fiber(w):
@@ -1421,6 +1479,21 @@ def _vu(p, cx, cy, r, frac, peak, t, label, value, st, col):
     text(p, cx, cy + 30, value, num_font(st, 18, True), t["panel_text"], "c", raw=True)
 
 
+def _gonio(p, cx, cy, r, D, t, st):
+    """Goniometer: each dot is one moment, download pulls it right, upload pulls it left, more traffic lifts it. The newest is the bright one."""
+    p.save(); pe = t["panel_edge"]; tx = t["panel_text"]
+    p.setPen(pen(pe, 1)); p.setBrush(Qt.NoBrush); p.drawEllipse(QPointF(cx, cy), r, r)
+    p.setPen(pen(pe, 1, [2, 3])); p.drawLine(QPointF(cx - r, cy + r * .0), QPointF(cx + r, cy)); p.drawLine(QPointF(cx, cy - r), QPointF(cx, cy + r))
+    top = max(D.top, 1); n = min(D.nb, 30)
+    for j in range(n):
+        i = D.nb - n + j; dn = min(D.dn_mean[i] / top, 1); up = min(D.up_mean[i] / top, 1)
+        x = cx + (dn - up) * r * .8; y = cy + r * .8 - min(dn + up, 1) * r * 1.6
+        a = .15 + .85 * (j + 1) / n
+        dot(p, x, y, 2.5 if j < n - 1 else 4, t["accent"], a=a)
+    f = font(st, FLOOR); text(p, cx - r - 4, cy + r + 4, T_("Upload"), f, tx, raw=True); text(p, cx + r + 4, cy + r + 4, T_("Download"), f, tx, "r", raw=True)
+    p.restore()
+
+
 def studio(p, D, t, dark, st, w, h):
     m = _gm(w); narrow = w < 1100
     y = head_block(p, m, m, w - 2 * m, D, t, st, 28 if not narrow else 22, 2, tone=tone_of(D, t)) + 12
@@ -1467,6 +1540,8 @@ def studio(p, D, t, dark, st, w, h):
             box(p, (lx, yy, 60, (lh - 60) / 10 - 4), t["accent"] if s < lit else t["rail"], radius=1)
         text(p, lx + 74, ly + 24, pk_stat(D)[1], num_font(st, 24, True), t["panel_text"], raw=True)
         text(p, lx + 74, ly + 62, pk_stat(D)[2], font(st, T12), t["panel_text"], raw=True)
+        gr_ = int(max(30, min(60, (bridge[1] + ph - 40 - (ly + 96)) / 2, (cwid - 110) / 2))); gcx = lx + 74 + gr_ + 8; gcy = ly + 100 + gr_
+        _gonio(p, gcx, gcy, gr_, D, t, st)
         text(p, pin, bridge[1] + ph - 26, "Log scale, each tick x10. Tick on the arc = busiest second.", f12, t["panel_text"])
     if el < 1.5 or abs(lev.get("Receive", 0) - pos(D.now_down)) > .01:
         _live(p, 33)
@@ -1500,6 +1575,8 @@ def swiss(p, D, t, dark, st, w, h):
     col = (w - 2 * m - (ncol - 1) * gut) / ncol; gx = lambda c: m + c * (col + gut)
     cspan = lambda c0, n: gx(c0 + n - 1) + col - gx(c0)
     hline(p, m, w - m, m, ink, 2)
+    for c in range(ncol):   # the exact grid: a tick at each column's left edge
+        vline(p, gx(c), m - 8, m, ink, 1)
     y = m + 16
     text(p, gx(0), y, D.folio or "01", font(st, T14, True), ink, raw=True)
     text(p, gx(0 if narrow else 3), y, "Received now", font(st, T14), ink)
