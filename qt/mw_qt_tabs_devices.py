@@ -4,6 +4,7 @@ The rows are the core's own words (DevicesTab.values) and visibility rules
 (DevicesTab._visible); the style engine paints each row in its style's form.
 The full detail of a device is one Enter away, in the Inspector.
 """
+import sys
 import types
 
 from PySide6 import QtCore, QtGui, QtWidgets
@@ -75,112 +76,294 @@ class RowDelegate(QtWidgets.QStyledItemDelegate):
 
 
 CLASSIC = "Opens in the classic window for now."
+KINDS = ("device", "website", "flow", "remote")
+
+
+def paint_mod():
+    """The private helper that composes each style's list (fetched lazily, never at import)."""
+    m = sys.modules.get("mw_qt_tabs_lists_paint")
+    if m is not None and not getattr(m, "_registered", False):
+        m._registered = True
+        m.register()
+    return m
+
+
+def look():
+    eng = load_style_engine()
+    k = (eng.STATE["style"] if eng else "") or "Sleek"
+    return eng, k, bool(eng.STATE.get("dark")) if eng else False
+
+
+def spec_of(kind):
+    m = paint_mod(); eng, k, _d = look()
+    return (m.spec_for(k, kind if kind in KINDS else "device") if m else None)
+
+
+# the registries other views may read: (style, kind) -> painter(p, r, d, i, vmax, sel, t, dark, st)
+def _registries():
+    m = paint_mod()
+    return (m.ROW_PAINTERS, m.CELL_PAINTERS) if m else ({}, {})
+
+
+class CellList(QtWidgets.QListView):
+    """The list: its owner refits the grid when the width changes."""
+    def __init__(self, owner):
+        super().__init__()
+        self.owner = owner
+
+    def resizeEvent(self, ev):
+        super().resizeEvent(ev)
+        self.owner.fit_grid()
+
+
+class CellDelegate(QtWidgets.QStyledItemDelegate):
+    """One item painted by the style's composition for this view's kind (rows or tiles)."""
+    def __init__(self, owner):
+        super().__init__(owner.list)
+        self.owner = owner
+        self._tk = None
+
+    def sizeHint(self, _opt, _idx):
+        return self.owner.cell
+
+    def paint(self, p, opt, idx):
+        o = self.owner; spec = spec_of(o.kind); eng, k, dark = look()
+        if spec is None or eng is None:
+            return super().paint(p, opt, idx)
+        if self._tk != (k, dark):
+            self._tk = (k, dark); self._t = eng.palette(k, dark)
+        sel = bool(opt.state & QtWidgets.QStyle.State_Selected)
+        r = QtCore.QRectF(opt.rect)
+        p.save(); p.setClipRect(r)
+        p.setRenderHint(QtGui.QPainter.Antialiasing); p.setRenderHint(QtGui.QPainter.TextAntialiasing)
+        try:
+            spec.paint(p, r, idx.data(ROW), idx.data(RANK), max(idx.data(VMAX) or 1, 1), sel, self._t, dark, k)
+        except Exception:                            # noqa: BLE001
+            qa.mw.LOG.exception("list paint %s %s", k, o.kind)
+        finally:
+            p.restore()
+        if opt.state & QtWidgets.QStyle.State_HasFocus:
+            p.save(); p.setPen(QtGui.QPen(QtGui.QColor(self._t["focus"]), 2, Qt.DotLine))
+            p.drawRect(opt.rect.adjusted(2, 2, -3, -3)); p.restore()
+
+
+class Band(QtWidgets.QWidget):
+    """The header above or the footer below a list, painted by the style's composition."""
+    def __init__(self, owner, which):
+        super().__init__()
+        self.owner, self.which = owner, which
+        self.setFixedHeight(0)
+
+    def paintEvent(self, _ev):
+        o = self.owner; spec = spec_of(o.kind); eng, k, dark = look()
+        part = getattr(spec, self.which, None) if spec else None
+        if not part or eng is None:
+            return
+        p = QtGui.QPainter(self)
+        p.setRenderHint(QtGui.QPainter.Antialiasing); p.setRenderHint(QtGui.QPainter.TextAntialiasing)
+        try:
+            part[1](p, self.width(), self.height(), o.ctx(eng.palette(k, dark), k))
+        except Exception:                            # noqa: BLE001
+            qa.mw.LOG.exception("list band %s", k)
+        finally:
+            p.end()
+
+    def fit(self):
+        spec = spec_of(self.owner.kind)
+        part = getattr(spec, self.which, None) if spec else None
+        self.setFixedHeight(part[0] if part else 0)
+        self.setVisible(bool(part) and self.owner.has_rows)
+        self.update()
 
 
 class RowsView(QtTab):
-    """A list page: headline, toolbar, rows painted in the style's row form, Inspector on Enter.
+    """A list page: toolbar, rows composed in the style's own form (rows, tiles, strips), Inspector on Enter.
     A view gives toolbar(fl), rows(), headline(rows), empty_text(), menu(m, key) and kind/list_name."""
-    page_head = False  # the list's own headline replaces it
+    page_head = True      # the shell's per-style page head shows the headline (win.set_head)
     kind, list_name = "device", "Devices on your network"
+    noun = ("device", "devices")
+    empty_title = "No devices yet"
 
     def build(self):
         lay = QtWidgets.QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(0)
-        self.head = Head()
-        lay.addWidget(self.head)
         bar = QtWidgets.QWidget(); bar.setObjectName("toolbar")
         fl = qa.FlowLayout(bar)
+        self.adv = []                       # controls that Beginner does not show
+        self.cell = QtCore.QSize(200, 40)
+        self._vmax = 1
+        self.has_rows = False
+        self.rows_now = []
         self._soon = QtCore.QTimer(self, singleShot=True, interval=150, timeout=self.rebuild)
         self.toolbar(fl)
         self.count = QtWidgets.QLabel(""); self.count.setObjectName("muted")
         fl.addWidget(self.count)
         lay.addWidget(bar)
-        self.cols = Cols()
+        self.cols = Band(self, "head")
         lay.addWidget(self.cols)
         self.items = QtGui.QStandardItemModel(self)
-        self.list = QtWidgets.QListView()
+        self.list = CellList(self)
         self.list.setObjectName(self.name + "List")
         self.list.setModel(self.items)
-        self.list.setItemDelegate(RowDelegate(self.list))
+        self.list.setItemDelegate(CellDelegate(self))
         self.list.setUniformItemSizes(True)
         self.list.setFrameShape(QtWidgets.QFrame.NoFrame)
         self.list.setSelectionMode(QtWidgets.QAbstractItemView.ExtendedSelection)
         self.list.setEditTriggers(QtWidgets.QAbstractItemView.NoEditTriggers)
+        self.list.setVerticalScrollMode(QtWidgets.QAbstractItemView.ScrollPerPixel)
         self.list.setAccessibleName(T(self.list_name))
         self.list.doubleClicked.connect(lambda _i: self._open())
         self.list.activated.connect(lambda _i: self._open())
         self.list.setContextMenuPolicy(Qt.CustomContextMenu)
         self.list.customContextMenuRequested.connect(self._menu)
         lay.addWidget(self.list, 1)
-        self.empty = QtWidgets.QLabel(""); self.empty.setObjectName("muted"); self.empty.setWordWrap(True)
-        self.empty.setAlignment(Qt.AlignCenter); self.empty.hide()
+        self.foot = Band(self, "foot")
+        lay.addWidget(self.foot)
+        self.totals = qa.note("", max_w=900); self.totals.setContentsMargins(16, 8, 16, 8)
+        lay.addWidget(self.totals)
+        self.empty = self.win.empty_state(self, "nodata", T(self.empty_title), "")
+        self.empty.hide()
         lay.addWidget(self.empty, 1)
         self._sig = None
+        self._lk = None
+        self.list.selectionModel().selectionChanged.connect(lambda *_a: self._sel_changed())
 
+    # ---- toolbar helpers (labels stay with their control: qa.field) ---------------------------------------
     def search(self, fl, hint, name):
         q = QtWidgets.QLineEdit(); q.setPlaceholderText(T(hint))
-        q.setAccessibleName(T(name)); q.setClearButtonEnabled(True); q.setMinimumWidth(200)
+        q.setAccessibleName(T(name)); q.setClearButtonEnabled(True); q.setMinimumWidth(220)
         q.textChanged.connect(lambda _s: self._soon.start())
         fl.addWidget(q)
         return q
 
-    def combo(self, fl, label, values, name):
+    def combo(self, fl, label, values, name, shown=None, adv=False):
         """A labelled choice; the core's own words are the values (its filters compare them)."""
-        lab = QtWidgets.QLabel(T(label)); fl.addWidget(lab)
-        c = QtWidgets.QComboBox(); c.addItems([T(v) for v in values]); c.setAccessibleName(T(name))
-        c.setSizeAdjustPolicy(QtWidgets.QComboBox.AdjustToMinimumContentsLengthWithIcon); c.setMinimumContentsLength(12)
+        c = QtWidgets.QComboBox(); c.addItems([T((shown or {}).get(v, v)) for v in values]); c.setAccessibleName(T(name))
         for i, v in enumerate(values):
             c.setItemData(i, v)
-        lab.setBuddy(c)
+        qa.fit_combo(c)
         c.currentIndexChanged.connect(self.rebuild)
-        fl.addWidget(c)
+        box = qa.field(T(label), c)
+        fl.addWidget(box)
+        if adv:
+            self.adv.append(box)
         return c
 
-    def later(self, fl, label):
+    def later(self, fl, label, adv=True):
         """A control whose work is still in the classic window: shown, explained, not live."""
-        b = QtWidgets.QPushButton(T(label)); b.setToolTip(T(CLASSIC)); b.setEnabled(False)
-        fl.addWidget(b)
+        b = qa.later_button(fl, T(label))
+        if adv:
+            self.adv.append(b)
         return b
 
     def tip(self, d):
         return "%s\n%s\n%s" % (d["name"], d["cls"], d["ip"])
 
     def sig(self, d):
-        return (d["key"], d["name"], d["status"], d["up"] + d["down"], d.get("v"))
+        return (d["key"], d["name"], d["cls"], d["ip"], d["status"], d["up"] + d["down"], d.get("v"), d.get("_letter"), d.get("dur"))
 
     def refresh(self):
+        beg = bool(getattr(self.win, "beginner_mode", False))
+        for w in self.adv:
+            w.setVisible(not beg)
         self.rebuild()
 
+    # ---- the layout of the style ---------------------------------------------------------------------------
+    def fit_grid(self):
+        spec = spec_of(self.kind)
+        if spec is None:
+            return
+        vw = max(self.list.viewport().width(), 200)
+        if spec.mode == "tiles":
+            cols = max(1, int(vw // spec.w)); cw = int(vw // cols)
+            size = QtCore.QSize(cw, spec.h)
+            self.list.setViewMode(QtWidgets.QListView.IconMode)
+            self.list.setFlow(QtWidgets.QListView.LeftToRight)
+            self.list.setWrapping(True)
+            self.list.setResizeMode(QtWidgets.QListView.Adjust)
+            self.list.setMovement(QtWidgets.QListView.Static)
+            self.list.setSpacing(0)
+            self.list.setGridSize(size)
+        else:
+            size = QtCore.QSize(vw, spec.h)
+            self.list.setViewMode(QtWidgets.QListView.ListMode)
+            self.list.setFlow(QtWidgets.QListView.TopToBottom)
+            self.list.setWrapping(False)
+            self.list.setGridSize(QtCore.QSize())
+            self.list.setSpacing(0)
+        if size != self.cell:
+            self.cell = size
+            self.items.layoutChanged.emit()
+            self.list.doItemsLayout()
+        self.list.viewport().update()
+
+    def ctx(self, t, k):
+        eng = load_style_engine()
+        return dict(kind=self.kind, words=dict(self.words() or {}, title=self.list_title()), vmax=self._vmax, rows=self.rows_now,
+                    t=t, st=k, title=T(self.list_title()), note=self.note_text(), folio=self.win.view_folio(self.name),
+                    noun=self.noun[1])
+
+    def list_title(self):
+        return "Devices"
+
+    def note_text(self):
+        return ""
+
+    def _sel_changed(self):
+        pass
+
     def rebuild(self):
+        eng, k, dark = look()
+        if (k, dark) != self._lk:
+            self._lk = (k, dark); self._sig = None
         rows = self.rows()
-        sig = tuple(self.sig(d) for d in rows)
-        self.head.title, self.head.detail, self.head.warn = self.headline(rows)
-        self.head.update()
-        self.cols.words = self.words()
-        self.cols.update()
-        self.count.setText(T("%d shown") % len(rows))
+        self.rows_now = rows
+        self.has_rows = bool(rows)
+        self._vmax = max([d.get("v", d["up"] + d["down"]) for d in rows] + [1])
+        sig = (k, dark, self.list.viewport().width(), tuple(self.sig(d) for d in rows))
+        title, detail, warn = self.headline(rows)
+        self.win.set_head(self.name, title, detail, "warn" if warn else "ok")
+        self.count.setText(self.count_label(rows))
         if sig == self._sig:
             return
         self._sig = sig
+        self.cols.fit(); self.foot.fit(); self.fit_grid()
         keep = {i.data(KEY) for i in self.list.selectionModel().selectedIndexes()} if self.list.selectionModel() else set()
-        vmax = max([d.get("v", d["up"] + d["down"]) for d in rows] + [1])
         self.items.clear()
         for i, d in enumerate(rows):
             it = QtGui.QStandardItem(d["name"])
-            it.setData(d["key"], KEY); it.setData(d, ROW); it.setData(i, RANK); it.setData(vmax, VMAX)
+            it.setData(d["key"], KEY); it.setData(d, ROW); it.setData(i, RANK); it.setData(self._vmax, VMAX)
             it.setToolTip(self.tip(d))
             it.setAccessibleDescription("%s, %s, %s" % (d["cls"], d["ip"], d["status"]))
             self.items.appendRow(it)
             if d["key"] in keep:
                 self.list.selectionModel().select(self.items.index(i, 0), QtCore.QItemSelectionModel.Select)
         has = bool(rows)
-        self.list.setVisible(has); self.cols.setVisible(has); self.empty.setVisible(not has)
-        if not has:
-            self.empty.setText(self.empty_text())
+        self.list.setVisible(has); self.cols.setVisible(has and self.cols.height() > 0)
+        self.foot.setVisible(has and self.foot.height() > 0)
+        self.empty.setVisible(not has)
+        self.totals.setVisible(has and bool(self.totals.text()))
+        if has:
+            self.totals.setText(self.totals_text(rows) if len(rows) * self.cell.height() < self.height() * .5 else "")
+            self.totals.setVisible(bool(self.totals.text()))
+        else:
+            self.empty.kind = "filtered" if self.filtering() else "nodata"
+            self.empty.set(T("Nothing matches") if self.filtering() else T(self.empty_title), self.empty_text(),
+                           None)
+        self._sel_changed()
+
+    def count_label(self, rows):
+        return qa.count_text(len(rows), len(rows), *self.noun)
+
+    def totals_text(self, rows):
+        return ""
+
+    def filtering(self):
+        return bool(getattr(self, "q", None) and self.q.text().strip())
 
     def words(self):
-        return None
+        return {}
 
     def _key(self):
         idx = self.list.currentIndex()
@@ -207,7 +390,6 @@ class RowsView(QtTab):
     def on_style(self):
         self._sig = None
         self.list.doItemsLayout()
-        self.head.update(); self.cols.update()
         self.rebuild()
 
     def set_arg(self, arg):
@@ -224,24 +406,39 @@ class DevicesView(RowsView):
 
     SORTS = ("Busiest first", "Name", "Last seen")
 
+    noun = ("device", "devices")
+
     def toolbar(self, fl):
         cfg = self.win.config
-        self.off = QtWidgets.QCheckBox(T("Show offline")); self.off.setChecked(bool(cfg.get("devices.show_inactive", False)))
+        self.off = QtWidgets.QCheckBox(T("Show devices that left")); self.off.setChecked(bool(cfg.get("devices.show_inactive", False)))
         self.exp = QtWidgets.QCheckBox(T("Show expired")); self.exp.setChecked(bool(cfg.get("devices.show_expired", False)))
         for c in (self.off, self.exp):
-            c.toggled.connect(self._vis_changed); fl.addWidget(c)
+            c.toggled.connect(self._vis_changed)
         self.q = self.search(fl, "Filter: name, IP, MAC, maker…", "Filter devices")
+        fl.addWidget(self.off); fl.addWidget(self.exp); self.adv.append(self.exp)
         self.sort = QtWidgets.QComboBox(); self.sort.addItems([T(s) for s in self.SORTS])
         self.sort.setAccessibleName(T("Sort devices")); self.sort.currentIndexChanged.connect(self.rebuild)
-        fl.addWidget(self.sort)
+        qa.fit_combo(self.sort)
+        box = qa.field(T("Sort by"), self.sort); fl.addWidget(box); self.adv.append(box)
         self.details = QtWidgets.QPushButton(T("Details"))
-        self.details.setToolTip(T("Double-click a device for details, or right-click for actions."))
         self.details.clicked.connect(self._open)
         fl.addWidget(self.details)
-        self.merge = QtWidgets.QPushButton(T("Merge devices…"))
-        self.merge.setToolTip(T("Merging opens in the classic window for now."))
-        self.merge.setEnabled(False)
-        fl.addWidget(self.merge)
+        self.merge = qa.later_button(fl, T("Merge devices…")); self.adv.append(self.merge)
+
+    def _sel_changed(self):
+        ok = self._key() is not None and bool(self.list.selectionModel().selectedIndexes())
+        self.details.setEnabled(ok)
+        self.details.setToolTip(T("Open the details of the selected device.") if ok else T("Select a row first"))
+
+    def list_title(self):
+        return "Devices"
+
+    def totals_text(self, rows):
+        top = max(rows, key=lambda d: d["up"] + d["down"]) if rows else None
+        if not top:
+            return ""
+        return (T("Together these devices moved %s. The busiest is %s.") % (qa.mw._human_bytes(sum(d["up"] + d["down"] for d in rows)), top["name"])
+                + " " + T("Select one and press Enter for details."))
 
     # the core's DevicesTab, read with this view in place of its Tk widgets
     def _shim(self):

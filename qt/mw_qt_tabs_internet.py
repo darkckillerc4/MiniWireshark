@@ -21,8 +21,8 @@ def var(get):
 
 
 class NetView(base.RowsView):
-    def dev_combo(self, fl):
-        self.dev = self.combo(fl, "Device:", ["All devices"], "Show one device")
+    def dev_combo(self, fl, label="Device:"):
+        self.dev = self.combo(fl, label, ["All devices"], "Show one device")
         self._choices = ["All devices"]
 
     def _dev_key(self, sh):
@@ -50,17 +50,23 @@ class NetView(base.RowsView):
 @register_tab
 class WebsitesView(NetView):
     name, kind, list_name = "websites", "website", "Websites your devices looked up or connected to"
-    SORTS = ("Most contacted", "Most traffic", "Recently seen", "First seen")
+    SORTS = ("Most contacted", "Most traffic", "Recently seen", "First seen", "Name A to Z")
+    noun = ("website", "websites")
+    empty_title = "No websites yet"
+    VIA = {"Any source": "Any way", "DNS": "A name lookup", "TLS SNI": "A secure connection",
+           "QUIC first packet": "A fast connection (QUIC)", "HTTP Host": "A plain web page"}
 
     def toolbar(self, fl):
         self.q = self.search(fl, "Search: site name", "Search websites")
-        self.dev_combo(fl)
-        self.src = self.combo(fl, "Seen via:", ["Any source", "DNS", "TLS SNI", "QUIC first packet", "HTTP Host"], "Seen via")
-        self.ev = self.combo(fl, "Evidence:", ["Any evidence", "Connected", "Looked up only", "Possibly"], "Evidence")
-        self.enc = self.combo(fl, "Security:", ["Any", "Encrypted", "Not encrypted"], "Security")
+        self.dev_combo(fl, "Who used it:")
+        self.src = self.combo(fl, "Seen via:", ["Any source", "DNS", "TLS SNI", "QUIC first packet", "HTTP Host"], "Seen via",
+                              shown=self.VIA, adv=True)
+        self.ev = self.combo(fl, "Evidence:", ["Any evidence", "Connected", "Looked up only", "Possibly"], "Evidence", adv=True)
+        self.enc = self.combo(fl, "Security:", ["Any", "Encrypted", "Not encrypted"], "Security", adv=True)
         self.cat = self.combo(fl, "Category:", ["Any category", "Advertising", "Analytics", "Tracking", "Social", "CDN",
-                                                "Content", "Uncategorised"], "Category")
-        self.sort = self.combo(fl, "Sort:", list(self.SORTS), "Sort websites")
+                                                "Content", "Uncategorised"], "Category", adv=True)
+        self.sort = self.combo(fl, "Sort:", list(self.SORTS), "Sort websites", adv=True)
+        self.sort.activated.connect(lambda _i: setattr(self, "_sorted", True))
         self.local = self.later(fl, "Local services")
 
     def _shim(self):
@@ -103,17 +109,34 @@ class WebsitesView(NetView):
                             big=mw._human_bytes(b) if s == "Most traffic" else self.times(req),
                             pair=(mw._human_bytes(b) if b else "—", self.times(req)), ranked=s in self.SORTS[:2]))
         out.sort(key={"Most traffic": lambda d: -d["down"], "Recently seen": lambda d: -d["last"],
-                      "First seen": lambda d: d["first"]}.get(s, lambda d: -d["req"]))
+                      "First seen": lambda d: d["first"], "Name A to Z": lambda d: d["name"].lower()}.get(s, lambda d: -d["req"]))
+        prev = ""
+        for d in out:                       # a letter divider where an A-to-Z list changes letter (Atlas gazetteer)
+            c = d["name"][:1].upper()
+            d["_letter"] = c if s == "Name A to Z" and c != prev else ""
+            prev = c
         return out[:3000]
 
     @staticmethod
     def times(n):
         return T("once") if n == 1 else T("%d times") % n
 
-    def words(self):
-        data = "Traffic" if self.val(self.sort) == "Most traffic" else "Contacted"
-        return {"Data moved": data, "Data": data, "Device": "Website", "Kind": "How we know",
-                "Address": "Contacted by", "Received": "Traffic", "Sent": "Contacted"}
+    def list_title(self):
+        return "Websites"
+
+    def totals_text(self, rows):
+        return T("Together these sites were contacted %d times.") % sum(d.get("req", 0) for d in rows) + " " + \
+            T("Open a website on a phone and it shows up here.")
+
+    def filtering(self):
+        return bool(self.q.text().strip()) or any(c.currentIndex() for c in (self.dev, self.src, self.ev, self.enc, self.cat))
+
+    def on_style(self):
+        if self.name == "websites" and not getattr(self, "_sorted", False):   # Atlas reads as a gazetteer: A to Z
+            eng = qa.load_style_engine()
+            want = self.SORTS.index("Name A to Z") if eng and eng.STATE.get("style") == "Atlas" else 0
+            self.sort.blockSignals(True); self.sort.setCurrentIndex(want); self.sort.blockSignals(False)
+        super().on_style()
 
     def headline(self, rows):
         n = len(rows); bad = sum(not d["active"] for d in rows)
@@ -145,6 +168,8 @@ class ConnectionsView(NetView):
     name, kind, list_name = "connections", "flow", "Connections: one conversation each"
     advanced = True
     SORTS = ("Newest first", "Most traffic", "Longest")
+    noun = ("connection", "connections")
+    empty_title = "No connections yet"
 
     def toolbar(self, fl):
         self.q = self.search(fl, "Search: address, site, device…", "Search connections")
@@ -183,8 +208,11 @@ class ConnectionsView(NetView):
     def tip(self, d):
         return "%s\n%s\n%s · %s" % (d["name"], d["ip"], d["status"], d["dur"])
 
-    def words(self):
-        return {"Device": "Connected to", "Kind": "Purpose", "Address": "Device"}
+    def list_title(self):
+        return "Connections"
+
+    def filtering(self):
+        return bool(self.q.text().strip()) or bool(self.st.currentIndex() or self.dev.currentIndex())
 
     def headline(self, rows):
         n = len(rows); bad = sum(not d["active"] for d in rows); live = sum(d["open"] for d in rows)
@@ -227,6 +255,8 @@ class ConnectionsView(NetView):
 class RemoteView(NetView):
     name, kind, list_name = "remote", "remote", "Internet hosts your devices talked to"
     advanced = True
+    noun = ("Internet host", "Internet hosts")
+    empty_title = "No Internet hosts yet"
 
     def toolbar(self, fl):
         self.geo = QtWidgets.QCheckBox(T("Online country lookup"))
@@ -234,7 +264,7 @@ class RemoteView(NetView):
         self.geo.setEnabled(False)  # it sends addresses out: changed only where its full warning is shown
         self.geo.setToolTip(T(base.CLASSIC))
         fl.addWidget(self.geo)
-        self.test = self.later(fl, "Test")
+        self.test = self.later(fl, "Test", adv=False)
         self.retry = self.later(fl, "Retry failed")
         self.q = self.search(fl, "Search: IP, name, country, provider…", "Search Internet hosts")
 
@@ -256,9 +286,12 @@ class RemoteView(NetView):
     def tip(self, d):
         return "%s\n%s\n%s\n%s" % (d["name"], d["ip"], d["cls"], T("Contacted by") + ": " + d["who"])
 
+    def list_title(self):
+        return "Internet hosts"
+
     def words(self):
         # no empty Provider column while nothing is known (country lookup off)
-        return {"Device": "Internet host", "Kind": "Provider" if self._any_prov else "", "Address": "IP address"}
+        return {} if self._any_prov else {"kind": ""}
 
     def headline(self, rows):
         n = len(rows)
