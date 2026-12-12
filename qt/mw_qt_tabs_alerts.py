@@ -34,7 +34,13 @@ class DetailCard(QtWidgets.QFrame):
         self.view = view
         self.setObjectName("alertDetail")
         self.setMinimumWidth(280); self.setMaximumWidth(380)
-        lay = QtWidgets.QVBoxLayout(self); lay.setSpacing(6)
+        outer = QtWidgets.QVBoxLayout(self); outer.setContentsMargins(2, 2, 2, 2)
+        sc = QtWidgets.QScrollArea(); sc.setFrameShape(QtWidgets.QFrame.NoFrame); sc.setWidgetResizable(True)
+        sc.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff); sc.viewport().setAutoFillBackground(False)
+        sc.setStyleSheet("QScrollArea, QScrollArea > QWidget > QWidget#alertDetailInner { background: transparent; }")
+        inner = QtWidgets.QWidget(); inner.setAutoFillBackground(False); inner.setObjectName("alertDetailInner")
+        sc.setWidget(inner); outer.addWidget(sc); self.scroll = sc
+        lay = QtWidgets.QVBoxLayout(inner); lay.setSpacing(6)
         self.lay = lay
         self.sev = QtWidgets.QLabel(); self.sev.setObjectName("muted")
         self.title = QtWidgets.QLabel(); self.title.setWordWrap(True)
