@@ -1,0 +1,736 @@
+"""Painting kit for the tools views (Happening, Timeline, Security, Sources,
+Help, Packets): one Ctx per look, a painted list view, and the ten
+Happening compositions (BACKLOG TL-01). A helper module: it registers
+nothing and is fetched lazily as sys.modules["mw_qt_tabs_tools_skin"]."""
+from __future__ import annotations
+
+import time
+
+from PySide6 import QtCore, QtGui, QtWidgets
+from PySide6.QtCore import Qt, QRectF, QPointF
+
+import mw_qt_app as qa
+from mw_qt_app import T
+
+STYLES = ("Sleek", "Signal / Voltage", "Atlas", "Scope", "Fiber",
+          "Blueprint", "Studio", "Swiss", "Root", "Phosphor")
+
+
+def eng():
+    return qa.load_style_engine()
+
+
+class Ctx:
+    """Everything a painter needs for one look."""
+
+    def __init__(self, win):
+        self.win = win
+        self.eng = eng()
+        self.legacy = not win.style_name()
+        self.st = win.style_name() or "Sleek"
+        self.dark = bool(win.shell_k.get("dark", False))
+        self.t = self.eng.palette(self.st, self.dark)
+        self.beg = bool(win.beginner_mode)
+        self._kc = {}
+
+    def f(self, px, bold=False, role=None):
+        return self.eng.font(self.st, px, bold, role=role)
+
+    def nf(self, px, bold=False):
+        return self.eng.num_font(self.st, px, bold)
+
+    def mono(self, px, bold=False):
+        return self.eng.font(self.st, px, bold, role="mono")
+
+    def serif(self, px, bold=False):
+        return self.eng.font(self.st, px, bold, role="serif")
+
+    def disp(self, px, bold=True):
+        return self.eng.head_font(self.st, px, bold)
+
+    def kc(self, tag):
+        """The colour of a kind (one set for every view of this look; the
+        colour-blind and high-contrast adaptations come from the shell)."""
+        c = self._kc.get(tag)
+        if c:
+            return c
+        t = self.t
+        if tag in ("alert", "unsecure"):
+            c = t["danger"] if tag == "alert" else t["warn_dot"]
+        else:
+            cfg = self.win.config
+            adapted = bool(cfg.get("appearance.high_contrast", False)) or \
+                cfg.get("accessibility.colorblind", "Off") not in (
+                    "Off", "", None)
+            c = qa.kind_colours(self.dark, self.win.theme, adapted).get(tag)
+            if not c:
+                ks = self.eng.kind_set(self.st, self.dark)
+                c = ks.get({"dns": "lookup"}.get(tag, tag)) or t["muted"]
+        self._kc[tag] = c
+        return c
+
+    def sev_col(self, sev):
+        t = self.t
+        return {"DANGER": t["danger"], "WARNING": t["warn_dot"]}.get(
+            str(sev).upper(), t["muted"])
+
+
+_CTX = {}
+
+
+def ctx(win):
+    key = (win.style_name(), bool(win.shell_k.get("dark")),
+           bool(win.beginner_mode), id(win.shell_k))
+    c = _CTX.get("c")
+    if c is None or _CTX.get("k") != key:
+        c = _CTX["c"] = Ctx(win)
+        _CTX["k"] = key
+    return c
+
+
+def tx(c, p, x, cy, s, f, col, w=None, al="l"):
+    """Text centred on cy, elided on the right to w; s is already shown
+    text (translated or data)."""
+    if w is not None:
+        if w <= 4:
+            return 0
+        s = c.eng.fit(s, f, w)
+    y = cy - QtGui.QFontMetricsF(f).height() / 2
+    return c.eng.text(p, x, y, s, f, col, al, raw=True)
+
+
+def twid(s, f):
+    return QtGui.QFontMetricsF(f).horizontalAdvance(s)
+
+
+def icon(c, p, name, cx, cy, size, col):
+    ic = qa.pack_icon(name, col, size) if name else None
+    if ic is not None:
+        ic.paint(p, QtCore.QRect(int(cx - size / 2), int(cy - size / 2),
+                                 size, size))
+        return True
+    return False
+
+
+KIND_ICON = {"dns": "globe", "secure": "shield", "device": "devices",
+             "other": "pulse", "alert": "bell", "unsecure": "bell"}
+KIND_WORD = {"dns": "Lookup", "secure": "Secure", "unsecure": "Not secure",
+             "device": "Device", "other": "General", "alert": "Alert"}
+KIND_CODE = {"dns": "DNS", "secure": "SEC", "unsecure": "SEC",
+             "device": "DEV", "other": "GEN", "alert": "ALR"}
+LANES = ("device", "dns", "secure", "other", "alert")
+LANE_OF = {"device": 0, "dns": 1, "secure": 2, "unsecure": 2, "other": 3,
+           "alert": 4}
+
+
+def kind_word(tag):
+    return T(KIND_WORD.get(tag, "General"))
+
+
+def clock_secs(s):
+    try:
+        h, m, sec = (int(x) for x in str(s).split(":")[:3])
+        return h * 3600 + m * 60 + sec
+    except Exception:                                # noqa: BLE001
+        return 0
+
+
+# ---------------------------------------------------------------------------
+#  the painted list
+# ---------------------------------------------------------------------------
+class PaintModel(QtCore.QAbstractListModel):
+    def __init__(self):
+        super().__init__()
+        self.items = []
+
+    def rowCount(self, _p=QtCore.QModelIndex()):
+        return len(self.items)
+
+    def data(self, idx, role=Qt.DisplayRole):
+        if not idx.isValid():
+            return None
+        it = self.items[idx.row()]
+        if role == Qt.DisplayRole:
+            return it.get("a11y") or it.get("text", "")
+        if role == Qt.ToolTipRole:
+            return it.get("tip") or it.get("text", "")
+        if role == Qt.UserRole:
+            return it
+        return None
+
+    def set_items(self, items):
+        self.beginResetModel()
+        self.items = items
+        self.endResetModel()
+
+    def flags(self, idx):
+        it = self.items[idx.row()] if idx.isValid() else {}
+        if it.get("noselect"):
+            return Qt.ItemIsEnabled
+        return Qt.ItemIsEnabled | Qt.ItemIsSelectable
+
+
+class PaintDelegate(QtWidgets.QStyledItemDelegate):
+    def __init__(self, view):
+        super().__init__(view)
+        self.view = view
+
+    def sizeHint(self, opt, idx):
+        it = idx.data(Qt.UserRole) or {}
+        return QtCore.QSize(self.view.viewport().width(),
+                            self.view.item_h(it))
+
+    def paint(self, p, opt, idx):
+        it = idx.data(Qt.UserRole)
+        if it is None:
+            return
+        v = self.view
+        c = v.c()
+        sel = bool(opt.state & QtWidgets.QStyle.State_Selected)
+        hov = bool(opt.state & QtWidgets.QStyle.State_MouseOver)
+        p.save()
+        p.setClipRect(opt.rect)
+        p.setRenderHint(QtGui.QPainter.Antialiasing)
+        try:
+            v.paint_item(c, p, QRectF(opt.rect), it, sel, hov, idx.row())
+        finally:
+            p.restore()
+
+
+class HeadBand(QtWidgets.QWidget):
+    def __init__(self, view):
+        super().__init__(view)
+        self.view = view
+        self.setAttribute(Qt.WA_TransparentForMouseEvents)
+
+    def paintEvent(self, _ev):
+        v = self.view
+        c = v.c()
+        p = QtGui.QPainter(self)
+        p.setRenderHint(QtGui.QPainter.Antialiasing)
+        v.paint_head(c, p, QRectF(self.rect()))
+        p.end()
+
+
+class PaintView(QtWidgets.QListView):
+    """A list whose rows are painted by the look's own painter.
+    Subclass hooks: c(), item_h(it), paint_item(...), head_h(),
+    paint_head(...)."""
+
+    def __init__(self, win, name):
+        super().__init__()
+        self.win = win
+        self.setObjectName(name)
+        self.pm = PaintModel()
+        self.setModel(self.pm)
+        self.setItemDelegate(PaintDelegate(self))
+        self.setUniformItemSizes(False)
+        self.setVerticalScrollMode(self.ScrollMode.ScrollPerPixel)
+        self.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.setSelectionMode(self.SelectionMode.SingleSelection)
+        self.setMouseTracking(True)
+        self.setFrameShape(QtWidgets.QFrame.NoFrame)
+        self.viewport().setAutoFillBackground(False)
+        self.band = HeadBand(self)
+        self.band.hide()
+        self.setSpacing(0)
+
+    # ---- hooks
+    def c(self):
+        return ctx(self.win)
+
+    def item_h(self, it):
+        return 40
+
+    def head_h(self):
+        return 0
+
+    def paint_head(self, c, p, r):
+        pass
+
+    def paint_item(self, c, p, r, it, sel, hov, row):
+        pass
+
+    def paint_back(self, c, p, r):
+        """The ground under the rows (per look)."""
+        p.fillRect(r, QtGui.QColor(c.t["bg"]))
+
+    # ---- plumbing
+    def restyle(self):
+        h = self.head_h()
+        self.setViewportMargins(0, h, 0, 0)
+        self.band.setVisible(h > 0)
+        self._place()
+        self.pm.layoutChanged.emit()
+        self.viewport().update()
+        self.band.update()
+
+    def _place(self):
+        self.band.setGeometry(0, 0, self.width(), self.head_h())
+
+    def set_items(self, items):
+        self.pm.set_items(items)
+        self.doItemsLayout()
+
+    def resizeEvent(self, ev):
+        super().resizeEvent(ev)
+        self._place()
+        self.doItemsLayout()
+
+    def paintEvent(self, ev):
+        p = QtGui.QPainter(self.viewport())
+        self.paint_back(self.c(), p, QRectF(self.viewport().rect()))
+        p.end()
+        super().paintEvent(ev)
+        if self.hasFocus():
+            q = QtGui.QPainter(self.viewport())
+            q.setPen(QtGui.QPen(QtGui.QColor(self.win.tok("focus")), 2))
+            q.setBrush(Qt.NoBrush)
+            q.drawRect(self.viewport().rect().adjusted(1, 1, -1, -1))
+            q.end()
+
+    def focusInEvent(self, ev):
+        super().focusInEvent(ev)
+        self.viewport().update()
+
+    def focusOutEvent(self, ev):
+        super().focusOutEvent(ev)
+        self.viewport().update()
+
+
+# ---------------------------------------------------------------------------
+#  Happening: ten compositions
+# ---------------------------------------------------------------------------
+def _base_sel(c, p, r, sel, hov, radius=0, inset=0):
+    t = c.t
+    if sel or hov:
+        rr = r.adjusted(inset, inset / 2, -inset, -inset / 2)
+        c.eng.box(p, rr, t["select"] if sel else t["raised"], None, 0,
+                  radius=radius)
+
+
+def _hair(c, p, r, col=None, a=None, dash=None, x0=0):
+    c.eng.hline(p, r.x() + x0, r.right(), r.bottom() - 0.5,
+                col or c.t["border"], 1, a, dash)
+
+
+def f_sleek(c, p, r, it, sel, hov, row):
+    t = c.t
+    if sel or hov:
+        c.eng.box(p, r.adjusted(6, 2, -6, -2), t["select"] if sel
+                  else t["raised"], None, 0, radius=14)
+    col = it["kc"]
+    cx, cy = r.x() + 36, r.y() + 20
+    c.eng.dot(p, cx, cy, 14, col, a=.18)
+    if not icon(c, p, KIND_ICON.get(it["tag"]), cx, cy, 16, col):
+        tx(c, p, cx, cy, (it["who"][:1] or "?").upper(), c.f(13, True), col,
+           al="c")
+    x = r.x() + 62
+    tx(c, p, x, r.y() + 14, it["who"], c.f(12, True), t["muted"],
+       r.width() - 200)
+    tx(c, p, r.right() - 20, r.y() + 14, it["when"], c.nf(12), t["muted"],
+       al="r")
+    f = c.f(14)
+    w = min(r.right() - 24 - x, twid(it["text_do"], f) + 28)
+    c.eng.box(p, QRectF(x, r.y() + 24, w, 28), t["raised"], t["border"], 1,
+              radius=14)
+    tx(c, p, x + 14, r.y() + 38, it["text_do"], f, t["text"], w - 24)
+
+
+def f_signal(c, p, r, it, sel, hov, row):
+    t = c.t
+    if sel:
+        c.eng.box(p, r, t["select"])
+    elif row % 2:
+        c.eng.box(p, r, t["raised"])
+    _hair(c, p, r, t["text"], .25)
+    cy = r.center().y()
+    tx(c, p, r.x() + 16, cy, it["when"], c.nf(20, True), t["text"])
+    x = r.x() + 130
+    w = 96
+    col = it["kc"]
+    c.eng.box(p, QRectF(x, cy - 12, w, 24), col)
+    tx(c, p, x + w / 2, cy, kind_word(it["tag"]).upper(), c.f(12, True),
+       t["on_accent"], al="c")
+    x += w + 16
+    tx(c, p, x, cy, it["who"], c.f(14, True), t["text"], 170)
+    tx(c, p, x + 186, cy, it["text_do"], c.f(14), t["text"],
+       r.right() - x - 200)
+
+
+def f_atlas(c, p, r, it, sel, hov, row):
+    t = c.t
+    if sel or hov:
+        c.eng.box(p, r, t["select"] if sel else t["raised"])
+    cy = r.center().y()
+    mx = r.x() + 120
+    tx(c, p, mx - 14, cy, it["when"], c.serif(13), t["muted"], al="r")
+    c.eng.vline(p, mx, r.y(), r.bottom(), t["text"], 1)
+    c.eng.vline(p, mx + 3, r.y(), r.bottom(), t["text"], 1)
+    c.eng.hline(p, mx + 3, r.right() - 16, r.bottom() - 0.5, t["border"], 1,
+                dash=[1, 3])
+    f = c.serif(15)
+    x = mx + 18
+    w1 = tx(c, p, x, cy, it["who"], c.serif(15, True), t["text"], 200)
+    tx(c, p, x + w1 + 8, cy, it["text_do"], c.serif(15), t["text"],
+       r.right() - x - w1 - 28)
+
+
+LANE_W = 24
+
+
+def f_scope(c, p, r, it, sel, hov, row):
+    t = c.t
+    if sel:
+        c.eng.box(p, r, t["select"])
+    cy = r.center().y()
+    tx(c, p, r.x() + 12, cy, it["when"], c.mono(13), t["muted"])
+    gx = r.x() + 100
+    for i in range(len(LANES)):
+        c.eng.vline(p, gx + i * LANE_W + LANE_W / 2, r.y(), r.bottom(),
+                    t["border"], 1, .7)
+    lane = LANE_OF.get(it["tag"], 3)
+    px_ = gx + lane * LANE_W + LANE_W / 2
+    prev = it.get("prev_lane")
+    if prev is not None:
+        qx = gx + prev * LANE_W + LANE_W / 2
+        p.setPen(c.eng.pen(t["accent"], 1.2, a=.7))
+        p.drawLine(QPointF(qx, r.y() - 1), QPointF(px_, cy))
+    s = 5
+    path = QtGui.QPainterPath()
+    path.moveTo(px_, cy - s)
+    path.lineTo(px_ + s, cy)
+    path.lineTo(px_, cy + s)
+    path.lineTo(px_ - s, cy)
+    path.closeSubpath()
+    p.setPen(Qt.NoPen)
+    p.setBrush(QtGui.QColor(it["kc"]))
+    p.drawPath(path)
+    x = gx + len(LANES) * LANE_W + 14
+    w1 = tx(c, p, x, cy, it["who"], c.mono(13, True), t["accent"], 170)
+    tx(c, p, x + w1 + 8, cy, it["text_do"], c.mono(13), t["text"],
+       r.right() - x - w1 - 20)
+
+
+def f_fiber(c, p, r, it, sel, hov, row):
+    t = c.t
+    sx = r.x() + 128
+    c.eng.vline(p, sx, r.y(), r.bottom(), t["accent"], 2, .45)
+    cy = r.center().y()
+    tx(c, p, sx - 22, cy, it["when"], c.nf(12), t["muted"], al="r")
+    col = it["kc"]
+    c.eng.dot(p, sx, cy, 12, col, ring=t["bg"], a=.25)
+    c.eng.dot(p, sx, cy, 9, t["surf"], ring=None)
+    icon(c, p, KIND_ICON.get(it["tag"]), sx, cy, 13, col)
+    x = sx + 26
+    cr = QRectF(x, r.y() + 6, r.right() - x - 20, r.height() - 12)
+    c.eng.box(p, cr, t["raised"] if (sel or hov) else t["surf"],
+              col if sel else t["border"], 1.5 if sel else 1, radius=10)
+    w1 = tx(c, p, x + 14, cy, it["who"], c.f(14, True), t["text"], 200)
+    tx(c, p, x + 14 + w1 + 8, cy, it["text_do"], c.f(14), t["text"],
+       cr.width() - w1 - 38)
+
+
+def f_blueprint(c, p, r, it, sel, hov, row):
+    t = c.t
+    if sel:
+        c.eng.box(p, r, t["select"])
+    cy = r.center().y()
+    ink = t["text"]
+    cols = [74, 84, 54]
+    x = r.x() + 12
+    xs = [x]
+    for w in cols:
+        x += w
+        xs.append(x)
+    c.eng.hline(p, r.x() + 12, r.right() - 12, r.bottom() - .5, ink, 1, .35)
+    for xx in xs:
+        c.eng.vline(p, xx, r.y(), r.bottom(), ink, 1, .35)
+    c.eng.vline(p, r.right() - 12, r.y(), r.bottom(), ink, 1, .35)
+    tx(c, p, xs[0] + 8, cy, "R-%04d" % it.get("n", 0), c.mono(12), t["muted"])
+    tx(c, p, xs[1] + 8, cy, it["when"], c.mono(12), ink)
+    tx(c, p, xs[2] + 8, cy, KIND_CODE.get(it["tag"], "GEN"),
+       c.mono(12, True), ink)
+    tx(c, p, xs[3] + 10, cy, it["text"], c.mono(13), ink,
+       r.right() - xs[3] - 26)
+
+
+def f_studio(c, p, r, it, sel, hov, row):
+    t = c.t
+    cy = r.center().y()
+    hw = 150
+    c.eng.box(p, QRectF(r.x() + 6, r.y() + 3, hw, r.height() - 6),
+              t["raised"], t["border"], 1, radius=4)
+    c.eng.box(p, QRectF(r.x() + 6, r.y() + 3, 5, r.height() - 6), it["kc"],
+              radius=2)
+    tx(c, p, r.x() + 20, cy, it["who"], c.f(13, True), t["text"], hw - 32)
+    lx = r.x() + hw + 14
+    lw = r.right() - lx - 10
+    c.eng.box(p, QRectF(lx, r.y() + 3, lw, r.height() - 6), t["surf"],
+              t["border"], 1, radius=3)
+    for k in range(1, 8):
+        c.eng.vline(p, lx + lw * k / 8, r.y() + 4, r.bottom() - 4,
+                    t["border"], 1, .5)
+    bw = min(lw - 8, max(220, lw * .6))
+    frac = it.get("frac", 1.0)
+    bx = lx + 4 + (lw - bw - 8) * frac
+    col = it["kc"]
+    c.eng.box(p, QRectF(bx, r.y() + 6, bw, r.height() - 12), col, None, 0,
+              radius=3, a=.32 if not sel else .6)
+    c.eng.box(p, QRectF(bx, r.y() + 6, bw, r.height() - 12), None, col, 1.2,
+              radius=3)
+    tx(c, p, bx + 8, cy, it["text_do"], c.f(13), t["text"], bw - 14)
+
+
+def f_swiss(c, p, r, it, sel, hov, row):
+    t = c.t
+    ink = t["text"]
+    if sel:
+        c.eng.box(p, r, t["select"])
+    c.eng.hline(p, r.x() + 8, r.right() - 8, r.y() + 1, ink, 2 if row == 0
+                else 1, None if row == 0 else .35)
+    hm = it["when"][:5]
+    cy = r.y() + 33
+    w = tx(c, p, r.x() + 16, cy, hm, c.nf(34, True), ink)
+    tx(c, p, r.x() + 16 + w + 3, cy + 8, it["when"][5:], c.nf(16), t["muted"])
+    x = r.x() + 220
+    tx(c, p, x, r.y() + 20, kind_word(it["tag"]).upper(), c.f(12, True),
+       t["accent"])
+    tx(c, p, x, r.y() + 42, it["text"], c.f(17), ink, r.right() - x - 24)
+
+
+def f_root(c, p, r, it, sel, hov, row):
+    t = c.t
+    f = c.mono(13)
+    cy = r.center().y()
+    if sel:
+        c.eng.box(p, r, t["text"])
+        fg = t["bg"]
+        dim = t["bg"]
+    else:
+        fg = t["text"]
+        dim = t["muted"]
+    x = r.x() + 8
+    x += tx(c, p, x, cy, it["when"], f, dim) + 10
+    code = "[%s]" % KIND_CODE.get(it["tag"], "GEN").lower()
+    x += tx(c, p, x, cy, code, c.mono(13, True), fg if sel else it["kc"]) + 10
+    w1 = tx(c, p, x, cy, it["who"] + ":", c.mono(13, True), fg, 220)
+    tx(c, p, x + w1 + 8, cy, it["text_do"], f, fg, r.right() - x - w1 - 24)
+
+
+def f_phosphor(c, p, r, it, sel, hov, row):
+    t = c.t
+    ac = t["accent"]
+    f = c.mono(13)
+    if sel:
+        c.eng.box(p, r, t["select"])
+    y1, y2 = r.y() + 13, r.y() + 32
+    tx(c, p, r.x() + 10, y1, ">", c.mono(13, True), ac)
+    x = r.x() + 28
+    x += tx(c, p, x, y1, it["when"], f, t["muted"]) + 14
+    x += tx(c, p, x, y1, kind_word(it["tag"]).upper(), c.mono(13, True),
+            ac) + 14
+    tx(c, p, x, y1, it["who"], f, t["text"], r.right() - x - 20)
+    txt = c.eng.fit(it["text_do"], f, r.width() - 80)
+    tx(c, p, r.x() + 49, y2, txt, f, ac)          # a faint glow, then ink
+    tx(c, p, r.x() + 48, y2, txt, f, t["text"])
+    if row == 0 and (int(time.monotonic() * 2) % 2 == 0 or
+                     c.eng.reduced_motion()):
+        p.fillRect(QRectF(r.x() + 48 + twid(txt, f) + 4, y2 - 8, 8, 15),
+                   QtGui.QColor(ac))
+    c.eng.hline(p, r.x() + 10, r.right() - 10, r.bottom() - .5, t["border"],
+                1, dash=[2, 4])
+
+
+def f_plain(c, p, r, it, sel, hov, row):
+    """Legacy: the classic table row."""
+    t = c.t
+    if sel:
+        c.eng.box(p, r, t["select"])
+    elif row % 2:
+        c.eng.box(p, r, t["raised"])
+    cy = r.center().y()
+    c.eng.dot(p, r.x() + 14, cy, 5, it["kc"])
+    tx(c, p, r.x() + 28, cy, kind_word(it["tag"]), c.f(13), t["text"], 90)
+    tx(c, p, r.x() + 130, cy, it["who"], c.f(13), t["text"], 200)
+    tx(c, p, r.x() + 340, cy, it["text_do"], c.f(13), t["text"],
+       r.width() - 340 - 100)
+    tx(c, p, r.right() - 10, cy, it["when"], c.nf(13), t["muted"], al="r")
+
+
+FEED_H = {"Sleek": 58, "Signal / Voltage": 46, "Atlas": 42, "Scope": 32,
+          "Fiber": 54, "Blueprint": 30, "Studio": 46, "Swiss": 62,
+          "Root": 22, "Phosphor": 44, "": 28}
+FEED_PAINT = {"Sleek": f_sleek, "Signal / Voltage": f_signal, "Atlas": f_atlas,
+              "Scope": f_scope, "Fiber": f_fiber, "Blueprint": f_blueprint,
+              "Studio": f_studio, "Swiss": f_swiss, "Root": f_root,
+              "Phosphor": f_phosphor, "": f_plain}
+
+
+def _band_text(c, p, r, labels):
+    """labels: [(x, text, align)] on the band baseline."""
+    f = c.f(12, True)
+    cy = r.center().y()
+    for x, s, al in labels:
+        tx(c, p, x, cy, s, f, c.t["muted"], al=al)
+
+
+def head_feed(c, p, r):
+    st, t = ("" if c.legacy else c.st), c.t
+    cy = r.center().y()
+    if st == "Signal / Voltage":
+        c.eng.box(p, r, t["text"])
+        f = c.mono(12, True)
+        for x, s in ((16, "TIME"), (146, "KIND"), (258, "WHO"),
+                     (444, "WHAT HAPPENED")):
+            tx(c, p, r.x() + x, cy, T(s.title()).upper(), f, t["bg"])
+    elif st == "Scope":
+        gx = r.x() + 100
+        f = c.mono(12, True)
+        tx(c, p, r.x() + 12, cy, T("Time").upper(), f, t["muted"])
+        for i, ln in enumerate(LANES):
+            tx(c, p, gx + i * LANE_W + LANE_W / 2, cy,
+               kind_word(ln)[:1].upper(), f, t["accent"], al="c")
+        c.eng.hline(p, r.x(), r.right(), r.bottom() - .5, t["accent"], 1, .6)
+    elif st == "Blueprint":
+        x = r.x() + 12
+        f = c.mono(12, True)
+        for w, s in ((74, "No."), (84, "When"), (54, "Kind"),
+                     (0, "Description")):
+            tx(c, p, x + 8, cy, T(s).upper(), f, t["text"])
+            x += w
+        c.eng.hline(p, r.x() + 12, r.right() - 12, r.bottom() - 1, t["text"],
+                    1.5)
+    elif st == "Studio":
+        c.eng.box(p, r, t["raised"])
+        lx = r.x() + 164
+        lw = r.right() - lx - 10
+        f = c.nf(12)
+        for k in range(8):
+            xx = lx + lw * k / 8
+            c.eng.vline(p, xx, r.bottom() - 9, r.bottom() - 1, t["muted"], 1)
+            tx(c, p, xx + 4, cy - 2, "-%d" % ((8 - k) * 15) + "s", f,
+               t["muted"])
+        tx(c, p, r.x() + 14, cy, T("Device"), c.f(12, True), t["muted"])
+    elif st == "Swiss":
+        c.eng.hline(p, r.x() + 8, r.right() - 8, r.bottom() - 1, t["text"], 3)
+        tx(c, p, r.x() + 16, cy, T("Time"), c.f(12, True), t["muted"])
+        tx(c, p, r.x() + 220, cy, T("What happened"), c.f(12, True),
+           t["muted"])
+    elif st == "Atlas":
+        tx(c, p, r.x() + 106, cy, T("Date"), c.serif(13), t["muted"],
+           al="r")
+        tx(c, p, r.x() + 138, cy, T("Entry"), c.serif(13), t["muted"])
+        c.eng.hline(p, r.x(), r.right(), r.bottom() - 4, t["text"], 1.5)
+        c.eng.hline(p, r.x(), r.right(), r.bottom() - 1, t["text"], 1)
+    elif st == "Root":
+        tx(c, p, r.x() + 8, cy, "$ tail -f /var/log/mw/events", c.mono(13),
+           t["muted"])
+    elif st == "Phosphor":
+        tx(c, p, r.x() + 10, cy, "> " + T("EVENT LOG"), c.mono(13, True),
+           t["accent"])
+        c.eng.hline(p, r.x() + 10, r.right() - 10, r.bottom() - .5,
+                    t["accent"], 1, .5)
+    elif st == "Fiber":
+        tx(c, p, r.x() + 150, cy, T("Latest first"), c.f(12), t["muted"])
+    elif st == "":
+        f = c.f(12, True)
+        c.eng.box(p, r, t["raised"])
+        for x, s, al in ((28, "Kind", "l"), (130, "Who", "l"),
+                         (340, "What they did", "l")):
+            tx(c, p, r.x() + x, cy, T(s), f, t["text"], al=al)
+        tx(c, p, r.right() - 10, cy, T("When"), f, t["text"], al="r")
+
+
+HEAD_H = {"Signal / Voltage": 28, "Scope": 26, "Blueprint": 28, "Studio": 24,
+          "Swiss": 28, "Atlas": 30, "Root": 24, "Phosphor": 28, "Fiber": 22,
+          "": 26, "Sleek": 0}
+
+
+def back_for(c, p, r):
+    st = "" if c.legacy else c.st
+    t = c.t
+    flat = st in ("Atlas", "Signal / Voltage", "Swiss", "")
+    p.fillRect(r, QtGui.QColor(t["surf"] if flat else t["bg"]))
+    if st == "Blueprint":
+        for x in range(0, int(r.width()), 24):
+            c.eng.vline(p, r.x() + x, r.y(), r.bottom(), t["text"], 1, .05)
+        for y in range(0, int(r.height()), 24):
+            c.eng.hline(p, r.x(), r.right(), r.y() + y, t["text"], 1, .05)
+    elif st == "Phosphor":
+        for y in range(0, int(r.height()), 3):
+            c.eng.hline(p, r.x(), r.right(), r.y() + y, "#000000", 1, .12)
+
+
+class FeedList(PaintView):
+    """The Happening stream (Timeline reuses it with event rows)."""
+
+    def __init__(self, win, name="feedList"):
+        super().__init__(win, name)
+
+    def key(self):
+        c = self.c()
+        return "" if c.legacy else c.st
+
+    def item_h(self, it):
+        if it.get("digest"):
+            return 34
+        return FEED_H.get(self.key(), 40)
+
+    def head_h(self):
+        return HEAD_H.get(self.key(), 0)
+
+    def paint_head(self, c, p, r):
+        head_feed(c, p, r)
+
+    def paint_back(self, c, p, r):
+        back_for(c, p, r)
+
+    def paint_item(self, c, p, r, it, sel, hov, row):
+        if it.get("digest"):
+            tx(c, p, r.x() + 16, r.center().y(), it["text"], c.f(13),
+               c.t["muted"], r.width() - 32)
+            c.eng.hline(p, r.x() + 12, r.right() - 12, r.bottom() - .5,
+                        c.t["border"], 1, dash=[3, 3])
+            return
+        FEED_PAINT[self.key()](c, p, r, it, sel, hov, row)
+
+
+# ---------------------------------------------------------------------------
+#  the shared empty state, laid over a list (so the list stays reachable)
+# ---------------------------------------------------------------------------
+class _Fill(QtCore.QObject):
+    def eventFilter(self, obj, ev):
+        if ev.type() == QtCore.QEvent.Resize:
+            es = getattr(obj, "_es", None)
+            if es is not None:
+                top = obj.viewportMargins().top()
+                es.setGeometry(0, top, obj.width(), obj.height() - top)
+        return False
+
+
+_FILL = _Fill()
+
+
+def attach_empty(win, view, kind, title, body):
+    es = win.empty_state(view, kind, title, body)
+    es.hide()
+    view._es = es
+    view.installEventFilter(_FILL)
+    return es
+
+
+def show_empty(view, shown, kind=None, title=None, body=None):
+    es = getattr(view, "_es", None)
+    if es is None:
+        return
+    if shown:
+        if kind and es.kind != kind:
+            es.kind = kind
+        es.set(title, body)
+        top = view.viewportMargins().top()
+        es.setGeometry(0, top, view.width(), view.height() - top)
+        es.show()
+        es.raise_()
+    else:
+        es.hide()

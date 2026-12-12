@@ -155,22 +155,11 @@ def empty_line():
 # ---------------------------------------------------------------------------
 #  Happening (the live feed)
 # ---------------------------------------------------------------------------
-TAG_TOKEN = {"dns": "chart_c", "secure": "chart_a",
-             "unsecure": "warn_fg", "device": "chart_d",
-             "other": "muted_fg", "alert": "danger_fg"}
-TAG_FALLBACK = {"dns": "#6a2ca0", "secure": "#0b5394", "unsecure": "#a05608",
-                "device": "#8a5a00", "other": "#666666", "alert": "#a01a08"}
-def kind_colour(win, tag):
-    """Kinds take the categorical set; only Alert and Not secure take
-    the status colours, so red and amber keep their meaning."""
-    if tag in ("alert", "unsecure"):
-        return win.theme.get(TAG_TOKEN[tag]) or TAG_FALLBACK[tag]
-    cfg = win.config
-    adapted = bool(cfg.get("appearance.high_contrast", False)) or \
-        cfg.get("accessibility.colorblind", "Off") not in ("Off", "", None)
-    c = qa.kind_colours(win.shell_k.get("dark", False), win.theme,
-                        adapted).get(tag)
-    return c or win.shell_k.get("muted", "#666666")
+def sk():
+    """The painting kit (a helper module, fetched at use: BACKLOG R1)."""
+    import sys
+    return sys.modules.get("mw_qt_tabs_tools_skin") or __import__(
+        "mw_qt_tabs_tools_skin")
 
 
 def event_kind(kind):
@@ -188,7 +177,13 @@ def event_kind(kind):
 
 
 TAG_WORD = {"dns": "Lookup", "secure": "Secure", "unsecure": "Not secure",
-            "device": "Device", "other": "Other", "alert": "Alert"}
+            "device": "Device", "other": "General", "alert": "Alert"}
+
+import re as _re
+CHATTER = _re.compile(
+    r"said which device it is|asked the network which device has|"
+    r"\bis at [0-9a-f]{2}(:[0-9a-f]{2}){5}|time server|\bNTP\b|"
+    r"multicast|announced itself|router advertisement|keep-?alive", _re.I)
 
 
 @register_tab
@@ -202,12 +197,16 @@ class FeedView(QtTab):
         self.paused = False
         self.hover = False
         self.buffer = []
+        self.seq = 0
         self.rows = collections.deque(maxlen=self.ROWS_KEEP)
+        self._beg = bool(self.win.beginner_mode)
         lay = QtWidgets.QVBoxLayout(self)
-        lay.setContentsMargins(4, 4, 4, 4)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(8)
         bar = toolbar(lay)
         self.speed_box = combo(list(m.FEED_SPEEDS), self.speed)
-        bar.addWidget(pair("Feed speed:", self.speed_box))
+        qa.fit_combo(self.speed_box)
+        bar.addWidget(qa.field(T("Feed speed:"), self.speed_box))
         self.speed_box.currentIndexChanged.connect(
             lambda _i: setattr(self, "speed", self.speed_box.currentData()))
         self.pause_btn = QtWidgets.QPushButton()
@@ -218,29 +217,48 @@ class FeedView(QtTab):
         bar.addWidget(self.now_btn)
         self.q = QtWidgets.QLineEdit()
         self.q.setClearButtonEnabled(True)
-        self.q.setFixedWidth(160)
+        self.q.setFixedWidth(180)
         self._soon = QtCore.QTimer(self, singleShot=True, interval=150)
         self._soon.timeout.connect(self.refilter)
         self.q.textChanged.connect(lambda _t: self._soon.start())
-        bar.addWidget(pair("Show only:", self.q))
-        hint = label("“Calm” groups busy moments so they're easy to read — "
-                     "“Full speed” shows every line as it happens.", True)
-        hint.setWordWrap(True)
+        bar.addWidget(qa.field(T("Show only:"), self.q))
+        self.chatter = QtWidgets.QCheckBox(T("Show technical chatter"))
+        self.chatter.setChecked(not self._beg)
+        self.chatter.setToolTip(T(
+            "Routine background messages between devices (name lookups on "
+            "the local network, clock checks). Off keeps the list to what "
+            "matters."))
+        self.chatter.toggled.connect(lambda _b: self.refilter())
+        bar.addWidget(self.chatter)
+        hint = label("“Calm” groups busy moments; “Full speed” shows "
+                     "every line.", True)
+        hint.setMaximumWidth(640)
         lay.addWidget(hint)
         self.hint = empty_line()
+        self.hint.hide()
         lay.addWidget(self.hint)
-        self.tree = tree([("Kind", 120, False), ("Who", 230, False),
-                          ("What they did", 600, False), ("When", 90, False)])
-        self.tree.header().setStretchLastSection(True)
-        self.tree.setObjectName("feedList")
+        self.tree = sk().FeedList(self.win, "feedList")
+        self.tree.setAccessibleName(T("Happening"))
         self.tree.viewport().installEventFilter(self)
-        self.tree.itemActivated.connect(self._activated)
-        self.tree.itemClicked.connect(self._clicked)
+        self.tree.activated.connect(self._activated)
+        self.tree.clicked.connect(self._clicked)
+        sk().attach_empty(self.win, self.tree, "nodata", T("Nothing yet"), "")
         lay.addWidget(self.tree, 1)
         self.timer = QtCore.QTimer(self, singleShot=True)
         self.timer.timeout.connect(self._flush_tick)
         self.timer.start(300)
         self.update_pause_label()
+        self.tree.restyle()
+        self._blink = QtCore.QTimer(self, interval=500)
+        self._blink.timeout.connect(self._cursor)
+        self._blink.start()
+
+    def _cursor(self):
+        """Phosphor's block cursor blinks; nothing else animates."""
+        if self.is_shown() and self.win.style_name() == "Phosphor" and \
+                not self.tree.pm.items == [] and \
+                not sk().eng().reduced_motion():
+            self.tree.viewport().update()
 
     def first_focus(self):
         return self.tree
@@ -248,20 +266,11 @@ class FeedView(QtTab):
     def controls(self):
         return [("feed.speed", self.speed_box), ("feed.pause", self.pause_btn),
                 ("feed.now", self.now_btn), ("feed.filter", self.q),
-                ("feed.list", self.tree)]
-
-    WHAT_MAX = 720          # "When" stays near the event it times
-
-    def _fit_columns(self):
-        free = self.tree.viewport().width() - sum(
-            self.tree.columnWidth(i) for i in (0, 1)) - 90
-        self.tree.setColumnWidth(2, max(240, min(self.WHAT_MAX, free)))
+                ("feed.chatter", self.chatter), ("feed.list", self.tree)]
 
     def eventFilter(self, obj, ev):
         if obj is self.tree.viewport():
-            if ev.type() == QtCore.QEvent.Resize:
-                self._fit_columns()
-            elif ev.type() == QtCore.QEvent.Enter:
+            if ev.type() == QtCore.QEvent.Enter:
                 self.hover = True
                 self.update_pause_label()
             elif ev.type() == QtCore.QEvent.Leave:
@@ -271,12 +280,20 @@ class FeedView(QtTab):
 
     # ---- rows ----------------------------------------------------------
     def shown(self, did):
+        m = mw()
         if self.win.beginner_mode:
-            did = mw().beginner_plain(did)
-        return mw().translate_event(did)
+            did = m.beginner_plain(did)
+        out = m.translate_event(did)
+        if self.win.beginner_mode:
+            out = m.plain_event_text(out)
+        return out
 
     def _match(self, row):
         q = self.q.text().strip().lower()
+        if self.digest_line(row):
+            return True
+        if not self.chatter.isChecked() and CHATTER.search(str(row[2])):
+            return False
         return not q or q in f"{row[1]} {row[2]}".lower() or \
             q in self.shown(row[2]).lower()
 
@@ -284,34 +301,98 @@ class FeedView(QtTab):
     def digest_line(row):
         return str(row[1]) == "…"
 
-    def _item(self, row):
-        tag, who, did, when = row
+    def _item(self, row, c):
+        tag, who, did, when = row[:4]
         if self.digest_line(row):
-            # a digest line is not an event: one muted line across the
-            # row (no dot, no kind); a click shows every line
-            it = QtWidgets.QTreeWidgetItem(
-                [strip_symbol(self.shown(did)), "", "", ""])
-            f = it.font(0)
-            f.setItalic(True)
-            it.setFont(0, f)
-            it.setForeground(0, QtGui.QBrush(QtGui.QColor(
-                self.win.tok("muted_fg"))))
+            return dict(digest=True, row=row, text=strip_symbol(
+                self.shown(did)), a11y=strip_symbol(self.shown(did)))
+        who_s = T(strip_symbol(who))
+        do_s = strip_symbol(self.shown(did))
+        if do_s.startswith(who_s) or str(who) in do_s[:len(str(who)) + 1]:
+            sentence = do_s
+            do_only = do_s[len(who_s):].lstrip() if do_s.startswith(who_s) \
+                else do_s
         else:
-            it = QtWidgets.QTreeWidgetItem([
-                T(TAG_WORD.get(tag, "Other")), T(strip_symbol(who)),
-                strip_symbol(self.shown(did)), str(when)])
-            it.setIcon(0, dot_icon(kind_colour(self.win, tag)))
-        it.setData(0, Qt.UserRole, row)
-        return it
+            sentence = f"{who_s} {do_s}"
+            do_only = do_s
+        return dict(tag=tag, who=who_s, text_do=do_only, text=sentence,
+                    when=str(when), kc=c.kc(tag), n=row[4] if len(row) > 4
+                    else 0, t=sk().clock_secs(when), row=row,
+                    a11y=f"{sk().kind_word(tag)}: {sentence}, {when}",
+                    tip=sentence)
 
-    def _span(self, items):
+    def _group(self, items, c):
+        """Beginner: repeats from one device become one line
+        ("12 lookups from Alex-iPhone")."""
+        if not self.win.beginner_mode:
+            return items
+        out, i = [], 0
+        while i < len(items):
+            it = items[i]
+            j = i
+            while j + 1 < len(items) and not items[j + 1].get("digest") \
+                    and not it.get("digest") and items[j + 1]["tag"] == \
+                    it["tag"] and items[j + 1]["who"] == it["who"] and \
+                    it["tag"] in ("dns", "other"):
+                j += 1
+            n = j - i + 1
+            if n >= 3 and not it.get("digest"):
+                word = "%d lookups from %s" if it["tag"] == "dns" else \
+                    "%d background messages from %s"
+                s = T(word) % (n, it["who"])
+                g = dict(it, text=s, text_do=s.replace(it["who"], "").strip()
+                         if False else s, a11y=s, tip=s)
+                g["who"] = it["who"]
+                out.append(g)
+            else:
+                out.extend(items[i:j + 1])
+            i = j + 1
+        return out
+
+    def _decorate(self, items):
+        """Time position for the lanes (Studio) and the lane before (Scope)."""
+        ts = [it["t"] for it in items if not it.get("digest")]
+        if ts:
+            top = max(ts)
+            span = max(60, top - min(ts))
+            for it in items:
+                if not it.get("digest"):
+                    age = (top - it["t"]) % 86400
+                    it["frac"] = max(0.0, 1 - age / span)
+        prev = None
         for it in items:
-            if self.digest_line(it.data(0, Qt.UserRole)):
-                it.setFirstColumnSpanned(True)
+            if it.get("digest"):
+                continue
+            it["prev_lane"] = prev
+            prev = sk().LANE_OF.get(it["tag"], 3)
+        return items
 
-    def _clicked(self, item, _col):
-        row = item.data(0, Qt.UserRole)
-        if row and self.digest_line(row):
+    def _rebuild(self):
+        c = sk().ctx(self.win)
+        sel = self._selected_seq()
+        rows = [r for r in reversed(self.rows) if self._match(r)]
+        items = self._decorate(self._group(
+            [self._item(r, c) for r in rows], c))
+        bar = self.tree.verticalScrollBar()
+        y = bar.value()
+        self.tree.set_items(items)
+        bar.setValue(y)
+        if sel is not None:
+            for i, it in enumerate(items):
+                if it.get("n") == sel:
+                    self.tree.setCurrentIndex(self.tree.pm.index(i))
+                    break
+        self.refresh()
+
+    def _selected_seq(self):
+        i = self.tree.currentIndex()
+        if not i.isValid():
+            return None
+        return (i.data(Qt.UserRole) or {}).get("n")
+
+    def _clicked(self, idx):
+        it = idx.data(Qt.UserRole)
+        if it and it.get("digest"):
             self.full_speed()
 
     def full_speed(self):
@@ -322,12 +403,7 @@ class FeedView(QtTab):
             self.speed_box.setCurrentIndex(i)
 
     def refilter(self):
-        self.tree.clear()
-        items = [self._item(r) for r in reversed(self.rows)
-                 if self._match(r)]
-        self.tree.addTopLevelItems(items)
-        self._span(items)
-        self.refresh()
+        self._rebuild()
 
     def on_events(self, kind, events):
         if kind != "feed":
@@ -352,7 +428,9 @@ class FeedView(QtTab):
             self.hint.setText(T(
                 "Paused while the pointer is over the list — move it away "
                 "to resume") + (f" ({n} " + T("waiting") + ")" if n else ""))
+            self.hint.show()
         else:
+            self.hint.hide()
             self.refresh()
 
     def jump_to_now(self):
@@ -378,53 +456,69 @@ class FeedView(QtTab):
             else:
                 rows = [(b["tag"], b["who"], b["did"], b["when"])
                         for b in buf]
-            items = []
+            fresh = False
             for row in rows:
+                self.seq += 1
+                row = tuple(row) + (self.seq,)
                 self.rows.append(row)
-                if self._match(row):
-                    items.append(self._item(row))
-            for it in items:
-                self.tree.insertTopLevelItem(0, it)
-            self._span(items)
-            while self.tree.topLevelItemCount() > self.ROWS_KEEP:
-                self.tree.takeTopLevelItem(self.tree.topLevelItemCount() - 1)
-            self.refresh()
+                fresh = fresh or self._match(row)
+            if fresh:
+                self._rebuild()
         return cfg["interval"]
 
     def holding(self):
         """The pointer over a list that has lines holds it still; over an
         empty list there is nothing to hold, so new lines come in."""
-        return self.hover and self.tree.topLevelItemCount() > 0
+        return self.hover and self.tree.pm.rowCount() > 0
 
     def refresh(self):
+        if bool(self.win.beginner_mode) != self._beg:    # the mode changed
+            self._beg = bool(self.win.beginner_mode)
+            self.chatter.blockSignals(True)
+            self.chatter.setChecked(not self._beg)
+            self.chatter.blockSignals(False)
+            self._rebuild()
+            return
         if self.holding() and not self.paused:
             return
-        if self.tree.topLevelItemCount():
-            text = ""
+        if self.tree.pm.rowCount():
+            sk().show_empty(self.tree, False)
+            return
+        if self.rows and (self.q.text().strip() or
+                          not self.chatter.isChecked()):
+            sk().show_empty(self.tree, True, "filtered", T(
+                "Nothing matches"), T("Everything is hidden by “Show "
+                                      "only” or by the technical-chatter "
+                                      "switch. Clear them to see it."))
         elif self.ctl.data_mode in ("offline", "session"):
-            text = T("This feed shows what happens while MiniWireshark is "
-                     "watching live. For this capture, see the Timeline, "
-                     "Devices and Connections tabs.")
+            sk().show_empty(self.tree, True, "nodata", T(
+                "This feed is for live watching"), T(
+                "It shows what happens while MiniWireshark is watching "
+                "live. For this capture, see the Timeline, Devices and "
+                "Connections tabs."))
+        elif self.ctl.data_mode == "idle":
+            sk().show_empty(self.tree, True, "idle", T("Not watching yet"),
+                            T("Start watching and what your devices do "
+                              "will appear here as it happens."))
         else:
-            text = T("Nothing yet — this feed fills in as soon as "
-                     "MiniWireshark is watching and devices do something.")
-        self.hint.setText(text)
-        self.hint.setVisible(bool(text))
+            sk().show_empty(self.tree, True, "nodata", T("Nothing yet"), T(
+                "This feed fills in as soon as devices do something."))
 
     def on_style(self):
-        self.refilter()
+        self.tree.restyle()
+        self._rebuild()
 
-    def _activated(self, item, _col):
-        row = item.data(0, Qt.UserRole)
-        if row and self.digest_line(row):
+    def _activated(self, idx):
+        it = idx.data(Qt.UserRole)
+        if it and it.get("digest"):
             self.full_speed()
-        elif row:
-            self.q.setText(str(row[1]))
+        elif it:
+            self.q.setText(str(it["row"][1]))
 
     def reset(self):
         self.buffer.clear()
         self.rows.clear()
-        self.tree.clear()
+        self.tree.set_items([])
         self.refresh()
 
 
@@ -533,7 +627,7 @@ class TimelineView(QtTab):
                                               or "#8a5a00")
             it.setIcon(2, dot_icon(acol))
         else:
-            it.setIcon(2, dot_icon(kind_colour(self.win, kind)))
+            it.setIcon(2, dot_icon(sk().ctx(self.win).kc(kind)))
         it.setIcon(0, dot_icon(col))
         if sev != "INFO":
             it.setForeground(0, QtGui.QBrush(QtGui.QColor(col)))
