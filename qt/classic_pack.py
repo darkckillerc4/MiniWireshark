@@ -426,6 +426,7 @@ def apply(win, palette_name, core=None):
     assets = classic_qt_assets(k, folder)
     win.setStyleSheet(win.styleSheet() + classic_shell_qss(k, assets))
     win.classic_k = k
+    _STATE["k"] = k
     mark = getattr(win, "mark", None)
     if mark is not None:            # Tk Classic has the wordmark only
         mark.setVisible(False)
@@ -1019,3 +1020,216 @@ class ClassicLineChart(QtWidgets.QWidget):
             self._set_hover(None)
         else:
             super().keyPressEvent(e)
+
+
+# ---- the Classic Dashboard, painted for the style engine -------------
+# The engine's paint_dashboard / page_height call these when the look is
+# Legacy (style ""), instead of falling back to Sleek's rounded, shadowed,
+# filled page. Same regions as Tk: status headline, speed chart (Download
+# solid, Upload dashed 5/4, no fill), "Right now", "Busiest devices",
+# "What's using the network". Square, flat, native font, no motion.
+_DASH = {}
+
+
+def classic_tokens():
+    """The live Classic colours (set by apply), or None before the first
+    apply (the engine then keeps its own fallback)."""
+    return _STATE.get("k")
+
+
+def _tr(s):
+    return mw.translate_text(s) if mw is not None else s
+
+
+def _rate_fmt(v, full):
+    """Axis labels and readouts through the core formatter (SI, locale)."""
+    t = mw.format_rate(v, axis=not full)
+    return t if full else t.split(" ", 1)[0]   # the unit rides the top label
+
+
+def _font(px, bold=False, tnum=False, scale=1.0):
+    f = QtGui.QFont(QtWidgets.QApplication.font())
+    f.setPixelSize(max(10, round(px * scale)))
+    f.setWeight(QtGui.QFont.Weight(700 if bold else 400))
+    f.setHintingPreference(QtGui.QFont.PreferFullHinting)
+    if tnum and hasattr(QtGui.QFont, "Tag"):
+        f.setFeature(QtGui.QFont.Tag("tnum"), 1)
+    return f
+
+
+def need_dashboard(w):
+    """Minimum content height at width w."""
+    return 24 + 76 + 12 + (300 if w >= 1000 else 260 + 68) + 12 + \
+        (210 if w >= 1000 else 150) + 24
+
+
+def _box(p, r, k, fill=None):
+    p.setPen(QtGui.QPen(_hex(k["border"]), 1))
+    p.setBrush(_hex(fill or k["panel_bg"]))
+    p.drawRect(QtCore.QRectF(*r).adjusted(0.5, 0.5, -0.5, -0.5))
+
+
+def _bars(p, k, x, y, w, rows, gap, tint):
+    """Name left, size right, a 4 px bar under it relative to the first."""
+    top = max((b for _n, b in rows), default=1) or 1
+    f, fv = _font(13), _font(13, tnum=True)
+    for i, (name, b) in enumerate(rows):
+        yy = y + i * gap
+        p.setFont(f)
+        p.setPen(_hex(k["text_fg"]))
+        fm = QtGui.QFontMetrics(f)
+        val = mw.format_size(b)
+        vw = QtGui.QFontMetrics(fv).horizontalAdvance(val)
+        p.drawText(QtCore.QPointF(x, yy + fm.ascent()),
+                   fm.elidedText(name, Qt.ElideRight, int(w - vw - 12)))
+        p.setFont(fv)
+        p.setPen(_hex(k["muted_fg"]))
+        p.drawText(QtCore.QPointF(x + w - vw, yy + fm.ascent()), val)
+        by = yy + fm.height() + 3
+        p.fillRect(QtCore.QRectF(x, by, w, 4), _hex(k["grid"]))
+        p.fillRect(QtCore.QRectF(x, by, max(1.0, w * b / top), 4),
+                   _hex(tint))
+
+
+def paint_dashboard(p, w, h, d):
+    """Draw the Classic Dashboard into w x h from the engine's data dict
+    (bytes_down/up/packets per second, devices, protocols, status)."""
+    k = classic_tokens()
+    if k is None:
+        return
+    p.save()
+    p.fillRect(QtCore.QRectF(0, 0, w, h), _hex(k["tab_bg"]))
+    p.setRenderHint(QtGui.QPainter.TextAntialiasing, True)
+    m = 24
+    st = d.get("status") or {}
+    level = st.get("level") or "ok"
+    head = st.get("headline") or _tr("Nothing urgent")
+    detail = st.get("detail") or ""
+    lv = str(level).lower()
+    tone = k.get("good_fg", "#0b6b3a") if lv in ("ok", "info", "good") \
+        else k.get("warn_fg", "#8a5a00") if lv in ("warn", "warning") \
+        else k.get("bad_fg", k.get("danger_fg", "#b3261e"))
+    # status dot is paired with the words (never colour alone)
+    ft = _font(19, True)
+    fm = QtGui.QFontMetrics(ft)
+    p.setBrush(_hex(tone))
+    p.setPen(Qt.NoPen)
+    p.drawRect(QtCore.QRectF(m, m + fm.ascent() - 10, 10, 10))
+    p.setFont(ft)
+    p.setPen(_hex(k["heading_fg"]))
+    p.drawText(QtCore.QPointF(m + 18, m + fm.ascent()),
+               fm.elidedText(head, Qt.ElideRight, int(w - 2 * m - 18)))
+    if detail:
+        fb = _font(13)
+        p.setFont(fb)
+        p.setPen(_hex(k["muted_fg"]))
+        bfm = QtGui.QFontMetrics(fb)
+        p.drawText(QtCore.QPointF(m + 18, m + fm.height() + 4 + bfm.ascent()),
+                   bfm.elidedText(detail, Qt.ElideRight, int(w - 2 * m - 18)))
+    y = m + 76
+    wide = w >= 1000
+    ch = 300 if wide else 260
+    cw = int((w - 2 * m - 12) * (0.64 if wide else 1.0))
+    # ---- chart panel
+    down, up = list(d["bytes_down"]), list(d["bytes_up"])
+    first = next((i for i, v in enumerate(down) if v or up[i]),
+                 max(0, len(down) - 20))
+    first = max(0, min(first, len(down) - 20))
+    down, up = down[first:], up[first:]
+    span = len(down)
+    _box(p, (m, y, cw, ch), k)
+    chart = _DASH.get("chart")
+    series = [(_tr("Download") + "  " + (mw.format_rate(down[-1])
+                                         if down else ""), down,
+               k["chart_down"], False),
+              (_tr("Upload") + "  " + (mw.format_rate(up[-1])
+                                       if up else ""), up,
+               k["chart_up"], True)]
+    if chart is None:
+        chart = _DASH["chart"] = ClassicLineChart(
+            k, _tr("Speed right now"), series, _rate_fmt, floor=1000.0,
+            span=span, tr=_tr)
+        chart.setAttribute(Qt.WA_DontShowOnScreen, True)
+    chart.k = k
+    chart.title = _tr("Speed right now")
+    chart.resize(cw - 14, ch - 8)
+    chart.set_series(series, span)
+    dpr = p.device().devicePixelRatioF() if hasattr(
+        p.device(), "devicePixelRatioF") else 1.0
+    pm = QtGui.QPixmap(round((cw - 14) * dpr), round((ch - 8) * dpr))
+    pm.setDevicePixelRatio(dpr)
+    chart.render(pm)
+    p.drawPixmap(QtCore.QPoint(m + 6, y + 4), pm)
+    # ---- right column
+    if wide:
+        rx, rw = m + cw + 12, w - 2 * m - cw - 12
+        _box(p, (rx, y, rw, 112), k)
+        _caption(p, k, rx + 16, y + 10, _tr("Right now"))
+        devices = d.get("devices") or []
+        online = sum(1 for x in devices if str(x.get("state")) != "GONE"
+                     and str(x.get("state")) != "OFFLINE") or len(devices)
+        rows = ((_tr("Devices online"), str(online)),
+                (_tr("Upload"), mw.format_rate(up[-1] if up else 0)),
+                (_tr("Packets per second"),
+                 str(round((d.get("packets") or [0])[-1]))))
+        fl, fv = _font(13), _font(16, True, True)
+        for i, (lab, val) in enumerate(rows):
+            yy = y + 34 + i * 25
+            p.setFont(fl)
+            p.setPen(_hex(k["muted_fg"]))
+            p.drawText(QtCore.QPointF(rx + 16, yy + 14), lab)
+            p.setFont(fv)
+            p.setPen(_hex(k["value_fg"]))
+            p.drawText(QtCore.QRectF(rx, yy, rw - 16, 20),
+                       Qt.AlignRight | Qt.AlignVCenter, val)
+        by = y + 112 + 12
+        _box(p, (rx, by, rw, ch - 124), k)
+        _caption(p, k, rx + 16, by + 10, _tr("Busiest devices"))
+        n = max(1, int((ch - 124 - 40) // 40))
+        rows = [(x["name"], x["up"] + x["down"]) for x in devices[:n]]
+        _bars(p, k, rx + 16, by + 34, rw - 32, rows, 40, k["chart_down"])
+    else:                       # narrow: the same three figures in a strip
+        y += ch + 12
+        _box(p, (m, y, w - 2 * m, 56), k)
+        devices = d.get("devices") or []
+        rows = ((_tr("Devices online"), str(len(devices))),
+                (_tr("Upload"), mw.format_rate(up[-1] if up else 0)),
+                (_tr("Packets per second"),
+                 str(round((d.get("packets") or [0])[-1]))))
+        cwid = (w - 2 * m - 32) / 3
+        for i, (lab, val) in enumerate(rows):
+            x0 = m + 16 + i * cwid
+            p.setFont(_font(11, True))
+            p.setPen(_hex(k["muted_fg"]))
+            p.drawText(QtCore.QPointF(x0, y + 20), lab.upper())
+            p.setFont(_font(16, True, True))
+            p.setPen(_hex(k["value_fg"]))
+            p.drawText(QtCore.QPointF(x0, y + 44), val)
+        ch = 56 - 0
+    # ---- protocols
+    py = y + ch + 12
+    ph = 210 if wide else 150
+    _box(p, (m, py, w - 2 * m, ph), k)
+    _caption(p, k, m + 16, py + 10, _tr("What's using the network"))
+    f12 = _font(12)
+    p.setFont(f12)
+    p.setPen(_hex(k["muted_fg"]))
+    note = _tr("Bars are relative to the busiest.")
+    p.drawText(QtCore.QPointF(w - m - 16 - QtGui.QFontMetrics(f12)
+                              .horizontalAdvance(note), py + 24), note)
+    prot = [(n_, b) for n_, b in (d.get("protocols") or [])[:6]]
+    cols = 2 if wide else 1
+    per = 3 if wide else 3
+    colw = (w - 2 * m - 32 - 32 * (cols - 1)) / cols
+    for c in range(cols):
+        _bars(p, k, m + 16 + c * (colw + 32), py + 40, colw,
+              prot[c * per:(c + 1) * per], 50 if wide else 34,
+              k["accent"])
+    p.restore()
+
+
+def _caption(p, k, x, y, text):
+    f = _font(13, True)
+    p.setFont(f)
+    p.setPen(_hex(k["heading_fg"]))
+    p.drawText(QtCore.QPointF(x, y + QtGui.QFontMetrics(f).ascent()), text)
