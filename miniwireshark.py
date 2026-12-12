@@ -9707,14 +9707,8 @@ def is_private_ip(ip):
 
 
 def _human_bytes(n):
-    # 5.3.4 QA: the unit is chosen after rounding, so 1,048,575 bytes is
-    # "1.0 MB", not "1024.0 KB".
-    n = float(n or 0)
-    for unit in ("B", "KB", "MB", "GB"):
-        if round(n, 0 if unit == "B" else 1) < 1024 or unit == "GB":
-            return f"{n:.0f} {unit}" if unit == "B" else f"{n:.1f} {unit}"
-        n /= 1024
-    return f"{n:.1f} GB"
+    """Kept for its many callers: the canonical size text."""
+    return format_size(n)
 
 
 # 5.3.4: carrier-grade NAT / Tailscale space (RFC 6598), never the Internet
@@ -10076,19 +10070,100 @@ DHCPV6_MSG = {1: "looking for an IPv6 address (Solicit)",
               9: "declining an address", 11: "asking for network settings"}
 
 
+def _decimal_mark():
+    """The decimal separator of the current language."""
+    return "," if CURRENT_LOCALE in ("fr", "es") else "."
+
+
+_SI_UNITS = {"en": ("B", "kB", "MB", "GB", "TB"),
+             "es": ("B", "kB", "MB", "GB", "TB"),
+             "fr": ("o", "ko", "Mo", "Go", "To")}
+
+
+def _si_number(v, axis=False):
+    """v (already scaled) -> at most 3 significant digits: 1.5, 12.3, 123
+    (the same digits an axis shows, without a trailing ".0")."""
+    a = abs(v)
+    text = f"{v:.1f}" if a < 100 else f"{v:.0f}"
+    if axis and "." in text:
+        text = text.rstrip("0").rstrip(".")
+    return text.replace(".", _decimal_mark())
+
+
+def _si_scale(v, steps):
+    """-> (scaled value, index of unit): the unit is chosen after
+    rounding, so 999,950 bytes read "1.0 MB", never "1000.0 kB"."""
+    v = float(v or 0)
+    k = 0
+    while k < steps - 1 and round(abs(v), 0 if k == 0 else 1) >= 1000:
+        v /= 1000.0
+        k += 1
+    if k and k < steps - 1 and round(abs(v), 1 if abs(v) < 100 else 0) \
+            >= 1000:
+        v /= 1000.0
+        k += 1
+    return v, k
+
+
+def format_size(b, axis=False):
+    """Bytes -> "512 B", "1.5 kB", "12.3 MB", "123 GB" (SI, 1000 based;
+    French "ko", "Mo"; locale decimal mark)."""
+    units = _SI_UNITS.get(CURRENT_LOCALE, _SI_UNITS["en"])
+    v, k = _si_scale(b, len(units))
+    num = f"{v:.0f}" if k == 0 else _si_number(v, axis)
+    return f"{num} {units[k]}"
+
+
+def format_rate(b, axis=False):
+    """Bytes per second -> "512 B/s", "1.5 kB/s", "12.3 MB/s"."""
+    units = _SI_UNITS.get(CURRENT_LOCALE, _SI_UNITS["en"])
+    v, k = _si_scale(b, len(units))
+    num = f"{v:.0f}" if k == 0 else _si_number(v, axis)
+    return f"{num} {units[k]}/s"
+
+
+_DURATION_WORDS = {"en": ("s", "min", "h", "d"), "es": ("s", "min", "h", "d"),
+                   "fr": ("s", "min", "h", "j")}
+
+
+def format_duration(sec):
+    """Seconds -> "<1 s", "42 s", "1 min 05 s", "2 h 05 min", "3 d 4 h"."""
+    try:
+        raw = max(0.0, float(sec or 0))
+    except (TypeError, ValueError):
+        raw = 0.0
+    s_, m_, h_, d_ = _DURATION_WORDS.get(CURRENT_LOCALE,
+                                         _DURATION_WORDS["en"])
+    if 0 < raw < 1:
+        return f"<1 {s_}"
+    n = int(raw)
+    if n < 60:
+        return f"{n} {s_}"
+    if n < 3600:
+        return f"{n // 60} {m_} {n % 60:02d} {s_}"
+    if n < 86400:
+        return f"{n // 3600} {h_} {(n % 3600) // 60:02d} {m_}"
+    return f"{n // 86400} {d_} {(n % 86400) // 3600} {h_}"
+
+
 def axis_number(v):
     """A chart axis number with as many decimals as small values need,
     so neighbouring grid lines never read the same (crowd test #27: a
-    DNS axis from 0 to 0.5 ms read "0" twice)."""
+    DNS axis from 0 to 0.5 ms read "0" twice). No trailing ".0"; the
+    decimal mark of the current language."""
     v = float(v or 0)
     if v == 0:
         return "0"
     a = abs(v)
     if a < 1:
-        return f"{v:.2f}"
-    if a < 10:
-        return f"{v:.1f}"
-    return f"{v:,.0f}"
+        text = f"{v:.2f}"
+    elif a < 10:
+        text = f"{v:.1f}"
+    else:
+        return f"{v:,.0f}"
+    if "." in text:
+        text = text.rstrip("0").rstrip(".")
+    return text.replace(".", _decimal_mark())
 
 
 def bit_rate(bps):
@@ -10102,31 +10177,12 @@ def bit_rate(bps):
 
 
 def human_rate(bps):
-    """Bytes per second → friendly text."""
-    bps = float(bps or 0)
-    for unit in ("B/s", "KB/s", "MB/s", "GB/s"):
-        if round(bps, 0 if unit == "B/s" else 1) < 1024 or unit == "GB/s":
-            return f"{bps:.0f} {unit}" if unit == "B/s" else \
-                f"{bps:.1f} {unit}"
-        bps /= 1024
-    return f"{bps:.1f} GB/s"
+    """Bytes per second → friendly text (the canonical format_rate)."""
+    return format_rate(bps)
 
 
 def human_duration(sec):
-    try:
-        raw = max(0.0, float(sec or 0))
-    except (TypeError, ValueError):
-        raw = 0.0
-    if 0 < raw < 1:
-        return "<1s"            # was "0s" for a connection that lasted 0.4 s
-    sec = int(raw)
-    if sec < 60:
-        return f"{sec}s"
-    if sec < 3600:
-        return f"{sec // 60}m {sec % 60:02d}s"
-    if sec < 86400:
-        return f"{sec // 3600}h {(sec % 3600) // 60:02d}m"
-    return f"{sec // 86400}d {(sec % 86400) // 3600}h"
+    return format_duration(sec)
 
 
 def fmt_clock(ts, with_date=False):
@@ -31971,7 +32027,7 @@ Yes ¦ Oui ¦ Sí
 Welcome — your network, explained in plain English ¦ Bienvenue — votre réseau expliqué simplement ¦ Bienvenido — su red, explicada con palabras sencillas
 Healthy ¦ Sain ¦ Correcto
 Start Monitoring ¦ Commencer la surveillance ¦ Empezar a vigilar
-Pick the best network card and start watching. ¦ Choisit la meilleure carte réseau et commence à observer. ¦ Elige la mejor tarjeta de red y empieza a observar.
+Pick the best network card and start watching. ¦ Choisit la meilleure carte réseau et commence à observer. ¦ Elija la mejor tarjeta de red y empiece a observar.
 Try Demo Mode ¦ Essayer le mode démo ¦ Probar el modo demo
 Explore with simulated data. Nothing real is shown. ¦ Explorer avec des données simulées. Rien de réel n'est affiché. ¦ Explore con datos simulados. No se muestra nada real.
 Quick Start Guide ¦ Guide de démarrage rapide ¦ Guía de inicio rápido
@@ -32078,7 +32134,7 @@ Local IP ¦ IP locale ¦ IP local
 MAC address ¦ Adresse MAC ¦ Dirección MAC
 Made by ¦ Fabricant ¦ Fabricante
 Confidence ¦ Confiance ¦ Confianza
-Evidence ¦ Preuve ¦ Prueba
+Evidence ¦ Preuves ¦ Evidencia
 Status ¦ État ¦ Estado
 Traffic ↑/↓ ¦ Trafic ↑/↓ ¦ Tráfico ↑/↓
 Last seen ¦ Vu en dernier ¦ Última vez
@@ -32146,7 +32202,7 @@ New this hour ¦ Nouveaux cette heure ¦ Nuevos en esta hora
 Forget dragged positions ¦ Oublier les positions déplacées ¦ Olvidar posiciones movidas
 List view ¦ Vue en liste ¦ Vista de lista
 Map view ¦ Vue en carte ¦ Vista de mapa
-Kind ¦ Genre ¦ Clase
+Kind ¦ Type ¦ Tipo
 Address ¦ Adresse ¦ Dirección
 Connected via ¦ Connecté via ¦ Conectado mediante
 Network health ¦ Santé du réseau ¦ Salud de la red
@@ -33708,7 +33764,7 @@ This device is no longer listed (it expired, or the data was cleared). ¦ Cet ap
 This item is no longer listed (it expired, or the data was cleared or replaced). ¦ Cet élément n'est plus dans la liste (il a expiré, ou les données ont été effacées ou remplacées). ¦ Este elemento ya no está en la lista (caducó o los datos se borraron o se reemplazaron).
 Open it ¦ L'ouvrir ¦ Abrirlo
 Paused while the pointer is over the list — move it away to resume ¦ En pause tant que le pointeur est sur la liste — éloignez-le pour reprendre ¦ En pausa mientras el puntero está sobre la lista: apártelo para continuar
-Start here ¦ Commencer ici ¦ Empieza aquí
+Start here ¦ Commencer ici ¦ Empiece aquí
 The device list ¦ La liste des appareils ¦ La lista de dispositivos
 How we know column ¦ La colonne « Comment on le sait » ¦ La columna «Cómo lo sabemos»
 The state line ¦ La ligne d'état ¦ La línea de estado
@@ -35180,6 +35236,100 @@ Search devices, sites, alerts ¦ Chercher appareils, sites, alertes ¦ Buscar di
 %d views ¦ %d vues ¦ %d vistas
 %s next ¦ %s : suivante ¦ %s: siguiente
 %s moves here ¦ %s vient ici ¦ %s viene aquí
+Tools ¦ Outils ¦ Herramientas
+open alert ¦ alerte ouverte ¦ alerta abierta
+Alerts are unusual behaviour, never a verdict that something is hacked. Each one keeps what was seen apart from what it might mean. ¦ Une alerte signale un comportement inhabituel, jamais la preuve d'un piratage. Chacune sépare ce qui a été vu de ce que cela peut signifier. ¦ Una alerta señala un comportamiento inusual, nunca un veredicto de que algo ha sido hackeado. Cada una separa lo que se vio de lo que podría significar.
+Search alerts ¦ Rechercher dans les alertes ¦ Buscar alertas
+The newest serious alert first ¦ L'alerte grave la plus récente d'abord ¦ Primero la alerta grave más reciente
+Nothing needs attention ¦ Rien à signaler ¦ Nada requiere atención
+%d other new alerts, %d in total ¦ %d autres nouvelles alertes, %d au total ¦ %d alertas nuevas más, %d en total
+1 needs attention ¦ 1 demande votre attention ¦ 1 requiere atención
+%d shown ¦ %d affichés ¦ %d mostrados
+%d need attention ¦ %d demandent votre attention ¦ %d requieren atención
+No alerts match. ¦ Aucune alerte ne correspond. ¦ Ninguna alerta coincide.
+No alerts. Anything unusual on your network shows up here. ¦ Aucune alerte. Tout ce qui sort de l'ordinaire sur votre réseau apparaît ici. ¦ Sin alertas. Todo lo inusual en su red aparece aquí.
+Dashboard: your network at a glance ¦ Tableau de bord : votre réseau en un coup d'œil ¦ Panel: su red de un vistazo
+Sort devices ¦ Trier les appareils ¦ Ordenar dispositivos
+Double-click a device for details, or right-click for actions. ¦ Double-cliquez sur un appareil pour les détails, ou faites un clic droit pour les actions. ¦ Haga doble clic en un dispositivo para ver los detalles, o clic derecho para las acciones.
+Merging opens in the classic window for now. ¦ La fusion s'ouvre pour l'instant dans la fenêtre classique. ¦ Por ahora, la fusión se abre en la ventana clásica.
+No devices match the filter. ¦ Aucun appareil ne correspond au filtre. ¦ Ningún dispositivo coincide con el filtro.
+%d devices ¦ %d appareils ¦ %d dispositivos
+%d online right now ¦ %d en ligne en ce moment ¦ %d en línea ahora mismo
+, filtered ¦ , filtrés ¦ , filtrados
+once ¦ une fois ¦ una vez
+Secure sites show only their name, never the page. ¦ Les sites sécurisés n'affichent que leur nom, jamais la page. ¦ Los sitios seguros solo muestran su nombre, nunca la página.
+No websites match the search. ¦ Aucun site ne correspond à la recherche. ¦ Ningún sitio web coincide con la búsqueda.
+Filter packets to this site ¦ Filtrer les paquets sur ce site ¦ Filtrar los paquetes de este sitio
+Show lookups ¦ Afficher les recherches de noms ¦ Mostrar consultas de nombres
+Website-name lookups sent to your router. Normal, and hidden unless you ask. ¦ Recherches de noms de sites envoyées à votre box. Normal, et masqué sauf demande. ¦ Consultas de nombres de sitios enviadas a su router. Es normal, y se ocultan salvo que usted lo pida.
+No connections match the search. ¦ Aucune connexion ne correspond à la recherche. ¦ Ninguna conexión coincide con la búsqueda.
+Public addresses your devices talked to. Never devices on your network. ¦ Adresses publiques avec lesquelles vos appareils ont communiqué. Jamais des appareils de votre réseau. ¦ Direcciones públicas con las que hablaron sus dispositivos. Nunca dispositivos de su red.
+No Internet hosts match the search. ¦ Aucun hôte Internet ne correspond à la recherche. ¦ Ningún host de Internet coincide con la búsqueda.
+Show its connections ¦ Afficher ses connexions ¦ Mostrar sus conexiones
+%d times ¦ %d fois ¦ %d veces
+%d connections ¦ %d connexions ¦ %d conexiones
+%s received, %s sent ¦ %s reçus, %s envoyés ¦ %s recibidos, %s enviados
+1 Internet host ¦ 1 hôte Internet ¦ 1 host de Internet
+1 is not encrypted ¦ 1 n'est pas chiffré ¦ 1 no está cifrado
+%d open right now ¦ %d ouvertes en ce moment ¦ %d abiertas ahora mismo
+1 was reset ¦ 1 a été réinitialisée ¦ 1 fue restablecida
+%d Internet hosts ¦ %d hôtes Internet ¦ %d hosts de Internet
+%d are not encrypted ¦ %d ne sont pas chiffrées ¦ %d no están cifradas
+not encrypted ¦ non chiffré ¦ sin cifrar
+%d were reset ¦ %d ont été réinitialisées ¦ %d fueron restablecidas
+%d names ¦ %d noms ¦ %d nombres
+Letter = how sure a device is real: H high, M medium, L low, ? unconfirmed · hollow = offline · dashed line = logical (inferred) · ring = open alert ¦ Lettre = degré de certitude qu'un appareil existe : H élevé, M moyen, L faible, ? non confirmé · creux = hors ligne · trait en pointillés = lien logique (déduit) · anneau = alerte ouverte ¦ Letra = qué tan seguro es que un dispositivo existe: H alta, M media, L baja, ? sin confirmar · hueco = sin conexión · línea discontinua = lógica (deducida) · anillo = alerta abierta
+1 device around your router ¦ 1 appareil autour de votre box ¦ 1 dispositivo alrededor de su router
+%d online. Lines are logical: they show who uses the router, not the cables. ¦ %d en ligne. Les traits sont logiques : ils montrent qui utilise la box, pas les câbles. ¦ %d en línea. Las líneas son lógicas: muestran quién usa el router, no los cables.
+Network health checks ¦ Contrôles de l'état du réseau ¦ Comprobaciones de salud de la red
+Your network looks healthy ¦ Votre réseau semble en bonne santé ¦ Su red parece estar sana
+%d devices around your router ¦ %d appareils autour de votre box ¦ %d dispositivos alrededor de su router
+1 thing needs a look ¦ 1 point à vérifier ¦ 1 cosa merece una revisión
+%d things need a look ¦ %d points à vérifier ¦ %d cosas merecen una revisión
+%d checks, none with a problem ¦ %d contrôles, aucun problème ¦ %d comprobaciones, ninguna con problemas
+Not in the new window yet ¦ Pas encore dans la nouvelle fenêtre ¦ Todavía no está en la ventana nueva
+You can use this view in the Legacy window for now. ¦ Pour l'instant, vous pouvez utiliser cette vue dans la fenêtre classique. ¦ Por ahora puede usar esta vista en la ventana clásica.
+Not in this window yet. Switch to Legacy to use it. ¦ Pas encore dans cette fenêtre. Passez en mode classique pour l'utiliser. ¦ Todavía no está en esta ventana. Cambie a Clásico para usarlo.
+Showing %d of %d ¦ %d affichés sur %d ¦ Mostrando %d de %d
+1 alert needs attention ¦ 1 alerte demande votre attention ¦ 1 alerta requiere atención
+%d alerts need attention ¦ %d alertes demandent votre attention ¦ %d alertas requieren atención
+%d things to check ¦ %d points à vérifier ¦ %d cosas por revisar
+Nothing checked yet ¦ Rien n'a encore été vérifié ¦ Aún no se ha comprobado nada
+Nothing wrong so far ¦ Rien d'anormal pour l'instant ¦ Nada raro por ahora
+Your network looks fine ¦ Votre réseau semble en ordre ¦ Su red parece estar bien
+Start watching or try Demo Mode to see your network. ¦ Lancez la surveillance ou essayez le mode démo pour voir votre réseau. ¦ Empiece a observar o pruebe el modo demo para ver su red.
+The health checks have not run yet. ¦ Les contrôles n'ont pas encore été lancés. ¦ Las comprobaciones todavía no se han ejecutado.
+No open alerts, no failing checks. ¦ Aucune alerte ouverte, aucun contrôle en échec. ¦ Sin alertas abiertas ni comprobaciones fallidas.
+port ¦ port ¦ puerto
+Sheet ¦ Feuille ¦ Hoja
+Not checked ¦ Non vérifié ¦ Sin comprobar
+What's this? ¦ Qu'est-ce que c'est ? ¦ ¿Qué es esto?
+Explain this page (F1): write out what marks, states and alerts mean, right where they are ¦ Expliquer cette page (F1) : écrit sur place ce que signifient les repères, les états et les alertes ¦ Explicar esta página (F1): escribe, justo donde están, lo que significan las marcas, los estados y las alertas
+Refresh network cards ¦ Actualiser les cartes réseau ¦ Actualizar las tarjetas de red
+Demo ¦ Démo ¦ Demo
+Export, Demo Mode, network card and capture filter ¦ Export, mode démo, carte réseau et filtre de capture ¦ Exportar, modo demo, tarjeta de red y filtro de captura
+Network card and capture filter (Advanced) ¦ Carte réseau et filtre de capture (avancé) ¦ Tarjeta de red y filtro de captura (avanzado)
+Nothing leaves this computer. MiniWireshark sends no discovery probes, health checks, name lookups, downloads or update checks. Watching continues. ¦ Rien ne quitte cet ordinateur. MiniWireshark n'envoie ni sondes de découverte, ni contrôles d'état, ni recherches de noms, ni téléchargements, ni recherches de mises à jour. La surveillance continue. ¦ Nada sale de este equipo. MiniWireshark no envía sondeos de descubrimiento, comprobaciones de salud, consultas de nombres, descargas ni búsquedas de actualizaciones. La observación continúa.
+Demo data - not live traffic ¦ Données de démonstration, pas du trafic réel ¦ Datos de demostración, no tráfico real
+Everything shown is simulated sample data. ¦ Tout ce qui est affiché est un exemple simulé. ¦ Todo lo que se muestra son datos de ejemplo simulados.
+Not watching ¦ Pas de surveillance ¦ Sin observar
+Click “Start watching” to watch your network, or try Demo Mode from the Demo menu. ¦ Cliquez sur « Lancer la surveillance » pour observer votre réseau, ou essayez le mode démo dans le menu Démo. ¦ Pulse «Empezar a observar» para observar su red, o pruebe el modo demo desde el menú Demo.
+Stop watching ¦ Arrêter la surveillance ¦ Dejar de observar
+Stop watching (demo data: use Exit demo to leave) ¦ Arrêter la surveillance (données de démo : utilisez « Quitter la démo ») ¦ Dejar de observar (datos de demo: use «Salir de la demo»)
+Show or hide the Details panel: what MiniWireshark knows about the thing you picked, and how it knows (F2) ¦ Afficher ou masquer le panneau Détails : ce que MiniWireshark sait de l'élément choisi, et comment il le sait (F2) ¦ Mostrar u ocultar el panel Detalles: lo que MiniWireshark sabe del elemento elegido y cómo lo sabe (F2)
+Select any row to see what it means ¦ Sélectionnez une ligne pour voir ce qu'elle signifie ¦ Seleccione una fila para ver qué significa
+Click a device, website, connection or alert: MiniWireshark shows what it knows about it, and how it knows. ¦ Cliquez sur un appareil, un site, une connexion ou une alerte : MiniWireshark montre ce qu'il en sait, et comment il le sait. ¦ Haga clic en un dispositivo, sitio web, conexión o alerta: MiniWireshark muestra lo que sabe de él y cómo lo sabe.
+show or hide this panel ¦ afficher ou masquer ce panneau ¦ mostrar u ocultar este panel
+move between the areas ¦ passer d'une zone à l'autre ¦ moverse entre las áreas
+search everything ¦ tout rechercher ¦ buscar en todo
+Getting your network ready ¦ Préparation de votre réseau ¦ Preparando su red
+Opening the Modern window ¦ Ouverture de la fenêtre moderne ¦ Abriendo la ventana moderna
+Downloading the Modern window ¦ Téléchargement de la fenêtre moderne ¦ Descargando la ventana moderna
+({a} of {b} MB) ¦ ({a} sur {b} Mo) ¦ ({a} de {b} MB)
+about {t} left ¦ environ {t} restantes ¦ quedan unos {t}
+Keep classic ¦ Garder le classique ¦ Mantener el clásico
+Download cancelled. Modern stays in this window; choose Modern in Settings → Appearance to try again. ¦ Téléchargement annulé. Le style moderne reste dans cette fenêtre ; choisissez Moderne dans Réglages → Apparence pour réessayer. ¦ Descarga cancelada. Moderno se queda en esta ventana; elija Moderno en Ajustes → Apariencia para intentarlo de nuevo.
+The Modern window could not be downloaded, so the classic window stays. Try again by choosing Modern in Settings → Appearance. ¦ La fenêtre moderne n'a pas pu être téléchargée : la fenêtre classique reste en place. Réessayez en choisissant Moderne dans Réglages → Apparence. ¦ No se pudo descargar la ventana moderna, así que se queda la ventana clásica. Vuelva a intentarlo eligiendo Moderno en Ajustes → Apariencia.
 """
 
 I18N = {"fr": {}, "es": {}}
@@ -36795,6 +36945,23 @@ def translate_text(s, locale=None):
             if len(I18N_REVERSE) > 50000:
                 I18N_REVERSE.clear()
             I18N_REVERSE[out] = s
+    return out
+
+
+def untranslated(strings, locale):
+    """CO-05: the strings (of `strings`) that stay English in `locale`
+    although they hold words: no catalog entry, no pattern that fits.
+    qt/check_qt.py fails on any T() literal listed here for fr and es."""
+    if locale == "en":
+        return []
+    table = I18N.get(locale) or {}
+    out = []
+    for text in strings:
+        if not isinstance(text, str) or not re.search(r"[A-Za-z]{2}", text):
+            continue
+        if text in table or translate_text(text, locale) != text:
+            continue
+        out.append(text)
     return out
 
 
@@ -65511,7 +65678,7 @@ proc ::mw_retheme {w map fgnew deffg} {
                 "is checked before it is used, and it goes into "
                 "MiniWireshark's own folder, not into your Python."
             ).format(mb=qt_download_mb()),
-            translate_text("Download"), translate_text("Keep classic"))
+            translate_text("Download now"), translate_text("Keep classic"))
         if not ok:
             cfg.set("appearance.toolkit", "Tk")
             cfg.save()
@@ -103681,22 +103848,37 @@ def t_534_ci_inspector_lent_when_opening_narrow(ctx):
 
 @self_test()
 def t_b9_human_bytes(ctx):
-    """B9: sizes in B (whole), KB/MB/GB (one decimal), never past GB."""
+    """D-UNITS: sizes in SI (1000-based): B whole, kB/MB/GB/TB with at
+    most three digits, the unit chosen after rounding."""
     assert _human_bytes(None) == _human_bytes(0) == "0 B"
-    assert _human_bytes(1023) == "1023 B" and _human_bytes(1024) == "1.0 KB"
-    assert _human_bytes(1536) == "1.5 KB"
-    assert _human_bytes(1048576) == "1.0 MB"
-    assert _human_bytes(5 * 2 ** 30) == "5.0 GB"
-    assert _human_bytes(3 * 2 ** 40) == "3072.0 GB"
+    assert _human_bytes(999) == "999 B" and _human_bytes(1000) == "1.0 kB"
+    assert _human_bytes(1536) == "1.5 kB"
+    assert _human_bytes(999950) == "1.0 MB"
+    assert _human_bytes(5 * 10 ** 9) == "5.0 GB"
+    assert format_size(12345, axis=True) == "12.3 kB"
+    assert format_size(2000, axis=True) == "2 kB"
 
 
 @self_test()
 def t_b9_human_rate(ctx):
-    """B9: rates in B/s (whole), KB/s, MB/s, GB/s (one decimal)."""
+    """D-UNITS: rates in B/s, kB/s, MB/s, GB/s; French "ko/s" with a
+    decimal comma; durations in one form."""
     assert human_rate(None) == human_rate(0) == "0 B/s"
-    assert human_rate(1023) == "1023 B/s" and human_rate(1024) == "1.0 KB/s"
-    assert human_rate(2.5 * 2 ** 20) == "2.5 MB/s"
-    assert human_rate(2000 * 2 ** 30) == "2000.0 GB/s"
+    assert human_rate(999) == "999 B/s" and human_rate(1000) == "1.0 kB/s"
+    assert human_rate(2.5e6) == "2.5 MB/s"
+    assert human_rate(150e9) == "150 GB/s"
+    assert format_duration(65) == "1 min 05 s" and \
+        format_duration(0.4) == "<1 s" and format_duration(7500) == \
+        "2 h 05 min"
+    global CURRENT_LOCALE
+    old = CURRENT_LOCALE
+    CURRENT_LOCALE = "fr"
+    try:
+        assert format_rate(1500) == "1,5 ko/s"
+        assert format_size(2.5e6) == "2,5 Mo"
+        assert axis_number(0.5) == "0,5"
+    finally:
+        CURRENT_LOCALE = old
 
 
 @self_test()
