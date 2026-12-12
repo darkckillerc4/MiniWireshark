@@ -3,6 +3,7 @@ The page is drawn by the style engine (mw_qt_style): one composition per style, 
 from PySide6 import QtCore, QtGui, QtWidgets
 from PySide6.QtCore import Qt
 
+import mw_qt_app as qa
 from mw_qt_app import QtTab, register_tab, T, load_style_engine
 
 
@@ -11,9 +12,8 @@ class DashCanvas(QtWidgets.QWidget):
         super().__init__()
         self.view = view
         self.data = None
-        self.setFocusPolicy(Qt.StrongFocus)
+        self.setFocusPolicy(Qt.NoFocus)          # the page is a picture: the real buttons under it take the Tab key
         self.setAccessibleName(T("Dashboard: your network at a glance"))
-        self.setToolTip(T("Press Enter to see every device"))
         self.setMinimumSize(320, 200)
 
     def paintEvent(self, _ev):
@@ -26,16 +26,7 @@ class DashCanvas(QtWidgets.QWidget):
         except Exception:                            # noqa: BLE001
             import mw_qt_app
             mw_qt_app.mw.LOG.exception("Qt Dashboard paint")
-        if self.hasFocus():  # a visible focus ring for keyboard users
-            p.setPen(QtGui.QPen(QtGui.QColor(self.view.win.tok("accent")), 2))
-            p.drawRect(self.rect().adjusted(1, 1, -2, -2))
         p.end()
-
-    def keyPressEvent(self, ev):
-        if ev.key() in (Qt.Key_Return, Qt.Key_Enter):
-            self.view.win.goto("devices")
-        else:
-            super().keyPressEvent(ev)
 
 
 @register_tab
@@ -47,25 +38,59 @@ class DashboardView(QtTab):
         lay = QtWidgets.QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
         self.canvas = DashCanvas(self)
+        self.page = QtWidgets.QWidget(); self.page.setFocusPolicy(Qt.NoFocus)
+        pl = QtWidgets.QVBoxLayout(self.page); pl.setContentsMargins(0, 0, 0, 0); pl.setSpacing(0)
+        pl.addWidget(self.canvas)
+        strip = QtWidgets.QWidget(); sl = QtWidgets.QHBoxLayout(strip)
+        m = getattr(qa, "PAGE_MARGIN", 24)
+        sl.setContentsMargins(m, 8, m, 24); sl.setSpacing(8)
+        self.b1 = QtWidgets.QPushButton(); self.b2 = QtWidgets.QPushButton()
+        sl.addWidget(self.b1); sl.addWidget(self.b2); sl.addStretch(1)
+        self._fn = (lambda: None, lambda: None)
+        self.b1.clicked.connect(lambda: self._fn[0]()); self.b2.clicked.connect(lambda: self._fn[1]())
+        self.strip = strip
+        pl.addWidget(strip)                      # the 56 px bottom pad: real buttons, then air
         self.scroll = QtWidgets.QScrollArea()
         self.scroll.setFrameShape(QtWidgets.QFrame.NoFrame)
         self.scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
-        self.scroll.setWidget(self.canvas)
+        self.scroll.setWidgetResizable(True)
+        self.scroll.setWidget(self.page)
         self.scroll.viewport().installEventFilter(self)
+        self.scroll.setFocusPolicy(Qt.NoFocus)
         lay.addWidget(self.scroll, 1)
+        self._mode = None
+        self._buttons()
+
+    def _buttons(self):
+        idle = self.ctl.data_mode not in ("live", "demo") and not self.model.registry.by_key
+        if idle == self._mode:
+            return
+        self._mode = idle
+        if idle:
+            self.b1.setText(T("Start watching")); self.b1.setObjectName("primary"); self._fn = (self.win.start_capture, self.win.toggle_demo)
+            self.b2.setText(T("Try Demo Mode"))
+        else:
+            self.b1.setText(T("See every device")); self.b1.setObjectName("primary"); self._fn = (lambda: self.win.goto("devices"), lambda: self.win.goto("alerts"))
+            self.b2.setText(T("See alerts"))
+        for b in (self.b1, self.b2):
+            b.style().unpolish(b); b.style().polish(b)
 
     def eventFilter(self, obj, ev):
         if ev.type() == QtCore.QEvent.Resize:
             eng = load_style_engine()
-            w = self.scroll.viewport().width()
-            self.canvas.resize(w, eng.page_height(w) if eng else 400)
+            w = self.scroll.viewport().width(); vh = self.scroll.viewport().height()
+            self.canvas.setFixedHeight(max(200, (eng.page_height(w, vh - self.strip.sizeHint().height()) if eng else 400)))
         return False
 
     def refresh(self):
         eng = load_style_engine()
         if eng is None:
             return
-        self.canvas.data = eng.data_from_model(self.model, self.win.device_label)
+        st = self.win.overall_status()
+        self.canvas.data = eng.data_from_model(self.model, self.win.device_label, status=st, folio=self.win.view_folio("dash"))
+        self._buttons()
+        top = ", ".join("%s %s" % (d["name"], eng.fmt_size(d["up"] + d["down"])) for d in self.canvas.data.get("devices", [])[:3])
+        self.canvas.setAccessibleDescription(st.headline + ". " + st.detail + (" " + top if top else ""))
         self.canvas.update()
 
     def reset(self):
@@ -73,10 +98,11 @@ class DashboardView(QtTab):
         self.canvas.update()
 
     def on_style(self):
+        self.eventFilter(None, QtCore.QEvent(QtCore.QEvent.Resize))
         self.canvas.update()
 
     def controls(self):
-        return [("dash.page", self.canvas)]
+        return [("dash.primary", self.b1), ("dash.secondary", self.b2)]
 
     def first_focus(self):
-        return self.canvas
+        return self.b1
