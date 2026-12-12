@@ -1359,6 +1359,17 @@ def need_fiber(w):
 
 # ---------------------------------------------------------------- Blueprint: a drawing sheet with a title block and a schedule band
 def blueprint(p, D, t, dark, st, w, h):
+    """The plot scales to the 95th percentile (one spike must not flatten the drawing); a clipped peak keeps its chevron cap."""
+    xs = sorted(D.dn_mean); p95 = xs[min(len(xs) - 1, int(len(xs) * .95))]
+    old = D.top
+    D.top = min(old, nice(max(p95, 1) * 1.15))
+    try:
+        _blueprint(p, D, t, dark, st, w, h)
+    finally:
+        D.top = old
+
+
+def _blueprint(p, D, t, dark, st, w, h):
     m = _gm(w); narrow = w < 1100; ink = t["text"]
     sx0, sy0, sw0, sh0 = m - 8, m - 8, w - 2 * m + 16, h - 2 * m + 16 - 40
     # grid tile
@@ -1683,15 +1694,15 @@ def root(p, D, t, dark, st, w, h):
     nshow = len(line) if reduced_motion() else min(len(line), int(elt / .025))
     text(p, L, TOP - 2, fit(line[:nshow], fb, cwid - 24) + (cursor if nshow >= len(line) else ""), fb, ink, raw=True)
     if nshow < len(line): _live(p, 33)
-    mw_ = max(10, min(26, int((cwid / (1 if narrow else 3) - 22 * ch) / ch)))
+    mw_ = max(8, min(26, int((cwid / (1 if narrow else 3) - 26 * ch) / ch)))
     sy = TOP + 28
     mets = ((T_("down"), D.now_down / max(D.top, 1), fmt_rate(D.now_down), ink), (T_("up"), D.now_up / max(D.top, 1), fmt_rate(D.now_up), tx),
             (T_("pkts"), D.now_pk / tot_pk, (T_("%d packets/s") % D.now_pk) if not STATE.get("beginner") else pk_word(D), ink))
     for i, (nm, fr, val, col) in enumerate(mets):
         x = L + (0 if narrow else i * cwid / 3); y = sy + (i * lh if narrow else 0)
         text(p, x, y, nm, fb, dim, raw=True)
-        text(p, x + 3 * ch, y, _meter(fr, mw_), f, red if fr > .85 else col, raw=True)
-        text(p, x + (4 + mw_ + 2) * ch, y, val, f, ink, raw=True)
+        text(p, x + 6 * ch, y, _meter(fr, mw_), f, red if fr > .85 else col, raw=True)
+        text(p, x + (7 + mw_ + 2) * ch, y, val, f, ink, raw=True)
     sy2 = sy + (3 * lh if narrow else lh)
     act = D.active()
     text(p, L, sy2, "%s %d (%d %s)   %s %d   %s %s   %s %s" % (T_("devices"), len(D.devices), act, T_("active"), T_("alerts"), D.count,
@@ -1797,8 +1808,8 @@ def phosphor(p, D, t, dark, st, w, h):
     gy = yy + 38; gap = 16; foot = 56
     avail = h - gy - foot
     if narrow:
-        sc = (m, gy, w - 2 * m, 190); ro = (m, gy + 190 + gap, w - 2 * m, 150)
-        dv = (m, gy + 340 + 2 * gap, w - 2 * m, 230); sp = (m, gy + 570 + 3 * gap, w - 2 * m, 190)
+        sc = (m, gy, w - 2 * m, 190); ro = (m, gy + 190 + gap, w - 2 * m, 262)
+        dv = (m, gy + 452 + 2 * gap, w - 2 * m, 230); sp = (m, gy + 682 + 3 * gap, w - 2 * m, 190)
     else:
         hb = int(max(210, min(300, avail * .38))); ha = max(240, avail - hb - gap)
         lw = int((w - 2 * m - gap) * .64)
@@ -1860,7 +1871,7 @@ def phosphor(p, D, t, dark, st, w, h):
 
 
 def need_phosphor(w):
-    return (16 + 40 + 190 + 150 + 230 + 190 + 4 * 16 + 56 + 60) if w < 1100 else (32 + 70 + 240 + 16 + 210 + 56)
+    return (16 + 40 + 190 + 262 + 230 + 190 + 4 * 16 + 56 + 60) if w < 1100 else (32 + 70 + 240 + 16 + 210 + 56)
 
 
 DRAW = dict(Sleek=sleek, Signal=signal, Atlas=atlas, Scope=scope, Fiber=fiber, Blueprint=blueprint,
