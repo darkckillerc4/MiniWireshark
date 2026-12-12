@@ -1108,7 +1108,7 @@ def paint_dashboard(p, w, h, d):
     lv = str(level).lower()
     tone = k.get("good_fg", "#0b6b3a") if lv in ("ok", "info", "good") \
         else k.get("warn_fg", "#8a5a00") if lv in ("warn", "warning") \
-        else k.get("bad_fg", k.get("danger_fg", "#b3261e"))
+        else k.get("danger_fg", "#b3261e")
     # status dot is paired with the words (never colour alone)
     ft = _font(19, True)
     fm = QtGui.QFontMetrics(ft)
@@ -1233,3 +1233,230 @@ def _caption(p, k, x, y, text):
     p.setFont(f)
     p.setPen(_hex(k["heading_fg"]))
     p.drawText(QtCore.QPointF(x, y + QtGui.QFontMetrics(f).ascent()), text)
+
+
+# ---- engine hooks: tokens and row painters for the style "" ----------
+def engine_tokens(t):
+    """Overlay the live Classic colours on the engine's token dict `t`
+    (keys of mw_qt_style._BASEKEYS) so every engine painter draws in
+    Classic's colours in Legacy. Returns t."""
+    k = classic_tokens()
+    if k is None:
+        return t
+    good, warn = k.get("good_fg", "#0b6b3a"), k.get("warn_fg", "#8a5a00")
+    bad = k.get("danger_fg", "#b3261e")
+    t.update(bg=k["tab_bg"], side=k["side_bg"], surf=k["tab_bg"],
+             raised=k["side_bg"], text=k["text_fg"], muted=k["muted_fg"],
+             faint=k["muted_fg"], accent=k["accent"], on_accent="#ffffff",
+             focus=k["focus"], border=k["border"], edge=k["border"],
+             good=good, warn=warn, warn_dot=warn, danger=bad,
+             info=k["accent"], select=k["accent"], link=k["link_fg"],
+             s1=k["chart_down"], s2=k["chart_up"], s3=k["accent"],
+             rail=k["border"], panel=k["tab_bg"], panel_edge=k["border"],
+             panel_text=k["text_fg"], screen=k["tab_bg"])
+    return t
+
+
+def _hline(p, k, x0, x1, y, col=None):
+    p.setPen(QtGui.QPen(_hex(col or k["grid"]), 1))
+    p.drawLine(QtCore.QPointF(x0, round(y) + 0.5),
+               QtCore.QPointF(x1, round(y) + 0.5))
+
+
+def row(p, r, d, i, vmax, sel, t, dark, st):
+    """A flat Classic device row (engine ROWS[""] signature): name over a
+    muted line, size at the right, a 4 px square bar. No radius, no fill
+    except the selection."""
+    k = classic_tokens()
+    if k is None:
+        return
+    p.save()
+    if sel:
+        p.fillRect(r, _hex(k["select_bg"] if "select_bg" in k else
+                           _mix(k["tab_bg"], k["accent"], 0.18)))
+    x, w = r.x() + 12, r.width() - 24
+    f, fs = _font(13, True), _font(12)
+    fm, sm = QtGui.QFontMetrics(f), QtGui.QFontMetrics(fs)
+    big = d.get("big") or mw.format_size(d.get("v", d["up"] + d["down"]))
+    fv = _font(13, tnum=True)
+    vw = QtGui.QFontMetrics(fv).horizontalAdvance(big) + 8
+    mid = r.y() + (r.height() - fm.height() - sm.height() - 6) / 2
+    p.setFont(f)
+    p.setPen(_hex(k["text_fg"]))
+    p.drawText(QtCore.QPointF(x, mid + fm.ascent()),
+               fm.elidedText(d["name"], Qt.ElideRight, int(w - vw - 8)))
+    sub = "  ·  ".join(s for s in (d.get("cls") or "", d.get("ip") or "") if s)
+    exc = "" if d.get("active", True) else \
+        str(d.get("status", "")).lstrip("●◌○◉• ")
+    if exc:
+        sub = exc + ("  ·  " + sub if sub else "")
+    p.setFont(fs)
+    p.setPen(_hex(k["warn_fg"] if exc else k["muted_fg"]))
+    p.drawText(QtCore.QPointF(x, mid + fm.height() + 2 + sm.ascent()),
+               sm.elidedText(sub, Qt.ElideRight, int(w - vw - 8)))
+    p.setFont(fv)
+    p.setPen(_hex(k["text_fg"]))
+    p.drawText(QtCore.QRectF(x, r.y(), w, r.height() - 8),
+               Qt.AlignRight | Qt.AlignVCenter, big)
+    tot = d.get("v", d["up"] + d["down"])
+    by = r.bottom() - 7
+    p.fillRect(QtCore.QRectF(x, by, w, 3), _hex(k["grid"]))
+    if tot:
+        p.fillRect(QtCore.QRectF(x, by, max(2.0, w * tot / max(vmax, 1)), 3),
+                   _hex(k["chart_down"]))
+    _hline(p, k, r.x(), r.right(), r.bottom() - 0.5)
+    p.restore()
+
+
+_SEV_MARK = {"Danger": "‼", "Warning": "⚠", "Info": "ℹ", "Attention": "‼",
+             "Degraded": "⚠", "OK": "✓", "Not checked": "?", "Partly": "◐"}
+
+
+def alert_row(p, r, a, i, sel, t, dark, st, ink):
+    """A flat Classic alert row (engine ARows[""] signature): the severity
+    as a mark AND a word (never colour alone), the reason, who and when."""
+    k = classic_tokens()
+    if k is None:
+        return
+    word = a.get("sev_word") or {"CRITICAL": "Danger", "DANGER": "Danger",
+                                 "HIGH": "Danger", "WARNING": "Warning",
+                                 "INFO": "Info"}.get(str(a["sev"]).upper(),
+                                                     str(a["sev"]).title())
+    col = k.get("danger_fg", "#b3261e") if word in ("Danger", "Attention") \
+        else k["warn_fg"] if word in ("Warning", "Degraded") \
+        else k["muted_fg"]
+    p.save()
+    if sel:
+        p.fillRect(r, _hex(_mix(k["tab_bg"], k["accent"], 0.18)))
+    x, w = r.x() + 12, r.width() - 24
+    fb, f, fs = _font(13, True), _font(13), _font(12)
+    sw = 96
+    mid = r.y() + (r.height() - 36) / 2
+    p.setFont(fb)
+    p.setPen(_hex(col))
+    p.drawText(QtCore.QRectF(x, r.y(), sw, r.height()), Qt.AlignVCenter,
+               _SEV_MARK.get(word, "") + " " + _tr(word))
+    fm = QtGui.QFontMetrics(f)
+    p.setFont(f)
+    p.setPen(_hex(ink))
+    p.drawText(QtCore.QPointF(x + sw, mid + fm.ascent()),
+               fm.elidedText(a["reason"], Qt.ElideRight, int(w - sw)))
+    meta = "  ·  ".join(s for s in (a.get("who"), a.get("when")) if s)
+    sm = QtGui.QFontMetrics(fs)
+    p.setFont(fs)
+    p.setPen(_hex(k["muted_fg"]))
+    p.drawText(QtCore.QPointF(x + sw, mid + fm.height() + 3 + sm.ascent()),
+               sm.elidedText(meta, Qt.ElideRight, int(w - sw)))
+    _hline(p, k, r.x(), r.right(), r.bottom() - 0.5)
+    p.restore()
+
+
+def list_head(p, w, h, title, detail, warn=False):
+    """A list page's headline in Classic (engine paint_list_head): a square
+    status mark, the title in the page-title type, the detail under it."""
+    k = classic_tokens()
+    if k is None:
+        return
+    p.save()
+    p.fillRect(QtCore.QRectF(0, 0, w, h), _hex(k["tab_bg"]))
+    p.setRenderHint(QtGui.QPainter.TextAntialiasing, True)
+    ft, fd = _font(19, True), _font(13)
+    fm, dm = QtGui.QFontMetrics(ft), QtGui.QFontMetrics(fd)
+    tone = k.get("warn_fg", "#8a5a00") if warn else k.get("good_fg", "#0b6b3a")
+    p.fillRect(QtCore.QRectF(12, 12 + fm.ascent() - 10, 10, 10), _hex(tone))
+    p.setFont(ft)
+    p.setPen(_hex(k["heading_fg"]))
+    p.drawText(QtCore.QPointF(30, 12 + fm.ascent()),
+               fm.elidedText(title, Qt.ElideRight, int(w - 42)))
+    p.setFont(fd)
+    p.setPen(_hex(k["muted_fg"]))
+    p.drawText(QtCore.QPointF(30, 12 + fm.height() + 4 + dm.ascent()),
+               dm.elidedText(detail, Qt.ElideRight, int(w - 42)))
+    p.restore()
+
+
+def list_cols(p, w, h, words=None):
+    """Classic rows name their own columns: only the flat background."""
+    k = classic_tokens()
+    if k is not None:
+        p.fillRect(QtCore.QRectF(0, 0, w, h), _hex(k["tab_bg"]))
+
+
+# ---- Devices / Websites / Connections / Internet hosts as Classic tables
+_FR = {"device": (.26, .12, .16, .16, .15, .15),
+       "website": (.28, .18, .26, .12, .16),
+       "flow": (.10, .27, .17, .20, .12, .14),
+       "remote": (.28, .18, .20, .20, .14)}
+
+
+def _cols(kind, w, lead=12):
+    x, out = lead, []
+    inner = w - 2 * lead
+    for f in _FR[kind]:
+        out.append((x, inner * f))
+        x += inner * f
+    return out
+
+
+def _table_row(L1, kind):
+    cols = L1.COLS[kind]
+
+    def paint(p, r, d, i, vmax, sel, t, dark, st):
+        k = classic_tokens()
+        if k is None:
+            return
+        p.save()
+        if sel:
+            p.fillRect(r, _hex(_mix(k["tab_bg"], k["accent"], 0.18)))
+        f, fn = _font(13), _font(13, tnum=True)
+        fm = QtGui.QFontMetrics(f)
+        base = r.y() + (r.height() - fm.height()) / 2 + fm.ascent()
+        for n, ((cid, _lab, al), (cx, cw)) in enumerate(zip(cols,
+                                                            _cols(kind, r.width()))):
+            s, raw = L1.val(d, kind, cid)
+            s = s if raw or not s else _tr(s)
+            news = cid in ("state", "status") and d.get("active", True) is False
+            p.setFont(fn if al == "r" else f)
+            p.setPen(_hex(k["warn_fg"] if news else
+                          k["text_fg"] if cid in ("name", "down", "up", "data",
+                                                  "times") or al == "r"
+                          else k["muted_fg"]))
+            pad = 8
+            s = fm.elidedText(s, Qt.ElideRight, int(cw - pad))
+            tw = fm.horizontalAdvance(s)
+            x = r.x() + cx + (cw - pad - tw if al == "r" else 0)
+            p.drawText(QtCore.QPointF(x, base), s)
+        _hline(p, k, r.x(), r.right(), r.bottom() - 0.5)
+        p.restore()
+    return paint
+
+
+def _table_head(L1, kind):
+    cols = L1.COLS[kind]
+
+    def paint(p, w, h, ctx):
+        k = classic_tokens()
+        if k is None:
+            return
+        p.save()
+        p.fillRect(QtCore.QRectF(0, 0, w, h), _hex(k["side_bg"]))
+        f = _font(13, True)
+        fm = QtGui.QFontMetrics(f)
+        p.setFont(f)
+        p.setPen(_hex(k["text_fg"]))
+        for (cid, lab, al), (cx, cw) in zip(cols, _cols(kind, w)):
+            s = _tr((ctx.get("words") or {}).get(cid, lab))
+            s = fm.elidedText(s, Qt.ElideRight, int(cw - 8))
+            x = cx + (cw - 8 - fm.horizontalAdvance(s) if al == "r" else 0)
+            p.drawText(QtCore.QPointF(x, (h - fm.height()) / 2 + fm.ascent()), s)
+        _hline(p, k, 0, w, h - 1, k["border"])
+        p.restore()
+    return paint
+
+
+def register_lists(L1):
+    """Register the Classic table forms for the four list views. L1 is
+    mw_qt_tabs_lists_paint; call it from its register()."""
+    for kind in L1.KINDS:
+        L1.reg("", kind, L1.Spec("rows", 28, _table_row(L1, kind),
+                                 head=(26, _table_head(L1, kind))))
