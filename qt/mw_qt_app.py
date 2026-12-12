@@ -4239,7 +4239,7 @@ class TableDelegate(QtWidgets.QStyledItemDelegate):
         if text and len(text) < 24 and _NUMERIC.match(text):
             option.displayAlignment = Qt.AlignRight | Qt.AlignVCenter
             f = QtGui.QFont(option.font)
-            f.setFeature("tnum", 1)
+            f.setFeature(QtGui.QFont.Tag("tnum"), 1)
             option.font = f
 
     def paint(self, painter, option, index):

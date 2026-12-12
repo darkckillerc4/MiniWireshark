@@ -41,7 +41,7 @@ if "MINIWIRESHARK_DATA" not in os.environ:      # never the real settings
 
 import miniwireshark as mw  # noqa: E402
 import mw_qt_app as qa  # noqa: E402
-from PySide6 import QtCore, QtWidgets  # noqa: E402
+from PySide6 import QtCore, QtGui, QtWidgets  # noqa: E402
 
 LOOKS = [("Sleek", "Light"), ("Sleek", "Dark"), ("Signal / Voltage", "Light"),
          ("Atlas", "Light"), ("Scope", "Dark"), ("Fiber", "Dark"),
@@ -306,7 +306,108 @@ def warn_untranslated():
           + (f", e.g. {miss[0]!r}" if miss else ""), flush=True)
 
 
+# ---- greyscale similarity: no two styles may share a composition ---------
+GREY = {}                  # (width, view, style, theme) -> 128 x 80 grey bytes
+GW, GH = 128, 80
+SIM_LIMIT = float(os.environ.get("MW_SIM_LIMIT", "0.90"))
+
+
+def small_grey(win):
+    """The window as a 128 x 80 greyscale picture (QImage, no numpy)."""
+    img = win.grab().toImage().convertToFormat(
+        QtGui.QImage.Format_Grayscale8).scaled(
+        GW, GH, QtCore.Qt.IgnoreAspectRatio, QtCore.Qt.SmoothTransformation)
+    bpl = img.bytesPerLine()
+    raw = bytes(img.constBits())[:bpl * GH]
+    return b"".join(raw[y * bpl:y * bpl + GW] for y in range(GH))
+
+
+def _ncc(a, b):
+    n = len(a)
+    ma, mb = sum(a) / n, sum(b) / n
+    sa = sum((x - ma) ** 2 for x in a)
+    sb = sum((y - mb) ** 2 for y in b)
+    if sa < 1e-9 or sb < 1e-9:
+        return 1.0 if sa < 1e-9 and sb < 1e-9 else 0.0
+    return sum((x - ma) * (y - mb) for x, y in zip(a, b)) / (sa * sb) ** .5
+
+
+def _edges(g):
+    """Gradient magnitude: the layout's strokes, whatever the palette."""
+    out = []
+    for y in range(GH - 1):
+        row, nxt = y * GW, (y + 1) * GW
+        for x in range(GW - 1):
+            v = g[row + x]
+            out.append(abs(v - g[row + x + 1]) + abs(v - g[nxt + x]))
+    return out
+
+
+def grey_similarity(a, b):
+    """0..1: how alike two renders are in greyscale. The larger of the
+    luminance correlation (a palette swap or an inversion keeps it high)
+    and the edge-map correlation (the same boxes and rules)."""
+    la, lb = list(a), list(b)
+    return max(abs(_ncc(la, lb)), _ncc(_edges(a), _edges(b)))
+
+
+def similarity_report():
+    """Compare every pair of DIFFERENT styles on the same view and size;
+    print the highest score per view; FAIL above SIM_LIMIT."""
+    by = {}
+    for (w, view, style, theme), g in GREY.items():
+        by.setdefault((w, view), []).append((style, theme, g))
+    worst_all = 0.0
+    for (w, view), items in sorted(by.items()):
+        best = (0.0, "", "")
+        for i in range(len(items)):
+            for j in range(i + 1, len(items)):
+                (sa, ta, ga), (sb, tb, gb) = items[i], items[j]
+                if sa == sb:                     # light vs dark: same style
+                    continue
+                sc = grey_similarity(ga, gb)
+                if sc > best[0]:
+                    best = (sc, f"{sa}:{ta}", f"{sb}:{tb}")
+        worst_all = max(worst_all, best[0])
+        flag = "  <-- TOO SIMILAR" if best[0] > SIM_LIMIT else ""
+        print(f"similarity {w:>4} {view:<12} max {best[0]:.3f}  "
+              f"{best[1]} / {best[2]}{flag}", flush=True)
+        if best[0] > SIM_LIMIT:
+            fail(f"{w}/{view}: {best[1]} and {best[2]} render too alike "
+                 f"in greyscale ({best[0]:.3f} > {SIM_LIMIT})")
+    print(f"similarity: worst pair {worst_all:.3f} (limit {SIM_LIMIT})",
+          flush=True)
+
+
+def sim_only(win):
+    """MW_SIM_ONLY=1: just the greyscale pass (fast calibration run)."""
+    for style, theme, *ux in LOOKS:
+        if not style:
+            continue
+        cfg.set("appearance.mode", "Modern")
+        cfg.set("appearance.modern_style", style)
+        cfg.set("appearance.theme", theme)
+        mw.set_modern("Modern", style)
+        win.apply_style()
+        win.set_beginner(False)
+        for w, h in SIZES:
+            win.resize(w, h)
+            pump(250)
+            win.resize(w, h)
+            pump(250)
+            for name in mw.TAB_ORDER:
+                if win.tabs.get(name) is None:
+                    continue
+                win.goto(name)
+                pump(150)
+                GREY[(w, name, style, theme)] = small_grey(win)
+    similarity_report()
+    app.quit()
+
+
 def check(win):
+    if os.environ.get("MW_SIM_ONLY"):
+        return sim_only(win)
     for style, theme, *ux in LOOKS:
         cfg.set("appearance.ux", ux[0] if ux else "Old")
         cfg.set("appearance.mode", "Modern" if style else "Legacy")
@@ -387,6 +488,8 @@ def check(win):
                 except Exception as e:            # noqa: BLE001
                     fail(f"{tag}: {name} raised {e!r}")
                     continue
+                if style:
+                    GREY[(w, name, style, theme)] = small_grey(win)
                 if style and w == 1440:
                     focus_checks(win, tag, tab, name)
                 for cname, c in tab.controls():
@@ -403,6 +506,7 @@ def check(win):
                     if lbl.isVisibleTo(tab) and has_emoji(lbl.text()):
                         fail(f"{tag}: {name}: emoji in {lbl.text()[:40]!r}")
     warn_untranslated()
+    similarity_report()
     print(f"focus ring probed on {FOCUS_STATS['tested']} of "
           f"{FOCUS_STATS['asked']} view controls", flush=True)
     if FOCUS_STATS["tested"] < 0.5 * FOCUS_STATS["asked"]:
