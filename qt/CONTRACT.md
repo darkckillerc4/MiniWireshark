@@ -152,3 +152,37 @@ name fits whole; the same row
 without group captions; then two rows (the four groups, then the shown
 group's views). Swiss is a column. Root's tmux line sits above the status
 bar. No name is ever cut and there is no "More" menu.
+
+## Shell services for the views (ENG-SHELL, BACKLOG interface 1B)
+
+Reach them as `self.win.<name>` (window) or `qa.<name>` (`import mw_qt_app as qa`).
+Until a name exists in an older tree, guard with `getattr(obj, "name", None)`.
+
+| API | Meaning |
+|---|---|
+| `win.overall_status(force=False) -> Status` | `Status(level, headline, detail, count, items, target)`; `level` in `ok / notice / warn / danger / unknown`; `items = [(kind, key, title, view)]`; headline already translated ("Your network looks fine", "1 alert needs attention", "2 things to check", "Nothing checked yet"). Worst of the open warning/danger alerts and the failing health checks; a check that has not run is never "healthy". Cached 700 ms; `win.status_changed` signal fires on change. Feeds the page head, the Alerts nav badge, the window title. |
+| `win.empty_state(parent, kind, title, body, action=None) -> EmptyState` | `kind` in `idle / nodata / filtered / pending`; `action=(label, callable)`; defaults: idle = Start watching, nodata = Try Demo Mode. `.set(title, body, action)`, `.button` (focusable). Painted by `eng.paint_empty` when the style engine has it. |
+| `win.set_head(view, title, detail="", level="ok")` | the page head's words and status mark for a view (default: tab label + the overall status). |
+| `win.view_folio(name) -> str` | the style's folio from the view's index in `TAB_ORDER` (same in Beginner and Advanced). |
+| `win.set_busy(text=None)` | 2 px indeterminate accent line under the toolbar + the words in the status bar; `None` clears. |
+| `qa.PAGE_MARGIN` (24), `qa.PAGE_MARGIN_NARROW` (16), `qa.page_margin(width)`, `qa.CONTROL_H` (32), `qa.PRIMARY_H` (36) | the one grid; the shell applies the margin to the view area. |
+| `qa.field(label, widget)`, `qa.fit_combo(combo, longest=None)`, `qa.note(text, max_w=640)`, `qa.count_text(shown, total, one, many)` | label+control as one flow item; combo sized to its longest item; wrapped 12 px note; "Showing 7 of 14" / "14 devices". |
+| `qa.NOT_YET`, `qa.later_button(layout, label)` | the one wording and the one disabled stub for controls that still open only in Legacy. |
+| `qa.kind_colours(dark, theme=None, adapted=False)` | the current look's kind set; keys `device dns lookup secure other alert`; `alert` is `None` (neutral ring, never amber). |
+| `qa.metrics(look)`, `qa.reduced_motion()` | radius + focus-ring spec per style (the style engine's `METRICS` win when present); the reduced-motion flag. |
+| `qa.run(core, cfg, identity, action, on_shown=cb, start_geometry=(x, y, w, h))` | the window opens centred on the loader's rectangle, fades in 140 ms after its first paint, then calls `on_shown()`; a missing `start_geometry` is fine. |
+
+What the shell owns, so views must NOT do it: control height (32 px), corner
+radius, hover / pressed / disabled / checked states, check boxes and radios,
+scroll bars, table skin (`TABLE_SPEC`), and the keyboard focus ring (the
+`FocusRing` overlay paints it around whatever has focus: offset outside a
+control, inset in a table, segment or text pane; a painted canvas keeps its
+own ring, drawn with `win.tok("focus")`). Object names added: `clusterSep`,
+`stateLine`, `stateDot`, `stateLead`, `stateButton` (the state line now lives at
+the left of the status bar), `segmented` (ONE frame holding the two mode
+segments), `pageDetail`, `emptyState`, `emptyTitle`, `emptyBody`.
+
+Beginner puts Start / Stop, Search, What's this?, the mode control, Settings and
+a "More" menu on ONE row; the network card, the capture filter, Export and Demo
+are in Advanced (and under More). The window never forces itself wider than the
+person made it (explicit 880 x 560 floor); the toolbar collapses instead.
