@@ -672,7 +672,7 @@ def phosphor(p, D, t, dark, st="Phosphor"):
 
 
 # ---- Devices: one row form per style (the list is a real, selectable list; this only paints a row)
-ROW_MAX = 1120
+ROW_MAX = 1320
 ROW_H = dict(Sleek=68, Signal=44, Atlas=34, Scope=34, Fiber=56, Blueprint=30, Studio=48, Swiss=60, Root=42, Phosphor=30)
 
 
@@ -704,8 +704,8 @@ def _pair(d):
     return d.get("pair") or (size(d["down"]), size(d["up"]))
 
 def _share(d, vmax):
-    """Bar length: square root, so a small device is a short bar, not an empty track."""
-    return math.sqrt(_tot(d) / vmax) if _tot(d) else 0
+    """Bar length: linear share of the biggest row (round 7: a root scale read as a lie); each form draws a minimum stub."""
+    return _tot(d) / vmax if _tot(d) else 0
 
 def _exc(d):
     """State only when it is news (offline, saved, heard about); an online device says nothing."""
@@ -820,8 +820,8 @@ def _phosphor_row(p, r, d, i, vmax, sel, t, dark, st):
     _row_bg(p, r, t, i, sel)
     f = font(st, T14); x, y, w = r.x() + 16, r.y() + 7, r.width() - 32
     col = t["text"] if d["active"] else t["muted"]
-    text(p, x, y, fit(d["name"], f, w * .4), f, col)
-    text(p, x + w * .45, y, fit(d["ip"], f, w * .19), f, col)
+    text(p, x, y, fit(d["name"].upper(), f, w * .4), f, col)
+    text(p, x + w * .45, y, fit(d["ip"].upper(), f, w * .19), f, col)
     text(p, x + w * .66, y, fit((_exc(d) or d["cls"]).upper(), f, w * .2), f, col)
     text(p, x + w, y, _big(d).upper(), f, col, "r")
 
@@ -878,8 +878,13 @@ def paint_list_head(p, w, h, title, detail, warn=False):
 
 # ---- Alerts: one row form per style. Severity is always a word or a mark, never colour alone.
 ALERT_H = dict(Sleek=72, Signal=44, Atlas=48, Scope=34, Fiber=56, Blueprint=32, Studio=48, Swiss=72, Root=24, Phosphor=30)
-SEV_WORD = {"DANGER": "Danger", "CRITICAL": "Danger", "HIGH": "Danger", "WARNING": "Warning", "INFO": "Info"}
-SEV_MARK = {"Danger": "‼", "Warning": "⚠", "Info": "ℹ"}
+SEV_WORD = {"DANGER": "Danger", "CRITICAL": "Danger", "HIGH": "Danger", "WARNING": "Warning", "INFO": "Info",
+            # Health's statuses, short enough for every form's severity slot
+            "Needs attention": "Attention", "Degraded": "Degraded", "Healthy": "OK", "Partly checked": "Partly"}
+DANGERS, WARNS = ("Danger", "Attention"), ("Warning", "Degraded")
+SEV_MARK = {"Danger": "‼", "Warning": "⚠", "Info": "ℹ", "Attention": "‼", "Degraded": "⚠", "OK": "✓",
+            "Unknown": "?", "Partly": "◐"}
+QUIET = ("Info", "OK", "Unknown", "Partly")  # Health reuses the alert forms: only problems are loud
 
 
 def _sev(a):
@@ -888,7 +893,7 @@ def _sev(a):
 
 def _sev_col(t, a):
     s = _sev(a)
-    return t["danger"] if s == "Danger" else t["warn"] if s == "Warning" else t["muted"]
+    return t["danger"] if s in DANGERS else t["warn"] if s in WARNS else t["muted"]
 
 
 def paint_alert_row(p, r, a, i, sel):
@@ -897,14 +902,14 @@ def paint_alert_row(p, r, a, i, sel):
     r = QRectF(r.x(), r.y(), min(r.width(), ROW_MAX), r.height())
     p.save(); p.setRenderHint(QPainter.Antialiasing); p.setRenderHint(QPainter.TextAntialiasing)
     try:
-        ink = t["muted"] if a["ack"] or _sev(a) == "Info" else t["text"]  # only what needs attention is loud
+        ink = t["muted"] if a["ack"] or _sev(a) in QUIET else t["text"]  # only what needs attention is loud
         ARows[k](p, r, a, i, sel, t, dark, k, ink)
     finally:
         p.restore()
 
 
 def _meta(a):
-    return "%s  ·  %s%s" % (a["who"], a["when"], "  ·  %d times" % a["count"] if a["count"] > 1 else "")
+    return "  ·  ".join(x for x in (a["who"], a["when"], "%d times" % a["count"] if a["count"] > 1 else "") if x)
 
 
 def _a_sleek(p, r, a, i, sel, t, dark, st, ink):
@@ -939,7 +944,8 @@ def _a_atlas(p, r, a, i, sel, t, dark, st, ink):
 def _a_scope(p, r, a, i, sel, t, dark, st, ink):
     _row_bg(p, r, t, i, sel)
     f = font(st, 13); x, y, w = r.x() + 16, r.y() + 9, r.width() - 32
-    tag = {"Danger": "DANGER", "Warning": "WARN", "Info": "info"}.get(_sev(a), _sev(a))
+    tag = {"Danger": "DANGER", "Warning": "WARN", "Info": "info", "Attention": "ATTN", "Degraded": "WARN",
+           "OK": "ok"}.get(_sev(a), _sev(a).lower())
     text(p, x, y, tag, f, _sev_col(t, a) if not a["ack"] else t["muted"])
     text(p, x + 72, y, a["when"], f, t["muted"])
     text(p, x + 158, y, fit(a["reason"], f, w * .55), f, ink)
@@ -979,7 +985,7 @@ def _a_studio(p, r, a, i, sel, t, dark, st, ink):
 def _a_swiss(p, r, a, i, sel, t, dark, st, ink):
     _row_bg(p, r, t, i, sel)
     x, y, w = r.x() + 16, r.y(), r.width() - 32
-    hline(p, x, x + w, y + 1, t["text"], 2 if _sev(a) == "Danger" else 1)
+    hline(p, x, x + w, y + 1, t["text"], 2 if _sev(a) in DANGERS else 1)
     text(p, x, y + 12, _sev(a), font(st, T14, True), t["text"])
     text(p, x + 120, y + 10, fit(a["reason"], font(st, T18, True), w - 240), font(st, T18, True), ink)
     text(p, x + 120, y + 36, fit(_meta(a), font(st, T14), w - 240), font(st, T14), t["muted"])
@@ -989,7 +995,8 @@ def _a_swiss(p, r, a, i, sel, t, dark, st, ink):
 def _a_root(p, r, a, i, sel, t, dark, st, ink):
     _row_bg(p, r, t, i, sel)
     f = font(st, 13); x, y = r.x() + 12, r.y() + 3; ch = QFontMetricsF(f).horizontalAdvance("M")
-    lv = {"Danger": "crit", "Warning": "warn", "Info": "info"}.get(_sev(a), "info")
+    lv = {"Danger": "crit", "Warning": "warn", "Attention": "crit", "Degraded": "warn", "OK": "ok",
+          "Unknown": "????"}.get(_sev(a), "info")
     text(p, x, y, a["when"], f, t["muted"])
     text(p, x + 10 * ch, y, lv, font(st, 13, True) if lv != "info" else f, ink if lv != "info" else t["muted"])
     text(p, x + 16 * ch, y, fit("%s (%s)%s" % (a["reason"], a["who"], " x%d" % a["count"] if a["count"] > 1 else ""), f, r.width() - 20 * ch), f, ink)
@@ -1005,6 +1012,77 @@ def _a_phosphor(p, r, a, i, sel, t, dark, st, ink):
 
 ARows = dict(Sleek=_a_sleek, Signal=_a_signal, Atlas=_a_atlas, Scope=_a_scope, Fiber=_a_fiber, Blueprint=_a_blueprint,
              Studio=_a_studio, Swiss=_a_swiss, Root=_a_root, Phosphor=_a_phosphor)
+
+
+# ---- the map: one node form per style; the router in the middle; lines dashed (logical, inferred) --------
+def _node(p, k, x, y, n, t, sel):
+    """n: label, letter (H/M/L/?), hollow (offline), alert. Returns the label's left x."""
+    col = t["muted"] if n["hollow"] else t["s1"]
+    fill = None if n["hollow"] else col
+    ring = t["accent"] if sel else None
+    if k in ("Root", "Phosphor"):
+        return x - 4  # text-only: the name is the node
+    if k in ("Signal", "Swiss"):
+        box(p, (x - 7, y - 7, 14, 14), t["text"] if k == "Swiss" and not n["hollow"] else fill, col, 1.5)
+    elif k == "Fiber":
+        box(p, (x - 9, y - 6, 18, 12), t["raised"], t["border"], 1.5, radius=3)
+        p.setPen(Qt.NoPen); p.setBrush(C(t["s3"] if not n["hollow"] else t["border"]))
+        p.drawEllipse(QPointF(x + 12, y - 6), 2.5, 2.5); p.setBrush(Qt.NoBrush)
+    elif k == "Scope":
+        p.setPen(pen(col, 1.5)); p.drawLine(QPointF(x - 8, y), QPointF(x + 8, y)); p.drawLine(QPointF(x, y - 8), QPointF(x, y + 8))
+    elif k == "Studio":
+        p.setPen(pen(col, 2)); p.setBrush(C(t["raised"])); p.drawEllipse(QPointF(x, y), 9, 9); p.setBrush(Qt.NoBrush)
+        p.drawLine(QPointF(x, y), QPointF(x + 6, y - 6))
+    else:  # Sleek, Atlas (ring), Blueprint (hollow, thin)
+        p.setPen(pen(col, 1 if k == "Blueprint" else 2))
+        p.setBrush(Qt.NoBrush if k in ("Atlas", "Blueprint") or n["hollow"] else C(col))
+        p.drawEllipse(QPointF(x, y), 8, 8); p.setBrush(Qt.NoBrush)
+    if n["alert"]:
+        p.setPen(pen(t["danger"] if "danger" in t else t["s2"], 2)); p.drawEllipse(QPointF(x, y), 14, 14)
+    if ring:
+        p.setPen(pen(ring, 1.5, [2, 2])); p.drawEllipse(QPointF(x, y), 17, 17)
+    return x + 14
+
+
+def paint_map(p, w, h, nodes, centre, radius, sel_key):
+    """nodes: [{key, x, y, label, letter, hollow, alert}] in widget pixels; centre: the router."""
+    k = STATE["style"] or "Sleek"; t = tokens(); dark = STATE["dark"]
+    p.save(); p.setRenderHint(QPainter.Antialiasing); p.setRenderHint(QPainter.TextAntialiasing)
+    try:
+        p.fillRect(QRectF(0, 0, w, h), C(t["bg"]))
+        cx, cy = centre
+        mono = k in ("Root", "Phosphor", "Scope")
+        f = font(k, T12 if not mono else 12, families=["Sitka Text", "Georgia"] if k == "Atlas" else None)
+        if k == "Blueprint":  # a drawing: grid and a dimensioned ring
+            for gx in range(0, int(w), 24): vline(p, gx, 0, h, t["text"], .5, .08)
+            for gy in range(0, int(h), 24): hline(p, 0, w, gy, t["text"], .5, .08)
+        p.setPen(pen(t["muted"], 1, [4, 3])); p.drawEllipse(QPointF(cx, cy), radius, radius)
+        for n in nodes:  # logical links: dashed, we know they use the router, not the path
+            p.setPen(pen(t["border"] if not dark else t["muted"], 1, [5, 4], .7))
+            p.drawLine(QPointF(cx, cy), QPointF(n["x"], n["y"]))
+        for n in nodes:
+            lx = _node(p, k, n["x"], n["y"], n, t, n["key"] == sel_key)
+            lab = n["label"]
+            if k == "Root":
+                lab = "[%s] %s" % (n["letter"], lab.lower())
+            elif k == "Phosphor":
+                lab = "+ " + lab.upper() + " " + n["letter"]
+            elif k == "Scope":
+                lab = lab + "  " + n["letter"]
+            col = t["muted"] if n["hollow"] else t["text"]
+            left = n["x"] < cx - 4  # names point away from the router, so they never cross its spokes
+            lx = (2 * n["x"] - lx) if left else lx
+            text(p, lx, n["y"] - QFontMetricsF(f).height() / 2, fit(lab, f, 180), f, col, "r" if left else "l")
+        rb = font(k, T14, True)
+        router = {"Root": "$ router", "Phosphor": "ROUTER", "Swiss": "Router"}.get(k, T_("Router"))
+        if k not in ("Root", "Phosphor"):
+            p.setPen(pen(t["accent"], 2)); p.setBrush(C(t["surf"]))
+            if k in ("Signal", "Swiss", "Blueprint"): p.drawRect(QRectF(cx - 16, cy - 16, 32, 32))
+            else: p.drawEllipse(QPointF(cx, cy), 16, 16)
+            p.setBrush(Qt.NoBrush)
+        text(p, cx, cy + (20 if k not in ("Root", "Phosphor") else -8), router, rb, t["accent"] if mono else t["text"], "c")
+    finally:
+        p.restore()
 
 
 DRAW = dict(Sleek=sleek, Signal=signal, Atlas=atlas, Scope=scope, Fiber=fiber, Blueprint=blueprint,

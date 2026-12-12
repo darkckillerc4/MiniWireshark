@@ -95,7 +95,7 @@ class WebsitesView(NetView):
                 who += f" +{len(devs) - 3}"
             req, b = sum(w.requests for w in ms), sum(w.bytes for w in ms)
             clear = any(w.cleartext for w in ms)
-            name = reg + (f"  ({len(ms)})" if len(ms) > 1 else "")
+            name = reg + ("  · " + T("%d names") % len(ms) if len(ms) > 1 else "")
             out.append(dict(key=top.domain, name=name, cls=" · ".join(T(x) for x in [mw.assoc_label(best)] + cats if x),
                             ip=who, status=T("Not encrypted") if clear else "", active=not clear, up=0, down=b,
                             req=req, first=min(w.first_seen for w in ms), last=max(w.last_seen for w in ms),
@@ -154,12 +154,20 @@ class ConnectionsView(NetView):
         self.group = self.later(fl, "Group by…")
         self.tech = self.later(fl, "Technical columns")
         self.mail = self.later(fl, "Mail")
+        self.dns = QtWidgets.QCheckBox(T("Show lookups"))  # round 7: router lookups were half the rows
+        self.dns.setToolTip(T("Website-name lookups sent to your router. Normal, and hidden unless you ask."))
+        self.dns.toggled.connect(self.rebuild)
+        fl.addWidget(self.dns)
 
     def rows(self):
         mw = qa.mw; tab = mw.ConnectionsTab
         sh = types.SimpleNamespace(app=self.win, model=self.model, status_var=var(lambda: self.val(self.st)))
         dk = self._dev_key(sh); q = self.q.text().strip().lower()
         flows = [f for f in self.model.flows.all_flows() if tab._match(sh, f, dk, q)]
+        look = [f for f in flows if f.remote_port == 53 and not f.remote_public]
+        self.dns.setText(T("Show lookups") + f" ({len(look)})")
+        if not self.dns.isChecked():
+            flows = [f for f in flows if not (f.remote_port == 53 and not f.remote_public)]
         s = self.sort.currentIndex()
         flows.sort(key=[lambda f: -f.last_seen, lambda f: -(f.bytes_in + f.bytes_out), lambda f: -f.duration][s])
         out = []
@@ -212,7 +220,7 @@ class ConnectionsView(NetView):
     def controls(self):
         return self.controls_of("connections", [("search", self.q), ("device", self.dev), ("status", self.st),
                                                 ("sort", self.sort), ("group", self.group), ("tech", self.tech),
-                                                ("mail", self.mail)])
+                                                ("mail", self.mail), ("lookups", self.dns)])
 
 
 @register_tab
@@ -233,12 +241,14 @@ class RemoteView(NetView):
     def rows(self):
         mw = qa.mw; tab = mw.RemoteTab
         sh = types.SimpleNamespace(app=self.win, model=self.model, q_var=var(self.q.text))
+        self._any_prov = False
         recs = sorted((r for r in list(self.model.remote_hosts.values()) if tab._match(sh, r)),
                       key=lambda r: -r.bytes_total)
         out = []
         for r in recs[:5000]:
             v = tab.values(sh, r)
             prov = " · ".join(x for x in (str(v[2]), str(v[1])) if x and x != "—")
+            self._any_prov = self._any_prov or bool(prov)
             out.append(dict(key=r.ip, name=str(v[3]), cls=prov, ip=r.ip, status="",
                             active=True, up=r.bytes_out, down=r.bytes_in, who=str(v[6]), ranked=True))
         return out
@@ -247,7 +257,8 @@ class RemoteView(NetView):
         return "%s\n%s\n%s\n%s" % (d["name"], d["ip"], d["cls"], T("Contacted by") + ": " + d["who"])
 
     def words(self):
-        return {"Device": "Internet host", "Kind": "Provider", "Address": "IP address"}
+        # no empty Provider column while nothing is known (country lookup off)
+        return {"Device": "Internet host", "Kind": "Provider" if self._any_prov else "", "Address": "IP address"}
 
     def headline(self, rows):
         n = len(rows)
