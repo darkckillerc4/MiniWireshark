@@ -5,6 +5,7 @@ The rows are the core's own words (DevicesTab.values) and visibility rules
 The full detail of a device is one Enter away, in the Inspector.
 """
 import sys
+import time
 import types
 
 from PySide6 import QtCore, QtGui, QtWidgets
@@ -330,6 +331,16 @@ class RowsView(QtTab):
         self._sig = sig
         self.cols.fit(); self.foot.fit(); self.fit_grid()
         keep = {i.data(KEY) for i in self.list.selectionModel().selectedIndexes()} if self.list.selectionModel() else set()
+        known = getattr(self, "_known", None)
+        self._known = {d["key"] for d in rows}
+        if known and k == "Signal" and not eng.reduced_motion():      # new departures flash for 400 ms
+            now = time.time()
+            for d in rows:
+                if d["key"] not in known:
+                    d["_flash"] = now
+            if any("_flash" in d for d in rows):
+                self._tick = getattr(self, "_tick", None) or QtCore.QTimer(self, interval=40, timeout=self._flash_tick)
+                self._tick.start()
         self.items.clear()
         for i, d in enumerate(rows):
             it = QtGui.QStandardItem(d["name"])
@@ -352,6 +363,11 @@ class RowsView(QtTab):
             self.empty.set(T("Nothing matches") if self.filtering() else T(self.empty_title), self.empty_text(),
                            None)
         self._sel_changed()
+
+    def _flash_tick(self):
+        self.list.viewport().update()
+        if not any(time.time() - d.get("_flash", 0) < .45 for d in self.rows_now):
+            self._tick.stop()
 
     def count_label(self, rows):
         return qa.count_text(len(rows), len(rows), *self.noun)

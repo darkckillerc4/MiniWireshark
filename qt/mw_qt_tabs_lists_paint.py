@@ -8,6 +8,7 @@ Part 2 (mw_qt_tabs_lists_paint2.py): Blueprint, Studio, Swiss, Root, Phosphor.
 """
 import math
 import sys
+import time
 
 from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import QFontMetricsF, QPainterPath
@@ -306,6 +307,9 @@ def signal_row(kind):
         elif i % 2:
             e.box(p, r, t["surf"])
         e.hline(p, r.x(), r.right(), r.bottom() - .5, t["border"], 1)
+        age = time.time() - d.get("_flash", 0)
+        if age < .4:
+            e.box(p, r, e.C(t["accent"], .35 * (1 - age / .4)))
         put(p, r.x() + x0, y, "%02d" % (i + 1), f, t["accent"] if sel else t["muted"])
         fr = SIG_FR[kind]; lead = 44
         cols = COLS[kind]
@@ -398,22 +402,19 @@ def atlas_website(p, r, d, i, vmax, sel, t, dark, st):
     w = r.width(); x = r.x() + 20; cyy = r.y() + r.height() / 2
     if sel:
         e.box(p, r.adjusted(10, 2, -6, -2), e.C(t["accent"], .10), t["accent"], 1)
-    top = r.y()
-    if d.get("_letter"):
-        f = e.font(st, 22, True, families=["Sitka Text", "Georgia"])
-        put(p, x, r.y() + 6, d["_letter"], f, t["accent"])
-        e.hline(p, x + 30, r.right() - 14, r.y() + 20, t["text"], 1, .4)
-        top += 26
-    cy2 = top + (r.bottom() - top) / 2
-    nm = put(p, x + 28, cy2 - 10, d["name"], fn, t["text"], w=w * .4)
+    cy2 = r.y() + r.height() / 2
+    if d.get("_letter"):                       # the letter stands in the margin, a hairline opens its group
+        put(p, x - 2, cy2 - 15, d["_letter"], e.font(st, 22, True, families=["Sitka Text", "Georgia"]), t["accent"])
+        e.hline(p, x, r.right() - 14, r.y() + 1, t["text"], 1, .4)
+    nm = put(p, x + 28, cy2 - 15, d["name"], fn, t["text"], w=w * .4)
     right = d["pair"][1] if d.get("pair") else ""
     rw = tw(right, e.num_font(st, 14)) + 2
     sx = x + 28 + nm + 8
     ex = r.right() - 28 - rw - 8
     if ex > sx + 10:
-        e.hline(p, sx, ex, cy2 + 5, t["text"], 1.2, .55, [1, 4])
-    put(p, r.right() - 28, cy2 - 8, right, e.num_font(st, 14), t["text"], "r")
-    put(p, x + 28, cy2 + 9, (e.T_("Used by") + " " + d["ip"]) if d["ip"] != "—" else "", fs, t["muted"], w=w * .6)
+        e.hline(p, sx, ex, cy2 - 4, t["text"], 1.2, .55, [1, 4])
+    put(p, r.right() - 28, cy2 - 13, right, e.num_font(st, 14), t["text"], "r")
+    put(p, x + 28, cy2 + 5, (e.T_("Used by") + " " + d["ip"]) if d["ip"] != "—" else "", fs, t["muted"], w=w * .6)
 
 
 def atlas_flow(p, r, d, i, vmax, sel, t, dark, st):
@@ -422,17 +423,17 @@ def atlas_flow(p, r, d, i, vmax, sel, t, dark, st):
     w = r.width(); cyy = r.y() + r.height() - 16
     if sel:
         e.box(p, r.adjusted(8, 2, -6, -2), e.C(t["accent"], .10), t["accent"], 1)
-    x0, x1 = r.x() + 24 + w * .20, r.right() - 24 - w * .40
+    x0, x1 = r.x() + 24 + w * .20, r.right() - 24 - w * .49
     put(p, x0 - 12, cyy - 9, d["ip"], fn, t["text"], "r", w * .19)
-    put(p, x1 + 12, cyy - 9, d["name"], fn, t["text"], w=w * .26)
-    path = QPainterPath(); path.moveTo(x0, cyy); path.quadTo((x0 + x1) / 2, r.y() - 14, x1, cyy)
+    put(p, x1 + 12, cyy - 9, d["name"], fn, t["text"], w=w * .27)
+    path = QPainterPath(); path.moveTo(x0, cyy); path.quadTo((x0 + x1) / 2, cyy - 30, x1, cyy)
     p.setPen(e.pen(t["text"], 1.2, None if d.get("open") else [1, 3], .85)); p.drawPath(path)
     for xx in (x0, x1):
         p.setBrush(e.C(t["bg"])); p.setPen(e.pen(t["text"], 1.6)); p.drawEllipse(QPointF(xx, cyy), 4, 4)
     p.setBrush(Qt.NoBrush)
-    put(p, (x0 + x1) / 2, r.y() + 6, e.fmt_size(total(d)) + ("  ·  " + d["dur"] if d.get("dur") else ""), e.num_font(st, 12), t["muted"], "c")
+    put(p, (x0 + x1) / 2, r.y() + 3, e.fmt_size(total(d)) + ("  ·  " + d["dur"] if d.get("dur") else ""), e.num_font(st, 12), t["muted"], "c")
     s = e.T_(d["status"]) if not d["active"] else sub_of(d, "flow")
-    put(p, r.right() - 24, cyy - 8, s, f, t["warn"] if not d["active"] else t["muted"], "r", w * .26, raw=False)
+    put(p, r.right() - 24, cyy - 8, s, f, t["warn"] if not d["active"] else t["muted"], "r", w * .19, raw=False)
 
 
 def atlas_remote(p, r, d, i, vmax, sel, t, dark, st):
@@ -550,7 +551,7 @@ def scope_remote(p, r, d, i, vmax, sel, t, dark, st):
 
 # ---- Fiber: lanes and rails ----------------------------------------------------------------------------
 def _glow_path(p, x0, x1, y, frac, t, st, a=1.0):
-    e = E(); wd = 1.5 + 4.5 * min(1, frac ** .5)
+    e = E(); wd = 1.5 + 7 * min(1, frac ** .5)
     grad = p.brush()
     from PySide6.QtGui import QLinearGradient, QBrush
     g = QLinearGradient(x0, 0, x1, 0)
@@ -572,8 +573,8 @@ def fiber_device(p, r, d, i, vmax, sel, t, dark, st):
     put(p, x + 52, cyy - 18, d["name"], fn, t["text"], w=w * .24)
     put(p, x + 52, cyy + 2, " · ".join(s for s in (d["ip"], news(d) or sub_of(d, "device")) if s), f, t["muted"], w=w * .24)
     lx0, lx1 = r.x() + w * .30, r.right() - 110
-    e.hline(p, lx0, lx1, cyy, t["border"], 1)
-    _glow_path(p, lx0, lx1, cyy, share(d, vmax), t, st)
+    e.box(p, QRectF(lx0 - 8, cyy - 15, lx1 - lx0 + 16, 30), t["raised"], t["border"], 1, radius=15)     # the lane
+    _glow_path(p, lx0 + 6, lx0 + 6 + (lx1 - lx0 - 12) * max(.10, share(d, vmax) ** .5), cyy, share(d, vmax), t, st)
     put(p, r.right() - 24, cyy - 9, e.fmt_size(total(d)), e.num_font(st, 14, True), t["text"], "r")
 
 
