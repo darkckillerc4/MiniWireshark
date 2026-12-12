@@ -3872,6 +3872,193 @@ def _suppress_tcl(fn, *args):
         fn(*args)
 
 
+# ---- the loading screen's own look (V6) --------------------------------------
+# The loading screen is Tk and runs before Qt is imported, so it cannot use
+# the Qt style engine: it reads the colours and font names of the chosen
+# Modern style straight from themes/modern-pack.json. (fields order of a
+# pack line: bg side surface raised line text muted faint accent ...)
+_LOADER_FIELDS = ("bg", "side", "surface", "raised", "line", "text",
+                  "muted", "faint", "accent", "on_accent")
+# per style: (bar kind, rounded?, bar height px, mono title?)
+_LOADER_SHAPE = {
+    "Sleek": ("line", True, 6), "Signal / Voltage": ("line", False, 6),
+    "Atlas": ("line", False, 4), "Scope": ("line", False, 4),
+    "Fiber": ("line", True, 5), "Blueprint": ("line", False, 4),
+    "Studio": ("line", True, 6), "Swiss": ("line", False, 8),
+    "Root": ("cells", False, 14), "Phosphor": ("cells", False, 14)}
+_LOADER_MONO = ("Root", "Phosphor")
+_LOADER_MONO_FALLBACK = ("Cascadia Mono", "Consolas", "DejaVu Sans Mono",
+                         "Menlo", "Liberation Mono", "Courier New")
+
+
+def _loader_pack_lines(style, dark):
+    """-> {field: '#rrggbb'} and the style's font names, from the pack
+    already loaded or, before that, from the pack file (the add-on's own
+    copy next to this script, or the downloaded one). {} when none."""
+    line = None
+    fonts = ()
+    if MODERN_LINES.get(style):
+        line = MODERN_LINES[style][1 if dark else 0]
+        fonts = MODERN_FONTS.get(style, ())
+    else:
+        for path in (os.path.join(os.path.dirname(os.path.abspath(
+                __file__)), "themes", "modern-pack.json"),
+                modern_pack_path()):
+            try:
+                if os.path.getsize(path) > MODERN_PACK_MAX:
+                    continue
+                with open(path, "rb") as f:
+                    pack = json.loads(f.read().decode("utf-8"))
+                line = pack["styles"][style]["dark" if dark else "light"]
+                fonts = tuple(pack.get("fonts", {}).get(style, ()))
+                break
+            except (OSError, ValueError, KeyError, TypeError):
+                continue
+    if not line:
+        return {}, ()
+    vals = str(line).lower().split()
+    out = {k: v for k, v in zip(_LOADER_FIELDS, vals)
+           if re.fullmatch(r"#[0-9a-f]{6}", v)}
+    return (out if len(out) == len(_LOADER_FIELDS) else {}), fonts
+
+
+def loader_look(config):
+    """-> dict(style, dark, bg, side, surface, line, text, muted, accent,
+    on_accent, fonts) for the loading screen when Modern is the chosen
+    look (and the colour-contrast mode is off), else None (Legacy)."""
+    if not config or config.get("appearance.mode", "Legacy") != "Modern":
+        return None
+    if config.get("appearance.high_contrast", False):
+        return None
+    style = config.get("appearance.modern_style", "Sleek")
+    if style not in MODERN_STYLES:
+        style = "Sleek"
+    dark = resolve_theme(config.get("appearance.theme", "Light")) == "Dark"
+    vals, fonts = _loader_pack_lines(style, dark)
+    if not vals:
+        return None
+    vals.update(style=style, dark=dark, fonts=tuple(fonts))
+    return vals
+
+
+def _loader_family(names, mono=False):
+    """First installed family out of `names` (then a monospaced or sans
+    fallback). Called with a Tk root alive."""
+    try:
+        have = set(tkfont.families())
+    except (tk.TclError, RuntimeError):
+        have = set()
+    for f in tuple(names) + (_LOADER_MONO_FALLBACK if mono else ()):
+        if f in have:
+            return f
+    if mono:
+        with contextlib.suppress(tk.TclError, RuntimeError):
+            return tkfont.nametofont("TkFixedFont").actual("family")
+    return _mw_family_legacy()
+
+
+class _LoaderBar(tk.Frame):
+    """The loading screen's progress bar: drawn on a canvas, in the style's
+    accent, and eased towards each new value (about 120 ms, so a jump from
+    38 to 52 % glides instead of snapping). Styles with a terminal look
+    draw it as a row of cells. `bar["value"]` works like ttk's."""
+
+    EASE_S = 0.12
+
+    def __init__(self, master, look, fonts, reduce_motion=False):
+        self.look = look
+        super().__init__(master, bg=look["bg"])
+        kind, rounded, height = look["shape"]
+        self.kind, self.rounded, self.h = kind, rounded, height
+        self.target = self.shown = 0.0
+        self._t = time.perf_counter()
+        self._job = None
+        self._still = bool(reduce_motion)
+        self.canvas = tk.Canvas(self, height=height, bg=look["bg"],
+                                highlightthickness=0, bd=0)
+        self.pct = tk.Label(self, text="0%", bg=look["bg"],
+                            fg=look["muted"], font=fonts["mono_small"],
+                            width=5, anchor="e")
+        self.pct.pack(side="right", padx=(12, 0))
+        self.canvas.pack(side="left", fill="x", expand=True)
+        self.canvas.bind("<Configure>", lambda e: self._draw())
+
+    def __setitem__(self, key, value):
+        if key == "value":
+            self.set(value)
+        else:
+            super().__setitem__(key, value)
+
+    def __getitem__(self, key):
+        return self.target if key == "value" else super().__getitem__(key)
+
+    def set(self, value):
+        try:
+            value = max(0.0, min(100.0, float(value)))
+        except (TypeError, ValueError):
+            return
+        if value < self.target:          # a new phase: start again, no glide
+            self.shown = value
+        self.target = value
+        self.tick()
+
+    def tick(self):
+        now = time.perf_counter()
+        dt = max(0.0, min(0.5, now - self._t))
+        self._t = now
+        if self._still or abs(self.target - self.shown) < 0.15:
+            self.shown = self.target
+        else:
+            self.shown += (self.target - self.shown) * (
+                1.0 - math.exp(-dt / self.EASE_S))
+        self._draw()
+        if self.shown != self.target and self._job is None:
+            with contextlib.suppress(tk.TclError):
+                self._job = self.after(16, self._again)
+
+    def _again(self):
+        self._job = None
+        if self.winfo_exists():
+            self.tick()
+
+    def _draw(self):
+        c = self.canvas
+        try:
+            w = max(2, c.winfo_width())
+        except tk.TclError:
+            return
+        lk, h = self.look, self.h
+        c.delete("all")
+        frac = self.shown / 100.0
+        if self.kind == "cells":                 # [#####-----]
+            n = 24
+            gap = 2
+            cw = (w - gap * (n - 1)) / n
+            full = int(round(frac * n))
+            for i in range(n):
+                x0 = i * (cw + gap)
+                c.create_rectangle(
+                    x0, 0, x0 + cw, h, width=0,
+                    fill=lk["accent"] if i < full else lk["line"])
+        else:
+            r = h / 2.0 if self.rounded else 0
+            self._bar(c, 0, w, lk["line"], r, h)
+            fw = w * frac
+            if fw >= 1:
+                self._bar(c, 0, max(fw, 2 * r) if r else fw,
+                          lk["accent"], r, h)
+        self.pct.config(text=f"{int(self.shown)}%")
+
+    @staticmethod
+    def _bar(c, x0, x1, color, r, h):
+        if not r:
+            c.create_rectangle(x0, 0, x1, h, width=0, fill=color)
+            return
+        c.create_oval(x0, 0, x0 + 2 * r, h, width=0, fill=color)
+        c.create_oval(x1 - 2 * r, 0, x1, h, width=0, fill=color)
+        c.create_rectangle(x0 + r, 0, x1 - r, h, width=0, fill=color)
+
+
 class LoaderWindow(tk.Frame):
     """Runtime Manager & Welcome Center.
 
@@ -3927,6 +4114,14 @@ class LoaderWindow(tk.Frame):
         self.good = t.get("good_fg", "#0b6b3a")
         self.warn = t.get("warn_fg", "#8a5a00")
         self.bad = t.get("danger_fg", "#a01a08")
+        self.look = loader_look(config)
+        if self.look:
+            lk = self.look
+            self.bg, self.fg, self.muted = lk["bg"], lk["text"], lk["muted"]
+            self.accent, self.card_bg = lk["accent"], lk["surface"]
+            self.line = lk["line"]
+        else:
+            self.line = t.get("border", "#e0e2e8")
         super().__init__(master, bg=self.bg)
         self.mode = mode
         self.q = queue.Queue()
@@ -3941,52 +4136,103 @@ class LoaderWindow(tk.Frame):
                   if e.widget is self else None)
 
     # ---- layout ------------------------------------------------------------------
+    def _make_fonts(self):
+        """The loading screen's fonts: the chosen style's own families
+        when Modern, the classic window's otherwise."""
+        lk = self.look
+        F = tkfont.Font
+        if lk:
+            mono = lk["style"] in _LOADER_MONO
+            names = lk["fonts"]
+            body = _loader_family(names[:1], mono)
+            disp = _loader_family(tuple(names[1:2]) + tuple(names[:1]), mono)
+            mono_fam = _loader_family(("Cascadia Mono",), True)
+            self._fonts = dict(
+                title=F(root=self, family=disp, size=22, weight="bold"),
+                sub=F(root=self, family=body, size=12),
+                status=F(root=self, family=body, size=12, weight="bold"),
+                small=F(root=self, family=body, size=10),
+                small_b=F(root=self, family=body, size=10, weight="bold"),
+                mono_small=F(root=self, family=mono_fam, size=10))
+            self._font_names = {k: v for k, v in self._fonts.items()}
+        else:
+            self._fonts = {}
+            self._font_names = dict(
+                title=mw_font(16, "bold"), sub=mw_font(10),
+                status=mw_font(11, "bold"), small=mw_font(9),
+                small_b=mw_font(9, "bold"), mono_small=mw_font(9))
+
     def _build(self):
-        hdr = tk.Frame(self, bg="#2b3a55", padx=18, pady=12)
-        hdr.pack(fill="x")
-        left = tk.Frame(hdr, bg="#2b3a55")
+        lk = self.look
+        self._make_fonts()
+        fn = self._font_names
+        style = lk["style"] if lk else ""
+        mono_title = style in _LOADER_MONO
+        # one plain sentence; the style's own voice only in its title
+        title = {"Root": "root@miniwireshark:~# starting",
+                 "Phosphor": "> BOOT_"}.get(
+            style, f"MiniWireshark {SCRIPT_VERSION}"
+            if self.mode == "maintenance" else "MiniWireshark")
+        hdr = tk.Frame(self, bg=self.bg, padx=28,
+                       pady=(10 if self.mode == "maintenance" else 8))
+        self.hdr = hdr
+        hdr.pack(fill="x", pady=(0 if self.mode == "maintenance" else 48,
+                                 0))
+        left = tk.Frame(hdr, bg=self.bg)
         left.pack(side="left", fill="x", expand=True)
-        tk.Label(left, text=f"MiniWireshark {SCRIPT_VERSION}", fg="white",
-                 bg="#2b3a55", font=mw_font(16, "bold")).pack(
-            anchor="w")
+        tk.Label(left, text=title, fg=self.accent if mono_title
+                 else self.fg, bg=self.bg,
+                 font=fn["title"] if not mono_title else fn["status"],
+                 anchor="w").pack(anchor="w")
         self.sub_var = DisplayVar(
             value="Runtime Manager — checking everything is ready"
             if self.mode == "maintenance" else
-            "Getting everything ready — quick after the first time")
-        tk.Label(left, textvariable=self.sub_var, fg="#c8d2e0",
-                 bg="#2b3a55").pack(anchor="w")
-        self.health_lbl = tk.Label(hdr, text="● Checking", fg="#2b3a55",
-                                   bg="#c8d2e0", padx=10, pady=4,
-                                   font=mw_font(10, "bold"))
-        self.health_lbl.pack(side="right")
-        body = tk.Frame(self, bg=self.bg, padx=18, pady=10)
+            "Getting your network ready")
+        tk.Label(left, textvariable=self.sub_var, fg=self.muted,
+                 bg=self.bg, font=fn["sub"], anchor="w").pack(
+            anchor="w", pady=(2, 0))
+        # the health chip appears only once there is something to say
+        # (never a green "Healthy" before the checks have run)
+        self.health_lbl = tk.Label(hdr, text="● Checking",
+                                   fg=self.muted, bg=self.card_bg,
+                                   padx=10, pady=4, font=fn["small_b"])
+        body = tk.Frame(self, bg=self.bg, padx=28, pady=10)
         body.pack(fill="both", expand=True)
         self.body = body
         stages = tk.Frame(body, bg=self.bg)
-        stages.pack(fill="x", pady=(0, 6))
-        self.stage_lbls = {}
+        self.stages_frame = stages       # shown only while something is
+        self.stage_lbls = {}             # really being installed
         for i, name in enumerate(RuntimeManager.STAGES):
             lb = tk.Label(stages, text=f"○ {name}", bg=self.bg, fg=self.muted,
-                          font=mw_font(9))
+                          font=fn["small"])
             lb.pack(side="left", padx=(0, 4))
             if i < len(RuntimeManager.STAGES) - 1:
                 tk.Label(stages, text="›", bg=self.bg,
                          fg=self.muted).pack(side="left", padx=(0, 4))
             self.stage_lbls[name] = lb
-        self.status_var = DisplayVar(value="Starting …")
-        tk.Label(body, textvariable=self.status_var, bg=self.bg, fg=self.fg,
-                 font=mw_font(11, "bold"), anchor="w",
-                 justify="left", wraplength=600).pack(fill="x")
-        self.progress = ttk.Progressbar(body, mode="determinate",
-                                        maximum=100)
-        self.progress.pack(fill="x", pady=(6, 2))
+        self.status_var = DisplayVar(value="Starting…")
+        self.status_lbl = tk.Label(
+            body, textvariable=self.status_var, bg=self.bg, fg=self.fg,
+            font=fn["status"], anchor="w", justify="left", wraplength=640)
+        self.status_lbl.pack(fill="x")
+        blook = lk or {"bg": self.bg, "line": self.line,
+                       "accent": self.accent, "muted": self.muted}
+        blook["shape"] = _LOADER_SHAPE.get(style, ("line", True, 6))
+        self.progress = _LoaderBar(
+            body, blook, {"mono_small": fn["mono_small"]},
+            reduce_motion=bool(self.config.get(
+                "appearance.reduce_motion", False)) if self.config
+            else False)
+        self.progress.pack(fill="x", pady=(10, 4))
         self.speed_var = DisplayVar(value="")
         tk.Label(body, textvariable=self.speed_var, bg=self.bg,
-                 fg=self.muted, anchor="w").pack(fill="x")
+                 fg=self.muted, anchor="w", font=fn["small"]).pack(fill="x")
         self.card = tk.Frame(body, bg=self.bg)
         self.card.pack(fill="both", expand=True, pady=(6, 4))
+        # the details bar (technical details, Copy) is for when something
+        # went wrong: it appears with the first error, not before
         bar = tk.Frame(body, bg=self.bg)
-        bar.pack(fill="x")
+        self.details_bar = bar
         tk.Checkbutton(bar, text="Show technical details",
                        variable=self.details_var, bg=self.bg, fg=self.fg,
                        selectcolor=self.card_bg, activebackground=self.bg,
@@ -4013,13 +4259,33 @@ class LoaderWindow(tk.Frame):
         self.log.tag_configure("warn", foreground=t.get("warn_fg",
                                                         "#8a5a00"))
         self.log.tag_configure("detail", foreground=self.muted)
-        self.footer = tk.Label(self, text="Please wait …",
-                               bg=t.get("side_bg", "#e3e6eb"), fg=self.fg,
+        self.footer = tk.Label(self, text="",
+                               bg=t.get("side_bg", "#e3e6eb") if not self.look
+                               else self.card_bg, fg=self.fg if not self.look
+                               else self.muted,
                                anchor="w", justify="left", wraplength=740,
-                               padx=12, pady=5)
-        # packed ahead of the body so a short screen squeezes the body,
-        # not the hint line at the bottom
-        self.footer.pack(side="bottom", fill="x", before=self.body)
+                               padx=12, pady=5, font=fn["small"])
+        self._footer_shown = False
+
+    def _set_footer(self, text):
+        """The hint line at the bottom exists only while it has something
+        to say. Packed ahead of the body so a short screen squeezes the
+        body, not the hint line."""
+        with contextlib.suppress(tk.TclError):
+            if text:
+                self.footer.config(text=text)
+                if not self._footer_shown:
+                    self.footer.pack(side="bottom", fill="x",
+                                     before=self.body)
+                    self._footer_shown = True
+            elif self._footer_shown:
+                self.footer.pack_forget()
+                self._footer_shown = False
+
+    def _show_details_bar(self):
+        with contextlib.suppress(tk.TclError):
+            if not self.details_bar.winfo_ismapped():
+                self.details_bar.pack(fill="x", after=self.card)
 
     def _toggle_details(self):
         if self.details_var.get():
@@ -4133,6 +4399,8 @@ class LoaderWindow(tk.Frame):
             k = it[0]
             try:
                 if k == "log":
+                    if it[2] == "err":
+                        self._show_details_bar()
                     self.log.config(state="normal")
                     self.log.insert("end", it[1] + "\n", it[2] or ())
                     self.log.see("end")
@@ -4142,7 +4410,7 @@ class LoaderWindow(tk.Frame):
                 elif k == "progress":
                     self.progress["value"] = it[1]
                 elif k == "footer":
-                    self.footer.config(text=it[1])
+                    self._set_footer(it[1])
                 elif k == "speed":
                     self.speed_var.set(it[1])
                 elif k == "stage":
@@ -4159,6 +4427,8 @@ class LoaderWindow(tk.Frame):
                 pass
         if self.mode == "maintenance":
             return          # inside the app: its own main loop draws
+        with contextlib.suppress(AttributeError, tk.TclError):
+            self.progress.tick()
         try:
             self.update_idletasks()
             self.update()
@@ -4167,6 +4437,10 @@ class LoaderWindow(tk.Frame):
 
     def _set_stage(self, name, state):
         self.stage_state[name] = state
+        with contextlib.suppress(tk.TclError):
+            if not self.stages_frame.winfo_manager():
+                self.stages_frame.pack(fill="x", pady=(0, 6),
+                                       before=self.status_lbl)
         lb = self.stage_lbls.get(name)
         if lb is None:
             return
@@ -4191,8 +4465,15 @@ class LoaderWindow(tk.Frame):
                          t.get("warn_fg", "#8a5a00")),
             "failed": ("✖ Problem", t.get("danger_bg", "#fbe9e7"),
                        t.get("danger_fg", "#8a1a08"))}.get(
-            kind, ("● Checking", "#c8d2e0", "#2b3a55"))
+            kind, ("", "", ""))
+        if not text:                       # still checking: say nothing
+            self.health_lbl.pack_forget()
+            return
+        if self.look:      # the style's own tint, not the classic palette
+            bg, fg = self.card_bg, {"healthy": self.fg, "failed": self.bad
+                                    }.get(kind, self.warn)
         self.health_lbl.configure(text=text, bg=bg, fg=fg)
+        self.health_lbl.pack(side="right")
 
     def _bring_forward(self):
         """5.3.4 (review): a question the start waits for is shown where
@@ -4285,6 +4566,7 @@ class LoaderWindow(tk.Frame):
             ttk.Button(row, text="Copy details",
                        command=self._copy_details).pack(side="right")
             self._set_health("failed")
+            self._show_details_bar()
         else:
             f = self._card_frame(kw.get("title", "Question"),
                                  kw.get("text", ""))
@@ -4318,6 +4600,7 @@ class LoaderWindow(tk.Frame):
         self.post_log(m, "err")
         self.post_footer("Close this window to exit. Details are in the "
                          "log: " + PATHS.log_file)
+        self._show_details_bar()
         self.pump()
         choice = {"v": None}
         try:
@@ -4372,10 +4655,11 @@ class LoaderWindow(tk.Frame):
         self.speed_var.set("")
         self._set_health(health)
         with contextlib.suppress(tk.TclError):
-            self.copy_btn.master.pack_forget()      # details bar
+            self.details_bar.pack_forget()
             self.logf.pack_forget()
         self.sub_var.set("Welcome — your network, explained in plain "
                          "English")
+        self.hdr.pack_configure(pady=(0, 0))
         self.status_var.set("Welcome back!" if not first_time else
                             f"Welcome to MiniWireshark "
                             f"{'.'.join(SCRIPT_VERSION.split('.')[:2])}!")
@@ -4463,10 +4747,9 @@ class LoaderWindow(tk.Frame):
                        font=mw_font(10, "underline"))
         rep.pack(side="right")
         rep.bind("<Button-1>", lambda e: self._choose("repair"))
-        self.footer.config(text="Enter = Start Monitoring · Tab moves "
-                                "between choices · new networks start in "
-                                "Quiet Mode", wraplength=720,
-                           justify="left")
+        self._set_footer(translate_text(
+            "Enter = Start Monitoring · Tab moves between choices · new "
+            "networks start in Quiet Mode"))
         self.winfo_toplevel().bind("<Return>",
                                    lambda e: self._choose("monitor"))
         self.winfo_toplevel().protocol("WM_DELETE_WINDOW",
@@ -4597,7 +4880,7 @@ class LoaderWindow(tk.Frame):
             self.progress["value"] = 0
             self.sub_var.set(title)
             self.speed_var.set("")
-            self.footer.config(text="Please wait …")
+            self._set_footer("")
 
     def cover(self):
         """Lie over the whole window, so the main window can be built and
@@ -4615,14 +4898,12 @@ class LoaderWindow(tk.Frame):
         steps = self.__dict__.setdefault("_warm", [])
         if steps and steps[-1][2] is None:
             steps[-1][2] = now - steps[-1][1]
-        if text:
+        if text and not (steps and steps[-1][0] == text):
             steps.append([text, now, None])
         lines = []
-        for t, _t0, took in steps:
+        for t, _t0, took in steps[-4:]:       # the last few, no timings
             mark = "\u2713" if took is not None else "\u25b8"
-            lines.append(f"{mark}  {translate_text(t)}" + (
-                f"   {took:.2f} s" if took is not None and took >= 0.05
-                else ""))
+            lines.append(f"{mark}  {translate_text(t)}")
         try:
             for lb in self.stage_lbls.values():   # the Runtime Manager's
                 lb.master.pack_forget()           # stages: not these
@@ -4631,11 +4912,11 @@ class LoaderWindow(tk.Frame):
             if lbl is None or not lbl.winfo_exists():
                 lbl = self._warm_lbl = tk.Label(
                     self.card, bg=self.bg, fg=self.muted, anchor="nw",
-                    justify="left", font=mw_font(10))
+                    justify="left", font=self._font_names["small"])
                 lbl.pack(fill="x", anchor="w", pady=(8, 0))
             lbl.configure(text="\n".join(lines))
             if text:
-                self.status_var.set(text + " …")
+                self.status_var.set(text + "…")
             if pct is not None:
                 self.progress["value"] = pct
             if live:
@@ -4669,13 +4950,13 @@ def warm_up_before_window(loader, cfg):
     if not FEATURES.get("warm_start", True) or SAFE_MODE:
         return done
     t0 = time.perf_counter()
-    loader.post_health("degraded" if CAPTURE_LIMITED[0] or HANDOFF_NOTE[0]
-                       else "healthy")
+    if CAPTURE_LIMITED[0] or HANDOFF_NOTE[0]:   # never "Healthy" before the
+        loader.post_health("degraded")          # checks have actually run
     loader.warm_step("Remembering text sizes from last time", 0)
     done["text_widths"] = TEXT_WIDTHS.load(loader)
     if needs_calibration(cfg) and not os.environ.get("MW_NO_CALIBRATION"):
-        loader.warm_step("Measuring this computer's speed — only on the "
-                         "first start (about 2 seconds)", 0)
+        loader.warm_step("Measuring this computer's speed (first start "
+                         "only)", 0)
         box = []
 
         def run():
@@ -4995,6 +5276,45 @@ def qt_offer_wanted(cfg, environ=None, addon=None, have_qt=None):
         bool(qt_wheel_key()) and not FROZEN
 
 
+def _accepts_kwarg(fn, name):
+    try:
+        ps = inspect.signature(fn).parameters
+    except (TypeError, ValueError):
+        return False
+    return name in ps or any(p.kind == p.VAR_KEYWORD for p in ps.values())
+
+
+def _loader_geometry(root):
+    """(x, y, w, h) of the loading window on the screen, or None."""
+    with contextlib.suppress(tk.TclError):
+        root.update_idletasks()
+        return (root.winfo_rootx(), root.winfo_rooty(),
+                root.winfo_width(), root.winfo_height())
+    return None
+
+
+def _import_qt_beside_loader(loader):
+    """Import PySide6's widgets on a helper thread while the loading
+    screen keeps drawing, so the bar never freezes in the hand-off."""
+    err = []
+
+    def work():
+        try:
+            importlib.import_module("PySide6.QtWidgets")
+        except Exception as e:                       # noqa: BLE001
+            err.append(e)
+    th = threading.Thread(target=work, daemon=True, name="qt-import")
+    th.start()
+    pct = 90.0
+    while th.is_alive():
+        pct = min(95.0, pct + 0.25)
+        loader.post_progress(pct)
+        loader.pump()
+        th.join(0.03)
+    if err:
+        raise err[0]
+
+
 def run_qt_window(root, loader, cfg, ident, action, folder):
     """Open the Qt window. -> True when it ran (the app is closed now),
     False when it could not start (the caller opens the Tk window; the
@@ -5012,9 +5332,17 @@ def run_qt_window(root, loader, cfg, ident, action, folder):
     try:
         if folder not in sys.path:
             sys.path.insert(0, folder)
+        # the bar keeps moving while Qt is imported (a second or two on a
+        # cold start): the heavy import runs beside the loading screen
+        loader.build_step("Opening the Modern window", 90)
+        _import_qt_beside_loader(loader)
         mod = importlib.import_module(QT_ADDON_MODULE)
-        mod.run(sys.modules[__name__], cfg, ident[:3], action,
-                on_shown=on_shown)
+        loader.build_step("Opening the Modern window", 96)
+        kw = {"on_shown": on_shown}
+        geo = _loader_geometry(root)
+        if geo and _accepts_kwarg(mod.run, "start_geometry"):
+            kw["start_geometry"] = geo       # the Qt window opens on it
+        mod.run(sys.modules[__name__], cfg, ident[:3], action, **kw)
     except Exception as e:                           # noqa: BLE001
         if shown:
             raise                     # it ran: a real error, not a start
@@ -33960,7 +34288,7 @@ Unexpected answer ¦ Réponse inattendue ¦ Respuesta inesperada
 Waiting ¦ En attente ¦ En espera
 Paused ¦ En pause ¦ En pausa
 Remembering text sizes from last time ¦ Rappel des tailles de texte de la dernière fois ¦ Recuperando los tamaños de texto de la última vez
-Measuring this computer's speed — only on the first start (about 2 seconds) ¦ Mesure de la vitesse de cet ordinateur — seulement au premier démarrage (environ 2 secondes) ¦ Midiendo la velocidad de este ordenador — solo en el primer inicio (unos 2 segundos)
+Measuring this computer's speed (first start only) ¦ Mesure de la vitesse de cet ordinateur (premier démarrage seulement) ¦ Midiendo la velocidad de este ordenador (solo en el primer inicio)
 Opening the main window ¦ Ouverture de la fenêtre principale ¦ Abriendo la ventana principal
 Building the tabs and tables ¦ Construction des onglets et des tableaux ¦ Construyendo las pestañas y las tablas
 Listing your network adapters ¦ Liste de vos cartes réseau ¦ Listando sus adaptadores de red
@@ -120037,11 +120365,16 @@ def main():
         no_display_exit(e)
     apply_ui_scale(root, "Automatic" if SAFE_MODE else
                    cfg.get("accessibility.ui_scale", "Automatic"))
+    # hidden until it is dressed in the chosen style and placed: no flash
+    # of the system's white window, no jump from a corner to the middle
+    root.withdraw()
     root.title("MiniWireshark")
     root.minsize(640, 520)
-    _center_window(root, 760, 680)
+    sw, sh = root.winfo_screenwidth(), root.winfo_screenheight()
+    _center_window(root, min(760, int(sw * 0.6)), min(680, int(sh * 0.8)))
     base_ttk_style()
     loader = LoaderWindow(root, cfg)
+    root.configure(background=loader.bg)
     loader.pack(fill="both", expand=True)
     if rolled:
         # audit 2026-11-12 (#12): never a message box here, which held the
@@ -120051,7 +120384,8 @@ def main():
         LOG.warning("update rolled back: %s", rolled)
         loader.post_log("⚠ " + translate_text("Update rolled back") +
                         ": " + rolled, "warn")
-    root.configure(background=loader.bg)
+    root.update_idletasks()
+    root.deiconify()
     root.update()
     boot_step("window", True, f"Tk {tk.TkVersion}")
     if BOOT is not None:
@@ -120078,7 +120412,7 @@ def main():
         return
     if loader.handoff:
         # the private Python is ready: continue inside it
-        loader.post_status("Starting inside the private Python …")
+        loader.post_status("Starting inside the private Python…")
         loader.pump()
         with contextlib.suppress(tk.TclError):
             root.destroy()
@@ -120089,7 +120423,7 @@ def main():
                           "problem persists.")
         return
 
-    loader.post_status("Loading the packet engine ...")
+    loader.post_status("Loading the packet engine…")
     loader.post_progress(100)
     loader.pump()
     if not CAPTURE_LIMITED[0]:
@@ -120103,7 +120437,7 @@ def main():
             CAPTURE_LIMITED[0] = (f"The capture engine (scapy) didn't load: "
                                   f"{type(e).__name__}: {str(e)[:160]}")
             boot_step("capture engine", False, error=e)
-    loader.post_status("Looking at your network adapters ...")
+    loader.post_status("Looking at your network adapters…")
     loader.pump()
     gw, my_ips, my_macs, default_iface_name = detect_gateway_and_self()
     LOG.info("default iface=%s gateway=%s my_ips=%s", default_iface_name, gw,
