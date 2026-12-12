@@ -1161,7 +1161,7 @@ class NavBar(QtWidgets.QFrame):
         """The pack's line icon for the view (not in the terminal styles,
         which are text only, nor in Swiss, which is type only)."""
         look = self.win.style_name()
-        if look in ("", "Root", "Phosphor", "Swiss"):   # Tk Classic: words
+        if look in ("", "Root", "Phosphor", "Swiss", "Scope"):   # words
             return None
         em, _t = split_emoji(self.win.tab_label(name))
         icon_name = emoji_icon_name(em) if em else None
@@ -1182,11 +1182,15 @@ class NavBar(QtWidgets.QFrame):
             text = text.upper()        # an instrument's engraved legend
         if look == "Scope":            # a probe bracket: [CH2 happening]
             text = text.lower() + (f" {n}" if n else "")
-            return f"[{text}]" if on else f" {text} "
+            num = list(mw.TAB_ORDER).index(name) + 1 \
+                if name in mw.TAB_ORDER else 0
+            return f"[CH{num} {text}]" if on else f" {text} "
         if look in ("Root", "Phosphor"):
             text = text.lower()
             if look == "Root" and self.kind == "tmux":
-                text = f"{index}:{text}" + ("*" if on else "")
+                num = list(mw.TAB_ORDER).index(name) + 1 \
+                    if name in mw.TAB_ORDER else index
+                text = f"{num}:{text}" + ("*" if on else "")
             elif look == "Root":
                 text = (f"> {text}*" if on else f"  {text}")
             elif look == "Phosphor":
@@ -1682,6 +1686,7 @@ class Window(QtWidgets.QMainWindow):
         ml.setContentsMargins(0, 0, 0, 0)
         ml.setSpacing(0)
         ml.addWidget(self._build_page_head())
+        ml.addWidget(self._build_banner())
         ml.addWidget(self.stack, 1)
         self.split = QtWidgets.QSplitter(Qt.Horizontal)
         self.split.setObjectName("split")
@@ -1711,6 +1716,43 @@ class Window(QtWidgets.QMainWindow):
                            {"name": name})(self)
             self.tabs[name] = tab
             self.stack.addWidget(tab)
+
+    def _build_banner(self):
+        """First run, Beginner: you are looking at example data."""
+        f = QtWidgets.QFrame()
+        f.setObjectName("firstRun")
+        lay = QtWidgets.QHBoxLayout(f)
+        lay.setContentsMargins(12, 6, 6, 6)
+        lay.setSpacing(10)
+        self.banner_text = QtWidgets.QLabel(T(
+            "You're looking at example data. Press Start watching to see "
+            "your own network."))
+        self.banner_text.setObjectName("bannerText")
+        self.banner_text.setWordWrap(True)
+        self.banner_go = QtWidgets.QPushButton(T(mw.tr("btn_start")))
+        self.banner_go.setObjectName("bannerAction")
+        self.banner_go.clicked.connect(self.start_capture)
+        self.banner_x = QtWidgets.QToolButton(text="×")
+        self.banner_x.setObjectName("inspectorClose")
+        self.banner_x.setToolTip(T("Hide this"))
+        self.banner_x.setAccessibleName(T("Hide this"))
+        self.banner_x.clicked.connect(self._dismiss_banner)
+        lay.addWidget(self.banner_text, 1)
+        lay.addWidget(self.banner_go)
+        lay.addWidget(self.banner_x)
+        f.hide()
+        self.banner = f
+        return f
+
+    def _dismiss_banner(self):
+        self.config.set("ui.first_run_banner", True)
+        self._sync_banner()
+
+    def _sync_banner(self):
+        show = bool(self.beginner_mode and self.modern_on() and
+                    self.ctl.data_mode == "demo" and
+                    not self.config.get("ui.first_run_banner", False))
+        self.banner.setVisible(show)
 
     def _build_page_head(self):
         """The view's name and its folio, set in the style's own way (a
@@ -2051,15 +2093,20 @@ class Window(QtWidgets.QMainWindow):
     def _build_status(self):
         s = QtWidgets.QFrame()
         s.setObjectName("statusBar")
-        s.setFixedHeight(32)
+        s.setFixedHeight(28)
         lay = QtWidgets.QHBoxLayout(s)
-        lay.setContentsMargins(10, 2, 10, 2)
+        lay.setContentsMargins(10, 0, 10, 0)
         lay.setSpacing(10)
         self.folio = QtWidgets.QLabel()
         self.folio.setObjectName("folio")
         self.msg_btn = QtWidgets.QToolButton(text=T("Messages"))
         self.msg_btn.setObjectName("statusButton")
         self.msg_btn.setToolTip(T("The last 50 messages"))
+        self.messages, self.unread = [], 0
+        self.msg_menu = QtWidgets.QMenu(self)
+        self.msg_btn.setPopupMode(QtWidgets.QToolButton.InstantPopup)
+        self.msg_btn.setMenu(self.msg_menu)
+        self.msg_menu.aboutToShow.connect(self._show_messages)
         self.status_text = QtWidgets.QLabel()
         self.status_text.setObjectName("statusText")
         self.status_text.setSizePolicy(QtWidgets.QSizePolicy.Ignored,
@@ -2076,7 +2123,7 @@ class Window(QtWidgets.QMainWindow):
         self.insp_btn = QtWidgets.QToolButton()
         self.insp_btn.setObjectName("statusButton")
         self.insp_btn.setCheckable(True)
-        self.insp_btn.setText(T("Details"))
+        self.insp_btn.setText(T("Details") + "  ‹")
         self.insp_btn.setToolTip(T("Show or hide the Details panel: what "
                                    "MiniWireshark knows about the thing you "
                                    "picked, and how it knows (F2)"))
@@ -2274,10 +2321,16 @@ class Window(QtWidgets.QMainWindow):
                 self.nav.set_form(kind, mark, names, rows=2, joined=True)
                 if self.nav.need_width() > room:
                     self.nav.set_form(kind, mark, names, rows=2)
+        self.status.layout().removeWidget(self.nav)
         self.root_layout.removeWidget(self.nav)
         self.body_layout.removeWidget(self.nav)
+        line = False
         if kind == "side":
             self.body_layout.insertWidget(0, self.nav)
+        elif kind == "tmux" and self.width() >= 1200:
+            # ONE bottom line: the window list, then the status words
+            self.status.layout().insertWidget(0, self.nav, 1)
+            line = True
         elif kind == "tmux":            # above the status bar
             self.root_layout.insertWidget(
                 self.root_layout.indexOf(self.status), self.nav)
@@ -2285,8 +2338,10 @@ class Window(QtWidgets.QMainWindow):
             self.root_layout.insertWidget(
                 self.root_layout.indexOf(self.body), self.nav)
         self.nav_kind_now = kind
+        self.status_text.setVisible(not line)
+        self.nav.setProperty("inStatus", line)
         self.nav.setSizePolicy(
-            QtWidgets.QSizePolicy.Preferred if kind == "side" else
+            QtWidgets.QSizePolicy.Preferred if kind == "side" or line else
             QtWidgets.QSizePolicy.Ignored, QtWidgets.QSizePolicy.Preferred)
         self.nav.setProperty("navKind", kind)
         self._repolish(self.nav)
@@ -2520,11 +2575,68 @@ class Window(QtWidgets.QMainWindow):
         if self.current_name() not in self.visible_names():
             self.goto("dash")
         self._place_chrome()        # Beginner: the essentials + "More"
+        self._sync_banner()
         self._place_nav()
 
     def set_explain(self, on):
         self.config.set("appearance.explain_inline", bool(on))
         self.inspector.refresh()
+
+    def say(self, text):
+        """One line in the status bar and in the Messages list (the last
+        50); unread ones show a dot and a count on the button."""
+        self.status_text.setText(text)
+        if not text:
+            return
+        self.messages.append((time.strftime("%H:%M:%S"), text))
+        del self.messages[:-50]
+        self.unread += 1
+        self._sync_msgs()
+
+    def _status_words(self):
+        """The bottom bar's two buttons in the style's voice: the tmux
+        status line (Root), the function-key bar (Phosphor), words."""
+        look = self.style_name()
+        n = self.unread
+        if look == "Root":
+            return f"msgs:{n}", "F2:" + T("Details").lower()
+        if look == "Phosphor":
+            return "F3 MSG" + (f" {n}" if n else ""), \
+                "F2 " + T("Details").upper()
+        return T("Messages") + (f"  {n}" if n else ""), \
+            T("Details") + ("  ›" if self.inspector_visible else "  ‹")
+
+    def _sync_msgs(self):
+        n = self.unread
+        self.msg_btn.setText(self._status_words()[0])
+        self.insp_btn.setText(self._status_words()[1])
+        self.msg_btn.setProperty("unread", bool(n))
+        k = getattr(self, "shell_k", None)
+        if n and k:
+            pm = QtGui.QPixmap(10, 10)
+            pm.fill(Qt.transparent)
+            pt = QtGui.QPainter(pm)
+            pt.setRenderHint(QtGui.QPainter.Antialiasing)
+            pt.setBrush(QtGui.QColor(k["warn"]))
+            pt.setPen(Qt.NoPen)
+            pt.drawEllipse(1, 1, 8, 8)
+            pt.end()
+            self.msg_btn.setIcon(QtGui.QIcon(pm))
+        else:
+            self.msg_btn.setIcon(QtGui.QIcon())
+        self.msg_btn.setToolButtonStyle(Qt.ToolButtonTextBesideIcon)
+        self.msg_btn.setAccessibleName(
+            T("Messages") + (f", {n} " + T("new") if n else ""))
+        self._repolish(self.msg_btn)
+
+    def _show_messages(self):
+        self.msg_menu.clear()
+        if not self.messages:
+            self.msg_menu.addAction(T("No messages yet")).setEnabled(False)
+        for ts, text in reversed(self.messages):
+            self.msg_menu.addAction(f"{ts}  {text}").setEnabled(False)
+        self.unread = 0
+        self._sync_msgs()
 
     def toggle_inspector(self, show):
         self.inspector_visible = bool(show)
@@ -2532,6 +2644,7 @@ class Window(QtWidgets.QMainWindow):
         if hasattr(self, "insp_btn"):
             self.insp_btn.blockSignals(True)
             self.insp_btn.setChecked(self.inspector_visible)
+            self.insp_btn.setText(self._status_words()[1])
             self.insp_btn.blockSignals(False)
         if self.inspector_visible:
             QtCore.QTimer.singleShot(0, self._size_inspector)
@@ -2558,13 +2671,13 @@ class Window(QtWidgets.QMainWindow):
                 self.goto("websites")
                 self.inspect("website", dom)
                 return
-        self.status_text.setText(T("Nothing found for") + f" “{q}”")
+        self.say(T("Nothing found for") + f" “{q}”")
 
     def open_help(self):
         self.goto("help")
 
     def open_settings(self):
-        self.status_text.setText(T(
+        self.say(T(
             "Settings open in the Legacy window for now (Settings → "
             "Appearance → Mode: Legacy)."))
 
@@ -2653,6 +2766,7 @@ class Window(QtWidgets.QMainWindow):
             else T("Stop watching"))
         self._place_chrome()
         self._fill_session_menu()
+        self._sync_banner()
 
     def _state_action(self):
         if mw.LEDGER.killed:
@@ -2916,6 +3030,10 @@ class Window(QtWidgets.QMainWindow):
         st = self.overall_status()
         n = sum(1 for i in st.items if i[0] == "alert")
         b = {"alerts": str(n)} if n else {}
+        if n > getattr(self, "_alerts_seen", 0):
+            self.say(T("1 alert needs attention") if n == 1 else
+                     T("%d alerts need attention") % n)
+        self._alerts_seen = n
         if b != self.nav.badges:
             self.nav.badges = b
             self.nav.sync()
@@ -3024,6 +3142,7 @@ class Window(QtWidgets.QMainWindow):
             apply_table_spec(tab, look) if look else None
         self._place_nav()
         self.sync_state()
+        self._sync_msgs()
         self._sync_folio()
         for tab in self.tabs.values():          # colours drawn into rows
             fn = getattr(tab, "on_style", None)
@@ -3689,7 +3808,15 @@ def modern_qss(k, look):
     QPushButton#stateButton:hover {{ background:{hover}; }}
     QFrame#statusBar {{ background:{k['status']}; border-top:1px solid
         {k['border']}; }}
-    QToolButton#statusButton {{ min-height:24px; max-height:24px;
+    QFrame#firstRun {{ background:{mix(bg, k['warn'], .12)};
+        border:1px solid {mix(bg, k['warn'], .5)}; border-radius:{min(r, 8)}px;
+        margin:0 0 6px 0; }}
+    QLabel#bannerText {{ background:transparent; font-size:13px; }}
+    QPushButton#bannerAction {{ background:{accent}; color:{k['accent_fg']};
+        border:1px solid {accent}; font-weight:700; }}
+    QToolButton#statusButton::menu-indicator {{ image:none; width:0; }}
+    QToolButton#statusButton[unread="true"] {{ font-weight:700; }}
+    QToolButton#statusButton {{ min-height:22px; max-height:22px;
         padding:0 10px; font-size:12px; border-radius:{min(rb, 12)}px; }}
     QToolButton#statusButton:checked {{ background:{pressed};
         border:1px solid {edge}; }}
@@ -3882,6 +4009,11 @@ def chrome_qss(k, look):
             background:transparent; border:1px solid {fg}; }}
         """,
         "Root": f"""
+        QFrame#nav[inStatus="true"] {{ background:transparent; }}
+        QFrame#statusBar QPushButton#navItem {{ min-height:22px;
+            max-height:22px; padding:0 6px; }}
+        QFrame#statusBar QToolButton#navArrow {{ min-height:22px;
+            max-height:22px; }}
         {H} {{ background:{bg}; border:0; border-bottom:1px dashed
             {k['border']}; }}
         {strip} {{ background:{bg}; }}
