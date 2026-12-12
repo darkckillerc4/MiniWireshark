@@ -433,6 +433,9 @@ def apply(win, palette_name, core=None):
         mark.setVisible(False)
     ON[0] = True
     app = QtWidgets.QApplication.instance()
+    for eff in (Qt.UI_AnimateMenu, Qt.UI_AnimateCombo, Qt.UI_AnimateTooltip,
+                Qt.UI_FadeMenu, Qt.UI_FadeTooltip, Qt.UI_AnimateToolBox):
+        app.setEffectEnabled(eff, False)       # Classic has no motion
     ring = _STATE.get("focus")
     if ring is None:
         ring = _STATE["focus"] = FocusOverlay(app, k)
