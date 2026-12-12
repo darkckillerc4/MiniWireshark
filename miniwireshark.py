@@ -5251,20 +5251,36 @@ def install_qt(progress=None, cancel=lambda: False, packages=None):
         raise RuntimeError_("other", "Qt needs Python 3.10 or newer on "
                                      "Windows, Linux or macOS")
     pk = packages or PRIVATE_PACKAGES
-    for i, (filename, sha, size) in enumerate(QT_WHEELS[key]):
+    wheels = QT_WHEELS[key]
+    total = sum(w[2] for w in wheels)
+
+    def adapt(i):
+        """fetch_to_file's (stage, fraction, text, extra) -> the plain
+        progress(done_bytes, total_bytes, label) the callers use"""
+        before = sum(w[2] for w in wheels[:i])
+        size = wheels[i][2]
+
+        def cb(stage, frac, text, extra):
+            if progress:
+                progress(before + min(1.0, max(0.0, frac)) * size, total,
+                         text)
+        return cb
+    for i, (filename, sha, size) in enumerate(wheels):
         dest = os.path.join(pk.cache, filename)
         url = pypi_file_url(filename)
-        if progress:
-            progress("Download", 0.0, f"{filename} ({size / 1e6:.0f} MB)",
-                     {"step": i})
-        fetch_to_file(url, dest, sha, "packages", progress, cancel,
+        cb = adapt(i)
+        cb("Download", 0.0, f"{filename} ({size / 1e6:.0f} MB)", {})
+        fetch_to_file(url, dest, sha, "packages", cb, cancel,
                       size_hint=size, max_bytes=size + (1 << 20),
                       timeout=120)
         pk.install_wheel_file(dest, source=url, sha=sha)
+        if progress:
+            progress(sum(w[2] for w in wheels[:i + 1]), total,
+                     "Unpacking")
     pk.activate()
     importlib.invalidate_caches()
     if not MODERN_LINES and not load_modern_pack():
-        install_modern_pack(progress, cancel)
+        install_modern_pack(None, cancel)
     return QT_VERSION
 
 
@@ -65485,31 +65501,57 @@ proc ::mw_retheme {w map fgnew deffg} {
                 not qt_offer_wanted(self.config):
             return
         cfg = self.config
-        ok = messagebox.askyesno(
+        ok = self._ask_two(
             translate_text("Modern window"),
-            translate_text("Modern looks its best in its own window, drawn "
-                           "with Qt: smooth charts and sharp text.") +
-            "\n\n" + translate_text(
-                "That needs Qt (PySide6 {v}, about {mb} MB, LGPL licence) "
-                "from pypi.org, the official Python package site. Each "
-                "file is checked against a fingerprint built into "
-                "MiniWireshark before it is used, and it goes into "
-                "MiniWireshark's own folder, not into your Python.").format(
-                    v=QT_VERSION, mb=qt_download_mb()) + "\n\n" +
-            translate_text("Download it now? No keeps Modern in this "
-                           "window."), parent=self.root)
+            translate_text(
+                "Modern looks its best in its own window, drawn with Qt: "
+                "smooth charts and sharp text.") + "\n\n" + translate_text(
+                "That is a one-time download of about {mb} MB from "
+                "pypi.org, the official Python package site. Each file "
+                "is checked before it is used, and it goes into "
+                "MiniWireshark's own folder, not into your Python."
+            ).format(mb=qt_download_mb()),
+            translate_text("Download"), translate_text("Keep classic"))
         if not ok:
             cfg.set("appearance.toolkit", "Tk")
             cfg.save()
             return
         self._qt_busy = True
-        self._set_banner(translate_text("Downloading Qt for the Modern "
-                                        "window…"))
+        self._qt_cancel = [False]
+        self._qt_started = time.time()
+        self._qt_shown = [0.0]
+        self._set_banner(
+            translate_text("Downloading the Modern window") + "  0%",
+            kind="warn", action=(translate_text("Cancel"),
+                                 lambda: self._qt_cancel.__setitem__(
+                                     0, True)))
+
+        def progress(done, total, label):
+            now = time.time()
+            if now - self._qt_shown[0] < 0.4 and done < total:
+                return
+            self._qt_shown[0] = now
+            el = max(0.5, now - self._qt_started)
+            speed = done / el
+            left = (total - done) / speed if speed else 0
+            text = translate_text("Downloading the Modern window") + \
+                f"  {int(100 * done / max(1, total))}%  " + \
+                translate_text("({a} of {b} MB)").format(
+                    a=int(done / 1e6), b=int(total / 1e6))
+            if el > 3 and left:
+                text += "  ·  " + translate_text("about {t} left").format(
+                    t=human_duration(left))
+            self._async_results.put(lambda t=text: self._qt_banner(t))
 
         def work():
             try:
-                install_qt()
+                install_qt(progress, lambda: self._qt_cancel[0])
                 err = None
+            except RuntimeError_ as e:
+                LOG.exception("Qt download")
+                err = "cancelled" if getattr(e, "kind", "") == \
+                    "cancelled" or "cancelled" in str(e) else (
+                    str(e) or type(e).__name__)
             except Exception as e:                     # noqa: BLE001
                 LOG.exception("Qt download")
                 err = str(e) or type(e).__name__
@@ -65517,13 +65559,67 @@ proc ::mw_retheme {w map fgnew deffg} {
         threading.Thread(target=work, name="qt-download",
                          daemon=True).start()
 
+    def _qt_banner(self, text):
+        """The download's running line: replaced in place, not added to
+        the message history on every update."""
+        if not getattr(self, "_qt_busy", False):
+            return
+        with contextlib.suppress(tk.TclError, AttributeError):
+            self.banner_lbl.config(text=text)
+
+    def _ask_two(self, title, text, yes_label, no_label):
+        """A plain question with two named buttons (not Yes / No) ->
+        True for the first. Escape or closing the window is the second."""
+        win = tk.Toplevel(self.root)
+        win.title(title)
+        win.transient(self.root)
+        win.resizable(False, False)
+        box = ttk.Frame(win, padding=18)
+        box.pack(fill="both", expand=True)
+        ttk.Label(box, text=text, wraplength=460, justify="left").pack(
+            anchor="w")
+        row = ttk.Frame(box)
+        row.pack(fill="x", pady=(16, 0))
+        out = [False]
+
+        def done(v):
+            out[0] = v
+            win.destroy()
+        go = ttk.Button(row, text=yes_label, style="Accent.TButton",
+                        command=lambda: done(True))
+        go.pack(side="right")
+        ttk.Button(row, text=no_label, command=lambda: done(False)).pack(
+            side="right", padx=(0, 8))
+        win.bind("<Escape>", lambda e: done(False))
+        win.bind("<Return>", lambda e: done(True))
+        win.protocol("WM_DELETE_WINDOW", lambda: done(False))
+        win.update_idletasks()
+        with contextlib.suppress(tk.TclError):
+            x = self.root.winfo_rootx() + (self.root.winfo_width() -
+                                           win.winfo_reqwidth()) // 2
+            y = self.root.winfo_rooty() + (self.root.winfo_height() -
+                                           win.winfo_reqheight()) // 3
+            win.geometry(f"+{max(0, x)}+{max(0, y)}")
+        go.focus_set()
+        with contextlib.suppress(tk.TclError):
+            win.grab_set()
+        win.wait_window()
+        return out[0]
+
     def _qt_done(self, err):
         self._qt_busy = False
+        self._banner_action(None)
+        if err == "cancelled":
+            self._set_banner(translate_text(
+                "Download cancelled. Modern stays in this window; choose "
+                "Modern in Settings → Appearance to try again."))
+            return
         if err:
             self._set_banner(translate_text(
-                "Qt could not be downloaded, so Modern stays in this "
-                "window. Try again by choosing Modern in Settings → "
-                "Appearance.") + f" ({err})", kind="warn")
+                "The Modern window could not be downloaded, so the "
+                "classic window stays. Try again by choosing Modern in "
+                "Settings → Appearance.") + " " + translate_text(
+                "Details") + f": {err}", kind="warn")
             return
         self._set_banner(translate_text(
             "Qt is installed: the Modern window opens the next time "
