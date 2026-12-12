@@ -553,7 +553,7 @@ def mirror(p, r, D, t, dark, st, line=2.0, step=False, linear=False, fill=.22, b
         text(p, x + w, base, "now", f, ink, "r")
     lg_end = x
     if legend_on and labels:
-        lg_end = legend(p, x, y - 26, (("Download", dn_col, False, fmt_rate(D.now_down)), ("Upload", up_col, True, fmt_rate(D.now_up))), f, t, st)
+        lg_end = legend(p, x, y - 32, (("Download", dn_col, False, fmt_rate(D.now_down)), ("Upload", up_col, True, fmt_rate(D.now_up))), f, t, st)
     if D.max > D.top * 0.0 and labels:  # peak: ring on the real bin, 1 px leader up to its label
         k = max(range(D.nb), key=lambda i: D.dn_max[i])
         bx, by = D.X(x, w, k), mid - min(D.dn_max[k], top) * ppb
@@ -561,9 +561,9 @@ def mirror(p, r, D, t, dark, st, line=2.0, step=False, linear=False, fill=.22, b
         lw_ = tw_(lab, f, True)
         lx = min(max(bx, max(lg_end + 16, x) + lw_ / 2), x + w - lw_ / 2)
         if lx - lw_ / 2 >= lg_end + 8:
-            text(p, lx, y - 26, lab, f, t["text"], "c", raw=True)
-            if by - 6 > y - 10:
-                vline(p, bx, y - 8, by - 6, t["text"], 1, .6)
+            text(p, lx, y - 32, lab, f, t["text"], "c", raw=True)
+            if by - 6 > y - 14:
+                vline(p, bx, y - 14, by - 6, t["text"], 1, .6)
             dot(p, bx, by, 4, dn_col, ring=t["surf"])
             if D.dn_max[k] > top:  # clipped: a small chevron cap says the bin goes on past the axis
                 cap = QPainterPath(); cap.moveTo(bx - 4, by - 6); cap.lineTo(bx, by - 11); cap.lineTo(bx + 4, by - 6)
@@ -1325,7 +1325,7 @@ def studio(p, D, t, dark, st, w, h):
         lev[k] = cur; return cur
     hi = nice(max(D.max, D.up_peak, 1000))
     pos = lambda b: max(0.0, min(1.0, math.log10(max(b, 100) / 100.0) / math.log10(max(hi / 100.0, 10))))
-    ph = 300 if not narrow else 330
+    ph = 300 if not narrow else 190
     bridge = (m, y, w - 2 * m, ph)
     box(p, bridge, t["panel"], t["panel_edge"], 1, radius=6)
     for cx, cy in ((bridge[0] + 10, bridge[1] + 10), (bridge[0] + bridge[2] - 10, bridge[1] + 10), (bridge[0] + 10, bridge[1] + ph - 10), (bridge[0] + bridge[2] - 10, bridge[1] + ph - 10)):
@@ -1381,7 +1381,7 @@ def studio(p, D, t, dark, st, w, h):
 
 
 def need_studio(w):
-    return (16 + 100 + 330 + 20 + 34 + 4 * 28 + 80) if w < 1100 else (32 + 100 + 250 + 20 + 34 + 5 * 28 + 40 + 56)
+    return (16 + 100 + 190 + 20 + 34 + 4 * 28 + 80) if w < 1100 else (32 + 100 + 250 + 20 + 34 + 5 * 28 + 40 + 56)
 
 
 # ---------------------------------------------------------------- Swiss: grid, one red rule, big figures, a ledger
@@ -1429,7 +1429,7 @@ def swiss(p, D, t, dark, st, w, h):
         pts = [(D.X(x0, x1 - x0, k), y + 28 + sh_ - min(vv, sc) / sc * sh_) for k, vv in enumerate(vals)]
         p.strokePath(trace(pts, D, D.sw(x1 - x0), linear=True), pen(ink, lw, DASH if dsh else None)); hline(p, x0, x1, y + 28 + sh_, ink, 2)
         text(p, x0, y + 34 + sh_, D.span_label(), font(st, T12), t["muted"])
-        cap = ("x%.2f of download" % (now / max(D.now_down, 1))) if i == 1 else (T_("same scale as download") if False else T_("top %s") % (fmt_axis(sc) if i < 2 else str(int(sc))))
+        cap = (T_("x%.2f of download") % (now / max(D.now_down, 1))) if i == 1 else (T_("same scale as download") if False else T_("top %s") % (fmt_axis(sc) if i < 2 else str(int(sc))))
         text(p, x1, y + 34 + sh_, cap, font(st, T12), t["muted"], "r", raw=True)
     y += 28 + sh_ + 58
     # ledger: Devices / Protocols / Events in three columns
