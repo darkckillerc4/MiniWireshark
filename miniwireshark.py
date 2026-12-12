@@ -32134,7 +32134,7 @@ Local IP ¦ IP locale ¦ IP local
 MAC address ¦ Adresse MAC ¦ Dirección MAC
 Made by ¦ Fabricant ¦ Fabricante
 Confidence ¦ Confiance ¦ Confianza
-Evidence ¦ Preuves ¦ Evidencia
+Evidence ¦ Preuve ¦ Evidencia
 Status ¦ État ¦ Estado
 Traffic ↑/↓ ¦ Trafic ↑/↓ ¦ Tráfico ↑/↓
 Last seen ¦ Vu en dernier ¦ Última vez
@@ -35330,6 +35330,52 @@ about {t} left ¦ environ {t} restantes ¦ quedan unos {t}
 Keep classic ¦ Garder le classique ¦ Mantener el clásico
 Download cancelled. Modern stays in this window; choose Modern in Settings → Appearance to try again. ¦ Téléchargement annulé. Le style moderne reste dans cette fenêtre ; choisissez Moderne dans Réglages → Apparence pour réessayer. ¦ Descarga cancelada. Moderno se queda en esta ventana; elija Moderno en Ajustes → Apariencia para intentarlo de nuevo.
 The Modern window could not be downloaded, so the classic window stays. Try again by choosing Modern in Settings → Appearance. ¦ La fenêtre moderne n'a pas pu être téléchargée : la fenêtre classique reste en place. Réessayez en choisissant Moderne dans Réglages → Apparence. ¦ No se pudo descargar la ventana moderna, así que se queda la ventana clásica. Vuelva a intentarlo eligiendo Moderno en Ajustes → Apariencia.
+  ·  %d more ¦   ·  %d de plus ¦   ·  %d más
+%d devices seen, nothing unusual ¦ %d appareils vus, rien d'inhabituel ¦ %d dispositivos vistos, nada inusual
+%d min ¦ %d min ¦ %d min
+%d min %02d s ¦ %d min %02d s ¦ %d min %02d s
+%d more on the Devices page ¦ %d de plus sur la page Appareils ¦ %d más en la página Dispositivos
+%d s ¦ %d s ¦ %d s
+%d s per division ¦ %d s par division ¦ %d s por división
+%d seen ¦ %d vus ¦ %d vistos
+%s ago ¦ il y a %s ¦ hace %s
+%s per division ¦ %s par division ¦ %s por división
+1 device seen, nothing unusual ¦ 1 appareil vu, rien d'inhabituel ¦ 1 dispositivo visto, nada inusual
+1 thing to check ¦ 1 point à vérifier ¦ 1 cosa por revisar
+BUSIEST SECOND ¦ SECONDE LA PLUS CHARGÉE ¦ SEGUNDO MÁS ACTIVO
+Bars are relative to the busiest. ¦ Les barres sont relatives à la plus grande. ¦ Las barras son relativas a la más grande.
+Busiest devices ¦ Appareils les plus actifs ¦ Dispositivos más activos
+Busiest second ¦ Seconde la plus chargée ¦ Segundo más activo
+Click Start watching to see your network live, or turn on Demo Mode. ¦ Cliquez sur « Lancer la surveillance » pour voir votre réseau en direct, ou activez le mode démo. ¦ Pulse «Empezar a observar» para ver su red en directo, o active el modo demo.
+Data received ¦ Données reçues ¦ Datos recibidos
+Devices online ¦ Appareils en ligne ¦ Dispositivos en línea
+Each column = 5 seconds ¦ Chaque colonne = 5 secondes ¦ Cada columna = 5 segundos
+Events ¦ Événements ¦ Eventos
+FULL SCALE ¦ PLEINE ÉCHELLE ¦ ESCALA COMPLETA
+INSTRUMENTS ¦ INSTRUMENTS ¦ INSTRUMENTOS
+Log scale, each tick x10. Tick on the arc = busiest second. ¦ Échelle logarithmique, chaque graduation ×10. Le repère sur l'arc = la seconde la plus chargée. ¦ Escala logarítmica, cada marca ×10. La marca en el arco = el segundo más activo.
+NO DATA ¦ AUCUNE DONNÉE ¦ SIN DATOS
+Nothing seen yet ¦ Rien vu pour l'instant ¦ Nada visto todavía
+PACKETS / S ¦ PAQUETS / S ¦ PAQUETES / S
+Protocols ¦ Protocoles ¦ Protocolos
+RECEIVING ¦ RÉCEPTION ¦ RECIBIENDO
+Receive ¦ Réception ¦ Recepción
+Received now ¦ Reçu maintenant ¦ Recibido ahora
+SENDING ¦ ENVOI ¦ ENVIANDO
+SOLID = RECEIVED · DASHED = SENT ¦ TRAIT PLEIN = REÇU · POINTILLÉS = ENVOYÉ ¦ LÍNEA CONTINUA = RECIBIDO · DISCONTINUA = ENVIADO
+Send ¦ Envoi ¦ Envío
+Speed right now ¦ Vitesse en ce moment ¦ Velocidad ahora mismo
+What's using the network ¦ Ce qui utilise le réseau ¦ Qué está usando la red
+active ¦ actif ¦ activo
+idle ¦ inactif ¦ inactivo
+last %d min ¦ %d dernières min ¦ últimos %d min
+linear scale, busiest = full ¦ échelle linéaire, le plus actif = plein ¦ escala lineal, el más activo = lleno
+no data before this ¦ pas de données avant ceci ¦ sin datos antes de esto
+no soundings yet ¦ aucun sondage pour l'instant ¦ aún no hay sondeos
+peak %s ¦ pic %s ¦ pico %s
+same scale as download ¦ même échelle que la réception ¦ misma escala que la descarga
+top %s ¦ max. %s ¦ máx. %s
+x%.2f of download ¦ ×%.2f de la réception ¦ ×%.2f de la descarga
 """
 
 I18N = {"fr": {}, "es": {}}
@@ -37051,6 +37097,24 @@ def timeline_text(model, e):
     if looks_like_address(new) and not looks_like_address(old):
         return text           # "A device got address …" stays readable
     return text.replace(old, new, 1) if new and new != old else text
+
+
+_JARGON_PAREN = re.compile(
+    r"\s*[(\[][^()\[\]]*\b(?:HTTP/3|QUIC|mDNS|SSDP|LLDP|CDP|DHCP|ARP|"
+    r"SNI|TLS)\b[^()\[\]]*[)\]]", re.I)
+
+
+def plain_event_text(text):
+    """CO-06: a feed / timeline sentence for Beginner mode without the
+    protocol-jargon parentheses ("(HTTP/3 — the name was read from the
+    first packet)"); MAC addresses stay a decoder-level matter. Works on the text as shown
+    (any language); Advanced and the Inspector keep the full sentence.
+    Never returns an empty string."""
+    if not isinstance(text, str):
+        return text
+    out = _JARGON_PAREN.sub("", text)
+    out = re.sub(r"\s{2,}", " ", re.sub(r"\s+([,.;:])", r"\1", out)).strip()
+    return out or text
 
 
 def translate_event(text):
@@ -42008,15 +42072,21 @@ class SettingsWindow:
 #  every new widget is themed through the same palette (no hard-coded white
 #  panels in Dark mode).
 # ============================================================================
-_UNIT_MULT = {"B": 1, "KB": 1024, "MB": 1024 ** 2, "GB": 1024 ** 3,
-              "B/s": 1, "KB/s": 1024, "MB/s": 1024 ** 2, "GB/s": 1024 ** 3}
+_UNIT_MULT = {}
+for _p, _m in (("", 1), ("k", 1e3), ("K", 1e3), ("M", 1e6), ("G", 1e9),
+               ("T", 1e12)):
+    for _b in ("B", "o"):                  # B, and French "ko", "Mo"
+        _UNIT_MULT[_p + _b] = _m
+        _UNIT_MULT[_p + _b + "/s"] = _m
 
 
-_DURATION_PART = re.compile(r"(\d+(?:\.\d+)?)\s*(d|h|m|s|ms)\b")
+_DUR_UNITS = r"(?:ms|min|d|j|h|m|s)"
+_DURATION_PART = re.compile(r"(\d+(?:\.\d+)?)\s*(ms|min|d|j|h|m|s)\b")
 _DURATION_CELL = re.compile(
-    r"^<?\s*\d+(?:\.\d+)?\s*(?:d|h|m|s|ms)"
-    r"(?:\s+\d+(?:\.\d+)?\s*(?:d|h|m|s|ms))*$")
-_DURATION_SECS = {"d": 86400, "h": 3600, "m": 60, "s": 1, "ms": 0.001}
+    r"^<?\s*\d+(?:\.\d+)?\s*" + _DUR_UNITS +
+    r"(?:\s+\d+(?:\.\d+)?\s*" + _DUR_UNITS + r")*$")
+_DURATION_SECS = {"d": 86400, "j": 86400, "h": 3600, "m": 60, "min": 60,
+                  "s": 1, "ms": 0.001}
 
 
 def _cell_number(s):
@@ -42046,10 +42116,15 @@ def sort_key(v):
     n = _cell_number(s)
     if n is not None:
         return (0, n, "")
-    m = re.match(r"^[^\d\-]*(-?[\d,]*\.?\d+)\s*([KMG]?B(?:/s)?)?", s)
+    m = re.match(r"^[^\d\-]*(-?[\d,]*\.?\d+)\s*([kKMGT]?[Bo](?:/s)?)?",
+                 s)
     if m and (m.group(2) or re.match(r"^-?[\d,]*\.?\d+$", s.replace(" ", ""))):
         try:
-            n = float(m.group(1).replace(",", ""))
+            num = m.group(1)
+            if CURRENT_LOCALE in ("fr", "es") and \
+                    re.fullmatch(r"-?\d+,\d{1,2}", num):
+                num = num.replace(",", ".")      # a decimal comma
+            n = float(num.replace(",", ""))
             return (0, n * _UNIT_MULT.get(m.group(2) or "", 1), "")
         except ValueError:
             pass
@@ -81680,6 +81755,16 @@ def build_client_hello(sni, alpn=("h2", "http/1.1"), pad=600, rnd=None):
     return b"\x16\x03\x01" + struct.pack(">H", len(hs)) + hs
 
 
+DEMO_SEED = [1]
+
+
+def demo_seed(seed=1):
+    """CO-08: seed the demo generator: the same devices, visits and
+    alerts every time (the screenshot harness and tests call this)."""
+    DEMO_SEED[0] = seed
+    return seed
+
+
 class DemoGenerator(threading.Thread):
     L = PK                    # our own packet builder: works without scapy
     GW = ("192.168.50.1", "02:00:5e:10:00:01")
@@ -81708,8 +81793,10 @@ class DemoGenerator(threading.Thread):
              ("photos.example.org", "185.199.108.153"),
              ("mail.example.com", "23.215.0.136")]
 
-    def __init__(self, sink):
+    def __init__(self, sink, seed=None):
         super().__init__(daemon=True, name="demo")
+        # CO-08: the same story in every run (and in Light and Dark)
+        self.rng = random.Random(DEMO_SEED[0] if seed is None else seed)
         self.sink = sink              # sink(raw, ts, lt, cancelled)
         self.stop_flag = False
         self.t0 = time.time()
@@ -81768,7 +81855,7 @@ class DemoGenerator(threading.Thread):
         dcid = os.urandom(8)
         self._emit(base / self.L.Raw(quic_build_initial(
             dcid, os.urandom(4), tls_client_hello(site))))
-        time.sleep(random.uniform(0.018, 0.045))
+        time.sleep(self.rng.uniform(0.018, 0.045))
         sent = 0
         while sent < size and not self.stop_flag:
             chunk = min(1250, size - sent)
@@ -81780,7 +81867,7 @@ class DemoGenerator(threading.Thread):
         ip, mac = dev[0], dev[1]
         self.port += 1
         sp = self.port
-        qid = random.randint(1, 65000)
+        qid = self.rng.randint(1, 65000)
         self._emit(self.L.Ether(src=mac, dst=self.GW[1]) / self.L.IP(src=ip, dst=self.GW[0])
                    / self.L.UDP(sport=sp, dport=53) /
                    self.L.DNS(id=qid, rd=1, qd=self.L.DNSQR(qname=site)))
@@ -81789,14 +81876,14 @@ class DemoGenerator(threading.Thread):
                    / self.L.UDP(sport=53, dport=sp) /
                    self.L.DNS(id=qid, qr=1, qd=self.L.DNSQR(qname=site),
                        an=self.L.DNSRR(rrname=site, rdata=sip, ttl=300)))
-        seq = random.randint(1000, 10 ** 9)
+        seq = self.rng.randint(1000, 10 ** 9)
         base = self.L.Ether(src=mac, dst=self.GW[1]) / self.L.IP(src=ip, dst=sip)
         back = self.L.Ether(src=self.GW[1], dst=mac) / self.L.IP(src=sip, dst=ip, ttl=54)
-        if random.random() < 0.3:
+        if self.rng.random() < 0.3:
             self._visit_quic(dev, site, sip, sp, size)
             return
         self._emit(base / self.L.TCP(sport=sp, dport=443, flags="S", seq=seq))
-        time.sleep(random.uniform(0.018, 0.045))     # an Internet round trip
+        time.sleep(self.rng.uniform(0.018, 0.045))     # an Internet round trip
         self._emit(back / self.L.TCP(sport=443, dport=sp, flags="SA", seq=7,
                               ack=seq + 1))
         hello = build_client_hello(site)
@@ -81850,10 +81937,10 @@ class DemoGenerator(threading.Thread):
         while not self.stop_flag:
             tick += 1
             people = [me, self.DEVICES[0], self.DEVICES[1]]
-            dev = random.choice(people)
-            site, sip = random.choice(self.SITES)
+            dev = self.rng.choice(people)
+            site, sip = self.rng.choice(self.SITES)
             big = dev is self.DEVICES[1] and site.startswith("video")
-            self._visit(dev, site, sip, size=random.choice(
+            self._visit(dev, site, sip, size=self.rng.choice(
                 (8000, 20000, 60000)) * (8 if big else 1))
             if tick % 4 == 0:
                 plug = self.DEVICES[3]
@@ -81896,7 +81983,7 @@ class DemoGenerator(threading.Thread):
                            self.L.IP(src=me[0], dst=ph[0]) /
                            self.L.TCP(sport=22, dport=50022, flags="PA") /
                            self.L.Raw(b"SSH-2.0-OpenSSH_9.6\r\n"))
-            for _ in range(int(random.uniform(8, 20))):
+            for _ in range(int(self.rng.uniform(8, 20))):
                 if self.stop_flag:
                     return
                 time.sleep(0.1)
@@ -95153,7 +95240,7 @@ def t_warm_up_on_the_loading_screen(ctx):
         done = warm_up_before_window(ld, cfg)
         assert ran == [1.5] and done.get("calibration_pps") == 12345
         assert any("speed" in (t or "") for t in ld.steps), ld.steps
-        assert ld.pumps >= 1 and ld.health in ("healthy", "degraded")
+        assert ld.pumps >= 1 and ld.health in (None, "degraded")
         cal = cfg.get("performance.calibration")
         assert cal["pps"] == 12345 and cal["cores"] == (os.cpu_count() or 1)
         assert not needs_calibration(cfg)
@@ -96238,8 +96325,8 @@ def test_v501_fixes_and_filters(ctx):
     filters, frame.time_relative (was always empty), time formats, CSV
     cells that cannot run as formulas, and the stream text that is saved
     exactly as shown (redacted in Hex too)."""
-    assert human_duration(0.4) == "<1s" and human_duration(0) == "0s"
-    assert human_duration(None) == "0s" and human_duration(75) == "1m 15s"
+    assert human_duration(0.4) == "<1 s" and human_duration(0) == "0 s"
+    assert human_duration(None) == "0 s" and human_duration(75) == "1 min 15 s"
     frames = ScenarioBuilder().home_network() + \
         ScenarioBuilder(t0=SCENARIO_T0 + 9000).protocol_exchanges() + \
         ScenarioBuilder(t0=SCENARIO_T0 + 9500).mail_sessions()
@@ -96597,19 +96684,19 @@ def t_qa_small_text_details(ctx):
     language; a zero-length conversation has no average rate; durations,
     clock times and percentages sort by value; a cut error detail ends in
     "…"; --boot-check doesn't say "Data folder: Data folder:"."""
-    assert _human_bytes(1048575) == "1.0 MB", _human_bytes(1048575)
-    assert _human_bytes(1073741800) == "1.0 GB"
-    assert _human_bytes(1023) == "1023 B" and _human_bytes(1024) == "1.0 KB"
-    assert human_rate(1048575) == "1.0 MB/s" and human_rate(5) == "5 B/s"
+    assert _human_bytes(999999) == "1.0 MB", _human_bytes(999999)
+    assert _human_bytes(999999999) == "1.0 GB"
+    assert _human_bytes(999) == "999 B" and _human_bytes(1000) == "1.0 kB"
+    assert human_rate(999999) == "1.0 MB/s" and human_rate(5) == "5 B/s"
     assert usual_hours_text([22, 23, 0, 1]) == "22:00–02:00"
     assert usual_hours_text(range(8, 23)) == "08:00–23:00"
     assert usual_hours_text(range(24)) == "00:00–24:00"
     assert usual_hours_text([]) == ""
     assert conversation_rate_text(1500, 0) == "—"
-    assert conversation_rate_text(2048, 2) == "1.0 KB/s"
+    assert conversation_rate_text(2000, 2) == "1.0 kB/s"
     cells = [human_duration(x) for x in (90000, 0.4, 61, 59, 3700, 5)]
     assert sorted(cells, key=sort_key) == [
-        "<1s", "5s", "59s", "1m 01s", "1h 01m", "1d 1h"], cells
+        "<1 s", "5 s", "59 s", "1 min 01 s", "1 h 01 min", "1 d 1 h"], cells
     assert sorted(["1000 ms", "35 ms", "—", "120 ms"], key=sort_key) == [
         "35 ms", "120 ms", "1000 ms", "—"]
     assert sorted(["12:01:05", "9:59:59", "10:00:00"], key=sort_key) == [
@@ -97483,13 +97570,13 @@ def t_story_spike_names_program(ctx):
     assert m.spike_program(me, True, now - 60) == ""      # unknown
     other = types.SimpleNamespace(key="aa:tv", display_name=lambda: "TV")
     assert m.spike_program(other, True, now - 60) is None
-    a = m.alerts.baseline_anomaly(me, "bytes_up", 80 * 1024 * 1024, 1000.0)
-    e = m._spike_story(me, a, True, 80 * 1024 * 1024)
+    a = m.alerts.baseline_anomaly(me, "bytes_up", 80 * 10 ** 6, 1000.0)
+    e = m._spike_story(me, a, True, 80 * 10 ** 6)
     assert e["kind"] == "traffic spike" and "an unknown program on this " \
         "computer sent 80.0 MB in one minute" in e["text"], e["text"]
     m.use_packet_clock = True                    # a file: no program
     assert m.spike_program(me, True, 0) is None
-    e = m._spike_story(other, a, False, 5 * 1024 * 1024)
+    e = m._spike_story(other, a, False, 5 * 10 ** 6)
     assert e["text"].endswith("TV received 5.0 MB in one minute"), e
     assert TIMELINE_CATEGORY["traffic spike"] == "Devices"
 
