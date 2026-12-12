@@ -155,22 +155,11 @@ def empty_line():
 # ---------------------------------------------------------------------------
 #  Happening (the live feed)
 # ---------------------------------------------------------------------------
-TAG_TOKEN = {"dns": "chart_c", "secure": "chart_a",
-             "unsecure": "warn_fg", "device": "chart_d",
-             "other": "muted_fg", "alert": "danger_fg"}
-TAG_FALLBACK = {"dns": "#6a2ca0", "secure": "#0b5394", "unsecure": "#a05608",
-                "device": "#8a5a00", "other": "#666666", "alert": "#a01a08"}
-def kind_colour(win, tag):
-    """Kinds take the categorical set; only Alert and Not secure take
-    the status colours, so red and amber keep their meaning."""
-    if tag in ("alert", "unsecure"):
-        return win.theme.get(TAG_TOKEN[tag]) or TAG_FALLBACK[tag]
-    cfg = win.config
-    adapted = bool(cfg.get("appearance.high_contrast", False)) or \
-        cfg.get("accessibility.colorblind", "Off") not in ("Off", "", None)
-    c = qa.kind_colours(win.shell_k.get("dark", False), win.theme,
-                        adapted).get(tag)
-    return c or win.shell_k.get("muted", "#666666")
+def sk():
+    """The painting kit (a helper module, fetched at use: BACKLOG R1)."""
+    import sys
+    return sys.modules.get("mw_qt_tabs_tools_skin") or __import__(
+        "mw_qt_tabs_tools_skin")
 
 
 def event_kind(kind):
@@ -188,7 +177,13 @@ def event_kind(kind):
 
 
 TAG_WORD = {"dns": "Lookup", "secure": "Secure", "unsecure": "Not secure",
-            "device": "Device", "other": "Other", "alert": "Alert"}
+            "device": "Device", "other": "General", "alert": "Alert"}
+
+import re as _re
+CHATTER = _re.compile(
+    r"said which device it is|asked the network which device has|"
+    r"\bis at [0-9a-f]{2}(:[0-9a-f]{2}){5}|time server|\bNTP\b|"
+    r"multicast|announced itself|router advertisement|keep-?alive", _re.I)
 
 
 @register_tab
@@ -202,12 +197,16 @@ class FeedView(QtTab):
         self.paused = False
         self.hover = False
         self.buffer = []
+        self.seq = 0
         self.rows = collections.deque(maxlen=self.ROWS_KEEP)
+        self._beg = bool(self.win.beginner_mode)
         lay = QtWidgets.QVBoxLayout(self)
-        lay.setContentsMargins(4, 4, 4, 4)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(8)
         bar = toolbar(lay)
         self.speed_box = combo(list(m.FEED_SPEEDS), self.speed)
-        bar.addWidget(pair("Feed speed:", self.speed_box))
+        qa.fit_combo(self.speed_box)
+        bar.addWidget(qa.field(T("Feed speed:"), self.speed_box))
         self.speed_box.currentIndexChanged.connect(
             lambda _i: setattr(self, "speed", self.speed_box.currentData()))
         self.pause_btn = QtWidgets.QPushButton()
@@ -218,29 +217,49 @@ class FeedView(QtTab):
         bar.addWidget(self.now_btn)
         self.q = QtWidgets.QLineEdit()
         self.q.setClearButtonEnabled(True)
-        self.q.setFixedWidth(160)
+        self.q.setFixedWidth(180)
+        self.q.setAccessibleName(T("Show only"))
         self._soon = QtCore.QTimer(self, singleShot=True, interval=150)
         self._soon.timeout.connect(self.refilter)
         self.q.textChanged.connect(lambda _t: self._soon.start())
-        bar.addWidget(pair("Show only:", self.q))
-        hint = label("“Calm” groups busy moments so they're easy to read — "
-                     "“Full speed” shows every line as it happens.", True)
-        hint.setWordWrap(True)
+        bar.addWidget(qa.field(T("Show only:"), self.q))
+        self.chatter = QtWidgets.QCheckBox(T("Show technical chatter"))
+        self.chatter.setChecked(not self._beg)
+        self.chatter.setToolTip(T(
+            "Routine background messages between devices (name lookups on "
+            "the local network, clock checks). Off keeps the list to what "
+            "matters."))
+        self.chatter.toggled.connect(lambda _b: self.refilter())
+        bar.addWidget(self.chatter)
+        hint = label("“Calm” groups busy moments; “Full speed” shows "
+                     "every line.", True)
+        hint.setMaximumWidth(640)
         lay.addWidget(hint)
         self.hint = empty_line()
+        self.hint.hide()
         lay.addWidget(self.hint)
-        self.tree = tree([("Kind", 120, False), ("Who", 230, False),
-                          ("What they did", 600, False), ("When", 90, False)])
-        self.tree.header().setStretchLastSection(True)
-        self.tree.setObjectName("feedList")
+        self.tree = sk().FeedList(self.win, "feedList")
+        self.tree.setAccessibleName(T("Happening"))
         self.tree.viewport().installEventFilter(self)
-        self.tree.itemActivated.connect(self._activated)
-        self.tree.itemClicked.connect(self._clicked)
+        self.tree.activated.connect(self._activated)
+        self.tree.clicked.connect(self._clicked)
+        sk().attach_empty(self.win, self.tree, "nodata", T("Nothing yet"), "")
         lay.addWidget(self.tree, 1)
         self.timer = QtCore.QTimer(self, singleShot=True)
         self.timer.timeout.connect(self._flush_tick)
         self.timer.start(300)
         self.update_pause_label()
+        self.tree.restyle()
+        self._blink = QtCore.QTimer(self, interval=500)
+        self._blink.timeout.connect(self._cursor)
+        self._blink.start()
+
+    def _cursor(self):
+        """Phosphor's block cursor blinks; nothing else animates."""
+        if self.is_shown() and self.win.style_name() == "Phosphor" and \
+                not self.tree.pm.items == [] and \
+                not sk().eng().reduced_motion():
+            self.tree.viewport().update()
 
     def first_focus(self):
         return self.tree
@@ -248,20 +267,11 @@ class FeedView(QtTab):
     def controls(self):
         return [("feed.speed", self.speed_box), ("feed.pause", self.pause_btn),
                 ("feed.now", self.now_btn), ("feed.filter", self.q),
-                ("feed.list", self.tree)]
-
-    WHAT_MAX = 720          # "When" stays near the event it times
-
-    def _fit_columns(self):
-        free = self.tree.viewport().width() - sum(
-            self.tree.columnWidth(i) for i in (0, 1)) - 90
-        self.tree.setColumnWidth(2, max(240, min(self.WHAT_MAX, free)))
+                ("feed.chatter", self.chatter), ("feed.list", self.tree)]
 
     def eventFilter(self, obj, ev):
         if obj is self.tree.viewport():
-            if ev.type() == QtCore.QEvent.Resize:
-                self._fit_columns()
-            elif ev.type() == QtCore.QEvent.Enter:
+            if ev.type() == QtCore.QEvent.Enter:
                 self.hover = True
                 self.update_pause_label()
             elif ev.type() == QtCore.QEvent.Leave:
@@ -271,12 +281,20 @@ class FeedView(QtTab):
 
     # ---- rows ----------------------------------------------------------
     def shown(self, did):
+        m = mw()
         if self.win.beginner_mode:
-            did = mw().beginner_plain(did)
-        return mw().translate_event(did)
+            did = m.beginner_plain(did)
+        out = m.translate_event(did)
+        if self.win.beginner_mode:
+            out = m.plain_event_text(out)
+        return out
 
     def _match(self, row):
         q = self.q.text().strip().lower()
+        if self.digest_line(row):
+            return True
+        if not self.chatter.isChecked() and CHATTER.search(str(row[2])):
+            return False
         return not q or q in f"{row[1]} {row[2]}".lower() or \
             q in self.shown(row[2]).lower()
 
@@ -284,34 +302,101 @@ class FeedView(QtTab):
     def digest_line(row):
         return str(row[1]) == "…"
 
-    def _item(self, row):
-        tag, who, did, when = row
+    def _item(self, row, c):
+        tag, who, did, when = row[:4]
         if self.digest_line(row):
-            # a digest line is not an event: one muted line across the
-            # row (no dot, no kind); a click shows every line
-            it = QtWidgets.QTreeWidgetItem(
-                [strip_symbol(self.shown(did)), "", "", ""])
-            f = it.font(0)
-            f.setItalic(True)
-            it.setFont(0, f)
-            it.setForeground(0, QtGui.QBrush(QtGui.QColor(
-                self.win.tok("muted_fg"))))
+            return dict(digest=True, row=row, text=strip_symbol(
+                self.shown(did)), a11y=strip_symbol(self.shown(did)))
+        who_s = T(strip_symbol(who))
+        do_s = strip_symbol(self.shown(did))
+        sep = ""
+        if do_s.startswith(who_s):
+            sentence = do_s
+            do_only = do_s[len(who_s):].lstrip()
+        elif do_s[:1].isupper() and not do_s[1:2].isupper():
+            sentence = f"{who_s}: {do_s}"      # a noun phrase, not a verb
+            do_only, sep = do_s, ":"
         else:
-            it = QtWidgets.QTreeWidgetItem([
-                T(TAG_WORD.get(tag, "Other")), T(strip_symbol(who)),
-                strip_symbol(self.shown(did)), str(when)])
-            it.setIcon(0, dot_icon(kind_colour(self.win, tag)))
-        it.setData(0, Qt.UserRole, row)
-        return it
+            sentence = f"{who_s} {do_s}"
+            do_only = do_s
+        return dict(tag=tag, who=who_s, text_do=do_only, text=sentence, sep=sep,
+                    when=str(when), kc=c.kc(tag), n=row[4] if len(row) > 4
+                    else 0, t=sk().clock_secs(when), row=row,
+                    a11y=f"{sk().kind_word(tag)}: {sentence}, {when}",
+                    tip=sentence)
 
-    def _span(self, items):
+    def _group(self, items, c):
+        """Beginner: repeats from one device become one line
+        ("12 lookups from Alex-iPhone")."""
+        if not self.win.beginner_mode:
+            return items
+        out, i = [], 0
+        while i < len(items):
+            it = items[i]
+            j = i
+            while j + 1 < len(items) and not items[j + 1].get("digest") \
+                    and not it.get("digest") and items[j + 1]["tag"] == \
+                    it["tag"] and items[j + 1]["who"] == it["who"] and \
+                    it["tag"] in ("dns", "other"):
+                j += 1
+            n = j - i + 1
+            if n >= 3 and not it.get("digest"):
+                word = "%d lookups from %s" if it["tag"] == "dns" else \
+                    "%d background messages from %s"
+                s = T(word) % (n, it["who"])
+                g = dict(it, text=s, text_do=s.replace(it["who"], "").strip()
+                         if False else s, a11y=s, tip=s)
+                g["who"] = it["who"]
+                out.append(g)
+            else:
+                out.extend(items[i:j + 1])
+            i = j + 1
+        return out
+
+    def _decorate(self, items):
+        """Time position for the lanes (Studio) and the lane before (Scope)."""
+        ts = [it["t"] for it in items if not it.get("digest")]
+        if ts:
+            top = max(ts)
+            span = max(60, top - min(ts))
+            for it in items:
+                if not it.get("digest"):
+                    age = (top - it["t"]) % 86400
+                    it["frac"] = max(0.0, 1 - age / span)
+        prev = None
         for it in items:
-            if self.digest_line(it.data(0, Qt.UserRole)):
-                it.setFirstColumnSpanned(True)
+            if it.get("digest"):
+                continue
+            it["prev_lane"] = prev
+            prev = sk().LANE_OF.get(it["tag"], 3)
+        return items
 
-    def _clicked(self, item, _col):
-        row = item.data(0, Qt.UserRole)
-        if row and self.digest_line(row):
+    def _rebuild(self):
+        c = sk().ctx(self.win)
+        sel = self._selected_seq()
+        rows = [r for r in reversed(self.rows) if self._match(r)]
+        items = self._decorate(self._group(
+            [self._item(r, c) for r in rows], c))
+        bar = self.tree.verticalScrollBar()
+        y = bar.value()
+        self.tree.set_items(items)
+        bar.setValue(y)
+        if sel is not None:
+            for i, it in enumerate(items):
+                if it.get("n") == sel:
+                    self.tree.setCurrentIndex(self.tree.pm.index(i))
+                    break
+        self.refresh()
+
+    def _selected_seq(self):
+        i = self.tree.currentIndex()
+        if not i.isValid():
+            return None
+        return (i.data(Qt.UserRole) or {}).get("n")
+
+    def _clicked(self, idx):
+        it = idx.data(Qt.UserRole)
+        if it and it.get("digest"):
             self.full_speed()
 
     def full_speed(self):
@@ -322,12 +407,7 @@ class FeedView(QtTab):
             self.speed_box.setCurrentIndex(i)
 
     def refilter(self):
-        self.tree.clear()
-        items = [self._item(r) for r in reversed(self.rows)
-                 if self._match(r)]
-        self.tree.addTopLevelItems(items)
-        self._span(items)
-        self.refresh()
+        self._rebuild()
 
     def on_events(self, kind, events):
         if kind != "feed":
@@ -352,7 +432,9 @@ class FeedView(QtTab):
             self.hint.setText(T(
                 "Paused while the pointer is over the list — move it away "
                 "to resume") + (f" ({n} " + T("waiting") + ")" if n else ""))
+            self.hint.show()
         else:
+            self.hint.hide()
             self.refresh()
 
     def jump_to_now(self):
@@ -378,63 +460,81 @@ class FeedView(QtTab):
             else:
                 rows = [(b["tag"], b["who"], b["did"], b["when"])
                         for b in buf]
-            items = []
+            fresh = False
             for row in rows:
+                self.seq += 1
+                row = tuple(row) + (self.seq,)
                 self.rows.append(row)
-                if self._match(row):
-                    items.append(self._item(row))
-            for it in items:
-                self.tree.insertTopLevelItem(0, it)
-            self._span(items)
-            while self.tree.topLevelItemCount() > self.ROWS_KEEP:
-                self.tree.takeTopLevelItem(self.tree.topLevelItemCount() - 1)
-            self.refresh()
+                fresh = fresh or self._match(row)
+            if fresh:
+                self._rebuild()
         return cfg["interval"]
 
     def holding(self):
         """The pointer over a list that has lines holds it still; over an
         empty list there is nothing to hold, so new lines come in."""
-        return self.hover and self.tree.topLevelItemCount() > 0
+        return self.hover and self.tree.pm.rowCount() > 0
 
     def refresh(self):
+        if bool(self.win.beginner_mode) != self._beg:    # the mode changed
+            self._beg = bool(self.win.beginner_mode)
+            self.chatter.blockSignals(True)
+            self.chatter.setChecked(not self._beg)
+            self.chatter.blockSignals(False)
+            self._rebuild()
+            return
         if self.holding() and not self.paused:
             return
-        if self.tree.topLevelItemCount():
-            text = ""
+        if self.tree.pm.rowCount():
+            sk().show_empty(self.tree, False)
+            return
+        if self.rows and (self.q.text().strip() or
+                          not self.chatter.isChecked()):
+            sk().show_empty(self.tree, True, "filtered", T(
+                "Nothing matches"), T("Everything is hidden by “Show "
+                                      "only” or by the technical-chatter "
+                                      "switch. Clear them to see it."))
         elif self.ctl.data_mode in ("offline", "session"):
-            text = T("This feed shows what happens while MiniWireshark is "
-                     "watching live. For this capture, see the Timeline, "
-                     "Devices and Connections tabs.")
+            sk().show_empty(self.tree, True, "nodata", T(
+                "This feed is for live watching"), T(
+                "It shows what happens while MiniWireshark is watching "
+                "live. For this capture, see the Timeline, Devices and "
+                "Connections tabs."))
+        elif self.ctl.data_mode == "idle":
+            sk().show_empty(self.tree, True, "idle", T("Not watching yet"),
+                            T("Start watching and what your devices do "
+                              "will appear here as it happens."))
         else:
-            text = T("Nothing yet — this feed fills in as soon as "
-                     "MiniWireshark is watching and devices do something.")
-        self.hint.setText(text)
-        self.hint.setVisible(bool(text))
+            sk().show_empty(self.tree, True, "nodata", T("Nothing yet"), T(
+                "This feed fills in as soon as devices do something."))
 
     def on_style(self):
-        self.refilter()
+        self.tree.restyle()
+        self._rebuild()
 
-    def _activated(self, item, _col):
-        row = item.data(0, Qt.UserRole)
-        if row and self.digest_line(row):
+    def _activated(self, idx):
+        it = idx.data(Qt.UserRole)
+        if it and it.get("digest"):
             self.full_speed()
-        elif row:
-            self.q.setText(str(row[1]))
+        elif it:
+            self.q.setText(str(it["row"][1]))
 
     def reset(self):
         self.buffer.clear()
         self.rows.clear()
-        self.tree.clear()
+        self.tree.set_items([])
         self.refresh()
 
 
 # ---------------------------------------------------------------------------
 #  Timeline
 # ---------------------------------------------------------------------------
-SEV_TOKEN = {"INFO": ("muted_fg", "#666666"),
-             "WARNING": ("warn_fg", "#8a5a00"),
-             "DANGER": ("danger_fg", "#a01a08")}
 SEV_WORD = {"INFO": "Info", "WARNING": "Warning", "DANGER": "Danger"}
+
+
+def tmod(name):
+    import sys
+    return sys.modules.get(name) or __import__(name)
 
 
 @register_tab
@@ -448,14 +548,15 @@ class TimelineView(QtTab):
 
     def build(self):
         lay = QtWidgets.QVBoxLayout(self)
-        lay.setContentsMargins(4, 4, 4, 4)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(8)
         head = QtWidgets.QHBoxLayout()       # the purpose and the count:
         head.setSpacing(16)                  # one line
-        head.addWidget(self.intro(
-            "\U0001F553  Timeline — devices joining and leaving, address "
-            "and name changes, first visits to websites, DNS changes, "
-            "capture events and alerts, in order. Double-click a row to "
-            "jump to it."), 1)
+        intro = label("Devices joining and leaving, name changes, first "
+                      "visits to websites, alerts, in order. Double-click a "
+                      "row to jump to it.", True)
+        intro.setMaximumWidth(720)
+        head.addWidget(intro, 1)
         self.status = empty_line()
         self.status.setWordWrap(False)
         head.addWidget(self.status, 0, Qt.AlignRight | Qt.AlignTop)
@@ -464,7 +565,8 @@ class TimelineView(QtTab):
         self.q = QtWidgets.QLineEdit()
         self.q.setClearButtonEnabled(True)
         self.q.setFixedWidth(170)
-        bar.addWidget(pair("Search:", self.q))
+        bar.addWidget(qa.field(T("Search:"), self.q))
+        self.q.setAccessibleName(T("Search"))
         self.type_box = combo(self.TYPES)
         self.sev_box = combo(self.SEVS)
         self.dev_box = QtWidgets.QComboBox()
@@ -475,23 +577,27 @@ class TimelineView(QtTab):
                           ("Severity:", self.sev_box),
                           ("Device:", self.dev_box),
                           ("Show:", self.zoom_box)):
-            bar.addWidget(pair(text, box))
+            box.setAccessibleName(T(text).rstrip(":"))
+            if box is not self.dev_box:
+                qa.fit_combo(box)
+            bar.addWidget(qa.field(T(text), box))
             box.currentIndexChanged.connect(lambda _i: self.rebuild())
         self.pause = QtWidgets.QCheckBox(T("Pause live updates"))
         bar.addWidget(self.pause)
-        bar.addStretch(1)
         self._soon = QtCore.QTimer(self, singleShot=True, interval=150)
         self._soon.timeout.connect(self.rebuild)
         self.q.textChanged.connect(lambda _t: self._soon.start())
         self.strip = Strip(self)
         lay.addWidget(self.strip)
-        self.tree = tree([("Level", 110, False), ("Time", 90, False),
-                          ("Type", 140, False), ("What happened", 600, True)])
-        self.tree.setObjectName("timelineList")
-        self.tree.setIconSize(QtCore.QSize(10, 10))
-        self.tree.itemActivated.connect(self._open)
+        self.tree = sk().FeedList(self.win, "timelineList",
+                                  heads=("Type", "What happened"))
+        self.tree.setAccessibleName(T("Timeline"))
+        self.tree.activated.connect(self._open)
+        sk().attach_empty(self.win, self.tree, "nodata", T("Nothing yet"), "")
         lay.addWidget(self.tree, 1)
         self.pending = []
+        self.listed = {}
+        self.tree.restyle()
         self.rebuild()
 
     def first_focus(self):
@@ -517,44 +623,21 @@ class TimelineView(QtTab):
         return mw().timeline_match(e, cutoff, self.sev_box.currentData(),
                                    self.type_box.currentData(), dev, q)
 
-    def _item(self, e):
+    def _item(self, e, c, n=0):
         m = mw()
         old = e.get("live", True) is False and time.time() - e["when"] > 86400
         sev = e["severity"]
-        it = QtWidgets.QTreeWidgetItem([
-            T(SEV_WORD.get(sev, sev)), m.fmt_clock(e["when"], with_date=old),
-            acronyms(cap_first(m.translate_text(e["kind"]))),
-            strip_symbol(m.translate_event(m.timeline_text(self.model, e)))])
-        kind = event_kind(e["kind"])
-        tok = SEV_TOKEN.get(sev, ("muted_fg", "#666666"))
-        col = self.win.theme.get(tok[0]) or tok[1]
-        if kind == "alert":                # never grey: an alert is news
-            acol = col if sev != "INFO" else (self.win.theme.get("warn_fg")
-                                              or "#8a5a00")
-            it.setIcon(2, dot_icon(acol))
-        else:
-            it.setIcon(2, dot_icon(kind_colour(self.win, kind)))
-        it.setIcon(0, dot_icon(col))
-        if sev != "INFO":
-            it.setForeground(0, QtGui.QBrush(QtGui.QColor(col)))
-            f = it.font(0)
-            f.setBold(True)
-            it.setFont(0, f)
-        it.setData(0, Qt.UserRole, e)
-        return it
-
-    def _sev_column(self):
-        """The level column only when levels differ (a column of fifteen
-        "Info" says nothing)."""
-        legacy = not self.win.style_name()
-        self.tree.headerItem().setText(0, T("Severity" if legacy
-                                            else "Level"))
-        if legacy:                             # Tk's Severity column stays
-            self.tree.setColumnHidden(0, False)
-            return
-        levels = {self.tree.topLevelItem(i).data(0, Qt.UserRole)["severity"]
-                  for i in range(min(self.tree.topLevelItemCount(), 400))}
-        self.tree.setColumnHidden(0, len(levels) <= 1)
+        tag = event_kind(e["kind"])
+        what = strip_symbol(m.translate_event(m.timeline_text(self.model, e)))
+        if self.win.beginner_mode:
+            what = m.plain_event_text(what)
+        typ = acronyms(cap_first(m.translate_text(e["kind"])))
+        when = m.fmt_clock(e["when"], with_date=old)
+        sw = T(SEV_WORD.get(sev, sev))
+        return dict(tag=tag, who=typ, text_do=what, text=f"{typ}: {what}",
+                    sep="", when=when, kc=c.kc(tag), t=e["when"], sev=sev,
+                    n=n, ev=e,
+                    a11y=f"{typ}, {sw}, {when}: {what}", tip=what)
 
     def _fill_devices(self):
         cur = self.dev_box.currentData()
@@ -571,21 +654,36 @@ class TimelineView(QtTab):
         self.dev_box.setCurrentIndex(max(0, i))
         self.dev_box.blockSignals(False)
 
+    def _decorate(self, items):
+        prev = None
+        for it in items:
+            it["prev_lane"] = prev
+            prev = sk().LANE_OF.get(it["tag"], 3)
+        if items:
+            top = max(i["t"] for i in items)
+            span = max(60, top - min(i["t"] for i in items))
+            for it in items:
+                it["frac"] = max(0.0, 1 - (top - it["t"]) / span)
+        return items
+
     def rebuild(self):
+        c = sk().ctx(self.win)
         with gate():
             f = self._filters()
             rows = [e for e in self.model.timeline if self._match(e, f)]
-            items = [self._item(e) for e in
-                     reversed(rows[-self.ROWS_KEEP:])]
-        self.tree.clear()
-        self.tree.addTopLevelItems(items)
+            kept = rows[-self.ROWS_KEEP:]
+            items = [self._item(e, c, len(kept) - i)
+                     for i, e in enumerate(reversed(kept))]
+        self.tree.set_items(self._decorate(items))
         # held, not only their ids, so an id is never a reused one
-        self.listed = {id(e): e for e in rows[-self.ROWS_KEEP:]}
+        self.listed = {id(e): e for e in kept}
         self.pending = []
         self._status()
         self.strip.sync()
 
     def on_style(self):
+        self.tree.restyle()
+        self.strip.restyle()
         self.rebuild()
 
     def on_events(self, kind, events):
@@ -599,21 +697,15 @@ class TimelineView(QtTab):
 
     def _add(self, events):
         with gate():
-            f = self._filters()
             new = [e for e in events if self.listed.get(id(e)) is not e]
-            # an event the last rebuild already took from the model comes
-            # again in the next tick's news: listed once
             self.listed.update((id(e), e) for e in new)
             if len(self.listed) > 4 * self.ROWS_KEEP:
                 self.listed = {id(e): e for e in
                                list(self.model.timeline)[-self.ROWS_KEEP:]}
-            items = [self._item(e) for e in new if self._match(e, f)]
-        for it in items:
-            self.tree.insertTopLevelItem(0, it)
-        while self.tree.topLevelItemCount() > self.ROWS_KEEP:
-            self.tree.takeTopLevelItem(self.tree.topLevelItemCount() - 1)
-        self._status()
-        self.strip.sync()
+        if new:
+            self.rebuild()
+        else:
+            self._status()
 
     def refresh(self):
         if self.pending and not self.pause.isChecked():
@@ -621,20 +713,40 @@ class TimelineView(QtTab):
             self._add(ev)
         if self.dev_box.count() <= 1 and self.model.registry.by_key:
             self._fill_devices()
+        self.strip.sync()
 
     def _status(self):
-        self._sev_column()
-        n = self.tree.topLevelItemCount()
+        n = self.tree.pm.rowCount()
         total = len(self.model.timeline)
+        self.status.setText(qa.count_text(n, total, "event", "events")
+                            if total else "")
         if n:
-            self.status.setText(T("Showing") + f" {n:,} / {total:,}")
+            sk().show_empty(self.tree, False)
         elif total:
-            self.status.setText(T("Nothing matches these filters."))
+            sk().show_empty(self.tree, True, "filtered", T(
+                "Nothing matches these filters"), T(
+                "Try a wider time range, or clear the search."))
+        elif self.ctl.data_mode == "idle":
+            sk().show_empty(self.tree, True, "idle", T("Not watching yet"),
+                            T("Start watching and every join, leave and "
+                              "alert is listed here, in order."))
         else:
-            self.status.setText(T("Nothing in this view yet."))
+            sk().show_empty(self.tree, True, "nodata", T("Nothing yet"), T(
+                "Events appear here as devices join, leave or change."))
 
-    def _open(self, item, _col):
-        e = item.data(0, Qt.UserRole)
+    def select_span(self, t0, t1):
+        """A double-click on the chart: the first row inside that span."""
+        for i, it in enumerate(self.tree.pm.items):
+            if t0 <= it["t"] < t1:
+                idx = self.tree.pm.index(i)
+                self.tree.setCurrentIndex(idx)
+                self.tree.scrollTo(idx, QtWidgets.QAbstractItemView.PositionAtCenter)
+                self.tree.setFocus(Qt.OtherFocusReason)
+                return
+
+    def _open(self, idx):
+        it = idx.data(Qt.UserRole)
+        e = (it or {}).get("ev")
         if not e:
             return
         ref = e.get("ref") or ()
@@ -650,20 +762,21 @@ class TimelineView(QtTab):
     def reset(self):
         self.pending = []
         self.listed = {}
-        self.tree.clear()
+        self.tree.set_items([])
         self.dev_box.blockSignals(True)
         self.dev_box.clear()
         self.dev_box.addItem(T("All devices"), None)
         self.dev_box.blockSignals(False)
         self._status()
+        self.strip.sync()
 
 
 class Strip(QtWidgets.QWidget):
-    """Events over the session: 60 bars on a time axis from the first
-    event (two minutes at least) to now, start and end times under it,
-    the busiest bar's count above it, each bar stacked by level. Shown
-    once three bars have events (one or two bars say nothing a list
-    does not). Hover: that bar's time and count."""
+    """Events over the session, the Timeline's hero: 60 bars on a time
+    axis ending now (a window of five minutes at least, so a young
+    session sits at the right), drawn in the look's own composition
+    (mw_qt_tabs_tools_time). Hover: that bar's time and count.
+    Double-click: the first row in that span."""
 
     BINS = 60
 
@@ -671,18 +784,22 @@ class Strip(QtWidgets.QWidget):
         super().__init__()
         self.view = view
         self.setObjectName("timelineStrip")
-        self.setFixedHeight(80)              # the bars: 48 px
         self.setFocusPolicy(Qt.TabFocus)
         self.setMouseTracking(True)
-        self._bins = []
-        self._span = (0, 0, 1)
+        self.setAccessibleName(T("Events over time"))
+        self.data = None
+        self.restyle()
 
-    MIN_BARS = 3
+    def restyle(self):
+        c = sk().ctx(self.view.win)
+        self.setFixedHeight(tmod("mw_qt_tabs_tools_time").height_for(
+            "" if c.legacy else c.st))
+        self.update()
 
     def sync(self):
-        """Shown once three bars have events; no thin band before that."""
-        bins, _span = self.compute()
-        self.setVisible(sum(1 for b in bins if any(b)) >= self.MIN_BARS)
+        d = self.compute()
+        self.data = d
+        self.setVisible(d is not None)
         self.update()
 
     def compute(self):
@@ -690,86 +807,77 @@ class Strip(QtWidgets.QWidget):
             tl = list(self.view.model.timeline)
             now = self.view.model.now()
         if not tl:
-            return [], (now, now, 1)
-        # from the first event, two minutes at least
-        t0 = min(tl[0]["when"], now - 120)
-        width = (now - t0) / self.BINS
+            return None
+        window = max(now - tl[0]["when"], 300.0)
+        t0 = now - window
+        width = window / self.BINS
         n = self.BINS
         bins = [[0, 0, 0] for _ in range(n)]
+        lanes = [[0] * n for _ in sk().LANES]
         rank = {"INFO": 0, "WARNING": 1, "DANGER": 2}
         for e in tl:
-            i = min(n - 1, max(0, int((e["when"] - t0) // width)))
+            i = int((e["when"] - t0) // width)
+            if not 0 <= i < n:
+                continue
             bins[i][rank.get(e["severity"], 0)] += 1
-        return bins, (t0, now, width)
+            lanes[sk().LANE_OF.get(event_kind(e["kind"]), 3)][i] += 1
+        return tmod("mw_qt_tabs_tools_time").Data(bins, lanes, t0, now, width)
 
     def paintEvent(self, _ev):
         win = self.view.win
-        bins, (t0, t1, width) = self.compute()
-        self._bins, self._span = bins, (t0, t1, width)
+        d = self.data
+        if d is None:
+            return
+        c = sk().ctx(win)
+        tm = tmod("mw_qt_tabs_tools_time")
         p = QtGui.QPainter(self)
         p.setRenderHint(QtGui.QPainter.Antialiasing)
-        w, h = self.width(), self.height()
-        muted = QtGui.QColor(win.tok("muted_fg"))
-        f = p.font()
-        f.setPointSizeF(max(9.0, f.pointSizeF() - 1))   # 12 px or more
-        p.setFont(f)
-        if not bins:                   # hidden by the view; nothing to draw
-            p.end()
-            return
-        top, base = 16, h - 16
-        peak = max(sum(b) for b in bins) or 1
-        total = sum(sum(b) for b in bins)
-        bw = w / len(bins)
-        cols = [QtGui.QColor(win.shell_k.get("accent", "#2b6cb0")),
-                QtGui.QColor(win.tok("warn_fg")),
-                QtGui.QColor(win.tok("danger_fg"))]
-        p.setPen(Qt.NoPen)
-        for i, b in enumerate(bins):
-            y = base
-            for lvl, v in enumerate(b):
-                if not v:
-                    continue
-                bh = (base - top) * v / peak
-                p.setBrush(cols[lvl])
-                p.drawRect(QtCore.QRectF(i * bw + 1, y - bh,
-                                         max(1.0, bw - 2), bh))
-                y -= bh
-        p.setPen(QtGui.QPen(muted, 1))          # 3:1 or more, not border
-        p.drawLine(0, base, w, base)
-        p.setPen(muted)
-        m = qa.mw
-        p.drawText(QtCore.QRectF(0, base + 2, w / 2, 14),
-                   int(Qt.AlignLeft | Qt.AlignTop), m.fmt_clock(t0))
-        p.drawText(QtCore.QRectF(w / 2, base + 2, w / 2, 14),
-                   int(Qt.AlignRight | Qt.AlignTop), T("now"))
-        mins = width / 60
-        per = f"{mins:.0f} min" if mins >= 1 else f"{width:.0f} s"
-        # the scale sits over the bars' end, where a young session's bars are
-        p.drawText(QtCore.QRectF(0, 0, w, 14), int(Qt.AlignRight),
-                   f"{T('Events per')} {per} · {T('busiest')}: {peak}")
-        if t1 - self.view.model.timeline[0]["when"] < 120:
-            p.drawText(QtCore.QRectF(0, 0, w * 0.6, 14), int(Qt.AlignLeft),
-                       f"{total} " + T("events so far, in the last two "
-                                       "minutes. The chart fills in as the "
-                                       "session goes on."))
+        r = QtCore.QRectF(self.rect())
+        sk().back_for(c, p, r)
+        key = "" if c.legacy else c.st
+        sk().tx(c, p, r.x() + 8, r.y() + 10, tm.cap_text(d, T), c.f(12),
+                c.t["muted"], r.width() - 16) if key not in (
+                    "Swiss", "Root") else None
+        if key == "Swiss":
+            sk().tx(c, p, r.right() - 10, r.y() + 10, tm.cap_text(d, T),
+                    c.f(12), c.t["muted"], al="r")
+        tm.CHART.get(key, tm.ch_signal)(c, p, r, d, T)
+        c.eng.hline(p, r.x(), r.right(), r.bottom() - .5, c.t["border"], 1)
         if self.hasFocus():
             p.setPen(QtGui.QPen(QtGui.QColor(win.tok("focus")), 2))
             p.setBrush(Qt.NoBrush)
-            p.drawRect(1, 1, w - 2, h - 2)
+            p.drawRect(1, 1, self.width() - 2, self.height() - 2)
         p.end()
 
+    def _bin_at(self, x):
+        d = self.data
+        if d is None:
+            return None
+        left = 34 if sk().ctx(self.view.win).st not in (
+            "Blueprint", "Studio") else 100
+        w = max(1, self.width() - left - 10)
+        i = int((x - left) / (w / len(d.bins)))
+        return i if 0 <= i < len(d.bins) else None
+
     def mouseMoveEvent(self, ev):
-        if len(self._bins) < 2:
+        i = self._bin_at(ev.position().x())
+        d = self.data
+        if i is None or d is None:
             return
-        i = min(len(self._bins) - 1, int(ev.position().x() /
-                                         (self.width() / len(self._bins))))
-        t0, _t1, width = self._span
-        b = self._bins[i]
+        b = d.bins[i]
+        t0 = d.t0 + i * d.width
         QtWidgets.QToolTip.showText(
             ev.globalPosition().toPoint(),
-            f"{qa.mw.fmt_clock(t0 + i * width)}: {sum(b)} " + T("events") +
+            f"{qa.mw.fmt_clock(t0)}: {sum(b)} " + T("events") +
             (f" ({b[1]} " + T("warnings") + ")" if b[1] else "") +
             (f" ({b[2]} " + T("dangers") + ")" if b[2] else ""), self)
+
+    def mouseDoubleClickEvent(self, ev):
+        i = self._bin_at(ev.position().x())
+        d = self.data
+        if i is not None and d is not None:
+            self.view.select_span(d.t0 + i * d.width,
+                                  d.t0 + (i + 1) * d.width)
 
 
 # ---------------------------------------------------------------------------
@@ -873,7 +981,8 @@ class PacketsView(QtTab):
         self.ctx = m.FilterContext(self.ctl)
         self.filter = None
         lay = QtWidgets.QVBoxLayout(self)
-        lay.setContentsMargins(4, 4, 4, 4)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(8)
         bar = QtWidgets.QHBoxLayout()           # the filter takes the width
         bar.setSpacing(6)
         lay.addLayout(bar)
@@ -926,16 +1035,26 @@ class PacketsView(QtTab):
                                              + 28))   # translated heads fit
         hdr.setStretchLastSection(True)
         self.table.selectionModel().currentRowChanged.connect(self._picked)
-        split = QtWidgets.QSplitter(Qt.Vertical)
-        split.addWidget(self.table)
         self.detail = QtWidgets.QTreeWidget()
         self.detail.setObjectName("packetDetail")
         self.detail.setHeaderLabels([T("Field"), T("Value")])
         self.detail.setColumnWidth(0, 260)
-        split.addWidget(self.detail)
-        split.setStretchFactor(0, 3)
-        split.setStretchFactor(1, 2)
-        lay.addWidget(split, 1)
+        self.detail.setUniformRowHeights(True)
+        self.detail.currentItemChanged.connect(self._field_picked)
+        self.hex = QtWidgets.QPlainTextEdit()
+        self.hex.setObjectName("packetHex")
+        self.hex.setReadOnly(True)
+        self.hex.setLineWrapMode(QtWidgets.QPlainTextEdit.NoWrap)
+        self.hex.setAccessibleName(T("Packet bytes"))
+        self.hex.setPlaceholderText(T("The packet's bytes appear here."))
+        sk().attach_empty(self.win, self.table, "nodata", T("No packets yet"), "")
+        self.frames = [sk().cards().CardFrame(self.win, T(t), w) for t, w in (
+            ("Packets", self.table), ("Details", self.detail),
+            ("Bytes", self.hex))]
+        self.holder = QtWidgets.QVBoxLayout()
+        self.holder.setContentsMargins(0, 0, 0, 0)
+        lay.addLayout(self.holder, 1)
+        self.split = None
         self.count = empty_line()
         lay.addWidget(self.count)
         self.on_style()
@@ -948,7 +1067,7 @@ class PacketsView(QtTab):
                                                 self.apply_btn),
                 ("packets.follow", self.follow),
                 ("packets.table", self.table),
-                ("packets.detail", self.detail)]
+                ("packets.detail", self.detail), ("packets.hex", self.hex)]
 
     def addr(self, ip, mac):
         if ip:
@@ -1002,9 +1121,21 @@ class PacketsView(QtTab):
 
     def _count(self):
         shown, total = self.model_.rowCount(), self.ctl.count
-        self.count.setText(T("Packets") + f": {shown:,}" + (
-            f" / {total:,}" if self.filter is not None or shown < total
-            else ""))
+        self.count.setText(qa.count_text(shown, max(total, shown),
+                                         "packet", "packets"))
+        if shown:
+            sk().show_empty(self.table, False)
+        elif self.filter is not None and total:
+            sk().show_empty(self.table, True, "filtered", T(
+                "No packet matches this filter"), T(
+                "Edit or clear the display filter to see packets again."))
+        elif self.ctl.data_mode == "idle":
+            sk().show_empty(self.table, True, "idle", T("Not watching yet"),
+                            T("Start watching and every packet is listed "
+                              "here, with its fields and bytes."))
+        else:
+            sk().show_empty(self.table, True, "nodata", T("No packets yet"),
+                            T("Packets appear here as they arrive."))
 
     def _hint(self):
         it = QtWidgets.QTreeWidgetItem([T("Select a packet above to see "
@@ -1014,14 +1145,69 @@ class PacketsView(QtTab):
         self.detail.addTopLevelItem(it)
         it.setFirstColumnSpanned(True)      # the whole sentence, not cut
 
+    LAYOUT = {"Sleek": "stack", "Signal / Voltage": "stack3", "Atlas": "stack3",
+              "Scope": "cols3", "Fiber": "stack", "Blueprint": "right",
+              "Studio": "cols3", "Swiss": "stack3", "Root": "right",
+              "Phosphor": "cols3", "": "stack"}
+
+    def _relayout(self):
+        """Each look arranges the three panes its own way."""
+        mode = self.LAYOUT.get(self.win.style_name(), "stack")
+        if getattr(self, "_mode", None) == mode and self.split is not None:
+            return
+        self._mode = mode
+        S = QtWidgets.QSplitter
+        f_tab, f_det, f_hex = self.frames
+        for f in self.frames:
+            f.setParent(None)
+        if self.split is not None:
+            self.split.hide()
+            self.split.setParent(None)
+            self.split.deleteLater()
+
+        def sp(orient, *ws):
+            w = S(orient)
+            w.setChildrenCollapsible(False)
+            for x in ws:
+                w.addWidget(x)
+            return w
+        V, H = Qt.Vertical, Qt.Horizontal
+        if mode == "stack":
+            top = sp(V, f_tab, sp(H, f_det, f_hex))
+            top.setStretchFactor(0, 3)
+            top.setStretchFactor(1, 2)
+        elif mode == "stack3":
+            top = sp(V, f_tab, f_det, f_hex)
+            for i, k in enumerate((6, 3, 2)):
+                top.setStretchFactor(i, k)
+        elif mode == "right":
+            top = sp(H, f_tab, sp(V, f_det, f_hex))
+            top.setStretchFactor(0, 3)
+            top.setStretchFactor(1, 2)
+        else:
+            top = sp(H, f_tab, f_det, f_hex)
+            for i, k in enumerate((5, 3, 3)):
+                top.setStretchFactor(i, k)
+        self.split = top
+        self.holder.addWidget(top)
+
     def on_style(self):
+        c = sk().ctx(self.win)
         grid = qa.TABLE_GRID.get(self.win.style_name())
         self.table.setShowGrid(grid is not None)
         if grid is not None:
             self.table.setGridStyle(grid)
+        self.num_font = c.nf(13)
+        self.hex.setFont(c.mono(12))
+        self.table.setItemDelegateForColumn(4, sk().ProtoDelegate(self))
+        self._relayout()
+        for f in self.frames:
+            f.restyle()
+        self.table.model().layoutChanged.emit()
         if not self.table.selectionModel().hasSelection():
             self.detail.clear()
             self._hint()
+            self.hex.clear()
 
     def _picked(self, cur, _prev):
         self.detail.clear()
@@ -1042,6 +1228,34 @@ class PacketsView(QtTab):
                          "dport", "length", "text")]
         self.detail.addTopLevelItems(items)
         self.detail.expandToDepth(0)
+        self._raw = d.get("raw") or b""
+        self.hex.setPlainText(mw().hex_dump_lines(self._raw)
+                              if self._raw else "")
+
+    def _field_picked(self, cur, _prev):
+        """A field is selected: its bytes are marked in the byte pane."""
+        rng = cur.data(0, Qt.UserRole) if cur is not None else None
+        sel = []
+        if rng and getattr(self, "_raw", b""):
+            off, ln = rng
+            ln = max(1, int(ln))
+            fmt = QtGui.QTextCharFormat()
+            fmt.setBackground(QtGui.QColor(self.win.tok("accent")))
+            fmt.setForeground(QtGui.QColor(self.win.tok("accent_fg")
+                                           if self.win.tok("accent_fg")
+                                           else "#ffffff"))
+            for i in range(int(off), min(int(off) + ln, len(self._raw))):
+                line, col = divmod(i, 16)
+                for base in (6 + 3 * col, 55 + col):
+                    cur_ = self.hex.textCursor()
+                    cur_.setPosition(line * 72 + base)
+                    cur_.setPosition(line * 72 + base + (2 if base < 55
+                                                         else 1),
+                                     QtGui.QTextCursor.KeepAnchor)
+                    es = QtWidgets.QTextEdit.ExtraSelection()
+                    es.cursor, es.format = cur_, fmt
+                    sel.append(es)
+        self.hex.setExtraSelections(sel)
 
     @staticmethod
     def _dis_items(dis):
@@ -1053,6 +1267,8 @@ class PacketsView(QtTab):
                 w = f"  ⚠ {f.warning}" if f.warning else ""
                 it = QtWidgets.QTreeWidgetItem([str(f.name),
                                                 f"{f.value}{w}"])
+                it.setData(0, Qt.UserRole, (f.offset, f.length))
+                it.setSizeHint(0, QtCore.QSize(0, 22))
                 parent.addChild(it)
                 add(it, f.children)
         out = []
@@ -1061,6 +1277,8 @@ class PacketsView(QtTab):
             if n.warning:
                 head += f"  ⚠ {n.warning}"
             top = QtWidgets.QTreeWidgetItem([head, ""])
+            top.setData(0, Qt.UserRole, (n.offset, n.length))
+            top.setSizeHint(0, QtCore.QSize(0, 22))
             add(top, n.fields)
             out.append(top)
         return out
@@ -1079,6 +1297,7 @@ class PacketsView(QtTab):
         self.ctx = mw().FilterContext(self.ctl)
         self.model_.set_rows([])
         self.detail.clear()
+        self.hex.clear()
         self._hint()
         self._count()
 
@@ -1086,46 +1305,41 @@ class PacketsView(QtTab):
 # ---------------------------------------------------------------------------
 #  Security
 # ---------------------------------------------------------------------------
-def later_button(win, text):
-    """A control whose dialog is still in the classic window: it can be
-    pressed and opens that window (a greyed button reads as broken); its
-    tooltip says so (design §7: a reason, never a mystery)."""
-    b = QtWidgets.QPushButton(T(text))
-    b.clicked.connect(win.open_classic)
-    b.setToolTip(T("In the classic window for now (Settings → Appearance "
-                   "→ Window engine: Tk)."))
-    return b
+def cm():
+    import sys
+    return sys.modules.get("mw_qt_tabs_tools_cards") or __import__(
+        "mw_qt_tabs_tools_cards")
 
 
 @register_tab
 class SecurityView(QtTab):
     """The Security check: the core's own page writer (SecurityTab.render
-    and emit), its words and its folding, drawn as rich text."""
+    and emit), its words and its folding, as cards in the look's own
+    composition, worst first."""
     name = "security"
 
     def build(self):
         lay = QtWidgets.QVBoxLayout(self)
-        lay.setContentsMargins(14, 10, 14, 10)
-        lay.addWidget(label("Friendly explanations of what I've noticed. "
-                            "Unusual is not the same as dangerous.", True))
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(8)
+        lay.addWidget(qa.note(T(
+            "What MiniWireshark noticed, in plain words. Unusual is not "
+            "the same as dangerous."), 720))
         bar = toolbar(lay)
-        self.upnp_btn = later_button(
-            self.win, "Check my router's port forwarding (UPnP)…")
-        self.ledger_btn = later_button(self.win, "What MiniWireshark sent…")
-        self.posture_btn = later_button(self.win, "Privacy posture…")
         self.fold_btn = QtWidgets.QPushButton()
         self.fold_btn.clicked.connect(self.toggle_fold)
         bar.addWidget(self.fold_btn)
-        for b in (self.upnp_btn, self.ledger_btn, self.posture_btn):
-            bar.addWidget(b)
-        self.text = QtWidgets.QTextBrowser()
-        self.text.setObjectName("securityText")
-        self.text.setLineWrapMode(QtWidgets.QTextEdit.WidgetWidth)
-        self.text.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.upnp_btn = qa.later_button(
+            bar, T("Check your router's open ports (UPnP)…"))
+        self.ledger_btn = qa.later_button(bar, T("What MiniWireshark sent…"))
+        self.posture_btn = qa.later_button(bar, T("Privacy summary…"))
+        self.text = sk().CardList(self.win, "securityList", "security")
+        self.text.setAccessibleName(T("Security"))
+        sk().attach_empty(self.win, self.text, "pending", T("Nothing to show"), "")
         lay.addWidget(self.text, 1)
-        self._cols = 1
         self.shim = None
         self._sig = None
+        self.text.restyle()
 
     def first_focus(self):
         return self.text
@@ -1161,93 +1375,31 @@ class SecurityView(QtTab):
 
     def on_style(self):
         self._sig = None
-
-    def resizeEvent(self, ev):
-        super().resizeEvent(ev)
-        cols = 2 if self.width() >= 1150 else 1
-        if cols != self._cols:
-            self._cols = cols
-            self._sig = None
-            with gate():
-                self.refresh()
+        self.text.restyle()
+        with gate():
+            self.refresh()
 
     def refresh(self):
         shim, fold = self._page()
         self.fold_btn.setText(fold)
-        sig = tuple(shim.parts)
+        cards = cm().parse(shim.parts, bool(self.win.beginner_mode))
+        head = self.win.overall_status().headline
+        sig = (tuple(shim.parts), bool(self.win.beginner_mode), head,
+               self.win.style_name())
         if sig == self._sig:
             return
         self._sig = sig
+        items = [dict(kind="hero", n=cm().counts(cards), headline=head,
+                      cards=cards, noselect=True, a11y=head)] + cards if \
+            cards else []
         bar = self.text.verticalScrollBar()
         y = bar.value()
-        self.text.setHtml(self.cards(shim.parts))
+        self.text.set_items(items)
         bar.setValue(y)
-
-    def cards(self, parts):
-        """One card per section: a coloured edge and a word for its worst
-        line (colour is never the only sign), the title, then the lines;
-        quiet text in the muted colour."""
-        w = self.win
-        esc = qa.QtInspector._esc
-        secs, cur = [], None
-        for text, tags in parts:
-            if "h1" in tags:
-                cur = [text.strip(), []]
-                secs.append(cur)
-                continue
-            if cur is None:
-                cur = ["", []]
-                secs.append(cur)
-            cur[1].append((text, tags))
-        tone = {"bad": ("danger_fg", "Check this"),
-                "warn": ("warn_fg", "Worth a look"),
-                "good": ("good_fg", "Fine"),
-                None: ("muted_fg", "Info")}
-        cards = []
-        for title, lines in secs:
-            tags = {t for _x, ts in lines for t in ts}
-            worst = next((k for k in ("bad", "warn", "good") if k in tags),
-                         None)
-            edge = w.tok(tone[worst][0])
-            badge = (f"&nbsp;&nbsp;<span style='color:{edge};"
-                     f"font-weight:700;font-size:9pt'>"
-                     f"{esc(T(tone[worst][1]).upper())}</span>")
-            body = []
-            for text, ts in lines:
-                css = ""
-                if "dim" in ts or "body" in ts:
-                    css = f"color:{w.tok('muted_fg')}"
-                elif "fold_h" in ts:
-                    css = "font-weight:600"
-                t = esc(text.strip("\n")).replace("\n", "<br>")
-                t = t.lstrip()
-                t = strip_symbol(t)          # the badge says it in words
-                body.append(f"<div style='{css};margin-top:3px'>{t}</div>")
-            cards.append((edge,
-                          f"<div><span style='font-size:12pt;"
-                          f"font-weight:700'>"
-                          f"{esc(T(title)) if title else ''}</span>{badge}"
-                          "</div>" + "".join(body)))
-        card_bg = w.tok("card_bg")
-
-        def cell(card):
-            if card is None:
-                return "<td width='4'></td><td></td>"
-            edge, inner = card
-            return (f"<td width='4' style='background:{edge}'></td>"
-                    f"<td width='{100 // per}%' valign='top' "
-                    f"style='background:{card_bg};"
-                    f"padding:10px 14px'>{inner}</td>")
-        rows = []
-        per = self._cols
-        for i in range(0, len(cards), per):
-            group = cards[i:i + per] + [None] * (per - len(cards[i:i + per]))
-            gap = "<td width='12'></td>"
-            # one table row per pair: both cards share its height
-            rows.append("<tr>" + gap.join(cell(c) for c in group) + "</tr>"
-                        f"<tr><td colspan='{per * 3}' height='10'></td></tr>")
-        return ("<table width='100%' cellspacing='0' cellpadding='0'>" +
-                "".join(rows) + "</table>")
+        sk().show_empty(self.text, not cards, "pending", T(
+            "Nothing to show yet"), T("The checks appear here once "
+                                      "MiniWireshark has watched for a "
+                                      "moment."))
 
     def reset(self):
         self._sig = None
@@ -1261,39 +1413,52 @@ class SourcesView(QtTab):
     name = "sources"
     advanced = True
 
+    ADD = (("Pi-hole", "Shows the lookups of every device on your network, "
+            "not only this computer's. Read-only."),
+           ("AdGuard Home", "Shows the lookups of every device on your "
+            "network, not only this computer's. Read-only."))
+
     def build(self):
         lay = QtWidgets.QVBoxLayout(self)
-        lay.setContentsMargins(4, 4, 4, 4)
-        lay.addWidget(self.intro(
-            "\U0001F50C  Sources — where MiniWireshark's information comes "
-            "from. What this computer sees itself is “Observed”; what a "
-            "connected helper tells it is “Reported”, shown beside it and "
-            "never added to it."))
-        lay.addWidget(label("Optional: connect your Pi-hole or AdGuard Home "
-                            "to see the lookups of devices this computer "
-                            "can't hear. Read-only — nothing is ever "
-                            "changed on them.", True))
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(8)
+        lay.addWidget(qa.note(T(
+            "Where MiniWireshark's information comes from. What this "
+            "computer sees itself is “Seen by this computer”; what a "
+            "connected helper tells it is “Told by a helper”, shown beside "
+            "it and never added to it."), 760))
         bar = toolbar(lay)
-        self.buttons = [later_button(self.win, t) for t in (
+        self.buttons = [qa.later_button(bar, T(t)) for t in (
             "Add Pi-hole…", "Add AdGuard Home…", "Edit…", "Ask now",
             "Pause / resume", "Remove")]
-        for b in self.buttons:
-            bar.addWidget(b)
-        self.tree = tree([("Source", 260, True), ("Gives", 230, False),
-                          ("Evidence", 100, False), ("Status", 150, False),
-                          ("Last update", 100, False),
-                          ("Details", 380, True)])
-        self.tree.setObjectName("sourcesList")
+        self.tree = sk().CardList(self.win, "sourcesList", "sources")
+        self.tree.setAccessibleName(T("Sources"))
         lay.addWidget(self.tree)
-        lay.addSpacing(10)
-        cap = QtWidgets.QLabel(T("Reported vs observed"))
-        cap.setObjectName("pageTitle")
-        lay.addWidget(cap)
+        self.adds = QtWidgets.QWidget()
+        al = QtWidgets.QHBoxLayout(self.adds)
+        al.setContentsMargins(0, 0, 0, 0)
+        al.setSpacing(12)
+        self.add_frames = []
+        for title, body in self.ADD:
+            inner = QtWidgets.QWidget()
+            il = QtWidgets.QVBoxLayout(inner)
+            il.setContentsMargins(0, 0, 0, 0)
+            il.addWidget(qa.note(T(body), 420))
+            qa.later_button(il, T("Add") + " " + title + "…")
+            fr = sk().cards().CardFrame(self.win, T(title), inner)
+            al.addWidget(fr)
+            self.add_frames.append(fr)
+        al.addStretch(1)
+        lay.addWidget(self.adds)
         self.recon = QtWidgets.QTextBrowser()
         self.recon.setObjectName("sourcesRecon")
-        lay.addWidget(self.recon)
-        lay.addStretch(1)               # the lists take what they show
+        self.recon.setAccessibleName(T("Reported vs observed"))
+        self.recon_frame = sk().cards().CardFrame(
+            self.win, T("Reported vs observed"), self.recon)
+        lay.addWidget(self.recon_frame)
+        lay.addStretch(1)               # the list is as tall as its rows
         self._sig = None
+        self.tree.restyle()
 
     def first_focus(self):
         return self.tree
@@ -1309,61 +1474,74 @@ class SourcesView(QtTab):
         mode = app.data_mode
         v = model.vantage.classify(offline=mode in ("offline", "session"))
         tr = m.translate_text
-        out = [tuple(tr(x) for x in (
-            "This computer's network card", "Packets on the wire",
-            "◉ Observed", {"live": "✔ Watching", "idle": "Stopped",
-                           "offline": "Reading a file, not live",
-                           "session": "Saved session, not live",
-                           "demo": "Demo data"}.get(mode, mode),
-            "now" if mode == "live" else "—",
-            m.VANTAGE_TEXT.get(v, ("",))[0]))]
+        cell = getattr(m, "translate_cell", tr)
+        seen, told = T("Seen by this computer"), T("Told by a helper")
+        out = [dict(name=tr("This computer's network card"),
+                    gives=tr("Packets on the wire"), evidence=seen,
+                    observed=True,
+                    status=tr({"live": "Watching", "idle": "Stopped",
+                               "offline": "Reading a file, not live",
+                               "session": "Saved session, not live",
+                               "demo": "Demo data"}.get(mode, mode)),
+                    live=mode in ("live", "demo"),
+                    updated=T("now") if mode == "live" else "—",
+                    details=tr(m.VANTAGE_TEXT.get(v, ("",))[0]))]
         pm = app.procmap
         bits = []
         if pm.available:
-            bits.append("programs" + (" (some need admin)"
-                                      if pm.needs_admin else ""))
-        out.append(tuple(tr(x) for x in (
-            "This computer's operating system",
-            "Programs, listening ports, ARP cache, Wi-Fi", "◉ Observed",
-            "✔ Available" if bits else "—",
-            m.fmt_clock(pm.at) if pm.at else "—",
-            ", ".join(bits) or "Needs live capture" + (
-                "" if pm.available else
-                " and the optional psutil component"))))
+            bits.append(cell("programs") + (" (" + T("some need admin") + ")"
+                                            if pm.needs_admin else ""))
+        out.append(dict(
+            name=tr("This computer's operating system"),
+            gives=tr("Programs, listening ports, ARP cache, Wi-Fi"),
+            evidence=seen, observed=True,
+            status=tr("Available") if bits else "—", live=bool(bits),
+            updated=m.fmt_clock(pm.at) if pm.at else "—",
+            details=", ".join(bits) or T("Needs live capture") + (
+                "" if pm.available else " " + T("and the optional psutil "
+                                                "component"))))
         for sp in m.connector_specs(app.config.get("connectors.list", [])):
             kind = m.CONNECTOR_KINDS.get(sp.get("kind"))
-            out.append((
-                f"{sp.get('name') or (kind.title if kind else '?')} — "
-                f"{sp.get('url', '')}",
-                tr("Lookups and device names of every client"),
-                tr("◈ Reported"),
-                tr("⏸ Paused") if not sp.get("enabled", True)
-                else T("Not asked from this window yet"), "—", ""))
+            paused = not sp.get("enabled", True)
+            out.append(dict(
+                name=f"{sp.get('name') or (kind.title if kind else '?')} — "
+                     f"{sp.get('url', '')}",
+                gives=tr("Lookups and device names of every client"),
+                evidence=told, observed=False, live=False,
+                status=tr("Paused") if paused
+                else T("Not asked from this window yet"),
+                updated="—", details=""))
+        for d in out:
+            d["a11y"] = "%s: %s, %s" % (d["name"], d["evidence"], d["status"])
+            d["tip"] = d["details"] or d["gives"]
         return out
 
     def refresh(self):
         rows = self.rows()
         text = mw().translate_lines(self.win.reconciliation_text())
-        sig = (tuple(rows), text)
+        sig = (tuple(tuple(r.items()) for r in rows), text,
+               self.win.style_name())
         if sig == self._sig:
             return
         self._sig = sig
-        self.tree.clear()
-        self.tree.addTopLevelItems(
-            [QtWidgets.QTreeWidgetItem([str(c) for c in r]) for r in rows])
+        self.tree.set_items(rows)
+        self.adds.setVisible(len(rows) <= 2)
         self.recon.setPlainText(text)
         self._fit()
 
     def _fit(self):
-        """Each list as tall as its rows (up to a limit), so a short list
-        is not a tall empty box."""
-        n = self.tree.topLevelItemCount()
-        rh = self.tree.sizeHintForRow(0) if n else 24
-        self.tree.setFixedHeight(min(360, self.tree.header().height() +
-                                     max(1, n) * max(rh, 24) + 8))
+        n = self.tree.pm.rowCount()
+        h = sum(self.tree.item_h(it) for it in self.tree.pm.items)
+        self.tree.setFixedHeight(h + self.tree.head_h() + 4 if n else 60)
         doc = self.recon.document()
         doc.setTextWidth(self.recon.viewport().width() or 800)
-        self.recon.setFixedHeight(min(320, int(doc.size().height()) + 14))
+        self.recon.setFixedHeight(min(220, int(doc.size().height()) + 14))
+
+    def on_style(self):
+        self.tree.restyle()
+        for fr in self.add_frames + [self.recon_frame]:
+            fr.restyle()
+        self._sig = None
 
     def resizeEvent(self, ev):
         super().resizeEvent(ev)
@@ -1376,18 +1554,49 @@ class SourcesView(QtTab):
 # ---------------------------------------------------------------------------
 #  Help / About
 # ---------------------------------------------------------------------------
+def hm():
+    import sys
+    return sys.modules.get("mw_qt_tabs_tools_help") or __import__(
+        "mw_qt_tabs_tools_help")
+
+
 @register_tab
 class HelpView(QtTab):
     name = "help"
 
+    QUICK = (
+        ("My Wi-Fi feels slow",
+         "Find out which device is using the connection.",
+         "Slow Wi-Fi is usually one device using most of the connection. "
+         "The Devices list shows who is using the most right now: a phone "
+         "or TV updating, a computer backing up, a video call. Open that "
+         "device for details.",
+         (("Show me the devices", "devices"),)),
+        ("Is that device mine?",
+         "Names, makers and when each device joined.",
+         "Every device on your network is listed with its name and its "
+         "maker. A name you do not recognise is worth a look: open it to "
+         "see its maker and when it joined, then give it a name you will "
+         "remember. Unusual is not the same as dangerous.",
+         (("Show me the devices", "devices"),)),
+        ("Is someone on my network?",
+         "New devices are announced as they join.",
+         "A new device is announced in Alerts the first time it joins. If "
+         "you see one you do not know, open it to see its maker and the "
+         "time it joined. If it still looks wrong, change your Wi-Fi "
+         "password in your router's settings.",
+         (("Show me the alerts", "alerts"),)),
+    )
+
     def build(self):
         m = mw()
         lay = QtWidgets.QVBoxLayout(self)
-        lay.setContentsMargins(14, 10, 14, 10)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(10)
         head = QtWidgets.QLabel(f"MiniWireshark {m.SCRIPT_VERSION}")
         head.setObjectName("muted")
-        lay.addWidget(head)
         bar = toolbar(lay)
+        bar.addWidget(head)
         self.demo_btn = QtWidgets.QPushButton(T("Demo Mode"))
         self.demo_btn.setCheckable(True)      # on / off, one name
         self.demo_btn.clicked.connect(self.win.toggle_demo)
@@ -1398,40 +1607,70 @@ class HelpView(QtTab):
         self.logs_btn = QtWidgets.QPushButton(T("Open logs"))
         self.logs_btn.clicked.connect(lambda: QtGui.QDesktopServices.openUrl(
             QtCore.QUrl.fromLocalFile(str(m.PATHS.logs))))
-        bar.addWidget(self.folder_btn)
-        bar.addWidget(self.logs_btn)
-        bar.addStretch(1)
+        # the three questions people actually ask
+        self.cards = QtWidgets.QWidget()
+        cl = QtWidgets.QHBoxLayout(self.cards)
+        cl.setContentsMargins(0, 0, 0, 0)
+        cl.setSpacing(12)
+        self.quick_cards = []
+        for i, (title, line, _body, _show) in enumerate(self.QUICK):
+            card = hm().QuickCard(self.win, T(title), T(line))
+            card.clicked.connect(lambda _b=False, i=i: self.open_topic(
+                self.QUICK[i][0]))
+            cl.addWidget(card)
+            self.quick_cards.append(card)
+        lay.addWidget(self.cards)
         body = QtWidgets.QHBoxLayout()
+        body.setSpacing(0)
         lay.addLayout(body, 1)
         left = QtWidgets.QVBoxLayout()
-        left.addWidget(label("Search help", True))
+        left.setContentsMargins(0, 0, 12, 0)
         self.q = QtWidgets.QLineEdit()
         self.q.setAccessibleName(T("Search help"))
+        self.q.setPlaceholderText(T("Search help"))
         self.q.setClearButtonEnabled(True)
         self.q.textChanged.connect(lambda _t: self.refill())
         self.q.returnPressed.connect(self._open_first)
         left.addWidget(self.q)
-        self.list = QtWidgets.QListWidget()
+        self.list = hm().make_toc(self.win)
+        self.list.setAccessibleName(T("Help topics"))
         self.list.setObjectName("helpTopics")
-        self.list.setWordWrap(True)
-        self.list.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
-        self.list.setTextElideMode(Qt.ElideNone)
-        self.list.currentItemChanged.connect(self._picked)
         left.addWidget(self.list, 1)
         lw = QtWidgets.QWidget()
         lw.setLayout(left)
-        lw.setFixedWidth(262)
+        lw.setFixedWidth(268)
         body.addWidget(lw)
+        col = QtWidgets.QVBoxLayout()
+        col.setContentsMargins(8, 0, 0, 0)
         self.text = QtWidgets.QTextBrowser()
         self.text.setObjectName("helpText")
-        self.text.document().setDocumentMargin(16)
-        self.text.setLineWrapMode(QtWidgets.QTextEdit.FixedPixelWidth)
-        self.text.setLineWrapColumnOrWidth(700)      # a reading column
+        self.text.setAccessibleName(T("Help article"))
+        self.text.document().setDocumentMargin(20)
+        self.text.setLineWrapMode(QtWidgets.QTextEdit.WidgetWidth)
+        self.text.setWordWrapMode(
+            QtGui.QTextOption.WrapAtWordBoundaryOrAnywhere)
+        self.text.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self.text.setOpenLinks(False)
-        self.text.anchorClicked.connect(self._link)
-        body.addWidget(self.text, 1)
+        col.addWidget(self.text, 1)
+        self.show_bar = QtWidgets.QHBoxLayout()
+        self.show_bar.setContentsMargins(20, 0, 0, 0)
+        col.addLayout(self.show_bar)
+        tr = QtWidgets.QHBoxLayout()
+        tr.setContentsMargins(20, 0, 0, 0)
+        tr.addWidget(QtWidgets.QLabel(T("Troubleshooting")))
+        tr.addWidget(self.folder_btn)
+        tr.addWidget(self.logs_btn)
+        tr.addStretch(1)
+        col.addLayout(tr)
+        holder = QtWidgets.QWidget()
+        holder.setLayout(col)
+        holder.setMaximumWidth(780)
+        body.addWidget(holder, 1)
+        body.addStretch(0)
         self.topic = None
         self._show = {}
+        self.list.restyle()
+        self.list.selectionModel().currentChanged.connect(self._picked)
         self.refill()
         self.open_topic("Start here")
 
@@ -1443,12 +1682,19 @@ class HelpView(QtTab):
                 ("help.logs", self.logs_btn), ("help.search", self.q),
                 ("help.topics", self.list), ("help.text", self.text)]
 
+    def topics(self):
+        """The quick answers first, then the core's topics."""
+        quick = [dict(title=t, group="Quick answers", body=b, quick=True,
+                      show=tuple((lbl, tab, "") for lbl, tab in sh))
+                 for t, _l, b, sh in self.QUICK]
+        return quick + list(mw().help_topics())
+
     def _matches(self, q):
         m = mw()
         ql = m.search_fold(q.lower()) if hasattr(m, "search_fold") \
             else q.lower()
         out = []
-        for tp in m.help_topics():
+        for tp in self.topics():
             title = tp["title"]
             hay = f"{title} {m.translate_text(title)}".lower()
             if hasattr(m, "search_fold"):
@@ -1460,97 +1706,105 @@ class HelpView(QtTab):
     def refill(self):
         m = mw()
         q = self.q.text().strip()
-        self.list.blockSignals(True)
-        self.list.clear()
-        if q:
-            hits = self._matches(q)
-            for tp in hits:
-                it = QtWidgets.QListWidgetItem(m.translate_text(tp["title"]))
-                it.setData(Qt.UserRole, tp["title"])
-                self.list.addItem(it)
-            if not hits:
-                it = QtWidgets.QListWidgetItem(T("No topic matches."))
-                it.setFlags(Qt.NoItemFlags)
-                self.list.addItem(it)
-        else:
-            group = None
-            for tp in m.help_topics():
-                if tp["group"] != group:
-                    group = tp["group"]
-                    cap = QtWidgets.QListWidgetItem(
-                        m.translate_text(group).upper())
-                    cap.setFlags(Qt.NoItemFlags)
-                    f = cap.font()
-                    f.setPointSizeF(max(9.0, f.pointSizeF() - 1))   # 12 px or more
-                    cap.setFont(f)
-                    self.list.addItem(cap)
-                it = QtWidgets.QListWidgetItem(
-                    "  " + m.translate_text(tp["title"]))
-                it.setData(Qt.UserRole, tp["title"])
-                self.list.addItem(it)
-        self.list.blockSignals(False)
+        items, n = [], 0
+        topics = self._matches(q) if q else self.topics()
+        group = None
+        for tp in topics:
+            n += 1
+            if not q and tp["group"] != group:
+                group = tp["group"]
+                items.append(dict(cap=True, noselect=True,
+                                  text=m.translate_text(group), a11y=group))
+            items.append(dict(key=tp["title"], n=n,
+                              text=m.translate_text(tp["title"]),
+                              a11y=m.translate_text(tp["title"])))
+        if not topics:
+            items.append(dict(cap=True, noselect=True,
+                              text=T("No topic matches."), a11y=""))
+        self.list.selectionModel().blockSignals(True)
+        self.list.set_items(items)
+        self.list.selectionModel().blockSignals(False)
         self._mark()
 
     def _mark(self):
-        for i in range(self.list.count()):
-            it = self.list.item(i)
-            if self.topic and it.data(Qt.UserRole) == self.topic["title"]:
-                self.list.blockSignals(True)
-                self.list.setCurrentRow(i)
-                self.list.blockSignals(False)
+        for i, it in enumerate(self.list.pm.items):
+            if self.topic and it.get("key") == self.topic["title"]:
+                self.list.selectionModel().blockSignals(True)
+                self.list.setCurrentIndex(self.list.pm.index(i))
+                self.list.selectionModel().blockSignals(False)
+                self.list.viewport().update()
                 return
 
     def _picked(self, cur, _prev):
-        if cur is not None and cur.data(Qt.UserRole):
-            self.open_topic(cur.data(Qt.UserRole))
+        it = cur.data(Qt.UserRole) if cur.isValid() else None
+        if it and it.get("key"):
+            self.open_topic(it["key"])
 
     def _open_first(self):
-        for i in range(self.list.count()):
-            t = self.list.item(i).data(Qt.UserRole)
-            if t:
-                self.open_topic(t)
+        for it in self.list.pm.items:
+            if it.get("key"):
+                self.open_topic(it["key"])
                 return
 
     def on_style(self):
+        self.list.restyle()
+        for card in self.quick_cards:
+            card.update()
         if self.topic is not None:
             self.open_topic(self.topic["title"])     # links take the colour
 
     def open_topic(self, title):
         m = mw()
-        tp = next((x for x in m.help_topics() if x["title"] == title), None)
+        topics = self.topics()
+        tp = next((x for x in topics if x["title"] == title), None)
         if tp is None:
             return False
         self.topic = tp
-        try:
-            with gate():
-                body = m.translate_lines(m.help_body(tp, self.win))
-        except Exception:                            # noqa: BLE001
-            m.LOG.exception("Qt help %s", title)
-            b = tp["body"]
-            body = m.translate_lines(b if isinstance(b, str) else "")
+        n = topics.index(tp) + 1
+        if tp.get("quick"):
+            body = T(tp["body"])
+            shown = T(tp["title"])
+        else:
+            shown = m.translate_text(tp["title"])
+            try:
+                with gate():
+                    body = m.translate_lines(m.help_body(tp, self.win))
+            except Exception:                        # noqa: BLE001
+                m.LOG.exception("Qt help %s", title)
+                b = tp["body"]
+                body = m.translate_lines(b if isinstance(b, str) else "")
         esc = qa.QtInspector._esc
-        html = [f"<h2>{esc(m.translate_text(tp['title']))}</h2>",
-                "<div style='white-space:pre-wrap'>" + esc(body) + "</div>"]
+        c = sk().ctx(self.win)
+        html = [hm().heading_html(c, shown, n),
+                "<div style='white-space:pre-wrap;line-height:155%'>"
+                + esc(body) + "</div>"]
+        while self.show_bar.count():
+            w = self.show_bar.takeAt(0).widget()
+            if w is not None:
+                w.hide()
+                w.setParent(None)
+                w.deleteLater()
         self._show = {}
         for i, (lbl, tab, _attr) in enumerate(tp.get("show") or ()):
             if tab == "tour":
                 continue
-            key = f"show:{i}"
-            self._show[key] = tab
-            html.append(f"<p><a href='{key}'>{esc(T('Show me'))}: "
-                        f"{esc(m.translate_text(lbl))}</a></p>")
+            btn = QtWidgets.QPushButton(
+                T("Show me") + ": " + (T(lbl) if tp.get("quick")
+                                       else m.translate_text(lbl)))
+            btn.clicked.connect(lambda _b=False, tab=tab: self._go(tab))
+            self.show_bar.addWidget(btn)
+        self.show_bar.addStretch(1)
         acc = self.win.tok("accent")
         link = qa.reach(acc, self.win.tok("text_fg"),
                         self.win.tok("card_bg"), 4.5)
         self.text.document().setDefaultStyleSheet(
             f"a {{ color:{link}; text-decoration:none; font-weight:600; }}"
-            "h2 { margin-bottom:8px; }")
+            "div { font-size:15px; }")
         self.text.setHtml("".join(html))
         self._mark()
         return True
 
-    def _link(self, url):
-        tab = self._show.get(url.toString())
+    def _go(self, tab):
         if tab in self.win.tabs:
             self.win.goto(tab)
 

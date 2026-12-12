@@ -1,0 +1,444 @@
+"""Alerts: ten compositions (helper; registers nothing). One Skin per style; see mw_qt_tabs_net_a0board.
+
+Entry: kind row|group|head; key, sev DANGER|WARNING|INFO, title, meaning, who, when, ago, ts, count, ack, group, open,
+act_label, target.
+"""
+import sys
+import time
+
+from PySide6.QtCore import QRectF, QPointF, Qt
+from PySide6.QtGui import QFontMetricsF
+
+from mw_qt_app import T
+
+
+def B():
+    return sys.modules["mw_qt_tabs_net_a0board"]
+
+
+def serious(e):
+    return e["sev"] in ("DANGER", "WARNING") and not e["ack"] and not e.get("group")
+
+
+def lum(c):
+    c = c.lstrip("#")
+    r, g, b = (int(c[i:i + 2], 16) for i in (0, 2, 4)) if len(c) >= 6 else (128, 128, 128)
+    return .299 * r + .587 * g + .114 * b
+
+
+def on(col, t):
+    """Whichever of the page's own inks reads best on a filled block of colour col."""
+    return max((t["bg"], t["text"], t["on_accent"]), key=lambda k: abs(lum(k) - lum(col)))
+
+
+def tone(t, e):
+    k = {"DANGER": "danger", "WARNING": "warning", "INFO": "info"}[e["sev"]]
+    return B().sevcol(t, k)
+
+
+def wordof(e):
+    return {"DANGER": T("Danger"), "WARNING": T("Warning"), "INFO": T("Info")}[e["sev"]]
+
+
+def meta(e):
+    s = e["who"] if e.get("who") else ""
+    if e["count"] > 1 and not e.get("group"):
+        s += (" · " if s else "") + (T("seen %d times") % e["count"])
+    return s
+
+
+def buttons(ink, x, y, e, avail=10 ** 6):
+    """The two in-row actions of a serious alert: the main one and "I know this"."""
+    w = ink.btn(x, y, e["act_label"], e["key"], "primary", True)
+    if x + w + 10 + 120 < x + avail:
+        ink.btn(x + w + 10, y, T("Ignore: I know this"), e["key"], "ack", False)
+
+
+class Base(B().Skin):
+    meaning_px = 13
+
+    def wrapn(self, board, e, px, w, n=2, role=None):
+        if not e.get("meaning") or not serious(e):
+            return 0
+        eng, style, _d, _t = B().look()
+        f = eng.font(style, px, False, role=role)
+        return len(eng.wrap(e["meaning"], f, w, n))
+
+
+# --------------------------------------------------------------------------- Sleek: cards under sticky-style headers
+class Sleek(Base):
+    m, gap, head_h = 16, 8, 34
+
+    def rh(self, e, cw, board):
+        if serious(e):
+            return 30 + 8 + 20 * self.wrapn(board, e, 13, cw - 64) + 42
+        return 44
+
+    def head_paint(self, ink, r, e, st):
+        t = ink.t
+        ink.tx(r.x() + 4, r.y() + 8, e["title"], 14, t["text"], True)
+        ink.hl(r.x() + 4, r.right(), r.bottom() - 2, t["border"], 1)
+
+    def row_paint(self, ink, r, e, st):
+        t = ink.t; s = serious(e)
+        ink.e.paint_elevation(ink.p, r, ink.style, t, 1 if s else 0, 12, ink.dark)
+        ink.rect(r, t["warn_bg"] if s and e["sev"] == "WARNING" else t["danger_bg"] if s else t["surf"],
+                 t["select"] if st.sel else t["border"], 2 if st.sel else 1, 12)
+        cy = r.y() + 22
+        ink.chev(r.x() + 20, cy, e.get("open"), t["muted"]) if e.get("group") else ink.sev(r.x() + 14, cy, e["sev"])
+        ink.tx(r.x() + 44, r.y() + (11 if s else 6), e["title"], 14, t["text"], s or e.get("group"), w=r.width() - 130)
+        ink.tx(r.right() - 14, r.y() + 12, e["ago"], 12, t["muted"], align="r", num=True)
+        if s:
+            h = ink.para(r.x() + 44, r.y() + 36, e["meaning"], 13, t["text"], r.width() - 64, 2)
+            buttons(ink, r.x() + 44, r.y() + 40 + h, e, r.width() - 60)
+        elif meta(e):
+            ink.tx(r.x() + 44, r.y() + 26, meta(e), 12, t["muted"], w=r.width() - 60)
+
+
+# --------------------------------------------------------------------------- Signal: departure board
+class Signal(Base):
+    m, gap, head_h, top = 0, 0, 30, 30
+    bottom = 8
+
+    def rh(self, e, cw, board):
+        return 38 if not serious(e) else 34 + 20 * self.wrapn(board, e, 13, cw * .6) + 40
+
+    def decor(self, ink, board, W, H):
+        t = ink.t
+        ink.rect(QRectF(0, 0, W, 28), t["text"])
+        x1, x2, x3 = 18, 130, W * .70
+        for x, s in ((x1, T("STATUS")), (x2, T("WHAT HAPPENED")), (x3, T("WHERE")), (W - 16, T("WHEN"))):
+            ink.tx(x, 6, s.upper(), 12, t["bg"], True, "mono", align="r" if x == W - 16 else "l")
+
+    def head_paint(self, ink, r, e, st):
+        t = ink.t
+        ink.rect(QRectF(0, r.y(), r.right() + 2000, r.height()), t["raised"])
+        ink.hl(0, 4000, r.y() + 1, t["text"], 2)
+        ink.tx(18, r.y() + 7, e["title"].upper(), 13, t["text"], True, "mono")
+
+    def row_paint(self, ink, r, e, st):
+        t = ink.t; s = serious(e); W = st.W
+        c = tone(t, e); y = r.y()
+        if st.sel:
+            ink.rect(QRectF(0, y, W, r.height()), t["select"], None, 1, 0, 0.35)
+        ink.hl(0, W, r.bottom() - 0.5, t["text"], 1, 0.3)
+        blk = QRectF(18, y + 6, 100, 24)
+        if s:
+            ink.rect(blk, c)
+            ink.tx(blk.x() + 8, blk.y() + 4, wordof(e).upper(), 13, on(c, t), True, "mono", w=88)
+        else:
+            ink.rect(blk, None, t["text"], 1)
+            ink.tx(blk.x() + 8, blk.y() + 4, (T("Got it") if e["ack"] else wordof(e)).upper() if not e.get("group") else T("Joined").upper(), 13, t["text"], False, "mono", w=88)
+        if e.get("group"):
+            ink.chev(136, y + 18, e.get("open"), t["text"])
+        ink.tx(130 + (14 if e.get("group") else 0), y + 8, e["title"], 14, t["text"], s, w=W * .70 - 150)
+        ink.tx(W * .70, y + 9, e["who"], 13, t["text"], False, "mono", w=W * .30 - 100)
+        ink.tx(W - 16, y + 9, e["when"], 13, t["text"], False, "mono", align="r", num=True)
+        if s:
+            h = ink.para(130, y + 34, e["meaning"], 13, t["text"], W * .6, 2)
+            buttons(ink, 130, y + 38 + h, e, W)
+
+
+# --------------------------------------------------------------------------- Atlas: the log book
+class Atlas(Base):
+    m, gap, head_h, left = 18, 0, 38, 62
+
+    def rh(self, e, cw, board):
+        return 62 if not serious(e) else 62 + 18 * self.wrapn(board, e, 14, cw - 16, 3, "serif") + 36
+
+    def decor(self, ink, board, W, H):
+        t = ink.t; x = self.m + self.left - 12
+        ink.vl(x, 8, H, t["text"], 1); ink.vl(x + 3, 8, H, t["text"], 1)
+
+    def head_paint(self, ink, r, e, st):
+        t = ink.t
+        ink.tx(r.x(), r.y() + 12, e["title"].upper(), 12, t["text"], True, "serif")
+        ink.hl(r.x(), r.right(), r.bottom() - 4, t["text"], 1.5); ink.hl(r.x(), r.right(), r.bottom() - 1, t["text"], 0.8)
+
+    def row_paint(self, ink, r, e, st):
+        t = ink.t; s = serious(e)
+        if st.sel:
+            ink.rect(QRectF(r.x() - self.left + 4, r.y(), r.width() + self.left, r.height()), t["select"], None, 1, 0, 0.3)
+        n = "§ %d" % e["n"] if not e.get("group") else "§ ·"
+        ink.tx(r.x() - 14, r.y() + 10, n, 14, t["muted"], False, "serif", align="r", num=True)
+        x = r.x() + 4
+        if e.get("group"):
+            ink.chev(x + 4, r.y() + 20, e.get("open"), t["text"]); x += 16
+        ink.tx(x, r.y() + 8, e["title"], 15, t["text"], s, "serif", w=r.width() - 90)
+        ink.tx(x, r.y() + 30, (e["ago"] + ("  ·  " + meta(e) if meta(e) else "")).upper(), 12, t["muted"], False, "serif", w=r.width() - 20)
+        if s:
+            h = ink.para(x, r.y() + 54, e["meaning"], 14, t["text"], r.width() - 24, 3, False, "serif")
+            buttons(ink, x, r.y() + 58 + h, e, r.width())
+        ink.hl(r.x(), r.right(), r.bottom() - 4, t["border"], 1); ink.hl(r.x(), r.right(), r.bottom() - 1, t["border"], 1)
+
+
+# --------------------------------------------------------------------------- Scope: a time plot over dense readout lines
+class Scope(Base):
+    m, gap, head_h, top = 14, 2, 26, 138
+
+    def rh(self, e, cw, board):
+        return 30 if not serious(e) else 30 + 18 * self.wrapn(board, e, 13, cw - 40, 2, "mono") + 36
+
+    def decor(self, ink, board, W, H):
+        t = ink.t; c = board.ctx
+        r = QRectF(self.m, 12, W - 2 * self.m, 114)
+        ink.rect(r, t["raised"], t["border"], 2)
+        ink.rect(r.adjusted(4, 4, -4, -4), None, t["border"], 1)
+        t0, t1 = c.get("t0", time.time() - 3600), c.get("t1", time.time())
+        span = max(t1 - t0, 60)
+        px0, px1 = r.x() + 92, r.right() - 16
+        for i, (k, lab) in enumerate((("DANGER", T("Danger")), ("WARNING", T("Warning")), ("INFO", T("Info")))):
+            y = r.y() + 26 + i * 28
+            ink.hl(px0, px1, y, t["muted"], 1, 0.35, [2, 4])
+            ink.tx(r.x() + 14, y - 8, lab.upper(), 12, t["accent"], True, "mono", w=70)
+        for i in range(0, 11):
+            x = px0 + (px1 - px0) * i / 10
+            ink.vl(x, r.y() + 12, r.bottom() - 22, t["muted"], 1, 0.18)
+        for e in board.entries:
+            if e["kind"] != "row" or not e.get("ts"):
+                continue
+            x = px0 + (px1 - px0) * min(1, max(0, (e["ts"] - t0) / span))
+            y = r.y() + 26 + ("DANGER", "WARNING", "INFO").index(e["sev"]) * 28
+            col = B().sevcol(t, {"DANGER": "danger", "WARNING": "warning", "INFO": "info"}[e["sev"]])
+            ink.dot(x, y, 4.5 if e["sev"] != "INFO" else 3.5, col, t["raised"])
+        ink.tx(px0, r.bottom() - 20, time.strftime("%H:%M", time.localtime(t0)), 12, t["muted"], False, "mono", num=True)
+        ink.tx(px1, r.bottom() - 20, time.strftime("%H:%M", time.localtime(t1)), 12, t["muted"], False, "mono", align="r", num=True)
+
+    def head_paint(self, ink, r, e, st):
+        t = ink.t
+        ink.tx(r.x(), r.y() + 5, e["title"].upper(), 12, t["accent"], True, "mono")
+        ink.hl(r.x() + ink.tw(e["title"].upper(), 12, True, "mono") + 10, r.right(), r.y() + 13, t["border"], 1)
+
+    def row_paint(self, ink, r, e, st):
+        t = ink.t; s = serious(e); c = tone(t, e)
+        if st.sel:
+            ink.rect(r, t["select"], None, 1, 0, 0.35)
+        ink.rect(QRectF(r.x(), r.y() + 3, 3, 24), c if not e["ack"] else t["muted"])
+        if e.get("group"):
+            ink.chev(r.x() + 18, r.y() + 15, e.get("open"), t["accent"])
+        else:
+            ink.sev(r.x() + 10, r.y() + 15, e["sev"], size=14)
+        ink.tx(r.x() + 34, r.y() + 6, e["ago"], 13, t["muted"], False, "mono", num=True, w=70)
+        ink.tx(r.x() + 108, r.y() + 6, e["title"], 13, t["text"], s, "mono", w=r.width() * .6 - 108)
+        ink.tx(r.right() - 8, r.y() + 6, e["who"], 13, t["muted"], False, "mono", align="r", w=r.width() * .3)
+        if s:
+            h = ink.para(r.x() + 108, r.y() + 30, e["meaning"], 13, t["text"], r.width() - 130, 2, False, "mono")
+            buttons(ink, r.x() + 108, r.y() + 34 + h, e, r.width())
+        ink.hl(r.x(), r.right(), r.bottom() - 1, t["border"], 1, 0.6, [1, 3])
+
+
+# --------------------------------------------------------------------------- Fiber: a spine with nodes
+class Fiber(Base):
+    m, gap, head_h, left = 16, 10, 34, 40
+
+    def rh(self, e, cw, board):
+        return 48 if not serious(e) else 34 + 20 * self.wrapn(board, e, 13, cw - 40) + 46
+
+    def decor(self, ink, board, W, H):
+        t = ink.t; x = self.m + 10
+        ink.vl(x, 0, H, t["accent"], 6, 0.12); ink.vl(x, 0, H, t["accent"], 2, 0.7)
+
+    def head_paint(self, ink, r, e, st):
+        t = ink.t; x = self.m + 10
+        w = ink.tw(e["title"], 13, True) + 20
+        ink.rect(QRectF(r.x() - self.left + 24, r.y() + 4, w, 24), t["raised"], t["accent"], 1, 12)
+        ink.tx(r.x() - self.left + 34, r.y() + 8, e["title"], 13, t["text"], True)
+
+    def row_paint(self, ink, r, e, st):
+        t = ink.t; s = serious(e); c = tone(t, e); x = self.m + 10
+        cy = r.y() + 22
+        if s:
+            ink.dot(x, cy, 12, c, None, 0.18)
+        ink.dot(x, cy, 6 if s else 4.5, c if not e["ack"] else t["muted"], t["bg"])
+        ink.rect(r, t["warn_bg"] if s else t["surf"], t["select"] if st.sel else t["border"], 2 if st.sel else 1, 10)
+        if e.get("group"):
+            ink.chev(r.x() + 14, cy, e.get("open"), t["accent"])
+        ink.tx(r.x() + (28 if e.get("group") else 14), r.y() + 11, e["title"], 14, t["text"], s, w=r.width() - 120)
+        ink.tx(r.right() - 12, r.y() + 12, e["ago"], 12, t["muted"], align="r", num=True)
+        if s:
+            h = ink.para(r.x() + 14, r.y() + 36, e["meaning"], 13, t["text"], r.width() - 30, 2)
+            buttons(ink, r.x() + 14, r.y() + 40 + h, e, r.width())
+
+
+# --------------------------------------------------------------------------- Blueprint: a revision register
+class Blueprint(Base):
+    m, gap, head_h, top = 12, 0, 28, 30
+
+    def rh(self, e, cw, board):
+        return 36 if not serious(e) else 36 + 18 * self.wrapn(board, e, 13, cw * .5, 2) + 34
+
+    def cx(self, W):
+        w = W - 2 * self.m
+        return [self.m, self.m + 54, self.m + 94, self.m + 210, self.m + w * .78, self.m + w]
+
+    def decor(self, ink, board, W, H):
+        t = ink.t; c = self.cx(W)
+        ink.rect(QRectF(c[0], 4, W - 2 * self.m, 26), t["raised"], t["text"], 1.2)
+        for i, (x, s) in enumerate(zip(c[:5], (T("No."), T("Rev"), T("Status"), T("What happened"), T("Where / when")))):
+            ink.tx(x + 8, 9, s.upper(), 12, t["text"], True, w=c[i + 1] - x - 10)
+        for x in c[1:5]:
+            ink.vl(x, 4, 30, t["text"], 1)
+        ink.rect(QRectF(c[0], 30, W - 2 * self.m, max(H - 56, 0)), None, t["text"], 1.2)
+        for x in c[1:5]:
+            ink.vl(x, 30, max(H - 26, 30), t["text"], 0.8, 0.6)
+
+    def head_paint(self, ink, r, e, st):
+        t = ink.t; W = r.width() + 2 * self.m
+        ink.rect(QRectF(r.x(), r.y(), r.width(), r.height()), t["select"], t["text"], 1, 0, 0.25)
+        ink.tx(r.x() + 8, r.y() + 6, e["title"].upper(), 12, t["text"], True)
+
+    def row_paint(self, ink, r, e, st):
+        t = ink.t; s = serious(e); c = self.cx(st.W)
+        if st.sel:
+            ink.rect(r, t["select"], None, 1, 0, 0.35)
+        ink.hl(r.x(), r.right(), r.bottom(), t["text"], 0.8, 0.6)
+        ink.tx(c[0] + 8, r.y() + 9, "%03d" % e["n"] if not e.get("group") else "---", 13, t["muted"], False, "mono", num=True)
+        ink.tx(c[1] + 8, r.y() + 9, chr(64 + min(26, max(1, e["count"]))) if not e.get("group") else "", 13, t["text"], False, "mono")
+        stt = (T("Closed") if e["ack"] else wordof(e)) if not e.get("group") else T("Joined")
+        ink.tx(c[2] + 8, r.y() + 9, stt, 13, t["text"], s, w=c[3] - c[2] - 12)
+        if s:
+            ink.rect(QRectF(c[2] - 2, r.y(), 3, r.height()), t["danger"] if e["sev"] == "DANGER" else t["warn_dot"])
+        if e.get("group"):
+            ink.chev(c[3] + 14, r.y() + 18, e.get("open"), t["text"])
+        ink.tx(c[3] + (26 if e.get("group") else 8), r.y() + 9, e["title"], 14, t["text"], s, w=c[4] - c[3] - 34)
+        ink.tx(c[4] + 8, r.y() + 9, e["ago"] + (" · " + e["who"] if e["who"] else ""), 12, t["text"], False, w=c[5] - c[4] - 14)
+        if s:
+            h = ink.para(c[3] + 8, r.y() + 34, e["meaning"], 13, t["text"], c[4] - c[3] - 20, 2)
+            buttons(ink, c[3] + 8, r.y() + 38 + h, e, c[5] - c[3])
+
+
+# --------------------------------------------------------------------------- Studio: a clip launcher
+class Studio(Base):
+    m, gap, head_h = 16, 10, 28
+    minw = 190
+
+    def rh(self, e, cw, board):
+        return 100 if not serious(e) else 168
+
+    def head_paint(self, ink, r, e, st):
+        t = ink.t
+        ink.tx(r.x(), r.y() + 5, e["title"].upper(), 12, t["muted"], True)
+        ink.hl(r.x() + ink.tw(e["title"].upper(), 12, True) + 10, r.right(), r.y() + 13, t["rail"], 2)
+
+    def row_paint(self, ink, r, e, st):
+        t = ink.t; s = serious(e); c = tone(t, e)
+        ink.e.paint_elevation(ink.p, r, ink.style, t, 1, 6, ink.dark)
+        ink.rect(r, t["surf"], t["select"] if st.sel else t["border"], 2 if st.sel else 1.2, 6)
+        ink.rect(QRectF(r.x() + 1, r.y() + 1, r.width() - 2, 12), c if not e["ack"] else t["rail"], None, 1, 5)
+        ink.tx(r.x() + 10, r.y() + 14, wordof(e).upper() if not e.get("group") else T("Joined").upper(), 12, t["muted"], True)
+        n = ink.para(r.x() + 10, r.y() + 34, e["title"], 14, t["text"], r.width() - 38, 2, s)
+        ink.tx(r.x() + 10, r.bottom() - 22, e["ago"], 12, t["muted"], num=True)
+        rx = r.right() - 14                                # the fader rail: a cap when unread, a 2 px dash when read
+        ink.vl(rx, r.y() + 20, r.bottom() - 10, t["rail"], 2)
+        if e["ack"] or e.get("group"):
+            ink.hl(rx - 5, rx + 5, r.bottom() - 16, t["muted"], 2)
+        else:
+            ink.rect(QRectF(rx - 7, r.y() + 30 if s else r.y() + 46, 14, 9), t["raised"], t["border"], 1, 2); ink.hl(rx - 4, rx + 4, (r.y() + 34.5) if s else r.y() + 50.5, c, 1.5)
+        if e.get("group"):
+            ink.chev(r.right() - 30, r.bottom() - 14, e.get("open"), t["muted"])
+        if s:
+            ink.para(r.x() + 10, r.y() + 34 + n + 2, e["meaning"], 12, t["muted"], r.width() - 38, 2)
+            ink.btn(r.x() + 10, r.bottom() - 34, e["act_label"], e["key"], "primary", True, 24)
+
+
+# --------------------------------------------------------------------------- Swiss: a big numeral and a ruled list
+class Swiss(Base):
+    m, gap, head_h, left, top = 24, 0, 40, 210, 0
+
+    def rh(self, e, cw, board):
+        return 64 if not serious(e) else 70 + 20 * self.wrapn(board, e, 14, cw - 8, 2) + 34
+
+    def decor(self, ink, board, W, H):
+        t = ink.t; c = board.ctx
+        n = c.get("serious", 0)
+        ink.tx(self.m, 8, "%02d" % n, 120, t["text"], True, num=True)
+        ink.rect(QRectF(self.m, 136, 96, 8), t["accent"] if n else t["muted"])
+        ink.para(self.m, 156, c.get("headline", ""), 14, t["text"], self.left - 40, 4, True)
+
+    def head_paint(self, ink, r, e, st):
+        t = ink.t
+        ink.rect(QRectF(r.x(), r.y() + 6, r.width(), 3), t["text"])
+        ink.tx(r.x(), r.y() + 16, e["title"], 14, t["text"], True)
+
+    def row_paint(self, ink, r, e, st):
+        t = ink.t; s = serious(e)
+        if st.sel:
+            ink.rect(QRectF(r.x() - 8, r.y(), r.width() + 8, r.height()), t["select"], None, 1, 0, 0.3)
+        ink.hl(r.x(), r.right(), r.y() + 0.5, t["text"], 1)
+        ink.tx(r.x(), r.y() + 10, (wordof(e) if not e.get("group") else T("Joined")), 12, t["muted"], False)
+        ink.tx(r.right(), r.y() + 10, e["ago"], 12, t["muted"], align="r", num=True)
+        x = r.x()
+        if e.get("group"):
+            ink.chev(x + 5, r.y() + 36, e.get("open"), t["text"]); x += 16
+        ink.tx(x, r.y() + 28, e["title"], 17, t["text"], True, w=r.width() - x + r.x())
+        if not s and meta(e):
+            ink.tx(x, r.y() + 28 + 22, meta(e), 13, t["muted"], w=r.width())
+        if s:
+            h = ink.para(x, r.y() + 54, e["meaning"], 14, t["text"], r.width() - 8, 2)
+            buttons(ink, x, r.y() + 58 + h, e, r.width())
+
+
+# --------------------------------------------------------------------------- Root: journalctl
+class Root(Base):
+    m, gap, head_h, row = 8, 0, 26, 22
+
+    def rh(self, e, cw, board):
+        return 22 if not serious(e) else 22 + 20 * self.wrapn(board, e, 14, cw - 80, 3, "mono") + 28
+
+    def head_paint(self, ink, r, e, st):
+        ink.tx(r.x(), r.y() + 5, "-- %s --" % e["title"], 14, ink.t["accent"], True, "mono")
+
+    def row_paint(self, ink, r, e, st):
+        t = ink.t; s = serious(e); y = r.y()
+        lvl = {"DANGER": "CRIT", "WARNING": "WARN", "INFO": "info"}[e["sev"]]
+        col = {"DANGER": t["danger"], "WARNING": t["warn"], "INFO": t["muted"]}[e["sev"]]
+        if st.sel:
+            ink.rect(QRectF(r.x() - 4, y, r.width() + 8, 22), t["text"]); col = t["bg"]; fg = t["bg"]
+        else:
+            fg = t["text"] if e["sev"] != "INFO" else t["muted"]
+        ink.tx(r.x(), y + 2, e["when"], 14, fg if st.sel else t["muted"], False, "mono", num=True, w=80)
+        ink.tx(r.x() + 86, y + 2, ("[!]" if e["sev"] != "INFO" else "[ ]") + " " + (lvl if not e["ack"] else "ok  "), 14, col, e["sev"] != "INFO", "mono")
+        title = ("+ " if e.get("group") and not e.get("open") else "- " if e.get("group") else "") + e["title"] + ((" -- " + e["who"]) if e["who"] and e["who"] not in e["title"] else "")
+        ink.tx(r.x() + 176, y + 2, title, 14, fg, s, "mono", w=r.width() - 176)
+        if s:
+            h = ink.para(r.x() + 176, y + 24, "-> " + e["meaning"], 14, t["text"], r.width() - 190, 3, False, "mono")
+            buttons(ink, r.x() + 176, y + 26 + h, e, r.width())
+
+
+# --------------------------------------------------------------------------- Phosphor: a BBS message menu
+class Phosphor(Base):
+    m, gap, head_h, top, row = 22, 0, 28, 52, 26
+
+    def rh(self, e, cw, board):
+        return 26 if not serious(e) else 26 + 20 * self.wrapn(board, e, 14, cw - 80, 3, "mono") + 30
+
+    def decor(self, ink, board, W, H):
+        t = ink.t
+        ink.tx(self.m, 12, "== " + T("MESSAGES") + " ==", 18, t["accent"], True, "mono")
+        ink.tx(W - self.m, 16, T("Up/Down: choose   Enter: open   Space: mark"), 12, t["muted"], False, "mono", align="r", w=W * .5)
+        p = ink.p; p.setPen(ink.e.pen(t["muted"], 1, [3, 3])); p.setBrush(Qt.NoBrush)
+        p.drawRect(QRectF(self.m - 10, 46, W - 2 * self.m + 20, max(H - 56, 20)))
+
+    def head_paint(self, ink, r, e, st):
+        ink.tx(r.x(), r.y() + 6, "== %s ==" % e["title"].upper(), 14, ink.t["accent"], True, "mono")
+
+    def row_paint(self, ink, r, e, st):
+        t = ink.t; s = serious(e); y = r.y()
+        fg, bgc = t["text"], None
+        if st.sel:
+            ink.rect(QRectF(r.x() - 8, y, r.width() + 16, 26), t["accent"]); fg = t["on_accent"]
+        elif e["sev"] == "INFO":
+            fg = t["muted"]
+        tag = "[!]" if e["sev"] == "DANGER" else "[?]" if e["sev"] == "WARNING" else "[i]"
+        ink.tx(r.x(), y + 4, "%02d" % (e["n"] if not e.get("group") else 0), 14, fg, False, "mono", num=True)
+        ink.tx(r.x() + 34, y + 4, tag, 14, fg, True, "mono")
+        title = ("+ " if e.get("group") and not e.get("open") else "- " if e.get("group") else "") + e["title"]
+        ink.tx(r.x() + 76, y + 4, title, 14, fg, s, "mono", w=r.width() - 76 - 90)
+        ink.tx(r.right(), y + 4, e["when"], 14, fg if st.sel else t["muted"], False, "mono", align="r", num=True)
+        if s:
+            h = ink.para(r.x() + 76, y + 30, e["meaning"], 14, t["text"], r.width() - 90, 3, False, "mono")
+            buttons(ink, r.x() + 76, y + 34 + h, e, r.width())
+
+
+SKINS = {"Sleek": Sleek, "Signal": Signal, "Atlas": Atlas, "Scope": Scope, "Fiber": Fiber, "Blueprint": Blueprint,
+         "Studio": Studio, "Swiss": Swiss, "Root": Root, "Phosphor": Phosphor}
