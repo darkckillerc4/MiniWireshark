@@ -240,8 +240,8 @@ def k_signal(c, p, r, it, m, sp, sel):
     tile = QRectF(r.right() - 150, r.y() + 12, 134, 28)
     c.eng.box(p, tile, col)
     on = t["on_accent"] if it["sev"] != "warning" else "#000000"
-    sk().tx(c, p, tile.center().x(), tile.center().y(), word(it["sev"]).upper(),
-            c.f(12, True), on, 126, "c")
+    sk().tx(c, p, tile.center().x(), tile.center().y(), word(it["sev"]),
+            c.f(13, True), on, 126, "c")
 
 
 def k_atlas(c, p, r, it, m, sp, sel):
@@ -425,9 +425,9 @@ def hero(c, p, r, it, sel, hov, row):
     elif st == "Signal / Voltage":
         e.box(p, r.adjusted(0, 4, 0, -4), col)
         on = t["on_accent"] if level != "warning" else "#000000"
-        tx(c, p, r.x() + 20, r.center().y(), word_.upper(), c.f(40, True), on)
+        tx(c, p, r.x() + 20, r.center().y(), word_, c.f(36, True), on)
         tx(c, p, r.right() - 20, r.y() + 30, head, c.mono(14, True), on, r.width() - 380, "r")
-        tx(c, p, r.right() - 20, r.y() + 62, "   ".join("%s %d" % (a.upper(), b) for a, b, _s in chips), c.mono(13), on, r.width() - 380, "r")
+        tx(c, p, r.right() - 20, r.y() + 62, "   ".join("%s %d" % (a, b) for a, b, _s in chips), c.mono(13), on, r.width() - 380, "r")
     elif st == "Atlas":
         e.hline(p, r.x(), r.right(), r.y() + 4, t["text"], 1.5)
         e.hline(p, r.x(), r.right(), r.y() + 8, t["text"], 1)

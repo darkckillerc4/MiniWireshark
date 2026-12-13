@@ -341,7 +341,7 @@ def signal_row(kind):
             xx = r.x() + x0 + lead + (cx if al == "l" else cx + cw - 12)
             if cid in ("state", "status"):
                 bad = (not d["active"]) or (kind == "flow" and d["status"] and not d["active"])
-                code = s.upper()
+                code = s
                 col = t["warn"] if bad else (t["good"] if kind != "flow" or d.get("open") else t["muted"])
                 bw = tw(code, fm) + 14
                 e.box(p, QRectF(xx, r.y() + r.height() / 2 - 11, bw, 22), None, col, 1.5)
@@ -365,7 +365,7 @@ def signal_head(p, w, h, ctx):
     e = E(); t = ctx["t"]; st = ctx["st"]
     e.box(p, QRectF(0, 4, w, h - 8), t["text"])
     f = e.font(st, 12, True, role="mono")
-    head_table(p, w, h, ctx, SIG_FR[ctx["kind"]][1:], 16, h / 2 - 8, f, t["bg"], lead=44, upper=True)
+    head_table(p, w, h, ctx, SIG_FR[ctx["kind"]][1:], 16, h / 2 - 8, f, t["bg"], lead=44, upper=False)
     e.text(p, 16, h / 2 - 8, "#", f, t["bg"], raw=True)
 
 
