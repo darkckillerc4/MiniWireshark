@@ -106,7 +106,7 @@ def blueprint_foot(p, w, h, ctx):
     e = E(); t = ctx["t"]; st = ctx["st"]; ink = t["text"]; f = e.font(st, 12); fb = e.font(st, 13, True)
     bw = min(w - 16, 560); x0 = w - 8 - bw
     e.box(p, QRectF(x0, 8, bw, h - 12), None, ink, 1)
-    cells = [(ctx["title"], bw * .38), (e.T_("Items"), bw * .17), (e.T_("Data moved"), bw * .25), (e.T_("Sheet"), bw * .20)]
+    cells = [(ctx["title"], bw * .38), (e.T_("Items"), bw * .17), (e.T_("Data moved") if ctx["kind"] != "website" else e.T_("Times"), bw * .25), (e.T_("Sheet"), bw * .20)]
     vals = [ctx["note"], "%d" % len(ctx["rows"]), e.fmt_size(sum(total(d) for d in ctx["rows"])) if ctx["kind"] != "website" else "%d" % sum(total(d) for d in ctx["rows"]),
             ctx["folio"].replace("Sheet ", "").replace("Feuille ", "").replace("Hoja ", "")]
     x = x0
@@ -146,8 +146,8 @@ def studio_device(p, r, d, i, vmax, sel, t, dark, st):
     ky = my + mh - mh * share(d, vmax)                         # the fader knob rides the level
     e.box(p, QRectF(x + w / 2 - 10, ky - 6, 20, 12), t["accent"], t["text"], 1, radius=2)
     put(p, x + w / 2, y + h - 66, e.fmt_size(total(d)), e.num_font(st, 15, True), t["text"], "c", w - 12)
-    e.dot(p, x + w / 2 - 28, y + h - 25, 4.5, t["good"] if d["active"] else t["muted"])            # a lamp and a word, not two lettered squares
-    put(p, x + w / 2 - 18, y + h - 33, e.T_("Active") if d["active"] else e.T_("Quiet"), e.font(st, 12), t["text"] if d["active"] else t["muted"], "l", w / 2)
+    e.dot(p, x + w / 2 - 28, y + h - 25, 4.5, t["good"] if L.on(d) else t["muted"])            # a lamp and a word, not two lettered squares
+    put(p, x + w / 2 - 18, y + h - 33, (e.T_("Last seen") if d["active"] and d.get("idle") else e.T_("Active")) if d["active"] else e.T_("Quiet"), e.font(st, 12), t["text"] if L.on(d) else t["muted"], "l", w / 2)
 
 
 def studio_website(p, r, d, i, vmax, sel, t, dark, st):
@@ -158,10 +158,10 @@ def studio_website(p, r, d, i, vmax, sel, t, dark, st):
     for k, s in enumerate(e.wrap(d["name"], f, w - 14, 2)):
         put(p, x + w / 2, y + 8 + k * 15, s, f, t["text"], "c", w - 12)
     my, mh = y + 48, h - 48 - 40
-    n = 14; lit = max(1, round(n * share(d, vmax)))
-    L.vsegs(p, x + w / 2 - 22, my, 16, mh, n, lit, t["text"], t["surf"], 2, 1)
-    r_ = d["down"] / max(total(d), 1) if d["down"] else 0
-    L.vsegs(p, x + w / 2 + 6, my, 16, mh, n, max(0, round(lit * min(1, .35 + .0))) if d["down"] else lit // 2, t["s1"], t["surf"], 2, 1)
+    n = 14; lit = max(1, round(n * share(d, vmax)))                  # one meter, one knob: this site's contacts against the busiest
+    L.vsegs(p, x + w / 2 - 9, my, 18, mh, n, lit, t["text"], t["surf"], 2, 1)
+    ky = my + mh - mh * share(d, vmax)
+    e.box(p, QRectF(x + w / 2 - 17, ky - 5, 34, 10), t["accent"], t["text"], 1, radius=2)
     put(p, x + w / 2, y + h - 32, d["pair"][1] if d.get("pair") else "", e.num_font(st, 13, True), t["text"], "c", w - 8)
     if not d["active"]:
         put(p, x + w / 2, y + h - 17, e.T_("Not encrypted"), e.font(st, 12), t["warn"], "c", w - 8, raw=True)
@@ -278,6 +278,12 @@ def _term_row(p, r, t, sel, f, e):
     return t["bg"] if sel else t["text"], t["bg"] if sel else t["muted"]
 
 
+def root_cols(w, ch):
+    """Character columns of Root's Devices (ps): the speed meter takes what the width allows; the legend uses the same."""
+    n = int(max(20, min(46, w / ch - 76)))
+    return dict(ip=28, bar=46, nbar=n, rx=46 + n + 4, tx=46 + n + 16, pc=46 + n + 27)
+
+
 def root_row(kind):
     def paint(p, r, d, i, vmax, sel, t, dark, st):
         e = E(); f = e.font(st, 13, role="mono"); ch = QFontMetricsF_adv(f)
@@ -286,16 +292,18 @@ def root_row(kind):
         def c(n):                      # n characters from the left
             return x + ch * n
         if kind == "device":           # ps: STAT NAME IP [bar] SIZE
-            put(p, c(0), y, "R" if d["active"] else "S", f, ink)
+            put(p, c(0), y, "R" if L.on(d) else "S", f, ink)
             put(p, c(3), y, d["name"], f, ink, w=ch * 24)
             put(p, c(28), y, d["ip"], f, mute, w=ch * 16)
-            n = 20; lit = max(1, round(share(d, vmax) * n)) if total(d) else 0
+            g = root_cols(w, ch)
+            n = g["nbar"]; lit = max(1, round(share(d, vmax) * n)) if total(d) else 0
             put(p, c(46), y, "[" + "|" * lit + " " * (n - lit) + "]", f, mute if not sel else ink)
-            put(p, c(68), y, e.fmt_size(d["down"]), f, ink, "l", ch * 10)
-            put(p, c(79), y, e.fmt_size(d["up"]), f, ink, "l", ch * 10)
+            put(p, c(g["rx"]), y, e.fmt_size(d["down"]), f, ink, "l", ch * 10)
+            put(p, c(g["tx"]), y, e.fmt_size(d["up"]), f, ink, "l", ch * 10)
+            put(p, c(g["pc"]), y, "%d%%" % round(100 * total(d) / max(1, d.get("_sum", 1))) if d.get("_sum") else "", f, mute, "l", ch * 5)
             ex = news(d)
             if ex:
-                put(p, x + w, y, "!! " + ex, f, ink if sel else t["danger"], "r", w - ch * 92, raw=False)
+                put(p, x + w, y, "!! " + ex, f, ink if sel else t["danger"], "r", w - ch * (g["pc"] + 6), raw=False)
         elif kind == "website":        # netstat: Proto Local Foreign State
             put(p, c(0), y, "tcp" if d["active"] else "tcp!", f, mute)
             put(p, c(6), y, d["name"], f, ink, w=ch * 34)
@@ -327,7 +335,8 @@ def root_head(p, w, h, ctx):
     e = E(); t = ctx["t"]; st = ctx["st"]; f = e.font(st, 13, role="mono"); ch = QFontMetricsF_adv(f); kind = ctx["kind"]
     x = 12
     W = lambda k: e.T_(k).upper()                  # noqa: E731  (S, IP, RX, TX, PROTO, MODE stay command-style)
-    lab = dict(device=((0, "S"), (3, W("Name")), (28, "IP"), (46, W("Speed")), (68, "RX"), (79, "TX")),
+    g = root_cols(w - 24, ch)
+    lab = dict(device=((0, "S"), (3, W("Name")), (28, "IP"), (46, W("Speed")), (g["rx"], "RX"), (g["tx"], "TX"), (g["pc"], "%")),
                website=((0, "PROTO"), (6, W("Website")), (42, W("Times")), (56, W("Used by"))),
                flow=((0, W("Duration")), (9, W("Device")), (34, W("To")), (70, W("State"))),
                remote=((0, "MODE"), (12, W("Size")), (24, W("Website")), (62, "IP")))[kind]
@@ -339,9 +348,11 @@ def root_head(p, w, h, ctx):
 def root_foot(p, w, h, ctx):
     e = E(); t = ctx["t"]; st = ctx["st"]; f = e.font(st, 13, role="mono"); rows = ctx["rows"]; kind = ctx["kind"]
     tot = e.fmt_size(sum(total(d) for d in rows)) if kind != "website" else "%d" % sum(total(d) for d in rows)
-    on = sum(1 for d in rows if d["active"])
+    on = sum(1 for d in rows if L.on(d))
     e.hline(p, 0, w, 1, t["border"], 1)
     s = "top - %d %s, %d %s, %s" % (len(rows), e.T_(ctx["noun"]), on, e.T_("ok"), tot)
+    if rows and rows[0].get("idle"):
+        s = "top - %d %s, %s, %s" % (len(rows), e.T_(ctx["noun"]), tot, ctx.get("stale") or e.T_("Last seen"))
     e.text(p, 12, 8, s, f, t["muted"], raw=True)
     e.text(p, 12, 28, ":", f, t["text"], raw=True)
     cur = QFontMetricsF_adv(f)
@@ -349,6 +360,18 @@ def root_foot(p, w, h, ctx):
 
 
 # ---- Phosphor: BBS directory ---------------------------------------------------------------------------------
+def phos_cols(w, ch):
+    """x offsets (px from the row's left) of the Device columns: the same for the rows and their legend, from the characters that fit."""
+    n = w / ch
+    g = dict(ip=ch * 30, rx=0, tx=0)
+    if n >= 98:                                      # address, [bar], RX, TX
+        g["bar"] = ch * 48; g["nbar"] = 14 if n >= 112 else 10
+        g["rx"] = g["bar"] + (ch + 1) * g["nbar"] + ch * 10; g["tx"] = g["rx"] + ch * 10
+    else:
+        g["rx"] = w - ch * 11; g["tx"] = w
+    return g
+
+
 def phos_row(kind):
     def paint(p, r, d, i, vmax, sel, t, dark, st):
         e = E(); f = e.font(st, 15, role="mono"); ch = QFontMetricsF_adv(f)
@@ -358,16 +381,23 @@ def phos_row(kind):
         ink = t["bg"] if sel else (t["text"] if d["active"] else t["muted"])
         mute = t["bg"] if sel else t["muted"]
         num = L.rank_no(d, i, blank="\u00b7\u00b7")
-        if kind == "device":           # menu entry with dot leader
+        if kind == "device":           # menu entry with dot leader, then address, share bar, in, out
+            g = phos_cols(w, ch)
             put(p, x, y, (">" if sel else " ") + "[%s]" % num, f, ink)
-            a = put(p, x + ch * 6, y, d["name"], f, ink, w=w * .38)
-            put(p, x + w, y, d["ip"], f, ink, "r", w * .2)
-            lx0 = x + ch * 6 + a + ch; lx1 = x + w - w * .2 - ch * 2
+            a = put(p, x + ch * 6, y, d["name"], f, ink, w=g["ip"] - ch * 7 - ch * 6)
+            put(p, x + g["ip"], y, d["ip"], f, ink, "l", ch * 16)
+            lx0 = x + ch * 6 + a + ch; lx1 = x + g["ip"] - ch
             if lx1 > lx0:
                 e.hline(p, lx0, lx1, y + 12, ink, 1, .5, [1, 3])
-            ex = news(d)
-            if ex:
-                put(p, x + w * .66, y, ex, f, ink, w=w * .12, raw=False)
+            if g.get("bar"):
+                n = g["nbar"]; lit = max(1, round(share(d, vmax) * n)) if total(d) else 0
+                for k in range(n):
+                    e.box(p, QRectF(x + g["bar"] + k * (ch + 1), y + 3, ch - 1, 15), mute if sel else (t["text"] if k < lit else e.C(t["muted"], .22)))
+            put(p, x + g["rx"], y, e.fmt_size(d["down"]), f, ink, "r", ch * 9)
+            put(p, x + g["tx"], y, e.fmt_size(d["up"]), f, ink, "r", ch * 9)
+            ex = news(d) or (e.T_("Last seen") if d.get("idle") else "")
+            if ex and not g.get("bar"):
+                put(p, x + w * .5, y, ex, f, ink, w=w * .12, raw=False)
         elif kind == "website":        # dial-up directory
             put(p, x, y, (">" if sel else " ") + num, f, ink)
             put(p, x + ch * 4, y, "ATDT " + d["name"], f, ink, w=w * .55, raw=True)
@@ -387,11 +417,13 @@ def phos_row(kind):
 
 def phos_head(p, w, h, ctx):
     """The column legend of the directory (the page head already names the list and counts it)."""
-    e = E(); t = ctx["t"]; st = ctx["st"]; f = e.font(st, 13, role="mono"); ch = QFontMetricsF_adv(f)
+    e = E(); t = ctx["t"]; st = ctx["st"]; f = e.font(st, 13, role="mono"); ch = QFontMetricsF_adv(e.font(st, 15, role="mono"))    # the rows' 15 px grid
     e.hline(p, 8, w - 8, h - 6, t["text"], 1, .7, [3, 3])
     x = 20; wd = w - 40; y = h / 2 - 8
     U = lambda s: e.T_(s).upper()                       # noqa: E731
-    cols = dict(device=((x, "No."), (x + ch * 6, "Name"), (x + wd, "Address", "r")),
+    g = phos_cols(wd, ch)
+    cols = dict(device=((x, "No."), (x + ch * 6, "Name"), (x + g["ip"], "Address")) + (((x + g["bar"], "Share"),) if g.get("bar") else ())
+                + ((x + g["rx"], "Download", "r"), (x + g["tx"], "Upload", "r")),
                 website=((x, "No."), (x + ch * 4, "Website"), (x + wd, "Times", "r")),
                 flow=((x, "Duration"), (x + ch * 9, "Device"), (x + wd * .56, "Status"), (x + wd, "Address", "r")),
                 remote=((x, "No."), (x + ch * 9, "Address"), (x + wd * .36, "Name"), (x + wd, "Data", "r")))[ctx["kind"]]
@@ -402,7 +434,13 @@ def phos_head(p, w, h, ctx):
 def phos_foot(p, w, h, ctx):
     e = E(); t = ctx["t"]; st = ctx["st"]; f = e.font(st, 13, role="mono")
     e.hline(p, 8, w - 8, 4, t["text"], 1, .7, [3, 3])
-    e.text(p, 20, 12, e.T_("Press Enter for details."), f, t["muted"], raw=True)
+    rows = ctx["rows"]; kind = ctx["kind"]
+    tot = sum(total(d) for d in rows)
+    sig = "\u03a3 %d %s, %s" % (len(rows), e.T_(ctx["noun"]), e.fmt_size(tot) if kind != "website" else "%d" % tot)
+    if rows and rows[0].get("idle") and ctx.get("stale"):
+        sig += ", " + ctx["stale"]
+    e.text(p, 20, 12, sig, f, t["text"], raw=True)
+    e.text(p, w - 20, 12, e.T_("Press Enter for details."), f, t["muted"], "r", raw=True)
 
 
 def register(L1):

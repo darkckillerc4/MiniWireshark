@@ -87,17 +87,22 @@ class ShareBand(QtWidgets.QWidget):
     def paintEvent(self, _ev):
         o = self.owner; eng, k, dark = look()
         rows = [d for d in (o.rows_now or [])]
-        if eng is None or not rows or self.height() < 36:
+        if eng is None or not rows or self.height() < 64:
             return
         m = paint_mod(); t = eng.palette(k, dark)
         tot = [(d["name"], max(0, m.total(d))) for d in rows]
         tot.sort(key=lambda x: -x[1]); whole = sum(v for _n, v in tot)
+        subs = {d["name"]: (eng.T_("Used by") + " " + d["ip"] if o.kind == "website" and d.get("ip") and d["ip"] != "\u2014" else
+                            " \u00b7 ".join(x for x in (eng.T_(d["cls"]) if d.get("cls") else "", d.get("ip", "") if o.kind != "website" else "") if x))
+                for d in rows}
         p = QtGui.QPainter(self)
         p.setRenderHint(QtGui.QPainter.Antialiasing); p.setRenderHint(QtGui.QPainter.TextAntialiasing)
         p.setClipRect(self.rect())
+        if not o.win.is_live():                      # the shares of a stopped session: dimmed, never "now"
+            p.setOpacity(.55)
         try:
             W, Hh = self.width(), self.height()
-            ctx = dict(p=p, e=eng, k=k, t=t, W=W, H=Hh, x0=8, w=W - 16, tot=tot[:6], whole=whole, top=max([v for _n, v in tot] + [1]),
+            ctx = dict(p=p, e=eng, k=k, t=t, W=W, H=Hh, x0=8, w=W - 16, tot=tot[:6], whole=whole, top=max([v for _n, v in tot] + [1]), subs=subs,
                        f=eng.font(k, 13), fb=eng.font(k, 13, True), fm=eng.font(k, 12, role="mono"),
                        val=lambda v: (eng.fmt_size(v) if o.kind != "website" else eng.T_("%d visits") % v),
                        cols=[t["accent"], t["text"], t["muted"], eng.C(t["muted"], .6), eng.C(t["muted"], .4), eng.C(t["muted"], .3)])
@@ -244,40 +249,58 @@ def form_fiber(c, title):
         x += ww
 
 
+def _pitch(c, top, per_min, per_max, foot=8):
+    """How many rows fit under `top` and how tall each is: a short list's band grows its rows to fill the page."""
+    n = len(c["tot"]); room = c["H"] - top - foot
+    fit = max(1, min(n, int(room // per_min)))
+    return fit, max(per_min, min(per_max, room / fit))
+
+
 def form_blueprint(c, title):
-    """A dimension line: arrowheads and witness lines, each share labelled in its own span."""
+    """Dimension lines: one per row, witness lines and arrowheads, its share written in a gap of the line, the row's note under it."""
     e, p, t = c["e"], c["p"], c["t"]; ink = t["text"]
     _head(c, title, 6)
-    y = 54
-    e.vline(p, 8, y - 14, y + 14, ink, 1); e.vline(p, 8 + c["w"], y - 14, y + 14, ink, 1)
-    e.hline(p, 8, 8 + c["w"], y, ink, 1)
-    x = 8
-    for i, (nm, v) in enumerate(c["tot"]):
-        ww = c["w"] * v / c["whole"]
-        e.vline(p, x, y - 8, y + 8, ink, 1)
-        if ww > 70:
-            r = QtCore.QRectF(x + ww / 2 - 26, y - 10, 52, 20)
-            e.box(p, r, t["bg"] if "bg" in t else t["surf"], None)
-            e.text(p, x + ww / 2, y - 8, pct(v, c["whole"]), c["f"], ink, "c", raw=True)
-        x += ww
-    if c["H"] >= 100:
-        e.text(p, 8, y + 18, ", ".join("%s %s" % (e.fit(n, c["f"], 120), pct(v, c["whole"])) for n, v in c["tot"][:4]), c["f"], t["muted"], w=c["w"], raw=True)
+    fit, pitch = _pitch(c, 34, 40, 68)
+    lw = min(230, c["w"] * .26); x0 = 8 + lw + 14; x1 = 8 + c["w"] - 90
+    for i, (nm, v) in enumerate(c["tot"][:fit]):
+        y = 34 + pitch * i + pitch * .42
+        e.text(p, 8, y - 9, "%s  %s" % ("ABCDEF"[i], e.fit(nm, c["fb"], lw - 20)), c["fb"], ink, raw=True)
+        sub = c["subs"].get(nm, "")
+        if sub and pitch >= 46:
+            e.text(p, 8, y + 9, e.fit(sub, c["f"], lw), c["f"], t["muted"], raw=True)
+        xe = x0 + max(40, (x1 - x0) * v / c["top"])
+        e.vline(p, x0, y - 12, y + 12, ink, 1); e.vline(p, xe, y - 12, y + 12, ink, 1)
+        e.hline(p, x0, xe, y, ink, 1)
+        for sx, dx in ((x0, 1), (xe, -1)):                              # arrowheads
+            e.hline(p, sx, sx + dx * 8, y, ink, 1)
+            p.setPen(Qt.NoPen); p.setBrush(QtGui.QColor(ink))
+            p.drawPolygon(QtGui.QPolygonF([QtCore.QPointF(sx, y), QtCore.QPointF(sx + dx * 9, y - 3.5), QtCore.QPointF(sx + dx * 9, y + 3.5)])); p.setBrush(Qt.NoBrush)
+        mid = (x0 + xe) / 2
+        e.box(p, QtCore.QRectF(mid - 28, y - 10, 56, 20), t["bg"] if "bg" in t else t["surf"], None)
+        e.text(p, mid, y - 8, pct(v, c["whole"]), c["f"], ink, "c", raw=True)
+        e.text(p, c["x0"] + c["w"], y - 8, c["val"](v), c["fm"], t["muted"], "r", raw=True)
 
 
 def form_studio(c, title):
-    """A mixing desk: one vertical fader per row, the knob at its share."""
+    """A meter bridge: one LED channel strip per row, lit to its share of the busiest; names and the value in the strip."""
     e, p, t = c["e"], c["p"], c["t"]
     _head(c, title, 6)
-    top = 34; h = c["H"] - top - 14
-    n = len(c["tot"]); slot = min(120, c["w"] / n)
-    for i, (nm, v) in enumerate(c["tot"]):
-        cx = 8 + slot * (i + .5)
-        e.box(p, QtCore.QRectF(cx - 3, top, 6, h), t["border"], radius=3)
-        ky = top + h - max(0, (h - 10) * v / c["top"]) - 5
-        e.box(p, QtCore.QRectF(cx - 3, ky, 6, top + h - ky), c["cols"][0], radius=3)
-        e.box(p, QtCore.QRectF(cx - 13, ky - 5, 26, 10), t["raised"] if "raised" in t else t["surf"], t["text"], 1, radius=2)
-        if h > 40:
-            e.text(p, cx + 18, ky - 8, pct(v, c["whole"]), c["f"], t["text"], raw=True)
+    fit, pitch = _pitch(c, 36, 34, 58)
+    lw = min(260, c["w"] * .28); x0 = 8 + lw + 10; x1 = 8 + c["w"] - 110
+    cell = 9; gap = 2; n = max(8, int((x1 - x0) // (cell + gap)))
+    for i, (nm, v) in enumerate(c["tot"][:fit]):
+        y = 36 + pitch * i
+        e.box(p, QtCore.QRectF(4, y + 2, c["W"] - 8, pitch - 6), t["raised"] if "raised" in t else t["surf"], t["border"], 1, radius=3)
+        e.text(p, 16, y + pitch / 2 - 17, e.fit(nm, c["fb"], lw - 20), c["fb"], t["text"], raw=True)
+        sub = c["subs"].get(nm, "")
+        if sub and pitch >= 44:
+            e.text(p, 16, y + pitch / 2 + 1, e.fit(sub, c["f"], lw - 20), c["f"], t["muted"], raw=True)
+        lit = max(1, int(round(n * v / c["top"]))) if v else 0
+        for k in range(n):
+            col = c["cols"][0] if k < lit else e.C(t["muted"], .22)
+            e.box(p, QtCore.QRectF(x0 + k * (cell + gap), y + pitch / 2 - 11, cell, 20), col, radius=1)
+        e.text(p, c["x0"] + c["w"] - 10, y + pitch / 2 - 17, c["val"](v), c["fb"], t["text"], "r", raw=True)
+        e.text(p, c["x0"] + c["w"] - 10, y + pitch / 2 + 1, pct(v, c["whole"]), c["f"], t["muted"], "r", raw=True)
 
 
 def form_swiss(c, title):
@@ -295,28 +318,42 @@ def form_swiss(c, title):
 
 
 def form_root(c, title):
-    """A shell table: `% name` lines with a text meter, as many as fit."""
+    """A shell table: `% [meter] name` lines, a dim `used by` line under each, as many as fit."""
     e, p, t = c["e"], c["p"], c["t"]
     e.text(p, 8, 4, "# " + title.lower(), c["fm"], t["muted"], raw=True)
-    fit_n = max(1, int((c["H"] - 26) // 18)); fm = c["fm"]
-    for i, (nm, v) in enumerate(c["tot"][:fit_n]):
+    fm = c["fm"]; fit, pitch = _pitch(c, 26, 20, 46)
+    for i, (nm, v) in enumerate(c["tot"][:fit]):
+        y = 26 + pitch * i
         k = int(round(24 * v / c["whole"]))
         s = "%3d%% [%s%s] %s" % (round(100 * v / c["whole"]), "=" * k, "." * (24 - k), e.fit(nm, fm, max(60, c["w"] - 330)))
-        e.text(p, 8, 24 + i * 18, s, fm, t["text"] if i == 0 else t["muted"], raw=True)
-        e.text(p, c["x0"] + c["w"], 24 + i * 18, c["val"](v), fm, t["muted"], "r", raw=True)
+        e.text(p, 8, y, s, fm, t["text"] if i == 0 else t["muted"], raw=True)
+        e.text(p, c["x0"] + c["w"], y, c["val"](v), fm, t["muted"], "r", raw=True)
+        sub = c["subs"].get(nm, "")
+        if sub and pitch >= 38:
+            e.text(p, 8 + QtGui.QFontMetricsF(fm).horizontalAdvance("M") * 5, y + 18, "`- " + e.fit(sub, fm, c["w"] - 150), fm, e.C(t["muted"], .8), raw=True)
 
 
 def form_phosphor(c, title):
-    """A terminal bar: one full-width line of block characters, lettered, with a lettered key."""
+    """A terminal bar chart: each row a two-line block bar drawn in character cells, lettered, with its share and a note."""
     e, p, t = c["e"], c["p"], c["t"]; fm = c["fm"]
     e.text(p, 8, 6, "> " + title.upper(), fm, t["accent"], raw=True)
-    cw = max(1, QtGui.QFontMetricsF(fm).horizontalAdvance("M")); n = max(10, int(c["w"] // cw) - 1)
-    line = ""
-    for i, (nm, v) in enumerate(c["tot"]):
-        line += "ABCDEF"[i] * max(1, int(round(n * v / c["whole"])))
-    e.text(p, 8, 32, "[" + line[:n - 2].ljust(n - 2, "-") + "]", fm, t["text"], raw=True)
-    if c["H"] >= 80:
-        e.text(p, 8, 54, "   ".join("%s=%s %s" % ("ABCDEF"[i], e.fit(nm, fm, 140), pct(v, c["whole"])) for i, (nm, v) in enumerate(c["tot"][:3])), fm, t["muted"], raw=True)
+    cw = max(1, QtGui.QFontMetricsF(fm).horizontalAdvance("M"))
+    fit, pitch = _pitch(c, 32, 30, 60)
+    bx = 8 + cw * 4; bw = max(cw * 10, min(c["w"] * .5, cw * 56)); ncell = int(bw // (cw + 1))
+    for i, (nm, v) in enumerate(c["tot"][:fit]):
+        y = 32 + pitch * i
+        e.text(p, 8, y + 2, "%s>" % "ABCDEF"[i], fm, t["text"], raw=True)
+        lit = max(1, int(round(ncell * v / c["top"]))) if v else 0
+        bh = max(12, min(22, pitch * .45))
+        for k in range(ncell):
+            col = t["text"] if k < lit else e.C(t["muted"], .25)
+            e.box(p, QtCore.QRectF(bx + k * (cw + 1), y, cw - 1, bh), col)
+        tx = bx + ncell * (cw + 1) + cw
+        e.text(p, tx, y + 2, "%s  %s" % (pct(v, c["whole"]).rjust(4), e.fit(nm, fm, c["W"] - tx - 130)), fm, t["text"], raw=True)
+        e.text(p, c["x0"] + c["w"], y + 2, c["val"](v), fm, t["muted"], "r", raw=True)
+        sub = c["subs"].get(nm, "")
+        if sub and pitch >= 46:
+            e.text(p, tx, y + 20, e.fit(sub, fm, c["W"] - tx - 20), fm, t["muted"], raw=True)
 
 
 FORMS = dict(Sleek=form_sleek, Signal=form_signal, Atlas=form_atlas, Scope=form_scope, Fiber=form_fiber, Blueprint=form_blueprint,
@@ -383,6 +420,40 @@ class Band(QtWidgets.QWidget):
         self.update()
 
 
+class SheetFrame(QtWidgets.QWidget):
+    """Blueprint's drawing border over the whole page: a double rule with zone letters and numbers, so the title block
+    sits in the corner of a SHEET and the space between is paper, not a leftover."""
+    def __init__(self, owner):
+        super().__init__(owner)
+        self.setAttribute(Qt.WA_TransparentForMouseEvents)
+        self.setFocusPolicy(Qt.NoFocus)
+        self.hide()
+
+    def paintEvent(self, _ev):
+        eng, k, dark = look()
+        if eng is None or k != "Blueprint":
+            return
+        t = eng.palette(k, dark); W, H = self.width(), self.height()
+        p = QtGui.QPainter(self); p.setRenderHint(QtGui.QPainter.Antialiasing)
+        try:
+            ink = t["text"]; f = eng.font(k, 10, role="mono")
+            eng.box(p, QtCore.QRectF(3, 3, W - 6, H - 6), None, ink, 1.6)
+            eng.box(p, QtCore.QRectF(16, 16, W - 32, H - 32), None, ink, .6)
+            nz = max(3, min(8, W // 180))
+            for i in range(1, nz):                                   # zone ticks between the two rules
+                x = 16 + (W - 32) * i / nz
+                eng.vline(p, x, 3, 16, ink, .8); eng.vline(p, x, H - 16, H - 3, ink, .8)
+            for i in range(nz):
+                x = 16 + (W - 32) * (i + .5) / nz
+                eng.text(p, x, 3, str(i + 1), eng.font(k, 9, role="mono"), t["muted"], "c", raw=True)
+            nr = max(2, min(5, H // 160))
+            for i in range(1, nr):
+                y = 16 + (H - 32) * i / nr
+                eng.hline(p, 3, 16, y, ink, .8); eng.hline(p, W - 16, W - 3, y, ink, .8)
+        finally:
+            p.end()
+
+
 class RowsView(QtTab):
     """A list page: toolbar, rows composed in the style's own form (rows, tiles, strips), Inspector on Enter.
     A view gives toolbar(fl), rows(), headline(rows), empty_text(), menu(m, key) and kind/list_name."""
@@ -429,6 +500,7 @@ class RowsView(QtTab):
         lay.addWidget(self.foot)
         self.totals = qa.note("", max_w=900); self.totals.setContentsMargins(16, 8, 16, 8)
         lay.addWidget(self.totals)
+        self.frame = SheetFrame(self)
         self.empty = self.win.empty_state(self, "nodata", T(self.empty_title), "")
         self.empty.hide()
         lay.addWidget(self.empty, 1)
@@ -475,6 +547,17 @@ class RowsView(QtTab):
         self.rebuild()
 
     # ---- the layout of the style ---------------------------------------------------------------------------
+    def resizeEvent(self, ev):
+        super().resizeEvent(ev)
+        if getattr(self, "frame", None):
+            self.frame.setGeometry(self.rect()); self.frame.raise_()
+
+    def _sheet(self, k):
+        """Blueprint draws its page as a bordered sheet: inset the content, show the frame."""
+        on = k == "Blueprint"
+        self.layout().setContentsMargins(*((22, 20, 22, 20) if on else (0, 0, 0, 0)))
+        self.frame.setVisible(on); self.frame.raise_(); self.frame.setGeometry(self.rect()); self.frame.update()
+
     def fit_grid(self):
         spec = spec_of(self.kind)
         if spec is None:
@@ -513,7 +596,7 @@ class RowsView(QtTab):
         eng = load_style_engine()
         return dict(kind=self.kind, words=dict(self.words() or {}, title=self.list_title()), vmax=self._vmax, rows=self.rows_now,
                     t=t, st=k, title=T(self.list_title()), note=self.note_text(), folio=self.win.view_folio(self.name),
-                    noun=self.noun[1])
+                    noun=self.noun[1], stale=self.win.stale_text(), live=self.win.is_live())
 
     def list_title(self):
         return "Devices"
@@ -528,13 +611,20 @@ class RowsView(QtTab):
         eng, k, dark = look()
         if (k, dark) != self._lk:
             self._lk = (k, dark); self._sig = None
+            self._sheet(k)
         rows = self.rows()
+        live = self.win.is_live()
+        for d in rows:                     # figures from a stopped session are a last reading, never "active now"
+            d["idle"] = (not live) and self.kind in ("device", "flow")
         self.rows_now = rows
+        whole = sum(d.get("up", 0) + d.get("down", 0) for d in rows)
+        for d in rows:
+            d["_sum"] = whole
         self.has_rows = bool(rows)
         self._vmax = max([d.get("v", d["up"] + d["down"]) for d in rows] + [1])
-        sig = (k, dark, self.list.viewport().width(), tuple(self.sig(d) for d in rows))
+        sig = (k, dark, live, self.list.viewport().width(), tuple(self.sig(d) for d in rows))
         title, detail, warn = self.headline(rows)
-        self.win.set_head(self.name, title, detail, "warn" if warn else "ok")
+        self.win.set_head(self.name, title, detail, "unknown" if not live else ("warn" if warn else "ok"))
         self.count.setText(self.count_label(rows))
         if sig == self._sig:
             return
@@ -594,7 +684,7 @@ class RowsView(QtTab):
         per = max(1, int((max(self.list.viewport().width(), 200) - 20) // spec.w)) if spec.mode == "tiles" else 1
         need = -(-len(rows) // per) * self.cell.height() + 28
         room = max(self.height() - 180, 240)
-        short = need < room * .6
+        short = need < room * .8
         self.list.setMaximumHeight(int(need) if short else 16777215)
         self.list.setMinimumHeight(int(need) if short else 0)     # a list's own size hint is ~190 px: never let it cut a short list
         lay = self.layout()
@@ -728,6 +818,9 @@ class DevicesView(RowsView):
 
     def headline(self, rows):
         n_on = sum(d["active"] for d in rows)
+        if not self.win.is_live():       # after Stop nothing is "online now": the figures are the last reading
+            return (T("%d devices") % len(rows) if len(rows) != 1 else T("1 device"),
+                    self.win.stale_text() or T("Not watching"), False)
         return (T("%d devices") % len(rows) if len(rows) != 1 else T("1 device"),
                 T("%d online right now") % n_on + ("" if not self.q.text().strip() else T(", filtered")), False)
 
