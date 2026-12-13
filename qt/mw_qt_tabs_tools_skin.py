@@ -28,7 +28,7 @@ class Ctx:
         self.win = win
         self.eng = eng()
         self.legacy = not win.style_name()
-        self.st = win.style_name() or "Sleek"
+        self.st = win.style_name()
         self.dark = bool(win.shell_k.get("dark", False))
         self.t = self.eng.palette(self.st, self.dark)
         self.beg = bool(win.beginner_mode)
@@ -81,7 +81,8 @@ _CTX = {}
 
 def ctx(win):
     key = (win.style_name(), bool(win.shell_k.get("dark")),
-           bool(win.beginner_mode), id(win.shell_k))
+           bool(win.beginner_mode), id(win.shell_k),
+           id(getattr(win, "classic_k", None)))   # Legacy: Classic's own colours
     c = _CTX.get("c")
     if c is None or _CTX.get("k") != key:
         c = _CTX["c"] = Ctx(win)

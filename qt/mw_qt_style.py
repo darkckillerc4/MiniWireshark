@@ -44,13 +44,26 @@ _BASEKEYS = ("bg", "side", "surf", "raised", "text", "muted", "faint", "accent",
              "kind_device", "kind_lookup", "kind_secure", "kind_other", "kind_alert", "screen", "panel", "panel_edge", "rail", "panel_text")
 
 
+def _classic():
+    """classic_pack (Legacy on Qt), or None where it is not loaded."""
+    try:
+        return APP.load_addon("classic_pack") if APP is not None else None
+    except Exception:  # noqa: BLE001
+        return None
+
+
 def palette(style, dark):
-    """The ONE token source: themes/modern-pack.json v2 (a fresh dict every call)."""
+    """The ONE token source: themes/modern-pack.json v2 (a fresh dict every call).
+    Style "" is Legacy: the Classic colours over a neutral base."""
     k = style if style in _V2["palette"] else "Sleek"
     t = dict(_V2["palette"][k]["dark" if dark else "light"])
     fb = _FALLBACK["dark" if dark else "light"]
     for key in _BASEKEYS:
         t.setdefault(key, fb.get(key) or t.get("surf") or t.get("bg") or "#808080")
+    if not style:
+        c = _classic()
+        if c is not None:
+            c.engine_tokens(t)
     return t
 
 
@@ -68,10 +81,15 @@ METRICS = {
             gutter=dict(Swiss=24, Root=8, Phosphor=8, Blueprint=16).get(s, 16),
             ring=dict(w=2, offset=2, kind=dict(Root="square", Phosphor="dotted", Blueprint="dotted", Swiss="square", Signal="square").get(s, "solid")))
     for s in STYLES}
+METRICS[""] = dict(_M, radius=0, row_h=28, gutter=16, ring=dict(w=2, offset=1, kind="solid"))   # Legacy = Classic: square
 FLOOR = 12  # smallest painted text, px
 
 
 def font_stack(style, role="sans"):
+    if not style:                      # Legacy: the native UI face
+        c = _classic()
+        if c is not None:
+            return c.font_stack("mono" if role == "mono" else "sans")
     fs = _V2.get("fonts", {}).get(style if style in STYLES else "Sleek") or {}
     if role == "body":
         role = fs.get("body", "sans")
@@ -744,10 +762,10 @@ def rate_stat(p, x, y, label, b, st, t, vpx=24, sub=None, num_col=None):
 
 # ---- shared painted primitives (interface 1A)
 def card_metrics(style):
-    return dict(Sleek=dict(pad=24, radius=14, head_h=44), Signal=dict(pad=16, radius=0, head_h=36), Atlas=dict(pad=22, radius=0, head_h=44),
+    return dict(Legacy=dict(pad=14, radius=0, head_h=30), Sleek=dict(pad=24, radius=14, head_h=44), Signal=dict(pad=16, radius=0, head_h=36), Atlas=dict(pad=22, radius=0, head_h=44),
                 Scope=dict(pad=18, radius=3, head_h=34), Fiber=dict(pad=20, radius=10, head_h=40), Blueprint=dict(pad=16, radius=0, head_h=34),
                 Studio=dict(pad=18, radius=6, head_h=38), Swiss=dict(pad=0, radius=0, head_h=40), Root=dict(pad=12, radius=0, head_h=22),
-                Phosphor=dict(pad=12, radius=0, head_h=24)).get(style, dict(pad=20, radius=8, head_h=40))
+                Phosphor=dict(pad=12, radius=0, head_h=24)).get(style or "Legacy", dict(pad=20, radius=8, head_h=40))
 
 
 def _r(rect):
@@ -1907,7 +1925,7 @@ def apply(window, style, palette_name):
 
 def tokens():
     """The live look's palette (the pack), except that a high-contrast or colour-blind palette from the shell wins."""
-    k = STATE["style"] or "Sleek"
+    k = STATE["style"]
     t = palette(k, STATE["dark"])
     sh = STATE.get("shell") or {}
     if STATE.get("adapted"):
@@ -1946,7 +1964,11 @@ def data_from_model(model, label, status=None, folio=None):
 def paint_dashboard(p, w, h, d):
     """Draw this style's Dashboard into w x h. Geometry follows the viewport (layout per style); the canvas is
     page_height(w, vh) tall, so the page scrolls only when its minimum content really exceeds the viewport."""
-    k = STATE["style"] or "Sleek"
+    k = STATE["style"]
+    if not k and _classic() is not None:          # Legacy: Classic's own Dashboard
+        _classic().paint_dashboard(p, w, h, d)
+        return
+    k = k or STYLES[0]      # only when classic_pack is missing
     t = tokens(); dark = STATE["dark"]
     p.fillRect(QRectF(0, 0, w, h), C(t["bg"]))
     p.setRenderHint(QPainter.Antialiasing); p.setRenderHint(QPainter.TextAntialiasing)
@@ -1967,7 +1989,9 @@ def page_height(w, vh=None):
     New call page_height(w, vh): the viewport height, or the style's minimum content height when that is taller."""
     if vh is None:
         return int(800 * min(1.0, w / 1100.0))
-    return int(max(NEED[STATE["style"] or "Sleek"](w), vh))
+    if not STATE["style"] and _classic() is not None:
+        return int(max(_classic().need_dashboard(w), vh))
+    return int(max(NEED[STATE["style"] or STYLES[0]](w), vh))
 
 
 # ---- contrast report (SH's check_qt --contrast prints it)

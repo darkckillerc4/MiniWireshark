@@ -511,7 +511,32 @@ class Phosphor(M):
         ink.tx(r[0] + 14, r[1] + 8, "ROUTER", 12, t["accent"], True, "mono")
 
 
-MAPS = {"Sleek": Sleek, "Signal": Signal, "Atlas": Atlas, "Scope": Scope, "Fiber": Fiber, "Blueprint": Blueprint,
+# ------------------------------------------------------------------ Classic (Legacy): flat, square, no fill, straight lines
+class Classic(M):
+    def edges(self, ink, nodes, r, sel):
+        t = ink.t; p = ink.p
+        for n in nodes:
+            p.setBrush(Qt.NoBrush)
+            p.setPen(ink.e.pen(t["border"], 1, [3, 3] if n["hollow"] else None))
+            p.drawLine(QPointF(*r), QPointF(n["x"], n["y"]))
+
+    def node(self, ink, n, r, sel):
+        t = ink.t; x, y = n["x"], n["y"]
+        c = t["danger"] if n["alert"] else t["muted"] if n["hollow"] else t["text"]
+        ink.rect(QRectF(x - 16, y - 16, 32, 32), t["surf"], c, 1, 0)
+        glyph(ink, x, y, n["kind"], 18, c, None, 1.3)
+        if sel:
+            ink.rect(QRectF(x - 20, y - 20, 40, 40), None, t["select"], 2, 0)
+        lab(ink, n, x, y + 22)
+
+    def router(self, ink, r):
+        t = ink.t
+        ink.rect(QRectF(r[0] - 20, r[1] - 20, 40, 40), t["surf"], t["text"], 2, 0)
+        glyph(ink, r[0], r[1], "router", 24, t["text"], None, 1.6)
+        ink.tx(r[0], r[1] + 26, T("Router"), 13, t["text"], True, align="c")
+
+
+MAPS = {"": Classic, "Sleek": Sleek, "Signal": Signal, "Atlas": Atlas, "Scope": Scope, "Fiber": Fiber, "Blueprint": Blueprint,
         "Studio": Studio, "Swiss": Swiss, "Root": Root, "Phosphor": Phosphor}
 _CACHE = {}
 

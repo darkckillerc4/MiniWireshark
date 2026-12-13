@@ -3287,12 +3287,6 @@ class Window(QtWidgets.QMainWindow):
         self.shell_k = shell_tokens(self.theme, look)
         apply_palette(QtWidgets.QApplication.instance(), self.shell_k)
         self.setStyleSheet(base_qss(self.theme, look))
-        style_mod = load_style_engine()
-        if style_mod is not None:
-            try:
-                style_mod.apply(self, look, pal)
-            except Exception:                        # noqa: BLE001
-                mw.LOG.exception("Qt style engine")
         classic = load_addon("classic_pack")        # the Classic thread's
         if classic is not None:
             try:
@@ -3302,6 +3296,12 @@ class Window(QtWidgets.QMainWindow):
                     classic.apply(self, pal, mw)
             except Exception:                        # noqa: BLE001
                 mw.LOG.exception("Qt Classic pack")
+        style_mod = load_style_engine()
+        if style_mod is not None:
+            try:
+                style_mod.apply(self, look, pal)
+            except Exception:                        # noqa: BLE001
+                mw.LOG.exception("Qt style engine")
         self.crt.sync()
         self._seat_run(look == "Swiss")
         self._terminal_labels()
@@ -4509,7 +4509,7 @@ def run(core, config, identity=None, action=None, argv=None,
     if action == "demo" or os.environ.get("MW_QT_DEMO"):
         QtCore.QTimer.singleShot(0, win.toggle_demo)
     fade = bool(start_geometry) and not reduced_motion() and \
-        not os.environ.get("MW_QT_DEMO")
+        not os.environ.get("MW_QT_DEMO") and bool(win.style_name())   # no fade in Legacy
     if fade:
         win.setWindowOpacity(0.0)
     win.show()

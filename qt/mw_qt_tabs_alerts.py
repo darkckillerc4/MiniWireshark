@@ -77,7 +77,7 @@ class DetailCard(QtWidgets.QFrame):
         return l
 
     def set_margins(self):
-        eng = load_style_engine(); st = eng.STATE.get("style") or "Sleek" if eng else "Sleek"
+        eng = load_style_engine(); st = (eng.STATE.get("style") or "") if eng else ""
         pad = eng.card_metrics(st)["pad"] if eng else 16
         pad = max(pad, 14)
         self.lay.setContentsMargins(pad, pad + 6, pad, pad)
@@ -86,7 +86,7 @@ class DetailCard(QtWidgets.QFrame):
         eng = load_style_engine()
         if eng is None:
             return
-        st = eng.STATE.get("style") or "Sleek"; dark = bool(eng.STATE.get("dark"))
+        st = eng.STATE.get("style") or ""; dark = bool(eng.STATE.get("dark"))
         p = QtGui.QPainter(self)
         try:
             eng.paint_card(p, QtCore.QRectF(1, 1, self.width() - 2, self.height() - 2), st, eng.palette(st, dark), None, None, False, dark)

@@ -442,3 +442,13 @@ class Phosphor(Base):
 
 SKINS = {"Sleek": Sleek, "Signal": Signal, "Atlas": Atlas, "Scope": Scope, "Fiber": Fiber, "Blueprint": Blueprint,
          "Studio": Studio, "Swiss": Swiss, "Root": Root, "Phosphor": Phosphor}
+
+
+def _classic_skin():             # Legacy on Qt: Classic's flat, square rows
+    import mw_qt_app as qa
+    cp = qa.load_addon("classic_pack")
+    if cp is not None:
+        SKINS[""] = cp.alerts_skin(sys.modules[__name__])
+
+
+_classic_skin()

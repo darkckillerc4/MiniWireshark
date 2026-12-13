@@ -378,5 +378,37 @@ class Phosphor(Base):
             ink.tx(r.x() + 76, y + 26, "> " + e["todo"], 14, fg, False, "mono", w=r.width() - 90)
 
 
-SKINS = {"Sleek": Sleek, "Signal": Signal, "Atlas": Atlas, "Scope": Scope, "Fiber": Fiber, "Blueprint": Blueprint,
+# ---------------------------------------------------------------- Classic (Legacy): flat, square table rows
+def mix_hex(a, b, f):
+    """a with a fraction f of b (a solid tint: ink.rect's alpha is for the line only)."""
+    x, y = a.lstrip("#"), b.lstrip("#")
+    return "#%02x%02x%02x" % tuple(round(int(x[i:i + 2], 16) * (1 - f) + int(y[i:i + 2], 16) * f) for i in (0, 2, 4))
+
+
+class Classic(Base):
+    m, gap, head_h, top, bottom = 0, 0, 28, 0, 8
+
+    def rh(self, e, cw, board):
+        n = max(1, self.nlines(board, e, 13, cw - 460, 3))
+        return 16 + 18 * n + (22 if tail(e) else 0) + (0 if n > 1 or tail(e) else 2)
+
+    def head_paint(self, ink, r, e, st):
+        t = ink.t
+        ink.tx(12, r.y() + 6, e["title"], 13, t["text"], True)
+        ink.hl(0, 4000, r.bottom() - 1.5, t["border"], 1)
+
+    def row_paint(self, ink, r, e, st):
+        t = ink.t; W = st.W; y = r.y()
+        if st.sel:
+            ink.rect(QRectF(0, y, W, r.height()), mix_hex(t["bg"], t["select"], .22), t["select"], 1, 0)
+        ink.hl(0, W, r.bottom() - .5, t["border"], 1, .6)
+        ink.sev(12, y + 17, e["sev"], False, 16)
+        ink.tx(36, y + 8, word(e["sev"]), 13, col(ink, e), True, w=132)
+        ink.tx(180, y + 8, e["title"], 13, t["text"], True, w=252)
+        h = ink.para(440, y + 8, e["detail"], 13, t["muted"] if e["sev"] in ("ok", "unknown") else t["text"], W - 460, 3)
+        if tail(e):
+            ink.tx(180, y + 12 + max(h, 18), T("What to do") + ": " + e["todo"], 13, t["text"], False, w=W - 200)
+
+
+SKINS = {"": Classic, "Sleek": Sleek, "Signal": Signal, "Atlas": Atlas, "Scope": Scope, "Fiber": Fiber, "Blueprint": Blueprint,
          "Studio": Studio, "Swiss": Swiss, "Root": Root, "Phosphor": Phosphor}

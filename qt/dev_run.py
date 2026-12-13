@@ -59,9 +59,14 @@ def go():
         win.btn_advanced.click()
     win.resize(W, H); pump(300)
     QtGui.QCursor.setPos(win.mapToGlobal(QtCore.QPoint(W - 5, 5)))  # not over a list
-    for style, theme in looks:
-        cfg.set("appearance.modern_style", style); cfg.set("appearance.theme", theme)
-        mw.set_modern("Modern", style); win.apply_style(); pump(300); win.resize(W, H); pump(300)
+    for style, theme, *ux_ in looks:
+        leg = style.startswith("Legacy")        # Legacy:Light[:Old|Modern] = Classic on Qt
+        if leg:
+            style = ""
+            cfg.set("appearance.ux", ux_[0] if ux_ else "Old")
+        cfg.set("appearance.mode", "Legacy" if leg else "Modern")
+        cfg.set("appearance.modern_style", style or "Sleek"); cfg.set("appearance.theme", theme)
+        mw.set_modern("Legacy" if leg else "Modern", style or "Sleek"); win.apply_style(); pump(300); win.resize(W, H); pump(300)
         for tab in tabs:
             if win.beginner_mode and tab not in win.visible_names():
                 continue                    # goto() would leave Beginner
@@ -81,7 +86,7 @@ def go():
             if tab == "timeline":
                 win.tabs["timeline"].rebuild()
             pump(900)
-            f = f"{outdir}/{style.split(' ')[0]}-{theme}-{tab}-{W}.png"
+            f = f"{outdir}/{style.split(' ')[0] or 'Legacy' + (ux_[0] if ux_ else '')}-{theme}-{tab}-{W}.png"
             win.grab().save(f); print("saved", f, flush=True)
     _app.quit()
 QtCore.QTimer.singleShot(int(os.environ.get("WAIT", "9000")), go)

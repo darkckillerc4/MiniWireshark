@@ -23,7 +23,7 @@ def eng():
 
 def look(win=None):
     e = eng()
-    st = (e.STATE.get("style") if e else "") or "Sleek"
+    st = (e.STATE.get("style") if e else "")
     dark = bool(e.STATE.get("dark")) if e else False
     return e, st, dark, (e.palette(st, dark) if e else {})
 

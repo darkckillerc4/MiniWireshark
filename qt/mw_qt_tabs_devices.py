@@ -17,65 +17,6 @@ from mw_qt_app import QtTab, register_tab, T, load_style_engine
 KEY, ROW, RANK, VMAX = Qt.UserRole + 1, Qt.UserRole + 2, Qt.UserRole + 3, Qt.UserRole + 4
 
 
-class Head(QtWidgets.QWidget):
-    def __init__(self):
-        super().__init__()
-        self.title, self.detail, self.warn = "", "", False
-        self.setFixedHeight(84)
-
-    def paintEvent(self, _ev):
-        eng = load_style_engine()
-        if eng is None:
-            return
-        p = QtGui.QPainter(self)
-        try:
-            eng.paint_list_head(p, self.width(), self.height(), self.title, self.detail, self.warn)
-        finally:
-            p.end()
-
-
-class Cols(QtWidgets.QWidget):
-    def __init__(self):
-        super().__init__()
-        self.words = None  # the view's own column words over the Devices ones
-        self.setFixedHeight(22)
-
-    def paintEvent(self, _ev):
-        eng = load_style_engine()
-        if eng is None:
-            return
-        p = QtGui.QPainter(self)
-        try:
-            eng.paint_list_cols(p, self.width(), self.height(), self.words)
-        finally:
-            p.end()
-
-
-class RowDelegate(QtWidgets.QStyledItemDelegate):
-    """Rows painted by the style engine: paint = its painter's name, heights = its row-height table."""
-    def __init__(self, parent, paint="paint_device_row", heights="ROW_H"):
-        super().__init__(parent)
-        self.fn, self.heights = paint, heights
-
-    def sizeHint(self, _opt, _idx):
-        eng = load_style_engine()
-        k = (eng.STATE["style"] if eng else "") or "Sleek"
-        return QtCore.QSize(200, getattr(eng, self.heights).get(k, 40) if eng else 40)
-
-    def paint(self, p, opt, idx):
-        eng = load_style_engine()
-        if eng is None:
-            return super().paint(p, opt, idx)
-        sel = bool(opt.state & QtWidgets.QStyle.State_Selected)
-        if self.fn == "paint_device_row":
-            eng.paint_device_row(p, QtCore.QRectF(opt.rect), idx.data(ROW), idx.data(RANK), idx.data(VMAX), sel)
-        else:
-            getattr(eng, self.fn)(p, QtCore.QRectF(opt.rect), idx.data(ROW), idx.data(RANK), sel)
-        if opt.state & QtWidgets.QStyle.State_HasFocus:
-            p.save(); p.setPen(QtGui.QPen(opt.palette.highlight().color(), 1, Qt.DotLine))
-            p.drawRect(opt.rect.adjusted(1, 1, -2, -2)); p.restore()
-
-
 CLASSIC = "Opens in the classic window for now."
 KINDS = ("device", "website", "flow", "remote")
 
@@ -86,12 +27,15 @@ def paint_mod():
     if m is not None and not getattr(m, "_registered", False):
         m._registered = True
         m.register()
+        cp = qa.load_addon("classic_pack")      # Legacy on Qt: Classic's table forms
+        if cp is not None:
+            cp.register_lists(m)
     return m
 
 
 def look():
     eng = load_style_engine()
-    k = (eng.STATE["style"] if eng else "") or "Sleek"
+    k = (eng.STATE["style"] if eng else "")
     return eng, k, bool(eng.STATE.get("dark")) if eng else False
 
 
