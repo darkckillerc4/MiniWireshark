@@ -21,6 +21,10 @@ def var(get):
 
 
 class NetView(base.RowsView):
+    def count_label(self, rows):
+        """'3 websites' in the user's language: the headline's own whole phrase (a bare plural noun has no translation)."""
+        return self.headline(rows)[0]
+
     def dev_combo(self, fl, label="Device:"):
         self.dev = self.combo(fl, label, ["All devices"], "Show one device")
         self._choices = ["All devices"]

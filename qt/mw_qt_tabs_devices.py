@@ -436,20 +436,20 @@ class SheetFrame(QtWidgets.QWidget):
         t = eng.palette(k, dark); W, H = self.width(), self.height()
         p = QtGui.QPainter(self); p.setRenderHint(QtGui.QPainter.Antialiasing)
         try:
-            ink = t["text"]; f = eng.font(k, 10, role="mono")
+            ink = t["text"]
             eng.box(p, QtCore.QRectF(3, 3, W - 6, H - 6), None, ink, 1.6)
-            eng.box(p, QtCore.QRectF(16, 16, W - 32, H - 32), None, ink, .6)
+            eng.box(p, QtCore.QRectF(19, 19, W - 38, H - 38), None, ink, .6)
             nz = max(3, min(8, W // 180))
             for i in range(1, nz):                                   # zone ticks between the two rules
-                x = 16 + (W - 32) * i / nz
-                eng.vline(p, x, 3, 16, ink, .8); eng.vline(p, x, H - 16, H - 3, ink, .8)
+                x = 19 + (W - 38) * i / nz
+                eng.vline(p, x, 3, 19, ink, .8); eng.vline(p, x, H - 19, H - 3, ink, .8)
             for i in range(nz):
-                x = 16 + (W - 32) * (i + .5) / nz
-                eng.text(p, x, 3, str(i + 1), eng.font(k, 9, role="mono"), t["muted"], "c", raw=True)
+                x = 19 + (W - 38) * (i + .5) / nz
+                eng.text(p, x, 3, str(i + 1), eng.font(k, 12, role="mono"), t["muted"], "c", raw=True)
             nr = max(2, min(5, H // 160))
             for i in range(1, nr):
-                y = 16 + (H - 32) * i / nr
-                eng.hline(p, 3, 16, y, ink, .8); eng.hline(p, W - 16, W - 3, y, ink, .8)
+                y = 19 + (H - 38) * i / nr
+                eng.hline(p, 3, 19, y, ink, .8); eng.hline(p, W - 19, W - 3, y, ink, .8)
         finally:
             p.end()
 
@@ -555,7 +555,7 @@ class RowsView(QtTab):
     def _sheet(self, k):
         """Blueprint draws its page as a bordered sheet: inset the content, show the frame."""
         on = k == "Blueprint"
-        self.layout().setContentsMargins(*((22, 20, 22, 20) if on else (0, 0, 0, 0)))
+        self.layout().setContentsMargins(*((26, 24, 26, 24) if on else (0, 0, 0, 0)))
         self.frame.setVisible(on); self.frame.raise_(); self.frame.setGeometry(self.rect()); self.frame.update()
 
     def fit_grid(self):

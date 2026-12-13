@@ -139,10 +139,10 @@ def studio_device(p, r, d, i, vmax, sel, t, dark, st):
     mw_ = 22
     ld = max(0, round(n * share(dict(d, v=d["down"]), vmax))) if d["down"] else 0           # the left meter is what came in, the right one what went out
     lu = max(0, round(n * share(dict(d, v=d["up"]), vmax))) if d["up"] else 0
-    L.vsegs(p, x + w / 2 - 34, my, mw_, mh, n, ld, t["text"], t["surf"], 3, 1)
-    L.vsegs(p, x + w / 2 + 12, my, mw_, mh, n, lu, t["text"], t["surf"], 3, 1)
-    put(p, x + w / 2 - 23, my - 15, e.T_("In"), e.font(st, 11), t["muted"], "c", raw=True)
-    put(p, x + w / 2 + 23, my - 15, e.T_("Out"), e.font(st, 11), t["muted"], "c", raw=True)
+    L.vsegs(p, x + w / 2 - 44, my, mw_, mh, n, ld, t["text"], t["surf"], 3, 1)
+    L.vsegs(p, x + w / 2 + 22, my, mw_, mh, n, lu, t["text"], t["surf"], 3, 1)
+    put(p, x + w / 2 - 33, my - 15, e.T_("In"), e.font(st, 12), t["muted"], "c", raw=True)
+    put(p, x + w / 2 + 33, my - 15, e.T_("Out"), e.font(st, 12), t["muted"], "c", raw=True)
     ky = my + mh - mh * share(d, vmax)                         # the fader knob rides the level
     e.box(p, QRectF(x + w / 2 - 10, ky - 6, 20, 12), t["accent"], t["text"], 1, radius=2)
     put(p, x + w / 2, y + h - 66, e.fmt_size(total(d)), e.num_font(st, 15, True), t["text"], "c", w - 12)

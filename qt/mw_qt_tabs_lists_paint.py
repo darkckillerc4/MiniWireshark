@@ -268,8 +268,10 @@ def scale_head(lane):
         e = E(); t = ctx["t"]; st = ctx["st"]; f = e.font(st, 12)
         bx, bw, rx = lane(w)
         e.text(p, bx, h - 20, "0", f, t["muted"], raw=True)
-        e.text(p, bx + bw, h - 20, e.fmt_size(max(ctx["vmax"], 1)), f, t["muted"], "r", raw=True)
-        e.text(p, bx + bw / 2, h - 20, e.T_("Data used (full bar = busiest)"), f, t["muted"], "c", raw=True)
+        mx = e.fmt_size(max(ctx["vmax"], 1))
+        e.text(p, bx + bw, h - 20, mx, f, t["muted"], "r", raw=True)
+        room = bw - 2 * (tw(mx, f) + 14)                  # between the 0 and the largest figure, in any language
+        e.text(p, bx + bw / 2, h - 20, e.fit(e.T_("Data used (full bar = busiest)"), f, max(40, room)), f, t["muted"], "c", raw=True)
         e.text(p, rx, h - 20, e.T_("Total"), f, t["muted"], "r", raw=True)
     return paint
 
@@ -419,6 +421,12 @@ def atlas_device(p, r, d, i, vmax, sel, t, dark, st):
     e.hline(p, mx0, px, cyy, t["accent"], 2)                    # a leader from the scale's zero to the diamond
     p.setPen(Qt.NoPen); p.setBrush(e.C(t["accent"])); p.save(); p.translate(px, cyy); p.rotate(45)
     p.drawRect(QRectF(-4.5, -4.5, 9, 9)); p.restore(); p.setBrush(Qt.NoBrush)
+    fig = e.fmt_size(total(d))                                  # the figure beside its mark: the ruler gives the scale, this gives the value
+    fw = tw(fig, e.num_font(st, 12))
+    if px + 14 + fw < r.right() - 4:
+        put(p, px + 14, cyy - 8, fig, e.num_font(st, 12), t["muted"], "l")
+    else:
+        put(p, px - 12, cyy - 24, fig, e.num_font(st, 12), t["muted"], "r")
     e.hline(p, r.x() + 28, r.right() - 10, r.bottom() - .5, t["text"], 1, .12)
 
 
