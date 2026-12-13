@@ -29,6 +29,45 @@ class DashCanvas(QtWidgets.QWidget):
         p.end()
 
 
+class _Fade(QtWidgets.QWidget):
+    """A soft fade over the bottom of the scrolled page while more lies below,
+    so a card running under the action buttons reads as 'continues', not as a
+    row cut in half."""
+    H = 36
+
+    def __init__(self, scroll):
+        super().__init__(scroll.viewport())
+        self.scroll = scroll
+        self.setAttribute(Qt.WA_TransparentForMouseEvents)
+        self.setFocusPolicy(Qt.NoFocus)
+        scroll.verticalScrollBar().valueChanged.connect(self.place)
+        scroll.verticalScrollBar().rangeChanged.connect(self.place)
+        scroll.viewport().installEventFilter(self)
+
+    def eventFilter(self, _o, ev):
+        if ev.type() == QtCore.QEvent.Resize:
+            self.place()
+        return False
+
+    def place(self, *_a):
+        vp = self.scroll.viewport(); sb = self.scroll.verticalScrollBar()
+        more = sb.maximum() - sb.value() > 4
+        self.setGeometry(0, vp.height() - self.H, vp.width(), self.H)
+        self.setVisible(more); self.raise_()
+
+    def paintEvent(self, _ev):
+        base = self.palette().color(QtGui.QPalette.Window)
+        eng = load_style_engine()
+        try:
+            base = QtGui.QColor(eng.tokens()["bg"])
+        except Exception:                            # noqa: BLE001
+            pass
+        g = QtGui.QLinearGradient(0, 0, 0, self.height())
+        c0 = QtGui.QColor(base); c0.setAlpha(0); c1 = QtGui.QColor(base); c1.setAlpha(235)
+        g.setColorAt(0, c0); g.setColorAt(1, c1)
+        p = QtGui.QPainter(self); p.fillRect(self.rect(), g); p.end()
+
+
 @register_tab
 class DashboardView(QtTab):
     name = "dash"
@@ -56,6 +95,7 @@ class DashboardView(QtTab):
         self.scroll.setWidget(self.page)
         self.scroll.viewport().installEventFilter(self)
         self.scroll.setFocusPolicy(Qt.NoFocus)
+        self.fade = _Fade(self.scroll)
         lay.addWidget(self.scroll, 1)
         lay.addWidget(strip)                     # real buttons under the picture, always in view
         self._mode = None

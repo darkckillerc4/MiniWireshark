@@ -317,7 +317,14 @@ class HealthView(QtTab):
             detail = (T("%d of %d fine") % (fine, n)) + (", " + T("%d not checked yet") % cnt["unknown"] if cnt["unknown"] else "")
             if bad:
                 names = [T(labels[r[0]]) for r in rows if r[1] in ("danger", "warning")][:2]
-                detail = st.headline + ". " + detail + ". " + ", ".join(names)
+                head_ = T("1 health check needs attention") if bad == 1 else T("%d health checks need attention") % bad
+                detail = head_ + ". " + detail + ". " + ", ".join(names)
+                level = st.level if st.level in ("warn", "danger") else "warn"
+                if st.n_alert:
+                    detail += ". " + (T("1 more thing is on the Alerts page") if st.n_alert == 1 else T("%d more things are on the Alerts page") % st.n_alert)
+            elif st.n_alert:                         # the open items are alerts, not health checks
+                detail = T("No health check needs attention") + ". " + detail + ". " + (
+                    T("1 alert is on the Alerts page") if st.n_alert == 1 else T("%d alerts are on the Alerts page") % st.n_alert)
                 level = st.level if st.level in ("warn", "danger") else "warn"
             elif cnt["unknown"]:
                 detail = T("Nothing wrong so far") + ". " + detail; level = "notice"
