@@ -69,7 +69,11 @@ def total(d):
 def share(d, vmax):
     """A bar's length: the data on a log scale, so a printer's 700 B and a TV's 300 kB are both readable (the header says so)."""
     v = total(d)
-    return math.log1p(v) / math.log1p(vmax) if v > 0 and vmax > 0 else 0
+    if v <= 0 or vmax <= 0:
+        return 0
+    if vmax <= 400:
+        return v / vmax
+    return max(.04, math.log(max(v, 100) / 100.0) / math.log(vmax / 100.0))        # from 100 B up to the busiest
 
 
 def news(d):
