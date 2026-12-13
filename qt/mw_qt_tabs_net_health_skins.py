@@ -379,7 +379,7 @@ class Swiss(Base):
 
     def decor(self, ink, board, W, H):
         t = ink.t; c = self._counts(board); n = c.get("danger", 0) + c.get("warning", 0)
-        ink.tx(self.m, 8, "%02d" % n, 112, t["text"], True, num=True)
+        ink.tx(self.m, 8, "%d" % n, 112, t["text"], True, num=True)
         ink.rect(QRectF(self.m, 130, 96, 8), t["danger"] if n else t["good"])
         ink.para(self.m, 150, T("need a look") if n != 1 else T("needs a look"), 16, t["text"], self.left - 40, 2, True)
         y = 196

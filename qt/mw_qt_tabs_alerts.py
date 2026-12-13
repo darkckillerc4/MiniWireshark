@@ -227,7 +227,7 @@ class AlertsView(QtTab):
         self.q.textChanged.connect(lambda _s: self._soon.start())
         fl.addWidget(self.q)
         self.inv = QtWidgets.QPushButton(T("Investigate…")); self.inv.setEnabled(False); self.inv.setToolTip(T(CLASSIC))
-        fl.addWidget(self.inv)
+        self.inv.hide()                              # not wired yet: it lives in the More menu, not as a dead button in the bar
         self.review = QtWidgets.QPushButton(T("Review")); self.review.setToolTip(T("The newest serious alert first"))
         self.review.clicked.connect(self._review); fl.addWidget(self.review)
         self.ackb = QtWidgets.QPushButton(T("Acknowledge")); self.ackb.clicked.connect(self._acknowledge); fl.addWidget(self.ackb)
@@ -257,6 +257,7 @@ class AlertsView(QtTab):
         m = QtWidgets.QMenu(self)
         m.addAction(T("Details"), self._open)
         m.addAction(T("Acknowledge"), self._acknowledge)
+        a_ = m.addAction(T("Investigate…")); a_.setEnabled(False); a_.setToolTip(T(CLASSIC))
         m.addAction(T("Go to related"), self._related)
         m.addAction(T("Copy report"), lambda: self._copy(None))
         for lab in ("Mark expected", "Mute this type", "Mute for this device", "Snooze"):
@@ -294,7 +295,7 @@ class AlertsView(QtTab):
         if who and (who.lower() in low or "(" in title):
             who = ""                      # never the same name twice
         meaning, _steps, _tgt = txt().MEANING.get(a.kind, txt().GENERIC)
-        meaning = T(meaning) if a.kind in txt().MEANING else (a.interpretation or T(meaning))
+        meaning = T(meaning) if a.kind in txt().MEANING else T(a.interpretation or meaning)
         ts = a.last_seen or a.when or 0
         when = str(v[1])
         return dict(kind="row", key=a.id, akind=a.kind, sev=a.severity if a.severity in ("DANGER", "WARNING") else "INFO",
@@ -388,7 +389,7 @@ class AlertsView(QtTab):
         st = self.win.overall_status()
         beg = bool(self.win.beginner_mode)
         self.bar.set_beginner(beg)
-        self.ackb.setText(T("Got it") if beg else T("Acknowledge"))
+        self.ackb.setText(T("Mark as seen") if beg else T("Acknowledge"))
         self.ackb.setToolTip(T("Mark the chosen alerts as seen"))
         self.count.setText(T("%d listed") % len(rows))
         self.review.setEnabled(bool(serious))
@@ -495,7 +496,7 @@ class AlertsView(QtTab):
         if a is None:
             return
         info = txt().MEANING.get(a.kind, txt().GENERIC)
-        body = "\n".join([a.reason, "", T("What it means") + ": " + (T(info[0]) if a.kind in txt().MEANING else a.interpretation),
+        body = "\n".join([a.reason, "", T("What it means") + ": " + (T(info[0]) if a.kind in txt().MEANING else T(a.interpretation)),
                           T("What was seen") + ": " + (a.observed or ""), T("How sure: %s") % T(a.confidence or "")])
         QtWidgets.QApplication.clipboard().setText(body)
         self.win.statusBar().showMessage(T("Report copied"), 3000) if hasattr(self.win, "statusBar") else None
@@ -543,7 +544,7 @@ class AlertsView(QtTab):
 
     def controls(self):
         return [("alerts.ack", self.ack), ("alerts.severity", self.sev), ("alerts.search", self.q),
-                ("alerts.investigate", self.inv), ("alerts.review", self.review), ("alerts.acknowledge", self.ackb),
+                ("alerts.review", self.review), ("alerts.acknowledge", self.ackb),
                 ("alerts.details", self.details), ("alerts.more", self.more), ("alerts.list", self.list)]
 
     def first_focus(self):

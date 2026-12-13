@@ -6,7 +6,7 @@ Every string is an English key: callers translate with T() at use. `MEANING[kind
 
 MEANING = {
     "new_device": ("A device joined your network that this program had not seen before. Usually it is a phone, TV or guest you let in.",
-                   ["Check the device name and maker below.", "If you know it, press Got it.", "If you do not, change your Wi-Fi password."], "device"),
+                   ["Check the device name and maker below.", "If you know it, press Mark as seen.", "If you do not, change your Wi-Fi password."], "device"),
     "unknown_device": ("A device has been talking for a while but the program cannot tell what it is.",
                        ["Open the device and look at its maker and name.", "If it is yours, give it a name so it is easy to recognise."], "device"),
     "arp_spoof": ("Two different devices claimed the same address on your network within a minute. Someone may be pretending to be another device.",
@@ -36,7 +36,7 @@ MEANING = {
     "scan_pattern": ("One device tried many doors on other devices in a short time. That is how a scanner works.",
                      ["Open the device and check it is one you know.", "If it is not, disconnect it."], "device"),
     "new_country": ("A device reached a server in a country it had not contacted before.",
-                    ["Open the website to see who runs it.", "If you do not recognise it, press Got it only after checking the device."], "website"),
+                    ["Open the website to see who runs it.", "If you do not recognise it, press Mark as seen only after checking the device."], "website"),
     "reputation": ("A device contacted an address that appears on a public list of bad servers.",
                    ["Open the website for details.", "Turn the device off if you do not trust it, and scan it."], "website"),
     "dns_failures": ("Many website lookups are failing, so pages may load slowly or not at all.",
@@ -49,7 +49,7 @@ MEANING = {
                         ["Unplug extra network cables between switches.", "Restart the switch or router."], "device"),
 }
 GENERIC = ("Something looked different from this network's normal behaviour. That does not mean you have been hacked.",
-           ["Open the details to see what was seen.", "If it is expected, press Got it."], "device")
+           ["Open the details to see what was seen.", "If it is expected, press Mark as seen."], "device")
 
 DISCLAIMER = "An alert means something looked different. It does not mean you have been hacked."
 

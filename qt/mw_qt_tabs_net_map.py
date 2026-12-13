@@ -310,6 +310,9 @@ class Atlas(M):
 
 
 # ------------------------------------------------------------------ Scope: radar with sweep and range rings
+LIVE = [True]          # False after Stop: no sweep, nothing moves
+
+
 class Scope(M):
     def bg(self, ink, W, H, r):
         t = ink.t; p = ink.p; R = .45 * min(W, H)
@@ -318,6 +321,8 @@ class Scope(M):
             p.setBrush(Qt.NoBrush); p.setPen(ink.e.pen(t["border"], 1.3)); p.drawEllipse(QPointF(*r), R * k, R * k)
             ink.tx(r[0] + R * k + 4, r[1] + 3, ("%d " % (i + 1)) + T("hop"), 12, t["muted"], False, "mono")
         ink.hl(r[0] - R, r[0] + R, r[1], t["border"], 1); ink.vl(r[0], r[1] - R, r[1] + R, t["border"], 1)
+        if not LIVE[0]:
+            return                                                  # idle: rings only, no live sweep
         a = -50 * 16; p.setPen(Qt.NoPen)
         for k in range(12):                                         # the sweep wedge, fading behind the beam
             c = ink.e.C(t["accent"], .20 * (1 - k / 12.0)); p.setBrush(c); p.drawPie(QRectF(r[0] - R, r[1] - R, 2 * R, 2 * R), a + k * 16 * 2, 2 * 16)
@@ -412,15 +417,15 @@ class Blueprint(M):
         ink.rect(QRectF(r[0] - 16, r[1] - 16, 32, 32), t["bg"], t["accent"], 2.5); ink.tx(r[0], r[1] - 8, "R", 14, t["accent"], True, "mono", align="c")
 
     def fg(self, ink, W, H, r):
-        t = ink.t; x0 = W - 196; y0 = 26
-        ink.rect(QRectF(x0, y0, 170, H - 92), None, t["text"], 1.2)
-        ink.tx(x0 + 162, y0 + 6, T("Data"), 12, t["muted"], True, align="r")
+        t = ink.t; x0 = W - 276; y0 = 26
+        ink.rect(QRectF(x0, y0, 250, H - 92), None, t["text"], 1.2)
+        ink.tx(x0 + 242, y0 + 6, T("Data"), 12, t["muted"], True, align="r")
         ink.tx(x0 + 8, y0 + 6, T("Devices").upper(), 12, t["text"], True)
         for k, n in enumerate(self.nodes[:int((H - 130) // 20)]):
             c = t["danger"] if n["alert"] else t["muted"] if n["hollow"] else t["text"]
-            ink.tx(x0 + 8, y0 + 30 + k * 20, "%d" % n["i"], 12, c, True, "mono", num=True); ink.tx(x0 + 30, y0 + 30 + k * 20, n["label"], 12, c, False, w=84); ink.tx(x0 + 162, y0 + 30 + k * 20, ink.e.fmt_size(n["w"]) if n["w"] else "-", 12, c, False, "mono", align="r", w=64, num=True)
-        ink.rect(QRectF(W - 196, H - 62, 170, 36), None, t["text"], 1.2)
-        ink.tx(W - 188, H - 58, T("Map of your network"), 12, t["text"], True, w=156); ink.tx(W - 188, H - 42, T("Scale: not to scale"), 12, t["muted"], False, w=156)
+            ink.tx(x0 + 8, y0 + 30 + k * 20, "%d" % n["i"], 12, c, True, "mono", num=True); ink.tx(x0 + 30, y0 + 30 + k * 20, n["label"], 12, c, False, w=150); ink.tx(x0 + 242, y0 + 30 + k * 20, ink.e.fmt_size(n["w"]) if n["w"] else "-", 12, c, False, "mono", align="r", w=64, num=True)
+        ink.rect(QRectF(W - 276, H - 62, 250, 36), None, t["text"], 1.2)
+        ink.tx(W - 268, H - 58, T("Map of your network"), 12, t["text"], True, w=236); ink.tx(W - 268, H - 42, T("Scale: not to scale"), 12, t["muted"], False, w=236)
 
 
 # ------------------------------------------------------------------ Studio: a patch bay

@@ -1731,6 +1731,9 @@ class HelpView(QtTab):
         w = self.text.viewport().width()
         if w > 100 and abs(doc.textWidth() - w) > 1:
             doc.setTextWidth(w)
+        if self.win.style_name() == "Sleek":            # the article card fills the page: no blank canvas under it
+            self.text.setMaximumHeight(16777215)
+            return
         self.text.setMaximumHeight(max(300, int(doc.size().height()) + 36))
 
     def showEvent(self, ev):

@@ -550,10 +550,9 @@ def r_signal(c, p, r, it, sel, hov, row):
     if sel:
         c.eng.box(p, r, t["select"])
     c.eng.hline(p, r.x(), r.right(), r.bottom() - .5, t["text"], 1, .4)
-    sk().tx(c, p, r.x() + 14, r.center().y(), "%02d" % (row + 1), c.nf(22, True), t["text"])
     cy = r.center().y()
-    sk().tx(c, p, r.x() + 70, cy, it["name"], c.f(15, True), t["text"], r.width() * .26)
-    sk().tx(c, p, r.x() + 70 + r.width() * .27, cy, it["gives"], c.f(13), t["text"], r.width() * .3)
+    sk().tx(c, p, r.x() + 14, cy, it["name"], c.f(15, True), t["text"], r.width() * .26)
+    sk().tx(c, p, r.x() + 14 + r.width() * .27, cy, it["gives"], c.f(13), t["text"], r.width() * .3)
     col = src_status_col(c, it)
     tile = QRectF(r.right() - 190, cy - 13, 120, 26)
     c.eng.box(p, tile, col)
@@ -641,9 +640,8 @@ def r_studio(c, p, r, it, sel, hov, row):
 def r_swiss(c, p, r, it, sel, hov, row):
     t = c.t
     c.eng.hline(p, r.x() + 8, r.right() - 8, r.y() + 1, t["text"], 2 if row == 0 else 1, None if row == 0 else .4)
-    sk().tx(c, p, r.x() + 16, r.y() + 32, "%02d" % (row + 1), c.nf(34, True), t["accent"])
-    sk().tx(c, p, r.x() + 110, r.y() + 22, it["name"], c.f(19, True), t["text"], r.width() - 330)
-    sk().tx(c, p, r.x() + 110, r.y() + 52, "%s  /  %s" % (it["gives"], it["evidence"]), c.f(14), t["muted"], r.width() - 330)
+    sk().tx(c, p, r.x() + 16, r.y() + 22, it["name"], c.f(19, True), t["text"], r.width() - 330)
+    sk().tx(c, p, r.x() + 16, r.y() + 52, "%s  /  %s" % (it["gives"], it["evidence"]), c.f(14), t["muted"], r.width() - 330)
     sk().tx(c, p, r.right() - 20, r.y() + 22, it["status"], c.f(14, True), t["text"], 190, "r")
     sk().tx(c, p, r.right() - 20, r.y() + 52, it["updated"], c.nf(13), t["muted"], 190, "r")
 

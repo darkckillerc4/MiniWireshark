@@ -50,12 +50,23 @@ def meta(e):
 def buttons(ink, x, y, e, avail=10 ** 6):
     """The two in-row actions of a serious alert: the main one and "I know this"."""
     w = ink.btn(x, y, e["act_label"], e["key"], "primary", True)
-    if x + w + 10 + 120 < x + avail:
-        ink.btn(x + w + 10, y, T("Ignore: I know this"), e["key"], "ack", False)
+    for lab in (T("Ignore: I know this"), T("I know this")):    # the long wording when it fits, else the short
+        pad = 4 if ink.style in ("Root", "Phosphor") else 24
+        need = ink.tw(("[ %s ]" if pad == 4 else "%s") % lab, 14 if pad == 4 else 13, pad != 4, "mono" if pad == 4 else None) + pad
+        if w + 10 + need <= avail - 8:
+            ink.btn(x + w + 10, y, lab, e["key"], "ack", False)
+            break
 
 
 class Base(B().Skin):
     meaning_px = 13
+
+    def titn(self, e, px, w, n=2, bold=True, role=None):
+        """Lines a serious alert's title needs (wrapped, never elided)."""
+        if not serious(e):
+            return 1
+        eng, style, _d, _t = B().look()
+        return max(1, len(eng.wrap(e["title"], eng.font(style, px, bold, role=role), w, n)))
 
     def wrapn(self, board, e, px, w, n=2, role=None):
         if not e.get("meaning") or not serious(e):
@@ -128,7 +139,7 @@ class Signal(Base):
             ink.tx(blk.x() + 8, blk.y() + 4, wordof(e).upper(), 13, on(c, t), True, "mono", w=88)
         else:
             ink.rect(blk, None, t["text"], 1)
-            ink.tx(blk.x() + 8, blk.y() + 4, (T("Got it") if e["ack"] else wordof(e)).upper() if not e.get("group") else T("Joined").upper(), 13, t["text"], False, "mono", w=88)
+            ink.tx(blk.x() + 8, blk.y() + 4, (T("Seen") if e["ack"] else wordof(e)).upper() if not e.get("group") else T("Joined").upper(), 13, t["text"], False, "mono", w=88)
         if e.get("group"):
             ink.chev(136, y + 18, e.get("open"), t["text"])
         ink.tx(130 + (14 if e.get("group") else 0), y + 8, e["title"], 14, t["text"], s, w=W * .70 - 150)
@@ -265,7 +276,10 @@ class Blueprint(Base):
     m, gap, head_h, top = 12, 0, 28, 30
 
     def rh(self, e, cw, board):
-        return 36 if not serious(e) else 36 + 18 * self.wrapn(board, e, 13, cw * .5, 2) + 34
+        if not serious(e):
+            return 36
+        w = cw - 2 * self.m
+        return 18 + 18 * self.titn(e, 14, w * .78 - 210 - 34, 3) + 18 * self.wrapn(board, e, 13, w * .78 - 210 - 20, 2) + 40
 
     def cx(self, W):
         w = W - 2 * self.m
@@ -300,11 +314,13 @@ class Blueprint(Base):
             ink.rect(QRectF(c[2] - 2, r.y(), 3, r.height()), t["danger"] if e["sev"] == "DANGER" else t["warn_dot"])
         if e.get("group"):
             ink.chev(c[3] + 14, r.y() + 18, e.get("open"), t["text"])
-        ink.tx(c[3] + (26 if e.get("group") else 8), r.y() + 9, e["title"], 14, t["text"], s, w=c[4] - c[3] - 34)
         ink.tx(c[4] + 8, r.y() + 9, e["ago"] + (" · " + e["who"] if e["who"] else ""), 12, t["text"], False, w=c[5] - c[4] - 14)
         if s:
-            h = ink.para(c[3] + 8, r.y() + 34, e["meaning"], 13, t["text"], c[4] - c[3] - 20, 2)
-            buttons(ink, c[3] + 8, r.y() + 38 + h, e, c[5] - c[3])
+            h0 = ink.para(c[3] + 8, r.y() + 9, e["title"], 14, t["text"], c[4] - c[3] - 34, 3, True)
+            h = ink.para(c[3] + 8, r.y() + 13 + h0, e["meaning"], 13, t["text"], c[4] - c[3] - 20, 2)
+            buttons(ink, c[3] + 8, r.y() + 17 + h0 + h, e, c[5] - c[3])
+        else:
+            ink.tx(c[3] + (26 if e.get("group") else 8), r.y() + 9, e["title"], 14, t["text"], False, w=c[4] - c[3] - 34)
 
 
 # --------------------------------------------------------------------------- Studio: a clip launcher
@@ -366,7 +382,11 @@ class Swiss(Base):
     m, gap, head_h, left, top = 24, 0, 40, 210, 0
 
     def rh(self, e, cw, board):
-        return 64 if not serious(e) else 70 + 20 * self.wrapn(board, e, 14, cw - 8, 2) + 34
+        if not serious(e):
+            eng, style, _d, _t = B().look()
+            n = len(eng.wrap(e["title"], eng.font(style, 17, True), cw - 24, 2))
+            return 64 + 22 * (n - 1)
+        return 54 + 22 * (self.titn(e, 17, cw - 8, 4) - 1) + 20 * self.wrapn(board, e, 14, cw - 8, 4) + 40 + (32 if cw < 420 else 0)
 
     def decor(self, ink, board, W, H):
         t = ink.t; c = board.ctx
@@ -394,12 +414,16 @@ class Swiss(Base):
         x = r.x()
         if e.get("group"):
             ink.chev(x + 5, r.y() + 36, e.get("open"), t["text"]); x += 16
-        ink.tx(x, r.y() + 28, e["title"], 17, t["text"], True, w=r.width() - x + r.x())
-        if not s and meta(e):
-            ink.tx(x, r.y() + 28 + 22, meta(e), 13, t["muted"], w=r.width())
         if s:
-            h = ink.para(x, r.y() + 54, e["meaning"], 14, t["text"], r.width() - 8, 2)
-            buttons(ink, x, r.y() + 58 + h, e, r.width())
+            h0 = ink.para(x, r.y() + 28, e["title"], 17, t["text"], r.width() - x + r.x(), 4, True, lh=22)
+            h = ink.para(x, r.y() + 32 + h0, e["meaning"], 14, t["text"], r.width() - 8, 4)
+            buttons(ink, x, r.y() + 36 + h0 + h, e, 0 if r.width() < 420 else r.width())
+            if r.width() < 420:                      # a narrow column: the second action goes under the first
+                ink.btn(x, r.y() + 36 + h0 + h + 32, T("I know this"), e["key"], "ack", False)
+        else:
+            h0 = ink.para(x, r.y() + 28, e["title"], 17, t["text"], r.width() - x + r.x(), 2, True, lh=22)
+            if meta(e):
+                ink.tx(x, r.y() + 6 + h0 + 22, meta(e), 13, t["muted"], w=r.width())
 
 
 # --------------------------------------------------------------------------- Root: journalctl
@@ -407,7 +431,9 @@ class Root(Base):
     m, gap, head_h, row = 8, 0, 26, 22
 
     def rh(self, e, cw, board):
-        return 22 if not serious(e) else 22 + 20 * self.wrapn(board, e, 14, cw - 80, 3, "mono") + 28
+        if not serious(e):
+            return 22
+        return 8 + 20 * self.titn(e, 14, cw - 176, 3, True, "mono") + 20 * self.wrapn(board, e, 14, cw - 190 - 28, 3, "mono") + 36
 
     def head_paint(self, ink, r, e, st):
         ink.tx(r.x(), r.y() + 5, "-- %s --" % e["title"], 14, ink.t["accent"], True, "mono")
@@ -423,10 +449,12 @@ class Root(Base):
         ink.tx(r.x(), y + 2, e["when"], 14, fg if st.sel else t["muted"], False, "mono", num=True, w=80)
         ink.tx(r.x() + 86, y + 2, ("[!]" if e["sev"] != "INFO" else " - ") + " " + (lvl if not e["ack"] else "ok  "), 14, col, e["sev"] != "INFO", "mono")
         title = ("+ " if e.get("group") and not e.get("open") else "- " if e.get("group") else "") + e["title"] + ((" -- " + e["who"]) if e["who"] and e["who"] not in e["title"] else "")
-        ink.tx(r.x() + 176, y + 2, title, 14, fg, s, "mono", w=r.width() - 176)
         if s:
-            h = ink.para(r.x() + 176, y + 24, "-> " + e["meaning"], 14, t["text"], r.width() - 190, 3, False, "mono")
-            buttons(ink, r.x() + 176, y + 26 + h, e, r.width())
+            h0 = ink.para(r.x() + 176, y + 2, title, 14, fg, r.width() - 176, 3, True, "mono")
+            h = ink.para(r.x() + 176, y + 6 + h0, "-> " + e["meaning"], 14, t["text"], r.width() - 190 - 28, 3, False, "mono")
+            buttons(ink, r.x() + 176, y + 10 + h0 + h, e, r.width() - 176)
+        else:
+            ink.tx(r.x() + 176, y + 2, title, 14, fg, False, "mono", w=r.width() - 176)
 
 
 # --------------------------------------------------------------------------- Phosphor: a BBS message menu
@@ -434,7 +462,9 @@ class Phosphor(Base):
     m, gap, head_h, top, row = 22, 0, 28, 52, 26
 
     def rh(self, e, cw, board):
-        return 26 if not serious(e) else 26 + 20 * self.wrapn(board, e, 14, cw - 80, 3, "mono") + 30
+        if not serious(e):
+            return 26
+        return 8 + 20 * self.titn(e, 14, cw - 166, 3, True, "mono") + 20 * self.wrapn(board, e, 14, cw - 90, 3, "mono") + 38
 
     def decor(self, ink, board, W, H):
         t = ink.t
@@ -459,11 +489,13 @@ class Phosphor(Base):
         ink.tx(r.x(), y + 4, "%02d" % (e["n"] if not e.get("group") else 0), 14, fg, False, "mono", num=True)
         ink.tx(r.x() + 34, y + 4, tag, 14, fg, True, "mono")
         title = ("+ " if e.get("group") and not e.get("open") else "- " if e.get("group") else "") + e["title"]
-        ink.tx(r.x() + 76, y + 4, title, 14, fg, s, "mono", w=r.width() - 76 - 90)
         ink.tx(r.right(), y + 4, e["when"], 14, fg if st.sel else t["muted"], False, "mono", align="r", num=True)
         if s:
-            h = ink.para(r.x() + 76, y + 30, e["meaning"], 14, t["text"], r.width() - 90, 3, False, "mono")
-            buttons(ink, r.x() + 76, y + 34 + h, e, r.width())
+            h0 = ink.para(r.x() + 76, y + 4, title, 14, fg, r.width() - 76 - 90, 3, True, "mono")
+            h = ink.para(r.x() + 76, y + 8 + h0, e["meaning"], 14, t["text"], r.width() - 90, 3, False, "mono")
+            buttons(ink, r.x() + 76, y + 12 + h0 + h, e, r.width() - 76)
+        else:
+            ink.tx(r.x() + 76, y + 4, title, 14, fg, False, "mono", w=r.width() - 76 - 90)
 
 
 SKINS = {"Sleek": Sleek, "Signal": Signal, "Atlas": Atlas, "Scope": Scope, "Fiber": Fiber, "Blueprint": Blueprint,
