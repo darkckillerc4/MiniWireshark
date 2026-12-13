@@ -161,7 +161,7 @@ class Scope(Base):
     m, gap, head_h, minw = 14, 12, 26, 260
 
     def rh(self, e, cw, board):
-        return 176
+        return (176 + (22 if loud(e) else 0)) if e["sev"] != "unknown" else 92          # a dial with nothing measured is a lie: a plain row instead
 
     def head_paint(self, ink, r, e, st):
         t = ink.t
@@ -171,6 +171,11 @@ class Scope(Base):
     def row_paint(self, ink, r, e, st):
         t = ink.t; c = col(ink, e)
         ink.rect(r, t["raised"], t["select"] if st.sel else t["border"], 2, 3); ink.rect(r.adjusted(4, 4, -4, -4), None, t["border"], 1)
+        if e["sev"] == "unknown":
+            ink.tx(r.x() + 14, r.y() + 14, e["title"], 14, t["text"], True, w=r.width() - 28)
+            ink.tx(r.x() + 14, r.y() + 38, word("unknown"), 12, t["muted"], False, "mono", w=r.width() - 28)
+            ink.para(r.x() + 14, r.y() + 58, e["detail"], 12, t["muted"], r.width() - 28, 2)
+            return
         cx, cy, R = r.center().x(), r.y() + 78, 52
         p = ink.p
         rect = QRectF(cx - R, cy - R, 2 * R, 2 * R)
@@ -187,8 +192,7 @@ class Scope(Base):
         ink.tx(cx, cy - 26, SHORT[e["sev"]], 22, c if e["sev"] != "unknown" else t["muted"], True, "mono", align="c")
         ink.tx(cx, cy + 2, word(e["sev"]).upper(), 12, t["text"], False, "mono", align="c", w=r.width() - 24)
         ink.tx(cx, r.y() + 112, e["title"], 14, t["text"], True, w=r.width() - 24, align="c")
-        ink.para(r.x() + 12, r.y() + 134, tail(e) or e["detail"], 12, t["muted"], r.width() - 24, 2, False, "mono", 15) if False else \
-            ink.tx(cx, r.y() + 134, tail(e) or e["detail"], 12, t["muted"], False, "mono", w=r.width() - 24, align="c")
+        ink.para(r.x() + 12, r.y() + 134, tail(e) or e["detail"], 12, t["muted"] if not loud(e) else t["text"], r.width() - 24, 3, False, "mono", 15)
 
 
 # ---------------------------------------------------------------- Fiber: a rack of LED strips
@@ -207,15 +211,19 @@ class Fiber(Base):
         ink.rect(r, t["surf"], t["select"] if st.sel else t["border"], 2 if st.sel else 1, 8)
         ink.rect(QRectF(r.x(), r.y() + 6, 4, r.height() - 12), c, None, 1, 2)           # the strand edge
         ink.tx(r.x() + 18, r.y() + 10, e["title"], 14, t["text"], True, w=r.width() * .3)
-        n = 16; lit = int(round(n * FRAC[e["sev"]])); x0 = r.x() + 18; y = r.y() + 38
+        n = 16 if loud(e) else 0; lit = int(round(n * FRAC[e["sev"]])); x0 = r.x() + 18; y = r.y() + 38     # LEDs only where a problem has a size
         for i in range(n):
             if i < lit:
                 ink.dot(x0 + i * 15 + 5, y, 4.5, c); ink.dot(x0 + i * 15 + 5, y, 8, c, None, 0.12)
             else:
                 ink.rect(QRectF(x0 + i * 15 + 1, y - 4, 8, 8), None, t["edge"], 1, 4, .5)
-        tx = x0 + n * 15 + 20
-        ink.sev(tx, r.y() + 20, e["sev"], False, 16); ink.tx(tx + 22, r.y() + 13, word(e["sev"]), 13, t["text"], True)
-        ink.tx(tx, r.y() + 34, e["detail"], 13, t["muted"] if not loud(e) else t["text"], False, w=r.right() - tx - 12)
+        tx = x0 + n * 15 + (20 if n else 0)
+        if n:
+            ink.sev(tx, r.y() + 20, e["sev"], False, 16); ink.tx(tx + 22, r.y() + 13, word(e["sev"]), 13, t["text"], True)
+            ink.tx(tx, r.y() + 34, e["detail"], 13, t["muted"] if not loud(e) else t["text"], False, w=r.right() - tx - 12)
+        else:
+            ink.sev(tx, r.y() + 44, e["sev"], False, 16); ink.tx(tx + 22, r.y() + 36, word(e["sev"]), 13, t["text"], True)
+            ink.tx(tx + 140, r.y() + 36, e["detail"], 13, t["muted"], False, w=r.right() - tx - 152)
         if tail(e):
             ink.tx(r.x() + 18, r.y() + 58, T("What to do") + ": " + e["todo"], 13, t["text"], True, w=r.width() - 30)
 
