@@ -453,11 +453,18 @@ class WordElidedLabel(QtWidgets.QLabel):
     def __init__(self, text=""):
         super().__init__(text)
         self.setMinimumWidth(0)
+        self.alt = ""        # the same sentence, shorter but whole (the count without its parts), tried before cutting words
+
+    def setText(self, text):
+        self.alt = ""
+        super().setText(text)
 
     def elided(self):
         text = self.text(); fm = self.fontMetrics(); w = self.width()
         if fm.horizontalAdvance(text) <= w:
             return text
+        if self.alt and fm.horizontalAdvance(self.alt) <= w:
+            return self.alt
         words = text.split(" ")
         while len(words) > 1:
             words.pop()
@@ -2873,6 +2880,7 @@ class Window(QtWidgets.QMainWindow):
         if hasattr(self, "banner_wrap") and self.banner_wrap.isVisible():
             self._place_banner()
         QtCore.QTimer.singleShot(0, self._size_inspector)
+        QtCore.QTimer.singleShot(0, self._fit_footer)
         want = mw.MODERN_NAV.get(self.style_name(), ("side", ""))[0]
         if want != "side" and getattr(self, "_placed_w", 0) != self.width():
             self._placed_w = self.width()
@@ -3226,6 +3234,20 @@ class Window(QtWidgets.QMainWindow):
         if ft and not look and ft in said:
             self.folio.setText("")
         self.folio.setVisible(bool(self.folio.text()))
+        self._fit_footer()
+
+    def _fit_footer(self):
+        """The footer's count stays whole: the sheet / clock segment (Blueprint 'Sheet VII/XIV . REV', Root '[mw] ...') gives
+        way first when the bar is narrow."""
+        st = getattr(self, "status_text", None)
+        if st is None or not self.folio.text():
+            return
+        need = st.fontMetrics().horizontalAdvance(st.alt or st.text()) + 8
+        fw = self.folio.sizeHint().width() + 8
+        room_with = st.width() if self.folio.isVisible() else st.width() - fw
+        want = need <= room_with
+        if want != self.folio.isVisible():
+            self.folio.setVisible(want)
 
     # ---- one status for the whole window (SH-01) --------------------------
     def central_widget(self):
@@ -3509,12 +3531,15 @@ class Window(QtWidgets.QMainWindow):
         if n > getattr(self, "_alerts_seen", 0):
             self.say(line)
             self._said_head = line
+            self.status_text.alt = st.headline
         elif said and line != said and \
                 self.status_text.text() == said:
             # the status bar never keeps a verdict that is no longer true
             self.status_text.setText(line if n else "")
             self._said_head = line if n else ""
+            self.status_text.alt = st.headline if n else ""
         self._alerts_seen = n
+        self._fit_footer()
         if b != self.nav.badges:
             self.nav.badges = b
             self.nav.sync()
@@ -5166,7 +5191,7 @@ def forms_qss(k, look):
     QFrame#firstRun {{ background:transparent; border:0;
         border-left:1px solid {accent}; border-right:1px solid {accent};
         border-radius:0; }}
-    QLabel#bannerText {{ font-family:{mono}; font-size:12px; }}
+    QLabel#bannerText {{ font-family:{mono}; font-size:13px; }}
     QToolTip {{ background:{bg}; color:{accent}; border:1px solid {accent};
         font-family:{mono}; }}""",
         "Fiber": f"""
@@ -5216,7 +5241,7 @@ def forms_qss(k, look):
         font-size:12px; }}
     QFrame#firstRun {{ background:{mix(bg, accent, .06)};
         border:1px dashed {accent}; border-radius:0; }}
-    QLabel#bannerText {{ font-family:{mono}; font-size:12px;
+    QLabel#bannerText {{ font-family:{mono}; font-size:13px;
         color:{accent}; }}
     QToolTip {{ background:{bg}; color:{accent}; border:1px solid {accent};
         font-family:{mono}; }}""",
@@ -5323,7 +5348,7 @@ def forms_qss(k, look):
     QGroupBox::title {{ subcontrol-origin:margin; left:8px; padding:0 4px;
         color:{accent}; }}
     QFrame#firstRun {{ background:transparent; border:0; border-radius:0; }}
-    QLabel#bannerText {{ font-family:{mono}; font-size:12px;
+    QLabel#bannerText {{ font-family:{mono}; font-size:13px;
         color:{accent}; }}
     QToolTip {{ background:{bg}; color:{accent}; border:1px solid {accent};
         border-radius:0; font-family:{mono}; }}""",

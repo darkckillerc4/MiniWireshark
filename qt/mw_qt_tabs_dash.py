@@ -51,7 +51,7 @@ class _Fade(QtWidgets.QWidget):
 
     def place(self, *_a):
         vp = self.scroll.viewport(); sb = self.scroll.verticalScrollBar()
-        more = sb.maximum() - sb.value() > 4
+        more = sb.maximum() - sb.value() > 4 and not (sb.value() == 0 and getattr(self.scroll.parent(), "clean", False))
         self.setGeometry(0, vp.height() - self.H, vp.width(), self.H)
         self.setVisible(more); self.raise_()
 
@@ -125,13 +125,22 @@ class DashboardView(QtTab):
 
     def eventFilter(self, obj, ev):
         if ev.type() == QtCore.QEvent.Resize:
-            eng = load_style_engine()
-            w = self.scroll.viewport().width(); vh = self.scroll.viewport().height()
-            need = max(200, (eng.page_height(w, vh) if eng else 400))
-            # the page fills the viewport exactly when it fits (no scroll, no fade over the last row); only content
-            # taller than the viewport gets air under its last card and the scroll fade
-            self.canvas.setFixedHeight(need if need <= vh else need + 20)
+            self._fit()
         return False
+
+    def _fit(self):
+        eng = load_style_engine()
+        if eng is None:
+            return
+        w = self.scroll.viewport().width(); vh = self.scroll.viewport().height()
+        need = max(200, eng.page_height(w, vh, self.canvas.data))
+        # the page fills the viewport exactly when it fits (no scroll, no fade over the last row); taller content gets air under
+        # its last card, and the first screen ends on a whole card (the style engine pushes the card the fold would cut below it)
+        h = need if need <= vh else need + 20
+        self.clean = need <= vh or (eng.fold_shift(self.canvas.data, w, vh)[2] if self.canvas.data else False)
+        self.fade.place()
+        if self.canvas.height() != h:
+            self.canvas.setFixedHeight(h)
 
     def refresh(self):
         eng = load_style_engine()
@@ -140,6 +149,7 @@ class DashboardView(QtTab):
         st = self.win.overall_status()
         self.canvas.data = eng.data_from_model(self.model, self.win.device_label, status=st, folio=self.win.view_folio("dash"),
                                               live=self.win.is_live(), age=self.win.last_reading_age(), stale=self.win.stale_text())
+        self._fit()
         self._buttons()
         top = ", ".join("%s %s" % (d["name"], eng.fmt_size(d["up"] + d["down"])) for d in self.canvas.data.get("devices", [])[:3])
         self.canvas.setAccessibleDescription(st.headline + ". " + st.detail + (" " + top if top else ""))
@@ -150,7 +160,7 @@ class DashboardView(QtTab):
         self.canvas.update()
 
     def on_style(self):
-        self.eventFilter(None, QtCore.QEvent(QtCore.QEvent.Resize))
+        self._fit()
         self.canvas.update()
 
     def controls(self):

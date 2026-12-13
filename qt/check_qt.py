@@ -444,6 +444,11 @@ def idle_checks(win, tag):
             data["status"].get("headline") != st.headline:
         fail(f"{tag}: idle Dashboard paints {data['status'].get('headline')!r}")
     idle_truth_checks(win, tag)
+    if "Legacy" not in tag:
+        try:
+            contrast_checks(win, tag + "/idle dash")
+        except Exception as e:                       # noqa: BLE001
+            fail(f"{tag}: idle contrast checks raised {e!r}")
     win.ctl.start_demo()
     pump(3500)          # the demo's alerts need a few seconds
 
@@ -553,6 +558,85 @@ def idle_truth_checks(win, tag):
 
 
 FOCUS_STATS = {"asked": 0, "tested": 0}
+
+
+def contrast_checks(win, tag):
+    """Painted small text on the Dashboard: every string the style engine draws must be 4.5:1 against what is under it
+    (the commonest colour in its rectangle of the rendered page) and at least 12 px. Large bold text (24 px and up) needs 3:1."""
+    eng = qa.load_style_engine()
+    view = win.tabs.get("dash")
+    if eng is None or view is None or view.canvas.data is None:
+        return
+    calls = []
+    orig = eng.text
+
+    def hook(p, x, y, s, f, col, align="l", w=None, raw=False):
+        tw = orig(p, x, y, s, f, col, align, w, raw)
+        if s and s.strip():
+            fm = QtGui.QFontMetricsF(f)
+            x0 = x - tw if align == "r" else x - tw / 2 if align == "c" else x
+            q = QtGui.QColor(col) if isinstance(col, str) else (col.color() if isinstance(col, QtGui.QPen) else QtGui.QColor(col))
+            lr = QtCore.QRectF(x0, y, tw, fm.height())
+            if p.hasClipping() and not p.clipBoundingRect().intersects(lr):
+                return tw      # drawn outside the clip (the page's second pass): not on screen
+            r = p.worldTransform().mapRect(lr)
+            q.setAlphaF(q.alphaF() * p.opacity())      # a dimmed group (the idle instruments) counts as dimmed
+            calls.append((s, f.pixelSize(), f.bold(), q, r))
+        return tw
+    eng.text = hook
+    try:
+        img = view.canvas.grab().toImage().convertToFormat(QtGui.QImage.Format_RGB32)
+    finally:
+        eng.text = orig
+    seen = set()
+    bad = 0
+    for s, px_, bold, q, r in calls:
+        if px_ < 12:
+            fail(f"{tag}: painted text under 12 px ({px_}): {s[:30]!r}")
+        x0, y0 = max(0, int(r.x())), max(0, int(r.y()))
+        x1, y1 = min(img.width(), int(r.right()) + 1), min(img.height(), int(r.bottom()) + 1)
+        if x1 - x0 < 3 or y1 - y0 < 3 or (s, q.name()) in seen or set(s) <= set("█░▒▓ "):
+            continue
+        seen.add((s, q.name()))
+        cnt = {}
+        ring = [(xx, yy) for xx in range(x0, x1) for yy in (y0, y0 + 1, y1 - 1, y1 - 2)] + [(xx, yy) for yy in range(y0, y1) for xx in (x0, x1 - 1)]
+        for xx, yy in ring:      # the border of the text's rectangle: what lies under the text, not the glyphs
+            v = img.pixel(min(xx, img.width() - 1), min(yy, img.height() - 1)) & 0xFFFFFF
+            cnt[v] = cnt.get(v, 0) + 1
+        if not cnt:
+            continue
+        bgv = max(cnt, key=cnt.get)
+        bg = QtGui.QColor((bgv >> 16) & 255, (bgv >> 8) & 255, bgv & 255)
+        a = q.alphaF()
+        fg = QtGui.QColor(*(int(q.red() * a + bg.red() * (1 - a)), int(q.green() * a + bg.green() * (1 - a)), int(q.blue() * a + bg.blue() * (1 - a))))
+        need = 3.0 if (px_ >= 24 and bold) else 4.5
+        ratio = eng.contrast(fg.name(), bg.name())
+        if ratio < need - 0.01:
+            bad += 1
+            if bad <= 6:
+                fail(f"{tag}: painted text {s[:34]!r} ({px_} px) is {ratio:.2f}:1 on {bg.name()}, needs {need}")
+
+
+def footer_checks(win, tag):
+    """The footer's count stays whole: with the longest sentence the status bar says ('N things to check: 2 alerts + 1 health
+    check') the headline is never cut, whatever the width (the sheet/clock segment or the parts give way)."""
+    st = win.overall_status()
+    parts = getattr(st, "parts", "") or T_("2 alerts + 1 health check")
+    head = st.headline or T_("3 things to check")
+    line = head + ": " + parts
+    old, alt = win.status_text.text(), win.status_text.alt
+    win.status_text.setText(line)
+    win.status_text.alt = head
+    win._fit_footer()
+    pump(80)
+    win._fit_footer()
+    pump(80)
+    shown = win.status_text.elided()
+    if not (shown == line or shown == head or (shown.startswith(head) and shown.rstrip("\u2026").strip(" :,;+-").startswith(head))):
+        fail(f"{tag}: the footer cuts its count: {shown!r} for {line!r} ({win.status_text.width()} px)")
+    win.status_text.setText(old)
+    win.status_text.alt = alt
+    win._fit_footer()
 
 
 def focus_checks(win, tag, tab, name):
@@ -944,7 +1028,27 @@ def idle_only(win):
     app.quit()
 
 
+def contrast_only(win):
+    """MW_CONTRAST_ONLY=1: just the painted-text contrast of the Dashboard, every look and size."""
+    for style, theme, *ux in LOOKS:
+        if not style:
+            continue
+        cfg.set("appearance.mode", "Modern"); cfg.set("appearance.modern_style", style); cfg.set("appearance.theme", theme)
+        mw.set_modern("Modern", style)
+        win.apply_style()
+        for w, h in SIZES:
+            win.resize(w, h); pump(250); win.resize(w, h); pump(250)
+            win.goto("dash"); pump(600)
+            with qa.gate():
+                win.tabs["dash"].refresh()
+            contrast_checks(win, f"{style}/{theme}/{w}/dash")
+            footer_checks(win, f"{style}/{theme}/{w}")
+    app.quit()
+
+
 def check(win):
+    if os.environ.get("MW_CONTRAST_ONLY"):
+        return contrast_only(win)
     if os.environ.get("MW_IDLE_ONLY"):
         return idle_only(win)
     if os.environ.get("MW_SIM_ONLY"):
@@ -1045,6 +1149,11 @@ def check(win):
                     folio_checks(win, f"{tag}/{name}", name)
                 except Exception as e:            # noqa: BLE001
                     fail(f"{tag}: count checks raised {e!r}")
+                if style and name == "dash":
+                    try:
+                        contrast_checks(win, f"{tag}/dash")
+                    except Exception as e:        # noqa: BLE001
+                        fail(f"{tag}: contrast checks raised {e!r}")
                 if style:
                     GREY[(w, name, style, theme)] = small_grey(win)
                 if style and w == 1440:
@@ -1064,6 +1173,10 @@ def check(win):
                 for lbl in tab.findChildren(QtWidgets.QLabel):
                     if lbl.isVisibleTo(tab) and has_emoji(lbl.text()):
                         fail(f"{tag}: {name}: emoji in {lbl.text()[:40]!r}")
+            try:
+                footer_checks(win, tag)
+            except Exception as e:                   # noqa: BLE001
+                fail(f"{tag}: footer checks raised {e!r}")
             if w == 1440:
                 try:
                     idle_checks(win, tag)

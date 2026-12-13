@@ -350,6 +350,7 @@ def classic_shell_qss(k, assets=None):
     QFrame#nav QWidget#navGroupBox {{ background:transparent;
         border:0; border-right:1px solid {k['border']}; }}
     QFrame#nav QWidget#navGroupBox[lastGroup="true"] {{ border-right:0; }}
+    QFrame#nav[navKind="side"] {{ border:0; border-right:1px solid {k['field_border']}; }}
     QFrame#nav[navKind="side"] QLabel#navCaption {{
         padding:10px 6px 2px 6px; }}
     QFrame#nav[navKind="side"] QPushButton#navItem {{ text-align:left;
@@ -494,6 +495,7 @@ def apply(win, palette_name, core=None):
     mark = getattr(win, "mark", None)
     if mark is not None:            # Tk Classic has the wordmark only
         mark.setVisible(False)
+    _seat_state_band(win, True)
     ON[0] = True
     app = QtWidgets.QApplication.instance()
     for eff in (Qt.UI_AnimateMenu, Qt.UI_AnimateCombo, Qt.UI_AnimateTooltip,
@@ -553,12 +555,23 @@ def _reseat_field_icons(win):
                 f, QtGui.QResizeEvent(f.size(), f.size()))
 
 
+def _seat_state_band(win, on):
+    """The state line's coloured band (Demo / Not live) fills the status bar from its left edge to its top rule, with the same
+    air each side of its words (Tk's band is flush); the shell's own margins come back when Classic is left."""
+    sb, sl = getattr(win, "status", None), getattr(win, "state_line", None)
+    if sb is not None and sb.layout() is not None:
+        sb.layout().setContentsMargins(0 if on else 10, 0, 10, 0)
+    if sl is not None and sl.layout() is not None:
+        sl.layout().setContentsMargins(12 if on else 8, 0, 8 if on else 2, 0)
+
+
 def remove(win=None):
     """Leaving Legacy: the focus ring and caption case step aside (the
     shell redraws its own look)."""
     ON[0] = False
     if win is not None:
         _seat_panel(win, False)
+        _seat_state_band(win, False)
     ring = _STATE.get("focus")
     if ring is not None:
         ring.enabled = False
@@ -1581,8 +1594,8 @@ def alerts_skin(M):
             s = M.serious(e)
             y, W = r.y(), st.W
             if st.sel:
-                ink.rect(QRectF(0, y, W, r.height()), t["select"], None, 1,
-                         0, 0.18)
+                ink.p.fillRect(QRectF(0, y, W, r.height()), ink.e.C(t["select"], 0.18))   # a tint: the severity mark stays visible on it
+                ink.p.fillRect(QRectF(0, y, 3, r.height()), ink.e.C(t["select"]))    # and a 3 px bar at the left edge says which row
             ink.hl(0, W, r.bottom() - 0.5, t["border"], 1, 0.6)
             if e.get("group"):
                 ink.chev(20, y + 17, e.get("open"), t["muted"])

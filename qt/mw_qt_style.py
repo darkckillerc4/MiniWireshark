@@ -13,7 +13,7 @@ import time
 from collections import Counter
 
 from PySide6.QtCore import Qt, QPointF, QRectF, QObject, QEvent
-from PySide6.QtGui import (QCursor, QBrush, QColor, QFont, QLinearGradient, QRadialGradient, QPainter, QPainterPath,
+from PySide6.QtGui import (QRegion, QCursor, QBrush, QColor, QFont, QLinearGradient, QRadialGradient, QPainter, QPainterPath,
                            QPen, QFontMetricsF, QImage)
 
 # ---- the pack: palette, fonts, radius, motion. Embedded copy is only the fallback when the file is missing.
@@ -191,6 +191,10 @@ def text(p, x, y, s, f, col, align="l", w=None, raw=False):
     if align == "r": x -= tw
     elif align == "c": x -= tw / 2
     p.drawText(QPointF(x, y + fm.ascent()), s)
+    if STATE.get("holes") is not None and p.opacity() > .99 and s.strip():   # the greyed last reading keeps its text at full strength
+        lr = QRectF(x, y, tw, fm.height())
+        if not p.hasClipping() or p.clipBoundingRect().intersects(lr):
+            STATE["holes"].append(p.worldTransform().mapRect(lr).adjusted(-1, -1, 1, 1).toAlignedRect())
     return tw
 
 
@@ -404,6 +408,14 @@ def close_to(path, base):
 # ---- module state and motion
 APP = CORE = None
 STATE = {"style": "", "dark": False, "pal": ""}
+
+
+def rec(r, small=False):
+    """Dashboard fold: a block the first screen must not cut in half (x, y, w, h). A no-op unless fold_shift() is measuring."""
+    if STATE.get("rec") is not None:
+        r = r if isinstance(r, (tuple, list)) else (r.x(), r.y(), r.width(), r.height())
+        if small or (r[3] >= 40 and r[2] >= 120):
+            STATE["rec"].append((r[1], r[1] + r[3]))
 MOTION = {s: dict(_V2.get("motion", {}).get(s, dict(ms=0, ease="Linear", signature=""))) for s in STYLES}
 _ANIM = {"last": 0.0, "t0": 0.0, "lev": {}}
 
@@ -846,6 +858,7 @@ def paint_elevation(p, rect, style, t, level, radius=0, dark=False):
 def paint_card(p, rect, style, t, title=None, tone=None, selected=False, dark=False):
     """Per-style page frame. Returns the content QRectF (inside the padding, under the title)."""
     r = _r(rect); m = card_metrics(style); dark = dark or STATE.get("dark", False)
+    rec(r)
     ink = t["text"]; ac = tone or t["accent"]
     fh = head_font(style, T14 if style not in ("Atlas",) else T18, True) if style not in ("Root", "Phosphor", "Scope") else font(style, T12, True, role="mono")
     hh = m["head_h"] if title else 0
@@ -1044,9 +1057,9 @@ def sleek(p, D, t, dark, st, w, h):
         hero = (m, y, cwid, ch); side = None; dev = (m, y + ch + g, cwid, dh)
     else:
         r2 = 206
-        ch = max(330, h - y - 56 - g - r2)
+        ch = max(350, h - y - 56 - g - r2)
         cw = int((cwid - g) * .64); sw = cwid - g - cw
-        hero = (m, y, cw, ch); side = (m + cw + g, y, sw, 190); dev = (m + cw + g, y + 190 + g, sw, ch - 190 - g)
+        hero = (m, y, cw, ch); side = (m + cw + g, y, sw, 176); dev = (m + cw + g, y + 176 + g, sw, ch - 176 - g)
     inner = paint_card(p, hero, st, t, None, dark=dark)
     pad = 24
     v, u = split_rate(D.now_down)
@@ -1062,7 +1075,7 @@ def sleek(p, D, t, dark, st, w, h):
             text(p, side[0] + 20, yy + 4, lab, font(st, T14), t["muted"])
             text(p, side[0] + side[2] - 20, yy - 2, val, fn, t["text"], "r", raw=True)
     paint_card(p, dev, st, t, "Busiest devices", dark=dark)
-    dev_rows(p, dev[0] + 24, dev[1] + 52, dev[2] - 48, D, st, t, 3 if narrow or dev[3] < 260 else min(5, int((dev[3] - 64) // 48)), 40 if narrow else 48)
+    dev_rows(p, dev[0] + 24, dev[1] + 52, dev[2] - 48, D, st, t, 3 if narrow else max(2, min(5, int((dev[3] - 64) // 48))), 40 if narrow else 48)
     # protocols, in their own series colour
     py = (dev[1] + dev[3] + g) if narrow else (hero[1] + ch + g)
     ph = 206 if not narrow else 150
@@ -1093,7 +1106,7 @@ def _donut(p, cx, cy, r, D, t, st):
 
 
 def need_sleek(w):
-    return (16 + 70 + 16 + 268 + 16 + 152 + 16 + 150 + 56) if w < 1100 else (32 + 100 + 16 + 330 + 16 + 206 + 56)
+    return (16 + 70 + 16 + 268 + 16 + 152 + 16 + 150 + 56) if w < 1100 else (32 + 100 + 16 + 350 + 16 + 206 + 56)
 
 
 # ---------------------------------------------------------------- Signal: a departures board, lime rules, hard edges
@@ -1131,12 +1144,13 @@ def signal(p, D, t, dark, st, w, h):
         text(p, bx + 12, ry + 2, fit(d["name"], fr, int(bw * .5) - 20), fr, ink, raw=True)
         text(p, bx + 12, ry + 21, _kind_word(d), font(st, FLOOR), t["muted"], raw=True)
         if d.get("unnamed"):
-            text(p, bx + 12 + tw_(d["name"], fr, True) + 8, ry + 4, "New", font(st, FLOOR, True), t["warn_dot"])
+            text(p, bx + 12 + tw_(d["name"], fr, True) + 8, ry + 4, "New", font(st, FLOOR, True), t["warn"])
         act = d["state"] == "ACTIVE"
         text(p, bx + int(bw * .52), ry + 6, "active" if act else ("idle" if D.live else "last seen"), fv, ink if act else t["muted"])
         text(p, bx + int(bw * .82), ry + 6, fmt_size(d["down"]), fv, ink, "r", raw=True)
         text(p, bx + bw, ry + 6, fmt_size(d["up"]), fv, ink, "r", raw=True)
     more_line(p, bx + 12, yy + 30 + nrows * rowh + 4, nrows, D, st, t)
+    if narrow: rec((bx, yy - 4, bw, 30 + nrows * rowh + 24), True); rec((m, yy + 30 + nrows * rowh + 34, w - 2 * m, 68 + 200 + 60), True)     # the board, then the chart
     # traffic: navy line (the series), amber only ever means warning
     cy = yy if not narrow else yy + 30 + nrows * rowh + 40
     text(p, cx_, cy, "Traffic", font(st, T14, True), ink)
@@ -1204,7 +1218,7 @@ def atlas(p, D, t, dark, st, w, h):
     for k in range(1, 10):   # graticule ticks outside the neatline
         vline(p, px + pw_ * k / 10, gy - 4, gy, ink, 1, .5)
     pts = [(D.X(px, pw_, i), mid_est - min(v, D.top) * (mid_est - gy) / D.top) for i, v in enumerate(D.dn_mean)]
-    p.save(); p.setClipPath(close_to(trace(pts, D, D.sw(pw_), linear=False), mid_est)); p.setBrush(QBrush(C(t["s1"], .35), Qt.BDiagPattern)); p.setPen(Qt.NoPen)
+    p.save(); p.setClipPath(close_to(trace(pts, D, D.sw(pw_), linear=False), mid_est), Qt.IntersectClip); p.setBrush(QBrush(C(t["s1"], .35), Qt.BDiagPattern)); p.setPen(Qt.NoPen)
     p.drawRect(QRectF(px, gy, pw_, mid_est - gy)); p.restore()
     # protocols plate
     if narrow:
@@ -1259,6 +1273,7 @@ def _gauge(p, cx, cy, r, frac, label, value, unit, st, t, peak=None, col=None, t
         ang = math.radians(a0 - span * max(0, min(peak, 1))); p.setPen(pen(t["text"], 2))   # the session peak is a neutral tick: warn colours are reserved for status
         p.drawLine(QPointF(cx + (r - 2) * math.cos(ang), cy - (r - 2) * math.sin(ang)), QPointF(cx + (r + 6) * math.cos(ang), cy - (r + 6) * math.sin(ang)))
     p.restore()
+    if STATE.get("idle"): p.setOpacity(1)      # the dial is dimmed, its words are not
     if top:   # numbered scale: both ends of the arc say what they are
         fs = font(st, FLOOR, role="mono")
         for lab_, dx in (("0", -r * .94), (top, r * .94)):   # the scale ends sit under the arc's two ends
@@ -1278,8 +1293,11 @@ def scope(p, D, t, dark, st, w, h):
     for ln in wrap(D.detail(), mono(T14), w - 2 * m - 24, 2):
         text(p, m + 24, yy, ln, mono(T14), t["muted"], raw=True); yy += 20
     y = yy + 10
+    pmin = 500      # the least the instruments need; below the fold the panel is cut to end above the action buttons, never through them
     panel_h = (h - y - 56) if not narrow else 560
-    panel_h = max(panel_h, 560 if not narrow else 470)
+    vh_ = STATE.get("vh") or 0
+    if vh_ and not narrow and y + panel_h > vh_ - 6 and y + pmin <= vh_ - 6: panel_h = vh_ - 6 - y
+    panel_h = max(panel_h, pmin if not narrow else 470)
     pr = (m, y, w - 2 * m, panel_h)
     inner = paint_card(p, pr, st, t, "Instruments", dark=dark)
     ix, iy, iw, ih = inner.x(), inner.y() + 2, inner.width(), inner.height()
@@ -1358,7 +1376,7 @@ def scope(p, D, t, dark, st, w, h):
 
 
 def need_scope(w):
-    return (16 + 80 + 520 + 56) if w < 1100 else (32 + 90 + 560 + 56)
+    return (16 + 80 + 520 + 56) if w < 1100 else (32 + 90 + 500 + 20)
 
 
 # ---------------------------------------------------------------- Fiber: the network as a topology, links glow with traffic
@@ -1483,9 +1501,9 @@ def _blueprint(p, D, t, dark, st, w, h):
     box(p, (sx0, sy0, sw0, sh0), None, ink, 1.5); box(p, (sx0 + 6, sy0 + 6, sw0 - 12, sh0 - 12), None, ink, .8)
     zf = font(st, FLOOR, role="mono")   # zone letters and numbers
     for i in range(6):
-        zx = sx0 + sw0 * (i + .5) / 6; text(p, zx, sy0 - 1, str(i + 1), zf, t["muted"], "c", raw=True)
+        zx = sx0 + sw0 * (i + .5) / 6; p.fillRect(QRectF(zx - 8, sy0 - 2, 16, 15), C(t["bg"])); text(p, zx, sy0 - 1, str(i + 1), zf, t["muted"], "c", raw=True)
     for i in range(4):
-        zy = sy0 + sh0 * (i + .5) / 4; text(p, sx0 - 12, zy - 8, "ABCD"[i], zf, t["muted"], "c", raw=True)
+        zy = sy0 + sh0 * (i + .5) / 4; p.fillRect(QRectF(sx0 - 19, zy - 9, 14, 15), C(t["bg"])); text(p, sx0 - 12, zy - 8, "ABCD"[i], zf, t["muted"], "c", raw=True)
     def label(x, y, s, f, col=ink, align="l", raw=True):
         s = s if raw is True and False else (T_(s) if any(c.isalpha() for c in s) else s)
         fm = QFontMetricsF(f); tw = fm.horizontalAdvance(s)
@@ -1508,12 +1526,12 @@ def _blueprint(p, D, t, dark, st, w, h):
         tb = None
     else:
         gw = int(iw * .60); gx = ix + 70; gy = top + 40
-        gh = max(220, h - gy - m - 40 - band_h - 70)
+        gh = max(170, h - gy - m - 40 - band_h - 70)
     label(ix, top + 4, "Download, %s" % D.span_label() if False else T_("Download") + ", " + D.span_label(), head)
-    mid = mirror(p, (gx, gy, gw - 70, gh), D, t, dark, st, line=1.4, linear=True, fill=0, band=False, grid=False, labels=False, ink=ink, dn_col=ink, legend_on=False)
+    mid = mirror(p, (gx, gy, gw - 70, gh), D, t, dark, st, line=1.4, linear=True, fill=0, band=False, grid=False, labels=False, ink=ink, dn_col=ink, legend_on=False, up_label=False)
     # hatch under the trace, the drawing's one texture
     pts = [(D.X(gx, gw - 70, i), mid - min(v, D.top) * (mid - gy) / D.top) for i, v in enumerate(D.dn_mean)]
-    p.save(); p.setClipPath(close_to(trace(pts, D, D.sw(gw - 70), linear=True), mid))
+    p.save(); p.setClipPath(close_to(trace(pts, D, D.sw(gw - 70), linear=True), mid), Qt.IntersectClip)
     for k in range(-gh, gw + gh, 9):
         p.setPen(pen(t["s1"], .6, a=.32)); p.drawLine(QPointF(gx + k, mid), QPointF(gx + k + gh, mid - gh))
     p.restore()
@@ -1531,12 +1549,14 @@ def _blueprint(p, D, t, dark, st, w, h):
     for ax, sg in ((gx, 1), (gx + gw - 70, -1)):
         a = QPainterPath(); a.moveTo(ax, dy); a.lineTo(ax + 10 * sg, dy - 4); a.lineTo(ax + 10 * sg, dy + 4); a.closeSubpath(); p.fillPath(a, C(ink))
     label(gx + (gw - 70) / 2, dy - 10, fmt_duration(D.axis_s), mono, ink, "c")
+    label(gx, dy + 12, T_("Upload, its own scale: 0 to %s") % fmt_rate(nice(max(D.up_max + [1]) * 1.1)), mono, t["muted"], "l")      # under the dimension line: never on a time tick
     # title block
     if narrow:
-        tx, ty, tw_b, th_b = ix, dy + 24, iw, 100
+        tx, ty, tw_b, th_b = ix, dy + 42, iw, 100
     else:
         tx = gx + gw - 70 + 60; tw_b = ix + iw - tx; ty = gy; th_b = 190
     box(p, (tx, ty, tw_b, th_b), t["bg"], ink, 2)
+    if narrow: rec((ix, top - 4, iw, dy + 36 - top), True); rec((tx, ty - 6, tw_b, th_b + 6), True)      # the plot, then the title block
     half = tw_b / 2; hline(p, tx, tx + tw_b, ty + th_b / 2, ink); vline(p, tx + half, ty, ty + th_b, ink)
     cells = (("Download now", fmt_rate(D.now_down), tx + 14, ty + 8), ("Upload now", fmt_rate(D.now_up), tx + half + 14, ty + 8),
              ("Devices", str(len(D.devices)), tx + 14, ty + th_b / 2 + 8), ("Busiest second", fmt_rate(D.max), tx + half + 14, ty + th_b / 2 + 8))
@@ -1545,13 +1565,14 @@ def _blueprint(p, D, t, dark, st, w, h):
     if not narrow:
         py_ = ty + th_b + 24
         label(tx, py_, "Protocols", head)
-        for i_, (nm, b_) in enumerate(D.protocols[:5]):
+        for i_, (nm, b_) in enumerate(D.protocols[:max(2, min(5, int((gy + gh + 86 - 14 - py_ - 28) // 26)))]):      # as many as fit above the schedule band
             yy_ = py_ + 28 + i_ * 26
             hline(p, tx, tx + tw_b, yy_ - 4, ink, .6)
             text(p, tx + 4, yy_, nm, body, ink, raw=True); text(p, tx + tw_b - 4, yy_, fmt_size(b_), num_font(st, T14, role="mono"), ink, "r", raw=True)
     # schedule: full-width band, three columns at wide
     by = (ty + th_b + 24) if narrow else (gy + gh + 86)
     label(ix, by, "Devices", head)
+    rec((ix, by - 6, iw, 28 + 28 * 3 + 12), True)       # the schedule band: header + its rows move as one
     by += 28
     ncol = 3 if not narrow else 1; cw_ = (iw - 16 * (ncol - 1)) / ncol
     per = 3 if not narrow else 3
@@ -1572,7 +1593,7 @@ def _blueprint(p, D, t, dark, st, w, h):
 
 
 def need_blueprint(w):
-    return (16 + 140 + 40 + 220 + 70 + 120 + 40 + 28 + 3 * 28 + 80) if w < 1100 else (32 + 150 + 40 + 220 + 86 + 30 + 3 * 28 + 100)
+    return (16 + 140 + 40 + 220 + 70 + 120 + 58 + 28 + 3 * 28 + 80) if w < 1100 else (32 + 150 + 40 + 170 + 86 + 30 + 3 * 28 + 70)
 
 
 # ---------------------------------------------------------------- Studio: a mixing desk, VU needles and a LED ladder
@@ -1591,6 +1612,7 @@ def _vu(p, cx, cy, r, frac, peak, t, label, value, st, col):
     pa = math.radians(a0 - (a0 - a1) * max(0, min(peak, 1))); p.setPen(pen(t["warn_dot"], 3))
     p.drawLine(QPointF(cx + (r - 2) * math.cos(pa), cy - (r - 2) * math.sin(pa)), QPointF(cx + (r + 6) * math.cos(pa), cy - (r + 6) * math.sin(pa)))
     p.restore()
+    if STATE.get("idle"): p.setOpacity(1)      # the dial is dimmed, its words are not
     text(p, cx, cy + 12, label, font(st, T12, True), t["panel_text"], "c")
     text(p, cx, cy + 30, value, num_font(st, 18, True), t["panel_text"], "c", raw=True)
 
@@ -1625,7 +1647,7 @@ def studio(p, D, t, dark, st, w, h):
     pos = lambda b: max(0.0, min(1.0, math.log10(max(b, 100) / 100.0) / math.log10(max(hi / 100.0, 10))))
     ph = 300 if not narrow else 190
     bridge = (m, y, w - 2 * m, ph)
-    box(p, bridge, t["panel"], t["panel_edge"], 1, radius=6)
+    box(p, bridge, t["panel"], t["panel_edge"], 1, radius=6); rec(bridge)
     for cx, cy in ((bridge[0] + 10, bridge[1] + 10), (bridge[0] + bridge[2] - 10, bridge[1] + 10), (bridge[0] + 10, bridge[1] + ph - 10), (bridge[0] + bridge[2] - 10, bridge[1] + ph - 10)):
         dot(p, cx, cy, 3, t["rail"]); hline(p, cx - 2, cx + 2, cy, t["panel_edge"], 1)
     pin = bridge[0] + 28; piw = bridge[2] - 56
@@ -1670,6 +1692,7 @@ def studio(p, D, t, dark, st, w, h):
         _live(p, 33)
     # channels: linear bars, 24 px pitch, value right after the bar
     cy0 = y + ph + 20
+    rec((m, cy0 - 4, w - 2 * m, 34), True)
     text(p, m, cy0, "Devices", head_font(st, T18, True), t["text"])
     text(p, m + 100, cy0 + 4, "linear scale, busiest = full", font(st, T12), t["muted"])
     devs = D.busy(); vmax = (devs[0]["up"] + devs[0]["down"] or 1) if devs else 1
@@ -1677,12 +1700,14 @@ def studio(p, D, t, dark, st, w, h):
     nrows = min(nrows, max(3, len(D.devices)))
     nw_ = 220 if not narrow else 130; bx = m + nw_; bw = w - 2 * m - nw_ - 110
     for i, d in enumerate(devs[:nrows]):
-        yy = cy0 + 34 + i * 28
+        yy = cy0 + 34 + i * 28; rec((m, yy - 8, w - 2 * m, 28), True)
         if i: hline(p, m, w - m, yy - 6, t["border"], 1)
         text(p, m, yy, fit(d["name"], font(st, T14), nw_ - 12), font(st, T14), t["text"], raw=True)
         fr = (d["up"] + d["down"]) / vmax; segs = 36; sw_ = bw / segs; lit = max(1 if fr > 0 else 0, round(segs * fr))
+        if idle: p.save(); p.setOpacity(.4)        # after Stop the lit segments are a photograph too
         for s in range(segs):
             box(p, (bx + s * sw_, yy + 4, sw_ - 3, 10), (t["accent"] if i == 0 else C(t["accent"], .55)) if s < lit else t["rail"], radius=1)
+        if idle: p.restore()
         text(p, bx + bw + 14, yy, fmt_size(d["up"] + d["down"]), num_font(st, T14), t["muted"], raw=True)
     more_line(p, m, cy0 + 34 + min(nrows, len(devs)) * 28 + 4, nrows, D, st, t)
 
@@ -1733,6 +1758,7 @@ def swiss(p, D, t, dark, st, w, h):
     series = (("Download", D.dn_mean, D.now_down, 3, False), ("Upload", D.up_mean, D.now_up, 1, True), (pk_stat(D)[0], D.pk_mean, D.now_pk, 1, False))
     sh_ = 96 if not narrow else 70
     vm = nice(max(D.dn_mean + [1]) * 1.1); vp = nice(max(D.pk_mean + [1]) * 1.1)
+    rec((m, y - 8, w - 2 * m, 28 + sh_ + 58), True)       # the small multiples move as one
     span = 4 if not narrow else 2
     for i, (lab, vals, now, lw, dsh) in enumerate(series):
         if narrow and i == 2: break
@@ -1752,22 +1778,25 @@ def swiss(p, D, t, dark, st, w, h):
         x0 = gx(c * lspan); wd = cspan(c * lspan, lspan - (1 if not narrow else 0))
         title = (T_("Devices"), T_("Protocols"), T_("Events"))[c]
         hline(p, x0, x0 + wd, y, ink, 2); text(p, x0, y + 8, title, font(st, T14, True), ink, raw=True)
-        n = max(3, min(6, int((h - y - 56 - 40) // 34))) if not narrow else 3
+        n = max(3, min(5, int((h - y - 56 - 40) // 48))) if not narrow else 3      # one 48 px row pitch in every column: the fold cuts between rows
         if c == 0:
+            rec((m, y - 4, w - 2 * m, 44), True)
+            for i in range(min(n, 5, len(D.devices))):
+                rec((m, y + 40 + i * 48 - 4, w - 2 * m, 48), True)
             dev_rows(p, x0, y + 40, wd, D, st, t, min(n, 5), 48, bar=False, colour=ink)
         elif c == 1:
             for i, (nm, b) in enumerate(D.protocols[:n]):
-                yy = y + 40 + i * 34; hline(p, x0, x0 + wd, yy - 4, ink, 1, .35)
+                yy = y + 40 + i * 48; hline(p, x0, x0 + wd, yy - 4, ink, 1, .35)
                 text(p, x0, yy + 2, nm, font(st, T14, True), ink, raw=True); text(p, x0 + wd, yy + 2, fmt_size(b), num_font(st, T14), ink, "r", raw=True)
         else:
             for i, a in enumerate(D.alerts[:n]):
-                yy = y + 40 + i * 34; hline(p, x0, x0 + wd, yy - 4, ink, 1, .35)
+                yy = y + 40 + i * 48; hline(p, x0, x0 + wd, yy - 4, ink, 1, .35)
                 text(p, x0, yy + 2, fit(a["text"], font(st, T14), wd), font(st, T14), ink, raw=True)
         if narrow and c == 0: break
 
 
 def need_swiss(w):
-    return (24 + 220 + 240 + 40 + 3 * 34 + 100) if w < 1100 else (64 + 200 + 130 + 58 + 40 + 6 * 34 + 56)
+    return (24 + 220 + 240 + 40 + 3 * 34 + 100) if w < 1100 else (64 + 200 + 130 + 58 + 40 + 4 * 48 + 56)
 
 
 # ---------------------------------------------------------------- Root: tmux panes, monospace everything
@@ -1807,11 +1836,18 @@ def root(p, D, t, dark, st, w, h):
     # ---- the htop strip: three live meters and the counts, always one screen
     tot_pk = max(max(D.pk_mean + [1]), 1)
     line = "$ " + T_("status") + "  " + D.status()
-    if D.warn and tw_(line + ": " + D.warn[0]["text"], fb, True) <= cwid - 24:     # the first item only when it fits whole: never "...: This"
+    items = []       # every item the headline counts, named (never one of three): inline when it all fits, else on lines of its own below
+    if D.warn and D.head_n <= 1 and tw_(line + ": " + D.warn[0]["text"], fb, True) <= cwid - 24:
         line += ": " + D.warn[0]["text"]
+    elif D.warn or (D.level in ("warn", "danger") and D.detail()):
+        items = wrap(D.detail(), f, cwid - 24 - 3 * ch, 2)
     nshow = len(line) if reduced_motion() else min(len(line), int(elt / min(.025, .5 / max(len(line), 1))))   # typed in half a second at most
     text(p, L, TOP - 2, fit(line[:nshow], fb, cwid - 24) + (cursor if nshow >= len(line) else ""), fb, ink, raw=True)
     if nshow < len(line): _live(p, 33)
+    for i_, ln_ in enumerate(items):
+        text(p, L + 3 * ch, TOP + 20 + i_ * 20 - 2, ln_, f, ink, raw=True)
+        if i_ == 0: text(p, L, TOP + 18, "->", f, red, raw=True)
+    TOP += 20 * len(items)
     mw_ = max(8, min(26, int((cwid / (1 if narrow else 3) - 26 * ch) / ch)))
     sy = TOP + 28
     mets = ((T_("down"), D.now_down / max(D.top, 1), fmt_rate(D.now_down), ink), (T_("up"), D.now_up / max(D.top, 1), fmt_rate(D.now_up), tx),
@@ -1906,7 +1942,7 @@ def root(p, D, t, dark, st, w, h):
 
 
 def need_root(w):
-    return (28 + 28 + 3 * 20 + 36 + 300 + 240 + 200 + 220 + 4 * 16 + 56) if w < 1100 else (28 + 28 + 20 + 36 + 260 + 16 + 170 + 56)
+    return (28 + 28 + 3 * 20 + 36 + 40 + 300 + 240 + 200 + 220 + 4 * 16 + 56) if w < 1100 else (28 + 28 + 20 + 36 + 40 + 260 + 16 + 170 + 56)
 
 
 # ---------------------------------------------------------------- Phosphor: one beam, one rotating readout
@@ -2068,6 +2104,61 @@ def data_from_model(model, label, status=None, folio=None, live=True, age=None, 
     return out
 
 
+def _draw(p, D, t, dark, k, w, h):
+    DRAW[k](p, D, t, dark, k, w, h)
+
+
+_FOLD = {}
+IDLE_VEIL = .40     # the last reading is greyed by this much of the background; small text must still read at 4.5:1 through it
+
+
+def fold_shift(d, w, vh):
+    """First screen on a block boundary: the y of the first block the fold would cut and how far to push it (and all below it)
+    down so it starts under the fold, and whether the first screen is clean (False: the cut block starts too high to move,
+    the style should shorten its own first block, see STATE["vh"])."""
+    k = STATE["style"]
+    if not k or not vh:
+        return 0, 0, True
+    key = (k, STATE["dark"], int(w), int(vh), STATE.get("beginner"), STATE.get("lang"), len(d.get("devices", ())), len(d.get("protocols", ())),
+           d.get("status", {}).get("headline"), bool(d.get("live")), len(d.get("sites", ())))
+    if key in _FOLD:
+        return _FOLD[key]
+    STATE["vh"] = vh
+    h0 = max(vh, NEED[k](w))
+    out = (0, 0, True)
+    if h0 > vh:
+        from PySide6.QtGui import QPicture
+        pic = QPicture(); q = QPainter(pic)
+        STATE["rec"] = []
+        try:
+            _draw(q, Data(d), tokens(), STATE["dark"], k, w, h0)
+        except Exception:   # noqa: BLE001
+            STATE["rec"] = []
+        finally:
+            q.end(); blocks = STATE["rec"]; STATE["rec"] = None
+        fold = vh - 4
+        if os.environ.get("MW_FOLD_DEBUG"):
+            print("FOLD", k, w, vh, h0, sorted(set(blocks)), flush=True)
+        cut = [a for a, b in blocks if a < fold < b - 1]
+        if cut:
+            top = min(cut)
+            out = (int(top - 6), int(vh - top + 6), True) if top >= vh * .4 else (0, 0, False)
+    if len(_FOLD) > 200:
+        _FOLD.clear()
+    _FOLD[key] = out
+    return out
+
+
+def _gap(p, k, w, y0, y1, t):
+    """What the pushed-down gap shows: the page's own continuous marks (the drawing sheet's frame and grid), nothing else."""
+    if k == "Blueprint":
+        ink = t["text"]; m = _gm(w); sx0 = m - 8; sw0 = w - 2 * m + 16
+        for x in range(0, int(w), 20): vline(p, x, y0, y1, ink, .5, .06 if x % 100 else .14)
+        for y in range(int(y0 // 20 * 20), int(y1), 20):
+            if y >= y0: hline(p, 0, w, y, ink, .5, .06 if y % 100 else .14)
+        for x, wd in ((sx0, 1.5), (sx0 + 6, .8), (sx0 + sw0 - 6, .8), (sx0 + sw0, 1.5)): vline(p, x, y0, y1, ink, wd)
+
+
 def paint_dashboard(p, w, h, d):
     """Draw this style's Dashboard into w x h. Geometry follows the viewport (layout per style); the canvas is
     page_height(w, vh) tall, so the page scrolls only when its minimum content really exceeds the viewport."""
@@ -2085,26 +2176,46 @@ def paint_dashboard(p, w, h, d):
         return
     D = Data(d)
     STATE["idle"] = not D.live
+    STATE["holes"] = [] if not D.live else None
+    vh = STATE.get("vh") or 0
+    cut, shift, _ok = fold_shift(d, w, vh)
+    h0 = max(vh, NEED[k](w)) if vh else max(h, NEED[k](w))
     p.save()
     try:
-        DRAW[k](p, D, t, dark, k, w, max(h, NEED[k](w)))
+        if shift:
+            # the page is drawn twice: everything above the cut as it is, everything from the cut down pushed under the fold
+            p.save(); p.setClipRect(QRectF(0, 0, w, cut)); _draw(p, D, t, dark, k, w, h0); p.restore()
+            p.save(); p.setClipRect(QRectF(0, cut + shift, w, h0 + shift - cut)); p.translate(0, shift); _draw(p, D, t, dark, k, w, h0); p.restore()
+            _gap(p, k, w, cut, cut + shift, t)
+        else:
+            _draw(p, D, t, dark, k, w, max(h, NEED[k](w)))
         if not D.live:      # greyed: the last reading is never shown as live (the headline stays at full strength)
             top = 118 if w >= 1100 else 100
-            p.fillRect(QRectF(0, top, w, max(h, NEED[k](w)) - top), C(t["bg"], .40))
+            reg = QRegion(0, top, int(w), int(max(h, NEED[k](w)) + shift - top))
+            for hole in STATE["holes"]:      # only the figures and strokes are greyed: every word stays readable (4.5:1)
+                reg = reg.subtracted(QRegion(hole))
+            p.setClipRegion(reg)
+            p.fillRect(QRectF(0, top, w, max(h, NEED[k](w)) + shift - top), C(t["bg"], IDLE_VEIL))
+            p.setClipping(False)
     finally:  # a drawing bug must never leave the painter half-transformed
-        STATE["idle"] = False
+        STATE["idle"] = False; STATE["holes"] = None
         p.restore()
 
 
-def page_height(w, vh=None):
+def page_height(w, vh=None, data=None):
     """Height the Dashboard canvas needs at width w. Old call page_height(w): the old fixed value.
-    New call page_height(w, vh): the viewport height, or the style's minimum content height when that is taller."""
+    New call page_height(w, vh): the viewport height, or the style's minimum content height when that is taller.
+    With data: plus the push that keeps the first screen on a block boundary (fold_shift)."""
     if vh is None:
         return int(800 * min(1.0, w / 1100.0))
     STATE["vh"] = vh
     if not STATE["style"] and _classic() is not None:
         return int(max(_classic().need_dashboard(w), vh))
-    return int(max(NEED[STATE["style"] or STYLES[0]](w), vh))
+    k = STATE["style"] or STYLES[0]
+    h = int(max(NEED[k](w), vh))
+    if data:
+        h += fold_shift(data, w, vh)[1]
+    return h
 
 
 # ---- contrast report (SH's check_qt --contrast prints it)
