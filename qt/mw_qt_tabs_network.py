@@ -248,6 +248,15 @@ class MapView(QtTab):
         return self.canvas
 
 
+def tr_check(txt):
+    """The core words a few checks with numbers inside; translate them by their template."""
+    import re
+    m = re.match(r"About ([\d.]+)% of TCP data packets looked re-sent \(possible congestion or weak Wi-Fi\)\. Detected approximately\.$", txt or "")
+    if m:
+        return T("About %s%% of TCP data packets looked re-sent (possible congestion or weak Wi-Fi). Detected approximately.") % m.group(1)
+    return T(txt) if txt else ""
+
+
 @register_tab
 class HealthView(QtTab):
     name = "health"
@@ -317,12 +326,22 @@ class HealthView(QtTab):
             detail = (T("%d of %d fine") % (fine, n)) + (", " + T("%d not checked yet") % cnt["unknown"] if cnt["unknown"] else "")
             if bad:
                 names = [T(labels[r[0]]) for r in rows if r[1] in ("danger", "warning")][:2]
-                detail = st.headline + ". " + detail + ". " + ", ".join(names)
+                head_ = T("1 health check needs attention") if bad == 1 else T("%d health checks need attention") % bad
+                detail = head_ + ". " + detail + ". " + ", ".join(names)
+                level = st.level if st.level in ("warn", "danger") else "warn"
+                if st.n_alert:
+                    detail += ". " + (T("1 more thing is on the Alerts page") if st.n_alert == 1 else T("%d more things are on the Alerts page") % st.n_alert)
+            elif st.n_alert:                         # the open items are alerts, not health checks
+                detail = T("No health check needs attention") + ". " + detail + ". " + (
+                    T("1 alert is on the Alerts page") if st.n_alert == 1 else T("%d alerts are on the Alerts page") % st.n_alert)
                 level = st.level if st.level in ("warn", "danger") else "warn"
             elif cnt["unknown"]:
                 detail = T("Nothing wrong so far") + ". " + detail; level = "notice"
             else:
                 detail = T("Your network looks fine") + ". " + detail; level = "ok" if st.level == "ok" else st.level
+        stale = self.win.stale_text() if hasattr(self.win, "stale_text") else ""
+        if stale:
+            detail = detail.strip().rstrip(".") + ". " + stale
         self.win.set_head("health", title, detail.strip(), level)
         sig = (tuple(rows), self._open, bool(self.win.beginner_mode), self._why)
         if sig == self._sig:
@@ -334,8 +353,8 @@ class HealthView(QtTab):
             nonlocal i
             i += 1
             todo = T(HEALTH_DO.get(k, "")) if sev in ("danger", "warning") and HEALTH_DO.get(k) else ""
-            return dict(kind="row", key=k, sev=sev, title=T(labels[k]), detail=T(txt_) if txt_ else "", todo=todo, n=i, i=i,
-                        tip="%s: %s\n%s" % (T(labels[k]), board().sys_word(sev), T(txt_)))
+            return dict(kind="row", key=k, sev=sev, title=T(labels[k]), detail=tr_check(txt_), todo=todo, n=i, i=i,
+                        tip="%s: %s\n%s" % (T(labels[k]), board().sys_word(sev), tr_check(txt_)))
         att = [r for r in rows if r[1] in ("danger", "warning")]; unk = [r for r in rows if r[1] == "unknown"]
         ok = [r for r in rows if r[1] == "ok"]; info = [r for r in rows if r[1] == "info"]
         for key, ttl, grp in (("att", T("Needs attention (%d)"), att), ("unk", T("Not checked (%d)"), unk), ("ok", T("Fine (%d)"), ok + info)):

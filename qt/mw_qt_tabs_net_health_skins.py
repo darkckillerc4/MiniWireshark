@@ -16,7 +16,8 @@ def B():
 
 
 FRAC = {"ok": 1.0, "info": .75, "warning": .45, "danger": .18, "unknown": 0.0}
-SHORT = {"danger": "FIX", "warning": "CHECK", "info": "INFO", "ok": "OK", "unknown": "--"}
+def short(k):
+    return {"danger": T("FIX"), "warning": T("CHECK"), "info": T("INFO"), "ok": T("OK"), "unknown": "--"}[k]
 
 
 def word(k):
@@ -192,8 +193,9 @@ class Scope(Base):
         ink.rect(r, t["raised"], t["select"] if st.sel else t["border"], 2, 3); ink.rect(r.adjusted(4, 4, -4, -4), None, t["border"], 1)
         k = e["sev"]
         on = {"danger": 2, "warning": 1, "ok": 0, "info": 0, "unknown": -1}[k]
-        w3 = min(66, (r.width() - 28 - 8) / 3)
-        for i, lab in enumerate(() if k == "unknown" else ("OK", "CHECK", "FIX")):
+        labs = (T("OK"), T("CHECK"), T("FIX"))
+        w3 = min(max(66, max(ink.tw(x, 12, True, "mono") for x in labs) + 16), (r.width() - 28 - 8) / 3)
+        for i, lab in enumerate(() if k == "unknown" else labs):
             q = QRectF(r.x() + 14 + i * (w3 + 4), r.y() + 12, w3, 22)
             if i == on:
                 ink.rect(q, c, None, 1, 2); ink.tx(q.center().x(), q.y() + 4, lab, 12, t["bg"], True, "mono", align="c")
@@ -347,7 +349,7 @@ class Studio(Base):
                 ink.rect(q, c if i == on else None, None if i == on else t["rail"], 1, 2, None if i == on else .8)
         y += 14
         if on >= 0:                         # only the lit state is named: the word is not repeated three times per card
-            ink.tx(r.x() + 12 + on * (seg + 4), y, SHORT[k], 11, t["text"], True)
+            ink.tx(r.x() + 12 + on * (seg + 4), y, short(k), 11, t["text"], True)
         else:
             ink.tx(r.x() + 12, y, T("Not checked yet"), 11, t["muted"], False)
         y += 18
@@ -428,7 +430,7 @@ class Root(Base):
             ink.rect(QRectF(r.x() - 4, y, r.width() + 8, r.height()), t["text"]); c = fg = t["bg"]
         glyph = {"danger": "x", "warning": "!", "ok": "*", "info": "i", "unknown": "?"}[k]
         ink.dot(r.x() + 7, y + 11, 5, c) if k in ("ok", "info") else (ink.rect(QRectF(r.x() + 2, y + 6, 10, 10), None, c, 1.5) if k == "unknown" else ink.dot(r.x() + 7, y + 11, 5, c))
-        ink.tx(r.x() + 22, y + 2, {"danger": "failed", "warning": "degraded", "ok": "active", "info": "active", "unknown": "unknown"}[k], 14, c, k in ("danger", "warning"), "mono", w=90)
+        ink.tx(r.x() + 22, y + 2, {"danger": T("failed"), "warning": T("degraded"), "ok": T("active"), "info": T("active"), "unknown": T("unknown")}[k], 14, c, k in ("danger", "warning"), "mono", w=90)
         ink.tx(r.x() + 118, y + 2, e["key"] + ".check", 14, fg, False, "mono", w=190)
         dl = self._ls(e, r.width() + 2 * self.m)
         self.multi(ink, r.x() + 318, y + 2, dl, 14, fg, 18, False, "mono")

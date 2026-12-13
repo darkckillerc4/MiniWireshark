@@ -3878,7 +3878,8 @@ def _suppress_tcl(fn, *args):
 # Modern style straight from themes/modern-pack.json. (fields order of a
 # pack line: bg side surface raised line text muted faint accent ...)
 _LOADER_FIELDS = ("bg", "side", "surface", "raised", "line", "text",
-                  "muted", "faint", "accent", "on_accent")
+                  "muted", "faint", "accent", "on_accent", "select", "link",
+                  "c1", "c2", "c3", "c4", "good")
 # per style: (bar kind, rounded?, bar height px). 6-8 px lines, a pill where the
 # style's corners are round, 10 px cells for the terminal looks.
 _LOADER_SHAPE = {
@@ -4043,7 +4044,7 @@ class _LoaderBar(tk.Frame):
         if kind == "trace" and labels:
             under = 18
         self.under = under
-        self.ch = max(height + 2 * self.pad, 12 if kind == "trace" else 0,
+        self.ch = max(height + 2 * self.pad, 18 if kind == "trace" else 0,
                       self.lh if pct_at == "right" else 0) + under
         self.canvas = tk.Canvas(self, height=self.ch, bg=look["bg"],
                                 highlightthickness=0, bd=0,
@@ -4154,12 +4155,14 @@ class _LoaderBar(tk.Frame):
                 c.create_rectangle(1, cy - h / 2.0, max(2, (w - 2) * frac),
                                    cy + h / 2.0, width=0, fill=lk["accent"])
         elif k == "trace":               # a link between two nodes
-            r = 5
+            r = 7
             x1, x2 = r + 1, w - r - 1
-            c.create_line(x1, cy, x2, cy, fill=self.track, width=2)
+            c.create_line(x1, cy, x2, cy, fill=self.track, width=4,
+                          capstyle="round")
             xh = x1 + (x2 - x1) * frac
             if frac > 0:
-                c.create_line(x1, cy, xh, cy, fill=lk["accent"], width=2)
+                c.create_line(x1, cy, xh, cy, fill=lk["accent"], width=4,
+                              capstyle="round")
             for x, on in ((x1, True), (x2, frac >= 0.999)):
                 c.create_oval(x - r, cy - r, x + r, cy + r, width=2,
                               outline=lk["accent"] if on else self.track,
@@ -4263,6 +4266,14 @@ class LoaderWindow(tk.Frame):
             self.bg, self.fg, self.muted = lk["bg"], lk["text"], lk["muted"]
             self.accent, self.card_bg = lk["accent"], lk["surface"]
             self.line = lk["line"]
+            # warmer than the style's ink: Sleek's near-black bar reads as a
+            # stock spinner, Signal-Dark's olive as industrial; the brand
+            # blue and the friendly green are in the same pack line
+            if lk["style"] == "Sleek":
+                self.accent = lk["link"]
+            elif lk["style"] == "Signal / Voltage" and lk["dark"]:
+                self.accent = lk["good"]
+            lk["accent"] = self.accent
         else:
             self.line = t.get("border", "#e0e2e8")
         super().__init__(master, bg=self.bg)
@@ -4294,10 +4305,10 @@ class LoaderWindow(tk.Frame):
                 title=F(root=self, family=disp, size=22, weight="bold"),
                 sub=F(root=self, family=body, size=13),
                 status=F(root=self, family=body, size=13),
-                small=F(root=self, family=body, size=10),
-                small_b=F(root=self, family=body, size=10, weight="bold"),
-                mono_small=F(root=self, family=mono_fam, size=10),
-                pct=F(root=self, family=mono_fam if mono else body, size=12),
+                small=F(root=self, family=body, size=12),
+                small_b=F(root=self, family=body, size=12, weight="bold"),
+                mono_small=F(root=self, family=mono_fam, size=11),
+                pct=F(root=self, family=mono_fam if mono else body, size=13),
                 big=F(root=self, family=disp, size=44, weight="bold"),
                 boot=F(root=self, family=mono_fam, size=11),
                 boot_b=F(root=self, family=mono_fam, size=13, weight="bold"),
@@ -4306,10 +4317,10 @@ class LoaderWindow(tk.Frame):
         else:
             self._fonts = {}
             self._font_names = dict(
-                title=mw_font(16, "bold"), sub=mw_font(10),
-                status=mw_font(11, "bold"), small=mw_font(9),
-                small_b=mw_font(9, "bold"), mono_small=mw_font(9),
-                pct=mw_font(10, "bold"), big=mw_font(28, "bold"),
+                title=mw_font(16, "bold"), sub=mw_font(13),
+                status=mw_font(13, "bold"), small=mw_font(11),
+                small_b=mw_font(11, "bold"), mono_small=mw_font(10),
+                pct=mw_font(12, "bold"), big=mw_font(28, "bold"),
                 boot=mw_font(9), boot_b=mw_font(11, "bold"),
                 name=mw_font(18, "bold"))
 
@@ -4357,7 +4368,9 @@ class LoaderWindow(tk.Frame):
         # from the status line (the Welcome Center and a maintenance run)
         self.sub_var = DisplayVar(
             value="Runtime Manager — checking everything is ready"
-            if self.mode == "maintenance" else "")
+            if self.mode == "maintenance" else
+            "" if self.look and self.look["style"] in _LOADER_MONO else
+            "Your network, explained in plain English")
         self.sub_lbl = tk.Label(left, textvariable=self.sub_var,
                                 fg=self.muted, bg=self.bg, font=fn["sub"],
                                 anchor="w")
@@ -4521,9 +4534,9 @@ class LoaderWindow(tk.Frame):
         if boot and self.swiss:
             self.swiss_tab.configure(width=64, height=6)
             self.swiss_tab.pack(anchor="w", pady=(0, 18))
-        self.sub_lbl.configure(anchor="center" if boot and not (
-            self.term or self.swiss) else "w")
         leftish = self.signal or self.bp or self.studio
+        self.sub_lbl.configure(anchor="center" if boot and not (
+            self.term or self.swiss or self.scope or leftish) else "w")
         if boot and leftish:
             # Signal: a board line under the title row; Blueprint: a
             # drawing title block under a dimension line; Studio: the
@@ -5385,8 +5398,8 @@ def warm_up_before_window(loader, cfg):
     loader.warm_step("Remembering text sizes from last time", 0)
     done["text_widths"] = TEXT_WIDTHS.load(loader)
     if needs_calibration(cfg) and not os.environ.get("MW_NO_CALIBRATION"):
-        loader.warm_step("Measuring this computer's speed (first start "
-                         "only)", 0)
+        loader.warm_step("Getting ready: checking how fast this computer is "
+                         "(first time only)", 0)
         box = []
 
         def run():
@@ -5411,8 +5424,8 @@ def warm_up_before_window(loader, cfg):
     # Waited for here (up to 20 s), so it does not compete with the window
     proc = prepare_compiled_copy(cfg=cfg)
     if proc is not None:
-        loader.warm_step("Preparing the helper processes — once per "
-                         "version", 0)
+        loader.warm_step("Getting ready: setting up helpers (first time "
+                         "only)", 0)
         tc = time.perf_counter()
         while proc.poll() is None and time.perf_counter() - tc < 20:
             loader.post_progress(min(99, int(
@@ -36178,6 +36191,27 @@ Click Start watching to see your network live. ¦ Cliquez sur Commencer à obser
 Upload, its own scale: 0 to %s ¦ Envoi, sur sa propre échelle : de 0 à %s ¦ Subida, con su propia escala: de 0 a %s
 Last reading, less than a minute ago ¦ Dernière lecture il y a moins d'une minute ¦ Última lectura hace menos de un minuto
 Nothing is being watched now. ¦ Rien n'est surveillé en ce moment. ¦ Ahora no se está vigilando nada.
+1 health check needs attention ¦ 1 vérification de santé demande de l'attention ¦ 1 control de salud requiere atención
+%d health checks need attention ¦ %d vérifications de santé demandent de l'attention ¦ %d controles de salud requieren atención
+1 more thing is on the Alerts page ¦ 1 autre point se trouve dans la page Alertes ¦ 1 punto más está en la página Alertas
+%d more things are on the Alerts page ¦ %d autres points se trouvent dans la page Alertes ¦ %d puntos más están en la página Alertas
+No health check needs attention ¦ Aucune vérification de santé ne demande d'attention ¦ Ningún control de salud requiere atención
+1 alert is on the Alerts page ¦ 1 alerte se trouve dans la page Alertes ¦ 1 alerta está en la página Alertas
+%d alerts are on the Alerts page ¦ %d alertes se trouvent dans la page Alertes ¦ %d alertas están en la página Alertas
+Data used (full bar = busiest) ¦ Données utilisées (barre pleine = le plus actif) ¦ Datos usados (barra llena = el más activo)
+About %s%% of TCP data packets looked re-sent (possible congestion or weak Wi-Fi). Detected approximately. ¦ Environ %s %% des paquets de données TCP semblent avoir été renvoyés (congestion possible ou Wi-Fi faible). Détection approximative. ¦ Cerca del %s %% de los paquetes de datos TCP parecen haberse reenviado (posible congestión o Wi-Fi débil). Detección aproximada.
+failed ¦ en échec ¦ con fallo
+degraded ¦ dégradé ¦ degradado
+Not checked yet ¦ Pas encore vérifié ¦ Aún sin comprobar
+No DNS lookups seen yet. ¦ Aucune recherche DNS observée pour l'instant. ¦ Aún no se han visto búsquedas DNS.
+No Internet traffic or checks yet. ¦ Pas encore de trafic Internet ni de vérifications. ¦ Aún no hay tráfico de Internet ni comprobaciones.
+Npcap capture driver present. ¦ Pilote de capture Npcap présent. ¦ Controlador de captura Npcap presente.
+Npcap is missing. ¦ Npcap est absent. ¦ Falta Npcap.
+Simulated. ¦ Simulé. ¦ Simulado.
+FIX ¦ À CORRIGER ¦ ARREGLAR
+Getting ready: checking how fast this computer is (first time only) ¦ Préparation : vérification de la vitesse de cet ordinateur (première fois seulement) ¦ Preparándose: comprobando la velocidad de este ordenador (solo la primera vez)
+Getting ready: setting up helpers (first time only) ¦ Préparation : installation des outils auxiliaires (première fois seulement) ¦ Preparándose: instalando las herramientas auxiliares (solo la primera vez)
+Getting ready: remembering how your screen draws text ¦ Préparation : mémorisation de l'affichage du texte sur votre écran ¦ Preparándose: recordando cómo dibuja el texto su pantalla
 """
 
 I18N = {"fr": {}, "es": {}}
@@ -37689,6 +37723,42 @@ _A6_TEXT = [
      r"router."),
 ]
 EVENT_PATTERNS[:0] = _A6_EVENT
+# round G (R5): health-check sentences that stayed English in fr/es
+I18N_PATTERNS += [
+    (r"The DNS server (\S+) didn't answer the test lookup\.",
+     r"Le serveur DNS \1 n'a pas répondu à la recherche de test.",
+     r"El servidor DNS \1 no respondió a la búsqueda de prueba."),
+    (r"(\d+) device\(s\) dropped off and returned 3\+ times in 30 minutes "
+     r"\(often weak Wi-Fi\)\.",
+     r"\1 appareil(s) se sont déconnectés puis reconnectés 3 fois ou plus "
+     r"en 30 minutes (souvent un Wi-Fi faible).",
+     r"\1 dispositivo(s) se desconectaron y volvieron 3 veces o más en 30 "
+     r"minutos (a menudo por un Wi-Fi débil)."),
+    (r"(\d+) of the last (\d+) router checks failed \((\d+)%\)\. Estimated "
+     r"from occasional checks, so treat it as rough\.",
+     r"\1 des \2 dernières vérifications de la box ont échoué (\3 %). "
+     r"Estimation à partir de vérifications occasionnelles : à prendre "
+     r"comme approximatif.",
+     r"\1 de las últimas \2 comprobaciones del router fallaron (\3 %). "
+     r"Estimado a partir de comprobaciones ocasionales: tómelo como "
+     r"aproximado."),
+    (r"([\d.,]+)% of recent lookups failed\.",
+     r"\1 % des recherches récentes ont échoué.",
+     r"El \1 % de las búsquedas recientes falló."),
+    (r"About ([\d.,]+)% of TCP data packets looked re-sent"
+     r"(?: \(possible congestion or weak Wi-Fi\)\. Detected approximately\.)?",
+     r"Environ \1 % des paquets de données TCP semblent renvoyés "
+     r"(congestion ou Wi-Fi faible possibles). Détection approximative.",
+     r"Alrededor del \1 % de los paquetes de datos TCP parecen "
+     r"reenviados (posible congestión o Wi-Fi débil). Detección "
+     r"aproximada."),
+    (r"Lookups are slow \(typically (\d+) ms\)\.",
+     r"Les recherches sont lentes (en général \1 ms).",
+     r"Las búsquedas son lentas (normalmente \1 ms)."),
+    (r"Test lookup answered in (\d+) ms\.",
+     r"La recherche de test a reçu une réponse en \1 ms.",
+     r"La búsqueda de prueba obtuvo respuesta en \1 ms."),
+]
 I18N_PATTERNS[:0] = _A6_EVENT + _A6_TEXT
 I18N_PATTERNS.sort(key=lambda x: 0 if x[0].startswith(
     ("Online now", r"Offline since (\d\d")) else 1)
@@ -96065,7 +96135,7 @@ def t_warm_up_on_the_loading_screen(ctx):
         ld = FakeLoader()
         done = warm_up_before_window(ld, cfg)
         assert ran == [1.5] and done.get("calibration_pps") == 12345
-        assert any("speed" in (t or "") for t in ld.steps), ld.steps
+        assert any("how fast" in (t or "") for t in ld.steps), ld.steps
         assert ld.pumps >= 1 and ld.health in (None, "degraded")
         cal = cfg.get("performance.calibration")
         assert cal["pps"] == 12345 and cal["cores"] == (os.cpu_count() or 1)

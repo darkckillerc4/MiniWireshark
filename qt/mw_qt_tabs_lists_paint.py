@@ -67,13 +67,11 @@ def total(d):
 
 
 def share(d, vmax):
-    """A bar's length: the data on a log scale, so a printer's 700 B and a TV's 300 kB are both readable (the header says so)."""
+    """A bar's length: linear, the busiest device is a full bar, so lengths are honest (a 4% floor keeps a quiet device visible; the header says 'full bar = busiest')."""
     v = total(d)
     if v <= 0 or vmax <= 0:
         return 0
-    if vmax <= 400:
-        return v / vmax
-    return max(.04, math.log(max(v, 100) / 100.0) / math.log(vmax / 100.0))        # from 100 B up to the busiest
+    return max(.04, min(1.0, v / vmax))
 
 
 def news(d):
@@ -264,7 +262,7 @@ def scale_head(lane):
         bx, bw, rx = lane(w)
         e.text(p, bx, h - 20, "0", f, t["muted"], raw=True)
         e.text(p, bx + bw, h - 20, e.fmt_size(max(ctx["vmax"], 1)), f, t["muted"], "r", raw=True)
-        e.text(p, bx + bw / 2, h - 20, e.T_("Data used (log scale)"), f, t["muted"], "c", raw=True)
+        e.text(p, bx + bw / 2, h - 20, e.T_("Data used (full bar = busiest)"), f, t["muted"], "c", raw=True)
         e.text(p, rx, h - 20, e.T_("Total"), f, t["muted"], "r", raw=True)
     return paint
 
@@ -343,7 +341,7 @@ def signal_row(kind):
             xx = r.x() + x0 + lead + (cx if al == "l" else cx + cw - 12)
             if cid in ("state", "status"):
                 bad = (not d["active"]) or (kind == "flow" and d["status"] and not d["active"])
-                code = s.upper()
+                code = s
                 col = t["warn"] if bad else (t["good"] if kind != "flow" or d.get("open") else t["muted"])
                 bw = tw(code, fm) + 14
                 e.box(p, QRectF(xx, r.y() + r.height() / 2 - 11, bw, 22), None, col, 1.5)
@@ -367,7 +365,7 @@ def signal_head(p, w, h, ctx):
     e = E(); t = ctx["t"]; st = ctx["st"]
     e.box(p, QRectF(0, 4, w, h - 8), t["text"])
     f = e.font(st, 12, True, role="mono")
-    head_table(p, w, h, ctx, SIG_FR[ctx["kind"]][1:], 16, h / 2 - 8, f, t["bg"], lead=44, upper=True)
+    head_table(p, w, h, ctx, SIG_FR[ctx["kind"]][1:], 16, h / 2 - 8, f, t["bg"], lead=44, upper=False)
     e.text(p, 16, h / 2 - 8, "#", f, t["bg"], raw=True)
 
 
@@ -411,6 +409,7 @@ def atlas_device(p, r, d, i, vmax, sel, t, dark, st):
     mx0, mx1 = ax + 12, r.right() - 24         # the ruler: a tick-and-diamond on the map scale, no bars
     e.hline(p, mx0, mx1, cyy, t["muted"], 1, .6, [1, 3])
     px = mx0 + (mx1 - mx0) * (total(d) / max(vmax, 1))        # linear: the ruler above carries numbers
+    e.hline(p, mx0, px, cyy, t["accent"], 2)                    # a leader from the scale's zero to the diamond
     p.setPen(Qt.NoPen); p.setBrush(e.C(t["accent"])); p.save(); p.translate(px, cyy); p.rotate(45)
     p.drawRect(QRectF(-4.5, -4.5, 9, 9)); p.restore(); p.setBrush(Qt.NoBrush)
     e.hline(p, r.x() + 28, r.right() - 10, r.bottom() - .5, t["text"], 1, .12)
@@ -634,7 +633,7 @@ def fiber_device(p, r, d, i, vmax, sel, t, dark, st):
     put(p, x + 52, cyy + 2, " · ".join(s for s in (d["ip"], news(d) or sub_of(d, "device")) if s), f, t["muted"], w=w * .24)
     lx0, lx1 = r.x() + w * .30, r.right() - 110
     e.box(p, QRectF(lx0 - 8, cyy - 15, lx1 - lx0 + 16, 30), t["raised"], t["border"], 1, radius=15)     # the lane
-    _glow_path(p, lx0 + 6, lx0 + 6 + (lx1 - lx0 - 12) * max(.10, share(d, vmax) ** .5), cyy, share(d, vmax), t, st)
+    _glow_path(p, lx0 + 6, lx0 + 6 + (lx1 - lx0 - 12) * share(d, vmax), cyy, share(d, vmax), t, st)
     put(p, r.right() - 24, cyy - 9, e.fmt_size(total(d)), e.num_font(st, 14, True), t["text"], "r")
 
 
