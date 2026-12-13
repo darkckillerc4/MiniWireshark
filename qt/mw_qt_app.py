@@ -1102,6 +1102,10 @@ class NavBar(QtWidgets.QFrame):
             lay.setSpacing(2)
             row = lay
         (top if rows == 2 and not side else lay).addLayout(arrows)
+        short = self.win.height() < 800 and side and \
+            self.win.style_name() == "Swiss"
+        self.back.setVisible(not short)       # Alt+Left / Alt+Right remain
+        self.fwd.setVisible(not short)
         if rows == 2 and not side:
             groups = []
             for name in self.order:
@@ -1182,7 +1186,8 @@ class NavBar(QtWidgets.QFrame):
 
     def _compact_css(self):
         small = self.win.style_name() in ("Scope", "Studio")
-        return ("padding:0 3px; letter-spacing:0;" +
+        return (("padding:0 5px;" if self.win.style_name() == "Atlas"
+                 else "padding:0 3px;") + " letter-spacing:0;" +
                 (" font-size:10px;" if small else ""))
 
     def _wrap_form(self, captions):
@@ -2035,6 +2040,7 @@ class Window(QtWidgets.QMainWindow):
                 rl = QtWidgets.QVBoxLayout(self.rail_run)
                 rl.setContentsMargins(0, 0, 0, 8)
                 rl.setSpacing(4)
+                self.rail_run.setFixedHeight(36 * 2 + 4 + 8)
             rl = self.rail_run.layout()
             rl.addWidget(self.start_btn)
             rl.addWidget(self.stop_btn)
@@ -2431,7 +2437,8 @@ class Window(QtWidgets.QMainWindow):
         names = self.visible_names()
         self.nav.set_form(kind, mark, names)
         room = self.width() - 8
-        if kind not in ("side", "wrap") and self.nav.need_width() > room:
+        if kind not in ("side", "wrap") and self.nav.need_width() > room \
+                and self.style_name() in ("Atlas", "Scope", "Studio"):
             # keep the group captions: first without icons, tighter
             self.nav.set_form(kind, mark, names, compact=True)
             self._repolish(self.nav)
@@ -4058,7 +4065,8 @@ def chrome_qss(k, look):
         {quiet_in}
         QLineEdit#search {{ border-radius:16px; min-width:300px;
             background:{mix(bg, fg, .04)}; border:1px solid {k['border']}; }}
-        {HB} {{ background:transparent; border:0; color:{k['muted']}; }}
+        {HB} {{ background:transparent; border:1px solid transparent;
+            color:{k['muted']}; }}
         """,
         "Signal / Voltage": f"""
         {H} {{ background:{fg}; border:0; border-bottom:4px solid {acc}; }}
@@ -4066,17 +4074,18 @@ def chrome_qss(k, look):
         {H} QLabel {{ color:{bg}; }}
         QLabel#headerTitle {{ font-size:17px; font-weight:800;
             letter-spacing:3px; color:{bg}; }}
-        {HB} {{ background:transparent; color:{bg}; border:2px solid {bg};
+        {HB} {{ background:transparent; color:{bg}; border:1px solid {bg};
             border-radius:0; font-weight:700; }}
         {H} QFrame#segmented {{ background:transparent;
             border:2px solid {bg}; border-radius:0; }}
         {H} QToolButton#segment {{ background:transparent; color:{bg};
             border:0; border-radius:0; }}
-        {H} QToolButton#segment:checked {{ background:{acc}; color:{afg};
+        {H} QToolButton#segment:checked {{ background:{bg}; color:{fg};
             border:0; font-weight:800; }}
-        {H} QLineEdit#search {{ background:{bg}; color:{fg}; border:0;
-            border-radius:0; }}
-        {H} QPushButton:disabled, {H} QToolButton:disabled {{
+        {H} QLineEdit#search {{ background:{bg}; color:{fg};
+            border:1px solid {bg}; border-radius:0; }}
+        {H} QPushButton:disabled, {H} QToolButton:disabled,
+        {H} QPushButton#stop:disabled {{
             background:transparent; color:{mix(fg, bg, .45)};
             border:2px solid {mix(fg, bg, .55)}; }}
         {cap} {{ background:{mix(bg, fg, .08)}; border:0;
@@ -4088,9 +4097,11 @@ def chrome_qss(k, look):
         {strip} {{ background:{card}; }}
         QLabel#headerTitle {{ font-family:{SERIF}; font-size:26px;
             font-style:italic; font-weight:400; }}
-        {HB} {{ background:transparent; border:0; border-radius:0;
-            font-family:{SERIF}; font-style:italic; font-size:14px; }}
-        QLineEdit#search {{ background:transparent; border:0;
+        {HB} {{ background:transparent; border:1px solid transparent;
+            border-radius:0; font-family:{SERIF}; font-style:italic;
+            font-size:14px; }}
+        QLineEdit#search {{ background:transparent;
+            border:1px solid transparent;
             border-bottom:1px solid {k['border']}; border-radius:0;
             font-family:{SERIF}; font-style:italic; min-width:180px; }}
         {cap} {{ background:{bg}; border:0;
@@ -4147,16 +4158,16 @@ def chrome_qss(k, look):
         {cap} {{ background:{mix(bg, fg, .13)}; border:0;
             border-bottom:1px solid {k['border']}; }}
         {quiet_in}
-        QPushButton#primary, QPushButton#stop {{ min-height:34px;
-            max-height:34px; font-weight:800; }}
+        QPushButton#primary {{ font-weight:800; }}
         """,
         "Swiss": f"""
         {H} {{ background:{bg}; border:0; border-bottom:3px solid {fg}; }}
         {strip} {{ background:{bg}; }}
         QLabel#headerTitle {{ font-size:24px; font-weight:800;
             letter-spacing:-1px; }}
-        {HB} {{ background:transparent; border:0; border-radius:0;
-            text-decoration:underline; font-weight:500; padding:0 6px; }}
+        {HB} {{ background:transparent; border:1px solid transparent;
+            border-radius:0; text-decoration:underline; font-weight:500;
+            padding:0 6px; }}
         {H} QToolButton#segment {{ background:transparent; border:0;
             border-radius:0; font-weight:500; }}
         {H} QToolButton#segment:checked {{ background:transparent;
@@ -4164,6 +4175,9 @@ def chrome_qss(k, look):
         {cap} {{ background:{bg}; border:0;
             border-bottom:1px solid {k['border']}; }}
         {quiet_in}
+        QFrame#nav QPushButton#navItem {{ min-height:26px; max-height:26px;
+            padding:0 10px; }}
+        QFrame#nav QLabel#navCaption {{ padding:4px 6px 0 13px; }}
         QFrame#railRun QPushButton {{ min-height:36px; max-height:36px;
             border-radius:0; font-weight:700; text-align:center; }}
         QFrame#railRun QPushButton#stop, QWidget#railRun QPushButton#stop {{
@@ -4181,15 +4195,17 @@ def chrome_qss(k, look):
         QLabel#headerTitle {{ font-size:15px; font-weight:700; color:{acc}; }}
         {cap} {{ background:{bg}; border:0; }}
         {quiet_in}
-        QPushButton, QToolButton {{ background:transparent; border:0;
+        QPushButton, QToolButton {{ background:transparent; border:1px solid transparent;
             border-radius:0; padding:0 6px; }}
         QPushButton:hover, QToolButton:hover {{ background:{fg}; color:{bg}; }}
-        QPushButton#primary {{ background:transparent; color:{acc};
-            border:0; font-weight:700; }}
+        QPushButton#primary {{ background:{mix(bg, fg, .28)}; color:{fg};
+            border:1px solid {fg}; font-weight:700; }}
+        QPushButton#primary:hover {{ background:{mix(bg, fg, .4)}; }}
         QToolButton#segment:checked {{ background:transparent; border:0;
             color:{acc}; font-weight:700; }}
         QLineEdit#search, QLineEdit#capFilter {{ background:transparent;
-            border:0; border-bottom:1px solid {fg}; border-radius:0;
+            border:1px solid transparent; border-bottom:1px solid {fg};
+            border-radius:0;
             padding:0 4px; }}
         QPushButton::menu-indicator {{ image:none; width:0; }}
         QFrame#segmented {{ border:0; background:transparent; }}
@@ -4202,14 +4218,16 @@ def chrome_qss(k, look):
             color:{acc}; }}
         {cap} {{ background:{bg}; border:0; }}
         {quiet_in}
-        QPushButton, QToolButton {{ background:transparent; border:0;
+        QPushButton, QToolButton {{ background:transparent; border:1px solid transparent;
             border-radius:0; padding:0 6px; color:{acc}; }}
         QPushButton:hover, QToolButton:hover {{ background:{acc};
             color:{bg}; }}
-        QPushButton#primary {{ background:transparent; color:{acc};
-            border:0; font-weight:700; }}
+        QPushButton#primary {{ background:{acc}; color:{bg};
+            border:1px solid {acc}; font-weight:700; }}
+        QPushButton#primary:hover {{ background:{mix(acc, bg, .15)}; }}
         QLineEdit#search, QLineEdit#capFilter {{ background:transparent;
-            border:0; border-bottom:1px solid {mix(bg, acc, .6)};
+            border:1px solid transparent;
+            border-bottom:1px solid {mix(bg, acc, .6)};
             border-radius:0; padding:0 4px; color:{acc}; }}
         QPushButton::menu-indicator {{ image:none; width:0; }}
         QFrame#segmented {{ border:0; background:transparent; }}
