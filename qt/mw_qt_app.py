@@ -4157,17 +4157,19 @@ def chrome_qss(k, look):
         QPushButton, QToolButton {{ {mono} font-size:12px; }}
         """,
         "Fiber": f"""
-        {H} {{ background:{mix(bg, acc, .07)}; border:0;
+        {H} {{ background:{mix(bg, acc, .15)}; border:0;
             border-bottom:1px solid {mix(bg, acc, .45)}; }}
-        {strip} {{ background:{mix(bg, acc, .07)}; }}
+        {strip} {{ background:{mix(bg, acc, .15)}; }}
+        QFrame#statusBar {{ background:{mix(bg, acc, .18)}; }}
         QLabel#headerTitle {{ {mono} font-size:15px; color:{acc};
             font-weight:500; }}
-        {cap} {{ background:{mix(bg, acc, .03)}; border:0;
+        {cap} {{ background:{mix(bg, acc, .10)}; border:0;
+            border-top:1px solid {mix(bg, acc, .45)};
             border-bottom:1px solid {mix(bg, acc, .3)}; }}
-        QFrame#nav {{ background:{mix(bg, acc, .09)}; border:0;
+        QFrame#nav {{ background:{mix(bg, acc, .16)}; border:0;
             border-top:1px solid {mix(bg, acc, .25)};
             border-bottom:1px solid {mix(bg, acc, .5)}; }}
-        QFrame#body {{ background:{mix(bg, acc, .03)}; }}
+        QFrame#body {{ background:{mix(bg, acc, .07)}; }}
         {quiet_in}
         {HB} {{ background:transparent; border:1px solid {mix(bg, acc, .4)};
             border-radius:6px; color:{acc}; }}
@@ -4782,8 +4784,9 @@ def forms_qss(k, look):
     QToolTip {{ background:{bg}; color:{accent}; border:1px solid {accent};
         font-family:{mono}; }}""",
         "Fiber": f"""
-    QLineEdit, QComboBox, QAbstractSpinBox {{ background:{mix(bg, accent, .05)};
-        border:1px solid {mix(bg, accent, .45)}; border-radius:10px; }}
+    QLineEdit, QComboBox, QAbstractSpinBox {{ background:{mix(bg, accent, .06)};
+        border:0; border-left:3px solid {mix(bg, accent, .6)};
+        border-bottom:1px solid {mix(bg, accent, .35)}; border-radius:0; }}
     QLineEdit:hover, QComboBox:hover, QAbstractSpinBox:hover {{
         border-color:{accent}; }}
     QMenu {{ background:{card}; border:1px solid {mix(bg, accent, .45)};
@@ -4941,6 +4944,19 @@ def forms_qss(k, look):
         border-radius:0; font-family:{mono}; }}""",
     }
     out.append(fields.get(look, fields["Sleek"]))
+    # a field's box is CONTROL_H high whatever borders its form draws
+    bw = {"Signal / Voltage": 4, "Atlas": 1, "Scope": 0, "Root": 1,
+          "Fiber": 1}.get(
+        look, 2)
+    hh = CONTROL_H - bw
+    out.append(f"QLineEdit, QComboBox, QAbstractSpinBox {{ min-height:{hh}px;"
+               f" max-height:{hh}px; }}")
+    if look == "Root":
+        out.append(f"QLineEdit#capFilter, QLineEdit#search {{ min-height:{CONTROL_H - 2}px;"
+                   f" max-height:{CONTROL_H - 2}px; }}")
+    if look in ("Signal / Voltage", "Atlas"):    # the header search keeps
+        out.append(f"QLineEdit#search {{ min-height:{CONTROL_H - 2}px;"
+                   f" max-height:{CONTROL_H - 2}px; }}")   # its own edge
     out.append("QToolButton#inspectorClose { border:0; background:"
                "transparent; }")
     return "\n".join(out)

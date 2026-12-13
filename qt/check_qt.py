@@ -236,6 +236,149 @@ def focus_checks(win, tag, tab, name):
         c.clearFocus()
 
 
+def twin_differs(w):
+    """True when control w draws differently from a stock Qt twin (same
+    type, text, state, size, the app palette, no style sheet)."""
+    t = type(w)
+    twin = t()
+    twin.setAttribute(QtCore.Qt.WA_DontShowOnScreen, True)
+    if isinstance(w, QtWidgets.QAbstractButton):
+        twin.setText(w.text())
+        twin.setChecked(w.isChecked())
+    elif isinstance(w, QtWidgets.QComboBox):
+        twin.addItems([w.itemText(i) for i in range(w.count())])
+        twin.setCurrentIndex(w.currentIndex())
+    elif isinstance(w, QtWidgets.QLineEdit):
+        twin.setText(w.text())
+        twin.setPlaceholderText(w.placeholderText())
+    elif isinstance(w, QtWidgets.QAbstractSpinBox):
+        twin.setValue(w.value())
+    twin.resize(w.size())
+    a = w.grab().toImage()
+    b = twin.grab().toImage()
+    twin.deleteLater()
+    if a.size() != b.size():
+        return True
+    return bytes(a.constBits())[:a.sizeInBytes()] != \
+        bytes(b.constBits())[:b.sizeInBytes()]
+
+
+STOCK_STATS = {"seen": 0}
+STOCK_TYPES = (QtWidgets.QCheckBox, QtWidgets.QRadioButton,
+               QtWidgets.QComboBox, QtWidgets.QLineEdit,
+               QtWidgets.QAbstractSpinBox)
+
+
+def stock_checks(win, tag, name):
+    """Every native control that is shown is drawn in the style's own
+    form: none renders pixel-identical to a stock Qt control."""
+    for w in win.findChildren(QtWidgets.QWidget):
+        if not isinstance(w, STOCK_TYPES) or not w.isVisible() or \
+                w.width() < 8 or w.height() < 8 or \
+                isinstance(w.parent(), (QtWidgets.QComboBox,
+                                        QtWidgets.QAbstractSpinBox)):
+            continue
+        if isinstance(w, QtWidgets.QLineEdit) and w.parent() is not None \
+                and isinstance(w.parent(), QtWidgets.QAbstractSpinBox):
+            continue
+        STOCK_STATS["seen"] += 1
+        if not twin_differs(w):
+            fail(f"{tag}: {name}: a stock Qt control is shown: "
+                 f"{w.metaObject().className()} "
+                 f"{(getattr(w, 'text', lambda: '')() or w.objectName())!r}")
+    # a menu and a scroll bar, the way a view would build them
+    menu = QtWidgets.QMenu(win)
+    menu.addAction("x")
+    bar = QtWidgets.QScrollBar(QtCore.Qt.Vertical, win)
+    bar.setRange(0, 50)
+    bar.resize(14, 120)
+    for w in (menu, bar):
+        ref = type(w)() if not isinstance(w, QtWidgets.QScrollBar) \
+            else QtWidgets.QScrollBar(QtCore.Qt.Vertical)
+        if isinstance(w, QtWidgets.QMenu):
+            ref.addAction("x")
+        else:
+            ref.setRange(0, 50)
+            ref.resize(14, 120)
+        w.ensurePolished()
+        if w.styleSheet() == "" and w.palette() == ref.palette() and \
+                w.style() is ref.style():
+            fail(f"{tag}: {type(w).__name__} has no style sheet form")
+        ref.deleteLater()
+    menu.deleteLater()
+    bar.deleteLater()
+
+
+def ring_load_checks(win, tag):
+    """The focus ring is for the keyboard: none after a view opens or a
+    mouse click, shown after Tab."""
+    from PySide6 import QtTest
+    ring = win.focus_ring
+    win.activateWindow()
+    win.raise_()
+    ring.keyboard = False
+    win.goto("devices")
+    pump(200)
+    win.focus_view()
+    pump(100)
+    if ring.isVisible():
+        fail(f"{tag}: a focus ring is drawn right after the view opens")
+    fw = QtWidgets.QApplication.focusWidget()
+    if fw is not None and win.isAncestorOf(fw) and \
+            not isinstance(fw, QtWidgets.QPushButton) and \
+            fw.property("mwKbd"):
+        fail(f"{tag}: {fw.metaObject().className()} starts focus-marked")
+    tab = win.tabs.get("devices")
+    ctl = [c for _n, c in tab.controls() if isinstance(c, (
+        QtWidgets.QLineEdit, QtWidgets.QCheckBox)) and c.isVisible()]
+    if ctl:
+        c = ctl[0]
+        QtTest.QTest.mouseClick(c, QtCore.Qt.LeftButton)
+        pump(120)
+        if ring.isVisible():
+            fail(f"{tag}: a focus ring is drawn after a mouse click on "
+                 f"{c.metaObject().className()}")
+        QtTest.QTest.keyClick(c, QtCore.Qt.Key_Tab)
+        pump(120)
+        if not ring.isVisible():
+            fail(f"{tag}: no focus ring after Tab")
+        fw = QtWidgets.QApplication.focusWidget()
+        if fw is not None:
+            fw.clearFocus()
+        pump(60)
+        ring.keyboard = False
+
+
+def state_text_checks(win, tag):
+    """One statement of the state: no text repeats another among the
+    state line, the bottom bar and the demo note; one Start button."""
+    texts = []
+    for w in (win.state_lead, win.state_text, win.state_btn, win.folio,
+              win.status_text, win.banner_text):
+        if w.isVisible() and w.text().strip():
+            texts.append((w.objectName() or type(w).__name__,
+                          w.text().strip().lower()))
+    for i, (na, a) in enumerate(texts):
+        for nb, b in texts[i + 1:]:
+            if len(a) > 3 and len(b) > 3 and (a in b or b in a):
+                fail(f"{tag}: the state is said twice: {na}={a!r} "
+                     f"{nb}={b!r}")
+    sb = win.findChild(QtWidgets.QFrame, "statusBar")
+    demo = sum(1 for w in sb.findChildren(QtWidgets.QLabel)
+               if w.isVisible() and "demo data" in w.text().lower())
+    if demo > 1:
+        fail(f"{tag}: 'Demo data' appears {demo} times in the status bar")
+    starts = [b for b in win.findChildren(QtWidgets.QPushButton)
+              if b.isVisible() and b.text().strip() ==
+              win.start_btn.text().strip()]
+    if len(starts) > 1:
+        fail(f"{tag}: {len(starts)} Start buttons are shown")
+    nc = win.iface_box.currentText().strip().lower()
+    if nc in (win.card_lbl.text().strip(" :").lower(), "network card", ""):
+        fail(f"{tag}: the network card box shows its own label "
+             f"({win.iface_box.currentText()!r})")
+
+
 def api_checks(win, tag):
     """The shell's interface for the views (BACKLOG 1B) is there and works."""
     for n in ("field", "fit_combo", "note", "count_text", "later_button",
@@ -429,6 +572,12 @@ def check(win):
                 fail(f"{tag}: shell checks raised {e!r}")
             if w == 1440 and style == "Sleek" and theme == "Light":
                 api_checks(win, tag)
+            try:
+                state_text_checks(win, tag)
+                if style and w == 1440:
+                    ring_load_checks(win, tag)
+            except Exception as e:                   # noqa: BLE001
+                fail(f"{tag}: state/ring checks raised {e!r}")
             for b in win.nav.findChildren(QtWidgets.QPushButton):
                 if b.isVisible() and b.width() < \
                         b.fontMetrics().horizontalAdvance(b.text()):
@@ -492,6 +641,8 @@ def check(win):
                     GREY[(w, name, style, theme)] = small_grey(win)
                 if style and w == 1440:
                     focus_checks(win, tag, tab, name)
+                if style and name in ("devices", "alerts", "map"):
+                    stock_checks(win, tag, name)
                 for cname, c in tab.controls():
                     if c is None:
                         fail(f"{tag}: {cname} is missing")
