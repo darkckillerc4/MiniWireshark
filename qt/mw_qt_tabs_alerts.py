@@ -105,7 +105,14 @@ class DetailCard(QtWidgets.QFrame):
         self._styled = key
         g = lambda k, fb="#888888": t.get(k) or fb          # noqa: E731
         text, mut, acc, edge = g("text"), g("muted"), g("accent"), g("edge")
-        fam = (lambda r: eng.font_css(st, r)) if hasattr(eng, "font_css") else (lambda r: "sans-serif")
+        have = set(QtGui.QFontDatabase.families())
+
+        def fam(role):                      # a style sheet takes one family: the first of the look's stack that is installed
+            stack = eng.font_stack(st, role)
+            for f in stack:
+                if f in have:
+                    return '"%s"' % f
+            return next((f for f in stack if f in ("monospace", "serif", "sans-serif")), "sans-serif")
         mono, serif = fam("mono"), fam("serif")
         for w, base in ((self.h1, "What it means"), (self.h2, "What to do"), (self.h3, "What was seen")):
             b = T(base)
