@@ -40,6 +40,12 @@ def wordof(e):
     return {"DANGER": T("Danger"), "WARNING": T("Warning"), "INFO": T("Info")}[e["sev"]]
 
 
+def tagword(e, n=9):
+    """The severity word for a narrow cell: "Avertissement" becomes "Avert." instead of being elided."""
+    w = wordof(e)
+    return w if len(w) <= n else T("Warn.")
+
+
 def meta(e):
     s = e["who"] if e.get("who") else ""
     if e["count"] > 1 and not e.get("group"):
@@ -136,10 +142,10 @@ class Signal(Base):
         blk = QRectF(18, y + 6, 100, 24)
         if s:
             ink.rect(blk, c)
-            ink.tx(blk.x() + 8, blk.y() + 4, wordof(e).upper(), 13, on(c, t), True, "mono", w=88)
+            ink.tx(blk.x() + 8, blk.y() + 4, tagword(e).upper(), 13, on(c, t), True, "mono", w=88)
         else:
             ink.rect(blk, None, t["text"], 1)
-            ink.tx(blk.x() + 8, blk.y() + 4, (T("Seen") if e["ack"] else wordof(e)).upper() if not e.get("group") else T("Joined").upper(), 13, t["text"], False, "mono", w=88)
+            ink.tx(blk.x() + 8, blk.y() + 4, (T("Seen") if e["ack"] else tagword(e)).upper() if not e.get("group") else T("Joined").upper(), 13, t["text"], False, "mono", w=88)
         if e.get("group"):
             ink.chev(136, y + 18, e.get("open"), t["text"])
         ink.tx(130 + (14 if e.get("group") else 0), y + 8, e["title"], 14, t["text"], s, w=W * .70 - 150)
@@ -187,11 +193,22 @@ class Atlas(Base):
 class Scope(Base):
     m, gap, head_h, top = 14, 2, 26, 138
 
+    @staticmethod
+    def lane(board):
+        """The DANGER / WARNING / INFO time lane is an instrument for Advanced; a Beginner or a page with a few events has no use for it."""
+        c = board.ctx
+        return not c.get("beg") and c.get("nrows", 9) >= 4
+
+    def top_of(self, board):
+        return self.top if self.lane(board) else 0
+
     def rh(self, e, cw, board):
         return 30 if not serious(e) else 30 + 18 * self.wrapn(board, e, 13, cw - 40, 2, "mono") + 36
 
     def decor(self, ink, board, W, H):
         t = ink.t; c = board.ctx
+        if not self.lane(board):
+            return
         r = QRectF(self.m, 12, W - 2 * self.m, 114)
         ink.rect(r, t["raised"], t["border"], 2)
         ink.rect(r.adjusted(4, 4, -4, -4), None, t["border"], 1)
@@ -201,7 +218,7 @@ class Scope(Base):
         for i, (k, lab) in enumerate((("DANGER", T("Danger")), ("WARNING", T("Warning")), ("INFO", T("Info")))):
             y = r.y() + 26 + i * 28
             ink.hl(px0, px1, y, t["muted"], 1, 0.35, [2, 4])
-            ink.tx(r.x() + 14, y - 8, lab.upper(), 12, t["accent"], True, "mono", w=70)
+            ink.tx(r.x() + 14, y - 8, (lab if len(lab) <= 9 else T("Warn.")).upper(), 12, t["accent"], True, "mono", w=70)
         for i in range(0, 11):
             x = px0 + (px1 - px0) * i / 10
             ink.vl(x, r.y() + 12, r.bottom() - 22, t["muted"], 1, 0.18)
@@ -281,19 +298,23 @@ class Blueprint(Base):
         w = cw - 2 * self.m
         return 18 + 18 * self.titn(e, 14, w * .78 - 210 - 34, 3) + 18 * self.wrapn(board, e, 13, w * .78 - 210 - 20, 2) + 40
 
+    _beg = False
+
     def cx(self, W):
         w = W - 2 * self.m
+        if self._beg:                    # no REV column for a Beginner: it is drawing jargon
+            return [self.m, self.m + 54, self.m + 54, self.m + 170, self.m + w * .78, self.m + w]
         return [self.m, self.m + 54, self.m + 94, self.m + 210, self.m + w * .78, self.m + w]
 
     def decor(self, ink, board, W, H):
-        t = ink.t; c = self.cx(W)
+        t = ink.t; self._beg = bool(board.ctx.get("beg")); c = self.cx(W)
         ink.rect(QRectF(c[0], 4, W - 2 * self.m, 26), t["raised"], t["text"], 1.2)
-        for i, (x, s) in enumerate(zip(c[:5], (T("No."), T("Rev"), T("Status"), T("What happened"), T("Where / when")))):
+        for i, (x, s) in enumerate(zip(c[:5], ("#" if self._beg else T("No."), "" if self._beg else T("Rev"), T("Status"), T("What happened"), T("Where / when")))):
             ink.tx(x + 8, 9, s.upper(), 12, t["text"], True, w=c[i + 1] - x - 10)
-        for x in c[1:5]:
+        for x in (c[1:5] if not self._beg else c[2:5]):
             ink.vl(x, 4, 30, t["text"], 1)
         ink.rect(QRectF(c[0], 30, W - 2 * self.m, max(H - 56, 0)), None, t["text"], 1.2)
-        for x in c[1:5]:
+        for x in (c[1:5] if not self._beg else c[2:5]):
             ink.vl(x, 30, max(H - 26, 30), t["text"], 0.8, 0.6)
 
     def head_paint(self, ink, r, e, st):
@@ -307,7 +328,8 @@ class Blueprint(Base):
             ink.rect(r, t["select"], None, 1, 0, 0.35)
         ink.hl(r.x(), r.right(), r.bottom(), t["text"], 0.8, 0.6)
         ink.tx(c[0] + 8, r.y() + 9, "%03d" % e["n"] if not e.get("group") else "---", 13, t["muted"], False, "mono", num=True)
-        ink.tx(c[1] + 8, r.y() + 9, chr(64 + min(26, max(1, e["count"]))) if not e.get("group") else "", 13, t["text"], False, "mono")
+        if not self._beg:
+            ink.tx(c[1] + 8, r.y() + 9, chr(64 + min(26, max(1, e["count"]))) if not e.get("group") else "", 13, t["text"], False, "mono")
         stt = (T("Closed") if e["ack"] else wordof(e)) if not e.get("group") else T("Joined")
         ink.tx(c[2] + 8, r.y() + 9, stt, 13, t["text"], s, w=c[3] - c[2] - 12)
         if s:

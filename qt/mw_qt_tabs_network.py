@@ -324,6 +324,8 @@ class HealthView(QtTab):
             for i_, r_ in enumerate(rows):
                 if r_[1] in ("ok", "info"):
                     stale_ok += 1; self._stale.add(r_[0]); rows[i_] = (r_[0], "unknown", r_[2])
+                elif r_[1] == "unknown":             # never ran: still "Not live", one word, never "Not checked" beside it
+                    self._stale.add(r_[0])
         order = list(labels)
         rows.sort(key=lambda r: (self.ORDER.get(r[1], 9), order.index(r[0])))
         n = len(rows); cnt = {k: sum(1 for r in rows if r[1] == k) for k in ("danger", "warning", "info", "ok", "unknown")}
@@ -368,8 +370,8 @@ class HealthView(QtTab):
             nonlocal i
             i += 1
             todo = T(HEALTH_DO.get(k, "")) if sev in ("danger", "warning") and HEALTH_DO.get(k) else ""
-            if k in self._stale:
-                txt_ = T("Last result") + ": " + tr_check(txt_)
+            if k in self._stale:                 # no figure under a Not live badge: an old number reads as a current one
+                txt_ = T("Checks only run while watching.")
             else:
                 txt_ = tr_check(txt_)
             return dict(kind="row", key=k, sev=sev, title=T(labels[k]), detail=txt_, todo=todo, n=i, i=i, beg=beg, stale=k in self._stale,

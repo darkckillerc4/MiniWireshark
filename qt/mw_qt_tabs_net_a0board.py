@@ -139,6 +139,9 @@ class Skin:
     minw = 0             # grid: min cell width (0 = one column)
     left = 0             # extra left inset for the list (Swiss numeral column, Atlas margin)
 
+    def top_of(self, board):                     # the decor's height can depend on the page (Beginner, few rows)
+        return self.top
+
     def cols(self, W):
         return 1 if not self.minw else max(1, int((W - 2 * self.m + self.gap) // (self.minw + self.gap)))
 
@@ -172,6 +175,7 @@ class Board(QtWidgets.QAbstractScrollArea):
         self.hot = []
         self.ctx = {}
         self.skins = {}
+        self._pad = 0
         self.setFrameShape(QtWidgets.QFrame.NoFrame)
         self.setFocusPolicy(Qt.StrongFocus)
         self.setAccessibleName(name)
@@ -211,7 +215,7 @@ class Board(QtWidgets.QAbstractScrollArea):
         cols = sk.cols(W)
         inner = W - 2 * sk.m - sk.left
         cw = (inner - sk.gap * (cols - 1)) / cols
-        y, cells, line, x0 = sk.top + sk.m / 2, [], [], sk.m + sk.left
+        y, cells, line, x0 = sk.top_of(self) + sk.m / 2, [], [], sk.m + sk.left
         self.cols = cols
 
         def flush():
@@ -237,6 +241,17 @@ class Board(QtWidgets.QAbstractScrollArea):
         flush()
         self.total = int(y + sk.bottom)
         self.cells = cells
+        # the first screen ends on a card boundary: a half-drawn last card reads as cut-off, so the viewport gives up
+        # the few pixels under the last whole card (only while the list scrolls, and only a little)
+        full = self.viewport().height() + self._pad
+        pad = 0
+        if self.total > full + 4:
+            fit = max([c[0].bottom() for c in cells if c[0].bottom() <= full] or [0])
+            if fit > 0.5 * full and 2 <= full - fit < min(140, 0.35 * full):
+                pad = int(full - fit)
+        if pad != self._pad:
+            self._pad = pad
+            self.setViewportMargins(0, 0, 0, pad)
         sb = self.verticalScrollBar()
         sb.setRange(0, max(0, self.total - self.viewport().height())); sb.setPageStep(self.viewport().height())
         self.viewport().update()

@@ -224,7 +224,7 @@ class AlertsView(QtTab):
         self.sev.setAccessibleName(T("Severity")); self.sev.currentIndexChanged.connect(self.rebuild)
         fl.addWidget(self.sev)
         self.q = QtWidgets.QLineEdit(); self.q.setPlaceholderText(T("Search alerts"))
-        self.q.setAccessibleName(T("Search alerts")); self.q.setClearButtonEnabled(True); self.q.setMinimumWidth(200)
+        self.q.setAccessibleName(T("Search alerts")); self.q.setClearButtonEnabled(True); self.q.setMinimumWidth(160)
         self._soon = QtCore.QTimer(self, singleShot=True, interval=150, timeout=self.rebuild)
         self.q.textChanged.connect(lambda _s: self._soon.start())
         fl.addWidget(self.q)
@@ -416,7 +416,7 @@ class AlertsView(QtTab):
         self._rows = {d["key"]: d for d in rows}
         ents = self._entries(rows)
         ts = [d["ts"] for d in rows if d["ts"]]
-        ctx = dict(t0=min(ts + [time.time() - 3600]), t1=max(ts + [time.time()]),
+        ctx = dict(beg=beg, nrows=len([d for d in rows if not d.get('group')]), t0=min(ts + [time.time() - 3600]), t1=max(ts + [time.time()]),
                    serious=st.count, n_alert=st.n_alert, n_health=st.n_health, parts=parts_text(st),
                    headline=st.headline if st.count else T("Nothing needs attention"))
         self.list.set_entries(ents, ctx)
