@@ -36178,6 +36178,8 @@ Scale ¦ Échelle ¦ Escala
 Living Room TV ¦ Télévision du salon ¦ Televisor del salón
 Click Start watching to see your network live. ¦ Cliquez sur Commencer à observer pour voir votre réseau en direct. ¦ Pulse Empezar a observar para ver su red en directo.
 Upload, its own scale: 0 to %s ¦ Envoi, sur sa propre échelle : de 0 à %s ¦ Subida, con su propia escala: de 0 a %s
+Last reading, less than a minute ago ¦ Dernière lecture il y a moins d'une minute ¦ Última lectura hace menos de un minuto
+Nothing is being watched now. ¦ Rien n'est surveillé en ce moment. ¦ Ahora no se está vigilando nada.
 """
 
 I18N = {"fr": {}, "es": {}}
