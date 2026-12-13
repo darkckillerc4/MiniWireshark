@@ -308,6 +308,15 @@ def shell_checks(win, tag, style, theme, w):
         fail(f"{tag}: folio of dash changes with the mode: {f1!r} {f2!r}")
 
 
+def _badge_of(text):
+    """The badge number a nav item ends with ("Alerts  2", "[CH7 alerts 2]",
+    "7:alerts (2)"), '' when it has none (a "7:" or "CH7" prefix is the
+    view's own number, not a badge)."""
+    import re
+    m = re.search(r"(?:^|[\s(\[])(\d+)[)\]]?\s*\*?$", text.strip())
+    return m.group(1) if m else ""
+
+
 def count_checks(win, tag, st=None, view=None):
     """ONE count: the number of things to check (open warning/danger alerts
     plus failing health checks, deduplicated; see CONTRACT.md) is the badge,
@@ -331,14 +340,14 @@ def count_checks(win, tag, st=None, view=None):
         if b is None or not b.isVisible():
             continue
         if part:
-            shown = re.findall(r"\d+", re.sub(r"CH\d+", "", b.text()))
-            if not shown or shown[-1] != str(part):
+            shown = _badge_of(b.text())
+            if shown != str(part):
                 fail(f"{tag}: the {nm} tab reads {b.text()!r}, part {part}")
             if str(part) not in b.accessibleName() or \
                     b.accessibleName().strip() == b.text().strip():
                 fail(f"{tag}: the {nm} badge is not labelled in its "
                      f"accessible name: {b.accessibleName()!r}")
-        elif re.search(r"\d", re.sub(r"CH\d+", "", b.text())):
+        elif _badge_of(b.text()):
             fail(f"{tag}: the {nm} tab shows {b.text()!r} with no "
                  f"{nm} to look at")
     nums = re.findall(r"\d+", st.headline)
