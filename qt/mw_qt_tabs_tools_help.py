@@ -149,14 +149,14 @@ class QuickCard(QtWidgets.QAbstractButton):
         big = 16777215
         pol = QtWidgets.QSizePolicy
         if form == "strip":
-            self.setMinimumHeight(120)
-            self.setMaximumHeight(big)
+            self.setMinimumHeight(128)
+            self.setMaximumHeight(150)          # as tall as its words, never a tall empty channel
             self.setFixedWidth(210)
-            self.setSizePolicy(pol.Fixed, pol.Expanding)
+            self.setSizePolicy(pol.Fixed, pol.Fixed)
         else:
             self.setMinimumWidth(0)
             self.setMaximumWidth(big)
-            h = {"row": 58, "line": 38}.get(form, 100)
+            h = {"row": 58, "line": 38, "node": 78, "pill": 44}.get(form, 100)
             self.setFixedHeight(h)
             self.setSizePolicy(pol.Expanding, pol.Fixed)
         self.update()
@@ -178,15 +178,26 @@ class QuickCard(QtWidgets.QAbstractButton):
             e.hline(p, 0, W, 1, t["text"], 2)
             tx(c, p, 8, 22, self.title, c.f(15, True), ink, W - 16)
             tx(c, p, 8, 42, self.body, c.f(12), mu, W - 16)
+        elif self.form == "node":                    # Fiber: a node on a line, no box
+            ac = t["accent"]
+            r0 = 7 if hov else 5
+            e.hline(p, 8, W if self.idx < 3 else W * .45, 16, t["muted"], 2, .6)
+            p.setPen(QtGui.QPen(QtGui.QColor(ac), 2))
+            p.setBrush(QtGui.QColor(ac) if hov else QtGui.QColor(t["bg"]))
+            p.drawEllipse(QRectF(8 - r0, 16 - r0, 2 * r0, 2 * r0))
+            tx(c, p, 4, 42, self.title, c.f(15, True), ink, W - 16)
+            tx(c, p, 4, 62, self.body, c.f(12), mu, W - 16)
+        elif self.form == "pill":                    # Sleek: a rounded ask-chip
+            r = QRectF(1, 3, W - 2, H - 6)
+            p.setPen(QtGui.QPen(QtGui.QColor(t["accent"] if hov else t["border"]), 1.5 if hov else 1))
+            p.setBrush(QtGui.QColor(t["surf"]))
+            p.drawRoundedRect(r, r.height() / 2, r.height() / 2)
+            tx(c, p, 20, H // 2, self.title, c.f(14, True), ink, W - 40)
         elif self.form == "strip":                   # Scope / Studio: a channel
             r = QRectF(1, 1, W - 2, H - 2)
             e.paint_card(p, r, st, t, selected=hov, dark=c.dark)
             if st == "Studio":
-                x = W - 22                            # a fader slot with a cap
-                e.box(p, QRectF(x, 18, 4, H - 36), t["bg"], t["muted"], 1, radius=2)
-                y = 18 + (H - 36) * (.55 - .12 * (self.idx - 1))
-                e.box(p, QRectF(x - 7, y - 7, 18, 14), t["accent"], t["text"], 1, radius=3)
-                tw = W - 56
+                tw = W - 28
             else:
                 tx(c, p, 14, 22, f"CH{self.idx}", c.mono(11, True), t["accent"])
                 e.hline(p, 14, W - 14, 32, t["muted"], 1, .5)
@@ -201,6 +212,8 @@ class QuickCard(QtWidgets.QAbstractButton):
             for ln in e.wrap(self.body, bf, tw, 5):
                 tx(c, p, 14, y, ln, bf, mu)
                 y += 17
+            if st == "Studio":                     # a verb, not a fader
+                tx(c, p, 14, H - 16, T("Open"), c.f(12, True), t["accent"])
         else:                                        # line: Swiss / Root / Phosphor
             cy = H // 2
             if st == "Swiss":
@@ -356,7 +369,7 @@ def compose(host, parts, spec):
 # list, A = the article and its buttons
 HELP_FORMS = {
     # calm cards: the three questions as cards over an index rail and one article
-    "Sleek": ("v", [("h", ["Q"], [1]), ("h", ["T", "A"], [0, 1])], [0, 1], 12),
+    "Sleek": ("h", ["T", ("v", ["Q", "A", None], [0, 0, 1], 12)], [0, 1], 16),
     # departure board: the article is the board, the questions are its rows
     "Signal / Voltage": ("h", ["A", ("v", ["Q", "T"], [0, 1], 10)], [3, 0], 16),
     # field guide: index at the margin, article, the questions as "see also" below
@@ -376,8 +389,8 @@ HELP_FORMS = {
     # menu screen: questions over the menu on the left, the text on the right
     "Phosphor": ("h", [("v", ["Q", "T"], [0, 1], 8), "A"], [0, 1], 14),
 }
-HELP_Q = {"Sleek": "card", "Signal / Voltage": "row", "Atlas": "card",
-          "Scope": "strip", "Fiber": "card", "Blueprint": "card",
+HELP_Q = {"Sleek": "pill", "Signal / Voltage": "row", "Atlas": "card",
+          "Scope": "strip", "Fiber": "node", "Blueprint": "card",
           "Studio": "strip", "Swiss": "line", "Root": "line",
           "Phosphor": "line"}
 HELP_T = {"Signal / Voltage": 300, "Atlas": 250, "Scope": 250, "Fiber": 260,
@@ -385,28 +398,26 @@ HELP_T = {"Signal / Voltage": 300, "Atlas": 250, "Scope": 250, "Fiber": 260,
           "Phosphor": 320, "Sleek": 268}
 
 SRC_FORMS = {
-    # calm: list, check and helpers at the left; a detail pane at the right
+    # calm: list, check and the helpers line at the left; a detail pane at the right
     "Sleek": ("h", [("v", ["L", "R", "H", None], [0, 0, 0, 1], 14), "D"], [3, 2], 16),
-    # departure board: the register first, helpers in a row, the check below
-    "Signal / Voltage": ("v", ["L", "H", "R", None], [0, 0, 0, 1], 12),
-    # plate: the reconciliation heads the page, register and helpers beside each other
-    "Atlas": ("v", ["R", ("h", ["L", "H"], [2, 1], 16), None], [0, 0, 1], 14),
-    # instrument: register and check stacked, helpers as a module column
-    "Scope": ("h", [("v", ["L", "R", None], [0, 0, 1], 12), "H"], [2, 0], 12),
-    # nodes: register, then helpers beside the check
-    "Fiber": ("v", ["L", ("h", ["H", "R"], [0, 1], 12), None], [0, 0, 1], 12),
-    # drawing: helpers (what you can add) first, register, then the notes
-    "Blueprint": ("v", ["H", "L", "R", None], [0, 0, 0, 1], 12),
-    # desk: helper channels in a left bus, register over check on the right
+    # departure board: the register, the check, the helpers line, in full-width bands
+    "Signal / Voltage": ("v", ["L", "R", "H", None], [0, 0, 0, 1], 12),
+    # plate: the reconciliation heads the page, the ledger beside a marginal note
+    "Atlas": ("h", [("v", ["R", "L", "H", None], [0, 0, 0, 1], 14), "D"], [2, 1], 22),
+    # instrument: register, then the check and the detail as two modules side by side
+    "Scope": ("v", ["L", ("h", ["R", "D"], [1, 1], 12), "H", None], [0, 0, 0, 1], 12),
+    # nodes: the register, then the detail and the check as two nodes
+    "Fiber": ("v", ["L", ("h", ["D", "R"], [1, 1], 12), "H", None], [0, 0, 0, 1], 12),
+    # drawing: the schedule at the left, the notes (the check) in a column at the right
+    "Blueprint": ("h", [("v", ["L", "H", None], [0, 0, 1], 12), ("v", ["R", "D", None], [0, 0, 1], 12)], [3, 2], 16),
+    # desk: the helpers line in a left bus, register over check on the right
     "Studio": ("h", ["H", ("v", ["L", "R", None], [0, 0, 1], 12)], [0, 1], 14),
-    # grid: the check as a left third, register over helpers at the right
+    # grid: the check as a left third, register over the helpers line at the right
     "Swiss": ("h", ["R", ("v", ["L", "H", None], [0, 0, 1], 14)], [1, 2], 28),
-    # terminal: register, check, then the helpers as a list
+    # terminal: register, check, then the helpers line
     "Root": ("v", ["L", "R", "H", None], [0, 0, 0, 1], 8),
-    # menu: the check first, then the register, helpers last in a row
+    # menu: the check first, then the register, the helpers line last
     "Phosphor": ("v", ["R", "L", "H", None], [0, 0, 0, 1], 10),
 }
-# helpers laid out: "h" side by side, "v" stacked (and their width)
-SRC_H = {"Scope": ("v", 300), "Atlas": ("v", 0), "Studio": ("v", 300),
-         "Root": ("v", 0), "Fiber": ("v", 300), "Sleek": ("h", 0),
-         "Swiss": ("h", 0)}
+SRC_W = {"Studio": 260}                       # a fixed-width helpers column
+SRC_ABOUT = {"Sleek", "Atlas", "Scope", "Fiber", "Blueprint"}   # looks that show the "About this source" pane

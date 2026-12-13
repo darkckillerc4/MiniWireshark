@@ -542,7 +542,8 @@ def r_sleek(c, p, r, it, sel, hov, row):
     sk().icon(c, p, "plug" if not it["observed"] else "server", cr.x() + 36, cr.center().y(), 18, c.kc("device" if it["observed"] else "dns"))
     s_common(c, p, cr.adjusted(0, -2, 0, 0), it, cr.x() + 72, cr.width() - 300, c.f(16, True), c.f(13))
     src_chip(c, p, cr.right() - 20, cr.center().y(), it)
-    sk().tx(c, p, cr.right() - 20, cr.center().y() + 26, T("Updated") + " " + it["updated"], c.f(12), t["muted"], al="r")
+    if it["updated"] not in ("", "—"):
+        sk().tx(c, p, cr.right() - 20, cr.center().y() + 26, T("Updated") + " " + it["updated"], c.f(12), t["muted"], al="r")
 
 
 def r_signal(c, p, r, it, sel, hov, row):
@@ -557,7 +558,8 @@ def r_signal(c, p, r, it, sel, hov, row):
     tile = QRectF(r.right() - 190, cy - 13, 120, 26)
     c.eng.box(p, tile, col)
     sk().tx(c, p, tile.center().x(), cy, it["status"].upper(), c.f(12, True), t["on_accent"], 112, "c")
-    sk().tx(c, p, r.right() - 14, cy, it["updated"], c.nf(13), t["muted"], al="r")
+    if it["updated"] not in ("", "—"):
+        sk().tx(c, p, r.right() - 14, cy, it["updated"], c.nf(13), t["muted"], al="r")
 
 
 def r_atlas(c, p, r, it, sel, hov, row):
@@ -572,7 +574,8 @@ def r_atlas(c, p, r, it, sel, hov, row):
     fi.setItalic(True)
     sk().tx(c, p, r.x() + 64, r.y() + 44, "%s. %s." % (it["gives"], it["evidence"]), fi, t["muted"], r.width() - 300)
     sk().tx(c, p, r.right() - 20, r.y() + 20, it["status"].lower(), fi, t["text"], al="r")
-    sk().tx(c, p, r.right() - 20, r.y() + 44, it["updated"], c.serif(13), t["muted"], al="r")
+    if it["updated"] not in ("", "—"):
+        sk().tx(c, p, r.right() - 20, r.y() + 44, it["updated"], c.serif(13), t["muted"], al="r")
 
 
 def r_scope(c, p, r, it, sel, hov, row):
@@ -619,7 +622,8 @@ def r_blueprint(c, p, r, it, sel, hov, row):
     sk().tx(c, p, xs[2] + 10, cr.y() + 20, it["evidence"], f, ink, xs[3] - xs[2] - 20)
     sk().tx(c, p, xs[2] + 10, cr.y() + 44, it["details"], c.mono(12), t["muted"], xs[3] - xs[2] - 20)
     sk().tx(c, p, xs[3] + 10, cr.y() + 20, it["status"], c.mono(12, True), ink, cr.right() - xs[3] - 20)
-    sk().tx(c, p, xs[3] + 10, cr.y() + 44, it["updated"], c.mono(12), t["muted"], cr.right() - xs[3] - 20)
+    if it["updated"] not in ("", "—"):
+        sk().tx(c, p, xs[3] + 10, cr.y() + 44, it["updated"], c.mono(12), t["muted"], cr.right() - xs[3] - 20)
 
 
 def r_studio(c, p, r, it, sel, hov, row):
@@ -643,7 +647,8 @@ def r_swiss(c, p, r, it, sel, hov, row):
     sk().tx(c, p, r.x() + 16, r.y() + 22, it["name"], c.f(19, True), t["text"], r.width() - 330)
     sk().tx(c, p, r.x() + 16, r.y() + 52, "%s  /  %s" % (it["gives"], it["evidence"]), c.f(14), t["muted"], r.width() - 330)
     sk().tx(c, p, r.right() - 20, r.y() + 22, it["status"], c.f(14, True), t["text"], 190, "r")
-    sk().tx(c, p, r.right() - 20, r.y() + 52, it["updated"], c.nf(13), t["muted"], 190, "r")
+    if it["updated"] not in ("", "—"):
+        sk().tx(c, p, r.right() - 20, r.y() + 52, it["updated"], c.nf(13), t["muted"], 190, "r")
 
 
 def r_root(c, p, r, it, sel, hov, row):
