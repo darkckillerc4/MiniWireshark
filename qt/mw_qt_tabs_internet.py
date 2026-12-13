@@ -199,7 +199,7 @@ class ConnectionsView(NetView):
         for f in flows[:3000]:
             v = tab.values(sh, f)
             news = T("Reset") if f.rst else ""  # news only: a lookup to the router is plain text and normal
-            cls = str(v[2]) + (" · " + T("not encrypted") if f.encrypted == "no" and f.remote_public else "")
+            cls = T(str(v[2])) + (" · " + T("not encrypted") if f.encrypted == "no" and f.remote_public else "")
             out.append(dict(key=f.fid, name=str(v[1]), cls=cls, ip=str(v[0]), status=news or str(v[6]),
                             active=not news, up=f.bytes_out, down=f.bytes_in, open=not f.closed, dur=str(v[5]),
                             ranked=s == 1))

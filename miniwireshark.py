@@ -35667,6 +35667,20 @@ SCALE ¦ ÉCHELLE ¦ ESCALA
 REV ¦ RÉV ¦ REV
 link up ¦ lien actif ¦ enlace activo
 link idle ¦ lien inactif ¦ enlace inactivo
+See every device ¦ Voir tous les appareils ¦ Ver todos los dispositivos
+traffic ¦ trafic ¦ tráfico
+protocols ¦ protocoles ¦ protocolos
+status ¦ état ¦ estado
+up scale ¦ échelle d'envoi ¦ escala de subida
+scope ¦ oscilloscope ¦ osciloscopio
+readout ¦ mesures ¦ lecturas
+See the device ¦ Voir l'appareil ¦ Ver el dispositivo
+Busiest first ¦ Plus actifs d'abord ¦ Más activos primero
+Newest first ¦ Plus récents d'abord ¦ Más recientes primero
+Longest ¦ Plus longues ¦ Más largas
+%d devices joined your network ¦ %d appareils ont rejoint votre réseau ¦ %d dispositivos se han unido a su red
+Checking the time ¦ Vérification de l'heure ¦ Comprobación de la hora
+Speed ¦ Débit ¦ Velocidad
 """
 
 I18N = {"fr": {}, "es": {}}

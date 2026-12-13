@@ -321,10 +321,11 @@ def QFontMetricsF_adv(f):
 def root_head(p, w, h, ctx):
     e = E(); t = ctx["t"]; st = ctx["st"]; f = e.font(st, 13, role="mono"); ch = QFontMetricsF_adv(f); kind = ctx["kind"]
     x = 12
-    lab = dict(device=((0, "S"), (3, "NAME"), (28, "IP"), (46, "RATE"), (68, "RX"), (79, "TX")),
-               website=((0, "PROTO"), (6, "SITE"), (42, "TIMES"), (56, "USED BY")),
-               flow=((0, "OPEN"), (9, "FROM"), (34, "TO"), (70, "STATE")),
-               remote=((0, "MODE"), (12, "SIZE"), (24, "HOST"), (62, "IP")))[kind]
+    W = lambda k: e.T_(k).upper()                  # noqa: E731  (S, IP, RX, TX, PROTO, MODE stay command-style)
+    lab = dict(device=((0, "S"), (3, W("Name")), (28, "IP"), (46, W("Speed")), (68, "RX"), (79, "TX")),
+               website=((0, "PROTO"), (6, W("Website")), (42, W("Times")), (56, W("Used by"))),
+               flow=((0, W("Duration")), (9, W("Device")), (34, W("To")), (70, W("State"))),
+               remote=((0, "MODE"), (12, W("Size")), (24, W("Website")), (62, "IP")))[kind]
     e.box(p, QRectF(0, 2, w, h - 4), t["raised"])
     for n, s in lab:
         e.text(p, x + ch * n, h / 2 - 8, s, f, t["muted"], raw=True)
@@ -380,11 +381,17 @@ def phos_row(kind):
 
 
 def phos_head(p, w, h, ctx):
-    e = E(); t = ctx["t"]; st = ctx["st"]; f = e.font(st, 13, role="mono")
+    """The column legend of the directory (the page head already names the list and counts it)."""
+    e = E(); t = ctx["t"]; st = ctx["st"]; f = e.font(st, 13, role="mono"); ch = QFontMetricsF_adv(f)
     e.hline(p, 8, w - 8, h - 6, t["text"], 1, .7, [3, 3])
-    lab = dict(device="DIRECTORY", website="DIRECTORY", flow="CALL LOG", remote="NODES")[ctx["kind"]]
-    e.text(p, 20, h / 2 - 8, "== %s ==" % e.T_(ctx["words"].get("title") or lab).upper(), f, t["muted"], raw=True)
-    e.text(p, w - 20, h / 2 - 8, "%d" % len(ctx["rows"]), f, t["muted"], "r", raw=True)
+    x = 20; wd = w - 40; y = h / 2 - 8
+    U = lambda s: e.T_(s).upper()                       # noqa: E731
+    cols = dict(device=((x, "No."), (x + ch * 6, "Name"), (x + wd, "Address", "r")),
+                website=((x, "No."), (x + ch * 4, "Website"), (x + wd, "Times", "r")),
+                flow=((x, "Duration"), (x + ch * 9, "Device"), (x + wd * .56, "Status"), (x + wd, "Address", "r")),
+                remote=((x, "No."), (x + ch * 9, "Address"), (x + wd * .36, "Name"), (x + wd, "Data", "r")))[ctx["kind"]]
+    for c in cols:
+        e.text(p, c[0], y, U(c[1]), f, t["muted"], c[2] if len(c) > 2 else "l", raw=True)
 
 
 def phos_foot(p, w, h, ctx):

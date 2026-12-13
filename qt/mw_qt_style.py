@@ -1708,7 +1708,7 @@ def root(p, D, t, dark, st, w, h):
     elt, now = _clock()
     # ---- the htop strip: three live meters and the counts, always one screen
     tot_pk = max(max(D.pk_mean + [1]), 1)
-    line = "$ status  " + D.status() + (": " + D.warn[0]["text"] if D.warn else "")
+    line = "$ " + T_("status") + "  " + D.status() + (": " + D.warn[0]["text"] if D.warn else "")
     nshow = len(line) if reduced_motion() else min(len(line), int(elt / .025))
     text(p, L, TOP - 2, fit(line[:nshow], fb, cwid - 24) + (cursor if nshow >= len(line) else ""), fb, ink, raw=True)
     if nshow < len(line): _live(p, 33)
@@ -1716,11 +1716,13 @@ def root(p, D, t, dark, st, w, h):
     sy = TOP + 28
     mets = ((T_("down"), D.now_down / max(D.top, 1), fmt_rate(D.now_down), ink), (T_("up"), D.now_up / max(D.top, 1), fmt_rate(D.now_up), tx),
             (T_("pkts"), D.now_pk / tot_pk, (T_("%d packets/s") % D.now_pk) if not STATE.get("beginner") else pk_word(D), ink))
+    lw_ = max(6, max(len(m[0]) for m in mets) + 1)     # the label column fits the longest word (fr: réception)
+    mw_ = max(8, mw_ - (lw_ - 6))
     for i, (nm, fr, val, col) in enumerate(mets):
         x = L + (0 if narrow else i * cwid / 3); y = sy + (i * lh if narrow else 0)
         text(p, x, y, nm, fb, dim, raw=True)
-        text(p, x + 6 * ch, y, _meter(fr, mw_), f, red if fr > .85 else col, raw=True)
-        text(p, x + (7 + mw_ + 2) * ch, y, val, f, ink, raw=True)
+        text(p, x + lw_ * ch, y, _meter(fr, mw_), f, red if fr > .85 else col, raw=True)
+        text(p, x + (lw_ + 1 + mw_ + 2) * ch, y, val, f, ink, raw=True)
     sy2 = sy + (3 * lh if narrow else lh)
     act = D.active()
     text(p, L, sy2, "%s %d (%d %s)   %s %d   %s %s   %s %s" % (T_("devices"), len(D.devices), act, T_("active"), T_("alerts"), D.count,
@@ -1740,7 +1742,7 @@ def root(p, D, t, dark, st, w, h):
         ev = (L, PY + ha + gap, fl, hb); pr_ = (L + fl + gap, PY + ha + gap, cwid - fl - gap, hb)
     def pane(r, title):
         paint_card(p, r, st, t, title, tone=red, dark=dark)
-    pane(tr_, "traffic  down / up"); pane(dv, "devices"); pane(ev, "events"); pane(pr_, "protocols")
+    pane(tr_, T_("traffic") + "  " + T_("down") + " / " + T_("up")); pane(dv, T_("devices")); pane(ev, T_("events")); pane(pr_, T_("protocols"))
     # ---- traffic: rx graph (text ink), tx graph (green) under it, one shared scale
     x0, y0 = tr_[0] + 14, tr_[1] + 16
     cols_n = max(10, int((tr_[2] - 28 - 6 * ch) / ch)); n2 = cols_n * 2
@@ -1759,7 +1761,7 @@ def root(p, D, t, dark, st, w, h):
         text(p, gx0, ty + r_ * 17, s_, fbr, tx, raw=True)
     yb = ty + tx_rows * 17 + 2 + lh
     text(p, gx0, yb - lh, "-" + fmt_duration(D.axis_s), f, dim, raw=True); text(p, gx0 + cols_n * ch, yb - lh, T_("now"), f, dim, "r", raw=True)
-    text(p, x0, yb, "down %-10s up %-10s max %s   up scale %s" % (fmt_rate(D.now_down), fmt_rate(D.now_up), fmt_rate(D.max), fmt_rate(txtop)), f, ink, raw=True)
+    text(p, x0, yb, (T_("down") + " %-10s " + T_("up") + " %-10s " + T_("max") + " %s   " + T_("up scale") + " %s") % (fmt_rate(D.now_down), fmt_rate(D.now_up), fmt_rate(D.max), fmt_rate(txtop)), f, ink, raw=True)
     text(p, x0, yb + lh, T_("Each column = 5 seconds"), f, dim, raw=True)
     # ---- devices: an iftop table: name, rx, tx, share
     inner = int((dv[2] - 28) / ch)
@@ -1833,7 +1835,7 @@ def phosphor(p, D, t, dark, st, w, h):
         lw = int((w - 2 * m - gap) * .64)
         sc = (m, gy, lw, ha); ro = (m + lw + gap, gy, w - 2 * m - lw - gap, ha)
         dv = (m, gy + ha + gap, lw, hb); sp = (m + lw + gap, gy + ha + gap, w - 2 * m - lw - gap, hb)
-    for r_, ttl in ((sc, "scope"), (ro, "readout"), (dv, "devices"), (sp, "protocols")):
+    for r_, ttl in ((sc, T_("scope")), (ro, T_("readout")), (dv, T_("devices")), (sp, T_("protocols"))):
         paint_card(p, r_, st, t, ttl, dark=dark)
     # ---- scope: the beam, one scale, a persistence glow under the trace (static, never flickering)
     sx, sy, sw, sh = sc[0] + 84, sc[1] + 34, sc[2] - 84 - 16, sc[3] - 34 - 58

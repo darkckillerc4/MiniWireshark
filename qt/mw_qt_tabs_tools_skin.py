@@ -281,7 +281,13 @@ class PaintView(QtWidgets.QListView):
         self.band.update()
 
     def _place(self):
-        self.band.setGeometry(0, 0, self.width(), self.head_h())
+        # the header ends where the rows end: never under the scroll bar
+        self.band.setGeometry(0, 0, self.viewport().width(), self.head_h())
+
+    def updateGeometries(self):
+        super().updateGeometries()
+        if hasattr(self, "band"):
+            self._place()
 
     def set_items(self, items):
         self.pm.set_items(items)

@@ -204,7 +204,7 @@ def heading_html(c, title, n):
                 f"{esc(T('Plate'))} {n}</div><hr>")
     if st == "Root":
         return (f"<div style='font-family:{fam('mono')};font-size:13px;"
-                f"font-weight:700;color:{t['text']}'>NAME</div>"
+                f"font-weight:700;color:{t['text']}'>{esc(T('NAME'))}</div>"
                 f"<div style='font-family:{fam('mono')};font-size:14px;"
                 f"color:{t['text']}'>&nbsp;&nbsp;&nbsp;&nbsp;{ti} - "
                 f"{esc(T('help page'))}</div><br>")

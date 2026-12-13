@@ -2836,8 +2836,7 @@ class Window(QtWidgets.QMainWindow):
         if ok:
             self.close()
         else:
-            self.status_text.setText(T("The classic window could not be "
-                                       "started."))
+            self.say(T("The classic window could not be started."))
 
     def stop_capture(self):
         if self.ctl.data_mode == "demo":
@@ -2846,8 +2845,7 @@ class Window(QtWidgets.QMainWindow):
     def toggle_demo(self):
         if self.ctl.data_mode == "demo":
             self.ctl.stop_demo()
-            self.status_text.setText(T(
-                "Demo Mode ended — all demo data was discarded."))
+            self.say(T("Demo Mode ended — all demo data was discarded."))
         else:
             self.ctl.start_demo()
             self.status_text.setText("")    # the state line says it
