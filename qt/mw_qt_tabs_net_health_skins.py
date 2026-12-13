@@ -128,24 +128,18 @@ class Atlas(Base):
 
     def decor(self, ink, board, W, H):
         t = ink.t; c = board.ctx.get("counts", {})
-        cx, cy, R = self.m + 110, 106, 74
         ink.rect(QRectF(self.m, 14, W - 2 * self.m, 172), None, t["text"], 1.5); ink.rect(QRectF(self.m + 4, 18, W - 2 * self.m - 8, 164), None, t["text"], .8)
-        p = ink.p; p.setPen(ink.e.pen(t["border"], 1)); p.setBrush(Qt.NoBrush); p.drawEllipse(QPointF(cx, cy), R, R); p.drawEllipse(QPointF(cx, cy), R * .55, R * .55)
-        for (dx, dy, key, lab) in ((0, -1, "danger", T("Needs attention")), (1, 0, "ok", T("Fine")), (0, 1, "unknown", T("Not checked")), (-1, 0, "warning", T("Look at this"))):
-            n = c.get(key, 0); ln = R * (.35 + .65 * min(1, n / max(1, board.ctx.get("total", 1))))
-            col = B().sevcol(t, key)
-            ink.e.hline(p, cx, cx + dx * ln, cy, col, 4) if dy == 0 else ink.e.vline(p, cx, cy, cy + dy * ln, col, 4)
-            tx_, ty_ = cx + dx * (R + 10), cy + dy * (R + 8)
-            ink.tx(tx_ if dx >= 0 else tx_ - ink.tw(str(n), 14, True, "serif"), ty_ - 8, "%d" % n, 14, t["text"], True, "serif", num=True) if dy == 0 else \
-                ink.tx(cx - ink.tw(str(n), 14, True, "serif") / 2, ty_ - (14 if dy < 0 else -2), "%d" % n, 14, t["text"], True, "serif", num=True)
-        ink.tx(cx - 4, cy - 6, "N", 12, t["muted"], True, "serif")
-        lx = self.m + 260
-        ink.tx(lx, 28, T("Legend").upper(), 12, t["text"], True, "serif")
-        for i, k in enumerate(("danger", "warning", "ok", "unknown")):
-            y = 54 + i * 28
-            ink.sev(lx, y + 8, k, False, 16)
-            ink.tx(lx + 28, y, word(k), 14, t["text"], False, "serif")
-            ink.tx(lx + 170, y, {"danger": T("North: something is wrong"), "warning": T("West: worth a look"), "ok": T("East: working"), "unknown": T("South: no reading yet")}[k], 13, t["muted"], False, "serif")
+        ink.tx(self.m + 22, 30, T("The checks, counted").upper(), 12, t["text"], True, "serif")
+        order = ("danger", "warning", "ok", "unknown"); cw = (W - 2 * self.m - 44) / 4
+        ink.hl(self.m + 22, W - self.m - 22, 52, t["text"], 1)
+        for i, k in enumerate(order):                                # four counts, four chips: no compass to decode
+            x = self.m + 22 + i * cw; n = c.get(k, 0) + (c.get("info", 0) if k == "ok" else 0)   # Fine = ok + info: the same 10 as the list
+            if i:
+                ink.vl(x - 12, 64, 170, t["border"], 1)
+            ink.tx(x, 62, "%d" % n, 54, t["text"] if n else t["muted"], True, "serif", num=True)
+            ink.sev(x + 2, 140, k, False, 16)
+            ink.tx(x + 26, 132, word(k), 15, t["text"], True, "serif", w=cw - 44)
+            ink.rect(QRectF(x, 160, (cw - 36) * (n / max(1, board.ctx.get("total", 1))), 4), B().sevcol(t, k)) if n else None
 
     def head_paint(self, ink, r, e, st):
         t = ink.t
@@ -204,7 +198,7 @@ class Scope(Base):
             if i == on:
                 ink.rect(q, c, None, 1, 2); ink.tx(q.center().x(), q.y() + 4, lab, 12, t["bg"], True, "mono", align="c")
             else:
-                ink.rect(q, None, t["border"], 1, 2); ink.tx(q.center().x(), q.y() + 4, lab, 12, t["muted"], False, "mono", align="c")
+                ink.rect(q, None, t["border"], 1, 2, .5)        # an unlit lamp has no word: it is named once, on the lit one
         if k == "unknown":
             q = QRectF(r.x() + 14, r.y() + 12, min(r.width() - 28, ink.tw(word("unknown").upper(), 12, False, "mono") + 20), 22)
             ink.rect(q, None, t["border"], 1, 2); ink.tx(q.center().x(), q.y() + 4, word("unknown").upper(), 12, t["muted"], False, "mono", align="c")
@@ -345,14 +339,17 @@ class Studio(Base):
         y += 8
         on = {"danger": 2, "warning": 1, "ok": 0, "info": 0, "unknown": -1}[k]
         mw_ = r.width() - 24; seg = (mw_ - 8) / 3
-        for i in range(3):                                           # three blocks = the scale; the current one is lit
+        for i in range(3):                  # three blocks = the scale; a check that has not run has no reading, so no meter
             q = QRectF(r.x() + 12 + i * (seg + 4), y, seg, 10)
-            ink.rect(q, c if i == on else None, None if i == on else t["rail"], 1, 2, None if i == on else .8)
+            if on < 0:
+                ink.rect(q, None, t["rail"], 1, 2, .35)
+            else:
+                ink.rect(q, c if i == on else None, None if i == on else t["rail"], 1, 2, None if i == on else .8)
         y += 14
-        for i, lab in enumerate(("OK", "CHECK", "FIX")):
-            ink.tx(r.x() + 12 + i * (seg + 4), y, lab, 11, t["text"] if i == on else t["muted"], i == on)
-        if k == "unknown":
-            ink.tx(r.right() - 12, y, word(k), 11, t["muted"], False, align="r")
+        if on >= 0:                         # only the lit state is named: the word is not repeated three times per card
+            ink.tx(r.x() + 12 + on * (seg + 4), y, SHORT[k], 11, t["text"], True)
+        else:
+            ink.tx(r.x() + 12, y, T("Not checked yet"), 11, t["muted"], False)
         y += 18
         self.multi(ink, r.x() + 12, y, dl, 12, t["muted"] if not loud(e) else t["text"], 16)
         y += 16 * len(dl) + 6
