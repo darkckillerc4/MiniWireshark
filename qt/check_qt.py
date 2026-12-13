@@ -27,6 +27,7 @@ Exit code 0 when all hold; each failure is printed. Uses a temporary
 data folder, never the real settings.
 """
 import os
+import re
 import sys
 import tempfile
 import time
@@ -560,61 +561,127 @@ def idle_truth_checks(win, tag):
 FOCUS_STATS = {"asked": 0, "tested": 0}
 
 
-def contrast_checks(win, tag):
-    """Painted small text on the Dashboard: every string the style engine draws must be 4.5:1 against what is under it
-    (the commonest colour in its rectangle of the rendered page) and at least 12 px. Large bold text (24 px and up) needs 3:1."""
-    eng = qa.load_style_engine()
-    view = win.tabs.get("dash")
-    if eng is None or view is None or view.canvas.data is None:
-        return
-    calls = []
-    orig = eng.text
+def _paint_widgets(view, name):
+    """The widgets that paint their own text through the style engine: the Dashboard canvas, or every visible
+    custom-painted widget of the view."""
+    if name == "dash":
+        return [view.canvas]
+    out = []
+    for w in [view] + view.findChildren(QtWidgets.QWidget):
+        if not w.isVisibleTo(view) or w.width() < 8 or w.height() < 8:
+            continue
+        if any(c.__module__.startswith("mw_qt") and "paintEvent" in c.__dict__ for c in type(w).__mro__):
+            out.append(w)
+    return out
 
-    def hook(p, x, y, s, f, col, align="l", w=None, raw=False):
-        tw = orig(p, x, y, s, f, col, align, w, raw)
-        if s and s.strip():
-            fm = QtGui.QFontMetricsF(f)
-            x0 = x - tw if align == "r" else x - tw / 2 if align == "c" else x
-            q = QtGui.QColor(col) if isinstance(col, str) else (col.color() if isinstance(col, QtGui.QPen) else QtGui.QColor(col))
-            lr = QtCore.QRectF(x0, y, tw, fm.height())
-            if p.hasClipping() and not p.clipBoundingRect().intersects(lr):
-                return tw      # drawn outside the clip (the page's second pass): not on screen
-            r = p.worldTransform().mapRect(lr)
-            q.setAlphaF(q.alphaF() * p.opacity())      # a dimmed group (the idle instruments) counts as dimmed
-            calls.append((s, f.pixelSize(), f.bold(), q, r))
-        return tw
-    eng.text = hook
-    try:
-        img = view.canvas.grab().toImage().convertToFormat(QtGui.QImage.Format_RGB32)
-    finally:
-        eng.text = orig
+
+def _label_checks(win, view, tag):
+    """Qt text on a view (labels, notes, captions): at least 12 px, and 4.5:1 between its ink and what lies under it,
+    read from the rendered window (the farthest pixel in the label's box is the ink; anti-aliasing allows a little slack)."""
+    eng = qa.load_style_engine()
+    img = win.grab().toImage().convertToFormat(QtGui.QImage.Format_RGB32)
     seen = set()
     bad = 0
-    for s, px_, bold, q, r in calls:
+    for lb in view.findChildren(QtWidgets.QLabel):
+        s = lb.text() or ""
+        if not lb.isVisibleTo(view) or not lb.isVisible() or not s.strip() or lb.pixmap() is not None or lb.width() < 6 or lb.height() < 6:
+            continue
+        f = lb.font()
+        px_ = f.pixelSize() if f.pixelSize() > 0 else round(f.pointSizeF() * 96 / 72)
+        plain = re.sub(r"<[^>]*>", "", s)
         if px_ < 12:
-            fail(f"{tag}: painted text under 12 px ({px_}): {s[:30]!r}")
-        x0, y0 = max(0, int(r.x())), max(0, int(r.y()))
-        x1, y1 = min(img.width(), int(r.right()) + 1), min(img.height(), int(r.bottom()) + 1)
-        if x1 - x0 < 3 or y1 - y0 < 3 or (s, q.name()) in seen or set(s) <= set("█░▒▓ "):
+            fail(f"{tag}: label text under 12 px ({px_}): {plain[:30]!r}")
+        tl = lb.mapTo(win, QtCore.QPoint(0, 0))
+        r = QtCore.QRect(tl, lb.size()).intersected(img.rect())
+        if r.width() < 6 or r.height() < 6 or (plain, r.x(), r.y()) in seen:
             continue
-        seen.add((s, q.name()))
+        seen.add((plain, r.x(), r.y()))
         cnt = {}
-        ring = [(xx, yy) for xx in range(x0, x1) for yy in (y0, y0 + 1, y1 - 1, y1 - 2)] + [(xx, yy) for yy in range(y0, y1) for xx in (x0, x1 - 1)]
-        for xx, yy in ring:      # the border of the text's rectangle: what lies under the text, not the glyphs
-            v = img.pixel(min(xx, img.width() - 1), min(yy, img.height() - 1)) & 0xFFFFFF
-            cnt[v] = cnt.get(v, 0) + 1
-        if not cnt:
-            continue
+        for yy in range(r.top(), r.bottom() + 1, max(1, r.height() // 6)):
+            for xx in range(r.left(), r.right() + 1, max(1, r.width() // 40)):
+                v = img.pixel(xx, yy) & 0xFFFFFF
+                cnt[v] = cnt.get(v, 0) + 1
         bgv = max(cnt, key=cnt.get)
         bg = QtGui.QColor((bgv >> 16) & 255, (bgv >> 8) & 255, bgv & 255)
-        a = q.alphaF()
-        fg = QtGui.QColor(*(int(q.red() * a + bg.red() * (1 - a)), int(q.green() * a + bg.green() * (1 - a)), int(q.blue() * a + bg.blue() * (1 - a))))
-        need = 3.0 if (px_ >= 24 and bold) else 4.5
-        ratio = eng.contrast(fg.name(), bg.name())
-        if ratio < need - 0.01:
+        worst = 1e9
+        far, fard = bg, 0
+        for yy in range(r.top(), r.bottom() + 1):
+            for xx in range(r.left(), r.right() + 1):
+                v = img.pixel(xx, yy) & 0xFFFFFF
+                d = abs(((v >> 16) & 255) - bg.red()) + abs(((v >> 8) & 255) - bg.green()) + abs((v & 255) - bg.blue())
+                if d > fard:
+                    far, fard = QtGui.QColor((v >> 16) & 255, (v >> 8) & 255, v & 255), d
+        if fard < 40:
+            continue                          # no ink found (empty or hidden)
+        ratio = eng.contrast(far.name(), bg.name())
+        if ratio < 4.5 - 0.35 and (plain, far.name()) not in seen:
+            seen.add((plain, far.name()))
             bad += 1
             if bad <= 6:
-                fail(f"{tag}: painted text {s[:34]!r} ({px_} px) is {ratio:.2f}:1 on {bg.name()}, needs {need}")
+                fail(f"{tag}: label {plain[:34]!r} ({px_} px) is {ratio:.2f}:1 on {bg.name()}, needs 4.5")
+
+
+def contrast_checks(win, tag, name="dash"):
+    """Painted small text on a view: every string the style engine draws must be 4.5:1 against what is under it
+    (the commonest colour in its rectangle of the rendered page) and at least 12 px. Large bold text (24 px and up) needs 3:1.
+    Every view, not only the Dashboard: each custom-painted widget is rendered with the engine's text call hooked, and the
+    Qt labels are read from the window picture."""
+    eng = qa.load_style_engine()
+    view = win.tabs.get(name)
+    if eng is None or view is None or (name == "dash" and view.canvas.data is None):
+        return
+    if name != "dash":
+        _label_checks(win, view, tag + "/" + name)
+        tag = tag + "/" + name
+    seen = set()
+    bad = 0
+    for wdg in _paint_widgets(view, name):
+        calls = []
+        orig = eng.text
+
+        def hook(p, x, y, s, f, col, align="l", w=None, raw=False, _calls=calls, _orig=orig):
+            tw = _orig(p, x, y, s, f, col, align, w, raw)
+            if s and s.strip():
+                fm = QtGui.QFontMetricsF(f)
+                x0 = x - tw if align == "r" else x - tw / 2 if align == "c" else x
+                q = QtGui.QColor(col) if isinstance(col, str) else (col.color() if isinstance(col, QtGui.QPen) else QtGui.QColor(col))
+                lr = QtCore.QRectF(x0, y, tw, fm.height())
+                if p.hasClipping() and not p.clipBoundingRect().intersects(lr):
+                    return tw      # drawn outside the clip (the page's second pass): not on screen
+                r = p.worldTransform().mapRect(lr)
+                q.setAlphaF(q.alphaF() * p.opacity())      # a dimmed group (the idle instruments) counts as dimmed
+                _calls.append((s, f.pixelSize(), f.bold(), q, r))
+            return tw
+        eng.text = hook
+        try:
+            img = wdg.grab().toImage().convertToFormat(QtGui.QImage.Format_RGB32)
+        finally:
+            eng.text = orig
+        for s, px_, bold, q, r in calls:
+            if px_ < 12:
+                fail(f"{tag}: painted text under 12 px ({px_}): {s[:30]!r}")
+            x0, y0 = max(0, int(r.x())), max(0, int(r.y()))
+            x1, y1 = min(img.width(), int(r.right()) + 1), min(img.height(), int(r.bottom()) + 1)
+            if x1 - x0 < 3 or y1 - y0 < 3 or (s, q.name()) in seen or set(s) <= set("\u2588\u2591\u2592\u2593 "):
+                continue
+            seen.add((s, q.name()))
+            cnt = {}
+            ring = [(xx, yy) for xx in range(x0, x1) for yy in (y0, y0 + 1, y1 - 1, y1 - 2)] + [(xx, yy) for yy in range(y0, y1) for xx in (x0, x1 - 1)]
+            for xx, yy in ring:      # the border of the text's rectangle: what lies under the text, not the glyphs
+                v = img.pixel(min(xx, img.width() - 1), min(yy, img.height() - 1)) & 0xFFFFFF
+                cnt[v] = cnt.get(v, 0) + 1
+            if not cnt:
+                continue
+            bgv = max(cnt, key=cnt.get)
+            bg = QtGui.QColor((bgv >> 16) & 255, (bgv >> 8) & 255, bgv & 255)
+            a = q.alphaF()
+            fg = QtGui.QColor(*(int(q.red() * a + bg.red() * (1 - a)), int(q.green() * a + bg.green() * (1 - a)), int(q.blue() * a + bg.blue() * (1 - a))))
+            need = 3.0 if (px_ >= 24 and bold) else 4.5
+            ratio = eng.contrast(fg.name(), bg.name())
+            if ratio < need - 0.01:
+                bad += 1
+                if bad <= 6:
+                    fail(f"{tag}: painted text {s[:34]!r} ({px_} px) is {ratio:.2f}:1 on {bg.name()}, needs {need}")
 
 
 def footer_checks(win, tag):
@@ -1038,10 +1105,17 @@ def contrast_only(win):
         win.apply_style()
         for w, h in SIZES:
             win.resize(w, h); pump(250); win.resize(w, h); pump(250)
-            win.goto("dash"); pump(600)
-            with qa.gate():
-                win.tabs["dash"].refresh()
-            contrast_checks(win, f"{style}/{theme}/{w}/dash")
+            for beg in (False, True):
+                win.set_beginner(beg); pump(150); win.resize(w, h); pump(250)
+                for name in MINE:
+                    tab = win.tabs.get(name)
+                    if tab is None or isinstance(tab, qa.PendingTab):
+                        continue
+                    win.goto(name); pump(300)
+                    with qa.gate():
+                        tab.refresh()
+                    contrast_checks(win, f"{style}/{theme}/{w}{'/beginner' if beg else ''}" + ("/dash" if name == "dash" else ""), name)
+            win.set_beginner(False); pump(150)
             footer_checks(win, f"{style}/{theme}/{w}")
     app.quit()
 
@@ -1149,9 +1223,9 @@ def check(win):
                     folio_checks(win, f"{tag}/{name}", name)
                 except Exception as e:            # noqa: BLE001
                     fail(f"{tag}: count checks raised {e!r}")
-                if style and name == "dash":
+                if style:
                     try:
-                        contrast_checks(win, f"{tag}/dash")
+                        contrast_checks(win, f"{tag}/dash" if name == "dash" else tag, name)
                     except Exception as e:        # noqa: BLE001
                         fail(f"{tag}: contrast checks raised {e!r}")
                 if style:

@@ -3246,6 +3246,8 @@ class Window(QtWidgets.QMainWindow):
         fw = self.folio.sizeHint().width() + 8
         room_with = st.width() if self.folio.isVisible() else st.width() - fw
         want = need <= room_with
+        if want and self.style_name() == "Blueprint" and self.width() < 1100:
+            want = False        # the drawing sheet's number and revision are dead weight on a narrow bar: the count keeps the room
         if want != self.folio.isVisible():
             self.folio.setVisible(want)
 
@@ -4295,9 +4297,10 @@ def modern_qss(k, look):
         border-color:{k['disabled']}; background:transparent; }}
     /* ---- type roles: muted and notes are never below 12 px ------------- */
     QLabel#muted, QLabel#intro, QLabel#headerSubtitle,
-    QLabel#statusFooter, QLabel#statusJob, QLabel#folio,
+    QLabel#statusFooter, QLabel#statusJob,
     QLabel#statusText, QLabel#stateText, QLabel#stateLead,
     QLabel#pageDetail {{ font-size:12px; }}
+    QLabel#folio {{ font-size:13px; }}
     QLabel#navCaption {{ font-size:12px; }}
     QLabel#levelChip {{ font-size:12px; }}
     QLabel#keyHint {{ font-size:12px; }}

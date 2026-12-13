@@ -108,13 +108,14 @@ def font_css(style, role="sans"):
 
 
 FONTS = {s: font_stack(s, "body") for s in STYLES}  # kept for callers that read the old name
+_MONO_LOOKS = ("Scope", "Phosphor", "Root")
 _NO_BOLD = ("Phosphor",)   # Lucida Console has no bold: brightness carries emphasis there
 
 
 def font(style, px, bold=False, families=None, role=None, track=None):
     f = QFont()
     f.setFamilies(families or font_stack(style, role or "body"))
-    f.setPixelSize(int(max(px, FLOOR)))
+    f.setPixelSize(int(max(px, FLOOR + (1 if style in _MONO_LOOKS else 0))))     # monospace faces on near-black read small: 13 px there
     f.setBold(bool(bold) and style not in _NO_BOLD)
     fam = (families or font_stack(style, role or "body"))
     if any(x == "monospace" for x in fam) or role == "mono":
@@ -1046,6 +1047,9 @@ def _fade_foot(p, w, h, t, vh=None):
 
 
 # ---------------------------------------------------------------- Sleek: soft cards, one big chart, a quiet right column
+SLEEK_CH, SLEEK_R2 = 320, 190       # least heights of the chart row and the protocols row: the whole page fits a 1440 x 900 window
+
+
 def sleek(p, D, t, dark, st, w, h):
     m = _gm(w); narrow = w < 1100; g = 16
     f_h = head_font(st, 40 if not narrow else 24, True)
@@ -1053,13 +1057,14 @@ def sleek(p, D, t, dark, st, w, h):
     # hero card + the "Right now" column
     cwid = w - 2 * m
     if narrow:
-        ch, dh = 268, 8 + 44 + 3 * 40
+        ch, dh = _narrow_fill(y, 268, 8 + 44 + 3 * 40, 112, 120)       # the chart and the device card share what is left above the fold
         hero = (m, y, cwid, ch); side = None; dev = (m, y + ch + g, cwid, dh)
     else:
-        r2 = 206
-        ch = max(350, h - y - 56 - g - r2)
+        r2 = SLEEK_R2
+        ch = max(SLEEK_CH, h - y - 14 - g - r2)
         cw = int((cwid - g) * .64); sw = cwid - g - cw
-        hero = (m, y, cw, ch); side = (m + cw + g, y, sw, 176); dev = (m + cw + g, y + 176 + g, sw, ch - 176 - g)
+        sh_ = (ch - g) // 2       # the two right-hand cards are equal, and together exactly as tall as the chart beside them
+        hero = (m, y, cw, ch); side = (m + cw + g, y, sw, sh_); dev = (m + cw + g, y + sh_ + g, sw, ch - sh_ - g)
     inner = paint_card(p, hero, st, t, None, dark=dark)
     pad = 24
     v, u = split_rate(D.now_down)
@@ -1070,15 +1075,16 @@ def sleek(p, D, t, dark, st, w, h):
         rows = ((T_("Devices online"), str(D.active())), (T_("Upload"), fmt_rate(D.now_up)), (pk_stat(D)[0], pk_stat(D)[1]))
         fn = num_font(st, 24, True)
         for i, (lab, val) in enumerate(rows):
-            yy = side[1] + 52 + i * 44
-            if i: hline(p, side[0] + 20, side[0] + side[2] - 20, yy - 8, t["border"], 1)
+            stp = max(34, min(44, (side[3] - 52 - 8) // 3))
+            yy = side[1] + 50 + i * stp
+            if i: hline(p, side[0] + 20, side[0] + side[2] - 20, yy - 6, t["border"], 1)
             text(p, side[0] + 20, yy + 4, lab, font(st, T14), t["muted"])
             text(p, side[0] + side[2] - 20, yy - 2, val, fn, t["text"], "r", raw=True)
     paint_card(p, dev, st, t, "Busiest devices", dark=dark)
-    dev_rows(p, dev[0] + 24, dev[1] + 52, dev[2] - 48, D, st, t, 3 if narrow else max(2, min(5, int((dev[3] - 64) // 48))), 40 if narrow else 48)
+    dev_rows(p, dev[0] + 24, dev[1] + 52, dev[2] - 48, D, st, t, max(1, min(3, int((dev[3] - 56) // 40))) if narrow else max(2, min(5, int((dev[3] - 64) // 48))), 40 if narrow else 48)
     # protocols, in their own series colour
     py = (dev[1] + dev[3] + g) if narrow else (hero[1] + ch + g)
-    ph = 206 if not narrow else 150
+    ph = SLEEK_R2 if not narrow else 150
     pr = (m, py, cwid, ph)
     paint_card(p, pr, st, t, "What's using the network", dark=dark)
     rows = [(n_, b) for n_, b in D.protocols[:6]]
@@ -1106,7 +1112,7 @@ def _donut(p, cx, cy, r, D, t, st):
 
 
 def need_sleek(w):
-    return (16 + 70 + 16 + 268 + 16 + 152 + 16 + 150 + 56) if w < 1100 else (32 + 100 + 16 + 350 + 16 + 206 + 56)
+    return (16 + 70 + 16 + sum(_narrow_fill(102, 268, 172, 112, 120)) + 16 + 16 + 150 + 56) if w < 1100 else (114 + SLEEK_CH + 16 + SLEEK_R2 + 14)
 
 
 # ---------------------------------------------------------------- Signal: a departures board, lime rules, hard edges
@@ -1202,11 +1208,11 @@ def atlas(p, D, t, dark, st, w, h):
     vh = STATE.get("vh") or 0
     # the first screen ends on a card boundary: when the page scrolls, the first plate grows to the foot of the viewport
     # (never a half-cut card under the action buttons); the next plate starts below the fold
-    fill = (min(max(vh - y - 14, 0), 560) if vh and vh < _atlas_base(w) - 60 else 0)
+    fill = (min(max(vh - y - 14, 0), 560) if vh and narrow and vh < _atlas_base(w) - 60 else 0)
     if narrow:
         ph = max(270, fill); p1 = (m, y, w - 2 * m, ph)
     else:
-        ph = max(420, h - y - 96 - g - 220) if not fill else max(420, fill)
+        ph = max(300, min(h - y - g - ATLAS_DEV_H - 14, 560))     # both rows fit the first screen: no page scrollbar inside the parchment
         pw = int((w - 2 * m - g) * .64); p1 = (m, y, pw, ph)
     paint_card(p, p1, st, t, "Data received", dark=dark)
     px, pw_ = p1[0] + 22 + 56, p1[2] - 44 - 56
@@ -1225,9 +1231,10 @@ def atlas(p, D, t, dark, st, w, h):
         p3 = (m, p1[1] + ph + g, w - 2 * m, 24 + 44 + 3 * 34); p2 = (m, p3[1] + p3[3] + g, w - 2 * m, 170)
     else:
         p2 = (p1[0] + p1[2] + g, y, w - m - (p1[0] + p1[2] + g), ph); p3y = y + ph + g
-        p3 = (m, p3y, w - 2 * m, max(200, h - p3y - 96))
+        p3 = (m, p3y, w - 2 * m, ATLAS_DEV_H)
     paint_card(p, p2, st, t, "Protocols", dark=dark)
-    ranked(p, p2[0] + 22, p2[1] + 56, p2[2] - 44, D.protocols[:6 if not narrow else 3], t, st, t["s3"], gap=44 if not narrow else 30, f=serif(T14), ticks=False)
+    pgap = 30 if narrow else int(max(44, min(70, (p2[3] - 56 - 20) / 6)))      # the rows fill the plate down to its foot
+    ranked(p, p2[0] + 22, p2[1] + 56, p2[2] - 44, D.protocols[:6 if not narrow else 3], t, st, t["s3"], gap=pgap, f=serif(T14), ticks=False)
     # gazetteer: devices with dot leaders
     paint_card(p, p3, st, t, "Devices", dark=dark)
     f = serif(T14); fm = QFontMetricsF(f); ncol = 2 if not narrow else 1
@@ -1243,14 +1250,17 @@ def atlas(p, D, t, dark, st, w, h):
     more_line(p, p3[0] + 22, p3[1] + p3[3] - 24, len(devs), D, st, t)
 
 
+ATLAS_DEV_H = 190      # the Devices plate: three rows in two columns, and the "more" line
+
+
 def _atlas_base(w):
-    return (16 + 130 + 300 + 20 + 170 + 20 + 190 + 96) if w < 1100 else (32 + 100 + 420 + 20 + 220 + 96)
+    return (16 + 130 + 300 + 20 + 170 + 20 + 190 + 96) if w < 1100 else (110 + 300 + 20 + ATLAS_DEV_H + 14)
 
 
 def need_atlas(w):
     base = _atlas_base(w)
     vh = STATE.get("vh") or 0
-    if vh and vh < base - 60:           # the first plate fills the screen (see atlas)
+    if vh and w < 1100 and vh < base - 60:           # the first plate fills the screen (see atlas)
         base += max(0, min(vh - 130 - 14, 560) - (270 if w < 1100 else 420))
     return base
 
@@ -1298,6 +1308,8 @@ def scope(p, D, t, dark, st, w, h):
     vh_ = STATE.get("vh") or 0
     if vh_ and not narrow and y + panel_h > vh_ - 6 and y + pmin <= vh_ - 6: panel_h = vh_ - 6 - y
     panel_h = max(panel_h, pmin if not narrow else 470)
+    if narrow and vh_:      # narrow: the panel ends exactly above the action buttons, and what is inside shrinks to fit (never a caption behind them)
+        panel_h = max(330, min(560, vh_ - 6 - y))
     pr = (m, y, w - 2 * m, panel_h)
     inner = paint_card(p, pr, st, t, "Instruments", dark=dark)
     ix, iy, iw, ih = inner.x(), inner.y() + 2, inner.width(), inner.height()
@@ -1325,7 +1337,13 @@ def scope(p, D, t, dark, st, w, h):
             text(p, ix + gap * (k + .5), iy + gr + 24 + (92 if not narrow else 88), T_("Last reading"), font(st, FLOOR, role="mono"), t["muted"], "c", raw=True)
     iy += gr + 24 + (96 if not narrow else 90) + 12     # straight under the gauge captions: no dead band
     # trace strip: kept small, the graticule is the point
-    th = max(110, ih - (iy - inner.y()) - 100) if not narrow else 100
+    rem = inner.y() + ih - iy
+    show_dev = True
+    if narrow and vh_:
+        show_dev = rem - 26 - 56 >= 96          # the three busiest devices only when the trace keeps a decent height
+        th = max(70, rem - 30 - (56 if show_dev else 0))
+    else:
+        th = max(110, ih - (iy - inner.y()) - 100) if not narrow else 100
     box(p, (ix, iy, iw, th), t["screen"], t["border"], 1)
     for i in range(1, 10): vline(p, ix + iw * i / 10, iy, iy + th, t["text"], 1, .30, [1, 4])
     hline(p, ix, ix + iw, iy + th / 2, t["text"], 1, .45); vline(p, ix + iw / 2, iy, iy + th, t["text"], 1, .45)
@@ -1368,7 +1386,7 @@ def scope(p, D, t, dark, st, w, h):
     # busiest devices in three columns
     ly = iy + th + 34
     cwid = iw / 3
-    for i, d in enumerate(D.busy()[:3]):
+    for i, d in enumerate(D.busy()[:3] if show_dev else []):
         x0 = ix + i * cwid
         text(p, x0, ly, fit(d["name"], mono(T14, True), cwid - 90), mono(T14, True), t["text"], raw=True)
         text(p, x0 + cwid - 16, ly, fmt_size(d["up"] + d["down"]), num_font(st, T14, role="mono"), t["muted"], "r", raw=True)
@@ -1835,7 +1853,8 @@ def root(p, D, t, dark, st, w, h):
     elt, now = _clock()
     # ---- the htop strip: three live meters and the counts, always one screen
     tot_pk = max(max(D.pk_mean + [1]), 1)
-    line = "$ " + T_("status") + "  " + D.status()
+    beg = bool(STATE.get("beginner"))       # Beginner: plain words, no terminal labels, no scale or window figures
+    line = "$ " + ("" if beg else T_("status") + "  ") + D.status()
     items = []       # every item the headline counts, named (never one of three): inline when it all fits, else on lines of its own below
     if D.warn and D.head_n <= 1 and tw_(line + ": " + D.warn[0]["text"], fb, True) <= cwid - 24:
         line += ": " + D.warn[0]["text"]
@@ -1850,8 +1869,9 @@ def root(p, D, t, dark, st, w, h):
     TOP += 20 * len(items)
     mw_ = max(8, min(26, int((cwid / (1 if narrow else 3) - 26 * ch) / ch)))
     sy = TOP + 28
-    mets = ((T_("down"), D.now_down / max(D.top, 1), fmt_rate(D.now_down), ink), (T_("up"), D.now_up / max(D.top, 1), fmt_rate(D.now_up), tx),
-            (T_("pkts"), D.now_pk / tot_pk, (T_("%d packets/s") % D.now_pk) if not STATE.get("beginner") else pk_word(D), ink))
+    w_dn, w_up, w_pk = ((T_("Download").lower(), T_("Upload").lower(), T_("Packets").lower()) if beg else (T_("down"), T_("up"), T_("pkts")))
+    mets = ((w_dn, D.now_down / max(D.top, 1), fmt_rate(D.now_down), ink), (w_up, D.now_up / max(D.top, 1), fmt_rate(D.now_up), tx),
+            (w_pk, D.now_pk / tot_pk, (T_("%d packets/s") % D.now_pk) if not STATE.get("beginner") else pk_word(D), ink))
     lw_ = max(6, max(len(m[0]) for m in mets) + 1)     # the label column fits the longest word (fr: réception)
     mw_ = max(8, mw_ - (lw_ - 6))
     for i, (nm, fr, val, col) in enumerate(mets):
@@ -1861,15 +1881,17 @@ def root(p, D, t, dark, st, w, h):
         text(p, x + (lw_ + 1 + mw_ + 2) * ch, y, val, f, ink, raw=True)
     sy2 = sy + (3 * lh if narrow else lh)
     act = D.active()
-    text(p, L, sy2, "%s %d (%d %s)   %s %d   %s %s   %s %s" % (T_("devices"), len(D.devices), act, D.act_word(), T_("alerts"), D.n_alert,
-                                                         T_("window"), fmt_duration(D.axis_s), T_("scale"), fmt_rate(D.top)) + ("" if D.live else "   [" + D.stale + "]"), f, dim, raw=True)
+    cnt_line = ("%s %d (%d %s)   %s %d" % (T_("devices"), len(D.devices), act, D.act_word(), T_("alerts"), D.n_alert)) if beg else \
+        ("%s %d (%d %s)   %s %d   %s %s   %s %s" % (T_("devices"), len(D.devices), act, D.act_word(), T_("alerts"), D.n_alert,
+                                                   T_("window"), fmt_duration(D.axis_s), T_("scale"), fmt_rate(D.top)))
+    text(p, L, sy2, cnt_line + ("" if D.live else "   [" + D.stale + "]"), f, dim, raw=True)
     hline(p, L, R_, sy2 + 24, t["border"], 1, dash=[2, 3])
     PY = sy2 + 36
     foot = 56
     avail = h - PY - foot
     if narrow:
         fl = cwid; hb = 200
-        ha = 300
+        ha = _root_ha(PY)
         tr_ = (L, PY, cwid, ha); dv = (L, PY + ha + gap, cwid, 240); ev = (L, PY + ha + 240 + 2 * gap, cwid, 200); pr_ = (L, PY + ha + 440 + 3 * gap, cwid, 220)
     else:
         fl = int((cwid - gap) * .56); hb = int(max(170, min(280, avail * .38)))
@@ -1878,32 +1900,38 @@ def root(p, D, t, dark, st, w, h):
         ev = (L, PY + ha + gap, fl, hb); pr_ = (L + fl + gap, PY + ha + gap, cwid - fl - gap, hb)
     def pane(r, title):
         paint_card(p, r, st, t, title, tone=red, dark=dark)
-    pane(tr_, T_("traffic") + "  " + T_("down") + " / " + T_("up")); pane(dv, T_("devices")); pane(ev, T_("events")); pane(pr_, T_("protocols"))
+    pane(tr_, T_("traffic") + "  " + w_dn + " / " + w_up); pane(dv, T_("devices")); pane(ev, T_("events")); pane(pr_, T_("protocols"))
     # ---- traffic: rx graph (text ink), tx graph (green) under it, one shared scale
     x0, y0 = tr_[0] + 14, tr_[1] + 16
-    cols_n = max(10, int((tr_[2] - 28 - 6 * ch) / ch)); n2 = cols_n * 2
+    lbw0 = max(6, len(w_dn) + 1) if beg else 6
+    cols_n = max(10, int((tr_[2] - 28 - lbw0 * ch) / ch)); n2 = cols_n * 2
     tx_rows = 3
-    rows_n = max(4, min(14, int((tr_[3] - 16 - 2 * 14 - tx_rows * 17 - 4 * lh) // 17)))
+    rows_n = max(4, min(14, int((tr_[3] - 16 - 2 * 14 - tx_rows * 17 - 3 * lh - 14) // 17)))
     fbr = font(st, 14, families=["Cascadia Mono", "DejaVu Sans Mono", "Segoe UI Symbol", "Consolas", "monospace"])
-    gx0 = x0 + 6 * ch; gy = y0
-    text(p, x0, gy, fmt_axis(D.top), f, dim, raw=True); text(p, x0, gy + (rows_n - 1) * 17, T_("down"), f, dim, raw=True)
+    lbw = max(6, len(w_dn) + 1) if beg else 6
+    gx0 = x0 + lbw * ch; gy = y0
+    text(p, x0, gy, fmt_axis(D.top), f, dim, raw=True); text(p, x0, gy + (rows_n - 1) * 17, w_dn, f, dim, raw=True)
     for r_, s_ in enumerate(_braille(_samples(D.dn_mean, D, n2), D.top, cols_n, rows_n)):
         text(p, gx0, gy + r_ * 17, s_, fbr, ink, raw=True)
     ty = gy + rows_n * 17 + 8
     hline(p, x0, tr_[0] + tr_[2] - 14, ty - 4, t["border"], 1, dash=[1, 3])
-    text(p, x0, ty + (tx_rows - 1) * 17, T_("up"), f, dim, raw=True)
+    text(p, x0, ty + (tx_rows - 1) * 17, w_up, f, dim, raw=True)
     txtop = nice(max(D.up_mean + [1]) * 1.1)
     for r_, s_ in enumerate(_braille(_samples(D.up_mean, D, n2), txtop, cols_n, tx_rows)):
         text(p, gx0, ty + r_ * 17, s_, fbr, tx, raw=True)
     yb = ty + tx_rows * 17 + 2 + lh
     text(p, gx0, yb - lh, "-" + fmt_duration(D.axis_s), f, dim, raw=True); text(p, gx0 + cols_n * ch, yb - lh, T_("now"), f, dim, "r", raw=True)
-    text(p, x0, yb, (T_("down") + " %-10s " + T_("up") + " %-10s " + T_("max") + " %s   " + T_("up scale") + " %s") % (fmt_rate(D.now_down), fmt_rate(D.now_up), fmt_rate(D.max), fmt_rate(txtop)), f, ink, raw=True)
+    if beg:
+        text(p, x0, yb, (w_dn + " %s   " + w_up + " %s   " + T_("busiest") + " %s") % (fmt_rate(D.now_down), fmt_rate(D.now_up), fmt_rate(D.max)), f, ink, raw=True)
+    else:
+        text(p, x0, yb, (T_("down") + " %-10s " + T_("up") + " %-10s " + T_("max") + " %s   " + T_("up scale") + " %s") % (fmt_rate(D.now_down), fmt_rate(D.now_up), fmt_rate(D.max), fmt_rate(txtop)), f, ink, raw=True)
     text(p, x0, yb + lh, T_("Each column = 5 seconds"), f, dim, raw=True)
     # ---- devices: an iftop table: name, rx, tx, share
     inner = int((dv[2] - 28) / ch)
     vmax = max([d["up"] + d["down"] for d in D.busy()] + [1])
     nw_ = max(10, inner - 2 * 11 - 14); bw = max(6, inner - nw_ - 2 * 11)
-    text(p, dv[0] + 14, dv[1] + 16, "%-*s%*s%*s  %s" % (nw_, T_("NAME"), 11, T_("DOWN"), 11, T_("UP"), T_("SHARE")), f, dim, raw=True)
+    h_dn, h_up = (T_("Received").upper(), T_("Sent").upper()) if beg else (T_("DOWN"), T_("UP"))
+    text(p, dv[0] + 14, dv[1] + 16, "%-*s%*s%*s  %s" % (nw_, T_("NAME"), 11, h_dn, 11, h_up, T_("SHARE")), f, dim, raw=True)
     nrows = int((dv[3] - 58) // lh)
     busy = D.busy()
     for i, d in enumerate(busy[:nrows]):
@@ -1941,11 +1969,32 @@ def root(p, D, t, dark, st, w, h):
         text(p, pr_[0] + pr_[2] - 14, y, "%d%%" % round(100 * b / ptot), f, dim, "r", raw=True)
 
 
+def _root_ha(PY):
+    """Narrow Root: the traffic pane ends exactly at the fold (never a pane cut in half, never a gap under it)."""
+    vh = STATE.get("vh") or 0
+    return int(max(220, min(380, vh - 6 - PY))) if vh else 300
+
+
 def need_root(w):
-    return (28 + 28 + 3 * 20 + 36 + 40 + 300 + 240 + 200 + 220 + 4 * 16 + 56) if w < 1100 else (28 + 28 + 20 + 36 + 40 + 260 + 16 + 170 + 56)
+    return (28 + 28 + 3 * 20 + 36 + 40 + _root_ha(150) + 240 + 200 + 220 + 4 * 16 + 56) if w < 1100 else (28 + 28 + 20 + 36 + 40 + 260 + 16 + 170 + 56)
 
 
 # ---------------------------------------------------------------- Phosphor: one beam, one rotating readout
+def _narrow_fill(y0, a0, b_max, b_min, a_grow, gap=16, foot=6):
+    """Narrow (under 1100 px) pages stack their cards, and the first screen must end on a whole card: the first card (a0 tall,
+    growing by up to a_grow) and the second (up to b_max, at least b_min) take exactly what is left above the fold, so no
+    dead band opens under them. Returns (first, second); with no viewport known, the natural sizes."""
+    vh = STATE.get("vh") or 0
+    if not vh:
+        return a0, b_max
+    free = vh - foot - y0 - gap - a0 - b_min
+    if free <= 0:
+        return a0, b_max
+    grow = min(a_grow, free // 2)
+    a = a0 + grow
+    return a, int(min(b_max, vh - foot - y0 - a - gap))
+
+
 def _blocks(frac, n, full="█", empty="░"):
     k = max(0, min(n, int(round(frac * n))))
     return full * k + empty * (n - k)
@@ -1964,8 +2013,9 @@ def phosphor(p, D, t, dark, st, w, h):
     gy = yy + 18; gap = 16; foot = 56
     avail = h - gy - foot
     if narrow:
-        sc = (m, gy, w - 2 * m, 190); ro = (m, gy + 190 + gap, w - 2 * m, 262)
-        dv = (m, gy + 452 + 2 * gap, w - 2 * m, 230); sp = (m, gy + 682 + 3 * gap, w - 2 * m, 190)
+        sch, dvh = _narrow_fill(gy, 190, 232, 130, 110)       # the scope and the device list share what is left of the first screen
+        sc = (m, gy, w - 2 * m, sch); dv = (m, gy + sch + gap, w - 2 * m, dvh)
+        ro = (m, dv[1] + dvh + gap, w - 2 * m, 262); sp = (m, ro[1] + 262 + gap, w - 2 * m, 190)
     else:
         hb = int(max(210, min(300, avail * .38))); ha = max(240, avail - hb - gap)
         lw = int((w - 2 * m - gap) * .64)
@@ -2027,7 +2077,10 @@ def phosphor(p, D, t, dark, st, w, h):
 
 
 def need_phosphor(w):
-    return (16 + 60 + 190 + 262 + 230 + 190 + 4 * 16 + 56 + 60) if w < 1100 else (32 + 90 + 240 + 16 + 210 + 56)
+    if w < 1100:
+        a, b = _narrow_fill(130, 190, 232, 130, 110)
+        return 16 + 60 + a + b + 262 + 190 + 4 * 16 + 56 + 60
+    return 32 + 90 + 240 + 16 + 210 + 56
 
 
 DRAW = dict(Sleek=sleek, Signal=signal, Atlas=atlas, Scope=scope, Fiber=fiber, Blueprint=blueprint,
