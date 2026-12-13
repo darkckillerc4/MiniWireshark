@@ -32388,6 +32388,8 @@ def tr(key, **kwargs):
     so a missing translation never breaks the UI."""
     text = STRINGS.get(CURRENT_LOCALE, {}).get(key) or \
         STRINGS["en"].get(key, key)
+    if CURRENT_LOCALE == "fr":
+        text = french_punctuation(text)
     return text.format(**kwargs) if kwargs else text
 
 
@@ -36144,6 +36146,32 @@ Show handled ¦ Afficher les traitées ¦ Mostrar las atendidas
 Busiest devices are larger, closer and joined by a thicker line. ¦ Les appareils les plus actifs sont plus gros, plus proches et reliés par un trait plus épais. ¦ Los dispositivos más activos son más grandes, están más cerca y se unen con una línea más gruesa.
 No data ¦ Aucune donnée ¦ Sin datos
 e.g. port 443 ¦ p. ex. port 443 ¦ p. ej. puerto 443
+Last reading, a moment ago ¦ Dernière lecture, à l'instant ¦ Última lectura, hace un momento
+Last reading, %d min ago ¦ Dernière lecture, il y a %d min ¦ Última lectura, hace %d min
+Last reading, %d h ago ¦ Dernière lecture, il y a %d h ¦ Última lectura, hace %d h
+1 alert ¦ 1 alerte ¦ 1 alerta
+%d alerts ¦ %d alertes ¦ %d alertas
+1 health check ¦ 1 contrôle de santé ¦ 1 comprobación de salud
+%d health checks ¦ %d contrôles de santé ¦ %d comprobaciones de salud
+Start watching or try Demo Mode for live figures. ¦ Lancez la surveillance ou essayez le mode démo pour voir des chiffres en direct. ¦ Inicie la vigilancia o pruebe el modo de demostración para ver cifras en vivo.
+%d listed ¦ %d affichées ¦ %d en la lista
+1 thing to look at here ¦ 1 point à regarder ici ¦ 1 cosa que revisar aquí
+%d things to look at here ¦ %d points à regarder ici ¦ %d cosas que revisar aquí
+Nothing to look at here ¦ Rien à regarder ici ¦ Nada que revisar aquí
+1 thing to check in all ¦ 1 point à vérifier au total ¦ 1 cosa que comprobar en total
+%d things to check in all ¦ %d points à vérifier au total ¦ %d cosas que comprobar en total
+How the data is shared ¦ Comment les données sont réparties ¦ Cómo se reparten los datos
+No data has moved yet. ¦ Aucune donnée n'a encore circulé. ¦ Todavía no se han movido datos.
+%d visits ¦ %d visites ¦ %d visitas
+Data used (log scale) ¦ Données utilisées (échelle logarithmique) ¦ Datos usados (escala logarítmica)
+In ¦ Reçu ¦ Recibido
+Out ¦ Envoyé ¦ Enviado
+Plate I ¦ Planche I ¦ Lámina I
+Starting up ¦ Démarrage ¦ Iniciando
+Scale ¦ Échelle ¦ Escala
+Living Room TV ¦ Télévision du salon ¦ Televisor del salón
+Click Start watching to see your network live. ¦ Cliquez sur Commencer à observer pour voir votre réseau en direct. ¦ Pulse Empezar a observar para ver su red en directo.
+Upload, its own scale: 0 to %s ¦ Envoi, sur sa propre échelle : de 0 à %s ¦ Subida, con su propia escala: de 0 a %s
 """
 
 I18N = {"fr": {}, "es": {}}
@@ -37732,6 +37760,16 @@ def _i18n_lookup(s, table, loc):
     return None
 
 
+_FR_COLON = re.compile(r"(?<=[^\W\d_)\u00bb\u201d\u2019\"'])[ \u00a0]?:(?=\s|$)")
+
+
+def french_punctuation(text):
+    """French sets a non-breaking space before ':' ("Montrer : ..."), never
+    a bare colon and never a breakable space (so it cannot wrap to a line
+    start). Times (12:30) and URLs (https://) are left alone."""
+    return _FR_COLON.sub("\u00a0:", text) if ":" in text else text
+
+
 def translate_text(s, locale=None):
     """English UI text -> the current language (unchanged when English,
     unknown, or not text)."""
@@ -37750,6 +37788,8 @@ def translate_text(s, locale=None):
         if len(_I18N_CACHE) > 20000:
             _I18N_CACHE.clear()
         _I18N_CACHE[key] = out
+        if out is not s and loc == "fr":
+            out = french_punctuation(out)
         if out is not s:
             # second audit (#51): a nameless device's label inside a
             # translated sentence ("Avertissement : Device using a
@@ -82688,8 +82728,11 @@ class DemoGenerator(threading.Thread):
                            hwdst=gw[1]))
         for ip, mac, host, vc, md in self.DEVICES:
             self._dhcp(ip, mac, host, vc)
-            if md:
-                self._mdns(ip, mac, *md)
+            if md:      # the demo's own device names follow the language (fr/es)
+                svc, nm, txt = md
+                self._mdns(ip, mac, svc, translate_text(nm),
+                           {k: translate_text(v) if k == "fn" else v
+                            for k, v in txt.items()})
         self._emit(self.L.Ether(src=gw[1], dst="33:33:00:00:00:01") /
                    self.L.IPv6(src="fe80::1", dst="ff02::1") / self.L.ICMPv6ND_RA() /
                    self.L.ICMPv6NDOptSrcLLAddr(lladdr=gw[1]))
