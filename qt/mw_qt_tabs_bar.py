@@ -359,7 +359,7 @@ class StyleBar(QtWidgets.QWidget):
              "Fiber": (10, 6, 0, 10), "Blueprint": (0, 6, 0, 6), "Studio": (16, 6, 16, 7), "Swiss": (0, 10, 0, 8),
              "Root": (0, 4, 0, 4), "Phosphor": (0, 4, 0, 6)}.get(k, (0, 0, 0, 0))
         self.flow.setContentsMargins(*m)
-        sp = {"Blueprint": 0, "Studio": 10, "Root": 14, "Phosphor": 14, "Swiss": 22, "Atlas": 16}.get(k, 10)
+        sp = {"Blueprint": 8, "Studio": 10, "Root": 14, "Phosphor": 14, "Swiss": 22, "Atlas": 16}.get(k, 10)
         self.flow._sp = sp
         order = {"filter": 0, "seg": 1, "toggle": 2, "choice": 3, "action": 4, "count": 5}
         if k in ("Swiss", "Atlas"):
