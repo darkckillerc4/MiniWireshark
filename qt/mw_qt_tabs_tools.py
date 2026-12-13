@@ -1422,7 +1422,15 @@ class SecurityView(QtTab):
         shim, fold = self._page()
         self.fold_btn.setText(fold)
         cards = cm().parse(shim.parts, bool(self.win.beginner_mode))
-        head = self.win.overall_status().headline
+        stt = self.win.overall_status()
+        own = cm().counts(cards)
+        own_n = own["danger"] + own["warning"]
+        # the page states its own count, then how it relates to the one total
+        head = (T("1 thing to look at here") if own_n == 1 else T("%d things to look at here") % own_n) \
+            if own_n else T("Nothing to look at here")
+        if stt.count and stt.count != own_n:
+            head += " · " + T("%d things to check in all") % stt.count if stt.count != 1 else \
+                " · " + T("1 thing to check in all")
         sig = (tuple(shim.parts), bool(self.win.beginner_mode), head,
                self.win.style_name())
         if sig == self._sig:
