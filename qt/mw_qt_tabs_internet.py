@@ -221,6 +221,8 @@ class ConnectionsView(NetView):
     def headline(self, rows):
         n = len(rows); bad = sum(not d["active"] for d in rows); live = sum(d["open"] for d in rows)
         title = T("1 connection") if n == 1 else T("%d connections") % n
+        if not self.win.is_live() and n:         # stopped: these are the last reading, not a live count
+            title = T("1 connection at the last reading") if n == 1 else T("%d connections at the last reading") % n
         size = qa.mw._human_bytes
         detail = (T("%d open right now") % live if self.win.is_live() else self.win.stale_text()) + " · " + T("%s received, %s sent") % (
             size(sum(d["down"] for d in rows)), size(sum(d["up"] for d in rows)))

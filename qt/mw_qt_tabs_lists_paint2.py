@@ -12,7 +12,7 @@ Spec = L.Spec
 
 
 # ---- Blueprint: schedule, line list, callouts -----------------------------------------------------------
-BP_FR = dict(device=(.28, .12, .20, .22, .09, .09), website=(.30, .22, .22, .10, .16),
+BP_FR = dict(device=(.25, .10, .27, .18, .10, .10), website=(.30, .22, .22, .10, .16),
              flow=(.10, .30, .22, .14, .12, .12), remote=(.30, .16, .20, .22, .12))
 NO_W = 46
 
@@ -139,12 +139,13 @@ def studio_device(p, r, d, i, vmax, sel, t, dark, st):
     mw_ = 22
     ld = max(0, round(n * share(dict(d, v=d["down"]), vmax))) if d["down"] else 0           # the left meter is what came in, the right one what went out
     lu = max(0, round(n * share(dict(d, v=d["up"]), vmax))) if d["up"] else 0
-    L.vsegs(p, x + w / 2 - 44, my, mw_, mh, n, ld, t["text"], t["surf"], 3, 1)
-    L.vsegs(p, x + w / 2 + 22, my, mw_, mh, n, lu, t["text"], t["surf"], 3, 1)
+    on_ = t["muted"] if d.get("idle") else t["text"]        # stopped: the last reading, not lit
+    L.vsegs(p, x + w / 2 - 44, my, mw_, mh, n, ld, on_, t["surf"], 3, 1)
+    L.vsegs(p, x + w / 2 + 22, my, mw_, mh, n, lu, on_, t["surf"], 3, 1)
     put(p, x + w / 2 - 33, my - 15, e.T_("In"), e.font(st, 12), t["muted"], "c", raw=True)
     put(p, x + w / 2 + 33, my - 15, e.T_("Out"), e.font(st, 12), t["muted"], "c", raw=True)
     ky = my + mh - mh * share(d, vmax)                         # the fader knob rides the level
-    e.box(p, QRectF(x + w / 2 - 10, ky - 6, 20, 12), t["accent"], t["text"], 1, radius=2)
+    e.box(p, QRectF(x + w / 2 - 10, ky - 6, 20, 12), t["muted"] if d.get("idle") else t["accent"], t["text"], 1, radius=2)
     put(p, x + w / 2, y + h - 66, e.fmt_size(total(d)), e.num_font(st, 15, True), t["text"], "c", w - 12)
     e.dot(p, x + w / 2 - 28, y + h - 25, 4.5, t["good"] if L.on(d) else t["muted"])            # a lamp and a word, not two lettered squares
     put(p, x + w / 2 - 18, y + h - 33, (e.T_("Last seen") if d["active"] and d.get("idle") else e.T_("Active")) if d["active"] else e.T_("Quiet"), e.font(st, 12), t["text"] if L.on(d) else t["muted"], "l", w / 2)
@@ -213,8 +214,8 @@ def swiss_device(p, r, d, i, vmax, sel, t, dark, st):
         put(p, x + col * 6.5, r.y() + 32, ex, e.font(st, 13), ink, w=col * 2.6, raw=False)
     put(p, x + w - 4, r.y() + 10, e.fmt_size(total(d)), e.num_font(st, 17, True), ink, "r")
     bw = col * 2.4; bx = x + w - 4 - bw                              # a hairline bar to the busiest device: the unit is the size above
-    e.box(p, QRectF(bx, r.y() + 37, bw, 7), e.C(t["muted"], .25))
-    e.box(p, QRectF(bx, r.y() + 37, max(3, bw * share(d, vmax)), 7), ink)
+    e.box(p, QRectF(bx, r.y() + 36, bw, 11), e.C(t["muted"], .25))
+    e.box(p, QRectF(bx, r.y() + 36, max(4, bw * share(d, vmax)), 11), ink if not d.get("idle") else t["muted"])
 
 
 def swiss_head(p, w, h, ctx):
@@ -463,4 +464,4 @@ def register(L1):
     reg("Swiss", "remote", Spec("tiles", 124, swiss_remote, w=300))
     for k in L1.KINDS:
         reg("Root", k, Spec("rows", 22, root_row(k), head=(24, root_head), foot=(52, root_foot)))
-        reg("Phosphor", k, Spec("rows", 28, phos_row(k), head=(30, phos_head), foot=(30, phos_foot)))
+        reg("Phosphor", k, Spec("rows", 36 if k == "flow" else 28, phos_row(k), head=(30, phos_head), foot=(30, phos_foot)))

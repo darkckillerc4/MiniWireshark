@@ -106,6 +106,8 @@ class ShareBand(QtWidgets.QWidget):
                        f=eng.font(k, 13), fb=eng.font(k, 13, True), fm=eng.font(k, 12, role="mono"),
                        val=lambda v: (eng.fmt_size(v) if o.kind != "website" else eng.T_("%d visits") % v),
                        cols=[t["accent"], t["text"], t["muted"], eng.C(t["muted"], .6), eng.C(t["muted"], .4), eng.C(t["muted"], .3)])
+            if not o.win.is_live():                  # stopped: nothing is lit, every bar is the quiet grey of the last reading
+                ctx["cols"] = [eng.C(t["muted"], a) for a in (.9, .75, .6, .5, .4, .3)]
             title = eng.T_("How the data is shared")
             if whole <= 0:
                 eng.text(p, 8, 8, title, ctx["fb"], t["text"], raw=True)
@@ -287,7 +289,7 @@ def form_studio(c, title):
     _head(c, title, 6)
     fit, pitch = _pitch(c, 36, 34, 58)
     lw = min(340, c["w"] * .3); x0 = 8 + lw + 10; x1 = 8 + c["w"] - 110
-    cell = 9; gap = 2; n = max(8, int((x1 - x0) // (cell + gap)))
+    cell = 14; gap = 3; n = max(8, int((x1 - x0) // (cell + gap)))
     for i, (nm, v) in enumerate(c["tot"][:fit]):
         y = 36 + pitch * i
         e.box(p, QtCore.QRectF(4, y + 2, c["W"] - 8, pitch - 6), t["raised"] if "raised" in t else t["surf"], t["border"], 1, radius=3)
@@ -300,7 +302,7 @@ def form_studio(c, title):
         lit = max(1, int(round(n * v / c["top"]))) if v else 0
         for k in range(n):
             col = c["cols"][0] if k < lit else e.C(t["muted"], .22)
-            e.box(p, QtCore.QRectF(x0 + k * (cell + gap), y + pitch / 2 - 11, cell, 20), col, radius=1)
+            e.box(p, QtCore.QRectF(x0 + k * (cell + gap), y + pitch / 2 - 13, cell, 26), col, radius=2)
         e.text(p, c["x0"] + c["w"] - 10, y + pitch / 2 - 17, c["val"](v), c["fb"], t["text"], "r", raw=True)
         e.text(p, c["x0"] + c["w"] - 10, y + pitch / 2 + 1, pct(v, c["whole"]), c["f"], t["muted"], "r", raw=True)
 
