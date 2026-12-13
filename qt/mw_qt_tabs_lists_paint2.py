@@ -134,7 +134,7 @@ def studio_device(p, r, d, i, vmax, sel, t, dark, st):
     for k, s in enumerate(ln):
         put(p, x + w / 2, y + 12 + k * 17, s, f, t["text"], "c", w - 20)
     put(p, x + w / 2, y + 50, d["ip"], e.num_font(st, 12), t["muted"], "c", w - 16)
-    my, mh = y + 76, h - 76 - 74
+    my, mh = y + 86, h - 86 - 74
     n = 20; lit = max(1, round(n * share(d, vmax))) if total(d) else 0
     mw_ = 22
     ld = max(0, round(n * share(dict(d, v=d["down"]), vmax))) if d["down"] else 0           # the left meter is what came in, the right one what went out

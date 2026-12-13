@@ -82,7 +82,7 @@ class ShareBand(QtWidgets.QWidget):
     def paintEvent(self, _ev):
         o = self.owner; eng, k, dark = look()
         rows = [d for d in (o.rows_now or [])]
-        if eng is None or not rows:
+        if eng is None or not rows or o.kind == "device":
             return
         m = paint_mod(); t = eng.palette(k, dark)
         tot = [(d["name"], max(0, m.total(d))) for d in rows]
@@ -389,7 +389,7 @@ class RowsView(QtTab):
             else:
                 lay.addWidget(self._gap, 1)
         if getattr(self, "_gap", None):
-            self._gap.setVisible(short and self.kind != "device"); self._gap.update()
+            self._gap.setVisible(short); self._gap.update()
 
     def _flash_tick(self):
         self.list.viewport().update()
