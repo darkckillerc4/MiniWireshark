@@ -138,16 +138,22 @@ def edge_line(ink, r, n, col, a=.35, dash=None, wmul=1):
 
 # ------------------------------------------------------------------ Sleek: floating orbits, curved edges
 class Sleek(M):
+    PW = 270                                                # the ranked list at the right
+
+    def _pw(self, W):
+        return self.PW if W >= 980 else 0
+
     def place(self, nodes, W, H):
-        """Busiest first, clockwise from the top; the busier a device, the closer to the router and the larger its mark."""
-        cx, cy = W / 2, H / 2
+        """Busiest first, nearest the router and largest; an ellipse that uses the canvas; the ranked list sits at the right."""
+        pw = self._pw(W); cx, cy = (W - pw) / 2, H / 2 - 6
         nodes.sort(key=lambda n: (-n["w"], n["label"]))
-        top = max([n["w"] for n in nodes] + [1]); R = .42 * min(W, H); cnt = max(1, len(nodes))
+        top = max([n["w"] for n in nodes] + [1]); cnt = max(1, len(nodes))
+        self.rx, self.ry = .44 * (W - pw) - 40, .42 * H - 20
         for i, n in enumerate(nodes):
             sh = n["w"] / top; n["share"] = sh
-            a = -math.pi / 2 + 2 * math.pi * i / cnt
-            rr = R * (.62 + .36 * (1 - sh ** .5)) if cnt > 1 else R * .8
-            n["x"], n["y"] = cx + rr * math.cos(a), cy + rr * math.sin(a)
+            a = -math.pi / 2 + 2 * math.pi * ((i * 0.382 * 1.0) % 1.0 if cnt > 2 else i / cnt) + (0.3 if cnt > 2 else 0)
+            rr = (.62 + .38 * (i / max(1, cnt - 1))) if cnt > 1 else .7       # rank decides the distance
+            n["x"], n["y"] = cx + self.rx * rr * math.cos(a), cy + self.ry * rr * math.sin(a)
         return (cx, cy)
 
     def edges(self, ink, nodes, r, sel):
@@ -157,31 +163,45 @@ class Sleek(M):
             dx, dy = n["x"] - r[0], n["y"] - r[1]; L = math.hypot(dx, dy) or 1
             cx, cy = mx - dy / L * L * .12, my + dx / L * L * .12
             pa = QPainterPath(QPointF(*r)); pa.quadTo(QPointF(cx, cy), QPointF(n["x"], n["y"]))
-            wd = 1 + 5 * n.get("share", 0)                        # the line's weight is the device's share of the busiest
-            p.setBrush(Qt.NoBrush); p.setPen(ink.e.pen(t["text"], wd, [4, 4] if n["hollow"] else None, .22 + .3 * n.get("share", 0))); p.drawPath(pa)
+            wd = 1 + 6 * n.get("share", 0) ** .6                  # the line's weight is the device's share of the busiest
+            p.setBrush(Qt.NoBrush); p.setPen(ink.e.pen(t["text"], wd, [4, 4] if n["hollow"] else None, .18 + .4 * n.get("share", 0))); p.drawPath(pa)
 
     def bg(self, ink, W, H, r):
         t = ink.t
-        for k, rr in enumerate((.22, .34, .46)):
-            ink.p.setBrush(Qt.NoBrush); ink.p.setPen(ink.e.pen(t["border"], 1, None, .6)); ink.p.drawEllipse(QPointF(*r), rr * min(W, H) * 1.0, rr * min(W, H) * 1.0)
+        for rr in (.46, .73, 1.0):
+            ink.p.setBrush(Qt.NoBrush); ink.p.setPen(ink.e.pen(t["border"], 1, None, .7))
+            ink.p.drawEllipse(QPointF(*r), self.rx * rr, self.ry * rr)
 
     def node(self, ink, n, r, sel):
         t = ink.t; c = kcol(ink, n["kind"]); x, y = n["x"], n["y"]
-        k = 13 + 9 * n.get("share", 0)                              # radius: a bigger mark is a busier device
+        k = 14 + 30 * n.get("share", 0) ** .55                      # radius: a bigger mark is a busier device
         ink.dot(x, y, k + 10, c, None, .10)
         ink.rect(QRectF(x - k, y - k, 2 * k, 2 * k), t["surf"], t["danger"] if n["alert"] else c, 2 if not n["hollow"] else 1.2, k)
-        glyph(ink, x, y, n["kind"], k, c if not n["hollow"] else t["muted"])
+        glyph(ink, x, y, n["kind"], k * .8, c if not n["hollow"] else t["muted"])
         sel_ring(ink, x, y, k, sel)
         lab(ink, n, x, y + k + 6, text="%s  %s" % (n["label"], ink.e.fmt_size(n["w"])) if n["w"] else None)
 
     def fg(self, ink, W, H, r):
-        ink.tx(24, H - 30, T("Busiest devices are larger, closer and joined by a thicker line."), 12, ink.t["muted"])
+        t = ink.t; pw = self._pw(W)
+        ink.tx(24, H - 30, T("Busiest devices are larger, closer and joined by a thicker line."), 12, t["muted"])
+        if not pw:
+            return
+        x0, y0, w = W - pw + 10, 24, pw - 34
+        ink.rect(QRectF(x0, y0, w, min(H - 60, 60 + 46 * len(self.nodes))), t["surf"], t["border"], 1, 12)
+        ink.tx(x0 + 16, y0 + 14, T("Busiest first"), 13, t["muted"], True)
+        top = max([n["w"] for n in self.nodes] + [1])
+        for i, n in enumerate(self.nodes[:int((H - 140) // 46)]):
+            y = y0 + 44 + i * 46; c = kcol(ink, n["kind"])
+            ink.tx(x0 + 16, y, n["label"], 13, t["text"], False, w=w - 100)
+            ink.tx(x0 + w - 16, y, ink.e.fmt_size(n["w"]), 13, t["muted"], False, align="r", w=84)
+            ink.rect(QRectF(x0 + 16, y + 22, w - 32, 6), t["border"], None, 1, 3, .7)
+            ink.rect(QRectF(x0 + 16, y + 22, max(3, (w - 32) * n["w"] / top), 6), c, None, 1, 3)
 
     def router(self, ink, r):
         t = ink.t
-        ink.dot(r[0], r[1], 36, t["accent"], None, .12); ink.dot(r[0], r[1], 24, t["accent"])
-        glyph(ink, r[0], r[1], "router", 26, t["on_accent"], None, 2)
-        ink.tx(r[0], r[1] + 30, T("Router"), 13, t["text"], True, align="c")
+        ink.dot(r[0], r[1], 44, t["accent"], None, .12); ink.dot(r[0], r[1], 30, t["accent"])
+        glyph(ink, r[0], r[1], "router", 32, t["on_accent"], None, 2)
+        ink.tx(r[0], r[1] + 38, T("Router"), 13, t["text"], True, align="c")
 
 
 # ------------------------------------------------------------------ Signal: a schematic transit map
@@ -191,15 +211,16 @@ class Signal(M):
         groups = {}
         for n in nodes:
             groups.setdefault(GROUPS.get(n["kind"], "iot"), []).append(n)
-        cap = max(2, int((W - 340) // 120)); lanes = []
+        cap = max(2, int((W - 560) // 150)); lanes = []
         for g, ns in groups.items():
             for i in range(0, len(ns), cap):
                 lanes.append((g, ns[i:i + cap]))
-        self.lanes = lanes; nl = max(1, len(lanes)); step = min(76, (H - 120) / nl)
+        self.lanes = lanes; nl = max(1, len(lanes)); step = min(120, (H - 100) / nl)
+        self.W = W; sx = min(260, (W - 560) / max(1, max([len(l[1]) for l in lanes] + [1])))
         for li, (g, ns) in enumerate(lanes):
             y = ry + (li - (nl - 1) / 2) * step
             for j, n in enumerate(ns):
-                n["x"], n["y"] = 250 + j * 120, y
+                n["x"], n["y"] = 290 + j * sx, y
         self.ry = ry
         return (rx, ry)
 
@@ -210,21 +231,37 @@ class Signal(M):
                 continue
             y = ns[0]["y"]; col = [t["accent"], ks["lookup"], ks["secure"], ks["other"] or t["info"], ks["device"]][li % 5]
             pa = QPainterPath(QPointF(*r)); pa.lineTo(150, r[1]); d = abs(y - r[1]); pa.lineTo(150 + d, y) if d else None; pa.lineTo(ns[-1]["x"], y)
-            p.setBrush(Qt.NoBrush); p.setPen(ink.e.pen(col, 7)); p.drawPath(pa)
-            p.setPen(ink.e.pen(t["bg"], 2)); p.drawPath(pa)
+            p.setBrush(Qt.NoBrush); p.setPen(ink.e.pen(col, 9)); p.drawPath(pa)
+            p.setPen(ink.e.pen(t["bg"], 3)); p.drawPath(pa)
 
     def node(self, ink, n, r, sel):
         t = ink.t; x, y = n["x"], n["y"]
-        ink.rect(QRectF(x - 8, y - 8, 16, 16), t["bg"], t["danger"] if n["alert"] else t["text"], 3, 8)
+        ink.rect(QRectF(x - 11, y - 11, 22, 22), t["bg"], t["danger"] if n["alert"] else t["text"], 4, 11)
         if n["hollow"]:
-            ink.dot(x, y, 2, t["muted"])
-        sel_ring(ink, x, y, 8, sel)
-        lab(ink, n, x, y + 14, "c", 12, None, None, 112)
+            ink.dot(x, y, 3, t["muted"])
+        sel_ring(ink, x, y, 11, sel)
+        lab(ink, n, x, y + 17, "c", 13, None, None, 140)
+        top = max([m["w"] for m in self.nodes] + [1]); self._top = top
+
+    def fg(self, ink, W, H, r):
+        """The traffic column: each line's total, with a bar to the busiest line."""
+        t = ink.t; x0 = W - 250; w = 210
+        ink.tx(x0, 14, T("Data moved"), 12, t["muted"], True)
+        ink.hl(x0, x0 + w, 34, t["text"], 2)
+        top = max([sum(n["w"] for n in ns) for _g, ns in self.lanes] + [1])
+        for li, (g, ns) in enumerate(self.lanes):
+            if not ns:
+                continue
+            y = ns[0]["y"]; v = sum(n["w"] for n in ns)
+            ink.tx(x0 + w, y - 22, ink.e.fmt_size(v), 15, t["text"], True, align="r", num=True)
+            ink.rect(QRectF(x0, y + 2, w, 8), t["border"], None, 1, 0, .8)
+            ink.rect(QRectF(x0, y + 2, max(3, w * v / top), 8), t["accent"], None, 1, 0)
+            ink.tx(x0, y - 22, ", ".join(n["label"] for n in ns)[:26], 12, t["muted"], False, w=w - 70)
 
     def router(self, ink, r):
         t = ink.t
-        ink.rect(QRectF(r[0] - 22, r[1] - 22, 44, 44), t["text"], None, 1, 22); ink.rect(QRectF(r[0] - 14, r[1] - 14, 28, 28), t["bg"], None, 1, 14)
-        ink.tx(r[0], r[1] + 28, T("Router").upper(), 12, t["text"], True, "mono", align="c")
+        ink.rect(QRectF(r[0] - 30, r[1] - 30, 60, 60), t["text"], None, 1, 30); ink.rect(QRectF(r[0] - 20, r[1] - 20, 40, 40), t["bg"], None, 1, 20)
+        ink.tx(r[0], r[1] + 36, T("Router"), 13, t["text"], True, align="c")
 
 
 # ------------------------------------------------------------------ Atlas: a plate with graticule, contours, compass, scale bar
@@ -341,7 +378,7 @@ class Fiber(M):
 # ------------------------------------------------------------------ Blueprint: a floor plan sheet with balloons and dimensions
 class Blueprint(M):
     def place(self, nodes, W, H):
-        return ring_place(nodes, W - 220, H - 60, (W - 220) / 2 + 20, H / 2 - 10, .40)
+        return ring_place(nodes, W - 220, H - 60, (W - 220) / 2 + 20, H / 2 - 10, .46)
 
     def bg(self, ink, W, H, r):
         t = ink.t
@@ -365,9 +402,10 @@ class Blueprint(M):
 
     def node(self, ink, n, r, sel):
         t = ink.t; x, y = n["x"], n["y"]; c = t["danger"] if n["alert"] else t["text"]
-        ink.rect(QRectF(x - 11, y - 11, 22, 22), t["bg"], c, 1.5, 11)
-        ink.tx(x, y - 8, "%d" % n["i"], 12, c, True, "mono", align="c", num=True)
-        sel_ring(ink, x, y, 11, sel)
+        ink.rect(QRectF(x - 15, y - 15, 30, 30), t["bg"], c, 1.6, 15)
+        ink.tx(x, y - 9, "%d" % n["i"], 14, c, True, "mono", align="c", num=True)
+        sel_ring(ink, x, y, 15, sel)
+        lab(ink, n, x, y + 20, "c", 12, None, None, 150)
 
     def router(self, ink, r):
         t = ink.t
@@ -376,10 +414,11 @@ class Blueprint(M):
     def fg(self, ink, W, H, r):
         t = ink.t; x0 = W - 196; y0 = 26
         ink.rect(QRectF(x0, y0, 170, H - 92), None, t["text"], 1.2)
+        ink.tx(x0 + 162, y0 + 6, T("Data"), 12, t["muted"], True, align="r")
         ink.tx(x0 + 8, y0 + 6, T("Devices").upper(), 12, t["text"], True)
         for k, n in enumerate(self.nodes[:int((H - 130) // 20)]):
             c = t["danger"] if n["alert"] else t["muted"] if n["hollow"] else t["text"]
-            ink.tx(x0 + 8, y0 + 30 + k * 20, "%d" % n["i"], 12, c, True, "mono", num=True); ink.tx(x0 + 30, y0 + 30 + k * 20, n["label"], 12, c, False, w=132)
+            ink.tx(x0 + 8, y0 + 30 + k * 20, "%d" % n["i"], 12, c, True, "mono", num=True); ink.tx(x0 + 30, y0 + 30 + k * 20, n["label"], 12, c, False, w=84); ink.tx(x0 + 162, y0 + 30 + k * 20, ink.e.fmt_size(n["w"]) if n["w"] else "-", 12, c, False, "mono", align="r", w=64, num=True)
         ink.rect(QRectF(W - 196, H - 62, 170, 36), None, t["text"], 1.2)
         ink.tx(W - 188, H - 58, T("Map of your network"), 12, t["text"], True, w=156); ink.tx(W - 188, H - 42, T("Scale: not to scale"), 12, t["muted"], False, w=156)
 
@@ -391,7 +430,11 @@ class Studio(M):
 
     def place(self, nodes, W, H):
         n = len(nodes); self.W = W
-        per = max(1, min(max(n, 1), int((W - 80) // self.SP)))
+        per0 = max(1, min(max(n, 1), int((W - 80) // 148)))
+        sp = max(148, min(230, (W - 80) / max(1, per0)))          # tiles grow to the width they are given
+        self.SP = sp; self.TW = sp - 16; self.TH = int(min(sp * .9, 190))
+        self.top_w = max([x["w"] for x in nodes] + [1])
+        per = per0
         if n > per and n <= 2 * per and per > 6:
             per = max(6, math.ceil(n / 2))                   # two even rows, not one long one and a stub
         self.per = per; rows = math.ceil(n / per) if n else 1
@@ -414,13 +457,18 @@ class Studio(M):
         t = ink.t; x, y = n["x"], n["y"]; c = t["danger"] if n["alert"] else t["border"]
         ink.rect(QRectF(x - self.TW / 2, y - 18, self.TW, self.TH), t["surf"], c, 1.5, 4)
         ink.dot(x, y - 2, 7, t["bg"], t["rail"]); ink.dot(x, y - 2, 3, t["muted"])
-        glyph(ink, x, y + 26, n["kind"], 18, t["muted"], None, 1.4)
+        glyph(ink, x, y + 28, n["kind"], 18 + (self.TW - 132) / 8, t["muted"], None, 1.4)
         sel_ring(ink, x, y - 2, 8, sel)
-        lab(ink, n, x, y + 48, "c", 13, None, None, self.TW - 10)
+        lab(ink, n, x, y + 54 + (self.TH - 108) / 4, "c", 13, None, None, self.TW - 10)
+        by = y - 18 + self.TH - 22                       # a level meter and the amount, so the tile says how much
+        bw = self.TW - 28
+        ink.rect(QRectF(x - bw / 2, by, bw, 5), t["bg"], t["rail"], 1, 2)
+        ink.rect(QRectF(x - bw / 2, by, max(3, bw * n["w"] / self.top_w), 5), t["accent"], None, 1, 2)
+        ink.tx(x, by + 8, ink.e.fmt_size(n["w"]) if n["w"] else "-", 12, t["muted"], False, align="c", num=True)
 
     def router(self, ink, r):
         t = ink.t; w = min(self.W - 60, self.per * self.SP + 60, 900)
-        ink.rect(QRectF(r[0] - w / 2, r[1] - 28, w, 56), t["surf"], t["border"], 2, 4)
+        ink.rect(QRectF(r[0] - w / 2, r[1] - 34, w, 68), t["surf"], t["border"], 2, 4)
         for sx in (-w / 2 + 10, w / 2 - 10):
             ink.dot(r[0] + sx, r[1], 3, t["rail"])
         ink.tx(r[0] - w / 2 + 28, r[1] - 9, T("Router"), 14, t["muted"], True)

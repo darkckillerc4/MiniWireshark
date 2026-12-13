@@ -111,6 +111,7 @@ class Controller(QtCore.QObject):
         self.reader = None
         self.data_mode = "idle"            # idle / live / demo / offline
         self.data_label = ""
+        self.last_reading = 0.0            # when figures were last live
         self.full_power_override = False
         self.model = self._new_model(identity=self.real_identity)
         self.procmap = mw.ProcessMap()          # filled while watching live
@@ -194,10 +195,12 @@ class Controller(QtCore.QObject):
         self.data_mode, self.data_label = "demo", "simulated"
         self.demo = mw.DemoGenerator(self.lossless_sink())
         self.demo.start()
+        self.last_reading = time.time()
         mw.LOG.info("demo mode started (Qt)")
         self.state_changed.emit()
 
     def stop_demo(self):
+        self.last_reading = time.time()
         if self.demo is not None:
             self.demo.stop()
             self.demo = None
@@ -205,6 +208,8 @@ class Controller(QtCore.QObject):
         self.state_changed.emit()
 
     def stop_all(self):
+        if self.data_mode in ("live", "demo"):
+            self.last_reading = time.time()
         if self.demo is not None:
             self.demo.stop()
             self.demo = None
@@ -219,6 +224,8 @@ class Controller(QtCore.QObject):
 
     # ---- the 700 ms tick: the model's news to the views -------------------
     def _tick(self):
+        if self.data_mode in ("live", "demo"):
+            self.last_reading = time.time()     # win.is_live / age read it
         with gate():
             m = self.model
             out = []
@@ -498,8 +505,9 @@ def reduced_motion():
 _WINDOW = []             # the one Window, for the module-level helpers
 
 Status = collections.namedtuple(
-    "Status", "level headline detail count items target n_alert n_health",
-    defaults=(0, 0))
+    "Status", "level headline detail count items target n_alert n_health "
+              "parts live",
+    defaults=(0, 0, "", True))
 
 LEVEL_WORD = {"ok": "OK", "notice": "Info", "warn": "Warning",
               "danger": "Danger", "unknown": "Not checked"}
@@ -731,7 +739,7 @@ class EmptyState(QtWidgets.QWidget):
         win = self.win
         p = QtGui.QPainter(self)
         try:
-            fn(p, QtCore.QRect(0, 0, self.width(), self.height()),
+            fn(p, QtCore.QRectF(0, 0, self.width(), self.height()),
                win.style_name(), win.theme, self.kind,
                self.title.text(), self.body.text())
         except Exception:                            # noqa: BLE001
@@ -1153,9 +1161,11 @@ class NavBar(QtWidgets.QFrame):
                 cap = QtWidgets.QLabel(self.caption_text(gi))
                 cap.setObjectName("navCaption")
                 if compact:
-                    cap.setStyleSheet("padding:6px 2px 1px 2px;" + (
-                        "font-size:10px;" if self.win.style_name() in (
-                            "Scope", "Studio") else ""))
+                    # 12 px floor, the item's own family: one baseline
+                    cap.setStyleSheet("padding:0 2px;font-size:12px;" + (
+                        "font-family:'Cascadia Mono','Consolas',"
+                        "'DejaVu Sans Mono',monospace;font-weight:600;"
+                        if self.win.style_name() == "Scope" else ""))
                 key = self.win.shortcut_text(f"group{gi + 1}")
                 if key:
                     cap.setToolTip(key)
@@ -1167,7 +1177,7 @@ class NavBar(QtWidgets.QFrame):
                         row.addSpacing(8)
                     else:
                         row.addSpacing(6)
-                row.addWidget(cap)
+                row.addWidget(cap, 0, Qt.AlignVCenter)
                 last = gi
             b = QtWidgets.QPushButton()
             b.setObjectName("navItem")
@@ -1191,7 +1201,7 @@ class NavBar(QtWidgets.QFrame):
         small = self.win.style_name() in ("Scope", "Studio")
         return (("padding:0 5px;" if self.win.style_name() == "Atlas"
                  else "padding:0 3px;") + " letter-spacing:0;" +
-                (" font-size:10px;" if small else ""))
+                (" font-size:12px;" if small else ""))
 
     def _wrap_form(self, captions):
         """Classic's tab strip (Legacy with UX Old): every view name in its
@@ -1266,7 +1276,7 @@ class NavBar(QtWidgets.QFrame):
         if look == "Atlas":         # chapters: I Overview ... IV Tools
             return f"{self.win._roman(gi + 1)}  {cap}"
         if look == "Studio":
-            return cap.upper()      # one case for both tiers
+            return cap              # sentence case: no tracked capitals
         if look == "Scope":
             return cap.lower()
         return cap
@@ -1294,8 +1304,6 @@ class NavBar(QtWidgets.QFrame):
         if em and (look in ("Root", "Phosphor") or emoji_icon_name(em)):
             text = rest            # the icon is drawn, or none is wanted
         n = self.badges.get(name)
-        if look == "Studio":
-            text = text.upper()        # an instrument's engraved legend
         if look == "Scope":            # a probe bracket: [CH2 happening]
             text = text.lower() + (f" {n}" if n else "")
             num = list(mw.TAB_ORDER).index(name) + 1 \
@@ -1892,7 +1900,7 @@ class Window(QtWidgets.QMainWindow):
                 "Root": "# " + base.lower(),
                 "Phosphor": "[" + T("Demo").upper() + "] " + base.upper(),
                 "Scope": T("Simulated") + " | " + base,
-                "Studio": T("Example data") + " | " + base,
+                "Studio": base,
                 }.get(look, base)
 
     def _sync_banner(self):
@@ -2742,6 +2750,17 @@ class Window(QtWidgets.QMainWindow):
         self._place_chrome()
         self._place_busy()
         self.crt.sync()
+        self._apply_margins()
+        QtCore.QTimer.singleShot(0, self._size_inspector)
+        want = mw.MODERN_NAV.get(self.style_name(), ("side", ""))[0]
+        if want != "side" and getattr(self, "_placed_w", 0) != self.width():
+            self._placed_w = self.width()
+            QtCore.QTimer.singleShot(0, self._place_nav)
+
+    def _apply_margins(self):
+        """The body's side margins and gutter for this width and look; also
+        run after a look change (a stale 80 px column from the last look
+        left a darker strip beside Legacy's map)."""
         pm = page_margin(self.width())      # one grid: 24 px, 16 below 1100
         look = self.style_name()
         extra = 0
@@ -2749,15 +2768,11 @@ class Window(QtWidgets.QMainWindow):
             extra = max(0, (self.width() - 2 * pm - 1280) // 2)   # centred
         m = self.body_layout.contentsMargins()
         if (m.left(), m.right()) != (pm + extra, pm + extra):
-            self.body_layout.setContentsMargins(pm + extra, 8, pm + extra, 8)
+            self.body_layout.setContentsMargins(pm + extra, m.top(),
+                                                pm + extra, m.bottom())
         gut = 24 if look == "Swiss" else 8          # Swiss: 24 px gutters
         if self.body_layout.spacing() != gut:
             self.body_layout.setSpacing(gut)
-        QtCore.QTimer.singleShot(0, self._size_inspector)
-        want = mw.MODERN_NAV.get(self.style_name(), ("side", ""))[0]
-        if want != "side" and getattr(self, "_placed_w", 0) != self.width():
-            self._placed_w = self.width()
-            QtCore.QTimer.singleShot(0, self._place_nav)
 
     # ---- the view mode, explain, Inspector -------------------------------
     def _on_view_mode(self, btn):
@@ -3003,9 +3018,7 @@ class Window(QtWidgets.QMainWindow):
         head = self._heads.get(name)
         title = head[0] if head else label
         folio = self.view_folio(name)
-        title = {"Signal / Voltage": title.upper(), "Scope": title.upper(),
-                 "Fiber": title.lower(), "Blueprint": title.upper(),
-                 "Studio": title.upper(),
+        title = {"Fiber": title.lower(), "Blueprint": title.upper(),
                  "Phosphor": title.upper() + "_"}.get(look, title)
         st = self.overall_status()
         level = head[2] if head else st.level
@@ -3016,13 +3029,13 @@ class Window(QtWidgets.QMainWindow):
         detail_h = head[1] if head else self.overall_status().headline
         self.page_folio.setTextFormat(Qt.PlainText)
         if look == "Blueprint":       # title block: DWG | SCALE | REV
-            folio = (f"{T('DWG')} {n:02d}/{len(vis)}  |  {T('SCALE')} 1:1"
+            folio = (f"{T('DWG')} {self._roman(n)}/{self._roman(len(vis))}"
+                     f"  |  {T('SCALE')} 1:1"
                      f"  |  {T('REV')} {getattr(mw, 'SCRIPT_VERSION', '')}")
         elif look == "Fiber":         # a port line with a live LED
             led = self.shell_k["good"] if live else self.shell_k["muted"]
-            folio = (f"<span style='color:{led}'>●</span> " + T("port") +
-                     f" {n:03d} · " + (T("link up") if live else
-                                        T("link idle")))
+            folio = (f"<span style='color:{led}'>●</span> " +
+                     (T("link up") if live else T("link idle")))
             self.page_folio.setTextFormat(Qt.RichText)
         elif look == "Studio":        # the slate: only a real capture's time
             folio = (T("Watching for") + " {:02d}:{:02d}:{:02d}".format(
@@ -3059,12 +3072,13 @@ class Window(QtWidgets.QMainWindow):
         self.folio.setText({
             "Root": f"[mw] {label.lower()}  {now}",
             "Phosphor": f"{label.upper()} ▮  {now}",
-            "Scope": f"CH{n}  {now}",
-            "Studio": ("TC {:02d}:{:02d}:{:02d}".format(
+            "Scope": f"CH {self._roman(n)}  {now}",
+            "Studio": (T("Watching for") + " {:02d}:{:02d}:{:02d}".format(
                 up_s // 3600, up_s // 60 % 60, up_s % 60)
-                if self.ctl.data_mode == "live" else "TC --:--:--"),
-            "Blueprint": T("MiniWireshark") + f" · {T('Sheet')} {n:02d}/"
-                         f"{total} · REV {getattr(mw, 'SCRIPT_VERSION', '')}",
+                if self.ctl.data_mode == "live" else ""),
+            "Blueprint": T("MiniWireshark") + f" · {T('Sheet')} "
+                         f"{self._roman(n)}/{self._roman(total)}"
+                         f" · REV {getattr(mw, 'SCRIPT_VERSION', '')}",
             "": T({"idle": "Stopped", "live": "Watching",      # Tk's state
                    "demo": "Demo data",
                    "offline": "Reading a file, not live",
@@ -3139,6 +3153,34 @@ class Window(QtWidgets.QMainWindow):
                 mw.LOG.exception("Qt view %s refresh", tab.name)
         self._badges()
 
+    # ---- live or last reading ----------------------------------------------
+    def is_live(self):
+        """True while figures are being read now (watching or demo data);
+        False after Stop / when idle: views and painters grey the figures
+        and label them with stale_text()."""
+        return self.ctl.data_mode in ("live", "demo")
+
+    def last_reading_age(self):
+        """Seconds since the figures on screen were live, or None when they
+        are live now or nothing was ever read."""
+        if self.is_live():
+            return None
+        t = getattr(self.ctl, "last_reading", 0.0)
+        return max(0.0, time.time() - t) if t else None
+
+    def stale_text(self):
+        """'Last reading, 3 min ago' for figures that are not live; '' when
+        they are live or there are none."""
+        age = self.last_reading_age()
+        if age is None:
+            return ""
+        if age < 60:
+            return T("Last reading, a moment ago")
+        mins = int(age // 60)
+        if mins < 60:
+            return T("Last reading, %d min ago") % mins
+        return T("Last reading, %d h ago") % (mins // 60)
+
     def _compute_status(self):
         m = self.model
         alerts, seen = [], set()
@@ -3163,6 +3205,15 @@ class Window(QtWidgets.QMainWindow):
             [("health", r[0], T(labels[r[0]]), "health") for r in bad]
         n_alert, n_bad = len(alerts), len(bad)
         count = len(items)
+        parts = ""
+        if count:       # what the one number is made of
+            pa = (T("1 alert") if n_alert == 1 else T("%d alerts") % n_alert
+                  ) if n_alert else ""
+            ph = (T("1 health check") if n_bad == 1 else
+                  T("%d health checks") % n_bad) if n_bad else ""
+            parts = " + ".join(x for x in (pa, ph) if x)
+        live = self.is_live()
+        stale = "" if live else self.stale_text()
         have_data = bool(m.registry.visible_devices()) or bool(good) or \
             self.ctl.data_mode in ("live", "demo")
         if any(a.severity == "DANGER" for a in alerts):
@@ -3183,6 +3234,9 @@ class Window(QtWidgets.QMainWindow):
             head = (T("1 thing needs a look") if count == 1 else
                     T("%d things to check") % count)
             target = "alerts" if n_alert else "health"
+        elif level == "unknown" and not live and have_data and (
+                m.registry.visible_devices() or good):
+            head, target = T("Not watching"), "dash"   # figures are old
         elif level == "unknown":
             head, target = T("Nothing checked yet"), "dash"
         elif level == "notice":
@@ -3192,6 +3246,11 @@ class Window(QtWidgets.QMainWindow):
         if count:
             names = [i[2] for i in items[:3]]
             detail = ", ".join(names) + (" ..." if count > 3 else "")
+            if stale:
+                detail += ". " + stale
+        elif level == "unknown" and head == T("Not watching"):
+            detail = (stale + ". " if stale else "") + T(
+                "Start watching or try Demo Mode for live figures.")
         elif level == "unknown":
             detail = T("Start watching or try Demo Mode to see your "
                        "network.")
@@ -3200,7 +3259,7 @@ class Window(QtWidgets.QMainWindow):
         else:
             detail = T("No open alerts, no failing checks.")
         return Status(level, head, detail, count, items, target,
-                      n_alert, n_bad)
+                      n_alert, n_bad, parts, live)
 
     # ---- the page head and the folio (SH-15) ------------------------------
     def set_head(self, view, title, detail="", level="ok"):
@@ -3220,13 +3279,15 @@ class Window(QtWidgets.QMainWindow):
         label = split_emoji(self.tab_label(name))[1] if name else ""
         slug = label.lower().replace(" ", "-")
         return {
-            "Signal / Voltage": f"{n:02d}",
+            # never a number that reads as a count: roman numerals
+            "Signal / Voltage": self._roman(n),
             "Atlas": T("Plate") + f" {self._roman(n)}",
-            "Scope": f"CH{n}",
-            "Fiber": T("port") + f" {n:03d}",
-            "Blueprint": T("Sheet") + f" {n:02d}/{total}",
-            "Studio": f"{n:02d}",
-            "Swiss": f"{n:02d}",
+            "Scope": "CH " + self._roman(n),
+            "Fiber": T("port") + f" {self._roman(n)}",
+            "Blueprint": T("Sheet") + f" {self._roman(n)}/"
+                         f"{self._roman(total)}",
+            "Studio": self._roman(n),
+            "Swiss": self._roman(n),
             "Root": f"root@mw:~/{slug}#",
             "Phosphor": ">",
         }.get(look, "")
@@ -3291,14 +3352,16 @@ class Window(QtWidgets.QMainWindow):
         n = st.count                       # THE count: same as the headline
         b = {"alerts": str(n)} if n else {}
         said = getattr(self, "_said_head", "")
+        line = st.headline + (": " + st.parts if st.parts and st.n_alert
+                              and st.n_health else "")   # "3 things: 2 + 1"
         if n > getattr(self, "_alerts_seen", 0):
-            self.say(st.headline)
-            self._said_head = st.headline
-        elif said and st.headline != said and \
+            self.say(line)
+            self._said_head = line
+        elif said and line != said and \
                 self.status_text.text() == said:
             # the status bar never keeps a verdict that is no longer true
-            self.status_text.setText(st.headline if n else "")
-            self._said_head = st.headline if n else ""
+            self.status_text.setText(line if n else "")
+            self._said_head = line if n else ""
         self._alerts_seen = n
         if b != self.nav.badges:
             self.nav.badges = b
@@ -3375,8 +3438,7 @@ class Window(QtWidgets.QMainWindow):
         title = split_emoji(str(mw.tr("app_title")))[1]
         self.hdr_title.setText(
             "root@miniwireshark:~#" if look == "Root"
-            else title.upper() if look in ("Phosphor", "Signal / Voltage",
-                                           "Scope", "Studio", "Blueprint")
+            else title.upper() if look in ("Phosphor", "Blueprint")
             else title.lower() if look == "Fiber" else title)
         sub = T(mw.tr("app_subtitle"))
         self.hdr_subtitle.setText(sub.lower() if look == "Root" else
@@ -3403,6 +3465,7 @@ class Window(QtWidgets.QMainWindow):
                     classic.apply(self, pal, mw)
             except Exception:                        # noqa: BLE001
                 mw.LOG.exception("Qt Classic pack")
+        self._apply_margins()
         style_mod = load_style_engine()
         if style_mod is not None:
             try:
@@ -3571,8 +3634,7 @@ NAV_ITEM_QSS = {       # each style's voice for every view name
              "monospace; font-size:10.5pt;",
     "Atlas": "font-family:'Iowan Old Style','Palatino Linotype','Georgia',"
              "serif; font-size:11pt; font-style:normal;",
-    "Studio": "font-weight:700; text-transform:uppercase; font-size:9.5pt;"
-              "letter-spacing:1px;",
+    "Studio": "font-weight:700; font-size:10pt; letter-spacing:0;",
 }
 
 
@@ -3604,15 +3666,14 @@ PAGE_HEAD_QSS = {
     "Sleek": ("", "font-size:17pt; font-weight:600;"),
     "Signal / Voltage": ("background:{fg}; color:{bg}; font-weight:800;"
                          "font-size:12pt; padding:3px 8px;",
-                         "font-size:15pt; font-weight:800;"
-                         "letter-spacing:2px;"),
+                         "font-size:15pt; font-weight:800;"),
     "Atlas": ("color:{muted}; font-size:10pt; letter-spacing:3px;"
               "text-transform:uppercase; font-family:Georgia,serif;",
               "font-size:19pt; font-family:Georgia,'DejaVu Serif',serif;"
               "font-style:italic;"),
     "Scope": ("color:{accent}; border:1px solid {accent}; padding:1px 6px;"
               "font-family:'Cascadia Mono',monospace; font-size:10pt;",
-              "font-size:13pt; font-weight:700; letter-spacing:3px;"),
+              "font-size:13pt; font-weight:700;"),
     "Fiber": ("color:{accent}; font-family:'Cascadia Mono',monospace;"
               "font-size:10pt;", "font-size:15pt; font-weight:500;"),
     "Blueprint": ("border:1px solid {fg}; padding:2px 8px; font-size:9pt;"
@@ -3621,7 +3682,7 @@ PAGE_HEAD_QSS = {
                   "letter-spacing:4px;"),
     "Studio": ("background:{accent}; color:{accent_fg}; font-size:11pt;"
                "font-weight:800; padding:3px 9px;",
-               "font-size:14pt; font-weight:700; letter-spacing:5px;"),
+               "font-size:14pt; font-weight:700;"),
     "Swiss": ("font-size:30pt; font-weight:800; color:{accent};",
               "font-size:22pt; font-weight:800;"),
     "Root": ("color:{muted};", "font-size:13pt; font-weight:700;"
@@ -4058,6 +4119,7 @@ def modern_qss(k, look):
     /* ---- type roles: muted and notes are never below 12 px ------------- */
     QLabel#muted, QLabel#intro, QLabel#headerSubtitle,
     QLabel#statusFooter, QLabel#statusJob, QLabel#folio,
+    QLabel#statusText, QLabel#stateText, QLabel#stateLead,
     QLabel#pageDetail {{ font-size:12px; }}
     QLabel#navCaption {{ font-size:12px; }}
     QLabel#levelChip {{ font-size:12px; }}
@@ -4183,7 +4245,7 @@ def chrome_qss(k, look):
         {strip} {{ background:{acc}; }}
         {H} QLabel {{ color:{bg}; }}
         QLabel#headerTitle {{ font-size:17px; font-weight:800;
-            letter-spacing:3px; color:{bg}; }}
+            color:{bg}; }}
         {HB} {{ background:transparent; color:{bg}; border:1px solid {bg};
             border-radius:0; font-weight:700; }}
         {H} QFrame#segmented {{ background:transparent;
@@ -4223,7 +4285,7 @@ def chrome_qss(k, look):
         "Scope": f"""
         {H} {{ background:{bg}; border:0; border-bottom:1px dotted {acc}; }}
         {strip} {{ background:{bg}; }}
-        QLabel#headerTitle {{ {mono} font-size:13px; letter-spacing:4px;
+        QLabel#headerTitle {{ {mono} font-size:14px;
             color:{acc}; font-weight:700; }}
         {HB} {{ background:transparent; border:1px solid {k['border']};
             border-radius:0; {mono} font-size:12px; color:{acc}; }}
@@ -4266,7 +4328,7 @@ def chrome_qss(k, look):
         {strip} {{ background:{acc}; }}
         {H} QLabel {{ color:#f2f2f2; }}
         QLabel#headerTitle {{ font-size:15px; font-weight:800;
-            letter-spacing:4px; color:#f2f2f2; }}
+            color:#f2f2f2; }}
         {HB} {{ background:#3a3733; color:#f2f2f2; border:1px solid #55514a;
             border-radius:4px; font-weight:700; }}
         {H} QToolButton#segment {{ color:#d8d2c8; background:transparent;
@@ -4707,6 +4769,11 @@ def _demo_look(look, k, bg, fg, accent, mix):
                   f"{mix(bg, accent, .45)}; border-radius:12px;",
                   f"background:{mix(bg, accent, .12)}; border:1px solid "
                   f"{mix(bg, accent, .5)}; border-radius:12px;"),
+        "Studio": (f"background:{mix(bg, fg, .06)}; border:1px solid "
+                   f"{k['border']}; border-bottom:2px solid {accent}; "
+                   f"border-radius:4px;",
+                   f"background:{mix(bg, fg, .08)}; border:1px solid "
+                   f"{k['border']}; border-radius:3px;"),
         "Root": ("background:transparent; border:0; border-radius:0;",
                  "background:transparent; border:0; border-radius:0;"),
         "Phosphor": ("background:transparent; border:0; border-radius:0;",
@@ -4824,8 +4891,19 @@ def forms_qss(k, look):
         "Sleek": f"""
     QLineEdit, QComboBox, QAbstractSpinBox {{ background:{field};
         border:1px solid {edge}; border-radius:10px; }}
+    QComboBox QAbstractItemView {{ background:{card}; border:1px solid
+        {edge}; border-radius:10px; padding:4px; outline:0;
+        selection-background-color:{mix(card, accent, .16)};
+        selection-color:{fg}; }}
+    QComboBox QAbstractItemView::item {{ min-height:28px; padding:0 10px;
+        border-radius:6px; }}
     QMenu {{ border-radius:10px; padding:6px; }}
     QMenu::item {{ border-radius:6px; }}
+    QPushButton:disabled, QToolButton:disabled {{
+        background:{mix(bg, fg, .035)}; border:1px solid {k['border']};
+        color:{k['disabled']}; }}
+    QPushButton, QToolButton, QComboBox, QLineEdit, QAbstractSpinBox,
+    QCheckBox, QRadioButton {{ font-size:13px; }}
     QScrollBar:vertical {{ width:8px; }} QScrollBar:horizontal {{
         height:8px; }}
     QScrollBar::handle {{ background:{mix(bg, fg, .22)};
@@ -4841,6 +4919,15 @@ def forms_qss(k, look):
     QLineEdit, QComboBox, QAbstractSpinBox {{ background:{field};
         border:2px solid {fg}; border-radius:0; padding:0 8px; }}
     QComboBox::drop-down {{ border-left:2px solid {fg}; width:26px; }}
+    QComboBox QAbstractItemView {{ background:{field}; border:2px solid {fg};
+        border-radius:0; padding:0; outline:0;
+        selection-background-color:{accent}; selection-color:{fg}; }}
+    QComboBox QAbstractItemView::item {{ min-height:30px; padding:0 10px; }}
+    QPushButton:disabled, QToolButton:disabled {{
+        background:{mix(bg, fg, .05)}; border:2px solid {mix(bg, fg, .3)};
+        color:{k['disabled']}; }}
+    QPushButton, QToolButton, QComboBox, QLineEdit, QAbstractSpinBox,
+    QCheckBox, QRadioButton {{ font-size:13px; }}
     QMenu {{ background:{field}; border:3px solid {fg}; border-radius:0;
         padding:0; }}
     QMenu::item {{ padding:7px 16px; font-weight:700; }}

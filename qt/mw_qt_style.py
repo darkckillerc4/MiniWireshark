@@ -480,7 +480,7 @@ class Data:
         self.pk_mean = bins(self.pk, mean)
         self.nb = len(self.dn_mean)
         self.step = self.nb < SMOOTH_FROM
-        self.top = nice(max(self.dn_max + [1]) * 1.05)   # the busiest bin fits: no clipped-peak cap
+        self.top = nice(max(self.dn_mean + [1]) * 1.2)   # the plotted line fits with air; the bin-max envelope may touch the top
         # honest axis: spans the data plus 15%, never less than 20 s (4 bins), never more than 5 min
         self.slots = max(4, min(SLOTS, int(math.ceil(self.nb * 1.15))))
         self.win = max(1, -(-self.slots * B // 60))
@@ -490,6 +490,12 @@ class Data:
         self.level = st.get("level") or ("warn" if self.warn else "ok")
         self._head, self._det = st.get("headline"), st.get("detail")
         self.folio = d.get("folio") or ""
+        self.live = d.get("live", True); self.age = d.get("age")
+        if not self.live:       # after Stop: the figures are the last reading, and the headline says so
+            mins = max(1, int(round((self.age or 60) / 60.0)))
+            self._head = T_("Last reading, %d min ago") % mins
+            self._det = T_("Click Start watching to see your network live.")
+            st = dict(st, level="unknown", count=0); self.level = "unknown"
         self.count = st.get("count", len(self.warn))
         self.n_alert = len([a for a in self.warn if a.get("kind", "alert") == "alert"])
         # the one number the headline is about: read it from the headline itself, so a numeral never disagrees with its sentence
@@ -606,6 +612,11 @@ def hover_plot(p, D, t, st, rect, rows, delta=False):
         p.restore()
 
 
+def _lower(h):
+    """Height of the upload strip under the download plot's zero line."""
+    return max(40, min(h * .3, 64))
+
+
 # ---- the chart: download above zero, upload below, one scale, an honest time axis
 def legend(p, x, y, items, f, t, style):
     """Swatches at the plot's top-left: 18 px sample + label in the TEXT ink (never the series colour)."""
@@ -621,19 +632,21 @@ def legend(p, x, y, items, f, t, style):
 
 
 def mirror(p, r, D, t, dark, st, line=2.0, step=False, linear=False, fill=.22, band=True, grid=True, labels=True,
-           ink=None, up_col=None, dn_col=None, f=None, legend_on=True, under=False, ticks=3, area_hatch=False):
+           ink=None, up_col=None, dn_col=None, f=None, legend_on=True, under=False, ticks=3, area_hatch=False, up_label=True):
     """Download above zero, upload below, same scale, on the honest axis (fills in from the right).
     The plot rect is (x, y, w, h); legend, ticks and the peak label live in the 28 px above and the 22 px below."""
     x, y, w, h = r
     ink = ink or t["muted"]; dn_col = dn_col or t["s1"]; up_col = up_col or t["s2"]
     f = f or font(st, T12)
     top = D.top
-    lower = max(28, min(h * .35, h * max(D.up_max + [1]) / (top + max(D.up_max + [1]))))
+    lower = _lower(h)
     mid = y + h - lower
     ppb = (mid - y) / top
+    up_top = nice(max(D.up_max + [1]) * 1.1)     # upload has its own scale: on the download axis it is a hairline
+    upp = (lower - 8) / up_top
     sw = D.sw(w)
     dn = [(D.X(x, w, i), mid - min(v, top) * ppb) for i, v in enumerate(D.dn_mean)]
-    up = [(D.X(x, w, i), mid + max(1.0, min(v * ppb, lower - 2))) for i, v in enumerate(D.up_mean)]
+    up = [(D.X(x, w, i), mid + 4 + min(v, up_top) * upp) for i, v in enumerate(D.up_mean)]
     x_data = D.X(x, w, 0)
     if x_data - x > 3 * sw and labels:  # the unfilled left: say so instead of leaving it looking empty
         p.fillRect(QRectF(x, y, x_data - x, h), C(t["text"], .04))
@@ -663,6 +676,10 @@ def mirror(p, r, D, t, dark, st, line=2.0, step=False, linear=False, fill=.22, b
     hline(p, x, x + w, mid, t["text"], 1, .35)
     if labels:
         text(p, x - 8, mid - 6, "0", f, ink, "r", raw=True)
+    if up_label:    # the upload strip says its own scale (a different one from the download plot)
+        fs_ = font(st, FLOOR); ul = T_("Upload, its own scale: 0 to %s") % fmt_rate(up_top)
+        p.fillRect(QRectF(x + 4, mid + 5, tw_(ul, fs_, True) + 10, QFontMetricsF(fs_).height() + 2), C(t["surf"], .8))
+        text(p, x + 9, mid + 6, ul, fs_, t["muted"], raw=True)
     if st == "Sleek":   # the live head: a 10 px dot in a 14 px halo that breathes (1.2 s); a still ring when motion is reduced
         br = 0.5 if reduced_motion() else .5 + .5 * math.sin(now_ * 2 * math.pi / 1.2)
         dot(p, dn[-1][0], dn[-1][1], 6 + 2 * br, dn_col, a=.25); dot(p, dn[-1][0], dn[-1][1], 5, dn_col, ring=t["surf"]); _live(p, 50)
@@ -678,21 +695,18 @@ def mirror(p, r, D, t, dark, st, line=2.0, step=False, linear=False, fill=.22, b
     lg_end = x
     if legend_on and labels:
         lg_end = legend(p, x, y - 32, (("Download", dn_col, False, fmt_rate(D.now_down)), ("Upload", up_col, True, fmt_rate(D.now_up))), f, t, st)
-    if D.max > D.top * 0.0 and labels:  # peak: ring on the real bin, 1 px leader up to its label
-        k = max(range(D.nb), key=lambda i: D.dn_max[i])
-        bx, by = D.X(x, w, k), mid - min(D.dn_max[k], top) * ppb
-        lab = T_("peak %s") % fmt_rate(D.dn_max[k])
+    if D.max > D.top * 0.0 and labels:  # peak: a dot ON the plotted line at its highest point, 1 px leader up to its label
+        k = max(range(D.nb), key=lambda i: D.dn_mean[i])
+        bx, by = D.X(x, w, k), mid - min(D.dn_mean[k], top) * ppb
+        lab = T_("peak %s") % fmt_rate(D.dn_mean[k])
         lw_ = tw_(lab, f, True)
-        lx = min(max(bx, max(lg_end + 16, x) + lw_ / 2), x + w - lw_ / 2)
-        if lx - lw_ / 2 >= lg_end + 8:
-            text(p, lx, y - 32, lab, f, t["text"], "c", raw=True)
-            if by - 6 > y - 14:
-                vline(p, bx, y - 14, by - 6, t["text"], 1, .6)
-            dot(p, bx, by, 4, dn_col, ring=t["surf"])
-            if D.dn_max[k] > top:  # clipped: a small chevron cap says the bin goes on past the axis
-                cap = QPainterPath(); cap.moveTo(bx - 4, by - 6); cap.lineTo(bx, by - 11); cap.lineTo(bx + 4, by - 6)
-                p.setBrush(Qt.NoBrush); p.strokePath(cap, pen(t["text"], 1.5))
-    hover_plot(p, D, t, st, (x, y, w, h), [("Download", D.dn_mean, fmt_rate, dn_col, mid, ppb), ("Upload", D.up_mean, fmt_rate, up_col, mid, -ppb)])
+        lx = min(max(bx, x + lw_ / 2), x + w - lw_ / 2)      # the label sits right on its dot, never a long drop line
+        ly = by - 24 if by - 24 > y else by + 10
+        p.fillRect(QRectF(lx - lw_ / 2 - 3, ly - 1, lw_ + 6, QFontMetricsF(f).height() + 2), C(t["surf"], .85))
+        text(p, lx, ly, lab, f, t["text"], "c", raw=True)
+        vline(p, bx, ly + QFontMetricsF(f).height() + 1 if ly < by else by + 5, by - 5 if ly < by else ly - 1, t["text"], 1, .6)
+        dot(p, bx, by, 4, dn_col, ring=t["surf"])
+    hover_plot(p, D, t, st, (x, y, w, h), [("Download", D.dn_mean, fmt_rate, dn_col, mid, ppb), ("Upload", D.up_mean, fmt_rate, up_col, mid + 4, -upp)])
     return mid
 
 
@@ -1149,18 +1163,17 @@ def atlas(p, D, t, dark, st, w, h):
     if narrow:
         ph = 270; p1 = (m, y, w - 2 * m, ph)
     else:
-        ph = max(420, h - y - 56 - g - 220)
+        ph = max(420, h - y - 96 - g - 220)
         pw = int((w - 2 * m - g) * .64); p1 = (m, y, pw, ph)
     paint_card(p, p1, st, t, "Data received", dark=dark)
     px, pw_ = p1[0] + 22 + 56, p1[2] - 44 - 56
     text(p, p1[0] + p1[2] - 22, p1[1] + 14, "↓ %s   ↑ %s" % (fmt_rate(D.now_down), fmt_rate(D.now_up)), num_font(st, 14, True, role="serif"), ink, "r", raw=True)
     gy = p1[1] + 84; gh = p1[3] - 84 - 56
-    mirror(p, (px, gy, pw_, gh), D, t, dark, st, line=1.75, fill=0, f=sans(T12))
+    mid_est = mirror(p, (px, gy, pw_, gh), D, t, dark, st, line=1.75, fill=0, f=sans(T12))
     # engraving: hatch under the trace only where data exists
     k_ = D.top
     for k in range(1, 10):   # graticule ticks outside the neatline
         vline(p, px + pw_ * k / 10, gy - 4, gy, ink, 1, .5)
-    mid_est = gy + gh - max(28, min(gh * .35, gh * max(D.up_max + [1]) / (D.top + max(D.up_max + [1]))))
     pts = [(D.X(px, pw_, i), mid_est - min(v, D.top) * (mid_est - gy) / D.top) for i, v in enumerate(D.dn_mean)]
     p.save(); p.setClipPath(close_to(trace(pts, D, D.sw(pw_), linear=False), mid_est)); p.setBrush(QBrush(C(t["s1"], .35), Qt.BDiagPattern)); p.setPen(Qt.NoPen)
     p.drawRect(QRectF(px, gy, pw_, mid_est - gy)); p.restore()
@@ -1169,7 +1182,7 @@ def atlas(p, D, t, dark, st, w, h):
         p3 = (m, p1[1] + ph + g, w - 2 * m, 24 + 44 + 3 * 34); p2 = (m, p3[1] + p3[3] + g, w - 2 * m, 170)
     else:
         p2 = (p1[0] + p1[2] + g, y, w - m - (p1[0] + p1[2] + g), ph); p3y = y + ph + g
-        p3 = (m, p3y, w - 2 * m, max(200, h - p3y - 56))
+        p3 = (m, p3y, w - 2 * m, max(200, h - p3y - 96))
     paint_card(p, p2, st, t, "Protocols", dark=dark)
     ranked(p, p2[0] + 22, p2[1] + 56, p2[2] - 44, D.protocols[:6 if not narrow else 3], t, st, t["s3"], gap=44 if not narrow else 30, f=serif(T14), ticks=False)
     # gazetteer: devices with dot leaders
@@ -1188,7 +1201,7 @@ def atlas(p, D, t, dark, st, w, h):
 
 
 def need_atlas(w):
-    return (16 + 90 + 300 + 20 + 170 + 20 + 190 + 56) if w < 1100 else (32 + 100 + 420 + 20 + 220 + 56)
+    return (16 + 130 + 300 + 20 + 170 + 20 + 190 + 96) if w < 1100 else (32 + 100 + 420 + 20 + 220 + 96)
 
 
 # ---------------------------------------------------------------- Scope: an instrument panel, three gauges and a trace strip
@@ -1248,7 +1261,7 @@ def scope(p, D, t, dark, st, w, h):
         v_, u_ = (split_rate(val) if k < 2 else pk_stat(D)[1:])
         _gauge(p, ix + gap * (k + .5), iy + gr + 24, gr, val / mx if mx else 0, T_(lab), v_, u_, st, t, peak=(min(pk / mx, 1) if pk else None), col=t["s1"] if k == 0 else t["s2"] if k == 1 else t["info"],
                top=(fmt_rate(mx) if k < 2 else None if STATE.get("beginner") else "%d pkt/s" % mx))
-    iy += 2 * gr + 90
+    iy += gr + 24 + (96 if not narrow else 90) + 12     # straight under the gauge captions: no dead band
     # trace strip: kept small, the graticule is the point
     th = max(110, ih - (iy - inner.y()) - 100) if not narrow else 100
     box(p, (ix, iy, iw, th), t["screen"], t["border"], 1)
@@ -1441,8 +1454,8 @@ def _blueprint(p, D, t, dark, st, w, h):
     # hatch under the trace, the drawing's one texture
     pts = [(D.X(gx, gw - 70, i), mid - min(v, D.top) * (mid - gy) / D.top) for i, v in enumerate(D.dn_mean)]
     p.save(); p.setClipPath(close_to(trace(pts, D, D.sw(gw - 70), linear=True), mid))
-    for k in range(-gh, gw + gh, 6):
-        p.setPen(pen(t["s1"], .8, a=.6)); p.drawLine(QPointF(gx + k, mid), QPointF(gx + k + gh, mid - gh))
+    for k in range(-gh, gw + gh, 9):
+        p.setPen(pen(t["s1"], .6, a=.32)); p.drawLine(QPointF(gx + k, mid), QPointF(gx + k + gh, mid - gh))
     p.restore()
     # drawn axis with three ink ticks 0 / mid / top (top at the 95th percentile of the peaks)
     vline(p, gx, gy, mid, ink, 1)
@@ -1495,7 +1508,7 @@ def _blueprint(p, D, t, dark, st, w, h):
             text(p, cx_ + cw_ - 16, yy + 3, fmt_size(d["up"] + d["down"]), num_font(st, T14, role="mono"), ink, "r", raw=True)
     more_line(p, ix, by + 28 * per + 10, len(devs), D, st, t)
     # revision tag
-    text(p, sx0 + sw0 - 14, sy0 + sh0 - 20, D.folio or "", mono, t["muted"], "r", raw=True)
+    text(p, sx0 + sw0 - 6, sy0 + sh0 + 8, D.folio or "", mono, t["muted"], "r", raw=True)
 
 
 def need_blueprint(w):
@@ -1952,14 +1965,18 @@ def tokens():
     return t
 
 
-def data_from_model(model, label, status=None, folio=None):
+_BUILTIN_NAMES = ("This computer", "Your router / gateway", "Your router", "Living Room TV")   # the built-in names: translated for fr/es
+
+
+def data_from_model(model, label, status=None, folio=None, live=True, age=None):
     """The live model, in the shape the compositions draw. status = win.overall_status(), folio = win.view_folio("dash")."""
     now = time.time(); out = {"secs": 300}
-    for name in ("bytes_down", "bytes_up", "packets"):
-        out[name] = [v for _b, v in model.metrics.series[name].series(1, 300, now)]
+    out["live"] = bool(live); out["age"] = age      # win.is_live() / seconds since the last reading (None = unknown)
+    for name in ("bytes_down", "bytes_up", "packets"):   # the last whole second: the one in progress reads low
+        out[name] = [v for _b, v in model.metrics.series[name].series(1, 300, now - 1)]
     out["protocols"] = [[p, b] for p, b in model.metrics.top_protocols(recent_minutes=5, n=7)]
     devs = sorted(model.registry.by_key.values(), key=lambda d: -(d.bytes_up + d.bytes_down))
-    out["devices"] = [{"name": label(d), "ip": getattr(d, "ip", "") or "", "up": d.bytes_up, "down": d.bytes_down,
+    out["devices"] = [{"name": T_(label(d)) if label(d) in _BUILTIN_NAMES else label(d), "ip": getattr(d, "ip", "") or "", "up": d.bytes_up, "down": d.bytes_down,
                        "state": str(getattr(d, "state", "")).split(".")[-1].upper(), "key": k,
                        "cls": getattr(d, "user_class", "") or getattr(d, "device_class", ""),
                        "unnamed": not (getattr(d, "alias", "") or getattr(d, "user_class", ""))}
@@ -1997,6 +2014,8 @@ def paint_dashboard(p, w, h, d):
     p.save()
     try:
         DRAW[k](p, D, t, dark, k, w, max(h, NEED[k](w)))
+        if not D.live:      # greyed: the last reading is never shown as live
+            p.fillRect(QRectF(0, 0, w, max(h, NEED[k](w))), C(t["bg"], .45))
     finally:  # a drawing bug must never leave the painter half-transformed
         p.restore()
 

@@ -16,6 +16,7 @@ time_ticks. Spec: v6-plan/qt-classic/CLASSIC-QT-SPEC.md.
 import math
 from PySide6.QtCore import QRectF
 import os
+import sys
 
 from PySide6 import QtCore, QtGui, QtWidgets
 
@@ -144,6 +145,16 @@ def classic_qt_tokens(t, palette=None, name=""):
     k["primary_hover"] = _mix("#1f66c7", "#000000", 0.05)
     k["primary_pressed"] = _mix("#1f66c7", "#000000", 0.10)
     k["axis_text"] = t["muted_fg"]
+    # status text on the panel reads at 4.5:1 (dark red was about 3.5:1)
+    for key in ("danger_fg", "warn_fg", "good_fg"):
+        col = k.get(key)
+        if not col:
+            continue
+        for _ in range(12):
+            if contrast(col, k["panel_bg"]) >= 4.5:
+                break
+            col = _mix(col, "#ffffff" if dark else "#000000", .12)
+        k[key] = col
     return k
 
 
@@ -393,8 +404,12 @@ def classic_shell_qss(k, assets=None):
     QScrollBar:horizontal {{ background:{k['window_bg']};
         height:{m['scrollbar']}px; margin:0; }}
     QScrollBar::handle, QScrollBar::handle:vertical,
-    QScrollBar::handle:horizontal {{ background:{k['btn_pressed']};
-        border-radius:0; min-height:24px; min-width:24px; }}
+    QScrollBar::handle:horizontal {{ background:{_mix(k['window_bg'],
+        k['text_fg'], .3)}; border-radius:0; min-height:24px;
+        min-width:24px; margin:0 3px; }}
+    QScrollBar::handle:horizontal {{ margin:3px 0; }}
+    QScrollBar::handle:hover {{ background:{_mix(k['window_bg'],
+        k['text_fg'], .5)}; }}
     QScrollBar::add-line, QScrollBar::sub-line {{ width:0; height:0; }}
     QScrollBar::add-page, QScrollBar::sub-page {{ background:none; }}
     QSplitter::handle {{ background:{k['window_bg']}; }}
@@ -1106,8 +1121,9 @@ def _font(px, bold=False, tnum=False, scale=1.0):
 
 def need_dashboard(w):
     """Minimum content height at width w."""
-    return 24 + 76 + 12 + (300 if w >= 1000 else 260 + 68) + 12 + \
-        (210 if w >= 1000 else 150) + 24
+    if w < 1000:        # fits a 1024 x 690 window without a scroll bar
+        return 24 + 56 + 190 + 12 + 52 + 12 + 140 + 16
+    return 24 + 76 + 12 + 300 + 12 + 210 + 24
 
 
 def _box(p, r, k, fill=None):
@@ -1138,12 +1154,29 @@ def _bars(p, k, x, y, w, rows, gap, tint):
                    _hex(tint))
 
 
+def _now(series):
+    """The reading shown as 'now': the mean of the last three seconds, so
+    one quiet second never contradicts a chart that has been busy."""
+    tail = list(series)[-3:]
+    return sum(tail) / len(tail) if tail else 0
+
+
+def _live():
+    """False after Stop: the figures are the last reading, drawn muted."""
+    win = getattr(sys.modules.get("mw_qt_app"), "_WINDOW", None)
+    try:
+        return bool(win[0].is_live()) if win else True
+    except Exception:                                # noqa: BLE001
+        return True
+
+
 def paint_dashboard(p, w, h, d):
     """Draw the Classic Dashboard into w x h from the engine's data dict
     (bytes_down/up/packets per second, devices, protocols, status)."""
     k = classic_tokens()
     if k is None:
         return
+    live = _live()
     p.save()
     p.fillRect(QtCore.QRectF(0, 0, w, h), _hex(k["tab_bg"]))
     p.setRenderHint(QtGui.QPainter.TextAntialiasing, True)
@@ -1173,9 +1206,9 @@ def paint_dashboard(p, w, h, d):
         bfm = QtGui.QFontMetrics(fb)
         p.drawText(QtCore.QPointF(m + 18, m + fm.height() + 4 + bfm.ascent()),
                    bfm.elidedText(detail, Qt.ElideRight, int(w - 2 * m - 18)))
-    y = m + 76
     wide = w >= 1000
-    ch = 300 if wide else 260
+    y = m + (76 if wide else 56)
+    ch = 300 if wide else 190
     cw = int((w - 2 * m - 12) * (0.64 if wide else 1.0))
     # ---- chart panel
     down, up = list(d["bytes_down"]), list(d["bytes_up"])
@@ -1186,10 +1219,10 @@ def paint_dashboard(p, w, h, d):
     span = len(down)
     _box(p, (m, y, cw, ch), k)
     chart = _DASH.get("chart")
-    series = [(_tr("Download") + "  " + (mw.format_rate(down[-1])
+    series = [(_tr("Download") + "  " + (mw.format_rate(_now(down))
                                          if down else ""), down,
                k["chart_down"], False),
-              (_tr("Upload") + "  " + (mw.format_rate(up[-1])
+              (_tr("Upload") + "  " + (mw.format_rate(_now(up))
                                        if up else ""), up,
                k["chart_up"], True)]
     if chart is None:
@@ -1216,9 +1249,9 @@ def paint_dashboard(p, w, h, d):
         online = sum(1 for x in devices if str(x.get("state")) != "GONE"
                      and str(x.get("state")) != "OFFLINE") or len(devices)
         rows = ((_tr("Devices online"), str(online)),
-                (_tr("Upload"), mw.format_rate(up[-1] if up else 0)),
+                (_tr("Upload"), mw.format_rate(_now(up))),
                 (_tr("Packets per second"),
-                 str(round((d.get("packets") or [0])[-1]))))
+                 str(round(_now(d.get("packets") or [0])))))
         fl, fv = _font(13), _font(16, True, True)
         for i, (lab, val) in enumerate(rows):
             yy = y + 34 + i * 25
@@ -1226,7 +1259,7 @@ def paint_dashboard(p, w, h, d):
             p.setPen(_hex(k["muted_fg"]))
             p.drawText(QtCore.QPointF(rx + 16, yy + 14), lab)
             p.setFont(fv)
-            p.setPen(_hex(k["value_fg"]))
+            p.setPen(_hex(k["value_fg"] if live else k["muted_fg"]))
             p.drawText(QtCore.QRectF(rx, yy, rw - 16, 20),
                        Qt.AlignRight | Qt.AlignVCenter, val)
         by = y + 112 + 12
@@ -1237,25 +1270,25 @@ def paint_dashboard(p, w, h, d):
         _bars(p, k, rx + 16, by + 34, rw - 32, rows, 40, k["chart_down"])
     else:                       # narrow: the same three figures in a strip
         y += ch + 12
-        _box(p, (m, y, w - 2 * m, 56), k)
+        _box(p, (m, y, w - 2 * m, 52), k)
         devices = d.get("devices") or []
         rows = ((_tr("Devices online"), str(len(devices))),
-                (_tr("Upload"), mw.format_rate(up[-1] if up else 0)),
+                (_tr("Upload"), mw.format_rate(_now(up))),
                 (_tr("Packets per second"),
-                 str(round((d.get("packets") or [0])[-1]))))
+                 str(round(_now(d.get("packets") or [0])))))
         cwid = (w - 2 * m - 32) / 3
         for i, (lab, val) in enumerate(rows):
             x0 = m + 16 + i * cwid
             p.setFont(_font(11, True))
             p.setPen(_hex(k["muted_fg"]))
-            p.drawText(QtCore.QPointF(x0, y + 20), lab.upper())
+            p.drawText(QtCore.QPointF(x0, y + 18), lab.upper())
             p.setFont(_font(16, True, True))
-            p.setPen(_hex(k["value_fg"]))
-            p.drawText(QtCore.QPointF(x0, y + 44), val)
-        ch = 56 - 0
+            p.setPen(_hex(k["value_fg"] if live else k["muted_fg"]))
+            p.drawText(QtCore.QPointF(x0, y + 40), val)
+        ch = 52
     # ---- protocols
     py = y + ch + 12
-    ph = 210 if wide else 150
+    ph = 210 if wide else 140
     _box(p, (m, py, w - 2 * m, ph), k)
     _caption(p, k, m + 16, py + 10, _tr("What's using the network"))
     f12 = _font(12)
@@ -1269,8 +1302,8 @@ def paint_dashboard(p, w, h, d):
     per = 3 if wide else 3
     colw = (w - 2 * m - 32 - 32 * (cols - 1)) / cols
     for c in range(cols):
-        _bars(p, k, m + 16 + c * (colw + 32), py + 40, colw,
-              prot[c * per:(c + 1) * per], 50 if wide else 34,
+        _bars(p, k, m + 16 + c * (colw + 32), py + 36, colw,
+              prot[c * per:(c + 1) * per], 50 if wide else 32,
               k["accent"])
     p.restore()
 

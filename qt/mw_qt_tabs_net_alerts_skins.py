@@ -338,14 +338,15 @@ class Studio(Base):
         t = ink.t; s = serious(e); c = tone(t, e)
         ink.e.paint_elevation(ink.p, r, ink.style, t, 1, 6, ink.dark)
         ink.rect(r, t["surf"], t["select"] if st.sel else t["border"], 2 if st.sel else 1.2, 6)
-        ink.rect(QRectF(r.x() + 1, r.y() + 1, r.width() - 2, 12), c if not e["ack"] else t["rail"], None, 1, 5)
+        ink.rect(QRectF(r.x() + 1, r.y() + 1, r.width() - 2, 12 if s else 3), c if not e["ack"] else t["rail"], None, 1, 5 if s else 1)   # a notice has a thin edge, not an empty progress bar
         ink.tx(r.x() + 12, r.y() + 16, wordof(e) if not e.get("group") else T("Joined"), 12, t["muted"], True)
         rx = r.right() - 18                                # the fader rail: a cap when unread, a 2 px dash when read
-        ink.vl(rx, r.y() + 22, r.bottom() - 10, t["rail"], 2)
-        if e["ack"] or e.get("group"):
-            ink.hl(rx - 5, rx + 5, r.bottom() - 16, t["muted"], 2)
-        else:
-            ink.rect(QRectF(rx - 7, r.y() + 34, 14, 9), t["raised"], t["border"], 1, 2); ink.hl(rx - 4, rx + 4, r.y() + 38.5, c, 1.5)
+        if s:                                              # only a problem has a fader: notices carry no unlabelled controls
+            ink.vl(rx, r.y() + 22, r.bottom() - 10, t["rail"], 2)
+            if e["ack"] or e.get("group"):
+                ink.hl(rx - 5, rx + 5, r.bottom() - 16, t["muted"], 2)
+            else:
+                ink.rect(QRectF(rx - 7, r.y() + 34, 14, 9), t["raised"], t["border"], 1, 2); ink.hl(rx - 4, rx + 4, r.y() + 38.5, c, 1.5)
         if e.get("group"):
             ink.chev(rx - 20, r.bottom() - 14, e.get("open"), t["muted"])
         if not s:
@@ -370,9 +371,13 @@ class Swiss(Base):
     def decor(self, ink, board, W, H):
         t = ink.t; c = board.ctx
         n = c.get("serious", 0)
-        ink.tx(self.m, 8, "%02d" % n, 120, t["text"], True, num=True)
+        ink.tx(self.m, 8, "%d" % n, 120, t["text"], True, num=True)
         ink.rect(QRectF(self.m, 136, 96, 8), t["accent"] if n else t["muted"])
-        ink.para(self.m, 156, c.get("headline", ""), 14, t["text"], self.left - 40, 4, True)
+        h = ink.para(self.m, 156, c.get("headline", ""), 14, t["text"], self.left - 40, 4, True)
+        pt = c.get("parts", "")
+        if pt:                       # what the one number is made of
+            parts = pt.split(" = ")[0]
+            ink.para(self.m, 160 + h, parts, 13, t["muted"], self.left - 40, 3, False)
 
     def head_paint(self, ink, r, e, st):
         t = ink.t
@@ -416,7 +421,7 @@ class Root(Base):
         else:
             fg = t["text"] if e["sev"] != "INFO" else t["muted"]
         ink.tx(r.x(), y + 2, e["when"], 14, fg if st.sel else t["muted"], False, "mono", num=True, w=80)
-        ink.tx(r.x() + 86, y + 2, ("[!]" if e["sev"] != "INFO" else "[ ]") + " " + (lvl if not e["ack"] else "ok  "), 14, col, e["sev"] != "INFO", "mono")
+        ink.tx(r.x() + 86, y + 2, ("[!]" if e["sev"] != "INFO" else " - ") + " " + (lvl if not e["ack"] else "ok  "), 14, col, e["sev"] != "INFO", "mono")
         title = ("+ " if e.get("group") and not e.get("open") else "- " if e.get("group") else "") + e["title"] + ((" -- " + e["who"]) if e["who"] and e["who"] not in e["title"] else "")
         ink.tx(r.x() + 176, y + 2, title, 14, fg, s, "mono", w=r.width() - 176)
         if s:

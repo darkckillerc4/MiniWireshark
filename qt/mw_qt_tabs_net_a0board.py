@@ -94,6 +94,15 @@ class Ink:
         return QFontMetricsF(self.f(px, False, role)).height()
 
     def sev(self, x, cy, k, word=False, size=16):
+        key = SEV.get(k, k)
+        if not word and key in ("unknown", "info"):
+            # no empty circles: "not checked" is a dash (no reading), "info" a small solid dot (a notice, not a problem)
+            c = self.t["muted"] if key == "unknown" else self.t["info"]
+            if key == "unknown":
+                self.rect(QRectF(x + 3, cy - 1, size - 6, 2), c)
+            else:
+                self.dot(x + size / 2, cy, 4, c)
+            return size
         return self.e.paint_sev(self.p, QRectF(x, cy - size / 2, 220, size), k, self.style, self.t, word=word, dark=self.dark)
 
     def chev(self, x, cy, open_, col=None, s=5):

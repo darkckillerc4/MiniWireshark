@@ -87,7 +87,7 @@ class DashboardView(QtTab):
         if ev.type() == QtCore.QEvent.Resize:
             eng = load_style_engine()
             w = self.scroll.viewport().width(); vh = self.scroll.viewport().height()
-            self.canvas.setFixedHeight(max(200, (eng.page_height(w, vh) if eng else 400)))
+            self.canvas.setFixedHeight(max(200, (eng.page_height(w, vh) if eng else 400)) + 20)    # air under the last card, so the buttons never sit on it
         return False
 
     def refresh(self):

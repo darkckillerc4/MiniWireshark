@@ -248,8 +248,72 @@ def count_checks(win, tag, st=None, view=None):
         if data["status"].get("headline") != st.headline:
             fail(f"{tag}: the Dashboard paints {data['status'].get('headline')!r}"
                  f", the status {st.headline!r}")
+    parts = getattr(st, "parts", "")
+    if n:               # "2 alerts + 1 health check" = the one count
+        got = sum(int(x) for x in
+                  re.findall(r"(\d+) (?:alerts?|health checks?)", parts))
+        if got != n:
+            fail(f"{tag}: the status parts {parts!r} do not add up to {n}")
+    elif parts:
+        fail(f"{tag}: parts {parts!r} with nothing to check")
     if n and win.windowTitle() != f"{st.headline} - MiniWireshark":
         fail(f"{tag}: window title {win.windowTitle()!r} vs {st.headline!r}")
+
+
+def folio_checks(win, tag, name):
+    """The folio is never a number that could be read as a count: no digit
+    in view_folio (roman numerals), none in the page head's folio (but the
+    version after REV, a 1:1 scale and a running time)."""
+    import re
+    f = win.view_folio(name)
+    if re.search(r"\d", f):
+        fail(f"{tag}: {name}: folio {f!r} reads as a number")
+    if win.current_name() == name:
+        shown = re.sub(r"(REV\s*\S+|1:1|\d+:\d+:\d+|\d+:\d+)", "",
+                       win.page_folio.text())
+        shown = re.sub(r"<[^>]*>", "", shown)
+        if re.search(r"\d", shown):
+            fail(f"{tag}: {name}: page folio {win.page_folio.text()!r} "
+                 f"reads as a number")
+
+
+def idle_checks(win, tag):
+    """After Stop the figures are the last reading: is_live() is False, the
+    age is labelled, and the headline never says nothing was checked while
+    devices are listed. Demo is started again afterwards."""
+    if not win.is_live():
+        win.ctl.start_demo()
+        pump(600)
+    if win.last_reading_age() is not None:
+        fail(f"{tag}: live figures have a last-reading age")
+    win.ctl.stop_demo()
+    win.sync_state()
+    pump(400)
+    st = win.overall_status(force=True)
+    if win.is_live() or st.live:
+        fail(f"{tag}: after Stop the window still says it is live")
+    age = win.last_reading_age()
+    if age is None or age > 30:
+        fail(f"{tag}: after Stop there is no last-reading age ({age!r})")
+    label = win.stale_text()
+    if not label or (lang == "en" and not label.startswith("Last reading")):
+        fail(f"{tag}: after Stop the figures are not labelled: {label!r}")
+    if win.model.registry.visible_devices() and \
+            st.headline == T_("Nothing checked yet"):
+        fail(f"{tag}: idle headline {st.headline!r} with devices listed")
+    if st.level == "unknown" and label and label not in st.detail:
+        fail(f"{tag}: idle detail {st.detail!r} lacks {label!r}")
+    win.goto("dash")
+    pump(200)
+    tab = win.tabs.get("dash")
+    with qa.gate():
+        tab.refresh()
+    data = getattr(getattr(tab, "canvas", None), "data", None)
+    if isinstance(data, dict) and data.get("status") and \
+            data["status"].get("headline") != st.headline:
+        fail(f"{tag}: idle Dashboard paints {data['status'].get('headline')!r}")
+    win.ctl.start_demo()
+    pump(3500)          # the demo's alerts need a few seconds
 
 
 FOCUS_STATS = {"asked": 0, "tested": 0}
@@ -693,6 +757,7 @@ def check(win):
                     pump(40)                  # status_changed -> views follow
                     win._badges()
                     count_checks(win, f"{tag}/{name}", view=name)
+                    folio_checks(win, f"{tag}/{name}", name)
                 except Exception as e:            # noqa: BLE001
                     fail(f"{tag}: count checks raised {e!r}")
                 if style:
@@ -714,6 +779,11 @@ def check(win):
                 for lbl in tab.findChildren(QtWidgets.QLabel):
                     if lbl.isVisibleTo(tab) and has_emoji(lbl.text()):
                         fail(f"{tag}: {name}: emoji in {lbl.text()[:40]!r}")
+            if w == 1440:
+                try:
+                    idle_checks(win, tag)
+                except Exception as e:               # noqa: BLE001
+                    fail(f"{tag}: idle checks raised {e!r}")
     warn_untranslated()
     similarity_report()
     print(f"focus ring probed on {FOCUS_STATS['tested']} of "
