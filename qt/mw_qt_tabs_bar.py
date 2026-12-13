@@ -253,6 +253,8 @@ class StyleBar(QtWidgets.QWidget):
                     "count" if isinstance(w, QtWidgets.QLabel) else
                     "seg" if isinstance(w, QtWidgets.QRadioButton) else
                     "choice" if isinstance(w, QtWidgets.QComboBox) or hasattr(w, "field_label") else "action")
+            if role == "choice" and hasattr(w, "field_label") and w.findChild(QtWidgets.QLineEdit) and not w.findChild(QtWidgets.QComboBox):
+                role = "filter"
         cap = ""
         if hasattr(w, "field_label"):
             cap = w.field_label.text()
@@ -410,7 +412,11 @@ class StyleBar(QtWidgets.QWidget):
         if self.parentWidget() is not None and self.parentWidget().layout() is not None:
             self.parentWidget().layout().invalidate()
 
+    lead = None
+
     def _lead_text(self, k):
+        if self.lead and k in self.lead:
+            return self.lead[k]
         return {"Root": "$ grep -i", "Phosphor": T("FIND") + ">", "Atlas": T("Index") + " —",
                 "Signal": T("Filter")}.get(k, "")
 

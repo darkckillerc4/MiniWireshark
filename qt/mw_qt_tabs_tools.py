@@ -23,12 +23,15 @@ def mw():
     return qa.mw
 
 
+def bars():
+    import sys
+    return sys.modules.get("mw_qt_tabs_bar") or __import__("mw_qt_tabs_bar")
+
+
 def toolbar(parent_layout):
-    """A row of controls that wraps when the width runs out."""
-    holder = QtWidgets.QWidget()
-    holder.setObjectName("toolbar")
-    bar = qa.FlowLayout(holder)
-    parent_layout.addWidget(holder)
+    """The style's own toolbar (mw_qt_tabs_bar): its controls wrap when the width runs out."""
+    bar = bars().StyleBar()
+    parent_layout.addWidget(bar)
     return bar
 
 
@@ -162,11 +165,14 @@ def sk():
         "mw_qt_tabs_tools_skin")
 
 
-def event_kind(kind):
+def event_kind(kind, sev=None, text=""):
     """A timeline event's kind -> the feed's kind tag (one list of kinds
-    and colours for both views)."""
+    and colours for both views). An alert of INFO weight (a device
+    joined) is news about a device, not an Alert."""
     k = str(kind).lower()
     if "alert" in k:
+        if sev == "INFO":
+            return "device"
         return "alert"
     if any(w in k for w in ("website", "dns", "visit", "site")):
         return "dns"
@@ -203,7 +209,7 @@ class FeedView(QtTab):
         lay = QtWidgets.QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(8)
-        bar = toolbar(lay)
+        bar = self.bar = toolbar(lay)
         self.speed_box = combo(list(m.FEED_SPEEDS), self.speed)
         qa.fit_combo(self.speed_box)
         bar.addWidget(qa.field(T("Feed speed:"), self.speed_box))
@@ -211,7 +217,7 @@ class FeedView(QtTab):
             lambda _i: setattr(self, "speed", self.speed_box.currentData()))
         self.pause_btn = QtWidgets.QPushButton()
         self.pause_btn.clicked.connect(self.toggle_pause)
-        bar.addWidget(self.pause_btn)
+        bar.addWidget(self.pause_btn, essential=True)
         self.now_btn = QtWidgets.QPushButton(T("Jump to now"))
         self.now_btn.clicked.connect(self.jump_to_now)
         bar.addWidget(self.now_btn)
@@ -223,7 +229,7 @@ class FeedView(QtTab):
         self._soon.timeout.connect(self.refilter)
         self.q.textChanged.connect(lambda _t: self._soon.start())
         bar.addWidget(qa.field(T("Show only:"), self.q))
-        self.chatter = QtWidgets.QCheckBox(T("Show technical chatter"))
+        self.chatter = bars().Toggle(T("Show technical chatter"), T("chatter"))
         self.chatter.setChecked(not self._beg)
         self.chatter.setToolTip(T(
             "Routine background messages between devices (name lookups on "
@@ -476,6 +482,8 @@ class FeedView(QtTab):
         return self.hover and self.tree.pm.rowCount() > 0
 
     def refresh(self):
+        if hasattr(self, "bar"):
+            self.bar.set_beginner(bool(self.win.beginner_mode))
         if bool(self.win.beginner_mode) != self._beg:    # the mode changed
             self._beg = bool(self.win.beginner_mode)
             self.chatter.blockSignals(True)
@@ -561,7 +569,7 @@ class TimelineView(QtTab):
         self.status.setWordWrap(False)
         head.addWidget(self.status, 0, Qt.AlignRight | Qt.AlignTop)
         lay.addLayout(head)
-        bar = toolbar(lay)
+        bar = self.bar = toolbar(lay)
         self.q = QtWidgets.QLineEdit()
         self.q.setClearButtonEnabled(True)
         self.q.setFixedWidth(170)
@@ -582,7 +590,7 @@ class TimelineView(QtTab):
                 qa.fit_combo(box)
             bar.addWidget(qa.field(T(text), box))
             box.currentIndexChanged.connect(lambda _i: self.rebuild())
-        self.pause = QtWidgets.QCheckBox(T("Pause live updates"))
+        self.pause = bars().Toggle(T("Pause live updates"), T("pause"))
         bar.addWidget(self.pause)
         self._soon = QtCore.QTimer(self, singleShot=True, interval=150)
         self._soon.timeout.connect(self.rebuild)
@@ -627,11 +635,13 @@ class TimelineView(QtTab):
         m = mw()
         old = e.get("live", True) is False and time.time() - e["when"] > 86400
         sev = e["severity"]
-        tag = event_kind(e["kind"])
+        tag = event_kind(e["kind"], sev)
         what = strip_symbol(m.translate_event(m.timeline_text(self.model, e)))
         if self.win.beginner_mode:
             what = m.plain_event_text(what)
         typ = acronyms(cap_first(m.translate_text(e["kind"])))
+        if str(e["kind"]).lower() == "alert" and sev == "INFO":      # "device joined": an info tone, never a red Alert
+            typ = T("Joined") if "joined" in str(e.get("text", "")).lower() else T("Notice")
         when = m.fmt_clock(e["when"], with_date=old)
         sw = T(SEV_WORD.get(sev, sev))
         return dict(tag=tag, who=typ, text_do=what, text=f"{typ}: {what}",
@@ -708,6 +718,8 @@ class TimelineView(QtTab):
             self._status()
 
     def refresh(self):
+        if hasattr(self, "bar"):
+            self.bar.set_beginner(bool(self.win.beginner_mode))
         if self.pending and not self.pause.isChecked():
             ev, self.pending = self.pending, []
             self._add(ev)
@@ -820,7 +832,7 @@ class Strip(QtWidgets.QWidget):
             if not 0 <= i < n:
                 continue
             bins[i][rank.get(e["severity"], 0)] += 1
-            lanes[sk().LANE_OF.get(event_kind(e["kind"]), 3)][i] += 1
+            lanes[sk().LANE_OF.get(event_kind(e["kind"], e["severity"]), 3)][i] += 1
         return tmod("mw_qt_tabs_tools_time").Data(bins, lanes, t0, now, width)
 
     def paintEvent(self, _ev):
@@ -983,13 +995,12 @@ class PacketsView(QtTab):
         lay = QtWidgets.QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(8)
-        bar = QtWidgets.QHBoxLayout()           # the filter takes the width
-        bar.setSpacing(6)
-        lay.addLayout(bar)
-        bar.addWidget(label("Display filter:"))
+        bar = self.bar = toolbar(lay)
         self.expr = QtWidgets.QLineEdit()
-        self.expr.setMinimumWidth(160)
+        self.expr.setMinimumWidth(420)
         self.expr.setObjectName("filterExpr")
+        self.expr.setClearButtonEnabled(True)
+        self.expr.setAccessibleName(T("Display filter"))
         self.expr.setPlaceholderText("proto:dns  ip:192.168.1.20  "
                                      "port:443  -site:example.com")
         self.expr.setToolTip(T(
@@ -998,13 +1009,15 @@ class PacketsView(QtTab):
             "dport: site: device: dir: mac: stream: sev: len>N len<N, the "
             "word “marked”, or any word."))
         self.expr.returnPressed.connect(self.apply)
-        bar.addWidget(self.expr, 1)
+        bar.addWidget(self.expr, role="filter")
         self.apply_btn = QtWidgets.QPushButton(T("Apply"))
         self.apply_btn.clicked.connect(self.apply)
         bar.addWidget(self.apply_btn)
-        self.follow = QtWidgets.QCheckBox(T("Follow new packets"))
+        self.follow = bars().Toggle(T("Follow new packets"), T("follow"))
         self.follow.setChecked(True)
         bar.addWidget(self.follow)
+        bar.lead = {"Root": "$ tshark -Y", "Phosphor": T("FILTER") + ">", "Atlas": T("Display filter") + " \u2014",
+                    "Signal": T("Display filter")}
         self.err = empty_line()
         self.err.hide()                     # shown only with an error
         lay.addWidget(self.err)
@@ -1116,7 +1129,28 @@ class PacketsView(QtTab):
         # the newest row at the bottom leaves the top row whole too
         self.table.scrollToBottom()
 
+    def _first_sizes(self):
+        """The panes open 55/45 (list over details), never a 190 px strip; the user's drag is kept after that."""
+        sp = self.split
+        if sp is None or getattr(self, "_sized", True) or sp.height() < 240 or sp.width() < 400:
+            return
+        self._sized = True
+        W, H = sp.width(), sp.height()
+        mode = getattr(self, "_mode", "stack")
+        if mode == "stack":
+            sp.setSizes([int(H * .5), int(H * .5)])
+            inner = sp.widget(1)
+            inner.setSizes([int(W * .45), int(W * .55)])
+        elif mode == "stack3":
+            sp.setSizes([int(H * .44), int(H * .30), int(H * .26)])
+        elif mode == "right":
+            sp.setSizes([int(W * .5), int(W * .5)])
+            sp.widget(1).setSizes([int(H * .5), int(H * .5)])
+        else:
+            sp.setSizes([int(W * .38), int(W * .27), int(W * .35)])
+
     def refresh(self):
+        self._first_sizes()
         self._count()
 
     def _count(self):
@@ -1145,7 +1179,7 @@ class PacketsView(QtTab):
         self.detail.addTopLevelItem(it)
         it.setFirstColumnSpanned(True)      # the whole sentence, not cut
 
-    LAYOUT = {"Sleek": "stack", "Signal / Voltage": "stack3", "Atlas": "stack3",
+    LAYOUT = {"Sleek": "stack", "Signal / Voltage": "stack3", "Atlas": "stack",
               "Scope": "cols3", "Fiber": "stack", "Blueprint": "right",
               "Studio": "cols3", "Swiss": "stack3", "Root": "right",
               "Phosphor": "cols3", "": "stack"}
@@ -1189,6 +1223,9 @@ class PacketsView(QtTab):
             for i, k in enumerate((5, 3, 3)):
                 top.setStretchFactor(i, k)
         self.split = top
+        f_det.setMinimumHeight(170); f_hex.setMinimumHeight(150); f_tab.setMinimumHeight(160)
+        f_hex.setMinimumWidth(500); f_det.setMinimumWidth(320)      # 16 bytes a row at 12 px, a field and its value
+        self._sized = False
         self.holder.addWidget(top)
 
     def on_style(self):
@@ -1325,10 +1362,10 @@ class SecurityView(QtTab):
         lay.addWidget(qa.note(T(
             "What MiniWireshark noticed, in plain words. Unusual is not "
             "the same as dangerous."), 720))
-        bar = toolbar(lay)
+        bar = self.bar = toolbar(lay)
         self.fold_btn = QtWidgets.QPushButton()
         self.fold_btn.clicked.connect(self.toggle_fold)
-        bar.addWidget(self.fold_btn)
+        bar.addWidget(self.fold_btn, essential=True)
         self.upnp_btn = qa.later_button(
             bar, T("Check your router's open ports (UPnP)…"))
         self.ledger_btn = qa.later_button(bar, T("What MiniWireshark sent…"))
@@ -1380,6 +1417,8 @@ class SecurityView(QtTab):
             self.refresh()
 
     def refresh(self):
+        if hasattr(self, "bar"):
+            self.bar.set_beginner(bool(self.win.beginner_mode))
         shim, fold = self._page()
         self.fold_btn.setText(fold)
         cards = cm().parse(shim.parts, bool(self.win.beginner_mode))
@@ -1427,7 +1466,7 @@ class SourcesView(QtTab):
             "computer sees itself is “Seen by this computer”; what a "
             "connected helper tells it is “Told by a helper”, shown beside "
             "it and never added to it."), 760))
-        bar = toolbar(lay)
+        bar = self.bar = toolbar(lay)
         self.buttons = [qa.later_button(bar, T(t)) for t in (
             "Add Pi-hole…", "Add AdGuard Home…", "Edit…", "Ask now",
             "Pause / resume", "Remove")]
@@ -1517,6 +1556,8 @@ class SourcesView(QtTab):
         return out
 
     def refresh(self):
+        if hasattr(self, "bar"):
+            self.bar.set_beginner(bool(self.win.beginner_mode))
         rows = self.rows()
         text = mw().translate_lines(self.win.reconciliation_text())
         sig = (tuple(tuple(r.items()) for r in rows), text,
@@ -1595,7 +1636,7 @@ class HelpView(QtTab):
         lay.setSpacing(10)
         head = QtWidgets.QLabel(f"MiniWireshark {m.SCRIPT_VERSION}")
         head.setObjectName("muted")
-        bar = toolbar(lay)
+        bar = self.bar = toolbar(lay)
         bar.addWidget(head)
         self.demo_btn = QtWidgets.QPushButton(T("Demo Mode"))
         self.demo_btn.setCheckable(True)      # on / off, one name
@@ -1809,5 +1850,7 @@ class HelpView(QtTab):
             self.win.goto(tab)
 
     def refresh(self):
+        if hasattr(self, "bar"):
+            self.bar.set_beginner(bool(self.win.beginner_mode))
         demo = self.ctl.data_mode == "demo"
         self.demo_btn.setChecked(demo)
