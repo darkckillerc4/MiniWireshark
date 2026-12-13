@@ -44,6 +44,7 @@ import mw_qt_app as qa  # noqa: E402
 from PySide6 import QtCore, QtGui, QtWidgets  # noqa: E402
 
 LOOKS = [("Sleek", "Light"), ("Sleek", "Dark"), ("Signal / Voltage", "Light"),
+         ("Signal / Voltage", "Dark"),
          ("Atlas", "Light"), ("Scope", "Dark"), ("Fiber", "Dark"),
          ("Blueprint", "Light"), ("Studio", "Dark"), ("Swiss", "Light"),
          ("Root", "Dark"), ("Phosphor", "Dark"), ("", "Light", "Old"),
@@ -122,6 +123,103 @@ def crop_hash(win, w, pad=10):
     return bytes(img.constBits())[:img.sizeInBytes()]
 
 
+def _visible_rect(w):
+    """w's rect in window coordinates, cut by every ancestor that clips it
+    (a scroll area, a frame); empty when nothing of it can be seen."""
+    win = w.window()
+    r = QtCore.QRect(w.mapTo(win, QtCore.QPoint(0, 0)), w.size())
+    p = w.parentWidget()
+    while p is not None and p is not win:
+        pr = QtCore.QRect(p.mapTo(win, QtCore.QPoint(0, 0)), p.size())
+        r = r.intersected(pr)
+        p = p.parentWidget()
+    return r.intersected(win.rect())
+
+
+def _shown_controls(win):
+    """Every always-visible control of the shell: header, capture row,
+    status bar and the navigation (rail or tab rows)."""
+    out = []
+    for host in (win.header, win.capture_bar, win.status, win.nav):
+        for t in (QtWidgets.QPushButton, QtWidgets.QToolButton,
+                  QtWidgets.QComboBox, QtWidgets.QLineEdit):
+            for c in host.findChildren(t):
+                if c.isVisible() and c not in out and not isinstance(
+                        c.parent(), (QtWidgets.QLineEdit,
+                                     QtWidgets.QAbstractSpinBox)):
+                    out.append(c)
+    return out
+
+
+def _ink(win_img, w):
+    """Luminance spread (0-255) of the pixels the user sees inside the
+    widget (cut from the window grab), a frame of 4 px left out: 0 means
+    nothing is drawn but a flat fill."""
+    tl = w.mapTo(w.window(), QtCore.QPoint(0, 0))
+    img = win_img.copy(QtCore.QRect(tl, w.size()).intersected(
+        win_img.rect()))
+    r = img.rect().adjusted(4, 4, -4, -4)
+    if r.width() < 4 or r.height() < 4:
+        return 255
+    lo, hi = 255, 0
+    for y in range(r.top(), r.bottom() + 1, 1):
+        for x in range(r.left(), r.right() + 1, 2):
+            c = img.pixelColor(x, y)
+            v = (299 * c.red() + 587 * c.green() + 114 * c.blue()) // 1000
+            lo, hi = min(lo, v), max(hi, v)
+    return hi - lo
+
+
+def control_guard(win, tag):
+    """No always-visible control may be clipped, empty or drawn over
+    another: its text fits in it and is visible against its fill; it lies
+    inside the window; no two share pixels (a Stop on top of a nav group,
+    a blank Stop, a cut label)."""
+    ctrls = _shown_controls(win)
+    shot = win.grab().toImage()
+    rects = {}
+    for c in ctrls:
+        nm = c.objectName() or c.metaObject().className()
+        label = f"{nm} {getattr(c, 'text', lambda: '')()!r}"
+        full = QtCore.QRect(c.mapTo(win, QtCore.QPoint(0, 0)), c.size())
+        seen = _visible_rect(c)
+        rects[c] = (seen, label)
+        if seen.isEmpty():
+            continue
+        if c.width() < 8 or c.height() < 8:
+            fail(f"{tag}: control {label} is {c.width()}x{c.height()} px")
+            continue
+        if seen.width() < full.width() - 1 or seen.height() < full.height() - 1:
+            fail(f"{tag}: control {label} is cut by its container "
+                 f"({seen.width()}x{seen.height()} of "
+                 f"{full.width()}x{full.height()})")
+        text = c.text() if hasattr(c, "text") and not isinstance(
+            c, (QtWidgets.QLineEdit, QtWidgets.QComboBox)) else ""
+        text = text.replace("&", "")
+        if text.strip():
+            need = c.fontMetrics().horizontalAdvance(text)
+            if c.width() < need + 6:
+                fail(f"{tag}: control {label} is {c.width()} px wide, its "
+                     f"text needs {need + 6}")
+        if (text.strip() or (hasattr(c, "icon") and not c.icon().isNull())) \
+                and not isinstance(c, (QtWidgets.QLineEdit,
+                                       QtWidgets.QComboBox)):
+            if _ink(shot, c) < 24:
+                fail(f"{tag}: control {label} looks empty (its text and "
+                     f"icon cannot be told from its fill)")
+    items = list(rects.items())
+    for i, (a, (ra, la)) in enumerate(items):
+        if ra.isEmpty():
+            continue
+        for b, (rb, lb) in items[i + 1:]:
+            if rb.isEmpty() or a.isAncestorOf(b) or b.isAncestorOf(a):
+                continue
+            x = ra.intersected(rb)
+            if x.width() > 1 and x.height() > 1:
+                fail(f"{tag}: controls overlap: {la} and {lb} "
+                     f"({x.width()}x{x.height()} px)")
+
+
 def shell_checks(win, tag, style, theme, w):
     """What the shell owns: heights, the primary action, the segmented
     mode control, the focus ring, contrast, one status, the helpers."""
@@ -145,6 +243,8 @@ def shell_checks(win, tag, style, theme, w):
         if modern and mw.wcag_contrast(fg, bg) < need - 0.01:
             fail(f"{tag}: {what} contrast {mw.wcag_contrast(fg, bg):.2f}"
                  f" < {need}")
+    if modern:
+        control_guard(win, tag)
     if not modern:
         return
     # one height for every control in the header and the capture row
@@ -673,9 +773,34 @@ def sim_only(win):
     app.quit()
 
 
+def guard_only(win):
+    """MW_GUARD_ONLY=1: just the control guard, both modes, both sizes (a
+    minute instead of ten); the full run is the one that counts."""
+    for style, theme, *ux in LOOKS:
+        if not style:
+            continue
+        cfg.set("appearance.mode", "Modern")
+        cfg.set("appearance.modern_style", style)
+        cfg.set("appearance.theme", theme)
+        mw.set_modern("Modern", style)
+        win.apply_style()
+        for w, h in SIZES:
+            for beg in (False, True):
+                win.set_beginner(beg)
+                win.resize(w, h)
+                pump(250)
+                win.resize(w, h)
+                pump(250)
+                control_guard(win, f"{style}/{theme}/{w}"
+                              f"{'/beginner' if beg else ''}/{lang}")
+    app.quit()
+
+
 def check(win):
     if os.environ.get("MW_SIM_ONLY"):
         return sim_only(win)
+    if os.environ.get("MW_GUARD_ONLY"):
+        return guard_only(win)
     for style, theme, *ux in LOOKS:
         cfg.set("appearance.ux", ux[0] if ux else "Old")
         cfg.set("appearance.mode", "Modern" if style else "Legacy")

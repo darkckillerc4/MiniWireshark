@@ -1075,6 +1075,11 @@ class NavBar(QtWidgets.QFrame):
         self.group_boxes = []
         self.order = list(names)
         side = kind == "side"
+        # a short window (1024 x 690, the smallest): the rail's rows are
+        # tighter so the Start / Stop blocks, the four groups and every view
+        # name fit one above the other without touching
+        short_rail = side and self.win.height() < 800
+        self.setProperty("navShort", short_rail)
         if kind == "wrap":
             self._wrap_form(captions)
             return
@@ -1090,6 +1095,13 @@ class NavBar(QtWidgets.QFrame):
             row = lay
             if getattr(self.win, "_run_in_rail", False):
                 lay.addWidget(self.win.rail_run)
+                self.win.rail_run.setProperty("short", short_rail)
+                self.win._repolish(self.win.rail_run)
+                self.win.rail_run.setFixedHeight(
+                    (34 * 2 + 6 + 6) if short_rail else (40 * 2 + 8 + 12))
+                self.win.rail_run.layout().setSpacing(6 if short_rail else 8)
+                self.win.rail_run.layout().setContentsMargins(
+                    0, 0, 0, 6 if short_rail else 12)
         elif rows == 2 and self.joined:
             lay = QtWidgets.QHBoxLayout(self)
             lay.setContentsMargins(4, 2, 4, 2)
@@ -1195,6 +1207,12 @@ class NavBar(QtWidgets.QFrame):
             self.buttons[name] = b
             row.addWidget(b)
         row.addStretch(1)
+        if side:            # the rows' heights follow the navShort property
+            for w in (list(self.buttons.values()) + self.captions +
+                      (list(self.win.rail_run.findChildren(
+                          QtWidgets.QPushButton))
+                       if hasattr(self.win, "rail_run") else [])):
+                self.win._repolish(w)
         self.sync()
 
     def _compact_css(self):
@@ -2672,6 +2690,8 @@ class Window(QtWidgets.QMainWindow):
                                           (16, 6, 16, 6)))
         bar.setProperty("inHeader", one)
         self._repolish(bar)
+        for c in bar.findChildren(QtWidgets.QWidget):   # `[inHeader] Child`
+            self._repolish(c)                             # rules follow it
 
     def _fit_controls(self):
         """Beginner keeps the essentials in view (Start/Stop, Search,
@@ -2769,6 +2789,10 @@ class Window(QtWidgets.QMainWindow):
         want = mw.MODERN_NAV.get(self.style_name(), ("side", ""))[0]
         if want != "side" and getattr(self, "_placed_w", 0) != self.width():
             self._placed_w = self.width()
+            QtCore.QTimer.singleShot(0, self._place_nav)
+        elif want == "side" and self.modern_on() and \
+                getattr(self, "_placed_short", None) != (self.height() < 800):
+            self._placed_short = self.height() < 800   # the rail's rows
             QtCore.QTimer.singleShot(0, self._place_nav)
 
     def _apply_margins(self):
@@ -4276,6 +4300,14 @@ def chrome_qss(k, look):
             border:2px solid {mix(fg, bg, .55)}; }}
         {cap} {{ background:{mix(bg, fg, .08)}; border:0;
             border-bottom:2px solid {fg}; }}
+        {cap} QPushButton#stop {{ background:transparent; color:{fg};
+            border:2px solid {fg}; font-weight:700; }}
+        {cap} QPushButton#stop:hover {{ background:{mix(bg, fg, .15)}; }}
+        {cap_in} QPushButton#stop {{
+            background:transparent; color:{bg}; border:2px solid {bg};
+            font-weight:700; }}
+        {cap_in} QPushButton#stop:hover {{
+            background:{mix(fg, bg, .15)}; }}
         {cap} QPushButton#stop:disabled {{ background:transparent;
             color:{mix(fg, bg, .4)}; border:2px solid {mix(fg, bg, .6)}; }}
         {quiet_in}
@@ -4373,6 +4405,12 @@ def chrome_qss(k, look):
             padding:0 12px; font-size:13px; }}
         QFrame#nav QLabel#navCaption {{ padding:16px 6px 5px 13px;
             font-size:11px; font-weight:800; }}
+        QFrame#nav[navShort="true"] QPushButton#navItem {{ min-height:26px;
+            max-height:26px; }}
+        QFrame#nav[navShort="true"] QLabel#navCaption {{
+            padding:8px 6px 2px 13px; }}
+        QWidget#railRun[short="true"] QPushButton {{ min-height:34px;
+            max-height:34px; }}
         QWidget#railRun QPushButton {{ min-height:40px; max-height:40px;
             border-radius:0; font-weight:700; text-align:center; }}
         QFrame#railRun QPushButton#stop, QWidget#railRun QPushButton#stop {{
