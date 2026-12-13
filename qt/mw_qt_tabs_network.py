@@ -138,25 +138,29 @@ class MapView(QtTab):
 
     def build(self):
         lay = QtWidgets.QVBoxLayout(self); lay.setContentsMargins(0, 0, 0, 0); lay.setSpacing(0)
-        bar = QtWidgets.QWidget(); bar.setObjectName("toolbar"); fl = qa.FlowLayout(bar)
-        self.topo = QtWidgets.QRadioButton(T("Topology (your LAN)")); self.topo.setChecked(True)
-        self.conn = QtWidgets.QRadioButton(T("Connections (device → website → remote host)"))
+        bar = self.bar = base.bars().StyleBar(self); fl = bar
+        self.topo = QtWidgets.QRadioButton(T("Topology")); self.topo.setChecked(True)
+        self.topo.setToolTip(T("Topology (your LAN)"))
+        self.conn = QtWidgets.QRadioButton(T("Connections"))
         self.conn.setEnabled(False); self.conn.setToolTip(T(CLASSIC))
         fl.addWidget(self.topo); fl.addWidget(self.conn)
-        lab = QtWidgets.QLabel(T("Device:")); fl.addWidget(lab)
-        self.dev = QtWidgets.QComboBox(); self.dev.setAccessibleName(T("Show one device")); lab.setBuddy(self.dev)
+        self.dev = QtWidgets.QComboBox(); self.dev.setAccessibleName(T("Show one device"))
         self.dev.setSizeAdjustPolicy(QtWidgets.QComboBox.AdjustToMinimumContentsLengthWithIcon)
         self.dev.setMinimumContentsLength(12)
         self.dev.addItem(T("All devices"), "All devices"); self._choices = ["All devices"]
-        self.dev.currentIndexChanged.connect(self.relayout); fl.addWidget(self.dev)
-        self.off = QtWidgets.QCheckBox(T("Include offline devices")); self.off.toggled.connect(self.relayout)
+        self.dev.currentIndexChanged.connect(self.relayout)
+        fl.addWidget(qa.field(T("Device:"), self.dev))
+        self.off = base.bars().Toggle(T("Include offline devices"), T("offline")); self.off.toggled.connect(self.relayout)
         fl.addWidget(self.off)
-        self.show_btn = later(fl, "Show ▾")
-        self.reset_btn = later(fl, "Reset view")
-        self.forget = later(fl, "Forget dragged positions")
-        self.list_btn = later(fl, "List view")
+        # the four classic-only commands live in one "View" menu: shown, explained, not live yet
+        self.view_btn = QtWidgets.QPushButton(T("View") + " \u25be"); self.view_btn.setAccessibleName(T("View options"))
+        vm = QtWidgets.QMenu(self.view_btn); vm.setToolTipsVisible(True)
+        for lab in ("Reset view", "Reset layout", "List view", "Show"):
+            a = vm.addAction(T(lab)); a.setEnabled(False); a.setToolTip(qa.NOT_YET_text())
+        self.view_btn.setMenu(vm)
+        fl.addWidget(self.view_btn)
         lay.addWidget(bar)
-        self.bar_widgets = [self.conn, lab, self.dev, self.off, self.show_btn, self.reset_btn, self.forget, self.list_btn]
+        self.bar_widgets = []
         self.canvas = Canvas(self); lay.addWidget(self.canvas, 1)
         self.empty = self.win.empty_state(self, "nodata", "No devices yet", "Start watching and your devices appear around your router.")
         lay.addWidget(self.empty, 1); self.empty.hide()
@@ -218,8 +222,8 @@ class MapView(QtTab):
         self.win.set_head("map", title, what + ". " + T("%d online. Lines are logical: they show who uses the router, not the cables.") % on,
                           "warn" if alerted & {n["key"] for n in nodes} else st.level)
         beg = bool(self.win.beginner_mode)
-        for wdg in self.bar_widgets:
-            wdg.setVisible(not beg)
+        self.bar.set_beginner(beg)
+        self.bar.mark(self.dev, essential=True)
         self.topo.setText(T("Who talks to whom") if beg else T("Topology (your LAN)"))
         self.canvas.setVisible(bool(nodes)); self.empty.setVisible(not nodes)
         c.update()
@@ -238,8 +242,7 @@ class MapView(QtTab):
 
     def controls(self):
         return [("map.topology", self.topo), ("map.connections", self.conn), ("map.device", self.dev),
-                ("map.offline", self.off), ("map.show", self.show_btn), ("map.reset", self.reset_btn),
-                ("map.forget", self.forget), ("map.list", self.list_btn), ("map.canvas", self.canvas)]
+                ("map.offline", self.off), ("map.view", self.view_btn), ("map.canvas", self.canvas)]
 
     def first_focus(self):
         return self.canvas
@@ -255,12 +258,13 @@ class HealthView(QtTab):
 
     def build(self):
         lay = QtWidgets.QVBoxLayout(self); lay.setContentsMargins(0, 0, 0, 0); lay.setSpacing(0)
-        bar = QtWidgets.QWidget(); bar.setObjectName("toolbar"); fl = qa.FlowLayout(bar)
+        bar = self.bar = base.bars().StyleBar(self); fl = bar
         self.run = QtWidgets.QPushButton(T("Run checks now")); self.run.setObjectName("primary")
         self.run.clicked.connect(self._run); fl.addWidget(self.run)
         self.note = QtWidgets.QLabel(""); self.note.setObjectName("muted"); self.note.setWordWrap(True)
         self.note.setMinimumWidth(420)
         fl.addWidget(self.note)
+        bar.mark(self.run, essential=True)
         lay.addWidget(bar)
         self.list = board().Board(self.win, "health", T("Network health checks"))
         self.list.toggled.connect(self._toggle)

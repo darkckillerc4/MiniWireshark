@@ -18,6 +18,14 @@ from mw_qt_app import QtTab, register_tab, T, load_style_engine
 CLASSIC = "Opens in the classic window for now."
 
 
+def bars():
+    import sys
+    m = sys.modules.get("mw_qt_tabs_bar")
+    if m is None:
+        import mw_qt_tabs_bar as m
+    return m
+
+
 def nb():
     return sys.modules["mw_qt_tabs_net_a0board"]
 
@@ -117,9 +125,9 @@ class AlertsView(QtTab):
         m = qa.PAGE_MARGIN if hasattr(qa, "PAGE_MARGIN") else 24
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(0)
-        bar = QtWidgets.QWidget(); bar.setObjectName("toolbar")
-        fl = qa.FlowLayout(bar)
-        self.ack = QtWidgets.QCheckBox(T("Show acknowledged")); self.ack.setChecked(True)
+        bar = self.bar = bars().StyleBar(self)
+        fl = bar
+        self.ack = bars().Toggle(T("Show acknowledged"), T("handled")); self.ack.setChecked(False)
         self.ack.toggled.connect(self.rebuild); fl.addWidget(self.ack)
         self.sev = QtWidgets.QComboBox()
         for _v, lab in self.SEVS:
@@ -139,8 +147,8 @@ class AlertsView(QtTab):
         self.details = QtWidgets.QPushButton(T("Details")); self.details.clicked.connect(self._open); fl.addWidget(self.details)
         self.more = QtWidgets.QPushButton(T("More")); self.more.setMenu(self._more_menu()); fl.addWidget(self.more)
         self.count = QtWidgets.QLabel(""); self.count.setObjectName("muted"); fl.addWidget(self.count)
-        self.hint = QtWidgets.QLabel("(i)"); self.hint.setObjectName("muted")
-        self.hint.setToolTip(T(txt().DISCLAIMER)); self.hint.setAccessibleName(T(txt().DISCLAIMER)); fl.addWidget(self.hint)
+        self.count.setToolTip(T(txt().DISCLAIMER)); self.count.setAccessibleDescription(T(txt().DISCLAIMER))
+        self.bar.mark(self.ackb, essential=True); self.bar.mark(self.ack, essential=True)
         lay.addWidget(bar)
         body = QtWidgets.QWidget(); bl = QtWidgets.QHBoxLayout(body); bl.setContentsMargins(0, 0, 0, 0); bl.setSpacing(0)
         self.list = nb().Board(self.win, "alerts", T("Alerts"))
@@ -269,6 +277,8 @@ class AlertsView(QtTab):
             others = len(new) - len(serious)
             if others:
                 detail += ". " + (T("%d other notices.") % others)
+        elif st.level in ("warn", "danger"):        # a health issue is open: the icon and the sentence say so
+            detail = st.headline + (". " + T("%d notices.") % len(new) if new else "")
         elif new:
             kinds = {r["akind"] for r in rows if not r["ack"]}
             what = T("new devices joined") if kinds == {"new_device"} else T("worth a look when you have a minute")
@@ -276,7 +286,8 @@ class AlertsView(QtTab):
         else:
             detail = st.headline if st.level != "ok" else T("Nothing urgent.")
         title = qa.split_emoji(self.win.tab_label("alerts"))[1] if hasattr(qa, "split_emoji") else T("Alerts")
-        self.win.set_head("alerts", title, detail, st.level if serious else ("notice" if new and st.level == "ok" else st.level))
+        self.win.set_head("alerts", title, detail, st.level if serious or st.level in ("warn", "danger") else (
+            "notice" if new and st.level == "ok" else st.level))
 
     def rebuild(self):
         rows = self.rows()
@@ -285,8 +296,7 @@ class AlertsView(QtTab):
         serious = [a for a in new if a.severity in ("DANGER", "WARNING")]
         self._head(rows, serious, new)
         beg = bool(self.win.beginner_mode)
-        for w in (self.inv, self.review, self.more):
-            w.setVisible(not beg)
+        self.bar.set_beginner(beg)
         self.ackb.setText(T("Got it") if beg else T("Acknowledge"))
         self.ackb.setToolTip(T("Mark the chosen alerts as seen"))
         self.count.setText(T("%d shown") % len(rows))

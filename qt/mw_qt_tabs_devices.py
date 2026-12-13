@@ -21,6 +21,13 @@ CLASSIC = "Opens in the classic window for now."
 KINDS = ("device", "website", "flow", "remote")
 
 
+def bars():
+    m = sys.modules.get("mw_qt_tabs_bar")
+    if m is None:
+        import mw_qt_tabs_bar as m
+    return m
+
+
 def paint_mod():
     """The private helper that composes each style's list (fetched lazily, never at import)."""
     m = sys.modules.get("mw_qt_tabs_lists_paint")
@@ -133,8 +140,8 @@ class RowsView(QtTab):
         lay = QtWidgets.QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(0)
-        bar = QtWidgets.QWidget(); bar.setObjectName("toolbar")
-        fl = qa.FlowLayout(bar)
+        bar = self.bar = bars().StyleBar(self)
+        fl = bar
         self.adv = []                       # controls that Beginner does not show
         self.cell = QtCore.QSize(200, 40)
         self._vmax = 1
@@ -209,9 +216,7 @@ class RowsView(QtTab):
         return (d["key"], d["name"], d["cls"], d["ip"], d["status"], d["up"] + d["down"], d.get("v"), d.get("_letter"), d.get("dur"))
 
     def refresh(self):
-        beg = bool(getattr(self.win, "beginner_mode", False))
-        for w in self.adv:
-            w.setVisible(not beg)
+        self.bar.set_beginner(bool(getattr(self.win, "beginner_mode", False)))
         self.rebuild()
 
     # ---- the layout of the style ---------------------------------------------------------------------------
@@ -370,8 +375,8 @@ class DevicesView(RowsView):
 
     def toolbar(self, fl):
         cfg = self.win.config
-        self.off = QtWidgets.QCheckBox(T("Show devices that left")); self.off.setChecked(bool(cfg.get("devices.show_inactive", False)))
-        self.exp = QtWidgets.QCheckBox(T("Show expired")); self.exp.setChecked(bool(cfg.get("devices.show_expired", False)))
+        self.off = bars().Toggle(T("Show devices that left"), T("left")); self.off.setChecked(bool(cfg.get("devices.show_inactive", False)))
+        self.exp = bars().Toggle(T("Show expired"), T("expired")); self.exp.setChecked(bool(cfg.get("devices.show_expired", False)))
         for c in (self.off, self.exp):
             c.toggled.connect(self._vis_changed)
         self.q = self.search(fl, "Filter: name, IP, MAC, maker…", "Filter devices")
