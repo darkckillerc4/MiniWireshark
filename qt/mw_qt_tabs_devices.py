@@ -87,7 +87,7 @@ class ShareBand(QtWidgets.QWidget):
     def paintEvent(self, _ev):
         o = self.owner; eng, k, dark = look()
         rows = [d for d in (o.rows_now or [])]
-        if eng is None or not rows or o.kind == "device" or self.height() < 36:
+        if eng is None or not rows or self.height() < 36:
             return
         m = paint_mod(); t = eng.palette(k, dark)
         tot = [(d["name"], max(0, m.total(d))) for d in rows]
@@ -478,7 +478,12 @@ class RowsView(QtTab):
             self.list.setSpacing(0)
             self.list.setGridSize(size)
         else:
-            size = QtCore.QSize(vw, spec.h)
+            rh = spec.h
+            n = len(self.rows_now or [])
+            if n and self.kind == "device" and look()[1] in ("Atlas", "Root", "Phosphor"):
+                # a few devices: each row takes its share of the page (up to 2x) instead of leaving the page empty
+                rh = int(max(spec.h, min(spec.h * 2, (max(self.height() - 230, 240) - 28) / n)))
+            size = QtCore.QSize(vw, rh)
             self.list.setViewMode(QtWidgets.QListView.ListMode)
             self.list.setFlow(QtWidgets.QListView.TopToBottom)
             self.list.setWrapping(False)
