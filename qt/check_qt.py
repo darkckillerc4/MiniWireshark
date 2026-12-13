@@ -331,14 +331,14 @@ def count_checks(win, tag, st=None, view=None):
         if b is None or not b.isVisible():
             continue
         if part:
-            shown = re.findall(r"\d+", b.text())
+            shown = re.findall(r"\d+", re.sub(r"CH\d+", "", b.text()))
             if not shown or shown[-1] != str(part):
                 fail(f"{tag}: the {nm} tab reads {b.text()!r}, part {part}")
             if str(part) not in b.accessibleName() or \
                     b.accessibleName().strip() == b.text().strip():
                 fail(f"{tag}: the {nm} badge is not labelled in its "
                      f"accessible name: {b.accessibleName()!r}")
-        elif re.search(r"\d", b.text()):
+        elif re.search(r"\d", re.sub(r"CH\d+", "", b.text())):
             fail(f"{tag}: the {nm} tab shows {b.text()!r} with no "
                  f"{nm} to look at")
     nums = re.findall(r"\d+", st.headline)

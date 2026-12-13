@@ -4320,11 +4320,13 @@ def chrome_qss(k, look):
         {cap} {{ background:{mix(bg, fg, .08)}; border:0;
             border-bottom:2px solid {fg}; }}
         {cap} QPushButton#stop {{ background:transparent; color:{fg};
-            border:2px solid {fg}; font-weight:700; }}
+            border:2px solid {fg}; font-weight:700;
+            min-height:{CONTROL_H - 4}px; max-height:{CONTROL_H - 4}px; }}
         {cap} QPushButton#stop:hover {{ background:{mix(bg, fg, .15)}; }}
         {cap_in} QPushButton#stop {{
             background:transparent; color:{bg}; border:2px solid {bg};
-            font-weight:700; }}
+            font-weight:700; min-height:{CONTROL_H - 4}px;
+            max-height:{CONTROL_H - 4}px; }}
         {cap_in} QPushButton#stop:hover {{
             background:{mix(fg, bg, .15)}; }}
         {cap} QPushButton#stop:disabled {{ background:transparent;
