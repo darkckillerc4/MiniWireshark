@@ -420,7 +420,7 @@ class Root(Base):
         else:
             fg = t["text"] if e["sev"] != "INFO" else t["muted"]
         ink.tx(r.x(), y + 2, e["when"], 14, fg if st.sel else t["muted"], False, "mono", num=True, w=80)
-        ink.tx(r.x() + 86, y + 2, ("[!]" if e["sev"] != "INFO" else "[ ]") + " " + (lvl if not e["ack"] else "ok  "), 14, col, e["sev"] != "INFO", "mono")
+        ink.tx(r.x() + 86, y + 2, ("[!]" if e["sev"] != "INFO" else " - ") + " " + (lvl if not e["ack"] else "ok  "), 14, col, e["sev"] != "INFO", "mono")
         title = ("+ " if e.get("group") and not e.get("open") else "- " if e.get("group") else "") + e["title"] + ((" -- " + e["who"]) if e["who"] and e["who"] not in e["title"] else "")
         ink.tx(r.x() + 176, y + 2, title, 14, fg, s, "mono", w=r.width() - 176)
         if s:

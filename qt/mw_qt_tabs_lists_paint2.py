@@ -137,15 +137,17 @@ def studio_device(p, r, d, i, vmax, sel, t, dark, st):
     my, mh = y + 76, h - 76 - 74
     n = 20; lit = max(1, round(n * share(d, vmax))) if total(d) else 0
     mw_ = 22
-    L.vsegs(p, x + w / 2 - 34, my, mw_, mh, n, lit, t["text"], t["surf"], 3, 1)
-    L.vsegs(p, x + w / 2 + 12, my, mw_, mh, n, max(0, lit - 2) if total(d) else 0, t["text"], t["surf"], 3, 1)
+    ld = max(0, round(n * share(dict(d, v=d["down"]), vmax))) if d["down"] else 0           # the left meter is what came in, the right one what went out
+    lu = max(0, round(n * share(dict(d, v=d["up"]), vmax))) if d["up"] else 0
+    L.vsegs(p, x + w / 2 - 34, my, mw_, mh, n, ld, t["text"], t["surf"], 3, 1)
+    L.vsegs(p, x + w / 2 + 12, my, mw_, mh, n, lu, t["text"], t["surf"], 3, 1)
+    put(p, x + w / 2 - 23, my - 15, e.T_("In"), e.font(st, 11), t["muted"], "c", raw=True)
+    put(p, x + w / 2 + 23, my - 15, e.T_("Out"), e.font(st, 11), t["muted"], "c", raw=True)
     ky = my + mh - mh * share(d, vmax)                         # the fader knob rides the level
     e.box(p, QRectF(x + w / 2 - 10, ky - 6, 20, 12), t["accent"], t["text"], 1, radius=2)
     put(p, x + w / 2, y + h - 66, e.fmt_size(total(d)), e.num_font(st, 15, True), t["text"], "c", w - 12)
-    for k, (lab, on) in enumerate((("M", not d["active"]), ("S", sel))):                   # mute / solo squares
-        bx = x + w / 2 - 28 + k * 32
-        e.box(p, QRectF(bx, y + h - 36, 24, 22), t["warn"] if (on and lab == "M") else (t["accent"] if on else t["surf"]), t["border"], 1, radius=2)
-        put(p, bx + 12, y + h - 32, lab, e.font(st, 12, True), t["bg"] if on else t["muted"], "c")
+    e.dot(p, x + w / 2 - 28, y + h - 25, 4.5, t["good"] if d["active"] else t["muted"])            # a lamp and a word, not two lettered squares
+    put(p, x + w / 2 - 18, y + h - 33, e.T_("Active") if d["active"] else e.T_("Quiet"), e.font(st, 12), t["text"] if d["active"] else t["muted"], "l", w / 2)
 
 
 def studio_website(p, r, d, i, vmax, sel, t, dark, st):
