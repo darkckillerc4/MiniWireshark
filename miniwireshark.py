@@ -4483,8 +4483,14 @@ class LoaderWindow(tk.Frame):
     def _balance(self, _e=None):
         """Vertically balance the start-up block in the window (the optical
         centre sits a little above the middle); once a question or the
-        Welcome Center fills the card it moves to the top."""
-        if not self.booting:
+        Welcome Center fills the card it moves to the top.
+
+        Only in the start-up window, whose size we set: a window that is as
+        tall as its content (a Toplevel, Settings) grows with the padding
+        this adds, which fires <Configure> again and makes Tk 8.6.12 spin
+        in its geometry loop (the CI GUI test hung here)."""
+        if not self.booting or self.mode != "startup" or \
+                not isinstance(self.winfo_toplevel(), tk.Tk):
             return
         try:
             H = self.winfo_height()
@@ -120558,8 +120564,12 @@ def gt_v6_modern_chrome(app, ctx):
                 assert str(app.hdr_title.cget("text")).startswith("root@")
                 t = str(lbl.cget("text"))
                 if app._nav_kind == "side":     # the list: "> name*"
-                    assert t.startswith("> ") and t.endswith("*") and \
-                        t == t.lower(), t
+                    # (the 176 px narrow list drops the space: ">name*",
+                    # see SideNav.row_text; a wide window keeps it)
+                    head = ">" if getattr(sn, "narrow", False) else "> "
+                    assert t.startswith(head) and t.endswith("*") and \
+                        t == t.lower() and t[len(head)] != " ", \
+                        (t, getattr(sn, "narrow", None))
                 else:                           # tmux: "0:dashboard*"
                     assert re.fullmatch(r"\d+:\S.*\*", t) and \
                         t == t.lower(), t
