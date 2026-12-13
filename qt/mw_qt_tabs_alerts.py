@@ -64,11 +64,15 @@ class DetailCard(QtWidgets.QFrame):
         self.note = self._body(); self.note.setObjectName("muted"); self.note.setText(T(txt().DISCLAIMER))
         for w in (self.sev, self.title, self.sure, self.h1, self.means, self.h2, self.steps, self.h3, self.seen):
             lay.addWidget(w)
-        row = QtWidgets.QHBoxLayout(); row.setSpacing(8)
-        row.addWidget(self.primary); row.addWidget(self.ackb); lay.addLayout(row)
-        row2 = QtWidgets.QHBoxLayout(); row2.setSpacing(8)
-        row2.addWidget(self.copy); row2.addWidget(self.more); row2.addStretch(1); lay.addLayout(row2)
         lay.addStretch(1); lay.addWidget(self.note)
+        # the real buttons live outside the scrolling text, pinned to the card's foot: never cut off, in any language
+        foot = QtWidgets.QVBoxLayout(); foot.setSpacing(6); foot.setContentsMargins(14, 4, 14, 12)
+        foot.addWidget(self.primary); foot.addWidget(self.ackb)
+        row2 = QtWidgets.QHBoxLayout(); row2.setSpacing(8)
+        row2.addWidget(self.copy); row2.addWidget(self.more); row2.addStretch(1); foot.addLayout(row2)
+        outer.addLayout(foot)
+        for b in (self.primary, self.ackb, self.copy, self.more):
+            b.setMinimumHeight(30)
         self.primary.clicked.connect(lambda: view._primary(self.key))
         self.ackb.clicked.connect(lambda: view._ack_keys([self.key]))
         self.copy.clicked.connect(lambda: view._copy(self.key))
@@ -171,9 +175,10 @@ class DetailCard(QtWidgets.QFrame):
         self.sure.setText(T("How sure: %s") % T(e["conf"]) if e["conf"] else "")
         self.means.setText(meaning)
         self.steps.setText("\n".join("%d.  %s" % (i + 1, s) for i, s in enumerate(steps)))
-        self.seen.setText(seen); self.h3.setVisible(bool(seen)); self.seen.setVisible(bool(seen))
+        self.seen.setText(T(seen) if seen else ""); self.h3.setVisible(bool(seen)); self.seen.setVisible(bool(seen))
         self.primary.setText(act); self.ackb.setEnabled(not ackd)
         self.ackb.setText(T("Ignore: I know this") if not ackd else T("Already handled"))
+        self.primary.setToolTip(act); self.ackb.setToolTip(self.ackb.text())
 
 
 @register_tab
@@ -190,7 +195,7 @@ class AlertsView(QtTab):
         lay.setSpacing(0)
         bar = self.bar = bars().StyleBar(self)
         fl = bar
-        self.ack = bars().Toggle(T("Show acknowledged"), T("handled")); self.ack.setChecked(False)
+        self.ack = bars().Toggle(T("Show acknowledged"), T("Show handled")); self.ack.setChecked(False)
         self.ack.toggled.connect(self.rebuild); fl.addWidget(self.ack)
         self.sev = QtWidgets.QComboBox()
         for _v, lab in self.SEVS:

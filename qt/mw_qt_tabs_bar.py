@@ -74,7 +74,7 @@ class Toggle(QtWidgets.QCheckBox):
             return "--" + re.sub(r"\s+", "-", w.strip().lower())
         if k == "Phosphor":
             return w.upper()
-        return w
+        return w[:1].upper() + w[1:]          # a chip never starts in lowercase
 
     def _spec(self):
         t, k, eng = tokens()
@@ -455,7 +455,7 @@ def bar_qss(t, k, eng):
         return eng.font_css(k, role) if eng else "sans-serif"
     sans, mono, serif = fam("body"), fam("mono"), fam("serif")
     base = "QLabel{background:transparent;}"
-    dis = "QPushButton:disabled{color:%s;}" % mut
+    dis = "QPushButton:disabled{color:%s;border-color:%s;background:transparent;}" % (mut, line)
     if k == "Sleek":
         return base + (
             "QLineEdit{background:%s;border:1px solid %s;border-radius:16px;padding:4px 14px;min-height:22px;}"

@@ -338,15 +338,10 @@ class HealthView(QtTab):
                         tip="%s: %s\n%s" % (T(labels[k]), board().sys_word(sev), T(txt_)))
         att = [r for r in rows if r[1] in ("danger", "warning")]; unk = [r for r in rows if r[1] == "unknown"]
         ok = [r for r in rows if r[1] == "ok"]; info = [r for r in rows if r[1] == "info"]
-        for key, ttl, grp in (("att", T("Needs attention (%d)"), att), ("unk", T("Not checked (%d)"), unk), ("ok", T("Fine (%d)"), ok + ([] if beg else info))):
+        for key, ttl, grp in (("att", T("Needs attention (%d)"), att), ("unk", T("Not checked (%d)"), unk), ("ok", T("Fine (%d)"), ok + info)):
             if grp:
                 ents.append(dict(kind="head", key="h:" + key, title=ttl % len(grp)))
                 ents += [mk(*r) for r in grp]
-        if beg and info:
-            ents.append(dict(kind="group", key="grp:info", sev="info", i=i + 1, n=i + 1, group=True, open=self._open, count=len(info),
-                             title=T("Show all %d checks") % n, detail="", todo="", ack=False, when="", ago=""))
-            if self._open:
-                ents += [mk(*r) for r in info]
         self.list.set_entries(ents, dict(counts=cnt, total=n))
         self.body_show(bool(rows))
 

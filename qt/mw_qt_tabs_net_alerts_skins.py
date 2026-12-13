@@ -445,7 +445,9 @@ class Phosphor(Base):
         t = ink.t; s = serious(e); y = r.y()
         fg, bgc = t["text"], None
         if st.sel:
-            ink.rect(QRectF(r.x() - 8, y, r.width() + 16, 26), t["accent"]); fg = t["on_accent"]
+            ink.rect(QRectF(r.x() - 8, y, r.width() + 16, 26), t["accent"], None, 1, 0, .14)      # a quiet wash, never a slab
+            ink.rect(QRectF(r.x() - 8, y, r.width() + 16, 26), None, t["accent"], 1)
+            ink.tx(r.x() - 6, y + 4, ">", 14, t["accent"], True, "mono")
         elif e["sev"] == "INFO":
             fg = t["muted"]
         tag = "[!]" if e["sev"] == "DANGER" else "[?]" if e["sev"] == "WARNING" else "[i]"
