@@ -414,7 +414,7 @@ def idle_checks(win, tag):
     devices are listed. Demo is started again afterwards."""
     if not win.is_live():
         win.ctl.start_demo()
-        pump(600)
+        pump(4500)          # the demo needs a few seconds to show devices
     if win.last_reading_age() is not None:
         fail(f"{tag}: live figures have a last-reading age")
     win.ctl.stop_demo()
@@ -443,8 +443,103 @@ def idle_checks(win, tag):
     if isinstance(data, dict) and data.get("status") and \
             data["status"].get("headline") != st.headline:
         fail(f"{tag}: idle Dashboard paints {data['status'].get('headline')!r}")
+    idle_truth_checks(win, tag)
     win.ctl.start_demo()
     pump(3500)          # the demo's alerts need a few seconds
+
+
+_NOW_RE = None
+
+
+def _now_words():
+    """The phrases that claim 'this very moment' (English, and the same in
+    French and Spanish through the catalog)."""
+    global _NOW_RE
+    if _NOW_RE is None:
+        import re
+        ph = ["right now", "online right now", "Speed right now"]
+        ph += [mw.translate_text(x) for x in ph if mw.translate_text(x) != x]
+        _NOW_RE = re.compile("|".join(re.escape(x) for x in ph), re.I)
+    return _NOW_RE
+
+
+def idle_truth_checks(win, tag):
+    """Not watching means nothing looks live: no 'right now' text anywhere
+    on the shell or the Dashboard (words the painter draws included), no
+    'Active' pill, no 'Getting ready' after a Stop, no live state pill."""
+    import re
+    if win.is_live():
+        fail(f"{tag}: idle truth check needs a stopped window")
+        return
+    rx = _now_words()
+    live_pill = {mw.translate_text(x).lower() for x in ("Active", "active")}
+    bar = win.status_text.text()
+    if "Getting ready" in bar or mw.translate_text("Getting ready") in bar:
+        if win.last_reading_age() is not None:
+            fail(f"{tag}: after Stop the status bar says {bar!r}")
+    if win.state_lead.text() in (mw.translate_text("Watching"),
+                                 mw.translate_text("Demo data - not live traffic")):
+        fail(f"{tag}: after Stop the state pill says {win.state_lead.text()!r}")
+    painted = []
+    eng = qa.load_style_engine()
+    orig = getattr(eng, "text", None)
+    if orig is not None:
+        def rec(p, x, y, s, f, col, align="l", w=None, raw=False):
+            if not raw and s and any(c.isalpha() for c in s):
+                s = eng._idle_key(s)
+                s = eng.T_(s)
+            painted.append(s)
+            return orig(p, x, y, s, f, col, align, w, True)
+        eng.text = rec
+    try:
+        win.goto("dash")
+        pump(300)
+        tab = win.tabs.get("dash")
+        with qa.gate():
+            tab.refresh()
+        painted.clear()
+        win.grab()
+        pump(100)
+        tab.canvas.grab()
+    finally:
+        if orig is not None:
+            eng.text = orig
+    if len(painted) < 15:
+        fail(f"{tag}: idle Dashboard painted only {len(painted)} words")
+    for s in painted:
+        if rx.search(s):
+            fail(f"{tag}: idle Dashboard paints {s!r}")
+        if s.strip().lower() in live_pill:
+            fail(f"{tag}: idle Dashboard paints a live pill {s!r}")
+    for lbl in win.findChildren(QtWidgets.QLabel):
+        if lbl.isVisible() and rx.search(re.sub(r"<[^>]*>", "", lbl.text())):
+            fail(f"{tag}: idle label says {lbl.text()[:60]!r}")
+    for name in win.visible_names():
+        if name == "dash":
+            continue
+        win.goto(name)
+        pump(250)
+        cur = win.tabs.get(name)
+        for lbl in win.findChildren(QtWidgets.QLabel):     # the page head too
+            if lbl.isVisible() and rx.search(
+                    re.sub(r"<[^>]*>", "", lbl.text())):
+                fail(f"{tag}: idle {name}: label says {lbl.text()[:60]!r}")
+        for view in cur.findChildren(QtWidgets.QAbstractItemView):
+            m = view.model()
+            if m is None or not view.isVisibleTo(cur):
+                continue
+            root = QtCore.QModelIndex()
+            try:
+                nrow, ncol = m.rowCount(root), m.columnCount(root)
+            except TypeError:               # a painted model: its rows are its own
+                continue
+            for r in range(min(nrow, 40)):
+                for c in range(min(ncol, 12)):
+                    v = m.index(r, c).data()
+                    if isinstance(v, str) and v.strip().lower() in live_pill:
+                        fail(f"{tag}: idle {name}: a cell says {v!r}")
+    win.goto("dash")
+    pump(150)
 
 
 FOCUS_STATS = {"asked": 0, "tested": 0}
@@ -817,7 +912,32 @@ def guard_only(win):
     app.quit()
 
 
+def idle_only(win):
+    """MW_IDLE_ONLY=1: just the idle truth checks, every look at 1440 (about
+    two minutes); the full run is the one that counts."""
+    for style, theme, *ux in LOOKS:
+        if not style:
+            continue
+        cfg.set("appearance.mode", "Modern")
+        cfg.set("appearance.modern_style", style)
+        cfg.set("appearance.theme", theme)
+        mw.set_modern("Modern", style)
+        win.apply_style()
+        win.set_beginner(False)
+        win.resize(1440, 900)
+        pump(300)
+        win.resize(1440, 900)
+        pump(300)
+        try:
+            idle_checks(win, f"{style}/{theme}/1440/{lang}")
+        except Exception as e:                       # noqa: BLE001
+            fail(f"{style}/{theme}: idle checks raised {e!r}")
+    app.quit()
+
+
 def check(win):
+    if os.environ.get("MW_IDLE_ONLY"):
+        return idle_only(win)
     if os.environ.get("MW_SIM_ONLY"):
         return sim_only(win)
     if os.environ.get("MW_GUARD_ONLY"):

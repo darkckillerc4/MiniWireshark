@@ -739,8 +739,9 @@ class EmptyState(QtWidgets.QWidget):
         win = self.win
         p = QtGui.QPainter(self)
         try:
+            tk = eng.tokens() if hasattr(eng, "tokens") else win.theme
             fn(p, QtCore.QRectF(0, 0, self.width(), self.height()),
-               win.style_name(), win.theme, self.kind,
+               win.style_name(), tk, self.kind,
                self.title.text(), self.body.text())
         except Exception:                            # noqa: BLE001
             mw.LOG.exception("Qt empty state")
@@ -1932,13 +1933,19 @@ class Window(QtWidgets.QMainWindow):
                 "Studio": base,
                 }.get(look, base)
 
-    def _sync_banner(self):
-        self.banner_text.setText(self.banner_words())
-        show = bool(self.beginner_mode and self.modern_on() and
+    def _banner_wanted(self):
+        return bool(self.beginner_mode and self.modern_on() and
                     self.ctl.data_mode == "demo" and
                     self.current_name() == "dash" and   # said once, here;
                     not self.config.get("ui.first_run_banner", False))
+
+    def _sync_banner(self):
+        self.banner_text.setText(self.banner_words())
+        show = self._banner_wanted()
+        was = self.banner.isVisibleTo(self)
         self.banner.setVisible(show)
+        if was != show and hasattr(self, "state_lead"):
+            self.sync_state()       # the footer pill is short while the banner says it all
 
     def _build_page_head(self):
         """The view's name and its folio, set in the style's own way (a
@@ -2035,7 +2042,7 @@ class Window(QtWidgets.QMainWindow):
         self.btn_settings = QtWidgets.QPushButton()
         self.btn_settings.setObjectName("headerButton")
         self.btn_settings.clicked.connect(self.open_settings)
-        self.btn_overflow = QtWidgets.QToolButton(text="…")
+        self.btn_overflow = QtWidgets.QToolButton(text=T("Menu"))
         self.btn_overflow.setObjectName("headerButton")
         self.btn_overflow.setToolTip(T("More: Help, What's this?, Settings"))
         self.btn_overflow.setAccessibleName(T("More"))
@@ -2742,7 +2749,7 @@ class Window(QtWidgets.QMainWindow):
         help_t = T(str(mw.tr("btn_help")))
         if not legacy:
             help_t = split_emoji(help_t)[1]
-        self.btn_explain.setText("?" if legacy else T("What's this?"))
+        self.btn_explain.setText(T("What's this?"))   # one help door with its words, in Legacy too
         self.btn_explain.setAccessibleName(T("Explain inline on / off"))
         self.search_lbl.setVisible(legacy)
         if getattr(self, "nav", None) is not None:
@@ -2989,7 +2996,8 @@ class Window(QtWidgets.QMainWindow):
                 "or update checks. Watching continues."),
                 T("Turn the kill switch off"))
         elif mode == "demo":
-            lead, rest, btn = (T("Demo data - not live traffic"), T(
+            lead, rest, btn = (T("Demo") if self._banner_wanted() else
+                               T("Demo data - not live traffic"), T(
                 "Everything shown is simulated sample data."),
                 T("Exit demo"))
         elif data:
@@ -3282,7 +3290,7 @@ class Window(QtWidgets.QMainWindow):
                     T("%d alerts need attention") % n_alert)
             target = "alerts"
         elif count:                       # the one number is the whole count
-            head = (T("1 thing needs a look") if count == 1 else
+            head = (T("1 thing to check") if count == 1 else
                     T("%d things to check") % count)
             target = "alerts" if n_alert else "health"
         elif level == "unknown" and not live and have_data and (
@@ -3388,14 +3396,27 @@ class Window(QtWidgets.QMainWindow):
                     tab.refresh()
                 except Exception:                    # noqa: BLE001
                     mw.LOG.exception("Qt view %s refresh", tab.name)
-            if self.ctl.data_mode in ("idle",) and \
-                    self.status_text.text() == "":
-                self.status_text.setText(T(
-                    "Getting ready — pick a network card and click Start "
-                    "watching."))
+            self._idle_line()
         self._badges()
         if self.style_name() == "Studio" or int(time.time()) % 20 == 0:
             self._sync_folio()          # Studio's timecode runs
+
+    def _idle_line(self):
+        """The status bar's words for a window that is not watching: 'Getting ready'
+        only before anything was ever read; after a Stop, that the last reading
+        is still on screen. They go the moment watching starts."""
+        ready = T("Getting ready — pick a network card and click Start "
+                  "watching.")
+        stopped = T("Stopped. Your last reading is still on screen. "
+                    "Press Start watching to continue.")
+        cur = self.status_text.text()
+        if self.ctl.data_mode in ("live", "demo"):
+            if cur in (ready, stopped):
+                self.status_text.setText("")
+            return
+        want = stopped if self.last_reading_age() is not None else ready
+        if cur in ("", ready, stopped) and cur != want:
+            self.status_text.setText(want)
 
     @gated
     def _badges(self):
@@ -4384,7 +4405,7 @@ def chrome_qss(k, look):
         QLabel#headerTitle {{ {mono} font-size:12px; letter-spacing:3px;
             color:{acc}; border:1.5px solid {acc}; padding:3px 10px; }}
         {HB} {{ background:transparent; border:1px solid {acc};
-            border-radius:0; {mono} font-size:11px; color:{acc}; }}
+            border-radius:0; {mono} font-size:12px; color:{acc}; }}
         {cap} {{ background:{mix(bg, acc, .08)}; border:0;
             border-bottom:1px dashed {acc}; }}
         {quiet_in}
@@ -4425,7 +4446,7 @@ def chrome_qss(k, look):
         QFrame#nav QPushButton#navItem {{ min-height:30px; max-height:30px;
             padding:0 12px; font-size:13px; }}
         QFrame#nav QLabel#navCaption {{ padding:16px 6px 5px 13px;
-            font-size:11px; font-weight:800; }}
+            font-size:12px; font-weight:800; }}
         QFrame#nav[navShort="true"] QPushButton#navItem {{ min-height:26px;
             max-height:26px; }}
         QFrame#nav[navShort="true"] QLabel#navCaption {{
@@ -5118,7 +5139,7 @@ def forms_qss(k, look):
         padding:12px 10px 8px 10px; }}
     QGroupBox::title {{ subcontrol-origin:margin; left:0; padding:2px 8px;
         background:{accent}; color:{afg}; font-family:{mono};
-        font-size:11px; }}
+        font-size:12px; }}
     QFrame#firstRun {{ background:{mix(bg, accent, .06)};
         border:1px dashed {accent}; border-radius:0; }}
     QLabel#bannerText {{ font-family:{mono}; font-size:12px;

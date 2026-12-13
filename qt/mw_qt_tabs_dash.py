@@ -127,7 +127,10 @@ class DashboardView(QtTab):
         if ev.type() == QtCore.QEvent.Resize:
             eng = load_style_engine()
             w = self.scroll.viewport().width(); vh = self.scroll.viewport().height()
-            self.canvas.setFixedHeight(max(200, (eng.page_height(w, vh) if eng else 400)) + 20)    # air under the last card, so the buttons never sit on it
+            need = max(200, (eng.page_height(w, vh) if eng else 400))
+            # the page fills the viewport exactly when it fits (no scroll, no fade over the last row); only content
+            # taller than the viewport gets air under its last card and the scroll fade
+            self.canvas.setFixedHeight(need if need <= vh else need + 20)
         return False
 
     def refresh(self):
@@ -135,7 +138,8 @@ class DashboardView(QtTab):
         if eng is None:
             return
         st = self.win.overall_status()
-        self.canvas.data = eng.data_from_model(self.model, self.win.device_label, status=st, folio=self.win.view_folio("dash"))
+        self.canvas.data = eng.data_from_model(self.model, self.win.device_label, status=st, folio=self.win.view_folio("dash"),
+                                              live=self.win.is_live(), age=self.win.last_reading_age(), stale=self.win.stale_text())
         self._buttons()
         top = ", ".join("%s %s" % (d["name"], eng.fmt_size(d["up"] + d["down"])) for d in self.canvas.data.get("devices", [])[:3])
         self.canvas.setAccessibleDescription(st.headline + ". " + st.detail + (" " + top if top else ""))
