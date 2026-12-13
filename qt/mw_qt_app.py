@@ -739,7 +739,7 @@ class EmptyState(QtWidgets.QWidget):
         win = self.win
         p = QtGui.QPainter(self)
         try:
-            fn(p, QtCore.QRect(0, 0, self.width(), self.height()),
+            fn(p, QtCore.QRectF(0, 0, self.width(), self.height()),
                win.style_name(), win.theme, self.kind,
                self.title.text(), self.body.text())
         except Exception:                            # noqa: BLE001
@@ -3352,14 +3352,16 @@ class Window(QtWidgets.QMainWindow):
         n = st.count                       # THE count: same as the headline
         b = {"alerts": str(n)} if n else {}
         said = getattr(self, "_said_head", "")
+        line = st.headline + (": " + st.parts if st.parts and st.n_alert
+                              and st.n_health else "")   # "3 things: 2 + 1"
         if n > getattr(self, "_alerts_seen", 0):
-            self.say(st.headline)
-            self._said_head = st.headline
-        elif said and st.headline != said and \
+            self.say(line)
+            self._said_head = line
+        elif said and line != said and \
                 self.status_text.text() == said:
             # the status bar never keeps a verdict that is no longer true
-            self.status_text.setText(st.headline if n else "")
-            self._said_head = st.headline if n else ""
+            self.status_text.setText(line if n else "")
+            self._said_head = line if n else ""
         self._alerts_seen = n
         if b != self.nav.badges:
             self.nav.badges = b

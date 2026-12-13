@@ -253,3 +253,26 @@ never say "alerts" or "things to check".
 badge text = count = headline number = the number the Dashboard paints
 (`canvas.data["status"]`) = the window title; page heads that quote a count
 quote this one.
+
+## Parts, folios, live or last reading (round 4)
+
+* `Status.parts` explains the one count: "2 alerts + 1 health check"
+  (`n_alert` alerts + `n_health` health checks; empty when `count` is 0).
+  A page that shows only a part of the total says which part it is and may
+  quote `st.parts` ("2 alerts + 1 health check = 3 things to check"). The
+  Alerts badge is the full `count`; if a view shows only the alert part it
+  labels it as such and the Alerts head explains the rest with `parts`.
+* The folio / page index is never a number that could read as a count:
+  `view_folio(name)` is a roman numeral (Atlas "Plate IV", Blueprint
+  "Sheet IV/XV", Scope "CH IV", Fiber "port IV", Signal/Swiss/Studio "IV")
+  and the status bar carries no running "TC --:--:--". Painters must not
+  default the folio to "01"; use `D.folio` as given or draw none.
+* `win.is_live()` is True while watching or in demo; after Stop it is
+  False and `win.last_reading_age()` is the age in seconds (None when
+  live or nothing was ever read). `win.stale_text()` is "Last reading, N
+  min ago" ("" while live). `Status.live` mirrors it. Views and painters
+  grey the figures from the last session and show `stale_text()` beside
+  them (or clear them); they never show them as live. The headline is
+  "Not watching" (never "Nothing checked yet") while devices are listed.
+* `win._apply_margins()` recomputes the body margins for the current
+  width and look (called on resize and after a look change).
