@@ -219,7 +219,13 @@ class MapView(QtTab):
         st = self.win.overall_status()
         title = qa.split_emoji(self.win.tab_label("map"))[1]
         what = T("1 device around your router") if len(nodes) == 1 else T("%d devices around your router") % len(nodes)
-        self.win.set_head("map", title, what + ". " + T("%d online. Lines are logical: they show who uses the router, not the cables.") % on,
+        live = self.win.is_live() if hasattr(self.win, "is_live") else True
+        maps().LIVE[0] = live
+        if live:
+            msg = what + ". " + T("%d online. Lines are logical: they show who uses the router, not the cables.") % on
+        else:                                        # nothing is watched: no "online"
+            msg = what + ". " + (self.win.stale_text() or T("Not watching")) + ". " + T("Lines are logical: they show who uses the router, not the cables.")
+        self.win.set_head("map", title, msg,
                           "warn" if alerted & {n["key"] for n in nodes} else st.level)
         beg = bool(self.win.beginner_mode)
         self.bar.set_beginner(beg)
@@ -229,7 +235,7 @@ class MapView(QtTab):
         c.update()
 
     def refresh(self):
-        sig = (tuple((k, d.state, d.confidence) for k, d in list(self.model.registry.by_key.items())), bool(self.win.beginner_mode), self.canvas.size().toTuple())
+        sig = (tuple((k, d.state, d.confidence) for k, d in list(self.model.registry.by_key.items())), bool(self.win.beginner_mode), self.win.is_live(), self.canvas.size().toTuple())
         if sig != self._sig:
             self._sig = sig
             self.relayout()
@@ -312,13 +318,22 @@ class HealthView(QtTab):
         self.run.setToolTip(self._why or T("Check the router, DNS and the Internet now (a few tiny test connections)."))
         self.note.setText(self._why or (T(note) if note else ""))
         rows = [(k, self.SEV.get(st, "unknown"), txt_) for k, (st, txt_) in res.items() if k in labels and k != "overall"]
+        live = self.win.is_live() if hasattr(self.win, "is_live") else True
+        stale_ok = 0; self._stale = set()
+        if not live:                                 # nothing is being checked: an old "fine" is not a verdict
+            for i_, r_ in enumerate(rows):
+                if r_[1] in ("ok", "info"):
+                    stale_ok += 1; self._stale.add(r_[0]); rows[i_] = (r_[0], "unknown", r_[2])
         order = list(labels)
         rows.sort(key=lambda r: (self.ORDER.get(r[1], 9), order.index(r[0])))
         n = len(rows); cnt = {k: sum(1 for r in rows if r[1] == k) for k in ("danger", "warning", "info", "ok", "unknown")}
         bad = cnt["danger"] + cnt["warning"]
         st = self.win.overall_status()
         title = qa.split_emoji(self.win.tab_label("health"))[1]
-        if not rows or (cnt["unknown"] == n):
+        if stale_ok and not bad:
+            detail = T("Checks only run while watching") + ". " + (T("%d of %d were fine when you stopped") % (stale_ok, n))
+            level = "notice"
+        elif not rows or (cnt["unknown"] == n):
             detail = T("Nothing checked yet") + ". " + (T("%d of %d checks haven't run. Start watching, then Run checks now.") % (cnt["unknown"], n) if n else "")
             level = "unknown"
         else:
@@ -343,7 +358,7 @@ class HealthView(QtTab):
         if stale:
             detail = detail.strip().rstrip(".") + ". " + stale
         self.win.set_head("health", title, detail.strip(), level)
-        sig = (tuple(rows), self._open, bool(self.win.beginner_mode), self._why)
+        sig = (tuple(rows), live, self._open, bool(self.win.beginner_mode), self._why)
         if sig == self._sig:
             return
         self._sig = sig
@@ -353,8 +368,12 @@ class HealthView(QtTab):
             nonlocal i
             i += 1
             todo = T(HEALTH_DO.get(k, "")) if sev in ("danger", "warning") and HEALTH_DO.get(k) else ""
-            return dict(kind="row", key=k, sev=sev, title=T(labels[k]), detail=tr_check(txt_), todo=todo, n=i, i=i,
-                        tip="%s: %s\n%s" % (T(labels[k]), board().sys_word(sev), tr_check(txt_)))
+            if k in self._stale:
+                txt_ = T("Last reading") + ": " + tr_check(txt_)
+            else:
+                txt_ = tr_check(txt_)
+            return dict(kind="row", key=k, sev=sev, title=T(labels[k]), detail=txt_, todo=todo, n=i, i=i,
+                        tip="%s: %s\n%s" % (T(labels[k]), board().sys_word(sev), txt_))
         att = [r for r in rows if r[1] in ("danger", "warning")]; unk = [r for r in rows if r[1] == "unknown"]
         ok = [r for r in rows if r[1] == "ok"]; info = [r for r in rows if r[1] == "info"]
         for key, ttl, grp in (("att", T("Needs attention (%d)"), att), ("unk", T("Not checked (%d)"), unk), ("ok", T("Fine (%d)"), ok + info)):

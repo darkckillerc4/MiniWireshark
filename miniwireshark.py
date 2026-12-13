@@ -36227,6 +36227,27 @@ FIX ¦ À CORRIGER ¦ ARREGLAR
 Getting ready: a quick speed check (first start only) ¦ Préparation : un petit test de vitesse (premier démarrage seulement) ¦ Preparándose: una prueba rápida de velocidad (solo el primer inicio)
 Getting ready: setting up helpers (first time only) ¦ Préparation : installation des outils auxiliaires (première fois seulement) ¦ Preparándose: instalando las herramientas auxiliares (solo la primera vez)
 Getting ready: remembering how your screen draws text ¦ Préparation : mémorisation de l'affichage du texte sur votre écran ¦ Preparándose: recordando cómo dibuja el texto su pantalla
+Mark as seen ¦ Marquer comme vu ¦ Marcar como visto
+Seen ¦ Vu ¦ Visto
+If you know it, press Mark as seen. ¦ Si vous le connaissez, appuyez sur Marquer comme vu. ¦ Si lo conoce, pulse Marcar como visto.
+If it is expected, press Mark as seen. ¦ Si c'est normal, appuyez sur Marquer comme vu. ¦ Si es lo esperado, pulse Marcar como visto.
+If you do not recognise it, press Mark as seen only after checking the device. ¦ Si vous ne le reconnaissez pas, n'appuyez sur Marquer comme vu qu'après avoir vérifié l'appareil. ¦ Si no lo reconoce, pulse Marcar como visto solo después de revisar el dispositivo.
+Last reading ¦ Dernière lecture ¦ Última lectura
+Checks only run while watching ¦ Les vérifications ne tournent qu'en observation ¦ Las comprobaciones solo se ejecutan mientras se observa
+%d of %d were fine when you stopped ¦ %d sur %d étaient en ordre quand vous avez arrêté ¦ %d de %d estaban bien cuando se detuvo
+Lines are logical: they show who uses the router, not the cables. ¦ Les lignes sont logiques : elles montrent qui utilise le routeur, pas les câbles. ¦ Las líneas son lógicas: muestran quién usa el router, no los cables.
+I know this ¦ Je sais ce que c'est ¦ Lo conozco
+Devices seen ¦ Appareils vus ¦ Dispositivos vistos
+Download, last reading ¦ Réception, dernière lecture ¦ Descarga, última lectura
+Upload, last reading ¦ Envoi, dernière lecture ¦ Subida, última lectura
+Received, last reading ¦ Reçu, dernière lecture ¦ Recibido, última lectura
+Sent, last reading ¦ Envoyé, dernière lecture ¦ Enviado, última lectura
+last seen ¦ vu en dernier ¦ visto por última vez
+seen ¦ vus ¦ vistos
+LAST RECEIVED ¦ DERNIER REÇU ¦ ÚLTIMO RECIBIDO
+LAST SENT ¦ DERNIER ENVOYÉ ¦ ÚLTIMO ENVIADO
+Menu ¦ Menu ¦ Menú
+Stopped. Your last reading is still on screen. Press Start watching to continue. ¦ Arrêté. Votre dernière lecture reste affichée. Appuyez sur Commencer à observer pour continuer. ¦ Detenido. Su última lectura sigue en pantalla. Pulse Empezar a observar para continuar.
 """
 
 I18N = {"fr": {}, "es": {}}
@@ -96150,7 +96171,7 @@ def t_warm_up_on_the_loading_screen(ctx):
         ld = FakeLoader()
         done = warm_up_before_window(ld, cfg)
         assert ran == [1.5] and done.get("calibration_pps") == 12345
-        assert any("how fast" in (t or "") for t in ld.steps), ld.steps
+        assert any("speed check" in (t or "") for t in ld.steps), ld.steps
         assert ld.pumps >= 1 and ld.health in (None, "degraded")
         cal = cfg.get("performance.calibration")
         assert cal["pps"] == 12345 and cal["cores"] == (os.cpu_count() or 1)

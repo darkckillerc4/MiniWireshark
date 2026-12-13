@@ -290,35 +290,40 @@ def ch_swiss(c, p, r, d, T):
 
 
 def ch_root(c, p, r, d, T):
+    """A full-width sparkline of block glyphs, one per 5 s bucket: 0 and the peak at the left, "now" at the right."""
     t = c.t
-    f = c.mono(13)
+    f0 = c.mono(13)
+    n = max(1, len(d.bins))
+    x0 = r.x() + 48; span = max(40.0, r.width() - 48 - 64)
+    px = max(13, min(26, int(span / n / .6)))
+    f = c.mono(px)
     fm = QtGui.QFontMetricsF(f)
-    cw = fm.horizontalAdvance("#")
-    n = len(d.bins)
-    cols = max(1, min(n, int((r.width() - 60) // (cw + 1))))
-    step = n / cols
-    rows = 5
+    cw = span / n
     ymax = max(d.peak, 1)
-    base = r.y() + 14 + rows * 15
-    sk().tx(c, p, r.x() + 8, r.y() + 10, "$ last -n %d" % d.total, f,
-            t["muted"])
-    for j in range(cols):
-        b = d.sums[int(j * step)]
-        h = int(round(rows * b / ymax))
-        for k in range(h):
-            col = t["text"]
-            if int(j * step) < len(d.bins) and d.bins[int(j * step)][2]:
-                col = t["danger"]
-            elif d.bins[int(j * step)][1]:
-                col = t["warn_dot"]
-            sk().tx(c, p, r.x() + 40 + j * (cw + 1), base - k * 15 - 8, "#", f,
-                    col)
-    for v in (0, ymax):
-        sk().tx(c, p, r.x() + 30, base - (rows * v / ymax) * 15 - (8 if v == 0
-                else -2), str(v), f, t["muted"], al="r")
-    sk().tx(c, p, r.x() + 40, base + 8, clock(d.t0), f, t["muted"])
-    sk().tx(c, p, r.x() + 40 + cols * (cw + 1), base + 8, T("now"), f,
-            t["muted"], al="r")
+    glyphs = " \u2581\u2582\u2583\u2584\u2585\u2586\u2587\u2588"
+    lh = fm.height() * .92
+    top = r.y() + 34
+    sk().tx(c, p, r.x() + 8, r.y() + 6, "$ last -n %d  # " % d.total + cap_text(d, T), f0, t["muted"])
+    for rowi in (0, 1):                      # two rows: the upper one carries levels 9..16
+        for j in range(n):
+            sm = d.sums[j]
+            lvl = int(round(16 * sm / ymax)) if sm else 0
+            if sm and not lvl:
+                lvl = 1
+            sub = lvl - 8 * (1 - rowi)
+            if rowi == 1 and lvl == 0:
+                g = "\u2581"; col = t["muted"]
+            elif sub <= 0:
+                continue
+            else:
+                g = glyphs[min(8, sub)]
+                col = t["danger"] if d.bins[j][2] else t["warn_dot"] if d.bins[j][1] else t["text"]
+            sk().tx(c, p, x0 + j * cw, top + rowi * lh - (0 if rowi else 0), g, f, col)
+    by = top + 2 * lh + 4
+    sk().tx(c, p, r.x() + 40, top + lh * 2 - fm.height() * .8, "0", f0, t["muted"], al="r")
+    sk().tx(c, p, r.x() + 40, top, str(ymax), f0, t["muted"], al="r")
+    sk().tx(c, p, x0, by, clock(d.t0), f0, t["muted"])
+    sk().tx(c, p, x0 + span, by, T("now"), f0, t["muted"], al="r")
 
 
 def ch_phosphor(c, p, r, d, T):

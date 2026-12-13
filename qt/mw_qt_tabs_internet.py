@@ -21,6 +21,10 @@ def var(get):
 
 
 class NetView(base.RowsView):
+    def count_label(self, rows):
+        """'3 websites' in the user's language: the headline's own whole phrase (a bare plural noun has no translation)."""
+        return self.headline(rows)[0]
+
     def dev_combo(self, fl, label="Device:"):
         self.dev = self.combo(fl, label, ["All devices"], "Show one device")
         self._choices = ["All devices"]
@@ -218,7 +222,7 @@ class ConnectionsView(NetView):
         n = len(rows); bad = sum(not d["active"] for d in rows); live = sum(d["open"] for d in rows)
         title = T("1 connection") if n == 1 else T("%d connections") % n
         size = qa.mw._human_bytes
-        detail = T("%d open right now") % live + " · " + T("%s received, %s sent") % (
+        detail = (T("%d open right now") % live if self.win.is_live() else self.win.stale_text()) + " · " + T("%s received, %s sent") % (
             size(sum(d["down"] for d in rows)), size(sum(d["up"] for d in rows)))
         if bad:
             detail += ", " + (T("1 was reset") if bad == 1 else T("%d were reset") % bad)

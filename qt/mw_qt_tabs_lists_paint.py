@@ -79,8 +79,15 @@ def news(d):
     return "" if d["active"] else d["status"].lstrip("●◌○◉• ")
 
 
+def on(d):
+    """Active AND read now: after Stop nothing is 'active', it was last seen so."""
+    return bool(d["active"]) and not d.get("idle")
+
+
 def state_word(d, kind):
     e = E()
+    if d.get("idle") and d["active"] and kind in ("device", "flow") and (kind == "device" or d.get("open")):
+        return e.T_("Last seen")
     if kind == "flow":
         return d["status"] if not d["active"] else (e.T_("Open") if d.get("open") else e.T_("Finished"))
     if kind == "device":
@@ -234,7 +241,7 @@ def _avatar(p, cx, cy_, rad, d, t, dot=True):
     f = e.font(st, int(rad * .95), True)
     e.text(p, cx, cy_ - rad * .62, ini(d), f, t["accent"], "c", raw=True)
     if dot:
-        e.dot(p, cx + rad * .72, cy_ + rad * .72, 5, t["good"] if d["active"] else t["warn"], ring=t["surf"])
+        e.dot(p, cx + rad * .72, cy_ + rad * .72, 5, (t["good"] if on(d) else t["muted"]) if d["active"] else t["warn"], ring=t["surf"])
 
 
 def sleek_device(p, r, d, i, vmax, sel, t, dark, st):
@@ -261,8 +268,10 @@ def scale_head(lane):
         e = E(); t = ctx["t"]; st = ctx["st"]; f = e.font(st, 12)
         bx, bw, rx = lane(w)
         e.text(p, bx, h - 20, "0", f, t["muted"], raw=True)
-        e.text(p, bx + bw, h - 20, e.fmt_size(max(ctx["vmax"], 1)), f, t["muted"], "r", raw=True)
-        e.text(p, bx + bw / 2, h - 20, e.T_("Data used (full bar = busiest)"), f, t["muted"], "c", raw=True)
+        mx = e.fmt_size(max(ctx["vmax"], 1))
+        e.text(p, bx + bw, h - 20, mx, f, t["muted"], "r", raw=True)
+        room = bw - 2 * (tw(mx, f) + 14)                  # between the 0 and the largest figure, in any language
+        e.text(p, bx + bw / 2, h - 20, e.fit(e.T_("Data used (full bar = busiest)"), f, max(40, room)), f, t["muted"], "c", raw=True)
         e.text(p, rx, h - 20, e.T_("Total"), f, t["muted"], "r", raw=True)
     return paint
 
@@ -289,7 +298,7 @@ def sleek_flow(p, r, d, i, vmax, sel, t, dark, st):
     if sel:
         e.box(p, QRectF(x, y + 2, w, h - 4), e.C(t["accent"], .10), t["accent"], 1.5, radius=10)
     e.hline(p, x + 16, x + w - 16, y + h - .5, t["border"], 1)
-    col = t["danger"] if not d["active"] else (t["good"] if d.get("open") else t["muted"])
+    col = t["danger"] if not d["active"] else (t["good"] if d.get("open") and not d.get("idle") else t["muted"])
     if not (d["active"] and d.get("open")):               # a dot only when something is not simply open: the state is in the words
         e.dot(p, x + 22, y + h / 2, 5, col)
     fn, f = e.font(st, 14, True), e.font(st, 13)
@@ -342,7 +351,7 @@ def signal_row(kind):
             if cid in ("state", "status"):
                 bad = (not d["active"]) or (kind == "flow" and d["status"] and not d["active"])
                 code = s
-                col = t["warn"] if bad else (t["good"] if kind != "flow" or d.get("open") else t["muted"])
+                col = t["warn"] if bad else (t["good"] if (kind != "flow" or d.get("open")) and not d.get("idle") else t["muted"])
                 bw = tw(code, fm) + 14
                 e.box(p, QRectF(xx, r.y() + r.height() / 2 - 11, bw, 22), None, col, 1.5)
                 put(p, xx + 7, cy(r, 13), code, fm, col, w=cw)
@@ -395,7 +404,7 @@ def atlas_device(p, r, d, i, vmax, sel, t, dark, st):
     e.vline(p, lx, r.y() if i else r.y() + r.height() / 2, r.bottom(), t["text"], 2)
     cyy = r.y() + r.height() / 2
     e.box(p, QRectF(lx - 6, cyy - 6, 12, 12), t["bg"], t["text"], 2, radius=6)
-    if d["active"]:
+    if on(d):
         e.dot(p, lx, cyy, 2.5, t["text"])
     nm = put(p, x + 16, cyy - 10, d["name"], fn, t["text"], w=w * .30)
     s = sub_of(d, "device")
@@ -412,6 +421,12 @@ def atlas_device(p, r, d, i, vmax, sel, t, dark, st):
     e.hline(p, mx0, px, cyy, t["accent"], 2)                    # a leader from the scale's zero to the diamond
     p.setPen(Qt.NoPen); p.setBrush(e.C(t["accent"])); p.save(); p.translate(px, cyy); p.rotate(45)
     p.drawRect(QRectF(-4.5, -4.5, 9, 9)); p.restore(); p.setBrush(Qt.NoBrush)
+    fig = e.fmt_size(total(d))                                  # the figure beside its mark: the ruler gives the scale, this gives the value
+    fw = tw(fig, e.num_font(st, 12))
+    if px + 14 + fw < r.right() - 4:
+        put(p, px + 14, cyy - 8, fig, e.num_font(st, 12), t["muted"], "l")
+    else:
+        put(p, px - 12, cyy - 24, fig, e.num_font(st, 12), t["muted"], "r")
     e.hline(p, r.x() + 28, r.right() - 10, r.bottom() - .5, t["text"], 1, .12)
 
 
@@ -504,7 +519,7 @@ def scope_device(p, r, d, i, vmax, sel, t, dark, st):
     put(p, gx, gy - 11, e.fmt_size(total(d)), e.num_font(st, 17, True, role="mono"), t["text"], "c")
     put(p, x + w / 2, y + h - 40, d["name"], e.font(st, 13, True, role="mono"), t["text"], "c", w - 16)
     put(p, x + w / 2, y + h - 22, d["ip"], f, t["muted"], "c", w - 16)
-    col = t["good"] if d["active"] else t["warn"]
+    col = (t["good"] if on(d) else t["muted"]) if d["active"] else t["warn"]
     e.box(p, QRectF(x + 8, y + 8, 7, 7), col)
 
 
@@ -512,14 +527,18 @@ def scope_foot(p, w, h, ctx):
     e = E(); t = ctx["t"]; st = ctx["st"]; f = e.font(st, 12, role="mono")
     e.box(p, QRectF(0, 4, w, h - 8), t["surf"], t["border"], 1)
     rows = ctx["rows"]; kind = ctx["kind"]
-    on = sum(1 for d in rows if d["active"]); n = len(rows)
+    on = sum(1 for d in rows if d["active"] and not d.get("idle")); n = len(rows)
     lab = dict(device=("Devices", "Online", "Peak"), website=("Websites", "Secure", "Peak"),
                flow=("Connections", "Open", "Peak"), remote=("Hosts", "", "Peak"))[kind]
     pk = e.fmt_size(max([total(d) for d in rows] + [0])) if kind != "website" else "%d" % max([total(d) for d in rows] + [0])
     parts = ["%s %d" % (e.T_(lab[0]), n)]
-    if lab[1]:
+    idle = bool(rows) and rows[0].get("idle") and kind in ("device", "flow")
+    if idle:                                            # nothing is online "now": say how old the reading is
+        parts.append(ctx.get("stale") or e.T_("Last seen"))
+    elif lab[1]:
         parts.append("%s %d" % (e.T_(lab[1]), sum(1 for d in rows if (d.get("open") if kind == "flow" else d["active"])) if kind == "flow" else on))
-    parts.append("%s %s" % (e.T_(lab[2]), pk))
+    if not idle:
+        parts.append("%s %s" % (e.T_(lab[2]), pk))
     e.text(p, 16, h / 2 - 8, "   |   ".join(parts), f, t["text"], raw=True)
 
 
@@ -626,8 +645,8 @@ def fiber_device(p, r, d, i, vmax, sel, t, dark, st):
         e.box(p, r.adjusted(6, 2, -6, -2), e.C(t["accent"], .08), t["accent"], 1, radius=8)
     x = r.x() + 20
     e.box(p, QRectF(x, cyy - 14, 34, 28), t["raised"], t["border"], 1.5, radius=6)
-    kind_glyph(p, x + 17, cyy, kind_of(d), 20, t["accent"] if d["active"] else t["muted"])
-    e.dot(p, x + 40, cyy - 12, 3.5, t["s3"] if d["active"] else t["border"])
+    kind_glyph(p, x + 17, cyy, kind_of(d), 20, t["accent"] if on(d) else t["muted"])
+    e.dot(p, x + 40, cyy - 12, 3.5, t["s3"] if on(d) else t["border"])
     fn, f = e.font(st, 14, True), e.font(st, 12)
     put(p, x + 52, cyy - 18, d["name"], fn, t["text"], w=w * .24)
     put(p, x + 52, cyy + 2, " · ".join(s for s in (d["ip"], news(d) or sub_of(d, "device")) if s), f, t["muted"], w=w * .24)
