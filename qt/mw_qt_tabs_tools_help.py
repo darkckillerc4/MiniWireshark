@@ -140,15 +140,98 @@ class QuickCard(QtWidgets.QAbstractButton):
         self.setAccessibleName(title)
         self.setToolTip(body)
         self.setFocusPolicy(Qt.StrongFocus)
+        self.form, self.idx = "card", 1
+
+    def set_form(self, form):
+        """card (a box), row (a board line), strip (a tall channel), line
+        (a ruled sentence, no box)."""
+        self.form = form
+        big = 16777215
+        pol = QtWidgets.QSizePolicy
+        if form == "strip":
+            self.setMinimumHeight(120)
+            self.setMaximumHeight(big)
+            self.setFixedWidth(210)
+            self.setSizePolicy(pol.Fixed, pol.Expanding)
+        else:
+            self.setMinimumWidth(0)
+            self.setMaximumWidth(big)
+            h = {"row": 58, "line": 38}.get(form, 100)
+            self.setFixedHeight(h)
+            self.setSizePolicy(pol.Expanding, pol.Fixed)
+        self.update()
 
     def sizeHint(self):
         return QtCore.QSize(260, 96)
+
+    def _paint_other(self, p, c):
+        """The non-card forms; each in its look's idiom."""
+        e, t = c.eng, c.t
+        st = "" if c.legacy else c.st
+        W, H = self.width(), self.height()
+        hov = self.underMouse() or self.hasFocus()
+        tx, ink, mu = sk().tx, t["text"], t["muted"]
+        if self.form == "row":                       # Signal: a board line
+            if hov:
+                e.box(p, QRectF(0, 0, W, H), t["text"])
+                ink = mu = t["bg"]
+            e.hline(p, 0, W, 1, t["text"], 2)
+            tx(c, p, 8, 22, self.title, c.f(15, True), ink, W - 16)
+            tx(c, p, 8, 42, self.body, c.f(12), mu, W - 16)
+        elif self.form == "strip":                   # Scope / Studio: a channel
+            r = QRectF(1, 1, W - 2, H - 2)
+            e.paint_card(p, r, st, t, selected=hov, dark=c.dark)
+            if st == "Studio":
+                x = W - 22                            # a fader slot with a cap
+                e.box(p, QRectF(x, 18, 4, H - 36), t["bg"], t["muted"], 1, radius=2)
+                y = 18 + (H - 36) * (.55 - .12 * (self.idx - 1))
+                e.box(p, QRectF(x - 7, y - 7, 18, 14), t["accent"], t["text"], 1, radius=3)
+                tw = W - 56
+            else:
+                tx(c, p, 14, 22, f"CH{self.idx}", c.mono(11, True), t["accent"])
+                e.hline(p, 14, W - 14, 32, t["muted"], 1, .5)
+                tw = W - 28
+            tf = c.mono(14, True) if st == "Scope" else c.f(15, True)
+            bf = c.mono(12) if st == "Scope" else c.f(13)
+            y = 52 if st == "Scope" else 30
+            for ln in e.wrap(self.title, tf, tw, 3):
+                tx(c, p, 14, y, ln, tf, ink)
+                y += 20
+            y += 6
+            for ln in e.wrap(self.body, bf, tw, 5):
+                tx(c, p, 14, y, ln, bf, mu)
+                y += 17
+        else:                                        # line: Swiss / Root / Phosphor
+            cy = H // 2
+            if st == "Swiss":
+                e.box(p, QRectF(0, cy - 5, 10, 10), t["accent"])
+                tx(c, p, 22, cy, self.title, c.f(15, True), ink, W * .42)
+                tx(c, p, 22 + W * .42, cy, self.body, c.f(13), mu, W * .58 - 30)
+                e.hline(p, 0, W, H - 1, t["text"], 1 if not hov else 3)
+            elif st == "Root":
+                tx(c, p, 4, cy, "$ faq", c.mono(13), mu)
+                tx(c, p, 62, cy, self.title, c.mono(13, True), ink, W * .36)
+                tx(c, p, 62 + W * .36, cy, "# " + self.body, c.mono(12), mu, W * .64 - 70)
+                if hov:
+                    e.hline(p, 62, W - 4, H - 4, t["accent"], 1)
+            else:
+                tx(c, p, 4, cy, ">", c.mono(14, True), t["accent"])
+                tx(c, p, 24, cy - 8, self.title.upper(), c.mono(13, True), t["accent"] if hov else ink, W - 30)
+                tx(c, p, 24, cy + 9, self.body, c.mono(11), mu, W - 30)
+        if self.hasFocus():
+            p.setPen(QtGui.QPen(QtGui.QColor(self.win.tok("focus")), 2))
+            p.setBrush(Qt.NoBrush)
+            p.drawRect(1, 1, W - 2, H - 2)
 
     def paintEvent(self, _ev):
         c = sk().ctx(self.win)
         e, t = c.eng, c.t
         p = QtGui.QPainter(self)
         p.setRenderHint(QtGui.QPainter.Antialiasing)
+        if self.form != "card":
+            self._paint_other(p, c)
+            p.end()
+            return
         r = QRectF(1, 8, self.width() - 2, self.height() - 10)
         hov = self.underMouse() or self.hasFocus()
         e.paint_card(p, r, c.st, t, selected=hov, dark=c.dark)
@@ -190,8 +273,8 @@ def heading_html(c, title, n):
     ti = esc(title)
     if st == "Swiss":
         return (f"<div style='font-family:{fam('display')};font-size:44px;"
-                f"font-weight:800;color:{t['text']}'><span style='color:"
-                f"{t['accent']}'>&#9632;</span>&nbsp;{ti}</div><hr>")
+                f"font-weight:800;color:{t['text']}'><span style='background-color:"
+                f"{t['accent']}'>&nbsp;&nbsp;&nbsp;</span>&nbsp;{ti}</div><hr>")
     if st == "Atlas":
         return (f"<div style='font-family:{fam('serif')};font-size:30px;"
                 f"font-weight:700;color:{t['text']}'>{ti}</div>"
@@ -228,3 +311,102 @@ def heading_html(c, title, n):
                 f"&#9473;&#9473;&#9473;&#9473;</div><br>")
     return (f"<div style='font-size:26px;font-weight:700;color:{t['text']}'>"
             f"{ti}</div><br>")
+
+
+# ---------------------------------------------------------------------------
+#  Composition: each look arranges the same parts its own way (round I)
+# ---------------------------------------------------------------------------
+FILL = {"D", "A", "T", "Q"}          # parts that take the column's whole height
+
+
+def compose(host, parts, spec):
+    """Rebuild `host`'s layout from `spec`: ("h"|"v", [child, ...], [stretch,
+    ...]) where a child is a part's name or another spec. Parts are re-parented,
+    never recreated, so focus, text and state survive a look change."""
+    old = host.layout()
+    if old is not None:
+        # take every part out first, then drop the old boxes
+        for w in parts.values():
+            w.setParent(None)
+        QtWidgets.QWidget().setLayout(old)
+
+    def build(sp):
+        kind, kids, stretch, *rest = sp
+        lay = QtWidgets.QHBoxLayout() if kind == "h" else QtWidgets.QVBoxLayout()
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(rest[0] if rest else 12)
+        for i, k in enumerate(kids):
+            s = stretch[i] if i < len(stretch) else 0
+            if k is None:
+                lay.addStretch(1)
+            elif isinstance(k, str):
+                if kind == "h" and k not in FILL:
+                    lay.addWidget(parts[k], s, Qt.AlignTop)
+                else:
+                    lay.addWidget(parts[k], s)
+                parts[k].show()
+            else:
+                lay.addLayout(build(k), s)
+        return lay
+    top = build(spec)
+    host.setLayout(top)
+
+
+# which parts sit where, per look. Q = quick answers, T = search + topic
+# list, A = the article and its buttons
+HELP_FORMS = {
+    # calm cards: the three questions as cards over an index rail and one article
+    "Sleek": ("v", [("h", ["Q"], [1]), ("h", ["T", "A"], [0, 1])], [0, 1], 12),
+    # departure board: the article is the board, the questions are its rows
+    "Signal / Voltage": ("h", ["A", ("v", ["Q", "T"], [0, 1], 10)], [3, 0], 16),
+    # field guide: index at the margin, article, the questions as "see also" below
+    "Atlas": ("h", ["T", ("v", ["A", "Q"], [1, 0], 14)], [0, 1], 14),
+    # instrument: index | screen | channel strips of questions
+    "Scope": ("h", ["T", "A", "Q"], [0, 1, 0], 12),
+    # nodes across the top, the article on the left, the topic tree on the right
+    "Fiber": ("v", [("h", ["Q"], [1]), ("h", ["A", "T"], [1, 0])], [0, 1], 12),
+    # drawing sheet: article and schedule side by side, the legend strip below both
+    "Blueprint": ("v", [("h", ["A", "T"], [1, 0]), "Q"], [1, 0], 12),
+    # mixing desk: question channel strips at the left, the article, a topic bus at the right
+    "Studio": ("h", ["Q", "A", "T"], [0, 1, 0], 14),
+    # grid: a wide numbered index in the left third; ruled questions over the article
+    "Swiss": ("h", ["T", ("v", ["Q", "A"], [0, 1], 6)], [0, 1], 28),
+    # man page: questions as shell lines, a full-width ls band, then the page
+    "Root": ("v", ["Q", "T", "A"], [0, 0, 1], 6),
+    # menu screen: questions over the menu on the left, the text on the right
+    "Phosphor": ("h", [("v", ["Q", "T"], [0, 1], 8), "A"], [0, 1], 14),
+}
+HELP_Q = {"Sleek": "card", "Signal / Voltage": "row", "Atlas": "card",
+          "Scope": "strip", "Fiber": "card", "Blueprint": "card",
+          "Studio": "strip", "Swiss": "line", "Root": "line",
+          "Phosphor": "line"}
+HELP_T = {"Signal / Voltage": 300, "Atlas": 250, "Scope": 250, "Fiber": 260,
+          "Blueprint": 280, "Studio": 250, "Swiss": 340, "Root": 0,
+          "Phosphor": 320, "Sleek": 268}
+
+SRC_FORMS = {
+    # calm: list, check and helpers at the left; a detail pane at the right
+    "Sleek": ("h", [("v", ["L", "R", "H", None], [0, 0, 0, 1], 14), "D"], [3, 2], 16),
+    # departure board: the register first, helpers in a row, the check below
+    "Signal / Voltage": ("v", ["L", "H", "R", None], [0, 0, 0, 1], 12),
+    # plate: the reconciliation heads the page, register and helpers beside each other
+    "Atlas": ("v", ["R", ("h", ["L", "H"], [2, 1], 16), None], [0, 0, 1], 14),
+    # instrument: register and check stacked, helpers as a module column
+    "Scope": ("h", [("v", ["L", "R", None], [0, 0, 1], 12), "H"], [2, 0], 12),
+    # nodes: register, then helpers beside the check
+    "Fiber": ("v", ["L", ("h", ["H", "R"], [0, 1], 12), None], [0, 0, 1], 12),
+    # drawing: helpers (what you can add) first, register, then the notes
+    "Blueprint": ("v", ["H", "L", "R", None], [0, 0, 0, 1], 12),
+    # desk: helper channels in a left bus, register over check on the right
+    "Studio": ("h", ["H", ("v", ["L", "R", None], [0, 0, 1], 12)], [0, 1], 14),
+    # grid: the check as a left third, register over helpers at the right
+    "Swiss": ("h", ["R", ("v", ["L", "H", None], [0, 0, 1], 14)], [1, 2], 28),
+    # terminal: register, check, then the helpers as a list
+    "Root": ("v", ["L", "R", "H", None], [0, 0, 0, 1], 8),
+    # menu: the check first, then the register, helpers last in a row
+    "Phosphor": ("v", ["R", "L", "H", None], [0, 0, 0, 1], 10),
+}
+# helpers laid out: "h" side by side, "v" stacked (and their width)
+SRC_H = {"Scope": ("v", 300), "Atlas": ("v", 0), "Studio": ("v", 300),
+         "Root": ("v", 0), "Fiber": ("v", 300), "Sleek": ("h", 0),
+         "Swiss": ("h", 0)}

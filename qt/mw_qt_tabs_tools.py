@@ -1138,14 +1138,30 @@ class PacketsView(QtTab):
         W, H = sp.width(), sp.height()
         mode = getattr(self, "_mode", "stack")
         if mode == "stack":
-            sp.setSizes([int(H * .5), int(H * .5)])
+            sp.setSizes([int(H * .58), int(H * .42)])
             inner = sp.widget(1)
             inner.setSizes([int(W * .45), int(W * .55)])
         elif mode == "stack3":
-            sp.setSizes([int(H * .44), int(H * .30), int(H * .26)])
+            sp.setSizes([int(H * .5), int(H * .26), int(H * .24)])
+        elif mode == "stack3b":
+            sp.setSizes([int(H * .44), int(H * .26), int(H * .30)])
+        elif mode == "stackr":
+            sp.setSizes([int(H * .58), int(H * .42)])
+            sp.widget(1).setSizes([int(W * .55), int(W * .45)])
+        elif mode == "bottom":
+            sp.setSizes([int(H * .62), int(H * .38)])
+            sp.widget(0).setSizes([int(W * .6), int(W * .4)])
+        elif mode == "left":
+            sp.setSizes([int(W * .3), int(W * .7)])
+            sp.widget(1).setSizes([int(H * .6), int(H * .4)])
+        elif mode == "left2":
+            sp.setSizes([int(W * .42), int(W * .58)])
+            sp.widget(0).setSizes([int(H * .5), int(H * .5)])
         elif mode == "right":
             sp.setSizes([int(W * .5), int(W * .5)])
             sp.widget(1).setSizes([int(H * .5), int(H * .5)])
+        elif mode == "cols3b":
+            sp.setSizes([int(W * .27), int(W * .38), int(W * .35)])
         else:
             sp.setSizes([int(W * .38), int(W * .27), int(W * .35)])
 
@@ -1179,10 +1195,10 @@ class PacketsView(QtTab):
         self.detail.addTopLevelItem(it)
         it.setFirstColumnSpanned(True)      # the whole sentence, not cut
 
-    LAYOUT = {"Sleek": "stack", "Signal / Voltage": "stack3", "Atlas": "stack",
-              "Scope": "cols3", "Fiber": "stack", "Blueprint": "right",
-              "Studio": "cols3", "Swiss": "stack3", "Root": "right",
-              "Phosphor": "cols3", "": "stack"}
+    LAYOUT = {"Sleek": "stack", "Signal / Voltage": "stackr", "Atlas": "bottom",
+              "Scope": "cols3", "Fiber": "left", "Blueprint": "right",
+              "Studio": "left2", "Swiss": "stack3", "Root": "stack3b",
+              "Phosphor": "cols3b", "": "stack"}
 
     def _relayout(self):
         """Each look arranges the three panes its own way."""
@@ -1213,6 +1229,28 @@ class PacketsView(QtTab):
         elif mode == "stack3":
             top = sp(V, f_tab, f_det, f_hex)
             for i, k in enumerate((6, 3, 2)):
+                top.setStretchFactor(i, k)
+        elif mode == "stack3b":
+            top = sp(V, f_tab, f_hex, f_det)
+            for i, k in enumerate((6, 2, 3)):
+                top.setStretchFactor(i, k)
+        elif mode == "stackr":
+            top = sp(V, f_tab, sp(H, f_hex, f_det))
+            top.setStretchFactor(0, 3)
+            top.setStretchFactor(1, 2)
+        elif mode == "bottom":
+            top = sp(V, sp(H, f_tab, f_det), f_hex)
+            top.setStretchFactor(0, 3)
+            top.setStretchFactor(1, 2)
+        elif mode == "left":
+            top = sp(H, f_det, sp(V, f_tab, f_hex))
+            top.setStretchFactor(1, 3)
+        elif mode == "left2":
+            top = sp(H, sp(V, f_det, f_hex), f_tab)
+            top.setStretchFactor(1, 3)
+        elif mode == "cols3b":
+            top = sp(H, f_det, f_tab, f_hex)
+            for i, k in enumerate((3, 5, 3)):
                 top.setStretchFactor(i, k)
         elif mode == "right":
             top = sp(H, f_tab, sp(V, f_det, f_hex))
@@ -1480,9 +1518,8 @@ class SourcesView(QtTab):
             "Pause / resume", "Remove")]
         self.tree = sk().CardList(self.win, "sourcesList", "sources")
         self.tree.setAccessibleName(T("Sources"))
-        lay.addWidget(self.tree)
         self.adds = QtWidgets.QWidget()
-        al = QtWidgets.QHBoxLayout(self.adds)
+        al = self.adds_lay = QtWidgets.QBoxLayout(QtWidgets.QBoxLayout.LeftToRight, self.adds)
         al.setContentsMargins(0, 0, 0, 0)
         al.setSpacing(12)
         self.add_frames = []
@@ -1496,16 +1533,65 @@ class SourcesView(QtTab):
             al.addWidget(fr)
             self.add_frames.append(fr)
         al.addStretch(1)
-        lay.addWidget(self.adds)
         self.recon = QtWidgets.QTextBrowser()
         self.recon.setObjectName("sourcesRecon")
         self.recon.setAccessibleName(T("Reported vs observed"))
         self.recon_frame = sk().cards().CardFrame(
             self.win, T("Reported vs observed"), self.recon)
-        lay.addWidget(self.recon_frame)
-        lay.addStretch(1)               # the list is as tall as its rows
+        self.detail = QtWidgets.QTextBrowser()
+        self.detail.setObjectName("sourcesDetail")
+        self.detail.setAccessibleName(T("About this source"))
+        self.detail_frame = sk().cards().CardFrame(
+            self.win, T("About this source"), self.detail)
+        self.parts = {"L": self.tree, "H": self.adds, "R": self.recon_frame,
+                      "D": self.detail_frame}
+        self.stage = QtWidgets.QWidget()
+        lay.addWidget(self.stage, 1)
+        self._form = None
+        self.rows_ = []
+        self.tree.selectionModel().currentChanged.connect(
+            lambda *_: self._about())
+        self._compose()
         self._sig = None
         self.tree.restyle()
+
+    def _compose(self):
+        h = hm()
+        st = self.win.style_name()
+        form = st if st in h.SRC_FORMS else "Signal / Voltage"
+        if form != self._form:
+            self._form = form
+            h.compose(self.stage, self.parts, h.SRC_FORMS[form])
+        orient, width = h.SRC_H.get(form, ("h", 0))
+        self.adds_lay.setDirection(QtWidgets.QBoxLayout.LeftToRight if orient == "h"
+                                   else QtWidgets.QBoxLayout.TopToBottom)
+        for fr in self.add_frames:
+            fr.setMaximumWidth(16777215)
+        self.adds.setMinimumWidth(0)
+        self.adds.setMaximumWidth(16777215)
+        if width:
+            self.adds.setFixedWidth(width)
+        self.detail_frame.setVisible(form == "Sleek")
+
+    def _about(self):
+        """The selected source in plain words (Sleek's right-hand pane)."""
+        i = self.tree.currentIndex()
+        rows = getattr(self, "rows_", [])
+        if not rows:
+            self.detail.setHtml("")
+            return
+        d = rows[i.row()] if i.isValid() and i.row() < len(rows) else rows[0]
+        esc = qa.QtInspector._esc
+        ln = [(T("Gives"), d.get("gives", "")), (T("Evidence"), d.get("evidence", "")),
+              (T("Status"), d.get("status", "")), (T("Updated"), d.get("updated", "")),
+              (T("Details"), d.get("details", ""))]
+        said = (T("MiniWireshark sees this itself, so it is shown as fact.")
+                if d.get("observed") else
+                T("A helper told us this. It is shown beside what this computer sees, never added to it."))
+        body = "".join(f"<p style='margin:0 0 10px 0'><span style='color:{self.win.tok('muted_fg')}'>"
+                       f"{esc(k)}</span><br><b>{esc(str(v))}</b></p>" for k, v in ln if v)
+        self.detail.setHtml(f"<div style='font-size:15px'><h3>{esc(d.get('name', ''))}</h3>{body}"
+                            f"<p style='color:{self.win.tok('muted_fg')}'>{esc(said)}</p></div>")
 
     def first_focus(self):
         return self.tree
@@ -1573,7 +1659,9 @@ class SourcesView(QtTab):
         if sig == self._sig:
             return
         self._sig = sig
+        self.rows_ = rows
         self.tree.set_items(rows)
+        self._about()
         self.adds.setVisible(len(rows) <= 2)
         self.recon.setPlainText(text)
         self._fit()
@@ -1584,11 +1672,13 @@ class SourcesView(QtTab):
         self.tree.setFixedHeight(h + self.tree.head_h() + 4 if n else 60)
         doc = self.recon.document()
         doc.setTextWidth(self.recon.viewport().width() or 800)
-        self.recon.setFixedHeight(min(220, int(doc.size().height()) + 14))
+        need = min(220, int(doc.size().height()) + 14)
+        self.recon.setFixedHeight(need)
 
     def on_style(self):
+        self._compose()
         self.tree.restyle()
-        for fr in self.add_frames + [self.recon_frame]:
+        for fr in self.add_frames + [self.recon_frame, self.detail_frame]:
             fr.restyle()
         self._sig = None
 
@@ -1668,12 +1758,12 @@ class HelpView(QtTab):
                 self.QUICK[i][0]))
             cl.addWidget(card)
             self.quick_cards.append(card)
-        lay.addWidget(self.cards)
-        body = QtWidgets.QHBoxLayout()
-        body.setSpacing(0)
-        lay.addLayout(body, 1)
+        for i, card in enumerate(self.quick_cards):
+            card.idx = i + 1
+        self.stage = QtWidgets.QWidget()            # the look arranges the parts in here
+        lay.addWidget(self.stage, 1)
         left = QtWidgets.QVBoxLayout()
-        left.setContentsMargins(0, 0, 12, 0)
+        left.setContentsMargins(0, 0, 0, 0)
         self.q = QtWidgets.QLineEdit()
         self.q.setAccessibleName(T("Search help"))
         self.q.setPlaceholderText(T("Search help"))
@@ -1685,10 +1775,8 @@ class HelpView(QtTab):
         self.list.setAccessibleName(T("Help topics"))
         self.list.setObjectName("helpTopics")
         left.addWidget(self.list, 1)
-        lw = QtWidgets.QWidget()
+        lw = self.toc_part = QtWidgets.QWidget()
         lw.setLayout(left)
-        lw.setFixedWidth(268)
-        body.addWidget(lw)
         col = QtWidgets.QVBoxLayout()
         col.setContentsMargins(8, 0, 0, 0)
         self.text = QtWidgets.QTextBrowser()
@@ -1714,17 +1802,48 @@ class HelpView(QtTab):
         tr.addStretch(1)
         col.addLayout(tr)
         col.addStretch(1)
-        holder = QtWidgets.QWidget()
+        holder = self.art_part = QtWidgets.QWidget()
         holder.setLayout(col)
-        holder.setMaximumWidth(980)
-        body.addWidget(holder, 1)
-        body.addStretch(0)
+        self.parts = {"Q": self.cards, "T": lw, "A": holder}
         self.topic = None
         self._show = {}
         self.list.restyle()
         self.list.selectionModel().currentChanged.connect(self._picked)
+        self._form = None
+        self._compose()
         self.refill()
         self.open_topic("Start here")
+
+    def _compose(self):
+        """Each look arranges questions, index and article its own way."""
+        h = hm()
+        st = self.win.style_name()
+        form = st if st in h.HELP_FORMS else "Sleek"
+        if form != self._form:
+            self._form = form
+            h.compose(self.stage, self.parts, h.HELP_FORMS[form])
+        qf = h.HELP_Q.get(form, "card")
+        cl = self.cards.layout()
+        cl.setDirection(QtWidgets.QBoxLayout.LeftToRight if qf == "card"
+                        else QtWidgets.QBoxLayout.TopToBottom)
+        cl.setSpacing(12 if qf in ("card", "strip") else 0)
+        for card in self.quick_cards:
+            card.set_form(qf)
+        big = 16777215
+        tw = h.HELP_T.get(form, 268)
+        t = self.toc_part
+        t.setMinimumWidth(0)
+        t.setMaximumWidth(big)
+        t.setMinimumHeight(0)
+        t.setMaximumHeight(big)
+        if form == "Root":
+            t.setMaximumHeight(176)
+            t.setMinimumHeight(176)
+        else:
+            t.setFixedWidth(tw)
+        self.art_part.setMaximumWidth(980 if form in ("Sleek", "Atlas", "Swiss") else big)
+        self.cards.setFixedWidth(210) if qf == "strip" else (
+            self.cards.setMinimumWidth(0), self.cards.setMaximumWidth(big))
 
     def _fit_text(self, size=None):
         doc = self.text.document()
@@ -1817,6 +1936,7 @@ class HelpView(QtTab):
                 return
 
     def on_style(self):
+        self._compose()
         self.list.restyle()
         for card in self.quick_cards:
             card.update()
