@@ -1268,10 +1268,20 @@ def scope(p, D, t, dark, st, w, h):
     th = max(110, ih - (iy - inner.y()) - 100) if not narrow else 100
     box(p, (ix, iy, iw, th), t["screen"], t["border"], 1)
     for i in range(1, 10): vline(p, ix + iw * i / 10, iy, iy + th, t["text"], 1, .30, [1, 4])
-    for j in range(1, 4): hline(p, ix, ix + iw, iy + th * j / 4, t["text"], 1, .30, [1, 4])
     hline(p, ix, ix + iw, iy + th / 2, t["text"], 1, .45); vline(p, ix + iw / 2, iy, iy + th, t["text"], 1, .45)
     _e, now_s = _clock()
     DIVV = nice125(D.top / 4); STOP = DIVV * 4   # four divisions, each a round number
+    cen = iy + th * .5; sc_ = th * .46 / STOP
+    UPTOP = nice(max(D.up_max + [1]) * 1.1); usc = th * .46 / UPTOP    # upload: its own scale, drawn below the centre line
+    fa_ = font(st, FLOOR, role="mono")
+    for k_ in (1, 2, 3, 4):      # download gridlines at round values, the numbers at the left (the y axis)
+        gy = cen - k_ * DIVV * sc_
+        hline(p, ix, ix + iw, gy, t["text"], 1, .30, [1, 4])
+        if k_ % 2 == 0:
+            text(p, ix + 6, gy - QFontMetricsF(fa_).height() - 1, fmt_axis(k_ * DIVV), fa_, t["muted"], raw=True)
+    hline(p, ix, ix + iw, cen + UPTOP / 2 * usc, t["text"], 1, .30, [1, 4]); hline(p, ix, ix + iw, cen + UPTOP * usc, t["text"], 1, .30, [1, 4])
+    text(p, ix + 6, cen + 5, "0", fa_, t["muted"], raw=True)
+    text(p, ix + 6, cen + UPTOP * usc - QFontMetricsF(fa_).height() - 1, T_("Upload, its own scale: 0 to %s") % fmt_rate(UPTOP), fa_, t["muted"], raw=True)
     dn = [(D.X(ix, iw, i), iy + th * .5 - min(v, STOP) / STOP * th * .46) for i, v in enumerate(D.dn_mean)]
     x_data = D.X(ix, iw, 0)
     if x_data - ix > 3 * D.sw(iw):
@@ -1288,10 +1298,12 @@ def scope(p, D, t, dark, st, w, h):
         _live(p, 450)
     for wd, a in ((4, .12), (1.6, 1)):   # one live trace, one faint halo
         p.strokePath(tr, pen(t["s1"], wd, a=a))
+    upl = [(D.X(ix, iw, i), cen + min(v, UPTOP) * usc) for i, v in enumerate(D.up_mean)]
+    p.strokePath(trace(upl, D, D.sw(iw), linear=True), pen(t["s2"], 1.6, DASH))
     el, now = _clock()
     if el < .8 and not reduced_motion():
         bx = ix + iw * (el / .8); vline(p, bx, iy, iy + th, t["accent"], 2, .8); _live(p, 33)
-    hover_plot(p, D, t, st, (ix, iy, iw, th), [("Download", D.dn_mean, fmt_rate, t["s1"], iy + th * .5, th * .46 / STOP)], delta=True)
+    hover_plot(p, D, t, st, (ix, iy, iw, th), [("Download", D.dn_mean, fmt_rate, t["s1"], iy + th * .5, th * .46 / STOP), ("Upload", D.up_mean, fmt_rate, t["s2"], iy + th * .5, -usc)], delta=True)
     text(p, ix + 8, iy + th + 6, T_("Download") + "   " + T_("%s per division") % fmt_axis(DIVV) + "   " + T_("%d s per division") % (D.axis_s // 10), font(st, FLOOR, role="mono"), t["muted"], raw=True)
     # busiest devices in three columns
     ly = iy + th + 34
