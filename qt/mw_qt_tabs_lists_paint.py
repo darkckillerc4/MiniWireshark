@@ -408,14 +408,19 @@ def atlas_device(p, r, d, i, vmax, sel, t, dark, st):
         e.dot(p, lx, cyy, 2.5, t["text"])
     nm = put(p, x + 16, cyy - 10, d["name"], fn, t["text"], w=w * .30)
     s = sub_of(d, "device")
+    end = x + 16 + nm
     if s:
-        put(p, x + 16 + nm + 10, cyy - 7, s, e.font(st, 12, families=["Sitka Text", "Georgia"]), t["muted"], w=w * .2)
+        end += 10 + put(p, x + 16 + nm + 10, cyy - 7, s, e.font(st, 12, families=["Sitka Text", "Georgia"]), t["muted"], w=w * .2)
     ex = news(d)
     if ex:
         put(p, x + 16 + w * .52 - 10, cyy - 7, ex, fs, t["warn"], "r", w=w * .12, raw=False)
     ax = r.x() + w * .58 + 140                # the Address column: fixed 140 px, right-aligned, tabular
     put(p, ax - 12, cyy - 8, d["ip"], e.num_font(st, 14), t["text"], "r", 140)
+    ipw = tw(d["ip"], e.num_font(st, 14))
+    if ax - 12 - ipw - 10 > end + 14:           # a dotted leader carries the eye from the name to its address
+        e.hline(p, end + 8, ax - 12 - ipw - 8, cyy + 5, t["text"], 1.2, .5, [1, 4])
     mx0, mx1 = ax + 12, r.right() - 24         # the ruler: a tick-and-diamond on the map scale, no bars
+    e.hline(p, ax + 4, mx0, cyy, t["muted"], 1, .6, [1, 3])     # the address leads on to the scale
     e.hline(p, mx0, mx1, cyy, t["muted"], 1, .6, [1, 3])
     px = mx0 + (mx1 - mx0) * (total(d) / max(vmax, 1))        # linear: the ruler above carries numbers
     e.hline(p, mx0, px, cyy, t["accent"], 2)                    # a leader from the scale's zero to the diamond

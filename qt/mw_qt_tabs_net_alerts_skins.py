@@ -390,14 +390,13 @@ class Swiss(Base):
 
     def decor(self, ink, board, W, H):
         t = ink.t; c = board.ctx
-        n = c.get("serious", 0)
+        n = c.get("n_alert", 0)                      # this page lists alerts: its number is the alert count, the health checks are named under it
         ink.tx(self.m, 8, "%d" % n, 120, t["text"], True, num=True)
         ink.rect(QRectF(self.m, 136, 96, 8), t["accent"] if n else t["muted"])
-        h = ink.para(self.m, 156, c.get("headline", ""), 14, t["text"], self.left - 40, 4, True)
-        pt = c.get("parts", "")
-        if pt:                       # what the one number is made of
-            parts = pt.split(" = ")[0]
-            ink.para(self.m, 160 + h, parts, 13, t["muted"], self.left - 40, 3, False)
+        h = ink.para(self.m, 156, T("1 alert") if n == 1 else T("%d alerts") % n, 14, t["text"], self.left - 40, 4, True)
+        nh = c.get("n_health", 0)
+        if nh:                       # what else makes the one number on the other pages
+            ink.para(self.m, 160 + h, T("plus 1 health check") if nh == 1 else T("plus %d health checks") % nh, 13, t["muted"], self.left - 40, 3, False)
 
     def head_paint(self, ink, r, e, st):
         t = ink.t

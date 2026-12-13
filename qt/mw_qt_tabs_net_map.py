@@ -537,11 +537,33 @@ class Root(M):
         for i, (_k, _s, n) in enumerate(self.lines):
             if n:
                 n["x"], n["y"] = 60, 64 + i * self.LH + 11
+        self.W = W
         return (30, 40)
+
+    def cols(self):
+        """x of the TYPE, STATE, MOVED columns and the share bar: the data sits right of the tree, like `ls -l`."""
+        W = getattr(self, "W", 1000)
+        x0 = max(430, min(W * .42, 620))
+        return x0, x0 + 130, x0 + 250, x0 + 330, max(120, min(W - x0 - 400, 420))
 
     def router(self, ink, r):
         t = ink.t
         ink.tx(24, 34, "$ tree --net lan", 14, t["accent"], True, "mono")
+        c = self.cols()
+        ink.tx(c[0], 34, T("type"), 14, t["muted"], False, "mono"); ink.tx(c[1], 34, T("state"), 14, t["muted"], False, "mono")
+        ink.tx(c[3] - 20, 34, T("moved"), 14, t["muted"], False, "mono", align="r"); ink.tx(c[3], 34, T("share"), 14, t["muted"], False, "mono")
+        ink.hl(c[0], c[3] + c[4], 54, t["edge"], 1, None, [2, 3])
+        tot = sum(l[2]["w"] for l in self.lines if l[2]) or 1
+        self.tot = tot
+        n_all = sum(1 for l in self.lines if l[2])
+        yb = 64 + len(self.lines) * self.LH + 8
+        ink.tx(24, yb, "%d %s, %s %s" % (n_all, T("devices"), ink.e.fmt_size(tot), T("moved")), 14, t["muted"], False, "mono")
+        ink.tx(24, yb + 40, "$ cat legend", 14, t["accent"], True, "mono")
+        for j, (mark, what) in enumerate((("[H]", T("sure it is a real device")), ("[M]", T("probably real")), ("[L]", T("not sure")),
+                                          ("[?]", T("not confirmed")), ("!!", T("an open alert")), ("(%s)" % T("offline"), T("not seen lately")))):
+            ink.tx(24 + (j % 2) * 360, yb + 66 + (j // 2) * 22, mark, 14, t["danger"] if mark == "!!" else t["text"], True, "mono")
+            ink.tx(24 + (j % 2) * 360 + 90, yb + 66 + (j // 2) * 22, what, 14, t["muted"], False, "mono", w=260)
+        ink.tx(24, yb + 142, "# " + T("Lines are logical: they show who uses the router, not the cables."), 14, t["muted"], False, "mono", w=800)
         for i, (ind, s, n) in enumerate(self.lines):
             y = 64 + i * self.LH
             if ind == 0:
@@ -562,7 +584,17 @@ class Root(M):
         if sel:
             ink.rect(QRectF(x - 4, y - 1, w0 + ink.tw(body, 14, False, "mono") + 12, 22), t["text"]); col = t["bg"]
         ink.tx(x, y, pre, 14, t["muted"] if not sel else t["bg"], False, "mono")
-        ink.tx(x + w0, y, body, 14, col, bool(n["alert"]), "mono", w=480)
+        c = self.cols()
+        ink.tx(x + w0, y, body, 14, col, bool(n["alert"]), "mono", w=max(120, c[0] - x - w0 - 16))
+        dim = t["muted"] if not n["alert"] else t["danger"]
+        ink.tx(c[0], y, GROUPS.get(n["kind"], "iot"), 14, dim, False, "mono", w=c[1] - c[0] - 8)
+        ink.tx(c[1], y, T("offline") if n["hollow"] else (T("online") if LIVE[0] else T("last seen")), 14, t["muted"] if n["hollow"] or not LIVE[0] else t["text"], False, "mono", w=c[2] - c[1] - 8)
+        ink.tx(c[3] - 20, y, ink.e.fmt_size(n["w"]) if n["w"] else "-", 14, col if not sel else t["text"], False, "mono", align="r", w=80, num=True)
+        tot = getattr(self, "tot", 1) or 1
+        frac = (n["w"] or 0) / tot
+        ink.rect(QRectF(c[3], y + 6, c[4], 8), None, t["edge"], 1, 0, .6)
+        if frac > 0:
+            ink.rect(QRectF(c[3], y + 6, max(3, c[4] * min(1.0, frac * 1.6)), 8), t["danger"] if n["alert"] else t["accent"])
 
 
 # ------------------------------------------------------------------ Phosphor: a vector CRT radar
