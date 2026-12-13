@@ -4397,6 +4397,7 @@ class LoaderWindow(tk.Frame):
         self.status_lbl = tk.Label(
             body, textvariable=self.status_var, bg=self.bg, fg=self.fg,
             font=fn["status"], anchor="w", justify="left", wraplength=640)
+        self.status_lbl.bind("<Configure>", self._wrap_status, add="+")
         blook = dict(lk) if lk else {
             "bg": self.bg, "line": self.line, "accent": self.accent,
             "muted": self.muted}
@@ -4671,6 +4672,20 @@ class LoaderWindow(tk.Frame):
                 self.hdr.pack_configure(pady=(top, 0))
         except tk.TclError:
             pass
+
+    def _wrap_status(self, e):
+        """The start-up window's status line wraps at its own column (a
+        long step such as the first-start speed check ran past the edge
+        of the left-aligned looks). Only in the start-up window, whose
+        size we set, like _balance: a content-sized window would grow
+        with the wrap and loop."""
+        if not self.booting or self.mode != "startup" or \
+                not isinstance(self.winfo_toplevel(), tk.Tk):
+            return
+        w = max(120, int(e.width) - 4)
+        with contextlib.suppress(tk.TclError):
+            if int(self.status_lbl.cget("wraplength")) != w:
+                self.status_lbl.configure(wraplength=w)
 
     def _grow(self):
         """A question or the Welcome Center needs room: the small start-up
@@ -5398,8 +5413,8 @@ def warm_up_before_window(loader, cfg):
     loader.warm_step("Remembering text sizes from last time", 0)
     done["text_widths"] = TEXT_WIDTHS.load(loader)
     if needs_calibration(cfg) and not os.environ.get("MW_NO_CALIBRATION"):
-        loader.warm_step("Getting ready: checking how fast this computer is "
-                         "(first time only)", 0)
+        loader.warm_step("Getting ready: a quick speed check (first start "
+                         "only)", 0)
         box = []
 
         def run():
@@ -36209,7 +36224,7 @@ Npcap capture driver present. ¦ Pilote de capture Npcap présent. ¦ Controlado
 Npcap is missing. ¦ Npcap est absent. ¦ Falta Npcap.
 Simulated. ¦ Simulé. ¦ Simulado.
 FIX ¦ À CORRIGER ¦ ARREGLAR
-Getting ready: checking how fast this computer is (first time only) ¦ Préparation : vérification de la vitesse de cet ordinateur (première fois seulement) ¦ Preparándose: comprobando la velocidad de este ordenador (solo la primera vez)
+Getting ready: a quick speed check (first start only) ¦ Préparation : un petit test de vitesse (premier démarrage seulement) ¦ Preparándose: una prueba rápida de velocidad (solo el primer inicio)
 Getting ready: setting up helpers (first time only) ¦ Préparation : installation des outils auxiliaires (première fois seulement) ¦ Preparándose: instalando las herramientas auxiliares (solo la primera vez)
 Getting ready: remembering how your screen draws text ¦ Préparation : mémorisation de l'affichage du texte sur votre écran ¦ Preparándose: recordando cómo dibuja el texto su pantalla
 """
