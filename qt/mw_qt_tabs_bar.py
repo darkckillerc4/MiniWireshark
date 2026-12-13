@@ -395,7 +395,7 @@ class StyleBar(QtWidgets.QWidget):
             if role == "seg":
                 if seg_cell is None:
                     seg_cell = QtWidgets.QWidget(self); seg_cell.setObjectName("sbseg")
-                    sl = QtWidgets.QHBoxLayout(seg_cell); sl.setContentsMargins(0, 0, 0, 0); sl.setSpacing(0)
+                    sl = QtWidgets.QHBoxLayout(seg_cell); sl.setContentsMargins(0, 0, 0, 0); sl.setSpacing(0 if k else 16)      # Legacy: plain radios need air between them
                     self.deco.append(seg_cell)
                     self.flow.addWidget(seg_cell)
                 seg_cell.layout().addWidget(w); w.setVisible(not hidden)

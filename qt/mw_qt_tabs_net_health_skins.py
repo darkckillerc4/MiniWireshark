@@ -66,7 +66,8 @@ class Sleek(Base):
 
     def rh(self, e, cw, board):
         d, t = self._lines(board, e, cw - 62)
-        return int(70 + 18 * d + (10 + 18 * t if t else 0) + 10)
+        tl = len(self.wrapped(None, e["title"], 15, cw - 36, 2, None, True))
+        return int(70 + 20 * (tl - 1) + 18 * d + (10 + 18 * t if t else 0) + 10)
 
     def head_paint(self, ink, r, e, st):
         ink.tx(r.x() + 2, r.y() + 8, e["title"], 14, ink.t["text"], True)
@@ -77,11 +78,12 @@ class Sleek(Base):
         ink.rect(r, t["warn_bg"] if e["sev"] == "warning" else t["danger_bg"] if e["sev"] == "danger" else t["surf"],
                  t["select"] if st.sel else t["border"], 2 if st.sel else 1, 12)
         x = r.x() + 18
-        ink.tx(x, r.y() + 14, e["title"], 15, t["text"], True, w=r.width() - 36)
-        ink.sev(x, r.y() + 48, e["sev"], False, 16); ink.tx(x + 24, r.y() + 41, word(e["sev"]), 13, t["text"], True)
-        h = ink.para(x, r.y() + 68, e["detail"], 13, t["muted"] if e["sev"] in ("ok", "unknown") else t["text"], r.width() - 36, 8)
+        tls = self.wrapped(None, e["title"], 15, r.width() - 36, 2, None, True); dy = 20 * (len(tls) - 1)
+        self.multi(ink, x, r.y() + 14, tls, 15, t["text"], 20, True)
+        ink.sev(x, r.y() + 48 + dy, e["sev"], False, 16); ink.tx(x + 24, r.y() + 41 + dy, word(e["sev"]), 13, t["text"], True)
+        h = ink.para(x, r.y() + 68 + dy, e["detail"], 13, t["muted"] if e["sev"] in ("ok", "unknown") else t["text"], r.width() - 36, 8)
         if tail(e):
-            ink.para(x, r.y() + 78 + h, T("What to do") + ": " + e["todo"], 13, t["text"], r.width() - 36, 8, True)
+            ink.para(x, r.y() + 78 + dy + h, T("What to do") + ": " + e["todo"], 13, t["text"], r.width() - 36, 8, True)
 
 
 # ---------------------------------------------------------------- Signal: status board
@@ -89,7 +91,8 @@ class Signal(Base):
     m, gap, head_h, top = 0, 0, 30, 28
 
     def rh(self, e, cw, board):
-        return 24 + 20 * max(1, self.nlines(board, e, 13, cw - 330)) + (22 if tail(e) else 0)
+        tl = len(self.wrapped(None, e["title"], 15, 220, 2, None, True))
+        return 24 + 20 * max(1, self.nlines(board, e, 13, cw - 330), tl) + (22 if tail(e) else 0)
 
     def decor(self, ink, board, W, H):
         t = ink.t
@@ -110,8 +113,8 @@ class Signal(Base):
         ink.rect(QRectF(0, r.y() + 1, 8, r.height() - 2), c)
         ink.sev(20, r.y() + 20, e["sev"], False, 16)
         ink.tx(44, r.y() + 12, word(e["sev"]).upper(), 12, t["text"], True, "mono", w=116)
-        ink.tx(170, r.y() + 10, e["title"], 15, t["text"], True, w=220)
-        h = ink.para(400, r.y() + 12, e["detail"], 13, t["text"], W - 420, 2)
+        self.multi(ink, 170, r.y() + 10, self.wrapped(None, e["title"], 15, 220, 2, None, True), 15, t["text"], 20, True)
+        h = ink.para(400, r.y() + 12, e["detail"], 13, t["text"], W - 420, 3)
         if tail(e):
             ink.tx(400, r.y() + 14 + h, T("What to do") + ": " + e["todo"], 13, t["text"], True, w=W - 420)
 
@@ -121,7 +124,7 @@ class Atlas(Base):
     m, gap, head_h, top = 22, 0, 38, 200
 
     def rh(self, e, cw, board):
-        return 54 + (20 if tail(e) else 0)
+        return 36 + 18 * max(1, len(self.wrapped(None, e["detail"], 13, cw - 20, 3, "serif"))) + (20 if tail(e) else 0)
 
     def decor(self, ink, board, W, H):
         t = ink.t; c = board.ctx.get("counts", {})
@@ -160,9 +163,10 @@ class Atlas(Base):
             ink.hl(x0, x1, r.y() + 20, t["muted"], 1.2, None, [1, 4])
         ink.sev(r.right() - w - 26, r.y() + 14, e["sev"], False, 16)
         ink.tx(r.right() - 4, r.y() + 6, word(e["sev"]), 14, c if False else t["text"], True, "serif", align="r")
-        ink.tx(r.x() + 6, r.y() + 30, e["detail"], 13, t["muted"], False, "serif", w=r.width() - 20)
+        dl = self.wrapped(None, e["detail"], 13, r.width() - 20, 3, "serif")
+        self.multi(ink, r.x() + 6, r.y() + 30, dl, 13, t["muted"], 18, False, "serif")
         if tail(e):
-            ink.tx(r.x() + 6, r.y() + 50, T("What to do") + ": " + e["todo"], 13, t["text"], True, "serif", w=r.width() - 20)
+            ink.tx(r.x() + 6, r.y() + 32 + 18 * len(dl), T("What to do") + ": " + e["todo"], 13, t["text"], True, "serif", w=r.width() - 20)
         ink.hl(r.x(), r.right(), r.bottom() - 1, t["border"], 1)
 
 
@@ -251,8 +255,15 @@ class Fiber(Base):
 class Blueprint(Base):
     m, gap, head_h, top = 12, 0, 28, 30
 
+    def _ls(self, e, cw):
+        c = self.cx(cw)
+        tl = self.wrapped(None, e["title"], 14, c[3] - c[2] - 14, 2, None, loud(e))
+        dl = self.wrapped(None, word(e["sev"]) + ": " + e["detail"] if loud(e) else e["detail"], 13, c[4] - c[3] - 14, 3)
+        return tl, dl
+
     def rh(self, e, cw, board):
-        return 38 + (20 if tail(e) else 0)
+        tl, dl = self._ls(e, cw + 2 * self.m)
+        return 20 + 18 * max(1, len(tl), len(dl)) + (22 if tail(e) else 0)
 
     def cx(self, W):
         w = W - 2 * self.m
@@ -290,10 +301,11 @@ class Blueprint(Base):
             pp.drawLine(QPointF(b.x() + 5, b.y() + 10), QPointF(b.x() + 15, b.y() + 10))
         else:
             pp.drawEllipse(QPointF(b.center()), 4, 4)
-        ink.tx(c[2] + 8, r.y() + 10, e["title"], 14, t["text"], loud(e), w=c[3] - c[2] - 14)
-        ink.tx(c[3] + 8, r.y() + 10, word(k) + ": " + e["detail"] if loud(e) else e["detail"], 13, t["text"], False, w=c[4] - c[3] - 14)
+        tl, dl = self._ls(e, st.W)
+        self.multi(ink, c[2] + 8, r.y() + 10, tl, 14, t["text"], 18, loud(e))
+        self.multi(ink, c[3] + 8, r.y() + 10, dl, 13, t["text"], 18)
         if tail(e):
-            ink.tx(c[3] + 8, r.y() + 32, T("What to do") + ": " + e["todo"], 13, t["text"], True, w=c[4] - c[3] - 14)
+            ink.tx(c[3] + 8, r.y() + 12 + 18 * max(1, len(tl), len(dl)), T("What to do") + ": " + e["todo"], 13, t["text"], True, w=c[4] - c[3] - 14)
         ink.tx(c[4] + 10, r.y() + 10, "—" if k in ("unknown",) else "MW", 13, t["muted"], False, "mono")
         if loud(e):
             ink.rect(QRectF(c[0], r.y(), 4, r.height()), t["danger"] if k == "danger" else t["warn_dot"])
@@ -352,8 +364,12 @@ class Swiss(Base):
     """A big count on the left (how many need a look), the checks as a ruled two-column grid on the right."""
     m, gap, head_h, minw, left = 24, 32, 44, 340, 230
 
+    def span(self, e):
+        return loud(e)                 # the problem takes the whole column: its advice is read in full
+
     def rh(self, e, cw, board):
-        return 96 + (22 if tail(e) else 0)
+        tl = len(self.wrapped(None, e["title"], 17, cw - 14, 2, None, True))
+        return 76 + 22 * tl + 18 * (len(self.wrapped(None, e["detail"], 13, cw - 14, 2)) - 1) + (22 if tail(e) else 0)
 
     def _counts(self, board):
         c = {}
@@ -386,10 +402,12 @@ class Swiss(Base):
         if loud(e):
             ink.rect(QRectF(r.x(), r.y(), 6, r.height()), col(ink, e))
         ink.tx(r.x() + (14 if loud(e) else 0), r.y() + 10, word(e["sev"]), 12, t["muted"])
-        ink.tx(r.x() + (14 if loud(e) else 0), r.y() + 28, e["title"], 17, t["text"], True, w=r.width() - 14)
-        h = ink.para(r.x() + (14 if loud(e) else 0), r.y() + 54, e["detail"], 13, t["muted"] if not loud(e) else t["text"], r.width() - 14, 2)
+        tls = self.wrapped(None, e["title"], 17, r.width() - 14, 2, None, True)
+        self.multi(ink, r.x() + (14 if loud(e) else 0), r.y() + 28, tls, 17, t["text"], 22, True)
+        dy = 22 * (len(tls) - 1)
+        h = ink.para(r.x() + (14 if loud(e) else 0), r.y() + 54 + dy, e["detail"], 13, t["muted"] if not loud(e) else t["text"], r.width() - 14, 2)
         if tail(e):
-            ink.tx(r.x() + 14, r.y() + 58 + h, T("What to do") + ": " + e["todo"], 13, t["text"], True, w=r.width() - 14)
+            ink.tx(r.x() + 14, r.y() + 58 + dy + h, T("What to do") + ": " + e["todo"], 13, t["text"], True, w=r.width() - 14)
 
 
 # ---------------------------------------------------------------- Root: systemctl status
