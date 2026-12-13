@@ -148,7 +148,12 @@ class QuickCard(QtWidgets.QAbstractButton):
         self.form = form
         big = 16777215
         pol = QtWidgets.QSizePolicy
-        if form == "strip":
+        if form == "strip" and self.win.style_name() == "Studio":
+            self.setMinimumWidth(0)             # Studio: three channels across the desk's front edge
+            self.setMaximumWidth(big)
+            self.setFixedHeight(112)
+            self.setSizePolicy(pol.Expanding, pol.Fixed)
+        elif form == "strip":
             self.setMinimumHeight(128)
             self.setMaximumHeight(150)          # as tall as its words, never a tall empty channel
             self.setFixedWidth(210)
@@ -156,7 +161,7 @@ class QuickCard(QtWidgets.QAbstractButton):
         else:
             self.setMinimumWidth(0)
             self.setMaximumWidth(big)
-            h = {"row": 58, "line": 38, "node": 78, "pill": 44}.get(form, 100)
+            h = {"row": 58, "line": 38, "node": 78, "pill": 44, "tile": 92}.get(form, 100)
             self.setFixedHeight(h)
             self.setSizePolicy(pol.Expanding, pol.Fixed)
         self.update()
@@ -171,7 +176,19 @@ class QuickCard(QtWidgets.QAbstractButton):
         W, H = self.width(), self.height()
         hov = self.underMouse() or self.hasFocus()
         tx, ink, mu = sk().tx, t["text"], t["muted"]
-        if self.form == "row":                       # Signal: a board line
+        if self.form == "tile":                      # Signal: a flap tile with its number
+            fill, tink = (t["surf"], t["text"]) if c.dark else (t["text"], t["bg"])
+            r = QRectF(1, 2, W - 2, H - 4)
+            e.box(p, r, t["accent"] if hov else fill, t["border"] if c.dark else None, 1, 2)
+            if hov:
+                tink = t["on_accent"]
+            tx(c, p, 18, H / 2, str(self.idx), c.mono(40, True), tink)
+            e.hline(p, 56, 56.1, 12, tink, 1)
+            p.setPen(QtGui.QPen(QtGui.QColor(tink), 1)); p.drawLine(QtCore.QPointF(58, 14), QtCore.QPointF(58, H - 14))
+            tx(c, p, 72, H / 2 - 12, self.title.upper(), c.mono(13, True), tink, W - 86)
+            for i, ln in enumerate(e.wrap(self.body, c.mono(12), W - 86, 2)):
+                tx(c, p, 72, H / 2 + 8 + i * 16, ln, c.mono(12), tink, W - 86)
+        elif self.form == "row":                       # Signal: a board line
             if hov:
                 e.box(p, QRectF(0, 0, W, H), t["text"])
                 ink = mu = t["bg"]
@@ -181,7 +198,10 @@ class QuickCard(QtWidgets.QAbstractButton):
         elif self.form == "node":                    # Fiber: a node on a line, no box
             ac = t["accent"]
             r0 = 7 if hov else 5
-            e.hline(p, 8, W if self.idx < 3 else W * .45, 16, t["muted"], 2, .6)
+            e.hline(p, 8, W - 14, 16, t["muted"], 2, .6)
+            p.setPen(QtGui.QPen(QtGui.QColor(ac), 2))
+            p.drawLine(QtCore.QPointF(W - 22, 10), QtCore.QPointF(W - 14, 16))
+            p.drawLine(QtCore.QPointF(W - 22, 22), QtCore.QPointF(W - 14, 16))
             p.setPen(QtGui.QPen(QtGui.QColor(ac), 2))
             p.setBrush(QtGui.QColor(ac) if hov else QtGui.QColor(t["bg"]))
             p.drawEllipse(QRectF(8 - r0, 16 - r0, 2 * r0, 2 * r0))
@@ -369,9 +389,9 @@ def compose(host, parts, spec):
 # list, A = the article and its buttons
 HELP_FORMS = {
     # calm cards: the three questions as cards over an index rail and one article
-    "Sleek": ("h", ["T", ("v", ["Q", "A", None], [0, 0, 1], 12)], [0, 1], 16),
+    "Sleek": ("h", [None, ("v", ["Q", "A", None], [0, 0, 1], 12), "T"], [1, 4, 0], 20),
     # departure board: the article is the board, the questions are its rows
-    "Signal / Voltage": ("h", ["A", ("v", ["Q", "T"], [0, 1], 10)], [3, 0], 16),
+    "Signal / Voltage": ("v", ["Q", ("h", ["T", "A"], [0, 1], 16)], [0, 1], 14),
     # field guide: index at the margin, article, the questions as "see also" below
     "Atlas": ("h", ["T", ("v", ["A", "Q"], [1, 0], 14)], [0, 1], 14),
     # instrument: index | screen | channel strips of questions
@@ -381,7 +401,7 @@ HELP_FORMS = {
     # drawing sheet: article and schedule side by side, the legend strip below both
     "Blueprint": ("v", [("h", ["A", "T"], [1, 0]), "Q"], [1, 0], 12),
     # mixing desk: question channel strips at the left, the article, a topic bus at the right
-    "Studio": ("h", ["Q", "A", "T"], [0, 1, 0], 14),
+    "Studio": ("v", [("h", ["T", "A"], [0, 1], 14), "Q"], [1, 0], 14),
     # grid: a wide numbered index in the left third; ruled questions over the article
     "Swiss": ("h", ["T", ("v", ["Q", "A"], [0, 1], 6)], [0, 1], 28),
     # man page: questions as shell lines, a full-width ls band, then the page
@@ -389,7 +409,7 @@ HELP_FORMS = {
     # menu screen: questions over the menu on the left, the text on the right
     "Phosphor": ("h", [("v", ["Q", "T"], [0, 1], 8), "A"], [0, 1], 14),
 }
-HELP_Q = {"Sleek": "pill", "Signal / Voltage": "row", "Atlas": "card",
+HELP_Q = {"Sleek": "pill", "Signal / Voltage": "tile", "Atlas": "card",
           "Scope": "strip", "Fiber": "node", "Blueprint": "card",
           "Studio": "strip", "Swiss": "line", "Root": "line",
           "Phosphor": "line"}
@@ -398,26 +418,61 @@ HELP_T = {"Signal / Voltage": 300, "Atlas": 250, "Scope": 250, "Fiber": 260,
           "Phosphor": 320, "Sleek": 268}
 
 SRC_FORMS = {
-    # calm: list, check and the helpers line at the left; a detail pane at the right
-    "Sleek": ("h", [("v", ["L", "R", "H", None], [0, 0, 0, 1], 14), "D"], [3, 2], 16),
-    # departure board: the register, the check, the helpers line, in full-width bands
-    "Signal / Voltage": ("v", ["L", "R", "H", None], [0, 0, 0, 1], 12),
+    # calm: one centred column, each source an open card with its facts and a sentence; nothing at the side
+    "Sleek": ("h", [None, ("v", ["L", "R", "H", None], [0, 0, 0, 1], 14), None], [1, 5, 1], 0),
+    # departure board: tiles on a header band, a ticker line (the check) and the helpers note under it
+    "Signal / Voltage": ("v", ["L", ("h", ["R", "H"], [3, 2], 12), None], [0, 0, 1], 12),
     # plate: the reconciliation heads the page, the ledger beside a marginal note
     "Atlas": ("h", [("v", ["R", "L", "H", None], [0, 0, 0, 1], 14), "D"], [2, 1], 22),
     # instrument: register, then the check and the detail as two modules side by side
     "Scope": ("v", ["L", ("h", ["R", "D"], [1, 1], 12), "H", None], [0, 0, 0, 1], 12),
-    # nodes: the register, then the detail and the check as two nodes
-    "Fiber": ("v", ["L", ("h", ["D", "R"], [1, 1], 12), "H", None], [0, 0, 0, 1], 12),
-    # drawing: the schedule at the left, the notes (the check) in a column at the right
-    "Blueprint": ("h", [("v", ["L", "H", None], [0, 0, 1], 12), ("v", ["R", "D", None], [0, 0, 1], 12)], [3, 2], 16),
+    # nodes: every source a node, lines join them to one hub (the check), the selected node's detail under the hub
+    "Fiber": ("h", [("v", ["L", "H", None], [0, 0, 1], 10), "J", ("v", ["R", "D", None], [0, 0, 1], 12)], [3, 0, 2], 0),
+    # drawing sheet: the schedule on top, the callout for the selected line, the title block pinned to the bottom edge
+    "Blueprint": ("v", ["L", "H", "D", None, "R"], [0, 0, 0, 1, 0], 12),
     # desk: the helpers line in a left bus, register over check on the right
     "Studio": ("h", ["H", ("v", ["L", "R", None], [0, 0, 1], 12)], [0, 1], 14),
     # grid: the check as a left third, register over the helpers line at the right
     "Swiss": ("h", ["R", ("v", ["L", "H", None], [0, 0, 1], 14)], [1, 2], 28),
     # terminal: register, check, then the helpers line
     "Root": ("v", ["L", "R", "H", None], [0, 0, 0, 1], 8),
-    # menu: the check first, then the register, the helpers line last
-    "Phosphor": ("v", ["R", "L", "H", None], [0, 0, 0, 1], 10),
+    # text-mode windows, one per source, then the log line and the status line
+    "Phosphor": ("v", ["L", "R", "H", None], [0, 0, 0, 1], 10),
 }
 SRC_W = {"Studio": 260}                       # a fixed-width helpers column
-SRC_ABOUT = {"Sleek", "Atlas", "Scope", "Fiber", "Blueprint"}   # looks that show the "About this source" pane
+SRC_ABOUT = {"Atlas", "Scope", "Fiber", "Blueprint"}   # looks that show the "About this source" pane
+
+
+class Joins(QtWidgets.QWidget):
+    """Fiber, Sources: a line from each source node's port to the hub (the reported-vs-observed card)."""
+
+    def __init__(self, view):
+        super().__init__()
+        self.view = view
+        self.setFixedWidth(96)
+        self.setAttribute(Qt.WA_TransparentForMouseEvents)
+
+    def paintEvent(self, _ev):
+        v = self.view
+        c = sk().ctx(v.win)
+        e, t = c.eng, c.t
+        p = QtGui.QPainter(self)
+        p.setRenderHint(QtGui.QPainter.Antialiasing)
+        tree, hub = v.tree, v.recon_frame
+        if not (tree.isVisible() and hub.isVisible()):
+            p.end()
+            return
+        W = self.width()
+        hy = hub.mapTo(self, QtCore.QPoint(0, 0)).y() + hub.height() / 2
+        n = tree.pm.rowCount()
+        pen = QtGui.QPen(QtGui.QColor(t["accent"]), 2)
+        for i in range(n):
+            rc = tree.visualRect(tree.pm.index(i, 0))
+            y = tree.viewport().mapTo(self, QtCore.QPoint(0, rc.center().y())).y()
+            path = QtGui.QPainterPath(QtCore.QPointF(0, y))
+            path.cubicTo(W * .55, y, W * .45, hy, W, hy)
+            p.setPen(pen)
+            p.setBrush(Qt.NoBrush)
+            p.drawPath(path)
+        e.dot(p, W - 1, hy, 6, t["accent"], ring=t["bg"])
+        p.end()

@@ -281,8 +281,8 @@ def _term_row(p, r, t, sel, f, e):
 
 def root_cols(w, ch):
     """Character columns of Root's Devices (ps): the speed meter takes what the width allows; the legend uses the same."""
-    n = int(max(20, min(46, w / ch - 76)))
-    return dict(ip=28, bar=46, nbar=n, rx=46 + n + 4, tx=46 + n + 16, pc=46 + n + 27)
+    n = int(max(16, min(46, w / ch - 82)))
+    return dict(ip=34, bar=52, nbar=n, rx=52 + n + 4, tx=52 + n + 16, pc=52 + n + 27)
 
 
 def root_row(kind):
@@ -294,11 +294,11 @@ def root_row(kind):
             return x + ch * n
         if kind == "device":           # ps: STAT NAME IP [bar] SIZE
             put(p, c(0), y, "R" if L.on(d) else "S", f, ink)
-            put(p, c(3), y, d["name"], f, ink, w=ch * 24)
-            put(p, c(28), y, d["ip"], f, mute, w=ch * 16)
+            put(p, c(3), y, d["name"], f, ink, w=ch * 30)
+            put(p, c(34), y, d["ip"], f, mute, w=ch * 16)
             g = root_cols(w, ch)
             n = g["nbar"]; lit = max(1, round(share(d, vmax) * n)) if total(d) else 0
-            put(p, c(46), y, "[" + "|" * lit + " " * (n - lit) + "]", f, mute if not sel else ink)
+            put(p, c(52), y, "[" + "|" * lit + " " * (n - lit) + "]", f, mute if not sel else ink)
             put(p, c(g["rx"]), y, e.fmt_size(d["down"]), f, ink, "l", ch * 10)
             put(p, c(g["tx"]), y, e.fmt_size(d["up"]), f, ink, "l", ch * 10)
             put(p, c(g["pc"]), y, "%d%%" % round(100 * total(d) / max(1, d.get("_sum", 1))) if d.get("_sum") else "", f, mute, "l", ch * 5)
@@ -338,7 +338,7 @@ def root_head(p, w, h, ctx):
     x = 12
     W = lambda k: e.T_(k).upper()                  # noqa: E731  (S, IP, RX, TX, PROTO, MODE stay command-style)
     g = root_cols(w - 24, ch)
-    lab = dict(device=((0, "S"), (3, W("Name")), (28, "IP"), (46, W("Speed")), (g["rx"], "RX"), (g["tx"], "TX"), (g["pc"], "%")),
+    lab = dict(device=((0, "S"), (3, W("Name")), (34, "IP"), (52, W("Speed")), (g["rx"], "RX"), (g["tx"], "TX"), (g["pc"], "%")),
                website=((0, "PROTO"), (6, W("Website")), (42, W("Times")), (56, W("Used by"))),
                flow=((0, W("Duration")), (9, W("Device")), (34, W("To")), (70, W("State"))),
                remote=((0, "MODE"), (12, W("Size")), (24, W("Website")), (62, "IP")))[kind]
