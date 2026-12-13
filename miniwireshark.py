@@ -36285,6 +36285,14 @@ The checks, counted ¦ Les vérifications, comptées ¦ Las comprobaciones, cont
 Warn. ¦ Avert. ¦ Aviso
 last minute ¦ dernière minute ¦ último minuto
 No open alerts on these devices. ¦ Aucune alerte ouverte sur ces appareils. ¦ Ninguna alerta abierta en estos dispositivos.
+Every packet, with its fields and bytes. ¦ Chaque paquet, avec ses champs et ses octets. ¦ Cada paquete, con sus campos y sus bytes.
+Where each piece of information comes from. ¦ D'où vient chaque information. ¦ De dónde viene cada dato.
+Plain answers, and how to read each screen. ¦ Des réponses simples, et comment lire chaque écran. ¦ Respuestas sencillas y cómo leer cada pantalla.
+No Pi-hole or AdGuard Home is connected. Add one with the buttons above to see every device's lookups. ¦ Aucun Pi-hole ni AdGuard Home n'est connecté. Ajoutez-en un avec les boutons ci-dessus pour voir les requêtes de chaque appareil. ¦ No hay ningún Pi-hole ni AdGuard Home conectado. Añada uno con los botones de arriba para ver las consultas de cada dispositivo.
+Details and bytes ¦ Détails et octets ¦ Detalles y bytes
+Packets over time ¦ Paquets au fil du temps ¦ Paquetes a lo largo del tiempo
+1 connection at the last reading ¦ 1 connexion à la dernière lecture ¦ 1 conexión en la última lectura
+%d connections at the last reading ¦ %d connexions à la dernière lecture ¦ %d conexiones en la última lectura
 """
 
 I18N = {"fr": {}, "es": {}}
