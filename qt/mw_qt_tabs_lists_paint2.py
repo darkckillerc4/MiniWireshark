@@ -422,7 +422,7 @@ def phos_head(p, w, h, ctx):
     x = 20; wd = w - 40; y = h / 2 - 8
     U = lambda s: e.T_(s).upper()                       # noqa: E731
     g = phos_cols(wd, ch)
-    cols = dict(device=((x, "No."), (x + ch * 6, "Name"), (x + g["ip"], "Address")) + (((x + g["bar"], "Share"),) if g.get("bar") else ())
+    cols = dict(device=((x, "No."), (x + ch * 6, "Name"), (x + g["ip"], "Address")) + (((x + g["bar"], "%"),) if g.get("bar") else ())
                 + ((x + g["rx"], "Download", "r"), (x + g["tx"], "Upload", "r")),
                 website=((x, "No."), (x + ch * 4, "Website"), (x + wd, "Times", "r")),
                 flow=((x, "Duration"), (x + ch * 9, "Device"), (x + wd * .56, "Status"), (x + wd, "Address", "r")),
