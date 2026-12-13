@@ -339,6 +339,9 @@ class HealthView(QtTab):
                 detail = T("Nothing wrong so far") + ". " + detail; level = "notice"
             else:
                 detail = T("Your network looks fine") + ". " + detail; level = "ok" if st.level == "ok" else st.level
+        stale = self.win.stale_text() if hasattr(self.win, "stale_text") else ""
+        if stale:
+            detail = detail.strip().rstrip(".") + ". " + stale
         self.win.set_head("health", title, detail.strip(), level)
         sig = (tuple(rows), self._open, bool(self.win.beginner_mode), self._why)
         if sig == self._sig:
