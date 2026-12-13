@@ -1227,11 +1227,11 @@ def paint_dashboard(p, w, h, d):
                k["chart_up"], True)]
     if chart is None:
         chart = _DASH["chart"] = ClassicLineChart(
-            k, _tr("Speed right now"), series, _rate_fmt, floor=1000.0,
+            k, _tr("Speed right now" if live else "Last reading"), series, _rate_fmt, floor=1000.0,
             span=span, tr=_tr)
         chart.setAttribute(Qt.WA_DontShowOnScreen, True)
     chart.k = k
-    chart.title = _tr("Speed right now")
+    chart.title = _tr("Speed right now" if live else "Last reading")
     chart.resize(cw - 14, ch - 8)
     chart.set_series(series, span)
     dpr = p.device().devicePixelRatioF() if hasattr(
@@ -1244,11 +1244,11 @@ def paint_dashboard(p, w, h, d):
     if wide:
         rx, rw = m + cw + 12, w - 2 * m - cw - 12
         _box(p, (rx, y, rw, 112), k)
-        _caption(p, k, rx + 16, y + 10, _tr("Right now"))
+        _caption(p, k, rx + 16, y + 10, _tr("Right now" if live else "Last reading"))
         devices = d.get("devices") or []
         online = sum(1 for x in devices if str(x.get("state")) != "GONE"
                      and str(x.get("state")) != "OFFLINE") or len(devices)
-        rows = ((_tr("Devices online"), str(online)),
+        rows = ((_tr("Devices online" if live else "Devices seen"), str(online)),
                 (_tr("Upload"), mw.format_rate(_now(up))),
                 (_tr("Packets per second"),
                  str(round(_now(d.get("packets") or [0])))))
