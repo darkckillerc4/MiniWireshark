@@ -2456,8 +2456,16 @@ class Window(QtWidgets.QMainWindow):
         line = False
         if kind == "side":
             self.body_layout.insertWidget(0, self.nav)
-        elif kind == "tmux" and self.width() >= 1200:
+        elif kind == "tmux" and self.width() >= 1200 and \
+                self.nav.need_width() <= self.width() - sum(
+                    (it.widget().sizeHint().width() + 8)
+                    for it in (self.status.layout().itemAt(i) for i in range(
+                        self.status.layout().count()))
+                    if it.widget() is not None and it.widget() is not
+                    self.nav and it.widget() is not self.status_text):
             # ONE bottom line: the window list, then the status words
+            # (when the list fits beside them: longer words in another
+            # language take the line above the status bar instead)
             self.status.layout().insertWidget(0, self.nav, 1)
             line = True
         elif kind == "tmux":            # above the status bar
