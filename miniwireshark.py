@@ -9334,7 +9334,7 @@ MODERN_STYLES = ('Sleek', 'Signal / Voltage', 'Atlas', 'Scope', 'Fiber', 'Bluepr
 # the same official repository the update check trusts, and no other
 MODERN_PACK_URL = ("https://raw.githubusercontent.com/" + OFFICIAL_UPDATE_REPO +
                    "/main/themes/modern-pack.json")
-MODERN_PACK_SHA256 = "6d536f93a8c178a49a7d6dcd3740c80c904d77495a96d554f8ceae629788eaf9"
+MODERN_PACK_SHA256 = "79a695723c7473dfafdc45f281b08fa08fc363bdbe93efe85a715ad70da1b9fb"
 MODERN_PACK_MAX = 256 * 1024
 MODERN_LINES = {}        # style -> (light line, dark line), from the pack
 MODERN_FONTS = {}        # style -> (body font, title font)
@@ -35633,6 +35633,40 @@ Date ¦ Date ¦ Fecha
 Entry ¦ Entrée ¦ Entrada
 EVENT LOG ¦ JOURNAL DES ÉVÉNEMENTS ¦ REGISTRO DE EVENTOS
 Description ¦ Description ¦ Descripción
+Quiet ¦ Calme ¦ Tranquila
+Steady ¦ Stable ¦ Estable
+Busy ¦ Chargé ¦ Ocupada
+Network activity ¦ Activité du réseau ¦ Actividad de la red
+down ¦ réception ¦ bajada
+up ¦ envoi ¦ subida
+pkts ¦ paquets ¦ paquetes
+DOWN ¦ RÉCEPTION ¦ BAJADA
+UP ¦ ENVOI ¦ SUBIDA
+NAME ¦ NOM ¦ NOMBRE
+SHARE ¦ PART ¦ PARTE
+devices ¦ appareils ¦ dispositivos
+alerts ¦ alertes ¦ alertas
+window ¦ fenêtre ¦ ventana
+scale ¦ échelle ¦ escala
+max ¦ max ¦ máx
+No events ¦ Aucun événement ¦ Sin eventos
+%d more not shown ¦ %d de plus non affichés ¦ %d más sin mostrar
+%d packets/s ¦ %d paquets/s ¦ %d paquetes/s
+total ¦ total ¦ total
+You're looking at example data. Press Start watching to see your own network. ¦ Vous regardez des données d'exemple. Appuyez sur Démarrer pour voir votre propre réseau. ¦ Está viendo datos de ejemplo. Pulse Iniciar para ver su propia red.
+Hide this ¦ Masquer ¦ Ocultar
+No messages yet ¦ Aucun message pour l'instant ¦ Aún no hay mensajes
+new ¦ nouveau ¦ nuevo
+More: Help, What's this?, Settings ¦ Plus : aide, c'est quoi ?, réglages ¦ Más: ayuda, ¿qué es esto?, ajustes
+capture engine ¦ moteur de capture ¦ motor de captura
+device table ¦ table des appareils ¦ tabla de dispositivos
+alert rules ¦ règles d'alerte ¦ reglas de alerta
+display ¦ affichage ¦ pantalla
+DWG ¦ PLAN ¦ PLANO
+SCALE ¦ ÉCHELLE ¦ ESCALA
+REV ¦ RÉV ¦ REV
+link up ¦ lien actif ¦ enlace activo
+link idle ¦ lien inactif ¦ enlace inactivo
 """
 
 I18N = {"fr": {}, "es": {}}
