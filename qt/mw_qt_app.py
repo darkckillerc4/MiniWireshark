@@ -1342,6 +1342,19 @@ class NavBar(QtWidgets.QFrame):
                 look, f"  {n}")
         return text
 
+    def badge_name(self, name, n):
+        """The accessible name: the view, and what its badge counts."""
+        label = self.win.tab_label(name)
+        if not n:
+            return label
+        k = int(n)
+        if name == "alerts":
+            part = T("1 alert") if k == 1 else T("%d alerts") % k
+        else:
+            part = T("1 health check") if k == 1 else \
+                T("%d health checks") % k
+        return f"{split_emoji(label)[1] or label}: {part}"
+
     def sync(self):
         cur = self.win.current_name()
         for i, name in enumerate(self.order):
@@ -1352,9 +1365,7 @@ class NavBar(QtWidgets.QFrame):
             b.setChecked(on)
             b.setText(self.item_text(name, on, i))
             n = self.badges.get(name)
-            b.setAccessibleName(
-                (self.win.overall_status().headline) if n and name == "alerts"
-                else self.win.tab_label(name))
+            b.setAccessibleName(self.badge_name(name, n))
             icon = self.item_icon(name, on)
             b.setIcon(icon if icon is not None else QtGui.QIcon())
             b.setFocusPolicy(Qt.TabFocus if on else Qt.NoFocus)
@@ -1925,6 +1936,7 @@ class Window(QtWidgets.QMainWindow):
         self.banner_text.setText(self.banner_words())
         show = bool(self.beginner_mode and self.modern_on() and
                     self.ctl.data_mode == "demo" and
+                    self.current_name() == "dash" and   # said once, here;
                     not self.config.get("ui.first_run_banner", False))
         self.banner.setVisible(show)
 
@@ -2408,6 +2420,7 @@ class Window(QtWidgets.QMainWindow):
                 tab.refresh()
         self.nav.sync()
         self._sync_folio()
+        self._sync_banner()        # the example-data note lives on the Dash
         if prev and prev != name:
             self.crt.boot(["[ OK ] " + self.tab_label(name).lower()
                            .split(" ", 1)[-1]], 200, 300)
@@ -2720,7 +2733,7 @@ class Window(QtWidgets.QMainWindow):
         one = self._merged_row()                        # the one row
         wide = self.width() >= 1180 and bool(self.style_name())  # Tk: none
         tk = getattr(self, "_hdr_tokens", {"key", "sub"})
-        self.search_key.setVisible(wide and not one and "key" in tk)
+        self.search_key.setVisible(False)       # Ctrl+K stays in the tooltip
         self.hdr_subtitle.setVisible(self.width() >= 1100 and not one and
                                      "sub" in tk)
         self.hdr_title.setVisible(self._chrome_level < 2)
@@ -3239,7 +3252,7 @@ class Window(QtWidgets.QMainWindow):
         said = {" ".join(str(a.reason).lower().split()) for a in alerts}
         bad = [r for r in bad       # a failing check an alert already names
                if " ".join(T(labels[r[0]]).lower().split()) not in said]
-        items = [("alert", a.id, a.reason, "alerts") for a in alerts] + \
+        items = [("alert", a.id, T(a.reason), "alerts") for a in alerts] + \
             [("health", r[0], T(labels[r[0]]), "health") for r in bad]
         n_alert, n_bad = len(alerts), len(bad)
         count = len(items)
@@ -3388,7 +3401,13 @@ class Window(QtWidgets.QMainWindow):
     def _badges(self):
         st = self.overall_status()
         n = st.count                       # THE count: same as the headline
-        b = {"alerts": str(n)} if n else {}
+        # each tab's badge is its own part of that count (labelled so in its
+        # accessible name; the Alerts head says what the rest is)
+        b = {}
+        if st.n_alert:
+            b["alerts"] = str(st.n_alert)
+        if st.n_health:
+            b["health"] = str(st.n_health)
         said = getattr(self, "_said_head", "")
         line = st.headline + (": " + st.parts if st.parts and st.n_alert
                               and st.n_health else "")   # "3 things: 2 + 1"

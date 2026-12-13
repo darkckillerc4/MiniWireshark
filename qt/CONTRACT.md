@@ -242,15 +242,17 @@ sentence says `st.headline`.
 network looks fine" (or "Nothing checked yet" / "Nothing wrong so far" when
 nothing has run); only alerts gives "1 alert needs attention" / "N alerts
 need attention"; anything else gives "1 thing needs a look" / "N things to
-check", always with the same N as `count`. The Alerts badge is `count` (so a
-failing health check shows on the Alerts tab too, and the badge always
-equals the headline's number). The status bar message repeats the headline
+check", always with the same N as `count`. Round G: each nav badge is its OWN
+part of that count, never the whole: Alerts = `n_alert`, Health = `n_health`
+(no badge at 0), and the accessible name says what is counted ("Alerts: 2
+alerts", "Health: 1 health check"; `NavBar.badge_name`). The Alerts head
+explains the rest with `st.parts`. The status bar message repeats the headline
 only when it is new, and is replaced or cleared when the verdict changes.
 Counts of other things (devices, notices, "N shown") are different words and
 never say "alerts" or "things to check".
 
 `check_qt.py` (`count_checks`) enforces it on every view and every style:
-badge text = count = headline number = the number the Dashboard paints
+badge text = its part (alerts + health = count) = headline number = the number the Dashboard paints
 (`canvas.data["status"]`) = the window title; page heads that quote a count
 quote this one.
 
@@ -260,8 +262,11 @@ quote this one.
   (`n_alert` alerts + `n_health` health checks; empty when `count` is 0).
   A page that shows only a part of the total says which part it is and may
   quote `st.parts` ("2 alerts + 1 health check = 3 things to check"). The
-  Alerts badge is the full `count`; if a view shows only the alert part it
-  labels it as such and the Alerts head explains the rest with `parts`.
+  Alerts badge is `n_alert` and the Health badge `n_health` (round G); a
+  view that shows only one part labels it, and the Alerts head explains the
+  rest with `parts`. `st.items` is `(kind, id, text, view)`; a view that
+  lists "what needs attention" lists every item (alerts and checks), or says
+  plainly which part it lists and links the rest to its view.
 * The folio / page index is never a number that could read as a count:
   `view_folio(name)` is a roman numeral (Atlas "Plate IV", Blueprint
   "Sheet IV/XV", Scope "CH IV", Fiber "port IV", Signal/Swiss/Studio "IV")
@@ -276,3 +281,22 @@ quote this one.
   "Not watching" (never "Nothing checked yet") while devices are listed.
 * `win._apply_margins()` recomputes the body margins for the current
   width and look (called on resize and after a look change).
+
+## Round G: shell guards
+
+* `check_qt.control_guard` (every Modern look, Beginner and Advanced, 1024 and
+  1440; run the whole check with MW_LANG=fr / es too): no always-visible
+  control (header, capture row, status bar, navigation) may be cut by its
+  container or the window, be too narrow for its own text, be "empty" (its
+  text and icon indistinguishable from its fill in the rendered window), or
+  share pixels with another control. `MW_GUARD_ONLY=1` runs just this guard
+  (about a minute).
+* Swiss rail below 800 px of window height: `navShort` tightens the nav rows
+  and the Start / Stop blocks so Start, Stop, the four groups and every view
+  name fit at 1024 x 690 in en / fr / es; the rail is re-placed when the
+  height crosses 800.
+* A `[inHeader]` capture-bar rule styles descendants: when `inHeader`
+  flips, every child is re-polished (`_place_chrome`).
+* The example-data banner shows once, on the Dashboard only (the status bar's
+  "Demo data" pill is the permanent mark). The Ctrl+K chip is gone from the
+  header (the shortcut stays in the tooltip and the palette).

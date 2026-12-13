@@ -321,14 +321,26 @@ def count_checks(win, tag, st=None, view=None):
              f"({st.n_alert}+{st.n_health})")
     if len({(i[0], i[1]) for i in st.items}) != len(st.items):
         fail(f"{tag}: the status lists an item twice")
-    badge = win.nav.badges.get("alerts")
-    if (badge or "0") != str(n):
-        fail(f"{tag}: nav badge {badge!r} but the status counts {n}")
-    b = win.nav.buttons.get("alerts")
-    if b is not None and b.isVisible() and n:
-        shown = re.findall(r"\d+", b.text())
-        if not shown or shown[-1] != str(n):
-            fail(f"{tag}: the Alerts tab reads {b.text()!r}, count {n}")
+    # each badge is its own part of the count, labelled in its accessible
+    # name ("2 alerts"); together they are the headline's number
+    for nm, part in (("alerts", st.n_alert), ("health", st.n_health)):
+        badge = win.nav.badges.get(nm)
+        if (badge or "0") != str(part):
+            fail(f"{tag}: nav badge {nm} {badge!r} but its part is {part}")
+        b = win.nav.buttons.get(nm)
+        if b is None or not b.isVisible():
+            continue
+        if part:
+            shown = re.findall(r"\d+", b.text())
+            if not shown or shown[-1] != str(part):
+                fail(f"{tag}: the {nm} tab reads {b.text()!r}, part {part}")
+            if str(part) not in b.accessibleName() or \
+                    b.accessibleName().strip() == b.text().strip():
+                fail(f"{tag}: the {nm} badge is not labelled in its "
+                     f"accessible name: {b.accessibleName()!r}")
+        elif re.search(r"\d", b.text()):
+            fail(f"{tag}: the {nm} tab shows {b.text()!r} with no "
+                 f"{nm} to look at")
     nums = re.findall(r"\d+", st.headline)
     if n and nums and int(nums[0]) != n:
         fail(f"{tag}: headline {st.headline!r} but the count is {n}")
