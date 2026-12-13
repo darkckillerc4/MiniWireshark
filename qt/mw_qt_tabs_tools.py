@@ -1705,7 +1705,7 @@ class HelpView(QtTab):
         col.addLayout(tr)
         holder = QtWidgets.QWidget()
         holder.setLayout(col)
-        holder.setMaximumWidth(780)
+        holder.setMaximumWidth(980)
         body.addWidget(holder, 1)
         body.addStretch(0)
         self.topic = None

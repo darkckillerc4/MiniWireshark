@@ -295,10 +295,13 @@ class StyleBar(QtWidgets.QWidget):
         QtCore.QTimer.singleShot(0, self._no_autofocus)
 
     def _no_autofocus(self):
+        """A view opens with nothing focused: the ring means "the keyboard is here", not "a page just opened"."""
+        v = self
+        while v is not None and not isinstance(v, qa.QtTab):
+            v = v.parentWidget()
         fw = QtWidgets.QApplication.focusWidget()
-        if fw is not None and self.isAncestorOf(fw) and not getattr(self, "_user", False):
-            if QtWidgets.QApplication.mouseButtons() == Qt.NoButton and (self.window() is not None):
-                fw.clearFocus()
+        if fw is not None and (v or self).isAncestorOf(fw) and QtWidgets.QApplication.mouseButtons() == Qt.NoButton:
+            fw.clearFocus()
 
     def paintEvent(self, _ev):
         t, k, eng = tokens()
@@ -409,8 +412,17 @@ class StyleBar(QtWidgets.QWidget):
             w.setVisible(not hidden)
         self.updateGeometry()
         self.update()
-        if self.parentWidget() is not None and self.parentWidget().layout() is not None:
-            self.parentWidget().layout().invalidate()
+        QtCore.QTimer.singleShot(0, self._relayout)        # the new fonts and frames are polished by now: measure again
+
+    def _relayout(self):
+        for it in self.items:
+            it["w"].updateGeometry()
+        for c in self.cells:
+            c.updateGeometry()
+        self.flow.invalidate(); self.updateGeometry(); self.update()
+        pw = self.parentWidget()
+        if pw is not None and pw.layout() is not None:
+            pw.layout().invalidate()
 
     lead = None
 

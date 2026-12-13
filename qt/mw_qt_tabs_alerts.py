@@ -57,7 +57,7 @@ class DetailCard(QtWidgets.QFrame):
         self.h1 = self._h(T("What it means")); self.means = self._body()
         self.h2 = self._h(T("What to do")); self.steps = self._body()
         self.h3 = self._h(T("What was seen")); self.seen = self._body(); self.seen.setObjectName("muted")
-        self.primary = QtWidgets.QPushButton(); self.primary.setObjectName("primary")
+        self.primary = QtWidgets.QPushButton(); self.primary.setObjectName("alertAct")      # the card's own look, never the loud solid CTA
         self.ackb = QtWidgets.QPushButton(T("Ignore: I know this"))
         self.copy = QtWidgets.QPushButton(T("Copy report"))
         self.more = QtWidgets.QPushButton(T("Details"))
@@ -74,6 +74,7 @@ class DetailCard(QtWidgets.QFrame):
         self.copy.clicked.connect(lambda: view._copy(self.key))
         self.more.clicked.connect(lambda: view._open_key(self.key))
         self.key = None
+        self._styled = None
         self.set_margins()
 
     def _h(self, s):
@@ -90,14 +91,76 @@ class DetailCard(QtWidgets.QFrame):
         pad = max(pad, 14)
         self.lay.setContentsMargins(pad, pad + 6, pad, pad)
 
+    HEADS = {}
+
+    def restyle(self, eng, st, t):
+        """The inspector in the voice of the style: headings, action buttons, rules (not one card for all twelve)."""
+        key = (st, t.get("accent"), t.get("bg"))
+        if key == self._styled:
+            return
+        self._styled = key
+        g = lambda k, fb="#888888": t.get(k) or fb          # noqa: E731
+        text, mut, acc, edge = g("text"), g("muted"), g("accent"), g("edge")
+        fam = (lambda r: eng.font_css(st, r)) if hasattr(eng, "font_css") else (lambda r: "sans-serif")
+        mono, serif = fam("mono"), fam("serif")
+        for w, base in ((self.h1, "What it means"), (self.h2, "What to do"), (self.h3, "What was seen")):
+            b = T(base)
+            w.setText({"Root": "-- %s --" % b.lower(), "Phosphor": "== %s ==" % b.upper(), "Blueprint": b.upper(),
+                       "Swiss": b, "Atlas": b}.get(st, b))
+        btn = "QPushButton#alertAct,QPushButton{padding:5px 12px;}"
+        look = {
+            "Root": "QLabel{font-family:%s;} QPushButton{background:transparent;border:none;font-family:%s;color:%s;padding:2px 4px;}"
+                    "QPushButton:disabled{color:%s;}" % (mono, mono, g("link"), mut),
+            "Phosphor": "QLabel{font-family:%s;} QPushButton{background:transparent;border:none;font-family:%s;color:%s;padding:2px 4px;}"
+                        "QPushButton:disabled{color:%s;}" % (mono, mono, acc, mut),
+            "Swiss": "QPushButton{background:transparent;border:none;text-decoration:underline;font-weight:bold;padding:3px 0;margin-right:10px;}"
+                     "QPushButton:disabled{color:%s;}" % mut,
+            "Atlas": "QLabel{font-family:%s;} QPushButton{background:transparent;border:none;font-family:%s;font-style:italic;"
+                     "text-decoration:underline;padding:3px 4px;} QPushButton:disabled{color:%s;}" % (serif, serif, mut),
+            "Blueprint": "QLabel{font-family:%s;} QPushButton{background:transparent;border:1px solid %s;border-radius:0;font-family:%s;padding:4px 10px;}"
+                         "QPushButton:disabled{color:%s;border-color:%s;}" % (mono, text, mono, mut, mut),
+            "Scope": "QPushButton{background:transparent;border:1px solid %s;border-radius:2px;color:%s;padding:4px 12px;}"
+                     "QPushButton:disabled{color:%s;border-color:%s;}" % (acc, acc, mut, mut),
+            "Studio": "QPushButton{background:%s;border:1px solid #000;border-bottom:2px solid #000;border-radius:3px;padding:4px 12px;}"
+                      "QPushButton:disabled{color:%s;}" % (g("raised"), mut),
+            "Fiber": "QPushButton{background:transparent;border:1px solid %s;border-radius:14px;color:%s;padding:4px 14px;}"
+                     "QPushButton:disabled{color:%s;border-color:%s;}" % (acc, acc, mut, mut),
+            "Signal / Voltage": "QPushButton{background:transparent;border:2px solid %s;border-radius:0;font-weight:bold;padding:3px 10px;}"
+                                "QPushButton:disabled{color:%s;border-color:%s;}" % (text, mut, mut),
+        }.get(st, "QPushButton{background:transparent;border:1px solid %s;border-radius:8px;color:%s;padding:4px 12px;}"
+                  "QPushButton:disabled{color:%s;border-color:%s;}" % (acc, acc, mut, mut))
+        self.setStyleSheet(look)
+
     def paintEvent(self, _ev):
         eng = load_style_engine()
         if eng is None:
             return
         st = eng.STATE.get("style") or ""; dark = bool(eng.STATE.get("dark"))
+        t = eng.palette(st, dark)
+        if st:
+            self.restyle(eng, st, t)
         p = QtGui.QPainter(self)
         try:
-            eng.paint_card(p, QtCore.QRectF(1, 1, self.width() - 2, self.height() - 2), st, eng.palette(st, dark), None, None, False, dark)
+            p.setRenderHint(QtGui.QPainter.Antialiasing)
+            w, h = self.width(), self.height()
+            C = QtGui.QColor
+            if st == "Root":                                   # monospace sections between `--` rules
+                p.setPen(QtGui.QPen(C(t["edge"]), 1, Qt.DashLine)); p.drawLine(0, 1, w, 1); p.drawLine(0, h - 2, w, h - 2)
+            elif st == "Phosphor":
+                p.setPen(QtGui.QPen(C(t["accent"]), 1)); p.setBrush(Qt.NoBrush); p.drawRect(QtCore.QRectF(1.5, 1.5, w - 3, h - 3))
+            elif st == "Swiss":                                # a ruled column: heavy rule on top, hairline on the left
+                p.fillRect(QtCore.QRectF(0, 0, w, 3), C(t["text"])); p.fillRect(QtCore.QRectF(0, 3, 1, h), C(t["line"]))
+            elif st == "Atlas":                                # a caption block between double rules
+                p.setPen(QtGui.QPen(C(t["text"]), 1)); p.drawLine(0, 1, w, 1); p.drawLine(0, 4, w, 4); p.drawLine(0, h - 2, w, h - 2)
+            elif st == "Blueprint":                            # a title block: boxed, with the header cell ruled off
+                p.setPen(QtGui.QPen(C(t["text"]), 1)); p.setBrush(Qt.NoBrush); p.drawRect(QtCore.QRectF(.5, .5, w - 1, h - 1))
+                p.drawLine(0, 34, w, 34)
+            elif st == "Scope":                                # a panel with corner ticks and an accent label bar
+                p.fillRect(QtCore.QRectF(0, 0, w, h), C(t["panel"])); p.setPen(QtGui.QPen(C(t["accent"]), 1))
+                for (x, y, dx, dy) in ((1, 1, 1, 1), (w - 2, 1, -1, 1), (1, h - 2, 1, -1), (w - 2, h - 2, -1, -1)):
+                    p.drawLine(x, y, x + dx * 10, y); p.drawLine(x, y, x, y + dy * 10)
+            else:
+                eng.paint_card(p, QtCore.QRectF(1, 1, w - 2, h - 2), st, t, None, None, False, dark)
         finally:
             p.end()
 
@@ -163,7 +226,7 @@ class AlertsView(QtTab):
         self.empty = self.win.empty_state(self, "nodata", "All clear", "Anything unusual on your network shows up here.")
         lay.addWidget(self.empty, 1); self.empty.hide()
         self.body = body
-        self._sig = None; self._open_groups = set(); self._rows = {}
+        self._sig = None; self._open_groups = set(); self._auto = set(); self._rows = {}
 
     # ---- data ----------------------------------------------------------
     def _more_menu(self):
@@ -239,6 +302,10 @@ class AlertsView(QtTab):
                         if gk in done:
                             continue
                         done.add(gk)
+                        if gk not in self._auto:             # a folded group opens once, so the page is not a blank with one line
+                            self._auto.add(gk)
+                            if len(grp) <= 12:
+                                self._open_groups.add(gk)
                         n += 1
                         newest = max(grp, key=lambda x: x["ts"])
                         out.append(dict(kind="group", key=gk, sev="INFO", i=n, n=n, akind=r["akind"], count=len(grp), group=True,
@@ -441,7 +508,7 @@ class AlertsView(QtTab):
             self.win.show_device(a.device_key)
 
     def reset(self):
-        self._sig = None; self._open_groups = set()
+        self._sig = None; self._open_groups = set(); self._auto = set()
         self.list.set_entries([])
 
     def on_style(self):

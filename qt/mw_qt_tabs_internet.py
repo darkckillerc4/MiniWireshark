@@ -202,7 +202,7 @@ class ConnectionsView(NetView):
             cls = T(str(v[2])) + (" · " + T("not encrypted") if f.encrypted == "no" and f.remote_public else "")
             out.append(dict(key=f.fid, name=str(v[1]), cls=cls, ip=str(v[0]), status=news or str(v[6]),
                             active=not news, up=f.bytes_out, down=f.bytes_in, open=not f.closed, dur=str(v[5]),
-                            ranked=s == 1))
+                            ranked=s in (1, 2)))
         return out
 
     def tip(self, d):

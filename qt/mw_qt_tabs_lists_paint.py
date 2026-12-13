@@ -18,6 +18,12 @@ import mw_qt_app as qa
 KINDS = ("device", "website", "flow", "remote")
 
 
+def rank_no(d, i, fmt="%02d", blank=""):
+    """A number only where order means something: the list is sorted by traffic or count. Else `blank`."""
+    return blank if d.get("ranked") is False else fmt % (i + 1)
+
+
+
 class Spec:
     """mode "rows": one item per line, height h. mode "tiles": cells at least w wide (they stretch to fill the line), h high.
     head / foot: (height, painter(p, w, h, ctx)) or None."""
@@ -245,6 +251,18 @@ def sleek_device(p, r, d, i, vmax, sel, t, dark, st):
     put(p, x + w - 20, cy(QRectF(x, y, w, h), 14), e.fmt_size(total(d)), e.num_font(st, 14, True), t["text"], "r")
 
 
+def scale_head(lane):
+    """A caption over the bar column of a device list: 0 at its start, the busiest device's data at its end; the value column is named."""
+    def paint(p, w, h, ctx):
+        e = E(); t = ctx["t"]; st = ctx["st"]; f = e.font(st, 12)
+        bx, bw, rx = lane(w)
+        e.text(p, bx, h - 20, "0", f, t["muted"], raw=True)
+        e.text(p, bx + bw, h - 20, e.fmt_size(max(ctx["vmax"], 1)), f, t["muted"], "r", raw=True)
+        e.text(p, bx + bw / 2, h - 20, e.T_("Data used"), f, t["muted"], "c", raw=True)
+        e.text(p, rx, h - 20, e.T_("Total"), f, t["muted"], "r", raw=True)
+    return paint
+
+
 def sleek_website(p, r, d, i, vmax, sel, t, dark, st):
     e = E(); x, y, w, h = r.x() + 6, r.y() + 6, r.width() - 12, r.height() - 12
     _card(p, x, y, w, h, sel, t, dark)
@@ -310,7 +328,7 @@ def signal_row(kind):
         age = time.time() - d.get("_flash", 0)
         if age < .4:
             e.box(p, r, e.C(t["accent"], .35 * (1 - age / .4)))
-        put(p, r.x() + x0, y, "%02d" % (i + 1), f, t["accent"] if sel else t["muted"])
+        put(p, r.x() + x0, y, rank_no(d, i), f, t["accent"] if sel else t["muted"])
         fr = SIG_FR[kind]; lead = 44
         cols = COLS[kind]
         for n, ((cid, _l, al), (cx, cw)) in enumerate(zip(cols, widths(fr[1:], w - 2 * x0 - lead))):
@@ -442,7 +460,7 @@ def atlas_remote(p, r, d, i, vmax, sel, t, dark, st):
     e.box(p, QRectF(x, y, w, h), t["raised"] if sel else None, t["accent"] if sel else t["text"], 2 if sel else 1)
     e.box(p, QRectF(x + 3, y + 3, w - 6, h - 6), None, t["text"], 1, a=.35)
     f = e.font(st, 12, families=["Sitka Text", "Georgia"])
-    ref = "%s%d" % (chr(65 + (i // 4) % 26), i % 4 + 1)
+    ref = rank_no(d, i, "%d")
     put(p, x + 12, y + 10, ref, e.font(st, 20, True, families=["Sitka Text", "Georgia"]), t["accent"])
     put(p, x + w - 12, y + 12, e.fmt_size(total(d)), e.num_font(st, 13), t["text"], "r")
     put(p, x + 12, y + 44, d["name"], e.font(st, 14), t["text"], w=w - 24)
@@ -626,7 +644,7 @@ def fiber_remote(p, r, d, i, vmax, sel, t, dark, st):
 
 
 def register():
-    reg("Sleek", "device", Spec("rows", 64, sleek_device))
+    reg("Sleek", "device", Spec("rows", 64, sleek_device, head=(26, scale_head(lambda w: (6 + (w - 12) * .56, (w - 12) * .24, w - 26)))))
     reg("Sleek", "website", Spec("tiles", 96, sleek_website, w=330))
     reg("Sleek", "flow", Spec("rows", 56, sleek_flow))
     reg("Sleek", "remote", Spec("tiles", 124, sleek_remote, w=280))
@@ -640,7 +658,7 @@ def register():
     reg("Scope", "website", Spec("rows", 30, scope_website, head=(26, scope_head), foot=(32, scope_foot)))
     reg("Scope", "flow", Spec("rows", 32, scope_flow, head=(26, scope_head), foot=(32, scope_foot)))
     reg("Scope", "remote", Spec("tiles", 92, scope_remote, w=230, head=(26, scope_head), foot=(32, scope_foot)))
-    reg("Fiber", "device", Spec("rows", 56, fiber_device))
+    reg("Fiber", "device", Spec("rows", 56, fiber_device, head=(26, scale_head(lambda w: (w * .30 + 6, w - 110 - w * .30 - 12, w - 24)))))
     reg("Fiber", "website", Spec("rows", 44, fiber_website))
     reg("Fiber", "flow", Spec("rows", 52, fiber_flow))
     reg("Fiber", "remote", Spec("rows", 60, fiber_remote))

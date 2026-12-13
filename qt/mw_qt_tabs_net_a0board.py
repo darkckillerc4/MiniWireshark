@@ -136,6 +136,9 @@ class Skin:
     def rh(self, e, cw, board):
         return self.row
 
+    def span(self, e):                           # True: this entry takes a whole row of the grid
+        return False
+
     def decor(self, ink, board, W, H):           # painted in content coordinates, under the entries
         pass
 
@@ -214,6 +217,9 @@ class Board(QtWidgets.QAbstractScrollArea):
             if e["kind"] == "head":
                 flush()
                 cells.append((QRectF(x0, y, inner, sk.head_h), e)); y += sk.head_h + sk.gap / 2
+            elif cols > 1 and sk.span(e):
+                flush()
+                cells.append((QRectF(x0, y, inner, sk.rh(e, inner, self)), e)); y += cells[-1][0].height() + sk.gap
             else:
                 h = sk.rh(e, cw, self)
                 line.append((None, e, h))

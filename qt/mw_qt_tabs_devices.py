@@ -300,6 +300,7 @@ class RowsView(QtTab):
             if d["key"] in keep:
                 self.list.selectionModel().select(self.items.index(i, 0), QtCore.QItemSelectionModel.Select)
         has = bool(rows)
+        self._anchor(rows)
         self.list.setVisible(has); self.cols.setVisible(has and self.cols.height() > 0)
         self.foot.setVisible(has and self.foot.height() > 0)
         self.empty.setVisible(not has)
@@ -312,6 +313,23 @@ class RowsView(QtTab):
             self.empty.set(T("Nothing matches") if self.filtering() else T(self.empty_title), self.empty_text(),
                            None)
         self._sel_changed()
+
+    def _anchor(self, rows):
+        """A short list sits at the top and its summary follows it at once, instead of floating at the foot of an empty page."""
+        spec = spec_of(self.kind)
+        if spec is None or not rows:
+            self.list.setMaximumHeight(16777215); return
+        per = max(1, int(max(self.list.viewport().width(), 200) // spec.w)) if spec.mode == "tiles" else 1
+        need = -(-len(rows) // per) * self.cell.height() + 28
+        room = max(self.height() - 180, 240)
+        self.list.setMaximumHeight(int(need) if need < room * .6 else 16777215)
+        lay = self.layout()
+        short = need < room * .6
+        lay.setStretchFactor(self.list, 0 if short else 1)
+        if short and not getattr(self, "_gap", None):
+            self._gap = QtWidgets.QWidget(); lay.addWidget(self._gap, 1)
+        if getattr(self, "_gap", None):
+            self._gap.setVisible(short)
 
     def _flash_tick(self):
         self.list.viewport().update()

@@ -54,15 +54,13 @@ def toc_item(c, p, r, it, sel, hov, row):
         if on:
             e.box(p, r, t["text"])
         e.hline(p, r.x(), r.right(), r.bottom() - .5, t["text"], 1, .25)
-        tx(c, p, r.x() + 12, cy, "%02d" % n, c.nf(14, True), t["bg"] if on else t["muted"])
-        tx(c, p, r.x() + 46, cy, text, c.f(13, True), t["bg"] if on else ink, r.width() - 56)
+        tx(c, p, r.x() + 16, cy, text, c.f(13, True), t["bg"] if on else ink, r.width() - 28)   # a reference list: no numbers
     elif st == "Atlas":
         if on:
             e.box(p, r, t["select"])
         tx(c, p, r.x() + 14, cy, text, c.serif(14, on), ink, r.width() - 70)
         w = min(r.width() - 90, sk().twid(text, c.serif(14, on)))
         e.hline(p, r.x() + 20 + w, r.right() - 44, cy + 7, t["muted"], 1, dash=[1, 3])
-        tx(c, p, r.right() - 14, cy, str(n), c.serif(13), t["muted"], al="r")
     elif st == "Scope":
         if on:
             e.box(p, r.adjusted(4, 2, -4, -2), None, t["accent"], 1)
@@ -76,8 +74,7 @@ def toc_item(c, p, r, it, sel, hov, row):
         e.hline(p, r.x() + 8, r.right() - 8, r.bottom() - .5, ink, 1, .3)
         if on:
             e.box(p, r.adjusted(8, 1, -8, -1), None, ink, 1.5)
-        tx(c, p, r.x() + 14, cy, "H-%02d" % n, c.mono(12), t["muted"])
-        tx(c, p, r.x() + 58, cy, text, c.mono(13, on), ink, r.width() - 68)
+        tx(c, p, r.x() + 16, cy, text, c.mono(13, on), ink, r.width() - 28)
     elif st == "Studio":
         e.dot(p, r.x() + 18, cy, 4, t["accent"] if on else t["border"])
         if on:
@@ -86,8 +83,7 @@ def toc_item(c, p, r, it, sel, hov, row):
     elif st == "Swiss":
         if on:
             e.box(p, QRectF(r.x() + 6, r.y() + 6, 5, r.height() - 12), t["accent"])
-        tx(c, p, r.x() + 20, cy, "%02d" % n, c.nf(22, True), t["accent"] if on else t["muted"])
-        tx(c, p, r.x() + 66, cy, text, c.f(14, on), ink, r.width() - 76)
+        tx(c, p, r.x() + 22, cy, text, c.f(14, on), ink, r.width() - 34)
     elif st == "Root":
         if on:
             e.box(p, r, t["text"])
@@ -195,13 +191,13 @@ def heading_html(c, title, n):
     if st == "Swiss":
         return (f"<div style='font-family:{fam('display')};font-size:44px;"
                 f"font-weight:800;color:{t['text']}'><span style='color:"
-                f"{t['accent']}'>{n:02d}</span>&nbsp;{ti}</div><hr>")
+                f"{t['accent']}'>&#9632;</span>&nbsp;{ti}</div><hr>")
     if st == "Atlas":
         return (f"<div style='font-family:{fam('serif')};font-size:30px;"
                 f"font-weight:700;color:{t['text']}'>{ti}</div>"
                 f"<div style='font-family:{fam('serif')};font-size:13px;"
                 f"font-style:italic;color:{t['muted']}'>"
-                f"{esc(T('Plate'))} {n}</div><hr>")
+                f"{esc(T('Help'))}</div><hr>")
     if st == "Root":
         return (f"<div style='font-family:{fam('mono')};font-size:13px;"
                 f"font-weight:700;color:{t['text']}'>{esc(T('NAME'))}</div>"
@@ -215,7 +211,7 @@ def heading_html(c, title, n):
                 f"{'-' * 40}</div><br>")
     if st == "Blueprint":
         return (f"<div style='font-family:{fam('mono')};font-size:12px;"
-                f"color:{t['muted']}'>{esc(T('SHEET'))} H-{n:02d}</div>"
+                f"color:{t['muted']}'>{esc(T('HELP'))}</div>"
                 f"<div style='font-family:{fam('mono')};font-size:22px;"
                 f"font-weight:700;color:{t['text']}'>{ti.upper()}</div><hr>")
     if st == "Scope":
@@ -223,7 +219,7 @@ def heading_html(c, title, n):
                 f"font-weight:700;color:{t['accent']}'>{ti.upper()}</div><hr>")
     if st == "Studio":
         return (f"<div style='font-size:12px;font-weight:700;color:"
-                f"{t['muted']}'>{esc(T('HELP'))} / {n:02d}</div>"
+                f"{t['muted']}'>{esc(T('HELP'))}</div>"
                 f"<div style='font-size:24px;font-weight:700;color:"
                 f"{t['text']}'>{ti}</div><hr>")
     if st == "Fiber":
