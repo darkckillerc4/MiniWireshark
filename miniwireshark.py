@@ -58896,6 +58896,8 @@ class SideNav:
                 pass
         self.order = ids
         self._paint_badges()
+        if self.narrow and getattr(self, "_win_w", None):
+            self.set_width(self._win_w)   # names in a new language
         self.schedule()
         with contextlib.suppress(tk.TclError, RuntimeError):
             self.frame.after_idle(self.scroll_to_selected)
@@ -59062,8 +59064,14 @@ class SideNav:
     def set_width(self, window_width):
         """The wide list above SIDENAV_NARROW_BELOW pixels of window,
         the narrow one below; both keep every name and caption."""
+        self._win_w = window_width
         narrow = window_width < px(SIDENAV_NARROW_BELOW)
         w = px(SIDENAV_NARROW if narrow else SIDENAV_WIDTH)
+        if narrow:
+            # never a clipped name: a font with wider glyphs (a colour
+            # emoji font draws the icons wider) widens the narrow list,
+            # up to the wide one, instead of cutting the longest name
+            w = max(w, min(px(SIDENAV_WIDTH), self._need_width()))
         if w != self.width or not _int(self.frame.cget("width")):
             self.width = w
             self.narrow = narrow
@@ -59083,6 +59091,19 @@ class SideNav:
                     self.hint.pack_forget()
                 elif not self.hint.winfo_manager():
                     self.hint.pack(side="left")
+
+    def _need_width(self):
+        """The narrow list's width that shows every row's name whole, in
+        its bold (selected) face: the inner pad, the tick, the name with
+        its pad, the badge and the rule."""
+        need = 0
+        bold = tkfont.Font(font=mw_font(10, "bold"))
+        for _row, _tick, lbl, badge in self.tabs.values():
+            with contextlib.suppress(tk.TclError):
+                b = badge.winfo_reqwidth() if badge.winfo_manager() else 0
+                need = max(need, bold.measure(str(lbl.cget("text")))
+                           + 2 * 6 + 3 + b)
+        return need + 2 * 4 + 1 + 2 if need else 0
 
     def set_compact(self, compact):
         if compact != self.compact:
@@ -120970,7 +120991,10 @@ def gt_v6_ux_modern(app, ctx):
         # 1024x690: the narrow list; every row and caption whole
         root.geometry(px_geo("1024x690"))
         _gui_pump(root, 0.8)
-        assert sn.width == px(SIDENAV_NARROW), sn.width
+        # the narrow list: its design width, wider only when a name
+        # would not fit (a wider emoji font)
+        assert sn.narrow and px(SIDENAV_NARROW) <= sn.width <= \
+            px(SIDENAV_WIDTH), (sn.narrow, sn.width)
         for lang in ("English", "Français", "Español"):
             app.config.set("general.language", lang)
             app._apply_runtime_settings()
