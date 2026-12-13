@@ -1833,21 +1833,17 @@ class Window(QtWidgets.QMainWindow):
         lay = QtWidgets.QHBoxLayout(f)
         lay.setContentsMargins(12, 6, 6, 6)
         lay.setSpacing(10)
-        self.banner_text = QtWidgets.QLabel(T(
-            "You're looking at example data. Press Start watching to see "
-            "your own network."))
+        self.banner_text = QtWidgets.QLabel()
         self.banner_text.setObjectName("bannerText")
         self.banner_text.setWordWrap(True)
-        self.banner_go = QtWidgets.QPushButton(T(mw.tr("btn_start")))
-        self.banner_go.setObjectName("bannerAction")
-        self.banner_go.clicked.connect(self.start_capture)
+        # no second Start button here: the one in the header is the
+        # only Start (the sentence names it)
         self.banner_x = QtWidgets.QToolButton(text="×")
         self.banner_x.setObjectName("inspectorClose")
         self.banner_x.setToolTip(T("Hide this"))
         self.banner_x.setAccessibleName(T("Hide this"))
         self.banner_x.clicked.connect(self._dismiss_banner)
         lay.addWidget(self.banner_text, 1)
-        lay.addWidget(self.banner_go)
         lay.addWidget(self.banner_x)
         f.hide()
         self.banner = f
@@ -1857,7 +1853,24 @@ class Window(QtWidgets.QMainWindow):
         self.config.set("ui.first_run_banner", True)
         self._sync_banner()
 
+    def banner_words(self):
+        """The example-data note in the style's own voice (one sentence,
+        naming the one Start button in the header, in the words that
+        button carries)."""
+        look = self.style_name()
+        start = split_emoji(T(mw.tr("btn_start")))[1].strip()
+        base = T("You're looking at example data. Press %s to see your "
+                 "own network.") % start
+        return {"Atlas": T("Note.") + " " + base,
+                "Blueprint": T("NOTE 1:") + " " + base,
+                "Root": "# " + base.lower(),
+                "Phosphor": "[" + T("Demo").upper() + "] " + base.upper(),
+                "Scope": T("Simulated") + " | " + base,
+                "Studio": T("Example data") + " | " + base,
+                }.get(look, base)
+
     def _sync_banner(self):
+        self.banner_text.setText(self.banner_words())
         show = bool(self.beginner_mode and self.modern_on() and
                     self.ctl.data_mode == "demo" and
                     not self.config.get("ui.first_run_banner", False))
@@ -2128,7 +2141,12 @@ class Window(QtWidgets.QMainWindow):
         self.iface_box = QtWidgets.QComboBox()
         self.iface_box.setObjectName("ifaceBox")
         self.iface_box.setMinimumWidth(160)
-        self.iface_box.setPlaceholderText(T("Picked when you start"))
+        # the real value, never the field's own label echoed back: the
+        # card is picked when watching starts (a live list needs the
+        # capture engine)
+        self.iface_box.addItem(T("Chosen automatically"))
+        self.iface_box.setToolTip(T(
+            "The network card is picked when you start watching."))
 
         self.adapters_btn = QtWidgets.QToolButton(text="↻")
         self.adapters_btn.setToolTip(T("Refresh network cards"))
@@ -2300,7 +2318,8 @@ class Window(QtWidgets.QMainWindow):
         cur = self.region_of(QtWidgets.QApplication.focusWidget())
         names = [n for n, _w in regs]
         i = names.index(cur) if cur in names else -1
-        regs[(i + step) % len(regs)][1].setFocus(Qt.OtherFocusReason)
+        self.focus_ring.keyboard = True        # F6 is the keyboard
+        regs[(i + step) % len(regs)][1].setFocus(Qt.TabFocusReason)
 
     # ---- navigation ------------------------------------------------------
     def tab_label(self, name):
@@ -2615,7 +2634,6 @@ class Window(QtWidgets.QMainWindow):
         wide = self.width() >= 1280 and self._chrome_level < 1
         self.card_lbl.setVisible(wide)
         self.filt_lbl.setVisible(wide)
-        self.iface_box.setPlaceholderText(T("Network card"))
         self.cap_filter.setPlaceholderText("" if wide else
                                            T("Capture filter"))
         lead = getattr(self, "_lead", "")
@@ -2671,13 +2689,12 @@ class Window(QtWidgets.QMainWindow):
         QtCore.QTimer.singleShot(0, self._fit_placeholder)
 
     def focus_view(self):
-        """Start: the keyboard is in the shown view (not the search box
-        in one look and nowhere in another)."""
-        tab = self.tabs.get(self.current_name())
-        w = tab.first_focus() if tab is not None and \
-            hasattr(tab, "first_focus") else None
-        if w is not None and w.isVisible():
-            w.setFocus(Qt.OtherFocusReason)
+        """Start: no control holds the focus, so nothing draws a ring or a
+        field edge before the user acts (a ring is for the keyboard: Tab
+        or F6 moves to the view's first control, see first_focus)."""
+        w = QtWidgets.QApplication.focusWidget()
+        if w is not None and self.isAncestorOf(w):
+            w.clearFocus()
 
     def _fit_placeholder(self):
         """The whole hint or the short one, never a cut one."""
@@ -2745,9 +2762,9 @@ class Window(QtWidgets.QMainWindow):
         look = self.style_name()
         n = self.unread
         if look == "Root":
-            return f"msgs:{n}", "F2:" + T("Details").lower()
+            return f"{T('msgs')}:{n}", "F2:" + T("Details").lower()
         if look == "Phosphor":
-            return "F3 MSG" + (f" {n}" if n else ""), \
+            return "F3 " + T("MSG") + (f" {n}" if n else ""), \
                 "F2 " + T("Details").upper()
         return T("Messages") + (f"  {n}" if n else ""), \
             T("Details") + ("  ›" if self.inspector_visible else "  ‹")
@@ -2902,8 +2919,9 @@ class Window(QtWidgets.QMainWindow):
         self.state_dot.setProperty("mode", "kill" if mw.LEDGER.killed
                                    else mode)
         self._repolish(self.state_dot)
-        if mode in ("live", "demo") and not hasattr(self, "_cap_mode"):
-            self._cap_t0 = time.time()
+        if mode in ("live", "demo") and getattr(self, "_cap_mode",
+                                                None) != mode:
+            self._cap_t0 = time.time()      # a new run: a new count
         if mode in ("live", "demo"):
             self._cap_mode = mode
         elif hasattr(self, "_cap_mode"):
@@ -2917,6 +2935,8 @@ class Window(QtWidgets.QMainWindow):
         self._place_chrome()
         self._fill_session_menu()
         self._sync_banner()
+        if hasattr(self, "folio"):
+            self._sync_folio()
 
     def _state_action(self):
         if mw.LEDGER.killed:
@@ -2970,9 +2990,10 @@ class Window(QtWidgets.QMainWindow):
                      f" {n:03d} · " + (T("link up") if live else
                                         T("link idle")))
             self.page_folio.setTextFormat(Qt.RichText)
-        elif look == "Studio":        # the slate: real capture duration
-            folio = (T("Session") + " {:02d}:{:02d}:{:02d}".format(
-                up_s // 3600, up_s // 60 % 60, up_s % 60)) if live else ""
+        elif look == "Studio":        # the slate: only a real capture's time
+            folio = (T("Watching for") + " {:02d}:{:02d}:{:02d}".format(
+                up_s // 3600, up_s // 60 % 60, up_s % 60)) \
+                if self.ctl.data_mode == "live" else ""
         if look == "Root":            # prompt, command, comment, cursor
             title = "./" + slug
             detail_h = "# " + (detail or detail_h) + " ▮"
@@ -3001,13 +3022,13 @@ class Window(QtWidgets.QMainWindow):
         self.page_icon.setVisible(icon is not None)
         if icon is not None:
             self.page_icon.setPixmap(icon.pixmap(20, 20))
-        up = int(time.time() - self._t0)
         self.folio.setText({
             "Root": f"[mw] {label.lower()}  {now}",
             "Phosphor": f"{label.upper()} ▮  {now}",
             "Scope": f"CH{n}  {now}",
-            "Studio": "TC {:02d}:{:02d}:{:02d}".format(
-                up // 3600, up // 60 % 60, up % 60),
+            "Studio": ("TC {:02d}:{:02d}:{:02d}".format(
+                up_s // 3600, up_s // 60 % 60, up_s % 60)
+                if self.ctl.data_mode == "live" else "TC --:--:--"),
             "Blueprint": T("MiniWireshark") + f" · {T('Sheet')} {n:02d}/"
                          f"{total} · REV {getattr(mw, 'SCRIPT_VERSION', '')}",
             "": T({"idle": "Stopped", "live": "Watching",      # Tk's state
@@ -3016,6 +3037,13 @@ class Window(QtWidgets.QMainWindow):
                    "session": "Saved session, not live"}.get(
                        self.ctl.data_mode, "")),
         }.get(look, ""))
+        # one statement of the state: the bar's words never repeat what
+        # the state line (lead or text) next to them already says
+        ft = self.folio.text().strip().lower()
+        said = (self.state_lead.text() + " " + self.state_text.text()
+                ).lower()
+        if ft and not look and ft in said:
+            self.folio.setText("")
         self.folio.setVisible(bool(self.folio.text()))
 
     # ---- one status for the whole window (SH-01) --------------------------
@@ -3583,8 +3611,11 @@ def base_qss(t, look):
     folio_css, name_css = folio_css.format(**k), name_css.format(**k)
     swiss = look == "Swiss"
     legacy_focus = "" if look else (
-        f"QPushButton:focus, QToolButton:focus, QLineEdit:focus, "
-        f"QComboBox:focus, QCheckBox:focus {{ border:2px solid "
+        f"QPushButton[mwKbd=\"true\"]:focus, "
+        f"QToolButton[mwKbd=\"true\"]:focus, "
+        f"QLineEdit[mwKbd=\"true\"]:focus, "
+        f"QComboBox[mwKbd=\"true\"]:focus, "
+        f"QCheckBox[mwKbd=\"true\"]:focus {{ border:2px solid "
         f"{k['focus']}; }}")
     legacy_primary_focus = "" if look else (
         f"QPushButton#primary:focus {{ border:2px solid "
@@ -3706,6 +3737,7 @@ def base_qss(t, look):
     QScrollBar::add-page, QScrollBar::sub-page {{ background:none; }}
     {modern_qss(k, look) if look else ""}
     {chrome_qss(k, look) if look else ""}
+    {forms_qss(k, look) if look else ""}
     """
 
 
@@ -3904,7 +3936,6 @@ def modern_qss(k, look):
     QPushButton:disabled, QToolButton:disabled, QComboBox:disabled,
     QLineEdit:disabled {{ color:{k['disabled']}; background:transparent;
         border:1px solid transparent; }}
-    QLineEdit:focus, QComboBox:focus {{ border:1px solid {k['focus']}; }}
     QPushButton:focus, QToolButton:focus, QCheckBox:focus, QRadioButton:focus
         {{ border-color:{k['border']}; }}
     QPushButton#primary {{ background:{accent}; color:{k['accent_fg']};
@@ -4251,6 +4282,670 @@ def chrome_qss(k, look):
         "QToolButton#headerButton::menu-indicator { image:none; width:0; }"
 
 
+# ---------------------------------------------------------------------------
+#  native controls, each style's own form (check boxes, radios, fields,
+#  combo boxes, spin boxes, scroll bars, menus, tips, group frames, the
+#  example-data note): no style shows a stock Qt control
+# ---------------------------------------------------------------------------
+_CTL_CACHE = {}
+
+
+def _mono_family():
+    fams = QtGui.QFontDatabase.families()
+    for f in ("Cascadia Mono", "Consolas", "DejaVu Sans Mono",
+              "Liberation Mono", "Noto Sans Mono"):
+        if f in fams:
+            return f
+    return QtGui.QFontDatabase.systemFont(
+        QtGui.QFontDatabase.FixedFont).family()
+
+
+def _ctl_png(look, kind, state, k):
+    """One control image (an indicator or an arrow) in the style's form,
+    drawn at 3x and scaled down so it is crisp at 1x; -> a url() path.
+    kind: check, radio, arrow-down, arrow-up. state: off, off_h, on, on_h,
+    dis_off, dis_on (indicators); '' for arrows."""
+    key = (look, kind, state, k["fg"], k["bg"], k["accent"], k["edge"])
+    if key in _CTL_CACHE:
+        return _CTL_CACHE[key]
+    import tempfile
+    if _IMG_DIR[0] is None:
+        _IMG_DIR[0] = tempfile.mkdtemp(prefix="mwqt-img-")
+    S = 3
+    mix = mw._hex_mix
+    fg, bg, accent, afg = k["fg"], k["field"], k["accent"], k["accent_fg"]
+    edge, muted, dis = k["edge"], k["muted"], k["disabled"]
+    on = state.endswith("on")
+    hov = state.endswith("_h")
+    off_dis = state.startswith("dis")
+    arrow = kind.startswith("arrow")
+    if arrow:
+        w, h = 14, 14
+    elif look in ("Root", "Phosphor"):
+        w, h = 28, 18
+    elif look == "Studio" and kind == "check":
+        w, h = 34, 18
+    elif look == "Scope" and kind == "check":
+        w, h = 22, 18
+    else:
+        w, h = 18, 18
+    pm = QtGui.QPixmap(w * S, h * S)
+    pm.fill(Qt.transparent)
+    p = QtGui.QPainter(pm)
+    p.setRenderHint(QtGui.QPainter.Antialiasing)
+    p.setRenderHint(QtGui.QPainter.TextAntialiasing)
+    p.scale(S, S)
+    C = QtGui.QColor
+
+    def pen(col, wd=1.0, cap=Qt.FlatCap):
+        return QtGui.QPen(C(col), wd, Qt.SolidLine, cap, Qt.MiterJoin)
+
+    line = dis if off_dis else (fg if hov else edge)
+    ink = dis if off_dis else accent
+    box = QtCore.QRectF(1.5, 1.5, w - 3, h - 3)
+    sq = QtCore.QRectF((w - 16) / 2, 1, 16, 16)
+
+    def tick(col, wd=2.0, rect=None, cap=Qt.RoundCap):
+        r = rect or sq
+        p.setPen(QtGui.QPen(C(col), wd, Qt.SolidLine, cap, Qt.RoundJoin))
+        p.drawPolyline(QtGui.QPolygonF([
+            QtCore.QPointF(r.left() + r.width() * .24, r.top() + r.height() * .54),
+            QtCore.QPointF(r.left() + r.width() * .42, r.top() + r.height() * .72),
+            QtCore.QPointF(r.left() + r.width() * .78, r.top() + r.height() * .30)]))
+
+    if arrow:                                 # ---- arrows ----------------
+        up = kind == "arrow-up"
+        col = muted if not off_dis else dis
+        col = fg if hov else col
+        if look in ("Root", "Phosphor", "Scope"):
+            f = QtGui.QFont(_mono_family())
+            f.setPixelSize(13)
+            f.setBold(True)
+            p.setFont(f)
+            p.setPen(C(accent if look != "Root" else fg))
+            glyph = {"Root": "^v", "Phosphor": "▲▼",
+                     "Scope": "▴▾"}[look]
+            ch = glyph[0 if up else 1]
+            p.drawText(QtCore.QRectF(0, 0, w, h), Qt.AlignCenter, ch)
+        elif look in ("Signal / Voltage", "Swiss", "Blueprint"):
+            p.setPen(Qt.NoPen)
+            p.setBrush(C(fg if look != "Blueprint" else accent))
+            cx, cy = w / 2, h / 2
+            tri = [(cx - 4, cy + 2.5), (cx + 4, cy + 2.5), (cx, cy - 2.5)] \
+                if up else [(cx - 4, cy - 2.5), (cx + 4, cy - 2.5),
+                            (cx, cy + 2.5)]
+            p.drawPolygon(QtGui.QPolygonF([QtCore.QPointF(*t) for t in tri]))
+        elif look == "Studio":                # the up/down stepper
+            p.setPen(Qt.NoPen)
+            p.setBrush(C(col))
+            cx = w / 2
+            p.drawPolygon(QtGui.QPolygonF([
+                QtCore.QPointF(cx - 3.5, 6), QtCore.QPointF(cx + 3.5, 6),
+                QtCore.QPointF(cx, 2.5)]))
+            p.drawPolygon(QtGui.QPolygonF([
+                QtCore.QPointF(cx - 3.5, 8), QtCore.QPointF(cx + 3.5, 8),
+                QtCore.QPointF(cx, 11.5)]))
+        else:                                 # Sleek, Fiber, Atlas: chevron
+            p.setPen(QtGui.QPen(C(accent if look == "Fiber" else col),
+                                1.6 if look != "Atlas" else 1.1,
+                                Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+            cx, cy = w / 2, h / 2
+            pts = [(cx - 3.5, cy + 1.5), (cx, cy - 2), (cx + 3.5, cy + 1.5)] \
+                if up else [(cx - 3.5, cy - 1.5), (cx, cy + 2),
+                            (cx + 3.5, cy - 1.5)]
+            p.drawPolyline(QtGui.QPolygonF([QtCore.QPointF(*t) for t in pts]))
+    elif look in ("Root", "Phosphor"):        # ---- [x] and (*) -----------
+        f = QtGui.QFont(_mono_family())
+        f.setPixelSize(15)
+        f.setBold(on)
+        p.setFont(f)
+        if look == "Root":
+            col = dis if off_dis else (accent if hov else fg)
+            txt = {"check": ("[x]" if on else "[ ]"),
+                   "radio": ("(*)" if on else "( )")}[kind]
+        else:
+            col = dis if off_dis else (
+                accent if (on or hov) else mix(bg, accent, .55))
+            txt = {"check": ("[■]" if on else "[ ]"),
+                   "radio": ("(●)" if on else "( )")}[kind]
+        p.setPen(C(col))
+        p.drawText(QtCore.QRectF(0, 0, w, h), Qt.AlignCenter, txt)
+    elif look == "Studio":                    # ---- switch and LED --------
+        if kind == "check":                   # a hardware toggle
+            tr = QtCore.QRectF(1.5, 3, w - 3, h - 6)
+            p.setPen(pen(mix(bg, "#000000", .4) if not off_dis else dis))
+            p.setBrush(C(accent if on and not off_dis else
+                         mix(bg, fg, .12)))
+            p.drawRoundedRect(tr, tr.height() / 2, tr.height() / 2)
+            kx = w - 1.5 - 7.5 - 1 if on else 1.5 + 1
+            p.setPen(pen(mix(bg, "#000000", .5)))
+            p.setBrush(C("#f2f2f2" if not off_dis else mix(bg, fg, .3)))
+            p.drawEllipse(QtCore.QRectF(kx, 4, 7.5, 7.5 + 2))
+        else:                                 # an LED in a bezel
+            p.setPen(pen(mix(bg, "#000000", .5), 2.0))
+            p.setBrush(C(mix(bg, fg, .08)))
+            p.drawEllipse(box.adjusted(.5, .5, -.5, -.5))
+            if on:
+                grad = QtGui.QRadialGradient(w / 2, h / 2, 6)
+                grad.setColorAt(0, C(mix(accent, "#ffffff", .5)))
+                grad.setColorAt(1, C(accent))
+                p.setPen(Qt.NoPen)
+                p.setBrush(grad)
+                p.drawEllipse(QtCore.QRectF(4, 4, 10, 10))
+    elif look == "Swiss":
+        if kind == "check":
+            p.setPen(pen(fg if not off_dis else dis, 2.0))
+            p.setBrush(C(fg) if on and not off_dis else C(bg))
+            p.drawRect(sq.adjusted(1, 1, -1, -1))
+            if on:
+                tick(bg, 2.2, sq, Qt.SquareCap)
+        else:
+            p.setPen(pen(fg if not off_dis else dis, 2.0))
+            p.setBrush(Qt.NoBrush)
+            p.drawEllipse(sq.adjusted(1, 1, -1, -1))
+            if on:
+                p.setPen(Qt.NoPen)
+                p.setBrush(C(accent if not off_dis else dis))
+                p.drawEllipse(QtCore.QRectF(5, 5, 8, 8))
+    elif look == "Signal / Voltage":          # a board: heavy, filled
+        if kind == "check":
+            p.setPen(pen(fg if not off_dis else dis, 3.0))
+            p.setBrush(C(accent) if on and not off_dis else C(bg))
+            p.drawRect(sq.adjusted(1.5, 1.5, -1.5, -1.5))
+            if on:
+                tick(fg, 2.6, sq, Qt.SquareCap)
+        else:
+            p.setPen(pen(fg if not off_dis else dis, 3.0))
+            p.setBrush(C(accent) if on and not off_dis else C(bg))
+            p.drawEllipse(sq.adjusted(1.5, 1.5, -1.5, -1.5))
+            if on:
+                p.setPen(Qt.NoPen)
+                p.setBrush(C(fg))
+                p.drawEllipse(QtCore.QRectF(6.5, 6.5, 5, 5))
+    elif look == "Atlas":                     # engraved: a double rule
+        c = fg if not off_dis else dis
+        if kind == "check":
+            p.setPen(pen(c, 1.0))
+            p.setBrush(C(bg))
+            p.drawRect(sq.adjusted(.5, .5, -.5, -.5))
+            p.setBrush(Qt.NoBrush)
+            p.setPen(pen(mix(bg, c, .55), 0.8))
+            p.drawRect(sq.adjusted(3, 3, -3, -3))
+            if on:
+                p.setPen(QtGui.QPen(C(accent if not off_dis else dis), 1.5,
+                                    Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+                p.drawPolyline(QtGui.QPolygonF([
+                    QtCore.QPointF(3.5, 9.5), QtCore.QPointF(7, 14),
+                    QtCore.QPointF(15.5, 1.5)]))
+        else:
+            p.setPen(pen(c, 1.0))
+            p.setBrush(C(bg))
+            p.drawEllipse(sq.adjusted(.5, .5, -.5, -.5))
+            p.setBrush(Qt.NoBrush)
+            p.setPen(pen(mix(bg, c, .55), 0.8))
+            p.drawEllipse(sq.adjusted(3, 3, -3, -3))
+            if on:
+                p.setPen(Qt.NoPen)
+                p.setBrush(C(accent if not off_dis else dis))
+                p.drawEllipse(QtCore.QRectF(6, 6, 6, 6))
+    elif look == "Blueprint":                 # drafting: thin lines, a cross
+        c = accent if not off_dis else dis
+        if kind == "check":
+            p.setPen(pen(c, 1.0))
+            p.setBrush(Qt.NoBrush)
+            r = sq.adjusted(2, 2, -2, -2)
+            p.drawRect(r)
+            p.setPen(pen(c, 0.8))
+            for x, y, dx, dy in ((r.left(), r.top(), -2, 0),
+                                 (r.right(), r.bottom(), 2, 0)):
+                p.drawLine(QtCore.QPointF(x + dx, y), QtCore.QPointF(x, y))
+            if on:
+                p.setPen(pen(c, 1.4, Qt.SquareCap))
+                p.drawLine(r.topLeft(), r.bottomRight())
+                p.drawLine(r.topRight(), r.bottomLeft())
+        else:
+            p.setPen(pen(c, 1.0))
+            p.setBrush(Qt.NoBrush)
+            p.drawEllipse(sq.adjusted(2.5, 2.5, -2.5, -2.5))
+            p.setPen(pen(c, 0.8))
+            p.drawLine(QtCore.QPointF(1, 9), QtCore.QPointF(17, 9))
+            p.drawLine(QtCore.QPointF(9, 1), QtCore.QPointF(9, 17))
+            if on:
+                p.setPen(Qt.NoPen)
+                p.setBrush(C(c))
+                p.drawEllipse(QtCore.QRectF(6.5, 6.5, 5, 5))
+    elif look == "Scope":                     # corner brackets, a lit core
+        c = accent if (not off_dis and (on or hov)) else (
+            dis if off_dis else muted)
+        r = QtCore.QRectF(2, 2.5, w - 4, h - 5)
+        if kind == "check":
+            p.setPen(pen(c, 1.6))
+            a = 4.5
+            for cx_, cy_, sx, sy in ((r.left(), r.top(), 1, 1),
+                                     (r.right(), r.top(), -1, 1),
+                                     (r.left(), r.bottom(), 1, -1),
+                                     (r.right(), r.bottom(), -1, -1)):
+                p.drawPolyline(QtGui.QPolygonF([
+                    QtCore.QPointF(cx_ + sx * a, cy_),
+                    QtCore.QPointF(cx_, cy_),
+                    QtCore.QPointF(cx_, cy_ + sy * a)]))
+            if on:
+                p.setPen(Qt.NoPen)
+                p.setBrush(C(c))
+                p.drawRect(QtCore.QRectF(w / 2 - 4, h / 2 - 4, 8, 8))
+        else:
+            cx, cy, d = w / 2 + 0, h / 2, 7
+            dia = QtGui.QPolygonF([
+                QtCore.QPointF(cx, cy - d), QtCore.QPointF(cx + d, cy),
+                QtCore.QPointF(cx, cy + d), QtCore.QPointF(cx - d, cy)])
+            p.setPen(pen(c, 1.5))
+            p.setBrush(C(c) if on else Qt.NoBrush)
+            p.drawPolygon(dia)
+    elif look == "Fiber":                     # a lit node on a trace
+        c = accent if not off_dis else dis
+        r = QtCore.QRectF(2, 2, 14, 14)
+        if kind == "check":
+            p.setPen(pen(c if (on or hov) else mix(bg, c, .55), 1.4))
+            p.setBrush(C(mix(bg, c, .22)) if on else Qt.NoBrush)
+            p.drawRoundedRect(r, 5, 5)
+            if on:
+                tick(c, 1.8, r)
+        else:
+            p.setPen(pen(c if (on or hov) else mix(bg, c, .55), 1.4))
+            p.setBrush(Qt.NoBrush)
+            p.drawEllipse(r)
+            if on:
+                halo = QtGui.QRadialGradient(9, 9, 6)
+                halo.setColorAt(0, C(c))
+                halo.setColorAt(1, C(mix(bg, c, .15)))
+                p.setPen(Qt.NoPen)
+                p.setBrush(halo)
+                p.drawEllipse(QtCore.QRectF(5, 5, 8, 8))
+    else:                                     # Sleek: soft rounded
+        c = line
+        if kind == "check":
+            p.setPen(pen(accent if on and not off_dis else c, 1.5))
+            p.setBrush(C(accent) if on and not off_dis else C(bg))
+            p.drawRoundedRect(sq.adjusted(1, 1, -1, -1), 4.5, 4.5)
+            if on:
+                tick(afg if not off_dis else bg, 2.0, sq)
+        else:
+            p.setPen(pen(accent if on and not off_dis else c, 1.5))
+            p.setBrush(C(bg))
+            p.drawEllipse(sq.adjusted(1, 1, -1, -1))
+            if on:
+                p.setPen(Qt.NoPen)
+                p.setBrush(C(ink))
+                p.drawEllipse(QtCore.QRectF(5, 5, 8, 8))
+    p.end()
+    img = pm.toImage().scaled(w, h, Qt.IgnoreAspectRatio,
+                              Qt.SmoothTransformation)
+    name = "ctl-{}-{}-{}-{}.png".format(
+        re.sub(r"\W", "", look), kind, state or "x",
+        abs(hash((fg, bg, accent, edge))) % 10 ** 8)
+    path = os.path.join(_IMG_DIR[0], name)
+    img.save(path, "PNG")
+    _CTL_CACHE[key] = (path.replace("\\", "/"), w, h)
+    return _CTL_CACHE[key]
+
+
+def forms_qss(k, look):
+    """What a stock Qt control would draw, drawn in the style's own form:
+    check boxes and radios (Root `[x]` / `(*)`, Swiss a hairline box,
+    Blueprint drafting boxes, Studio switches and LEDs, Scope brackets,
+    Signal board blocks, Atlas engraved, Fiber lit nodes, Sleek soft), the
+    fields, combo and spin boxes, scroll bars, menus, tips, group frames
+    and the example-data note. Appended last, so it wins over the shared
+    controls. Focus: a field's edge changes only for keyboard focus
+    ([mwKbd]); everything else is the one FocusRing overlay."""
+    mix = mw._hex_mix
+    fg, bg, card, accent = k["fg"], k["bg"], k["card"], k["accent"]
+    afg, edge, muted, field = k["accent_fg"], k["edge"], k["muted"], \
+        k["field"]
+    mt = metrics(look)
+    r = int(mt["radius"])
+    mono = "'Cascadia Mono','Consolas','DejaVu Sans Mono',monospace"
+    focus = k["focus"]
+    ind = {}
+    for kind in ("check", "radio"):
+        for st in ("off", "off_h", "on", "on_h", "dis_off", "dis_on"):
+            ind[kind, st] = _ctl_png(look, kind, st, k)
+    w_c, h_c = ind["check", "off"][1:]
+    w_r, h_r = ind["radio", "off"][1:]
+    ad, ad_h = _ctl_png(look, "arrow-down", "", k), None
+    au = _ctl_png(look, "arrow-up", "", k)
+    ad_dis = _ctl_png(look, "arrow-down", "dis_off", k)
+    ad_h = _ctl_png(look, "arrow-down", "off_h", k)
+    au_h = _ctl_png(look, "arrow-up", "off_h", k)
+
+    def im(kind, st):
+        return f"url({ind[kind, st][0]})"
+
+    out = [f"""
+    /* ---- check boxes and radios: the style's own indicator ------------ */
+    QCheckBox::indicator {{ width:{w_c}px; height:{h_c}px; border:0;
+        background:transparent; image:{im('check', 'off')}; }}
+    QCheckBox::indicator:hover {{ image:{im('check', 'off_h')};
+        border:0; }}
+    QCheckBox::indicator:checked {{ image:{im('check', 'on')}; border:0;
+        background:transparent; }}
+    QCheckBox::indicator:checked:hover {{ image:{im('check', 'on_h')}; }}
+    QCheckBox::indicator:disabled {{ image:{im('check', 'dis_off')};
+        border:0; background:transparent; }}
+    QCheckBox::indicator:checked:disabled {{
+        image:{im('check', 'dis_on')}; }}
+    QRadioButton::indicator {{ width:{w_r}px; height:{h_r}px; border:0;
+        background:transparent; image:{im('radio', 'off')}; }}
+    QRadioButton::indicator:hover {{ image:{im('radio', 'off_h')}; }}
+    QRadioButton::indicator:checked {{ image:{im('radio', 'on')};
+        border:0; background:transparent; }}
+    QRadioButton::indicator:checked:hover {{ image:{im('radio', 'on_h')}; }}
+    QRadioButton::indicator:disabled {{ image:{im('radio', 'dis_off')};
+        border:0; background:transparent; }}
+    QRadioButton::indicator:checked:disabled {{
+        image:{im('radio', 'dis_on')}; }}
+    /* ---- combo and spin boxes: the arrow is the style's ---------------- */
+    QComboBox::drop-down {{ border:0; width:24px; background:transparent;
+        subcontrol-origin:padding; subcontrol-position:center right; }}
+    QComboBox::down-arrow {{ image:url({ad[0]}); width:{ad[1]}px;
+        height:{ad[2]}px; }}
+    QComboBox::down-arrow:on, QComboBox::down-arrow:hover {{
+        image:url({ad_h[0]}); }}
+    QComboBox::down-arrow:disabled {{ image:url({ad_dis[0]}); }}
+    QComboBox QAbstractItemView {{ outline:0; padding:2px;
+        background:{card}; selection-background-color:{accent};
+        selection-color:{afg}; }}
+    QAbstractSpinBox {{ padding-right:22px; }}
+    QAbstractSpinBox::up-button, QAbstractSpinBox::down-button {{
+        width:20px; border:0; background:transparent;
+        subcontrol-origin:border; }}
+    QAbstractSpinBox::up-button {{ subcontrol-position:top right; }}
+    QAbstractSpinBox::down-button {{ subcontrol-position:bottom right; }}
+    QAbstractSpinBox::up-arrow {{ image:url({au[0]}); width:{au[1]}px;
+        height:{au[2]}px; }}
+    QAbstractSpinBox::down-arrow {{ image:url({ad[0]}); width:{ad[1]}px;
+        height:{ad[2]}px; }}
+    QAbstractSpinBox::up-arrow:hover {{ image:url({au_h[0]}); }}
+    QAbstractSpinBox::down-arrow:hover {{ image:url({ad_h[0]}); }}
+    QLineEdit[mwKbd="true"]:focus, QComboBox[mwKbd="true"]:focus,
+    QAbstractSpinBox[mwKbd="true"]:focus, QPlainTextEdit[mwKbd="true"]:focus,
+    QTextEdit[mwKbd="true"]:focus {{ border-color:{focus}; }}
+    QLineEdit:focus, QComboBox:focus, QAbstractSpinBox:focus {{
+        border-color:{edge}; }}
+    QLineEdit:hover, QComboBox:hover, QAbstractSpinBox:hover {{
+        border-color:{fg if look not in ('Root',) else accent}; }}
+    QLineEdit[mwKbd="true"]:focus, QComboBox[mwKbd="true"]:focus,
+    QAbstractSpinBox[mwKbd="true"]:focus {{ border-color:{focus}; }}
+    QLineEdit:disabled, QComboBox:disabled, QAbstractSpinBox:disabled {{
+        color:{k['disabled']}; background:transparent; }}
+    QPlainTextEdit, QTextEdit {{ background:{field};
+        border:1px solid {edge}; border-radius:{min(r, 6)}px;
+        selection-background-color:{mix(bg, accent, .3)};
+        selection-color:{fg}; }}
+    QLabel#bannerText {{ font-size:13px; }}
+"""]
+    # ---- the fields' own form, per style ---------------------------------
+    fields = {
+        "Sleek": f"""
+    QLineEdit, QComboBox, QAbstractSpinBox {{ background:{field};
+        border:1px solid {edge}; border-radius:10px; }}
+    QMenu {{ border-radius:10px; padding:6px; }}
+    QMenu::item {{ border-radius:6px; }}
+    QScrollBar:vertical {{ width:8px; }} QScrollBar:horizontal {{
+        height:8px; }}
+    QScrollBar::handle {{ background:{mix(bg, fg, .22)};
+        border-radius:4px; }}
+    QScrollBar::handle:hover {{ background:{mix(bg, accent, .6)}; }}
+    QGroupBox {{ border:1px solid {k['border']}; border-radius:10px;
+        margin-top:12px; padding:10px; }}
+    QGroupBox::title {{ subcontrol-origin:margin; left:12px; padding:0 4px;
+        color:{muted}; }}
+    QFrame#firstRun {{ border-radius:10px; }}
+    QToolTip {{ border-radius:6px; padding:6px 8px; }}""",
+        "Signal / Voltage": f"""
+    QLineEdit, QComboBox, QAbstractSpinBox {{ background:{field};
+        border:2px solid {fg}; border-radius:0; padding:0 8px; }}
+    QComboBox::drop-down {{ border-left:2px solid {fg}; width:26px; }}
+    QMenu {{ background:{field}; border:3px solid {fg}; border-radius:0;
+        padding:0; }}
+    QMenu::item {{ padding:7px 16px; font-weight:700; }}
+    QMenu::item:selected {{ background:{accent}; color:{fg}; }}
+    QScrollBar:vertical {{ width:12px; background:{mix(bg, fg, .07)};
+        border-left:2px solid {fg}; }}
+    QScrollBar:horizontal {{ height:12px; background:{mix(bg, fg, .07)};
+        border-top:2px solid {fg}; }}
+    QScrollBar::handle {{ background:{fg}; border-radius:0; margin:2px; }}
+    QScrollBar::handle:hover {{ background:{accent}; }}
+    QGroupBox {{ border:3px solid {fg}; border-radius:0; margin-top:14px;
+        padding:10px; }}
+    QGroupBox::title {{ subcontrol-origin:margin; left:10px; padding:0 6px;
+        background:{accent}; color:{fg}; font-weight:800; }}
+    QFrame#firstRun {{ background:{accent}; border:3px solid {fg};
+        border-radius:0; }}
+    QLabel#bannerText {{ color:{fg}; font-weight:800; }}
+    QToolTip {{ background:{fg}; color:{bg}; border:0; padding:6px 8px; }}""",
+        "Atlas": f"""
+    QLineEdit, QComboBox, QAbstractSpinBox {{ background:transparent;
+        border:0; border-bottom:1px solid {fg}; border-radius:0;
+        font-family:{SERIF}; font-style:italic; padding:0 6px; }}
+    QLineEdit:hover, QComboBox:hover, QAbstractSpinBox:hover {{
+        border-bottom:1px solid {accent}; }}
+    QComboBox QAbstractItemView {{ background:{card};
+        border:1px solid {fg}; selection-background-color:{mix(card, accent, .2)};
+        selection-color:{fg}; font-family:{SERIF}; }}
+    QMenu {{ background:{card}; border:1px solid {fg}; border-radius:0;
+        padding:3px; font-family:{SERIF}; font-style:italic; }}
+    QMenu::item {{ padding:6px 18px; }}
+    QMenu::item:selected {{ background:{mix(card, accent, .18)};
+        color:{fg}; border-bottom:1px solid {accent}; }}
+    QScrollBar:vertical {{ width:10px; background:{card};
+        border-left:1px solid {k['border']}; }}
+    QScrollBar:horizontal {{ height:10px; background:{card};
+        border-top:1px solid {k['border']}; }}
+    QScrollBar::handle {{ background:{mix(card, accent, .35)};
+        border:1px solid {accent}; border-radius:0; margin:1px; }}
+    QScrollBar::handle:hover {{ background:{mix(card, accent, .6)}; }}
+    QGroupBox {{ border:0; border-top:3px double {accent};
+        border-radius:0; margin-top:14px; padding:10px 0 0 0; }}
+    QGroupBox::title {{ subcontrol-origin:margin; left:0; padding:0 8px 0 0;
+        font-family:{SERIF}; font-style:italic; font-size:14px; }}
+    QFrame#firstRun {{ background:{card}; border:0;
+        border-left:3px double {accent}; border-radius:0; }}
+    QLabel#bannerText {{ font-family:{SERIF}; font-style:italic;
+        font-size:15px; }}
+    QToolTip {{ background:{card}; color:{fg}; border:1px solid {fg};
+        font-family:{SERIF}; font-style:italic; }}""",
+        "Scope": f"""
+    QLineEdit, QComboBox, QAbstractSpinBox {{ background:{mix(bg, fg, .04)};
+        border:0; border-left:1px solid {accent};
+        border-right:1px solid {accent}; border-radius:0;
+        font-family:{mono}; }}
+    QMenu {{ background:{bg}; border:1px solid {accent}; border-radius:0;
+        padding:2px; font-family:{mono}; }}
+    QMenu::item {{ padding:6px 16px; border-left:2px solid transparent; }}
+    QMenu::item:selected {{ background:{mix(bg, accent, .15)};
+        color:{accent}; border-left:2px solid {accent}; }}
+    QScrollBar:vertical {{ width:8px; background:transparent; }}
+    QScrollBar:horizontal {{ height:8px; background:transparent; }}
+    QScrollBar::handle {{ background:{mix(bg, accent, .5)}; border-radius:0;
+        margin:0 3px; min-height:28px; }}
+    QScrollBar::handle:hover {{ background:{accent}; }}
+    QGroupBox {{ border:0; border-left:1px solid {accent};
+        border-right:1px solid {accent}; border-radius:0; margin-top:14px;
+        padding:10px; }}
+    QGroupBox::title {{ subcontrol-origin:margin; left:10px; padding:0 6px;
+        font-family:{mono}; color:{accent}; }}
+    QFrame#firstRun {{ background:transparent; border:0;
+        border-left:1px solid {accent}; border-right:1px solid {accent};
+        border-radius:0; }}
+    QLabel#bannerText {{ font-family:{mono}; font-size:12px; }}
+    QToolTip {{ background:{bg}; color:{accent}; border:1px solid {accent};
+        font-family:{mono}; }}""",
+        "Fiber": f"""
+    QLineEdit, QComboBox, QAbstractSpinBox {{ background:{mix(bg, accent, .05)};
+        border:1px solid {mix(bg, accent, .45)}; border-radius:10px; }}
+    QLineEdit:hover, QComboBox:hover, QAbstractSpinBox:hover {{
+        border-color:{accent}; }}
+    QMenu {{ background:{card}; border:1px solid {mix(bg, accent, .45)};
+        border-radius:10px; padding:6px; }}
+    QMenu::item {{ border-radius:6px; }}
+    QMenu::item:selected {{ background:{mix(card, accent, .22)};
+        color:{fg}; }}
+    QScrollBar:vertical {{ width:6px; }} QScrollBar:horizontal {{
+        height:6px; }}
+    QScrollBar::handle {{ background:{mix(bg, accent, .5)};
+        border-radius:3px; }}
+    QScrollBar::handle:hover {{ background:{accent}; }}
+    QGroupBox {{ border:1px solid {mix(bg, accent, .35)}; border-radius:12px;
+        margin-top:14px; padding:10px; }}
+    QGroupBox::title {{ subcontrol-origin:margin; left:14px; padding:0 6px;
+        color:{accent}; }}
+    QFrame#firstRun {{ background:{mix(bg, accent, .08)};
+        border:1px solid {mix(bg, accent, .45)}; border-radius:12px; }}
+    QToolTip {{ background:{card}; color:{fg};
+        border:1px solid {mix(bg, accent, .5)}; border-radius:8px; }}""",
+        "Blueprint": f"""
+    QLineEdit, QComboBox, QAbstractSpinBox {{
+        background:{mix(bg, accent, .05)}; border:1px solid {accent};
+        border-radius:0; font-family:{mono}; font-size:12px; }}
+    QComboBox::drop-down {{ border-left:1px dashed {accent}; width:24px; }}
+    QMenu {{ background:{bg}; border:1px solid {accent}; border-radius:0;
+        padding:2px; font-family:{mono}; }}
+    QMenu::item {{ padding:6px 16px; border-left:2px solid transparent; }}
+    QMenu::item:selected {{ background:{mix(bg, accent, .15)};
+        color:{accent}; border-left:2px solid {accent}; }}
+    QScrollBar:vertical {{ width:9px; background:{bg};
+        border-left:1px dashed {accent}; }}
+    QScrollBar:horizontal {{ height:9px; background:{bg};
+        border-top:1px dashed {accent}; }}
+    QScrollBar::handle {{ background:{mix(bg, accent, .3)};
+        border:1px solid {accent}; border-radius:0; margin:1px; }}
+    QScrollBar::handle:hover {{ background:{mix(bg, accent, .55)}; }}
+    QGroupBox {{ border:1px solid {accent}; border-radius:0; margin-top:14px;
+        padding:12px 10px 8px 10px; }}
+    QGroupBox::title {{ subcontrol-origin:margin; left:0; padding:2px 8px;
+        background:{accent}; color:{afg}; font-family:{mono};
+        font-size:11px; }}
+    QFrame#firstRun {{ background:{mix(bg, accent, .06)};
+        border:1px dashed {accent}; border-radius:0; }}
+    QLabel#bannerText {{ font-family:{mono}; font-size:12px;
+        color:{accent}; }}
+    QToolTip {{ background:{bg}; color:{accent}; border:1px solid {accent};
+        font-family:{mono}; }}""",
+        "Studio": f"""
+    QLineEdit, QComboBox, QAbstractSpinBox {{
+        background:{mix(bg, '#000000', .25) if k['dark'] else mix(bg, fg, .06)};
+        border:1px solid {mix(bg, '#000000', .5)};
+        border-bottom:1px solid {mix(bg, fg, .22)}; border-radius:3px; }}
+    QMenu {{ background:{mix(bg, fg, .08)}; border:1px solid
+        {mix(bg, '#000000', .5)}; border-radius:3px; padding:2px; }}
+    QMenu::item {{ padding:6px 16px; border-radius:2px; }}
+    QMenu::item:selected {{ background:{accent}; color:{afg}; }}
+    QScrollBar:vertical {{ width:14px; background:{mix(bg, '#000000', .3)};
+        border-radius:3px; margin:2px; }}
+    QScrollBar:horizontal {{ height:14px; background:{mix(bg, '#000000', .3)};
+        border-radius:3px; margin:2px; }}
+    QScrollBar::handle {{ background:{mix(bg, fg, .25)};
+        border:1px solid {mix(bg, '#000000', .55)}; border-radius:3px;
+        min-height:40px; min-width:40px; }}
+    QScrollBar::handle:hover {{ background:{mix(bg, fg, .38)}; }}
+    QGroupBox {{ background:{mix(bg, fg, .04)};
+        border:1px solid {mix(bg, '#000000', .5)}; border-radius:3px;
+        margin-top:14px; padding:10px; }}
+    QGroupBox::title {{ subcontrol-origin:margin; left:8px; padding:0 6px;
+        font-weight:700; color:{fg}; }}
+    QFrame#firstRun {{ background:{mix(bg, accent, .12)};
+        border:1px solid {mix(bg, accent, .5)}; border-radius:3px; }}
+    QToolTip {{ background:{mix(bg, fg, .12)}; color:{fg};
+        border:1px solid {mix(bg, '#000000', .5)}; border-radius:2px; }}""",
+        "Swiss": f"""
+    QLineEdit, QComboBox, QAbstractSpinBox {{ background:transparent;
+        border:0; border-bottom:2px solid {fg}; border-radius:0;
+        padding:0 4px; }}
+    QLineEdit:hover, QComboBox:hover, QAbstractSpinBox:hover {{
+        border-bottom:2px solid {accent}; }}
+    QMenu {{ background:{bg}; border:2px solid {fg}; border-radius:0;
+        padding:0; }}
+    QMenu::item {{ padding:7px 16px; }}
+    QMenu::item:selected {{ background:{fg}; color:{bg}; }}
+    QScrollBar:vertical {{ width:6px; background:transparent; }}
+    QScrollBar:horizontal {{ height:6px; background:transparent; }}
+    QScrollBar::handle {{ background:{mix(bg, fg, .22)}; border-radius:0; }}
+    QScrollBar::handle:hover {{ background:{fg}; }}
+    QGroupBox {{ border:0; border-top:2px solid {fg}; border-radius:0;
+        margin-top:14px; padding:10px 0 0 0; }}
+    QGroupBox::title {{ subcontrol-origin:margin; left:0; padding:0 8px 0 0;
+        font-weight:800; }}
+    QFrame#firstRun {{ background:transparent; border:0;
+        border-top:2px solid {fg}; border-bottom:1px solid {fg};
+        border-radius:0; }}
+    QLabel#bannerText {{ font-weight:700; font-size:14px; }}
+    QToolTip {{ background:{fg}; color:{bg}; border:0; border-radius:0; }}""",
+        "Root": f"""
+    QLineEdit, QComboBox, QAbstractSpinBox {{ background:transparent;
+        border:0; border-bottom:1px dashed {muted}; border-radius:0;
+        font-family:{mono}; padding:0 4px; }}
+    QLineEdit:hover, QComboBox:hover, QAbstractSpinBox:hover {{
+        border-bottom:1px solid {accent}; }}
+    QComboBox QAbstractItemView {{ background:{bg};
+        border:1px solid {muted}; font-family:{mono};
+        selection-background-color:{fg}; selection-color:{bg}; }}
+    QMenu {{ background:{bg}; border:1px solid {muted}; border-radius:0;
+        padding:0; font-family:{mono}; }}
+    QMenu::item {{ padding:3px 14px; min-height:18px; }}
+    QMenu::item:selected {{ background:{fg}; color:{bg}; }}
+    QScrollBar:vertical {{ width:10px; background:{bg};
+        border-left:1px dashed {mix(bg, fg, .3)}; }}
+    QScrollBar:horizontal {{ height:10px; background:{bg};
+        border-top:1px dashed {mix(bg, fg, .3)}; }}
+    QScrollBar::handle {{ background:{mix(bg, fg, .35)}; border-radius:0;
+        margin:1px; }}
+    QScrollBar::handle:hover {{ background:{fg}; }}
+    QGroupBox {{ border:1px dashed {muted}; border-radius:0;
+        margin-top:12px; padding:10px; font-family:{mono}; }}
+    QGroupBox::title {{ subcontrol-origin:margin; left:8px; padding:0 4px;
+        color:{accent}; }}
+    QFrame#firstRun {{ background:transparent; border:0; border-radius:0; }}
+    QLabel#bannerText {{ font-family:{mono}; font-size:13px;
+        color:{muted}; }}
+    QToolTip {{ background:{bg}; color:{fg}; border:1px solid {muted};
+        border-radius:0; font-family:{mono}; }}""",
+        "Phosphor": f"""
+    QLineEdit, QComboBox, QAbstractSpinBox {{ background:{bg};
+        border:1px solid {mix(bg, accent, .45)}; border-radius:0;
+        font-family:{mono}; color:{accent}; }}
+    QLineEdit:hover, QComboBox:hover, QAbstractSpinBox:hover {{
+        border-color:{accent}; }}
+    QComboBox QAbstractItemView {{ background:{bg};
+        border:1px solid {accent}; font-family:{mono};
+        selection-background-color:{accent}; selection-color:{bg}; }}
+    QMenu {{ background:{bg}; border:1px solid {accent}; border-radius:0;
+        padding:0; font-family:{mono}; }}
+    QMenu::item {{ padding:3px 14px; min-height:18px; }}
+    QMenu::item:selected {{ background:{accent}; color:{bg}; }}
+    QScrollBar:vertical {{ width:10px; background:{bg};
+        border-left:1px solid {mix(bg, accent, .35)}; }}
+    QScrollBar:horizontal {{ height:10px; background:{bg};
+        border-top:1px solid {mix(bg, accent, .35)}; }}
+    QScrollBar::handle {{ background:{mix(bg, accent, .55)};
+        border-radius:0; margin:1px; }}
+    QScrollBar::handle:hover {{ background:{accent}; }}
+    QGroupBox {{ border:1px solid {mix(bg, accent, .5)}; border-radius:0;
+        margin-top:12px; padding:10px; font-family:{mono}; }}
+    QGroupBox::title {{ subcontrol-origin:margin; left:8px; padding:0 4px;
+        color:{accent}; }}
+    QFrame#firstRun {{ background:transparent; border:0; border-radius:0; }}
+    QLabel#bannerText {{ font-family:{mono}; font-size:12px;
+        color:{accent}; }}
+    QToolTip {{ background:{bg}; color:{accent}; border:1px solid {accent};
+        border-radius:0; font-family:{mono}; }}""",
+    }
+    out.append(fields.get(look, fields["Sleek"]))
+    out.append("QToolButton#inspectorClose { border:0; background:"
+               "transparent; }")
+    return "\n".join(out)
+
+
 _NUMERIC = re.compile(r"^[\s+\-−]?\d[\d\s.,:]*\s?[%A-Za-zµ/]*$")
 
 
@@ -4312,33 +5007,69 @@ class FocusRing(QtWidgets.QWidget):
 
     INSET = (QtWidgets.QAbstractScrollArea,)
 
+    KEYS = (Qt.Key_Tab, Qt.Key_Backtab, Qt.Key_F6, Qt.Key_Left, Qt.Key_Right,
+            Qt.Key_Up, Qt.Key_Down, Qt.Key_Space, Qt.Key_Return,
+            Qt.Key_Enter, Qt.Key_Home, Qt.Key_End)
+
     def __init__(self, win):
         super().__init__(win.centralWidget())
         self.win = win
         self.target = None
+        self.keyboard = False     # the last input was a key (focus-visible)
+        self._reason = None
         self.setAttribute(Qt.WA_TransparentForMouseEvents)
         self.setFocusPolicy(Qt.NoFocus)
         self.hide()
         app = QtWidgets.QApplication.instance()
         app.focusChanged.connect(self._moved)
+        app.installEventFilter(self)
+
+    def visible_reason(self):
+        """Like a browser's :focus-visible: the ring is for focus that
+        arrived by the keyboard (Tab, Shift+Tab, F6, the arrow keys). Not
+        for the focus a view or window gets when it opens, and not after a
+        mouse click."""
+        if QtGui.QGuiApplication.mouseButtons() != Qt.NoButton:
+            return False
+        if self._reason in (Qt.TabFocusReason, Qt.BacktabFocusReason):
+            return True
+        return self.keyboard
 
     def _moved(self, _old, new):
         if self.target is not None:
             with contextlib.suppress(RuntimeError):
                 self.target.removeEventFilter(self)
         self.target = None
-        if new is not None and self.win.isAncestorOf(new) and \
+        shown = new is not None and self.visible_reason()
+        if new is not None:      # fields draw their own edge by this flag
+            with contextlib.suppress(RuntimeError):
+                if bool(new.property("mwKbd")) != shown:
+                    new.setProperty("mwKbd", shown)
+                    new.style().unpolish(new)
+                    new.style().polish(new)
+        if shown and self.win.isAncestorOf(new) and \
                 new is not self.win.search and self.win.style_name():
             self.target = new
             new.installEventFilter(self)
         self.place()
 
     def eventFilter(self, obj, ev):
-        if obj is self.target and ev.type() in (
+        t = ev.type()
+        if obj is self.target and t in (
                 QtCore.QEvent.Move, QtCore.QEvent.Resize,
                 QtCore.QEvent.Show, QtCore.QEvent.Hide,
                 QtCore.QEvent.EnabledChange):
             QtCore.QTimer.singleShot(0, self.place)
+        elif t == QtCore.QEvent.FocusIn:
+            self._reason = ev.reason()
+        elif t in (QtCore.QEvent.KeyPress, QtCore.QEvent.ShortcutOverride):
+            if ev.key() in self.KEYS:
+                self.keyboard = True
+        elif t in (QtCore.QEvent.MouseButtonPress,
+                   QtCore.QEvent.TouchBegin):
+            self.keyboard = False
+            if self.target is not None:
+                self._moved(None, None)
         return False
 
     def ring_rect(self):

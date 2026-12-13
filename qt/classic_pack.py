@@ -104,6 +104,16 @@ def classic_qt_tokens(t, palette=None, name=""):
     k["status_bg"] = tk("#e3e6eb")
     k["status_link"] = tk("#1a3a6b")
     k["header_bg"] = tk(CLASSIC_QT["header_bg"])    # Tk's navy band
+    if dark and not t.get("hc") and " HC" not in f" {name}":
+        # Classic dark: the band is the dark side panel with a trace of
+        # the brand navy, never the light-mode navy over a charcoal body
+        k["header_bg"] = _mix(t["side_bg"], CLASSIC_QT["header_bg"], .3)
+        k["hdr_btn"] = _mix(k["header_bg"], "#ffffff", .10)
+        k["hdr_edge"] = _mix(k["header_bg"], "#ffffff", .26)
+        k["hdr_hover"] = _mix(k["header_bg"], "#ffffff", .18)
+    else:
+        k["hdr_btn"], k["hdr_edge"], k["hdr_hover"] = (
+            "#3a4a68", "#56688a", "#46577a")
     # links as text need 4.5:1 (accent is 3.8:1 light, 2.9:1 dark)
     k["link_fg"] = t["accent"] if hc else ("#8ab4f8" if dark else "#1f66c7")
     k["dark"], k["hc"] = dark, hc
@@ -168,6 +178,22 @@ def classic_qt_assets(k, folder):
                     f'width="13" height="13" fill="{fill}" stroke="{edge}"/>'
                     f'{mark}</svg>')
         out[name] = path.replace("\\", "/")
+    # a radio: round, a 1 px ring in the field border (it stays visible
+    # in Dark), the dot drawn when chosen
+    for name, fill, edge, dot in (
+            ("radio_on", k["text_bg"], k["text_fg"], k["accent"]),
+            ("radio_off", k["text_bg"], k["field_border"], None),
+            ("radio_on_off", k["btn_bg"], k["border"], k["disabled_fg"])):
+        key = "-".join(c.lstrip("#") for c in (fill, edge, dot or "0"))
+        path = os.path.join(folder, f"{name}-{key}.svg")
+        mark = (f'<circle cx="7" cy="7" r="3.5" fill="{dot}"/>'
+                if dot else "")
+        with open(path, "w", encoding="utf-8") as f:
+            f.write('<svg xmlns="http://www.w3.org/2000/svg" width="14" '
+                    'height="14" viewBox="0 0 14 14"><circle cx="7" cy="7" '
+                    f'r="6.2" fill="{fill}" stroke="{edge}" '
+                    f'stroke-width="1.2"/>{mark}</svg>')
+        out[name] = path.replace("\\", "/")
     return out
 
 
@@ -198,18 +224,18 @@ def classic_shell_qss(k, assets=None):
     QFrame#header QLabel#headerTitle {{ color:{m['header_fg']};
         font-size:{ty['wordmark'][0]}px; font-weight:700; }}
     QLabel#headerSubtitle {{ font-size:{ty['tagline'][0]}px; }}
-    QLabel#keyHint {{ color:#c9d2e3; border:1px solid #56688a;
+    QLabel#keyHint {{ color:#c9d2e3; border:1px solid {k['hdr_edge']};
         border-radius:0; }}
     QFrame#header QPushButton, QFrame#header QToolButton {{
-        background:#3a4a68; color:#ffffff; border:1px solid #56688a;
-        border-radius:0; }}
+        background:{k['hdr_btn']}; color:#ffffff;
+        border:1px solid {k['hdr_edge']}; border-radius:0; }}
     QFrame#header QPushButton:hover, QFrame#header QToolButton:hover {{
-        background:#46577a; }}
+        background:{k['hdr_hover']}; }}
     QFrame#header QToolButton#segment:checked,
     QFrame#header QPushButton:checked {{ background:#ffffff;
         color:{k['header_bg']}; border-color:#ffffff; font-weight:400; }}
     QFrame#header QLineEdit {{ background:{k['text_bg']};
-        color:{k['text_fg']}; border:1px solid #56688a; }}
+        color:{k['text_fg']}; border:1px solid {k['hdr_edge']}; }}
 
     /* the state line: Tk's own colours per mode */
     QFrame#stateLine {{ background:{k['mode_quiet_bg']}; border:0;
@@ -270,6 +296,20 @@ def classic_shell_qss(k, assets=None):
     QCheckBox::indicator:checked {{ image:url({a.get('check_on', '')}); }}
     QCheckBox::indicator:checked:disabled {{
         image:url({a.get('check_on_off', '')}); }}
+    QRadioButton::indicator {{ width:14px; height:14px; border:0;
+        image:url({a.get('radio_off', '')}); }}
+    QRadioButton::indicator:checked {{ image:url({a.get('radio_on', '')}); }}
+    QRadioButton::indicator:checked:disabled {{
+        image:url({a.get('radio_on_off', '')}); }}
+    QSpinBox, QDoubleSpinBox {{ background:{k['text_bg']};
+        color:{k['text_fg']}; border:1px solid {k['field_border']};
+        border-radius:0; padding:3px 6px; min-height:20px; }}
+    QSpinBox::up-button, QSpinBox::down-button, QDoubleSpinBox::up-button,
+    QDoubleSpinBox::down-button {{ width:16px; background:{k['btn_bg']};
+        border-left:1px solid {k['field_border']}; }}
+    QGroupBox {{ border:1px solid {k['border']}; border-radius:0;
+        margin-top:10px; padding:8px 6px 4px 6px; }}
+    QGroupBox::title {{ subcontrol-origin:margin; left:8px; padding:0 4px; }}
     QMenu {{ background:{k['text_bg']}; border:1px solid
         {k['field_border']}; border-radius:0; }}
     QFrame#captureBar {{ background:{k['window_bg']}; }}
