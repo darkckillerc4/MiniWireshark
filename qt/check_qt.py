@@ -239,7 +239,10 @@ def focus_checks(win, tag, tab, name):
 def twin_differs(w):
     """True when control w draws differently from a stock Qt twin (same
     type, text, state, size, the app palette, no style sheet)."""
-    t = type(w)
+    # the stock twin is the nearest Qt class: a view's own subclass (a
+    # painted Toggle, say) is compared with the plain control it extends
+    t = next(c for c in type(w).__mro__
+             if c.__module__.startswith("PySide6"))
     twin = t()
     twin.setAttribute(QtCore.Qt.WA_DontShowOnScreen, True)
     if isinstance(w, QtWidgets.QAbstractButton):
