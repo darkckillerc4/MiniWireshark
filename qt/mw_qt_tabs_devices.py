@@ -69,55 +69,244 @@ class CellList(QtWidgets.QListView):
 
 
 class ShareBand(QtWidgets.QWidget):
-    """Under a short list: how the data is shared between its rows (one stacked bar, a legend), so the page below a few rows is
-    content, not a blank. Drawn in the look's own fonts and tokens."""
+    """Under a short list: how the data is shared between its rows, so the page below a few rows is content, not a blank.
+    Each style draws its own form (see FORMS) from the same shares; it adapts to the height it is given, paints only inside
+    itself, and shows less (never over its neighbours) when the page is short."""
     H = 150
 
     def __init__(self, owner):
         super().__init__()
         self.owner = owner
-        self.setMinimumHeight(self.H + 30)
+        self.setMinimumHeight(0)
+        self.setSizePolicy(QtWidgets.QSizePolicy.Expanding, QtWidgets.QSizePolicy.Expanding)
         self.setAccessibleName(T("How the data is shared"))
+
+    def minimumSizeHint(self):
+        return QtCore.QSize(0, 0)
 
     def paintEvent(self, _ev):
         o = self.owner; eng, k, dark = look()
         rows = [d for d in (o.rows_now or [])]
-        if eng is None or not rows or o.kind == "device":
+        if eng is None or not rows or o.kind == "device" or self.height() < 36:
             return
         m = paint_mod(); t = eng.palette(k, dark)
         tot = [(d["name"], max(0, m.total(d))) for d in rows]
         tot.sort(key=lambda x: -x[1]); whole = sum(v for _n, v in tot)
         p = QtGui.QPainter(self)
         p.setRenderHint(QtGui.QPainter.Antialiasing); p.setRenderHint(QtGui.QPainter.TextAntialiasing)
+        p.setClipRect(self.rect())
         try:
-            W = self.width(); x0 = 8; w = W - 16
-            f, fb = eng.font(k, 13), eng.font(k, 13, True)
-            rad = 4 if k in ("Sleek", "Fiber", "Studio") else 0
-            eng.text(p, x0, 8, eng.T_("How the data is shared"), fb, t["text"], raw=True)
-            eng.text(p, x0 + w, 8, eng.fmt_size(whole) if o.kind != "website" else eng.T_("%d visits") % whole, f, t["muted"], "r", raw=True)
+            W, Hh = self.width(), self.height()
+            ctx = dict(p=p, e=eng, k=k, t=t, W=W, H=Hh, x0=8, w=W - 16, tot=tot[:6], whole=whole, top=max([v for _n, v in tot] + [1]),
+                       f=eng.font(k, 13), fb=eng.font(k, 13, True), fm=eng.font(k, 12, role="mono"),
+                       val=lambda v: (eng.fmt_size(v) if o.kind != "website" else eng.T_("%d visits") % v),
+                       cols=[t["accent"], t["text"], t["muted"], eng.C(t["muted"], .6), eng.C(t["muted"], .4), eng.C(t["muted"], .3)])
+            title = eng.T_("How the data is shared")
             if whole <= 0:
-                eng.text(p, x0, 40, eng.T_("No data has moved yet."), f, t["muted"], raw=True)
+                eng.text(p, 8, 8, title, ctx["fb"], t["text"], raw=True)
+                eng.text(p, 8, 32, eng.T_("No data has moved yet."), ctx["f"], t["muted"], raw=True)
                 return
-            shades = [t["accent"], t["text"], t["muted"], eng.C(t["muted"], .5), eng.C(t["muted"], .5)]
-            x = x0; ytop = 34
-            for i, (n, v) in enumerate(tot):
-                ww = w * v / whole
-                if ww < 1:
-                    continue
-                eng.box(p, QtCore.QRectF(x, ytop, max(2, ww - 2), 22), shades[min(i, 4)] if i < 4 else t["border"], radius=rad)
-                x += ww
-            y = ytop + 40; nlist = min(len(tot), max(3, int((self.height() - 90) // 30)))
-            for i, (n, v) in enumerate(tot[:nlist]):
-                cyy = y + i * 30; col = shades[min(i, 3)]
-                eng.box(p, QtCore.QRectF(x0, cyy + 4, 10, 10), col, radius=rad // 2)
-                eng.text(p, x0 + 18, cyy, eng.fit(n, f, w * .30), f, t["text"], raw=True)
-                bx, bw = x0 + w * .36, w * .46
-                eng.box(p, QtCore.QRectF(bx, cyy + 6, bw, 6), eng.C(t["muted"], .25), radius=rad // 2)
-                eng.box(p, QtCore.QRectF(bx, cyy + 6, max(3, bw * v / tot[0][1]), 6), col, radius=rad // 2)
-                eng.text(p, x0 + w * .90, cyy, "%d%%" % round(100 * v / whole), eng.num_font(k, 13, True), t["text"], "r", raw=True)
-                eng.text(p, x0 + w, cyy, eng.fmt_size(v) if o.kind != "website" else eng.T_("%d visits") % v, f, t["muted"], "r", raw=True)
+            FORMS.get(k, form_sleek)(ctx, title)
         finally:
             p.end()
+
+
+def pct(v, whole):
+    return "%d%%" % round(100 * v / whole)
+
+
+def _head(c, title, y=8, upper=False, mono=False, left=8):
+    e, p, t = c["e"], c["p"], c["t"]
+    f = c["fm"] if mono else c["fb"]
+    e.text(p, left, y, title.upper() if upper else title, f, t["text"] if not mono else t["muted"], raw=True)
+    e.text(p, c["x0"] + c["w"], y, c["val"](c["whole"]), c["fm"] if mono else c["f"], t["muted"], "r", raw=True)
+
+
+def _segments(c, y, h, radius=0, gap=2, fill=None, outline=False, x0=None, w=None):
+    e, p = c["e"], c["p"]; x = c["x0"] if x0 is None else x0; w = c["w"] if w is None else w
+    for i, (n, v) in enumerate(c["tot"]):
+        ww = w * v / c["whole"]
+        if ww < 1:
+            continue
+        col = c["cols"][i]
+        if outline:
+            e.box(p, QtCore.QRectF(x, y, max(2, ww - gap), h), e.C(col, .25), col, 1, radius=radius)
+        else:
+            e.box(p, QtCore.QRectF(x, y, max(2, ww - gap), h), col, radius=radius)
+        x += ww
+
+
+def form_sleek(c, title):
+    """A card: a rounded pill split by share, one chip per row under it."""
+    e, p, t = c["e"], c["p"], c["t"]
+    e.box(p, QtCore.QRectF(0, 4, c["W"], c["H"] - 8), t["raised"] if "raised" in t else t["surf"], t["border"], 1, radius=12)
+    _head(c, title, 16, left=20); c["x0"] = 20; c["w"] = c["W"] - 40
+    _segments(c, 46, 18, radius=9, gap=3)
+    if c["H"] >= 112:
+        x = 20
+        for i, (n, v) in enumerate(c["tot"][:4]):
+            e.box(p, QtCore.QRectF(x, 84, 10, 10), c["cols"][i], radius=5)
+            s = "%s  %s" % (e.fit(n, c["f"], 150), pct(v, c["whole"]))
+            e.text(p, x + 16, 79, s, c["f"], t["muted"], raw=True)
+            x += 190
+            if x > c["W"] - 200:
+                break
+
+
+def form_signal(c, title):
+    """Typographic: the biggest share as a large numeral, hairline segments, a ranked line of the rest."""
+    e, p, t = c["e"], c["p"], c["t"]
+    n0, v0 = c["tot"][0]
+    e.text(p, 8, 4, pct(v0, c["whole"]), e.num_font(c["k"], 40, True), t["accent"], raw=True)
+    e.text(p, 100, 12, e.fit(n0, c["fb"], c["W"] - 360), c["fb"], t["text"], raw=True)
+    e.text(p, 100, 34, title, c["f"], t["muted"], raw=True)
+    e.text(p, c["x0"] + c["w"], 12, c["val"](c["whole"]), c["f"], t["muted"], "r", raw=True)
+    if c["H"] >= 90:
+        _segments(c, 62, 4, gap=1)
+    if c["H"] >= 112:
+        x = 8
+        for i, (n, v) in enumerate(c["tot"][:4]):
+            e.text(p, x, 78, "%02d  %s  %s" % (i + 1, e.fit(n, c["f"], 130), pct(v, c["whole"])), c["f"], t["muted"], raw=True)
+            x += 230
+
+
+def form_atlas(c, title):
+    """A survey plate: a ruled scale 0-100 with hatched, outlined plots between ticks."""
+    e, p, t = c["e"], c["p"], c["t"]
+    _head(c, title.upper(), 8, mono=False)
+    y = 38; e.hline(p, c["x0"], c["x0"] + c["w"], y + 34, t["text"], 1)
+    for i in range(0, 101, 10):
+        x = c["x0"] + c["w"] * i / 100
+        e.vline(p, x, y + (28 if i % 50 else 24), y + 34, t["text"], 1)
+        if i % 25 == 0 and c["H"] >= 90:
+            e.text(p, x, y + 38, "%d%%" % i, c["f"], t["muted"], "c" if 0 < i < 100 else ("l" if i == 0 else "r"), raw=True)
+    x = c["x0"]
+    for i, (n, v) in enumerate(c["tot"]):
+        ww = c["w"] * v / c["whole"]
+        if ww < 1:
+            continue
+        r = QtCore.QRectF(x, y, max(2, ww - 3), 22)
+        e.box(p, r, None, t["text"], 1)
+        p.save(); p.setClipRect(r); p.setPen(QtGui.QPen(QtGui.QColor(t["muted"]), 1))
+        for hx in range(int(r.left()) - 24, int(r.right()), 6 + 3 * i):
+            p.drawLine(hx, int(r.bottom()), hx + 22, int(r.top()))
+        p.restore()
+        x += ww
+
+
+def form_scope(c, title):
+    """A graticule: vertical traces, one per row, on a dashed grid."""
+    e, p, t = c["e"], c["p"], c["t"]
+    top = 28; h = c["H"] - top - 8
+    e.text(p, 8, 6, title.upper(), c["fm"], t["muted"], raw=True)
+    e.text(p, c["x0"] + c["w"], 6, c["val"](c["whole"]), c["fm"], t["text"], "r", raw=True)
+    e.box(p, QtCore.QRectF(8, top, c["w"], h), t["surf"], t["border"], 1)
+    for i in range(1, 4):
+        e.hline(p, 8, 8 + c["w"], top + h * i / 4, t["muted"], 1, .35, [2, 4])
+    for i in range(1, 10):
+        e.vline(p, 8 + c["w"] * i / 10, top, top + h, t["muted"], 1, .25)
+    n = len(c["tot"]); slot = min(160, c["w"] / (n + 1))
+    for i, (nm, v) in enumerate(c["tot"]):
+        bh = max(3, (h - 6) * v / c["top"]); x = 8 + c["w"] / 2 - slot * n / 2 + slot * i
+        e.box(p, QtCore.QRectF(x + slot * .25, top + h - bh, slot * .5, bh), None, t["accent"], 2)
+        e.text(p, x + slot * .5, top + h - bh - 18, pct(v, c["whole"]), c["fm"], t["text"], "c", raw=True) if bh < h - 22 else None
+
+
+def form_fiber(c, title):
+    """A light path: a glowing rounded line whose joints are the shares."""
+    e, p, t = c["e"], c["p"], c["t"]
+    _head(c, title, 8)
+    y = 52; x = c["x0"]
+    for i, (nm, v) in enumerate(c["tot"]):
+        ww = c["w"] * v / c["whole"]
+        if ww < 1:
+            continue
+        col = c["cols"][i]
+        e.box(p, QtCore.QRectF(x, y - 7, ww - 6, 14), e.C(col, .18), radius=7)
+        e.box(p, QtCore.QRectF(x, y - 2, ww - 6, 4), col, radius=2)
+        e.box(p, QtCore.QRectF(x + ww - 12, y - 5, 10, 10), col, radius=5)
+        if c["H"] >= 100:
+            e.text(p, x, y + 16, pct(v, c["whole"]) + "  " + e.fit(nm, c["f"], max(20, ww - 40)), c["f"], t["muted"], raw=True)
+        x += ww
+
+
+def form_blueprint(c, title):
+    """A dimension line: arrowheads and witness lines, each share labelled in its own span."""
+    e, p, t = c["e"], c["p"], c["t"]; ink = t["text"]
+    _head(c, title, 6)
+    y = 54
+    e.vline(p, 8, y - 14, y + 14, ink, 1); e.vline(p, 8 + c["w"], y - 14, y + 14, ink, 1)
+    e.hline(p, 8, 8 + c["w"], y, ink, 1)
+    x = 8
+    for i, (nm, v) in enumerate(c["tot"]):
+        ww = c["w"] * v / c["whole"]
+        e.vline(p, x, y - 8, y + 8, ink, 1)
+        if ww > 70:
+            r = QtCore.QRectF(x + ww / 2 - 26, y - 10, 52, 20)
+            e.box(p, r, t["bg"] if "bg" in t else t["surf"], None)
+            e.text(p, x + ww / 2, y - 8, pct(v, c["whole"]), c["f"], ink, "c", raw=True)
+        x += ww
+    if c["H"] >= 100:
+        e.text(p, 8, y + 18, ", ".join("%s %s" % (e.fit(n, c["f"], 120), pct(v, c["whole"])) for n, v in c["tot"][:4]), c["f"], t["muted"], w=c["w"], raw=True)
+
+
+def form_studio(c, title):
+    """A mixing desk: one vertical fader per row, the knob at its share."""
+    e, p, t = c["e"], c["p"], c["t"]
+    _head(c, title, 6)
+    top = 34; h = c["H"] - top - 14
+    n = len(c["tot"]); slot = min(120, c["w"] / n)
+    for i, (nm, v) in enumerate(c["tot"]):
+        cx = 8 + slot * (i + .5)
+        e.box(p, QtCore.QRectF(cx - 3, top, 6, h), t["border"], radius=3)
+        ky = top + h - max(0, (h - 10) * v / c["top"]) - 5
+        e.box(p, QtCore.QRectF(cx - 3, ky, 6, top + h - ky), c["cols"][0], radius=3)
+        e.box(p, QtCore.QRectF(cx - 13, ky - 5, 26, 10), t["raised"] if "raised" in t else t["surf"], t["text"], 1, radius=2)
+        if h > 40:
+            e.text(p, cx + 18, ky - 8, pct(v, c["whole"]), c["f"], t["text"], raw=True)
+
+
+def form_swiss(c, title):
+    """Type only: a heavy rule, then the shares as large figures in a grid, names beneath."""
+    e, p, t = c["e"], c["p"], c["t"]
+    e.hline(p, 8, 8 + c["w"], 6, t["text"], 4)
+    e.text(p, 8, 14, title, c["fb"], t["text"], raw=True)
+    e.text(p, c["x0"] + c["w"], 14, c["val"](c["whole"]), c["f"], t["muted"], "r", raw=True)
+    n = min(len(c["tot"]), 4); cw = c["w"] / 4
+    for i, (nm, v) in enumerate(c["tot"][:n]):
+        x = 8 + cw * i
+        e.text(p, x, 40, "%d" % round(100 * v / c["whole"]), e.num_font(c["k"], 40, True), t["accent"] if i == 0 else t["text"], raw=True)
+        if c["H"] >= 100:
+            e.text(p, x, 90, e.fit(nm, c["f"], cw - 16), c["f"], t["muted"], raw=True)
+
+
+def form_root(c, title):
+    """A shell table: `% name` lines with a text meter, as many as fit."""
+    e, p, t = c["e"], c["p"], c["t"]
+    e.text(p, 8, 4, "# " + title.lower(), c["fm"], t["muted"], raw=True)
+    fit_n = max(1, int((c["H"] - 26) // 18)); fm = c["fm"]
+    for i, (nm, v) in enumerate(c["tot"][:fit_n]):
+        k = int(round(24 * v / c["whole"]))
+        s = "%3d%% [%s%s] %s" % (round(100 * v / c["whole"]), "=" * k, "." * (24 - k), e.fit(nm, fm, max(60, c["w"] - 330)))
+        e.text(p, 8, 24 + i * 18, s, fm, t["text"] if i == 0 else t["muted"], raw=True)
+        e.text(p, c["x0"] + c["w"], 24 + i * 18, c["val"](v), fm, t["muted"], "r", raw=True)
+
+
+def form_phosphor(c, title):
+    """A terminal bar: one full-width line of block characters, lettered, with a lettered key."""
+    e, p, t = c["e"], c["p"], c["t"]; fm = c["fm"]
+    e.text(p, 8, 6, "> " + title.upper(), fm, t["accent"], raw=True)
+    cw = max(1, QtGui.QFontMetricsF(fm).horizontalAdvance("M")); n = max(10, int(c["w"] // cw) - 1)
+    line = ""
+    for i, (nm, v) in enumerate(c["tot"]):
+        line += "ABCDEF"[i] * max(1, int(round(n * v / c["whole"])))
+    e.text(p, 8, 32, "[" + line[:n - 2].ljust(n - 2, "-") + "]", fm, t["text"], raw=True)
+    if c["H"] >= 80:
+        e.text(p, 8, 54, "   ".join("%s=%s %s" % ("ABCDEF"[i], e.fit(nm, fm, 140), pct(v, c["whole"])) for i, (nm, v) in enumerate(c["tot"][:3])), fm, t["muted"], raw=True)
+
+
+FORMS = dict(Sleek=form_sleek, Signal=form_signal, Atlas=form_atlas, Scope=form_scope, Fiber=form_fiber, Blueprint=form_blueprint,
+             Studio=form_studio, Swiss=form_swiss, Root=form_root, Phosphor=form_phosphor)
 
 
 class CellDelegate(QtWidgets.QStyledItemDelegate):
