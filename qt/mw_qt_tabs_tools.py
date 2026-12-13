@@ -1183,6 +1183,7 @@ class PacketsView(QtTab):
             ("Bytes", self.hex))]
         self.tabs_w = QtWidgets.QTabWidget()                  # Signal: details | bytes
         self.tabs_w.setObjectName("packetTabs")
+        self.tabs_w.setAccessibleName(T("Details and bytes"))
         self.fr_tabs = sk().cards().CardFrame(self.win, "", self.tabs_w)
         self.comb_split = QtWidgets.QSplitter(Qt.Horizontal)  # Blueprint: one sheet
         self.comb_split.setChildrenCollapsible(False)
@@ -1217,7 +1218,8 @@ class PacketsView(QtTab):
                                                 self.apply_btn),
                 ("packets.follow", self.follow),
                 ("packets.table", self.table),
-                ("packets.detail", self.detail), ("packets.hex", self.hex)]
+                ("packets.detail", self.detail),
+                ("packets.hex", self.tabs_w if getattr(self, "_mode", "") == "tabs" else self.hex)]
 
     def addr(self, ip, mac):
         if ip:
