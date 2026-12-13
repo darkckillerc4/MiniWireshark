@@ -253,8 +253,8 @@ def classic_shell_qss(k, assets=None):
         border-radius:0; }}
     QFrame#stateLine[mode="offline"] {{ background:{k['warn_bg']}; }}
     QFrame#stateLine[mode="live"] {{ background:{k['mode_active_bg']}; }}
-    QFrame#stateLine[mode="demo"] {{ background:{k['warn_bg']}; }}
-    QFrame#stateLine[mode="demo"] QLabel {{ color:{k['warn_fg']}; }}
+    QFrame#stateLine[mode="demo"] {{ background:{k['warn_fg'] if k['dark'] else k['warn_bg']}; }}
+    QFrame#stateLine[mode="demo"] QLabel {{ color:{'#1b1b1b' if k['dark'] else k['warn_fg']}; }}
     QFrame#stateLine QLabel {{ background:transparent;
         color:{k['mode_quiet_fg']}; }}
     QFrame#stateLine[mode="offline"] QLabel {{ color:{k['warn_fg']}; }}

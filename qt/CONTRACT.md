@@ -300,3 +300,23 @@ quote this one.
 * The example-data banner shows once, on the Dashboard only (the status bar's
   "Demo data" pill is the permanent mark). The Ctrl+K chip is gone from the
   header (the shortcut stays in the tooltip and the palette).
+
+## Not watching: the last reading (round H)
+
+After Stop nothing may look live. `win.is_live()` is False and `win.stale_text()`
+says "Last reading, N min ago". Views and painters follow one rule:
+
+* no "right now" words, no "online" counts, no green "Active" pills: say
+  "Last reading", "Devices seen", "last seen", and grey the figures;
+* the style engine does this for the Dashboard itself: `data_from_model(...,
+  live=win.is_live(), age=win.last_reading_age(), stale=win.stale_text())`
+  makes `Data.live` False; `text()` swaps the words in `_IDLE_WORDS`, the
+  live head dot, the breathing halo and every `_live()` repaint stop, the
+  figures below the headline are dimmed, and "now" is the last second that
+  carried traffic (not the empty seconds since Stop);
+* the status bar never says "Getting ready" after a Stop: it says the last
+  reading is still on screen (`Window._idle_line`);
+* `check_qt.py` (`idle_checks` / `idle_truth_checks`, or `MW_IDLE_ONLY=1` for
+  just these) stops the demo and fails on any "right now" label on any
+  view, any painted Dashboard word that says "right now", an "Active" pill
+  or cell, a "Getting ready" status bar or a live state pill.

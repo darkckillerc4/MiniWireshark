@@ -483,6 +483,14 @@ def idle_truth_checks(win, tag):
     painted = []
     eng = qa.load_style_engine()
     orig = getattr(eng, "text", None)
+    cp = sys.modules.get("classic_pack") if not win.style_name() else None
+    cp_orig = getattr(cp, "_tr", None)
+    if cp_orig is not None:             # Classic draws its words through _tr
+        def cp_rec(s):
+            painted.append(cp_orig(s))
+            return painted[-1]
+        cp._tr = cp_rec
+        orig = None
     if orig is not None:
         def rec(p, x, y, s, f, col, align="l", w=None, raw=False):
             if not raw and s and any(c.isalpha() for c in s):
@@ -504,7 +512,9 @@ def idle_truth_checks(win, tag):
     finally:
         if orig is not None:
             eng.text = orig
-    if len(painted) < 15:
+        if cp_orig is not None:
+            cp._tr = cp_orig
+    if len(painted) < (5 if cp_orig is not None else 15):
         fail(f"{tag}: idle Dashboard painted only {len(painted)} words")
     for s in painted:
         if rx.search(s):
@@ -916,12 +926,11 @@ def idle_only(win):
     """MW_IDLE_ONLY=1: just the idle truth checks, every look at 1440 (about
     two minutes); the full run is the one that counts."""
     for style, theme, *ux in LOOKS:
-        if not style:
-            continue
-        cfg.set("appearance.mode", "Modern")
-        cfg.set("appearance.modern_style", style)
+        cfg.set("appearance.ux", ux[0] if ux else "Old")
+        cfg.set("appearance.mode", "Modern" if style else "Legacy")
+        cfg.set("appearance.modern_style", style or "Sleek")
         cfg.set("appearance.theme", theme)
-        mw.set_modern("Modern", style)
+        mw.set_modern("Modern" if style else "Legacy", style or "Sleek")
         win.apply_style()
         win.set_beginner(False)
         win.resize(1440, 900)
@@ -929,7 +938,7 @@ def idle_only(win):
         win.resize(1440, 900)
         pump(300)
         try:
-            idle_checks(win, f"{style}/{theme}/1440/{lang}")
+            idle_checks(win, f"{style or 'Legacy ' + ux[0]}/{theme}/1440/{lang}")
         except Exception as e:                       # noqa: BLE001
             fail(f"{style}/{theme}: idle checks raised {e!r}")
     app.quit()
