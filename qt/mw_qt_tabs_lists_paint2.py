@@ -27,7 +27,7 @@ def blueprint_row(kind):
         e.vline(p, x0 + w, r.y(), r.bottom(), ink, .6)
         e.vline(p, x0 + NO_W, r.y(), r.bottom(), ink, .6)
         tag = dict(device="", website="S-", flow="L-", remote="H-")[kind]
-        put(p, x0 + NO_W / 2, cy(r, 13), "%s%02d" % (tag, i + 1), e.num_font(st, 12), t["muted"], "c")
+        put(p, x0 + NO_W / 2, cy(r, 13), L.rank_no(d, i, tag + "%02d"), e.num_font(st, 12), t["muted"], "c")
         xs = widths(BP_FR[kind], w - NO_W)
         for n, ((cid, _l, al), (cx, cw)) in enumerate(zip(COLS[kind], xs)):
             cx += x0 + NO_W
@@ -53,7 +53,7 @@ def blueprint_flow(p, r, d, i, vmax, sel, t, dark, st):
         e.box(p, r, e.C(t["accent"], .14))
     e.hline(p, x0, x0 + w, r.bottom() - .5, ink, .6)
     fr = (.22, .05, .26, .20, .13, .14)
-    put(p, x0 + 23, cy(r, 13), "L-%02d" % (i + 1), e.num_font(st, 12), t["muted"], "c")
+    put(p, x0 + 23, cy(r, 13), L.rank_no(d, i, "L-%02d"), e.num_font(st, 12), t["muted"], "c")
     e.vline(p, x0, r.y(), r.bottom(), ink, .6); e.vline(p, x0 + w, r.y(), r.bottom(), ink, .6); e.vline(p, x0 + NO_W, r.y(), r.bottom(), ink, .6)
     cells = [(d["ip"], "l", ink), (None, "c", ink), (d["name"], "l", ink), (sub_of(d, "flow"), "l", t["muted"]),
              (d.get("dur", ""), "r", ink), (e.fmt_size(total(d)), "r", ink)]
@@ -234,7 +234,7 @@ def swiss_website(p, r, d, i, vmax, sel, t, dark, st):
     if sel:
         e.box(p, r, e.C(t["accent"], .12))
     e.hline(p, x, x + w, r.bottom() - .5, ink, 1)
-    put(p, x, r.y() + 16, "%02d" % (i + 1), e.num_font(st, 14), t["muted"])
+    put(p, x, r.y() + 16, L.rank_no(d, i), e.num_font(st, 14), t["muted"])
     put(p, x + col * 1.2, r.y() + 10, d["name"], e.font(st, 32, True), ink, w=col * 7)
     put(p, x + col * 1.2, r.y() + 56, visited(d), e.font(st, 13), t["muted"], w=col * 8)
     put(p, x + w - 4, r.y() + 16, d["pair"][1] if d.get("pair") else "", e.num_font(st, 20, True), ink, "r")
@@ -260,7 +260,7 @@ def swiss_remote(p, r, d, i, vmax, sel, t, dark, st):
     if sel:
         e.box(p, r.adjusted(2, 0, -2, 0), e.C(t["accent"], .12))
     e.hline(p, x, x + w, y + 1, ink, 2)
-    put(p, x, y + 8, "%02d" % (i + 1), e.num_font(st, 13), t["muted"])
+    put(p, x, y + 8, L.rank_no(d, i), e.num_font(st, 13), t["muted"])
     put(p, x, y + 26, e.fmt_size(total(d)), e.num_font(st, 32, True), ink, w=w)
     put(p, x, y + 70, d["name"], e.font(st, 15, True), ink, w=w)
     put(p, x, y + 92, " · ".join(s for s in (d["ip"], sub_of(d, "remote")) if s and s != d["name"]), e.font(st, 13), t["muted"], w=w)
@@ -352,7 +352,7 @@ def phos_row(kind):
             e.box(p, QRectF(r.x() + 8, r.y() + 1, r.width() - 16, r.height() - 2), t["text"])
         ink = t["bg"] if sel else (t["text"] if d["active"] else t["muted"])
         mute = t["bg"] if sel else t["muted"]
-        num = "%02d" % (i + 1)
+        num = L.rank_no(d, i, blank="\u00b7\u00b7")
         if kind == "device":           # menu entry with dot leader
             put(p, x, y, (">" if sel else " ") + "[%s]" % num, f, ink)
             a = put(p, x + ch * 6, y, d["name"], f, ink, w=w * .38)

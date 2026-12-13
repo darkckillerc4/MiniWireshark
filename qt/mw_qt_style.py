@@ -335,7 +335,7 @@ def dot(p, x, y, r, col, ring=None, a=None):
 
 def nice(v):
     e = 10 ** math.floor(math.log10(max(v, 1)))
-    return next(m * e for m in (1, 2, 2.5, 5, 10) if m * e >= v)
+    return next(m * e for m in (1, 2, 5, 10) if m * e >= v)
 
 
 def fit(s, f, w, mode="right"):
@@ -465,6 +465,10 @@ class Data:
         self.up_peak = max(self.up + [1])
         self.devices = d["devices"]; self.sites = d["sites"]; self.alerts = d["alerts"]; self.protocols = d["protocols"]
         self.warn = [a for a in self.alerts if a["sev"] in ("WARNING", "CRITICAL", "HIGH", "DANGER")]
+        _st = d.get("status") or {}
+        if _st.get("items") is not None:
+            # one verdict: the shell's Status owns the list, the counts and the words (D-VERDICT)
+            self.warn = [{"sev": "WARNING", "text": it[1], "kind": it[0]} for it in _st["items"]]
         self.bin = B
         def bins(s, f):
             s = s[len(s) % B:][-SLOTS * B:]
@@ -475,7 +479,7 @@ class Data:
         self.pk_mean = bins(self.pk, mean)
         self.nb = len(self.dn_mean)
         self.step = self.nb < SMOOTH_FROM
-        self.top = nice(max(self.dn_mean + [1]) * 1.1)
+        self.top = nice(max(self.dn_max + [1]) * 1.05)   # the busiest bin fits: no clipped-peak cap
         # honest axis: spans the data plus 15%, never less than 20 s (4 bins), never more than 5 min
         self.slots = max(4, min(SLOTS, int(math.ceil(self.nb * 1.15))))
         self.win = max(1, -(-self.slots * B // 60))
@@ -486,6 +490,7 @@ class Data:
         self._head, self._det = st.get("headline"), st.get("detail")
         self.folio = d.get("folio") or ""
         self.count = st.get("count", len(self.warn))
+        self.n_alert = len([a for a in self.warn if a.get("kind", "alert") == "alert"])
         self.unnamed = [x for x in self.devices if x.get("unnamed")]
 
     def X(self, x, w, i):
@@ -818,7 +823,7 @@ def paint_card(p, rect, style, t, title=None, tone=None, selected=False, dark=Fa
         box(p, r, t["raised"], t["border"], 2, radius=m["radius"]); box(p, r.adjusted(5, 5, -5, -5), None, t["border"], 1)
         for cx, cy in ((r.x() + 5, r.y() + 5), (r.right() - 5, r.y() + 5), (r.x() + 5, r.bottom() - 5), (r.right() - 5, r.bottom() - 5)):
             hline(p, cx - 4, cx + 4, cy, ac, 1); vline(p, cx, cy - 4, cy + 4, ac, 1)
-        if title: text(p, r.x() + m["pad"], r.y() + 12, title.upper() if CORE is None or True else title, fh, ac)
+        if title: text(p, r.x() + m["pad"], r.y() + 12, title, fh, ac)
     elif style == "Fiber":
         box(p, r, t["surf"], t["border"], 1, radius=m["radius"]); paint_elevation(p, r, style, t, 1, m["radius"], dark)
         dot(p, r.x() + 14, r.y() + 20, 4, ac)
@@ -991,7 +996,7 @@ def sleek(p, D, t, dark, st, w, h):
     # hero card + the "Right now" column
     cwid = w - 2 * m
     if narrow:
-        ch, dh = 240, 8 + 44 + 3 * 40
+        ch, dh = 268, 8 + 44 + 3 * 40
         hero = (m, y, cwid, ch); side = None; dev = (m, y + ch + g, cwid, dh)
     else:
         r2 = 206
@@ -1002,7 +1007,7 @@ def sleek(p, D, t, dark, st, w, h):
     pad = 24
     v, u = split_rate(D.now_down)
     stat(p, hero[0] + pad, hero[1] + 18, "Speed right now", v, u, st, t, 24)
-    mirror(p, (hero[0] + pad + 56, hero[1] + (96 if not narrow else 84), hero[2] - 2 * pad - 56, hero[3] - (96 if not narrow else 84) - 38 - 14), D, t, dark, st, line=2, fill=.12)
+    mirror(p, (hero[0] + pad + 56, hero[1] + 112, hero[2] - 2 * pad - 56, hero[3] - 112 - 38 - 14), D, t, dark, st, line=2, fill=.12)
     if side:
         paint_card(p, side, st, t, "Right now", dark=dark)
         rows = ((T_("Devices online"), str(D.active())), (T_("Upload"), fmt_rate(D.now_up)), (pk_stat(D)[0], pk_stat(D)[1]))
@@ -1044,13 +1049,13 @@ def _donut(p, cx, cy, r, D, t, st):
 
 
 def need_sleek(w):
-    return (16 + 70 + 16 + 240 + 16 + 152 + 16 + 150 + 56) if w < 1100 else (32 + 100 + 16 + 330 + 16 + 206 + 56)
+    return (16 + 70 + 16 + 268 + 16 + 152 + 16 + 150 + 56) if w < 1100 else (32 + 100 + 16 + 330 + 16 + 206 + 56)
 
 
 # ---------------------------------------------------------------- Signal: a departures board, lime rules, hard edges
 def signal(p, D, t, dark, st, w, h):
     m = _gm(w); narrow = w < 1100; acc = t["accent"]; ink = t["text"]
-    n = len(D.warn) or D.count
+    n = D.count
     nf = head_font(st, 40 if not narrow else 40, True)
     yy = m
     num = "%02d" % (n if D.level != "ok" else 0)
@@ -1183,7 +1188,7 @@ def need_atlas(w):
 
 
 # ---------------------------------------------------------------- Scope: an instrument panel, three gauges and a trace strip
-def _gauge(p, cx, cy, r, frac, label, value, unit, st, t, peak=None, col=None):
+def _gauge(p, cx, cy, r, frac, label, value, unit, st, t, peak=None, col=None, top=None):
     col = col or t["s1"]
     p.save(); p.setRenderHint(QPainter.Antialiasing)
     a0, span = 200, 220  # degrees, sweep clockwise (Qt angles are counter-clockwise: use negative sweep)
@@ -1197,13 +1202,17 @@ def _gauge(p, cx, cy, r, frac, label, value, unit, st, t, peak=None, col=None):
     p.setPen(pen(t["text"], 2)); p.drawLine(QPointF(cx, cy), QPointF(cx + (r - 6) * math.cos(ang), cy - (r - 6) * math.sin(ang)))
     dot(p, cx, cy, 4, t["text"])
     if peak is not None:
-        ang = math.radians(a0 - span * max(0, min(peak, 1))); p.setPen(pen(t["warn_dot"], 3))
+        ang = math.radians(a0 - span * max(0, min(peak, 1))); p.setPen(pen(t["text"], 2))   # the session peak is a neutral tick: warn colours are reserved for status
         p.drawLine(QPointF(cx + (r - 2) * math.cos(ang), cy - (r - 2) * math.sin(ang)), QPointF(cx + (r + 6) * math.cos(ang), cy - (r + 6) * math.sin(ang)))
     p.restore()
+    if top:   # numbered scale: both ends of the arc say what they are
+        fs = font(st, FLOOR, role="mono")
+        for lab_, al, dx in (("0", "r", -r), (top, "l", r)):   # the scale ends flank the gauge's name, clear of the value
+            text(p, cx + dx, cy + 50, lab_, fs, t["muted"], al, raw=True)
     fv = num_font(st, 24, True, role="mono")
     wv = tw_(value, fv, True); fu = font(st, T14, role="mono"); wu = tw_(unit, fu, True)
     text(p, cx - (wv + wu + 4) / 2, cy + 14, value, fv, t["text"], raw=True); text(p, cx - (wv + wu + 4) / 2 + wv + 4, cy + 14 + QFontMetricsF(fv).ascent() - QFontMetricsF(fu).ascent(), unit, fu, t["muted"], raw=True)
-    text(p, cx, cy + 50, label.upper(), font(st, T12, True, role="mono"), t["accent"], "c", raw=True)
+    text(p, cx, cy + 50, label, font(st, T14, True, role="mono"), t["accent"], "c", raw=True)
 
 
 def scope(p, D, t, dark, st, w, h):
@@ -1218,10 +1227,10 @@ def scope(p, D, t, dark, st, w, h):
     panel_h = (h - y - 56) if not narrow else 560
     panel_h = max(panel_h, 560 if not narrow else 470)
     pr = (m, y, w - 2 * m, panel_h)
-    inner = paint_card(p, pr, st, t, "INSTRUMENTS", dark=dark)
+    inner = paint_card(p, pr, st, t, "Instruments", dark=dark)
     ix, iy, iw, ih = inner.x(), inner.y() + 2, inner.width(), inner.height()
     # readout strip
-    strip = (T_("Devices") + " %d" % D.active(), T_("Alerts") + " %d" % D.count, pk_stat(D)[0] + " " + pk_stat(D)[1], T_("Peak") + " " + fmt_rate(D.max))
+    strip = (T_("Devices") + " %d" % D.active(), T_("Alerts") + " %d" % D.n_alert, pk_stat(D)[0] + " " + pk_stat(D)[1], T_("Peak") + " " + fmt_rate(D.max))
     sx = ix
     for s in strip:
         sw_ = text(p, sx, iy, s, num_font(st, T14, True, role="mono"), t["text"], raw=True); sx += sw_ + 14
@@ -1233,7 +1242,8 @@ def scope(p, D, t, dark, st, w, h):
     vm = D.top
     for k, (lab, val, mx, pk) in enumerate((("Download", D.now_down, D.top, D.max), ("Upload", D.now_up, D.top, D.up_peak), (pk_stat(D)[0], D.now_pk, max(100, nice(max(D.pk_mean + [1]) * 1.2)), None))):
         v_, u_ = (split_rate(val) if k < 2 else pk_stat(D)[1:])
-        _gauge(p, ix + gap * (k + .5), iy + gr + 24, gr, val / mx if mx else 0, T_(lab), v_, u_, st, t, peak=(min(pk / mx, 1) if pk else None), col=t["s1"] if k == 0 else t["s2"] if k == 1 else t["s3"])
+        _gauge(p, ix + gap * (k + .5), iy + gr + 24, gr, val / mx if mx else 0, T_(lab), v_, u_, st, t, peak=(min(pk / mx, 1) if pk else None), col=t["s1"] if k == 0 else t["s2"] if k == 1 else t["info"],
+               top=(fmt_rate(mx) if k < 2 else None if STATE.get("beginner") else "%d" % mx))
     iy += 2 * gr + 90
     # trace strip: kept small, the graticule is the point
     th = max(110, ih - (iy - inner.y()) - 100) if not narrow else 100
@@ -1257,7 +1267,7 @@ def scope(p, D, t, dark, st, w, h):
             old = [(D.X(ix, iw, i), iy + th * .5 - min(v, STOP) / STOP * th * .46) for i, v in enumerate(vs)]
             p.strokePath(trace(old, D, D.sw(iw), linear=True), pen(t["s1"], 1.6, a=a))
         _live(p, 450)
-    for wd, a in ((8, .06), (4, .15), (1.6, 1)):
+    for wd, a in ((4, .12), (1.6, 1)):   # one live trace, one faint halo
         p.strokePath(tr, pen(t["s1"], wd, a=a))
     el, now = _clock()
     if el < .8 and not reduced_motion():
@@ -1725,7 +1735,7 @@ def root(p, D, t, dark, st, w, h):
         text(p, x + (lw_ + 1 + mw_ + 2) * ch, y, val, f, ink, raw=True)
     sy2 = sy + (3 * lh if narrow else lh)
     act = D.active()
-    text(p, L, sy2, "%s %d (%d %s)   %s %d   %s %s   %s %s" % (T_("devices"), len(D.devices), act, T_("active"), T_("alerts"), D.count,
+    text(p, L, sy2, "%s %d (%d %s)   %s %d   %s %s   %s %s" % (T_("devices"), len(D.devices), act, T_("active"), T_("alerts"), D.n_alert,
                                                          T_("window"), fmt_duration(D.axis_s), T_("scale"), fmt_rate(D.top)), f, dim, raw=True)
     hline(p, L, R_, sy2 + 24, t["border"], 1, dash=[2, 3])
     PY = sy2 + 36
@@ -1958,6 +1968,7 @@ def data_from_model(model, label, status=None, folio=None):
                      for a in list(model.alerts.alerts.values())[:40]]
     if status is not None:
         out["status"] = {k: getattr(status, k, None) for k in ("level", "headline", "detail", "count")}
+        out["status"]["items"] = [(i[0], i[2]) for i in (getattr(status, "items", None) or [])]
     if folio:
         out["folio"] = folio
     return out

@@ -309,36 +309,55 @@ class Blueprint(Base):
 
 # --------------------------------------------------------------------------- Studio: a clip launcher
 class Studio(Base):
+    """Channel strips: a problem is a full-width strip (title, advice, action side by side); notices are fader tiles."""
     m, gap, head_h = 16, 10, 28
-    minw = 190
+    minw = 260
+
+    def span(self, e):
+        return serious(e)
+
+    def _cols(self, W):
+        c1 = int(min(400, max(220, (W - 150) * .42)))
+        return c1, int(W - c1 - 90)
 
     def rh(self, e, cw, board):
-        return 100 if not serious(e) else 168
+        if not serious(e):
+            return 112
+        c1, c2 = self._cols(cw)
+        eng, style, _d, _t = B().look()
+        n1 = len(eng.wrap(e["title"], eng.font(style, 15, True), c1 - 16, 4))
+        n2 = len(eng.wrap(e.get("meaning") or "", eng.font(style, 13), c2 - 20, 6)) if e.get("meaning") else 0
+        return int(max(110, 38 + max(n1 * 20, n2 * 18) + 52))
 
     def head_paint(self, ink, r, e, st):
         t = ink.t
-        ink.tx(r.x(), r.y() + 5, e["title"].upper(), 12, t["muted"], True)
-        ink.hl(r.x() + ink.tw(e["title"].upper(), 12, True) + 10, r.right(), r.y() + 13, t["rail"], 2)
+        ink.tx(r.x(), r.y() + 5, e["title"], 13, t["muted"], True)
+        ink.hl(r.x() + ink.tw(e["title"], 13, True) + 10, r.right(), r.y() + 13, t["rail"], 2)
 
     def row_paint(self, ink, r, e, st):
         t = ink.t; s = serious(e); c = tone(t, e)
         ink.e.paint_elevation(ink.p, r, ink.style, t, 1, 6, ink.dark)
         ink.rect(r, t["surf"], t["select"] if st.sel else t["border"], 2 if st.sel else 1.2, 6)
         ink.rect(QRectF(r.x() + 1, r.y() + 1, r.width() - 2, 12), c if not e["ack"] else t["rail"], None, 1, 5)
-        ink.tx(r.x() + 10, r.y() + 14, wordof(e).upper() if not e.get("group") else T("Joined").upper(), 12, t["muted"], True)
-        n = ink.para(r.x() + 10, r.y() + 34, e["title"], 14, t["text"], r.width() - 38, 2, s)
-        ink.tx(r.x() + 10, r.bottom() - 22, e["ago"], 12, t["muted"], num=True)
-        rx = r.right() - 14                                # the fader rail: a cap when unread, a 2 px dash when read
-        ink.vl(rx, r.y() + 20, r.bottom() - 10, t["rail"], 2)
+        ink.tx(r.x() + 12, r.y() + 16, wordof(e) if not e.get("group") else T("Joined"), 12, t["muted"], True)
+        rx = r.right() - 18                                # the fader rail: a cap when unread, a 2 px dash when read
+        ink.vl(rx, r.y() + 22, r.bottom() - 10, t["rail"], 2)
         if e["ack"] or e.get("group"):
             ink.hl(rx - 5, rx + 5, r.bottom() - 16, t["muted"], 2)
         else:
-            ink.rect(QRectF(rx - 7, r.y() + 30 if s else r.y() + 46, 14, 9), t["raised"], t["border"], 1, 2); ink.hl(rx - 4, rx + 4, (r.y() + 34.5) if s else r.y() + 50.5, c, 1.5)
+            ink.rect(QRectF(rx - 7, r.y() + 34, 14, 9), t["raised"], t["border"], 1, 2); ink.hl(rx - 4, rx + 4, r.y() + 38.5, c, 1.5)
         if e.get("group"):
-            ink.chev(r.right() - 30, r.bottom() - 14, e.get("open"), t["muted"])
-        if s:
-            ink.para(r.x() + 10, r.y() + 34 + n + 2, e["meaning"], 12, t["muted"], r.width() - 38, 2)
-            ink.btn(r.x() + 10, r.bottom() - 34, e["act_label"], e["key"], "primary", True, 24)
+            ink.chev(rx - 20, r.bottom() - 14, e.get("open"), t["muted"])
+        if not s:
+            ink.para(r.x() + 12, r.y() + 36, e["title"], 14, t["text"], r.width() - 52, 3)
+            ink.tx(r.x() + 12, r.bottom() - 22, e["ago"], 12, t["muted"], num=True)
+            return
+        c1, c2 = self._cols(r.width())
+        ink.para(r.x() + 12, r.y() + 38, e["title"], 15, t["text"], c1 - 16, 4, True)
+        ink.vl(r.x() + c1 + 8, r.y() + 30, r.bottom() - 12, t["rail"], 1)
+        ink.para(r.x() + c1 + 22, r.y() + 38, e.get("meaning") or "", 13, t["muted"], c2 - 20, 6)
+        ink.tx(r.x() + 12, r.bottom() - 28, e["ago"], 12, t["muted"], num=True)
+        ink.btn(r.right() - 150, r.bottom() - 36, e["act_label"], e["key"], "primary", False, 24)
 
 
 # --------------------------------------------------------------------------- Swiss: a big numeral and a ruled list

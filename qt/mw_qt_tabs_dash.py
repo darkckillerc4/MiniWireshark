@@ -63,15 +63,23 @@ class DashboardView(QtTab):
 
     def _buttons(self):
         idle = self.ctl.data_mode not in ("live", "demo") and not self.model.registry.by_key
-        if idle == self._mode:
+        st = self.win.overall_status()            # the one verdict: the action follows it
+        issue = (not idle) and st.level in ("warn", "danger") and st.target in ("alerts", "health")
+        key = (idle, issue, st.target if issue else "")
+        if key == self._mode:
             return
-        self._mode = idle
+        self._mode = key
         if idle:
-            self.b1.setText(T("Start watching")); self.b1.setObjectName("primary"); self._fn = (self.win.start_capture, self.win.toggle_demo)
+            self.b1.setText(T("Start watching")); self._fn = (self.win.start_capture, self.win.toggle_demo)
             self.b2.setText(T("Try Demo Mode"))
+        elif issue:
+            self.b1.setText(T("See the advice") if st.target == "health" else T("See what needs attention"))
+            self._fn = (lambda tg=st.target: self.win.goto(tg), lambda: self.win.goto("devices"))
+            self.b2.setText(T("See every device"))
         else:
-            self.b1.setText(T("See every device")); self.b1.setObjectName("primary"); self._fn = (lambda: self.win.goto("devices"), lambda: self.win.goto("alerts"))
+            self.b1.setText(T("See every device")); self._fn = (lambda: self.win.goto("devices"), lambda: self.win.goto("alerts"))
             self.b2.setText(T("See alerts"))
+        self.b1.setObjectName("primary")
         for b in (self.b1, self.b2):
             b.style().unpolish(b); b.style().polish(b)
 

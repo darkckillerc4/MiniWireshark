@@ -21,6 +21,13 @@ CLASSIC = "Opens in the classic window for now."
 KINDS = ("device", "website", "flow", "remote")
 
 
+def bars():
+    m = sys.modules.get("mw_qt_tabs_bar")
+    if m is None:
+        import mw_qt_tabs_bar as m
+    return m
+
+
 def paint_mod():
     """The private helper that composes each style's list (fetched lazily, never at import)."""
     m = sys.modules.get("mw_qt_tabs_lists_paint")
@@ -133,8 +140,8 @@ class RowsView(QtTab):
         lay = QtWidgets.QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(0)
-        bar = QtWidgets.QWidget(); bar.setObjectName("toolbar")
-        fl = qa.FlowLayout(bar)
+        bar = self.bar = bars().StyleBar(self)
+        fl = bar
         self.adv = []                       # controls that Beginner does not show
         self.cell = QtCore.QSize(200, 40)
         self._vmax = 1
@@ -209,9 +216,7 @@ class RowsView(QtTab):
         return (d["key"], d["name"], d["cls"], d["ip"], d["status"], d["up"] + d["down"], d.get("v"), d.get("_letter"), d.get("dur"))
 
     def refresh(self):
-        beg = bool(getattr(self.win, "beginner_mode", False))
-        for w in self.adv:
-            w.setVisible(not beg)
+        self.bar.set_beginner(bool(getattr(self.win, "beginner_mode", False)))
         self.rebuild()
 
     # ---- the layout of the style ---------------------------------------------------------------------------
@@ -295,6 +300,7 @@ class RowsView(QtTab):
             if d["key"] in keep:
                 self.list.selectionModel().select(self.items.index(i, 0), QtCore.QItemSelectionModel.Select)
         has = bool(rows)
+        self._anchor(rows)
         self.list.setVisible(has); self.cols.setVisible(has and self.cols.height() > 0)
         self.foot.setVisible(has and self.foot.height() > 0)
         self.empty.setVisible(not has)
@@ -307,6 +313,23 @@ class RowsView(QtTab):
             self.empty.set(T("Nothing matches") if self.filtering() else T(self.empty_title), self.empty_text(),
                            None)
         self._sel_changed()
+
+    def _anchor(self, rows):
+        """A short list sits at the top and its summary follows it at once, instead of floating at the foot of an empty page."""
+        spec = spec_of(self.kind)
+        if spec is None or not rows:
+            self.list.setMaximumHeight(16777215); return
+        per = max(1, int(max(self.list.viewport().width(), 200) // spec.w)) if spec.mode == "tiles" else 1
+        need = -(-len(rows) // per) * self.cell.height() + 28
+        room = max(self.height() - 180, 240)
+        self.list.setMaximumHeight(int(need) if need < room * .6 else 16777215)
+        lay = self.layout()
+        short = need < room * .6
+        lay.setStretchFactor(self.list, 0 if short else 1)
+        if short and not getattr(self, "_gap", None):
+            self._gap = QtWidgets.QWidget(); lay.addWidget(self._gap, 1)
+        if getattr(self, "_gap", None):
+            self._gap.setVisible(short)
 
     def _flash_tick(self):
         self.list.viewport().update()
@@ -370,8 +393,8 @@ class DevicesView(RowsView):
 
     def toolbar(self, fl):
         cfg = self.win.config
-        self.off = QtWidgets.QCheckBox(T("Show devices that left")); self.off.setChecked(bool(cfg.get("devices.show_inactive", False)))
-        self.exp = QtWidgets.QCheckBox(T("Show expired")); self.exp.setChecked(bool(cfg.get("devices.show_expired", False)))
+        self.off = bars().Toggle(T("Show devices that left"), T("left")); self.off.setChecked(bool(cfg.get("devices.show_inactive", False)))
+        self.exp = bars().Toggle(T("Show expired"), T("expired")); self.exp.setChecked(bool(cfg.get("devices.show_expired", False)))
         for c in (self.off, self.exp):
             c.toggled.connect(self._vis_changed)
         self.q = self.search(fl, "Filter: name, IP, MAC, maker…", "Filter devices")

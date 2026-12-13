@@ -179,7 +179,7 @@ class ConnectionsView(NetView):
         self.group = self.later(fl, "Group by…")
         self.tech = self.later(fl, "Technical columns")
         self.mail = self.later(fl, "Mail")
-        self.dns = QtWidgets.QCheckBox(T("Show lookups"))  # round 7: router lookups were half the rows
+        self.dns = base.bars().Toggle(T("Show lookups"), T("lookups"))  # round 7: router lookups were half the rows
         self.dns.setToolTip(T("Website-name lookups sent to your router. Normal, and hidden unless you ask."))
         self.dns.toggled.connect(self.rebuild)
         fl.addWidget(self.dns)
@@ -202,7 +202,7 @@ class ConnectionsView(NetView):
             cls = T(str(v[2])) + (" · " + T("not encrypted") if f.encrypted == "no" and f.remote_public else "")
             out.append(dict(key=f.fid, name=str(v[1]), cls=cls, ip=str(v[0]), status=news or str(v[6]),
                             active=not news, up=f.bytes_out, down=f.bytes_in, open=not f.closed, dur=str(v[5]),
-                            ranked=s == 1))
+                            ranked=s in (1, 2)))
         return out
 
     def tip(self, d):
@@ -259,7 +259,7 @@ class RemoteView(NetView):
     empty_title = "No Internet hosts yet"
 
     def toolbar(self, fl):
-        self.geo = QtWidgets.QCheckBox(T("Online country lookup"))
+        self.geo = base.bars().Toggle(T("Online country lookup"), T("country lookup"))
         self.geo.setChecked(bool(self.win.config.get("privacy.geoip_enabled", False)))
         self.geo.setEnabled(False)  # it sends addresses out: changed only where its full warning is shown
         self.geo.setToolTip(T(base.CLASSIC))

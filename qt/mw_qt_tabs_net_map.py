@@ -369,71 +369,87 @@ class Blueprint(M):
 
 # ------------------------------------------------------------------ Studio: a patch bay
 class Studio(M):
+    """A patch bay: the router is a rack unit, every device a big channel tile; the group is centred in the canvas."""
+    TW, TH, SP = 132, 108, 148
+
     def place(self, nodes, W, H):
-        n = len(nodes); per = max(1, int((W - 80) // 96)); rows = math.ceil(n / per) if n else 1
+        n = len(nodes); self.W = W
+        per = max(1, min(max(n, 1), int((W - 80) // self.SP)))
+        if n > per and n <= 2 * per and per > 6:
+            per = max(6, math.ceil(n / 2))                   # two even rows, not one long one and a stub
+        self.per = per; rows = math.ceil(n / per) if n else 1
+        total = 70 + 70 + rows * (self.TH + 16)
+        top = max(40, (H - total) / 2 - 10); self.top = top
         for i, nd in enumerate(nodes):
             r_, c = divmod(i, per); cnt = min(per, n - r_ * per)
-            nd["x"] = W / 2 + (c - (cnt - 1) / 2) * 96; nd["y"] = 170 + r_ * 110
-        self.rows = rows
-        return (W / 2, 74)
+            nd["x"] = W / 2 + (c - (cnt - 1) / 2) * self.SP; nd["y"] = top + 150 + r_ * (self.TH + 16)
+        return (W / 2, top + 30)
 
     def edges(self, ink, nodes, r, sel):
         t = ink.t; p = ink.p; ks = [t["accent"], t["info"], t["good"], t["warn_dot"]]
         for i, n in enumerate(nodes):
-            jx = r[0] + (i - (len(nodes) - 1) / 2) * min(22, 560 / max(1, len(nodes)))
-            pa = QPainterPath(QPointF(jx, r[1] + 26)); sag = 40 + (i % 3) * 14
-            pa.cubicTo(QPointF(jx, r[1] + 26 + sag), QPointF(n["x"], n["y"] - 20 - sag * .4), QPointF(n["x"], n["y"] - 14))
+            jx = r[0] + (i % self.per - (min(self.per, len(nodes)) - 1) / 2) * min(22, 560 / max(1, self.per))
+            pa = QPainterPath(QPointF(jx, r[1] + 26)); sag = 30 + (i % 3) * 12
+            pa.cubicTo(QPointF(jx, r[1] + 26 + sag), QPointF(n["x"], n["y"] - 24 - sag * .4), QPointF(n["x"], n["y"] - 18))
             p.setBrush(Qt.NoBrush); p.setPen(ink.e.pen(ks[i % 4], 3, [5, 4] if n["hollow"] else None, .85)); p.drawPath(pa)
 
     def node(self, ink, n, r, sel):
         t = ink.t; x, y = n["x"], n["y"]; c = t["danger"] if n["alert"] else t["border"]
-        ink.rect(QRectF(x - 40, y - 14, 80, 76), t["surf"], c, 1.5, 4)
-        ink.dot(x, y, 7, t["bg"], t["rail"]); ink.dot(x, y, 3, t["muted"])
-        glyph(ink, x, y + 24, n["kind"], 14, t["muted"], None, 1.3)
-        sel_ring(ink, x, y, 8, sel)
-        lab(ink, n, x, y + 36, "c", 12, None, None, 76)
+        ink.rect(QRectF(x - self.TW / 2, y - 18, self.TW, self.TH), t["surf"], c, 1.5, 4)
+        ink.dot(x, y - 2, 7, t["bg"], t["rail"]); ink.dot(x, y - 2, 3, t["muted"])
+        glyph(ink, x, y + 26, n["kind"], 18, t["muted"], None, 1.4)
+        sel_ring(ink, x, y - 2, 8, sel)
+        lab(ink, n, x, y + 48, "c", 13, None, None, self.TW - 10)
 
     def router(self, ink, r):
-        t = ink.t
-        ink.rect(QRectF(r[0] - 300, r[1] - 26, 600, 52), t["surf"], t["border"], 2, 4)
-        for sx in (-290, 290):
+        t = ink.t; w = min(self.W - 60, self.per * self.SP + 60, 900)
+        ink.rect(QRectF(r[0] - w / 2, r[1] - 28, w, 56), t["surf"], t["border"], 2, 4)
+        for sx in (-w / 2 + 10, w / 2 - 10):
             ink.dot(r[0] + sx, r[1], 3, t["rail"])
-        ink.tx(r[0] - 280, r[1] - 8, T("Router").upper(), 13, t["muted"], True)
-        for i in range(24):
-            ink.dot(r[0] - 90 + i * 15, r[1], 3.5, t["bg"], t["rail"])
+        ink.tx(r[0] - w / 2 + 28, r[1] - 9, T("Router"), 14, t["muted"], True)
+        n = int((w - 200) // 15)
+        for i in range(max(8, min(n, 40))):
+            ink.dot(r[0] + w / 2 - 40 - i * 15, r[1], 3.5, t["bg"], t["rail"])
 
 
 # ------------------------------------------------------------------ Swiss: a tidy grid of tiles, one line
 class Swiss(M):
+    """A modular grid diagram: the router block, one heavy bus, a drop to every column, cells on the grid."""
+    CW, CH = 212, 100
+
     def place(self, nodes, W, H):
-        per = max(1, int((W - 200) // 200)); self.per = per
+        per = max(1, int((W - 72) // self.CW)); self.per = per; self.W = W
         for i, nd in enumerate(nodes):
             r_, c = divmod(i, per)
-            nd["x"] = 100 + 40 + c * 200 + 10; nd["y"] = 120 + r_ * 96
+            nd["x"] = 36 + c * self.CW + self.CW / 2; nd["y"] = 176 + r_ * (self.CH + 14)
         return (60, 60)
 
     def bg(self, ink, W, H, r):
-        ink.vl(60, 90, max(H - 24, 100), ink.t["text"], 2)
+        t = ink.t; ns = getattr(self, "nodes", None) or []
+        if not ns:
+            return
+        xs = sorted({n["x"] for n in ns})
+        ink.hl(r[0], xs[-1], 112, t["text"], 4)                       # the bus
+        for x in xs:                                                  # a drop to the last cell of each column
+            last = max(n["y"] for n in ns if n["x"] == x)
+            ink.vl(x, 112, last - 28, t["text"], 2)
+        for gx in range(36, int(W - 20), self.CW):                    # the faint modular grid
+            ink.vl(gx, 130, max(H - 20, 140), t["line"], 1, .5)
 
     def edges(self, ink, nodes, r, sel):
-        t = ink.t
-        for n in nodes:
-            if n["x"] < 200:
-                ink.hl(60, 132, n["y"] + 14, t["text"], 2)
+        pass
 
     def node(self, ink, n, r, sel):
-        t = ink.t; x, y = n["x"] - 10, n["y"]
-        if sel:
-            ink.rect(QRectF(x - 8, y - 12, 190, 82), t["select"], None, 1, 0, .35)
-        ink.rect(QRectF(x - 8, y - 12, 190, 3), t["danger"] if n["alert"] else t["text"])
-        ink.tx(x, y - 2, T("Offline") if n["hollow"] else T("Online"), 12, t["muted"])
-        ink.tx(x, y + 16, n["label"], 17, t["muted"] if n["hollow"] else t["text"], True, w=176)
-        conf(ink, x + 4, y + 52, n["letter"], t["muted"])
-        n["_x"] = x
+        t = ink.t; x = n["x"] - self.CW / 2 + 8; y = n["y"] - 28; w = self.CW - 16
+        ink.rect(QRectF(x, y, w, self.CH - 12), t["select"] if sel else t["bg"], t["line"], 1, 0)
+        ink.rect(QRectF(x, y, w, 4), t["danger"] if n["alert"] else t["text"])
+        ink.tx(x + 10, y + 12, T("Offline") if n["hollow"] else T("Online"), 12, t["muted"])
+        ink.tx(x + 10, y + 32, n["label"], 17, t["muted"] if n["hollow"] else t["text"], True, w=w - 20)
+        conf(ink, x + 16, y + 68, n["letter"], t["muted"])
 
     def router(self, ink, r):
         t = ink.t
-        ink.rect(QRectF(24, 24, 140, 56), t["text"]); ink.tx(36, 38, T("Router"), 20, t["bg"], True)
+        ink.rect(QRectF(36, 24, 160, 64), t["text"]); ink.tx(50, 42, T("Router"), 22, t["bg"], True)
 
 
 # ------------------------------------------------------------------ Root: tree
