@@ -67,7 +67,9 @@ def total(d):
 
 
 def share(d, vmax):
-    return total(d) / vmax if total(d) else 0
+    """A bar's length: the data on a log scale, so a printer's 700 B and a TV's 300 kB are both readable (the header says so)."""
+    v = total(d)
+    return math.log1p(v) / math.log1p(vmax) if v > 0 and vmax > 0 else 0
 
 
 def news(d):
@@ -258,7 +260,7 @@ def scale_head(lane):
         bx, bw, rx = lane(w)
         e.text(p, bx, h - 20, "0", f, t["muted"], raw=True)
         e.text(p, bx + bw, h - 20, e.fmt_size(max(ctx["vmax"], 1)), f, t["muted"], "r", raw=True)
-        e.text(p, bx + bw / 2, h - 20, e.T_("Data used"), f, t["muted"], "c", raw=True)
+        e.text(p, bx + bw / 2, h - 20, e.T_("Data used (log scale)"), f, t["muted"], "c", raw=True)
         e.text(p, rx, h - 20, e.T_("Total"), f, t["muted"], "r", raw=True)
     return paint
 
@@ -365,7 +367,8 @@ def signal_head(p, w, h, ctx):
 
 
 # ---- Atlas: stations, gazetteer, routes, plate ---------------------------------------------------------
-def _ruler(p, x0, x1, y, vmax, t, st, labels=True):
+def _ruler(p, x0, x1, y, vmax, t, st, labels=True, clear=0):
+    """clear: x up to which a title sits on the label row; a tick label that would touch it is left out."""
     e = E(); f = e.font(st, 12, families=["Segoe UI Variable Text", "Segoe UI"])
     e.hline(p, x0, x1, y, t["text"], 1)
     top = e.nice(max(vmax, 1))
@@ -373,8 +376,11 @@ def _ruler(p, x0, x1, y, vmax, t, st, labels=True):
         xx = x0 + (x1 - x0) * k / 4
         e.vline(p, xx, y - 4 if k else y - 6, y, t["text"], 1)
         if labels and k:
-            e.text(p, xx, y - 20, e.fmt_size(top * k / 4),
-                   f, t["muted"], "l" if k == 0 else "r" if k == 4 else "c", raw=True)
+            txt = e.fmt_size(top * k / 4)
+            wd = QFontMetricsF(f).horizontalAdvance(txt)
+            left = xx - wd if k == 4 else xx - wd / 2
+            if left > clear + 10:
+                e.text(p, xx, y - 20, txt, f, t["muted"], "r" if k == 4 else "c", raw=True)
 
 
 def atlas_device(p, r, d, i, vmax, sel, t, dark, st):
@@ -399,7 +405,7 @@ def atlas_device(p, r, d, i, vmax, sel, t, dark, st):
     put(p, ax - 12, cyy - 8, d["ip"], e.num_font(st, 14), t["text"], "r", 140)
     mx0, mx1 = ax + 12, r.right() - 24         # the ruler: a tick-and-diamond on the map scale, no bars
     e.hline(p, mx0, mx1, cyy, t["muted"], 1, .6, [1, 3])
-    px = mx0 + (mx1 - mx0) * share(d, vmax)
+    px = mx0 + (mx1 - mx0) * (total(d) / max(vmax, 1))        # linear: the ruler above carries numbers
     p.setPen(Qt.NoPen); p.setBrush(e.C(t["accent"])); p.save(); p.translate(px, cyy); p.rotate(45)
     p.drawRect(QRectF(-4.5, -4.5, 9, 9)); p.restore(); p.setBrush(Qt.NoBrush)
     e.hline(p, r.x() + 28, r.right() - 10, r.bottom() - .5, t["text"], 1, .12)
@@ -410,8 +416,9 @@ def atlas_head_device(p, w, h, ctx):
     ax = w * .58 + 140
     e.text(p, ax - 12, h - 20, e.T_("Address"), f, t["muted"], "r", raw=True)
     e.text(p, 48, h - 20, e.T_("Device"), f, t["muted"], raw=True)
-    _ruler(p, ax + 12, w - 24, h - 6, ctx["vmax"], t, st, labels=True)
-    e.text(p, ax + 12, h - 22, e.T_("Data moved"), f, t["muted"], raw=True)
+    ttl = e.T_("Data moved")
+    _ruler(p, ax + 12, w - 24, h - 6, ctx["vmax"], t, st, labels=True, clear=ax + 12 + QFontMetricsF(f).horizontalAdvance(ttl))
+    e.text(p, ax + 12, h - 26, ttl, f, t["muted"], raw=True)
 
 
 def atlas_website(p, r, d, i, vmax, sel, t, dark, st):
@@ -579,13 +586,43 @@ def _glow_path(p, x0, x1, y, frac, t, st, a=1.0):
     p.setPen(pn); p.drawLine(QPointF(x0, y), QPointF(x1, y))
 
 
+def kind_of(d):
+    """A device's picture group from its plain-English class."""
+    c = (d.get("cls") or "").lower()
+    for g, words in (("router", ("router", "gateway", "modem")), ("phone", ("phone", "ipad", "tablet", "android")),
+                     ("tv", ("tv", "stream", "console", "speaker")), ("printer", ("printer", "scanner")),
+                     ("camera", ("camera", "doorbell")), ("computer", ("computer", "pc", "laptop", "mac", "windows", "nas", "server"))):
+        if any(w in c for w in words):
+            return g
+    return "iot"
+
+
+def kind_glyph(p, x, y, g, s, col, lw=1.6):
+    """A small pictogram of a device group, centred on x, y, about s px (the lists' twin of the map's)."""
+    e = E(); r = s / 2
+    p.setBrush(Qt.NoBrush); p.setPen(e.pen(col, lw))
+    if g == "phone":
+        p.drawRoundedRect(QRectF(x - r * .45, y - r * .85, r * .9, r * 1.7), 2, 2)
+    elif g in ("computer", "tv"):
+        p.drawRect(QRectF(x - r * .9, y - r * .65, r * 1.8, r * 1.15)); p.drawLine(QPointF(x - r * .5, y + r * .85), QPointF(x + r * .5, y + r * .85))
+    elif g == "printer":
+        p.drawRect(QRectF(x - r * .9, y - r * .2, r * 1.8, r * .85)); p.drawRect(QRectF(x - r * .5, y - r * .85, r, r * .65))
+    elif g == "camera":
+        p.drawEllipse(QPointF(x, y), r * .8, r * .8); p.drawEllipse(QPointF(x, y), r * .3, r * .3)
+    elif g == "router":
+        p.drawRect(QRectF(x - r * .95, y - r * .05, r * 1.9, r * .75))
+        p.drawLine(QPointF(x - r * .6, y - r * .05), QPointF(x - r * .8, y - r * .9)); p.drawLine(QPointF(x + r * .6, y - r * .05), QPointF(x + r * .8, y - r * .9))
+    else:
+        p.drawEllipse(QPointF(x, y), r * .6, r * .6); p.drawEllipse(QPointF(x, y), r * .15, r * .15)
+
+
 def fiber_device(p, r, d, i, vmax, sel, t, dark, st):
     e = E(); w = r.width(); cyy = r.y() + r.height() / 2
     if sel:
         e.box(p, r.adjusted(6, 2, -6, -2), e.C(t["accent"], .08), t["accent"], 1, radius=8)
     x = r.x() + 20
-    e.box(p, QRectF(x, cyy - 12, 34, 24), t["raised"], t["border"], 1.5, radius=4)
-    e.box(p, QRectF(x + 8, cyy - 6, 18, 12), t["border"], radius=2)
+    e.box(p, QRectF(x, cyy - 14, 34, 28), t["raised"], t["border"], 1.5, radius=6)
+    kind_glyph(p, x + 17, cyy, kind_of(d), 20, t["accent"] if d["active"] else t["muted"])
     e.dot(p, x + 40, cyy - 12, 3.5, t["s3"] if d["active"] else t["border"])
     fn, f = e.font(st, 14, True), e.font(st, 12)
     put(p, x + 52, cyy - 18, d["name"], fn, t["text"], w=w * .24)

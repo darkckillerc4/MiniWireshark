@@ -211,8 +211,8 @@ def swiss_device(p, r, d, i, vmax, sel, t, dark, st):
         put(p, x + col * 6.5, r.y() + 32, ex, e.font(st, 13), ink, w=col * 2.6, raw=False)
     put(p, x + w - 4, r.y() + 10, e.fmt_size(total(d)), e.num_font(st, 17, True), ink, "r")
     bw = col * 2.4; bx = x + w - 4 - bw                              # a hairline bar to the busiest device: the unit is the size above
-    e.hline(p, bx, bx + bw, r.y() + 40, t["muted"], 1, .5)
-    e.hline(p, bx, bx + max(2, bw * share(d, vmax)), r.y() + 40, ink, 3)
+    e.box(p, QRectF(bx, r.y() + 37, bw, 7), e.C(t["muted"], .25))
+    e.box(p, QRectF(bx, r.y() + 37, max(3, bw * share(d, vmax)), 7), ink)
 
 
 def swiss_head(p, w, h, ctx):

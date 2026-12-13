@@ -68,6 +68,58 @@ class CellList(QtWidgets.QListView):
         self.owner.fit_grid()
 
 
+class ShareBand(QtWidgets.QWidget):
+    """Under a short list: how the data is shared between its rows (one stacked bar, a legend), so the page below a few rows is
+    content, not a blank. Drawn in the look's own fonts and tokens."""
+    H = 150
+
+    def __init__(self, owner):
+        super().__init__()
+        self.owner = owner
+        self.setMinimumHeight(self.H + 30)
+        self.setAccessibleName(T("How the data is shared"))
+
+    def paintEvent(self, _ev):
+        o = self.owner; eng, k, dark = look()
+        rows = [d for d in (o.rows_now or [])]
+        if eng is None or not rows:
+            return
+        m = paint_mod(); t = eng.palette(k, dark)
+        tot = [(d["name"], max(0, m.total(d))) for d in rows]
+        tot.sort(key=lambda x: -x[1]); whole = sum(v for _n, v in tot)
+        p = QtGui.QPainter(self)
+        p.setRenderHint(QtGui.QPainter.Antialiasing); p.setRenderHint(QtGui.QPainter.TextAntialiasing)
+        try:
+            W = self.width(); x0 = 8; w = W - 16
+            f, fb = eng.font(k, 13), eng.font(k, 13, True)
+            rad = 4 if k in ("Sleek", "Fiber", "Studio") else 0
+            eng.text(p, x0, 8, eng.T_("How the data is shared"), fb, t["text"], raw=True)
+            eng.text(p, x0 + w, 8, eng.fmt_size(whole) if o.kind != "website" else eng.T_("%d visits") % whole, f, t["muted"], "r", raw=True)
+            if whole <= 0:
+                eng.text(p, x0, 40, eng.T_("No data has moved yet."), f, t["muted"], raw=True)
+                return
+            shades = [t["accent"], t["text"], t["muted"], eng.C(t["muted"], .5), eng.C(t["muted"], .5)]
+            x = x0; ytop = 34
+            for i, (n, v) in enumerate(tot):
+                ww = w * v / whole
+                if ww < 1:
+                    continue
+                eng.box(p, QtCore.QRectF(x, ytop, max(2, ww - 2), 22), shades[min(i, 4)] if i < 4 else t["border"], radius=rad)
+                x += ww
+            y = ytop + 40; nlist = min(len(tot), max(3, int((self.height() - 90) // 30)))
+            for i, (n, v) in enumerate(tot[:nlist]):
+                cyy = y + i * 30; col = shades[min(i, 3)]
+                eng.box(p, QtCore.QRectF(x0, cyy + 4, 10, 10), col, radius=rad // 2)
+                eng.text(p, x0 + 18, cyy, eng.fit(n, f, w * .30), f, t["text"], raw=True)
+                bx, bw = x0 + w * .36, w * .46
+                eng.box(p, QtCore.QRectF(bx, cyy + 6, bw, 6), eng.C(t["muted"], .25), radius=rad // 2)
+                eng.box(p, QtCore.QRectF(bx, cyy + 6, max(3, bw * v / tot[0][1]), 6), col, radius=rad // 2)
+                eng.text(p, x0 + w * .90, cyy, "%d%%" % round(100 * v / whole), eng.num_font(k, 13, True), t["text"], "r", raw=True)
+                eng.text(p, x0 + w, cyy, eng.fmt_size(v) if o.kind != "website" else eng.T_("%d visits") % v, f, t["muted"], "r", raw=True)
+        finally:
+            p.end()
+
+
 class CellDelegate(QtWidgets.QStyledItemDelegate):
     """One item painted by the style's composition for this view's kind (rows or tiles)."""
     def __init__(self, owner):
@@ -329,7 +381,7 @@ class RowsView(QtTab):
         lay = self.layout()
         lay.setStretchFactor(self.list, 0 if short else 1)
         if short and not getattr(self, "_gap", None):
-            self._gap = QtWidgets.QWidget()
+            self._gap = ShareBand(self)
         if short:                          # a footer band (Blueprint's title block) is pinned to the foot of the page, not left floating
             lay.removeWidget(self._gap)
             if getattr(spec, "foot", None):
@@ -337,7 +389,7 @@ class RowsView(QtTab):
             else:
                 lay.addWidget(self._gap, 1)
         if getattr(self, "_gap", None):
-            self._gap.setVisible(short)
+            self._gap.setVisible(short and self.kind != "device"); self._gap.update()
 
     def _flash_tick(self):
         self.list.viewport().update()
