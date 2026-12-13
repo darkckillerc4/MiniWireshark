@@ -224,8 +224,9 @@ class RowsView(QtTab):
         spec = spec_of(self.kind)
         if spec is None:
             return
-        vw = max(self.list.viewport().width(), 200)
+        vw = max(self.list.viewport().width(), 200) - 4          # a little slack: IconMode wraps a cell that fills the row exactly
         if spec.mode == "tiles":
+            vw -= 16                                     # room for the scrollbar: a tile that would wrap because of it never does
             cols = max(1, int(vw // spec.w)); cw = int(vw // cols)
             size = QtCore.QSize(cw, spec.h)
             self.list.setViewMode(QtWidgets.QListView.IconMode)
@@ -318,16 +319,23 @@ class RowsView(QtTab):
         """A short list sits at the top and its summary follows it at once, instead of floating at the foot of an empty page."""
         spec = spec_of(self.kind)
         if spec is None or not rows:
-            self.list.setMaximumHeight(16777215); return
-        per = max(1, int(max(self.list.viewport().width(), 200) // spec.w)) if spec.mode == "tiles" else 1
+            self.list.setMaximumHeight(16777215); self.list.setMinimumHeight(0); return
+        per = max(1, int((max(self.list.viewport().width(), 200) - 20) // spec.w)) if spec.mode == "tiles" else 1
         need = -(-len(rows) // per) * self.cell.height() + 28
         room = max(self.height() - 180, 240)
-        self.list.setMaximumHeight(int(need) if need < room * .6 else 16777215)
-        lay = self.layout()
         short = need < room * .6
+        self.list.setMaximumHeight(int(need) if short else 16777215)
+        self.list.setMinimumHeight(int(need) if short else 0)     # a list's own size hint is ~190 px: never let it cut a short list
+        lay = self.layout()
         lay.setStretchFactor(self.list, 0 if short else 1)
         if short and not getattr(self, "_gap", None):
-            self._gap = QtWidgets.QWidget(); lay.addWidget(self._gap, 1)
+            self._gap = QtWidgets.QWidget()
+        if short:                          # a footer band (Blueprint's title block) is pinned to the foot of the page, not left floating
+            lay.removeWidget(self._gap)
+            if getattr(spec, "foot", None):
+                lay.insertWidget(lay.indexOf(self.foot), self._gap, 1)
+            else:
+                lay.addWidget(self._gap, 1)
         if getattr(self, "_gap", None):
             self._gap.setVisible(short)
 

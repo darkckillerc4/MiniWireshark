@@ -4015,8 +4015,9 @@ class _LoaderBar(tk.Frame):
     EASE_S = 0.12
 
     def __init__(self, master, look, fonts, reduce_motion=False, width=None,
-                 pct_at="right"):
+                 pct_at="right", graticule=False):
         self.look = look
+        self.graticule = graticule
         super().__init__(master, bg=look["bg"])
         kind, rounded, height = look["shape"]
         self.kind, self.rounded, self.h = kind, rounded, height
@@ -4027,7 +4028,8 @@ class _LoaderBar(tk.Frame):
         self._t = time.perf_counter()
         self._job = None
         self._still = bool(reduce_motion)
-        self.canvas = tk.Canvas(self, height=height + 2 * self.pad,
+        self.canvas = tk.Canvas(self, height=height + 2 * self.pad
+                                + (10 if graticule else 0),
                                 bg=look["bg"], highlightthickness=0, bd=0,
                                 **({"width": width} if width else {}))
         self.pct = tk.Label(self, text="0%", bg=look["bg"],
@@ -4119,6 +4121,12 @@ class _LoaderBar(tk.Frame):
                               _blend(lk["bg"], lk["accent"], .22), r + 3,
                               h + 6, y0 - 3)
                 self._bar(c, 0, fw, lk["accent"], r, h, y0)
+        if self.graticule:                       # an instrument scale under the bar
+            for i in range(11):
+                x = min(w - 1, i * (w - 1) / 10)
+                c.create_line(x, y0 + h + 3, x, y0 + h + (9 if i % 5 == 0
+                                                          else 6),
+                              fill=lk["muted"])
         self.pct.config(text=f"{int(self.shown)}%")
 
     @staticmethod
@@ -4254,6 +4262,7 @@ class LoaderWindow(tk.Frame):
         self.style_name = style
         self.term = style in _LOADER_MONO
         self.swiss = style == "Swiss"
+        self.scope = style == "Scope"
         self.booting = self.mode != "maintenance"
         self._top = None
         title = {"Root": "root@miniwireshark:~# starting",
@@ -4266,7 +4275,8 @@ class LoaderWindow(tk.Frame):
         left = tk.Frame(hdr, bg=self.bg)
         self.left = left
         self.mrow = tk.Frame(left, bg=self.bg)
-        msz = 20 if self.term else 28 if self.swiss else 56
+        self.swiss_tab = tk.Frame(left, bg=self.accent, height=6, width=64)
+        msz = 20 if self.term else 28 if self.swiss or self.scope else 64
         self.mark = tk.Canvas(self.mrow, width=msz, height=msz, bg=self.bg,
                               highlightthickness=0, bd=0)
         draw_fin_mark(self.mark, 0, 0, msz, self.accent)
@@ -4315,13 +4325,14 @@ class LoaderWindow(tk.Frame):
         blook["shape"] = _LOADER_SHAPE.get(style, ("line", False, 8))
         self.progress = _LoaderBar(
             body, blook, fn, pct_at="above" if self.swiss else "right",
+            graticule=self.scope,
             reduce_motion=bool(self.config.get(
                 "appearance.reduce_motion", False)) if self.config
             else False)
         # the terminal looks narrate the start-up as a boot log
         self._boot = [("Getting your network ready", "run")]
         self.boot_txt = tk.Text(
-            body, height=5, width=60, bg=self.bg, fg=self.muted,
+            body, height=6, width=60, bg=self.bg, fg=self.muted,
             font=fn["boot"], relief="flat", bd=0, highlightthickness=0,
             wrap="word", cursor="arrow", takefocus=0, padx=0, pady=0,
             spacing1=3)
@@ -4392,33 +4403,47 @@ class LoaderWindow(tk.Frame):
         of the Welcome Center and the Runtime Manager."""
         self.booting = bool(boot) and self.mode != "maintenance"
         boot = self.booting
-        for w in (self.deco, self.mrow, self.title_lbl, self.mark,
+        for w in (self.deco, self.swiss_tab, self.mrow, self.title_lbl, self.mark,
                   self.sub_lbl, self.left, self.status_lbl, self.progress,
                   self.speed_lbl, self.boot_txt):
             with contextlib.suppress(tk.TclError):
                 w.pack_forget()
-        side = (40 if self.term else 64) if boot and (self.term or self.swiss) else 28
+        side = (40 if self.term else 64) if boot and (
+            self.term or self.swiss or self.scope) else 28
         self.hdr.configure(padx=side)
         self.body.configure(padx=side)
+
         self._top = None
         wide = None
         if boot and self.style_name == "Signal / Voltage":
             self.deco.pack(fill="x", before=self.hdr)
         if boot and self.swiss:
-            self.deco.configure(width=64, height=6)
-            self.deco.pack(anchor="w", padx=side, pady=(0, 0), before=self.hdr)
+            self.swiss_tab.configure(width=64, height=6)
+            self.swiss_tab.pack(anchor="w", pady=(0, 18))
         self.sub_lbl.configure(anchor="center" if boot and not (
             self.term or self.swiss) else "w")
-        if boot and not (self.term or self.swiss):
+        if boot and self.scope:
+            # an instrument panel: left-aligned readout in a hairline frame,
+            # the bar over a graticule, the percentage at the bar's end
+            self.left.pack(anchor="w", fill="x")
+            self.mrow.pack(anchor="w")
+            self.mark.pack(side="left")
+            self.title_lbl.pack(side="left", padx=(12, 0))
+            self.status_lbl.configure(anchor="w", justify="left",
+                                      font=self._font_names["sub"],
+                                      fg=self.muted)
+            self.status_lbl.pack(fill="x", pady=(30, 0), before=self.card)
+            self.progress.pack(fill="x", pady=(10, 4), before=self.card)
+        elif boot and not (self.term or self.swiss):
             # centred: mark above the name, status line under it
             self.left.pack(anchor="center")
             self.mrow.pack()
-            self.mark.pack(side="top", pady=(0, 14))
+            self.mark.pack(side="top", pady=(0, 18))
             self.title_lbl.pack(side="top")
             self.status_lbl.configure(anchor="center", justify="center",
-                                      font=self._font_names["status"])
-            self.status_lbl.pack(fill="x", pady=(18, 0), before=self.card)
-            self.progress.pack(pady=(14, 4), before=self.card)
+                                      font=self._font_names["sub"])
+            self.status_lbl.pack(fill="x", pady=(26, 0), before=self.card)
+            self.progress.pack(pady=(16, 4), before=self.card)
             wide = 360
         elif boot and self.swiss:
             self.left.pack(anchor="w", fill="x")
@@ -4447,7 +4472,8 @@ class LoaderWindow(tk.Frame):
             self.progress.pack(fill="x", pady=(10, 4), before=self.card)
         self.progress.fit(wide)
         if boot and not self.term:
-            self.speed_lbl.configure(anchor="w" if self.swiss else "center")
+            self.speed_lbl.configure(
+                anchor="w" if self.swiss or self.scope else "center")
         else:
             self.speed_lbl.configure(anchor="w")
         self.speed_lbl.pack(fill="x", before=self.card)
@@ -4469,7 +4495,7 @@ class LoaderWindow(tk.Frame):
             else:
                 block = (self.hdr.winfo_reqheight()
                          + self.body.winfo_reqheight())
-                top = max(18, int((H - block) * 0.44))
+                top = max(18, int((H - block) * (0.44 if self.term else 0.5)))
             if top != self._top:
                 self._top = top
                 self.hdr.pack_configure(pady=(top, 0))
@@ -4508,6 +4534,7 @@ class LoaderWindow(tk.Frame):
         raw = translate_text(text)
         fail = raw.startswith("\u2716")
         line = raw.lstrip("\u2714\u2716 ").rstrip(".\u2026 ").strip()
+        line = re.sub(r"\s*[(\uff08][^()]*[)\uff09]\s*$", "", line) or line
         if not line or (self._boot and self._boot[-1][0] == line):
             return
         if self._boot and self._boot[-1][1] == "run":
@@ -5161,7 +5188,7 @@ class LoaderWindow(tk.Frame):
                 lb.master.pack_forget()           # stages: not these
                 break
             if text:
-                self.status_var.set(text + "…")
+                self.status_var.set(text)
                 self._note_boot(text)
             if pct is not None:
                 self.progress["value"] = pct
@@ -35962,6 +35989,10 @@ Total ¦ Total ¦ Total
 need a look ¦ à vérifier ¦ por revisar
 needs a look ¦ à vérifier ¦ por revisar
 HELP ¦ AIDE ¦ AYUDA
+Show handled ¦ Afficher les traitées ¦ Mostrar las atendidas
+Busiest devices are larger, closer and joined by a thicker line. ¦ Les appareils les plus actifs sont plus gros, plus proches et reliés par un trait plus épais. ¦ Los dispositivos más activos son más grandes, están más cerca y se unen con una línea más gruesa.
+No data ¦ Aucune donnée ¦ Sin datos
+e.g. port 443 ¦ p. ex. port 443 ¦ p. ej. puerto 443
 """
 
 I18N = {"fr": {}, "es": {}}

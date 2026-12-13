@@ -203,13 +203,16 @@ def swiss_device(p, r, d, i, vmax, sel, t, dark, st):
         e.box(p, r, e.C(t["accent"], .12))
     e.hline(p, x, x + w, r.bottom() - .5, ink, 1)
     col = w / 12
-    put(p, x, r.y() + 14, d["name"], e.font(st, 28, True), ink, w=col * 6 - 12)
-    put(p, x, r.y() + 50, sub_of(d, "device"), e.font(st, 13), t["muted"], w=col * 6 - 12)
-    put(p, x + col * 6.5, r.y() + 18, d["ip"], e.num_font(st, 14), ink, w=col * 2.6)
+    put(p, x, r.y() + 9, d["name"], e.font(st, 17, True), ink, w=col * 6 - 12)
+    put(p, x, r.y() + 32, sub_of(d, "device"), e.font(st, 13), t["muted"], w=col * 6 - 12)
+    put(p, x + col * 6.5, r.y() + 10, d["ip"], e.num_font(st, 14), ink, w=col * 2.6)
     ex = news(d)
     if ex:
-        put(p, x + col * 6.5, r.y() + 42, ex, e.font(st, 13), ink, w=col * 2.6, raw=False)
-    put(p, x + w - 4, r.y() + 20, e.fmt_size(total(d)), e.num_font(st, 20, True), ink, "r")
+        put(p, x + col * 6.5, r.y() + 32, ex, e.font(st, 13), ink, w=col * 2.6, raw=False)
+    put(p, x + w - 4, r.y() + 10, e.fmt_size(total(d)), e.num_font(st, 17, True), ink, "r")
+    bw = col * 2.4; bx = x + w - 4 - bw                              # a hairline bar to the busiest device: the unit is the size above
+    e.hline(p, bx, bx + bw, r.y() + 40, t["muted"], 1, .5)
+    e.hline(p, bx, bx + max(2, bw * share(d, vmax)), r.y() + 40, ink, 3)
 
 
 def swiss_head(p, w, h, ctx):
@@ -234,12 +237,12 @@ def swiss_website(p, r, d, i, vmax, sel, t, dark, st):
     if sel:
         e.box(p, r, e.C(t["accent"], .12))
     e.hline(p, x, x + w, r.bottom() - .5, ink, 1)
-    put(p, x, r.y() + 16, L.rank_no(d, i), e.num_font(st, 14), t["muted"])
-    put(p, x + col * 1.2, r.y() + 10, d["name"], e.font(st, 32, True), ink, w=col * 7)
-    put(p, x + col * 1.2, r.y() + 56, visited(d), e.font(st, 13), t["muted"], w=col * 8)
-    put(p, x + w - 4, r.y() + 16, d["pair"][1] if d.get("pair") else "", e.num_font(st, 20, True), ink, "r")
+    put(p, x, r.y() + 11, L.rank_no(d, i), e.num_font(st, 14), t["muted"])
+    put(p, x + col * 1.2, r.y() + 8, d["name"], e.font(st, 20, True), ink, w=col * 7)
+    put(p, x + col * 1.2, r.y() + 34, visited(d), e.font(st, 13), t["muted"], w=col * 8)
+    put(p, x + w - 4, r.y() + 10, d["pair"][1] if d.get("pair") else "", e.num_font(st, 18, True), ink, "r")
     if not d["active"]:
-        put(p, x + w - 4, r.y() + 48, e.T_("Not encrypted"), e.font(st, 13), ink, "r", raw=True)
+        put(p, x + w - 4, r.y() + 34, e.T_("Not encrypted"), e.font(st, 13), ink, "r", raw=True)
 
 
 def swiss_flow(p, r, d, i, vmax, sel, t, dark, st):
@@ -412,8 +415,8 @@ def register(L1):
     reg("Studio", "website", Spec("tiles", 188, studio_website, w=104))
     reg("Studio", "flow", Spec("rows", 46, studio_flow))
     reg("Studio", "remote", Spec("tiles", 96, studio_remote, w=190))
-    reg("Swiss", "device", Spec("rows", 82, swiss_device, head=(36, swiss_head)))
-    reg("Swiss", "website", Spec("rows", 92, swiss_website, head=(36, swiss_head)))
+    reg("Swiss", "device", Spec("rows", 58, swiss_device, head=(36, swiss_head)))
+    reg("Swiss", "website", Spec("rows", 62, swiss_website, head=(36, swiss_head)))
     reg("Swiss", "flow", Spec("rows", 40, swiss_flow, head=(36, swiss_head)))
     reg("Swiss", "remote", Spec("tiles", 124, swiss_remote, w=300))
     for k in L1.KINDS:

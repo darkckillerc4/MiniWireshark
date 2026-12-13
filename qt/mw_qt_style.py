@@ -8,6 +8,7 @@ Views ask `palette()/tokens()` and `paint_dashboard(p, w, h, data)`; apply() onl
 import json
 import math
 import os
+import re
 import time
 from collections import Counter
 
@@ -491,6 +492,9 @@ class Data:
         self.folio = d.get("folio") or ""
         self.count = st.get("count", len(self.warn))
         self.n_alert = len([a for a in self.warn if a.get("kind", "alert") == "alert"])
+        # the one number the headline is about: read it from the headline itself, so a numeral never disagrees with its sentence
+        _m = re.match(r"\s*(\d+)", self._head or "")
+        self.head_n = int(_m.group(1)) if _m else (0 if self._head and self.level in ("ok", "unknown", "notice") else self.count)
         self.unnamed = [x for x in self.devices if x.get("unnamed")]
 
     def X(self, x, w, i):
@@ -905,7 +909,7 @@ def paint_empty(p, rect, style, t, kind, title, body):
     ft = head_font(style, T24 if style not in ("Root", "Phosphor", "Scope") else T18, True); fb = font(style, T14)
     if style in ("Root", "Phosphor", "Scope"):
         fm = font(style, T14, role="mono"); y = y0
-        pre = {"Root": "$ watch --live", "Phosphor": "> WAITING_", "Scope": "NO DATA"}[style]
+        pre = {"Root": "$ watch --live", "Phosphor": "> WAITING_", "Scope": "No data"}[style]
         if style == "Scope":
             box(p, (cx - 160, y0 - 12, 320, 64), None, t["border"], 1)
             for k in range(-160, 160, 12):
@@ -1055,10 +1059,10 @@ def need_sleek(w):
 # ---------------------------------------------------------------- Signal: a departures board, lime rules, hard edges
 def signal(p, D, t, dark, st, w, h):
     m = _gm(w); narrow = w < 1100; acc = t["accent"]; ink = t["text"]
-    n = D.count
+    n = D.head_n
     nf = head_font(st, 40 if not narrow else 40, True)
     yy = m
-    num = "%02d" % (n if D.level != "ok" else 0)
+    num = "%02d" % n
     nw = text(p, m, yy, num, nf, t["warn_dot"] if D.level in ("warn", "danger") else t["good"] if D.level == "ok" else t["muted"], raw=True)
     fm = QFontMetricsF(nf)
     hx = m + nw + 16
@@ -1097,7 +1101,7 @@ def signal(p, D, t, dark, st, w, h):
     # traffic: navy line (the series), amber only ever means warning
     cy = yy if not narrow else yy + 30 + nrows * rowh + 40
     text(p, cx_, cy, "Traffic", font(st, T14, True), ink)
-    text(p, cx_ + cw, cy, "↓ %s   ↑ %s" % (fmt_rate(D.now_down), fmt_rate(D.now_up)), num_font(st, 14, True), ink, "r", raw=True)
+    text(p, cx_ + cw, cy, D.span_label(), font(st, T12), t["muted"], "r", raw=True)
     hline(p, cx_, cx_ + cw, cy + 22, ink, 2)
     chh = max(200, min(h - cy - 68 - 56 - 130, 420)) if not narrow else 200
     mirror(p, (cx_ + 56, cy + 68, cw - 56, chh), D, t, dark, st, line=2, step=True, fill=0, band=False, dn_col=t["s1"], up_col=t["s2"])
@@ -1207,12 +1211,12 @@ def _gauge(p, cx, cy, r, frac, label, value, unit, st, t, peak=None, col=None, t
     p.restore()
     if top:   # numbered scale: both ends of the arc say what they are
         fs = font(st, FLOOR, role="mono")
-        for lab_, al, dx in (("0", "r", -r), (top, "l", r)):   # the scale ends flank the gauge's name, clear of the value
-            text(p, cx + dx, cy + 50, lab_, fs, t["muted"], al, raw=True)
+        for lab_, dx in (("0", -r * .94), (top, r * .94)):   # the scale ends sit under the arc's two ends
+            text(p, cx + dx, cy + 48, lab_, fs, t["muted"], "c", raw=True)
     fv = num_font(st, 24, True, role="mono")
     wv = tw_(value, fv, True); fu = font(st, T14, role="mono"); wu = tw_(unit, fu, True)
     text(p, cx - (wv + wu + 4) / 2, cy + 14, value, fv, t["text"], raw=True); text(p, cx - (wv + wu + 4) / 2 + wv + 4, cy + 14 + QFontMetricsF(fv).ascent() - QFontMetricsF(fu).ascent(), unit, fu, t["muted"], raw=True)
-    text(p, cx, cy + 50, label, font(st, T14, True, role="mono"), t["accent"], "c", raw=True)
+    text(p, cx, cy + (70 if top else 50), label, font(st, T14, True, role="mono"), t["accent"], "c", raw=True)
 
 
 def scope(p, D, t, dark, st, w, h):
@@ -1243,7 +1247,7 @@ def scope(p, D, t, dark, st, w, h):
     for k, (lab, val, mx, pk) in enumerate((("Download", D.now_down, D.top, D.max), ("Upload", D.now_up, D.top, D.up_peak), (pk_stat(D)[0], D.now_pk, max(100, nice(max(D.pk_mean + [1]) * 1.2)), None))):
         v_, u_ = (split_rate(val) if k < 2 else pk_stat(D)[1:])
         _gauge(p, ix + gap * (k + .5), iy + gr + 24, gr, val / mx if mx else 0, T_(lab), v_, u_, st, t, peak=(min(pk / mx, 1) if pk else None), col=t["s1"] if k == 0 else t["s2"] if k == 1 else t["info"],
-               top=(fmt_rate(mx) if k < 2 else None if STATE.get("beginner") else "%d" % mx))
+               top=(fmt_rate(mx) if k < 2 else None if STATE.get("beginner") else "%d pkt/s" % mx))
     iy += 2 * gr + 90
     # trace strip: kept small, the graticule is the point
     th = max(110, ih - (iy - inner.y()) - 100) if not narrow else 100
@@ -1257,7 +1261,7 @@ def scope(p, D, t, dark, st, w, h):
     x_data = D.X(ix, iw, 0)
     if x_data - ix > 3 * D.sw(iw):
         p.save(); p.setBrush(QBrush(C(t["muted"], .35), Qt.BDiagPattern)); p.setPen(Qt.NoPen); p.drawRect(QRectF(ix, iy, x_data - ix, th)); p.restore()
-        text(p, ix + 8, iy + 6, "NO DATA", font(st, FLOOR, True, role="mono"), t["muted"], raw=True)
+        text(p, ix + 8, iy + 6, T_("No data"), font(st, FLOOR, True, role="mono"), t["muted"], raw=True)
     tr = trace(dn, D, D.sw(iw), linear=True)
     if not reduced_motion():   # persistence: the last three sweeps fade behind the live trace
         hist = _ANIM.setdefault("trail", [])

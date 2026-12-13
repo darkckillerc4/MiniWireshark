@@ -41,6 +41,16 @@ class Base(B().Skin):
         return len(eng.wrap(e["detail"], eng.font(style, px, False, role=role), w, n)) if e.get("detail") else 0
 
 
+    def wrapped(self, ink_or_none, s, px, w, n, role=None, bold=False):
+        """Lines a string takes when wrapped (never cut mid-word): [] for nothing."""
+        eng, style, _d, _t = B().look()
+        return eng.wrap(s, eng.font(style, px, bold, role=role), w, n) if s else []
+
+    def multi(self, ink, x, y, lines, px, col, lh, bold=False, role=None):
+        for i, ln in enumerate(lines):
+            ink.tx(x, y + i * lh, ln, px, col, bold, role)
+
+
 # ---------------------------------------------------------------- Sleek: traffic-light cards, 3 columns
 class Sleek(Base):
     m, gap, head_h, minw = 16, 12, 34, 290
@@ -56,7 +66,8 @@ class Sleek(Base):
 
     def rh(self, e, cw, board):
         d, t = self._lines(board, e, cw - 62)
-        return int(70 + 18 * d + (10 + 18 * t if t else 0) + 10)
+        tl = len(self.wrapped(None, e["title"], 15, cw - 36, 2, None, True))
+        return int(70 + 20 * (tl - 1) + 18 * d + (10 + 18 * t if t else 0) + 10)
 
     def head_paint(self, ink, r, e, st):
         ink.tx(r.x() + 2, r.y() + 8, e["title"], 14, ink.t["text"], True)
@@ -67,11 +78,12 @@ class Sleek(Base):
         ink.rect(r, t["warn_bg"] if e["sev"] == "warning" else t["danger_bg"] if e["sev"] == "danger" else t["surf"],
                  t["select"] if st.sel else t["border"], 2 if st.sel else 1, 12)
         x = r.x() + 18
-        ink.tx(x, r.y() + 14, e["title"], 15, t["text"], True, w=r.width() - 36)
-        ink.sev(x, r.y() + 48, e["sev"], False, 16); ink.tx(x + 24, r.y() + 41, word(e["sev"]), 13, t["text"], True)
-        h = ink.para(x, r.y() + 68, e["detail"], 13, t["muted"] if e["sev"] in ("ok", "unknown") else t["text"], r.width() - 36, 8)
+        tls = self.wrapped(None, e["title"], 15, r.width() - 36, 2, None, True); dy = 20 * (len(tls) - 1)
+        self.multi(ink, x, r.y() + 14, tls, 15, t["text"], 20, True)
+        ink.sev(x, r.y() + 48 + dy, e["sev"], False, 16); ink.tx(x + 24, r.y() + 41 + dy, word(e["sev"]), 13, t["text"], True)
+        h = ink.para(x, r.y() + 68 + dy, e["detail"], 13, t["muted"] if e["sev"] in ("ok", "unknown") else t["text"], r.width() - 36, 8)
         if tail(e):
-            ink.para(x, r.y() + 78 + h, T("What to do") + ": " + e["todo"], 13, t["text"], r.width() - 36, 8, True)
+            ink.para(x, r.y() + 78 + dy + h, T("What to do") + ": " + e["todo"], 13, t["text"], r.width() - 36, 8, True)
 
 
 # ---------------------------------------------------------------- Signal: status board
@@ -79,7 +91,8 @@ class Signal(Base):
     m, gap, head_h, top = 0, 0, 30, 28
 
     def rh(self, e, cw, board):
-        return 24 + 20 * max(1, self.nlines(board, e, 13, cw - 330)) + (22 if tail(e) else 0)
+        tl = len(self.wrapped(None, e["title"], 15, 220, 2, None, True))
+        return 24 + 20 * max(1, self.nlines(board, e, 13, cw - 330), tl) + (22 if tail(e) else 0)
 
     def decor(self, ink, board, W, H):
         t = ink.t
@@ -100,8 +113,8 @@ class Signal(Base):
         ink.rect(QRectF(0, r.y() + 1, 8, r.height() - 2), c)
         ink.sev(20, r.y() + 20, e["sev"], False, 16)
         ink.tx(44, r.y() + 12, word(e["sev"]).upper(), 12, t["text"], True, "mono", w=116)
-        ink.tx(170, r.y() + 10, e["title"], 15, t["text"], True, w=220)
-        h = ink.para(400, r.y() + 12, e["detail"], 13, t["text"], W - 420, 2)
+        self.multi(ink, 170, r.y() + 10, self.wrapped(None, e["title"], 15, 220, 2, None, True), 15, t["text"], 20, True)
+        h = ink.para(400, r.y() + 12, e["detail"], 13, t["text"], W - 420, 3)
         if tail(e):
             ink.tx(400, r.y() + 14 + h, T("What to do") + ": " + e["todo"], 13, t["text"], True, w=W - 420)
 
@@ -111,7 +124,7 @@ class Atlas(Base):
     m, gap, head_h, top = 22, 0, 38, 200
 
     def rh(self, e, cw, board):
-        return 54 + (20 if tail(e) else 0)
+        return 36 + 18 * max(1, len(self.wrapped(None, e["detail"], 13, cw - 20, 3, "serif"))) + (20 if tail(e) else 0)
 
     def decor(self, ink, board, W, H):
         t = ink.t; c = board.ctx.get("counts", {})
@@ -150,18 +163,30 @@ class Atlas(Base):
             ink.hl(x0, x1, r.y() + 20, t["muted"], 1.2, None, [1, 4])
         ink.sev(r.right() - w - 26, r.y() + 14, e["sev"], False, 16)
         ink.tx(r.right() - 4, r.y() + 6, word(e["sev"]), 14, c if False else t["text"], True, "serif", align="r")
-        ink.tx(r.x() + 6, r.y() + 30, e["detail"], 13, t["muted"], False, "serif", w=r.width() - 20)
+        dl = self.wrapped(None, e["detail"], 13, r.width() - 20, 3, "serif")
+        self.multi(ink, r.x() + 6, r.y() + 30, dl, 13, t["muted"], 18, False, "serif")
         if tail(e):
-            ink.tx(r.x() + 6, r.y() + 50, T("What to do") + ": " + e["todo"], 13, t["text"], True, "serif", w=r.width() - 20)
+            ink.tx(r.x() + 6, r.y() + 32 + 18 * len(dl), T("What to do") + ": " + e["todo"], 13, t["text"], True, "serif", w=r.width() - 20)
         ink.hl(r.x(), r.right(), r.bottom() - 1, t["border"], 1)
 
 
 # ---------------------------------------------------------------- Scope: dial readouts, 3 per row
 class Scope(Base):
+    """Readout panels. A check has three honest states, so the scale is three lamps (OK / CHECK / FIX) with the
+    current one lit: no dial, because nothing here is measured on a continuous range."""
     m, gap, head_h, minw = 14, 12, 26, 260
 
+    def span(self, e):
+        return loud(e)                                          # a problem is never one card squeezed in a three-column grid
+
+    def _ls(self, e, cw):
+        W = cw - 28
+        return (self.wrapped(None, e["detail"], 12, W, 3, "mono"), self.wrapped(None, e["title"], 14, W, 2, None, True),
+                self.wrapped(None, T("What to do") + ": " + e["todo"], 12, W, 3, "mono", True) if tail(e) else [])
+
     def rh(self, e, cw, board):
-        return (176 + (22 if loud(e) else 0)) if e["sev"] != "unknown" else 92          # a dial with nothing measured is a lie: a plain row instead
+        dl, hl, tl = self._ls(e, cw)
+        return 12 + 22 + 10 + 20 * len(hl) + 8 + 16 * len(dl) + (6 + 16 * len(tl) if tl else 0) + 12
 
     def head_paint(self, ink, r, e, st):
         t = ink.t
@@ -171,28 +196,26 @@ class Scope(Base):
     def row_paint(self, ink, r, e, st):
         t = ink.t; c = col(ink, e)
         ink.rect(r, t["raised"], t["select"] if st.sel else t["border"], 2, 3); ink.rect(r.adjusted(4, 4, -4, -4), None, t["border"], 1)
-        if e["sev"] == "unknown":
-            ink.tx(r.x() + 14, r.y() + 14, e["title"], 14, t["text"], True, w=r.width() - 28)
-            ink.tx(r.x() + 14, r.y() + 38, word("unknown"), 12, t["muted"], False, "mono", w=r.width() - 28)
-            ink.para(r.x() + 14, r.y() + 58, e["detail"], 12, t["muted"], r.width() - 28, 2)
-            return
-        cx, cy, R = r.center().x(), r.y() + 78, 52
-        p = ink.p
-        rect = QRectF(cx - R, cy - R, 2 * R, 2 * R)
-        p.setBrush(Qt.NoBrush); p.setPen(ink.e.pen(t["border"], 6)); p.drawArc(rect, 180 * 16, -180 * 16)
-        f = FRAC[e["sev"]]
-        if f:
-            p.setPen(ink.e.pen(c, 6)); p.drawArc(rect, 180 * 16, int(-180 * 16 * f))
-        else:
-            p.setPen(ink.e.pen(t["muted"], 2, [3, 4])); p.drawArc(rect, 180 * 16, -180 * 16)
-        for i in range(0, 11):                                       # tick marks
-            import math
-            a = math.pi * (1 - i / 10); ink.e.hline(p, 0, 0, 0, t["muted"], 0)
-            p.setPen(ink.e.pen(t["muted"], 1)); p.drawLine(QPointF(cx + (R + 8) * math.cos(a), cy - (R + 8) * math.sin(a)), QPointF(cx + (R + 13) * math.cos(a), cy - (R + 13) * math.sin(a)))
-        ink.tx(cx, cy - 26, SHORT[e["sev"]], 22, c if e["sev"] != "unknown" else t["muted"], True, "mono", align="c")
-        ink.tx(cx, cy + 2, word(e["sev"]).upper(), 12, t["text"], False, "mono", align="c", w=r.width() - 24)
-        ink.tx(cx, r.y() + 112, e["title"], 14, t["text"], True, w=r.width() - 24, align="c")
-        ink.para(r.x() + 12, r.y() + 134, tail(e) or e["detail"], 12, t["muted"] if not loud(e) else t["text"], r.width() - 24, 3, False, "mono", 15)
+        k = e["sev"]
+        on = {"danger": 2, "warning": 1, "ok": 0, "info": 0, "unknown": -1}[k]
+        w3 = min(66, (r.width() - 28 - 8) / 3)
+        for i, lab in enumerate(() if k == "unknown" else ("OK", "CHECK", "FIX")):
+            q = QRectF(r.x() + 14 + i * (w3 + 4), r.y() + 12, w3, 22)
+            if i == on:
+                ink.rect(q, c, None, 1, 2); ink.tx(q.center().x(), q.y() + 4, lab, 12, t["bg"], True, "mono", align="c")
+            else:
+                ink.rect(q, None, t["border"], 1, 2); ink.tx(q.center().x(), q.y() + 4, lab, 12, t["muted"], False, "mono", align="c")
+        if k == "unknown":
+            q = QRectF(r.x() + 14, r.y() + 12, min(r.width() - 28, ink.tw(word("unknown").upper(), 12, False, "mono") + 20), 22)
+            ink.rect(q, None, t["border"], 1, 2); ink.tx(q.center().x(), q.y() + 4, word("unknown").upper(), 12, t["muted"], False, "mono", align="c")
+        dl, hl, tl = self._ls(e, r.width())
+        y = r.y() + 12 + 22 + 10
+        for ln in hl:
+            ink.tx(r.x() + 14, y, ln, 14, t["text"], True); y += 20
+        y += 8
+        self.multi(ink, r.x() + 14, y, dl, 12, t["muted"] if not loud(e) else t["text"], 16, False, "mono")
+        y += 16 * len(dl) + 6
+        self.multi(ink, r.x() + 14, y, tl, 12, t["text"], 16, True, "mono")
 
 
 # ---------------------------------------------------------------- Fiber: a rack of LED strips
@@ -232,8 +255,15 @@ class Fiber(Base):
 class Blueprint(Base):
     m, gap, head_h, top = 12, 0, 28, 30
 
+    def _ls(self, e, cw):
+        c = self.cx(cw)
+        tl = self.wrapped(None, e["title"], 14, c[3] - c[2] - 14, 2, None, loud(e))
+        dl = self.wrapped(None, word(e["sev"]) + ": " + e["detail"] if loud(e) else e["detail"], 13, c[4] - c[3] - 14, 3)
+        return tl, dl
+
     def rh(self, e, cw, board):
-        return 38 + (20 if tail(e) else 0)
+        tl, dl = self._ls(e, cw + 2 * self.m)
+        return 20 + 18 * max(1, len(tl), len(dl)) + (22 if tail(e) else 0)
 
     def cx(self, W):
         w = W - 2 * self.m
@@ -271,10 +301,11 @@ class Blueprint(Base):
             pp.drawLine(QPointF(b.x() + 5, b.y() + 10), QPointF(b.x() + 15, b.y() + 10))
         else:
             pp.drawEllipse(QPointF(b.center()), 4, 4)
-        ink.tx(c[2] + 8, r.y() + 10, e["title"], 14, t["text"], loud(e), w=c[3] - c[2] - 14)
-        ink.tx(c[3] + 8, r.y() + 10, word(k) + ": " + e["detail"] if loud(e) else e["detail"], 13, t["text"], False, w=c[4] - c[3] - 14)
+        tl, dl = self._ls(e, st.W)
+        self.multi(ink, c[2] + 8, r.y() + 10, tl, 14, t["text"], 18, loud(e))
+        self.multi(ink, c[3] + 8, r.y() + 10, dl, 13, t["text"], 18)
         if tail(e):
-            ink.tx(c[3] + 8, r.y() + 32, T("What to do") + ": " + e["todo"], 13, t["text"], True, w=c[4] - c[3] - 14)
+            ink.tx(c[3] + 8, r.y() + 12 + 18 * max(1, len(tl), len(dl)), T("What to do") + ": " + e["todo"], 13, t["text"], True, w=c[4] - c[3] - 14)
         ink.tx(c[4] + 10, r.y() + 10, "—" if k in ("unknown",) else "MW", 13, t["muted"], False, "mono")
         if loud(e):
             ink.rect(QRectF(c[0], r.y(), 4, r.height()), t["danger"] if k == "danger" else t["warn_dot"])
@@ -282,10 +313,20 @@ class Blueprint(Base):
 
 # ---------------------------------------------------------------- Studio: channel meters
 class Studio(Base):
-    m, gap, head_h, minw = 16, 10, 28, 150
+    """A channel strip per check: a horizontal meter with a three-step scale (OK / CHECK / FIX) and the lit step."""
+    m, gap, head_h, minw = 16, 10, 28, 380
+
+    def span(self, e):
+        return loud(e)
+
+    def _ls(self, e, cw):
+        W = cw - 24
+        return (self.wrapped(None, e["title"], 13, W - 40, 2, None, True), self.wrapped(None, e["detail"], 12, W, 3),
+                self.wrapped(None, T("What to do") + ": " + e["todo"], 12, W, 3, None, True) if tail(e) else [])
 
     def rh(self, e, cw, board):
-        return 262
+        tl, dl, ol = self._ls(e, cw)
+        return 12 + 18 * len(tl) + 8 + 18 + 18 + 16 * len(dl) + (6 + 16 * len(ol) if ol else 0) + 12
 
     def head_paint(self, ink, r, e, st):
         t = ink.t
@@ -293,20 +334,29 @@ class Studio(Base):
         ink.hl(r.x() + ink.tw(e["title"].upper(), 12, True) + 10, r.right(), r.y() + 13, t["rail"], 2)
 
     def row_paint(self, ink, r, e, st):
-        t = ink.t; c = col(ink, e)
+        t = ink.t; c = col(ink, e); k = e["sev"]
         ink.e.paint_elevation(ink.p, r, ink.style, t, 1, 6, ink.dark)
         ink.rect(r, t["surf"], t["select"] if st.sel else t["border"], 2 if st.sel else 1.2, 6)
-        ink.tx(r.x() + 10, r.y() + 8, "CH %02d" % e["n"], 12, t["muted"], True, num=True)
-        n = 14; lit = int(round(n * FRAC[e["sev"]])); mx = r.x() + 22
-        for i in range(n):                                          # a vertical segmented meter, bottom up
-            y = r.y() + 30 + (n - 1 - i) * 12
-            on = i < lit
-            ink.rect(QRectF(mx, y, 30, 9), c if on else None, None if on else t["rail"], 1, 2, None if on else .8)
-        ink.vl(mx + 46, r.y() + 30, r.y() + 30 + n * 12, t["rail"], 2)
-        ink.rect(QRectF(mx + 38, r.y() + 30 + (n - lit) * 12 - 4, 16, 9), t["raised"], t["border"], 1, 2)
-        ink.sev(r.right() - 36, r.y() + 20, e["sev"], False, 16)
-        ink.para(r.x() + 10, r.y() + 202, e["title"], 13, t["text"], r.width() - 20, 2, True)
-        ink.tx(r.x() + 10, r.bottom() - 22, word(e["sev"]), 12, t["muted"], False, w=r.width() - 16)
+        tl, dl, ol = self._ls(e, r.width())
+        y = r.y() + 12
+        for ln in tl:
+            ink.tx(r.x() + 12, y, ln, 13, t["text"], True); y += 18
+        ink.sev(r.right() - 24, r.y() + 20, k, False, 16)
+        y += 8
+        on = {"danger": 2, "warning": 1, "ok": 0, "info": 0, "unknown": -1}[k]
+        mw_ = r.width() - 24; seg = (mw_ - 8) / 3
+        for i in range(3):                                           # three blocks = the scale; the current one is lit
+            q = QRectF(r.x() + 12 + i * (seg + 4), y, seg, 10)
+            ink.rect(q, c if i == on else None, None if i == on else t["rail"], 1, 2, None if i == on else .8)
+        y += 14
+        for i, lab in enumerate(("OK", "CHECK", "FIX")):
+            ink.tx(r.x() + 12 + i * (seg + 4), y, lab, 11, t["text"] if i == on else t["muted"], i == on)
+        if k == "unknown":
+            ink.tx(r.right() - 12, y, word(k), 11, t["muted"], False, align="r")
+        y += 18
+        self.multi(ink, r.x() + 12, y, dl, 12, t["muted"] if not loud(e) else t["text"], 16)
+        y += 16 * len(dl) + 6
+        self.multi(ink, r.x() + 12, y, ol, 12, t["text"], 16, True)
 
 
 # ---------------------------------------------------------------- Swiss: a typographic checklist in two columns
@@ -314,8 +364,12 @@ class Swiss(Base):
     """A big count on the left (how many need a look), the checks as a ruled two-column grid on the right."""
     m, gap, head_h, minw, left = 24, 32, 44, 340, 230
 
+    def span(self, e):
+        return loud(e)                 # the problem takes the whole column: its advice is read in full
+
     def rh(self, e, cw, board):
-        return 96 + (22 if tail(e) else 0)
+        tl = len(self.wrapped(None, e["title"], 17, cw - 14, 2, None, True))
+        return 76 + 22 * tl + 18 * (len(self.wrapped(None, e["detail"], 13, cw - 14, 2)) - 1) + (22 if tail(e) else 0)
 
     def _counts(self, board):
         c = {}
@@ -348,18 +402,23 @@ class Swiss(Base):
         if loud(e):
             ink.rect(QRectF(r.x(), r.y(), 6, r.height()), col(ink, e))
         ink.tx(r.x() + (14 if loud(e) else 0), r.y() + 10, word(e["sev"]), 12, t["muted"])
-        ink.tx(r.x() + (14 if loud(e) else 0), r.y() + 28, e["title"], 17, t["text"], True, w=r.width() - 14)
-        h = ink.para(r.x() + (14 if loud(e) else 0), r.y() + 54, e["detail"], 13, t["muted"] if not loud(e) else t["text"], r.width() - 14, 2)
+        tls = self.wrapped(None, e["title"], 17, r.width() - 14, 2, None, True)
+        self.multi(ink, r.x() + (14 if loud(e) else 0), r.y() + 28, tls, 17, t["text"], 22, True)
+        dy = 22 * (len(tls) - 1)
+        h = ink.para(r.x() + (14 if loud(e) else 0), r.y() + 54 + dy, e["detail"], 13, t["muted"] if not loud(e) else t["text"], r.width() - 14, 2)
         if tail(e):
-            ink.tx(r.x() + 14, r.y() + 58 + h, T("What to do") + ": " + e["todo"], 13, t["text"], True, w=r.width() - 14)
+            ink.tx(r.x() + 14, r.y() + 58 + dy + h, T("What to do") + ": " + e["todo"], 13, t["text"], True, w=r.width() - 14)
 
 
 # ---------------------------------------------------------------- Root: systemctl status
 class Root(Base):
     m, gap, head_h, row = 8, 0, 26, 22
 
+    def _ls(self, e, cw):
+        return self.wrapped(None, e["detail"], 14, cw - 2 * self.m - 330, 3, "mono")
+
     def rh(self, e, cw, board):
-        return 22 + (20 if tail(e) else 0)
+        return 4 + 18 * max(1, len(self._ls(e, cw))) + (20 if tail(e) else 0)
 
     def head_paint(self, ink, r, e, st):
         ink.tx(r.x(), r.y() + 5, "$ systemctl status --failed" if e["key"] == "h:att" else "-- %s --" % e["title"], 14, ink.t["accent"], True, "mono")
@@ -369,22 +428,29 @@ class Root(Base):
         c = {"danger": t["danger"], "warning": t["warn"], "info": t["muted"], "ok": t["text"], "unknown": t["muted"]}[k]
         fg = t["text"]
         if st.sel:
-            ink.rect(QRectF(r.x() - 4, y, r.width() + 8, 22), t["text"]); c = fg = t["bg"]
+            ink.rect(QRectF(r.x() - 4, y, r.width() + 8, r.height()), t["text"]); c = fg = t["bg"]
         glyph = {"danger": "x", "warning": "!", "ok": "*", "info": "i", "unknown": "?"}[k]
         ink.dot(r.x() + 7, y + 11, 5, c) if k in ("ok", "info") else (ink.rect(QRectF(r.x() + 2, y + 6, 10, 10), None, c, 1.5) if k == "unknown" else ink.dot(r.x() + 7, y + 11, 5, c))
         ink.tx(r.x() + 22, y + 2, {"danger": "failed", "warning": "degraded", "ok": "active", "info": "active", "unknown": "unknown"}[k], 14, c, k in ("danger", "warning"), "mono", w=90)
         ink.tx(r.x() + 118, y + 2, e["key"] + ".check", 14, fg, False, "mono", w=190)
-        ink.tx(r.x() + 318, y + 2, e["detail"], 14, fg if not st.sel else fg, False, "mono", w=r.width() - 330)
+        dl = self._ls(e, r.width() + 2 * self.m)
+        self.multi(ink, r.x() + 318, y + 2, dl, 14, fg, 18, False, "mono")
         if tail(e):
-            ink.tx(r.x() + 118, y + 22, "-> " + e["todo"], 14, t["text"], False, "mono", w=r.width() - 130)
+            ink.tx(r.x() + 118, y + 4 + 18 * max(1, len(dl)), "-> " + e["todo"], 14, t["text"], False, "mono", w=r.width() - 130)
 
 
 # ---------------------------------------------------------------- Phosphor: SYSTEM DIAGNOSTICS
 class Phosphor(Base):
     m, gap, head_h, top, row = 22, 0, 28, 52, 26
 
+    def _ls(self, e, cw):
+        W = cw - 2 * self.m
+        return (self.wrapped(None, e["title"].upper(), 14, 280, 2, "mono", loud(e)),
+                self.wrapped(None, e["detail"], 14, W - 380, 3, "mono"))
+
     def rh(self, e, cw, board):
-        return 26 + (20 if tail(e) else 0)
+        tl, dl = self._ls(e, cw)
+        return 12 + 20 * max(1, len(tl), len(dl)) + (20 if tail(e) else 0)
 
     def decor(self, ink, board, W, H):
         t = ink.t
@@ -400,15 +466,19 @@ class Phosphor(Base):
         tag = {"danger": "[FAIL]", "warning": "[WARN]", "ok": "[ OK ]", "info": "[INFO]", "unknown": "[ -- ]"}[k]
         fg = t["text"]
         if st.sel or loud(e):
-            ink.rect(QRectF(r.x() - 8, y, r.width() + 16, r.height()), t["accent"] if k == "danger" or st.sel else t["muted"], None, 1, 0, 1 if st.sel or k == "danger" else .35)
-            fg = t["on_accent"] if (st.sel or k == "danger") else t["text"]
+            c0 = t["accent"] if st.sel else t["danger"] if k == "danger" else t["muted"]
+            ink.rect(QRectF(r.x() - 8, y, r.width() + 16, r.height()), c0, None, 1, 0, .14)          # a wash and an outline, never a slab
+            ink.rect(QRectF(r.x() - 8, y, r.width() + 16, r.height()), None, c0, 1)
+            if st.sel:
+                ink.tx(r.x() - 6, y + 4, ">", 14, t["accent"], True, "mono")
         elif k in ("info", "unknown"):
             fg = t["muted"]
         ink.tx(r.x(), y + 4, tag, 14, fg, True, "mono")
-        ink.tx(r.x() + 76, y + 4, e["title"].upper(), 14, fg, loud(e), "mono", w=280)
-        ink.tx(r.x() + 370, y + 4, e["detail"], 14, fg, False, "mono", w=r.width() - 380)
+        tl, dl = self._ls(e, r.width() + 2 * self.m)
+        self.multi(ink, r.x() + 76, y + 4, tl, 14, fg, 20, loud(e), "mono")
+        self.multi(ink, r.x() + 370, y + 4, dl, 14, fg, 20, False, "mono")
         if tail(e):
-            ink.tx(r.x() + 76, y + 26, "> " + e["todo"], 14, fg, False, "mono", w=r.width() - 90)
+            ink.tx(r.x() + 76, y + 6 + 20 * max(1, len(tl), len(dl)), "> " + e["todo"], 14, fg, False, "mono", w=r.width() - 90)
 
 
 # ---------------------------------------------------------------- Classic (Legacy): flat, square table rows

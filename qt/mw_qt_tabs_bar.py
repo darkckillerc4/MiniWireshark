@@ -74,7 +74,7 @@ class Toggle(QtWidgets.QCheckBox):
             return "--" + re.sub(r"\s+", "-", w.strip().lower())
         if k == "Phosphor":
             return w.upper()
-        return w
+        return w[:1].upper() + w[1:]          # a chip never starts in lowercase
 
     def _spec(self):
         t, k, eng = tokens()
@@ -395,7 +395,7 @@ class StyleBar(QtWidgets.QWidget):
             if role == "seg":
                 if seg_cell is None:
                     seg_cell = QtWidgets.QWidget(self); seg_cell.setObjectName("sbseg")
-                    sl = QtWidgets.QHBoxLayout(seg_cell); sl.setContentsMargins(0, 0, 0, 0); sl.setSpacing(0)
+                    sl = QtWidgets.QHBoxLayout(seg_cell); sl.setContentsMargins(0, 0, 0, 0); sl.setSpacing(0 if k else 16)      # Legacy: plain radios need air between them
                     self.deco.append(seg_cell)
                     self.flow.addWidget(seg_cell)
                 seg_cell.layout().addWidget(w); w.setVisible(not hidden)
@@ -455,7 +455,7 @@ def bar_qss(t, k, eng):
         return eng.font_css(k, role) if eng else "sans-serif"
     sans, mono, serif = fam("body"), fam("mono"), fam("serif")
     base = "QLabel{background:transparent;}"
-    dis = "QPushButton:disabled{color:%s;}" % mut
+    dis = "QPushButton:disabled{color:%s;border-color:%s;background:transparent;}" % (mut, line)
     if k == "Sleek":
         return base + (
             "QLineEdit{background:%s;border:1px solid %s;border-radius:16px;padding:4px 14px;min-height:22px;}"
@@ -511,15 +511,15 @@ def bar_qss(t, k, eng):
             "QLineEdit{background:transparent;border:none;border-bottom:1px dashed %s;border-radius:0;padding:1px 2px;"
             "font-family:%s;min-height:20px;min-width:180px;}"
             "QComboBox{background:transparent;border:none;border-radius:0;font-family:%s;padding:0 2px;color:%s;}"
-            "QPushButton{background:transparent;border:none;font-family:%s;color:%s;padding:2px 4px;}"
-            "QLabel{font-family:%s;color:%s;}QLabel#sblead{color:%s;}" % (mut, mono, mono, g("link"), mono, g("link"), mono, mut, acc)) + dis
+            "QPushButton{background:transparent;border:1px dashed %s;border-radius:0;font-family:%s;color:%s;padding:2px 8px;}"
+            "QLabel{font-family:%s;color:%s;}QLabel#sblead{color:%s;}" % (mut, mono, mono, g("link"), mut, mono, g("link"), mono, mut, acc)) + dis
     if k == "Phosphor":
         return base + (
             "QLineEdit{background:transparent;border:none;border-bottom:1px solid %s;border-radius:0;padding:1px 2px;"
             "font-family:%s;min-height:20px;}"
             "QComboBox{background:transparent;border:none;border-radius:0;font-family:%s;color:%s;}"
-            "QPushButton{background:transparent;border:none;font-family:%s;color:%s;padding:2px 4px;}"
-            "QLabel{font-family:%s;color:%s;}QLabel#sblead{color:%s;}" % (acc, mono, mono, acc, mono, acc, mono, mut, acc)) + dis
+            "QPushButton{background:transparent;border:1px solid %s;border-radius:0;font-family:%s;color:%s;padding:2px 8px;}"
+            "QLabel{font-family:%s;color:%s;}QLabel#sblead{color:%s;}" % (acc, mono, mono, acc, acc, mono, acc, mono, mut, acc)) + dis
     return ""
 
 
