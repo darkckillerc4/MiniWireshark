@@ -370,9 +370,13 @@ class Swiss(Base):
     def decor(self, ink, board, W, H):
         t = ink.t; c = board.ctx
         n = c.get("serious", 0)
-        ink.tx(self.m, 8, "%02d" % n, 120, t["text"], True, num=True)
+        ink.tx(self.m, 8, "%d" % n, 120, t["text"], True, num=True)
         ink.rect(QRectF(self.m, 136, 96, 8), t["accent"] if n else t["muted"])
-        ink.para(self.m, 156, c.get("headline", ""), 14, t["text"], self.left - 40, 4, True)
+        h = ink.para(self.m, 156, c.get("headline", ""), 14, t["text"], self.left - 40, 4, True)
+        pt = c.get("parts", "")
+        if pt:                       # what the one number is made of
+            parts = pt.split(" = ")[0]
+            ink.para(self.m, 160 + h, parts, 13, t["muted"], self.left - 40, 3, False)
 
     def head_paint(self, ink, r, e, st):
         t = ink.t

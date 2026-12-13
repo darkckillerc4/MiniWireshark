@@ -181,6 +181,18 @@ class DetailCard(QtWidgets.QFrame):
         self.primary.setToolTip(act); self.ackb.setToolTip(self.ackb.text())
 
 
+def parts_text(st):
+    """'2 alerts + 1 health check = 3 things to check': what each part of the one count is."""
+    if not st.count:
+        return ""
+    bits = []
+    if st.n_alert:
+        bits.append(T("1 alert") if st.n_alert == 1 else T("%d alerts") % st.n_alert)
+    if st.n_health:
+        bits.append(T("1 health check") if st.n_health == 1 else T("%d health checks") % st.n_health)
+    return " + ".join(bits) + " = " + st.headline
+
+
 @register_tab
 class AlertsView(QtTab):
     name = "alerts"
@@ -344,13 +356,12 @@ class AlertsView(QtTab):
     def _head(self, rows, serious, new):
         st = self.win.overall_status()
         allx = list(self.model.alerts.alerts.values())
-        if serious:
+        parts = parts_text(st)
+        others = max(0, len(new) - len(serious))
+        if parts:                                   # "2 alerts + 1 health check = 3 things to check"
+            detail = parts + (". " + (T("%d other notices.") % others) if others else "")
+        elif serious:
             detail = st.headline
-            others = len(new) - len(serious)
-            if others:
-                detail += ". " + (T("%d other notices.") % others)
-        elif st.level in ("warn", "danger"):        # a health issue is open: the icon and the sentence say so
-            detail = st.headline + (". " + T("%d notices.") % len(new) if new else "")
         elif new:
             kinds = {r["akind"] for r in rows if not r["ack"]}
             what = T("new devices joined") if kinds == {"new_device"} else T("worth a look when you have a minute")
@@ -367,11 +378,12 @@ class AlertsView(QtTab):
         new = [a for a in allx if not a.acknowledged]
         serious = [a for a in new if a.severity in ("DANGER", "WARNING")]
         self._head(rows, serious, new)
+        st = self.win.overall_status()
         beg = bool(self.win.beginner_mode)
         self.bar.set_beginner(beg)
         self.ackb.setText(T("Got it") if beg else T("Acknowledge"))
         self.ackb.setToolTip(T("Mark the chosen alerts as seen"))
-        self.count.setText(T("%d shown") % len(rows))
+        self.count.setText(T("%d listed") % len(rows))
         self.review.setEnabled(bool(serious))
         sig = (tuple((d["key"], d["when"], d["count"], d["ack"]) for d in rows), frozenset(self._open_groups), beg,
                qa.mw.CURRENT_LOCALE if hasattr(qa.mw, "CURRENT_LOCALE") else "")
@@ -382,8 +394,8 @@ class AlertsView(QtTab):
         ents = self._entries(rows)
         ts = [d["ts"] for d in rows if d["ts"]]
         ctx = dict(t0=min(ts + [time.time() - 3600]), t1=max(ts + [time.time()]),
-                   serious=len(serious), headline=(T("%d need attention") % len(serious) if len(serious) != 1 else T("1 needs attention"))
-                   if serious else T("Nothing needs attention"))
+                   serious=st.count, n_alert=st.n_alert, n_health=st.n_health, parts=parts_text(st),
+                   headline=st.headline if st.count else T("Nothing needs attention"))
         self.list.set_entries(ents, ctx)
         if self.list.cur is None:
             first = next((e for e in ents if e["kind"] == "row" and not e["ack"] and e["sev"] != "INFO"), None) or \
