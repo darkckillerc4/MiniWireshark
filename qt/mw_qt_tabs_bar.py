@@ -511,15 +511,15 @@ def bar_qss(t, k, eng):
             "QLineEdit{background:transparent;border:none;border-bottom:1px dashed %s;border-radius:0;padding:1px 2px;"
             "font-family:%s;min-height:20px;min-width:180px;}"
             "QComboBox{background:transparent;border:none;border-radius:0;font-family:%s;padding:0 2px;color:%s;}"
-            "QPushButton{background:transparent;border:none;font-family:%s;color:%s;padding:2px 4px;}"
-            "QLabel{font-family:%s;color:%s;}QLabel#sblead{color:%s;}" % (mut, mono, mono, g("link"), mono, g("link"), mono, mut, acc)) + dis
+            "QPushButton{background:transparent;border:1px dashed %s;border-radius:0;font-family:%s;color:%s;padding:2px 8px;}"
+            "QLabel{font-family:%s;color:%s;}QLabel#sblead{color:%s;}" % (mut, mono, mono, g("link"), mut, mono, g("link"), mono, mut, acc)) + dis
     if k == "Phosphor":
         return base + (
             "QLineEdit{background:transparent;border:none;border-bottom:1px solid %s;border-radius:0;padding:1px 2px;"
             "font-family:%s;min-height:20px;}"
             "QComboBox{background:transparent;border:none;border-radius:0;font-family:%s;color:%s;}"
-            "QPushButton{background:transparent;border:none;font-family:%s;color:%s;padding:2px 4px;}"
-            "QLabel{font-family:%s;color:%s;}QLabel#sblead{color:%s;}" % (acc, mono, mono, acc, mono, acc, mono, mut, acc)) + dis
+            "QPushButton{background:transparent;border:1px solid %s;border-radius:0;font-family:%s;color:%s;padding:2px 8px;}"
+            "QLabel{font-family:%s;color:%s;}QLabel#sblead{color:%s;}" % (acc, mono, mono, acc, acc, mono, acc, mono, mut, acc)) + dis
     return ""
 
 
