@@ -255,6 +255,11 @@ def classic_shell_qss(k, assets=None):
     QFrame#stateLine[mode="live"] {{ background:{k['mode_active_bg']}; }}
     QFrame#stateLine[mode="demo"] {{ background:{k['warn_fg'] if k['dark'] else k['warn_bg']}; }}
     QFrame#stateLine[mode="demo"] QLabel {{ color:{'#1b1b1b' if k['dark'] else k['warn_fg']}; }}
+    QFrame#stateLine QPushButton#stateButton {{ background:transparent; border:0;
+        text-decoration:underline; padding:0 6px; color:{k['mode_quiet_fg']}; }}
+    QFrame#stateLine[mode="demo"] QPushButton#stateButton {{
+        color:{'#1b1b1b' if k['dark'] else k['warn_fg']}; }}
+    QFrame#stateLine[mode="offline"] QPushButton#stateButton {{ color:{k['warn_fg']}; }}
     QFrame#stateLine QLabel {{ background:transparent;
         color:{k['mode_quiet_fg']}; }}
     QFrame#stateLine[mode="offline"] QLabel {{ color:{k['warn_fg']}; }}

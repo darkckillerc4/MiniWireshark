@@ -1185,10 +1185,14 @@ def atlas(p, D, t, dark, st, w, h):
         text(p, m + 28, yy, ln, sans(15), ink, raw=True); yy += 20
     y = yy + 12
     g = 20
+    vh = STATE.get("vh") or 0
+    # the first screen ends on a card boundary: when the page scrolls, the first plate grows to the foot of the viewport
+    # (never a half-cut card under the action buttons); the next plate starts below the fold
+    fill = (min(max(vh - y - 14, 0), 560) if vh and vh < _atlas_base(w) - 60 else 0)
     if narrow:
-        ph = 270; p1 = (m, y, w - 2 * m, ph)
+        ph = max(270, fill); p1 = (m, y, w - 2 * m, ph)
     else:
-        ph = max(420, h - y - 96 - g - 220)
+        ph = max(420, h - y - 96 - g - 220) if not fill else max(420, fill)
         pw = int((w - 2 * m - g) * .64); p1 = (m, y, pw, ph)
     paint_card(p, p1, st, t, "Data received", dark=dark)
     px, pw_ = p1[0] + 22 + 56, p1[2] - 44 - 56
@@ -1225,8 +1229,16 @@ def atlas(p, D, t, dark, st, w, h):
     more_line(p, p3[0] + 22, p3[1] + p3[3] - 24, len(devs), D, st, t)
 
 
-def need_atlas(w):
+def _atlas_base(w):
     return (16 + 130 + 300 + 20 + 170 + 20 + 190 + 96) if w < 1100 else (32 + 100 + 420 + 20 + 220 + 96)
+
+
+def need_atlas(w):
+    base = _atlas_base(w)
+    vh = STATE.get("vh") or 0
+    if vh and vh < base - 60:           # the first plate fills the screen (see atlas)
+        base += max(0, min(vh - 130 - 14, 560) - (270 if w < 1100 else 420))
+    return base
 
 
 # ---------------------------------------------------------------- Scope: an instrument panel, three gauges and a trace strip
@@ -1282,10 +1294,17 @@ def scope(p, D, t, dark, st, w, h):
     gr = min(88, int(iw / 3 / 2.4)) if not narrow else 48
     gap = iw / 3
     vm = D.top
+    idle = bool(STATE.get("idle"))
+    if idle:
+        p.save(); p.setOpacity(.42)
     for k, (lab, val, mx, pk) in enumerate((("Download", D.now_down, D.top, D.max), ("Upload", D.now_up, D.top, D.up_peak), (pk_stat(D)[0], D.now_pk, max(100, nice(max(D.pk_mean + [1]) * 1.2)), None))):
         v_, u_ = (split_rate(val) if k < 2 else pk_stat(D)[1:])
         _gauge(p, ix + gap * (k + .5), iy + gr + 24, gr, val / mx if mx else 0, T_(lab), v_, u_, st, t, peak=(min(pk / mx, 1) if pk else None), col=t["s1"] if k == 0 else t["s2"] if k == 1 else t["info"],
                top=(fmt_rate(mx) if k < 2 else None if STATE.get("beginner") else "%d pkt/s" % mx))
+    if idle:
+        p.restore()
+        for k in range(3):
+            text(p, ix + gap * (k + .5), iy + gr + 24 + (92 if not narrow else 88), T_("Last reading"), font(st, FLOOR, role="mono"), t["muted"], "c", raw=True)
     iy += gr + 24 + (96 if not narrow else 90) + 12     # straight under the gauge captions: no dead band
     # trace strip: kept small, the graticule is the point
     th = max(110, ih - (iy - inner.y()) - 100) if not narrow else 100
@@ -1614,6 +1633,9 @@ def studio(p, D, t, dark, st, w, h):
     cwid = piw / ncol
     r_ = min(70, cwid / 2.8)
     f12 = font(st, T12)
+    idle = bool(STATE.get("idle"))
+    if idle:      # after Stop the instruments are a photograph: dimmed, and each dial says so
+        p.save(); p.setOpacity(.42)
     for k, (lab, v, pk) in enumerate((("Receive", D.now_down, D.max), ("Send", D.now_up, D.up_peak))):
         cx = pin + cwid * (k + .5); cy = bridge[1] + 24 + r_ * 1.15
         fr = ball(lab, pos(v)); pf = pos(pk)
@@ -1640,6 +1662,10 @@ def studio(p, D, t, dark, st, w, h):
         gr_ = int(max(30, min(60, (bridge[1] + ph - 40 - (ly + 96)) / 2, (cwid - 110) / 2))); gcx = lx + 74 + gr_ + 8; gcy = ly + 100 + gr_
         _gonio(p, gcx, gcy, gr_, D, t, st)
         text(p, pin, bridge[1] + ph - 26, "Log scale, each tick x10. Tick on the arc = busiest second.", f12, t["panel_text"])
+    if idle:
+        p.restore()
+        for k in range(2):
+            text(p, pin + cwid * (k + .5), bridge[1] + 24 + r_ * 1.15 + 50, T_("Last reading"), font(st, T12, True), t["panel_text"], "c")
     if el < 1.5 or abs(lev.get("Receive", 0) - pos(D.now_down)) > .01:
         _live(p, 33)
     # channels: linear bars, 24 px pitch, value right after the bar
@@ -1672,10 +1698,14 @@ def swiss(p, D, t, dark, st, w, h):
     col = (w - 2 * m - (ncol - 1) * gut) / ncol; gx = lambda c: m + c * (col + gut)
     cspan = lambda c0, n: gx(c0 + n - 1) + col - gx(c0)
     hline(p, m, w - m, m, ink, 2)
-    for c in range(ncol):   # the exact grid: a tick at each column's left edge
+    fr_ = font(st, FLOOR)
+    for c in range(ncol):   # the exact grid: a tick at each column's left edge, numbered like a ruler
         vline(p, gx(c), m - 8, m, ink, 1)
+        text(p, gx(c) + 3, m - 8 - QFontMetricsF(fr_).height(), str(c + 1), fr_, t["muted"], raw=True)
     y = m + 16
-    text(p, gx(0), y, D.folio or "01", font(st, T14, True), ink, raw=True)
+    folio = (T_("Page") + " " + D.folio) if D.folio else ""     # "Page I": a page number, never a stray letter
+    if folio:
+        text(p, gx(0) if not narrow else w - m, y, folio, font(st, T14, True), ink, "l" if not narrow else "r", raw=True)
     text(p, gx(0 if narrow else 3), y, "Received now", font(st, T14), ink)
     if not narrow: text(p, gx(8), y, "Status", font(st, T14), ink)
     y += 28
@@ -1706,14 +1736,14 @@ def swiss(p, D, t, dark, st, w, h):
     span = 4 if not narrow else 2
     for i, (lab, vals, now, lw, dsh) in enumerate(series):
         if narrow and i == 2: break
-        x0 = gx(i * span); x1 = x0 + cspan(i * span, span - (0 if narrow else 1)); sc = vp if i == 2 else vm
+        x0 = gx(i * span); x1 = x0 + cspan(i * span, span - (0 if narrow else 1)); sc = vp if i == 2 else (nice(max(vals + [1]) * 1.1) if i == 1 else vm)
         text(p, x0, y, lab, font(st, T14, True), ink)
         text(p, x1, y, fmt_rate(now) if i < 2 else pk_stat(D)[1], num_font(st, T14), ink, "r", raw=True)
         pts = [(D.X(x0, x1 - x0, k), y + 28 + sh_ - min(vv, sc) / sc * sh_) for k, vv in enumerate(vals)]
         p.strokePath(trace(pts, D, D.sw(x1 - x0), linear=True), pen(ink, lw, DASH if dsh else None)); hline(p, x0, x1, y + 28 + sh_, ink, 2)
         hover_plot(p, D, t, st, (x0, y + 28, x1 - x0, sh_), [(lab, vals, (fmt_rate if i < 2 else (lambda v: str(int(v)))), ink, y + 28 + sh_, sh_ / sc)])
         text(p, x0, y + 34 + sh_, D.span_label(), font(st, T12), t["muted"])
-        cap = (T_("x%.2f of download") % (now / max(D.now_down, 1))) if i == 1 else (T_("same scale as download") if False else T_("top %s") % (fmt_axis(sc) if i < 2 else str(int(sc))))
+        cap = (T_("Upload, its own scale: 0 to %s") % fmt_rate(sc)) if i == 1 else (T_("same scale as download") if False else T_("top %s") % (fmt_axis(sc) if i < 2 else str(int(sc))))
         text(p, x1, y + 34 + sh_, cap, font(st, T12), t["muted"], "r", raw=True)
     y += 28 + sh_ + 58
     # ledger: Devices / Protocols / Events in three columns
@@ -1776,8 +1806,10 @@ def root(p, D, t, dark, st, w, h):
     elt, now = _clock()
     # ---- the htop strip: three live meters and the counts, always one screen
     tot_pk = max(max(D.pk_mean + [1]), 1)
-    line = "$ " + T_("status") + "  " + D.status() + (": " + D.warn[0]["text"] if D.warn else "")
-    nshow = len(line) if reduced_motion() else min(len(line), int(elt / .025))
+    line = "$ " + T_("status") + "  " + D.status()
+    if D.warn and tw_(line + ": " + D.warn[0]["text"], fb, True) <= cwid - 24:     # the first item only when it fits whole: never "...: This"
+        line += ": " + D.warn[0]["text"]
+    nshow = len(line) if reduced_motion() else min(len(line), int(elt / min(.025, .5 / max(len(line), 1))))   # typed in half a second at most
     text(p, L, TOP - 2, fit(line[:nshow], fb, cwid - 24) + (cursor if nshow >= len(line) else ""), fb, ink, raw=True)
     if nshow < len(line): _live(p, 33)
     mw_ = max(8, min(26, int((cwid / (1 if narrow else 3) - 26 * ch) / ch)))
@@ -2069,6 +2101,7 @@ def page_height(w, vh=None):
     New call page_height(w, vh): the viewport height, or the style's minimum content height when that is taller."""
     if vh is None:
         return int(800 * min(1.0, w / 1100.0))
+    STATE["vh"] = vh
     if not STATE["style"] and _classic() is not None:
         return int(max(_classic().need_dashboard(w), vh))
     return int(max(NEED[STATE["style"] or STYLES[0]](w), vh))

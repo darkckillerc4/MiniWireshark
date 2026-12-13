@@ -446,6 +446,35 @@ class ElidedLabel(QtWidgets.QLabel):
         p.end()
 
 
+class WordElidedLabel(QtWidgets.QLabel):
+    """The status bar's sentence: when it does not fit it ends at a whole word with an ellipsis (never mid-word),
+    and the full sentence is the tooltip."""
+
+    def __init__(self, text=""):
+        super().__init__(text)
+        self.setMinimumWidth(0)
+
+    def elided(self):
+        text = self.text(); fm = self.fontMetrics(); w = self.width()
+        if fm.horizontalAdvance(text) <= w:
+            return text
+        words = text.split(" ")
+        while len(words) > 1:
+            words.pop()
+            cand = " ".join(words).rstrip(" :,;+-") + "\u2026"
+            if fm.horizontalAdvance(cand) <= w:
+                return cand
+        return fm.elidedText(text, Qt.ElideRight, w)
+
+    def paintEvent(self, _ev):
+        p = QtGui.QPainter(self)
+        shown = self.elided()
+        self.setToolTip(self.text() if shown != self.text() else "")
+        p.setPen(self.palette().color(QtGui.QPalette.WindowText))
+        p.drawText(self.rect(), int(self.alignment() | Qt.AlignVCenter) if self.alignment() else int(Qt.AlignVCenter | Qt.AlignLeft), shown)
+        p.end()
+
+
 # ---------------------------------------------------------------------------
 #  shell services for the views (interface 1B): one metric set, one status,
 #  one empty state, the helpers every view uses
@@ -1911,7 +1940,41 @@ class Window(QtWidgets.QMainWindow):
         lay.addWidget(self.banner_x)
         f.hide()
         self.banner = f
-        return f
+        # the holder lets each look set the note's shape and place (hugging the text, left / centre / right)
+        wrap = QtWidgets.QWidget()
+        wrap.setObjectName("bannerWrap")
+        self._banner_lay = QtWidgets.QHBoxLayout(wrap)
+        self._banner_lay.setContentsMargins(0, 0, 0, 0)
+        self._banner_lay.setSpacing(0)
+        self._banner_lay.addWidget(f)
+        wrap.hide()
+        self.banner_wrap = wrap
+        return wrap
+
+    # each look's own idiom for the example-data note: (where it sits, whether it hugs its sentence)
+    _BANNER_PLACE = {"Sleek": ("c", True), "Signal / Voltage": ("l", True), "Atlas": ("l", True),
+                     "Scope": ("c", True), "Fiber": ("r", True), "Blueprint": ("r", True)}
+
+    def _place_banner(self):
+        place, hug = self._BANNER_PLACE.get(self.style_name(), ("l", False))
+        lay = self._banner_lay
+        while lay.count():
+            lay.takeAt(0)
+        indent = 28 if self.style_name() == "Atlas" else 0
+        lay.setContentsMargins(indent, 0, 0, 0)
+        if hug and place in ("c", "r"):
+            lay.addStretch(1)
+        lay.addWidget(self.banner)
+        if hug and place in ("c", "l"):
+            lay.addStretch(1)
+        if not hug:
+            self.banner.setMinimumWidth(0)
+            self.banner.setSizePolicy(QtWidgets.QSizePolicy.Expanding, QtWidgets.QSizePolicy.Preferred)
+        else:     # hugs its sentence on one line while the window allows, wraps (full width) when it does not
+            fm = self.banner_text.fontMetrics()
+            need = fm.horizontalAdvance(self.banner_text.text()) + 70 + indent
+            self.banner.setMinimumWidth(min(need, max(0, self.width() - 48)))
+            self.banner.setSizePolicy(QtWidgets.QSizePolicy.Maximum, QtWidgets.QSizePolicy.Preferred)
 
     def _dismiss_banner(self):
         self.config.set("ui.first_run_banner", True)
@@ -1942,8 +2005,10 @@ class Window(QtWidgets.QMainWindow):
     def _sync_banner(self):
         self.banner_text.setText(self.banner_words())
         show = self._banner_wanted()
-        was = self.banner.isVisibleTo(self)
+        was = self.banner_wrap.isVisibleTo(self)
+        self._place_banner()
         self.banner.setVisible(show)
+        self.banner_wrap.setVisible(show)
         if was != show and hasattr(self, "state_lead"):
             self.sync_state()       # the footer pill is short while the banner says it all
 
@@ -2311,7 +2376,7 @@ class Window(QtWidgets.QMainWindow):
         self.msg_btn.setPopupMode(QtWidgets.QToolButton.InstantPopup)
         self.msg_btn.setMenu(self.msg_menu)
         self.msg_menu.aboutToShow.connect(self._show_messages)
-        self.status_text = QtWidgets.QLabel()
+        self.status_text = WordElidedLabel()
         self.status_text.setObjectName("statusText")
         self.status_text.setSizePolicy(QtWidgets.QSizePolicy.Ignored,
                                        QtWidgets.QSizePolicy.Preferred)
@@ -2805,6 +2870,8 @@ class Window(QtWidgets.QMainWindow):
         self._place_busy()
         self.crt.sync()
         self._apply_margins()
+        if hasattr(self, "banner_wrap") and self.banner_wrap.isVisible():
+            self._place_banner()
         QtCore.QTimer.singleShot(0, self._size_inspector)
         want = mw.MODERN_NAV.get(self.style_name(), ("side", ""))[0]
         if want != "side" and getattr(self, "_placed_w", 0) != self.width():
@@ -2897,6 +2964,13 @@ class Window(QtWidgets.QMainWindow):
         self.msg_btn.setToolButtonStyle(Qt.ToolButtonTextBesideIcon)
         self.msg_btn.setAccessibleName(
             T("Messages") + (f", {n} " + T("new") if n else ""))
+        if not n:
+            tip = T("No new messages. Click to read the earlier ones.")
+        elif getattr(self, "ctl", None) is not None and not self.is_live():
+            tip = T("%d notice(s) from before you stopped. Click to read them.") % n
+        else:
+            tip = T("%d new message(s). Click to read them.") % n
+        self.msg_btn.setToolTip(tip)
         self._repolish(self.msg_btn)
 
     def _show_messages(self):
