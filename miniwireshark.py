@@ -3879,13 +3879,16 @@ def _suppress_tcl(fn, *args):
 # pack line: bg side surface raised line text muted faint accent ...)
 _LOADER_FIELDS = ("bg", "side", "surface", "raised", "line", "text",
                   "muted", "faint", "accent", "on_accent")
-# per style: (bar kind, rounded?, bar height px, mono title?)
+# per style: (bar kind, rounded?, bar height px). 6-8 px lines, a pill where the
+# style's corners are round, 10 px cells for the terminal looks.
 _LOADER_SHAPE = {
-    "Sleek": ("line", True, 6), "Signal / Voltage": ("line", False, 6),
-    "Atlas": ("line", False, 4), "Scope": ("line", False, 4),
-    "Fiber": ("line", True, 5), "Blueprint": ("line", False, 4),
-    "Studio": ("line", True, 6), "Swiss": ("line", False, 8),
-    "Root": ("cells", False, 14), "Phosphor": ("cells", False, 14)}
+    "Sleek": ("line", True, 8), "Signal / Voltage": ("line", False, 8),
+    "Atlas": ("line", False, 6), "Scope": ("line", False, 6),
+    "Fiber": ("line", True, 6), "Blueprint": ("line", False, 6),
+    "Studio": ("line", True, 8), "Swiss": ("line", False, 8),
+    "Root": ("cells", False, 10), "Phosphor": ("cells", False, 10)}
+# styles whose look carries a soft light (the bar gets a faint halo)
+_LOADER_GLOW = ("Scope", "Fiber")
 _LOADER_MONO = ("Root", "Phosphor")
 _LOADER_MONO_FALLBACK = ("Cascadia Mono", "Consolas", "DejaVu Sans Mono",
                          "Menlo", "Liberation Mono", "Courier New")
@@ -3957,31 +3960,96 @@ def _loader_family(names, mono=False):
     return _mw_family_legacy()
 
 
+def _blend(c1, c2, k):
+    """'#rrggbb' mixed k of the way from c1 to c2."""
+    try:
+        a = [int(c1[i:i + 2], 16) for i in (1, 3, 5)]
+        b = [int(c2[i:i + 2], 16) for i in (1, 3, 5)]
+    except (ValueError, TypeError, IndexError):
+        return c1
+    return "#%02x%02x%02x" % tuple(round(x + (y - x) * k)
+                                   for x, y in zip(a, b))
+
+
+def _bezier(p0, p1, p2, p3, n=14):
+    out = []
+    for i in range(1, n + 1):
+        t = i / n
+        u = 1 - t
+        out.append((u ** 3 * p0[0] + 3 * u * u * t * p1[0] + 3 * u * t * t
+                    * p2[0] + t ** 3 * p3[0],
+                    u ** 3 * p0[1] + 3 * u * u * t * p1[1] + 3 * u * t * t
+                    * p2[1] + t ** 3 * p3[1]))
+    return out
+
+
+def draw_fin_mark(canvas, x, y, size, colour):
+    """The product's mark (a fin cutting a wave line, the same drawing as
+    the Qt window's) on a Tk canvas, top-left at x, y."""
+    k = size / 24.0
+    pt = lambda a, b: (x + a * k, y + b * k)          # noqa: E731
+    fin = [pt(5, 16)]
+    for seg in (((9, 13), (12, 7), (13, 2.5)), ((15.5, 7), (17, 12), (19, 16))):
+        cur = fin[-1]
+        fin += _bezier(cur, pt(*seg[0]), pt(*seg[1]), pt(*seg[2]))
+    flat = [c for q in fin for c in q]
+    canvas.create_polygon(flat, fill=colour, outline=colour, width=1)
+    wave = [pt(1.5, 19.5)]
+    for i in range(3):
+        o = 1.5 + i * 7
+        wave += _bezier(wave[-1], pt(o + 1.75, 17.5), pt(o + 5.25, 21.5),
+                        pt(o + 7, 19.5))
+    canvas.create_line([c for q in wave for c in q], fill=colour,
+                       width=max(1.5, 1.8 * k), capstyle="round",
+                       joinstyle="round")
+
+
 class _LoaderBar(tk.Frame):
     """The loading screen's progress bar: drawn on a canvas, in the style's
-    accent, and eased towards each new value (about 120 ms, so a jump from
-    38 to 52 % glides instead of snapping). Styles with a terminal look
-    draw it as a row of cells. `bar["value"]` works like ttk's."""
+    accent over a track that shows on its background, and eased towards
+    each new value (about 120 ms, so a jump from 38 to 52 % glides instead
+    of snapping). Terminal looks draw it as a row of cells. The percentage
+    is set in the window's own font, beside the bar (`pct_at` "right") or
+    as a big numeral above it ("above"). `bar["value"]` works like ttk's."""
 
     EASE_S = 0.12
 
-    def __init__(self, master, look, fonts, reduce_motion=False):
+    def __init__(self, master, look, fonts, reduce_motion=False, width=None,
+                 pct_at="right"):
         self.look = look
         super().__init__(master, bg=look["bg"])
         kind, rounded, height = look["shape"]
         self.kind, self.rounded, self.h = kind, rounded, height
+        self.track = _blend(look["bg"], look.get("text", look["muted"]), .14)
+        self.glow = bool(look.get("glow"))
+        self.pad = 4 if self.glow else 0       # room for the halo
         self.target = self.shown = 0.0
         self._t = time.perf_counter()
         self._job = None
         self._still = bool(reduce_motion)
-        self.canvas = tk.Canvas(self, height=height, bg=look["bg"],
-                                highlightthickness=0, bd=0)
+        self.canvas = tk.Canvas(self, height=height + 2 * self.pad,
+                                bg=look["bg"], highlightthickness=0, bd=0,
+                                **({"width": width} if width else {}))
         self.pct = tk.Label(self, text="0%", bg=look["bg"],
-                            fg=look["muted"], font=fonts["mono_small"],
-                            width=5, anchor="e")
-        self.pct.pack(side="right", padx=(12, 0))
-        self.canvas.pack(side="left", fill="x", expand=True)
+                            fg=look.get("text", look["muted"]),
+                            font=fonts["pct"], width=4 if pct_at == "right"
+                            else 0, anchor="e" if pct_at == "right" else "w")
+        if pct_at == "above":
+            self.pct.pack(side="top", anchor="w", pady=(0, 6))
+            self.canvas.pack(side="top", fill="x", expand=True)
+        else:
+            self.pct.pack(side="right", padx=(14, 0))
+            self.canvas.pack(side="left", fill=None if width else "x",
+                             expand=not width)
         self.canvas.bind("<Configure>", lambda e: self._draw())
+
+    def fit(self, width=None):
+        """A fixed bar length (the start-up screen) or the full row."""
+        if self.pct.pack_info().get("side") == "top":
+            return
+        self.canvas.configure(width=width or 10)
+        self.canvas.pack_configure(fill="none" if width else "x",
+                                   expand=not width)
 
     def __setitem__(self, key, value):
         if key == "value":
@@ -4027,36 +4095,40 @@ class _LoaderBar(tk.Frame):
             w = max(2, c.winfo_width())
         except tk.TclError:
             return
-        lk, h = self.look, self.h
+        lk, h, y0 = self.look, self.h, self.pad
         c.delete("all")
         frac = self.shown / 100.0
         if self.kind == "cells":                 # [#####-----]
-            n = 24
-            gap = 2
+            n = 28
+            gap = 3
             cw = (w - gap * (n - 1)) / n
             full = int(round(frac * n))
             for i in range(n):
                 x0 = i * (cw + gap)
                 c.create_rectangle(
-                    x0, 0, x0 + cw, h, width=0,
-                    fill=lk["accent"] if i < full else lk["line"])
+                    x0, y0, x0 + cw, y0 + h, width=0,
+                    fill=lk["accent"] if i < full else self.track)
         else:
             r = h / 2.0 if self.rounded else 0
-            self._bar(c, 0, w, lk["line"], r, h)
+            self._bar(c, 0, w, self.track, r, h, y0)
             fw = w * frac
             if fw >= 1:
-                self._bar(c, 0, max(fw, 2 * r) if r else fw,
-                          lk["accent"], r, h)
+                fw = max(fw, 2 * r) if r else fw
+                if self.glow:
+                    self._bar(c, -1, min(w + 1, fw + 1),
+                              _blend(lk["bg"], lk["accent"], .22), r + 3,
+                              h + 6, y0 - 3)
+                self._bar(c, 0, fw, lk["accent"], r, h, y0)
         self.pct.config(text=f"{int(self.shown)}%")
 
     @staticmethod
-    def _bar(c, x0, x1, color, r, h):
+    def _bar(c, x0, x1, color, r, h, y0=0):
         if not r:
-            c.create_rectangle(x0, 0, x1, h, width=0, fill=color)
+            c.create_rectangle(x0, y0, x1, y0 + h, width=0, fill=color)
             return
-        c.create_oval(x0, 0, x0 + 2 * r, h, width=0, fill=color)
-        c.create_oval(x1 - 2 * r, 0, x1, h, width=0, fill=color)
-        c.create_rectangle(x0 + r, 0, x1 - r, h, width=0, fill=color)
+        c.create_oval(x0, y0, x0 + 2 * r, y0 + h, width=0, fill=color)
+        c.create_oval(x1 - 2 * r, y0, x1, y0 + h, width=0, fill=color)
+        c.create_rectangle(x0 + r, y0, x1 - r, y0 + h, width=0, fill=color)
 
 
 class LoaderWindow(tk.Frame):
@@ -4153,14 +4225,23 @@ class LoaderWindow(tk.Frame):
                 status=F(root=self, family=body, size=12, weight="bold"),
                 small=F(root=self, family=body, size=10),
                 small_b=F(root=self, family=body, size=10, weight="bold"),
-                mono_small=F(root=self, family=mono_fam, size=10))
+                mono_small=F(root=self, family=mono_fam, size=10),
+                pct=F(root=self, family=mono_fam if mono else body, size=12,
+                      weight="bold"),
+                big=F(root=self, family=disp, size=44, weight="bold"),
+                boot=F(root=self, family=mono_fam, size=11),
+                boot_b=F(root=self, family=mono_fam, size=13, weight="bold"),
+                name=F(root=self, family=disp, size=26, weight="bold"))
             self._font_names = {k: v for k, v in self._fonts.items()}
         else:
             self._fonts = {}
             self._font_names = dict(
                 title=mw_font(16, "bold"), sub=mw_font(10),
                 status=mw_font(11, "bold"), small=mw_font(9),
-                small_b=mw_font(9, "bold"), mono_small=mw_font(9))
+                small_b=mw_font(9, "bold"), mono_small=mw_font(9),
+                pct=mw_font(10, "bold"), big=mw_font(28, "bold"),
+                boot=mw_font(9), boot_b=mw_font(11, "bold"),
+                name=mw_font(18, "bold"))
 
     def _build(self):
         lk = self.look
@@ -4168,36 +4249,48 @@ class LoaderWindow(tk.Frame):
         fn = self._font_names
         style = lk["style"] if lk else ""
         mono_title = style in _LOADER_MONO
-        # one plain sentence; the style's own voice only in its title
+        # the start-up screen is composed per family of looks: terminal
+        # looks are a boot log, Swiss is typographic, the rest are centred
+        self.style_name = style
+        self.term = style in _LOADER_MONO
+        self.swiss = style == "Swiss"
+        self.booting = self.mode != "maintenance"
+        self._top = None
         title = {"Root": "root@miniwireshark:~# starting",
                  "Phosphor": "> BOOT_"}.get(
             style, f"MiniWireshark {SCRIPT_VERSION}"
             if self.mode == "maintenance" else "MiniWireshark")
-        hdr = tk.Frame(self, bg=self.bg, padx=28,
-                       pady=(10 if self.mode == "maintenance" else 8))
+        hdr = tk.Frame(self, bg=self.bg, padx=28, pady=8)
         self.hdr = hdr
-        hdr.pack(fill="x", pady=(0 if self.mode == "maintenance" else 48,
-                                 0))
+        self.deco = tk.Frame(self, bg=self.accent, height=6)
         left = tk.Frame(hdr, bg=self.bg)
-        left.pack(side="left", fill="x", expand=True)
-        tk.Label(left, text=title, fg=self.accent if mono_title
-                 else self.fg, bg=self.bg,
-                 font=fn["title"] if not mono_title else fn["status"],
-                 anchor="w").pack(anchor="w")
+        self.left = left
+        self.mrow = tk.Frame(left, bg=self.bg)
+        msz = 20 if self.term else 28 if self.swiss else 56
+        self.mark = tk.Canvas(self.mrow, width=msz, height=msz, bg=self.bg,
+                              highlightthickness=0, bd=0)
+        draw_fin_mark(self.mark, 0, 0, msz, self.accent)
+        self.msz = msz
+        self.title_lbl = tk.Label(
+            self.mrow, text=title, fg=self.accent if self.term else self.fg,
+            bg=self.bg, anchor="w",
+            font=fn["boot_b"] if self.term else fn["name"] if self.booting
+            else fn["title"])
+        # no duplicated headline: the tagline exists only when it differs
+        # from the status line (the Welcome Center and a maintenance run)
         self.sub_var = DisplayVar(
             value="Runtime Manager — checking everything is ready"
-            if self.mode == "maintenance" else
-            "Getting your network ready")
-        tk.Label(left, textvariable=self.sub_var, fg=self.muted,
-                 bg=self.bg, font=fn["sub"], anchor="w").pack(
-            anchor="w", pady=(2, 0))
+            if self.mode == "maintenance" else "")
+        self.sub_lbl = tk.Label(left, textvariable=self.sub_var,
+                                fg=self.muted, bg=self.bg, font=fn["sub"],
+                                anchor="w")
+        self.sub_var.trace_add("write", lambda *_: self._sub_changed())
         # the health chip appears only once there is something to say
         # (never a green "Healthy" before the checks have run)
         self.health_lbl = tk.Label(hdr, text="● Checking",
                                    fg=self.muted, bg=self.card_bg,
                                    padx=10, pady=4, font=fn["small_b"])
         body = tk.Frame(self, bg=self.bg, padx=28, pady=10)
-        body.pack(fill="both", expand=True)
         self.body = body
         stages = tk.Frame(body, bg=self.bg)
         self.stages_frame = stages       # shown only while something is
@@ -4210,25 +4303,42 @@ class LoaderWindow(tk.Frame):
                 tk.Label(stages, text="›", bg=self.bg,
                          fg=self.muted).pack(side="left", padx=(0, 4))
             self.stage_lbls[name] = lb
-        self.status_var = DisplayVar(value="Starting…")
+        self.status_var = DisplayVar(value="Getting your network ready")
         self.status_lbl = tk.Label(
             body, textvariable=self.status_var, bg=self.bg, fg=self.fg,
             font=fn["status"], anchor="w", justify="left", wraplength=640)
-        self.status_lbl.pack(fill="x")
-        blook = lk or {"bg": self.bg, "line": self.line,
-                       "accent": self.accent, "muted": self.muted}
-        blook["shape"] = _LOADER_SHAPE.get(style, ("line", True, 6))
+        blook = dict(lk) if lk else {
+            "bg": self.bg, "line": self.line, "accent": self.accent,
+            "muted": self.muted}
+        blook["text"] = self.fg
+        blook["glow"] = style in _LOADER_GLOW
+        blook["shape"] = _LOADER_SHAPE.get(style, ("line", False, 8))
         self.progress = _LoaderBar(
-            body, blook, {"mono_small": fn["mono_small"]},
+            body, blook, fn, pct_at="above" if self.swiss else "right",
             reduce_motion=bool(self.config.get(
                 "appearance.reduce_motion", False)) if self.config
             else False)
-        self.progress.pack(fill="x", pady=(10, 4))
+        # the terminal looks narrate the start-up as a boot log
+        self._boot = [("Getting your network ready", "run")]
+        self.boot_txt = tk.Text(
+            body, height=5, width=60, bg=self.bg, fg=self.muted,
+            font=fn["boot"], relief="flat", bd=0, highlightthickness=0,
+            wrap="word", cursor="arrow", takefocus=0, padx=0, pady=0,
+            spacing1=3)
+        self.boot_txt.tag_configure("run", foreground=self.accent)
+        self.boot_txt.tag_configure("ok", foreground=self.muted)
+        self.boot_txt.tag_configure("fail", foreground=self.bad)
+        self._boot_draw()
         self.speed_var = DisplayVar(value="")
-        tk.Label(body, textvariable=self.speed_var, bg=self.bg,
-                 fg=self.muted, anchor="w", font=fn["small"]).pack(fill="x")
+        self.speed_lbl = tk.Label(body, textvariable=self.speed_var,
+                                  bg=self.bg, fg=self.muted, anchor="w",
+                                  font=fn["small"])
         self.card = tk.Frame(body, bg=self.bg)
         self.card.pack(fill="both", expand=True, pady=(6, 4))
+        self.hdr.pack(fill="x")
+        body.pack(fill="both", expand=True)
+        self._apply_layout(self.booting)
+        self.bind("<Configure>", self._balance, add="+")
         # the details bar (technical details, Copy) is for when something
         # went wrong: it appears with the first error, not before
         bar = tk.Frame(body, bg=self.bg)
@@ -4266,6 +4376,145 @@ class LoaderWindow(tk.Frame):
                                anchor="w", justify="left", wraplength=740,
                                padx=12, pady=5, font=fn["small"])
         self._footer_shown = False
+
+    # ---- composition ---------------------------------------------------------------
+    def _sub_changed(self):
+        with contextlib.suppress(tk.TclError):
+            if self.sub_var.get():
+                if not self.sub_lbl.winfo_manager():
+                    self.sub_lbl.pack(fill="x", pady=(2, 0))
+            else:
+                self.sub_lbl.pack_forget()
+
+    def _apply_layout(self, boot):
+        """Place the header, status line and bar. boot = the start-up
+        screen, composed per family of looks; otherwise the compact header
+        of the Welcome Center and the Runtime Manager."""
+        self.booting = bool(boot) and self.mode != "maintenance"
+        boot = self.booting
+        for w in (self.deco, self.mrow, self.title_lbl, self.mark,
+                  self.sub_lbl, self.left, self.status_lbl, self.progress,
+                  self.speed_lbl, self.boot_txt):
+            with contextlib.suppress(tk.TclError):
+                w.pack_forget()
+        side = (40 if self.term else 64) if boot and (self.term or self.swiss) else 28
+        self.hdr.configure(padx=side)
+        self.body.configure(padx=side)
+        self._top = None
+        wide = None
+        if boot and self.style_name == "Signal / Voltage":
+            self.deco.pack(fill="x", before=self.hdr)
+        if boot and self.swiss:
+            self.deco.configure(width=64, height=6)
+            self.deco.pack(anchor="w", padx=side, pady=(0, 0), before=self.hdr)
+        self.sub_lbl.configure(anchor="center" if boot and not (
+            self.term or self.swiss) else "w")
+        if boot and not (self.term or self.swiss):
+            # centred: mark above the name, status line under it
+            self.left.pack(anchor="center")
+            self.mrow.pack()
+            self.mark.pack(side="top", pady=(0, 14))
+            self.title_lbl.pack(side="top")
+            self.status_lbl.configure(anchor="center", justify="center",
+                                      font=self._font_names["status"])
+            self.status_lbl.pack(fill="x", pady=(18, 0), before=self.card)
+            self.progress.pack(pady=(14, 4), before=self.card)
+            wide = 360
+        elif boot and self.swiss:
+            self.left.pack(anchor="w", fill="x")
+            self.mrow.pack(anchor="w")
+            self.mark.pack(side="left")
+            self.title_lbl.pack(side="left", padx=(12, 0))
+            self.progress.pack(fill="x", pady=(46, 10), before=self.card)
+            self.status_lbl.configure(anchor="w", justify="left",
+                                      font=self._font_names["status"])
+            self.status_lbl.pack(fill="x", before=self.card)
+        elif boot:                       # terminal: a boot log
+            self.left.pack(anchor="w", fill="x")
+            self.mrow.pack(anchor="w")
+            self.mark.pack(side="left")
+            self.title_lbl.pack(side="left", padx=(10, 0))
+            self.boot_txt.pack(fill="x", pady=(20, 0), before=self.card)
+            self.progress.pack(fill="x", pady=(20, 4), before=self.card)
+        else:                            # compact
+            self.left.pack(side="left", fill="x", expand=True)
+            self.mrow.pack(anchor="w")
+            self.mark.pack(side="left", padx=(0, 10))
+            self.title_lbl.pack(side="left")
+            self.status_lbl.configure(anchor="w", justify="left",
+                                      font=self._font_names["status"])
+            self.status_lbl.pack(fill="x", before=self.card)
+            self.progress.pack(fill="x", pady=(10, 4), before=self.card)
+        self.progress.fit(wide)
+        if boot and not self.term:
+            self.speed_lbl.configure(anchor="w" if self.swiss else "center")
+        else:
+            self.speed_lbl.configure(anchor="w")
+        self.speed_lbl.pack(fill="x", before=self.card)
+        self._sub_changed()
+        self.after_idle(self._balance)
+
+    def _balance(self, _e=None):
+        """Vertically balance the start-up block in the window (the optical
+        centre sits a little above the middle); once a question or the
+        Welcome Center fills the card it moves to the top."""
+        if not self.booting:
+            return
+        try:
+            H = self.winfo_height()
+            if H < 80:
+                return
+            if self.card.winfo_children():
+                top = 18
+            else:
+                block = (self.hdr.winfo_reqheight()
+                         + self.body.winfo_reqheight())
+                top = max(18, int((H - block) * 0.44))
+            if top != self._top:
+                self._top = top
+                self.hdr.pack_configure(pady=(top, 0))
+        except tk.TclError:
+            pass
+
+    def _grow(self):
+        """A question or the Welcome Center needs room: the small start-up
+        window opens to the full size."""
+        try:
+            top = self.winfo_toplevel()
+            if (self.mode == "startup" and isinstance(top, tk.Tk)
+                    and top.winfo_height() < 600):
+                _center_window(top, 760, 680)
+        except tk.TclError:
+            pass
+
+    def _boot_draw(self):
+        txt = self.boot_txt
+        mark = {"Root": ("[  ok  ]", "[ .... ]", "[ FAIL ]"),
+                "Phosphor": ("[OK]", "[..]", "[!!]")}.get(
+            self.style_name, ("[ ok ]", "[ .. ]", "[fail]"))
+        with contextlib.suppress(tk.TclError):
+            txt.configure(state="normal")
+            txt.delete("1.0", "end")
+            for i, (line, st) in enumerate(self._boot[-5:]):
+                tag = {"ok": "ok", "fail": "fail"}.get(st, "run")
+                m = mark[{"ok": 0, "fail": 2}.get(st, 1)]
+                txt.insert("end", ("\n" if i else "") + f"{m} {line}", tag)
+            txt.configure(state="disabled")
+
+    def _note_boot(self, text):
+        """The terminal looks' boot log keeps the steps as they pass."""
+        if not self.term or not isinstance(text, str):
+            return
+        raw = translate_text(text)
+        fail = raw.startswith("\u2716")
+        line = raw.lstrip("\u2714\u2716 ").rstrip(".\u2026 ").strip()
+        if not line or (self._boot and self._boot[-1][0] == line):
+            return
+        if self._boot and self._boot[-1][1] == "run":
+            self._boot[-1] = (self._boot[-1][0], "ok")
+        self._boot.append((line, "fail" if fail else "run"))
+        del self._boot[:-8]
+        self._boot_draw()
 
     def _set_footer(self, text):
         """The hint line at the bottom exists only while it has something
@@ -4308,9 +4557,11 @@ class LoaderWindow(tk.Frame):
     def _clear_card(self):
         for w in self.card.winfo_children():
             w.destroy()
+        self.after_idle(self._balance)
 
     def _card_frame(self, title, text=""):
         self._clear_card()
+        self._grow()
         # scrolls when the window is shorter than the card (a 768-pixel
         # screen cut the Runtime Manager's buttons and footer off)
         outer, holder = make_scrollable(self.card, self.card_bg)
@@ -4407,6 +4658,7 @@ class LoaderWindow(tk.Frame):
                     self.log.config(state="disabled")
                 elif k == "status":
                     self.status_var.set(it[1])
+                    self._note_boot(it[1])
                 elif k == "progress":
                     self.progress["value"] = it[1]
                 elif k == "footer":
@@ -4440,7 +4692,7 @@ class LoaderWindow(tk.Frame):
         with contextlib.suppress(tk.TclError):
             if not self.stages_frame.winfo_manager():
                 self.stages_frame.pack(fill="x", pady=(0, 6),
-                                       before=self.status_lbl)
+                                       before=self.progress)
         lb = self.stage_lbls.get(name)
         if lb is None:
             return
@@ -4645,6 +4897,8 @@ class LoaderWindow(tk.Frame):
         """Turn into the Welcome Center and wait for a choice. Returns
         "monitor", "demo", "guide", "diagnostics", "repair" or "exit"."""
         self.choice = None
+        self._apply_layout(False)
+        self._grow()
         for w in (self.progress,):
             with contextlib.suppress(tk.TclError):
                 w.pack_forget()
@@ -4876,7 +5130,7 @@ class LoaderWindow(tk.Frame):
         with contextlib.suppress(tk.TclError):
             self._clear_card()
             self.winfo_toplevel().unbind("<Return>")
-            self.progress.pack(fill="x", pady=(6, 2), before=self.card)
+            self._apply_layout(True)
             self.progress["value"] = 0
             self.sub_var.set(title)
             self.speed_var.set("")
@@ -4900,23 +5154,15 @@ class LoaderWindow(tk.Frame):
             steps[-1][2] = now - steps[-1][1]
         if text and not (steps and steps[-1][0] == text):
             steps.append([text, now, None])
-        lines = []
-        for t, _t0, took in steps[-4:]:       # the last few, no timings
-            mark = "\u2713" if took is not None else "\u25b8"
-            lines.append(f"{mark}  {translate_text(t)}")
+        # the status line is the one headline (no checklist repeating it);
+        # the terminal looks keep the steps as their boot log
         try:
             for lb in self.stage_lbls.values():   # the Runtime Manager's
                 lb.master.pack_forget()           # stages: not these
                 break
-            lbl = getattr(self, "_warm_lbl", None)
-            if lbl is None or not lbl.winfo_exists():
-                lbl = self._warm_lbl = tk.Label(
-                    self.card, bg=self.bg, fg=self.muted, anchor="nw",
-                    justify="left", font=self._font_names["small"])
-                lbl.pack(fill="x", anchor="w", pady=(8, 0))
-            lbl.configure(text="\n".join(lines))
             if text:
                 self.status_var.set(text + "…")
+                self._note_boot(text)
             if pct is not None:
                 self.progress["value"] = pct
             if live:
@@ -32179,7 +32425,7 @@ Alerts — every alert separates what was observed from what it might mean. Thes
 INFO — normal activity ¦ INFO — activité normale ¦ INFO — actividad normal
 WARNING — worth a look ¦ AVERTISSEMENT — à vérifier ¦ AVISO — merece un vistazo
 DANGER — strong evidence of a real problem ¦ DANGER — indices sérieux d'un vrai problème ¦ PELIGRO — indicios sólidos de un problema real
-Show acknowledged ¦ Afficher les alertes vues ¦ Mostrar las reconocidas
+Show acknowledged ¦ Afficher les alertes traitées ¦ Mostrar las reconocidas
 Investigate ¦ Enquêter ¦ Investigar
 Copy report ¦ Copier le rapport ¦ Copiar informe
 Go to related ¦ Aller à l'élément lié ¦ Ir a lo relacionado
@@ -35635,7 +35881,7 @@ EVENT LOG ¦ JOURNAL DES ÉVÉNEMENTS ¦ REGISTRO DE EVENTOS
 Description ¦ Description ¦ Descripción
 Quiet ¦ Calme ¦ Tranquila
 Steady ¦ Stable ¦ Estable
-Busy ¦ Chargé ¦ Ocupada
+Busy ¦ Occupé ¦ Ocupada
 Network activity ¦ Activité du réseau ¦ Actividad de la red
 down ¦ réception ¦ bajada
 up ¦ envoi ¦ subida
@@ -35653,7 +35899,7 @@ No events ¦ Aucun événement ¦ Sin eventos
 %d more not shown ¦ %d de plus non affichés ¦ %d más sin mostrar
 %d packets/s ¦ %d paquets/s ¦ %d paquetes/s
 total ¦ total ¦ total
-You're looking at example data. Press Start watching to see your own network. ¦ Vous regardez des données d'exemple. Appuyez sur Démarrer pour voir votre propre réseau. ¦ Está viendo datos de ejemplo. Pulse Iniciar para ver su propia red.
+You're looking at example data. Press Start watching to see your own network. ¦ Vous regardez des données d'exemple. Appuyez sur Commencer à observer pour voir votre propre réseau. ¦ Está viendo datos de ejemplo. Pulse Empezar a observar para ver su propia red.
 Hide this ¦ Masquer ¦ Ocultar
 No messages yet ¦ Aucun message pour l'instant ¦ Aún no hay mensajes
 new ¦ nouveau ¦ nuevo
@@ -35681,6 +35927,17 @@ Longest ¦ Plus longues ¦ Más largas
 %d devices joined your network ¦ %d appareils ont rejoint votre réseau ¦ %d dispositivos se han unido a su red
 Checking the time ¦ Vérification de l'heure ¦ Comprobación de la hora
 Speed ¦ Débit ¦ Velocidad
+Chosen automatically ¦ Choisie automatiquement ¦ Elegida automáticamente
+The network card is picked when you start watching. ¦ La carte réseau est choisie quand vous commencez à observer. ¦ La tarjeta de red se elige cuando empieza a observar.
+You're looking at example data. Press %s to see your own network. ¦ Vous regardez des données d'exemple. Appuyez sur %s pour voir votre propre réseau. ¦ Está viendo datos de ejemplo. Pulse %s para ver su propia red.
+Note. ¦ Note. ¦ Nota.
+NOTE 1: ¦ NOTE 1 : ¦ NOTA 1:
+Simulated ¦ Simulé ¦ Simulado
+Example data ¦ Données d'exemple ¦ Datos de ejemplo
+msgs ¦ msg ¦ msj
+MSG ¦ MSG ¦ MSJ
+Watching for ¦ Observation depuis ¦ Observando desde hace
+Instruments ¦ Instruments ¦ Instrumentos
 """
 
 I18N = {"fr": {}, "es": {}}
@@ -111544,15 +111801,17 @@ def gt_rc11_warm_start(app, ctx):
         ld.warm_step("Remembering text sizes from last time", 5)
         ld.warm_step("Building the tabs and tables", 40, live=False)
         ld.warm_step(None, 100, live=False)
-        text = ld._warm_lbl.cget("text")
-        assert text.count("\u2713") == 2, text
+        # the status line is the one headline: no checklist repeats it
+        assert [x[0] for x in ld._warm] == [
+            "Remembering text sizes from last time",
+            "Building the tabs and tables"], ld._warm
+        assert all(x[2] is not None for x in ld._warm)    # each timed
+        assert not ld.card.winfo_children()
         assert int(float(ld.progress["value"])) == 100
         ld.show_progress_again()
-        assert not ld._warm_lbl.winfo_exists()      # the card was cleared
         assert ld.progress.winfo_manager() == "pack"
         ld.warm_step("Laying out the window", 80)
-        assert ld._warm_lbl.winfo_exists()          # rebuilt, all lines
-        assert "Building the tabs" in ld._warm_lbl.cget("text")
+        assert "Laying out the window" in ld.status_var.get()
         ld.cover()
         assert ld.winfo_manager() == "place"
     finally:
@@ -121041,7 +121300,10 @@ def main():
     root.title("MiniWireshark")
     root.minsize(640, 520)
     sw, sh = root.winfo_screenwidth(), root.winfo_screenheight()
-    _center_window(root, min(760, int(sw * 0.6)), min(680, int(sh * 0.8)))
+    # a compact start-up card: it opens to the full size only when a
+    # question or the Welcome Center needs the room
+    root.minsize(520, 400)
+    _center_window(root, min(640, int(sw * 0.6)), min(480, int(sh * 0.7)))
     base_ttk_style()
     loader = LoaderWindow(root, cfg)
     root.configure(background=loader.bg)
