@@ -2445,6 +2445,20 @@ class Window(QtWidgets.QMainWindow):
         anim.setEndValue(0.0)
         anim.finished.connect(ov.deleteLater)
         anim.start(QtCore.QAbstractAnimation.DeleteWhenStopped)
+        self._xfade_anim = anim
+
+    def transitions_running(self):
+        """True while a page fade or a style cross-fade is on screen (a
+        grab then shows a mix of two frames)."""
+        for name in ("_fade_anim", "_xfade_anim"):
+            a = getattr(self, name, None)
+            try:
+                if a is not None and \
+                        a.state() == QtCore.QAbstractAnimation.Running:
+                    return True
+            except RuntimeError:            # deleted when it stopped
+                setattr(self, name, None)
+        return False
 
     def can_back(self):
         return self._hpos > 0

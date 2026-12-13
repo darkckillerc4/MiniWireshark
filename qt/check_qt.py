@@ -126,6 +126,14 @@ def shell_checks(win, tag, style, theme, w):
     """What the shell owns: heights, the primary action, the segmented
     mode control, the focus ring, contrast, one status, the helpers."""
     modern = bool(style)
+    # a fade still running would grab two frames mixed: wait it out (a
+    # fade that never ends is a failure of its own)
+    t_end = time.time() + 3
+    while win.transitions_running() and time.time() < t_end:
+        app.processEvents()
+        time.sleep(0.01)
+    if win.transitions_running():
+        fail(f"{tag}: a page or style fade is still running after 3 s")
     img = win.grab().toImage()
     k = win.shell_k
     # contrast of what the shell draws itself
