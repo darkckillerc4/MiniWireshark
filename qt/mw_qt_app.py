@@ -498,7 +498,8 @@ def reduced_motion():
 _WINDOW = []             # the one Window, for the module-level helpers
 
 Status = collections.namedtuple(
-    "Status", "level headline detail count items target")
+    "Status", "level headline detail count items target n_alert n_health",
+    defaults=(0, 0))
 
 LEVEL_WORD = {"ok": "OK", "notice": "Info", "warn": "Warning",
               "danger": "Danger", "unknown": "Not checked"}
@@ -1144,7 +1145,9 @@ class NavBar(QtWidgets.QFrame):
                 pass                              # the first row names it
             elif gi != last and kind != "tmux" and not captions:
                 if not side and last is not None:
-                    row.addSpacing(12)            # the group gap stays
+                    row.addSpacing(6)         # a bar between the groups
+                    row.addWidget(self._group_sep())
+                    row.addSpacing(6)
                 last = gi
             elif gi != last and kind != "tmux":
                 cap = QtWidgets.QLabel(self.caption_text(gi))
@@ -1239,6 +1242,14 @@ class NavBar(QtWidgets.QFrame):
         self.sync()
 
     def _group_sep(self):
+        if self.win.style_name() == "Phosphor":     # the terminal's own bar
+            bar = QtWidgets.QLabel("|")
+            bar.setObjectName("navBar")
+            bar.setStyleSheet(
+                f"color:{self.win.shell_k['muted']}; background:"
+                f"transparent; padding:0 2px;")
+            self.captions.append(bar)
+            return bar
         sep = QtWidgets.QFrame()
         sep.setObjectName("navSep")
         sep.setFixedSize(1, 16)
@@ -1316,8 +1327,7 @@ class NavBar(QtWidgets.QFrame):
             b.setText(self.item_text(name, on, i))
             n = self.badges.get(name)
             b.setAccessibleName(
-                (T("%d alerts need attention") % int(n) if int(n) != 1
-                 else T("1 alert needs attention")) if n and name == "alerts"
+                (self.win.overall_status().headline) if n and name == "alerts"
                 else self.win.tab_label(name))
             icon = self.item_icon(name, on)
             b.setIcon(icon if icon is not None else QtGui.QIcon())
@@ -1345,6 +1355,22 @@ class NavBar(QtWidgets.QFrame):
         b = self.buttons.get(self.order[j])
         if b is not None:
             b.setFocus(Qt.TabFocusReason)
+
+    def flow_width(self):
+        """The wrap form's width if every item stood in ONE row."""
+        lay = self.layout()
+        if lay is None:
+            return 0
+        total = 0
+        for i in range(lay.count()):
+            w = lay.itemAt(i).widget()
+            if w is not None:
+                w.ensurePolished()
+                for c in w.findChildren(QtWidgets.QWidget):
+                    c.ensurePolished()
+                total += w.sizeHint().width() + lay.spacing()
+        m = lay.contentsMargins()
+        return total + m.left() + m.right()
 
     def need_width(self):
         """The row's full width with every name whole (measured after the
@@ -2051,9 +2077,9 @@ class Window(QtWidgets.QMainWindow):
                 self.rail_run = QtWidgets.QWidget()
                 self.rail_run.setObjectName("railRun")
                 rl = QtWidgets.QVBoxLayout(self.rail_run)
-                rl.setContentsMargins(0, 0, 0, 8)
-                rl.setSpacing(4)
-                self.rail_run.setFixedHeight(36 * 2 + 4 + 8)
+                rl.setContentsMargins(0, 0, 0, 12)
+                rl.setSpacing(8)
+                self.rail_run.setFixedHeight(40 * 2 + 8 + 12)
             rl = self.rail_run.layout()
             rl.addWidget(self.start_btn)
             rl.addWidget(self.stop_btn)
@@ -2456,6 +2482,14 @@ class Window(QtWidgets.QMainWindow):
         names = self.visible_names()
         self.nav.set_form(kind, mark, names)
         room = self.width() - 8
+        if kind == "wrap":
+            # Classic's strip never wraps to 2-3 rows: one row with the
+            # captions, one row without them, else the side list
+            if self.nav.flow_width() > room:
+                self.nav.set_form(kind, mark, names, captions=False)
+            if self.nav.flow_width() > room:
+                kind = "side"
+                self.nav.set_form(kind, mark, names)
         if kind not in ("side", "wrap") and self.nav.need_width() > room \
                 and self.style_name() in ("Atlas", "Scope", "Studio"):
             # keep the group captions: first without icons, tighter
@@ -2634,8 +2668,7 @@ class Window(QtWidgets.QMainWindow):
         wide = self.width() >= 1280 and self._chrome_level < 1
         self.card_lbl.setVisible(wide)
         self.filt_lbl.setVisible(wide)
-        self.cap_filter.setPlaceholderText("" if wide else
-                                           T("Capture filter"))
+        self.cap_filter.setPlaceholderText(T("e.g. port 443"))
         lead = getattr(self, "_lead", "")
         self.state_lead.setText(lead)
 
@@ -2740,6 +2773,7 @@ class Window(QtWidgets.QMainWindow):
         self._place_chrome()        # Beginner: the essentials + "More"
         self._sync_banner()
         self._place_nav()
+        QtCore.QTimer.singleShot(0, self._unfocus_search)
 
     def set_explain(self, on):
         self.config.set("appearance.explain_inline", bool(on))
@@ -3089,23 +3123,46 @@ class Window(QtWidgets.QMainWindow):
                 "MiniWireshark" if st.level in ("ok", "unknown", "notice")
                 else f"{st.headline} - MiniWireshark")
             self.status_changed.emit()
+            QtCore.QTimer.singleShot(0, self._follow_status)
         return self._status
+
+    def _follow_status(self):
+        """The shown view redraws its words the moment the verdict changes
+        (not up to a tick later), so no view quotes an old count."""
+        tab = self.tabs.get(self.current_name())
+        if tab is None:
+            return
+        with gate():
+            try:
+                tab.refresh()
+            except Exception:                        # noqa: BLE001
+                mw.LOG.exception("Qt view %s refresh", tab.name)
+        self._badges()
 
     def _compute_status(self):
         m = self.model
-        alerts = [a for a in m.alerts.alerts.values()
-                  if a.severity in ("WARNING", "DANGER")
-                  and not a.acknowledged]
-        alerts.sort(key=lambda a: (a.severity != "DANGER", -a.when))
+        alerts, seen = [], set()
+        for a in sorted(m.alerts.alerts.values(),
+                        key=lambda a: (a.severity != "DANGER", -a.when)):
+            if a.severity not in ("WARNING", "DANGER") or a.acknowledged:
+                continue
+            key = (a.kind, a.device_key)       # repeats of one finding: one
+            if key in seen:
+                continue
+            seen.add(key)
+            alerts.append(a)
         rows = self._health_rows()
         bad = [r for r in rows if r[1] in ("Needs attention", "Degraded")]
         unchecked = [r for r in rows if r[1] == "Unknown"]
         good = [r for r in rows if r[1] in ("Healthy", "Info")]
         labels = dict(mw.HealthTab.CHECKS)
+        said = {" ".join(str(a.reason).lower().split()) for a in alerts}
+        bad = [r for r in bad       # a failing check an alert already names
+               if " ".join(T(labels[r[0]]).lower().split()) not in said]
         items = [("alert", a.id, a.reason, "alerts") for a in alerts] + \
             [("health", r[0], T(labels[r[0]]), "health") for r in bad]
         n_alert, n_bad = len(alerts), len(bad)
-        count = n_alert + n_bad
+        count = len(items)
         have_data = bool(m.registry.visible_devices()) or bool(good) or \
             self.ctl.data_mode in ("live", "demo")
         if any(a.severity == "DANGER" for a in alerts):
@@ -3118,14 +3175,14 @@ class Window(QtWidgets.QMainWindow):
             level = "notice"
         else:
             level = "ok"
-        if n_alert:
+        if n_alert and not n_bad:
             head = (T("1 alert needs attention") if n_alert == 1 else
                     T("%d alerts need attention") % n_alert)
             target = "alerts"
-        elif n_bad:
-            head = (T("1 thing needs a look") if n_bad == 1 else
-                    T("%d things to check") % n_bad)
-            target = "health"
+        elif count:                       # the one number is the whole count
+            head = (T("1 thing needs a look") if count == 1 else
+                    T("%d things to check") % count)
+            target = "alerts" if n_alert else "health"
         elif level == "unknown":
             head, target = T("Nothing checked yet"), "dash"
         elif level == "notice":
@@ -3142,7 +3199,8 @@ class Window(QtWidgets.QMainWindow):
             detail = T("The health checks have not run yet.")
         else:
             detail = T("No open alerts, no failing checks.")
-        return Status(level, head, detail, count, items, target)
+        return Status(level, head, detail, count, items, target,
+                      n_alert, n_bad)
 
     # ---- the page head and the folio (SH-15) ------------------------------
     def set_head(self, view, title, detail="", level="ok"):
@@ -3230,11 +3288,17 @@ class Window(QtWidgets.QMainWindow):
     @gated
     def _badges(self):
         st = self.overall_status()
-        n = sum(1 for i in st.items if i[0] == "alert")
+        n = st.count                       # THE count: same as the headline
         b = {"alerts": str(n)} if n else {}
+        said = getattr(self, "_said_head", "")
         if n > getattr(self, "_alerts_seen", 0):
-            self.say(T("1 alert needs attention") if n == 1 else
-                     T("%d alerts need attention") % n)
+            self.say(st.headline)
+            self._said_head = st.headline
+        elif said and st.headline != said and \
+                self.status_text.text() == said:
+            # the status bar never keeps a verdict that is no longer true
+            self.status_text.setText(st.headline if n else "")
+            self._said_head = st.headline if n else ""
         self._alerts_seen = n
         if b != self.nav.badges:
             self.nav.badges = b
@@ -3289,6 +3353,15 @@ class Window(QtWidgets.QMainWindow):
         finally:
             self.setUpdatesEnabled(True)
         self._cross_fade(before)
+        QtCore.QTimer.singleShot(0, self._unfocus_search)
+
+    def _unfocus_search(self):
+        """A restyle or a mode change must not leave a caret in Search (Qt
+        hands the focus to the first field when the focused one hides)."""
+        w = QtWidgets.QApplication.focusWidget()
+        if w is self.search and not self.search.text() and \
+                not getattr(self, "_search_wanted", False):
+            self.focus_view()
 
     def _apply_style(self):
         name = mw.resolve_theme(self.config.get("appearance.theme",
@@ -4127,6 +4200,8 @@ def chrome_qss(k, look):
             border:2px solid {mix(fg, bg, .55)}; }}
         {cap} {{ background:{mix(bg, fg, .08)}; border:0;
             border-bottom:2px solid {fg}; }}
+        {cap} QPushButton#stop:disabled {{ background:transparent;
+            color:{mix(fg, bg, .4)}; border:2px solid {mix(fg, bg, .6)}; }}
         {quiet_in}
         """,
         "Atlas": f"""
@@ -4218,10 +4293,11 @@ def chrome_qss(k, look):
         {cap} {{ background:{bg}; border:0;
             border-bottom:1px solid {k['border']}; }}
         {quiet_in}
-        QFrame#nav QPushButton#navItem {{ min-height:26px; max-height:26px;
-            padding:0 10px; }}
-        QFrame#nav QLabel#navCaption {{ padding:4px 6px 0 13px; }}
-        QFrame#railRun QPushButton {{ min-height:36px; max-height:36px;
+        QFrame#nav QPushButton#navItem {{ min-height:30px; max-height:30px;
+            padding:0 12px; font-size:13px; }}
+        QFrame#nav QLabel#navCaption {{ padding:16px 6px 5px 13px;
+            font-size:11px; font-weight:800; }}
+        QWidget#railRun QPushButton {{ min-height:40px; max-height:40px;
             border-radius:0; font-weight:700; text-align:center; }}
         QFrame#railRun QPushButton#stop, QWidget#railRun QPushButton#stop {{
             background:transparent; border:1px solid {fg}; }}
@@ -4591,6 +4667,63 @@ def _ctl_png(look, kind, state, k):
     return _CTL_CACHE[key]
 
 
+
+def _demo_look(look, k, bg, fg, accent, mix):
+    """The demo banner and the status bar's demo pill, in each look's own
+    colour and form (never one shared amber). Words: banner_words()."""
+    card = k["card"]
+    afg = k["accent_fg"]
+    warn = k["warn"]
+    D = 'QFrame#stateLine[mode="demo"]'
+    L = 'QFrame#stateLine[mode="demo"] QLabel'
+    forms = {
+        "Sleek": (f"background:{mix(bg, fg, .05)}; border:1px solid "
+                  f"{k['border']}; border-radius:10px;",
+                  f"background:{mix(bg, accent, .12)}; border:1px solid "
+                  f"{mix(bg, accent, .4)}; border-radius:12px;"),
+        "Signal / Voltage": (
+            f"background:{k['field']}; border:0; border-left:8px solid "
+            f"{accent}; border-bottom:2px solid {fg}; border-radius:0;",
+            f"background:{accent}; border:2px solid {fg}; border-radius:0;"),
+        "Atlas": (f"background:{card}; border:0; border-left:3px double "
+                  f"{accent}; border-radius:0;",
+                  f"background:transparent; border:0; border-bottom:1px "
+                  f"double {accent}; border-radius:0;"),
+        "Blueprint": (f"background:transparent; border:1px dashed {accent};"
+                      f"border-radius:0;",
+                      f"background:transparent; border:1px dashed {accent};"
+                      f"border-radius:0;"),
+        "Swiss": (f"background:transparent; border:0; border-top:2px solid "
+                  f"{accent}; border-bottom:1px solid {fg}; "
+                  f"border-radius:0;",
+                  f"background:transparent; border:0; border-left:4px solid"
+                  f" {accent}; border-radius:0;"),
+        "Scope": (f"background:transparent; border:0; border-left:1px solid "
+                  f"{accent}; border-right:1px solid {accent}; "
+                  f"border-radius:0;",
+                  f"background:transparent; border:1px solid {accent}; "
+                  f"border-radius:0;"),
+        "Fiber": (f"background:{mix(bg, accent, .08)}; border:1px solid "
+                  f"{mix(bg, accent, .45)}; border-radius:12px;",
+                  f"background:{mix(bg, accent, .12)}; border:1px solid "
+                  f"{mix(bg, accent, .5)}; border-radius:12px;"),
+        "Root": ("background:transparent; border:0; border-radius:0;",
+                 "background:transparent; border:0; border-radius:0;"),
+        "Phosphor": ("background:transparent; border:0; border-radius:0;",
+                     "background:transparent; border:0; border-radius:0;"),
+    }
+    banner, pill = forms.get(look, (None, None))
+    if banner is None:
+        return ""
+    return f"""
+    QFrame#firstRun {{ {banner} }}
+    {D} {{ {pill} }}
+    {D} QLabel#stateLead {{ color:{afg if look == "Signal / Voltage" else
+                                   accent if look in ("Root", "Phosphor",
+                                                      "Scope", "Fiber")
+                                   else fg}; }}"""
+
+
 def forms_qss(k, look):
     """What a stock Qt control would draw, drawn in the style's own form:
     check boxes and radios (Root `[x]` / `(*)`, Swiss a hairline box,
@@ -4712,11 +4845,10 @@ def forms_qss(k, look):
         padding:0; }}
     QMenu::item {{ padding:7px 16px; font-weight:700; }}
     QMenu::item:selected {{ background:{accent}; color:{fg}; }}
-    QScrollBar:vertical {{ width:12px; background:{mix(bg, fg, .07)};
-        border-left:2px solid {fg}; }}
-    QScrollBar:horizontal {{ height:12px; background:{mix(bg, fg, .07)};
-        border-top:2px solid {fg}; }}
-    QScrollBar::handle {{ background:{fg}; border-radius:0; margin:2px; }}
+    QScrollBar:vertical {{ width:8px; background:transparent; }}
+    QScrollBar:horizontal {{ height:8px; background:transparent; }}
+    QScrollBar::handle {{ background:{mix(bg, fg, .45)}; border-radius:0;
+        min-height:36px; min-width:36px; }}
     QScrollBar::handle:hover {{ background:{accent}; }}
     QGroupBox {{ border:3px solid {fg}; border-radius:0; margin-top:14px;
         padding:10px; }}
@@ -4740,13 +4872,12 @@ def forms_qss(k, look):
     QMenu::item {{ padding:6px 18px; }}
     QMenu::item:selected {{ background:{mix(card, accent, .18)};
         color:{fg}; border-bottom:1px solid {accent}; }}
-    QScrollBar:vertical {{ width:10px; background:{card};
-        border-left:1px solid {k['border']}; }}
-    QScrollBar:horizontal {{ height:10px; background:{card};
-        border-top:1px solid {k['border']}; }}
-    QScrollBar::handle {{ background:{mix(card, accent, .35)};
-        border:1px solid {accent}; border-radius:0; margin:1px; }}
-    QScrollBar::handle:hover {{ background:{mix(card, accent, .6)}; }}
+    QScrollBar:vertical {{ width:6px; background:transparent; margin:0; }}
+    QScrollBar:horizontal {{ height:6px; background:transparent;
+        margin:0; }}
+    QScrollBar::handle {{ background:{mix(card, fg, .22)};
+        border:0; border-radius:0; min-height:36px; min-width:36px; }}
+    QScrollBar::handle:hover {{ background:{mix(card, accent, .7)}; }}
     QGroupBox {{ border:0; border-top:3px double {accent};
         border-radius:0; margin-top:14px; padding:10px 0 0 0; }}
     QGroupBox::title {{ subcontrol-origin:margin; left:0; padding:0 8px 0 0;
@@ -4817,13 +4948,12 @@ def forms_qss(k, look):
     QMenu::item {{ padding:6px 16px; border-left:2px solid transparent; }}
     QMenu::item:selected {{ background:{mix(bg, accent, .15)};
         color:{accent}; border-left:2px solid {accent}; }}
-    QScrollBar:vertical {{ width:9px; background:{bg};
-        border-left:1px dashed {accent}; }}
-    QScrollBar:horizontal {{ height:9px; background:{bg};
-        border-top:1px dashed {accent}; }}
-    QScrollBar::handle {{ background:{mix(bg, accent, .3)};
-        border:1px solid {accent}; border-radius:0; margin:1px; }}
-    QScrollBar::handle:hover {{ background:{mix(bg, accent, .55)}; }}
+    QScrollBar:vertical {{ width:6px; background:transparent; margin:0; }}
+    QScrollBar:horizontal {{ height:6px; background:transparent;
+        margin:0; }}
+    QScrollBar::handle {{ background:{mix(bg, accent, .4)};
+        border:0; border-radius:0; min-height:36px; min-width:36px; }}
+    QScrollBar::handle:hover {{ background:{accent}; }}
     QGroupBox {{ border:1px solid {accent}; border-radius:0; margin-top:14px;
         padding:12px 10px 8px 10px; }}
     QGroupBox::title {{ subcontrol-origin:margin; left:0; padding:2px 8px;
@@ -4944,6 +5074,7 @@ def forms_qss(k, look):
         border-radius:0; font-family:{mono}; }}""",
     }
     out.append(fields.get(look, fields["Sleek"]))
+    out.append(_demo_look(look, k, bg, fg, accent, mix))
     # a field's box is CONTROL_H high whatever borders its form draws
     bw = {"Signal / Voltage": 4, "Atlas": 1, "Scope": 0, "Root": 1,
           "Fiber": 1}.get(

@@ -105,9 +105,9 @@ def classic_qt_tokens(t, palette=None, name=""):
     k["status_link"] = tk("#1a3a6b")
     k["header_bg"] = tk(CLASSIC_QT["header_bg"])    # Tk's navy band
     if dark and not t.get("hc") and " HC" not in f" {name}":
-        # Classic dark: the band is the dark side panel with a trace of
+        # Classic dark: the band is the dark side panel, a step lighter: no trace of
         # the brand navy, never the light-mode navy over a charcoal body
-        k["header_bg"] = _mix(t["side_bg"], CLASSIC_QT["header_bg"], .3)
+        k["header_bg"] = _mix(t["side_bg"], "#ffffff", .05)
         k["hdr_btn"] = _mix(k["header_bg"], "#ffffff", .10)
         k["hdr_edge"] = _mix(k["header_bg"], "#ffffff", .26)
         k["hdr_hover"] = _mix(k["header_bg"], "#ffffff", .18)
@@ -242,6 +242,8 @@ def classic_shell_qss(k, assets=None):
         border-radius:0; }}
     QFrame#stateLine[mode="offline"] {{ background:{k['warn_bg']}; }}
     QFrame#stateLine[mode="live"] {{ background:{k['mode_active_bg']}; }}
+    QFrame#stateLine[mode="demo"] {{ background:{k['warn_bg']}; }}
+    QFrame#stateLine[mode="demo"] QLabel {{ color:{k['warn_fg']}; }}
     QFrame#stateLine QLabel {{ background:transparent;
         color:{k['mode_quiet_fg']}; }}
     QFrame#stateLine[mode="offline"] QLabel {{ color:{k['warn_fg']}; }}
@@ -296,6 +298,7 @@ def classic_shell_qss(k, assets=None):
     QCheckBox::indicator:checked {{ image:url({a.get('check_on', '')}); }}
     QCheckBox::indicator:checked:disabled {{
         image:url({a.get('check_on_off', '')}); }}
+    QRadioButton {{ spacing:6px; padding-right:12px; }}
     QRadioButton::indicator {{ width:14px; height:14px; border:0;
         image:url({a.get('radio_off', '')}); }}
     QRadioButton::indicator:checked {{ image:url({a.get('radio_on', '')}); }}

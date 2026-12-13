@@ -160,7 +160,7 @@ Until a name exists in an older tree, guard with `getattr(obj, "name", None)`.
 
 | API | Meaning |
 |---|---|
-| `win.overall_status(force=False) -> Status` | `Status(level, headline, detail, count, items, target)`; `level` in `ok / notice / warn / danger / unknown`; `items = [(kind, key, title, view)]`; headline already translated ("Your network looks fine", "1 alert needs attention", "2 things to check", "Nothing checked yet"). Worst of the open warning/danger alerts and the failing health checks; a check that has not run is never "healthy". Cached 700 ms; `win.status_changed` signal fires on change. Feeds the page head, the Alerts nav badge, the window title. |
+| `win.overall_status(force=False) -> Status` | `Status(level, headline, detail, count, items, target, n_alert, n_health)`. THE one verdict; see "One count" below. `items = [(kind, key, title, view)]`; headline already translated. Cached 700 ms; `win.status_changed` fires on change. |
 | `win.empty_state(parent, kind, title, body, action=None) -> EmptyState` | `kind` in `idle / nodata / filtered / pending`; `action=(label, callable)`; defaults: idle = Start watching, nodata = Try Demo Mode. `.set(title, body, action)`, `.button` (focusable). Painted by `eng.paint_empty` when the style engine has it. |
 | `win.set_head(view, title, detail="", level="ok")` | the page head's words and status mark for a view (default: tab label + the overall status). |
 | `win.view_folio(name) -> str` | the style's folio from the view's index in `TAB_ORDER` (same in Beginner and Advanced). |
@@ -219,3 +219,37 @@ person made it (explicit 880 x 560 floor); the toolbar collapses instead.
   highest over every pair of different styles (128 x 80 greyscale, max of the
   luminance and edge-map correlation), and FAILS above `MW_SIM_LIMIT` (0.85).
   `MW_SIM_ONLY=1` runs only that pass.
+
+
+## One count (the number of "things to check")
+
+`win.overall_status()` is the only place a verdict or a count is made. The
+Dashboard headline and its painted numeral, the Alerts nav badge (and its
+accessible name), the status-bar message, the window title, every page head
+and the Health/Alerts/Map headers read it; no view counts alerts or checks
+itself. A view that needs a number says `st.count`; a view that needs a
+sentence says `st.headline`.
+
+`count` = the number of open things to check:
+
+* open alerts: severity WARNING or DANGER, not acknowledged, one per
+  finding (alerts sharing the same `(kind, device_key)` count once);
+* plus failing health checks: status "Needs attention" or "Degraded"
+  (an "Unknown" / not-checked check never counts, and is never "healthy"),
+  minus any check whose title an open alert already names.
+
+`n_alert + n_health == count == len(items)`. Headline: count 0 gives "Your
+network looks fine" (or "Nothing checked yet" / "Nothing wrong so far" when
+nothing has run); only alerts gives "1 alert needs attention" / "N alerts
+need attention"; anything else gives "1 thing needs a look" / "N things to
+check", always with the same N as `count`. The Alerts badge is `count` (so a
+failing health check shows on the Alerts tab too, and the badge always
+equals the headline's number). The status bar message repeats the headline
+only when it is new, and is replaced or cleared when the verdict changes.
+Counts of other things (devices, notices, "N shown") are different words and
+never say "alerts" or "things to check".
+
+`check_qt.py` (`count_checks`) enforces it on every view and every style:
+badge text = count = headline number = the number the Dashboard paints
+(`canvas.data["status"]`) = the window title; page heads that quote a count
+quote this one.

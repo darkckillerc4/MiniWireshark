@@ -58,6 +58,8 @@ def go():
     else:
         win.btn_advanced.click()
     win.resize(W, H); pump(300)
+    if os.environ.get("IDLE"):                   # the app before Start / Demo
+        win.stop_capture(); pump(500)
     QtGui.QCursor.setPos(win.mapToGlobal(QtCore.QPoint(W - 5, 5)))  # not over a list
     for style, theme, *ux_ in looks:
         leg = style.startswith("Legacy")        # Legacy:Light[:Old|Modern] = Classic on Qt

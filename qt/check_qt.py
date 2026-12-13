@@ -185,11 +185,7 @@ def shell_checks(win, tag, style, theme, w):
              f"{st.level!r}")
     if st.level == "ok" and (alerts or st.count):
         fail(f"{tag}: status ok with {st.count} item(s) to look at")
-    badge = win.nav.badges.get("alerts")
-    n_alert = sum(1 for i in st.items if i[0] == "alert")
-    if (badge or "0") != str(n_alert):
-        fail(f"{tag}: nav badge {badge!r} but the status has {n_alert} "
-             f"alert(s)")
+    count_checks(win, tag, st)
     if win.page_mark.level != st.level and \
             win.current_name() not in win._heads:
         fail(f"{tag}: the page head shows {win.page_mark.level!r}, the "
@@ -202,6 +198,58 @@ def shell_checks(win, tag, style, theme, w):
     win.set_beginner(was)
     if f1 != f2:
         fail(f"{tag}: folio of dash changes with the mode: {f1!r} {f2!r}")
+
+
+def count_checks(win, tag, st=None, view=None):
+    """ONE count: the number of things to check (open warning/danger alerts
+    plus failing health checks, deduplicated; see CONTRACT.md) is the badge,
+    the headline, the status-bar message, the window title and every count
+    a view paints or says."""
+    import re
+    st = st or win.overall_status()
+    n = st.count
+    if n != len(st.items) or n != st.n_alert + st.n_health:
+        fail(f"{tag}: status.count {n} != items {len(st.items)} "
+             f"({st.n_alert}+{st.n_health})")
+    if len({(i[0], i[1]) for i in st.items}) != len(st.items):
+        fail(f"{tag}: the status lists an item twice")
+    badge = win.nav.badges.get("alerts")
+    if (badge or "0") != str(n):
+        fail(f"{tag}: nav badge {badge!r} but the status counts {n}")
+    b = win.nav.buttons.get("alerts")
+    if b is not None and b.isVisible() and n:
+        shown = re.findall(r"\d+", b.text())
+        if not shown or shown[-1] != str(n):
+            fail(f"{tag}: the Alerts tab reads {b.text()!r}, count {n}")
+    nums = re.findall(r"\d+", st.headline)
+    if n and nums and int(nums[0]) != n:
+        fail(f"{tag}: headline {st.headline!r} but the count is {n}")
+    if n == 0 and nums:
+        fail(f"{tag}: headline {st.headline!r} with nothing to check")
+    if n and st.level not in ("warn", "danger"):
+        fail(f"{tag}: {n} things to check but level {st.level!r}")
+    if n and not nums and n != 1:
+        fail(f"{tag}: headline {st.headline!r} does not say {n}")
+    name = view or win.current_name()
+    tab = win.tabs.get(name)
+    heads = getattr(win, "_heads", {})
+    if name in heads:
+        det = " ".join(str(x) for x in heads[name][:2])
+        for m_ in re.finditer(r"(\d+) (alerts? need|things? (?:to check|needs?)|"
+                              r"needs? attention|points? )", det):
+            if int(m_.group(1)) != n and "notice" not in det[m_.end():m_.end() + 12]:
+                fail(f"{tag}: {name} head says {m_.group(0)!r}, count {n}")
+    canvas = getattr(tab, "canvas", None)
+    data = getattr(canvas, "data", None)
+    if name == "dash" and isinstance(data, dict) and data.get("status"):
+        if data["status"].get("count") != n:
+            fail(f"{tag}: the Dashboard paints count "
+                 f"{data['status'].get('count')}, the status {n}")
+        if data["status"].get("headline") != st.headline:
+            fail(f"{tag}: the Dashboard paints {data['status'].get('headline')!r}"
+                 f", the status {st.headline!r}")
+    if n and win.windowTitle() != f"{st.headline} - MiniWireshark":
+        fail(f"{tag}: window title {win.windowTitle()!r} vs {st.headline!r}")
 
 
 FOCUS_STATS = {"asked": 0, "tested": 0}
@@ -640,6 +688,13 @@ def check(win):
                 except Exception as e:            # noqa: BLE001
                     fail(f"{tag}: {name} raised {e!r}")
                     continue
+                try:
+                    win.overall_status(force=True)
+                    pump(40)                  # status_changed -> views follow
+                    win._badges()
+                    count_checks(win, f"{tag}/{name}", view=name)
+                except Exception as e:            # noqa: BLE001
+                    fail(f"{tag}: count checks raised {e!r}")
                 if style:
                     GREY[(w, name, style, theme)] = small_grey(win)
                 if style and w == 1440:
