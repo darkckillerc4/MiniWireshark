@@ -150,7 +150,7 @@ def form_sleek(c, title):
     if c["H"] >= 170:                  # a tall card is a ranked list: dot, name, its own bar, value and share
         y = 84; bx = 20 + min(280, c["w"] * .3); bw = c["w"] - (bx - 20) - 130
         n_ = max(1, len(c["tot"]))
-        pitch = max(32, min(76, (c["H"] - 84 - 12) / n_)); th = max(8, min(22, pitch * .32))
+        pitch = max(32, min(118, (c["H"] - 84 - 12) / n_)); th = max(8, min(30, pitch * .3))
         for i, (n, v) in enumerate(c["tot"]):
             if y + pitch > c["H"] - 8 + 1:
                 break
@@ -286,13 +286,15 @@ def form_studio(c, title):
     e, p, t = c["e"], c["p"], c["t"]
     _head(c, title, 6)
     fit, pitch = _pitch(c, 36, 34, 58)
-    lw = min(260, c["w"] * .28); x0 = 8 + lw + 10; x1 = 8 + c["w"] - 110
+    lw = min(340, c["w"] * .3); x0 = 8 + lw + 10; x1 = 8 + c["w"] - 110
     cell = 9; gap = 2; n = max(8, int((x1 - x0) // (cell + gap)))
     for i, (nm, v) in enumerate(c["tot"][:fit]):
         y = 36 + pitch * i
         e.box(p, QtCore.QRectF(4, y + 2, c["W"] - 8, pitch - 6), t["raised"] if "raised" in t else t["surf"], t["border"], 1, radius=3)
         e.text(p, 16, y + pitch / 2 - 17, e.fit(nm, c["fb"], lw - 20), c["fb"], t["text"], raw=True)
         sub = c["subs"].get(nm, "")
+        if sub and QtGui.QFontMetricsF(c["f"]).horizontalAdvance(sub) > lw - 20 and " \u00b7 " in sub:
+            sub = sub.split(" \u00b7 ")[0]          # the kind alone, whole, rather than kind and address cut mid-word
         if sub and pitch >= 44:
             e.text(p, 16, y + pitch / 2 + 1, e.fit(sub, c["f"], lw - 20), c["f"], t["muted"], raw=True)
         lit = max(1, int(round(n * v / c["top"]))) if v else 0
@@ -321,7 +323,7 @@ def form_root(c, title):
     """A shell table: `% [meter] name` lines, a dim `used by` line under each, as many as fit."""
     e, p, t = c["e"], c["p"], c["t"]
     e.text(p, 8, 4, "# " + title.lower(), c["fm"], t["muted"], raw=True)
-    fm = c["fm"]; fit, pitch = _pitch(c, 26, 20, 46)
+    fm = c["fm"]; fit, pitch = _pitch(c, 26, 20, 70)
     for i, (nm, v) in enumerate(c["tot"][:fit]):
         y = 26 + pitch * i
         k = int(round(24 * v / c["whole"]))
@@ -331,6 +333,11 @@ def form_root(c, title):
         sub = c["subs"].get(nm, "")
         if sub and pitch >= 38:
             e.text(p, 8 + QtGui.QFontMetricsF(fm).horizontalAdvance("M") * 5, y + 18, "`- " + e.fit(sub, fm, c["w"] - 150), fm, e.C(t["muted"], .8), raw=True)
+    y = 26 + pitch * fit + 6                       # what the lines mean, once the rows are placed
+    for ln in ("# " + e.T_("Each line is one row; the meter is its part of the whole."), "# " + e.T_("Press Enter for details.")):
+        if y + 18 <= c["H"]:
+            e.text(p, 8, y, ln, fm, e.C(t["muted"], .7), raw=True)
+            y += 18
 
 
 def form_phosphor(c, title):
@@ -338,7 +345,7 @@ def form_phosphor(c, title):
     e, p, t = c["e"], c["p"], c["t"]; fm = c["fm"]
     e.text(p, 8, 6, "> " + title.upper(), fm, t["accent"], raw=True)
     cw = max(1, QtGui.QFontMetricsF(fm).horizontalAdvance("M"))
-    fit, pitch = _pitch(c, 32, 30, 60)
+    fit, pitch = _pitch(c, 32, 30, 84)
     bx = 8 + cw * 4; bw = max(cw * 10, min(c["w"] * .5, cw * 56)); ncell = int(bw // (cw + 1))
     for i, (nm, v) in enumerate(c["tot"][:fit]):
         y = 32 + pitch * i
@@ -685,6 +692,8 @@ class RowsView(QtTab):
         need = -(-len(rows) // per) * self.cell.height() + 28
         room = max(self.height() - 180, 240)
         short = need < room * .8
+        if short and getattr(spec, "foot", None) and room - need < 150:
+            short = False                  # the band would be a sliver (a blank strip above the foot): the list fills the page
         self.list.setMaximumHeight(int(need) if short else 16777215)
         self.list.setMinimumHeight(int(need) if short else 0)     # a list's own size hint is ~190 px: never let it cut a short list
         lay = self.layout()
@@ -807,7 +816,7 @@ class DevicesView(RowsView):
             if not tab._visible(sh, dev):
                 continue
             v = tab.values(sh, dev)
-            out.append(dict(key=key, name=str(v[1]), cls=str(v[2]), ip=str(v[3]), mac=str(v[4]), status=str(v[8]),
+            out.append(dict(key=key, name=mw.translate_text(str(v[1])), cls=str(v[2]), ip=str(v[3]), mac=str(v[4]), status=str(v[8]),
                             last=str(v[10]), up=dev.bytes_up, down=dev.bytes_down, seen=dev.last_seen or 0,
                             active=dev.state == mw.STATE_ACTIVE))
         s = self.sort.currentIndex()

@@ -315,7 +315,8 @@ def root_row(kind):
             put(p, c(9), y, d["ip"], f, ink, w=ch * 22)
             put(p, c(32), y, ">", f, mute)
             put(p, c(34), y, d["name"], f, ink, w=ch * 34)
-            put(p, c(70), y, "[%s]" % ("open" if d.get("open") else "closed") if d["active"] else "[!! %s]" % d["status"], f, mute if d["active"] else (ink if sel else t["danger"]), w=ch * 20, raw=True)
+            seen = bool(d.get("idle") and d["active"])          # after Stop: last seen, not open
+            put(p, c(70), y, "[%s]" % e.T_("Last seen").lower() if seen else "[%s]" % ("open" if d.get("open") else "closed") if d["active"] else "[!! %s]" % d["status"], f, mute if d["active"] else (ink if sel else t["danger"]), w=ch * 20, raw=True)
             put(p, x + w, y, e.fmt_size(total(d)), f, ink, "r")
         else:                          # ls -l: mode  size  name  provider
             put(p, c(0), y, "-r--r--r--", f, mute)
@@ -405,7 +406,8 @@ def phos_row(kind):
         elif kind == "flow":           # call log
             put(p, x, y, d.get("dur", "").ljust(8), f, mute)
             put(p, x + ch * 9, y, d["name"], f, ink, w=w * .4)
-            put(p, x + w * .56, y, ("CONNECT" if d.get("open") else "HANGUP") if d["active"] else "NO CARRIER", f, ink if d["active"] else (ink if sel else t["warn"]))
+            seen = bool(d.get("idle") and d["active"])
+            put(p, x + w * .56, y, e.T_("Last seen").upper() if seen else ("CONNECT" if d.get("open") else "HANGUP") if d["active"] else "NO CARRIER", f, mute if seen else ink if d["active"] else (ink if sel else t["warn"]))
             put(p, x + w, y, d["ip"], f, mute, "r", w * .25)
         else:                          # BBS node list
             put(p, x, y, "NODE %s" % num, f, mute)
