@@ -4127,6 +4127,10 @@ def chrome_qss(k, look):
             font-weight:500; }}
         {cap} {{ background:{mix(bg, acc, .03)}; border:0;
             border-bottom:1px solid {mix(bg, acc, .3)}; }}
+        QFrame#nav {{ background:{mix(bg, acc, .09)}; border:0;
+            border-top:1px solid {mix(bg, acc, .25)};
+            border-bottom:1px solid {mix(bg, acc, .5)}; }}
+        QFrame#body {{ background:{mix(bg, acc, .03)}; }}
         {quiet_in}
         {HB} {{ background:transparent; border:1px solid {mix(bg, acc, .4)};
             border-radius:6px; color:{acc}; }}
