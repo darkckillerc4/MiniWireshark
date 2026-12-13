@@ -14,6 +14,7 @@ ClassicLineChart (anti-aliased chart, readout, keyboard), nice_max and
 time_ticks. Spec: v6-plan/qt-classic/CLASSIC-QT-SPEC.md.
 """
 import math
+from PySide6.QtCore import QRectF
 import os
 
 from PySide6 import QtCore, QtGui, QtWidgets
@@ -426,11 +427,15 @@ def apply(win, palette_name, core=None):
     assets = classic_qt_assets(k, folder)
     win.setStyleSheet(win.styleSheet() + classic_shell_qss(k, assets))
     win.classic_k = k
+    _STATE["k"] = k
     mark = getattr(win, "mark", None)
     if mark is not None:            # Tk Classic has the wordmark only
         mark.setVisible(False)
     ON[0] = True
     app = QtWidgets.QApplication.instance()
+    for eff in (Qt.UI_AnimateMenu, Qt.UI_AnimateCombo, Qt.UI_AnimateTooltip,
+                Qt.UI_FadeMenu, Qt.UI_FadeTooltip, Qt.UI_AnimateToolBox):
+        app.setEffectEnabled(eff, False)       # Classic has no motion
     ring = _STATE.get("focus")
     if ring is None:
         ring = _STATE["focus"] = FocusOverlay(app, k)
@@ -1019,3 +1024,497 @@ class ClassicLineChart(QtWidgets.QWidget):
             self._set_hover(None)
         else:
             super().keyPressEvent(e)
+
+
+# ---- the Classic Dashboard, painted for the style engine -------------
+# The engine's paint_dashboard / page_height call these when the look is
+# Legacy (style ""), instead of falling back to Sleek's rounded, shadowed,
+# filled page. Same regions as Tk: status headline, speed chart (Download
+# solid, Upload dashed 5/4, no fill), "Right now", "Busiest devices",
+# "What's using the network". Square, flat, native font, no motion.
+_DASH = {}
+
+
+def classic_tokens():
+    """The live Classic colours (set by apply), or None before the first
+    apply (the engine then keeps its own fallback)."""
+    return _STATE.get("k")
+
+
+def _tr(s):
+    return mw.translate_text(s) if mw is not None else s
+
+
+def _rate_fmt(v, full):
+    """Axis labels and readouts through the core formatter (SI, locale)."""
+    t = mw.format_rate(v, axis=not full)
+    return t if full else t.split(" ", 1)[0]   # the unit rides the top label
+
+
+def _font(px, bold=False, tnum=False, scale=1.0):
+    f = QtGui.QFont(QtWidgets.QApplication.font())
+    f.setPixelSize(max(10, round(px * scale)))
+    f.setWeight(QtGui.QFont.Weight(700 if bold else 400))
+    f.setHintingPreference(QtGui.QFont.PreferFullHinting)
+    if tnum and hasattr(QtGui.QFont, "Tag"):
+        f.setFeature(QtGui.QFont.Tag("tnum"), 1)
+    return f
+
+
+def need_dashboard(w):
+    """Minimum content height at width w."""
+    return 24 + 76 + 12 + (300 if w >= 1000 else 260 + 68) + 12 + \
+        (210 if w >= 1000 else 150) + 24
+
+
+def _box(p, r, k, fill=None):
+    p.setPen(QtGui.QPen(_hex(k["border"]), 1))
+    p.setBrush(_hex(fill or k["panel_bg"]))
+    p.drawRect(QtCore.QRectF(*r).adjusted(0.5, 0.5, -0.5, -0.5))
+
+
+def _bars(p, k, x, y, w, rows, gap, tint):
+    """Name left, size right, a 4 px bar under it relative to the first."""
+    top = max((b for _n, b in rows), default=1) or 1
+    f, fv = _font(13), _font(13, tnum=True)
+    for i, (name, b) in enumerate(rows):
+        yy = y + i * gap
+        p.setFont(f)
+        p.setPen(_hex(k["text_fg"]))
+        fm = QtGui.QFontMetrics(f)
+        val = mw.format_size(b)
+        vw = QtGui.QFontMetrics(fv).horizontalAdvance(val)
+        p.drawText(QtCore.QPointF(x, yy + fm.ascent()),
+                   fm.elidedText(name, Qt.ElideRight, int(w - vw - 12)))
+        p.setFont(fv)
+        p.setPen(_hex(k["muted_fg"]))
+        p.drawText(QtCore.QPointF(x + w - vw, yy + fm.ascent()), val)
+        by = yy + fm.height() + 3
+        p.fillRect(QtCore.QRectF(x, by, w, 4), _hex(k["grid"]))
+        p.fillRect(QtCore.QRectF(x, by, max(1.0, w * b / top), 4),
+                   _hex(tint))
+
+
+def paint_dashboard(p, w, h, d):
+    """Draw the Classic Dashboard into w x h from the engine's data dict
+    (bytes_down/up/packets per second, devices, protocols, status)."""
+    k = classic_tokens()
+    if k is None:
+        return
+    p.save()
+    p.fillRect(QtCore.QRectF(0, 0, w, h), _hex(k["tab_bg"]))
+    p.setRenderHint(QtGui.QPainter.TextAntialiasing, True)
+    m = 24
+    st = d.get("status") or {}
+    level = st.get("level") or "ok"
+    head = st.get("headline") or _tr("Nothing urgent")
+    detail = st.get("detail") or ""
+    lv = str(level).lower()
+    tone = k.get("good_fg", "#0b6b3a") if lv in ("ok", "info", "good") \
+        else k.get("warn_fg", "#8a5a00") if lv in ("warn", "warning") \
+        else k.get("danger_fg", "#b3261e")
+    # status dot is paired with the words (never colour alone)
+    ft = _font(19, True)
+    fm = QtGui.QFontMetrics(ft)
+    p.setBrush(_hex(tone))
+    p.setPen(Qt.NoPen)
+    p.drawRect(QtCore.QRectF(m, m + fm.ascent() - 10, 10, 10))
+    p.setFont(ft)
+    p.setPen(_hex(k["heading_fg"]))
+    p.drawText(QtCore.QPointF(m + 18, m + fm.ascent()),
+               fm.elidedText(head, Qt.ElideRight, int(w - 2 * m - 18)))
+    if detail:
+        fb = _font(13)
+        p.setFont(fb)
+        p.setPen(_hex(k["muted_fg"]))
+        bfm = QtGui.QFontMetrics(fb)
+        p.drawText(QtCore.QPointF(m + 18, m + fm.height() + 4 + bfm.ascent()),
+                   bfm.elidedText(detail, Qt.ElideRight, int(w - 2 * m - 18)))
+    y = m + 76
+    wide = w >= 1000
+    ch = 300 if wide else 260
+    cw = int((w - 2 * m - 12) * (0.64 if wide else 1.0))
+    # ---- chart panel
+    down, up = list(d["bytes_down"]), list(d["bytes_up"])
+    first = next((i for i, v in enumerate(down) if v or up[i]),
+                 max(0, len(down) - 20))
+    first = max(0, min(first, len(down) - 20))
+    down, up = down[first:], up[first:]
+    span = len(down)
+    _box(p, (m, y, cw, ch), k)
+    chart = _DASH.get("chart")
+    series = [(_tr("Download") + "  " + (mw.format_rate(down[-1])
+                                         if down else ""), down,
+               k["chart_down"], False),
+              (_tr("Upload") + "  " + (mw.format_rate(up[-1])
+                                       if up else ""), up,
+               k["chart_up"], True)]
+    if chart is None:
+        chart = _DASH["chart"] = ClassicLineChart(
+            k, _tr("Speed right now"), series, _rate_fmt, floor=1000.0,
+            span=span, tr=_tr)
+        chart.setAttribute(Qt.WA_DontShowOnScreen, True)
+    chart.k = k
+    chart.title = _tr("Speed right now")
+    chart.resize(cw - 14, ch - 8)
+    chart.set_series(series, span)
+    dpr = p.device().devicePixelRatioF() if hasattr(
+        p.device(), "devicePixelRatioF") else 1.0
+    pm = QtGui.QPixmap(round((cw - 14) * dpr), round((ch - 8) * dpr))
+    pm.setDevicePixelRatio(dpr)
+    chart.render(pm)
+    p.drawPixmap(QtCore.QPoint(m + 6, y + 4), pm)
+    # ---- right column
+    if wide:
+        rx, rw = m + cw + 12, w - 2 * m - cw - 12
+        _box(p, (rx, y, rw, 112), k)
+        _caption(p, k, rx + 16, y + 10, _tr("Right now"))
+        devices = d.get("devices") or []
+        online = sum(1 for x in devices if str(x.get("state")) != "GONE"
+                     and str(x.get("state")) != "OFFLINE") or len(devices)
+        rows = ((_tr("Devices online"), str(online)),
+                (_tr("Upload"), mw.format_rate(up[-1] if up else 0)),
+                (_tr("Packets per second"),
+                 str(round((d.get("packets") or [0])[-1]))))
+        fl, fv = _font(13), _font(16, True, True)
+        for i, (lab, val) in enumerate(rows):
+            yy = y + 34 + i * 25
+            p.setFont(fl)
+            p.setPen(_hex(k["muted_fg"]))
+            p.drawText(QtCore.QPointF(rx + 16, yy + 14), lab)
+            p.setFont(fv)
+            p.setPen(_hex(k["value_fg"]))
+            p.drawText(QtCore.QRectF(rx, yy, rw - 16, 20),
+                       Qt.AlignRight | Qt.AlignVCenter, val)
+        by = y + 112 + 12
+        _box(p, (rx, by, rw, ch - 124), k)
+        _caption(p, k, rx + 16, by + 10, _tr("Busiest devices"))
+        n = max(1, int((ch - 124 - 40) // 40))
+        rows = [(x["name"], x["up"] + x["down"]) for x in devices[:n]]
+        _bars(p, k, rx + 16, by + 34, rw - 32, rows, 40, k["chart_down"])
+    else:                       # narrow: the same three figures in a strip
+        y += ch + 12
+        _box(p, (m, y, w - 2 * m, 56), k)
+        devices = d.get("devices") or []
+        rows = ((_tr("Devices online"), str(len(devices))),
+                (_tr("Upload"), mw.format_rate(up[-1] if up else 0)),
+                (_tr("Packets per second"),
+                 str(round((d.get("packets") or [0])[-1]))))
+        cwid = (w - 2 * m - 32) / 3
+        for i, (lab, val) in enumerate(rows):
+            x0 = m + 16 + i * cwid
+            p.setFont(_font(11, True))
+            p.setPen(_hex(k["muted_fg"]))
+            p.drawText(QtCore.QPointF(x0, y + 20), lab.upper())
+            p.setFont(_font(16, True, True))
+            p.setPen(_hex(k["value_fg"]))
+            p.drawText(QtCore.QPointF(x0, y + 44), val)
+        ch = 56 - 0
+    # ---- protocols
+    py = y + ch + 12
+    ph = 210 if wide else 150
+    _box(p, (m, py, w - 2 * m, ph), k)
+    _caption(p, k, m + 16, py + 10, _tr("What's using the network"))
+    f12 = _font(12)
+    p.setFont(f12)
+    p.setPen(_hex(k["muted_fg"]))
+    note = _tr("Bars are relative to the busiest.")
+    p.drawText(QtCore.QPointF(w - m - 16 - QtGui.QFontMetrics(f12)
+                              .horizontalAdvance(note), py + 24), note)
+    prot = [(n_, b) for n_, b in (d.get("protocols") or [])[:6]]
+    cols = 2 if wide else 1
+    per = 3 if wide else 3
+    colw = (w - 2 * m - 32 - 32 * (cols - 1)) / cols
+    for c in range(cols):
+        _bars(p, k, m + 16 + c * (colw + 32), py + 40, colw,
+              prot[c * per:(c + 1) * per], 50 if wide else 34,
+              k["accent"])
+    p.restore()
+
+
+def _caption(p, k, x, y, text):
+    f = _font(13, True)
+    p.setFont(f)
+    p.setPen(_hex(k["heading_fg"]))
+    p.drawText(QtCore.QPointF(x, y + QtGui.QFontMetrics(f).ascent()), text)
+
+
+# ---- engine hooks: tokens and row painters for the style "" ----------
+def engine_tokens(t):
+    """Overlay the live Classic colours on the engine's token dict `t`
+    (keys of mw_qt_style._BASEKEYS) so every engine painter draws in
+    Classic's colours in Legacy. Returns t."""
+    k = classic_tokens()
+    if k is None:
+        return t
+    good, warn = k.get("good_fg", "#0b6b3a"), k.get("warn_fg", "#8a5a00")
+    bad = k.get("danger_fg", "#b3261e")
+    t.update(bg=k["tab_bg"], side=k["side_bg"], surf=k["tab_bg"],
+             raised=k["side_bg"], text=k["text_fg"], muted=k["muted_fg"],
+             faint=k["muted_fg"], accent=k["accent"], on_accent="#ffffff",
+             focus=k["focus"], border=k["border"], edge=k["border"],
+             good=good, warn=warn, warn_dot=warn, danger=bad,
+             info=k["accent"], select=k["accent"], link=k["link_fg"],
+             s1=k["chart_down"], s2=k["chart_up"], s3=k["accent"],
+             rail=k["border"], panel=k["tab_bg"], panel_edge=k["border"],
+             panel_text=k["text_fg"], screen=k["tab_bg"])
+    return t
+
+
+def _hline(p, k, x0, x1, y, col=None):
+    p.setPen(QtGui.QPen(_hex(col or k["grid"]), 1))
+    p.drawLine(QtCore.QPointF(x0, round(y) + 0.5),
+               QtCore.QPointF(x1, round(y) + 0.5))
+
+
+def row(p, r, d, i, vmax, sel, t, dark, st):
+    """A flat Classic device row (engine ROWS[""] signature): name over a
+    muted line, size at the right, a 4 px square bar. No radius, no fill
+    except the selection."""
+    k = classic_tokens()
+    if k is None:
+        return
+    p.save()
+    if sel:
+        p.fillRect(r, _hex(k["select_bg"] if "select_bg" in k else
+                           _mix(k["tab_bg"], k["accent"], 0.18)))
+    x, w = r.x() + 12, r.width() - 24
+    f, fs = _font(13, True), _font(12)
+    fm, sm = QtGui.QFontMetrics(f), QtGui.QFontMetrics(fs)
+    big = d.get("big") or mw.format_size(d.get("v", d["up"] + d["down"]))
+    fv = _font(13, tnum=True)
+    vw = QtGui.QFontMetrics(fv).horizontalAdvance(big) + 8
+    mid = r.y() + (r.height() - fm.height() - sm.height() - 6) / 2
+    p.setFont(f)
+    p.setPen(_hex(k["text_fg"]))
+    p.drawText(QtCore.QPointF(x, mid + fm.ascent()),
+               fm.elidedText(d["name"], Qt.ElideRight, int(w - vw - 8)))
+    sub = "  ·  ".join(s for s in (d.get("cls") or "", d.get("ip") or "") if s)
+    exc = "" if d.get("active", True) else \
+        str(d.get("status", "")).lstrip("●◌○◉• ")
+    if exc:
+        sub = exc + ("  ·  " + sub if sub else "")
+    p.setFont(fs)
+    p.setPen(_hex(k["warn_fg"] if exc else k["muted_fg"]))
+    p.drawText(QtCore.QPointF(x, mid + fm.height() + 2 + sm.ascent()),
+               sm.elidedText(sub, Qt.ElideRight, int(w - vw - 8)))
+    p.setFont(fv)
+    p.setPen(_hex(k["text_fg"]))
+    p.drawText(QtCore.QRectF(x, r.y(), w, r.height() - 8),
+               Qt.AlignRight | Qt.AlignVCenter, big)
+    tot = d.get("v", d["up"] + d["down"])
+    by = r.bottom() - 7
+    p.fillRect(QtCore.QRectF(x, by, w, 3), _hex(k["grid"]))
+    if tot:
+        p.fillRect(QtCore.QRectF(x, by, max(2.0, w * tot / max(vmax, 1)), 3),
+                   _hex(k["chart_down"]))
+    _hline(p, k, r.x(), r.right(), r.bottom() - 0.5)
+    p.restore()
+
+
+_SEV_MARK = {"Danger": "‼", "Warning": "⚠", "Info": "ℹ", "Attention": "‼",
+             "Degraded": "⚠", "OK": "✓", "Not checked": "?", "Partly": "◐"}
+
+
+def alert_row(p, r, a, i, sel, t, dark, st, ink):
+    """A flat Classic alert row (engine ARows[""] signature): the severity
+    as a mark AND a word (never colour alone), the reason, who and when."""
+    k = classic_tokens()
+    if k is None:
+        return
+    word = a.get("sev_word") or {"CRITICAL": "Danger", "DANGER": "Danger",
+                                 "HIGH": "Danger", "WARNING": "Warning",
+                                 "INFO": "Info"}.get(str(a["sev"]).upper(),
+                                                     str(a["sev"]).title())
+    col = k.get("danger_fg", "#b3261e") if word in ("Danger", "Attention") \
+        else k["warn_fg"] if word in ("Warning", "Degraded") \
+        else k["muted_fg"]
+    p.save()
+    if sel:
+        p.fillRect(r, _hex(_mix(k["tab_bg"], k["accent"], 0.18)))
+    x, w = r.x() + 12, r.width() - 24
+    fb, f, fs = _font(13, True), _font(13), _font(12)
+    sw = 96
+    mid = r.y() + (r.height() - 36) / 2
+    p.setFont(fb)
+    p.setPen(_hex(col))
+    p.drawText(QtCore.QRectF(x, r.y(), sw, r.height()), Qt.AlignVCenter,
+               _SEV_MARK.get(word, "") + " " + _tr(word))
+    fm = QtGui.QFontMetrics(f)
+    p.setFont(f)
+    p.setPen(_hex(ink))
+    p.drawText(QtCore.QPointF(x + sw, mid + fm.ascent()),
+               fm.elidedText(a["reason"], Qt.ElideRight, int(w - sw)))
+    meta = "  ·  ".join(s for s in (a.get("who"), a.get("when")) if s)
+    sm = QtGui.QFontMetrics(fs)
+    p.setFont(fs)
+    p.setPen(_hex(k["muted_fg"]))
+    p.drawText(QtCore.QPointF(x + sw, mid + fm.height() + 3 + sm.ascent()),
+               sm.elidedText(meta, Qt.ElideRight, int(w - sw)))
+    _hline(p, k, r.x(), r.right(), r.bottom() - 0.5)
+    p.restore()
+
+
+def list_head(p, w, h, title, detail, warn=False):
+    """A list page's headline in Classic (engine paint_list_head): a square
+    status mark, the title in the page-title type, the detail under it."""
+    k = classic_tokens()
+    if k is None:
+        return
+    p.save()
+    p.fillRect(QtCore.QRectF(0, 0, w, h), _hex(k["tab_bg"]))
+    p.setRenderHint(QtGui.QPainter.TextAntialiasing, True)
+    ft, fd = _font(19, True), _font(13)
+    fm, dm = QtGui.QFontMetrics(ft), QtGui.QFontMetrics(fd)
+    tone = k.get("warn_fg", "#8a5a00") if warn else k.get("good_fg", "#0b6b3a")
+    p.fillRect(QtCore.QRectF(12, 12 + fm.ascent() - 10, 10, 10), _hex(tone))
+    p.setFont(ft)
+    p.setPen(_hex(k["heading_fg"]))
+    p.drawText(QtCore.QPointF(30, 12 + fm.ascent()),
+               fm.elidedText(title, Qt.ElideRight, int(w - 42)))
+    p.setFont(fd)
+    p.setPen(_hex(k["muted_fg"]))
+    p.drawText(QtCore.QPointF(30, 12 + fm.height() + 4 + dm.ascent()),
+               dm.elidedText(detail, Qt.ElideRight, int(w - 42)))
+    p.restore()
+
+
+def list_cols(p, w, h, words=None):
+    """Classic rows name their own columns: only the flat background."""
+    k = classic_tokens()
+    if k is not None:
+        p.fillRect(QtCore.QRectF(0, 0, w, h), _hex(k["tab_bg"]))
+
+
+# ---- Devices / Websites / Connections / Internet hosts as Classic tables
+_FR = {"device": (.26, .12, .16, .16, .15, .15),
+       "website": (.28, .18, .26, .12, .16),
+       "flow": (.10, .27, .17, .20, .12, .14),
+       "remote": (.28, .18, .20, .20, .14)}
+
+
+def _cols(kind, w, lead=12):
+    x, out = lead, []
+    inner = w - 2 * lead
+    for f in _FR[kind]:
+        out.append((x, inner * f))
+        x += inner * f
+    return out
+
+
+def _table_row(L1, kind):
+    cols = L1.COLS[kind]
+
+    def paint(p, r, d, i, vmax, sel, t, dark, st):
+        k = classic_tokens()
+        if k is None:
+            return
+        p.save()
+        if sel:
+            p.fillRect(r, _hex(_mix(k["tab_bg"], k["accent"], 0.18)))
+        f, fn = _font(13), _font(13, tnum=True)
+        fm = QtGui.QFontMetrics(f)
+        base = r.y() + (r.height() - fm.height()) / 2 + fm.ascent()
+        for n, ((cid, _lab, al), (cx, cw)) in enumerate(zip(cols,
+                                                            _cols(kind, r.width()))):
+            s, raw = L1.val(d, kind, cid)
+            s = s if raw or not s else _tr(s)
+            news = cid in ("state", "status") and d.get("active", True) is False
+            p.setFont(fn if al == "r" else f)
+            p.setPen(_hex(k["warn_fg"] if news else
+                          k["text_fg"] if cid in ("name", "down", "up", "data",
+                                                  "times") or al == "r"
+                          else k["muted_fg"]))
+            pad = 8
+            s = fm.elidedText(s, Qt.ElideRight, int(cw - pad))
+            tw = fm.horizontalAdvance(s)
+            x = r.x() + cx + (cw - pad - tw if al == "r" else 0)
+            p.drawText(QtCore.QPointF(x, base), s)
+        _hline(p, k, r.x(), r.right(), r.bottom() - 0.5)
+        p.restore()
+    return paint
+
+
+def _table_head(L1, kind):
+    cols = L1.COLS[kind]
+
+    def paint(p, w, h, ctx):
+        k = classic_tokens()
+        if k is None:
+            return
+        p.save()
+        p.fillRect(QtCore.QRectF(0, 0, w, h), _hex(k["side_bg"]))
+        f = _font(13, True)
+        fm = QtGui.QFontMetrics(f)
+        p.setFont(f)
+        p.setPen(_hex(k["text_fg"]))
+        for (cid, lab, al), (cx, cw) in zip(cols, _cols(kind, w)):
+            s = _tr((ctx.get("words") or {}).get(cid, lab))
+            s = fm.elidedText(s, Qt.ElideRight, int(cw - 8))
+            x = cx + (cw - 8 - fm.horizontalAdvance(s) if al == "r" else 0)
+            p.drawText(QtCore.QPointF(x, (h - fm.height()) / 2 + fm.ascent()), s)
+        _hline(p, k, 0, w, h - 1, k["border"])
+        p.restore()
+    return paint
+
+
+def register_lists(L1):
+    """Register the Classic table forms for the four list views. L1 is
+    mw_qt_tabs_lists_paint; call it from its register()."""
+    for kind in L1.KINDS:
+        L1.reg("", kind, L1.Spec("rows", 28, _table_row(L1, kind),
+                                 head=(26, _table_head(L1, kind))))
+
+
+def font_stack(role="sans"):
+    """The native UI face for the engine's font_stack("") (spec: native UI
+    font; Windows Segoe UI Variable Text then Segoe UI, macOS the system
+    font, Linux the system font then Noto Sans then DejaVu Sans)."""
+    if role == "mono":
+        return ["Consolas", "Menlo", "DejaVu Sans Mono", "monospace"]
+    sysf = QtWidgets.QApplication.font().family()
+    return [f for f in (sysf, *FONT_STACK["win"], *FONT_STACK["linux"])
+            if f] + ["sans-serif"]
+
+
+def alerts_skin(M):
+    """The Classic Alerts composition: M is mw_qt_tabs_net_alerts_skins.
+    Register with M.SKINS[""] = classic_pack.alerts_skin(M). Flat rows with
+    a hairline, severity as mark plus word, serious alerts keep their text
+    and buttons; square, no fill, no radius."""
+    class Classic(M.Base):
+        m, gap, head_h, top, bottom = 0, 0, 28, 0, 8
+
+        def rh(self, e, cw, board):
+            if M.serious(e):
+                return 30 + 8 + 20 * self.wrapn(board, e, 13, cw - 64) + 38
+            return 34
+
+        def head_paint(self, ink, r, e, st):
+            t = ink.t
+            ink.tx(12, r.y() + 6, e["title"], 13, t["text"], True)
+            ink.hl(0, 4000, r.bottom() - 1.5, t["border"], 1)
+
+        def row_paint(self, ink, r, e, st):
+            t = ink.t
+            s = M.serious(e)
+            y, W = r.y(), st.W
+            if st.sel:
+                ink.rect(QRectF(0, y, W, r.height()), t["select"], None, 1,
+                         0, 0.18)
+            ink.hl(0, W, r.bottom() - 0.5, t["border"], 1, 0.6)
+            if e.get("group"):
+                ink.chev(20, y + 17, e.get("open"), t["muted"])
+            else:
+                ink.sev(12, y + 17, e["sev"], True)
+            x = 110 if not e.get("group") else 34
+            ink.tx(x, y + 8, e["title"], 13, t["text"], s or e.get("group"),
+                   w=W - x - 110)
+            ink.tx(W - 12, y + 9, e["ago"], 12, t["muted"], align="r",
+                   num=True)
+            if s:
+                h = ink.para(x, y + 32, e["meaning"], 13, t["text"], W - x - 24, 2)
+                M.buttons(ink, x, y + 36 + h, e, W - x)
+            elif M.meta(e) and r.height() > 40:
+                ink.tx(x, y + 24, M.meta(e), 12, t["muted"], w=W - x - 24)
+    return Classic

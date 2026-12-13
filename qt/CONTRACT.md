@@ -186,3 +186,36 @@ Beginner puts Start / Stop, Search, What's this?, the mode control, Settings and
 a "More" menu on ONE row; the network card, the capture filter, Export and Demo
 are in Advanced (and under More). The window never forces itself wider than the
 person made it (explicit 880 x 560 floor); the toolbar collapses instead.
+
+## Round 2: per-style chrome, messages, similarity guard
+
+* Header: `HEADER_ORDER[style] = (two rows, one merged row)` lists the header parts
+  in the style's own order (a centred search in Sleek, a masthead in Atlas, the
+  mode first in Scope and Studio, a text row in Swiss, a command line in Root and
+  Phosphor). Beginner puts the capture bar in the brand row only under 1280 px
+  wide, or in Swiss / Root / Phosphor; otherwise the capture row is its own band.
+  Help, What's this? and Settings collapse into one "…" overflow menu
+  (`win.btn_overflow`) before anything else is cut; Start/Stop, Search, the mode,
+  the state line, Messages and Details never move into it.
+* Swiss: Start and Stop (`win.rail_run`) are full-width blocks at the top of the
+  rail. Root: the window list and the status words are ONE 28 px bottom line
+  (width >= 1200). Phosphor: the bottom buttons read `F3 MSG` / `F2 DETAILS`.
+* `win.say(text)` writes the status bar's message line AND the Messages list (last
+  50); `win.unread` and the Messages button's dot show what has not been read.
+  Views should call `say()` instead of `status_text.setText()`.
+* First-run banner (`win.banner`) under the page head in Beginner on demo data;
+  dismissed with `config["ui.first_run_banner"]`.
+* Plain `QTableView`s get `TableDelegate`: numbers right-aligned in tabular
+  figures, a 3 px accent bar on the selected row. Painted lists do their own.
+* Page heads: Blueprint `DWG n/N | SCALE | REV`, Fiber `port 002 · link up` with an
+  LED, Studio `Session hh:mm:ss` (real capture time, hidden when idle), Root
+  `root@mw:~/view#` + `./view` + `# summary`, Phosphor `> TITLE_` (1.06 Hz cursor,
+  still under reduced motion).
+* Phosphor CRT layer: scanlines, vignette, a 0.4 px red/blue fringe and a 6 px
+  glow on headings, `[ OK ]` boot lines (40 ms stagger at start, 200 ms on a view
+  open); all off under `reduced_motion()` or `appearance.crt_layer = False`
+  (`appearance.crt_boot = False` mutes only the boot lines).
+* `qt/check_qt.py` prints a greyscale similarity score per view and size, the
+  highest over every pair of different styles (128 x 80 greyscale, max of the
+  luminance and edge-map correlation), and FAILS above `MW_SIM_LIMIT` (0.85).
+  `MW_SIM_ONLY=1` runs only that pass.
