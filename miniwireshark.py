@@ -35938,6 +35938,30 @@ msgs ¦ msg ¦ msj
 MSG ¦ MSG ¦ MSJ
 Watching for ¦ Observation depuis ¦ Observando desde hace
 Instruments ¦ Instruments ¦ Instrumentos
+left ¦ parti ¦ ausentes
+expired ¦ expiré ¦ caducados
+handled ¦ traitées ¦ tratadas
+lookups ¦ recherches ¦ búsquedas
+country lookup ¦ pays en ligne ¦ país en línea
+pause ¦ pause ¦ pausa
+chatter ¦ bavardage ¦ ruido de fondo
+follow ¦ suivre ¦ seguir
+Topology ¦ Topologie ¦ Topología
+View options ¦ Options d'affichage ¦ Opciones de vista
+Reset layout ¦ Réinitialiser la disposition ¦ Restablecer la disposición
+FIND ¦ CHERCHER ¦ BUSCAR
+FILTER ¦ FILTRE ¦ FILTRO
+Index ¦ Index ¦ Índice
+Display filter ¦ Filtre d'affichage ¦ Filtro de visualización
+See the advice ¦ Voir les conseils ¦ Ver los consejos
+See what needs attention ¦ Voir ce qui demande votre attention ¦ Ver lo que requiere su atención
+Notice ¦ Information ¦ Aviso
+%d notices. ¦ %d informations. ¦ %d avisos.
+Data used ¦ Données utilisées ¦ Datos usados
+Total ¦ Total ¦ Total
+need a look ¦ à vérifier ¦ por revisar
+needs a look ¦ à vérifier ¦ por revisar
+HELP ¦ AIDE ¦ AYUDA
 """
 
 I18N = {"fr": {}, "es": {}}
