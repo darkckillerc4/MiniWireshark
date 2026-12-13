@@ -1272,7 +1272,7 @@ def paint_dashboard(p, w, h, d):
         y += ch + 12
         _box(p, (m, y, w - 2 * m, 52), k)
         devices = d.get("devices") or []
-        rows = ((_tr("Devices online"), str(len(devices))),
+        rows = ((_tr("Devices online" if live else "Devices seen"), str(len(devices))),
                 (_tr("Upload"), mw.format_rate(_now(up))),
                 (_tr("Packets per second"),
                  str(round(_now(d.get("packets") or [0])))))
