@@ -199,7 +199,10 @@ class Scope(Base):
         on = {"danger": 2, "warning": 1, "ok": 0, "info": 0, "unknown": -1}[k]
         labs = (T("OK"), T("CHECK"), T("FIX"))
         w3 = min(max(66, max(ink.tw(x, 12, True, "mono") for x in labs) + 16), (r.width() - 28 - 8) / 3)
-        for i, lab in enumerate(() if k == "unknown" else labs):
+        if e.get("beg") and k != "unknown":      # a Beginner reads one plain word, not an OK / CHECK / FIX instrument
+            wd = word(e).upper(); q = QRectF(r.x() + 14, r.y() + 12, ink.tw(wd, 12, True, "mono") + 20, 22)
+            ink.rect(q, c, None, 1, 2); ink.tx(q.center().x(), q.y() + 4, wd, 12, t["bg"], True, "mono", align="c")
+        for i, lab in enumerate(() if k == "unknown" or e.get("beg") else labs):
             q = QRectF(r.x() + 14 + i * (w3 + 4), r.y() + 12, w3, 22)
             if i == on:
                 ink.rect(q, c, None, 1, 2); ink.tx(q.center().x(), q.y() + 4, lab, 12, t["bg"], True, "mono", align="c")
@@ -268,13 +271,13 @@ class Blueprint(Base):
 
     def cx(self, W):
         w = W - 2 * self.m
-        return [self.m, self.m + 56, self.m + 100, self.m + 340, self.m + w * .9, self.m + w]
+        return [self.m, self.m + 56, self.m + 136, self.m + 370, self.m + w * .9, self.m + w]
 
     def decor(self, ink, board, W, H):
         t = ink.t; c = self.cx(W)
         ink.rect(QRectF(c[0], 4, W - 2 * self.m, 26), t["raised"], t["text"], 1.2)
         beg = any(x.get("beg") for x in board.entries[:1])
-        for i, (x, s) in enumerate(zip(c[:5], (T("No.") if beg else T("Item"), T("OK?"), T("Check"),
+        for i, (x, s) in enumerate(zip(c[:5], ("#" if beg else T("Item"), T("Status") if beg else T("OK?"), T("Check"),
                                                 T("What we found") if beg else T("Finding"), "" if beg else T("Sign")))):
             ink.tx(x + 8, 9, s.upper(), 12, t["text"], True, w=c[i + 1] - x - 10)
         for x in c[1:5]:
@@ -347,6 +350,13 @@ class Studio(Base):
             ink.tx(r.x() + 12, y, ln, 13, t["text"], True); y += 18
         ink.sev(r.right() - 24, r.y() + 20, k, False, 16)
         y += 8
+        if e.get("beg"):                    # plain words for a Beginner: the state, then the sentence (no three-step meter)
+            ink.tx(r.x() + 12, y, word(e), 13, c, True)
+            y += 28
+            self.multi(ink, r.x() + 12, y, dl, 12, t["muted"] if not loud(e) else t["text"], 16)
+            y += 16 * len(dl) + 6
+            self.multi(ink, r.x() + 12, y, ol, 12, t["text"], 16, True)
+            return
         on = {"danger": 2, "warning": 1, "ok": 0, "info": 0, "unknown": -1}[k]
         mw_ = r.width() - 24; seg = (mw_ - 8) / 3
         for i in range(3):                  # three blocks = the scale; a check that has not run has no reading, so no meter

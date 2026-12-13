@@ -322,7 +322,7 @@ def sleek_remote(p, r, d, i, vmax, sel, t, dark, st):
 
 
 # ---- Signal: departure board --------------------------------------------------------------------------
-SIG_FR = dict(device=(.04, .22, .11, .22, .16, .13, .12), website=(.04, .30, .17, .22, .12, .15),
+SIG_FR = dict(device=(.04, .23, .10, .27, .14, .12, .10), website=(.04, .30, .17, .22, .12, .15),
               flow=(.04, .11, .27, .16, .20, .10, .12), remote=(.04, .27, .17, .17, .22, .13))
 
 
@@ -364,7 +364,10 @@ def signal_row(kind):
             elif cid == "name":
                 put(p, xx, y, s, f, t["text"], w=cw - 12)
             elif cid in ("how", "kind"):
-                put(p, xx, y, s.upper() if kind != "remote" else s, fm, t["muted"], w=cw - 12, raw=True)
+                up_ = s.upper() if kind != "remote" else s
+                if tw(up_, fm) > cw - 12:       # caps are wider: keep the words whole instead of eliding them
+                    up_ = s
+                put(p, xx, y, up_, fm, t["muted"], w=cw - 12, raw=True)
             else:
                 put(p, xx, y, s, fm, t["text"] if cid in ("down", "up", "data", "addr", "dur") else t["muted"], al, cw - 12)
     return paint

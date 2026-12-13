@@ -558,12 +558,23 @@ class Root(M):
         n_all = sum(1 for l in self.lines if l[2])
         yb = 64 + len(self.lines) * self.LH + 8
         ink.tx(24, yb, "%d %s, %s %s" % (n_all, T("devices"), ink.e.fmt_size(tot), T("moved")), 14, t["muted"], False, "mono")
+        # below the tree the page uses its full width: the legend in three columns, then what the "!!" marks are about
+        cw3 = max(260, (c[3] + c[4] - 24) / 3)
         ink.tx(24, yb + 40, "$ cat legend", 14, t["accent"], True, "mono")
         for j, (mark, what) in enumerate((("[H]", T("sure it is a real device")), ("[M]", T("probably real")), ("[L]", T("not sure")),
                                           ("[?]", T("not confirmed")), ("!!", T("an open alert")), ("(%s)" % T("offline"), T("not seen lately")))):
-            ink.tx(24 + (j % 2) * 360, yb + 66 + (j // 2) * 22, mark, 14, t["danger"] if mark == "!!" else t["text"], True, "mono")
-            ink.tx(24 + (j % 2) * 360 + 90, yb + 66 + (j // 2) * 22, what, 14, t["muted"], False, "mono", w=260)
-        ink.tx(24, yb + 142, "# " + T("Lines are logical: they show who uses the router, not the cables."), 14, t["muted"], False, "mono", w=800)
+            x_ = 24 + (j % 3) * cw3; y_ = yb + 66 + (j // 3) * 22
+            ink.tx(x_, y_, mark, 14, t["danger"] if mark == "!!" else t["text"], True, "mono")
+            ink.tx(x_ + 90, y_, what, 14, t["muted"], False, "mono", w=cw3 - 100)
+        ya = yb + 132
+        ink.tx(24, ya, "$ grep '!!' lan", 14, t["accent"], True, "mono")
+        hot = [l[2] for l in self.lines if l[2] and l[2]["alert"]]
+        for j, n_ in enumerate(hot[:4]):
+            ink.tx(24, ya + 26 + j * 22, "!! " + n_["label"].lower(), 14, t["danger"], True, "mono", w=cw3 * 1.5)
+            ink.tx(24 + cw3 * 1.5, ya + 26 + j * 22, T("open alert"), 14, t["muted"], False, "mono", w=cw3)
+        if not hot:
+            ink.tx(24, ya + 26, "# " + T("No open alerts on these devices."), 14, t["muted"], False, "mono", w=cw3 * 2)
+        ink.tx(24, ya + 36 + 22 * max(1, min(4, len(hot))) + 10, "# " + T("Lines are logical: they show who uses the router, not the cables."), 14, t["muted"], False, "mono", w=c[3] + c[4] - 24)
         for i, (ind, s, n) in enumerate(self.lines):
             y = 64 + i * self.LH
             if ind == 0:

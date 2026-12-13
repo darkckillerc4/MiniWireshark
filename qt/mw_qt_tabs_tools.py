@@ -911,6 +911,113 @@ class WholeRowsTable(QtWidgets.QTableView):
             self.setViewportMargins(m.left(), m.top(), m.right(), spare)
 
 
+class LeftText(QtWidgets.QStyledItemDelegate):
+    """Addresses are names, not figures: left-aligned in every look (the shell's table delegate right-aligns anything that looks like a number, which pushed an IP to the far side of its column)."""
+
+    def initStyleOption(self, option, index):
+        super().initStyleOption(option, index)
+        option.displayAlignment = Qt.AlignLeft | Qt.AlignVCenter
+        option.textElideMode = Qt.ElideMiddle
+
+
+class DetailTree(QtWidgets.QTreeWidget):
+    """Field names take about half the pane, never a fixed 260 px, so a value keeps room."""
+
+    def resizeEvent(self, ev):
+        super().resizeEvent(ev)
+        w = ev.size().width()
+        self.setColumnWidth(0, int(max(120, min(260, w * .46))))
+
+
+class TrafficStrip(QtWidgets.QWidget):
+    """Scope: packets per slice of time, a trace across the whole width above
+    the list, the selected packet marked on it."""
+
+    def __init__(self, view):
+        super().__init__()
+        self.view = view
+        self.setFixedHeight(84)
+        self.setAccessibleName(T("Packets over time"))
+
+    def paintEvent(self, _ev):
+        v = self.view
+        c = sk().ctx(v.win)
+        e, t = c.eng, c.t
+        p = QtGui.QPainter(self)
+        p.setRenderHint(QtGui.QPainter.Antialiasing)
+        W, H = self.width(), self.height()
+        e.box(p, QtCore.QRectF(0.5, 0.5, W - 1, H - 1), t["bg"], t["border"], 1)
+        rows = v.model_.rows[-600:]
+        for gy in (H * .25, H * .5, H * .75):          # graticule
+            e.hline(p, 1, W - 1, gy, t["border"], 1, .5, dash=[2, 4])
+        if len(rows) > 2:
+            t0, t1 = rows[0]["time"], rows[-1]["time"]
+            span = max(1e-6, t1 - t0)
+            n = max(20, int(W / 6))
+            bins = [0] * n
+            for d in rows:
+                bins[min(n - 1, int((d["time"] - t0) / span * n))] += 1
+            top = max(bins) or 1
+            bw = (W - 16) / n
+            for i, b in enumerate(bins):
+                if b:
+                    h = (H - 18) * b / top
+                    e.box(p, QtCore.QRectF(8 + i * bw, H - 6 - h, max(1.5, bw - 1), h), t["accent"])
+            cur = v.table.currentIndex()
+            if cur.isValid() and cur.row() < len(v.model_.rows):
+                d = v.model_.rows[cur.row()]
+                if t0 <= d["time"] <= t1:
+                    x = 8 + (d["time"] - t0) / span * (W - 16)
+                    e.hline(p, x, x + 0.1, 4, t["text"], 1)
+                    p.setPen(QtGui.QPen(QtGui.QColor(t["text"]), 1.5))
+                    p.drawLine(QtCore.QPointF(x, 4), QtCore.QPointF(x, H - 4))
+            sk().tx(c, p, 10, 11, T("Packets over time"), c.mono(11), t["muted"])
+            sk().tx(c, p, W - 10, 11, "%.0f s" % span, c.mono(11), t["muted"], None, "r")
+        p.end()
+
+
+class Leader(QtWidgets.QWidget):
+    """Blueprint: a dashed callout leader from the selected packet down to its
+    dimension sheet, a lettered circle at each end."""
+
+    def __init__(self, view):
+        super().__init__(view)
+        self.view = view
+        self.setAttribute(Qt.WA_TransparentForMouseEvents)
+        self.setAttribute(Qt.WA_NoSystemBackground)
+
+    def paintEvent(self, _ev):
+        v = self.view
+        if getattr(v, "_mode", "") != "comb" or not v.fr_comb.isVisible():
+            return
+        idx = v.table.currentIndex()
+        if not idx.isValid():
+            return
+        rc = v.table.visualRect(idx)
+        if not v.table.viewport().rect().contains(rc.center()):
+            return
+        c = sk().ctx(v.win)
+        e, t = c.eng, c.t
+        a = v.table.viewport().mapTo(v, QtCore.QPoint(150, rc.bottom()))
+        b = v.fr_comb.mapTo(v, QtCore.QPoint(150, 12))
+        if b.y() <= a.y() + 12:
+            return
+        p = QtGui.QPainter(self)
+        p.setRenderHint(QtGui.QPainter.Antialiasing)
+        col = QtGui.QColor(t["accent"])
+        pen = QtGui.QPen(col, 1.5)
+        pen.setStyle(Qt.DashLine)
+        p.setPen(pen)
+        p.drawLine(a, QtCore.QPoint(a.x(), b.y() - 9))
+        p.setPen(QtGui.QPen(col, 1.5))
+        p.setBrush(col)
+        p.drawEllipse(QtCore.QPointF(a.x(), a.y()), 3, 3)
+        p.setBrush(QtGui.QColor(t["bg"]))
+        p.drawEllipse(QtCore.QPointF(b.x(), b.y()), 9, 9)
+        sk().tx(c, p, b.x(), b.y(), "A", c.mono(11, True), t["accent"], None, "c")
+        p.end()
+
+
 class PacketModel(QtCore.QAbstractTableModel):
     COLS = ("No.", "Time", "Source", "Destination", "Protocol", "Length",
             "Conn.", "Info")
@@ -983,6 +1090,14 @@ class PacketModel(QtCore.QAbstractTableModel):
         self.endResetModel()
 
 
+def quiet_head(view, line):
+    """A page that is not about alerts: its own one-line purpose in the page head, not the overall "3 things to check" chip."""
+    win = view.win
+    label = qa.split_emoji(win.tab_label(view.name))[1]
+    win.set_head(view.name, label, T(line), "notice")
+
+
+
 @register_tab
 class PacketsView(QtTab):
     name = "packets"
@@ -1048,8 +1163,10 @@ class PacketsView(QtTab):
                                              + 28))   # translated heads fit
         hdr.setStretchLastSection(True)
         self.table.selectionModel().currentRowChanged.connect(self._picked)
-        self.detail = QtWidgets.QTreeWidget()
+        self.detail = DetailTree()
         self.detail.setObjectName("packetDetail")
+        self.detail.setTextElideMode(Qt.ElideMiddle)
+        self.detail.setItemDelegateForColumn(1, LeftText(self.detail))
         self.detail.setHeaderLabels([T("Field"), T("Value")])
         self.detail.setColumnWidth(0, 260)
         self.detail.setUniformRowHeights(True)
@@ -1064,13 +1181,34 @@ class PacketsView(QtTab):
         self.frames = [sk().cards().CardFrame(self.win, T(t), w) for t, w in (
             ("Packets", self.table), ("Details", self.detail),
             ("Bytes", self.hex))]
+        self.tabs_w = QtWidgets.QTabWidget()                  # Signal: details | bytes
+        self.tabs_w.setObjectName("packetTabs")
+        self.tabs_w.setAccessibleName(T("Details and bytes"))
+        self.fr_tabs = sk().cards().CardFrame(self.win, "", self.tabs_w)
+        self.comb_split = QtWidgets.QSplitter(Qt.Horizontal)  # Blueprint: one sheet
+        self.comb_split.setChildrenCollapsible(False)
+        self.fr_comb = sk().cards().CardFrame(self.win, T("Details and bytes"), self.comb_split)
+        self.strip = TrafficStrip(self)                        # Scope
         self.holder = QtWidgets.QVBoxLayout()
         self.holder.setContentsMargins(0, 0, 0, 0)
         lay.addLayout(self.holder, 1)
         self.split = None
+        self.leader = Leader(self)
+        self.leader.hide()
+        self.table.selectionModel().currentRowChanged.connect(lambda *_: (self.strip.update(), self.leader.update()))
+        self.table.verticalScrollBar().valueChanged.connect(lambda *_: self.leader.update())
+        self.model_.modelReset.connect(self.strip.update)
+        self.model_.rowsInserted.connect(lambda *_: self.strip.update())
         self.count = empty_line()
         lay.addWidget(self.count)
         self.on_style()
+        quiet_head(self, "Every packet, with its fields and bytes.")
+
+    def resizeEvent(self, ev):
+        super().resizeEvent(ev)
+        if hasattr(self, "leader"):
+            self.leader.setGeometry(self.rect())
+            self.leader.raise_()
 
     def first_focus(self):
         return self.table
@@ -1080,7 +1218,8 @@ class PacketsView(QtTab):
                                                 self.apply_btn),
                 ("packets.follow", self.follow),
                 ("packets.table", self.table),
-                ("packets.detail", self.detail), ("packets.hex", self.hex)]
+                ("packets.detail", self.detail),
+                ("packets.hex", self.tabs_w if getattr(self, "_mode", "") == "tabs" else self.hex)]
 
     def addr(self, ip, mac):
         if ip:
@@ -1137,7 +1276,15 @@ class PacketsView(QtTab):
         self._sized = True
         W, H = sp.width(), sp.height()
         mode = getattr(self, "_mode", "stack")
-        if mode == "stack":
+        if mode in ("tabs", "comb"):
+            sp.setSizes([int(H * .58), int(H * .42)])
+            if mode == "comb":
+                self.comb_split.setSizes([int(W * .45), int(W * .55)])
+        elif mode == "strip":
+            inner = sp.layout().itemAt(1).widget()
+            inner.setSizes([int(W * .62), int(W * .38)])
+            inner.widget(1).setSizes([int(H * .4), int(H * .6)])
+        elif mode == "stack":
             sp.setSizes([int(H * .58), int(H * .42)])
             inner = sp.widget(1)
             inner.setSizes([int(W * .45), int(W * .55)])
@@ -1195,8 +1342,8 @@ class PacketsView(QtTab):
         self.detail.addTopLevelItem(it)
         it.setFirstColumnSpanned(True)      # the whole sentence, not cut
 
-    LAYOUT = {"Sleek": "stack", "Signal / Voltage": "stackr", "Atlas": "bottom",
-              "Scope": "cols3", "Fiber": "left", "Blueprint": "right",
+    LAYOUT = {"Sleek": "stack", "Signal / Voltage": "tabs", "Atlas": "bottom",
+              "Scope": "strip", "Fiber": "left", "Blueprint": "comb",
               "Studio": "left2", "Swiss": "stack3", "Root": "stack3b",
               "Phosphor": "cols3b", "": "stack"}
 
@@ -1208,8 +1355,14 @@ class PacketsView(QtTab):
         self._mode = mode
         S = QtWidgets.QSplitter
         f_tab, f_det, f_hex = self.frames
+        self.tabs_w.clear()                     # the panes go back to their own frames
         for f in self.frames:
             f.setParent(None)
+            f.lay.addWidget(f.inner)
+            f.inner.show()                      # a tab page is hidden when it leaves the tabs
+        for w_ in (self.fr_tabs, self.fr_comb, self.strip):
+            w_.setParent(None)
+        f_tab.title = "" if self.win.style_name() == "Swiss" else T("Packets")   # the page head already says it
         if self.split is not None:
             self.split.hide()
             self.split.setParent(None)
@@ -1222,7 +1375,28 @@ class PacketsView(QtTab):
                 w.addWidget(x)
             return w
         V, H = Qt.Vertical, Qt.Horizontal
-        if mode == "stack":
+        if mode == "tabs":
+            self.tabs_w.addTab(f_det.inner, T("Details"))
+            self.tabs_w.addTab(f_hex.inner, T("Bytes"))
+            top = sp(V, f_tab, self.fr_tabs)
+            top.setStretchFactor(0, 3)
+            top.setStretchFactor(1, 2)
+        elif mode == "strip":
+            col = QtWidgets.QWidget()
+            cl = QtWidgets.QVBoxLayout(col)
+            cl.setContentsMargins(0, 0, 0, 0)
+            cl.setSpacing(8)
+            cl.addWidget(self.strip)
+            cl.addWidget(sp(H, f_tab, sp(V, f_hex, f_det)), 1)
+            top = col
+        elif mode == "comb":
+            self.comb_split.addWidget(f_det.inner)
+            self.comb_split.addWidget(f_hex.inner)
+            top = sp(V, f_tab, self.fr_comb)
+            top.setStretchFactor(0, 3)
+            top.setStretchFactor(1, 2)
+            top.splitterMoved.connect(lambda *_: self.leader.update())
+        elif mode == "stack":
             top = sp(V, f_tab, sp(H, f_det, f_hex))
             top.setStretchFactor(0, 3)
             top.setStretchFactor(1, 2)
@@ -1261,6 +1435,9 @@ class PacketsView(QtTab):
             for i, k in enumerate((5, 3, 3)):
                 top.setStretchFactor(i, k)
         self.split = top
+        self.leader.setVisible(mode == "comb")
+        self.leader.setGeometry(self.rect())
+        self.leader.raise_()
         f_det.setMinimumHeight(170); f_hex.setMinimumHeight(150); f_tab.setMinimumHeight(160)
         f_hex.setMinimumWidth(500); f_det.setMinimumWidth(320)      # 16 bytes a row at 12 px, a field and its value
         self._sized = False
@@ -1275,6 +1452,8 @@ class PacketsView(QtTab):
         self.num_font = c.nf(13)
         self.hex.setFont(c.mono(12))
         self.table.setItemDelegateForColumn(4, sk().ProtoDelegate(self))
+        for col in (2, 3):
+            self.table.setItemDelegateForColumn(col, LeftText(self.table))
         self._relayout()
         for f in self.frames:
             f.restyle()
@@ -1344,6 +1523,7 @@ class PacketsView(QtTab):
                                                 f"{f.value}{w}"])
                 it.setData(0, Qt.UserRole, (f.offset, f.length))
                 it.setSizeHint(0, QtCore.QSize(0, 22))
+                it.setToolTip(1, str(f.value))
                 parent.addChild(it)
                 add(it, f.children)
         out = []
@@ -1518,24 +1698,22 @@ class SourcesView(QtTab):
             "Pause / resume", "Remove")]
         self.tree = sk().CardList(self.win, "sourcesList", "sources")
         self.tree.setAccessibleName(T("Sources"))
+        # no helper connected: one plain line, not a card per helper
         self.adds = QtWidgets.QWidget()
-        al = self.adds_lay = QtWidgets.QBoxLayout(QtWidgets.QBoxLayout.LeftToRight, self.adds)
+        al = QtWidgets.QVBoxLayout(self.adds)
         al.setContentsMargins(0, 0, 0, 0)
-        al.setSpacing(12)
+        self.add_line = qa.note(T(
+            "No Pi-hole or AdGuard Home is connected. Add one with the "
+            "buttons above to see every device's lookups."), 560)
+        self.add_line.setMinimumHeight(46)
+        al.addWidget(self.add_line)
+        self.adds.setMinimumHeight(52)
         self.add_frames = []
-        for title, body in self.ADD:
-            inner = QtWidgets.QWidget()
-            il = QtWidgets.QVBoxLayout(inner)
-            il.setContentsMargins(0, 0, 0, 0)
-            il.addWidget(qa.note(T(body), 420))
-            qa.later_button(il, T("Add") + " " + title + "…")
-            fr = sk().cards().CardFrame(self.win, T(title), inner)
-            al.addWidget(fr)
-            self.add_frames.append(fr)
-        al.addStretch(1)
         self.recon = QtWidgets.QTextBrowser()
         self.recon.setObjectName("sourcesRecon")
         self.recon.setAccessibleName(T("Reported vs observed"))
+        self.recon.setFrameShape(QtWidgets.QFrame.NoFrame)      # the card is the frame: no box in a box
+        self.recon.setStyleSheet("QTextBrowser { border:0; background:transparent; }")
         self.recon_frame = sk().cards().CardFrame(
             self.win, T("Reported vs observed"), self.recon)
         self.detail = QtWidgets.QTextBrowser()
@@ -1554,6 +1732,7 @@ class SourcesView(QtTab):
         self._compose()
         self._sig = None
         self.tree.restyle()
+        quiet_head(self, "Where each piece of information comes from.")
 
     def _compose(self):
         h = hm()
@@ -1562,16 +1741,13 @@ class SourcesView(QtTab):
         if form != self._form:
             self._form = form
             h.compose(self.stage, self.parts, h.SRC_FORMS[form])
-        orient, width = h.SRC_H.get(form, ("h", 0))
-        self.adds_lay.setDirection(QtWidgets.QBoxLayout.LeftToRight if orient == "h"
-                                   else QtWidgets.QBoxLayout.TopToBottom)
-        for fr in self.add_frames:
-            fr.setMaximumWidth(16777215)
+        width = h.SRC_W.get(form, 0)
         self.adds.setMinimumWidth(0)
         self.adds.setMaximumWidth(16777215)
         if width:
             self.adds.setFixedWidth(width)
-        self.detail_frame.setVisible(form == "Sleek")
+        self.detail_frame.setVisible(form in h.SRC_ABOUT)
+        self.detail_frame.setMinimumHeight(300 if form in ("Scope", "Fiber") else 0)
 
     def _about(self):
         """The selected source in plain words (Sleek's right-hand pane)."""
@@ -1756,8 +1932,9 @@ class HelpView(QtTab):
             card = hm().QuickCard(self.win, T(title), T(line))
             card.clicked.connect(lambda _b=False, i=i: self.open_topic(
                 self.QUICK[i][0]))
-            cl.addWidget(card)
+            cl.addWidget(card, 1)
             self.quick_cards.append(card)
+        cl.addStretch(0)
         for i, card in enumerate(self.quick_cards):
             card.idx = i + 1
         self.stage = QtWidgets.QWidget()            # the look arranges the parts in here
@@ -1813,6 +1990,7 @@ class HelpView(QtTab):
         self._compose()
         self.refill()
         self.open_topic("Start here")
+        quiet_head(self, "Plain answers, and how to read each screen.")
 
     def _compose(self):
         """Each look arranges questions, index and article its own way."""
@@ -1841,7 +2019,7 @@ class HelpView(QtTab):
             t.setMinimumHeight(176)
         else:
             t.setFixedWidth(tw)
-        self.art_part.setMaximumWidth(980 if form in ("Sleek", "Atlas", "Swiss") else big)
+        self.art_part.setMaximumWidth({"Sleek": 760, "Atlas": 980, "Swiss": 980}.get(form, big))
         self.cards.setFixedWidth(210) if qf == "strip" else (
             self.cards.setMinimumWidth(0), self.cards.setMaximumWidth(big))
 
@@ -1850,10 +2028,7 @@ class HelpView(QtTab):
         w = self.text.viewport().width()
         if w > 100 and abs(doc.textWidth() - w) > 1:
             doc.setTextWidth(w)
-        if self.win.style_name() == "Sleek":            # the article card fills the page: no blank canvas under it
-            self.text.setMaximumHeight(16777215)
-            return
-        self.text.setMaximumHeight(max(300, int(doc.size().height()) + 36))
+        self.text.setMaximumHeight(max(240, int(doc.size().height()) + 36))
 
     def showEvent(self, ev):
         super().showEvent(ev)
@@ -1963,6 +2138,10 @@ class HelpView(QtTab):
                 m.LOG.exception("Qt help %s", title)
                 b = tp["body"]
                 body = m.translate_lines(b if isinstance(b, str) else "")
+        for lead in (shown, tp["title"]):          # the heading already says it
+            if body.lstrip().lower().startswith(lead.lower() + "."):
+                body = body.lstrip()[len(lead) + 1:].lstrip()
+                break
         esc = qa.QtInspector._esc
         c = sk().ctx(self.win)
         html = [hm().heading_html(c, shown, n),

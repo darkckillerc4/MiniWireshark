@@ -32637,14 +32637,14 @@ Alerts — every alert separates what was observed from what it might mean. Thes
 INFO — normal activity ¦ INFO — activité normale ¦ INFO — actividad normal
 WARNING — worth a look ¦ AVERTISSEMENT — à vérifier ¦ AVISO — merece un vistazo
 DANGER — strong evidence of a real problem ¦ DANGER — indices sérieux d'un vrai problème ¦ PELIGRO — indicios sólidos de un problema real
-Show acknowledged ¦ Afficher les alertes traitées ¦ Mostrar las reconocidas
+Show acknowledged ¦ Afficher les traitées ¦ Mostrar reconocidas
 Investigate ¦ Enquêter ¦ Investigar
 Copy report ¦ Copier le rapport ¦ Copiar informe
 Go to related ¦ Aller à l'élément lié ¦ Ir a lo relacionado
 Mute for this device ¦ Masquer pour cet appareil ¦ Silenciar para este dispositivo
 Mute this type ¦ Masquer ce type ¦ Silenciar este tipo
 Mark expected ¦ Marquer comme attendu ¦ Marcar como esperado
-Acknowledge ¦ Marquer comme vu ¦ Reconocer
+Acknowledge ¦ Marquer vu ¦ Reconocer
 Related to ¦ Concerne ¦ Relacionado con
 Times ¦ Fois ¦ Veces
 Network map ¦ Carte du réseau ¦ Mapa de la red
@@ -34436,7 +34436,7 @@ Place / owner ¦ Lieu / propriétaire ¦ Lugar / propietario
 Place and owner ¦ Lieu et propriétaire ¦ Lugar y propietario
 Place and owner… ¦ Lieu et propriétaire… ¦ Lugar y propietario…
 Quiet Mode (or a network not marked as yours): ranked only on what was overheard; nothing was sent to check. ¦ Mode discret (ou réseau non marqué comme le vôtre) : classé uniquement d'après ce qui a été entendu ; rien n'a été envoyé pour vérifier. ¦ Modo silencioso (o una red no marcada como suya): ordenado solo con lo que se ha escuchado; no se envió nada para comprobar.
-Review ¦ Passer en revue ¦ Revisar
+Review ¦ Examiner ¦ Revisar
 Display paused at %d shown · %d in memory (still capturing) ¦ Affichage suspendu à %d affichés · %d en mémoire (la capture continue) ¦ Vista en pausa con %d mostrados · %d en memoria (la captura continúa)
 0 shown · %d in memory — no packet in memory matches this filter ¦ 0 affiché · %d en mémoire — aucun paquet en mémoire ne correspond à ce filtre ¦ 0 mostrados · %d en memoria — ningún paquete en memoria coincide con este filtro
 No findings yet. Full Power checks packets as they arrive, so packets from before it was switched on are not checked. ¦ Aucune constatation pour l'instant. La pleine puissance vérifie les paquets à leur arrivée : ceux d'avant son activation ne sont pas vérifiés. ¦ Aún no hay hallazgos. La máxima potencia comprueba los paquetes a medida que llegan, así que los de antes de activarla no se comprueban.
@@ -36227,7 +36227,7 @@ FIX ¦ À CORRIGER ¦ ARREGLAR
 Getting ready: a quick speed check (first start only) ¦ Préparation : un petit test de vitesse (premier démarrage seulement) ¦ Preparándose: una prueba rápida de velocidad (solo el primer inicio)
 Getting ready: setting up helpers (first time only) ¦ Préparation : installation des outils auxiliaires (première fois seulement) ¦ Preparándose: instalando las herramientas auxiliares (solo la primera vez)
 Getting ready: remembering how your screen draws text ¦ Préparation : mémorisation de l'affichage du texte sur votre écran ¦ Preparándose: recordando cómo dibuja el texto su pantalla
-Mark as seen ¦ Marquer comme vu ¦ Marcar como visto
+Mark as seen ¦ Marquer vu ¦ Marcar visto
 Seen ¦ Vu ¦ Visto
 If you know it, press Mark as seen. ¦ Si vous le connaissez, appuyez sur Marquer comme vu. ¦ Si lo conoce, pulse Marcar como visto.
 If it is expected, press Mark as seen. ¦ Si c'est normal, appuyez sur Marquer comme vu. ¦ Si es lo esperado, pulse Marcar como visto.
@@ -36280,6 +36280,19 @@ not sure ¦ pas sûr ¦ no seguro
 not confirmed ¦ non confirmé ¦ sin confirmar
 an open alert ¦ une alerte ouverte ¦ una alerta abierta
 not seen lately ¦ pas vu récemment ¦ no visto últimamente
+Checks only run while watching. ¦ Les vérifications ne tournent qu'en observation. ¦ Las comprobaciones solo se ejecutan mientras se observa.
+The checks, counted ¦ Les vérifications, comptées ¦ Las comprobaciones, contadas
+Warn. ¦ Avert. ¦ Aviso
+last minute ¦ dernière minute ¦ último minuto
+No open alerts on these devices. ¦ Aucune alerte ouverte sur ces appareils. ¦ Ninguna alerta abierta en estos dispositivos.
+Every packet, with its fields and bytes. ¦ Chaque paquet, avec ses champs et ses octets. ¦ Cada paquete, con sus campos y sus bytes.
+Where each piece of information comes from. ¦ D'où vient chaque information. ¦ De dónde viene cada dato.
+Plain answers, and how to read each screen. ¦ Des réponses simples, et comment lire chaque écran. ¦ Respuestas sencillas y cómo leer cada pantalla.
+No Pi-hole or AdGuard Home is connected. Add one with the buttons above to see every device's lookups. ¦ Aucun Pi-hole ni AdGuard Home n'est connecté. Ajoutez-en un avec les boutons ci-dessus pour voir les requêtes de chaque appareil. ¦ No hay ningún Pi-hole ni AdGuard Home conectado. Añada uno con los botones de arriba para ver las consultas de cada dispositivo.
+Details and bytes ¦ Détails et octets ¦ Detalles y bytes
+Packets over time ¦ Paquets au fil du temps ¦ Paquetes a lo largo del tiempo
+1 connection at the last reading ¦ 1 connexion à la dernière lecture ¦ 1 conexión en la última lectura
+%d connections at the last reading ¦ %d connexions à la dernière lecture ¦ %d conexiones en la última lectura
 """
 
 I18N = {"fr": {}, "es": {}}
