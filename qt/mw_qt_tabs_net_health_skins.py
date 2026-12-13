@@ -21,6 +21,10 @@ def short(k):
 
 
 def word(k):
+    if isinstance(k, dict):                  # an old result shown after Stop is "Not live", never "Not checked"
+        if k.get("stale") and k["sev"] == "unknown":
+            return T("Not live")
+        k = k["sev"]
     return {"danger": T("Needs attention"), "warning": T("Look at this"), "info": T("Info"), "ok": T("Fine"), "unknown": T("Not checked")}[k]
 
 
@@ -81,7 +85,7 @@ class Sleek(Base):
         x = r.x() + 18
         tls = self.wrapped(None, e["title"], 15, r.width() - 36, 2, None, True); dy = 20 * (len(tls) - 1)
         self.multi(ink, x, r.y() + 14, tls, 15, t["text"], 20, True)
-        ink.sev(x, r.y() + 48 + dy, e["sev"], False, 16); ink.tx(x + 24, r.y() + 41 + dy, word(e["sev"]), 13, t["text"], True)
+        ink.sev(x, r.y() + 48 + dy, e["sev"], False, 16); ink.tx(x + 24, r.y() + 41 + dy, word(e), 13, t["text"], True)
         h = ink.para(x, r.y() + 68 + dy, e["detail"], 13, t["muted"] if e["sev"] in ("ok", "unknown") else t["text"], r.width() - 36, 8)
         if tail(e):
             ink.para(x, r.y() + 78 + dy + h, T("What to do") + ": " + e["todo"], 13, t["text"], r.width() - 36, 8, True)
@@ -113,7 +117,7 @@ class Signal(Base):
         ink.hl(0, W, r.bottom() - .5, t["text"], 1, .3)
         ink.rect(QRectF(0, r.y() + 1, 8, r.height() - 2), c)
         ink.sev(20, r.y() + 20, e["sev"], False, 16)
-        ink.tx(44, r.y() + 12, word(e["sev"]).upper(), 12, t["text"], True, "mono", w=116)
+        ink.tx(44, r.y() + 12, word(e).upper(), 12, t["text"], True, "mono", w=116)
         self.multi(ink, 170, r.y() + 10, self.wrapped(None, e["title"], 15, 220, 2, None, True), 15, t["text"], 20, True)
         h = ink.para(400, r.y() + 12, e["detail"], 13, t["text"], W - 420, 3)
         if tail(e):
@@ -139,7 +143,7 @@ class Atlas(Base):
                 ink.vl(x - 12, 64, 170, t["border"], 1)
             ink.tx(x, 62, "%d" % n, 54, t["text"] if n else t["muted"], True, "serif", num=True)
             ink.sev(x + 2, 140, k, False, 16)
-            ink.tx(x + 26, 132, word(k), 15, t["text"], True, "serif", w=cw - 44)
+            ink.tx(x + 26, 132, T("Not live") if k == "unknown" and board.ctx.get("stale") else word(k), 15, t["text"], True, "serif", w=cw - 44)
             ink.rect(QRectF(x, 160, (cw - 36) * (n / max(1, board.ctx.get("total", 1))), 4), B().sevcol(t, k)) if n else None
 
     def head_paint(self, ink, r, e, st):
@@ -151,13 +155,13 @@ class Atlas(Base):
         t = ink.t; c = col(ink, e)
         if st.sel:
             ink.rect(r, t["select"], None, 1, 0, .3)
-        w = ink.tw(word(e["sev"]), 14, True, "serif")
+        w = ink.tw(word(e), 14, True, "serif")
         ink.tx(r.x() + 6, r.y() + 6, e["title"], 16, t["text"], loud(e), "serif", w=r.width() - w - 60)
         x0 = r.x() + 12 + ink.tw(e["title"], 16, loud(e), "serif"); x1 = r.right() - w - 30
         if x1 > x0 + 20:
             ink.hl(x0, x1, r.y() + 20, t["muted"], 1.2, None, [1, 4])
         ink.sev(r.right() - w - 26, r.y() + 14, e["sev"], False, 16)
-        ink.tx(r.right() - 4, r.y() + 6, word(e["sev"]), 14, c if False else t["text"], True, "serif", align="r")
+        ink.tx(r.right() - 4, r.y() + 6, word(e), 14, c if False else t["text"], True, "serif", align="r")
         dl = self.wrapped(None, e["detail"], 13, r.width() - 20, 3, "serif")
         self.multi(ink, r.x() + 6, r.y() + 30, dl, 13, t["muted"], 18, False, "serif")
         if tail(e):
@@ -200,10 +204,11 @@ class Scope(Base):
             if i == on:
                 ink.rect(q, c, None, 1, 2); ink.tx(q.center().x(), q.y() + 4, lab, 12, t["bg"], True, "mono", align="c")
             else:
-                ink.rect(q, None, t["border"], 1, 2, .5)        # an unlit lamp has no word: it is named once, on the lit one
+                ink.rect(q, None, t["border"], 1, 2, .5)        # an unlit lamp: its word, dimmed (never a blank chip)
+                ink.tx(q.center().x(), q.y() + 4, lab, 12, t["muted"], False, "mono", align="c")
         if k == "unknown":
-            q = QRectF(r.x() + 14, r.y() + 12, min(r.width() - 28, ink.tw(word("unknown").upper(), 12, False, "mono") + 20), 22)
-            ink.rect(q, None, t["border"], 1, 2); ink.tx(q.center().x(), q.y() + 4, word("unknown").upper(), 12, t["muted"], False, "mono", align="c")
+            q = QRectF(r.x() + 14, r.y() + 12, min(r.width() - 28, ink.tw(word(e).upper(), 12, False, "mono") + 20), 22)
+            ink.rect(q, None, t["border"], 1, 2); ink.tx(q.center().x(), q.y() + 4, word(e).upper(), 12, t["muted"], False, "mono", align="c")
         dl, hl, tl = self._ls(e, r.width())
         y = r.y() + 12 + 22 + 10
         for ln in hl:
@@ -238,10 +243,10 @@ class Fiber(Base):
                 ink.rect(QRectF(x0 + i * 15 + 1, y - 4, 8, 8), None, t["edge"], 1, 4, .5)
         tx = x0 + n * 15 + (20 if n else 0)
         if n:
-            ink.sev(tx, r.y() + 20, e["sev"], False, 16); ink.tx(tx + 22, r.y() + 13, word(e["sev"]), 13, t["text"], True)
+            ink.sev(tx, r.y() + 20, e["sev"], False, 16); ink.tx(tx + 22, r.y() + 13, word(e), 13, t["text"], True)
             ink.tx(tx, r.y() + 34, e["detail"], 13, t["muted"] if not loud(e) else t["text"], False, w=r.right() - tx - 12)
         else:
-            ink.sev(tx, r.y() + 44, e["sev"], False, 16); ink.tx(tx + 22, r.y() + 36, word(e["sev"]), 13, t["text"], True)
+            ink.sev(tx, r.y() + 44, e["sev"], False, 16); ink.tx(tx + 22, r.y() + 36, word(e), 13, t["text"], True)
             ink.tx(tx + 140, r.y() + 36, e["detail"], 13, t["muted"], False, w=r.right() - tx - 152)
         if tail(e):
             ink.tx(r.x() + 18, r.y() + 58, T("What to do") + ": " + e["todo"], 13, t["text"], True, w=r.width() - 30)
@@ -254,7 +259,7 @@ class Blueprint(Base):
     def _ls(self, e, cw):
         c = self.cx(cw)
         tl = self.wrapped(None, e["title"], 14, c[3] - c[2] - 14, 2, None, loud(e))
-        dl = self.wrapped(None, word(e["sev"]) + ": " + e["detail"] if loud(e) else e["detail"], 13, c[4] - c[3] - 14, 3)
+        dl = self.wrapped(None, word(e) + ": " + e["detail"] if loud(e) else e["detail"], 13, c[4] - c[3] - 14, 3)
         return tl, dl
 
     def rh(self, e, cw, board):
@@ -268,7 +273,9 @@ class Blueprint(Base):
     def decor(self, ink, board, W, H):
         t = ink.t; c = self.cx(W)
         ink.rect(QRectF(c[0], 4, W - 2 * self.m, 26), t["raised"], t["text"], 1.2)
-        for i, (x, s) in enumerate(zip(c[:5], (T("Item"), T("OK?"), T("Check"), T("Finding"), T("Sign")))):
+        beg = any(x.get("beg") for x in board.entries[:1])
+        for i, (x, s) in enumerate(zip(c[:5], (T("No.") if beg else T("Item"), T("OK?"), T("Check"),
+                                                T("What we found") if beg else T("Finding"), "" if beg else T("Sign")))):
             ink.tx(x + 8, 9, s.upper(), 12, t["text"], True, w=c[i + 1] - x - 10)
         for x in c[1:5]:
             ink.vl(x, 4, 30, t["text"], 1)
@@ -302,7 +309,8 @@ class Blueprint(Base):
         self.multi(ink, c[3] + 8, r.y() + 10, dl, 13, t["text"], 18)
         if tail(e):
             ink.tx(c[3] + 8, r.y() + 12 + 18 * max(1, len(tl), len(dl)), T("What to do") + ": " + e["todo"], 13, t["text"], True, w=c[4] - c[3] - 14)
-        ink.tx(c[4] + 10, r.y() + 10, "—" if k in ("unknown",) else "MW", 13, t["muted"], False, "mono")
+        if not e.get("beg"):
+            ink.tx(c[4] + 10, r.y() + 10, "—" if k in ("unknown",) else "MW", 13, t["muted"], False, "mono")
         if loud(e):
             ink.rect(QRectF(c[0], r.y(), 4, r.height()), t["danger"] if k == "danger" else t["warn_dot"])
 
@@ -350,8 +358,10 @@ class Studio(Base):
         y += 14
         if on >= 0:                         # only the lit state is named: the word is not repeated three times per card
             ink.tx(r.x() + 12 + on * (seg + 4), y, short(k), 11, t["text"], True)
+            if loud(e):                         # the bar's left end says what the red means
+                ink.tx(r.x() + 12, y, word(e), 11, c, True, w=max(40, seg - 8))
         else:
-            ink.tx(r.x() + 12, y, T("Not checked yet"), 11, t["muted"], False)
+            ink.tx(r.x() + 12, y, word(e) if e.get("stale") else T("Not checked yet"), 11, t["muted"], False)
         y += 18
         self.multi(ink, r.x() + 12, y, dl, 12, t["muted"] if not loud(e) else t["text"], 16)
         y += 16 * len(dl) + 6
@@ -379,11 +389,17 @@ class Swiss(Base):
 
     def decor(self, ink, board, W, H):
         t = ink.t; c = self._counts(board); n = c.get("danger", 0) + c.get("warning", 0)
-        ink.tx(self.m, 8, "%d" % n, 112, t["text"], True, num=True)
-        ink.rect(QRectF(self.m, 130, 96, 8), t["danger"] if n else t["good"])
-        ink.para(self.m, 150, T("need a look") if n != 1 else T("needs a look"), 16, t["text"], self.left - 40, 2, True)
+        stale = board.ctx.get("stale", 0)
+        nothing = not n and not c.get("ok") and not c.get("info") and c.get("unknown")     # no live verdict: "0 need a look" would read as all fine
+        ink.tx(self.m, 8, "\u2013" if nothing else "%d" % n, 112, t["muted"] if nothing else t["text"], True, num=True)
+        ink.rect(QRectF(self.m, 130, 96, 8), t["muted"] if nothing else t["danger"] if n else t["good"])
+        if nothing:
+            cap = (T("%d not live") if stale else T("%d not checked")) % c["unknown"]
+        else:
+            cap = T("need a look") if n != 1 else T("needs a look")
+        ink.para(self.m, 150, cap, 16, t["text"], self.left - 40, 2, True)
         y = 196
-        for k, lab in (("ok", T("Fine")), ("info", T("Info")), ("unknown", T("Not checked"))):
+        for k, lab in (("ok", T("Fine")), ("info", T("Info")), ("unknown", T("Not live") if stale else T("Not checked"))):
             if c.get(k):
                 ink.hl(self.m, self.left - 24, y, t["line"], 1)
                 ink.tx(self.m, y + 6, lab, 13, t["muted"]); ink.tx(self.left - 24, y + 6, str(c[k]), 13, t["text"], True, align="r", num=True)
@@ -400,7 +416,7 @@ class Swiss(Base):
         ink.hl(r.x(), r.right(), r.y() + .5, t["text"], 1)
         if loud(e):
             ink.rect(QRectF(r.x(), r.y(), 6, r.height()), col(ink, e))
-        ink.tx(r.x() + (14 if loud(e) else 0), r.y() + 10, word(e["sev"]), 12, t["muted"])
+        ink.tx(r.x() + (14 if loud(e) else 0), r.y() + 10, word(e), 12, t["muted"])
         tls = self.wrapped(None, e["title"], 17, r.width() - 14, 2, None, True)
         self.multi(ink, r.x() + (14 if loud(e) else 0), r.y() + 28, tls, 17, t["text"], 22, True)
         dy = 22 * (len(tls) - 1)
@@ -413,13 +429,20 @@ class Swiss(Base):
 class Root(Base):
     m, gap, head_h, row = 8, 0, 26, 22
 
+    X1, X2 = 150, 360                       # name column, detail column (the status word needs 12 characters: "desconocido")
+
+    def _x2(self, e):
+        return 178 if e.get("beg") else self.X2       # Beginner: the plain title on one line, the detail under it
+
     def _ls(self, e, cw):
-        return self.wrapped(None, e["detail"], 14, cw - 2 * self.m - 330, 3, "mono")
+        return self.wrapped(None, e["detail"], 14, cw - 2 * self.m - self._x2(e) - 12, 3, "mono")
 
     def rh(self, e, cw, board):
-        return 4 + 18 * max(1, len(self._ls(e, cw))) + (20 if tail(e) else 0)
+        return 4 + 18 * (max(1, len(self._ls(e, cw))) + (1 if e.get("beg") else 0)) + (20 if tail(e) else 0)
 
     def head_paint(self, ink, r, e, st):
+        if e.get("beg"):                    # a plain word, not a command
+            ink.tx(r.x(), r.y() + 5, "-- %s --" % e["title"], 14, ink.t["accent"], True, "mono"); return
         ink.tx(r.x(), r.y() + 5, "$ systemctl status --failed" if e["key"] == "h:att" else "-- %s --" % e["title"], 14, ink.t["accent"], True, "mono")
 
     def row_paint(self, ink, r, e, st):
@@ -430,12 +453,25 @@ class Root(Base):
             ink.rect(QRectF(r.x() - 4, y, r.width() + 8, r.height()), t["text"]); c = fg = t["bg"]
         glyph = {"danger": "x", "warning": "!", "ok": "*", "info": "i", "unknown": "?"}[k]
         ink.dot(r.x() + 7, y + 11, 5, c) if k in ("ok", "info") else (ink.rect(QRectF(r.x() + 2, y + 6, 10, 10), None, c, 1.5) if k == "unknown" else ink.dot(r.x() + 7, y + 11, 5, c))
-        ink.tx(r.x() + 22, y + 2, {"danger": T("failed"), "warning": T("degraded"), "ok": T("active"), "info": T("active"), "unknown": T("unknown")}[k], 14, c, k in ("danger", "warning"), "mono", w=90)
-        ink.tx(r.x() + 118, y + 2, e["key"] + ".check", 14, fg, False, "mono", w=190)
+        wd = {"danger": T("failed"), "warning": T("degraded"), "ok": T("active"), "info": T("active"), "unknown": T("unknown")}[k]
+        if e.get("beg"):
+            wd = word(e)
+        elif e.get("stale") and k == "unknown":
+            wd = T("not live")
+        ink.tx(r.x() + 22, y + 2, wd, 14, c, k in ("danger", "warning"), "mono", w=self.X1 - 30 if not e.get("beg") else 150)
+        nx = r.x() + self.X1
         dl = self._ls(e, r.width() + 2 * self.m)
-        self.multi(ink, r.x() + 318, y + 2, dl, 14, fg, 18, False, "mono")
+        if e.get("beg"):
+            nx = r.x() + 178
+            ink.tx(nx, y + 2, e["title"], 14, fg, True, "mono", w=r.width() - 190)
+            self.multi(ink, nx, y + 20, self.wrapped(None, e["detail"], 14, r.width() - 190, 3, "mono"), 14, t["muted"] if not loud(e) else fg, 18, False, "mono")
+            if tail(e):
+                ink.tx(nx, y + 22 + 18 * max(1, len(dl)), "-> " + e["todo"], 14, t["text"], False, "mono", w=r.width() - 190)
+            return
+        ink.tx(nx, y + 2, e["key"] + ".check", 14, fg, False, "mono", w=self.X2 - self.X1 - 10)
+        self.multi(ink, r.x() + self.X2, y + 2, dl, 14, fg, 18, False, "mono")
         if tail(e):
-            ink.tx(r.x() + 118, y + 4 + 18 * max(1, len(dl)), "-> " + e["todo"], 14, t["text"], False, "mono", w=r.width() - 130)
+            ink.tx(nx, y + 4 + 18 * max(1, len(dl)), "-> " + e["todo"], 14, t["text"], False, "mono", w=r.width() - self.X1 - 12)
 
 
 # ---------------------------------------------------------------- Phosphor: SYSTEM DIAGNOSTICS
@@ -453,7 +489,8 @@ class Phosphor(Base):
 
     def decor(self, ink, board, W, H):
         t = ink.t
-        ink.tx(self.m, 12, "== " + T("SYSTEM DIAGNOSTICS") + " ==", 18, t["accent"], True, "mono")
+        beg = any(x.get("beg") for x in board.entries[:1])
+        ink.tx(self.m, 12, "== " + (T("NETWORK CHECK-UP") if beg else T("SYSTEM DIAGNOSTICS")) + " ==", 18, t["accent"], True, "mono")
         p = ink.p; p.setPen(ink.e.pen(t["muted"], 1, [3, 3])); p.setBrush(Qt.NoBrush)
         p.drawRect(QRectF(self.m - 10, 46, W - 2 * self.m + 20, max(H - 56, 20)))
 
@@ -463,6 +500,8 @@ class Phosphor(Base):
     def row_paint(self, ink, r, e, st):
         t = ink.t; k = e["sev"]; y = r.y()
         tag = {"danger": "[FAIL]", "warning": "[WARN]", "ok": "[ OK ]", "info": "[INFO]", "unknown": "[ -- ]"}[k]
+        if e.get("beg"):                              # plain words for a beginner, not a log level
+            tag = {"danger": "[FIX!]", "warning": "[LOOK]", "ok": "[ OK ]", "info": "[INFO]", "unknown": "[ ?? ]"}[k]
         fg = t["text"]
         if st.sel or loud(e):
             c0 = t["accent"] if st.sel else t["danger"] if k == "danger" else t["muted"]
@@ -505,7 +544,7 @@ class Classic(Base):
             ink.rect(QRectF(0, y, W, r.height()), mix_hex(t["bg"], t["select"], .22), t["select"], 1, 0)
         ink.hl(0, W, r.bottom() - .5, t["border"], 1, .6)
         ink.sev(12, y + 17, e["sev"], False, 16)
-        ink.tx(36, y + 8, word(e["sev"]), 13, col(ink, e), True, w=132)
+        ink.tx(36, y + 8, word(e), 13, col(ink, e), True, w=132)
         ink.tx(180, y + 8, e["title"], 13, t["text"], True, w=252)
         h = ink.para(440, y + 8, e["detail"], 13, t["muted"] if e["sev"] in ("ok", "unknown") else t["text"], W - 460, 3)
         if tail(e):

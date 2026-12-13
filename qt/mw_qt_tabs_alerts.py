@@ -68,7 +68,7 @@ class DetailCard(QtWidgets.QFrame):
         # the real buttons live outside the scrolling text, pinned to the card's foot: never cut off, in any language
         foot = QtWidgets.QVBoxLayout(); foot.setSpacing(6); foot.setContentsMargins(14, 4, 14, 12)
         foot.addWidget(self.primary); foot.addWidget(self.ackb)
-        row2 = QtWidgets.QHBoxLayout(); row2.setSpacing(8)
+        row2 = QtWidgets.QHBoxLayout(); row2.setSpacing(8); self.row2 = row2
         row2.addWidget(self.copy); row2.addWidget(self.more); row2.addStretch(1); foot.addLayout(row2)
         outer.addLayout(foot)
         for b in (self.primary, self.ackb, self.copy, self.more):
@@ -197,6 +197,8 @@ def parts_text(st):
         bits.append(T("1 alert") if st.n_alert == 1 else T("%d alerts") % st.n_alert)
     if st.n_health:
         bits.append(T("1 health check") if st.n_health == 1 else T("%d health checks") % st.n_health)
+    if len(bits) == 1:                              # one kind only: "1 thing to check (1 health check)", no equals sign in prose
+        return st.headline + " (" + bits[0] + ")"
     return " + ".join(bits) + " = " + st.headline
 
 
@@ -239,13 +241,17 @@ class AlertsView(QtTab):
         lay.addWidget(bar)
         body = QtWidgets.QWidget(); bl = QtWidgets.QHBoxLayout(body); bl.setContentsMargins(0, 0, 0, 0); bl.setSpacing(0)
         self.list = nb().Board(self.win, "alerts", T("Alerts"))
-        self.list.changed.connect(self._sel_changed); self.list.opened.connect(self._open_key)
+        self.list.changed.connect(self._user_sel); self.list.opened.connect(self._open_key)
         self.list.toggled.connect(self._toggle_group); self.list.acted.connect(self._acted)
         self.list.setContextMenuPolicy(Qt.CustomContextMenu)
         self.list.customContextMenuRequested.connect(lambda pos: self._more_menu().exec(self.list.viewport().mapToGlobal(pos)))
         bl.addWidget(self.list, 1)
         self.card = DetailCard(self); bl.addWidget(self.card, 0)
         self.card.setContentsMargins(0, 0, 0, 0)
+        self.drawer_open = False                     # narrow windows: the inspector is a drawer, opened by choosing an alert
+        self.card.close_btn = QtWidgets.QPushButton(T("Close")); self.card.close_btn.setMinimumHeight(30)
+        self.card.close_btn.clicked.connect(self._close_drawer); self.card.close_btn.hide()
+        self.card.row2.insertWidget(2, self.card.close_btn)
         lay.addWidget(body, 1)
         self.empty = self.win.empty_state(self, "nodata", "All clear", "Anything unusual on your network shows up here.")
         lay.addWidget(self.empty, 1); self.empty.hide()
@@ -303,6 +309,13 @@ class AlertsView(QtTab):
                     status=T(str(v[6])), ack=bool(a.acknowledged), meaning=meaning,
                     tgt=txt().MEANING.get(a.kind, txt().GENERIC)[2], tip="%s\n%s, %s" % (title, who, when))
 
+    @staticmethod
+    def _group_title(akind, n, is_open):
+        """Closed: how many are folded in. Open: a plain label, because the list below is the count (never "6" above six rows)."""
+        if akind == "new_device":
+            return T("Devices that joined your network") if is_open else T("%d devices joined your network") % n
+        return T("Similar notices") if is_open else T("%d similar notices") % n
+
     def _entries(self, rows):
         """Sections: needs attention, new notices (the repeats folded), already handled."""
         sec = {"att": [], "info": [], "done": []}
@@ -336,8 +349,8 @@ class AlertsView(QtTab):
                         out.append(dict(kind="group", key=gk, sev="INFO", i=n, n=n, akind=r["akind"], count=len(grp), group=True,
                                         open=gk in self._open_groups, ack=False, ts=newest["ts"], when=newest["when"], ago=newest["when"],
                                         who="", meaning="", conf="", status="", act_label="", tgt="none",
-                                        title=(T("%d devices joined your network") % len(grp)) if r["akind"] == "new_device"
-                                        else T("%d similar notices") % len(grp), tip=T("Click to show or hide them")))
+                                        title=self._group_title(r["akind"], len(grp), gk in self._open_groups),
+                                        tip=T("Click to show or hide them")))
                         if gk in self._open_groups:
                             for m in grp:
                                 n += 1; out.append(dict(m, i=n, n=n))
@@ -391,7 +404,9 @@ class AlertsView(QtTab):
         self.bar.set_beginner(beg)
         self.ackb.setText(T("Mark as seen") if beg else T("Acknowledge"))
         self.ackb.setToolTip(T("Mark the chosen alerts as seen"))
-        self.count.setText(T("%d listed") % len(rows))
+        eng_ = load_style_engine()
+        classic = eng_ is not None and not (eng_.STATE.get("style") or "")
+        self.count.setText("" if classic else T("%d listed") % len(rows))      # Classic: the section titles already count them
         self.review.setEnabled(bool(serious))
         sig = (tuple((d["key"], d["when"], d["count"], d["ack"]) for d in rows), frozenset(self._open_groups), beg,
                qa.mw.CURRENT_LOCALE if hasattr(qa.mw, "CURRENT_LOCALE") else "")
@@ -439,6 +454,23 @@ class AlertsView(QtTab):
         al = self.model.alerts.alerts
         return [al[k] for k in self._selected_keys() if k in al]
 
+    def narrow(self):
+        w = self.window().width() if self.window() is not None else 1440
+        return w < 1100
+
+    def _user_sel(self, *_a):
+        if self.narrow():
+            self.drawer_open = True
+        self._sel_changed()
+
+    def _close_drawer(self):
+        self.drawer_open = False; self._sel_changed(); self.list.setFocus()
+
+    def resizeEvent(self, ev):
+        super().resizeEvent(ev)
+        if self._sig is not None and hasattr(self, "card"):
+            self._sel_changed()
+
     def _sel_changed(self, *_a):
         on = bool(self._selected_keys())
         self.ackb.setEnabled(on); self.details.setEnabled(on)
@@ -447,7 +479,9 @@ class AlertsView(QtTab):
         k = self.list.cur
         a = self.model.alerts.alerts.get(k)
         d = self._rows.get(k)
-        if a is None or d is None:
+        narrow = self.narrow()
+        self.card.close_btn.setVisible(narrow)
+        if a is None or d is None or (narrow and not self.drawer_open):
             self.card.setVisible(False); return
         self.card.setVisible(True)
         info = txt().MEANING.get(a.kind, txt().GENERIC)

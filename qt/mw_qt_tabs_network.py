@@ -311,7 +311,7 @@ class HealthView(QtTab):
             qa.mw.LOG.exception("Qt health")
             res, note, why = {}, "", ""
         demo = self.ctl.data_mode == "demo"
-        self._why = T("Demo data - checks run on live traffic") if demo else (T(why) if why else "")
+        self._why = T("Demo data: these checks use example data.") if demo else (T(why) if why else "")
         if getattr(self.ctl, "prober", None) is None and not self._why:
             self._why = T("Checks run from the classic window for now.")
         self.run.setEnabled(not self._why)
@@ -369,18 +369,19 @@ class HealthView(QtTab):
             i += 1
             todo = T(HEALTH_DO.get(k, "")) if sev in ("danger", "warning") and HEALTH_DO.get(k) else ""
             if k in self._stale:
-                txt_ = T("Last reading") + ": " + tr_check(txt_)
+                txt_ = T("Last result") + ": " + tr_check(txt_)
             else:
                 txt_ = tr_check(txt_)
-            return dict(kind="row", key=k, sev=sev, title=T(labels[k]), detail=txt_, todo=todo, n=i, i=i,
+            return dict(kind="row", key=k, sev=sev, title=T(labels[k]), detail=txt_, todo=todo, n=i, i=i, beg=beg, stale=k in self._stale,
                         tip="%s: %s\n%s" % (T(labels[k]), board().sys_word(sev), txt_))
         att = [r for r in rows if r[1] in ("danger", "warning")]; unk = [r for r in rows if r[1] == "unknown"]
         ok = [r for r in rows if r[1] == "ok"]; info = [r for r in rows if r[1] == "info"]
-        for key, ttl, grp in (("att", T("Needs attention (%d)"), att), ("unk", T("Not checked (%d)"), unk), ("ok", T("Fine (%d)"), ok + info)):
+        stale_n = sum(1 for r in unk if r[0] in self._stale)
+        for key, ttl, grp in (("att", T("Needs attention (%d)"), att), ("unk", T("Not live (%d)") if stale_n else T("Not checked (%d)"), unk), ("ok", T("Fine (%d)"), ok + info)):
             if grp:
-                ents.append(dict(kind="head", key="h:" + key, title=ttl % len(grp)))
+                ents.append(dict(kind="head", key="h:" + key, title=ttl % len(grp), beg=beg))
                 ents += [mk(*r) for r in grp]
-        self.list.set_entries(ents, dict(counts=cnt, total=n))
+        self.list.set_entries(ents, dict(counts=cnt, total=n, stale=stale_n))
         self.body_show(bool(rows))
 
     def body_show(self, has):

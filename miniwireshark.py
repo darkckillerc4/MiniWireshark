@@ -36248,6 +36248,38 @@ LAST RECEIVED ¦ DERNIER REÇU ¦ ÚLTIMO RECIBIDO
 LAST SENT ¦ DERNIER ENVOYÉ ¦ ÚLTIMO ENVIADO
 Menu ¦ Menu ¦ Menú
 Stopped. Your last reading is still on screen. Press Start watching to continue. ¦ Arrêté. Votre dernière lecture reste affichée. Appuyez sur Commencer à observer pour continuer. ¦ Detenido. Su última lectura sigue en pantalla. Pulse Empezar a observar para continuar.
+Page ¦ Page ¦ Página
+No new messages. Click to read the earlier ones. ¦ Aucun nouveau message. Cliquez pour lire les précédents. ¦ No hay mensajes nuevos. Haga clic para leer los anteriores.
+%d notice(s) from before you stopped. Click to read them. ¦ %d avis datant d'avant l'arrêt. Cliquez pour les lire. ¦ %d aviso(s) de antes de detenerse. Haga clic para leerlos.
+%d new message(s). Click to read them. ¦ %d nouveau(x) message(s). Cliquez pour les lire. ¦ %d mensaje(s) nuevo(s). Haga clic para leerlos.
+About this source ¦ À propos de cette source ¦ Acerca de esta fuente
+MiniWireshark sees this itself, so it is shown as fact. ¦ MiniWireshark le voit lui-même : c'est donc présenté comme un fait. ¦ MiniWireshark lo ve por sí mismo, así que se muestra como un hecho.
+A helper told us this. It is shown beside what this computer sees, never added to it. ¦ Un assistant nous l'a indiqué. C'est affiché à côté de ce que cet ordinateur voit, jamais mélangé. ¦ Un ayudante nos lo ha dicho. Se muestra junto a lo que ve este equipo, nunca mezclado con ello.
+Each line is one row; the meter is its part of the whole. ¦ Chaque ligne est un élément ; la jauge montre sa part du total. ¦ Cada línea es un elemento; el medidor muestra su parte del total.
+type ¦ type ¦ tipo
+state ¦ état ¦ estado
+moved ¦ échangé ¦ movido
+share ¦ part ¦ parte
+online ¦ en ligne ¦ en línea
+Not live ¦ Pas en direct ¦ No en vivo
+Not live (%d) ¦ Pas en direct (%d) ¦ No en vivo (%d)
+Last result ¦ Dernier résultat ¦ Último resultado
+%d not live ¦ %d pas en direct ¦ %d no en vivo
+%d not checked ¦ %d pas encore vérifiés ¦ %d sin comprobar
+not live ¦ pas en direct ¦ no en vivo
+NETWORK CHECK-UP ¦ BILAN DU RÉSEAU ¦ REVISIÓN DE LA RED
+What we found ¦ Ce que nous avons trouvé ¦ Lo que encontramos
+Demo data: these checks use example data. ¦ Données de démonstration : ces vérifications utilisent des exemples. ¦ Datos de demostración: estas comprobaciones usan datos de ejemplo.
+Devices that joined your network ¦ Appareils qui ont rejoint votre réseau ¦ Dispositivos que se unieron a su red
+Similar notices ¦ Avis similaires ¦ Avisos similares
+plus 1 health check ¦ et 1 contrôle de santé ¦ más 1 comprobación de salud
+plus %d health checks ¦ et %d contrôles de santé ¦ más %d comprobaciones de salud
+sure it is a real device ¦ appareil sûr ¦ dispositivo seguro
+probably real ¦ probablement réel ¦ probablemente real
+not sure ¦ pas sûr ¦ no seguro
+not confirmed ¦ non confirmé ¦ sin confirmar
+an open alert ¦ une alerte ouverte ¦ una alerta abierta
+not seen lately ¦ pas vu récemment ¦ no visto últimamente
 """
 
 I18N = {"fr": {}, "es": {}}
