@@ -541,7 +541,7 @@ class Data:
         return w / max(self.slots - 1, 1)
 
     def span_label(self):
-        return T_("last %d min") % self.win
+        return T_("last minute") if self.win == 1 else T_("last %d min") % self.win
 
     def ago(self, i):
         return T_("%s ago") % fmt_duration(self.span - 1 - i)
