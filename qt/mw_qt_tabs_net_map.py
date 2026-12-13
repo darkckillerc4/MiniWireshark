@@ -138,6 +138,18 @@ def edge_line(ink, r, n, col, a=.35, dash=None, wmul=1):
 
 # ------------------------------------------------------------------ Sleek: floating orbits, curved edges
 class Sleek(M):
+    def place(self, nodes, W, H):
+        """Busiest first, clockwise from the top; the busier a device, the closer to the router and the larger its mark."""
+        cx, cy = W / 2, H / 2
+        nodes.sort(key=lambda n: (-n["w"], n["label"]))
+        top = max([n["w"] for n in nodes] + [1]); R = .42 * min(W, H); cnt = max(1, len(nodes))
+        for i, n in enumerate(nodes):
+            sh = n["w"] / top; n["share"] = sh
+            a = -math.pi / 2 + 2 * math.pi * i / cnt
+            rr = R * (.62 + .36 * (1 - sh ** .5)) if cnt > 1 else R * .8
+            n["x"], n["y"] = cx + rr * math.cos(a), cy + rr * math.sin(a)
+        return (cx, cy)
+
     def edges(self, ink, nodes, r, sel):
         t = ink.t; p = ink.p
         for n in nodes:
@@ -145,7 +157,8 @@ class Sleek(M):
             dx, dy = n["x"] - r[0], n["y"] - r[1]; L = math.hypot(dx, dy) or 1
             cx, cy = mx - dy / L * L * .12, my + dx / L * L * .12
             pa = QPainterPath(QPointF(*r)); pa.quadTo(QPointF(cx, cy), QPointF(n["x"], n["y"]))
-            p.setBrush(Qt.NoBrush); p.setPen(ink.e.pen(t["text"], edge_w(n) * 1.2, [4, 4] if n["hollow"] else None, .28)); p.drawPath(pa)
+            wd = 1 + 5 * n.get("share", 0)                        # the line's weight is the device's share of the busiest
+            p.setBrush(Qt.NoBrush); p.setPen(ink.e.pen(t["text"], wd, [4, 4] if n["hollow"] else None, .22 + .3 * n.get("share", 0))); p.drawPath(pa)
 
     def bg(self, ink, W, H, r):
         t = ink.t
@@ -154,11 +167,15 @@ class Sleek(M):
 
     def node(self, ink, n, r, sel):
         t = ink.t; c = kcol(ink, n["kind"]); x, y = n["x"], n["y"]
-        ink.dot(x, y, 28, c, None, .10)
-        ink.rect(QRectF(x - 18, y - 18, 36, 36), t["surf"], t["danger"] if n["alert"] else c, 2 if not n["hollow"] else 1.2, 18)
-        glyph(ink, x, y, n["kind"], 18, c if not n["hollow"] else t["muted"])
-        sel_ring(ink, x, y, 18, sel)
-        lab(ink, n, x, y + 24)
+        k = 13 + 9 * n.get("share", 0)                              # radius: a bigger mark is a busier device
+        ink.dot(x, y, k + 10, c, None, .10)
+        ink.rect(QRectF(x - k, y - k, 2 * k, 2 * k), t["surf"], t["danger"] if n["alert"] else c, 2 if not n["hollow"] else 1.2, k)
+        glyph(ink, x, y, n["kind"], k, c if not n["hollow"] else t["muted"])
+        sel_ring(ink, x, y, k, sel)
+        lab(ink, n, x, y + k + 6, text="%s  %s" % (n["label"], ink.e.fmt_size(n["w"])) if n["w"] else None)
+
+    def fg(self, ink, W, H, r):
+        ink.tx(24, H - 30, T("Busiest devices are larger, closer and joined by a thicker line."), 12, ink.t["muted"])
 
     def router(self, ink, r):
         t = ink.t

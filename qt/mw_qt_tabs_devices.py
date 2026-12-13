@@ -224,8 +224,9 @@ class RowsView(QtTab):
         spec = spec_of(self.kind)
         if spec is None:
             return
-        vw = max(self.list.viewport().width(), 200)
+        vw = max(self.list.viewport().width(), 200) - 4          # a little slack: IconMode wraps a cell that fills the row exactly
         if spec.mode == "tiles":
+            vw -= 16                                     # room for the scrollbar: a tile that would wrap because of it never does
             cols = max(1, int(vw // spec.w)); cw = int(vw // cols)
             size = QtCore.QSize(cw, spec.h)
             self.list.setViewMode(QtWidgets.QListView.IconMode)
@@ -319,7 +320,7 @@ class RowsView(QtTab):
         spec = spec_of(self.kind)
         if spec is None or not rows:
             self.list.setMaximumHeight(16777215); self.list.setMinimumHeight(0); return
-        per = max(1, int(max(self.list.viewport().width(), 200) // spec.w)) if spec.mode == "tiles" else 1
+        per = max(1, int((max(self.list.viewport().width(), 200) - 20) // spec.w)) if spec.mode == "tiles" else 1
         need = -(-len(rows) // per) * self.cell.height() + 28
         room = max(self.height() - 180, 240)
         short = need < room * .6

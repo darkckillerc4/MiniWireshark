@@ -1692,7 +1692,9 @@ class HelpView(QtTab):
             QtGui.QTextOption.WrapAtWordBoundaryOrAnywhere)
         self.text.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self.text.setOpenLinks(False)
-        col.addWidget(self.text, 1)
+        col.addWidget(self.text, 100)
+        # the article is as tall as its text (up to the page): its buttons follow it, no blank card below
+        self.text.document().documentLayout().documentSizeChanged.connect(self._fit_text)
         self.show_bar = QtWidgets.QHBoxLayout()
         self.show_bar.setContentsMargins(20, 0, 0, 0)
         col.addLayout(self.show_bar)
@@ -1703,6 +1705,7 @@ class HelpView(QtTab):
         tr.addWidget(self.logs_btn)
         tr.addStretch(1)
         col.addLayout(tr)
+        col.addStretch(1)
         holder = QtWidgets.QWidget()
         holder.setLayout(col)
         holder.setMaximumWidth(980)
@@ -1714,6 +1717,21 @@ class HelpView(QtTab):
         self.list.selectionModel().currentChanged.connect(self._picked)
         self.refill()
         self.open_topic("Start here")
+
+    def _fit_text(self, size=None):
+        doc = self.text.document()
+        w = self.text.viewport().width()
+        if w > 100 and abs(doc.textWidth() - w) > 1:
+            doc.setTextWidth(w)
+        self.text.setMaximumHeight(max(300, int(doc.size().height()) + 36))
+
+    def showEvent(self, ev):
+        super().showEvent(ev)
+        QtCore.QTimer.singleShot(0, self._fit_text)
+
+    def resizeEvent(self, ev):
+        super().resizeEvent(ev)
+        QtCore.QTimer.singleShot(0, self._fit_text)
 
     def first_focus(self):
         return self.list
@@ -1842,6 +1860,7 @@ class HelpView(QtTab):
             f"a {{ color:{link}; text-decoration:none; font-weight:600; }}"
             "div { font-size:15px; }")
         self.text.setHtml("".join(html))
+        QtCore.QTimer.singleShot(0, self._fit_text)
         self._mark()
         return True
 
