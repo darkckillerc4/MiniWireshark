@@ -250,8 +250,9 @@ def count_checks(win, tag, st=None, view=None):
                  f", the status {st.headline!r}")
     parts = getattr(st, "parts", "")
     if n:               # "2 alerts + 1 health check" = the one count
-        got = sum(int(x) for x in
-                  re.findall(r"(\d+) (?:alerts?|health checks?)", parts))
+        # every number in the parts is one part ("2 alerts + 1 health
+        # check", "2 alertes + 1 contrôle de santé"): in any language
+        got = sum(int(x) for x in re.findall(r"\d+", parts))
         if got != n:
             fail(f"{tag}: the status parts {parts!r} do not add up to {n}")
     elif parts:
@@ -269,8 +270,9 @@ def folio_checks(win, tag, name):
     if re.search(r"\d", f):
         fail(f"{tag}: {name}: folio {f!r} reads as a number")
     if win.current_name() == name:
-        shown = re.sub(r"(REV\s*\S+|1:1|\d+:\d+:\d+|\d+:\d+)", "",
-                       win.page_folio.text())
+        rev = re.escape(mw.translate_text("REV"))    # "RÉV" in French
+        shown = re.sub(r"((?:REV|%s)\s*\S+|1:1|\d+:\d+:\d+|\d+:\d+)" % rev,
+                       "", win.page_folio.text())
         shown = re.sub(r"<[^>]*>", "", shown)
         if re.search(r"\d", shown):
             fail(f"{tag}: {name}: page folio {win.page_folio.text()!r} "

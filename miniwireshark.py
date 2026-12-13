@@ -32394,8 +32394,6 @@ def tr(key, **kwargs):
     so a missing translation never breaks the UI."""
     text = STRINGS.get(CURRENT_LOCALE, {}).get(key) or \
         STRINGS["en"].get(key, key)
-    if CURRENT_LOCALE == "fr":
-        text = french_punctuation(text)
     return text.format(**kwargs) if kwargs else text
 
 
@@ -37768,16 +37766,6 @@ def _i18n_lookup(s, table, loc):
     return None
 
 
-_FR_COLON = re.compile(r"(?<=[^\W\d_)\u00bb\u201d\u2019\"'])[ \u00a0]?:(?=\s|$)")
-
-
-def french_punctuation(text):
-    """French sets a non-breaking space before ':' ("Montrer : ..."), never
-    a bare colon and never a breakable space (so it cannot wrap to a line
-    start). Times (12:30) and URLs (https://) are left alone."""
-    return _FR_COLON.sub("\u00a0:", text) if ":" in text else text
-
-
 def translate_text(s, locale=None):
     """English UI text -> the current language (unchanged when English,
     unknown, or not text)."""
@@ -37796,8 +37784,6 @@ def translate_text(s, locale=None):
         if len(_I18N_CACHE) > 20000:
             _I18N_CACHE.clear()
         _I18N_CACHE[key] = out
-        if out is not s and loc == "fr":
-            out = french_punctuation(out)
         if out is not s:
             # second audit (#51): a nameless device's label inside a
             # translated sentence ("Avertissement : Device using a

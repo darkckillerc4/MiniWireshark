@@ -462,7 +462,9 @@ class Data:
         first = min(first, len(down) - 20)
         self.down, self.up, self.pk = down[first:], up[first:], pk[first:]
         self.span = len(self.down)
-        self.max = max(self.down + [1]); self.max_at = self.span - 1 - self.down[::-1].index(self.max)
+        real = max(self.down) if self.down else 0     # the busiest bin (0 when idle or sub-byte)
+        self.max = max(real, 1)                      # the scale never divides by 0
+        self.max_at = (self.span - 1 - self.down[::-1].index(real)) if self.down else 0
         self.up_peak = max(self.up + [1])
         self.devices = d["devices"]; self.sites = d["sites"]; self.alerts = d["alerts"]; self.protocols = d["protocols"]
         self.warn = [a for a in self.alerts if a["sev"] in ("WARNING", "CRITICAL", "HIGH", "DANGER")]
