@@ -358,8 +358,19 @@ class RowsView(QtTab):
         self.foot.setVisible(has and self.foot.height() > 0)
         self.empty.setVisible(not has)
         self.totals.setVisible(has and bool(self.totals.text()))
+        stale = has and self.ctl.data_mode == "idle"       # figures from the last session are greyed and say how old they are
+        eff = self.list.graphicsEffect()
+        if stale and eff is None:
+            eff = QtWidgets.QGraphicsOpacityEffect(self.list); eff.setOpacity(.55); self.list.setGraphicsEffect(eff)
+        elif not stale and eff is not None:
+            self.list.setGraphicsEffect(None)
         if has:
             self.totals.setText(self.totals_text(rows) if len(rows) * self.cell.height() < self.height() * .5 else "")
+            if stale:
+                last = max([getattr(d, "last_seen", 0) or 0 for d in self.model.registry.by_key.values()] + [0])
+                mins = int((time.time() - last) // 60) if last else 0
+                self.totals.setText((T("Last reading, %d min ago") % mins if mins else T("Last reading, less than a minute ago"))
+                                    + ". " + T("Nothing is being watched now."))
             self.totals.setVisible(bool(self.totals.text()))
         else:
             self.empty.kind = "filtered" if self.filtering() else "nodata"

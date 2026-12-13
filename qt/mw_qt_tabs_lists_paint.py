@@ -292,7 +292,8 @@ def sleek_flow(p, r, d, i, vmax, sel, t, dark, st):
         e.box(p, QRectF(x, y + 2, w, h - 4), e.C(t["accent"], .10), t["accent"], 1.5, radius=10)
     e.hline(p, x + 16, x + w - 16, y + h - .5, t["border"], 1)
     col = t["danger"] if not d["active"] else (t["good"] if d.get("open") else t["muted"])
-    e.dot(p, x + 22, y + h / 2, 5, col)
+    if not (d["active"] and d.get("open")):               # a dot only when something is not simply open: the state is in the words
+        e.dot(p, x + 22, y + h / 2, 5, col)
     fn, f = e.font(st, 14, True), e.font(st, 13)
     put(p, x + 42, y + 8, d["name"], fn, t["text"], w=w * .4)
     sub = " · ".join(s for s in (d["ip"], sub_of(d, "flow")) if s)
