@@ -3884,11 +3884,11 @@ _LOADER_FIELDS = ("bg", "side", "surface", "raised", "line", "text",
 _LOADER_SHAPE = {
     "Sleek": ("line", True, 8), "Signal / Voltage": ("line", False, 8),
     "Atlas": ("line", False, 6), "Scope": ("line", False, 6),
-    "Fiber": ("line", True, 6), "Blueprint": ("line", False, 6),
-    "Studio": ("line", True, 8), "Swiss": ("line", False, 8),
+    "Fiber": ("trace", True, 6), "Blueprint": ("dim", False, 6),
+    "Studio": ("meter", True, 16), "Swiss": ("line", False, 8),
     "Root": ("cells", False, 10), "Phosphor": ("cells", False, 10)}
 # styles whose look carries a soft light (the bar gets a faint halo)
-_LOADER_GLOW = ("Scope", "Fiber")
+_LOADER_GLOW = ("Scope",)
 _LOADER_MONO = ("Root", "Phosphor")
 _LOADER_MONO_FALLBACK = ("Cascadia Mono", "Consolas", "DejaVu Sans Mono",
                          "Menlo", "Liberation Mono", "Courier New")
@@ -4007,17 +4007,23 @@ def draw_fin_mark(canvas, x, y, size, colour):
 class _LoaderBar(tk.Frame):
     """The loading screen's progress bar: drawn on a canvas, in the style's
     accent over a track that shows on its background, and eased towards
-    each new value (about 120 ms, so a jump from 38 to 52 % glides instead
-    of snapping). Terminal looks draw it as a row of cells. The percentage
-    is set in the window's own font, beside the bar (`pct_at` "right") or
-    as a big numeral above it ("above"). `bar["value"]` works like ttk's."""
+    each new value (about 120 ms). Each family of looks draws its own bar:
+    a line or pill, terminal cells, a dimension line (Blueprint), a link
+    trace between two nodes (Fiber) or a segmented meter (Studio). The
+    percentage is drawn on the canvas, on the bar's own centre line, at
+    the right end (`pct_at` "right"), or is a big numeral above ("above").
+    `bar["value"]` works like ttk's."""
 
     EASE_S = 0.12
+    GAP = 12                       # bar end to percent, the same everywhere
 
     def __init__(self, master, look, fonts, reduce_motion=False, width=None,
-                 pct_at="right", graticule=False):
+                 pct_at="right", graticule=False, labels=None):
         self.look = look
         self.graticule = graticule
+        self.labels = labels
+        self.fonts = fonts
+        self.pct_at = pct_at
         super().__init__(master, bg=look["bg"])
         kind, rounded, height = look["shape"]
         self.kind, self.rounded, self.h = kind, rounded, height
@@ -4028,26 +4034,35 @@ class _LoaderBar(tk.Frame):
         self._t = time.perf_counter()
         self._job = None
         self._still = bool(reduce_motion)
-        self.canvas = tk.Canvas(self, height=height + 2 * self.pad
-                                + (10 if graticule else 0),
-                                bg=look["bg"], highlightthickness=0, bd=0,
+        try:
+            self.lh = int(fonts["pct"].metrics("linespace"))
+            self.pw = int(fonts["pct"].measure("100%"))
+        except (tk.TclError, AttributeError, KeyError):
+            self.lh, self.pw = 18, 44
+        under = 10 if (graticule or kind == "meter") else 0
+        if kind == "trace" and labels:
+            under = 18
+        self.under = under
+        self.ch = max(height + 2 * self.pad, 12 if kind == "trace" else 0,
+                      self.lh if pct_at == "right" else 0) + under
+        self.canvas = tk.Canvas(self, height=self.ch, bg=look["bg"],
+                                highlightthickness=0, bd=0,
                                 **({"width": width} if width else {}))
-        self.pct = tk.Label(self, text="0%", bg=look["bg"],
-                            fg=look.get("text", look["muted"]),
-                            font=fonts["pct"], width=4 if pct_at == "right"
-                            else 0, anchor="e" if pct_at == "right" else "w")
+        self.pct = None
         if pct_at == "above":
+            self.pct = tk.Label(self, text="0%", bg=look["bg"],
+                                fg=look.get("text", look["muted"]),
+                                font=fonts["pct"], anchor="w")
             self.pct.pack(side="top", anchor="w", pady=(0, 6))
             self.canvas.pack(side="top", fill="x", expand=True)
         else:
-            self.pct.pack(side="right", padx=(14, 0))
             self.canvas.pack(side="left", fill=None if width else "x",
                              expand=not width)
         self.canvas.bind("<Configure>", lambda e: self._draw())
 
     def fit(self, width=None):
         """A fixed bar length (the start-up screen) or the full row."""
-        if self.pct.pack_info().get("side") == "top":
+        if self.pct_at == "above":
             return
         self.canvas.configure(width=width or 10)
         self.canvas.pack_configure(fill="none" if width else "x",
@@ -4094,15 +4109,27 @@ class _LoaderBar(tk.Frame):
     def _draw(self):
         c = self.canvas
         try:
-            w = max(2, c.winfo_width())
+            W = max(2, c.winfo_width())
         except tk.TclError:
             return
-        lk, h, y0 = self.look, self.h, self.pad
+        lk, h = self.look, self.h
         c.delete("all")
         frac = self.shown / 100.0
-        if self.kind == "cells":                 # [#####-----]
-            n = 28
-            gap = 3
+        rowh = self.ch - self.under
+        cy = rowh / 2.0                  # the one centre line: bar and percent
+        y0 = cy - h / 2.0
+        w = W
+        if self.pct_at == "right":
+            w = max(10, W - self.pw - self.GAP)
+            c.create_text(W, cy, text=f"{int(self.shown)}%", anchor="e",
+                          fill=lk.get("text", lk["muted"]),
+                          font=self.fonts["pct"])
+        elif self.pct:
+            self.pct.config(text=f"{int(self.shown)}%")
+        k = self.kind
+        if k in ("cells", "meter"):
+            n = 28 if k == "cells" else 24
+            gap = 3 if k == "cells" else 2
             cw = (w - gap * (n - 1)) / n
             full = int(round(frac * n))
             for i in range(n):
@@ -4110,6 +4137,43 @@ class _LoaderBar(tk.Frame):
                 c.create_rectangle(
                     x0, y0, x0 + cw, y0 + h, width=0,
                     fill=lk["accent"] if i < full else self.track)
+            if k == "meter":             # a level scale under the meter
+                f = self.fonts.get("small")
+                for i in range(5):
+                    x = min(w - 1, i * (w - 1) / 4)
+                    c.create_line(x, y0 + h + 3, x, y0 + h + 7,
+                                  fill=lk["muted"])
+        elif k == "dim":                 # a dimension line, end ticks
+            c.create_line(0, cy, w, cy, fill=lk["muted"])
+            for x in (1, w - 1):
+                c.create_line(x, cy - 7, x, cy + 7, fill=lk["muted"])
+            for x, d in ((1, 1), (w - 1, -1)):
+                c.create_line(x, cy, x + 6 * d, cy - 3, fill=lk["muted"])
+                c.create_line(x, cy, x + 6 * d, cy + 3, fill=lk["muted"])
+            if frac > 0:
+                c.create_rectangle(1, cy - h / 2.0, max(2, (w - 2) * frac),
+                                   cy + h / 2.0, width=0, fill=lk["accent"])
+        elif k == "trace":               # a link between two nodes
+            r = 5
+            x1, x2 = r + 1, w - r - 1
+            c.create_line(x1, cy, x2, cy, fill=self.track, width=2)
+            xh = x1 + (x2 - x1) * frac
+            if frac > 0:
+                c.create_line(x1, cy, xh, cy, fill=lk["accent"], width=2)
+            for x, on in ((x1, True), (x2, frac >= 0.999)):
+                c.create_oval(x - r, cy - r, x + r, cy + r, width=2,
+                              outline=lk["accent"] if on else self.track,
+                              fill=lk["accent"] if on else lk["bg"])
+            if 0 < frac < 0.999:
+                c.create_oval(xh - 3, cy - 3, xh + 3, cy + 3, width=0,
+                              fill=lk["accent"])
+            if self.labels:
+                f = self.fonts.get("small")
+                yy = cy + r + 12
+                c.create_text(0, yy, text=self.labels[0], anchor="w",
+                              fill=lk["muted"], font=f)
+                c.create_text(w, yy, text=self.labels[1], anchor="e",
+                              fill=lk["muted"], font=f)
         else:
             r = h / 2.0 if self.rounded else 0
             self._bar(c, 0, w, self.track, r, h, y0)
@@ -4127,7 +4191,6 @@ class _LoaderBar(tk.Frame):
                 c.create_line(x, y0 + h + 3, x, y0 + h + (9 if i % 5 == 0
                                                           else 6),
                               fill=lk["muted"])
-        self.pct.config(text=f"{int(self.shown)}%")
 
     @staticmethod
     def _bar(c, x0, x1, color, r, h, y0=0):
@@ -4229,13 +4292,12 @@ class LoaderWindow(tk.Frame):
             mono_fam = _loader_family(("Cascadia Mono",), True)
             self._fonts = dict(
                 title=F(root=self, family=disp, size=22, weight="bold"),
-                sub=F(root=self, family=body, size=12),
-                status=F(root=self, family=body, size=12, weight="bold"),
+                sub=F(root=self, family=body, size=13),
+                status=F(root=self, family=body, size=13),
                 small=F(root=self, family=body, size=10),
                 small_b=F(root=self, family=body, size=10, weight="bold"),
                 mono_small=F(root=self, family=mono_fam, size=10),
-                pct=F(root=self, family=mono_fam if mono else body, size=12,
-                      weight="bold"),
+                pct=F(root=self, family=mono_fam if mono else body, size=12),
                 big=F(root=self, family=disp, size=44, weight="bold"),
                 boot=F(root=self, family=mono_fam, size=11),
                 boot_b=F(root=self, family=mono_fam, size=13, weight="bold"),
@@ -4263,6 +4325,11 @@ class LoaderWindow(tk.Frame):
         self.term = style in _LOADER_MONO
         self.swiss = style == "Swiss"
         self.scope = style == "Scope"
+        self.atlas = style == "Atlas"
+        self.bp = style == "Blueprint"
+        self.fiber = style == "Fiber"
+        self.studio = style == "Studio"
+        self.signal = style == "Signal / Voltage"
         self.booting = self.mode != "maintenance"
         self._top = None
         title = {"Root": "root@miniwireshark:~# starting",
@@ -4276,7 +4343,7 @@ class LoaderWindow(tk.Frame):
         self.left = left
         self.mrow = tk.Frame(left, bg=self.bg)
         self.swiss_tab = tk.Frame(left, bg=self.accent, height=6, width=64)
-        msz = 20 if self.term else 28 if self.swiss or self.scope else 64
+        msz = 20 if self.term else 28 if self.swiss or self.scope else 40
         self.mark = tk.Canvas(self.mrow, width=msz, height=msz, bg=self.bg,
                               highlightthickness=0, bd=0)
         draw_fin_mark(self.mark, 0, 0, msz, self.accent)
@@ -4323,9 +4390,41 @@ class LoaderWindow(tk.Frame):
         blook["text"] = self.fg
         blook["glow"] = style in _LOADER_GLOW
         blook["shape"] = _LOADER_SHAPE.get(style, ("line", False, 8))
+        # each look's own pieces: Atlas plate rules, a hairline (Signal,
+        # Blueprint) and Blueprint's drawing title block
+        def _rules(parent, n):
+            f = tk.Frame(parent, bg=self.bg)
+            for i in range(n):
+                tk.Frame(f, bg=self.line if i else self.accent, width=360,
+                         height=2 if not i else 1).pack(
+                    pady=(0, 3) if i < n - 1 else 0)
+            return f
+        self.rules_top = _rules(hdr, 2)
+        self.rules_bot = _rules(body, 2)
+        self.plate_lbl = tk.Label(body, text=translate_text("Plate I"),
+                                  bg=self.bg, fg=self.muted, font=fn["small"])
+        self.hair = tk.Frame(self, bg=self.line, height=1)
+        self.tblock = tk.Canvas(body, width=460, height=30, bg=self.bg,
+                                highlightthickness=0, bd=0)
+        if self.bp:
+            cells = ((translate_text("Drawing"), translate_text("Starting up")),
+                     (translate_text("Sheet"), "A1"), (translate_text("Scale"), "1:1"))
+            self.tblock.create_rectangle(0, 0, 459, 29, outline=self.muted)
+            x = 0
+            for (k, v), wd in zip(cells, (220, 120, 120)):
+                if x:
+                    self.tblock.create_line(x, 0, x, 30, fill=self.muted)
+                self.tblock.create_text(x + 8, 15, anchor="w", text=k,
+                                        fill=self.muted, font=fn["small"])
+                self.tblock.create_text(x + 8 + fn["small"].measure(k) + 8, 15,
+                                        anchor="w", text=v, fill=self.fg,
+                                        font=fn["small"])
+                x += wd
         self.progress = _LoaderBar(
             body, blook, fn, pct_at="above" if self.swiss else "right",
             graticule=self.scope,
+            labels=(translate_text("This computer"),
+                    translate_text("Your network")) if self.fiber else None,
             reduce_motion=bool(self.config.get(
                 "appearance.reduce_motion", False)) if self.config
             else False)
@@ -4405,11 +4504,13 @@ class LoaderWindow(tk.Frame):
         boot = self.booting
         for w in (self.deco, self.swiss_tab, self.mrow, self.title_lbl, self.mark,
                   self.sub_lbl, self.left, self.status_lbl, self.progress,
-                  self.speed_lbl, self.boot_txt):
+                  self.speed_lbl, self.boot_txt, self.rules_top,
+                  self.rules_bot, self.plate_lbl, self.hair, self.tblock):
             with contextlib.suppress(tk.TclError):
                 w.pack_forget()
         side = (40 if self.term else 64) if boot and (
-            self.term or self.swiss or self.scope) else 28
+            self.term or self.swiss or self.scope or self.signal or self.bp
+            or self.studio) else 28
         self.hdr.configure(padx=side)
         self.body.configure(padx=side)
 
@@ -4422,7 +4523,54 @@ class LoaderWindow(tk.Frame):
             self.swiss_tab.pack(anchor="w", pady=(0, 18))
         self.sub_lbl.configure(anchor="center" if boot and not (
             self.term or self.swiss) else "w")
-        if boot and self.scope:
+        leftish = self.signal or self.bp or self.studio
+        if boot and leftish:
+            # Signal: a board line under the title row; Blueprint: a
+            # drawing title block under a dimension line; Studio: the
+            # name over a segmented level meter with its scale
+            self.left.pack(anchor="w", fill="x")
+            self.mrow.pack(anchor="w")
+            self.mark.pack(side="left")
+            self.title_lbl.pack(side="left", padx=(12, 0))
+            if self.signal:
+                self.hair.pack(fill="x", padx=64, before=self.body)
+            self.status_lbl.configure(anchor="w", justify="left",
+                                      font=self._font_names["sub"],
+                                      fg=self.muted)
+            self.status_lbl.pack(fill="x", pady=(28 if not self.studio
+                                                 else 22, 0),
+                                 before=self.card)
+            self.progress.pack(fill="x", pady=(12, 4), before=self.card)
+            if self.bp:
+                self.tblock.pack(anchor="w", pady=(22, 0), before=self.card)
+        elif boot and self.atlas:
+            # a plate: double rule over the title, double rule under the
+            # bar, the plate number between
+            self.left.pack(anchor="center")
+            self.rules_top.pack(before=self.left, pady=(0, 20))
+            self.mrow.pack()
+            self.mark.pack(side="top", pady=(0, 12))
+            self.title_lbl.pack(side="top")
+            self.status_lbl.configure(anchor="center", justify="center",
+                                      font=self._font_names["sub"],
+                                      fg=self.muted)
+            self.status_lbl.pack(fill="x", pady=(18, 0), before=self.card)
+            self.progress.pack(pady=(12, 4), before=self.card)
+            self.rules_bot.pack(pady=(14, 6), before=self.card)
+            self.plate_lbl.pack(before=self.card)
+            wide = 360
+        elif boot and self.fiber:
+            self.left.pack(anchor="center")
+            self.mrow.pack()
+            self.mark.pack(side="top", pady=(0, 16))
+            self.title_lbl.pack(side="top")
+            self.status_lbl.configure(anchor="center", justify="center",
+                                      font=self._font_names["sub"],
+                                      fg=self.muted)
+            self.status_lbl.pack(fill="x", pady=(30, 0), before=self.card)
+            self.progress.pack(pady=(14, 4), before=self.card)
+            wide = 420
+        elif boot and self.scope:
             # an instrument panel: left-aligned readout in a hairline frame,
             # the bar over a graticule, the percentage at the bar's end
             self.left.pack(anchor="w", fill="x")
@@ -4441,7 +4589,8 @@ class LoaderWindow(tk.Frame):
             self.mark.pack(side="top", pady=(0, 18))
             self.title_lbl.pack(side="top")
             self.status_lbl.configure(anchor="center", justify="center",
-                                      font=self._font_names["sub"])
+                                      font=self._font_names["sub"],
+                                      fg=self.muted)
             self.status_lbl.pack(fill="x", pady=(26, 0), before=self.card)
             self.progress.pack(pady=(16, 4), before=self.card)
             wide = 360
@@ -4467,13 +4616,15 @@ class LoaderWindow(tk.Frame):
             self.mark.pack(side="left", padx=(0, 10))
             self.title_lbl.pack(side="left")
             self.status_lbl.configure(anchor="w", justify="left",
-                                      font=self._font_names["status"])
+                                      font=self._font_names["status"],
+                                      fg=self.fg)
             self.status_lbl.pack(fill="x", before=self.card)
             self.progress.pack(fill="x", pady=(10, 4), before=self.card)
         self.progress.fit(wide)
         if boot and not self.term:
             self.speed_lbl.configure(
-                anchor="w" if self.swiss or self.scope else "center")
+                anchor="w" if self.swiss or self.scope or leftish
+                else "center")
         else:
             self.speed_lbl.configure(anchor="w")
         self.speed_lbl.pack(fill="x", before=self.card)
