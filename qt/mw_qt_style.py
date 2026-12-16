@@ -1320,6 +1320,8 @@ def atlas(p, D, t, dark, st, w, h):
     f = serif(T14); fm = QFontMetricsF(f); ncol = 2 if not narrow else 1
     cwid = (p3[2] - 44 - 32 * (ncol - 1)) / ncol
     nrows = int((p3[3] - 64) // 34) if not narrow else 3
+    if len(D.busy()) > ncol * nrows and not narrow:      # the "N more" line has a row of its own: whole lines, descenders included, inside the card
+        nrows = max(1, int((p3[3] - 64 - 24) // 34))
     devs = D.busy()[:ncol * nrows]
     for i, d in enumerate(devs):
         cx_ = p3[0] + 22 + (i // nrows) * (cwid + 32); yy = p3[1] + 54 + (i % nrows) * 34
@@ -1327,7 +1329,7 @@ def atlas(p, D, t, dark, st, w, h):
         a = text(p, cx_, yy, nm, f, ink, raw=True); b = fm.horizontalAdvance(v); dots = ""
         while fm.horizontalAdvance(dots + " .") < cwid - a - b - 14: dots += " ."
         text(p, cx_ + a + 4, yy, dots, f, t["muted"], raw=True); text(p, cx_ + cwid, yy, v, num_font(st, T14, role="serif"), ink, "r", raw=True)
-    more_line(p, p3[0] + 22, p3[1] + p3[3] - 24, len(devs), D, st, t)
+    more_line(p, p3[0] + 22, min(p3[1] + p3[3] - 28, p3[1] + 54 + min(nrows, len(devs)) * 34 - 4), len(devs), D, st, t)
 
 
 ATLAS_DEV_H = 190      # the Devices plate: three rows in two columns, and the "more" line
@@ -1639,7 +1641,9 @@ def _blueprint(p, D, t, dark, st, w, h):
         gh = 220
     else:
         gw = int(iw * .60); gx = ix + 70; gy = top + 40
-        gh = max(280, h - gy - m - 40 - band_h - 70, min(420, (STATE.get("vh") or 0) - gy - 56))      # tall enough for the title block and five protocol rows, and the plot fills the first screen
+        vh_ = STATE.get("vh") or 0
+        # the whole sheet (frame closed, schedule band in) is the first screen: the plot takes what is left of the viewport
+        gh = max(190, min(420, vh_ - gy - 304)) if vh_ else max(280, h - gy - m - 40 - band_h - 70)
     label(ix, top + 4, T_("Download"), head)      # the window is said once, by the dimension line under the chart
     mid = mirror(p, (gx, gy, gw - 70, gh), D, t, dark, st, line=1.4, linear=True, fill=0, band=False, grid=False, labels=False, ink=ink, dn_col=ink, legend_on=False, up_label=False)
     # hatch under the trace, the drawing's one texture
@@ -1657,6 +1661,13 @@ def _blueprint(p, D, t, dark, st, w, h):
     for k in range(n30 + 1):
         xk = gx + (gw - 70) * (1 - k * 30 / max(D.axis_s, 1)); vline(p, xk, mid, mid + 6, ink, 1)
         if k % 2 == 0 and n30 <= 8 or k % 4 == 0: label(xk, mid + 8, "-%ds" % (k * 30) if k else "now", mono, t["muted"], "c")
+    if D.axis_s - n30 * 30 >= 12:      # the window does not end on a 30 s tick: its far end is named too, so the ruler and the dimension line say the same
+        vline(p, gx, mid, mid + 6, ink, 1); label(gx, mid + 8, "-" + fmt_duration(D.axis_s), mono, t["muted"], "c")
+    if max(D.dn_mean + [0]) > D.top * 1.02:      # clipped peaks are said, and each is capped with a chevron
+        for (qx, qy), v in zip(pts, D.dn_mean):
+            if v > D.top:
+                ch_ = QPainterPath(); ch_.moveTo(qx - 4, gy + 7); ch_.lineTo(qx, gy + 1); ch_.lineTo(qx + 4, gy + 7); p.strokePath(ch_, pen(ink, 1.2))
+        label(gx + gw - 70, gy - 22, T_("Peaks above %s are cut off") % fmt_rate(D.top), mono, t["muted"], "r")
     dy = mid + 40
     hline(p, gx, gx + gw - 70, dy, ink, .8); vline(p, gx, dy - 8, dy + 8, ink, .8); vline(p, gx + gw - 70, dy - 8, dy + 8, ink, .8)
     for ax, sg in ((gx, 1), (gx + gw - 70, -1)):
@@ -1708,7 +1719,7 @@ def _blueprint(p, D, t, dark, st, w, h):
 
 
 def need_blueprint(w):
-    return (16 + 140 + 40 + 220 + 70 + 120 + 58 + 28 + 3 * 28 + 80) if w < 1100 else (32 + 150 + 40 + 280 + 86 + 30 + 3 * 28 + 70)
+    return (16 + 140 + 40 + 220 + 70 + 120 + 58 + 28 + 3 * 28 + 80) if w < 1100 else (32 + 150 + 40 + 190 + 86 + 30 + 3 * 28 + 70)
 
 
 # ---------------------------------------------------------------- Studio: a mixing desk, VU needles and a LED ladder
@@ -1849,7 +1860,7 @@ def swiss(p, D, t, dark, st, w, h):
         ft_ = head_font(st, 30, True)      # the page's title, in the first columns, level with the figure
         text(p, gx(0), y + 28, fit(T_("Dashboard"), ft_, cspan(0, 3)), ft_, ink, raw=True)
     y += 28
-    hs = 72 if not narrow else 48
+    hs = 72 if not narrow else 40
     fb = head_font(st, hs, True); v, u = split_rate(D.now_down)
     wv = text(p, gx(0 if narrow else 3), y, v, fb, ink, raw=True)
     fu = head_font(st, 24 if not narrow else 24, True)
@@ -1871,9 +1882,9 @@ def swiss(p, D, t, dark, st, w, h):
     hline(p, m, w - m, y + 3, t["border"], 1); box(p, (gx(0 if narrow else 3), y + 1, wv, 3), ink); y += 28     # a grey hair rule across, a black rule under the big figure: red stays for the action
     # small multiples: ONE shared scale, so the upload really is small
     series = (("Download", D.dn_mean, D.now_down, 2, False), ("Upload", D.up_mean, D.now_up, 2, False), (pk_stat(D)[0], D.pk_mean, D.now_pk, 2, False))     # rates: one stroke (2 px, solid); the scale caption says what differs
-    sh_ = 96 if not narrow else 52
+    sh_ = 96 if not narrow else 40
     vm = nice(max(D.dn_mean + [1]) * 1.1); vp = nice(max(D.pk_mean + [1]) * 1.1)
-    pad_ = 58 if not narrow else 46
+    pad_ = 58 if not narrow else 38
     rec((m, y - 8, w - 2 * m, 28 + sh_ + pad_), True)       # the small multiples move as one
     span = 4 if not narrow else 2
     for i, (lab, vals, now, lw, dsh) in enumerate(series):
@@ -1904,17 +1915,18 @@ def swiss(p, D, t, dark, st, w, h):
         hline(p, x0, x0 + wd, y, ink, 2); text(p, x0, y + 8, title, font(st, T14, True), ink, raw=True)
         n = max(2 if narrow else 3, min(5, int((min(h, STATE.get("vh") or h) - y - 56 - 40 - 20) // 48)))      # one 48 px row pitch in every column: the fold cuts between rows; 20 px for "N more"
         if c == 0:
+            RP = 44 if narrow else 48
             ry = y + (30 if narrow else 40)
             vfit = min(h, STATE.get("vh") or h) - 4 - ry        # the rows that fit, and the "N more" line that names the rest must fit too: else drop a row
-            nd = min(n, 5, len(D.devices), max(1, int(vfit // 48)))
+            nd = min(n, 5, len(D.devices), max(1, int(vfit // RP)))
             if len(D.devices) > nd:
-                nd = min(nd, max(1, int((vfit - 18) // 48)))
+                nd = min(nd, max(1, int((vfit - 18) // RP)))
             rec((m, y - 4, w - 2 * m, ry - y + 4), True)
             for i in range(nd):
-                rec((m, ry + i * 48 - 4, w - 2 * m, 48), True)
-            rec((m, ry + nd * 48 - 4, w - 2 * m, 18), True) if len(D.devices) > nd else None
-            dev_rows(p, x0, ry, wd, D, st, t, nd, 48, bar=False, colour=ink)
-            more_line(p, x0, ry + nd * 48 - 4, nd, D, st, t)      # the rest is named, never silently cut
+                rec((m, ry + i * RP - 4, w - 2 * m, RP), True)
+            rec((m, ry + nd * RP - 4, w - 2 * m, 18), True) if len(D.devices) > nd else None
+            dev_rows(p, x0, ry, wd, D, st, t, nd, RP, bar=False, colour=ink)
+            more_line(p, x0, ry + nd * RP - 4, nd, D, st, t)      # the rest is named, never silently cut
         elif c == 1:
             for i, (nm, b) in enumerate(D.protocols[:n]):
                 yy = y + 40 + i * 48; hline(p, x0, x0 + wd, yy - 4, ink, 1, .35)
@@ -2138,7 +2150,7 @@ def phosphor(p, D, t, dark, st, w, h):
     yy = m + 34
     for ln in wrap(D.detail(), f, w - 2 * m, 2):     # the reasons are the point of the screen: wrap, never elide
         text(p, m, yy, ln, f, dim, raw=True); yy += 20
-    gy = yy + 18; gap = 16; foot = 56
+    gy = yy + 18; gap = 16; foot = 56 if narrow else 26      # wide: the panels run down to the end of the page, no void above the buttons
     avail = h - gy - foot
     if narrow:
         sch, dvh = _narrow_fill(gy, 190, 232, 130, 110)       # the scope and the device list share what is left of the first screen
@@ -2214,7 +2226,7 @@ def need_phosphor(w):
     if w < 1100:
         a, b = _narrow_fill(130, 190, 232, 130, 110)
         return 16 + 60 + a + b + 262 + 190 + 4 * 16 + 56 + 60
-    return 32 + 90 + 240 + 16 + 210 + 56
+    return 32 + 90 + 240 + 16 + 210 + 26
 
 
 DRAW = dict(Sleek=sleek, Signal=signal, Atlas=atlas, Scope=scope, Fiber=fiber, Blueprint=blueprint,
