@@ -335,7 +335,7 @@ class HealthView(QtTab):
         title = qa.split_emoji(self.win.tab_label("health"))[1]
         if stale_ok and not bad:
             said = T("Checks only run while watching").lower() in self._why.lower()      # the line under the head already says it
-            detail = ("" if said else T("Checks only run while watching") + ". ") + (T("%d of %d were fine when you stopped") % (stale_ok, n))
+            detail = ("" if said else T("Checks only run while watching") + ". ") + (T("%d of %d were fine at the last check") % (stale_ok, n))
             level = "notice"
         elif not rows or (cnt["unknown"] == n):
             detail = T("Nothing checked yet") + ". " + (T("%d of %d checks haven't run. Start watching, then Run checks now.") % (cnt["unknown"], n) if n else "")
@@ -373,7 +373,7 @@ class HealthView(QtTab):
             i += 1
             todo = T(HEALTH_DO.get(k, "")) if sev in ("danger", "warning") and HEALTH_DO.get(k) else ""
             title = T(_txt().BEG_TITLE[k]) if beg and k in _txt().BEG_TITLE else T(labels[k])
-            if k in self._stale and not beg:     # no figure under a Not live badge, and the sentence is said once (the page head), not on every row
+            if k in self._stale:                 # no figure under a Not live badge, and the sentence is said once (the page head), not on every row
                 txt_ = ""
             elif beg and sev == "unknown":       # a Beginner's tile always says something: when the check runs
                 txt_ = T("Checked only while watching")
@@ -392,7 +392,7 @@ class HealthView(QtTab):
         att = [r for r in rows if r[1] in ("danger", "warning")]; unk = [r for r in rows if r[1] == "unknown"]
         ok = [r for r in rows if r[1] == "ok"]; info = [r for r in rows if r[1] == "info"]
         stale_n = sum(1 for r in unk if r[0] in self._stale)
-        for key, ttl, grp in (("att", T("Needs attention (%d)"), att), ("unk", T("Not live (%d)") if stale_n else T("Not checked (%d)"), unk), ("ok", T("Fine (%d)"), ok + info)):
+        for key, ttl, grp in (("att", T("Needs attention (%d)"), att), ("unk", T("Last results, not checked now (%d)") if stale_n else T("Not checked (%d)"), unk), ("ok", T("Fine (%d)"), ok + info)):
             if grp:
                 ents.append(dict(kind="head", key="h:" + key, title=ttl % len(grp), beg=beg, stale=key == "unk" and bool(stale_n)))
                 ents += [mk(*r) for r in grp]

@@ -22,7 +22,7 @@ def short(k):
 def word(k):
     if isinstance(k, dict):                  # an old result shown after Stop is "Not live", never "Not checked"
         if k.get("stale") and k["sev"] == "unknown":
-            return ""                        # the section title says "Not live" once; a row keeps its hollow mark only
+            return T("Was fine") if k.get("last") else ""      # the section title says "not checked now" once; a row shows its last result, dimmed
         k = k["sev"]
     return {"danger": T("Needs attention"), "warning": T("Look at this"), "info": T("Info"), "ok": T("Fine"), "unknown": T("Not checked")}[k]
 
@@ -65,7 +65,9 @@ class Base(B().Skin):
                 ink.rect(r, t["select"], None, 1, 0, .3)
         x = r.x() + 12
         ink.sev(x, r.center().y(), "unknown", False, 14)
-        ink.tx(x + 22, r.center().y() - 9, e["title"], 13, t["muted"] if self.compact_idle != "rule" else t["text"], False, mono, w=r.width() - 40)   # no Fine / Info tag: nothing is being measured
+        ink.tx(x + 22, r.center().y() - 9, e["title"], 13, t["muted"] if self.compact_idle != "rule" else t["text"], False, mono, w=r.width() - 150)   # nothing is being measured: only the last result, dimmed
+        if e.get("last"):
+            ink.tx(r.right() - 12, r.center().y() - 8, T("Was fine"), 12, t["muted"], False, mono, align="r", w=110)
 
     def nlines(self, board, e, px, w, n=2, role=None):
         eng, style, _d, _t = B().look()
@@ -167,11 +169,11 @@ class Atlas(Base):
         idle = bool(board.ctx.get("stale"))
         if idle and not c.get("danger") and not c.get("warning"):   # not watching: one truth, two counts that never overlap
             ink.hl(self.m + 22, W - self.m - 22, 52, t["text"], 1)
-            for i, (n, lab) in enumerate(((c.get("unknown", 0), T("Not live")), (board.ctx.get("last_ok", 0), T("Fine when you stopped")))):
+            for i, (n, lab) in enumerate(((board.ctx.get("last_ok", 0), T("Fine at the last check")), (max(0, c.get("unknown", 0) - board.ctx.get("last_ok", 0)), T("Never checked")))):
                 x = self.m + 22 + i * 2 * cw
                 if i:
                     ink.vl(x - 12, 64, 170, t["border"], 1)
-                ink.tx(x, 62, "%d" % n, 54, t["muted"] if i else t["text"], True, "serif", num=True)
+                ink.tx(x, 62, "%d" % n, 54, t["text"] if n else t["muted"], True, "serif", num=True)
                 ink.tx(x + 2, 132, lab, 15, t["text"], True, "serif", w=2 * cw - 30)
             return
         ink.hl(self.m + 22, W - self.m - 22, 52, t["text"], 1)
@@ -345,7 +347,7 @@ class Blueprint(Base):
 
     def _cols(self):
         """(status, check, finding) column indexes; finding is None when idle."""
-        return (0, 1, 2) if self._beg else (1, 2, None if self._idle else 3)
+        return (1, 2, None) if self._idle else (0, 1, 2) if self._beg else (1, 2, 3)
 
     def _ls(self, e, cw):
         c = self.cx(cw); si, ci, fi = self._cols()
@@ -390,7 +392,7 @@ class Blueprint(Base):
         if not self._beg:
             ink.tx(c[0] + 8, r.y() + 10, "%02d" % e["n"], 13, t["muted"], False, "mono", num=True)
         ink.sev(c[si] + 18, r.y() + 18, k, False, 16)                   # the state's own mark, not a form checkbox
-        wd = T("Not live") if e.get("idle") else word(e)
+        wd = (T("Was fine") if e.get("last") else T("Not run yet")) if e.get("idle") else word(e)
         ink.tx(c[si] + 34, r.y() + 10, wd, 13, t["text"] if loud(e) else t["muted"], loud(e), w=c[si + 1] - c[si] - 40)
         tl, dl = self._ls(e, st.W)
         self.multi(ink, c[ci] + 8, r.y() + 10, tl, 14, t["text"], 18, loud(e))
@@ -487,7 +489,12 @@ class Swiss(Base):
         t = ink.t; c = self._counts(board); n = c.get("danger", 0) + c.get("warning", 0)
         stale = board.ctx.get("stale", 0)
         nothing = not n and not c.get("ok") and not c.get("info") and c.get("unknown")     # no live verdict: "0 need a look" would read as all fine
-        if nothing:                    # idle: a quiet count of checks that are not running, not a dash or a verdict
+        lok = board.ctx.get("last_ok", 0) if stale else 0
+        if nothing and lok:            # idle: the last readings, said once ("not checked now" is the list's title); the counts never overlap
+            ink.tx(self.m, 8, "%d" % lok, 64, t["text"], True, num=True)
+            ink.para(self.m, 84, T("Fine at the last check"), 16, t["muted"], self.left - 40, 2, True)
+            c["unknown"] = max(0, c["unknown"] - lok)
+        elif nothing:                  # idle: a quiet count of checks that are not running, not a dash or a verdict
             ink.tx(self.m, 8, "%d" % c["unknown"], 64, t["muted"], True, num=True)
             ink.para(self.m, 84, T("Not live") if stale else T("Not checked"), 16, t["muted"], self.left - 40, 2, True)
         else:
@@ -496,8 +503,8 @@ class Swiss(Base):
             ink.para(self.m, 150, T("need a look") if n != 1 else T("needs a look"), 16, t["text"], self.left - 40, 2, True)
         y = 196
         c["ok"] = c.get("ok", 0) + c.pop("info", 0)           # one "Fine" count, the same as the list's "Fine (12)"
-        for k, lab in (("ok", T("Fine")), ("unknown", T("Not live") if stale else T("Not checked"))):
-            if c.get(k) and not (nothing and k == "unknown"):
+        for k, lab in (("ok", T("Fine")), ("unknown", T("Never checked") if lok else T("Not live") if stale else T("Not checked"))):
+            if c.get(k) and not (nothing and k == "unknown" and not lok):
                 ink.hl(self.m, self.left - 24, y, t["line"], 1)
                 ink.tx(self.m, y + 6, lab, 13, t["muted"]); ink.tx(self.left - 24, y + 6, str(c[k]), 13, t["text"], True, align="r", num=True)
                 y += 30
@@ -556,7 +563,7 @@ class Root(Base):
         if e.get("beg"):
             wd = word(e)
         elif e.get("stale") and k == "unknown":
-            wd = T("not live")
+            wd = T("was fine") if e.get("last") else T("not run yet")
         ink.tx(r.x() + 22, y + 2, wd, 14, c, k in ("danger", "warning"), "mono", w=self.X1 - 30 if not e.get("beg") else 150)
         nx = r.x() + self.X1
         dl = self._ls(e, r.width() + 2 * self.m)
@@ -604,7 +611,7 @@ class Phosphor(Base):
         tag = {"danger": "[FAIL]", "warning": "[WARN]", "ok": "[ OK ]", "info": "[INFO]", "unknown": "[ -- ]"}[k]
         if e.get("beg"):                              # plain words for a beginner, not a log level
             tag = {"danger": T("Needs attention"), "warning": T("Look at this"), "ok": T("Fine"), "info": T("Fine"),
-                   "unknown": T("Not live") if e.get("stale") else T("Not checked")}[k].upper()
+                   "unknown": (T("Was fine") if e.get("last") else T("Not run yet")) if e.get("stale") else T("Not checked")}[k].upper()
         fg = t["text"]
         if st.sel or loud(e):
             c0 = t["accent"] if st.sel else t["danger"] if k == "danger" else t["muted"]
