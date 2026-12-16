@@ -949,6 +949,35 @@ class DetailTree(QtWidgets.QTreeWidget):
         super().resizeEvent(ev)
         w = ev.size().width()
         self.setColumnWidth(0, int(max(120, min(260, w * .46))))
+        QtCore.QTimer.singleShot(0, self._snap)
+
+    def showEvent(self, ev):
+        super().showEvent(ev)
+        par = self.parentWidget()
+        if par is not None and not getattr(self, "_watching", False):
+            self._watching = True
+            par.installEventFilter(self)
+        QtCore.QTimer.singleShot(0, self._snap)
+
+    def eventFilter(self, obj, ev):
+        if ev.type() == QtCore.QEvent.Resize and obj is self.parentWidget():
+            QtCore.QTimer.singleShot(0, self._snap)
+        return super().eventFilter(obj, ev)
+
+    def _snap(self):
+        """Whole rows: the tree ends on its last whole row, never through one (the strip below it stays empty)."""
+        par = self.parentWidget()
+        if par is None or par.layout() is None or not self.isVisible():
+            return
+        self.setMaximumHeight(16777215)
+        par.layout().activate()
+        rh = self.sizeHintForRow(0)
+        if rh < 4:
+            return
+        top = self.viewportMargins().top()
+        vh = self.height() - top - 2 * self.frameWidth()
+        if self.verticalScrollBar().maximum() > 0 and vh % rh:
+            self.setMaximumHeight(self.height() - vh % rh)
 
 
 class TrafficStrip(QtWidgets.QWidget):
