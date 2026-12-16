@@ -900,15 +900,32 @@ class WholeRowsTable(QtWidgets.QTableView):
     is an empty margin under the last row), so no row is ever cut, at
     either end, whatever the pane's height."""
 
+    base_rh = 0
+
     def updateGeometries(self):
         super().updateGeometries()          # sets the header's top margin
         m = self.viewportMargins()
-        rh = self.verticalHeader().defaultSectionSize() or 24
+        vh = self.verticalHeader()
+        base = self.base_rh or vh.defaultSectionSize() or 24
         inner = self.height() - 2 * self.frameWidth() - m.top()
-        spare = max(0, inner - self.horizontalScrollBar().height()
-                    if self.horizontalScrollBar().isVisible() else inner) % rh
+        if self.horizontalScrollBar().isVisible():
+            inner -= self.horizontalScrollBar().height()
+        # rows share the height exactly (a few px taller than the look's row), so no blank strip is left under the last one
+        n = max(1, inner // base) if inner > 0 else 1
+        rh = max(base, inner // n)
+        if self.base_rh and vh.defaultSectionSize() != rh and inner > base:
+            vh.setDefaultSectionSize(rh)
+        spare = max(0, inner - rh * n) if inner > 0 else 0
+        self._rh = self.rowHeight(0) if self.model() and self.model().rowCount() else rh
         if m.bottom() != spare:
             self.setViewportMargins(m.left(), m.top(), m.right(), spare)
+
+    def paintEvent(self, ev):
+        mdl = self.model()
+        if mdl is not None and mdl.rowCount() and self.rowHeight(0) != getattr(self, "_rh", 0):
+            self._rh = self.rowHeight(0)
+            QtCore.QTimer.singleShot(0, self.updateGeometries)   # rows added or the look set another height
+        super().paintEvent(ev)
 
 
 class LeftText(QtWidgets.QStyledItemDelegate):
@@ -1090,6 +1107,12 @@ class PacketModel(QtCore.QAbstractTableModel):
         self.endResetModel()
 
 
+def pk():
+    import sys
+    return sys.modules.get("mw_qt_tabs_tools_packets") or __import__(
+        "mw_qt_tabs_tools_packets")
+
+
 def quiet_head(view, line):
     """A page that is not about alerts: its own one-line purpose in the page head, not the overall "3 things to check" chip."""
     win = view.win
@@ -1155,13 +1178,8 @@ class PacketsView(QtTab):
         if hasattr(QtGui.QFont, "Tag"):              # tabular digits
             with contextlib.suppress(Exception):
                 self.num_font.setFeature(QtGui.QFont.Tag("tnum"), 1)
-        hdr = self.table.horizontalHeader()
-        fm = self.table.horizontalHeader().fontMetrics()
-        for i, w in enumerate((64, 86, 170, 170, 76, 64, 56)):
-            head = str(self.model_.headerData(i, Qt.Horizontal))
-            self.table.setColumnWidth(i, max(w, fm.horizontalAdvance(head)
-                                             + 28))   # translated heads fit
-        hdr.setStretchLastSection(True)
+        self.table.horizontalHeader().setStretchLastSection(True)
+        self._widths()
         self.table.selectionModel().currentRowChanged.connect(self._picked)
         self.detail = DetailTree()
         self.detail.setObjectName("packetDetail")
@@ -1189,16 +1207,48 @@ class PacketsView(QtTab):
         self.comb_split.setChildrenCollapsible(False)
         self.fr_comb = sk().cards().CardFrame(self.win, T("Details and bytes"), self.comb_split)
         self.strip = TrafficStrip(self)                        # Scope
+        P = pk()
+        self.ticket = P.Ticket(self)                           # Signal: the boarding pass
+        self.summary = P.Summary(self)                         # Sleek: the reading pane's header
+        self.bridge = P.Bridge(self)                           # Studio: the meter bridge
+        self.dl_mail, self.dl_flap = P.MailDelegate(self), P.FlapDelegate(self)
+        self.dl_meter = P.MeterDelegate(self)
+        self.dl_proto = sk().ProtoDelegate(self)
+        self.dl_left = LeftText(self.table)
+        self.read_box = QtWidgets.QWidget()                    # Sleek: summary, fields, bytes in one card
+        self.read_lay = QtWidgets.QVBoxLayout(self.read_box)
+        self.read_lay.setContentsMargins(0, 0, 0, 0)
+        self.read_lay.setSpacing(6)
+        self.read_lay.addWidget(self.summary)
+        self.lab_det, self.lab_hex = QtWidgets.QLabel(T("Details")), QtWidgets.QLabel(T("Bytes"))
+        for lb in (self.lab_det, self.lab_hex):
+            lb.setObjectName("muted")
+        self.read_lay.addWidget(self.lab_det)
+        self.read_lay.addWidget(self.lab_hex)
+        self.fr_read = sk().cards().CardFrame(self.win, T("Selected packet"), self.read_box)
+        self.board_bottom = QtWidgets.QWidget()                # Signal: ticket | tabs
+        bl = QtWidgets.QHBoxLayout(self.board_bottom)
+        bl.setContentsMargins(0, 0, 0, 0)
+        bl.setSpacing(12)
+        self.board_lay = bl
+        self.console = QtWidgets.QWidget()                     # Studio: the bridge over the desk
+        cl_ = QtWidgets.QVBoxLayout(self.console)
+        cl_.setContentsMargins(0, 0, 0, 0)
+        cl_.setSpacing(8)
+        cl_.addWidget(self.bridge)
+        self.console_lay = cl_
         self.holder = QtWidgets.QVBoxLayout()
         self.holder.setContentsMargins(0, 0, 0, 0)
         lay.addLayout(self.holder, 1)
         self.split = None
         self.leader = Leader(self)
         self.leader.hide()
-        self.table.selectionModel().currentRowChanged.connect(lambda *_: (self.strip.update(), self.leader.update()))
+        self.table.selectionModel().currentRowChanged.connect(lambda *_: (
+            self.strip.update(), self.leader.update(), self.ticket.update(), self.summary.update()))
         self.table.verticalScrollBar().valueChanged.connect(lambda *_: self.leader.update())
         self.model_.modelReset.connect(self.strip.update)
-        self.model_.rowsInserted.connect(lambda *_: self.strip.update())
+        self.model_.modelReset.connect(self.bridge.update)
+        self.model_.rowsInserted.connect(lambda *_: (self.strip.update(), self.bridge.update()))
         self.count = empty_line()
         lay.addWidget(self.count)
         self.on_style()
@@ -1280,6 +1330,14 @@ class PacketsView(QtTab):
             sp.setSizes([int(H * .58), int(H * .42)])
             if mode == "comb":
                 self.comb_split.setSizes([int(W * .45), int(W * .55)])
+        elif mode == "mail":
+            sp.setSizes([int(W * .4), int(W * .6)])
+        elif mode == "board":
+            sp.setSizes([int(H * .6), int(H * .4)])
+        elif mode == "console":
+            inner = sp.layout().itemAt(1).widget()
+            inner.setSizes([int(W * .4), int(W * .6)])
+            inner.widget(0).setSizes([int(H * .5), int(H * .5)])
         elif mode == "strip":
             inner = sp.layout().itemAt(1).widget()
             inner.setSizes([int(W * .62), int(W * .38)])
@@ -1342,9 +1400,9 @@ class PacketsView(QtTab):
         self.detail.addTopLevelItem(it)
         it.setFirstColumnSpanned(True)      # the whole sentence, not cut
 
-    LAYOUT = {"Sleek": "stack", "Signal / Voltage": "tabs", "Atlas": "bottom",
+    LAYOUT = {"Sleek": "mail", "Signal / Voltage": "board", "Atlas": "bottom",
               "Scope": "strip", "Fiber": "left", "Blueprint": "comb",
-              "Studio": "left2", "Swiss": "stack3", "Root": "stack3b",
+              "Studio": "console", "Swiss": "stack3", "Root": "stack3b",
               "Phosphor": "cols3b", "": "stack"}
 
     def _relayout(self):
@@ -1356,17 +1414,27 @@ class PacketsView(QtTab):
         S = QtWidgets.QSplitter
         f_tab, f_det, f_hex = self.frames
         self.tabs_w.clear()                     # the panes go back to their own frames
+        for w_ in (self.fr_read, self.board_bottom, self.console):
+            w_.setParent(None)
         for f in self.frames:
+            self.read_lay.removeWidget(f.inner)
             f.setParent(None)
             f.lay.addWidget(f.inner)
             f.inner.show()                      # a tab page is hidden when it leaves the tabs
-        for w_ in (self.fr_tabs, self.fr_comb, self.strip):
+        for w_ in (self.fr_tabs, self.fr_comb, self.strip, self.ticket, self.bridge):
             w_.setParent(None)
+        old_desk = getattr(self, "_desk", None)
+        if old_desk is not None:                # the console's inner splitter goes with the look
+            old_desk.hide()
+            old_desk.setParent(None)
+            old_desk.deleteLater()
+            self._desk = None
         f_tab.title = "" if self.win.style_name() == "Swiss" else T("Packets")   # the page head already says it
         if self.split is not None:
             self.split.hide()
             self.split.setParent(None)
-            self.split.deleteLater()
+            if self.split is not self.console:
+                self.split.deleteLater()
 
         def sp(orient, *ws):
             w = S(orient)
@@ -1375,7 +1443,32 @@ class PacketsView(QtTab):
                 w.addWidget(x)
             return w
         V, H = Qt.Vertical, Qt.Horizontal
-        if mode == "tabs":
+        if mode == "mail":
+            self.read_lay.insertWidget(2, f_det.inner, 3)
+            self.read_lay.insertWidget(4, f_hex.inner, 2)      # after the "Bytes" label
+            for w_ in (f_det.inner, f_hex.inner, self.fr_read):
+                w_.show()
+            top = sp(H, f_tab, self.fr_read)
+            top.setStretchFactor(0, 2)
+            top.setStretchFactor(1, 3)
+        elif mode == "board":
+            self.tabs_w.addTab(f_det.inner, T("Details"))
+            self.tabs_w.addTab(f_hex.inner, T("Bytes"))
+            self.board_lay.addWidget(self.ticket)
+            self.board_lay.addWidget(self.fr_tabs, 1)
+            self.ticket.show()
+            top = sp(V, f_tab, self.board_bottom)
+            top.setStretchFactor(0, 3)
+            top.setStretchFactor(1, 2)
+        elif mode == "console":
+            desk = sp(H, sp(V, f_det, f_hex), f_tab)
+            desk.setStretchFactor(1, 3)
+            self._desk = desk
+            self.console_lay.addWidget(self.bridge, 0)
+            self.console_lay.addWidget(desk, 1)
+            self.bridge.show()
+            top = self.console
+        elif mode == "tabs":
             self.tabs_w.addTab(f_det.inner, T("Details"))
             self.tabs_w.addTab(f_hex.inner, T("Bytes"))
             top = sp(V, f_tab, self.fr_tabs)
@@ -1443,6 +1536,57 @@ class PacketsView(QtTab):
         self._sized = False
         self.holder.addWidget(top)
 
+    def _widths(self, mode=""):
+        """Column widths; a header always fits its (translated, capitalised) words."""
+        hdr = self.table.horizontalHeader()
+        fm = hdr.fontMetrics()
+        base = (64, 86, 170, 170, 76, 64, 56)
+        if mode == "board":
+            base = (80, 96, 230, 230, 120, 90, 80)
+        elif mode == "console":
+            base = (56, 76, 130, 130, 92, 76, 56)
+        for i, w in enumerate(base):
+            head = str(self.model_.headerData(i, Qt.Horizontal))
+            self.table.setColumnWidth(i, max(w, int(fm.horizontalAdvance(head.upper()) * 1.2) + 28))
+
+    def _table_mode(self, mode):
+        """The list's own form per look: delegates, columns, row height."""
+        t, P = self.table, pk()
+        hdr = t.horizontalHeader()
+        for i in range(8):
+            t.setColumnHidden(i, False)
+            t.setItemDelegateForColumn(i, None)
+        hdr.setSectionResizeMode(QtWidgets.QHeaderView.Interactive)
+        hdr.setStretchLastSection(True)
+        hdr.setVisible(True)
+        base = {"mail": 56, "board": 42, "console": 36}.get(mode) or \
+            qa.TABLE_SPEC.get(self.win.style_name(), {}).get("row", 28)
+        t.base_rh = base                       # the row height the look wants; the table shares its height out whole
+        t.verticalHeader().setDefaultSectionSize(base)
+        if mode == "mail":
+            for i in range(1, 8):
+                t.setColumnHidden(i, True)
+            hdr.setVisible(False)
+            hdr.setStretchLastSection(False)
+            hdr.setSectionResizeMode(0, QtWidgets.QHeaderView.Stretch)
+            t.setItemDelegateForColumn(0, self.dl_mail)
+            t.setShowGrid(False)
+            return
+        self._widths(mode)
+        if mode == "board":
+            for i in range(8):
+                t.setItemDelegateForColumn(i, self.dl_flap)
+            t.setShowGrid(False)
+            t.setAlternatingRowColors(False)
+            return
+        t.setAlternatingRowColors(True)
+        t.setItemDelegateForColumn(4, self.dl_proto)
+        for col in (2, 3):
+            t.setItemDelegateForColumn(col, self.dl_left)
+        if mode == "console":
+            t.setColumnHidden(6, True)           # the desk list is the narrower pane
+            t.setItemDelegateForColumn(5, self.dl_meter)
+
     def on_style(self):
         c = sk().ctx(self.win)
         grid = qa.TABLE_GRID.get(self.win.style_name())
@@ -1451,17 +1595,18 @@ class PacketsView(QtTab):
             self.table.setGridStyle(grid)
         self.num_font = c.nf(13)
         self.hex.setFont(c.mono(12))
-        self.table.setItemDelegateForColumn(4, sk().ProtoDelegate(self))
-        for col in (2, 3):
-            self.table.setItemDelegateForColumn(col, LeftText(self.table))
         self._relayout()
-        for f in self.frames:
+        self._table_mode(self._mode)
+        for f in self.frames + [self.fr_read]:
             f.restyle()
         self.table.model().layoutChanged.emit()
         if not self.table.selectionModel().hasSelection():
             self.detail.clear()
             self._hint()
             self.hex.clear()
+        for w_ in (self.ticket, self.summary, self.bridge):
+            w_.update()
+        QtCore.QTimer.singleShot(0, self.table.updateGeometries)
 
     def _picked(self, cur, _prev):
         self.detail.clear()
@@ -1721,8 +1866,9 @@ class SourcesView(QtTab):
         self.detail.setAccessibleName(T("About this source"))
         self.detail_frame = sk().cards().CardFrame(
             self.win, T("About this source"), self.detail)
+        self.joins = hm().Joins(self)
         self.parts = {"L": self.tree, "H": self.adds, "R": self.recon_frame,
-                      "D": self.detail_frame}
+                      "D": self.detail_frame, "J": self.joins}
         self.stage = QtWidgets.QWidget()
         lay.addWidget(self.stage, 1)
         self._form = None
@@ -1747,7 +1893,8 @@ class SourcesView(QtTab):
         if width:
             self.adds.setFixedWidth(width)
         self.detail_frame.setVisible(form in h.SRC_ABOUT)
-        self.detail_frame.setMinimumHeight(300 if form in ("Scope", "Fiber") else 0)
+        self.detail_frame.setMinimumHeight(0)
+        self.joins.setVisible(form == "Fiber")
 
     def _about(self):
         """The selected source in plain words (Sleek's right-hand pane)."""
@@ -1850,6 +1997,13 @@ class SourcesView(QtTab):
         doc.setTextWidth(self.recon.viewport().width() or 800)
         need = min(220, int(doc.size().height()) + 14)
         self.recon.setFixedHeight(need)
+        dd = self.detail.document()                 # the About card is as tall as its words, never a tall empty box
+        dd.setTextWidth(self.detail.viewport().width() or 360)
+        dh = min(460, int(dd.size().height()) + 28)
+        self.detail.setFixedHeight(dh)
+        m = self.detail_frame.layout().contentsMargins()
+        self.detail_frame.setMaximumHeight(dh + m.top() + m.bottom() + 8)
+        self.joins.update()
 
     def on_style(self):
         self._compose()
@@ -2002,9 +2156,10 @@ class HelpView(QtTab):
             h.compose(self.stage, self.parts, h.HELP_FORMS[form])
         qf = h.HELP_Q.get(form, "card")
         cl = self.cards.layout()
-        cl.setDirection(QtWidgets.QBoxLayout.LeftToRight if qf == "card"
+        across = qf in ("card", "tile", "pill") or form == "Studio"
+        cl.setDirection(QtWidgets.QBoxLayout.LeftToRight if across
                         else QtWidgets.QBoxLayout.TopToBottom)
-        cl.setSpacing(12 if qf in ("card", "strip") else 0)
+        cl.setSpacing(12 if across or qf == "strip" else 0)
         for card in self.quick_cards:
             card.set_form(qf)
         big = 16777215
@@ -2020,7 +2175,7 @@ class HelpView(QtTab):
         else:
             t.setFixedWidth(tw)
         self.art_part.setMaximumWidth({"Sleek": 760, "Atlas": 980, "Swiss": 980}.get(form, big))
-        self.cards.setFixedWidth(210) if qf == "strip" else (
+        self.cards.setFixedWidth(210) if (qf == "strip" and form != "Studio") else (
             self.cards.setMinimumWidth(0), self.cards.setMaximumWidth(big))
 
     def _fit_text(self, size=None):

@@ -362,6 +362,12 @@ class AlertsView(QtTab):
         add(T("Needs attention (%d)"), sec["att"])
         add(T("Notices (%d)"), sec["info"], True)
         add(T("Already handled (%d)"), sec["done"])
+        k_ = 0                                           # margin numerals count notices only: a group header takes none
+        for e in out:
+            if e["kind"] in ("head", "group"):
+                e["num"] = 0
+            else:
+                k_ += 1; e["num"] = k_
         for e in out:
             if e["kind"] == "row":
                 e["act_label"] = {"device": T("See the device"), "website": T("See the website"), "none": T("Show details")}[e["tgt"]]

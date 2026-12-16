@@ -3883,7 +3883,7 @@ _LOADER_FIELDS = ("bg", "side", "surface", "raised", "line", "text",
 # per style: (bar kind, rounded?, bar height px). 6-8 px lines, a pill where the
 # style's corners are round, 10 px cells for the terminal looks.
 _LOADER_SHAPE = {
-    "Sleek": ("line", True, 8), "Signal / Voltage": ("line", False, 8),
+    "Sleek": ("line", True, 4), "Signal / Voltage": ("line", False, 8),
     "Atlas": ("line", False, 6), "Scope": ("line", False, 6),
     "Fiber": ("trace", True, 6), "Blueprint": ("dim", False, 6),
     "Studio": ("meter", True, 16), "Swiss": ("line", False, 8),
@@ -4341,6 +4341,7 @@ class LoaderWindow(tk.Frame):
         self.fiber = style == "Fiber"
         self.studio = style == "Studio"
         self.signal = style == "Signal / Voltage"
+        self.sleek = style == "Sleek"
         self.booting = self.mode != "maintenance"
         self._top = None
         title = {"Root": "root@miniwireshark:~# starting",
@@ -4418,24 +4419,30 @@ class LoaderWindow(tk.Frame):
         self.plate_lbl = tk.Label(body, text=translate_text("Plate I"),
                                   bg=self.bg, fg=self.muted, font=fn["small"])
         self.hair = tk.Frame(self, bg=self.line, height=1)
-        self.tblock = tk.Canvas(body, width=460, height=30, bg=self.bg,
+        self.hair_a = tk.Frame(body, bg=self.accent, height=1)
+        self.hair_b = tk.Frame(body, bg=self.line, height=1)
+        self.readout = tk.Label(body, text=translate_text("CH1   1 s/div   DC"), bg=self.bg,
+                                fg=self.muted, font=fn["small"],
+                                anchor="w")
+        self.tblock = tk.Canvas(body, width=460, height=42, bg=self.bg,
                                 highlightthickness=0, bd=0)
         if self.bp:
             cells = ((translate_text("Drawing"), translate_text("Starting up")),
                      (translate_text("Sheet"), "A1"), (translate_text("Scale"), "1:1"))
-            self.tblock.create_rectangle(0, 0, 459, 29, outline=self.muted)
+            # key over value in each cell, as on a drawing's title block
+            self.tblock.create_rectangle(0, 0, 459, 41, outline=self.muted)
+            self.tblock.create_line(0, 15, 459, 15, fill=self.line)
             x = 0
             for (k, v), wd in zip(cells, (220, 120, 120)):
                 if x:
-                    self.tblock.create_line(x, 0, x, 30, fill=self.muted)
-                self.tblock.create_text(x + 8, 15, anchor="w", text=k,
+                    self.tblock.create_line(x, 0, x, 42, fill=self.muted)
+                self.tblock.create_text(x + 8, 8, anchor="w", text=k.upper(),
                                         fill=self.muted, font=fn["small"])
-                self.tblock.create_text(x + 8 + fn["small"].measure(k) + 8, 15,
-                                        anchor="w", text=v, fill=self.fg,
-                                        font=fn["small"])
+                self.tblock.create_text(x + 8, 29, anchor="w", text=v,
+                                        fill=self.fg, font=fn["small_b"])
                 x += wd
         self.progress = _LoaderBar(
-            body, blook, fn, pct_at="above" if self.swiss else "right",
+            body, blook, fn, pct_at="right",
             graticule=self.scope,
             labels=(translate_text("This computer"),
                     translate_text("Your network")) if self.fiber else None,
@@ -4519,12 +4526,13 @@ class LoaderWindow(tk.Frame):
         for w in (self.deco, self.swiss_tab, self.mrow, self.title_lbl, self.mark,
                   self.sub_lbl, self.left, self.status_lbl, self.progress,
                   self.speed_lbl, self.boot_txt, self.rules_top,
-                  self.rules_bot, self.plate_lbl, self.hair, self.tblock):
+                  self.rules_bot, self.plate_lbl, self.hair, self.tblock,
+                  self.hair_a, self.hair_b, self.readout):
             with contextlib.suppress(tk.TclError):
                 w.pack_forget()
         side = (40 if self.term else 64) if boot and (
             self.term or self.swiss or self.scope or self.signal or self.bp
-            or self.studio) else 28
+            or self.studio or self.sleek) else 28
         self.hdr.configure(padx=side)
         self.body.configure(padx=side)
 
@@ -4535,7 +4543,7 @@ class LoaderWindow(tk.Frame):
         if boot and self.swiss:
             self.swiss_tab.configure(width=64, height=6)
             self.swiss_tab.pack(anchor="w", pady=(0, 18))
-        leftish = self.signal or self.bp or self.studio
+        leftish = self.signal or self.bp or self.studio or self.sleek
         self.sub_lbl.configure(anchor="center" if boot and not (
             self.term or self.swiss or self.scope or leftish) else "w")
         if boot and leftish:
@@ -4594,8 +4602,11 @@ class LoaderWindow(tk.Frame):
             self.status_lbl.configure(anchor="w", justify="left",
                                       font=self._font_names["sub"],
                                       fg=self.muted)
-            self.status_lbl.pack(fill="x", pady=(30, 0), before=self.card)
+            self.hair_a.pack(fill="x", pady=(22, 0), before=self.card)
+            self.readout.pack(fill="x", pady=(6, 0), before=self.card)
+            self.status_lbl.pack(fill="x", pady=(8, 0), before=self.card)
             self.progress.pack(fill="x", pady=(10, 4), before=self.card)
+            self.hair_b.pack(fill="x", pady=(4, 0), before=self.card)
         elif boot and not (self.term or self.swiss):
             # centred: mark above the name, status line under it
             self.left.pack(anchor="center")
@@ -4613,10 +4624,10 @@ class LoaderWindow(tk.Frame):
             self.mrow.pack(anchor="w")
             self.mark.pack(side="left")
             self.title_lbl.pack(side="left", padx=(12, 0))
-            self.progress.pack(fill="x", pady=(46, 10), before=self.card)
             self.status_lbl.configure(anchor="w", justify="left",
                                       font=self._font_names["status"])
-            self.status_lbl.pack(fill="x", before=self.card)
+            self.status_lbl.pack(fill="x", pady=(46, 0), before=self.card)
+            self.progress.pack(fill="x", pady=(10, 4), before=self.card)
         elif boot:                       # terminal: a boot log
             self.left.pack(anchor="w", fill="x")
             self.mrow.pack(anchor="w")
@@ -36293,6 +36304,10 @@ Details and bytes ¦ Détails et octets ¦ Detalles y bytes
 Packets over time ¦ Paquets au fil du temps ¦ Paquetes a lo largo del tiempo
 1 connection at the last reading ¦ 1 connexion à la dernière lecture ¦ 1 conexión en la última lectura
 %d connections at the last reading ¦ %d connexions à la dernière lecture ¦ %d conexiones en la última lectura
+Selected packet ¦ Paquet sélectionné ¦ Paquete seleccionado
+No packet selected ¦ Aucun paquet sélectionné ¦ Ningún paquete seleccionado
+Click a protocol to list only its packets. ¦ Cliquez sur un protocole pour ne lister que ses paquets. ¦ Haga clic en un protocolo para ver solo sus paquetes.
+CH1   1 s/div   DC ¦ CH1   1 s/div   CC ¦ CH1   1 s/div   CC
 """
 
 I18N = {"fr": {}, "es": {}}

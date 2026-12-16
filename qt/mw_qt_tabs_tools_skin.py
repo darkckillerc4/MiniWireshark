@@ -795,6 +795,14 @@ class CardList(PaintView):
     def paint_back(self, c, p, r):
         back_for(c, p, r)
 
+    def head_h(self):
+        return cards().SRC_HEAD_H.get(self.key(), 0) if self.kind == "sources" else 0
+
+    def paint_head(self, c, p, r):
+        fn = cards().SRC_HEAD.get(self.key())
+        if fn is not None:
+            fn(c, p, r)
+
     def paint_item(self, c, p, r, it, sel, hov, row):
         cm = cards()
         k = self.key()
@@ -868,7 +876,12 @@ class ProtoDelegate(QtWidgets.QStyledItemDelegate):
             e.dot(p, x + 3, cy, 4, col)
             tx(c, p, x + 14, cy, proto.upper(), c.f(12, True), fg, w - 14)
         elif st == "Swiss":
-            e.box(p, QRectF(x, cy - 5, 10, 10), col)
+            if kind == "secure":                       # one accent: the encrypted ones are red, the rest are black
+                e.box(p, QRectF(x, cy - 5, 10, 10), t["accent"])
+            elif kind in ("unsecure", "alert"):
+                e.box(p, QRectF(x, cy - 5, 10, 10), fg)
+            else:
+                e.box(p, QRectF(x + .5, cy - 4.5, 9, 9), None, fg, 1.4)
             tx(c, p, x + 18, cy, proto, c.f(13, True), fg, w - 18)
         elif st == "Root":
             tx(c, p, x, cy, proto.lower(), c.mono(12), col if not sel else fg, w)
