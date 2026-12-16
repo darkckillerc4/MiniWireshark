@@ -381,8 +381,11 @@ class HealthView(QtTab):
                 txt_ = T((_txt().BEG_BAD if sev in ("danger", "warning") else _txt().BEG_OK).get(k, "")) if sev != "unknown" else ""
             else:
                 txt_ = tr_check(txt_)
-            if todo and txt_ and todo.strip(" .").lower() in txt_.lower():
-                todo = ""                        # the advice is already the sentence: never said twice
+            if todo and txt_:
+                k_ = txt_.lower().find(todo.strip(" .").lower()[:16])
+                if k_ >= 0:                      # the sentence already ends with this advice: keep it once (as What to do), never cut mid-word
+                    txt_ = txt_[:k_].rstrip(" .:;,-\u2014") 
+                    txt_ = txt_ + "." if txt_ else txt_
             return dict(kind="row", key=k, sev=sev, title=title, detail=txt_, todo=todo, n=i, i=i, beg=beg, stale=k in self._stale,
                         idle=k in self._stale and sev == "unknown", last=self._last.get(k, ""),
                         tip="%s: %s\n%s" % (title, board().sys_word(sev), txt_ or T("Checks only run while watching.")))
@@ -393,7 +396,7 @@ class HealthView(QtTab):
             if grp:
                 ents.append(dict(kind="head", key="h:" + key, title=ttl % len(grp), beg=beg, stale=key == "unk" and bool(stale_n)))
                 ents += [mk(*r) for r in grp]
-        self.list.set_entries(ents, dict(counts=cnt, total=n, stale=stale_n))
+        self.list.set_entries(ents, dict(counts=cnt, total=n, stale=stale_n, last_ok=stale_ok))
         self.body_show(bool(rows))
 
     def body_show(self, has):

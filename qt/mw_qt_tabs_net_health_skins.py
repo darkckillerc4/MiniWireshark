@@ -165,6 +165,15 @@ class Atlas(Base):
         ink.tx(self.m + 22, 30, T("The checks, counted").upper(), 12, t["text"], True, "serif")
         order = ("danger", "warning", "ok", "unknown"); cw = (W - 2 * self.m - 44) / 4
         idle = bool(board.ctx.get("stale"))
+        if idle and not c.get("danger") and not c.get("warning"):   # not watching: one truth, two counts that never overlap
+            ink.hl(self.m + 22, W - self.m - 22, 52, t["text"], 1)
+            for i, (n, lab) in enumerate(((c.get("unknown", 0), T("Not live")), (board.ctx.get("last_ok", 0), T("Fine when you stopped")))):
+                x = self.m + 22 + i * 2 * cw
+                if i:
+                    ink.vl(x - 12, 64, 170, t["border"], 1)
+                ink.tx(x, 62, "%d" % n, 54, t["muted"] if i else t["text"], True, "serif", num=True)
+                ink.tx(x + 2, 132, lab, 15, t["text"], True, "serif", w=2 * cw - 30)
+            return
         ink.hl(self.m + 22, W - self.m - 22, 52, t["text"], 1)
         for i, k in enumerate(order):                                # four counts, four chips: no compass to decode
             x = self.m + 22 + i * cw; n = c.get(k, 0) + (c.get("info", 0) if k == "ok" else 0)   # Fine = ok + info: the same 10 as the list

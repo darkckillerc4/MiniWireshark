@@ -210,7 +210,9 @@ class Scope(Base):
     def lane(board):
         """The DANGER / WARNING / INFO time lane is an instrument for Advanced; a Beginner or a page with a few events has no use for it."""
         c = board.ctx
-        return not c.get("beg") and c.get("nrows", 9) >= 4
+        ts = [e["ts"] for e in board.entries if e.get("kind") == "row" and e.get("ts")]
+        # a strip with no marks, or with every mark piled at one instant, says nothing: hide it
+        return not c.get("beg") and c.get("nrows", 9) >= 4 and len(ts) >= 2 and max(ts) - min(ts) >= 120
 
     def top_of(self, board):
         return self.top if self.lane(board) else 0
@@ -526,9 +528,8 @@ class Phosphor(Base):
 
     def decor(self, ink, board, W, H):
         t = ink.t
-        ink.tx(self.m, 12, T("MESSAGES") if self._beg else "== " + T("MESSAGES") + " ==", 18, t["accent"], True, "mono")
         if not board.ctx.get("beg"):         # key hints are for Advanced; a Beginner just clicks
-            ink.tx(W - self.m, 16, T("Up/Down: choose   Enter: open   Space: mark"), 12, t["muted"], False, "mono", align="r", w=W * .5)
+            ink.tx(self.m, 16, T("up/dn  enter  space"), 12, t["muted"], False, "mono", w=W - 2 * self.m)
         p = ink.p; p.setPen(ink.e.pen(t["muted"], 1, [3, 3])); p.setBrush(Qt.NoBrush)
         p.drawRect(QRectF(self.m - 10, 46, W - 2 * self.m + 20, max(H - 56, 20)))
 
