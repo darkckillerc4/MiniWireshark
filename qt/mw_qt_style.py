@@ -1378,7 +1378,11 @@ def scope(p, D, t, dark, st, w, h):
     status_mark(p, m + 6, y + 12, 14, st, D.level, t, tone_of(D, t))
     text(p, m + 24, y, fit(D.status(), mono(22 if not narrow else 18, True), w - 2 * m - 24), mono(22 if not narrow else 18, True), t["text"], raw=True)
     yy = y + 34
-    for ln in wrap(D.detail(), mono(T14), w - 2 * m - 24, 2):
+    vh0 = STATE.get("vh") or 0
+    lns = wrap(D.detail(), mono(T14), w - 2 * m - 24, 2)
+    if narrow and vh0 and len(lns) > 1 and yy + 40 + 10 + 330 > vh0 - 6:      # no room for a second line: the instruments below must end on the first screen
+        lns = [fit(D.detail(), mono(T14), w - 2 * m - 24)]
+    for ln in lns:
         text(p, m + 24, yy, ln, mono(T14), t["muted"], raw=True); yy += 20
     y = yy + 10
     pmin = 500      # the least the instruments need; below the fold the panel is cut to end above the action buttons, never through them
@@ -1401,7 +1405,12 @@ def scope(p, D, t, dark, st, w, h):
                  D.things_txt(),
                  T_("Speed right now") + ": " + T_("Download") + " " + fmt_rate(D.now_down) + ", " + T_("Upload") + " " + fmt_rate(D.now_up))
     sx = ix
-    for s in strip:
+    for si, s in enumerate(strip):
+        if si == len(strip) - 1:      # the last segment takes what is left, whole or elided (never cut by the panel edge)
+            fn_, room = num_font(st, T14, True, role="mono"), max(40, ix + iw - sx - 16)
+            if STATE.get("beginner") and tw_(s, fn_, True) > room and ": " in s:
+                s = s.split(": ", 1)[1]      # the words say it already: drop the lead-in before eliding any figure
+            s = fit(s, fn_, room)
         sw_ = text(p, sx, iy, s, num_font(st, T14, True, role="mono"), t["text"], raw=True); sx += sw_ + 14
         vline(p, sx - 7, iy, iy + 18, t["border"], 1)
     iy += 34
