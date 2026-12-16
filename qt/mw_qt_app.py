@@ -3721,6 +3721,8 @@ class RowSnap(QtCore.QObject):
         try:
             view.model().layoutChanged.connect(self.soon)
             view.model().rowsInserted.connect(self.soon)
+            view.model().rowsRemoved.connect(self.soon)
+            view.model().modelReset.connect(self.soon)
         except Exception:      # noqa: BLE001
             pass
         self.soon()
