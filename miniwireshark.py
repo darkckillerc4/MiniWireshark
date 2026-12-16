@@ -3883,9 +3883,9 @@ _LOADER_FIELDS = ("bg", "side", "surface", "raised", "line", "text",
 # per style: (bar kind, rounded?, bar height px). 6-8 px lines, a pill where the
 # style's corners are round, 10 px cells for the terminal looks.
 _LOADER_SHAPE = {
-    "Sleek": ("line", True, 6), "Signal / Voltage": ("ticks", False, 18),
-    "Atlas": ("line", False, 6), "Scope": ("scope", False, 44),
-    "Fiber": ("trace", True, 6), "Blueprint": ("dim", False, 6),
+    "Sleek": ("ring", True, 8), "Signal / Voltage": ("ticks", False, 18),
+    "Atlas": ("line", False, 4), "Scope": ("scope", False, 44),
+    "Fiber": ("trace", True, 8), "Blueprint": ("dim", False, 6),
     "Studio": ("meter", True, 22), "Swiss": ("line", False, 8),
     "Root": ("cells", False, 10), "Phosphor": ("cells", False, 10)}
 # styles whose look carries a soft light (the bar gets a faint halo)
@@ -4044,10 +4044,12 @@ class _LoaderBar(tk.Frame):
             self.lh, self.pw = 18, 44
         under = 10 if (graticule or kind == "meter") else 0
         if kind == "trace" and labels:
-            under = 18
+            under = 22
         self.under = under
         self.ch = max(height + 2 * self.pad, 18 if kind == "trace" else 0,
                       self.lh if pct_at == "right" else 0) + under
+        if kind == "ring":
+            self.ch = 124
         self.canvas = tk.Canvas(self, height=self.ch, bg=look["bg"],
                                 highlightthickness=0, bd=0,
                                 **({"width": width} if width else {}))
@@ -4065,7 +4067,7 @@ class _LoaderBar(tk.Frame):
 
     def fit(self, width=None):
         """A fixed bar length (the start-up screen) or the full row."""
-        if self.pct_at == "above":
+        if self.pct_at in ("above", "ring"):
             return
         self.canvas.configure(width=width or 10)
         self.canvas.pack_configure(fill="none" if width else "x",
@@ -4122,6 +4124,19 @@ class _LoaderBar(tk.Frame):
         cy = rowh / 2.0                  # the one centre line: bar and percent
         y0 = cy - h / 2.0
         w = W
+        if self.kind == "ring":          # Sleek: a ring, the percent inside
+            R = min(W, self.ch) / 2.0 - 8
+            cx, cy = W / 2.0, self.ch / 2.0
+            c.create_oval(cx - R, cy - R, cx + R, cy + R, outline=self.track,
+                          width=h)
+            if frac > 0.002:
+                c.create_arc(cx - R, cy - R, cx + R, cy + R, start=90,
+                             extent=-359.9 * frac, style="arc", width=h,
+                             outline=lk["accent"])
+            c.create_text(cx, cy, text=f"{int(self.shown)}%",
+                          fill=lk.get("text", lk["muted"]),
+                          font=self.fonts["title"])
+            return
         if self.pct_at == "right":
             w = max(10, W - self.pw - self.GAP)
             c.create_text(W, cy, text=f"{int(self.shown)}%", anchor="e",
@@ -4186,21 +4201,31 @@ class _LoaderBar(tk.Frame):
                 c.create_rectangle(1, cy - h / 2.0, max(2, (w - 2) * frac),
                                    cy + h / 2.0, width=0, fill=lk["accent"])
         elif k == "trace":               # a link between two nodes
-            r = 7
+            r = 9
             x1, x2 = r + 1, w - r - 1
             c.create_line(x1, cy, x2, cy, fill=self.track, width=4,
                           capstyle="round")
             xh = x1 + (x2 - x1) * frac
             if frac > 0:
-                c.create_line(x1, cy, xh, cy, fill=lk["accent"], width=4,
+                c.create_line(x1, cy, xh, cy, fill=_blend(lk["bg"],
+                              lk["accent"], .25), width=10, capstyle="round")
+                c.create_line(x1, cy, xh, cy, fill=lk["accent"], width=3,
                               capstyle="round")
+                for i in range(1, 4):    # the light pulse trails its head
+                    xp = xh - i * 16
+                    if xp > x1 + r:
+                        c.create_oval(xp - 3, cy - 3, xp + 3, cy + 3,
+                                      width=0, fill=_blend(
+                                          lk["accent"], "#ffffff", .5 / i))
             for x, on in ((x1, True), (x2, frac >= 0.999)):
                 c.create_oval(x - r, cy - r, x + r, cy + r, width=2,
                               outline=lk["accent"] if on else self.track,
                               fill=lk["accent"] if on else lk["bg"])
             if 0 < frac < 0.999:
-                c.create_oval(xh - 3, cy - 3, xh + 3, cy + 3, width=0,
-                              fill=lk["accent"])
+                c.create_oval(xh - 7, cy - 7, xh + 7, cy + 7, width=0,
+                              fill=_blend(lk["bg"], lk["accent"], .3))
+                c.create_oval(xh - 4, cy - 4, xh + 4, cy + 4, width=0,
+                              fill=_blend(lk["accent"], "#ffffff", .6))
             if self.labels:
                 f = self.fonts.get("small")
                 yy = cy + r + 12
@@ -4473,9 +4498,9 @@ class LoaderWindow(tk.Frame):
                 x += wd
         self.progress = _LoaderBar(
             body, blook, fn,
-            pct_at="above" if self.sleek else "right",
-            pct_anchor="center", width=360 if self.sleek else None,
-            graticule=False,
+            pct_at="ring" if self.sleek else "right",
+            pct_anchor="center", width=124 if self.sleek else None,
+            graticule=self.atlas,
             labels=(translate_text("This computer"),
                     translate_text("Your network")) if self.fiber else None,
             reduce_motion=bool(self.config.get(
@@ -4566,12 +4591,16 @@ class LoaderWindow(tk.Frame):
                 w.pack_forget()
         side = (40 if self.term else 64) if boot and (
             self.term or self.swiss or self.scope or self.signal or self.bp
-            or self.studio or self.sleek) else 28
+            or self.studio or self.sleek or self.fiber or self.atlas) else 28
         self.hdr.configure(padx=side)
         self.body.configure(padx=side)
 
         self._top = None
         wide = None
+        for ln in getattr(self, "_plate", ()):
+            ln.place_forget()
+        if boot and self.atlas:
+            self._plate_frame()
         if boot and self.style_name == "Signal / Voltage":
             self.deco.pack(fill="x", before=self.hdr)
         if boot and self.swiss:
@@ -4580,7 +4609,7 @@ class LoaderWindow(tk.Frame):
         leftish = self.signal or self.bp
         self.sub_lbl.configure(anchor="center" if boot and not (
             self.term or self.swiss or self.scope or self.studio
-            or leftish) else "w")
+            or self.atlas or leftish) else "w")
         if boot and self.studio:
             # Studio: the name at the top left of the rack; the status line
             # and the segmented level meter run along the bottom edge
@@ -4591,21 +4620,20 @@ class LoaderWindow(tk.Frame):
             self.status_lbl.configure(anchor="w", justify="left",
                                       font=self._font_names["status"],
                                       fg=self.fg)
-            self.progress.pack(fill="x", side="bottom", pady=(6, 8),
+            self.progress.pack(fill="x", side="bottom", pady=(12, 8),
                                before=self.card)
             self.card.pack_configure(expand=False)
-            self.status_lbl.pack(fill="both", expand=True, side="top",
-                                 before=self.card)
+            self.status_lbl.pack(fill="x", side="bottom", before=self.card)
         elif boot and self.sleek:
             # Sleek: centred; the percentage over a pill, the reading under
             self.left.pack(anchor="center")
             self.mrow.pack()
-            self.mark.pack(side="top", pady=(0, 14))
-            self.title_lbl.pack(side="top")
+            self.mark.pack(side="left", padx=(0, 10))
+            self.title_lbl.pack(side="left")
             self.status_lbl.configure(anchor="center", justify="center",
                                       font=self._font_names["sub"],
                                       fg=self.muted)
-            self.progress.pack(pady=(30, 4), before=self.card)
+            self.progress.pack(pady=(22, 6), before=self.card)
             self.status_lbl.pack(fill="x", pady=(2, 0), before=self.card)
         elif boot and leftish:
             # Signal: a board line under the title row; Blueprint: a
@@ -4631,21 +4659,20 @@ class LoaderWindow(tk.Frame):
             if self.bp:
                 self.tblock.pack(anchor="w", pady=(22, 0), before=self.card)
         elif boot and self.atlas:
-            # a plate: double rule over the title, double rule under the
-            # bar, the plate number between
-            self.left.pack(anchor="center")
-            self.rules_top.pack(before=self.left, pady=(0, 20))
-            self.mrow.pack()
-            self.mark.pack(side="top", pady=(0, 12))
-            self.title_lbl.pack(side="top")
-            self.status_lbl.configure(anchor="center", justify="center",
+            # a map plate: a hairline frame inside the sheet, a double rule
+            # over a left-aligned title, a ruler (ticks) for the bar and
+            # the plate number as its caption
+            self.left.pack(anchor="w", fill="x")
+            self.rules_top.pack(before=self.left, anchor="w", pady=(0, 16))
+            self.mrow.pack(anchor="w")
+            self.mark.pack(side="left")
+            self.title_lbl.pack(side="left", padx=(12, 0))
+            self.status_lbl.configure(anchor="w", justify="left",
                                       font=self._font_names["sub"],
                                       fg=self.muted)
-            self.status_lbl.pack(fill="x", pady=(18, 0), before=self.card)
-            self.progress.pack(pady=(12, 4), before=self.card)
-            self.rules_bot.pack(pady=(14, 6), before=self.card)
-            self.plate_lbl.pack(before=self.card)
-            wide = 360
+            self.status_lbl.pack(fill="x", pady=(30, 0), before=self.card)
+            self.progress.pack(fill="x", pady=(8, 4), before=self.card)
+            self.plate_lbl.pack(anchor="w", before=self.card)
         elif boot and self.fiber:
             self.left.pack(anchor="center")
             self.mrow.pack()
@@ -4654,9 +4681,8 @@ class LoaderWindow(tk.Frame):
             self.status_lbl.configure(anchor="center", justify="center",
                                       font=self._font_names["sub"],
                                       fg=self.muted)
-            self.status_lbl.pack(fill="x", pady=(30, 0), before=self.card)
-            self.progress.pack(pady=(14, 4), before=self.card)
-            wide = 420
+            self.progress.pack(fill="x", pady=(34, 4), before=self.card)
+            self.status_lbl.pack(fill="x", pady=(4, 0), before=self.card)
         elif boot and self.scope:
             # an instrument panel: left-aligned readout in a hairline frame,
             # the bar over a graticule, the percentage at the bar's end
@@ -4718,6 +4744,20 @@ class LoaderWindow(tk.Frame):
         self.speed_lbl.pack(fill="x", before=self.card)
         self._sub_changed()
         self.after_idle(self._balance)
+
+    def _plate_frame(self):
+        """Atlas: the plate's hairline border, four 1 px lines placed
+        over the window (place never changes the window's own size)."""
+        if not getattr(self, "_plate", None):
+            self._plate = [tk.Frame(self, bg=self.muted) for _ in range(4)]
+        t, b, lf, r = self._plate
+        m = 18
+        t.place(x=m, y=m, relwidth=1, width=-2 * m, height=1)
+        b.place(x=m, rely=1, y=-m, relwidth=1, width=-2 * m, height=1)
+        lf.place(x=m, y=m, relheight=1, height=-2 * m, width=1)
+        r.place(relx=1, x=-m, y=m, relheight=1, height=-2 * m, width=1)
+        for ln in self._plate:
+            ln.lift()
 
     def _balance(self, _e=None):
         """Vertically balance the start-up block in the window (the optical
