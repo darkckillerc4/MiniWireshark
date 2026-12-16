@@ -55,7 +55,7 @@ COLS = dict(
     device=[("name", "Device", "l"), ("status", "Status", "l"), ("kind", "Kind", "l"), ("addr", "Address", "l"),
             ("down", "Download", "r"), ("up", "Upload", "r")],
     website=[("name", "Website", "l"), ("how", "How we know", "l"), ("who", "Used by", "l"),
-             ("times", "Times", "r"), ("data", "Data", "r")],
+             ("times", "Visits", "r"), ("data", "Data", "r")],
     flow=[("state", "State", "l"), ("name", "Connected to", "l"), ("kind", "Purpose", "l"), ("who", "Device", "l"),
           ("dur", "Open for", "r"), ("data", "Data", "r")],
     remote=[("name", "Internet host", "l"), ("addr", "IP address", "l"), ("kind", "Provider", "l"),
@@ -107,13 +107,13 @@ def sub_of(d, kind):
 
 
 def visited(d):
-    """'Visited 20 times by Alex-iPhone, Living Room TV' (Websites)."""
+    """'20 visits by Alex-iPhone, Living Room TV' (Websites)."""
     e = E()
     times = d["pair"][1] if d.get("pair") else ""
     who = d.get("ip", "")
     if not who or who == "—":
-        return e.T_("Visited %s") % times
-    return e.T_("Visited %s by %s") % (times, who)
+        return times
+    return e.T_("%s by %s") % (times, who)
 
 
 def val(d, kind, cid):

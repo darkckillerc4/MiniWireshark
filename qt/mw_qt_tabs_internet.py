@@ -123,13 +123,13 @@ class WebsitesView(NetView):
 
     @staticmethod
     def times(n):
-        return T("once") if n == 1 else T("%d times") % n
+        return T("1 visit") if n == 1 else T("%d visits") % n
 
     def list_title(self):
         return "Websites"
 
     def totals_text(self, rows):
-        return T("Together these sites were contacted %d times.") % sum(d.get("req", 0) for d in rows) + " " + \
+        return T("Together these sites had %d visits.") % sum(d.get("req", 0) for d in rows) + " " + \
             T("Open a website on a phone and it shows up here.")
 
     def filtering(self):
