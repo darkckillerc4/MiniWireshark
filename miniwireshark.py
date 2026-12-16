@@ -4471,9 +4471,23 @@ class LoaderWindow(tk.Frame):
             return f
         self.rules_top = _rules(hdr, 2)
         self.rules_bot = _rules(body, 2)
-        self.plate_lbl = tk.Label(body, text=translate_text("Plate I"),
+        self.plate_lbl = tk.Label(self, text=translate_text("Plate I"),
                                   bg=self.bg, fg=self.muted, font=fn["small"])
         self.hair = tk.Frame(self, bg=self.line, height=1)
+        # Legacy: the classic window's regions in miniature: the navy band with
+        # the name, a framed panel, and the state band (same words, same colours)
+        dark_ = resolve_theme(self.config.get("appearance.theme", "Light") if self.config else "Light") == "Dark"
+        self.lg_band = tk.Frame(self, bg="#2b4166" if dark_ else "#385587", padx=22, pady=12)
+        self.lg_mark = tk.Canvas(self.lg_band, width=26, height=26, bg=self.lg_band["bg"], highlightthickness=0, bd=0)
+        draw_fin_mark(self.lg_mark, 0, 0, 26, "#ffffff")
+        self.lg_mark.pack(side="left")
+        tk.Label(self.lg_band, text="MiniWireshark", bg=self.lg_band["bg"], fg="#ffffff",
+                 font=fn["name"] if not self.look else mw_font(16, "bold")).pack(side="left", padx=(10, 0))
+        tk.Label(self.lg_band, text=SCRIPT_VERSION, bg=self.lg_band["bg"], fg="#c9d4ea",
+                 font=fn["small"]).pack(side="right")
+        self.lg_foot = tk.Frame(self, bg="#4a3c14" if dark_ else "#f7e6b0")
+        tk.Label(self.lg_foot, text=translate_text("Not live"), bg=self.lg_foot["bg"],
+                 fg="#f2d98a" if dark_ else "#6b4300", font=fn["small_b"], padx=22, pady=6).pack(side="left")
         self.hair_a = tk.Frame(body, bg=self.accent, height=1)
         self.hair_b = tk.Frame(body, bg=self.line, height=1)
         self.readout = tk.Label(body, text=translate_text("CH1   1 s/div   DC"), bg=self.bg,
@@ -4585,10 +4599,14 @@ class LoaderWindow(tk.Frame):
         for w in (self.deco, self.swiss_tab, self.mrow, self.title_lbl, self.mark,
                   self.sub_lbl, self.left, self.status_lbl, self.progress,
                   self.speed_lbl, self.boot_txt, self.rules_top,
-                  self.rules_bot, self.plate_lbl, self.hair, self.tblock,
-                  self.hair_a, self.hair_b, self.readout):
+                  self.rules_bot, self.hair, self.tblock,
+                  self.hair_a, self.hair_b, self.readout, self.lg_band,
+                  self.lg_foot):
             with contextlib.suppress(tk.TclError):
                 w.pack_forget()
+        self.body.configure(highlightthickness=0)
+        self.plate_lbl.place_forget()
+        self.body.pack_configure(fill="both", expand=True, padx=0, pady=0)
         side = (40 if self.term else 64) if boot and (
             self.term or self.swiss or self.scope or self.signal or self.bp
             or self.studio or self.sleek or self.fiber or self.atlas) else 28
@@ -4672,7 +4690,9 @@ class LoaderWindow(tk.Frame):
                                       fg=self.muted)
             self.status_lbl.pack(fill="x", pady=(52, 0), before=self.card)
             self.progress.pack(fill="x", pady=(12, 6), before=self.card)
-            self.plate_lbl.pack(anchor="w", pady=(4, 0), before=self.card)
+            # the plate number is the sheet's caption: on the frame's bottom edge (placed, so it never sizes the window)
+            self.plate_lbl.place(x=40, rely=1, y=-26, anchor="sw")
+            self.plate_lbl.lift()
         elif boot and self.fiber:
             self.left.pack(anchor="center")
             self.mrow.pack()
@@ -4696,6 +4716,20 @@ class LoaderWindow(tk.Frame):
             self.readout.pack(fill="x", pady=(24, 0), before=self.card)
             self.progress.pack(fill="x", pady=(6, 6), before=self.card)
             self.status_lbl.pack(fill="x", pady=(2, 0), before=self.card)
+        elif boot and not self.look:
+            # Legacy: navy band with the name, the tagline over a framed panel
+            # holding the step and the bar, the state band along the bottom
+            self.lg_band.pack(fill="x", before=self.hdr)
+            self.lg_foot.pack(side="bottom", fill="x", before=self.body)
+            self.left.pack(anchor="w", fill="x")
+            self.sub_lbl.configure(anchor="w")
+            self.body.configure(highlightthickness=1, highlightbackground=self.line,
+                                highlightcolor=self.line, padx=20, pady=16)
+            self.body.pack_configure(fill="x", expand=False, padx=28, pady=(0, 0))
+            self.status_lbl.configure(anchor="w", justify="left",
+                                      font=self._font_names["status"], fg=self.fg)
+            self.status_lbl.pack(fill="x", before=self.card)
+            self.progress.pack(fill="x", pady=(12, 4), before=self.card)
         elif boot and not (self.term or self.swiss):
             # centred: mark above the name, status line under it
             self.left.pack(anchor="center")
@@ -4780,7 +4814,7 @@ class LoaderWindow(tk.Frame):
             else:
                 block = (self.hdr.winfo_reqheight()
                          + self.body.winfo_reqheight())
-                top = max(18, int((H - block) * (0.44 if self.term else 0.58 if self.atlas else 0.5)))
+                top = max(18, int((H - block) * (0.44 if self.term else 0.5 if self.atlas else 0.3 if not self.look else 0.5)))
             if top != self._top:
                 self._top = top
                 self.hdr.pack_configure(pady=(top, 0))
@@ -36488,6 +36522,10 @@ Event log ¦ Journal des événements ¦ Registro de eventos
 Summary ¦ Résumé ¦ Resumen
 Devices on your network ¦ Appareils de votre réseau ¦ Dispositivos de su red
 What the marks mean ¦ Ce que signifient les repères ¦ Qué significan las marcas
+1 more on other pages ¦ 1 autre sur d'autres pages ¦ 1 más en otras páginas
+%d more on other pages ¦ %d autres sur d'autres pages ¦ %d más en otras páginas
+up/dn  enter  space ¦ haut/bas  entrée  espace ¦ arriba/abajo  intro  espacio
+Every device below is on this router. ¦ Tous les appareils ci-dessous sont sur ce routeur. ¦ Todos los dispositivos de abajo están en este router.
 """
 
 I18N = {"fr": {}, "es": {}}
