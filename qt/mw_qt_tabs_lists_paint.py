@@ -559,7 +559,7 @@ def scope_head(p, w, h, ctx):
     e = E(); t = ctx["t"]; st = ctx["st"]; f = e.font(st, 12, role="mono")
     e.hline(p, 0, w, h - .5, t["text"], 1, .3)
     kind = ctx["kind"]; hm = ctx["words"].get("title") or ""
-    e.text(p, 16, h / 2 - 8, e.T_(hm).upper() + "   " + e.fmt_size(e.nice(max(ctx["vmax"], 1)) / 4) + " / DIV" if kind == "device" else e.T_(hm).upper(),
+    e.text(p, 16, h / 2 - 8, e.T_(hm).upper() + "   " + e.fmt_size(e.nice(max(ctx["vmax"], 1)) / 4) + " / DIV" if kind == "device" and not BEG else e.T_(hm).upper(),
            f, t["muted"], raw=True)
 
 
