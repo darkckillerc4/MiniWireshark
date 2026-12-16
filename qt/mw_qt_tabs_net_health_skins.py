@@ -22,7 +22,7 @@ def short(k):
 def word(k):
     if isinstance(k, dict):                  # an old result shown after Stop is "Not live", never "Not checked"
         if k.get("stale") and k["sev"] == "unknown":
-            return ""                        # the section title says "Not live" once; a row keeps its hollow mark only
+            return T("Was fine") if k.get("last") else ""      # the section title says "not checked now" once; a row shows its last result, dimmed
         k = k["sev"]
     return {"danger": T("Needs attention"), "warning": T("Look at this"), "info": T("Info"), "ok": T("Fine"), "unknown": T("Not checked")}[k]
 
@@ -65,7 +65,9 @@ class Base(B().Skin):
                 ink.rect(r, t["select"], None, 1, 0, .3)
         x = r.x() + 12
         ink.sev(x, r.center().y(), "unknown", False, 14)
-        ink.tx(x + 22, r.center().y() - 9, e["title"], 13, t["muted"] if self.compact_idle != "rule" else t["text"], False, mono, w=r.width() - 40)   # no Fine / Info tag: nothing is being measured
+        ink.tx(x + 22, r.center().y() - 9, e["title"], 13, t["muted"] if self.compact_idle != "rule" else t["text"], False, mono, w=r.width() - 150)   # nothing is being measured: only the last result, dimmed
+        if e.get("last"):
+            ink.tx(r.right() - 12, r.center().y() - 8, T("Was fine"), 12, t["muted"], False, mono, align="r", w=110)
 
     def nlines(self, board, e, px, w, n=2, role=None):
         eng, style, _d, _t = B().look()
@@ -167,11 +169,11 @@ class Atlas(Base):
         idle = bool(board.ctx.get("stale"))
         if idle and not c.get("danger") and not c.get("warning"):   # not watching: one truth, two counts that never overlap
             ink.hl(self.m + 22, W - self.m - 22, 52, t["text"], 1)
-            for i, (n, lab) in enumerate(((c.get("unknown", 0), T("Not live")), (board.ctx.get("last_ok", 0), T("Fine when you stopped")))):
+            for i, (n, lab) in enumerate(((board.ctx.get("last_ok", 0), T("Fine at the last check")), (max(0, c.get("unknown", 0) - board.ctx.get("last_ok", 0)), T("Never checked")))):
                 x = self.m + 22 + i * 2 * cw
                 if i:
                     ink.vl(x - 12, 64, 170, t["border"], 1)
-                ink.tx(x, 62, "%d" % n, 54, t["muted"] if i else t["text"], True, "serif", num=True)
+                ink.tx(x, 62, "%d" % n, 54, t["text"] if n else t["muted"], True, "serif", num=True)
                 ink.tx(x + 2, 132, lab, 15, t["text"], True, "serif", w=2 * cw - 30)
             return
         ink.hl(self.m + 22, W - self.m - 22, 52, t["text"], 1)
@@ -345,7 +347,7 @@ class Blueprint(Base):
 
     def _cols(self):
         """(status, check, finding) column indexes; finding is None when idle."""
-        return (0, 1, 2) if self._beg else (1, 2, None if self._idle else 3)
+        return (1, 2, None) if self._idle else (0, 1, 2) if self._beg else (1, 2, 3)
 
     def _ls(self, e, cw):
         c = self.cx(cw); si, ci, fi = self._cols()
@@ -390,7 +392,7 @@ class Blueprint(Base):
         if not self._beg:
             ink.tx(c[0] + 8, r.y() + 10, "%02d" % e["n"], 13, t["muted"], False, "mono", num=True)
         ink.sev(c[si] + 18, r.y() + 18, k, False, 16)                   # the state's own mark, not a form checkbox
-        wd = T("Not live") if e.get("idle") else word(e)
+        wd = (T("Was fine") if e.get("last") else T("Not run yet")) if e.get("idle") else word(e)
         ink.tx(c[si] + 34, r.y() + 10, wd, 13, t["text"] if loud(e) else t["muted"], loud(e), w=c[si + 1] - c[si] - 40)
         tl, dl = self._ls(e, st.W)
         self.multi(ink, c[ci] + 8, r.y() + 10, tl, 14, t["text"], 18, loud(e))
@@ -433,29 +435,8 @@ class Studio(Base):
             ink.tx(r.x() + 12, y, ln, 13, t["text"], True); y += 18
         ink.sev(r.right() - 24, r.y() + 20, k, False, 16)
         y += 8
-        if e.get("beg"):                    # plain words for a Beginner: the state, then the sentence (no three-step meter)
-            ink.tx(r.x() + 12, y, word(e), 13, c, True)
-            y += 28
-            self.multi(ink, r.x() + 12, y, dl, 12, t["muted"] if not loud(e) else t["text"], 16)
-            y += 16 * len(dl) + 6
-            self.multi(ink, r.x() + 12, y, ol, 12, t["text"], 16, True)
-            return
-        on = {"danger": 2, "warning": 1, "ok": 0, "info": 0, "unknown": -1}[k]
-        mw_ = r.width() - 24; seg = (mw_ - 8) / 3
-        for i in range(3):                  # three blocks = the scale; a check that has not run has no reading, so no meter
-            q = QRectF(r.x() + 12 + i * (seg + 4), y, seg, 10)
-            if on < 0:
-                ink.rect(q, None, t["rail"], 1, 2, .35)
-            else:
-                ink.rect(q, c if i == on else None, None if i == on else t["rail"], 1, 2, None if i == on else .8)
-        y += 14
-        if on >= 0:                         # only the lit state is named: the word is not repeated three times per card
-            ink.tx(r.x() + 12 + on * (seg + 4), y, short(k), 11, t["text"], True)
-            if loud(e):                         # the bar's left end says what the red means
-                ink.tx(r.x() + 12, y, word(e), 11, c, True, w=max(40, (on * (seg + 4) if on > 0 else seg) - 8))
-        else:
-            ink.tx(r.x() + 12, y, word(e) if e.get("stale") else T("Not checked yet"), 11, t["muted"], False)
-        y += 18
+        ink.tx(r.x() + 12, y, word(e) if k != "unknown" else (word(e) if e.get("stale") else T("Not checked yet")), 13, c if loud(e) else t["muted"] if k == "unknown" else t["text"], True)
+        y += 28                             # the state in words, then the sentence: a strip that only repeated the word carried no data
         self.multi(ink, r.x() + 12, y, dl, 12, t["muted"] if not loud(e) else t["text"], 16)
         y += 16 * len(dl) + 6
         self.multi(ink, r.x() + 12, y, ol, 12, t["text"], 16, True)
@@ -470,11 +451,21 @@ class Swiss(Base):
     def span(self, e):
         return loud(e)                 # the problem takes the whole column: its advice is read in full
 
+    @staticmethod
+    def _lab(e):
+        """The card's small state word; the section title already says "Needs attention", so it is not said again inside."""
+        return "" if e["sev"] == "danger" else word(e)
+
+    @staticmethod
+    def _det(e):
+        return "" if e["sev"] == "unknown" else e["detail"]        # a check that has not run: its name and state only
+
     def rh(self, e, cw, board):
         tl = len(self.wrapped(None, e["title"], 17, cw - 14, 2, None, True))
-        if not e["detail"] and not tail(e):
-            return 48 + 22 * tl            # a check that has not run: its name only
-        return 76 + 22 * tl + 18 * (len(self.wrapped(None, e["detail"], 13, cw - 14, 2)) - 1) + (22 if tail(e) else 0)
+        off = 0 if self._lab(e) else 18
+        if not self._det(e) and not tail(e):
+            return 48 + 22 * tl - off      # a check that has not run: its name only
+        return 76 + 22 * tl - off + 18 * (len(self.wrapped(None, self._det(e), 13, cw - 14, 2)) - 1) + (22 if tail(e) else 0)
 
     def _counts(self, board):
         c = {}
@@ -487,7 +478,12 @@ class Swiss(Base):
         t = ink.t; c = self._counts(board); n = c.get("danger", 0) + c.get("warning", 0)
         stale = board.ctx.get("stale", 0)
         nothing = not n and not c.get("ok") and not c.get("info") and c.get("unknown")     # no live verdict: "0 need a look" would read as all fine
-        if nothing:                    # idle: a quiet count of checks that are not running, not a dash or a verdict
+        lok = board.ctx.get("last_ok", 0) if stale else 0
+        if nothing and lok:            # idle: the last readings, said once ("not checked now" is the list's title); the counts never overlap
+            ink.tx(self.m, 8, "%d" % lok, 64, t["text"], True, num=True)
+            ink.para(self.m, 84, T("Fine at the last check"), 16, t["muted"], self.left - 40, 2, True)
+            c["unknown"] = max(0, c["unknown"] - lok)
+        elif nothing:                  # idle: a quiet count of checks that are not running, not a dash or a verdict
             ink.tx(self.m, 8, "%d" % c["unknown"], 64, t["muted"], True, num=True)
             ink.para(self.m, 84, T("Not live") if stale else T("Not checked"), 16, t["muted"], self.left - 40, 2, True)
         else:
@@ -496,8 +492,8 @@ class Swiss(Base):
             ink.para(self.m, 150, T("need a look") if n != 1 else T("needs a look"), 16, t["text"], self.left - 40, 2, True)
         y = 196
         c["ok"] = c.get("ok", 0) + c.pop("info", 0)           # one "Fine" count, the same as the list's "Fine (12)"
-        for k, lab in (("ok", T("Fine")), ("unknown", T("Not live") if stale else T("Not checked"))):
-            if c.get(k) and not (nothing and k == "unknown"):
+        for k, lab in (("ok", T("Fine")), ("unknown", T("Never checked") if lok else T("Not live") if stale else T("Not checked"))):
+            if c.get(k) and not (nothing and k == "unknown" and not lok):
                 ink.hl(self.m, self.left - 24, y, t["line"], 1)
                 ink.tx(self.m, y + 6, lab, 13, t["muted"]); ink.tx(self.left - 24, y + 6, str(c[k]), 13, t["text"], True, align="r", num=True)
                 y += 30
@@ -513,13 +509,15 @@ class Swiss(Base):
         ink.hl(r.x(), r.right(), r.y() + .5, t["text"], 1)
         if loud(e):
             ink.rect(QRectF(r.x(), r.y(), 6, r.height()), col(ink, e))
-        ink.tx(r.x() + (14 if loud(e) else 0), r.y() + 10, word(e), 12, t["muted"])
+        lab = self._lab(e); off = 0 if lab else 18
+        if lab:
+            ink.tx(r.x() + (14 if loud(e) else 0), r.y() + 10, lab, 12, t["muted"])
         tls = self.wrapped(None, e["title"], 17, r.width() - 14, 2, None, True)
-        self.multi(ink, r.x() + (14 if loud(e) else 0), r.y() + 28, tls, 17, t["text"], 22, True)
+        self.multi(ink, r.x() + (14 if loud(e) else 0), r.y() + 28 - off, tls, 17, t["text"], 22, True)
         dy = 22 * (len(tls) - 1)
-        h = ink.para(r.x() + (14 if loud(e) else 0), r.y() + 54 + dy, e["detail"], 13, t["muted"] if not loud(e) else t["text"], r.width() - 14, 2)
+        h = ink.para(r.x() + (14 if loud(e) else 0), r.y() + 54 - off + dy, self._det(e), 13, t["muted"] if not loud(e) else t["text"], r.width() - 14, 2)
         if tail(e):
-            ink.tx(r.x() + 14, r.y() + 58 + dy + h, T("What to do") + ": " + e["todo"], 13, t["text"], True, w=r.width() - 14)
+            ink.tx(r.x() + 14, r.y() + 58 - off + dy + h, T("What to do") + ": " + e["todo"], 13, t["text"], True, w=r.width() - 14)
 
 
 # ---------------------------------------------------------------- Root: systemctl status
@@ -556,7 +554,7 @@ class Root(Base):
         if e.get("beg"):
             wd = word(e)
         elif e.get("stale") and k == "unknown":
-            wd = T("not live")
+            wd = T("was fine") if e.get("last") else T("not run yet")
         ink.tx(r.x() + 22, y + 2, wd, 14, c, k in ("danger", "warning"), "mono", w=self.X1 - 30 if not e.get("beg") else 150)
         nx = r.x() + self.X1
         dl = self._ls(e, r.width() + 2 * self.m)
@@ -604,7 +602,7 @@ class Phosphor(Base):
         tag = {"danger": "[FAIL]", "warning": "[WARN]", "ok": "[ OK ]", "info": "[INFO]", "unknown": "[ -- ]"}[k]
         if e.get("beg"):                              # plain words for a beginner, not a log level
             tag = {"danger": T("Needs attention"), "warning": T("Look at this"), "ok": T("Fine"), "info": T("Fine"),
-                   "unknown": T("Not live") if e.get("stale") else T("Not checked")}[k].upper()
+                   "unknown": (T("Was fine") if e.get("last") else T("Not run yet")) if e.get("stale") else T("Not checked")}[k].upper()
         fg = t["text"]
         if st.sel or loud(e):
             c0 = t["accent"] if st.sel else t["danger"] if k == "danger" else t["muted"]

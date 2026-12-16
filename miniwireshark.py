@@ -4719,12 +4719,12 @@ class LoaderWindow(tk.Frame):
             self.left.pack(anchor="w", fill="x")
             self.sub_lbl.configure(anchor="w")
             self.body.configure(highlightthickness=1, highlightbackground=self.line,
-                                highlightcolor=self.line, padx=20, pady=16)
+                                highlightcolor=self.line, padx=20, pady=10)
             self.body.pack_configure(fill="x", expand=False, padx=28, pady=(0, 0))
             self.status_lbl.configure(anchor="w", justify="left",
                                       font=self._font_names["status"], fg=self.fg)
             self.status_lbl.pack(fill="x", before=self.card)
-            self.progress.pack(fill="x", pady=(12, 4), before=self.card)
+            self.progress.pack(fill="x", pady=(12, 0), before=self.card)
             self.card.pack_configure(expand=False, pady=0)    # no empty strip under the bar inside the framed box
         elif boot and not (self.term or self.swiss):
             # centred: mark above the name, status line under it
@@ -4810,6 +4810,9 @@ class LoaderWindow(tk.Frame):
             else:
                 block = (self.hdr.winfo_reqheight()
                          + self.body.winfo_reqheight())
+                with contextlib.suppress(tk.TclError):      # Legacy: the navy band is not free space: balance what is under it
+                    if self.lg_band.winfo_manager():
+                        block += self.lg_band.winfo_reqheight()
                 top = max(18, int((H - block) * (0.44 if self.term else 0.5)))
             if top != self._top:
                 self._top = top
@@ -36536,6 +36539,30 @@ From > to ¦ De > vers ¦ De > a
 Each line is one row; the bar is its part of the whole. ¦ Chaque ligne est une ligne du tableau ; la barre est sa part du total. ¦ Cada línea es una fila; la barra es su parte del total.
 Click one for its details. ¦ Cliquez sur un appareil pour ses détails. ¦ Haga clic en uno para ver sus detalles.
 dial goes to %s ¦ le cadran va jusqu'à %s ¦ el indicador llega hasta %s
+%s by %s ¦ %s par %s ¦ %s por %s
+1 visit ¦ 1 visite ¦ 1 visita
+Together these sites had %d visits. ¦ Ces sites ont reçu %d visites en tout. ¦ Estos sitios han recibido %d visitas en total.
+Visits ¦ Visites ¦ Visitas
+Further ¦ Plus loin ¦ Más lejos
+Computers ¦ Ordinateurs ¦ Ordenadores
+Phones ¦ Téléphones ¦ Teléfonos
+TVs and speakers ¦ Téléviseurs et enceintes ¦ Televisores y altavoces
+Printers ¦ Imprimantes ¦ Impresoras
+Cameras ¦ Caméras ¦ Cámaras
+Smart-home devices ¦ Appareils connectés ¦ Dispositivos domóticos
+Smart-home ¦ Maison connectée ¦ Domótica
+Computer ¦ Ordinateur ¦ Ordenador
+Phone ¦ Téléphone ¦ Teléfono
+TV ¦ Téléviseur ¦ Televisor
+Needs a look ¦ À vérifier ¦ Conviene revisarlo
+%d of %d were fine at the last check ¦ %d sur %d étaient en ordre au dernier contrôle ¦ %d de %d estaban bien en la última comprobación
+Last results, not checked now (%d) ¦ Derniers résultats, non vérifiés maintenant (%d) ¦ Últimos resultados, sin comprobar ahora (%d)
+Was fine ¦ Était bon ¦ Estaba bien
+was fine ¦ était bon ¦ estaba bien
+Not run yet ¦ Pas encore lancé ¦ Aún sin ejecutar
+not run yet ¦ pas encore lancé ¦ aún sin ejecutar
+Fine at the last check ¦ Bon au dernier contrôle ¦ Bien en la última comprobación
+Never checked ¦ Jamais vérifié ¦ Nunca comprobado
 """
 
 I18N = {"fr": {}, "es": {}}

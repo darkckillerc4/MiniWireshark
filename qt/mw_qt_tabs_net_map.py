@@ -319,7 +319,10 @@ class Scope(M):
         ink.rect(QRectF(8, 8, W - 16, H - 16), t["raised"], t["border"], 2, 3)
         for i, k in enumerate((.25, .5, .75, 1.0)):
             p.setBrush(Qt.NoBrush); p.setPen(ink.e.pen(t["border"], 1.3)); p.drawEllipse(QPointF(*r), R * k, R * k)
-            ink.tx(r[0] + R * k + 4, r[1] + 3, ("%d " % (i + 1)) + T("hop"), 12, t["muted"], False, "mono")
+            if not self.beg:
+                ink.tx(r[0] + R * k + 4, r[1] + 3, ("%d " % (i + 1)) + T("hop"), 12, t["muted"], False, "mono")
+            elif i in (0, 3):                                       # plain words: nearer the router / further out
+                ink.tx(r[0] + R * k + 4, r[1] + 3, T("Close") if i == 0 else T("Further"), 12, t["muted"], False, "mono")
         ink.hl(r[0] - R, r[0] + R, r[1], t["border"], 1); ink.vl(r[0], r[1] - R, r[1] + R, t["border"], 1)
         if not LIVE[0]:
             return                                                  # idle: rings only, no live sweep
@@ -341,7 +344,7 @@ class Scope(M):
 
     def router(self, ink, r):
         t = ink.t; ink.dot(r[0], r[1], 7, t["accent"]); ink.p.setPen(ink.e.pen(t["accent"], 1.5)); ink.p.drawEllipse(QPointF(*r), 11, 11)
-        ink.tx(r[0] + 14, r[1] + 8, T("Router").upper(), 12, t["accent"], True, "mono")
+        ink.tx(r[0] + 14, r[1] + 8, T("Router") if self.beg else T("Router").upper(), 12, t["accent"], True, "mono")
 
 
 # ------------------------------------------------------------------ Fiber: layered lanes, left to right, glowing cables
@@ -502,7 +505,7 @@ class Swiss(M):
             per = max(3, math.ceil(n / 2))                    # two even rows, never a row and a stub
         self.per = per; self.W = W; self.H = H; self.CW = (W - 72) / per
         rows = max(1, math.ceil(n / per))
-        self.CH = int(max(100, min(240, (H - 190) / rows - 14)))
+        self.CH = int(max(112, min(240, (H - 190) / rows - 14)))
         self.top_w = max([x["w"] for x in nodes] + [1])
         for i, nd in enumerate(nodes):
             r_, c = divmod(i, per)
@@ -525,8 +528,8 @@ class Swiss(M):
         ink.rect(QRectF(x, y, w, 4), t["danger"] if n["alert"] else t["text"])
         ink.tx(x + 10, y + 12, T("Offline") if n["hollow"] else T("Online"), 12, t["muted"])
         ink.tx(x + 10, y + 32, n["label"], 17, t["muted"] if n["hollow"] else t["text"], True, w=w - 40)
-        by = y + h - 26
-        ink.tx(x + 10, by - 28, ink.e.fmt_size(n["w"]) if n["w"] else "-", 24, t["muted"] if n["hollow"] else t["text"], True, w=w - 20, num=True)
+        by = y + h - 14                                               # rows: state, name, size, bar: never on top of each other
+        ink.tx(x + 10, by - 32, ink.e.fmt_size(n["w"]) if n["w"] else "-", 22, t["muted"] if n["hollow"] else t["text"], True, w=w - 20, num=True)
         ink.rect(QRectF(x + 10, by, w - 20, 5), None, t["line"], 1)
         if n["w"]:
             ink.rect(QRectF(x + 10, by, max(3, (w - 20) * n["w"] / self.top_w), 5), t["danger"] if n["alert"] else t["text"])
@@ -543,17 +546,21 @@ class Root(M):
 
     def place(self, nodes, W, H):
         order = sorted(nodes, key=lambda n: (GROUPS.get(n["kind"], "iot"), n["label"].lower()))
-        self.lines = [(0, T("router"), None)]; g = None
+        self.lines = [(0, "router", None)]; g = None
         for n in order:
             k = GROUPS.get(n["kind"], "iot")
             if k != g:
-                g = k; self.lines.append((1, k + "/", None))
+                g = k; self.lines.append((1, k, None))
             self.lines.append((2, "", n))
         for i, (_k, _s, n) in enumerate(self.lines):
             if n:
                 n["x"], n["y"] = 60, 64 + i * self.LH + 11
         self.W = W
         return (30, 40)
+
+    def group_word(self, k):
+        return {"computer": T("Computers"), "phone": T("Phones"), "tv": T("TVs and speakers"), "printer": T("Printers"),
+                "camera": T("Cameras"), "iot": T("Smart-home devices")}.get(k, k)
 
     def cols(self):
         """x of the TYPE, STATE, MOVED columns and the share bar: the data sits right of the tree, like `ls -l`."""
@@ -565,8 +572,9 @@ class Root(M):
         t = ink.t
         ink.tx(24, 34, T("Devices on your network") if self.beg else "$ tree --net lan", 14, t["accent"], True, "mono")
         c = self.cols()
-        ink.tx(c[0], 34, T("type"), 14, t["muted"], False, "mono"); ink.tx(c[1], 34, T("state"), 14, t["muted"], False, "mono")
-        ink.tx(c[3] - 20, 34, T("moved"), 14, t["muted"], False, "mono", align="r"); ink.tx(c[3], 34, T("share"), 14, t["muted"], False, "mono")
+        cw = (lambda w: w.capitalize()) if self.beg else (lambda w: w)
+        ink.tx(c[0], 34, cw(T("type")), 14, t["muted"], False, "mono"); ink.tx(c[1], 34, cw(T("state")), 14, t["muted"], False, "mono")
+        ink.tx(c[3] - 20, 34, cw(T("moved")), 14, t["muted"], False, "mono", align="r"); ink.tx(c[3], 34, cw(T("share")), 14, t["muted"], False, "mono")
         ink.hl(c[0], c[3] + c[4], 54, t["edge"], 1, None, [2, 3])
         tot = sum(l[2]["w"] for l in self.lines if l[2]) or 1
         self.tot = tot
@@ -578,15 +586,16 @@ class Root(M):
         ink.tx(24, yb + 40, T("What the marks mean") if self.beg else "$ cat legend", 14, t["accent"], True, "mono")
         bm = ("\u25cf", "\u25d0", "\u25cb", "?") if self.beg else ("[H]", "[M]", "[L]", "[?]")
         for j, (mark, what) in enumerate(((bm[0], T("sure it is a real device")), (bm[1], T("probably real")), (bm[2], T("not sure")),
-                                          (bm[3], T("not confirmed")), ("!!", T("an open alert")), ("(%s)" % T("offline"), T("not seen lately")))):
+                                          (bm[3], T("not confirmed")), (T("Alert") if self.beg else "!!", T("an open alert")),
+                                          (T("Offline") if self.beg else "(%s)" % T("offline"), T("not seen lately")))):
             x_ = 24 + (j % 3) * cw3; y_ = yb + 66 + (j // 3) * 22
-            ink.tx(x_, y_, mark, 14, t["danger"] if mark == "!!" else t["text"], True, "mono")
+            ink.tx(x_, y_, mark, 14, t["danger"] if mark in ("!!", T("Alert")) else t["text"], True, "mono")
             ink.tx(x_ + 90, y_, what, 14, t["muted"], False, "mono", w=cw3 - 100)
         ya = yb + 132
         ink.tx(24, ya, T("Open alerts") + ":" if getattr(self, "beg", False) else "$ grep '!!' lan", 14, t["accent"], True, "mono")
         hot = [l[2] for l in self.lines if l[2] and l[2]["alert"]]
         for j, n_ in enumerate(hot[:4]):
-            ink.tx(24, ya + 26 + j * 22, "!! " + n_["label"].lower(), 14, t["danger"], True, "mono", w=cw3 * 1.5)
+            ink.tx(24, ya + 26 + j * 22, n_["label"] if self.beg else "!! " + n_["label"].lower(), 14, t["danger"], True, "mono", w=cw3 * 1.5)
             ink.tx(24 + cw3 * 1.5, ya + 26 + j * 22, T("open alert"), 14, t["muted"], False, "mono", w=cw3)
         if not hot:
             ink.tx(24, ya + 26, ("" if self.beg else "# ") + T("No open alerts on these devices."), 14, t["muted"], False, "mono", w=cw3 * 2)
@@ -594,19 +603,19 @@ class Root(M):
         for i, (ind, s, n) in enumerate(self.lines):
             y = 64 + i * self.LH
             if ind == 0:
-                ink.tx(24, y, ". " + s, 14, t["text"], True, "mono")
+                ink.tx(24, y, T("Router") if self.beg else ". " + T("router"), 14, t["text"], True, "mono")
             elif ind == 1:
                 last_grp = not any(l[0] == 1 for l in self.lines[i + 1:])
-                ink.tx(24, y, ("`-- " if last_grp else "|-- ") + s, 14, t["accent"], False, "mono")
+                ink.tx(24 if not self.beg else 40, y, self.group_word(s) if self.beg else ("`-- " if last_grp else "|-- ") + s + "/", 14, t["accent"], self.beg, "mono")
 
     def node(self, ink, n, r, sel):
-        t = ink.t; y = n["y"] - 11; x = 24
+        t = ink.t; y = n["y"] - 11; x = 24 if not self.beg else 56
         idx = next(i for i, l in enumerate(self.lines) if l[2] is n)
         last = idx + 1 >= len(self.lines) or self.lines[idx + 1][0] != 2
         grp_last = not any(l[0] == 1 for l in self.lines[idx + 1:])
-        pre = ("    " if grp_last else "|   ") + ("`-- " if last else "|-- ")
+        pre = "" if self.beg else ("    " if grp_last else "|   ") + ("`-- " if last else "|-- ")
         col = t["danger"] if n["alert"] else t["muted"] if n["hollow"] else t["text"]
-        body = ("%s %s" % ({"H": "\u25cf", "M": "\u25d0", "L": "\u25cb"}.get(n["letter"], "?"), n["label"].lower()) if self.beg else "[%s] %s" % (n["letter"], n["label"].lower())) + ("  !! " + T("open alert") if n["alert"] else "") + ("  (" + T("offline") + ")" if n["hollow"] else "")
+        body = ("%s %s" % ({"H": "\u25cf", "M": "\u25d0", "L": "\u25cb"}.get(n["letter"], "?"), n["label"]) if self.beg else "[%s] %s" % (n["letter"], n["label"].lower())) + (("  " + T("Needs a look") if self.beg else "  !! " + T("open alert")) if n["alert"] else "") + (("  " if self.beg else "  (") + T("offline") + ("" if self.beg else ")") if n["hollow"] else "")
         w0 = ink.tw(pre, 14, False, "mono")
         if sel:
             ink.rect(QRectF(x - 4, y - 1, w0 + ink.tw(body, 14, False, "mono") + 12, 22), t["text"]); col = t["bg"]
@@ -614,8 +623,9 @@ class Root(M):
         c = self.cols()
         ink.tx(x + w0, y, body, 14, col, bool(n["alert"]), "mono", w=max(120, c[0] - x - w0 - 16))
         dim = t["muted"] if not n["alert"] else t["danger"]
-        ink.tx(c[0], y, GROUPS.get(n["kind"], "iot"), 14, dim, False, "mono", w=c[1] - c[0] - 8)
-        ink.tx(c[1], y, T("offline") if n["hollow"] else (T("online") if LIVE[0] else T("last seen")), 14, t["muted"] if n["hollow"] or not LIVE[0] else t["text"], False, "mono", w=c[2] - c[1] - 8)
+        g_ = GROUPS.get(n["kind"], "iot")
+        ink.tx(c[0], y, ({"iot": T("Smart-home"), "tv": T("TV"), "computer": T("Computer"), "phone": T("Phone"), "printer": T("Printer"), "camera": T("Camera")}.get(g_, g_) if self.beg else g_), 14, dim, False, "mono", w=c[1] - c[0] - 8)
+        ink.tx(c[1], y, ((T("Offline") if self.beg else T("offline")) if n["hollow"] else ((T("Online") if self.beg else T("online")) if LIVE[0] else T("last seen"))), 14, t["muted"] if n["hollow"] or not LIVE[0] else t["text"], False, "mono", w=c[2] - c[1] - 8)
         ink.tx(c[3] - 20, y, ink.e.fmt_size(n["w"]) if n["w"] else "-", 14, col if not sel else t["text"], False, "mono", align="r", w=80, num=True)
         tot = getattr(self, "tot", 1) or 1
         frac = (n["w"] or 0) / tot
@@ -633,7 +643,7 @@ class Phosphor(M):
         for i in range(36):
             a = math.radians(i * 10); L = 8 if i % 3 else 14
             p.setPen(ink.e.pen(t["muted"], 1)); p.drawLine(QPointF(r[0] + (R - L) * math.cos(a), r[1] + (R - L) * math.sin(a)), QPointF(r[0] + R * math.cos(a), r[1] + R * math.sin(a)))
-        for i, s in enumerate(("000", "090", "180", "270")):
+        for i, s in enumerate(() if self.beg else ("000", "090", "180", "270")):
             a = math.radians(i * 90 - 90); ink.tx(r[0] + (R + 16) * math.cos(a), r[1] + (R + 16) * math.sin(a) - 7, s, 12, t["muted"], False, "mono", align="c")
         for y in range(0, int(H), 4):                              # the scan lines
             ink.hl(0, W, y, t["bg"], 1, .25)
@@ -649,11 +659,12 @@ class Phosphor(M):
         t = ink.t; x, y = n["x"], n["y"]; c = t["danger"] if n["alert"] else t["muted"] if n["hollow"] else t["accent"]
         ink.p.setPen(ink.e.pen(c, 1.6)); ink.p.setBrush(Qt.NoBrush); ink.p.drawLine(QPointF(x - 6, y), QPointF(x + 6, y)); ink.p.drawLine(QPointF(x, y - 6), QPointF(x, y + 6))
         sel_ring(ink, x, y, 7, sel)
-        lab(ink, n, x + 10, y - 8, "l", 12, "mono", "<" + n["label"].upper() + ">") if x >= r[0] else lab(ink, n, x - 10, y - 8, "r", 12, "mono", "<" + n["label"].upper() + ">")
+        nm = n["label"] if self.beg else "<" + n["label"].upper() + ">"
+        lab(ink, n, x + 10, y - 8, "l", 12, "mono", nm) if x >= r[0] else lab(ink, n, x - 10, y - 8, "r", 12, "mono", nm)
 
     def router(self, ink, r):
         t = ink.t; ink.p.setPen(ink.e.pen(t["accent"], 2)); ink.p.drawRect(QRectF(r[0] - 8, r[1] - 8, 16, 16))
-        ink.tx(r[0] + 14, r[1] + 8, "ROUTER", 12, t["accent"], True, "mono")
+        ink.tx(r[0] + 14, r[1] + 8, T("Router") if self.beg else "ROUTER", 12, t["accent"], True, "mono")
 
 
 # ------------------------------------------------------------------ Classic (Legacy): flat, square, no fill, straight lines
