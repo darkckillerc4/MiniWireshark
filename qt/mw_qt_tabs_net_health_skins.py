@@ -23,7 +23,7 @@ def short(k):
 def word(k):
     if isinstance(k, dict):                  # an old result shown after Stop is "Not live", never "Not checked"
         if k.get("stale") and k["sev"] == "unknown":
-            return T("Not live")
+            return ""                        # the section title says "Not live" once; a row keeps its hollow mark only
         k = k["sev"]
     return {"danger": T("Needs attention"), "warning": T("Look at this"), "info": T("Info"), "ok": T("Fine"), "unknown": T("Not checked")}[k]
 
@@ -183,9 +183,14 @@ class Scope(Base):
         return (self.wrapped(None, e["detail"], 12, W, 3, "mono"), self.wrapped(None, e["title"], 14, W, 2, None, True),
                 self.wrapped(None, T("What to do") + ": " + e["todo"], 12, W, 3, "mono", True) if tail(e) else [])
 
+    @staticmethod
+    def _bare(e):
+        """A check that has not run carries no state chip: the section title says so once (a chip on every tile reads as a button)."""
+        return e["sev"] == "unknown" and bool(e.get("beg") or e.get("stale"))
+
     def rh(self, e, cw, board):
         dl, hl, tl = self._ls(e, cw)
-        return 12 + 22 + 10 + 20 * len(hl) + 8 + 16 * len(dl) + (6 + 16 * len(tl) if tl else 0) + 12
+        return 12 + (0 if self._bare(e) else 32) + 20 * len(hl) + 8 + 16 * len(dl) + (6 + 16 * len(tl) if tl else 0) + 12
 
     def head_paint(self, ink, r, e, st):
         t = ink.t
@@ -209,11 +214,11 @@ class Scope(Base):
             else:
                 ink.rect(q, None, t["border"], 1, 2, .5)        # an unlit lamp: its word, dimmed (never a blank chip)
                 ink.tx(q.center().x(), q.y() + 4, lab, 12, t["muted"], False, "mono", align="c")
-        if k == "unknown":
+        if k == "unknown" and not self._bare(e):
             q = QRectF(r.x() + 14, r.y() + 12, min(r.width() - 28, ink.tw(word(e).upper(), 12, False, "mono") + 20), 22)
             ink.rect(q, None, t["border"], 1, 2); ink.tx(q.center().x(), q.y() + 4, word(e).upper(), 12, t["muted"], False, "mono", align="c")
         dl, hl, tl = self._ls(e, r.width())
-        y = r.y() + 12 + 22 + 10
+        y = r.y() + 12 + (0 if self._bare(e) else 32)
         for ln in hl:
             ink.tx(r.x() + 14, y, ln, 14, t["text"], True); y += 20
         y += 8
@@ -266,24 +271,28 @@ class Blueprint(Base):
         return tl, dl
 
     def rh(self, e, cw, board):
+        self._beg = bool(e.get("beg"))
         tl, dl = self._ls(e, cw + 2 * self.m)
         return 20 + 18 * max(1, len(tl), len(dl)) + (22 if tail(e) else 0)
 
     def cx(self, W):
         w = W - 2 * self.m
+        if getattr(self, "_beg", False):         # Beginner: four columns, no empty sign-off column
+            return [self.m, self.m + 56, self.m + 136, self.m + 370, self.m + w]
         return [self.m, self.m + 56, self.m + 136, self.m + 370, self.m + w * .9, self.m + w]
 
     def decor(self, ink, board, W, H):
         t = ink.t; c = self.cx(W)
         ink.rect(QRectF(c[0], 4, W - 2 * self.m, 26), t["raised"], t["text"], 1.2)
         beg = any(x.get("beg") for x in board.entries[:1])
-        for i, (x, s) in enumerate(zip(c[:5], ("#" if beg else T("Item"), T("Status") if beg else T("OK?"), T("Check"),
-                                                T("What we found") if beg else T("Finding"), "" if beg else T("Sign")))):
+        self._beg = beg; c = self.cx(W)
+        labs = ("#", T("Status"), T("Check"), T("What we found")) if beg else (T("Item"), T("OK?"), T("Check"), T("Finding"), T("Sign"))
+        for i, (x, s) in enumerate(zip(c, labs)):
             ink.tx(x + 8, 9, s.upper(), 12, t["text"], True, w=c[i + 1] - x - 10)
-        for x in c[1:5]:
+        for x in c[1:-1]:
             ink.vl(x, 4, 30, t["text"], 1)
         ink.rect(QRectF(c[0], 30, W - 2 * self.m, max(H - 56, 0)), None, t["text"], 1.2)
-        for x in c[1:5]:
+        for x in c[1:-1]:
             ink.vl(x, 30, max(H - 26, 30), t["text"], .8, .6)
 
     def head_paint(self, ink, r, e, st):
@@ -467,7 +476,7 @@ class Root(Base):
         if e.get("beg"):
             wd = word(e)
         elif e.get("stale") and k == "unknown":
-            wd = T("not live")
+            wd = ""
         ink.tx(r.x() + 22, y + 2, wd, 14, c, k in ("danger", "warning"), "mono", w=self.X1 - 30 if not e.get("beg") else 150)
         nx = r.x() + self.X1
         dl = self._ls(e, r.width() + 2 * self.m)

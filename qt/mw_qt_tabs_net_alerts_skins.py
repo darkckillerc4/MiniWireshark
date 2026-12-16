@@ -176,7 +176,7 @@ class Atlas(Base):
         t = ink.t; s = serious(e)
         if st.sel:
             ink.rect(QRectF(r.x() - self.left + 4, r.y(), r.width() + self.left, r.height()), t["select"], None, 1, 0, 0.3)
-        n = "§ %d" % e["n"] if not e.get("group") else "§ ·"
+        n = "§ %d" % e.get("num", e["n"]) if not e.get("group") else ""
         ink.tx(r.x() - 14, r.y() + 10, n, 14, t["muted"], False, "serif", align="r", num=True)
         x = r.x() + 4
         if e.get("group"):
@@ -313,9 +313,12 @@ class Blueprint(Base):
             ink.tx(x + 8, 9, s.upper(), 12, t["text"], True, w=c[i + 1] - x - 10)
         for x in (c[1:5] if not self._beg else c[2:5]):
             ink.vl(x, 4, 30, t["text"], 1)
-        ink.rect(QRectF(c[0], 30, W - 2 * self.m, max(H - 56, 0)), None, t["text"], 1.2)
+        yb = max([q[0].bottom() for q in board.cells] or [0]) + 1       # the register ends on its last row: a ruled stub under it reads as a cut-off row
+        if not 0 < H - 26 - yb < 44:
+            yb = max(H - 26, 30)
+        ink.rect(QRectF(c[0], 30, W - 2 * self.m, max(yb - 30, 0)), None, t["text"], 1.2)
         for x in (c[1:5] if not self._beg else c[2:5]):
-            ink.vl(x, 30, max(H - 26, 30), t["text"], 0.8, 0.6)
+            ink.vl(x, 30, max(yb, 30), t["text"], 0.8, 0.6)
 
     def head_paint(self, ink, r, e, st):
         t = ink.t; W = r.width() + 2 * self.m
@@ -327,7 +330,7 @@ class Blueprint(Base):
         if st.sel:
             ink.rect(r, t["select"], None, 1, 0, 0.35)
         ink.hl(r.x(), r.right(), r.bottom(), t["text"], 0.8, 0.6)
-        ink.tx(c[0] + 8, r.y() + 9, "%03d" % e["n"] if not e.get("group") else "---", 13, t["muted"], False, "mono", num=True)
+        ink.tx(c[0] + 8, r.y() + 9, "%03d" % e.get("num", e["n"]) if not e.get("group") else "---", 13, t["muted"], False, "mono", num=True)
         if not self._beg:
             ink.tx(c[1] + 8, r.y() + 9, chr(64 + min(26, max(1, e["count"]))) if not e.get("group") else "", 13, t["text"], False, "mono")
         stt = (T("Closed") if e["ack"] else wordof(e)) if not e.get("group") else T("Joined")
@@ -507,7 +510,7 @@ class Phosphor(Base):
         elif e["sev"] == "INFO":
             fg = t["muted"]
         tag = "[!]" if e["sev"] == "DANGER" else "[?]" if e["sev"] == "WARNING" else "[i]"
-        ink.tx(r.x(), y + 4, "%02d" % (e["n"] if not e.get("group") else 0), 14, fg, False, "mono", num=True)
+        ink.tx(r.x(), y + 4, "%02d" % (e.get("num", e["n"]) if not e.get("group") else 0), 14, fg, False, "mono", num=True)
         ink.tx(r.x() + 34, y + 4, tag, 14, fg, True, "mono")
         title = ("+ " if e.get("group") and not e.get("open") else "- " if e.get("group") else "") + e["title"]
         ink.tx(r.right(), y + 4, e["when"], 14, fg if st.sel else t["muted"], False, "mono", align="r", num=True)
