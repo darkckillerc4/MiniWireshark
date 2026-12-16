@@ -303,7 +303,7 @@ def ch_root(c, p, r, d, T):
     glyphs = " \u2581\u2582\u2583\u2584\u2585\u2586\u2587\u2588"
     lh = fm.height() * .92
     top = r.y() + 34
-    sk().tx(c, p, r.x() + 8, r.y() + 6, "$ last -n %d  # " % d.total + cap_text(d, T), f0, t["muted"])
+    sk().tx(c, p, r.x() + 8, r.y() + 6, ("" if c.beg else "$ last -n %d  # " % d.total) + cap_text(d, T), f0, t["muted"])
     for rowi in (0, 1):                      # two rows: the upper one carries levels 9..16
         for j in range(n):
             sm = d.sums[j]

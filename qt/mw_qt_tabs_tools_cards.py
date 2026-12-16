@@ -136,6 +136,8 @@ def shown_title(c, it):
     tt = it["title"]
     tag = {"danger": "WARN", "warning": "WARN", "ok": " OK ", "info": "INFO"}[
         it["sev"]]
+    if c.beg and st in ("Root", "Phosphor"):        # Beginner: the title, not a log line or a finding code
+        return tt.upper() if st == "Phosphor" else tt
     if st == "Root":
         return "== %s [%s] ==" % (tt, tag) if it["sev"] != "danger" else \
             "== %s [!!] ==" % tt
@@ -485,11 +487,11 @@ def hero(c, p, r, it, sel, hov, row):
         tx(c, p, r.x() + 150, r.y() + 52, head, c.disp(26), t["text"], r.width() - 170)
         tx(c, p, r.x() + 150, r.y() + 92, "  /  ".join("%d %s" % (k, a.lower()) for a, k, _s in chips), c.f(15), t["muted"], r.width() - 170)
     elif st == "Root":
-        tx(c, p, r.x() + 8, r.y() + 16, "$ mw-security --summary", c.mono(13), t["muted"])
-        tx(c, p, r.x() + 8, r.y() + 38, "ok=%d warn=%d danger=%d   %s" % (n["ok"], n["warning"], n["danger"], head), c.mono(13, True), t["text"], r.width() - 16)
+        tx(c, p, r.x() + 8, r.y() + 16, "" if c.beg else "$ mw-security --summary", c.mono(13), t["muted"])
+        tx(c, p, r.x() + 8, r.y() + 38, head if c.beg else "ok=%d warn=%d danger=%d   %s" % (n["ok"], n["warning"], n["danger"], head), c.mono(13, True), t["text"], r.width() - 16)
     elif st == "Phosphor":
-        tx(c, p, r.x() + 10, r.y() + 18, "> SECURITY SCAN COMPLETE", c.mono(13, True), t["accent"])
-        tx(c, p, r.x() + 10, r.y() + 44, "OK %d  WARN %d  DANGER %d  | %s" % (n["ok"], n["warning"], n["danger"], head.upper()), c.mono(13), t["text"], r.width() - 20)
+        tx(c, p, r.x() + 10, r.y() + 18, T("SECURITY CHECK DONE") if c.beg else "> SECURITY SCAN COMPLETE", c.mono(13, True), t["accent"])
+        tx(c, p, r.x() + 10, r.y() + 44, head.upper() if c.beg else "OK %d  WARN %d  DANGER %d  | %s" % (n["ok"], n["warning"], n["danger"], head.upper()), c.mono(13), t["text"], r.width() - 20)
     else:
         e.box(p, r.adjusted(0, 3, 0, -3), t["raised"], t["border"], 1)
         sev_mark(c, p, r.x() + 14, r.center().y(), level)
