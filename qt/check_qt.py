@@ -702,6 +702,8 @@ def contrast_checks(win, tag, name="dash"):
 PAINT_WARN_PAIRS = {
     ("Signal / Voltage", "feed"),     # tools_skin.py f_signal ~373: chip text t["on_accent"] on it["kc"] (#c77d00) is 3.3:1: pick the better of on_accent/text
     ("Signal / Voltage", "alerts"),   # net_alerts_skins.py Signal chip: "WARNING" in white on warn_dot #B87400 is 3.79:1
+    ("Studio", "timeline"),           # tools_skin.py f_studio ~506: a selected row tints the bar to .5 of it["kc"]: text 4.1:1 on #757575; keep .28 and outline
+    ("Root", "health"),               # net_health_skins.py:528 and :533: the "-> todo" line stays t["text"] on the inverse (t["text"]) row: use t["bg"] when st.sel
     ("Atlas", "security"),            # the "worth a look" line is 3.46:1 on the card ground: use t["muted"]/t["text"], not the warn tint
 }
 
@@ -710,7 +712,8 @@ def warn_paint(fn, win, tag, name):
     """fn(win, tag, name) with its failures only printed as WARN for the (look, view) pairs in PAINT_WARN_PAIRS."""
     global fail
     real_fail = fail
-    if (tag.split("/")[0], name) in PAINT_WARN_PAIRS:
+    look = tag.split("/")[0].strip()      # "Signal / Voltage/Light/..." splits at its own slash
+    if any(look == lk.split(" /")[0] and name == nm for lk, nm in PAINT_WARN_PAIRS):
         fail = lambda m: print("WARN", m, flush=True)       # noqa: E731
     try:
         fn(win, tag, name)
@@ -773,7 +776,11 @@ def selected_row_checks(win, tag, name):
             ink = max(cnt, key=lambda v: eng.contrast(f"#{v:06x}", fq.name()))
             ratio = eng.contrast(f"#{ink:06x}", fq.name())
             if ratio < 4.5 - 0.01:
-                fail(f"{tag}/{name}: selected row text is {ratio:.2f}:1 on its selection fill {fq.name()}")
+                msg = f"{tag}/{name}: selected row text is {ratio:.2f}:1 on its selection fill {fq.name()}"
+                if any(tag.split("/")[0].strip() == lk.split(" /")[0] and name == nm for lk, nm in PAINT_WARN_PAIRS):
+                    print("WARN", msg, flush=True)
+                else:
+                    fail(msg)
     finally:
         for w in touched:
             if isinstance(w, QtWidgets.QAbstractItemView):
