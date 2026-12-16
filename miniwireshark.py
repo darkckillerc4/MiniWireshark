@@ -36377,6 +36377,56 @@ Vacant plate ¦ Emplacement libre ¦ Ficha libre
 RESERVED ¦ RÉSERVÉ ¦ RESERVADO
 Nothing is connected yet. Use the “Add” buttons above. ¦ Rien n’est connecté pour l’instant. Utilisez les boutons « Ajouter » ci-dessus. ¦ Todavía no hay nada conectado. Use los botones «Añadir» de arriba.
 Bar = data moved. The busiest device is full. ¦ Barre = données échangées. L'appareil le plus actif est plein. ¦ Barra = datos movidos. El dispositivo más activo está lleno.
+Solid line: coming in. Dashed line: going out. ¦ Trait plein : ce qui arrive. Pointillé : ce qui part. ¦ Línea continua: lo que entra. Línea discontinua: lo que sale.
+What kind, and who ¦ De quel type, et qui ¦ De qué tipo y quién
+Wi-Fi signal ¦ Signal Wi-Fi ¦ Señal Wi-Fi
+Finding websites ¦ Recherche des sites web ¦ Búsqueda de sitios web
+Lost data ¦ Données perdues ¦ Datos perdidos
+Internet reply time ¦ Temps de réponse d'Internet ¦ Tiempo de respuesta de Internet
+Cut-off connections ¦ Connexions coupées ¦ Conexiones cortadas
+Data sent twice ¦ Données envoyées deux fois ¦ Datos enviados dos veces
+Getting an address ¦ Obtention d'une adresse ¦ Obtención de una dirección
+Same address twice ¦ Même adresse en double ¦ La misma dirección repetida
+Devices dropping off ¦ Appareils qui se déconnectent ¦ Dispositivos que se desconectan
+This computer's connection ¦ Connexion de cet ordinateur ¦ Conexión de este ordenador
+Cable port ¦ Port du câble ¦ Puerto del cable
+Watching tool ¦ Outil d'observation ¦ Herramienta de observación
+Your Wi-Fi signal is strong enough. ¦ Votre signal Wi-Fi est assez fort. ¦ Su señal Wi-Fi es lo bastante fuerte.
+Your router answers. ¦ Votre routeur répond. ¦ Su router responde.
+The Internet can be reached. ¦ Internet est joignable. ¦ Se puede llegar a Internet.
+Websites are found quickly. ¦ Les sites web sont trouvés rapidement. ¦ Los sitios web se encuentran con rapidez.
+No data is being lost on the way. ¦ Aucune donnée n'est perdue en route. ¦ No se pierden datos por el camino.
+The Internet answers quickly. ¦ Internet répond rapidement. ¦ Internet responde con rapidez.
+Connections are staying open. ¦ Les connexions restent ouvertes. ¦ Las conexiones se mantienen abiertas.
+Data is arriving the first time. ¦ Les données arrivent du premier coup. ¦ Los datos llegan a la primera.
+Your devices get their address from the router. ¦ Vos appareils reçoivent leur adresse du routeur. ¦ Sus dispositivos reciben su dirección del router.
+No two devices share an address. ¦ Deux appareils ne partagent pas la même adresse. ¦ Ningún par de dispositivos comparte dirección.
+Devices are staying connected. ¦ Les appareils restent connectés. ¦ Los dispositivos se mantienen conectados.
+This computer's network connection works. ¦ La connexion réseau de cet ordinateur fonctionne. ¦ La conexión de red de este ordenador funciona.
+The cable port works. ¦ Le port du câble fonctionne. ¦ El puerto del cable funciona.
+The tool that watches your network is ready. ¦ L'outil qui observe votre réseau est prêt. ¦ La herramienta que observa su red está lista.
+The VPN looks fine. ¦ Le VPN semble correct. ¦ La VPN parece estar bien.
+Your Wi-Fi signal is weak, so things may be slow. ¦ Votre signal Wi-Fi est faible, donc tout peut être lent. ¦ Su señal Wi-Fi es débil, así que todo puede ir lento.
+Your router is not answering. ¦ Votre routeur ne répond pas. ¦ Su router no responde.
+The Internet cannot be reached. ¦ Internet est injoignable. ¦ No se puede llegar a Internet.
+Websites are slow to be found, so pages may load slowly. ¦ Les sites web sont longs à trouver, donc les pages peuvent s'afficher lentement. ¦ Los sitios web tardan en encontrarse, así que las páginas pueden cargar despacio.
+Some data is getting lost on the way. ¦ Des données se perdent en route. ¦ Se están perdiendo datos por el camino.
+The Internet is slow to answer. ¦ Internet met du temps à répondre. ¦ Internet tarda en responder.
+Connections are being cut off suddenly. ¦ Des connexions sont coupées brusquement. ¦ Se están cortando conexiones de repente.
+Some data has to be sent twice, which slows things down. ¦ Certaines données doivent être envoyées deux fois, ce qui ralentit tout. ¦ Algunos datos deben enviarse dos veces, lo que lo ralentiza todo.
+Your devices may not be getting their addresses properly. ¦ Vos appareils ne reçoivent peut-être pas bien leur adresse. ¦ Puede que sus dispositivos no reciban bien su dirección.
+Two devices are using the same address. ¦ Deux appareils utilisent la même adresse. ¦ Dos dispositivos usan la misma dirección.
+Some devices keep dropping off and coming back. ¦ Certains appareils se déconnectent puis reviennent sans cesse. ¦ Algunos dispositivos se desconectan y vuelven una y otra vez.
+This computer's network connection has a problem. ¦ La connexion réseau de cet ordinateur a un problème. ¦ La conexión de red de este ordenador tiene un problema.
+The cable port may have a problem. ¦ Le port du câble a peut-être un problème. ¦ Puede que el puerto del cable tenga un problema.
+The tool that watches your network needs attention. ¦ L'outil qui observe votre réseau demande votre attention. ¦ La herramienta que observa su red necesita atención.
+The VPN may not be working properly. ¦ Le VPN ne fonctionne peut-être pas correctement. ¦ Puede que la VPN no funcione bien.
+PROBLEM ¦ PROBLÈME ¦ PROBLEMA
+LOOK ¦ À VOIR ¦ A MIRAR
+FINE ¦ BIEN ¦ BIEN
+NOT LIVE ¦ PAS EN DIRECT ¦ SIN DIRECTO
+NOT RUN ¦ NON LANCÉ ¦ NO HECHO
+Upload is drawn larger here: it reaches %s ¦ L'envoi est dessiné plus grand ici : il atteint %s ¦ El envío se dibuja más grande aquí: llega a %s
 """
 
 I18N = {"fr": {}, "es": {}}
