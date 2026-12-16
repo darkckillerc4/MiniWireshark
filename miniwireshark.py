@@ -4719,12 +4719,12 @@ class LoaderWindow(tk.Frame):
             self.left.pack(anchor="w", fill="x")
             self.sub_lbl.configure(anchor="w")
             self.body.configure(highlightthickness=1, highlightbackground=self.line,
-                                highlightcolor=self.line, padx=20, pady=16)
+                                highlightcolor=self.line, padx=20, pady=10)
             self.body.pack_configure(fill="x", expand=False, padx=28, pady=(0, 0))
             self.status_lbl.configure(anchor="w", justify="left",
                                       font=self._font_names["status"], fg=self.fg)
             self.status_lbl.pack(fill="x", before=self.card)
-            self.progress.pack(fill="x", pady=(12, 4), before=self.card)
+            self.progress.pack(fill="x", pady=(12, 0), before=self.card)
             self.card.pack_configure(expand=False, pady=0)    # no empty strip under the bar inside the framed box
         elif boot and not (self.term or self.swiss):
             # centred: mark above the name, status line under it
@@ -4810,6 +4810,9 @@ class LoaderWindow(tk.Frame):
             else:
                 block = (self.hdr.winfo_reqheight()
                          + self.body.winfo_reqheight())
+                with contextlib.suppress(tk.TclError):      # Legacy: the navy band is not free space: balance what is under it
+                    if self.lg_band.winfo_manager():
+                        block += self.lg_band.winfo_reqheight()
                 top = max(18, int((H - block) * (0.44 if self.term else 0.5)))
             if top != self._top:
                 self._top = top
