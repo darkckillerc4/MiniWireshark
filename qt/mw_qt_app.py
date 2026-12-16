@@ -1159,10 +1159,9 @@ class NavBar(QtWidgets.QFrame):
             lay.setSpacing(2)
             row = lay
         (top if rows == 2 and not side else lay).addLayout(arrows)
-        short = self.win.height() < 800 and side and \
-            self.win.style_name() == "Swiss"
-        self.back.setVisible(not short)       # Alt+Left / Alt+Right remain
-        self.fwd.setVisible(not short)
+        self._swiss_rail = side and self.win.style_name() == "Swiss"
+        self.back.setVisible(not self._swiss_rail)
+        self.fwd.setVisible(not self._swiss_rail)
         if rows == 2 and not side:
             groups = []
             for name in self.order:
@@ -1250,6 +1249,26 @@ class NavBar(QtWidgets.QFrame):
                        if hasattr(self.win, "rail_run") else [])):
                 self.win._repolish(w)
         self.sync()
+        self._fit_arrows()
+
+    def _fit_arrows(self):
+        """Swiss rail: the back / forward pair shows only when the column
+        has the room for it (a squeezed column drew it over Stop);
+        Alt+Left / Alt+Right always remain."""
+        if not getattr(self, "_swiss_rail", False) or self.layout() is None:
+            return
+        for b in (self.back, self.fwd):
+            b.setVisible(True)
+        lay = self.layout()
+        lay.activate()
+        if lay.minimumSize().height() > self.height():
+            for b in (self.back, self.fwd):
+                b.setVisible(False)
+
+    def resizeEvent(self, ev):
+        super().resizeEvent(ev)
+        if getattr(self, "_swiss_rail", False):
+            QtCore.QTimer.singleShot(0, self._fit_arrows)
 
     def _compact_css(self):
         small = self.win.style_name() in ("Scope", "Studio")
@@ -1362,7 +1381,7 @@ class NavBar(QtWidgets.QFrame):
             text = text.lower() + (f" {n}" if n else "")
             num = self.order.index(name) + 1 if name in self.order else 0     # numbered as shown: Beginner never skips a number
             if getattr(self.win, "beginner_mode", False):      # a beginner reads words, not channel numbers
-                return f"[ {text} ]" if on else f" {text} "
+                return f" {text} "      # the chosen view is the accent colour and an underline (navBeg)
             return f"[CH{num} {text}]" if on else f" {text} "
         if look in ("Root", "Phosphor"):
             text = text.lower()
@@ -1371,9 +1390,9 @@ class NavBar(QtWidgets.QFrame):
                 num = self.order.index(name) + 1 if name in self.order else index + 1
                 text = f"{num}:{text}" + ("*" if on else "")
             elif look == "Root":
-                text = (f"> {text}*" if on else f"  {text}") if not beg else (f"> {text}" if on else f"  {text}")
+                text = (f"> {text}*" if on else f"  {text}") if not beg else f" {text} "
             elif look == "Phosphor":
-                text = f"> {text}" if on else f"  {text}"
+                text = (f"> {text}" if on else f"  {text}") if not beg else f" {text} "
         if n:
             text += {"Root": f" ({n})", "Phosphor": f" [{n}]"}.get(
                 look, f"  {n}") if not getattr(self.win, "beginner_mode", False) else f"  {n}"
@@ -1394,6 +1413,10 @@ class NavBar(QtWidgets.QFrame):
 
     def sync(self):
         cur = self.win.current_name()
+        beg = bool(getattr(self.win, "beginner_mode", False))
+        if self.property("navBeg") != beg:
+            self.setProperty("navBeg", beg)
+            self.win._repolish(self)
         for i, name in enumerate(self.order):
             b = self.buttons.get(name)
             if b is None:
@@ -1997,8 +2020,8 @@ class Window(QtWidgets.QMainWindow):
                  "own network.") % start
         return {"Atlas": T("Note.") + " " + base,
                 "Blueprint": T("NOTE 1:") + " " + base,
-                "Root": "# " + base.lower(),
-                "Phosphor": "[" + T("Demo").upper() + "] " + base.upper(),
+                "Root": base,        # Beginner only: sentences, set in the mono face
+                "Phosphor": base,
                 "Scope": T("Simulated") + " | " + base,
                 "Studio": base,
                 }.get(look, base)
@@ -2212,9 +2235,12 @@ class Window(QtWidgets.QMainWindow):
             b.show()
 
     def _terminal_labels(self):
-        """Root / Phosphor: the buttons are bracketed words, the mode is
-        `mode: [beginner] advanced`; elsewhere plain words."""
-        term = self.style_name() in ("Root", "Phosphor")
+        """Root / Phosphor, Advanced: the buttons are bracketed words, the
+        mode is `[beginner] advanced`. Beginner: plain words (the terminal
+        character stays in the type and the layout, not in shell syntax),
+        the mode by its filled pill."""
+        term = self.style_name() in ("Root", "Phosphor") and \
+            not self.beginner_mode
         for b, text in ((self.start_btn, T(mw.tr("btn_start"))),
                         (self.stop_btn, T(mw.tr("btn_stop"))),
                         (self.more_btn, T("More"))):
@@ -2223,6 +2249,10 @@ class Window(QtWidgets.QMainWindow):
             name = T("Beginner") if b is self.btn_beginner else T("Advanced")
             name = name.lower() if term else name
             b.setText(f"[{name}]" if term and b.isChecked() else name)
+        if self.style_name() == "Root":
+            self.hdr_title.setText(
+                "root@miniwireshark:~#" if term else
+                split_emoji(str(mw.tr("app_title")))[1])
 
     def _build_state_line(self):
         """The data state, at the left of the status bar: lead words and
@@ -2486,7 +2516,7 @@ class Window(QtWidgets.QMainWindow):
         prev = self.current_name()
         self.stack.setCurrentWidget(tab)
         for lv in tab.findChildren(QtWidgets.QListView):      # Legacy: lists end on a whole row
-            if hasattr(lv, "head_h") and lv.property("rowSnap") is None:
+            if lv.property("rowSnap") is None:
                 lv.setProperty("rowSnap", True); RowSnap(lv, self)
         if prev and prev != name:
             self._fade_in(tab)
@@ -2919,6 +2949,7 @@ class Window(QtWidgets.QMainWindow):
         self.beginner_mode = bool(on)
         self.config.set("appearance.beginner_mode", self.beginner_mode)
         (self.btn_beginner if on else self.btn_advanced).setChecked(True)
+        self._terminal_labels()
         eng = load_style_engine()
         if eng is not None:           # the engine words its pages for the mode at once, not at the next style change
             eng.STATE["beginner"] = self.beginner_mode
@@ -3217,7 +3248,8 @@ class Window(QtWidgets.QMainWindow):
         if icon is not None:
             self.page_icon.setPixmap(icon.pixmap(20, 20))
         self.folio.setText({
-            "Root": f"[mw] {label.lower()}  {now}",
+            "Root": (f"{label.lower()}  {now}" if self.beginner_mode
+                     else f"[mw] {label.lower()}  {now}"),
             "Phosphor": f"{label.upper()} ▮  {now}",
             "Scope": now if self.beginner_mode else f"CH {self._roman(n)}  {now}",
             "Studio": (T("Watching for") + " {:02d}:{:02d}:{:02d}".format(
@@ -3703,17 +3735,41 @@ class RowSnap(QtCore.QObject):
         QtCore.QTimer.singleShot(0, self.fit)
 
     def fit(self):
+        """The rows are of different heights (a digest line, a card) and the
+        list may be scrolled: so the blank strip under the rows is what lies
+        between the last whole row now shown and the bottom of the list. The
+        list scrolls a row at a time so its top stays on a row edge too."""
         v = self.v
         try:
-            head = v.head_h()
-            rh = v.sizeHintForRow(0) if v.model() is not None and v.model().rowCount() else 0
+            m = v.model()
+            head = v.head_h() if hasattr(v, "head_h") else 0
+            old = v.property("snapBottom") or 0
             extra = 0
-            if not self.win.style_name() and rh > 8:
-                avail = v.height() - head - 2 * v.frameWidth()
-                extra = int(avail % rh) if avail > 2 * rh else 0
-            if v.property("snapBottom") != extra:
+            if not self.win.style_name() and m is not None and m.rowCount() > 1:
+                if v.verticalScrollMode() != v.ScrollMode.ScrollPerItem:
+                    v.setVerticalScrollMode(v.ScrollMode.ScrollPerItem)
+                    v.verticalScrollBar().valueChanged.connect(self.soon)
+                vp_h = v.viewport().height()
+                extra = old
+                last_seen = -1
+                for r in range(m.rowCount()):
+                    rc = v.visualRect(m.index(r, 0))
+                    if rc.bottom() < 0:
+                        continue
+                    if rc.top() >= vp_h:
+                        break
+                    last_seen = r
+                    if rc.bottom() + 1 > vp_h:          # this row is cut: the strip starts where it does
+                        if rc.top() > 0:
+                            extra = old + (vp_h - rc.top())
+                        break
+                else:
+                    if last_seen == m.rowCount() - 1:    # every row fits
+                        extra = 0
+            if old != extra:
                 v.setProperty("snapBottom", extra)
                 v.setViewportMargins(0, head, 0, extra)
+                self.soon()
         except RuntimeError:      # the view is gone
             pass
 
@@ -3906,7 +3962,7 @@ PAGE_HEAD_QSS = {
     "Studio": ("background:{accent}; color:{accent_fg}; font-size:11pt;"
                "font-weight:800; padding:3px 9px;",
                "font-size:14pt; font-weight:700;"),
-    "Swiss": ("font-size:30pt; font-weight:800; color:{accent};",
+    "Swiss": ("font-size:16pt; font-weight:800; color:{accent};",
               "font-size:22pt; font-weight:800;"),
     "Root": ("color:{muted};", "font-size:13pt; font-weight:700;"
              "color:{accent};"),
@@ -4048,6 +4104,8 @@ def base_qss(t, look):
         {side_item if swiss else ''} {NAV_ITEM_QSS.get(look, '')} }}
     QPushButton#navItem:hover {{ background:{k['button_hover']}; }}
     QPushButton#navItem:checked {{ {side_sel if swiss else sel_css} }}
+    QFrame#nav[navBeg="true"][mwStyle="Scope"] QPushButton#navItem:checked
+        {{ border-bottom:2px solid {k['accent']}; }}
     {legacy_nav_focus}
     QToolButton#navGroup {{ background:transparent; color:{k['caption']};
         border:0; padding:4px 12px; font-weight:600; font-size:10.5pt;
@@ -4621,10 +4679,18 @@ def chrome_qss(k, look):
         QPushButton, QToolButton {{ background:transparent; border:1px solid transparent;
             border-radius:0; padding:0 6px; }}
         QPushButton:hover, QToolButton:hover {{ background:{fg}; color:{bg}; }}
-        QPushButton#primary {{ background:{mix(bg, fg, .28)}; color:{fg};
-            border:1px solid {fg}; font-weight:700; }}
-        QPushButton#primary:hover {{ background:{mix(bg, fg, .4)}; }}
-        QToolButton#segment:checked {{ background:{acc}; border:0;
+        QPushButton#primary {{ background:{acc}; color:{k['accent_fg']};
+            border:1px solid {acc}; font-weight:700; }}
+        QPushButton#primary:hover {{ background:{mix(acc, fg, .15)};
+            color:{k['accent_fg']}; }}
+        QPushButton#primary:disabled {{ background:transparent;
+            color:{k['disabled']}; border:1px dashed {mix(bg, fg, .35)}; }}
+        QPushButton#stop {{ background:transparent; color:{fg};
+            border:1px solid {fg}; }}
+        QPushButton#stop:hover {{ background:{fg}; color:{bg}; }}
+        QPushButton#stop:disabled {{ background:transparent;
+            color:{k['disabled']}; border:1px dashed {mix(bg, fg, .35)}; }}
+        QToolButton#segment:checked {{ background:{fg}; border:0;
             color:{bg}; font-weight:700; }}
         QToolButton#segment:!checked {{ border:1px solid {mix(bg, fg, .5)}; }}
         QLineEdit#search, QLineEdit#capFilter {{ background:transparent;

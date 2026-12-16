@@ -105,13 +105,17 @@ def classic_qt_tokens(t, palette=None, name=""):
     k["status_bg"] = tk("#e3e6eb")
     k["status_link"] = tk("#1a3a6b")
     k["header_bg"] = tk(CLASSIC_QT["header_bg"])    # Tk's navy band
+    k["hdr_sel_bg"], k["hdr_sel_fg"] = "#ffffff", None      # None: the band's colour
     if dark and not t.get("hc") and " HC" not in f" {name}":
         # Classic dark: the band is the dark side panel, a step lighter: no trace of
         # the brand navy, never the light-mode navy over a charcoal body
-        k["header_bg"] = _mix(t["side_bg"], "#ffffff", .05)
+        # (round 13: the same blue family as Light, only deeper: Dark opened on a near-black strip)
+        k["header_bg"] = _mix(t["side_bg"], "#385587", .72)
         k["hdr_btn"] = _mix(k["header_bg"], "#ffffff", .10)
         k["hdr_edge"] = _mix(k["header_bg"], "#ffffff", .26)
         k["hdr_hover"] = _mix(k["header_bg"], "#ffffff", .18)
+        # the chosen mode: a lifted pill with a white underline, never a white slab
+        k["hdr_sel_bg"], k["hdr_sel_fg"] = _mix(k["header_bg"], "#ffffff", .26), "#ffffff"
     elif not hc and " HC" not in f" {name}":
         # Classic light: a mid blue band, so the Light theme does not open on a near-black strip
         k["header_bg"] = "#385587"
@@ -251,10 +255,17 @@ def classic_shell_qss(k, assets=None):
     QFrame#header QPushButton:hover, QFrame#header QToolButton:hover {{
         background:{k['hdr_hover']}; }}
     QFrame#header QToolButton#segment:checked,
-    QFrame#header QPushButton:checked {{ background:#ffffff;
-        color:{k['header_bg']}; border-color:#ffffff; font-weight:400; }}
+    QFrame#header QPushButton:checked {{ background:{k['hdr_sel_bg']};
+        color:{k['hdr_sel_fg'] or k['header_bg']}; border-color:{k['hdr_sel_bg']};
+        font-weight:400; }}
+    QFrame#header QToolButton#segment:checked {{
+        {'border-bottom:2px solid #ffffff;' if k['hdr_sel_fg'] else ''} }}
     QFrame#header QLineEdit {{ background:{k['text_bg']};
         color:{k['text_fg']}; border:1px solid {k['hdr_edge']}; }}
+
+    /* the Messages chevron sat 4 px under the text: lifted onto its middle */
+    QToolButton#statusButton::menu-indicator {{ subcontrol-origin:padding;
+        subcontrol-position:right center; right:6px; top:1px; }}
 
     /* the state line: Tk's own colours per mode */
     QFrame#stateLine {{ background:{k['mode_quiet_bg']}; border:0;

@@ -945,15 +945,16 @@ def paint_card(p, rect, style, t, title=None, tone=None, selected=False, dark=Fa
             box(p, (r.x() + ch, r.y() - 8, w, 16), t["bg"]); text(p, r.x() + ch, r.y() - 8, s, font(style, T12, True, role="mono"), ac)
     elif style == "Phosphor":
         lf = font(style, T12, role="mono")
+        pre = "" if STATE.get("beginner") else "> "      # Beginner: a plain title, not a prompt
         p.save()
         if title:      # the legend sits in a gap of the frame, never on its line
             outer = QPainterPath(); outer.addRect(QRectF(r.x() - 2, r.y() - 12, r.width() + 4, r.height() + 14))
-            hole = QPainterPath(); hole.addRect(QRectF(r.x() + 5, r.y() - 12, tw_("> " + title, lf) + 10, 24))
+            hole = QPainterPath(); hole.addRect(QRectF(r.x() + 5, r.y() - 12, tw_(pre + title, lf) + 10, 24))
             p.setClipPath(outer.subtracted(hole), Qt.IntersectClip)
         box(p, r, None, t["muted"], 1)
         p.setPen(pen(t["muted"], 1, [3, 3])); p.drawRect(r.adjusted(0.5, 0.5, -0.5, -0.5))
         p.restore()
-        if title: text(p, r.x() + 10, r.y() - 8, "> " + title, lf, ac)
+        if title: text(p, r.x() + 10, r.y() - 8, pre + title, lf, ac)
     else:
         box(p, r, t["surf"], t["border"], 1, radius=m["radius"])
         if title: text(p, r.x() + m["pad"], r.y() + 12, title, fh, ink)
@@ -1786,14 +1787,15 @@ def swiss(p, D, t, dark, st, w, h):
     col = (w - 2 * m - (ncol - 1) * gut) / ncol; gx = lambda c: m + c * (col + gut)
     cspan = lambda c0, n: gx(c0 + n - 1) + col - gx(c0)
     hline(p, m, w - m, m, ink, 2)
-    for c in range(ncol):   # the exact grid: a tick at each column's left edge (no column numbers: they measured nothing)
-        vline(p, gx(c), m - 8, m, ink, 1)
-    y = m + 16
+    y = m + 16          # the heavy rule only: column ticks measured nothing, so they went
     folio = (T_("Page") + " " + D.folio) if D.folio and not STATE.get("beginner") else ""     # "Page I": a page number, never a stray letter; none for a beginner
     if folio:
         text(p, gx(0) if not narrow else w - m, y, folio, font(st, T14, True), ink, "l" if not narrow else "r", raw=True)
     text(p, gx(0 if narrow else 3), y, "Received now", font(st, T14), ink)
-    if not narrow: text(p, gx(8), y, "Status", font(st, T14), ink)
+    if not narrow:
+        text(p, gx(8), y, "Status", font(st, T14), ink)
+        ft_ = head_font(st, 30, True)      # the page's title, in the first columns, level with the figure
+        text(p, gx(0), y + 28, fit(T_("Dashboard"), ft_, cspan(0, 3)), ft_, ink, raw=True)
     y += 28
     hs = 72 if not narrow else 48
     fb = head_font(st, hs, True); v, u = split_rate(D.now_down)
@@ -1824,7 +1826,7 @@ def swiss(p, D, t, dark, st, w, h):
     span = 4 if not narrow else 2
     for i, (lab, vals, now, lw, dsh) in enumerate(series):
         if narrow and i == 2: break
-        x0 = gx(i * span); x1 = x0 + cspan(i * span, span - (0 if narrow else 1)); sc = vp if i == 2 else (nice(max(vals + [1]) * 1.1) if i == 1 else vm)
+        x0 = gx(i * span); x1 = x0 + cspan(i * span, span - (0 if narrow else 0)); sc = vp if i == 2 else (nice(max(vals + [1]) * 1.1) if i == 1 else vm)
         text(p, x0, y, lab, font(st, T14, True), ink)
         text(p, x1, y, fmt_rate(now) if i < 2 else pk_stat(D)[1], num_font(st, T14), ink, "r", raw=True)
         pts = [(D.X(x0, x1 - x0, k), y + 28 + sh_ - min(vv, sc) / sc * sh_) for k, vv in enumerate(vals)]
@@ -1845,7 +1847,7 @@ def swiss(p, D, t, dark, st, w, h):
     # ledger: Devices / Protocols / Events in three columns
     lc = 3 if not narrow else 1; lspan = 4 if not narrow else 4
     for c in range(lc):
-        x0 = gx(c * lspan); wd = cspan(c * lspan, lspan - (1 if not narrow else 0))
+        x0 = gx(c * lspan); wd = cspan(c * lspan, lspan)
         title = (T_("Devices"), T_("Protocols"), T_("Events"))[c]
         hline(p, x0, x0 + wd, y, ink, 2); text(p, x0, y + 8, title, font(st, T14, True), ink, raw=True)
         n = max(3, min(5, int((h - y - 56 - 40) // 48))) if not narrow else 3      # one 48 px row pitch in every column: the fold cuts between rows
@@ -1906,7 +1908,7 @@ def root(p, D, t, dark, st, w, h):
     # ---- the htop strip: three live meters and the counts, always one screen
     tot_pk = max(max(D.pk_mean + [1]), 1)
     beg = bool(STATE.get("beginner"))       # Beginner: plain words, no terminal labels, no scale or window figures
-    line = "$ " + ("" if beg else T_("status") + "  ") + D.status()
+    line = ("" if beg else "$ " + T_("status") + "  ") + D.status()
     items = []       # every item the headline counts, named (never one of three): inline when it all fits, else on lines of its own below
     if D.warn and D.head_n <= 1 and tw_(line + ": " + D.warn[0]["text"], fb, True) <= cwid - 24:
         line += ": " + D.warn[0]["text"]
@@ -1917,7 +1919,7 @@ def root(p, D, t, dark, st, w, h):
     if nshow < len(line): _live(p, 33)
     for i_, ln_ in enumerate(items):
         text(p, L + 3 * ch, TOP + 20 + i_ * 20 - 2, ln_, f, ink, raw=True)
-        if i_ == 0: text(p, L, TOP + 18, "!" if beg else "->", f, red, raw=True)
+        if i_ == 0 and not beg: text(p, L, TOP + 18, "->", f, red, raw=True)
     TOP += 20 * len(items)
     mw_ = max(8, min(26, int((cwid / (1 if narrow else 3) - 26 * ch) / ch)))
     sy = TOP + 28
@@ -1955,7 +1957,10 @@ def root(p, D, t, dark, st, w, h):
         ev = (L, PY + ha + gap, fl, hb); pr_ = (L + fl + gap, PY + ha + gap, cwid - fl - gap, hb)
     def pane(r, title):
         paint_card(p, r, st, t, title, tone=red, dark=dark)
-    pane(tr_, T_("traffic") + "  " + w_dn + " / " + w_up); pane(dv, T_("devices")); pane(ev, T_("events")); pane(pr_, T_("protocols"))
+    if beg:
+        pane(tr_, T_("Speed")); pane(dv, T_("Busiest devices")); pane(ev, T_("What happened")); pane(pr_, T_("Kinds of traffic"))
+    else:
+        pane(tr_, T_("traffic") + "  " + w_dn + " / " + w_up); pane(dv, T_("devices")); pane(ev, T_("events")); pane(pr_, T_("protocols"))
     # ---- traffic: rx graph (text ink), tx graph (green) under it, one shared scale
     x0, y0 = tr_[0] + 14, tr_[1] + 16
     lbw0 = max(6, len(w_dn) + 1) if beg else 6
@@ -1994,7 +1999,7 @@ def root(p, D, t, dark, st, w, h):
         y = dv[1] + 16 + (i + 1) * lh + 4
         new = "!" if d.get("unnamed") else ""
         text(p, dv[0] + 14, y, fit(d["name"], f, (nw_ - (6 if new else 1)) * ch), f, ink, raw=True)
-        if new: text(p, dv[0] + 14 + (nw_ - 6) * ch, y, "[new]", f, red, raw=True)
+        if new: text(p, dv[0] + 14 + (nw_ - 6) * ch, y, T_("new") if beg else "[new]", f, red, raw=True)
         text(p, dv[0] + 14 + (nw_ + 11) * ch, y, fmt_size(d["down"]), f, ink, "r", raw=True)
         text(p, dv[0] + 14 + (nw_ + 22) * ch, y, fmt_size(d["up"]), f, tx, "r", raw=True)
         tot = d["up"] + d["down"]; n = max(1 if tot else 0, int(round(tot / vmax * (bw - 2))))
@@ -2062,7 +2067,8 @@ def phosphor(p, D, t, dark, st, w, h):
     m = _gm(w); narrow = w < 1100; ink, dim = t["text"], t["muted"]
     f = font(st, T14); fm = font(st, T14, role="mono"); fs = font(st, FLOOR)
     elt, now = _clock()
-    head = "> " + D.status().upper() + ("_" if (int(now * 2) % 2 == 0 or reduced_motion()) else " ")
+    beg = bool(STATE.get("beginner"))      # Beginner: a sentence, no prompt, no cursor, no capitals
+    head = D.status() if beg else "> " + D.status().upper() + ("_" if (int(now * 2) % 2 == 0 or reduced_motion()) else " ")
     hf = font(st, 24 if not narrow else 18)
     text(p, m, m - 4, fit(head, hf, w - 2 * m), hf, ink, raw=True)
     yy = m + 34
@@ -2079,7 +2085,8 @@ def phosphor(p, D, t, dark, st, w, h):
         lw = int((w - 2 * m - gap) * .64)
         sc = (m, gy, lw, ha); ro = (m + lw + gap, gy, w - 2 * m - lw - gap, ha)
         dv = (m, gy + ha + gap, lw, hb); sp = (m + lw + gap, gy + ha + gap, w - 2 * m - lw - gap, hb)
-    for r_, ttl in ((sc, T_("scope")), (ro, T_("readout")), (dv, T_("devices")), (sp, T_("protocols"))):
+    for r_, ttl in (((sc, T_("Speed")), (ro, T_("Right now")), (dv, T_("Busiest devices")), (sp, T_("Kinds of traffic"))) if beg else
+                    ((sc, T_("scope")), (ro, T_("readout")), (dv, T_("devices")), (sp, T_("protocols")))):
         paint_card(p, r_, st, t, ttl, dark=dark)
     # ---- scope: the beam, one scale, a persistence glow under the trace (static, never flickering)
     sx, sy, sw, sh = sc[0] + 84, sc[1] + 34, sc[2] - 84 - 16, sc[3] - 34 - 58
@@ -2095,7 +2102,7 @@ def phosphor(p, D, t, dark, st, w, h):
     ups = [(D.X(sx, sw, i), sy + sh - min(v, D.top) / D.top * sh) for i, v in enumerate(D.up_mean)]
     p.strokePath(trace(ups, D, D.sw(sw), linear=True, step=True), pen(g2, 1.5, DASH))
     hover_plot(p, D, t, st, (sx, sy, sw, sh), [("Download", D.dn_mean, fmt_rate, t["s1"], sy + sh, sh / D.top), ("Upload", D.up_mean, fmt_rate, t["s2"], sy + sh, sh / D.top)])
-    for k, lab in ((0, "%s ago" % fmt_duration(D.axis_s)), (1, "%s ago" % fmt_duration(D.axis_s / 2)), (2, "now")):
+    for k, lab in ((0, T_("%s ago") % fmt_duration(D.axis_s)), (1, T_("%s ago") % fmt_duration(D.axis_s / 2)), (2, T_("now"))):
         text(p, sx + sw * k / 2, sy + sh + 4, lab, fs, dim, "l" if k == 0 else "c" if k == 1 else "r", raw=True)
     if STATE.get("beginner"):
         text(p, sc[0] + 16, sc[1] + sc[3] - 26, T_("Solid line: coming in. Dashed line: going out."), fs, dim, raw=True)
@@ -2104,13 +2111,14 @@ def phosphor(p, D, t, dark, st, w, h):
         text(p, sc[0] + sc[2] - 16, sc[1] + sc[3] - 26, T_("FULL SCALE") + " " + fmt_rate(D.top), fs, dim, "r", raw=True)
     # ---- readout: all four meters at once; a > marks the one that is being read out (moves every 5 s)
     mets = ((T_("RECEIVING" if D.live else "LAST RECEIVED"), D.now_down, fmt_rate(D.now_down), max(D.top, 1)), (T_("SENDING" if D.live else "LAST SENT"), D.now_up, fmt_rate(D.now_up), max(D.up_peak, 1)),
-            (T_("BUSIEST SECOND"), D.max, fmt_rate(D.max), max(D.max, 1)), (T_("PACKETS / S"), D.now_pk, str(D.now_pk), max(max(D.pk_mean + [1]), 1)))
+            (T_("BUSIEST SECOND"), D.max, fmt_rate(D.max), max(D.max, 1)), (T_("Packets per second") if beg else T_("PACKETS / S"), D.now_pk, str(D.now_pk), max(max(D.pk_mean + [1]), 1)))
     idx = 0 if reduced_motion() or not D.live else int(now / 5) % 4
     cw_ = int((ro[2] - 28) / (QFontMetricsF(fm).horizontalAdvance("M")))
     rh = (ro[3] - 28) / (4 if not narrow else 4)
     for i, (lab, v, val, mx) in enumerate(mets):
         y = ro[1] + 24 + i * rh
-        text(p, ro[0] + 14, y, ("> " if i == idx else "  ") + lab, fm, ink if i == idx else dim, raw=True)
+        if beg: lab = lab.capitalize()
+        text(p, ro[0] + 14, y, lab if beg else ("> " if i == idx else "  ") + lab, fm, ink if i == idx or beg else dim, raw=True)
         text(p, ro[0] + 14, y + 20, val, font(st, 24), t["s1"] if i != 1 else t["s2"], raw=True)
         text(p, ro[0] + ro[2] - 14, y + 28, _blocks(v / mx, max(8, min(18, cw_ // 2))), fm, idle_tint(t["s1"] if i != 1 else t["s2"], t), "r", raw=True)
     _live(p, 250)
@@ -2119,8 +2127,8 @@ def phosphor(p, D, t, dark, st, w, h):
     nrows = int((dv[3] - 40) // 24); bw = max(6, min(24, int((dv[2] - 28) / chw) // 3))
     for i, d in enumerate(D.busy()[:nrows]):
         y = dv[1] + 26 + i * 24; tot = d["up"] + d["down"]
-        text(p, dv[0] + 14, y, "%02d" % (i + 1), fm, dim, raw=True)
-        text(p, dv[0] + 14 + 3 * chw, y, fit(d["name"].upper(), fm, dv[2] - 28 - (bw + 14) * chw - 3 * chw), fm, ink if i == 0 else dim, raw=True)
+        if not beg: text(p, dv[0] + 14, y, "%02d" % (i + 1), fm, dim, raw=True)
+        text(p, dv[0] + 14 + (0 if beg else 3) * chw, y, fit(d["name"] if beg else d["name"].upper(), fm, dv[2] - 28 - (bw + 14) * chw - (0 if beg else 3) * chw), fm, ink if i == 0 or beg else dim, raw=True)
         text(p, dv[0] + dv[2] - 14 - (bw + 1) * chw, y, fmt_size(tot), num_font(st, T14), ink, "r", raw=True)
         text(p, dv[0] + dv[2] - 14, y, _blocks(tot / vmax, bw), fm, idle_tint(t["s1"], t) if i == 0 else dim, "r", raw=True)
     # ---- protocols: a spectrum of vertical bars, the biggest first

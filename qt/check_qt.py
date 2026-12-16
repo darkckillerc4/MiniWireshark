@@ -142,8 +142,8 @@ def _shown_controls(win):
     status bar and the navigation (rail or tab rows)."""
     out = []
     for host in (win.header, win.capture_bar, win.status, win.nav):
-        for t in (QtWidgets.QPushButton, QtWidgets.QToolButton,
-                  QtWidgets.QComboBox, QtWidgets.QLineEdit):
+        for t in (QtWidgets.QAbstractButton, QtWidgets.QComboBox,
+                  QtWidgets.QLineEdit, QtWidgets.QAbstractSpinBox):
             for c in host.findChildren(t):
                 if c.isVisible() and c not in out and not isinstance(
                         c.parent(), (QtWidgets.QLineEdit,
@@ -221,6 +221,34 @@ def control_guard(win, tag):
                      f"({x.width()}x{x.height()} px)")
 
 
+def legacy_row_checks(win, tag):
+    """Legacy lists end on a whole row: in every view, no row of a visible
+    list or table may straddle the bottom edge of its viewport (the last
+    Happening row was cut through the middle four rounds running)."""
+    for name in mw.TAB_ORDER:
+        if win.tabs.get(name) is None or name not in win.visible_names():
+            continue
+        win.goto(name)
+        pump(350)
+        for v in win.tabs[name].findChildren(QtWidgets.QAbstractItemView):
+            m = v.model()
+            if not v.isVisible() or m is None or m.rowCount() < 3 or \
+                    v.viewport().height() < 60:
+                continue
+            vp = v.viewport().rect()
+            for r in range(m.rowCount()):
+                if isinstance(v, QtWidgets.QTreeView):
+                    break           # trees: expanded children are not rows
+                rc = v.visualRect(m.index(r, 0))
+                if rc.top() < vp.bottom() - 2 and rc.bottom() > vp.bottom() + 2:
+                    fail(f"{tag}: {name}/{v.objectName() or type(v).__name__}"
+                         f" row {r} is cut by the bottom edge of the list "
+                         f"({rc.top()}..{rc.bottom()} of {vp.height()} px)")
+                    break
+                if rc.top() > vp.bottom():
+                    break
+
+
 def shell_checks(win, tag, style, theme, w):
     """What the shell owns: heights, the primary action, the segmented
     mode control, the focus ring, contrast, one status, the helpers."""
@@ -246,6 +274,15 @@ def shell_checks(win, tag, style, theme, w):
                  f" < {need}")
     if modern:
         control_guard(win, tag)
+        if w >= 1400:           # a squeezed rail (1440 x 800) drew arrows on Stop
+            h0 = win.height()
+            win.resize(w, 800)
+            for _ in range(8):
+                app.processEvents(); time.sleep(0.03)
+            control_guard(win, tag + "/800 high")
+            win.resize(w, h0)
+            for _ in range(8):
+                app.processEvents(); time.sleep(0.03)
     if not modern:
         return
     # one height for every control in the header and the capture row
@@ -1151,6 +1188,23 @@ def sim_only(win):
     app.quit()
 
 
+def legacy_only(win):
+    """MW_LEGACY_ONLY=1: just the whole-row check, Legacy, both sizes."""
+    for style, theme, *ux in LOOKS:
+        if style:
+            continue
+        cfg.set("appearance.ux", ux[0] if ux else "Old")
+        cfg.set("appearance.mode", "Legacy")
+        cfg.set("appearance.modern_style", "Sleek")
+        cfg.set("appearance.theme", theme)
+        mw.set_modern("Legacy", "Sleek")
+        win.apply_style()
+        for w, h in SIZES + [(1440, 800)]:
+            win.resize(w, h); pump(250); win.resize(w, h); pump(250)
+            legacy_row_checks(win, f"Legacy/{theme}/{w}x{h}")
+    app.quit()
+
+
 def guard_only(win):
     """MW_GUARD_ONLY=1: just the control guard, both modes, both sizes (a
     minute instead of ten); the full run is the one that counts."""
@@ -1171,6 +1225,10 @@ def guard_only(win):
                 pump(250)
                 control_guard(win, f"{style}/{theme}/{w}"
                               f"{'/beginner' if beg else ''}/{lang}")
+                if w >= 1400:
+                    win.resize(w, 800); pump(250)
+                    control_guard(win, f"{style}/{theme}/{w}x800"
+                                  f"{'/beginner' if beg else ''}/{lang}")
     app.quit()
 
 
@@ -1203,6 +1261,9 @@ import re as _re
 JARGON = _re.compile(r"systemctl|\bpkts?\b|pkt/s|retrans|handshake|802\.11|\[ ?FAIL!? ?\]|\[ ?-- ?\]|\[ ?\?\? ?\]|\bFAIL\b|Mbit/s|\bGHz\b|\bdBm\b"
                      r"|Each column|per division|its own scale|FULL SCALE|\bscale \d|\.check\b|\bRSSI\b|\bSSID\b"
                      r"|\bgrep\b|(?-i:\bNOT RUN\b|\bPROBLEM\b|\bCH [IVX]+\b|\[CH\d|\bF[1-9]\b)|Up/Down: choose|Space: mark|Enter: open|\[ ?\]", _re.I)
+# shell syntax a home user never meets: a leading "$ ", "> " or "./", a bracketed word ("[DEMO]", "[beginner]", "[ Stop ]")
+SHELLISH = _re.compile(r"^\s*(\$ |> |\./|# )|\[ ?[A-Za-z][\w .'/-]*? ?\]")
+SHELLISH_ENFORCED = ("dash",)      # views where shell syntax fails (the shell's own chrome always fails); other views warn until their owners clean them
 JARGON_WARN_VIEWS = ()      # empty: the guard fails for every view, except the exact (look, view) pairs below
 # Round 12: these still say it (another owner's files; patch requests with file:line went to N2/N3). Warn only, remove each pair
 # when its fix has merged. Nothing else may be listed here.
@@ -1259,8 +1320,24 @@ def jargon_checks(win, tag, name):
             found.append(w.text() or "")
     if os.environ.get("MW_JARGON_DEBUG"):
         print("JDBG", tag, name, len(found), [x[:30] for x in found[:6]], flush=True)
+    chrome = []
+    for host in (win.header, win.capture_bar, win.status, win.nav):     # the shell's own words, on every view
+        for w in host.findChildren(QtWidgets.QWidget):
+            if w.isVisible() and isinstance(w, (QtWidgets.QLabel, QtWidgets.QAbstractButton)):
+                chrome.append(w.text() or "")
+    found += chrome
     for s in dict.fromkeys(found):
         m = JARGON.search(s)
+        shellish = SHELLISH.search(s)
+        if not m and shellish:
+            if name not in SHELLISH_ENFORCED and s not in chrome:
+                m = shellish
+                msg = f"{tag}/{name}: Beginner shell syntax {m.group(0)!r} in {s[:50]!r}"
+                if msg not in JARGON_WARNED:      # another owner's view: reported, patch request filed
+                    JARGON_WARNED.add(msg)
+                    print("WARN", msg, flush=True)
+                continue
+            m = shellish
         if not m:
             continue
         msg = f"{tag}/{name}: Beginner jargon {m.group(0)!r} in {s[:50]!r}"
@@ -1342,6 +1419,8 @@ def check(win):
         return sim_only(win)
     if os.environ.get("MW_GUARD_ONLY"):
         return guard_only(win)
+    if os.environ.get("MW_LEGACY_ONLY"):
+        return legacy_only(win)
     for style, theme, *ux in LOOKS:
         cfg.set("appearance.ux", ux[0] if ux else "Old")
         cfg.set("appearance.mode", "Modern" if style else "Legacy")
@@ -1361,6 +1440,11 @@ def check(win):
                 shell_checks(win, tag, style, theme, w)
             except Exception as e:                   # noqa: BLE001
                 fail(f"{tag}: shell checks raised {e!r}")
+            if not style:
+                try:
+                    legacy_row_checks(win, tag)
+                except Exception as e:               # noqa: BLE001
+                    fail(f"{tag}: legacy row checks raised {e!r}")
             if w == 1440 and style == "Sleek" and theme == "Light":
                 api_checks(win, tag)
             try:
