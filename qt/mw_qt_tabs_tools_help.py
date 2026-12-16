@@ -88,13 +88,16 @@ def toc_item(c, p, r, it, sel, hov, row):
         if on:
             e.box(p, r, t["text"])
         fg = t["bg"] if on else t["text"]
-        tx(c, p, r.x() + 8, cy, "-rw-r--r--", c.mono(12), t["bg"] if on else t["muted"])
-        tx(c, p, r.x() + 98, cy, text.lower().replace(" ", "-"), c.mono(13), fg, r.width() - 106)
+        if c.beg:                                  # plain words, no file modes
+            tx(c, p, r.x() + 12, cy, text, c.mono(13), fg, r.width() - 24)
+        else:
+            tx(c, p, r.x() + 8, cy, "-rw-r--r--", c.mono(12), t["bg"] if on else t["muted"])
+            tx(c, p, r.x() + 98, cy, text.lower().replace(" ", "-"), c.mono(13), fg, r.width() - 106)
     elif st == "Phosphor":
         if on:
             e.box(p, r, t["accent"])
         fg = t["bg"] if on else t["text"]
-        tx(c, p, r.x() + 10, cy, "[%d] %s" % (n, text.upper()), c.mono(13, True), fg, r.width() - 20)
+        tx(c, p, r.x() + 10, cy, (text if c.beg else "[%d] %s" % (n, text.upper())), c.mono(13, True), fg, r.width() - 20)
     else:
         if on:
             e.box(p, r, t["select"])
@@ -161,7 +164,7 @@ class QuickCard(QtWidgets.QAbstractButton):
         else:
             self.setMinimumWidth(0)
             self.setMaximumWidth(big)
-            h = {"row": 58, "line": 38, "node": 78, "pill": 44, "tile": 92}.get(form, 88)
+            h = {"row": 58, "line": 38, "node": 78, "pill": 44, "tile": 92, "vnode": 104}.get(form, 88)
             self.setFixedHeight(h)
             self.setSizePolicy(pol.Expanding, pol.Fixed)
         self.update()
@@ -208,6 +211,16 @@ class QuickCard(QtWidgets.QAbstractButton):
             p.drawEllipse(QRectF(8 - r0, 16 - r0, 2 * r0, 2 * r0))
             tx(c, p, 4, 42, self.title, c.f(15, True), ink, W - 16)
             tx(c, p, 4, 62, self.body, c.f(12), mu, W - 16)
+        elif self.form == "vnode":                   # Fiber: the three questions as stations on one vertical fibre, at the page's left
+            ac = t["accent"]
+            e.vline(p, 10, 0 if self.idx > 1 else 18, H, ac, 2, .5)
+            e.dot(p, 10, 18, 8 if hov else 6, ac if hov else t["bg"], ring=ac)
+            e.hline(p, 18, 40, 18, ac, 2, .5)
+            for i, ln in enumerate(e.wrap(self.title, c.f(15, True), W - 34, 2)):
+                tx(c, p, 30, 40 + i * 19, ln, c.f(15, True), ac if hov else ink, W - 34)
+            n = len(e.wrap(self.title, c.f(15, True), W - 34, 2))
+            for i, ln in enumerate(e.wrap(self.body, c.f(12), W - 34, 2)):
+                tx(c, p, 30, 40 + n * 19 + 2 + i * 16, ln, c.f(12), mu, W - 34)
         elif self.form == "pill":                    # Sleek: a rounded ask-chip
             r = QRectF(1, 3, W - 2, H - 6)
             p.setPen(QtGui.QPen(QtGui.QColor(t["accent"] if hov else t["border"]), 1.5 if hov else 1))
@@ -220,7 +233,7 @@ class QuickCard(QtWidgets.QAbstractButton):
             if st == "Studio":
                 tw = W - 28
             else:
-                tx(c, p, 14, 22, f"CH{self.idx}", c.mono(11, True), t["accent"])
+                tx(c, p, 14, 22, str(self.idx) if c.beg else f"CH{self.idx}", c.mono(11, True), t["accent"])
                 e.hline(p, 14, W - 14, 32, t["muted"], 1, .5)
                 tw = W - 28
             tf = c.mono(14, True) if st == "Scope" else c.f(15, True)
@@ -250,8 +263,8 @@ class QuickCard(QtWidgets.QAbstractButton):
                 if hov:
                     e.hline(p, 62, W - 4, H - 4, t["accent"], 1)
             else:
-                tx(c, p, 4, cy, ">", c.mono(14, True), t["accent"])
-                tx(c, p, 24, cy - 8, self.title.upper(), c.mono(13, True), t["accent"] if hov else ink, W - 30)
+                tx(c, p, 4, cy, "" if c.beg else ">", c.mono(14, True), t["accent"])
+                tx(c, p, 24, cy - 8, self.title if c.beg else self.title.upper(), c.mono(13, True), t["accent"] if hov else ink, W - 30)
                 tx(c, p, 24, cy + 9, self.body, c.mono(11), mu, W - 30)
         if self.hasFocus():
             p.setPen(QtGui.QPen(QtGui.QColor(self.win.tok("focus")), 2))
@@ -316,6 +329,9 @@ def heading_html(c, title, n):
                 f"<div style='font-family:{fam('serif')};font-size:13px;"
                 f"font-style:italic;color:{t['muted']}'>"
                 f"{esc(T('Help'))}</div><hr>")
+    if st == "Root" and c.beg:
+        return (f"<div style='font-family:{fam('mono')};font-size:16px;"
+                f"font-weight:700;color:{t['text']}'>{ti}</div><br>")
     if st == "Root":
         return (f"<div style='font-family:{fam('mono')};font-size:13px;"
                 f"font-weight:700;color:{t['text']}'>{esc(T('NAME'))}</div>"
@@ -324,7 +340,7 @@ def heading_html(c, title, n):
                 f"{esc(T('help page'))}</div><br>")
     if st == "Phosphor":
         return (f"<div style='font-family:{fam('mono')};font-size:16px;"
-                f"font-weight:700;color:{t['accent']}'>&gt; {ti.upper()}</div>"
+                f"font-weight:700;color:{t['accent']}'>{'' if c.beg else '&gt; '}{ti if c.beg else ti.upper()}</div>"
                 f"<div style='font-family:{fam('mono')};color:{t['muted']}'>"
                 f"{'-' * 40}</div><br>")
     if st == "Blueprint":
@@ -398,8 +414,8 @@ HELP_FORMS = {
     "Atlas": ("h", ["A", ("v", ["Q", "T"], [0, 1], 12)], [1, 0], 24),
     # instrument: index | screen | channel strips of questions
     "Scope": ("h", ["T", "A", "Q"], [0, 1, 0], 12),
-    # nodes across the top, the article on the left, the topic tree on the right
-    "Fiber": ("v", [("h", ["Q"], [1]), ("h", ["A", "T"], [1, 0])], [0, 1], 12),
+    # one fibre down the left (the questions as its stations), the article in the middle, the topic tree on the right
+    "Fiber": ("h", [("v", ["Q", None], [0, 1], 0), "A", "T"], [0, 1, 0], 22),
     # drawing sheet: article and schedule side by side, the legend strip below both
     "Blueprint": ("v", [("h", ["A", "T"], [1, 0]), "Q"], [1, 0], 12),
     # mixing desk: question channel strips at the left, the article, a topic bus at the right
@@ -412,7 +428,7 @@ HELP_FORMS = {
     "Phosphor": ("h", [("v", ["Q", "T"], [0, 1], 8), "A"], [0, 1], 14),
 }
 HELP_Q = {"Sleek": "pill", "Signal / Voltage": "tile", "Atlas": "card",
-          "Scope": "strip", "Fiber": "node", "Blueprint": "card",
+          "Scope": "strip", "Fiber": "vnode", "Blueprint": "card",
           "Studio": "strip", "Swiss": "line", "Root": "line",
           "Phosphor": "line"}
 HELP_T = {"Signal / Voltage": 300, "Atlas": 340, "Scope": 250, "Fiber": 260,

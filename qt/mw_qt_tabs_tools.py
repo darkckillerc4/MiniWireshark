@@ -1925,9 +1925,9 @@ class SecurityView(QtTab):
         # the page states its own count, then how it relates to the one total
         head = (T("1 thing to look at here") if own_n == 1 else T("%d things to look at here") % own_n) \
             if own_n else T("Nothing to look at here")
-        if stt.count and stt.count != own_n:
-            head += " · " + T("%d things to check in all") % stt.count if stt.count != 1 else \
-                " · " + T("1 thing to check in all")
+        other = stt.count - own_n                     # the rest of the overall count lives on other pages: say so, not "N in all"
+        if stt.count and other > 0:
+            head += " · " + (T("1 more on other pages") if other == 1 else T("%d more on other pages") % other)
         sig = (tuple(shim.parts), bool(self.win.beginner_mode), head,
                self.win.style_name())
         if sig == self._sig:
@@ -2321,7 +2321,7 @@ class HelpView(QtTab):
         else:
             t.setFixedWidth(tw)
         self.art_part.setMaximumWidth({"Sleek": 760, "Atlas": big, "Swiss": 980}.get(form, big))
-        self.cards.setFixedWidth(210 if qf == "strip" else tw) if ((qf == "strip" and form != "Studio") or form == "Atlas") else (
+        self.cards.setFixedWidth(210 if qf == "strip" else 250 if form == "Fiber" else tw) if ((qf == "strip" and form != "Studio") or form == "Atlas" or form == "Fiber") else (
             self.cards.setMinimumWidth(0), self.cards.setMaximumWidth(big))
 
     def _fit_text(self, size=None):

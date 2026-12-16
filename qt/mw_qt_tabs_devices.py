@@ -90,7 +90,7 @@ class ShareBand(QtWidgets.QWidget):
         if eng is None or not rows or self.height() < 64:
             return
         m = paint_mod(); t = eng.palette(k, dark)
-        tot = [(d["name"], max(0, m.total(d))) for d in rows]
+        tot = [(d["name"], max(0, d.get("req", 0) if o.kind == "website" else m.total(d))) for d in rows]   # websites: always visits, whatever the sort (bytes under "Most traffic")
         tot.sort(key=lambda x: -x[1]); whole = sum(v for _n, v in tot)
         subs = {d["name"]: (eng.T_("Used by") + " " + d["ip"] if o.kind == "website" and d.get("ip") and d["ip"] != "\u2014" else
                             " \u00b7 ".join(x for x in (eng.T_(d["cls"]) if d.get("cls") else "", d.get("ip", "") if o.kind != "website" else "") if x))
@@ -161,7 +161,7 @@ def form_sleek(c, title):
             e.box(p, QtCore.QRectF(20, my - 5, 10, 10), c["cols"][i], radius=5)
             e.text(p, 38, my - 9, e.fit(n, c["fb"], bx - 52), c["fb"], t["text"], raw=True)
             e.box(p, QtCore.QRectF(bx, my - th / 2, bw, th), t["border"], radius=th / 2)
-            e.box(p, QtCore.QRectF(bx, my - th / 2, max(th, bw * v / c["top"]), th), c["cols"][i], radius=th / 2)
+            e.box(p, QtCore.QRectF(bx, my - th / 2, max(th, bw * v / c["whole"]), th), c["cols"][i], radius=th / 2)
             e.text(p, c["x0"] + c["w"], my - 9, "%s   %s" % (c["val"](v), pct(v, c["whole"])), c["f"], t["muted"], "r", raw=True)
             y += pitch
     elif c["H"] >= 112:
@@ -229,7 +229,7 @@ def form_scope(c, title):
         e.vline(p, 8 + c["w"] * i / 10, top, top + h, t["muted"], 1, .25)
     n = len(c["tot"]); slot = min(160, c["w"] / (n + 1))
     for i, (nm, v) in enumerate(c["tot"]):
-        bh = max(3, (h - 6) * v / c["top"]); x = 8 + c["w"] / 2 - slot * n / 2 + slot * i
+        bh = max(3, (h - 6) * v / c["whole"]); x = 8 + c["w"] / 2 - slot * n / 2 + slot * i
         e.box(p, QtCore.QRectF(x + slot * .25, top + h - bh, slot * .5, bh), None, t["accent"], 2)
         e.text(p, x + slot * .5, top + h - bh - 18, pct(v, c["whole"]), c["fm"], t["text"], "c", raw=True) if bh < h - 22 else None
 
@@ -271,7 +271,7 @@ def form_blueprint(c, title):
         sub = c["subs"].get(nm, "")
         if sub and pitch >= 46:
             e.text(p, 8, y + 9, e.fit(sub, c["f"], lw), c["f"], t["muted"], raw=True)
-        xe = x0 + max(40, (x1 - x0) * v / c["top"])
+        xe = x0 + max(40, (x1 - x0) * v / c["whole"])
         e.vline(p, x0, y - 12, y + 12, ink, 1); e.vline(p, xe, y - 12, y + 12, ink, 1)
         e.hline(p, x0, xe, y, ink, 1)
         for sx, dx in ((x0, 1), (xe, -1)):                              # arrowheads
@@ -285,7 +285,7 @@ def form_blueprint(c, title):
 
 
 def form_studio(c, title):
-    """A meter bridge: one LED channel strip per row, lit to its share of the busiest; names and the value in the strip."""
+    """A meter bridge: one LED channel strip per row, lit to its percentage of the whole; names and the value in the strip."""
     e, p, t = c["e"], c["p"], c["t"]
     _head(c, title, 6)
     fit, pitch = _pitch(c, 36, 34, 58)
@@ -300,7 +300,7 @@ def form_studio(c, title):
             sub = sub.split(" \u00b7 ")[0]          # the kind alone, whole, rather than kind and address cut mid-word
         if sub and pitch >= 44:
             e.text(p, 16, y + pitch / 2 + 1, e.fit(sub, c["f"], lw - 20), c["f"], t["muted"], raw=True)
-        lit = max(1, int(round(n * v / c["top"]))) if v else 0
+        lit = max(1, int(round(n * v / c["whole"]))) if v else 0     # lit to its share of the WHOLE, like the % beside it (full strip = 100%)
         for k in range(n):
             col = c["cols"][0] if k < lit else e.C(t["muted"], .22)
             e.box(p, QtCore.QRectF(x0 + k * (cell + gap), y + pitch / 2 - 13, cell, 26), col, radius=2)
@@ -356,7 +356,7 @@ def form_phosphor(c, title):
     for i, (nm, v) in enumerate(c["tot"][:fit]):
         y = 32 + pitch * i
         e.text(p, 8, y + 2, ("%s" if beg else "%s>") % "ABCDEF"[i], fm, t["text"], raw=True)
-        lit = max(1, int(round(ncell * v / c["top"]))) if v else 0
+        lit = max(1, int(round(ncell * v / c["whole"]))) if v else 0
         bh = max(12, min(22, pitch * .45))
         for k in range(ncell):
             col = t["text"] if k < lit else e.C(t["muted"], .25)
@@ -380,7 +380,7 @@ def form_classic(c, title):
             break
         e.text(p, 8, y, e.fit(n, c["f"], bx - 16), c["f"], t["text"], raw=True)
         e.box(p, QtCore.QRectF(bx, y + 5, bw, 8), t["border"])
-        e.box(p, QtCore.QRectF(bx, y + 5, max(2, bw * v / c["top"]), 8), c["cols"][0])
+        e.box(p, QtCore.QRectF(bx, y + 5, max(2, bw * v / c["whole"]), 8), c["cols"][0])
         e.text(p, c["x0"] + c["w"], y, "%s   %s" % (c["val"](v), pct(v, c["whole"])), c["f"], t["muted"], "r", raw=True)
         y += 24
 

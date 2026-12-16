@@ -357,10 +357,12 @@ def root_row(kind):
             if ex:
                 put(p, x + w, y, ("" if L.BEG else "!! ") + ex, f, ink if sel else t["danger"], "r", w - ch * (g["pc"] + 6), raw=False)
         elif kind == "website":        # netstat: Proto Local Foreign State
-            put(p, c(0), y, "tcp" if d["active"] else "tcp!", f, mute)
-            put(p, c(6), y, d["name"], f, ink, w=ch * 34)
-            put(p, c(42), y, (d["pair"][1] if d.get("pair") else ""), f, ink, w=ch * 12)
-            put(p, c(56), y, d["ip"], f, mute, w=ch * 40)
+            b = 6 if L.BEG else 0                       # Beginner: no protocol column, so everything moves left
+            if not L.BEG:
+                put(p, c(0), y, "tcp" if d["active"] else "tcp!", f, mute)
+            put(p, c(6 - b), y, d["name"], f, ink, w=ch * 34)
+            put(p, c(42 - b), y, (d["pair"][1] if d.get("pair") else ""), f, ink, w=ch * 12)
+            put(p, c(56 - b), y, d["ip"], f, mute, w=ch * 40)
             put(p, x + w, y, d["pair"][0] if d.get("pair") else "", f, ink, "r")
         elif kind == "flow":           # tcpdump: dur  dev > host  state
             put(p, c(0), y, d.get("dur", ""), f, mute, "l", ch * 8)
@@ -391,7 +393,7 @@ def root_head(p, w, h, ctx):
     g = root_cols(w - 24, ch)
     lab = dict(device=((0, "S"), (3, W("Name")), (34, "IP"), (52, W("Speed")), (g["rx"], "RX"), (g["tx"], "TX"), (g["pc"], "%")) if not L.BEG else
                ((3, e.T_("Name")), (34, e.T_("Address")), (52, e.T_("Speed")), (g["rx"], e.T_("Download")), (g["tx"], e.T_("Upload")), (g["pc"], e.T_("Share"))),
-               website=((0, "PROTO"), (6, W("Website")), (42, W("Times")), (56, W("Used by"))),
+               website=((0, W("Website")), (36, W("Times")), (50, W("Used by"))) if L.BEG else ((0, "PROTO"), (6, W("Website")), (42, W("Times")), (56, W("Used by"))),
                flow=((0, W("Duration")), (9, W("Device")), (34, W("To")), (70, W("State"))),
                remote=((0, "MODE"), (12, W("Size")), (24, W("Website")), (62, "IP")))[kind]
     e.box(p, QRectF(0, 2, w, h - 4), t["raised"])
@@ -462,9 +464,15 @@ def phos_row(kind):
             if ex and not g.get("bar"):
                 put(p, x + w * .5, y, ex, f, ink, w=w * .12, raw=False)
         elif kind == "website":        # dial-up directory
-            put(p, x, y, (">" if sel else " ") + num, f, ink)
-            put(p, x + ch * 4, y, "ATDT " + d["name"], f, ink, w=w * .55, raw=True)
-            put(p, x + w, y, "CONNECT x%s" % ((d["pair"][1].split()[0] if d.get("pair") and d["pair"][1] != "once" else "1")), f, ink, "r")
+            if L.BEG:                  # plain: the site, who used it, how often
+                put(p, x, y, (">" if sel else " "), f, ink)
+                put(p, x + ch * 2, y, d["name"], f, ink, w=w * .45)
+                put(p, x + w * .5, y, d.get("ip", "") if d.get("ip") != "\u2014" else "", f, ink, w=w * .3)
+                put(p, x + w, y, d["pair"][1] if d.get("pair") else "", f, ink, "r")
+            else:
+                put(p, x, y, (">" if sel else " ") + num, f, ink)
+                put(p, x + ch * 4, y, "ATDT " + d["name"], f, ink, w=w * .55, raw=True)
+                put(p, x + w, y, "CONNECT x%s" % ((d["pair"][1].split()[0] if d.get("pair") and d["pair"][1] != "once" else "1")), f, ink, "r")
         elif kind == "flow":           # call log
             put(p, x, y, d.get("dur", "").ljust(8), f, mute)
             put(p, x + ch * 9, y, d["name"], f, ink, w=w * .4)
@@ -488,7 +496,7 @@ def phos_head(p, w, h, ctx):
     g = phos_cols(wd, ch)
     cols = dict(device=(((x, "No."),) if not L.BEG else ()) + ((x + (ch * 2 if L.BEG else ch * 6), "Name"), (x + g["ip"], "Address")) + (((x + g["bar"], "%" if not L.BEG else "Share"),) if g.get("bar") else ())
                 + ((x + g["rx"], "Download", "r"), (x + g["tx"], "Upload", "r")),
-                website=((x, "No."), (x + ch * 4, "Website"), (x + wd, "Times", "r")),
+                website=(((x + ch * 2, "Website"), (x + wd * .5, "Used by"), (x + wd, "Times", "r")) if L.BEG else ((x, "No."), (x + ch * 4, "Website"), (x + wd, "Times", "r"))),
                 flow=((x, "Duration"), (x + ch * 9, "Device"), (x + wd * .56, "Status"), (x + wd, "Address", "r")),
                 remote=((x, "No."), (x + ch * 9, "Address"), (x + wd * .36, "Name"), (x + wd, "Data", "r")))[ctx["kind"]]
     for c in cols:

@@ -434,6 +434,8 @@ class StyleBar(QtWidgets.QWidget):
     def _lead_text(self, k):
         if getattr(self.window(), "beginner_mode", False) and k in ("Root", "Phosphor"):
             return T("Find") + ":"                        # Beginner: no shell commands
+        if getattr(self.window(), "beginner_mode", False) and k == "Atlas":
+            return T("Find") + " \u2014"                   # a plain word, not the book's "Index"
         if self.lead and k in self.lead:
             return self.lead[k]
         return {"Root": "$ grep -i", "Phosphor": T("FIND") + ">", "Atlas": T("Index") + " —",

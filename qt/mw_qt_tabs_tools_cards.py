@@ -505,10 +505,10 @@ def hero(c, p, r, it, sel, hov, row):
 #  Sources: a register per look
 # ---------------------------------------------------------------------------
 SRC_H = {"Sleek": 176, "Signal / Voltage": 84, "Atlas": 96, "Scope": 76,
-         "Fiber": 104, "Blueprint": 76, "Studio": 80, "Swiss": 96,
+         "Fiber": 104, "Blueprint": 76, "Studio": 80, "Swiss": 132,
          "Root": 46, "Phosphor": 150, "": 56}
 ADD_H = {"Sleek": 100, "Signal / Voltage": 84, "Atlas": 96, "Scope": 76,
-         "Fiber": 104, "Blueprint": 76, "Studio": 80, "Swiss": 96,
+         "Fiber": 104, "Blueprint": 76, "Studio": 80, "Swiss": 132,
          "Root": 46, "Phosphor": 100, "": 56}
 SRC_HEAD_H = {"Signal / Voltage": 34, "Blueprint": 30}      # the looks whose register has a header band
 
@@ -716,7 +716,8 @@ def r_swiss(c, p, r, it, sel, hov, row):
     c.eng.hline(p, r.x() + 8, r.right() - 8, r.y() + 1, t["text"], 2 if row == 0 else 1, None if row == 0 else .4)
     sk().tx(c, p, r.x() + 16, r.y() + 40, "%02d" % (row + 1), c.nf(34, True), t["text"], 80)
     sk().tx(c, p, r.x() + 100, r.y() + 26, it["name"], c.f(19, True), t["text"], r.width() - 310)
-    sk().tx(c, p, r.x() + 100, r.y() + 58, "%s  /  %s" % (it["gives"], it["evidence"]), c.f(14), t["muted"], r.width() - 130)
+    for i, ln in enumerate(c.eng.wrap("%s  /  %s" % (it["gives"], it["evidence"]), c.f(14), r.width() - 330, 3)):
+        sk().tx(c, p, r.x() + 100, r.y() + 62 + i * 21, ln, c.f(14), t["muted"], r.width() - 330)
     sk().tx(c, p, r.right() - 20, r.y() + 26, it["status"], c.f(14, True), t["text"], 190, "r")
     if it["updated"] not in ("", "—"):
         sk().tx(c, p, r.right() - 20, r.y() + 58, it["updated"], c.nf(13), t["muted"], 190, "r")
@@ -794,12 +795,12 @@ def add_row(c, p, r, it, sel, row):
     elif st == "Atlas":
         e.hline(p, x + 16, x + W - 16, r.bottom() - .5, t["border"], 1, dash=[1, 3])
         sk().tx(c, p, x + 20, r.y() + 18, "[%d]" % (row + 1), c.serif(14), mu)
-        f = c.serif(17)
-        f.setItalic(True)
-        sk().tx(c, p, x + 64, r.y() + 20, T("Vacant plate") + " \u2014 " + n, f, t["text"], W - 120)
+        sk().tx(c, p, x + 64, r.y() + 20, n, c.serif(17, True), t["text"], W - 300)      # the same name as an occupied row; no "vacant", no italic placeholder
         fi = c.serif(14)
         fi.setItalic(True)
-        sk().tx(c, p, x + 64, r.y() + 44, why, fi, mu, W - 120)
+        for i, ln in enumerate(e.wrap(why, fi, W - 300, 2)):
+            sk().tx(c, p, x + 64, r.y() + 44 + i * 18, ln, fi, mu)
+        sk().tx(c, p, x + W - 20, r.y() + 20, it["status"].lower(), fi, t["text"], al="r")
     elif st == "Scope":
         cr = r.adjusted(0, 4, 0, -4)
         _dash_box(c, p, cr, t["border"], 3)
@@ -832,8 +833,9 @@ def add_row(c, p, r, it, sel, row):
     elif st == "Swiss":
         e.hline(p, x + 8, x + W - 8, r.y() + 1, t["text"], 1, .4)
         sk().tx(c, p, x + 16, r.y() + 40, "%02d" % (row + 1), c.nf(34, True), t["border"], 80)
-        sk().tx(c, p, x + 100, r.y() + 26, n, c.f(19, True), t["text"], W - 400)
-        sk().tx(c, p, x + 100, r.y() + 58, why, c.f(14), mu, W - 130)
+        sk().tx(c, p, x + 100, r.y() + 26, n, c.f(19, True), t["text"], W - 310)
+        for i, ln in enumerate(e.wrap(why, c.f(14), W - 330, 3)):
+            sk().tx(c, p, x + 100, r.y() + 62 + i * 21, ln, c.f(14), mu, W - 330)
         sk().tx(c, p, x + W - 20, r.y() + 26, it["status"], c.f(14), mu, 190, "r")
     elif st == "Root":
         sk().tx(c, p, x + 8, r.y() + 12, "%-2d \u251c\u2500 [ -- ]  %s" % (row + 1, n), c.mono(13, True), mu, W - 16)
