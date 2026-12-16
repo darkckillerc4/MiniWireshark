@@ -561,13 +561,13 @@ class Phosphor(Base):
 
     def decor(self, ink, board, W, H):
         t = ink.t
-        beg = any(x.get("beg") for x in board.entries[:1])
-        ink.tx(self.m, 12, "== " + (T("NETWORK CHECK-UP") if beg else T("SYSTEM DIAGNOSTICS")) + " ==", 18, t["accent"], True, "mono")
+        beg = self._hbeg = any(x.get("beg") for x in board.entries[:1])
+        ink.tx(self.m, 12, (T("NETWORK CHECK-UP") if beg else "== " + T("SYSTEM DIAGNOSTICS") + " =="), 18, t["accent"], True, "mono")
         p = ink.p; p.setPen(ink.e.pen(t["muted"], 1, [3, 3])); p.setBrush(Qt.NoBrush)
         p.drawRect(QRectF(self.m - 10, 46, W - 2 * self.m + 20, max(H - 56, 20)))
 
     def head_paint(self, ink, r, e, st):
-        ink.tx(r.x(), r.y() + 6, "== %s ==" % e["title"].upper(), 14, ink.t["accent"], True, "mono")
+        ink.tx(r.x(), r.y() + 6, e["title"].upper() if getattr(self, "_hbeg", False) else "== %s ==" % e["title"].upper(), 14, ink.t["accent"], True, "mono")
 
     def row_paint(self, ink, r, e, st):
         t = ink.t; k = e["sev"]; y = r.y()
@@ -591,7 +591,7 @@ class Phosphor(Base):
         self.multi(ink, tx0, y + 4, tl, 14, fg, 20, loud(e), "mono")
         self.multi(ink, r.x() + (430 if e.get("beg") else 370), y + 4, dl, 14, fg, 20, False, "mono")
         if tail(e):
-            ink.tx(tx0, y + 6 + 20 * max(1, len(tl), len(dl)), "> " + e["todo"], 14, fg, False, "mono", w=r.width() - 90)
+            ink.tx(tx0, y + 6 + 20 * max(1, len(tl), len(dl)), ("" if e.get("beg") else "> ") + e["todo"], 14, fg, False, "mono", w=r.width() - 90)
 
 
 # ---------------------------------------------------------------- Classic (Legacy): flat, square table rows

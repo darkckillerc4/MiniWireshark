@@ -41,15 +41,18 @@ class Ink:
 
     def __init__(self, p, e, style, dark, t, hot=None):
         self.p, self.e, self.style, self.dark, self.t = p, e, style, dark, t
+        self.beg = False                              # set by the board: Beginner draws no shell brackets
         self.hot = hot if hot is not None else []     # clickable rects painted this frame: (QRectF, key, action)
 
     def btn(self, x, y, label, key, act, primary=False, h=26, w_max=None):
         """An in-row action in the style's own form. Returns its width; registers the hit rect."""
         e, st, t = self.e, self.style, self.t
         if st in ("Root", "Phosphor"):
-            s = "[ %s ]" % label
-            f = self.f(14, False, "mono"); w = QFontMetricsF(f).horizontalAdvance(s) + 4
-            self.tx(x, y + (h - QFontMetricsF(f).height()) / 2, s, 14, t["accent"] if primary else t["text"], False, "mono")
+            s = label if self.beg else "[ %s ]" % label
+            f = self.f(14, bool(self.beg and primary), "mono"); w = QFontMetricsF(f).horizontalAdvance(s) + 4
+            self.tx(x, y + (h - QFontMetricsF(f).height()) / 2, s, 14, t["accent"] if primary else t["text"], bool(self.beg and primary), "mono")
+            if self.beg:
+                self.hl(x, x + w - 4, y + (h + QFontMetricsF(f).height()) / 2 + 1, t["accent"] if primary else t["muted"], 1)
         else:
             f = self.f(13, True); w = QFontMetricsF(f).horizontalAdvance(label) + 24
             r = QRectF(x, y, w, h)
@@ -269,7 +272,7 @@ class Board(QtWidgets.QAbstractScrollArea):
         try:
             p.setRenderHint(QtGui.QPainter.Antialiasing)
             p.fillRect(self.viewport().rect(), e.C(t["bg"]))
-            sk = self.skin(); self.hot = []; ink = Ink(p, e, style, dark, t, self.hot)
+            sk = self.skin(); self.hot = []; ink = Ink(p, e, style, dark, t, self.hot); ink.beg = bool(self.ctx.get("beg"))
             off = self.verticalScrollBar().value()
             p.translate(0, -off)
             W = self.viewport().width()

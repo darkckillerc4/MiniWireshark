@@ -110,6 +110,7 @@ def kcol(ink, kind):
 
 
 class M:
+    beg = False
     pad = 24
 
     def place(self, nodes, W, H):
@@ -553,7 +554,7 @@ class Root(M):
 
     def router(self, ink, r):
         t = ink.t
-        ink.tx(24, 34, "$ tree --net lan", 14, t["accent"], True, "mono")
+        ink.tx(24, 34, T("Devices on your network") if self.beg else "$ tree --net lan", 14, t["accent"], True, "mono")
         c = self.cols()
         ink.tx(c[0], 34, T("type"), 14, t["muted"], False, "mono"); ink.tx(c[1], 34, T("state"), 14, t["muted"], False, "mono")
         ink.tx(c[3] - 20, 34, T("moved"), 14, t["muted"], False, "mono", align="r"); ink.tx(c[3], 34, T("share"), 14, t["muted"], False, "mono")
@@ -565,9 +566,10 @@ class Root(M):
         ink.tx(24, yb, "%d %s, %s %s" % (n_all, T("devices"), ink.e.fmt_size(tot), T("moved")), 14, t["muted"], False, "mono")
         # below the tree the page uses its full width: the legend in three columns, then what the "!!" marks are about
         cw3 = max(260, (c[3] + c[4] - 24) / 3)
-        ink.tx(24, yb + 40, "$ cat legend", 14, t["accent"], True, "mono")
-        for j, (mark, what) in enumerate((("[H]", T("sure it is a real device")), ("[M]", T("probably real")), ("[L]", T("not sure")),
-                                          ("[?]", T("not confirmed")), ("!!", T("an open alert")), ("(%s)" % T("offline"), T("not seen lately")))):
+        ink.tx(24, yb + 40, T("What the marks mean") if self.beg else "$ cat legend", 14, t["accent"], True, "mono")
+        bm = ("\u25cf", "\u25d0", "\u25cb", "?") if self.beg else ("[H]", "[M]", "[L]", "[?]")
+        for j, (mark, what) in enumerate(((bm[0], T("sure it is a real device")), (bm[1], T("probably real")), (bm[2], T("not sure")),
+                                          (bm[3], T("not confirmed")), ("!!", T("an open alert")), ("(%s)" % T("offline"), T("not seen lately")))):
             x_ = 24 + (j % 3) * cw3; y_ = yb + 66 + (j // 3) * 22
             ink.tx(x_, y_, mark, 14, t["danger"] if mark == "!!" else t["text"], True, "mono")
             ink.tx(x_ + 90, y_, what, 14, t["muted"], False, "mono", w=cw3 - 100)
@@ -578,8 +580,8 @@ class Root(M):
             ink.tx(24, ya + 26 + j * 22, "!! " + n_["label"].lower(), 14, t["danger"], True, "mono", w=cw3 * 1.5)
             ink.tx(24 + cw3 * 1.5, ya + 26 + j * 22, T("open alert"), 14, t["muted"], False, "mono", w=cw3)
         if not hot:
-            ink.tx(24, ya + 26, "# " + T("No open alerts on these devices."), 14, t["muted"], False, "mono", w=cw3 * 2)
-        ink.tx(24, ya + 36 + 22 * max(1, min(4, len(hot))) + 10, "# " + T("Lines are logical: they show who uses the router, not the cables."), 14, t["muted"], False, "mono", w=c[3] + c[4] - 24)
+            ink.tx(24, ya + 26, ("" if self.beg else "# ") + T("No open alerts on these devices."), 14, t["muted"], False, "mono", w=cw3 * 2)
+        ink.tx(24, ya + 36 + 22 * max(1, min(4, len(hot))) + 10, ("" if self.beg else "# ") + T("Lines are logical: they show who uses the router, not the cables."), 14, t["muted"], False, "mono", w=c[3] + c[4] - 24)
         for i, (ind, s, n) in enumerate(self.lines):
             y = 64 + i * self.LH
             if ind == 0:
@@ -595,7 +597,7 @@ class Root(M):
         grp_last = not any(l[0] == 1 for l in self.lines[idx + 1:])
         pre = ("    " if grp_last else "|   ") + ("`-- " if last else "|-- ")
         col = t["danger"] if n["alert"] else t["muted"] if n["hollow"] else t["text"]
-        body = "[%s] %s" % (n["letter"], n["label"].lower()) + ("  !! " + T("open alert") if n["alert"] else "") + ("  (" + T("offline") + ")" if n["hollow"] else "")
+        body = ("%s %s" % ({"H": "\u25cf", "M": "\u25d0", "L": "\u25cb"}.get(n["letter"], "?"), n["label"].lower()) if self.beg else "[%s] %s" % (n["letter"], n["label"].lower())) + ("  !! " + T("open alert") if n["alert"] else "") + ("  (" + T("offline") + ")" if n["hollow"] else "")
         w0 = ink.tw(pre, 14, False, "mono")
         if sel:
             ink.rect(QRectF(x - 4, y - 1, w0 + ink.tw(body, 14, False, "mono") + 12, 22), t["text"]); col = t["bg"]

@@ -66,9 +66,9 @@ def meta(e):
 def buttons(ink, x, y, e, avail=10 ** 6):
     """The two in-row actions of a serious alert: the main one and "I know this"."""
     w = ink.btn(x, y, e["act_label"], e["key"], "primary", True)
-    for lab in (T("Ignore: I know this"), T("I know this")):    # the long wording when it fits, else the short
+    for lab in (T("I know about this"), T("I know this")):    # the long wording when it fits, else the short
         pad = 4 if ink.style in ("Root", "Phosphor") else 24
-        need = ink.tw(("[ %s ]" if pad == 4 else "%s") % lab, 14 if pad == 4 else 13, pad != 4, "mono" if pad == 4 else None) + pad
+        need = ink.tw(("[ %s ]" if pad == 4 and not ink.beg else "%s") % lab, 14 if pad == 4 else 13, pad != 4, "mono" if pad == 4 else None) + pad
         if w + 10 + need <= avail - 8:
             ink.btn(x + w + 10, y, lab, e["key"], "ack", False)
             break
@@ -316,7 +316,7 @@ class Blueprint(Base):
     def cx(self, W):
         w = W - 2 * self.m
         if self._beg:                    # no REV column for a Beginner: it is drawing jargon
-            return [self.m, self.m + 54, self.m + 54, self.m + 170, self.m + w * .78, self.m + w]
+            return [self.m, self.m, self.m, self.m + 116, self.m + w * .78, self.m + w]
         return [self.m, self.m + 54, self.m + 94, self.m + 210, self.m + w * .78, self.m + w]
 
     def decor(self, ink, board, W, H):
@@ -324,13 +324,13 @@ class Blueprint(Base):
         ink.rect(QRectF(c[0], 4, W - 2 * self.m, 26), t["raised"], t["text"], 1.2)
         for i, (x, s) in enumerate(zip(c[:5], ("" if self._beg else T("No."), "" if self._beg else T("Rev"), T("Status"), T("What happened"), T("Where / when")))):
             ink.tx(x + 8, 9, s.upper(), 12, t["text"], True, w=c[i + 1] - x - 10)
-        for x in (c[1:5] if not self._beg else c[2:5]):
+        for x in (c[1:5] if not self._beg else c[3:5]):
             ink.vl(x, 4, 30, t["text"], 1)
         yb = max([q[0].bottom() for q in board.cells] or [0]) + 1       # the register ends on its last row: a ruled stub under it reads as a cut-off row
         if not 0 < H - 26 - yb < 44:
             yb = max(H - 26, 30)
         ink.rect(QRectF(c[0], 30, W - 2 * self.m, max(yb - 30, 0)), None, t["text"], 1.2)
-        for x in (c[1:5] if not self._beg else c[2:5]):
+        for x in (c[1:5] if not self._beg else c[3:5]):
             ink.vl(x, 30, max(yb, 30), t["text"], 0.8, 0.6)
 
     def head_paint(self, ink, r, e, st):
@@ -526,14 +526,14 @@ class Phosphor(Base):
 
     def decor(self, ink, board, W, H):
         t = ink.t
-        ink.tx(self.m, 12, "== " + T("MESSAGES") + " ==", 18, t["accent"], True, "mono")
+        ink.tx(self.m, 12, T("MESSAGES") if self._beg else "== " + T("MESSAGES") + " ==", 18, t["accent"], True, "mono")
         if not board.ctx.get("beg"):         # key hints are for Advanced; a Beginner just clicks
             ink.tx(W - self.m, 16, T("Up/Down: choose   Enter: open   Space: mark"), 12, t["muted"], False, "mono", align="r", w=W * .5)
         p = ink.p; p.setPen(ink.e.pen(t["muted"], 1, [3, 3])); p.setBrush(Qt.NoBrush)
         p.drawRect(QRectF(self.m - 10, 46, W - 2 * self.m + 20, max(H - 56, 20)))
 
     def head_paint(self, ink, r, e, st):
-        ink.tx(r.x(), r.y() + 6, "== %s ==" % e["title"].upper(), 14, ink.t["accent"], True, "mono")
+        ink.tx(r.x(), r.y() + 6, e["title"].upper() if self._beg else "== %s ==" % e["title"].upper(), 14, ink.t["accent"], True, "mono")
 
     def row_paint(self, ink, r, e, st):
         t = ink.t; s = serious(e); y = r.y()
