@@ -602,7 +602,7 @@ class RowsView(QtTab):
         self.list.viewport().update()
 
     def ctx(self, t, k):
-        eng = load_style_engine()
+        load_style_engine()
         return dict(kind=self.kind, words=dict(self.words() or {}, title=self.list_title()), vmax=self._vmax, rows=self.rows_now,
                     t=t, st=k, title=T(self.list_title()), note=self.note_text(), folio=self.win.view_folio(self.name),
                     noun=self.noun[1], stale=self.win.stale_text(), live=self.win.is_live())

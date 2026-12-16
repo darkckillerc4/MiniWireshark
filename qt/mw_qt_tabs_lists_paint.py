@@ -451,7 +451,7 @@ def atlas_head_device(p, w, h, ctx):
 def atlas_website(p, r, d, i, vmax, sel, t, dark, st):
     """A gazetteer: dot leaders to the count, a letter divider when the name list is alphabetical."""
     e = E(); fn = e.font(st, 15); fs = e.font(st, 12, families=["Sitka Text", "Georgia"])
-    w = r.width(); x = r.x() + 20; cyy = r.y() + r.height() / 2
+    w = r.width(); x = r.x() + 20
     if sel:
         e.box(p, r.adjusted(10, 2, -6, -2), e.C(t["accent"], .10), t["accent"], 1)
     cy2 = r.y() + r.height() / 2
@@ -585,7 +585,7 @@ def scope_flow(p, r, d, i, vmax, sel, t, dark, st):
     put(p, r.x() + 16, cy(r, 13), d["name"], f, t["text"], w=w * .24)
     cx = r.x() + w * .55; half = w * .16
     e.vline(p, cx, r.y() + 3, r.bottom() - 3, t["text"], 1, .4)
-    m = max(d["down"], d["up"], 1); rel = lambda b: (b / vmax) ** .5 if vmax else 0
+    rel = lambda b: (b / vmax) ** .5 if vmax else 0
     e.box(p, QRectF(cx - half * min(1, rel(d["down"])), cyy - 4, half * min(1, rel(d["down"])), 8), t["s1"])
     e.box(p, QRectF(cx, cyy - 4, half * min(1, rel(d["up"])), 8), t["s2"])
     put(p, r.x() + w * .30 + 10, cy(r, 13), d["ip"], f, t["muted"], w=w * .15)
@@ -608,7 +608,6 @@ def scope_remote(p, r, d, i, vmax, sel, t, dark, st):
 # ---- Fiber: lanes and rails ----------------------------------------------------------------------------
 def _glow_path(p, x0, x1, y, frac, t, st, a=1.0):
     e = E(); wd = 1.5 + 7 * min(1, frac ** .5)
-    grad = p.brush()
     from PySide6.QtGui import QLinearGradient, QBrush
     g = QLinearGradient(x0, 0, x1, 0)
     g.setColorAt(0, e.C(t["s1"], .95 * a)); g.setColorAt(1, e.C(t["s3"], 0))

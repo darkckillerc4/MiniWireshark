@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import sys
 
-from PySide6 import QtCore, QtGui
+from PySide6 import QtGui
 from PySide6.QtCore import Qt, QRectF, QPointF
 
 

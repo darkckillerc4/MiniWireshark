@@ -1014,7 +1014,7 @@ class Leader(QtWidgets.QWidget):
         if not v.table.viewport().rect().contains(rc.center()):
             return
         c = sk().ctx(v.win)
-        e, t = c.eng, c.t
+        t = c.t
         a = v.table.viewport().mapTo(v, QtCore.QPoint(150, rc.bottom()))
         b = v.fr_comb.mapTo(v, QtCore.QPoint(150, 12))
         if b.y() <= a.y() + 12:
@@ -1551,7 +1551,7 @@ class PacketsView(QtTab):
 
     def _table_mode(self, mode):
         """The list's own form per look: delegates, columns, row height."""
-        t, P = self.table, pk()
+        t = self.table
         hdr = t.horizontalHeader()
         for i in range(8):
             t.setColumnHidden(i, False)
@@ -1843,17 +1843,6 @@ class SourcesView(QtTab):
             "Pause / resume", "Remove")]
         self.tree = sk().CardList(self.win, "sourcesList", "sources")
         self.tree.setAccessibleName(T("Sources"))
-        # no helper connected: one plain line, not a card per helper
-        self.adds = QtWidgets.QWidget()
-        al = QtWidgets.QVBoxLayout(self.adds)
-        al.setContentsMargins(0, 0, 0, 0)
-        self.add_line = qa.note(T(
-            "No Pi-hole or AdGuard Home is connected. Add one with the "
-            "buttons above to see every device's lookups."), 560)
-        self.add_line.setMinimumHeight(46)
-        al.addWidget(self.add_line)
-        self.adds.setMinimumHeight(52)
-        self.add_frames = []
         self.recon = QtWidgets.QTextBrowser()
         self.recon.setObjectName("sourcesRecon")
         self.recon.setAccessibleName(T("Reported vs observed"))
@@ -1867,7 +1856,7 @@ class SourcesView(QtTab):
         self.detail_frame = sk().cards().CardFrame(
             self.win, T("About this source"), self.detail)
         self.joins = hm().Joins(self)
-        self.parts = {"L": self.tree, "H": self.adds, "R": self.recon_frame,
+        self.parts = {"L": self.tree, "R": self.recon_frame,
                       "D": self.detail_frame, "J": self.joins}
         self.stage = QtWidgets.QWidget()
         lay.addWidget(self.stage, 1)
@@ -1887,12 +1876,15 @@ class SourcesView(QtTab):
         if form != self._form:
             self._form = form
             h.compose(self.stage, self.parts, h.SRC_FORMS[form])
-        width = h.SRC_W.get(form, 0)
-        self.adds.setMinimumWidth(0)
-        self.adds.setMaximumWidth(16777215)
-        if width:
-            self.adds.setFixedWidth(width)
         self.detail_frame.setVisible(form in h.SRC_ABOUT)
+        w = h.SRC_W.get(form, 0)
+        self.detail_frame.setMinimumWidth(w)
+        self.detail_frame.setMaximumWidth(w or 16777215)
+        c = sk().ctx(self.win)                  # the check reads in the look's own type, never a second system
+        mono = form in ("Root", "Phosphor", "Scope", "Blueprint", "Signal / Voltage")
+        fam = c.mono(13).family() if mono else ""
+        self.recon.setStyleSheet("QTextBrowser { border:0; background:transparent;%s }"
+                                 % (" font-family:'%s';" % fam if fam else ""))
         self.detail_frame.setMinimumHeight(0)
         self.joins.setVisible(form == "Fiber")
 
@@ -1904,6 +1896,12 @@ class SourcesView(QtTab):
             self.detail.setHtml("")
             return
         d = rows[i.row()] if i.isValid() and i.row() < len(rows) else rows[0]
+        if d.get("kind") == "add":
+            self.detail.setHtml(
+                f"<div style='font-size:15px'><h3>{qa.QtInspector._esc(d['name'])}</h3>"
+                f"<p>{qa.QtInspector._esc(d['gives'])}</p><p style='color:{self.win.tok('muted_fg')}'>"
+                + qa.QtInspector._esc(T("Nothing is connected yet. Use the “Add” buttons above.")) + "</p></div>")
+            return
         esc = qa.QtInspector._esc
         ln = [(T("Gives"), d.get("gives", "")), (T("Evidence"), d.get("evidence", "")),
               (T("Status"), d.get("status", "")), (T("Updated"), d.get("updated", "")),
@@ -1967,6 +1965,11 @@ class SourcesView(QtTab):
                 status=tr("Paused") if paused
                 else T("Not asked from this window yet"),
                 updated="—", details=""))
+        if len(out) <= 2:                       # no helper yet: the two kinds, as records waiting to be filled
+            for nm, why in self.ADD:
+                out.append(dict(kind="add", name=T("Add %s…") % nm, gives=T(why),
+                                evidence="", status=T("Not connected"), updated="—",
+                                details="", observed=False, live=False))
         for d in out:
             d["a11y"] = "%s: %s, %s" % (d["name"], d["evidence"], d["status"])
             d["tip"] = d["details"] or d["gives"]
@@ -1985,7 +1988,6 @@ class SourcesView(QtTab):
         self.rows_ = rows
         self.tree.set_items(rows)
         self._about()
-        self.adds.setVisible(len(rows) <= 2)
         self.recon.setPlainText(text)
         self._fit()
 
@@ -1999,7 +2001,8 @@ class SourcesView(QtTab):
         self.recon.setFixedHeight(need)
         dd = self.detail.document()                 # the About card is as tall as its words, never a tall empty box
         dd.setTextWidth(self.detail.viewport().width() or 360)
-        dh = min(460, int(dd.size().height()) + 28)
+        cap = {"Scope": 190, "Root": 150}.get(self._form, 460)
+        dh = min(cap, int(dd.size().height()) + 28)
         self.detail.setFixedHeight(dh)
         m = self.detail_frame.layout().contentsMargins()
         self.detail_frame.setMaximumHeight(dh + m.top() + m.bottom() + 8)
@@ -2008,7 +2011,7 @@ class SourcesView(QtTab):
     def on_style(self):
         self._compose()
         self.tree.restyle()
-        for fr in self.add_frames + [self.recon_frame, self.detail_frame]:
+        for fr in [self.recon_frame, self.detail_frame]:
             fr.restyle()
         self._sig = None
 
