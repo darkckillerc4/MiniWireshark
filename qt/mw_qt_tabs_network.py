@@ -12,7 +12,7 @@ from PySide6 import QtCore, QtGui, QtWidgets
 from PySide6.QtCore import Qt
 
 import mw_qt_app as qa
-from mw_qt_app import QtTab, register_tab, T, load_style_engine
+from mw_qt_app import QtTab, register_tab, T
 
 base = sys.modules["mw_qt_tabs_devices"]          # loaded first (name order)
 CLASSIC = base.CLASSIC
@@ -370,12 +370,12 @@ class HealthView(QtTab):
             nonlocal i
             i += 1
             todo = T(HEALTH_DO.get(k, "")) if sev in ("danger", "warning") and HEALTH_DO.get(k) else ""
-            if k in self._stale:                 # no figure under a Not live badge: an old number reads as a current one
-                txt_ = T("Checks only run while watching.")
+            if k in self._stale:                 # no figure under a Not live badge, and the sentence is said once (the page head), not on every row
+                txt_ = ""
             else:
                 txt_ = tr_check(txt_)
             return dict(kind="row", key=k, sev=sev, title=T(labels[k]), detail=txt_, todo=todo, n=i, i=i, beg=beg, stale=k in self._stale,
-                        tip="%s: %s\n%s" % (T(labels[k]), board().sys_word(sev), txt_))
+                        tip="%s: %s\n%s" % (T(labels[k]), board().sys_word(sev), txt_ or T("Checks only run while watching.")))
         att = [r for r in rows if r[1] in ("danger", "warning")]; unk = [r for r in rows if r[1] == "unknown"]
         ok = [r for r in rows if r[1] == "ok"]; info = [r for r in rows if r[1] == "info"]
         stale_n = sum(1 for r in unk if r[0] in self._stale)

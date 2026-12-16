@@ -6,8 +6,7 @@ act_label, target.
 import sys
 import time
 
-from PySide6.QtCore import QRectF, QPointF, Qt
-from PySide6.QtGui import QFontMetricsF
+from PySide6.QtCore import QRectF, Qt
 
 from mw_qt_app import T
 
@@ -267,7 +266,7 @@ class Fiber(Base):
         ink.vl(x, 0, H, t["accent"], 6, 0.12); ink.vl(x, 0, H, t["accent"], 2, 0.7)
 
     def head_paint(self, ink, r, e, st):
-        t = ink.t; x = self.m + 10
+        t = ink.t
         w = ink.tw(e["title"], 13, True) + 20
         ink.rect(QRectF(r.x() - self.left + 24, r.y() + 4, w, 24), t["raised"], t["accent"], 1, 12)
         ink.tx(r.x() - self.left + 34, r.y() + 8, e["title"], 13, t["text"], True)
@@ -321,7 +320,7 @@ class Blueprint(Base):
             ink.vl(x, 30, max(yb, 30), t["text"], 0.8, 0.6)
 
     def head_paint(self, ink, r, e, st):
-        t = ink.t; W = r.width() + 2 * self.m
+        t = ink.t
         ink.rect(QRectF(r.x(), r.y(), r.width(), r.height()), t["select"], t["text"], 1, 0, 0.25)
         ink.tx(r.x() + 8, r.y() + 6, e["title"].upper(), 12, t["text"], True)
 
@@ -355,7 +354,7 @@ class Studio(Base):
     minw = 260
 
     def span(self, e):
-        return serious(e)
+        return True                    # a notice is one compact line of the rack, a problem a taller strip
 
     def _cols(self, W):
         c1 = int(min(400, max(220, (W - 150) * .42)))
@@ -363,7 +362,7 @@ class Studio(Base):
 
     def rh(self, e, cw, board):
         if not serious(e):
-            return 112
+            return 40
         c1, c2 = self._cols(cw)
         eng, style, _d, _t = B().look()
         n1 = len(eng.wrap(e["title"], eng.font(style, 15, True), c1 - 16, 4))
@@ -377,6 +376,17 @@ class Studio(Base):
 
     def row_paint(self, ink, r, e, st):
         t = ink.t; s = serious(e); c = tone(t, e)
+        if not s:                                          # one line: tag, title, time
+            ink.rect(r, t["surf"], t["select"] if st.sel else t["border"], 2 if st.sel else 1.2, 4)
+            ink.rect(QRectF(r.x() + 1, r.y() + 1, 4, r.height() - 2), c if not e["ack"] else t["rail"], None, 1, 1)
+            ink.tx(r.x() + 16, r.y() + 12, wordof(e) if not e.get("group") else T("Joined"), 12, t["muted"], True)
+            rx = r.right() - 14
+            if e.get("group"):
+                ink.chev(rx - 4, r.y() + 20, e.get("open"), t["muted"]); rx -= 28
+            ago = ink.tw(e["ago"], 12)
+            ink.tx(rx, r.y() + 12, e["ago"], 12, t["muted"], num=True, align="r")
+            ink.tx(r.x() + 96, r.y() + 10, e["title"], 14, t["text"], False, w=max(40, r.width() - 96 - ago - 52))
+            return
         ink.e.paint_elevation(ink.p, r, ink.style, t, 1, 6, ink.dark)
         ink.rect(r, t["surf"], t["select"] if st.sel else t["border"], 2 if st.sel else 1.2, 6)
         ink.rect(QRectF(r.x() + 1, r.y() + 1, r.width() - 2, 12 if s else 3), c if not e["ack"] else t["rail"], None, 1, 5 if s else 1)   # a notice has a thin edge, not an empty progress bar
@@ -388,12 +398,6 @@ class Studio(Base):
                 ink.hl(rx - 5, rx + 5, r.bottom() - 16, t["muted"], 2)
             else:
                 ink.rect(QRectF(rx - 7, r.y() + 34, 14, 9), t["raised"], t["border"], 1, 2); ink.hl(rx - 4, rx + 4, r.y() + 38.5, c, 1.5)
-        if e.get("group"):
-            ink.chev(rx - 20, r.bottom() - 14, e.get("open"), t["muted"])
-        if not s:
-            ink.para(r.x() + 12, r.y() + 36, e["title"], 14, t["text"], r.width() - 52, 3)
-            ink.tx(r.x() + 12, r.bottom() - 22, e["ago"], 12, t["muted"], num=True)
-            return
         c1, c2 = self._cols(r.width())
         ink.para(r.x() + 12, r.y() + 38, e["title"], 15, t["text"], c1 - 16, 4, True)
         ink.vl(r.x() + c1 + 8, r.y() + 30, r.bottom() - 12, t["rail"], 1)
@@ -502,7 +506,7 @@ class Phosphor(Base):
 
     def row_paint(self, ink, r, e, st):
         t = ink.t; s = serious(e); y = r.y()
-        fg, bgc = t["text"], None
+        fg = t["text"]
         if st.sel:
             ink.rect(QRectF(r.x() - 8, y, r.width() + 16, 26), t["accent"], None, 1, 0, .14)      # a quiet wash, never a slab
             ink.rect(QRectF(r.x() - 8, y, r.width() + 16, 26), None, t["accent"], 1)

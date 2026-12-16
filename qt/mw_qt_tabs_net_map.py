@@ -2,10 +2,9 @@
 arrangement) and returns the router position; `paint(ink, canvas, W, H)` draws. Nodes: key x y label letter hollow alert kind w info."""
 import math
 import sys
-import time
 
 from PySide6.QtCore import QRectF, QPointF, Qt
-from PySide6.QtGui import QFontMetricsF, QPainterPath, QRadialGradient, QColor, QBrush
+from PySide6.QtGui import QFontMetricsF, QPainterPath
 
 from mw_qt_app import T
 
@@ -437,7 +436,7 @@ class Studio(M):
         n = len(nodes); self.W = W
         per0 = max(1, min(max(n, 1), int((W - 80) // 148)))
         sp = max(148, min(230, (W - 80) / max(1, per0)))          # tiles grow to the width they are given
-        self.SP = sp; self.TW = sp - 16; self.TH = int(min(sp * .9, 190))
+        self.SP = sp; self.TW = sp - 16; self.TH = int(min(sp * 1.0, 210))
         self.top_w = max([x["w"] for x in nodes] + [1])
         per = per0
         if n > per and n <= 2 * per and per > 6:
@@ -470,6 +469,12 @@ class Studio(M):
         ink.rect(QRectF(x - bw / 2, by, bw, 5), t["bg"], t["rail"], 1, 2)
         ink.rect(QRectF(x - bw / 2, by, max(3, bw * n["w"] / self.top_w), 5), t["accent"], None, 1, 2)
         ink.tx(x, by + 8, ink.e.fmt_size(n["w"]) if n["w"] else "-", 12, t["muted"], False, align="c", num=True)
+
+    def fg(self, ink, W, H, r):        # the meter's scale, under the rack, so the lower part of the page says something
+        t = ink.t; x = 28; y = H - 34
+        ink.hl(x, W - 60, y - 10, t["rail"], 1)
+        ink.rect(QRectF(x, y + 4, 40, 5), t["accent"], None, 1, 2)
+        ink.tx(x + 52, y, T("Bar = data moved. The busiest device is full."), 12, t["muted"], w=W - 160)
 
     def router(self, ink, r):
         t = ink.t; w = min(self.W - 60, self.per * self.SP + 60, 900)

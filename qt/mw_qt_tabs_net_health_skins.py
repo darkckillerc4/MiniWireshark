@@ -6,7 +6,6 @@ Not one of them reuses the Alerts row: Health is a panel of readings, not a list
 import sys
 
 from PySide6.QtCore import QRectF, QPointF, Qt
-from PySide6.QtGui import QFontMetricsF, QPainterPath
 
 from mw_qt_app import T
 
@@ -78,7 +77,7 @@ class Sleek(Base):
         ink.tx(r.x() + 2, r.y() + 8, e["title"], 14, ink.t["text"], True)
 
     def row_paint(self, ink, r, e, st):
-        t = ink.t; c = col(ink, e)
+        t = ink.t
         ink.e.paint_elevation(ink.p, r, ink.style, t, 1, 12, ink.dark)
         ink.rect(r, t["warn_bg"] if e["sev"] == "warning" else t["danger_bg"] if e["sev"] == "danger" else t["surf"],
                  t["select"] if st.sel else t["border"], 2 if st.sel else 1, 12)
@@ -136,12 +135,13 @@ class Atlas(Base):
         ink.rect(QRectF(self.m, 14, W - 2 * self.m, 172), None, t["text"], 1.5); ink.rect(QRectF(self.m + 4, 18, W - 2 * self.m - 8, 164), None, t["text"], .8)
         ink.tx(self.m + 22, 30, T("The checks, counted").upper(), 12, t["text"], True, "serif")
         order = ("danger", "warning", "ok", "unknown"); cw = (W - 2 * self.m - 44) / 4
+        idle = bool(board.ctx.get("stale"))
         ink.hl(self.m + 22, W - self.m - 22, 52, t["text"], 1)
         for i, k in enumerate(order):                                # four counts, four chips: no compass to decode
             x = self.m + 22 + i * cw; n = c.get(k, 0) + (c.get("info", 0) if k == "ok" else 0)   # Fine = ok + info: the same 10 as the list
             if i:
                 ink.vl(x - 12, 64, 170, t["border"], 1)
-            ink.tx(x, 62, "%d" % n, 54, t["text"] if n else t["muted"], True, "serif", num=True)
+            ink.tx(x, 62, "%d" % n, 54, t["text"] if n and not (idle and k != "unknown") else t["muted"], True, "serif", num=True)
             ink.sev(x + 2, 140, k, False, 16)
             ink.tx(x + 26, 132, T("Not live") if k == "unknown" and board.ctx.get("stale") else word(k), 15, t["text"], True, "serif", w=cw - 44)
             ink.rect(QRectF(x, 160, (cw - 36) * (n / max(1, board.ctx.get("total", 1))), 4), B().sevcol(t, k)) if n else None
@@ -397,6 +397,8 @@ class Swiss(Base):
 
     def rh(self, e, cw, board):
         tl = len(self.wrapped(None, e["title"], 17, cw - 14, 2, None, True))
+        if not e["detail"] and not tail(e):
+            return 48 + 22 * tl            # a check that has not run: its name only
         return 76 + 22 * tl + 18 * (len(self.wrapped(None, e["detail"], 13, cw - 14, 2)) - 1) + (22 if tail(e) else 0)
 
     def _counts(self, board):
@@ -410,16 +412,16 @@ class Swiss(Base):
         t = ink.t; c = self._counts(board); n = c.get("danger", 0) + c.get("warning", 0)
         stale = board.ctx.get("stale", 0)
         nothing = not n and not c.get("ok") and not c.get("info") and c.get("unknown")     # no live verdict: "0 need a look" would read as all fine
-        ink.tx(self.m, 8, "\u2013" if nothing else "%d" % n, 112, t["muted"] if nothing else t["text"], True, num=True)
-        ink.rect(QRectF(self.m, 130, 96, 8), t["muted"] if nothing else t["danger"] if n else t["good"])
-        if nothing:
-            cap = (T("%d not live") if stale else T("%d not checked")) % c["unknown"]
+        if nothing:                    # idle: a quiet count of checks that are not running, not a dash or a verdict
+            ink.tx(self.m, 8, "%d" % c["unknown"], 64, t["muted"], True, num=True)
+            ink.para(self.m, 84, T("Not live") if stale else T("Not checked"), 16, t["muted"], self.left - 40, 2, True)
         else:
-            cap = T("need a look") if n != 1 else T("needs a look")
-        ink.para(self.m, 150, cap, 16, t["text"], self.left - 40, 2, True)
+            ink.tx(self.m, 8, "%d" % n, 112, t["text"], True, num=True)
+            ink.rect(QRectF(self.m, 130, 96, 8), t["danger"] if n else t["good"])
+            ink.para(self.m, 150, T("need a look") if n != 1 else T("needs a look"), 16, t["text"], self.left - 40, 2, True)
         y = 196
         for k, lab in (("ok", T("Fine")), ("info", T("Info")), ("unknown", T("Not live") if stale else T("Not checked"))):
-            if c.get(k):
+            if c.get(k) and not (nothing and k == "unknown"):
                 ink.hl(self.m, self.left - 24, y, t["line"], 1)
                 ink.tx(self.m, y + 6, lab, 13, t["muted"]); ink.tx(self.left - 24, y + 6, str(c[k]), 13, t["text"], True, align="r", num=True)
                 y += 30
@@ -470,7 +472,6 @@ class Root(Base):
         fg = t["text"]
         if st.sel:
             ink.rect(QRectF(r.x() - 4, y, r.width() + 8, r.height()), t["text"]); c = fg = t["bg"]
-        glyph = {"danger": "x", "warning": "!", "ok": "*", "info": "i", "unknown": "?"}[k]
         ink.dot(r.x() + 7, y + 11, 5, c) if k in ("ok", "info") else (ink.rect(QRectF(r.x() + 2, y + 6, 10, 10), None, c, 1.5) if k == "unknown" else ink.dot(r.x() + 7, y + 11, 5, c))
         wd = {"danger": T("failed"), "warning": T("degraded"), "ok": T("active"), "info": T("active"), "unknown": T("unknown")}[k]
         if e.get("beg"):
