@@ -1632,6 +1632,7 @@ def check(win):
                         with qa.gate():
                             win.tabs[jn].refresh()
                         jargon_checks(win, btag, jn)
+                        overlap_checks(win, btag, jn)
                     except Exception as e:        # noqa: BLE001
                         fail(f"{btag}: jargon checks raised {e!r}")
             win.set_beginner(False)
@@ -1675,6 +1676,7 @@ def check(win):
                 if style:
                     try:
                         warn_paint(contrast_checks, win, f"{tag}/dash" if name == "dash" else tag, name)
+                        overlap_checks(win, tag, name)
                         if w == 1440 and name != "dash":
                             selected_row_checks(win, tag, name)
                     except Exception as e:        # noqa: BLE001
@@ -1702,6 +1704,18 @@ def check(win):
                 footer_checks(win, tag)
             except Exception as e:                   # noqa: BLE001
                 fail(f"{tag}: footer checks raised {e!r}")
+            if w == 1440 and style:      # the 800 px tall window: the fold and the stacked panels sit differently
+                try:
+                    for beg_ in (False, True):
+                        win.set_beginner(beg_); win.resize(w, 800); pump(250)
+                        for n_ in [n for n in MINE if n in win.visible_names()]:
+                            win.goto(n_); pump(120)
+                            with qa.gate():
+                                win.tabs[n_].refresh()
+                            overlap_checks(win, f"{tag}x800{'/beginner' if beg_ else ''}", n_)
+                    win.set_beginner(False); win.resize(w, h); pump(250)
+                except Exception as e:               # noqa: BLE001
+                    fail(f"{tag}: overlap checks at 800 raised {e!r}")
             if w == 1440:
                 try:
                     idle_checks(win, tag)

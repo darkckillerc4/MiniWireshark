@@ -1803,7 +1803,7 @@ def studio(p, D, t, dark, st, w, h):
     nrows = min(nrows, max(3, len(D.devices)))
     nw_ = 220 if not narrow else 130; bx = m + nw_; bw = w - 2 * m - nw_ - 110
     for i, d in enumerate(devs[:nrows]):
-        yy = cy0 + 34 + i * 28; rec((m, yy - 8, w - 2 * m, 28), True)
+        yy = cy0 + 34 + i * 28; rec((m, yy - 2, w - 2 * m, 26), True)      # a row starts at its own text: the fold's cut line never slices the row above
         if i: hline(p, m, w - m, yy - 6, t["border"], 1)
         text(p, m, yy, fit(d["name"], font(st, T14), nw_ - 12), font(st, T14), t["text"], raw=True)
         fr = (d["up"] + d["down"]) / vmax; segs = 36; sw_ = bw / segs; lit = max(1 if fr > 0 else 0, round(segs * fr))
@@ -2317,7 +2317,7 @@ def fold_shift(d, w, vh):
         cut = [a for a, b in blocks if a < fold < b - 1]
         if cut:
             top = min(cut)
-            out = (int(top - 2), int(vh - top + 2), True) if top >= vh * .4 else (0, 0, False)
+            out = (int(top - 6), int(vh - top + 6), True) if top >= vh * .4 else (0, 0, False)
     if len(_FOLD) > 200:
         _FOLD.clear()
     _FOLD[key] = out
