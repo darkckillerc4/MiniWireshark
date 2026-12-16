@@ -294,18 +294,23 @@ def form_studio(c, title):
     for i, (nm, v) in enumerate(c["tot"][:fit]):
         y = 36 + pitch * i
         e.box(p, QtCore.QRectF(4, y + 2, c["W"] - 8, pitch - 6), t["raised"] if "raised" in t else t["surf"], t["border"], 1, radius=3)
-        e.text(p, 16, y + pitch / 2 - 17, e.fit(nm, c["fb"], lw - 20), c["fb"], t["text"], raw=True)
+        cy = y + 2 + (pitch - 6) / 2                # the middle of the strip: name, bar and value all hang from it
+        two = pitch >= 44
         sub = c["subs"].get(nm, "")
+        e.text(p, 16, cy - (17 if two and sub else 8), e.fit(nm, c["fb"], lw - 20), c["fb"], t["text"], raw=True)
         if sub and QtGui.QFontMetricsF(c["f"]).horizontalAdvance(sub) > lw - 20 and " \u00b7 " in sub:
             sub = sub.split(" \u00b7 ")[0]          # the kind alone, whole, rather than kind and address cut mid-word
-        if sub and pitch >= 44:
-            e.text(p, 16, y + pitch / 2 + 1, e.fit(sub, c["f"], lw - 20), c["f"], t["muted"], raw=True)
+        if sub and two:
+            e.text(p, 16, cy + 1, e.fit(sub, c["f"], lw - 20), c["f"], t["muted"], raw=True)
         lit = max(1, int(round(n * v / c["whole"]))) if v else 0     # lit to its share of the WHOLE, like the % beside it (full strip = 100%)
         for k in range(n):
             col = c["cols"][0] if k < lit else e.C(t["muted"], .22)
-            e.box(p, QtCore.QRectF(x0 + k * (cell + gap), y + pitch / 2 - 13, cell, 26), col, radius=2)
-        e.text(p, c["x0"] + c["w"] - 10, y + pitch / 2 - 17, c["val"](v), c["fb"], t["text"], "r", raw=True)
-        e.text(p, c["x0"] + c["w"] - 10, y + pitch / 2 + 1, pct(v, c["whole"]), c["f"], t["muted"], "r", raw=True)
+            e.box(p, QtCore.QRectF(x0 + k * (cell + gap), cy - 13, cell, 26), col, radius=2)
+        if two:                                      # a tall strip stacks value over share; a short one keeps both on the bar's line
+            e.text(p, c["x0"] + c["w"] - 10, cy - 17, c["val"](v), c["fb"], t["text"], "r", raw=True)
+            e.text(p, c["x0"] + c["w"] - 10, cy + 1, pct(v, c["whole"]), c["f"], t["muted"], "r", raw=True)
+        else:
+            e.text(p, c["x0"] + c["w"] - 10, cy - 8, "%s  %s" % (c["val"](v), pct(v, c["whole"])), c["fb"], t["text"], "r", raw=True)
 
 
 def form_swiss(c, title):
@@ -331,14 +336,23 @@ def form_root(c, title):
     for i, (nm, v) in enumerate(c["tot"][:fit]):
         y = 26 + pitch * i
         k = int(round(24 * v / c["whole"]))
-        s = "%3d%% [%s%s] %s" % (round(100 * v / c["whole"]), "=" * k, "." * (24 - k), e.fit(nm, fm, max(60, c["w"] - 330)))
-        e.text(p, 8, y, s, fm, t["text"] if i == 0 else t["muted"], raw=True)
+        if beg:                                  # Beginner: a drawn bar, not "[====....]" characters
+            cw = QtGui.QFontMetricsF(fm).horizontalAdvance("M"); bh = QtGui.QFontMetricsF(fm).height()
+            e.text(p, 8, y, "%d%%" % round(100 * v / c["whole"]), fm, t["text"] if i == 0 else t["muted"], raw=True)
+            bx, bw = 8 + cw * 5, cw * 24
+            e.box(p, QtCore.QRectF(bx, y + 3, bw, bh - 6), e.C(t["muted"], .25))
+            if k:
+                e.box(p, QtCore.QRectF(bx, y + 3, bw * k / 24, bh - 6), t["accent"] if i == 0 else t["muted"])
+            e.text(p, bx + bw + cw * 2, y, e.fit(nm, fm, max(60, c["w"] - 330)), fm, t["text"] if i == 0 else t["muted"], raw=True)
+        else:
+            s = "%3d%% [%s%s] %s" % (round(100 * v / c["whole"]), "=" * k, "." * (24 - k), e.fit(nm, fm, max(60, c["w"] - 330)))
+            e.text(p, 8, y, s, fm, t["text"] if i == 0 else t["muted"], raw=True)
         e.text(p, c["x0"] + c["w"], y, c["val"](v), fm, t["muted"], "r", raw=True)
         sub = c["subs"].get(nm, "")
         if sub and pitch >= 38:
             e.text(p, 8 + QtGui.QFontMetricsF(fm).horizontalAdvance("M") * 5, y + 18, ("" if beg else "`- ") + e.fit(sub, fm, c["w"] - 150), fm, e.C(t["muted"], .8), raw=True)
     y = 26 + pitch * fit + 6                       # what the lines mean, once the rows are placed
-    for ln in ((e.T_("Each line is one row; the meter is its part of the whole."), e.T_("Press Enter for details.")) if beg else
+    for ln in ((e.T_("Each line is one row; the bar is its part of the whole."),) if beg else
                ("# " + e.T_("Each line is one row; the meter is its part of the whole."), "# " + e.T_("Press Enter for details."))):
         if y + 18 <= c["H"]:
             e.text(p, 8, y, ln, fm, t["muted"], raw=True)
@@ -824,7 +838,8 @@ class DevicesView(RowsView):
         if not top:
             return ""
         return (T("Together these devices moved %s. The busiest is %s.") % (qa.mw._human_bytes(sum(d["up"] + d["down"] for d in rows)), top["name"])
-                + " " + T("Select one and press Enter for details."))
+                + " " + (T("Click one for its details.") if self.win.beginner_mode and self.win.style_name() in ("Root", "Phosphor")
+                         else T("Select one and press Enter for details.")))
 
     # the core's DevicesTab, read with this view in place of its Tk widgets
     def _shim(self):

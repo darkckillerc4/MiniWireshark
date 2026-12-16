@@ -345,10 +345,19 @@ class _OneCol(QtWidgets.QStyledItemDelegate):
         return rows[idx.row()], c, sel, QRectF(opt.rect)
 
 
-class RailDelegate(_OneCol):
-    """Fiber: a vertical rail down the list, a node per packet, and a line that
-    runs from the sender to the receiver."""
-    ROW = 52
+def lane_geo(W):
+    """Fiber, Packets: where the two rails and the name columns sit in a row of width W."""
+    right = 200 if W > 700 else 120
+    x1 = 84 + (176 if W > 700 else 96)
+    return x1, max(x1 + 120, W - right - 16), right
+
+
+class LaneDelegate(_OneCol):
+    """Fiber: a conversation lane. Two rails run the whole height (this
+    computer on the left, the other device on the right); every packet is an
+    arrow between them, pointing the way it travelled, the protocol and what it
+    says above the arrow, the packet's number and size in the left margin."""
+    ROW = 44
 
     def paint(self, p, opt, idx):
         got = self.setup(p, opt, idx)
@@ -356,39 +365,51 @@ class RailDelegate(_OneCol):
             return
         d, c, sel, r = got
         v, e, t, tx = self.view, c.eng, c.t, sk().tx
-        p.fillRect(opt.rect, QtGui.QColor(mix(t["bg"], t["accent"], .12) if sel else t["bg"]))
+        p.fillRect(opt.rect, QtGui.QColor(mix(t["bg"], t["accent"], .14) if sel else t["bg"]))
+        e.hline(p, r.x() + 8, r.right() - 8, r.bottom() - .5, t["border"], 1, .5)
+        x1, x2, rw = lane_geo(r.width())
+        x1, x2 = r.x() + x1, r.x() + x2
+        p.setPen(QtGui.QPen(QtGui.QColor(mix(t["border"], t["text"], .35)), 2))
+        for x in (x1, x2):
+            p.drawLine(QtCore.QPointF(x, r.y()), QtCore.QPointF(x, r.bottom()))
+        mine = set(getattr(v.model, "my_ips", ()) or ())
+        src, dst = d["src_ip"], d["dst_ip"]
+        coming = dst in mine and src not in mine           # inbound: the arrow runs right to left
+        me = T("This computer")
+        if coming:
+            ln, rn = me, v.addr(src, d["src_mac"])
+        elif src in mine:
+            ln, rn = me, v.addr(dst, d["dst_mac"])
+        else:                                              # between two other devices: sender left, receiver right
+            ln, rn = v.addr(src, d["src_mac"]), v.addr(dst, d["dst_mac"])
         col = kind_col(c, d["proto"])
-        rx = r.x() + 20
-        pen = QtGui.QPen(QtGui.QColor(t["border"]), 1.5)
-        p.setPen(pen)
-        p.drawLine(QtCore.QPointF(rx, r.y()), QtCore.QPointF(rx, r.bottom()))
-        e.dot(p, rx, r.center().y(), 6 if sel else 4.5, col)
-        x0, w = rx + 22, r.width() - 44 - 20
-        y1, y2 = r.y() + r.height() * .34, r.y() + r.height() * .74
-        half = w * .42
-        src = v.addr(d["src_ip"], d["src_mac"])
-        dst = v.addr(d["dst_ip"], d["dst_mac"])
-        sf = c.f(13, True)
-        sw = min(half, sk().twid(src, sf))
-        tx(c, p, x0, y1, src, sf, t["text"], half)
-        tx(c, p, x0 + half + 34, y1, dst, sf, t["text"], w - half - 34 - 56)
-        ly = y1
-        q = QtGui.QPen(QtGui.QColor(col), 1.6)
-        p.setPen(q)
-        lx0, lx1 = x0 + sw + 10, x0 + half + 24
-        if lx1 - lx0 > 16:
-            p.drawLine(QtCore.QPointF(lx0, ly), QtCore.QPointF(lx1, ly))
-            p.drawLine(QtCore.QPointF(lx1, ly), QtCore.QPointF(lx1 - 5, ly - 4))
-            p.drawLine(QtCore.QPointF(lx1, ly), QtCore.QPointF(lx1 - 5, ly + 4))
-        tx(c, p, x0 + w, y1, str(d["length"]), c.nf(12), t["muted"], 52, "r")
+        tx(c, p, r.x() + 14, r.y() + r.height() * .34, "#%s" % d["no"], c.nf(14, True), t["text"], 66)
+        tx(c, p, r.x() + 14, r.y() + r.height() * .72, "%s %s" % (d["length"], T("bytes")), c.nf(11), t["muted"], 70)
+        sf = c.f(12, True)
+        tx(c, p, x1 - 12, r.y() + r.height() * .5, ln, sf, t["text"], x1 - 84 - 24, "r")
+        tx(c, p, x2 + 12, r.y() + r.height() * .5, rn, sf, t["text"], rw - 12)
         info = v.model_.data(idx.siblingAtColumn(7))
-        tx(c, p, x0, y2, "%s  %s" % (d["proto"], info), c.f(12), t["muted"], w)
+        mid = (x1 + x2) / 2
+        tx(c, p, mid, r.y() + r.height() * .3, "%s  %s" % (d["proto"], info), c.f(12), t["text"] if sel else t["muted"], x2 - x1 - 28, "c")
+        ay = r.y() + r.height() * .7
+        a0, a1 = (x2 - 4, x1 + 4) if coming else (x1 + 4, x2 - 4)
+        p.setPen(QtGui.QPen(QtGui.QColor(col), 2.2))
+        p.drawLine(QtCore.QPointF(a0, ay), QtCore.QPointF(a1, ay))
+        k = 1 if a1 > a0 else -1
+        p.drawLine(QtCore.QPointF(a1, ay), QtCore.QPointF(a1 - 6 * k, ay - 4.5))
+        p.drawLine(QtCore.QPointF(a1, ay), QtCore.QPointF(a1 - 6 * k, ay + 4.5))
+        e.dot(p, a0, ay, 3.5, col)
         p.restore()
+
+
+RailDelegate = LaneDelegate
 
 
 class TypeHead(QtWidgets.QWidget):
     """Swiss: one small caption line over the type list that names what each
     column of figures is (number, who to whom, length, time)."""
+
+    mode = "type"           # "type" (Swiss), "rail" (Fiber lane) or "log" (Root)
 
     def __init__(self, view):
         super().__init__(view)
@@ -403,6 +424,28 @@ class TypeHead(QtWidgets.QWidget):
         p.setRenderHint(QtGui.QPainter.Antialiasing)
         f, mu = c.f(11, True), t["muted"]
         W, y = self.width(), self.height() / 2 - 1
+        if self.mode == "rail":
+            x1, x2, rw = lane_geo(W)
+            tx(c, p, 14, y, T("Packet"), f, mu, 70)
+            tx(c, p, x1 - 12, y, T("This computer or sender"), f, mu, x1 - 84 - 24, "r")
+            tx(c, p, (x1 + x2) / 2, y, T("What was said, and which way"), f, mu, x2 - x1 - 28, "c")
+            tx(c, p, x2 + 12, y, T("Other device or receiver"), f, mu, rw - 12)
+            c.eng.hline(p, 0, W, self.height() - .5, t["border"], 1)
+            p.end()
+            return
+        if self.mode == "log":
+            f = c.mono(11)
+            w = W - 8
+            x2 = 8 + 132 + min(w * .36, 360) + 10
+            tx(c, p, 52, y, T("No."), f, mu, 46, "r")
+            tx(c, p, 64, y, T("Time") + (" (s)" if v.ctx.time_zero() else ""), f, mu, 70)
+            tx(c, p, 140, y, T("From > to"), f, mu, 120)
+            tx(c, p, x2, y, T("Protocol"), f, mu, 56)
+            tx(c, p, x2 + 102, y, T("Bytes"), f, mu, 44, "r")
+            tx(c, p, x2 + 120, y, T("Info"), f, mu, 80)
+            c.eng.hline(p, 0, W, self.height() - .5, t["border"], 1)
+            p.end()
+            return
         tx(c, p, 70, y, T("No."), f, mu, 66, "r")
         tx(c, p, 90, y, T("From \u2192 to, protocol and what it is"), f, mu, W - 180)
         tm = T("Time") + (" (s)" if v.ctx.time_zero() else "")

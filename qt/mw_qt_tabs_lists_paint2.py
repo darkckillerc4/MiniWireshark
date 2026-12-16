@@ -514,7 +514,8 @@ def phos_foot(p, w, h, ctx):
     if rows and rows[0].get("idle") and ctx.get("stale"):
         sig += ", " + ctx["stale"]
     e.text(p, 20, 12, sig, f, t["text"], raw=True)
-    e.text(p, w - 20, 12, e.T_("Press Enter for details."), f, t["muted"], "r", raw=True)
+    if not L.BEG:                                # a keyboard hint is for Advanced
+        e.text(p, w - 20, 12, e.T_("Press Enter for details."), f, t["muted"], "r", raw=True)
 
 
 def register(L1):

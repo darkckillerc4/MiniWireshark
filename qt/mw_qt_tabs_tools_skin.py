@@ -790,6 +790,12 @@ class CardList(PaintView):
         super().__init__(win, name)
         self.kind = kind
 
+    want_h = 0
+
+    def sizeHint(self):                     # as tall as its rows: the layout offers that first, then shrinks the list (it scrolls) before anything is covered
+        sh = super().sizeHint()
+        return QtCore.QSize(sh.width(), self.want_h) if self.want_h else sh
+
     def key(self):
         return "" if self.c().legacy else self.c().st
 
