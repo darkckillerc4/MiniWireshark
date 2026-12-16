@@ -30,7 +30,6 @@ import importlib.util
 import os
 import re
 import sys
-import threading
 import time
 
 from PySide6 import QtCore, QtGui, QtWidgets
@@ -1361,14 +1360,12 @@ class NavBar(QtWidgets.QFrame):
         n = self.badges.get(name)
         if look == "Scope":            # a probe bracket: [CH2 happening]
             text = text.lower() + (f" {n}" if n else "")
-            num = list(mw.TAB_ORDER).index(name) + 1 \
-                if name in mw.TAB_ORDER else 0
+            num = self.order.index(name) + 1 if name in self.order else 0     # numbered as shown: Beginner never skips a number
             return f"[CH{num} {text}]" if on else f" {text} "
         if look in ("Root", "Phosphor"):
             text = text.lower()
             if look == "Root" and self.kind == "tmux":
-                num = list(mw.TAB_ORDER).index(name) + 1 \
-                    if name in mw.TAB_ORDER else index
+                num = self.order.index(name) + 1 if name in self.order else index + 1
                 text = f"{num}:{text}" + ("*" if on else "")
             elif look == "Root":
                 text = (f"> {text}*" if on else f"  {text}")
@@ -3813,7 +3810,7 @@ NAV_ITEM_QSS = {       # each style's voice for every view name
              "monospace; font-size:10.5pt;",
     "Atlas": "font-family:'Iowan Old Style','Palatino Linotype','Georgia',"
              "serif; font-size:11pt; font-style:normal;",
-    "Studio": "font-weight:700; font-size:10pt; letter-spacing:0;",
+    "Studio": "font-weight:500; font-size:10pt; letter-spacing:0;",
 }
 
 
@@ -4006,7 +4003,8 @@ def base_qss(t, look):
     QPushButton#navItem:checked {{ {side_sel if swiss else sel_css} }}
     {legacy_nav_focus}
     QToolButton#navGroup {{ background:transparent; color:{k['caption']};
-        border:0; padding:4px 12px; font-weight:600; font-size:10.5pt; }}
+        border:0; padding:4px 12px; font-weight:600; font-size:10.5pt;
+        {("color:" + k['fg'] + "; font-weight:800;") if look == "Studio" else ""} }}
     QToolButton#navGroup:checked {{ color:{k['fg']}; border-bottom:2px solid
         {k['accent']}; }}
     QToolButton#navArrow {{ padding:2px 7px; }}
@@ -4188,10 +4186,11 @@ def modern_qss(k, look):
     edge = k["edge"]
     hover, pressed = k["hover"], k["pressed"]
     spec = TABLE_SPEC.get(look, TABLE_SPEC["Sleek"])
-    mono = look in ("Root", "Phosphor")
     tick = _glyph("tick", k["accent_fg"])
     dot = _glyph("dot", k["accent_fg"])
     tint = mix(bg if k["dark"] else card, accent, max(spec["sel"], .12))
+    if look == "Swiss":
+        tint = mix(card, fg, .14)           # the black-and-white sheet selects in grey, never a pink error row
     zebra = mix(card, fg, spec["zebra"]) if spec["zebra"] else card
     sel_row = (f"background:{tint}; color:{fg};" if spec["sel"]
                else f"background:{fg}; color:{bg};")
@@ -4398,8 +4397,7 @@ def chrome_qss(k, look):
     """The header and the capture row, each style's own: a band, a
     masthead, a title block, a transport, a text row, a command line."""
     mix = mw._hex_mix
-    bg, fg, card, acc, afg = k["bg"], k["fg"], k["card"], k["accent"], \
-        k["accent_fg"]
+    bg, fg, card, acc = k["bg"], k["fg"], k["card"], k["accent"]
     mono = "font-family:'Cascadia Mono','Consolas','DejaVu Sans Mono'," \
         "monospace;"
     H = "QFrame#header "
@@ -4932,9 +4930,7 @@ def _demo_look(look, k, bg, fg, accent, mix):
     colour and form (never one shared amber). Words: banner_words()."""
     card = k["card"]
     afg = k["accent_fg"]
-    warn = k["warn"]
     D = 'QFrame#stateLine[mode="demo"]'
-    L = 'QFrame#stateLine[mode="demo"] QLabel'
     forms = {
         "Sleek": (f"background:{mix(bg, fg, .05)}; border:1px solid "
                   f"{k['border']}; border-radius:10px;",

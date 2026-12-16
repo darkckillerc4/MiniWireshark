@@ -1310,7 +1310,7 @@ def paint_dashboard(p, w, h, d):
         ch = 52
     # ---- protocols
     py = y + ch + 12
-    ph = 210 if wide else 140
+    ph = max(210 if wide else 140, int(h - py - (24 if wide else 16)))    # the box takes the rest of the page: no half-empty Dashboard
     _box(p, (m, py, w - 2 * m, ph), k)
     _caption(p, k, m + 16, py + 10, _tr("What's using the network"))
     f12 = _font(12)
@@ -1319,13 +1319,14 @@ def paint_dashboard(p, w, h, d):
     note = _tr("Bars are relative to the busiest.")
     p.drawText(QtCore.QPointF(w - m - 16 - QtGui.QFontMetrics(f12)
                               .horizontalAdvance(note), py + 24), note)
-    prot = [(n_, b) for n_, b in (d.get("protocols") or [])[:6]]
     cols = 2 if wide else 1
-    per = 3 if wide else 3
+    gap_ = 50 if wide else 32
+    per = max(3, min(5, int((ph - 44) // gap_)))
+    prot = [(n_, b) for n_, b in (d.get("protocols") or [])[:per * cols]]
     colw = (w - 2 * m - 32 - 32 * (cols - 1)) / cols
     for c in range(cols):
         _bars(p, k, m + 16 + c * (colw + 32), py + 36, colw,
-              prot[c * per:(c + 1) * per], 50 if wide else 32,
+              prot[c * per:(c + 1) * per], gap_,
               k["accent"])
     p.restore()
 
@@ -1591,6 +1592,8 @@ def alerts_skin(M):
         def head_paint(self, ink, r, e, st):
             t = ink.t
             ink.tx(12, r.y() + 6, e["title"], 13, t["text"], True)
+            ink.tx(110, r.y() + 7, _tr("What happened"), 12, t["muted"])        # the columns, named once per section
+            ink.tx(r.right() - 12, r.y() + 7, _tr("When"), 12, t["muted"], align="r")
             ink.hl(0, 4000, r.bottom() - 1.5, t["border"], 1)
 
         def row_paint(self, ink, r, e, st):

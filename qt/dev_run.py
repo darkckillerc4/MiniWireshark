@@ -76,7 +76,6 @@ def go():
             if tab == "packets":
                 pv = win.tabs["packets"]
                 if os.environ.get("FOLLOW"):        # as it opens
-                    continue_follow = True
                     pv.follow.setChecked(True)
                     pump(1500)
                     f = f"{outdir}/{style.split(' ')[0]}-{theme}-follow-{W}.png"

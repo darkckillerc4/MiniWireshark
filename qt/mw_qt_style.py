@@ -262,7 +262,6 @@ def fmt_size(b):
 def fmt_axis(v):
     if v <= 0:
         return "0"
-    f = getattr(CORE, "axis_number", None) if CORE is not None else None
     return fmt_rate(v, axis=True)
 
 
@@ -530,6 +529,7 @@ class Data:
             self.devices = [dict(x, state="SEEN") for x in self.devices]     # nobody is "active" when nothing is watched
         self.count = st.get("count", len(self.warn))
         self.n_alert = len([a for a in self.warn if a.get("kind", "alert") == "alert"])
+        self.alert_txt = str(self.n_alert) if (self.live or self.n_alert) else "\u2013"     # not watching and nothing kept: never "0" (that reads as all clear)
         # the one number the headline is about: read it from the headline itself, so a numeral never disagrees with its sentence
         _m = re.match(r"\s*(\d+)", self._head or "")
         self.head_n = int(_m.group(1)) if _m else (0 if self._head and self.level in ("ok", "unknown", "notice") else self.count)
@@ -712,10 +712,14 @@ def mirror(p, r, D, t, dark, st, line=2.0, step=False, linear=False, fill=.22, b
     hline(p, x, x + w, mid, t["text"], 1, .35)
     if labels:
         text(p, x - 8, mid - 6, "0", f, ink, "r", raw=True)
+    ul_pos = None
     if up_label:    # the upload strip says its own scale (a different one from the download plot)
-        fs_ = font(st, FLOOR); ul = T_("Upload, its own scale: 0 to %s") % fmt_rate(up_top)
-        p.fillRect(QRectF(x + 4, mid + 5, tw_(ul, fs_, True) + 10, QFontMetricsF(fs_).height() + 2), C(t["surf"], .8))
-        text(p, x + 9, mid + 6, ul, fs_, t["muted"], raw=True)
+        fs_ = font(st, FLOOR); ul = T_("Upload, its own scale: 0 to %s") % fmt_rate(up_top); ulw = tw_(ul, fs_, True)
+        if labels and ulw + 40 < w / 2 - 70:     # on the time axis, right of the middle tick: never over the trace
+            ul_pos = (ul, fs_, x + w - 44 - ulw)
+        else:
+            p.fillRect(QRectF(x + 4, mid + 5, ulw + 10, QFontMetricsF(fs_).height() + 2), C(t["surf"], .8))
+            text(p, x + 9, mid + 6, ul, fs_, t["muted"], raw=True)
     if not D.live:      # the last reading: no breathing head, no live end dots; a caption says what this is
         cap = D.stale or T_("Last reading")
         text(p, x + w - 6, y + 4, cap, font(st, FLOOR), t["muted"], "r", raw=True)
@@ -731,9 +735,9 @@ def mirror(p, r, D, t, dark, st, line=2.0, step=False, linear=False, fill=.22, b
         text(p, x, base, T_("%s ago") % fmt_duration(D.axis_s), f, ink, raw=True)
         text(p, x + w / 2, base, T_("%s ago") % fmt_duration(D.axis_s / 2), f, ink, "c", raw=True)
         text(p, x + w, base, "now", f, ink, "r")
-    lg_end = x
+        if ul_pos: text(p, ul_pos[2], base, ul_pos[0], ul_pos[1], t["muted"], raw=True)
     if legend_on and labels:
-        lg_end = legend(p, x, y - 32, (("Download", dn_col, False, fmt_rate(D.now_down)), ("Upload", up_col, True, fmt_rate(D.now_up))), f, t, st)
+        legend(p, x, y - 32, (("Download", dn_col, False, fmt_rate(D.now_down)), ("Upload", up_col, True, fmt_rate(D.now_up))), f, t, st)
     if D.max > D.top * 0.0 and labels:  # peak: a dot ON the plotted line at its highest point, 1 px leader up to its label
         k = max(range(D.nb), key=lambda i: D.dn_mean[i])
         bx, by = D.X(x, w, k), mid - min(D.dn_mean[k], top) * ppb
@@ -962,7 +966,7 @@ def paint_empty(p, rect, style, t, kind, title, body):
     p.save(); p.setRenderHint(QPainter.Antialiasing)
     ft = head_font(style, T24 if style not in ("Root", "Phosphor", "Scope") else T18, True); fb = font(style, T14)
     if style in ("Root", "Phosphor", "Scope"):
-        fm = font(style, T14, role="mono"); y = y0
+        y = y0
         pre = {"Root": "$ watch --live", "Phosphor": "> WAITING_", "Scope": "No data"}[style]
         if style == "Scope":
             box(p, (cx - 160, y0 - 12, 320, 64), None, t["border"], 1)
@@ -1052,7 +1056,6 @@ SLEEK_CH, SLEEK_R2 = 320, 190       # least heights of the chart row and the pro
 
 def sleek(p, D, t, dark, st, w, h):
     m = _gm(w); narrow = w < 1100; g = 16
-    f_h = head_font(st, 40 if not narrow else 24, True)
     y = head_block(p, m, m, w - 2 * m, D, t, st, 34 if not narrow else 26, 2, tone=tone_of(D, t)) + 16
     # hero card + the "Right now" column
     cwid = w - 2 * m
@@ -1065,7 +1068,7 @@ def sleek(p, D, t, dark, st, w, h):
         cw = int((cwid - g) * .64); sw = cwid - g - cw
         sh_ = (ch - g) // 2       # the two right-hand cards are equal, and together exactly as tall as the chart beside them
         hero = (m, y, cw, ch); side = (m + cw + g, y, sw, sh_); dev = (m + cw + g, y + sh_ + g, sw, ch - sh_ - g)
-    inner = paint_card(p, hero, st, t, None, dark=dark)
+    paint_card(p, hero, st, t, None, dark=dark)
     pad = 24
     v, u = split_rate(D.now_down)
     stat(p, hero[0] + pad, hero[1] + 18, "Speed right now", v, u, st, t, 24)
@@ -1125,10 +1128,13 @@ def signal(p, D, t, dark, st, w, h):
     nw = text(p, m, yy, num, nf, t["warn_dot"] if D.level in ("warn", "danger") else t["good"] if D.level == "ok" else t["muted"], raw=True)
     fm = QFontMetricsF(nf)
     hx = m + nw + 16
-    text(p, hx, yy + 4, fit(D.status(), head_font(st, 24 if not narrow else 18, True), w - m - hx), head_font(st, 24 if not narrow else 18, True), ink, raw=True)
-    for i, ln in enumerate(wrap(D.detail(), font(st, T14), w - m - hx, 2)):
-        text(p, hx, yy + 4 + 34 + i * 20, ln, font(st, T14), ink, raw=True)
-    yy += fm.height() + 6
+    tf = head_font(st, 24 if not narrow else 18, True)
+    ty = yy + max(0, fm.ascent() - QFontMetricsF(tf).ascent())     # the headline sits on the numeral's baseline
+    text(p, hx, ty, fit(D.status(), tf, w - m - hx), tf, ink, raw=True)
+    lines = wrap(D.detail(), font(st, T14), w - m - hx, 2)
+    for i, ln in enumerate(lines):
+        text(p, hx, ty + 34 + i * 20, ln, font(st, T14), ink, raw=True)
+    yy += max(fm.height() + 6, ty - yy + 34 + len(lines) * 20 + 10)     # the rule clears the last line of text
     hline(p, m, w - m, yy, acc, 2); yy += 18
     # the board (left) and the chart (right); stacked on narrow
     if narrow:
@@ -1141,8 +1147,8 @@ def signal(p, D, t, dark, st, w, h):
         text(p, x, yy, lab, font(st, T12, True), t["muted"], "r" if lab in ("Received", "Sent") else "l")
     hline(p, bx, bx + bw, yy + 22, ink, 2)
     avail = h - yy - 56 - 40
-    nrows = 8 if not narrow else 3
-    nrows = max(3, min(nrows, int(avail // rowh))) if not narrow else 3
+    nrows = 8 if not narrow else 5
+    nrows = max(3, min(nrows, int(avail // rowh))) if not narrow else 5
     fr = font(st, 14, True); fv = num_font(st, 14)
     for i, d in enumerate(D.busy()[:nrows]):
         ry = yy + 30 + i * rowh
@@ -1171,7 +1177,7 @@ def signal(p, D, t, dark, st, w, h):
 
 
 def need_signal(w):
-    return (16 + 66 + 20 + 30 + 3 * 44 + 40 + 56 + 360) if w < 1100 else (32 + 100 + 20 + 30 + 8 * 44 + 40 + 56)
+    return (16 + 66 + 20 + 30 + 5 * 44 + 40 + 56 + 360) if w < 1100 else (32 + 100 + 20 + 30 + 8 * 44 + 40 + 56)
 
 
 # ---------------------------------------------------------------- Atlas: engraved plates on parchment
@@ -1220,7 +1226,6 @@ def atlas(p, D, t, dark, st, w, h):
     gy = p1[1] + 84; gh = p1[3] - 84 - 56
     mid_est = mirror(p, (px, gy, pw_, gh), D, t, dark, st, line=1.75, fill=0, f=sans(T12))
     # engraving: hatch under the trace only where data exists
-    k_ = D.top
     for k in range(1, 10):   # graticule ticks outside the neatline
         vline(p, px + pw_ * k / 10, gy - 4, gy, ink, 1, .5)
     pts = [(D.X(px, pw_, i), mid_est - min(v, D.top) * (mid_est - gy) / D.top) for i, v in enumerate(D.dn_mean)]
@@ -1314,7 +1319,7 @@ def scope(p, D, t, dark, st, w, h):
     inner = paint_card(p, pr, st, t, "Instruments", dark=dark)
     ix, iy, iw, ih = inner.x(), inner.y() + 2, inner.width(), inner.height()
     # readout strip
-    strip = (T_("Devices") + " %d" % D.active(), T_("Alerts") + " %d" % D.n_alert, pk_stat(D)[0] + " " + pk_stat(D)[1], T_("Peak") + " " + fmt_rate(D.max))
+    strip = (T_("Devices") + " %d" % D.active(), T_("Alerts") + " " + D.alert_txt, pk_stat(D)[0] + " " + pk_stat(D)[1], T_("Peak") + " " + fmt_rate(D.max))
     sx = ix
     for s in strip:
         sw_ = text(p, sx, iy, s, num_font(st, T14, True, role="mono"), t["text"], raw=True); sx += sw_ + 14
@@ -1323,7 +1328,6 @@ def scope(p, D, t, dark, st, w, h):
     # gauges
     gr = min(88, int(iw / 3 / 2.4)) if not narrow else 48
     gap = iw / 3
-    vm = D.top
     idle = bool(STATE.get("idle"))
     if idle:
         p.save(); p.setOpacity(.42)
@@ -1435,10 +1439,9 @@ def fiber(p, D, t, dark, st, w, h):
     if not narrow:      # two nodes' labels (name + kind) need 40 px between them: show as many as fit
         devs = devs[:max(3, int((th - 100) // 40) + 1)]
     n = len(devs) or 1
-    rx, ry = box_[0] + 90, box_[1] + th / 2 + 12
+    ry = box_[1] + th / 2 + 12
     # router node
     p.save(); p.setRenderHint(QPainter.Antialiasing)
-    pr = (th - 100) / 2 if narrow else min((th - 100) / 2, (tw0 - 260) / 2)
     cx = box_[0] + tw0 * (.30 if not narrow else .22); cy = ry
     vmax = max([d["up"] + d["down"] for d in devs] + [1])
     pts = []
@@ -1541,7 +1544,6 @@ def _blueprint(p, D, t, dark, st, w, h):
     if narrow:
         gx, gw = ix + 70, iw - 90; gy = top + 40
         gh = 220
-        tb = None
     else:
         gw = int(iw * .60); gx = ix + 70; gy = top + 40
         gh = max(170, h - gy - m - 40 - band_h - 70)
@@ -1771,7 +1773,7 @@ def swiss(p, D, t, dark, st, w, h):
             for ln in wrap(s, font(st, T14), sw_, 2):
                 text(p, gx(8), yy, ln, font(st, T14), ink, raw=True); yy += 20
         y = max(y + QFontMetricsF(fb).height() + 8, yy + 6)
-    box(p, (m, y, w - 2 * m, 8), red); y += 28
+    hline(p, m, w - m, y + 3, ink, 1, .3); box(p, (m, y, min(w - 2 * m, int((w - 2 * m) * .22)), 6), red); y += 28     # a hair rule across, the red only under the figure
     # small multiples: ONE shared scale, so the upload really is small
     series = (("Download", D.dn_mean, D.now_down, 3, False), ("Upload", D.up_mean, D.now_up, 1, True), (pk_stat(D)[0], D.pk_mean, D.now_pk, 1, False))
     sh_ = 96 if not narrow else 70
@@ -1865,7 +1867,7 @@ def root(p, D, t, dark, st, w, h):
     if nshow < len(line): _live(p, 33)
     for i_, ln_ in enumerate(items):
         text(p, L + 3 * ch, TOP + 20 + i_ * 20 - 2, ln_, f, ink, raw=True)
-        if i_ == 0: text(p, L, TOP + 18, "->", f, red, raw=True)
+        if i_ == 0: text(p, L, TOP + 18, "!" if beg else "->", f, red, raw=True)
     TOP += 20 * len(items)
     mw_ = max(8, min(26, int((cwid / (1 if narrow else 3) - 26 * ch) / ch)))
     sy = TOP + 28
@@ -1881,8 +1883,8 @@ def root(p, D, t, dark, st, w, h):
         text(p, x + (lw_ + 1 + mw_ + 2) * ch, y, val, f, ink, raw=True)
     sy2 = sy + (3 * lh if narrow else lh)
     act = D.active()
-    cnt_line = ("%s %d (%d %s)   %s %d" % (T_("devices"), len(D.devices), act, D.act_word(), T_("alerts"), D.n_alert)) if beg else \
-        ("%s %d (%d %s)   %s %d   %s %s   %s %s" % (T_("devices"), len(D.devices), act, D.act_word(), T_("alerts"), D.n_alert,
+    cnt_line = ("%s %d (%d %s)   %s %s" % (T_("devices"), len(D.devices), act, D.act_word(), T_("alerts"), D.alert_txt)) if beg else \
+        ("%s %d (%d %s)   %s %s   %s %s   %s %s" % (T_("devices"), len(D.devices), act, D.act_word(), T_("alerts"), D.alert_txt,
                                                    T_("window"), fmt_duration(D.axis_s), T_("scale"), fmt_rate(D.top)))
     text(p, L, sy2, cnt_line + ("" if D.live else "   [" + D.stale + "]"), f, dim, raw=True)
     hline(p, L, R_, sy2 + 24, t["border"], 1, dash=[2, 3])

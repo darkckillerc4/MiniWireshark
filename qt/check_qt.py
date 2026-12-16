@@ -603,7 +603,6 @@ def _label_checks(win, view, tag):
                 cnt[v] = cnt.get(v, 0) + 1
         bgv = max(cnt, key=cnt.get)
         bg = QtGui.QColor((bgv >> 16) & 255, (bgv >> 8) & 255, bgv & 255)
-        worst = 1e9
         far, fard = bg, 0
         for yy in range(r.top(), r.bottom() + 1):
             for xx in range(r.left(), r.right() + 1):
