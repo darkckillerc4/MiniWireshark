@@ -4485,9 +4485,6 @@ class LoaderWindow(tk.Frame):
                  font=fn["name"] if not self.look else mw_font(16, "bold")).pack(side="left", padx=(10, 0))
         tk.Label(self.lg_band, text=SCRIPT_VERSION, bg=self.lg_band["bg"], fg="#c9d4ea",
                  font=fn["small"]).pack(side="right")
-        self.lg_foot = tk.Frame(self, bg="#4a3c14" if dark_ else "#f7e6b0")
-        tk.Label(self.lg_foot, text=translate_text("Not live"), bg=self.lg_foot["bg"],
-                 fg="#f2d98a" if dark_ else "#6b4300", font=fn["small_b"], padx=22, pady=6).pack(side="left")
         self.hair_a = tk.Frame(body, bg=self.accent, height=1)
         self.hair_b = tk.Frame(body, bg=self.line, height=1)
         self.readout = tk.Label(body, text=translate_text("CH1   1 s/div   DC"), bg=self.bg,
@@ -4600,8 +4597,7 @@ class LoaderWindow(tk.Frame):
                   self.sub_lbl, self.left, self.status_lbl, self.progress,
                   self.speed_lbl, self.boot_txt, self.rules_top,
                   self.rules_bot, self.hair, self.tblock,
-                  self.hair_a, self.hair_b, self.readout, self.lg_band,
-                  self.lg_foot):
+                  self.hair_a, self.hair_b, self.readout, self.lg_band):
             with contextlib.suppress(tk.TclError):
                 w.pack_forget()
         self.body.configure(highlightthickness=0)
@@ -4720,7 +4716,6 @@ class LoaderWindow(tk.Frame):
             # Legacy: navy band with the name, the tagline over a framed panel
             # holding the step and the bar, the state band along the bottom
             self.lg_band.pack(fill="x", before=self.hdr)
-            self.lg_foot.pack(side="bottom", fill="x", before=self.body)
             self.left.pack(anchor="w", fill="x")
             self.sub_lbl.configure(anchor="w")
             self.body.configure(highlightthickness=1, highlightbackground=self.line,
@@ -4730,6 +4725,7 @@ class LoaderWindow(tk.Frame):
                                       font=self._font_names["status"], fg=self.fg)
             self.status_lbl.pack(fill="x", before=self.card)
             self.progress.pack(fill="x", pady=(12, 4), before=self.card)
+            self.card.pack_configure(expand=False, pady=0)    # no empty strip under the bar inside the framed box
         elif boot and not (self.term or self.swiss):
             # centred: mark above the name, status line under it
             self.left.pack(anchor="center")
@@ -4814,7 +4810,7 @@ class LoaderWindow(tk.Frame):
             else:
                 block = (self.hdr.winfo_reqheight()
                          + self.body.winfo_reqheight())
-                top = max(18, int((H - block) * (0.44 if self.term else 0.5 if self.atlas else 0.3 if not self.look else 0.5)))
+                top = max(18, int((H - block) * (0.44 if self.term else 0.5)))
             if top != self._top:
                 self._top = top
                 self.hdr.pack_configure(pady=(top, 0))
@@ -36526,6 +36522,19 @@ What the marks mean ¦ Ce que signifient les repères ¦ Qué significan las mar
 %d more on other pages ¦ %d autres sur d'autres pages ¦ %d más en otras páginas
 up/dn  enter  space ¦ haut/bas  entrée  espace ¦ arriba/abajo  intro  espacio
 Every device below is on this router. ¦ Tous les appareils ci-dessous sont sur ce routeur. ¦ Todos los dispositivos de abajo están en este router.
+full scale %s ¦ pleine échelle %s ¦ escala completa %s
+How closely it watches ¦ Avec quelle attention il surveille ¦ Con qué atención vigila
+Watching in more detail ¦ Une surveillance plus détaillée ¦ Una vigilancia más detallada
+Your devices, and the details panel ¦ Vos appareils et le panneau de détails ¦ Sus dispositivos y el panel de detalles
+What this computer can and cannot see ¦ Ce que cet ordinateur peut et ne peut pas voir ¦ Lo que este equipo puede y no puede ver
+Packet ¦ Paquet ¦ Paquete
+This computer or sender ¦ Cet ordinateur ou l'expéditeur ¦ Este equipo o el remitente
+Other device or receiver ¦ Autre appareil ou destinataire ¦ Otro dispositivo o destinatario
+What was said, and which way ¦ Ce qui a été dit, et dans quel sens ¦ Qué se dijo y en qué sentido
+bytes ¦ octets ¦ bytes
+From > to ¦ De > vers ¦ De > a
+Each line is one row; the bar is its part of the whole. ¦ Chaque ligne est une ligne du tableau ; la barre est sa part du total. ¦ Cada línea es una fila; la barra es su parte del total.
+Click one for its details. ¦ Cliquez sur un appareil pour ses détails. ¦ Haga clic en uno para ver sus detalles.
 """
 
 I18N = {"fr": {}, "es": {}}
