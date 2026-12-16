@@ -1643,7 +1643,7 @@ class PacketsView(QtTab):
         self.leader.setVisible(mode in ("comb", "drawing"))
         self.leader.setGeometry(self.rect())
         self.leader.raise_()
-        f_det.setMinimumHeight(170); f_hex.setMinimumHeight(150); f_tab.setMinimumHeight(160)
+        f_det.setMinimumHeight(84); f_hex.setMinimumHeight(72); f_tab.setMinimumHeight(110)   # short windows: the panes shrink and scroll inside their frames
         f_hex.setMinimumWidth(500); f_det.setMinimumWidth(320)      # 16 bytes a row at 12 px, a field and its value
         self._sized = False
         self.holder.addWidget(top)
@@ -2327,11 +2327,11 @@ class HelpView(QtTab):
         t.setMaximumHeight(big)
         if form == "Root":
             t.setMaximumHeight(176)
-            t.setMinimumHeight(176)
+            t.setMinimumHeight(88)             # a short window: the topic list scrolls, never covers the article
         else:
             t.setFixedWidth(tw)
         self.art_part.setMaximumWidth({"Sleek": 760, "Atlas": big, "Swiss": 980}.get(form, big))
-        self.cards.setFixedWidth(210 if qf == "strip" else 250 if form == "Fiber" else tw) if ((qf == "strip" and form != "Studio") or form == "Atlas" or form == "Fiber") else (
+        self.cards.setFixedWidth(250 if qf == "strip" else 250 if form == "Fiber" else tw) if ((qf == "strip" and form != "Studio") or form == "Atlas" or form == "Fiber") else (
             self.cards.setMinimumWidth(0), self.cards.setMaximumWidth(big))
 
     def _fit_text(self, size=None):

@@ -747,6 +747,7 @@ class RowsView(QtTab):
                 lay.addWidget(self._gap, 1)
         if getattr(self, "_gap", None):
             self._gap.setVisible(short); self._gap.update()
+        lay.invalidate(); lay.activate()   # the new list height and the band settle now, never a frame late
 
     def _flash_tick(self):
         self.list.viewport().update()
