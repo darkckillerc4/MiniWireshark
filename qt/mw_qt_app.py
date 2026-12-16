@@ -3728,40 +3728,39 @@ class RowSnap(QtCore.QObject):
         QtCore.QTimer.singleShot(0, self.fit)
 
     def fit(self):
-        """The rows are of different heights (a digest line, a card) and the
-        list may be scrolled: so the blank strip under the rows is what lies
-        between the last whole row now shown and the bottom of the list. The
-        list scrolls a row at a time so its top stays on a row edge too."""
+        """The rows are of different heights (a digest line, a card) and the list may be scrolled: so the blank strip under
+        the rows is what lies between the last whole row now shown and the bottom of the list, in every look (a list that
+        ends on half a card reads as broken). The list scrolls a row at a time so its top stays on a row edge too."""
         v = self.v
         try:
             m = v.model()
+            if m is None or not v.isVisible():
+                return
             head = v.head_h() if hasattr(v, "head_h") else 0
             old = v.property("snapBottom") or 0
+            if v.verticalScrollMode() != v.ScrollMode.ScrollPerItem:
+                v.setVerticalScrollMode(v.ScrollMode.ScrollPerItem)
+                v.verticalScrollBar().valueChanged.connect(self.soon)
             extra = 0
-            if not self.win.style_name() and m is not None and m.rowCount() > 1:
-                if v.verticalScrollMode() != v.ScrollMode.ScrollPerItem:
-                    v.setVerticalScrollMode(v.ScrollMode.ScrollPerItem)
-                    v.verticalScrollBar().valueChanged.connect(self.soon)
+            if m.rowCount() > 1 and v.verticalScrollBar().maximum() + old > 0:
+                if old:                                  # measure against the full viewport, not the shortened one
+                    v.setViewportMargins(0, head, 0, 0)
                 vp_h = v.viewport().height()
-                extra = old
-                last_seen = -1
                 for r in range(m.rowCount()):
                     rc = v.visualRect(m.index(r, 0))
                     if rc.bottom() < 0:
                         continue
                     if rc.top() >= vp_h:
                         break
-                    last_seen = r
                     if rc.bottom() + 1 > vp_h:          # this row is cut: the strip starts where it does
                         if rc.top() > 0:
-                            extra = old + (vp_h - rc.top())
+                            extra = vp_h - rc.top()
                         break
                 else:
-                    if last_seen == m.rowCount() - 1:    # every row fits
-                        extra = 0
+                    extra = 0                            # every row fits
+            v.setViewportMargins(0, head, 0, extra)
             if old != extra:
                 v.setProperty("snapBottom", extra)
-                v.setViewportMargins(0, head, 0, extra)
                 self.soon()
         except RuntimeError:      # the view is gone
             pass

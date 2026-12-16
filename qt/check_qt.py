@@ -1421,6 +1421,108 @@ def overlap_checks(win, tag, name):
     paint_cut_checks(win, tag, name, view)
 
 
+def _is_page_scroller(a, view):
+    """The scroll area that IS the page (it covers most of the view): the foot of a long page may fall anywhere, so its
+    edge is not a cut. Nested scroll areas are not exempt."""
+    if view is None or not isinstance(a, QtWidgets.QAbstractScrollArea) or isinstance(a, QtWidgets.QAbstractItemView):
+        return False
+    r = QtCore.QRect(a.mapTo(view, QtCore.QPoint(0, 0)), a.size())
+    return r.width() >= view.width() * .85 and r.height() >= view.height() * .85
+
+
+def _visible_in(wdg, view=None):
+    """The part of wdg (in its own coordinates) that no ancestor's edge or nested scroll viewport clips away
+    (the page's own scroller is left out)."""
+    r = QtCore.QRectF(0, 0, wdg.width(), wdg.height())
+    p = wdg.parentWidget()
+    while p is not None and not p.isWindow():
+        par = p.parentWidget()
+        if not (isinstance(par, QtWidgets.QAbstractScrollArea) and par.viewport() is p and _is_page_scroller(par, view)):
+            rr = QtCore.QRectF(p.rect())
+            r = r.intersected(QtCore.QRectF(wdg.mapFrom(p, rr.toRect().topLeft()), rr.size()))
+        p = par
+    return r
+
+
+def _in_itemview(w):
+    while w is not None:
+        if isinstance(w, QtWidgets.QAbstractItemView):
+            return True
+        w = w.parentWidget()
+    return False
+
+
+def _ancestor_cut(wdg, view, r, texts):
+    """A painted line cut by an ancestor's edge (a scroll viewport, a card frame) at the scroll position the user first sees,
+    or a block of lines that stops where its next line is hidden (a label whose value is scrolled away)."""
+    V = _visible_in(wdg, view)
+    x = r.intersected(V)
+    if not x.isEmpty() and x.width() >= 3 and x.height() >= 3 and (x.height() < r.height() - CUT_SLACK
+                                                                     or x.width() < r.width() - CUT_SLACK - 2):
+        return f"cut by the edge of a scroll area or frame (only {x.height():.0f} of {r.height():.0f} px of its line show)"
+    if x.isEmpty() or x.height() < 3 or x.width() < 3:
+        if V.isEmpty() or r.right() < V.left() or r.left() > V.right():
+            return None
+        # wholly hidden below the visible edge: the line before it must not be its label (gap shorter than 0.6 of a line)
+        if r.top() >= V.bottom() - 1:
+            for s2, r2, _c in texts:
+                i = r2.intersected(V)
+                if (not i.isEmpty() and i.height() >= r2.height() - CUT_SLACK and r2.bottom() <= r.top() + 2
+                        and r.top() - r2.bottom() < 0.6 * r2.height() and r2.left() < r.right() and r2.right() > r.left()
+                        and V.bottom() - r2.bottom() < r2.height() * 1.6):
+                    return (f"is hidden below the end of a scroll area, so {s2[:30]!r} above it ends the panel "
+                            f"without its value or next line")
+    return None
+
+
+def _overlap_texts(win, tag, name, view, wdg, texts):
+    """GUARD 1: painted text must not overlap other painted text. Ink boxes (line box shrunk 15 % top and bottom) of any
+    two on-screen lines may meet by at most 3x3 px. The same string drawn twice within 2 px (a shadow or a bold pass)
+    is one line. No look draws text over text on purpose."""
+    V = _visible_in(wdg, view)
+    items = []
+    for s, r, clip in texts:
+        ink = r.adjusted(0, r.height() * .15, 0, -r.height() * .15)
+        for lim in (clip, V):
+            if lim is not None:
+                ink = ink.intersected(lim)
+        if ink.width() > 1 and ink.height() > 1:
+            items.append((s, ink))
+    n = 0
+    for i, (a, ra) in enumerate(items):
+        for b, rb in items[i + 1:]:
+            x = ra.intersected(rb)
+            if x.width() > 3 and x.height() > 3:
+                if a == b and abs(ra.x() - rb.x()) <= 2 and abs(ra.y() - rb.y()) <= 2:
+                    continue
+                n += 1
+                if n <= 4:
+                    fail(f"{tag}/{name}: painted text overlaps painted text: {a[:30]!r} {ra.getRect()} over {b[:30]!r} "
+                         f"{rb.getRect()} ({x.width():.0f}x{x.height():.0f} px)")
+    return n
+
+
+def _itemview_cut_checks(tag, name, view):
+    """GUARD 2 (item views): a list, tree or table viewport that holds more rows than it shows must end on a whole row
+    at the scroll position the user first sees; one that fits shows every row whole already."""
+    for v in view.findChildren(QtWidgets.QAbstractItemView):
+        if not v.isVisibleTo(view) or v.model() is None or v.viewport().height() < 30:
+            continue
+        sb = v.verticalScrollBar()
+        if sb.maximum() == 0:
+            continue
+        keep = sb.value()
+        sb.setValue(sb.minimum())
+        h = v.viewport().height()
+        idx = v.indexAt(QtCore.QPoint(8, h - 1))
+        if idx.isValid():
+            vr = v.visualRect(idx)
+            if vr.bottom() > h - 1 and vr.top() < h - 3:
+                fail(f"{tag}/{name}: {type(v).__name__} {v.objectName() or ''} ends on a cut row "
+                     f"(row y {vr.top()}-{vr.bottom()}, viewport ends at {h}); size it to whole rows or let the page scroll")
+        sb.setValue(keep)
+
+
 def paint_cut_checks(win, tag, name, view):
     eng = qa.load_style_engine()
     if eng is None or (name == "dash" and view.canvas.data is None):
@@ -1485,15 +1587,22 @@ def paint_cut_checks(win, tag, name, view):
                             and r.left() < c.right() and r.bottom() > c.bottom() + CUT_SLACK):
                         why = f"runs over the bottom edge of its card ({r.bottom() - c.bottom():.0f} px)"
                         break
+            if why is None and name != "dash" and not _in_itemview(wdg):
+                why = _ancestor_cut(wdg, view, r, texts)
             if why:
                 bad += 1
                 if bad <= 6:
                     fail(f"{tag}/{name}: text {s[:40]!r} at y={r.top():.0f} x={r.left():.0f} {why}")
+        if name != "dash":
+            bad += _overlap_texts(win, tag, name, view, wdg, texts)
+    if name != "dash":
+        _itemview_cut_checks(tag, name, view)
 
 
 def overlap_only(win):
     """MW_OVERLAP_ONLY=1: just the content-overlap / cut-text guard, every look, size, mode and view."""
     sizes = [(1024, 690), (1440, 800), (1440, 900)]
+    pump(int(float(os.environ.get("MW_SETTLE", "0")) * 1000))      # MW_SETTLE=50: let the demo's late device (45 s) join first
     for style, theme, *ux in LOOKS:
         if not style:
             continue
