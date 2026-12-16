@@ -820,6 +820,7 @@ class CardList(PaintView):
         self.kind = kind
 
     want_h = 0
+    SNAP_MAX = 130              # cards are tall: a gap under the last whole card is better than a card cut through
 
     def sizeHint(self):                     # as tall as its rows: the layout offers that first, then shrinks the list (it scrolls) before anything is covered
         sh = super().sizeHint()
