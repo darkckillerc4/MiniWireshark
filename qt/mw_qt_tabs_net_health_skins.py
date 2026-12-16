@@ -348,7 +348,9 @@ class Blueprint(Base):
 
     def head_paint(self, ink, r, e, st):
         t = ink.t
-        ink.rect(r, t["select"], t["text"], 1, 0, .25); ink.tx(r.x() + 8, r.y() + 6, e["title"].upper(), 12, t["text"], True)
+        band = r.adjusted(0, -4, 0, 0)       # also covers the 4 px gap above the first band
+        ink.rect(band, t["bg"]); ink.rect(band, t["select"], t["text"], 1, 0, .25)      # an opaque band: no column rule shows through a group row
+        ink.tx(r.x() + 8, r.y() + 6, e["title"].upper(), 12, t["text"], True)
 
     def row_paint(self, ink, r, e, st):
         t = ink.t; c = self.cx(st.W); k = e["sev"]; si, ci, fi = self._cols()
@@ -503,15 +505,18 @@ class Root(Base):
         return self.wrapped(None, e["detail"], 14, cw - 2 * self.m - self._x2(e) - 12, 3, "mono")
 
     def rh(self, e, cw, board):
+        if e.get("idle"):
+            return 30                        # the stopped page is a calm, roomy list, not a cramped one
         return 4 + 18 * (max(1, len(self._ls(e, cw))) + (1 if e.get("beg") else 0)) + (20 if tail(e) else 0)
 
     def head_paint(self, ink, r, e, st):
         if e.get("beg"):                    # a plain word, not a command
             ink.tx(r.x(), r.y() + 5, "-- %s --" % e["title"], 14, ink.t["accent"], True, "mono"); return
-        ink.tx(r.x(), r.y() + 5, "$ systemctl status --failed" if e["key"] == "h:att" else "-- %s --" % e["title"], 14, ink.t["accent"], True, "mono")
+        ink.tx(r.x(), r.y() + 5, "$ systemctl status --failed" if e["key"] == "h:att" else "-- %s --" % e["title"], 14,
+               ink.t["muted"] if e.get("stale") else ink.t["accent"], True, "mono")      # "Not live" is a calm state, not an alarm
 
     def row_paint(self, ink, r, e, st):
-        t = ink.t; k = e["sev"]; y = r.y()
+        t = ink.t; k = e["sev"]; y = r.y() + (4 if e.get("idle") else 0)
         c = {"danger": t["danger"], "warning": t["warn"], "info": t["muted"], "ok": t["text"], "unknown": t["muted"]}[k]
         fg = t["text"]
         if st.sel:
@@ -534,9 +539,6 @@ class Root(Base):
             return
         if e.get("idle"):                    # plain name first; the dotted name only as a dim suffix when it fits
             ink.tx(nx, y + 2, e["title"], 14, fg, False, "mono", w=r.width() - self.X1 - 12)
-            sx = nx + ink.tw(e["title"], 14, False, "mono") + 16
-            if sx + ink.tw(e["key"] + ".check", 14, False, "mono") < r.right():
-                ink.tx(sx, y + 2, e["key"] + ".check", 14, t["muted"], False, "mono")
             return
         ink.tx(nx, y + 2, e["key"] + ".check", 14, fg, False, "mono", w=self.X2 - self.X1 - 10)
         self.multi(ink, r.x() + self.X2, y + 2, dl, 14, fg, 18, False, "mono")
