@@ -365,8 +365,25 @@ def form_phosphor(c, title):
             e.text(p, tx, y + 20, e.fit(sub, fm, c["W"] - tx - 20), fm, t["muted"], raw=True)
 
 
+def form_classic(c, title):
+    """Legacy (Classic on Qt): the 5.x page's plain rows: name, a thin square
+    bar in the one accent, value and share. No pills, no card, no second colour."""
+    e, p, t = c["e"], c["p"], c["t"]
+    _head(c, title, 6)
+    y = 32; bx = 8 + min(240, c["w"] * .3); bw = max(40, c["w"] - (bx - 8) - 130)
+    for n, v in c["tot"]:
+        if y + 24 > c["H"]:
+            break
+        e.text(p, 8, y, e.fit(n, c["f"], bx - 16), c["f"], t["text"], raw=True)
+        e.box(p, QtCore.QRectF(bx, y + 5, bw, 8), t["border"])
+        e.box(p, QtCore.QRectF(bx, y + 5, max(2, bw * v / c["top"]), 8), c["cols"][0])
+        e.text(p, c["x0"] + c["w"], y, "%s   %s" % (c["val"](v), pct(v, c["whole"])), c["f"], t["muted"], "r", raw=True)
+        y += 24
+
+
 FORMS = dict(Sleek=form_sleek, Signal=form_signal, Atlas=form_atlas, Scope=form_scope, Fiber=form_fiber, Blueprint=form_blueprint,
              Studio=form_studio, Swiss=form_swiss, Root=form_root, Phosphor=form_phosphor)
+FORMS[""] = form_classic           # Legacy: the style key is empty
 
 
 class CellDelegate(QtWidgets.QStyledItemDelegate):
