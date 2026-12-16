@@ -390,7 +390,6 @@ def f_atlas(c, p, r, it, sel, hov, row):
     c.eng.vline(p, mx + 3, r.y(), r.bottom(), t["text"], 1)
     c.eng.hline(p, mx + 3, r.right() - 16, r.bottom() - 0.5, t["border"], 1,
                 dash=[1, 3])
-    f = c.serif(15)
     x = mx + 18
     w1 = tx(c, p, x, cy, it["who"] + it.get("sep", ""), c.serif(15, True), t["text"], 200)
     tx(c, p, x + w1 + 8, cy, it["text_do"], c.serif(15), t["text"],
@@ -790,6 +789,8 @@ class CardList(PaintView):
             return cm.HERO_H.get(self.key(), 100)
         if it.get("kind") == "card":
             return int(cm.measure(self.c(), it, self.viewport().width())["h"])
+        if it.get("kind") == "add":
+            return cm.ADD_H.get(self.key(), 56)
         return cm.SRC_H.get(self.key(), 56)
 
     def paint_back(self, c, p, r):
@@ -811,6 +812,8 @@ class CardList(PaintView):
         elif it.get("kind") == "card":
             m = cm.measure(c, it, r.width())
             cm.CARD[k](c, p, r, it, m, cm.SPEC[k], sel)
+        elif it.get("kind") == "add":
+            cm.add_row(c, p, r, it, sel, row)
         else:
             cm.SRC[k](c, p, r, it, sel, hov, row)
 

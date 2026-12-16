@@ -451,7 +451,7 @@ def atlas_head_device(p, w, h, ctx):
 def atlas_website(p, r, d, i, vmax, sel, t, dark, st):
     """A gazetteer: dot leaders to the count, a letter divider when the name list is alphabetical."""
     e = E(); fn = e.font(st, 15); fs = e.font(st, 12, families=["Sitka Text", "Georgia"])
-    w = r.width(); x = r.x() + 20; cyy = r.y() + r.height() / 2
+    w = r.width(); x = r.x() + 20
     if sel:
         e.box(p, r.adjusted(10, 2, -6, -2), e.C(t["accent"], .10), t["accent"], 1)
     cy2 = r.y() + r.height() / 2
@@ -518,14 +518,16 @@ def _arc(p, cx, cy_, rad, frac, t, st, width=7):
 def scope_device(p, r, d, i, vmax, sel, t, dark, st):
     e = E(); x, y, w, h = r.x() + 4, r.y() + 4, r.width() - 8, r.height() - 8
     e.box(p, QRectF(x, y, w, h), t["surf"], t["accent"] if sel else t["border"], 2 if sel else 1)
-    for cx, cyy in ((x, y), (x + w, y), (x, y + h), (x + w, y + h)):        # corner ticks
-        pass
     f = e.font(st, 13, role="mono")
     rad = min(w * .30, (h - 76) / 2 + 6)
     gx, gy = x + w / 2, y + 22 + rad + 8
     _arc(p, gx, gy, rad, share(d, vmax), t, st)
     put(p, gx, gy - 11, e.fmt_size(total(d)), e.num_font(st, 17, True, role="mono"), t["text"], "c")
-    put(p, x + w / 2, y + h - 40, d["name"], e.font(st, 13, True, role="mono"), t["text"], "c", w - 16)
+    fnm = e.font(st, 13, True, role="mono")
+    nm = d["name"]
+    if " / " in nm and QFontMetricsF(fnm).horizontalAdvance(nm) > w - 16:
+        nm = nm.split(" / ")[0]                  # "Su router / puerta de enlace": the first name fits whole, never a cut word
+    put(p, x + w / 2, y + h - 40, nm, fnm, t["text"], "c", w - 16)
     put(p, x + w / 2, y + h - 22, d["ip"], f, t["muted"], "c", w - 16)
     col = (t["good"] if on(d) else t["muted"]) if d["active"] else t["warn"]
     e.box(p, QRectF(x + 8, y + 8, 7, 7), col)
@@ -585,7 +587,7 @@ def scope_flow(p, r, d, i, vmax, sel, t, dark, st):
     put(p, r.x() + 16, cy(r, 13), d["name"], f, t["text"], w=w * .24)
     cx = r.x() + w * .55; half = w * .16
     e.vline(p, cx, r.y() + 3, r.bottom() - 3, t["text"], 1, .4)
-    m = max(d["down"], d["up"], 1); rel = lambda b: (b / vmax) ** .5 if vmax else 0
+    rel = lambda b: (b / vmax) ** .5 if vmax else 0
     e.box(p, QRectF(cx - half * min(1, rel(d["down"])), cyy - 4, half * min(1, rel(d["down"])), 8), t["s1"])
     e.box(p, QRectF(cx, cyy - 4, half * min(1, rel(d["up"])), 8), t["s2"])
     put(p, r.x() + w * .30 + 10, cy(r, 13), d["ip"], f, t["muted"], w=w * .15)
@@ -608,7 +610,6 @@ def scope_remote(p, r, d, i, vmax, sel, t, dark, st):
 # ---- Fiber: lanes and rails ----------------------------------------------------------------------------
 def _glow_path(p, x0, x1, y, frac, t, st, a=1.0):
     e = E(); wd = 1.5 + 7 * min(1, frac ** .5)
-    grad = p.brush()
     from PySide6.QtGui import QLinearGradient, QBrush
     g = QLinearGradient(x0, 0, x1, 0)
     g.setColorAt(0, e.C(t["s1"], .95 * a)); g.setColorAt(1, e.C(t["s3"], 0))
@@ -726,7 +727,7 @@ def register():
     reg("Scope", "website", Spec("rows", 30, scope_website, head=(26, scope_head), foot=(32, scope_foot)))
     reg("Scope", "flow", Spec("rows", 32, scope_flow, head=(26, scope_head), foot=(32, scope_foot)))
     reg("Scope", "remote", Spec("tiles", 92, scope_remote, w=230, head=(26, scope_head), foot=(32, scope_foot)))
-    reg("Fiber", "device", Spec("rows", 56, fiber_device, head=(26, scale_head(lambda w: (w * .30 + 6, w - 110 - w * .30 - 12, w - 24)))))
+    reg("Fiber", "device", Spec("rows", 68, fiber_device, head=(26, scale_head(lambda w: (w * .30 + 6, w - 110 - w * .30 - 12, w - 24)))))
     reg("Fiber", "website", Spec("rows", 44, fiber_website))
     reg("Fiber", "flow", Spec("rows", 52, fiber_flow))
     reg("Fiber", "remote", Spec("rows", 60, fiber_remote))

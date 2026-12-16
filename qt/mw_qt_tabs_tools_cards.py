@@ -6,7 +6,7 @@ from __future__ import annotations
 import re
 import sys
 
-from PySide6 import QtCore, QtGui, QtWidgets
+from PySide6 import QtGui, QtWidgets
 from PySide6.QtCore import Qt, QRectF, QPointF
 
 import mw_qt_app as qa
@@ -502,9 +502,12 @@ def hero(c, p, r, it, sel, hov, row):
 # ---------------------------------------------------------------------------
 #  Sources: a register per look
 # ---------------------------------------------------------------------------
-SRC_H = {"Sleek": 176, "Signal / Voltage": 84, "Atlas": 74, "Scope": 70,
-         "Fiber": 96, "Blueprint": 68, "Studio": 70, "Swiss": 82,
+SRC_H = {"Sleek": 176, "Signal / Voltage": 84, "Atlas": 96, "Scope": 76,
+         "Fiber": 104, "Blueprint": 76, "Studio": 80, "Swiss": 96,
          "Root": 46, "Phosphor": 150, "": 56}
+ADD_H = {"Sleek": 100, "Signal / Voltage": 84, "Atlas": 96, "Scope": 76,
+         "Fiber": 104, "Blueprint": 76, "Studio": 80, "Swiss": 96,
+         "Root": 46, "Phosphor": 100, "": 56}
 SRC_HEAD_H = {"Signal / Voltage": 34, "Blueprint": 30}      # the looks whose register has a header band
 
 
@@ -555,11 +558,13 @@ def r_sleek(c, p, r, it, sel, hov, row):
     c.eng.hline(p, x, x + w, cr.y() + 78, t["border"], 1, .7)
     cols = ((T("Evidence"), it["evidence"]), (T("Status"), it["status"]),
             (T("Updated"), it["updated"] or "—"), (T("Details"), it["details"] or "—"))
-    cw = w / 4
-    for i, (lab, val) in enumerate(cols):
-        xx = x + i * cw
+    ws_ = (1.45, .9, .6, 1.05)
+    xx = x
+    for (lab, val), wt in zip(cols, ws_):
+        cw = w * wt / sum(ws_)
         sk().tx(c, p, xx, cr.y() + 98, lab, c.f(12), t["muted"], cw - 12)
         sk().tx(c, p, xx, cr.y() + 118, val, c.f(14, True), t["text"], cw - 12)
+        xx += cw
     sk().tx(c, p, x, cr.y() + 146, said(it), c.f(13), t["muted"], w)
 
 
@@ -707,11 +712,12 @@ def r_studio(c, p, r, it, sel, hov, row):
 def r_swiss(c, p, r, it, sel, hov, row):
     t = c.t
     c.eng.hline(p, r.x() + 8, r.right() - 8, r.y() + 1, t["text"], 2 if row == 0 else 1, None if row == 0 else .4)
-    sk().tx(c, p, r.x() + 16, r.y() + 22, it["name"], c.f(19, True), t["text"], r.width() - 330)
-    sk().tx(c, p, r.x() + 16, r.y() + 52, "%s  /  %s" % (it["gives"], it["evidence"]), c.f(14), t["muted"], r.width() - 330)
-    sk().tx(c, p, r.right() - 20, r.y() + 22, it["status"], c.f(14, True), t["text"], 190, "r")
+    sk().tx(c, p, r.x() + 16, r.y() + 40, "%02d" % (row + 1), c.nf(34, True), t["text"], 80)
+    sk().tx(c, p, r.x() + 100, r.y() + 26, it["name"], c.f(19, True), t["text"], r.width() - 310)
+    sk().tx(c, p, r.x() + 100, r.y() + 58, "%s  /  %s" % (it["gives"], it["evidence"]), c.f(14), t["muted"], r.width() - 130)
+    sk().tx(c, p, r.right() - 20, r.y() + 26, it["status"], c.f(14, True), t["text"], 190, "r")
     if it["updated"] not in ("", "—"):
-        sk().tx(c, p, r.right() - 20, r.y() + 52, it["updated"], c.nf(13), t["muted"], 190, "r")
+        sk().tx(c, p, r.right() - 20, r.y() + 58, it["updated"], c.nf(13), t["muted"], 190, "r")
 
 
 def r_root(c, p, r, it, sel, hov, row):
@@ -748,6 +754,100 @@ def r_phosphor(c, p, r, it, sel, hov, row):
         sk().tx(c, p, cr.x() + 20, y, (lab.lower() + ":"), c.mono(12), t["muted"], 120)
         sk().tx(c, p, cr.x() + 150, y, val, c.mono(12), t["text"], cr.width() - 170)
         y += 20
+
+
+def _dash_box(c, p, rc, col, radius=0):
+    p.save()
+    p.setPen(c.eng.pen(col, 1.4, [4, 3]))
+    p.setBrush(Qt.NoBrush)
+    p.drawRoundedRect(rc, radius, radius) if radius else p.drawRect(rc)
+    p.restore()
+
+
+def add_row(c, p, r, it, sel, row):
+    """A helper waiting to be connected: the same record as a source, drawn dashed and empty, in the look's own idiom."""
+    t = c.t
+    e = c.eng
+    st = c.st if not c.legacy else ""
+    n, why = it["name"], it["gives"]
+    x, W = r.x(), r.width()
+    mu = t["muted"]
+    if st == "Sleek":
+        cr = r.adjusted(0, 6, 0, -6)
+        _dash_box(c, p, cr, t["border"], 14)
+        cx, cy = cr.x() + 46, cr.center().y()
+        e.dot(p, cx, cy, 18, t["accent"], a=.14)
+        sk().tx(c, p, cx, cy - 1, "+", c.f(24), t["accent"], 30, "c")
+        sk().tx(c, p, cx + 40, cy - 14, n, c.f(17, True), t["text"], W - 200)
+        sk().tx(c, p, cx + 40, cy + 12, why, c.f(14), mu, W - 200)
+    elif st == "Signal / Voltage":
+        cy = r.center().y()
+        xs = (14, W * .31, W * .58, W * .74, W * .87)
+        ws = (xs[1] - xs[0] - 6, xs[2] - xs[1] - 6, xs[3] - xs[2] - 6, xs[4] - xs[3] - 6, W - xs[4] - 14)
+        for i, (xx, w) in enumerate(zip(xs, ws)):
+            _dash_box(c, p, QRectF(x + xx, cy - 23, w, 46), t["border"], 2)
+        sk().tx(c, p, x + xs[0] + 12, cy, n.upper(), c.mono(14, True), t["text"], ws[0] - 24)
+        sk().tx(c, p, x + xs[1] + 12, cy, why, c.mono(12), mu, ws[1] + ws[2] - 12)
+        sk().tx(c, p, x + xs[3] + 12, cy, it["status"].upper(), c.mono(12, True), mu, ws[3] - 24)
+    elif st == "Atlas":
+        e.hline(p, x + 16, x + W - 16, r.bottom() - .5, t["border"], 1, dash=[1, 3])
+        sk().tx(c, p, x + 20, r.y() + 18, "[%d]" % (row + 1), c.serif(14), mu)
+        f = c.serif(17)
+        f.setItalic(True)
+        sk().tx(c, p, x + 64, r.y() + 20, T("Vacant plate") + " \u2014 " + n, f, t["text"], W - 120)
+        fi = c.serif(14)
+        fi.setItalic(True)
+        sk().tx(c, p, x + 64, r.y() + 44, why, fi, mu, W - 120)
+    elif st == "Scope":
+        cr = r.adjusted(0, 4, 0, -4)
+        _dash_box(c, p, cr, t["border"], 3)
+        sk().tx(c, p, cr.x() + 22, cr.y() + 18, "IN %d" % (row + 1), c.mono(12, True), mu)
+        sk().tx(c, p, cr.x() + 80, cr.y() + 18, n, c.mono(14, True), t["text"], cr.width() - 420)
+        sk().tx(c, p, cr.x() + 80, cr.y() + 42, why, c.mono(12), mu, cr.width() - 420)
+        for i in range(10):
+            e.box(p, QRectF(cr.right() - 230 + i * 20, cr.y() + 14, 16, 12), None, t["border"], 1)
+        sk().tx(c, p, cr.right() - 230, cr.y() + 42, it["status"].upper(), c.mono(12, True), mu, 200)
+    elif st == "Fiber":
+        cr = QRectF(x + 4, r.y() + 8, W - 56, r.height() - 16)
+        _dash_box(c, p, cr, t["border"], 12)
+        e.dot(p, cr.x() + 30, r.center().y(), 7, t["surf"], ring=t["border"])
+        sk().tx(c, p, cr.x() + 56, cr.y() + 28, n, c.f(16, True), t["text"], cr.width() - 90)
+        sk().tx(c, p, cr.x() + 56, cr.y() + 54, why, c.f(13), mu, cr.width() - 90)
+    elif st == "Blueprint":
+        cr = r.adjusted(10, 0, -10, 0)
+        e.box(p, cr, None, mu, 1)
+        sk().tx(c, p, cr.x() + 8, cr.center().y(), "S-%02d" % (row + 1), c.mono(12, True), mu)
+        _dash_box(c, p, QRectF(cr.x() + 58, cr.y() + 8, cr.width() - 68, cr.height() - 16), mu)
+        sk().tx(c, p, cr.x() + 72, cr.y() + 24, n, c.mono(13, True), t["text"], cr.width() - 100)
+        sk().tx(c, p, cr.x() + 72, cr.y() + 48, T("RESERVED") + " \u00b7 " + why, c.mono(12), mu, cr.width() - 100)
+    elif st == "Studio":
+        cr = r.adjusted(0, 4, 0, -4)
+        _dash_box(c, p, cr, t["border"], 6)
+        e.dot(p, cr.x() + 32, cr.center().y(), 10, t["bg"], ring=t["border"])
+        sk().tx(c, p, cr.x() + 130, cr.y() + 24, n.upper(), c.f(13, True), t["text"], cr.width() - 400)
+        sk().tx(c, p, cr.x() + 130, cr.y() + 46, why, c.f(13), mu, cr.width() - 400)
+        sk().tx(c, p, cr.right() - 108, cr.center().y(), it["status"].upper(), c.f(12, True), mu, 176, "c")
+    elif st == "Swiss":
+        e.hline(p, x + 8, x + W - 8, r.y() + 1, t["text"], 1, .4)
+        sk().tx(c, p, x + 16, r.y() + 40, "%02d" % (row + 1), c.nf(34, True), t["border"], 80)
+        sk().tx(c, p, x + 100, r.y() + 26, n, c.f(19, True), t["text"], W - 400)
+        sk().tx(c, p, x + 100, r.y() + 58, why, c.f(14), mu, W - 130)
+        sk().tx(c, p, x + W - 20, r.y() + 26, it["status"], c.f(14), mu, 190, "r")
+    elif st == "Root":
+        sk().tx(c, p, x + 8, r.y() + 12, "%-2d \u251c\u2500 [ -- ]  %s" % (row + 1, n), c.mono(13, True), mu, W - 16)
+        sk().tx(c, p, x + 40, r.y() + 32, why, c.mono(12), mu, W - 60)
+    elif st == "Phosphor":
+        cr = r.adjusted(2, 8, -2, -6)
+        _dash_box(c, p, cr, t["accent"])
+        title = " [%d] %s " % (row + 1, n.upper())
+        f = c.mono(13, True)
+        tw = min(cr.width() - 220, sk().twid(title, f))
+        e.box(p, QRectF(cr.x() + 14, cr.y() - 8, tw + 4, 16), t["bg"])
+        sk().tx(c, p, cr.x() + 16, cr.y(), title, f, mu, tw)
+        sk().tx(c, p, cr.x() + 20, cr.y() + 34, why, c.mono(12), t["text"], cr.width() - 40)
+        sk().tx(c, p, cr.x() + 20, cr.y() + 56, "status: " + it["status"], c.mono(12), mu, cr.width() - 40)
+    else:
+        sk().tx(c, p, x + 10, r.center().y(), n + " \u2014 " + why, c.f(13), mu, W - 20)
 
 
 def r_plain(c, p, r, it, sel, hov, row):

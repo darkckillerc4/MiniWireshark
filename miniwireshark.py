@@ -3886,7 +3886,7 @@ _LOADER_SHAPE = {
     "Sleek": ("line", True, 4), "Signal / Voltage": ("line", False, 8),
     "Atlas": ("line", False, 6), "Scope": ("line", False, 6),
     "Fiber": ("trace", True, 6), "Blueprint": ("dim", False, 6),
-    "Studio": ("meter", True, 16), "Swiss": ("line", False, 8),
+    "Studio": ("meter", True, 22), "Swiss": ("line", False, 8),
     "Root": ("cells", False, 10), "Phosphor": ("cells", False, 10)}
 # styles whose look carries a soft light (the bar gets a faint halo)
 _LOADER_GLOW = ("Scope",)
@@ -4329,7 +4329,6 @@ class LoaderWindow(tk.Frame):
         self._make_fonts()
         fn = self._font_names
         style = lk["style"] if lk else ""
-        mono_title = style in _LOADER_MONO
         # the start-up screen is composed per family of looks: terminal
         # looks are a boot log, Swiss is typographic, the rest are centred
         self.style_name = style
@@ -4543,10 +4542,25 @@ class LoaderWindow(tk.Frame):
         if boot and self.swiss:
             self.swiss_tab.configure(width=64, height=6)
             self.swiss_tab.pack(anchor="w", pady=(0, 18))
-        leftish = self.signal or self.bp or self.studio or self.sleek
+        leftish = self.signal or self.bp or self.sleek
         self.sub_lbl.configure(anchor="center" if boot and not (
-            self.term or self.swiss or self.scope or leftish) else "w")
-        if boot and leftish:
+            self.term or self.swiss or self.scope or self.studio
+            or leftish) else "w")
+        if boot and self.studio:
+            # Studio: the name at the top left of the rack; the status line
+            # and the segmented level meter run along the bottom edge
+            self.left.pack(anchor="w", fill="x")
+            self.mrow.pack(anchor="w")
+            self.mark.pack(side="left")
+            self.title_lbl.pack(side="left", padx=(12, 0))
+            self.status_lbl.configure(anchor="w", justify="left",
+                                      font=self._font_names["sub"],
+                                      fg=self.muted)
+            self.progress.pack(fill="x", side="bottom", pady=(6, 8),
+                               before=self.card)
+            self.status_lbl.pack(fill="x", side="bottom", pady=(0, 2),
+                                 before=self.card)
+        elif boot and leftish:
             # Signal: a board line under the title row; Blueprint: a
             # drawing title block under a dimension line; Studio: the
             # name over a segmented level meter with its scale
@@ -4648,7 +4662,7 @@ class LoaderWindow(tk.Frame):
         self.progress.fit(wide)
         if boot and not self.term:
             self.speed_lbl.configure(
-                anchor="w" if self.swiss or self.scope or leftish
+                anchor="w" if self.swiss or self.scope or self.studio or leftish
                 else "center")
         else:
             self.speed_lbl.configure(anchor="w")
@@ -4672,8 +4686,8 @@ class LoaderWindow(tk.Frame):
             H = self.winfo_height()
             if H < 80:
                 return
-            if self.card.winfo_children():
-                top = 18
+            if self.card.winfo_children() or self.studio:
+                top = 18 if not self.studio else 30
             else:
                 block = (self.hdr.winfo_reqheight()
                          + self.body.winfo_reqheight())
@@ -36308,6 +36322,12 @@ Selected packet ¦ Paquet sélectionné ¦ Paquete seleccionado
 No packet selected ¦ Aucun paquet sélectionné ¦ Ningún paquete seleccionado
 Click a protocol to list only its packets. ¦ Cliquez sur un protocole pour ne lister que ses paquets. ¦ Haga clic en un protocolo para ver solo sus paquetes.
 CH1   1 s/div   DC ¦ CH1   1 s/div   CC ¦ CH1   1 s/div   CC
+Add %s… ¦ Ajouter %s… ¦ Añadir %s…
+Not connected ¦ Non connecté ¦ No conectado
+Vacant plate ¦ Emplacement libre ¦ Ficha libre
+RESERVED ¦ RÉSERVÉ ¦ RESERVADO
+Nothing is connected yet. Use the “Add” buttons above. ¦ Rien n’est connecté pour l’instant. Utilisez les boutons « Ajouter » ci-dessus. ¦ Todavía no hay nada conectado. Use los botones «Añadir» de arriba.
+Bar = data moved. The busiest device is full. ¦ Barre = données échangées. L'appareil le plus actif est plein. ¦ Barra = datos movidos. El dispositivo más activo está lleno.
 """
 
 I18N = {"fr": {}, "es": {}}
@@ -45287,7 +45307,6 @@ class Charts:
         text = [human_rate(now[0]), human_rate(now[1]), f"{now[2]:.0f}/s"]
         names = [translate_text(n) for n in ("Download", "Upload",
                                              "Packets per second")]
-        big = default_font(22)
         small = default_font(9)
         fg, muted = t["text_fg"], t["muted_fg"]
         title = translate_text("Right now")
@@ -64475,7 +64494,6 @@ class MiniWireshark:
         if hint is None:
             return
         with contextlib.suppress(tk.TclError):
-            se = self.search_entry
             # shown while the box is empty, focused or not (the window
             # starts with the focus in it): typing hides it
             show = self._modern_on() and not self.global_search_var.get()

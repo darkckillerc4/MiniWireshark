@@ -9,7 +9,7 @@ import sys
 import types
 
 from PySide6 import QtCore, QtGui, QtWidgets
-from PySide6.QtCore import Qt, QRectF, QPointF
+from PySide6.QtCore import Qt, QRectF
 from PySide6.QtGui import QPainterPath, QFontMetricsF
 
 from mw_qt_app import T, load_style_engine

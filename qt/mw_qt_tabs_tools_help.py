@@ -389,7 +389,7 @@ def compose(host, parts, spec):
 # list, A = the article and its buttons
 HELP_FORMS = {
     # calm cards: the three questions as cards over an index rail and one article
-    "Sleek": ("h", [None, ("v", ["Q", "A", None], [0, 0, 1], 12), "T"], [1, 4, 0], 20),
+    "Sleek": ("h", [("v", ["Q", "A"], [0, 1], 12), "T"], [1, 0], 20),
     # departure board: the article is the board, the questions are its rows
     "Signal / Voltage": ("v", ["Q", ("h", ["T", "A"], [0, 1], 16)], [0, 1], 14),
     # field guide: index at the margin, article, the questions as "see also" below
@@ -418,29 +418,29 @@ HELP_T = {"Signal / Voltage": 300, "Atlas": 250, "Scope": 250, "Fiber": 260,
           "Phosphor": 320, "Sleek": 268}
 
 SRC_FORMS = {
-    # calm: one centred column, each source an open card with its facts and a sentence; nothing at the side
-    "Sleek": ("h", [None, ("v", ["L", "R", "H", None], [0, 0, 0, 1], 14), None], [1, 5, 1], 0),
-    # departure board: tiles on a header band, a ticker line (the check) and the helpers note under it
-    "Signal / Voltage": ("v", ["L", ("h", ["R", "H"], [3, 2], 12), None], [0, 0, 1], 12),
-    # plate: the reconciliation heads the page, the ledger beside a marginal note
-    "Atlas": ("h", [("v", ["R", "L", "H", None], [0, 0, 0, 1], 14), "D"], [2, 1], 22),
+    # calm: one centred column, each source an open card; helpers waiting as dashed cards; nothing at the side
+    "Sleek": ("h", [None, ("v", ["L", None], [0, 1]), ("v", ["R", None], [0, 1]), None], [1, 5, 2, 1], 22),
+    # departure board: the check runs along the top as a ticker, the board of tiles under it, the selected row's detail last
+    "Signal / Voltage": ("v", ["R", "L", None], [0, 0, 1], 12),
+    # plate: a wide ledger of numbered plates, a narrow marginal-note column beside it carrying the detail and the check
+    "Atlas": ("h", ["L", ("v", ["D", "R", None], [0, 0, 1], 18)], [3, 1], 28),
     # instrument: register, then the check and the detail as two modules side by side
-    "Scope": ("v", ["L", ("h", ["R", "D"], [1, 1], 12), "H", None], [0, 0, 0, 1], 12),
+    "Scope": ("v", ["L", ("h", ["R", "D"], [1, 1], 12), None], [0, 0, 1], 12),
     # nodes: every source a node, lines join them to one hub (the check), the selected node's detail under the hub
-    "Fiber": ("h", [("v", ["L", "H", None], [0, 0, 1], 10), "J", ("v", ["R", "D", None], [0, 0, 1], 12)], [3, 0, 2], 0),
-    # drawing sheet: the schedule on top, the callout for the selected line, the title block pinned to the bottom edge
-    "Blueprint": ("v", ["L", "H", "D", None, "R"], [0, 0, 0, 1, 0], 12),
-    # desk: the helpers line in a left bus, register over check on the right
-    "Studio": ("h", ["H", ("v", ["L", "R", None], [0, 0, 1], 12)], [0, 1], 14),
-    # grid: the check as a left third, register over the helpers line at the right
-    "Swiss": ("h", ["R", ("v", ["L", "H", None], [0, 0, 1], 14)], [1, 2], 28),
-    # terminal: register, check, then the helpers line
-    "Root": ("v", ["L", "R", "H", None], [0, 0, 0, 1], 8),
+    "Fiber": ("h", [("v", ["L", None], [0, 1], 10), "J", ("v", ["R", "D", None], [0, 0, 1], 12)], [3, 0, 2], 0),
+    # drawing sheet: the schedule over two panels, the title block (the check) at the bottom edge
+    "Blueprint": ("v", [("h", ["L", "D"], [3, 1], 16), None, "R"], [0, 1, 0], 12),
+    # desk: the selected source's detail in a left bus, register over the check on the right
+    "Studio": ("h", ["D", ("v", ["L", "R", None], [0, 0, 1], 12)], [0, 1], 14),
+    # grid: the check as a left third, register in the middle, the detail in a right third; no boxes
+    "Swiss": ("h", [("v", ["R", None], [0, 1]), ("v", ["L", None], [0, 1]), ("v", ["D", None], [0, 1])], [2, 5, 2], 24),
+    # terminal: register, check, then the selected record as a man page
+    "Root": ("v", ["L", "R", "D", None], [0, 0, 0, 1], 8),
     # text-mode windows, one per source, then the log line and the status line
-    "Phosphor": ("v", ["L", "R", "H", None], [0, 0, 0, 1], 10),
+    "Phosphor": ("v", ["L", "R", None], [0, 0, 1], 10),
 }
-SRC_W = {"Studio": 260}                       # a fixed-width helpers column
-SRC_ABOUT = {"Atlas", "Scope", "Fiber", "Blueprint"}   # looks that show the "About this source" pane
+SRC_W = {"Studio": 260, "Swiss": 0}
+SRC_ABOUT = {"Atlas", "Scope", "Fiber", "Blueprint", "Studio", "Swiss", "Root"}   # looks that show the "About this source" pane
 
 
 class Joins(QtWidgets.QWidget):
@@ -467,6 +467,8 @@ class Joins(QtWidgets.QWidget):
         n = tree.pm.rowCount()
         pen = QtGui.QPen(QtGui.QColor(t["accent"]), 2)
         for i in range(n):
+            if tree.pm.items[i].get("kind") == "add":       # a helper not connected has nothing to join
+                continue
             rc = tree.visualRect(tree.pm.index(i, 0))
             y = tree.viewport().mapTo(self, QtCore.QPoint(0, rc.center().y())).y()
             path = QtGui.QPainterPath(QtCore.QPointF(0, y))

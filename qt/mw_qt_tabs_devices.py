@@ -152,7 +152,7 @@ def form_sleek(c, title):
     if c["H"] >= 170:                  # a tall card is a ranked list: dot, name, its own bar, value and share
         y = 84; bx = 20 + min(280, c["w"] * .3); bw = c["w"] - (bx - 20) - 130
         n_ = max(1, len(c["tot"]))
-        pitch = max(32, min(118, (c["H"] - 84 - 12) / n_)); th = max(8, min(30, pitch * .3))
+        pitch = max(32, min(56, (c["H"] - 84 - 12) / n_)); th = 14
         for i, (n, v) in enumerate(c["tot"]):
             if y + pitch > c["H"] - 8 + 1:
                 break
@@ -602,7 +602,7 @@ class RowsView(QtTab):
         self.list.viewport().update()
 
     def ctx(self, t, k):
-        eng = load_style_engine()
+        load_style_engine()
         return dict(kind=self.kind, words=dict(self.words() or {}, title=self.list_title()), vmax=self._vmax, rows=self.rows_now,
                     t=t, st=k, title=T(self.list_title()), note=self.note_text(), folio=self.win.view_folio(self.name),
                     noun=self.noun[1], stale=self.win.stale_text(), live=self.win.is_live())

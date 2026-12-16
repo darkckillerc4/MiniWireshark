@@ -449,11 +449,11 @@ def bar_qss(t, k, eng):
     """The look of the fields, choices and buttons inside the bar (one rule set per style)."""
     g = lambda key, fb="#888888": t.get(key) or fb          # noqa: E731
     text, mut, line, acc, bg, edge = g("text"), g("muted"), g("line"), g("accent"), g("bg"), g("edge")
-    surf, onacc, raised = g("surf"), g("on_accent"), g("raised")
+    surf, raised = g("surf"), g("raised")
 
     def fam(role):
         return eng.font_css(k, role) if eng else "sans-serif"
-    sans, mono, serif = fam("body"), fam("mono"), fam("serif")
+    mono, serif = fam("mono"), fam("serif")
     base = "QLabel{background:transparent;}"
     dis = "QPushButton:disabled{color:%s;border-color:%s;background:transparent;}" % (mut, line)
     if k == "Sleek":

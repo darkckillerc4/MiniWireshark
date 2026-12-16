@@ -135,7 +135,7 @@ def studio_device(p, r, d, i, vmax, sel, t, dark, st):
         put(p, x + w / 2, y + 12 + k * 17, s, f, t["text"], "c", w - 20)
     put(p, x + w / 2, y + 50, d["ip"], e.num_font(st, 12), t["muted"], "c", w - 16)
     my, mh = y + 86, h - 86 - 74
-    n = 20; lit = max(1, round(n * share(d, vmax))) if total(d) else 0
+    n = 20
     mw_ = 22
     ld = max(0, round(n * share(dict(d, v=d["down"]), vmax))) if d["down"] else 0           # the left meter is what came in, the right one what went out
     lu = max(0, round(n * share(dict(d, v=d["up"]), vmax))) if d["up"] else 0
@@ -226,7 +226,6 @@ def swiss_head(p, w, h, ctx):
                  website=((1.2, "name", "l"), (12, "times", "r")),
                  flow=((0, "state", "l"), (1.5, "name", "l"), (6, "who", "l"), (8.8, "dur", "r"), (12, "data", "r")),
                  remote=())[kind]
-    names = {c[0]: c[1] for c in COLS[kind]}
     for c, cid, al in heads:
         lab = ctx["words"].get(cid, dict((a, b) for a, b, _ in COLS[kind]).get(cid, ""))
         if kind == "device" and cid == "down":

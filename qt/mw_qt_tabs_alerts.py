@@ -104,7 +104,7 @@ class DetailCard(QtWidgets.QFrame):
             return
         self._styled = key
         g = lambda k, fb="#888888": t.get(k) or fb          # noqa: E731
-        text, mut, acc, edge = g("text"), g("muted"), g("accent"), g("edge")
+        text, mut, acc = g("text"), g("muted"), g("accent")
         have = set(QtGui.QFontDatabase.families())
 
         def fam(role):                      # a style sheet takes one family: the first of the look's stack that is installed
@@ -118,7 +118,6 @@ class DetailCard(QtWidgets.QFrame):
             b = T(base)
             w.setText({"Root": "-- %s --" % b.lower(), "Phosphor": "== %s ==" % b.upper(), "Blueprint": b.upper(),
                        "Swiss": b, "Atlas": b}.get(st, b))
-        btn = "QPushButton#alertAct,QPushButton{padding:5px 12px;}"
         look = {
             "Root": "QLabel{font-family:%s;} QPushButton{background:transparent;border:none;font-family:%s;color:%s;padding:2px 4px;}"
                     "QPushButton:disabled{color:%s;}" % (mono, mono, g("link"), mut),
@@ -211,7 +210,6 @@ class AlertsView(QtTab):
 
     def build(self):
         lay = QtWidgets.QVBoxLayout(self)
-        m = qa.PAGE_MARGIN if hasattr(qa, "PAGE_MARGIN") else 24
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(0)
         bar = self.bar = bars().StyleBar(self)
@@ -382,7 +380,6 @@ class AlertsView(QtTab):
 
     def _head(self, rows, serious, new):
         st = self.win.overall_status()
-        allx = list(self.model.alerts.alerts.values())
         parts = parts_text(st)
         others = max(0, len(new) - len(serious))
         if parts:                                   # "2 alerts + 1 health check = 3 things to check"
