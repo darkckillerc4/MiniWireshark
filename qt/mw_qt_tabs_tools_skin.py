@@ -242,6 +242,7 @@ class PaintView(QtWidgets.QListView):
         self.setUniformItemSizes(False)
         self.setVerticalScrollMode(self.ScrollMode.ScrollPerPixel)
         self.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.verticalScrollBar().valueChanged.connect(lambda *_: self._snap())
         self.setSelectionMode(self.SelectionMode.SingleSelection)
         self.setMouseTracking(True)
         self.setFrameShape(QtWidgets.QFrame.NoFrame)
@@ -284,10 +285,38 @@ class PaintView(QtWidgets.QListView):
         # the header ends where the rows end: never under the scroll bar
         self.band.setGeometry(0, 0, self.viewport().width(), self.head_h())
 
+    SNAP_MAX = 48               # a list scrolls by whole rows; the strip left under the last whole row stays under this many px
+
     def updateGeometries(self):
         super().updateGeometries()
         if hasattr(self, "band"):
             self._place()
+            self._snap()
+
+    def _snap(self):
+        """End the viewport on a whole row: when the rows do not all fit, shrink the
+        viewport (bottom margin) to the last whole row so no line is ever cut."""
+        if getattr(self, "_snapping", False) or not self.pm.items:
+            return
+        self._snapping = True
+        try:
+            hh = self.head_h()
+            full = self.height() - hh
+            total = sum(self.item_h(it) for it in self.pm.items)
+            m = 0
+            if total > full and full > 0:
+                self.setVerticalScrollMode(self.ScrollMode.ScrollPerItem)
+                bottom = 0
+                for r in range(self.pm.rowCount()):
+                    rc = self.visualRect(self.pm.index(r, 0))
+                    if rc.isValid() and rc.top() >= 0 and rc.bottom() + 1 <= full:
+                        bottom = max(bottom, rc.bottom() + 1)
+                if bottom and full - bottom <= self.SNAP_MAX:
+                    m = full - bottom
+            if self.viewportMargins().bottom() != m:
+                self.setViewportMargins(0, hh, 0, m)
+        finally:
+            self._snapping = False
 
     def set_items(self, items):
         self.pm.set_items(items)

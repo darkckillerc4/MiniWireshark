@@ -1991,6 +1991,7 @@ class SourcesView(QtTab):
         self.detail.setObjectName("sourcesDetail")
         self.detail.setAccessibleName(T("About this source"))
         self.detail.setFrameShape(QtWidgets.QFrame.NoFrame)     # the card is the frame: no box in a box
+        self.detail.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)     # as tall as its words: nothing to scroll, no line ending on a label
         self.detail.setStyleSheet("QTextBrowser { border:0; background:transparent; }")
         self.detail_frame = sk().cards().CardFrame(
             self.win, T("About this source"), self.detail)
@@ -2153,10 +2154,10 @@ class SourcesView(QtTab):
             self.recon.setFixedHeight(need)
         dd = self.detail.document()                 # the About card is as tall as its words, never a tall empty box
         dd.setTextWidth(self.detail.viewport().width() or 360)
-        cap = {"Scope": 120, "Root": 150}.get(self._form, 460)
+        cap = 460
         dh = min(cap, int(dd.size().height()) + 28)
         self.detail.setMaximumHeight(dh)
-        self.detail.setMinimumHeight(0)
+        self.detail.setMinimumHeight(dh if self.height() > 420 else 0)       # its whole text shows; only a very short window scrolls it
         m = self.detail_frame.layout().contentsMargins()
         self.detail_frame.setMaximumHeight(dh + m.top() + m.bottom() + 8)
         self.joins.update()
@@ -2171,6 +2172,11 @@ class SourcesView(QtTab):
     def resizeEvent(self, ev):
         super().resizeEvent(ev)
         QtCore.QTimer.singleShot(0, self._fit)
+        QtCore.QTimer.singleShot(80, self._fit)         # once the columns have settled: the words are measured at their final width
+
+    def showEvent(self, ev):
+        super().showEvent(ev)
+        QtCore.QTimer.singleShot(80, self._fit)
 
     def reset(self):
         self._sig = None
@@ -2316,7 +2322,9 @@ class HelpView(QtTab):
         cl.setDirection(QtWidgets.QBoxLayout.LeftToRight if across
                         else QtWidgets.QBoxLayout.TopToBottom)
         cl.setSpacing(12 if across or qf == "strip" or form == "Atlas" else 0)
+        short = self.height() < 640 and form == "Atlas"
         for card in self.quick_cards:
+            card.compact = short
             card.set_form(qf)
         big = 16777215
         tw = h.HELP_T.get(form, 268)
@@ -2348,6 +2356,11 @@ class HelpView(QtTab):
     def resizeEvent(self, ev):
         super().resizeEvent(ev)
         QtCore.QTimer.singleShot(0, self._fit_text)
+        short = self.height() < 640 and self.win.style_name() == "Atlas"
+        if self.quick_cards and short != getattr(self.quick_cards[0], "compact", False):
+            for card in self.quick_cards:
+                card.compact = short
+                card.set_form(card.form)
 
     def first_focus(self):
         return self.list
