@@ -956,9 +956,11 @@ def warn_untranslated():
     path = "/tmp/audit/work/i18n-new/ENG-SHELL.txt"
     if not os.path.isfile(path):
         return
-    miss = [x for x in open(path, encoding="utf-8").read().splitlines()
-            if x.strip() and mw.translate_text(x) == x and
-            len(x) > 5 and " " in x]
+    # the file holds catalog lines, "EN ¦ FR ¦ ES": the English is the key
+    keys = [x.split(" ¦ ")[0].strip() for x in
+            open(path, encoding="utf-8").read().splitlines()]
+    miss = [x for x in keys
+            if x and mw.translate_text(x) == x and len(x) > 5 and " " in x]
     print(f"WARN {len(miss)} shell string(s) not yet in the {lang} catalog"
           + (f", e.g. {miss[0]!r}" if miss else ""), flush=True)
 
