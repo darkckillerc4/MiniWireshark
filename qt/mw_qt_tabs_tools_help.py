@@ -157,10 +157,10 @@ class QuickCard(QtWidgets.QAbstractButton):
             self.setFixedHeight(112)
             self.setSizePolicy(pol.Expanding, pol.Fixed)
         elif form == "strip":
-            self.setMinimumHeight(128)
-            self.setMaximumHeight(150)          # as tall as its words, never a tall empty channel
-            self.setFixedWidth(210)
-            self.setSizePolicy(pol.Fixed, pol.Fixed)
+            self.setMinimumHeight(96)                   # a short window squeezes a channel; its words are shortened to what shows
+            self.setMaximumHeight(self._strip_height())  # as tall as its wrapped words, never a tall empty channel
+            self.setFixedWidth(250)
+            self.setSizePolicy(pol.Fixed, pol.Preferred)
         else:
             self.setMinimumWidth(0)
             self.setMaximumWidth(big)
@@ -170,7 +170,18 @@ class QuickCard(QtWidgets.QAbstractButton):
         self.update()
 
     def sizeHint(self):
+        if self.form == "strip" and self.win.style_name() == "Scope":
+            return QtCore.QSize(250, self._strip_height())
         return QtCore.QSize(260, 96)
+
+    def _strip_height(self):
+        """Scope's channel: its title and body wrapped at the card's text width, plus the head and the foot."""
+        c = sk().ctx(self.win)
+        e = c.eng
+        tw = 250 - 28
+        nt = len(e.wrap(self.title, c.mono(14, True), tw, 3))
+        nb = len(e.wrap(self.body, c.mono(12), tw, 5))
+        return max(128, 52 + 20 * nt + 6 + 17 * nb + 16)
 
     def _paint_other(self, p, c):
         """The non-card forms; each in its look's idiom."""
@@ -239,11 +250,15 @@ class QuickCard(QtWidgets.QAbstractButton):
             tf = c.mono(14, True) if st == "Scope" else c.f(15, True)
             bf = c.mono(12) if st == "Scope" else c.f(13)
             y = 52 if st == "Scope" else 30
-            for ln in e.wrap(self.title, tf, tw, 3):
+            room = int((H - 16 - y) // 17)                 # lines that fit under the head; a squeezed channel ends in "..."
+            tl = e.wrap(self.title, tf, tw, 3)
+            if st == "Scope":
+                tl = tl[:max(1, min(len(tl), (room - 1) // 2))] if room < 2 * len(tl) + 1 else tl
+            for ln in tl:
                 tx(c, p, 14, y, ln, tf, ink)
                 y += 20
             y += 6
-            for ln in e.wrap(self.body, bf, tw, 5):
+            for ln in e.wrap(self.body, bf, tw, max(1, min(5, int((H - 12 - y) // 17)))):
                 tx(c, p, 14, y, ln, bf, mu)
                 y += 17
             if st == "Studio":                     # a verb, not a fader
