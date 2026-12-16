@@ -1380,7 +1380,139 @@ def contrast_only(win):
     app.quit()
 
 
+# ---- content overlap / cut text (round 16) --------------------------------------------------------------------------------
+# Two real defects slipped past every earlier guard: a Sources list drawn under the panels below it, and a Dashboard "N more"
+# line cut to a sliver by the fold. Both are caught here, on every view, Beginner and Advanced, at 1024x690, 1440x800 and 1440x900:
+#  1. sibling content widgets (scroll lists, cards, custom-painted panels; decorations they own are their descendants) must not share pixels;
+#  2. no painted text line may be cut: the engine's text() is hooked and each line's box (in page coordinates) is compared with
+#     the painter's clip, the Dashboard's first screen (the scroll area's viewport at scroll 0) and
+#     the bottom edge of every card (paint_card / the Dashboard's fold blocks) the line starts in.
+CUT_SLACK = 4        # px of a line's box (its descender space) that may fall outside without any ink being cut
+
+
+def _is_content(w):
+    if isinstance(w, QtWidgets.QAbstractScrollArea):
+        return True
+    return any(c.__module__.startswith("mw_qt") and ("paintEvent" in c.__dict__ or c.__name__ in ("CardFrame", "Card"))
+               for c in type(w).__mro__)
+
+
+def overlap_checks(win, tag, name):
+    view = win.tabs.get(name)
+    if view is None or not view.isVisible():
+        return
+    items = []
+    for w in view.findChildren(QtWidgets.QWidget):
+        if (not w.isVisibleTo(view) or not w.isVisible() or w.width() < 40 or w.height() < 24
+                or w.testAttribute(QtCore.Qt.WA_TransparentForMouseEvents) or not _is_content(w)
+                or isinstance(w, (QtWidgets.QMenu, QtWidgets.QToolTip.__class__))):
+            continue
+        r = _visible_rect(w)
+        if r.width() > 4 and r.height() > 4:
+            items.append((w, r))
+    for i, (a, ra) in enumerate(items):
+        for b, rb in items[i + 1:]:
+            if a.isAncestorOf(b) or b.isAncestorOf(a):
+                continue
+            x = ra.intersected(rb)
+            if x.width() > 4 and x.height() > 4:
+                fail(f"{tag}/{name}: content widgets overlap: {a.objectName() or type(a).__name__} {ra.getRect()} and "
+                     f"{b.objectName() or type(b).__name__} {rb.getRect()} ({x.width()}x{x.height()} px)")
+    paint_cut_checks(win, tag, name, view)
+
+
+def paint_cut_checks(win, tag, name, view):
+    eng = qa.load_style_engine()
+    if eng is None or (name == "dash" and view.canvas.data is None):
+        return
+    if name == "dash":
+        view.scroll.verticalScrollBar().setValue(0); pump(30)
+    bad = 0
+    for wdg in _paint_widgets(view, name):
+        texts, cards = [], []
+        o_text, o_card = eng.text, eng.paint_card
+
+        def thook(p, x, y, s, f, col, align="l", w=None, raw=False, _o=o_text, _t=texts):
+            tw = _o(p, x, y, s, f, col, align, w, raw)
+            if s and s.strip() and any(c.isalnum() for c in s):
+                fm = QtGui.QFontMetricsF(f)
+                x0 = x - tw if align == "r" else x - tw / 2 if align == "c" else x
+                lr = QtCore.QRectF(x0, y, tw, fm.height())
+                clip = p.worldTransform().mapRect(p.clipBoundingRect()) if p.hasClipping() else None
+                _t.append((s, p.worldTransform().mapRect(lr), clip))
+            return tw
+
+        def chook(p, rect, *a, _o=o_card, _c=cards, **k):
+            r = _o(p, rect, *a, **k)
+            try:
+                _c.append(p.worldTransform().mapRect(QtCore.QRectF(rect)))
+            except Exception:      # noqa: BLE001
+                pass
+            return r
+        eng.text, eng.paint_card = thook, chook
+        try:
+            if name == "dash":
+                wdg.grab()
+            else:
+                tgt = wdg.viewport() if isinstance(wdg, QtWidgets.QAbstractScrollArea) else wdg
+                img = QtGui.QImage(tgt.size(), QtGui.QImage.Format_RGB32)
+                tgt.render(img)
+        finally:
+            eng.text, eng.paint_card = o_text, o_card
+        # only the Dashboard is a page that must show whole on its first screen; a list scrolls, so its viewport edge may cut a row
+        vp = QtCore.QRectF(0, 0, wdg.width(), min(wdg.height(), view.scroll.viewport().height())) if name == "dash" else None
+        for s, r, clip in texts:
+            why = None
+            if clip is not None and (r.intersected(clip).width() < 3 or r.intersected(clip).height() < 3):
+                continue      # drawn outside the clip (the page's other pass): not on screen
+            for lim, what in ((clip, "the painter's clip"), (vp, "the first screen (viewport bottom)")):
+                if lim is None:
+                    continue
+                x = r.intersected(lim)
+                if x.isEmpty() or x.width() < 3 or x.height() < 3:
+                    continue      # wholly outside: not on screen
+                if x.height() < r.height() - CUT_SLACK or x.width() < r.width() - CUT_SLACK - 2:
+                    why = f"cut by {what} (only {x.height():.0f} of {r.height():.0f} px of its line show)"
+                    break
+            if why is None:
+                for c in cards:
+                    if (c.height() > 24 and r.top() >= c.top() - 1 and r.top() < c.bottom() - 2 and r.right() > c.left()
+                            and r.left() < c.right() and r.bottom() > c.bottom() + CUT_SLACK):
+                        why = f"runs over the bottom edge of its card ({r.bottom() - c.bottom():.0f} px)"
+                        break
+            if why:
+                bad += 1
+                if bad <= 6:
+                    fail(f"{tag}/{name}: text {s[:40]!r} at y={r.top():.0f} x={r.left():.0f} {why}")
+
+
+def overlap_only(win):
+    """MW_OVERLAP_ONLY=1: just the content-overlap / cut-text guard, every look, size, mode and view."""
+    sizes = [(1024, 690), (1440, 800), (1440, 900)]
+    for style, theme, *ux in LOOKS:
+        if not style:
+            continue
+        cfg.set("appearance.mode", "Modern"); cfg.set("appearance.modern_style", style); cfg.set("appearance.theme", theme)
+        mw.set_modern("Modern", style); win.apply_style()
+        for w, h in sizes:
+            for beg in (False, True):
+                win.set_beginner(beg); win.resize(w, h); pump(200); win.resize(w, h); pump(200)
+                for n in [n for n in MINE if n in win.visible_names()]:
+                    win.goto(n); pump(150)
+                    with qa.gate():
+                        win.tabs[n].refresh()
+                    pump(60)
+                    try:
+                        overlap_checks(win, f"{style}/{theme}/{w}x{h}{'/beginner' if beg else ''}", n)
+                    except Exception as e:      # noqa: BLE001
+                        fail(f"{style}/{theme}/{n}: overlap checks raised {e!r}")
+        win.set_beginner(False)
+    app.quit()
+
+
 def check(win):
+    if os.environ.get("MW_OVERLAP_ONLY"):
+        return overlap_only(win)
     if os.environ.get("MW_JARGON_ONLY"):      # just the Beginner jargon guard, every look and size
         for style, theme, *ux in LOOKS:
             if not style:
