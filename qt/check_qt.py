@@ -1107,6 +1107,78 @@ def idle_only(win):
     app.quit()
 
 
+# Beginner copy: words a home user does not know. Round 11 found them in the terminal looks' Dashboard and Health; the guard
+# keeps them out for good. The Dashboard fails; the views other owners paint are reported as WARN until they are clean
+# (JARGON_WARN_VIEWS), then they fail too.
+import re as _re
+JARGON = _re.compile(r"systemctl|\bpkts?\b|pkt/s|retrans|handshake|802\.11|\[ ?FAIL!? ?\]|\[ ?-- ?\]|\[ ?\?\? ?\]|\bFAIL\b|Mbit/s|\bGHz\b|\bdBm\b"
+                     r"|Each column|per division|its own scale|FULL SCALE|\bscale \d|\.check\b|\bRSSI\b|\bSSID\b", _re.I)
+JARGON_WARN_VIEWS = ("health", "feed", "sources", "help", "alerts", "devices", "map", "timeline", "websites", "connections", "security", "packets")
+JARGON_WARNED = set()
+
+
+def jargon_checks(win, tag, name):
+    """Beginner only: no painted text, label or button of the view matches the jargon list."""
+    eng = qa.load_style_engine()
+    view = win.tabs.get(name)
+    if eng is None or view is None:
+        return
+    found = []
+    orig = eng.text
+
+    def hook(p, x, y, s, f, col, align="l", w=None, raw=False, _o=orig):
+        tw = _o(p, x, y, s, f, col, align, w, raw)
+        if s:
+            found.append(s)
+        return tw
+    eng.text = hook
+    odt = QtGui.QPainter.drawText
+
+    def dt(self, *a, _o=odt):      # text a view paints with Qt directly or through its own import of the engine's text()
+        found.extend(x for x in a if isinstance(x, str))
+        return _o(self, *a)
+    QtGui.QPainter.drawText = dt
+    try:
+        for wdg in [view] + view.findChildren(QtWidgets.QWidget):      # every widget with its own paintEvent, whatever its module
+            if wdg.isVisibleTo(view) and wdg.width() > 8 and wdg.height() > 8 and \
+                    any("paintEvent" in c.__dict__ and not c.__module__.startswith("PySide6") for c in type(wdg).__mro__):
+                img = QtGui.QImage(wdg.size(), QtGui.QImage.Format_RGB32)
+                tgt = wdg.viewport() if isinstance(wdg, QtWidgets.QAbstractScrollArea) else wdg      # a scroll area paints on its viewport
+                img = QtGui.QImage(tgt.size(), QtGui.QImage.Format_RGB32)
+                tgt.render(img, QtCore.QPoint(), QtGui.QRegion(), QtWidgets.QWidget.RenderFlag.DrawWindowBackground)
+    finally:
+        eng.text = orig
+        QtGui.QPainter.drawText = odt
+    for iv in view.findChildren(QtWidgets.QAbstractItemView):      # list and table cells
+        md = iv.model()
+        if md is None or not iv.isVisibleTo(view):
+            continue
+        try:
+            for r in range(min(md.rowCount(), 60)):
+                for c in range(min(md.columnCount(), 12)):
+                    v = md.index(r, c).data()
+                    if isinstance(v, str):
+                        found.append(v)
+        except TypeError:
+            pass
+    for w in view.findChildren(QtWidgets.QWidget):
+        if w.isVisibleTo(view) and isinstance(w, (QtWidgets.QLabel, QtWidgets.QAbstractButton)):
+            found.append(w.text() or "")
+    if os.environ.get("MW_JARGON_DEBUG"):
+        print("JDBG", tag, name, len(found), [x[:30] for x in found[:6]], flush=True)
+    for s in dict.fromkeys(found):
+        m = JARGON.search(s)
+        if not m:
+            continue
+        msg = f"{tag}/{name}: Beginner jargon {m.group(0)!r} in {s[:50]!r}"
+        if name in JARGON_WARN_VIEWS:
+            if msg not in JARGON_WARNED:
+                JARGON_WARNED.add(msg)
+                print("WARN", msg, flush=True)
+        else:
+            fail(msg)
+
+
 def contrast_only(win):
     """MW_CONTRAST_ONLY=1: just the painted-text contrast of the Dashboard, every look and size."""
     for style, theme, *ux in LOOKS:
@@ -1133,6 +1205,22 @@ def contrast_only(win):
 
 
 def check(win):
+    if os.environ.get("MW_JARGON_ONLY"):      # just the Beginner jargon guard, every look and size
+        for style, theme, *ux in LOOKS:
+            if not style:
+                continue
+            cfg.set("appearance.mode", "Modern"); cfg.set("appearance.modern_style", style); cfg.set("appearance.theme", theme)
+            mw.set_modern("Modern", style); win.apply_style()
+            for w, h in SIZES:
+                win.resize(w, h); pump(250); win.set_beginner(True); pump(150); win.resize(w, h); pump(250)
+                for jn in [n for n in MINE if n in win.visible_names()]:
+                    win.goto(jn); pump(200)
+                    with qa.gate():
+                        win.tabs[jn].refresh()
+                    jargon_checks(win, f"{style}/{theme}/{w}", jn)
+                win.set_beginner(False); pump(150)
+        app.quit()
+        return
     if os.environ.get("MW_CONTRAST_ONLY"):
         return contrast_only(win)
     if os.environ.get("MW_IDLE_ONLY"):
@@ -1197,6 +1285,15 @@ def check(win):
                 shell_checks(win, btag, style, theme, w)
             except Exception as e:                   # noqa: BLE001
                 fail(f"{btag}: shell checks raised {e!r}")
+            if style:
+                for jn in [n for n in MINE if n in win.visible_names()]:
+                    try:
+                        win.goto(jn); pump(120)
+                        with qa.gate():
+                            win.tabs[jn].refresh()
+                        jargon_checks(win, btag, jn)
+                    except Exception as e:        # noqa: BLE001
+                        fail(f"{btag}: jargon checks raised {e!r}")
             win.set_beginner(False)
             pump(150)
             win.resize(w, h)

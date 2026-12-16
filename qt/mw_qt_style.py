@@ -58,6 +58,8 @@ def palette(style, dark):
     Style "" is Legacy: the Classic colours over a neutral base."""
     k = style if style in _V2["palette"] else "Sleek"
     t = dict(_V2["palette"][k]["dark" if dark else "light"])
+    if k == "Swiss":      # a selection is calm grey in this idiom, never a pink that reads as an error (the pack's pink is fingerprinted: override here)
+        t["select"] = "#2C2C2C" if dark else "#E6E6E6"
     fb = _FALLBACK["dark" if dark else "light"]
     for key in _BASEKEYS:
         t.setdefault(key, fb.get(key) or t.get("surf") or t.get("bg") or "#808080")
@@ -451,6 +453,13 @@ def pk_word(D):
     return T_("Quiet") if D.now_pk == 0 or fr < .15 else T_("Busy") if fr > .66 else T_("Steady")
 
 
+def up_cap(top):
+    """The upload strip's caption: it is drawn on its own, smaller scale. Beginner says it in plain words."""
+    if STATE.get("beginner"):
+        return T_("Upload is drawn larger here: it reaches %s") % fmt_rate(top)
+    return T_("Upload, its own scale: 0 to %s") % fmt_rate(top)
+
+
 def pk_stat(D):
     """(label, value, unit): Beginner reads a plain word, Advanced the packets-per-second count."""
     if STATE.get("beginner"):
@@ -714,7 +723,7 @@ def mirror(p, r, D, t, dark, st, line=2.0, step=False, linear=False, fill=.22, b
         text(p, x - 8, mid - 6, "0", f, ink, "r", raw=True)
     ul_pos = None
     if up_label:    # the upload strip says its own scale (a different one from the download plot)
-        fs_ = font(st, FLOOR); ul = T_("Upload, its own scale: 0 to %s") % fmt_rate(up_top); ulw = tw_(ul, fs_, True)
+        fs_ = font(st, FLOOR); ul = up_cap(up_top); ulw = tw_(ul, fs_, True)
         if labels and ulw + 40 < w / 2 - 70:     # on the time axis, right of the middle tick: never over the trace
             ul_pos = (ul, fs_, x + w - 44 - ulw)
         else:
@@ -894,7 +903,6 @@ def paint_card(p, rect, style, t, title=None, tone=None, selected=False, dark=Fa
         box(p, r, None, ink, 1)
         if title:
             hline(p, r.x(), r.right(), r.y() + hh, ink, 1); text(p, r.x() + m["pad"], r.y() + 9, title, fh, ink)
-            text(p, r.right() - m["pad"], r.y() + 9, "REF", font(style, FLOOR), t["muted"], "r", raw=True)
     elif style == "Studio":
         box(p, r, t["surf"], t["border"], 1.5, radius=m["radius"]); paint_elevation(p, r, style, t, 1, m["radius"], dark)
         for cx, cy in ((r.x() + 8, r.y() + 8), (r.right() - 8, r.y() + 8), (r.x() + 8, r.bottom() - 8), (r.right() - 8, r.bottom() - 8)):
@@ -911,9 +919,16 @@ def paint_card(p, rect, style, t, title=None, tone=None, selected=False, dark=Fa
             s = " %s " % title; w = tw_(s, f)
             box(p, (r.x() + ch, r.y() - 8, w, 16), t["bg"]); text(p, r.x() + ch, r.y() - 8, s, font(style, T12, True, role="mono"), ac)
     elif style == "Phosphor":
+        lf = font(style, T12, role="mono")
+        p.save()
+        if title:      # the legend sits in a gap of the frame, never on its line
+            outer = QPainterPath(); outer.addRect(QRectF(r.x() - 2, r.y() - 12, r.width() + 4, r.height() + 14))
+            hole = QPainterPath(); hole.addRect(QRectF(r.x() + 5, r.y() - 12, tw_("> " + title, lf) + 10, 24))
+            p.setClipPath(outer.subtracted(hole), Qt.IntersectClip)
         box(p, r, None, t["muted"], 1)
         p.setPen(pen(t["muted"], 1, [3, 3])); p.drawRect(r.adjusted(0.5, 0.5, -0.5, -0.5))
-        if title: text(p, r.x() + 10, r.y() - 8, "> " + title, font(style, T12, role="mono"), ac)
+        p.restore()
+        if title: text(p, r.x() + 10, r.y() - 8, "> " + title, lf, ac)
     else:
         box(p, r, t["surf"], t["border"], 1, radius=m["radius"])
         if title: text(p, r.x() + m["pad"], r.y() + 12, title, fh, ink)
@@ -1060,7 +1075,7 @@ def sleek(p, D, t, dark, st, w, h):
     # hero card + the "Right now" column
     cwid = w - 2 * m
     if narrow:
-        ch, dh = _narrow_fill(y, 268, 8 + 44 + 3 * 40, 100, 120)       # the chart and the device card share what is left above the fold
+        ch, dh = _narrow_fill(y, 232, 8 + 44 + 3 * 40, 124, 120)       # the chart and the device card share what is left above the fold
         hero = (m, y, cwid, ch); side = None; dev = (m, y + ch + g, cwid, dh)
     else:
         r2 = SLEEK_R2
@@ -1084,7 +1099,7 @@ def sleek(p, D, t, dark, st, w, h):
             text(p, side[0] + 20, yy + 4, lab, font(st, T14), t["muted"])
             text(p, side[0] + side[2] - 20, yy - 2, val, fn, t["text"], "r", raw=True)
     paint_card(p, dev, st, t, "Busiest devices", dark=dark)
-    dev_rows(p, dev[0] + 24, dev[1] + 52, dev[2] - 48, D, st, t, max(1, min(3, int((dev[3] - 56) // 40))) if narrow else max(2, min(5, int((dev[3] - 64) // 48))), 40 if narrow else 48)
+    dev_rows(p, dev[0] + 24, dev[1] + (46 if narrow else 52), dev[2] - 48, D, st, t, max(2, min(3, int((dev[3] - 50) // 36))) if narrow else max(2, min(5, int((dev[3] - 64) // 48))), 36 if narrow else 48)
     # protocols, in their own series colour
     py = (dev[1] + dev[3] + g) if narrow else (hero[1] + ch + g)
     ph = SLEEK_R2 if not narrow else 150
@@ -1115,7 +1130,7 @@ def _donut(p, cx, cy, r, D, t, st):
 
 
 def need_sleek(w):
-    return (16 + 70 + 16 + sum(_narrow_fill(102, 268, 172, 100, 120)) + 16 + 16 + 150 + 56) if w < 1100 else (114 + SLEEK_CH + 16 + SLEEK_R2 + 14)
+    return (16 + 70 + 16 + sum(_narrow_fill(102, 232, 172, 124, 120)) + 16 + 16 + 150 + 56) if w < 1100 else (114 + SLEEK_CH + 16 + SLEEK_R2 + 14)
 
 
 # ---------------------------------------------------------------- Signal: a departures board, lime rules, hard edges
@@ -1296,7 +1311,7 @@ def _gauge(p, cx, cy, r, frac, label, value, unit, st, t, peak=None, col=None, t
     fv = num_font(st, 24, True, role="mono")
     wv = tw_(value, fv, True); fu = font(st, T14, role="mono"); wu = tw_(unit, fu, True)
     text(p, cx - (wv + wu + 4) / 2, cy + 14, value, fv, t["text"], raw=True); text(p, cx - (wv + wu + 4) / 2 + wv + 4, cy + 14 + QFontMetricsF(fv).ascent() - QFontMetricsF(fu).ascent(), unit, fu, t["muted"], raw=True)
-    text(p, cx, cy + (70 if top else 50), label, font(st, T14, True, role="mono"), t["accent"], "c", raw=True)
+    text(p, cx, cy + (70 if top else 50), label, font(st, T14, True, role="mono"), col if st == "Scope" else t["accent"], "c", raw=True)
 
 
 def scope(p, D, t, dark, st, w, h):
@@ -1320,6 +1335,8 @@ def scope(p, D, t, dark, st, w, h):
     ix, iy, iw, ih = inner.x(), inner.y() + 2, inner.width(), inner.height()
     # readout strip
     strip = (T_("Devices") + " %d" % D.active(), T_("Alerts") + " " + D.alert_txt, pk_stat(D)[0] + " " + pk_stat(D)[1], T_("Peak") + " " + fmt_rate(D.max))
+    if STATE.get("beginner"):
+        strip = (T_("Devices") + " %d" % D.active(), T_("Alerts") + " " + D.alert_txt, T_("Speed right now") + ": " + T_("Download") + " " + fmt_rate(D.now_down) + ", " + T_("Upload") + " " + fmt_rate(D.now_up))
     sx = ix
     for s in strip:
         sw_ = text(p, sx, iy, s, num_font(st, T14, True, role="mono"), t["text"], raw=True); sx += sw_ + 14
@@ -1331,9 +1348,9 @@ def scope(p, D, t, dark, st, w, h):
     idle = bool(STATE.get("idle"))
     if idle:
         p.save(); p.setOpacity(.42)
-    for k, (lab, val, mx, pk) in enumerate((("Download", D.now_down, D.top, D.max), ("Upload", D.now_up, D.top, D.up_peak), (pk_stat(D)[0], D.now_pk, max(100, nice(max(D.pk_mean + [1]) * 1.2)), None))):
+    for k, (lab, val, mx, pk) in enumerate((("Download", D.now_down, D.top, D.max), ("Upload", D.now_up, nice(max(D.up_max + [1]) * 1.1), D.up_peak), (pk_stat(D)[0], D.now_pk, max(100, nice(max(D.pk_mean + [1]) * 1.2)), None))):
         v_, u_ = (split_rate(val) if k < 2 else pk_stat(D)[1:])
-        _gauge(p, ix + gap * (k + .5), iy + gr + 24, gr, val / mx if mx else 0, T_(lab), v_, u_, st, t, peak=(min(pk / mx, 1) if pk else None), col=t["s1"] if k == 0 else t["s2"] if k == 1 else t["info"],
+        _gauge(p, ix + gap * (k + .5), iy + gr + 24, gr, val / mx if mx else 0, T_(lab), v_, u_, st, t, peak=(min(pk / mx, 1) if pk else None), col=t["s1"] if k == 0 else t["s2"] if k == 1 else t["text"],
                top=(fmt_rate(mx) if k < 2 else None if STATE.get("beginner") else "%d pkt/s" % mx))
     if idle:
         p.restore()
@@ -1363,7 +1380,7 @@ def scope(p, D, t, dark, st, w, h):
             text(p, ix + 6, gy - QFontMetricsF(fa_).height() - 1, fmt_axis(k_ * DIVV), fa_, t["muted"], raw=True)
     hline(p, ix, ix + iw, cen + UPTOP / 2 * usc, t["text"], 1, .30, [1, 4]); hline(p, ix, ix + iw, cen + UPTOP * usc, t["text"], 1, .30, [1, 4])
     text(p, ix + 6, cen + 5, "0", fa_, t["muted"], raw=True)
-    text(p, ix + 6, cen + UPTOP * usc - QFontMetricsF(fa_).height() - 1, T_("Upload, its own scale: 0 to %s") % fmt_rate(UPTOP), fa_, t["muted"], raw=True)
+    text(p, ix + 6, cen + UPTOP * usc - QFontMetricsF(fa_).height() - 1, up_cap(UPTOP), fa_, t["muted"], raw=True)
     dn = [(D.X(ix, iw, i), iy + th * .5 - min(v, STOP) / STOP * th * .46) for i, v in enumerate(D.dn_mean)]
     x_data = D.X(ix, iw, 0)
     if x_data - ix > 3 * D.sw(iw):
@@ -1386,7 +1403,8 @@ def scope(p, D, t, dark, st, w, h):
     if el < .8 and not reduced_motion():
         bx = ix + iw * (el / .8); vline(p, bx, iy, iy + th, t["accent"], 2, .8); _live(p, 33)
     hover_plot(p, D, t, st, (ix, iy, iw, th), [("Download", D.dn_mean, fmt_rate, t["s1"], iy + th * .5, th * .46 / STOP), ("Upload", D.up_mean, fmt_rate, t["s2"], iy + th * .5, -usc)], delta=True)
-    text(p, ix + 8, iy + th + 6, T_("Download") + "   " + T_("%s per division") % fmt_axis(DIVV) + "   " + T_("%d s per division") % (D.axis_s // 10), font(st, FLOOR, role="mono"), t["muted"], raw=True)
+    if not STATE.get("beginner"):
+        text(p, ix + 8, iy + th + 6, T_("Download") + "   " + T_("%s per division") % fmt_axis(DIVV) + "   " + T_("%d s per division") % (D.axis_s // 10), font(st, FLOOR, role="mono"), t["muted"], raw=True)
     # busiest devices in three columns
     ly = iy + th + 34
     cwid = iw / 3
@@ -1569,7 +1587,7 @@ def _blueprint(p, D, t, dark, st, w, h):
     for ax, sg in ((gx, 1), (gx + gw - 70, -1)):
         a = QPainterPath(); a.moveTo(ax, dy); a.lineTo(ax + 10 * sg, dy - 4); a.lineTo(ax + 10 * sg, dy + 4); a.closeSubpath(); p.fillPath(a, C(ink))
     label(gx + (gw - 70) / 2, dy - 10, fmt_duration(D.axis_s), mono, ink, "c")
-    label(gx, dy + 12, T_("Upload, its own scale: 0 to %s") % fmt_rate(nice(max(D.up_max + [1]) * 1.1)), mono, t["muted"], "l")      # under the dimension line: never on a time tick
+    label(gx, dy + 12, up_cap(nice(max(D.up_max + [1]) * 1.1)), mono, t["muted"], "l")      # under the dimension line: never on a time tick
     # title block
     if narrow:
         tx, ty, tw_b, th_b = ix, dy + 42, iw, 100
@@ -1773,7 +1791,7 @@ def swiss(p, D, t, dark, st, w, h):
             for ln in wrap(s, font(st, T14), sw_, 2):
                 text(p, gx(8), yy, ln, font(st, T14), ink, raw=True); yy += 20
         y = max(y + QFontMetricsF(fb).height() + 8, yy + 6)
-    hline(p, m, w - m, y + 3, ink, 1, .3); box(p, (m, y, min(w - 2 * m, int((w - 2 * m) * .22)), 6), red); y += 28     # a hair rule across, the red only under the figure
+    hline(p, m, w - m, y + 3, t["border"], 1); box(p, (gx(0 if narrow else 3), y + 1, wv, 3), red); y += 28     # a grey hair rule across, the red only under the big figure
     # small multiples: ONE shared scale, so the upload really is small
     series = (("Download", D.dn_mean, D.now_down, 3, False), ("Upload", D.up_mean, D.now_up, 1, True), (pk_stat(D)[0], D.pk_mean, D.now_pk, 1, False))
     sh_ = 96 if not narrow else 70
@@ -1789,7 +1807,7 @@ def swiss(p, D, t, dark, st, w, h):
         p.strokePath(trace(pts, D, D.sw(x1 - x0), linear=True), pen(ink, lw, DASH if dsh else None)); hline(p, x0, x1, y + 28 + sh_, ink, 2)
         hover_plot(p, D, t, st, (x0, y + 28, x1 - x0, sh_), [(lab, vals, (fmt_rate if i < 2 else (lambda v: str(int(v)))), ink, y + 28 + sh_, sh_ / sc)])
         text(p, x0, y + 34 + sh_, D.span_label(), font(st, T12), t["muted"])
-        cap = (T_("Upload, its own scale: 0 to %s") % fmt_rate(sc)) if i == 1 else (T_("same scale as download") if False else T_("top %s") % (fmt_axis(sc) if i < 2 else str(int(sc))))
+        cap = up_cap(sc) if i == 1 else (T_("same scale as download") if False else T_("top %s") % (fmt_axis(sc) if i < 2 else str(int(sc))))
         text(p, x1, y + 34 + sh_, cap, font(st, T12), t["muted"], "r", raw=True)
     y += 28 + sh_ + 58
     # ledger: Devices / Protocols / Events in three columns
@@ -1876,12 +1894,15 @@ def root(p, D, t, dark, st, w, h):
             (w_pk, D.now_pk / tot_pk, (T_("%d packets/s") % D.now_pk) if not STATE.get("beginner") else pk_word(D), ink))
     lw_ = max(6, max(len(m[0]) for m in mets) + 1)     # the label column fits the longest word (fr: réception)
     mw_ = max(8, mw_ - (lw_ - 6))
+    if beg:      # Beginner: one plain sentence, no meters, no scale
+        text(p, L, sy, fit(T_("Speed right now") + ":  " + T_("Download") + " " + fmt_rate(D.now_down) + "   " + T_("Upload") + " " + fmt_rate(D.now_up), fb, cwid), fb, ink, raw=True)
+        mets = ()
     for i, (nm, fr, val, col) in enumerate(mets):
         x = L + (0 if narrow else i * cwid / 3); y = sy + (i * lh if narrow else 0)
         text(p, x, y, nm, fb, dim, raw=True)
         text(p, x + lw_ * ch, y, _meter(fr, mw_), f, red if fr > .85 else col, raw=True)
         text(p, x + (lw_ + 1 + mw_ + 2) * ch, y, val, f, ink, raw=True)
-    sy2 = sy + (3 * lh if narrow else lh)
+    sy2 = sy + (lh if beg else 3 * lh if narrow else lh)
     act = D.active()
     cnt_line = ("%s %d (%d %s)   %s %s" % (T_("devices"), len(D.devices), act, D.act_word(), T_("alerts"), D.alert_txt)) if beg else \
         ("%s %d (%d %s)   %s %s   %s %s   %s %s" % (T_("devices"), len(D.devices), act, D.act_word(), T_("alerts"), D.alert_txt,
@@ -1927,7 +1948,8 @@ def root(p, D, t, dark, st, w, h):
         text(p, x0, yb, (w_dn + " %s   " + w_up + " %s   " + T_("busiest") + " %s") % (fmt_rate(D.now_down), fmt_rate(D.now_up), fmt_rate(D.max)), f, ink, raw=True)
     else:
         text(p, x0, yb, (T_("down") + " %-10s " + T_("up") + " %-10s " + T_("max") + " %s   " + T_("up scale") + " %s") % (fmt_rate(D.now_down), fmt_rate(D.now_up), fmt_rate(D.max), fmt_rate(txtop)), f, ink, raw=True)
-    text(p, x0, yb + lh, T_("Each column = 5 seconds"), f, dim, raw=True)
+    if not beg:
+        text(p, x0, yb + lh, T_("Each column = 5 seconds"), f, dim, raw=True)
     # ---- devices: an iftop table: name, rx, tx, share
     inner = int((dv[2] - 28) / ch)
     vmax = max([d["up"] + d["down"] for d in D.busy()] + [1])
@@ -2042,8 +2064,11 @@ def phosphor(p, D, t, dark, st, w, h):
     hover_plot(p, D, t, st, (sx, sy, sw, sh), [("Download", D.dn_mean, fmt_rate, t["s1"], sy + sh, sh / D.top), ("Upload", D.up_mean, fmt_rate, t["s2"], sy + sh, sh / D.top)])
     for k, lab in ((0, "%s ago" % fmt_duration(D.axis_s)), (1, "%s ago" % fmt_duration(D.axis_s / 2)), (2, "now")):
         text(p, sx + sw * k / 2, sy + sh + 4, lab, fs, dim, "l" if k == 0 else "c" if k == 1 else "r", raw=True)
-    text(p, sc[0] + 16, sc[1] + sc[3] - 26, T_("SOLID = RECEIVED · DASHED = SENT"), fs, dim, raw=True)
-    text(p, sc[0] + sc[2] - 16, sc[1] + sc[3] - 26, T_("FULL SCALE") + " " + fmt_rate(D.top), fs, dim, "r", raw=True)
+    if STATE.get("beginner"):
+        text(p, sc[0] + 16, sc[1] + sc[3] - 26, T_("Solid line: coming in. Dashed line: going out."), fs, dim, raw=True)
+    else:
+        text(p, sc[0] + 16, sc[1] + sc[3] - 26, T_("SOLID = RECEIVED · DASHED = SENT"), fs, dim, raw=True)
+        text(p, sc[0] + sc[2] - 16, sc[1] + sc[3] - 26, T_("FULL SCALE") + " " + fmt_rate(D.top), fs, dim, "r", raw=True)
     # ---- readout: all four meters at once; a > marks the one that is being read out (moves every 5 s)
     mets = ((T_("RECEIVING" if D.live else "LAST RECEIVED"), D.now_down, fmt_rate(D.now_down), max(D.top, 1)), (T_("SENDING" if D.live else "LAST SENT"), D.now_up, fmt_rate(D.now_up), max(D.up_peak, 1)),
             (T_("BUSIEST SECOND"), D.max, fmt_rate(D.max), max(D.max, 1)), (T_("PACKETS / S"), D.now_pk, str(D.now_pk), max(max(D.pk_mean + [1]), 1)))

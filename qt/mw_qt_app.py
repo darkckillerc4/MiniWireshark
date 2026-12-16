@@ -1965,7 +1965,7 @@ class Window(QtWidgets.QMainWindow):
         while lay.count():
             lay.takeAt(0)
         indent = 28 if self.style_name() == "Atlas" else 0
-        lay.setContentsMargins(indent, 0, 0, 0)
+        lay.setContentsMargins(indent, 0, 0, 10 if self.style_name() == "Blueprint" else 0)     # clear of the drawing ruler
         if hug and place in ("c", "r"):
             lay.addStretch(1)
         lay.addWidget(self.banner)
@@ -2913,6 +2913,12 @@ class Window(QtWidgets.QMainWindow):
         self.beginner_mode = bool(on)
         self.config.set("appearance.beginner_mode", self.beginner_mode)
         (self.btn_beginner if on else self.btn_advanced).setChecked(True)
+        eng = load_style_engine()
+        if eng is not None:           # the engine words its pages for the mode at once, not at the next style change
+            eng.STATE["beginner"] = self.beginner_mode
+            dv = self.tabs.get("dash")
+            if dv is not None and hasattr(dv, "on_style") and not isinstance(dv, PendingTab):
+                dv.on_style()
         if self.current_name() not in self.visible_names():
             self.goto("dash")
         self._place_chrome()        # Beginner: the essentials + "More"
@@ -3163,18 +3169,12 @@ class Window(QtWidgets.QMainWindow):
         detail = head[1] if head else st.headline
         slug = label.lower().replace(" ", "-")
         up_s = int(time.time() - getattr(self, "_cap_t0", time.time()))
-        live = self.ctl.data_mode in ("live", "demo")
         detail_h = head[1] if head else self.overall_status().headline
         self.page_folio.setTextFormat(Qt.PlainText)
-        if look == "Blueprint":       # title block: DWG | SCALE | REV
-            folio = (f"{T('DWG')} {self._roman(n)}/{self._roman(len(vis))}"
-                     f"  |  {T('SCALE')} 1:1"
-                     f"  |  {T('REV')} {getattr(mw, 'SCRIPT_VERSION', '')}")
-        elif look == "Fiber":         # a port line with a live LED
-            led = self.shell_k["good"] if live else self.shell_k["muted"]
-            folio = (f"<span style='color:{led}'>●</span> " +
-                     (T("link up") if live else T("link idle")))
-            self.page_folio.setTextFormat(Qt.RichText)
+        if look == "Blueprint":       # title block: the sheet number only (no decorative scale / revision)
+            folio = f"{T('Sheet')} {self._roman(n)}/{self._roman(len(vis))}" if not self.beginner_mode else ""
+        elif look == "Fiber":         # no decorative "link up" dot: a title needs no status lamp
+            folio = ""
         elif look == "Studio":        # the slate: only a real capture's time
             folio = (T("Watching for") + " {:02d}:{:02d}:{:02d}".format(
                 up_s // 3600, up_s // 60 % 60, up_s % 60)) \
@@ -3214,9 +3214,8 @@ class Window(QtWidgets.QMainWindow):
             "Studio": (T("Watching for") + " {:02d}:{:02d}:{:02d}".format(
                 up_s // 3600, up_s // 60 % 60, up_s % 60)
                 if self.ctl.data_mode == "live" else ""),
-            "Blueprint": T("MiniWireshark") + f" · {T('Sheet')} "
-                         f"{self._roman(n)}/{self._roman(total)}"
-                         f" · REV {getattr(mw, 'SCRIPT_VERSION', '')}",
+            "Blueprint": "" if self.beginner_mode else T("MiniWireshark") + f" · {T('Sheet')} "
+                         f"{self._roman(n)}/{self._roman(total)}",
             "": T({"idle": "Stopped", "live": "Watching",      # Tk's state
                    "demo": "Demo data",
                    "offline": "Reading a file, not live",
@@ -4247,8 +4246,8 @@ def modern_qss(k, look):
     QPushButton:checked, QToolButton:checked {{ background:{pressed};
         color:{fg}; border-color:{edge}; }}
     QPushButton:disabled, QToolButton:disabled, QComboBox:disabled,
-    QLineEdit:disabled {{ color:{k['disabled']}; background:transparent;
-        border:1px solid transparent; }}
+    QLineEdit:disabled {{ color:{k['disabled']}; background:{mix(bg, fg, .04)};
+        border:1px solid {mix(bg, fg, .14)}; }}
     QPushButton:focus, QToolButton:focus, QCheckBox:focus, QRadioButton:focus
         {{ border-color:{k['border']}; }}
     QPushButton#primary {{ background:{accent}; color:{k['accent_fg']};
@@ -4577,8 +4576,9 @@ def chrome_qss(k, look):
         QPushButton#primary {{ background:{mix(bg, fg, .28)}; color:{fg};
             border:1px solid {fg}; font-weight:700; }}
         QPushButton#primary:hover {{ background:{mix(bg, fg, .4)}; }}
-        QToolButton#segment:checked {{ background:transparent; border:0;
-            color:{acc}; font-weight:700; }}
+        QToolButton#segment:checked {{ background:{acc}; border:0;
+            color:{bg}; font-weight:700; }}
+        QToolButton#segment:!checked {{ border:1px solid {mix(bg, fg, .5)}; }}
         QLineEdit#search, QLineEdit#capFilter {{ background:transparent;
             border:1px solid transparent; border-bottom:1px solid {fg};
             border-radius:0;
@@ -4601,6 +4601,9 @@ def chrome_qss(k, look):
         QPushButton#primary {{ background:{acc}; color:{bg};
             border:1px solid {acc}; font-weight:700; }}
         QPushButton#primary:hover {{ background:{mix(acc, bg, .15)}; }}
+        QToolButton#segment:checked {{ background:{mix(bg, acc, .32)}; color:{acc};
+            border:1px solid {acc}; font-weight:700; }}
+        QToolButton#segment:!checked {{ border:1px solid {mix(bg, acc, .5)}; }}
         QLineEdit#search, QLineEdit#capFilter {{ background:transparent;
             border:1px solid transparent;
             border-bottom:1px solid {mix(bg, acc, .6)};

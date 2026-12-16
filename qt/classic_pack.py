@@ -112,6 +112,10 @@ def classic_qt_tokens(t, palette=None, name=""):
         k["hdr_btn"] = _mix(k["header_bg"], "#ffffff", .10)
         k["hdr_edge"] = _mix(k["header_bg"], "#ffffff", .26)
         k["hdr_hover"] = _mix(k["header_bg"], "#ffffff", .18)
+    elif not hc and " HC" not in f" {name}":
+        # Classic light: a mid blue band, so the Light theme does not open on a near-black strip
+        k["header_bg"] = "#385587"
+        k["hdr_btn"], k["hdr_edge"], k["hdr_hover"] = ("#4a6598", "#7a92bd", "#5774a6")
     else:
         k["hdr_btn"], k["hdr_edge"], k["hdr_hover"] = (
             "#3a4a68", "#56688a", "#46577a")
