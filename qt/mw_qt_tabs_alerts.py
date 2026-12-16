@@ -58,7 +58,7 @@ class DetailCard(QtWidgets.QFrame):
         self.h2 = self._h(T("What to do")); self.steps = self._body()
         self.h3 = self._h(T("What was seen")); self.seen = self._body(); self.seen.setObjectName("muted")
         self.primary = QtWidgets.QPushButton(); self.primary.setObjectName("alertAct")      # the card's own look, never the loud solid CTA
-        self.ackb = QtWidgets.QPushButton(T("Ignore: I know this"))
+        self.ackb = QtWidgets.QPushButton(T("I know about this"))
         self.copy = QtWidgets.QPushButton(T("Copy report"))
         self.more = QtWidgets.QPushButton(T("Details"))
         self.note = self._body(); self.note.setObjectName("muted"); self.note.setText(T(txt().DISCLAIMER))
@@ -183,7 +183,7 @@ class DetailCard(QtWidgets.QFrame):
         self.steps.setText("\n".join("%d.  %s" % (i + 1, s) for i, s in enumerate(steps)))
         self.seen.setText(T(seen) if seen else ""); self.h3.setVisible(bool(seen)); self.seen.setVisible(bool(seen))
         self.primary.setText(act); self.ackb.setEnabled(not ackd)
-        self.ackb.setText(T("Ignore: I know this") if not ackd else T("Already handled"))
+        self.ackb.setText(T("I know about this") if not ackd else T("Already handled"))
         self.primary.setToolTip(act); self.ackb.setToolTip(self.ackb.text())
 
 

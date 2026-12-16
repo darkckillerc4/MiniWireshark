@@ -36044,7 +36044,7 @@ If you do not recognise it, press Got it only after checking the device. ¦ Si v
 If you do not trust it, disconnect it. ¦ Si vous ne lui faites pas confiance, déconnectez-le. ¦ Si no confía en él, desconéctelo.
 If you do not, change your Wi-Fi password. ¦ Sinon, changez le mot de passe de votre Wi-Fi. ¦ Si no, cambie la contraseña de su Wi-Fi.
 If you know it, press Got it. ¦ Si vous le connaissez, appuyez sur Compris. ¦ Si lo conoce, pulse Entendido.
-Ignore: I know this ¦ Ignorer : je sais ce que c'est ¦ Ignorar: lo conozco
+I know about this ¦ Je suis au courant ¦ Estoy al tanto
 Item ¦ N° ¦ N.º
 Joined ¦ Arrivé ¦ Se unió
 Legend ¦ Légende ¦ Leyenda
@@ -36475,6 +36475,19 @@ Kinds of traffic ¦ Types de trafic ¦ Tipos de tráfico
 Share ¦ Part ¦ Parte
 %s used ¦ %s utilisés ¦ %s usados
 Share of traffic ¦ Part du trafic ¦ Parte del tráfico
+Page %d of %d ¦ Page %d sur %d ¦ Página %d de %d
+Your network now ¦ Votre réseau en ce moment ¦ Su red ahora mismo
+1 device active ¦ 1 appareil actif ¦ 1 dispositivo activo
+%d devices active ¦ %d appareils actifs ¦ %d dispositivos activos
+%s alerts ¦ %s alertes ¦ %s alertas
+No alerts kept ¦ Aucune alerte conservée ¦ Ninguna alerta guardada
+1 device is new to you ¦ 1 appareil est nouveau pour vous ¦ 1 dispositivo es nuevo para usted
+%d devices are new to you ¦ %d appareils sont nouveaux pour vous ¦ %d dispositivos son nuevos para usted
+SECURITY CHECK DONE ¦ VÉRIFICATION DE SÉCURITÉ TERMINÉE ¦ REVISIÓN DE SEGURIDAD TERMINADA
+Event log ¦ Journal des événements ¦ Registro de eventos
+Summary ¦ Résumé ¦ Resumen
+Devices on your network ¦ Appareils de votre réseau ¦ Dispositivos de su red
+What the marks mean ¦ Ce que signifient les repères ¦ Qué significan las marcas
 """
 
 I18N = {"fr": {}, "es": {}}
