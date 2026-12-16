@@ -2014,17 +2014,10 @@ class Window(QtWidgets.QMainWindow):
         """The example-data note in the style's own voice (one sentence,
         naming the one Start button in the header, in the words that
         button carries)."""
-        look = self.style_name()
         start = split_emoji(T(mw.tr("btn_start")))[1].strip()
         base = T("You're looking at example data. Press %s to see your "
                  "own network.") % start
-        return {"Atlas": T("Note.") + " " + base,
-                "Blueprint": T("NOTE 1:") + " " + base,
-                "Root": base,        # Beginner only: sentences, set in the mono face
-                "Phosphor": base,
-                "Scope": T("Simulated") + " | " + base,
-                "Studio": base,
-                }.get(look, base)
+        return base          # Beginner only: a plain sentence in every look; the look keeps its type and colour, not note codes
 
     def _banner_wanted(self):
         return bool(self.beginner_mode and self.modern_on() and
@@ -3219,7 +3212,7 @@ class Window(QtWidgets.QMainWindow):
             folio = (T("Watching for") + " {:02d}:{:02d}:{:02d}".format(
                 up_s // 3600, up_s // 60 % 60, up_s % 60)) \
                 if self.ctl.data_mode == "live" else ""
-        if look == "Root":            # prompt, command, comment, cursor
+        if look == "Root" and not self.beginner_mode:   # prompt, command, comment, cursor
             title = "./" + slug
             detail_h = "# " + (detail or detail_h) + " ▮"
             detail = detail_h
@@ -3255,7 +3248,7 @@ class Window(QtWidgets.QMainWindow):
             "Studio": (T("Watching for") + " {:02d}:{:02d}:{:02d}".format(
                 up_s // 3600, up_s // 60 % 60, up_s % 60)
                 if self.ctl.data_mode == "live" else ""),
-            "Blueprint": "" if self.beginner_mode else T("MiniWireshark") + f" · {T('Sheet')} "
+            "Blueprint": (T("Page %d of %d") % (n, total)) if self.beginner_mode else T("MiniWireshark") + f" · {T('Sheet')} "
                          f"{self._roman(n)}/{self._roman(total)}",
             "": T({"idle": "Stopped", "live": "Watching",      # Tk's state
                    "demo": "Demo data",
@@ -3475,14 +3468,14 @@ class Window(QtWidgets.QMainWindow):
         return {
             # never a number that reads as a count: roman numerals
             "Signal / Voltage": self._roman(n),
-            "Atlas": T("Plate") + f" {self._roman(n)}",
+            "Atlas": "" if self.beginner_mode else T("Plate") + f" {self._roman(n)}",
             "Scope": "" if self.beginner_mode else "CH " + self._roman(n),
             "Fiber": T("port") + f" {self._roman(n)}",
-            "Blueprint": T("Sheet") + f" {self._roman(n)}/"
+            "Blueprint": "" if self.beginner_mode else T("Sheet") + f" {self._roman(n)}/"
                          f"{self._roman(total)}",
             "Studio": self._roman(n),
             "Swiss": self._roman(n),
-            "Root": f"root@mw:~/{slug}#",
+            "Root": "" if self.beginner_mode else f"root@mw:~/{slug}#",
             "Phosphor": ">",
         }.get(look, "")
 

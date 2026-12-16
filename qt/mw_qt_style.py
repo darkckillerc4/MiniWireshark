@@ -567,6 +567,10 @@ class Data:
         _m = re.match(r"\s*(\d+)", self._head or "")
         self.head_n = int(_m.group(1)) if _m else (0 if self._head and self.level in ("ok", "unknown", "notice") else self.count)
         self.unnamed = [x for x in self.devices if x.get("unnamed")]
+        self.new_n = len(self.unnamed)
+        if STATE.get("beginner") and self.unnamed:      # Beginner: said once in the head, never a chip on every row
+            self.devices = [dict(x, unnamed=False) for x in self.devices]
+            self.unnamed = []
 
     def X(self, x, w, i):
         return x + w * (self.slots - self.nb + i) / max(self.slots - 1, 1)
@@ -589,6 +593,13 @@ class Data:
         return T_("1 thing to check") if n == 1 else T_("%d things to check") % n
 
     def detail(self):
+        d = self._detail()
+        n = getattr(self, "new_n", 0)
+        if STATE.get("beginner") and n:
+            d = ((d + ". ") if d else "") + (T_("1 device is new to you") if n == 1 else T_("%d devices are new to you") % n)
+        return d
+
+    def _detail(self):
         if self._det is not None:
             return self._det
         if not self.warn:
@@ -1357,12 +1368,15 @@ def scope(p, D, t, dark, st, w, h):
     if narrow and vh_:      # narrow: the panel ends exactly above the action buttons, and what is inside shrinks to fit (never a caption behind them)
         panel_h = max(330, min(560, vh_ - 6 - y))
     pr = (m, y, w - 2 * m, panel_h)
-    inner = paint_card(p, pr, st, t, "Instruments", dark=dark)
+    inner = paint_card(p, pr, st, t, T_("Your network now") if STATE.get("beginner") else "Instruments", dark=dark)
     ix, iy, iw, ih = inner.x(), inner.y() + 2, inner.width(), inner.height()
     # readout strip
     strip = (T_("Devices") + " %d" % D.active(), T_("Alerts") + " " + D.alert_txt, pk_stat(D)[0] + " " + pk_stat(D)[1], T_("Peak") + " " + fmt_rate(D.max))
     if STATE.get("beginner"):
-        strip = (T_("Devices") + " %d" % D.active(), T_("Alerts") + " " + D.alert_txt, T_("Speed right now") + ": " + T_("Download") + " " + fmt_rate(D.now_down) + ", " + T_("Upload") + " " + fmt_rate(D.now_up))
+        _na = D.active()
+        strip = ((T_("1 device active") if _na == 1 else T_("%d devices active") % _na),
+                 ((T_("1 alert") if D.alert_txt == "1" else T_("%s alerts") % D.alert_txt) if D.alert_txt.isdigit() else T_("No alerts kept")),
+                 T_("Speed right now") + ": " + T_("Download") + " " + fmt_rate(D.now_down) + ", " + T_("Upload") + " " + fmt_rate(D.now_up))
     sx = ix
     for s in strip:
         sw_ = text(p, sx, iy, s, num_font(st, T14, True, role="mono"), t["text"], raw=True); sx += sw_ + 14

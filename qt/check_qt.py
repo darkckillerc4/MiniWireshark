@@ -1263,7 +1263,7 @@ JARGON = _re.compile(r"systemctl|\bpkts?\b|pkt/s|retrans|handshake|802\.11|\[ ?F
                      r"|\bgrep\b|(?-i:\bNOT RUN\b|\bPROBLEM\b|\bCH [IVX]+\b|\[CH\d|\bF[1-9]\b)|Up/Down: choose|Space: mark|Enter: open|\[ ?\]", _re.I)
 # shell syntax a home user never meets: a leading "$ ", "> " or "./", a bracketed word ("[DEMO]", "[beginner]", "[ Stop ]")
 SHELLISH = _re.compile(r"^\s*(\$ |> |\./|# )|\[ ?[A-Za-z][\w .'/-]*? ?\]")
-SHELLISH_ENFORCED = ("dash",)      # views where shell syntax fails (the shell's own chrome always fails); other views warn until their owners clean them
+SHELLISH_ENFORCED = None      # None: shell syntax fails on every view (round P)
 JARGON_WARN_VIEWS = ()      # empty: the guard fails for every view, except the exact (look, view) pairs below
 # Round 12: these still say it (another owner's files; patch requests with file:line went to N2/N3). Warn only, remove each pair
 # when its fix has merged. Nothing else may be listed here.
@@ -1330,7 +1330,7 @@ def jargon_checks(win, tag, name):
         m = JARGON.search(s)
         shellish = SHELLISH.search(s)
         if not m and shellish:
-            if name not in SHELLISH_ENFORCED and s not in chrome:
+            if SHELLISH_ENFORCED is not None and name not in SHELLISH_ENFORCED and s not in chrome:
                 m = shellish
                 msg = f"{tag}/{name}: Beginner shell syntax {m.group(0)!r} in {s[:50]!r}"
                 if msg not in JARGON_WARNED:      # another owner's view: reported, patch request filed

@@ -163,7 +163,7 @@ Until a name exists in an older tree, guard with `getattr(obj, "name", None)`.
 | `win.overall_status(force=False) -> Status` | `Status(level, headline, detail, count, items, target, n_alert, n_health)`. THE one verdict; see "One count" below. `items = [(kind, key, title, view)]`; headline already translated. Cached 700 ms; `win.status_changed` fires on change. |
 | `win.empty_state(parent, kind, title, body, action=None) -> EmptyState` | `kind` in `idle / nodata / filtered / pending`; `action=(label, callable)`; defaults: idle = Start watching, nodata = Try Demo Mode. `.set(title, body, action)`, `.button` (focusable). Painted by `eng.paint_empty` when the style engine has it. |
 | `win.set_head(view, title, detail="", level="ok")` | the page head's words and status mark for a view (default: tab label + the overall status). |
-| `win.view_folio(name) -> str` | the style's folio from the view's index in `TAB_ORDER` (same in Beginner and Advanced). |
+| `win.view_folio(name) -> str` | the style's folio from the view's index in `TAB_ORDER` (Advanced only for Atlas plate, Blueprint sheet and Root prompt: empty in Beginner). |
 | `win.set_busy(text=None)` | 2 px indeterminate accent line under the toolbar + the words in the status bar; `None` clears. |
 | `qa.PAGE_MARGIN` (24), `qa.PAGE_MARGIN_NARROW` (16), `qa.page_margin(width)`, `qa.CONTROL_H` (32), `qa.PRIMARY_H` (36) | the one grid; the shell applies the margin to the view area. |
 | `qa.field(label, widget)`, `qa.fit_combo(combo, longest=None)`, `qa.note(text, max_w=640)`, `qa.count_text(shown, total, one, many)` | label+control as one flow item; combo sized to its longest item; wrapped 12 px note; "Showing 7 of 14" / "14 devices". |
@@ -330,3 +330,7 @@ says "Last reading, N min ago". Views and painters follow one rule:
   `contrast_checks` now renders scroll-area viewports (boards were never inspected); `JARGON_WARN_PAIRS` / `SEL_WARN_PAIRS` list the
   (look, view) pairs another owner still has to fix (warn only).
 - Beginner Root/Phosphor/Scope: no numbered nav strip, no F-keys or `[CHn ...]` chrome.
+
+
+## Beginner text guard (round P)
+No Beginner text on any view may start with `$ `, `> `, `./`, `# ` or contain a bracketed [word]; `check_qt.py` fails on every view (SHELLISH_ENFORCED = None). Look character in Beginner comes from type, layout and colour, not shell syntax or drawing-sheet codes. A device flagged new is said once in the view head ("N devices are new to you"), never as a chip per row.
