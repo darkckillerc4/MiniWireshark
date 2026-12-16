@@ -458,10 +458,16 @@ class Swiss(Base):
 class Root(Base):
     m, gap, head_h, row = 8, 0, 26, 22
 
+    _beg = False
+
+    def _tx(self):
+        return 224 if self._beg else 176
+
     def rh(self, e, cw, board):
+        self._beg = bool(board.ctx.get("beg"))
         if not serious(e):
             return 22
-        return 8 + 20 * self.titn(e, 14, cw - 176, 3, True, "mono") + 20 * self.wrapn(board, e, 14, cw - 190 - 28, 3, "mono") + 36
+        return 8 + 20 * self.titn(e, 14, cw - self._tx(), 3, True, "mono") + 20 * self.wrapn(board, e, 14, cw - self._tx() - 14 - 28, 3, "mono") + 36
 
     def head_paint(self, ink, r, e, st):
         ink.tx(r.x(), r.y() + 5, "-- %s --" % e["title"], 14, ink.t["accent"], True, "mono")
@@ -475,29 +481,40 @@ class Root(Base):
         else:
             fg = t["text"] if e["sev"] != "INFO" else t["muted"]
         ink.tx(r.x(), y + 2, e["when"], 14, fg if st.sel else t["muted"], False, "mono", num=True, w=80)
-        ink.tx(r.x() + 86, y + 2, ("[!]" if e["sev"] != "INFO" else " - ") + " " + (lvl if not e["ack"] else "ok  "), 14, col, e["sev"] != "INFO", "mono")
+        if self._beg:                       # plain words for a Beginner, not a log level
+            lvl = (T("Done") if e["ack"] else {"DANGER": T("Danger"), "WARNING": T("Warning"), "INFO": T("Info")}[e["sev"]]).lower()
+            ink.tx(r.x() + 86, y + 2, lvl, 14, col, e["sev"] != "INFO", "mono", w=self._tx() - 92)
+        else:
+            ink.tx(r.x() + 86, y + 2, ("[!]" if e["sev"] != "INFO" else " - ") + " " + (lvl if not e["ack"] else "ok  "), 14, col, e["sev"] != "INFO", "mono")
         title = ("+ " if e.get("group") and not e.get("open") else "- " if e.get("group") else "") + e["title"] + ((" -- " + e["who"]) if e["who"] and e["who"] not in e["title"] else "")
         if s:
-            h0 = ink.para(r.x() + 176, y + 2, title, 14, fg, r.width() - 176, 3, True, "mono")
-            h = ink.para(r.x() + 176, y + 6 + h0, "-> " + e["meaning"], 14, t["text"], r.width() - 190 - 28, 3, False, "mono")
-            buttons(ink, r.x() + 176, y + 10 + h0 + h, e, r.width() - 176)
+            h0 = ink.para(r.x() + self._tx(), y + 2, title, 14, fg, r.width() - self._tx(), 3, True, "mono")
+            h = ink.para(r.x() + self._tx(), y + 6 + h0, "-> " + e["meaning"], 14, t["text"], r.width() - self._tx() - 14 - 28, 3, False, "mono")
+            buttons(ink, r.x() + self._tx(), y + 10 + h0 + h, e, r.width() - self._tx())
         else:
-            ink.tx(r.x() + 176, y + 2, title, 14, fg, False, "mono", w=r.width() - 176)
+            ink.tx(r.x() + self._tx(), y + 2, title, 14, fg, False, "mono", w=r.width() - self._tx())
 
 
 # --------------------------------------------------------------------------- Phosphor: a BBS message menu
 class Phosphor(Base):
     m, gap, head_h, top, row = 22, 0, 28, 52, 26
 
+    _beg = False
+
+    def _tx(self):
+        return 150 if self._beg else 76
+
     def rh(self, e, cw, board):
+        self._beg = bool(board.ctx.get("beg"))
         if not serious(e):
             return 26
-        return 8 + 20 * self.titn(e, 14, cw - 166, 3, True, "mono") + 20 * self.wrapn(board, e, 14, cw - 90, 3, "mono") + 38
+        return 8 + 20 * self.titn(e, 14, cw - self._tx() - 90, 3, True, "mono") + 20 * self.wrapn(board, e, 14, cw - 90, 3, "mono") + 38
 
     def decor(self, ink, board, W, H):
         t = ink.t
         ink.tx(self.m, 12, "== " + T("MESSAGES") + " ==", 18, t["accent"], True, "mono")
-        ink.tx(W - self.m, 16, T("Up/Down: choose   Enter: open   Space: mark"), 12, t["muted"], False, "mono", align="r", w=W * .5)
+        if not board.ctx.get("beg"):         # key hints are for Advanced; a Beginner just clicks
+            ink.tx(W - self.m, 16, T("Up/Down: choose   Enter: open   Space: mark"), 12, t["muted"], False, "mono", align="r", w=W * .5)
         p = ink.p; p.setPen(ink.e.pen(t["muted"], 1, [3, 3])); p.setBrush(Qt.NoBrush)
         p.drawRect(QRectF(self.m - 10, 46, W - 2 * self.m + 20, max(H - 56, 20)))
 
@@ -514,16 +531,19 @@ class Phosphor(Base):
         elif e["sev"] == "INFO":
             fg = t["muted"]
         tag = "[!]" if e["sev"] == "DANGER" else "[?]" if e["sev"] == "WARNING" else "[i]"
-        ink.tx(r.x(), y + 4, "%02d" % (e.get("num", e["n"]) if not e.get("group") else 0), 14, fg, False, "mono", num=True)
-        ink.tx(r.x() + 34, y + 4, tag, 14, fg, True, "mono")
+        if self._beg:                        # a plain word, not a list number and a bracket code
+            ink.tx(r.x(), y + 4, (T("Done") if e["ack"] else {"DANGER": T("Danger"), "WARNING": T("Warning"), "INFO": T("Info")}[e["sev"]]).upper(), 14, fg, True, "mono", w=140)
+        else:
+            ink.tx(r.x(), y + 4, "%02d" % (e.get("num", e["n"]) if not e.get("group") else 0), 14, fg, False, "mono", num=True)
+            ink.tx(r.x() + 34, y + 4, tag, 14, fg, True, "mono")
         title = ("+ " if e.get("group") and not e.get("open") else "- " if e.get("group") else "") + e["title"]
         ink.tx(r.right(), y + 4, e["when"], 14, fg if st.sel else t["muted"], False, "mono", align="r", num=True)
         if s:
-            h0 = ink.para(r.x() + 76, y + 4, title, 14, fg, r.width() - 76 - 90, 3, True, "mono")
-            h = ink.para(r.x() + 76, y + 8 + h0, e["meaning"], 14, t["text"], r.width() - 90, 3, False, "mono")
-            buttons(ink, r.x() + 76, y + 12 + h0 + h, e, r.width() - 76)
+            h0 = ink.para(r.x() + self._tx(), y + 4, title, 14, fg, r.width() - self._tx() - 90, 3, True, "mono")
+            h = ink.para(r.x() + self._tx(), y + 8 + h0, e["meaning"], 14, t["text"], r.width() - 90, 3, False, "mono")
+            buttons(ink, r.x() + self._tx(), y + 12 + h0 + h, e, r.width() - self._tx())
         else:
-            ink.tx(r.x() + 76, y + 4, title, 14, fg, False, "mono", w=r.width() - 76 - 90)
+            ink.tx(r.x() + self._tx(), y + 4, title, 14, fg, False, "mono", w=r.width() - self._tx() - 90)
 
 
 SKINS = {"Sleek": Sleek, "Signal": Signal, "Atlas": Atlas, "Scope": Scope, "Fiber": Fiber, "Blueprint": Blueprint,

@@ -371,12 +371,16 @@ class HealthView(QtTab):
             i += 1
             todo = T(HEALTH_DO.get(k, "")) if sev in ("danger", "warning") and HEALTH_DO.get(k) else ""
             title = T(_txt().BEG_TITLE[k]) if beg and k in _txt().BEG_TITLE else T(labels[k])
-            if k in self._stale:                 # no figure under a Not live badge, and the sentence is said once (the page head), not on every row
+            if k in self._stale and not beg:     # no figure under a Not live badge, and the sentence is said once (the page head), not on every row
                 txt_ = ""
+            elif beg and sev == "unknown":       # a Beginner's tile always says something: when the check runs
+                txt_ = T("Checked only while watching")
             elif beg:                            # a Beginner reads one plain sentence; the figures stay in the tooltip
                 txt_ = T((_txt().BEG_BAD if sev in ("danger", "warning") else _txt().BEG_OK).get(k, "")) if sev != "unknown" else ""
             else:
                 txt_ = tr_check(txt_)
+            if todo and txt_ and todo.strip(" .").lower() in txt_.lower():
+                todo = ""                        # the advice is already the sentence: never said twice
             return dict(kind="row", key=k, sev=sev, title=title, detail=txt_, todo=todo, n=i, i=i, beg=beg, stale=k in self._stale,
                         idle=k in self._stale and sev == "unknown", last=self._last.get(k, ""),
                         tip="%s: %s\n%s" % (title, board().sys_word(sev), txt_ or T("Checks only run while watching.")))
