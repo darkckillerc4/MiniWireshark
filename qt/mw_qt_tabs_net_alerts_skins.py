@@ -27,7 +27,18 @@ def lum(c):
 
 def on(col, t):
     """Whichever of the page's own inks reads best on a filled block of colour col."""
-    return max((t["bg"], t["text"], t["on_accent"]), key=lambda k: abs(lum(k) - lum(col)))
+    return max((t["bg"], t["text"], t["on_accent"]), key=lambda k: wcag(k, col))
+
+
+def wcag(a, b):
+    """WCAG contrast ratio of two #rrggbb colours."""
+    def rl(c):
+        c = c.lstrip("#")
+        v = [int(c[i:i + 2], 16) / 255 for i in (0, 2, 4)] if len(c) >= 6 else [.5] * 3
+        v = [x / 12.92 if x <= .03928 else ((x + .055) / 1.055) ** 2.4 for x in v]
+        return .2126 * v[0] + .7152 * v[1] + .0722 * v[2]
+    la, lb = rl(a), rl(b)
+    return (max(la, lb) + .05) / (min(la, lb) + .05)
 
 
 def tone(t, e):

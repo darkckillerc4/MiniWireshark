@@ -372,7 +372,7 @@ def f_signal(c, p, r, it, sel, hov, row):
     col = it["kc"]
     c.eng.box(p, QRectF(x, cy - 12, w, 24), col)
     tx(c, p, x + w / 2, cy, kind_word(it["tag"]).upper(), c.f(12, True),
-       t["on_accent"], al="c")
+       max((t["on_accent"], t["text"], t["bg"]), key=lambda k: c.eng.contrast(k, col)), al="c")   # the best ink on this kind's chip
     x += w + 16
     tx(c, p, x, cy, it["who"], c.f(14, True), t["text"], 170)
     tx(c, p, x + 186, cy, it["text_do"], c.f(14), t["text"],
@@ -504,8 +504,8 @@ def f_studio(c, p, r, it, sel, hov, row):
     bx = lx + 4 + (lw - bw - 8) * frac
     col = it["kc"]
     tint(p, QRectF(bx, r.y() + 6, bw, r.height() - 12), col,
-         .28 if not sel else .5, 3)
-    c.eng.box(p, QRectF(bx, r.y() + 6, bw, r.height() - 12), None, col, 1.2,
+         .28, 3)                       # the same wash when selected: the text must stay readable on it
+    c.eng.box(p, QRectF(bx, r.y() + 6, bw, r.height() - 12), None, col, 2.4 if sel else 1.2,
               radius=3)
     tx(c, p, bx + 8, cy, it["text_do"], c.f(13), t["text"], bw - 14)
 

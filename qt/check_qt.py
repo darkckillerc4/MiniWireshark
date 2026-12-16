@@ -699,13 +699,7 @@ def contrast_checks(win, tag, name="dash"):
 
 # Round 12: painted text another owner's painter still draws under 4.5:1, found when the guard began to read scroll-area viewports
 # (boards were never inspected) and selected rows. Warn only; patch requests with file:line went to N2/N3. Remove a pair when fixed.
-PAINT_WARN_PAIRS = {
-    ("Signal / Voltage", "feed"),     # tools_skin.py f_signal ~373: chip text t["on_accent"] on it["kc"] (#c77d00) is 3.3:1: pick the better of on_accent/text
-    ("Signal / Voltage", "alerts"),   # net_alerts_skins.py Signal chip: "WARNING" in white on warn_dot #B87400 is 3.79:1
-    ("Studio", "timeline"),           # tools_skin.py f_studio ~506: a selected row tints the bar to .5 of it["kc"]: text 4.1:1 on #757575; keep .28 and outline
-    ("Root", "health"),               # net_health_skins.py:528 and :533: the "-> todo" line stays t["text"] on the inverse (t["text"]) row: use t["bg"] when st.sel
-    ("Atlas", "security"),            # the "worth a look" line is 3.46:1 on the card ground: use t["muted"]/t["text"], not the warn tint
-}
+PAINT_WARN_PAIRS = set()    # (look, view) pairs whose painted-text contrast only warns; keep empty
 
 
 def warn_paint(fn, win, tag, name):
@@ -1212,13 +1206,7 @@ JARGON = _re.compile(r"systemctl|\bpkts?\b|pkt/s|retrans|handshake|802\.11|\[ ?F
 JARGON_WARN_VIEWS = ()      # empty: the guard fails for every view, except the exact (look, view) pairs below
 # Round 12: these still say it (another owner's files; patch requests with file:line went to N2/N3). Warn only, remove each pair
 # when its fix has merged. Nothing else may be listed here.
-JARGON_WARN_PAIRS = {
-    ("Root", "devices"), ("Root", "feed"), ("Root", "timeline"), ("Root", "websites"),    # tabs_bar.py:432  "$ grep -i" filter prompt
-    ("Root", "map"),                                                                      # tabs_net_map.py:575  "$ grep '!!' lan"
-    ("Root", "alerts"), ("Phosphor", "alerts"),                                           # tabs_net_alerts_skins.py:500 key hints; "[ ]" toggle
-    ("Phosphor", "health"),                                                               # tabs_net_health_skins.py:563 "PROBLEM" / "NOT RUN"
-    ("Atlas", "feed"), ("Scope", "feed"),                                                 # miniwireshark.py:11352 "(SSH) handshake" in Beginner
-}
+JARGON_WARN_PAIRS = set()   # (look, view) pairs whose Beginner jargon only warns; keep empty
 JARGON_WARNED = set()
 
 

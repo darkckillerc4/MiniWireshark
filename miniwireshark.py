@@ -11389,7 +11389,7 @@ def _tcp_app_from_payload(load, sport, dport):
     head = load[:16]
     if head.startswith(b"SSH-"):
         ver = load.split(b"\r\n", 1)[0][:40].decode("ascii", "ignore")
-        return "SSH", f"Remote terminal (SSH) handshake: {ver}"
+        return "SSH", f"Remote terminal (SSH) connection starting: {ver}"
     if 21 in (sport, dport) and (head[:4] in (b"220 ", b"220-", b"USER",
                                               b"PASS", b"230 ", b"331 ")):
         return "FTP", "File transfer (FTP, not encrypted)"
@@ -37316,7 +37316,7 @@ EVENT_PATTERNS = [
     (r"Router announcement \(IPv6\) — network (.+)", r"Annonce du routeur "
      r"(IPv6) — réseau \1", r"Anuncio del router (IPv6) — red \1"),
     (r"Announced itself: (.+)", r"S'est annoncé : \1", r"Se anunció: \1"),
-    (r"Remote terminal \(SSH\) handshake: (.+)", r"Terminal à distance "
+    (r"Remote terminal \(SSH\) connection starting: (.+)", r"Terminal à distance "
      r"(SSH), début de connexion : \1", r"Terminal remoto (SSH), inicio de "
      r"conexión: \1"),
     (_DHCP_WORDS + r" as “(.+)” got (\S+) for (.+)", r"{t1} en tant que "

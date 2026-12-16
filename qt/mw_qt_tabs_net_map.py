@@ -572,7 +572,7 @@ class Root(M):
             ink.tx(x_, y_, mark, 14, t["danger"] if mark == "!!" else t["text"], True, "mono")
             ink.tx(x_ + 90, y_, what, 14, t["muted"], False, "mono", w=cw3 - 100)
         ya = yb + 132
-        ink.tx(24, ya, "$ grep '!!' lan", 14, t["accent"], True, "mono")
+        ink.tx(24, ya, T("Open alerts") + ":" if getattr(self, "beg", False) else "$ grep '!!' lan", 14, t["accent"], True, "mono")
         hot = [l[2] for l in self.lines if l[2] and l[2]["alert"]]
         for j, n_ in enumerate(hot[:4]):
             ink.tx(24, ya + 26 + j * 22, "!! " + n_["label"].lower(), 14, t["danger"], True, "mono", w=cw3 * 1.5)
@@ -689,8 +689,8 @@ def place(style, nodes, W, H):
     return m.place(nodes, W, H)
 
 
-def paint(ink, style, nodes, r, sel, W, H, legend=False):
-    t = ink.t; m = get(style); m.nodes = nodes
+def paint(ink, style, nodes, r, sel, W, H, legend=False, beg=False):
+    t = ink.t; m = get(style); m.nodes = nodes; m.beg = beg
     ink.rect(QRectF(0, 0, W, H), t["bg"])
     m.bg(ink, W, H, r)
     m.edges(ink, nodes, r, sel)

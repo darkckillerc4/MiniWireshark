@@ -530,7 +530,7 @@ class Root(Base):
             ink.tx(nx, y + 2, e["title"], 14, fg, True, "mono", w=r.width() - 190)
             self.multi(ink, nx, y + 20, self.wrapped(None, e["detail"], 14, r.width() - 190, 3, "mono"), 14, t["muted"] if not loud(e) else fg, 18, False, "mono")
             if tail(e):
-                ink.tx(nx, y + 22 + 18 * max(1, len(dl)), "-> " + e["todo"], 14, t["text"], False, "mono", w=r.width() - 190)
+                ink.tx(nx, y + 22 + 18 * max(1, len(dl)), "-> " + e["todo"], 14, fg, False, "mono", w=r.width() - 190)
             return
         if e.get("idle"):                    # plain name first; the dotted name only as a dim suffix when it fits
             ink.tx(nx, y + 2, e["title"], 14, fg, False, "mono", w=r.width() - self.X1 - 12)
@@ -541,7 +541,7 @@ class Root(Base):
         ink.tx(nx, y + 2, e["key"] + ".check", 14, fg, False, "mono", w=self.X2 - self.X1 - 10)
         self.multi(ink, r.x() + self.X2, y + 2, dl, 14, fg, 18, False, "mono")
         if tail(e):
-            ink.tx(nx, y + 4 + 18 * max(1, len(dl)), "-> " + e["todo"], 14, t["text"], False, "mono", w=r.width() - self.X1 - 12)
+            ink.tx(nx, y + 4 + 18 * max(1, len(dl)), "-> " + e["todo"], 14, fg, False, "mono", w=r.width() - self.X1 - 12)
 
 
 # ---------------------------------------------------------------- Phosphor: SYSTEM DIAGNOSTICS

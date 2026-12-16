@@ -84,7 +84,8 @@ class Canvas(QtWidgets.QWidget):
             p.setRenderHint(QtGui.QPainter.Antialiasing); p.setRenderHint(QtGui.QPainter.TextAntialiasing)
             self.hot = []
             ink = b.Ink(p, e, style, dark, t, self.hot)
-            maps().paint(ink, style, self.nodes, self.centre, self.sel, self.width(), self.height(), self.legend)
+            maps().paint(ink, style, self.nodes, self.centre, self.sel, self.width(), self.height(), self.legend,
+                         beg=bool(getattr(getattr(self.view, "win", None), "beginner_mode", False)))
             if self.hasFocus():
                 p.setBrush(Qt.NoBrush); p.setPen(e.pen(self.view.win.tok("focus"), 2)); p.drawRect(QtCore.QRectF(1, 1, self.width() - 2, self.height() - 2))
         finally:

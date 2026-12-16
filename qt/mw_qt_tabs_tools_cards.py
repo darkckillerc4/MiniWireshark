@@ -257,7 +257,7 @@ def k_atlas(c, p, r, it, m, sp, sel):
     f = c.serif(14)
     f.setItalic(True)
     sk().tx(c, p, r.right() - 20, r.y() + 24, word(it["sev"]).lower(), f,
-            sev_col(c, it["sev"]) if it["sev"] != "ok" else t["muted"], al="r")
+            (t["warn"] if it["sev"] == "warning" else sev_col(c, it["sev"])) if it["sev"] != "ok" else t["muted"], al="r")   # warn_dot is a mark colour; words use the text-grade warn
 
 
 def k_scope(c, p, r, it, m, sp, sel):
