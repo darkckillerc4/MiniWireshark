@@ -318,3 +318,127 @@ class MeterDelegate(QtWidgets.QStyledItemDelegate):
         c.eng.box(p, QRectF(r.x() + 8, r.bottom() - 7, r.width() - 16, 3), mix(c.t["bg"], c.t["muted"], .25), None, 1, 1)
         c.eng.box(p, QRectF(r.x() + 8, r.bottom() - 7, w, 3), c.t["accent"] if not sel else c.t["on_accent"], None, 1, 1)
         p.restore()
+
+
+# ---------------------------------------------------------------------------
+#  Round N: one-column list forms for Fiber (rail), Swiss (type) and Root (log)
+# ---------------------------------------------------------------------------
+class _OneCol(QtWidgets.QStyledItemDelegate):
+    ROW = 48
+
+    def __init__(self, view):
+        super().__init__(view.table)
+        self.view = view
+
+    def sizeHint(self, opt, idx):
+        return QtCore.QSize(opt.rect.width(), self.ROW)
+
+    def setup(self, p, opt, idx):
+        v = self.view
+        rows = v.model_.rows
+        if idx.column() != 0 or idx.row() >= len(rows):
+            return None
+        c = sk().ctx(v.win)
+        sel = bool(opt.state & QtWidgets.QStyle.State_Selected)
+        p.save()
+        p.setRenderHint(QtGui.QPainter.Antialiasing)
+        return rows[idx.row()], c, sel, QRectF(opt.rect)
+
+
+class RailDelegate(_OneCol):
+    """Fiber: a vertical rail down the list, a node per packet, and a line that
+    runs from the sender to the receiver."""
+    ROW = 52
+
+    def paint(self, p, opt, idx):
+        got = self.setup(p, opt, idx)
+        if got is None:
+            return
+        d, c, sel, r = got
+        v, e, t, tx = self.view, c.eng, c.t, sk().tx
+        p.fillRect(opt.rect, QtGui.QColor(mix(t["bg"], t["accent"], .12) if sel else t["bg"]))
+        col = kind_col(c, d["proto"])
+        rx = r.x() + 20
+        pen = QtGui.QPen(QtGui.QColor(t["border"]), 1.5)
+        p.setPen(pen)
+        p.drawLine(QtCore.QPointF(rx, r.y()), QtCore.QPointF(rx, r.bottom()))
+        e.dot(p, rx, r.center().y(), 6 if sel else 4.5, col)
+        x0, w = rx + 22, r.width() - 44 - 20
+        y1, y2 = r.y() + r.height() * .34, r.y() + r.height() * .74
+        half = w * .42
+        src = v.addr(d["src_ip"], d["src_mac"])
+        dst = v.addr(d["dst_ip"], d["dst_mac"])
+        sf = c.f(13, True)
+        sw = min(half, sk().twid(src, sf))
+        tx(c, p, x0, y1, src, sf, t["text"], half)
+        tx(c, p, x0 + half + 34, y1, dst, sf, t["text"], w - half - 34 - 56)
+        ly = y1
+        q = QtGui.QPen(QtGui.QColor(col), 1.6)
+        p.setPen(q)
+        lx0, lx1 = x0 + sw + 10, x0 + half + 24
+        if lx1 - lx0 > 16:
+            p.drawLine(QtCore.QPointF(lx0, ly), QtCore.QPointF(lx1, ly))
+            p.drawLine(QtCore.QPointF(lx1, ly), QtCore.QPointF(lx1 - 5, ly - 4))
+            p.drawLine(QtCore.QPointF(lx1, ly), QtCore.QPointF(lx1 - 5, ly + 4))
+        tx(c, p, x0 + w, y1, str(d["length"]), c.nf(12), t["muted"], 52, "r")
+        info = v.model_.data(idx.siblingAtColumn(7))
+        tx(c, p, x0, y2, "%s  %s" % (d["proto"], info), c.f(12), t["muted"], w)
+        p.restore()
+
+
+class TypeDelegate(_OneCol):
+    """Swiss: type only. The packet number set large in the left margin, who to
+    whom in bold, the plain-English line under it, a hairline between rows."""
+    ROW = 46
+
+    def paint(self, p, opt, idx):
+        got = self.setup(p, opt, idx)
+        if got is None:
+            return
+        d, c, sel, r = got
+        v, e, t, tx = self.view, c.eng, c.t, sk().tx
+        if sel:
+            p.fillRect(opt.rect, QtGui.QColor(t["text"]))
+        else:
+            p.fillRect(opt.rect, QtGui.QColor(t["bg"]))
+        fg = t["bg"] if sel else t["text"]
+        mu = t["bg"] if sel else t["muted"]
+        e.hline(p, r.x(), r.right(), r.bottom() - .5, t["text"] if not sel else fg, 1)
+        tx(c, p, r.x() + 70, r.center().y(), str(d["no"]), c.nf(24, True), fg, 66, "r")
+        x0, w = r.x() + 90, r.width() - 90 - 76
+        y1, y2 = r.y() + r.height() * .34, r.y() + r.height() * .74
+        tx(c, p, x0, y1, arrow_text(v, d), c.f(14, True), fg, w)
+        info = v.model_.data(idx.siblingAtColumn(7))
+        tx(c, p, x0, y2, "%s  /  %s" % (d["proto"], info), c.f(12), mu, w)
+        tx(c, p, r.right() - 10, y1, "%s B" % d["length"], c.nf(13, True), fg, 64, "r")
+        tx(c, p, r.right() - 10, y2, v.time_text(d), c.nf(12), mu, 64, "r")
+        p.restore()
+
+
+class LogDelegate(_OneCol):
+    """Root: one log line per packet, as the shell would print it."""
+    ROW = 22
+
+    def paint(self, p, opt, idx):
+        got = self.setup(p, opt, idx)
+        if got is None:
+            return
+        d, c, sel, r = got
+        v, t, tx = self.view, c.t, sk().tx
+        p.fillRect(opt.rect, QtGui.QColor(t["text"] if sel else t["bg"]))
+        fg = t["bg"] if sel else t["text"]
+        mu = t["bg"] if sel else t["muted"]
+        f = c.mono(12)
+        cy = r.center().y()
+        x = r.x() + 8
+        tx(c, p, x + 44, cy, str(d["no"]), f, mu, 46, "r")
+        tx(c, p, x + 56, cy, v.time_text(d), f, mu, 70)
+        w = r.width() - 8
+        tx(c, p, x + 132, cy, "%s > %s" % (v.addr(d["src_ip"], d["src_mac"]),
+                                           v.addr(d["dst_ip"], d["dst_mac"])), f, fg, min(w * .36, 360))
+        x2 = x + 132 + min(w * .36, 360) + 10
+        tx(c, p, x2, cy, str(d["proto"]).lower(), f, mu if sel else kind_col(c, d["proto"]), 54)
+        tx(c, p, x2 + 58, cy, str(d["length"]), f, mu, 44, "r")
+        info = v.model_.data(idx.siblingAtColumn(7))
+        tx(c, p, x2 + 112, cy, info, f, fg, r.right() - x2 - 118)
+        p.restore()
