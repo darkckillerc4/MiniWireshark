@@ -822,6 +822,10 @@ class CardList(PaintView):
     want_h = 0
     SNAP_MAX = 130              # cards are tall: a gap under the last whole card is better than a card cut through
 
+    def _snap(self):
+        if self.kind == "sources":      # the security list counts its cards by what shows: it keeps scrolling by pixel
+            super()._snap()
+
     def sizeHint(self):                     # as tall as its rows: the layout offers that first, then shrinks the list (it scrolls) before anything is covered
         sh = super().sizeHint()
         return QtCore.QSize(sh.width(), self.want_h) if self.want_h else sh

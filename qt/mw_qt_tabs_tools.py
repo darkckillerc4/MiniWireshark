@@ -949,7 +949,6 @@ class DetailTree(QtWidgets.QTreeWidget):
         super().resizeEvent(ev)
         w = ev.size().width()
         self.setColumnWidth(0, int(max(120, min(260, w * .46))))
-        QtCore.QTimer.singleShot(0, self._snap)
 
     def showEvent(self, ev):
         super().showEvent(ev)
@@ -960,7 +959,7 @@ class DetailTree(QtWidgets.QTreeWidget):
         QtCore.QTimer.singleShot(0, self._snap)
 
     def eventFilter(self, obj, ev):
-        if ev.type() == QtCore.QEvent.Resize and obj is self.parentWidget():
+        if ev.type() == QtCore.QEvent.Resize and obj is self.parentWidget() and not getattr(self, "_in_snap", False):
             QtCore.QTimer.singleShot(0, self._snap)
         return super().eventFilter(obj, ev)
 
@@ -969,15 +968,22 @@ class DetailTree(QtWidgets.QTreeWidget):
         par = self.parentWidget()
         if par is None or par.layout() is None or not self.isVisible():
             return
-        self.setMaximumHeight(16777215)
-        par.layout().activate()
-        rh = self.sizeHintForRow(0)
-        if rh < 4:
+        if getattr(self, "_in_snap", False):
             return
-        top = self.viewportMargins().top()
-        vh = self.height() - top - 2 * self.frameWidth()
-        if self.verticalScrollBar().maximum() > 0 and vh % rh:
-            self.setMaximumHeight(self.height() - vh % rh)
+        self._in_snap = True
+        try:
+            self.setMaximumHeight(16777215)
+            par.layout().activate()
+            rh = self.sizeHintForRow(0)
+            if rh < 4:
+                return
+            top = self.viewportMargins().top()
+            vh = self.height() - top - 2 * self.frameWidth()
+            if self.verticalScrollBar().maximum() > 0 and vh % rh:
+                self.setMaximumHeight(self.height() - vh % rh)
+            self._snap_h = self.height()
+        finally:
+            self._in_snap = False
 
 
 class TrafficStrip(QtWidgets.QWidget):
