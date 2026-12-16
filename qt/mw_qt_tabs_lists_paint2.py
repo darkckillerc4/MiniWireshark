@@ -3,7 +3,7 @@ Private helper of mw_qt_tabs_devices.py; see mw_qt_tabs_lists_paint.py for the S
 import sys
 
 from PySide6.QtCore import QPointF, QRectF, Qt
-from PySide6.QtGui import QPainterPath
+from PySide6.QtGui import QPainterPath, QPolygonF
 
 L = sys.modules["mw_qt_tabs_lists_paint"]
 E, put, cy, val, news, share, total, sub_of, visited, widths, COLS = (
@@ -82,6 +82,53 @@ def blueprint_remote(p, r, d, i, vmax, sel, t, dark, st):
     put(p, x + 66, y + 32, d["ip"], e.num_font(st, 12), t["muted"], w=w - 74)
     put(p, x + 66, y + 50, sub_of(d, "remote"), e.font(st, 12), t["muted"], w=w - 74)
     put(p, x + w - 8, y + h - 20, e.fmt_size(total(d)), e.num_font(st, 12), ink, "r")
+
+
+def blueprint_device(p, r, d, i, vmax, sel, t, dark, st):
+    """Blueprint Devices: an equipment schedule, not a grid. A drawing tag, the name over its kind and address, the device's share
+    as a dimension line with arrowheads and witness lines, then the two figures; rows are separated by a dashed rule, never boxed."""
+    e = E(); ink = t["text"]; fb = e.font(st, 13, True); fs = e.font(st, 12)
+    x0, w = r.x() + 8, r.width() - 16
+    if sel:
+        e.box(p, r, e.C(t["accent"], .14))
+    e.hline(p, x0, x0 + w, r.bottom() - .5, ink, .6, .55, [2, 3])
+    x = x0
+    if not L.BEG:                                          # the tag only in Advanced: Beginner has no drawing numbers
+        e.box(p, QRectF(x0, r.y() + (r.height() - 22) / 2, 44, 22), None, ink, .8)
+        put(p, x0 + 22, cy(r, 12), L.rank_no(d, i, "D-%02d"), e.num_font(st, 12), t["muted"], "c")
+        x += 56
+    nw = max(120, w * .30 - (x - x0))
+    put(p, x, r.y() + 6, d["name"], fb, ink, w=nw)
+    ex = news(d)
+    put(p, x, r.y() + 24, " \u00b7 ".join(s_ for s_ in (val(d, "device", "kind")[0] if val(d, "device", "kind")[0] != d["name"] else "", d["ip"]) if s_), fs, t["muted"], w=nw, raw=True)
+    dx0, dx1 = x0 + w * .38, x0 + w * .64
+    y = r.center().y(); share_ = share(d, vmax)
+    if total(d) > 0:
+        xe = dx0 + max(26, (dx1 - dx0) * share_)
+        e.vline(p, dx0, y - 9, y + 9, ink, 1); e.vline(p, xe, y - 9, y + 9, ink, 1)
+        e.hline(p, dx0, xe, y, ink, 1)
+        p.setPen(Qt.NoPen); p.setBrush(e.C(ink))
+        for sx, dx in ((dx0, 1), (xe, -1)):
+            p.drawPolygon(QPolygonF([QPointF(sx, y), QPointF(sx + dx * 8, y - 3), QPointF(sx + dx * 8, y + 3)]))
+        p.setBrush(Qt.NoBrush)
+        pc = "%d%%" % round(100 * total(d) / max(1, d.get("_sum", 1))) if d.get("_sum") else ""
+        put(p, xe + 10, cy(r, 13), pc, e.num_font(st, 12), ink, w=48)
+    if ex:
+        put(p, dx0, r.y() + 3, ex, fs, t["danger"], w=dx1 - dx0, raw=False)
+    put(p, x0 + w * .84, cy(r, 13), e.fmt_size(d["down"]), e.num_font(st, 13), ink, "r", w * .12)
+    put(p, x0 + w - 8, cy(r, 13), e.fmt_size(d["up"]), e.num_font(st, 13), t["muted"], "r", w * .12)
+
+
+def blueprint_device_head(p, w, h, ctx):
+    e = E(); t = ctx["t"]; st = ctx["st"]; ink = t["text"]; f = e.font(st, 12, True)
+    x0 = 8; ww = w - 16
+    off = 0 if L.BEG else 56
+    e.text(p, x0 + off, h / 2 - 8, e.T_("Device"), f, ink, raw=True)
+    e.text(p, x0 + ww * .38, h / 2 - 8, e.T_("Share of traffic"), f, ink, raw=True)
+    e.text(p, x0 + ww * .84, h / 2 - 8, e.T_("Download"), f, ink, "r", raw=True)
+    e.text(p, x0 + ww - 8, h / 2 - 8, e.T_("Upload"), f, ink, "r", raw=True)
+    e.hline(p, x0, x0 + ww, h - 6, ink, 2)
+    e.hline(p, x0, x0 + ww, h - 2, ink, .6)
 
 
 def blueprint_head(p, w, h, ctx):
@@ -292,18 +339,21 @@ def root_row(kind):
         def c(n):                      # n characters from the left
             return x + ch * n
         if kind == "device":           # ps: STAT NAME IP [bar] SIZE
-            put(p, c(0), y, "R" if L.on(d) else "S", f, ink)
+            put(p, c(0), y, ("\u25cf" if L.on(d) else "\u25cb") if L.BEG else ("R" if L.on(d) else "S"), f, ink)
             put(p, c(3), y, d["name"], f, ink, w=ch * 30)
             put(p, c(34), y, d["ip"], f, mute, w=ch * 16)
             g = root_cols(w, ch)
             n = g["nbar"]; lit = max(1, round(share(d, vmax) * n)) if total(d) else 0
-            put(p, c(52), y, "[" + "|" * lit + " " * (n - lit) + "]", f, mute if not sel else ink)
+            if L.BEG:                                    # plain: a bar of blocks, no shell brackets
+                put(p, c(52), y, "\u2588" * lit, f, mute if not sel else ink)
+            else:
+                put(p, c(52), y, "[" + "|" * lit + " " * (n - lit) + "]", f, mute if not sel else ink)
             put(p, c(g["rx"]), y, e.fmt_size(d["down"]), f, ink, "l", ch * 10)
             put(p, c(g["tx"]), y, e.fmt_size(d["up"]), f, ink, "l", ch * 10)
             put(p, c(g["pc"]), y, "%d%%" % round(100 * total(d) / max(1, d.get("_sum", 1))) if d.get("_sum") else "", f, mute, "l", ch * 5)
             ex = news(d)
             if ex:
-                put(p, x + w, y, "!! " + ex, f, ink if sel else t["danger"], "r", w - ch * (g["pc"] + 6), raw=False)
+                put(p, x + w, y, ("" if L.BEG else "!! ") + ex, f, ink if sel else t["danger"], "r", w - ch * (g["pc"] + 6), raw=False)
         elif kind == "website":        # netstat: Proto Local Foreign State
             put(p, c(0), y, "tcp" if d["active"] else "tcp!", f, mute)
             put(p, c(6), y, d["name"], f, ink, w=ch * 34)
@@ -337,13 +387,15 @@ def root_head(p, w, h, ctx):
     x = 12
     W = lambda k: e.T_(k).upper()                  # noqa: E731  (S, IP, RX, TX, PROTO, MODE stay command-style)
     g = root_cols(w - 24, ch)
-    lab = dict(device=((0, "S"), (3, W("Name")), (34, "IP"), (52, W("Speed")), (g["rx"], "RX"), (g["tx"], "TX"), (g["pc"], "%")),
+    lab = dict(device=((0, "S"), (3, W("Name")), (34, "IP"), (52, W("Speed")), (g["rx"], "RX"), (g["tx"], "TX"), (g["pc"], "%")) if not L.BEG else
+               ((3, e.T_("Name")), (34, e.T_("Address")), (52, e.T_("Speed")), (g["rx"], e.T_("Download")), (g["tx"], e.T_("Upload")), (g["pc"], e.T_("Share"))),
                website=((0, "PROTO"), (6, W("Website")), (42, W("Times")), (56, W("Used by"))),
                flow=((0, W("Duration")), (9, W("Device")), (34, W("To")), (70, W("State"))),
                remote=((0, "MODE"), (12, W("Size")), (24, W("Website")), (62, "IP")))[kind]
     e.box(p, QRectF(0, 2, w, h - 4), t["raised"])
     for n, s in lab:
         e.text(p, x + ch * n, h / 2 - 8, s, f, t["muted"], raw=True)
+
 
 
 def root_foot(p, w, h, ctx):
@@ -354,6 +406,12 @@ def root_foot(p, w, h, ctx):
     s = "top - %d %s, %d %s, %s" % (len(rows), e.T_(ctx["noun"]), on, e.T_("ok"), tot)
     if rows and rows[0].get("idle"):
         s = "top - %d %s, %s, %s" % (len(rows), e.T_(ctx["noun"]), tot, ctx.get("stale") or e.T_("Last seen"))
+    if L.BEG:                                    # plain words, no prompt, no cursor
+        s = "%d %s, %s" % (len(rows), e.T_(ctx["noun"]), (e.T_("%s used") % tot) if kind != "website" else tot)
+        if rows and rows[0].get("idle") and ctx.get("stale"):
+            s += ", " + ctx["stale"]
+        e.text(p, 12, 8, s, f, t["muted"], raw=True)
+        return
     e.text(p, 12, 8, s, f, t["muted"], raw=True)
     e.text(p, 12, 28, ":", f, t["text"], raw=True)
     cur = QFontMetricsF_adv(f)
@@ -385,10 +443,11 @@ def phos_row(kind):
         num = L.rank_no(d, i, blank="\u00b7\u00b7")
         if kind == "device":           # menu entry with dot leader, then address, share bar, in, out
             g = phos_cols(w, ch)
-            put(p, x, y, (">" if sel else " ") + "[%s]" % num, f, ink)
-            a = put(p, x + ch * 6, y, d["name"], f, ink, w=g["ip"] - ch * 7 - ch * 6)
+            nx = ch * 2 if L.BEG else ch * 6          # Beginner: no [01] ids, the name starts at the marker
+            put(p, x, y, (">" if sel else " ") + ("" if L.BEG else "[%s]" % num), f, ink)
+            a = put(p, x + nx, y, d["name"], f, ink, w=g["ip"] - ch - nx)
             put(p, x + g["ip"], y, d["ip"], f, ink, "l", ch * 16)
-            lx0 = x + ch * 6 + a + ch; lx1 = x + g["ip"] - ch
+            lx0 = x + nx + a + ch; lx1 = x + g["ip"] - ch
             if lx1 > lx0:
                 e.hline(p, lx0, lx1, y + 12, ink, 1, .5, [1, 3])
             if g.get("bar"):
@@ -425,7 +484,7 @@ def phos_head(p, w, h, ctx):
     x = 20; wd = w - 40; y = h / 2 - 8
     U = lambda s: e.T_(s).upper()                       # noqa: E731
     g = phos_cols(wd, ch)
-    cols = dict(device=((x, "No."), (x + ch * 6, "Name"), (x + g["ip"], "Address")) + (((x + g["bar"], "%"),) if g.get("bar") else ())
+    cols = dict(device=(((x, "No."),) if not L.BEG else ()) + ((x + (ch * 2 if L.BEG else ch * 6), "Name"), (x + g["ip"], "Address")) + (((x + g["bar"], "%" if not L.BEG else "Share"),) if g.get("bar") else ())
                 + ((x + g["rx"], "Download", "r"), (x + g["tx"], "Upload", "r")),
                 website=((x, "No."), (x + ch * 4, "Website"), (x + wd, "Times", "r")),
                 flow=((x, "Duration"), (x + ch * 9, "Device"), (x + wd * .56, "Status"), (x + wd, "Address", "r")),
@@ -440,6 +499,8 @@ def phos_foot(p, w, h, ctx):
     rows = ctx["rows"]; kind = ctx["kind"]
     tot = sum(total(d) for d in rows)
     sig = "\u03a3 %d %s, %s" % (len(rows), e.T_(ctx["noun"]), e.fmt_size(tot) if kind != "website" else "%d" % tot)
+    if L.BEG:
+        sig = "%d %s, %s" % (len(rows), e.T_(ctx["noun"]), (e.T_("%s used") % e.fmt_size(tot)) if kind != "website" else "%d" % tot)
     if rows and rows[0].get("idle") and ctx.get("stale"):
         sig += ", " + ctx["stale"]
     e.text(p, 20, 12, sig, f, t["text"], raw=True)
@@ -450,7 +511,7 @@ def register(L1):
     reg = L1.reg
     for k in L1.KINDS:
         pass
-    reg("Blueprint", "device", Spec("rows", 30, blueprint_row("device"), head=(30, blueprint_head), foot=(62, blueprint_foot)))
+    reg("Blueprint", "device", Spec("rows", 46, blueprint_device, head=(32, blueprint_device_head), foot=(62, blueprint_foot)))
     reg("Blueprint", "website", Spec("rows", 30, blueprint_row("website"), head=(30, blueprint_head), foot=(62, blueprint_foot)))
     reg("Blueprint", "flow", Spec("rows", 30, blueprint_flow, head=(30, blueprint_head), foot=(62, blueprint_foot)))
     reg("Blueprint", "remote", Spec("tiles", 96, blueprint_remote, w=250, foot=(62, blueprint_foot)))

@@ -62,6 +62,9 @@ COLS = dict(
             ("who", "Used by", "l"), ("data", "Data", "r")])
 
 
+BEG = False          # Beginner: the Root / Phosphor lists drop their shell dialect (set by the Devices view before it paints)
+
+
 def total(d):
     return d.get("v", d["up"] + d["down"])
 
