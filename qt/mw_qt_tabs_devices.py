@@ -338,7 +338,7 @@ def form_root(c, title):
     y = 26 + pitch * fit + 6                       # what the lines mean, once the rows are placed
     for ln in ("# " + e.T_("Each line is one row; the meter is its part of the whole."), "# " + e.T_("Press Enter for details.")):
         if y + 18 <= c["H"]:
-            e.text(p, 8, y, ln, fm, e.C(t["muted"], .7), raw=True)
+            e.text(p, 8, y, ln, fm, t["muted"], raw=True)
             y += 18
 
 

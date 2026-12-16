@@ -3918,7 +3918,8 @@ def base_qss(t, look):
         mark = "reverse"          # D-ROOT: the chosen window is reverse video
     legacy_arrows = "" if look else (   # Tk's ◂ ▸: plain in every state
         "QToolButton#navArrow, QToolButton#navArrow:disabled, "
-        "QToolButton#navArrow:hover { background:transparent; border:0; }")
+        "QToolButton#navArrow:hover { background:transparent; border:0; font-size:15px; padding:2px 8px; }"
+        "QToolButton#navArrow:disabled { color:%s; }" % mw._hex_mix(k["bg"], k["fg"], .55))
     sel_css = NAV_MARK_QSS.get(mark, NAV_MARK_QSS[""]).format(**k)
     folio_css, name_css = PAGE_HEAD_QSS.get(look, PAGE_HEAD_QSS[""])
     folio_css, name_css = folio_css.format(**k), name_css.format(**k)

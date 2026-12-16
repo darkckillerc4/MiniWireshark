@@ -1057,7 +1057,7 @@ def sleek(p, D, t, dark, st, w, h):
     # hero card + the "Right now" column
     cwid = w - 2 * m
     if narrow:
-        ch, dh = _narrow_fill(y, 268, 8 + 44 + 3 * 40, 112, 120)       # the chart and the device card share what is left above the fold
+        ch, dh = _narrow_fill(y, 268, 8 + 44 + 3 * 40, 100, 120)       # the chart and the device card share what is left above the fold
         hero = (m, y, cwid, ch); side = None; dev = (m, y + ch + g, cwid, dh)
     else:
         r2 = SLEEK_R2
@@ -1112,7 +1112,7 @@ def _donut(p, cx, cy, r, D, t, st):
 
 
 def need_sleek(w):
-    return (16 + 70 + 16 + sum(_narrow_fill(102, 268, 172, 112, 120)) + 16 + 16 + 150 + 56) if w < 1100 else (114 + SLEEK_CH + 16 + SLEEK_R2 + 14)
+    return (16 + 70 + 16 + sum(_narrow_fill(102, 268, 172, 100, 120)) + 16 + 16 + 150 + 56) if w < 1100 else (114 + SLEEK_CH + 16 + SLEEK_R2 + 14)
 
 
 # ---------------------------------------------------------------- Signal: a departures board, lime rules, hard edges
@@ -1980,7 +1980,7 @@ def need_root(w):
 
 
 # ---------------------------------------------------------------- Phosphor: one beam, one rotating readout
-def _narrow_fill(y0, a0, b_max, b_min, a_grow, gap=16, foot=6):
+def _narrow_fill(y0, a0, b_max, b_min, a_grow, gap=16, foot=6, shrink=36):
     """Narrow (under 1100 px) pages stack their cards, and the first screen must end on a whole card: the first card (a0 tall,
     growing by up to a_grow) and the second (up to b_max, at least b_min) take exactly what is left above the fold, so no
     dead band opens under them. Returns (first, second); with no viewport known, the natural sizes."""
@@ -1989,6 +1989,8 @@ def _narrow_fill(y0, a0, b_max, b_min, a_grow, gap=16, foot=6):
         return a0, b_max
     free = vh - foot - y0 - gap - a0 - b_min
     if free <= 0:
+        if free >= -shrink:          # a little short: the first card gives up the difference so the second is still whole
+            return a0 + free, b_min
         return a0, b_max
     grow = min(a_grow, free // 2)
     a = a0 + grow

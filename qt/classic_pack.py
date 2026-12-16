@@ -35,8 +35,8 @@ CLASSIC_QT = {
     "type": {  # px, weight (captions 11: Unslop crit, small text grows)
         "wordmark": (20, 700), "tagline": (13, 400), "body": (13, 400),
         "th": (13, 600), "page_title": (19, 700), "card_value": (16, 400),
-        "primary": (15, 700), "caption": (11, 600), "status": (12, 400),
-        "chart_title": (13, 700), "axis": (11, 400), "legend": (12, 400),
+        "primary": (15, 700), "caption": (12, 600), "status": (12, 400),
+        "chart_title": (13, 700), "axis": (12, 400), "legend": (12, 400),
     },
     "caption_tracking": 0.4,
     "focus_width": 2, "focus_gap": 2,
@@ -118,6 +118,10 @@ def classic_qt_tokens(t, palette=None, name=""):
     # links as text need 4.5:1 (accent is 3.8:1 light, 2.9:1 dark)
     k["link_fg"] = t["accent"] if hc else ("#8ab4f8" if dark else "#1f66c7")
     k["dark"], k["hc"] = dark, hc
+    for _key in ("caption_fg",):         # captions (the nav's group names, page folios) read at 4.5:1 on the window, in every palette
+        _n = 0
+        while contrast(k[_key], k["window_bg"]) < 4.6 and _n < 12:
+            k[_key] = _mix(k[_key], t["text_fg"], .2); _n += 1
     if dark and not hc:     # Tk's link navy maps to a grey in Dark: keep
         k["status_link"] = k["link_fg"]     # the status links link-blue
     k.setdefault("field_border", "#727a8c" if dark else "#858b97")

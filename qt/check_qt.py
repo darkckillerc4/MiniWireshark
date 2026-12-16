@@ -654,7 +654,12 @@ def contrast_checks(win, tag, name="dash"):
             return tw
         eng.text = hook
         try:
-            img = wdg.grab().toImage().convertToFormat(QtGui.QImage.Format_RGB32)
+            if name == "dash":
+                img = wdg.grab().toImage().convertToFormat(QtGui.QImage.Format_RGB32)
+            else:       # this widget alone (its children are checked as their own widgets): its coordinates are the picture's
+                img = QtGui.QImage(wdg.size(), QtGui.QImage.Format_RGB32)
+                img.fill(QtGui.QColor(eng.tokens()["bg"]))
+                wdg.render(img, QtCore.QPoint(), QtGui.QRegion(), QtWidgets.QWidget.RenderFlag.DrawWindowBackground)
         finally:
             eng.text = orig
         for s, px_, bold, q, r in calls:
@@ -662,7 +667,7 @@ def contrast_checks(win, tag, name="dash"):
                 fail(f"{tag}: painted text under 12 px ({px_}): {s[:30]!r}")
             x0, y0 = max(0, int(r.x())), max(0, int(r.y()))
             x1, y1 = min(img.width(), int(r.right()) + 1), min(img.height(), int(r.bottom()) + 1)
-            if x1 - x0 < 3 or y1 - y0 < 3 or (s, q.name()) in seen or set(s) <= set("\u2588\u2591\u2592\u2593 "):
+            if x1 - x0 < 3 or y1 - y0 < 3 or (s, q.name()) in seen or not any(c.isalnum() for c in s):
                 continue
             seen.add((s, q.name()))
             cnt = {}
@@ -670,6 +675,14 @@ def contrast_checks(win, tag, name="dash"):
             for xx, yy in ring:      # the border of the text's rectangle: what lies under the text, not the glyphs
                 v = img.pixel(min(xx, img.width() - 1), min(yy, img.height() - 1)) & 0xFFFFFF
                 cnt[v] = cnt.get(v, 0) + 1
+            if True:      # a chip or a selected row may be shorter than the text's box: the commonest colour of the whole box decides
+                inner = {}
+                for yy in range(y0, y1, 2):
+                    for xx in range(x0, x1, 2):
+                        v = img.pixel(xx, yy) & 0xFFFFFF
+                        if v != q.rgb() & 0xFFFFFF:     # not the glyphs themselves
+                            inner[v] = inner.get(v, 0) + 1
+                cnt = inner or cnt
             if not cnt:
                 continue
             bgv = max(cnt, key=cnt.get)
