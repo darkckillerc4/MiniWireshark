@@ -499,15 +499,16 @@ class SheetFrame(QtWidgets.QWidget):
             ink = t["text"]
             eng.box(p, QtCore.QRectF(3, 3, W - 6, H - 6), None, ink, 1.6)
             eng.box(p, QtCore.QRectF(19, 19, W - 38, H - 38), None, ink, .6)
+            beg = bool(getattr(self.window(), "beginner_mode", False))        # the zone ruler is for an engineer: Advanced only
             nz = max(3, min(8, W // 180))
-            for i in range(1, nz):                                   # zone ticks between the two rules
+            for i in range(1, 0 if beg else nz):                                   # zone ticks between the two rules
                 x = 19 + (W - 38) * i / nz
                 eng.vline(p, x, 3, 19, ink, .8); eng.vline(p, x, H - 19, H - 3, ink, .8)
-            for i in range(nz):
+            for i in range(0 if beg else nz):
                 x = 19 + (W - 38) * (i + .5) / nz
                 eng.text(p, x, 3, str(i + 1), eng.font(k, 12, role="mono"), t["muted"], "c", raw=True)
             nr = max(2, min(5, H // 160))
-            for i in range(1, nr):
+            for i in range(1, 0 if beg else nr):
                 y = 19 + (H - 38) * i / nr
                 eng.hline(p, 3, 19, y, ink, .8); eng.hline(p, W - 19, W - 3, y, ink, .8)
         finally:
