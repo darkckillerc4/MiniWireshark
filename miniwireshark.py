@@ -36472,6 +36472,9 @@ Nothing is connected yet. Adding a helper is not in this window yet; switch to L
 Checked only while watching ¦ Vérifié seulement pendant la surveillance ¦ Se comprueba solo mientras observa
 top %d pkt/s ¦ max. %d paquets/s ¦ máx. %d paquetes/s
 Kinds of traffic ¦ Types de trafic ¦ Tipos de tráfico
+Share ¦ Part ¦ Parte
+%s used ¦ %s utilisés ¦ %s usados
+Share of traffic ¦ Part du trafic ¦ Parte del tráfico
 """
 
 I18N = {"fr": {}, "es": {}}
