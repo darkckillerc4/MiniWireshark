@@ -1461,6 +1461,9 @@ def paint_cut_checks(win, tag, name, view):
             eng.text, eng.paint_card = o_text, o_card
         # only the Dashboard is a page that must show whole on its first screen; a list scrolls, so its viewport edge may cut a row
         vp = QtCore.QRectF(0, 0, wdg.width(), min(wdg.height(), view.scroll.viewport().height())) if name == "dash" else None
+        fz = None
+        if name == "dash" and view.fade.isVisible():      # the soft fade over the foot of a scrolling page: a line under it reads half-erased
+            fz = QtCore.QRectF(0, view.scroll.viewport().height() - view.fade.height(), wdg.width(), view.fade.height())
         for s, r, clip in texts:
             why = None
             if clip is not None and (r.intersected(clip).width() < 3 or r.intersected(clip).height() < 3):
@@ -1474,6 +1477,8 @@ def paint_cut_checks(win, tag, name, view):
                 if x.height() < r.height() - CUT_SLACK or x.width() < r.width() - CUT_SLACK - 2:
                     why = f"cut by {what} (only {x.height():.0f} of {r.height():.0f} px of its line show)"
                     break
+            if why is None and fz is not None and r.intersects(fz) and r.top() < fz.bottom() - 2:
+                why = f"lies under the fade over the foot of the page (y {fz.top():.0f}-{fz.bottom():.0f})"
             if why is None:
                 for c in cards:
                     if (c.height() > 24 and r.top() >= c.top() - 1 and r.top() < c.bottom() - 2 and r.right() > c.left()

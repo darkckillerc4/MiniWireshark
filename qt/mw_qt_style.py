@@ -568,6 +568,8 @@ class Data:
         self.head_n = int(_m.group(1)) if _m else (0 if self._head and self.level in ("ok", "unknown", "notice") else self.count)
         self.unnamed = [x for x in self.devices if x.get("unnamed")]
         self.new_n = len(self.unnamed)
+        if len(self.unnamed) == len(self.devices) and len(self.devices) >= 3:      # every device "new": a tag on all of them says nothing (the Devices page lists them)
+            self.devices = [dict(x, unnamed=False) for x in self.devices]
         if STATE.get("beginner") and self.unnamed:      # Beginner: said once in the head, never a chip on every row
             self.devices = [dict(x, unnamed=False) for x in self.devices]
             self.unnamed = []
@@ -596,7 +598,7 @@ class Data:
         d = self._detail()
         n = getattr(self, "new_n", 0)
         if STATE.get("beginner") and n:
-            d = ((d + ". ") if d else "") + (T_("1 device is new to you") if n == 1 else T_("%d devices are new to you") % n)
+            d = ((d.rstrip(". ") + ". ") if d else "") + ((T_("1 device is new to you") if n == 1 else T_("%d devices are new to you") % n) + ".")      # a sentence: it ends with a full stop
         return d
 
     def _detail(self):
@@ -724,7 +726,7 @@ def legend(p, x, y, items, f, t, style):
 
 
 def mirror(p, r, D, t, dark, st, line=2.0, step=False, linear=False, fill=.22, band=True, grid=True, labels=True,
-           ink=None, up_col=None, dn_col=None, f=None, legend_on=True, under=False, ticks=3, area_hatch=False, up_label=True, smooth=False):
+           ink=None, up_col=None, dn_col=None, f=None, legend_on=True, under=False, ticks=3, area_hatch=False, up_label=True, smooth=False, up_strip=False):
     """Download above zero, upload below, same scale, on the honest axis (fills in from the right).
     The plot rect is (x, y, w, h); legend, ticks and the peak label live in the 28 px above and the 22 px below."""
     x, y, w, h = r
@@ -738,7 +740,11 @@ def mirror(p, r, D, t, dark, st, line=2.0, step=False, linear=False, fill=.22, b
     upp = (lower - 8) / up_top
     sw = D.sw(w)
     dn = [(D.X(x, w, i), mid - min(v, top) * ppb) for i, v in enumerate(D.dn_mean)]
-    up = [(D.X(x, w, i), mid + 4 + min(v, up_top) * upp) for i, v in enumerate(D.up_mean)]
+    if up_strip:      # upload is a second scale: its own strip under the zero line, growing UP from its own baseline (never read as a negative)
+        ub = mid + lower - 4
+        up = [(D.X(x, w, i), ub - min(v, up_top) * (lower - 22) / up_top) for i, v in enumerate(D.up_mean)]
+    else:
+        up = [(D.X(x, w, i), mid + 4 + min(v, up_top) * upp) for i, v in enumerate(D.up_mean)]
     x_data = D.X(x, w, 0)
     if x_data - x > 3 * sw and labels:  # the unfilled left: say so instead of leaving it looking empty
         p.fillRect(QRectF(x, y, x_data - x, h), C(t["text"], .04))
@@ -766,8 +772,12 @@ def mirror(p, r, D, t, dark, st, line=2.0, step=False, linear=False, fill=.22, b
         p.strokePath(path, pen(dn_col, line))
     p.strokePath(trace(up, D, sw, linear, step, smooth), pen(up_col, max(1.5, line * .75), DASH))
     hline(p, x, x + w, mid, t["text"], 1, .35)
+    if up_strip:
+        hline(p, x, x + w, mid + lower - 4, t["text"], 1, .35)
     if labels:
         text(p, x - 8, mid - 6, "0", f, ink, "r", raw=True)
+        if up_strip:
+            text(p, x - 8, mid + lower - 4 - 16, "0", f, ink, "r", raw=True)
     ul_pos = None
     if up_label:    # the upload strip says its own scale (a different one from the download plot)
         fs_ = font(st, FLOOR); ul = up_cap(up_top); ulw = tw_(ul, fs_, True)
@@ -1235,7 +1245,7 @@ def signal(p, D, t, dark, st, w, h):
     chh = max(200, min(h - cy - 68 - 56 - 130, 420)) if not narrow else 200
     mirror(p, (cx_ + 56, cy + 68, cw - 56, chh), D, t, dark, st, line=2, step=True, fill=0, band=False, dn_col=t["s1"], up_col=t["s2"])
     ky = cy + 68 + chh + 52
-    if not narrow:
+    if not narrow and ky + 52 <= min(h, STATE.get("vh") or h) - 4:      # the three figures show whole or not at all (a short window drops them: the head and the chart say the same)
         for i, (lab, val) in enumerate((("Devices online", str(D.active())), pk_stat(D)[:2], ("Busiest second", fmt_rate(D.max)))):
             stat(p, cx_ + i * (cw / 3), ky, lab, val.split(" ")[0], " ".join(val.split(" ")[1:]), st, t, 24)
 
@@ -1282,13 +1292,13 @@ def atlas(p, D, t, dark, st, w, h):
     if narrow:
         ph = max(270, fill); p1 = (m, y, w - 2 * m, ph)
     else:
-        ph = max(300, min(h - y - g - ATLAS_DEV_H - 14, 560))     # both rows fit the first screen: no page scrollbar inside the parchment
+        ph = max(240, min(h - y - g - ATLAS_DEV_H - 14, 560))     # both rows fit the first screen: no page scrollbar inside the parchment
         pw = int((w - 2 * m - g) * .64); p1 = (m, y, pw, ph)
     paint_card(p, p1, st, t, "Data received", dark=dark)
     px, pw_ = p1[0] + 22 + 56, p1[2] - 44 - 56
     text(p, p1[0] + p1[2] - 22, p1[1] + 14, "↓ %s   ↑ %s" % (fmt_rate(D.now_down), fmt_rate(D.now_up)), num_font(st, 14, True, role="serif"), ink, "r", raw=True)
     gy = p1[1] + 84; gh = p1[3] - 84 - 56
-    mid_est = mirror(p, (px, gy, pw_, gh), D, t, dark, st, line=1.75, fill=0, f=sans(T12))
+    mid_est = mirror(p, (px, gy, pw_, gh), D, t, dark, st, line=1.75, fill=0, f=sans(T12), up_strip=True)
     # engraving: hatch under the trace only where data exists
     for k in range(1, 10):   # graticule ticks outside the neatline
         vline(p, px + pw_ * k / 10, gy - 4, gy, ink, 1, .5)
@@ -1302,8 +1312,9 @@ def atlas(p, D, t, dark, st, w, h):
         p2 = (p1[0] + p1[2] + g, y, w - m - (p1[0] + p1[2] + g), ph); p3y = y + ph + g
         p3 = (m, p3y, w - 2 * m, ATLAS_DEV_H)
     paint_card(p, p2, st, t, "Protocols", dark=dark)
-    pgap = 30 if narrow else int(max(44, min(70, (p2[3] - 56 - 20) / 6)))      # the rows fill the plate down to its foot
-    ranked(p, p2[0] + 22, p2[1] + 56, p2[2] - 44, D.protocols[:6 if not narrow else 3], t, st, t["s3"], gap=pgap, f=serif(T14), ticks=False)
+    npr = 3 if narrow else 5      # whole rows only: five at most, and the plate's foot is never crossed by one
+    pgap = 30 if narrow else int(max(44, min(70, (p2[3] - 56 - 30) / npr)))      # the rows fill the plate down to its foot
+    ranked(p, p2[0] + 22, p2[1] + 56, p2[2] - 44, D.protocols[:npr], t, st, t["s1"], gap=pgap, f=serif(T14), ticks=False)      # the bars are the plate's own teal: no second accent
     # gazetteer: devices with dot leaders
     paint_card(p, p3, st, t, "Devices", dark=dark)
     f = serif(T14); fm = QFontMetricsF(f); ncol = 2 if not narrow else 1
@@ -1323,7 +1334,7 @@ ATLAS_DEV_H = 190      # the Devices plate: three rows in two columns, and the "
 
 
 def _atlas_base(w):
-    return (16 + 130 + 300 + 20 + 170 + 20 + 190 + 96) if w < 1100 else (110 + 300 + 20 + ATLAS_DEV_H + 14)
+    return (16 + 130 + 300 + 20 + 170 + 20 + 190 + 96) if w < 1100 else (110 + 240 + 20 + ATLAS_DEV_H + 14)
 
 
 def need_atlas(w):
@@ -1353,10 +1364,8 @@ def _gauge(p, cx, cy, r, frac, label, value, unit, st, t, peak=None, col=None, t
         p.drawLine(QPointF(cx + (r - 2) * math.cos(ang), cy - (r - 2) * math.sin(ang)), QPointF(cx + (r + 6) * math.cos(ang), cy - (r + 6) * math.sin(ang)))
     p.restore()
     if STATE.get("idle"): p.setOpacity(1)      # the dial is dimmed, its words are not
-    if top:   # numbered scale: both ends of the arc say what they are
-        fs = font(st, FLOOR, role="mono")
-        for lab_, dx in (("0", -r * .94), (top, r * .94)):   # the scale ends sit under the arc's two ends
-            text(p, cx + dx, cy + 48, lab_, fs, t["muted"], "c", raw=True)
+    if top:   # the dial's own full scale, in words: the three dials do not share one
+        text(p, cx, cy + 46, T_("full scale %s") % top, font(st, 12, role="mono"), t["muted"], "c", raw=True)
     fv = num_font(st, 24, True, role="mono")
     wv = tw_(value, fv, True); fu = font(st, T14, role="mono"); wu = tw_(unit, fu, True)
     text(p, cx - (wv + wu + 4) / 2, cy + 14, value, fv, t["text"], raw=True); text(p, cx - (wv + wu + 4) / 2 + wv + 4, cy + 14 + QFontMetricsF(fv).ascent() - QFontMetricsF(fu).ascent(), unit, fu, t["muted"], raw=True)
@@ -1375,8 +1384,10 @@ def scope(p, D, t, dark, st, w, h):
     pmin = 500      # the least the instruments need; below the fold the panel is cut to end above the action buttons, never through them
     panel_h = (h - y - 56) if not narrow else 560
     vh_ = STATE.get("vh") or 0
-    if vh_ and not narrow and y + panel_h > vh_ - 6 and y + pmin <= vh_ - 6: panel_h = vh_ - 6 - y
-    panel_h = max(panel_h, pmin if not narrow else 470)
+    wide_short = bool(vh_) and not narrow and y + pmin > vh_ - 6      # too short for the instruments AND the devices: the devices list goes (it is the Devices page), never a row under the fold
+    if vh_ and not narrow and y + panel_h > vh_ - 6 and not wide_short: panel_h = vh_ - 6 - y
+    panel_h = max(panel_h, (400 if wide_short else pmin) if not narrow else 470)
+    if wide_short: panel_h = max(400, min(panel_h, vh_ - 6 - y))
     if narrow and vh_:      # narrow: the panel ends exactly above the action buttons, and what is inside shrinks to fit (never a caption behind them)
         panel_h = max(330, min(560, vh_ - 6 - y))
     pr = (m, y, w - 2 * m, panel_h)
@@ -1411,12 +1422,12 @@ def scope(p, D, t, dark, st, w, h):
     iy += gr + 24 + (96 if not narrow else 90) + 12     # straight under the gauge captions: no dead band
     # trace strip: kept small, the graticule is the point
     rem = inner.y() + ih - iy
-    show_dev = True
+    show_dev = not wide_short
     if narrow and vh_:
         show_dev = rem - 26 - 56 >= 96          # the three busiest devices only when the trace keeps a decent height
         th = max(70, rem - 30 - (56 if show_dev else 0))
     else:
-        th = max(110, ih - (iy - inner.y()) - 100) if not narrow else 100
+        th = max(100 if wide_short else 110, ih - (iy - inner.y()) - (100 if show_dev else 26)) if not narrow else 100
     box(p, (ix, iy, iw, th), t["screen"], t["border"], 1)
     for i in range(1, 10): vline(p, ix + iw * i / 10, iy, iy + th, t["text"], 1, .30, [1, 4])
     hline(p, ix, ix + iw, iy + th / 2, t["text"], 1, .45); vline(p, ix + iw / 2, iy, iy + th, t["text"], 1, .45)
@@ -1591,9 +1602,9 @@ def _blueprint(p, D, t, dark, st, w, h):
     for k in range(0, int(h - 48), 20): hline(p, 0, w, k, ink, .5, .06 if k % 100 else .14)
     box(p, (sx0, sy0, sw0, sh0), None, ink, 1.5); box(p, (sx0 + 6, sy0 + 6, sw0 - 12, sh0 - 12), None, ink, .8)
     zf = font(st, FLOOR, role="mono")   # zone letters and numbers
-    for i in range(6):
+    for i in range(0 if STATE.get("beginner") else 6):      # the drawing's zone ruler (1-6, A-D) is for an engineer: Advanced only
         zx = sx0 + sw0 * (i + .5) / 6; p.fillRect(QRectF(zx - 8, sy0 - 2, 16, 15), C(t["bg"])); text(p, zx, sy0 - 1, str(i + 1), zf, t["muted"], "c", raw=True)
-    for i in range(4):
+    for i in range(0 if STATE.get("beginner") else 4):
         zy = sy0 + sh0 * (i + .5) / 4; p.fillRect(QRectF(sx0 - 19, zy - 9, 14, 15), C(t["bg"])); text(p, sx0 - 12, zy - 8, "ABCD"[i], zf, t["muted"], "c", raw=True)
     def label(x, y, s, f, col=ink, align="l", raw=True):
         s = s if raw is True and False else (T_(s) if any(c.isalpha() for c in s) else s)
@@ -1616,8 +1627,8 @@ def _blueprint(p, D, t, dark, st, w, h):
         gh = 220
     else:
         gw = int(iw * .60); gx = ix + 70; gy = top + 40
-        gh = max(170, h - gy - m - 40 - band_h - 70)
-    label(ix, top + 4, "Download, %s" % D.span_label() if False else T_("Download") + ", " + D.span_label(), head)
+        gh = max(254, h - gy - m - 40 - band_h - 70)      # tall enough for the title block and five protocol rows
+    label(ix, top + 4, T_("Download"), head)      # the window is said once, by the dimension line under the chart
     mid = mirror(p, (gx, gy, gw - 70, gh), D, t, dark, st, line=1.4, linear=True, fill=0, band=False, grid=False, labels=False, ink=ink, dn_col=ink, legend_on=False, up_label=False)
     # hatch under the trace, the drawing's one texture
     pts = [(D.X(gx, gw - 70, i), mid - min(v, D.top) * (mid - gy) / D.top) for i, v in enumerate(D.dn_mean)]
@@ -1644,7 +1655,7 @@ def _blueprint(p, D, t, dark, st, w, h):
     if narrow:
         tx, ty, tw_b, th_b = ix, dy + 42, iw, 100
     else:
-        tx = gx + gw - 70 + 60; tw_b = ix + iw - tx; ty = gy; th_b = 190
+        tx = gx + gw - 70 + 60; tw_b = ix + iw - tx; ty = gy; th_b = 130
     box(p, (tx, ty, tw_b, th_b), t["bg"], ink, 2)
     if narrow: rec((ix, top - 4, iw, dy + 36 - top), True); rec((tx, ty - 6, tw_b, th_b + 6), True)      # the plot, then the title block
     half = tw_b / 2; hline(p, tx, tx + tw_b, ty + th_b / 2, ink); vline(p, tx + half, ty, ty + th_b, ink)
@@ -1655,10 +1666,12 @@ def _blueprint(p, D, t, dark, st, w, h):
     if not narrow:
         py_ = ty + th_b + 24
         label(tx, py_, "Protocols", head)
+        pmax = max([b for _n, b in D.protocols] + [1])
         for i_, (nm, b_) in enumerate(D.protocols[:max(2, min(5, int((gy + gh + 86 - 14 - py_ - 28) // 26)))]):      # as many as fit above the schedule band
             yy_ = py_ + 28 + i_ * 26
             hline(p, tx, tx + tw_b, yy_ - 4, ink, .6)
             text(p, tx + 4, yy_, nm, body, ink, raw=True); text(p, tx + tw_b - 4, yy_, fmt_size(b_), num_font(st, T14, role="mono"), ink, "r", raw=True)
+            hline(p, tx + 4, tx + 4 + (tw_b - 8) * b_ / pmax, yy_ + 17, t["s1"], 2)      # hairline share bar: the whole is the biggest protocol
     # schedule: full-width band, three columns at wide
     by = (ty + th_b + 24) if narrow else (gy + gh + 86)
     label(ix, by, "Devices", head)
@@ -1683,7 +1696,7 @@ def _blueprint(p, D, t, dark, st, w, h):
 
 
 def need_blueprint(w):
-    return (16 + 140 + 40 + 220 + 70 + 120 + 58 + 28 + 3 * 28 + 80) if w < 1100 else (32 + 150 + 40 + 170 + 86 + 30 + 3 * 28 + 70)
+    return (16 + 140 + 40 + 220 + 70 + 120 + 58 + 28 + 3 * 28 + 80) if w < 1100 else (32 + 150 + 40 + 254 + 86 + 30 + 3 * 28 + 70)
 
 
 # ---------------------------------------------------------------- Studio: a mixing desk, VU needles and a LED ladder
@@ -1808,7 +1821,7 @@ def need_studio(w):
 
 # ---------------------------------------------------------------- Swiss: grid, one red rule, big figures, a ledger
 def swiss(p, D, t, dark, st, w, h):
-    m = 64 if w >= 1100 else 24; narrow = w < 1100; ink, red = t["text"], t["accent"]
+    m = 64 if w >= 1100 else 24; narrow = w < 1100; ink = t["text"]
     gut = 24 if not narrow else 16; ncol = 12 if not narrow else 4
     col = (w - 2 * m - (ncol - 1) * gut) / ncol; gx = lambda c: m + c * (col + gut)
     cspan = lambda c0, n: gx(c0 + n - 1) + col - gx(c0)
@@ -1842,9 +1855,9 @@ def swiss(p, D, t, dark, st, w, h):
             for ln in wrap(s, font(st, T14), sw_, 2):
                 text(p, gx(8), yy, ln, font(st, T14), ink, raw=True); yy += 20
         y = max(y + QFontMetricsF(fb).height() + 8, yy + 6)
-    hline(p, m, w - m, y + 3, t["border"], 1); box(p, (gx(0 if narrow else 3), y + 1, wv, 3), red); y += 28     # a grey hair rule across, the red only under the big figure
+    hline(p, m, w - m, y + 3, t["border"], 1); box(p, (gx(0 if narrow else 3), y + 1, wv, 3), ink); y += 28     # a grey hair rule across, a black rule under the big figure: red stays for the action
     # small multiples: ONE shared scale, so the upload really is small
-    series = (("Download", D.dn_mean, D.now_down, 3, False), ("Upload", D.up_mean, D.now_up, 1, True), (pk_stat(D)[0], D.pk_mean, D.now_pk, 1, False))
+    series = (("Download", D.dn_mean, D.now_down, 2, False), ("Upload", D.up_mean, D.now_up, 2, False), (pk_stat(D)[0], D.pk_mean, D.now_pk, 2, False))     # rates: one stroke (2 px, solid); the scale caption says what differs
     sh_ = 96 if not narrow else 52
     vm = nice(max(D.dn_mean + [1]) * 1.1); vp = nice(max(D.pk_mean + [1]) * 1.1)
     pad_ = 58 if not narrow else 46
@@ -1879,11 +1892,16 @@ def swiss(p, D, t, dark, st, w, h):
         n = max(2 if narrow else 3, min(5, int((min(h, STATE.get("vh") or h) - y - 56 - 40 - 20) // 48)))      # one 48 px row pitch in every column: the fold cuts between rows; 20 px for "N more"
         if c == 0:
             ry = y + (30 if narrow else 40)
+            vfit = min(h, STATE.get("vh") or h) - 4 - ry        # the rows that fit, and the "N more" line that names the rest must fit too: else drop a row
+            nd = min(n, 5, len(D.devices), max(1, int(vfit // 48)))
+            if len(D.devices) > nd:
+                nd = min(nd, max(1, int((vfit - 18) // 48)))
             rec((m, y - 4, w - 2 * m, ry - y + 4), True)
-            for i in range(min(n, 5, len(D.devices))):
+            for i in range(nd):
                 rec((m, ry + i * 48 - 4, w - 2 * m, 48), True)
-            dev_rows(p, x0, ry, wd, D, st, t, min(n, 5), 48, bar=False, colour=ink)
-            more_line(p, x0, ry + min(n, 5, len(D.devices)) * 48 - 4, min(n, 5), D, st, t)      # the rest is named, never silently cut
+            rec((m, ry + nd * 48 - 4, w - 2 * m, 18), True) if len(D.devices) > nd else None
+            dev_rows(p, x0, ry, wd, D, st, t, nd, 48, bar=False, colour=ink)
+            more_line(p, x0, ry + nd * 48 - 4, nd, D, st, t)      # the rest is named, never silently cut
         elif c == 1:
             for i, (nm, b) in enumerate(D.protocols[:n]):
                 yy = y + 40 + i * 48; hline(p, x0, x0 + wd, yy - 4, ink, 1, .35)
@@ -1891,7 +1909,11 @@ def swiss(p, D, t, dark, st, w, h):
         else:
             for i, a in enumerate(D.alerts[:n]):
                 yy = y + 40 + i * 48; hline(p, x0, x0 + wd, yy - 4, ink, 1, .35)
-                text(p, x0, yy + 2, fit(a["text"], font(st, T14), wd), font(st, T14), ink, raw=True)
+                tm = time.strftime("%H:%M", time.localtime(a["when"])) if a.get("when") else ""
+                tx_ = x0 + (tw_(tm, num_font(st, T14), True) + 10 if tm else 0)
+                if tm:
+                    text(p, x0, yy + 2, tm, num_font(st, T14), t["muted"], raw=True)
+                text(p, tx_, yy + 2, fit(a["text"], font(st, T14), wd - (tx_ - x0)), font(st, T14), ink, raw=True)
         if narrow and c == 0: break
 
 
@@ -2246,7 +2268,8 @@ def data_from_model(model, label, status=None, folio=None, live=True, age=None, 
     for w in model.websites.values():
         g[w.registrable] += w.requests
     out["sites"] = g.most_common(8)
-    out["alerts"] = [{"sev": str(getattr(a.severity, "name", a.severity)).upper(), "text": str(getattr(a, "title", "") or getattr(a, "reason", ""))}
+    out["alerts"] = [{"sev": str(getattr(a.severity, "name", a.severity)).upper(), "text": str(getattr(a, "title", "") or getattr(a, "reason", "")),
+                      "when": float(getattr(a, "last_seen", 0) or getattr(a, "when", 0) or 0)}
                      for a in list(model.alerts.alerts.values())[:40]]
     if status is not None:
         out["status"] = {k: getattr(status, k, None) for k in ("level", "headline", "detail", "count")}
@@ -2294,7 +2317,7 @@ def fold_shift(d, w, vh):
         cut = [a for a, b in blocks if a < fold < b - 1]
         if cut:
             top = min(cut)
-            out = (int(top - 6), int(vh - top + 6), True) if top >= vh * .4 else (0, 0, False)
+            out = (int(top - 2), int(vh - top + 2), True) if top >= vh * .4 else (0, 0, False)
     if len(_FOLD) > 200:
         _FOLD.clear()
     _FOLD[key] = out

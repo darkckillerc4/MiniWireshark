@@ -3474,9 +3474,9 @@ class Window(QtWidgets.QMainWindow):
             "Blueprint": "" if self.beginner_mode else T("Sheet") + f" {self._roman(n)}/"
                          f"{self._roman(total)}",
             "Studio": self._roman(n),
-            "Swiss": self._roman(n),
+            "Swiss": "" if self.beginner_mode else self._roman(n),
             "Root": "" if self.beginner_mode else f"root@mw:~/{slug}#",
-            "Phosphor": ">",
+            "Phosphor": "" if self.beginner_mode else ">",
         }.get(look, "")
 
     def set_busy(self, text=None):
@@ -5417,10 +5417,8 @@ def forms_qss(k, look):
         padding:0; font-family:{mono}; }}
     QMenu::item {{ padding:3px 14px; min-height:18px; }}
     QMenu::item:selected {{ background:{fg}; color:{bg}; }}
-    QScrollBar:vertical {{ width:10px; background:{bg};
-        border-left:1px dashed {mix(bg, fg, .3)}; }}
-    QScrollBar:horizontal {{ height:10px; background:{bg};
-        border-top:1px dashed {mix(bg, fg, .3)}; }}
+    QScrollBar:vertical {{ width:10px; background:{bg}; }}
+    QScrollBar:horizontal {{ height:10px; background:{bg}; }}
     QScrollBar::handle {{ background:{mix(bg, fg, .35)}; border-radius:0;
         margin:1px; }}
     QScrollBar::handle:hover {{ background:{fg}; }}
