@@ -217,21 +217,36 @@ def form_atlas(c, title):
 
 
 def form_scope(c, title):
-    """A graticule: vertical traces, one per row, on a dashed grid."""
+    """A graticule: one 100% bar on a 0-100 scale, each row a labelled segment (scale ticks every quarter)."""
     e, p, t = c["e"], c["p"], c["t"]
-    top = 28; h = c["H"] - top - 8
     e.text(p, 8, 6, title.upper(), c["fm"], t["muted"], raw=True)
     e.text(p, c["x0"] + c["w"], 6, c["val"](c["whole"]), c["fm"], t["text"], "r", raw=True)
-    e.box(p, QtCore.QRectF(8, top, c["w"], h), t["surf"], t["border"], 1)
-    for i in range(1, 4):
-        e.hline(p, 8, 8 + c["w"], top + h * i / 4, t["muted"], 1, .35, [2, 4])
-    for i in range(1, 10):
-        e.vline(p, 8 + c["w"] * i / 10, top, top + h, t["muted"], 1, .25)
-    n = len(c["tot"]); slot = min(160, c["w"] / (n + 1))
+    x0, w = 8, c["w"]
+    bh = 34 if c["H"] >= 110 else 22
+    y = 34
+    e.box(p, QtCore.QRectF(x0, y, w, bh), t["surf"], t["border"], 1)
+    x = x0
     for i, (nm, v) in enumerate(c["tot"]):
-        bh = max(3, (h - 6) * v / c["whole"]); x = 8 + c["w"] / 2 - slot * n / 2 + slot * i
-        e.box(p, QtCore.QRectF(x + slot * .25, top + h - bh, slot * .5, bh), None, t["accent"], 2)
-        e.text(p, x + slot * .5, top + h - bh - 18, pct(v, c["whole"]), c["fm"], t["text"], "c", raw=True) if bh < h - 22 else None
+        ww = w * v / c["whole"]
+        if ww < 1:
+            continue
+        a = .55 if i == 0 else .32 if i == 1 else .2
+        e.box(p, QtCore.QRectF(x + 1, y + 1, max(1, ww - 2), bh - 2), e.C(t["accent"], a), t["accent"], 1)
+        lab = "%s  %s" % (pct(v, c["whole"]), nm)
+        if ww > 60:
+            e.text(p, x + 8, y + bh / 2 - 8, e.fit(lab, c["fm"], ww - 14), c["fm"], t["text"], raw=True)
+        x += ww
+    ay = y + bh + 4                                  # the scale: 0 to 100 per cent of all the visits
+    for i in range(5):
+        tx = x0 + w * i / 4
+        e.vline(p, tx, ay, ay + 5, t["muted"], 1)
+        e.text(p, min(max(tx, x0 + 14), x0 + w - 14), ay + 7, "%d%%" % (i * 25), c["fm"], t["muted"], "c", raw=True)
+    if c["H"] >= 130:                                # a key under the scale for any segment too narrow to name itself
+        ky = ay + 32
+        for i, (nm, v) in enumerate(c["tot"][:4]):
+            kx = x0 + i * min(260, w / 4)
+            e.box(p, QtCore.QRectF(kx, ky + 4, 10, 10), e.C(t["accent"], .55 if i == 0 else .32 if i == 1 else .2), t["accent"], 1)
+            e.text(p, kx + 16, ky, e.fit("%s  %s" % (pct(v, c["whole"]), nm), c["fm"], 200), c["fm"], t["muted"], raw=True)
 
 
 def form_fiber(c, title):
@@ -484,15 +499,16 @@ class SheetFrame(QtWidgets.QWidget):
             ink = t["text"]
             eng.box(p, QtCore.QRectF(3, 3, W - 6, H - 6), None, ink, 1.6)
             eng.box(p, QtCore.QRectF(19, 19, W - 38, H - 38), None, ink, .6)
+            beg = bool(getattr(self.window(), "beginner_mode", False))        # the zone ruler is for an engineer: Advanced only
             nz = max(3, min(8, W // 180))
-            for i in range(1, nz):                                   # zone ticks between the two rules
+            for i in range(1, 0 if beg else nz):                                   # zone ticks between the two rules
                 x = 19 + (W - 38) * i / nz
                 eng.vline(p, x, 3, 19, ink, .8); eng.vline(p, x, H - 19, H - 3, ink, .8)
-            for i in range(nz):
+            for i in range(0 if beg else nz):
                 x = 19 + (W - 38) * (i + .5) / nz
                 eng.text(p, x, 3, str(i + 1), eng.font(k, 12, role="mono"), t["muted"], "c", raw=True)
             nr = max(2, min(5, H // 160))
-            for i in range(1, nr):
+            for i in range(1, 0 if beg else nr):
                 y = 19 + (H - 38) * i / nr
                 eng.hline(p, 3, 19, y, ink, .8); eng.hline(p, W - 19, W - 3, y, ink, .8)
         finally:

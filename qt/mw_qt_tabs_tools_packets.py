@@ -75,8 +75,11 @@ class MailDelegate(QtWidgets.QStyledItemDelegate):
         cw = min(w * .3, sk().twid(proto, pf) + 18)
         e.box(p, QRectF(x0, y1 - 10, cw, 20), mix(t["bg"], col, .16), None, 1, 10)
         tx(c, p, x0 + cw / 2, y1, proto, pf, t["text"], cw - 6, "c")
-        tw = 64
-        tx(c, p, x0 + w, y1, v.time_text(d), c.nf(12), t["muted"], tw, "r")
+        tw = 76
+        ts = v.time_text(d)
+        if ":" not in ts:
+            ts += " s"                          # seconds since the capture began: said, never a bare number
+        tx(c, p, x0 + w, y1, ts, c.nf(12), t["muted"], tw, "r")
         tx(c, p, x0 + cw + 10, y1, arrow_text(v, d), c.f(13, True), t["text"], w - cw - tw - 24)
         info = v.model_.data(idx.siblingAtColumn(7))
         tx(c, p, x0, y2, "#%s  ·  %s" % (d["no"], info), c.f(12), t["muted"], w)

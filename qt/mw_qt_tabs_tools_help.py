@@ -164,7 +164,9 @@ class QuickCard(QtWidgets.QAbstractButton):
         else:
             self.setMinimumWidth(0)
             self.setMaximumWidth(big)
-            h = {"row": 58, "line": 38, "node": 78, "pill": 44, "tile": 92, "vnode": 104}.get(form, 88)
+            h = {"row": 58, "line": 38, "node": 78, "pill": 44, "tile": 92, "vnode": 104}.get(form, 96)
+            if form == "card" and getattr(self, "compact", False):
+                h = 74                      # a short window: one line of words, the card keeps its frame
             self.setFixedHeight(h)
             self.setSizePolicy(pol.Expanding, pol.Fixed)
         self.update()
@@ -307,8 +309,8 @@ class QuickCard(QtWidgets.QAbstractButton):
         bf = c.f(13) if st != "Atlas" else c.serif(14)
         if st in ("Root", "Phosphor", "Scope", "Blueprint"):
             bf = c.mono(12)
-        lines = e.wrap(self.body, bf, r.width() - 40, 2)
-        y = r.y() + 52
+        lines = e.wrap(self.body, bf, r.width() - 40, 1 if getattr(self, "compact", False) else 2)
+        y = r.y() + (48 if getattr(self, "compact", False) else 52)
         for ln in lines:
             sk().tx(c, p, x + 4, y, ln, bf, t["muted"])
             y += 17

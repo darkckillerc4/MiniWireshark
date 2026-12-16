@@ -27,7 +27,7 @@ def blueprint_row(kind):
         e.vline(p, x0 + w, r.y(), r.bottom(), ink, .6)
         e.vline(p, x0 + NO_W, r.y(), r.bottom(), ink, .6)
         tag = dict(device="", website="S-", flow="L-", remote="H-")[kind]
-        put(p, x0 + NO_W / 2, cy(r, 13), L.rank_no(d, i, tag + "%02d"), e.num_font(st, 12), t["muted"], "c")
+        put(p, x0 + NO_W / 2, cy(r, 13), L.rank_no(d, i, "%d" if L.BEG else tag + "%02d"), e.num_font(st, 12), t["muted"], "c")
         xs = widths(BP_FR[kind], w - NO_W)
         for n, ((cid, _l, al), (cx, cw)) in enumerate(zip(COLS[kind], xs)):
             cx += x0 + NO_W
@@ -53,7 +53,7 @@ def blueprint_flow(p, r, d, i, vmax, sel, t, dark, st):
         e.box(p, r, e.C(t["accent"], .14))
     e.hline(p, x0, x0 + w, r.bottom() - .5, ink, .6)
     fr = (.22, .05, .26, .20, .13, .14)
-    put(p, x0 + 23, cy(r, 13), L.rank_no(d, i, "L-%02d"), e.num_font(st, 12), t["muted"], "c")
+    put(p, x0 + 23, cy(r, 13), L.rank_no(d, i, "%d" if L.BEG else "L-%02d"), e.num_font(st, 12), t["muted"], "c")
     e.vline(p, x0, r.y(), r.bottom(), ink, .6); e.vline(p, x0 + w, r.y(), r.bottom(), ink, .6); e.vline(p, x0 + NO_W, r.y(), r.bottom(), ink, .6)
     cells = [(d["ip"], "l", ink), (None, "c", ink), (d["name"], "l", ink), (sub_of(d, "flow"), "l", t["muted"]),
              (d.get("dur", ""), "r", ink), (e.fmt_size(total(d)), "r", ink)]
@@ -95,7 +95,7 @@ def blueprint_device(p, r, d, i, vmax, sel, t, dark, st):
     x = x0
     if not L.BEG:                                          # the tag only in Advanced: Beginner has no drawing numbers
         e.box(p, QRectF(x0, r.y() + (r.height() - 22) / 2, 44, 22), None, ink, .8)
-        put(p, x0 + 22, cy(r, 12), L.rank_no(d, i, "D-%02d"), e.num_font(st, 12), t["muted"], "c")
+        put(p, x0 + 22, cy(r, 12), L.rank_no(d, i, "%d" if L.BEG else "D-%02d"), e.num_font(st, 12), t["muted"], "c")
         x += 56
     nw = max(120, w * .30 - (x - x0))
     put(p, x, r.y() + 6, d["name"], fb, ink, w=nw)
@@ -153,7 +153,7 @@ def blueprint_foot(p, w, h, ctx):
     e = E(); t = ctx["t"]; st = ctx["st"]; ink = t["text"]; f = e.font(st, 12); fb = e.font(st, 13, True)
     bw = min(w - 16, 560); x0 = w - 8 - bw
     e.box(p, QRectF(x0, 8, bw, h - 12), None, ink, 1)
-    cells = [(ctx["title"], bw * .38), (e.T_("Items"), bw * .17), (e.T_("Data moved") if ctx["kind"] != "website" else e.T_("Times"), bw * .25), (e.T_("Sheet"), bw * .20)]
+    cells = [(ctx["title"], bw * .38), (e.T_("Items"), bw * .17), (e.T_("Data moved") if ctx["kind"] != "website" else e.T_("Visits"), bw * .25), (e.T_("Sheet"), bw * .20)]
     if L.BEG:                                        # Beginner: no sheet number, a plain summary strip
         cells = cells[:3]; cells[0] = (cells[0][0], bw * .46); cells[1] = (cells[1][0], bw * .22); cells[2] = (cells[2][0], bw * .32)
     vals = [ctx["note"], "%d" % len(ctx["rows"]), e.fmt_size(sum(total(d) for d in ctx["rows"])) if ctx["kind"] != "website" else "%d" % sum(total(d) for d in ctx["rows"]),
@@ -393,7 +393,7 @@ def root_head(p, w, h, ctx):
     g = root_cols(w - 24, ch)
     lab = dict(device=((0, "S"), (3, W("Name")), (34, "IP"), (52, W("Speed")), (g["rx"], "RX"), (g["tx"], "TX"), (g["pc"], "%")) if not L.BEG else
                ((3, e.T_("Name")), (34, e.T_("Address")), (52, e.T_("Speed")), (g["rx"], e.T_("Download")), (g["tx"], e.T_("Upload")), (g["pc"], e.T_("Share"))),
-               website=((0, W("Website")), (36, W("Times")), (50, W("Used by"))) if L.BEG else ((0, "PROTO"), (6, W("Website")), (42, W("Times")), (56, W("Used by"))),
+               website=((0, W("Website")), (36, W("Visits")), (50, W("Used by"))) if L.BEG else ((0, "PROTO"), (6, W("Website")), (42, W("Visits")), (56, W("Used by"))),
                flow=((0, W("Duration")), (9, W("Device")), (34, W("To")), (70, W("State"))),
                remote=((0, "MODE"), (12, W("Size")), (24, W("Website")), (62, "IP")))[kind]
     e.box(p, QRectF(0, 2, w, h - 4), t["raised"])
@@ -496,7 +496,7 @@ def phos_head(p, w, h, ctx):
     g = phos_cols(wd, ch)
     cols = dict(device=(((x, "No."),) if not L.BEG else ()) + ((x + (ch * 2 if L.BEG else ch * 6), "Name"), (x + g["ip"], "Address")) + (((x + g["bar"], "%" if not L.BEG else "Share"),) if g.get("bar") else ())
                 + ((x + g["rx"], "Download", "r"), (x + g["tx"], "Upload", "r")),
-                website=(((x + ch * 2, "Website"), (x + wd * .5, "Used by"), (x + wd, "Times", "r")) if L.BEG else ((x, "No."), (x + ch * 4, "Website"), (x + wd, "Times", "r"))),
+                website=(((x + ch * 2, "Website"), (x + wd * .5, "Used by"), (x + wd, "Visits", "r")) if L.BEG else ((x, "No."), (x + ch * 4, "Website"), (x + wd, "Visits", "r"))),
                 flow=((x, "Duration"), (x + ch * 9, "Device"), (x + wd * .56, "Status"), (x + wd, "Address", "r")),
                 remote=((x, "No."), (x + ch * 9, "Address"), (x + wd * .36, "Name"), (x + wd, "Data", "r")))[ctx["kind"]]
     for c in cols:
