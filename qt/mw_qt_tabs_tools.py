@@ -1269,7 +1269,7 @@ class PacketsView(QtTab):
                 ("packets.follow", self.follow),
                 ("packets.table", self.table),
                 ("packets.detail", self.detail),
-                ("packets.hex", self.tabs_w if getattr(self, "_mode", "") == "tabs" else self.hex)]
+                ("packets.hex", self.tabs_w if getattr(self, "_mode", "") in ("tabs", "board") else self.hex)]
 
     def addr(self, ip, mac):
         if ip:
