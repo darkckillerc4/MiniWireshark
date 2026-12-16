@@ -3196,7 +3196,7 @@ class Window(QtWidgets.QMainWindow):
         title = head[0] if head else label
         folio = self.view_folio(name)
         title = {"Fiber": title.lower(), "Blueprint": title.upper(),
-                 "Phosphor": title.upper() + "_"}.get(look, title)
+                 "Phosphor": title if self.beginner_mode else title.upper() + "_"}.get(look, title)
         st = self.overall_status()
         level = head[2] if head else st.level
         detail = head[1] if head else st.headline
@@ -3216,7 +3216,7 @@ class Window(QtWidgets.QMainWindow):
             title = "./" + slug
             detail_h = "# " + (detail or detail_h) + " ▮"
             detail = detail_h
-        if look == "Phosphor":
+        if look == "Phosphor" and not self.beginner_mode:      # Beginner: a plain title, no prompt cursor
             title = title.rstrip("_") + ("_" if getattr(
                 self, "_cursor_on", True) or reduced_motion() else " ")
         self.page_folio.setText(folio)

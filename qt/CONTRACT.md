@@ -334,3 +334,9 @@ says "Last reading, N min ago". Views and painters follow one rule:
 
 ## Beginner text guard (round P)
 No Beginner text on any view may start with `$ `, `> `, `./`, `# ` or contain a bracketed [word]; `check_qt.py` fails on every view (SHELLISH_ENFORCED = None). Look character in Beginner comes from type, layout and colour, not shell syntax or drawing-sheet codes. A device flagged new is said once in the view head ("N devices are new to you"), never as a chip per row.
+
+## Beginner jargon guard (round Q)
+check_qt `jargon_checks` also reads the shell's `page_head` (the page title is painted there, not in the view) and fails on
+numbered list marks "[1]", "CH1", "ATDT", "CONNECT x86", "proto", "DIV", file-permission strings and a trailing prompt cursor
+("TITLE_"). `MW_LOOKS=Root,Phosphor` limits the looks for a quick run; `MW_JARGON_DEBUG=all` prints every string found.
+`Data.things_txt()` is the Beginner sub-line that counts what the headline counts ("2 alerts + 1 health check").

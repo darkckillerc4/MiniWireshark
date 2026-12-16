@@ -50,6 +50,8 @@ LOOKS = [("Sleek", "Light"), ("Sleek", "Dark"), ("Signal / Voltage", "Light"),
          ("Blueprint", "Light"), ("Studio", "Dark"), ("Swiss", "Light"),
          ("Root", "Dark"), ("Phosphor", "Dark"), ("", "Light", "Old"),
          ("", "Light", "Modern"), ("", "Dark", "Old")]   # "": Legacy (UX)
+if os.environ.get("MW_LOOKS"):      # dev: only these styles, e.g. MW_LOOKS="Root,Phosphor"
+    LOOKS = [x for x in LOOKS if x[0] in os.environ["MW_LOOKS"].split(",")]
 SIZES = [(1024, 690), (1440, 900)]
 MINE = ("feed", "timeline", "packets", "security", "sources", "help",
         "dash", "devices", "alerts", "websites", "connections", "remote", "map", "health")  # the themes thread's views
@@ -141,7 +143,7 @@ def _shown_controls(win):
     """Every always-visible control of the shell: header, capture row,
     status bar and the navigation (rail or tab rows)."""
     out = []
-    for host in (win.header, win.capture_bar, win.status, win.nav):
+    for host in (win.header, win.capture_bar, win.status, win.nav, win.page_head):
         for t in (QtWidgets.QAbstractButton, QtWidgets.QComboBox,
                   QtWidgets.QLineEdit, QtWidgets.QAbstractSpinBox):
             for c in host.findChildren(t):
@@ -1260,9 +1262,11 @@ def idle_only(win):
 import re as _re
 JARGON = _re.compile(r"systemctl|\bpkts?\b|pkt/s|retrans|handshake|802\.11|\[ ?FAIL!? ?\]|\[ ?-- ?\]|\[ ?\?\? ?\]|\bFAIL\b|Mbit/s|\bGHz\b|\bdBm\b"
                      r"|Each column|per division|its own scale|FULL SCALE|\bscale \d|\.check\b|\bRSSI\b|\bSSID\b"
-                     r"|\bgrep\b|(?-i:\bNOT RUN\b|\bPROBLEM\b|\bCH [IVX]+\b|\[CH\d|\bF[1-9]\b)|Up/Down: choose|Space: mark|Enter: open|\[ ?\]", _re.I)
+                     r"|\bgrep\b|(?-i:\bNOT RUN\b|\bPROBLEM\b|\bCH [IVX]+\b|\[CH\d|\bF[1-9]\b)|Up/Down: choose|Space: mark|Enter: open|\[ ?\]"
+                     r"|\[\d+\]|\bATDT\b|\bCONNECT x\d|\bproto\b|(?-i:\bCH\d+\b|^SYNOPSIS$|^DESCRIPTION$|[-d]r[w-][x-]r[-w][x-]r[-w][x-]|\bDIV\b)"
+                     r"|\bper div\b", _re.I)
 # shell syntax a home user never meets: a leading "$ ", "> " or "./", a bracketed word ("[DEMO]", "[beginner]", "[ Stop ]")
-SHELLISH = _re.compile(r"^\s*(\$ |> |\./|# )|\[ ?[A-Za-z][\w .'/-]*? ?\]")
+SHELLISH = _re.compile(r"^\s*(\$ |> |\./|# )|^[A-Z][A-Z .'/-]*[A-Z]_$|\[ ?[A-Za-z][\w .'/-]*? ?\]")
 SHELLISH_ENFORCED = None      # None: shell syntax fails on every view (round P)
 JARGON_WARN_VIEWS = ()      # empty: the guard fails for every view, except the exact (look, view) pairs below
 # Round 12: these still say it (another owner's files; patch requests with file:line went to N2/N3). Warn only, remove each pair
@@ -1320,8 +1324,10 @@ def jargon_checks(win, tag, name):
             found.append(w.text() or "")
     if os.environ.get("MW_JARGON_DEBUG"):
         print("JDBG", tag, name, len(found), [x[:30] for x in found[:6]], flush=True)
+        if os.environ.get("MW_JARGON_DEBUG") == "all":
+            print("JALL", tag, name, [x[:40] for x in dict.fromkeys(found)], flush=True)
     chrome = []
-    for host in (win.header, win.capture_bar, win.status, win.nav):     # the shell's own words, on every view
+    for host in (win.header, win.capture_bar, win.status, win.nav, win.page_head):     # the shell's own words, on every view
         for w in host.findChildren(QtWidgets.QWidget):
             if w.isVisible() and isinstance(w, (QtWidgets.QLabel, QtWidgets.QAbstractButton)):
                 chrome.append(w.text() or "")

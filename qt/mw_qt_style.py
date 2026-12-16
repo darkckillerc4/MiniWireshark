@@ -615,6 +615,18 @@ class Data:
         """Devices online now; after Stop, the devices seen (the label says 'Devices seen')."""
         return len(self.devices) if not self.live else len([d for d in self.devices if d["state"] == "ACTIVE"])
 
+    def things_txt(self):
+        """Beginner sub-line: the same things the headline counts, named once ("2 alerts + 1 health check")."""
+        if not self.alert_txt.isdigit():
+            return T_("No alerts kept")
+        n = self.n_alert
+        extra = max(self.count - n, 0)
+        a = T_("1 alert") if n == 1 else T_("%s alerts") % n
+        if not extra:
+            return a
+        c = T_("1 health check") if extra == 1 else T_("%d health checks") % extra
+        return c if n == 0 else a + " + " + c
+
     def act_word(self):
         return T_("active") if self.live else T_("seen")
 
@@ -1375,7 +1387,7 @@ def scope(p, D, t, dark, st, w, h):
     if STATE.get("beginner"):
         _na = D.active()
         strip = ((T_("1 device active") if _na == 1 else T_("%d devices active") % _na),
-                 ((T_("1 alert") if D.alert_txt == "1" else T_("%s alerts") % D.alert_txt) if D.alert_txt.isdigit() else T_("No alerts kept")),
+                 D.things_txt(),
                  T_("Speed right now") + ": " + T_("Download") + " " + fmt_rate(D.now_down) + ", " + T_("Upload") + " " + fmt_rate(D.now_up))
     sx = ix
     for s in strip:
@@ -1864,12 +1876,14 @@ def swiss(p, D, t, dark, st, w, h):
         x0 = gx(c * lspan); wd = cspan(c * lspan, lspan)
         title = (T_("Devices"), T_("Protocols"), T_("Events"))[c]
         hline(p, x0, x0 + wd, y, ink, 2); text(p, x0, y + 8, title, font(st, T14, True), ink, raw=True)
-        n = max(3, min(5, int((h - y - 56 - 40) // 48))) if not narrow else 3      # one 48 px row pitch in every column: the fold cuts between rows
+        n = max(2 if narrow else 3, min(5, int((min(h, STATE.get("vh") or h) - y - 56 - 40 - 20) // 48)))      # one 48 px row pitch in every column: the fold cuts between rows; 20 px for "N more"
         if c == 0:
-            rec((m, y - 4, w - 2 * m, 44), True)
+            ry = y + (30 if narrow else 40)
+            rec((m, y - 4, w - 2 * m, ry - y + 4), True)
             for i in range(min(n, 5, len(D.devices))):
-                rec((m, y + 40 + i * 48 - 4, w - 2 * m, 48), True)
-            dev_rows(p, x0, y + 40, wd, D, st, t, min(n, 5), 48, bar=False, colour=ink)
+                rec((m, ry + i * 48 - 4, w - 2 * m, 48), True)
+            dev_rows(p, x0, ry, wd, D, st, t, min(n, 5), 48, bar=False, colour=ink)
+            more_line(p, x0, ry + min(n, 5, len(D.devices)) * 48 - 4, min(n, 5), D, st, t)      # the rest is named, never silently cut
         elif c == 1:
             for i, (nm, b) in enumerate(D.protocols[:n]):
                 yy = y + 40 + i * 48; hline(p, x0, x0 + wd, yy - 4, ink, 1, .35)
@@ -1882,7 +1896,7 @@ def swiss(p, D, t, dark, st, w, h):
 
 
 def need_swiss(w):
-    return (24 + 220 + 210 + 40 + 3 * 34 + 100) if w < 1100 else (64 + 200 + 130 + 58 + 40 + 4 * 48 + 56)
+    return (24 + 220 + 210 + 40 + 3 * 34 + 100 + 40) if w < 1100 else (64 + 200 + 130 + 58 + 40 + 4 * 48 + 56)
 
 
 # ---------------------------------------------------------------- Root: tmux panes, monospace everything
@@ -1952,20 +1966,20 @@ def root(p, D, t, dark, st, w, h):
         text(p, x + (lw_ + 1 + mw_ + 2) * ch, y, val, f, ink, raw=True)
     sy2 = sy + (lh if beg else 3 * lh if narrow else lh)
     act = D.active()
-    cnt_line = ("%s %d (%d %s)   %s %s" % (T_("devices"), len(D.devices), act, D.act_word(), T_("alerts"), D.alert_txt)) if beg else \
+    cnt_line = ("%s %d (%d %s)   %s" % (T_("devices"), len(D.devices), act, D.act_word(), D.things_txt())) if beg else \
         ("%s %d (%d %s)   %s %s   %s %s   %s %s" % (T_("devices"), len(D.devices), act, D.act_word(), T_("alerts"), D.alert_txt,
                                                    T_("window"), fmt_duration(D.axis_s), T_("scale"), fmt_rate(D.top)))
     text(p, L, sy2, cnt_line + ("" if D.live else "   [" + D.stale + "]"), f, dim, raw=True)
     hline(p, L, R_, sy2 + 24, t["border"], 1, dash=[2, 3])
     PY = sy2 + 36
-    foot = 56
+    foot = 56 if narrow else 22      # wide: the panels run down to the buttons, no empty band above them
     avail = h - PY - foot
     if narrow:
         fl = cwid; hb = 200
         ha = _root_ha(PY)
         tr_ = (L, PY, cwid, ha); dv = (L, PY + ha + gap, cwid, 240); ev = (L, PY + ha + 240 + 2 * gap, cwid, 200); pr_ = (L, PY + ha + 440 + 3 * gap, cwid, 220)
     else:
-        fl = int((cwid - gap) * .56); hb = int(max(170, min(280, avail * .38)))
+        fl = int((cwid - gap) * .56); hb = int(max(170, min(320, avail * .38)))
         ha = max(260, avail - hb - gap)
         tr_ = (L, PY, fl, ha); dv = (L + fl + gap, PY, cwid - fl - gap, ha)
         ev = (L, PY + ha + gap, fl, hb); pr_ = (L + fl + gap, PY + ha + gap, cwid - fl - gap, hb)
@@ -1984,8 +1998,9 @@ def root(p, D, t, dark, st, w, h):
     fbr = font(st, 14, families=["Cascadia Mono", "DejaVu Sans Mono", "Segoe UI Symbol", "Consolas", "monospace"])
     lbw = max(6, len(w_dn) + 1) if beg else 6
     gx0 = x0 + lbw * ch; gy = y0
-    text(p, x0, gy, fmt_axis(D.top), f, dim, raw=True); text(p, x0, gy + (rows_n - 1) * 17, w_dn, f, dim, raw=True)
-    for r_, s_ in enumerate(_braille(_samples(D.dn_mean, D, n2), D.top, cols_n, rows_n)):
+    dtop = min(D.top, nice(max(D.dn_mean + [1]) * 1.1))      # the graph fills its own panel: scaled to what it shows, and said so
+    text(p, x0, gy, fmt_axis(dtop), f, dim, raw=True); text(p, x0, gy + (rows_n - 1) * 17, w_dn, f, dim, raw=True)
+    for r_, s_ in enumerate(_braille(_samples(D.dn_mean, D, n2), dtop, cols_n, rows_n)):
         text(p, gx0, gy + r_ * 17, s_, fbr, idle_tint(ink, t), raw=True)
     ty = gy + rows_n * 17 + 8
     hline(p, x0, tr_[0] + tr_[2] - 14, ty - 4, t["border"], 1, dash=[1, 3])
@@ -2004,7 +2019,7 @@ def root(p, D, t, dark, st, w, h):
     # ---- devices: an iftop table: name, rx, tx, share
     inner = int((dv[2] - 28) / ch)
     vmax = max([d["up"] + d["down"] for d in D.busy()] + [1])
-    nw_ = max(10, inner - 2 * 11 - 14); bw = max(6, inner - nw_ - 2 * 11)
+    nw_ = max(10, inner - 2 * 11 - 14); bw = max(6, inner - nw_ - 2 * 11 - 3)      # the share bar ends inside the panel, a column clear of its edge
     h_dn, h_up = (T_("Received").upper(), T_("Sent").upper()) if beg else (T_("DOWN"), T_("UP"))
     text(p, dv[0] + 14, dv[1] + 16, "%-*s%*s%*s  %s" % (nw_, T_("NAME"), 11, h_dn, 11, h_up, T_("SHARE")), f, dim, raw=True)
     nrows = int((dv[3] - 58) // lh)
