@@ -1958,14 +1958,9 @@ class SourcesView(QtTab):
             "computer sees itself is “Seen by this computer”; what a "
             "connected helper tells it is “Told by a helper”, shown beside "
             "it and never added to it."), 760))
-        bar = self.bar = toolbar(lay)
-        self.buttons = [qa.later_button(bar, T(t)) for t in (
-            "Add Pi-hole…", "Add AdGuard Home…", "Edit…", "Ask now",
-            "Pause / resume", "Remove")]
-        for b in self.buttons:      # they cannot act yet: dim them so none looks live (every look paints a disabled button like an enabled one)
-            ef = QtWidgets.QGraphicsOpacityEffect(b)
-            ef.setOpacity(0.45)
-            b.setGraphicsEffect(ef)
+        self.buttons = []           # adding, editing, pausing: not live in this window, so no dead buttons, one plain note
+        lay.addWidget(qa.note(T(
+            "Adding, editing, pausing and removing sources is not in this window yet. Switch to Legacy to do it."), 760))
         self.tree = sk().CardList(self.win, "sourcesList", "sources")
         self.tree.setAccessibleName(T("Sources"))
         self.recon = QtWidgets.QTextBrowser()
@@ -2028,7 +2023,7 @@ class SourcesView(QtTab):
             self.detail.setHtml(
                 f"<div style='font-size:15px'><h3>{qa.QtInspector._esc(d['name'])}</h3>"
                 f"<p>{qa.QtInspector._esc(d['gives'])}</p><p style='color:{self.win.tok('muted_fg')}'>"
-                + qa.QtInspector._esc(T("Nothing is connected yet. Use the “Add” buttons above.")) + "</p></div>")
+                + qa.QtInspector._esc(T("Nothing is connected yet. Adding a helper is not in this window yet; switch to Legacy to do it.")) + "</p></div>")
             return
         esc = qa.QtInspector._esc
         ln = [(T("Gives"), d.get("gives", "")), (T("Evidence"), d.get("evidence", "")),
