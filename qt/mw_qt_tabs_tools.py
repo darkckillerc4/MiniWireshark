@@ -7,6 +7,7 @@ DisplayFilter, help_topics), so the words and rules are the Tk window's.
 """
 from __future__ import annotations
 
+import re
 import collections
 import contextlib
 import time
@@ -1179,6 +1180,8 @@ class PacketsView(QtTab):
             with contextlib.suppress(Exception):
                 self.num_font.setFeature(QtGui.QFont.Tag("tnum"), 1)
         self.table.horizontalHeader().setStretchLastSection(True)
+        self.table.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)    # a squeezed list shortens its columns, never scrolls sideways
+        self.table.viewport().installEventFilter(self)
         self._widths()
         self.table.selectionModel().currentRowChanged.connect(self._picked)
         self.detail = DetailTree()
@@ -1253,6 +1256,28 @@ class PacketsView(QtTab):
         lay.addWidget(self.count)
         self.on_style()
         quiet_head(self, "Every packet, with its fields and bytes.")
+
+    def eventFilter(self, obj, ev):
+        if ev.type() == QtCore.QEvent.Resize and obj is self.table.viewport():
+            QtCore.QTimer.singleShot(0, self._squeeze)
+        return super().eventFilter(obj, ev)
+
+    def _squeeze(self):
+        """The Info column keeps 150 px; Source and Destination give up the rest of what is missing (never below 110)."""
+        t = self.table
+        if self._mode == "mail":
+            return
+        shown = [i for i in range(t.model().columnCount()) if not t.isColumnHidden(i)]
+        info = shown[-1] if shown else 7
+        avail = t.viewport().width()
+        used = sum(t.columnWidth(i) for i in shown if i != info)
+        short = used + 150 - avail
+        if short > 0:
+            for i in (2, 3):
+                if i in shown and short > 0:
+                    cut = min(short, max(0, t.columnWidth(i) - 110))
+                    t.setColumnWidth(i, t.columnWidth(i) - cut)
+                    short -= cut
 
     def resizeEvent(self, ev):
         super().resizeEvent(ev)
@@ -2159,7 +2184,7 @@ class HelpView(QtTab):
             h.compose(self.stage, self.parts, h.HELP_FORMS[form])
         qf = h.HELP_Q.get(form, "card")
         cl = self.cards.layout()
-        across = qf in ("card", "tile", "pill") or form == "Studio"
+        across = qf in ("card", "tile", "pill", "node") or form == "Studio"
         cl.setDirection(QtWidgets.QBoxLayout.LeftToRight if across
                         else QtWidgets.QBoxLayout.TopToBottom)
         cl.setSpacing(12 if across or qf == "strip" else 0)
@@ -2303,8 +2328,8 @@ class HelpView(QtTab):
         esc = qa.QtInspector._esc
         c = sk().ctx(self.win)
         html = [hm().heading_html(c, shown, n),
-                "<div style='white-space:pre-wrap;line-height:155%'>"
-                + esc(body) + "</div>"]
+                "".join("<p style='white-space:pre-wrap;line-height:150%%;margin:0 0 12px 0'>%s</p>" % esc(para)
+                        for para in re.split(r"\n\s*\n", body.strip()) if para.strip())]
         while self.show_bar.count():
             w = self.show_bar.takeAt(0).widget()
             if w is not None:

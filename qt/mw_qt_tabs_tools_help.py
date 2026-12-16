@@ -389,7 +389,7 @@ def compose(host, parts, spec):
 # list, A = the article and its buttons
 HELP_FORMS = {
     # calm cards: the three questions as cards over an index rail and one article
-    "Sleek": ("h", [None, ("v", ["Q", "A", None], [0, 0, 1], 12), "T"], [1, 4, 0], 20),
+    "Sleek": ("h", [("v", ["Q", "A"], [0, 1], 12), "T"], [1, 0], 20),
     # departure board: the article is the board, the questions are its rows
     "Signal / Voltage": ("v", ["Q", ("h", ["T", "A"], [0, 1], 16)], [0, 1], 14),
     # field guide: index at the margin, article, the questions as "see also" below

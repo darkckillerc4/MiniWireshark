@@ -518,14 +518,16 @@ def _arc(p, cx, cy_, rad, frac, t, st, width=7):
 def scope_device(p, r, d, i, vmax, sel, t, dark, st):
     e = E(); x, y, w, h = r.x() + 4, r.y() + 4, r.width() - 8, r.height() - 8
     e.box(p, QRectF(x, y, w, h), t["surf"], t["accent"] if sel else t["border"], 2 if sel else 1)
-    for cx, cyy in ((x, y), (x + w, y), (x, y + h), (x + w, y + h)):        # corner ticks
-        pass
     f = e.font(st, 13, role="mono")
     rad = min(w * .30, (h - 76) / 2 + 6)
     gx, gy = x + w / 2, y + 22 + rad + 8
     _arc(p, gx, gy, rad, share(d, vmax), t, st)
     put(p, gx, gy - 11, e.fmt_size(total(d)), e.num_font(st, 17, True, role="mono"), t["text"], "c")
-    put(p, x + w / 2, y + h - 40, d["name"], e.font(st, 13, True, role="mono"), t["text"], "c", w - 16)
+    fnm = e.font(st, 13, True, role="mono")
+    nm = d["name"]
+    if " / " in nm and QFontMetricsF(fnm).horizontalAdvance(nm) > w - 16:
+        nm = nm.split(" / ")[0]                  # "Su router / puerta de enlace": the first name fits whole, never a cut word
+    put(p, x + w / 2, y + h - 40, nm, fnm, t["text"], "c", w - 16)
     put(p, x + w / 2, y + h - 22, d["ip"], f, t["muted"], "c", w - 16)
     col = (t["good"] if on(d) else t["muted"]) if d["active"] else t["warn"]
     e.box(p, QRectF(x + 8, y + 8, 7, 7), col)
@@ -725,7 +727,7 @@ def register():
     reg("Scope", "website", Spec("rows", 30, scope_website, head=(26, scope_head), foot=(32, scope_foot)))
     reg("Scope", "flow", Spec("rows", 32, scope_flow, head=(26, scope_head), foot=(32, scope_foot)))
     reg("Scope", "remote", Spec("tiles", 92, scope_remote, w=230, head=(26, scope_head), foot=(32, scope_foot)))
-    reg("Fiber", "device", Spec("rows", 56, fiber_device, head=(26, scale_head(lambda w: (w * .30 + 6, w - 110 - w * .30 - 12, w - 24)))))
+    reg("Fiber", "device", Spec("rows", 68, fiber_device, head=(26, scale_head(lambda w: (w * .30 + 6, w - 110 - w * .30 - 12, w - 24)))))
     reg("Fiber", "website", Spec("rows", 44, fiber_website))
     reg("Fiber", "flow", Spec("rows", 52, fiber_flow))
     reg("Fiber", "remote", Spec("rows", 60, fiber_remote))

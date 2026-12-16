@@ -152,7 +152,7 @@ def form_sleek(c, title):
     if c["H"] >= 170:                  # a tall card is a ranked list: dot, name, its own bar, value and share
         y = 84; bx = 20 + min(280, c["w"] * .3); bw = c["w"] - (bx - 20) - 130
         n_ = max(1, len(c["tot"]))
-        pitch = max(32, min(118, (c["H"] - 84 - 12) / n_)); th = max(8, min(30, pitch * .3))
+        pitch = max(32, min(56, (c["H"] - 84 - 12) / n_)); th = 14
         for i, (n, v) in enumerate(c["tot"]):
             if y + pitch > c["H"] - 8 + 1:
                 break
