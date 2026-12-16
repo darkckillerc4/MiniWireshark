@@ -386,6 +386,31 @@ class RailDelegate(_OneCol):
         p.restore()
 
 
+class TypeHead(QtWidgets.QWidget):
+    """Swiss: one small caption line over the type list that names what each
+    column of figures is (number, who to whom, length, time)."""
+
+    def __init__(self, view):
+        super().__init__(view)
+        self.view = view
+        self.setFixedHeight(22)
+
+    def paintEvent(self, _ev):
+        v = self.view
+        c = sk().ctx(v.win)
+        t, tx = c.t, sk().tx
+        p = QtGui.QPainter(self)
+        p.setRenderHint(QtGui.QPainter.Antialiasing)
+        f, mu = c.f(11, True), t["muted"]
+        W, y = self.width(), self.height() / 2 - 1
+        tx(c, p, 70, y, T("No."), f, mu, 66, "r")
+        tx(c, p, 90, y, T("From \u2192 to, protocol and what it is"), f, mu, W - 180)
+        tm = T("Time") + (" (s)" if v.ctx.time_zero() else "")
+        tx(c, p, W - 10, y, T("Length") + " / " + tm, f, mu, 150, "r")
+        c.eng.hline(p, 0, W, self.height() - .5, t["text"], 1)
+        p.end()
+
+
 class TypeDelegate(_OneCol):
     """Swiss: type only. The packet number set large in the left margin, who to
     whom in bold, the plain-English line under it, a hairline between rows."""
@@ -411,7 +436,7 @@ class TypeDelegate(_OneCol):
         info = v.model_.data(idx.siblingAtColumn(7))
         tx(c, p, x0, y2, "%s  /  %s" % (d["proto"], info), c.f(12), mu, w)
         tx(c, p, r.right() - 10, y1, "%s B" % d["length"], c.nf(13, True), fg, 64, "r")
-        tx(c, p, r.right() - 10, y2, v.time_text(d), c.nf(12), mu, 64, "r")
+        tx(c, p, r.right() - 10, y2, v.time_text(d) + (" s" if v.ctx.time_zero() else ""), c.nf(12), mu, 72, "r")
         p.restore()
 
 

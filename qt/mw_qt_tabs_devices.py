@@ -100,6 +100,7 @@ class ShareBand(QtWidgets.QWidget):
         p.setClipRect(self.rect())
         if not o.win.is_live():                      # the shares of a stopped session: dimmed, never "now"
             p.setOpacity(.55)
+        sys.modules["mw_qt_tabs_lists_paint"].BEG = bool(getattr(o.win, "beginner_mode", False))
         try:
             W, Hh = self.width(), self.height()
             ctx = dict(p=p, e=eng, k=k, t=t, W=W, H=Hh, x0=8, w=W - 16, tot=tot[:6], whole=whole, top=max([v for _n, v in tot] + [1]), subs=subs,
@@ -324,7 +325,8 @@ def form_swiss(c, title):
 def form_root(c, title):
     """A shell table: `% [meter] name` lines, a dim `used by` line under each, as many as fit."""
     e, p, t = c["e"], c["p"], c["t"]
-    e.text(p, 8, 4, "# " + title.lower(), c["fm"], t["muted"], raw=True)
+    beg = sys.modules["mw_qt_tabs_lists_paint"].BEG              # Beginner: sentences, no shell comment marks
+    e.text(p, 8, 4, title if beg else "# " + title.lower(), c["fm"], t["muted"], raw=True)
     fm = c["fm"]; fit, pitch = _pitch(c, 26, 20, 70)
     for i, (nm, v) in enumerate(c["tot"][:fit]):
         y = 26 + pitch * i
@@ -334,9 +336,10 @@ def form_root(c, title):
         e.text(p, c["x0"] + c["w"], y, c["val"](v), fm, t["muted"], "r", raw=True)
         sub = c["subs"].get(nm, "")
         if sub and pitch >= 38:
-            e.text(p, 8 + QtGui.QFontMetricsF(fm).horizontalAdvance("M") * 5, y + 18, "`- " + e.fit(sub, fm, c["w"] - 150), fm, e.C(t["muted"], .8), raw=True)
+            e.text(p, 8 + QtGui.QFontMetricsF(fm).horizontalAdvance("M") * 5, y + 18, ("" if beg else "`- ") + e.fit(sub, fm, c["w"] - 150), fm, e.C(t["muted"], .8), raw=True)
     y = 26 + pitch * fit + 6                       # what the lines mean, once the rows are placed
-    for ln in ("# " + e.T_("Each line is one row; the meter is its part of the whole."), "# " + e.T_("Press Enter for details.")):
+    for ln in ((e.T_("Each line is one row; the meter is its part of the whole."), e.T_("Press Enter for details.")) if beg else
+               ("# " + e.T_("Each line is one row; the meter is its part of the whole."), "# " + e.T_("Press Enter for details."))):
         if y + 18 <= c["H"]:
             e.text(p, 8, y, ln, fm, t["muted"], raw=True)
             y += 18
@@ -345,13 +348,14 @@ def form_root(c, title):
 def form_phosphor(c, title):
     """A terminal bar chart: each row a two-line block bar drawn in character cells, lettered, with its share and a note."""
     e, p, t = c["e"], c["p"], c["t"]; fm = c["fm"]
-    e.text(p, 8, 6, "> " + title.upper(), fm, t["accent"], raw=True)
+    beg = sys.modules["mw_qt_tabs_lists_paint"].BEG
+    e.text(p, 8, 6, title.upper() if beg else "> " + title.upper(), fm, t["accent"], raw=True)
     cw = max(1, QtGui.QFontMetricsF(fm).horizontalAdvance("M"))
     fit, pitch = _pitch(c, 32, 30, 84)
     bx = 8 + cw * 4; bw = max(cw * 10, min(c["w"] * .5, cw * 56)); ncell = int(bw // (cw + 1))
     for i, (nm, v) in enumerate(c["tot"][:fit]):
         y = 32 + pitch * i
-        e.text(p, 8, y + 2, "%s>" % "ABCDEF"[i], fm, t["text"], raw=True)
+        e.text(p, 8, y + 2, ("%s" if beg else "%s>") % "ABCDEF"[i], fm, t["text"], raw=True)
         lit = max(1, int(round(ncell * v / c["top"]))) if v else 0
         bh = max(12, min(22, pitch * .45))
         for k in range(ncell):
@@ -398,6 +402,7 @@ class CellDelegate(QtWidgets.QStyledItemDelegate):
 
     def paint(self, p, opt, idx):
         o = self.owner; spec = spec_of(o.kind); eng, k, dark = look()
+        sys.modules["mw_qt_tabs_lists_paint"].BEG = bool(getattr(o.win, "beginner_mode", False))
         if spec is None or eng is None:
             return super().paint(p, opt, idx)
         if self._tk != (k, dark):
@@ -620,6 +625,7 @@ class RowsView(QtTab):
 
     def ctx(self, t, k):
         load_style_engine()
+        sys.modules["mw_qt_tabs_lists_paint"].BEG = bool(getattr(self.win, "beginner_mode", False))
         return dict(kind=self.kind, words=dict(self.words() or {}, title=self.list_title()), vmax=self._vmax, rows=self.rows_now,
                     t=t, st=k, title=T(self.list_title()), note=self.note_text(), folio=self.win.view_folio(self.name),
                     noun=self.noun[1], stale=self.win.stale_text(), live=self.win.is_live())

@@ -1021,8 +1021,10 @@ class Leader(QtWidgets.QWidget):
         c = sk().ctx(v.win)
         t = c.t
         if v._mode == "drawing":                # the drawing is above the schedule: the leader runs up
-            a = v.table.viewport().mapTo(v, QtCore.QPoint(150, rc.top()))
-            b = v.fr_comb.mapTo(v, QtCore.QPoint(150, v.fr_comb.height() - 12))
+            gx = 12    # the leader keeps to the margin, never over the table
+            rowc = v.table.viewport().mapTo(v, QtCore.QPoint(0, rc.center().y()))
+            a = QtCore.QPoint(gx, rowc.y())
+            b = QtCore.QPoint(gx, v.fr_comb.mapTo(v, QtCore.QPoint(0, v.fr_comb.height() - 12)).y())
             if b.y() >= a.y() - 12:
                 return
             col = QtGui.QColor(t["accent"])
@@ -1033,6 +1035,7 @@ class Leader(QtWidgets.QWidget):
             p.setPen(pen)
             p.drawLine(a, QtCore.QPoint(a.x(), b.y() + 9))
             p.setPen(QtGui.QPen(col, 1.5))
+            p.drawLine(QtCore.QPoint(gx, rowc.y()), QtCore.QPoint(v.table.viewport().mapTo(v, QtCore.QPoint(0, 0)).x() - 2, rowc.y()))
             p.setBrush(col)
             p.drawEllipse(QtCore.QPointF(a.x(), a.y()), 3, 3)
             p.setBrush(QtGui.QColor(t["bg"]))
@@ -1290,6 +1293,8 @@ class PacketsView(QtTab):
             QtCore.QTimer.singleShot(0, self._squeeze)
         return super().eventFilter(obj, ev)
 
+    _cw = {}
+
     def _squeeze(self):
         """The Info column keeps 150 px; Source and Destination give up the rest of what is missing (never below 110)."""
         t = self.table
@@ -1298,6 +1303,9 @@ class PacketsView(QtTab):
         shown = [i for i in range(t.model().columnCount()) if not t.isColumnHidden(i)]
         info = shown[-1] if shown else 7
         avail = t.viewport().width()
+        for i in (2, 3):                       # the room is back (a first, narrow layout cut them): regrow to the look's width
+            if i in self._cw and i in shown:
+                t.setColumnWidth(i, self._cw[i])
         used = sum(t.columnWidth(i) for i in shown if i != info)
         short = used + 150 - avail
         if short > 0:
@@ -1501,8 +1509,10 @@ class PacketsView(QtTab):
             old_desk.deleteLater()
             self._desk = None
         f_tab.title = "" if self.win.style_name() == "Swiss" else T("Packets")   # the page head already says it
-        if mode == "tty":                       # the columns named once, in the terminal's own line
-            f_tab.title = T("Packets") + "  \u00b7  " + " ".join(T(x).lower() for x in PacketModel.COLS)
+        if getattr(self, "type_head", None) is None:
+            self.type_head = pk().TypeHead(self)
+            f_tab.lay.insertWidget(0, self.type_head)
+        self.type_head.setVisible(mode == "type")      # Swiss: names the figures in its list
         if self.split is not None:
             self.split.hide()
             self.split.setParent(None)
@@ -1648,6 +1658,7 @@ class PacketsView(QtTab):
         for i, w in enumerate(base):
             head = str(self.model_.headerData(i, Qt.Horizontal))
             self.table.setColumnWidth(i, max(w, int(fm.horizontalAdvance(head.upper()) * 1.2) + 28))
+        self._cw = {i: self.table.columnWidth(i) for i in (2, 3)}
 
     def _table_mode(self, mode):
         """The list's own form per look: delegates, columns, row height."""
@@ -1686,16 +1697,12 @@ class PacketsView(QtTab):
         t.setItemDelegateForColumn(4, self.dl_proto)
         for col in (2, 3):
             t.setItemDelegateForColumn(col, self.dl_left_end if mode == "tty" else self.dl_left)
-        if mode == "tty":                        # terminal lines: no header cells, the columns named once on the frame
-            hdr.setVisible(False)
+        if mode == "tty":                        # terminal lines with a mono header row that names every column
             t.setShowGrid(False)
-            t.setColumnWidth(0, 56)
-            t.setColumnWidth(1, 80)
-            t.setColumnWidth(2, 150)
-            t.setColumnWidth(3, 150)
-            t.setColumnWidth(4, 72)
-            t.setColumnWidth(5, 76)
-            t.setColumnWidth(6, 52)
+            for i, w_ in enumerate((60, 84, 210, 210, 78, 84, 64)):
+                head = str(self.model_.headerData(i, Qt.Horizontal))
+                t.setColumnWidth(i, max(w_, int(hdr.fontMetrics().horizontalAdvance(head) * 1.25) + 24))
+            self._cw = {i: t.columnWidth(i) for i in (2, 3)}
             t.setItemDelegateForColumn(1, self.dl_left_end)
             t.setItemDelegateForColumn(7, self.dl_left_end)
         if mode == "console":
@@ -1747,6 +1754,12 @@ class PacketsView(QtTab):
                      in ("no", "proto", "src_ip", "dst_ip", "sport",
                          "dport", "length", "text")]
         self.detail.addTopLevelItems(items)
+        if getattr(self, "mono_font", None) is not None:                 # Phosphor: one mono face, in every field
+            it_ = QtWidgets.QTreeWidgetItemIterator(self.detail)
+            while it_.value():
+                for col_ in (0, 1):
+                    it_.value().setFont(col_, self.mono_font)
+                it_ += 1
         self.detail.expandToDepth(0)
         self._raw = d.get("raw") or b""
         self.hex.setPlainText(mw().hex_dump_lines(self._raw)
