@@ -423,7 +423,9 @@ class AlertsView(QtTab):
                    serious=st.count, n_alert=st.n_alert, n_health=st.n_health, parts=parts_text(st),
                    headline=st.headline if st.count else T("Nothing needs attention"))
         self.list.set_entries(ents, ctx)
-        if self.list.cur is None:
+        cur_e = next((e for e in ents if e["key"] == self.list.cur), None)
+        if self.list.cur is None or (not getattr(self, "_picked", False) and cur_e
+                                     and any(e["kind"] == "row" and not e["ack"] and e["sev"] != "INFO" for e in ents)):
             first = next((e for e in ents if e["kind"] == "row" and not e["ack"] and e["sev"] != "INFO"), None) or \
                 next((e for e in ents if e["kind"] == "row"), None)
             if first:
@@ -462,6 +464,7 @@ class AlertsView(QtTab):
         return w < 1100
 
     def _user_sel(self, *_a):
+        self._picked = True                  # the reader chose: never move the selection under them
         if self.narrow():
             self.drawer_open = True
         self._sel_changed()
