@@ -319,11 +319,11 @@ class HealthView(QtTab):
         self.note.setText(self._why or (T(note) if note else ""))
         rows = [(k, self.SEV.get(st, "unknown"), txt_) for k, (st, txt_) in res.items() if k in labels and k != "overall"]
         live = self.win.is_live() if hasattr(self.win, "is_live") else True
-        stale_ok = 0; self._stale = set()
+        stale_ok = 0; self._stale = set(); self._last = {}
         if not live:                                 # nothing is being checked: an old "fine" is not a verdict
             for i_, r_ in enumerate(rows):
                 if r_[1] in ("ok", "info"):
-                    stale_ok += 1; self._stale.add(r_[0]); rows[i_] = (r_[0], "unknown", r_[2])
+                    stale_ok += 1; self._stale.add(r_[0]); self._last[r_[0]] = r_[1]; rows[i_] = (r_[0], "unknown", r_[2])
                 elif r_[1] == "unknown":             # never ran: still "Not live", one word, never "Not checked" beside it
                     self._stale.add(r_[0])
         order = list(labels)
@@ -370,12 +370,16 @@ class HealthView(QtTab):
             nonlocal i
             i += 1
             todo = T(HEALTH_DO.get(k, "")) if sev in ("danger", "warning") and HEALTH_DO.get(k) else ""
+            title = T(_txt().BEG_TITLE[k]) if beg and k in _txt().BEG_TITLE else T(labels[k])
             if k in self._stale:                 # no figure under a Not live badge, and the sentence is said once (the page head), not on every row
                 txt_ = ""
+            elif beg:                            # a Beginner reads one plain sentence; the figures stay in the tooltip
+                txt_ = T((_txt().BEG_BAD if sev in ("danger", "warning") else _txt().BEG_OK).get(k, "")) if sev != "unknown" else ""
             else:
                 txt_ = tr_check(txt_)
-            return dict(kind="row", key=k, sev=sev, title=T(labels[k]), detail=txt_, todo=todo, n=i, i=i, beg=beg, stale=k in self._stale,
-                        tip="%s: %s\n%s" % (T(labels[k]), board().sys_word(sev), txt_ or T("Checks only run while watching.")))
+            return dict(kind="row", key=k, sev=sev, title=title, detail=txt_, todo=todo, n=i, i=i, beg=beg, stale=k in self._stale,
+                        idle=k in self._stale and sev == "unknown", last=self._last.get(k, ""),
+                        tip="%s: %s\n%s" % (title, board().sys_word(sev), txt_ or T("Checks only run while watching.")))
         att = [r for r in rows if r[1] in ("danger", "warning")]; unk = [r for r in rows if r[1] == "unknown"]
         ok = [r for r in rows if r[1] == "ok"]; info = [r for r in rows if r[1] == "info"]
         stale_n = sum(1 for r in unk if r[0] in self._stale)

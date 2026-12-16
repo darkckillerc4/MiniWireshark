@@ -3883,8 +3883,8 @@ _LOADER_FIELDS = ("bg", "side", "surface", "raised", "line", "text",
 # per style: (bar kind, rounded?, bar height px). 6-8 px lines, a pill where the
 # style's corners are round, 10 px cells for the terminal looks.
 _LOADER_SHAPE = {
-    "Sleek": ("line", True, 4), "Signal / Voltage": ("line", False, 8),
-    "Atlas": ("line", False, 6), "Scope": ("line", False, 6),
+    "Sleek": ("line", True, 6), "Signal / Voltage": ("ticks", False, 18),
+    "Atlas": ("line", False, 6), "Scope": ("scope", False, 44),
     "Fiber": ("trace", True, 6), "Blueprint": ("dim", False, 6),
     "Studio": ("meter", True, 22), "Swiss": ("line", False, 8),
     "Root": ("cells", False, 10), "Phosphor": ("cells", False, 10)}
@@ -4019,8 +4019,10 @@ class _LoaderBar(tk.Frame):
     GAP = 12                       # bar end to percent, the same everywhere
 
     def __init__(self, master, look, fonts, reduce_motion=False, width=None,
-                 pct_at="right", graticule=False, labels=None):
+                 pct_at="right", graticule=False, labels=None,
+                 pct_anchor="w"):
         self.look = look
+        self.pct_anchor = pct_anchor
         self.graticule = graticule
         self.labels = labels
         self.fonts = fonts
@@ -4053,8 +4055,8 @@ class _LoaderBar(tk.Frame):
         if pct_at == "above":
             self.pct = tk.Label(self, text="0%", bg=look["bg"],
                                 fg=look.get("text", look["muted"]),
-                                font=fonts["pct"], anchor="w")
-            self.pct.pack(side="top", anchor="w", pady=(0, 6))
+                                font=fonts["pct"], anchor=pct_anchor)
+            self.pct.pack(side="top", fill="x", pady=(0, 6))
             self.canvas.pack(side="top", fill="x", expand=True)
         else:
             self.canvas.pack(side="left", fill=None if width else "x",
@@ -4144,6 +4146,35 @@ class _LoaderBar(tk.Frame):
                     x = min(w - 1, i * (w - 1) / 4)
                     c.create_line(x, y0 + h + 3, x, y0 + h + 7,
                                   fill=lk["muted"])
+        elif k == "ticks":               # Signal: a row of slim lamps, like a level readout
+            n = max(8, int((w + 3) // 7))
+            cw = (w - 3 * (n - 1)) / n
+            full = int(round(frac * n))
+            for i in range(n):
+                x0 = i * (cw + 3)
+                c.create_rectangle(x0, y0, x0 + cw, y0 + h, width=0,
+                                   fill=lk["accent"] if i < full
+                                   else self.track)
+        elif k == "scope":               # Scope: a screen with a graticule, the trace drawn to the progress
+            c.create_rectangle(0, y0, w - 1, y0 + h, outline=lk["muted"])
+            for i in range(1, 10):
+                x = i * (w - 1) / 10
+                c.create_line(x, y0 + 1, x, y0 + h - 1, fill=self.track)
+            for i in range(1, 4):
+                yy = y0 + i * h / 4.0
+                c.create_line(1, yy, w - 2, yy, fill=self.track)
+            xe = (w - 2) * frac
+            if xe > 2:
+                pts = []
+                x = 1.0
+                while x <= xe:
+                    pts += [x, cy + (h * 0.32) * math.sin(x / 11.0)
+                            * (0.5 + 0.5 * math.sin(x / 47.0))]
+                    x += 2.0
+                if len(pts) >= 4:
+                    c.create_line(*pts, fill=_blend(lk["bg"], lk["accent"], .3),
+                                  width=4)
+                    c.create_line(*pts, fill=lk["accent"], width=2)
         elif k == "dim":                 # a dimension line, end ticks
             c.create_line(0, cy, w, cy, fill=lk["muted"])
             for x in (1, w - 1):
@@ -4423,26 +4454,28 @@ class LoaderWindow(tk.Frame):
         self.readout = tk.Label(body, text=translate_text("CH1   1 s/div   DC"), bg=self.bg,
                                 fg=self.muted, font=fn["small"],
                                 anchor="w")
-        self.tblock = tk.Canvas(body, width=460, height=42, bg=self.bg,
+        self.tblock = tk.Canvas(body, width=460, height=54, bg=self.bg,
                                 highlightthickness=0, bd=0)
         if self.bp:
             cells = ((translate_text("Drawing"), translate_text("Starting up")),
                      (translate_text("Sheet"), "A1"), (translate_text("Scale"), "1:1"))
             # key over value in each cell, as on a drawing's title block
-            self.tblock.create_rectangle(0, 0, 459, 41, outline=self.muted)
-            self.tblock.create_line(0, 15, 459, 15, fill=self.line)
+            self.tblock.create_rectangle(0, 0, 459, 53, outline=self.muted)
+            self.tblock.create_line(0, 22, 459, 22, fill=self.line)
             x = 0
             for (k, v), wd in zip(cells, (220, 120, 120)):
                 if x:
-                    self.tblock.create_line(x, 0, x, 42, fill=self.muted)
-                self.tblock.create_text(x + 8, 8, anchor="w", text=k.upper(),
+                    self.tblock.create_line(x, 0, x, 54, fill=self.muted)
+                self.tblock.create_text(x + 12, 11, anchor="w", text=k.upper(),
                                         fill=self.muted, font=fn["small"])
-                self.tblock.create_text(x + 8, 29, anchor="w", text=v,
+                self.tblock.create_text(x + 12, 38, anchor="w", text=v,
                                         fill=self.fg, font=fn["small_b"])
                 x += wd
         self.progress = _LoaderBar(
-            body, blook, fn, pct_at="right",
-            graticule=self.scope,
+            body, blook, fn,
+            pct_at="above" if self.sleek else "right",
+            pct_anchor="center", width=360 if self.sleek else None,
+            graticule=False,
             labels=(translate_text("This computer"),
                     translate_text("Your network")) if self.fiber else None,
             reduce_motion=bool(self.config.get(
@@ -4522,6 +4555,8 @@ class LoaderWindow(tk.Frame):
         of the Welcome Center and the Runtime Manager."""
         self.booting = bool(boot) and self.mode != "maintenance"
         boot = self.booting
+        with contextlib.suppress(tk.TclError):
+            self.card.pack_configure(expand=True)
         for w in (self.deco, self.swiss_tab, self.mrow, self.title_lbl, self.mark,
                   self.sub_lbl, self.left, self.status_lbl, self.progress,
                   self.speed_lbl, self.boot_txt, self.rules_top,
@@ -4542,7 +4577,7 @@ class LoaderWindow(tk.Frame):
         if boot and self.swiss:
             self.swiss_tab.configure(width=64, height=6)
             self.swiss_tab.pack(anchor="w", pady=(0, 18))
-        leftish = self.signal or self.bp or self.sleek
+        leftish = self.signal or self.bp
         self.sub_lbl.configure(anchor="center" if boot and not (
             self.term or self.swiss or self.scope or self.studio
             or leftish) else "w")
@@ -4554,12 +4589,24 @@ class LoaderWindow(tk.Frame):
             self.mark.pack(side="left")
             self.title_lbl.pack(side="left", padx=(12, 0))
             self.status_lbl.configure(anchor="w", justify="left",
-                                      font=self._font_names["sub"],
-                                      fg=self.muted)
+                                      font=self._font_names["status"],
+                                      fg=self.fg)
             self.progress.pack(fill="x", side="bottom", pady=(6, 8),
                                before=self.card)
-            self.status_lbl.pack(fill="x", side="bottom", pady=(0, 2),
+            self.card.pack_configure(expand=False)
+            self.status_lbl.pack(fill="both", expand=True, side="top",
                                  before=self.card)
+        elif boot and self.sleek:
+            # Sleek: centred; the percentage over a pill, the reading under
+            self.left.pack(anchor="center")
+            self.mrow.pack()
+            self.mark.pack(side="top", pady=(0, 14))
+            self.title_lbl.pack(side="top")
+            self.status_lbl.configure(anchor="center", justify="center",
+                                      font=self._font_names["sub"],
+                                      fg=self.muted)
+            self.progress.pack(pady=(30, 4), before=self.card)
+            self.status_lbl.pack(fill="x", pady=(2, 0), before=self.card)
         elif boot and leftish:
             # Signal: a board line under the title row; Blueprint: a
             # drawing title block under a dimension line; Studio: the
@@ -4573,10 +4620,14 @@ class LoaderWindow(tk.Frame):
             self.status_lbl.configure(anchor="w", justify="left",
                                       font=self._font_names["sub"],
                                       fg=self.muted)
-            self.status_lbl.pack(fill="x", pady=(28 if not self.studio
-                                                 else 22, 0),
-                                 before=self.card)
-            self.progress.pack(fill="x", pady=(12, 4), before=self.card)
+            if self.signal:      # the lamp row first, its reading under it
+                self.progress.pack(fill="x", pady=(30, 8), before=self.card)
+                self.status_lbl.pack(fill="x", before=self.card)
+            else:
+                self.status_lbl.pack(fill="x", pady=(28, 0),
+                                     before=self.card)
+                self.progress.pack(fill="x", pady=(12, 4),
+                                   before=self.card)
             if self.bp:
                 self.tblock.pack(anchor="w", pady=(22, 0), before=self.card)
         elif boot and self.atlas:
@@ -4616,11 +4667,9 @@ class LoaderWindow(tk.Frame):
             self.status_lbl.configure(anchor="w", justify="left",
                                       font=self._font_names["sub"],
                                       fg=self.muted)
-            self.hair_a.pack(fill="x", pady=(22, 0), before=self.card)
-            self.readout.pack(fill="x", pady=(6, 0), before=self.card)
-            self.status_lbl.pack(fill="x", pady=(8, 0), before=self.card)
-            self.progress.pack(fill="x", pady=(10, 4), before=self.card)
-            self.hair_b.pack(fill="x", pady=(4, 0), before=self.card)
+            self.readout.pack(fill="x", pady=(24, 0), before=self.card)
+            self.progress.pack(fill="x", pady=(6, 6), before=self.card)
+            self.status_lbl.pack(fill="x", pady=(2, 0), before=self.card)
         elif boot and not (self.term or self.swiss):
             # centred: mark above the name, status line under it
             self.left.pack(anchor="center")
