@@ -211,8 +211,8 @@ class Atlas(Base):
 class Scope(Base):
     compact_idle = 'card'
     idle_radius = 3
-    """Readout panels. A check has three honest states, so the scale is three lamps (OK / CHECK / FIX) with the
-    current one lit: no dial, because nothing here is measured on a continuous range."""
+    """Readout panels. One state chip per card (FINE, CHECK or FIX): the card says it once, the section title groups it; the
+    chip is the only lamp, no dial, because nothing here is measured on a continuous range."""
     m, gap, head_h, minw = 14, 12, 26, 260
 
     def span(self, e):
@@ -220,13 +220,13 @@ class Scope(Base):
 
     def _ls(self, e, cw):
         W = cw - 28
-        return (self.wrapped(None, e["detail"], 12, W, 3, "mono"), self.wrapped(None, e["title"], 14, W, 2, None, True),
-                self.wrapped(None, T("What to do") + ": " + e["todo"], 12, W, 3, "mono", True) if tail(e) else [])
+        return (self.wrapped(None, e["detail"], 12, W, 9, "mono"), self.wrapped(None, e["title"], 14, W, 4, None, True),
+                self.wrapped(None, T("What to do") + ": " + e["todo"], 12, W, 9, "mono", True) if tail(e) else [])
 
     @staticmethod
     def _bare(e):
         """A check that has not run carries no state chip: the section title says so once (a chip on every tile reads as a button)."""
-        return e["sev"] == "unknown" and bool(e.get("beg") or e.get("stale"))
+        return e["sev"] == "unknown"
 
     def rh(self, e, cw, board):
         dl, hl, tl = self._ls(e, cw)
@@ -243,17 +243,13 @@ class Scope(Base):
         k = e["sev"]
         on = {"danger": 2, "warning": 1, "ok": 0, "info": 0, "unknown": -1}[k]
         labs = (T("Fine").upper(), T("CHECK"), T("FIX"))
-        w3 = min(max(66, max(ink.tw(x, 12, True, "mono") for x in labs) + 16), (r.width() - 28 - 8) / 3)
         if e.get("beg") and k != "unknown":      # a Beginner reads one plain word, not an OK / CHECK / FIX instrument
             wd = word(e).upper(); q = QRectF(r.x() + 14, r.y() + 12, ink.tw(wd, 12, True, "mono") + 20, 22)
             ink.rect(q, c, None, 1, 2); ink.tx(q.center().x(), q.y() + 4, wd, 12, t["bg"], True, "mono", align="c")
-        for i, lab in enumerate(() if k == "unknown" or e.get("beg") else labs):
-            q = QRectF(r.x() + 14 + i * (w3 + 4), r.y() + 12, w3, 22)
-            if i == on:
-                ink.rect(q, c, None, 1, 2); ink.tx(q.center().x(), q.y() + 4, lab, 12, t["bg"], True, "mono", align="c")
-            else:
-                ink.rect(q, None, t["border"], 1, 2, .5)        # an unlit lamp: its word, dimmed (never a blank chip)
-                ink.tx(q.center().x(), q.y() + 4, lab, 12, t["muted"], False, "mono", align="c")
+        if k != "unknown" and not e.get("beg"):          # one state per card: only the lit word, never three chips (the other two say nothing)
+            lab = labs[max(on, 0)]
+            q = QRectF(r.x() + 14, r.y() + 12, ink.tw(lab, 12, True, "mono") + 20, 22)
+            ink.rect(q, c, None, 1, 2); ink.tx(q.center().x(), q.y() + 4, lab, 12, t["bg"], True, "mono", align="c")
         if k == "unknown" and not self._bare(e):
             q = QRectF(r.x() + 14, r.y() + 12, min(r.width() - 28, ink.tw(word(e).upper(), 12, False, "mono") + 20), 22)
             ink.rect(q, None, t["border"], 1, 2); ink.tx(q.center().x(), q.y() + 4, word(e).upper(), 12, t["muted"], False, "mono", align="c")
@@ -267,38 +263,63 @@ class Scope(Base):
         self.multi(ink, r.x() + 14, y, tl, 12, t["text"], 16, True, "mono")
 
 
-# ---------------------------------------------------------------- Fiber: a rack of LED strips
+# ---------------------------------------------------------------- Fiber: one trunk line, a splice node per check
 class Fiber(Base):
-    compact_idle = 'card'
-    m, gap, head_h = 16, 8, 34
+    """No cards: a single fibre runs down the page and every check is a node spliced onto it (the node takes the
+    state's colour, the fibre dims after the last node). Title left, state word + finding right of the line."""
+    compact_idle = 'rule'
+    m, gap, head_h = 16, 0, 36
+    TX = 40                                                    # text inset from the trunk
+
+    def _cw(self, cw):
+        return max(120, cw - self.TX - 10)
+
+    def _split(self, cw):
+        return int(self._cw(cw) * .34)
+
+    def _ls(self, e, cw):
+        sp = self._split(cw); w2 = self._cw(cw) - sp - 12
+        return (self.wrapped(None, e["title"], 14, sp - 12, 3, None, True), self.wrapped(None, e["detail"], 13, w2, 8),
+                self.wrapped(None, T("What to do") + ": " + e["todo"], 13, w2, 8, None, True) if tail(e) else [])
+
+    def idle_rh(self, e, cw):
+        return 30
 
     def rh(self, e, cw, board):
-        return 58 + (20 if tail(e) else 0)
+        tl, dl, td = self._ls(e, cw)
+        return int(16 + max(20 * len(tl), 20 + 18 * len(dl) + (6 + 18 * len(td) if td else 0)) + 10)
+
+    def _trunk(self, ink, r, y0=None, y1=None):
+        ink.vl(r.x() + 12, r.y() if y0 is None else y0, r.bottom() if y1 is None else y1, ink.t["accent"], 2, .55)
 
     def head_paint(self, ink, r, e, st):
-        ink.tx(r.x(), r.y() + 8, e["title"], 13, ink.t["accent"], True)
-        ink.hl(r.x() + ink.tw(e["title"], 13, True) + 10, r.right(), r.y() + 17, ink.t["border"], 1)
+        t = ink.t
+        self._trunk(ink, r, r.y() + 16)
+        ink.rect(QRectF(r.x() + 6, r.y() + 10, 12, 12), t["accent"], None, 1, 2)             # a section is a square splice box
+        ink.tx(r.x() + self.TX, r.y() + 8, e["title"].upper(), 12, t["accent"], True)
+
+    def idle_paint(self, ink, r, e, st):
+        t = ink.t
+        self._trunk(ink, r)
+        ink.dot(r.x() + 12, r.center().y(), 4, t["muted"], None, .6)
+        ink.tx(r.x() + self.TX, r.center().y() - 9, e["title"], 13, t["muted"], False, w=r.width() - self.TX - 10)
 
     def row_paint(self, ink, r, e, st):
-        t = ink.t; c = col(ink, e)
-        ink.rect(r, t["surf"], t["select"] if st.sel else t["border"], 2 if st.sel else 1, 8)
-        ink.rect(QRectF(r.x(), r.y() + 6, 4, r.height() - 12), c, None, 1, 2)           # the strand edge
-        ink.tx(r.x() + 18, r.y() + 10, e["title"], 14, t["text"], True, w=r.width() * .3)
-        n = 16 if loud(e) else 0; lit = int(round(n * FRAC[e["sev"]])); x0 = r.x() + 18; y = r.y() + 38     # LEDs only where a problem has a size
-        for i in range(n):
-            if i < lit:
-                ink.dot(x0 + i * 15 + 5, y, 4.5, c); ink.dot(x0 + i * 15 + 5, y, 8, c, None, 0.12)
-            else:
-                ink.rect(QRectF(x0 + i * 15 + 1, y - 4, 8, 8), None, t["edge"], 1, 4, .5)
-        tx = x0 + n * 15 + (20 if n else 0)
-        if n:
-            ink.sev(tx, r.y() + 20, e["sev"], False, 16); ink.tx(tx + 22, r.y() + 13, word(e), 13, t["text"], True)
-            ink.tx(tx, r.y() + 34, e["detail"], 13, t["muted"] if not loud(e) else t["text"], False, w=r.right() - tx - 12)
-        else:
-            ink.sev(tx, r.y() + 44, e["sev"], False, 16); ink.tx(tx + 22, r.y() + 36, word(e), 13, t["text"], True)
-            ink.tx(tx + 140, r.y() + 36, e["detail"], 13, t["muted"], False, w=r.right() - tx - 152)
-        if tail(e):
-            ink.tx(r.x() + 18, r.y() + 58, T("What to do") + ": " + e["todo"], 13, t["text"], True, w=r.width() - 30)
+        t = ink.t; c = col(ink, e); x = r.x(); sp = self._split(r.width())
+        if st.sel:
+            ink.rect(r.adjusted(22, 2, 0, -2), t["select"], None, 1, 6, .25)
+        self._trunk(ink, r)
+        ink.dot(x + 12, r.y() + 24, 11, c, None, .18)
+        ink.dot(x + 12, r.y() + 24, 6, c)
+        tl, dl, td = self._ls(e, r.width())
+        self.multi(ink, x + self.TX, r.y() + 14, tl, 14, t["text"], 20, True)
+        x2 = x + self.TX + sp
+        ink.tx(x2, r.y() + 14, word(e) or "--", 13, c if loud(e) else t["text"], True)
+        y = r.y() + 34
+        self.multi(ink, x2, y, dl, 13, t["muted"] if not loud(e) else t["text"], 18)
+        y += 18 * len(dl) + 6
+        self.multi(ink, x2, y, td, 13, t["text"], 18, True)
+        ink.hl(x + self.TX, r.right(), r.bottom() - .5, t["border"], 1, .6)
 
 
 # ---------------------------------------------------------------- Blueprint: an inspection checklist
