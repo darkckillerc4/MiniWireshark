@@ -36563,6 +36563,7 @@ Not run yet ¦ Pas encore lancé ¦ Aún sin ejecutar
 not run yet ¦ pas encore lancé ¦ aún sin ejecutar
 Fine at the last check ¦ Bon au dernier contrôle ¦ Bien en la última comprobación
 Never checked ¦ Jamais vérifié ¦ Nunca comprobado
+Peaks above %s are cut off ¦ Les pics au-dessus de %s sont coupés ¦ Los picos por encima de %s se recortan
 """
 
 I18N = {"fr": {}, "es": {}}
