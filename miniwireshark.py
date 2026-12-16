@@ -36470,6 +36470,7 @@ Upload is drawn larger here: it reaches %s ¦ L'envoi est dessiné plus grand ic
 Adding, editing, pausing and removing sources is not in this window yet. Switch to Legacy to do it. ¦ Ajouter, modifier, mettre en pause et retirer des sources n'est pas encore possible dans cette fenêtre. Passez à Legacy pour le faire. ¦ Agregar, editar, pausar y quitar fuentes todavía no se puede hacer en esta ventana. Cambie a Legacy para hacerlo.
 Nothing is connected yet. Adding a helper is not in this window yet; switch to Legacy to do it. ¦ Rien n'est encore connecté. L'ajout d'un assistant n'est pas encore possible dans cette fenêtre ; passez à Legacy pour le faire. ¦ Todavía no hay nada conectado. Agregar un ayudante aún no se puede hacer en esta ventana; cambie a Legacy para hacerlo.
 Checked only while watching ¦ Vérifié seulement pendant la surveillance ¦ Se comprueba solo mientras observa
+top %d pkt/s ¦ max. %d paquets/s ¦ máx. %d paquetes/s
 """
 
 I18N = {"fr": {}, "es": {}}
