@@ -1361,19 +1361,22 @@ class NavBar(QtWidgets.QFrame):
         if look == "Scope":            # a probe bracket: [CH2 happening]
             text = text.lower() + (f" {n}" if n else "")
             num = self.order.index(name) + 1 if name in self.order else 0     # numbered as shown: Beginner never skips a number
+            if getattr(self.win, "beginner_mode", False):      # a beginner reads words, not channel numbers
+                return f"[ {text} ]" if on else f" {text} "
             return f"[CH{num} {text}]" if on else f" {text} "
         if look in ("Root", "Phosphor"):
             text = text.lower()
-            if look == "Root" and self.kind == "tmux":
+            beg = getattr(self.win, "beginner_mode", False)      # Beginner: words only, no numbers, brackets or key letters
+            if look == "Root" and self.kind == "tmux" and not beg:
                 num = self.order.index(name) + 1 if name in self.order else index + 1
                 text = f"{num}:{text}" + ("*" if on else "")
             elif look == "Root":
-                text = (f"> {text}*" if on else f"  {text}")
+                text = (f"> {text}*" if on else f"  {text}") if not beg else (f"> {text}" if on else f"  {text}")
             elif look == "Phosphor":
                 text = f"> {text}" if on else f"  {text}"
         if n:
             text += {"Root": f" ({n})", "Phosphor": f" [{n}]"}.get(
-                look, f"  {n}")
+                look, f"  {n}") if not getattr(self.win, "beginner_mode", False) else f"  {n}"
         return text
 
     def badge_name(self, name, n):
@@ -2482,6 +2485,9 @@ class Window(QtWidgets.QMainWindow):
             self.set_beginner(False)
         prev = self.current_name()
         self.stack.setCurrentWidget(tab)
+        for lv in tab.findChildren(QtWidgets.QListView):      # Legacy: lists end on a whole row
+            if hasattr(lv, "head_h") and lv.property("rowSnap") is None:
+                lv.setProperty("rowSnap", True); RowSnap(lv, self)
         if prev and prev != name:
             self._fade_in(tab)
         if record and name != prev:
@@ -2924,6 +2930,7 @@ class Window(QtWidgets.QMainWindow):
         self._place_chrome()        # Beginner: the essentials + "More"
         self._sync_banner()
         self._place_nav()
+        self._sync_msgs()
         QtCore.QTimer.singleShot(0, self._unfocus_search)
 
     def set_explain(self, on):
@@ -2946,6 +2953,8 @@ class Window(QtWidgets.QMainWindow):
         status line (Root), the function-key bar (Phosphor), words."""
         look = self.style_name()
         n = self.unread
+        if look in ("Root", "Phosphor") and self.beginner_mode:      # no function keys for a beginner: the plain words
+            return T("Messages") + (f"  {n}" if n else ""), T("Details")
         if look == "Root":
             return f"{T('msgs')}:{n}", "F2:" + T("Details").lower()
         if look == "Phosphor":
@@ -3210,7 +3219,7 @@ class Window(QtWidgets.QMainWindow):
         self.folio.setText({
             "Root": f"[mw] {label.lower()}  {now}",
             "Phosphor": f"{label.upper()} ▮  {now}",
-            "Scope": f"CH {self._roman(n)}  {now}",
+            "Scope": now if self.beginner_mode else f"CH {self._roman(n)}  {now}",
             "Studio": (T("Watching for") + " {:02d}:{:02d}:{:02d}".format(
                 up_s // 3600, up_s // 60 % 60, up_s % 60)
                 if self.ctl.data_mode == "live" else ""),
@@ -3435,7 +3444,7 @@ class Window(QtWidgets.QMainWindow):
             # never a number that reads as a count: roman numerals
             "Signal / Voltage": self._roman(n),
             "Atlas": T("Plate") + f" {self._roman(n)}",
-            "Scope": "CH " + self._roman(n),
+            "Scope": "" if self.beginner_mode else "CH " + self._roman(n),
             "Fiber": T("port") + f" {self._roman(n)}",
             "Blueprint": T("Sheet") + f" {self._roman(n)}/"
                          f"{self._roman(total)}",
@@ -3668,6 +3677,45 @@ class Window(QtWidgets.QMainWindow):
 
 TAB_LABEL_KEYS = {}
 ADVANCED_TABS = set()
+
+
+class RowSnap(QtCore.QObject):
+    """Legacy lists end on a whole row. A list's viewport is whatever height the window leaves, so its last row was cut through
+    the middle (four rounds running). The viewport gives the remainder (less than one row) to a blank strip under the rows."""
+
+    def __init__(self, view, win):
+        super().__init__(view)
+        self.v, self.win = view, win
+        view.installEventFilter(self)
+        try:
+            view.model().layoutChanged.connect(self.soon)
+            view.model().rowsInserted.connect(self.soon)
+        except Exception:      # noqa: BLE001
+            pass
+        self.soon()
+
+    def eventFilter(self, o, ev):
+        if ev.type() in (QtCore.QEvent.Resize, QtCore.QEvent.Show):
+            self.soon()
+        return False
+
+    def soon(self, *_a):
+        QtCore.QTimer.singleShot(0, self.fit)
+
+    def fit(self):
+        v = self.v
+        try:
+            head = v.head_h()
+            rh = v.sizeHintForRow(0) if v.model() is not None and v.model().rowCount() else 0
+            extra = 0
+            if not self.win.style_name() and rh > 8:
+                avail = v.height() - head - 2 * v.frameWidth()
+                extra = int(avail % rh) if avail > 2 * rh else 0
+            if v.property("snapBottom") != extra:
+                v.setProperty("snapBottom", extra)
+                v.setViewportMargins(0, head, 0, extra)
+        except RuntimeError:      # the view is gone
+            pass
 
 
 def _scan_core_tabs():

@@ -320,3 +320,13 @@ says "Last reading, N min ago". Views and painters follow one rule:
   just these) stops the demo and fails on any "right now" label on any
   view, any painted Dashboard word that says "right now", an "Active" pill
   or cell, a "Getting ready" status bar or a live state pill.
+
+## Round 12 additions (N1)
+- `box(..., a=)`: `a` is the opacity of the fill as well as the line (it used to colour only the line, so a "quiet wash" drew as a solid slab and dim text sat on it).
+- `idle_tint(col, t)`: graphics (bars, traces, meters) drawn after Stop; text is never tinted.
+- `palette()`: kind colours (device/lookup/secure/alert) hold 4.5:1 on the selection fill, the surface and the page; Swiss's accent likewise.
+- `RowSnap` (mw_qt_app): Legacy lists end on a whole row (the remainder goes to a blank strip under the rows).
+- check_qt: `selected_row_checks` (first row of every list selected, text 4.5:1 on its fill; `MW_SEL_ONLY=1` runs only that);
+  `contrast_checks` now renders scroll-area viewports (boards were never inspected); `JARGON_WARN_PAIRS` / `SEL_WARN_PAIRS` list the
+  (look, view) pairs another owner still has to fix (warn only).
+- Beginner Root/Phosphor/Scope: no numbered nav strip, no F-keys or `[CHn ...]` chrome.

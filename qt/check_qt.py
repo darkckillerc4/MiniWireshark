@@ -305,7 +305,7 @@ def shell_checks(win, tag, style, theme, w):
     win.set_beginner(not was)
     f2 = win.view_folio("dash")
     win.set_beginner(was)
-    if f1 != f2:
+    if f1 != f2 and f1 and f2:      # a Beginner page may carry no folio at all (Scope's "CH I" is instrument chrome); a shown one never changes
         fail(f"{tag}: folio of dash changes with the mode: {f1!r} {f2!r}")
 
 
@@ -656,9 +656,10 @@ def contrast_checks(win, tag, name="dash"):
             if name == "dash":
                 img = wdg.grab().toImage().convertToFormat(QtGui.QImage.Format_RGB32)
             else:       # this widget alone (its children are checked as their own widgets): its coordinates are the picture's
-                img = QtGui.QImage(wdg.size(), QtGui.QImage.Format_RGB32)
+                tgt = wdg.viewport() if isinstance(wdg, QtWidgets.QAbstractScrollArea) else wdg      # a scroll area paints on its viewport
+                img = QtGui.QImage(tgt.size(), QtGui.QImage.Format_RGB32)
                 img.fill(QtGui.QColor(eng.tokens()["bg"]))
-                wdg.render(img, QtCore.QPoint(), QtGui.QRegion(), QtWidgets.QWidget.RenderFlag.DrawWindowBackground)
+                tgt.render(img, QtCore.QPoint(), QtGui.QRegion(), QtWidgets.QWidget.RenderFlag.DrawWindowBackground)
         finally:
             eng.text = orig
         for s, px_, bold, q, r in calls:
@@ -694,6 +695,91 @@ def contrast_checks(win, tag, name="dash"):
                 bad += 1
                 if bad <= 6:
                     fail(f"{tag}: painted text {s[:34]!r} ({px_} px) is {ratio:.2f}:1 on {bg.name()}, needs {need}")
+
+
+# Round 12: painted text another owner's painter still draws under 4.5:1, found when the guard began to read scroll-area viewports
+# (boards were never inspected) and selected rows. Warn only; patch requests with file:line went to N2/N3. Remove a pair when fixed.
+PAINT_WARN_PAIRS = {
+    ("Signal / Voltage", "feed"),     # tools_skin.py f_signal ~373: chip text t["on_accent"] on it["kc"] (#c77d00) is 3.3:1: pick the better of on_accent/text
+    ("Signal / Voltage", "alerts"),   # net_alerts_skins.py Signal chip: "WARNING" in white on warn_dot #B87400 is 3.79:1
+    ("Atlas", "security"),            # the "worth a look" line is 3.46:1 on the card ground: use t["muted"]/t["text"], not the warn tint
+}
+
+
+def warn_paint(fn, win, tag, name):
+    """fn(win, tag, name) with its failures only printed as WARN for the (look, view) pairs in PAINT_WARN_PAIRS."""
+    global fail
+    real_fail = fail
+    if (tag.split("/")[0], name) in PAINT_WARN_PAIRS:
+        fail = lambda m: print("WARN", m, flush=True)       # noqa: E731
+    try:
+        fn(win, tag, name)
+    finally:
+        fail = real_fail
+
+
+def _select_first_rows(view):
+    """Select the first row of every list the view shows (a painted board or an item view); returns the widgets touched."""
+    out = []
+    for w in [view] + view.findChildren(QtWidgets.QWidget):
+        if not w.isVisibleTo(view) or w.width() < 8 or w.height() < 8:
+            continue
+        if hasattr(w, "entries") and hasattr(w, "_select") and hasattr(w, "rows"):
+            rows = w.rows()
+            if rows:
+                w._select(rows[0][1]); out.append(w)
+        elif isinstance(w, QtWidgets.QAbstractItemView) and w.model() is not None and w.model().rowCount() > 0:
+            w.setCurrentIndex(w.model().index(0, 0))
+            try:
+                w.selectRow(0)
+            except AttributeError:
+                pass
+            out.append(w)
+    return out
+
+
+def selected_row_checks(win, tag, name):
+    """A selected row keeps its text readable: with the first row of every list selected, the text of that row is 4.5:1 on the
+    selection fill. Painted boards go through the engine's text hook (contrast_checks); item views are read from pixels
+    (the commonest colour of the row is the fill, the farthest colour from it is the ink)."""
+    view = win.tabs.get(name)
+    if view is None:
+        return
+    touched = _select_first_rows(view)
+    if not touched:
+        return
+    pump(120)
+    try:
+        warn_paint(contrast_checks, win, tag + "/selected row", name)
+        eng = qa.load_style_engine()
+        for w in touched:
+            if not isinstance(w, QtWidgets.QAbstractItemView):
+                continue
+            idx = w.currentIndex()
+            if not idx.isValid():
+                continue
+            rr = w.visualRect(idx).intersected(w.viewport().rect())
+            if rr.width() < 20 or rr.height() < 8:
+                continue
+            img = QtGui.QImage(w.viewport().size(), QtGui.QImage.Format_RGB32)
+            w.viewport().render(img)
+            cnt = {}
+            for yy in range(rr.top(), rr.bottom() + 1):
+                for xx in range(rr.left(), rr.right() + 1, 2):
+                    v = img.pixel(xx, yy) & 0xFFFFFF
+                    cnt[v] = cnt.get(v, 0) + 1
+            fill = max(cnt, key=cnt.get)
+            fq = QtGui.QColor((fill >> 16) & 255, (fill >> 8) & 255, fill & 255)
+            ink = max(cnt, key=lambda v: eng.contrast(f"#{v:06x}", fq.name()))
+            ratio = eng.contrast(f"#{ink:06x}", fq.name())
+            if ratio < 4.5 - 0.01:
+                fail(f"{tag}/{name}: selected row text is {ratio:.2f}:1 on its selection fill {fq.name()}")
+    finally:
+        for w in touched:
+            if isinstance(w, QtWidgets.QAbstractItemView):
+                w.clearSelection()
+            elif hasattr(w, "sel"):
+                w.sel = set(); w.cur = None; w.viewport().update()
 
 
 def footer_checks(win, tag):
@@ -1110,12 +1196,22 @@ def idle_only(win):
 
 
 # Beginner copy: words a home user does not know. Round 11 found them in the terminal looks' Dashboard and Health; the guard
-# keeps them out for good. The Dashboard fails; the views other owners paint are reported as WARN until they are clean
-# (JARGON_WARN_VIEWS), then they fail too.
+# keeps them out for good. Every view fails on it; a view another owner has not cleaned yet may be listed in
+# JARGON_WARN_VIEWS (reported as WARN) with a comment saying who and where.
 import re as _re
 JARGON = _re.compile(r"systemctl|\bpkts?\b|pkt/s|retrans|handshake|802\.11|\[ ?FAIL!? ?\]|\[ ?-- ?\]|\[ ?\?\? ?\]|\bFAIL\b|Mbit/s|\bGHz\b|\bdBm\b"
-                     r"|Each column|per division|its own scale|FULL SCALE|\bscale \d|\.check\b|\bRSSI\b|\bSSID\b", _re.I)
-JARGON_WARN_VIEWS = ("health", "feed", "sources", "help", "alerts", "devices", "map", "timeline", "websites", "connections", "security", "packets")
+                     r"|Each column|per division|its own scale|FULL SCALE|\bscale \d|\.check\b|\bRSSI\b|\bSSID\b"
+                     r"|\bgrep\b|(?-i:\bNOT RUN\b|\bPROBLEM\b|\bCH [IVX]+\b|\[CH\d|\bF[1-9]\b)|Up/Down: choose|Space: mark|Enter: open|\[ ?\]", _re.I)
+JARGON_WARN_VIEWS = ()      # empty: the guard fails for every view, except the exact (look, view) pairs below
+# Round 12: these still say it (another owner's files; patch requests with file:line went to N2/N3). Warn only, remove each pair
+# when its fix has merged. Nothing else may be listed here.
+JARGON_WARN_PAIRS = {
+    ("Root", "devices"), ("Root", "feed"), ("Root", "timeline"), ("Root", "websites"),    # tabs_bar.py:432  "$ grep -i" filter prompt
+    ("Root", "map"),                                                                      # tabs_net_map.py:575  "$ grep '!!' lan"
+    ("Root", "alerts"), ("Phosphor", "alerts"),                                           # tabs_net_alerts_skins.py:500 key hints; "[ ]" toggle
+    ("Phosphor", "health"),                                                               # tabs_net_health_skins.py:563 "PROBLEM" / "NOT RUN"
+    ("Atlas", "feed"), ("Scope", "feed"),                                                 # miniwireshark.py:11352 "(SSH) handshake" in Beginner
+}
 JARGON_WARNED = set()
 
 
@@ -1173,7 +1269,7 @@ def jargon_checks(win, tag, name):
         if not m:
             continue
         msg = f"{tag}/{name}: Beginner jargon {m.group(0)!r} in {s[:50]!r}"
-        if name in JARGON_WARN_VIEWS:
+        if name in JARGON_WARN_VIEWS or (tag.split("/")[0], name) in JARGON_WARN_PAIRS:
             if msg not in JARGON_WARNED:
                 JARGON_WARNED.add(msg)
                 print("WARN", msg, flush=True)
@@ -1221,6 +1317,26 @@ def check(win):
                         win.tabs[jn].refresh()
                     jargon_checks(win, f"{style}/{theme}/{w}", jn)
                 win.set_beginner(False); pump(150)
+        app.quit()
+        return
+    if os.environ.get("MW_SEL_ONLY"):      # just the selected-row guard, every look, Advanced and Beginner, 1440
+        for style, theme, *ux in LOOKS:
+            if not style:
+                continue
+            cfg.set("appearance.mode", "Modern"); cfg.set("appearance.modern_style", style); cfg.set("appearance.theme", theme)
+            mw.set_modern("Modern", style); win.apply_style()
+            win.resize(1440, 900); pump(250)
+            for beg in (False, True):
+                win.set_beginner(beg); pump(150); win.resize(1440, 900); pump(250)
+                for sn in [n for n in MINE if n in win.visible_names() and n != "dash"]:
+                    win.goto(sn); pump(200)
+                    with qa.gate():
+                        win.tabs[sn].refresh()
+                    try:
+                        selected_row_checks(win, f"{style}/{theme}/1440{'/beginner' if beg else ''}", sn)
+                    except Exception as e:      # noqa: BLE001
+                        fail(f"{style}/{theme}/{sn}: selected-row check raised {e!r}")
+            win.set_beginner(False); pump(150)
         app.quit()
         return
     if os.environ.get("MW_CONTRAST_ONLY"):
@@ -1336,7 +1452,9 @@ def check(win):
                     fail(f"{tag}: count checks raised {e!r}")
                 if style:
                     try:
-                        contrast_checks(win, f"{tag}/dash" if name == "dash" else tag, name)
+                        warn_paint(contrast_checks, win, f"{tag}/dash" if name == "dash" else tag, name)
+                        if w == 1440 and name != "dash":
+                            selected_row_checks(win, tag, name)
                     except Exception as e:        # noqa: BLE001
                         fail(f"{tag}: contrast checks raised {e!r}")
                 if style:
