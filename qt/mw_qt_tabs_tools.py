@@ -932,10 +932,14 @@ class WholeRowsTable(QtWidgets.QTableView):
 class LeftText(QtWidgets.QStyledItemDelegate):
     """Addresses are names, not figures: left-aligned in every look (the shell's table delegate right-aligns anything that looks like a number, which pushed an IP to the far side of its column)."""
 
+    def __init__(self, parent=None, elide=Qt.ElideMiddle):
+        super().__init__(parent)
+        self.elide = elide
+
     def initStyleOption(self, option, index):
         super().initStyleOption(option, index)
         option.displayAlignment = Qt.AlignLeft | Qt.AlignVCenter
-        option.textElideMode = Qt.ElideMiddle
+        option.textElideMode = self.elide
 
 
 class DetailTree(QtWidgets.QTreeWidget):
@@ -1006,7 +1010,7 @@ class Leader(QtWidgets.QWidget):
 
     def paintEvent(self, _ev):
         v = self.view
-        if getattr(v, "_mode", "") != "comb" or not v.fr_comb.isVisible():
+        if getattr(v, "_mode", "") not in ("comb", "drawing") or not v.fr_comb.isVisible():
             return
         idx = v.table.currentIndex()
         if not idx.isValid():
@@ -1016,6 +1020,26 @@ class Leader(QtWidgets.QWidget):
             return
         c = sk().ctx(v.win)
         t = c.t
+        if v._mode == "drawing":                # the drawing is above the schedule: the leader runs up
+            a = v.table.viewport().mapTo(v, QtCore.QPoint(150, rc.top()))
+            b = v.fr_comb.mapTo(v, QtCore.QPoint(150, v.fr_comb.height() - 12))
+            if b.y() >= a.y() - 12:
+                return
+            col = QtGui.QColor(t["accent"])
+            p = QtGui.QPainter(self)
+            p.setRenderHint(QtGui.QPainter.Antialiasing)
+            pen = QtGui.QPen(col, 1.5)
+            pen.setStyle(Qt.DashLine)
+            p.setPen(pen)
+            p.drawLine(a, QtCore.QPoint(a.x(), b.y() + 9))
+            p.setPen(QtGui.QPen(col, 1.5))
+            p.setBrush(col)
+            p.drawEllipse(QtCore.QPointF(a.x(), a.y()), 3, 3)
+            p.setBrush(QtGui.QColor(t["bg"]))
+            p.drawEllipse(QtCore.QPointF(b.x(), b.y()), 9, 9)
+            sk().tx(c, p, b.x(), b.y(), "A", c.mono(11, True), t["accent"], None, "c")
+            p.end()
+            return
         a = v.table.viewport().mapTo(v, QtCore.QPoint(150, rc.bottom()))
         b = v.fr_comb.mapTo(v, QtCore.QPoint(150, 12))
         if b.y() <= a.y() + 12:
@@ -1067,6 +1091,8 @@ class PacketModel(QtCore.QAbstractTableModel):
         if role == Qt.TextAlignmentRole:
             return int(Qt.AlignRight | Qt.AlignVCenter) if idx.column() in \
                 (0, 1, 5, 6) else int(Qt.AlignLeft | Qt.AlignVCenter)
+        if role == Qt.FontRole and getattr(self.view, "mono_font", None) is not None:
+            return self.view.mono_font          # Phosphor: one mono face in every cell
         if role == Qt.FontRole and idx.column() in (0, 1, 5, 6):
             return self.view.num_font
         if role != Qt.DisplayRole:
@@ -1216,8 +1242,10 @@ class PacketsView(QtTab):
         self.bridge = P.Bridge(self)                           # Studio: the meter bridge
         self.dl_mail, self.dl_flap = P.MailDelegate(self), P.FlapDelegate(self)
         self.dl_meter = P.MeterDelegate(self)
+        self.dl_rail, self.dl_type, self.dl_log = P.RailDelegate(self), P.TypeDelegate(self), P.LogDelegate(self)
         self.dl_proto = sk().ProtoDelegate(self)
         self.dl_left = LeftText(self.table)
+        self.dl_left_end = LeftText(self.table, Qt.ElideRight)   # Phosphor: a name is cut at its end, never in the middle
         self.read_box = QtWidgets.QWidget()                    # Sleek: summary, fields, bytes in one card
         self.read_lay = QtWidgets.QVBoxLayout(self.read_box)
         self.read_lay.setContentsMargins(0, 0, 0, 0)
@@ -1265,7 +1293,7 @@ class PacketsView(QtTab):
     def _squeeze(self):
         """The Info column keeps 150 px; Source and Destination give up the rest of what is missing (never below 110)."""
         t = self.table
-        if self._mode == "mail":
+        if self._mode in self.ONE_COL:
             return
         shown = [i for i in range(t.model().columnCount()) if not t.isColumnHidden(i)]
         info = shown[-1] if shown else 7
@@ -1351,7 +1379,24 @@ class PacketsView(QtTab):
         self._sized = True
         W, H = sp.width(), sp.height()
         mode = getattr(self, "_mode", "stack")
-        if mode in ("tabs", "comb"):
+        if mode == "drawing":
+            sp.setSizes([int(H * .42), int(H * .58)])
+            self.comb_split.setSizes([int(W * .45), int(W * .55)])
+        elif mode == "type":
+            sp.setSizes([int(H * .56), int(H * .44)])
+            sp.widget(1).setSizes([int(W * .42), int(W * .58)])
+        elif mode == "tty":
+            sp.setSizes([int(H * .56), int(H * .44)])
+            sp.widget(1).setSizes([int(W * .58), int(W * .42)])
+        elif mode == "margin":
+            sp.setSizes([int(W * .62), int(W * .38)])
+            sp.widget(0).setSizes([int(H * .6), int(H * .4)])
+        elif mode == "rail":
+            sp.setSizes([int(W * .46), int(W * .54)])
+            sp.widget(1).setSizes([int(H * .55), int(H * .45)])
+        elif mode == "log":
+            sp.setSizes([int(H * .5), int(H * .22), int(H * .28)])
+        elif mode in ("tabs", "comb"):
             sp.setSizes([int(H * .58), int(H * .42)])
             if mode == "comb":
                 self.comb_split.setSizes([int(W * .45), int(W * .55)])
@@ -1425,10 +1470,11 @@ class PacketsView(QtTab):
         self.detail.addTopLevelItem(it)
         it.setFirstColumnSpanned(True)      # the whole sentence, not cut
 
-    LAYOUT = {"Sleek": "mail", "Signal / Voltage": "board", "Atlas": "bottom",
-              "Scope": "strip", "Fiber": "left", "Blueprint": "comb",
-              "Studio": "console", "Swiss": "stack3", "Root": "stack3b",
-              "Phosphor": "cols3b", "": "stack"}
+    LAYOUT = {"Sleek": "mail", "Signal / Voltage": "board", "Atlas": "margin",
+              "Scope": "strip", "Fiber": "rail", "Blueprint": "drawing",
+              "Studio": "console", "Swiss": "type", "Root": "log",
+              "Phosphor": "tty", "": "stack"}
+    ONE_COL = ("mail", "rail", "type", "log")
 
     def _relayout(self):
         """Each look arranges the three panes its own way."""
@@ -1455,6 +1501,8 @@ class PacketsView(QtTab):
             old_desk.deleteLater()
             self._desk = None
         f_tab.title = "" if self.win.style_name() == "Swiss" else T("Packets")   # the page head already says it
+        if mode == "tty":                       # the columns named once, in the terminal's own line
+            f_tab.title = T("Packets") + "  \u00b7  " + " ".join(T(x).lower() for x in PacketModel.COLS)
         if self.split is not None:
             self.split.hide()
             self.split.setParent(None)
@@ -1518,6 +1566,33 @@ class PacketsView(QtTab):
             top = sp(V, f_tab, sp(H, f_det, f_hex))
             top.setStretchFactor(0, 3)
             top.setStretchFactor(1, 2)
+        elif mode == "drawing":                 # Blueprint: the drawing (fields beside bytes) over the schedule of packets
+            self.comb_split.addWidget(f_det.inner)
+            self.comb_split.addWidget(f_hex.inner)
+            top = sp(V, self.fr_comb, f_tab)
+            top.setStretchFactor(0, 2)
+            top.setStretchFactor(1, 3)
+            top.splitterMoved.connect(lambda *_: self.leader.update())
+        elif mode == "type":                    # Swiss: a type-only list over two columns of the grid
+            top = sp(V, f_tab, sp(H, f_det, f_hex))
+            top.setStretchFactor(0, 3)
+            top.setStretchFactor(1, 2)
+        elif mode == "tty":                     # Phosphor: terminal lines, bytes and fields under them
+            top = sp(V, f_tab, sp(H, f_hex, f_det))
+            top.setStretchFactor(0, 3)
+            top.setStretchFactor(1, 2)
+        elif mode == "margin":                  # Atlas: the plate, the bytes as a marginal figure
+            top = sp(H, sp(V, f_tab, f_det), f_hex)
+            top.setStretchFactor(0, 2)
+            top.setStretchFactor(1, 1)
+        elif mode == "rail":                    # Fiber: the rail of packets, a drawer for fields and bytes
+            top = sp(H, f_tab, sp(V, f_det, f_hex))
+            top.setStretchFactor(0, 1)
+            top.setStretchFactor(1, 1)
+        elif mode == "log":                     # Root: the log, then the bytes and the fields as plain panes
+            top = sp(V, f_tab, f_hex, f_det)
+            for i, k in enumerate((6, 2, 3)):
+                top.setStretchFactor(i, k)
         elif mode == "stack3":
             top = sp(V, f_tab, f_det, f_hex)
             for i, k in enumerate((6, 3, 2)):
@@ -1553,7 +1628,7 @@ class PacketsView(QtTab):
             for i, k in enumerate((5, 3, 3)):
                 top.setStretchFactor(i, k)
         self.split = top
-        self.leader.setVisible(mode == "comb")
+        self.leader.setVisible(mode in ("comb", "drawing"))
         self.leader.setGeometry(self.rect())
         self.leader.raise_()
         f_det.setMinimumHeight(170); f_hex.setMinimumHeight(150); f_tab.setMinimumHeight(160)
@@ -1584,18 +1659,21 @@ class PacketsView(QtTab):
         hdr.setSectionResizeMode(QtWidgets.QHeaderView.Interactive)
         hdr.setStretchLastSection(True)
         hdr.setVisible(True)
-        base = {"mail": 56, "board": 42, "console": 36}.get(mode) or \
+        base = {"mail": 56, "board": 42, "console": 36, "rail": 52, "type": 46, "log": 22,
+                "tty": 20}.get(mode) or \
             qa.TABLE_SPEC.get(self.win.style_name(), {}).get("row", 28)
         t.base_rh = base                       # the row height the look wants; the table shares its height out whole
         t.verticalHeader().setDefaultSectionSize(base)
-        if mode == "mail":
+        one = {"mail": self.dl_mail, "rail": self.dl_rail, "type": self.dl_type, "log": self.dl_log}
+        if mode in one:
             for i in range(1, 8):
                 t.setColumnHidden(i, True)
             hdr.setVisible(False)
             hdr.setStretchLastSection(False)
             hdr.setSectionResizeMode(0, QtWidgets.QHeaderView.Stretch)
-            t.setItemDelegateForColumn(0, self.dl_mail)
+            t.setItemDelegateForColumn(0, one[mode])
             t.setShowGrid(False)
+            t.setAlternatingRowColors(False)
             return
         self._widths(mode)
         if mode == "board":
@@ -1604,10 +1682,22 @@ class PacketsView(QtTab):
             t.setShowGrid(False)
             t.setAlternatingRowColors(False)
             return
-        t.setAlternatingRowColors(True)
+        t.setAlternatingRowColors(mode != "tty")
         t.setItemDelegateForColumn(4, self.dl_proto)
         for col in (2, 3):
-            t.setItemDelegateForColumn(col, self.dl_left)
+            t.setItemDelegateForColumn(col, self.dl_left_end if mode == "tty" else self.dl_left)
+        if mode == "tty":                        # terminal lines: no header cells, the columns named once on the frame
+            hdr.setVisible(False)
+            t.setShowGrid(False)
+            t.setColumnWidth(0, 56)
+            t.setColumnWidth(1, 80)
+            t.setColumnWidth(2, 150)
+            t.setColumnWidth(3, 150)
+            t.setColumnWidth(4, 72)
+            t.setColumnWidth(5, 76)
+            t.setColumnWidth(6, 52)
+            t.setItemDelegateForColumn(1, self.dl_left_end)
+            t.setItemDelegateForColumn(7, self.dl_left_end)
         if mode == "console":
             t.setColumnHidden(6, True)           # the desk list is the narrower pane
             t.setItemDelegateForColumn(5, self.dl_meter)
@@ -1620,6 +1710,12 @@ class PacketsView(QtTab):
             self.table.setGridStyle(grid)
         self.num_font = c.nf(13)
         self.hex.setFont(c.mono(12))
+        phos = self.win.style_name() == "Phosphor"
+        self.mono_font = c.mono(12) if phos else None
+        self.detail.setFont(c.mono(12) if phos else self.table.font())
+        self.detail.header().setFont(c.mono(12, True) if phos else self.table.font())
+        self.detail.setTextElideMode(Qt.ElideRight if phos else Qt.ElideMiddle)
+        self.detail.setItemDelegateForColumn(1, LeftText(self.detail, Qt.ElideRight if phos else Qt.ElideMiddle))
         self._relayout()
         self._table_mode(self._mode)
         for f in self.frames + [self.fr_read]:
@@ -1862,14 +1958,9 @@ class SourcesView(QtTab):
             "computer sees itself is “Seen by this computer”; what a "
             "connected helper tells it is “Told by a helper”, shown beside "
             "it and never added to it."), 760))
-        bar = self.bar = toolbar(lay)
-        self.buttons = [qa.later_button(bar, T(t)) for t in (
-            "Add Pi-hole…", "Add AdGuard Home…", "Edit…", "Ask now",
-            "Pause / resume", "Remove")]
-        for b in self.buttons:      # they cannot act yet: dim them so none looks live (every look paints a disabled button like an enabled one)
-            ef = QtWidgets.QGraphicsOpacityEffect(b)
-            ef.setOpacity(0.45)
-            b.setGraphicsEffect(ef)
+        self.buttons = []           # adding, editing, pausing: not live in this window, so no dead buttons, one plain note
+        lay.addWidget(qa.note(T(
+            "Adding, editing, pausing and removing sources is not in this window yet. Switch to Legacy to do it."), 760))
         self.tree = sk().CardList(self.win, "sourcesList", "sources")
         self.tree.setAccessibleName(T("Sources"))
         self.recon = QtWidgets.QTextBrowser()
@@ -1932,7 +2023,7 @@ class SourcesView(QtTab):
             self.detail.setHtml(
                 f"<div style='font-size:15px'><h3>{qa.QtInspector._esc(d['name'])}</h3>"
                 f"<p>{qa.QtInspector._esc(d['gives'])}</p><p style='color:{self.win.tok('muted_fg')}'>"
-                + qa.QtInspector._esc(T("Nothing is connected yet. Use the “Add” buttons above.")) + "</p></div>")
+                + qa.QtInspector._esc(T("Nothing is connected yet. Adding a helper is not in this window yet; switch to Legacy to do it.")) + "</p></div>")
             return
         esc = qa.QtInspector._esc
         ln = [(T("Gives"), d.get("gives", "")), (T("Evidence"), d.get("evidence", "")),

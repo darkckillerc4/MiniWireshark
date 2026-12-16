@@ -366,7 +366,7 @@ def phos_cols(w, ch):
     n = w / ch
     g = dict(ip=ch * 30, rx=0, tx=0)
     if n >= 98:                                      # address, [bar], RX, TX (the name gets 27 characters where there is room: fr and es names are long)
-        g["ip"] = ch * (40 if n >= 112 else 36)
+        g["ip"] = ch * (46 if n >= 112 else 38)
         g["bar"] = g["ip"] + ch * 18; g["nbar"] = 14 if n >= 112 else 10
         g["rx"] = g["bar"] + (ch + 1) * g["nbar"] + ch * 10; g["tx"] = g["rx"] + ch * 10
     else:

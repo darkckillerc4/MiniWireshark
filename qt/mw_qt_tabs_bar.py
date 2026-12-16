@@ -70,10 +70,11 @@ class Toggle(QtWidgets.QCheckBox):
         m = re.search(r"\s*(\(\d+\))\s*$", full)           # a count the view appends ("Show lookups (3)")
         tail = (" " + m.group(1)) if m else ""
         w = (self.short if k in SHORT_TOGGLES else re.sub(r"\s*\(\d+\)\s*$", "", full)) + tail
+        beg = bool(getattr(self.window(), "beginner_mode", False))
         if k == "Root":
-            return "--" + re.sub(r"\s+", "-", w.strip().lower())
+            return w[:1].upper() + w[1:] if beg else "--" + re.sub(r"\s+", "-", w.strip().lower())
         if k == "Phosphor":
-            return w.upper()
+            return w[:1].upper() + w[1:] if beg else w.upper()
         return w[:1].upper() + w[1:]          # a chip never starts in lowercase
 
     def _spec(self):
@@ -175,6 +176,10 @@ class Toggle(QtWidgets.QCheckBox):
             b = QtCore.QRectF(r.left() + 2, cy - 6, 12, 12)
             p.setPen(QtGui.QPen(text, 2)); p.setBrush(acc if on else Qt.NoBrush); p.drawRect(b)
             label(r.left() + 22, text); ring(b)
+        elif getattr(self.window(), "beginner_mode", False):   # Root, Phosphor, Beginner: a plain box, not "[ ]"
+            b = QtCore.QRectF(r.left() + 2, cy - 6, 12, 12)
+            p.setPen(QtGui.QPen(acc if on else col(t, "muted"), 1.5)); p.setBrush(acc if on else Qt.NoBrush); p.drawRect(b)
+            label(r.left() + 22, text if on else col(t, "muted")); ring(b)
         else:                                             # Root, Phosphor: text glyphs
             mark = "[x] " if k == "Root" else "[X] "
             glyph = (mark if on else "[ ] ")
@@ -427,6 +432,8 @@ class StyleBar(QtWidgets.QWidget):
     lead = None
 
     def _lead_text(self, k):
+        if getattr(self.window(), "beginner_mode", False) and k in ("Root", "Phosphor"):
+            return T("Find") + ":"                        # Beginner: no shell commands
         if self.lead and k in self.lead:
             return self.lead[k]
         return {"Root": "$ grep -i", "Phosphor": T("FIND") + ">", "Atlas": T("Index") + " —",
