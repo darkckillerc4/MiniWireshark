@@ -1146,7 +1146,7 @@ def sleek(p, D, t, dark, st, w, h):
     pad = 24
     v, u = split_rate(D.now_down)
     stat(p, hero[0] + pad, hero[1] + 18, "Speed right now", v, u, st, t, 24)
-    mirror(p, (hero[0] + pad + 56, hero[1] + 112, hero[2] - 2 * pad - 56, hero[3] - 112 - 38 - 14), D, t, dark, st, line=2, fill=.12, smooth=True)
+    mirror(p, (hero[0] + pad + 56, hero[1] + 112, hero[2] - 2 * pad - 56, hero[3] - 112 - 38 - 14), D, t, dark, st, line=2, fill=.12, smooth=True, up_strip=True)
     if side:
         paint_card(p, side, st, t, "Right now", dark=dark)
         rows = ((T_("Devices online"), str(D.active())), (T_("Upload"), fmt_rate(D.now_up)), (pk_stat(D)[0], pk_stat(D)[1]))
@@ -1243,7 +1243,7 @@ def signal(p, D, t, dark, st, w, h):
     text(p, cx_ + cw, cy, D.span_label(), font(st, T12), t["muted"], "r", raw=True)
     hline(p, cx_, cx_ + cw, cy + 22, ink, 2)
     chh = max(200, min(h - cy - 68 - 56 - 130, 420)) if not narrow else 200
-    mirror(p, (cx_ + 56, cy + 68, cw - 56, chh), D, t, dark, st, line=2, step=True, fill=0, band=False, dn_col=t["s1"], up_col=t["s2"])
+    mirror(p, (cx_ + 56, cy + 68, cw - 56, chh), D, t, dark, st, line=2, step=True, fill=0, band=False, dn_col=t["s1"], up_col=t["s2"], up_strip=True)
     ky = cy + 68 + chh + 52
     if not narrow and ky + 52 <= min(h, STATE.get("vh") or h) - 4:      # the three figures show whole or not at all (a short window drops them: the head and the chart say the same)
         for i, (lab, val) in enumerate((("Devices online", str(D.active())), pk_stat(D)[:2], ("Busiest second", fmt_rate(D.max)))):
@@ -1539,6 +1539,9 @@ def fiber(p, D, t, dark, st, w, h):
         fr_i = i / max(n - 1, 1); ang = math.radians(-78 + 156 * fr_i)
         ny = cy - 12 + (fr_i - .5) * (th - 100)            # even steps down the column: no two labels meet
         nx = cx + (tw0 * .38) + math.cos(ang) * (tw0 * .12) if not narrow else cx + tw0 * .50 + math.cos(ang) * 20
+        need_ = max(tw_(d["name"], font(st, T14, True), True) + (34 if d.get("unnamed") else 0),
+                    tw_(_kind_word(d) + "  " + fmt_size(d["up"] + d["down"]), font(st, T12), True))
+        nx = max(cx + 90, min(nx, box_[0] + tw0 - 22 - 16 - need_ - 6))      # a name is shown whole: the node steps left when the label needs room
         pts.append((nx, ny, d))
     for nx, ny, d in pts:
         fr = (d["up"] + d["down"]) / vmax
@@ -1576,7 +1579,7 @@ def fiber(p, D, t, dark, st, w, h):
     v, u = split_rate(D.now_down)
     stat(p, sx + 20, sy + 44, "Download", v, u, st, t, 24); v2, u2 = split_rate(D.now_up)
     stat(p, sx + 20 + (sw_ - 40) / 2, sy + 44, "Upload", v2, u2, st, t, 24, num_col=t["s2"])
-    mirror(p, (sx + 56, sy + 150, sw_ - 76, sh - 150 - 50), D, t, dark, st, line=2.5, fill=.30, under=True)
+    mirror(p, (sx + 56, sy + 150, sw_ - 76, sh - 150 - 50), D, t, dark, st, line=2.5, fill=.30, under=True, up_strip=True)
     # bottom row of KPIs
     by = (sy + sh + g) if narrow else (y + th + g)
     kw = (w - 2 * m - 2 * g) / 3

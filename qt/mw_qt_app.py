@@ -1342,6 +1342,8 @@ class NavBar(QtWidgets.QFrame):
     def caption_text(self, gi):
         cap = T(mw.TAB_GROUPS[gi][0])
         look = self.win.style_name()
+        if getattr(self.win, "beginner_mode", False) and look in ("Phosphor", "Root", "Atlas", "Scope"):
+            return cap              # Beginner: plain sentence case, no numerals, capitals or slashes
         if look == "Phosphor":
             return cap.upper()
         if look == "Root":
@@ -1378,14 +1380,15 @@ class NavBar(QtWidgets.QFrame):
             text = rest            # the icon is drawn, or none is wanted
         n = self.badges.get(name)
         if look == "Scope":            # a probe bracket: [CH2 happening]
-            text = text.lower() + (f" {n}" if n else "")
+            beg_ = getattr(self.win, "beginner_mode", False)
+            text = (text if beg_ else text.lower()) + (f" {n}" if n else "")
             num = self.order.index(name) + 1 if name in self.order else 0     # numbered as shown: Beginner never skips a number
             if getattr(self.win, "beginner_mode", False):      # a beginner reads words, not channel numbers
                 return f" {text} "      # the chosen view is the accent colour and an underline (navBeg)
             return f"[CH{num} {text}]" if on else f" {text} "
         if look in ("Root", "Phosphor"):
-            text = text.lower()
-            beg = getattr(self.win, "beginner_mode", False)      # Beginner: words only, no numbers, brackets or key letters
+            beg = getattr(self.win, "beginner_mode", False)
+            text = text if beg else text.lower()      # Beginner: sentence case as the label is written      # Beginner: words only, no numbers, brackets or key letters
             if look == "Root" and self.kind == "tmux" and not beg:
                 num = self.order.index(name) + 1 if name in self.order else index + 1
                 text = f"{num}:{text}" + ("*" if on else "")
