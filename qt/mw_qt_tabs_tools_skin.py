@@ -427,6 +427,9 @@ def f_scope(c, p, r, it, sel, hov, row):
     p.setBrush(QtGui.QColor(it["kc"]))
     p.drawPath(path)
     x = gx + len(LANES) * LANE_W + 14
+    if c.beg:
+        tx(c, p, x, cy, kind_word(it["tag"]), c.mono(13), t["muted"], 90)
+        x += 100
     w1 = tx(c, p, x, cy, it["who"] + it.get("sep", ""), c.mono(13, True), t["accent"], 170)
     tx(c, p, x + w1 + 8, cy, it["text_do"], c.mono(13), t["text"],
        r.right() - x - w1 - 20)
@@ -458,7 +461,7 @@ def f_blueprint(c, p, r, it, sel, hov, row):
         c.eng.box(p, r, t["select"])
     cy = r.center().y()
     ink = t["text"]
-    cols = [74, 84, 54]
+    cols = [84, 84] if c.beg else [74, 84, 54]     # Beginner: When | Kind in words | What happened; no register numbers or codes
     x = r.x() + 12
     xs = [x]
     for w in cols:
@@ -468,12 +471,16 @@ def f_blueprint(c, p, r, it, sel, hov, row):
     for xx in xs:
         c.eng.vline(p, xx, r.y(), r.bottom(), ink, 1, .35)
     c.eng.vline(p, r.right() - 12, r.y(), r.bottom(), ink, 1, .35)
-    tx(c, p, xs[0] + 8, cy, "R-%04d" % it.get("n", 0), c.mono(12), t["muted"])
-    tx(c, p, xs[1] + 8, cy, it["when"], c.mono(12), ink)
-    tx(c, p, xs[2] + 8, cy, KIND_CODE.get(it["tag"], "GEN"),
-       c.mono(12, True), ink)
-    tx(c, p, xs[3] + 10, cy, it["text"], c.mono(13), ink,
-       r.right() - xs[3] - 26)
+    if c.beg:
+        tx(c, p, xs[0] + 8, cy, it["when"], c.mono(12), ink)
+        tx(c, p, xs[1] + 8, cy, kind_word(it["tag"]), c.mono(12, True), ink, cols[1] - 12)
+    else:
+        tx(c, p, xs[0] + 8, cy, "R-%04d" % it.get("n", 0), c.mono(12), t["muted"])
+        tx(c, p, xs[1] + 8, cy, it["when"], c.mono(12), ink)
+        tx(c, p, xs[2] + 8, cy, KIND_CODE.get(it["tag"], "GEN"),
+           c.mono(12, True), ink)
+    tx(c, p, xs[-1] + 10, cy, it["text"], c.mono(13), ink,
+       r.right() - xs[-1] - 26)
 
 
 def f_studio(c, p, r, it, sel, hov, row):
@@ -612,15 +619,18 @@ def head_feed(c, p, r, heads=("Who", "What happened")):
         gx = r.x() + 100
         f = c.mono(12, True)
         tx(c, p, r.x() + 12, cy, T("Time").upper(), f, t["muted"])
-        for i, ln in enumerate(LANES):
-            tx(c, p, gx + i * LANE_W + LANE_W / 2, cy,
-               kind_word(ln)[:1].upper(), f, t["accent"], al="c")
+        if c.beg:                                   # initials mean nothing to a beginner: the kind is a word on every row
+            tx(c, p, gx + len(LANES) * LANE_W + 14, cy, T("What kind, and who"), f, t["accent"])
+        else:
+            for i, ln in enumerate(LANES):
+                tx(c, p, gx + i * LANE_W + LANE_W / 2, cy,
+                   kind_word(ln)[:1].upper(), f, t["accent"], al="c")
         c.eng.hline(p, r.x(), r.right(), r.bottom() - .5, t["accent"], 1, .6)
     elif st == "Blueprint":
         x = r.x() + 12
         f = c.mono(12, True)
-        for w, s in ((74, "No."), (84, "When"), (54, "Kind"),
-                     (0, "Description")):
+        for w, s in (((84, "When"), (84, "Kind"), (0, "What happened")) if c.beg else
+                     ((74, "No."), (84, "When"), (54, "Kind"), (0, "Description"))):
             tx(c, p, x + 8, cy, T(s).upper(), f, t["text"])
             x += w
         c.eng.hline(p, r.x() + 12, r.right() - 12, r.bottom() - 1, t["text"],

@@ -365,8 +365,9 @@ def phos_cols(w, ch):
     """x offsets (px from the row's left) of the Device columns: the same for the rows and their legend, from the characters that fit."""
     n = w / ch
     g = dict(ip=ch * 30, rx=0, tx=0)
-    if n >= 98:                                      # address, [bar], RX, TX
-        g["bar"] = ch * 48; g["nbar"] = 14 if n >= 112 else 10
+    if n >= 98:                                      # address, [bar], RX, TX (the name gets 27 characters where there is room: fr and es names are long)
+        g["ip"] = ch * (40 if n >= 112 else 36)
+        g["bar"] = g["ip"] + ch * 18; g["nbar"] = 14 if n >= 112 else 10
         g["rx"] = g["bar"] + (ch + 1) * g["nbar"] + ch * 10; g["tx"] = g["rx"] + ch * 10
     else:
         g["rx"] = w - ch * 11; g["tx"] = w
