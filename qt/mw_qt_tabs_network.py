@@ -334,7 +334,8 @@ class HealthView(QtTab):
         st = self.win.overall_status()
         title = qa.split_emoji(self.win.tab_label("health"))[1]
         if stale_ok and not bad:
-            detail = T("Checks only run while watching") + ". " + (T("%d of %d were fine when you stopped") % (stale_ok, n))
+            said = T("Checks only run while watching").lower() in self._why.lower()      # the line under the head already says it
+            detail = ("" if said else T("Checks only run while watching") + ". ") + (T("%d of %d were fine when you stopped") % (stale_ok, n))
             level = "notice"
         elif not rows or (cnt["unknown"] == n):
             detail = T("Nothing checked yet") + ". " + (T("%d of %d checks haven't run. Start watching, then Run checks now.") % (cnt["unknown"], n) if n else "")
@@ -390,7 +391,7 @@ class HealthView(QtTab):
         stale_n = sum(1 for r in unk if r[0] in self._stale)
         for key, ttl, grp in (("att", T("Needs attention (%d)"), att), ("unk", T("Not live (%d)") if stale_n else T("Not checked (%d)"), unk), ("ok", T("Fine (%d)"), ok + info)):
             if grp:
-                ents.append(dict(kind="head", key="h:" + key, title=ttl % len(grp), beg=beg))
+                ents.append(dict(kind="head", key="h:" + key, title=ttl % len(grp), beg=beg, stale=key == "unk" and bool(stale_n)))
                 ents += [mk(*r) for r in grp]
         self.list.set_entries(ents, dict(counts=cnt, total=n, stale=stale_n))
         self.body_show(bool(rows))

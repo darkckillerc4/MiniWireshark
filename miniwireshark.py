@@ -4620,10 +4620,10 @@ class LoaderWindow(tk.Frame):
             self.status_lbl.configure(anchor="w", justify="left",
                                       font=self._font_names["status"],
                                       fg=self.fg)
-            self.progress.pack(fill="x", side="bottom", pady=(12, 8),
-                               before=self.card)
-            self.card.pack_configure(expand=False)
-            self.status_lbl.pack(fill="x", side="bottom", before=self.card)
+            # the block is balanced in the window like the other looks
+            # (no void between the name and the meter)
+            self.status_lbl.pack(fill="x", pady=(30, 0), before=self.card)
+            self.progress.pack(fill="x", pady=(12, 4), before=self.card)
         elif boot and self.sleek:
             # Sleek: centred; the percentage over a pill, the reading under
             self.left.pack(anchor="center")
@@ -4663,16 +4663,16 @@ class LoaderWindow(tk.Frame):
             # over a left-aligned title, a ruler (ticks) for the bar and
             # the plate number as its caption
             self.left.pack(anchor="w", fill="x")
-            self.rules_top.pack(before=self.left, anchor="w", pady=(0, 16))
+            self.rules_top.pack(before=self.left, anchor="w", pady=(0, 24))
             self.mrow.pack(anchor="w")
             self.mark.pack(side="left")
             self.title_lbl.pack(side="left", padx=(12, 0))
             self.status_lbl.configure(anchor="w", justify="left",
                                       font=self._font_names["sub"],
                                       fg=self.muted)
-            self.status_lbl.pack(fill="x", pady=(30, 0), before=self.card)
-            self.progress.pack(fill="x", pady=(8, 4), before=self.card)
-            self.plate_lbl.pack(anchor="w", before=self.card)
+            self.status_lbl.pack(fill="x", pady=(52, 0), before=self.card)
+            self.progress.pack(fill="x", pady=(12, 6), before=self.card)
+            self.plate_lbl.pack(anchor="w", pady=(4, 0), before=self.card)
         elif boot and self.fiber:
             self.left.pack(anchor="center")
             self.mrow.pack()
@@ -4700,13 +4700,13 @@ class LoaderWindow(tk.Frame):
             # centred: mark above the name, status line under it
             self.left.pack(anchor="center")
             self.mrow.pack()
-            self.mark.pack(side="top", pady=(0, 18))
+            self.mark.pack(side="top", pady=(0, 10))
             self.title_lbl.pack(side="top")
             self.status_lbl.configure(anchor="center", justify="center",
                                       font=self._font_names["sub"],
                                       fg=self.muted)
-            self.status_lbl.pack(fill="x", pady=(26, 0), before=self.card)
-            self.progress.pack(pady=(16, 4), before=self.card)
+            self.status_lbl.pack(fill="x", pady=(16, 0), before=self.card)
+            self.progress.pack(pady=(10, 4), before=self.card)
             wide = 360
         elif boot and self.swiss:
             self.left.pack(anchor="w", fill="x")
@@ -4775,12 +4775,12 @@ class LoaderWindow(tk.Frame):
             H = self.winfo_height()
             if H < 80:
                 return
-            if self.card.winfo_children() or self.studio:
-                top = 18 if not self.studio else 30
+            if self.card.winfo_children():
+                top = 18
             else:
                 block = (self.hdr.winfo_reqheight()
                          + self.body.winfo_reqheight())
-                top = max(18, int((H - block) * (0.44 if self.term else 0.5)))
+                top = max(18, int((H - block) * (0.44 if self.term else 0.58 if self.atlas else 0.5)))
             if top != self._top:
                 self._top = top
                 self.hdr.pack_configure(pady=(top, 0))
@@ -36471,6 +36471,7 @@ Adding, editing, pausing and removing sources is not in this window yet. Switch 
 Nothing is connected yet. Adding a helper is not in this window yet; switch to Legacy to do it. ¦ Rien n'est encore connecté. L'ajout d'un assistant n'est pas encore possible dans cette fenêtre ; passez à Legacy pour le faire. ¦ Todavía no hay nada conectado. Agregar un ayudante aún no se puede hacer en esta ventana; cambie a Legacy para hacerlo.
 Checked only while watching ¦ Vérifié seulement pendant la surveillance ¦ Se comprueba solo mientras observa
 top %d pkt/s ¦ max. %d paquets/s ¦ máx. %d paquetes/s
+Kinds of traffic ¦ Types de trafic ¦ Tipos de tráfico
 """
 
 I18N = {"fr": {}, "es": {}}

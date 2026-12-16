@@ -170,7 +170,10 @@ class Signal(Base):
 class Atlas(Base):
     m, gap, head_h, left = 18, 0, 38, 62
 
+    _beg = False
+
     def rh(self, e, cw, board):
+        self._beg = bool(board.ctx.get("beg"))
         return 62 if not serious(e) else 62 + 18 * self.wrapn(board, e, 14, cw - 16, 3, "serif") + 36
 
     def decor(self, ink, board, W, H):
@@ -186,7 +189,7 @@ class Atlas(Base):
         t = ink.t; s = serious(e)
         if st.sel:
             ink.rect(QRectF(r.x() - self.left + 4, r.y(), r.width() + self.left, r.height()), t["select"], None, 1, 0, 0.3)
-        n = "§ %d" % e.get("num", e["n"]) if not e.get("group") else ""
+        n = "§ %d" % e.get("num", e["n"]) if not e.get("group") and not self._beg else ""      # a Beginner reads no section marks (they look like data)
         ink.tx(r.x() - 14, r.y() + 10, n, 14, t["muted"], False, "serif", align="r", num=True)
         x = r.x() + 4
         if e.get("group"):
@@ -319,7 +322,7 @@ class Blueprint(Base):
     def decor(self, ink, board, W, H):
         t = ink.t; self._beg = bool(board.ctx.get("beg")); c = self.cx(W)
         ink.rect(QRectF(c[0], 4, W - 2 * self.m, 26), t["raised"], t["text"], 1.2)
-        for i, (x, s) in enumerate(zip(c[:5], ("#" if self._beg else T("No."), "" if self._beg else T("Rev"), T("Status"), T("What happened"), T("Where / when")))):
+        for i, (x, s) in enumerate(zip(c[:5], ("" if self._beg else T("No."), "" if self._beg else T("Rev"), T("Status"), T("What happened"), T("Where / when")))):
             ink.tx(x + 8, 9, s.upper(), 12, t["text"], True, w=c[i + 1] - x - 10)
         for x in (c[1:5] if not self._beg else c[2:5]):
             ink.vl(x, 4, 30, t["text"], 1)
@@ -340,7 +343,7 @@ class Blueprint(Base):
         if st.sel:
             ink.rect(r, t["select"], None, 1, 0, 0.35)
         ink.hl(r.x(), r.right(), r.bottom(), t["text"], 0.8, 0.6)
-        ink.tx(c[0] + 8, r.y() + 9, "%03d" % e.get("num", e["n"]) if not e.get("group") else "---", 13, t["muted"], False, "mono", num=True)
+        ink.tx(c[0] + 8, r.y() + 9, "" if self._beg else "%03d" % e.get("num", e["n"]) if not e.get("group") else "---", 13, t["muted"], False, "mono", num=True)
         if not self._beg:
             ink.tx(c[1] + 8, r.y() + 9, chr(64 + min(26, max(1, e["count"]))) if not e.get("group") else "", 13, t["text"], False, "mono")
         stt = (T("Closed") if e["ack"] else wordof(e)) if not e.get("group") else T("Joined")
@@ -430,9 +433,9 @@ class Swiss(Base):
 
     def decor(self, ink, board, W, H):
         t = ink.t; c = board.ctx
-        n = c.get("n_alert", 0)                      # this page lists alerts: its number is the alert count, the health checks are named under it
-        ink.tx(self.m, 8, "%d" % n, 120, t["text"], True, num=True)
-        ink.rect(QRectF(self.m, 136, 96, 8), t["accent"] if n else t["muted"])
+        n = c.get("n_alert", 0)                      # the big number is the headline's number (alerts + health checks); the lines under it add up to it
+        ink.tx(self.m, 8, "%d" % (n + c.get("n_health", 0)), 120, t["text"], True, num=True)
+        ink.rect(QRectF(self.m, 136, 96, 8), t["accent"] if n + c.get("n_health", 0) else t["muted"])
         h = ink.para(self.m, 156, T("1 alert") if n == 1 else T("%d alerts") % n, 14, t["text"], self.left - 40, 4, True)
         nh = c.get("n_health", 0)
         if nh:                       # what else makes the one number on the other pages
