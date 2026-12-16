@@ -36539,6 +36539,30 @@ From > to ¦ De > vers ¦ De > a
 Each line is one row; the bar is its part of the whole. ¦ Chaque ligne est une ligne du tableau ; la barre est sa part du total. ¦ Cada línea es una fila; la barra es su parte del total.
 Click one for its details. ¦ Cliquez sur un appareil pour ses détails. ¦ Haga clic en uno para ver sus detalles.
 dial goes to %s ¦ le cadran va jusqu'à %s ¦ el indicador llega hasta %s
+%s by %s ¦ %s par %s ¦ %s por %s
+1 visit ¦ 1 visite ¦ 1 visita
+Together these sites had %d visits. ¦ Ces sites ont reçu %d visites en tout. ¦ Estos sitios han recibido %d visitas en total.
+Visits ¦ Visites ¦ Visitas
+Further ¦ Plus loin ¦ Más lejos
+Computers ¦ Ordinateurs ¦ Ordenadores
+Phones ¦ Téléphones ¦ Teléfonos
+TVs and speakers ¦ Téléviseurs et enceintes ¦ Televisores y altavoces
+Printers ¦ Imprimantes ¦ Impresoras
+Cameras ¦ Caméras ¦ Cámaras
+Smart-home devices ¦ Appareils connectés ¦ Dispositivos domóticos
+Smart-home ¦ Maison connectée ¦ Domótica
+Computer ¦ Ordinateur ¦ Ordenador
+Phone ¦ Téléphone ¦ Teléfono
+TV ¦ Téléviseur ¦ Televisor
+Needs a look ¦ À vérifier ¦ Conviene revisarlo
+%d of %d were fine at the last check ¦ %d sur %d étaient en ordre au dernier contrôle ¦ %d de %d estaban bien en la última comprobación
+Last results, not checked now (%d) ¦ Derniers résultats, non vérifiés maintenant (%d) ¦ Últimos resultados, sin comprobar ahora (%d)
+Was fine ¦ Était bon ¦ Estaba bien
+was fine ¦ était bon ¦ estaba bien
+Not run yet ¦ Pas encore lancé ¦ Aún sin ejecutar
+not run yet ¦ pas encore lancé ¦ aún sin ejecutar
+Fine at the last check ¦ Bon au dernier contrôle ¦ Bien en la última comprobación
+Never checked ¦ Jamais vérifié ¦ Nunca comprobado
 """
 
 I18N = {"fr": {}, "es": {}}
