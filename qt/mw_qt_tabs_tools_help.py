@@ -31,7 +31,7 @@ def toc_item(c, p, r, it, sel, hov, row):
         s = it["text"]
         if st in ("Root", "Phosphor", "Scope", "Blueprint", "Signal / Voltage", "Swiss"):
             s = s.upper()
-        if st == "Root":
+        if st == "Root" and not c.beg:
             s = "# " + s
         if st == "Atlas":
             f = c.serif(13, True)
@@ -64,7 +64,7 @@ def toc_item(c, p, r, it, sel, hov, row):
     elif st == "Scope":
         if on:
             e.box(p, r.adjusted(4, 2, -4, -2), None, t["accent"], 1)
-        tx(c, p, r.x() + 14, cy, ("> " if on else "  ") + text, c.mono(13, on), t["accent"] if on else ink, r.width() - 24)
+        tx(c, p, r.x() + 14, cy, ("> " if on and not c.beg else "  ") + text, c.mono(13, on), t["accent"] if on else ink, r.width() - 24)
     elif st == "Fiber":
         sx = r.x() + 20
         e.vline(p, sx, r.y(), r.bottom(), t["accent"], 2, .4)
@@ -243,9 +243,10 @@ class QuickCard(QtWidgets.QAbstractButton):
                 tx(c, p, 22 + W * .42, cy, self.body, c.f(13), mu, W * .58 - 30)
                 e.hline(p, 0, W, H - 1, t["text"], 1 if not hov else 3)
             elif st == "Root":
-                tx(c, p, 4, cy, "$ faq", c.mono(13), mu)
-                tx(c, p, 62, cy, self.title, c.mono(13, True), ink, W * .36)
-                tx(c, p, 62 + W * .36, cy, "# " + self.body, c.mono(12), mu, W * .64 - 70)
+                tx(c, p, 4, cy, "" if c.beg else "$ faq", c.mono(13), mu)
+                bx = 4 if c.beg else 62
+                tx(c, p, bx, cy, self.title, c.mono(13, True), ink, W * .36)
+                tx(c, p, bx + W * .36, cy, ("" if c.beg else "# ") + self.body, c.mono(12), mu, W * .64 - 70)
                 if hov:
                     e.hline(p, 62, W - 4, H - 4, t["accent"], 1)
             else:

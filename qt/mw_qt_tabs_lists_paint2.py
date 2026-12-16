@@ -154,13 +154,15 @@ def blueprint_foot(p, w, h, ctx):
     bw = min(w - 16, 560); x0 = w - 8 - bw
     e.box(p, QRectF(x0, 8, bw, h - 12), None, ink, 1)
     cells = [(ctx["title"], bw * .38), (e.T_("Items"), bw * .17), (e.T_("Data moved") if ctx["kind"] != "website" else e.T_("Times"), bw * .25), (e.T_("Sheet"), bw * .20)]
+    if L.BEG:                                        # Beginner: no sheet number, a plain summary strip
+        cells = cells[:3]; cells[0] = (cells[0][0], bw * .46); cells[1] = (cells[1][0], bw * .22); cells[2] = (cells[2][0], bw * .32)
     vals = [ctx["note"], "%d" % len(ctx["rows"]), e.fmt_size(sum(total(d) for d in ctx["rows"])) if ctx["kind"] != "website" else "%d" % sum(total(d) for d in ctx["rows"]),
             ctx["folio"].replace("Sheet ", "").replace("Feuille ", "").replace("Hoja ", "")]
     x = x0
     for (lab, cw), v in zip(cells, vals):
         if x > x0:
             e.vline(p, x, 8, h - 4, ink, .6)
-        e.text(p, x + 8, 12, lab if x > x0 else e.T_("Schedule"), f, t["muted"], raw=True)
+        e.text(p, x + 8, 12, lab if x > x0 else e.T_("Summary" if L.BEG else "Schedule"), f, t["muted"], raw=True)
         put(p, x + 8, 30, v, fb, ink, w=cw - 14)
         x += cw
 

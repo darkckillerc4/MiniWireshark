@@ -543,7 +543,7 @@ def f_root(c, p, r, it, sel, hov, row):
         dim = t["muted"]
     x = r.x() + 8
     x += tx(c, p, x, cy, it["when"], f, dim) + 10
-    code = "[%s]" % KIND_CODE.get(it["tag"], "GEN").lower()
+    code = kind_word(it["tag"]) if c.beg else "[%s]" % KIND_CODE.get(it["tag"], "GEN").lower()
     x += tx(c, p, x, cy, code, c.mono(13, True), fg if sel else it["kc"]) + 10
     w1 = tx(c, p, x, cy, it["who"] + ":", c.mono(13, True), fg, 220)
     tx(c, p, x + w1 + 8, cy, it["text_do"], f, fg, r.right() - x - w1 - 24)
@@ -658,10 +658,10 @@ def head_feed(c, p, r, heads=("Who", "What happened")):
         c.eng.hline(p, r.x(), r.right(), r.bottom() - 4, t["text"], 1.5)
         c.eng.hline(p, r.x(), r.right(), r.bottom() - 1, t["text"], 1)
     elif st == "Root":
-        tx(c, p, r.x() + 8, cy, "$ tail -f /var/log/mw/events", c.mono(13),
+        tx(c, p, r.x() + 8, cy, T("Event log") if c.beg else "$ tail -f /var/log/mw/events", c.mono(13),
            t["muted"])
     elif st == "Phosphor":
-        tx(c, p, r.x() + 10, cy, "> " + T("EVENT LOG"), c.mono(13, True),
+        tx(c, p, r.x() + 10, cy, ("" if c.beg else "> ") + T("EVENT LOG"), c.mono(13, True),
            t["accent"])
         c.eng.hline(p, r.x() + 10, r.right() - 10, r.bottom() - .5,
                     t["accent"], 1, .5)
