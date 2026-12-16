@@ -1400,8 +1400,8 @@ class PacketsView(QtTab):
             sp.setSizes([int(W * .62), int(W * .38)])
             sp.widget(0).setSizes([int(H * .6), int(H * .4)])
         elif mode == "rail":
-            sp.setSizes([int(W * .46), int(W * .54)])
-            sp.widget(1).setSizes([int(H * .55), int(H * .45)])
+            sp.setSizes([int(H * .62), int(H * .38)])
+            sp.widget(1).setSizes([int(W * .45), int(W * .55)])
         elif mode == "log":
             sp.setSizes([int(H * .5), int(H * .22), int(H * .28)])
         elif mode in ("tabs", "comb"):
@@ -1512,7 +1512,9 @@ class PacketsView(QtTab):
         if getattr(self, "type_head", None) is None:
             self.type_head = pk().TypeHead(self)
             f_tab.lay.insertWidget(0, self.type_head)
-        self.type_head.setVisible(mode == "type")      # Swiss: names the figures in its list
+        self.type_head.mode = {"rail": "rail", "log": "log"}.get(mode, "type")
+        self.type_head.setVisible(mode in ("type", "rail", "log"))      # names the figures in the one-column lists (Swiss, Fiber, Root)
+        self.type_head.update()
         if self.split is not None:
             self.split.hide()
             self.split.setParent(None)
@@ -1595,10 +1597,10 @@ class PacketsView(QtTab):
             top = sp(H, sp(V, f_tab, f_det), f_hex)
             top.setStretchFactor(0, 2)
             top.setStretchFactor(1, 1)
-        elif mode == "rail":                    # Fiber: the rail of packets, a drawer for fields and bytes
-            top = sp(H, f_tab, sp(V, f_det, f_hex))
-            top.setStretchFactor(0, 1)
-            top.setStretchFactor(1, 1)
+        elif mode == "rail":                    # Fiber: the conversation lane across the width, the fields and the bytes in one row under it
+            top = sp(V, f_tab, sp(H, f_det, f_hex))
+            top.setStretchFactor(0, 3)
+            top.setStretchFactor(1, 2)
         elif mode == "log":                     # Root: the log, then the bytes and the fields as plain panes
             top = sp(V, f_tab, f_hex, f_det)
             for i, k in enumerate((6, 2, 3)):
@@ -1670,7 +1672,7 @@ class PacketsView(QtTab):
         hdr.setSectionResizeMode(QtWidgets.QHeaderView.Interactive)
         hdr.setStretchLastSection(True)
         hdr.setVisible(True)
-        base = {"mail": 56, "board": 42, "console": 36, "rail": 52, "type": 46, "log": 22,
+        base = {"mail": 56, "board": 42, "console": 36, "rail": 44, "type": 46, "log": 22,
                 "tty": 20}.get(mode) or \
             qa.TABLE_SPEC.get(self.win.style_name(), {}).get("row", 28)
         t.base_rh = base                       # the row height the look wants; the table shares its height out whole
@@ -1928,6 +1930,8 @@ class SecurityView(QtTab):
         other = stt.count - own_n                     # the rest of the overall count lives on other pages: say so, not "N in all"
         if stt.count and other > 0:
             head += " · " + (T("1 more on other pages") if other == 1 else T("%d more on other pages") % other)
+        if self.win._heads.get("security", ("", "", "", ""))[1:] != (head, stt.level):      # the page head states the same count as the card under it, never the overall total beside it
+            self.win.set_head("security", qa.split_emoji(self.win.tab_label("security"))[1], head, stt.level)
         sig = (tuple(shim.parts), bool(self.win.beginner_mode), head,
                self.win.style_name())
         if sig == self._sig:
@@ -2021,7 +2025,7 @@ class SourcesView(QtTab):
         self.recon.setFont(f)
         self.recon.document().setDefaultFont(f)
         self.recon.setStyleSheet("QTextBrowser { border:0; background:transparent; }")
-        self.detail_frame.setMinimumHeight(0)
+        self.detail_frame.setMinimumHeight(150)         # its text scrolls: a short window shrinks the card, never lets it ride over the list
         self.joins.setVisible(form == "Fiber")
 
     def _about(self):
@@ -2130,7 +2134,12 @@ class SourcesView(QtTab):
     def _fit(self):
         n = self.tree.pm.rowCount()
         h = sum(self.tree.item_h(it) for it in self.tree.pm.items)
-        self.tree.setFixedHeight(h + self.tree.head_h() + 4 if n else 60)
+        full = h + self.tree.head_h() + 4 if n else 60
+        first = self.tree.item_h(self.tree.pm.items[0]) if n else 60
+        self.tree.setMaximumHeight(full)                    # whole rows when there is room, a scrolling list (never a panel riding over it) when there is not
+        self.tree.setMinimumHeight(min(full, 2 * first + self.tree.head_h() + 4))
+        self.tree.want_h = full
+        self.tree.updateGeometry()
         doc = self.recon.document()
         doc.setTextWidth(self.recon.viewport().width() or 800)
         need = min(220, int(doc.size().height()) + 14)
@@ -2144,9 +2153,10 @@ class SourcesView(QtTab):
             self.recon.setFixedHeight(need)
         dd = self.detail.document()                 # the About card is as tall as its words, never a tall empty box
         dd.setTextWidth(self.detail.viewport().width() or 360)
-        cap = {"Scope": 190, "Root": 150}.get(self._form, 460)
+        cap = {"Scope": 120, "Root": 150}.get(self._form, 460)
         dh = min(cap, int(dd.size().height()) + 28)
-        self.detail.setFixedHeight(dh)
+        self.detail.setMaximumHeight(dh)
+        self.detail.setMinimumHeight(0)
         m = self.detail_frame.layout().contentsMargins()
         self.detail_frame.setMaximumHeight(dh + m.top() + m.bottom() + 8)
         self.joins.update()
@@ -2347,6 +2357,18 @@ class HelpView(QtTab):
                 ("help.logs", self.logs_btn), ("help.search", self.q),
                 ("help.topics", self.list), ("help.text", self.text)]
 
+    BEGINNER_NAMES = {"Evidence marks": "What the marks mean",
+                      "Quiet and Active": "How closely it watches",
+                      "Full Power": "Watching in more detail",
+                      "Devices and the Inspector": "Your devices, and the details panel",
+                      "What this computer can see": "What this computer can and cannot see"}
+
+    def _name(self, title):
+        """A topic's name as shown: plain words in Beginner, the technical name in Advanced."""
+        if self.win.beginner_mode and title in self.BEGINNER_NAMES:
+            return T(self.BEGINNER_NAMES[title])
+        return mw().translate_text(title)
+
     def topics(self):
         """The quick answers first, then the core's topics."""
         quick = [dict(title=t, group="Quick answers", body=b, quick=True,
@@ -2361,7 +2383,7 @@ class HelpView(QtTab):
         out = []
         for tp in self.topics():
             title = tp["title"]
-            hay = f"{title} {m.translate_text(title)}".lower()
+            hay = f"{title} {m.translate_text(title)} {self._name(title)}".lower()
             if hasattr(m, "search_fold"):
                 hay = m.search_fold(hay)
             if ql in hay:
@@ -2381,8 +2403,8 @@ class HelpView(QtTab):
                 items.append(dict(cap=True, noselect=True,
                                   text=m.translate_text(group), a11y=group))
             items.append(dict(key=tp["title"], n=n,
-                              text=m.translate_text(tp["title"]),
-                              a11y=m.translate_text(tp["title"])))
+                              text=self._name(tp["title"]),
+                              a11y=self._name(tp["title"])))
         if not topics:
             items.append(dict(cap=True, noselect=True,
                               text=T("No topic matches."), a11y=""))
@@ -2431,7 +2453,7 @@ class HelpView(QtTab):
             body = T(tp["body"])
             shown = T(tp["title"])
         else:
-            shown = m.translate_text(tp["title"])
+            shown = self._name(tp["title"])
             try:
                 with gate():
                     body = m.translate_lines(m.help_body(tp, self.win))
@@ -2439,7 +2461,7 @@ class HelpView(QtTab):
                 m.LOG.exception("Qt help %s", title)
                 b = tp["body"]
                 body = m.translate_lines(b if isinstance(b, str) else "")
-        for lead in (shown, tp["title"]):          # the heading already says it
+        for lead in (shown, tp["title"], m.translate_text(tp["title"])):          # the heading already says it
             if body.lstrip().lower().startswith(lead.lower() + "."):
                 body = body.lstrip()[len(lead) + 1:].lstrip()
                 break
@@ -2482,5 +2504,12 @@ class HelpView(QtTab):
     def refresh(self):
         if hasattr(self, "bar"):
             self.bar.set_beginner(bool(self.win.beginner_mode))
+        if getattr(self, "_beg_names", None) != bool(self.win.beginner_mode):   # Beginner and Advanced name some topics differently
+            first = self._beg_names is None if hasattr(self, "_beg_names") else True
+            self._beg_names = bool(self.win.beginner_mode)
+            if not first:
+                self.refill()
+                if self.topic is not None:
+                    self.open_topic(self.topic["title"])
         demo = self.ctl.data_mode == "demo"
         self.demo_btn.setChecked(demo)
