@@ -502,7 +502,7 @@ class Swiss(M):
             per = max(3, math.ceil(n / 2))                    # two even rows, never a row and a stub
         self.per = per; self.W = W; self.H = H; self.CW = (W - 72) / per
         rows = max(1, math.ceil(n / per))
-        self.CH = int(max(100, min(240, (H - 190) / rows - 14)))
+        self.CH = int(max(112, min(240, (H - 190) / rows - 14)))
         self.top_w = max([x["w"] for x in nodes] + [1])
         for i, nd in enumerate(nodes):
             r_, c = divmod(i, per)
@@ -525,8 +525,8 @@ class Swiss(M):
         ink.rect(QRectF(x, y, w, 4), t["danger"] if n["alert"] else t["text"])
         ink.tx(x + 10, y + 12, T("Offline") if n["hollow"] else T("Online"), 12, t["muted"])
         ink.tx(x + 10, y + 32, n["label"], 17, t["muted"] if n["hollow"] else t["text"], True, w=w - 40)
-        by = y + h - 26
-        ink.tx(x + 10, by - 28, ink.e.fmt_size(n["w"]) if n["w"] else "-", 24, t["muted"] if n["hollow"] else t["text"], True, w=w - 20, num=True)
+        by = y + h - 14                                               # rows: state, name, size, bar: never on top of each other
+        ink.tx(x + 10, by - 32, ink.e.fmt_size(n["w"]) if n["w"] else "-", 22, t["muted"] if n["hollow"] else t["text"], True, w=w - 20, num=True)
         ink.rect(QRectF(x + 10, by, w - 20, 5), None, t["line"], 1)
         if n["w"]:
             ink.rect(QRectF(x + 10, by, max(3, (w - 20) * n["w"] / self.top_w), 5), t["danger"] if n["alert"] else t["text"])
