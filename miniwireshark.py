@@ -36535,6 +36535,7 @@ bytes ¦ octets ¦ bytes
 From > to ¦ De > vers ¦ De > a
 Each line is one row; the bar is its part of the whole. ¦ Chaque ligne est une ligne du tableau ; la barre est sa part du total. ¦ Cada línea es una fila; la barra es su parte del total.
 Click one for its details. ¦ Cliquez sur un appareil pour ses détails. ¦ Haga clic en uno para ver sus detalles.
+dial goes to %s ¦ le cadran va jusqu'à %s ¦ el indicador llega hasta %s
 """
 
 I18N = {"fr": {}, "es": {}}
