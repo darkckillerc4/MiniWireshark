@@ -73,3 +73,31 @@ HEALTH_DO = {
 }
 
 SEV_NAME = {"DANGER": "Danger", "WARNING": "Warning", "INFO": "Info"}
+
+# Beginner Health: plain titles and one plain sentence per check (no figures, no protocol names).
+BEG_TITLE = {
+    "wifi": "Wi-Fi signal", "dns": "Finding websites", "loss": "Lost data", "latency": "Internet reply time",
+    "resets": "Cut-off connections", "retrans": "Data sent twice", "dhcp": "Getting an address",
+    "dupip": "Same address twice", "reconnects": "Devices dropping off", "link": "This computer's connection",
+    "switch": "Cable port", "driver": "Watching tool",
+}
+BEG_OK = {
+    "wifi": "Your Wi-Fi signal is strong enough.", "gateway": "Your router answers.",
+    "internet": "The Internet can be reached.", "dns": "Websites are found quickly.",
+    "loss": "No data is being lost on the way.", "latency": "The Internet answers quickly.",
+    "resets": "Connections are staying open.", "retrans": "Data is arriving the first time.",
+    "dhcp": "Your devices get their address from the router.", "dupip": "No two devices share an address.",
+    "reconnects": "Devices are staying connected.", "link": "This computer's network connection works.",
+    "switch": "The cable port works.", "driver": "The tool that watches your network is ready.",
+    "vpn": "The VPN looks fine.",
+}
+BEG_BAD = {
+    "wifi": "Your Wi-Fi signal is weak, so things may be slow.", "gateway": "Your router is not answering.",
+    "internet": "The Internet cannot be reached.", "dns": "Websites are slow to be found, so pages may load slowly.",
+    "loss": "Some data is getting lost on the way.", "latency": "The Internet is slow to answer.",
+    "resets": "Connections are being cut off suddenly.", "retrans": "Some data has to be sent twice, which slows things down.",
+    "dhcp": "Your devices may not be getting their addresses properly.", "dupip": "Two devices are using the same address.",
+    "reconnects": "Some devices keep dropping off and coming back.", "link": "This computer's network connection has a problem.",
+    "switch": "The cable port may have a problem.", "driver": "The tool that watches your network needs attention.",
+    "vpn": "The VPN may not be working properly.",
+}

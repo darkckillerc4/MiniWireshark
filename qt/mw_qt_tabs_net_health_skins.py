@@ -40,6 +40,38 @@ def tail(e):
 
 
 class Base(B().Skin):
+    idle_radius = 8
+    compact_idle = None          # a look that lists the idle (not live) checks as one compact line each sets "card" | "rule" | "mono"
+
+    def __init_subclass__(cls, **kw):
+        super().__init_subclass__(**kw)
+        if not cls.__dict__.get("compact_idle"):
+            return
+        rh0, paint0 = cls.rh, cls.row_paint
+        cls.rh = lambda self, e, cw, board: self.idle_rh(e, cw) if e.get("idle") else rh0(self, e, cw, board)
+        cls.row_paint = lambda self, ink, r, e, st: self.idle_paint(ink, r, e, st) if e.get("idle") else paint0(self, ink, r, e, st)
+
+    def idle_rh(self, e, cw):
+        return 30
+
+    def idle_paint(self, ink, r, e, st):
+        """Not live: the check's name on one line, its last reading dimmed at the right (a hollow dash when it never ran)."""
+        t = ink.t; mono = "mono" if self.compact_idle == "mono" else None
+        if self.compact_idle == "card":
+            ink.rect(r.adjusted(0, 1, 0, -1), t["surf"], t["select"] if st.sel else t["border"], 1, self.idle_radius)
+        else:
+            ink.hl(r.x(), r.right(), r.bottom() - .5, t["border"] if self.compact_idle == "rule" else t["text"], 1, 1 if self.compact_idle == "rule" else .3)
+            if st.sel:
+                ink.rect(r, t["select"], None, 1, 0, .3)
+        x = r.x() + 12
+        ink.sev(x, r.center().y(), "unknown", False, 14)
+        last = e.get("last")
+        note = word(last) if last else ""
+        nw = ink.tw(note, 11, False, mono) + 8 if note else 0
+        ink.tx(x + 22, r.center().y() - 9, e["title"], 13, t["muted"] if self.compact_idle != "rule" else t["text"], False, mono, w=r.width() - 40 - nw)
+        if note:
+            ink.tx(r.right() - 10, r.center().y() - 8, note, 11, t["muted"], False, mono, align="r")
+
     def nlines(self, board, e, px, w, n=2, role=None):
         eng, style, _d, _t = B().look()
         return len(eng.wrap(e["detail"], eng.font(style, px, False, role=role), w, n)) if e.get("detail") else 0
@@ -57,6 +89,7 @@ class Base(B().Skin):
 
 # ---------------------------------------------------------------- Sleek: traffic-light cards, 3 columns
 class Sleek(Base):
+    compact_idle = 'card'
     m, gap, head_h, minw = 16, 12, 34, 290
 
     def span(self, e):
@@ -92,6 +125,7 @@ class Sleek(Base):
 
 # ---------------------------------------------------------------- Signal: status board
 class Signal(Base):
+    compact_idle = 'mono'
     m, gap, head_h, top = 0, 0, 30, 28
 
     def rh(self, e, cw, board):
@@ -171,6 +205,8 @@ class Atlas(Base):
 
 # ---------------------------------------------------------------- Scope: dial readouts, 3 per row
 class Scope(Base):
+    compact_idle = 'card'
+    idle_radius = 3
     """Readout panels. A check has three honest states, so the scale is three lamps (OK / CHECK / FIX) with the
     current one lit: no dial, because nothing here is measured on a continuous range."""
     m, gap, head_h, minw = 14, 12, 26, 260
@@ -229,6 +265,7 @@ class Scope(Base):
 
 # ---------------------------------------------------------------- Fiber: a rack of LED strips
 class Fiber(Base):
+    compact_idle = 'card'
     m, gap, head_h = 16, 8, 34
 
     def rh(self, e, cw, board):
@@ -329,6 +366,7 @@ class Blueprint(Base):
 
 # ---------------------------------------------------------------- Studio: channel meters
 class Studio(Base):
+    compact_idle = 'card'
     """A channel strip per check: a horizontal meter with a three-step scale (OK / CHECK / FIX) and the lit step."""
     m, gap, head_h, minw = 16, 10, 28, 380
 
@@ -389,6 +427,7 @@ class Studio(Base):
 
 # ---------------------------------------------------------------- Swiss: a typographic checklist in two columns
 class Swiss(Base):
+    compact_idle = 'rule'
     """A big count on the left (how many need a look), the checks as a ruled two-column grid on the right."""
     m, gap, head_h, minw, left = 24, 32, 44, 340, 230
 
@@ -500,7 +539,7 @@ class Phosphor(Base):
 
     def _ls(self, e, cw):
         W = cw - 2 * self.m
-        return (self.wrapped(None, e["title"].upper(), 14, 280, 2, "mono", loud(e)),
+        return (self.wrapped(None, e["title"].upper(), 14, 240 if e.get("beg") else 280, 2, "mono", loud(e)),
                 self.wrapped(None, e["detail"], 14, W - 380, 3, "mono"))
 
     def rh(self, e, cw, board):
@@ -521,22 +560,24 @@ class Phosphor(Base):
         t = ink.t; k = e["sev"]; y = r.y()
         tag = {"danger": "[FAIL]", "warning": "[WARN]", "ok": "[ OK ]", "info": "[INFO]", "unknown": "[ -- ]"}[k]
         if e.get("beg"):                              # plain words for a beginner, not a log level
-            tag = {"danger": "[FIX!]", "warning": "[LOOK]", "ok": "[ OK ]", "info": "[INFO]", "unknown": "[ ?? ]"}[k]
+            tag = {"danger": T("PROBLEM"), "warning": T("LOOK"), "ok": T("FINE"), "info": T("INFO"), "unknown": T("NOT LIVE") if e.get("stale") else T("NOT RUN")}[k]
         fg = t["text"]
         if st.sel or loud(e):
             c0 = t["accent"] if st.sel else t["danger"] if k == "danger" else t["muted"]
-            ink.rect(QRectF(r.x() - 8, y, r.width() + 16, r.height()), c0, None, 1, 0, .14)          # a wash and an outline, never a slab
+            if st.sel:
+                ink.rect(QRectF(r.x() - 8, y, r.width() + 16, r.height()), c0, None, 1, 0, .14)      # a selection wash; a problem is an outline and red words, never a filled slab
             ink.rect(QRectF(r.x() - 8, y, r.width() + 16, r.height()), None, c0, 1)
             if st.sel:
                 ink.tx(r.x() - 6, y + 4, ">", 14, t["accent"], True, "mono")
         elif k in ("info", "unknown"):
             fg = t["muted"]
-        ink.tx(r.x(), y + 4, tag, 14, fg, True, "mono")
+        ink.tx(r.x(), y + 4, tag, 14, t["danger"] if k == "danger" and not st.sel else fg, True, "mono")
         tl, dl = self._ls(e, r.width() + 2 * self.m)
-        self.multi(ink, r.x() + 76, y + 4, tl, 14, fg, 20, loud(e), "mono")
+        tx0 = r.x() + (118 if e.get("beg") else 76)
+        self.multi(ink, tx0, y + 4, tl, 14, fg, 20, loud(e), "mono")
         self.multi(ink, r.x() + 370, y + 4, dl, 14, fg, 20, False, "mono")
         if tail(e):
-            ink.tx(r.x() + 76, y + 6 + 20 * max(1, len(tl), len(dl)), "> " + e["todo"], 14, fg, False, "mono", w=r.width() - 90)
+            ink.tx(tx0, y + 6 + 20 * max(1, len(tl), len(dl)), "> " + e["todo"], 14, fg, False, "mono", w=r.width() - 90)
 
 
 # ---------------------------------------------------------------- Classic (Legacy): flat, square table rows

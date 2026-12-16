@@ -161,7 +161,7 @@ class QuickCard(QtWidgets.QAbstractButton):
         else:
             self.setMinimumWidth(0)
             self.setMaximumWidth(big)
-            h = {"row": 58, "line": 38, "node": 78, "pill": 44, "tile": 92}.get(form, 100)
+            h = {"row": 58, "line": 38, "node": 78, "pill": 44, "tile": 92}.get(form, 88)
             self.setFixedHeight(h)
             self.setSizePolicy(pol.Expanding, pol.Fixed)
         self.update()
@@ -198,10 +198,11 @@ class QuickCard(QtWidgets.QAbstractButton):
         elif self.form == "node":                    # Fiber: a node on a line, no box
             ac = t["accent"]
             r0 = 7 if hov else 5
-            e.hline(p, 8, W - 14, 16, t["muted"], 2, .6)
+            end = 64 if not hov else 96          # a short stub, not a slider track; it reaches out when pointed at
+            e.hline(p, 8, end, 16, t["muted"], 2, .6)
             p.setPen(QtGui.QPen(QtGui.QColor(ac), 2))
-            p.drawLine(QtCore.QPointF(W - 22, 10), QtCore.QPointF(W - 14, 16))
-            p.drawLine(QtCore.QPointF(W - 22, 22), QtCore.QPointF(W - 14, 16))
+            p.drawLine(QtCore.QPointF(end - 8, 10), QtCore.QPointF(end, 16))
+            p.drawLine(QtCore.QPointF(end - 8, 22), QtCore.QPointF(end, 16))
             p.setPen(QtGui.QPen(QtGui.QColor(ac), 2))
             p.setBrush(QtGui.QColor(ac) if hov else QtGui.QColor(t["bg"]))
             p.drawEllipse(QRectF(8 - r0, 16 - r0, 2 * r0, 2 * r0))
@@ -392,8 +393,8 @@ HELP_FORMS = {
     "Sleek": ("h", [("v", ["Q", "A"], [0, 1], 12), "T"], [1, 0], 20),
     # departure board: the article is the board, the questions are its rows
     "Signal / Voltage": ("v", ["Q", ("h", ["T", "A"], [0, 1], 16)], [0, 1], 14),
-    # field guide: index at the margin, article, the questions as "see also" below
-    "Atlas": ("h", ["T", ("v", ["A", "Q"], [1, 0], 14)], [0, 1], 14),
+    # field guide: the article, and a marginal column of stacked "see also" questions over the index
+    "Atlas": ("h", ["A", ("v", ["Q", "T"], [0, 1], 12)], [1, 0], 24),
     # instrument: index | screen | channel strips of questions
     "Scope": ("h", ["T", "A", "Q"], [0, 1, 0], 12),
     # nodes across the top, the article on the left, the topic tree on the right
@@ -413,13 +414,13 @@ HELP_Q = {"Sleek": "pill", "Signal / Voltage": "tile", "Atlas": "card",
           "Scope": "strip", "Fiber": "node", "Blueprint": "card",
           "Studio": "strip", "Swiss": "line", "Root": "line",
           "Phosphor": "line"}
-HELP_T = {"Signal / Voltage": 300, "Atlas": 250, "Scope": 250, "Fiber": 260,
+HELP_T = {"Signal / Voltage": 300, "Atlas": 340, "Scope": 250, "Fiber": 260,
           "Blueprint": 280, "Studio": 250, "Swiss": 340, "Root": 0,
           "Phosphor": 320, "Sleek": 268}
 
 SRC_FORMS = {
-    # calm: one centred column, each source an open card; helpers waiting as dashed cards; nothing at the side
-    "Sleek": ("h", [None, ("v", ["L", None], [0, 1]), ("v", ["R", None], [0, 1]), None], [1, 5, 2, 1], 22),
+    # calm: the sources as open cards across the width; the check beside them, as tall as the list
+    "Sleek": ("h", ["L", "R"], [3, 1], 18),
     # departure board: the check runs along the top as a ticker, the board of tiles under it, the selected row's detail last
     "Signal / Voltage": ("v", ["R", "L", None], [0, 0, 1], 12),
     # plate: a wide ledger of numbered plates, a narrow marginal-note column beside it carrying the detail and the check
@@ -429,7 +430,7 @@ SRC_FORMS = {
     # nodes: every source a node, lines join them to one hub (the check), the selected node's detail under the hub
     "Fiber": ("h", [("v", ["L", None], [0, 1], 10), "J", ("v", ["R", "D", None], [0, 0, 1], 12)], [3, 0, 2], 0),
     # drawing sheet: the schedule over two panels, the title block (the check) at the bottom edge
-    "Blueprint": ("v", [("h", ["L", "D"], [3, 1], 16), None, "R"], [0, 1, 0], 12),
+    "Blueprint": ("v", [("h", ["L", "D"], [3, 1], 16), "R", None], [0, 0, 1], 12),
     # desk: the selected source's detail in a left bus, register over the check on the right
     "Studio": ("h", ["D", ("v", ["L", "R", None], [0, 0, 1], 12)], [0, 1], 14),
     # grid: the check as a left third, register in the middle, the detail in a right third; no boxes

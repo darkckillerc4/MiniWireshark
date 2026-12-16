@@ -909,4 +909,11 @@ class CardFrame(QtWidgets.QWidget):
                                 self._title_arg(c), dark=c.dark)
         if self._title_arg(c) is None and self.title:
             sk().tx(c, p, cont.x(), cont.y() + 12, self.title, c.f(14, True), c.t["text"], cont.width())
+        if c.st == "Phosphor" and self.title:   # the legend sits on the frame: clear a gap behind it, as the record legends have
+            e = c.eng
+            f = e.font(c.st, e.T12, role="mono")
+            s = "> " + self.title
+            w = QtGui.QFontMetricsF(f).horizontalAdvance(s)
+            e.box(p, (6, 3, w + 8, 18), c.t["bg"])
+            e.text(p, 10, 4, s, f, c.t["accent"])
         p.end()

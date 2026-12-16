@@ -3883,8 +3883,8 @@ _LOADER_FIELDS = ("bg", "side", "surface", "raised", "line", "text",
 # per style: (bar kind, rounded?, bar height px). 6-8 px lines, a pill where the
 # style's corners are round, 10 px cells for the terminal looks.
 _LOADER_SHAPE = {
-    "Sleek": ("line", True, 4), "Signal / Voltage": ("line", False, 8),
-    "Atlas": ("line", False, 6), "Scope": ("line", False, 6),
+    "Sleek": ("line", True, 6), "Signal / Voltage": ("ticks", False, 18),
+    "Atlas": ("line", False, 6), "Scope": ("scope", False, 44),
     "Fiber": ("trace", True, 6), "Blueprint": ("dim", False, 6),
     "Studio": ("meter", True, 22), "Swiss": ("line", False, 8),
     "Root": ("cells", False, 10), "Phosphor": ("cells", False, 10)}
@@ -4019,8 +4019,10 @@ class _LoaderBar(tk.Frame):
     GAP = 12                       # bar end to percent, the same everywhere
 
     def __init__(self, master, look, fonts, reduce_motion=False, width=None,
-                 pct_at="right", graticule=False, labels=None):
+                 pct_at="right", graticule=False, labels=None,
+                 pct_anchor="w"):
         self.look = look
+        self.pct_anchor = pct_anchor
         self.graticule = graticule
         self.labels = labels
         self.fonts = fonts
@@ -4053,8 +4055,8 @@ class _LoaderBar(tk.Frame):
         if pct_at == "above":
             self.pct = tk.Label(self, text="0%", bg=look["bg"],
                                 fg=look.get("text", look["muted"]),
-                                font=fonts["pct"], anchor="w")
-            self.pct.pack(side="top", anchor="w", pady=(0, 6))
+                                font=fonts["pct"], anchor=pct_anchor)
+            self.pct.pack(side="top", fill="x", pady=(0, 6))
             self.canvas.pack(side="top", fill="x", expand=True)
         else:
             self.canvas.pack(side="left", fill=None if width else "x",
@@ -4144,6 +4146,35 @@ class _LoaderBar(tk.Frame):
                     x = min(w - 1, i * (w - 1) / 4)
                     c.create_line(x, y0 + h + 3, x, y0 + h + 7,
                                   fill=lk["muted"])
+        elif k == "ticks":               # Signal: a row of slim lamps, like a level readout
+            n = max(8, int((w + 3) // 7))
+            cw = (w - 3 * (n - 1)) / n
+            full = int(round(frac * n))
+            for i in range(n):
+                x0 = i * (cw + 3)
+                c.create_rectangle(x0, y0, x0 + cw, y0 + h, width=0,
+                                   fill=lk["accent"] if i < full
+                                   else self.track)
+        elif k == "scope":               # Scope: a screen with a graticule, the trace drawn to the progress
+            c.create_rectangle(0, y0, w - 1, y0 + h, outline=lk["muted"])
+            for i in range(1, 10):
+                x = i * (w - 1) / 10
+                c.create_line(x, y0 + 1, x, y0 + h - 1, fill=self.track)
+            for i in range(1, 4):
+                yy = y0 + i * h / 4.0
+                c.create_line(1, yy, w - 2, yy, fill=self.track)
+            xe = (w - 2) * frac
+            if xe > 2:
+                pts = []
+                x = 1.0
+                while x <= xe:
+                    pts += [x, cy + (h * 0.32) * math.sin(x / 11.0)
+                            * (0.5 + 0.5 * math.sin(x / 47.0))]
+                    x += 2.0
+                if len(pts) >= 4:
+                    c.create_line(*pts, fill=_blend(lk["bg"], lk["accent"], .3),
+                                  width=4)
+                    c.create_line(*pts, fill=lk["accent"], width=2)
         elif k == "dim":                 # a dimension line, end ticks
             c.create_line(0, cy, w, cy, fill=lk["muted"])
             for x in (1, w - 1):
@@ -4423,26 +4454,28 @@ class LoaderWindow(tk.Frame):
         self.readout = tk.Label(body, text=translate_text("CH1   1 s/div   DC"), bg=self.bg,
                                 fg=self.muted, font=fn["small"],
                                 anchor="w")
-        self.tblock = tk.Canvas(body, width=460, height=42, bg=self.bg,
+        self.tblock = tk.Canvas(body, width=460, height=54, bg=self.bg,
                                 highlightthickness=0, bd=0)
         if self.bp:
             cells = ((translate_text("Drawing"), translate_text("Starting up")),
                      (translate_text("Sheet"), "A1"), (translate_text("Scale"), "1:1"))
             # key over value in each cell, as on a drawing's title block
-            self.tblock.create_rectangle(0, 0, 459, 41, outline=self.muted)
-            self.tblock.create_line(0, 15, 459, 15, fill=self.line)
+            self.tblock.create_rectangle(0, 0, 459, 53, outline=self.muted)
+            self.tblock.create_line(0, 22, 459, 22, fill=self.line)
             x = 0
             for (k, v), wd in zip(cells, (220, 120, 120)):
                 if x:
-                    self.tblock.create_line(x, 0, x, 42, fill=self.muted)
-                self.tblock.create_text(x + 8, 8, anchor="w", text=k.upper(),
+                    self.tblock.create_line(x, 0, x, 54, fill=self.muted)
+                self.tblock.create_text(x + 12, 11, anchor="w", text=k.upper(),
                                         fill=self.muted, font=fn["small"])
-                self.tblock.create_text(x + 8, 29, anchor="w", text=v,
+                self.tblock.create_text(x + 12, 38, anchor="w", text=v,
                                         fill=self.fg, font=fn["small_b"])
                 x += wd
         self.progress = _LoaderBar(
-            body, blook, fn, pct_at="right",
-            graticule=self.scope,
+            body, blook, fn,
+            pct_at="above" if self.sleek else "right",
+            pct_anchor="center", width=360 if self.sleek else None,
+            graticule=False,
             labels=(translate_text("This computer"),
                     translate_text("Your network")) if self.fiber else None,
             reduce_motion=bool(self.config.get(
@@ -4522,6 +4555,8 @@ class LoaderWindow(tk.Frame):
         of the Welcome Center and the Runtime Manager."""
         self.booting = bool(boot) and self.mode != "maintenance"
         boot = self.booting
+        with contextlib.suppress(tk.TclError):
+            self.card.pack_configure(expand=True)
         for w in (self.deco, self.swiss_tab, self.mrow, self.title_lbl, self.mark,
                   self.sub_lbl, self.left, self.status_lbl, self.progress,
                   self.speed_lbl, self.boot_txt, self.rules_top,
@@ -4542,7 +4577,7 @@ class LoaderWindow(tk.Frame):
         if boot and self.swiss:
             self.swiss_tab.configure(width=64, height=6)
             self.swiss_tab.pack(anchor="w", pady=(0, 18))
-        leftish = self.signal or self.bp or self.sleek
+        leftish = self.signal or self.bp
         self.sub_lbl.configure(anchor="center" if boot and not (
             self.term or self.swiss or self.scope or self.studio
             or leftish) else "w")
@@ -4554,12 +4589,24 @@ class LoaderWindow(tk.Frame):
             self.mark.pack(side="left")
             self.title_lbl.pack(side="left", padx=(12, 0))
             self.status_lbl.configure(anchor="w", justify="left",
-                                      font=self._font_names["sub"],
-                                      fg=self.muted)
+                                      font=self._font_names["status"],
+                                      fg=self.fg)
             self.progress.pack(fill="x", side="bottom", pady=(6, 8),
                                before=self.card)
-            self.status_lbl.pack(fill="x", side="bottom", pady=(0, 2),
+            self.card.pack_configure(expand=False)
+            self.status_lbl.pack(fill="both", expand=True, side="top",
                                  before=self.card)
+        elif boot and self.sleek:
+            # Sleek: centred; the percentage over a pill, the reading under
+            self.left.pack(anchor="center")
+            self.mrow.pack()
+            self.mark.pack(side="top", pady=(0, 14))
+            self.title_lbl.pack(side="top")
+            self.status_lbl.configure(anchor="center", justify="center",
+                                      font=self._font_names["sub"],
+                                      fg=self.muted)
+            self.progress.pack(pady=(30, 4), before=self.card)
+            self.status_lbl.pack(fill="x", pady=(2, 0), before=self.card)
         elif boot and leftish:
             # Signal: a board line under the title row; Blueprint: a
             # drawing title block under a dimension line; Studio: the
@@ -4573,10 +4620,14 @@ class LoaderWindow(tk.Frame):
             self.status_lbl.configure(anchor="w", justify="left",
                                       font=self._font_names["sub"],
                                       fg=self.muted)
-            self.status_lbl.pack(fill="x", pady=(28 if not self.studio
-                                                 else 22, 0),
-                                 before=self.card)
-            self.progress.pack(fill="x", pady=(12, 4), before=self.card)
+            if self.signal:      # the lamp row first, its reading under it
+                self.progress.pack(fill="x", pady=(30, 8), before=self.card)
+                self.status_lbl.pack(fill="x", before=self.card)
+            else:
+                self.status_lbl.pack(fill="x", pady=(28, 0),
+                                     before=self.card)
+                self.progress.pack(fill="x", pady=(12, 4),
+                                   before=self.card)
             if self.bp:
                 self.tblock.pack(anchor="w", pady=(22, 0), before=self.card)
         elif boot and self.atlas:
@@ -4616,11 +4667,9 @@ class LoaderWindow(tk.Frame):
             self.status_lbl.configure(anchor="w", justify="left",
                                       font=self._font_names["sub"],
                                       fg=self.muted)
-            self.hair_a.pack(fill="x", pady=(22, 0), before=self.card)
-            self.readout.pack(fill="x", pady=(6, 0), before=self.card)
-            self.status_lbl.pack(fill="x", pady=(8, 0), before=self.card)
-            self.progress.pack(fill="x", pady=(10, 4), before=self.card)
-            self.hair_b.pack(fill="x", pady=(4, 0), before=self.card)
+            self.readout.pack(fill="x", pady=(24, 0), before=self.card)
+            self.progress.pack(fill="x", pady=(6, 6), before=self.card)
+            self.status_lbl.pack(fill="x", pady=(2, 0), before=self.card)
         elif boot and not (self.term or self.swiss):
             # centred: mark above the name, status line under it
             self.left.pack(anchor="center")
@@ -36328,6 +36377,56 @@ Vacant plate ¦ Emplacement libre ¦ Ficha libre
 RESERVED ¦ RÉSERVÉ ¦ RESERVADO
 Nothing is connected yet. Use the “Add” buttons above. ¦ Rien n’est connecté pour l’instant. Utilisez les boutons « Ajouter » ci-dessus. ¦ Todavía no hay nada conectado. Use los botones «Añadir» de arriba.
 Bar = data moved. The busiest device is full. ¦ Barre = données échangées. L'appareil le plus actif est plein. ¦ Barra = datos movidos. El dispositivo más activo está lleno.
+Solid line: coming in. Dashed line: going out. ¦ Trait plein : ce qui arrive. Pointillé : ce qui part. ¦ Línea continua: lo que entra. Línea discontinua: lo que sale.
+What kind, and who ¦ De quel type, et qui ¦ De qué tipo y quién
+Wi-Fi signal ¦ Signal Wi-Fi ¦ Señal Wi-Fi
+Finding websites ¦ Recherche des sites web ¦ Búsqueda de sitios web
+Lost data ¦ Données perdues ¦ Datos perdidos
+Internet reply time ¦ Temps de réponse d'Internet ¦ Tiempo de respuesta de Internet
+Cut-off connections ¦ Connexions coupées ¦ Conexiones cortadas
+Data sent twice ¦ Données envoyées deux fois ¦ Datos enviados dos veces
+Getting an address ¦ Obtention d'une adresse ¦ Obtención de una dirección
+Same address twice ¦ Même adresse en double ¦ La misma dirección repetida
+Devices dropping off ¦ Appareils qui se déconnectent ¦ Dispositivos que se desconectan
+This computer's connection ¦ Connexion de cet ordinateur ¦ Conexión de este ordenador
+Cable port ¦ Port du câble ¦ Puerto del cable
+Watching tool ¦ Outil d'observation ¦ Herramienta de observación
+Your Wi-Fi signal is strong enough. ¦ Votre signal Wi-Fi est assez fort. ¦ Su señal Wi-Fi es lo bastante fuerte.
+Your router answers. ¦ Votre routeur répond. ¦ Su router responde.
+The Internet can be reached. ¦ Internet est joignable. ¦ Se puede llegar a Internet.
+Websites are found quickly. ¦ Les sites web sont trouvés rapidement. ¦ Los sitios web se encuentran con rapidez.
+No data is being lost on the way. ¦ Aucune donnée n'est perdue en route. ¦ No se pierden datos por el camino.
+The Internet answers quickly. ¦ Internet répond rapidement. ¦ Internet responde con rapidez.
+Connections are staying open. ¦ Les connexions restent ouvertes. ¦ Las conexiones se mantienen abiertas.
+Data is arriving the first time. ¦ Les données arrivent du premier coup. ¦ Los datos llegan a la primera.
+Your devices get their address from the router. ¦ Vos appareils reçoivent leur adresse du routeur. ¦ Sus dispositivos reciben su dirección del router.
+No two devices share an address. ¦ Deux appareils ne partagent pas la même adresse. ¦ Ningún par de dispositivos comparte dirección.
+Devices are staying connected. ¦ Les appareils restent connectés. ¦ Los dispositivos se mantienen conectados.
+This computer's network connection works. ¦ La connexion réseau de cet ordinateur fonctionne. ¦ La conexión de red de este ordenador funciona.
+The cable port works. ¦ Le port du câble fonctionne. ¦ El puerto del cable funciona.
+The tool that watches your network is ready. ¦ L'outil qui observe votre réseau est prêt. ¦ La herramienta que observa su red está lista.
+The VPN looks fine. ¦ Le VPN semble correct. ¦ La VPN parece estar bien.
+Your Wi-Fi signal is weak, so things may be slow. ¦ Votre signal Wi-Fi est faible, donc tout peut être lent. ¦ Su señal Wi-Fi es débil, así que todo puede ir lento.
+Your router is not answering. ¦ Votre routeur ne répond pas. ¦ Su router no responde.
+The Internet cannot be reached. ¦ Internet est injoignable. ¦ No se puede llegar a Internet.
+Websites are slow to be found, so pages may load slowly. ¦ Les sites web sont longs à trouver, donc les pages peuvent s'afficher lentement. ¦ Los sitios web tardan en encontrarse, así que las páginas pueden cargar despacio.
+Some data is getting lost on the way. ¦ Des données se perdent en route. ¦ Se están perdiendo datos por el camino.
+The Internet is slow to answer. ¦ Internet met du temps à répondre. ¦ Internet tarda en responder.
+Connections are being cut off suddenly. ¦ Des connexions sont coupées brusquement. ¦ Se están cortando conexiones de repente.
+Some data has to be sent twice, which slows things down. ¦ Certaines données doivent être envoyées deux fois, ce qui ralentit tout. ¦ Algunos datos deben enviarse dos veces, lo que lo ralentiza todo.
+Your devices may not be getting their addresses properly. ¦ Vos appareils ne reçoivent peut-être pas bien leur adresse. ¦ Puede que sus dispositivos no reciban bien su dirección.
+Two devices are using the same address. ¦ Deux appareils utilisent la même adresse. ¦ Dos dispositivos usan la misma dirección.
+Some devices keep dropping off and coming back. ¦ Certains appareils se déconnectent puis reviennent sans cesse. ¦ Algunos dispositivos se desconectan y vuelven una y otra vez.
+This computer's network connection has a problem. ¦ La connexion réseau de cet ordinateur a un problème. ¦ La conexión de red de este ordenador tiene un problema.
+The cable port may have a problem. ¦ Le port du câble a peut-être un problème. ¦ Puede que el puerto del cable tenga un problema.
+The tool that watches your network needs attention. ¦ L'outil qui observe votre réseau demande votre attention. ¦ La herramienta que observa su red necesita atención.
+The VPN may not be working properly. ¦ Le VPN ne fonctionne peut-être pas correctement. ¦ Puede que la VPN no funcione bien.
+PROBLEM ¦ PROBLÈME ¦ PROBLEMA
+LOOK ¦ À VOIR ¦ A MIRAR
+FINE ¦ BIEN ¦ BIEN
+NOT LIVE ¦ PAS EN DIRECT ¦ SIN DIRECTO
+NOT RUN ¦ NON LANCÉ ¦ NO HECHO
+Upload is drawn larger here: it reaches %s ¦ L'envoi est dessiné plus grand ici : il atteint %s ¦ El envío se dibuja más grande aquí: llega a %s
 """
 
 I18N = {"fr": {}, "es": {}}

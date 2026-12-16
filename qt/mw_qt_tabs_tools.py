@@ -1866,6 +1866,10 @@ class SourcesView(QtTab):
         self.buttons = [qa.later_button(bar, T(t)) for t in (
             "Add Pi-hole…", "Add AdGuard Home…", "Edit…", "Ask now",
             "Pause / resume", "Remove")]
+        for b in self.buttons:      # they cannot act yet: dim them so none looks live (every look paints a disabled button like an enabled one)
+            ef = QtWidgets.QGraphicsOpacityEffect(b)
+            ef.setOpacity(0.45)
+            b.setGraphicsEffect(ef)
         self.tree = sk().CardList(self.win, "sourcesList", "sources")
         self.tree.setAccessibleName(T("Sources"))
         self.recon = QtWidgets.QTextBrowser()
@@ -1878,6 +1882,8 @@ class SourcesView(QtTab):
         self.detail = QtWidgets.QTextBrowser()
         self.detail.setObjectName("sourcesDetail")
         self.detail.setAccessibleName(T("About this source"))
+        self.detail.setFrameShape(QtWidgets.QFrame.NoFrame)     # the card is the frame: no box in a box
+        self.detail.setStyleSheet("QTextBrowser { border:0; background:transparent; }")
         self.detail_frame = sk().cards().CardFrame(
             self.win, T("About this source"), self.detail)
         self.joins = hm().Joins(self)
@@ -1907,9 +1913,10 @@ class SourcesView(QtTab):
         self.detail_frame.setMaximumWidth(w or 16777215)
         c = sk().ctx(self.win)                  # the check reads in the look's own type, never a second system
         mono = form in ("Root", "Phosphor", "Scope", "Blueprint", "Signal / Voltage")
-        fam = c.mono(13).family() if mono else ""
-        self.recon.setStyleSheet("QTextBrowser { border:0; background:transparent;%s }"
-                                 % (" font-family:'%s';" % fam if fam else ""))
+        f = c.mono(13) if mono else QtWidgets.QApplication.font()      # the font object, not its family name: a stack's first family may not be installed
+        self.recon.setFont(f)
+        self.recon.document().setDefaultFont(f)
+        self.recon.setStyleSheet("QTextBrowser { border:0; background:transparent; }")
         self.detail_frame.setMinimumHeight(0)
         self.joins.setVisible(form == "Fiber")
 
@@ -2023,7 +2030,14 @@ class SourcesView(QtTab):
         doc = self.recon.document()
         doc.setTextWidth(self.recon.viewport().width() or 800)
         need = min(220, int(doc.size().height()) + 14)
-        self.recon.setFixedHeight(need)
+        if self._form == "Sleek":               # the side card is as tall as the cards beside it, never a small floating box
+            self.recon.setMinimumHeight(need)
+            self.recon.setMaximumHeight(16777215)
+            self.recon_frame.setMinimumHeight(self.tree.height())
+        else:
+            self.recon.setMinimumHeight(0)
+            self.recon_frame.setMinimumHeight(0)
+            self.recon.setFixedHeight(need)
         dd = self.detail.document()                 # the About card is as tall as its words, never a tall empty box
         dd.setTextWidth(self.detail.viewport().width() or 360)
         cap = {"Scope": 190, "Root": 150}.get(self._form, 460)
@@ -2088,7 +2102,7 @@ class HelpView(QtTab):
     def build(self):
         m = mw()
         lay = QtWidgets.QVBoxLayout(self)
-        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setContentsMargins(0, 0, 0, 8)          # the last row never sits on the footer
         lay.setSpacing(10)
         head = QtWidgets.QLabel(f"MiniWireshark {m.SCRIPT_VERSION}")
         head.setObjectName("muted")
@@ -2184,10 +2198,10 @@ class HelpView(QtTab):
             h.compose(self.stage, self.parts, h.HELP_FORMS[form])
         qf = h.HELP_Q.get(form, "card")
         cl = self.cards.layout()
-        across = qf in ("card", "tile", "pill", "node") or form == "Studio"
+        across = (qf in ("card", "tile", "pill", "node") and form != "Atlas") or form == "Studio"
         cl.setDirection(QtWidgets.QBoxLayout.LeftToRight if across
                         else QtWidgets.QBoxLayout.TopToBottom)
-        cl.setSpacing(12 if across or qf == "strip" else 0)
+        cl.setSpacing(12 if across or qf == "strip" or form == "Atlas" else 0)
         for card in self.quick_cards:
             card.set_form(qf)
         big = 16777215
@@ -2202,8 +2216,8 @@ class HelpView(QtTab):
             t.setMinimumHeight(176)
         else:
             t.setFixedWidth(tw)
-        self.art_part.setMaximumWidth({"Sleek": 760, "Atlas": 980, "Swiss": 980}.get(form, big))
-        self.cards.setFixedWidth(210) if (qf == "strip" and form != "Studio") else (
+        self.art_part.setMaximumWidth({"Sleek": 760, "Atlas": big, "Swiss": 980}.get(form, big))
+        self.cards.setFixedWidth(210 if qf == "strip" else tw) if ((qf == "strip" and form != "Studio") or form == "Atlas") else (
             self.cards.setMinimumWidth(0), self.cards.setMaximumWidth(big))
 
     def _fit_text(self, size=None):
@@ -2211,7 +2225,7 @@ class HelpView(QtTab):
         w = self.text.viewport().width()
         if w > 100 and abs(doc.textWidth() - w) > 1:
             doc.setTextWidth(w)
-        self.text.setMaximumHeight(max(240, int(doc.size().height()) + 36))
+        self.text.setMaximumHeight(max(150, int(doc.size().height()) + 36))
 
     def showEvent(self, ev):
         super().showEvent(ev)

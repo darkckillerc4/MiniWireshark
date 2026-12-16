@@ -657,9 +657,9 @@ def fiber_device(p, r, d, i, vmax, sel, t, dark, st):
     kind_glyph(p, x + 17, cyy, kind_of(d), 20, t["accent"] if on(d) else t["muted"])
     e.dot(p, x + 40, cyy - 12, 3.5, t["s3"] if on(d) else t["border"])
     fn, f = e.font(st, 14, True), e.font(st, 12)
-    put(p, x + 52, cyy - 18, d["name"], fn, t["text"], w=w * .24)
-    put(p, x + 52, cyy + 2, " · ".join(s for s in (d["ip"], news(d) or sub_of(d, "device")) if s), f, t["muted"], w=w * .24)
-    lx0, lx1 = r.x() + w * .30, r.right() - 110
+    put(p, x + 52, cyy - 18, d["name"], fn, t["text"], w=w * .36 - 92)
+    put(p, x + 52, cyy + 2, " · ".join(s for s in (d["ip"], news(d) or sub_of(d, "device")) if s), f, t["muted"], w=w * .36 - 92)
+    lx0, lx1 = r.x() + w * .36, r.right() - 110
     e.box(p, QRectF(lx0 - 8, cyy - 15, lx1 - lx0 + 16, 30), t["raised"], t["border"], 1, radius=15)     # the lane
     _glow_path(p, lx0 + 6, lx0 + 6 + (lx1 - lx0 - 12) * share(d, vmax), cyy, share(d, vmax), t, st)
     put(p, r.right() - 24, cyy - 9, e.fmt_size(total(d)), e.num_font(st, 14, True), t["text"], "r")
@@ -727,7 +727,7 @@ def register():
     reg("Scope", "website", Spec("rows", 30, scope_website, head=(26, scope_head), foot=(32, scope_foot)))
     reg("Scope", "flow", Spec("rows", 32, scope_flow, head=(26, scope_head), foot=(32, scope_foot)))
     reg("Scope", "remote", Spec("tiles", 92, scope_remote, w=230, head=(26, scope_head), foot=(32, scope_foot)))
-    reg("Fiber", "device", Spec("rows", 68, fiber_device, head=(26, scale_head(lambda w: (w * .30 + 6, w - 110 - w * .30 - 12, w - 24)))))
+    reg("Fiber", "device", Spec("rows", 68, fiber_device, head=(26, scale_head(lambda w: (w * .36 + 6, w - 110 - w * .36 - 12, w - 24)))))
     reg("Fiber", "website", Spec("rows", 44, fiber_website))
     reg("Fiber", "flow", Spec("rows", 52, fiber_flow))
     reg("Fiber", "remote", Spec("rows", 60, fiber_remote))
