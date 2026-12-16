@@ -1365,7 +1365,7 @@ def _gauge(p, cx, cy, r, frac, label, value, unit, st, t, peak=None, col=None, t
     p.restore()
     if STATE.get("idle"): p.setOpacity(1)      # the dial is dimmed, its words are not
     if top:   # the dial's own full scale, in words: the three dials do not share one
-        text(p, cx, cy + 46, T_("full scale %s") % top, font(st, 12, role="mono"), t["muted"], "c", raw=True)
+        text(p, cx, cy + 46, (T_("dial goes to %s") if STATE.get("beginner") else T_("full scale %s")) % top, font(st, 12, role="mono"), t["muted"], "c", raw=True)
     fv = num_font(st, 24, True, role="mono")
     wv = tw_(value, fv, True); fu = font(st, T14, role="mono"); wu = tw_(unit, fu, True)
     text(p, cx - (wv + wu + 4) / 2, cy + 14, value, fv, t["text"], raw=True); text(p, cx - (wv + wu + 4) / 2 + wv + 4, cy + 14 + QFontMetricsF(fv).ascent() - QFontMetricsF(fu).ascent(), unit, fu, t["muted"], raw=True)
@@ -1627,7 +1627,7 @@ def _blueprint(p, D, t, dark, st, w, h):
         gh = 220
     else:
         gw = int(iw * .60); gx = ix + 70; gy = top + 40
-        gh = max(254, h - gy - m - 40 - band_h - 70)      # tall enough for the title block and five protocol rows
+        gh = max(280, h - gy - m - 40 - band_h - 70, min(420, (STATE.get("vh") or 0) - gy - 56))      # tall enough for the title block and five protocol rows, and the plot fills the first screen
     label(ix, top + 4, T_("Download"), head)      # the window is said once, by the dimension line under the chart
     mid = mirror(p, (gx, gy, gw - 70, gh), D, t, dark, st, line=1.4, linear=True, fill=0, band=False, grid=False, labels=False, ink=ink, dn_col=ink, legend_on=False, up_label=False)
     # hatch under the trace, the drawing's one texture
@@ -1667,11 +1667,11 @@ def _blueprint(p, D, t, dark, st, w, h):
         py_ = ty + th_b + 24
         label(tx, py_, "Protocols", head)
         pmax = max([b for _n, b in D.protocols] + [1])
-        for i_, (nm, b_) in enumerate(D.protocols[:max(2, min(5, int((gy + gh + 86 - 14 - py_ - 28) // 26)))]):      # as many as fit above the schedule band
-            yy_ = py_ + 28 + i_ * 26
+        for i_, (nm, b_) in enumerate(D.protocols[:max(2, min(5, int((gy + gh + 86 - 14 - py_ - 28) // 30)))]):      # as many as fit above the schedule band
+            yy_ = py_ + 28 + i_ * 30
             hline(p, tx, tx + tw_b, yy_ - 4, ink, .6)
             text(p, tx + 4, yy_, nm, body, ink, raw=True); text(p, tx + tw_b - 4, yy_, fmt_size(b_), num_font(st, T14, role="mono"), ink, "r", raw=True)
-            hline(p, tx + 4, tx + 4 + (tw_b - 8) * b_ / pmax, yy_ + 17, t["s1"], 2)      # hairline share bar: the whole is the biggest protocol
+            hline(p, tx + 4, tx + tw_b - 4, yy_ + 21, t["border"], 3); hline(p, tx + 4, tx + 4 + (tw_b - 8) * b_ / pmax, yy_ + 21, t["s1"], 3)      # share bar on a track: the whole is the biggest protocol
     # schedule: full-width band, three columns at wide
     by = (ty + th_b + 24) if narrow else (gy + gh + 86)
     label(ix, by, "Devices", head)
@@ -1696,7 +1696,7 @@ def _blueprint(p, D, t, dark, st, w, h):
 
 
 def need_blueprint(w):
-    return (16 + 140 + 40 + 220 + 70 + 120 + 58 + 28 + 3 * 28 + 80) if w < 1100 else (32 + 150 + 40 + 254 + 86 + 30 + 3 * 28 + 70)
+    return (16 + 140 + 40 + 220 + 70 + 120 + 58 + 28 + 3 * 28 + 80) if w < 1100 else (32 + 150 + 40 + 280 + 86 + 30 + 3 * 28 + 70)
 
 
 # ---------------------------------------------------------------- Studio: a mixing desk, VU needles and a LED ladder
@@ -1825,8 +1825,9 @@ def swiss(p, D, t, dark, st, w, h):
     gut = 24 if not narrow else 16; ncol = 12 if not narrow else 4
     col = (w - 2 * m - (ncol - 1) * gut) / ncol; gx = lambda c: m + c * (col + gut)
     cspan = lambda c0, n: gx(c0 + n - 1) + col - gx(c0)
-    hline(p, m, w - m, m, ink, 2)
-    y = m + 16          # the heavy rule only: column ticks measured nothing, so they went
+    tm = 28 if not narrow else m      # a short band above the heavy rule (it was a 64 px void)
+    hline(p, m, w - m, tm, ink, 2)
+    y = tm + 16          # the heavy rule only: column ticks measured nothing, so they went
     folio = (T_("Page") + " " + D.folio) if D.folio and not STATE.get("beginner") else ""     # "Page I": a page number, never a stray letter; none for a beginner
     if folio:
         text(p, gx(0) if not narrow else w - m, y, folio, font(st, T14, True), ink, "l" if not narrow else "r", raw=True)
@@ -1918,7 +1919,7 @@ def swiss(p, D, t, dark, st, w, h):
 
 
 def need_swiss(w):
-    return (24 + 220 + 210 + 40 + 3 * 34 + 100 + 40) if w < 1100 else (64 + 200 + 130 + 58 + 40 + 4 * 48 + 56)
+    return (24 + 220 + 210 + 40 + 3 * 34 + 100 + 40) if w < 1100 else (28 + 200 + 130 + 58 + 40 + 4 * 48 + 56)
 
 
 # ---------------------------------------------------------------- Root: tmux panes, monospace everything
