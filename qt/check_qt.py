@@ -1502,6 +1502,65 @@ def _overlap_texts(win, tag, name, view, wdg, texts):
     return n
 
 
+def _scrollarea_label_checks(tag, name, view):
+    """GUARD 2 (nested scroll areas of Qt labels, e.g. a detail panel): at the scroll position first seen, no label is
+    sliced by the viewport edge, and the panel does not end on a label whose value or next line is scrolled out of sight."""
+    for a in view.findChildren(QtWidgets.QScrollArea):
+        if (not a.isVisibleTo(view) or isinstance(a, QtWidgets.QAbstractItemView) or a.widget() is None
+                or _is_page_scroller(a, view) or a.verticalScrollBar().maximum() <= 0):
+            continue
+        keep = a.verticalScrollBar().value()
+        a.verticalScrollBar().setValue(0)
+        vp = a.viewport().rect()
+        boxes = []
+        for lb in a.widget().findChildren(QtWidgets.QLabel):
+            if lb.isVisibleTo(a.widget()) and lb.text().strip():
+                boxes.append((lb.text().replace("\n", " ")[:30], QtCore.QRect(lb.mapTo(a.viewport(), QtCore.QPoint(0, 0)), lb.size())))
+        bad = False
+        for t, r in boxes:
+            x = r.intersected(vp)
+            if not x.isEmpty() and x.height() < r.height() - 2:
+                fail(f"{tag}/{name}: label {t!r} is sliced by the edge of {a.objectName() or 'its scroll area'} "
+                     f"({x.height()} of {r.height()} px show)")
+                bad = True
+        if not bad:
+            for t, r in boxes:
+                if r.top() >= vp.bottom():
+                    above = [(t2, r2) for t2, r2 in boxes if r2.bottom() <= vp.bottom() and r2.bottom() <= r.top() + 2
+                             and r.top() - r2.bottom() < 0.6 * r2.height() + 4 and vp.bottom() - r2.bottom() < r2.height() * 1.8]
+                    if above:
+                        fail(f"{tag}/{name}: {a.objectName() or 'a scroll area'} ends on {above[0][0]!r} without its value or "
+                             f"next line ({t!r} is scrolled out of sight); give the panel its natural height")
+                        break
+        a.verticalScrollBar().setValue(keep)
+
+
+def _textpanel_cut_checks(tag, name, view):
+    """GUARD 2 (text panels): a read-only text pane that holds more than it shows must, at the top of its text, end
+    between two paragraphs: no line sliced by its edge and no label cut off from its value or a paragraph from its end."""
+    for v in view.findChildren(QtWidgets.QTextEdit):
+        if not v.isVisibleTo(view) or not v.isReadOnly() or v.viewport().height() < 30:
+            continue
+        sb = v.verticalScrollBar()
+        if sb.maximum() <= 0:
+            continue
+        keep = sb.value()
+        sb.setValue(0)
+        lay, h = v.document().documentLayout(), v.viewport().height()
+        blk = v.document().begin()
+        while blk.isValid():
+            br = lay.blockBoundingRect(blk)
+            if br.top() < h - 1 <= br.bottom() + 1 and br.bottom() > h + 0.5 and br.top() >= 0:
+                if br.top() >= h - 4:
+                    break
+                fail(f"{tag}/{name}: text panel {v.objectName() or type(v).__name__} ends inside a paragraph "
+                     f"({blk.text()[:30]!r}, y {br.top():.0f}-{br.bottom():.0f}, panel ends at {h}): a line or a label is cut "
+                     f"from its value; give the panel its natural height")
+                break
+            blk = blk.next()
+        sb.setValue(keep)
+
+
 def _itemview_cut_checks(tag, name, view):
     """GUARD 2 (item views): a list, tree or table viewport that holds more rows than it shows must end on a whole row
     at the scroll position the user first sees; one that fits shows every row whole already."""
@@ -1597,6 +1656,8 @@ def paint_cut_checks(win, tag, name, view):
             bad += _overlap_texts(win, tag, name, view, wdg, texts)
     if name != "dash":
         _itemview_cut_checks(tag, name, view)
+        _scrollarea_label_checks(tag, name, view)
+        _textpanel_cut_checks(tag, name, view)
 
 
 def overlap_only(win):

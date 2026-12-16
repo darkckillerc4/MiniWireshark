@@ -2511,6 +2511,9 @@ class Window(QtWidgets.QMainWindow):
         for lv in tab.findChildren(QtWidgets.QListView):      # Legacy: lists end on a whole row
             if lv.property("rowSnap") is None:
                 lv.setProperty("rowSnap", True); RowSnap(lv, self)
+        for tv in tab.findChildren(QtWidgets.QTextEdit):      # text panels end between paragraphs
+            if tv.property("textSnap") is None and tv.isReadOnly():
+                tv.setProperty("textSnap", True); TextSnap(tv)
         if prev and prev != name:
             self._fade_in(tab)
         if record and name != prev:
@@ -3763,6 +3766,52 @@ class RowSnap(QtCore.QObject):
                 v.setProperty("snapBottom", extra)
                 self.soon()
         except RuntimeError:      # the view is gone
+            pass
+
+
+class TextSnap(QtCore.QObject):
+    """A text panel (a detail pane, an article) that holds more than it shows ends between two paragraphs at the top of its
+    text, not through a line or between a label and its value: the remainder (the part of the next paragraph that did not
+    fit) becomes a blank strip under the last whole paragraph. Scrolled text is left as the user put it."""
+
+    def __init__(self, view):
+        super().__init__(view)
+        self.v = view
+        view.installEventFilter(self)
+        view.document().contentsChanged.connect(self.soon)
+        self.soon()
+
+    def eventFilter(self, o, ev):
+        if ev.type() in (QtCore.QEvent.Resize, QtCore.QEvent.Show):
+            self.soon()
+        return False
+
+    def soon(self, *_a):
+        QtCore.QTimer.singleShot(0, self.fit)
+
+    def fit(self):
+        v = self.v
+        try:
+            if not v.isVisible() or v.verticalScrollBar().value() > 0:
+                return
+            old = v.property("snapBottom") or 0
+            if old:
+                v.setViewportMargins(0, 0, 0, 0)
+            lay = v.document().documentLayout()
+            h = v.viewport().height()
+            extra, blk = 0, v.document().begin()
+            last_bottom = 0
+            while blk.isValid():
+                br = lay.blockBoundingRect(blk)
+                if br.bottom() > h + 0.5:
+                    extra = h - last_bottom if last_bottom > 0 else 0
+                    break
+                last_bottom = br.bottom()
+                blk = blk.next()
+            v.setViewportMargins(0, 0, 0, max(0, int(extra)))
+            if old != extra:
+                v.setProperty("snapBottom", extra)
+        except RuntimeError:
             pass
 
 
