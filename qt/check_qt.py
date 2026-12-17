@@ -1455,6 +1455,8 @@ def bare_button_checks(win, tag, name, view):
     border). Action buttons inside a page (the ones named helpAction, and the page's own push buttons that are not in the
     toolbar or the nav) must show an edge: the pixel on their border differs from the pixel 5 px outside the button."""
     img = None
+    if win.style_name() not in ("Root", "Phosphor", "Scope"):      # the terse looks draw a stock button as bare text; the others give every button a ground of its own (a faint one in Sleek)
+        return
     for b in view.findChildren(QtWidgets.QPushButton):
         if not b.isVisibleTo(view) or not b.isVisible() or b.objectName() != "helpAction" or b.width() < 20:
             continue
