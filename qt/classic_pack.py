@@ -13,7 +13,6 @@ files): FocusOverlay (keyboard focus ring), ElidedLabel, ItemsLabel,
 ClassicLineChart (anti-aliased chart, readout, keyboard), nice_max and
 time_ticks. Spec: v6-plan/qt-classic/CLASSIC-QT-SPEC.md.
 """
-import re
 import math
 from PySide6.QtCore import QRectF
 import os
