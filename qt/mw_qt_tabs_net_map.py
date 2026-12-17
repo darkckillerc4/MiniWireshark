@@ -488,7 +488,8 @@ class Studio(M):
         ink.dot(x, top + 11, 6, t["bg"], t["rail"]); ink.dot(x, top + 11, 2.6, t["muted"])
         glyph(ink, x, top + 31, n["kind"], 16, t["muted"], None, 1.4)
         sel_ring(ink, x, top + 11, 7, sel)
-        lab(ink, n, x, top + 45, "c", 13, None, None, self.TW - 12)
+        px = next((q for q in (13, 12, 11) if ink.tw(n["label"], q) + 22 <= self.TW - 8), 11)       # the whole name: shrink, never cut
+        lab(ink, n, x, top + 45 + (13 - px) // 2, "c", px, None, None, self.TW - 8)
         bw = self.TW - 28; by = top + TH - 29
         ink.rect(QRectF(x - bw / 2, by, bw, 5), t["bg"], t["rail"], 1, 2)
         ink.rect(QRectF(x - bw / 2, by, max(3, bw * n["w"] / self.top_w), 5), t["accent"], None, 1, 2)
