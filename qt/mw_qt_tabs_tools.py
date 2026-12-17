@@ -2378,7 +2378,10 @@ class HelpView(QtTab):
         if form == "Root":
             t.setMaximumHeight(176)
             t.setMinimumHeight(88)             # a short window: the topic list scrolls, never covers the article
+            QtCore.QTimer.singleShot(0, self._fit_root)
         else:
+            self.list.setMinimumHeight(0)
+            self.list.setMaximumHeight(big)
             t.setFixedWidth(tw)
         self.art_part.setMaximumWidth({"Sleek": 760, "Atlas": big, "Swiss": 980}.get(form, big))
         self.cards.setFixedWidth(250 if qf == "strip" else 250 if form == "Fiber" else tw) if ((qf == "strip" and form != "Studio") or form == "Atlas" or form == "Fiber") else (
@@ -2390,6 +2393,43 @@ class HelpView(QtTab):
         if w > 100 and abs(doc.textWidth() - w) > 1:
             doc.setTextWidth(w)
         self.text.setMaximumHeight(max(150, int(doc.size().height()) + 36))
+        self._fit_root()
+
+    def _fit_root(self):
+        """Root stacks questions, topic list and article in one column that cannot scroll. The article takes what it needs
+        first (about five lines of its body, so a reader sees help text, never just a title); the topic list gets the rest,
+        in whole rows, and never ends on a heading whose items are scrolled out of sight."""
+        if self._form != "Root":
+            return
+        t, lst = self.toc_part, self.list
+        self.text.setMinimumHeight(150)
+        need = self.art_part.minimumSizeHint().height()
+        lay = self.stage.layout()
+        gaps = lay.spacing() * 2 if lay is not None else 12
+        left = t.layout()
+        room = (self.stage.height() - self.cards.sizeHint().height() - need - gaps
+                - self.q.sizeHint().height() - (left.spacing() if left is not None and left.spacing() > 0 else 6) - 4)
+        items = lst.pm.items
+        def fit_rows(budget):
+            rows, used = 0, 0
+            for i, it in enumerate(items):
+                h = lst.item_h(it)
+                if used + h > budget:
+                    break
+                used += h
+                rows = i + 1
+            while rows and items[rows - 1].get("cap") and rows < len(items) + 1:     # never end on a heading with no item under it
+                rows -= 1
+                used -= lst.item_h(items[rows])
+            return rows, used
+        rows, used = fit_rows(min(room, 176 - 60))
+        if rows < min(3, len(items)):                # a short window: three whole rows at least, the page's text still fits
+            rows, used = fit_rows(sum(lst.item_h(it) for it in items[:3]))
+        fw = lst.frameWidth() * 2 if hasattr(lst, "frameWidth") else 0
+        lst.setMinimumHeight(used + fw)
+        lst.setMaximumHeight(used + fw)
+        t.setMinimumHeight(0)
+        t.setMaximumHeight(16777215)
 
     def showEvent(self, ev):
         super().showEvent(ev)

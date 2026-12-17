@@ -1597,7 +1597,7 @@ SHAPES = None
 
 def _make_rec_painter():
     class RecPainter(QtGui.QPainter):
-        def _rec(self, r, width=0.0):
+        def _rec(self, r, width=0.0, outline=False):
             try:
                 if SHAPES is not None and self.worldTransform() is not None:
                     rr = self.worldTransform().mapRect(QtCore.QRectF(r).normalized())
@@ -1605,9 +1605,17 @@ def _make_rec_painter():
                         rr = rr.adjusted(-width / 2, -width / 2, width / 2, width / 2)
                     clip = self.worldTransform().mapRect(self.clipBoundingRect()) if self.hasClipping() else None
                     _SEQ[0] += 1
-                    visible = self.brush().style() != QtCore.Qt.NoBrush or self.pen().style() != QtCore.Qt.NoPen
-                    if visible:
-                        SHAPES.append((_SEQ[0], rr, clip))
+                    fill = self.brush().style() != QtCore.Qt.NoBrush
+                    stroke = self.pen().style() != QtCore.Qt.NoPen
+                    opaque = fill and self.brush().style() == QtCore.Qt.SolidPattern and self.brush().color().alpha() >= 230 \
+                        and self.opacity() >= .9
+                    if fill or (stroke and not outline):
+                        SHAPES.append((_SEQ[0], rr, clip, opaque))
+                    elif stroke:      # an unfilled frame is its four edges, not its inside
+                        wd = max(self.pen().widthF(), 1.0)
+                        for e in (QtCore.QRectF(rr.left(), rr.top(), rr.width(), wd), QtCore.QRectF(rr.left(), rr.bottom() - wd, rr.width(), wd),
+                                  QtCore.QRectF(rr.left(), rr.top(), wd, rr.height()), QtCore.QRectF(rr.right() - wd, rr.top(), wd, rr.height())):
+                            SHAPES.append((_SEQ[0], e, clip, False))
             except Exception:      # noqa: BLE001
                 pass
 
@@ -1620,14 +1628,14 @@ def _make_rec_painter():
 
         def drawRect(self, *a):
             if a and isinstance(a[0], (QtCore.QRect, QtCore.QRectF)):
-                self._rec(a[0], self.pen().widthF() if self.pen().style() != QtCore.Qt.NoPen else 0)
+                self._rec(a[0], self.pen().widthF() if self.pen().style() != QtCore.Qt.NoPen else 0, True)
             elif len(a) == 4 and all(isinstance(v, (int, float)) for v in a):
-                self._rec(QtCore.QRectF(*a))
+                self._rec(QtCore.QRectF(*a), 0, True)
             return super().drawRect(*a)
 
         def drawRoundedRect(self, *a):
             if a and isinstance(a[0], (QtCore.QRect, QtCore.QRectF)):
-                self._rec(a[0], self.pen().widthF() if self.pen().style() != QtCore.Qt.NoPen else 0)
+                self._rec(a[0], self.pen().widthF() if self.pen().style() != QtCore.Qt.NoPen else 0, True)
             return super().drawRoundedRect(*a)
 
         def drawLine(self, *a):
@@ -1663,8 +1671,9 @@ def _shape_over_text(sh, ink):
 
 
 def _shape_text_checks(tag, name, wdg, texts, shapes):
-    """texts: (seq, s, rect, clip); shapes: (seq, rect, clip). A shape drawn BEFORE a text may still not cut across it
-    unless it contains the ink (chip); one drawn after is held to the same rule."""
+    """texts: (seq, s, rect, clip); shapes: (seq, rect, clip, opaque). A shape that crosses a text's ink fails, drawn before
+    or after it, unless it wholly contains the ink (a chip), is a low thin rule, or an opaque chip drawn after it and before the
+    text wipes it out under the text (a title set into a frame's edge)."""
     n = 0
     for tq, s, r, tclip in texts:
         ink = r.adjusted(0, r.height() * .15, 0, -r.height() * .15)
@@ -1672,10 +1681,12 @@ def _shape_text_checks(tag, name, wdg, texts, shapes):
             ink = ink.intersected(tclip)
         if ink.width() < 3 or ink.height() < 3:
             continue
-        for sq, sh, sclip in shapes:
+        chips = [sq for sq, sh, _c, op in shapes if op and sq < tq and sh.contains(ink.adjusted(1, 1, -1, -1))]
+        wipe = max(chips) if chips else 0
+        for sq, sh, sclip, _op in shapes:
             if sclip is not None:
                 sh = sh.intersected(sclip)
-            if sh.isEmpty():
+            if sh.isEmpty() or sq < wipe:
                 continue
             if _shape_over_text(sh, ink):
                 n += 1
@@ -1683,6 +1694,63 @@ def _shape_text_checks(tag, name, wdg, texts, shapes):
                     fail(f"{tag}/{name}: a painted shape {sh.getRect()} crosses the text {s[:30]!r} {ink.getRect()} "
                          f"({'after' if sq > tq else 'before'} it); give the text and the shape their own rows")
     return n
+
+
+def _readable_panel_checks(tag, name, view):
+    """GUARD B (round 20), at the top of the text: (1) a read-only text panel (QTextBrowser / article) must show body text,
+    not only its title, and when its document holds more lines than it shows it must show at least 3 lines; (2) an item list
+    must not end on a heading row with no item under it (the list's last visible row, or its last row when all fit).
+    Root's Beginner Help showed 'Start here' with an empty body in a 90 px panel, over a list that ended on 'GETTING STARTED'."""
+    for v in view.findChildren(QtWidgets.QTextEdit):
+        if not v.isVisibleTo(view) or not v.isReadOnly() or v.viewport().height() < 8 or v.document().isEmpty():
+            continue
+        sb = v.verticalScrollBar()
+        keep = sb.value()
+        sb.setValue(0)
+        doc, h = v.document(), v.viewport().height()
+        lay = doc.documentLayout()
+        total = vis = vis_body = 0
+        nblocks = 0
+        blk = doc.begin()
+        while blk.isValid():
+            if blk.text().strip():
+                nblocks += 1
+                bl = blk.layout()
+                top = lay.blockBoundingRect(blk).top()
+                for i in range(max(1, bl.lineCount())):
+                    total += 1
+                    ln = bl.lineAt(i)
+                    if ln.isValid() and top + ln.y() + ln.height() <= h + 1:
+                        vis += 1
+                        if nblocks > 1:
+                            vis_body += 1
+            blk = blk.next()
+        what = v.objectName() or type(v).__name__
+        if nblocks > 1 and vis_body == 0:
+            fail(f"{tag}/{name}: text panel {what} ({v.viewport().width()}x{h}) shows only its title; "
+                 f"its body ({total - vis} more lines) is out of sight: give the article the remaining height")
+        elif total > vis and vis < 3:
+            fail(f"{tag}/{name}: text panel {what} ({v.viewport().width()}x{h}) shows {vis} line(s) of {total}: "
+                 f"an article must show at least 3 lines")
+        sb.setValue(keep)
+    for v in view.findChildren(QtWidgets.QAbstractItemView):
+        pm = getattr(v, "pm", None)
+        items = getattr(pm, "items", None)
+        if not v.isVisibleTo(view) or not items or v.viewport().height() < 8:
+            continue
+        sb = v.verticalScrollBar()
+        keep = sb.value()
+        sb.setValue(sb.minimum())
+        h = v.viewport().height()
+        idx = v.indexAt(QtCore.QPoint(8, h - 1))
+        row = idx.row() if idx.isValid() else len(items) - 1
+        if idx.isValid() and v.visualRect(idx).bottom() > h - 1 and row > 0:
+            row -= 1      # a cut last row is not shown: the one above it ends the list
+        if (len(items) > 1 and 0 <= row < len(items) and isinstance(items[row], dict)
+                and (items[row].get("cap") or items[row].get("noselect")) and not items[row].get("key")):
+            fail(f"{tag}/{name}: list {v.objectName() or type(v).__name__} ends on the heading "
+                 f"{str(items[row].get('text'))[:30]!r} with no item under it")
+        sb.setValue(keep)
 
 
 def paint_cut_checks(win, tag, name, view):
@@ -1772,6 +1840,7 @@ def paint_cut_checks(win, tag, name, view):
         _itemview_cut_checks(tag, name, view)
         _scrollarea_label_checks(tag, name, view)
         _textpanel_cut_checks(tag, name, view)
+        _readable_panel_checks(tag, name, view)
 
 
 def overlap_only(win):
