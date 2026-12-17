@@ -2230,8 +2230,9 @@ def phosphor(p, D, t, dark, st, w, h):
     else:
         text(p, sc[0] + 16, sc[1] + sc[3] - 26, T_("SOLID = RECEIVED · DASHED = SENT"), fs, dim, raw=True)
         text(p, sc[0] + sc[2] - 16, sc[1] + sc[3] - 26, T_("FULL SCALE") + " " + fmt_rate(D.top), fs, dim, "r", raw=True)
-    # ---- readout: all four meters at once; a > marks the one that is being read out (moves every 5 s)
-    mets = ((T_("RECEIVING" if D.live else "LAST RECEIVED"), D.now_down, fmt_rate(D.now_down), max(D.top, 1)), (T_("SENDING" if D.live else "LAST SENT"), D.now_up, fmt_rate(D.now_up), max(D.up_peak, 1)),
+    # ---- readout: all four meters at once; the one being read out (moves every 5 s) is bright, the rest dim. Speeds share ONE full scale (the
+    # scope's, so equal bars mean equal speeds); packets per second are another unit and say their own.
+    mets = ((T_("RECEIVING" if D.live else "LAST RECEIVED"), D.now_down, fmt_rate(D.now_down), max(D.top, 1)), (T_("SENDING" if D.live else "LAST SENT"), D.now_up, fmt_rate(D.now_up), max(D.top, 1)),
             (T_("BUSIEST SECOND"), D.max, fmt_rate(D.max), max(D.top, 1)), (T_("Packets per second") if beg else T_("PACKETS / S"), D.now_pk, str(D.now_pk), max(max(D.pk_mean + [1]), 1)))
     idx = 0 if reduced_motion() or not D.live else int(now / 5) % 4
     cw_ = int((ro[2] - 28) / (QFontMetricsF(fm).horizontalAdvance("M")))
@@ -2239,14 +2240,12 @@ def phosphor(p, D, t, dark, st, w, h):
     for i, (lab, v, val, mx) in enumerate(mets):
         y = ro[1] + 24 + i * rh
         if beg: lab = lab.capitalize()
-        text(p, ro[0] + 14, y, lab if beg else ("> " if i == idx else "  ") + lab, fm, ink if i == idx or beg else dim, raw=True)
+        text(p, ro[0] + 14, y, lab, fm, ink if i == idx or beg else dim, raw=True)
         text(p, ro[0] + 14, y + 20, val, font(st, 24), t["s1"] if i != 1 else t["s2"], raw=True)
-        text(p, ro[0] + ro[2] - 14, y + 28, _blocks(v / mx, max(8, min(18, cw_ // 2))), fm, idle_tint(t["s1"] if i != 1 else t["s2"], t), "r", raw=True)
-        sc_ = (T_("full bar = %s") % (fmt_rate(mx) if i < 3 else "%d/s" % mx)) + ("  " + T_("(off the scale)") if v > mx * 1.001 else "")      # every bar says what a full bar is, and a clipped one says so
-        lw2_ = tw_(lab if beg else ("> " if i == idx else "  ") + lab, fm, True) + 14      # the note takes what the label leaves (fr labels are longer)
+        text(p, ro[0] + ro[2] - 14, y + 28, _blocks(v / mx if v <= 0 else max(v / mx, .06), max(8, min(18, cw_ // 2))), fm, idle_tint(t["s1"] if i != 1 else t["s2"], t), "r", raw=True)
+        sc_ = (T_("full bar %s, off scale") if v > mx * 1.001 else T_("full bar = %s")) % (fmt_rate(mx) if i < 3 else "%d/s" % mx)      # every bar says what a full bar is, and a clipped one says so
+        lw2_ = tw_(lab, fm, True) + 28      # the note takes what the label leaves (fr labels are longer)
         room_ = ro[2] - 28 - lw2_
-        if tw_(sc_, fs, True) > room_ and v > mx * 1.001:
-            sc_ = T_("full bar = %s") % (fmt_rate(mx) if i < 3 else "%d/s" % mx)
         if room_ > 40:
             text(p, ro[0] + ro[2] - 14, y + 2, fit(sc_, fs, room_), fs, dim, "r", raw=True)
     _live(p, 250)
