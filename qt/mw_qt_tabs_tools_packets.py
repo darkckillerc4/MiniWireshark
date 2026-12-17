@@ -509,7 +509,7 @@ class LogDelegate(_OneCol):
                                            v.addr(d["dst_ip"], d["dst_mac"])), f, fg, min(w * .36, 360))
         x2 = x + 132 + min(w * .36, 360) + 10
         tx(c, p, x2, cy, str(d["proto"]).lower(), f, mu if sel else kind_col(c, d["proto"]), 54)
-        tx(c, p, x2 + 58, cy, str(d["length"]), f, mu, 44, "r")
+        tx(c, p, x2 + 102, cy, str(d["length"]), f, mu, 44, "r")      # right edge, as the "Bytes" heading
         info = v.model_.data(idx.siblingAtColumn(7))
-        tx(c, p, x2 + 112, cy, info, f, fg, r.right() - x2 - 118)
+        tx(c, p, x2 + 120, cy, info, f, fg, r.right() - x2 - 126)
         p.restore()
