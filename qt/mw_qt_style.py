@@ -1304,7 +1304,7 @@ def atlas(p, D, t, dark, st, w, h):
     if narrow:
         ph = max(270, fill); p1 = (m, y, w - 2 * m, ph)
     else:
-        ph = max(240, min(h - y - g - ATLAS_DEV_H - 14, 560))     # both rows fit the first screen: no page scrollbar inside the parchment
+        ph = max(216, min(h - y - g - ATLAS_DEV_H - 14, 560))     # both rows fit the first screen: no page scrollbar inside the parchment
         pw = int((w - 2 * m - g) * .64); p1 = (m, y, pw, ph)
     paint_card(p, p1, st, t, "Data received", dark=dark)
     px, pw_ = p1[0] + 22 + 56, p1[2] - 44 - 56
@@ -1324,7 +1324,7 @@ def atlas(p, D, t, dark, st, w, h):
         p2 = (p1[0] + p1[2] + g, y, w - m - (p1[0] + p1[2] + g), ph); p3y = y + ph + g
         p3 = (m, p3y, w - 2 * m, ATLAS_DEV_H)
     paint_card(p, p2, st, t, "Protocols", dark=dark)
-    npr = 3 if narrow else 5      # whole rows only: five at most, and the plate's foot is never crossed by one
+    npr = 3 if narrow else max(3, min(5, int((p2[3] - 56 - 20) // 44) + 1))      # whole rows only: five at most, and the plate's foot is never crossed by one
     pgap = 30 if narrow else int(max(44, min(70, (p2[3] - 56 - 30) / npr)))      # the rows fill the plate down to its foot
     ranked(p, p2[0] + 22, p2[1] + 56, p2[2] - 44, D.protocols[:npr], t, st, t["s1"], gap=pgap, f=serif(T14), ticks=False)      # the bars are the plate's own teal: no second accent
     # gazetteer: devices with dot leaders
@@ -1348,7 +1348,7 @@ ATLAS_DEV_H = 190      # the Devices plate: three rows in two columns, and the "
 
 
 def _atlas_base(w):
-    return (16 + 130 + 300 + 20 + 170 + 20 + 190 + 96) if w < 1100 else (110 + 240 + 20 + ATLAS_DEV_H + 14)
+    return (16 + 130 + 300 + 20 + 170 + 20 + 190 + 96) if w < 1100 else (112 + 216 + 20 + ATLAS_DEV_H + 14)
 
 
 def need_atlas(w):
