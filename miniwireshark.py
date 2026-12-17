@@ -4719,7 +4719,7 @@ class LoaderWindow(tk.Frame):
             self.left.pack(anchor="w", fill="x")
             self.sub_lbl.configure(anchor="w")
             self.body.configure(highlightthickness=1, highlightbackground=self.line,
-                                highlightcolor=self.line, padx=20, pady=10)
+                                highlightcolor=self.line, padx=20, pady=16)
             self.body.pack_configure(fill="x", expand=False, padx=28, pady=(0, 0))
             self.status_lbl.configure(anchor="w", justify="left",
                                       font=self._font_names["status"], fg=self.fg)
@@ -122000,6 +122000,12 @@ def main():
     loader = LoaderWindow(root, cfg)
     root.configure(background=loader.bg)
     loader.pack(fill="both", expand=True)
+    if not loader.look:
+        # Legacy: the navy band + tagline + framed box is a ~190 px block;
+        # in 480 px it left ~110 px empty above and below. The window is
+        # set to the block's size once, here (never from a <Configure>).
+        root.minsize(520, 320)
+        _center_window(root, min(640, int(sw * 0.6)), min(340, int(sh * 0.7)))
     if rolled:
         # audit 2026-11-12 (#12): never a message box here, which held the
         # start until it was clicked: the log, the loading screen and the
