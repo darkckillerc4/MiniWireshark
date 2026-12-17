@@ -1193,6 +1193,18 @@ def quiet_head(view, line):
 
 
 
+class _WantsHeight(QtWidgets.QTextBrowser):
+    """A text card that asks for the height of its words (sizeHint) but can be given less: it then ends on a whole paragraph and scrolls."""
+    want_h = 0
+
+    def sizeHint(self):
+        sh = super().sizeHint()
+        return QtCore.QSize(sh.width(), self.want_h or sh.height())
+
+    def minimumSizeHint(self):
+        return QtCore.QSize(60, 60)
+
+
 @register_tab
 class PacketsView(QtTab):
     name = "packets"
@@ -2043,7 +2055,7 @@ class SourcesView(QtTab):
         self.recon.setStyleSheet("QTextBrowser { border:0; background:transparent; }")
         self.recon_frame = sk().cards().CardFrame(
             self.win, T("Reported vs observed"), self.recon)
-        self.detail = QtWidgets.QTextBrowser()
+        self.detail = _WantsHeight()
         self.detail.setObjectName("sourcesDetail")
         self.detail.setAccessibleName(T("About this source"))
         self.detail.setFrameShape(QtWidgets.QFrame.NoFrame)     # the card is the frame: no box in a box
@@ -2213,10 +2225,41 @@ class SourcesView(QtTab):
         cap = 460
         dh = min(cap, int(dd.size().height()) + 28)
         self.detail.setMaximumHeight(dh)
-        self.detail.setMinimumHeight(dh if self.height() > 420 else 0)       # its whole text shows; only a very short window scrolls it
+        if self.detail.want_h != dh:           # its natural height when there is room (sizeHint)
+            self.detail.want_h = dh
+            self.detail.updateGeometry()
+        self.detail.setMinimumHeight(0)       # a short window gives it less than its words: it then ends on a whole paragraph and scrolls (_snap_about)
         m = self.detail_frame.layout().contentsMargins()
         self.detail_frame.setMaximumHeight(dh + m.top() + m.bottom() + 8)
         self.joins.update()
+        QtCore.QTimer.singleShot(0, self._snap_about)
+        QtCore.QTimer.singleShot(120, self._snap_about)
+
+    def _snap_about(self):
+        """The About card never slices a line (Atlas at 1024 px cut 'Status / Demo data' at the card's border): if the card holds less than its
+        text it ends on the last whole paragraph that fits and scrolls the rest, with its scroll bar showing."""
+        d = self.detail
+        if not d.isVisible():
+            return
+        d.setViewportMargins(0, 0, 0, 0)
+        if d.viewport().height() < 30:
+            return
+        doc = d.document()
+        doc.setTextWidth(d.viewport().width())
+        d.verticalScrollBar().setValue(0)
+        vp, total = d.viewport().height(), doc.size().height()
+        if total <= vp + 1:
+            d.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+            return
+        lay, best, blk = doc.documentLayout(), 0.0, doc.begin()
+        while blk.isValid():
+            r = lay.blockBoundingRect(blk)
+            if r.bottom() <= vp + 0.5:
+                best = r.bottom()
+            blk = blk.next()
+        d.setVerticalScrollBarPolicy(Qt.ScrollBarAsNeeded)
+        if best > 40:
+            d.setViewportMargins(0, 0, 0, max(0, int(vp - best - 2)))      # the visible part ends on a whole paragraph, the card keeps its height
 
     def on_style(self):
         self._compose()

@@ -1601,6 +1601,18 @@ def _textpanel_cut_checks(tag, name, view):
     for v in view.findChildren(QtWidgets.QTextEdit):
         if not v.isVisibleTo(view) or not v.isReadOnly() or v.viewport().height() < 30:
             continue
+        # round 21: Atlas Sources' 'About this source' (always-off scroll bar, taller than the card that holds it) was cut by the
+        # card's border and the scroll-bar test below never ran: the panel must lie inside its parent, and a panel with no scroll
+        # bar must show every line of its document
+        par = v.parentWidget()
+        if par is not None and par.height() > 20 and v.y() + v.height() > par.height() + 1:
+            fail(f"{tag}/{name}: text panel {v.objectName() or type(v).__name__} is {v.y() + v.height() - par.height()} px taller than "
+                 f"the card that holds it: its last line is cut by the border; let it scroll or give the card its height")
+        elif v.verticalScrollBarPolicy() == QtCore.Qt.ScrollBarAlwaysOff:
+            v.document().setTextWidth(v.viewport().width())
+            if v.document().size().height() > v.viewport().height() + 3:
+                fail(f"{tag}/{name}: text panel {v.objectName() or type(v).__name__} has no scroll bar but its text is "
+                     f"{v.document().size().height():.0f} px tall in {v.viewport().height()} px: the last lines are cut")
         sb = v.verticalScrollBar()
         if sb.maximum() <= 0:
             continue
