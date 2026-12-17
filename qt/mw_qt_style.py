@@ -1149,7 +1149,7 @@ def sleek(p, D, t, dark, st, w, h):
         r2 = SLEEK_R2
         ch = max(SLEEK_CH, h - y - 14 - g - r2)
         cw = int((cwid - g) * .64); sw = cwid - g - cw
-        sh_ = (ch - g) // 2       # the two right-hand cards are equal, and together exactly as tall as the chart beside them
+        sh_ = 164 if ch - 164 - g >= 150 else (ch - g) // 2       # "Right now" is as tall as its three figures: the rest of the column lists devices
         hero = (m, y, cw, ch); side = (m + cw + g, y, sw, sh_); dev = (m + cw + g, y + sh_ + g, sw, ch - sh_ - g)
     paint_card(p, hero, st, t, None, dark=dark)
     pad = 24
@@ -1167,7 +1167,10 @@ def sleek(p, D, t, dark, st, w, h):
             text(p, side[0] + 20, yy + 4, lab, font(st, T14), t["muted"])
             text(p, side[0] + side[2] - 20, yy - 2, val, fn, t["text"], "r", raw=True)
     paint_card(p, dev, st, t, "Busiest devices", dark=dark)
-    dev_rows(p, dev[0] + 24, dev[1] + (46 if narrow else 52), dev[2] - 48, D, st, t, max(2, min(3, int((dev[3] - 50) // 36))) if narrow else max(2, min(5, int((dev[3] - 64) // 48))), 36 if narrow else 48)
+    dev_rows(p, dev[0] + 24, dev[1] + (46 if narrow else 52), dev[2] - 48, D, st, t, max(2, min(3, int((dev[3] - 50) // 36))) if narrow else max(2, min(5, int((dev[3] - 64 - (22 if len(D.devices) > 5 else 0)) // 40))), 36 if narrow else 40)
+    if not narrow:
+        _nd = max(2, min(5, int((dev[3] - 64 - (22 if len(D.devices) > 5 else 0)) // 40)))
+        if len(D.devices) > _nd: more_line(p, dev[0] + 24, dev[1] + dev[3] - 26, _nd, D, st, t)
     # protocols, in their own series colour
     py = (dev[1] + dev[3] + g) if narrow else (hero[1] + ch + g)
     ph = SLEEK_R2 if not narrow else 150
@@ -2166,7 +2169,7 @@ def phosphor(p, D, t, dark, st, w, h):
         sc = (m, gy, w - 2 * m, sch); dv = (m, gy + sch + gap, w - 2 * m, dvh)
         ro = (m, dv[1] + dvh + gap, w - 2 * m, 262); sp = (m, ro[1] + 262 + gap, w - 2 * m, 190)
     else:
-        hb = int(max(130, min(208, avail - STATE.get("xs", 0) - 190 - gap))); ha = max(190, avail - hb - gap)      # the devices panel shows all 7 rows; the scope takes the rest (and any growth)
+        hb = int(max(130, min(190, avail - STATE.get("xs", 0) - 190 - gap))); ha = max(190, avail - hb - gap)      # the devices panel shows all 7 rows; the scope takes the rest (and any growth)
         lw = int((w - 2 * m - gap) * .64)
         sc = (m, gy, lw, ha); ro = (m + lw + gap, gy, w - 2 * m - lw - gap, ha)
         dv = (m, gy + ha + gap, lw, hb); sp = (m + lw + gap, gy + ha + gap, w - 2 * m - lw - gap, hb)
@@ -2196,7 +2199,7 @@ def phosphor(p, D, t, dark, st, w, h):
         text(p, sc[0] + sc[2] - 16, sc[1] + sc[3] - 26, T_("FULL SCALE") + " " + fmt_rate(D.top), fs, dim, "r", raw=True)
     # ---- readout: all four meters at once; a > marks the one that is being read out (moves every 5 s)
     mets = ((T_("RECEIVING" if D.live else "LAST RECEIVED"), D.now_down, fmt_rate(D.now_down), max(D.top, 1)), (T_("SENDING" if D.live else "LAST SENT"), D.now_up, fmt_rate(D.now_up), max(D.up_peak, 1)),
-            (T_("BUSIEST SECOND"), D.max, fmt_rate(D.max), max(D.max, 1)), (T_("Packets per second") if beg else T_("PACKETS / S"), D.now_pk, str(D.now_pk), max(max(D.pk_mean + [1]), 1)))
+            (T_("BUSIEST SECOND"), D.max, fmt_rate(D.max), max(D.top, 1)), (T_("Packets per second") if beg else T_("PACKETS / S"), D.now_pk, str(D.now_pk), max(max(D.pk_mean + [1]), 1)))
     idx = 0 if reduced_motion() or not D.live else int(now / 5) % 4
     cw_ = int((ro[2] - 28) / (QFontMetricsF(fm).horizontalAdvance("M")))
     rh = (ro[3] - 28) / (4 if not narrow else 4)
@@ -2206,12 +2209,14 @@ def phosphor(p, D, t, dark, st, w, h):
         text(p, ro[0] + 14, y, lab if beg else ("> " if i == idx else "  ") + lab, fm, ink if i == idx or beg else dim, raw=True)
         text(p, ro[0] + 14, y + 20, val, font(st, 24), t["s1"] if i != 1 else t["s2"], raw=True)
         text(p, ro[0] + ro[2] - 14, y + 28, _blocks(v / mx, max(8, min(18, cw_ // 2))), fm, idle_tint(t["s1"] if i != 1 else t["s2"], t), "r", raw=True)
+        sc_ = (T_("full bar = %s") % (fmt_rate(mx) if i < 3 else "%d/s" % mx)) + ("  " + T_("(off the scale)") if v > mx * 1.001 else "")      # every bar says what a full bar is, and a clipped one says so
+        text(p, ro[0] + ro[2] - 14, y + 2, sc_, fs, dim, "r", raw=True)
     _live(p, 250)
     # ---- devices: name, size, a block bar
     vmax = max([d["up"] + d["down"] for d in D.busy()] + [1]); chw = QFontMetricsF(fm).horizontalAdvance("M")
-    nrows = int((dv[3] - 40) // 24); bw = max(6, min(24, int((dv[2] - 28) / chw) // 3))
+    nrows = int((dv[3] - 34) // 22); bw = max(6, min(24, int((dv[2] - 28) / chw) // 3))
     for i, d in enumerate(D.busy()[:nrows]):
-        y = dv[1] + 26 + i * 24; tot = d["up"] + d["down"]
+        y = dv[1] + 24 + i * 22; tot = d["up"] + d["down"]
         if not beg: text(p, dv[0] + 14, y, "%02d" % (i + 1), fm, dim, raw=True)
         text(p, dv[0] + 14 + (0 if beg else 3) * chw, y, fit(d["name"] if beg else d["name"].upper(), fm, dv[2] - 28 - (bw + 14) * chw - (0 if beg else 3) * chw), fm, ink if i == 0 or beg else dim, raw=True)
         text(p, dv[0] + dv[2] - 14 - (bw + 1) * chw, y, fmt_size(tot), num_font(st, T14), ink, "r", raw=True)
