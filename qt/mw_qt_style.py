@@ -2002,7 +2002,7 @@ def root(p, D, t, dark, st, w, h):
     elif D.warn or (D.level in ("warn", "danger") and D.detail()):
         items = wrap(D.detail(), f, cwid - 24 - 3 * ch, 2)
     nshow = len(line) if reduced_motion() else min(len(line), int(elt / min(.025, .5 / max(len(line), 1))))   # typed in half a second at most
-    text(p, L, TOP - 2, fit(line[:nshow], fb, cwid - 24) + (cursor if nshow >= len(line) else ""), fb, ink, raw=True)
+    text(p, L, TOP - 2, fit(line[:nshow], fb, cwid - 24) + (cursor if nshow >= len(line) and not D.warn else ""), fb, ink, raw=True)      # no blinking caret on a headline that names a problem
     if nshow < len(line): _live(p, 33)
     for i_, ln_ in enumerate(items):
         text(p, L + 3 * ch, TOP + 20 + i_ * 20 - 2, ln_, f, ink, raw=True)
@@ -2025,8 +2025,8 @@ def root(p, D, t, dark, st, w, h):
         text(p, x + (lw_ + 1 + mw_ + 2) * ch, y, val, f, ink, raw=True)
     sy2 = sy + (lh if beg else 3 * lh if narrow else lh)
     act = D.active()
-    cnt_line = ("%s %d (%d %s)   %s" % (T_("devices"), len(D.devices), act, D.act_word(), D.things_txt())) if beg else \
-        ("%s %d (%d %s)   %s %s   %s %s   %s %s" % (T_("devices"), len(D.devices), act, D.act_word(), T_("alerts"), D.alert_txt,
+    cnt_line = ("%d %s, %d %s   %s" % (len(D.devices), T_("devices"), act, D.act_word(), D.things_txt())) if beg else \
+        ("%d %s, %d %s   %s %s   %s %s   %s %s" % (len(D.devices), T_("devices"), act, D.act_word(), T_("alerts"), D.alert_txt,
                                                    T_("window"), fmt_duration(D.axis_s), T_("scale"), fmt_rate(D.top)))
     text(p, L, sy2, cnt_line + ("" if D.live else "   [" + D.stale + "]"), f, dim, raw=True)
     hline(p, L, R_, sy2 + 24, t["border"], 1, dash=[2, 3])
@@ -2038,8 +2038,8 @@ def root(p, D, t, dark, st, w, h):
         ha = _root_ha(PY)
         tr_ = (L, PY, cwid, ha); dv = (L, PY + ha + gap, cwid, 240); ev = (L, PY + ha + 240 + 2 * gap, cwid, 200); pr_ = (L, PY + ha + 440 + 3 * gap, cwid, 220)
     else:
-        fl = int((cwid - gap) * .56); hb = int(max(190, min(320, (avail - STATE.get("xs", 0)) * .38)))
-        ha = max(260, avail - hb - gap)
+        fl = int((cwid - gap) * .56); hb = int(max(170, min(320, (avail - STATE.get("xs", 0)) * .38)))
+        ha = max(210, avail - hb - gap)
         tr_ = (L, PY, fl, ha); dv = (L + fl + gap, PY, cwid - fl - gap, ha)
         ev = (L, PY + ha + gap, fl, hb); pr_ = (L + fl + gap, PY + ha + gap, cwid - fl - gap, hb)
     def pane(r, title):
@@ -2053,7 +2053,7 @@ def root(p, D, t, dark, st, w, h):
     lbw0 = max(6, len(w_dn) + 1) if beg else 6
     cols_n = max(10, int((tr_[2] - 28 - lbw0 * ch) / ch)); n2 = cols_n * 2
     tx_rows = 3
-    rows_n = max(4, min(14, int((tr_[3] - 16 - 2 * 14 - tx_rows * 17 - 3 * lh - 14) // 17)))
+    rows_n = max(4, min(24, int((tr_[3] - 16 - 2 * 14 - tx_rows * 17 - 3 * lh - 14) // 17)))
     fbr = font(st, 14, families=["Cascadia Mono", "DejaVu Sans Mono", "Segoe UI Symbol", "Consolas", "monospace"])
     lbw = max(6, len(w_dn) + 1) if beg else 6
     gx0 = x0 + lbw * ch; gy = y0
@@ -2125,7 +2125,7 @@ def _root_ha(PY):
 
 
 def need_root(w):
-    return (28 + 28 + 3 * 20 + 36 + 40 + _root_ha(150) + 240 + 200 + 220 + 4 * 16 + 56) if w < 1100 else (28 + 28 + 20 + 36 + 40 + 260 + 16 + 190 + 56)
+    return (28 + 28 + 3 * 20 + 36 + 40 + _root_ha(150) + 240 + 200 + 220 + 4 * 16 + 56) if w < 1100 else (28 + 28 + 20 + 36 + 40 + 210 + 16 + 170 + 22)
 
 
 # ---------------------------------------------------------------- Phosphor: one beam, one rotating readout
@@ -2356,7 +2356,7 @@ def fold_shift(d, w, vh):
         cut = [a for a, b in blocks if a < fold < b - 1]
         if cut:
             top = min(cut)
-            out = (int(top - 6), int(vh - top + 6), True) if top >= vh * .4 else (0, 0, False)
+            out = (int(top - 6), int(vh - top + 6 + (10 if w >= 1100 and k in FLEX_ROW1 else 0)), True) if top >= vh * .4 else (0, 0, False)      # a growing first row leaves 10 px more: never a sliver of the second row at the foot
     if len(_FOLD) > 200:
         _FOLD.clear()
     _FOLD[key] = out
