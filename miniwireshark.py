@@ -36570,6 +36570,7 @@ Was fine at the last check ¦ Était bien lors de la dernière vérification ¦ 
 visits, log scale ¦ visites, échelle logarithmique ¦ visitas, escala logarítmica
 Things to check ¦ À vérifier ¦ Cosas por revisar
 visits ¦ visites ¦ visitas
+full bar %s, off scale ¦ barre pleine %s, hors échelle ¦ barra llena %s, fuera de escala
 """
 
 I18N = {"fr": {}, "es": {}}
