@@ -462,7 +462,7 @@ class Studio(M):
             per = max(1, math.ceil(n / math.ceil(n / per)))   # even rows (4+3), never one long row and a stub
         self.per = per; rows = math.ceil(n / per) if n else 1
         # every row must fit above the legend: the tiles give up height, not the last row
-        self.TH = int(max(96, min(self.TH, (H - 70 - 70 - 70) / rows - 16)))
+        self.TH = int(max(104, min(self.TH, (H - 70 - 70 - 70) / rows - 16)))
         total = 70 + 70 + rows * (self.TH + 16)
         top = max(40, (H - total) / 2 - 10); self.top = top
         for i, nd in enumerate(nodes):
@@ -481,17 +481,18 @@ class Studio(M):
             p.setPen(ink.e.pen(kc, 3, [5, 4] if n["hollow"] else None, .85 if kc != t["muted"] else .55)); p.drawPath(pa)
 
     def node(self, ink, n, r, sel):
+        """Four stacked rows that never share a line: port + icon, the name, the level bar, the amount."""
         t = ink.t; x, y = n["x"], n["y"]; c = t["danger"] if n["alert"] else t["border"]
-        ink.rect(QRectF(x - self.TW / 2, y - 18, self.TW, self.TH), t["surf"], c, 1.5, 4)
-        ink.dot(x, y - 2, 7, t["bg"], t["rail"]); ink.dot(x, y - 2, 3, t["muted"])
-        glyph(ink, x, y + 28, n["kind"], 18 + (self.TW - 132) / 8, t["muted"], None, 1.4)
-        sel_ring(ink, x, y - 2, 8, sel)
-        lab(ink, n, x, y + 54 + (self.TH - 108) / 4, "c", 13, None, None, self.TW - 10)
-        by = y - 18 + self.TH - 22                       # a level meter and the amount, so the tile says how much
-        bw = self.TW - 28
+        top = y - 18; TH = self.TH
+        ink.rect(QRectF(x - self.TW / 2, top, self.TW, TH), t["surf"], c, 1.5, 4)
+        ink.dot(x, top + 11, 6, t["bg"], t["rail"]); ink.dot(x, top + 11, 2.6, t["muted"])
+        glyph(ink, x, top + 31, n["kind"], 16, t["muted"], None, 1.4)
+        sel_ring(ink, x, top + 11, 7, sel)
+        lab(ink, n, x, top + 45, "c", 13, None, None, self.TW - 12)
+        bw = self.TW - 28; by = top + TH - 29
         ink.rect(QRectF(x - bw / 2, by, bw, 5), t["bg"], t["rail"], 1, 2)
         ink.rect(QRectF(x - bw / 2, by, max(3, bw * n["w"] / self.top_w), 5), t["accent"], None, 1, 2)
-        ink.tx(x, by + 8, ink.e.fmt_size(n["w"]) if n["w"] else "-", 12, t["muted"], False, align="c", num=True)
+        ink.tx(x, by + 9, ink.e.fmt_size(n["w"]) if n["w"] else "-", 12, t["muted"], False, align="c", num=True)
 
     def fg(self, ink, W, H, r):        # the meter's scale, under the rack, so the lower part of the page says something
         t = ink.t; x = 28; y = H - 34
