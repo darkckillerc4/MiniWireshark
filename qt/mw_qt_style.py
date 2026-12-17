@@ -934,6 +934,13 @@ def paint_card(p, rect, style, t, title=None, tone=None, selected=False, dark=Fa
     ink = t["text"]; ac = tone or t["accent"]
     fh = head_font(style, T14 if style not in ("Atlas",) else T18, True) if style not in ("Root", "Phosphor", "Scope") else font(style, T12, True, role="mono")
     hh = m["head_h"] if title else 0
+    if title and style not in ("Root", "Phosphor", "Swiss") and not title.startswith(" "):      # a long translated title must fit the frame: smaller type first, then an ellipsis
+        room = r.width() - 2 * m["pad"] - 6
+        fh = QFont(fh)
+        while fh.pixelSize() > 13 and tw_(title, fh) > room:
+            fh.setPixelSize(fh.pixelSize() - 1)
+        if tw_(title, fh) > room:
+            title = QFontMetricsF(fh).elidedText(title, Qt.ElideRight, int(room))
     p.save(); p.setRenderHint(QPainter.Antialiasing)
     if style == "Sleek":
         paint_elevation(p, r, style, t, 1, m["radius"], dark)

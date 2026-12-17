@@ -329,8 +329,8 @@ def _term_row(p, r, t, sel, f, e):
 
 def root_cols(w, ch):
     """Character columns of Root's Devices (ps): the speed meter takes what the width allows; the legend uses the same."""
-    n = int(max(16, min(46, w / ch - 82)))
-    return dict(ip=34, bar=52, nbar=n, rx=52 + n + 4, tx=52 + n + 16, pc=52 + n + 27)
+    n = int(max(16, min(46, w / ch - 87)))
+    return dict(ip=34, bar=52, nbar=n, rx=52 + n + 4, tx=52 + n + 20, pc=52 + n + 32)      # 15 chars under "Download" in French
 
 
 def root_row(kind):

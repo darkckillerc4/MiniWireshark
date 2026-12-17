@@ -271,12 +271,12 @@ def k_scope(c, p, r, it, m, sp, sel):
     col = sev_col(c, it["sev"])
     x0 = cr.right() - 150
     for i in range(5):
-        rc = QRectF(x0 + i * 22, cr.y() + 16, 18, 10)
+        rc = QRectF(x0 + i * 22, cr.y() + 8, 18, 10)      # the badge ends above the first full-width line (long translations reach it)
         if i < lit:
             sk().tint(p, rc, col, 1.0)
         else:
             c.eng.box(p, rc, None, t["border"], 1)
-    sk().tx(c, p, x0, cr.y() + 40, word(it["sev"]).upper(), c.mono(12, True), col, 130)
+    sk().tx(c, p, x0, cr.y() + 27, word(it["sev"]).upper(), c.mono(12, True), col, 130)
 
 
 def k_fiber(c, p, r, it, m, sp, sel):
