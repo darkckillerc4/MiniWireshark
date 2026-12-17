@@ -438,10 +438,11 @@ class Swiss(Base):
         n = c.get("n_alert", 0)                      # the big number is the headline's number (alerts + health checks); the lines under it add up to it
         ink.tx(self.m, 8, "%d" % (n + c.get("n_health", 0)), 120, t["text"], True, num=True)
         ink.rect(QRectF(self.m, 136, 96, 8), t["accent"] if n + c.get("n_health", 0) else t["muted"])
-        h = ink.para(self.m, 156, T("1 alert") if n == 1 else T("%d alerts") % n, 14, t["text"], self.left - 40, 4, True)
         nh = c.get("n_health", 0)
+        y = 156 + ink.para(self.m, 156, T("Things to check"), 14, t["text"], self.left - 40, 2, True) + 4      # what the big number counts
+        h = ink.para(self.m, y, T("1 alert") if n == 1 else T("%d alerts") % n, 13, t["muted"], self.left - 40, 4, False)
         if nh:                       # what else makes the one number on the other pages
-            ink.para(self.m, 160 + h, T("plus 1 health check") if nh == 1 else T("plus %d health checks") % nh, 13, t["muted"], self.left - 40, 3, False)
+            ink.para(self.m, y + 4 + h, T("plus 1 health check") if nh == 1 else T("plus %d health checks") % nh, 13, t["muted"], self.left - 40, 3, False)
 
     def head_paint(self, ink, r, e, st):
         t = ink.t

@@ -556,13 +556,14 @@ class Swiss(M):
         ink.rect(QRectF(x, y, w, h), t["select"] if sel else t["bg"], t["line"], 1, 0)
         ink.rect(QRectF(x, y, w, 4), t["danger"] if n["alert"] else t["text"])
         ink.tx(x + 10, y + 12, T("Offline") if n["hollow"] else T("Online"), 12, t["muted"])
-        ink.tx(x + 10, y + 32, n["label"], 17, t["muted"] if n["hollow"] else t["text"], True, w=w - 40)
+        px = next((q for q in (17, 16, 15, 14) if ink.tw(n["label"], q, True) <= w - 20), 14)      # the whole name: shrink a little, never elide
+        ink.tx(x + 10, y + 32 + (17 - px) // 2, n["label"], px, t["muted"] if n["hollow"] else t["text"], True, w=w - 20)
         by = y + h - 14                                               # rows: state, name, size, bar: never on top of each other
         ink.tx(x + 10, by - 32, ink.e.fmt_size(n["w"]) if n["w"] else "-", 22, t["muted"] if n["hollow"] else t["text"], True, w=w - 20, num=True)
         ink.rect(QRectF(x + 10, by, w - 20, 5), None, t["line"], 1)
         if n["w"]:
             ink.rect(QRectF(x + 10, by, max(3, (w - 20) * n["w"] / self.top_w), 5), t["danger"] if n["alert"] else t["text"])
-        conf(ink, x + w - 16, y + 40, n["letter"], t["muted"])
+        conf(ink, x + w - 16, y + 18, n["letter"], t["muted"])
 
     def router(self, ink, r):
         t = ink.t
@@ -616,7 +617,7 @@ class Root(M):
         cw3 = max(260, (c[3] + c[4] - 24) / 3)
         cw2 = max(300, (c[3] + c[4] - 24) / 2)     # the legend: two columns, never an ellipsis
         cur = yb + 40
-        if cur + 64 <= H:
+        if cur + 92 <= H:                          # three whole legend rows (the last ends at cur+26+44+18)
             ink.tx(24, cur, T("What the marks mean") if self.beg else "$ cat legend", 14, t["accent"], True, "mono")
             bm = ("\u25cf", "\u25d0", "\u25cb", "?") if self.beg else ("[H]", "[M]", "[L]", "[?]")
             marks = (T("Alert") if self.beg else "!!", T("Offline") if self.beg else "(%s)" % T("offline"))
