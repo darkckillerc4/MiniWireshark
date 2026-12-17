@@ -1452,6 +1452,9 @@ def scope(p, D, t, dark, st, w, h):
         th = max(70, rem - 30 - (56 if show_dev else 0))
     else:
         th = max(100 if wide_short else 110, ih - (iy - inner.y()) - (100 if show_dev else 26)) if not narrow else 100
+    over_ = (iy + th + 24) - (inner.y() + ih)      # the caption line under the chart must sit inside the frame (fr is longer)
+    if over_ > 0:
+        th = max(80, th - over_)
     box(p, (ix, iy, iw, th), t["screen"], t["border"], 1)
     for i in range(1, 10): vline(p, ix + iw * i / 10, iy, iy + th, t["text"], 1, .30, [1, 4])
     hline(p, ix, ix + iw, iy + th / 2, t["text"], 1, .45); vline(p, ix + iw / 2, iy, iy + th, t["text"], 1, .45)
@@ -1578,9 +1581,10 @@ def fiber(p, D, t, dark, st, w, h):
             ph = ((now * (.3 + fr)) + nx * .01) % 1.0; pt = path.pointAtPercent(ph)
             dot(p, pt.x(), pt.y(), 3, t["text"], a=.9)
     p.restore()
-    box(p, (cx - 28, cy - 20, 56, 40), t["raised"], t["s1"], 1.5, radius=8)
+    rw_ = max(56, tw_("Router", font(st, T12, True)) + 24)      # the box is as wide as the word in this language (fr: Routeur)
+    box(p, (cx - rw_ / 2, cy - 20, rw_, 40), t["raised"], t["s1"], 1.5, radius=8)
     text(p, cx, cy - 8, "Router", font(st, T12, True), t["text"], "c")
-    dot(p, cx + 20, cy - 14, 3, t["good"])
+    dot(p, cx + rw_ / 2 - 8, cy - 14, 3, t["good"])
     nf = font(st, T12); nb = font(st, T14, True)
     for nx, ny, d in pts:
         act = d["state"] == "ACTIVE"; fr = (d["up"] + d["down"]) / vmax
