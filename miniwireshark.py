@@ -36569,6 +36569,7 @@ full bar = %s ¦ barre pleine = %s ¦ barra llena = %s
 Was fine at the last check ¦ Était bien lors de la dernière vérification ¦ Estaba bien en la última comprobación
 visits, log scale ¦ visites, échelle logarithmique ¦ visitas, escala logarítmica
 Things to check ¦ À vérifier ¦ Cosas por revisar
+visits ¦ visites ¦ visitas
 """
 
 I18N = {"fr": {}, "es": {}}
