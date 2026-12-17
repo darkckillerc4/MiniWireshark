@@ -1609,8 +1609,8 @@ def _make_rec_painter():
                     _SEQ[0] += 1
                     fill = self.brush().style() != QtCore.Qt.NoBrush
                     stroke = self.pen().style() != QtCore.Qt.NoPen
-                    opaque = fill and self.brush().style() == QtCore.Qt.SolidPattern and self.brush().color().alpha() >= 230 \
-                        and self.opacity() >= .9
+                    opaque = fill and self.brush().style() == QtCore.Qt.SolidPattern and self.brush().color().alpha() >= 204 \
+                        and self.opacity() >= .8
                     if fill or (stroke and not outline):
                         SHAPES.append((_SEQ[0], rr, clip, opaque, self._alpha(fill)))
                     elif stroke:      # an unfilled frame is its four edges, not its inside
@@ -1675,7 +1675,7 @@ def _make_rec_painter():
                     al = (col.alphaF() if col is not None else 1.0) * self.opacity()
                     SHAPES.append((_SEQ[0], self.worldTransform().mapRect(QtCore.QRectF(r).normalized()),
                                    self.worldTransform().mapRect(self.clipBoundingRect()) if self.hasClipping() else None,
-                                   al >= .9 and (col is None or col.alpha() >= 230), al))
+                                   al >= .8, al))
             except Exception:      # noqa: BLE001
                 pass
             return super().fillRect(*a)
@@ -1875,7 +1875,8 @@ def paint_cut_checks(win, tag, name, view):
         global SHAPES
         texts, cards, _tseq = [], [], []
         SHAPES = []
-        o_text, o_card, o_qp = eng.text, eng.paint_card, QtGui.QPainter
+        o_text, o_card, o_qp, o_cur = eng.text, eng.paint_card, QtGui.QPainter, eng._cursor
+        eng._cursor = lambda _p: None      # the resting page: a hover tooltip under the mouse is transient, not layout
 
         def thook(p, x, y, s, f, col, align="l", w=None, raw=False, _o=o_text, _t=texts):
             tw = _o(p, x, y, s, f, col, align, w, raw)
@@ -1911,6 +1912,7 @@ def paint_cut_checks(win, tag, name, view):
         finally:
             eng.text, eng.paint_card = o_text, o_card
             QtGui.QPainter = o_qp
+            eng._cursor = o_cur
         # only the Dashboard is a page that must show whole on its first screen; a list scrolls, so its viewport edge may cut a row
         vp = QtCore.QRectF(0, 0, wdg.width(), min(wdg.height(), view.scroll.viewport().height())) if name == "dash" else None
         fz = None
@@ -1965,7 +1967,7 @@ def overlap_only(win):
         for w, h in sizes:
             for beg in (False, True):
                 win.set_beginner(beg); win.resize(w, h); pump(200); win.resize(w, h); pump(200)
-                for n in [n for n in MINE if n in win.visible_names()]:
+                for n in [n for n in MINE if n in win.visible_names() and (not os.environ.get('MW_VIEWS') or n in os.environ['MW_VIEWS'].split(','))]:
                     win.goto(n); pump(150)
                     with qa.gate():
                         win.tabs[n].refresh()

@@ -308,12 +308,17 @@ class PaintView(QtWidgets.QListView):
             m = 0
             if total > full and full > 0:
                 self.setVerticalScrollMode(self.ScrollMode.ScrollPerItem)
-                bottom = 0
+                bottom, last = 0, -1
                 for r in range(self.pm.rowCount()):
                     rc = self.visualRect(self.pm.index(r, 0))
-                    if rc.isValid() and rc.top() >= 0 and rc.bottom() + 1 <= full:
-                        bottom = max(bottom, rc.bottom() + 1)
-                if bottom and full - bottom <= self.SNAP_MAX:
+                    if rc.isValid() and rc.top() >= 0 and rc.bottom() + 1 <= full and rc.bottom() + 1 > bottom:
+                        bottom, last = rc.bottom() + 1, r
+                dropped = False
+                while last > 0 and (self.pm.items[last].get("cap") or self.pm.items[last].get("noselect")) and not self.pm.items[last].get("key"):
+                    last -= 1       # a heading must have an item under it: end on the item above it instead
+                    rc = self.visualRect(self.pm.index(last, 0))
+                    bottom, dropped = rc.bottom() + 1, True
+                if bottom and (full - bottom <= self.SNAP_MAX or dropped):
                     m = full - bottom
             if self.viewportMargins().bottom() != m:
                 self.setViewportMargins(0, hh, 0, m)

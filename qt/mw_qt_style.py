@@ -750,11 +750,12 @@ def mirror(p, r, D, t, dark, st, line=2.0, step=False, linear=False, fill=.22, b
     x_data = D.X(x, w, 0)
     if x_data - x > 3 * sw and labels:  # the unfilled left: say so instead of leaving it looking empty
         p.fillRect(QRectF(x, y, x_data - x, h), C(t["text"], .04))
-        text(p, x + 6, y + 4, "no data before this", font(st, FLOOR), t["muted"])
+        if h >= 44:      # a short plot has no room for words: the hatch-free blank says it
+            text(p, x + 6, y + 4, "no data before this", font(st, FLOOR), t["muted"])
     if grid:
         for k in (ticks == 3 and (.5, 1) or (1,)):
             hline(p, x, x + w, mid - (mid - y) * k, t["text"], 1, .08)
-            if labels:
+            if labels and (k == 1 or (mid - y) * k >= 22):      # the half-way number only when a line of text fits between it and its neighbours
                 text(p, x - 8, mid - (mid - y) * k - 8, fmt_axis(top * k), f, ink, "r", raw=True)
     path = trace(dn, D, sw, linear, step, smooth)
     if band and not D.step:
@@ -777,7 +778,7 @@ def mirror(p, r, D, t, dark, st, line=2.0, step=False, linear=False, fill=.22, b
     if up_strip:
         hline(p, x, x + w, mid + lower - 4, t["text"], 1, .35)
     if labels:
-        text(p, x - 8, mid - 6, "0", f, ink, "r", raw=True)
+        text(p, x - 8, mid - 6 if mid - y >= 24 else mid + 3, "0", f, ink, "r", raw=True)      # a very short plot: the zero goes under its line, clear of the top number
         if up_strip:
             text(p, x - 8, mid + lower - 4 - 16, "0", f, ink, "r", raw=True)
     ul_pos = None

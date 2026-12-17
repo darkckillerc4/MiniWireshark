@@ -3768,14 +3768,25 @@ class RowSnap(QtCore.QObject):
                 hs = [max(0, v.sizeHintForRow(r)) for r in range(m.rowCount())]
                 first = max(0, min(len(hs) - 1, v.verticalScrollBar().value()))
                 y = 0
+                ends = []
+                items = getattr(getattr(v, "pm", None), "items", None)
                 for r in range(first, len(hs)):
                     if y >= vp_h:
                         break
                     if y + hs[r] > vp_h:                # this row is cut: the strip starts where it does
                         if y > 0:
                             extra = vp_h - y
+                            # the list must not end on a heading whose item is the cut row: end on the item above the heading
+                            while ends and items and r - 1 < len(items) and isinstance(items[ends[-1][0]], dict) \
+                                    and (items[ends[-1][0]].get("cap") or items[ends[-1][0]].get("noselect")) \
+                                    and not items[ends[-1][0]].get("key"):
+                                ends.pop()
+                                extra = vp_h - (ends[-1][1] if ends else 0)
+                                if not ends:
+                                    extra = 0
                         break
                     y += hs[r]
+                    ends.append((r, y))
                 else:
                     extra = 0                            # every row fits
             v.setViewportMargins(0, head, 0, extra)
