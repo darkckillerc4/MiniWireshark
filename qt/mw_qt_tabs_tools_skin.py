@@ -309,7 +309,9 @@ class PaintView(QtWidgets.QListView):
         viewport (bottom margin) to the last whole row so no line is ever cut."""
         if getattr(self, "_snapping", False) or not self.pm.items:
             return
-        if self.findChild(qa.RowSnap) is not None:      # the shell's RowSnap already ends this list on a whole row: two snappers fight over the margin
+        rs = self.findChild(qa.RowSnap)
+        if rs is not None:      # the shell's RowSnap ends this list on a whole row (two snappers fight over the margin): let it re-measure now
+            rs.now()
             return
         self._snapping = True
         try:
@@ -847,7 +849,7 @@ class CardList(PaintView):
     SNAP_MAX = 130              # cards are tall: a gap under the last whole card is better than a card cut through
 
     def _snap(self):
-        if self.kind == "sources":      # the security list counts its cards by what shows: it keeps scrolling by pixel
+        if self.kind == "sources" or self.findChild(qa.RowSnap) is not None:      # the security list scrolls by pixel unless the shell's RowSnap manages it
             super()._snap()
 
     def sizeHint(self):                     # as tall as its rows: the layout offers that first, then shrinks the list (it scrolls) before anything is covered
