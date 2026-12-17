@@ -754,6 +754,8 @@ class RowsView(QtTab):
         need = -(-len(rows) // per) * self.cell.height() + (4 if not look()[1] and spec.head else 28)      # Legacy: the head strip is its own widget, the frame hugs the last row
         room = max(self.height() - 180, 240)
         short = need < room * .8
+        if short and self.kind == "website" and look()[1] == "Studio":
+            short = False                  # Studio's site strips carry the shares themselves: no second list of the same names under them
         if short and getattr(spec, "foot", None) and room - need < 150:
             short = False                  # the band would be a sliver (a blank strip above the foot): the list fills the page
         self.list.setMaximumHeight(int(need) if short else 16777215)

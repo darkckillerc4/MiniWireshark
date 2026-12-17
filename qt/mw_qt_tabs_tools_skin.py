@@ -142,6 +142,17 @@ def kind_word(tag):
     return T(KIND_WORD.get(tag, "General"))
 
 
+def beg_kind(tag):
+    """The kind a Beginner reads: a plain word, or nothing for the catch-all ("General" says nothing to a home user)."""
+    return "" if tag not in KIND_WORD or tag == "other" else T(KIND_WORD[tag])
+
+
+def beg_text(it):
+    """The sentence without a leading "Alert: " the kind column already says."""
+    s = it["text"]; k = beg_kind(it["tag"])
+    return s[len(k) + 1:].lstrip() if k and s.startswith(k + ":") else s
+
+
 def clock_secs(s):
     try:
         h, m, sec = (int(x) for x in str(s).split(":")[:3])
@@ -512,13 +523,13 @@ def f_blueprint(c, p, r, it, sel, hov, row):
     c.eng.vline(p, r.right() - 12, r.y(), r.bottom(), ink, 1, .35)
     if c.beg:
         tx(c, p, xs[0] + 8, cy, it["when"], c.mono(12), ink)
-        tx(c, p, xs[1] + 8, cy, kind_word(it["tag"]), c.mono(12, True), ink, cols[1] - 12)
+        tx(c, p, xs[1] + 8, cy, beg_kind(it["tag"]), c.mono(12, True), ink, cols[1] - 12)
     else:
         tx(c, p, xs[0] + 8, cy, "R-%04d" % it.get("n", 0), c.mono(12), t["muted"])
         tx(c, p, xs[1] + 8, cy, it["when"], c.mono(12), ink)
         tx(c, p, xs[2] + 8, cy, KIND_CODE.get(it["tag"], "GEN"),
            c.mono(12, True), ink)
-    tx(c, p, xs[-1] + 10, cy, it["text"], c.mono(13), ink,
+    tx(c, p, xs[-1] + 10, cy, beg_text(it) if c.beg else it["text"], c.mono(13), ink,
        r.right() - xs[-1] - 26)
 
 
@@ -582,8 +593,9 @@ def f_root(c, p, r, it, sel, hov, row):
         dim = t["muted"]
     x = r.x() + 8
     x += tx(c, p, x, cy, it["when"], f, dim) + 10
-    code = kind_word(it["tag"]) if c.beg else "[%s]" % KIND_CODE.get(it["tag"], "GEN").lower()
-    x += tx(c, p, x, cy, code, c.mono(13, True), fg if sel else it["kc"]) + 10
+    code = beg_kind(it["tag"]) if c.beg else "[%s]" % KIND_CODE.get(it["tag"], "GEN").lower()
+    if code:
+        x += tx(c, p, x, cy, code, c.mono(13, True), fg if sel else it["kc"]) + 10
     w1 = tx(c, p, x, cy, it["who"] + ":", c.mono(13, True), fg, 220)
     tx(c, p, x + w1 + 8, cy, it["text_do"], f, fg, r.right() - x - w1 - 24)
 
@@ -598,9 +610,11 @@ def f_phosphor(c, p, r, it, sel, hov, row):
     tx(c, p, r.x() + 10, y1, ">", c.mono(13, True), ac)
     x = r.x() + 28
     x += tx(c, p, x, y1, it["when"], f, t["muted"]) + 14
-    x += tx(c, p, x, y1, kind_word(it["tag"]).upper(), c.mono(13, True),
-            ac) + 14
-    tx(c, p, x, y1, it["who"], f, t["text"], r.right() - x - 20)
+    kw = beg_kind(it["tag"]) if c.beg else kind_word(it["tag"])
+    if kw:
+        x += tx(c, p, x, y1, kw.upper(), c.mono(13, True), ac) + 14
+    if not (c.beg and it["who"] == kw):
+        tx(c, p, x, y1, it["who"], f, t["text"], r.right() - x - 20)
     txt = c.eng.fit(it["text_do"], f, r.width() - 80)
     tx(c, p, r.x() + 49, y2, txt, f, ac)          # a faint glow, then ink
     tx(c, p, r.x() + 48, y2, txt, f, t["text"])

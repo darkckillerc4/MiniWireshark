@@ -462,7 +462,7 @@ class Studio(M):
             per = max(1, math.ceil(n / math.ceil(n / per)))   # even rows (4+3), never one long row and a stub
         self.per = per; rows = math.ceil(n / per) if n else 1
         # every row must fit above the legend: the tiles give up height, not the last row
-        self.TH = int(max(96, min(self.TH, (H - 70 - 70 - 70) / rows - 16)))
+        self.TH = int(max(104, min(self.TH, (H - 70 - 70 - 70) / rows - 16)))
         total = 70 + 70 + rows * (self.TH + 16)
         top = max(40, (H - total) / 2 - 10); self.top = top
         for i, nd in enumerate(nodes):
@@ -481,17 +481,19 @@ class Studio(M):
             p.setPen(ink.e.pen(kc, 3, [5, 4] if n["hollow"] else None, .85 if kc != t["muted"] else .55)); p.drawPath(pa)
 
     def node(self, ink, n, r, sel):
+        """Four stacked rows that never share a line: port + icon, the name, the level bar, the amount."""
         t = ink.t; x, y = n["x"], n["y"]; c = t["danger"] if n["alert"] else t["border"]
-        ink.rect(QRectF(x - self.TW / 2, y - 18, self.TW, self.TH), t["surf"], c, 1.5, 4)
-        ink.dot(x, y - 2, 7, t["bg"], t["rail"]); ink.dot(x, y - 2, 3, t["muted"])
-        glyph(ink, x, y + 28, n["kind"], 18 + (self.TW - 132) / 8, t["muted"], None, 1.4)
-        sel_ring(ink, x, y - 2, 8, sel)
-        lab(ink, n, x, y + 54 + (self.TH - 108) / 4, "c", 13, None, None, self.TW - 10)
-        by = y - 18 + self.TH - 22                       # a level meter and the amount, so the tile says how much
-        bw = self.TW - 28
+        top = y - 18; TH = self.TH
+        ink.rect(QRectF(x - self.TW / 2, top, self.TW, TH), t["surf"], c, 1.5, 4)
+        ink.dot(x, top + 11, 6, t["bg"], t["rail"]); ink.dot(x, top + 11, 2.6, t["muted"])
+        glyph(ink, x, top + 31, n["kind"], 16, t["muted"], None, 1.4)
+        sel_ring(ink, x, top + 11, 7, sel)
+        px = next((q for q in (13, 12, 11) if ink.tw(n["label"], q) + 22 <= self.TW - 8), 11)       # the whole name: shrink, never cut
+        lab(ink, n, x, top + 45 + (13 - px) // 2, "c", px, None, None, self.TW - 8)
+        bw = self.TW - 28; by = top + TH - 29
         ink.rect(QRectF(x - bw / 2, by, bw, 5), t["bg"], t["rail"], 1, 2)
         ink.rect(QRectF(x - bw / 2, by, max(3, bw * n["w"] / self.top_w), 5), t["accent"], None, 1, 2)
-        ink.tx(x, by + 8, ink.e.fmt_size(n["w"]) if n["w"] else "-", 12, t["muted"], False, align="c", num=True)
+        ink.tx(x, by + 9, ink.e.fmt_size(n["w"]) if n["w"] else "-", 12, t["muted"], False, align="c", num=True)
 
     def fg(self, ink, W, H, r):        # the meter's scale, under the rack, so the lower part of the page says something
         t = ink.t; x = 28; y = H - 34
@@ -555,13 +557,14 @@ class Swiss(M):
         ink.rect(QRectF(x, y, w, h), t["select"] if sel else t["bg"], t["line"], 1, 0)
         ink.rect(QRectF(x, y, w, 4), t["danger"] if n["alert"] else t["text"])
         ink.tx(x + 10, y + 12, T("Offline") if n["hollow"] else T("Online"), 12, t["muted"])
-        ink.tx(x + 10, y + 32, n["label"], 17, t["muted"] if n["hollow"] else t["text"], True, w=w - 40)
+        px = next((q for q in (17, 16, 15, 14) if ink.tw(n["label"], q, True) <= w - 20), 14)      # the whole name: shrink a little, never elide
+        ink.tx(x + 10, y + 32 + (17 - px) // 2, n["label"], px, t["muted"] if n["hollow"] else t["text"], True, w=w - 20)
         by = y + h - 14                                               # rows: state, name, size, bar: never on top of each other
         ink.tx(x + 10, by - 32, ink.e.fmt_size(n["w"]) if n["w"] else "-", 22, t["muted"] if n["hollow"] else t["text"], True, w=w - 20, num=True)
         ink.rect(QRectF(x + 10, by, w - 20, 5), None, t["line"], 1)
         if n["w"]:
             ink.rect(QRectF(x + 10, by, max(3, (w - 20) * n["w"] / self.top_w), 5), t["danger"] if n["alert"] else t["text"])
-        conf(ink, x + w - 16, y + 40, n["letter"], t["muted"])
+        conf(ink, x + w - 16, y + 18, n["letter"], t["muted"])
 
     def router(self, ink, r):
         t = ink.t
@@ -615,7 +618,7 @@ class Root(M):
         cw3 = max(260, (c[3] + c[4] - 24) / 3)
         cw2 = max(300, (c[3] + c[4] - 24) / 2)     # the legend: two columns, never an ellipsis
         cur = yb + 40
-        if cur + 64 <= H:
+        if cur + 92 <= H:                          # three whole legend rows (the last ends at cur+26+44+18)
             ink.tx(24, cur, T("What the marks mean") if self.beg else "$ cat legend", 14, t["accent"], True, "mono")
             bm = ("\u25cf", "\u25d0", "\u25cb", "?") if self.beg else ("[H]", "[M]", "[L]", "[?]")
             marks = (T("Alert") if self.beg else "!!", T("Offline") if self.beg else "(%s)" % T("offline"))

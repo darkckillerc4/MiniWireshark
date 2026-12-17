@@ -3,7 +3,7 @@ Private helper of mw_qt_tabs_devices.py; see mw_qt_tabs_lists_paint.py for the S
 import sys
 
 from PySide6.QtCore import QPointF, QRectF, Qt
-from PySide6.QtGui import QPainterPath, QPolygonF
+from PySide6.QtGui import QFontMetricsF, QPainterPath, QPolygonF
 
 L = sys.modules["mw_qt_tabs_lists_paint"]
 E, put, cy, val, news, share, total, sub_of, visited, widths, COLS = (
@@ -12,7 +12,7 @@ Spec = L.Spec
 
 
 # ---- Blueprint: schedule, line list, callouts -----------------------------------------------------------
-BP_FR = dict(device=(.25, .10, .27, .18, .10, .10), website=(.30, .22, .22, .10, .16),
+BP_FR = dict(device=(.25, .10, .27, .18, .10, .10), website=(.27, .20, .22, .15, .16),
              flow=(.10, .30, .22, .14, .12, .12), remote=(.30, .16, .20, .22, .12))
 NO_W = 46
 
@@ -35,10 +35,12 @@ def blueprint_row(kind):
                 e.vline(p, cx, r.y(), r.bottom(), ink, .6)
             s, raw = val(d, kind, cid)
             if cid == "times":
-                hw = (cw * .5 - 16) * share(d, vmax)
-                for k in range(int(hw // 5)):
-                    e.vline(p, cx + 8 + k * 5, r.y() + 8, r.bottom() - 8, ink, 1, .55)
-                put(p, cx + cw - 8, cy(r, 13), s, f, ink, "r", cw / 2)
+                tw_ = QFontMetricsF(f).horizontalAdvance(s) + 4         # the words keep their whole width; the tally takes what is left
+                hw = min(cw * .5, cw - 16 - tw_ - 10) * share(d, vmax)
+                if hw >= 5:
+                    for k in range(int(hw // 5)):
+                        e.vline(p, cx + 8 + k * 5, r.y() + 8, r.bottom() - 8, ink, 1, .55)
+                put(p, cx + cw - 8, cy(r, 13), s, f, ink, "r", cw - 16)
                 continue
             pad = 8
             put(p, cx + (pad if al == "l" else cw - pad), cy(r, 13), s, f, t["muted"] if cid in ("kind", "how", "who") else ink,
@@ -201,15 +203,23 @@ def studio_device(p, r, d, i, vmax, sel, t, dark, st):
 
 
 def studio_website(p, r, d, i, vmax, sel, t, dark, st):
-    """A channel label plate per site: the site, how many names it has, its visits. The meter bridge below carries the shares, so no
-    fader here repeats them (the plate used to spend 190 px on a fader that drew the same number a third time)."""
+    """A channel strip per site, the only place the sites are listed: name and who used it on the left, an LED meter to the busiest
+    site, the visits and the share on the right. (The share band under the list is off for Studio websites: no name or share twice.)"""
     e = E(); x, y, w, h = r.x() + 5, r.y() + 5, r.width() - 10, r.height() - 10
     _plate(p, x, y, w, h, sel, t, st)
-    nm, _s, tail = d["name"].partition(" \u00b7 ")            # "example.com" on its own line, "4 names" under it
-    put(p, x + 12, y + 10, nm, e.font(st, 14, True), t["text"], "l", w - 24, raw=True)
-    put(p, x + 12, y + 30, tail or d.get("cls", ""), e.font(st, 12), t["muted"], "l", w - 24, raw=True)
-    if tail or not d["active"]:                                  # the state, once (the visits are in the bridge below)
-        put(p, x + 12, y + 50, e.T_("Not encrypted") if not d["active"] else d.get("cls", ""), e.font(st, 12), t["warn"] if not d["active"] else t["muted"], "l", w - 24, raw=True)
+    nm, _s, tail = d["name"].partition(" \u00b7 ")
+    lw = min(360, w * .34)
+    put(p, x + 16, y + 16, nm, e.font(st, 16, True), t["text"], "l", lw - 16, raw=True)
+    who = d.get("ip", "")
+    sub = (e.T_("Used by") + " " + who) if who and who != "\u2014" else ""
+    put(p, x + 16, y + 40, tail, e.font(st, 12), t["muted"], "l", lw - 16, raw=True)
+    put(p, x + 16, y + 58 if tail else y + 40, sub, e.font(st, 12), t["muted"], "l", lw - 16, raw=True)
+    x0, x1 = x + lw + 16, x + w - 130
+    n = max(8, int((x1 - x0) // 17)); lit = max(1, round(n * share(d, vmax))) if total(d) else 0
+    L.segs(p, x0, y + h / 2 - 12, x1 - x0, 24, n, lit, t["accent"], e.C(t["muted"], .22), 3, 2)
+    put(p, x + w - 16, y + h / 2 - 20, e.T_("%d visits") % d.get("req", 0) if d.get("req") is not None else d.get("big", ""), e.num_font(st, 15, True), t["text"], "r", 112)
+    if not d["active"]:
+        put(p, x + w - 16, y + h / 2 + 2, e.T_("Not encrypted"), e.font(st, 12), t["warn"], "r", 112, raw=True)
 
 
 def studio_flow(p, r, d, i, vmax, sel, t, dark, st):
@@ -522,7 +532,7 @@ def register(L1):
     reg("Blueprint", "flow", Spec("rows", 30, blueprint_flow, head=(30, blueprint_head), foot=(62, blueprint_foot)))
     reg("Blueprint", "remote", Spec("tiles", 96, blueprint_remote, w=250, foot=(62, blueprint_foot)))
     reg("Studio", "device", Spec("tiles", 262, studio_device, w=146))
-    reg("Studio", "website", Spec("tiles", 84, studio_website, w=200))
+    reg("Studio", "website", Spec("rows", 92, studio_website))
     reg("Studio", "flow", Spec("rows", 46, studio_flow))
     reg("Studio", "remote", Spec("tiles", 96, studio_remote, w=190))
     reg("Swiss", "device", Spec("rows", 58, swiss_device, head=(36, swiss_head)))
