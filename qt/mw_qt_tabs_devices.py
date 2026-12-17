@@ -188,8 +188,8 @@ def form_signal(c, title):
     if c["H"] >= 112:
         x = 8
         for i, (n, v) in enumerate(c["tot"][:4]):
-            e.text(p, x, 78, "%02d  %s  %s" % (i + 1, e.fit(n, c["f"], 130), pct(v, c["whole"])), c["f"], t["muted"], raw=True)
-            x += 230
+            e.text(p, x, 78, "%02d  %s  %s" % (i + 1, e.fit(n, c["f"], 190), pct(v, c["whole"])), c["f"], t["muted"], raw=True)
+            x += 300
 
 
 def form_atlas(c, title):
@@ -241,9 +241,11 @@ def form_scope(c, title):
         tx = x0 + w * i / 4
         e.vline(p, tx, ay, ay + 5, t["muted"], 1)
         e.text(p, min(max(tx, x0 + 14), x0 + w - 14), ay + 7, "%d%%" % (i * 25), c["fm"], t["muted"], "c", raw=True)
-    if c["H"] >= 130:                                # a key under the scale for any segment too narrow to name itself
+    if c["H"] >= 130 and any(w * v / c["whole"] <= 60 for _n, v in c["tot"]):   # a key only for the segments too narrow to name themselves
         ky = ay + 32
         for i, (nm, v) in enumerate(c["tot"][:4]):
+            if w * v / c["whole"] > 60:
+                continue
             kx = x0 + i * min(260, w / 4)
             e.box(p, QtCore.QRectF(kx, ky + 4, 10, 10), e.C(t["accent"], .55 if i == 0 else .32 if i == 1 else .2), t["accent"], 1)
             e.text(p, kx + 16, ky, e.fit("%s  %s" % (pct(v, c["whole"]), nm), c["fm"], 200), c["fm"], t["muted"], raw=True)
@@ -282,7 +284,8 @@ def form_blueprint(c, title):
     lw = min(230, c["w"] * .26); x0 = 8 + lw + 14; x1 = 8 + c["w"] - 90
     for i, (nm, v) in enumerate(c["tot"][:fit]):
         y = 34 + pitch * i + pitch * .42
-        e.text(p, 8, y - 9, "%s  %s" % ("ABCDEF"[i], e.fit(nm, c["fb"], lw - 20)), c["fb"], ink, raw=True)
+        beg_ = sys.modules["mw_qt_tabs_lists_paint"].BEG          # Beginner: the name alone, no drawing-sheet letter
+        e.text(p, 8, y - 9, e.fit(nm, c["fb"], lw - 20) if beg_ else "%s  %s" % ("ABCDEF"[i], e.fit(nm, c["fb"], lw - 20)), c["fb"], ink, raw=True)
         sub = c["subs"].get(nm, "")
         if sub and pitch >= 46:
             e.text(p, 8, y + 9, e.fit(sub, c["f"], lw), c["f"], t["muted"], raw=True)
@@ -337,7 +340,7 @@ def form_swiss(c, title):
     n = min(len(c["tot"]), 4); cw = c["w"] / 4
     for i, (nm, v) in enumerate(c["tot"][:n]):
         x = 8 + cw * i
-        e.text(p, x, 40, "%d" % round(100 * v / c["whole"]), e.num_font(c["k"], 40, True), t["accent"] if i == 0 else t["text"], raw=True)
+        e.text(p, x, 40, pct(v, c["whole"]), e.num_font(c["k"], 40, True), t["text"], raw=True)   # the unit is written; red is for alerts only
         if c["H"] >= 100:
             e.text(p, x, 90, e.fit(nm, c["f"], cw - 16), c["f"], t["muted"], raw=True)
 

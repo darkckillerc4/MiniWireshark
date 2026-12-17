@@ -145,8 +145,12 @@ class Skin:
     def top_of(self, board):                     # the decor's height can depend on the page (Beginner, few rows)
         return self.top
 
+    board_idle = False
+    idle_minw = 0        # a look whose not-live chips need more width than its cards (full check names, never cut)
+
     def cols(self, W):
-        return 1 if not self.minw else max(1, int((W - 2 * self.m + self.gap) // (self.minw + self.gap)))
+        mw = self.idle_minw if (self.board_idle and self.idle_minw) else self.minw
+        return 1 if not mw else max(1, int((W - 2 * self.m + self.gap) // (mw + self.gap)))
 
     def rh(self, e, cw, board):
         return self.row
@@ -217,6 +221,7 @@ class Board(QtWidgets.QAbstractScrollArea):
     def relayout(self):
         sk = self.skin()
         W = max(self.viewport().width(), 100)
+        sk.board_idle = bool(self.ctx.get("stale"))
         cols = sk.cols(W)
         inner = W - 2 * sk.m - sk.left
         cw = (inner - sk.gap * (cols - 1)) / cols

@@ -458,9 +458,11 @@ class Studio(M):
         self.SP = sp; self.TW = sp - 16; self.TH = int(min(sp * 1.0, 210))
         self.top_w = max([x["w"] for x in nodes] + [1])
         per = per0
-        if n > per and n <= 2 * per and per > 6:
-            per = max(6, math.ceil(n / 2))                   # two even rows, not one long one and a stub
+        if n > per:
+            per = max(1, math.ceil(n / math.ceil(n / per)))   # even rows (4+3), never one long row and a stub
         self.per = per; rows = math.ceil(n / per) if n else 1
+        # every row must fit above the legend: the tiles give up height, not the last row
+        self.TH = int(max(96, min(self.TH, (H - 70 - 70 - 70) / rows - 16)))
         total = 70 + 70 + rows * (self.TH + 16)
         top = max(40, (H - total) / 2 - 10); self.top = top
         for i, nd in enumerate(nodes):
@@ -611,6 +613,7 @@ class Root(M):
         # each block is drawn only when it fits whole (the "?" popover holds the legend anyway), never as a cut line
         H = getattr(self, "H", 99999) - 6
         cw3 = max(260, (c[3] + c[4] - 24) / 3)
+        cw2 = max(300, (c[3] + c[4] - 24) / 2)     # the legend: two columns, never an ellipsis
         cur = yb + 40
         if cur + 64 <= H:
             ink.tx(24, cur, T("What the marks mean") if self.beg else "$ cat legend", 14, t["accent"], True, "mono")
@@ -620,9 +623,9 @@ class Root(M):
             for j, (mark, what) in enumerate(((bm[0], T("sure it is a real device")), (bm[1], T("probably real")), (bm[2], T("not sure")),
                                               (bm[3], T("not confirmed")), (T("Alert") if self.beg else "!!", T("an open alert")),
                                               (T("Offline") if self.beg else "(%s)" % T("offline"), T("not seen lately")))):
-                x_ = 24 + (j % 3) * cw3; y_ = cur + 26 + (j // 3) * 22
+                x_ = 24 + (j % 2) * cw2; y_ = cur + 26 + (j // 2) * 22
                 ink.tx(x_, y_, mark, 14, t["danger"] if mark in ("!!", T("Alert")) else t["text"], True, "mono")
-                ink.tx(x_ + mx, y_, what, 14, t["muted"], False, "mono", w=cw3 - mx - 10)
+                ink.tx(x_ + mx, y_, what, 14, t["muted"], False, "mono", w=cw2 - mx - 10)
             cur += 92
         hot = [l[2] for l in self.lines if l[2] and l[2]["alert"]]
         k = max(1, min(4, len(hot)))

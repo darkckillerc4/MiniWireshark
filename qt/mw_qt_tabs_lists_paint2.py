@@ -134,7 +134,7 @@ def blueprint_device_head(p, w, h, ctx):
 def blueprint_head(p, w, h, ctx):
     e = E(); t = ctx["t"]; st = ctx["st"]; ink = t["text"]; f = e.font(st, 12, True); kind = ctx["kind"]
     x0 = 8; e.box(p, QRectF(x0, 2, w - 16, h - 4), t["raised"], ink, .6)
-    e.text(p, x0 + NO_W / 2, h / 2 - 8, "No.", f, ink, "c", raw=True)
+    e.text(p, x0 + NO_W / 2, h / 2 - 8, "#" if L.BEG else "No.", f, ink, "c", raw=True)
     fr = BP_FR[kind]
     cols = COLS[kind]
     if kind == "flow":
@@ -201,20 +201,15 @@ def studio_device(p, r, d, i, vmax, sel, t, dark, st):
 
 
 def studio_website(p, r, d, i, vmax, sel, t, dark, st):
-    """A narrow strip per site: receive and send meters and the times it was contacted."""
+    """A channel label plate per site: the site, how many names it has, its visits. The meter bridge below carries the shares, so no
+    fader here repeats them (the plate used to spend 190 px on a fader that drew the same number a third time)."""
     e = E(); x, y, w, h = r.x() + 5, r.y() + 5, r.width() - 10, r.height() - 10
     _plate(p, x, y, w, h, sel, t, st)
-    f = e.font(st, 12, True)
-    for k, s in enumerate(e.wrap(d["name"], f, w - 14, 2)):
-        put(p, x + w / 2, y + 8 + k * 15, s, f, t["text"], "c", w - 12)
-    my, mh = y + 48, h - 48 - 40
-    n = 14; lit = max(1, round(n * share(d, vmax)))                  # one meter, one knob: this site's contacts against the busiest
-    L.vsegs(p, x + w / 2 - 9, my, 18, mh, n, lit, t["text"], t["surf"], 2, 1)
-    ky = my + mh - mh * share(d, vmax)
-    e.box(p, QRectF(x + w / 2 - 17, ky - 5, 34, 10), t["accent"], t["text"], 1, radius=2)
-    put(p, x + w / 2, y + h - 32, d["pair"][1] if d.get("pair") else "", e.num_font(st, 13, True), t["text"], "c", w - 8)
-    if not d["active"]:
-        put(p, x + w / 2, y + h - 17, e.T_("Not encrypted"), e.font(st, 12), t["warn"], "c", w - 8, raw=True)
+    nm, _s, tail = d["name"].partition(" \u00b7 ")            # "example.com" on its own line, "4 names" under it
+    put(p, x + 12, y + 10, nm, e.font(st, 14, True), t["text"], "l", w - 24, raw=True)
+    put(p, x + 12, y + 30, tail or d.get("cls", ""), e.font(st, 12), t["muted"], "l", w - 24, raw=True)
+    if tail or not d["active"]:                                  # the state, once (the visits are in the bridge below)
+        put(p, x + 12, y + 50, e.T_("Not encrypted") if not d["active"] else d.get("cls", ""), e.font(st, 12), t["warn"] if not d["active"] else t["muted"], "l", w - 24, raw=True)
 
 
 def studio_flow(p, r, d, i, vmax, sel, t, dark, st):
@@ -527,7 +522,7 @@ def register(L1):
     reg("Blueprint", "flow", Spec("rows", 30, blueprint_flow, head=(30, blueprint_head), foot=(62, blueprint_foot)))
     reg("Blueprint", "remote", Spec("tiles", 96, blueprint_remote, w=250, foot=(62, blueprint_foot)))
     reg("Studio", "device", Spec("tiles", 262, studio_device, w=146))
-    reg("Studio", "website", Spec("tiles", 188, studio_website, w=104))
+    reg("Studio", "website", Spec("tiles", 84, studio_website, w=200))
     reg("Studio", "flow", Spec("rows", 46, studio_flow))
     reg("Studio", "remote", Spec("tiles", 96, studio_remote, w=190))
     reg("Swiss", "device", Spec("rows", 58, swiss_device, head=(36, swiss_head)))

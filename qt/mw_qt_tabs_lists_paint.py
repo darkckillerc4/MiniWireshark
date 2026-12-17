@@ -358,6 +358,8 @@ def signal_row(kind):
                 bw = tw(code, fm) + 14
                 e.box(p, QRectF(xx, r.y() + r.height() / 2 - 11, bw, 22), None, col, 1.5)
                 put(p, xx + 7, cy(r, 13), code, fm, col, w=cw)
+            elif cid == "times" and BEG:                 # Beginner: a plain number, not one box per digit ("2|0" read as "2 0")
+                put(p, xx, y, s.split()[0] if s and s != "once" else "1", f, t["text"], "r", 40)
             elif cid == "times":
                 x2 = xx
                 for ch in reversed(s.split()[0] if s != "once" and s else "1"):
@@ -367,7 +369,7 @@ def signal_row(kind):
             elif cid == "name":
                 put(p, xx, y, s, f, t["text"], w=cw - 12)
             elif cid in ("how", "kind"):
-                up_ = s.upper() if kind != "remote" else s
+                up_ = s.upper() if kind != "remote" and not BEG else s      # Beginner: sentence case, not protocol caps
                 if tw(up_, fm) > cw - 12:       # caps are wider: keep the words whole instead of eliding them
                     up_ = s
                 put(p, xx, y, up_, fm, t["muted"], w=cw - 12, raw=True)
@@ -559,7 +561,15 @@ def scope_head(p, w, h, ctx):
     e = E(); t = ctx["t"]; st = ctx["st"]; f = e.font(st, 12, role="mono")
     e.hline(p, 0, w, h - .5, t["text"], 1, .3)
     kind = ctx["kind"]; hm = ctx["words"].get("title") or ""
-    e.text(p, 16, h / 2 - 8, e.T_(hm).upper() + "   " + e.fmt_size(e.nice(max(ctx["vmax"], 1)) / 4) + " / DIV" if kind == "device" and not BEG else e.T_(hm).upper(),
+    if kind == "website":                               # the log axis the traces are drawn on: a label at each decade
+        top = max(math.log10(max(ctx["vmax"], 10)), 1); x0, x1 = 16 + w * .26, w - 130
+        for k in range(int(top) + 1):
+            xx = x0 + (x1 - x0) * k / top
+            e.vline(p, xx, h - 8, h, t["muted"], 1)
+            e.text(p, xx, h / 2 - 8, "%d" % 10 ** k, f, t["muted"], "c" if k else "l", raw=True) if k < int(top) or xx < w - 60 else None
+    e.text(p, 16, h / 2 - 8, e.T_(hm).upper() + "   " + e.fmt_size(e.nice(max(ctx["vmax"], 1)) / 4) + " / DIV" if kind == "device" and not BEG else
+           (lambda s_: s_ if kind != "website" or QFontMetricsF(f).horizontalAdvance(s_) < w * .26 - 14
+            else e.T_(hm).upper())(e.T_(hm).upper() + ("  \u00b7  " + e.T_("visits, log scale") if kind == "website" else "")),
            f, t["muted"], raw=True)
 
 
@@ -568,7 +578,7 @@ def scope_website(p, r, d, i, vmax, sel, t, dark, st):
     e = E(); f = e.font(st, 13, role="mono"); w = r.width(); cyy = r.y() + r.height() / 2
     if sel:
         e.box(p, r, e.C(t["accent"], .12))
-    x0, x1 = r.x() + 16 + w * .26, r.right() - 90
+    x0, x1 = r.x() + 16 + w * .26, r.right() - 130           # 130: the value ("60 visits") keeps clear of the marker
     top = max(math.log10(max(vmax, 10)), 1)
     for k in range(int(top) + 1):
         e.vline(p, x0 + (x1 - x0) * k / top, r.y(), r.bottom(), t["text"], 1, .12, [1, 3])
