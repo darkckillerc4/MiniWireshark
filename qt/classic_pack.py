@@ -1528,6 +1528,7 @@ def _table_row(L1, kind):
             p.fillRect(r, _hex(_mix(k["tab_bg"], k["accent"], 0.18)))
         f, fn = _font(13), _font(13, tnum=True)
         fm = QtGui.QFontMetrics(f)
+        fmn = QtGui.QFontMetricsF(fn)      # the right-aligned cells are drawn in the tabular font: measure them in it
         base = r.y() + (r.height() - fm.height()) / 2 + fm.ascent()
         for n, ((cid, _lab, al), (cx, cw)) in enumerate(zip(cols,
                                                             _cols(kind, r.width()))):
@@ -1540,9 +1541,13 @@ def _table_row(L1, kind):
                                                   "times") or al == "r"
                           else k["muted_fg"]))
             pad = 8
-            s = fm.elidedText(s, Qt.ElideRight, int(cw - pad))
-            tw = fm.horizontalAdvance(s)
-            x = r.x() + cx + (cw - pad - tw if al == "r" else 0)
+            if al == "r":      # one right edge for every numeral in the column, measured in the face it is drawn in
+                s = fmn.elidedText(s, Qt.ElideRight, cw - pad)
+                tw = fmn.horizontalAdvance(s)
+                x = r.x() + cx + cw - pad - tw
+            else:
+                s = fm.elidedText(s, Qt.ElideRight, int(cw - pad))
+                x = r.x() + cx
             p.drawText(QtCore.QPointF(x, base), s)
         _hline(p, k, r.x(), r.right(), r.bottom() - 0.5)
         p.restore()

@@ -232,6 +232,7 @@ def legacy_row_checks(win, tag):
             continue
         win.goto(name)
         pump(350)
+        numeric_edges_check(win, tag, name, win.tabs[name])
         for v in win.tabs[name].findChildren(QtWidgets.QAbstractItemView):
             m = v.model()
             if not v.isVisible() or m is None or m.rowCount() < 3 or \
@@ -1593,6 +1594,7 @@ def _itemview_cut_checks(tag, name, view):
 # the text) or (b) is a thin rule that touches only the lowest part of the ink (an underline or a baseline rule).
 _SEQ = [0]
 SHAPES = None
+DT = None      # drawText(point / right-aligned rect) log: (text, right edge x, y)
 
 
 def _make_rec_painter():
@@ -1635,6 +1637,23 @@ def _make_rec_painter():
                                False, pen.color().alphaF() * self.opacity(), out))
             except Exception:      # noqa: BLE001
                 pass
+
+        def drawText(self, *a):
+            try:
+                if DT is not None:
+                    if len(a) == 2 and isinstance(a[0], (QtCore.QPointF, QtCore.QPoint)) and isinstance(a[1], str):
+                        pt, txt = self.worldTransform().map(QtCore.QPointF(a[0])), a[1]
+                        DT.append((txt, pt.x() + QtGui.QFontMetricsF(self.font()).horizontalAdvance(txt), pt.y()))
+                    elif len(a) == 3 and isinstance(a[0], int) and isinstance(a[2], str):
+                        pt = self.worldTransform().map(QtCore.QPointF(a[0], a[1]))
+                        DT.append((a[2], pt.x() + QtGui.QFontMetricsF(self.font()).horizontalAdvance(a[2]), pt.y()))
+                    elif len(a) == 3 and isinstance(a[0], (QtCore.QRect, QtCore.QRectF)) and isinstance(a[2], str):
+                        r_ = self.worldTransform().mapRect(QtCore.QRectF(a[0]))
+                        if int(a[1]) & int(QtCore.Qt.AlignRight):
+                            DT.append((a[2], r_.right(), r_.y()))
+            except Exception:      # noqa: BLE001
+                pass
+            return super().drawText(*a)
 
         def strokePath(self, path, pen):
             self._rec_path(path, pen)
@@ -1797,6 +1816,52 @@ def _readable_panel_checks(tag, name, view):
             fail(f"{tag}/{name}: list {v.objectName() or type(v).__name__} ends on the heading "
                  f"{str(items[row].get('text'))[:30]!r} with no item under it")
         sb.setValue(keep)
+
+
+_SIZE_CELL = re.compile(r"^\d[\d.,]*\s?(B|kB|MB|GB|TB|B/s|kB/s|MB/s|GB/s|%)$")
+
+
+def numeric_edges_check(win, tag, name, view):
+    """Legacy lists: every size / rate / percentage cell of a column ends on ONE right edge. The cells are painted by a
+    delegate (no widget paintEvent), so each row is painted here on its own into an image with the recording painter; texts
+    whose right edges lie within 10 px of each other are one column and must agree to 0.6 px (round 20: '1.1 kB' sat 4 px off
+    '5.6 kB' and '351 B' 8 px off '2.7 kB' for three rounds because the cell was measured in one face and drawn in another)."""
+    global DT
+    lst = getattr(view, "list", None)
+    if not isinstance(lst, QtWidgets.QListView) or lst.model() is None or lst.model().rowCount() < 2:
+        return
+    dele, w = lst.itemDelegate(), lst.viewport().width()
+    cell_h = max(lst.sizeHintForRow(0), 20)
+    o_qp = QtGui.QPainter
+    QtGui.QPainter = _make_rec_painter()
+    DT = []
+    try:
+        img = QtGui.QImage(w, cell_h, QtGui.QImage.Format_RGB32)
+        for row in range(min(lst.model().rowCount(), 40)):
+            img.fill(QtCore.Qt.white)
+            q = QtGui.QPainter(img)
+            opt = QtWidgets.QStyleOptionViewItem()
+            opt.rect = QtCore.QRect(0, 0, w, cell_h)
+            dele.paint(q, opt, lst.model().index(row, 0))
+            q.end()
+        cells = [(t_, x_) for t_, x_, _y in DT if _SIZE_CELL.match(t_.strip())]
+    finally:
+        QtGui.QPainter = o_qp
+        DT = None
+    cells.sort(key=lambda c: c[1])
+    cols, cur = [], []
+    for c in cells:
+        if cur and c[1] - cur[-1][1] > 10:
+            cols.append(cur); cur = []
+        cur.append(c)
+    if cur:
+        cols.append(cur)
+    for col in cols:
+        if len(col) >= 3 and col[-1][1] - col[0][1] > 0.6:
+            a, b = col[0], col[-1]
+            fail(f"{tag}/{name}: numeric cells of one column do not share a right edge: {a[0]!r} ends at x={a[1]:.1f}, "
+                 f"{b[0]!r} at x={b[1]:.1f}")
+            break
 
 
 def paint_cut_checks(win, tag, name, view):
