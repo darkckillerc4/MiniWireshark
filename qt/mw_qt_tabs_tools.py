@@ -949,6 +949,8 @@ class DetailTree(QtWidgets.QTreeWidget):
         super().resizeEvent(ev)
         w = ev.size().width()
         self.setColumnWidth(0, int(max(120, min(260, w * .46))))
+        if self.isVisible() and not getattr(self, "_in_snap", False) and self.maximumHeight() == 16777215:
+            self._snap()        # a pane that was just given a height ends on a whole row at once, not a tick later
 
     def showEvent(self, ev):
         super().showEvent(ev)
@@ -968,21 +970,24 @@ class DetailTree(QtWidgets.QTreeWidget):
     def _snap(self):
         """Whole rows: the tree ends on its last whole row, never through one (the strip below it stays empty)."""
         par = self.parentWidget()
-        if par is None or par.layout() is None or not self.isVisible():
+        if par is None or not self.isVisible():      # the parent may be a splitter (no layout): it gives the pane its height, we only cap it
             return
         if getattr(self, "_in_snap", False):
             return
         self._in_snap = True
         try:
             self.setMaximumHeight(16777215)
-            par.layout().activate()
+            if par.layout() is not None:
+                par.layout().activate()
             rh = self.sizeHintForRow(0)
             if rh < 4:
                 return
             top = self.viewportMargins().top()
             vh = self.height() - top - 2 * self.frameWidth()
             if self.verticalScrollBar().maximum() > 0 and vh % rh:
-                self.setMaximumHeight(self.height() - vh % rh)
+                cap = self.height() - vh % rh
+                self.setMaximumHeight(cap)
+                self.resize(self.width(), cap)
             self._snap_h = self.height()
         finally:
             self._in_snap = False
