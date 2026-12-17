@@ -337,7 +337,7 @@ def form_swiss(c, title):
     n = min(len(c["tot"]), 4); cw = c["w"] / 4
     for i, (nm, v) in enumerate(c["tot"][:n]):
         x = 8 + cw * i
-        e.text(p, x, 40, "%d" % round(100 * v / c["whole"]), e.num_font(c["k"], 40, True), t["accent"] if i == 0 else t["text"], raw=True)
+        e.text(p, x, 40, pct(v, c["whole"]), e.num_font(c["k"], 40, True), t["text"], raw=True)   # the unit is written; red is for alerts only
         if c["H"] >= 100:
             e.text(p, x, 90, e.fit(nm, c["f"], cw - 16), c["f"], t["muted"], raw=True)
 
