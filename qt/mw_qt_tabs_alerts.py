@@ -214,7 +214,7 @@ class AlertsView(QtTab):
         lay.setSpacing(0)
         bar = self.bar = bars().StyleBar(self)
         fl = bar
-        self.ack = bars().Toggle(T("Show acknowledged"), T("Show handled")); self.ack.setChecked(False)
+        self.ack = bars().Toggle(T("Show handled"), T("Show handled")); self.ack.setChecked(False)
         self.ack.toggled.connect(self.rebuild); fl.addWidget(self.ack)
         self.sev = QtWidgets.QComboBox()
         for _v, lab in self.SEVS:

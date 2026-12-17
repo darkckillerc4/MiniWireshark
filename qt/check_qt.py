@@ -1100,6 +1100,7 @@ def warn_untranslated():
 
 
 # ---- greyscale similarity: no two styles may share a composition ---------
+ACK_WORDS = {}           # round 21: the Alerts "handled" toggle's words per look (one control, one wording)
 GREY = {}                  # (width, view, style, theme) -> 128 x 80 grey bytes
 GW, GH = 128, 80
 SIM_LIMIT = float(os.environ.get("MW_SIM_LIMIT", "0.85"))
@@ -2281,6 +2282,8 @@ def check(win):
                     focus_checks(win, tag, tab, name)
                 if style and name in ("devices", "alerts", "map"):
                     stock_checks(win, tag, name)
+                if style and name == "alerts" and getattr(tab, "ack", None) is not None and tab.ack.isVisibleTo(tab):
+                    ACK_WORDS.setdefault(re.sub(r"[^a-z]+", " ", tab.ack._words(style.split(" ")[0]).lower()).strip(), []).append(f"{tag}")
                 for cname, c in tab.controls():
                     if c is None:
                         fail(f"{tag}: {cname} is missing")
@@ -2315,6 +2318,9 @@ def check(win):
                     idle_checks(win, tag)
                 except Exception as e:               # noqa: BLE001
                     fail(f"{tag}: idle checks raised {e!r}")
+    if len(ACK_WORDS) > 1:
+        fail("the Alerts 'show handled' toggle has more than one wording across the looks: " +
+             "; ".join(f"{k!r} in {v[0]}" for k, v in ACK_WORDS.items()))
     warn_untranslated()
     similarity_report()
     print(f"focus ring probed on {FOCUS_STATS['tested']} of "
