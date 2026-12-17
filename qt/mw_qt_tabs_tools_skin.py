@@ -298,6 +298,8 @@ class PaintView(QtWidgets.QListView):
         viewport (bottom margin) to the last whole row so no line is ever cut."""
         if getattr(self, "_snapping", False) or not self.pm.items:
             return
+        if self.findChild(qa.RowSnap) is not None:      # the shell's RowSnap already ends this list on a whole row: two snappers fight over the margin
+            return
         self._snapping = True
         try:
             hh = self.head_h()
