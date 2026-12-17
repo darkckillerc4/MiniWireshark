@@ -320,9 +320,9 @@ class Scope(M):
         for i, k in enumerate((.25, .5, .75, 1.0)):
             p.setBrush(Qt.NoBrush); p.setPen(ink.e.pen(t["border"], 1.3)); p.drawEllipse(QPointF(*r), R * k, R * k)
             if not self.beg:
-                ink.tx(r[0] + R * k + 4, r[1] - 16 if i % 2 == 0 else r[1] + 3, ("%d " % (i + 1)) + T("hop"), 12, t["muted"], False, "mono")
+                ink.tx(r[0] + R * k + 4, r[1] - 16 - 14 * (i % 2), ("%d " % (i + 1)) + T("hop"), 12, t["muted"], False, "mono")
             elif i in (0, 3):                                       # plain words: nearer the router / further out
-                ink.tx(r[0] + R * k + 4, r[1] - 16 if i == 0 else r[1] + 3, T("Close") if i == 0 else T("Further"), 12, t["muted"], False, "mono")
+                ink.tx(r[0] + R * k + 4, r[1] - 16 - 14 * (i % 2), T("Close") if i == 0 else T("Further"), 12, t["muted"], False, "mono")
         ink.hl(r[0] - R, r[0] + R, r[1], t["border"], 1); ink.vl(r[0], r[1] - R, r[1] + R, t["border"], 1)
         if not LIVE[0]:
             return                                                  # idle: rings only, no live sweep
