@@ -1400,10 +1400,28 @@ def _is_content(w):
                for c in type(w).__mro__)
 
 
+DEMO_DEVICES = 7      # the demo's last device joins 45 s after the demo starts; the Map with all of them is its tightest page
+
+
+def _await_late_device(win, limit=80):
+    """Before a Map is judged, wait (once, up to `limit` s) until the demo has shown all its devices. A run that restarted the demo
+    (an idle check, a Stop) judged the Map with six tiles, so the seven-tile P0s (Studio's bars through the names) went unseen."""
+    if getattr(win, "_mw_late_seen", False):
+        return
+    t_end = time.time() + limit
+    while time.time() < t_end and len(win.model.registry.by_key) < DEMO_DEVICES:
+        pump(500)
+        win.tabs["map"].refresh() if win.tabs.get("map") is not None else None
+    win._mw_late_seen = len(win.model.registry.by_key) >= DEMO_DEVICES
+    pump(300)
+
+
 def overlap_checks(win, tag, name):
     view = win.tabs.get(name)
     if view is None or not view.isVisible():
         return
+    if name == "map":
+        _await_late_device(win)
     items = []
     for w in view.findChildren(QtWidgets.QWidget):
         if (not w.isVisibleTo(view) or not w.isVisible() or w.width() < 40 or w.height() < 24
