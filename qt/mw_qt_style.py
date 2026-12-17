@@ -540,8 +540,10 @@ class Data:
         self.top = nice(max(self.dn_mean + [1]) * 1.2)   # the plotted line fits with air; the bin-max envelope may touch the top
         # honest axis: spans the data plus 15%, never less than 20 s (4 bins), never more than 5 min
         self.slots = max(4, min(SLOTS, int(math.ceil(self.nb * 1.15))))
-        self.win = max(1, -(-self.slots * B // 60))
-        self.axis_s = self.slots * B
+        if self.slots < SLOTS:      # ONE window value: whole 30 s ticks wide, from the first sample's slot to "now" (slots - 1 steps), so ruler, dimension line and trace agree
+            self.slots = min(SLOTS, 6 * -(-(self.slots - 1) // 6) + 1)
+        self.axis_s = (self.slots - 1) * B
+        self.win = max(1, -(-self.axis_s // 60))
         self.now_down, self.now_up, self.now_pk = self.dn_mean[-1], self.up_mean[-1], round(self.pk_mean[-1])
         st = d.get("status") or {}
         self.level = st.get("level") or ("warn" if self.warn else "ok")
@@ -1650,7 +1652,7 @@ def _blueprint(p, D, t, dark, st, w, h):
         gw = int(iw * .60); gx = ix + 70; gy = top + 40
         vh_ = STATE.get("vh") or 0
         # the whole sheet (frame closed, schedule band in) is the first screen: the plot takes what is left of the viewport
-        gh = max(190, min(420, vh_ - gy - 304)) if vh_ else max(280, h - gy - m - 40 - band_h - 70)
+        gh = max(160, min(420, vh_ - gy - 274)) if vh_ else max(280, h - gy - m - 40 - band_h - 70)
     label(ix, top + 4, T_("Download"), head)      # the window is said once, by the dimension line under the chart
     mid = mirror(p, (gx, gy, gw - 70, gh), D, t, dark, st, line=1.4, linear=True, fill=0, band=False, grid=False, labels=False, ink=ink, dn_col=ink, legend_on=False, up_label=False)
     # hatch under the trace, the drawing's one texture
@@ -1667,7 +1669,7 @@ def _blueprint(p, D, t, dark, st, w, h):
     n30 = int(D.axis_s // 30)
     for k in range(n30 + 1):
         xk = gx + (gw - 70) * (1 - k * 30 / max(D.axis_s, 1)); vline(p, xk, mid, mid + 6, ink, 1)
-        if k % 2 == 0 and n30 <= 8 or k % 4 == 0: label(xk, mid + 8, "-%ds" % (k * 30) if k else "now", mono, t["muted"], "c")
+        if k % 2 == 0 and n30 <= 8 or k % 4 == 0 or (k == n30 and D.axis_s - n30 * 30 < 12): label(xk, mid + 8, "-%ds" % (k * 30) if k else "now", mono, t["muted"], "c")
     if D.axis_s - n30 * 30 >= 12:      # the window does not end on a 30 s tick: its far end is named too, so the ruler and the dimension line say the same
         vline(p, gx, mid, mid + 6, ink, 1); label(gx, mid + 8, "-" + fmt_duration(D.axis_s), mono, t["muted"], "c")
     if max(D.dn_mean + [0]) > D.top * 1.02:      # clipped peaks are said, and each is capped with a chevron
@@ -1685,7 +1687,7 @@ def _blueprint(p, D, t, dark, st, w, h):
     if narrow:
         tx, ty, tw_b, th_b = ix, dy + 42, iw, 100
     else:
-        tx = gx + gw - 70 + 60; tw_b = ix + iw - tx; ty = gy; th_b = 130
+        tx = gx + gw - 70 + 60; tw_b = ix + iw - tx; ty = gy; th_b = 96
     box(p, (tx, ty, tw_b, th_b), t["bg"], ink, 2)
     if narrow: rec((ix, top - 4, iw, dy + 36 - top), True); rec((tx, ty - 6, tw_b, th_b + 6), True)      # the plot, then the title block
     half = tw_b / 2; hline(p, tx, tx + tw_b, ty + th_b / 2, ink); vline(p, tx + half, ty, ty + th_b, ink)
@@ -1694,16 +1696,16 @@ def _blueprint(p, D, t, dark, st, w, h):
     for lab, val, x, y_ in cells:
         text(p, x, y_, lab, font(st, T12), t["muted"]); text(p, x, y_ + 18, val, num_font(st, 18 if not narrow else 14, True, role="mono"), ink, raw=True)
     if not narrow:
-        py_ = ty + th_b + 24
+        py_ = ty + th_b + 16
         label(tx, py_, "Protocols", head)
         pmax = max([b for _n, b in D.protocols] + [1])
-        for i_, (nm, b_) in enumerate(D.protocols[:max(2, min(5, int((gy + gh + 86 - 14 - py_ - 28) // 30)))]):      # as many as fit above the schedule band
-            yy_ = py_ + 28 + i_ * 30
+        for i_, (nm, b_) in enumerate(D.protocols[:max(3, min(5, int((gy + gh + 56 - 14 - py_ - 26) // 25)))]):      # as many as fit above the schedule band
+            yy_ = py_ + 26 + i_ * 25
             hline(p, tx, tx + tw_b, yy_ - 4, ink, .6)
             text(p, tx + 4, yy_, nm, body, ink, raw=True); text(p, tx + tw_b - 4, yy_, fmt_size(b_), num_font(st, T14, role="mono"), ink, "r", raw=True)
-            hline(p, tx + 4, tx + tw_b - 4, yy_ + 21, t["border"], 3); hline(p, tx + 4, tx + 4 + (tw_b - 8) * b_ / pmax, yy_ + 21, t["s1"], 3)      # share bar on a track: the whole is the biggest protocol
+            hline(p, tx + 4, tx + tw_b - 4, yy_ + 19, t["border"], 3); hline(p, tx + 4, tx + 4 + (tw_b - 8) * b_ / pmax, yy_ + 19, t["s1"], 3)      # share bar on a track: the whole is the biggest protocol
     # schedule: full-width band, three columns at wide
-    by = (ty + th_b + 24) if narrow else (gy + gh + 86)
+    by = (ty + th_b + 24) if narrow else (gy + gh + 56)
     label(ix, by, "Devices", head)
     rec((ix, by - 6, iw, 28 + 28 * 3 + 12), True)       # the schedule band: header + its rows move as one
     by += 28
@@ -1726,7 +1728,7 @@ def _blueprint(p, D, t, dark, st, w, h):
 
 
 def need_blueprint(w):
-    return (16 + 140 + 40 + 220 + 70 + 120 + 58 + 28 + 3 * 28 + 80) if w < 1100 else (32 + 150 + 40 + 190 + 86 + 30 + 3 * 28 + 70)
+    return (16 + 140 + 40 + 220 + 70 + 120 + 58 + 28 + 3 * 28 + 80) if w < 1100 else (32 + 150 + 40 + 160 + 56 + 10 + 3 * 28 + 36)
 
 
 # ---------------------------------------------------------------- Studio: a mixing desk, VU needles and a LED ladder
@@ -2033,7 +2035,7 @@ def root(p, D, t, dark, st, w, h):
         ha = _root_ha(PY)
         tr_ = (L, PY, cwid, ha); dv = (L, PY + ha + gap, cwid, 240); ev = (L, PY + ha + 240 + 2 * gap, cwid, 200); pr_ = (L, PY + ha + 440 + 3 * gap, cwid, 220)
     else:
-        fl = int((cwid - gap) * .56); hb = int(max(170, min(320, avail * .38)))
+        fl = int((cwid - gap) * .56); hb = int(max(190, min(320, (avail - STATE.get("xs", 0)) * .38)))
         ha = max(260, avail - hb - gap)
         tr_ = (L, PY, fl, ha); dv = (L + fl + gap, PY, cwid - fl - gap, ha)
         ev = (L, PY + ha + gap, fl, hb); pr_ = (L + fl + gap, PY + ha + gap, cwid - fl - gap, hb)
@@ -2120,7 +2122,7 @@ def _root_ha(PY):
 
 
 def need_root(w):
-    return (28 + 28 + 3 * 20 + 36 + 40 + _root_ha(150) + 240 + 200 + 220 + 4 * 16 + 56) if w < 1100 else (28 + 28 + 20 + 36 + 40 + 260 + 16 + 170 + 56)
+    return (28 + 28 + 3 * 20 + 36 + 40 + _root_ha(150) + 240 + 200 + 220 + 4 * 16 + 56) if w < 1100 else (28 + 28 + 20 + 36 + 40 + 260 + 16 + 190 + 56)
 
 
 # ---------------------------------------------------------------- Phosphor: one beam, one rotating readout
@@ -2164,7 +2166,7 @@ def phosphor(p, D, t, dark, st, w, h):
         sc = (m, gy, w - 2 * m, sch); dv = (m, gy + sch + gap, w - 2 * m, dvh)
         ro = (m, dv[1] + dvh + gap, w - 2 * m, 262); sp = (m, ro[1] + 262 + gap, w - 2 * m, 190)
     else:
-        hb = int(max(210, min(300, avail * .38))); ha = max(240, avail - hb - gap)
+        hb = int(max(130, min(208, avail - STATE.get("xs", 0) - 190 - gap))); ha = max(190, avail - hb - gap)      # the devices panel shows all 7 rows; the scope takes the rest (and any growth)
         lw = int((w - 2 * m - gap) * .64)
         sc = (m, gy, lw, ha); ro = (m + lw + gap, gy, w - 2 * m - lw - gap, ha)
         dv = (m, gy + ha + gap, lw, hb); sp = (m + lw + gap, gy + ha + gap, w - 2 * m - lw - gap, hb)
@@ -2233,7 +2235,7 @@ def need_phosphor(w):
     if w < 1100:
         a, b = _narrow_fill(130, 190, 232, 130, 110)
         return 16 + 60 + a + b + 262 + 190 + 4 * 16 + 56 + 60
-    return 32 + 90 + 240 + 16 + 210 + 26
+    return 32 + 90 + 190 + 16 + 130 + 26
 
 
 DRAW = dict(Sleek=sleek, Signal=signal, Atlas=atlas, Scope=scope, Fiber=fiber, Blueprint=blueprint,
@@ -2366,6 +2368,9 @@ def _gap(p, k, w, y0, y1, t):
         for x, wd in ((sx0, 1.5), (sx0 + 6, .8), (sx0 + sw0 - 6, .8), (sx0 + sw0, 1.5)): vline(p, x, y0, y1, ink, wd)
 
 
+FLEX_ROW1 = ("Sleek", "Fiber", "Root", "Phosphor")
+
+
 def paint_dashboard(p, w, h, d):
     """Draw this style's Dashboard into w x h. Geometry follows the viewport (layout per style); the canvas is
     page_height(w, vh) tall, so the page scrolls only when its minimum content really exceeds the viewport."""
@@ -2389,7 +2394,12 @@ def paint_dashboard(p, w, h, d):
     h0 = max(vh, NEED[k](w)) if vh else max(h, NEED[k](w))
     p.save()
     try:
-        if shift:
+        if shift and w >= 1100 and k in FLEX_ROW1:
+            # this style's first row grows with the page height: it takes the gap itself (taller cards, no empty band), the second row still starts under the fold
+            STATE["xs"] = shift
+            try: _draw(p, D, t, dark, k, w, h0 + shift)
+            finally: STATE["xs"] = 0
+        elif shift:
             # the page is drawn twice: everything above the cut as it is, everything from the cut down pushed under the fold
             p.save(); p.setClipRect(QRectF(0, 0, w, cut)); _draw(p, D, t, dark, k, w, h0); p.restore()
             p.save(); p.setClipRect(QRectF(0, cut + shift, w, h0 + shift - cut)); p.translate(0, shift); _draw(p, D, t, dark, k, w, h0); p.restore()
