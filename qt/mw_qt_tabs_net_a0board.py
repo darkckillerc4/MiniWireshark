@@ -187,6 +187,8 @@ class Board(QtWidgets.QAbstractScrollArea):
         self.horizontalScrollBar().setRange(0, 0)
         self.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self.verticalScrollBar().setSingleStep(24)
+        self._last = 0
+        self.verticalScrollBar().valueChanged.connect(self._snap)
 
     # --- skins -----------------------------------------------------------
     def skin(self):
@@ -263,6 +265,34 @@ class Board(QtWidgets.QAbstractScrollArea):
         super().resizeEvent(ev)
         self.relayout()
 
+    # --- per-row scrolling ---------------------------------------------------
+    def _snap(self, v):
+        """A scrolling list moves a whole row at a time: the top edge always lands on a row (or heading) top, in the
+        direction the user scrolled, so no row is ever sliced by the edge of the list. The end of the list is exact."""
+        sb = self.verticalScrollBar(); last, self._last = self._last, v
+        if getattr(self, "_snapping", False) or v <= 0 or v >= sb.maximum():
+            return
+        tops = sorted({int(c[0].top() - self.skin().m / 2) for c in self.cells if c[0].top() - self.skin().m / 2 > 0})
+        if not tops or v in tops:
+            return
+        if v > last:
+            t = next((x for x in tops if x >= v), sb.maximum())
+        else:
+            t = max([x for x in tops if x <= v] or [0])
+        t = min(t, sb.maximum())
+        if t != v:
+            self._snapping = True
+            try:
+                sb.setValue(t)
+            finally:
+                self._snapping = False
+            self._last = t
+
+    def _shown(self, r, off, H):
+        """True when the cell is whole inside the window [off, off+H]; a list that scrolls never draws a sliced row
+        (the blank strip under the last whole row is the viewport's own background)."""
+        return r.bottom() <= off + H + 0.5 and (r.top() >= off - 1 or off >= self.verticalScrollBar().maximum())
+
     # --- painting --------------------------------------------------------
     def paintEvent(self, _ev):
         e, style, dark, t = look()
@@ -279,9 +309,17 @@ class Board(QtWidgets.QAbstractScrollArea):
             sk.decor(ink, self, W, max(self.total, self.viewport().height()))
             vis = QRectF(0, off - 120, W, self.viewport().height() + 240)
             focus = self.hasFocus()
-            for r, en in self.cells:
+            H = self.viewport().height(); scrolls = self.total > H + 4
+            cells = self.cells
+            for i, (r, en) in enumerate(cells):
                 if not r.intersects(vis):
                     continue
+                if scrolls and not self._shown(r, off, H):
+                    continue
+                if scrolls and en["kind"] == "head":      # a heading never ends the list without its first row
+                    nxt = next((c for c in cells[i + 1:] if c[1]["kind"] != "head"), None)
+                    if nxt is not None and not self._shown(nxt[0], off, H):
+                        continue
                 if en["kind"] == "head":
                     sk.head_paint(ink, r, en, None)
                 else:
