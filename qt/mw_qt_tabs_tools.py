@@ -956,6 +956,8 @@ class DetailTree(QtWidgets.QTreeWidget):
         if par is not None and not getattr(self, "_watching", False):
             self._watching = True
             par.installEventFilter(self)
+            # rows arrive (a packet is picked) after the first snap: whenever the scroll range changes, snap again
+            self.verticalScrollBar().rangeChanged.connect(lambda *_: QtCore.QTimer.singleShot(0, self._snap))
         QtCore.QTimer.singleShot(0, self._snap)
 
     def eventFilter(self, obj, ev):

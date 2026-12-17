@@ -323,6 +323,9 @@ class PaintView(QtWidgets.QListView):
     def set_items(self, items):
         self.pm.set_items(items)
         self.doItemsLayout()
+        rs = self.findChild(qa.RowSnap)      # end on a whole row now, not a tick later (a check or a screenshot may come first)
+        if rs is not None:
+            rs.fit()
 
     def resizeEvent(self, ev):
         super().resizeEvent(ev)
