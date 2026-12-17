@@ -1617,7 +1617,10 @@ def paint_cut_checks(win, tag, name, view):
             else:
                 tgt = wdg.viewport() if isinstance(wdg, QtWidgets.QAbstractScrollArea) else wdg
                 img = QtGui.QImage(tgt.size(), QtGui.QImage.Format_RGB32)
-                tgt.render(img)
+                img.fill(QtGui.QColor(eng.tokens()["bg"]))
+                # this widget alone: its children are checked as their own widgets (render() would paint them here in
+                # THEIR coordinates, so a child's text would look like it lies over this widget's)
+                tgt.render(img, QtCore.QPoint(), QtGui.QRegion(), QtWidgets.QWidget.RenderFlag.DrawWindowBackground)
         finally:
             eng.text, eng.paint_card = o_text, o_card
         # only the Dashboard is a page that must show whole on its first screen; a list scrolls, so its viewport edge may cut a row
