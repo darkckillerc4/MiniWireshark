@@ -405,6 +405,11 @@ def count_checks(win, tag, st=None, view=None):
     heads = getattr(win, "_heads", {})
     if name in heads:
         det = " ".join(str(x) for x in heads[name][:2])
+        # a page that counts only its own items says so ("N things to look at here"): that count is the page's, not the total
+        for own in (T_("1 thing to look at here"), T_("%d things to look at here")):
+            pat = re.escape(own.replace("%d", "\0")).replace("\\0", r"\d+").replace("\x00", r"\d+")
+            pat = re.sub(r"^1(?=\D)", r"\\d+", pat)
+            det = re.sub(pat, " ", det)
         for m_ in re.finditer(r"(\d+) (alerts? need|things? (?:to check|needs?)|"
                               r"needs? attention|points? )", det):
             if int(m_.group(1)) != n and "notice" not in det[m_.end():m_.end() + 12]:
