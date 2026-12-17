@@ -177,8 +177,11 @@ class Atlas(Base):
                 ink.tx(x + 2, 132, lab, 15, t["text"], True, "serif", w=2 * cw - 30)
             return
         ink.hl(self.m + 22, W - self.m - 22, 52, t["text"], 1)
-        for i, k in enumerate(order):                                # four counts, four chips: no compass to decode
-            x = self.m + 22 + i * cw; n = c.get(k, 0) + (c.get("info", 0) if k == "ok" else 0)   # Fine = ok + info: the same 10 as the list
+        cnt = lambda k_: c.get(k_, 0) + (c.get("info", 0) if k_ == "ok" else 0)   # noqa: E731
+        order = tuple(k_ for k_ in order if cnt(k_)) or order      # a tile that counts nothing is noise: hidden
+        cw = (W - 2 * self.m - 44) / len(order)
+        for i, k in enumerate(order):                                # one chip per count that has something in it
+            x = self.m + 22 + i * cw; n = cnt(k)   # Fine = ok + info: the same 10 as the list
             if i:
                 ink.vl(x - 12, 64, 170, t["border"], 1)
             ink.tx(x, 62, "%d" % n, 54, t["text"] if n and not (idle and k != "unknown") else t["muted"], True, "serif", num=True)
@@ -216,6 +219,7 @@ class Scope(Base):
     """Readout panels. One state chip per card (FINE, CHECK or FIX): the card says it once, the section title groups it; the
     chip is the only lamp, no dial, because nothing here is measured on a continuous range."""
     m, gap, head_h, minw = 14, 12, 26, 260
+    idle_minw = 420            # the not-live chips hold whole check names: 3 across, not 5 cut ones
 
     def span(self, e):
         return loud(e)                                          # a problem is never one card squeezed in a three-column grid
@@ -224,6 +228,17 @@ class Scope(Base):
         W = cw - 28
         return (self.wrapped(None, e["detail"], 12, W, 9, "mono"), self.wrapped(None, e["title"], 14, W, 4, None, True),
                 self.wrapped(None, T("What to do") + ": " + e["todo"], 12, W, 9, "mono", True) if tail(e) else [])
+
+    def idle_rh(self, e, cw):
+        return 50
+
+    def idle_paint(self, ink, r, e, st):
+        """Not live: a readout cell, the check's whole name over its last reading (two lines, so the cell is not a bare label)."""
+        t = ink.t
+        ink.rect(r.adjusted(0, 1, 0, -1), t["surf"], t["select"] if st.sel else t["border"], 1, self.idle_radius)
+        ink.sev(r.x() + 14, r.y() + 17, "unknown", False, 14)
+        ink.tx(r.x() + 34, r.y() + 8, e["title"], 13, t["text"], True, "mono", w=r.width() - 48)
+        ink.tx(r.x() + 34, r.y() + 28, T("Was fine at the last check") if e.get("last") else T("Never checked"), 12, t["muted"], False, "mono", w=r.width() - 48)
 
     @staticmethod
     def _bare(e):

@@ -358,6 +358,8 @@ def signal_row(kind):
                 bw = tw(code, fm) + 14
                 e.box(p, QRectF(xx, r.y() + r.height() / 2 - 11, bw, 22), None, col, 1.5)
                 put(p, xx + 7, cy(r, 13), code, fm, col, w=cw)
+            elif cid == "times" and BEG:                 # Beginner: a plain number, not one box per digit ("2|0" read as "2 0")
+                put(p, xx, y, s.split()[0] if s and s != "once" else "1", f, t["text"], "r", 40)
             elif cid == "times":
                 x2 = xx
                 for ch in reversed(s.split()[0] if s != "once" and s else "1"):
@@ -367,7 +369,7 @@ def signal_row(kind):
             elif cid == "name":
                 put(p, xx, y, s, f, t["text"], w=cw - 12)
             elif cid in ("how", "kind"):
-                up_ = s.upper() if kind != "remote" else s
+                up_ = s.upper() if kind != "remote" and not BEG else s      # Beginner: sentence case, not protocol caps
                 if tw(up_, fm) > cw - 12:       # caps are wider: keep the words whole instead of eliding them
                     up_ = s
                 put(p, xx, y, up_, fm, t["muted"], w=cw - 12, raw=True)

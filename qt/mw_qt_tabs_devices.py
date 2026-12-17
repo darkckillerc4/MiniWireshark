@@ -188,8 +188,8 @@ def form_signal(c, title):
     if c["H"] >= 112:
         x = 8
         for i, (n, v) in enumerate(c["tot"][:4]):
-            e.text(p, x, 78, "%02d  %s  %s" % (i + 1, e.fit(n, c["f"], 130), pct(v, c["whole"])), c["f"], t["muted"], raw=True)
-            x += 230
+            e.text(p, x, 78, "%02d  %s  %s" % (i + 1, e.fit(n, c["f"], 190), pct(v, c["whole"])), c["f"], t["muted"], raw=True)
+            x += 300
 
 
 def form_atlas(c, title):
@@ -282,7 +282,8 @@ def form_blueprint(c, title):
     lw = min(230, c["w"] * .26); x0 = 8 + lw + 14; x1 = 8 + c["w"] - 90
     for i, (nm, v) in enumerate(c["tot"][:fit]):
         y = 34 + pitch * i + pitch * .42
-        e.text(p, 8, y - 9, "%s  %s" % ("ABCDEF"[i], e.fit(nm, c["fb"], lw - 20)), c["fb"], ink, raw=True)
+        beg_ = sys.modules["mw_qt_tabs_lists_paint"].BEG          # Beginner: the name alone, no drawing-sheet letter
+        e.text(p, 8, y - 9, e.fit(nm, c["fb"], lw - 20) if beg_ else "%s  %s" % ("ABCDEF"[i], e.fit(nm, c["fb"], lw - 20)), c["fb"], ink, raw=True)
         sub = c["subs"].get(nm, "")
         if sub and pitch >= 46:
             e.text(p, 8, y + 9, e.fit(sub, c["f"], lw), c["f"], t["muted"], raw=True)
