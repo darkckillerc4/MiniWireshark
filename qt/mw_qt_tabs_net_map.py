@@ -408,17 +408,19 @@ class Blueprint(M):
                 # the figure sits where no other device's name or balloon is: try along the line from the middle outwards
                 def clear(mx, my, n=n):
                     b = QRectF(mx - 22, my - 16, 60, 16)
+                    if abs(mx - r[0]) < 40 and abs(my - r[1]) < 30:      # not on the router
+                        return False
                     for o in nodes:
                         if o["x"] - 80 < b.right() and o["x"] + 80 > b.left() and o["y"] - 18 < b.bottom() and o["y"] + 40 > b.top():
                             return False
                     return True
                 pos = None
-                for f in (.5, .42, .58, .34, .66, .26, .74):
+                for f in (.5, .42, .58, .34, .66, .26, .74, .18, .82, .12, .88):
                     mx, my = r[0] + (n["x"] - r[0]) * f, r[1] + (n["y"] - r[1]) * f
                     if clear(mx, my):
                         pos = (mx, my); break
-                if pos is None:
-                    pos = ((r[0] + n["x"]) / 2, (r[1] + n["y"]) / 2)
+                if pos is None:      # no spot is clear of every name: leave the figure out (the Data column lists it)
+                    continue
                 ink.tx(pos[0] - 20, pos[1] - 14, ink.e.fmt_size(n["w"]), 12, t["muted"], False, "mono", w=56)
 
     def node(self, ink, n, r, sel):
