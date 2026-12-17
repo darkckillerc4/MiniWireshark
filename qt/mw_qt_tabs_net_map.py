@@ -404,9 +404,22 @@ class Blueprint(M):
         t = ink.t
         for n in nodes:
             ink.p.setPen(ink.e.pen(t["text"], 1.2, [6, 3] if not n["hollow"] else [2, 3], .75)); ink.p.drawLine(QPointF(*r), QPointF(n["x"], n["y"]))
-            mx, my = (r[0] + n["x"]) / 2, (r[1] + n["y"]) / 2
             if n.get("w"):
-                ink.tx(mx - 20, my - 14, ink.e.fmt_size(n["w"]), 12, t["muted"], False, "mono", w=56)
+                # the figure sits where no other device's name or balloon is: try along the line from the middle outwards
+                def clear(mx, my, n=n):
+                    b = QRectF(mx - 22, my - 16, 60, 16)
+                    for o in nodes:
+                        if o["x"] - 80 < b.right() and o["x"] + 80 > b.left() and o["y"] - 18 < b.bottom() and o["y"] + 40 > b.top():
+                            return False
+                    return True
+                pos = None
+                for f in (.5, .42, .58, .34, .66, .26, .74):
+                    mx, my = r[0] + (n["x"] - r[0]) * f, r[1] + (n["y"] - r[1]) * f
+                    if clear(mx, my):
+                        pos = (mx, my); break
+                if pos is None:
+                    pos = ((r[0] + n["x"]) / 2, (r[1] + n["y"]) / 2)
+                ink.tx(pos[0] - 20, pos[1] - 14, ink.e.fmt_size(n["w"]), 12, t["muted"], False, "mono", w=56)
 
     def node(self, ink, n, r, sel):
         t = ink.t; x, y = n["x"], n["y"]; c = t["danger"] if n["alert"] else t["text"]
