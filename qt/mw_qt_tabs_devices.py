@@ -637,7 +637,11 @@ class RowsView(QtTab):
         if spec.mode == "tiles":
             vw -= 16                                     # room for the scrollbar: a tile that would wrap because of it never does
             cols = max(1, int(vw // spec.w)); cw = int(vw // cols)
-            size = QtCore.QSize(cw, spec.h)
+            th = spec.h
+            n_ = len(self.rows_now or [])
+            if n_ > cols and self.kind == "device" and look()[1] == "Studio":      # a mixer of a few channels: all of them on one screen when they can be
+                rows_ = -(-n_ // cols); th = int(max(224, min(spec.h, (self.list.viewport().height() - 4) / rows_)))
+            size = QtCore.QSize(cw, th)
             self.list.setViewMode(QtWidgets.QListView.IconMode)
             self.list.setFlow(QtWidgets.QListView.LeftToRight)
             self.list.setWrapping(True)
