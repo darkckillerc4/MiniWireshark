@@ -1611,14 +1611,15 @@ def fiber(p, D, t, dark, st, w, h):
     more_line(p, box_[0] + 22, box_[1] + th - 26, len(devs), D, st, t)
     # side column: speed + line
     if narrow:
-        sx, sy, sw_, sh = m, y + th + g, w - 2 * m, 220
+        sx, sy, sw_, sh = m, y + th + g, w - 2 * m, 270
     else:
         sx, sy, sw_, sh = m + tw0 + g, y, w - m - (m + tw0 + g), th
     paint_card(p, (sx, sy, sw_, sh), st, t, "Speed right now", dark=dark)
     v, u = split_rate(D.now_down)
     stat(p, sx + 20, sy + 44, "Download", v, u, st, t, 24); v2, u2 = split_rate(D.now_up)
     stat(p, sx + 20 + (sw_ - 40) / 2, sy + 44, "Upload", v2, u2, st, t, 24, num_col=t["s2"])
-    mirror(p, (sx + 56, sy + 150, sw_ - 76, sh - 150 - 50), D, t, dark, st, line=2.5, fill=.30, under=True, up_strip=True)
+    ax_ = max(56, int(tw_(fmt_axis(D.top), font(st, T12)) + 30))      # the axis number sits whole inside the card, off its edge
+    mirror(p, (sx + ax_, sy + 150, sw_ - ax_ - 20, sh - 150 - 50), D, t, dark, st, line=2.5, fill=.30, under=True, up_strip=True)
     # bottom row of KPIs
     by = (sy + sh + g) if narrow else (y + th + g)
     kw = (w - 2 * m - 2 * g) / 3
@@ -1630,7 +1631,7 @@ def fiber(p, D, t, dark, st, w, h):
 
 
 def need_fiber(w):
-    return (16 + 90 + 20 + 300 + 16 + 220 + 16 + 100 + 56) if w < 1100 else (32 + 120 + 20 + 300 + 16 + 108 + 28)
+    return (16 + 90 + 20 + 300 + 16 + 270 + 16 + 100 + 56) if w < 1100 else (32 + 120 + 20 + 300 + 16 + 108 + 28)
 
 
 # ---------------------------------------------------------------- Blueprint: a drawing sheet with a title block and a schedule band
@@ -2206,7 +2207,7 @@ def phosphor(p, D, t, dark, st, w, h):
     box(p, (sx, sy, sw, sh), t["screen"], t["border"], 1)
     for k in range(1, 10): vline(p, sx + sw * k / 10, sy, sy + sh, dim, 1, .5, [1, 5])
     for k in range(1, 4): hline(p, sx, sx + sw, sy + sh * k / 4, dim, 1, .5, [1, 5])
-    for v, yv in ((1.0, sy), (.5, sy + sh / 2 - 8), (0.0, sy + sh - 14)):
+    for v, yv in ((1.0, sy), (.5, sy + sh / 2 - 8), (0.0, sy + sh - 22)):
         text(p, sx - 8, yv, fmt_axis(D.top * v) if v else "0", fs, dim, "r", raw=True)
     pts = [(D.X(sx, sw, i), sy + sh - min(v, D.top) / D.top * sh) for i, v in enumerate(D.dn_mean)]
     tr = trace(pts, D, D.sw(sw), linear=True, step=True)

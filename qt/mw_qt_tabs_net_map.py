@@ -78,6 +78,14 @@ def lab(ink, n, x, y, align="c", px=12, role=None, text=None, w=170, bold=False,
     return tw
 
 
+def ptx(ink, x, y, s, px, col, bold=False, role=None, align="l", pad=3):
+    """Text on an opaque plate in the page colour: lines and rings drawn earlier never run through its letters."""
+    f = ink.f(px, bold, role); fm = QFontMetricsF(f); tw = fm.horizontalAdvance(s)
+    x0 = x - tw / 2 if align == "c" else x - tw if align == "r" else x
+    ink.rect(QRectF(x0 - pad, y - 1, tw + 2 * pad, fm.height() + 2), ink.t["bg"], None, 1, 2)
+    return ink.tx(x, y, s, px, col, bold, role, align=align)
+
+
 def sel_ring(ink, x, y, r, sel):
     if sel:
         ink.p.setBrush(Qt.NoBrush); ink.p.setPen(ink.e.pen(ink.t["select"], 3)); ink.p.drawEllipse(QPointF(x, y), r + 5, r + 5)
@@ -201,7 +209,7 @@ class Sleek(M):
         t = ink.t
         ink.dot(r[0], r[1], 44, t["accent"], None, .12); ink.dot(r[0], r[1], 30, t["accent"])
         glyph(ink, r[0], r[1], "router", 32, t["on_accent"], None, 2)
-        ink.tx(r[0], r[1] + 38, T("Router"), 13, t["text"], True, align="c")
+        ptx(ink, r[0], r[1] + 38, T("Router"), 13, t["text"], True, align="c")
 
 
 # ------------------------------------------------------------------ Signal: a schematic transit map
@@ -261,7 +269,7 @@ class Signal(M):
     def router(self, ink, r):
         t = ink.t
         ink.rect(QRectF(r[0] - 30, r[1] - 30, 60, 60), t["text"], None, 1, 30); ink.rect(QRectF(r[0] - 20, r[1] - 20, 40, 40), t["bg"], None, 1, 20)
-        ink.tx(r[0], r[1] + 36, T("Router"), 13, t["text"], True, align="c")
+        ptx(ink, r[0], r[1] + 36, T("Router"), 13, t["text"], True, align="c")
 
 
 # ------------------------------------------------------------------ Atlas: a plate with graticule, contours, compass, scale bar
@@ -293,7 +301,7 @@ class Atlas(M):
         t = ink.t
         ink.p.setPen(ink.e.pen(t["accent"], 2)); ink.p.setBrush(ink.e.C(t["surf"])); ink.p.drawEllipse(QPointF(*r), 14, 14); ink.p.setBrush(Qt.NoBrush)
         ink.dot(r[0], r[1], 4, t["accent"])
-        ink.tx(r[0], r[1] + 20, T("Router"), 15, t["text"], True, "serif", align="c")
+        ptx(ink, r[0], r[1] + 20, T("Router"), 15, t["text"], True, "serif", align="c")
 
     def fg(self, ink, W, H, r):
         t = ink.t; p = ink.p; cx, cy, R = 70, H - 80, 34
@@ -319,10 +327,6 @@ class Scope(M):
         ink.rect(QRectF(8, 8, W - 16, H - 16), t["raised"], t["border"], 2, 3)
         for i, k in enumerate((.25, .5, .75, 1.0)):
             p.setBrush(Qt.NoBrush); p.setPen(ink.e.pen(t["border"], 1.3)); p.drawEllipse(QPointF(*r), R * k, R * k)
-            if not self.beg:
-                ink.tx(r[0] + R * k + 4, r[1] - 16 - 14 * (i % 2), ("%d " % (i + 1)) + T("hop"), 12, t["muted"], False, "mono")
-            elif i in (0, 3):                                       # plain words: nearer the router / further out
-                ink.tx(r[0] + R * k + 4, r[1] - 16 - 14 * (i % 2), T("Close") if i == 0 else T("Further"), 12, t["muted"], False, "mono")
         ink.hl(r[0] - R, r[0] + R, r[1], t["border"], 1); ink.vl(r[0], r[1] - R, r[1] + R, t["border"], 1)
         if not LIVE[0]:
             return                                                  # idle: rings only, no live sweep
@@ -335,6 +339,15 @@ class Scope(M):
     def edges(self, ink, nodes, r, sel):
         for n in nodes:
             edge_line(ink, r, n, ink.t["accent"], .25, [2, 4], .8)
+
+    def fg(self, ink, W, H, r):          # the ring labels last, each on a page-colour plate: no link or name runs through them
+        t = ink.t; R = .45 * min(W, H)
+        for i, k in enumerate((.25, .5, .75, 1.0)):
+            x, y = r[0] + R * k + 4, r[1] - 16 - 14 * (i % 2)
+            if not self.beg:
+                ptx(ink, x, y, ("%d " % (i + 1)) + T("hop"), 12, t["muted"], False, "mono")
+            elif i in (0, 3):                                       # plain words: nearer the router / further out
+                ptx(ink, x, y, T("Close") if i == 0 else T("Further"), 12, t["muted"], False, "mono")
 
     def node(self, ink, n, r, sel):
         t = ink.t; x, y = n["x"], n["y"]; c = t["danger"] if n["alert"] else t["muted"] if n["hollow"] else t["accent"]
@@ -380,7 +393,7 @@ class Fiber(M):
         ink.rect(QRectF(r[0] - 40, r[1] - 26, 80, 52), t["surf"], t["accent"], 2, 10)
         for i in range(5):
             ink.dot(r[0] - 24 + i * 12, r[1] + 12, 2.5, t["accent"]); 
-        ink.tx(r[0], r[1] - 14, T("Router"), 13, t["text"], True, align="c")
+        ptx(ink, r[0], r[1] - 14, T("Router"), 13, t["text"], True, align="c")
 
 
 # ------------------------------------------------------------------ Blueprint: a floor plan sheet with balloons and dimensions
@@ -404,6 +417,7 @@ class Blueprint(M):
         t = ink.t
         for n in nodes:
             ink.p.setPen(ink.e.pen(t["text"], 1.2, [6, 3] if not n["hollow"] else [2, 3], .75)); ink.p.drawLine(QPointF(*r), QPointF(n["x"], n["y"]))
+        for n in nodes:              # every figure after every line: no later line runs through a figure
             if n.get("w"):
                 # the figure sits where no other device's name or balloon is: try along the line from the middle outwards
                 def clear(mx, my, n=n):
@@ -421,7 +435,7 @@ class Blueprint(M):
                         pos = (mx, my); break
                 if pos is None:      # no spot is clear of every name: leave the figure out (the Data column lists it)
                     continue
-                ink.tx(pos[0] - 20, pos[1] - 14, ink.e.fmt_size(n["w"]), 12, t["muted"], False, "mono", w=56)
+                ptx(ink, pos[0] - 20, pos[1] - 14, ink.e.fmt_size(n["w"]), 12, t["muted"], False, "mono")
 
     def node(self, ink, n, r, sel):
         t = ink.t; x, y = n["x"], n["y"]; c = t["danger"] if n["alert"] else t["text"]
@@ -462,12 +476,13 @@ class Studio(M):
             per = max(1, math.ceil(n / math.ceil(n / per)))   # even rows (4+3), never one long row and a stub
         self.per = per; rows = math.ceil(n / per) if n else 1
         # every row must fit above the legend: the tiles give up height, not the last row
-        self.TH = int(max(104, min(self.TH, (H - 70 - 70 - 70) / rows - 16)))
-        total = 70 + 70 + rows * (self.TH + 16)
-        top = max(40, (H - total) / 2 - 10); self.top = top
+        self.TH = int(max(100, min(self.TH, (H - 70 - 70 - 70) / rows - 16)))
+        off = 150 if H >= 520 else 118           # a short canvas: the cables run a little shorter, the legend keeps its own row
+        total = 70 + off - 80 + rows * (self.TH + 16)
+        top = max(40 if H >= 520 else 24, (H - total) / 2 - 10); self.top = top
         for i, nd in enumerate(nodes):
             r_, c = divmod(i, per); cnt = min(per, n - r_ * per)
-            nd["x"] = W / 2 + (c - (cnt - 1) / 2) * self.SP; nd["y"] = top + 150 + r_ * (self.TH + 16)
+            nd["x"] = W / 2 + (c - (cnt - 1) / 2) * self.SP; nd["y"] = top + off + r_ * (self.TH + 16)
         return (W / 2, top + 30)
 
     def edges(self, ink, nodes, r, sel):
@@ -733,7 +748,7 @@ class Classic(M):
         t = ink.t
         ink.rect(QRectF(r[0] - 20, r[1] - 20, 40, 40), t["surf"], t["text"], 2, 0)
         glyph(ink, r[0], r[1], "router", 24, t["text"], None, 1.6)
-        ink.tx(r[0], r[1] + 26, T("Router"), 13, t["text"], True, align="c")
+        ptx(ink, r[0], r[1] + 26, T("Router"), 13, t["text"], True, align="c")
 
 
 MAPS = {"": Classic, "Sleek": Sleek, "Signal": Signal, "Atlas": Atlas, "Scope": Scope, "Fiber": Fiber, "Blueprint": Blueprint,
