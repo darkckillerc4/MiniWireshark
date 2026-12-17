@@ -751,7 +751,17 @@ def mirror(p, r, D, t, dark, st, line=2.0, step=False, linear=False, fill=.22, b
     if x_data - x > 3 * sw and labels:  # the unfilled left: say so instead of leaving it looking empty
         p.fillRect(QRectF(x, y, x_data - x, h), C(t["text"], .04))
         if h >= 44:      # a short plot has no room for words: the hatch-free blank says it
-            text(p, x + 6, y + 4, "no data before this", font(st, FLOOR), t["muted"])
+            fn_ = font(st, FLOOR); nw_ = tw_("no data before this", fn_) + 4; nh_ = QFontMetricsF(fn_).height()
+            pk_ = None      # where the peak label will sit: the note keeps clear of it
+            if D.max > D.top * 0.0 and labels:
+                k0_ = max(range(D.nb), key=lambda i: D.dn_mean[i])
+                bx0_, by0_ = D.X(x, w, k0_), mid - min(D.dn_mean[k0_], top) * ppb
+                lw0_ = tw_(T_("peak %s") % fmt_rate(D.dn_mean[k0_]), f, True)
+                lx0_ = min(max(bx0_, x + lw0_ / 2), x + w - lw0_ / 2); ly0_ = by0_ - 24 if by0_ - 24 > y else by0_ + 10
+                pk_ = QRectF(lx0_ - lw0_ / 2 - 6, ly0_ - 4, lw0_ + 12, QFontMetricsF(f).height() + 8)
+            for ny_ in (y + 4, mid - nh_ - 6, y + h / 2):
+                if pk_ is None or not pk_.intersects(QRectF(x + 6, ny_, nw_, nh_)):
+                    text(p, x + 6, ny_, "no data before this", fn_, t["muted"]); break
     if grid:
         for k in (ticks == 3 and (.5, 1) or (1,)):
             hline(p, x, x + w, mid - (mid - y) * k, t["text"], 1, .08)
@@ -2212,9 +2222,11 @@ def phosphor(p, D, t, dark, st, w, h):
     pts = [(D.X(sx, sw, i), sy + sh - min(v, D.top) / D.top * sh) for i, v in enumerate(D.dn_mean)]
     tr = trace(pts, D, D.sw(sw), linear=True, step=True)
     g1 = idle_tint(t["s1"], t); g2 = idle_tint(t["s2"], t)
+    p.save(); p.setClipRect(QRectF(sx, sy, sw, sh))      # the beam stays inside the screen: never out over the axis numbers
     p.strokePath(tr, pen(g1, 9, a=.10)); p.strokePath(tr, pen(g1, 5, a=.20)); p.strokePath(tr, pen(g1, 2))
     ups = [(D.X(sx, sw, i), sy + sh - min(v, D.top) / D.top * sh) for i, v in enumerate(D.up_mean)]
     p.strokePath(trace(ups, D, D.sw(sw), linear=True, step=True), pen(g2, 1.5, DASH))
+    p.restore()
     hover_plot(p, D, t, st, (sx, sy, sw, sh), [("Download", D.dn_mean, fmt_rate, t["s1"], sy + sh, sh / D.top), ("Upload", D.up_mean, fmt_rate, t["s2"], sy + sh, sh / D.top)])
     for k, lab in ((0, T_("%s ago") % fmt_duration(D.axis_s)), (1, T_("%s ago") % fmt_duration(D.axis_s / 2)), (2, T_("now"))):
         text(p, sx + sw * k / 2, sy + sh + 4, lab, fs, dim, "l" if k == 0 else "c" if k == 1 else "r", raw=True)
