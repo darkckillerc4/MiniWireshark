@@ -391,7 +391,7 @@ class StyleBar(QtWidgets.QWidget):
             if role == "toggle" and k in CAPTION_STACK and frame:
                 cap = ""
             if role == "filter" and k in CAPTION_STACK:
-                cap = T("Filter") if k != "Studio" else T("Find")
+                cap = T("Filter") if k != "Studio" else ""        # Studio: the field's own placeholder says what it is: one row
             if role == "toggle" and k == "Blueprint":
                 cap = T("Show")
             if role in ("action", "count") and k in CAPTION_STACK:
