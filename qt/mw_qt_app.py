@@ -3735,11 +3735,19 @@ class RowSnap(QtCore.QObject):
     def soon(self, *_a):
         QtCore.QTimer.singleShot(0, self.fit)
 
-    def fit(self):
+    def now(self, *_a):
+        if not getattr(self, "_busy", False):
+            self.fit()
+
+    def fit(self, tries=0):
         """The rows are of different heights (a digest line, a card) and the list may be scrolled: so the blank strip under
         the rows is what lies between the last whole row now shown and the bottom of the list, in every look (a list that
         ends on half a card reads as broken). The list scrolls a row at a time so its top stays on a row edge too."""
         v = self.v
+        if getattr(self, "_busy", False):
+            return
+        self._busy = True
+        again = False
         try:
             m = v.model()
             if m is None or not v.isVisible():
@@ -3748,30 +3756,39 @@ class RowSnap(QtCore.QObject):
             old = v.property("snapBottom") or 0
             if v.verticalScrollMode() != v.ScrollMode.ScrollPerItem:
                 v.setVerticalScrollMode(v.ScrollMode.ScrollPerItem)
-                v.verticalScrollBar().valueChanged.connect(self.soon)
+                v.verticalScrollBar().valueChanged.connect(self.now)   # at once: a scroll moves the cut row, and the strip must follow before the next paint
             extra = 0
             if m.rowCount() > 1 and v.verticalScrollBar().maximum() + old > 0:
                 if old:                                  # measure against the full viewport, not the shortened one
                     v.setViewportMargins(0, head, 0, 0)
                 vp_h = v.viewport().height()
-                for r in range(m.rowCount()):
-                    rc = v.visualRect(m.index(r, 0))
-                    if rc.bottom() < 0:
-                        continue
-                    if rc.top() >= vp_h:
+                # row edges worked out from the row heights and the scroll value (a row at a time), not from visualRect: a
+                # scroll signal reaches this slot before the view has moved its rows, and a stale rect put the strip on the wrong row
+                hs = [max(0, v.sizeHintForRow(r)) for r in range(m.rowCount())]
+                first = max(0, min(len(hs) - 1, v.verticalScrollBar().value()))
+                y = 0
+                for r in range(first, len(hs)):
+                    if y >= vp_h:
                         break
-                    if rc.bottom() + 1 > vp_h:          # this row is cut: the strip starts where it does
-                        if rc.top() > 0:
-                            extra = vp_h - rc.top()
+                    if y + hs[r] > vp_h:                # this row is cut: the strip starts where it does
+                        if y > 0:
+                            extra = vp_h - y
                         break
+                    y += hs[r]
                 else:
                     extra = 0                            # every row fits
             v.setViewportMargins(0, head, 0, extra)
             if old != extra:
                 v.setProperty("snapBottom", extra)
-                self.soon()
+                again = True
         except RuntimeError:      # the view is gone
-            pass
+            return
+        finally:
+            self._busy = False
+        if again and tries < 4:      # the new margin moved the rows (or the scroll value): measure again now, not a tick later
+            self.fit(tries + 1)
+        elif again:
+            self.soon()
 
 
 class TextSnap(QtCore.QObject):
