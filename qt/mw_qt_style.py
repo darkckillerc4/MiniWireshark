@@ -788,8 +788,17 @@ def mirror(p, r, D, t, dark, st, line=2.0, step=False, linear=False, fill=.22, b
         if labels and ulw + gap_r - 4 < w / 2 - 70:     # on the time axis, right of the middle tick: never over the trace
             ul_pos = (ul, fs_, x + w - gap_r - ulw)
         else:
-            p.fillRect(QRectF(x + 4, mid + 5, ulw + 10, QFontMetricsF(fs_).height() + 2), C(t["surf"], .8))
-            text(p, x + 9, mid + 6, ul, fs_, t["muted"], raw=True)
+            cy_ = mid + 5
+            if D.max > D.top * 0.0 and labels:      # the peak label may sit here (a low peak labels below its dot): then the note drops to the foot of the strip
+                k_ = max(range(D.nb), key=lambda i: D.dn_mean[i])
+                bx_, by_ = D.X(x, w, k_), mid - min(D.dn_mean[k_], top) * ppb
+                lw2_ = tw_(T_("peak %s") % fmt_rate(D.dn_mean[k_]), f, True)
+                lx_ = min(max(bx_, x + lw2_ / 2), x + w - lw2_ / 2); ly_ = by_ - 24 if by_ - 24 > y else by_ + 10
+                pr_ = QRectF(lx_ - lw2_ / 2 - 3, ly_ - 1, lw2_ + 6, QFontMetricsF(f).height() + 2)
+                if pr_.intersects(QRectF(x + 4, cy_, ulw + 10, QFontMetricsF(fs_).height() + 2)):
+                    cy_ = max(cy_, mid + lower - QFontMetricsF(fs_).height() - 4)
+            p.fillRect(QRectF(x + 4, cy_, ulw + 10, QFontMetricsF(fs_).height() + 2), C(t["surf"], .8))
+            text(p, x + 9, cy_ + 1, ul, fs_, t["muted"], raw=True)
     if not D.live:      # the last reading: no breathing head, no live end dots; a caption says what this is
         cap = D.stale or T_("Last reading")
         text(p, x + w - 6, y + 4, cap, font(st, FLOOR), t["muted"], "r", raw=True)
