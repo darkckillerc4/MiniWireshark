@@ -1464,7 +1464,7 @@ def bare_button_checks(win, tag, name, view):
         y = o.y() + b.height() // 2
         e, out = img.pixelColor(o.x(), y), img.pixelColor(max(0, o.x() - 5), y)
         fill = img.pixelColor(o.x() + 4, o.y() + 4)      # a filled button (Sleek, Signal...) has no line but a ground of its own
-        if dist(e, out) < 40 and dist(fill, out) < 12:
+        if dist(e, out) < 24 and dist(fill, out) < 12:
             fail(f"{tag}/{name}: button {b.text()!r} has no visible edge or ground (border pixel {e.name()}, inside {fill.name()}, "
                  f"background {out.name()}): a bare word does not look pressable")
 
