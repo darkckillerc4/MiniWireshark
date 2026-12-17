@@ -1584,6 +1584,107 @@ def _itemview_cut_checks(tag, name, view):
         sb.setValue(keep)
 
 
+
+# ---- GUARD A (round 20): a painted shape must not cross painted text ----------------------------------------------------
+# Studio's Beginner Map drew each tile's usage bar THROUGH the device name and no guard noticed. QtGui.QPainter is swapped for a
+# recording subclass while a widget renders: fillRect / drawRect / drawRoundedRect / drawLine (pen width counts: the engine's
+# bars are 2-6 px lines) are logged in page coordinates with a sequence number shared with the engine's text() hook. A shape
+# may share pixels with a text line's ink box only when it (a) wholly contains that ink (a chip, a card, a selection drawn before
+# the text) or (b) is a thin rule that touches only the lowest part of the ink (an underline or a baseline rule).
+_SEQ = [0]
+SHAPES = None
+
+
+def _make_rec_painter():
+    class RecPainter(QtGui.QPainter):
+        def _rec(self, r, width=0.0):
+            try:
+                if SHAPES is not None and self.worldTransform() is not None:
+                    rr = self.worldTransform().mapRect(QtCore.QRectF(r).normalized())
+                    if width:
+                        rr = rr.adjusted(-width / 2, -width / 2, width / 2, width / 2)
+                    clip = self.worldTransform().mapRect(self.clipBoundingRect()) if self.hasClipping() else None
+                    _SEQ[0] += 1
+                    visible = self.brush().style() != QtCore.Qt.NoBrush or self.pen().style() != QtCore.Qt.NoPen
+                    if visible:
+                        SHAPES.append((_SEQ[0], rr, clip))
+            except Exception:      # noqa: BLE001
+                pass
+
+        def fillRect(self, *a):
+            if a and isinstance(a[0], (QtCore.QRect, QtCore.QRectF)):
+                self._rec(a[0])
+            elif len(a) >= 5 and all(isinstance(v, (int, float)) for v in a[:4]):
+                self._rec(QtCore.QRectF(*a[:4]))
+            return super().fillRect(*a)
+
+        def drawRect(self, *a):
+            if a and isinstance(a[0], (QtCore.QRect, QtCore.QRectF)):
+                self._rec(a[0], self.pen().widthF() if self.pen().style() != QtCore.Qt.NoPen else 0)
+            elif len(a) == 4 and all(isinstance(v, (int, float)) for v in a):
+                self._rec(QtCore.QRectF(*a))
+            return super().drawRect(*a)
+
+        def drawRoundedRect(self, *a):
+            if a and isinstance(a[0], (QtCore.QRect, QtCore.QRectF)):
+                self._rec(a[0], self.pen().widthF() if self.pen().style() != QtCore.Qt.NoPen else 0)
+            return super().drawRoundedRect(*a)
+
+        def drawLine(self, *a):
+            try:
+                if len(a) == 1 and isinstance(a[0], (QtCore.QLine, QtCore.QLineF)):
+                    p1, p2 = a[0].p1(), a[0].p2()
+                elif len(a) == 2:
+                    p1, p2 = a
+                elif len(a) == 4:
+                    p1, p2 = QtCore.QPointF(a[0], a[1]), QtCore.QPointF(a[2], a[3])
+                else:
+                    p1 = p2 = None
+                if p1 is not None and self.pen().style() != QtCore.Qt.NoPen:
+                    self._rec(QtCore.QRectF(QtCore.QPointF(p1), QtCore.QPointF(p2)), max(self.pen().widthF(), 1.0))
+            except Exception:      # noqa: BLE001
+                pass
+            return super().drawLine(*a)
+    return RecPainter
+
+
+def _shape_over_text(sh, ink):
+    """True when shape rect sh wrongly crosses ink: partial overlap that is neither a containing chip nor a thin low rule."""
+    x = sh.intersected(ink)
+    if x.width() <= 1.5 or x.height() <= 1.5:
+        return False
+    if sh.contains(ink.adjusted(1, 1, -1, -1)):
+        return False
+    if sh.height() <= 3.5 and x.top() >= ink.top() + ink.height() * .62:
+        return False      # an underline / rule below the baseline
+    if sh.width() <= 3.5 and (sh.right() <= ink.left() + 2 or sh.left() >= ink.right() - 2):
+        return False      # a rule beside the text
+    return True
+
+
+def _shape_text_checks(tag, name, wdg, texts, shapes):
+    """texts: (seq, s, rect, clip); shapes: (seq, rect, clip). A shape drawn BEFORE a text may still not cut across it
+    unless it contains the ink (chip); one drawn after is held to the same rule."""
+    n = 0
+    for tq, s, r, tclip in texts:
+        ink = r.adjusted(0, r.height() * .15, 0, -r.height() * .15)
+        if tclip is not None:
+            ink = ink.intersected(tclip)
+        if ink.width() < 3 or ink.height() < 3:
+            continue
+        for sq, sh, sclip in shapes:
+            if sclip is not None:
+                sh = sh.intersected(sclip)
+            if sh.isEmpty():
+                continue
+            if _shape_over_text(sh, ink):
+                n += 1
+                if n <= 4:
+                    fail(f"{tag}/{name}: a painted shape {sh.getRect()} crosses the text {s[:30]!r} {ink.getRect()} "
+                         f"({'after' if sq > tq else 'before'} it); give the text and the shape their own rows")
+    return n
+
+
 def paint_cut_checks(win, tag, name, view):
     eng = qa.load_style_engine()
     if eng is None or (name == "dash" and view.canvas.data is None):
@@ -1592,8 +1693,10 @@ def paint_cut_checks(win, tag, name, view):
         view.scroll.verticalScrollBar().setValue(0); pump(30)
     bad = 0
     for wdg in _paint_widgets(view, name):
-        texts, cards = [], []
-        o_text, o_card = eng.text, eng.paint_card
+        global SHAPES
+        texts, cards, _tseq = [], [], []
+        SHAPES = []
+        o_text, o_card, o_qp = eng.text, eng.paint_card, QtGui.QPainter
 
         def thook(p, x, y, s, f, col, align="l", w=None, raw=False, _o=o_text, _t=texts):
             tw = _o(p, x, y, s, f, col, align, w, raw)
@@ -1603,6 +1706,8 @@ def paint_cut_checks(win, tag, name, view):
                 lr = QtCore.QRectF(x0, y, tw, fm.height())
                 clip = p.worldTransform().mapRect(p.clipBoundingRect()) if p.hasClipping() else None
                 _t.append((s, p.worldTransform().mapRect(lr), clip))
+                _SEQ[0] += 1
+                _tseq.append(_SEQ[0])
             return tw
 
         def chook(p, rect, *a, _o=o_card, _c=cards, **k):
@@ -1613,6 +1718,7 @@ def paint_cut_checks(win, tag, name, view):
                 pass
             return r
         eng.text, eng.paint_card = thook, chook
+        QtGui.QPainter = _make_rec_painter()
         try:
             if name == "dash":
                 wdg.grab()
@@ -1625,6 +1731,7 @@ def paint_cut_checks(win, tag, name, view):
                 tgt.render(img, QtCore.QPoint(), QtGui.QRegion(), QtWidgets.QWidget.RenderFlag.DrawWindowBackground)
         finally:
             eng.text, eng.paint_card = o_text, o_card
+            QtGui.QPainter = o_qp
         # only the Dashboard is a page that must show whole on its first screen; a list scrolls, so its viewport edge may cut a row
         vp = QtCore.QRectF(0, 0, wdg.width(), min(wdg.height(), view.scroll.viewport().height())) if name == "dash" else None
         fz = None
@@ -1659,6 +1766,8 @@ def paint_cut_checks(win, tag, name, view):
                     fail(f"{tag}/{name}: text {s[:40]!r} at y={r.top():.0f} x={r.left():.0f} {why}")
         if name != "dash":
             bad += _overlap_texts(win, tag, name, view, wdg, texts)
+        bad += _shape_text_checks(tag, name, wdg, [(q, a, b, c) for q, (a, b, c) in zip(_tseq, texts)], SHAPES)
+        SHAPES = None
     if name != "dash":
         _itemview_cut_checks(tag, name, view)
         _scrollarea_label_checks(tag, name, view)
