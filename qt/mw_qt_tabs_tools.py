@@ -821,7 +821,10 @@ class Strip(QtWidgets.QWidget):
             now = self.view.model.now()
         if not tl:
             return None
-        window = max(now - tl[0]["when"], 300.0)
+        span = now - tl[0]["when"]
+        window = next((w for w in (30.0, 60.0, 120.0, 300.0) if w >= span * 1.05), span * 1.05)       # the axis starts near the first event, not 5 minutes back
+        if self.view.win.style_name() != "Phosphor":            # (the other looks keep the five-minute floor)
+            window = max(span, 300.0)
         t0 = now - window
         width = window / self.BINS
         n = self.BINS

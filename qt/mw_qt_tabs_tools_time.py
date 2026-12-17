@@ -28,7 +28,7 @@ class Data:
 
 def height_for(st):
     return {"Blueprint": 150, "Studio": 150, "Root": 132,
-            "Phosphor": 120}.get(st, 124)
+            "Phosphor": 140}.get(st, 124)
 
 
 def clock(t):
@@ -329,14 +329,14 @@ def ch_root(c, p, r, d, T):
 def ch_phosphor(c, p, r, d, T):
     t = c.t
     ac = t["accent"]
-    plot, ymax = frame(c, p, r, d, mono=True, grid=False, ticks=True)
+    plot, ymax = frame(c, p, r, d, mono=True, grid=False, ticks=True, top=34)      # the caption has its own line: the top tick is clear of it
     bw = plot.width() / len(d.bins)
     prev = None
     for i, s in enumerate(d.sums):
         x = plot.x() + i * bw + bw / 2
         y = plot.bottom() - plot.height() * s / ymax
         if prev and s:
-            p.setPen(c.eng.pen(ac, 1, a=.45, dash=[2, 3]))
+            p.setPen(c.eng.pen(ac, 1.4, a=.8))
             p.drawLine(QPointF(*prev), QPointF(x, y))
         if s:
             sk().tint(p, QRectF(x - 3.5, y - 3.5, 7, 7), ac, .25, 4)
