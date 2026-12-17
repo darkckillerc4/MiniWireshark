@@ -1610,20 +1610,55 @@ def _make_rec_painter():
                     opaque = fill and self.brush().style() == QtCore.Qt.SolidPattern and self.brush().color().alpha() >= 230 \
                         and self.opacity() >= .9
                     if fill or (stroke and not outline):
-                        SHAPES.append((_SEQ[0], rr, clip, opaque))
+                        SHAPES.append((_SEQ[0], rr, clip, opaque, self._alpha(fill)))
                     elif stroke:      # an unfilled frame is its four edges, not its inside
                         wd = max(self.pen().widthF(), 1.0)
                         for e in (QtCore.QRectF(rr.left(), rr.top(), rr.width(), wd), QtCore.QRectF(rr.left(), rr.bottom() - wd, rr.width(), wd),
                                   QtCore.QRectF(rr.left(), rr.top(), wd, rr.height()), QtCore.QRectF(rr.right() - wd, rr.top(), wd, rr.height())):
-                            SHAPES.append((_SEQ[0], e, clip, False))
+                            SHAPES.append((_SEQ[0], e, clip, False, self._alpha(False)))
             except Exception:      # noqa: BLE001
                 pass
 
+        def _alpha(self, fill):
+            col = self.brush().color() if fill else self.pen().color()
+            return col.alphaF() * self.opacity()
+
+        def _rec_path(self, path, pen):
+            try:
+                if SHAPES is None or pen.style() == QtCore.Qt.NoPen:
+                    return
+                st = QtGui.QPainterPathStroker()
+                st.setWidth(max(pen.widthF(), 1.0))
+                out = st.createStroke(self.worldTransform().map(path))
+                _SEQ[0] += 1
+                SHAPES.append((_SEQ[0], out.boundingRect(), self.worldTransform().mapRect(self.clipBoundingRect()) if self.hasClipping() else None,
+                               False, pen.color().alphaF() * self.opacity(), out))
+            except Exception:      # noqa: BLE001
+                pass
+
+        def strokePath(self, path, pen):
+            self._rec_path(path, pen)
+            return super().strokePath(path, pen)
+
+        def drawPath(self, path):
+            if self.brush().style() == QtCore.Qt.NoBrush:
+                self._rec_path(path, self.pen())
+            return super().drawPath(path)
+
         def fillRect(self, *a):
-            if a and isinstance(a[0], (QtCore.QRect, QtCore.QRectF)):
-                self._rec(a[0])
-            elif len(a) >= 5 and all(isinstance(v, (int, float)) for v in a[:4]):
-                self._rec(QtCore.QRectF(*a[:4]))
+            try:
+                r = a[0] if a and isinstance(a[0], (QtCore.QRect, QtCore.QRectF)) else (
+                    QtCore.QRectF(*a[:4]) if len(a) >= 5 and all(isinstance(v, (int, float)) for v in a[:4]) else None)
+                arg = a[1] if r is not None and len(a) == 2 else a[4] if r is not None and len(a) >= 5 else None
+                col = arg.color() if isinstance(arg, QtGui.QBrush) else arg if isinstance(arg, QtGui.QColor) else None
+                if SHAPES is not None and r is not None:
+                    _SEQ[0] += 1
+                    al = (col.alphaF() if col is not None else 1.0) * self.opacity()
+                    SHAPES.append((_SEQ[0], self.worldTransform().mapRect(QtCore.QRectF(r).normalized()),
+                                   self.worldTransform().mapRect(self.clipBoundingRect()) if self.hasClipping() else None,
+                                   al >= .9 and (col is None or col.alpha() >= 230), al))
+            except Exception:      # noqa: BLE001
+                pass
             return super().fillRect(*a)
 
         def drawRect(self, *a):
@@ -1671,9 +1706,10 @@ def _shape_over_text(sh, ink):
 
 
 def _shape_text_checks(tag, name, wdg, texts, shapes):
-    """texts: (seq, s, rect, clip); shapes: (seq, rect, clip, opaque). A shape that crosses a text's ink fails, drawn before
-    or after it, unless it wholly contains the ink (a chip), is a low thin rule, or an opaque chip drawn after it and before the
-    text wipes it out under the text (a title set into a frame's edge)."""
+    """texts: (seq, s, rect, clip); shapes: (seq, rect, clip, opaque, alpha[, stroked path]). A shape that crosses a text's ink
+    fails, drawn before or after it, unless it wholly contains the ink (a chip), is a low thin rule, is faint graticule (alpha
+    under .5: a quiet grid or wash the text may sit on), or an opaque chip drawn after it and before the text wipes it out
+    under the text (a title set into a frame's edge). A stroked path (a trace, a curve) crossing the ink always fails."""
     n = 0
     for tq, s, r, tclip in texts:
         ink = r.adjusted(0, r.height() * .15, 0, -r.height() * .15)
@@ -1681,14 +1717,24 @@ def _shape_text_checks(tag, name, wdg, texts, shapes):
             ink = ink.intersected(tclip)
         if ink.width() < 3 or ink.height() < 3:
             continue
-        chips = [sq for sq, sh, _c, op in shapes if op and sq < tq and sh.contains(ink.adjusted(1, 1, -1, -1))]
+        chips = [sh[0] for sh in shapes if sh[3] and sh[0] < tq and sh[1].contains(ink.adjusted(1, 1, -1, -1))]
         wipe = max(chips) if chips else 0
-        for sq, sh, sclip, _op in shapes:
+        for sh_ in shapes:
+            sq, sh, sclip, _op, al = sh_[:5]
+            if al < .5 or sq < wipe:
+                continue
             if sclip is not None:
                 sh = sh.intersected(sclip)
-            if sh.isEmpty() or sq < wipe:
+            if sh.isEmpty():
                 continue
-            if _shape_over_text(sh, ink):
+            bad = False
+            if len(sh_) > 5:
+                path = sh_[5]
+                ik = ink.adjusted(1, 1, -1, -1)
+                bad = sh.intersects(ik) and path.intersects(ik)
+            else:
+                bad = _shape_over_text(sh, ink)
+            if bad:
                 n += 1
                 if n <= 4:
                     fail(f"{tag}/{name}: a painted shape {sh.getRect()} crosses the text {s[:30]!r} {ink.getRect()} "
@@ -1832,8 +1878,7 @@ def paint_cut_checks(win, tag, name, view):
                 bad += 1
                 if bad <= 6:
                     fail(f"{tag}/{name}: text {s[:40]!r} at y={r.top():.0f} x={r.left():.0f} {why}")
-        if name != "dash":
-            bad += _overlap_texts(win, tag, name, view, wdg, texts)
+        bad += _overlap_texts(win, tag, name, view, wdg, texts)      # the Dashboard too: Scope's axis numbers piled up there unseen
         bad += _shape_text_checks(tag, name, wdg, [(q, a, b, c) for q, (a, b, c) in zip(_tseq, texts)], SHAPES)
         SHAPES = None
     if name != "dash":

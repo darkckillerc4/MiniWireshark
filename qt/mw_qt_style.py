@@ -1459,19 +1459,25 @@ def scope(p, D, t, dark, st, w, h):
     cen = iy + th * .5; sc_ = th * .46 / STOP
     UPTOP = nice(max(D.up_max + [1]) * 1.1); usc = th * .46 / UPTOP    # upload: its own scale, drawn below the centre line
     fa_ = font(st, FLOOR, role="mono")
-    for k_ in (1, 2, 3, 4):      # download gridlines at round values, the numbers at the left (the y axis)
-        gy = cen - k_ * DIVV * sc_
-        hline(p, ix, ix + iw, gy, t["text"], 1, .30, [1, 4])
-        if k_ % 2 == 0:
-            text(p, ix + 6, gy - QFontMetricsF(fa_).height() - 1, fmt_axis(k_ * DIVV), fa_, t["muted"], raw=True)
+    fh_ = QFontMetricsF(fa_).height()
+    for k_ in (1, 2, 3, 4):      # download gridlines at round values
+        hline(p, ix, ix + iw, cen - k_ * DIVV * sc_, t["text"], 1, .30, [1, 4])
+    # the y axis: a short chart carries ONE scale number (the top of the download scale, inside the frame) and the zero; only a
+    # tall one adds the half-way number. Numbers never leave the frame and never share a line with the next (round 20).
+    top_y, mid_y = cen - 4 * DIVV * sc_, cen - 2 * DIVV * sc_
+    text(p, ix + 6, max(iy + 2, top_y + 1), fmt_axis(4 * DIVV), fa_, t["muted"], raw=True)
+    if mid_y - (top_y + fh_ + 2) > fh_ + 2 and cen - 5 - (mid_y + fh_) > 2:
+        text(p, ix + 6, mid_y - fh_ - 1, fmt_axis(2 * DIVV), fa_, t["muted"], raw=True)
     hline(p, ix, ix + iw, cen + UPTOP / 2 * usc, t["text"], 1, .30, [1, 4]); hline(p, ix, ix + iw, cen + UPTOP * usc, t["text"], 1, .30, [1, 4])
-    text(p, ix + 6, cen + 5, "0", fa_, t["muted"], raw=True)
-    text(p, ix + 6, cen + UPTOP * usc - QFontMetricsF(fa_).height() - 1, up_cap(UPTOP), fa_, t["muted"], raw=True)
+    text(p, ix + 6, cen + 3, "0", fa_, t["muted"], raw=True)
+    upcap_ = up_cap(UPTOP)      # the upload scale note sits UNDER the frame (below), not on the traces
     dn = [(D.X(ix, iw, i), iy + th * .5 - min(v, STOP) / STOP * th * .46) for i, v in enumerate(D.dn_mean)]
     x_data = D.X(ix, iw, 0)
     if x_data - ix > 3 * D.sw(iw):
         p.save(); p.setBrush(QBrush(C(t["muted"], .35), Qt.BDiagPattern)); p.setPen(Qt.NoPen); p.drawRect(QRectF(ix, iy, x_data - ix, th)); p.restore()
-        text(p, ix + 8, iy + 6, T_("No data"), font(st, FLOOR, True, role="mono"), t["muted"], raw=True)
+        fnd_ = font(st, FLOOR, True, role="mono")
+        if x_data - ix > tw_(T_("No data"), fnd_, True) + 84:      # beside the axis numbers, never under them
+            text(p, x_data - 8, iy + 6, T_("No data"), fnd_, t["muted"], "r", raw=True)
     tr = trace(dn, D, D.sw(iw), linear=True)
     if not reduced_motion():   # persistence: the last three sweeps fade behind the live trace
         hist = _ANIM.setdefault("trail", [])
@@ -1489,8 +1495,13 @@ def scope(p, D, t, dark, st, w, h):
     if el < .8 and not reduced_motion():
         bx = ix + iw * (el / .8); vline(p, bx, iy, iy + th, t["accent"], 2, .8); _live(p, 33)
     hover_plot(p, D, t, st, (ix, iy, iw, th), [("Download", D.dn_mean, fmt_rate, t["s1"], iy + th * .5, th * .46 / STOP), ("Upload", D.up_mean, fmt_rate, t["s2"], iy + th * .5, -usc)], delta=True)
+    fcap_ = font(st, FLOOR, role="mono"); lw_ = 0
     if not STATE.get("beginner"):
-        text(p, ix + 8, iy + th + 6, T_("Download") + "   " + T_("%s per division") % fmt_axis(DIVV) + "   " + T_("%d s per division") % (D.axis_s // 10), font(st, FLOOR, role="mono"), t["muted"], raw=True)
+        lw_ = text(p, ix + 8, iy + th + 6, T_("Download") + "   " + T_("%s per division") % fmt_axis(DIVV) + "   " + T_("%d s per division") % (D.axis_s // 10), fcap_, t["muted"], raw=True)
+    if upcap_:
+        rm_ = iw - lw_ - 40
+        if rm_ > 120:
+            text(p, ix + iw - 8, iy + th + 6, fit(upcap_, fcap_, rm_), fcap_, t["muted"], "r", raw=True)
     # busiest devices in three columns
     ly = iy + th + 34
     cwid = iw / 3
