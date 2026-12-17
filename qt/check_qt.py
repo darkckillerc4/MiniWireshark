@@ -2068,6 +2068,7 @@ def check(win):
     if os.environ.get("MW_LEGACY_ONLY"):
         return legacy_only(win)
     dash_window_checks()
+    pump(int(float(os.environ.get("MW_SETTLE", "0")) * 1000))      # the demo's late device (45 s) joins before any look is judged: the 7-tile Map is the tight one
     for style, theme, *ux in LOOKS:
         cfg.set("appearance.ux", ux[0] if ux else "Old")
         cfg.set("appearance.mode", "Modern" if style else "Legacy")

@@ -1025,7 +1025,7 @@ class TrafficStrip(QtWidgets.QWidget):
             bw = (W - 16) / n
             for i, b in enumerate(bins):
                 if b:
-                    h = (H - 18) * b / top
+                    h = (H - 30) * b / top      # the bars keep clear of the caption line above them
                     e.box(p, QtCore.QRectF(8 + i * bw, H - 6 - h, max(1.5, bw - 1), h), t["accent"])
             cur = v.table.currentIndex()
             if cur.isValid() and cur.row() < len(v.model_.rows):
