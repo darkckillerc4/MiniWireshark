@@ -568,7 +568,8 @@ def scope_head(p, w, h, ctx):
             e.vline(p, xx, h - 8, h, t["muted"], 1)
             e.text(p, xx, h / 2 - 8, "%d" % 10 ** k, f, t["muted"], "c" if k else "l", raw=True) if k < int(top) or xx < w - 60 else None
     e.text(p, 16, h / 2 - 8, e.T_(hm).upper() + "   " + e.fmt_size(e.nice(max(ctx["vmax"], 1)) / 4) + " / DIV" if kind == "device" and not BEG else
-           e.T_(hm).upper() + ("  \u00b7  " + e.T_("visits, log scale") if kind == "website" else ""),
+           (lambda s_: s_ if kind != "website" or QFontMetricsF(f).horizontalAdvance(s_) < w * .26 - 14
+            else e.T_(hm).upper())(e.T_(hm).upper() + ("  \u00b7  " + e.T_("visits, log scale") if kind == "website" else "")),
            f, t["muted"], raw=True)
 
 
