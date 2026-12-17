@@ -1446,6 +1446,26 @@ def overlap_checks(win, tag, name):
                      f"{b.objectName() or type(b).__name__} {rb.getRect()} ({x.width()}x{x.height()} px)")
     paint_cut_checks(win, tag, name, view)
     numeric_cell_checks(tag, name, view)
+    bare_button_checks(win, tag, name, view)
+
+
+def bare_button_checks(win, tag, name, view):
+    """Round 21: Root Help's 'Open data folder / Open logs / Show me' were bare words (a transparent button with a transparent
+    border). Action buttons inside a page (the ones named helpAction, and the page's own push buttons that are not in the
+    toolbar or the nav) must show an edge: the pixel on their border differs from the pixel 5 px outside the button."""
+    img = None
+    for b in view.findChildren(QtWidgets.QPushButton):
+        if not b.isVisibleTo(view) or not b.isVisible() or b.objectName() != "helpAction" or b.width() < 20:
+            continue
+        if img is None:
+            img = win.grab().toImage()
+        o = b.mapTo(win, QtCore.QPoint(0, 0))
+        y = o.y() + b.height() // 2
+        e, out = img.pixelColor(o.x(), y), img.pixelColor(max(0, o.x() - 5), y)
+        fill = img.pixelColor(o.x() + 4, o.y() + 4)      # a filled button (Sleek, Signal...) has no line but a ground of its own
+        if dist(e, out) < 40 and dist(fill, out) < 12:
+            fail(f"{tag}/{name}: button {b.text()!r} has no visible edge or ground (border pixel {e.name()}, inside {fill.name()}, "
+                 f"background {out.name()}): a bare word does not look pressable")
 
 
 _NUM_CELL = re.compile(r"^\s*[-+]?[\d][\d.,:\s]*(\s?(B|kB|MB|GB|s|ms|%|/s))?\s*$")

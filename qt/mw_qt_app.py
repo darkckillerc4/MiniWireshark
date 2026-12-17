@@ -4763,6 +4763,7 @@ def chrome_qss(k, look):
         QPushButton#stop {{ background:transparent; color:{fg};
             border:1px solid {fg}; }}
         QPushButton#stop:hover {{ background:{fg}; color:{bg}; }}
+        QPushButton#helpAction {{ border:1px solid {mix(bg, fg, .5)}; padding:0 10px; }}
         QPushButton#stop:disabled {{ background:transparent;
             color:{k['disabled']}; border:1px dashed {mix(bg, fg, .35)}; }}
         QToolButton#segment:checked {{ background:{fg}; border:0;
@@ -4790,6 +4791,7 @@ def chrome_qss(k, look):
         QPushButton#primary {{ background:{acc}; color:{bg};
             border:1px solid {acc}; font-weight:700; }}
         QPushButton#primary:hover {{ background:{mix(acc, bg, .15)}; }}
+        QPushButton#helpAction {{ border:1px solid {mix(bg, acc, .5)}; padding:0 10px; }}
         QToolButton#segment:checked {{ background:{mix(bg, acc, .32)}; color:{acc};
             border:1px solid {acc}; font-weight:700; }}
         QToolButton#segment:!checked {{ border:1px solid {mix(bg, acc, .5)}; }}

@@ -2337,6 +2337,8 @@ class HelpView(QtTab):
         self.logs_btn = QtWidgets.QPushButton(T("Open logs"))
         self.logs_btn.clicked.connect(lambda: QtGui.QDesktopServices.openUrl(
             QtCore.QUrl.fromLocalFile(str(m.PATHS.logs))))
+        self.folder_btn.setObjectName("helpAction")
+        self.logs_btn.setObjectName("helpAction")
         # the three questions people actually ask
         self.cards = QtWidgets.QWidget()
         cl = QtWidgets.QHBoxLayout(self.cards)
@@ -2388,7 +2390,9 @@ class HelpView(QtTab):
         col.addLayout(self.show_bar)
         tr = QtWidgets.QHBoxLayout()
         tr.setContentsMargins(20, 0, 0, 0)
-        tr.addWidget(QtWidgets.QLabel(T("Troubleshooting")))
+        trl = QtWidgets.QLabel(T("Troubleshooting") + ":")
+        trl.setObjectName("muted")
+        tr.addWidget(trl)
         tr.addWidget(self.folder_btn)
         tr.addWidget(self.logs_btn)
         tr.addStretch(1)
@@ -2433,7 +2437,7 @@ class HelpView(QtTab):
         t.setMinimumHeight(0)
         t.setMaximumHeight(big)
         if form == "Root":
-            t.setMaximumHeight(176)
+            t.setMaximumHeight(210)
             t.setMinimumHeight(88)             # a short window: the topic list scrolls, never covers the article
             QtCore.QTimer.singleShot(0, self._fit_root)
         else:
@@ -2444,7 +2448,19 @@ class HelpView(QtTab):
         self.cards.setFixedWidth(250 if qf == "strip" else 250 if form == "Fiber" else tw) if ((qf == "strip" and form != "Studio") or form == "Atlas" or form == "Fiber") else (
             self.cards.setMinimumWidth(0), self.cards.setMaximumWidth(big))
 
+    def _root_cards(self):
+        """Root shows the three questions as lines above the list in Advanced; in Beginner the list's own first group carries them (one place, five rows)."""
+        return self.win.style_name() == "Root" and not self.win.beginner_mode
+
+    def _sync_cards(self):
+        if self.win.style_name() == "Root" and self.cards.isVisibleTo(self) == self.win.beginner_mode:
+            self.cards.setVisible(not self.win.beginner_mode)
+            self.refill()
+            QtCore.QTimer.singleShot(0, self._fit_root)
+            QtCore.QTimer.singleShot(150, self._fit_root)
+
     def _fit_text(self, size=None):
+        self._sync_cards()
         doc = self.text.document()
         w = self.text.viewport().width()
         if w > 100 and abs(doc.textWidth() - w) > 1:
@@ -2464,7 +2480,7 @@ class HelpView(QtTab):
         lay = self.stage.layout()
         gaps = lay.spacing() * 2 if lay is not None else 12
         left = t.layout()
-        room = (self.stage.height() - self.cards.sizeHint().height() - need - gaps
+        room = (self.stage.height() - (self.cards.sizeHint().height() if self.cards.isVisibleTo(self) else 0) - need - gaps
                 - self.q.sizeHint().height() - (left.spacing() if left is not None and left.spacing() > 0 else 6) - 4)
         items = lst.pm.items
         def fit_rows(budget):
@@ -2479,7 +2495,7 @@ class HelpView(QtTab):
                 rows -= 1
                 used -= lst.item_h(items[rows])
             return rows, used
-        rows, used = fit_rows(min(room, 176 - 60))
+        rows, used = fit_rows(min(room, 180))
         if rows < min(3, len(items)):                # a short window: three whole rows at least, the page's text still fits
             rows, used = fit_rows(sum(lst.item_h(it) for it in items[:3]))
         fw = lst.frameWidth() * 2 if hasattr(lst, "frameWidth") else 0
@@ -2547,6 +2563,8 @@ class HelpView(QtTab):
         q = self.q.text().strip()
         items, n = [], 0
         topics = self._matches(q) if q else self.topics()
+        if not q and self._root_cards():       # the three questions are the lines above the list: not listed twice
+            topics = [tp for tp in topics if not tp.get("quick")]
         group = None
         for tp in topics:
             n += 1
@@ -2587,6 +2605,10 @@ class HelpView(QtTab):
 
     def on_style(self):
         self._compose()
+        self.cards.setVisible(self._form != "Root" or not self.win.beginner_mode)
+        self.refill()                                # Root leaves the three quick answers out of the list
+        QtCore.QTimer.singleShot(0, self._fit_root)
+        QtCore.QTimer.singleShot(200, self._fit_root)
         self.list.restyle()
         for card in self.quick_cards:
             card.update()
@@ -2635,6 +2657,7 @@ class HelpView(QtTab):
             btn = QtWidgets.QPushButton(
                 T("Show me") + ": " + (T(lbl) if tp.get("quick")
                                        else m.translate_text(lbl)))
+            btn.setObjectName("helpAction")          # a button looks like one in every look (Root and Phosphor draw bare words otherwise)
             btn.clicked.connect(lambda _b=False, tab=tab: self._go(tab))
             self.show_bar.addWidget(btn)
         self.show_bar.addStretch(1)
