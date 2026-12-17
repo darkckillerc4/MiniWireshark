@@ -1502,7 +1502,7 @@ def list_cols(p, w, h, words=None):
 
 
 # ---- Devices / Websites / Connections / Internet hosts as Classic tables
-_FR = {"device": (.26, .12, .16, .16, .15, .15),
+_FR = {"device": (.24, .10, .22, .15, .145, .145),
        "website": (.28, .18, .26, .12, .16),
        "flow": (.10, .27, .17, .20, .12, .14),
        "remote": (.28, .18, .20, .20, .14)}
@@ -1544,16 +1544,6 @@ def _table_row(L1, kind):
             s = fm.elidedText(s, Qt.ElideRight, int(cw - pad))
             tw = fm.horizontalAdvance(s)
             x = r.x() + cx + (cw - pad - tw if al == "r" else 0)
-            mu = re.match(r"^(.*\S)\s([kMGT]?[Bo])(/[sS])?$", s) if al == "r" else None
-            if mu:      # sizes and rates line up on the number: the unit sits in a column as wide as the widest ("MB"), so "351 B" and "2.0 kB" end alike
-                suf = mu.group(3) or ""
-                fmn = QtGui.QFontMetrics(fn)
-                uw = max(fmn.horizontalAdvance(u + suf) for u in ("B", "kB", "MB", "GB"))
-                ux = r.x() + cx + cw - pad - uw
-                num = mu.group(1)
-                p.drawText(QtCore.QPointF(ux - fmn.horizontalAdvance(num + " "), base), num)
-                p.drawText(QtCore.QPointF(ux, base), mu.group(2) + suf)
-                continue
             p.drawText(QtCore.QPointF(x, base), s)
         _hline(p, k, r.x(), r.right(), r.bottom() - 0.5)
         p.restore()

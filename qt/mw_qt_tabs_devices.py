@@ -103,7 +103,7 @@ class ShareBand(QtWidgets.QWidget):
         sys.modules["mw_qt_tabs_lists_paint"].BEG = bool(getattr(o.win, "beginner_mode", False))
         try:
             W, Hh = self.width(), self.height()
-            ctx = dict(p=p, e=eng, k=k, t=t, W=W, H=Hh, x0=8, w=W - 16, tot=tot[:6], whole=whole, top=max([v for _n, v in tot] + [1]), subs=subs,
+            ctx = dict(p=p, e=eng, k=k, t=t, W=W, H=Hh, x0=8, w=W - 16, tot=tot[:6], n_all=len(tot), whole=whole, top=max([v for _n, v in tot] + [1]), subs=subs,
                        f=eng.font(k, 13), fb=eng.font(k, 13, True), fm=eng.font(k, 12, role="mono"),
                        val=lambda v: (eng.fmt_size(v) if o.kind != "website" else eng.T_("%d visits") % v),
                        cols=[t["accent"], t["text"], t["muted"], eng.C(t["muted"], .6), eng.C(t["muted"], .4), eng.C(t["muted"], .3)])
@@ -404,14 +404,18 @@ def form_classic(c, title):
     e, p, t = c["e"], c["p"], c["t"]
     _head(c, title, 6)
     y = 32; bx = 8 + min(240, c["w"] * .3); bw = max(40, c["w"] - (bx - 8) - 130)
-    for n, v in c["tot"]:
-        if y + 24 > c["H"]:
-            break
+    rows = list(c["tot"]); drawn = 0
+    room = int((c["H"] - y) // 24)
+    if c.get("n_all", len(rows)) > room > 0:
+        room -= 1                       # the last line says how many rows are not drawn
+    for n, v in rows[:max(room, 0)]:
         e.text(p, 8, y, e.fit(n, c["f"], bx - 16), c["f"], t["text"], raw=True)
         e.box(p, QtCore.QRectF(bx, y + 5, bw, 8), t["border"])
         e.box(p, QtCore.QRectF(bx, y + 5, max(2, bw * v / c["whole"]), 8), c["cols"][0])
         e.text(p, c["x0"] + c["w"], y, "%s   %s" % (c["val"](v), pct(v, c["whole"])), c["f"], t["muted"], "r", raw=True)
-        y += 24
+        y += 24; drawn += 1
+    if drawn and c.get("n_all", drawn) > drawn:
+        e.text(p, 8, y, e.T_("%d more") % (c["n_all"] - drawn), c["f"], t["muted"], raw=True)
 
 
 FORMS = dict(Sleek=form_sleek, Signal=form_signal, Atlas=form_atlas, Scope=form_scope, Fiber=form_fiber, Blueprint=form_blueprint,
@@ -744,7 +748,7 @@ class RowsView(QtTab):
         if spec is None or not rows:
             self.list.setMaximumHeight(16777215); self.list.setMinimumHeight(0); return
         per = max(1, int((max(self.list.viewport().width(), 200) - 20) // spec.w)) if spec.mode == "tiles" else 1
-        need = -(-len(rows) // per) * self.cell.height() + 28
+        need = -(-len(rows) // per) * self.cell.height() + (4 if not look()[1] and spec.head else 28)      # Legacy: the head strip is its own widget, the frame hugs the last row
         room = max(self.height() - 180, 240)
         short = need < room * .8
         if short and getattr(spec, "foot", None) and room - need < 150:
