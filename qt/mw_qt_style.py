@@ -2226,7 +2226,12 @@ def phosphor(p, D, t, dark, st, w, h):
         text(p, ro[0] + 14, y + 20, val, font(st, 24), t["s1"] if i != 1 else t["s2"], raw=True)
         text(p, ro[0] + ro[2] - 14, y + 28, _blocks(v / mx, max(8, min(18, cw_ // 2))), fm, idle_tint(t["s1"] if i != 1 else t["s2"], t), "r", raw=True)
         sc_ = (T_("full bar = %s") % (fmt_rate(mx) if i < 3 else "%d/s" % mx)) + ("  " + T_("(off the scale)") if v > mx * 1.001 else "")      # every bar says what a full bar is, and a clipped one says so
-        text(p, ro[0] + ro[2] - 14, y + 2, sc_, fs, dim, "r", raw=True)
+        lw2_ = tw_(lab if beg else ("> " if i == idx else "  ") + lab, fm, True) + 14      # the note takes what the label leaves (fr labels are longer)
+        room_ = ro[2] - 28 - lw2_
+        if tw_(sc_, fs, True) > room_ and v > mx * 1.001:
+            sc_ = T_("full bar = %s") % (fmt_rate(mx) if i < 3 else "%d/s" % mx)
+        if room_ > 40:
+            text(p, ro[0] + ro[2] - 14, y + 2, fit(sc_, fs, room_), fs, dim, "r", raw=True)
     _live(p, 250)
     # ---- devices: name, size, a block bar
     vmax = max([d["up"] + d["down"] for d in D.busy()] + [1]); chw = QFontMetricsF(fm).horizontalAdvance("M")
