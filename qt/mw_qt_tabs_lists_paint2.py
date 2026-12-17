@@ -3,7 +3,7 @@ Private helper of mw_qt_tabs_devices.py; see mw_qt_tabs_lists_paint.py for the S
 import sys
 
 from PySide6.QtCore import QPointF, QRectF, Qt
-from PySide6.QtGui import QPainterPath, QPolygonF
+from PySide6.QtGui import QFontMetricsF, QPainterPath, QPolygonF
 
 L = sys.modules["mw_qt_tabs_lists_paint"]
 E, put, cy, val, news, share, total, sub_of, visited, widths, COLS = (
@@ -12,7 +12,7 @@ Spec = L.Spec
 
 
 # ---- Blueprint: schedule, line list, callouts -----------------------------------------------------------
-BP_FR = dict(device=(.25, .10, .27, .18, .10, .10), website=(.30, .22, .22, .10, .16),
+BP_FR = dict(device=(.25, .10, .27, .18, .10, .10), website=(.27, .20, .22, .15, .16),
              flow=(.10, .30, .22, .14, .12, .12), remote=(.30, .16, .20, .22, .12))
 NO_W = 46
 
@@ -35,10 +35,12 @@ def blueprint_row(kind):
                 e.vline(p, cx, r.y(), r.bottom(), ink, .6)
             s, raw = val(d, kind, cid)
             if cid == "times":
-                hw = (cw * .5 - 16) * share(d, vmax)
-                for k in range(int(hw // 5)):
-                    e.vline(p, cx + 8 + k * 5, r.y() + 8, r.bottom() - 8, ink, 1, .55)
-                put(p, cx + cw - 8, cy(r, 13), s, f, ink, "r", cw / 2)
+                tw_ = QFontMetricsF(f).horizontalAdvance(s) + 4         # the words keep their whole width; the tally takes what is left
+                hw = min(cw * .5, cw - 16 - tw_ - 10) * share(d, vmax)
+                if hw >= 5:
+                    for k in range(int(hw // 5)):
+                        e.vline(p, cx + 8 + k * 5, r.y() + 8, r.bottom() - 8, ink, 1, .55)
+                put(p, cx + cw - 8, cy(r, 13), s, f, ink, "r", cw - 16)
                 continue
             pad = 8
             put(p, cx + (pad if al == "l" else cw - pad), cy(r, 13), s, f, t["muted"] if cid in ("kind", "how", "who") else ink,
@@ -217,7 +219,7 @@ def studio_website(p, r, d, i, vmax, sel, t, dark, st):
     L.segs(p, x0, y + h / 2 - 12, x1 - x0, 24, n, lit, t["accent"], e.C(t["muted"], .22), 3, 2)
     put(p, x + w - 16, y + h / 2 - 20, e.T_("%d visits") % d.get("req", 0) if d.get("req") is not None else d.get("big", ""), e.num_font(st, 15, True), t["text"], "r", 112)
     if not d["active"]:
-        put(p, x + 16, y + h - 20, e.T_("Not encrypted"), e.font(st, 12), t["warn"], "l", lw, raw=True)
+        put(p, x + w - 16, y + h / 2 + 2, e.T_("Not encrypted"), e.font(st, 12), t["warn"], "r", 112, raw=True)
 
 
 def studio_flow(p, r, d, i, vmax, sel, t, dark, st):
