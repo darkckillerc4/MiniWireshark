@@ -282,8 +282,6 @@ class Atlas(M):
             ink.hl(0, W, y, t["border"], 1, .6)
         for k in (.17, .30, .43):
             p.setBrush(Qt.NoBrush); p.setPen(ink.e.pen(t["muted"], 1, [2, 5], .7)); p.drawEllipse(QPointF(*r), k * min(W, H) * 1.05, k * min(W, H) * 1.05)
-        pa = QPainterPath(QPointF(0, H * .82)); pa.cubicTo(W * .25, H * .62, W * .4, H * .98, W * .7, H * .78); pa.cubicTo(W * .85, H * .7, W * .95, H * .9, W, H * .84)
-        p.setPen(ink.e.pen(t["info"], 2.2, None, .5)); p.drawPath(pa)                   # a river
         ink.rect(QRectF(10, 10, W - 20, H - 20), None, t["text"], 2); ink.rect(QRectF(16, 16, W - 32, H - 32), None, t["text"], .8)
 
     def edges(self, ink, nodes, r, sel):

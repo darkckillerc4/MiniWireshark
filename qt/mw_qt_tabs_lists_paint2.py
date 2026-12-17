@@ -182,6 +182,8 @@ def studio_device(p, r, d, i, vmax, sel, t, dark, st):
     _plate(p, x, y, w, h, sel, t, st)
     f = e.font(st, 13, True)
     ln = e.wrap(d["name"], f, w - 20, 2)
+    if any(QFontMetricsF(f).horizontalAdvance(s_) > w - 20 for s_ in ln):         # one long word ("DESKTOP-GUEST7Q"): a size down, never a cut name
+        f = e.font(st, 11, True); ln = e.wrap(d["name"], f, w - 14, 2)
     for k, s in enumerate(ln):
         put(p, x + w / 2, y + 12 + k * 17, s, f, t["text"], "c", w - 20)
     put(p, x + w / 2, y + 50, d["ip"], e.num_font(st, 12), t["muted"], "c", w - 16)
@@ -193,10 +195,11 @@ def studio_device(p, r, d, i, vmax, sel, t, dark, st):
     on_ = t["muted"] if d.get("idle") else t["text"]        # stopped: the last reading, not lit
     L.vsegs(p, x + w / 2 - 44, my, mw_, mh, n, ld, on_, t["surf"], 3, 1)
     L.vsegs(p, x + w / 2 + 22, my, mw_, mh, n, lu, on_, t["surf"], 3, 1)
-    put(p, x + w / 2 - 33, my - 15, e.T_("In"), e.font(st, 12), t["muted"], "c", raw=True)
-    put(p, x + w / 2 + 33, my - 15, e.T_("Out"), e.font(st, 12), t["muted"], "c", raw=True)
-    ky = my + mh - mh * share(d, vmax)                         # the fader knob rides the level
-    e.box(p, QRectF(x + w / 2 - 10, ky - 6, 20, 12), t["muted"] if d.get("idle") else t["accent"], t["text"], 1, radius=2)
+    put(p, x + w / 2 - 33, my - 15, e.T_("Received") if L.BEG else e.T_("In"), e.font(st, 11 if L.BEG else 12), t["muted"], "c", raw=True)
+    put(p, x + w / 2 + 33, my - 15, e.T_("Sent") if L.BEG else e.T_("Out"), e.font(st, 11 if L.BEG else 12), t["muted"], "c", raw=True)
+    if not L.BEG:                                               # the fader knob rides the level (a Beginner has no use for an unlabelled knob)
+        ky = my + mh - mh * share(d, vmax)
+        e.box(p, QRectF(x + w / 2 - 10, ky - 6, 20, 12), t["muted"] if d.get("idle") else t["accent"], t["text"], 1, radius=2)
     put(p, x + w / 2, y + h - 66, e.fmt_size(total(d)), e.num_font(st, 15, True), t["text"], "c", w - 12)
     e.dot(p, x + w / 2 - 28, y + h - 25, 4.5, t["good"] if L.on(d) else t["muted"])            # a lamp and a word, not two lettered squares
     put(p, x + w / 2 - 18, y + h - 33, (e.T_("Last seen") if d["active"] and d.get("idle") else e.T_("Active")) if d["active"] else e.T_("Quiet"), e.font(st, 12), t["text"] if L.on(d) else t["muted"], "l", w / 2)
@@ -531,7 +534,7 @@ def register(L1):
     reg("Blueprint", "website", Spec("rows", 30, blueprint_row("website"), head=(30, blueprint_head), foot=(62, blueprint_foot)))
     reg("Blueprint", "flow", Spec("rows", 30, blueprint_flow, head=(30, blueprint_head), foot=(62, blueprint_foot)))
     reg("Blueprint", "remote", Spec("tiles", 96, blueprint_remote, w=250, foot=(62, blueprint_foot)))
-    reg("Studio", "device", Spec("tiles", 262, studio_device, w=146))
+    reg("Studio", "device", Spec("tiles", 262, studio_device, w=138))
     reg("Studio", "website", Spec("rows", 92, studio_website))
     reg("Studio", "flow", Spec("rows", 46, studio_flow))
     reg("Studio", "remote", Spec("tiles", 96, studio_remote, w=190))

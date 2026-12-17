@@ -52,10 +52,10 @@ class Base(B().Skin):
         cls.row_paint = lambda self, ink, r, e, st: self.idle_paint(ink, r, e, st) if e.get("idle") else paint0(self, ink, r, e, st)
 
     def idle_rh(self, e, cw):
-        return 30
+        return 50
 
     def idle_paint(self, ink, r, e, st):
-        """Not live: the check's name on one line, its last reading dimmed at the right (a hollow dash when it never ran)."""
+        """Not live: the check's whole name over its last reading, said in words ("Was fine at the last check" / "Never checked")."""
         t = ink.t; mono = "mono" if self.compact_idle == "mono" else None
         if self.compact_idle == "card":
             ink.rect(r.adjusted(0, 1, 0, -1), t["surf"], t["select"] if st.sel else t["border"], 1, self.idle_radius)
@@ -64,10 +64,9 @@ class Base(B().Skin):
             if st.sel:
                 ink.rect(r, t["select"], None, 1, 0, .3)
         x = r.x() + 12
-        ink.sev(x, r.center().y(), "unknown", False, 14)
-        ink.tx(x + 22, r.center().y() - 9, e["title"], 13, t["muted"] if self.compact_idle != "rule" else t["text"], False, mono, w=r.width() - 150)   # nothing is being measured: only the last result, dimmed
-        if e.get("last"):
-            ink.tx(r.right() - 12, r.center().y() - 8, T("Was fine"), 12, t["muted"], False, mono, align="r", w=110)
+        ink.sev(x, r.y() + 17, "unknown", False, 14)
+        ink.tx(x + 22, r.y() + 8, e["title"], 13, t["text"] if self.compact_idle != "card" else t["muted"], False, mono, w=r.width() - 48)
+        ink.tx(x + 22, r.y() + 28, T("Was fine at the last check") if e.get("last") else T("Never checked"), 12, t["muted"], False, mono, w=r.width() - 48)
 
     def nlines(self, board, e, px, w, n=2, role=None):
         eng, style, _d, _t = B().look()
@@ -218,7 +217,7 @@ class Scope(Base):
     idle_radius = 3
     """Readout panels. One state chip per card (FINE, CHECK or FIX): the card says it once, the section title groups it; the
     chip is the only lamp, no dial, because nothing here is measured on a continuous range."""
-    m, gap, head_h, minw = 14, 12, 26, 260
+    m, gap, head_h, minw = 14, 8, 24, 260
     idle_minw = 420            # the not-live chips hold whole check names: 3 across, not 5 cut ones
 
     def span(self, e):
@@ -319,7 +318,8 @@ class Fiber(Base):
         t = ink.t
         self._trunk(ink, r)
         ink.dot(r.x() + 12, r.center().y(), 4, t["muted"], None, .6)
-        ink.tx(r.x() + self.TX, r.center().y() - 9, e["title"], 13, t["muted"], False, w=r.width() - self.TX - 10)
+        ink.tx(r.x() + self.TX, r.center().y() - 9, e["title"], 13, t["muted"], False, w=r.width() - self.TX - 140)
+        ink.tx(r.right() - 10, r.center().y() - 8, T("Was fine") if e.get("last") else T("Never checked"), 12, t["muted"], False, align="r", w=120)
 
     def row_paint(self, ink, r, e, st):
         t = ink.t; c = col(ink, e); x = r.x(); sp = self._split(r.width())
@@ -407,7 +407,7 @@ class Blueprint(Base):
         if not self._beg:
             ink.tx(c[0] + 8, r.y() + 10, "%02d" % e["n"], 13, t["muted"], False, "mono", num=True)
         ink.sev(c[si] + 18, r.y() + 18, k, False, 16)                   # the state's own mark, not a form checkbox
-        wd = (T("Was fine") if e.get("last") else T("Not run yet")) if e.get("idle") else word(e)
+        wd = (T("Was fine") if e.get("last") else T("Never checked")) if e.get("idle") else word(e)
         ink.tx(c[si] + 34, r.y() + 10, wd, 13, t["text"] if loud(e) else t["muted"], loud(e), w=c[si + 1] - c[si] - 40)
         tl, dl = self._ls(e, st.W)
         self.multi(ink, c[ci] + 8, r.y() + 10, tl, 14, t["text"], 18, loud(e))
@@ -619,7 +619,7 @@ class Phosphor(Base):
             tag = "[ ok ]"                            # fine at its last check (lower case: a reading, not live) vs "[ -- ]": never checked
         if e.get("beg"):                              # plain words for a beginner, not a log level
             tag = {"danger": T("Needs attention"), "warning": T("Look at this"), "ok": T("Fine"), "info": T("Fine"),
-                   "unknown": (T("Was fine") if e.get("last") else T("Not run yet")) if e.get("stale") else T("Not checked")}[k].upper()
+                   "unknown": (T("Was fine") if e.get("last") else T("Never checked")) if e.get("stale") else T("Not checked")}[k].upper()
         fg = t["text"]
         if st.sel or loud(e):
             c0 = t["accent"] if st.sel else t["danger"] if k == "danger" else t["muted"]

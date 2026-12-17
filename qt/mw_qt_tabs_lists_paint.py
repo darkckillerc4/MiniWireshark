@@ -561,7 +561,9 @@ def scope_head(p, w, h, ctx):
     e = E(); t = ctx["t"]; st = ctx["st"]; f = e.font(st, 12, role="mono")
     e.hline(p, 0, w, h - .5, t["text"], 1, .3)
     kind = ctx["kind"]; hm = ctx["words"].get("title") or ""
-    if kind == "website":                               # the log axis the traces are drawn on: a label at each decade
+    if kind == "website" and BEG:                       # Beginner: names and visits only; the share bar below is the one chart
+        pass
+    elif kind == "website":                               # the log axis the traces are drawn on: a label at each decade
         top = max(math.log10(max(ctx["vmax"], 10)), 1); x0, x1 = 16 + w * .26, w - 130
         for k in range(int(top) + 1):
             xx = x0 + (x1 - x0) * k / top
@@ -569,7 +571,7 @@ def scope_head(p, w, h, ctx):
             e.text(p, xx, h / 2 - 8, "%d" % 10 ** k, f, t["muted"], "c" if k else "l", raw=True) if k < int(top) or xx < w - 60 else None
     e.text(p, 16, h / 2 - 8, e.T_(hm).upper() + "   " + e.fmt_size(e.nice(max(ctx["vmax"], 1)) / 4) + " / DIV" if kind == "device" and not BEG else
            (lambda s_: s_ if kind != "website" or QFontMetricsF(f).horizontalAdvance(s_) < w * .26 - 14
-            else e.T_(hm).upper())(e.T_(hm).upper() + ("  \u00b7  " + e.T_("visits, log scale") if kind == "website" else "")),
+            else e.T_(hm).upper())(e.T_(hm).upper() + ("  \u00b7  " + (e.T_("visits") if BEG else e.T_("visits, log scale")) if kind == "website" else "")),
            f, t["muted"], raw=True)
 
 
@@ -580,6 +582,10 @@ def scope_website(p, r, d, i, vmax, sel, t, dark, st):
         e.box(p, r, e.C(t["accent"], .12))
     x0, x1 = r.x() + 16 + w * .26, r.right() - 130           # 130: the value ("60 visits") keeps clear of the marker
     top = max(math.log10(max(vmax, 10)), 1)
+    if BEG:                                             # one chart only (the share bar below): here just the name and the visits
+        put(p, r.x() + 16, cy(r, 13), d["name"], f, t["text"], w=w * .6)
+        put(p, r.right() - 16, cy(r, 13), d["pair"][1] if d.get("pair") else "", e.num_font(st, 13, role="mono"), t["text"], "r")
+        return
     for k in range(int(top) + 1):
         e.vline(p, x0 + (x1 - x0) * k / top, r.y(), r.bottom(), t["text"], 1, .12, [1, 3])
     put(p, r.x() + 16, cy(r, 13), d["name"], f, t["text"], w=w * .26 - 14)
