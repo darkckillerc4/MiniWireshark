@@ -1478,7 +1478,7 @@ def scope(p, D, t, dark, st, w, h):
     for i in range(1, 10): vline(p, ix + iw * i / 10, iy, iy + th, t["text"], 1, .30, [1, 4])
     hline(p, ix, ix + iw, iy + th / 2, t["text"], 1, .45); vline(p, ix + iw / 2, iy, iy + th, t["text"], 1, .45)
     _e, now_s = _clock()
-    DIVV = nice125(D.top / 4); STOP = DIVV * 4   # four divisions, each a round number
+    DIVV = D.top / 4; STOP = DIVV * 4   # four divisions; the top of the plot IS the dial's full scale (one scale story: dial, axis and note agree)
     cen = iy + th * .5; sc_ = th * .46 / STOP
     UPTOP = nice(max(D.up_max + [1]) * 1.1); usc = th * .46 / UPTOP    # upload: its own scale, drawn below the centre line
     fa_ = font(st, FLOOR, role="mono")
@@ -1495,12 +1495,7 @@ def scope(p, D, t, dark, st, w, h):
     text(p, ix + 6, cen - fh_ - 2, "0", fa_, t["muted"], raw=True)      # above the centre line: the traces run on and under it
     upcap_ = up_cap(UPTOP)      # the upload scale note sits UNDER the frame (below), not on the traces
     dn = [(D.X(ix, iw, i), iy + th * .5 - min(v, STOP) / STOP * th * .46) for i, v in enumerate(D.dn_mean)]
-    x_data = D.X(ix, iw, 0)
-    if x_data - ix > 3 * D.sw(iw):
-        p.save(); p.setBrush(QBrush(C(t["muted"], .35), Qt.BDiagPattern)); p.setPen(Qt.NoPen); p.drawRect(QRectF(ix, iy, x_data - ix, th)); p.restore()
-        fnd_ = font(st, FLOOR, True, role="mono")
-        if x_data - ix > tw_(T_("No data"), fnd_, True) + 84:      # beside the axis numbers, never under them
-            text(p, x_data - 8, iy + 6, T_("No data"), fnd_, t["muted"], "r", raw=True)
+    # no hatch and no 'No data' beside a live trace (round 21): the plot simply starts where the first sample is
     tr = trace(dn, D, D.sw(iw), linear=True)
     if not reduced_motion():   # persistence: the last three sweeps fade behind the live trace
         hist = _ANIM.setdefault("trail", [])
