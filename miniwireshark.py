@@ -4044,7 +4044,7 @@ class _LoaderBar(tk.Frame):
             self.lh, self.pw = 18, 44
         under = 10 if (graticule or kind == "meter") else 0
         if kind == "trace" and labels:
-            under = 22
+            under = 36
         self.under = under
         self.ch = max(height + 2 * self.pad, 18 if kind == "trace" else 0,
                       self.lh if pct_at == "right" else 0) + under
@@ -4179,6 +4179,9 @@ class _LoaderBar(tk.Frame):
                 yy = y0 + i * h / 4.0
                 c.create_line(1, yy, w - 2, yy, fill=self.track)
             xe = (w - 2) * frac
+            c.create_line(1, cy, w - 2, cy, fill=self.track, width=2)     # the idle trace: never an empty screen
+            if xe <= 2:
+                c.create_line(1, cy, 14, cy, fill=lk["accent"], width=2)
             if xe > 2:
                 pts = []
                 x = 1.0
@@ -4228,7 +4231,7 @@ class _LoaderBar(tk.Frame):
                               fill=_blend(lk["accent"], "#ffffff", .6))
             if self.labels:
                 f = self.fonts.get("small")
-                yy = cy + r + 12
+                yy = cy + r + 20
                 c.create_text(0, yy, text=self.labels[0], anchor="w",
                               fill=lk["muted"], font=f)
                 c.create_text(w, yy, text=self.labels[1], anchor="e",
@@ -4410,7 +4413,7 @@ class LoaderWindow(tk.Frame):
         self.left = left
         self.mrow = tk.Frame(left, bg=self.bg)
         self.swiss_tab = tk.Frame(left, bg=self.accent, height=6, width=64)
-        msz = 20 if self.term else 28 if self.swiss or self.scope else 40
+        msz = 20 if self.term else 28 if self.swiss or self.scope else 52 if style == "Fiber" else 40
         self.mark = tk.Canvas(self.mrow, width=msz, height=msz, bg=self.bg,
                               highlightthickness=0, bd=0)
         draw_fin_mark(self.mark, 0, 0, msz, self.accent)
@@ -4477,7 +4480,7 @@ class LoaderWindow(tk.Frame):
         # Legacy: the classic window's regions in miniature: the navy band with
         # the name, a framed panel, and the state band (same words, same colours)
         dark_ = resolve_theme(self.config.get("appearance.theme", "Light") if self.config else "Light") == "Dark"
-        self.lg_band = tk.Frame(self, bg="#2b4166" if dark_ else "#385587", padx=22, pady=12)
+        self.lg_band = tk.Frame(self, bg="#2b4166" if dark_ else "#385587", padx=28, pady=12)
         self.lg_mark = tk.Canvas(self.lg_band, width=26, height=26, bg=self.lg_band["bg"], highlightthickness=0, bd=0)
         draw_fin_mark(self.lg_mark, 0, 0, 26, "#ffffff")
         self.lg_mark.pack(side="left")
@@ -4488,7 +4491,7 @@ class LoaderWindow(tk.Frame):
         self.hair_a = tk.Frame(body, bg=self.accent, height=1)
         self.hair_b = tk.Frame(body, bg=self.line, height=1)
         self.readout = tk.Label(body, text=translate_text("CH1   1 s/div   DC"), bg=self.bg,
-                                fg=self.muted, font=fn["small"],
+                                fg=self.muted, font=fn["sub"],
                                 anchor="w")
         self.tblock = tk.Canvas(body, width=460, height=54, bg=self.bg,
                                 highlightthickness=0, bd=0)
@@ -4677,7 +4680,6 @@ class LoaderWindow(tk.Frame):
             # over a left-aligned title, a ruler (ticks) for the bar and
             # the plate number as its caption
             self.left.pack(anchor="w", fill="x")
-            self.rules_top.pack(before=self.left, anchor="w", pady=(0, 24))
             self.mrow.pack(anchor="w")
             self.mark.pack(side="left")
             self.title_lbl.pack(side="left", padx=(12, 0))
@@ -4686,9 +4688,6 @@ class LoaderWindow(tk.Frame):
                                       fg=self.muted)
             self.status_lbl.pack(fill="x", pady=(52, 0), before=self.card)
             self.progress.pack(fill="x", pady=(12, 6), before=self.card)
-            # the plate number is the sheet's caption: on the frame's bottom edge (placed, so it never sizes the window)
-            self.plate_lbl.place(x=40, rely=1, y=-26, anchor="sw")
-            self.plate_lbl.lift()
         elif boot and self.fiber:
             self.left.pack(anchor="center")
             self.mrow.pack()
@@ -4697,8 +4696,8 @@ class LoaderWindow(tk.Frame):
             self.status_lbl.configure(anchor="center", justify="center",
                                       font=self._font_names["sub"],
                                       fg=self.muted)
-            self.progress.pack(fill="x", pady=(34, 4), before=self.card)
-            self.status_lbl.pack(fill="x", pady=(4, 0), before=self.card)
+            self.progress.pack(fill="x", pady=(30, 4), before=self.card)
+            self.status_lbl.pack(fill="x", pady=(8, 0), before=self.card)
         elif boot and self.scope:
             # an instrument panel: left-aligned readout in a hairline frame,
             # the bar over a graticule, the percentage at the bar's end
@@ -4717,7 +4716,7 @@ class LoaderWindow(tk.Frame):
             # holding the step and the bar, the state band along the bottom
             self.lg_band.pack(fill="x", before=self.hdr)
             self.left.pack(anchor="w", fill="x")
-            self.sub_lbl.configure(anchor="w")
+            self.sub_lbl.configure(anchor="w", padx=0)
             self.body.configure(highlightthickness=1, highlightbackground=self.line,
                                 highlightcolor=self.line, padx=20, pady=16)
             self.body.pack_configure(fill="x", expand=False, padx=28, pady=(0, 0))
