@@ -524,7 +524,7 @@ class Phosphor(Base):
         self._beg = bool(board.ctx.get("beg"))
         if not serious(e):
             return 26
-        return 8 + 20 * self.titn(e, 14, cw - self._tx() - 90, 3, True, "mono") + 20 * self.wrapn(board, e, 14, cw - 90, 3, "mono") + 38
+        return 8 + 20 * self.titn(e, 14, cw - self._tx() - 90, 3, True, "mono") + 20 * self.wrapn(board, e, 14, cw - self._tx() - 90, 3, "mono") + 38
 
     def decor(self, ink, board, W, H):
         t = ink.t
@@ -555,7 +555,7 @@ class Phosphor(Base):
         ink.tx(r.right(), y + 4, e["when"], 14, fg if st.sel else t["muted"], False, "mono", align="r", num=True)
         if s:
             h0 = ink.para(r.x() + self._tx(), y + 4, title, 14, fg, r.width() - self._tx() - 90, 3, True, "mono")
-            h = ink.para(r.x() + self._tx(), y + 8 + h0, e["meaning"], 14, t["text"], r.width() - 90, 3, False, "mono")
+            h = ink.para(r.x() + self._tx(), y + 8 + h0, e["meaning"], 14, t["text"], r.width() - self._tx() - 90, 3, False, "mono")
             buttons(ink, r.x() + self._tx(), y + 12 + h0 + h, e, r.width() - self._tx())
         else:
             ink.tx(r.x() + self._tx(), y + 4, title, 14, fg, False, "mono", w=r.width() - self._tx() - 90)

@@ -320,9 +320,9 @@ class Scope(M):
         for i, k in enumerate((.25, .5, .75, 1.0)):
             p.setBrush(Qt.NoBrush); p.setPen(ink.e.pen(t["border"], 1.3)); p.drawEllipse(QPointF(*r), R * k, R * k)
             if not self.beg:
-                ink.tx(r[0] + R * k + 4, r[1] + 3, ("%d " % (i + 1)) + T("hop"), 12, t["muted"], False, "mono")
+                ink.tx(r[0] + R * k + 4, r[1] - 16 - 14 * (i % 2), ("%d " % (i + 1)) + T("hop"), 12, t["muted"], False, "mono")
             elif i in (0, 3):                                       # plain words: nearer the router / further out
-                ink.tx(r[0] + R * k + 4, r[1] + 3, T("Close") if i == 0 else T("Further"), 12, t["muted"], False, "mono")
+                ink.tx(r[0] + R * k + 4, r[1] - 16 - 14 * (i % 2), T("Close") if i == 0 else T("Further"), 12, t["muted"], False, "mono")
         ink.hl(r[0] - R, r[0] + R, r[1], t["border"], 1); ink.vl(r[0], r[1] - R, r[1] + R, t["border"], 1)
         if not LIVE[0]:
             return                                                  # idle: rings only, no live sweep
@@ -501,21 +501,30 @@ class Swiss(M):
 
     def place(self, nodes, W, H):
         n = len(nodes); per = max(1, int((W - 72) // 212))
+        while per < n and 148 + (math.ceil(n / per) - 1) * 126 + 100 > H - 16 and (W - 72) / (per + 1) >= 172:
+            per += 1                                          # a last row of cards that would not fit whole: one more column instead
         if per < n <= 2 * per:
             per = max(3, math.ceil(n / 2))                    # two even rows, never a row and a stub
         self.per = per; self.W = W; self.H = H; self.CW = (W - 72) / per
         rows = max(1, math.ceil(n / per))
+        cap = max(1, int((H - 16 - 148 + 14) // 126))            # rows of whole cards the page holds
+        self.more = max(0, n - cap * per)
+        if self.more:
+            rows = cap
         self.CH = int(max(112, min(240, (H - 190) / rows - 14)))
         self.top_w = max([x["w"] for x in nodes] + [1])
         for i, nd in enumerate(nodes):
             r_, c = divmod(i, per)
             nd["x"] = 36 + c * self.CW + self.CW / 2; nd["y"] = 176 + r_ * (self.CH + 14)
+            nd["hide"] = r_ >= rows
         return (60, 60)
 
     def bg(self, ink, W, H, r):
         t = ink.t
         ink.hl(36, W - 36, 112, t["text"], 4)                         # one heavy rule under the router block
         ink.tx(212, 50, T("Every device below is on this router."), 14, t["muted"], w=W - 260)
+        if getattr(self, "more", 0):
+            ink.tx(212, 74, T("%d more devices are listed on the Devices page.") % self.more, 14, t["muted"], w=W - 260)
         for gx in [36 + i * self.CW for i in range(self.per + 1)]:    # the faint modular grid
             ink.vl(gx, 130, max(H - 20, 140), t["line"], 1, .5)
 
@@ -523,6 +532,8 @@ class Swiss(M):
         pass
 
     def node(self, ink, n, r, sel):
+        if n.get("hide"):
+            return                                                    # a row that would not fit whole: the note under the router says so
         t = ink.t; x = n["x"] - self.CW / 2 + 8; y = n["y"] - 28; w = self.CW - 16; h = self.CH - 12
         ink.rect(QRectF(x, y, w, h), t["select"] if sel else t["bg"], t["line"], 1, 0)
         ink.rect(QRectF(x, y, w, 4), t["danger"] if n["alert"] else t["text"])
@@ -555,7 +566,7 @@ class Root(M):
         for i, (_k, _s, n) in enumerate(self.lines):
             if n:
                 n["x"], n["y"] = 60, 64 + i * self.LH + 11
-        self.W = W
+        self.W = W; self.H = H
         return (30, 40)
 
     def group_word(self, k):
@@ -581,25 +592,37 @@ class Root(M):
         n_all = sum(1 for l in self.lines if l[2])
         yb = 64 + len(self.lines) * self.LH + 8
         ink.tx(24, yb, "%d %s, %s %s" % (n_all, T("devices"), ink.e.fmt_size(tot), T("moved")), 14, t["muted"], False, "mono")
-        # below the tree the page uses its full width: the legend in three columns, then what the "!!" marks are about
+        # below the tree the page uses its full width: the legend in three columns, then what the "!!" marks are about;
+        # each block is drawn only when it fits whole (the "?" popover holds the legend anyway), never as a cut line
+        H = getattr(self, "H", 99999) - 6
         cw3 = max(260, (c[3] + c[4] - 24) / 3)
-        ink.tx(24, yb + 40, T("What the marks mean") if self.beg else "$ cat legend", 14, t["accent"], True, "mono")
-        bm = ("\u25cf", "\u25d0", "\u25cb", "?") if self.beg else ("[H]", "[M]", "[L]", "[?]")
-        for j, (mark, what) in enumerate(((bm[0], T("sure it is a real device")), (bm[1], T("probably real")), (bm[2], T("not sure")),
-                                          (bm[3], T("not confirmed")), (T("Alert") if self.beg else "!!", T("an open alert")),
-                                          (T("Offline") if self.beg else "(%s)" % T("offline"), T("not seen lately")))):
-            x_ = 24 + (j % 3) * cw3; y_ = yb + 66 + (j // 3) * 22
-            ink.tx(x_, y_, mark, 14, t["danger"] if mark in ("!!", T("Alert")) else t["text"], True, "mono")
-            ink.tx(x_ + 90, y_, what, 14, t["muted"], False, "mono", w=cw3 - 100)
-        ya = yb + 132
-        ink.tx(24, ya, T("Open alerts") + ":" if getattr(self, "beg", False) else "$ grep '!!' lan", 14, t["accent"], True, "mono")
+        cur = yb + 40
+        if cur + 64 <= H:
+            ink.tx(24, cur, T("What the marks mean") if self.beg else "$ cat legend", 14, t["accent"], True, "mono")
+            bm = ("\u25cf", "\u25d0", "\u25cb", "?") if self.beg else ("[H]", "[M]", "[L]", "[?]")
+            marks = (T("Alert") if self.beg else "!!", T("Offline") if self.beg else "(%s)" % T("offline"))
+            mx = max([90] + [ink.tw(m_, 14, True, "mono") + 14 for m_ in bm + marks])
+            for j, (mark, what) in enumerate(((bm[0], T("sure it is a real device")), (bm[1], T("probably real")), (bm[2], T("not sure")),
+                                              (bm[3], T("not confirmed")), (T("Alert") if self.beg else "!!", T("an open alert")),
+                                              (T("Offline") if self.beg else "(%s)" % T("offline"), T("not seen lately")))):
+                x_ = 24 + (j % 3) * cw3; y_ = cur + 26 + (j // 3) * 22
+                ink.tx(x_, y_, mark, 14, t["danger"] if mark in ("!!", T("Alert")) else t["text"], True, "mono")
+                ink.tx(x_ + mx, y_, what, 14, t["muted"], False, "mono", w=cw3 - mx - 10)
+            cur += 92
         hot = [l[2] for l in self.lines if l[2] and l[2]["alert"]]
-        for j, n_ in enumerate(hot[:4]):
-            ink.tx(24, ya + 26 + j * 22, n_["label"] if self.beg else "!! " + n_["label"].lower(), 14, t["danger"], True, "mono", w=cw3 * 1.5)
-            ink.tx(24 + cw3 * 1.5, ya + 26 + j * 22, T("open alert"), 14, t["muted"], False, "mono", w=cw3)
-        if not hot:
-            ink.tx(24, ya + 26, ("" if self.beg else "# ") + T("No open alerts on these devices."), 14, t["muted"], False, "mono", w=cw3 * 2)
-        ink.tx(24, ya + 36 + 22 * max(1, min(4, len(hot))) + 10, ("" if self.beg else "# ") + T("Lines are logical: they show who uses the router, not the cables."), 14, t["muted"], False, "mono", w=c[3] + c[4] - 24)
+        k = max(1, min(4, len(hot)))
+        while k > 1 and cur + 26 + (k - 1) * 22 + 16 > H:
+            k -= 1
+        if cur + 26 + 16 <= H:
+            ink.tx(24, cur, T("Open alerts") + ":" if getattr(self, "beg", False) else "$ grep '!!' lan", 14, t["accent"], True, "mono")
+            for j, n_ in enumerate(hot[:k]):
+                ink.tx(24, cur + 26 + j * 22, n_["label"] if self.beg else "!! " + n_["label"].lower(), 14, t["danger"], True, "mono", w=cw3 * 1.5)
+                ink.tx(24 + cw3 * 1.5, cur + 26 + j * 22, T("open alert"), 14, t["muted"], False, "mono", w=cw3)
+            if not hot:
+                ink.tx(24, cur + 26, ("" if self.beg else "# ") + T("No open alerts on these devices."), 14, t["muted"], False, "mono", w=cw3 * 2)
+            cur += 36 + 22 * k + 10
+            if cur + 16 <= H:
+                ink.tx(24, cur, ("" if self.beg else "# ") + T("Lines are logical: they show who uses the router, not the cables."), 14, t["muted"], False, "mono", w=c[3] + c[4] - 24)
         for i, (ind, s, n) in enumerate(self.lines):
             y = 64 + i * self.LH
             if ind == 0:
@@ -637,7 +660,7 @@ class Root(M):
 # ------------------------------------------------------------------ Phosphor: a vector CRT radar
 class Phosphor(M):
     def bg(self, ink, W, H, r):
-        t = ink.t; p = ink.p; R = .46 * min(W, H)
+        t = ink.t; p = ink.p; R = min(.46 * min(W, H), min(W, H) / 2 - 30)      # the compass words (R + 16) stay whole inside the frame
         for k in (.33, .66, 1.0):
             p.setBrush(Qt.NoBrush); p.setPen(ink.e.pen(t["muted"], 1, [2, 4])); p.drawEllipse(QPointF(*r), R * k, R * k)
         for i in range(36):

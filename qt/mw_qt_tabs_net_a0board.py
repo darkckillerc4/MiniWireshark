@@ -250,7 +250,7 @@ class Board(QtWidgets.QAbstractScrollArea):
         pad = 0
         if self.total > full + 4:
             fit = max([c[0].bottom() for c in cells if c[0].bottom() <= full] or [0])
-            if fit > 0.5 * full and 2 <= full - fit < min(140, 0.35 * full):
+            if fit > 0.5 * full and 2 <= full - fit < min(220, 0.45 * full):
                 pad = int(full - fit)
         if pad != self._pad:
             self._pad = pad
