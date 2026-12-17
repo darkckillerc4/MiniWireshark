@@ -3718,11 +3718,13 @@ class RowSnap(QtCore.QObject):
         super().__init__(view)
         self.v, self.win = view, win
         view.installEventFilter(self)
+        # at once: a scroll moves the cut row, and the strip must follow before the next paint (connected here, not when the
+        # mode is first set: a list may already scroll by row by then, and would never be connected)
+        view.verticalScrollBar().valueChanged.connect(self.now)
         try:
-            view.model().layoutChanged.connect(self.soon)
-            view.model().rowsInserted.connect(self.soon)
-            view.model().rowsRemoved.connect(self.soon)
-            view.model().modelReset.connect(self.soon)
+            for sig in (view.model().layoutChanged, view.model().rowsInserted, view.model().rowsRemoved, view.model().modelReset):
+                sig.connect(self.now)       # at once (the edges come from the row heights, not the view's lazy layout) ...
+                sig.connect(self.soon)      # ... and once more when the view has caught up
         except Exception:      # noqa: BLE001
             pass
         self.soon()
@@ -3756,9 +3758,8 @@ class RowSnap(QtCore.QObject):
             old = v.property("snapBottom") or 0
             if v.verticalScrollMode() != v.ScrollMode.ScrollPerItem:
                 v.setVerticalScrollMode(v.ScrollMode.ScrollPerItem)
-                v.verticalScrollBar().valueChanged.connect(self.now)   # at once: a scroll moves the cut row, and the strip must follow before the next paint
             extra = 0
-            if m.rowCount() > 1 and v.verticalScrollBar().maximum() + old > 0:
+            if m.rowCount() > 1:
                 if old:                                  # measure against the full viewport, not the shortened one
                     v.setViewportMargins(0, head, 0, 0)
                 vp_h = v.viewport().height()
