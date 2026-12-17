@@ -408,6 +408,20 @@ class LaneDelegate(_OneCol):
 RailDelegate = LaneDelegate
 
 
+def type_compact(view):
+    """Swiss packets: Advanced is a compact one-line list (30 px rows), Beginner keeps the two-line reading rows."""
+    return not bool(getattr(view.win, "beginner_mode", False))
+
+
+def type_geo(W):
+    """Swiss compact row: number | from -> to | protocol and what it is | length | time (x of each, widths)."""
+    xt, xl = W - 10, W - 108
+    x0 = 90
+    w1 = max(200, int((xl - 90 - 90) * .46))
+    xm = x0 + w1 + 16
+    return x0, w1, xm, max(60, xl - 80 - xm), xl, xt
+
+
 class TypeHead(QtWidgets.QWidget):
     """Swiss: one small caption line over the type list that names what each
     column of figures is (number, who to whom, length, time)."""
@@ -450,8 +464,17 @@ class TypeHead(QtWidgets.QWidget):
             p.end()
             return
         tx(c, p, 70, y, T("No."), f, mu, 66, "r")
-        tx(c, p, 90, y, T("From \u2192 to, protocol and what it is"), f, mu, W - 180)
         tm = T("Time") + (" (s)" if v.ctx.time_zero() else "")
+        if type_compact(v):        # Advanced: one line per packet, a column each, so a screenful of packets can be scanned
+            x0, w1, xm, wm, xl, xt = type_geo(W)
+            tx(c, p, x0, y, T("From \u2192 to"), f, mu, w1)
+            tx(c, p, xm, y, T("Protocol and what it is"), f, mu, wm)
+            tx(c, p, xl, y, T("Length"), f, mu, 70, "r")
+            tx(c, p, xt, y, tm, f, mu, 90, "r")
+            c.eng.hline(p, 0, W, self.height() - .5, t["text"], 1)
+            p.end()
+            return
+        tx(c, p, 90, y, T("From \u2192 to, protocol and what it is"), f, mu, W - 180)
         tx(c, p, W - 10, y, T("Length") + " / " + tm, f, mu, 150, "r")
         c.eng.hline(p, 0, W, self.height() - .5, t["text"], 1)
         p.end()
@@ -475,6 +498,17 @@ class TypeDelegate(_OneCol):
         fg = t["bg"] if sel else t["text"]
         mu = t["bg"] if sel else t["muted"]
         e.hline(p, r.x(), r.right(), r.bottom() - .5, t["text"] if not sel else fg, 1)
+        if type_compact(v):
+            x0, w1, xm, wm, xl, xt = type_geo(r.width())
+            cy = r.center().y()
+            tx(c, p, r.x() + 70, cy, str(d["no"]), c.nf(15, True), fg, 66, "r")
+            tx(c, p, r.x() + x0, cy, arrow_text(v, d), c.f(13, True), fg, w1)
+            info = v.model_.data(idx.siblingAtColumn(7))
+            tx(c, p, r.x() + xm, cy, "%s  /  %s" % (d["proto"], info), c.f(12), mu, wm)
+            tx(c, p, r.x() + xl, cy, "%s B" % d["length"], c.nf(13, True), fg, 70, "r")
+            tx(c, p, r.x() + xt, cy, v.time_text(d) + (" s" if v.ctx.time_zero() else ""), c.nf(12), mu, 90, "r")
+            p.restore()
+            return
         tx(c, p, r.x() + 70, r.center().y(), str(d["no"]), c.nf(24, True), fg, 66, "r")
         x0, w = r.x() + 90, r.width() - 90 - 76
         y1, y2 = r.y() + r.height() * .34, r.y() + r.height() * .74

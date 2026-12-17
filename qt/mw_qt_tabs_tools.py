@@ -1349,7 +1349,8 @@ class PacketsView(QtTab):
             if i in self._cw and i in shown:
                 t.setColumnWidth(i, self._cw[i])
         used = sum(t.columnWidth(i) for i in shown if i != info)
-        short = used + 150 - avail
+        keep = 130 if self._mode == "margin" else 150
+        short = used + keep - avail
         if short > 0:
             for i in (2, 3):
                 if i in shown and short > 0:
@@ -1440,7 +1441,7 @@ class PacketsView(QtTab):
             sp.widget(1).setSizes([int(W * .58), int(W * .42)])
         elif mode == "margin":
             sp.setSizes([int(W * .62), int(W * .38)])
-            sp.widget(0).setSizes([int(H * .6), int(H * .4)])
+            sp.widget(0).setSizes([int(H * .68), int(H * .32)])
         elif mode == "rail":
             sp.setSizes([int(H * .62), int(H * .38)])
             sp.widget(1).setSizes([int(W * .45), int(W * .55)])
@@ -1699,9 +1700,12 @@ class PacketsView(QtTab):
             base = (80, 96, 230, 230, 120, 90, 80)
         elif mode == "console":
             base = (56, 76, 130, 130, 92, 76, 56)
+        elif mode == "margin":              # Atlas: the table shares the plate with the bytes, so Source and Destination get what a
+            base = (50, 66, 144, 144, 62, 54, 0)      # name like Living-Room-TV.local needs and Info keeps the rest
         for i, w in enumerate(base):
             head = str(self.model_.headerData(i, Qt.Horizontal))
-            self.table.setColumnWidth(i, max(w, int(fm.horizontalAdvance(head.upper()) * 1.2) + 28))
+            hw = int(fm.horizontalAdvance(head) * 1.1) + 22 if mode == "margin" else int(fm.horizontalAdvance(head.upper()) * 1.2) + 28
+            self.table.setColumnWidth(i, max(w, hw))
         self._cw = {i: self.table.columnWidth(i) for i in (2, 3)}
 
     def _table_mode(self, mode):
@@ -1717,6 +1721,9 @@ class PacketsView(QtTab):
         base = {"mail": 56, "board": 42, "console": 36, "rail": 44, "type": 46, "log": 22,
                 "tty": 20}.get(mode) or \
             qa.TABLE_SPEC.get(self.win.style_name(), {}).get("row", 28)
+        if mode == "type" and not self.win.beginner_mode:
+            base = 30                          # Advanced Swiss: compact one-line rows (a pro scans a capture), see type_compact
+        self.dl_type.ROW = base if mode == "type" else self.dl_type.ROW
         t.base_rh = base                       # the row height the look wants; the table shares its height out whole
         t.verticalHeader().setDefaultSectionSize(base)
         one = {"mail": self.dl_mail, "rail": self.dl_rail, "type": self.dl_type, "log": self.dl_log}
@@ -1749,6 +1756,8 @@ class PacketsView(QtTab):
             self._cw = {i: t.columnWidth(i) for i in (2, 3)}
             t.setItemDelegateForColumn(1, self.dl_left_end)
             t.setItemDelegateForColumn(7, self.dl_left_end)
+        if mode == "margin":
+            t.setColumnHidden(6, True)           # Atlas: the connection number is in the details; its room goes to the addresses
         if mode == "console":
             t.setColumnHidden(6, True)           # the desk list is the narrower pane
             t.setItemDelegateForColumn(5, self.dl_meter)

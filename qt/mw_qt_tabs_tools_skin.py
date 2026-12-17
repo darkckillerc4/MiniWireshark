@@ -919,8 +919,8 @@ class ProtoDelegate(QtWidgets.QStyledItemDelegate):
         elif st == "Atlas":
             f = c.serif(14)
             f.setItalic(True)
-            tx(c, p, x, cy, proto.lower(), f, fg, w)
-            e.hline(p, x, x + min(w, twid(proto, f)), cy + 9, col, 1.5)
+            e.vline(p, x + 1, cy - 7, cy + 7, col, 2.5)      # a margin tick in the protocol's colour: an underline read as a link
+            tx(c, p, x + 9, cy, proto.lower(), f, fg, w - 9)
         elif st == "Scope":
             tx(c, p, x, cy, "[%s]" % proto, c.mono(12, True), col if not sel else fg, w)
         elif st == "Fiber":
