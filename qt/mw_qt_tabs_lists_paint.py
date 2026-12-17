@@ -561,7 +561,14 @@ def scope_head(p, w, h, ctx):
     e = E(); t = ctx["t"]; st = ctx["st"]; f = e.font(st, 12, role="mono")
     e.hline(p, 0, w, h - .5, t["text"], 1, .3)
     kind = ctx["kind"]; hm = ctx["words"].get("title") or ""
-    e.text(p, 16, h / 2 - 8, e.T_(hm).upper() + "   " + e.fmt_size(e.nice(max(ctx["vmax"], 1)) / 4) + " / DIV" if kind == "device" and not BEG else e.T_(hm).upper(),
+    if kind == "website":                               # the log axis the traces are drawn on: a label at each decade
+        top = max(math.log10(max(ctx["vmax"], 10)), 1); x0, x1 = 16 + w * .26, w - 130
+        for k in range(int(top) + 1):
+            xx = x0 + (x1 - x0) * k / top
+            e.vline(p, xx, h - 8, h, t["muted"], 1)
+            e.text(p, xx, h / 2 - 8, "%d" % 10 ** k, f, t["muted"], "c" if k else "l", raw=True) if k < int(top) or xx < w - 60 else None
+    e.text(p, 16, h / 2 - 8, e.T_(hm).upper() + "   " + e.fmt_size(e.nice(max(ctx["vmax"], 1)) / 4) + " / DIV" if kind == "device" and not BEG else
+           e.T_(hm).upper() + ("  \u00b7  " + e.T_("visits, log scale") if kind == "website" else ""),
            f, t["muted"], raw=True)
 
 
@@ -570,7 +577,7 @@ def scope_website(p, r, d, i, vmax, sel, t, dark, st):
     e = E(); f = e.font(st, 13, role="mono"); w = r.width(); cyy = r.y() + r.height() / 2
     if sel:
         e.box(p, r, e.C(t["accent"], .12))
-    x0, x1 = r.x() + 16 + w * .26, r.right() - 90
+    x0, x1 = r.x() + 16 + w * .26, r.right() - 130           # 130: the value ("60 visits") keeps clear of the marker
     top = max(math.log10(max(vmax, 10)), 1)
     for k in range(int(top) + 1):
         e.vline(p, x0 + (x1 - x0) * k / top, r.y(), r.bottom(), t["text"], 1, .12, [1, 3])

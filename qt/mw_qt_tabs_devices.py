@@ -241,9 +241,11 @@ def form_scope(c, title):
         tx = x0 + w * i / 4
         e.vline(p, tx, ay, ay + 5, t["muted"], 1)
         e.text(p, min(max(tx, x0 + 14), x0 + w - 14), ay + 7, "%d%%" % (i * 25), c["fm"], t["muted"], "c", raw=True)
-    if c["H"] >= 130:                                # a key under the scale for any segment too narrow to name itself
+    if c["H"] >= 130 and any(w * v / c["whole"] <= 60 for _n, v in c["tot"]):   # a key only for the segments too narrow to name themselves
         ky = ay + 32
         for i, (nm, v) in enumerate(c["tot"][:4]):
+            if w * v / c["whole"] > 60:
+                continue
             kx = x0 + i * min(260, w / 4)
             e.box(p, QtCore.QRectF(kx, ky + 4, 10, 10), e.C(t["accent"], .55 if i == 0 else .32 if i == 1 else .2), t["accent"], 1)
             e.text(p, kx + 16, ky, e.fit("%s  %s" % (pct(v, c["whole"]), nm), c["fm"], 200), c["fm"], t["muted"], raw=True)
