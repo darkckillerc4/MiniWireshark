@@ -1,0 +1,547 @@
+"""MiniWireshark V6 Modern on Qt: list compositions, part 2 (Blueprint, Studio, Swiss, Root, Phosphor).
+Private helper of mw_qt_tabs_devices.py; see mw_qt_tabs_lists_paint.py for the Spec / registry."""
+import sys
+
+from PySide6.QtCore import QPointF, QRectF, Qt
+from PySide6.QtGui import QFontMetricsF, QPainterPath, QPolygonF
+
+L = sys.modules["mw_qt_tabs_lists_paint"]
+E, put, cy, val, news, share, total, sub_of, visited, widths, COLS = (
+    L.E, L.put, L.cy, L.val, L.news, L.share, L.total, L.sub_of, L.visited, L.widths, L.COLS)
+Spec = L.Spec
+
+
+# ---- Blueprint: schedule, line list, callouts -----------------------------------------------------------
+BP_FR = dict(device=(.25, .10, .27, .18, .10, .10), website=(.27, .20, .22, .15, .16),
+             flow=(.10, .30, .22, .14, .12, .12), remote=(.30, .16, .20, .22, .12))
+NO_W = 46
+
+
+def blueprint_row(kind):
+    def paint(p, r, d, i, vmax, sel, t, dark, st):
+        e = E(); ink = t["text"]; f = e.font(st, 13); x0, w = r.x() + 8, r.width() - 16
+        if sel:
+            e.box(p, r, e.C(t["accent"], .14))
+        e.hline(p, x0, x0 + w, r.bottom() - .5, ink, .6)
+        e.vline(p, x0, r.y(), r.bottom(), ink, .6)
+        e.vline(p, x0 + w, r.y(), r.bottom(), ink, .6)
+        e.vline(p, x0 + NO_W, r.y(), r.bottom(), ink, .6)
+        tag = dict(device="", website="S-", flow="L-", remote="H-")[kind]
+        put(p, x0 + NO_W / 2, cy(r, 13), L.rank_no(d, i, "%d" if L.BEG else tag + "%02d"), e.num_font(st, 12), t["muted"], "c")
+        xs = widths(BP_FR[kind], w - NO_W)
+        for n, ((cid, _l, al), (cx, cw)) in enumerate(zip(COLS[kind], xs)):
+            cx += x0 + NO_W
+            if n:
+                e.vline(p, cx, r.y(), r.bottom(), ink, .6)
+            s, raw = val(d, kind, cid)
+            if cid == "times":
+                tw_ = QFontMetricsF(f).horizontalAdvance(s) + 4         # the words keep their whole width; the tally takes what is left
+                hw = min(cw * .5, cw - 16 - tw_ - 10) * share(d, vmax)
+                if hw >= 5:
+                    for k in range(int(hw // 5)):
+                        e.vline(p, cx + 8 + k * 5, r.y() + 8, r.bottom() - 8, ink, 1, .55)
+                put(p, cx + cw - 8, cy(r, 13), s, f, ink, "r", cw - 16)
+                continue
+            pad = 8
+            put(p, cx + (pad if al == "l" else cw - pad), cy(r, 13), s, f, t["muted"] if cid in ("kind", "how", "who") else ink,
+                al, cw - 2 * pad, raw=cid not in ("state", "status", "kind", "how"))
+    return paint
+
+
+def blueprint_flow(p, r, d, i, vmax, sel, t, dark, st):
+    """A line list: from, an arrow cell, to, purpose, time, data."""
+    e = E(); ink = t["text"]; f = e.font(st, 13); x0, w = r.x() + 8, r.width() - 16
+    if sel:
+        e.box(p, r, e.C(t["accent"], .14))
+    e.hline(p, x0, x0 + w, r.bottom() - .5, ink, .6)
+    fr = (.22, .05, .26, .20, .13, .14)
+    put(p, x0 + 23, cy(r, 13), L.rank_no(d, i, "%d" if L.BEG else "L-%02d"), e.num_font(st, 12), t["muted"], "c")
+    e.vline(p, x0, r.y(), r.bottom(), ink, .6); e.vline(p, x0 + w, r.y(), r.bottom(), ink, .6); e.vline(p, x0 + NO_W, r.y(), r.bottom(), ink, .6)
+    cells = [(d["ip"], "l", ink), (None, "c", ink), (d["name"], "l", ink), (sub_of(d, "flow"), "l", t["muted"]),
+             (d.get("dur", ""), "r", ink), (e.fmt_size(total(d)), "r", ink)]
+    for n, ((cx, cw), (s, al, col)) in enumerate(zip(widths(fr, w - NO_W), cells)):
+        cx += x0 + NO_W
+        if n:
+            e.vline(p, cx, r.y(), r.bottom(), ink, .6)
+        if s is None:
+            L.arrow(p, cx + 8, cx + cw - 8, r.y() + r.height() / 2, ink if d["active"] else t["danger"], 1, 5)
+            continue
+        put(p, cx + (8 if al == "l" else cw - 8), cy(r, 13), s, f, col, al, cw - 16, raw=n != 3)
+
+
+def blueprint_remote(p, r, d, i, vmax, sel, t, dark, st):
+    """A detail callout: a numbered circle, a leader, a title box."""
+    e = E(); ink = t["text"]; x, y, w, h = r.x() + 8, r.y() + 8, r.width() - 16, r.height() - 16
+    if sel:
+        e.box(p, QRectF(x - 4, y - 4, w + 8, h + 8), e.C(t["accent"], .12))
+    cx, cyy = x + 24, y + 24
+    p.setPen(e.pen(ink, 1)); p.setBrush(e.C(t["bg"])); p.drawEllipse(QPointF(cx, cyy), 16, 16); p.setBrush(Qt.NoBrush)
+    put(p, cx, cyy - 8, "%d" % (i + 1), e.num_font(st, 13), ink, "c")
+    e.hline(p, cx + 16, x + 58, cyy, ink, .8)
+    e.box(p, QRectF(x + 58, y, w - 58, h), None, ink, .8)
+    e.hline(p, x + 58, x + w, y + 26, ink, .6)
+    put(p, x + 66, y + 5, d["name"], e.font(st, 13, True), ink, w=w - 74)
+    put(p, x + 66, y + 32, d["ip"], e.num_font(st, 12), t["muted"], w=w - 74)
+    put(p, x + 66, y + 50, sub_of(d, "remote"), e.font(st, 12), t["muted"], w=w - 74)
+    put(p, x + w - 8, y + h - 20, e.fmt_size(total(d)), e.num_font(st, 12), ink, "r")
+
+
+def blueprint_device(p, r, d, i, vmax, sel, t, dark, st):
+    """Blueprint Devices: an equipment schedule, not a grid. A drawing tag, the name over its kind and address, the device's share
+    as a dimension line with arrowheads and witness lines, then the two figures; rows are separated by a dashed rule, never boxed."""
+    e = E(); ink = t["text"]; fb = e.font(st, 13, True); fs = e.font(st, 12)
+    x0, w = r.x() + 8, r.width() - 16
+    if sel:
+        e.box(p, r, e.C(t["accent"], .14))
+    e.hline(p, x0, x0 + w, r.bottom() - .5, ink, .6, .55, [2, 3])
+    x = x0
+    if not L.BEG:                                          # the tag only in Advanced: Beginner has no drawing numbers
+        e.box(p, QRectF(x0, r.y() + (r.height() - 22) / 2, 44, 22), None, ink, .8)
+        put(p, x0 + 22, cy(r, 12), L.rank_no(d, i, "%d" if L.BEG else "D-%02d"), e.num_font(st, 12), t["muted"], "c")
+        x += 56
+    nw = max(120, w * .30 - (x - x0))
+    put(p, x, r.y() + 6, d["name"], fb, ink, w=nw)
+    ex = news(d)
+    put(p, x, r.y() + 24, " \u00b7 ".join(s_ for s_ in (val(d, "device", "kind")[0] if val(d, "device", "kind")[0] != d["name"] else "", d["ip"]) if s_), fs, t["muted"], w=nw, raw=True)
+    dx0, dx1 = x0 + w * .38, x0 + w * .64
+    y = r.center().y(); share_ = share(d, vmax)
+    if total(d) > 0:
+        xe = dx0 + max(26, (dx1 - dx0) * share_)
+        e.vline(p, dx0, y - 9, y + 9, ink, 1); e.vline(p, xe, y - 9, y + 9, ink, 1)
+        e.hline(p, dx0, xe, y, ink, 1)
+        p.setPen(Qt.NoPen); p.setBrush(e.C(ink))
+        for sx, dx in ((dx0, 1), (xe, -1)):
+            p.drawPolygon(QPolygonF([QPointF(sx, y), QPointF(sx + dx * 8, y - 3), QPointF(sx + dx * 8, y + 3)]))
+        p.setBrush(Qt.NoBrush)
+        pc = "%d%%" % round(100 * total(d) / max(1, d.get("_sum", 1))) if d.get("_sum") else ""
+        put(p, xe + 10, cy(r, 13), pc, e.num_font(st, 12), ink, w=48)
+    if ex:
+        put(p, dx0, r.y() + 3, ex, fs, t["danger"], w=dx1 - dx0, raw=False)
+    put(p, x0 + w * .84, cy(r, 13), e.fmt_size(d["down"]), e.num_font(st, 13), ink, "r", w * .12)
+    put(p, x0 + w - 8, cy(r, 13), e.fmt_size(d["up"]), e.num_font(st, 13), t["muted"], "r", w * .12)
+
+
+def blueprint_device_head(p, w, h, ctx):
+    e = E(); t = ctx["t"]; st = ctx["st"]; ink = t["text"]; f = e.font(st, 12, True)
+    x0 = 8; ww = w - 16
+    off = 0 if L.BEG else 56
+    e.text(p, x0 + off, h / 2 - 8, e.T_("Device"), f, ink, raw=True)
+    e.text(p, x0 + ww * .38, h / 2 - 8, e.T_("Share of traffic"), f, ink, raw=True)
+    e.text(p, x0 + ww * .84, h / 2 - 8, e.T_("Download"), f, ink, "r", raw=True)
+    e.text(p, x0 + ww - 8, h / 2 - 8, e.T_("Upload"), f, ink, "r", raw=True)
+    e.hline(p, x0, x0 + ww, h - 6, ink, 2)
+    e.hline(p, x0, x0 + ww, h - 2, ink, .6)
+
+
+def blueprint_head(p, w, h, ctx):
+    e = E(); t = ctx["t"]; st = ctx["st"]; ink = t["text"]; f = e.font(st, 12, True); kind = ctx["kind"]
+    x0 = 8; e.box(p, QRectF(x0, 2, w - 16, h - 4), t["raised"], ink, .6)
+    e.text(p, x0 + NO_W / 2, h / 2 - 8, "#" if L.BEG else "No.", f, ink, "c", raw=True)
+    fr = BP_FR[kind]
+    cols = COLS[kind]
+    if kind == "flow":
+        fr = (.22, .05, .26, .20, .13, .14)
+        cols = [("who", "Device", "l"), ("x", "", "c"), ("name", "Connected to", "l"), ("kind", "Purpose", "l"), ("dur", "Open for", "r"), ("data", "Data", "r")]
+    for (cid, lab, al), (cx, cw) in zip(cols, widths(fr, w - 16 - NO_W)):
+        cx += x0 + NO_W
+        e.vline(p, cx, 2, h - 2, ink, .6)
+        if lab:
+            e.text(p, cx + (8 if al == "l" else cw - 8), h / 2 - 8, e.fit(e.T_(ctx["words"].get(cid, lab)), f, cw - 16), f, ink, al, raw=True)
+    e.vline(p, x0 + NO_W, 2, h - 2, ink, .6)
+
+
+def blueprint_foot(p, w, h, ctx):
+    """The title block: the drawing's own corner box."""
+    e = E(); t = ctx["t"]; st = ctx["st"]; ink = t["text"]; f = e.font(st, 12); fb = e.font(st, 13, True)
+    bw = min(w - 16, 560); x0 = w - 8 - bw
+    e.box(p, QRectF(x0, 8, bw, h - 12), None, ink, 1)
+    cells = [(ctx["title"], bw * .38), (e.T_("Items"), bw * .17), (e.T_("Data moved") if ctx["kind"] != "website" else e.T_("Visits"), bw * .25), (e.T_("Sheet"), bw * .20)]
+    if L.BEG:                                        # Beginner: no sheet number, a plain summary strip
+        cells = cells[:3]; cells[0] = (cells[0][0], bw * .46); cells[1] = (cells[1][0], bw * .22); cells[2] = (cells[2][0], bw * .32)
+    vals = [ctx["note"], "%d" % len(ctx["rows"]), e.fmt_size(sum(total(d) for d in ctx["rows"])) if ctx["kind"] != "website" else "%d" % sum(total(d) for d in ctx["rows"]),
+            ctx["folio"].replace("Sheet ", "").replace("Feuille ", "").replace("Hoja ", "")]
+    x = x0
+    for (lab, cw), v in zip(cells, vals):
+        if x > x0:
+            e.vline(p, x, 8, h - 4, ink, .6)
+        e.text(p, x + 8, 12, lab if x > x0 else e.T_("Summary" if L.BEG else "Schedule"), f, t["muted"], raw=True)
+        put(p, x + 8, 30, v, fb, ink, w=cw - 14)
+        x += cw
+
+
+# ---- Studio: channel strips, patch bay -------------------------------------------------------------------
+def _plate(p, x, y, w, h, sel, t, st):
+    e = E()
+    e.box(p, QRectF(x, y, w, h), t["raised"], t["accent"] if sel else t["border"], 2 if sel else 1, radius=3)
+    e.hline(p, x + 1, x + w - 1, y + 1.5, t["text"], 1, .18)
+
+
+def studio_device(p, r, d, i, vmax, sel, t, dark, st):
+    """A mixer channel: name on top, dashed-block fader and meter, level at the bottom, M / S squares."""
+    e = E(); x, y, w, h = r.x() + 6, r.y() + 6, r.width() - 12, r.height() - 12
+    _plate(p, x, y, w, h, sel, t, st)
+    f = e.font(st, 13, True)
+    ln = e.wrap(d["name"], f, w - 20, 2)
+    if any(QFontMetricsF(f).horizontalAdvance(s_) > w - 20 for s_ in ln):         # one long word ("DESKTOP-GUEST7Q"): a size down, never a cut name
+        f = e.font(st, 11, True); ln = e.wrap(d["name"], f, w - 14, 2)
+    for k, s in enumerate(ln):
+        put(p, x + w / 2, y + 12 + k * 17, s, f, t["text"], "c", w - 20)
+    put(p, x + w / 2, y + 50, d["ip"], e.num_font(st, 12), t["muted"], "c", w - 16)
+    my, mh = y + 86, h - 86 - 74
+    n = 20
+    mw_ = 22
+    ld = max(0, round(n * share(dict(d, v=d["down"]), vmax))) if d["down"] else 0           # the left meter is what came in, the right one what went out
+    lu = max(0, round(n * share(dict(d, v=d["up"]), vmax))) if d["up"] else 0
+    on_ = t["muted"] if d.get("idle") else t["text"]        # stopped: the last reading, not lit
+    L.vsegs(p, x + w / 2 - 44, my, mw_, mh, n, ld, on_, t["surf"], 3, 1)
+    L.vsegs(p, x + w / 2 + 22, my, mw_, mh, n, lu, on_, t["surf"], 3, 1)
+    put(p, x + w / 2 - 33, my - 15, e.T_("Received") if L.BEG else e.T_("In"), e.font(st, 11 if L.BEG else 12), t["muted"], "c", raw=True)
+    put(p, x + w / 2 + 33, my - 15, e.T_("Sent") if L.BEG else e.T_("Out"), e.font(st, 11 if L.BEG else 12), t["muted"], "c", raw=True)
+    if not L.BEG:                                               # the fader knob rides the level (a Beginner has no use for an unlabelled knob)
+        ky = my + mh - mh * share(d, vmax)
+        e.box(p, QRectF(x + w / 2 - 10, ky - 6, 20, 12), t["muted"] if d.get("idle") else t["accent"], t["text"], 1, radius=2)
+    put(p, x + w / 2, y + h - 66, e.fmt_size(total(d)), e.num_font(st, 15, True), t["text"], "c", w - 12)
+    e.dot(p, x + w / 2 - 28, y + h - 25, 4.5, t["good"] if L.on(d) else t["muted"])            # a lamp and a word, not two lettered squares
+    put(p, x + w / 2 - 18, y + h - 33, (e.T_("Last seen") if d["active"] and d.get("idle") else e.T_("Active")) if d["active"] else e.T_("Quiet"), e.font(st, 12), t["text"] if L.on(d) else t["muted"], "l", w / 2)
+
+
+def studio_website(p, r, d, i, vmax, sel, t, dark, st):
+    """A channel strip per site, the only place the sites are listed: name and who used it on the left, an LED meter to the busiest
+    site, the visits and the share on the right. (The share band under the list is off for Studio websites: no name or share twice.)"""
+    e = E(); x, y, w, h = r.x() + 5, r.y() + 5, r.width() - 10, r.height() - 10
+    _plate(p, x, y, w, h, sel, t, st)
+    nm, _s, tail = d["name"].partition(" \u00b7 ")
+    lw = min(360, w * .34)
+    put(p, x + 16, y + 16, nm, e.font(st, 16, True), t["text"], "l", lw - 16, raw=True)
+    who = d.get("ip", "")
+    sub = (e.T_("Used by") + " " + who) if who and who != "\u2014" else ""
+    put(p, x + 16, y + 40, tail, e.font(st, 12), t["muted"], "l", lw - 16, raw=True)
+    put(p, x + 16, y + 58 if tail else y + 40, sub, e.font(st, 12), t["muted"], "l", lw - 16, raw=True)
+    x0, x1 = x + lw + 16, x + w - 130
+    n = max(8, int((x1 - x0) // 17)); lit = max(1, round(n * share(d, vmax))) if total(d) else 0
+    L.segs(p, x0, y + h / 2 - 12, x1 - x0, 24, n, lit, t["accent"], e.C(t["muted"], .22), 3, 2)
+    put(p, x + w - 16, y + h / 2 - 20, e.T_("%d visits") % d.get("req", 0) if d.get("req") is not None else d.get("big", ""), e.num_font(st, 15, True), t["text"], "r", 112)
+    if not d["active"]:
+        put(p, x + w - 16, y + h / 2 + 2, e.T_("Not encrypted"), e.font(st, 12), t["warn"], "r", 112, raw=True)
+
+
+def studio_flow(p, r, d, i, vmax, sel, t, dark, st):
+    """A patch cable: a jack at each end, a sagging cable, the amount on a tag."""
+    e = E(); x, w = r.x() + 12, r.width() - 24; cyy = r.y() + r.height() / 2 - 4; f = e.font(st, 13)
+    if sel:
+        e.box(p, r.adjusted(4, 2, -4, -2), e.C(t["accent"], .10), t["accent"], 1)
+    a, b = x + w * .20, x + w * .62
+    put(p, a - 20, cy(r, 13) - 4, d["ip"], f, t["text"], "r", w * .18)
+    put(p, b + 20, cy(r, 13) - 4, d["name"], f, t["text"], w=w * .34 - 20)
+    path = QPainterPath(); path.moveTo(a, cyy); path.cubicTo(a + 30, cyy + 20, b - 30, cyy + 20, b, cyy)
+    p.setPen(e.pen(t["text"] if d["active"] else t["danger"], 2.5, None if d.get("open") else [4, 3], .85)); p.drawPath(path)
+    for xx in (a, b):
+        e.box(p, QRectF(xx - 7, cyy - 7, 14, 14), t["surf"], t["text"], 1.5, radius=7)
+        e.box(p, QRectF(xx - 2.5, cyy - 2.5, 5, 5), t["text"], radius=3)
+    put(p, (a + b) / 2, cyy + 10, e.fmt_size(total(d)), e.num_font(st, 12), t["muted"], "c")
+    put(p, r.right() - 14, cy(r, 12) - 4, d.get("dur", ""), e.font(st, 12), t["muted"], "r")
+    e.hline(p, r.x() + 12, r.right() - 12, r.bottom() - .5, t["border"], 1)
+
+
+def studio_remote(p, r, d, i, vmax, sel, t, dark, st):
+    """A patch-bay jack with its label strip."""
+    e = E(); x, y, w, h = r.x() + 5, r.y() + 5, r.width() - 10, r.height() - 10
+    _plate(p, x, y, w, h, sel, t, st)
+    cx, cyy = x + 26, y + h / 2 - 8
+    e.box(p, QRectF(cx - 12, cyy - 12, 24, 24), t["surf"], t["text"], 1.5, radius=12)
+    e.box(p, QRectF(cx - 6, cyy - 6, 12, 12), t["text"] if total(d) else t["border"], radius=6)
+    put(p, x + 50, y + 10, d["name"], e.font(st, 13, True), t["text"], w=w - 58)
+    put(p, x + 50, y + 30, d["ip"], e.num_font(st, 12), t["muted"], w=w - 58)
+    e.box(p, QRectF(x + 10, y + h - 20, w - 20, 10), t["surf"])
+    L.segs(p, x + 10, y + h - 20, w - 20, 10, 16, max(1, round(16 * share(d, vmax))), t["text"], t["surf"], 2, 1)
+
+
+# ---- Swiss: grid, poster, ledger ------------------------------------------------------------------------
+def swiss_device(p, r, d, i, vmax, sel, t, dark, st):
+    e = E(); ink = t["text"]; x, w = r.x() + 8, r.width() - 16
+    if sel:
+        e.box(p, r, e.C(t["accent"], .12))
+    e.hline(p, x, x + w, r.bottom() - .5, ink, 1)
+    col = w / 12
+    put(p, x, r.y() + 9, d["name"], e.font(st, 17, True), ink, w=col * 6 - 12)
+    put(p, x, r.y() + 32, sub_of(d, "device"), e.font(st, 13), t["muted"], w=col * 6 - 12)
+    put(p, x + col * 6.5, r.y() + 10, d["ip"], e.num_font(st, 14), ink, w=col * 2.6)
+    ex = news(d)
+    if ex:
+        put(p, x + col * 6.5, r.y() + 32, ex, e.font(st, 13), ink, w=col * 2.6, raw=False)
+    put(p, x + w - 4, r.y() + 10, e.fmt_size(total(d)), e.num_font(st, 17, True), ink, "r")
+    bw = col * 2.4; bx = x + w - 4 - bw                              # a hairline bar to the busiest device: the unit is the size above
+    e.box(p, QRectF(bx, r.y() + 36, bw, 11), e.C(t["muted"], .25))
+    e.box(p, QRectF(bx, r.y() + 36, max(4, bw * share(d, vmax)), 11), ink if not d.get("idle") else t["muted"])
+
+
+def swiss_head(p, w, h, ctx):
+    e = E(); t = ctx["t"]; st = ctx["st"]; ink = t["text"]; f = e.font(st, 12, True); x = 8; ww = w - 16; col = ww / 12
+    e.hline(p, x, x + ww, h - 1, ink, 2)
+    kind = ctx["kind"]
+    heads = dict(device=((0, "name", "l"), (6.5, "addr", "l"), (12, "down", "r")),
+                 website=((1.2, "name", "l"), (12, "times", "r")),
+                 flow=((0, "state", "l"), (1.5, "name", "l"), (6, "who", "l"), (8.8, "dur", "r"), (12, "data", "r")),
+                 remote=())[kind]
+    for c, cid, al in heads:
+        lab = ctx["words"].get(cid, dict((a, b) for a, b, _ in COLS[kind]).get(cid, ""))
+        if kind == "device" and cid == "down":
+            lab = ctx["words"].get("data", "Data moved")
+        e.text(p, x + col * c, h - 22, e.T_(lab), f, ink, al, raw=True)
+
+
+def swiss_website(p, r, d, i, vmax, sel, t, dark, st):
+    """A poster list: the site in 32 px, the count as a quiet numeral, no bars."""
+    e = E(); ink = t["text"]; x, w = r.x() + 8, r.width() - 16; col = w / 12
+    if sel:
+        e.box(p, r, e.C(t["accent"], .12))
+    e.hline(p, x, x + w, r.bottom() - .5, ink, 1)
+    put(p, x, r.y() + 11, L.rank_no(d, i), e.num_font(st, 14), t["muted"])
+    put(p, x + col * 1.2, r.y() + 8, d["name"], e.font(st, 20, True), ink, w=col * 7)
+    put(p, x + col * 1.2, r.y() + 34, visited(d), e.font(st, 13), t["muted"], w=col * 8)
+    put(p, x + w - 4, r.y() + 10, d["pair"][1] if d.get("pair") else "", e.num_font(st, 18, True), ink, "r")
+    if not d["active"]:
+        put(p, x + w - 4, r.y() + 34, e.T_("Not encrypted"), e.font(st, 13), ink, "r", raw=True)
+
+
+def swiss_flow(p, r, d, i, vmax, sel, t, dark, st):
+    e = E(); ink = t["text"]; x, w = r.x() + 8, r.width() - 16; col = w / 12; f = e.font(st, 14)
+    if sel:
+        e.box(p, r, e.C(t["accent"], .12))
+    e.hline(p, x, x + w, r.bottom() - .5, ink, .5)
+    put(p, x, cy(r, 14), L.state_word(d, "flow"), e.font(st, 14, True), ink, w=col * 1.4, raw=False)
+    put(p, x + col * 1.5, cy(r, 14), d["name"], f, ink, w=col * 4.3)
+    put(p, x + col * 6, cy(r, 14), d["ip"], f, t["muted"], w=col * 2.6)
+    put(p, x + col * 8.8, cy(r, 14), d.get("dur", ""), e.num_font(st, 14), ink, "r")
+    put(p, x + w - 4, cy(r, 14), e.fmt_size(total(d)), e.num_font(st, 14, True), ink, "r")
+
+
+def swiss_remote(p, r, d, i, vmax, sel, t, dark, st):
+    """A ranked typographic tile: rule on top, the amount as the headline, the host below."""
+    e = E(); ink = t["text"]; x, y, w = r.x() + 8, r.y(), r.width() - 16
+    if sel:
+        e.box(p, r.adjusted(2, 0, -2, 0), e.C(t["accent"], .12))
+    e.hline(p, x, x + w, y + 1, ink, 2)
+    put(p, x, y + 8, L.rank_no(d, i), e.num_font(st, 13), t["muted"])
+    put(p, x, y + 26, e.fmt_size(total(d)), e.num_font(st, 32, True), ink, w=w)
+    put(p, x, y + 70, d["name"], e.font(st, 15, True), ink, w=w)
+    put(p, x, y + 92, " · ".join(s for s in (d["ip"], sub_of(d, "remote")) if s and s != d["name"]), e.font(st, 13), t["muted"], w=w)
+
+
+# ---- Root: ps / netstat / tcpdump / ls -l ------------------------------------------------------------------
+def _term_row(p, r, t, sel, f, e):
+    if sel:
+        e.box(p, r, t["text"])
+    return t["bg"] if sel else t["text"], t["bg"] if sel else t["muted"]
+
+
+def root_cols(w, ch):
+    """Character columns of Root's Devices (ps): the speed meter takes what the width allows; the legend uses the same."""
+    n = int(max(16, min(46, w / ch - 87)))
+    return dict(ip=34, bar=52, nbar=n, rx=52 + n + 4, tx=52 + n + 20, pc=52 + n + 32)      # 15 chars under "Download" in French
+
+
+def root_row(kind):
+    def paint(p, r, d, i, vmax, sel, t, dark, st):
+        e = E(); f = e.font(st, 13, role="mono"); ch = QFontMetricsF_adv(f)
+        ink, mute = _term_row(p, r, t, sel, f, e)
+        x = r.x() + 12; y = cy(r, 13); w = r.width() - 24
+        def c(n):                      # n characters from the left
+            return x + ch * n
+        if kind == "device":           # ps: STAT NAME IP [bar] SIZE
+            put(p, c(0), y, ("\u25cf" if L.on(d) else "\u25cb") if L.BEG else ("R" if L.on(d) else "S"), f, ink)
+            put(p, c(3), y, d["name"], f, ink, w=ch * 30)
+            put(p, c(34), y, d["ip"], f, mute, w=ch * 16)
+            g = root_cols(w, ch)
+            n = g["nbar"]; lit = max(1, round(share(d, vmax) * n)) if total(d) else 0
+            if L.BEG:                                    # plain: a bar of blocks, no shell brackets
+                put(p, c(52), y, "\u2588" * lit, f, mute if not sel else ink)
+            else:
+                put(p, c(52), y, "[" + "|" * lit + " " * (n - lit) + "]", f, mute if not sel else ink)
+            put(p, c(g["rx"]), y, e.fmt_size(d["down"]), f, ink, "l", ch * 10)
+            put(p, c(g["tx"]), y, e.fmt_size(d["up"]), f, ink, "l", ch * 10)
+            put(p, c(g["pc"]), y, "%d%%" % round(100 * total(d) / max(1, d.get("_sum", 1))) if d.get("_sum") else "", f, mute, "l", ch * 5)
+            ex = news(d)
+            if ex:
+                put(p, x + w, y, ("" if L.BEG else "!! ") + ex, f, ink if sel else t["danger"], "r", w - ch * (g["pc"] + 6), raw=False)
+        elif kind == "website":        # netstat: Proto Local Foreign State
+            b = 6 if L.BEG else 0                       # Beginner: no protocol column, so everything moves left
+            if not L.BEG:
+                put(p, c(0), y, "tcp" if d["active"] else "tcp!", f, mute)
+            put(p, c(6 - b), y, d["name"], f, ink, w=ch * 34)
+            put(p, c(42 - b), y, (d["pair"][1] if d.get("pair") else ""), f, ink, w=ch * 12)
+            put(p, c(56 - b), y, d["ip"], f, mute, w=ch * 40)
+            put(p, x + w, y, d["pair"][0] if d.get("pair") else "", f, ink, "r")
+        elif kind == "flow":           # tcpdump: dur  dev > host  state
+            put(p, c(0), y, d.get("dur", ""), f, mute, "l", ch * 8)
+            put(p, c(9), y, d["ip"], f, ink, w=ch * 22)
+            put(p, c(32), y, ">", f, mute)
+            put(p, c(34), y, d["name"], f, ink, w=ch * 34)
+            seen = bool(d.get("idle") and d["active"])          # after Stop: last seen, not open
+            put(p, c(70), y, "[%s]" % e.T_("Last seen").lower() if seen else "[%s]" % ("open" if d.get("open") else "closed") if d["active"] else "[!! %s]" % d["status"], f, mute if d["active"] else (ink if sel else t["danger"]), w=ch * 20, raw=True)
+            put(p, x + w, y, e.fmt_size(total(d)), f, ink, "r")
+        else:                          # ls -l: mode  size  name  provider
+            put(p, c(0), y, "-r--r--r--", f, mute)
+            put(p, c(12), y, e.fmt_size(total(d)), f, ink, "l", ch * 10)
+            put(p, c(24), y, d["name"], f, ink, w=ch * 36)
+            put(p, c(62), y, d["ip"], f, mute, w=ch * 18)
+            put(p, x + w, y, sub_of(d, "remote"), f, mute, "r", w - ch * 82)
+    return paint
+
+
+def QFontMetricsF_adv(f):
+    from PySide6.QtGui import QFontMetricsF
+    return QFontMetricsF(f).horizontalAdvance("M")
+
+
+def root_head(p, w, h, ctx):
+    e = E(); t = ctx["t"]; st = ctx["st"]; f = e.font(st, 13, role="mono"); ch = QFontMetricsF_adv(f); kind = ctx["kind"]
+    x = 12
+    W = lambda k: e.T_(k).upper()                  # noqa: E731  (S, IP, RX, TX, PROTO, MODE stay command-style)
+    g = root_cols(w - 24, ch)
+    lab = dict(device=((0, "S"), (3, W("Name")), (34, "IP"), (52, W("Speed")), (g["rx"], "RX"), (g["tx"], "TX"), (g["pc"], "%")) if not L.BEG else
+               ((3, e.T_("Name")), (34, e.T_("Address")), (52, e.T_("Speed")), (g["rx"], e.T_("Download")), (g["tx"], e.T_("Upload")), (g["pc"], e.T_("Share"))),
+               website=((0, W("Website")), (36, W("Visits")), (50, W("Used by"))) if L.BEG else ((0, "PROTO"), (6, W("Website")), (42, W("Visits")), (56, W("Used by"))),
+               flow=((0, W("Duration")), (9, W("Device")), (34, W("To")), (70, W("State"))),
+               remote=((0, "MODE"), (12, W("Size")), (24, W("Website")), (62, "IP")))[kind]
+    e.box(p, QRectF(0, 2, w, h - 4), t["raised"])
+    for n, s in lab:
+        e.text(p, x + ch * n, h / 2 - 8, s, f, t["muted"], raw=True)
+
+
+
+def root_foot(p, w, h, ctx):
+    e = E(); t = ctx["t"]; st = ctx["st"]; f = e.font(st, 13, role="mono"); rows = ctx["rows"]; kind = ctx["kind"]
+    tot = e.fmt_size(sum(total(d) for d in rows)) if kind != "website" else "%d" % sum(total(d) for d in rows)
+    on = sum(1 for d in rows if L.on(d))
+    e.hline(p, 0, w, 1, t["border"], 1)
+    s = "top - %d %s, %d %s, %s" % (len(rows), e.T_(ctx["noun"]), on, e.T_("ok"), tot)
+    if rows and rows[0].get("idle"):
+        s = "top - %d %s, %s, %s" % (len(rows), e.T_(ctx["noun"]), tot, ctx.get("stale") or e.T_("Last seen"))
+    if L.BEG:                                    # plain words, no prompt, no cursor
+        s = "%d %s, %s" % (len(rows), e.T_(ctx["noun"]), (e.T_("%s used") % tot) if kind != "website" else tot)
+        if rows and rows[0].get("idle") and ctx.get("stale"):
+            s += ", " + ctx["stale"]
+        e.text(p, 12, 8, s, f, t["muted"], raw=True)
+        return
+    e.text(p, 12, 8, s, f, t["muted"], raw=True)
+    e.text(p, 12, 28, ":", f, t["text"], raw=True)
+    cur = QFontMetricsF_adv(f)
+    e.box(p, QRectF(12 + cur, 28, cur * .6, 16), t["text"])
+
+
+# ---- Phosphor: BBS directory ---------------------------------------------------------------------------------
+def phos_cols(w, ch):
+    """x offsets (px from the row's left) of the Device columns: the same for the rows and their legend, from the characters that fit."""
+    n = w / ch
+    g = dict(ip=ch * 30, rx=0, tx=0)
+    if n >= 98:                                      # address, [bar], RX, TX (the name gets 27 characters where there is room: fr and es names are long)
+        g["ip"] = ch * (46 if n >= 112 else 38)
+        g["bar"] = g["ip"] + ch * 18; g["nbar"] = 14 if n >= 112 else 10
+        g["rx"] = g["bar"] + (ch + 1) * g["nbar"] + ch * 10; g["tx"] = g["rx"] + ch * 10
+    else:
+        g["rx"] = w - ch * 11; g["tx"] = w
+    return g
+
+
+def phos_row(kind):
+    def paint(p, r, d, i, vmax, sel, t, dark, st):
+        e = E(); f = e.font(st, 15, role="mono"); ch = QFontMetricsF_adv(f)
+        x = r.x() + 20; y = cy(r, 15); w = r.width() - 40
+        if sel:
+            e.box(p, QRectF(r.x() + 8, r.y() + 1, r.width() - 16, r.height() - 2), t["text"])
+        ink = t["bg"] if sel else (t["text"] if d["active"] else t["muted"])
+        mute = t["bg"] if sel else t["muted"]
+        num = L.rank_no(d, i, blank="\u00b7\u00b7")
+        if kind == "device":           # menu entry with dot leader, then address, share bar, in, out
+            g = phos_cols(w, ch)
+            nx = ch * 2 if L.BEG else ch * 6          # Beginner: no [01] ids, the name starts at the marker
+            put(p, x, y, (">" if sel else " ") + ("" if L.BEG else "[%s]" % num), f, ink)
+            a = put(p, x + nx, y, d["name"], f, ink, w=g["ip"] - ch - nx)
+            put(p, x + g["ip"], y, d["ip"], f, ink, "l", ch * 16)
+            lx0 = x + nx + a + ch; lx1 = x + g["ip"] - ch
+            if lx1 > lx0:
+                e.hline(p, lx0, lx1, y + 12, ink, 1, .5, [1, 3])
+            if g.get("bar"):
+                n = g["nbar"]; lit = max(1, round(share(d, vmax) * n)) if total(d) else 0
+                for k in range(n):
+                    e.box(p, QRectF(x + g["bar"] + k * (ch + 1), y + 3, ch - 1, 15), mute if sel else (t["text"] if k < lit else e.C(t["muted"], .22)))
+            put(p, x + g["rx"], y, e.fmt_size(d["down"]), f, ink, "r", ch * 9)
+            put(p, x + g["tx"], y, e.fmt_size(d["up"]), f, ink, "r", ch * 9)
+            ex = news(d) or (e.T_("Last seen") if d.get("idle") else "")
+            if ex and not g.get("bar"):
+                put(p, x + w * .5, y, ex, f, ink, w=w * .12, raw=False)
+        elif kind == "website":        # dial-up directory
+            if L.BEG:                  # plain: the site, who used it, how often
+                put(p, x, y, (">" if sel else " "), f, ink)
+                put(p, x + ch * 2, y, d["name"], f, ink, w=w * .45)
+                put(p, x + w * .5, y, d.get("ip", "") if d.get("ip") != "\u2014" else "", f, ink, w=w * .3)
+                put(p, x + w, y, d["pair"][1] if d.get("pair") else "", f, ink, "r")
+            else:
+                put(p, x, y, (">" if sel else " ") + num, f, ink)
+                put(p, x + ch * 4, y, "ATDT " + d["name"], f, ink, w=w * .55, raw=True)
+                put(p, x + w, y, "CONNECT x%s" % ((d["pair"][1].split()[0] if d.get("pair") and d["pair"][1] != "once" else "1")), f, ink, "r")
+        elif kind == "flow":           # call log
+            put(p, x, y, d.get("dur", "").ljust(8), f, mute)
+            put(p, x + ch * 9, y, d["name"], f, ink, w=w * .4)
+            seen = bool(d.get("idle") and d["active"])
+            put(p, x + w * .56, y, e.T_("Last seen").upper() if seen else ("CONNECT" if d.get("open") else "HANGUP") if d["active"] else "NO CARRIER", f, mute if seen else ink if d["active"] else (ink if sel else t["warn"]))
+            put(p, x + w, y, d["ip"], f, mute, "r", w * .25)
+        else:                          # BBS node list
+            put(p, x, y, "NODE %s" % num, f, mute)
+            put(p, x + ch * 9, y, d["ip"], f, ink, w=w * .22)
+            put(p, x + w * .36, y, d["name"], f, ink, w=w * .36)
+            put(p, x + w, y, e.fmt_size(total(d)), f, ink, "r")
+    return paint
+
+
+def phos_head(p, w, h, ctx):
+    """The column legend of the directory (the page head already names the list and counts it)."""
+    e = E(); t = ctx["t"]; st = ctx["st"]; f = e.font(st, 13, role="mono"); ch = QFontMetricsF_adv(e.font(st, 15, role="mono"))    # the rows' 15 px grid
+    e.hline(p, 8, w - 8, h - 6, t["text"], 1, .7, [3, 3])
+    x = 20; wd = w - 40; y = h / 2 - 8
+    U = lambda s: e.T_(s).upper()                       # noqa: E731
+    g = phos_cols(wd, ch)
+    cols = dict(device=(((x, "No."),) if not L.BEG else ()) + ((x + (ch * 2 if L.BEG else ch * 6), "Name"), (x + g["ip"], "Address")) + (((x + g["bar"], "%" if not L.BEG else "Share"),) if g.get("bar") else ())
+                + ((x + g["rx"], "Download", "r"), (x + g["tx"], "Upload", "r")),
+                website=(((x + ch * 2, "Website"), (x + wd * .5, "Used by"), (x + wd, "Visits", "r")) if L.BEG else ((x, "No."), (x + ch * 4, "Website"), (x + wd, "Visits", "r"))),
+                flow=((x, "Duration"), (x + ch * 9, "Device"), (x + wd * .56, "Status"), (x + wd, "Address", "r")),
+                remote=((x, "No."), (x + ch * 9, "Address"), (x + wd * .36, "Name"), (x + wd, "Data", "r")))[ctx["kind"]]
+    for c in cols:
+        e.text(p, c[0], y, U(c[1]), f, t["muted"], c[2] if len(c) > 2 else "l", raw=True)
+
+
+def phos_foot(p, w, h, ctx):
+    e = E(); t = ctx["t"]; st = ctx["st"]; f = e.font(st, 13, role="mono")
+    e.hline(p, 8, w - 8, 4, t["text"], 1, .7, [3, 3])
+    rows = ctx["rows"]; kind = ctx["kind"]
+    tot = sum(total(d) for d in rows)
+    sig = "\u03a3 %d %s, %s" % (len(rows), e.T_(ctx["noun"]), e.fmt_size(tot) if kind != "website" else "%d" % tot)
+    if L.BEG:
+        sig = "%d %s, %s" % (len(rows), e.T_(ctx["noun"]), (e.T_("%s used") % e.fmt_size(tot)) if kind != "website" else "%d" % tot)
+    if rows and rows[0].get("idle") and ctx.get("stale"):
+        sig += ", " + ctx["stale"]
+    e.text(p, 20, 12, sig, f, t["text"], raw=True)
+    if not L.BEG:                                # a keyboard hint is for Advanced
+        e.text(p, w - 20, 12, e.T_("Press Enter for details."), f, t["muted"], "r", raw=True)
+
+
+def register(L1):
+    reg = L1.reg
+    for k in L1.KINDS:
+        pass
+    reg("Blueprint", "device", Spec("rows", 46, blueprint_device, head=(32, blueprint_device_head), foot=(62, blueprint_foot)))
+    reg("Blueprint", "website", Spec("rows", 30, blueprint_row("website"), head=(30, blueprint_head), foot=(62, blueprint_foot)))
+    reg("Blueprint", "flow", Spec("rows", 30, blueprint_flow, head=(30, blueprint_head), foot=(62, blueprint_foot)))
+    reg("Blueprint", "remote", Spec("tiles", 96, blueprint_remote, w=250, foot=(62, blueprint_foot)))
+    reg("Studio", "device", Spec("tiles", 262, studio_device, w=138))
+    reg("Studio", "website", Spec("rows", 92, studio_website))
+    reg("Studio", "flow", Spec("rows", 46, studio_flow))
+    reg("Studio", "remote", Spec("tiles", 96, studio_remote, w=190))
+    reg("Swiss", "device", Spec("rows", 58, swiss_device, head=(36, swiss_head)))
+    reg("Swiss", "website", Spec("rows", 62, swiss_website, head=(36, swiss_head)))
+    reg("Swiss", "flow", Spec("rows", 40, swiss_flow, head=(36, swiss_head)))
+    reg("Swiss", "remote", Spec("tiles", 124, swiss_remote, w=300))
+    for k in L1.KINDS:
+        reg("Root", k, Spec("rows", 22, root_row(k), head=(24, root_head), foot=(52, root_foot)))
+        reg("Phosphor", k, Spec("rows", 36 if k == "flow" else 28, phos_row(k), head=(30, phos_head), foot=(30, phos_foot)))

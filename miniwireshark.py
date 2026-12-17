@@ -3872,6 +3872,398 @@ def _suppress_tcl(fn, *args):
         fn(*args)
 
 
+# ---- the loading screen's own look (V6) --------------------------------------
+# The loading screen is Tk and runs before Qt is imported, so it cannot use
+# the Qt style engine: it reads the colours and font names of the chosen
+# Modern style straight from themes/modern-pack.json. (fields order of a
+# pack line: bg side surface raised line text muted faint accent ...)
+_LOADER_FIELDS = ("bg", "side", "surface", "raised", "line", "text",
+                  "muted", "faint", "accent", "on_accent", "select", "link",
+                  "c1", "c2", "c3", "c4", "good")
+# per style: (bar kind, rounded?, bar height px). 6-8 px lines, a pill where the
+# style's corners are round, 10 px cells for the terminal looks.
+_LOADER_SHAPE = {
+    "Sleek": ("ring", True, 8), "Signal / Voltage": ("ticks", False, 18),
+    "Atlas": ("line", False, 4), "Scope": ("scope", False, 44),
+    "Fiber": ("trace", True, 8), "Blueprint": ("dim", False, 6),
+    "Studio": ("meter", True, 22), "Swiss": ("line", False, 8),
+    "Root": ("cells", False, 10), "Phosphor": ("cells", False, 10)}
+# styles whose look carries a soft light (the bar gets a faint halo)
+_LOADER_GLOW = ("Scope",)
+_LOADER_MONO = ("Root", "Phosphor")
+_LOADER_MONO_FALLBACK = ("Cascadia Mono", "Consolas", "DejaVu Sans Mono",
+                         "Menlo", "Liberation Mono", "Courier New")
+
+
+def _loader_pack_lines(style, dark):
+    """-> {field: '#rrggbb'} and the style's font names, from the pack
+    already loaded or, before that, from the pack file (the add-on's own
+    copy next to this script, or the downloaded one). {} when none."""
+    line = None
+    fonts = ()
+    if MODERN_LINES.get(style):
+        line = MODERN_LINES[style][1 if dark else 0]
+        fonts = MODERN_FONTS.get(style, ())
+    else:
+        for path in (os.path.join(os.path.dirname(os.path.abspath(
+                __file__)), "themes", "modern-pack.json"),
+                modern_pack_path()):
+            try:
+                if os.path.getsize(path) > MODERN_PACK_MAX:
+                    continue
+                with open(path, "rb") as f:
+                    pack = json.loads(f.read().decode("utf-8"))
+                line = pack["styles"][style]["dark" if dark else "light"]
+                fonts = tuple(pack.get("fonts", {}).get(style, ()))
+                break
+            except (OSError, ValueError, KeyError, TypeError):
+                continue
+    if not line:
+        return {}, ()
+    vals = str(line).lower().split()
+    out = {k: v for k, v in zip(_LOADER_FIELDS, vals)
+           if re.fullmatch(r"#[0-9a-f]{6}", v)}
+    return (out if len(out) == len(_LOADER_FIELDS) else {}), fonts
+
+
+def loader_look(config):
+    """-> dict(style, dark, bg, side, surface, line, text, muted, accent,
+    on_accent, fonts) for the loading screen when Modern is the chosen
+    look (and the colour-contrast mode is off), else None (Legacy)."""
+    if not config or config.get("appearance.mode", "Legacy") != "Modern":
+        return None
+    if config.get("appearance.high_contrast", False):
+        return None
+    style = config.get("appearance.modern_style", "Sleek")
+    if style not in MODERN_STYLES:
+        style = "Sleek"
+    dark = resolve_theme(config.get("appearance.theme", "Light")) == "Dark"
+    vals, fonts = _loader_pack_lines(style, dark)
+    if not vals:
+        return None
+    vals.update(style=style, dark=dark, fonts=tuple(fonts))
+    return vals
+
+
+def _loader_family(names, mono=False):
+    """First installed family out of `names` (then a monospaced or sans
+    fallback). Called with a Tk root alive."""
+    try:
+        have = set(tkfont.families())
+    except (tk.TclError, RuntimeError):
+        have = set()
+    for f in tuple(names) + (_LOADER_MONO_FALLBACK if mono else ()):
+        if f in have:
+            return f
+    if mono:
+        with contextlib.suppress(tk.TclError, RuntimeError):
+            return tkfont.nametofont("TkFixedFont").actual("family")
+    return _mw_family_legacy()
+
+
+def _blend(c1, c2, k):
+    """'#rrggbb' mixed k of the way from c1 to c2."""
+    try:
+        a = [int(c1[i:i + 2], 16) for i in (1, 3, 5)]
+        b = [int(c2[i:i + 2], 16) for i in (1, 3, 5)]
+    except (ValueError, TypeError, IndexError):
+        return c1
+    return "#%02x%02x%02x" % tuple(round(x + (y - x) * k)
+                                   for x, y in zip(a, b))
+
+
+def _bezier(p0, p1, p2, p3, n=14):
+    out = []
+    for i in range(1, n + 1):
+        t = i / n
+        u = 1 - t
+        out.append((u ** 3 * p0[0] + 3 * u * u * t * p1[0] + 3 * u * t * t
+                    * p2[0] + t ** 3 * p3[0],
+                    u ** 3 * p0[1] + 3 * u * u * t * p1[1] + 3 * u * t * t
+                    * p2[1] + t ** 3 * p3[1]))
+    return out
+
+
+def draw_fin_mark(canvas, x, y, size, colour):
+    """The product's mark (a fin cutting a wave line, the same drawing as
+    the Qt window's) on a Tk canvas, top-left at x, y."""
+    k = size / 24.0
+    pt = lambda a, b: (x + a * k, y + b * k)          # noqa: E731
+    fin = [pt(5, 16)]
+    for seg in (((9, 13), (12, 7), (13, 2.5)), ((15.5, 7), (17, 12), (19, 16))):
+        cur = fin[-1]
+        fin += _bezier(cur, pt(*seg[0]), pt(*seg[1]), pt(*seg[2]))
+    flat = [c for q in fin for c in q]
+    canvas.create_polygon(flat, fill=colour, outline=colour, width=1)
+    wave = [pt(1.5, 19.5)]
+    for i in range(3):
+        o = 1.5 + i * 7
+        wave += _bezier(wave[-1], pt(o + 1.75, 17.5), pt(o + 5.25, 21.5),
+                        pt(o + 7, 19.5))
+    canvas.create_line([c for q in wave for c in q], fill=colour,
+                       width=max(1.5, 1.8 * k), capstyle="round",
+                       joinstyle="round")
+
+
+class _LoaderBar(tk.Frame):
+    """The loading screen's progress bar: drawn on a canvas, in the style's
+    accent over a track that shows on its background, and eased towards
+    each new value (about 120 ms). Each family of looks draws its own bar:
+    a line or pill, terminal cells, a dimension line (Blueprint), a link
+    trace between two nodes (Fiber) or a segmented meter (Studio). The
+    percentage is drawn on the canvas, on the bar's own centre line, at
+    the right end (`pct_at` "right"), or is a big numeral above ("above").
+    `bar["value"]` works like ttk's."""
+
+    EASE_S = 0.12
+    GAP = 12                       # bar end to percent, the same everywhere
+
+    def __init__(self, master, look, fonts, reduce_motion=False, width=None,
+                 pct_at="right", graticule=False, labels=None,
+                 pct_anchor="w"):
+        self.look = look
+        self.pct_anchor = pct_anchor
+        self.graticule = graticule
+        self.labels = labels
+        self.fonts = fonts
+        self.pct_at = pct_at
+        super().__init__(master, bg=look["bg"])
+        kind, rounded, height = look["shape"]
+        self.kind, self.rounded, self.h = kind, rounded, height
+        self.track = _blend(look["bg"], look.get("text", look["muted"]), .14)
+        self.glow = bool(look.get("glow"))
+        self.pad = 4 if self.glow else 0       # room for the halo
+        self.target = self.shown = 0.0
+        self._t = time.perf_counter()
+        self._job = None
+        self._still = bool(reduce_motion)
+        try:
+            self.lh = int(fonts["pct"].metrics("linespace"))
+            self.pw = int(fonts["pct"].measure("100%"))
+        except (tk.TclError, AttributeError, KeyError):
+            self.lh, self.pw = 18, 44
+        under = 10 if (graticule or kind == "meter") else 0
+        if kind == "trace" and labels:
+            under = 36
+        self.under = under
+        self.ch = max(height + 2 * self.pad, 18 if kind == "trace" else 0,
+                      self.lh if pct_at == "right" else 0) + under
+        if kind == "ring":
+            self.ch = 124
+        self.canvas = tk.Canvas(self, height=self.ch, bg=look["bg"],
+                                highlightthickness=0, bd=0,
+                                **({"width": width} if width else {}))
+        self.pct = None
+        if pct_at == "above":
+            self.pct = tk.Label(self, text="0%", bg=look["bg"],
+                                fg=look.get("text", look["muted"]),
+                                font=fonts["pct"], anchor=pct_anchor)
+            self.pct.pack(side="top", fill="x", pady=(0, 6))
+            self.canvas.pack(side="top", fill="x", expand=True)
+        else:
+            self.canvas.pack(side="left", fill=None if width else "x",
+                             expand=not width)
+        self.canvas.bind("<Configure>", lambda e: self._draw())
+
+    def fit(self, width=None):
+        """A fixed bar length (the start-up screen) or the full row."""
+        if self.pct_at in ("above", "ring"):
+            return
+        self.canvas.configure(width=width or 10)
+        self.canvas.pack_configure(fill="none" if width else "x",
+                                   expand=not width)
+
+    def __setitem__(self, key, value):
+        if key == "value":
+            self.set(value)
+        else:
+            super().__setitem__(key, value)
+
+    def __getitem__(self, key):
+        return self.target if key == "value" else super().__getitem__(key)
+
+    def set(self, value):
+        try:
+            value = max(0.0, min(100.0, float(value)))
+        except (TypeError, ValueError):
+            return
+        if value < self.target:          # a new phase: start again, no glide
+            self.shown = value
+        self.target = value
+        self.tick()
+
+    def tick(self):
+        now = time.perf_counter()
+        dt = max(0.0, min(0.5, now - self._t))
+        self._t = now
+        if self._still or abs(self.target - self.shown) < 0.15:
+            self.shown = self.target
+        else:
+            self.shown += (self.target - self.shown) * (
+                1.0 - math.exp(-dt / self.EASE_S))
+        self._draw()
+        if self.shown != self.target and self._job is None:
+            with contextlib.suppress(tk.TclError):
+                self._job = self.after(16, self._again)
+
+    def _again(self):
+        self._job = None
+        if self.winfo_exists():
+            self.tick()
+
+    def _draw(self):
+        c = self.canvas
+        try:
+            W = max(2, c.winfo_width())
+        except tk.TclError:
+            return
+        lk, h = self.look, self.h
+        c.delete("all")
+        frac = self.shown / 100.0
+        rowh = self.ch - self.under
+        cy = rowh / 2.0                  # the one centre line: bar and percent
+        y0 = cy - h / 2.0
+        w = W
+        if self.kind == "ring":          # Sleek: a ring, the percent inside
+            R = min(W, self.ch) / 2.0 - 8
+            cx, cy = W / 2.0, self.ch / 2.0
+            c.create_oval(cx - R, cy - R, cx + R, cy + R, outline=self.track,
+                          width=h)
+            if frac > 0.002:
+                c.create_arc(cx - R, cy - R, cx + R, cy + R, start=90,
+                             extent=-359.9 * frac, style="arc", width=h,
+                             outline=lk["accent"])
+            c.create_text(cx, cy, text=f"{int(self.shown)}%",
+                          fill=lk.get("text", lk["muted"]),
+                          font=self.fonts["title"])
+            return
+        if self.pct_at == "right":
+            w = max(10, W - self.pw - self.GAP)
+            c.create_text(W, cy, text=f"{int(self.shown)}%", anchor="e",
+                          fill=lk.get("text", lk["muted"]),
+                          font=self.fonts["pct"])
+        elif self.pct:
+            self.pct.config(text=f"{int(self.shown)}%")
+        k = self.kind
+        if k in ("cells", "meter"):
+            n = 28 if k == "cells" else 24
+            gap = 3 if k == "cells" else 2
+            cw = (w - gap * (n - 1)) / n
+            full = int(round(frac * n))
+            for i in range(n):
+                x0 = i * (cw + gap)
+                c.create_rectangle(
+                    x0, y0, x0 + cw, y0 + h, width=0,
+                    fill=lk["accent"] if i < full else self.track)
+            if k == "meter":             # a level scale under the meter
+                f = self.fonts.get("small")
+                for i in range(5):
+                    x = min(w - 1, i * (w - 1) / 4)
+                    c.create_line(x, y0 + h + 3, x, y0 + h + 7,
+                                  fill=lk["muted"])
+        elif k == "ticks":               # Signal: a row of slim lamps, like a level readout
+            n = max(8, int((w + 3) // 7))
+            cw = (w - 3 * (n - 1)) / n
+            full = int(round(frac * n))
+            for i in range(n):
+                x0 = i * (cw + 3)
+                c.create_rectangle(x0, y0, x0 + cw, y0 + h, width=0,
+                                   fill=lk["accent"] if i < full
+                                   else self.track)
+        elif k == "scope":               # Scope: a screen with a graticule, the trace drawn to the progress
+            c.create_rectangle(0, y0, w - 1, y0 + h, outline=lk["muted"])
+            for i in range(1, 10):
+                x = i * (w - 1) / 10
+                c.create_line(x, y0 + 1, x, y0 + h - 1, fill=self.track)
+            for i in range(1, 4):
+                yy = y0 + i * h / 4.0
+                c.create_line(1, yy, w - 2, yy, fill=self.track)
+            xe = (w - 2) * frac
+            c.create_line(1, cy, w - 2, cy, fill=self.track, width=2)     # the idle trace: never an empty screen
+            if xe <= 2:
+                c.create_line(1, cy, 14, cy, fill=lk["accent"], width=2)
+            if xe > 2:
+                pts = []
+                x = 1.0
+                while x <= xe:
+                    pts += [x, cy + (h * 0.32) * math.sin(x / 11.0)
+                            * (0.5 + 0.5 * math.sin(x / 47.0))]
+                    x += 2.0
+                if len(pts) >= 4:
+                    c.create_line(*pts, fill=_blend(lk["bg"], lk["accent"], .3),
+                                  width=4)
+                    c.create_line(*pts, fill=lk["accent"], width=2)
+        elif k == "dim":                 # a dimension line, end ticks
+            c.create_line(0, cy, w, cy, fill=lk["muted"])
+            for x in (1, w - 1):
+                c.create_line(x, cy - 7, x, cy + 7, fill=lk["muted"])
+            for x, d in ((1, 1), (w - 1, -1)):
+                c.create_line(x, cy, x + 6 * d, cy - 3, fill=lk["muted"])
+                c.create_line(x, cy, x + 6 * d, cy + 3, fill=lk["muted"])
+            if frac > 0:
+                c.create_rectangle(1, cy - h / 2.0, max(2, (w - 2) * frac),
+                                   cy + h / 2.0, width=0, fill=lk["accent"])
+        elif k == "trace":               # a link between two nodes
+            r = 9
+            x1, x2 = r + 1, w - r - 1
+            c.create_line(x1, cy, x2, cy, fill=self.track, width=4,
+                          capstyle="round")
+            xh = x1 + (x2 - x1) * frac
+            if frac > 0:
+                c.create_line(x1, cy, xh, cy, fill=_blend(lk["bg"],
+                              lk["accent"], .25), width=10, capstyle="round")
+                c.create_line(x1, cy, xh, cy, fill=lk["accent"], width=3,
+                              capstyle="round")
+                for i in range(1, 4):    # the light pulse trails its head
+                    xp = xh - i * 16
+                    if xp > x1 + r:
+                        c.create_oval(xp - 3, cy - 3, xp + 3, cy + 3,
+                                      width=0, fill=_blend(
+                                          lk["accent"], "#ffffff", .5 / i))
+            for x, on in ((x1, True), (x2, frac >= 0.999)):
+                c.create_oval(x - r, cy - r, x + r, cy + r, width=2,
+                              outline=lk["accent"] if on else self.track,
+                              fill=lk["accent"] if on else lk["bg"])
+            if 0 < frac < 0.999:
+                c.create_oval(xh - 7, cy - 7, xh + 7, cy + 7, width=0,
+                              fill=_blend(lk["bg"], lk["accent"], .3))
+                c.create_oval(xh - 4, cy - 4, xh + 4, cy + 4, width=0,
+                              fill=_blend(lk["accent"], "#ffffff", .6))
+            if self.labels:
+                f = self.fonts.get("small")
+                yy = cy + r + 20
+                c.create_text(0, yy, text=self.labels[0], anchor="w",
+                              fill=lk["muted"], font=f)
+                c.create_text(w, yy, text=self.labels[1], anchor="e",
+                              fill=lk["muted"], font=f)
+        else:
+            r = h / 2.0 if self.rounded else 0
+            self._bar(c, 0, w, self.track, r, h, y0)
+            fw = w * frac
+            if fw >= 1:
+                fw = max(fw, 2 * r) if r else fw
+                if self.glow:
+                    self._bar(c, -1, min(w + 1, fw + 1),
+                              _blend(lk["bg"], lk["accent"], .22), r + 3,
+                              h + 6, y0 - 3)
+                self._bar(c, 0, fw, lk["accent"], r, h, y0)
+        if self.graticule:                       # an instrument scale under the bar
+            for i in range(11):
+                x = min(w - 1, i * (w - 1) / 10)
+                c.create_line(x, y0 + h + 3, x, y0 + h + (9 if i % 5 == 0
+                                                          else 6),
+                              fill=lk["muted"])
+
+    @staticmethod
+    def _bar(c, x0, x1, color, r, h, y0=0):
+        if not r:
+            c.create_rectangle(x0, y0, x1, y0 + h, width=0, fill=color)
+            return
+        c.create_oval(x0, y0, x0 + 2 * r, y0 + h, width=0, fill=color)
+        c.create_oval(x1 - 2 * r, y0, x1, y0 + h, width=0, fill=color)
+        c.create_rectangle(x0 + r, y0, x1 - r, y0 + h, width=0, fill=color)
+
+
 class LoaderWindow(tk.Frame):
     """Runtime Manager & Welcome Center.
 
@@ -3927,6 +4319,22 @@ class LoaderWindow(tk.Frame):
         self.good = t.get("good_fg", "#0b6b3a")
         self.warn = t.get("warn_fg", "#8a5a00")
         self.bad = t.get("danger_fg", "#a01a08")
+        self.look = loader_look(config)
+        if self.look:
+            lk = self.look
+            self.bg, self.fg, self.muted = lk["bg"], lk["text"], lk["muted"]
+            self.accent, self.card_bg = lk["accent"], lk["surface"]
+            self.line = lk["line"]
+            # warmer than the style's ink: Sleek's near-black bar reads as a
+            # stock spinner, Signal-Dark's olive as industrial; the brand
+            # blue and the friendly green are in the same pack line
+            if lk["style"] == "Sleek":
+                self.accent = lk["link"]
+            elif lk["style"] == "Signal / Voltage" and lk["dark"]:
+                self.accent = lk["good"]
+            lk["accent"] = self.accent
+        else:
+            self.line = t.get("border", "#e0e2e8")
         super().__init__(master, bg=self.bg)
         self.mode = mode
         self.q = queue.Queue()
@@ -3941,52 +4349,202 @@ class LoaderWindow(tk.Frame):
                   if e.widget is self else None)
 
     # ---- layout ------------------------------------------------------------------
+    def _make_fonts(self):
+        """The loading screen's fonts: the chosen style's own families
+        when Modern, the classic window's otherwise."""
+        lk = self.look
+        F = tkfont.Font
+        if lk:
+            mono = lk["style"] in _LOADER_MONO
+            names = lk["fonts"]
+            body = _loader_family(names[:1], mono)
+            disp = _loader_family(tuple(names[1:2]) + tuple(names[:1]), mono)
+            mono_fam = _loader_family(("Cascadia Mono",), True)
+            self._fonts = dict(
+                title=F(root=self, family=disp, size=22, weight="bold"),
+                sub=F(root=self, family=body, size=13),
+                status=F(root=self, family=body, size=13),
+                small=F(root=self, family=body, size=12),
+                small_b=F(root=self, family=body, size=12, weight="bold"),
+                mono_small=F(root=self, family=mono_fam, size=11),
+                pct=F(root=self, family=mono_fam if mono else body, size=13),
+                big=F(root=self, family=disp, size=44, weight="bold"),
+                boot=F(root=self, family=mono_fam, size=11),
+                boot_b=F(root=self, family=mono_fam, size=13, weight="bold"),
+                name=F(root=self, family=disp, size=26, weight="bold"))
+            self._font_names = {k: v for k, v in self._fonts.items()}
+        else:
+            self._fonts = {}
+            self._font_names = dict(
+                title=mw_font(16, "bold"), sub=mw_font(13),
+                status=mw_font(13, "bold"), small=mw_font(11),
+                small_b=mw_font(11, "bold"), mono_small=mw_font(10),
+                pct=mw_font(12, "bold"), big=mw_font(28, "bold"),
+                boot=mw_font(9), boot_b=mw_font(11, "bold"),
+                name=mw_font(18, "bold"))
+
     def _build(self):
-        hdr = tk.Frame(self, bg="#2b3a55", padx=18, pady=12)
-        hdr.pack(fill="x")
-        left = tk.Frame(hdr, bg="#2b3a55")
-        left.pack(side="left", fill="x", expand=True)
-        tk.Label(left, text=f"MiniWireshark {SCRIPT_VERSION}", fg="white",
-                 bg="#2b3a55", font=mw_font(16, "bold")).pack(
-            anchor="w")
+        lk = self.look
+        self._make_fonts()
+        fn = self._font_names
+        style = lk["style"] if lk else ""
+        # the start-up screen is composed per family of looks: terminal
+        # looks are a boot log, Swiss is typographic, the rest are centred
+        self.style_name = style
+        self.term = style in _LOADER_MONO
+        self.swiss = style == "Swiss"
+        self.scope = style == "Scope"
+        self.atlas = style == "Atlas"
+        self.bp = style == "Blueprint"
+        self.fiber = style == "Fiber"
+        self.studio = style == "Studio"
+        self.signal = style == "Signal / Voltage"
+        self.sleek = style == "Sleek"
+        self.booting = self.mode != "maintenance"
+        self._top = None
+        title = {"Root": "root@miniwireshark:~# starting",
+                 "Phosphor": "> BOOT_"}.get(
+            style, f"MiniWireshark {SCRIPT_VERSION}"
+            if self.mode == "maintenance" else "MiniWireshark")
+        hdr = tk.Frame(self, bg=self.bg, padx=28, pady=8)
+        self.hdr = hdr
+        self.deco = tk.Frame(self, bg=self.accent, height=6)
+        left = tk.Frame(hdr, bg=self.bg)
+        self.left = left
+        self.mrow = tk.Frame(left, bg=self.bg)
+        self.swiss_tab = tk.Frame(left, bg=self.accent, height=6, width=64)
+        msz = 20 if self.term else 28 if self.swiss or self.scope else 52 if style == "Fiber" else 40
+        self.mark = tk.Canvas(self.mrow, width=msz, height=msz, bg=self.bg,
+                              highlightthickness=0, bd=0)
+        draw_fin_mark(self.mark, 0, 0, msz, self.accent)
+        self.msz = msz
+        self.title_lbl = tk.Label(
+            self.mrow, text=title, fg=self.accent if self.term else self.fg,
+            bg=self.bg, anchor="w",
+            font=fn["boot_b"] if self.term else fn["name"] if self.booting
+            else fn["title"])
+        # no duplicated headline: the tagline exists only when it differs
+        # from the status line (the Welcome Center and a maintenance run)
         self.sub_var = DisplayVar(
             value="Runtime Manager — checking everything is ready"
             if self.mode == "maintenance" else
-            "Getting everything ready — quick after the first time")
-        tk.Label(left, textvariable=self.sub_var, fg="#c8d2e0",
-                 bg="#2b3a55").pack(anchor="w")
-        self.health_lbl = tk.Label(hdr, text="● Checking", fg="#2b3a55",
-                                   bg="#c8d2e0", padx=10, pady=4,
-                                   font=mw_font(10, "bold"))
-        self.health_lbl.pack(side="right")
-        body = tk.Frame(self, bg=self.bg, padx=18, pady=10)
-        body.pack(fill="both", expand=True)
+            "" if self.look and self.look["style"] in _LOADER_MONO else
+            "Your network, explained in plain English")
+        self.sub_lbl = tk.Label(left, textvariable=self.sub_var,
+                                fg=self.muted, bg=self.bg, font=fn["sub"],
+                                anchor="w")
+        self.sub_var.trace_add("write", lambda *_: self._sub_changed())
+        # the health chip appears only once there is something to say
+        # (never a green "Healthy" before the checks have run)
+        self.health_lbl = tk.Label(hdr, text="● Checking",
+                                   fg=self.muted, bg=self.card_bg,
+                                   padx=10, pady=4, font=fn["small_b"])
+        body = tk.Frame(self, bg=self.bg, padx=28, pady=10)
         self.body = body
         stages = tk.Frame(body, bg=self.bg)
-        stages.pack(fill="x", pady=(0, 6))
-        self.stage_lbls = {}
+        self.stages_frame = stages       # shown only while something is
+        self.stage_lbls = {}             # really being installed
         for i, name in enumerate(RuntimeManager.STAGES):
             lb = tk.Label(stages, text=f"○ {name}", bg=self.bg, fg=self.muted,
-                          font=mw_font(9))
+                          font=fn["small"])
             lb.pack(side="left", padx=(0, 4))
             if i < len(RuntimeManager.STAGES) - 1:
                 tk.Label(stages, text="›", bg=self.bg,
                          fg=self.muted).pack(side="left", padx=(0, 4))
             self.stage_lbls[name] = lb
-        self.status_var = DisplayVar(value="Starting …")
-        tk.Label(body, textvariable=self.status_var, bg=self.bg, fg=self.fg,
-                 font=mw_font(11, "bold"), anchor="w",
-                 justify="left", wraplength=600).pack(fill="x")
-        self.progress = ttk.Progressbar(body, mode="determinate",
-                                        maximum=100)
-        self.progress.pack(fill="x", pady=(6, 2))
+        self.status_var = DisplayVar(value="Getting your network ready")
+        self.status_lbl = tk.Label(
+            body, textvariable=self.status_var, bg=self.bg, fg=self.fg,
+            font=fn["status"], anchor="w", justify="left", wraplength=640)
+        self.status_lbl.bind("<Configure>", self._wrap_status, add="+")
+        blook = dict(lk) if lk else {
+            "bg": self.bg, "line": self.line, "accent": self.accent,
+            "muted": self.muted}
+        blook["text"] = self.fg
+        blook["glow"] = style in _LOADER_GLOW
+        blook["shape"] = _LOADER_SHAPE.get(style, ("line", False, 8))
+        # each look's own pieces: Atlas plate rules, a hairline (Signal,
+        # Blueprint) and Blueprint's drawing title block
+        def _rules(parent, n):
+            f = tk.Frame(parent, bg=self.bg)
+            for i in range(n):
+                tk.Frame(f, bg=self.line if i else self.accent, width=360,
+                         height=2 if not i else 1).pack(
+                    pady=(0, 3) if i < n - 1 else 0)
+            return f
+        self.rules_top = _rules(hdr, 2)
+        self.rules_bot = _rules(body, 2)
+        self.plate_lbl = tk.Label(self, text=translate_text("Plate I"),
+                                  bg=self.bg, fg=self.muted, font=fn["small"])
+        self.hair = tk.Frame(self, bg=self.line, height=1)
+        # Legacy: the classic window's regions in miniature: the navy band with
+        # the name, a framed panel, and the state band (same words, same colours)
+        dark_ = resolve_theme(self.config.get("appearance.theme", "Light") if self.config else "Light") == "Dark"
+        self.lg_band = tk.Frame(self, bg="#2b4166" if dark_ else "#385587", padx=28, pady=12)
+        self.lg_mark = tk.Canvas(self.lg_band, width=26, height=26, bg=self.lg_band["bg"], highlightthickness=0, bd=0)
+        draw_fin_mark(self.lg_mark, 0, 0, 26, "#ffffff")
+        self.lg_mark.pack(side="left")
+        tk.Label(self.lg_band, text="MiniWireshark", bg=self.lg_band["bg"], fg="#ffffff",
+                 font=fn["name"] if not self.look else mw_font(16, "bold")).pack(side="left", padx=(10, 0))
+        tk.Label(self.lg_band, text=SCRIPT_VERSION, bg=self.lg_band["bg"], fg="#c9d4ea",
+                 font=fn["small"]).pack(side="right")
+        self.hair_a = tk.Frame(body, bg=self.accent, height=1)
+        self.hair_b = tk.Frame(body, bg=self.line, height=1)
+        self.readout = tk.Label(body, text=translate_text("CH1   1 s/div   DC"), bg=self.bg,
+                                fg=self.muted, font=fn["sub"],
+                                anchor="w")
+        self.tblock = tk.Canvas(body, width=460, height=54, bg=self.bg,
+                                highlightthickness=0, bd=0)
+        if self.bp:
+            cells = ((translate_text("Drawing"), translate_text("Starting up")),
+                     (translate_text("Sheet"), "A1"), (translate_text("Scale"), "1:1"))
+            # key over value in each cell, as on a drawing's title block
+            self.tblock.create_rectangle(0, 0, 459, 53, outline=self.muted)
+            self.tblock.create_line(0, 22, 459, 22, fill=self.line)
+            x = 0
+            for (k, v), wd in zip(cells, (220, 120, 120)):
+                if x:
+                    self.tblock.create_line(x, 0, x, 54, fill=self.muted)
+                self.tblock.create_text(x + 12, 11, anchor="w", text=k.upper(),
+                                        fill=self.muted, font=fn["small"])
+                self.tblock.create_text(x + 12, 38, anchor="w", text=v,
+                                        fill=self.fg, font=fn["small_b"])
+                x += wd
+        self.progress = _LoaderBar(
+            body, blook, fn,
+            pct_at="ring" if self.sleek else "right",
+            pct_anchor="center", width=124 if self.sleek else None,
+            graticule=self.atlas,
+            labels=(translate_text("This computer"),
+                    translate_text("Your network")) if self.fiber else None,
+            reduce_motion=bool(self.config.get(
+                "appearance.reduce_motion", False)) if self.config
+            else False)
+        # the terminal looks narrate the start-up as a boot log
+        self._boot = [("Getting your network ready", "run")]
+        self.boot_txt = tk.Text(
+            body, height=6, width=60, bg=self.bg, fg=self.muted,
+            font=fn["boot"], relief="flat", bd=0, highlightthickness=0,
+            wrap="word", cursor="arrow", takefocus=0, padx=0, pady=0,
+            spacing1=3)
+        self.boot_txt.tag_configure("run", foreground=self.accent)
+        self.boot_txt.tag_configure("ok", foreground=self.muted)
+        self.boot_txt.tag_configure("fail", foreground=self.bad)
+        self._boot_draw()
         self.speed_var = DisplayVar(value="")
-        tk.Label(body, textvariable=self.speed_var, bg=self.bg,
-                 fg=self.muted, anchor="w").pack(fill="x")
+        self.speed_lbl = tk.Label(body, textvariable=self.speed_var,
+                                  bg=self.bg, fg=self.muted, anchor="w",
+                                  font=fn["small"])
         self.card = tk.Frame(body, bg=self.bg)
         self.card.pack(fill="both", expand=True, pady=(6, 4))
+        self.hdr.pack(fill="x")
+        body.pack(fill="both", expand=True)
+        self._apply_layout(self.booting)
+        self.bind("<Configure>", self._balance, add="+")
+        # the details bar (technical details, Copy) is for when something
+        # went wrong: it appears with the first error, not before
         bar = tk.Frame(body, bg=self.bg)
-        bar.pack(fill="x")
+        self.details_bar = bar
         tk.Checkbutton(bar, text="Show technical details",
                        variable=self.details_var, bg=self.bg, fg=self.fg,
                        selectcolor=self.card_bg, activebackground=self.bg,
@@ -4013,13 +4571,328 @@ class LoaderWindow(tk.Frame):
         self.log.tag_configure("warn", foreground=t.get("warn_fg",
                                                         "#8a5a00"))
         self.log.tag_configure("detail", foreground=self.muted)
-        self.footer = tk.Label(self, text="Please wait …",
-                               bg=t.get("side_bg", "#e3e6eb"), fg=self.fg,
+        self.footer = tk.Label(self, text="",
+                               bg=t.get("side_bg", "#e3e6eb") if not self.look
+                               else self.card_bg, fg=self.fg if not self.look
+                               else self.muted,
                                anchor="w", justify="left", wraplength=740,
-                               padx=12, pady=5)
-        # packed ahead of the body so a short screen squeezes the body,
-        # not the hint line at the bottom
-        self.footer.pack(side="bottom", fill="x", before=self.body)
+                               padx=12, pady=5, font=fn["small"])
+        self._footer_shown = False
+
+    # ---- composition ---------------------------------------------------------------
+    def _sub_changed(self):
+        with contextlib.suppress(tk.TclError):
+            if self.sub_var.get():
+                if not self.sub_lbl.winfo_manager():
+                    self.sub_lbl.pack(fill="x", pady=(2, 0))
+            else:
+                self.sub_lbl.pack_forget()
+
+    def _apply_layout(self, boot):
+        """Place the header, status line and bar. boot = the start-up
+        screen, composed per family of looks; otherwise the compact header
+        of the Welcome Center and the Runtime Manager."""
+        self.booting = bool(boot) and self.mode != "maintenance"
+        boot = self.booting
+        with contextlib.suppress(tk.TclError):
+            self.card.pack_configure(expand=True)
+        for w in (self.deco, self.swiss_tab, self.mrow, self.title_lbl, self.mark,
+                  self.sub_lbl, self.left, self.status_lbl, self.progress,
+                  self.speed_lbl, self.boot_txt, self.rules_top,
+                  self.rules_bot, self.hair, self.tblock,
+                  self.hair_a, self.hair_b, self.readout, self.lg_band):
+            with contextlib.suppress(tk.TclError):
+                w.pack_forget()
+        self.body.configure(highlightthickness=0)
+        self.plate_lbl.place_forget()
+        self.body.pack_configure(fill="both", expand=True, padx=0, pady=0)
+        side = (40 if self.term else 64) if boot and (
+            self.term or self.swiss or self.scope or self.signal or self.bp
+            or self.studio or self.sleek or self.fiber or self.atlas) else 28
+        self.hdr.configure(padx=side)
+        self.body.configure(padx=side)
+
+        self._top = None
+        wide = None
+        for ln in getattr(self, "_plate", ()):
+            ln.place_forget()
+        if boot and self.atlas:
+            self._plate_frame()
+        if boot and self.style_name == "Signal / Voltage":
+            self.deco.pack(fill="x", before=self.hdr)
+        if boot and self.swiss:
+            self.swiss_tab.configure(width=64, height=6)
+            self.swiss_tab.pack(anchor="w", pady=(0, 18))
+        leftish = self.signal or self.bp
+        self.sub_lbl.configure(anchor="center" if boot and not (
+            self.term or self.swiss or self.scope or self.studio
+            or self.atlas or leftish) else "w")
+        if boot and self.studio:
+            # Studio: the name at the top left of the rack; the status line
+            # and the segmented level meter run along the bottom edge
+            self.left.pack(anchor="w", fill="x")
+            self.mrow.pack(anchor="w")
+            self.mark.pack(side="left")
+            self.title_lbl.pack(side="left", padx=(12, 0))
+            self.status_lbl.configure(anchor="w", justify="left",
+                                      font=self._font_names["status"],
+                                      fg=self.fg)
+            # the block is balanced in the window like the other looks
+            # (no void between the name and the meter)
+            self.status_lbl.pack(fill="x", pady=(30, 0), before=self.card)
+            self.progress.pack(fill="x", pady=(12, 4), before=self.card)
+        elif boot and self.sleek:
+            # Sleek: centred; the percentage over a pill, the reading under
+            self.left.pack(anchor="center")
+            self.mrow.pack()
+            self.mark.pack(side="left", padx=(0, 10))
+            self.title_lbl.pack(side="left")
+            self.status_lbl.configure(anchor="center", justify="center",
+                                      font=self._font_names["sub"],
+                                      fg=self.muted)
+            self.progress.pack(pady=(22, 6), before=self.card)
+            self.status_lbl.pack(fill="x", pady=(2, 0), before=self.card)
+        elif boot and leftish:
+            # Signal: a board line under the title row; Blueprint: a
+            # drawing title block under a dimension line; Studio: the
+            # name over a segmented level meter with its scale
+            self.left.pack(anchor="w", fill="x")
+            self.mrow.pack(anchor="w")
+            self.mark.pack(side="left")
+            self.title_lbl.pack(side="left", padx=(12, 0))
+            if self.signal:
+                self.hair.pack(fill="x", padx=64, before=self.body)
+            self.status_lbl.configure(anchor="w", justify="left",
+                                      font=self._font_names["sub"],
+                                      fg=self.muted)
+            if self.signal:      # the lamp row first, its reading under it
+                self.progress.pack(fill="x", pady=(30, 8), before=self.card)
+                self.status_lbl.pack(fill="x", before=self.card)
+            else:
+                self.status_lbl.pack(fill="x", pady=(28, 0),
+                                     before=self.card)
+                self.progress.pack(fill="x", pady=(12, 4),
+                                   before=self.card)
+            if self.bp:
+                self.tblock.pack(anchor="w", pady=(22, 0), before=self.card)
+        elif boot and self.atlas:
+            # a map plate: a hairline frame inside the sheet, a double rule
+            # over a left-aligned title, a ruler (ticks) for the bar and
+            # the plate number as its caption
+            self.left.pack(anchor="w", fill="x")
+            self.mrow.pack(anchor="w")
+            self.mark.pack(side="left")
+            self.title_lbl.pack(side="left", padx=(12, 0))
+            self.status_lbl.configure(anchor="w", justify="left",
+                                      font=self._font_names["sub"],
+                                      fg=self.muted)
+            self.status_lbl.pack(fill="x", pady=(52, 0), before=self.card)
+            self.progress.pack(fill="x", pady=(12, 6), before=self.card)
+        elif boot and self.fiber:
+            self.left.pack(anchor="center")
+            self.mrow.pack()
+            self.mark.pack(side="top", pady=(0, 16))
+            self.title_lbl.pack(side="top")
+            self.status_lbl.configure(anchor="center", justify="center",
+                                      font=self._font_names["sub"],
+                                      fg=self.muted)
+            self.progress.pack(fill="x", pady=(30, 4), before=self.card)
+            self.status_lbl.pack(fill="x", pady=(8, 0), before=self.card)
+        elif boot and self.scope:
+            # an instrument panel: left-aligned readout in a hairline frame,
+            # the bar over a graticule, the percentage at the bar's end
+            self.left.pack(anchor="w", fill="x")
+            self.mrow.pack(anchor="w")
+            self.mark.pack(side="left")
+            self.title_lbl.pack(side="left", padx=(12, 0))
+            self.status_lbl.configure(anchor="w", justify="left",
+                                      font=self._font_names["sub"],
+                                      fg=self.muted)
+            self.readout.pack(fill="x", pady=(24, 0), before=self.card)
+            self.progress.pack(fill="x", pady=(6, 6), before=self.card)
+            self.status_lbl.pack(fill="x", pady=(2, 0), before=self.card)
+        elif boot and not self.look:
+            # Legacy: navy band with the name, the tagline over a framed panel
+            # holding the step and the bar, the state band along the bottom
+            self.lg_band.pack(fill="x", before=self.hdr)
+            self.left.pack(anchor="w", fill="x")
+            self.sub_lbl.configure(anchor="w", padx=0)
+            self.body.configure(highlightthickness=1, highlightbackground=self.line,
+                                highlightcolor=self.line, padx=20, pady=16)
+            self.body.pack_configure(fill="x", expand=False, padx=28, pady=(0, 0))
+            self.status_lbl.configure(anchor="w", justify="left",
+                                      font=self._font_names["status"], fg=self.fg)
+            self.status_lbl.pack(fill="x", before=self.card)
+            self.progress.pack(fill="x", pady=(12, 0), before=self.card)
+            self.card.pack_configure(expand=False, pady=0)    # no empty strip under the bar inside the framed box
+        elif boot and not (self.term or self.swiss):
+            # centred: mark above the name, status line under it
+            self.left.pack(anchor="center")
+            self.mrow.pack()
+            self.mark.pack(side="top", pady=(0, 10))
+            self.title_lbl.pack(side="top")
+            self.status_lbl.configure(anchor="center", justify="center",
+                                      font=self._font_names["sub"],
+                                      fg=self.muted)
+            self.status_lbl.pack(fill="x", pady=(16, 0), before=self.card)
+            self.progress.pack(pady=(10, 4), before=self.card)
+            wide = 360
+        elif boot and self.swiss:
+            self.left.pack(anchor="w", fill="x")
+            self.mrow.pack(anchor="w")
+            self.mark.pack(side="left")
+            self.title_lbl.pack(side="left", padx=(12, 0))
+            self.status_lbl.configure(anchor="w", justify="left",
+                                      font=self._font_names["status"])
+            self.status_lbl.pack(fill="x", pady=(46, 0), before=self.card)
+            self.progress.pack(fill="x", pady=(10, 4), before=self.card)
+        elif boot:                       # terminal: a boot log
+            self.left.pack(anchor="w", fill="x")
+            self.mrow.pack(anchor="w")
+            self.mark.pack(side="left")
+            self.title_lbl.pack(side="left", padx=(10, 0))
+            self.boot_txt.pack(fill="x", pady=(20, 0), before=self.card)
+            self.progress.pack(fill="x", pady=(20, 4), before=self.card)
+        else:                            # compact
+            self.left.pack(side="left", fill="x", expand=True)
+            self.mrow.pack(anchor="w")
+            self.mark.pack(side="left", padx=(0, 10))
+            self.title_lbl.pack(side="left")
+            self.status_lbl.configure(anchor="w", justify="left",
+                                      font=self._font_names["status"],
+                                      fg=self.fg)
+            self.status_lbl.pack(fill="x", before=self.card)
+            self.progress.pack(fill="x", pady=(10, 4), before=self.card)
+        self.progress.fit(wide)
+        if boot and not self.term:
+            self.speed_lbl.configure(
+                anchor="w" if self.swiss or self.scope or self.studio or leftish
+                else "center")
+        else:
+            self.speed_lbl.configure(anchor="w")
+        self.speed_lbl.pack(fill="x", before=self.card)
+        self._sub_changed()
+        self.after_idle(self._balance)
+
+    def _plate_frame(self):
+        """Atlas: the plate's hairline border, four 1 px lines placed
+        over the window (place never changes the window's own size)."""
+        if not getattr(self, "_plate", None):
+            self._plate = [tk.Frame(self, bg=self.muted) for _ in range(4)]
+        t, b, lf, r = self._plate
+        m = 18
+        t.place(x=m, y=m, relwidth=1, width=-2 * m, height=1)
+        b.place(x=m, rely=1, y=-m, relwidth=1, width=-2 * m, height=1)
+        lf.place(x=m, y=m, relheight=1, height=-2 * m, width=1)
+        r.place(relx=1, x=-m, y=m, relheight=1, height=-2 * m, width=1)
+        for ln in self._plate:
+            ln.lift()
+
+    def _balance(self, _e=None):
+        """Vertically balance the start-up block in the window (the optical
+        centre sits a little above the middle); once a question or the
+        Welcome Center fills the card it moves to the top.
+
+        Only in the start-up window, whose size we set: a window that is as
+        tall as its content (a Toplevel, Settings) grows with the padding
+        this adds, which fires <Configure> again and makes Tk 8.6.12 spin
+        in its geometry loop (the CI GUI test hung here)."""
+        if not self.booting or self.mode != "startup" or \
+                not isinstance(self.winfo_toplevel(), tk.Tk):
+            return
+        try:
+            H = self.winfo_height()
+            if H < 80:
+                return
+            if self.card.winfo_children():
+                top = 18
+            else:
+                block = (self.hdr.winfo_reqheight()
+                         + self.body.winfo_reqheight())
+                with contextlib.suppress(tk.TclError):      # Legacy: the navy band is not free space: balance what is under it
+                    if self.lg_band.winfo_manager():
+                        block += self.lg_band.winfo_reqheight()
+                top = max(18, int((H - block) * (0.44 if self.term else 0.5)))
+            if top != self._top:
+                self._top = top
+                self.hdr.pack_configure(pady=(top, 0))
+        except tk.TclError:
+            pass
+
+    def _wrap_status(self, e):
+        """The start-up window's status line wraps at its own column (a
+        long step such as the first-start speed check ran past the edge
+        of the left-aligned looks). Only in the start-up window, whose
+        size we set, like _balance: a content-sized window would grow
+        with the wrap and loop."""
+        if not self.booting or self.mode != "startup" or \
+                not isinstance(self.winfo_toplevel(), tk.Tk):
+            return
+        w = max(120, int(e.width) - 4)
+        with contextlib.suppress(tk.TclError):
+            if int(self.status_lbl.cget("wraplength")) != w:
+                self.status_lbl.configure(wraplength=w)
+
+    def _grow(self):
+        """A question or the Welcome Center needs room: the small start-up
+        window opens to the full size."""
+        try:
+            top = self.winfo_toplevel()
+            if (self.mode == "startup" and isinstance(top, tk.Tk)
+                    and top.winfo_height() < 600):
+                _center_window(top, 760, 680)
+        except tk.TclError:
+            pass
+
+    def _boot_draw(self):
+        txt = self.boot_txt
+        mark = {"Root": ("[  ok  ]", "[ .... ]", "[ FAIL ]"),
+                "Phosphor": ("[OK]", "[..]", "[!!]")}.get(
+            self.style_name, ("[ ok ]", "[ .. ]", "[fail]"))
+        with contextlib.suppress(tk.TclError):
+            txt.configure(state="normal")
+            txt.delete("1.0", "end")
+            for i, (line, st) in enumerate(self._boot[-5:]):
+                tag = {"ok": "ok", "fail": "fail"}.get(st, "run")
+                m = mark[{"ok": 0, "fail": 2}.get(st, 1)]
+                txt.insert("end", ("\n" if i else "") + f"{m} {line}", tag)
+            txt.configure(state="disabled")
+
+    def _note_boot(self, text):
+        """The terminal looks' boot log keeps the steps as they pass."""
+        if not self.term or not isinstance(text, str):
+            return
+        raw = translate_text(text)
+        fail = raw.startswith("\u2716")
+        line = raw.lstrip("\u2714\u2716 ").rstrip(".\u2026 ").strip()
+        line = re.sub(r"\s*[(\uff08][^()]*[)\uff09]\s*$", "", line) or line
+        if not line or (self._boot and self._boot[-1][0] == line):
+            return
+        if self._boot and self._boot[-1][1] == "run":
+            self._boot[-1] = (self._boot[-1][0], "ok")
+        self._boot.append((line, "fail" if fail else "run"))
+        del self._boot[:-8]
+        self._boot_draw()
+
+    def _set_footer(self, text):
+        """The hint line at the bottom exists only while it has something
+        to say. Packed ahead of the body so a short screen squeezes the
+        body, not the hint line."""
+        with contextlib.suppress(tk.TclError):
+            if text:
+                self.footer.config(text=text)
+                if not self._footer_shown:
+                    self.footer.pack(side="bottom", fill="x",
+                                     before=self.body)
+                    self._footer_shown = True
+            elif self._footer_shown:
+                self.footer.pack_forget()
+                self._footer_shown = False
+
+    def _show_details_bar(self):
+        with contextlib.suppress(tk.TclError):
+            if not self.details_bar.winfo_ismapped():
+                self.details_bar.pack(fill="x", after=self.card)
 
     def _toggle_details(self):
         if self.details_var.get():
@@ -4042,9 +4915,11 @@ class LoaderWindow(tk.Frame):
     def _clear_card(self):
         for w in self.card.winfo_children():
             w.destroy()
+        self.after_idle(self._balance)
 
     def _card_frame(self, title, text=""):
         self._clear_card()
+        self._grow()
         # scrolls when the window is shorter than the card (a 768-pixel
         # screen cut the Runtime Manager's buttons and footer off)
         outer, holder = make_scrollable(self.card, self.card_bg)
@@ -4133,16 +5008,19 @@ class LoaderWindow(tk.Frame):
             k = it[0]
             try:
                 if k == "log":
+                    if it[2] == "err":
+                        self._show_details_bar()
                     self.log.config(state="normal")
                     self.log.insert("end", it[1] + "\n", it[2] or ())
                     self.log.see("end")
                     self.log.config(state="disabled")
                 elif k == "status":
                     self.status_var.set(it[1])
+                    self._note_boot(it[1])
                 elif k == "progress":
                     self.progress["value"] = it[1]
                 elif k == "footer":
-                    self.footer.config(text=it[1])
+                    self._set_footer(it[1])
                 elif k == "speed":
                     self.speed_var.set(it[1])
                 elif k == "stage":
@@ -4159,6 +5037,8 @@ class LoaderWindow(tk.Frame):
                 pass
         if self.mode == "maintenance":
             return          # inside the app: its own main loop draws
+        with contextlib.suppress(AttributeError, tk.TclError):
+            self.progress.tick()
         try:
             self.update_idletasks()
             self.update()
@@ -4167,6 +5047,10 @@ class LoaderWindow(tk.Frame):
 
     def _set_stage(self, name, state):
         self.stage_state[name] = state
+        with contextlib.suppress(tk.TclError):
+            if not self.stages_frame.winfo_manager():
+                self.stages_frame.pack(fill="x", pady=(0, 6),
+                                       before=self.progress)
         lb = self.stage_lbls.get(name)
         if lb is None:
             return
@@ -4191,8 +5075,15 @@ class LoaderWindow(tk.Frame):
                          t.get("warn_fg", "#8a5a00")),
             "failed": ("✖ Problem", t.get("danger_bg", "#fbe9e7"),
                        t.get("danger_fg", "#8a1a08"))}.get(
-            kind, ("● Checking", "#c8d2e0", "#2b3a55"))
+            kind, ("", "", ""))
+        if not text:                       # still checking: say nothing
+            self.health_lbl.pack_forget()
+            return
+        if self.look:      # the style's own tint, not the classic palette
+            bg, fg = self.card_bg, {"healthy": self.fg, "failed": self.bad
+                                    }.get(kind, self.warn)
         self.health_lbl.configure(text=text, bg=bg, fg=fg)
+        self.health_lbl.pack(side="right")
 
     def _bring_forward(self):
         """5.3.4 (review): a question the start waits for is shown where
@@ -4285,6 +5176,7 @@ class LoaderWindow(tk.Frame):
             ttk.Button(row, text="Copy details",
                        command=self._copy_details).pack(side="right")
             self._set_health("failed")
+            self._show_details_bar()
         else:
             f = self._card_frame(kw.get("title", "Question"),
                                  kw.get("text", ""))
@@ -4318,6 +5210,7 @@ class LoaderWindow(tk.Frame):
         self.post_log(m, "err")
         self.post_footer("Close this window to exit. Details are in the "
                          "log: " + PATHS.log_file)
+        self._show_details_bar()
         self.pump()
         choice = {"v": None}
         try:
@@ -4362,6 +5255,8 @@ class LoaderWindow(tk.Frame):
         """Turn into the Welcome Center and wait for a choice. Returns
         "monitor", "demo", "guide", "diagnostics", "repair" or "exit"."""
         self.choice = None
+        self._apply_layout(False)
+        self._grow()
         for w in (self.progress,):
             with contextlib.suppress(tk.TclError):
                 w.pack_forget()
@@ -4372,10 +5267,11 @@ class LoaderWindow(tk.Frame):
         self.speed_var.set("")
         self._set_health(health)
         with contextlib.suppress(tk.TclError):
-            self.copy_btn.master.pack_forget()      # details bar
+            self.details_bar.pack_forget()
             self.logf.pack_forget()
         self.sub_var.set("Welcome — your network, explained in plain "
                          "English")
+        self.hdr.pack_configure(pady=(0, 0))
         self.status_var.set("Welcome back!" if not first_time else
                             f"Welcome to MiniWireshark "
                             f"{'.'.join(SCRIPT_VERSION.split('.')[:2])}!")
@@ -4463,10 +5359,9 @@ class LoaderWindow(tk.Frame):
                        font=mw_font(10, "underline"))
         rep.pack(side="right")
         rep.bind("<Button-1>", lambda e: self._choose("repair"))
-        self.footer.config(text="Enter = Start Monitoring · Tab moves "
-                                "between choices · new networks start in "
-                                "Quiet Mode", wraplength=720,
-                           justify="left")
+        self._set_footer(translate_text(
+            "Enter = Start Monitoring · Tab moves between choices · new "
+            "networks start in Quiet Mode"))
         self.winfo_toplevel().bind("<Return>",
                                    lambda e: self._choose("monitor"))
         self.winfo_toplevel().protocol("WM_DELETE_WINDOW",
@@ -4593,11 +5488,11 @@ class LoaderWindow(tk.Frame):
         with contextlib.suppress(tk.TclError):
             self._clear_card()
             self.winfo_toplevel().unbind("<Return>")
-            self.progress.pack(fill="x", pady=(6, 2), before=self.card)
+            self._apply_layout(True)
             self.progress["value"] = 0
             self.sub_var.set(title)
             self.speed_var.set("")
-            self.footer.config(text="Please wait …")
+            self._set_footer("")
 
     def cover(self):
         """Lie over the whole window, so the main window can be built and
@@ -4615,27 +5510,17 @@ class LoaderWindow(tk.Frame):
         steps = self.__dict__.setdefault("_warm", [])
         if steps and steps[-1][2] is None:
             steps[-1][2] = now - steps[-1][1]
-        if text:
+        if text and not (steps and steps[-1][0] == text):
             steps.append([text, now, None])
-        lines = []
-        for t, _t0, took in steps:
-            mark = "\u2713" if took is not None else "\u25b8"
-            lines.append(f"{mark}  {translate_text(t)}" + (
-                f"   {took:.2f} s" if took is not None and took >= 0.05
-                else ""))
+        # the status line is the one headline (no checklist repeating it);
+        # the terminal looks keep the steps as their boot log
         try:
             for lb in self.stage_lbls.values():   # the Runtime Manager's
                 lb.master.pack_forget()           # stages: not these
                 break
-            lbl = getattr(self, "_warm_lbl", None)
-            if lbl is None or not lbl.winfo_exists():
-                lbl = self._warm_lbl = tk.Label(
-                    self.card, bg=self.bg, fg=self.muted, anchor="nw",
-                    justify="left", font=mw_font(10))
-                lbl.pack(fill="x", anchor="w", pady=(8, 0))
-            lbl.configure(text="\n".join(lines))
             if text:
-                self.status_var.set(text + " …")
+                self.status_var.set(text)
+                self._note_boot(text)
             if pct is not None:
                 self.progress["value"] = pct
             if live:
@@ -4669,13 +5554,13 @@ def warm_up_before_window(loader, cfg):
     if not FEATURES.get("warm_start", True) or SAFE_MODE:
         return done
     t0 = time.perf_counter()
-    loader.post_health("degraded" if CAPTURE_LIMITED[0] or HANDOFF_NOTE[0]
-                       else "healthy")
+    if CAPTURE_LIMITED[0] or HANDOFF_NOTE[0]:   # never "Healthy" before the
+        loader.post_health("degraded")          # checks have actually run
     loader.warm_step("Remembering text sizes from last time", 0)
     done["text_widths"] = TEXT_WIDTHS.load(loader)
     if needs_calibration(cfg) and not os.environ.get("MW_NO_CALIBRATION"):
-        loader.warm_step("Measuring this computer's speed — only on the "
-                         "first start (about 2 seconds)", 0)
+        loader.warm_step("Getting ready: a quick speed check (first start "
+                         "only)", 0)
         box = []
 
         def run():
@@ -4700,8 +5585,8 @@ def warm_up_before_window(loader, cfg):
     # Waited for here (up to 20 s), so it does not compete with the window
     proc = prepare_compiled_copy(cfg=cfg)
     if proc is not None:
-        loader.warm_step("Preparing the helper processes — once per "
-                         "version", 0)
+        loader.warm_step("Getting ready: setting up helpers (first time "
+                         "only)", 0)
         tc = time.perf_counter()
         while proc.poll() is None and time.perf_counter() - tc < 20:
             loader.post_progress(min(99, int(
@@ -4970,20 +5855,36 @@ def install_qt(progress=None, cancel=lambda: False, packages=None):
         raise RuntimeError_("other", "Qt needs Python 3.10 or newer on "
                                      "Windows, Linux or macOS")
     pk = packages or PRIVATE_PACKAGES
-    for i, (filename, sha, size) in enumerate(QT_WHEELS[key]):
+    wheels = QT_WHEELS[key]
+    total = sum(w[2] for w in wheels)
+
+    def adapt(i):
+        """fetch_to_file's (stage, fraction, text, extra) -> the plain
+        progress(done_bytes, total_bytes, label) the callers use"""
+        before = sum(w[2] for w in wheels[:i])
+        size = wheels[i][2]
+
+        def cb(stage, frac, text, extra):
+            if progress:
+                progress(before + min(1.0, max(0.0, frac)) * size, total,
+                         text)
+        return cb
+    for i, (filename, sha, size) in enumerate(wheels):
         dest = os.path.join(pk.cache, filename)
         url = pypi_file_url(filename)
-        if progress:
-            progress("Download", 0.0, f"{filename} ({size / 1e6:.0f} MB)",
-                     {"step": i})
-        fetch_to_file(url, dest, sha, "packages", progress, cancel,
+        cb = adapt(i)
+        cb("Download", 0.0, f"{filename} ({size / 1e6:.0f} MB)", {})
+        fetch_to_file(url, dest, sha, "packages", cb, cancel,
                       size_hint=size, max_bytes=size + (1 << 20),
                       timeout=120)
         pk.install_wheel_file(dest, source=url, sha=sha)
+        if progress:
+            progress(sum(w[2] for w in wheels[:i + 1]), total,
+                     "Unpacking")
     pk.activate()
     importlib.invalidate_caches()
     if not MODERN_LINES and not load_modern_pack():
-        install_modern_pack(progress, cancel)
+        install_modern_pack(None, cancel)
     return QT_VERSION
 
 
@@ -4993,6 +5894,45 @@ def qt_offer_wanted(cfg, environ=None, addon=None, have_qt=None):
     folder, why = qt_window_wanted(cfg, environ, addon, have_qt)
     return not folder and why == "PySide6 is not installed" and \
         bool(qt_wheel_key()) and not FROZEN
+
+
+def _accepts_kwarg(fn, name):
+    try:
+        ps = inspect.signature(fn).parameters
+    except (TypeError, ValueError):
+        return False
+    return name in ps or any(p.kind == p.VAR_KEYWORD for p in ps.values())
+
+
+def _loader_geometry(root):
+    """(x, y, w, h) of the loading window on the screen, or None."""
+    with contextlib.suppress(tk.TclError):
+        root.update_idletasks()
+        return (root.winfo_rootx(), root.winfo_rooty(),
+                root.winfo_width(), root.winfo_height())
+    return None
+
+
+def _import_qt_beside_loader(loader):
+    """Import PySide6's widgets on a helper thread while the loading
+    screen keeps drawing, so the bar never freezes in the hand-off."""
+    err = []
+
+    def work():
+        try:
+            importlib.import_module("PySide6.QtWidgets")
+        except Exception as e:                       # noqa: BLE001
+            err.append(e)
+    th = threading.Thread(target=work, daemon=True, name="qt-import")
+    th.start()
+    pct = 90.0
+    while th.is_alive():
+        pct = min(95.0, pct + 0.25)
+        loader.post_progress(pct)
+        loader.pump()
+        th.join(0.03)
+    if err:
+        raise err[0]
 
 
 def run_qt_window(root, loader, cfg, ident, action, folder):
@@ -5012,9 +5952,17 @@ def run_qt_window(root, loader, cfg, ident, action, folder):
     try:
         if folder not in sys.path:
             sys.path.insert(0, folder)
+        # the bar keeps moving while Qt is imported (a second or two on a
+        # cold start): the heavy import runs beside the loading screen
+        loader.build_step("Opening the Modern window", 90)
+        _import_qt_beside_loader(loader)
         mod = importlib.import_module(QT_ADDON_MODULE)
-        mod.run(sys.modules[__name__], cfg, ident[:3], action,
-                on_shown=on_shown)
+        loader.build_step("Opening the Modern window", 96)
+        kw = {"on_shown": on_shown}
+        geo = _loader_geometry(root)
+        if geo and _accepts_kwarg(mod.run, "start_geometry"):
+            kw["start_geometry"] = geo       # the Qt window opens on it
+        mod.run(sys.modules[__name__], cfg, ident[:3], action, **kw)
     except Exception as e:                           # noqa: BLE001
         if shown:
             raise                     # it ran: a real error, not a start
@@ -8990,7 +9938,7 @@ MODERN_STYLES = ('Sleek', 'Signal / Voltage', 'Atlas', 'Scope', 'Fiber', 'Bluepr
 # the same official repository the update check trusts, and no other
 MODERN_PACK_URL = ("https://raw.githubusercontent.com/" + OFFICIAL_UPDATE_REPO +
                    "/main/themes/modern-pack.json")
-MODERN_PACK_SHA256 = "7747fde1c4e8fed1f60636feffee7b6773a0aa20d0d04a4940a35b19f2196074"
+MODERN_PACK_SHA256 = "79a695723c7473dfafdc45f281b08fa08fc363bdbe93efe85a715ad70da1b9fb"
 MODERN_PACK_MAX = 256 * 1024
 MODERN_LINES = {}        # style -> (light line, dark line), from the pack
 MODERN_FONTS = {}        # style -> (body font, title font)
@@ -9363,14 +10311,8 @@ def is_private_ip(ip):
 
 
 def _human_bytes(n):
-    # 5.3.4 QA: the unit is chosen after rounding, so 1,048,575 bytes is
-    # "1.0 MB", not "1024.0 KB".
-    n = float(n or 0)
-    for unit in ("B", "KB", "MB", "GB"):
-        if round(n, 0 if unit == "B" else 1) < 1024 or unit == "GB":
-            return f"{n:.0f} {unit}" if unit == "B" else f"{n:.1f} {unit}"
-        n /= 1024
-    return f"{n:.1f} GB"
+    """Kept for its many callers: the canonical size text."""
+    return format_size(n)
 
 
 # 5.3.4: carrier-grade NAT / Tailscale space (RFC 6598), never the Internet
@@ -9732,19 +10674,100 @@ DHCPV6_MSG = {1: "looking for an IPv6 address (Solicit)",
               9: "declining an address", 11: "asking for network settings"}
 
 
+def _decimal_mark():
+    """The decimal separator of the current language."""
+    return "," if CURRENT_LOCALE in ("fr", "es") else "."
+
+
+_SI_UNITS = {"en": ("B", "kB", "MB", "GB", "TB"),
+             "es": ("B", "kB", "MB", "GB", "TB"),
+             "fr": ("o", "ko", "Mo", "Go", "To")}
+
+
+def _si_number(v, axis=False):
+    """v (already scaled) -> at most 3 significant digits: 1.5, 12.3, 123
+    (the same digits an axis shows, without a trailing ".0")."""
+    a = abs(v)
+    text = f"{v:.1f}" if a < 100 else f"{v:.0f}"
+    if axis and "." in text:
+        text = text.rstrip("0").rstrip(".")
+    return text.replace(".", _decimal_mark())
+
+
+def _si_scale(v, steps):
+    """-> (scaled value, index of unit): the unit is chosen after
+    rounding, so 999,950 bytes read "1.0 MB", never "1000.0 kB"."""
+    v = float(v or 0)
+    k = 0
+    while k < steps - 1 and round(abs(v), 0 if k == 0 else 1) >= 1000:
+        v /= 1000.0
+        k += 1
+    if k and k < steps - 1 and round(abs(v), 1 if abs(v) < 100 else 0) \
+            >= 1000:
+        v /= 1000.0
+        k += 1
+    return v, k
+
+
+def format_size(b, axis=False):
+    """Bytes -> "512 B", "1.5 kB", "12.3 MB", "123 GB" (SI, 1000 based;
+    French "ko", "Mo"; locale decimal mark)."""
+    units = _SI_UNITS.get(CURRENT_LOCALE, _SI_UNITS["en"])
+    v, k = _si_scale(b, len(units))
+    num = f"{v:.0f}" if k == 0 else _si_number(v, axis)
+    return f"{num} {units[k]}"
+
+
+def format_rate(b, axis=False):
+    """Bytes per second -> "512 B/s", "1.5 kB/s", "12.3 MB/s"."""
+    units = _SI_UNITS.get(CURRENT_LOCALE, _SI_UNITS["en"])
+    v, k = _si_scale(b, len(units))
+    num = f"{v:.0f}" if k == 0 else _si_number(v, axis)
+    return f"{num} {units[k]}/s"
+
+
+_DURATION_WORDS = {"en": ("s", "min", "h", "d"), "es": ("s", "min", "h", "d"),
+                   "fr": ("s", "min", "h", "j")}
+
+
+def format_duration(sec):
+    """Seconds -> "<1 s", "42 s", "1 min 05 s", "2 h 05 min", "3 d 4 h"."""
+    try:
+        raw = max(0.0, float(sec or 0))
+    except (TypeError, ValueError):
+        raw = 0.0
+    s_, m_, h_, d_ = _DURATION_WORDS.get(CURRENT_LOCALE,
+                                         _DURATION_WORDS["en"])
+    if 0 < raw < 1:
+        return f"<1 {s_}"
+    n = int(raw)
+    if n < 60:
+        return f"{n} {s_}"
+    if n < 3600:
+        return f"{n // 60} {m_} {n % 60:02d} {s_}"
+    if n < 86400:
+        return f"{n // 3600} {h_} {(n % 3600) // 60:02d} {m_}"
+    return f"{n // 86400} {d_} {(n % 86400) // 3600} {h_}"
+
+
 def axis_number(v):
     """A chart axis number with as many decimals as small values need,
     so neighbouring grid lines never read the same (crowd test #27: a
-    DNS axis from 0 to 0.5 ms read "0" twice)."""
+    DNS axis from 0 to 0.5 ms read "0" twice). No trailing ".0"; the
+    decimal mark of the current language."""
     v = float(v or 0)
     if v == 0:
         return "0"
     a = abs(v)
     if a < 1:
-        return f"{v:.2f}"
-    if a < 10:
-        return f"{v:.1f}"
-    return f"{v:,.0f}"
+        text = f"{v:.2f}"
+    elif a < 10:
+        text = f"{v:.1f}"
+    else:
+        return f"{v:,.0f}"
+    if "." in text:
+        text = text.rstrip("0").rstrip(".")
+    return text.replace(".", _decimal_mark())
 
 
 def bit_rate(bps):
@@ -9758,31 +10781,12 @@ def bit_rate(bps):
 
 
 def human_rate(bps):
-    """Bytes per second → friendly text."""
-    bps = float(bps or 0)
-    for unit in ("B/s", "KB/s", "MB/s", "GB/s"):
-        if round(bps, 0 if unit == "B/s" else 1) < 1024 or unit == "GB/s":
-            return f"{bps:.0f} {unit}" if unit == "B/s" else \
-                f"{bps:.1f} {unit}"
-        bps /= 1024
-    return f"{bps:.1f} GB/s"
+    """Bytes per second → friendly text (the canonical format_rate)."""
+    return format_rate(bps)
 
 
 def human_duration(sec):
-    try:
-        raw = max(0.0, float(sec or 0))
-    except (TypeError, ValueError):
-        raw = 0.0
-    if 0 < raw < 1:
-        return "<1s"            # was "0s" for a connection that lasted 0.4 s
-    sec = int(raw)
-    if sec < 60:
-        return f"{sec}s"
-    if sec < 3600:
-        return f"{sec // 60}m {sec % 60:02d}s"
-    if sec < 86400:
-        return f"{sec // 3600}h {(sec % 3600) // 60:02d}m"
-    return f"{sec // 86400}d {(sec % 86400) // 3600}h"
+    return format_duration(sec)
 
 
 def fmt_clock(ts, with_date=False):
@@ -10417,7 +11421,7 @@ def _tcp_app_from_payload(load, sport, dport):
     head = load[:16]
     if head.startswith(b"SSH-"):
         ver = load.split(b"\r\n", 1)[0][:40].decode("ascii", "ignore")
-        return "SSH", f"Remote terminal (SSH) handshake: {ver}"
+        return "SSH", f"Remote terminal (SSH) connection starting: {ver}"
     if 21 in (sport, dport) and (head[:4] in (b"220 ", b"220-", b"USER",
                                               b"PASS", b"230 ", b"331 ")):
         return "FTP", "File transfer (FTP, not encrypted)"
@@ -31627,7 +32631,7 @@ Yes ¦ Oui ¦ Sí
 Welcome — your network, explained in plain English ¦ Bienvenue — votre réseau expliqué simplement ¦ Bienvenido — su red, explicada con palabras sencillas
 Healthy ¦ Sain ¦ Correcto
 Start Monitoring ¦ Commencer la surveillance ¦ Empezar a vigilar
-Pick the best network card and start watching. ¦ Choisit la meilleure carte réseau et commence à observer. ¦ Elige la mejor tarjeta de red y empieza a observar.
+Pick the best network card and start watching. ¦ Choisit la meilleure carte réseau et commence à observer. ¦ Elija la mejor tarjeta de red y empiece a observar.
 Try Demo Mode ¦ Essayer le mode démo ¦ Probar el modo demo
 Explore with simulated data. Nothing real is shown. ¦ Explorer avec des données simulées. Rien de réel n'est affiché. ¦ Explore con datos simulados. No se muestra nada real.
 Quick Start Guide ¦ Guide de démarrage rapide ¦ Guía de inicio rápido
@@ -31734,7 +32738,7 @@ Local IP ¦ IP locale ¦ IP local
 MAC address ¦ Adresse MAC ¦ Dirección MAC
 Made by ¦ Fabricant ¦ Fabricante
 Confidence ¦ Confiance ¦ Confianza
-Evidence ¦ Preuve ¦ Prueba
+Evidence ¦ Preuve ¦ Evidencia
 Status ¦ État ¦ Estado
 Traffic ↑/↓ ¦ Trafic ↑/↓ ¦ Tráfico ↑/↓
 Last seen ¦ Vu en dernier ¦ Última vez
@@ -31779,14 +32783,14 @@ Alerts — every alert separates what was observed from what it might mean. Thes
 INFO — normal activity ¦ INFO — activité normale ¦ INFO — actividad normal
 WARNING — worth a look ¦ AVERTISSEMENT — à vérifier ¦ AVISO — merece un vistazo
 DANGER — strong evidence of a real problem ¦ DANGER — indices sérieux d'un vrai problème ¦ PELIGRO — indicios sólidos de un problema real
-Show acknowledged ¦ Afficher les alertes vues ¦ Mostrar las reconocidas
+Show acknowledged ¦ Afficher les traitées ¦ Mostrar reconocidas
 Investigate ¦ Enquêter ¦ Investigar
 Copy report ¦ Copier le rapport ¦ Copiar informe
 Go to related ¦ Aller à l'élément lié ¦ Ir a lo relacionado
 Mute for this device ¦ Masquer pour cet appareil ¦ Silenciar para este dispositivo
 Mute this type ¦ Masquer ce type ¦ Silenciar este tipo
 Mark expected ¦ Marquer comme attendu ¦ Marcar como esperado
-Acknowledge ¦ Marquer comme vu ¦ Reconocer
+Acknowledge ¦ Marquer vu ¦ Reconocer
 Related to ¦ Concerne ¦ Relacionado con
 Times ¦ Fois ¦ Veces
 Network map ¦ Carte du réseau ¦ Mapa de la red
@@ -31802,7 +32806,7 @@ New this hour ¦ Nouveaux cette heure ¦ Nuevos en esta hora
 Forget dragged positions ¦ Oublier les positions déplacées ¦ Olvidar posiciones movidas
 List view ¦ Vue en liste ¦ Vista de lista
 Map view ¦ Vue en carte ¦ Vista de mapa
-Kind ¦ Genre ¦ Clase
+Kind ¦ Type ¦ Tipo
 Address ¦ Adresse ¦ Dirección
 Connected via ¦ Connecté via ¦ Conectado mediante
 Network health ¦ Santé du réseau ¦ Salud de la red
@@ -33364,7 +34368,7 @@ This device is no longer listed (it expired, or the data was cleared). ¦ Cet ap
 This item is no longer listed (it expired, or the data was cleared or replaced). ¦ Cet élément n'est plus dans la liste (il a expiré, ou les données ont été effacées ou remplacées). ¦ Este elemento ya no está en la lista (caducó o los datos se borraron o se reemplazaron).
 Open it ¦ L'ouvrir ¦ Abrirlo
 Paused while the pointer is over the list — move it away to resume ¦ En pause tant que le pointeur est sur la liste — éloignez-le pour reprendre ¦ En pausa mientras el puntero está sobre la lista: apártelo para continuar
-Start here ¦ Commencer ici ¦ Empieza aquí
+Start here ¦ Commencer ici ¦ Empiece aquí
 The device list ¦ La liste des appareils ¦ La lista de dispositivos
 How we know column ¦ La colonne « Comment on le sait » ¦ La columna «Cómo lo sabemos»
 The state line ¦ La ligne d'état ¦ La línea de estado
@@ -33578,7 +34582,7 @@ Place / owner ¦ Lieu / propriétaire ¦ Lugar / propietario
 Place and owner ¦ Lieu et propriétaire ¦ Lugar y propietario
 Place and owner… ¦ Lieu et propriétaire… ¦ Lugar y propietario…
 Quiet Mode (or a network not marked as yours): ranked only on what was overheard; nothing was sent to check. ¦ Mode discret (ou réseau non marqué comme le vôtre) : classé uniquement d'après ce qui a été entendu ; rien n'a été envoyé pour vérifier. ¦ Modo silencioso (o una red no marcada como suya): ordenado solo con lo que se ha escuchado; no se envió nada para comprobar.
-Review ¦ Passer en revue ¦ Revisar
+Review ¦ Examiner ¦ Revisar
 Display paused at %d shown · %d in memory (still capturing) ¦ Affichage suspendu à %d affichés · %d en mémoire (la capture continue) ¦ Vista en pausa con %d mostrados · %d en memoria (la captura continúa)
 0 shown · %d in memory — no packet in memory matches this filter ¦ 0 affiché · %d en mémoire — aucun paquet en mémoire ne correspond à ce filtre ¦ 0 mostrados · %d en memoria — ningún paquete en memoria coincide con este filtro
 No findings yet. Full Power checks packets as they arrive, so packets from before it was switched on are not checked. ¦ Aucune constatation pour l'instant. La pleine puissance vérifie les paquets à leur arrivée : ceux d'avant son activation ne sont pas vérifiés. ¦ Aún no hay hallazgos. La máxima potencia comprueba los paquetes a medida que llegan, así que los de antes de activarla no se comprueban.
@@ -33960,7 +34964,7 @@ Unexpected answer ¦ Réponse inattendue ¦ Respuesta inesperada
 Waiting ¦ En attente ¦ En espera
 Paused ¦ En pause ¦ En pausa
 Remembering text sizes from last time ¦ Rappel des tailles de texte de la dernière fois ¦ Recuperando los tamaños de texto de la última vez
-Measuring this computer's speed — only on the first start (about 2 seconds) ¦ Mesure de la vitesse de cet ordinateur — seulement au premier démarrage (environ 2 secondes) ¦ Midiendo la velocidad de este ordenador — solo en el primer inicio (unos 2 segundos)
+Measuring this computer's speed (first start only) ¦ Mesure de la vitesse de cet ordinateur (premier démarrage seulement) ¦ Midiendo la velocidad de este ordenador (solo en el primer inicio)
 Opening the main window ¦ Ouverture de la fenêtre principale ¦ Abriendo la ventana principal
 Building the tabs and tables ¦ Construction des onglets et des tableaux ¦ Construyendo las pestañas y las tablas
 Listing your network adapters ¦ Liste de vos cartes réseau ¦ Listando sus adaptadores de red
@@ -34836,6 +35840,737 @@ Search devices, sites, alerts ¦ Chercher appareils, sites, alertes ¦ Buscar di
 %d views ¦ %d vues ¦ %d vistas
 %s next ¦ %s : suivante ¦ %s: siguiente
 %s moves here ¦ %s vient ici ¦ %s viene aquí
+Tools ¦ Outils ¦ Herramientas
+open alert ¦ alerte ouverte ¦ alerta abierta
+Alerts are unusual behaviour, never a verdict that something is hacked. Each one keeps what was seen apart from what it might mean. ¦ Une alerte signale un comportement inhabituel, jamais la preuve d'un piratage. Chacune sépare ce qui a été vu de ce que cela peut signifier. ¦ Una alerta señala un comportamiento inusual, nunca un veredicto de que algo ha sido hackeado. Cada una separa lo que se vio de lo que podría significar.
+Search alerts ¦ Rechercher dans les alertes ¦ Buscar alertas
+The newest serious alert first ¦ L'alerte grave la plus récente d'abord ¦ Primero la alerta grave más reciente
+Nothing needs attention ¦ Rien à signaler ¦ Nada requiere atención
+%d other new alerts, %d in total ¦ %d autres nouvelles alertes, %d au total ¦ %d alertas nuevas más, %d en total
+1 needs attention ¦ 1 demande votre attention ¦ 1 requiere atención
+%d shown ¦ %d affichés ¦ %d mostrados
+%d need attention ¦ %d demandent votre attention ¦ %d requieren atención
+No alerts match. ¦ Aucune alerte ne correspond. ¦ Ninguna alerta coincide.
+No alerts. Anything unusual on your network shows up here. ¦ Aucune alerte. Tout ce qui sort de l'ordinaire sur votre réseau apparaît ici. ¦ Sin alertas. Todo lo inusual en su red aparece aquí.
+Dashboard: your network at a glance ¦ Tableau de bord : votre réseau en un coup d'œil ¦ Panel: su red de un vistazo
+Sort devices ¦ Trier les appareils ¦ Ordenar dispositivos
+Double-click a device for details, or right-click for actions. ¦ Double-cliquez sur un appareil pour les détails, ou faites un clic droit pour les actions. ¦ Haga doble clic en un dispositivo para ver los detalles, o clic derecho para las acciones.
+Merging opens in the classic window for now. ¦ La fusion s'ouvre pour l'instant dans la fenêtre classique. ¦ Por ahora, la fusión se abre en la ventana clásica.
+No devices match the filter. ¦ Aucun appareil ne correspond au filtre. ¦ Ningún dispositivo coincide con el filtro.
+%d devices ¦ %d appareils ¦ %d dispositivos
+%d online right now ¦ %d en ligne en ce moment ¦ %d en línea ahora mismo
+, filtered ¦ , filtrés ¦ , filtrados
+once ¦ une fois ¦ una vez
+Secure sites show only their name, never the page. ¦ Les sites sécurisés n'affichent que leur nom, jamais la page. ¦ Los sitios seguros solo muestran su nombre, nunca la página.
+No websites match the search. ¦ Aucun site ne correspond à la recherche. ¦ Ningún sitio web coincide con la búsqueda.
+Filter packets to this site ¦ Filtrer les paquets sur ce site ¦ Filtrar los paquetes de este sitio
+Show lookups ¦ Afficher les recherches de noms ¦ Mostrar consultas de nombres
+Website-name lookups sent to your router. Normal, and hidden unless you ask. ¦ Recherches de noms de sites envoyées à votre box. Normal, et masqué sauf demande. ¦ Consultas de nombres de sitios enviadas a su router. Es normal, y se ocultan salvo que usted lo pida.
+No connections match the search. ¦ Aucune connexion ne correspond à la recherche. ¦ Ninguna conexión coincide con la búsqueda.
+Public addresses your devices talked to. Never devices on your network. ¦ Adresses publiques avec lesquelles vos appareils ont communiqué. Jamais des appareils de votre réseau. ¦ Direcciones públicas con las que hablaron sus dispositivos. Nunca dispositivos de su red.
+No Internet hosts match the search. ¦ Aucun hôte Internet ne correspond à la recherche. ¦ Ningún host de Internet coincide con la búsqueda.
+Show its connections ¦ Afficher ses connexions ¦ Mostrar sus conexiones
+%d times ¦ %d fois ¦ %d veces
+%d connections ¦ %d connexions ¦ %d conexiones
+%s received, %s sent ¦ %s reçus, %s envoyés ¦ %s recibidos, %s enviados
+1 Internet host ¦ 1 hôte Internet ¦ 1 host de Internet
+1 is not encrypted ¦ 1 n'est pas chiffré ¦ 1 no está cifrado
+%d open right now ¦ %d ouvertes en ce moment ¦ %d abiertas ahora mismo
+1 was reset ¦ 1 a été réinitialisée ¦ 1 fue restablecida
+%d Internet hosts ¦ %d hôtes Internet ¦ %d hosts de Internet
+%d are not encrypted ¦ %d ne sont pas chiffrées ¦ %d no están cifradas
+not encrypted ¦ non chiffré ¦ sin cifrar
+%d were reset ¦ %d ont été réinitialisées ¦ %d fueron restablecidas
+%d names ¦ %d noms ¦ %d nombres
+Letter = how sure a device is real: H high, M medium, L low, ? unconfirmed · hollow = offline · dashed line = logical (inferred) · ring = open alert ¦ Lettre = degré de certitude qu'un appareil existe : H élevé, M moyen, L faible, ? non confirmé · creux = hors ligne · trait en pointillés = lien logique (déduit) · anneau = alerte ouverte ¦ Letra = qué tan seguro es que un dispositivo existe: H alta, M media, L baja, ? sin confirmar · hueco = sin conexión · línea discontinua = lógica (deducida) · anillo = alerta abierta
+1 device around your router ¦ 1 appareil autour de votre box ¦ 1 dispositivo alrededor de su router
+%d online. Lines are logical: they show who uses the router, not the cables. ¦ %d en ligne. Les traits sont logiques : ils montrent qui utilise la box, pas les câbles. ¦ %d en línea. Las líneas son lógicas: muestran quién usa el router, no los cables.
+Network health checks ¦ Contrôles de l'état du réseau ¦ Comprobaciones de salud de la red
+Your network looks healthy ¦ Votre réseau semble en bonne santé ¦ Su red parece estar sana
+%d devices around your router ¦ %d appareils autour de votre box ¦ %d dispositivos alrededor de su router
+1 thing needs a look ¦ 1 point à vérifier ¦ 1 cosa merece una revisión
+%d things need a look ¦ %d points à vérifier ¦ %d cosas merecen una revisión
+%d checks, none with a problem ¦ %d contrôles, aucun problème ¦ %d comprobaciones, ninguna con problemas
+Not in the new window yet ¦ Pas encore dans la nouvelle fenêtre ¦ Todavía no está en la ventana nueva
+You can use this view in the Legacy window for now. ¦ Pour l'instant, vous pouvez utiliser cette vue dans la fenêtre classique. ¦ Por ahora puede usar esta vista en la ventana clásica.
+Not in this window yet. Switch to Legacy to use it. ¦ Pas encore dans cette fenêtre. Passez en mode classique pour l'utiliser. ¦ Todavía no está en esta ventana. Cambie a Clásico para usarlo.
+Showing %d of %d ¦ %d affichés sur %d ¦ Mostrando %d de %d
+1 alert needs attention ¦ 1 alerte demande votre attention ¦ 1 alerta requiere atención
+%d alerts need attention ¦ %d alertes demandent votre attention ¦ %d alertas requieren atención
+%d things to check ¦ %d points à vérifier ¦ %d cosas por revisar
+Nothing checked yet ¦ Rien n'a encore été vérifié ¦ Aún no se ha comprobado nada
+Nothing wrong so far ¦ Rien d'anormal pour l'instant ¦ Nada raro por ahora
+Your network looks fine ¦ Votre réseau semble en ordre ¦ Su red parece estar bien
+Start watching or try Demo Mode to see your network. ¦ Lancez la surveillance ou essayez le mode démo pour voir votre réseau. ¦ Empiece a observar o pruebe el modo demo para ver su red.
+The health checks have not run yet. ¦ Les contrôles n'ont pas encore été lancés. ¦ Las comprobaciones todavía no se han ejecutado.
+No open alerts, no failing checks. ¦ Aucune alerte ouverte, aucun contrôle en échec. ¦ Sin alertas abiertas ni comprobaciones fallidas.
+port ¦ port ¦ puerto
+Sheet ¦ Feuille ¦ Hoja
+Not checked ¦ Non vérifié ¦ Sin comprobar
+What's this? ¦ Qu'est-ce que c'est ? ¦ ¿Qué es esto?
+Explain this page (F1): write out what marks, states and alerts mean, right where they are ¦ Expliquer cette page (F1) : écrit sur place ce que signifient les repères, les états et les alertes ¦ Explicar esta página (F1): escribe, justo donde están, lo que significan las marcas, los estados y las alertas
+Refresh network cards ¦ Actualiser les cartes réseau ¦ Actualizar las tarjetas de red
+Demo ¦ Démo ¦ Demo
+Export, Demo Mode, network card and capture filter ¦ Export, mode démo, carte réseau et filtre de capture ¦ Exportar, modo demo, tarjeta de red y filtro de captura
+Network card and capture filter (Advanced) ¦ Carte réseau et filtre de capture (avancé) ¦ Tarjeta de red y filtro de captura (avanzado)
+Nothing leaves this computer. MiniWireshark sends no discovery probes, health checks, name lookups, downloads or update checks. Watching continues. ¦ Rien ne quitte cet ordinateur. MiniWireshark n'envoie ni sondes de découverte, ni contrôles d'état, ni recherches de noms, ni téléchargements, ni recherches de mises à jour. La surveillance continue. ¦ Nada sale de este equipo. MiniWireshark no envía sondeos de descubrimiento, comprobaciones de salud, consultas de nombres, descargas ni búsquedas de actualizaciones. La observación continúa.
+Demo data - not live traffic ¦ Données de démonstration, pas du trafic réel ¦ Datos de demostración, no tráfico real
+Everything shown is simulated sample data. ¦ Tout ce qui est affiché est un exemple simulé. ¦ Todo lo que se muestra son datos de ejemplo simulados.
+Not watching ¦ Pas de surveillance ¦ Sin observar
+Click “Start watching” to watch your network, or try Demo Mode from the Demo menu. ¦ Cliquez sur « Lancer la surveillance » pour observer votre réseau, ou essayez le mode démo dans le menu Démo. ¦ Pulse «Empezar a observar» para observar su red, o pruebe el modo demo desde el menú Demo.
+Stop watching ¦ Arrêter la surveillance ¦ Dejar de observar
+Stop watching (demo data: use Exit demo to leave) ¦ Arrêter la surveillance (données de démo : utilisez « Quitter la démo ») ¦ Dejar de observar (datos de demo: use «Salir de la demo»)
+Show or hide the Details panel: what MiniWireshark knows about the thing you picked, and how it knows (F2) ¦ Afficher ou masquer le panneau Détails : ce que MiniWireshark sait de l'élément choisi, et comment il le sait (F2) ¦ Mostrar u ocultar el panel Detalles: lo que MiniWireshark sabe del elemento elegido y cómo lo sabe (F2)
+Select any row to see what it means ¦ Sélectionnez une ligne pour voir ce qu'elle signifie ¦ Seleccione una fila para ver qué significa
+Click a device, website, connection or alert: MiniWireshark shows what it knows about it, and how it knows. ¦ Cliquez sur un appareil, un site, une connexion ou une alerte : MiniWireshark montre ce qu'il en sait, et comment il le sait. ¦ Haga clic en un dispositivo, sitio web, conexión o alerta: MiniWireshark muestra lo que sabe de él y cómo lo sabe.
+show or hide this panel ¦ afficher ou masquer ce panneau ¦ mostrar u ocultar este panel
+move between the areas ¦ passer d'une zone à l'autre ¦ moverse entre las áreas
+search everything ¦ tout rechercher ¦ buscar en todo
+Getting your network ready ¦ Préparation de votre réseau ¦ Preparando su red
+Opening the Modern window ¦ Ouverture de la fenêtre moderne ¦ Abriendo la ventana moderna
+Downloading the Modern window ¦ Téléchargement de la fenêtre moderne ¦ Descargando la ventana moderna
+({a} of {b} MB) ¦ ({a} sur {b} Mo) ¦ ({a} de {b} MB)
+about {t} left ¦ environ {t} restantes ¦ quedan unos {t}
+Keep classic ¦ Garder le classique ¦ Mantener el clásico
+Download cancelled. Modern stays in this window; choose Modern in Settings → Appearance to try again. ¦ Téléchargement annulé. Le style moderne reste dans cette fenêtre ; choisissez Moderne dans Réglages → Apparence pour réessayer. ¦ Descarga cancelada. Moderno se queda en esta ventana; elija Moderno en Ajustes → Apariencia para intentarlo de nuevo.
+The Modern window could not be downloaded, so the classic window stays. Try again by choosing Modern in Settings → Appearance. ¦ La fenêtre moderne n'a pas pu être téléchargée : la fenêtre classique reste en place. Réessayez en choisissant Moderne dans Réglages → Apparence. ¦ No se pudo descargar la ventana moderna, así que se queda la ventana clásica. Vuelva a intentarlo eligiendo Moderno en Ajustes → Apariencia.
+  ·  %d more ¦   ·  %d de plus ¦   ·  %d más
+%d devices seen, nothing unusual ¦ %d appareils vus, rien d'inhabituel ¦ %d dispositivos vistos, nada inusual
+%d min ¦ %d min ¦ %d min
+%d min %02d s ¦ %d min %02d s ¦ %d min %02d s
+%d more on the Devices page ¦ %d de plus sur la page Appareils ¦ %d más en la página Dispositivos
+%d s ¦ %d s ¦ %d s
+%d s per division ¦ %d s par division ¦ %d s por división
+%d seen ¦ %d vus ¦ %d vistos
+%s ago ¦ il y a %s ¦ hace %s
+%s per division ¦ %s par division ¦ %s por división
+1 device seen, nothing unusual ¦ 1 appareil vu, rien d'inhabituel ¦ 1 dispositivo visto, nada inusual
+1 thing to check ¦ 1 point à vérifier ¦ 1 cosa por revisar
+BUSIEST SECOND ¦ SECONDE LA PLUS CHARGÉE ¦ SEGUNDO MÁS ACTIVO
+Bars are relative to the busiest. ¦ Les barres sont relatives à la plus grande. ¦ Las barras son relativas a la más grande.
+Busiest devices ¦ Appareils les plus actifs ¦ Dispositivos más activos
+Busiest second ¦ Seconde la plus chargée ¦ Segundo más activo
+Click Start watching to see your network live, or turn on Demo Mode. ¦ Cliquez sur « Lancer la surveillance » pour voir votre réseau en direct, ou activez le mode démo. ¦ Pulse «Empezar a observar» para ver su red en directo, o active el modo demo.
+Data received ¦ Données reçues ¦ Datos recibidos
+Devices online ¦ Appareils en ligne ¦ Dispositivos en línea
+Each column = 5 seconds ¦ Chaque colonne = 5 secondes ¦ Cada columna = 5 segundos
+Events ¦ Événements ¦ Eventos
+FULL SCALE ¦ PLEINE ÉCHELLE ¦ ESCALA COMPLETA
+INSTRUMENTS ¦ INSTRUMENTS ¦ INSTRUMENTOS
+Log scale, each tick x10. Tick on the arc = busiest second. ¦ Échelle logarithmique, chaque graduation ×10. Le repère sur l'arc = la seconde la plus chargée. ¦ Escala logarítmica, cada marca ×10. La marca en el arco = el segundo más activo.
+NO DATA ¦ AUCUNE DONNÉE ¦ SIN DATOS
+Nothing seen yet ¦ Rien vu pour l'instant ¦ Nada visto todavía
+PACKETS / S ¦ PAQUETS / S ¦ PAQUETES / S
+Protocols ¦ Protocoles ¦ Protocolos
+RECEIVING ¦ RÉCEPTION ¦ RECIBIENDO
+Receive ¦ Réception ¦ Recepción
+Received now ¦ Reçu maintenant ¦ Recibido ahora
+SENDING ¦ ENVOI ¦ ENVIANDO
+SOLID = RECEIVED · DASHED = SENT ¦ TRAIT PLEIN = REÇU · POINTILLÉS = ENVOYÉ ¦ LÍNEA CONTINUA = RECIBIDO · DISCONTINUA = ENVIADO
+Send ¦ Envoi ¦ Envío
+Speed right now ¦ Vitesse en ce moment ¦ Velocidad ahora mismo
+What's using the network ¦ Ce qui utilise le réseau ¦ Qué está usando la red
+active ¦ actif ¦ activo
+idle ¦ inactif ¦ inactivo
+last %d min ¦ %d dernières min ¦ últimos %d min
+linear scale, busiest = full ¦ échelle linéaire, le plus actif = plein ¦ escala lineal, el más activo = lleno
+no data before this ¦ pas de données avant ceci ¦ sin datos antes de esto
+no soundings yet ¦ aucun sondage pour l'instant ¦ aún no hay sondeos
+peak %s ¦ pic %s ¦ pico %s
+same scale as download ¦ même échelle que la réception ¦ misma escala que la descarga
+top %s ¦ max. %s ¦ máx. %s
+x%.2f of download ¦ ×%.2f de la réception ¦ ×%.2f de la descarga
+A fast connection (QUIC) ¦ Une connexion rapide (QUIC) ¦ Una conexión rápida (QUIC)
+A name lookup ¦ Une recherche de nom ¦ Una búsqueda de nombre
+A plain web page ¦ Une page web simple ¦ Una página web sin cifrar
+A secure connection ¦ Une connexion sécurisée ¦ Una conexión segura
+Any way ¦ N'importe comment ¦ De cualquier forma
+Data moved ¦ Données échangées ¦ Datos movidos
+Hosts ¦ Hôtes ¦ Servidores
+Items ¦ Éléments ¦ Elementos
+Name A to Z ¦ Nom de A à Z ¦ Nombre de A a Z
+Nothing matches ¦ Aucun résultat ¦ Nada coincide
+Open a website on a phone and it shows up here. ¦ Ouvrez un site web sur un téléphone et il apparaît ici. ¦ Abra un sitio web en un teléfono y aparecerá aquí.
+Open for ¦ Ouverte depuis ¦ Abierta desde hace
+Open the details of the selected device. ¦ Ouvrir les détails de l'appareil sélectionné. ¦ Abrir los detalles del dispositivo seleccionado.
+Peak ¦ Pic ¦ Máximo
+Press Enter for details. ¦ Appuyez sur Entrée pour les détails. ¦ Pulse Intro para ver los detalles.
+Provider ¦ Fournisseur ¦ Proveedor
+Schedule ¦ Liste ¦ Lista
+Select a row first ¦ Sélectionnez d'abord une ligne ¦ Seleccione primero una fila
+Select one and press Enter for details. ¦ Sélectionnez-en un et appuyez sur Entrée pour les détails. ¦ Seleccione uno y pulse Intro para ver los detalles.
+Show devices that left ¦ Afficher les appareils partis ¦ Mostrar los dispositivos que se fueron
+Together these devices moved %s. The busiest is %s. ¦ Ensemble, ces appareils ont échangé %s. Le plus actif est %s. ¦ En conjunto, estos dispositivos movieron %s. El más activo es %s.
+Together these sites were contacted %d times. ¦ Ensemble, ces sites ont été contactés %d fois. ¦ En conjunto, estos sitios fueron contactados %d veces.
+Used by ¦ Utilisé par ¦ Usado por
+Visited %s ¦ Visité %s ¦ Visitado %s
+Visited %s by %s ¦ Visité %s par %s ¦ Visitado %s por %s
+Who used it: ¦ Qui l'a utilisé : ¦ Quién lo usó:
+ok ¦ ok ¦ correcto
+Search: site name ¦ Rechercher : nom du site ¦ Buscar: nombre del sitio
+Search: address, site, device… ¦ Rechercher : adresse, site, appareil… ¦ Buscar: dirección, sitio, dispositivo…
+Search: IP, name, country, provider… ¦ Rechercher : IP, nom, pays, fournisseur… ¦ Buscar: IP, nombre, país, proveedor…
+Filter: name, IP, MAC, maker… ¦ Filtrer : nom, IP, MAC, fabricant… ¦ Filtrar: nombre, IP, MAC, fabricante…
+Group by… ¦ Regrouper par… ¦ Agrupar por…
+Data ¦ Données ¦ Datos
+%d not checked yet ¦ %d pas encore vérifiés ¦ %d sin comprobar todavía
+%d of %d checks haven't run. Start watching, then Run checks now. ¦ %d contrôles sur %d n'ont pas encore été faits. Lancez la surveillance, puis « Lancer les contrôles ». ¦ %d de %d comprobaciones aún no se han hecho. Inicie la vigilancia y pulse «Comprobar ahora».
+%d of %d fine ¦ %d sur %d sont en ordre ¦ %d de %d están bien
+%d other notices. ¦ %d autres avis. ¦ %d avisos más.
+%d similar notices ¦ %d avis semblables ¦ %d avisos parecidos
+1 hop ¦ 1 saut ¦ 1 salto
+A device contacted an address that appears on a public list of bad servers. ¦ Un appareil a contacté une adresse qui figure sur une liste publique de serveurs dangereux. ¦ Un dispositivo contactó una dirección que figura en una lista pública de servidores peligrosos.
+A device has been talking for a while but the program cannot tell what it is. ¦ Un appareil communique depuis un moment, mais le programme ne sait pas ce que c'est. ¦ Un dispositivo lleva un rato comunicándose, pero el programa no sabe qué es.
+A device is sending far more than usual right now. ¦ Un appareil envoie beaucoup plus que d'habitude en ce moment. ¦ Un dispositivo está enviando mucho más de lo habitual en este momento.
+A device joined your network that this program had not seen before. Usually it is a phone, TV or guest you let in. ¦ Un appareil que le programme n'avait jamais vu s'est connecté à votre réseau. C'est souvent un téléphone, un téléviseur ou un invité. ¦ Un dispositivo que el programa no había visto se ha conectado a su red. Suele ser un teléfono, un televisor o un invitado.
+A device keeps contacting the same server at even intervals. Some apps do this; so can malware. ¦ Un appareil contacte le même serveur à intervalles réguliers. Certaines applications le font, un logiciel malveillant aussi. ¦ Un dispositivo contacta con el mismo servidor a intervalos regulares. Algunas aplicaciones lo hacen, y el malware también.
+A device keeps dropping off and coming back. This is often weak Wi-Fi or a flaky cable. ¦ Un appareil se déconnecte puis revient sans cesse. C'est souvent dû à un Wi-Fi faible ou à un câble défectueux. ¦ Un dispositivo se desconecta y vuelve a conectarse sin parar. Suele deberse a un Wi-Fi débil o a un cable defectuoso.
+A device made many strange, long website lookups. This can be a way to hide data inside lookups. ¦ Un appareil a fait beaucoup de recherches de sites longues et étranges. Cela peut servir à cacher des données. ¦ Un dispositivo hizo muchas consultas de sitios largas y extrañas. Pueden servir para ocultar datos.
+A device other than your router announced itself as an IPv6 router. It could steer traffic through itself. ¦ Un appareil autre que votre routeur s'est présenté comme routeur IPv6. Il pourrait faire passer le trafic par lui. ¦ Un dispositivo distinto de su router se presentó como router IPv6. Podría desviar el tráfico hacia sí mismo.
+A device reached a server in a country it had not contacted before. ¦ Un appareil a joint un serveur dans un pays qu'il n'avait jamais contacté. ¦ Un dispositivo contactó con un servidor de un país al que nunca se había conectado.
+A device sent far more data than usual to the Internet at night. ¦ Un appareil a envoyé bien plus de données que d'habitude vers Internet pendant la nuit. ¦ Un dispositivo envió por la noche muchos más datos de lo habitual a Internet.
+A device sent information without encryption. Anyone on your Wi-Fi could read it. ¦ Un appareil a envoyé des informations sans chiffrement. Toute personne sur votre Wi-Fi pourrait les lire. ¦ Un dispositivo envió información sin cifrar. Cualquiera en su Wi-Fi podría leerla.
+A flood of broadcast traffic is slowing your network down. A network loop is a common cause. ¦ Un flot de trafic de diffusion ralentit votre réseau. Une boucle réseau en est une cause fréquente. ¦ Una avalancha de tráfico de difusión está ralentizando su red. Un bucle de red es una causa frecuente.
+A letter-less name: a device we are sure about ¦ Un nom sans repère : un appareil dont nous sommes sûrs ¦ Un nombre sin marca: un dispositivo del que estamos seguros
+A sign-in travelled across your Wi-Fi without encryption, so anyone on it could read the password. ¦ Une connexion a circulé sur votre Wi-Fi sans chiffrement : n'importe qui pouvait lire le mot de passe. ¦ Un inicio de sesión viajó por su Wi-Fi sin cifrar, así que cualquiera podía leer la contraseña.
+All clear ¦ Tout est calme ¦ Todo en calma
+Already handled ¦ Déjà traité ¦ Ya atendido
+Already handled (%d) ¦ Déjà traités (%d) ¦ Ya atendidas (%d)
+An alert means something looked different. It does not mean you have been hacked. ¦ Une alerte signifie que quelque chose a semblé différent. Cela ne veut pas dire que vous avez été piraté. ¦ Una alerta significa que algo se vio distinto. No significa que le hayan hackeado.
+Anything unusual on your network shows up here. ¦ Tout ce qui est inhabituel sur votre réseau apparaît ici. ¦ Todo lo inusual en su red aparece aquí.
+CHECK ¦ À VOIR ¦ REVISAR
+Change that password, then use the secure (https) version. ¦ Changez ce mot de passe, puis utilisez la version sécurisée (https). ¦ Cambie esa contraseña y use la versión segura (https).
+Change your Wi-Fi password if it keeps happening. ¦ Changez le mot de passe du Wi-Fi si cela continue. ¦ Cambie la contraseña del Wi-Fi si sigue ocurriendo.
+Check for a download, update or video call. ¦ Vérifiez s'il y a un téléchargement, une mise à jour ou un appel vidéo. ¦ Compruebe si hay una descarga, una actualización o una videollamada.
+Check for weak Wi-Fi or a bad cable. ¦ Vérifiez si le Wi-Fi est faible ou si un câble est défectueux. ¦ Compruebe si el Wi-Fi es débil o si hay un cable defectuoso.
+Check the cable or the Wi-Fi switch on this computer. ¦ Vérifiez le câble ou l'interrupteur Wi-Fi de cet ordinateur. ¦ Revise el cable o el interruptor de Wi-Fi de este ordenador.
+Check the device is doing something you expect, like a backup. ¦ Vérifiez que l'appareil fait quelque chose d'attendu, comme une sauvegarde. ¦ Compruebe que el dispositivo hace algo esperado, como una copia de seguridad.
+Check the device name and maker below. ¦ Vérifiez le nom et le fabricant de l'appareil ci-dessous. ¦ Revise el nombre y el fabricante del dispositivo que aparecen abajo.
+Check whether the problem is one device or all of them. ¦ Regardez si le problème touche un seul appareil ou tous. ¦ Compruebe si el problema afecta a un solo dispositivo o a todos.
+Check whether your router was restarted. ¦ Vérifiez si votre routeur a redémarré. ¦ Compruebe si su router se reinició.
+Checking your network... ¦ Vérification de votre réseau... ¦ Comprobando su red...
+Checks run from the classic window for now. ¦ Les contrôles se lancent pour l'instant depuis la fenêtre classique. ¦ Por ahora las comprobaciones se hacen desde la ventana clásica.
+Choose an alert first ¦ Choisissez d'abord une alerte ¦ Elija primero una alerta
+Clear filters ¦ Effacer les filtres ¦ Quitar los filtros
+Clear the search or pick All severities. ¦ Effacez la recherche ou choisissez Toutes les gravités. ¦ Borre la búsqueda o elija Todas las gravedades.
+Click to show or hide them ¦ Cliquez pour les afficher ou les masquer ¦ Haga clic para mostrarlos u ocultarlos
+Closed ¦ Clos ¦ Cerrado
+Dashed line: guessed link, not a cable ¦ Ligne en pointillés : lien supposé, pas un câble ¦ Línea discontinua: enlace supuesto, no un cable
+Demo data - checks run on live traffic ¦ Données de démonstration : les contrôles se font sur le trafic réel ¦ Datos de demostración: las comprobaciones se hacen con tráfico real
+Disconnect it if you do not recognise it. ¦ Déconnectez-le si vous ne le reconnaissez pas. ¦ Desconéctelo si no lo reconoce.
+East: working ¦ Est : en état de marche ¦ Este: funciona
+Fine (%d) ¦ En ordre (%d) ¦ Bien (%d)
+Got it ¦ Compris ¦ Entendido
+Grey name: offline ¦ Nom grisé : hors ligne ¦ Nombre gris: sin conexión
+Half dot: probably real ¦ Demi-point : probablement réel ¦ Medio punto: probablemente real
+Hollow dot: not sure ¦ Point creux : pas sûr ¦ Punto hueco: no seguro
+How sure: %s ¦ Degré de certitude : %s ¦ Grado de certeza: %s
+If it is expected, press Got it. ¦ Si c'est normal, appuyez sur Compris. ¦ Si es lo esperado, pulse Entendido.
+If it is not, disconnect it. ¦ Sinon, déconnectez-le. ¦ Si no lo es, desconéctelo.
+If it is yours, give it a name so it is easy to recognise. ¦ S'il est à vous, donnez-lui un nom pour le reconnaître facilement. ¦ Si es suyo, póngale un nombre para reconocerlo fácilmente.
+If it looks wrong, turn the device off and scan it. ¦ Si cela vous semble anormal, éteignez l'appareil et analysez-le. ¦ Si le parece raro, apague el dispositivo y analícelo.
+If it was not, disconnect unknown devices and change the Wi-Fi password. ¦ Sinon, déconnectez les appareils inconnus et changez le mot de passe du Wi-Fi. ¦ Si no fue así, desconecte los dispositivos desconocidos y cambie la contraseña del Wi-Fi.
+If not, turn it off and look at the website it sent data to. ¦ Sinon, éteignez-le et regardez le site vers lequel il a envoyé des données. ¦ Si no, apáguelo y mire el sitio al que envió datos.
+If nothing explains it, restart the device. ¦ Si rien ne l'explique, redémarrez l'appareil. ¦ Si nada lo explica, reinicie el dispositivo.
+If you do not recognise it, press Got it only after checking the device. ¦ Si vous ne le reconnaissez pas, n'appuyez sur Compris qu'après avoir vérifié l'appareil. ¦ Si no lo reconoce, pulse Entendido solo después de revisar el dispositivo.
+If you do not trust it, disconnect it. ¦ Si vous ne lui faites pas confiance, déconnectez-le. ¦ Si no confía en él, desconéctelo.
+If you do not, change your Wi-Fi password. ¦ Sinon, changez le mot de passe de votre Wi-Fi. ¦ Si no, cambie la contraseña de su Wi-Fi.
+If you know it, press Got it. ¦ Si vous le connaissez, appuyez sur Compris. ¦ Si lo conoce, pulse Entendido.
+I know about this ¦ Je suis au courant ¦ Estoy al tanto
+Item ¦ N° ¦ N.º
+Joined ¦ Arrivé ¦ Se unió
+Legend ¦ Légende ¦ Leyenda
+Look at this ¦ À regarder ¦ Revisar
+Look for a second router handing out addresses and unplug it. ¦ Cherchez un second routeur qui distribue des adresses et débranchez-le. ¦ Busque un segundo router que reparta direcciones y desenchúfelo.
+Look for a second router or extender you plugged in. ¦ Cherchez un second routeur ou un répéteur que vous auriez branché. ¦ Busque un segundo router o repetidor que haya enchufado.
+MESSAGES ¦ MESSAGES ¦ MENSAJES
+Many connections were cut off suddenly. This can mean a flaky network or a service refusing connections. ¦ De nombreuses connexions ont été coupées d'un coup. Le réseau est peut-être instable, ou un service refuse les connexions. ¦ Muchas conexiones se cortaron de golpe. Puede ser una red inestable o un servicio que rechaza conexiones.
+Many website lookups are failing, so pages may load slowly or not at all. ¦ Beaucoup de recherches de sites échouent : les pages peuvent s'ouvrir lentement ou pas du tout. ¦ Muchas consultas de sitios fallan, así que las páginas pueden cargar despacio o no cargar.
+Map of your network ¦ Plan de votre réseau ¦ Plano de su red
+Mark the chosen alerts as seen ¦ Marquer les alertes choisies comme vues ¦ Marcar las alertas elegidas como vistas
+More than one device is handing out network addresses. Normally only your router does that. ¦ Plus d'un appareil distribue des adresses réseau. Normalement, seul votre routeur le fait. ¦ Más de un dispositivo está repartiendo direcciones de red. Normalmente solo lo hace su router.
+Move closer to the router or remove walls in between. ¦ Rapprochez-vous du routeur ou retirez les obstacles entre vous. ¦ Acérquese al router o quite los obstáculos que haya entre ambos.
+Move closer to the router, or try a cable. ¦ Rapprochez-vous du routeur, ou essayez un câble. ¦ Acérquese al router o pruebe con un cable.
+Move the device closer to the router. ¦ Rapprochez l'appareil du routeur. ¦ Acerque el dispositivo al router.
+Needs attention (%d) ¦ À surveiller (%d) ¦ Requiere atención (%d)
+No devices yet ¦ Aucun appareil pour l'instant ¦ Aún no hay dispositivos
+North: something is wrong ¦ Nord : quelque chose ne va pas ¦ Norte: algo va mal
+Not checked (%d) ¦ Pas encore vérifiés (%d) ¦ Sin comprobar (%d)
+Not watching yet ¦ Pas encore de surveillance ¦ Aún no se vigila
+Nothing urgent. ¦ Rien d'urgent. ¦ Nada urgente.
+Nothing urgent. %d notices: %s. ¦ Rien d'urgent. %d avis : %s. ¦ Nada urgente. %d avisos: %s.
+Notices (%d) ¦ Avis (%d) ¦ Avisos (%d)
+OK? ¦ OK ? ¦ ¿OK?
+One device tried many doors on other devices in a short time. That is how a scanner works. ¦ Un appareil a essayé beaucoup de « portes » sur d'autres appareils en peu de temps. C'est ainsi qu'agit un scanner. ¦ Un dispositivo probó muchas «puertas» de otros dispositivos en poco tiempo. Así actúa un escáner.
+Open the details to see what was seen. ¦ Ouvrez les détails pour voir ce qui a été observé. ¦ Abra los detalles para ver lo que se observó.
+Open the device and check it is one you know. ¦ Ouvrez l'appareil et vérifiez que vous le connaissez. ¦ Abra el dispositivo y compruebe que lo conoce.
+Open the device and check what it is. ¦ Ouvrez l'appareil et vérifiez ce que c'est. ¦ Abra el dispositivo y compruebe qué es.
+Open the device and look at its maker and name. ¦ Ouvrez l'appareil et regardez son fabricant et son nom. ¦ Abra el dispositivo y mire su fabricante y su nombre.
+Open the device to see which service it used. ¦ Ouvrez l'appareil pour voir quel service il a utilisé. ¦ Abra el dispositivo para ver qué servicio usó.
+Open the website for details. ¦ Ouvrez le site pour plus de détails. ¦ Abra el sitio para ver los detalles.
+Open the website it contacts and see if you know it. ¦ Ouvrez le site qu'il contacte et voyez si vous le connaissez. ¦ Abra el sitio con el que contacta y vea si lo conoce.
+Open the website to see who runs it. ¦ Ouvrez le site pour voir qui l'exploite. ¦ Abra el sitio para ver quién lo gestiona.
+Pause big downloads and video calls, then check again. ¦ Mettez en pause les gros téléchargements et les appels vidéo, puis vérifiez de nouveau. ¦ Pause las descargas grandes y las videollamadas y vuelva a comprobar.
+Question mark: not confirmed ¦ Point d'interrogation : non confirmé ¦ Signo de interrogación: sin confirmar
+Red frame: an open alert ¦ Cadre rouge : une alerte ouverte ¦ Marco rojo: una alerta abierta
+Reinstall the capture driver from the Components Center. ¦ Réinstallez le pilote de capture depuis le Centre des composants. ¦ Reinstale el controlador de captura desde el Centro de componentes.
+Report copied ¦ Rapport copié ¦ Informe copiado
+Restart the device and the router. ¦ Redémarrez l'appareil et le routeur. ¦ Reinicie el dispositivo y el router.
+Restart the device that has the most resets. ¦ Redémarrez l'appareil qui a le plus de coupures. ¦ Reinicie el dispositivo con más cortes.
+Restart the device you added last. ¦ Redémarrez le dernier appareil que vous avez ajouté. ¦ Reinicie el último dispositivo que añadió.
+Restart the device you added most recently. ¦ Redémarrez l'appareil ajouté le plus récemment. ¦ Reinicie el dispositivo que añadió más recientemente.
+Restart the router if it affects everything. ¦ Redémarrez le routeur si tout est touché. ¦ Reinicie el router si afecta a todo.
+Restart the switch or router. ¦ Redémarrez le commutateur ou le routeur. ¦ Reinicie el conmutador o el router.
+Restart your router and modem, then call your provider if it stays down. ¦ Redémarrez votre routeur et votre modem, puis appelez votre fournisseur si cela persiste. ¦ Reinicie su router y su módem y llame a su proveedor si sigue sin funcionar.
+Restart your router, or try another DNS server in its settings. ¦ Redémarrez votre routeur, ou essayez un autre serveur DNS dans ses réglages. ¦ Reinicie su router o pruebe otro servidor DNS en sus ajustes.
+Restart your router. ¦ Redémarrez votre routeur. ¦ Reinicie su router.
+Restart your router. Check the cable or Wi-Fi to it. ¦ Redémarrez votre routeur. Vérifiez le câble ou le Wi-Fi qui y mène. ¦ Reinicie su router. Revise el cable o el Wi-Fi que llega a él.
+Rev ¦ Rév ¦ Rev
+STATUS ¦ ÉTAT ¦ ESTADO
+SYSTEM DIAGNOSTICS ¦ DIAGNOSTIC DU SYSTÈME ¦ DIAGNÓSTICO DEL SISTEMA
+Scale: not to scale ¦ Échelle : non respectée ¦ Escala: sin escala
+See alerts ¦ Voir les alertes ¦ Ver las alertas
+See the website ¦ Voir le site ¦ Ver el sitio
+Set your router to give out addresses automatically. ¦ Réglez votre routeur pour qu'il distribue les adresses automatiquement. ¦ Configure su router para que reparta las direcciones automáticamente.
+Show all %d checks ¦ Afficher les %d contrôles ¦ Mostrar las %d comprobaciones
+Show details ¦ Afficher les détails ¦ Mostrar los detalles
+Sign ¦ Visa ¦ Firma
+Something looked different from this network's normal behaviour. That does not mean you have been hacked. ¦ Quelque chose a semblé différent du comportement habituel de ce réseau. Cela ne veut pas dire que vous avez été piraté. ¦ Algo se vio distinto del comportamiento normal de esta red. Eso no significa que le hayan hackeado.
+South: no reading yet ¦ Sud : pas encore de mesure ¦ Sur: aún sin lectura
+Start watching and unusual things on your network will show up here. ¦ Lancez la surveillance : les événements inhabituels de votre réseau apparaîtront ici. ¦ Inicie la vigilancia y lo inusual de su red aparecerá aquí.
+Start watching and your devices appear around your router. ¦ Lancez la surveillance et vos appareils apparaîtront autour de votre routeur. ¦ Inicie la vigilancia y sus dispositivos aparecerán alrededor de su router.
+Start watching, then press Run checks now. ¦ Lancez la surveillance, puis appuyez sur « Lancer les contrôles ». ¦ Inicie la vigilancia y pulse «Comprobar ahora».
+Stop using that app or website on this network. ¦ Cessez d'utiliser cette application ou ce site sur ce réseau. ¦ Deje de usar esa aplicación o sitio en esta red.
+Switch it to a secure option if it has one, such as https or SFTP. ¦ Passez à une option sécurisée si elle existe, comme https ou SFTP. ¦ Cambie a una opción segura si la hay, como https o SFTP.
+Try another DNS server in your router settings. ¦ Essayez un autre serveur DNS dans les réglages de votre routeur. ¦ Pruebe otro servidor DNS en los ajustes de su router.
+Try another port or cable on the switch. ¦ Essayez un autre port ou un autre câble sur le commutateur. ¦ Pruebe otro puerto u otro cable en el conmutador.
+Turn off IPv6 routing on it, or disconnect it. ¦ Désactivez le routage IPv6 sur cet appareil, ou déconnectez-le. ¦ Desactive el enrutamiento IPv6 en él o desconéctelo.
+Turn the VPN off and on, or check its app. ¦ Désactivez puis réactivez le VPN, ou vérifiez son application. ¦ Apague y vuelva a encender la VPN, o revise su aplicación.
+Turn the device off if you do not trust it, and scan it. ¦ Éteignez l'appareil si vous ne lui faites pas confiance, et analysez-le. ¦ Apague el dispositivo si no confía en él y analícelo.
+Two devices are using the same address, which makes both of them unreliable. ¦ Deux appareils utilisent la même adresse, ce qui les rend tous deux peu fiables. ¦ Dos dispositivos usan la misma dirección, lo que hace que ambos sean poco fiables.
+Two different devices claimed the same address on your network within a minute. Someone may be pretending to be another device. ¦ Deux appareils différents ont revendiqué la même adresse sur votre réseau en une minute. Quelqu'un fait peut-être semblant d'être un autre appareil. ¦ Dos dispositivos distintos reclamaron la misma dirección en su red en un minuto. Alguien podría estar haciéndose pasar por otro dispositivo.
+Unplug extra network cables between switches. ¦ Débranchez les câbles réseau en trop entre les commutateurs. ¦ Desenchufe los cables de red sobrantes entre conmutadores.
+Unplug it and see if the alert goes away. ¦ Débranchez-le et voyez si l'alerte disparaît. ¦ Desenchúfelo y vea si la alerta desaparece.
+Up/Down: choose   Enter: open   Space: mark ¦ Haut/Bas : choisir   Entrée : ouvrir   Espace : marquer ¦ Arriba/Abajo: elegir   Intro: abrir   Espacio: marcar
+WHAT HAPPENED ¦ CE QUI S'EST PASSÉ ¦ QUÉ PASÓ
+WHAT WE FOUND ¦ CE QUE NOUS AVONS TROUVÉ ¦ LO QUE ENCONTRAMOS
+WHEN ¦ QUAND ¦ CUÁNDO
+WHERE ¦ OÙ ¦ DÓNDE
+Website lookups are slow, which makes everything feel slow. ¦ Les recherches de sites sont lentes, ce qui ralentit tout. ¦ Las consultas de sitios son lentas, lo que hace que todo parezca lento.
+West: worth a look ¦ Ouest : à regarder ¦ Oeste: conviene revisar
+What do the marks mean? Click the question mark. ¦ Que signifient les repères ? Cliquez sur le point d'interrogation. ¦ ¿Qué significan las marcas? Haga clic en el signo de interrogación.
+What it means ¦ Ce que cela signifie ¦ Qué significa
+What to do ¦ Que faire ¦ Qué hacer
+Where / when ¦ Où / quand ¦ Dónde / cuándo
+Who talks to whom ¦ Qui parle à qui ¦ Quién habla con quién
+Your router's hardware address changed while you were watching. Either the router restarted, or something is posing as it. ¦ L'adresse matérielle de votre routeur a changé pendant la surveillance. Soit le routeur a redémarré, soit quelque chose se fait passer pour lui. ¦ La dirección física de su router cambió mientras vigilaba. O el router se reinició, o algo se hace pasar por él.
+hop ¦ saut ¦ salto
+new devices joined ¦ de nouveaux appareils se sont connectés ¦ se han conectado dispositivos nuevos
+offline ¦ hors ligne ¦ sin conexión
+router ¦ routeur ¦ router
+seen %d times ¦ vu %d fois ¦ visto %d veces
+worth a look when you have a minute ¦ à regarder quand vous aurez un instant ¦ conviene revisar cuando tenga un momento
+Show technical chatter ¦ Afficher les messages techniques ¦ Mostrar mensajes técnicos
+Routine background messages between devices (name lookups on the local network, clock checks). Off keeps the list to what matters. ¦ Messages de routine entre appareils (recherches de noms sur le réseau local, vérifications d'horloge). Désactivé, la liste ne garde que l'essentiel. ¦ Mensajes de rutina entre dispositivos (búsquedas de nombres en la red local, comprobaciones de reloj). Desactivado, la lista muestra solo lo importante.
+“Calm” groups busy moments; “Full speed” shows every line. ¦ « Calme » regroupe les moments chargés ; « Pleine vitesse » affiche chaque ligne. ¦ «Tranquilo» agrupa los momentos de mucha actividad; «Máxima velocidad» muestra cada línea.
+%d lookups from %s ¦ %d recherches de %s ¦ %d búsquedas de %s
+%d background messages from %s ¦ %d messages de fond de %s ¦ %d mensajes de fondo de %s
+Nothing yet ¦ Rien pour l'instant ¦ Todavía nada
+Everything is hidden by “Show only” or by the technical-chatter switch. Clear them to see it. ¦ Tout est masqué par « Afficher seulement » ou par l'option des messages techniques. Effacez-les pour tout voir. ¦ Todo está oculto por «Mostrar solo» o por la opción de mensajes técnicos. Bórrelos para verlo.
+This feed is for live watching ¦ Ce flux sert à la surveillance en direct ¦ Este flujo es para la vigilancia en directo
+It shows what happens while MiniWireshark is watching live. For this capture, see the Timeline, Devices and Connections tabs. ¦ Il montre ce qui se passe pendant que MiniWireshark surveille en direct. Pour cette capture, voyez les onglets Chronologie, Appareils et Connexions. ¦ Muestra lo que ocurre mientras MiniWireshark vigila en directo. Para esta captura, vea las pestañas Cronología, Dispositivos y Conexiones.
+Start watching and what your devices do will appear here as it happens. ¦ Lancez la surveillance et ce que font vos appareils apparaîtra ici en direct. ¦ Inicie la vigilancia y lo que hagan sus dispositivos aparecerá aquí en directo.
+This feed fills in as soon as devices do something. ¦ Ce flux se remplit dès que des appareils font quelque chose. ¦ Este flujo se llena en cuanto los dispositivos hacen algo.
+Devices joining and leaving, name changes, first visits to websites, alerts, in order. Double-click a row to jump to it. ¦ Appareils qui arrivent et partent, changements de nom, premières visites de sites, alertes, dans l'ordre. Double-cliquez sur une ligne pour l'ouvrir. ¦ Dispositivos que entran y salen, cambios de nombre, primeras visitas a sitios, alertas, en orden. Haga doble clic en una fila para abrirla.
+Nothing matches these filters ¦ Aucun résultat avec ces filtres ¦ Nada coincide con estos filtros
+Try a wider time range, or clear the search. ¦ Essayez une période plus large ou effacez la recherche. ¦ Pruebe un rango de tiempo más amplio o borre la búsqueda.
+Start watching and every join, leave and alert is listed here, in order. ¦ Lancez la surveillance : chaque arrivée, départ et alerte sera listé ici, dans l'ordre. ¦ Inicie la vigilancia y cada entrada, salida y alerta se listará aquí, en orden.
+Events appear here as devices join, leave or change. ¦ Les événements apparaissent ici quand des appareils arrivent, partent ou changent. ¦ Los eventos aparecen aquí cuando los dispositivos entran, salen o cambian.
+Events over time ¦ Événements dans le temps ¦ Eventos a lo largo del tiempo
+Events per %s (peak %d) ¦ Événements par %s (pic : %d) ¦ Eventos por %s (máximo: %d)
+busiest moment ¦ moment le plus chargé ¦ momento de más actividad
+What MiniWireshark noticed, in plain words. Unusual is not the same as dangerous. ¦ Ce que MiniWireshark a remarqué, en mots simples. Inhabituel ne veut pas dire dangereux. ¦ Lo que MiniWireshark ha notado, en palabras sencillas. Inusual no es lo mismo que peligroso.
+Check your router's open ports (UPnP)… ¦ Vérifier les ports ouverts de votre routeur (UPnP)… ¦ Comprobar los puertos abiertos de su router (UPnP)…
+What MiniWireshark sent… ¦ Ce que MiniWireshark a envoyé… ¦ Lo que MiniWireshark ha enviado…
+Privacy summary… ¦ Résumé de confidentialité… ¦ Resumen de privacidad…
+Nothing to show ¦ Rien à afficher ¦ Nada que mostrar
+Nothing to show yet ¦ Rien à afficher pour l'instant ¦ Nada que mostrar todavía
+The checks appear here once MiniWireshark has watched for a moment. ¦ Les vérifications apparaissent ici après un moment de surveillance. ¦ Las comprobaciones aparecen aquí cuando MiniWireshark haya vigilado un momento.
+Good to know ¦ Bon à savoir ¦ Bueno saber
+Attention ¦ Attention ¦ Atención
+to look at ¦ à regarder ¦ por revisar
+A field guide to this network ¦ Guide de terrain de ce réseau ¦ Guía de campo de esta red
+Layers of protection ¦ Couches de protection ¦ Capas de protección
+Where MiniWireshark's information comes from. What this computer sees itself is “Seen by this computer”; what a connected helper tells it is “Told by a helper”, shown beside it and never added to it. ¦ D'où viennent les informations de MiniWireshark. Ce que cet ordinateur voit lui-même est « Vu par cet ordinateur » ; ce que lui dit un assistant connecté est « Indiqué par un assistant », affiché à côté et jamais mélangé. ¦ De dónde vienen los datos de MiniWireshark. Lo que este equipo ve por sí mismo es «Visto por este equipo»; lo que le dice un ayudante conectado es «Indicado por un ayudante», mostrado al lado y nunca mezclado.
+Seen by this computer ¦ Vu par cet ordinateur ¦ Visto por este equipo
+Told by a helper ¦ Indiqué par un assistant ¦ Indicado por un ayudante
+What it tells us ¦ Ce qu'elle nous apprend ¦ Qué nos dice
+Add ¦ Ajouter ¦ Añadir
+Shows the lookups of every device on your network, not only this computer's. Read-only. ¦ Montre les recherches de chaque appareil du réseau, pas seulement celles de cet ordinateur. Lecture seule. ¦ Muestra las búsquedas de cada dispositivo de la red, no solo las de este equipo. Solo lectura.
+some need admin ¦ certains demandent les droits admin ¦ algunos requieren permisos de administrador
+and the optional psutil component ¦ et le composant facultatif psutil ¦ y el componente opcional psutil
+My Wi-Fi feels slow ¦ Mon Wi-Fi est lent ¦ Mi Wi-Fi va lento
+Find out which device is using the connection. ¦ Trouvez quel appareil utilise la connexion. ¦ Descubra qué dispositivo usa la conexión.
+Is that device mine? ¦ Cet appareil est-il à moi ? ¦ ¿Ese dispositivo es mío?
+Names, makers and when each device joined. ¦ Noms, fabricants et heure d'arrivée de chaque appareil. ¦ Nombres, fabricantes y cuándo se unió cada dispositivo.
+Is someone on my network? ¦ Quelqu'un est-il sur mon réseau ? ¦ ¿Hay alguien en mi red?
+New devices are announced as they join. ¦ Les nouveaux appareils sont signalés à leur arrivée. ¦ Los dispositivos nuevos se avisan al unirse.
+Slow Wi-Fi is usually one device using most of the connection. The Devices list shows who is using the most right now: a phone or TV updating, a computer backing up, a video call. Open that device for details. ¦ Un Wi-Fi lent vient souvent d'un seul appareil qui utilise presque toute la connexion. La liste des appareils montre qui en utilise le plus : un téléphone ou une télé qui se met à jour, une sauvegarde, un appel vidéo. Ouvrez cet appareil pour les détails. ¦ Un Wi-Fi lento suele deberse a un solo dispositivo que usa casi toda la conexión. La lista de dispositivos muestra quién usa más: un teléfono o TV actualizándose, una copia de seguridad, una videollamada. Abra ese dispositivo para ver los detalles.
+Every device on your network is listed with its name and its maker. A name you do not recognise is worth a look: open it to see its maker and when it joined, then give it a name you will remember. Unusual is not the same as dangerous. ¦ Chaque appareil du réseau est listé avec son nom et son fabricant. Un nom inconnu mérite un coup d'œil : ouvrez-le pour voir son fabricant et son heure d'arrivée, puis donnez-lui un nom facile à retenir. Inhabituel ne veut pas dire dangereux. ¦ Cada dispositivo de la red aparece con su nombre y su fabricante. Un nombre que no reconoce merece un vistazo: ábralo para ver su fabricante y cuándo se unió, y póngale un nombre que recuerde. Inusual no es lo mismo que peligroso.
+A new device is announced in Alerts the first time it joins. If you see one you do not know, open it to see its maker and the time it joined. If it still looks wrong, change your Wi-Fi password in your router's settings. ¦ Un nouvel appareil est signalé dans Alertes dès sa première arrivée. Si vous en voyez un inconnu, ouvrez-le pour voir son fabricant et son heure d'arrivée. Si cela vous semble toujours anormal, changez le mot de passe Wi-Fi dans les réglages du routeur. ¦ Un dispositivo nuevo se avisa en Alertas la primera vez que se une. Si ve uno desconocido, ábralo para ver su fabricante y la hora en que se unió. Si sigue pareciendo raro, cambie la contraseña del Wi-Fi en los ajustes del router.
+Show me the devices ¦ Voir les appareils ¦ Ver los dispositivos
+Show me the alerts ¦ Voir les alertes ¦ Ver las alertas
+Quick answers ¦ Réponses rapides ¦ Respuestas rápidas
+Help topics ¦ Sujets d'aide ¦ Temas de ayuda
+Help article ¦ Article d'aide ¦ Artículo de ayuda
+help page ¦ page d'aide ¦ página de ayuda
+SHEET ¦ FEUILLE ¦ HOJA
+No packet matches this filter ¦ Aucun paquet ne correspond à ce filtre ¦ Ningún paquete coincide con este filtro
+Edit or clear the display filter to see packets again. ¦ Modifiez ou effacez le filtre d'affichage pour revoir les paquets. ¦ Edite o borre el filtro de visualización para volver a ver paquetes.
+Start watching and every packet is listed here, with its fields and bytes. ¦ Lancez la surveillance : chaque paquet sera listé ici avec ses champs et ses octets. ¦ Inicie la vigilancia y cada paquete se listará aquí con sus campos y bytes.
+No packets yet ¦ Aucun paquet pour l'instant ¦ Aún no hay paquetes
+Packets appear here as they arrive. ¦ Les paquets apparaissent ici à leur arrivée. ¦ Los paquetes aparecen aquí a medida que llegan.
+Packet bytes ¦ Octets du paquet ¦ Bytes del paquet
+The packet's bytes appear here. ¦ Les octets du paquet apparaissent ici. ¦ Los bytes del paquet aparecen aquí.
+Latest first ¦ Plus récent d'abord ¦ Más reciente primero
+Date ¦ Date ¦ Fecha
+Entry ¦ Entrée ¦ Entrada
+EVENT LOG ¦ JOURNAL DES ÉVÉNEMENTS ¦ REGISTRO DE EVENTOS
+Description ¦ Description ¦ Descripción
+Quiet ¦ Calme ¦ Tranquila
+Steady ¦ Stable ¦ Estable
+Busy ¦ Occupé ¦ Ocupada
+Network activity ¦ Activité du réseau ¦ Actividad de la red
+down ¦ réception ¦ bajada
+up ¦ envoi ¦ subida
+pkts ¦ paquets ¦ paquetes
+DOWN ¦ RÉCEPTION ¦ BAJADA
+UP ¦ ENVOI ¦ SUBIDA
+NAME ¦ NOM ¦ NOMBRE
+SHARE ¦ PART ¦ PARTE
+devices ¦ appareils ¦ dispositivos
+alerts ¦ alertes ¦ alertas
+window ¦ fenêtre ¦ ventana
+scale ¦ échelle ¦ escala
+max ¦ max ¦ máx
+No events ¦ Aucun événement ¦ Sin eventos
+%d more not shown ¦ %d de plus non affichés ¦ %d más sin mostrar
+%d packets/s ¦ %d paquets/s ¦ %d paquetes/s
+total ¦ total ¦ total
+You're looking at example data. Press Start watching to see your own network. ¦ Vous regardez des données d'exemple. Appuyez sur Commencer à observer pour voir votre propre réseau. ¦ Está viendo datos de ejemplo. Pulse Empezar a observar para ver su propia red.
+Hide this ¦ Masquer ¦ Ocultar
+No messages yet ¦ Aucun message pour l'instant ¦ Aún no hay mensajes
+new ¦ nouveau ¦ nuevo
+More: Help, What's this?, Settings ¦ Plus : aide, c'est quoi ?, réglages ¦ Más: ayuda, ¿qué es esto?, ajustes
+capture engine ¦ moteur de capture ¦ motor de captura
+device table ¦ table des appareils ¦ tabla de dispositivos
+alert rules ¦ règles d'alerte ¦ reglas de alerta
+display ¦ affichage ¦ pantalla
+DWG ¦ PLAN ¦ PLANO
+SCALE ¦ ÉCHELLE ¦ ESCALA
+REV ¦ RÉV ¦ REV
+link up ¦ lien actif ¦ enlace activo
+link idle ¦ lien inactif ¦ enlace inactivo
+See every device ¦ Voir tous les appareils ¦ Ver todos los dispositivos
+traffic ¦ trafic ¦ tráfico
+protocols ¦ protocoles ¦ protocolos
+status ¦ état ¦ estado
+up scale ¦ échelle d'envoi ¦ escala de subida
+scope ¦ oscilloscope ¦ osciloscopio
+readout ¦ mesures ¦ lecturas
+See the device ¦ Voir l'appareil ¦ Ver el dispositivo
+Busiest first ¦ Plus actifs d'abord ¦ Más activos primero
+Newest first ¦ Plus récents d'abord ¦ Más recientes primero
+Longest ¦ Plus longues ¦ Más largas
+%d devices joined your network ¦ %d appareils ont rejoint votre réseau ¦ %d dispositivos se han unido a su red
+Checking the time ¦ Vérification de l'heure ¦ Comprobación de la hora
+Speed ¦ Débit ¦ Velocidad
+Chosen automatically ¦ Choisie automatiquement ¦ Elegida automáticamente
+The network card is picked when you start watching. ¦ La carte réseau est choisie quand vous commencez à observer. ¦ La tarjeta de red se elige cuando empieza a observar.
+You're looking at example data. Press %s to see your own network. ¦ Vous regardez des données d'exemple. Appuyez sur %s pour voir votre propre réseau. ¦ Está viendo datos de ejemplo. Pulse %s para ver su propia red.
+Note. ¦ Note. ¦ Nota.
+NOTE 1: ¦ NOTE 1 : ¦ NOTA 1:
+Simulated ¦ Simulé ¦ Simulado
+Example data ¦ Données d'exemple ¦ Datos de ejemplo
+msgs ¦ msg ¦ msj
+MSG ¦ MSG ¦ MSJ
+Watching for ¦ Observation depuis ¦ Observando desde hace
+Instruments ¦ Instruments ¦ Instrumentos
+left ¦ parti ¦ ausentes
+expired ¦ expiré ¦ caducados
+handled ¦ traitées ¦ tratadas
+lookups ¦ recherches ¦ búsquedas
+country lookup ¦ pays en ligne ¦ país en línea
+pause ¦ pause ¦ pausa
+chatter ¦ bavardage ¦ ruido de fondo
+follow ¦ suivre ¦ seguir
+Topology ¦ Topologie ¦ Topología
+View options ¦ Options d'affichage ¦ Opciones de vista
+Reset layout ¦ Réinitialiser la disposition ¦ Restablecer la disposición
+FIND ¦ CHERCHER ¦ BUSCAR
+FILTER ¦ FILTRE ¦ FILTRO
+Index ¦ Index ¦ Índice
+Display filter ¦ Filtre d'affichage ¦ Filtro de visualización
+See the advice ¦ Voir les conseils ¦ Ver los consejos
+See what needs attention ¦ Voir ce qui demande votre attention ¦ Ver lo que requiere su atención
+Notice ¦ Information ¦ Aviso
+%d notices. ¦ %d informations. ¦ %d avisos.
+Data used ¦ Données utilisées ¦ Datos usados
+Total ¦ Total ¦ Total
+need a look ¦ à vérifier ¦ por revisar
+needs a look ¦ à vérifier ¦ por revisar
+HELP ¦ AIDE ¦ AYUDA
+Show handled ¦ Afficher les traitées ¦ Mostrar las atendidas
+Busiest devices are larger, closer and joined by a thicker line. ¦ Les appareils les plus actifs sont plus gros, plus proches et reliés par un trait plus épais. ¦ Los dispositivos más activos son más grandes, están más cerca y se unen con una línea más gruesa.
+No data ¦ Aucune donnée ¦ Sin datos
+e.g. port 443 ¦ p. ex. port 443 ¦ p. ej. puerto 443
+Last reading, a moment ago ¦ Dernière lecture, à l'instant ¦ Última lectura, hace un momento
+Last reading, %d min ago ¦ Dernière lecture, il y a %d min ¦ Última lectura, hace %d min
+Last reading, %d h ago ¦ Dernière lecture, il y a %d h ¦ Última lectura, hace %d h
+1 alert ¦ 1 alerte ¦ 1 alerta
+%d alerts ¦ %d alertes ¦ %d alertas
+1 health check ¦ 1 contrôle de santé ¦ 1 comprobación de salud
+%d health checks ¦ %d contrôles de santé ¦ %d comprobaciones de salud
+Start watching or try Demo Mode for live figures. ¦ Lancez la surveillance ou essayez le mode démo pour voir des chiffres en direct. ¦ Inicie la vigilancia o pruebe el modo de demostración para ver cifras en vivo.
+%d listed ¦ %d affichées ¦ %d en la lista
+1 thing to look at here ¦ 1 point à regarder ici ¦ 1 cosa que revisar aquí
+%d things to look at here ¦ %d points à regarder ici ¦ %d cosas que revisar aquí
+Nothing to look at here ¦ Rien à regarder ici ¦ Nada que revisar aquí
+1 thing to check in all ¦ 1 point à vérifier au total ¦ 1 cosa que comprobar en total
+%d things to check in all ¦ %d points à vérifier au total ¦ %d cosas que comprobar en total
+How the data is shared ¦ Comment les données sont réparties ¦ Cómo se reparten los datos
+No data has moved yet. ¦ Aucune donnée n'a encore circulé. ¦ Todavía no se han movido datos.
+%d visits ¦ %d visites ¦ %d visitas
+Data used (log scale) ¦ Données utilisées (échelle logarithmique) ¦ Datos usados (escala logarítmica)
+In ¦ Reçu ¦ Recibido
+Out ¦ Envoyé ¦ Enviado
+Plate I ¦ Planche I ¦ Lámina I
+Starting up ¦ Démarrage ¦ Iniciando
+Scale ¦ Échelle ¦ Escala
+Living Room TV ¦ Télévision du salon ¦ Televisor del salón
+Click Start watching to see your network live. ¦ Cliquez sur Commencer à observer pour voir votre réseau en direct. ¦ Pulse Empezar a observar para ver su red en directo.
+Upload, its own scale: 0 to %s ¦ Envoi, sur sa propre échelle : de 0 à %s ¦ Subida, con su propia escala: de 0 a %s
+Last reading, less than a minute ago ¦ Dernière lecture il y a moins d'une minute ¦ Última lectura hace menos de un minuto
+Nothing is being watched now. ¦ Rien n'est surveillé en ce moment. ¦ Ahora no se está vigilando nada.
+1 health check needs attention ¦ 1 vérification de santé demande de l'attention ¦ 1 control de salud requiere atención
+%d health checks need attention ¦ %d vérifications de santé demandent de l'attention ¦ %d controles de salud requieren atención
+1 more thing is on the Alerts page ¦ 1 autre point se trouve dans la page Alertes ¦ 1 punto más está en la página Alertas
+%d more things are on the Alerts page ¦ %d autres points se trouvent dans la page Alertes ¦ %d puntos más están en la página Alertas
+No health check needs attention ¦ Aucune vérification de santé ne demande d'attention ¦ Ningún control de salud requiere atención
+1 alert is on the Alerts page ¦ 1 alerte se trouve dans la page Alertes ¦ 1 alerta está en la página Alertas
+%d alerts are on the Alerts page ¦ %d alertes se trouvent dans la page Alertes ¦ %d alertas están en la página Alertas
+Data used (full bar = busiest) ¦ Données utilisées (barre pleine = le plus actif) ¦ Datos usados (barra llena = el más activo)
+About %s%% of TCP data packets looked re-sent (possible congestion or weak Wi-Fi). Detected approximately. ¦ Environ %s %% des paquets de données TCP semblent avoir été renvoyés (congestion possible ou Wi-Fi faible). Détection approximative. ¦ Cerca del %s %% de los paquetes de datos TCP parecen haberse reenviado (posible congestión o Wi-Fi débil). Detección aproximada.
+failed ¦ en échec ¦ con fallo
+degraded ¦ dégradé ¦ degradado
+Not checked yet ¦ Pas encore vérifié ¦ Aún sin comprobar
+No DNS lookups seen yet. ¦ Aucune recherche DNS observée pour l'instant. ¦ Aún no se han visto búsquedas DNS.
+No Internet traffic or checks yet. ¦ Pas encore de trafic Internet ni de vérifications. ¦ Aún no hay tráfico de Internet ni comprobaciones.
+Npcap capture driver present. ¦ Pilote de capture Npcap présent. ¦ Controlador de captura Npcap presente.
+Npcap is missing. ¦ Npcap est absent. ¦ Falta Npcap.
+Simulated. ¦ Simulé. ¦ Simulado.
+FIX ¦ À CORRIGER ¦ ARREGLAR
+Getting ready: a quick speed check (first start only) ¦ Préparation : un petit test de vitesse (premier démarrage seulement) ¦ Preparándose: una prueba rápida de velocidad (solo el primer inicio)
+Getting ready: setting up helpers (first time only) ¦ Préparation : installation des outils auxiliaires (première fois seulement) ¦ Preparándose: instalando las herramientas auxiliares (solo la primera vez)
+Getting ready: remembering how your screen draws text ¦ Préparation : mémorisation de l'affichage du texte sur votre écran ¦ Preparándose: recordando cómo dibuja el texto su pantalla
+Mark as seen ¦ Marquer vu ¦ Marcar visto
+Seen ¦ Vu ¦ Visto
+If you know it, press Mark as seen. ¦ Si vous le connaissez, appuyez sur Marquer comme vu. ¦ Si lo conoce, pulse Marcar como visto.
+If it is expected, press Mark as seen. ¦ Si c'est normal, appuyez sur Marquer comme vu. ¦ Si es lo esperado, pulse Marcar como visto.
+If you do not recognise it, press Mark as seen only after checking the device. ¦ Si vous ne le reconnaissez pas, n'appuyez sur Marquer comme vu qu'après avoir vérifié l'appareil. ¦ Si no lo reconoce, pulse Marcar como visto solo después de revisar el dispositivo.
+Last reading ¦ Dernière lecture ¦ Última lectura
+Checks only run while watching ¦ Les vérifications ne tournent qu'en observation ¦ Las comprobaciones solo se ejecutan mientras se observa
+%d of %d were fine when you stopped ¦ %d sur %d étaient en ordre quand vous avez arrêté ¦ %d de %d estaban bien cuando se detuvo
+Lines are logical: they show who uses the router, not the cables. ¦ Les lignes sont logiques : elles montrent qui utilise le routeur, pas les câbles. ¦ Las líneas son lógicas: muestran quién usa el router, no los cables.
+I know this ¦ Je sais ce que c'est ¦ Lo conozco
+Devices seen ¦ Appareils vus ¦ Dispositivos vistos
+Download, last reading ¦ Réception, dernière lecture ¦ Descarga, última lectura
+Upload, last reading ¦ Envoi, dernière lecture ¦ Subida, última lectura
+Received, last reading ¦ Reçu, dernière lecture ¦ Recibido, última lectura
+Sent, last reading ¦ Envoyé, dernière lecture ¦ Enviado, última lectura
+last seen ¦ vu en dernier ¦ visto por última vez
+seen ¦ vus ¦ vistos
+LAST RECEIVED ¦ DERNIER REÇU ¦ ÚLTIMO RECIBIDO
+LAST SENT ¦ DERNIER ENVOYÉ ¦ ÚLTIMO ENVIADO
+Menu ¦ Menu ¦ Menú
+Stopped. Your last reading is still on screen. Press Start watching to continue. ¦ Arrêté. Votre dernière lecture reste affichée. Appuyez sur Commencer à observer pour continuer. ¦ Detenido. Su última lectura sigue en pantalla. Pulse Empezar a observar para continuar.
+Page ¦ Page ¦ Página
+No new messages. Click to read the earlier ones. ¦ Aucun nouveau message. Cliquez pour lire les précédents. ¦ No hay mensajes nuevos. Haga clic para leer los anteriores.
+%d notice(s) from before you stopped. Click to read them. ¦ %d avis datant d'avant l'arrêt. Cliquez pour les lire. ¦ %d aviso(s) de antes de detenerse. Haga clic para leerlos.
+%d new message(s). Click to read them. ¦ %d nouveau(x) message(s). Cliquez pour les lire. ¦ %d mensaje(s) nuevo(s). Haga clic para leerlos.
+About this source ¦ À propos de cette source ¦ Acerca de esta fuente
+MiniWireshark sees this itself, so it is shown as fact. ¦ MiniWireshark le voit lui-même : c'est donc présenté comme un fait. ¦ MiniWireshark lo ve por sí mismo, así que se muestra como un hecho.
+A helper told us this. It is shown beside what this computer sees, never added to it. ¦ Un assistant nous l'a indiqué. C'est affiché à côté de ce que cet ordinateur voit, jamais mélangé. ¦ Un ayudante nos lo ha dicho. Se muestra junto a lo que ve este equipo, nunca mezclado con ello.
+Each line is one row; the meter is its part of the whole. ¦ Chaque ligne est un élément ; la jauge montre sa part du total. ¦ Cada línea es un elemento; el medidor muestra su parte del total.
+type ¦ type ¦ tipo
+state ¦ état ¦ estado
+moved ¦ échangé ¦ movido
+share ¦ part ¦ parte
+online ¦ en ligne ¦ en línea
+Not live ¦ Pas en direct ¦ No en vivo
+Not live (%d) ¦ Pas en direct (%d) ¦ No en vivo (%d)
+Last result ¦ Dernier résultat ¦ Último resultado
+%d not live ¦ %d pas en direct ¦ %d no en vivo
+%d not checked ¦ %d pas encore vérifiés ¦ %d sin comprobar
+not live ¦ pas en direct ¦ no en vivo
+NETWORK CHECK-UP ¦ BILAN DU RÉSEAU ¦ REVISIÓN DE LA RED
+What we found ¦ Ce que nous avons trouvé ¦ Lo que encontramos
+Demo data: these checks use example data. ¦ Données de démonstration : ces vérifications utilisent des exemples. ¦ Datos de demostración: estas comprobaciones usan datos de ejemplo.
+Devices that joined your network ¦ Appareils qui ont rejoint votre réseau ¦ Dispositivos que se unieron a su red
+Similar notices ¦ Avis similaires ¦ Avisos similares
+plus 1 health check ¦ et 1 contrôle de santé ¦ más 1 comprobación de salud
+plus %d health checks ¦ et %d contrôles de santé ¦ más %d comprobaciones de salud
+sure it is a real device ¦ appareil sûr ¦ dispositivo seguro
+probably real ¦ probablement réel ¦ probablemente real
+not sure ¦ pas sûr ¦ no seguro
+not confirmed ¦ non confirmé ¦ sin confirmar
+an open alert ¦ une alerte ouverte ¦ una alerta abierta
+not seen lately ¦ pas vu récemment ¦ no visto últimamente
+Checks only run while watching. ¦ Les vérifications ne tournent qu'en observation. ¦ Las comprobaciones solo se ejecutan mientras se observa.
+The checks, counted ¦ Les vérifications, comptées ¦ Las comprobaciones, contadas
+Warn. ¦ Avert. ¦ Aviso
+last minute ¦ dernière minute ¦ último minuto
+No open alerts on these devices. ¦ Aucune alerte ouverte sur ces appareils. ¦ Ninguna alerta abierta en estos dispositivos.
+Every packet, with its fields and bytes. ¦ Chaque paquet, avec ses champs et ses octets. ¦ Cada paquete, con sus campos y sus bytes.
+Where each piece of information comes from. ¦ D'où vient chaque information. ¦ De dónde viene cada dato.
+Plain answers, and how to read each screen. ¦ Des réponses simples, et comment lire chaque écran. ¦ Respuestas sencillas y cómo leer cada pantalla.
+No Pi-hole or AdGuard Home is connected. Add one with the buttons above to see every device's lookups. ¦ Aucun Pi-hole ni AdGuard Home n'est connecté. Ajoutez-en un avec les boutons ci-dessus pour voir les requêtes de chaque appareil. ¦ No hay ningún Pi-hole ni AdGuard Home conectado. Añada uno con los botones de arriba para ver las consultas de cada dispositivo.
+Details and bytes ¦ Détails et octets ¦ Detalles y bytes
+Packets over time ¦ Paquets au fil du temps ¦ Paquetes a lo largo del tiempo
+1 connection at the last reading ¦ 1 connexion à la dernière lecture ¦ 1 conexión en la última lectura
+%d connections at the last reading ¦ %d connexions à la dernière lecture ¦ %d conexiones en la última lectura
+Selected packet ¦ Paquet sélectionné ¦ Paquete seleccionado
+No packet selected ¦ Aucun paquet sélectionné ¦ Ningún paquete seleccionado
+Click a protocol to list only its packets. ¦ Cliquez sur un protocole pour ne lister que ses paquets. ¦ Haga clic en un protocolo para ver solo sus paquetes.
+CH1   1 s/div   DC ¦ CH1   1 s/div   CC ¦ CH1   1 s/div   CC
+Add %s… ¦ Ajouter %s… ¦ Añadir %s…
+Not connected ¦ Non connecté ¦ No conectado
+Vacant plate ¦ Emplacement libre ¦ Ficha libre
+RESERVED ¦ RÉSERVÉ ¦ RESERVADO
+Nothing is connected yet. Use the “Add” buttons above. ¦ Rien n’est connecté pour l’instant. Utilisez les boutons « Ajouter » ci-dessus. ¦ Todavía no hay nada conectado. Use los botones «Añadir» de arriba.
+Bar = data moved. The busiest device is full. ¦ Barre = données échangées. L'appareil le plus actif est plein. ¦ Barra = datos movidos. El dispositivo más activo está lleno.
+Solid line: coming in. Dashed line: going out. ¦ Trait plein : ce qui arrive. Pointillé : ce qui part. ¦ Línea continua: lo que entra. Línea discontinua: lo que sale.
+What kind, and who ¦ De quel type, et qui ¦ De qué tipo y quién
+Wi-Fi signal ¦ Signal Wi-Fi ¦ Señal Wi-Fi
+Finding websites ¦ Recherche des sites web ¦ Búsqueda de sitios web
+Lost data ¦ Données perdues ¦ Datos perdidos
+Internet reply time ¦ Temps de réponse d'Internet ¦ Tiempo de respuesta de Internet
+Cut-off connections ¦ Connexions coupées ¦ Conexiones cortadas
+Data sent twice ¦ Données envoyées deux fois ¦ Datos enviados dos veces
+Getting an address ¦ Obtention d'une adresse ¦ Obtención de una dirección
+Same address twice ¦ Même adresse en double ¦ La misma dirección repetida
+Devices dropping off ¦ Appareils qui se déconnectent ¦ Dispositivos que se desconectan
+This computer's connection ¦ Connexion de cet ordinateur ¦ Conexión de este ordenador
+Cable port ¦ Port du câble ¦ Puerto del cable
+Watching tool ¦ Outil d'observation ¦ Herramienta de observación
+Your Wi-Fi signal is strong enough. ¦ Votre signal Wi-Fi est assez fort. ¦ Su señal Wi-Fi es lo bastante fuerte.
+Your router answers. ¦ Votre routeur répond. ¦ Su router responde.
+The Internet can be reached. ¦ Internet est joignable. ¦ Se puede llegar a Internet.
+Websites are found quickly. ¦ Les sites web sont trouvés rapidement. ¦ Los sitios web se encuentran con rapidez.
+No data is being lost on the way. ¦ Aucune donnée n'est perdue en route. ¦ No se pierden datos por el camino.
+The Internet answers quickly. ¦ Internet répond rapidement. ¦ Internet responde con rapidez.
+Connections are staying open. ¦ Les connexions restent ouvertes. ¦ Las conexiones se mantienen abiertas.
+Data is arriving the first time. ¦ Les données arrivent du premier coup. ¦ Los datos llegan a la primera.
+Your devices get their address from the router. ¦ Vos appareils reçoivent leur adresse du routeur. ¦ Sus dispositivos reciben su dirección del router.
+No two devices share an address. ¦ Deux appareils ne partagent pas la même adresse. ¦ Ningún par de dispositivos comparte dirección.
+Devices are staying connected. ¦ Les appareils restent connectés. ¦ Los dispositivos se mantienen conectados.
+This computer's network connection works. ¦ La connexion réseau de cet ordinateur fonctionne. ¦ La conexión de red de este ordenador funciona.
+The cable port works. ¦ Le port du câble fonctionne. ¦ El puerto del cable funciona.
+The tool that watches your network is ready. ¦ L'outil qui observe votre réseau est prêt. ¦ La herramienta que observa su red está lista.
+The VPN looks fine. ¦ Le VPN semble correct. ¦ La VPN parece estar bien.
+Your Wi-Fi signal is weak, so things may be slow. ¦ Votre signal Wi-Fi est faible, donc tout peut être lent. ¦ Su señal Wi-Fi es débil, así que todo puede ir lento.
+Your router is not answering. ¦ Votre routeur ne répond pas. ¦ Su router no responde.
+The Internet cannot be reached. ¦ Internet est injoignable. ¦ No se puede llegar a Internet.
+Websites are slow to be found, so pages may load slowly. ¦ Les sites web sont longs à trouver, donc les pages peuvent s'afficher lentement. ¦ Los sitios web tardan en encontrarse, así que las páginas pueden cargar despacio.
+Some data is getting lost on the way. ¦ Des données se perdent en route. ¦ Se están perdiendo datos por el camino.
+The Internet is slow to answer. ¦ Internet met du temps à répondre. ¦ Internet tarda en responder.
+Connections are being cut off suddenly. ¦ Des connexions sont coupées brusquement. ¦ Se están cortando conexiones de repente.
+Some data has to be sent twice, which slows things down. ¦ Certaines données doivent être envoyées deux fois, ce qui ralentit tout. ¦ Algunos datos deben enviarse dos veces, lo que lo ralentiza todo.
+Your devices may not be getting their addresses properly. ¦ Vos appareils ne reçoivent peut-être pas bien leur adresse. ¦ Puede que sus dispositivos no reciban bien su dirección.
+Two devices are using the same address. ¦ Deux appareils utilisent la même adresse. ¦ Dos dispositivos usan la misma dirección.
+Some devices keep dropping off and coming back. ¦ Certains appareils se déconnectent puis reviennent sans cesse. ¦ Algunos dispositivos se desconectan y vuelven una y otra vez.
+This computer's network connection has a problem. ¦ La connexion réseau de cet ordinateur a un problème. ¦ La conexión de red de este ordenador tiene un problema.
+The cable port may have a problem. ¦ Le port du câble a peut-être un problème. ¦ Puede que el puerto del cable tenga un problema.
+The tool that watches your network needs attention. ¦ L'outil qui observe votre réseau demande votre attention. ¦ La herramienta que observa su red necesita atención.
+The VPN may not be working properly. ¦ Le VPN ne fonctionne peut-être pas correctement. ¦ Puede que la VPN no funcione bien.
+PROBLEM ¦ PROBLÈME ¦ PROBLEMA
+LOOK ¦ À VOIR ¦ A MIRAR
+FINE ¦ BIEN ¦ BIEN
+NOT LIVE ¦ PAS EN DIRECT ¦ SIN DIRECTO
+NOT RUN ¦ NON LANCÉ ¦ NO HECHO
+Upload is drawn larger here: it reaches %s ¦ L'envoi est dessiné plus grand ici : il atteint %s ¦ El envío se dibuja más grande aquí: llega a %s
+Adding, editing, pausing and removing sources is not in this window yet. Switch to Legacy to do it. ¦ Ajouter, modifier, mettre en pause et retirer des sources n'est pas encore possible dans cette fenêtre. Passez à Legacy pour le faire. ¦ Agregar, editar, pausar y quitar fuentes todavía no se puede hacer en esta ventana. Cambie a Legacy para hacerlo.
+Nothing is connected yet. Adding a helper is not in this window yet; switch to Legacy to do it. ¦ Rien n'est encore connecté. L'ajout d'un assistant n'est pas encore possible dans cette fenêtre ; passez à Legacy pour le faire. ¦ Todavía no hay nada conectado. Agregar un ayudante aún no se puede hacer en esta ventana; cambie a Legacy para hacerlo.
+Checked only while watching ¦ Vérifié seulement pendant la surveillance ¦ Se comprueba solo mientras observa
+top %d pkt/s ¦ max. %d paquets/s ¦ máx. %d paquetes/s
+Kinds of traffic ¦ Types de trafic ¦ Tipos de tráfico
+Share ¦ Part ¦ Parte
+%s used ¦ %s utilisés ¦ %s usados
+Share of traffic ¦ Part du trafic ¦ Parte del tráfico
+Page %d of %d ¦ Page %d sur %d ¦ Página %d de %d
+Your network now ¦ Votre réseau en ce moment ¦ Su red ahora mismo
+1 device active ¦ 1 appareil actif ¦ 1 dispositivo activo
+%d devices active ¦ %d appareils actifs ¦ %d dispositivos activos
+%s alerts ¦ %s alertes ¦ %s alertas
+No alerts kept ¦ Aucune alerte conservée ¦ Ninguna alerta guardada
+1 device is new to you ¦ 1 appareil est nouveau pour vous ¦ 1 dispositivo es nuevo para usted
+%d devices are new to you ¦ %d appareils sont nouveaux pour vous ¦ %d dispositivos son nuevos para usted
+SECURITY CHECK DONE ¦ VÉRIFICATION DE SÉCURITÉ TERMINÉE ¦ REVISIÓN DE SEGURIDAD TERMINADA
+Event log ¦ Journal des événements ¦ Registro de eventos
+Summary ¦ Résumé ¦ Resumen
+Devices on your network ¦ Appareils de votre réseau ¦ Dispositivos de su red
+What the marks mean ¦ Ce que signifient les repères ¦ Qué significan las marcas
+1 more on other pages ¦ 1 autre sur d'autres pages ¦ 1 más en otras páginas
+%d more on other pages ¦ %d autres sur d'autres pages ¦ %d más en otras páginas
+up/dn  enter  space ¦ haut/bas  entrée  espace ¦ arriba/abajo  intro  espacio
+Every device below is on this router. ¦ Tous les appareils ci-dessous sont sur ce routeur. ¦ Todos los dispositivos de abajo están en este router.
+full scale %s ¦ pleine échelle %s ¦ escala completa %s
+How closely it watches ¦ Avec quelle attention il surveille ¦ Con qué atención vigila
+Watching in more detail ¦ Une surveillance plus détaillée ¦ Una vigilancia más detallada
+Your devices, and the details panel ¦ Vos appareils et le panneau de détails ¦ Sus dispositivos y el panel de detalles
+What this computer can and cannot see ¦ Ce que cet ordinateur peut et ne peut pas voir ¦ Lo que este equipo puede y no puede ver
+Packet ¦ Paquet ¦ Paquete
+This computer or sender ¦ Cet ordinateur ou l'expéditeur ¦ Este equipo o el remitente
+Other device or receiver ¦ Autre appareil ou destinataire ¦ Otro dispositivo o destinatario
+What was said, and which way ¦ Ce qui a été dit, et dans quel sens ¦ Qué se dijo y en qué sentido
+bytes ¦ octets ¦ bytes
+From > to ¦ De > vers ¦ De > a
+Each line is one row; the bar is its part of the whole. ¦ Chaque ligne est une ligne du tableau ; la barre est sa part du total. ¦ Cada línea es una fila; la barra es su parte del total.
+Click one for its details. ¦ Cliquez sur un appareil pour ses détails. ¦ Haga clic en uno para ver sus detalles.
+dial goes to %s ¦ le cadran va jusqu'à %s ¦ el indicador llega hasta %s
+%s by %s ¦ %s par %s ¦ %s por %s
+1 visit ¦ 1 visite ¦ 1 visita
+Together these sites had %d visits. ¦ Ces sites ont reçu %d visites en tout. ¦ Estos sitios han recibido %d visitas en total.
+Visits ¦ Visites ¦ Visitas
+Further ¦ Plus loin ¦ Más lejos
+Computers ¦ Ordinateurs ¦ Ordenadores
+Phones ¦ Téléphones ¦ Teléfonos
+TVs and speakers ¦ Téléviseurs et enceintes ¦ Televisores y altavoces
+Printers ¦ Imprimantes ¦ Impresoras
+Cameras ¦ Caméras ¦ Cámaras
+Smart-home devices ¦ Appareils connectés ¦ Dispositivos domóticos
+Smart-home ¦ Maison connectée ¦ Domótica
+Computer ¦ Ordinateur ¦ Ordenador
+Phone ¦ Téléphone ¦ Teléfono
+TV ¦ Téléviseur ¦ Televisor
+Needs a look ¦ À vérifier ¦ Conviene revisarlo
+%d of %d were fine at the last check ¦ %d sur %d étaient en ordre au dernier contrôle ¦ %d de %d estaban bien en la última comprobación
+Last results, not checked now (%d) ¦ Derniers résultats, non vérifiés maintenant (%d) ¦ Últimos resultados, sin comprobar ahora (%d)
+Was fine ¦ Était bon ¦ Estaba bien
+was fine ¦ était bon ¦ estaba bien
+Not run yet ¦ Pas encore lancé ¦ Aún sin ejecutar
+not run yet ¦ pas encore lancé ¦ aún sin ejecutar
+Fine at the last check ¦ Bon au dernier contrôle ¦ Bien en la última comprobación
+Never checked ¦ Jamais vérifié ¦ Nunca comprobado
+Peaks above %s are cut off ¦ Les pics au-dessus de %s sont coupés ¦ Los picos por encima de %s se recortan
+%d more devices are listed on the Devices page. ¦ %d autres appareils figurent dans la page Appareils. ¦ Otros %d dispositivos aparecen en la página Dispositivos.
+full bar = %s ¦ barre pleine = %s ¦ barra llena = %s
+(off the scale) ¦ (hors échelle) ¦ (fuera de escala)
+Was fine at the last check ¦ Était bien lors de la dernière vérification ¦ Estaba bien en la última comprobación
+visits, log scale ¦ visites, échelle logarithmique ¦ visitas, escala logarítmica
+Things to check ¦ À vérifier ¦ Cosas por revisar
+visits ¦ visites ¦ visitas
+full bar %s, off scale ¦ barre pleine %s, hors échelle ¦ barra llena %s, fuera de escala
 """
 
 I18N = {"fr": {}, "es": {}}
@@ -35681,7 +37416,7 @@ EVENT_PATTERNS = [
     (r"Router announcement \(IPv6\) — network (.+)", r"Annonce du routeur "
      r"(IPv6) — réseau \1", r"Anuncio del router (IPv6) — red \1"),
     (r"Announced itself: (.+)", r"S'est annoncé : \1", r"Se anunció: \1"),
-    (r"Remote terminal \(SSH\) handshake: (.+)", r"Terminal à distance "
+    (r"Remote terminal \(SSH\) connection starting: (.+)", r"Terminal à distance "
      r"(SSH), début de connexion : \1", r"Terminal remoto (SSH), inicio de "
      r"conexión: \1"),
     (_DHCP_WORDS + r" as “(.+)” got (\S+) for (.+)", r"{t1} en tant que "
@@ -36347,6 +38082,42 @@ _A6_TEXT = [
      r"router."),
 ]
 EVENT_PATTERNS[:0] = _A6_EVENT
+# round G (R5): health-check sentences that stayed English in fr/es
+I18N_PATTERNS += [
+    (r"The DNS server (\S+) didn't answer the test lookup\.",
+     r"Le serveur DNS \1 n'a pas répondu à la recherche de test.",
+     r"El servidor DNS \1 no respondió a la búsqueda de prueba."),
+    (r"(\d+) device\(s\) dropped off and returned 3\+ times in 30 minutes "
+     r"\(often weak Wi-Fi\)\.",
+     r"\1 appareil(s) se sont déconnectés puis reconnectés 3 fois ou plus "
+     r"en 30 minutes (souvent un Wi-Fi faible).",
+     r"\1 dispositivo(s) se desconectaron y volvieron 3 veces o más en 30 "
+     r"minutos (a menudo por un Wi-Fi débil)."),
+    (r"(\d+) of the last (\d+) router checks failed \((\d+)%\)\. Estimated "
+     r"from occasional checks, so treat it as rough\.",
+     r"\1 des \2 dernières vérifications de la box ont échoué (\3 %). "
+     r"Estimation à partir de vérifications occasionnelles : à prendre "
+     r"comme approximatif.",
+     r"\1 de las últimas \2 comprobaciones del router fallaron (\3 %). "
+     r"Estimado a partir de comprobaciones ocasionales: tómelo como "
+     r"aproximado."),
+    (r"([\d.,]+)% of recent lookups failed\.",
+     r"\1 % des recherches récentes ont échoué.",
+     r"El \1 % de las búsquedas recientes falló."),
+    (r"About ([\d.,]+)% of TCP data packets looked re-sent"
+     r"(?: \(possible congestion or weak Wi-Fi\)\. Detected approximately\.)?",
+     r"Environ \1 % des paquets de données TCP semblent renvoyés "
+     r"(congestion ou Wi-Fi faible possibles). Détection approximative.",
+     r"Alrededor del \1 % de los paquetes de datos TCP parecen "
+     r"reenviados (posible congestión o Wi-Fi débil). Detección "
+     r"aproximada."),
+    (r"Lookups are slow \(typically (\d+) ms\)\.",
+     r"Les recherches sont lentes (en général \1 ms).",
+     r"Las búsquedas son lentas (normalmente \1 ms)."),
+    (r"Test lookup answered in (\d+) ms\.",
+     r"La recherche de test a reçu une réponse en \1 ms.",
+     r"La búsqueda de prueba obtuvo respuesta en \1 ms."),
+]
 I18N_PATTERNS[:0] = _A6_EVENT + _A6_TEXT
 I18N_PATTERNS.sort(key=lambda x: 0 if x[0].startswith(
     ("Online now", r"Offline since (\d\d")) else 1)
@@ -36454,6 +38225,23 @@ def translate_text(s, locale=None):
     return out
 
 
+def untranslated(strings, locale):
+    """CO-05: the strings (of `strings`) that stay English in `locale`
+    although they hold words: no catalog entry, no pattern that fits.
+    qt/check_qt.py fails on any T() literal listed here for fr and es."""
+    if locale == "en":
+        return []
+    table = I18N.get(locale) or {}
+    out = []
+    for text in strings:
+        if not isinstance(text, str) or not re.search(r"[A-Za-z]{2}", text):
+            continue
+        if text in table or translate_text(text, locale) != text:
+            continue
+        out.append(text)
+    return out
+
+
 def translate_lines(text, locale=None):
     """Translate a multi-line report line by line (values stay as they
     are; lines without a translation stay English)."""
@@ -36540,6 +38328,24 @@ def timeline_text(model, e):
     if looks_like_address(new) and not looks_like_address(old):
         return text           # "A device got address …" stays readable
     return text.replace(old, new, 1) if new and new != old else text
+
+
+_JARGON_PAREN = re.compile(
+    r"\s*[(\[][^()\[\]]*\b(?:HTTP/3|QUIC|mDNS|SSDP|LLDP|CDP|DHCP|ARP|"
+    r"SNI|TLS)\b[^()\[\]]*[)\]]", re.I)
+
+
+def plain_event_text(text):
+    """CO-06: a feed / timeline sentence for Beginner mode without the
+    protocol-jargon parentheses ("(HTTP/3 — the name was read from the
+    first packet)"); MAC addresses stay a decoder-level matter. Works on the text as shown
+    (any language); Advanced and the Inspector keep the full sentence.
+    Never returns an empty string."""
+    if not isinstance(text, str):
+        return text
+    out = _JARGON_PAREN.sub("", text)
+    out = re.sub(r"\s{2,}", " ", re.sub(r"\s+([,.;:])", r"\1", out)).strip()
+    return out or text
 
 
 def translate_event(text):
@@ -41497,15 +43303,21 @@ class SettingsWindow:
 #  every new widget is themed through the same palette (no hard-coded white
 #  panels in Dark mode).
 # ============================================================================
-_UNIT_MULT = {"B": 1, "KB": 1024, "MB": 1024 ** 2, "GB": 1024 ** 3,
-              "B/s": 1, "KB/s": 1024, "MB/s": 1024 ** 2, "GB/s": 1024 ** 3}
+_UNIT_MULT = {}
+for _p, _m in (("", 1), ("k", 1e3), ("K", 1e3), ("M", 1e6), ("G", 1e9),
+               ("T", 1e12)):
+    for _b in ("B", "o"):                  # B, and French "ko", "Mo"
+        _UNIT_MULT[_p + _b] = _m
+        _UNIT_MULT[_p + _b + "/s"] = _m
 
 
-_DURATION_PART = re.compile(r"(\d+(?:\.\d+)?)\s*(d|h|m|s|ms)\b")
+_DUR_UNITS = r"(?:ms|min|d|j|h|m|s)"
+_DURATION_PART = re.compile(r"(\d+(?:\.\d+)?)\s*(ms|min|d|j|h|m|s)\b")
 _DURATION_CELL = re.compile(
-    r"^<?\s*\d+(?:\.\d+)?\s*(?:d|h|m|s|ms)"
-    r"(?:\s+\d+(?:\.\d+)?\s*(?:d|h|m|s|ms))*$")
-_DURATION_SECS = {"d": 86400, "h": 3600, "m": 60, "s": 1, "ms": 0.001}
+    r"^<?\s*\d+(?:\.\d+)?\s*" + _DUR_UNITS +
+    r"(?:\s+\d+(?:\.\d+)?\s*" + _DUR_UNITS + r")*$")
+_DURATION_SECS = {"d": 86400, "j": 86400, "h": 3600, "m": 60, "min": 60,
+                  "s": 1, "ms": 0.001}
 
 
 def _cell_number(s):
@@ -41535,10 +43347,15 @@ def sort_key(v):
     n = _cell_number(s)
     if n is not None:
         return (0, n, "")
-    m = re.match(r"^[^\d\-]*(-?[\d,]*\.?\d+)\s*([KMG]?B(?:/s)?)?", s)
+    m = re.match(r"^[^\d\-]*(-?[\d,]*\.?\d+)\s*([kKMGT]?[Bo](?:/s)?)?",
+                 s)
     if m and (m.group(2) or re.match(r"^-?[\d,]*\.?\d+$", s.replace(" ", ""))):
         try:
-            n = float(m.group(1).replace(",", ""))
+            num = m.group(1)
+            if CURRENT_LOCALE in ("fr", "es") and \
+                    re.fullmatch(r"-?\d+,\d{1,2}", num):
+                num = num.replace(",", ".")      # a decimal comma
+            n = float(num.replace(",", ""))
             return (0, n * _UNIT_MULT.get(m.group(2) or "", 1), "")
         except ValueError:
             pass
@@ -43733,7 +45550,6 @@ class Charts:
         text = [human_rate(now[0]), human_rate(now[1]), f"{now[2]:.0f}/s"]
         names = [translate_text(n) for n in ("Download", "Upload",
                                              "Packets per second")]
-        big = default_font(22)
         small = default_font(9)
         fg, muted = t["text_fg"], t["muted_fg"]
         title = translate_text("Right now")
@@ -52711,7 +54527,8 @@ class PacketsTab(BaseTab):
         button, then Clear filter (an emptied box and Enter clear it
         too). They come back when there's room. When even that is not
         enough (a smaller window, larger text) the filter rows stay whole
-        and the list and details take what is left."""
+        and the list and details take what is left, unless the message
+        line can step aside (App.fold_message_line)."""
         self._rows_job = None
         vert = self.vert_pane
         view = vert.master
@@ -52757,7 +54574,10 @@ class PacketsTab(BaseTab):
             # the list and details ask for PANE_MIN, or what the rows
             # leave when even the last step is not enough (Tk would
             # otherwise leave the filter row out)
-            ask = px(self.PANE_MIN) if height - rows(level) >= need else \
+            short = height - rows(level) < need
+            if short and self.app.fold_message_line():
+                return          # the view grows: <Configure> fits again
+            ask = px(self.PANE_MIN) if not short else \
                 max(1, height - rows(level) - pad)
             if _int(vert.cget("height")) != ask:
                 vert.configure(height=ask)
@@ -57508,6 +59328,8 @@ class SideNav:
                 pass
         self.order = ids
         self._paint_badges()
+        if self.narrow and getattr(self, "_win_w", None):
+            self.set_width(self._win_w)   # names in a new language
         self.schedule()
         with contextlib.suppress(tk.TclError, RuntimeError):
             self.frame.after_idle(self.scroll_to_selected)
@@ -57674,8 +59496,14 @@ class SideNav:
     def set_width(self, window_width):
         """The wide list above SIDENAV_NARROW_BELOW pixels of window,
         the narrow one below; both keep every name and caption."""
+        self._win_w = window_width
         narrow = window_width < px(SIDENAV_NARROW_BELOW)
         w = px(SIDENAV_NARROW if narrow else SIDENAV_WIDTH)
+        if narrow:
+            # never a clipped name: a font with wider glyphs (a colour
+            # emoji font draws the icons wider) widens the narrow list,
+            # up to the wide one, instead of cutting the longest name
+            w = max(w, min(px(SIDENAV_WIDTH), self._need_width()))
         if w != self.width or not _int(self.frame.cget("width")):
             self.width = w
             self.narrow = narrow
@@ -57695,6 +59523,19 @@ class SideNav:
                     self.hint.pack_forget()
                 elif not self.hint.winfo_manager():
                     self.hint.pack(side="left")
+
+    def _need_width(self):
+        """The narrow list's width that shows every row's name whole, in
+        its bold (selected) face: the inner pad, the tick, the name with
+        its pad, the badge and the rule."""
+        need = 0
+        bold = tkfont.Font(font=mw_font(10, "bold"))
+        for _row, _tick, lbl, badge in self.tabs.values():
+            with contextlib.suppress(tk.TclError):
+                b = badge.winfo_reqwidth() if badge.winfo_manager() else 0
+                need = max(need, bold.measure(str(lbl.cget("text")))
+                           + 2 * 6 + 3 + b)
+        return need + 2 * 4 + 1 + 2 if need else 0
 
     def set_compact(self, compact):
         if compact != self.compact:
@@ -59321,6 +61162,34 @@ class MiniWireshark:
             translate_text("No messages yet.")
         DetailDialog(self, "Messages", [("The last 50 messages, newest "
                                          "first", text)], size="620x480")
+
+    # what a message line offers that must stay on screen while it lasts
+    BANNER_KEEP = ("Undo", "Cancel")
+
+    def fold_message_line(self):
+        """6.0 (CI windows, a 1024x768 screen): with the offline line and
+        a message (the device tour's offer) the Packets list and details
+        were left 177 of their 200 pixels after every Packets row had
+        stepped aside. Then the message line steps aside too: its text
+        stays in Messages (the ✉ button counts it as unread) and the
+        tours stay in Help. An Undo or a Cancel stays: it lasts only a
+        while and can't be found elsewhere. True when it stepped aside."""
+        bar = getattr(self, "banner", None)
+        try:
+            if bar is None or not bar.winfo_manager():
+                return False
+            if self.banner_action_shown():
+                said = str(self.banner_action_btn.cget("text"))
+                if said in self.BANNER_KEEP or said in {
+                        translate_text(w) for w in self.BANNER_KEEP}:
+                    return False
+        except tk.TclError:
+            return False
+        if getattr(self, "_banner_job", None):
+            with contextlib.suppress(tk.TclError):
+                self.root.after_cancel(self._banner_job)
+        self._hide_banner()
+        return True
 
     def _hide_banner(self):
         self._banner_job = None
@@ -62900,7 +64769,6 @@ class MiniWireshark:
         if hint is None:
             return
         with contextlib.suppress(tk.TclError):
-            se = self.search_entry
             # shown while the box is empty, focused or not (the window
             # starts with the focus in it): typing hides it
             show = self._modern_on() and not self.global_search_var.get()
@@ -65157,31 +67025,57 @@ proc ::mw_retheme {w map fgnew deffg} {
                 not qt_offer_wanted(self.config):
             return
         cfg = self.config
-        ok = messagebox.askyesno(
+        ok = self._ask_two(
             translate_text("Modern window"),
-            translate_text("Modern looks its best in its own window, drawn "
-                           "with Qt: smooth charts and sharp text.") +
-            "\n\n" + translate_text(
-                "That needs Qt (PySide6 {v}, about {mb} MB, LGPL licence) "
-                "from pypi.org, the official Python package site. Each "
-                "file is checked against a fingerprint built into "
-                "MiniWireshark before it is used, and it goes into "
-                "MiniWireshark's own folder, not into your Python.").format(
-                    v=QT_VERSION, mb=qt_download_mb()) + "\n\n" +
-            translate_text("Download it now? No keeps Modern in this "
-                           "window."), parent=self.root)
+            translate_text(
+                "Modern looks its best in its own window, drawn with Qt: "
+                "smooth charts and sharp text.") + "\n\n" + translate_text(
+                "That is a one-time download of about {mb} MB from "
+                "pypi.org, the official Python package site. Each file "
+                "is checked before it is used, and it goes into "
+                "MiniWireshark's own folder, not into your Python."
+            ).format(mb=qt_download_mb()),
+            translate_text("Download now"), translate_text("Keep classic"))
         if not ok:
             cfg.set("appearance.toolkit", "Tk")
             cfg.save()
             return
         self._qt_busy = True
-        self._set_banner(translate_text("Downloading Qt for the Modern "
-                                        "window…"))
+        self._qt_cancel = [False]
+        self._qt_started = time.time()
+        self._qt_shown = [0.0]
+        self._set_banner(
+            translate_text("Downloading the Modern window") + "  0%",
+            kind="warn", action=(translate_text("Cancel"),
+                                 lambda: self._qt_cancel.__setitem__(
+                                     0, True)))
+
+        def progress(done, total, label):
+            now = time.time()
+            if now - self._qt_shown[0] < 0.4 and done < total:
+                return
+            self._qt_shown[0] = now
+            el = max(0.5, now - self._qt_started)
+            speed = done / el
+            left = (total - done) / speed if speed else 0
+            text = translate_text("Downloading the Modern window") + \
+                f"  {int(100 * done / max(1, total))}%  " + \
+                translate_text("({a} of {b} MB)").format(
+                    a=int(done / 1e6), b=int(total / 1e6))
+            if el > 3 and left:
+                text += "  ·  " + translate_text("about {t} left").format(
+                    t=human_duration(left))
+            self._async_results.put(lambda t=text: self._qt_banner(t))
 
         def work():
             try:
-                install_qt()
+                install_qt(progress, lambda: self._qt_cancel[0])
                 err = None
+            except RuntimeError_ as e:
+                LOG.exception("Qt download")
+                err = "cancelled" if getattr(e, "kind", "") == \
+                    "cancelled" or "cancelled" in str(e) else (
+                    str(e) or type(e).__name__)
             except Exception as e:                     # noqa: BLE001
                 LOG.exception("Qt download")
                 err = str(e) or type(e).__name__
@@ -65189,13 +67083,67 @@ proc ::mw_retheme {w map fgnew deffg} {
         threading.Thread(target=work, name="qt-download",
                          daemon=True).start()
 
+    def _qt_banner(self, text):
+        """The download's running line: replaced in place, not added to
+        the message history on every update."""
+        if not getattr(self, "_qt_busy", False):
+            return
+        with contextlib.suppress(tk.TclError, AttributeError):
+            self.banner_lbl.config(text=text)
+
+    def _ask_two(self, title, text, yes_label, no_label):
+        """A plain question with two named buttons (not Yes / No) ->
+        True for the first. Escape or closing the window is the second."""
+        win = tk.Toplevel(self.root)
+        win.title(title)
+        win.transient(self.root)
+        win.resizable(False, False)
+        box = ttk.Frame(win, padding=18)
+        box.pack(fill="both", expand=True)
+        ttk.Label(box, text=text, wraplength=460, justify="left").pack(
+            anchor="w")
+        row = ttk.Frame(box)
+        row.pack(fill="x", pady=(16, 0))
+        out = [False]
+
+        def done(v):
+            out[0] = v
+            win.destroy()
+        go = ttk.Button(row, text=yes_label, style="Accent.TButton",
+                        command=lambda: done(True))
+        go.pack(side="right")
+        ttk.Button(row, text=no_label, command=lambda: done(False)).pack(
+            side="right", padx=(0, 8))
+        win.bind("<Escape>", lambda e: done(False))
+        win.bind("<Return>", lambda e: done(True))
+        win.protocol("WM_DELETE_WINDOW", lambda: done(False))
+        win.update_idletasks()
+        with contextlib.suppress(tk.TclError):
+            x = self.root.winfo_rootx() + (self.root.winfo_width() -
+                                           win.winfo_reqwidth()) // 2
+            y = self.root.winfo_rooty() + (self.root.winfo_height() -
+                                           win.winfo_reqheight()) // 3
+            win.geometry(f"+{max(0, x)}+{max(0, y)}")
+        go.focus_set()
+        with contextlib.suppress(tk.TclError):
+            win.grab_set()
+        win.wait_window()
+        return out[0]
+
     def _qt_done(self, err):
         self._qt_busy = False
+        self._banner_action(None)
+        if err == "cancelled":
+            self._set_banner(translate_text(
+                "Download cancelled. Modern stays in this window; choose "
+                "Modern in Settings → Appearance to try again."))
+            return
         if err:
             self._set_banner(translate_text(
-                "Qt could not be downloaded, so Modern stays in this "
-                "window. Try again by choosing Modern in Settings → "
-                "Appearance.") + f" ({err})", kind="warn")
+                "The Modern window could not be downloaded, so the "
+                "classic window stays. Try again by choosing Modern in "
+                "Settings → Appearance.") + " " + translate_text(
+                "Details") + f": {err}", kind="warn")
             return
         self._set_banner(translate_text(
             "Qt is installed: the Modern window opens the next time "
@@ -81089,6 +83037,16 @@ def build_client_hello(sni, alpn=("h2", "http/1.1"), pad=600, rnd=None):
     return b"\x16\x03\x01" + struct.pack(">H", len(hs)) + hs
 
 
+DEMO_SEED = [1]
+
+
+def demo_seed(seed=1):
+    """CO-08: seed the demo generator: the same devices, visits and
+    alerts every time (the screenshot harness and tests call this)."""
+    DEMO_SEED[0] = seed
+    return seed
+
+
 class DemoGenerator(threading.Thread):
     L = PK                    # our own packet builder: works without scapy
     GW = ("192.168.50.1", "02:00:5e:10:00:01")
@@ -81117,8 +83075,10 @@ class DemoGenerator(threading.Thread):
              ("photos.example.org", "185.199.108.153"),
              ("mail.example.com", "23.215.0.136")]
 
-    def __init__(self, sink):
+    def __init__(self, sink, seed=None):
         super().__init__(daemon=True, name="demo")
+        # CO-08: the same story in every run (and in Light and Dark)
+        self.rng = random.Random(DEMO_SEED[0] if seed is None else seed)
         self.sink = sink              # sink(raw, ts, lt, cancelled)
         self.stop_flag = False
         self.t0 = time.time()
@@ -81177,7 +83137,7 @@ class DemoGenerator(threading.Thread):
         dcid = os.urandom(8)
         self._emit(base / self.L.Raw(quic_build_initial(
             dcid, os.urandom(4), tls_client_hello(site))))
-        time.sleep(random.uniform(0.018, 0.045))
+        time.sleep(self.rng.uniform(0.018, 0.045))
         sent = 0
         while sent < size and not self.stop_flag:
             chunk = min(1250, size - sent)
@@ -81189,7 +83149,7 @@ class DemoGenerator(threading.Thread):
         ip, mac = dev[0], dev[1]
         self.port += 1
         sp = self.port
-        qid = random.randint(1, 65000)
+        qid = self.rng.randint(1, 65000)
         self._emit(self.L.Ether(src=mac, dst=self.GW[1]) / self.L.IP(src=ip, dst=self.GW[0])
                    / self.L.UDP(sport=sp, dport=53) /
                    self.L.DNS(id=qid, rd=1, qd=self.L.DNSQR(qname=site)))
@@ -81198,14 +83158,14 @@ class DemoGenerator(threading.Thread):
                    / self.L.UDP(sport=53, dport=sp) /
                    self.L.DNS(id=qid, qr=1, qd=self.L.DNSQR(qname=site),
                        an=self.L.DNSRR(rrname=site, rdata=sip, ttl=300)))
-        seq = random.randint(1000, 10 ** 9)
+        seq = self.rng.randint(1000, 10 ** 9)
         base = self.L.Ether(src=mac, dst=self.GW[1]) / self.L.IP(src=ip, dst=sip)
         back = self.L.Ether(src=self.GW[1], dst=mac) / self.L.IP(src=sip, dst=ip, ttl=54)
-        if random.random() < 0.3:
+        if self.rng.random() < 0.3:
             self._visit_quic(dev, site, sip, sp, size)
             return
         self._emit(base / self.L.TCP(sport=sp, dport=443, flags="S", seq=seq))
-        time.sleep(random.uniform(0.018, 0.045))     # an Internet round trip
+        time.sleep(self.rng.uniform(0.018, 0.045))     # an Internet round trip
         self._emit(back / self.L.TCP(sport=443, dport=sp, flags="SA", seq=7,
                               ack=seq + 1))
         hello = build_client_hello(site)
@@ -81242,8 +83202,11 @@ class DemoGenerator(threading.Thread):
                            hwdst=gw[1]))
         for ip, mac, host, vc, md in self.DEVICES:
             self._dhcp(ip, mac, host, vc)
-            if md:
-                self._mdns(ip, mac, *md)
+            if md:      # the demo's own device names follow the language (fr/es)
+                svc, nm, txt = md
+                self._mdns(ip, mac, svc, translate_text(nm),
+                           {k: translate_text(v) if k == "fn" else v
+                            for k, v in txt.items()})
         self._emit(self.L.Ether(src=gw[1], dst="33:33:00:00:00:01") /
                    self.L.IPv6(src="fe80::1", dst="ff02::1") / self.L.ICMPv6ND_RA() /
                    self.L.ICMPv6NDOptSrcLLAddr(lladdr=gw[1]))
@@ -81259,10 +83222,10 @@ class DemoGenerator(threading.Thread):
         while not self.stop_flag:
             tick += 1
             people = [me, self.DEVICES[0], self.DEVICES[1]]
-            dev = random.choice(people)
-            site, sip = random.choice(self.SITES)
+            dev = self.rng.choice(people)
+            site, sip = self.rng.choice(self.SITES)
             big = dev is self.DEVICES[1] and site.startswith("video")
-            self._visit(dev, site, sip, size=random.choice(
+            self._visit(dev, site, sip, size=self.rng.choice(
                 (8000, 20000, 60000)) * (8 if big else 1))
             if tick % 4 == 0:
                 plug = self.DEVICES[3]
@@ -81305,7 +83268,7 @@ class DemoGenerator(threading.Thread):
                            self.L.IP(src=me[0], dst=ph[0]) /
                            self.L.TCP(sport=22, dport=50022, flags="PA") /
                            self.L.Raw(b"SSH-2.0-OpenSSH_9.6\r\n"))
-            for _ in range(int(random.uniform(8, 20))):
+            for _ in range(int(self.rng.uniform(8, 20))):
                 if self.stop_flag:
                     return
                 time.sleep(0.1)
@@ -94561,8 +96524,8 @@ def t_warm_up_on_the_loading_screen(ctx):
         ld = FakeLoader()
         done = warm_up_before_window(ld, cfg)
         assert ran == [1.5] and done.get("calibration_pps") == 12345
-        assert any("speed" in (t or "") for t in ld.steps), ld.steps
-        assert ld.pumps >= 1 and ld.health in ("healthy", "degraded")
+        assert any("speed check" in (t or "") for t in ld.steps), ld.steps
+        assert ld.pumps >= 1 and ld.health in (None, "degraded")
         cal = cfg.get("performance.calibration")
         assert cal["pps"] == 12345 and cal["cores"] == (os.cpu_count() or 1)
         assert not needs_calibration(cfg)
@@ -95647,8 +97610,8 @@ def test_v501_fixes_and_filters(ctx):
     filters, frame.time_relative (was always empty), time formats, CSV
     cells that cannot run as formulas, and the stream text that is saved
     exactly as shown (redacted in Hex too)."""
-    assert human_duration(0.4) == "<1s" and human_duration(0) == "0s"
-    assert human_duration(None) == "0s" and human_duration(75) == "1m 15s"
+    assert human_duration(0.4) == "<1 s" and human_duration(0) == "0 s"
+    assert human_duration(None) == "0 s" and human_duration(75) == "1 min 15 s"
     frames = ScenarioBuilder().home_network() + \
         ScenarioBuilder(t0=SCENARIO_T0 + 9000).protocol_exchanges() + \
         ScenarioBuilder(t0=SCENARIO_T0 + 9500).mail_sessions()
@@ -96006,19 +97969,19 @@ def t_qa_small_text_details(ctx):
     language; a zero-length conversation has no average rate; durations,
     clock times and percentages sort by value; a cut error detail ends in
     "…"; --boot-check doesn't say "Data folder: Data folder:"."""
-    assert _human_bytes(1048575) == "1.0 MB", _human_bytes(1048575)
-    assert _human_bytes(1073741800) == "1.0 GB"
-    assert _human_bytes(1023) == "1023 B" and _human_bytes(1024) == "1.0 KB"
-    assert human_rate(1048575) == "1.0 MB/s" and human_rate(5) == "5 B/s"
+    assert _human_bytes(999999) == "1.0 MB", _human_bytes(999999)
+    assert _human_bytes(999999999) == "1.0 GB"
+    assert _human_bytes(999) == "999 B" and _human_bytes(1000) == "1.0 kB"
+    assert human_rate(999999) == "1.0 MB/s" and human_rate(5) == "5 B/s"
     assert usual_hours_text([22, 23, 0, 1]) == "22:00–02:00"
     assert usual_hours_text(range(8, 23)) == "08:00–23:00"
     assert usual_hours_text(range(24)) == "00:00–24:00"
     assert usual_hours_text([]) == ""
     assert conversation_rate_text(1500, 0) == "—"
-    assert conversation_rate_text(2048, 2) == "1.0 KB/s"
+    assert conversation_rate_text(2000, 2) == "1.0 kB/s"
     cells = [human_duration(x) for x in (90000, 0.4, 61, 59, 3700, 5)]
     assert sorted(cells, key=sort_key) == [
-        "<1s", "5s", "59s", "1m 01s", "1h 01m", "1d 1h"], cells
+        "<1 s", "5 s", "59 s", "1 min 01 s", "1 h 01 min", "1 d 1 h"], cells
     assert sorted(["1000 ms", "35 ms", "—", "120 ms"], key=sort_key) == [
         "35 ms", "120 ms", "1000 ms", "—"]
     assert sorted(["12:01:05", "9:59:59", "10:00:00"], key=sort_key) == [
@@ -96892,13 +98855,13 @@ def t_story_spike_names_program(ctx):
     assert m.spike_program(me, True, now - 60) == ""      # unknown
     other = types.SimpleNamespace(key="aa:tv", display_name=lambda: "TV")
     assert m.spike_program(other, True, now - 60) is None
-    a = m.alerts.baseline_anomaly(me, "bytes_up", 80 * 1024 * 1024, 1000.0)
-    e = m._spike_story(me, a, True, 80 * 1024 * 1024)
+    a = m.alerts.baseline_anomaly(me, "bytes_up", 80 * 10 ** 6, 1000.0)
+    e = m._spike_story(me, a, True, 80 * 10 ** 6)
     assert e["kind"] == "traffic spike" and "an unknown program on this " \
         "computer sent 80.0 MB in one minute" in e["text"], e["text"]
     m.use_packet_clock = True                    # a file: no program
     assert m.spike_program(me, True, 0) is None
-    e = m._spike_story(other, a, False, 5 * 1024 * 1024)
+    e = m._spike_story(other, a, False, 5 * 10 ** 6)
     assert e["text"].endswith("TV received 5.0 MB in one minute"), e
     assert TIMELINE_CATEGORY["traffic spike"] == "Devices"
 
@@ -103257,22 +105220,37 @@ def t_534_ci_inspector_lent_when_opening_narrow(ctx):
 
 @self_test()
 def t_b9_human_bytes(ctx):
-    """B9: sizes in B (whole), KB/MB/GB (one decimal), never past GB."""
+    """D-UNITS: sizes in SI (1000-based): B whole, kB/MB/GB/TB with at
+    most three digits, the unit chosen after rounding."""
     assert _human_bytes(None) == _human_bytes(0) == "0 B"
-    assert _human_bytes(1023) == "1023 B" and _human_bytes(1024) == "1.0 KB"
-    assert _human_bytes(1536) == "1.5 KB"
-    assert _human_bytes(1048576) == "1.0 MB"
-    assert _human_bytes(5 * 2 ** 30) == "5.0 GB"
-    assert _human_bytes(3 * 2 ** 40) == "3072.0 GB"
+    assert _human_bytes(999) == "999 B" and _human_bytes(1000) == "1.0 kB"
+    assert _human_bytes(1536) == "1.5 kB"
+    assert _human_bytes(999950) == "1.0 MB"
+    assert _human_bytes(5 * 10 ** 9) == "5.0 GB"
+    assert format_size(12345, axis=True) == "12.3 kB"
+    assert format_size(2000, axis=True) == "2 kB"
 
 
 @self_test()
 def t_b9_human_rate(ctx):
-    """B9: rates in B/s (whole), KB/s, MB/s, GB/s (one decimal)."""
+    """D-UNITS: rates in B/s, kB/s, MB/s, GB/s; French "ko/s" with a
+    decimal comma; durations in one form."""
     assert human_rate(None) == human_rate(0) == "0 B/s"
-    assert human_rate(1023) == "1023 B/s" and human_rate(1024) == "1.0 KB/s"
-    assert human_rate(2.5 * 2 ** 20) == "2.5 MB/s"
-    assert human_rate(2000 * 2 ** 30) == "2000.0 GB/s"
+    assert human_rate(999) == "999 B/s" and human_rate(1000) == "1.0 kB/s"
+    assert human_rate(2.5e6) == "2.5 MB/s"
+    assert human_rate(150e9) == "150 GB/s"
+    assert format_duration(65) == "1 min 05 s" and \
+        format_duration(0.4) == "<1 s" and format_duration(7500) == \
+        "2 h 05 min"
+    global CURRENT_LOCALE
+    old = CURRENT_LOCALE
+    CURRENT_LOCALE = "fr"
+    try:
+        assert format_rate(1500) == "1,5 ko/s"
+        assert format_size(2.5e6) == "2,5 Mo"
+        assert axis_number(0.5) == "0,5"
+    finally:
+        CURRENT_LOCALE = old
 
 
 @self_test()
@@ -108651,6 +110629,31 @@ def _kbd_packet_row(app, ctx):
     return row
 
 
+@gui_test_step("short window: the message line steps aside for the Packets "
+               "list, an Undo stays")
+def gt_message_line_folds(app, ctx):
+    """6.0 (CI windows): a tour offer in the message line left the Packets
+    list 177 of its 200 pixels on a 1024x768 screen."""
+    root = app.root
+    ptab = app._select_tab("packets")
+    ptab.show_subview("Packets")
+    _gui_pump(root, 0.3)
+    app._set_banner("Undo test", "info", action=("Undo", lambda: None))
+    _gui_pump(root, 0.2)
+    assert not app.fold_message_line(), "an Undo was folded away"
+    assert app.banner.winfo_manager(), "the Undo line was hidden"
+    unread = getattr(app, "_unread", 0)
+    app._set_banner("A tour offer", "info",
+                    action=(translate_text("Take the tour"), lambda: None))
+    _gui_pump(root, 0.2)
+    assert app.fold_message_line(), "the tour offer did not step aside"
+    assert not app.banner.winfo_manager()
+    assert getattr(app, "_unread", 0) >= unread + 1, \
+        "the folded message is not kept in Messages"
+    assert app.messages[-1][2] == "A tour offer"
+    _kbd_room(root, ptab.vert_pane)
+
+
 @gui_test_step("keyboard B: read-only text panes are in the Tab chain, "
                "scroll and copy by key")
 def gt_kbd_text_panes(app, ctx):
@@ -110546,15 +112549,17 @@ def gt_rc11_warm_start(app, ctx):
         ld.warm_step("Remembering text sizes from last time", 5)
         ld.warm_step("Building the tabs and tables", 40, live=False)
         ld.warm_step(None, 100, live=False)
-        text = ld._warm_lbl.cget("text")
-        assert text.count("\u2713") == 2, text
+        # the status line is the one headline: no checklist repeats it
+        assert [x[0] for x in ld._warm] == [
+            "Remembering text sizes from last time",
+            "Building the tabs and tables"], ld._warm
+        assert all(x[2] is not None for x in ld._warm)    # each timed
+        assert not ld.card.winfo_children()
         assert int(float(ld.progress["value"])) == 100
         ld.show_progress_again()
-        assert not ld._warm_lbl.winfo_exists()      # the card was cleared
         assert ld.progress.winfo_manager() == "pack"
         ld.warm_step("Laying out the window", 80)
-        assert ld._warm_lbl.winfo_exists()          # rebuilt, all lines
-        assert "Building the tabs" in ld._warm_lbl.cget("text")
+        assert "Laying out the window" in ld.status_var.get()
         ld.cover()
         assert ld.winfo_manager() == "place"
     finally:
@@ -119246,8 +121251,12 @@ def gt_v6_modern_chrome(app, ctx):
                 assert str(app.hdr_title.cget("text")).startswith("root@")
                 t = str(lbl.cget("text"))
                 if app._nav_kind == "side":     # the list: "> name*"
-                    assert t.startswith("> ") and t.endswith("*") and \
-                        t == t.lower(), t
+                    # (the 176 px narrow list drops the space: ">name*",
+                    # see SideNav.row_text; a wide window keeps it)
+                    head = ">" if getattr(sn, "narrow", False) else "> "
+                    assert t.startswith(head) and t.endswith("*") and \
+                        t == t.lower() and t[len(head)] != " ", \
+                        (t, getattr(sn, "narrow", None))
                 else:                           # tmux: "0:dashboard*"
                     assert re.fullmatch(r"\d+:\S.*\*", t) and \
                         t == t.lower(), t
@@ -119466,7 +121475,10 @@ def gt_v6_ux_modern(app, ctx):
         # 1024x690: the narrow list; every row and caption whole
         root.geometry(px_geo("1024x690"))
         _gui_pump(root, 0.8)
-        assert sn.width == px(SIDENAV_NARROW), sn.width
+        # the narrow list: its design width, wider only when a name
+        # would not fit (a wider emoji font)
+        assert sn.narrow and px(SIDENAV_NARROW) <= sn.width <= \
+            px(SIDENAV_WIDTH), (sn.narrow, sn.width)
         for lang in ("English", "Français", "Español"):
             app.config.set("general.language", lang)
             app._apply_runtime_settings()
@@ -120037,12 +122049,26 @@ def main():
         no_display_exit(e)
     apply_ui_scale(root, "Automatic" if SAFE_MODE else
                    cfg.get("accessibility.ui_scale", "Automatic"))
+    # hidden until it is dressed in the chosen style and placed: no flash
+    # of the system's white window, no jump from a corner to the middle
+    root.withdraw()
     root.title("MiniWireshark")
     root.minsize(640, 520)
-    _center_window(root, 760, 680)
+    sw, sh = root.winfo_screenwidth(), root.winfo_screenheight()
+    # a compact start-up card: it opens to the full size only when a
+    # question or the Welcome Center needs the room
+    root.minsize(520, 400)
+    _center_window(root, min(640, int(sw * 0.6)), min(480, int(sh * 0.7)))
     base_ttk_style()
     loader = LoaderWindow(root, cfg)
+    root.configure(background=loader.bg)
     loader.pack(fill="both", expand=True)
+    if not loader.look:
+        # Legacy: the navy band + tagline + framed box is a ~190 px block;
+        # in 480 px it left ~110 px empty above and below. The window is
+        # set to the block's size once, here (never from a <Configure>).
+        root.minsize(520, 320)
+        _center_window(root, min(640, int(sw * 0.6)), min(340, int(sh * 0.7)))
     if rolled:
         # audit 2026-11-12 (#12): never a message box here, which held the
         # start until it was clicked: the log, the loading screen and the
@@ -120051,7 +122077,8 @@ def main():
         LOG.warning("update rolled back: %s", rolled)
         loader.post_log("⚠ " + translate_text("Update rolled back") +
                         ": " + rolled, "warn")
-    root.configure(background=loader.bg)
+    root.update_idletasks()
+    root.deiconify()
     root.update()
     boot_step("window", True, f"Tk {tk.TkVersion}")
     if BOOT is not None:
@@ -120078,7 +122105,7 @@ def main():
         return
     if loader.handoff:
         # the private Python is ready: continue inside it
-        loader.post_status("Starting inside the private Python …")
+        loader.post_status("Starting inside the private Python…")
         loader.pump()
         with contextlib.suppress(tk.TclError):
             root.destroy()
@@ -120089,7 +122116,7 @@ def main():
                           "problem persists.")
         return
 
-    loader.post_status("Loading the packet engine ...")
+    loader.post_status("Loading the packet engine…")
     loader.post_progress(100)
     loader.pump()
     if not CAPTURE_LIMITED[0]:
@@ -120103,7 +122130,7 @@ def main():
             CAPTURE_LIMITED[0] = (f"The capture engine (scapy) didn't load: "
                                   f"{type(e).__name__}: {str(e)[:160]}")
             boot_step("capture engine", False, error=e)
-    loader.post_status("Looking at your network adapters ...")
+    loader.post_status("Looking at your network adapters…")
     loader.pump()
     gw, my_ips, my_macs, default_iface_name = detect_gateway_and_self()
     LOG.info("default iface=%s gateway=%s my_ips=%s", default_iface_name, gw,

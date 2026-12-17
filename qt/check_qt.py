@@ -11,12 +11,23 @@ For every Modern style (light and dark where it has both) and Legacy, at
   visible on its view, can take the keyboard focus, and says what it is
   (its text, a tooltip or an accessible name);
 * no view name in the navigation is cut;
-* the header and the views show no emoji as icons.
+* the header and the views show no emoji as icons;
+* (shell, Modern) every header and capture control is 32 px high (Start 36),
+  Start is the only solid accent fill and differs from Stop, the mode
+  control and the selected nav item, the mode control is ONE segmented
+  frame, the keyboard focus ring is visible on every `controls()` entry
+  (focused crop differs from the idle crop), the shell's muted text, focus
+  ring and control edge meet their contrast ratios, one status feeds the
+  page head, the nav badge and the Dashboard, the shared helpers exist
+  (empty_state, set_head, view_folio, set_busy, field, note, ...), the folio
+  is the same in Beginner and Advanced, no shell string stays English under
+  fr / es (reported as a warning until the catalog has them).
 
 Exit code 0 when all hold; each failure is printed. Uses a temporary
 data folder, never the real settings.
 """
 import os
+import re
 import sys
 import tempfile
 import time
@@ -31,13 +42,16 @@ if "MINIWIRESHARK_DATA" not in os.environ:      # never the real settings
 
 import miniwireshark as mw  # noqa: E402
 import mw_qt_app as qa  # noqa: E402
-from PySide6 import QtCore, QtWidgets  # noqa: E402
+from PySide6 import QtCore, QtGui, QtWidgets  # noqa: E402
 
 LOOKS = [("Sleek", "Light"), ("Sleek", "Dark"), ("Signal / Voltage", "Light"),
+         ("Signal / Voltage", "Dark"),
          ("Atlas", "Light"), ("Scope", "Dark"), ("Fiber", "Dark"),
          ("Blueprint", "Light"), ("Studio", "Dark"), ("Swiss", "Light"),
          ("Root", "Dark"), ("Phosphor", "Dark"), ("", "Light", "Old"),
          ("", "Light", "Modern"), ("", "Dark", "Old")]   # "": Legacy (UX)
+if os.environ.get("MW_LOOKS"):      # dev: only these styles, e.g. MW_LOOKS="Root,Phosphor"
+    LOOKS = [x for x in LOOKS if x[0] in os.environ["MW_LOOKS"].split(",")]
 SIZES = [(1024, 690), (1440, 900)]
 MINE = ("feed", "timeline", "packets", "security", "sources", "help",
         "dash", "devices", "alerts", "websites", "connections", "remote", "map", "health")  # the themes thread's views
@@ -90,7 +104,2063 @@ def says_what(w):
         bool(w.objectName())
 
 
+def px(img, w, dx=4, dy=None):
+    """The colour of the window pixel inside widget w, dx px from its left
+    edge, at its vertical middle (a button's fill, not its label)."""
+    tl = w.mapTo(w.window(), QtCore.QPoint(0, 0))
+    y = tl.y() + (w.height() // 2 if dy is None else dy)
+    return img.pixelColor(tl.x() + dx, y)
+
+
+def dist(a, b):
+    return abs(a.red() - b.red()) + abs(a.green() - b.green()) + \
+        abs(a.blue() - b.blue())
+
+
+def crop_hash(win, w, pad=10):
+    """The pixels around widget w (with room for a focus ring offset)."""
+    tl = w.mapTo(win, QtCore.QPoint(0, 0))
+    r = QtCore.QRect(tl, w.size()).adjusted(-pad, -pad, pad, pad)
+    r = r.intersected(win.rect())
+    img = win.grab(r).toImage()
+    return bytes(img.constBits())[:img.sizeInBytes()]
+
+
+def _visible_rect(w):
+    """w's rect in window coordinates, cut by every ancestor that clips it
+    (a scroll area, a frame); empty when nothing of it can be seen."""
+    win = w.window()
+    r = QtCore.QRect(w.mapTo(win, QtCore.QPoint(0, 0)), w.size())
+    p = w.parentWidget()
+    while p is not None and p is not win:
+        pr = QtCore.QRect(p.mapTo(win, QtCore.QPoint(0, 0)), p.size())
+        r = r.intersected(pr)
+        p = p.parentWidget()
+    return r.intersected(win.rect())
+
+
+def _shown_controls(win):
+    """Every always-visible control of the shell: header, capture row,
+    status bar and the navigation (rail or tab rows)."""
+    out = []
+    for host in (win.header, win.capture_bar, win.status, win.nav, win.page_head):
+        for t in (QtWidgets.QAbstractButton, QtWidgets.QComboBox,
+                  QtWidgets.QLineEdit, QtWidgets.QAbstractSpinBox):
+            for c in host.findChildren(t):
+                if c.isVisible() and c not in out and not isinstance(
+                        c.parent(), (QtWidgets.QLineEdit,
+                                     QtWidgets.QAbstractSpinBox)):
+                    out.append(c)
+    return out
+
+
+def _ink(win_img, w):
+    """Luminance spread (0-255) of the pixels the user sees inside the
+    widget (cut from the window grab), a frame of 4 px left out: 0 means
+    nothing is drawn but a flat fill."""
+    tl = w.mapTo(w.window(), QtCore.QPoint(0, 0))
+    img = win_img.copy(QtCore.QRect(tl, w.size()).intersected(
+        win_img.rect()))
+    r = img.rect().adjusted(4, 4, -4, -4)
+    if r.width() < 4 or r.height() < 4:
+        return 255
+    lo, hi = 255, 0
+    for y in range(r.top(), r.bottom() + 1, 1):
+        for x in range(r.left(), r.right() + 1, 2):
+            c = img.pixelColor(x, y)
+            v = (299 * c.red() + 587 * c.green() + 114 * c.blue()) // 1000
+            lo, hi = min(lo, v), max(hi, v)
+    return hi - lo
+
+
+def control_guard(win, tag):
+    """No always-visible control may be clipped, empty or drawn over
+    another: its text fits in it and is visible against its fill; it lies
+    inside the window; no two share pixels (a Stop on top of a nav group,
+    a blank Stop, a cut label)."""
+    ctrls = _shown_controls(win)
+    shot = win.grab().toImage()
+    rects = {}
+    for c in ctrls:
+        nm = c.objectName() or c.metaObject().className()
+        label = f"{nm} {getattr(c, 'text', lambda: '')()!r}"
+        full = QtCore.QRect(c.mapTo(win, QtCore.QPoint(0, 0)), c.size())
+        seen = _visible_rect(c)
+        rects[c] = (seen, label)
+        if seen.isEmpty():
+            continue
+        if c.width() < 8 or c.height() < 8:
+            fail(f"{tag}: control {label} is {c.width()}x{c.height()} px")
+            continue
+        if seen.width() < full.width() - 1 or seen.height() < full.height() - 1:
+            fail(f"{tag}: control {label} is cut by its container "
+                 f"({seen.width()}x{seen.height()} of "
+                 f"{full.width()}x{full.height()})")
+        text = c.text() if hasattr(c, "text") and not isinstance(
+            c, (QtWidgets.QLineEdit, QtWidgets.QComboBox)) else ""
+        text = text.replace("&", "")
+        if text.strip():
+            need = c.fontMetrics().horizontalAdvance(text)
+            if c.width() < need + 6:
+                fail(f"{tag}: control {label} is {c.width()} px wide, its "
+                     f"text needs {need + 6}")
+        if (text.strip() or (hasattr(c, "icon") and not c.icon().isNull())) \
+                and not isinstance(c, (QtWidgets.QLineEdit,
+                                       QtWidgets.QComboBox)):
+            if _ink(shot, c) < 24:
+                fail(f"{tag}: control {label} looks empty (its text and "
+                     f"icon cannot be told from its fill)")
+    items = list(rects.items())
+    for i, (a, (ra, la)) in enumerate(items):
+        if ra.isEmpty():
+            continue
+        for b, (rb, lb) in items[i + 1:]:
+            if rb.isEmpty() or a.isAncestorOf(b) or b.isAncestorOf(a):
+                continue
+            x = ra.intersected(rb)
+            if x.width() > 1 and x.height() > 1:
+                fail(f"{tag}: controls overlap: {la} and {lb} "
+                     f"({x.width()}x{x.height()} px)")
+
+
+def legacy_row_checks(win, tag):
+    """Legacy lists end on a whole row: in every view, no row of a visible
+    list or table may straddle the bottom edge of its viewport (the last
+    Happening row was cut through the middle four rounds running)."""
+    for name in mw.TAB_ORDER:
+        if win.tabs.get(name) is None or name not in win.visible_names():
+            continue
+        win.goto(name)
+        pump(350)
+        numeric_edges_check(win, tag, name, win.tabs[name])
+        for v in win.tabs[name].findChildren(QtWidgets.QAbstractItemView):
+            m = v.model()
+            if not v.isVisible() or m is None or m.rowCount() < 3 or \
+                    v.viewport().height() < 60:
+                continue
+            vp = v.viewport().rect()
+            for r in range(m.rowCount()):
+                if isinstance(v, QtWidgets.QTreeView):
+                    break           # trees: expanded children are not rows
+                rc = v.visualRect(m.index(r, 0))
+                if rc.top() < vp.bottom() - 2 and rc.bottom() > vp.bottom() + 2:
+                    fail(f"{tag}: {name}/{v.objectName() or type(v).__name__}"
+                         f" row {r} is cut by the bottom edge of the list "
+                         f"({rc.top()}..{rc.bottom()} of {vp.height()} px)")
+                    break
+                if rc.top() > vp.bottom():
+                    break
+
+
+def shell_checks(win, tag, style, theme, w):
+    """What the shell owns: heights, the primary action, the segmented
+    mode control, the focus ring, contrast, one status, the helpers."""
+    modern = bool(style)
+    # a fade still running would grab two frames mixed: wait it out (a
+    # fade that never ends is a failure of its own)
+    t_end = time.time() + 3
+    while win.transitions_running() and time.time() < t_end:
+        app.processEvents()
+        time.sleep(0.01)
+    if win.transitions_running():
+        fail(f"{tag}: a page or style fade is still running after 3 s")
+    img = win.grab().toImage()
+    k = win.shell_k
+    # contrast of what the shell draws itself
+    for what, fg, bg, need in (
+            ("muted text", k["muted"], k["bg"], 4.5),
+            ("focus ring", k["focus"], k["bg"], 3.0),
+            ("control edge", k["edge"], k["field"], 3.0),
+            ("nav text", k["nav_fg"], k["nav_bg"], 4.5)):
+        if modern and mw.wcag_contrast(fg, bg) < need - 0.01:
+            fail(f"{tag}: {what} contrast {mw.wcag_contrast(fg, bg):.2f}"
+                 f" < {need}")
+    if modern:
+        control_guard(win, tag)
+        if w >= 1400:           # a squeezed rail (1440 x 800) drew arrows on Stop
+            h0 = win.height()
+            win.resize(w, 800)
+            for _ in range(8):
+                app.processEvents(); time.sleep(0.03)
+            control_guard(win, tag + "/800 high")
+            win.resize(w, h0)
+            for _ in range(8):
+                app.processEvents(); time.sleep(0.03)
+    if not modern:
+        return
+    # one height for every control in the header and the capture row
+    for host in (win.header, win.capture_bar):
+        for c in [x for t in (QtWidgets.QPushButton, QtWidgets.QToolButton,
+                              QtWidgets.QComboBox, QtWidgets.QLineEdit)
+                  for x in host.findChildren(t)]:
+            if not c.isVisible() or c.objectName() in (
+                    "stateButton", "navArrow", "headerMark", "segment") or \
+                    c.parent() is not None and isinstance(
+                        c.parent(), QtWidgets.QLineEdit):
+                continue
+            want = qa.PRIMARY_H if c.objectName() == "primary" else \
+                qa.CONTROL_H
+            if c.height() != want:
+                fail(f"{tag}: {c.objectName() or c.text() or c.metaObject().className()}"
+                     f" is {c.height()} px high, not {want}")
+    seg = win.segmented
+    if seg.height() != qa.CONTROL_H:
+        fail(f"{tag}: the mode control is {seg.height()} px high")
+    if not isinstance(seg, QtWidgets.QFrame) or \
+            win.btn_beginner.parent() is not seg or \
+            win.btn_advanced.parent() is not seg:
+        fail(f"{tag}: Beginner / Advanced are not ONE segmented control")
+    # the primary action is distinct from every toggle
+    if win.start_btn.isVisible() and win.start_btn.isEnabled():
+        fill = px(img, win.start_btn, 6)
+        for other in (win.stop_btn, win.btn_beginner, win.btn_advanced,
+                      win.export_btn, win.session_btn):
+            if other.isVisible() and other.isEnabled() and \
+                    dist(px(img, other, 4), fill) < 60:
+                fail(f"{tag}: Start and {other.text() or other.objectName()}"
+                     f" are the same fill {fill.name()}")
+        sel = win.nav.selected_button()
+        if sel is not None and sel.isVisible() and \
+                dist(px(img, sel, 4), fill) < 40:
+            fail(f"{tag}: the selected nav item is as filled as Start")
+    # the one status
+    win.overall_status(force=True)
+    win._badges()
+    st = win.overall_status()
+    alerts = [a for a in win.model.alerts.alerts.values()
+              if a.severity in ("WARNING", "DANGER") and not a.acknowledged]
+    if alerts and st.level not in ("warn", "danger"):
+        fail(f"{tag}: {len(alerts)} open alert(s) but the status is "
+             f"{st.level!r}")
+    if st.level == "ok" and (alerts or st.count):
+        fail(f"{tag}: status ok with {st.count} item(s) to look at")
+    count_checks(win, tag, st)
+    if win.page_mark.level != st.level and \
+            win.current_name() not in win._heads:
+        fail(f"{tag}: the page head shows {win.page_mark.level!r}, the "
+             f"status {st.level!r}")
+    # the folio does not move with Beginner / Advanced
+    was = win.beginner_mode
+    f1 = win.view_folio("dash")
+    win.set_beginner(not was)
+    f2 = win.view_folio("dash")
+    win.set_beginner(was)
+    if f1 != f2 and f1 and f2:      # a Beginner page may carry no folio at all (Scope's "CH I" is instrument chrome); a shown one never changes
+        fail(f"{tag}: folio of dash changes with the mode: {f1!r} {f2!r}")
+
+
+def _badge_of(text):
+    """The badge number a nav item ends with ("Alerts  2", "[CH7 alerts 2]",
+    "7:alerts (2)"), '' when it has none (a "7:" or "CH7" prefix is the
+    view's own number, not a badge)."""
+    import re
+    m = re.search(r"(?:^|[\s(\[])(\d+)[)\]]?\s*\*?$", text.strip())
+    return m.group(1) if m else ""
+
+
+def count_checks(win, tag, st=None, view=None):
+    """ONE count: the number of things to check (open warning/danger alerts
+    plus failing health checks, deduplicated; see CONTRACT.md) is the badge,
+    the headline, the status-bar message, the window title and every count
+    a view paints or says."""
+    import re
+    st = st or win.overall_status()
+    n = st.count
+    if n != len(st.items) or n != st.n_alert + st.n_health:
+        fail(f"{tag}: status.count {n} != items {len(st.items)} "
+             f"({st.n_alert}+{st.n_health})")
+    if len({(i[0], i[1]) for i in st.items}) != len(st.items):
+        fail(f"{tag}: the status lists an item twice")
+    # each badge is its own part of the count, labelled in its accessible
+    # name ("2 alerts"); together they are the headline's number
+    for nm, part in (("alerts", st.n_alert), ("health", st.n_health)):
+        badge = win.nav.badges.get(nm)
+        if (badge or "0") != str(part):
+            fail(f"{tag}: nav badge {nm} {badge!r} but its part is {part}")
+        b = win.nav.buttons.get(nm)
+        if b is None or not b.isVisible():
+            continue
+        if part:
+            shown = _badge_of(b.text())
+            if shown != str(part):
+                fail(f"{tag}: the {nm} tab reads {b.text()!r}, part {part}")
+            if str(part) not in b.accessibleName() or \
+                    b.accessibleName().strip() == b.text().strip():
+                fail(f"{tag}: the {nm} badge is not labelled in its "
+                     f"accessible name: {b.accessibleName()!r}")
+        elif _badge_of(b.text()):
+            fail(f"{tag}: the {nm} tab shows {b.text()!r} with no "
+                 f"{nm} to look at")
+    nums = re.findall(r"\d+", st.headline)
+    if n and nums and int(nums[0]) != n:
+        fail(f"{tag}: headline {st.headline!r} but the count is {n}")
+    if n == 0 and nums:
+        fail(f"{tag}: headline {st.headline!r} with nothing to check")
+    if n and st.level not in ("warn", "danger"):
+        fail(f"{tag}: {n} things to check but level {st.level!r}")
+    if n and not nums and n != 1:
+        fail(f"{tag}: headline {st.headline!r} does not say {n}")
+    name = view or win.current_name()
+    tab = win.tabs.get(name)
+    heads = getattr(win, "_heads", {})
+    if name in heads:
+        det = " ".join(str(x) for x in heads[name][:2])
+        # a page that counts only its own items says so ("N things to look at here"): that count is the page's, not the total
+        for own in (T_("1 thing to look at here"), T_("%d things to look at here")):
+            pat = re.escape(own.replace("%d", "\0")).replace("\\0", r"\d+").replace("\x00", r"\d+")
+            pat = re.sub(r"^1(?=\D)", r"\\d+", pat)
+            det = re.sub(pat, " ", det)
+        for m_ in re.finditer(r"(\d+) (alerts? need|things? (?:to check|needs?)|"
+                              r"needs? attention|points? )", det):
+            if int(m_.group(1)) != n and "notice" not in det[m_.end():m_.end() + 12]:
+                fail(f"{tag}: {name} head says {m_.group(0)!r}, count {n}")
+    canvas = getattr(tab, "canvas", None)
+    data = getattr(canvas, "data", None)
+    if name == "dash" and isinstance(data, dict) and data.get("status"):
+        if data["status"].get("count") != n:
+            fail(f"{tag}: the Dashboard paints count "
+                 f"{data['status'].get('count')}, the status {n}")
+        if data["status"].get("headline") != st.headline:
+            fail(f"{tag}: the Dashboard paints {data['status'].get('headline')!r}"
+                 f", the status {st.headline!r}")
+    parts = getattr(st, "parts", "")
+    if n:               # "2 alerts + 1 health check" = the one count
+        # every number in the parts is one part ("2 alerts + 1 health
+        # check", "2 alertes + 1 contrôle de santé"): in any language
+        got = sum(int(x) for x in re.findall(r"\d+", parts))
+        if got != n:
+            fail(f"{tag}: the status parts {parts!r} do not add up to {n}")
+    elif parts:
+        fail(f"{tag}: parts {parts!r} with nothing to check")
+    if n and win.windowTitle() != f"{st.headline} - MiniWireshark":
+        fail(f"{tag}: window title {win.windowTitle()!r} vs {st.headline!r}")
+
+
+def folio_checks(win, tag, name):
+    """The folio is never a number that could be read as a count: no digit
+    in view_folio (roman numerals), none in the page head's folio (but the
+    version after REV, a 1:1 scale and a running time)."""
+    import re
+    f = win.view_folio(name)
+    if re.search(r"\d", f):
+        fail(f"{tag}: {name}: folio {f!r} reads as a number")
+    if win.current_name() == name:
+        rev = re.escape(mw.translate_text("REV"))    # "RÉV" in French
+        shown = re.sub(r"((?:REV|%s)\s*\S+|1:1|\d+:\d+:\d+|\d+:\d+)" % rev,
+                       "", win.page_folio.text())
+        shown = re.sub(r"<[^>]*>", "", shown)
+        if re.search(r"\d", shown):
+            fail(f"{tag}: {name}: page folio {win.page_folio.text()!r} "
+                 f"reads as a number")
+
+
+def idle_checks(win, tag):
+    """After Stop the figures are the last reading: is_live() is False, the
+    age is labelled, and the headline never says nothing was checked while
+    devices are listed. Demo is started again afterwards."""
+    if not win.is_live():
+        win.ctl.start_demo()
+        pump(4500)          # the demo needs a few seconds to show devices
+    if win.last_reading_age() is not None:
+        fail(f"{tag}: live figures have a last-reading age")
+    win.ctl.stop_demo()
+    win.sync_state()
+    pump(400)
+    st = win.overall_status(force=True)
+    if win.is_live() or st.live:
+        fail(f"{tag}: after Stop the window still says it is live")
+    age = win.last_reading_age()
+    if age is None or age > 30:
+        fail(f"{tag}: after Stop there is no last-reading age ({age!r})")
+    label = win.stale_text()
+    if not label or (lang == "en" and not label.startswith("Last reading")):
+        fail(f"{tag}: after Stop the figures are not labelled: {label!r}")
+    if win.model.registry.visible_devices() and \
+            st.headline == T_("Nothing checked yet"):
+        fail(f"{tag}: idle headline {st.headline!r} with devices listed")
+    if st.level == "unknown" and label and label not in st.detail:
+        fail(f"{tag}: idle detail {st.detail!r} lacks {label!r}")
+    win.goto("dash")
+    pump(200)
+    tab = win.tabs.get("dash")
+    with qa.gate():
+        tab.refresh()
+    data = getattr(getattr(tab, "canvas", None), "data", None)
+    if isinstance(data, dict) and data.get("status") and \
+            data["status"].get("headline") != st.headline:
+        fail(f"{tag}: idle Dashboard paints {data['status'].get('headline')!r}")
+    idle_truth_checks(win, tag)
+    if "Legacy" not in tag:
+        try:
+            contrast_checks(win, tag + "/idle dash")
+        except Exception as e:                       # noqa: BLE001
+            fail(f"{tag}: idle contrast checks raised {e!r}")
+    win.ctl.start_demo()
+    pump(3500)          # the demo's alerts need a few seconds
+
+
+_NOW_RE = None
+
+
+def _now_words():
+    """The phrases that claim 'this very moment' (English, and the same in
+    French and Spanish through the catalog)."""
+    global _NOW_RE
+    if _NOW_RE is None:
+        import re
+        ph = ["right now", "online right now", "Speed right now"]
+        ph += [mw.translate_text(x) for x in ph if mw.translate_text(x) != x]
+        _NOW_RE = re.compile("|".join(re.escape(x) for x in ph), re.I)
+    return _NOW_RE
+
+
+def idle_truth_checks(win, tag):
+    """Not watching means nothing looks live: no 'right now' text anywhere
+    on the shell or the Dashboard (words the painter draws included), no
+    'Active' pill, no 'Getting ready' after a Stop, no live state pill."""
+    import re
+    if win.is_live():
+        fail(f"{tag}: idle truth check needs a stopped window")
+        return
+    rx = _now_words()
+    live_pill = {mw.translate_text(x).lower() for x in ("Active", "active")}
+    bar = win.status_text.text()
+    if "Getting ready" in bar or mw.translate_text("Getting ready") in bar:
+        if win.last_reading_age() is not None:
+            fail(f"{tag}: after Stop the status bar says {bar!r}")
+    if win.state_lead.text() in (mw.translate_text("Watching"),
+                                 mw.translate_text("Demo data - not live traffic")):
+        fail(f"{tag}: after Stop the state pill says {win.state_lead.text()!r}")
+    painted = []
+    eng = qa.load_style_engine()
+    orig = getattr(eng, "text", None)
+    cp = sys.modules.get("classic_pack") if not win.style_name() else None
+    cp_orig = getattr(cp, "_tr", None)
+    if cp_orig is not None:             # Classic draws its words through _tr
+        def cp_rec(s):
+            painted.append(cp_orig(s))
+            return painted[-1]
+        cp._tr = cp_rec
+        orig = None
+    if orig is not None:
+        def rec(p, x, y, s, f, col, align="l", w=None, raw=False):
+            if not raw and s and any(c.isalpha() for c in s):
+                s = eng._idle_key(s)
+                s = eng.T_(s)
+            painted.append(s)
+            return orig(p, x, y, s, f, col, align, w, True)
+        eng.text = rec
+    try:
+        win.goto("dash")
+        pump(300)
+        tab = win.tabs.get("dash")
+        with qa.gate():
+            tab.refresh()
+        painted.clear()
+        win.grab()
+        pump(100)
+        tab.canvas.grab()
+    finally:
+        if orig is not None:
+            eng.text = orig
+        if cp_orig is not None:
+            cp._tr = cp_orig
+    if len(painted) < (5 if cp_orig is not None else 15):
+        fail(f"{tag}: idle Dashboard painted only {len(painted)} words")
+    for s in painted:
+        if rx.search(s):
+            fail(f"{tag}: idle Dashboard paints {s!r}")
+        if s.strip().lower() in live_pill:
+            fail(f"{tag}: idle Dashboard paints a live pill {s!r}")
+    for lbl in win.findChildren(QtWidgets.QLabel):
+        if lbl.isVisible() and rx.search(re.sub(r"<[^>]*>", "", lbl.text())):
+            fail(f"{tag}: idle label says {lbl.text()[:60]!r}")
+    for name in win.visible_names():
+        if name == "dash":
+            continue
+        win.goto(name)
+        pump(250)
+        cur = win.tabs.get(name)
+        for lbl in win.findChildren(QtWidgets.QLabel):     # the page head too
+            if lbl.isVisible() and rx.search(
+                    re.sub(r"<[^>]*>", "", lbl.text())):
+                fail(f"{tag}: idle {name}: label says {lbl.text()[:60]!r}")
+        for view in cur.findChildren(QtWidgets.QAbstractItemView):
+            m = view.model()
+            if m is None or not view.isVisibleTo(cur):
+                continue
+            root = QtCore.QModelIndex()
+            try:
+                nrow, ncol = m.rowCount(root), m.columnCount(root)
+            except TypeError:               # a painted model: its rows are its own
+                continue
+            for r in range(min(nrow, 40)):
+                for c in range(min(ncol, 12)):
+                    v = m.index(r, c).data()
+                    if isinstance(v, str) and v.strip().lower() in live_pill:
+                        fail(f"{tag}: idle {name}: a cell says {v!r}")
+    win.goto("dash")
+    pump(150)
+
+
+FOCUS_STATS = {"asked": 0, "tested": 0}
+
+
+def _paint_widgets(view, name):
+    """The widgets that paint their own text through the style engine: the Dashboard canvas, or every visible
+    custom-painted widget of the view."""
+    if name == "dash":
+        return [view.canvas]
+    out = []
+    for w in [view] + view.findChildren(QtWidgets.QWidget):
+        if not w.isVisibleTo(view) or w.width() < 8 or w.height() < 8:
+            continue
+        if any(c.__module__.startswith("mw_qt") and "paintEvent" in c.__dict__ for c in type(w).__mro__):
+            out.append(w)
+    return out
+
+
+def _label_checks(win, view, tag):
+    """Qt text on a view (labels, notes, captions): at least 12 px, and 4.5:1 between its ink and what lies under it,
+    read from the rendered window (the farthest pixel in the label's box is the ink; anti-aliasing allows a little slack)."""
+    eng = qa.load_style_engine()
+    img = win.grab().toImage().convertToFormat(QtGui.QImage.Format_RGB32)
+    seen = set()
+    bad = 0
+    for lb in view.findChildren(QtWidgets.QLabel):
+        s = lb.text() or ""
+        if not lb.isVisibleTo(view) or not lb.isVisible() or not s.strip() or lb.pixmap() is not None or lb.width() < 6 or lb.height() < 6:
+            continue
+        f = lb.font()
+        px_ = f.pixelSize() if f.pixelSize() > 0 else round(f.pointSizeF() * 96 / 72)
+        plain = re.sub(r"<[^>]*>", "", s)
+        if px_ < 12:
+            fail(f"{tag}: label text under 12 px ({px_}): {plain[:30]!r}")
+        tl = lb.mapTo(win, QtCore.QPoint(0, 0))
+        r = QtCore.QRect(tl, lb.size()).intersected(img.rect())
+        if r.width() < 6 or r.height() < 6 or (plain, r.x(), r.y()) in seen:
+            continue
+        seen.add((plain, r.x(), r.y()))
+        cnt = {}
+        for yy in range(r.top(), r.bottom() + 1, max(1, r.height() // 6)):
+            for xx in range(r.left(), r.right() + 1, max(1, r.width() // 40)):
+                v = img.pixel(xx, yy) & 0xFFFFFF
+                cnt[v] = cnt.get(v, 0) + 1
+        bgv = max(cnt, key=cnt.get)
+        bg = QtGui.QColor((bgv >> 16) & 255, (bgv >> 8) & 255, bgv & 255)
+        far, fard = bg, 0
+        for yy in range(r.top(), r.bottom() + 1):
+            for xx in range(r.left(), r.right() + 1):
+                v = img.pixel(xx, yy) & 0xFFFFFF
+                d = abs(((v >> 16) & 255) - bg.red()) + abs(((v >> 8) & 255) - bg.green()) + abs((v & 255) - bg.blue())
+                if d > fard:
+                    far, fard = QtGui.QColor((v >> 16) & 255, (v >> 8) & 255, v & 255), d
+        if fard < 40:
+            continue                          # no ink found (empty or hidden)
+        ratio = eng.contrast(far.name(), bg.name())
+        if ratio < 4.5 - 0.35 and (plain, far.name()) not in seen:
+            seen.add((plain, far.name()))
+            bad += 1
+            if bad <= 6:
+                fail(f"{tag}: label {plain[:34]!r} ({px_} px) is {ratio:.2f}:1 on {bg.name()}, needs 4.5")
+
+
+def contrast_checks(win, tag, name="dash"):
+    """Painted small text on a view: every string the style engine draws must be 4.5:1 against what is under it
+    (the commonest colour in its rectangle of the rendered page) and at least 12 px. Large bold text (24 px and up) needs 3:1.
+    Every view, not only the Dashboard: each custom-painted widget is rendered with the engine's text call hooked, and the
+    Qt labels are read from the window picture."""
+    eng = qa.load_style_engine()
+    view = win.tabs.get(name)
+    if eng is None or view is None or (name == "dash" and view.canvas.data is None):
+        return
+    if name != "dash":
+        _label_checks(win, view, tag + "/" + name)
+        tag = tag + "/" + name
+    seen = set()
+    bad = 0
+    for wdg in _paint_widgets(view, name):
+        calls = []
+        orig = eng.text
+
+        def hook(p, x, y, s, f, col, align="l", w=None, raw=False, _calls=calls, _orig=orig):
+            tw = _orig(p, x, y, s, f, col, align, w, raw)
+            if s and s.strip():
+                fm = QtGui.QFontMetricsF(f)
+                x0 = x - tw if align == "r" else x - tw / 2 if align == "c" else x
+                q = QtGui.QColor(col) if isinstance(col, str) else (col.color() if isinstance(col, QtGui.QPen) else QtGui.QColor(col))
+                lr = QtCore.QRectF(x0, y, tw, fm.height())
+                if p.hasClipping() and not p.clipBoundingRect().intersects(lr):
+                    return tw      # drawn outside the clip (the page's second pass): not on screen
+                r = p.worldTransform().mapRect(lr)
+                q.setAlphaF(q.alphaF() * p.opacity())      # a dimmed group (the idle instruments) counts as dimmed
+                _calls.append((s, f.pixelSize(), f.bold(), q, r))
+            return tw
+        eng.text = hook
+        try:
+            if name == "dash":
+                img = wdg.grab().toImage().convertToFormat(QtGui.QImage.Format_RGB32)
+            else:       # this widget alone (its children are checked as their own widgets): its coordinates are the picture's
+                tgt = wdg.viewport() if isinstance(wdg, QtWidgets.QAbstractScrollArea) else wdg      # a scroll area paints on its viewport
+                img = QtGui.QImage(tgt.size(), QtGui.QImage.Format_RGB32)
+                img.fill(QtGui.QColor(eng.tokens()["bg"]))
+                tgt.render(img, QtCore.QPoint(), QtGui.QRegion(), QtWidgets.QWidget.RenderFlag.DrawWindowBackground)
+        finally:
+            eng.text = orig
+        for s, px_, bold, q, r in calls:
+            if px_ < 12:
+                fail(f"{tag}: painted text under 12 px ({px_}): {s[:30]!r}")
+            x0, y0 = max(0, int(r.x())), max(0, int(r.y()))
+            x1, y1 = min(img.width(), int(r.right()) + 1), min(img.height(), int(r.bottom()) + 1)
+            if x1 - x0 < 3 or y1 - y0 < 3 or (s, q.name()) in seen or not any(c.isalnum() for c in s):
+                continue
+            seen.add((s, q.name()))
+            cnt = {}
+            ring = [(xx, yy) for xx in range(x0, x1) for yy in (y0, y0 + 1, y1 - 1, y1 - 2)] + [(xx, yy) for yy in range(y0, y1) for xx in (x0, x1 - 1)]
+            for xx, yy in ring:      # the border of the text's rectangle: what lies under the text, not the glyphs
+                v = img.pixel(min(xx, img.width() - 1), min(yy, img.height() - 1)) & 0xFFFFFF
+                cnt[v] = cnt.get(v, 0) + 1
+            if True:      # a chip or a selected row may be shorter than the text's box: the commonest colour of the whole box decides
+                inner = {}
+                for yy in range(y0, y1, 2):
+                    for xx in range(x0, x1, 2):
+                        v = img.pixel(xx, yy) & 0xFFFFFF
+                        if v != q.rgb() & 0xFFFFFF:     # not the glyphs themselves
+                            inner[v] = inner.get(v, 0) + 1
+                cnt = inner or cnt
+            if not cnt:
+                continue
+            bgv = max(cnt, key=cnt.get)
+            bg = QtGui.QColor((bgv >> 16) & 255, (bgv >> 8) & 255, bgv & 255)
+            a = q.alphaF()
+            fg = QtGui.QColor(*(int(q.red() * a + bg.red() * (1 - a)), int(q.green() * a + bg.green() * (1 - a)), int(q.blue() * a + bg.blue() * (1 - a))))
+            need = 3.0 if (px_ >= 24 and bold) else 4.5
+            ratio = eng.contrast(fg.name(), bg.name())
+            if ratio < need - 0.01:
+                bad += 1
+                if bad <= 6:
+                    fail(f"{tag}: painted text {s[:34]!r} ({px_} px) is {ratio:.2f}:1 on {bg.name()}, needs {need}")
+
+
+# Round 12: painted text another owner's painter still draws under 4.5:1, found when the guard began to read scroll-area viewports
+# (boards were never inspected) and selected rows. Warn only; patch requests with file:line went to N2/N3. Remove a pair when fixed.
+PAINT_WARN_PAIRS = set()    # (look, view) pairs whose painted-text contrast only warns; keep empty
+
+
+def warn_paint(fn, win, tag, name):
+    """fn(win, tag, name) with its failures only printed as WARN for the (look, view) pairs in PAINT_WARN_PAIRS."""
+    global fail
+    real_fail = fail
+    look = tag.split("/")[0].strip()      # "Signal / Voltage/Light/..." splits at its own slash
+    if any(look == lk.split(" /")[0] and name == nm for lk, nm in PAINT_WARN_PAIRS):
+        fail = lambda m: print("WARN", m, flush=True)       # noqa: E731
+    try:
+        fn(win, tag, name)
+    finally:
+        fail = real_fail
+
+
+def _select_first_rows(view):
+    """Select the first row of every list the view shows (a painted board or an item view); returns the widgets touched."""
+    out = []
+    for w in [view] + view.findChildren(QtWidgets.QWidget):
+        if not w.isVisibleTo(view) or w.width() < 8 or w.height() < 8:
+            continue
+        if hasattr(w, "entries") and hasattr(w, "_select") and hasattr(w, "rows"):
+            rows = w.rows()
+            if rows:
+                w._select(rows[0][1]); out.append(w)
+        elif isinstance(w, QtWidgets.QAbstractItemView) and w.model() is not None and w.model().rowCount() > 0:
+            w.setCurrentIndex(w.model().index(0, 0))
+            try:
+                w.selectRow(0)
+            except AttributeError:
+                pass
+            out.append(w)
+    return out
+
+
+def selected_row_checks(win, tag, name):
+    """A selected row keeps its text readable: with the first row of every list selected, the text of that row is 4.5:1 on the
+    selection fill. Painted boards go through the engine's text hook (contrast_checks); item views are read from pixels
+    (the commonest colour of the row is the fill, the farthest colour from it is the ink)."""
+    view = win.tabs.get(name)
+    if view is None:
+        return
+    touched = _select_first_rows(view)
+    if not touched:
+        return
+    pump(120)
+    try:
+        warn_paint(contrast_checks, win, tag + "/selected row", name)
+        eng = qa.load_style_engine()
+        for w in touched:
+            if not isinstance(w, QtWidgets.QAbstractItemView):
+                continue
+            idx = w.currentIndex()
+            if not idx.isValid():
+                continue
+            rr = w.visualRect(idx).intersected(w.viewport().rect())
+            if rr.width() < 20 or rr.height() < 8:
+                continue
+            img = QtGui.QImage(w.viewport().size(), QtGui.QImage.Format_RGB32)
+            w.viewport().render(img)
+            cnt = {}
+            for yy in range(rr.top(), rr.bottom() + 1):
+                for xx in range(rr.left(), rr.right() + 1, 2):
+                    v = img.pixel(xx, yy) & 0xFFFFFF
+                    cnt[v] = cnt.get(v, 0) + 1
+            fill = max(cnt, key=cnt.get)
+            fq = QtGui.QColor((fill >> 16) & 255, (fill >> 8) & 255, fill & 255)
+            ink = max(cnt, key=lambda v: eng.contrast(f"#{v:06x}", fq.name()))
+            ratio = eng.contrast(f"#{ink:06x}", fq.name())
+            if ratio < 4.5 - 0.01:
+                msg = f"{tag}/{name}: selected row text is {ratio:.2f}:1 on its selection fill {fq.name()}"
+                if any(tag.split("/")[0].strip() == lk.split(" /")[0] and name == nm for lk, nm in PAINT_WARN_PAIRS):
+                    print("WARN", msg, flush=True)
+                else:
+                    fail(msg)
+    finally:
+        for w in touched:
+            if isinstance(w, QtWidgets.QAbstractItemView):
+                w.clearSelection()
+            elif hasattr(w, "sel"):
+                w.sel = set(); w.cur = None; w.viewport().update()
+
+
+def footer_checks(win, tag):
+    """The footer's count stays whole: with the longest sentence the status bar says ('N things to check: 2 alerts + 1 health
+    check') the headline is never cut, whatever the width (the sheet/clock segment or the parts give way)."""
+    st = win.overall_status()
+    parts = getattr(st, "parts", "") or T_("2 alerts + 1 health check")
+    head = st.headline or T_("3 things to check")
+    line = head + ": " + parts
+    old, alt = win.status_text.text(), win.status_text.alt
+    win.status_text.setText(line)
+    win.status_text.alt = head
+    win._fit_footer()
+    pump(80)
+    win._fit_footer()
+    pump(80)
+    shown = win.status_text.elided()
+    # a live refresh may replace the injected sentence during pump(); then judge the sentence actually shown, not a stale one
+    line, head = win.status_text.text(), (win.status_text.alt or head)
+    if not (shown == line or shown == head or (shown.startswith(head) and shown.rstrip("\u2026").strip(" :,;+-").startswith(head))):
+        fail(f"{tag}: the footer cuts its count: {shown!r} for {line!r} ({win.status_text.width()} px)")
+    win.status_text.setText(old)
+    win.status_text.alt = alt
+    win._fit_footer()
+
+
+def focus_checks(win, tag, tab, name):
+    """Each control of a view shows the keyboard focus: its focused crop
+    differs from its idle crop."""
+    win.activateWindow()
+    win.raise_()
+    FOCUS_STATS["asked"] += len(tab.controls())
+    for cname, c in tab.controls():
+        if c is None or not c.isVisibleTo(tab) or \
+                c.focusPolicy() == QtCore.Qt.NoFocus:
+            continue
+        if not isinstance(c, (QtWidgets.QAbstractButton,
+                              QtWidgets.QLineEdit, QtWidgets.QComboBox,
+                              QtWidgets.QAbstractItemView,
+                              QtWidgets.QTextEdit,
+                              QtWidgets.QAbstractSpinBox)):
+            continue            # a painted canvas draws its own ring
+        c.clearFocus()
+        pump(40)
+        idle = crop_hash(win, c)
+        c.setFocus(QtCore.Qt.TabFocusReason)
+        pump(60)
+        if not c.hasFocus():
+            continue            # the window is not active here
+        FOCUS_STATS["tested"] += 1
+        if crop_hash(win, c) == idle:
+            fail(f"{tag}: {name}: {cname} shows no focus ring")
+        c.clearFocus()
+
+
+def twin_differs(w):
+    """True when control w draws differently from a stock Qt twin (same
+    type, text, state, size, the app palette, no style sheet)."""
+    # the stock twin is the nearest Qt class: a view's own subclass (a
+    # painted Toggle, say) is compared with the plain control it extends
+    t = next(c for c in type(w).__mro__
+             if c.__module__.startswith("PySide6"))
+    twin = t()
+    twin.setAttribute(QtCore.Qt.WA_DontShowOnScreen, True)
+    if isinstance(w, QtWidgets.QAbstractButton):
+        twin.setText(w.text())
+        twin.setChecked(w.isChecked())
+    elif isinstance(w, QtWidgets.QComboBox):
+        twin.addItems([w.itemText(i) for i in range(w.count())])
+        twin.setCurrentIndex(w.currentIndex())
+    elif isinstance(w, QtWidgets.QLineEdit):
+        twin.setText(w.text())
+        twin.setPlaceholderText(w.placeholderText())
+    elif isinstance(w, QtWidgets.QAbstractSpinBox):
+        twin.setValue(w.value())
+    twin.resize(w.size())
+    a = w.grab().toImage()
+    b = twin.grab().toImage()
+    twin.deleteLater()
+    if a.size() != b.size():
+        return True
+    return bytes(a.constBits())[:a.sizeInBytes()] != \
+        bytes(b.constBits())[:b.sizeInBytes()]
+
+
+STOCK_STATS = {"seen": 0}
+STOCK_TYPES = (QtWidgets.QCheckBox, QtWidgets.QRadioButton,
+               QtWidgets.QComboBox, QtWidgets.QLineEdit,
+               QtWidgets.QAbstractSpinBox)
+
+
+def stock_checks(win, tag, name):
+    """Every native control that is shown is drawn in the style's own
+    form: none renders pixel-identical to a stock Qt control."""
+    for w in win.findChildren(QtWidgets.QWidget):
+        if not isinstance(w, STOCK_TYPES) or not w.isVisible() or \
+                w.width() < 8 or w.height() < 8 or \
+                isinstance(w.parent(), (QtWidgets.QComboBox,
+                                        QtWidgets.QAbstractSpinBox)):
+            continue
+        if isinstance(w, QtWidgets.QLineEdit) and w.parent() is not None \
+                and isinstance(w.parent(), QtWidgets.QAbstractSpinBox):
+            continue
+        STOCK_STATS["seen"] += 1
+        if not twin_differs(w):
+            fail(f"{tag}: {name}: a stock Qt control is shown: "
+                 f"{w.metaObject().className()} "
+                 f"{(getattr(w, 'text', lambda: '')() or w.objectName())!r}")
+    # a menu and a scroll bar, the way a view would build them
+    menu = QtWidgets.QMenu(win)
+    menu.addAction("x")
+    bar = QtWidgets.QScrollBar(QtCore.Qt.Vertical, win)
+    bar.setRange(0, 50)
+    bar.resize(14, 120)
+    for w in (menu, bar):
+        ref = type(w)() if not isinstance(w, QtWidgets.QScrollBar) \
+            else QtWidgets.QScrollBar(QtCore.Qt.Vertical)
+        if isinstance(w, QtWidgets.QMenu):
+            ref.addAction("x")
+        else:
+            ref.setRange(0, 50)
+            ref.resize(14, 120)
+        w.ensurePolished()
+        if w.styleSheet() == "" and w.palette() == ref.palette() and \
+                w.style() is ref.style():
+            fail(f"{tag}: {type(w).__name__} has no style sheet form")
+        ref.deleteLater()
+    menu.deleteLater()
+    bar.deleteLater()
+
+
+def ring_load_checks(win, tag):
+    """The focus ring is for the keyboard: none after a view opens or a
+    mouse click, shown after Tab."""
+    from PySide6 import QtTest
+    ring = win.focus_ring
+    win.activateWindow()
+    win.raise_()
+    ring.keyboard = False
+    win.goto("devices")
+    pump(200)
+    win.focus_view()
+    pump(100)
+    if ring.isVisible():
+        fail(f"{tag}: a focus ring is drawn right after the view opens")
+    fw = QtWidgets.QApplication.focusWidget()
+    if fw is not None and win.isAncestorOf(fw) and \
+            not isinstance(fw, QtWidgets.QPushButton) and \
+            fw.property("mwKbd"):
+        fail(f"{tag}: {fw.metaObject().className()} starts focus-marked")
+    tab = win.tabs.get("devices")
+    ctl = [c for _n, c in tab.controls() if isinstance(c, (
+        QtWidgets.QLineEdit, QtWidgets.QCheckBox)) and c.isVisible()]
+    if ctl:
+        c = ctl[0]
+        QtTest.QTest.mouseClick(c, QtCore.Qt.LeftButton)
+        pump(120)
+        if ring.isVisible():
+            fail(f"{tag}: a focus ring is drawn after a mouse click on "
+                 f"{c.metaObject().className()}")
+        QtTest.QTest.keyClick(c, QtCore.Qt.Key_Tab)
+        pump(120)
+        if not ring.isVisible():
+            fail(f"{tag}: no focus ring after Tab")
+        fw = QtWidgets.QApplication.focusWidget()
+        if fw is not None:
+            fw.clearFocus()
+        pump(60)
+        ring.keyboard = False
+
+
+def state_text_checks(win, tag):
+    """One statement of the state: no text repeats another among the
+    state line, the bottom bar and the demo note; one Start button."""
+    texts = []
+    for w in (win.state_lead, win.state_text, win.state_btn, win.folio,
+              win.status_text, win.banner_text):
+        if w.isVisible() and w.text().strip():
+            texts.append((w.objectName() or type(w).__name__,
+                          w.text().strip().lower()))
+    for i, (na, a) in enumerate(texts):
+        for nb, b in texts[i + 1:]:
+            if len(a) > 3 and len(b) > 3 and (a in b or b in a):
+                fail(f"{tag}: the state is said twice: {na}={a!r} "
+                     f"{nb}={b!r}")
+    sb = win.findChild(QtWidgets.QFrame, "statusBar")
+    demo = sum(1 for w in sb.findChildren(QtWidgets.QLabel)
+               if w.isVisible() and "demo data" in w.text().lower())
+    if demo > 1:
+        fail(f"{tag}: 'Demo data' appears {demo} times in the status bar")
+    starts = [b for b in win.findChildren(QtWidgets.QPushButton)
+              if b.isVisible() and b.text().strip() ==
+              win.start_btn.text().strip()]
+    if len(starts) > 1:
+        fail(f"{tag}: {len(starts)} Start buttons are shown")
+    nc = win.iface_box.currentText().strip().lower()
+    if nc in (win.card_lbl.text().strip(" :").lower(), "network card", ""):
+        fail(f"{tag}: the network card box shows its own label "
+             f"({win.iface_box.currentText()!r})")
+
+
+def api_checks(win, tag):
+    """The shell's interface for the views (BACKLOG 1B) is there and works."""
+    for n in ("field", "fit_combo", "note", "count_text", "later_button",
+              "page_margin"):
+        if not callable(getattr(qa, n, None)):
+            fail(f"{tag}: qa.{n} is missing")
+    if qa.PAGE_MARGIN != 24 or qa.CONTROL_H != 32:
+        fail(f"{tag}: PAGE_MARGIN/CONTROL_H are {qa.PAGE_MARGIN}/"
+             f"{qa.CONTROL_H}")
+    if not str(qa.NOT_YET).strip():
+        fail(f"{tag}: qa.NOT_YET is empty")
+    if qa.count_text(7, 14, "device", "devices") != T_("Showing %d of %d") % (7, 14) or \
+            not qa.count_text(14, 14, "device", "devices").startswith("14 "):
+        fail(f"{tag}: count_text is wrong")
+    box = QtWidgets.QComboBox()
+    box.addItems(["a", "a much longer item"])
+    qa.fit_combo(box)
+    if box.minimumContentsLength() < len("a much longer item"):
+        fail(f"{tag}: fit_combo does not size to the longest item")
+    lbl = qa.note("x " * 200)
+    if lbl.maximumWidth() > 640 or not lbl.wordWrap():
+        fail(f"{tag}: note is not wrapped to 640 px")
+    holder = QtWidgets.QWidget()
+    lay = QtWidgets.QVBoxLayout(holder)
+    b = qa.later_button(lay, "Later")
+    if b.isEnabled() or b.toolTip() != qa.NOT_YET:
+        fail(f"{tag}: later_button is not a disabled stub with the reason")
+    for kind in qa.EmptyState.KINDS:
+        es = win.empty_state(holder, kind, "A title", "A body")
+        if kind in ("idle", "nodata") and not es.button.isVisibleTo(es) and \
+                es.button.isHidden():
+            fail(f"{tag}: empty_state({kind}) has no default action")
+        if es.button.focusPolicy() == QtCore.Qt.NoFocus:
+            fail(f"{tag}: empty_state({kind}) button cannot take focus")
+        es.set("Other", "Words", ("Go", lambda: None))
+        if es.button.text() != "Go":
+            fail(f"{tag}: empty_state.set did not change the action")
+    win.set_head("dash", "Title", "Detail", "warn")
+    if win.current_name() == "dash" and win.page_detail.text() != "Detail":
+        fail(f"{tag}: set_head did not reach the page head")
+    win._heads.pop("dash", None)
+    win.set_busy("Checking")
+    if not win.busy_line.active or win.busy_line.height() != 2:
+        fail(f"{tag}: set_busy does not show the 2 px line")
+    win.set_busy(None)
+    if win.busy_line.active:
+        fail(f"{tag}: set_busy(None) does not clear")
+    if not hasattr(win, "status_changed") or not hasattr(win, "overall_status"):
+        fail(f"{tag}: status API missing")
+
+
+def T_(s):
+    return mw.translate_text(s)
+
+
+def warn_untranslated():
+    """Shell strings still English under fr / es: a warning (the catalog
+    is merged by the core's owner), never a silent pass."""
+    if lang == "en":
+        return
+    path = "/tmp/audit/work/i18n-new/ENG-SHELL.txt"
+    if not os.path.isfile(path):
+        return
+    # the file holds catalog lines, "EN ¦ FR ¦ ES": the English is the key
+    keys = [x.split(" ¦ ")[0].strip() for x in
+            open(path, encoding="utf-8").read().splitlines()]
+    miss = [x for x in keys
+            if x and mw.translate_text(x) == x and len(x) > 5 and " " in x]
+    print(f"WARN {len(miss)} shell string(s) not yet in the {lang} catalog"
+          + (f", e.g. {miss[0]!r}" if miss else ""), flush=True)
+
+
+# ---- greyscale similarity: no two styles may share a composition ---------
+ACK_WORDS = {}           # round 21: the Alerts "handled" toggle's words per look (one control, one wording)
+GREY = {}                  # (width, view, style, theme) -> 128 x 80 grey bytes
+GW, GH = 128, 80
+SIM_LIMIT = float(os.environ.get("MW_SIM_LIMIT", "0.85"))
+
+
+def small_grey(win):
+    """The window as a 128 x 80 greyscale picture (QImage, no numpy)."""
+    img = win.grab().toImage().convertToFormat(
+        QtGui.QImage.Format_Grayscale8).scaled(
+        GW, GH, QtCore.Qt.IgnoreAspectRatio, QtCore.Qt.SmoothTransformation)
+    bpl = img.bytesPerLine()
+    raw = bytes(img.constBits())[:bpl * GH]
+    return b"".join(raw[y * bpl:y * bpl + GW] for y in range(GH))
+
+
+def _ncc(a, b):
+    n = len(a)
+    ma, mb = sum(a) / n, sum(b) / n
+    sa = sum((x - ma) ** 2 for x in a)
+    sb = sum((y - mb) ** 2 for y in b)
+    if sa < 1e-9 or sb < 1e-9:
+        return 1.0 if sa < 1e-9 and sb < 1e-9 else 0.0
+    return sum((x - ma) * (y - mb) for x, y in zip(a, b)) / (sa * sb) ** .5
+
+
+def _edges(g):
+    """Gradient magnitude: the layout's strokes, whatever the palette."""
+    out = []
+    for y in range(GH - 1):
+        row, nxt = y * GW, (y + 1) * GW
+        for x in range(GW - 1):
+            v = g[row + x]
+            out.append(abs(v - g[row + x + 1]) + abs(v - g[nxt + x]))
+    return out
+
+
+def grey_similarity(a, b):
+    """0..1: how alike two renders are in greyscale. The larger of the
+    luminance correlation (a palette swap or an inversion keeps it high)
+    and the edge-map correlation (the same boxes and rules)."""
+    la, lb = list(a), list(b)
+    return max(abs(_ncc(la, lb)), _ncc(_edges(a), _edges(b)))
+
+
+def similarity_report():
+    """Compare every pair of DIFFERENT styles on the same view and size;
+    print the highest score per view; FAIL above SIM_LIMIT."""
+    by = {}
+    for (w, view, style, theme), g in GREY.items():
+        by.setdefault((w, view), []).append((style, theme, g))
+    worst_all = 0.0
+    for (w, view), items in sorted(by.items()):
+        best = (0.0, "", "")
+        for i in range(len(items)):
+            for j in range(i + 1, len(items)):
+                (sa, ta, ga), (sb, tb, gb) = items[i], items[j]
+                if sa == sb:                     # light vs dark: same style
+                    continue
+                sc = grey_similarity(ga, gb)
+                if sc > best[0]:
+                    best = (sc, f"{sa}:{ta}", f"{sb}:{tb}")
+        worst_all = max(worst_all, best[0])
+        flag = "  <-- TOO SIMILAR" if best[0] > SIM_LIMIT else ""
+        print(f"similarity {w:>4} {view:<12} max {best[0]:.3f}  "
+              f"{best[1]} / {best[2]}{flag}", flush=True)
+        if best[0] > SIM_LIMIT:
+            fail(f"{w}/{view}: {best[1]} and {best[2]} render too alike "
+                 f"in greyscale ({best[0]:.3f} > {SIM_LIMIT})")
+    print(f"similarity: worst pair {worst_all:.3f} (limit {SIM_LIMIT})",
+          flush=True)
+
+
+def sim_only(win):
+    """MW_SIM_ONLY=1: just the greyscale pass (fast calibration run)."""
+    for style, theme, *ux in LOOKS:
+        if not style:
+            continue
+        cfg.set("appearance.mode", "Modern")
+        cfg.set("appearance.modern_style", style)
+        cfg.set("appearance.theme", theme)
+        mw.set_modern("Modern", style)
+        win.apply_style()
+        win.set_beginner(False)
+        for w, h in SIZES:
+            win.resize(w, h)
+            pump(250)
+            win.resize(w, h)
+            pump(250)
+            for name in mw.TAB_ORDER:
+                if win.tabs.get(name) is None:
+                    continue
+                win.goto(name)
+                pump(150)
+                GREY[(w, name, style, theme)] = small_grey(win)
+    similarity_report()
+    app.quit()
+
+
+def legacy_only(win):
+    """MW_LEGACY_ONLY=1: just the whole-row check, Legacy, both sizes."""
+    for style, theme, *ux in LOOKS:
+        if style:
+            continue
+        cfg.set("appearance.ux", ux[0] if ux else "Old")
+        cfg.set("appearance.mode", "Legacy")
+        cfg.set("appearance.modern_style", "Sleek")
+        cfg.set("appearance.theme", theme)
+        mw.set_modern("Legacy", "Sleek")
+        win.apply_style()
+        for w, h in SIZES + [(1440, 800)]:
+            win.resize(w, h); pump(250); win.resize(w, h); pump(250)
+            legacy_row_checks(win, f"Legacy/{theme}/{w}x{h}")
+    app.quit()
+
+
+def guard_only(win):
+    """MW_GUARD_ONLY=1: just the control guard, both modes, both sizes (a
+    minute instead of ten); the full run is the one that counts."""
+    for style, theme, *ux in LOOKS:
+        if not style:
+            continue
+        cfg.set("appearance.mode", "Modern")
+        cfg.set("appearance.modern_style", style)
+        cfg.set("appearance.theme", theme)
+        mw.set_modern("Modern", style)
+        win.apply_style()
+        for w, h in SIZES:
+            for beg in (False, True):
+                win.set_beginner(beg)
+                win.resize(w, h)
+                pump(250)
+                win.resize(w, h)
+                pump(250)
+                control_guard(win, f"{style}/{theme}/{w}"
+                              f"{'/beginner' if beg else ''}/{lang}")
+                if w >= 1400:
+                    win.resize(w, 800); pump(250)
+                    control_guard(win, f"{style}/{theme}/{w}x800"
+                                  f"{'/beginner' if beg else ''}/{lang}")
+    app.quit()
+
+
+def idle_only(win):
+    """MW_IDLE_ONLY=1: just the idle truth checks, every look at 1440 (about
+    two minutes); the full run is the one that counts."""
+    for style, theme, *ux in LOOKS:
+        cfg.set("appearance.ux", ux[0] if ux else "Old")
+        cfg.set("appearance.mode", "Modern" if style else "Legacy")
+        cfg.set("appearance.modern_style", style or "Sleek")
+        cfg.set("appearance.theme", theme)
+        mw.set_modern("Modern" if style else "Legacy", style or "Sleek")
+        win.apply_style()
+        win.set_beginner(False)
+        win.resize(1440, 900)
+        pump(300)
+        win.resize(1440, 900)
+        pump(300)
+        try:
+            idle_checks(win, f"{style or 'Legacy ' + ux[0]}/{theme}/1440/{lang}")
+        except Exception as e:                       # noqa: BLE001
+            fail(f"{style}/{theme}: idle checks raised {e!r}")
+    app.quit()
+
+
+# Beginner copy: words a home user does not know. Round 11 found them in the terminal looks' Dashboard and Health; the guard
+# keeps them out for good. Every view fails on it; a view another owner has not cleaned yet may be listed in
+# JARGON_WARN_VIEWS (reported as WARN) with a comment saying who and where.
+import re as _re
+JARGON = _re.compile(r"systemctl|\bpkts?\b|pkt/s|retrans|handshake|802\.11|\[ ?FAIL!? ?\]|\[ ?-- ?\]|\[ ?\?\? ?\]|\bFAIL\b|Mbit/s|\bGHz\b|\bdBm\b"
+                     r"|Each column|per division|its own scale|FULL SCALE|\bscale \d|\.check\b|\bRSSI\b|\bSSID\b"
+                     r"|\bgrep\b|(?-i:\bNOT RUN\b|\bPROBLEM\b|\bCH [IVX]+\b|\[CH\d|\bF[1-9]\b)|Up/Down: choose|Space: mark|Enter: open|\[ ?\]"
+                     r"|\[\d+\]|\bATDT\b|\bCONNECT x\d|\bproto\b|(?-i:\bCH\d+\b|^SYNOPSIS$|^DESCRIPTION$|[-d]r[w-][x-]r[-w][x-]r[-w][x-]|\bDIV\b)"
+                     r"|\bper div\b", _re.I)
+# shell syntax a home user never meets: a leading "$ ", "> " or "./", a bracketed word ("[DEMO]", "[beginner]", "[ Stop ]")
+SHELLISH = _re.compile(r"^\s*(\$ |> |\./|# )|^[A-Z][A-Z .'/-]*[A-Z]_$|\[ ?[A-Za-z][\w .'/-]*? ?\]")
+SHELLISH_ENFORCED = None      # None: shell syntax fails on every view (round P)
+JARGON_WARN_VIEWS = ()      # empty: the guard fails for every view, except the exact (look, view) pairs below
+# Round 12: these still say it (another owner's files; patch requests with file:line went to N2/N3). Warn only, remove each pair
+# when its fix has merged. Nothing else may be listed here.
+JARGON_WARN_PAIRS = set()   # (look, view) pairs whose Beginner jargon only warns; keep empty
+JARGON_WARNED = set()
+
+
+def jargon_checks(win, tag, name):
+    """Beginner only: no painted text, label or button of the view matches the jargon list."""
+    eng = qa.load_style_engine()
+    view = win.tabs.get(name)
+    if eng is None or view is None:
+        return
+    found = []
+    orig = eng.text
+
+    def hook(p, x, y, s, f, col, align="l", w=None, raw=False, _o=orig):
+        tw = _o(p, x, y, s, f, col, align, w, raw)
+        if s:
+            found.append(s)
+        return tw
+    eng.text = hook
+    odt = QtGui.QPainter.drawText
+
+    def dt(self, *a, _o=odt):      # text a view paints with Qt directly or through its own import of the engine's text()
+        found.extend(x for x in a if isinstance(x, str))
+        return _o(self, *a)
+    QtGui.QPainter.drawText = dt
+    try:
+        for wdg in [view] + view.findChildren(QtWidgets.QWidget):      # every widget with its own paintEvent, whatever its module
+            if wdg.isVisibleTo(view) and wdg.width() > 8 and wdg.height() > 8 and \
+                    any("paintEvent" in c.__dict__ and not c.__module__.startswith("PySide6") for c in type(wdg).__mro__):
+                img = QtGui.QImage(wdg.size(), QtGui.QImage.Format_RGB32)
+                tgt = wdg.viewport() if isinstance(wdg, QtWidgets.QAbstractScrollArea) else wdg      # a scroll area paints on its viewport
+                img = QtGui.QImage(tgt.size(), QtGui.QImage.Format_RGB32)
+                tgt.render(img, QtCore.QPoint(), QtGui.QRegion(), QtWidgets.QWidget.RenderFlag.DrawWindowBackground)
+    finally:
+        eng.text = orig
+        QtGui.QPainter.drawText = odt
+    for iv in view.findChildren(QtWidgets.QAbstractItemView):      # list and table cells
+        md = iv.model()
+        if md is None or not iv.isVisibleTo(view):
+            continue
+        try:
+            for r in range(min(md.rowCount(), 60)):
+                for c in range(min(md.columnCount(), 12)):
+                    v = md.index(r, c).data()
+                    if isinstance(v, str):
+                        found.append(v)
+        except TypeError:
+            pass
+    for w in view.findChildren(QtWidgets.QWidget):
+        if w.isVisibleTo(view) and isinstance(w, (QtWidgets.QLabel, QtWidgets.QAbstractButton)):
+            found.append(w.text() or "")
+    if os.environ.get("MW_JARGON_DEBUG"):
+        print("JDBG", tag, name, len(found), [x[:30] for x in found[:6]], flush=True)
+        if os.environ.get("MW_JARGON_DEBUG") == "all":
+            print("JALL", tag, name, [x[:40] for x in dict.fromkeys(found)], flush=True)
+    chrome = []
+    for host in (win.header, win.capture_bar, win.status, win.nav, win.page_head):     # the shell's own words, on every view
+        for w in host.findChildren(QtWidgets.QWidget):
+            if w.isVisible() and isinstance(w, (QtWidgets.QLabel, QtWidgets.QAbstractButton)):
+                chrome.append(w.text() or "")
+    found += chrome
+    for s in dict.fromkeys(found):
+        m = JARGON.search(s)
+        shellish = SHELLISH.search(s)
+        if not m and shellish:
+            if SHELLISH_ENFORCED is not None and name not in SHELLISH_ENFORCED and s not in chrome:
+                m = shellish
+                msg = f"{tag}/{name}: Beginner shell syntax {m.group(0)!r} in {s[:50]!r}"
+                if msg not in JARGON_WARNED:      # another owner's view: reported, patch request filed
+                    JARGON_WARNED.add(msg)
+                    print("WARN", msg, flush=True)
+                continue
+            m = shellish
+        if not m:
+            continue
+        msg = f"{tag}/{name}: Beginner jargon {m.group(0)!r} in {s[:50]!r}"
+        if name in JARGON_WARN_VIEWS or (tag.split("/")[0], name) in JARGON_WARN_PAIRS:
+            if msg not in JARGON_WARNED:
+                JARGON_WARNED.add(msg)
+                print("WARN", msg, flush=True)
+        else:
+            fail(msg)
+
+
+def contrast_only(win):
+    """MW_CONTRAST_ONLY=1: just the painted-text contrast of the Dashboard, every look and size."""
+    for style, theme, *ux in LOOKS:
+        if not style:
+            continue
+        cfg.set("appearance.mode", "Modern"); cfg.set("appearance.modern_style", style); cfg.set("appearance.theme", theme)
+        mw.set_modern("Modern", style)
+        win.apply_style()
+        for w, h in SIZES:
+            win.resize(w, h); pump(250); win.resize(w, h); pump(250)
+            for beg in (False, True):
+                win.set_beginner(beg); pump(150); win.resize(w, h); pump(250)
+                for name in MINE:
+                    tab = win.tabs.get(name)
+                    if tab is None or isinstance(tab, qa.PendingTab):
+                        continue
+                    win.goto(name); pump(300)
+                    with qa.gate():
+                        tab.refresh()
+                    contrast_checks(win, f"{style}/{theme}/{w}{'/beginner' if beg else ''}" + ("/dash" if name == "dash" else ""), name)
+            win.set_beginner(False); pump(150)
+            footer_checks(win, f"{style}/{theme}/{w}")
+    app.quit()
+
+
+# ---- content overlap / cut text (round 16) --------------------------------------------------------------------------------
+# Two real defects slipped past every earlier guard: a Sources list drawn under the panels below it, and a Dashboard "N more"
+# line cut to a sliver by the fold. Both are caught here, on every view, Beginner and Advanced, at 1024x690, 1440x800 and 1440x900:
+#  1. sibling content widgets (scroll lists, cards, custom-painted panels; decorations they own are their descendants) must not share pixels;
+#  2. no painted text line may be cut: the engine's text() is hooked and each line's box (in page coordinates) is compared with
+#     the painter's clip, the Dashboard's first screen (the scroll area's viewport at scroll 0) and
+#     the bottom edge of every card (paint_card / the Dashboard's fold blocks) the line starts in.
+CUT_SLACK = 4        # px of a line's box (its descender space) that may fall outside without any ink being cut
+
+
+def _is_content(w):
+    if isinstance(w, QtWidgets.QAbstractScrollArea):
+        return True
+    return any(c.__module__.startswith("mw_qt") and ("paintEvent" in c.__dict__ or c.__name__ in ("CardFrame", "Card"))
+               for c in type(w).__mro__)
+
+
+DEMO_DEVICES = 7      # the demo's last device joins 45 s after the demo starts; the Map with all of them is its tightest page
+
+
+def _await_late_device(win, limit=80):
+    """Before a Map is judged, wait (once, up to `limit` s) until the demo has shown all its devices. A run that restarted the demo
+    (an idle check, a Stop) judged the Map with six tiles, so the seven-tile P0s (Studio's bars through the names) went unseen."""
+    if getattr(win, "_mw_late_seen", False):
+        return
+    t_end = time.time() + limit
+    while time.time() < t_end and len(win.model.registry.by_key) < DEMO_DEVICES:
+        pump(500)
+        win.tabs["map"].refresh() if win.tabs.get("map") is not None else None
+    win._mw_late_seen = len(win.model.registry.by_key) >= DEMO_DEVICES
+    pump(300)
+
+
+def overlap_checks(win, tag, name):
+    view = win.tabs.get(name)
+    if view is None or not view.isVisible():
+        return
+    if name == "map":
+        _await_late_device(win)
+    items = []
+    for w in view.findChildren(QtWidgets.QWidget):
+        if (not w.isVisibleTo(view) or not w.isVisible() or w.width() < 40 or w.height() < 24
+                or w.testAttribute(QtCore.Qt.WA_TransparentForMouseEvents) or not _is_content(w)
+                or isinstance(w, (QtWidgets.QMenu, QtWidgets.QToolTip.__class__))):
+            continue
+        r = _visible_rect(w)
+        if r.width() > 4 and r.height() > 4:
+            items.append((w, r))
+    for i, (a, ra) in enumerate(items):
+        for b, rb in items[i + 1:]:
+            if a.isAncestorOf(b) or b.isAncestorOf(a):
+                continue
+            x = ra.intersected(rb)
+            if x.width() > 4 and x.height() > 4:
+                fail(f"{tag}/{name}: content widgets overlap: {a.objectName() or type(a).__name__} {ra.getRect()} and "
+                     f"{b.objectName() or type(b).__name__} {rb.getRect()} ({x.width()}x{x.height()} px)")
+    paint_cut_checks(win, tag, name, view)
+    numeric_cell_checks(tag, name, view)
+    bare_button_checks(win, tag, name, view)
+
+
+def bare_button_checks(win, tag, name, view):
+    """Round 21: Root Help's 'Open data folder / Open logs / Show me' were bare words (a transparent button with a transparent
+    border). Action buttons inside a page (the ones named helpAction, and the page's own push buttons that are not in the
+    toolbar or the nav) must show an edge: the pixel on their border differs from the pixel 5 px outside the button."""
+    img = None
+    if win.style_name() not in ("Root", "Phosphor", "Scope"):      # the terse looks draw a stock button as bare text; the others give every button a ground of its own (a faint one in Sleek)
+        return
+    for b in view.findChildren(QtWidgets.QPushButton):
+        if not b.isVisibleTo(view) or not b.isVisible() or b.objectName() != "helpAction" or b.width() < 20:
+            continue
+        if img is None:
+            img = win.grab().toImage()
+        o = b.mapTo(win, QtCore.QPoint(0, 0))
+        y = o.y() + b.height() // 2
+        e, out = img.pixelColor(o.x(), y), img.pixelColor(max(0, o.x() - 5), y)
+        fill = img.pixelColor(o.x() + 4, o.y() + 4)      # a filled button (Sleek, Signal...) has no line but a ground of its own
+        if dist(e, out) < 24 and dist(fill, out) < 12:
+            fail(f"{tag}/{name}: button {b.text()!r} has no visible edge or ground (border pixel {e.name()}, inside {fill.name()}, "
+                 f"background {out.name()}): a bare word does not look pressable")
+
+
+_NUM_CELL = re.compile(r"^\s*[-+]?[\d][\d.,:\s]*(\s?(B|kB|MB|GB|s|ms|%|/s))?\s*$")
+
+
+def numeric_cell_checks(tag, name, view):
+    """Round 21: Atlas Packets showed '1…' for every packet number because the column was 50 px wide. A numeric cell (a
+    number, a size, a time, a percentage) is never elided: in every visible table / tree its text, in the font the view
+    draws it in, plus 8 px of padding, fits the column it is drawn in, for the visible rows."""
+    for v in view.findChildren(QtWidgets.QTableView):
+        if not v.isVisibleTo(view) or v.model() is None or v.viewport().height() < 30:
+            continue
+        m, h = v.model(), v.viewport().height()
+        top = v.indexAt(QtCore.QPoint(2, 2)); bot = v.indexAt(QtCore.QPoint(2, h - 3))
+        r0 = top.row() if top.isValid() else 0
+        r1 = bot.row() if bot.isValid() else min(m.rowCount() - 1, r0 + 30)
+        for r in range(r0, min(r1, r0 + 60) + 1):
+            for c in range(m.columnCount() - 1):
+                if v.isColumnHidden(c):
+                    continue
+                ix = m.index(r, c)
+                t = m.data(ix, QtCore.Qt.DisplayRole)
+                if not isinstance(t, str) or not _NUM_CELL.match(t):
+                    continue
+                f = m.data(ix, QtCore.Qt.FontRole) or v.font()
+                if c == 0 and t.strip().isdigit():      # the number column of a list that grows: room for 5 digits, not just today's 3
+                    t = "9" * max(5, len(t.strip()))
+                need = QtGui.QFontMetrics(f).horizontalAdvance(t.strip()) + 8
+                have = v.columnWidth(c)
+                if need > have:
+                    fail(f"{tag}/{name}: numeric cell {t.strip()!r} (row {r}, column {c}) needs {need} px but its column is "
+                         f"{have} px: a number is never elided")
+                    return
+
+
+def _is_page_scroller(a, view):
+    """The scroll area that IS the page (it covers most of the view): the foot of a long page may fall anywhere, so its
+    edge is not a cut. Nested scroll areas are not exempt."""
+    if view is None or not isinstance(a, QtWidgets.QAbstractScrollArea) or isinstance(a, QtWidgets.QAbstractItemView):
+        return False
+    r = QtCore.QRect(a.mapTo(view, QtCore.QPoint(0, 0)), a.size())
+    return r.width() >= view.width() * .85 and r.height() >= view.height() * .85
+
+
+def _visible_in(wdg, view=None):
+    """The part of wdg (in its own coordinates) that no ancestor's edge or nested scroll viewport clips away
+    (the page's own scroller is left out)."""
+    r = QtCore.QRectF(0, 0, wdg.width(), wdg.height())
+    p = wdg.parentWidget()
+    while p is not None and not p.isWindow():
+        par = p.parentWidget()
+        if not (isinstance(par, QtWidgets.QAbstractScrollArea) and par.viewport() is p and _is_page_scroller(par, view)):
+            rr = QtCore.QRectF(p.rect())
+            r = r.intersected(QtCore.QRectF(wdg.mapFrom(p, rr.toRect().topLeft()), rr.size()))
+        p = par
+    return r
+
+
+def _in_itemview(w):
+    while w is not None:
+        if isinstance(w, QtWidgets.QAbstractItemView):
+            return True
+        w = w.parentWidget()
+    return False
+
+
+def _ancestor_cut(wdg, view, r, texts):
+    """A painted line cut by an ancestor's edge (a scroll viewport, a card frame) at the scroll position the user first sees,
+    or a block of lines that stops where its next line is hidden (a label whose value is scrolled away)."""
+    V = _visible_in(wdg, view)
+    x = r.intersected(V)
+    if not x.isEmpty() and x.width() >= 3 and x.height() >= 3 and (x.height() < r.height() - CUT_SLACK
+                                                                     or x.width() < r.width() - CUT_SLACK - 2):
+        return f"cut by the edge of a scroll area or frame (only {x.height():.0f} of {r.height():.0f} px of its line show)"
+    if x.isEmpty() or x.height() < 3 or x.width() < 3:
+        if V.isEmpty() or r.right() < V.left() or r.left() > V.right():
+            return None
+        # wholly hidden below the visible edge: the line before it must not be its label (gap shorter than 0.6 of a line)
+        if r.top() >= V.bottom() - 1:
+            for s2, r2, _c in texts:
+                i = r2.intersected(V)
+                if (not i.isEmpty() and i.height() >= r2.height() - CUT_SLACK and r2.bottom() <= r.top() + 2
+                        and r.top() - r2.bottom() < 0.6 * r2.height() and r2.left() < r.right() and r2.right() > r.left()
+                        and V.bottom() - r2.bottom() < r2.height() * 1.6):
+                    return (f"is hidden below the end of a scroll area, so {s2[:30]!r} above it ends the panel "
+                            f"without its value or next line")
+    return None
+
+
+def _overlap_texts(win, tag, name, view, wdg, texts):
+    """GUARD 1: painted text must not overlap other painted text. Ink boxes (line box shrunk 15 % top and bottom) of any
+    two on-screen lines may meet by at most 3x3 px. The same string drawn twice within 2 px (a shadow or a bold pass)
+    is one line. No look draws text over text on purpose."""
+    V = _visible_in(wdg, view)
+    items = []
+    for s, r, clip in texts:
+        ink = r.adjusted(0, r.height() * .15, 0, -r.height() * .15)
+        for lim in (clip, V):
+            if lim is not None:
+                ink = ink.intersected(lim)
+        if ink.width() > 1 and ink.height() > 1:
+            items.append((s, ink))
+    n = 0
+    for i, (a, ra) in enumerate(items):
+        for b, rb in items[i + 1:]:
+            x = ra.intersected(rb)
+            if x.width() > 3 and x.height() > 3:
+                if a == b and abs(ra.x() - rb.x()) <= 2 and abs(ra.y() - rb.y()) <= 2:
+                    continue
+                n += 1
+                if n <= 4:
+                    fail(f"{tag}/{name}: painted text overlaps painted text: {a[:30]!r} {ra.getRect()} over {b[:30]!r} "
+                         f"{rb.getRect()} ({x.width():.0f}x{x.height():.0f} px)")
+    return n
+
+
+def _scrollarea_label_checks(tag, name, view):
+    """GUARD 2 (nested scroll areas of Qt labels, e.g. a detail panel): at the scroll position first seen, no label is
+    sliced by the viewport edge, and the panel does not end on a label whose value or next line is scrolled out of sight."""
+    for a in view.findChildren(QtWidgets.QScrollArea):
+        if (not a.isVisibleTo(view) or isinstance(a, QtWidgets.QAbstractItemView) or a.widget() is None
+                or _is_page_scroller(a, view) or a.verticalScrollBar().maximum() <= 0):
+            continue
+        keep = a.verticalScrollBar().value()
+        a.verticalScrollBar().setValue(0)
+        vp = a.viewport().rect()
+        boxes = []
+        for lb in a.widget().findChildren(QtWidgets.QLabel):
+            if lb.isVisibleTo(a.widget()) and lb.text().strip():
+                boxes.append((lb.text().replace("\n", " ")[:30], QtCore.QRect(lb.mapTo(a.viewport(), QtCore.QPoint(0, 0)), lb.size())))
+        bad = False
+        for t, r in boxes:
+            x = r.intersected(vp)
+            if not x.isEmpty() and x.height() < r.height() - 2:
+                fail(f"{tag}/{name}: label {t!r} is sliced by the edge of {a.objectName() or 'its scroll area'} "
+                     f"({x.height()} of {r.height()} px show)")
+                bad = True
+        if not bad:
+            for t, r in boxes:
+                if r.top() >= vp.bottom():
+                    above = [(t2, r2) for t2, r2 in boxes if r2.bottom() <= vp.bottom() and r2.bottom() <= r.top() + 2
+                             and r.top() - r2.bottom() < 0.6 * r2.height() + 4 and vp.bottom() - r2.bottom() < r2.height() * 1.8]
+                    if above:
+                        fail(f"{tag}/{name}: {a.objectName() or 'a scroll area'} ends on {above[0][0]!r} without its value or "
+                             f"next line ({t!r} is scrolled out of sight); give the panel its natural height")
+                        break
+        a.verticalScrollBar().setValue(keep)
+
+
+def _textpanel_cut_checks(tag, name, view):
+    """GUARD 2 (text panels): a read-only text pane that holds more than it shows must, at the top of its text, end
+    between two paragraphs: no line sliced by its edge and no label cut off from its value or a paragraph from its end."""
+    for v in view.findChildren(QtWidgets.QTextEdit):
+        if not v.isVisibleTo(view) or not v.isReadOnly() or v.viewport().height() < 30:
+            continue
+        # round 21: Atlas Sources' 'About this source' (always-off scroll bar, taller than the card that holds it) was cut by the
+        # card's border and the scroll-bar test below never ran: the panel must lie inside its parent, and a panel with no scroll
+        # bar must show every line of its document
+        par = v.parentWidget()
+        if par is not None and par.height() > 20 and v.y() + v.height() > par.height() + 1:
+            fail(f"{tag}/{name}: text panel {v.objectName() or type(v).__name__} is {v.y() + v.height() - par.height()} px taller than "
+                 f"the card that holds it: its last line is cut by the border; let it scroll or give the card its height")
+        elif v.verticalScrollBarPolicy() == QtCore.Qt.ScrollBarAlwaysOff:
+            v.document().setTextWidth(v.viewport().width())
+            if v.document().size().height() > v.viewport().height() + 3:
+                fail(f"{tag}/{name}: text panel {v.objectName() or type(v).__name__} has no scroll bar but its text is "
+                     f"{v.document().size().height():.0f} px tall in {v.viewport().height()} px: the last lines are cut")
+        sb = v.verticalScrollBar()
+        if sb.maximum() <= 0:
+            continue
+        keep = sb.value()
+        sb.setValue(0)
+        lay, h = v.document().documentLayout(), v.viewport().height()
+        blk = v.document().begin()
+        while blk.isValid():
+            br = lay.blockBoundingRect(blk)
+            if br.top() < h - 1 <= br.bottom() + 1 and br.bottom() > h + 0.5 and br.top() >= 0:
+                if br.top() >= h - 4:
+                    break
+                fail(f"{tag}/{name}: text panel {v.objectName() or type(v).__name__} ends inside a paragraph "
+                     f"({blk.text()[:30]!r}, y {br.top():.0f}-{br.bottom():.0f}, panel ends at {h}): a line or a label is cut "
+                     f"from its value; give the panel its natural height")
+                break
+            blk = blk.next()
+        sb.setValue(keep)
+
+
+def _itemview_cut_checks(tag, name, view):
+    """GUARD 2 (item views): a list, tree or table viewport that holds more rows than it shows must end on a whole row
+    at the scroll position the user first sees; one that fits shows every row whole already."""
+    for v in view.findChildren(QtWidgets.QAbstractItemView):
+        if not v.isVisibleTo(view) or v.model() is None or v.viewport().height() < 30:
+            continue
+        sb = v.verticalScrollBar()
+        if sb.maximum() == 0:
+            continue
+        keep = sb.value()
+        sb.setValue(sb.minimum())
+        h = v.viewport().height()
+        idx = v.indexAt(QtCore.QPoint(8, h - 1))
+        if idx.isValid():
+            vr = v.visualRect(idx)
+            if vr.bottom() > h - 1 and vr.top() < h - 3:
+                fail(f"{tag}/{name}: {type(v).__name__} {v.objectName() or ''} ends on a cut row "
+                     f"(row y {vr.top()}-{vr.bottom()}, viewport ends at {h}); size it to whole rows or let the page scroll")
+        sb.setValue(keep)
+
+
+
+# ---- GUARD A (round 20): a painted shape must not cross painted text ----------------------------------------------------
+# Studio's Beginner Map drew each tile's usage bar THROUGH the device name and no guard noticed. QtGui.QPainter is swapped for a
+# recording subclass while a widget renders: fillRect / drawRect / drawRoundedRect / drawLine (pen width counts: the engine's
+# bars are 2-6 px lines) are logged in page coordinates with a sequence number shared with the engine's text() hook. A shape
+# may share pixels with a text line's ink box only when it (a) wholly contains that ink (a chip, a card, a selection drawn before
+# the text) or (b) is a thin rule that touches only the lowest part of the ink (an underline or a baseline rule).
+_SEQ = [0]
+SHAPES = None
+DT = None      # drawText(point / right-aligned rect) log: (text, right edge x, y)
+
+
+def _make_rec_painter():
+    class RecPainter(QtGui.QPainter):
+        def _rec(self, r, width=0.0, outline=False):
+            try:
+                if SHAPES is not None and self.worldTransform() is not None:
+                    rr = self.worldTransform().mapRect(QtCore.QRectF(r).normalized())
+                    if width:
+                        rr = rr.adjusted(-width / 2, -width / 2, width / 2, width / 2)
+                    clip = self.worldTransform().mapRect(self.clipBoundingRect()) if self.hasClipping() else None
+                    _SEQ[0] += 1
+                    fill = self.brush().style() != QtCore.Qt.NoBrush
+                    stroke = self.pen().style() != QtCore.Qt.NoPen
+                    opaque = fill and self.brush().style() == QtCore.Qt.SolidPattern and self.brush().color().alpha() >= 204 \
+                        and self.opacity() >= .8
+                    if fill or (stroke and not outline):
+                        SHAPES.append((_SEQ[0], rr, clip, opaque, self._alpha(fill)))
+                    elif stroke:      # an unfilled frame is its four edges, not its inside
+                        wd = max(self.pen().widthF(), 1.0)
+                        for e in (QtCore.QRectF(rr.left(), rr.top(), rr.width(), wd), QtCore.QRectF(rr.left(), rr.bottom() - wd, rr.width(), wd),
+                                  QtCore.QRectF(rr.left(), rr.top(), wd, rr.height()), QtCore.QRectF(rr.right() - wd, rr.top(), wd, rr.height())):
+                            SHAPES.append((_SEQ[0], e, clip, False, self._alpha(False)))
+            except Exception:      # noqa: BLE001
+                pass
+
+        def _alpha(self, fill):
+            col = self.brush().color() if fill else self.pen().color()
+            return col.alphaF() * self.opacity()
+
+        def _rec_path(self, path, pen):
+            try:
+                if SHAPES is None or pen.style() == QtCore.Qt.NoPen:
+                    return
+                st = QtGui.QPainterPathStroker()
+                st.setWidth(max(pen.widthF(), 1.0))
+                out = st.createStroke(self.worldTransform().map(path))
+                _SEQ[0] += 1
+                SHAPES.append((_SEQ[0], out.boundingRect(), self.worldTransform().mapRect(self.clipBoundingRect()) if self.hasClipping() else None,
+                               False, pen.color().alphaF() * self.opacity(), out))
+            except Exception:      # noqa: BLE001
+                pass
+
+        def drawText(self, *a):
+            try:
+                if DT is not None:
+                    if len(a) == 2 and isinstance(a[0], (QtCore.QPointF, QtCore.QPoint)) and isinstance(a[1], str):
+                        pt, txt = self.worldTransform().map(QtCore.QPointF(a[0])), a[1]
+                        DT.append((txt, pt.x() + QtGui.QFontMetricsF(self.font()).horizontalAdvance(txt), pt.y()))
+                    elif len(a) == 3 and isinstance(a[0], int) and isinstance(a[2], str):
+                        pt = self.worldTransform().map(QtCore.QPointF(a[0], a[1]))
+                        DT.append((a[2], pt.x() + QtGui.QFontMetricsF(self.font()).horizontalAdvance(a[2]), pt.y()))
+                    elif len(a) == 3 and isinstance(a[0], (QtCore.QRect, QtCore.QRectF)) and isinstance(a[2], str):
+                        r_ = self.worldTransform().mapRect(QtCore.QRectF(a[0]))
+                        if int(a[1]) & int(QtCore.Qt.AlignRight):
+                            DT.append((a[2], r_.right(), r_.y()))
+            except Exception:      # noqa: BLE001
+                pass
+            return super().drawText(*a)
+
+        def strokePath(self, path, pen):
+            self._rec_path(path, pen)
+            return super().strokePath(path, pen)
+
+        def drawPath(self, path):
+            if self.brush().style() == QtCore.Qt.NoBrush:
+                self._rec_path(path, self.pen())
+            return super().drawPath(path)
+
+        def fillRect(self, *a):
+            try:
+                r = a[0] if a and isinstance(a[0], (QtCore.QRect, QtCore.QRectF)) else (
+                    QtCore.QRectF(*a[:4]) if len(a) >= 5 and all(isinstance(v, (int, float)) for v in a[:4]) else None)
+                arg = a[1] if r is not None and len(a) == 2 else a[4] if r is not None and len(a) >= 5 else None
+                col = arg.color() if isinstance(arg, QtGui.QBrush) else arg if isinstance(arg, QtGui.QColor) else None
+                if SHAPES is not None and r is not None:
+                    _SEQ[0] += 1
+                    al = (col.alphaF() if col is not None else 1.0) * self.opacity()
+                    SHAPES.append((_SEQ[0], self.worldTransform().mapRect(QtCore.QRectF(r).normalized()),
+                                   self.worldTransform().mapRect(self.clipBoundingRect()) if self.hasClipping() else None,
+                                   al >= .8, al))
+            except Exception:      # noqa: BLE001
+                pass
+            return super().fillRect(*a)
+
+        def drawRect(self, *a):
+            if a and isinstance(a[0], (QtCore.QRect, QtCore.QRectF)):
+                self._rec(a[0], self.pen().widthF() if self.pen().style() != QtCore.Qt.NoPen else 0, True)
+            elif len(a) == 4 and all(isinstance(v, (int, float)) for v in a):
+                self._rec(QtCore.QRectF(*a), 0, True)
+            return super().drawRect(*a)
+
+        def drawRoundedRect(self, *a):
+            if a and isinstance(a[0], (QtCore.QRect, QtCore.QRectF)):
+                self._rec(a[0], self.pen().widthF() if self.pen().style() != QtCore.Qt.NoPen else 0, True)
+            return super().drawRoundedRect(*a)
+
+        def drawLine(self, *a):
+            try:
+                if len(a) == 1 and isinstance(a[0], (QtCore.QLine, QtCore.QLineF)):
+                    p1, p2 = a[0].p1(), a[0].p2()
+                elif len(a) == 2:
+                    p1, p2 = a
+                elif len(a) == 4:
+                    p1, p2 = QtCore.QPointF(a[0], a[1]), QtCore.QPointF(a[2], a[3])
+                else:
+                    p1 = p2 = None
+                if p1 is not None and self.pen().style() != QtCore.Qt.NoPen:
+                    self._rec(QtCore.QRectF(QtCore.QPointF(p1), QtCore.QPointF(p2)), max(self.pen().widthF(), 1.0))
+            except Exception:      # noqa: BLE001
+                pass
+            return super().drawLine(*a)
+    return RecPainter
+
+
+def _shape_over_text(sh, ink):
+    """True when shape rect sh wrongly crosses ink: partial overlap that is neither a containing chip nor a thin low rule."""
+    x = sh.intersected(ink)
+    if x.width() <= 1.5 or x.height() <= 1.5:
+        return False
+    if sh.contains(ink.adjusted(1, 1, -1, -1)):
+        return False
+    if sh.height() <= 3.5 and x.top() >= ink.top() + ink.height() * .62:
+        return False      # an underline / rule below the baseline
+    if sh.width() <= 3.5 and (sh.right() <= ink.left() + 2 or sh.left() >= ink.right() - 2):
+        return False      # a rule beside the text
+    return True
+
+
+def _shape_text_checks(tag, name, wdg, texts, shapes):
+    """texts: (seq, s, rect, clip); shapes: (seq, rect, clip, opaque, alpha[, stroked path]). A shape that crosses a text's ink
+    fails, drawn before or after it, unless it wholly contains the ink (a chip), is a low thin rule, is faint graticule (alpha
+    under .5: a quiet grid or wash the text may sit on), or an opaque chip drawn after it and before the text wipes it out
+    under the text (a title set into a frame's edge). A stroked path (a trace, a curve) crossing the ink always fails."""
+    n = 0
+    for tq, s, r, tclip in texts:
+        ink = r.adjusted(0, r.height() * .15, 0, -r.height() * .15)
+        if tclip is not None:
+            ink = ink.intersected(tclip)
+        if ink.width() < 3 or ink.height() < 3:
+            continue
+        chips = [sh[0] for sh in shapes if sh[3] and sh[0] < tq and sh[1].contains(ink.adjusted(1, 1, -1, -1))]
+        wipe = max(chips) if chips else 0
+        for sh_ in shapes:
+            sq, sh, sclip, _op, al = sh_[:5]
+            if al < .5 or sq < wipe:
+                continue
+            if sclip is not None:
+                sh = sh.intersected(sclip)
+            if sh.isEmpty():
+                continue
+            bad = False
+            if len(sh_) > 5:
+                path = sh_[5]
+                ik = ink.adjusted(1, 1, -1, -1)
+                bad = sh.intersects(ik) and path.intersects(ik)
+            else:
+                bad = _shape_over_text(sh, ink)
+            if bad:
+                n += 1
+                if n <= 4:
+                    fail(f"{tag}/{name}: a painted shape {sh.getRect()} crosses the text {s[:30]!r} {ink.getRect()} "
+                         f"({'after' if sq > tq else 'before'} it); give the text and the shape their own rows")
+    return n
+
+
+def _readable_panel_checks(tag, name, view):
+    """GUARD B (round 20), at the top of the text: (1) a read-only text panel (QTextBrowser / article) must show body text,
+    not only its title, and when its document holds more lines than it shows it must show at least 3 lines; (2) an item list
+    must not end on a heading row with no item under it (the list's last visible row, or its last row when all fit).
+    Root's Beginner Help showed 'Start here' with an empty body in a 90 px panel, over a list that ended on 'GETTING STARTED'."""
+    for v in view.findChildren(QtWidgets.QTextEdit):
+        if not v.isVisibleTo(view) or not v.isReadOnly() or v.viewport().height() < 8 or v.document().isEmpty():
+            continue
+        sb = v.verticalScrollBar()
+        keep = sb.value()
+        sb.setValue(0)
+        doc, h = v.document(), v.viewport().height()
+        lay = doc.documentLayout()
+        total = vis = vis_body = 0
+        nblocks = 0
+        blk = doc.begin()
+        while blk.isValid():
+            if blk.text().strip():
+                nblocks += 1
+                bl = blk.layout()
+                top = lay.blockBoundingRect(blk).top()
+                for i in range(max(1, bl.lineCount())):
+                    total += 1
+                    ln = bl.lineAt(i)
+                    if ln.isValid() and top + ln.y() + ln.height() <= h + 1:
+                        vis += 1
+                        if nblocks > 1:
+                            vis_body += 1
+            blk = blk.next()
+        what = v.objectName() or type(v).__name__
+        if nblocks > 1 and vis_body == 0:
+            fail(f"{tag}/{name}: text panel {what} ({v.viewport().width()}x{h}) shows only its title; "
+                 f"its body ({total - vis} more lines) is out of sight: give the article the remaining height")
+        elif total > vis and vis < 3:
+            fail(f"{tag}/{name}: text panel {what} ({v.viewport().width()}x{h}) shows {vis} line(s) of {total}: "
+                 f"an article must show at least 3 lines")
+        sb.setValue(keep)
+    for v in view.findChildren(QtWidgets.QAbstractItemView):
+        pm = getattr(v, "pm", None)
+        items = getattr(pm, "items", None)
+        if not v.isVisibleTo(view) or not items or v.viewport().height() < 8:
+            continue
+        sb = v.verticalScrollBar()
+        keep = sb.value()
+        sb.setValue(sb.minimum())
+        h = v.viewport().height()
+        idx = v.indexAt(QtCore.QPoint(8, h - 1))
+        row = idx.row() if idx.isValid() else len(items) - 1
+        if idx.isValid() and v.visualRect(idx).bottom() > h - 1 and row > 0:
+            row -= 1      # a cut last row is not shown: the one above it ends the list
+        if (len(items) > 1 and 0 <= row < len(items) and isinstance(items[row], dict)
+                and (items[row].get("cap") or items[row].get("noselect")) and not items[row].get("key")):
+            fail(f"{tag}/{name}: list {v.objectName() or type(v).__name__} ends on the heading "
+                 f"{str(items[row].get('text'))[:30]!r} with no item under it")
+        sb.setValue(keep)
+
+
+_SIZE_CELL = re.compile(r"^\d[\d.,]*\s?(B|kB|MB|GB|TB|B/s|kB/s|MB/s|GB/s|%)$")
+
+
+def numeric_edges_check(win, tag, name, view):
+    """Legacy lists: every size / rate / percentage cell of a column ends on ONE right edge. The cells are painted by a
+    delegate (no widget paintEvent), so each row is painted here on its own into an image with the recording painter; texts
+    whose right edges lie within 10 px of each other are one column and must agree to 0.6 px (round 20: '1.1 kB' sat 4 px off
+    '5.6 kB' and '351 B' 8 px off '2.7 kB' for three rounds because the cell was measured in one face and drawn in another)."""
+    global DT
+    lst = getattr(view, "list", None)
+    if not isinstance(lst, QtWidgets.QListView) or lst.model() is None or lst.model().rowCount() < 2:
+        return
+    dele, w = lst.itemDelegate(), lst.viewport().width()
+    cell_h = max(lst.sizeHintForRow(0), 20)
+    o_qp = QtGui.QPainter
+    QtGui.QPainter = _make_rec_painter()
+    DT = []
+    try:
+        img = QtGui.QImage(w, cell_h, QtGui.QImage.Format_RGB32)
+        for row in range(min(lst.model().rowCount(), 40)):
+            img.fill(QtCore.Qt.white)
+            q = QtGui.QPainter(img)
+            opt = QtWidgets.QStyleOptionViewItem()
+            opt.rect = QtCore.QRect(0, 0, w, cell_h)
+            dele.paint(q, opt, lst.model().index(row, 0))
+            q.end()
+        cells = [(t_, x_) for t_, x_, _y in DT if _SIZE_CELL.match(t_.strip())]
+    finally:
+        QtGui.QPainter = o_qp
+        DT = None
+    cells.sort(key=lambda c: c[1])
+    cols, cur = [], []
+    for c in cells:
+        if cur and c[1] - cur[-1][1] > 10:
+            cols.append(cur); cur = []
+        cur.append(c)
+    if cur:
+        cols.append(cur)
+    for col in cols:
+        if len(col) >= 3 and col[-1][1] - col[0][1] > 0.6:
+            a, b = col[0], col[-1]
+            fail(f"{tag}/{name}: numeric cells of one column do not share a right edge: {a[0]!r} ends at x={a[1]:.1f}, "
+                 f"{b[0]!r} at x={b[1]:.1f}")
+            break
+
+
+def paint_cut_checks(win, tag, name, view):
+    eng = qa.load_style_engine()
+    if eng is None or (name == "dash" and view.canvas.data is None):
+        return
+    if name == "dash":
+        view.scroll.verticalScrollBar().setValue(0); pump(30)
+    bad = 0
+    for wdg in _paint_widgets(view, name):
+        global SHAPES
+        texts, cards, _tseq = [], [], []
+        SHAPES = []
+        o_text, o_card, o_qp, o_cur = eng.text, eng.paint_card, QtGui.QPainter, eng._cursor
+        eng._cursor = lambda _p: None      # the resting page: a hover tooltip under the mouse is transient, not layout
+
+        def thook(p, x, y, s, f, col, align="l", w=None, raw=False, _o=o_text, _t=texts):
+            tw = _o(p, x, y, s, f, col, align, w, raw)
+            if s and s.strip() and any(c.isalnum() for c in s):
+                fm = QtGui.QFontMetricsF(f)
+                x0 = x - tw if align == "r" else x - tw / 2 if align == "c" else x
+                lr = QtCore.QRectF(x0, y, tw, fm.height())
+                clip = p.worldTransform().mapRect(p.clipBoundingRect()) if p.hasClipping() else None
+                _t.append((s, p.worldTransform().mapRect(lr), clip))
+                _SEQ[0] += 1
+                _tseq.append(_SEQ[0])
+            return tw
+
+        def chook(p, rect, *a, _o=o_card, _c=cards, **k):
+            r = _o(p, rect, *a, **k)
+            try:
+                _c.append(p.worldTransform().mapRect(QtCore.QRectF(rect)))
+            except Exception:      # noqa: BLE001
+                pass
+            return r
+        eng.text, eng.paint_card = thook, chook
+        QtGui.QPainter = _make_rec_painter()
+        try:
+            if name == "dash":
+                wdg.grab()
+            else:
+                tgt = wdg.viewport() if isinstance(wdg, QtWidgets.QAbstractScrollArea) else wdg
+                img = QtGui.QImage(tgt.size(), QtGui.QImage.Format_RGB32)
+                img.fill(QtGui.QColor(eng.tokens()["bg"]))
+                # this widget alone: its children are checked as their own widgets (render() would paint them here in
+                # THEIR coordinates, so a child's text would look like it lies over this widget's)
+                tgt.render(img, QtCore.QPoint(), QtGui.QRegion(), QtWidgets.QWidget.RenderFlag.DrawWindowBackground)
+        finally:
+            eng.text, eng.paint_card = o_text, o_card
+            QtGui.QPainter = o_qp
+            eng._cursor = o_cur
+        # only the Dashboard is a page that must show whole on its first screen; a list scrolls, so its viewport edge may cut a row
+        vp = QtCore.QRectF(0, 0, wdg.width(), min(wdg.height(), view.scroll.viewport().height())) if name == "dash" else None
+        fz = None
+        if name == "dash" and view.fade.isVisible():      # the soft fade over the foot of a scrolling page: a line under it reads half-erased
+            fz = QtCore.QRectF(0, view.scroll.viewport().height() - view.fade.height(), wdg.width(), view.fade.height())
+        for s, r, clip in texts:
+            why = None
+            if clip is not None and (r.intersected(clip).width() < 3 or r.intersected(clip).height() < 3):
+                continue      # drawn outside the clip (the page's other pass): not on screen
+            for lim, what in ((clip, "the painter's clip"), (vp, "the first screen (viewport bottom)")):
+                if lim is None:
+                    continue
+                x = r.intersected(lim)
+                if x.isEmpty() or x.width() < 3 or x.height() < 3:
+                    continue      # wholly outside: not on screen
+                if x.height() < r.height() - CUT_SLACK or x.width() < r.width() - CUT_SLACK - 2:
+                    why = f"cut by {what} (only {x.height():.0f} of {r.height():.0f} px of its line show)"
+                    break
+            if why is None and fz is not None and r.intersects(fz) and r.top() < fz.bottom() - 2:
+                why = f"lies under the fade over the foot of the page (y {fz.top():.0f}-{fz.bottom():.0f})"
+            if why is None:
+                for c in cards:
+                    if (c.height() > 24 and r.top() >= c.top() - 1 and r.top() < c.bottom() - 2 and r.right() > c.left()
+                            and r.left() < c.right() and r.bottom() > c.bottom() + CUT_SLACK):
+                        why = f"runs over the bottom edge of its card ({r.bottom() - c.bottom():.0f} px)"
+                        break
+            if why is None and name != "dash" and not _in_itemview(wdg):
+                why = _ancestor_cut(wdg, view, r, texts)
+            if why:
+                bad += 1
+                if bad <= 6:
+                    fail(f"{tag}/{name}: text {s[:40]!r} at y={r.top():.0f} x={r.left():.0f} {why}")
+        bad += _overlap_texts(win, tag, name, view, wdg, texts)      # the Dashboard too: Scope's axis numbers piled up there unseen
+        bad += _shape_text_checks(tag, name, wdg, [(q, a, b, c) for q, (a, b, c) in zip(_tseq, texts)], SHAPES)
+        SHAPES = None
+    if name != "dash":
+        _itemview_cut_checks(tag, name, view)
+        _scrollarea_label_checks(tag, name, view)
+        _textpanel_cut_checks(tag, name, view)
+        _readable_panel_checks(tag, name, view)
+
+
+def overlap_only(win):
+    """MW_OVERLAP_ONLY=1: just the content-overlap / cut-text guard, every look, size, mode and view."""
+    sizes = [(1024, 690), (1440, 800), (1440, 900)]
+    pump(int(float(os.environ.get("MW_SETTLE", "0")) * 1000))      # MW_SETTLE=50: let the demo's late device (45 s) join first
+    for style, theme, *ux in LOOKS:
+        if not style:
+            continue
+        cfg.set("appearance.mode", "Modern"); cfg.set("appearance.modern_style", style); cfg.set("appearance.theme", theme)
+        mw.set_modern("Modern", style); win.apply_style()
+        for w, h in sizes:
+            for beg in (False, True):
+                win.set_beginner(beg); win.resize(w, h); pump(200); win.resize(w, h); pump(200)
+                for n in [n for n in MINE if n in win.visible_names() and (not os.environ.get('MW_VIEWS') or n in os.environ['MW_VIEWS'].split(','))]:
+                    win.goto(n); pump(150)
+                    with qa.gate():
+                        win.tabs[n].refresh()
+                    pump(60)
+                    try:
+                        overlap_checks(win, f"{style}/{theme}/{w}x{h}{'/beginner' if beg else ''}", n)
+                    except Exception as e:      # noqa: BLE001
+                        fail(f"{style}/{theme}/{n}: overlap checks raised {e!r}")
+        win.set_beginner(False)
+    app.quit()
+
+
+def dash_window_checks():
+    """One time window per Dashboard: the axis end, the dimension/arrow text and the first sample all come from Data.axis_s, so
+    the Blueprint ruler can never say -120 s while its arrow says 2 min 10 s."""
+    eng = qa.load_style_engine()
+    if eng is None:
+        return
+    for n in (3, 12, 26, 27, 40, 59, 80, 150):
+        series = [0] * 4 + [1000 + 37 * i for i in range(n)]
+        d = dict(bytes_down=series, bytes_up=[v // 9 for v in series], packets=[v // 100 for v in series], devices=[], protocols=[("TLS", 5000)],
+                 sites=[], alerts=[], live=True)
+        try:
+            D = eng.Data(d)
+        except Exception as e:      # noqa: BLE001
+            fail(f"dash window: Data({n} samples) raised {e!r}"); continue
+        if D.axis_s != (D.slots - 1) * eng.B:
+            fail(f"dash window ({n} samples): axis {D.axis_s} s is not the {D.slots - 1} steps the trace spans")
+        if D.nb > D.slots:
+            fail(f"dash window ({n} samples): the trace ({D.nb} bins) starts left of the axis ({D.slots} slots)")
+        if D.slots < eng.SLOTS and D.axis_s % 30:
+            fail(f"dash window ({n} samples): {D.axis_s} s is not whole 30 s ticks")
+        saw = []
+        orig = eng.text
+        eng.text = lambda p, x, y, s, *a, **k: (saw.append(str(s)), orig(p, x, y, s, *a, **k))[1]
+        try:
+            pic = QtGui.QPicture(); q = QtGui.QPainter(pic)
+            eng.STATE.update(style="Blueprint", dark=False)
+            eng.blueprint(q, D, eng.tokens(), False, "Blueprint", 1440, 700); q.end()
+        except Exception as e:      # noqa: BLE001
+            fail(f"dash window ({n} samples): Blueprint raised {e!r}")
+        finally:
+            eng.text = orig
+        dur = eng.fmt_duration(D.axis_s)
+        if not any(x == dur for x in saw):
+            fail(f"dash window ({n} samples): the dimension line does not say {dur!r}")
+        if not any(x in ("-%ds" % D.axis_s, "-" + dur) for x in saw):
+            fail(f"dash window ({n} samples): the axis does not name its far end ({D.axis_s} s)")
+
+
 def check(win):
+    if os.environ.get("MW_OVERLAP_ONLY"):
+        return overlap_only(win)
+    if os.environ.get("MW_JARGON_ONLY"):      # just the Beginner jargon guard, every look and size
+        for style, theme, *ux in LOOKS:
+            if not style:
+                continue
+            cfg.set("appearance.mode", "Modern"); cfg.set("appearance.modern_style", style); cfg.set("appearance.theme", theme)
+            mw.set_modern("Modern", style); win.apply_style()
+            for w, h in SIZES:
+                win.resize(w, h); pump(250); win.set_beginner(True); pump(150); win.resize(w, h); pump(250)
+                for jn in [n for n in MINE if n in win.visible_names()]:
+                    win.goto(jn); pump(200)
+                    with qa.gate():
+                        win.tabs[jn].refresh()
+                    jargon_checks(win, f"{style}/{theme}/{w}", jn)
+                win.set_beginner(False); pump(150)
+        app.quit()
+        return
+    if os.environ.get("MW_SEL_ONLY"):      # just the selected-row guard, every look, Advanced and Beginner, 1440
+        for style, theme, *ux in LOOKS:
+            if not style:
+                continue
+            cfg.set("appearance.mode", "Modern"); cfg.set("appearance.modern_style", style); cfg.set("appearance.theme", theme)
+            mw.set_modern("Modern", style); win.apply_style()
+            win.resize(1440, 900); pump(250)
+            for beg in (False, True):
+                win.set_beginner(beg); pump(150); win.resize(1440, 900); pump(250)
+                for sn in [n for n in MINE if n in win.visible_names() and n != "dash"]:
+                    win.goto(sn); pump(200)
+                    with qa.gate():
+                        win.tabs[sn].refresh()
+                    try:
+                        selected_row_checks(win, f"{style}/{theme}/1440{'/beginner' if beg else ''}", sn)
+                    except Exception as e:      # noqa: BLE001
+                        fail(f"{style}/{theme}/{sn}: selected-row check raised {e!r}")
+            win.set_beginner(False); pump(150)
+        app.quit()
+        return
+    if os.environ.get("MW_CONTRAST_ONLY"):
+        return contrast_only(win)
+    if os.environ.get("MW_IDLE_ONLY"):
+        return idle_only(win)
+    if os.environ.get("MW_SIM_ONLY"):
+        return sim_only(win)
+    if os.environ.get("MW_GUARD_ONLY"):
+        return guard_only(win)
+    if os.environ.get("MW_LEGACY_ONLY"):
+        return legacy_only(win)
+    dash_window_checks()
+    pump(int(float(os.environ.get("MW_SETTLE", "0")) * 1000))      # the demo's late device (45 s) joins before any look is judged: the 7-tile Map is the tight one
     for style, theme, *ux in LOOKS:
         cfg.set("appearance.ux", ux[0] if ux else "Old")
         cfg.set("appearance.mode", "Modern" if style else "Legacy")
@@ -106,10 +2176,66 @@ def check(win):
             pump(250)
             if win.width() > w:
                 fail(f"{tag}: the window is {win.width()} px wide")
+            try:
+                shell_checks(win, tag, style, theme, w)
+            except Exception as e:                   # noqa: BLE001
+                fail(f"{tag}: shell checks raised {e!r}")
+            if not style:
+                try:
+                    legacy_row_checks(win, tag)
+                except Exception as e:               # noqa: BLE001
+                    fail(f"{tag}: legacy row checks raised {e!r}")
+            if w == 1440 and style == "Sleek" and theme == "Light":
+                api_checks(win, tag)
+            try:
+                state_text_checks(win, tag)
+                if style and w == 1440:
+                    ring_load_checks(win, tag)
+            except Exception as e:                   # noqa: BLE001
+                fail(f"{tag}: state/ring checks raised {e!r}")
             for b in win.nav.findChildren(QtWidgets.QPushButton):
                 if b.isVisible() and b.width() < \
                         b.fontMetrics().horizontalAdvance(b.text()):
                     fail(f"{tag}: nav name cut: {b.text()!r}")
+            # Beginner: the same window must fit, nothing cut, the same
+            # always-visible controls (Start/Stop, Search, the mode, state
+            # line, Messages, Details) are there and shown
+            win.set_beginner(True)
+            pump(150)
+            win.resize(w, h)
+            pump(250)
+            btag = tag + "/beginner"
+            if win.width() > w:
+                fail(f"{btag}: the window is {win.width()} px wide")
+            for b in win.nav.findChildren(QtWidgets.QPushButton):
+                if b.isVisible() and b.width() < \
+                        b.fontMetrics().horizontalAdvance(b.text()):
+                    fail(f"{btag}: nav name cut: {b.text()!r}")
+            for nm in ("start_btn", "stop_btn", "search", "segmented",
+                       "state_line", "msg_btn", "insp_btn"):
+                if not getattr(win, nm).isVisible():
+                    fail(f"{btag}: {nm} is not shown")
+            if style and win.card_group.isVisible():
+                fail(f"{btag}: the network card is still in the Beginner "
+                     f"toolbar")
+            try:
+                shell_checks(win, btag, style, theme, w)
+            except Exception as e:                   # noqa: BLE001
+                fail(f"{btag}: shell checks raised {e!r}")
+            if style:
+                for jn in [n for n in MINE if n in win.visible_names()]:
+                    try:
+                        win.goto(jn); pump(120)
+                        with qa.gate():
+                            win.tabs[jn].refresh()
+                        jargon_checks(win, btag, jn)
+                        overlap_checks(win, btag, jn)
+                    except Exception as e:        # noqa: BLE001
+                        fail(f"{btag}: jargon checks raised {e!r}")
+            win.set_beginner(False)
+            pump(150)
+            win.resize(w, h)
+            pump(250)
             if lang != "en":
                 for b in win.nav.findChildren(QtWidgets.QPushButton,
                                               "navItem"):
@@ -136,6 +2262,30 @@ def check(win):
                 except Exception as e:            # noqa: BLE001
                     fail(f"{tag}: {name} raised {e!r}")
                     continue
+                try:
+                    win.overall_status(force=True)
+                    pump(40)                  # status_changed -> views follow
+                    win._badges()
+                    count_checks(win, f"{tag}/{name}", view=name)
+                    folio_checks(win, f"{tag}/{name}", name)
+                except Exception as e:            # noqa: BLE001
+                    fail(f"{tag}: count checks raised {e!r}")
+                if style:
+                    try:
+                        warn_paint(contrast_checks, win, f"{tag}/dash" if name == "dash" else tag, name)
+                        overlap_checks(win, tag, name)
+                        if w == 1440 and name != "dash":
+                            selected_row_checks(win, tag, name)
+                    except Exception as e:        # noqa: BLE001
+                        fail(f"{tag}: contrast checks raised {e!r}")
+                if style:
+                    GREY[(w, name, style, theme)] = small_grey(win)
+                if style and w == 1440:
+                    focus_checks(win, tag, tab, name)
+                if style and name in ("devices", "alerts", "map"):
+                    stock_checks(win, tag, name)
+                if style and name == "alerts" and getattr(tab, "ack", None) is not None and tab.ack.isVisibleTo(tab):
+                    ACK_WORDS.setdefault(re.sub(r"[^a-z]+", " ", tab.ack._words(style.split(" ")[0]).lower()).strip(), []).append(f"{tag}")
                 for cname, c in tab.controls():
                     if c is None:
                         fail(f"{tag}: {cname} is missing")
@@ -149,6 +2299,37 @@ def check(win):
                 for lbl in tab.findChildren(QtWidgets.QLabel):
                     if lbl.isVisibleTo(tab) and has_emoji(lbl.text()):
                         fail(f"{tag}: {name}: emoji in {lbl.text()[:40]!r}")
+            try:
+                footer_checks(win, tag)
+            except Exception as e:                   # noqa: BLE001
+                fail(f"{tag}: footer checks raised {e!r}")
+            if w == 1440 and style:      # the 800 px tall window: the fold and the stacked panels sit differently
+                try:
+                    for beg_ in (False, True):
+                        win.set_beginner(beg_); win.resize(w, 800); pump(250)
+                        for n_ in [n for n in MINE if n in win.visible_names()]:
+                            win.goto(n_); pump(120)
+                            with qa.gate():
+                                win.tabs[n_].refresh()
+                            overlap_checks(win, f"{tag}x800{'/beginner' if beg_ else ''}", n_)
+                    win.set_beginner(False); win.resize(w, h); pump(250)
+                except Exception as e:               # noqa: BLE001
+                    fail(f"{tag}: overlap checks at 800 raised {e!r}")
+            if w == 1440:
+                try:
+                    idle_checks(win, tag)
+                except Exception as e:               # noqa: BLE001
+                    fail(f"{tag}: idle checks raised {e!r}")
+    if len(ACK_WORDS) > 1:
+        fail("the Alerts 'show handled' toggle has more than one wording across the looks: " +
+             "; ".join(f"{k!r} in {v[0]}" for k, v in ACK_WORDS.items()))
+    warn_untranslated()
+    similarity_report()
+    print(f"focus ring probed on {FOCUS_STATS['tested']} of "
+          f"{FOCUS_STATS['asked']} view controls", flush=True)
+    if FOCUS_STATS["tested"] < 0.5 * FOCUS_STATS["asked"]:
+        fail("the focus-ring probe could not run on half of the controls "
+             "(is the window active?)")
     app.quit()
 
 

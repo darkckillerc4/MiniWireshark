@@ -1,0 +1,515 @@
+"""Help: the table of contents, the quick-answer cards and the article
+face, one composition per look (BACKLOG TL-06). A helper module."""
+from __future__ import annotations
+
+import sys
+
+from PySide6 import QtCore, QtGui, QtWidgets
+from PySide6.QtCore import Qt, QRectF
+
+import mw_qt_app as qa
+from mw_qt_app import T
+
+
+def sk():
+    return sys.modules.get("mw_qt_tabs_tools_skin") or __import__(
+        "mw_qt_tabs_tools_skin")
+
+
+TOC_H = {"Sleek": 36, "Signal / Voltage": 38, "Atlas": 34, "Scope": 32,
+         "Fiber": 36, "Blueprint": 34, "Studio": 36, "Swiss": 44, "Root": 24,
+         "Phosphor": 26, "": 28}
+CAP_H = 30
+
+
+def toc_item(c, p, r, it, sel, hov, row):
+    st = "" if c.legacy else c.st
+    t, e, tx = c.t, c.eng, sk().tx
+    cy = r.center().y()
+    if it.get("cap"):
+        f = c.f(12, True) if st not in ("Root", "Phosphor", "Scope", "Blueprint") else c.mono(12, True)
+        s = it["text"]
+        if st in ("Root", "Phosphor", "Scope", "Blueprint", "Signal / Voltage", "Swiss"):
+            s = s.upper()
+        if st == "Root" and not c.beg:
+            s = "# " + s
+        if st == "Atlas":
+            f = c.serif(13, True)
+            s = s.title()
+            e.hline(p, r.x() + 14, r.right() - 14, r.bottom() - 4, t["text"], 1)
+        if st == "Swiss":
+            e.hline(p, r.x() + 8, r.right() - 8, r.bottom() - 4, t["text"], 2)
+        tx(c, p, r.x() + 14, cy + 2, s, f, t["muted"] if st != "Swiss" else t["text"], r.width() - 28)
+        return
+    n, text = it["n"], it["text"]
+    ink = t["text"]
+    on = sel
+    if st == "Sleek":
+        if on or hov:
+            e.box(p, r.adjusted(6, 2, -6, -2), t["select"] if on else t["raised"], None, 0, radius=10)
+        tx(c, p, r.x() + 18, cy, text, c.f(13, on), ink, r.width() - 30)
+        if on:
+            e.box(p, QRectF(r.x() + 6, cy - 9, 3, 18), t["accent"], radius=2)
+    elif st == "Signal / Voltage":
+        if on:
+            e.box(p, r, t["text"])
+        e.hline(p, r.x(), r.right(), r.bottom() - .5, t["text"], 1, .25)
+        tx(c, p, r.x() + 16, cy, text, c.f(13, True), t["bg"] if on else ink, r.width() - 28)   # a reference list: no numbers
+    elif st == "Atlas":
+        if on:
+            e.box(p, r, t["select"])
+        tx(c, p, r.x() + 14, cy, text, c.serif(14, on), ink, r.width() - 70)
+        w = min(r.width() - 90, sk().twid(text, c.serif(14, on)))
+        e.hline(p, r.x() + 20 + w, r.right() - 44, cy + 7, t["muted"], 1, dash=[1, 3])
+    elif st == "Scope":
+        if on:
+            e.box(p, r.adjusted(4, 2, -4, -2), None, t["accent"], 1)
+        tx(c, p, r.x() + 14, cy, ("> " if on and not c.beg else "  ") + text, c.mono(13, on), t["accent"] if on else ink, r.width() - 24)
+    elif st == "Fiber":
+        sx = r.x() + 20
+        e.vline(p, sx, r.y(), r.bottom(), t["accent"], 2, .4)
+        e.dot(p, sx, cy, 5 if not on else 7, t["accent"] if on else t["muted"], ring=t["bg"])
+        tx(c, p, sx + 18, cy, text, c.f(13, on), ink, r.width() - 50)
+    elif st == "Blueprint":
+        e.hline(p, r.x() + 8, r.right() - 8, r.bottom() - .5, ink, 1, .3)
+        if on:
+            e.box(p, r.adjusted(8, 1, -8, -1), None, ink, 1.5)
+        tx(c, p, r.x() + 16, cy, text, c.mono(13, on), ink, r.width() - 28)
+    elif st == "Studio":
+        e.dot(p, r.x() + 18, cy, 4, t["accent"] if on else t["border"])
+        if on:
+            e.box(p, r.adjusted(4, 2, -4, -2), t["raised"], t["border"], 1, radius=3)
+        tx(c, p, r.x() + 34, cy, text, c.f(13, True), ink if on else t["muted"], r.width() - 44)
+    elif st == "Swiss":
+        if on:
+            e.box(p, QRectF(r.x() + 6, r.y() + 6, 5, r.height() - 12), t["accent"])
+        tx(c, p, r.x() + 22, cy, text, c.f(14, on), ink, r.width() - 34)
+    elif st == "Root":
+        if on:
+            e.box(p, r, t["text"])
+        fg = t["bg"] if on else t["text"]
+        if c.beg:                                  # plain words, no file modes
+            tx(c, p, r.x() + 12, cy, text, c.mono(13), fg, r.width() - 24)
+        else:
+            tx(c, p, r.x() + 8, cy, "-rw-r--r--", c.mono(12), t["bg"] if on else t["muted"])
+            tx(c, p, r.x() + 98, cy, text.lower().replace(" ", "-"), c.mono(13), fg, r.width() - 106)
+    elif st == "Phosphor":
+        if on:
+            e.box(p, r, t["accent"])
+        fg = t["bg"] if on else t["text"]
+        tx(c, p, r.x() + 10, cy, (text if c.beg else "[%d] %s" % (n, text.upper())), c.mono(13, True), fg, r.width() - 20)
+    else:
+        if on:
+            e.box(p, r, t["select"])
+        tx(c, p, r.x() + 12, cy, text, c.f(13), ink, r.width() - 20)
+
+
+def toc_back(c, p, r):
+    sk().back_for(c, p, r)
+    st = "" if c.legacy else c.st
+    if st in ("Atlas", "Signal / Voltage", "Swiss", "Blueprint", "Root"):
+        c.eng.vline(p, r.right() - .5, r.y(), r.bottom(), c.t["text"] if st != "Root" else c.t["muted"], 2 if st == "Swiss" else 1, None if st == "Swiss" else .5)
+
+
+def make_toc(win):
+    base = sk().PaintView
+
+    class Toc(base):
+        def item_h(self, it):
+            k = "" if self.c().legacy else self.c().st
+            return CAP_H if it.get("cap") else TOC_H.get(k, 32)
+
+        def paint_back(self, c, p, r):
+            toc_back(c, p, r)
+
+        def paint_item(self, c, p, r, it, sel, hov, row):
+            toc_item(c, p, r, it, sel, hov, row)
+
+    return Toc(win, "helpTopics")
+
+
+class QuickCard(QtWidgets.QAbstractButton):
+    """A big "start here" card: the look's own frame, a title, one line."""
+
+    def __init__(self, win, title, body):
+        super().__init__()
+        self.win = win
+        self.title, self.body = title, body
+        self.setObjectName("helpCard")
+        self.setCursor(Qt.PointingHandCursor)
+        self.setFixedHeight(100)
+        self.setSizePolicy(QtWidgets.QSizePolicy.Expanding,
+                           QtWidgets.QSizePolicy.Fixed)
+        self.setAccessibleName(title)
+        self.setToolTip(body)
+        self.setFocusPolicy(Qt.StrongFocus)
+        self.form, self.idx = "card", 1
+
+    def set_form(self, form):
+        """card (a box), row (a board line), strip (a tall channel), line
+        (a ruled sentence, no box)."""
+        self.form = form
+        big = 16777215
+        pol = QtWidgets.QSizePolicy
+        if form == "strip" and self.win.style_name() == "Studio":
+            self.setMinimumWidth(0)             # Studio: three channels across the desk's front edge
+            self.setMaximumWidth(big)
+            self.setFixedHeight(112)
+            self.setSizePolicy(pol.Expanding, pol.Fixed)
+        elif form == "strip":
+            self.setMinimumHeight(96)                   # a short window squeezes a channel; its words are shortened to what shows
+            self.setMaximumHeight(self._strip_height())  # as tall as its wrapped words, never a tall empty channel
+            self.setFixedWidth(250)
+            self.setSizePolicy(pol.Fixed, pol.Preferred)
+        else:
+            self.setMinimumWidth(0)
+            self.setMaximumWidth(big)
+            h = {"row": 58, "line": 38, "node": 78, "pill": 44, "tile": 92, "vnode": 104}.get(form, 96)
+            if form == "card" and getattr(self, "compact", False):
+                h = 74                      # a short window: one line of words, the card keeps its frame
+            self.setFixedHeight(h)
+            self.setSizePolicy(pol.Expanding, pol.Fixed)
+        self.update()
+
+    def sizeHint(self):
+        if self.form == "strip" and self.win.style_name() == "Scope":
+            return QtCore.QSize(250, self._strip_height())
+        return QtCore.QSize(260, 96)
+
+    def _strip_height(self):
+        """Scope's channel: its title and body wrapped at the card's text width, plus the head and the foot."""
+        c = sk().ctx(self.win)
+        e = c.eng
+        tw = 250 - 28
+        nt = len(e.wrap(self.title, c.mono(14, True), tw, 3))
+        nb = len(e.wrap(self.body, c.mono(12), tw, 5))
+        return max(128, 52 + 20 * nt + 6 + 17 * nb + 16)
+
+    def _paint_other(self, p, c):
+        """The non-card forms; each in its look's idiom."""
+        e, t = c.eng, c.t
+        st = "" if c.legacy else c.st
+        W, H = self.width(), self.height()
+        hov = self.underMouse() or self.hasFocus()
+        tx, ink, mu = sk().tx, t["text"], t["muted"]
+        if self.form == "tile":                      # Signal: a flap tile with its number
+            fill, tink = (t["surf"], t["text"]) if c.dark else (t["text"], t["bg"])
+            r = QRectF(1, 2, W - 2, H - 4)
+            e.box(p, r, t["accent"] if hov else fill, t["border"] if c.dark else None, 1, 2)
+            if hov:
+                tink = t["on_accent"]
+            tx(c, p, 18, H / 2, str(self.idx), c.mono(40, True), tink)
+            e.hline(p, 56, 56.1, 12, tink, 1)
+            p.setPen(QtGui.QPen(QtGui.QColor(tink), 1)); p.drawLine(QtCore.QPointF(58, 14), QtCore.QPointF(58, H - 14))
+            tx(c, p, 72, H / 2 - 12, self.title.upper(), c.mono(13, True), tink, W - 86)
+            for i, ln in enumerate(e.wrap(self.body, c.mono(12), W - 86, 2)):
+                tx(c, p, 72, H / 2 + 8 + i * 16, ln, c.mono(12), tink, W - 86)
+        elif self.form == "row":                       # Signal: a board line
+            if hov:
+                e.box(p, QRectF(0, 0, W, H), t["text"])
+                ink = mu = t["bg"]
+            e.hline(p, 0, W, 1, t["text"], 2)
+            tx(c, p, 8, 22, self.title, c.f(15, True), ink, W - 16)
+            tx(c, p, 8, 42, self.body, c.f(12), mu, W - 16)
+        elif self.form == "node":                    # Fiber: a node on a line, no box
+            ac = t["accent"]
+            r0 = 7 if hov else 5
+            end = 64 if not hov else 96          # a short stub, not a slider track; it reaches out when pointed at
+            e.hline(p, 8, end, 16, t["muted"], 2, .6)
+            p.setPen(QtGui.QPen(QtGui.QColor(ac), 2))
+            p.drawLine(QtCore.QPointF(end - 8, 10), QtCore.QPointF(end, 16))
+            p.drawLine(QtCore.QPointF(end - 8, 22), QtCore.QPointF(end, 16))
+            p.setPen(QtGui.QPen(QtGui.QColor(ac), 2))
+            p.setBrush(QtGui.QColor(ac) if hov else QtGui.QColor(t["bg"]))
+            p.drawEllipse(QRectF(8 - r0, 16 - r0, 2 * r0, 2 * r0))
+            tx(c, p, 4, 42, self.title, c.f(15, True), ink, W - 16)
+            tx(c, p, 4, 62, self.body, c.f(12), mu, W - 16)
+        elif self.form == "vnode":                   # Fiber: the three questions as stations on one vertical fibre, at the page's left
+            ac = t["accent"]
+            e.vline(p, 10, 0 if self.idx > 1 else 18, H, ac, 2, .5)
+            e.dot(p, 10, 18, 8 if hov else 6, ac if hov else t["bg"], ring=ac)
+            e.hline(p, 18, 40, 18, ac, 2, .5)
+            for i, ln in enumerate(e.wrap(self.title, c.f(15, True), W - 34, 2)):
+                tx(c, p, 30, 40 + i * 19, ln, c.f(15, True), ac if hov else ink, W - 34)
+            n = len(e.wrap(self.title, c.f(15, True), W - 34, 2))
+            for i, ln in enumerate(e.wrap(self.body, c.f(12), W - 34, 2)):
+                tx(c, p, 30, 40 + n * 19 + 2 + i * 16, ln, c.f(12), mu, W - 34)
+        elif self.form == "pill":                    # Sleek: a rounded ask-chip
+            r = QRectF(1, 3, W - 2, H - 6)
+            p.setPen(QtGui.QPen(QtGui.QColor(t["accent"] if hov else t["border"]), 1.5 if hov else 1))
+            p.setBrush(QtGui.QColor(t["surf"]))
+            p.drawRoundedRect(r, r.height() / 2, r.height() / 2)
+            tx(c, p, 20, H // 2, self.title, c.f(14, True), ink, W - 40)
+        elif self.form == "strip":                   # Scope / Studio: a channel
+            r = QRectF(1, 1, W - 2, H - 2)
+            e.paint_card(p, r, st, t, selected=hov, dark=c.dark)
+            if st == "Studio":
+                tw = W - 28
+            else:
+                tx(c, p, 14, 22, str(self.idx) if c.beg else f"CH{self.idx}", c.mono(11, True), t["accent"])
+                e.hline(p, 14, W - 14, 32, t["muted"], 1, .5)
+                tw = W - 28
+            tf = c.mono(14, True) if st == "Scope" else c.f(15, True)
+            bf = c.mono(12) if st == "Scope" else c.f(13)
+            y = 52 if st == "Scope" else 30
+            room = int((H - 16 - y) // 17)                 # lines that fit under the head; a squeezed channel ends in "..."
+            tl = e.wrap(self.title, tf, tw, 3)
+            if st == "Scope":
+                tl = tl[:max(1, min(len(tl), (room - 1) // 2))] if room < 2 * len(tl) + 1 else tl
+            for ln in tl:
+                tx(c, p, 14, y, ln, tf, ink)
+                y += 20
+            y += 6
+            for ln in e.wrap(self.body, bf, tw, max(1, min(5, int((H - 12 - y) // 17)))):
+                tx(c, p, 14, y, ln, bf, mu)
+                y += 17
+            if st == "Studio":                     # a verb, not a fader
+                tx(c, p, 14, H - 16, T("Open"), c.f(12, True), t["accent"])
+        else:                                        # line: Swiss / Root / Phosphor
+            cy = H // 2
+            if st == "Swiss":
+                e.box(p, QRectF(0, cy - 5, 10, 10), t["accent"])
+                tx(c, p, 22, cy, self.title, c.f(15, True), ink, W * .42)
+                tx(c, p, 22 + W * .42, cy, self.body, c.f(13), mu, W * .58 - 30)
+                e.hline(p, 0, W, H - 1, t["text"], 1 if not hov else 3)
+            elif st == "Root":
+                tx(c, p, 4, cy, "" if c.beg else "$ faq", c.mono(13), mu)
+                bx = 4 if c.beg else 62
+                tx(c, p, bx, cy, self.title, c.mono(13, True), ink, W * .36)
+                tx(c, p, bx + W * .36, cy, ("" if c.beg else "# ") + self.body, c.mono(12), mu, W * .64 - 70)
+                if hov:
+                    e.hline(p, 62, W - 4, H - 4, t["accent"], 1)
+            else:
+                tx(c, p, 4, cy, "" if c.beg else ">", c.mono(14, True), t["accent"])
+                tx(c, p, 24, cy - 8, self.title if c.beg else self.title.upper(), c.mono(13, True), t["accent"] if hov else ink, W - 30)
+                tx(c, p, 24, cy + 9, self.body, c.mono(11), mu, W - 30)
+        if self.hasFocus():
+            p.setPen(QtGui.QPen(QtGui.QColor(self.win.tok("focus")), 2))
+            p.setBrush(Qt.NoBrush)
+            p.drawRect(1, 1, W - 2, H - 2)
+
+    def paintEvent(self, _ev):
+        c = sk().ctx(self.win)
+        e, t = c.eng, c.t
+        p = QtGui.QPainter(self)
+        p.setRenderHint(QtGui.QPainter.Antialiasing)
+        if self.form != "card":
+            self._paint_other(p, c)
+            p.end()
+            return
+        r = QRectF(1, 8, self.width() - 2, self.height() - 10)
+        hov = self.underMouse() or self.hasFocus()
+        e.paint_card(p, r, c.st, t, selected=hov, dark=c.dark)
+        st = "" if c.legacy else c.st
+        x = r.x() + (16 if st not in ("Root", "Phosphor") else 12)
+        tf = c.f(16, True) if st not in ("Atlas",) else c.serif(17, True)
+        if st in ("Root", "Phosphor", "Scope", "Blueprint"):
+            tf = c.mono(14, True)
+        sk().tx(c, p, x + 4, r.y() + 28, self.title, tf, t["text"], r.width() - 40)
+        bf = c.f(13) if st != "Atlas" else c.serif(14)
+        if st in ("Root", "Phosphor", "Scope", "Blueprint"):
+            bf = c.mono(12)
+        lines = e.wrap(self.body, bf, r.width() - 40, 1 if getattr(self, "compact", False) else 2)
+        y = r.y() + (48 if getattr(self, "compact", False) else 52)
+        for ln in lines:
+            sk().tx(c, p, x + 4, y, ln, bf, t["muted"])
+            y += 17
+        if self.hasFocus():
+            p.setPen(QtGui.QPen(QtGui.QColor(self.win.tok("focus")), 2))
+            p.setBrush(Qt.NoBrush)
+            p.drawRect(1, 1, self.width() - 2, self.height() - 2)
+        p.end()
+
+    def enterEvent(self, ev):
+        super().enterEvent(ev)
+        self.update()
+
+    def leaveEvent(self, ev):
+        super().leaveEvent(ev)
+        self.update()
+
+
+def heading_html(c, title, n):
+    """The article's heading, in the look's own face."""
+    st = "" if c.legacy else c.st
+    fam = lambda role: c.eng.font_css(c.st, role)      # noqa: E731
+    t = c.t
+    esc = qa.QtInspector._esc
+    ti = esc(title)
+    if st == "Swiss":
+        return (f"<div style='font-family:{fam('display')};font-size:44px;"
+                f"font-weight:800;color:{t['text']}'><span style='background-color:"
+                f"{t['accent']}'>&nbsp;&nbsp;&nbsp;</span>&nbsp;{ti}</div><hr>")
+    if st == "Atlas":
+        return (f"<div style='font-family:{fam('serif')};font-size:30px;"
+                f"font-weight:700;color:{t['text']}'>{ti}</div>"
+                f"<div style='font-family:{fam('serif')};font-size:13px;"
+                f"font-style:italic;color:{t['muted']}'>"
+                f"{esc(T('Help'))}</div><hr>")
+    if st == "Root" and c.beg:
+        return (f"<div style='font-family:{fam('mono')};font-size:16px;"
+                f"font-weight:700;color:{t['text']}'>{ti}</div><br>")
+    if st == "Root":
+        return (f"<div style='font-family:{fam('mono')};font-size:13px;"
+                f"font-weight:700;color:{t['text']}'>{esc(T('NAME'))}</div>"
+                f"<div style='font-family:{fam('mono')};font-size:14px;"
+                f"color:{t['text']}'>&nbsp;&nbsp;&nbsp;&nbsp;{ti} - "
+                f"{esc(T('help page'))}</div><br>")
+    if st == "Phosphor":
+        return (f"<div style='font-family:{fam('mono')};font-size:16px;"
+                f"font-weight:700;color:{t['accent']}'>{'' if c.beg else '&gt; '}{ti if c.beg else ti.upper()}</div>"
+                f"<div style='font-family:{fam('mono')};color:{t['muted']}'>"
+                f"{'-' * 40}</div><br>")
+    if st == "Blueprint":
+        return (f"<div style='font-family:{fam('mono')};font-size:12px;"
+                f"color:{t['muted']}'>{esc(T('HELP'))}</div>"
+                f"<div style='font-family:{fam('mono')};font-size:22px;"
+                f"font-weight:700;color:{t['text']}'>{ti.upper()}</div><hr>")
+    if st == "Scope":
+        return (f"<div style='font-family:{fam('mono')};font-size:20px;"
+                f"font-weight:700;color:{t['accent']}'>{ti.upper()}</div><hr>")
+    if st == "Studio":
+        return (f"<div style='font-size:12px;font-weight:700;color:"
+                f"{t['muted']}'>{esc(T('HELP'))}</div>"
+                f"<div style='font-size:24px;font-weight:700;color:"
+                f"{t['text']}'>{ti}</div><hr>")
+    if st == "Fiber":
+        return (f"<div style='font-size:26px;font-weight:700;color:"
+                f"{t['text']}'>{ti}</div><div style='color:{t['accent']}'>"
+                f"&#9473;&#9473;&#9473;&#9473;</div><br>")
+    return (f"<div style='font-size:26px;font-weight:700;color:{t['text']}'>"
+            f"{ti}</div><br>")
+
+
+# ---------------------------------------------------------------------------
+#  Composition: each look arranges the same parts its own way (round I)
+# ---------------------------------------------------------------------------
+FILL = {"D", "A", "T", "Q"}          # parts that take the column's whole height
+
+
+def compose(host, parts, spec):
+    """Rebuild `host`'s layout from `spec`: ("h"|"v", [child, ...], [stretch,
+    ...]) where a child is a part's name or another spec. Parts are re-parented,
+    never recreated, so focus, text and state survive a look change."""
+    old = host.layout()
+    if old is not None:
+        # take every part out first, then drop the old boxes
+        for w in parts.values():
+            w.setParent(None)
+        QtWidgets.QWidget().setLayout(old)
+
+    def build(sp):
+        kind, kids, stretch, *rest = sp
+        lay = QtWidgets.QHBoxLayout() if kind == "h" else QtWidgets.QVBoxLayout()
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(rest[0] if rest else 12)
+        for i, k in enumerate(kids):
+            s = stretch[i] if i < len(stretch) else 0
+            if k is None:
+                lay.addStretch(1)
+            elif isinstance(k, str):
+                if kind == "h" and k not in FILL:
+                    lay.addWidget(parts[k], s, Qt.AlignTop)
+                else:
+                    lay.addWidget(parts[k], s)
+                parts[k].show()
+            else:
+                lay.addLayout(build(k), s)
+        return lay
+    top = build(spec)
+    host.setLayout(top)
+
+
+# which parts sit where, per look. Q = quick answers, T = search + topic
+# list, A = the article and its buttons
+HELP_FORMS = {
+    # calm cards: the three questions as cards over an index rail and one article
+    "Sleek": ("h", [("v", ["Q", "A"], [0, 1], 12), "T"], [1, 0], 20),
+    # departure board: the article is the board, the questions are its rows
+    "Signal / Voltage": ("v", ["Q", ("h", ["T", "A"], [0, 1], 16)], [0, 1], 14),
+    # field guide: the article, and a marginal column of stacked "see also" questions over the index
+    "Atlas": ("h", ["A", ("v", ["Q", "T"], [0, 1], 12)], [1, 0], 24),
+    # instrument: index | screen | channel strips of questions
+    "Scope": ("h", ["T", "A", "Q"], [0, 1, 0], 12),
+    # one fibre down the left (the questions as its stations), the article in the middle, the topic tree on the right
+    "Fiber": ("h", [("v", ["Q", None], [0, 1], 0), "A", "T"], [0, 1, 0], 22),
+    # drawing sheet: article and schedule side by side, the legend strip below both
+    "Blueprint": ("v", [("h", ["A", "T"], [1, 0]), "Q"], [1, 0], 12),
+    # mixing desk: question channel strips at the left, the article, a topic bus at the right
+    "Studio": ("v", [("h", ["T", "A"], [0, 1], 14), "Q"], [1, 0], 14),
+    # grid: a wide numbered index in the left third; ruled questions over the article
+    "Swiss": ("h", ["T", ("v", ["Q", "A"], [0, 1], 6)], [0, 1], 28),
+    # man page: questions as shell lines, a full-width ls band, then the page
+    "Root": ("v", ["Q", "T", "A"], [0, 0, 1], 6),
+    # menu screen: questions over the menu on the left, the text on the right
+    "Phosphor": ("h", [("v", ["Q", "T"], [0, 1], 8), "A"], [0, 1], 14),
+}
+HELP_Q = {"Sleek": "pill", "Signal / Voltage": "tile", "Atlas": "card",
+          "Scope": "strip", "Fiber": "vnode", "Blueprint": "card",
+          "Studio": "strip", "Swiss": "line", "Root": "line",
+          "Phosphor": "line"}
+HELP_T = {"Signal / Voltage": 300, "Atlas": 340, "Scope": 250, "Fiber": 260,
+          "Blueprint": 280, "Studio": 250, "Swiss": 340, "Root": 0,
+          "Phosphor": 320, "Sleek": 268}
+
+SRC_FORMS = {
+    # calm: the sources as open cards across the width; the check beside them, as tall as the list
+    "Sleek": ("h", ["L", "R"], [3, 1], 18),
+    # departure board: the check runs along the top as a ticker, the board of tiles under it, the selected row's detail last
+    "Signal / Voltage": ("v", ["R", "L", None], [0, 0, 1], 12),
+    # plate: a wide ledger of numbered plates, a narrow marginal-note column beside it carrying the detail and the check
+    "Atlas": ("h", ["L", ("v", ["D", "R", None], [0, 0, 1], 18)], [3, 1], 28),
+    # instrument: register, then the check and the detail as two modules side by side
+    "Scope": ("v", ["L", ("h", ["R", "D"], [1, 1], 12), None], [0, 0, 1], 12),
+    # nodes: every source a node, lines join them to one hub (the check), the selected node's detail under the hub
+    "Fiber": ("h", [("v", ["L", None], [0, 1], 10), "J", ("v", ["R", "D", None], [0, 0, 1], 12)], [3, 0, 2], 0),
+    # drawing sheet: the schedule over two panels, the title block (the check) at the bottom edge
+    "Blueprint": ("v", [("h", ["L", "D"], [3, 1], 16), "R", None], [0, 0, 1], 12),
+    # desk: the selected source's detail in a left bus, register over the check on the right
+    "Studio": ("h", ["D", ("v", ["L", "R", None], [0, 0, 1], 12)], [0, 1], 14),
+    # grid: the check as a left third, register in the middle, the detail in a right third; no boxes
+    "Swiss": ("h", [("v", ["R", None], [0, 1]), ("v", ["L", None], [0, 1]), ("v", ["D", None], [0, 1])], [2, 5, 2], 24),
+    # terminal: register, check, then the selected record as a man page
+    "Root": ("v", ["L", "R", "D", None], [0, 0, 0, 1], 8),
+    # text-mode windows, one per source, then the log line and the status line
+    "Phosphor": ("v", ["L", "R", None], [0, 0, 1], 10),
+}
+SRC_W = {"Studio": 260, "Swiss": 0}
+SRC_ABOUT = {"Atlas", "Scope", "Fiber", "Blueprint", "Studio", "Swiss", "Root"}   # looks that show the "About this source" pane
+
+
+class Joins(QtWidgets.QWidget):
+    """Fiber, Sources: a line from each source node's port to the hub (the reported-vs-observed card)."""
+
+    def __init__(self, view):
+        super().__init__()
+        self.view = view
+        self.setFixedWidth(96)
+        self.setAttribute(Qt.WA_TransparentForMouseEvents)
+
+    def paintEvent(self, _ev):
+        v = self.view
+        c = sk().ctx(v.win)
+        e, t = c.eng, c.t
+        p = QtGui.QPainter(self)
+        p.setRenderHint(QtGui.QPainter.Antialiasing)
+        tree, hub = v.tree, v.recon_frame
+        if not (tree.isVisible() and hub.isVisible()):
+            p.end()
+            return
+        W = self.width()
+        hy = hub.mapTo(self, QtCore.QPoint(0, 0)).y() + hub.height() / 2
+        n = tree.pm.rowCount()
+        pen = QtGui.QPen(QtGui.QColor(t["accent"]), 2)
+        for i in range(n):
+            if tree.pm.items[i].get("kind") == "add":       # a helper not connected has nothing to join
+                continue
+            rc = tree.visualRect(tree.pm.index(i, 0))
+            y = tree.viewport().mapTo(self, QtCore.QPoint(0, rc.center().y())).y()
+            path = QtGui.QPainterPath(QtCore.QPointF(0, y))
+            path.cubicTo(W * .55, y, W * .45, hy, W, hy)
+            p.setPen(pen)
+            p.setBrush(Qt.NoBrush)
+            p.drawPath(path)
+        e.dot(p, W - 1, hy, 6, t["accent"], ring=t["bg"])
+        p.end()

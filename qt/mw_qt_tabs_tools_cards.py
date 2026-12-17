@@ -1,0 +1,923 @@
+"""Security cards and Sources rows, one composition per look (BACKLOG TL-02,
+TL-05), plus CardFrame (a widget framed by the style engine's paint_card).
+A helper module: it registers nothing."""
+from __future__ import annotations
+
+import re
+import sys
+
+from PySide6 import QtGui, QtWidgets
+from PySide6.QtCore import Qt, QRectF, QPointF
+
+import mw_qt_app as qa
+from mw_qt_app import T
+
+
+def sk():
+    return sys.modules.get("mw_qt_tabs_tools_skin") or __import__(
+        "mw_qt_tabs_tools_skin")
+
+
+STATUS = {"danger": "Check this", "warning": "Worth a look", "ok": "Fine",
+          "info": "Good to know"}
+RANK = {"danger": 0, "warning": 1, "info": 2, "ok": 3}
+ROMAN = ["", "I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X",
+         "XI", "XII", "XIII", "XIV", "XV", "XVI", "XVII", "XVIII", "XIX",
+         "XX"]
+
+
+def key_of(c):
+    return "" if c.legacy else c.st
+
+
+def sev_of(tags):
+    for k, s in (("bad", "danger"), ("warn", "warning"), ("good", "ok")):
+        if k in tags:
+            return s
+    return "info"
+
+
+def sev_col(c, sev):
+    t = c.t
+    return {"danger": t["danger"], "warning": t["warn_dot"],
+            "ok": t["good"], "info": t["info"]}[sev]
+
+
+def word(sev):
+    return T(STATUS[sev])
+
+
+def split_title(title):
+    """"Who is doing your DNS lookups (finding website addresses)?" ->
+    a title of at most 50 characters and the gloss, which becomes the
+    first line of the body."""
+    title = title.strip()
+    gloss = ""
+    m = re.match(r"^(.*?)\s*[(—–]\s*(.*?)\)?\s*(\?)?$", title)
+    if m and m.group(1):
+        title, gloss = m.group(1).strip(), m.group(2).strip(" )")
+        if m.group(3) and not title.endswith("?"):
+            title += "?"
+    if len(title) > 50:
+        title = title[:49].rstrip() + "…"
+    return title, gloss
+
+
+def clean(s):
+    return qa.split_emoji(s)[1].strip()
+
+
+def parse(parts, beginner):
+    """The core's page parts -> cards [dict] worst-first; the intro
+    section is dropped (the page says it in its own words)."""
+    secs, cur = [], None
+    for text, tags in parts:
+        if "h1" in tags:
+            cur = [text.strip(), []]
+            secs.append(cur)
+        elif cur is not None:
+            cur[1].append((text, tags))
+    cards = []
+    for title, lines in secs:
+        if title.lower().startswith("what is this"):
+            continue
+        tags = {t for _x, ts in lines for t in ts}
+        sev = sev_of(tags)
+        lead, body = "", []
+        for text, ts in lines:
+            tx = clean(text.strip("\n").lstrip()).replace("\n", " ")
+            if not tx:
+                continue
+            if not lead and ("good" in ts or "warn" in ts or "bad" in ts):
+                lead = tx
+            else:
+                body.append(tx)
+        if not lead and body:
+            lead = body.pop(0)
+        ti, gloss = split_title(T(title))
+        if gloss:
+            body.insert(0, gloss[:1].upper() + gloss[1:] + ".")
+        if beginner:
+            body = body[:1]
+        cards.append(dict(kind="card", title=ti, sev=sev, lead=lead,
+                          body=body, a11y=f"{ti}: {word(sev)}. {lead}",
+                          tip=" ".join([lead] + body)))
+    cards.sort(key=lambda d: RANK[d["sev"]])
+    for i, d in enumerate(cards, 1):
+        d["n"] = i
+    return cards
+
+
+# ---------------------------------------------------------------------------
+#  measuring: one layout shared by every look
+# ---------------------------------------------------------------------------
+SPEC = {   # x: text left, rx: right inset, trx: extra right inset of the title
+    "Sleek": dict(x=24, rx=24, trx=170, top=16, bot=18, tf=(16, True, None), bf=(14, False, None), gap=6, pad=10, maxw=960),
+    "Signal / Voltage": dict(x=88, rx=20, trx=150, top=12, bot=14, tf=(16, True, None), bf=(14, False, None), gap=4, pad=0),
+    "Atlas": dict(x=112, rx=24, trx=130, top=12, bot=14, tf=(17, True, "serif"), bf=(15, False, "serif"), gap=4, pad=0, maxw=940),
+    "Scope": dict(x=22, rx=22, trx=170, top=14, bot=16, tf=(14, True, "mono"), bf=(13, False, "mono"), gap=5, pad=8),
+    "Fiber": dict(x=54, rx=22, trx=160, top=14, bot=18, tf=(16, True, None), bf=(14, False, None), gap=6, pad=10, maxw=980),
+    "Blueprint": dict(x=70, rx=18, trx=100, top=12, bot=14, tf=(13, True, "mono"), bf=(13, False, "mono"), gap=4, pad=6),
+    "Studio": dict(x=64, rx=18, trx=150, top=14, bot=16, tf=(14, True, None), bf=(14, False, None), gap=5, pad=8),
+    "Swiss": dict(x=120, rx=20, trx=140, top=14, bot=18, tf=(20, True, None), bf=(15, False, None), gap=5, pad=0),
+    "Root": dict(x=32, rx=16, trx=0, top=4, bot=8, tf=(13, True, "mono"), bf=(13, False, "mono"), gap=0, pad=0),
+    "Phosphor": dict(x=30, rx=16, trx=0, top=8, bot=12, tf=(13, True, "mono"), bf=(13, False, "mono"), gap=2, pad=0),
+    "": dict(x=16, rx=16, trx=120, top=10, bot=12, tf=(14, True, None), bf=(13, False, None), gap=4, pad=2),
+}
+
+
+def fonts(c, sp):
+    return (c.f(sp["tf"][0], sp["tf"][1], sp["tf"][2]),
+            c.f(sp["bf"][0], sp["bf"][1], sp["bf"][2]))
+
+
+def shown_title(c, it):
+    st = key_of(c)
+    tt = it["title"]
+    tag = {"danger": "WARN", "warning": "WARN", "ok": " OK ", "info": "INFO"}[
+        it["sev"]]
+    if c.beg and st in ("Root", "Phosphor"):        # Beginner: the title, not a log line or a finding code
+        return tt.upper() if st == "Phosphor" else tt
+    if st == "Root":
+        return "== %s [%s] ==" % (tt, tag) if it["sev"] != "danger" else \
+            "== %s [!!] ==" % tt
+    if st == "Phosphor":
+        return "> SEC-%02d %s" % (it["n"], tt.upper())
+    if st == "Studio":
+        return tt.upper()
+    return tt
+
+
+def measure(c, it, W):
+    st = key_of(c)
+    sp = SPEC[st]
+    ck = (W, st, c.beg)
+    if it.get("_k") == ck:
+        return it["_m"]
+    wtot = min(W, sp.get("maxw", 99999))
+    tf, bf = fonts(c, sp)
+    e = c.eng
+    tw = wtot - sp["x"] - sp["rx"] - sp["trx"]
+    bw = wtot - sp["x"] - sp["rx"]
+    tl = e.wrap(shown_title(c, it), tf, tw, 2)
+    ll = e.wrap(it["lead"], bf, bw, 3) if it["lead"] else []
+    bl = []
+    for b in it["body"][:2 if c.beg else 4]:
+        bl.append(e.wrap(b, bf, bw, 3))
+    lh = QtGui.QFontMetricsF(bf).height() + 3
+    th = QtGui.QFontMetricsF(tf).height() + 3
+    h = sp["top"] + th * len(tl) + sp["gap"] + lh * len(ll) + \
+        sum(lh * len(b) + 3 for b in bl) + sp["bot"] + sp["pad"] * 2
+    m = dict(tl=tl, ll=ll, bl=bl, h=max(h, 62 if st in ("Signal / Voltage", "Swiss", "Atlas", "Blueprint", "Scope") else 48),
+             tw=tw, bw=bw, wtot=wtot, lh=lh, th=th)
+    it["_k"], it["_m"] = ck, m
+    return m
+
+
+def card_rect(c, r, sp):
+    wtot = min(r.width(), sp.get("maxw", 99999))
+    x = r.x() + (r.width() - wtot) / 2 if sp.get("maxw") else r.x()
+    pad = sp["pad"]
+    return QRectF(x, r.y() + pad, wtot, r.height() - 2 * pad)
+
+
+def draw_text(c, p, cr, it, m, sp, tcol=None, bcol=None):
+    t = c.t
+    tf, bf = fonts(c, sp)
+    x = cr.x() + sp["x"]
+    y = cr.y() + sp["top"]
+    for ln in m["tl"]:
+        sk().tx(c, p, x, y + m["th"] / 2, ln, tf, tcol or t["text"])
+        y += m["th"]
+    y += sp["gap"]
+    for ln in m["ll"]:
+        sk().tx(c, p, x, y + m["lh"] / 2, ln, bf, t["text"])
+        y += m["lh"]
+    for b in m["bl"]:
+        y += 3
+        for ln in b:
+            sk().tx(c, p, x, y + m["lh"] / 2, ln, bf, bcol or t["muted"])
+            y += m["lh"]
+
+
+def sev_mark(c, p, x, cy, sev, with_word=True, col=None):
+    """Shape + word (never colour alone)."""
+    r = QRectF(x, cy - 9, 18, 18)
+    key = {"warning": "warning", "danger": "danger", "ok": "ok",
+           "info": "info"}[sev]
+    c.eng.paint_sev(p, r, key, c.st, c.t, word=False, dark=c.dark)
+    if with_word:
+        f = c.f(12, True)
+        return 24 + sk().tx(c, p, x + 24, cy, word(sev), f, c.t["text"])
+    return 20
+
+
+# ---- chrome per look ---------------------------------------------------------
+def k_sleek(c, p, r, it, m, sp, sel):
+    t = c.t
+    cr = card_rect(c, r, sp)
+    c.eng.paint_card(p, cr, c.st, t, selected=sel, dark=c.dark)
+    draw_text(c, p, cr, it, m, sp)
+    col = sev_col(c, it["sev"])
+    w = 24 + twid(c, word(it["sev"]), c.f(12, True)) + 16
+    chip = QRectF(cr.right() - 20 - w, cr.y() + 14, w, 26)
+    sk().tint(p, chip, col, .12, 13)
+    c.eng.box(p, chip, None, col, 1, radius=13)
+    sev_mark(c, p, chip.x() + 8, chip.center().y(), it["sev"])
+
+
+def twid(c, s, f):
+    return QtGui.QFontMetricsF(f).horizontalAdvance(s)
+
+
+def k_signal(c, p, r, it, m, sp, sel):
+    t = c.t
+    if sel:
+        c.eng.box(p, r, t["select"])
+    c.eng.hline(p, r.x(), r.right(), r.y() + 1, t["text"], 2 if it["n"] == 1 else 1,
+                None if it["n"] == 1 else .4)
+    sk().tx(c, p, r.x() + 16, r.y() + 30, "%02d" % it["n"], c.nf(30, True), t["text"])
+    draw_text(c, p, r, it, m, sp)
+    col = sev_col(c, it["sev"])
+    tile = QRectF(r.right() - 150, r.y() + 12, 134, 28)
+    c.eng.box(p, tile, col)
+    on = t["on_accent"] if it["sev"] != "warning" else "#000000"
+    sk().tx(c, p, tile.center().x(), tile.center().y(), word(it["sev"]),
+            c.f(13, True), on, 126, "c")
+
+
+def k_atlas(c, p, r, it, m, sp, sel):
+    t = c.t
+    if sel:
+        c.eng.box(p, r, t["select"])
+    c.eng.vline(p, r.x() + 92, r.y(), r.bottom(), t["text"], 1)
+    c.eng.vline(p, r.x() + 95, r.y(), r.bottom(), t["text"], 1)
+    sk().tx(c, p, r.x() + 78, r.y() + 24, "Pl. " + ROMAN[min(it["n"], 20)],
+            c.serif(14, False), t["muted"], al="r")
+    c.eng.hline(p, r.x() + 98, r.right() - 16, r.bottom() - .5, t["border"], 1, dash=[1, 3])
+    draw_text(c, p, r, it, m, sp)
+    f = c.serif(14)
+    f.setItalic(True)
+    sk().tx(c, p, r.right() - 20, r.y() + 24, word(it["sev"]).lower(), f,
+            (t["warn"] if it["sev"] == "warning" else sev_col(c, it["sev"])) if it["sev"] != "ok" else t["muted"], al="r")   # warn_dot is a mark colour; words use the text-grade warn
+
+
+def k_scope(c, p, r, it, m, sp, sel):
+    t = c.t
+    cr = card_rect(c, r, sp)
+    c.eng.paint_card(p, cr, c.st, t, selected=sel, dark=c.dark)
+    draw_text(c, p, cr, it, m, sp)
+    lit = {"ok": 1, "info": 2, "warning": 4, "danger": 5}[it["sev"]]
+    col = sev_col(c, it["sev"])
+    x0 = cr.right() - 150
+    for i in range(5):
+        rc = QRectF(x0 + i * 22, cr.y() + 8, 18, 10)      # the badge ends above the first full-width line (long translations reach it)
+        if i < lit:
+            sk().tint(p, rc, col, 1.0)
+        else:
+            c.eng.box(p, rc, None, t["border"], 1)
+    sk().tx(c, p, x0, cr.y() + 27, word(it["sev"]).upper(), c.mono(12, True), col, 130)
+
+
+def k_fiber(c, p, r, it, m, sp, sel):
+    t = c.t
+    cr = card_rect(c, r, sp)
+    cr = cr.adjusted(20, 0, 0, 0)
+    c.eng.vline(p, cr.x() - 14, r.y(), r.bottom(), t["accent"], 2, .4)
+    col = sev_col(c, it["sev"])
+    c.eng.dot(p, cr.x() - 14, cr.y() + 26, 7, col, ring=t["bg"])
+    c.eng.paint_card(p, cr, c.st, t, selected=sel, dark=c.dark)
+    cr2 = QRectF(cr.x() - 20, cr.y(), cr.width() + 20, cr.height())
+    draw_text(c, p, cr2, it, m, dict(sp, x=sp["x"] - 14 - 20 + 20), None)
+    w = 24 + twid(c, word(it["sev"]), c.f(12, True)) + 8
+    sev_mark(c, p, cr.right() - 20 - w, cr.y() + 26, it["sev"])
+
+
+def k_blueprint(c, p, r, it, m, sp, sel):
+    t = c.t
+    ink = t["text"]
+    cr = r.adjusted(10, 5, -10, -5)
+    if sel:
+        c.eng.box(p, cr, t["select"])
+    c.eng.box(p, cr, None, ink, 1)
+    c.eng.vline(p, cr.x() + 56, cr.y(), cr.bottom(), ink, 1, .5)
+    c.eng.dot(p, cr.x() + 28, cr.y() + 26, 14, t["surf"])
+    c.eng.box(p, QRectF(cr.x() + 14, cr.y() + 12, 28, 28), None, ink, 1.2, radius=14)
+    sk().tx(c, p, cr.x() + 28, cr.y() + 26, str(it["n"]), c.mono(13, True), ink, al="c")
+    draw_text(c, p, cr, it, m, dict(sp, x=sp["x"] - 10))
+    tag = QRectF(cr.right() - 104, cr.y() + 10, 94, 22)
+    c.eng.box(p, tag, None, ink, 1)
+    sk().tx(c, p, tag.center().x(), tag.center().y(), word(it["sev"]).upper(),
+            c.mono(12, True), ink, 90, "c")
+
+
+def k_studio(c, p, r, it, m, sp, sel):
+    t = c.t
+    cr = card_rect(c, r, sp)
+    c.eng.paint_card(p, cr, c.st, t, selected=sel, dark=c.dark)
+    col = sev_col(c, it["sev"])
+    on = it["sev"] in ("warning", "danger")
+    sw = QRectF(cr.x() + 20, cr.y() + 14, 30, 16)
+    c.eng.box(p, sw, t["bg"], t["border"], 1, radius=8)
+    c.eng.dot(p, sw.right() - 8 if on else sw.x() + 8, sw.center().y(), 6, col if on else t["muted"])
+    c.eng.dot(p, cr.x() + 35, cr.y() + 44, 4, col)
+    draw_text(c, p, cr, it, m, sp, t["muted"])
+    pl = QRectF(cr.right() - 148, cr.y() + 12, 132, 24)
+    c.eng.box(p, pl, t["raised"], t["border"], 1, radius=3)
+    sk().tx(c, p, pl.center().x(), pl.center().y(), word(it["sev"]).upper(),
+            c.f(12, True), col, 124, "c")
+
+
+def k_swiss(c, p, r, it, m, sp, sel):
+    t = c.t
+    if sel:
+        c.eng.box(p, r, t["select"])
+    c.eng.hline(p, r.x() + 8, r.right() - 8, r.y() + 1, t["text"], 3 if it["n"] == 1 else 1,
+                None if it["n"] == 1 else .4)
+    sk().tx(c, p, r.x() + 16, r.y() + 40, "%02d" % it["n"], c.nf(44, True),
+            t["accent"])
+    draw_text(c, p, r, it, m, sp)
+    col = sev_col(c, it["sev"])
+    c.eng.box(p, QRectF(r.right() - 132, r.y() + 20, 10, 10), col)
+    sk().tx(c, p, r.right() - 116, r.y() + 25, word(it["sev"]), c.f(13, True), t["text"], 104)
+
+
+def k_root(c, p, r, it, m, sp, sel):
+    t = c.t
+    if sel:
+        c.eng.box(p, r, t["text"])
+    col = t["bg"] if sel else (t["danger"] if it["sev"] == "danger" else
+                               t["text"])
+    draw_text(c, p, r, it, m, sp, col, t["bg"] if sel else t["muted"])
+
+
+def k_phosphor(c, p, r, it, m, sp, sel):
+    t = c.t
+    if sel:
+        c.eng.box(p, r, t["select"])
+    c.eng.vline(p, r.x() + 14, r.y() + 20, r.bottom() - 4, t["muted"], 1, dash=[2, 3])
+    draw_text(c, p, r, it, m, sp, t["accent"])
+    sk().tx(c, p, r.right() - 14, r.y() + 14, "STATUS: " + word(it["sev"]).upper(),
+            c.mono(12, True), sev_col(c, it["sev"]), al="r")
+
+
+def k_plain(c, p, r, it, m, sp, sel):
+    t = c.t
+    c.eng.box(p, r.adjusted(0, 3, 0, -3), t["surf"], t["border"], 1)
+    draw_text(c, p, r.adjusted(0, 3, 0, 0), it, m, sp)
+    sev_mark(c, p, r.right() - 130, r.y() + 20, it["sev"])
+
+
+CARD = {"Sleek": k_sleek, "Signal / Voltage": k_signal, "Atlas": k_atlas,
+        "Scope": k_scope, "Fiber": k_fiber, "Blueprint": k_blueprint,
+        "Studio": k_studio, "Swiss": k_swiss, "Root": k_root,
+        "Phosphor": k_phosphor, "": k_plain}
+
+
+# ---- the hero, one per look ----------------------------------------------------
+HERO_H = {"Sleek": 150, "Signal / Voltage": 96, "Atlas": 112, "Scope": 132,
+          "Fiber": 160, "Blueprint": 118, "Studio": 112, "Swiss": 150,
+          "Root": 72, "Phosphor": 74, "": 76}
+
+
+def counts(items):
+    n = {"danger": 0, "warning": 0, "info": 0, "ok": 0}
+    for i in items:
+        if i.get("kind") == "card":
+            n[i["sev"]] += 1
+    return n
+
+
+def hero(c, p, r, it, sel, hov, row):
+    st = key_of(c)
+    t = c.t
+    n, head = it["n"], it["headline"]
+    watch = n["danger"] + n["warning"]
+    level = "danger" if n["danger"] else "warning" if n["warning"] else "ok"
+    col = sev_col(c, level)
+    word_ = T("Attention") if level == "danger" else T("Worth a look") \
+        if level == "warning" else T("Fine")
+    chips = [(T("Fine"), n["ok"], "ok"), (T("Worth a look"), n["warning"], "warning"),
+             (T("Check this"), n["danger"], "danger")]
+    e = c.eng
+    tx = sk().tx
+    if st == "Sleek":
+        cx, cy, rad = r.x() + 100, r.y() + 112, 70
+        for a0, a1, col_ in ((180, 60, t["good"]), (120, 60, t["warn_dot"]), (60, 60, t["danger"])):
+            pass
+        p.setBrush(Qt.NoBrush)
+        rect = QRectF(cx - rad, cy - rad, rad * 2, rad * 2)
+        p.setPen(QtGui.QPen(QtGui.QColor(t["border"]), 12, Qt.SolidLine, Qt.RoundCap))
+        p.drawArc(rect, 0, 180 * 16)
+        frac = 1.0 if level == "danger" else .66 if level == "warning" else .12
+        p.setPen(QtGui.QPen(QtGui.QColor(col), 12, Qt.SolidLine, Qt.RoundCap))
+        p.drawArc(rect, 180 * 16, int(-180 * 16 * frac))
+        tx(c, p, cx, cy - 22, str(watch), c.nf(34, True), t["text"], al="c")
+        tx(c, p, cx, cy + 4, T("to look at"), c.f(12), t["muted"], al="c")
+        tx(c, p, r.x() + 210, r.y() + 44, head, c.disp(24), t["text"], r.width() - 230)
+        x = r.x() + 210
+        for lbl, k, sv in chips:
+            w = twid(c, "%d  %s" % (k, lbl), c.f(13, True)) + 34
+            ch = QRectF(x, r.y() + 78, w, 28)
+            sk().tint(p, ch, sev_col(c, sv), .12, 14)
+            e.box(p, ch, None, sev_col(c, sv), 1, radius=14)
+            e.paint_sev(p, QRectF(x + 8, ch.center().y() - 8, 16, 16), sv, c.st, t, word=False, dark=c.dark)
+            tx(c, p, x + 28, ch.center().y(), "%d  %s" % (k, lbl), c.f(13, True), t["text"])
+            x += w + 10
+    elif st == "Signal / Voltage":
+        e.box(p, r.adjusted(0, 4, 0, -4), col)
+        on = t["on_accent"] if level != "warning" else "#000000"
+        tx(c, p, r.x() + 20, r.center().y(), word_, c.f(36, True), on)
+        tx(c, p, r.right() - 20, r.y() + 30, head, c.mono(14, True), on, r.width() - 380, "r")
+        tx(c, p, r.right() - 20, r.y() + 62, "   ".join("%s %d" % (a, b) for a, b, _s in chips), c.mono(13), on, r.width() - 380, "r")
+    elif st == "Atlas":
+        e.hline(p, r.x(), r.right(), r.y() + 4, t["text"], 1.5)
+        e.hline(p, r.x(), r.right(), r.y() + 8, t["text"], 1)
+        tx(c, p, r.x() + 20, r.y() + 40, T("A field guide to this network"), c.serif(24, True), t["text"])
+        tx(c, p, r.x() + 20, r.y() + 74, head + "  —  " + ", ".join("%d %s" % (k, a.lower()) for a, k, _s in chips if k), c.serif(15), t["muted"], r.width() - 40)
+        e.hline(p, r.x(), r.right(), r.bottom() - 6, t["text"], 1)
+    elif st == "Scope":
+        cw = (r.width() - 40) / 3
+        for i, (lbl, k, sv) in enumerate(chips):
+            g = QRectF(r.x() + 12 + i * (cw + 8), r.y() + 8, cw, r.height() - 16)
+            e.paint_card(p, g, c.st, t, dark=c.dark)
+            cc = sev_col(c, sv)
+            tx(c, p, g.x() + 22, g.y() + 22, lbl.upper(), c.mono(12, True), t["muted"], g.width() - 44)
+            tx(c, p, g.x() + 22, g.y() + 58, str(k), c.nf(36, True), cc)
+            for j in range(10):
+                rc = QRectF(g.x() + 22 + j * ((g.width() - 44) / 10), g.bottom() - 30, (g.width() - 44) / 10 - 3, 8)
+                if j < k:
+                    sk().tint(p, rc, cc, 1.0)
+                else:
+                    e.box(p, rc, None, t["border"], 1)
+    elif st == "Fiber":
+        tx(c, p, r.x() + 20, r.y() + 22, T("Layers of protection"), c.f(13, True), t["muted"])
+        tx(c, p, r.x() + 20, r.y() + 52, head, c.disp(22), t["text"], r.width() - 40)
+        layers = [i for i in it["cards"]][:6]
+        lw = r.width() - 60
+        for j, cd in enumerate(layers):
+            y = r.y() + 76 + j * 13
+            inset = j * 14
+            rc = QRectF(r.x() + 30 + inset, y, lw - inset * 2, 10)
+            sk().tint(p, rc, sev_col(c, cd["sev"]), .75, 5)
+    elif st == "Blueprint":
+        ink = t["text"]
+        tx(c, p, r.x() + 14, r.y() + 14, "SAFETY SCHEDULE", c.mono(13, True), ink)
+        cw = (r.width() - 28) / 3
+        for i, (lbl, k, sv) in enumerate(chips):
+            g = QRectF(r.x() + 14 + i * cw, r.y() + 32, cw, 70)
+            e.box(p, g, None, ink, 1)
+            e.hline(p, g.x(), g.right(), g.y() + 24, ink, 1)
+            tx(c, p, g.center().x(), g.y() + 12, lbl.upper(), c.mono(12, True), ink, g.width() - 10, "c")
+            tx(c, p, g.center().x(), g.y() + 48, str(k), c.nf(28, True), ink, al="c")
+    elif st == "Studio":
+        e.paint_card(p, r.adjusted(0, 4, 0, -4), c.st, t, dark=c.dark)
+        x = r.x() + 30
+        for lbl, k, sv in chips:
+            cc = sev_col(c, sv)
+            e.box(p, QRectF(x, r.y() + 24, 110, 44), t["bg"], t["border"], 1, radius=3)
+            tx(c, p, x + 100, r.y() + 46, "%02d" % k, c.nf(28, True), cc, al="r")
+            tx(c, p, x, r.y() + 82, lbl.upper(), c.f(12, True), t["muted"], 110)
+            e.dot(p, x + 10, r.y() + 32, 3, cc)
+            x += 134
+        tx(c, p, x + 10, r.y() + 46, head, c.f(16, True), t["text"], r.right() - x - 30)
+    elif st == "Swiss":
+        e.hline(p, r.x() + 8, r.right() - 8, r.y() + 2, t["text"], 4)
+        tx(c, p, r.x() + 12, r.y() + 74, str(watch), c.nf(88, True), t["accent"])
+        tx(c, p, r.x() + 150, r.y() + 52, head, c.disp(26), t["text"], r.width() - 170)
+        tx(c, p, r.x() + 150, r.y() + 92, "  /  ".join("%d %s" % (k, a.lower()) for a, k, _s in chips), c.f(15), t["muted"], r.width() - 170)
+    elif st == "Root":
+        tx(c, p, r.x() + 8, r.y() + 16, "" if c.beg else "$ mw-security --summary", c.mono(13), t["muted"])
+        tx(c, p, r.x() + 8, r.y() + 38, head if c.beg else "ok=%d warn=%d danger=%d   %s" % (n["ok"], n["warning"], n["danger"], head), c.mono(13, True), t["text"], r.width() - 16)
+    elif st == "Phosphor":
+        tx(c, p, r.x() + 10, r.y() + 18, T("SECURITY CHECK DONE") if c.beg else "> SECURITY SCAN COMPLETE", c.mono(13, True), t["accent"])
+        tx(c, p, r.x() + 10, r.y() + 44, head.upper() if c.beg else "OK %d  WARN %d  DANGER %d  | %s" % (n["ok"], n["warning"], n["danger"], head.upper()), c.mono(13), t["text"], r.width() - 20)
+    else:
+        e.box(p, r.adjusted(0, 3, 0, -3), t["raised"], t["border"], 1)
+        sev_mark(c, p, r.x() + 14, r.center().y(), level)
+        tx(c, p, r.x() + 150, r.center().y(), head, c.f(14, True), t["text"], r.width() - 170)
+    # a separator under the hero
+    if st in ("Root", "Phosphor"):
+        e.hline(p, r.x() + 8, r.right() - 8, r.bottom() - 2, t["muted"], 1, dash=[2, 3])
+
+
+# ---------------------------------------------------------------------------
+#  Sources: a register per look
+# ---------------------------------------------------------------------------
+SRC_H = {"Sleek": 176, "Signal / Voltage": 84, "Atlas": 96, "Scope": 76,
+         "Fiber": 104, "Blueprint": 76, "Studio": 80, "Swiss": 132,
+         "Root": 46, "Phosphor": 150, "": 56}
+ADD_H = {"Sleek": 100, "Signal / Voltage": 84, "Atlas": 96, "Scope": 76,
+         "Fiber": 104, "Blueprint": 76, "Studio": 80, "Swiss": 132,
+         "Root": 46, "Phosphor": 100, "": 56}
+SRC_HEAD_H = {"Signal / Voltage": 34, "Blueprint": 30}      # the looks whose register has a header band
+
+
+def said(it):
+    return (T("MiniWireshark sees this itself, so it is shown as fact.") if it.get("observed") else
+            T("A helper told us this. It is shown beside what this computer sees, never added to it."))
+
+
+def src_status_col(c, it):
+    t = c.t
+    return t["good"] if it.get("live") else t["muted"]
+
+
+def s_common(c, p, r, it, x, w, tf, bf, col_t=None, three=True):
+    t = c.t
+    y = r.y() + 12
+    sk().tx(c, p, x, y + 8, it["name"], tf, col_t or t["text"], w)
+    if three:
+        sk().tx(c, p, x, y + 28, "%s: %s" % (T("What it tells us"), it["gives"]), bf, t["muted"], w)
+        sk().tx(c, p, x, y + 46, "%s  ·  %s" % (it["evidence"], it["details"]) if it["details"] else it["evidence"], bf, t["muted"], w)
+
+
+def src_chip(c, p, x, cy, it, right=True):
+    f = c.f(12, True)
+    col = src_status_col(c, it)
+    w = 22 + twid(c, it["status"], f) + 10
+    x0 = x - w if right else x
+    rc = QRectF(x0, cy - 12, w, 24)
+    sk().tint(p, rc, col, .14, 12)
+    c.eng.box(p, rc, None, col, 1, radius=12)
+    c.eng.dot(p, x0 + 12, cy, 4, col)
+    sk().tx(c, p, x0 + 22, cy, it["status"], f, c.t["text"])
+    return w
+
+
+def r_sleek(c, p, r, it, sel, hov, row):
+    """Calm editorial card: the source, then what it tells us laid out as four small facts and one sentence."""
+    t = c.t
+    cr = r.adjusted(0, 6, 0, -6)
+    c.eng.paint_card(p, cr, c.st, t, selected=sel, dark=c.dark)
+    kc = c.kc("device" if it["observed"] else "dns")
+    x, w = cr.x() + 28, cr.width() - 56
+    c.eng.dot(p, x + 18, cr.y() + 38, 18, kc, a=.16)
+    sk().icon(c, p, "plug" if not it["observed"] else "server", x + 18, cr.y() + 38, 18, kc)
+    sk().tx(c, p, x + 52, cr.y() + 30, it["name"], c.f(18, True), t["text"], w - 230)
+    sk().tx(c, p, x + 52, cr.y() + 54, it["gives"], c.f(14), t["muted"], w - 230)
+    src_chip(c, p, cr.right() - 28, cr.y() + 38, it)
+    c.eng.hline(p, x, x + w, cr.y() + 78, t["border"], 1, .7)
+    cols = ((T("Evidence"), it["evidence"]), (T("Status"), it["status"]),
+            (T("Updated"), it["updated"] or "—"), (T("Details"), it["details"] or "—"))
+    ws_ = (1.45, .9, .6, 1.05)
+    xx = x
+    for (lab, val), wt in zip(cols, ws_):
+        cw = w * wt / sum(ws_)
+        sk().tx(c, p, xx, cr.y() + 98, lab, c.f(12), t["muted"], cw - 12)
+        sk().tx(c, p, xx, cr.y() + 118, val, c.f(14, True), t["text"], cw - 12)
+        xx += cw
+    sk().tx(c, p, x, cr.y() + 146, said(it), c.f(13), t["muted"], w)
+
+
+def _tile(c):
+    """A flap tile's fill and ink for this theme."""
+    t = c.t
+    return (t["surf"], t["text"]) if c.dark else (t["text"], t["bg"])
+
+
+def r_signal(c, p, r, it, sel, hov, row):
+    """Departure board: every fact is a split-flap tile on its own column."""
+    t = c.t
+    e = c.eng
+    fill, ink = _tile(c)
+    W = r.width()
+    xs = (14, W * .31, W * .58, W * .74, W * .87)
+    ws = (xs[1] - xs[0] - 6, xs[2] - xs[1] - 6, xs[3] - xs[2] - 6, xs[4] - xs[3] - 6, W - xs[4] - 14)
+    cy = r.center().y()
+    h = 46
+    if sel:
+        e.box(p, QRectF(r.x(), r.y() + 3, W, r.height() - 6), None, t["accent"], 2)
+    cells = (it["name"], it["gives"], it["evidence"], it["status"], it["updated"] if it["updated"] else "—")
+    for i, (x, w, txt) in enumerate(zip(xs, ws, cells)):
+        rc = QRectF(r.x() + x, cy - h / 2, w, h)
+        face = src_status_col(c, it) if i == 3 else fill
+        e.box(p, rc, face, t["border"] if c.dark and i != 3 else None, 1, 2)
+        for hx in (rc.x() + 3.5, rc.right() - 3.5):
+            e.dot(p, hx, cy, 1.5, t["bg"], a=.8)
+        f = c.mono(14 if i not in (1, 2) else 13, True)
+        col = t["on_accent"] if i == 3 else ink
+        sk().tx(c, p, rc.x() + 12, cy, txt.upper() if i != 4 else txt, f, col, w - 24)
+
+
+def head_signal(c, p, r, labels=None):
+    t = c.t
+    labs = (T("Source"), T("Gives"), T("Evidence"), T("Status"), T("Updated"))
+    W = r.width()
+    xs = (14, W * .31, W * .58, W * .74, W * .87)
+    c.eng.box(p, r, t["bg"])
+    for x, lab in zip(xs, labs):
+        sk().tx(c, p, r.x() + x + 12, r.center().y(), lab.upper(), c.mono(12, True), t["muted"], W * .2)
+    c.eng.hline(p, r.x(), r.right(), r.bottom() - 1, t["text"], 2)
+
+
+def r_atlas(c, p, r, it, sel, hov, row):
+    t = c.t
+    if sel:
+        c.eng.box(p, r, t["select"])
+    c.eng.hline(p, r.x() + 16, r.right() - 16, r.bottom() - .5, t["border"], 1, dash=[1, 3])
+    sk().tx(c, p, r.x() + 20, r.y() + 18, "[%d]" % (row + 1), c.serif(14), t["muted"])
+    f = c.serif(17, True)
+    sk().tx(c, p, r.x() + 64, r.y() + 20, it["name"], f, t["text"], r.width() - 300)
+    fi = c.serif(14)
+    fi.setItalic(True)
+    sk().tx(c, p, r.x() + 64, r.y() + 44, "%s. %s." % (it["gives"], it["evidence"]), fi, t["muted"], r.width() - 300)
+    sk().tx(c, p, r.right() - 20, r.y() + 20, it["status"].lower(), fi, t["text"], al="r")
+    if it["updated"] not in ("", "—"):
+        sk().tx(c, p, r.right() - 20, r.y() + 44, it["updated"], c.serif(13), t["muted"], al="r")
+
+
+def r_scope(c, p, r, it, sel, hov, row):
+    t = c.t
+    cr = r.adjusted(0, 4, 0, -4)
+    c.eng.paint_card(p, cr, c.st, t, selected=sel, dark=c.dark)
+    sk().tx(c, p, cr.x() + 22, cr.y() + 18, "IN %d" % (row + 1), c.mono(12, True), t["accent"])
+    sk().tx(c, p, cr.x() + 80, cr.y() + 18, it["name"], c.mono(14, True), t["text"], cr.width() - 420)
+    sk().tx(c, p, cr.x() + 80, cr.y() + 42, it["gives"], c.mono(12), t["muted"], cr.width() - 420)
+    lit = 8 if it.get("live") else 0
+    for i in range(10):
+        rc = QRectF(cr.right() - 230 + i * 20, cr.y() + 14, 16, 12)
+        if i < lit:
+            sk().tint(p, rc, t["accent"] if i < 7 else t["warn_dot"], 1.0)
+        else:
+            c.eng.box(p, rc, None, t["border"], 1)
+    sk().tx(c, p, cr.right() - 230, cr.y() + 42, it["status"].upper(), c.mono(12, True), src_status_col(c, it), 200)
+
+
+def r_fiber(c, p, r, it, sel, hov, row):
+    """A node: its card, a line out of it to a port; the page joins the ports to one hub."""
+    t = c.t
+    cr = QRectF(r.x() + 4, r.y() + 8, r.width() - 56, r.height() - 16)
+    c.eng.paint_card(p, cr, c.st, t, selected=sel, dark=c.dark)
+    col = src_status_col(c, it)
+    c.eng.hline(p, cr.right(), r.right() - 14, r.center().y(), t["accent"], 2, .6)
+    c.eng.dot(p, r.right() - 14, r.center().y(), 7, col, ring=t["bg"])
+    c.eng.dot(p, cr.x() + 30, r.center().y(), 7, col, ring=t["surf"])
+    x = cr.x() + 56
+    sk().tx(c, p, x, cr.y() + 24, it["name"], c.f(16, True), t["text"], cr.width() - 270)
+    sk().tx(c, p, x, cr.y() + 46, it["gives"], c.f(13), t["muted"], cr.width() - 270)
+    sk().tx(c, p, x, cr.y() + 66, "%s  \u00b7  %s" % (it["evidence"], it["updated"] or "\u2014"), c.f(12), t["muted"], cr.width() - 270)
+    src_chip(c, p, cr.right() - 18, r.center().y(), it)
+
+
+def _bp_xs(x0, w):
+    return [x0, x0 + 56, x0 + w * .42, x0 + w * .70]
+
+
+def head_blueprint(c, p, r, labels=None):
+    t = c.t
+    ink = t["text"]
+    cr = r.adjusted(10, 0, -10, 0)
+    c.eng.box(p, cr, None, ink, 1)
+    c.eng.box(p, QRectF(cr.x(), cr.y(), cr.width(), cr.height()), t["raised"], ink, 1)
+    xs = _bp_xs(cr.x(), cr.width())
+    for x in xs[1:]:
+        c.eng.vline(p, x, cr.y(), cr.bottom(), ink, 1, .5)
+    for x, lab in zip(xs, (T("No."), T("Source"), T("Evidence"), T("Status"))):
+        sk().tx(c, p, x + 10, cr.center().y(), lab.upper(), c.mono(12, True), ink, 200)
+
+
+def r_blueprint(c, p, r, it, sel, hov, row):
+    t = c.t
+    ink = t["text"]
+    cr = r.adjusted(10, 0, -10, 0)
+    c.eng.box(p, cr, t["select"] if sel else None, ink, 1)
+    xs = _bp_xs(cr.x(), cr.width())
+    for x in xs[1:]:
+        c.eng.vline(p, x, cr.y(), cr.bottom(), ink, 1, .5)
+    f = c.mono(13)
+    sk().tx(c, p, xs[0] + 8, cr.center().y(), "S-%02d" % (row + 1), c.mono(12, True), ink)
+    sk().tx(c, p, xs[1] + 10, cr.y() + 20, it["name"], c.mono(13, True), ink, xs[2] - xs[1] - 20)
+    sk().tx(c, p, xs[1] + 10, cr.y() + 44, it["gives"], c.mono(12), t["muted"], xs[2] - xs[1] - 20)
+    sk().tx(c, p, xs[2] + 10, cr.y() + 20, it["evidence"], f, ink, xs[3] - xs[2] - 20)
+    sk().tx(c, p, xs[2] + 10, cr.y() + 44, it["details"], c.mono(12), t["muted"], xs[3] - xs[2] - 20)
+    sk().tx(c, p, xs[3] + 10, cr.y() + 20, it["status"], c.mono(12, True), ink, cr.right() - xs[3] - 20)
+    if it["updated"] not in ("", "—"):
+        sk().tx(c, p, xs[3] + 10, cr.y() + 44, it["updated"], c.mono(12), t["muted"], cr.right() - xs[3] - 20)
+
+
+def r_studio(c, p, r, it, sel, hov, row):
+    t = c.t
+    cr = r.adjusted(0, 4, 0, -4)
+    c.eng.paint_card(p, cr, c.st, t, selected=sel, dark=c.dark)
+    jack = QPointF(cr.x() + 32, cr.center().y())
+    c.eng.dot(p, jack.x(), jack.y(), 10, t["bg"], ring=t["border"])
+    c.eng.dot(p, jack.x(), jack.y(), 4, src_status_col(c, it))
+    c.eng.hline(p, jack.x() + 12, cr.x() + 120, jack.y(), t["muted"], 3)
+    sk().tx(c, p, cr.x() + 130, cr.y() + 20, it["name"].upper(), c.f(13, True), t["text"], cr.width() - 400)
+    sk().tx(c, p, cr.x() + 130, cr.y() + 42, it["gives"], c.f(13), t["muted"], cr.width() - 400)
+    pl = QRectF(cr.right() - 200, cr.center().y() - 14, 184, 28)
+    c.eng.box(p, pl, t["raised"], t["border"], 1, radius=3)
+    sk().tx(c, p, pl.center().x(), pl.center().y(), it["status"].upper(), c.f(12, True), src_status_col(c, it), 176, "c")
+
+
+def r_swiss(c, p, r, it, sel, hov, row):
+    t = c.t
+    c.eng.hline(p, r.x() + 8, r.right() - 8, r.y() + 1, t["text"], 2 if row == 0 else 1, None if row == 0 else .4)
+    sk().tx(c, p, r.x() + 16, r.y() + 40, "%02d" % (row + 1), c.nf(34, True), t["text"], 80)
+    sk().tx(c, p, r.x() + 100, r.y() + 26, it["name"], c.f(19, True), t["text"], r.width() - 310)
+    for i, ln in enumerate(c.eng.wrap("%s  /  %s" % (it["gives"], it["evidence"]), c.f(14), r.width() - 330, 3)):
+        sk().tx(c, p, r.x() + 100, r.y() + 62 + i * 21, ln, c.f(14), t["muted"], r.width() - 330)
+    sk().tx(c, p, r.right() - 20, r.y() + 26, it["status"], c.f(14, True), t["text"], 190, "r")
+    if it["updated"] not in ("", "—"):
+        sk().tx(c, p, r.right() - 20, r.y() + 58, it["updated"], c.nf(13), t["muted"], 190, "r")
+
+
+def r_root(c, p, r, it, sel, hov, row):
+    t = c.t
+    cy1, cy2 = r.y() + 12, r.y() + 32
+    fg = t["bg"] if sel else t["text"]
+    if sel:
+        c.eng.box(p, r, t["text"])
+    f = c.mono(13)
+    s = "%-2d %s  [%s]  %s" % (row + 1, "├─" if True else "", it["status"], it["name"])
+    sk().tx(c, p, r.x() + 8, cy1, s, c.mono(13, True), fg, r.width() - 16)
+    sk().tx(c, p, r.x() + 40, cy2, "%s · %s" % (it["gives"], it["evidence"]), f, t["bg"] if sel else t["muted"], r.width() - 60)
+
+
+def r_phosphor(c, p, r, it, sel, hov, row):
+    """A text-mode window per source: a ruled frame, its title in the top edge, one key and value per line."""
+    t = c.t
+    e = c.eng
+    cr = r.adjusted(2, 8, -2, -6)
+    e.box(p, cr, t["select"] if sel else None, t["accent"], 1)
+    e.box(p, cr.adjusted(3, 3, -3, -3), None, t["border"], 1)
+    title = " [%d] %s " % (row + 1, it["name"].upper())
+    f = c.mono(13, True)
+    tw = min(cr.width() - 220, sk().twid(title, f))
+    e.box(p, QRectF(cr.x() + 14, cr.y() - 8, tw + 4, 16), t["bg"])
+    sk().tx(c, p, cr.x() + 16, cr.y(), title, f, t["accent"], tw)
+    st = " %s " % it["status"].upper()
+    sw = sk().twid(st, c.mono(12, True))
+    e.box(p, QRectF(cr.right() - sw - 18, cr.y() - 8, sw + 4, 16), t["bg"])
+    sk().tx(c, p, cr.right() - sw - 16, cr.y(), st, c.mono(12, True), src_status_col(c, it))
+    y = cr.y() + 28
+    for lab, val in ((T("Gives"), it["gives"]), (T("Evidence"), it["evidence"]),
+                     (T("Status"), it["status"]), (T("Updated"), it["updated"] or "-")):
+        sk().tx(c, p, cr.x() + 20, y, (lab.lower() + ":"), c.mono(12), t["muted"], 120)
+        sk().tx(c, p, cr.x() + 150, y, val, c.mono(12), t["text"], cr.width() - 170)
+        y += 20
+
+
+def _dash_box(c, p, rc, col, radius=0):
+    p.save()
+    p.setPen(c.eng.pen(col, 1.4, [4, 3]))
+    p.setBrush(Qt.NoBrush)
+    p.drawRoundedRect(rc, radius, radius) if radius else p.drawRect(rc)
+    p.restore()
+
+
+def add_row(c, p, r, it, sel, row):
+    """A helper waiting to be connected: the same record as a source, drawn dashed and empty, in the look's own idiom."""
+    t = c.t
+    e = c.eng
+    st = c.st if not c.legacy else ""
+    n, why = it["name"], it["gives"]
+    x, W = r.x(), r.width()
+    mu = t["muted"]
+    if st == "Sleek":
+        cr = r.adjusted(0, 6, 0, -6)
+        _dash_box(c, p, cr, t["border"], 14)
+        cx, cy = cr.x() + 46, cr.center().y()
+        e.dot(p, cx, cy, 18, t["accent"], a=.14)
+        sk().tx(c, p, cx, cy - 1, "+", c.f(24), t["accent"], 30, "c")
+        sk().tx(c, p, cx + 40, cy - 14, n, c.f(17, True), t["text"], W - 200)
+        sk().tx(c, p, cx + 40, cy + 12, why, c.f(14), mu, W - 200)
+    elif st == "Signal / Voltage":
+        cy = r.center().y()
+        xs = (14, W * .31, W * .58, W * .74, W * .87)
+        ws = (xs[1] - xs[0] - 6, xs[2] - xs[1] - 6, xs[3] - xs[2] - 6, xs[4] - xs[3] - 6, W - xs[4] - 14)
+        for i, (xx, w) in enumerate(zip(xs, ws)):
+            _dash_box(c, p, QRectF(x + xx, cy - 23, w, 46), t["border"], 2)
+        sk().tx(c, p, x + xs[0] + 12, cy, n.upper(), c.mono(14, True), t["text"], ws[0] - 24)
+        sk().tx(c, p, x + xs[1] + 12, cy, why, c.mono(12), mu, ws[1] + ws[2] - 12)
+        sk().tx(c, p, x + xs[3] + 12, cy, it["status"].upper(), c.mono(12, True), mu, ws[3] - 24)
+    elif st == "Atlas":
+        e.hline(p, x + 16, x + W - 16, r.bottom() - .5, t["border"], 1, dash=[1, 3])
+        sk().tx(c, p, x + 20, r.y() + 18, "[%d]" % (row + 1), c.serif(14), mu)
+        sk().tx(c, p, x + 64, r.y() + 20, n, c.serif(17, True), t["text"], W - 300)      # the same name as an occupied row; no "vacant", no italic placeholder
+        fi = c.serif(14)
+        fi.setItalic(True)
+        for i, ln in enumerate(e.wrap(why, fi, W - 300, 2)):
+            sk().tx(c, p, x + 64, r.y() + 44 + i * 18, ln, fi, mu)
+        sk().tx(c, p, x + W - 20, r.y() + 20, it["status"].lower(), fi, t["text"], al="r")
+    elif st == "Scope":
+        cr = r.adjusted(0, 4, 0, -4)
+        _dash_box(c, p, cr, t["border"], 3)
+        sk().tx(c, p, cr.x() + 22, cr.y() + 18, "IN %d" % (row + 1), c.mono(12, True), mu)
+        sk().tx(c, p, cr.x() + 80, cr.y() + 18, n, c.mono(14, True), t["text"], cr.width() - 420)
+        sk().tx(c, p, cr.x() + 80, cr.y() + 42, why, c.mono(12), mu, cr.width() - 420)
+        for i in range(10):
+            e.box(p, QRectF(cr.right() - 230 + i * 20, cr.y() + 14, 16, 12), None, t["border"], 1)
+        sk().tx(c, p, cr.right() - 230, cr.y() + 42, it["status"].upper(), c.mono(12, True), mu, 200)
+    elif st == "Fiber":
+        cr = QRectF(x + 4, r.y() + 8, W - 56, r.height() - 16)
+        _dash_box(c, p, cr, t["border"], 12)
+        e.dot(p, cr.x() + 30, r.center().y(), 7, t["surf"], ring=t["border"])
+        sk().tx(c, p, cr.x() + 56, cr.y() + 28, n, c.f(16, True), t["text"], cr.width() - 90)
+        sk().tx(c, p, cr.x() + 56, cr.y() + 54, why, c.f(13), mu, cr.width() - 90)
+    elif st == "Blueprint":
+        cr = r.adjusted(10, 0, -10, 0)
+        e.box(p, cr, None, mu, 1)
+        sk().tx(c, p, cr.x() + 8, cr.center().y(), "S-%02d" % (row + 1), c.mono(12, True), mu)
+        _dash_box(c, p, QRectF(cr.x() + 58, cr.y() + 8, cr.width() - 68, cr.height() - 16), mu)
+        sk().tx(c, p, cr.x() + 72, cr.y() + 24, n, c.mono(13, True), t["text"], cr.width() - 100)
+        sk().tx(c, p, cr.x() + 72, cr.y() + 48, T("RESERVED") + " \u00b7 " + why, c.mono(12), mu, cr.width() - 100)
+    elif st == "Studio":
+        cr = r.adjusted(0, 4, 0, -4)
+        _dash_box(c, p, cr, t["border"], 6)
+        e.dot(p, cr.x() + 32, cr.center().y(), 10, t["bg"], ring=t["border"])
+        sk().tx(c, p, cr.x() + 130, cr.y() + 24, n.upper(), c.f(13, True), t["text"], cr.width() - 400)
+        sk().tx(c, p, cr.x() + 130, cr.y() + 46, why, c.f(13), mu, cr.width() - 400)
+        sk().tx(c, p, cr.right() - 108, cr.center().y(), it["status"].upper(), c.f(12, True), mu, 176, "c")
+    elif st == "Swiss":
+        e.hline(p, x + 8, x + W - 8, r.y() + 1, t["text"], 1, .4)
+        sk().tx(c, p, x + 16, r.y() + 40, "%02d" % (row + 1), c.nf(34, True), t["border"], 80)
+        sk().tx(c, p, x + 100, r.y() + 26, n, c.f(19, True), t["text"], W - 310)
+        for i, ln in enumerate(e.wrap(why, c.f(14), W - 330, 3)):
+            sk().tx(c, p, x + 100, r.y() + 62 + i * 21, ln, c.f(14), mu, W - 330)
+        sk().tx(c, p, x + W - 20, r.y() + 26, it["status"], c.f(14), mu, 190, "r")
+    elif st == "Root":
+        sk().tx(c, p, x + 8, r.y() + 12, "%-2d \u251c\u2500 [ -- ]  %s" % (row + 1, n), c.mono(13, True), mu, W - 16)
+        sk().tx(c, p, x + 40, r.y() + 32, why, c.mono(12), mu, W - 60)
+    elif st == "Phosphor":
+        cr = r.adjusted(2, 8, -2, -6)
+        _dash_box(c, p, cr, t["accent"])
+        title = " [%d] %s " % (row + 1, n.upper())
+        f = c.mono(13, True)
+        tw = min(cr.width() - 220, sk().twid(title, f))
+        e.box(p, QRectF(cr.x() + 14, cr.y() - 8, tw + 4, 16), t["bg"])
+        sk().tx(c, p, cr.x() + 16, cr.y(), title, f, mu, tw)
+        sk().tx(c, p, cr.x() + 20, cr.y() + 34, why, c.mono(12), t["text"], cr.width() - 40)
+        sk().tx(c, p, cr.x() + 20, cr.y() + 56, "status: " + it["status"], c.mono(12), mu, cr.width() - 40)
+    else:
+        sk().tx(c, p, x + 10, r.center().y(), n + " \u2014 " + why, c.f(13), mu, W - 20)
+
+
+def r_plain(c, p, r, it, sel, hov, row):
+    t = c.t
+    if sel:
+        c.eng.box(p, r, t["select"])
+    elif row % 2:
+        c.eng.box(p, r, t["raised"])
+    cy = r.center().y()
+    W = r.width()
+    for x, k, w in ((10, "name", .26), (.28, "gives", .24), (.54, "evidence", .14), (.69, "status", .13), (.83, "updated", .1)):
+        xx = r.x() + (x if x > 1 else x * W)
+        sk().tx(c, p, xx, cy, it[k], c.f(13), t["text"], W * w - 8)
+
+
+SRC_HEAD = {"Signal / Voltage": head_signal, "Blueprint": head_blueprint}
+SRC = {"Sleek": r_sleek, "Signal / Voltage": r_signal, "Atlas": r_atlas,
+       "Scope": r_scope, "Fiber": r_fiber, "Blueprint": r_blueprint,
+       "Studio": r_studio, "Swiss": r_swiss, "Root": r_root,
+       "Phosphor": r_phosphor, "": r_plain}
+
+
+# ---------------------------------------------------------------------------
+#  CardFrame: any widget inside the look's own page frame
+# ---------------------------------------------------------------------------
+class CardFrame(QtWidgets.QWidget):
+    def __init__(self, win, title, inner):
+        super().__init__()
+        self.win = win
+        self.title = title
+        self.inner = inner
+        self.lay = QtWidgets.QVBoxLayout(self)
+        self.lay.addWidget(inner)
+        self.restyle()
+
+    SW_HEAD = 30          # Swiss: a section title is 14 px bold over a 1 px rule, never a display heading
+
+    def _title_arg(self, c):
+        return None if (c.st == "Swiss" and self.title) else self.title
+
+    def restyle(self):
+        c = sk().ctx(self.win)
+        r = QRectF(0, 12, 400, 288)
+        img = QtGui.QImage(8, 8, QtGui.QImage.Format_ARGB32)
+        q = QtGui.QPainter(img)
+        cont = c.eng.paint_card(q, r, c.st, c.t, self._title_arg(c), dark=c.dark)
+        q.end()
+        l, t_, rr, b = cont.x() + 1, cont.y() + 1, 400 - cont.right() + 1, 300 - cont.bottom() + 1
+        if self._title_arg(c) is None and self.title:
+            t_ += self.SW_HEAD
+        self.lay.setContentsMargins(int(l), int(t_), int(rr), int(b))
+        self.update()
+
+    def paintEvent(self, _ev):
+        c = sk().ctx(self.win)
+        p = QtGui.QPainter(self)
+        p.setRenderHint(QtGui.QPainter.Antialiasing)
+        cont = c.eng.paint_card(p, QRectF(0.5, 12, self.width() - 1, self.height() - 13), c.st, c.t,
+                                self._title_arg(c), dark=c.dark)
+        if self._title_arg(c) is None and self.title:
+            sk().tx(c, p, cont.x(), cont.y() + 12, self.title, c.f(14, True), c.t["text"], cont.width())
+        if c.st == "Phosphor" and self.title:   # the legend sits on the frame: clear a gap behind it, as the record legends have
+            e = c.eng
+            f = e.font(c.st, e.T12, role="mono")
+            s = "> " + self.title
+            w = QtGui.QFontMetricsF(f).horizontalAdvance(s)
+            e.box(p, (6, 3, w + 8, 18), c.t["bg"])
+            e.text(p, 10, 4, s, f, c.t["accent"])
+        p.end()

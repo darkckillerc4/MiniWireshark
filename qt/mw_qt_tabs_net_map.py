@@ -1,0 +1,793 @@
+"""Map: ten plates (helper; registers nothing). `place(style, nodes, W, H, centre)` may move the nodes (each style has its own
+arrangement) and returns the router position; `paint(ink, canvas, W, H)` draws. Nodes: key x y label letter hollow alert kind w info."""
+import math
+import sys
+
+from PySide6.QtCore import QRectF, QPointF, Qt
+from PySide6.QtGui import QFontMetricsF, QPainterPath
+
+from mw_qt_app import T
+
+
+def B():
+    return sys.modules["mw_qt_tabs_net_a0board"]
+
+
+GROUPS = {"phone": "phone", "tablet": "phone", "computer": "computer", "this-pc": "computer", "tv": "tv", "console": "tv",
+          "speaker": "tv", "printer": "printer", "camera": "camera", "router": "router"}
+
+
+def glyph(ink, x, y, kind, s, col, fill=None, lw=1.6):
+    """A small device-kind pictogram, centred on x, y, about s px."""
+    p = ink.p; g = GROUPS.get(kind, "iot"); r = s / 2
+    p.setBrush(ink.e.C(fill) if fill else Qt.NoBrush); p.setPen(ink.e.pen(col, lw))
+    if g == "phone":
+        p.drawRoundedRect(QRectF(x - r * .45, y - r * .8, r * .9, r * 1.6), 2, 2)
+    elif g == "computer":
+        p.drawRect(QRectF(x - r * .85, y - r * .6, r * 1.7, r * 1.05)); p.drawLine(QPointF(x - r * .5, y + r * .8), QPointF(x + r * .5, y + r * .8))
+    elif g == "tv":
+        p.drawRect(QRectF(x - r * .9, y - r * .6, r * 1.8, r * 1.1)); p.drawLine(QPointF(x - r * .4, y + r * .8), QPointF(x + r * .4, y + r * .8))
+        p.drawLine(QPointF(x - r * .3, y - r * .9), QPointF(x, y - r * .6))
+    elif g == "printer":
+        p.drawRect(QRectF(x - r * .85, y - r * .2, r * 1.7, r * .8)); p.drawRect(QRectF(x - r * .5, y - r * .8, r, r * .6))
+    elif g == "camera":
+        p.drawEllipse(QPointF(x, y), r * .75, r * .75); p.drawEllipse(QPointF(x, y), r * .28, r * .28)
+    elif g == "router":
+        p.drawRect(QRectF(x - r * .9, y - r * .1, r * 1.8, r * .7)); p.drawLine(QPointF(x - r * .6, y - r * .1), QPointF(x - r * .8, y - r * .9)); p.drawLine(QPointF(x + r * .6, y - r * .1), QPointF(x + r * .8, y - r * .9))
+    else:
+        p.drawEllipse(QPointF(x, y), r * .6, r * .6)
+    p.setBrush(Qt.NoBrush)
+
+
+def conf(ink, x, y, letter, col):
+    """How sure the device is real: nothing (high), half dot (medium), hollow (low), "?" (unconfirmed)."""
+    p = ink.p; r = 3.2
+    if letter == "H":
+        return 0
+    p.setPen(ink.e.pen(col, 1.3)); p.setBrush(Qt.NoBrush)
+    if letter == "M":
+        p.drawEllipse(QPointF(x, y), r, r); p.setBrush(ink.e.C(col)); p.setPen(Qt.NoPen); p.drawPie(QRectF(x - r, y - r, 2 * r, 2 * r), 90 * 16, 180 * 16)
+    elif letter == "L":
+        p.drawEllipse(QPointF(x, y), r, r)
+    else:
+        ink.tx(x - 3, y - 8, "?", 12, col, True)
+    p.setBrush(Qt.NoBrush)
+    return 10
+
+
+def edge_w(n):
+    return 1 + min(2.5, math.log2(1 + n.get("w", 0) / 5000.0) / 3)
+
+
+def lab(ink, n, x, y, align="c", px=12, role=None, text=None, w=170, bold=False, caps=False):
+    """A node's label on a bg plate (a line never runs through a word)."""
+    t = ink.t
+    s = text if text is not None else n["label"]
+    if caps:
+        s = s.upper()
+    f = ink.f(px, bold, role)
+    s = ink.e.fit(s, f, w)
+    tw = QFontMetricsF(f).horizontalAdvance(s); h = QFontMetricsF(f).height()
+    x0 = x - tw / 2 if align == "c" else x if align == "l" else x - tw
+    ink.rect(QRectF(x0 - 3, y - 1, tw + 6 + (10 if n["letter"] not in ("H",) else 0), h + 2), t["bg"], None, 1, 2, .85)
+    col = t["danger"] if n["alert"] else t["muted"] if n["hollow"] else t["text"]
+    ink.e.text(ink.p, x0, y, s, f, col, "l", raw=True)
+    c = conf(ink, x0 + tw + 8, y + h / 2, n["letter"], col)
+    if n["alert"]:
+        ink.p.setPen(ink.e.pen(t["danger"], 1.5)); ink.p.setBrush(Qt.NoBrush); ink.p.drawRect(QRectF(x0 - 4, y - 2, tw + 8 + c, h + 4))
+    return tw
+
+
+def ptx(ink, x, y, s, px, col, bold=False, role=None, align="l", pad=3):
+    """Text on an opaque plate in the page colour: lines and rings drawn earlier never run through its letters."""
+    f = ink.f(px, bold, role); fm = QFontMetricsF(f); tw = fm.horizontalAdvance(s)
+    x0 = x - tw / 2 if align == "c" else x - tw if align == "r" else x
+    ink.rect(QRectF(x0 - pad, y - 1, tw + 2 * pad, fm.height() + 2), ink.t["bg"], None, 1, 2)
+    return ink.tx(x, y, s, px, col, bold, role, align=align)
+
+
+def sel_ring(ink, x, y, r, sel):
+    if sel:
+        ink.p.setBrush(Qt.NoBrush); ink.p.setPen(ink.e.pen(ink.t["select"], 3)); ink.p.drawEllipse(QPointF(x, y), r + 5, r + 5)
+        ink.p.setPen(ink.e.pen(ink.t["accent"], 1.5)); ink.p.drawEllipse(QPointF(x, y), r + 5, r + 5)
+
+
+def ring_place(nodes, W, H, cx=None, cy=None, k=.42):
+    cx = W / 2 if cx is None else cx; cy = H / 2 if cy is None else cy
+    n = len(nodes)
+    if not n:
+        return (cx, cy)
+    R = k * min(W, H)
+    rings = 1 if n <= 14 else 2 if n <= 34 else 3
+    per = [max(1, round(n * (i + 1) / sum(range(1, rings + 1)))) for i in range(rings)]
+    i = 0
+    for ri in range(rings):
+        cnt = per[ri] if ri < rings - 1 else n - i
+        rr = R * (0.62 + 0.38 * ri / max(1, rings - 1)) if rings > 1 else R * .86
+        for j in range(cnt):
+            if i >= n:
+                break
+            a = -math.pi / 2 + 2 * math.pi * (j + .5 * (ri % 2)) / max(1, cnt)
+            nodes[i]["x"], nodes[i]["y"] = cx + rr * math.cos(a), cy + rr * math.sin(a); i += 1
+    return (cx, cy)
+
+
+def kcol(ink, kind):
+    ks = ink.e.kind_set(ink.style, ink.dark); g = GROUPS.get(kind, "iot")
+    return {"phone": ks["device"], "computer": ks["device"], "tv": ks["other"] or ks["device"], "printer": ks["lookup"], "camera": ks["secure"], "iot": ks["other"] or ks["lookup"]}.get(g, ks["device"])
+
+
+class M:
+    beg = False
+    pad = 24
+
+    def place(self, nodes, W, H):
+        return ring_place(nodes, W, H)
+
+    def bg(self, ink, W, H, r):
+        pass
+
+    def edges(self, ink, nodes, r, sel):
+        pass
+
+    def node(self, ink, n, r, sel):
+        pass
+
+    def fg(self, ink, W, H, r):
+        pass
+
+    def router(self, ink, r):
+        pass
+
+
+def edge_line(ink, r, n, col, a=.35, dash=None, wmul=1):
+    ink.p.setPen(ink.e.pen(col, edge_w(n) * wmul, dash or ([4, 3] if n["hollow"] else None), a)); ink.p.drawLine(QPointF(*r), QPointF(n["x"], n["y"]))
+
+
+# ------------------------------------------------------------------ Sleek: floating orbits, curved edges
+class Sleek(M):
+    PW = 270                                                # the ranked list at the right
+
+    def _pw(self, W):
+        return self.PW if W >= 980 else 0
+
+    def place(self, nodes, W, H):
+        """Busiest first, nearest the router and largest; an ellipse that uses the canvas; the ranked list sits at the right."""
+        pw = self._pw(W); cx, cy = (W - pw) / 2, H / 2 - 6
+        nodes.sort(key=lambda n: (-n["w"], n["label"]))
+        top = max([n["w"] for n in nodes] + [1]); cnt = max(1, len(nodes))
+        self.rx, self.ry = .44 * (W - pw) - 40, .42 * H - 20
+        for i, n in enumerate(nodes):
+            sh = n["w"] / top; n["share"] = sh
+            a = -math.pi / 2 + 2 * math.pi * ((i * 0.382 * 1.0) % 1.0 if cnt > 2 else i / cnt) + (0.3 if cnt > 2 else 0)
+            rr = (.62 + .38 * (i / max(1, cnt - 1))) if cnt > 1 else .7       # rank decides the distance
+            n["x"], n["y"] = cx + self.rx * rr * math.cos(a), cy + self.ry * rr * math.sin(a)
+        return (cx, cy)
+
+    def edges(self, ink, nodes, r, sel):
+        t = ink.t; p = ink.p
+        for n in nodes:
+            mx, my = (r[0] + n["x"]) / 2, (r[1] + n["y"]) / 2
+            dx, dy = n["x"] - r[0], n["y"] - r[1]; L = math.hypot(dx, dy) or 1
+            cx, cy = mx - dy / L * L * .12, my + dx / L * L * .12
+            pa = QPainterPath(QPointF(*r)); pa.quadTo(QPointF(cx, cy), QPointF(n["x"], n["y"]))
+            wd = 1 + 6 * n.get("share", 0) ** .6                  # the line's weight is the device's share of the busiest
+            p.setBrush(Qt.NoBrush); p.setPen(ink.e.pen(t["text"], wd, [4, 4] if n["hollow"] else None, .18 + .4 * n.get("share", 0))); p.drawPath(pa)
+
+    def bg(self, ink, W, H, r):
+        t = ink.t
+        for rr in (.46, .73, 1.0):
+            ink.p.setBrush(Qt.NoBrush); ink.p.setPen(ink.e.pen(t["border"], 1, None, .7))
+            ink.p.drawEllipse(QPointF(*r), self.rx * rr, self.ry * rr)
+
+    def node(self, ink, n, r, sel):
+        t = ink.t; c = kcol(ink, n["kind"]); x, y = n["x"], n["y"]
+        k = 14 + 30 * n.get("share", 0) ** .55                      # radius: a bigger mark is a busier device
+        ink.dot(x, y, k + 10, c, None, .10)
+        ink.rect(QRectF(x - k, y - k, 2 * k, 2 * k), t["surf"], t["danger"] if n["alert"] else c, 2 if not n["hollow"] else 1.2, k)
+        glyph(ink, x, y, n["kind"], k * .8, c if not n["hollow"] else t["muted"])
+        sel_ring(ink, x, y, k, sel)
+        lab(ink, n, x, y + k + 6, text="%s  %s" % (n["label"], ink.e.fmt_size(n["w"])) if n["w"] else None)
+
+    def fg(self, ink, W, H, r):
+        t = ink.t; pw = self._pw(W)
+        ink.tx(24, H - 30, T("Busiest devices are larger, closer and joined by a thicker line."), 12, t["muted"])
+        if not pw:
+            return
+        x0, y0, w = W - pw + 10, 24, pw - 34
+        ink.rect(QRectF(x0, y0, w, min(H - 60, 60 + 46 * len(self.nodes))), t["surf"], t["border"], 1, 12)
+        ink.tx(x0 + 16, y0 + 14, T("Busiest first"), 13, t["muted"], True)
+        top = max([n["w"] for n in self.nodes] + [1])
+        for i, n in enumerate(self.nodes[:int((H - 140) // 46)]):
+            y = y0 + 44 + i * 46; c = kcol(ink, n["kind"])
+            ink.tx(x0 + 16, y, n["label"], 13, t["text"], False, w=w - 100)
+            ink.tx(x0 + w - 16, y, ink.e.fmt_size(n["w"]), 13, t["muted"], False, align="r", w=84)
+            ink.rect(QRectF(x0 + 16, y + 22, w - 32, 6), t["border"], None, 1, 3, .7)
+            ink.rect(QRectF(x0 + 16, y + 22, max(3, (w - 32) * n["w"] / top), 6), c, None, 1, 3)
+
+    def router(self, ink, r):
+        t = ink.t
+        ink.dot(r[0], r[1], 44, t["accent"], None, .12); ink.dot(r[0], r[1], 30, t["accent"])
+        glyph(ink, r[0], r[1], "router", 32, t["on_accent"], None, 2)
+        ptx(ink, r[0], r[1] + 38, T("Router"), 13, t["text"], True, align="c")
+
+
+# ------------------------------------------------------------------ Signal: a schematic transit map
+class Signal(M):
+    def place(self, nodes, W, H):
+        rx, ry = 90, H / 2
+        groups = {}
+        for n in nodes:
+            groups.setdefault(GROUPS.get(n["kind"], "iot"), []).append(n)
+        cap = max(2, int((W - 560) // 150)); lanes = []
+        for g, ns in groups.items():
+            for i in range(0, len(ns), cap):
+                lanes.append((g, ns[i:i + cap]))
+        self.lanes = lanes; nl = max(1, len(lanes)); step = min(120, (H - 100) / nl)
+        self.W = W; sx = min(260, (W - 560) / max(1, max([len(l[1]) for l in lanes] + [1])))
+        for li, (g, ns) in enumerate(lanes):
+            y = ry + (li - (nl - 1) / 2) * step
+            for j, n in enumerate(ns):
+                n["x"], n["y"] = 290 + j * sx, y
+        self.ry = ry
+        return (rx, ry)
+
+    def edges(self, ink, nodes, r, sel):
+        t = ink.t; p = ink.p; ks = ink.e.kind_set(ink.style, ink.dark)
+        for li, (g, ns) in enumerate(self.lanes):
+            if not ns:
+                continue
+            y = ns[0]["y"]; col = [t["accent"], ks["lookup"], ks["secure"], ks["other"] or t["info"], ks["device"]][li % 5]
+            pa = QPainterPath(QPointF(*r)); pa.lineTo(150, r[1]); d = abs(y - r[1]); pa.lineTo(150 + d, y) if d else None; pa.lineTo(ns[-1]["x"], y)
+            p.setBrush(Qt.NoBrush); p.setPen(ink.e.pen(col, 9)); p.drawPath(pa)
+            p.setPen(ink.e.pen(t["bg"], 3)); p.drawPath(pa)
+
+    def node(self, ink, n, r, sel):
+        t = ink.t; x, y = n["x"], n["y"]
+        ink.rect(QRectF(x - 11, y - 11, 22, 22), t["bg"], t["danger"] if n["alert"] else t["text"], 4, 11)
+        if n["hollow"]:
+            ink.dot(x, y, 3, t["muted"])
+        sel_ring(ink, x, y, 11, sel)
+        lab(ink, n, x, y + 17, "c", 13, None, None, 140)
+        top = max([m["w"] for m in self.nodes] + [1]); self._top = top
+
+    def fg(self, ink, W, H, r):
+        """The traffic column: each line's total, with a bar to the busiest line."""
+        t = ink.t; x0 = W - 250; w = 210
+        ink.tx(x0, 14, T("Data moved"), 12, t["muted"], True)
+        ink.hl(x0, x0 + w, 34, t["text"], 2)
+        top = max([sum(n["w"] for n in ns) for _g, ns in self.lanes] + [1])
+        for li, (g, ns) in enumerate(self.lanes):
+            if not ns:
+                continue
+            y = ns[0]["y"]; v = sum(n["w"] for n in ns)
+            ink.tx(x0 + w, y - 22, ink.e.fmt_size(v), 15, t["text"], True, align="r", num=True)
+            ink.rect(QRectF(x0, y + 2, w, 8), t["border"], None, 1, 0, .8)
+            ink.rect(QRectF(x0, y + 2, max(3, w * v / top), 8), t["accent"], None, 1, 0)
+            ink.tx(x0, y - 22, ", ".join(n["label"] for n in ns)[:26], 12, t["muted"], False, w=w - 70)
+
+    def router(self, ink, r):
+        t = ink.t
+        ink.rect(QRectF(r[0] - 30, r[1] - 30, 60, 60), t["text"], None, 1, 30); ink.rect(QRectF(r[0] - 20, r[1] - 20, 40, 40), t["bg"], None, 1, 20)
+        ptx(ink, r[0], r[1] + 36, T("Router"), 13, t["text"], True, align="c")
+
+
+# ------------------------------------------------------------------ Atlas: a plate with graticule, contours, compass, scale bar
+class Atlas(M):
+    def bg(self, ink, W, H, r):
+        t = ink.t; p = ink.p
+        for x in range(0, int(W), 80):
+            ink.vl(x, 0, H, t["border"], 1, .6)
+        for y in range(0, int(H), 80):
+            ink.hl(0, W, y, t["border"], 1, .6)
+        for k in (.17, .30, .43):
+            p.setBrush(Qt.NoBrush); p.setPen(ink.e.pen(t["muted"], 1, [2, 5], .7)); p.drawEllipse(QPointF(*r), k * min(W, H) * 1.05, k * min(W, H) * 1.05)
+        ink.rect(QRectF(10, 10, W - 20, H - 20), None, t["text"], 2); ink.rect(QRectF(16, 16, W - 32, H - 32), None, t["text"], .8)
+
+    def edges(self, ink, nodes, r, sel):
+        for n in nodes:
+            edge_line(ink, r, n, ink.t["text"], .55, [8, 3] if not n["hollow"] else [2, 4])
+
+    def node(self, ink, n, r, sel):
+        t = ink.t; x, y = n["x"], n["y"]; c = t["danger"] if n["alert"] else t["text"]
+        pa = QPainterPath(QPointF(x, y - 8)); pa.lineTo(x + 7, y); pa.lineTo(x, y + 8); pa.lineTo(x - 7, y); pa.closeSubpath()
+        ink.p.setPen(ink.e.pen(c, 1.6)); ink.p.setBrush(ink.e.C(t["surf"]) if not n["hollow"] else Qt.NoBrush); ink.p.drawPath(pa); ink.p.setBrush(Qt.NoBrush)
+        sel_ring(ink, x, y, 8, sel)
+        lab(ink, n, x + (12 if x >= r[0] else -12), y - 8, "l" if x >= r[0] else "r", 13, "serif")
+
+    def router(self, ink, r):
+        t = ink.t
+        ink.p.setPen(ink.e.pen(t["accent"], 2)); ink.p.setBrush(ink.e.C(t["surf"])); ink.p.drawEllipse(QPointF(*r), 14, 14); ink.p.setBrush(Qt.NoBrush)
+        ink.dot(r[0], r[1], 4, t["accent"])
+        ptx(ink, r[0], r[1] + 20, T("Router"), 15, t["text"], True, "serif", align="c")
+
+    def fg(self, ink, W, H, r):
+        t = ink.t; p = ink.p; cx, cy, R = 70, H - 80, 34
+        p.setPen(ink.e.pen(t["text"], 1.3)); p.setBrush(Qt.NoBrush); p.drawEllipse(QPointF(cx, cy), R * .55, R * .55)
+        for i in range(8):
+            a = math.pi / 4 * i; L = R if i % 2 == 0 else R * .6
+            pa = QPainterPath(QPointF(cx + math.cos(a) * L, cy + math.sin(a) * L)); pa.lineTo(cx + math.cos(a + .35) * R * .2, cy + math.sin(a + .35) * R * .2); pa.lineTo(cx, cy)
+            p.setBrush(ink.e.C(t["text"]) if i % 2 == 0 else Qt.NoBrush); p.drawPath(pa)
+        ink.tx(cx - 4, cy - R - 20, "N", 14, t["text"], True, "serif")
+        x0 = W - 190; y0 = H - 44
+        for i in range(4):
+            ink.rect(QRectF(x0 + i * 30, y0, 30, 6), t["text"] if i % 2 == 0 else None, t["text"], 1)
+        ink.tx(x0, y0 + 10, "0", 12, t["text"], False, "serif"); ink.tx(x0 + 120, y0 + 10, T("1 hop"), 12, t["text"], False, "serif", align="r")
+
+
+# ------------------------------------------------------------------ Scope: radar with sweep and range rings
+LIVE = [True]          # False after Stop: no sweep, nothing moves
+
+
+class Scope(M):
+    def bg(self, ink, W, H, r):
+        t = ink.t; p = ink.p; R = .45 * min(W, H)
+        ink.rect(QRectF(8, 8, W - 16, H - 16), t["raised"], t["border"], 2, 3)
+        for i, k in enumerate((.25, .5, .75, 1.0)):
+            p.setBrush(Qt.NoBrush); p.setPen(ink.e.pen(t["border"], 1.3)); p.drawEllipse(QPointF(*r), R * k, R * k)
+        ink.hl(r[0] - R, r[0] + R, r[1], t["border"], 1); ink.vl(r[0], r[1] - R, r[1] + R, t["border"], 1)
+        if not LIVE[0]:
+            return                                                  # idle: rings only, no live sweep
+        a = -50 * 16; p.setPen(Qt.NoPen)
+        for k in range(12):                                         # the sweep wedge, fading behind the beam
+            c = ink.e.C(t["accent"], .20 * (1 - k / 12.0)); p.setBrush(c); p.drawPie(QRectF(r[0] - R, r[1] - R, 2 * R, 2 * R), a + k * 16 * 2, 2 * 16)
+        p.setBrush(Qt.NoBrush); ink.e.pen(t["accent"], 2)
+        p.setPen(ink.e.pen(t["accent"], 2)); ang = math.radians(50); p.drawLine(QPointF(*r), QPointF(r[0] + R * math.cos(ang), r[1] - R * math.sin(ang)))
+
+    def edges(self, ink, nodes, r, sel):
+        for n in nodes:
+            edge_line(ink, r, n, ink.t["accent"], .25, [2, 4], .8)
+
+    def fg(self, ink, W, H, r):          # the ring labels last, each on a page-colour plate: no link or name runs through them
+        t = ink.t; R = .45 * min(W, H)
+        for i, k in enumerate((.25, .5, .75, 1.0)):
+            x, y = r[0] + R * k + 4, r[1] - 16 - 14 * (i % 2)
+            if not self.beg:
+                ptx(ink, x, y, ("%d " % (i + 1)) + T("hop"), 12, t["muted"], False, "mono")
+            elif i in (0, 3):                                       # plain words: nearer the router / further out
+                ptx(ink, x, y, T("Close") if i == 0 else T("Further"), 12, t["muted"], False, "mono")
+
+    def node(self, ink, n, r, sel):
+        t = ink.t; x, y = n["x"], n["y"]; c = t["danger"] if n["alert"] else t["muted"] if n["hollow"] else t["accent"]
+        ink.dot(x, y, 9, c, None, .15); ink.dot(x, y, 4.5, c)
+        sel_ring(ink, x, y, 9, sel)
+        lab(ink, n, x + 12, y - 8, "l", 12, "mono") if x >= r[0] else lab(ink, n, x - 12, y - 8, "r", 12, "mono")
+
+    def router(self, ink, r):
+        t = ink.t; ink.dot(r[0], r[1], 7, t["accent"]); ink.p.setPen(ink.e.pen(t["accent"], 1.5)); ink.p.drawEllipse(QPointF(*r), 11, 11)
+        ink.tx(r[0] + 14, r[1] + 8, T("Router") if self.beg else T("Router").upper(), 12, t["accent"], True, "mono")
+
+
+# ------------------------------------------------------------------ Fiber: layered lanes, left to right, glowing cables
+class Fiber(M):
+    def place(self, nodes, W, H):
+        n = len(nodes); cols = 1 if n <= 8 else 2 if n <= 18 else 3
+        per = max(1, math.ceil(n / cols)); step = min(64, (H - 60) / per)
+        for i, nd in enumerate(nodes):
+            c, rr = divmod(i, per)
+            nd["x"] = W * .5 + c * (W * .5 - 120) / max(1, cols) + 60; nd["y"] = H / 2 + (rr - (per - 1) / 2) * step
+        return (110, H / 2)
+
+    def edges(self, ink, nodes, r, sel):
+        t = ink.t; p = ink.p
+        for n in nodes:
+            pa = QPainterPath(QPointF(r[0] + 40, r[1])); mx = (r[0] + n["x"]) / 2 + 20
+            pa.cubicTo(QPointF(mx, r[1]), QPointF(mx, n["y"]), QPointF(n["x"] - 34, n["y"]))
+            p.setBrush(Qt.NoBrush)
+            p.setPen(ink.e.pen(t["accent"], edge_w(n) * 4, None, .10)); p.drawPath(pa)
+            p.setPen(ink.e.pen(t["accent"], edge_w(n), [5, 4] if n["hollow"] else None, .8)); p.drawPath(pa)
+
+    def node(self, ink, n, r, sel):
+        t = ink.t; x, y = n["x"], n["y"]; c = t["danger"] if n["alert"] else kcol(ink, n["kind"])
+        ink.rect(QRectF(x - 34, y - 16, 68 + 0, 32), t["surf"], c, 1.5, 8)
+        for i in range(3):
+            ink.dot(x - 22 + i * 10, y + 8, 2, c if not n["hollow"] else t["muted"])
+        glyph(ink, x + 16, y - 2, n["kind"], 18, c)
+        sel_ring(ink, x, y, 20, sel)
+        lab(ink, n, x + 42, y - 8, "l", 12, None, None, 190)
+
+    def router(self, ink, r):
+        t = ink.t
+        ink.rect(QRectF(r[0] - 40, r[1] - 26, 80, 52), t["surf"], t["accent"], 2, 10)
+        for i in range(5):
+            ink.dot(r[0] - 24 + i * 12, r[1] + 12, 2.5, t["accent"]); 
+        ptx(ink, r[0], r[1] - 14, T("Router"), 13, t["text"], True, align="c")
+
+
+# ------------------------------------------------------------------ Blueprint: a floor plan sheet with balloons and dimensions
+class Blueprint(M):
+    def place(self, nodes, W, H):
+        return ring_place(nodes, W - 220, H - 60, (W - 220) / 2 + 20, H / 2 - 10, .46)
+
+    def bg(self, ink, W, H, r):
+        t = ink.t
+        for x in range(0, int(W), 24):
+            ink.vl(x, 0, H, t["text"], .5, .07)
+        for y in range(0, int(H), 24):
+            ink.hl(0, W, y, t["text"], .5, .07)
+        ink.rect(QRectF(10, 10, W - 20, H - 20), None, t["text"], 2)
+        ink.rect(QRectF(26, 26, W - 220, H - 92), None, t["text"], 1.2, 0)                         # the room outline
+        ink.rect(QRectF(30, 30, W - 228, H - 100), None, t["text"], .7)
+        for i, z in enumerate("ABCD"):
+            ink.tx(34 + i * (W - 230) / 4 + (W - 230) / 8, 14, z, 12, t["muted"], True, "mono", align="c")
+
+    def edges(self, ink, nodes, r, sel):
+        t = ink.t
+        for n in nodes:
+            ink.p.setPen(ink.e.pen(t["text"], 1.2, [6, 3] if not n["hollow"] else [2, 3], .75)); ink.p.drawLine(QPointF(*r), QPointF(n["x"], n["y"]))
+        for n in nodes:              # every figure after every line: no later line runs through a figure
+            if n.get("w"):
+                # the figure sits where no other device's name or balloon is: try along the line from the middle outwards
+                def clear(mx, my, n=n):
+                    b = QRectF(mx - 22, my - 16, 60, 16)
+                    if abs(mx - r[0]) < 40 and abs(my - r[1]) < 30:      # not on the router
+                        return False
+                    for o in nodes:
+                        if o["x"] - 80 < b.right() and o["x"] + 80 > b.left() and o["y"] - 18 < b.bottom() and o["y"] + 40 > b.top():
+                            return False
+                    return True
+                pos = None
+                for f in (.5, .42, .58, .34, .66, .26, .74, .18, .82, .12, .88):
+                    mx, my = r[0] + (n["x"] - r[0]) * f, r[1] + (n["y"] - r[1]) * f
+                    if clear(mx, my):
+                        pos = (mx, my); break
+                if pos is None:      # no spot is clear of every name: leave the figure out (the Data column lists it)
+                    continue
+                ptx(ink, pos[0] - 20, pos[1] - 14, ink.e.fmt_size(n["w"]), 12, t["muted"], False, "mono")
+
+    def node(self, ink, n, r, sel):
+        t = ink.t; x, y = n["x"], n["y"]; c = t["danger"] if n["alert"] else t["text"]
+        ink.rect(QRectF(x - 15, y - 15, 30, 30), t["bg"], c, 1.6, 15)
+        ink.tx(x, y - 9, "%d" % n["i"], 14, c, True, "mono", align="c", num=True)
+        sel_ring(ink, x, y, 15, sel)
+        lab(ink, n, x, y + 20, "c", 12, None, None, 150)
+
+    def router(self, ink, r):
+        t = ink.t
+        ink.rect(QRectF(r[0] - 16, r[1] - 16, 32, 32), t["bg"], t["accent"], 2.5); ink.tx(r[0], r[1] - 8, "R", 14, t["accent"], True, "mono", align="c")
+
+    def fg(self, ink, W, H, r):
+        t = ink.t; x0 = W - 276; y0 = 26
+        ink.rect(QRectF(x0, y0, 250, H - 92), None, t["text"], 1.2)
+        ink.tx(x0 + 242, y0 + 6, T("Data"), 12, t["muted"], True, align="r")
+        ink.tx(x0 + 8, y0 + 6, T("Devices").upper(), 12, t["text"], True)
+        for k, n in enumerate(self.nodes[:int((H - 130) // 20)]):
+            c = t["danger"] if n["alert"] else t["muted"] if n["hollow"] else t["text"]
+            ink.tx(x0 + 8, y0 + 30 + k * 20, "%d" % n["i"], 12, c, True, "mono", num=True); ink.tx(x0 + 30, y0 + 30 + k * 20, n["label"], 12, c, False, w=150); ink.tx(x0 + 242, y0 + 30 + k * 20, ink.e.fmt_size(n["w"]) if n["w"] else "-", 12, c, False, "mono", align="r", w=64, num=True)
+        ink.rect(QRectF(W - 276, H - 62, 250, 36), None, t["text"], 1.2)
+        ink.tx(W - 268, H - 58, T("Map of your network"), 12, t["text"], True, w=236); ink.tx(W - 268, H - 42, T("Scale: not to scale"), 12, t["muted"], False, w=236)
+
+
+# ------------------------------------------------------------------ Studio: a patch bay
+class Studio(M):
+    """A patch bay: the router is a rack unit, every device a big channel tile; the group is centred in the canvas."""
+    TW, TH, SP = 132, 108, 148
+
+    def place(self, nodes, W, H):
+        n = len(nodes); self.W = W
+        per0 = max(1, min(max(n, 1), int((W - 80) // 148)))
+        sp = max(148, min(230, (W - 80) / max(1, per0)))          # tiles grow to the width they are given
+        self.SP = sp; self.TW = sp - 16; self.TH = int(min(sp * 1.0, 210))
+        self.top_w = max([x["w"] for x in nodes] + [1])
+        per = per0
+        if n > per:
+            per = max(1, math.ceil(n / math.ceil(n / per)))   # even rows (4+3), never one long row and a stub
+        self.per = per; rows = math.ceil(n / per) if n else 1
+        # every row must fit above the legend: the tiles give up height, not the last row
+        self.TH = int(max(100, min(self.TH, (H - 70 - 70 - 70) / rows - 16)))
+        off = 150 if H >= 520 else 118           # a short canvas: the cables run a little shorter, the legend keeps its own row
+        total = 70 + off - 80 + rows * (self.TH + 16)
+        top = max(40 if H >= 520 else 24, (H - total) / 2 - 10); self.top = top
+        for i, nd in enumerate(nodes):
+            r_, c = divmod(i, per); cnt = min(per, n - r_ * per)
+            nd["x"] = W / 2 + (c - (cnt - 1) / 2) * self.SP; nd["y"] = top + off + r_ * (self.TH + 16)
+        return (W / 2, top + 30)
+
+    def edges(self, ink, nodes, r, sel):
+        t = ink.t; p = ink.p
+        top_w = max([x["w"] for x in nodes] + [1])
+        for i, n in enumerate(nodes):
+            jx = r[0] + (i % self.per - (min(self.per, len(nodes)) - 1) / 2) * min(22, 560 / max(1, self.per))
+            pa = QPainterPath(QPointF(jx, r[1] + 26)); sag = 30 + (i % 3) * 12
+            pa.cubicTo(QPointF(jx, r[1] + 26 + sag), QPointF(n["x"], n["y"] - 24 - sag * .4), QPointF(n["x"], n["y"] - 18))
+            p.setBrush(Qt.NoBrush); kc = t["danger"] if n["alert"] else t["accent"] if (n["w"] and n["w"] >= top_w) else t["muted"]    # colour means something: an alert, or the busiest
+            p.setPen(ink.e.pen(kc, 3, [5, 4] if n["hollow"] else None, .85 if kc != t["muted"] else .55)); p.drawPath(pa)
+
+    def node(self, ink, n, r, sel):
+        """Four stacked rows that never share a line: port + icon, the name, the level bar, the amount."""
+        t = ink.t; x, y = n["x"], n["y"]; c = t["danger"] if n["alert"] else t["border"]
+        top = y - 18; TH = self.TH
+        ink.rect(QRectF(x - self.TW / 2, top, self.TW, TH), t["surf"], c, 1.5, 4)
+        ink.dot(x, top + 11, 6, t["bg"], t["rail"]); ink.dot(x, top + 11, 2.6, t["muted"])
+        glyph(ink, x, top + 31, n["kind"], 16, t["muted"], None, 1.4)
+        sel_ring(ink, x, top + 11, 7, sel)
+        px = next((q for q in (13, 12, 11) if ink.tw(n["label"], q) + 22 <= self.TW - 8), 11)       # the whole name: shrink, never cut
+        lab(ink, n, x, top + 45 + (13 - px) // 2, "c", px, None, None, self.TW - 8)
+        bw = self.TW - 28; by = top + TH - 29
+        ink.rect(QRectF(x - bw / 2, by, bw, 5), t["bg"], t["rail"], 1, 2)
+        ink.rect(QRectF(x - bw / 2, by, max(3, bw * n["w"] / self.top_w), 5), t["accent"], None, 1, 2)
+        ink.tx(x, by + 9, ink.e.fmt_size(n["w"]) if n["w"] else "-", 12, t["muted"], False, align="c", num=True)
+
+    def fg(self, ink, W, H, r):        # the meter's scale, under the rack, so the lower part of the page says something
+        t = ink.t; x = 28; y = H - 34
+        ink.hl(x, W - 60, y - 10, t["rail"], 1)
+        ink.rect(QRectF(x, y + 4, 40, 5), t["accent"], None, 1, 2)
+        ink.tx(x + 52, y, T("Bar = data moved. The busiest device is full."), 12, t["muted"], w=W - 160)
+
+    def router(self, ink, r):
+        t = ink.t; w = min(self.W - 60, self.per * self.SP + 60, 900)
+        ink.rect(QRectF(r[0] - w / 2, r[1] - 34, w, 68), t["surf"], t["border"], 2, 4)
+        for sx in (-w / 2 + 10, w / 2 - 10):
+            ink.dot(r[0] + sx, r[1], 3, t["rail"])
+        ink.tx(r[0] - w / 2 + 28, r[1] - 9, T("Router"), 14, t["muted"], True)
+        n = int((w - 200) // 15)
+        for i in range(max(8, min(n, 40))):
+            ink.dot(r[0] + w / 2 - 40 - i * 15, r[1], 3.5, t["bg"], t["rail"])
+
+
+# ------------------------------------------------------------------ Swiss: a tidy grid of tiles, one line
+class Swiss(M):
+    """A modular grid: the router block, one heavy rule, then cells on the grid. No connector draws a relation: every cell is a device
+    on the same router. Each cell says how much it moved, with a bar scaled to the busiest cell; cells grow to fill the page."""
+    CW, CH = 212, 100
+
+    def place(self, nodes, W, H):
+        n = len(nodes); per = max(1, int((W - 72) // 212))
+        while per < n and 148 + (math.ceil(n / per) - 1) * 126 + 100 > H - 16 and (W - 72) / (per + 1) >= 172:
+            per += 1                                          # a last row of cards that would not fit whole: one more column instead
+        if per < n <= 2 * per:
+            per = max(3, math.ceil(n / 2))                    # two even rows, never a row and a stub
+        self.per = per; self.W = W; self.H = H; self.CW = (W - 72) / per
+        rows = max(1, math.ceil(n / per))
+        cap = max(1, int((H - 16 - 148 + 14) // 126))            # rows of whole cards the page holds
+        self.more = max(0, n - cap * per)
+        if self.more:
+            rows = cap
+        self.CH = int(max(112, min(240, (H - 190) / rows - 14)))
+        self.top_w = max([x["w"] for x in nodes] + [1])
+        for i, nd in enumerate(nodes):
+            r_, c = divmod(i, per)
+            nd["x"] = 36 + c * self.CW + self.CW / 2; nd["y"] = 176 + r_ * (self.CH + 14)
+            nd["hide"] = r_ >= rows
+        return (60, 60)
+
+    def bg(self, ink, W, H, r):
+        t = ink.t
+        ink.hl(36, W - 36, 112, t["text"], 4)                         # one heavy rule under the router block
+        ink.tx(212, 50, T("Every device below is on this router."), 14, t["muted"], w=W - 260)
+        if getattr(self, "more", 0):
+            ink.tx(212, 74, T("%d more devices are listed on the Devices page.") % self.more, 14, t["muted"], w=W - 260)
+        for gx in [36 + i * self.CW for i in range(self.per + 1)]:    # the faint modular grid
+            ink.vl(gx, 130, max(H - 20, 140), t["line"], 1, .5)
+
+    def edges(self, ink, nodes, r, sel):
+        pass
+
+    def node(self, ink, n, r, sel):
+        if n.get("hide"):
+            return                                                    # a row that would not fit whole: the note under the router says so
+        t = ink.t; x = n["x"] - self.CW / 2 + 8; y = n["y"] - 28; w = self.CW - 16; h = self.CH - 12
+        ink.rect(QRectF(x, y, w, h), t["select"] if sel else t["bg"], t["line"], 1, 0)
+        ink.rect(QRectF(x, y, w, 4), t["danger"] if n["alert"] else t["text"])
+        ink.tx(x + 10, y + 12, T("Offline") if n["hollow"] else T("Online"), 12, t["muted"])
+        px = next((q for q in (17, 16, 15, 14) if ink.tw(n["label"], q, True) <= w - 20), 14)      # the whole name: shrink a little, never elide
+        ink.tx(x + 10, y + 32 + (17 - px) // 2, n["label"], px, t["muted"] if n["hollow"] else t["text"], True, w=w - 20)
+        by = y + h - 14                                               # rows: state, name, size, bar: never on top of each other
+        ink.tx(x + 10, by - 32, ink.e.fmt_size(n["w"]) if n["w"] else "-", 22, t["muted"] if n["hollow"] else t["text"], True, w=w - 20, num=True)
+        ink.rect(QRectF(x + 10, by, w - 20, 5), None, t["line"], 1)
+        if n["w"]:
+            ink.rect(QRectF(x + 10, by, max(3, (w - 20) * n["w"] / self.top_w), 5), t["danger"] if n["alert"] else t["text"])
+        conf(ink, x + w - 16, y + 18, n["letter"], t["muted"])
+
+    def router(self, ink, r):
+        t = ink.t
+        ink.rect(QRectF(36, 24, 160, 64), t["text"]); ink.tx(50, 42, T("Router"), 22, t["bg"], True)
+
+
+# ------------------------------------------------------------------ Root: tree
+class Root(M):
+    LH = 22
+
+    def place(self, nodes, W, H):
+        order = sorted(nodes, key=lambda n: (GROUPS.get(n["kind"], "iot"), n["label"].lower()))
+        self.lines = [(0, "router", None)]; g = None
+        for n in order:
+            k = GROUPS.get(n["kind"], "iot")
+            if k != g:
+                g = k; self.lines.append((1, k, None))
+            self.lines.append((2, "", n))
+        for i, (_k, _s, n) in enumerate(self.lines):
+            if n:
+                n["x"], n["y"] = 60, 64 + i * self.LH + 11
+        self.W = W; self.H = H
+        return (30, 40)
+
+    def group_word(self, k):
+        return {"computer": T("Computers"), "phone": T("Phones"), "tv": T("TVs and speakers"), "printer": T("Printers"),
+                "camera": T("Cameras"), "iot": T("Smart-home devices")}.get(k, k)
+
+    def cols(self):
+        """x of the TYPE, STATE, MOVED columns and the share bar: the data sits right of the tree, like `ls -l`."""
+        W = getattr(self, "W", 1000)
+        x0 = max(430, min(W * .42, 620))
+        return x0, x0 + 130, x0 + 250, x0 + 330, max(120, min(W - x0 - 400, 420))
+
+    def router(self, ink, r):
+        t = ink.t
+        ink.tx(24, 34, T("Devices on your network") if self.beg else "$ tree --net lan", 14, t["accent"], True, "mono")
+        c = self.cols()
+        cw = (lambda w: w.capitalize()) if self.beg else (lambda w: w)
+        ink.tx(c[0], 34, cw(T("type")), 14, t["muted"], False, "mono"); ink.tx(c[1], 34, cw(T("state")), 14, t["muted"], False, "mono")
+        ink.tx(c[3] - 20, 34, cw(T("moved")), 14, t["muted"], False, "mono", align="r"); ink.tx(c[3], 34, cw(T("share")), 14, t["muted"], False, "mono")
+        ink.hl(c[0], c[3] + c[4], 54, t["edge"], 1, None, [2, 3])
+        tot = sum(l[2]["w"] for l in self.lines if l[2]) or 1
+        self.tot = tot
+        n_all = sum(1 for l in self.lines if l[2])
+        yb = 64 + len(self.lines) * self.LH + 8
+        ink.tx(24, yb, "%d %s, %s %s" % (n_all, T("devices"), ink.e.fmt_size(tot), T("moved")), 14, t["muted"], False, "mono")
+        # below the tree the page uses its full width: the legend in three columns, then what the "!!" marks are about;
+        # each block is drawn only when it fits whole (the "?" popover holds the legend anyway), never as a cut line
+        H = getattr(self, "H", 99999) - 6
+        cw3 = max(260, (c[3] + c[4] - 24) / 3)
+        cw2 = max(300, (c[3] + c[4] - 24) / 2)     # the legend: two columns, never an ellipsis
+        cur = yb + 40
+        if cur + 92 <= H:                          # three whole legend rows (the last ends at cur+26+44+18)
+            ink.tx(24, cur, T("What the marks mean") if self.beg else "$ cat legend", 14, t["accent"], True, "mono")
+            bm = ("\u25cf", "\u25d0", "\u25cb", "?") if self.beg else ("[H]", "[M]", "[L]", "[?]")
+            marks = (T("Alert") if self.beg else "!!", T("Offline") if self.beg else "(%s)" % T("offline"))
+            mx = max([90] + [ink.tw(m_, 14, True, "mono") + 14 for m_ in bm + marks])
+            for j, (mark, what) in enumerate(((bm[0], T("sure it is a real device")), (bm[1], T("probably real")), (bm[2], T("not sure")),
+                                              (bm[3], T("not confirmed")), (T("Alert") if self.beg else "!!", T("an open alert")),
+                                              (T("Offline") if self.beg else "(%s)" % T("offline"), T("not seen lately")))):
+                x_ = 24 + (j % 2) * cw2; y_ = cur + 26 + (j // 2) * 22
+                ink.tx(x_, y_, mark, 14, t["danger"] if mark in ("!!", T("Alert")) else t["text"], True, "mono")
+                ink.tx(x_ + mx, y_, what, 14, t["muted"], False, "mono", w=cw2 - mx - 10)
+            cur += 92
+        hot = [l[2] for l in self.lines if l[2] and l[2]["alert"]]
+        k = max(1, min(4, len(hot)))
+        while k > 1 and cur + 26 + (k - 1) * 22 + 16 > H:
+            k -= 1
+        if cur + 26 + 16 <= H:
+            ink.tx(24, cur, T("Open alerts") + ":" if getattr(self, "beg", False) else "$ grep '!!' lan", 14, t["accent"], True, "mono")
+            for j, n_ in enumerate(hot[:k]):
+                ink.tx(24, cur + 26 + j * 22, n_["label"] if self.beg else "!! " + n_["label"].lower(), 14, t["danger"], True, "mono", w=cw3 * 1.5)
+                ink.tx(24 + cw3 * 1.5, cur + 26 + j * 22, T("open alert"), 14, t["muted"], False, "mono", w=cw3)
+            if not hot:
+                ink.tx(24, cur + 26, ("" if self.beg else "# ") + T("No open alerts on these devices."), 14, t["muted"], False, "mono", w=cw3 * 2)
+            cur += 36 + 22 * k + 10
+            if cur + 16 <= H:
+                ink.tx(24, cur, ("" if self.beg else "# ") + T("Lines are logical: they show who uses the router, not the cables."), 14, t["muted"], False, "mono", w=c[3] + c[4] - 24)
+        for i, (ind, s, n) in enumerate(self.lines):
+            y = 64 + i * self.LH
+            if ind == 0:
+                ink.tx(24, y, T("Router") if self.beg else ". " + T("router"), 14, t["text"], True, "mono")
+            elif ind == 1:
+                last_grp = not any(l[0] == 1 for l in self.lines[i + 1:])
+                ink.tx(24 if not self.beg else 40, y, self.group_word(s) if self.beg else ("`-- " if last_grp else "|-- ") + s + "/", 14, t["accent"], self.beg, "mono")
+
+    def node(self, ink, n, r, sel):
+        t = ink.t; y = n["y"] - 11; x = 24 if not self.beg else 56
+        idx = next(i for i, l in enumerate(self.lines) if l[2] is n)
+        last = idx + 1 >= len(self.lines) or self.lines[idx + 1][0] != 2
+        grp_last = not any(l[0] == 1 for l in self.lines[idx + 1:])
+        pre = "" if self.beg else ("    " if grp_last else "|   ") + ("`-- " if last else "|-- ")
+        col = t["danger"] if n["alert"] else t["muted"] if n["hollow"] else t["text"]
+        body = ("%s %s" % ({"H": "\u25cf", "M": "\u25d0", "L": "\u25cb"}.get(n["letter"], "?"), n["label"]) if self.beg else "[%s] %s" % (n["letter"], n["label"].lower())) + (("  " + T("Needs a look") if self.beg else "  !! " + T("open alert")) if n["alert"] else "") + (("  " if self.beg else "  (") + T("offline") + ("" if self.beg else ")") if n["hollow"] else "")
+        w0 = ink.tw(pre, 14, False, "mono")
+        if sel:
+            ink.rect(QRectF(x - 4, y - 1, w0 + ink.tw(body, 14, False, "mono") + 12, 22), t["text"]); col = t["bg"]
+        ink.tx(x, y, pre, 14, t["muted"] if not sel else t["bg"], False, "mono")
+        c = self.cols()
+        ink.tx(x + w0, y, body, 14, col, bool(n["alert"]), "mono", w=max(120, c[0] - x - w0 - 16))
+        dim = t["muted"] if not n["alert"] else t["danger"]
+        g_ = GROUPS.get(n["kind"], "iot")
+        ink.tx(c[0], y, ({"iot": T("Smart-home"), "tv": T("TV"), "computer": T("Computer"), "phone": T("Phone"), "printer": T("Printer"), "camera": T("Camera")}.get(g_, g_) if self.beg else g_), 14, dim, False, "mono", w=c[1] - c[0] - 8)
+        ink.tx(c[1], y, ((T("Offline") if self.beg else T("offline")) if n["hollow"] else ((T("Online") if self.beg else T("online")) if LIVE[0] else T("last seen"))), 14, t["muted"] if n["hollow"] or not LIVE[0] else t["text"], False, "mono", w=c[2] - c[1] - 8)
+        ink.tx(c[3] - 20, y, ink.e.fmt_size(n["w"]) if n["w"] else "-", 14, col if not sel else t["text"], False, "mono", align="r", w=80, num=True)
+        tot = getattr(self, "tot", 1) or 1
+        frac = (n["w"] or 0) / tot
+        ink.rect(QRectF(c[3], y + 6, c[4], 8), None, t["edge"], 1, 0, .6)
+        if frac > 0:
+            ink.rect(QRectF(c[3], y + 6, max(3, c[4] * min(1.0, frac * 1.6)), 8), t["danger"] if n["alert"] else t["muted"])
+
+
+# ------------------------------------------------------------------ Phosphor: a vector CRT radar
+class Phosphor(M):
+    def bg(self, ink, W, H, r):
+        t = ink.t; p = ink.p; R = min(.46 * min(W, H), min(W, H) / 2 - 30)      # the compass words (R + 16) stay whole inside the frame
+        for k in (.33, .66, 1.0):
+            p.setBrush(Qt.NoBrush); p.setPen(ink.e.pen(t["muted"], 1, [2, 4])); p.drawEllipse(QPointF(*r), R * k, R * k)
+        for i in range(36):
+            a = math.radians(i * 10); L = 8 if i % 3 else 14
+            p.setPen(ink.e.pen(t["muted"], 1)); p.drawLine(QPointF(r[0] + (R - L) * math.cos(a), r[1] + (R - L) * math.sin(a)), QPointF(r[0] + R * math.cos(a), r[1] + R * math.sin(a)))
+        for i, s in enumerate(() if self.beg else ("000", "090", "180", "270")):
+            a = math.radians(i * 90 - 90); ink.tx(r[0] + (R + 16) * math.cos(a), r[1] + (R + 16) * math.sin(a) - 7, s, 12, t["muted"], False, "mono", align="c")
+        for y in range(0, int(H), 4):                              # the scan lines
+            ink.hl(0, W, y, t["bg"], 1, .25)
+        ink.p.setPen(ink.e.pen(t["accent"], 1)); ink.p.setBrush(Qt.NoBrush)
+        for cxx, cyy, dx, dy in ((14, 14, 1, 1), (W - 14, 14, -1, 1), (14, H - 14, 1, -1), (W - 14, H - 14, -1, -1)):
+            ink.p.drawLine(QPointF(cxx, cyy), QPointF(cxx + dx * 24, cyy)); ink.p.drawLine(QPointF(cxx, cyy), QPointF(cxx, cyy + dy * 24))
+
+    def edges(self, ink, nodes, r, sel):
+        for n in nodes:
+            edge_line(ink, r, n, ink.t["accent"], .35, [1, 3], .8)
+
+    def node(self, ink, n, r, sel):
+        t = ink.t; x, y = n["x"], n["y"]; c = t["danger"] if n["alert"] else t["muted"] if n["hollow"] else t["accent"]
+        ink.p.setPen(ink.e.pen(c, 1.6)); ink.p.setBrush(Qt.NoBrush); ink.p.drawLine(QPointF(x - 6, y), QPointF(x + 6, y)); ink.p.drawLine(QPointF(x, y - 6), QPointF(x, y + 6))
+        sel_ring(ink, x, y, 7, sel)
+        nm = n["label"] if self.beg else "<" + n["label"].upper() + ">"
+        lab(ink, n, x + 10, y - 8, "l", 12, "mono", nm) if x >= r[0] else lab(ink, n, x - 10, y - 8, "r", 12, "mono", nm)
+
+    def router(self, ink, r):
+        t = ink.t; ink.p.setPen(ink.e.pen(t["accent"], 2)); ink.p.drawRect(QRectF(r[0] - 8, r[1] - 8, 16, 16))
+        ink.tx(r[0] + 14, r[1] + 8, T("Router") if self.beg else "ROUTER", 12, t["accent"], True, "mono")
+
+
+# ------------------------------------------------------------------ Classic (Legacy): flat, square, no fill, straight lines
+class Classic(M):
+    def edges(self, ink, nodes, r, sel):
+        t = ink.t; p = ink.p
+        for n in nodes:
+            p.setBrush(Qt.NoBrush)
+            p.setPen(ink.e.pen(t["border"], 1, [3, 3] if n["hollow"] else None))
+            p.drawLine(QPointF(*r), QPointF(n["x"], n["y"]))
+
+    def node(self, ink, n, r, sel):
+        t = ink.t; x, y = n["x"], n["y"]
+        c = t["danger"] if n["alert"] else t["muted"] if n["hollow"] else t["text"]
+        ink.rect(QRectF(x - 16, y - 16, 32, 32), t["surf"], c, 1, 0)
+        glyph(ink, x, y, n["kind"], 18, c, None, 1.3)
+        if sel:
+            ink.rect(QRectF(x - 20, y - 20, 40, 40), None, t["select"], 2, 0)
+        lab(ink, n, x, y + 22)
+
+    def router(self, ink, r):
+        t = ink.t
+        ink.rect(QRectF(r[0] - 20, r[1] - 20, 40, 40), t["surf"], t["text"], 2, 0)
+        glyph(ink, r[0], r[1], "router", 24, t["text"], None, 1.6)
+        ptx(ink, r[0], r[1] + 26, T("Router"), 13, t["text"], True, align="c")
+
+
+MAPS = {"": Classic, "Sleek": Sleek, "Signal": Signal, "Atlas": Atlas, "Scope": Scope, "Fiber": Fiber, "Blueprint": Blueprint,
+        "Studio": Studio, "Swiss": Swiss, "Root": Root, "Phosphor": Phosphor}
+_CACHE = {}
+
+
+def get(style):
+    m = _CACHE.get(style)
+    if m is None:
+        m = _CACHE[style] = MAPS.get(style, Sleek)()
+    return m
+
+
+def place(style, nodes, W, H):
+    m = get(style); m.nodes = nodes
+    for i, n in enumerate(nodes):
+        n["i"] = i + 1
+    return m.place(nodes, W, H)
+
+
+def paint(ink, style, nodes, r, sel, W, H, legend=False, beg=False):
+    t = ink.t; m = get(style); m.nodes = nodes; m.beg = beg
+    ink.rect(QRectF(0, 0, W, H), t["bg"])
+    m.bg(ink, W, H, r)
+    m.edges(ink, nodes, r, sel)
+    m.router(ink, r)
+    for n in sorted(nodes, key=lambda n: n["key"] == sel):
+        m.node(ink, n, r, n["key"] == sel)
+    m.fg(ink, W, H, r)
+    # the legend is one small "?" on the map (a popover), never a paragraph under it
+    q = QRectF(W - 40, H - 40, 26, 26)
+    ink.rect(q, t["bg"], t["edge"], 1.5, 13); ink.tx(q.center().x(), q.y() + 4, "?", 14, t["text"], True, align="c")
+    ink.hot.append((q, "legend", "legend"))
+    if legend:
+        items = [(T("A letter-less name: a device we are sure about"), None), (T("Half dot: probably real"), "M"), (T("Hollow dot: not sure"), "L"), (T("Question mark: not confirmed"), "?"),
+                 (T("Dashed line: guessed link, not a cable"), None), (T("Red frame: an open alert"), None), (T("Grey name: offline"), None)]
+        w = 330; h = 22 * len(items) + 16; x0, y0 = W - w - 20, H - 50 - h
+        ink.rect(QRectF(x0, y0, w, h), t["surf"], t["edge"], 1.5, 6 if style not in ("Root", "Phosphor", "Swiss", "Signal", "Blueprint", "Atlas") else 0)
+        for i, (s, k) in enumerate(items):
+            y = y0 + 10 + i * 22
+            if k:
+                conf(ink, x0 + 14, y + 8, k, t["text"])
+            ink.tx(x0 + 28, y, s, 12, t["text"], w=w - 36)

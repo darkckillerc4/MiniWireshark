@@ -4,6 +4,8 @@ The rows are the core's own words (DevicesTab.values) and visibility rules
 (DevicesTab._visible); the style engine paints each row in its style's form.
 The full detail of a device is one Enter away, in the Inspector.
 """
+import sys
+import time
 import types
 
 from PySide6 import QtCore, QtGui, QtWidgets
@@ -15,172 +17,786 @@ from mw_qt_app import QtTab, register_tab, T, load_style_engine
 KEY, ROW, RANK, VMAX = Qt.UserRole + 1, Qt.UserRole + 2, Qt.UserRole + 3, Qt.UserRole + 4
 
 
-class Head(QtWidgets.QWidget):
-    def __init__(self):
+CLASSIC = "Opens in the classic window for now."
+KINDS = ("device", "website", "flow", "remote")
+
+
+def bars():
+    m = sys.modules.get("mw_qt_tabs_bar")
+    if m is None:
+        import mw_qt_tabs_bar as m
+    return m
+
+
+def paint_mod():
+    """The private helper that composes each style's list (fetched lazily, never at import)."""
+    m = sys.modules.get("mw_qt_tabs_lists_paint")
+    if m is not None and not getattr(m, "_registered", False):
+        m._registered = True
+        m.register()
+        cp = qa.load_addon("classic_pack")      # Legacy on Qt: Classic's table forms
+        if cp is not None:
+            cp.register_lists(m)
+    return m
+
+
+def look():
+    eng = load_style_engine()
+    k = (eng.STATE["style"] if eng else "")
+    return eng, k, bool(eng.STATE.get("dark")) if eng else False
+
+
+def spec_of(kind):
+    m = paint_mod(); eng, k, _d = look()
+    return (m.spec_for(k, kind if kind in KINDS else "device") if m else None)
+
+
+# the registries other views may read: (style, kind) -> painter(p, r, d, i, vmax, sel, t, dark, st)
+def _registries():
+    m = paint_mod()
+    return (m.ROW_PAINTERS, m.CELL_PAINTERS) if m else ({}, {})
+
+
+class CellList(QtWidgets.QListView):
+    """The list: its owner refits the grid when the width changes."""
+    def __init__(self, owner):
         super().__init__()
-        self.title, self.detail, self.warn = "", "", False
-        self.setFixedHeight(84)
+        self.owner = owner
+
+    def resizeEvent(self, ev):
+        super().resizeEvent(ev)
+        self.owner.fit_grid()
+
+
+class ShareBand(QtWidgets.QWidget):
+    """Under a short list: how the data is shared between its rows, so the page below a few rows is content, not a blank.
+    Each style draws its own form (see FORMS) from the same shares; it adapts to the height it is given, paints only inside
+    itself, and shows less (never over its neighbours) when the page is short."""
+    H = 150
+
+    def __init__(self, owner):
+        super().__init__()
+        self.owner = owner
+        self.setMinimumHeight(0)
+        self.setSizePolicy(QtWidgets.QSizePolicy.Expanding, QtWidgets.QSizePolicy.Expanding)
+        self.setAccessibleName(T("How the data is shared"))
+
+    def minimumSizeHint(self):
+        return QtCore.QSize(0, 0)
 
     def paintEvent(self, _ev):
-        eng = load_style_engine()
-        if eng is None:
+        o = self.owner; eng, k, dark = look()
+        rows = [d for d in (o.rows_now or [])]
+        if eng is None or not rows or self.height() < 64:
             return
+        m = paint_mod(); t = eng.palette(k, dark)
+        tot = [(d["name"], max(0, d.get("req", 0) if o.kind == "website" else m.total(d))) for d in rows]   # websites: always visits, whatever the sort (bytes under "Most traffic")
+        tot.sort(key=lambda x: -x[1]); whole = sum(v for _n, v in tot)
+        subs = {d["name"]: (eng.T_("Used by") + " " + d["ip"] if o.kind == "website" and d.get("ip") and d["ip"] != "\u2014" else
+                            " \u00b7 ".join(x for x in (eng.T_(d["cls"]) if d.get("cls") else "", d.get("ip", "") if o.kind != "website" else "") if x))
+                for d in rows}
         p = QtGui.QPainter(self)
+        p.setRenderHint(QtGui.QPainter.Antialiasing); p.setRenderHint(QtGui.QPainter.TextAntialiasing)
+        p.setClipRect(self.rect())
+        if not o.win.is_live():                      # the shares of a stopped session: dimmed, never "now"
+            p.setOpacity(.55)
+        sys.modules["mw_qt_tabs_lists_paint"].BEG = bool(getattr(o.win, "beginner_mode", False))
         try:
-            eng.paint_list_head(p, self.width(), self.height(), self.title, self.detail, self.warn)
+            W, Hh = self.width(), self.height()
+            ctx = dict(p=p, e=eng, k=k, t=t, W=W, H=Hh, x0=8, w=W - 16, tot=tot[:6], n_all=len(tot), whole=whole, top=max([v for _n, v in tot] + [1]), subs=subs,
+                       f=eng.font(k, 13), fb=eng.font(k, 13, True), fm=eng.font(k, 12, role="mono"),
+                       val=lambda v: (eng.fmt_size(v) if o.kind != "website" else eng.T_("%d visits") % v),
+                       cols=[t["accent"], t["text"], t["muted"], eng.C(t["muted"], .6), eng.C(t["muted"], .4), eng.C(t["muted"], .3)])
+            if not o.win.is_live():                  # stopped: nothing is lit, every bar is the quiet grey of the last reading
+                ctx["cols"] = [eng.C(t["muted"], a) for a in (.9, .75, .6, .5, .4, .3)]
+            title = eng.T_("How the data is shared")
+            if whole <= 0:
+                eng.text(p, 8, 8, title, ctx["fb"], t["text"], raw=True)
+                eng.text(p, 8, 32, eng.T_("No data has moved yet."), ctx["f"], t["muted"], raw=True)
+                return
+            FORMS.get(k, form_sleek)(ctx, title)
         finally:
             p.end()
 
 
-class Cols(QtWidgets.QWidget):
-    def __init__(self):
-        super().__init__()
-        self.words = None  # the view's own column words over the Devices ones
-        self.setFixedHeight(22)
-
-    def paintEvent(self, _ev):
-        eng = load_style_engine()
-        if eng is None:
-            return
-        p = QtGui.QPainter(self)
-        try:
-            eng.paint_list_cols(p, self.width(), self.height(), self.words)
-        finally:
-            p.end()
+def pct(v, whole):
+    return "%d%%" % round(100 * v / whole)
 
 
-class RowDelegate(QtWidgets.QStyledItemDelegate):
-    """Rows painted by the style engine: paint = its painter's name, heights = its row-height table."""
-    def __init__(self, parent, paint="paint_device_row", heights="ROW_H"):
-        super().__init__(parent)
-        self.fn, self.heights = paint, heights
+def _head(c, title, y=8, upper=False, mono=False, left=8):
+    e, p, t = c["e"], c["p"], c["t"]
+    f = c["fm"] if mono else c["fb"]
+    e.text(p, left, y, title.upper() if upper else title, f, t["text"] if not mono else t["muted"], raw=True)
+    e.text(p, c["x0"] + c["w"], y, c["val"](c["whole"]), c["fm"] if mono else c["f"], t["muted"], "r", raw=True)
+
+
+def _segments(c, y, h, radius=0, gap=2, fill=None, outline=False, x0=None, w=None):
+    e, p = c["e"], c["p"]; x = c["x0"] if x0 is None else x0; w = c["w"] if w is None else w
+    for i, (n, v) in enumerate(c["tot"]):
+        ww = w * v / c["whole"]
+        if ww < 1:
+            continue
+        col = c["cols"][i]
+        if outline:
+            e.box(p, QtCore.QRectF(x, y, max(2, ww - gap), h), e.C(col, .25), col, 1, radius=radius)
+        else:
+            e.box(p, QtCore.QRectF(x, y, max(2, ww - gap), h), col, radius=radius)
+        x += ww
+
+
+def form_sleek(c, title):
+    """A card: a rounded pill split by share, one chip per row under it."""
+    e, p, t = c["e"], c["p"], c["t"]
+    e.box(p, QtCore.QRectF(0, 4, c["W"], c["H"] - 8), t["raised"] if "raised" in t else t["surf"], t["border"], 1, radius=12)
+    _head(c, title, 16, left=20); c["x0"] = 20; c["w"] = c["W"] - 40
+    _segments(c, 46, 18, radius=9, gap=3)
+    if c["H"] >= 170:                  # a tall card is a ranked list: dot, name, its own bar, value and share
+        y = 84; bx = 20 + min(280, c["w"] * .3); bw = c["w"] - (bx - 20) - 130
+        n_ = max(1, len(c["tot"]))
+        pitch = max(32, min(56, (c["H"] - 84 - 12) / n_)); th = 14
+        for i, (n, v) in enumerate(c["tot"]):
+            if y + pitch > c["H"] - 8 + 1:
+                break
+            my = y + pitch / 2
+            e.box(p, QtCore.QRectF(20, my - 5, 10, 10), c["cols"][i], radius=5)
+            e.text(p, 38, my - 9, e.fit(n, c["fb"], bx - 52), c["fb"], t["text"], raw=True)
+            e.box(p, QtCore.QRectF(bx, my - th / 2, bw, th), t["border"], radius=th / 2)
+            e.box(p, QtCore.QRectF(bx, my - th / 2, max(th, bw * v / c["whole"]), th), c["cols"][i], radius=th / 2)
+            e.text(p, c["x0"] + c["w"], my - 9, "%s   %s" % (c["val"](v), pct(v, c["whole"])), c["f"], t["muted"], "r", raw=True)
+            y += pitch
+    elif c["H"] >= 112:
+        x = 20
+        for i, (n, v) in enumerate(c["tot"][:4]):
+            e.box(p, QtCore.QRectF(x, 84, 10, 10), c["cols"][i], radius=5)
+            s = "%s  %s" % (e.fit(n, c["f"], 150), pct(v, c["whole"]))
+            e.text(p, x + 16, 79, s, c["f"], t["muted"], raw=True)
+            x += 190
+            if x > c["W"] - 200:
+                break
+
+
+def form_signal(c, title):
+    """Typographic: the biggest share as a large numeral, hairline segments, a ranked line of the rest."""
+    e, p, t = c["e"], c["p"], c["t"]
+    n0, v0 = c["tot"][0]
+    e.text(p, 8, 4, pct(v0, c["whole"]), e.num_font(c["k"], 40, True), t["accent"], raw=True)
+    e.text(p, 100, 12, e.fit(n0, c["fb"], c["W"] - 360), c["fb"], t["text"], raw=True)
+    e.text(p, 100, 34, title, c["f"], t["muted"], raw=True)
+    e.text(p, c["x0"] + c["w"], 12, c["val"](c["whole"]), c["f"], t["muted"], "r", raw=True)
+    if c["H"] >= 90:
+        _segments(c, 62, 4, gap=1)
+    if c["H"] >= 112:
+        x = 8
+        for i, (n, v) in enumerate(c["tot"][:4]):
+            e.text(p, x, 78, "%02d  %s  %s" % (i + 1, e.fit(n, c["f"], 190), pct(v, c["whole"])), c["f"], t["muted"], raw=True)
+            x += 300
+
+
+def form_atlas(c, title):
+    """A survey plate: a ruled scale 0-100 with hatched, outlined plots between ticks."""
+    e, p, t = c["e"], c["p"], c["t"]
+    _head(c, title.upper(), 8, mono=False)
+    y = 38; e.hline(p, c["x0"], c["x0"] + c["w"], y + 34, t["text"], 1)
+    for i in range(0, 101, 10):
+        x = c["x0"] + c["w"] * i / 100
+        e.vline(p, x, y + (28 if i % 50 else 24), y + 34, t["text"], 1)
+        if i % 25 == 0 and c["H"] >= 90:
+            e.text(p, x, y + 38, "%d%%" % i, c["f"], t["muted"], "c" if 0 < i < 100 else ("l" if i == 0 else "r"), raw=True)
+    x = c["x0"]
+    for i, (n, v) in enumerate(c["tot"]):
+        ww = c["w"] * v / c["whole"]
+        if ww < 1:
+            continue
+        r = QtCore.QRectF(x, y, max(2, ww - 3), 22)
+        e.box(p, r, None, t["text"], 1)
+        p.save(); p.setClipRect(r); p.setPen(QtGui.QPen(QtGui.QColor(t["muted"]), 1))
+        for hx in range(int(r.left()) - 24, int(r.right()), 6 + 3 * i):
+            p.drawLine(hx, int(r.bottom()), hx + 22, int(r.top()))
+        p.restore()
+        x += ww
+
+
+def form_scope(c, title):
+    """A graticule: one 100% bar on a 0-100 scale, each row a labelled segment (scale ticks every quarter)."""
+    e, p, t = c["e"], c["p"], c["t"]
+    e.text(p, 8, 6, title.upper(), c["fm"], t["muted"], raw=True)
+    e.text(p, c["x0"] + c["w"], 6, c["val"](c["whole"]), c["fm"], t["text"], "r", raw=True)
+    x0, w = 8, c["w"]
+    bh = 34 if c["H"] >= 110 else 22
+    y = 34
+    e.box(p, QtCore.QRectF(x0, y, w, bh), t["surf"], t["border"], 1)
+    x = x0
+    for i, (nm, v) in enumerate(c["tot"]):
+        ww = w * v / c["whole"]
+        if ww < 1:
+            continue
+        a = .55 if i == 0 else .32 if i == 1 else .2
+        e.box(p, QtCore.QRectF(x + 1, y + 1, max(1, ww - 2), bh - 2), e.C(t["accent"], a), t["accent"], 1)
+        lab = "%s  %s" % (pct(v, c["whole"]), nm)
+        if ww > 60:                                  # the whole label or just the per cent (the key below names it): never a cut name
+            whole_ok = QtGui.QFontMetricsF(c["fm"]).horizontalAdvance(lab) <= ww - 14
+            e.text(p, x + 8, y + bh / 2 - 8, lab if whole_ok else pct(v, c["whole"]), c["fm"], t["text"], raw=True)
+        x += ww
+    ay = y + bh + 4                                  # the scale: 0 to 100 per cent of all the visits
+    for i in range(5):
+        tx = x0 + w * i / 4
+        e.vline(p, tx, ay, ay + 5, t["muted"], 1)
+        e.text(p, min(max(tx, x0 + 14), x0 + w - 14), ay + 7, "%d%%" % (i * 25), c["fm"], t["muted"], "c", raw=True)
+    fm_ = QtGui.QFontMetricsF(c["fm"])
+    narrow = lambda nm, v: not (w * v / c["whole"] > 60 and fm_.horizontalAdvance("%s  %s" % (pct(v, c["whole"]), nm)) <= w * v / c["whole"] - 14)
+    if c["H"] >= 130 and any(narrow(_n, v) for _n, v in c["tot"]):   # a key only for the segments too narrow to name themselves
+        ky = ay + 32
+        for i, (nm, v) in enumerate(c["tot"][:4]):
+            if not narrow(nm, v):
+                continue
+            kx = x0 + i * min(260, w / 4)
+            e.box(p, QtCore.QRectF(kx, ky + 4, 10, 10), e.C(t["accent"], .55 if i == 0 else .32 if i == 1 else .2), t["accent"], 1)
+            e.text(p, kx + 16, ky, e.fit("%s  %s" % (pct(v, c["whole"]), nm), c["fm"], 200), c["fm"], t["muted"], raw=True)
+
+
+def form_fiber(c, title):
+    """A light path: a glowing rounded line whose joints are the shares."""
+    e, p, t = c["e"], c["p"], c["t"]
+    _head(c, title, 8)
+    y = 52; x = c["x0"]
+    for i, (nm, v) in enumerate(c["tot"]):
+        ww = c["w"] * v / c["whole"]
+        if ww < 1:
+            continue
+        col = c["cols"][i]
+        e.box(p, QtCore.QRectF(x, y - 7, ww - 6, 14), e.C(col, .18), radius=7)
+        e.box(p, QtCore.QRectF(x, y - 2, ww - 6, 4), col, radius=2)
+        e.box(p, QtCore.QRectF(x + ww - 12, y - 5, 10, 10), col, radius=5)
+        if c["H"] >= 100:
+            e.text(p, x, y + 16, pct(v, c["whole"]) + "  " + e.fit(nm, c["f"], max(20, ww - 40)), c["f"], t["muted"], raw=True)
+        x += ww
+
+
+def _pitch(c, top, per_min, per_max, foot=8):
+    """How many rows fit under `top` and how tall each is: a short list's band grows its rows to fill the page."""
+    n = len(c["tot"]); room = c["H"] - top - foot
+    fit = max(1, min(n, int(room // per_min)))
+    return fit, max(per_min, min(per_max, room / fit))
+
+
+def form_blueprint(c, title):
+    """Dimension lines: one per row, witness lines and arrowheads, its share written in a gap of the line, the row's note under it."""
+    e, p, t = c["e"], c["p"], c["t"]; ink = t["text"]
+    _head(c, title, 6)
+    fit, pitch = _pitch(c, 34, 40, 68)
+    lw = min(230, c["w"] * .26); x0 = 8 + lw + 14; x1 = 8 + c["w"] - 90
+    for i, (nm, v) in enumerate(c["tot"][:fit]):
+        y = 34 + pitch * i + pitch * .42
+        beg_ = sys.modules["mw_qt_tabs_lists_paint"].BEG          # Beginner: the name alone, no drawing-sheet letter
+        e.text(p, 8, y - 9, e.fit(nm, c["fb"], lw - 20) if beg_ else "%s  %s" % ("ABCDEF"[i], e.fit(nm, c["fb"], lw - 20)), c["fb"], ink, raw=True)
+        sub = c["subs"].get(nm, "")
+        if sub and pitch >= 46:
+            e.text(p, 8, y + 9, e.fit(sub, c["f"], lw), c["f"], t["muted"], raw=True)
+        xe = x0 + max(40, (x1 - x0) * v / c["whole"])
+        e.vline(p, x0, y - 12, y + 12, ink, 1); e.vline(p, xe, y - 12, y + 12, ink, 1)
+        e.hline(p, x0, xe, y, ink, 1)
+        for sx, dx in ((x0, 1), (xe, -1)):                              # arrowheads
+            e.hline(p, sx, sx + dx * 8, y, ink, 1)
+            p.setPen(Qt.NoPen); p.setBrush(QtGui.QColor(ink))
+            p.drawPolygon(QtGui.QPolygonF([QtCore.QPointF(sx, y), QtCore.QPointF(sx + dx * 9, y - 3.5), QtCore.QPointF(sx + dx * 9, y + 3.5)])); p.setBrush(Qt.NoBrush)
+        mid = (x0 + xe) / 2
+        e.box(p, QtCore.QRectF(mid - 28, y - 10, 56, 20), t["bg"] if "bg" in t else t["surf"], None)
+        e.text(p, mid, y - 8, pct(v, c["whole"]), c["f"], ink, "c", raw=True)
+        e.text(p, c["x0"] + c["w"], y - 8, c["val"](v), c["fm"], t["muted"], "r", raw=True)
+
+
+def form_studio(c, title):
+    """A meter bridge: one LED channel strip per row, lit to its percentage of the whole; names and the value in the strip."""
+    e, p, t = c["e"], c["p"], c["t"]
+    _head(c, title, 6)
+    fit, pitch = _pitch(c, 36, 34, 58)
+    lw = min(340, c["w"] * .3); x0 = 8 + lw + 10; x1 = 8 + c["w"] - 110
+    cell = 14; gap = 3; n = max(8, int((x1 - x0) // (cell + gap)))
+    for i, (nm, v) in enumerate(c["tot"][:fit]):
+        y = 36 + pitch * i
+        e.box(p, QtCore.QRectF(4, y + 2, c["W"] - 8, pitch - 6), t["raised"] if "raised" in t else t["surf"], t["border"], 1, radius=3)
+        cy = y + 2 + (pitch - 6) / 2                # the middle of the strip: name, bar and value all hang from it
+        two = pitch >= 44
+        sub = c["subs"].get(nm, "")
+        e.text(p, 16, cy - (17 if two and sub else 8), e.fit(nm, c["fb"], lw - 20), c["fb"], t["text"], raw=True)
+        if sub and QtGui.QFontMetricsF(c["f"]).horizontalAdvance(sub) > lw - 20 and " \u00b7 " in sub:
+            sub = sub.split(" \u00b7 ")[0]          # the kind alone, whole, rather than kind and address cut mid-word
+        if sub and two:
+            e.text(p, 16, cy + 1, e.fit(sub, c["f"], lw - 20), c["f"], t["muted"], raw=True)
+        lit = max(1, int(round(n * v / c["whole"]))) if v else 0     # lit to its share of the WHOLE, like the % beside it (full strip = 100%)
+        for k in range(n):
+            col = c["cols"][0] if k < lit else e.C(t["muted"], .22)
+            e.box(p, QtCore.QRectF(x0 + k * (cell + gap), cy - 13, cell, 26), col, radius=2)
+        if two:                                      # a tall strip stacks value over share; a short one keeps both on the bar's line
+            e.text(p, c["x0"] + c["w"] - 10, cy - 17, c["val"](v), c["fb"], t["text"], "r", raw=True)
+            e.text(p, c["x0"] + c["w"] - 10, cy + 1, pct(v, c["whole"]), c["f"], t["muted"], "r", raw=True)
+        else:
+            e.text(p, c["x0"] + c["w"] - 10, cy - 8, "%s  %s" % (c["val"](v), pct(v, c["whole"])), c["fb"], t["text"], "r", raw=True)
+
+
+def form_swiss(c, title):
+    """Type only: a heavy rule, then the shares as large figures in a grid, names beneath."""
+    e, p, t = c["e"], c["p"], c["t"]
+    e.hline(p, 8, 8 + c["w"], 6, t["text"], 4)
+    e.text(p, 8, 14, title, c["fb"], t["text"], raw=True)
+    e.text(p, c["x0"] + c["w"], 14, c["val"](c["whole"]), c["f"], t["muted"], "r", raw=True)
+    n = min(len(c["tot"]), 4); cw = c["w"] / 4
+    for i, (nm, v) in enumerate(c["tot"][:n]):
+        x = 8 + cw * i
+        e.text(p, x, 40, pct(v, c["whole"]), e.num_font(c["k"], 40, True), t["text"], raw=True)   # the unit is written; red is for alerts only
+        if c["H"] >= 100:
+            e.text(p, x, 90, e.fit(nm, c["f"], cw - 16), c["f"], t["muted"], raw=True)
+
+
+def form_root(c, title):
+    """A shell table: `% [meter] name` lines, a dim `used by` line under each, as many as fit."""
+    e, p, t = c["e"], c["p"], c["t"]
+    beg = sys.modules["mw_qt_tabs_lists_paint"].BEG              # Beginner: sentences, no shell comment marks
+    e.text(p, 8, 4, title if beg else "# " + title.lower(), c["fm"], t["muted"], raw=True)
+    fm = c["fm"]; fit, pitch = _pitch(c, 26, 20, 70)
+    for i, (nm, v) in enumerate(c["tot"][:fit]):
+        y = 26 + pitch * i
+        k = int(round(24 * v / c["whole"]))
+        if beg:                                  # Beginner: a drawn bar, not "[====....]" characters
+            cw = QtGui.QFontMetricsF(fm).horizontalAdvance("M"); bh = QtGui.QFontMetricsF(fm).height()
+            e.text(p, 8, y, "%d%%" % round(100 * v / c["whole"]), fm, t["text"] if i == 0 else t["muted"], raw=True)
+            bx, bw = 8 + cw * 5, cw * 24
+            e.box(p, QtCore.QRectF(bx, y + 3, bw, bh - 6), e.C(t["muted"], .25))
+            if k:
+                e.box(p, QtCore.QRectF(bx, y + 3, bw * k / 24, bh - 6), t["accent"] if i == 0 else t["muted"])
+            e.text(p, bx + bw + cw * 2, y, e.fit(nm, fm, max(60, c["w"] - 330)), fm, t["text"] if i == 0 else t["muted"], raw=True)
+        else:
+            s = "%3d%% [%s%s] %s" % (round(100 * v / c["whole"]), "=" * k, "." * (24 - k), e.fit(nm, fm, max(60, c["w"] - 330)))
+            e.text(p, 8, y, s, fm, t["text"] if i == 0 else t["muted"], raw=True)
+        e.text(p, c["x0"] + c["w"], y, c["val"](v), fm, t["muted"], "r", raw=True)
+        sub = c["subs"].get(nm, "")
+        if sub and pitch >= 38:
+            e.text(p, 8 + QtGui.QFontMetricsF(fm).horizontalAdvance("M") * 5, y + 18, ("" if beg else "`- ") + e.fit(sub, fm, c["w"] - 150), fm, e.C(t["muted"], .8), raw=True)
+    y = 26 + pitch * fit + 6                       # what the lines mean, once the rows are placed
+    for ln in ((e.T_("Each line is one row; the bar is its part of the whole."),) if beg else
+               ("# " + e.T_("Each line is one row; the meter is its part of the whole."), "# " + e.T_("Press Enter for details."))):
+        if y + 18 <= c["H"]:
+            e.text(p, 8, y, ln, fm, t["muted"], raw=True)
+            y += 18
+
+
+def form_phosphor(c, title):
+    """A terminal bar chart: each row a two-line block bar drawn in character cells, lettered, with its share and a note."""
+    e, p, t = c["e"], c["p"], c["t"]; fm = c["fm"]
+    beg = sys.modules["mw_qt_tabs_lists_paint"].BEG
+    e.text(p, 8, 6, title.upper() if beg else "> " + title.upper(), fm, t["accent"], raw=True)
+    cw = max(1, QtGui.QFontMetricsF(fm).horizontalAdvance("M"))
+    fit, pitch = _pitch(c, 32, 30, 84)
+    bx = 8 + cw * 4; bw = max(cw * 10, min(c["w"] * .5, cw * 56)); ncell = int(bw // (cw + 1))
+    for i, (nm, v) in enumerate(c["tot"][:fit]):
+        y = 32 + pitch * i
+        e.text(p, 8, y + 2, ("%s" if beg else "%s>") % "ABCDEF"[i], fm, t["text"], raw=True)
+        lit = max(1, int(round(ncell * v / c["whole"]))) if v else 0
+        bh = max(12, min(22, pitch * .45))
+        for k in range(ncell):
+            col = t["text"] if k < lit else e.C(t["muted"], .25)
+            e.box(p, QtCore.QRectF(bx + k * (cw + 1), y, cw - 1, bh), col)
+        tx = bx + ncell * (cw + 1) + cw
+        e.text(p, tx, y + 2, "%s  %s" % (pct(v, c["whole"]).rjust(4), e.fit(nm, fm, c["W"] - tx - 130)), fm, t["text"], raw=True)
+        e.text(p, c["x0"] + c["w"], y + 2, c["val"](v), fm, t["muted"], "r", raw=True)
+        sub = c["subs"].get(nm, "")
+        if sub and pitch >= 46:
+            e.text(p, tx, y + 20, e.fit(sub, fm, c["W"] - tx - 20), fm, t["muted"], raw=True)
+
+
+def form_classic(c, title):
+    """Legacy (Classic on Qt): the 5.x page's plain rows: name, a thin square
+    bar in the one accent, value and share. No pills, no card, no second colour."""
+    e, p, t = c["e"], c["p"], c["t"]
+    _head(c, title, 6)
+    y = 32; bx = 8 + min(240, c["w"] * .3); bw = max(40, c["w"] - (bx - 8) - 130)
+    rows = list(c["tot"]); drawn = 0
+    room = int((c["H"] - y) // 24)
+    if c.get("n_all", len(rows)) > room > 0:
+        room -= 1                       # the last line says how many rows are not drawn
+    for n, v in rows[:max(room, 0)]:
+        e.text(p, 8, y, e.fit(n, c["f"], bx - 16), c["f"], t["text"], raw=True)
+        e.box(p, QtCore.QRectF(bx, y + 5, bw, 8), t["border"])
+        e.box(p, QtCore.QRectF(bx, y + 5, max(2, bw * v / c["whole"]), 8), c["cols"][0])
+        e.text(p, c["x0"] + c["w"], y, "%s   %s" % (c["val"](v), pct(v, c["whole"])), c["f"], t["muted"], "r", raw=True)
+        y += 24; drawn += 1
+    if drawn and c.get("n_all", drawn) > drawn:
+        e.text(p, 8, y, e.T_("%d more") % (c["n_all"] - drawn), c["f"], t["muted"], raw=True)
+
+
+FORMS = dict(Sleek=form_sleek, Signal=form_signal, Atlas=form_atlas, Scope=form_scope, Fiber=form_fiber, Blueprint=form_blueprint,
+             Studio=form_studio, Swiss=form_swiss, Root=form_root, Phosphor=form_phosphor)
+FORMS[""] = form_classic           # Legacy: the style key is empty
+
+
+class CellDelegate(QtWidgets.QStyledItemDelegate):
+    """One item painted by the style's composition for this view's kind (rows or tiles)."""
+    def __init__(self, owner):
+        super().__init__(owner.list)
+        self.owner = owner
+        self._tk = None
 
     def sizeHint(self, _opt, _idx):
-        eng = load_style_engine()
-        k = (eng.STATE["style"] if eng else "") or "Sleek"
-        return QtCore.QSize(200, getattr(eng, self.heights).get(k, 40) if eng else 40)
+        return self.owner.cell
 
     def paint(self, p, opt, idx):
-        eng = load_style_engine()
-        if eng is None:
+        o = self.owner; spec = spec_of(o.kind); eng, k, dark = look()
+        sys.modules["mw_qt_tabs_lists_paint"].BEG = bool(getattr(o.win, "beginner_mode", False))
+        if spec is None or eng is None:
             return super().paint(p, opt, idx)
+        if self._tk != (k, dark):
+            self._tk = (k, dark); self._t = eng.palette(k, dark)
         sel = bool(opt.state & QtWidgets.QStyle.State_Selected)
-        if self.fn == "paint_device_row":
-            eng.paint_device_row(p, QtCore.QRectF(opt.rect), idx.data(ROW), idx.data(RANK), idx.data(VMAX), sel)
-        else:
-            getattr(eng, self.fn)(p, QtCore.QRectF(opt.rect), idx.data(ROW), idx.data(RANK), sel)
+        r = QtCore.QRectF(opt.rect)
+        p.save(); p.setClipRect(r)
+        p.setRenderHint(QtGui.QPainter.Antialiasing); p.setRenderHint(QtGui.QPainter.TextAntialiasing)
+        try:
+            spec.paint(p, r, idx.data(ROW), idx.data(RANK), max(idx.data(VMAX) or 1, 1), sel, self._t, dark, k)
+        except Exception:                            # noqa: BLE001
+            qa.mw.LOG.exception("list paint %s %s", k, o.kind)
+        finally:
+            p.restore()
         if opt.state & QtWidgets.QStyle.State_HasFocus:
-            p.save(); p.setPen(QtGui.QPen(opt.palette.highlight().color(), 1, Qt.DotLine))
-            p.drawRect(opt.rect.adjusted(1, 1, -2, -2)); p.restore()
+            p.save(); p.setPen(QtGui.QPen(QtGui.QColor(self._t["focus"]), 2, Qt.DotLine))
+            p.drawRect(opt.rect.adjusted(2, 2, -3, -3)); p.restore()
 
 
-CLASSIC = "Opens in the classic window for now."
+class Band(QtWidgets.QWidget):
+    """The header above or the footer below a list, painted by the style's composition."""
+    def __init__(self, owner, which):
+        super().__init__()
+        self.owner, self.which = owner, which
+        self.setFixedHeight(0)
+
+    def paintEvent(self, _ev):
+        o = self.owner; spec = spec_of(o.kind); eng, k, dark = look()
+        part = getattr(spec, self.which, None) if spec else None
+        if not part or eng is None:
+            return
+        p = QtGui.QPainter(self)
+        p.setRenderHint(QtGui.QPainter.Antialiasing); p.setRenderHint(QtGui.QPainter.TextAntialiasing)
+        try:
+            part[1](p, self.width(), self.height(), o.ctx(eng.palette(k, dark), k))
+        except Exception:                            # noqa: BLE001
+            qa.mw.LOG.exception("list band %s", k)
+        finally:
+            p.end()
+
+    def fit(self):
+        spec = spec_of(self.owner.kind)
+        part = getattr(spec, self.which, None) if spec else None
+        self.setFixedHeight(part[0] if part else 0)
+        self.setVisible(bool(part) and self.owner.has_rows)
+        self.update()
+
+
+class SheetFrame(QtWidgets.QWidget):
+    """Blueprint's drawing border over the whole page: a double rule with zone letters and numbers, so the title block
+    sits in the corner of a SHEET and the space between is paper, not a leftover."""
+    def __init__(self, owner):
+        super().__init__(owner)
+        self.setAttribute(Qt.WA_TransparentForMouseEvents)
+        self.setFocusPolicy(Qt.NoFocus)
+        self.hide()
+
+    def paintEvent(self, _ev):
+        eng, k, dark = look()
+        if eng is None or k != "Blueprint":
+            return
+        t = eng.palette(k, dark); W, H = self.width(), self.height()
+        p = QtGui.QPainter(self); p.setRenderHint(QtGui.QPainter.Antialiasing)
+        try:
+            ink = t["text"]
+            eng.box(p, QtCore.QRectF(3, 3, W - 6, H - 6), None, ink, 1.6)
+            eng.box(p, QtCore.QRectF(19, 19, W - 38, H - 38), None, ink, .6)
+            beg = bool(getattr(self.window(), "beginner_mode", False))        # the zone ruler is for an engineer: Advanced only
+            nz = max(3, min(8, W // 180))
+            for i in range(1, 0 if beg else nz):                                   # zone ticks between the two rules
+                x = 19 + (W - 38) * i / nz
+                eng.vline(p, x, 3, 19, ink, .8); eng.vline(p, x, H - 19, H - 3, ink, .8)
+            for i in range(0 if beg else nz):
+                x = 19 + (W - 38) * (i + .5) / nz
+                eng.text(p, x, 3, str(i + 1), eng.font(k, 12, role="mono"), t["muted"], "c", raw=True)
+            nr = max(2, min(5, H // 160))
+            for i in range(1, 0 if beg else nr):
+                y = 19 + (H - 38) * i / nr
+                eng.hline(p, 3, 19, y, ink, .8); eng.hline(p, W - 19, W - 3, y, ink, .8)
+        finally:
+            p.end()
 
 
 class RowsView(QtTab):
-    """A list page: headline, toolbar, rows painted in the style's row form, Inspector on Enter.
+    """A list page: toolbar, rows composed in the style's own form (rows, tiles, strips), Inspector on Enter.
     A view gives toolbar(fl), rows(), headline(rows), empty_text(), menu(m, key) and kind/list_name."""
-    page_head = False  # the list's own headline replaces it
+    page_head = True      # the shell's per-style page head shows the headline (win.set_head)
     kind, list_name = "device", "Devices on your network"
+    noun = ("device", "devices")
+    empty_title = "No devices yet"
 
     def build(self):
         lay = QtWidgets.QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(0)
-        self.head = Head()
-        lay.addWidget(self.head)
-        bar = QtWidgets.QWidget(); bar.setObjectName("toolbar")
-        fl = qa.FlowLayout(bar)
+        bar = self.bar = bars().StyleBar(self)
+        fl = bar
+        self.adv = []                       # controls that Beginner does not show
+        self.cell = QtCore.QSize(200, 40)
+        self._vmax = 1
+        self.has_rows = False
+        self.rows_now = []
         self._soon = QtCore.QTimer(self, singleShot=True, interval=150, timeout=self.rebuild)
         self.toolbar(fl)
         self.count = QtWidgets.QLabel(""); self.count.setObjectName("muted")
         fl.addWidget(self.count)
         lay.addWidget(bar)
-        self.cols = Cols()
+        self.cols = Band(self, "head")
         lay.addWidget(self.cols)
         self.items = QtGui.QStandardItemModel(self)
-        self.list = QtWidgets.QListView()
+        self.list = CellList(self)
         self.list.setObjectName(self.name + "List")
         self.list.setModel(self.items)
-        self.list.setItemDelegate(RowDelegate(self.list))
+        self.list.setItemDelegate(CellDelegate(self))
         self.list.setUniformItemSizes(True)
         self.list.setFrameShape(QtWidgets.QFrame.NoFrame)
         self.list.setSelectionMode(QtWidgets.QAbstractItemView.ExtendedSelection)
         self.list.setEditTriggers(QtWidgets.QAbstractItemView.NoEditTriggers)
+        self.list.setVerticalScrollMode(QtWidgets.QAbstractItemView.ScrollPerPixel)
         self.list.setAccessibleName(T(self.list_name))
         self.list.doubleClicked.connect(lambda _i: self._open())
         self.list.activated.connect(lambda _i: self._open())
         self.list.setContextMenuPolicy(Qt.CustomContextMenu)
         self.list.customContextMenuRequested.connect(self._menu)
         lay.addWidget(self.list, 1)
-        self.empty = QtWidgets.QLabel(""); self.empty.setObjectName("muted"); self.empty.setWordWrap(True)
-        self.empty.setAlignment(Qt.AlignCenter); self.empty.hide()
+        self.foot = Band(self, "foot")
+        lay.addWidget(self.foot)
+        self.totals = qa.note("", max_w=900); self.totals.setContentsMargins(16, 8, 16, 8)
+        lay.addWidget(self.totals)
+        self.frame = SheetFrame(self)
+        self.empty = self.win.empty_state(self, "nodata", T(self.empty_title), "")
+        self.empty.hide()
         lay.addWidget(self.empty, 1)
         self._sig = None
+        self._lk = None
+        self.list.selectionModel().selectionChanged.connect(lambda *_a: self._sel_changed())
 
+    # ---- toolbar helpers (labels stay with their control: qa.field) ---------------------------------------
     def search(self, fl, hint, name):
         q = QtWidgets.QLineEdit(); q.setPlaceholderText(T(hint))
-        q.setAccessibleName(T(name)); q.setClearButtonEnabled(True); q.setMinimumWidth(200)
+        q.setAccessibleName(T(name)); q.setClearButtonEnabled(True); q.setMinimumWidth(220)
         q.textChanged.connect(lambda _s: self._soon.start())
         fl.addWidget(q)
         return q
 
-    def combo(self, fl, label, values, name):
+    def combo(self, fl, label, values, name, shown=None, adv=False):
         """A labelled choice; the core's own words are the values (its filters compare them)."""
-        lab = QtWidgets.QLabel(T(label)); fl.addWidget(lab)
-        c = QtWidgets.QComboBox(); c.addItems([T(v) for v in values]); c.setAccessibleName(T(name))
-        c.setSizeAdjustPolicy(QtWidgets.QComboBox.AdjustToMinimumContentsLengthWithIcon); c.setMinimumContentsLength(12)
+        c = QtWidgets.QComboBox(); c.addItems([T((shown or {}).get(v, v)) for v in values]); c.setAccessibleName(T(name))
         for i, v in enumerate(values):
             c.setItemData(i, v)
-        lab.setBuddy(c)
+        qa.fit_combo(c)
         c.currentIndexChanged.connect(self.rebuild)
-        fl.addWidget(c)
+        box = qa.field(T(label), c)
+        fl.addWidget(box)
+        if adv:
+            self.adv.append(box)
         return c
 
-    def later(self, fl, label):
+    def later(self, fl, label, adv=True):
         """A control whose work is still in the classic window: shown, explained, not live."""
-        b = QtWidgets.QPushButton(T(label)); b.setToolTip(T(CLASSIC)); b.setEnabled(False)
-        fl.addWidget(b)
+        b = qa.later_button(fl, T(label))
+        if adv:
+            self.adv.append(b)
         return b
 
     def tip(self, d):
         return "%s\n%s\n%s" % (d["name"], d["cls"], d["ip"])
 
     def sig(self, d):
-        return (d["key"], d["name"], d["status"], d["up"] + d["down"], d.get("v"))
+        return (d["key"], d["name"], d["cls"], d["ip"], d["status"], d["up"] + d["down"], d.get("v"), d.get("_letter"), d.get("dur"))
 
     def refresh(self):
+        self.bar.set_beginner(bool(getattr(self.win, "beginner_mode", False)))
         self.rebuild()
 
+    # ---- the layout of the style ---------------------------------------------------------------------------
+    def resizeEvent(self, ev):
+        super().resizeEvent(ev)
+        if getattr(self, "frame", None):
+            self.frame.setGeometry(self.rect()); self.frame.raise_()
+
+    def _sheet(self, k):
+        """Blueprint draws its page as a bordered sheet: inset the content, show the frame."""
+        on = k == "Blueprint"
+        self.layout().setContentsMargins(*((26, 24, 26, 24) if on else (0, 0, 0, 0)))
+        self.frame.setVisible(on); self.frame.raise_(); self.frame.setGeometry(self.rect()); self.frame.update()
+
+    def fit_grid(self):
+        spec = spec_of(self.kind)
+        if spec is None:
+            return
+        vw = max(self.list.viewport().width(), 200) - 4          # a little slack: IconMode wraps a cell that fills the row exactly
+        if spec.mode == "tiles":
+            vw -= 16                                     # room for the scrollbar: a tile that would wrap because of it never does
+            cols = max(1, int(vw // spec.w)); cw = int(vw // cols)
+            th = spec.h
+            n_ = len(self.rows_now or [])
+            if n_ > cols and self.kind == "device" and look()[1] == "Studio":      # a mixer of a few channels: all of them on one screen when they can be
+                rows_ = -(-n_ // cols); th = int(max(224, min(spec.h, (self.list.viewport().height() - 4) / rows_)))
+            size = QtCore.QSize(cw, th)
+            self.list.setViewMode(QtWidgets.QListView.IconMode)
+            self.list.setFlow(QtWidgets.QListView.LeftToRight)
+            self.list.setWrapping(True)
+            self.list.setResizeMode(QtWidgets.QListView.Adjust)
+            self.list.setMovement(QtWidgets.QListView.Static)
+            self.list.setSpacing(0)
+            self.list.setGridSize(size)
+        else:
+            rh = spec.h
+            n = len(self.rows_now or [])
+            if n and self.kind == "device" and look()[1] in ("Atlas", "Root", "Phosphor"):
+                # a few devices: each row takes its share of the page (up to 2x) instead of leaving the page empty
+                rh = int(max(spec.h, min(spec.h * 2, (max(self.height() - 230, 240) - 28) / n)))
+            size = QtCore.QSize(vw, rh)
+            self.list.setViewMode(QtWidgets.QListView.ListMode)
+            self.list.setFlow(QtWidgets.QListView.TopToBottom)
+            self.list.setWrapping(False)
+            self.list.setGridSize(QtCore.QSize())
+            self.list.setSpacing(0)
+        if size != self.cell:
+            self.cell = size
+            self.items.layoutChanged.emit()
+            self.list.doItemsLayout()
+        self.list.viewport().update()
+
+    def ctx(self, t, k):
+        load_style_engine()
+        sys.modules["mw_qt_tabs_lists_paint"].BEG = bool(getattr(self.win, "beginner_mode", False))
+        return dict(kind=self.kind, words=dict(self.words() or {}, title=self.list_title()), vmax=self._vmax, rows=self.rows_now,
+                    t=t, st=k, title=T(self.list_title()), note=self.note_text(), folio=self.win.view_folio(self.name),
+                    noun=self.noun[1], stale=self.win.stale_text(), live=self.win.is_live())
+
+    def list_title(self):
+        return "Devices"
+
+    def note_text(self):
+        return ""
+
+    def _sel_changed(self):
+        pass
+
     def rebuild(self):
+        eng, k, dark = look()
+        if (k, dark) != self._lk:
+            self._lk = (k, dark); self._sig = None
+            self._sheet(k)
         rows = self.rows()
-        sig = tuple(self.sig(d) for d in rows)
-        self.head.title, self.head.detail, self.head.warn = self.headline(rows)
-        self.head.update()
-        self.cols.words = self.words()
-        self.cols.update()
-        self.count.setText(T("%d shown") % len(rows))
+        live = self.win.is_live()
+        for d in rows:                     # figures from a stopped session are a last reading, never "active now"
+            d["idle"] = (not live) and self.kind in ("device", "flow")
+        self.rows_now = rows
+        whole = sum(d.get("up", 0) + d.get("down", 0) for d in rows)
+        for d in rows:
+            d["_sum"] = whole
+        self.has_rows = bool(rows)
+        self._vmax = max([d.get("v", d["up"] + d["down"]) for d in rows] + [1])
+        sig = (k, dark, live, self.list.viewport().width(), tuple(self.sig(d) for d in rows))
+        title, detail, warn = self.headline(rows)
+        self.win.set_head(self.name, title, detail, "unknown" if not live else ("warn" if warn else "ok"))
+        self.count.setText(self.count_label(rows))
         if sig == self._sig:
             return
         self._sig = sig
+        self.cols.fit(); self.foot.fit(); self.fit_grid()
         keep = {i.data(KEY) for i in self.list.selectionModel().selectedIndexes()} if self.list.selectionModel() else set()
-        vmax = max([d.get("v", d["up"] + d["down"]) for d in rows] + [1])
+        known = getattr(self, "_known", None)
+        self._known = {d["key"] for d in rows}
+        if known and k == "Signal" and not eng.reduced_motion():      # new departures flash for 400 ms
+            now = time.time()
+            for d in rows:
+                if d["key"] not in known:
+                    d["_flash"] = now
+            if any("_flash" in d for d in rows):
+                self._tick = getattr(self, "_tick", None) or QtCore.QTimer(self, interval=40, timeout=self._flash_tick)
+                self._tick.start()
         self.items.clear()
         for i, d in enumerate(rows):
             it = QtGui.QStandardItem(d["name"])
-            it.setData(d["key"], KEY); it.setData(d, ROW); it.setData(i, RANK); it.setData(vmax, VMAX)
+            it.setData(d["key"], KEY); it.setData(d, ROW); it.setData(i, RANK); it.setData(self._vmax, VMAX)
             it.setToolTip(self.tip(d))
             it.setAccessibleDescription("%s, %s, %s" % (d["cls"], d["ip"], d["status"]))
             self.items.appendRow(it)
             if d["key"] in keep:
                 self.list.selectionModel().select(self.items.index(i, 0), QtCore.QItemSelectionModel.Select)
         has = bool(rows)
-        self.list.setVisible(has); self.cols.setVisible(has); self.empty.setVisible(not has)
-        if not has:
-            self.empty.setText(self.empty_text())
+        self._anchor(rows)
+        self.list.setVisible(has); self.cols.setVisible(has and self.cols.height() > 0)
+        self.foot.setVisible(has and self.foot.height() > 0)
+        self.empty.setVisible(not has)
+        self.totals.setVisible(has and bool(self.totals.text()))
+        stale = has and self.ctl.data_mode == "idle"       # figures from the last session are greyed and say how old they are
+        eff = self.list.graphicsEffect()
+        if stale and eff is None:
+            eff = QtWidgets.QGraphicsOpacityEffect(self.list); eff.setOpacity(.55); self.list.setGraphicsEffect(eff)
+        elif not stale and eff is not None:
+            self.list.setGraphicsEffect(None)
+        if has:
+            self.totals.setText(self.totals_text(rows) if len(rows) * self.cell.height() < self.height() * .5 else "")
+            if stale:
+                last = max([getattr(d, "last_seen", 0) or 0 for d in self.model.registry.by_key.values()] + [0])
+                mins = int((time.time() - last) // 60) if last else 0
+                self.totals.setText((T("Last reading, %d min ago") % mins if mins else T("Last reading, less than a minute ago"))
+                                    + ". " + T("Nothing is being watched now."))
+            self.totals.setVisible(bool(self.totals.text()))
+        else:
+            self.empty.kind = "filtered" if self.filtering() else "nodata"
+            self.empty.set(T("Nothing matches") if self.filtering() else T(self.empty_title), self.empty_text(),
+                           None)
+        self._sel_changed()
+
+    def _anchor(self, rows):
+        """A short list sits at the top and its summary follows it at once, instead of floating at the foot of an empty page."""
+        spec = spec_of(self.kind)
+        if spec is None or not rows:
+            self.list.setMaximumHeight(16777215); self.list.setMinimumHeight(0); return
+        per = max(1, int((max(self.list.viewport().width(), 200) - 20) // spec.w)) if spec.mode == "tiles" else 1
+        need = -(-len(rows) // per) * self.cell.height() + (4 if not look()[1] and spec.head else 28)      # Legacy: the head strip is its own widget, the frame hugs the last row
+        room = max(self.height() - 180, 240)
+        short = need < room * .8
+        if short and self.kind == "website" and look()[1] == "Studio":
+            short = False                  # Studio's site strips carry the shares themselves: no second list of the same names under them
+        if short and getattr(spec, "foot", None) and room - need < 150:
+            short = False                  # the band would be a sliver (a blank strip above the foot): the list fills the page
+        self.list.setMaximumHeight(int(need) if short else 16777215)
+        self.list.setMinimumHeight(int(need) if short else 0)     # a list's own size hint is ~190 px: never let it cut a short list
+        lay = self.layout()
+        lay.setStretchFactor(self.list, 0 if short else 1)
+        if short and not getattr(self, "_gap", None):
+            self._gap = ShareBand(self)
+        if short:                          # a footer band (Blueprint's title block) is pinned to the foot of the page, not left floating
+            lay.removeWidget(self._gap)
+            if getattr(spec, "foot", None):
+                lay.insertWidget(lay.indexOf(self.foot), self._gap, 1)
+            else:
+                lay.addWidget(self._gap, 1)
+        if getattr(self, "_gap", None):
+            self._gap.setVisible(short); self._gap.update()
+        lay.invalidate(); lay.activate()   # the new list height and the band settle now, never a frame late
+
+    def _flash_tick(self):
+        self.list.viewport().update()
+        if not any(time.time() - d.get("_flash", 0) < .45 for d in self.rows_now):
+            self._tick.stop()
+
+    def count_label(self, rows):
+        return qa.count_text(len(rows), len(rows), *self.noun)
+
+    def totals_text(self, rows):
+        return ""
+
+    def filtering(self):
+        return bool(getattr(self, "q", None) and self.q.text().strip())
 
     def words(self):
-        return None
+        return {}
 
     def _key(self):
         idx = self.list.currentIndex()
@@ -207,7 +823,6 @@ class RowsView(QtTab):
     def on_style(self):
         self._sig = None
         self.list.doItemsLayout()
-        self.head.update(); self.cols.update()
         self.rebuild()
 
     def set_arg(self, arg):
@@ -224,24 +839,40 @@ class DevicesView(RowsView):
 
     SORTS = ("Busiest first", "Name", "Last seen")
 
+    noun = ("device", "devices")
+
     def toolbar(self, fl):
         cfg = self.win.config
-        self.off = QtWidgets.QCheckBox(T("Show offline")); self.off.setChecked(bool(cfg.get("devices.show_inactive", False)))
-        self.exp = QtWidgets.QCheckBox(T("Show expired")); self.exp.setChecked(bool(cfg.get("devices.show_expired", False)))
+        self.off = bars().Toggle(T("Show devices that left"), T("left")); self.off.setChecked(bool(cfg.get("devices.show_inactive", False)))
+        self.exp = bars().Toggle(T("Show expired"), T("expired")); self.exp.setChecked(bool(cfg.get("devices.show_expired", False)))
         for c in (self.off, self.exp):
-            c.toggled.connect(self._vis_changed); fl.addWidget(c)
+            c.toggled.connect(self._vis_changed)
         self.q = self.search(fl, "Filter: name, IP, MAC, maker…", "Filter devices")
+        fl.addWidget(self.off); fl.addWidget(self.exp); self.adv.append(self.exp)
         self.sort = QtWidgets.QComboBox(); self.sort.addItems([T(s) for s in self.SORTS])
         self.sort.setAccessibleName(T("Sort devices")); self.sort.currentIndexChanged.connect(self.rebuild)
-        fl.addWidget(self.sort)
+        qa.fit_combo(self.sort)
+        box = qa.field(T("Sort by"), self.sort); fl.addWidget(box); self.adv.append(box)
         self.details = QtWidgets.QPushButton(T("Details"))
-        self.details.setToolTip(T("Double-click a device for details, or right-click for actions."))
         self.details.clicked.connect(self._open)
         fl.addWidget(self.details)
-        self.merge = QtWidgets.QPushButton(T("Merge devices…"))
-        self.merge.setToolTip(T("Merging opens in the classic window for now."))
-        self.merge.setEnabled(False)
-        fl.addWidget(self.merge)
+        self.merge = qa.later_button(fl, T("Merge devices…")); self.adv.append(self.merge)
+
+    def _sel_changed(self):
+        ok = self._key() is not None and bool(self.list.selectionModel().selectedIndexes())
+        self.details.setEnabled(ok)
+        self.details.setToolTip(T("Open the details of the selected device.") if ok else T("Select a row first"))
+
+    def list_title(self):
+        return "Devices"
+
+    def totals_text(self, rows):
+        top = max(rows, key=lambda d: d["up"] + d["down"]) if rows else None
+        if not top:
+            return ""
+        return (T("Together these devices moved %s. The busiest is %s.") % (qa.mw._human_bytes(sum(d["up"] + d["down"] for d in rows)), top["name"])
+                + " " + (T("Click one for its details.") if self.win.beginner_mode and self.win.style_name() in ("Root", "Phosphor")
+                         else T("Select one and press Enter for details.")))
 
     # the core's DevicesTab, read with this view in place of its Tk widgets
     def _shim(self):
@@ -258,7 +889,7 @@ class DevicesView(RowsView):
             if not tab._visible(sh, dev):
                 continue
             v = tab.values(sh, dev)
-            out.append(dict(key=key, name=str(v[1]), cls=str(v[2]), ip=str(v[3]), mac=str(v[4]), status=str(v[8]),
+            out.append(dict(key=key, name=mw.translate_text(str(v[1])), cls=str(v[2]), ip=str(v[3]), mac=str(v[4]), status=str(v[8]),
                             last=str(v[10]), up=dev.bytes_up, down=dev.bytes_down, seen=dev.last_seen or 0,
                             active=dev.state == mw.STATE_ACTIVE))
         s = self.sort.currentIndex()
@@ -269,6 +900,9 @@ class DevicesView(RowsView):
 
     def headline(self, rows):
         n_on = sum(d["active"] for d in rows)
+        if not self.win.is_live():       # after Stop nothing is "online now": the figures are the last reading
+            return (T("%d devices") % len(rows) if len(rows) != 1 else T("1 device"),
+                    self.win.stale_text() or T("Not watching"), False)
         return (T("%d devices") % len(rows) if len(rows) != 1 else T("1 device"),
                 T("%d online right now") % n_on + ("" if not self.q.text().strip() else T(", filtered")), False)
 
