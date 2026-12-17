@@ -615,6 +615,8 @@ class Phosphor(Base):
     def row_paint(self, ink, r, e, st):
         t = ink.t; k = e["sev"]; y = r.y()
         tag = {"danger": "[FAIL]", "warning": "[WARN]", "ok": "[ OK ]", "info": "[INFO]", "unknown": "[ -- ]"}[k]
+        if k == "unknown" and e.get("stale") and e.get("last"):
+            tag = "[ ok ]"                            # fine at its last check (lower case: a reading, not live) vs "[ -- ]": never checked
         if e.get("beg"):                              # plain words for a beginner, not a log level
             tag = {"danger": T("Needs attention"), "warning": T("Look at this"), "ok": T("Fine"), "info": T("Fine"),
                    "unknown": (T("Was fine") if e.get("last") else T("Not run yet")) if e.get("stale") else T("Not checked")}[k].upper()
