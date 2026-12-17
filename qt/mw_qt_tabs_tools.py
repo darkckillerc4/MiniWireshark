@@ -1431,8 +1431,8 @@ class PacketsView(QtTab):
         W, H = sp.width(), sp.height()
         mode = getattr(self, "_mode", "stack")
         if mode == "drawing":
-            sp.setSizes([int(H * .42), int(H * .58)])
-            self.comb_split.setSizes([int(W * .45), int(W * .55)])
+            sp.setSizes([int(H * .5), int(H * .5)])
+            self.comb_split.setSizes([int(W * .5), int(W * .5)])
         elif mode == "type":
             sp.setSizes([int(H * .56), int(H * .44)])
             sp.widget(1).setSizes([int(W * .42), int(W * .58)])
@@ -1440,8 +1440,8 @@ class PacketsView(QtTab):
             sp.setSizes([int(H * .56), int(H * .44)])
             sp.widget(1).setSizes([int(W * .58), int(W * .42)])
         elif mode == "margin":
-            sp.setSizes([int(W * .62), int(W * .38)])
-            sp.widget(0).setSizes([int(H * .68), int(H * .32)])
+            sp.setSizes([int(W * .6), int(W * .4)])
+            sp.widget(1).setSizes([int(H * .58), int(H * .42)])
         elif mode == "rail":
             sp.setSizes([int(H * .62), int(H * .38)])
             sp.widget(1).setSizes([int(W * .45), int(W * .55)])
@@ -1637,9 +1637,9 @@ class PacketsView(QtTab):
             top.setStretchFactor(0, 3)
             top.setStretchFactor(1, 2)
         elif mode == "margin":                  # Atlas: the plate, the bytes as a marginal figure
-            top = sp(H, sp(V, f_tab, f_det), f_hex)
-            top.setStretchFactor(0, 2)
-            top.setStretchFactor(1, 1)
+            top = sp(H, f_tab, sp(V, f_det, f_hex))     # the list takes the plate; fields over bytes in the margin (a pro reads the fields)
+            top.setStretchFactor(0, 3)
+            top.setStretchFactor(1, 2)
         elif mode == "rail":                    # Fiber: the conversation lane across the width, the fields and the bytes in one row under it
             top = sp(V, f_tab, sp(H, f_det, f_hex))
             top.setStretchFactor(0, 3)
@@ -1706,6 +1706,9 @@ class PacketsView(QtTab):
             head = str(self.model_.headerData(i, Qt.Horizontal))
             hw = int(fm.horizontalAdvance(head) * 1.1) + 22 if mode == "margin" else int(fm.horizontalAdvance(head.upper()) * 1.2) + 28
             self.table.setColumnWidth(i, max(w, hw))
+        nw = QtGui.QFontMetrics(self.num_font).horizontalAdvance("99999") + 26      # No.: five digits, never "1…" (a capture grows past 999)
+        if self.table.columnWidth(0) < nw:
+            self.table.setColumnWidth(0, nw)
         self._cw = {i: self.table.columnWidth(i) for i in (2, 3)}
 
     def _table_mode(self, mode):
@@ -1721,6 +1724,8 @@ class PacketsView(QtTab):
         base = {"mail": 56, "board": 42, "console": 36, "rail": 44, "type": 46, "log": 22,
                 "tty": 20}.get(mode) or \
             qa.TABLE_SPEC.get(self.win.style_name(), {}).get("row", 28)
+        if mode == "drawing":
+            base = 26                          # Blueprint: the schedule keeps 8 rows under a drawing that keeps 8 fields
         if mode == "type" and not self.win.beginner_mode:
             base = 30                          # Advanced Swiss: compact one-line rows (a pro scans a capture), see type_compact
         self.dl_type.ROW = base if mode == "type" else self.dl_type.ROW
@@ -1747,7 +1752,7 @@ class PacketsView(QtTab):
         t.setAlternatingRowColors(mode != "tty")
         t.setItemDelegateForColumn(4, self.dl_proto)
         for col in (2, 3):
-            t.setItemDelegateForColumn(col, self.dl_left_end if mode == "tty" else self.dl_left)
+            t.setItemDelegateForColumn(col, self.dl_left_end)      # a long name is cut at its end, never in the middle
         if mode == "tty":                        # terminal lines with a mono header row that names every column
             t.setShowGrid(False)
             for i, w_ in enumerate((60, 84, 210, 210, 78, 84, 64)):

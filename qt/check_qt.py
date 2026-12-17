@@ -1445,6 +1445,40 @@ def overlap_checks(win, tag, name):
                 fail(f"{tag}/{name}: content widgets overlap: {a.objectName() or type(a).__name__} {ra.getRect()} and "
                      f"{b.objectName() or type(b).__name__} {rb.getRect()} ({x.width()}x{x.height()} px)")
     paint_cut_checks(win, tag, name, view)
+    numeric_cell_checks(tag, name, view)
+
+
+_NUM_CELL = re.compile(r"^\s*[-+]?[\d][\d.,:\s]*(\s?(B|kB|MB|GB|s|ms|%|/s))?\s*$")
+
+
+def numeric_cell_checks(tag, name, view):
+    """Round 21: Atlas Packets showed '1…' for every packet number because the column was 50 px wide. A numeric cell (a
+    number, a size, a time, a percentage) is never elided: in every visible table / tree its text, in the font the view
+    draws it in, plus 8 px of padding, fits the column it is drawn in, for the visible rows."""
+    for v in view.findChildren(QtWidgets.QTableView):
+        if not v.isVisibleTo(view) or v.model() is None or v.viewport().height() < 30:
+            continue
+        m, h = v.model(), v.viewport().height()
+        top = v.indexAt(QtCore.QPoint(2, 2)); bot = v.indexAt(QtCore.QPoint(2, h - 3))
+        r0 = top.row() if top.isValid() else 0
+        r1 = bot.row() if bot.isValid() else min(m.rowCount() - 1, r0 + 30)
+        for r in range(r0, min(r1, r0 + 60) + 1):
+            for c in range(m.columnCount() - 1):
+                if v.isColumnHidden(c):
+                    continue
+                ix = m.index(r, c)
+                t = m.data(ix, QtCore.Qt.DisplayRole)
+                if not isinstance(t, str) or not _NUM_CELL.match(t):
+                    continue
+                f = m.data(ix, QtCore.Qt.FontRole) or v.font()
+                if c == 0 and t.strip().isdigit():      # the number column of a list that grows: room for 5 digits, not just today's 3
+                    t = "9" * max(5, len(t.strip()))
+                need = QtGui.QFontMetrics(f).horizontalAdvance(t.strip()) + 8
+                have = v.columnWidth(c)
+                if need > have:
+                    fail(f"{tag}/{name}: numeric cell {t.strip()!r} (row {r}, column {c}) needs {need} px but its column is "
+                         f"{have} px: a number is never elided")
+                    return
 
 
 def _is_page_scroller(a, view):
