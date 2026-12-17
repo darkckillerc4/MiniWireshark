@@ -1473,7 +1473,7 @@ def scope(p, D, t, dark, st, w, h):
     if mid_y - (top_y + fh_ + 2) > fh_ + 2 and cen - 5 - (mid_y + fh_) > 2:
         text(p, ix + 6, mid_y - fh_ - 1, fmt_axis(2 * DIVV), fa_, t["muted"], raw=True)
     hline(p, ix, ix + iw, cen + UPTOP / 2 * usc, t["text"], 1, .30, [1, 4]); hline(p, ix, ix + iw, cen + UPTOP * usc, t["text"], 1, .30, [1, 4])
-    text(p, ix + 6, cen + 3, "0", fa_, t["muted"], raw=True)
+    text(p, ix + 6, cen - fh_ - 2, "0", fa_, t["muted"], raw=True)      # above the centre line: the traces run on and under it
     upcap_ = up_cap(UPTOP)      # the upload scale note sits UNDER the frame (below), not on the traces
     dn = [(D.X(ix, iw, i), iy + th * .5 - min(v, STOP) / STOP * th * .46) for i, v in enumerate(D.dn_mean)]
     x_data = D.X(ix, iw, 0)
@@ -1847,8 +1847,8 @@ def studio(p, D, t, dark, st, w, h):
     # channels: linear bars, 24 px pitch, value right after the bar
     cy0 = y + ph + 20
     rec((m, cy0 - 4, w - 2 * m, 34), True)
-    text(p, m, cy0, "Devices", head_font(st, T18, True), t["text"])
-    text(p, m + 100, cy0 + 4, "linear scale, busiest = full", font(st, T12), t["muted"])
+    dw_ = text(p, m, cy0, "Devices", head_font(st, T18, True), t["text"])
+    text(p, m + max(100, dw_ + 16), cy0 + 4, "linear scale, busiest = full", font(st, T12), t["muted"])
     devs = D.busy(); vmax = (devs[0]["up"] + devs[0]["down"] or 1) if devs else 1
     nrows = max(3, min(8, int((h - cy0 - 56 - 40) // 28))) if not narrow else 4
     nrows = min(nrows, max(3, len(D.devices)))
