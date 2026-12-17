@@ -1688,6 +1688,44 @@ def overlap_only(win):
     app.quit()
 
 
+def dash_window_checks():
+    """One time window per Dashboard: the axis end, the dimension/arrow text and the first sample all come from Data.axis_s, so
+    the Blueprint ruler can never say -120 s while its arrow says 2 min 10 s."""
+    eng = qa.load_style_engine()
+    if eng is None:
+        return
+    for n in (3, 12, 26, 27, 40, 59, 80, 150):
+        series = [0] * 4 + [1000 + 37 * i for i in range(n)]
+        d = dict(bytes_down=series, bytes_up=[v // 9 for v in series], packets=[v // 100 for v in series], devices=[], protocols=[("TLS", 5000)],
+                 sites=[], alerts=[], live=True)
+        try:
+            D = eng.Data(d)
+        except Exception as e:      # noqa: BLE001
+            fail(f"dash window: Data({n} samples) raised {e!r}"); continue
+        if D.axis_s != (D.slots - 1) * eng.B:
+            fail(f"dash window ({n} samples): axis {D.axis_s} s is not the {D.slots - 1} steps the trace spans")
+        if D.nb > D.slots:
+            fail(f"dash window ({n} samples): the trace ({D.nb} bins) starts left of the axis ({D.slots} slots)")
+        if D.slots < eng.SLOTS and D.axis_s % 30:
+            fail(f"dash window ({n} samples): {D.axis_s} s is not whole 30 s ticks")
+        saw = []
+        orig = eng.text
+        eng.text = lambda p, x, y, s, *a, **k: (saw.append(str(s)), orig(p, x, y, s, *a, **k))[1]
+        try:
+            pic = QtGui.QPicture(); q = QtGui.QPainter(pic)
+            eng.STATE.update(style="Blueprint", dark=False)
+            eng.blueprint(q, D, eng.tokens(), False, "Blueprint", 1440, 700); q.end()
+        except Exception as e:      # noqa: BLE001
+            fail(f"dash window ({n} samples): Blueprint raised {e!r}")
+        finally:
+            eng.text = orig
+        dur = eng.fmt_duration(D.axis_s)
+        if not any(x == dur for x in saw):
+            fail(f"dash window ({n} samples): the dimension line does not say {dur!r}")
+        if not any(x in ("-%ds" % D.axis_s, "-" + dur) for x in saw):
+            fail(f"dash window ({n} samples): the axis does not name its far end ({D.axis_s} s)")
+
+
 def check(win):
     if os.environ.get("MW_OVERLAP_ONLY"):
         return overlap_only(win)
@@ -1737,6 +1775,7 @@ def check(win):
         return guard_only(win)
     if os.environ.get("MW_LEGACY_ONLY"):
         return legacy_only(win)
+    dash_window_checks()
     for style, theme, *ux in LOOKS:
         cfg.set("appearance.ux", ux[0] if ux else "Old")
         cfg.set("appearance.mode", "Modern" if style else "Legacy")
