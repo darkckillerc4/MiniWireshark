@@ -837,6 +837,8 @@ def footer_checks(win, tag):
     win._fit_footer()
     pump(80)
     shown = win.status_text.elided()
+    # a live refresh may replace the injected sentence during pump(); then judge the sentence actually shown, not a stale one
+    line, head = win.status_text.text(), (win.status_text.alt or head)
     if not (shown == line or shown == head or (shown.startswith(head) and shown.rstrip("\u2026").strip(" :,;+-").startswith(head))):
         fail(f"{tag}: the footer cuts its count: {shown!r} for {line!r} ({win.status_text.width()} px)")
     win.status_text.setText(old)
