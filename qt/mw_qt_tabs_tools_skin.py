@@ -219,6 +219,8 @@ class PaintDelegate(QtWidgets.QStyledItemDelegate):
         p.setRenderHint(QtGui.QPainter.Antialiasing)
         try:
             v.paint_item(c, p, QRectF(opt.rect), it, sel, hov, idx.row())
+            if sel and isinstance(v, FeedList):      # a tint alone is 1.07-1.42:1: the chosen row also carries a bar (M-288)
+                p.fillRect(QRectF(opt.rect.x(), opt.rect.y() + 2, 3, opt.rect.height() - 4), QtGui.QColor(v.win.tok("focus")))
         finally:
             p.restore()
 
@@ -387,27 +389,36 @@ def _hair(c, p, r, col=None, a=None, dash=None, x0=0):
                 col or c.t["border"], 1, a, dash)
 
 
-def f_sleek(c, p, r, it, sel, hov, row):
+def text_right(r, it):
+    """Where a row's words may end: short of the severity mark's column when the row carries one."""
+    return r.right() - (30 if it.get("sev") in ("WARNING", "DANGER") else 0)
+
+
+def f_sleek(c, p, r, it, sel, hov, row, rail=False):
     t = c.t
     if sel or hov:
         c.eng.box(p, r.adjusted(6, 2, -6, -2), t["select"] if sel
                   else t["raised"], None, 0, radius=14)
     col = it["kc"]
-    cx, cy = r.x() + 36, r.y() + 20
-    c.eng.dot(p, cx, cy, 14, col, a=.18)
-    if not icon(c, p, KIND_ICON.get(it["tag"]), cx, cy, 16, col):
-        tx(c, p, cx, cy, (it["who"][:1] or "?").upper(), c.f(13, True), col,
-           al="c")
-    x = r.x() + 62
-    tx(c, p, x, r.y() + 14, it["who"], c.f(12, True), t["muted"],
-       r.width() - 200)
-    tx(c, p, r.right() - 20, r.y() + 14, it["when"], c.nf(12), t["muted"],
-       al="r")
-    f = c.f(14)
-    w = min(r.right() - 24 - x, twid(it["text_do"], f) + 28)
-    c.eng.box(p, QRectF(x, r.y() + 24, w, 28), t["raised"], t["border"], 1,
-              radius=14)
-    tx(c, p, x + 14, r.y() + 38, it["text_do"], f, t["text"], w - 24)
+    cy = r.center().y()
+    tx(c, p, r.x() + 86, cy, it["when"], c.nf(12), t["muted"], 70, al="r")
+    cx = r.x() + 112
+    if rail:                            # the Timeline: one line through time, a dot per event
+        c.eng.vline(p, cx, r.y(), r.bottom(), t["border"], 2)
+        c.eng.dot(p, cx, cy, 6, col, ring=t["bg"])
+    else:
+        c.eng.dot(p, cx, cy, 13, col, a=.18)
+        if not icon(c, p, KIND_ICON.get(it["tag"]), cx, cy, 15, col):
+            tx(c, p, cx, cy, (it["who"][:1] or "?").upper(), c.f(13, True), col, al="c")
+    x = cx + 26
+    right = text_right(r, it) - 20
+    if rail:
+        w = tx(c, p, x, cy, it["who"], c.f(12, True), t["muted"], 130)
+        x += max(110, w + 14)
+        tx(c, p, x, cy, it["text_do"], c.f(14), t["text"], right - x)
+    else:
+        w = tx(c, p, x, cy, it["who"] + it.get("sep", ""), c.f(14, True), t["text"], 220)
+        tx(c, p, x + w + 8, cy, it["text_do"], c.f(14), t["text"], right - x - w - 8)
 
 
 def f_signal(c, p, r, it, sel, hov, row):
@@ -418,7 +429,7 @@ def f_signal(c, p, r, it, sel, hov, row):
         c.eng.box(p, r, t["raised"])
     _hair(c, p, r, t["text"], .25)
     cy = r.center().y()
-    tx(c, p, r.x() + 16, cy, it["when"], c.nf(20, True), t["text"])
+    tx(c, p, r.x() + 16, cy, it["when"], c.nf(14, True), t["text"])
     x = r.x() + 130
     w = 96
     col = it["kc"]
@@ -428,7 +439,7 @@ def f_signal(c, p, r, it, sel, hov, row):
     x += w + 16
     tx(c, p, x, cy, it["who"], c.f(14, True), t["text"], 170)
     tx(c, p, x + 186, cy, it["text_do"], c.f(14), t["text"],
-       r.right() - x - 200)
+       text_right(r, it) - x - 200)
 
 
 def f_atlas(c, p, r, it, sel, hov, row):
@@ -445,10 +456,10 @@ def f_atlas(c, p, r, it, sel, hov, row):
     x = mx + 18
     w1 = tx(c, p, x, cy, it["who"] + it.get("sep", ""), c.serif(15, True), t["text"], 200)
     tx(c, p, x + w1 + 8, cy, it["text_do"], c.serif(15), t["text"],
-       r.right() - x - w1 - 28)
+       text_right(r, it) - x - w1 - 28)
 
 
-LANE_W = 24
+LANE_W = 60
 
 
 def f_scope(c, p, r, it, sel, hov, row):
@@ -463,11 +474,6 @@ def f_scope(c, p, r, it, sel, hov, row):
                     t["border"], 1, .7)
     lane = LANE_OF.get(it["tag"], 3)
     px_ = gx + lane * LANE_W + LANE_W / 2
-    prev = it.get("prev_lane")
-    if prev is not None:
-        qx = gx + prev * LANE_W + LANE_W / 2
-        p.setPen(c.eng.pen(t["accent"], 1.2, a=.7))
-        p.drawLine(QPointF(qx, r.y() - 1), QPointF(px_, cy))
     s = 5
     path = QtGui.QPainterPath()
     path.moveTo(px_, cy - s)
@@ -484,7 +490,7 @@ def f_scope(c, p, r, it, sel, hov, row):
         x += 100
     w1 = tx(c, p, x, cy, it["who"] + it.get("sep", ""), c.mono(13, True), t["accent"], 170)
     tx(c, p, x + w1 + 8, cy, it["text_do"], c.mono(13), t["text"],
-       r.right() - x - w1 - 20)
+       text_right(r, it) - x - w1 - 20)
 
 
 def f_fiber(c, p, r, it, sel, hov, row):
@@ -532,34 +538,84 @@ def f_blueprint(c, p, r, it, sel, hov, row):
         tx(c, p, xs[2] + 8, cy, KIND_CODE.get(it["tag"], "GEN"),
            c.mono(12, True), ink)
     tx(c, p, xs[-1] + 10, cy, beg_text(it) if c.beg else it["text"], c.mono(13), ink,
-       r.right() - xs[-1] - 26)
+       text_right(r, it) - xs[-1] - 26)
 
 
-def f_studio(c, p, r, it, sel, hov, row):
+STUDIO_SPAN = 120           # the feed's lanes: the last two minutes, ending now
+STUDIO_MARK = 34            # the column the severity mark sits in, right of the clock time
+
+
+def studio_geo(view, c, r):
+    """(name column, lane x, lane width, time column) for a row or the head band of width r: one geometry, so the ruler and the rows agree."""
+    items = view.pm.items
+    key = (id(items), len(items), c.st)
+    if getattr(view, "_geo_key", None) != key:
+        fn, ft = c.f(13, True), c.nf(12)
+        rows = [i for i in items if not i.get("digest")]
+        nw = max([twid(i["who"], fn) for i in rows] or [0]) + 34
+        tw = max([twid(i["when"], ft) for i in rows] or [twid("00:00:00", ft)]) + 6
+        view._geo_key, view._geo_val = key, (min(240, max(130, int(nw))), int(tw))
+    nw, tw = view._geo_val
+    nw = min(nw, int(r.width() * .28))
+    lx = r.x() + nw + 14
+    return nw, lx, r.right() - STUDIO_MARK - tw - 10 - lx, tw
+
+
+def studio_domain(view):
+    """(t0, t1) of the lanes: the Timeline's rows share the chart's own window above them; the feed shows the last two minutes. None until there is a chart."""
+    if view.strip is not None:
+        d = view.strip.data
+        return (d.t0, d.t1) if d is not None else None
+    now = clock_secs(qa.mw.fmt_clock(view.win.model.now()))
+    return (now - STUDIO_SPAN, now)
+
+
+def studio_frac(view, it):
+    """Where in the lane this event happened: 0 = the left edge, 1 = now; under 0 = older than the lane."""
+    dom = studio_domain(view)
+    if dom is None:
+        return 1.0
+    t0, t1 = dom
+    if view.strip is None:              # clock seconds: an age across midnight wraps, a row a moment ahead is "now"
+        age = (t1 - it["t"]) % 86400
+        return 1 - (0 if age > 43200 else age) / (t1 - t0)
+    return min(1.0, (it["t"] - t0) / max(1e-6, t1 - t0))
+
+
+def span_word(secs):
+    s = int(round(secs))
+    if s < 180:
+        return "-%ds" % s
+    if s < 3600:
+        return "-%d:%02d" % divmod(s, 60)
+    return "-%dh%02d" % divmod(s // 60, 60)
+
+
+def f_studio(c, p, r, it, sel, hov, row, view):
+    """A DAW track: the name, a lane with the event as a pill where it happened in time, what it was beside the pill, the clock time."""
     t = c.t
     cy = r.center().y()
-    hw = 150
-    c.eng.box(p, QRectF(r.x() + 6, r.y() + 3, hw, r.height() - 6),
-              t["raised"], t["border"], 1, radius=4)
-    c.eng.box(p, QRectF(r.x() + 6, r.y() + 3, 5, r.height() - 6), it["kc"],
-              radius=2)
-    tx(c, p, r.x() + 20, cy, it["who"], c.f(13, True), t["text"], hw - 32)
-    lx = r.x() + hw + 14
-    lw = r.right() - lx - 10
-    c.eng.box(p, QRectF(lx, r.y() + 3, lw, r.height() - 6), t["surf"],
-              t["border"], 1, radius=3)
+    nw, lx, lw, tw = studio_geo(view, c, r)
+    hr = QRectF(r.x() + 6, r.y() + 3, nw, r.height() - 6)
+    c.eng.box(p, hr, t["raised"], t["border"], 1, radius=4)
+    c.eng.box(p, QRectF(hr.x(), hr.y(), 5, hr.height()), it["kc"], radius=2)
+    tx(c, p, r.x() + 20, cy, it["who"], c.f(13, True), t["text"], nw - 22)
+    lane = QRectF(lx, r.y() + 3, lw, r.height() - 6)
+    c.eng.box(p, lane, t["raised"] if (sel or hov) else t["surf"], t["accent"] if sel else t["border"], 2 if sel else 1, radius=3)
     for k in range(1, 8):
-        c.eng.vline(p, lx + lw * k / 8, r.y() + 4, r.bottom() - 4,
-                    t["border"], 1, .5)
-    bw = min(lw - 8, max(220, lw * .6))
-    frac = it.get("frac", 1.0)
-    bx = lx + 4 + (lw - bw - 8) * frac
-    col = it["kc"]
-    tint(p, QRectF(bx, r.y() + 6, bw, r.height() - 12), col,
-         .28, 3)                       # the same wash when selected: the text must stay readable on it
-    c.eng.box(p, QRectF(bx, r.y() + 6, bw, r.height() - 12), None, col, 2.4 if sel else 1.2,
-              radius=3)
-    tx(c, p, bx + 8, cy, it["text_do"], c.f(13), t["text"], bw - 14)
+        c.eng.vline(p, lx + lw * k / 8, r.y() + 4, r.bottom() - 4, t["border"], 1, .5)
+    frac = studio_frac(view, it)
+    x = lx + 3 + (lw - 14) * max(0.0, frac)
+    c.eng.box(p, QRectF(x, r.y() + 8, 9, r.height() - 16), it["kc"], radius=4)
+    f = c.f(13)
+    s = ("\u2039 " if frac < 0 else "") + it["text_do"]      # a chevron: older than the lane
+    right, left = lane.right() - 6 - (x + 15), x - 7 - (lx + 8)
+    if twid(s, f) <= right or right >= left:
+        tx(c, p, x + 15, cy, s, f, t["text"], right)
+    else:
+        w = min(left, twid(s, f) + 1)
+        tx(c, p, x - 7 - w, cy, s, f, t["text"], w)
+    tx(c, p, r.right() - STUDIO_MARK, cy, it["when"], c.nf(12), t["text"], al="r")
 
 
 def f_swiss(c, p, r, it, sel, hov, row):
@@ -579,7 +635,7 @@ def f_swiss(c, p, r, it, sel, hov, row):
     x = r.x() + 220
     tx(c, p, x, r.y() + 20, kind_word(it["tag"]).upper(), c.f(12, True),
        t["accent"])
-    tx(c, p, x, r.y() + 42, it["text"], c.f(17), ink, r.right() - x - 24)
+    tx(c, p, x, r.y() + 42, it["text"], c.f(17), ink, text_right(r, it) - x - 24)
 
 
 def f_root(c, p, r, it, sel, hov, row):
@@ -599,7 +655,7 @@ def f_root(c, p, r, it, sel, hov, row):
     if code:
         x += tx(c, p, x, cy, code, c.mono(13, True), fg if sel else it["kc"]) + 10
     w1 = tx(c, p, x, cy, it["who"] + ":", c.mono(13, True), fg, 220)
-    tx(c, p, x + w1 + 8, cy, it["text_do"], f, fg, r.right() - x - w1 - 24)
+    tx(c, p, x + w1 + 8, cy, it["text_do"], f, fg, text_right(r, it) - x - w1 - 24)
 
 
 def f_phosphor(c, p, r, it, sel, hov, row):
@@ -616,8 +672,8 @@ def f_phosphor(c, p, r, it, sel, hov, row):
     if kw:
         x += tx(c, p, x, y1, kw.upper(), c.mono(13, True), ac) + 14
     if not (c.beg and it["who"] == kw):
-        tx(c, p, x, y1, it["who"], f, t["text"], r.right() - x - 20)
-    txt = c.eng.fit(it["text_do"], f, r.width() - 80)
+        tx(c, p, x, y1, it["who"], f, t["text"], text_right(r, it) - x - 20)
+    txt = c.eng.fit(it["text_do"], f, text_right(r, it) - r.x() - 80)
     tx(c, p, r.x() + 49, y2, txt, f, ac)          # a faint glow, then ink
     tx(c, p, r.x() + 48, y2, txt, f, t["text"])
     if row == 0 and (int(time.monotonic() * 2) % 2 == 0 or
@@ -626,6 +682,9 @@ def f_phosphor(c, p, r, it, sel, hov, row):
                    QtGui.QColor(ac))
     c.eng.hline(p, r.x() + 10, r.right() - 10, r.bottom() - .5, t["border"],
                 1, dash=[2, 4])
+
+
+PLAIN_MARK = 100        # Legacy: the severity mark ends before the When column starts
 
 
 def f_plain(c, p, r, it, sel, hov, row):
@@ -640,16 +699,16 @@ def f_plain(c, p, r, it, sel, hov, row):
     tx(c, p, r.x() + 28, cy, kind_word(it["tag"]), c.f(13), t["text"], 90)
     tx(c, p, r.x() + 130, cy, it["who"], c.f(13), t["text"], 200)
     tx(c, p, r.x() + 340, cy, it["text_do"], c.f(13), t["text"],
-       r.width() - 340 - 100)
+       r.width() - 340 - PLAIN_MARK - 8)
     tx(c, p, r.right() - 10, cy, it["when"], c.nf(13), t["muted"], al="r")
 
 
-FEED_H = {"Sleek": 58, "Signal / Voltage": 46, "Atlas": 42, "Scope": 32,
+FEED_H = {"Sleek": 36, "Signal / Voltage": 46, "Atlas": 42, "Scope": 32,
           "Fiber": 54, "Blueprint": 30, "Studio": 46, "Swiss": 62,
           "Root": 22, "Phosphor": 44, "": 28}
 FEED_PAINT = {"Sleek": f_sleek, "Signal / Voltage": f_signal, "Atlas": f_atlas,
               "Scope": f_scope, "Fiber": f_fiber, "Blueprint": f_blueprint,
-              "Studio": f_studio, "Swiss": f_swiss, "Root": f_root,
+              "Studio": None, "Swiss": f_swiss, "Root": f_root,
               "Phosphor": f_phosphor, "": f_plain}
 
 
@@ -661,14 +720,14 @@ def _band_text(c, p, r, labels):
         tx(c, p, x, cy, s, f, c.t["muted"], al=al)
 
 
-def head_feed(c, p, r, heads=("Who", "What happened")):
+def head_feed(c, p, r, heads=("Who", "What happened"), view=None):
     st, t = ("" if c.legacy else c.st), c.t
     cy = r.center().y()
     if st == "Signal / Voltage":
         c.eng.box(p, r, t["text"])
         f = c.mono(12, True)
-        for x, s in ((16, "Time"), (146, "Kind"), (258, heads[0]),
-                     (444, heads[1])):
+        for x, s in ((16, "Time"), (130, "Kind"), (242, heads[0]),
+                     (428, heads[1])):
             tx(c, p, r.x() + x, cy, T(s).upper(), f, t["bg"])
     elif st == "Scope":
         gx = r.x() + 100
@@ -679,7 +738,7 @@ def head_feed(c, p, r, heads=("Who", "What happened")):
         else:
             for i, ln in enumerate(LANES):
                 tx(c, p, gx + i * LANE_W + LANE_W / 2, cy,
-                   kind_word(ln)[:1].upper(), f, t["accent"], al="c")
+                   kind_word(ln), c.mono(11), t["accent"], LANE_W - 3, al="c")
         c.eng.hline(p, r.x(), r.right(), r.bottom() - .5, t["accent"], 1, .6)
     elif st == "Blueprint":
         x = r.x() + 12
@@ -692,15 +751,23 @@ def head_feed(c, p, r, heads=("Who", "What happened")):
                     1.5)
     elif st == "Studio":
         c.eng.box(p, r, t["raised"])
-        lx = r.x() + 164
-        lw = r.right() - lx - 10
+        nw, lx, lw, tw = studio_geo(view, c, r)
         f = c.nf(12)
+        x = lx
+        for tag in ("device", "dns", "secure", "other", "alert"):      # the key to the pills' colours
+            c.eng.box(p, QRectF(x, r.y() + 6, 6, 12), c.kc(tag), radius=3)
+            x += 12 + tx(c, p, x + 11, r.y() + 12, kind_word(tag), c.f(12), t["muted"]) + 14
+        dom = studio_domain(view)
+        span = dom[1] - dom[0] if dom else STUDIO_SPAN
         for k in range(8):
-            xx = lx + lw * k / 8
+            xx = lx + 3 + (lw - 14) * k / 8 + 4
             c.eng.vline(p, xx, r.bottom() - 9, r.bottom() - 1, t["muted"], 1)
-            tx(c, p, xx + 4, cy - 2, "-%d" % ((8 - k) * 15) + "s", f,
-               t["muted"])
-        tx(c, p, r.x() + 14, cy, T(heads[0]), c.f(12, True), t["muted"])
+            tx(c, p, xx + 4, r.bottom() - 9, span_word(span * (8 - k) / 8), f, t["muted"])
+        xx = lx + 3 + (lw - 14) + 4
+        c.eng.vline(p, xx, r.bottom() - 14, r.bottom(), t["danger"], 2)
+        tx(c, p, xx - 5, r.bottom() - 9, T("now"), f, t["text"], al="r")
+        tx(c, p, r.right() - STUDIO_MARK, r.bottom() - 9, T("Time"), c.f(12, True), t["muted"], al="r")
+        tx(c, p, r.x() + 14, r.bottom() - 9, T(heads[0]), c.f(12, True), t["muted"])
     elif st == "Swiss":
         c.eng.hline(p, r.x() + 8, r.right() - 8, r.bottom() - 1, t["text"], 3)
         tx(c, p, r.x() + 16, cy, T("Time"), c.f(12, True), t["muted"])
@@ -713,7 +780,8 @@ def head_feed(c, p, r, heads=("Who", "What happened")):
         c.eng.hline(p, r.x(), r.right(), r.bottom() - 4, t["text"], 1.5)
         c.eng.hline(p, r.x(), r.right(), r.bottom() - 1, t["text"], 1)
     elif st == "Root":
-        tx(c, p, r.x() + 8, cy, T("Event log") if c.beg else "$ tail -f /var/log/mw/events", c.mono(13),
+        cmd = "$ journalctl -u mw --reverse" if heads[0] == "Type" else "$ tail -f /var/log/mw/events"      # Timeline: the log read back, not followed
+        tx(c, p, r.x() + 8, cy, T("Event log") if c.beg else cmd, c.mono(13),
            t["muted"])
     elif st == "Phosphor":
         tx(c, p, r.x() + 10, cy, ("" if c.beg else "> ") + T("EVENT LOG"), c.mono(13, True),
@@ -731,7 +799,7 @@ def head_feed(c, p, r, heads=("Who", "What happened")):
         tx(c, p, r.right() - 10, cy, T("When"), f, t["text"], al="r")
 
 
-HEAD_H = {"Signal / Voltage": 28, "Scope": 26, "Blueprint": 28, "Studio": 24,
+HEAD_H = {"Signal / Voltage": 28, "Scope": 26, "Blueprint": 28, "Studio": 44,
           "Swiss": 28, "Atlas": 30, "Root": 24, "Phosphor": 28, "Fiber": 22,
           "": 26, "Sleek": 0}
 
@@ -754,6 +822,8 @@ def back_for(c, p, r):
 class FeedList(PaintView):
     """The Happening stream (Timeline reuses it with event rows)."""
 
+    strip = None            # the Timeline sets its chart here: the two share one time axis
+
     def __init__(self, win, name="feedList", heads=("Who", "What happened")):
         super().__init__(win, name)
         self.heads = heads
@@ -771,7 +841,7 @@ class FeedList(PaintView):
         return HEAD_H.get(self.key(), 0)
 
     def paint_head(self, c, p, r):
-        head_feed(c, p, r, self.heads)
+        head_feed(c, p, r, self.heads, self)
 
     def paint_back(self, c, p, r):
         back_for(c, p, r)
@@ -783,11 +853,23 @@ class FeedList(PaintView):
             c.eng.hline(p, r.x() + 12, r.right() - 12, r.bottom() - .5,
                         c.t["border"], 1, dash=[3, 3])
             return
-        FEED_PAINT[self.key()](c, p, r, it, sel, hov, row)
-        if it.get("sev") in ("WARNING", "DANGER"):      # shape + tone
-            c.eng.paint_sev(p, QRectF(r.right() - 34, r.center().y() - 8, 16,
-                                      16), it["sev"], c.st, c.t, word=False,
-                            dark=c.dark)
+        k = self.key()
+        if k == "Sleek":
+            f_sleek(c, p, r, it, sel, hov, row, rail="ev" in it)
+        elif k == "Studio":
+            f_studio(c, p, r, it, sel, hov, row, self)
+        else:
+            FEED_PAINT[k](c, p, r, it, sel, hov, row)
+        if it.get("sev") in ("WARNING", "DANGER"):      # shape + tone, in its own column: never over the time
+            x = r.right() - (PLAIN_MARK if k == "" else 26 if k == "Studio" else 34)
+            c.eng.paint_sev(p, QRectF(x, r.center().y() - 8, 16, 16), it["sev"],
+                            c.st, c.t, word=False, dark=c.dark)
+
+    def now_moved(self):
+        """Studio's lanes are placed against "now": repaint them as time passes."""
+        if self.key() == "Studio":
+            self.viewport().update()
+            self.band.update()
 
 
 # ---------------------------------------------------------------------------

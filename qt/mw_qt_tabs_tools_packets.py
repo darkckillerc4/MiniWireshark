@@ -259,16 +259,12 @@ class Bridge(QtWidgets.QWidget):
             on = str(proto).upper() == cur
             e.box(p, r, mix(t["surf"], t["accent"], .2) if on else t["surf"],
                   t["accent"] if on else (t["muted"] if i == self._hover else t["border"]), 1.4 if on else 1, 4)
-            col = kind_col(c, proto)
-            segs, lit = 8, max(1, round(8 * n / top))
-            mx, my, mw_ = r.x() + 12, r.y() + 10, 12
-            sh = (r.height() - 40) / segs
-            for s in range(segs):
-                y = my + (segs - 1 - s) * sh
-                e.box(p, QRectF(mx, y, mw_, sh - 2), col if s < lit else mix(t["bg"], t["muted"], .22), None, 1, 1)
-            tx(c, p, r.x() + 32, r.y() + 20, str(proto).upper(), c.f(12, True), t["text"], r.width() - 38)
-            tx(c, p, r.x() + 32, r.y() + 42, "%d%%" % round(100 * n / total), c.nf(14, True), col, r.width() - 38)
-            tx(c, p, r.x() + 32, r.y() + 64, "%d" % n, c.nf(12), t["muted"], r.width() - 38)
+            tx(c, p, r.x() + 12, r.y() + 20, str(proto).upper(), c.f(12, True), t["text"], r.width() - 24)
+            tx(c, p, r.x() + 12, r.y() + 42, "%d%%" % round(100 * n / total), c.nf(14, True), t["text"], r.width() - 24)
+            tx(c, p, r.x() + 12, r.y() + 64, "%d" % n, c.nf(12), t["muted"], r.width() - 24)
+            bar = QRectF(r.x() + 12, r.bottom() - 16, r.width() - 24, 6)      # one colour, length = share: 10 % and 1 % read apart
+            e.box(p, bar, mix(t["bg"], t["muted"], .22), None, 1, 2)
+            e.box(p, QRectF(bar.x(), bar.y(), max(2, bar.width() * n / total), bar.height()), t["accent"], None, 1, 2)
         if not chans:
             tx(c, p, 16, H / 2, T("No packets yet"), c.f(13), t["muted"], W - 32)
         p.end()
@@ -457,9 +453,9 @@ class TypeHead(QtWidgets.QWidget):
             tx(c, p, 52, y, T("No."), f, mu, 46, "r")
             tx(c, p, 64, y, T("Time") + (" (s)" if v.ctx.time_zero() else ""), f, mu, 70)
             tx(c, p, 140, y, T("From > to"), f, mu, 120)
-            tx(c, p, x2, y, T("Protocol"), f, mu, 56)
-            tx(c, p, x2 + 102, y, T("Bytes"), f, mu, 44, "r")
-            tx(c, p, x2 + 120, y, T("Info"), f, mu, 80)
+            tx(c, p, x2, y, T("Protocol"), f, mu, 76)          # "Protocol" read "Protoc..." at 56
+            tx(c, p, x2 + 124, y, T("Bytes"), f, mu, 44, "r")
+            tx(c, p, x2 + 142, y, T("Info"), f, mu, 80)
             c.eng.hline(p, 0, W, self.height() - .5, t["border"], 1)
             p.end()
             return
@@ -543,7 +539,7 @@ class LogDelegate(_OneCol):
                                            v.addr(d["dst_ip"], d["dst_mac"])), f, fg, min(w * .36, 360))
         x2 = x + 132 + min(w * .36, 360) + 10
         tx(c, p, x2, cy, str(d["proto"]).lower(), f, mu if sel else kind_col(c, d["proto"]), 54)
-        tx(c, p, x2 + 102, cy, str(d["length"]), f, mu, 44, "r")      # right edge, as the "Bytes" heading
+        tx(c, p, x2 + 124, cy, str(d["length"]), f, mu, 44, "r")      # right edge, as the "Bytes" heading
         info = v.model_.data(idx.siblingAtColumn(7))
-        tx(c, p, x2 + 120, cy, info, f, fg, r.right() - x2 - 126)
+        tx(c, p, x2 + 142, cy, info, f, fg, r.right() - x2 - 148)
         p.restore()

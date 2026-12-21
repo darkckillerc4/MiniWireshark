@@ -37,7 +37,7 @@ def clock(t):
 
 
 def frame(c, p, r, d, left=34, right=10, top=22, bottom=20, grid=True,
-          mono=False, caption=True, ticks=True, lbl=None):
+          mono=False, caption=True, ticks=True, lbl=None, gap=6):
     """The shared axes: y ticks 0 / half / peak, one gridline at the
     middle, x labels with real clock times. Returns the plot QRectF."""
     t = c.t
@@ -50,7 +50,7 @@ def frame(c, p, r, d, left=34, right=10, top=22, bottom=20, grid=True,
         y = plot.bottom() - plot.height() * v / ymax
         if grid and v not in (0,):
             c.eng.hline(p, plot.x(), plot.right(), y, t["text"], 1, .12)
-        sk().tx(c, p, plot.x() - 6, y, str(v), f, t["muted"], al="r")
+        sk().tx(c, p, plot.x() - gap, y, str(v), f, t["muted"], al="r")
     if ticks:
         for k in range(4):
             x = plot.x() + plot.width() * k / 3
@@ -117,9 +117,28 @@ def ch_signal(c, p, r, d, T):
     ring_peak(c, p, plot, ymax, bw, d)
 
 
+def ch_plain(c, p, r, d, T):
+    """Legacy: blue bars on a thin grey baseline; an amber bar holds an alert, and the key says so."""
+    t = c.t
+    plot, ymax = frame(c, p, r, d)
+    bw = plot.width() / len(d.bins)
+    for i, b in enumerate(d.bins):
+        if d.sums[i]:
+            h = plot.height() * d.sums[i] / ymax
+            col = t["danger"] if b[2] else t["warn_dot"] if b[1] else t["accent"]
+            p.fillRect(QRectF(plot.x() + i * bw + .5, plot.bottom() - h, max(1.0, bw - 1), h), QtGui.QColor(col))
+    c.eng.hline(p, plot.x(), plot.right(), plot.bottom(), t["border"], 1)
+    f = c.f(12)
+    x = r.right() - 10
+    s = sk().T("Includes an alert")
+    sk().tx(c, p, x, r.y() + 10, s, f, t["muted"], al="r")
+    x -= sk().twid(s, f) + 16
+    p.fillRect(QRectF(x, r.y() + 6, 8, 8), QtGui.QColor(t["warn_dot"]))
+
+
 def ch_atlas(c, p, r, d, T):
     t = c.t
-    plot, ymax = frame(c, p, r, d, grid=False)
+    plot, ymax = frame(c, p, r, d, grid=False, left=42, gap=10)
     bw = plot.width() / len(d.bins)
     for i, b in enumerate(d.bins):
         for rc, lvl in stack_rects(plot, ymax, bw, i, b, gap=1):
@@ -139,6 +158,26 @@ def ch_atlas(c, p, r, d, T):
     c.eng.vline(p, plot.x() - 5, plot.y(), plot.bottom(), t["text"], 1)
 
 
+def step_path(plot, ymax, d):
+    """Counts per slice as steps, zeros and all, out to "now": a fall to nothing is a fall, not a gentle slope."""
+    bw = plot.width() / len(d.bins)
+    y = lambda v: plot.bottom() - plot.height() * v / ymax      # noqa: E731
+    path = QtGui.QPainterPath(QPointF(plot.x(), y(d.sums[0])))
+    for i, v in enumerate(d.sums):
+        path.lineTo(plot.x() + i * bw, y(v))
+        path.lineTo(plot.x() + (i + 1) * bw, y(v))
+    return path, bw, y
+
+
+def step_alerts(c, p, plot, ymax, d):
+    """The slices holding an alert, traced over in its colour."""
+    path, bw, y = step_path(plot, ymax, d)
+    for i, b in enumerate(d.bins):
+        if b[2] or b[1]:
+            p.setPen(c.eng.pen(c.t["danger"] if b[2] else c.t["warn_dot"], 3))
+            p.drawLine(QPointF(plot.x() + i * bw, y(d.sums[i])), QPointF(plot.x() + (i + 1) * bw, y(d.sums[i])))
+
+
 def ch_scope(c, p, r, d, T):
     t = c.t
     plot, ymax = frame(c, p, r, d, mono=True, grid=False)
@@ -148,25 +187,13 @@ def ch_scope(c, p, r, d, T):
     for i in range(5):
         c.eng.hline(p, plot.x(), plot.right(), plot.y() + plot.height() * i / 4,
                     t["border"], 1, .6, [1, 3])
-    bw = plot.width() / len(d.bins)
-    pts = [(plot.x() + i * bw + bw / 2,
-            plot.bottom() - plot.height() * s / ymax)
-           for i, s in enumerate(d.sums)]
-    path = c.eng.trace(pts, type("D", (), {"step": False})(), bw,
-                       linear=True) if hasattr(c.eng, "trace") else None
-    if path is None:
-        path = QtGui.QPainterPath(QPointF(*pts[0]))
-        for q in pts[1:]:
-            path.lineTo(*q)
+    path, bw, _y = step_path(plot, ymax, d)
     p.setBrush(Qt.NoBrush)
     p.setPen(c.eng.pen(t["accent"], 5, a=.18))
     p.drawPath(path)
     p.setPen(c.eng.pen(t["accent"], 1.6))
     p.drawPath(path)
-    for i, b in enumerate(d.bins):
-        if b[2] or b[1]:
-            c.eng.dot(p, pts[i][0], pts[i][1], 3, t["danger"] if b[2]
-                      else t["warn_dot"])
+    step_alerts(c, p, plot, ymax, d)
     ring_peak(c, p, plot, ymax, bw, d, t["accent"])
 
 
@@ -208,6 +235,27 @@ def lanes_geom(c, r, d, left=96, top=24, bottom=20, n=5):
     return plot, plot.height() / n
 
 
+SHADES = (.4, .68, 1.0)      # 1 event, 2 to 4, 5 or more
+
+
+def shade(n):
+    return SHADES[0 if n < 2 else 1 if n < 5 else 2]
+
+
+def shade_key(c, p, r, col, T):
+    """"1 / 2-4 / 5+ events": what the three shades of a cell count."""
+    f = c.f(12)
+    s = T("events")
+    x = r.right() - 10
+    sk().tx(c, p, x, r.y() + 10, s, f, c.t["muted"], al="r")
+    x -= sk().twid(s, f) + 8
+    for word, a in (("5+", SHADES[2]), ("2-4", SHADES[1]), ("1", SHADES[0])):
+        sk().tx(c, p, x, r.y() + 10, word, f, c.t["muted"], al="r")
+        x -= sk().twid(word, f) + 14
+        sk().tint(p, QRectF(x, r.y() + 5, 10, 10), col, a, 2)
+        x -= 12
+
+
 def ch_blueprint(c, p, r, d, T):
     """A Gantt schedule: one row per kind, a span where it happened."""
     t = c.t
@@ -223,7 +271,8 @@ def ch_blueprint(c, p, r, d, T):
         for i, n in enumerate(d.lanes[k]):
             if n:
                 rc = QRectF(plot.x() + i * bw, y + 4, bw, lh - 8)
-                sk().tint(p, rc, t["danger"] if ln == "alert" else ink, .85)
+                sk().tint(p, rc, t["danger"] if ln == "alert" else ink, shade(n))
+    shade_key(c, p, r, ink, T)
     c.eng.hline(p, r.x() + 8, plot.right(), plot.bottom(), ink, 1.5)
     for k in range(4):
         x = plot.x() + plot.width() * k / 3
@@ -251,13 +300,14 @@ def ch_studio(c, p, r, d, T):
         for i, n in enumerate(d.lanes[k]):
             if n:
                 rc = QRectF(plot.x() + i * bw, y + 3, max(3, bw - 1), lh - 6)
-                sk().tint(p, rc, c.kc(ln), .85, 2)
+                sk().tint(p, rc, c.kc(ln), shade(n), 2)
     for k in range(4):
         x = plot.x() + plot.width() * k / 3
         s = clock(d.t0 + (d.t1 - d.t0) * k / 3) if k < 3 else sk().T("now")
         sk().tx(c, p, x if k < 3 else plot.right(), plot.bottom() + 12, s,
                 c.nf(12), t["muted"], al="l" if k == 0 else "r" if k == 3
                 else "c")
+    shade_key(c, p, r, t["text"], T)
     c.eng.vline(p, plot.right() - 1, plot.y() - 6, plot.bottom(),
                 t["danger"], 2)
     c.eng.box(p, QRectF(plot.right() - 7, plot.y() - 10, 12, 6), t["danger"])
@@ -320,34 +370,27 @@ def ch_root(c, p, r, d, T):
                 col = t["danger"] if d.bins[j][2] else t["warn_dot"] if d.bins[j][1] else t["text"]
             sk().tx(c, p, x0 + j * cw, top + rowi * lh - (0 if rowi else 0), g, f, col)
     by = top + 2 * lh + 4
-    sk().tx(c, p, r.x() + 40, top + lh * 2 - fm.height() * .8, "0", f0, t["muted"], al="r")
-    sk().tx(c, p, r.x() + 40, top, str(ymax), f0, t["muted"], al="r")
+    sk().tx(c, p, r.x() + 40, top + lh + fm.height() / 2 - 7, "0", f0, t["muted"], al="r")
+    sk().tx(c, p, r.x() + 40, top - fm.height() / 2 + 7, str(ymax), f0, t["muted"], al="r")
     sk().tx(c, p, x0, by, clock(d.t0), f0, t["muted"])
+    sk().tx(c, p, x0 + span / 2, by, clock((d.t0 + d.t1) / 2), f0, t["muted"], al="c")
     sk().tx(c, p, x0 + span, by, T("now"), f0, t["muted"], al="r")
+    sk().tx(c, p, r.right() - 8, r.y() + 6, "\u2587 " + T("Includes an alert"), f0, t["warn_dot"], al="r")
 
 
 def ch_phosphor(c, p, r, d, T):
     t = c.t
     ac = t["accent"]
     plot, ymax = frame(c, p, r, d, mono=True, grid=False, ticks=True, top=34)      # the caption has its own line: the top tick is clear of it
-    bw = plot.width() / len(d.bins)
-    prev = None
-    for i, s in enumerate(d.sums):
-        x = plot.x() + i * bw + bw / 2
-        y = plot.bottom() - plot.height() * s / ymax
-        if prev and s:
-            p.setPen(c.eng.pen(ac, 1.4, a=.8))
-            p.drawLine(QPointF(*prev), QPointF(x, y))
-        if s:
-            sk().tint(p, QRectF(x - 3.5, y - 3.5, 7, 7), ac, .25, 4)
-            c.eng.dot(p, x, y, 2.2, ac)
-            prev = (x, y)
+    path, bw, _y = step_path(plot, ymax, d)
+    p.setBrush(Qt.NoBrush)
+    p.setPen(c.eng.pen(ac, 1.4))
+    p.drawPath(path)
+    step_alerts(c, p, plot, ymax, d)
     ring_peak(c, p, plot, ymax, bw, d, ac)
-    sk().tx(c, p, plot.right(), plot.y() - 8, "_", c.mono(13, True), ac,
-            al="r")
 
 
 CHART = {"Sleek": ch_sleek, "Signal / Voltage": ch_signal, "Atlas": ch_atlas,
          "Scope": ch_scope, "Fiber": ch_fiber, "Blueprint": ch_blueprint,
          "Studio": ch_studio, "Swiss": ch_swiss, "Root": ch_root,
-         "Phosphor": ch_phosphor, "": ch_signal}
+         "Phosphor": ch_phosphor, "": ch_plain}

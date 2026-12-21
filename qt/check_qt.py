@@ -2518,6 +2518,149 @@ def fiber_router_checks(win):
         fail(f"Fiber: the router is drawn a second time as {gw[0]['name']!r}")
 
 
+def tools_checks(win, tag, style, w):
+    """Mega round 1, the tools pages (Happening, Timeline, Packets, Security, Sources, Help)."""
+    for name in ("feed", "timeline"):
+        if name in win.visible_names():
+            _sev_mark_check(win, tag, name)
+    _help_card_check(win, tag)
+    if w == 1440:
+        _info_column_check(win, tag)
+        _filter_row_check(win, tag, style)
+        _repeat_count_check(win, tag)
+        if style == "Sleek" and tag.split("/")[1:2] == ["Light"]:
+            _tools_source_checks(tag)
+
+
+def _sev_mark_check(win, tag, name):
+    """A severity mark on a list row has its own place: no text of the row is under it (M-072: it covered the seconds of the time)."""
+    eng = qa.load_style_engine()
+    win.goto(name); pump(150)
+    view = win.tabs[name]
+    lst = view.tree
+    if not lst.pm.items:
+        return
+    keep = lst.pm.items
+    row = next((i for i, it in enumerate(keep) if not it.get("digest")), None)
+    if row is None:
+        return
+    lst.pm.items = keep[:row] + [dict(keep[row], sev="WARNING", text_do="a very long line that reaches the end of the row " * 6,
+                                        text="a very long line that reaches the end of the row " * 6)] + keep[row + 1:]
+    marks, texts = [], []
+    ot, os_ = eng.text, eng.paint_sev
+
+    def text(p, x, y, s, f, col, align="l", w=None, raw=False):
+        tw = ot(p, x, y, s, f, col, align, w, raw)
+        x0 = x - tw if align == "r" else x - tw / 2 if align == "c" else x
+        texts.append((s, p.worldTransform().mapRect(QtCore.QRectF(x0, y, tw, QtGui.QFontMetricsF(f).height()))))
+        return tw
+
+    def mark(p, r, *a, **k):
+        marks.append(p.worldTransform().mapRect(QtCore.QRectF(r)))
+        return os_(p, r, *a, **k)
+    eng.text, eng.paint_sev = text, mark
+    try:
+        img = QtGui.QImage(lst.viewport().size(), QtGui.QImage.Format_RGB32)
+        lst.viewport().render(img)
+    finally:
+        eng.text, eng.paint_sev = ot, os_
+        lst.pm.items = keep
+    for m in marks:
+        for s, r in texts:
+            x = m.intersected(r.adjusted(0, 2, 0, -2))
+            if x.width() > 1 and x.height() > 1:
+                fail(f"{tag}/{name}: the severity mark covers {s[:30]!r}")
+                return
+
+
+def _help_card_check(win, tag):
+    """The three questions on Help are whole (M-191: "My Wi-Fi feels..."), and on the page once (M-003: not in the index too)."""
+    if "help" not in win.visible_names():
+        return
+    win.goto("help"); pump(300)
+    view = win.tabs["help"]
+    view.q.clear()
+    for card in view.quick_cards:
+        if card.isVisible() and card.height() + 1 < card._need():
+            fail(f"{tag}/help: the question card {card.title!r} is cut ({card.height()} of {card._need()} px)")
+            return
+    if view.cards.isVisible():
+        keys = {it.get("key") for it in view.list.pm.items}
+        if keys & {q[0] for q in view.QUICK}:
+            fail(f"{tag}/help: the quick questions are listed twice (cards and index)")
+
+
+def _filter_row_check(win, tag, style):
+    """The Timeline's filters stand on one row at 1440 px (M-080: one wrapped alone under a half-empty row)."""
+    if "timeline" not in win.visible_names() or style in ("", "Root", "Phosphor"):
+        return
+    win.goto("timeline"); pump(200)
+    view = win.tabs["timeline"]
+    ys = [w.mapTo(view, QtCore.QPoint(0, w.height() // 2)).y()
+          for w in (view.q, view.type_box, view.sev_box, view.dev_box, view.zoom_box) if w.isVisible()]
+    if ys and max(ys) - min(ys) > 16:
+        fail(f"{tag}/timeline: the filters take two rows")
+
+
+def _info_column_check(win, tag):
+    """The plain-English Info column is not the one that is cut (M-118): at 1440 px it keeps room for a sentence."""
+    if "packets" not in win.visible_names():
+        return
+    win.goto("packets"); pump(200)
+    view = win.tabs["packets"]
+    t = view.table
+    if view._mode in view.ONE_COL or t.isColumnHidden(7):
+        return
+    seen = min(t.columnWidth(7), t.viewport().width() - t.columnViewportPosition(7))
+    if seen < 180:
+        fail(f"{tag}/packets: the Info column shows {seen} px")
+
+
+def _repeat_count_check(win, tag):
+    """A feed sentence with a repeat count "(×2)" is translated like the sentence without it (M-223)."""
+    if "feed" not in win.tabs:
+        return
+    before = mw.CURRENT_LOCALE
+    mw.set_locale("fr")
+    try:
+        out = win.tabs["feed"].shown("looked up cdn.example.net  (\u00d72)")
+        if "looked up" in out or "\u00d72" not in out:
+            fail(f"{tag}/feed: a repeated line stays English or loses its count in French: {out!r}")
+    finally:
+        mw.set_locale(before)
+
+
+def _tools_source_checks(tag):
+    """Painted words go through T() (M-206: "SAFETY SCHEDULE", "STATUS:" stayed English), and a heading keeps its
+    abbreviation whole (M-084: "Encrypted DNS (DoH)" lost its "(")."""
+    import ast
+    here = os.path.dirname(os.path.abspath(__file__))
+    for fn in ("mw_qt_tabs_tools_cards.py", "mw_qt_tabs_tools_skin.py", "mw_qt_tabs_tools_packets.py"):
+        for call in ast.walk(ast.parse(open(os.path.join(here, fn), encoding="utf-8").read())):
+            if not isinstance(call, ast.Call) or len(call.args) < 5:
+                continue
+            if getattr(call.func, "attr", getattr(call.func, "id", "")) != "tx":
+                continue
+            todo = [call.args[4]]
+            while todo:
+                a = todo.pop()
+                if isinstance(a, ast.Call):
+                    if getattr(a.func, "attr", "") in ("upper", "lower"):
+                        todo.append(a.func.value)
+                    continue                       # T("..."), a formatter: its own business
+                if isinstance(a, ast.Constant) and isinstance(a.value, str) and re.search(r"[A-Z]{4,}|[A-Za-z]{3,} [a-z]{3,}", a.value):
+                    if not a.value.startswith("$ "):       # a shell command is not prose
+                        fail(f"{tag}: {fn}:{a.lineno}: painted English not passed through T(): {a.value!r}")
+                todo.extend(x for x in ast.iter_child_nodes(a) if isinstance(x, ast.expr))
+    cm = sys.modules.get("mw_qt_tabs_tools_cards") or __import__("mw_qt_tabs_tools_cards")
+    for title, want in (("Encrypted DNS (DoH) — the private option", "Encrypted DNS (DoH)"),
+                        ("DNS cifrado (DoH): la opción privada", "DNS cifrado (DoH)"),
+                        ("Router port forwarding (UPnP)", "Router port forwarding (UPnP)")):
+        got = cm.split_title(title)[0]
+        if got != want:
+            fail(f"{tag}/security: the heading {title!r} is cut to {got!r}")
+
+
 def check(win):
     if os.environ.get("MW_OVERLAP_ONLY"):
         return overlap_only(win)
@@ -2609,6 +2752,10 @@ def check(win):
                     fail(f"{tag}: legacy row checks raised {e!r}")
             if w == 1440 and style == "Sleek" and theme == "Light":
                 api_checks(win, tag)
+            try:
+                tools_checks(win, tag, style, w)
+            except Exception as e:                   # noqa: BLE001
+                fail(f"{tag}: tools checks raised {e!r}")
             try:
                 state_text_checks(win, tag)
                 if style and w == 1440:
