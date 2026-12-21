@@ -2757,7 +2757,45 @@ def m1c_checks(win):
             fail(f"{loc}: the connection state Open reads as the verb")
 
 
+def m2c_alert_checks(win):
+    """M-019 M-257: the alert's detail sits where the look puts it (under the row, along the bottom, at the right), an
+    opened card repeats none of its row's buttons, and one name marks an alert as seen."""
+    import mw_qt_tabs_alerts as A
+    for style in ("Sleek", "Signal", "Atlas", "Blueprint", "Root", "Phosphor", "Fiber", "Swiss"):
+        full = "Signal / Voltage" if style == "Signal" else style
+        theme = "Dark" if style in ("Root", "Phosphor", "Fiber") else "Light"
+        cfg.set("appearance.mode", "Modern"); cfg.set("appearance.modern_style", full); cfg.set("appearance.theme", theme)
+        mw.set_modern("Modern", full); win.apply_style(); win.resize(1440, 900); pump(200)
+        win.goto("alerts"); pump(400)
+        v = win.tabs["alerts"]; card = v.card
+        if v.list.cur is None or card.isHidden():
+            fail(f"{style} alerts: no alert is open to read")
+            continue
+        place = A.PLACE[style]
+        lp = v.list.mapTo(v, QtCore.QPoint(0, 0)); cp = card.mapTo(v, QtCore.QPoint(0, 0))
+        if place == "inline":
+            row = next((r for r, e in v.list.cells if e.get("key") == v.list.cur), None)
+            if card.parentWidget() is not v.list.viewport() or row is None or card.y() + v.list.verticalScrollBar().value() < row.bottom() - 2:
+                fail(f"{style} alerts: the detail does not open under its own row")
+            d = v._rows.get(v.list.cur) or {}
+            if d.get("sev") in ("DANGER", "WARNING") and not d.get("ack") and (card.primary.isVisible() or card.ackb.isVisible()):
+                fail(f"{style} alerts: the opened card repeats the row's buttons")
+        elif place == "bottom":
+            if cp.y() < lp.y() + v.list.height() - 2 or card.width() < v.width() - 4 or card.height() > .4 * v.height() + 1:
+                fail(f"{style} alerts: the detail is not a sheet of at most 40 % along the bottom ({card.geometry()})")
+        elif cp.x() < lp.x() + v.list.width() - 2:
+            fail(f"{style} alerts: the detail is not a pane at the right")
+        words = [b.text() for b in (v.ackb, v.review, card.ackb)]
+        if words[0] != mw.translate_text("Mark as seen") or words[1] != mw.translate_text("Newest warning") \
+                or words[2] not in (mw.translate_text("Mark as seen"), mw.translate_text("Seen")):
+            fail(f"{style} alerts: the buttons read {words}")
+
+
 def check(win):
+    try:
+        m2c_alert_checks(win)
+    except Exception as e:      # noqa: BLE001
+        fail(f"m2c alert checks raised {e!r}")
     try:
         m1c_checks(win)
     except Exception as e:      # noqa: BLE001

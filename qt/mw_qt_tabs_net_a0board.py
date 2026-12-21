@@ -49,10 +49,12 @@ class Ink:
         e, st, t = self.e, self.style, self.t
         if st in ("Root", "Phosphor"):
             s = label if self.beg else "[ %s ]" % label
-            f = self.f(14, bool(self.beg and primary), "mono"); w = QFontMetricsF(f).horizontalAdvance(s) + 4
-            self.tx(x, y + (h - QFontMetricsF(f).height()) / 2, s, 14, t["accent"] if primary else t["text"], bool(self.beg and primary), "mono")
+            lead = t["text"] if st == "Root" else t["accent"]      # Root: red is for danger, not for links
+            bold = bool(primary and (self.beg or st == "Root"))
+            f = self.f(14, bold, "mono"); w = QFontMetricsF(f).horizontalAdvance(s) + 4
+            self.tx(x, y + (h - QFontMetricsF(f).height()) / 2, s, 14, lead if primary else t["text"], bold, "mono")
             if self.beg:
-                self.hl(x, x + w - 4, y + (h + QFontMetricsF(f).height()) / 2 + 1, t["accent"] if primary else t["muted"], 1)
+                self.hl(x, x + w - 4, y + (h + QFontMetricsF(f).height()) / 2 + 1, lead if primary else t["muted"], 1)
         else:
             f = self.f(13, True); w = QFontMetricsF(f).horizontalAdvance(label) + 24
             r = QRectF(x, y, w, h)
@@ -167,6 +169,9 @@ class Skin:
     def row_paint(self, ink, r, e, st):
         pass
 
+    def detail_paint(self, ink, r):              # what joins an opened card to its row
+        pass
+
 
 class Board(QtWidgets.QAbstractScrollArea):
     changed = QtCore.Signal()                 # the selection moved
@@ -182,6 +187,7 @@ class Board(QtWidgets.QAbstractScrollArea):
         self.hot = []
         self.ctx = {}
         self.skins = {}
+        self.inline = None                    # a widget that opens under the current row (a look without a pane)
         self._pad = 0
         self.setFrameShape(QtWidgets.QFrame.NoFrame)
         self.setFocusPolicy(Qt.StrongFocus)
@@ -248,6 +254,12 @@ class Board(QtWidgets.QAbstractScrollArea):
                 line.append((None, e, h))
                 if len(line) >= cols:
                     flush()
+            if self.inline is not None and e["kind"] == "row" and e["key"] == self.cur and not self.inline.isHidden():
+                flush()
+                room = self.viewport().height() + self._pad - cells[-1][0].height() - 24
+                hh = max(140, min(self.inline.needed(int(inner)), room))
+                cells.append((QRectF(x0, y - sk.gap + 2, inner, hh), dict(kind="detail", key="detail", of=e["key"])))
+                y += hh + 2
         flush()
         self.total = int(y + sk.bottom)
         self.cells = cells
@@ -255,7 +267,7 @@ class Board(QtWidgets.QAbstractScrollArea):
         # the few pixels under the last whole card (only while the list scrolls, and only a little)
         full = self.viewport().height() + self._pad
         pad = 0
-        if self.total > full + 4:
+        if self.total > full + 4 and not any(c[1]["kind"] == "detail" for c in cells):
             fit = max([c[0].bottom() for c in cells if c[0].bottom() <= full] or [0])
             if fit > 0.5 * full and 2 <= full - fit < min(220, 0.45 * full):
                 pad = int(full - fit)
@@ -264,6 +276,21 @@ class Board(QtWidgets.QAbstractScrollArea):
             self.setViewportMargins(0, 0, 0, pad)
         sb = self.verticalScrollBar()
         sb.setRange(0, max(0, self.total - self.viewport().height())); sb.setPageStep(self.viewport().height())
+        self._place_inline()
+        self.viewport().update()
+
+    def _place_inline(self):
+        if self.inline is None:
+            return
+        off = self.verticalScrollBar().value()
+        for r, en in self.cells:
+            if en["kind"] == "detail":
+                self.inline.setGeometry(int(r.x()), int(r.y()) - off, int(r.width()), int(r.height()))
+                return
+        self.inline.setGeometry(0, -10000, self.inline.width(), self.inline.height())      # no row to hang from
+
+    def scrollContentsBy(self, dx, dy):
+        self._place_inline()
         self.viewport().update()
 
     def resizeEvent(self, ev):
@@ -319,6 +346,9 @@ class Board(QtWidgets.QAbstractScrollArea):
             for i, (r, en) in enumerate(cells):
                 if not r.intersects(vis):
                     continue
+                if en["kind"] == "detail":
+                    sk.detail_paint(ink, r)
+                    continue
                 if scrolls and not self._shown(r, off, H):
                     continue
                 if scrolls and en["kind"] == "head":      # a heading never ends the list without its first row
@@ -342,7 +372,7 @@ class Board(QtWidgets.QAbstractScrollArea):
     def _at(self, pos):
         y = pos.y() + self.verticalScrollBar().value()
         for r, en in self.cells:
-            if en["kind"] != "head" and r.contains(pos.x(), y):
+            if en["kind"] not in ("head", "detail") and r.contains(pos.x(), y):
                 return en
         return None
 
@@ -359,10 +389,11 @@ class Board(QtWidgets.QAbstractScrollArea):
         for r, en in self.cells:
             if en.get("key") == self.cur:
                 sb = self.verticalScrollBar(); h = self.viewport().height()
+                low = max([c[0].bottom() for c in self.cells if c[1].get("of") == self.cur] + [r.bottom()])
                 if r.top() < sb.value():
                     sb.setValue(int(r.top() - 8))
-                elif r.bottom() > sb.value() + h:
-                    sb.setValue(int(r.bottom() - h + 8))
+                elif low > sb.value() + h:
+                    sb.setValue(int(min(low - h + 8, r.top() - 8)))
 
     def mousePressEvent(self, ev):
         self.setFocus()

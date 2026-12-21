@@ -36418,8 +36418,14 @@ FIX ¦ À CORRIGER ¦ ARREGLAR
 Getting ready: a quick speed check (first start only) ¦ Préparation : un petit test de vitesse (premier démarrage seulement) ¦ Preparándose: una prueba rápida de velocidad (solo el primer inicio)
 Getting ready: setting up helpers (first time only) ¦ Préparation : installation des outils auxiliaires (première fois seulement) ¦ Preparándose: instalando las herramientas auxiliares (solo la primera vez)
 Getting ready: remembering how your screen draws text ¦ Préparation : mémorisation de l'affichage du texte sur votre écran ¦ Preparándose: recordando cómo dibuja el texto su pantalla
-Mark as seen ¦ Marquer vu ¦ Marcar visto
+Mark as seen ¦ Marquer comme vu ¦ Marcar como visto
 Seen ¦ Vu ¦ Visto
+Show seen ¦ Afficher les alertes vues ¦ Ver las vistas
+Newest warning ¦ Dernier avertissement ¦ Último aviso
+Go to the newest warning you have not seen ¦ Aller au dernier avertissement que vous n'avez pas vu ¦ Ir al último aviso que no ha visto
+Already seen ¦ Déjà vu ¦ Ya visto
+Seen (%d) ¦ Vues (%d) ¦ Vistas (%d)
+1 other notice. ¦ 1 autre information. ¦ 1 aviso informativo más.
 If you know it, press Mark as seen. ¦ Si vous le connaissez, appuyez sur Marquer comme vu. ¦ Si lo conoce, pulse Marcar como visto.
 If it is expected, press Mark as seen. ¦ Si c'est normal, appuyez sur Marquer comme vu. ¦ Si es lo esperado, pulse Marcar como visto.
 If you do not recognise it, press Mark as seen only after checking the device. ¦ Si vous ne le reconnaissez pas, n'appuyez sur Marquer comme vu qu'après avoir vérifié l'appareil. ¦ Si no lo reconoce, pulse Marcar como visto solo después de revisar el dispositivo.

@@ -64,14 +64,13 @@ def meta(e):
 
 
 def buttons(ink, x, y, e, avail=10 ** 6):
-    """The two in-row actions of a serious alert: the main one and "I know this"."""
+    """The two in-row actions of a serious alert: the main one and "Mark as seen"."""
     w = ink.btn(x, y, e["act_label"], e["key"], "primary", True)
-    for lab in (T("I know about this"), T("I know this")):    # the long wording when it fits, else the short
-        pad = 4 if ink.style in ("Root", "Phosphor") else 24
-        need = ink.tw(("[ %s ]" if pad == 4 and not ink.beg else "%s") % lab, 14 if pad == 4 else 13, pad != 4, "mono" if pad == 4 else None) + pad
-        if w + 10 + need <= avail - 8:
-            ink.btn(x + w + 10, y, lab, e["key"], "ack", False)
-            break
+    lab = T("Mark as seen")
+    pad = 4 if ink.style in ("Root", "Phosphor") else 24
+    need = ink.tw(("[ %s ]" if pad == 4 and not ink.beg else "%s") % lab, 14 if pad == 4 else 13, pad != 4, "mono" if pad == 4 else None) + pad
+    if w + 10 + need <= avail - 8:
+        ink.btn(x + w + 10, y, lab, e["key"], "ack", False)
 
 
 class Base(B().Skin):
@@ -189,8 +188,8 @@ class Atlas(Base):
         t = ink.t; s = serious(e)
         if st.sel:
             ink.rect(QRectF(r.x() - self.left + 4, r.y(), r.width() + self.left, r.height()), t["select"], None, 1, 0, 0.3)
-        n = "§ %d" % e.get("num", e["n"]) if not e.get("group") and not self._beg else ""      # a Beginner reads no section marks (they look like data)
-        ink.tx(r.x() - 14, r.y() + 10, n, 14, t["muted"], False, "serif", align="r", num=True)
+        if not e.get("group"):                               # the margin: the mark of how serious, no section numbers
+            ink.sev(r.x() - 32, r.y() + 19, e["sev"] if not e["ack"] else "unknown", size=16 if s else 12)
         x = r.x() + 4
         if e.get("group"):
             ink.chev(x + 4, r.y() + 20, e.get("open"), t["text"]); x += 16
@@ -274,6 +273,11 @@ class Scope(Base):
 class Fiber(Base):
     m, gap, head_h, left = 16, 10, 34, 40
 
+    def detail_paint(self, ink, r):
+        x = self.m + 10
+        ink.hl(x, r.x(), r.y() + 22, ink.t["accent"], 2, 0.7)
+        ink.dot(x, r.y() + 22, 3.5, ink.t["accent"], ink.t["bg"])
+
     def rh(self, e, cw, board):
         return 48 if not serious(e) else 34 + 20 * self.wrapn(board, e, 13, cw - 40) + 46
 
@@ -348,7 +352,7 @@ class Blueprint(Base):
         ink.tx(c[0] + 8, r.y() + 9, "" if self._beg else "%03d" % e.get("num", e["n"]) if not e.get("group") else "---", 13, t["muted"], False, "mono", num=True)
         if not self._beg:
             ink.tx(c[1] + 8, r.y() + 9, chr(64 + min(26, max(1, e["count"]))) if not e.get("group") else "", 13, t["text"], False, "mono")
-        stt = (T("Closed") if e["ack"] else wordof(e)) if not e.get("group") else T("Joined")
+        stt = (T("Seen") if e["ack"] else wordof(e)) if not e.get("group") else T("Joined")
         ink.tx(c[2] + 8, r.y() + 9, stt, 13, t["text"], s, w=c[3] - c[2] - 12)
         if s:
             ink.rect(QRectF(c[2] - 2, r.y(), 3, r.height()), t["danger"] if e["sev"] == "DANGER" else t["warn_dot"])
@@ -417,7 +421,7 @@ class Studio(Base):
 
 # --------------------------------------------------------------------------- Swiss: a big numeral and a ruled list
 class Swiss(Base):
-    m, gap, head_h, left, top = 24, 0, 40, 210, 0
+    m, gap, head_h, left, top = 24, 0, 40, 150, 0
 
     def rh(self, e, cw, board):
         if not serious(e):
@@ -429,7 +433,11 @@ class Swiss(Base):
     def decor(self, ink, board, W, H):
         t = ink.t; c = board.ctx
         n = c.get("n_alert", 0)                      # the big number is the headline's number (alerts + health checks); the lines under it add up to it
-        ink.tx(self.m, 8, "%d" % (n + c.get("n_health", 0)), 120, t["text"], True, num=True)
+        total = "%d" % (n + c.get("n_health", 0))
+        px = 120
+        while px > 56 and ink.tw(total, px, True, num=True) > self.left - 30:
+            px -= 4
+        ink.tx(self.m, 8 + (120 - px), total, px, t["text"], True, num=True)
         ink.rect(QRectF(self.m, 136, 96, 8), t["accent"] if n + c.get("n_health", 0) else t["muted"])
         nh = c.get("n_health", 0)
         y = 156 + ink.para(self.m, 156, T("Things to check"), 14, t["text"], self.left - 40, 2, True) + 4      # what the big number counts
@@ -457,7 +465,7 @@ class Swiss(Base):
             h = ink.para(x, r.y() + 32 + h0, e["meaning"], 14, t["text"], r.width() - 8, 4)
             buttons(ink, x, r.y() + 36 + h0 + h, e, 0 if r.width() < 420 else r.width())
             if r.width() < 420:                      # a narrow column: the second action goes under the first
-                ink.btn(x, r.y() + 36 + h0 + h + 32, T("I know this"), e["key"], "ack", False)
+                ink.btn(x, r.y() + 36 + h0 + h + 32, T("Mark as seen"), e["key"], "ack", False)
         else:
             h0 = ink.para(x, r.y() + 28, e["title"], 17, t["text"], r.width() - x + r.x(), 2, True, lh=22)
             if meta(e):
@@ -480,7 +488,7 @@ class Root(Base):
         return 8 + 20 * self.titn(e, 14, cw - self._tx(), 3, True, "mono") + 20 * self.wrapn(board, e, 14, cw - self._tx() - 14 - 28, 3, "mono") + 36
 
     def head_paint(self, ink, r, e, st):
-        ink.tx(r.x(), r.y() + 5, "-- %s --" % e["title"], 14, ink.t["accent"], True, "mono")
+        ink.tx(r.x(), r.y() + 5, "-- %s --" % e["title"], 14, ink.t["muted"], True, "mono")
 
     def row_paint(self, ink, r, e, st):
         t = ink.t; s = serious(e); y = r.y()
@@ -492,14 +500,14 @@ class Root(Base):
             fg = t["text"] if e["sev"] != "INFO" else t["muted"]
         ink.tx(r.x(), y + 2, e["when"], 14, fg if st.sel else t["muted"], False, "mono", num=True, w=80)
         if self._beg:                       # plain words for a Beginner, not a log level
-            lvl = (T("Done") if e["ack"] else {"DANGER": T("Danger"), "WARNING": T("Warning"), "INFO": T("Info")}[e["sev"]]).lower()
+            lvl = (T("Seen") if e["ack"] else {"DANGER": T("Danger"), "WARNING": T("Warning"), "INFO": T("Info")}[e["sev"]]).lower()
             ink.tx(r.x() + 86, y + 2, lvl, 14, col, e["sev"] != "INFO", "mono", w=self._tx() - 92)
         else:
             ink.tx(r.x() + 86, y + 2, ("[!]" if e["sev"] != "INFO" else " - ") + " " + (lvl if not e["ack"] else "ok  "), 14, col, e["sev"] != "INFO", "mono")
         title = ("+ " if e.get("group") and not e.get("open") else "- " if e.get("group") else "") + e["title"] + ((" -- " + e["who"]) if e["who"] and e["who"] not in e["title"] else "")
         if s:
             h0 = ink.para(r.x() + self._tx(), y + 2, title, 14, fg, r.width() - self._tx(), 3, True, "mono")
-            h = ink.para(r.x() + self._tx(), y + 6 + h0, "-> " + e["meaning"], 14, t["text"], r.width() - self._tx() - 14 - 28, 3, False, "mono")
+            h = ink.para(r.x() + self._tx(), y + 6 + h0, ("" if self._beg else "-> ") + e["meaning"], 14, t["text"], r.width() - self._tx() - 14 - 28, 3, False, "mono")
             buttons(ink, r.x() + self._tx(), y + 10 + h0 + h, e, r.width() - self._tx())
         else:
             ink.tx(r.x() + self._tx(), y + 2, title, 14, fg, False, "mono", w=r.width() - self._tx())
@@ -536,12 +544,13 @@ class Phosphor(Base):
         if st.sel:
             ink.rect(QRectF(r.x() - 8, y, r.width() + 16, 26), t["accent"], None, 1, 0, .14)      # a quiet wash, never a slab
             ink.rect(QRectF(r.x() - 8, y, r.width() + 16, 26), None, t["accent"], 1)
-            ink.tx(r.x() - 6, y + 4, ">", 14, t["accent"], True, "mono")
+            if not self._beg:
+                ink.tx(r.x() - 6, y + 4, ">", 14, t["accent"], True, "mono")
         elif e["sev"] == "INFO":
             fg = t["muted"]
         tag = "[!]" if e["sev"] == "DANGER" else "[?]" if e["sev"] == "WARNING" else "[i]"
         if self._beg:                        # a plain word, not a list number and a bracket code
-            ink.tx(r.x(), y + 4, (T("Done") if e["ack"] else {"DANGER": T("Danger"), "WARNING": T("Warning"), "INFO": T("Info")}[e["sev"]]).upper(), 14, fg, True, "mono", w=140)
+            ink.tx(r.x(), y + 4, (T("Seen") if e["ack"] else {"DANGER": T("Danger"), "WARNING": T("Warning"), "INFO": T("Info")}[e["sev"]]).upper(), 14, fg, True, "mono", w=140)
         else:
             ink.tx(r.x(), y + 4, "%02d" % (e.get("num", e["n"]) if not e.get("group") else 0), 14, fg, False, "mono", num=True)
             ink.tx(r.x() + 34, y + 4, tag, 14, fg, True, "mono")
