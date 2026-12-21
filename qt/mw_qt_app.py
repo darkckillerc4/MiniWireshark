@@ -2841,7 +2841,9 @@ class Window(QtWidgets.QMainWindow):
         self._repolish(self.nav)
         if kind == "tmux" and self.beginner_mode:      # its own row: the 34 px
             self.nav.layout().setContentsMargins(4, 0, 4, 0)     # keys fill it
-        room = self.width() - 8
+        extra = self._column_extra()          # the bar lives in the column
+        room = self.width() - (2 * (page_margin(self.width()) + extra)
+                               if extra else 8)
         if kind not in ("side", "wrap"):
             # one measuring rule for every bar: as built; without icons;
             # without captions (the dividers stay); 8 px each side; only
@@ -2887,6 +2889,7 @@ class Window(QtWidgets.QMainWindow):
             QtWidgets.QSizePolicy.Ignored, QtWidgets.QSizePolicy.Preferred)
         self.nav.setProperty("navKind", kind)
         self._repolish(self.nav)
+        self._chrome_column()
 
     INSPECTOR_W = 320            # docked width (design decision §6)
 
@@ -2924,6 +2927,7 @@ class Window(QtWidgets.QMainWindow):
                 self._fit_header()
                 self._fit_controls()
         self._seat_capture_bar(one)
+        self._chrome_column()
 
     def _merged_row(self):
         """Beginner puts the capture controls in the brand row only where
@@ -3158,9 +3162,7 @@ class Window(QtWidgets.QMainWindow):
         left a darker strip beside Legacy's map)."""
         pm = page_margin(self.width())      # one grid: 24 px, 16 below 1100
         look = self.style_name()
-        extra = 0
-        if look in ("Sleek", "Fiber", "Atlas"):    # a 1280 px column,
-            extra = max(0, (self.width() - 2 * pm - 1280) // 2)   # centred
+        extra = self._column_extra()
         m = self.body_layout.contentsMargins()
         if (m.left(), m.right()) != (pm + extra, pm + extra):
             self.body_layout.setContentsMargins(pm + extra, m.top(),
@@ -3168,6 +3170,39 @@ class Window(QtWidgets.QMainWindow):
         gut = 24 if look == "Swiss" else 8          # Swiss: 24 px gutters
         if self.body_layout.spacing() != gut:
             self.body_layout.setSpacing(gut)
+        self._chrome_column()
+
+    COLUMN_W = 1600              # one column for every Modern look without a rail
+
+    def _column_extra(self):
+        """The margin, past the page's own, that centres a column of
+        COLUMN_W in a wide window (none in Legacy or beside Swiss's rail)."""
+        if self.style_name() in ("", "Swiss"):
+            return 0
+        pm = page_margin(self.width())
+        return max(0, (self.width() - 2 * pm - self.COLUMN_W) // 2)
+
+    def _chrome_column(self):
+        """In a wide window the header, the capture row, the view names and
+        the status bar keep the page's left and right edge (their grounds
+        stay full width): Start, the title and the list share one line."""
+        if not hasattr(self, "capture_bar") or \
+                getattr(self, "nav", None) is None:
+            return
+        extra = self._column_extra()
+        edge = page_margin(self.width()) + extra if extra else 0
+        parts = [(self.header.layout(), 16, 0), (self.status.layout(), 10, 0),
+                 (self.nav.layout(), 4, 4)]
+        if self.capture_bar.property("inHeader") is not True:
+            parts.append((self.capture_bar.layout(), 16, 0))
+        for lay, usual, inset in parts:       # inset: the item's own padding
+            if lay is None or (lay is self.nav.layout() and
+                               getattr(self, "nav_kind_now", "") == "side"):
+                continue
+            x = edge - inset if edge else usual
+            m = lay.contentsMargins()
+            if (m.left(), m.right()) != (x, x):
+                lay.setContentsMargins(x, m.top(), x, m.bottom())
 
     # ---- the view mode, explain, Inspector -------------------------------
     def _on_view_mode(self, btn):

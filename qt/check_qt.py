@@ -2873,10 +2873,21 @@ def nav_bar_checks(win):
         tag = f"{style}/{theme}"
         cfg.set("appearance.mode", "Modern"); cfg.set("appearance.modern_style", style); cfg.set("appearance.theme", theme)
         mw.set_modern("Modern", style); win.apply_style()
-        for w in (1920, 1440):
+        for w in (2560, 1920, 1440):
             win.resize(w, 900); pump(250); win.goto("devices"); pump(150)
             nav = win.nav
             shown = [b for b in nav.buttons.values() if b.isVisible()]
+            if win.width() != w:
+                continue                    # the screen is smaller than this
+            cut = [b.text() for b in shown if b.width() < b.sizeHint().width()]
+            if cut:
+                fail(f"{tag}/{w}: names squeezed in the bar: {cut}")
+            if w >= 1650 and style != "Swiss":     # one column: Start and the page share their left edge
+                left = lambda x: x.mapTo(win, QtCore.QPoint(0, 0)).x()
+                edge = left(win.tabs["devices"])
+                first = min(left(win.start_btn), left(win.card_lbl))     # the look's own order in the capture row
+                if abs(first - edge) > 4 or win.tabs["devices"].width() > 1600:
+                    fail(f"{tag}/{w}: the capture row starts at x={first}, the page at x={edge}, {win.tabs['devices'].width()} px wide")
             if w == 1440 and mw.CURRENT_LOCALE == "en" and len(shown) != len(win.visible_names()):
                 fail(f"{tag}: {len(shown)} of {len(win.visible_names())} views in the bar at 1440")
             if any(b.height() < 32 for b in shown):
