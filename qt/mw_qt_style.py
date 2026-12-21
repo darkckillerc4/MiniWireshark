@@ -780,7 +780,7 @@ def mirror(p, r, D, t, dark, st, line=2.0, step=False, linear=False, fill=.22, b
     x_data = D.X(x, w, 0)
     if x_data - x > 3 * sw and labels:  # the unfilled left: say so instead of leaving it looking empty
         p.fillRect(QRectF(x, y, x_data - x, h), C(t["text"], .04))
-        if h >= 44:      # a short plot has no room for words: the hatch-free blank says it
+        if h >= 44 and x_data - x >= tw_("no data before this", font(st, FLOOR)) + 14:      # and never wider than the blank it names
             fn_ = font(st, FLOOR); nw_ = tw_("no data before this", fn_) + 4; nh_ = QFontMetricsF(fn_).height()
             pk_ = None      # where the peak label will sit: the note keeps clear of it
             if D.max > D.top * 0.0 and labels:
