@@ -2963,7 +2963,7 @@ def root_red_checks(win):
     cfg.set("appearance.mode", "Modern"); cfg.set("appearance.modern_style", "Root"); cfg.set("appearance.theme", "Dark")
     mw.set_modern("Modern", "Root"); win.apply_style(); win.resize(1440, 900); win.goto("dash"); pump(600)
     def red(c):
-        return c.red() > 150 and c.green() < 140 and c.blue() < 140
+        return c.red() > 150 and c.red() > 1.7 * c.green() and c.blue() < 140
     def reds(w):
         img = win.grab(QtCore.QRect(w.mapTo(win, QtCore.QPoint(0, 0)), w.size())).toImage()
         return sum(red(img.pixelColor(x, y)) for x in range(0, img.width(), 2) for y in range(0, img.height(), 2))
