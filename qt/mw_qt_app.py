@@ -445,6 +445,68 @@ class ElidedLabel(QtWidgets.QLabel):
         p.end()
 
 
+class HeadDetail(ElidedLabel):
+    """The page head's verdict sentence. It is never dropped: it takes a
+    second line when one is too short, and ends with … (the whole sentence in
+    the tooltip) only past two."""
+
+    LINES = 2
+
+    def setText(self, text):
+        super().setText(text)
+        self._fit()
+
+    def resizeEvent(self, ev):
+        super().resizeEvent(ev)
+        self._fit()
+
+    def changeEvent(self, ev):
+        super().changeEvent(ev)
+        if ev.type() in (QtCore.QEvent.FontChange,
+                         QtCore.QEvent.StyleChange):
+            self._fit()
+
+    def lines(self):
+        """The lines as painted: whole words, at most LINES."""
+        fm, wide = self.fontMetrics(), max(1, self.width())
+        out, words = [], self.text().split()
+        while words and len(out) < self.LINES:
+            n = 1
+            while n < len(words) and \
+                    fm.horizontalAdvance(" ".join(words[:n + 1])) <= wide:
+                n += 1
+            out.append(" ".join(words[:n]))
+            words = words[n:]
+        if out and words:
+            out[-1] = fm.elidedText(out[-1] + " " + " ".join(words),
+                                    Qt.ElideRight, wide)
+        return [fm.elidedText(x, Qt.ElideRight, wide) for x in out]
+
+    def _fit(self):
+        if not self.width():
+            return
+        lines = self.lines()
+        high = len(lines) * self.fontMetrics().lineSpacing() \
+            if len(lines) > 1 else 0
+        if self.minimumHeight() != high:
+            self.setMinimumHeight(high)
+        cut = any(x.endswith("\u2026") for x in lines)
+        self.setToolTip(self.text() if cut else "")
+        self.update()
+
+    def paintEvent(self, _ev):
+        p = QtGui.QPainter(self)
+        fm = self.fontMetrics()
+        lines = self.lines()
+        p.setPen(self.palette().color(QtGui.QPalette.WindowText))
+        y = (self.height() - len(lines) * fm.lineSpacing()) // 2
+        for line in lines:
+            p.drawText(QtCore.QRect(0, y, self.width(), fm.lineSpacing()),
+                       int(Qt.AlignVCenter | Qt.AlignLeft), line)
+            y += fm.lineSpacing()
+        p.end()
+
+
 class WordElidedLabel(QtWidgets.QLabel):
     """The status bar's sentence: when it does not fit it ends at a whole word with an ellipsis (never mid-word),
     and the full sentence is the tooltip."""
@@ -2090,7 +2152,7 @@ class Window(QtWidgets.QMainWindow):
         self.page_icon = QtWidgets.QLabel()
         self.page_icon.setObjectName("pageIcon")
         self.page_mark = StatusMark(16)
-        self.page_detail = ElidedLabel()
+        self.page_detail = HeadDetail()
         self.page_detail.setObjectName("pageDetail")
         lay.addWidget(self.page_icon)
         lay.addWidget(self.page_folio)

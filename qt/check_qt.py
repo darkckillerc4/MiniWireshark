@@ -2149,6 +2149,19 @@ def empty_art_checks(win):
         holder.hide(); holder.deleteLater()
 
 
+def head_detail_checks(win, tag, name):
+    """The page head's verdict sentence is never dropped: something of it is painted, whole lines, inside the label."""
+    d = getattr(win, "page_detail", None)
+    if d is None or not win.page_head.isVisible() or not d.isVisible() or not d.text().strip():
+        return
+    lines = d.lines() if hasattr(d, "lines") else []
+    fm = d.fontMetrics()
+    if not lines or not lines[0].strip(" \u2026"):
+        fail(f"{tag}/{name}: the page head's sentence is not shown ({d.width()} px): {d.text()[:50]!r}")
+    elif d.height() < len(lines) * fm.lineSpacing() - 2:
+        fail(f"{tag}/{name}: the page head's sentence is cut in height ({d.height()} px, {len(lines)} lines)")
+
+
 def check(win):
     if os.environ.get("MW_OVERLAP_ONLY"):
         return overlap_only(win)
@@ -2307,6 +2320,7 @@ def check(win):
                     pump(40)                  # status_changed -> views follow
                     win._badges()
                     count_checks(win, f"{tag}/{name}", view=name)
+                    head_detail_checks(win, tag, name)
                     folio_checks(win, f"{tag}/{name}", name)
                 except Exception as e:            # noqa: BLE001
                     fail(f"{tag}: count checks raised {e!r}")
