@@ -117,6 +117,25 @@ def ch_signal(c, p, r, d, T):
     ring_peak(c, p, plot, ymax, bw, d)
 
 
+def ch_plain(c, p, r, d, T):
+    """Legacy: blue bars on a thin grey baseline; an amber bar holds an alert, and the key says so."""
+    t = c.t
+    plot, ymax = frame(c, p, r, d)
+    bw = plot.width() / len(d.bins)
+    for i, b in enumerate(d.bins):
+        if d.sums[i]:
+            h = plot.height() * d.sums[i] / ymax
+            col = t["danger"] if b[2] else t["warn_dot"] if b[1] else t["accent"]
+            p.fillRect(QRectF(plot.x() + i * bw + .5, plot.bottom() - h, max(1.0, bw - 1), h), QtGui.QColor(col))
+    c.eng.hline(p, plot.x(), plot.right(), plot.bottom(), t["border"], 1)
+    f = c.f(12)
+    x = r.right() - 10
+    s = sk().T("Includes an alert")
+    sk().tx(c, p, x, r.y() + 10, s, f, t["muted"], al="r")
+    x -= sk().twid(s, f) + 16
+    p.fillRect(QRectF(x, r.y() + 6, 8, 8), QtGui.QColor(t["warn_dot"]))
+
+
 def ch_atlas(c, p, r, d, T):
     t = c.t
     plot, ymax = frame(c, p, r, d, grid=False)
@@ -350,4 +369,4 @@ def ch_phosphor(c, p, r, d, T):
 CHART = {"Sleek": ch_sleek, "Signal / Voltage": ch_signal, "Atlas": ch_atlas,
          "Scope": ch_scope, "Fiber": ch_fiber, "Blueprint": ch_blueprint,
          "Studio": ch_studio, "Swiss": ch_swiss, "Root": ch_root,
-         "Phosphor": ch_phosphor, "": ch_signal}
+         "Phosphor": ch_phosphor, "": ch_plain}

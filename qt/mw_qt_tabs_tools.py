@@ -187,6 +187,7 @@ TAG_WORD = {"dns": "Lookup", "secure": "Secure", "unsecure": "Not secure",
             "device": "Device", "other": "General", "alert": "Alert"}
 
 import re as _re
+REPEATS = _re.compile(r"\A(.*?)(\s+\(\u00d7\d+\))?\Z", _re.S)
 CHATTER = _re.compile(
     r"said which device it is|asked the network which device has|"
     r"\bis at [0-9a-f]{2}(:[0-9a-f]{2}){5}|time server|\bNTP\b|"
@@ -289,12 +290,13 @@ class FeedView(QtTab):
     # ---- rows ----------------------------------------------------------
     def shown(self, did):
         m = mw()
+        did, times = REPEATS.match(str(did)).groups()      # "... (×2)": translate the sentence, keep the count
         if self.win.beginner_mode:
             did = m.beginner_plain(did)
         out = m.translate_event(did)
         if self.win.beginner_mode:
             out = m.plain_event_text(out)
-        return out
+        return out + (times or "")
 
     def _match(self, row):
         q = self.q.text().strip().lower()
@@ -492,6 +494,7 @@ class FeedView(QtTab):
             self.chatter.blockSignals(False)
             self._rebuild()
             return
+        self.tree.now_moved()
         if self.holding() and not self.paused:
             return
         if self.tree.pm.rowCount():
@@ -601,6 +604,7 @@ class TimelineView(QtTab):
         self.tree = sk().FeedList(self.win, "timelineList",
                                   heads=("Type", "What happened"))
         self.tree.setAccessibleName(T("Timeline"))
+        self.tree.strip = self.strip
         self.tree.activated.connect(self._open)
         sk().attach_empty(self.win, self.tree, "nodata", T("Nothing yet"), "")
         lay.addWidget(self.tree, 1)
@@ -724,6 +728,7 @@ class TimelineView(QtTab):
         if self.pending and not self.pause.isChecked():
             ev, self.pending = self.pending, []
             self._add(ev)
+        self.tree.now_moved()
         if self.dev_box.count() <= 1 and self.model.registry.by_key:
             self._fill_devices()
         self.strip.sync()
@@ -786,8 +791,8 @@ class TimelineView(QtTab):
 
 class Strip(QtWidgets.QWidget):
     """Events over the session, the Timeline's hero: 60 bars on a time
-    axis ending now (a window of five minutes at least, so a young
-    session sits at the right), drawn in the look's own composition
+    axis ending now (from 30 s before the first event, one minute at
+    least), drawn in the look's own composition
     (mw_qt_tabs_tools_time). Hover: that bar's time and count.
     Double-click: the first row in that span."""
 
@@ -822,9 +827,8 @@ class Strip(QtWidgets.QWidget):
         if not tl:
             return None
         span = now - tl[0]["when"]
-        window = next((w for w in (30.0, 60.0, 120.0, 300.0) if w >= span * 1.05), span * 1.05)       # the axis starts near the first event, not 5 minutes back
-        if self.view.win.style_name() != "Phosphor":            # (the other looks keep the five-minute floor)
-            window = max(span, 300.0)
+        # the axis starts 30 s before the first event (one minute at least), not five empty minutes back
+        window = max(60.0, span + 30.0)
         t0 = now - window
         width = window / self.BINS
         n = self.BINS
