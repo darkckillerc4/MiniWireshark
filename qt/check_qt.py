@@ -2433,6 +2433,36 @@ def first_start_dash_checks(win):
         del view.refresh; view.reset(); view.refresh()
 
 
+def tab_order_checks(win):
+    """Tab goes header and Start / Stop, then the view tabs, then the page, then the status bar."""
+    for style, theme, *ux in LOOKS:
+        cfg.set("appearance.ux", ux[0] if ux else "Old"); cfg.set("appearance.mode", "Modern" if style else "Legacy")
+        cfg.set("appearance.modern_style", style or "Sleek"); cfg.set("appearance.theme", theme)
+        mw.set_modern("Modern" if style else "Legacy", style or "Sleek"); win.apply_style(); win.resize(1440, 900)
+        win.goto("devices"); pump(300)
+        win.activateWindow(); win.search.setFocus(QtCore.Qt.TabFocusReason); pump(60)
+        chain = win.tab_chain()
+        status = win.state_line.parentWidget()
+        rail = getattr(win, "rail_run", None)
+
+        def part(w):
+            if win.header.isAncestorOf(w) or win.capture_bar.isAncestorOf(w) or (rail is not None and rail.isAncestorOf(w)):
+                return 0
+            return 1 if win.nav.isAncestorOf(w) else 3 if status.isAncestorOf(w) else 2
+        seen = [part(w) for w in chain]
+        tag = f"{style or 'Legacy'}/{theme}"
+        if seen != sorted(seen) or not {0, 1, 2, 3} <= set(seen):
+            fail(f"{tag}: Tab order parts are {seen}")
+        if win.start_btn.isEnabled() and win.start_btn in chain and chain.index(win.start_btn) > seen.index(1):
+            fail(f"{tag}: Start comes after the view tabs")
+        # the real key walks that order
+        at = QtWidgets.QApplication.focusWidget()
+        if at in chain:
+            win.focusNextPrevChild(True); pump(30)
+            if QtWidgets.QApplication.focusWidget() is not chain[(chain.index(at) + 1) % len(chain)]:
+                fail(f"{tag}: Tab does not follow the order")
+
+
 def check(win):
     if os.environ.get("MW_OVERLAP_ONLY"):
         return overlap_only(win)
@@ -2494,6 +2524,7 @@ def check(win):
     header_focus_checks(win)
     hint_contrast_checks(win)
     first_start_dash_checks(win)
+    tab_order_checks(win)
     pump(int(float(os.environ.get("MW_SETTLE", "0")) * 1000))      # the demo's late device (45 s) joins before any look is judged: the 7-tile Map is the tight one
     for style, theme, *ux in LOOKS:
         cfg.set("appearance.ux", ux[0] if ux else "Old")

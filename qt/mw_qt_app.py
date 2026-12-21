@@ -3006,6 +3006,43 @@ class Window(QtWidgets.QMainWindow):
             full if self.search.fontMetrics().horizontalAdvance(full) <= room
             else T("Search"))
 
+    def tab_chain(self):
+        """The widgets Tab walks, in the order they are seen: the header and
+        the Start / Stop row (by row, then left to right), the view tabs, the
+        page, the status bar. (The parts are moved between rows and columns
+        after they are built, so Qt's own chain went status bar, page, tabs.)"""
+        chain, w = [], self.nextInFocusChain()
+        while w is not None and w is not self:
+            if w.focusPolicy() & Qt.TabFocus and w.isEnabled() and \
+                    w.isVisibleTo(self) and w.focusProxy() is None and \
+                    self.isAncestorOf(w):
+                chain.append(w)
+            w = w.nextInFocusChain()
+        rail = getattr(self, "rail_run", None)
+        status = self.state_line.parentWidget()
+
+        def key(w_):
+            if rail is not None and rail.isAncestorOf(w_) or \
+                    self.header.isAncestorOf(w_) or \
+                    self.capture_bar.isAncestorOf(w_):
+                at = w_.mapTo(self, QtCore.QPoint(0, w_.height() // 2))
+                return (0, at.y() // 40, at.x())
+            if self.nav.isAncestorOf(w_):
+                return (1, 0, 0)
+            if status is not None and status.isAncestorOf(w_):
+                return (3, 0, 0)
+            return (2, 0, 0)          # the page keeps its own order
+        return sorted(chain, key=key)
+
+    def focusNextPrevChild(self, forward):
+        now = QtWidgets.QApplication.focusWidget()
+        chain = self.tab_chain()
+        if now not in chain:
+            return super().focusNextPrevChild(forward)
+        nxt = chain[(chain.index(now) + (1 if forward else -1)) % len(chain)]
+        nxt.setFocus(Qt.TabFocusReason if forward else Qt.BacktabFocusReason)
+        return True
+
     def resizeEvent(self, ev):
         super().resizeEvent(ev)
         self._place_chrome()
