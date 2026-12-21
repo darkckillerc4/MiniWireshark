@@ -397,7 +397,7 @@ class Fiber(M):
 # ------------------------------------------------------------------ Blueprint: a floor plan sheet with balloons and dimensions
 class Blueprint(M):
     def place(self, nodes, W, H):
-        return ring_place(nodes, W - 220, H - 60, (W - 220) / 2 + 20, H / 2 - 10, .46)
+        return ring_place(nodes, W - 308, H - 60, 26 + (W - 308) / 2, H / 2 - 10, .46)
 
     def bg(self, ink, W, H, r):
         t = ink.t
@@ -406,10 +406,10 @@ class Blueprint(M):
         for y in range(0, int(H), 24):
             ink.hl(0, W, y, t["text"], .5, .07)
         ink.rect(QRectF(10, 10, W - 20, H - 20), None, t["text"], 2)
-        ink.rect(QRectF(26, 26, W - 220, H - 92), None, t["text"], 1.2, 0)                         # the room outline
-        ink.rect(QRectF(30, 30, W - 228, H - 100), None, t["text"], .7)
+        ink.rect(QRectF(26, 26, W - 308, H - 92), None, t["text"], 1.2, 0)                         # the room outline, ending before the key
+        ink.rect(QRectF(30, 30, W - 316, H - 100), None, t["text"], .7)
         for i, z in enumerate("ABCD"):
-            ink.tx(34 + i * (W - 230) / 4 + (W - 230) / 8, 14, z, 12, t["muted"], True, "mono", align="c")
+            ink.tx(34 + i * (W - 318) / 4 + (W - 318) / 8, 14, z, 12, t["muted"], True, "mono", align="c")
 
     def edges(self, ink, nodes, r, sel):
         t = ink.t

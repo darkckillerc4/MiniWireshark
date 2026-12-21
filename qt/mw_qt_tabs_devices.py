@@ -68,6 +68,11 @@ class CellList(QtWidgets.QListView):
         self.owner.fit_grid()
 
 
+def share_title(kind):
+    """The band under the Websites list plots visits, every other one bytes: its title says which."""
+    return "How the visits are shared" if kind == "website" else "How the data is shared"
+
+
 class ShareBand(QtWidgets.QWidget):
     """Under a short list: how the data is shared between its rows, so the page below a few rows is content, not a blank.
     Each style draws its own form (see FORMS) from the same shares; it adapts to the height it is given, paints only inside
@@ -79,7 +84,7 @@ class ShareBand(QtWidgets.QWidget):
         self.owner = owner
         self.setMinimumHeight(0)
         self.setSizePolicy(QtWidgets.QSizePolicy.Expanding, QtWidgets.QSizePolicy.Expanding)
-        self.setAccessibleName(T("How the data is shared"))
+        self.setAccessibleName(T(share_title(getattr(owner, "kind", ""))))
 
     def minimumSizeHint(self):
         return QtCore.QSize(0, 0)
@@ -109,7 +114,7 @@ class ShareBand(QtWidgets.QWidget):
                        cols=[t["accent"], t["text"], t["muted"], eng.C(t["muted"], .6), eng.C(t["muted"], .4), eng.C(t["muted"], .3)])
             if not o.win.is_live():                  # stopped: nothing is lit, every bar is the quiet grey of the last reading
                 ctx["cols"] = [eng.C(t["muted"], a) for a in (.9, .75, .6, .5, .4, .3)]
-            title = eng.T_("How the data is shared")
+            title = eng.T_(share_title(o.kind))
             if whole <= 0:
                 eng.text(p, 8, 8, title, ctx["fb"], t["text"], raw=True)
                 eng.text(p, 8, 32, eng.T_("No data has moved yet."), ctx["f"], t["muted"], raw=True)
@@ -589,7 +594,7 @@ class RowsView(QtTab):
 
     def combo(self, fl, label, values, name, shown=None, adv=False):
         """A labelled choice; the core's own words are the values (its filters compare them)."""
-        c = QtWidgets.QComboBox(); c.addItems([T((shown or {}).get(v, v)) for v in values]); c.setAccessibleName(T(name))
+        c = QtWidgets.QComboBox(); c.addItems([sys.modules["mw_qt_tabs_lists_paint"].open_word() if v == "Open" else T((shown or {}).get(v, v)) for v in values]); c.setAccessibleName(T(name))
         for i, v in enumerate(values):
             c.setItemData(i, v)
         qa.fit_combo(c)

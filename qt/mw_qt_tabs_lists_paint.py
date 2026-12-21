@@ -92,10 +92,16 @@ def state_word(d, kind):
     if d.get("idle") and d["active"] and kind in ("device", "flow") and (kind == "device" or d.get("open")):
         return e.T_("Last seen")
     if kind == "flow":
-        return d["status"] if not d["active"] else (e.T_("Open") if d.get("open") else e.T_("Finished"))
+        return d["status"] if not d["active"] else (open_word() if d.get("open") else e.T_("Finished"))
     if kind == "device":
         return news(d) or e.T_("Active")
     return news(d) or e.T_("Secure")
+
+
+def open_word():
+    """A connection's state "Open" (Ouverte, Abierta), not the verb a button says."""
+    w = E().T_("Open (state)")
+    return "Open" if w == "Open (state)" else w
 
 
 def sub_of(d, kind):
@@ -391,16 +397,23 @@ def _ruler(p, x0, x1, y, vmax, t, st, labels=True, clear=0):
     """clear: x up to which a title sits on the label row; a tick label that would touch it is left out."""
     e = E(); f = e.font(st, 12, families=["Segoe UI Variable Text", "Segoe UI"])
     e.hline(p, x0, x1, y, t["text"], 1)
-    top = e.nice(max(vmax, 1))
-    for k in range(5):
+    top = max(vmax, 1) / atlas_at(max(vmax, 1), vmax)
+    free = x1 + 10                              # labels are placed from the far end: each must end 10 px before the next begins
+    for k in range(4, -1, -1):
         xx = x0 + (x1 - x0) * k / 4
         e.vline(p, xx, y - 4 if k else y - 6, y, t["text"], 1)
         if labels and k:
             txt = e.fmt_size(top * k / 4)
             wd = QFontMetricsF(f).horizontalAdvance(txt)
             left = xx - wd if k == 4 else xx - wd / 2
-            if left > clear + 10:
+            if left > clear + 10 and left + wd <= free - 10:
+                free = left
                 e.text(p, xx, y - 20, txt, f, t["muted"], "r" if k == 4 else "c", raw=True)
+
+
+def atlas_at(v, vmax):
+    """Where v sits on the Atlas ruler, 0..1: the ruler ends at a round number at or above the busiest device."""
+    return v / E().nice(max(vmax, 1))
 
 
 def atlas_device(p, r, d, i, vmax, sel, t, dark, st):
@@ -430,7 +443,7 @@ def atlas_device(p, r, d, i, vmax, sel, t, dark, st):
     mx0, mx1 = ax + 12, r.right() - 24         # the ruler: a tick-and-diamond on the map scale, no bars
     e.hline(p, ax + 4, mx0, cyy, t["muted"], 1, .6, [1, 3])     # the address leads on to the scale
     e.hline(p, mx0, mx1, cyy, t["muted"], 1, .6, [1, 3])
-    px = mx0 + (mx1 - mx0) * (total(d) / max(vmax, 1))        # linear: the ruler above carries numbers
+    px = mx0 + (mx1 - mx0) * atlas_at(total(d), vmax)         # linear, on the same domain as the ticks above
     e.hline(p, mx0, px, cyy, t["accent"], 2)                    # a leader from the scale's zero to the diamond
     p.setPen(Qt.NoPen); p.setBrush(e.C(t["accent"])); p.save(); p.translate(px, cyy); p.rotate(45)
     p.drawRect(QRectF(-4.5, -4.5, 9, 9)); p.restore(); p.setBrush(Qt.NoBrush)

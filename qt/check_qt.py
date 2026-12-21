@@ -2110,7 +2110,87 @@ def dash_window_checks():
             fail(f"dash window ({n} samples): the axis does not name its far end ({D.axis_s} s)")
 
 
+def m1c_checks(win):
+    """Round-1 fixes that hold for every look: one domain for the Atlas ruler, the terminal lists' heads over their own columns,
+    the share band's title, the Blueprint frame clear of its key, Classic without a Modern look's sheet, words translated."""
+    eng = qa.load_style_engine()
+    L = sys.modules.get("mw_qt_tabs_lists_paint")
+    if eng is None or L is None:
+        return
+    import mw_qt_tabs_devices as dev
+    import mw_qt_tabs_lists_paint2 as L2
+    import mw_qt_tabs_net_map as nmap
+    for v in (562, 98100, 717000, 4_100_000):
+        top = max(v, 1) / L.atlas_at(v, v)
+        if abs(top - eng.nice(v)) > 1e-6 * top:
+            fail(f"atlas ruler: the dots end at {top}, the ticks at {eng.nice(v)} (busiest {v})")
+    if "visits" not in dev.share_title("website") or "visits" in dev.share_title("device"):
+        fail("share band: the title does not say what is plotted")
+    row = dict(key="k", name="host.example", ip="Some Device", cls="Secure web connection", status="Open", active=True, open=True,
+               dur="<1 s", up=10, down=20)
+    orig = eng.text
+    saw = []
+    eng.text = lambda p, x, y, s, *a, **k: (saw.append((str(s), round(x))), orig(p, x, y, s, *a, **k))[1]
+    try:
+        for style, head, rowf in (("Root", L2.root_head, L2.root_row("flow")), ("Phosphor", L2.phos_head, L2.phos_row("flow"))):
+            for width in (1000, 1400):
+                t = eng.palette(style, True)
+                pic = QtGui.QPicture(); q = QtGui.QPainter(pic)
+                del saw[:]
+                head(q, width, 30, dict(t=t, st=style, kind="flow", rows=[row], words={}, vmax=30))
+                heads = {s.upper(): x for s, x in saw}
+                del saw[:]
+                rowf(q, QtCore.QRectF(0, 0, width, 30), row, 0, 30, False, t, True, style)
+                cells = {s: x for s, x in saw}
+                q.end()
+                left = 12 if style == "Root" else 20           # head and row share this origin
+                for word, cell in (("TO", "host.example"), ("DEVICE", "Some Device"), ("PURPOSE", "Secure web connection")):
+                    if word not in heads or cell not in cells:
+                        fail(f"{style} connections {width}: no {word!r} head or cell ({sorted(heads)} / {sorted(cells)})")
+                    elif abs(heads[word] - cells[cell]) > 2 + (0 if heads[word] >= left else left):
+                        fail(f"{style} connections {width}: head {word!r} at {heads[word]} stands over a cell at {cells[cell]}")
+                if "DATA" not in heads:
+                    fail(f"{style} connections {width}: the data column has no head")
+    finally:
+        eng.text = orig
+
+    class Ink:                                     # records Blueprint's frames only
+        def __init__(self):
+            self.t = eng.palette("Blueprint", False); self.rects = []
+
+        def rect(self, r, *a, **k):
+            self.rects.append(r)
+
+        def vl(self, *a, **k):
+            pass
+
+        hl = tx = vl
+
+    for width in (976, 1392, 2500):
+        ink = Ink(); nmap.Blueprint().bg(ink, width, 600, (0, 0))
+        for r in ink.rects[1:]:
+            if r.right() > width - 276:
+                fail(f"blueprint map {width}: a drawing frame ends at {r.right():.0f}, under the key at {width - 276}")
+    card = win.tabs["alerts"].card
+    t = eng.palette("Phosphor", True)
+    card._styled = None; card.restyle(eng, "Phosphor", t); card.classic()
+    if card.styleSheet() or "==" in card.h1.text():
+        fail("alerts: Classic keeps the terminal look's style sheet or headings after a switch")
+    card.update()
+    for loc in ("fr", "es"):
+        for s in ("This computer", "Your router / gateway", "Remote terminal (encrypted)", "(likely)", "Open (state)",
+                  "How the visits are shared", "From -> to", "Protocol and what it is", "Secure web connection (fast, encrypted)"):
+            if mw.translate_text(s, loc) == s:
+                fail(f"{loc}: {s!r} stays English")
+        if mw.translate_text("Open (state)", loc) == mw.translate_text("Open", loc):
+            fail(f"{loc}: the connection state Open reads as the verb")
+
+
 def check(win):
+    try:
+        m1c_checks(win)
+    except Exception as e:      # noqa: BLE001
+        fail(f"m1c checks raised {e!r}")
     if os.environ.get("MW_OVERLAP_ONLY"):
         return overlap_only(win)
     if os.environ.get("MW_JARGON_ONLY"):      # just the Beginner jargon guard, every look and size

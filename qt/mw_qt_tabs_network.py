@@ -205,12 +205,12 @@ class MapView(QtTab):
         for d in devs:
             x, y = pos[d.key]
             letter = d.confidence[:1] if d.confidence != mw.CONFIDENCE_UNCONFIRMED else "?"
-            nodes.append(dict(key=d.key, x=x, y=y, label=self.win.device_label(d), letter=letter, kind=d.type or "unknown",
+            nodes.append(dict(key=d.key, x=x, y=y, label=mw.translate_cell(self.win.device_label(d)), letter=letter, kind=d.type or "unknown",
                               w=int((d.bytes_up or 0) + (d.bytes_down or 0)),
                               hollow=d.live and d.state not in (mw.STATE_ACTIVE, mw.STATE_IDLE),
                               alert=d.key in alerted,
-                              info=f"{self.win.device_label(d)}\n{d.ip or d.mac} · {d.confidence} confidence · "
-                                   f"{mw.STATE_LABEL.get(d.state, d.state)}"))
+                              info=f"{mw.translate_cell(self.win.device_label(d))}\n{d.ip or d.mac} · " + T("How sure: %s") % T(d.confidence) + " · "
+                                   + T(mw.STATE_LABEL.get(d.state, d.state))))
         c = self.canvas
         _e, style, _d, _t = board().look()
         c.nodes = nodes

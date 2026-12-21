@@ -141,6 +141,15 @@ class DetailCard(QtWidgets.QFrame):
                   "QPushButton:disabled{color:%s;border-color:%s;}" % (acc, acc, mut, mut))
         self.setStyleSheet(look)
 
+    def classic(self):
+        """Classic after a Modern look: drop that look's style sheet and its "== HEADING ==" marks."""
+        if self._styled is None:
+            return
+        self._styled = None
+        self.setStyleSheet("")
+        for w, base in ((self.h1, "What it means"), (self.h2, "What to do"), (self.h3, "What was seen")):
+            w.setText(T(base))
+
     def paintEvent(self, _ev):
         eng = load_style_engine()
         if eng is None:
@@ -149,6 +158,8 @@ class DetailCard(QtWidgets.QFrame):
         t = eng.palette(st, dark)
         if st:
             self.restyle(eng, st, t)
+        else:
+            self.classic()
         p = QtGui.QPainter(self)
         try:
             p.setRenderHint(QtGui.QPainter.Antialiasing)
@@ -579,6 +590,9 @@ class AlertsView(QtTab):
     def on_style(self):
         self._sig = None
         self.list.skins = {}; self.card.set_margins(); self.card.update()
+        eng = load_style_engine()
+        if eng is not None and not (eng.STATE.get("style") or ""):
+            self.card.classic()
         self.rebuild()
         self.list.relayout()
 

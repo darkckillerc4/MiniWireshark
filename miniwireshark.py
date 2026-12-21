@@ -36339,6 +36339,13 @@ Nothing to look at here ¦ Rien à regarder ici ¦ Nada que revisar aquí
 1 thing to check in all ¦ 1 point à vérifier au total ¦ 1 cosa que comprobar en total
 %d things to check in all ¦ %d points à vérifier au total ¦ %d cosas que comprobar en total
 How the data is shared ¦ Comment les données sont réparties ¦ Cómo se reparten los datos
+How the visits are shared ¦ Comment les visites sont réparties ¦ Cómo se reparten las visitas
+Open (state) ¦ Ouverte ¦ Abierta
+(likely) ¦ (probable) ¦ (probable)
+Remote terminal (encrypted) ¦ Terminal à distance (chiffré) ¦ Terminal remoto (cifrado)
+From -> to ¦ De -> vers ¦ De -> a
+Protocol and what it is ¦ Protocole et de quoi il s'agit ¦ Protocolo y qué es
+Secure web connection (fast, encrypted) ¦ Connexion web sécurisée (rapide, chiffrée) ¦ Conexión web segura (rápida, cifrada)
 No data has moved yet. ¦ Aucune donnée n'a encore circulé. ¦ Todavía no se han movido datos.
 %d visits ¦ %d visites ¦ %d visitas
 Data used (log scale) ¦ Données utilisées (échelle logarithmique) ¦ Datos usados (escala logarítmica)
