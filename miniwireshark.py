@@ -35972,7 +35972,7 @@ Speed right now ¦ Vitesse en ce moment ¦ Velocidad ahora mismo
 What's using the network ¦ Ce qui utilise le réseau ¦ Qué está usando la red
 active ¦ actif ¦ activo
 idle ¦ inactif ¦ inactivo
-last %d min ¦ %d dernières min ¦ últimos %d min
+last %d min ¦ %d dernières minutes ¦ últimos %d min
 linear scale, busiest = full ¦ échelle linéaire, le plus actif = plein ¦ escala lineal, el más activo = lleno
 no data before this ¦ pas de données avant ceci ¦ sin datos antes de esto
 no soundings yet ¦ aucun sondage pour l'instant ¦ aún no hay sondeos
@@ -36616,6 +36616,13 @@ visits, log scale ¦ visites, échelle logarithmique ¦ visitas, escala logarít
 Things to check ¦ À vérifier ¦ Cosas por revisar
 visits ¦ visites ¦ visitas
 full bar %s, off scale ¦ barre pleine %s, hors échelle ¦ barra llena %s, fuera de escala
+Example: port:443 ¦ Exemple : port:443 ¦ Ejemplo: port:443
+The capture filter limits what is recorded; this one only hides rows. ¦ Le filtre de capture limite ce qui est enregistré ; celui-ci ne fait que masquer des lignes. ¦ El filtro de captura limita lo que se graba; este solo oculta filas.
+Packets per second (peak %d) ¦ Paquets par seconde (maximum %d) ¦ Paquetes por segundo (máximo %d)
+selected ¦ sélectionné ¦ seleccionado
+Example data is on ¦ Données d'exemple affichées ¦ Datos de ejemplo activados
+DESCRIPTION ¦ DESCRIPTION ¦ DESCRIPCIÓN
+Show routine chatter ¦ Afficher les messages de routine ¦ Mostrar mensajes de rutina
 """
 
 I18N = {"fr": {}, "es": {}}

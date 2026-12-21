@@ -2413,7 +2413,6 @@ def hint_contrast_checks(win):
 
 def first_start_dash_checks(win):
     """Before the first capture the Dashboard's two buttons sit centred right under its words."""
-    eng = qa.load_style_engine()
     view = win.tabs.get("dash")
     for style, theme, *ux in LOOKS:
         if not style:

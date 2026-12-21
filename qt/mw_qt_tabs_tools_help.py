@@ -267,7 +267,6 @@ class QuickCard(QtWidgets.QAbstractButton):
             tf = c.mono(14, True) if st == "Scope" else c.f(15, True)
             bf = c.mono(12) if st == "Scope" else c.f(13)
             y = 24 if st == "Scope" else 30
-            room = int((H - 16 - y) // 17)                 # lines that fit under the head; a squeezed channel ends in "..."
             tl = e.wrap(self.title, tf, tw, 3)
             for ln in tl:
                 tx(c, p, 14, y, ln, tf, ink)

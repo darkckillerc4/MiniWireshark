@@ -8,7 +8,7 @@ import sys
 import time
 
 from PySide6 import QtCore, QtGui, QtWidgets
-from PySide6.QtCore import Qt, QRectF, QPointF
+from PySide6.QtCore import Qt, QRectF
 
 import mw_qt_app as qa
 from mw_qt_app import T

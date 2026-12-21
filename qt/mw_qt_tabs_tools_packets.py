@@ -252,7 +252,6 @@ class Bridge(QtWidgets.QWidget):
         self._hit = []
         gap, pad = 6, 8
         cw = min(190, (W - 2 * pad - gap * (self.CH - 1)) / self.CH)
-        top = max([n for _, n in chans] or [1])
         for i, (proto, n) in enumerate(chans):
             r = QRectF(pad + i * (cw + gap), 8, cw, H - 16)
             self._hit.append((r, str(proto)))

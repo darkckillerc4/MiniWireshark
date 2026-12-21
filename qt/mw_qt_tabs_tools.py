@@ -1638,6 +1638,7 @@ class PacketsView(QtTab):
             self.console_lay.addWidget(desk, 1)
             self.bridge.show()
             top = self.console
+            top.show()                          # it was hidden when another look took over
         elif mode == "tabs":
             self.tabs_w.addTab(f_det.inner, T("Details"))
             self.tabs_w.addTab(f_hex.inner, T("Bytes"))
@@ -2169,7 +2170,6 @@ class SourcesView(QtTab):
         mode = app.data_mode
         v = model.vantage.classify(offline=mode in ("offline", "session"))
         tr = m.translate_text
-        cell = getattr(m, "translate_cell", tr)
         seen, told = T("Seen by this computer"), T("Told by a helper")
         out = [dict(name=tr("This computer's network card"),
                     gives=tr("Packets on the wire"), evidence=seen,

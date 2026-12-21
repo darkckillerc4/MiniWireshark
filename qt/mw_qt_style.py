@@ -1568,9 +1568,9 @@ def scope(p, D, t, dark, st, w, h):
     p.fillRect(QRectF(ix + 3, cen + UPTOP * usc - fh_ - 2, tw_(ul_, fa_, True) + 6, fh_ + 2), C(t["screen"]))
     text(p, ix + 6, cen + UPTOP * usc - fh_ - 1, ul_, fa_, t["muted"], raw=True)
     hover_plot(p, D, t, st, (ix + gx_, iy, iw - gx_, th), [("Download", D.dn_mean, fmt_rate, t["s1"], iy + th * .5, th * .46 / STOP), ("Upload", D.up_mean, fmt_rate, t["s2"], iy + th * .5, -usc)], delta=True)
-    fcap_ = font(st, FLOOR, role="mono"); lw_ = 0
+    fcap_ = font(st, FLOOR, role="mono")
     if not STATE.get("beginner"):
-        lw_ = text(p, ix + 8, iy + th + 6, T_("Download") + "   " + T_("%s per division") % fmt_axis(DIVV) + "   " + T_("%d s per division") % (D.axis_s // 10), fcap_, t["muted"], raw=True)
+        text(p, ix + 8, iy + th + 6, T_("Download") + "   " + T_("%s per division") % fmt_axis(DIVV) + "   " + T_("%d s per division") % (D.axis_s // 10), fcap_, t["muted"], raw=True)
     # busiest devices in three columns
     ly = iy + th + 34
     cwid = iw / 3

@@ -7,7 +7,7 @@ import re
 import sys
 
 from PySide6 import QtGui, QtWidgets
-from PySide6.QtCore import Qt, QRectF, QPointF
+from PySide6.QtCore import Qt, QRectF
 
 import mw_qt_app as qa
 from mw_qt_app import T
