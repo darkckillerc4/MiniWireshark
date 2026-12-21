@@ -913,6 +913,7 @@ class WholeRowsTable(QtWidgets.QTableView):
     either end, whatever the pane's height."""
 
     base_rh = 0
+    bar_col = None
 
     def updateGeometries(self):
         super().updateGeometries()          # sets the header's top margin
@@ -938,6 +939,11 @@ class WholeRowsTable(QtWidgets.QTableView):
             self._rh = self.rowHeight(0)
             QtCore.QTimer.singleShot(0, self.updateGeometries)   # rows added or the look set another height
         super().paintEvent(ev)
+        cur = self.currentIndex()
+        if self.bar_col and cur.isValid() and self.selectionModel().hasSelection():
+            p = QtGui.QPainter(self.viewport())
+            p.fillRect(0, self.rowViewportPosition(cur.row()), 3, self.rowHeight(cur.row()), QtGui.QColor(self.bar_col))
+            p.end()
 
 
 class LeftText(QtWidgets.QStyledItemDelegate):
@@ -1360,7 +1366,6 @@ class PacketsView(QtTab):
         self.count = empty_line()
         lay.addWidget(self.count)
         self.on_style()
-        quiet_head(self, "Every packet, with its fields and bytes.")
 
     def eventFilter(self, obj, ev):
         if ev.type() == QtCore.QEvent.Resize and obj is self.table.viewport():
@@ -1405,6 +1410,7 @@ class PacketsView(QtTab):
         if hasattr(self, "leader"):
             self.leader.setGeometry(self.rect())
             self.leader.raise_()
+            QtCore.QTimer.singleShot(0, self._retier)
 
     def first_focus(self):
         return self.table
@@ -1415,7 +1421,7 @@ class PacketsView(QtTab):
                 ("packets.follow", self.follow),
                 ("packets.table", self.table),
                 ("packets.detail", self.detail),
-                ("packets.hex", self.tabs_w if getattr(self, "_mode", "") in ("tabs", "board") else self.hex)]
+                ("packets.hex", self.tabs_w if self.tabs_w.indexOf(self.frames[2].inner) >= 0 else self.hex)]
 
     def addr(self, ip, mac):
         if ip:
@@ -1464,6 +1470,17 @@ class PacketsView(QtTab):
         # the newest row at the bottom leaves the top row whole too
         self.table.scrollToBottom()
 
+    def _six_rows(self):
+        """Short window, list over panes: the split moves until the list shows six whole rows (M-147)."""
+        sp, t = self.split, self.table
+        if getattr(self, "_tier_now", "") != "short" or self._mode not in ("log", "tty", "rail") or sp is None or not t.isVisible():
+            return
+        short = 6 * max(t.base_rh, 20) - t.viewport().height() - t.viewportMargins().bottom()
+        sizes = sp.sizes()
+        if short > 0 and len(sizes) == 2:
+            sp.setSizes([sizes[0] + short, sizes[1] - short])
+            t.updateGeometries()
+
     def _first_sizes(self):
         """The panes open 55/45 (list over details), never a 190 px strip; the user's drag is kept after that."""
         sp = self.split
@@ -1479,16 +1496,18 @@ class PacketsView(QtTab):
             sp.setSizes([int(H * .56), int(H * .44)])
             sp.widget(1).setSizes([int(W * .42), int(W * .58)])
         elif mode == "tty":
-            sp.setSizes([int(H * .56), int(H * .44)])
+            sp.setSizes([int(H * .5), int(H * .5)] if self._tier_now == "short" else [int(H * .56), int(H * .44)])
             sp.widget(1).setSizes([int(W * .58), int(W * .42)])
         elif mode == "margin":
             sp.setSizes([int(W * .6), int(W * .4)])
             sp.widget(1).setSizes([int(H * .58), int(H * .42)])
         elif mode == "rail":
-            sp.setSizes([int(H * .62), int(H * .38)])
-            sp.widget(1).setSizes([int(W * .45), int(W * .55)])
+            sp.setSizes([int(H * .5), int(H * .5)] if self._tier_now == "short" else [int(H * .62), int(H * .38)])
+            if isinstance(sp.widget(1), QtWidgets.QSplitter):
+                sp.widget(1).setSizes([int(W * .45), int(W * .55)])
         elif mode == "log":
-            sp.setSizes([int(H * .5), int(H * .22), int(H * .28)])
+            sp.setSizes([int(H * .5), int(H * .5)])
+            sp.widget(1).setSizes([int(W * .45), int(W * .55)])
         elif mode in ("tabs", "comb"):
             sp.setSizes([int(H * .58), int(H * .42)])
             if mode == "comb":
@@ -1498,13 +1517,14 @@ class PacketsView(QtTab):
         elif mode == "board":
             sp.setSizes([int(H * .6), int(H * .4)])
         elif mode == "console":
-            inner = sp.layout().itemAt(1).widget()
+            inner = self._desk
             inner.setSizes([int(W * .4), int(W * .6)])
-            inner.widget(0).setSizes([int(H * .5), int(H * .5)])
+            if isinstance(inner.widget(0), QtWidgets.QSplitter):
+                inner.widget(0).setSizes([int(H * .5), int(H * .5)])
         elif mode == "strip":
-            inner = sp.layout().itemAt(1).widget()
+            inner = sp.layout().itemAt(sp.layout().count() - 1).widget()
             inner.setSizes([int(W * .62), int(W * .38)])
-            inner.widget(1).setSizes([int(H * .4), int(H * .6)])
+            inner.widget(1).setSizes([int(H * .43), int(H * .57)])
         elif mode == "stack":
             sp.setSizes([int(H * .58), int(H * .42)])
             inner = sp.widget(1)
@@ -1535,6 +1555,7 @@ class PacketsView(QtTab):
 
     def refresh(self):
         self._first_sizes()
+        QtCore.QTimer.singleShot(0, self._six_rows)
         self._count()
 
     def _count(self):
@@ -1569,12 +1590,29 @@ class PacketsView(QtTab):
               "Phosphor": "tty", "": "stack"}
     ONE_COL = ("mail", "rail", "type", "log")
 
+    def _tier(self):
+        """The arrangement a short window needs (M-147: six rows of packets, fields and bytes at 1024x700)."""
+        st, h = self.win.style_name(), self.win.height()
+        if st in ("Studio", "Scope") and h < 800:
+            return "short"
+        if st in ("Fiber", "Root", "Phosphor") and h < 760:
+            return "short"
+        return ""
+
+    def _retier(self):
+        if self.split is not None and self._tier() != getattr(self, "_tier_now", ""):
+            self._relayout()
+            self._table_mode(self._mode)
+            QtCore.QTimer.singleShot(0, self._first_sizes)
+            QtCore.QTimer.singleShot(0, self.table.updateGeometries)
+
     def _relayout(self):
         """Each look arranges the three panes its own way."""
-        mode = self.LAYOUT.get(self.win.style_name(), "stack")
-        if getattr(self, "_mode", None) == mode and self.split is not None:
+        mode, tier = self.LAYOUT.get(self.win.style_name(), "stack"), self._tier()
+        if getattr(self, "_mode", None) == mode and self.split is not None and tier == getattr(self, "_tier_now", ""):
             return
-        self._mode = mode
+        self._mode, self._tier_now = mode, tier
+        short = tier == "short"
         S = QtWidgets.QSplitter
         f_tab, f_det, f_hex = self.frames
         self.tabs_w.clear()                     # the panes go back to their own frames
@@ -1594,6 +1632,7 @@ class PacketsView(QtTab):
             old_desk.deleteLater()
             self._desk = None
         f_tab.title = "" if self.win.style_name() == "Swiss" else T("Packets")   # the page head already says it
+        quiet_head(self, "Every packet, with its fields and bytes.")
         if getattr(self, "type_head", None) is None:
             self.type_head = pk().TypeHead(self)
             f_tab.lay.insertWidget(0, self.type_head)
@@ -1631,12 +1670,19 @@ class PacketsView(QtTab):
             top.setStretchFactor(0, 3)
             top.setStretchFactor(1, 2)
         elif mode == "console":
-            desk = sp(H, sp(V, f_det, f_hex), f_tab)
+            if short:                           # one rack module, two tabs
+                self.tabs_w.addTab(f_det.inner, T("Details"))
+                self.tabs_w.addTab(f_hex.inner, T("Bytes"))
+                desk = sp(H, self.fr_tabs, f_tab)
+                self.fr_tabs.show()
+            else:
+                desk = sp(H, sp(V, f_det, f_hex), f_tab)
             desk.setStretchFactor(1, 3)
             self._desk = desk
-            self.console_lay.addWidget(self.bridge, 0)
+            if not short:                       # a short window gives the protocol strip's room to the list
+                self.console_lay.addWidget(self.bridge, 0)
+                self.bridge.show()
             self.console_lay.addWidget(desk, 1)
-            self.bridge.show()
             top = self.console
             top.show()                          # it was hidden when another look took over
         elif mode == "tabs":
@@ -1650,7 +1696,9 @@ class PacketsView(QtTab):
             cl = QtWidgets.QVBoxLayout(col)
             cl.setContentsMargins(0, 0, 0, 0)
             cl.setSpacing(8)
-            cl.addWidget(self.strip)
+            if not short:                       # under 800 px the strip leaves its room to the panes
+                cl.addWidget(self.strip)
+                self.strip.show()
             cl.addWidget(sp(H, f_tab, sp(V, f_hex, f_det)), 1)
             top = col
         elif mode == "comb":
@@ -1684,13 +1732,19 @@ class PacketsView(QtTab):
             top.setStretchFactor(0, 3)
             top.setStretchFactor(1, 2)
         elif mode == "rail":                    # Fiber: the conversation lane across the width, the fields and the bytes in one row under it
-            top = sp(V, f_tab, sp(H, f_det, f_hex))
+            if short:
+                self.tabs_w.addTab(f_det.inner, T("Details"))
+                self.tabs_w.addTab(f_hex.inner, T("Bytes"))
+                top = sp(V, f_tab, self.fr_tabs)
+                self.fr_tabs.show()
+            else:
+                top = sp(V, f_tab, sp(H, f_det, f_hex))
             top.setStretchFactor(0, 3)
             top.setStretchFactor(1, 2)
-        elif mode == "log":                     # Root: the log, then the bytes and the fields as plain panes
-            top = sp(V, f_tab, f_hex, f_det)
-            for i, k in enumerate((6, 2, 3)):
-                top.setStretchFactor(i, k)
+        elif mode == "log":                     # Root: the log on top; under it the bytes at the left, the fields at the right
+            top = sp(V, f_tab, sp(H, f_hex, f_det))
+            top.setStretchFactor(0, 1)
+            top.setStretchFactor(1, 1)
         elif mode == "stack3":
             top = sp(V, f_tab, f_det, f_hex)
             for i, k in enumerate((6, 3, 2)):
@@ -1726,6 +1780,18 @@ class PacketsView(QtTab):
             for i, k in enumerate((5, 3, 3)):
                 top.setStretchFactor(i, k)
         self.split = top
+        self.detail.setStyleSheet("QTreeView::item { height: 18px; padding-top: 0; padding-bottom: 0; }" if short else "")
+        self.detail.header().setVisible(not (short and mode in ("rail", "log", "strip")))
+        if short and mode == "rail":            # the page head says "packets"; the count sits beside the tabs
+            f_tab.title = ""
+            self.tabs_w.setCornerWidget(self.count, Qt.TopRightCorner)
+            self.count.show()
+        elif self.count.parentWidget() is self.tabs_w:
+            self.tabs_w.setCornerWidget(None, Qt.TopRightCorner)
+            self.layout().addWidget(self.count)
+            self.count.show()
+        self.detail.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff if short else Qt.ScrollBarAsNeeded)
+        self.layout().setSpacing(4 if short else 8)
         self.leader.setVisible(mode in ("comb", "drawing"))
         self.leader.setGeometry(self.rect())
         self.leader.raise_()
@@ -1765,9 +1831,12 @@ class PacketsView(QtTab):
         hdr.setSectionResizeMode(QtWidgets.QHeaderView.Interactive)
         hdr.setStretchLastSection(True)
         hdr.setVisible(True)
-        base = {"mail": 56, "board": 42, "console": 36, "rail": 44, "type": 46, "log": 22,
+        base = {"mail": 56, "board": 42, "console": 36, "rail": 30, "type": 46, "log": 22,
                 "tty": 20}.get(mode) or \
             qa.TABLE_SPEC.get(self.win.style_name(), {}).get("row", 28)
+        if getattr(self, "_tier_now", "") == "short" and mode in ("console", "rail"):
+            base = 28
+        self.dl_rail.ROW = base if mode == "rail" else self.dl_rail.ROW
         if mode == "drawing":
             base = 26                          # Blueprint: the schedule keeps 8 rows under a drawing that keeps 8 fields
         if mode == "type" and not self.win.beginner_mode:
@@ -1827,8 +1896,19 @@ class PacketsView(QtTab):
         self.detail.setItemDelegateForColumn(1, LeftText(self.detail, Qt.ElideRight if phos else Qt.ElideMiddle))
         self._relayout()
         self._table_mode(self._mode)
-        for f in self.frames + [self.fr_read]:
+        for f in self.frames + [self.fr_read, self.fr_tabs]:
             f.restyle()
+        if self._tier_now == "short":                 # tight plates: the rows get the height
+            for f in self.frames + [self.fr_tabs]:
+                m = f.lay.contentsMargins()
+                top = 20 if self._mode == "rail" and not f.title else m.top()
+                if self._mode == "rail" and f is self.fr_tabs:
+                    top = 8                      # the tabs are the plate's own head
+                f.lay.setContentsMargins(min(m.left(), 10), top, min(m.right(), 10), min(m.bottom(), 4 if self._mode == "rail" else 6))
+        if phos:                                   # no empty line under a box's caption, 6 px inside its rules
+            for f in self.frames:
+                f.lay.setContentsMargins(7, 23, 7, 7)
+        self.table.bar_col = c.t["accent"] if phos else None    # Phosphor: the selected line carries a bright bar
         self.table.model().layoutChanged.emit()
         if not self.table.selectionModel().hasSelection():
             self.detail.clear()

@@ -2517,6 +2517,30 @@ def fiber_router_checks(win):
         fail(f"Fiber: the router is drawn a second time as {gw[0]['name']!r}")
 
 
+def packets_fit_checks(win):
+    """M-147: at 1024x700 the packet page shows six rows of packets, of fields and of bytes (a tab may hold two of them)."""
+    looks = ("Root", "Fiber", "Studio", "Phosphor", "Scope")
+    for style, theme, *_ in [x for x in LOOKS if x[0] in looks]:
+        cfg.set("appearance.mode", "Modern"); cfg.set("appearance.modern_style", style); cfg.set("appearance.theme", theme)
+        mw.set_modern("Modern", style); win.apply_style(); win.set_beginner(False)
+        for _ in range(2):
+            win.resize(1024, 700); pump(250)
+        win.goto("packets"); pump(600)
+        v = win.tabs["packets"]
+        v.follow.setChecked(False)
+        v.table.selectRow(v.model_.rowCount() - 1); pump(400)
+        t, d, h = v.table, v.detail, v.hex
+        rows = [("packets", t, t.rowHeight(0))]
+        if d.isVisible():
+            rows.append(("fields", d, d.sizeHintForRow(0)))
+        if h.isVisible():
+            rows.append(("bytes", h, h.fontMetrics().lineSpacing()))
+        for what, wd, rh in rows:
+            got = wd.viewport().height() // max(1, rh)
+            if got < 6:
+                fail(f"{style}/{theme}/1024x700/packets: {got} rows of {what}, under six")
+
+
 def tools_checks(win, tag, style, w):
     """Mega round 1, the tools pages (Happening, Timeline, Packets, Security, Sources, Help)."""
     for name in ("feed", "timeline"):
@@ -2825,6 +2849,7 @@ def check(win):
     tab_order_checks(win)
     root_scale_checks(win)
     fiber_router_checks(win)
+    packets_fit_checks(win)
     pump(int(float(os.environ.get("MW_SETTLE", "0")) * 1000))      # the demo's late device (45 s) joins before any look is judged: the 7-tile Map is the tight one
     for style, theme, *ux in LOOKS:
         cfg.set("appearance.ux", ux[0] if ux else "Old")

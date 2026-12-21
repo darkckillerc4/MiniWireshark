@@ -355,7 +355,7 @@ class LaneDelegate(_OneCol):
     computer on the left, the other device on the right); every packet is an
     arrow between them, pointing the way it travelled, the protocol and what it
     says above the arrow, the packet's number and size in the left margin."""
-    ROW = 44
+    ROW = 30
 
     def paint(self, p, opt, idx):
         got = self.setup(p, opt, idx)
@@ -364,6 +364,8 @@ class LaneDelegate(_OneCol):
         d, c, sel, r = got
         v, e, t, tx = self.view, c.eng, c.t, sk().tx
         p.fillRect(opt.rect, QtGui.QColor(mix(t["bg"], t["accent"], .14) if sel else t["bg"]))
+        if sel:
+            p.fillRect(QRectF(r.x(), r.y(), 3, r.height()), QtGui.QColor(t["accent"]))
         e.hline(p, r.x() + 8, r.right() - 8, r.bottom() - .5, t["border"], 1, .5)
         x1, x2, rw = lane_geo(r.width())
         x1, x2 = r.x() + x1, r.x() + x2
@@ -381,15 +383,14 @@ class LaneDelegate(_OneCol):
         else:                                              # between two other devices: sender left, receiver right
             ln, rn = v.addr(src, d["src_mac"]), v.addr(dst, d["dst_mac"])
         col = kind_col(c, d["proto"])
-        tx(c, p, r.x() + 14, r.y() + r.height() * .34, "#%s" % d["no"], c.nf(14, True), t["text"], 66)
-        tx(c, p, r.x() + 14, r.y() + r.height() * .72, "%s %s" % (d["length"], T("bytes")), c.nf(11), t["muted"], 70)
+        tx(c, p, r.x() + 14, r.y() + r.height() * .5, "#%s" % d["no"], c.nf(13, True), t["text"], 60)
         sf = c.f(12, True)
         tx(c, p, x1 - 12, r.y() + r.height() * .5, ln, sf, t["text"], x1 - 84 - 24, "r")
         tx(c, p, x2 + 12, r.y() + r.height() * .5, rn, sf, t["text"], rw - 12)
         info = v.model_.data(idx.siblingAtColumn(7))
         mid = (x1 + x2) / 2
-        tx(c, p, mid, r.y() + r.height() * .3, "%s  %s" % (d["proto"], info), c.f(12), t["text"] if sel else t["muted"], x2 - x1 - 28, "c")
-        ay = r.y() + r.height() * .7
+        tx(c, p, mid, r.y() + r.height() * .34, "%s  %s  ·  %s B" % (d["proto"], info, d["length"]), c.f(12), t["text"] if sel else t["muted"], x2 - x1 - 28, "c")
+        ay = r.y() + r.height() * .76
         a0, a1 = (x2 - 4, x1 + 4) if coming else (x1 + 4, x2 - 4)
         p.setPen(QtGui.QPen(QtGui.QColor(col), 2.2))
         p.drawLine(QtCore.QPointF(a0, ay), QtCore.QPointF(a1, ay))
