@@ -2285,6 +2285,27 @@ def upload_chart_checks(win):
             fail(f"{style}: the upload chart does not show its top value {top!r}")
 
 
+def beginner_protocol_checks(win):
+    """The Beginner Dashboard never names a protocol by its initials alone."""
+    eng = qa.load_style_engine()
+    if eng is None:
+        return
+    series = [0] * 4 + [1000 + 37 * i for i in range(30)]
+    d = dict(bytes_down=series, bytes_up=[v // 9 for v in series], packets=[v // 100 for v in series], devices=[],
+             protocols=[["TLS", 9000], ["QUIC", 8000], ["DNS", 7000], ["DHCP", 6000], ["TCP", 5000], ["ARP", 4000]], sites=[], alerts=[], live=True)
+    was = eng.STATE.get("beginner")
+    try:
+        eng.STATE["beginner"] = True
+        names = [n for n, _b in eng.Data(d).protocols]
+        if any(n in eng.PLAIN_PROTO for n in names):
+            fail(f"beginner dash: bare protocol names {names}")
+        eng.STATE["beginner"] = False
+        if [n for n, _b in eng.Data(d).protocols] != [n for n, _b in d["protocols"]]:
+            fail("advanced dash: protocol names were reworded")
+    finally:
+        eng.STATE["beginner"] = was
+
+
 def check(win):
     if os.environ.get("MW_OVERLAP_ONLY"):
         return overlap_only(win)
@@ -2340,6 +2361,7 @@ def check(win):
     event_language_checks(win)
     legacy_alert_column_checks(win)
     upload_chart_checks(win)
+    beginner_protocol_checks(win)
     pump(int(float(os.environ.get("MW_SETTLE", "0")) * 1000))      # the demo's late device (45 s) joins before any look is judged: the 7-tile Map is the tight one
     for style, theme, *ux in LOOKS:
         cfg.set("appearance.ux", ux[0] if ux else "Old")

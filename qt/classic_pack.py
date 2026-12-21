@@ -1169,6 +1169,12 @@ def _box(p, r, k, fill=None):
     p.drawRect(QtCore.QRectF(*r).adjusted(0.5, 0.5, -0.5, -0.5))
 
 
+def _plain_protocols(rows):
+    """Beginner reads what each protocol is for (the style engine's words)."""
+    eng = sys.modules.get("mw_qt_style")
+    return eng.protocol_rows(rows) if eng else rows
+
+
 def _bars(p, k, x, y, w, rows, gap, tint, top=None):
     """Name left, size right, a 4 px bar under it relative to `top` (the
     largest of the whole list when the rows are one column of it)."""
@@ -1338,7 +1344,7 @@ def paint_dashboard(p, w, h, d):
     cols = 2 if wide else 1
     gap_ = 50 if wide else 32
     per = max(3, min(5, int((ph - 44) // gap_)))
-    prot = [(n_, b) for n_, b in (d.get("protocols") or [])[:per * cols]]
+    prot = [(n_, b) for n_, b in _plain_protocols(d.get("protocols") or [])[:per * cols]]
     colw = (w - 2 * m - 32 - 32 * (cols - 1)) / cols
     for c in range(cols):
         _bars(p, k, m + 16 + c * (colw + 32), py + 36, colw,

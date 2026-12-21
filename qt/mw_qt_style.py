@@ -514,6 +514,25 @@ def _hum(d):
     return d
 
 
+# what a beginner reads instead of a bare protocol name (the short name stays, in brackets, for when they search for it)
+PLAIN_PROTO = {"TLS": "Secure web (TLS)", "QUIC": "Video and apps (QUIC)", "DNS": "Website lookup (DNS)", "DHCP": "Joining the network (DHCP)",
+               "HTTP": "Unsecured web (HTTP)", "TCP": "Other connections (TCP)", "UDP": "Quick messages (UDP)", "ARP": "Finding devices (ARP)",
+               "mDNS": "Local names (mDNS)", "LLMNR": "Local names (LLMNR)", "NBNS": "Local names (NetBIOS)", "SSDP": "Device discovery (SSDP)",
+               "ICMP": "Ping and errors (ICMP)", "NTP": "Time check (NTP)"}
+
+
+def protocol_rows(rows):
+    """The protocol list as the current mode words it."""
+    if not STATE.get("beginner"):
+        return rows
+    return [[T_(PLAIN_PROTO.get(n, n)), b] for n, b in rows]
+
+
+def peak_words(v):
+    """The chart's highest point: "peak 60 kB/s"; a beginner reads "fastest 60 kB/s"."""
+    return (T_("fastest %s") if STATE.get("beginner") else T_("peak %s")) % fmt_rate(v)
+
+
 class Data:
     def __init__(self, d):
         self.raw = d
@@ -526,7 +545,7 @@ class Data:
         self.max = max(real, 1)                      # the scale never divides by 0
         self.max_at = (self.span - 1 - self.down[::-1].index(real)) if self.down else 0
         self.up_peak = max(self.up + [1])
-        self.devices = d["devices"]; self.sites = d["sites"]; self.alerts = d["alerts"]; self.protocols = d["protocols"]
+        self.devices = d["devices"]; self.sites = d["sites"]; self.alerts = d["alerts"]; self.protocols = protocol_rows(d["protocols"])
         self.warn = [a for a in self.alerts if a["sev"] in ("WARNING", "CRITICAL", "HIGH", "DANGER")]
         _st = d.get("status") or {}
         if _st.get("items") is not None:
@@ -761,7 +780,7 @@ def mirror(p, r, D, t, dark, st, line=2.0, step=False, linear=False, fill=.22, b
             if D.max > D.top * 0.0 and labels:
                 k0_ = max(range(D.nb), key=lambda i: D.dn_mean[i])
                 bx0_, by0_ = D.X(x, w, k0_), mid - min(D.dn_mean[k0_], top) * ppb
-                lw0_ = tw_(T_("peak %s") % fmt_rate(D.dn_mean[k0_]), f, True)
+                lw0_ = tw_(peak_words(D.dn_mean[k0_]), f, True)
                 lx0_ = min(max(bx0_, x + lw0_ / 2), x + w - lw0_ / 2); ly0_ = by0_ - 24 if by0_ - 24 > y else by0_ + 10
                 pk_ = QRectF(lx0_ - lw0_ / 2 - 6, ly0_ - 4, lw0_ + 12, QFontMetricsF(f).height() + 8)
             for ny_ in (y + 4, mid - nh_ - 6, y + h / 2):
@@ -811,7 +830,7 @@ def mirror(p, r, D, t, dark, st, line=2.0, step=False, linear=False, fill=.22, b
             if D.max > D.top * 0.0 and labels:      # the peak label may sit here (a low peak labels below its dot): then the note drops to the foot of the strip
                 k_ = max(range(D.nb), key=lambda i: D.dn_mean[i])
                 bx_, by_ = D.X(x, w, k_), mid - min(D.dn_mean[k_], top) * ppb
-                lw2_ = tw_(T_("peak %s") % fmt_rate(D.dn_mean[k_]), f, True)
+                lw2_ = tw_(peak_words(D.dn_mean[k_]), f, True)
                 lx_ = min(max(bx_, x + lw2_ / 2), x + w - lw2_ / 2); ly_ = by_ - 24 if by_ - 24 > y else by_ + 10
                 pr_ = QRectF(lx_ - lw2_ / 2 - 3, ly_ - 1, lw2_ + 6, QFontMetricsF(f).height() + 2)
                 if pr_.intersects(QRectF(x + 4, cy_, ulw + 10, QFontMetricsF(fs_).height() + 2)):
@@ -839,7 +858,7 @@ def mirror(p, r, D, t, dark, st, line=2.0, step=False, linear=False, fill=.22, b
     if D.max > D.top * 0.0 and labels:  # peak: a dot ON the plotted line at its highest point, 1 px leader up to its label
         k = max(range(D.nb), key=lambda i: D.dn_mean[i])
         bx, by = D.X(x, w, k), mid - min(D.dn_mean[k], top) * ppb
-        lab = T_("peak %s") % fmt_rate(D.dn_mean[k])
+        lab = peak_words(D.dn_mean[k])
         lw_ = tw_(lab, f, True)
         lx = min(max(bx, x + lw_ / 2), x + w - lw_ / 2)      # the label sits right on its dot, never a long drop line
         ly = by - 24 if by - 24 > y else by + 10
@@ -2164,11 +2183,13 @@ def root(p, D, t, dark, st, w, h):
         text(p, ev[0] + 14, ev[1] + ev[3] - lh - 4, "-- %s --" % (T_("%d more") % (len(D.alerts) - nev)), f, dim, raw=True)
     # ---- protocols: name, bar, size, share
     ptot = max(sum(b for _n, b in D.protocols), 1); pv = max([b for _n, b in D.protocols] + [1])
-    pin = int((pr_[2] - 28) / ch); pb = max(6, pin - 8 - 11 - 5)
+    pin = int((pr_[2] - 28) / ch)
+    nc = max([7] + [len(n_) for n_, _b in D.protocols]); nc = min(nc, max(7, pin - 10 - 16))     # the name column holds a beginner's long names whole
+    pb = max(6, pin - (nc + 1) - 11 - 5)
     for i, (n_, b) in enumerate(D.protocols[:int((pr_[3] - 40) // lh)]):
         y = pr_[1] + 20 + i * lh; k = max(1 if b else 0, int(round(b / pv * (pb - 2))))
-        text(p, pr_[0] + 14, y, fit(n_, f, 7 * ch), f, ink, raw=True)
-        text(p, pr_[0] + 14 + 8 * ch, y, "[" + "#" * k + " " * (pb - 2 - k) + "]", f, idle_tint(red if i == 0 else ink, t), raw=True)
+        text(p, pr_[0] + 14, y, fit(n_, f, nc * ch), f, ink, raw=True)
+        text(p, pr_[0] + 14 + (nc + 1) * ch, y, "[" + "#" * k + " " * (pb - 2 - k) + "]", f, idle_tint(red if i == 0 else ink, t), raw=True)
         text(p, pr_[0] + pr_[2] - 14 - 5 * ch, y, fmt_size(b), f, ink, "r", raw=True)
         text(p, pr_[0] + pr_[2] - 14, y, "%d%%" % round(100 * b / ptot), f, dim, "r", raw=True)
 
@@ -2285,7 +2306,16 @@ def phosphor(p, D, t, dark, st, w, h):
     # ---- protocols: a spectrum of vertical bars, the biggest first
     prs = D.protocols[:7]; pv = max([b for _n, b in prs] + [1]); n = max(len(prs), 1)
     pw_ = (sp[2] - 28) / n; ph = sp[3] - 34 - 40
-    for i, (nm, b) in enumerate(prs):
+    listed = any(tw_(nm, fs, True) > pw_ - 2 for nm, _b in prs)     # names too long to stand under their columns (a beginner's): one row each
+    if listed:
+        lh_ = QFontMetricsF(fs).height() + 3; vw_ = max([tw_(fmt_size(b), fs, True) for _n, b in prs] + [0])
+        for i, (nm, b) in enumerate(prs[:int((sp[3] - 36) // lh_)]):
+            y = sp[1] + 28 + i * lh_; nw_ = min(max(tw_(n_, fs, True) for n_, _b in prs) + 8, sp[2] - 28 - vw_ - 40)
+            col = ink if i == 0 else dim; bx = sp[0] + 14 + nw_; bwide = sp[2] - 28 - nw_ - vw_ - 10
+            text(p, sp[0] + 14, y, fit(nm, fs, nw_ - 8), fs, col, raw=True)
+            box(p, (bx, y + 3, max(2 if b else 0, bwide * b / pv), lh_ - 8), C(idle_tint(t["s1"], t), .85 if i == 0 else .45), idle_tint(t["s1"], t), 1)
+            text(p, sp[0] + sp[2] - 14, y, fmt_size(b), fs, col, "r", raw=True)
+    for i, (nm, b) in enumerate([] if listed else prs):
         bx = sp[0] + 14 + i * pw_; bh = max(2 if b else 0, ph * b / pv)
         box(p, (bx + pw_ * .2, sp[1] + 30 + ph - bh, pw_ * .6, bh), C(idle_tint(t["s1"], t), .85 if i == 0 else .45), idle_tint(t["s1"], t), 1)
         text(p, bx + pw_ / 2, sp[1] + 30 + ph + 4, fit(nm, fs, pw_ - 2), fs, ink if i == 0 else dim, "c", raw=True)
