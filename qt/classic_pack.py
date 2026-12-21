@@ -1605,6 +1605,16 @@ def alerts_skin(M):
     class Classic(M.Base):
         m, gap, head_h, top, bottom = 0, 0, 28, 0, 8
 
+        @staticmethod
+        def text_x(ink):
+            """Where the titles start: after the mark and the widest severity
+            word of this language (a fixed 110 printed "Avertissement" over
+            the title)."""
+            f = ink.e.font(ink.style, 12, True)
+            wide = max(ink.e.tw_(ink.e.sev_word(k), f, True)
+                       for k in ("DANGER", "WARNING", "INFO"))
+            return int(12 + 16 + 6 + wide + 14)
+
         def rh(self, e, cw, board):
             if M.serious(e):
                 return 30 + 8 + 20 * self.wrapn(board, e, 13, cw - 64) + 38
@@ -1613,7 +1623,6 @@ def alerts_skin(M):
         def head_paint(self, ink, r, e, st):
             t = ink.t
             ink.tx(12, r.y() + 6, e["title"], 13, t["text"], True)
-            ink.tx(110, r.y() + 7, _tr("What happened"), 12, t["muted"])        # the columns, named once per section
             ink.tx(r.right() - 12, r.y() + 7, _tr("When"), 12, t["muted"], align="r")
             ink.hl(0, 4000, r.bottom() - 1.5, t["border"], 1)
 
@@ -1629,7 +1638,7 @@ def alerts_skin(M):
                 ink.chev(20, y + 17, e.get("open"), t["muted"])
             else:
                 ink.sev(12, y + 17, e["sev"], True)
-            x = 110 if not e.get("group") else 34
+            x = self.text_x(ink) if not e.get("group") else 34
             ink.tx(x, y + 8, e["title"], 13, t["text"], s or e.get("group"),
                    w=W - x - 110)
             ink.tx(W - 12, y + 9, e["ago"], 12, t["muted"], align="r",

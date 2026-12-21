@@ -2226,6 +2226,30 @@ def event_language_checks(win):
         mw.set_locale({"en": "English", "fr": "Français", "es": "Español"}.get(before, "English"))
 
 
+def legacy_alert_column_checks(win):
+    """Legacy Alerts: the titles start after the widest severity word, in every language, and nothing is printed over it."""
+    eng = qa.load_style_engine()
+    import mw_qt_tabs_net_alerts_skins as skins
+    skin = skins.SKINS.get("") if eng is not None else None
+    if skin is None or not hasattr(skin, "text_x"):
+        fail("legacy alerts: no measured title column")
+        return
+    before = mw.CURRENT_LOCALE
+    try:
+        for loc in ("English", "Français", "Español"):
+            mw.set_locale(loc)
+
+            class Ink:
+                e, style = eng, ""
+            f = eng.font("", 12, True)
+            x = skin.text_x(Ink)
+            for k in ("DANGER", "WARNING", "INFO"):
+                if 12 + 16 + 6 + eng.tw_(eng.sev_word(k), f, True) + 6 > x:
+                    fail(f"legacy alerts ({loc}): {eng.sev_word(k)!r} reaches into the title column at {x}")
+    finally:
+        mw.set_locale({"en": "English", "fr": "Français", "es": "Español"}.get(before, "English"))
+
+
 def check(win):
     if os.environ.get("MW_OVERLAP_ONLY"):
         return overlap_only(win)
@@ -2279,6 +2303,7 @@ def check(win):
     empty_art_checks(win)
     protocol_scale_checks(win)
     event_language_checks(win)
+    legacy_alert_column_checks(win)
     pump(int(float(os.environ.get("MW_SETTLE", "0")) * 1000))      # the demo's late device (45 s) joins before any look is judged: the 7-tile Map is the tight one
     for style, theme, *ux in LOOKS:
         cfg.set("appearance.ux", ux[0] if ux else "Old")
