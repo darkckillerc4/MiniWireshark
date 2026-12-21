@@ -2463,6 +2463,35 @@ def tab_order_checks(win):
                 fail(f"{tag}: Tab does not follow the order")
 
 
+def root_scale_checks(win):
+    """Root: each meter prints what a full bar is; a protocol bar is as long as the share printed beside it."""
+    eng = qa.load_style_engine()
+    if eng is None:
+        return
+    cfg.set("appearance.mode", "Modern"); cfg.set("appearance.modern_style", "Root"); cfg.set("appearance.theme", "Dark")
+    mw.set_modern("Modern", "Root"); win.apply_style(); pump(200)
+    series = [0] * 4 + [20000 + 900 * i for i in range(40)]
+    d = dict(bytes_down=series, bytes_up=[v // 60 for v in series], packets=[v // 500 for v in series], devices=[],
+             protocols=[["TLS", 7800], ["QUIC", 2160], ["DNS", 40]], sites=[], alerts=[], live=True)
+    said = []
+    orig = eng.text
+    eng.text = lambda p, x, y, s_, *a, **k: (said.append(str(s_)), orig(p, x, y, s_, *a, **k))[1]
+    eng.STATE["vh"] = 0; was = eng.STATE.get("beginner"); eng.STATE["beginner"] = False
+    img = QtGui.QImage(1440, 900, QtGui.QImage.Format_ARGB32_Premultiplied)
+    q = QtGui.QPainter(img)
+    try:
+        eng.paint_dashboard(q, 1440, 900, d)
+    finally:
+        q.end(); eng.text = orig; eng.STATE["beginner"] = was
+    if sum(1 for x in said if "  /" in x) < 3:
+        fail("Root: a meter does not say what its full bar is")
+    bars = [x for x in said if x.startswith("[") and "#" in x + "#" and x.endswith("]") and "|" not in x]
+    if bars and not .7 <= bars[0].count("#") / (len(bars[0]) - 2) <= .86:
+        fail(f"Root: the 78% protocol bar is {bars[0].count('#')}/{len(bars[0]) - 2} full")
+    if "<1%" not in said:
+        fail("Root: a share under half a percent is not written <1%")
+
+
 def check(win):
     if os.environ.get("MW_OVERLAP_ONLY"):
         return overlap_only(win)
@@ -2525,6 +2554,7 @@ def check(win):
     hint_contrast_checks(win)
     first_start_dash_checks(win)
     tab_order_checks(win)
+    root_scale_checks(win)
     pump(int(float(os.environ.get("MW_SETTLE", "0")) * 1000))      # the demo's late device (45 s) joins before any look is judged: the 7-tile Map is the tight one
     for style, theme, *ux in LOOKS:
         cfg.set("appearance.ux", ux[0] if ux else "Old")

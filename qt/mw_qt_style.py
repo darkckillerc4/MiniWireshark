@@ -2080,10 +2080,14 @@ def root(p, D, t, dark, st, w, h):
     mw_ = max(8, min(26, int((cwid / (1 if narrow else 3) - 26 * ch) / ch)))
     sy = TOP + 28
     w_dn, w_up, w_pk = ((T_("Download").lower(), T_("Upload").lower(), T_("Packets").lower()) if beg else (T_("down"), T_("up"), T_("pkts")))
-    mets = ((w_dn, D.now_down / max(D.top, 1), fmt_rate(D.now_down), ink), (w_up, D.now_up / max(D.top, 1), fmt_rate(D.now_up), tx),
-            (w_pk, D.now_pk / tot_pk, (T_("%d packets/s") % D.now_pk) if not STATE.get("beginner") else pk_word(D), ink))
+    up_top = nice(max(D.up_mean + [1]) * 1.1)     # upload's own scale, the one the graph below states; every meter prints what a full bar is
+    mets = ((w_dn, D.now_down / max(D.top, 1), fmt_rate(D.now_down) + "  /" + fmt_rate(D.top), ink),
+            (w_up, D.now_up / max(up_top, 1), fmt_rate(D.now_up) + "  /" + fmt_rate(up_top), tx),
+            (w_pk, D.now_pk / tot_pk, (T_("%d packets/s") % D.now_pk + "  /%d" % tot_pk) if not STATE.get("beginner") else pk_word(D), ink))
     lw_ = max(6, max(len(m[0]) for m in mets) + 1)     # the label column fits the longest word (fr: réception)
     mw_ = max(8, mw_ - (lw_ - 6))
+    room_ = cwid / (1 if narrow else 3)      # name, [bar], value and scale stay inside their own third: the bar takes what is left
+    mw_ = max(6, min(mw_, int(room_ / ch) - lw_ - 5 - max(len(m[2]) for m in mets)))
     if beg:      # Beginner: one plain sentence, no meters, no scale
         text(p, L, sy, fit(T_("Speed right now") + ":  " + T_("Download") + " " + fmt_rate(D.now_down) + "   " + T_("Upload") + " " + fmt_rate(D.now_up), fb, cwid), fb, ink, raw=True)
         mets = ()
@@ -2177,16 +2181,16 @@ def root(p, D, t, dark, st, w, h):
     if len(D.alerts) > nev > 0:
         text(p, ev[0] + 14, ev[1] + ev[3] - lh - 4, "-- %s --" % (T_("%d more") % (len(D.alerts) - nev)), f, dim, raw=True)
     # ---- protocols: name, bar, size, share
-    ptot = max(sum(b for _n, b in D.protocols), 1); pv = max([b for _n, b in D.protocols] + [1])
+    ptot = max(sum(b for _n, b in D.protocols), 1)
     pin = int((pr_[2] - 28) / ch)
     nc = max([7] + [len(n_) for n_, _b in D.protocols]); nc = min(nc, max(7, pin - 10 - 16))     # the name column holds a beginner's long names whole
     pb = max(6, pin - (nc + 1) - 11 - 5)
     for i, (n_, b) in enumerate(D.protocols[:int((pr_[3] - 40) // lh)]):
-        y = pr_[1] + 20 + i * lh; k = max(1 if b else 0, int(round(b / pv * (pb - 2))))
+        y = pr_[1] + 20 + i * lh; k = int(round(b / ptot * (pb - 2)))      # the bar is the share printed beside it
         text(p, pr_[0] + 14, y, fit(n_, f, nc * ch), f, ink, raw=True)
         text(p, pr_[0] + 14 + (nc + 1) * ch, y, "[" + "#" * k + " " * (pb - 2 - k) + "]", f, idle_tint(red if i == 0 else ink, t), raw=True)
         text(p, pr_[0] + pr_[2] - 14 - 5 * ch, y, fmt_size(b), f, ink, "r", raw=True)
-        text(p, pr_[0] + pr_[2] - 14, y, "%d%%" % round(100 * b / ptot), f, dim, "r", raw=True)
+        text(p, pr_[0] + pr_[2] - 14, y, "%d%%" % round(100 * b / ptot) if not b or 100 * b / ptot >= .5 else "<1%", f, dim, "r", raw=True)
 
 
 def _root_ha(PY):
