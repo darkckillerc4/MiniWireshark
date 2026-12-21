@@ -121,6 +121,7 @@ class DashboardView(QtTab):
             self.b1.setText(T("See every device")); self._fn = (lambda: self.win.goto("devices"), lambda: self.win.goto("alerts"))
             self.b2.setText(T("See alerts"))
         self.b1.setObjectName("primary")
+        self.b1.setProperty("advice", issue)     # Swiss: red is Start's and the alerts'; advice is a black block
         for b in (self.b1, self.b2):
             b.style().unpolish(b); b.style().polish(b)
 

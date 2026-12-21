@@ -1940,45 +1940,46 @@ def swiss(p, D, t, dark, st, w, h):
     tm = 28 if not narrow else m      # a short band above the heavy rule (it was a 64 px void)
     hline(p, m, w - m, tm, ink, 2)
     y = tm + 16          # the heavy rule only: column ticks measured nothing, so they went
-    folio = (T_("Page") + " " + D.folio) if D.folio and not STATE.get("beginner") else ""     # "Page I": a page number, never a stray letter; none for a beginner
-    if folio:
-        text(p, gx(0) if not narrow else w - m, y, folio, font(st, T14, True), ink, "l" if not narrow else "r", raw=True)
-    text(p, gx(0 if narrow else 3), y, "Received now", font(st, T14), ink)
-    if not narrow:
-        text(p, gx(8), y, "Status", font(st, T14), ink)
-        ft_ = head_font(st, 30, True)      # the page's title, in the first columns, level with the figure
-        text(p, gx(0), y + 28, fit(T_("Dashboard"), ft_, cspan(0, 3)), ft_, ink, raw=True)
-    y += 28
     hs = 72 if not narrow else 40
     fb = head_font(st, hs, True); v, u = split_rate(D.now_down)
-    wv = text(p, gx(0 if narrow else 3), y, v, fb, ink, raw=True)
-    fu = head_font(st, 24 if not narrow else 24, True)
-    text(p, gx(0 if narrow else 3) + wv + 8, y + QFontMetricsF(fb).ascent() - QFontMetricsF(fu).ascent(), u, fu, ink, raw=True)
+    fu = head_font(st, 24, True)
+    nx = gx(0 if narrow else 8)          # title, then the verdict, then the number: the verdict is read first
     if narrow:
-        y2 = y + QFontMetricsF(fb).height() + 10
-        f_s = head_font(st, 24, True); text(p, gx(0), y2, fit(D.status(), f_s, w - 2 * m), f_s, ink, raw=True); y2 += 32
+        f_s = head_font(st, 24, True)
+        text(p, gx(0), y, "Status", font(st, T14), ink); y += 24
+        text(p, gx(0), y, fit(D.status(), f_s, w - 2 * m), f_s, ink, raw=True); y += 32
         for ln in wrap(D.detail(), font(st, T14), w - 2 * m, 2):
-            text(p, gx(0), y2, ln, font(st, T14), ink, raw=True); y2 += 20
-        y = y2 + 8
+            text(p, gx(0), y, ln, font(st, T14), ink, raw=True); y += 20
+        y += 8
     else:
-        fs = head_font(st, 24, True); sw_ = cspan(8, 4)
-        text(p, gx(8), y, fit(D.status(), fs, sw_), fs, ink, raw=True)
+        text(p, gx(3), y, "Status", font(st, T14), ink)
+        ft_ = head_font(st, 30, True)      # the page's title, in the first columns, level with the verdict
+        text(p, gx(0), y + 28, fit(T_("Dashboard"), ft_, cspan(0, 3)), ft_, ink, raw=True)
+    text(p, nx, y, "Received now", font(st, T14), ink)
+    y += 28
+    wv = text(p, nx, y, v, fb, ink, raw=True)
+    text(p, nx + wv + 8, y + QFontMetricsF(fb).ascent() - QFontMetricsF(fu).ascent(), u, fu, ink, raw=True)
+    if narrow:
+        y += QFontMetricsF(fb).height() + 8
+    else:
+        fs = head_font(st, 24, True); sw_ = cspan(3, 5) - gut
+        text(p, gx(3), y, fit(D.status(), fs, sw_), fs, ink, raw=True)
         yy = y + 36
         for s in ([a["text"] for a in D.warn[:2]] or [D.detail()]):
             for ln in wrap(s, font(st, T14), sw_, 2):
-                text(p, gx(8), yy, ln, font(st, T14), ink, raw=True); yy += 20
+                text(p, gx(3), yy, ln, font(st, T14), ink, raw=True); yy += 20
         y = max(y + QFontMetricsF(fb).height() + 8, yy + 6)
-    hline(p, m, w - m, y + 3, t["border"], 1); box(p, (gx(0 if narrow else 3), y + 1, wv, 3), ink); y += 28     # a grey hair rule across, a black rule under the big figure: red stays for the action
+    hline(p, m, w - m, y + 3, t["border"], 1); box(p, (nx, y + 1, wv, 3), ink); y += 28     # a grey hair rule across, a black rule under the big figure: red stays for the action
     # small multiples: ONE shared scale, so the upload really is small
     series = (("Download", D.dn_mean, D.now_down, 2, False), ("Upload", D.up_mean, D.now_up, 2, False), (pk_stat(D)[0], D.pk_mean, D.now_pk, 2, False))     # rates: one stroke (2 px, solid); the scale caption says what differs
     sh_ = 96 if not narrow else 40
-    vm = nice(max(D.dn_mean + [1]) * 1.1); vp = nice(max(D.pk_mean + [1]) * 1.1)
+    vm = nice_top(max(D.dn_mean + [1]) * 1.1); vp = math.ceil(nice_top(max(D.pk_mean + [1]) * 1.1))     # each plot fills its own printed top
     pad_ = 58 if not narrow else 38
     rec((m, y - 8, w - 2 * m, 28 + sh_ + pad_), True)       # the small multiples move as one
     span = 4 if not narrow else 2
     for i, (lab, vals, now, lw, dsh) in enumerate(series):
         if narrow and i == 2: break
-        x0 = gx(i * span); x1 = x0 + cspan(i * span, span - (0 if narrow else 0)); sc = vp if i == 2 else (nice(max(vals + [1]) * 1.1) if i == 1 else vm)
+        x0 = gx(i * span); x1 = x0 + cspan(i * span, span - (0 if narrow else 0)); sc = vp if i == 2 else (nice_top(max(vals + [1]) * 1.1) if i == 1 else vm)
         text(p, x0, y, lab, font(st, T14, True), ink)
         text(p, x1, y, fmt_rate(now) if i < 2 else pk_stat(D)[1], num_font(st, T14), ink, "r", raw=True)
         pts = [(D.X(x0, x1 - x0, k), y + 28 + sh_ - min(vv, sc) / sc * sh_) for k, vv in enumerate(vals)]
@@ -2014,6 +2015,8 @@ def swiss(p, D, t, dark, st, w, h):
             for i in range(nd):
                 rec((m, ry + i * RP - 4, w - 2 * m, RP), True)
             rec((m, ry + nd * RP - 4, w - 2 * m, 18), True) if len(D.devices) > nd else None
+            for i in range(nd):      # the same hair rules as the two tables beside it
+                hline(p, x0, x0 + wd, ry + i * RP - 4, ink, 1, .35)
             dev_rows(p, x0, ry, wd, D, st, t, nd, RP, bar=False, colour=ink)
             more_line(p, x0, ry + nd * RP - 4, nd, D, st, t)      # the rest is named, never silently cut
         elif c == 1:
@@ -2032,7 +2035,7 @@ def swiss(p, D, t, dark, st, w, h):
 
 
 def need_swiss(w):
-    return (24 + 220 + 210 + 40 + 3 * 34 + 100 + 40) if w < 1100 else (28 + 200 + 130 + 58 + 40 + 4 * 48 + 56)
+    return (24 + 220 + 234 + 40 + 3 * 34 + 100 + 40) if w < 1100 else (28 + 200 + 130 + 58 + 40 + 4 * 48 + 56)
 
 
 # ---------------------------------------------------------------- Root: tmux panes, monospace everything

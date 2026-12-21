@@ -2810,6 +2810,23 @@ def one_numbering_checks(win):
                     fail(f"Atlas: a numeral on the navigation group {cap.text()!r}")
 
 
+def swiss_one_red_checks(win):
+    """Swiss: red belongs to Start, the navigation marker and open alerts; the dashboard's advice button is a black block."""
+    if "Swiss" not in [x[0] for x in LOOKS]:
+        return
+    cfg.set("appearance.mode", "Modern"); cfg.set("appearance.modern_style", "Swiss"); cfg.set("appearance.theme", "Light")
+    mw.set_modern("Modern", "Swiss"); win.apply_style(); win.resize(1440, 900); win.goto("dash"); pump(600)
+    view = win.tabs["dash"]
+    if not view.b1.property("advice"):
+        return
+    def fill(b):
+        tl = b.mapTo(win, QtCore.QPoint(0, 0))
+        return win.grab().toImage().pixelColor(tl.x() + 6, tl.y() + b.height() // 2)
+    a, s_ = fill(view.b1), fill(win.start_btn)
+    if dist(a, s_) < 90 or max(a.red(), a.green(), a.blue()) > 70:
+        fail(f"Swiss: the advice button is {a.name()}, Start is {s_.name()}: two red blocks")
+
+
 def check(win):
     try:
         m1c_checks(win)
@@ -2880,6 +2897,7 @@ def check(win):
     fiber_router_checks(win)
     state_contrast_checks(win)
     one_numbering_checks(win)
+    swiss_one_red_checks(win)
     pump(int(float(os.environ.get("MW_SETTLE", "0")) * 1000))      # the demo's late device (45 s) joins before any look is judged: the 7-tile Map is the tight one
     for style, theme, *ux in LOOKS:
         cfg.set("appearance.ux", ux[0] if ux else "Old")

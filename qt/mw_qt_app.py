@@ -5635,6 +5635,8 @@ def forms_qss(k, look):
         border-top:2px solid {fg}; border-bottom:1px solid {fg};
         border-radius:0; }}
     QLabel#bannerText {{ font-weight:700; font-size:14px; }}
+    QPushButton#primary[advice="true"] {{ background:{fg}; color:{bg};
+        border-color:{fg}; }}
     QToolTip {{ background:{fg}; color:{bg}; border:0; border-radius:0; }}""",
         "Root": f"""
     QLineEdit, QComboBox, QAbstractSpinBox {{ background:transparent;
