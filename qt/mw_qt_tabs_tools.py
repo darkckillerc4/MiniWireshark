@@ -2356,12 +2356,11 @@ class HelpView(QtTab):
         lay = QtWidgets.QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 8)          # the last row never sits on the footer
         lay.setSpacing(10)
-        head = QtWidgets.QLabel(f"MiniWireshark {m.SCRIPT_VERSION}")
+        head = self.ver = QtWidgets.QLabel(f"MiniWireshark {m.SCRIPT_VERSION}")
         head.setObjectName("muted")
         bar = self.bar = toolbar(lay)
         bar.addWidget(head)
         self.demo_btn = QtWidgets.QPushButton(T("Demo Mode"))
-        self.demo_btn.setCheckable(True)      # on / off, one name
         self.demo_btn.clicked.connect(self.win.toggle_demo)
         bar.addWidget(self.demo_btn)
         self.folder_btn = QtWidgets.QPushButton(T("Open data folder"))
@@ -2454,13 +2453,11 @@ class HelpView(QtTab):
             h.compose(self.stage, self.parts, h.HELP_FORMS[form])
         qf = h.HELP_Q.get(form, "card")
         cl = self.cards.layout()
-        across = (qf in ("card", "tile", "pill", "node") and form != "Atlas") or form == "Studio"
+        across = qf in ("card", "tile", "pill", "node", "strip")
         cl.setDirection(QtWidgets.QBoxLayout.LeftToRight if across
                         else QtWidgets.QBoxLayout.TopToBottom)
-        cl.setSpacing(12 if across or qf == "strip" or form == "Atlas" else 0)
-        short = self.height() < 640 and form == "Atlas"
+        cl.setSpacing(12 if across else 0)
         for card in self.quick_cards:
-            card.compact = short
             card.set_form(qf)
         big = 16777215
         tw = h.HELP_T.get(form, 268)
@@ -2477,9 +2474,12 @@ class HelpView(QtTab):
             self.list.setMinimumHeight(0)
             self.list.setMaximumHeight(big)
             t.setFixedWidth(tw)
-        self.art_part.setMaximumWidth({"Sleek": 760, "Atlas": big, "Swiss": 980}.get(form, big))
-        self.cards.setFixedWidth(250 if qf == "strip" else 250 if form == "Fiber" else tw) if ((qf == "strip" and form != "Studio") or form == "Atlas" or form == "Fiber") else (
-            self.cards.setMinimumWidth(0), self.cards.setMaximumWidth(big))
+        self.art_part.setMaximumWidth({"Sleek": 680, "Atlas": 760, "Swiss": 760}.get(form, 820))      # a readable measure
+        if form == "Fiber":
+            self.cards.setFixedWidth(250)
+        else:
+            self.cards.setMinimumWidth(0)
+            self.cards.setMaximumWidth(big)
 
     def _root_cards(self):
         """Root shows the three questions as lines above the list in Advanced; in Beginner the list's own first group carries them (one place, five rows)."""
@@ -2528,7 +2528,7 @@ class HelpView(QtTab):
                 rows -= 1
                 used -= lst.item_h(items[rows])
             return rows, used
-        rows, used = fit_rows(min(room, 180))
+        rows, used = fit_rows(min(room, 320 if self.win.beginner_mode else 180))
         if rows < min(3, len(items)):                # a short window: three whole rows at least, the page's text still fits
             rows, used = fit_rows(sum(lst.item_h(it) for it in items[:3]))
         fw = lst.frameWidth() * 2 if hasattr(lst, "frameWidth") else 0
@@ -2544,11 +2544,6 @@ class HelpView(QtTab):
     def resizeEvent(self, ev):
         super().resizeEvent(ev)
         QtCore.QTimer.singleShot(0, self._fit_text)
-        short = self.height() < 640 and self.win.style_name() == "Atlas"
-        if self.quick_cards and short != getattr(self.quick_cards[0], "compact", False):
-            for card in self.quick_cards:
-                card.compact = short
-                card.set_form(card.form)
 
     def first_focus(self):
         return self.list
@@ -2596,7 +2591,7 @@ class HelpView(QtTab):
         q = self.q.text().strip()
         items, n = [], 0
         topics = self._matches(q) if q else self.topics()
-        if not q and self._root_cards():       # the three questions are the lines above the list: not listed twice
+        if not q and self.cards.isVisibleTo(self):       # the three questions are the cards above: not listed twice
             topics = [tp for tp in topics if not tp.get("quick")]
         group = None
         for tp in topics:
@@ -2674,8 +2669,14 @@ class HelpView(QtTab):
                 break
         esc = qa.QtInspector._esc
         c = sk().ctx(self.win)
-        html = [hm().heading_html(c, shown, n),
-                "".join("<p style='white-space:pre-wrap;line-height:150%%;margin:0 0 12px 0'>%s</p>" % esc(para)
+        voice = "font-family:%s;font-size:14px" % c.eng.font_css(c.st, "mono") if c.st in ("Root", "Phosphor") else "font-size:15px"
+        if c.st == "Root" and not c.beg:
+            voice += ";margin-left:32px"
+        head_ = hm().heading_html(c, shown, n)
+        if c.st == "Root" and not c.beg:
+            head_ += "<div style='font-family:%s;font-size:13px;font-weight:700'>%s</div>" % (c.eng.font_css(c.st, "mono"), esc(T("DESCRIPTION")))
+        html = [head_,
+                "".join("<p style='white-space:pre-wrap;line-height:150%%;margin:0 0 12px 0;%s'>%s</p>" % (voice, esc(para))
                         for para in re.split(r"\n\s*\n", body.strip()) if para.strip())]
         while self.show_bar.count():
             w = self.show_bar.takeAt(0).widget()
@@ -2720,4 +2721,7 @@ class HelpView(QtTab):
                 if self.topic is not None:
                     self.open_topic(self.topic["title"])
         demo = self.ctl.data_mode == "demo"
-        self.demo_btn.setChecked(demo)
+        self.demo_btn.setText(T("Exit demo") if demo else T("Demo Mode"))
+        said = "MiniWireshark %s" % mw().SCRIPT_VERSION + (" \u00b7 " + T("Example data is on") if demo else "")
+        if self.ver.text() != said:
+            self.ver.setText(said)

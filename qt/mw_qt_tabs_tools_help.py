@@ -151,16 +151,11 @@ class QuickCard(QtWidgets.QAbstractButton):
         self.form = form
         big = 16777215
         pol = QtWidgets.QSizePolicy
-        if form == "strip" and self.win.style_name() == "Studio":
-            self.setMinimumWidth(0)             # Studio: three channels across the desk's front edge
+        if form == "strip":
+            self.setMinimumWidth(0)             # Studio, Scope: three channels across the page
             self.setMaximumWidth(big)
-            self.setFixedHeight(112)
+            self.setFixedHeight(112 if self.win.style_name() == "Studio" else 128)
             self.setSizePolicy(pol.Expanding, pol.Fixed)
-        elif form == "strip":
-            self.setMinimumHeight(96)                   # a short window squeezes a channel; its words are shortened to what shows
-            self.setMaximumHeight(self._strip_height())  # as tall as its wrapped words, never a tall empty channel
-            self.setFixedWidth(250)
-            self.setSizePolicy(pol.Fixed, pol.Preferred)
         else:
             self.setMinimumWidth(0)
             self.setMaximumWidth(big)
@@ -169,21 +164,41 @@ class QuickCard(QtWidgets.QAbstractButton):
                 h = 74                      # a short window: one line of words, the card keeps its frame
             self.setFixedHeight(h)
             self.setSizePolicy(pol.Expanding, pol.Fixed)
+            self.fit_height()
         self.update()
 
-    def sizeHint(self):
-        if self.form == "strip" and self.win.style_name() == "Scope":
-            return QtCore.QSize(250, self._strip_height())
-        return QtCore.QSize(260, 96)
-
-    def _strip_height(self):
-        """Scope's channel: its title and body wrapped at the card's text width, plus the head and the foot."""
+    def _need(self):
+        """The height this card's words take at its width, so none is cut (M-191)."""
         c = sk().ctx(self.win)
-        e = c.eng
-        tw = 250 - 28
-        nt = len(e.wrap(self.title, c.mono(14, True), tw, 3))
-        nb = len(e.wrap(self.body, c.mono(12), tw, 5))
-        return max(128, 52 + 20 * nt + 6 + 17 * nb + 16)
+        e, W, f = c.eng, max(120, self.width()), self.form
+        st = self.win.style_name()
+        n = lambda s, font, w, m: len(e.wrap(s, font, max(40, w), m))      # noqa: E731
+        if f == "pill":
+            return 44 if n(self.title, c.f(14, True), W - 40, 2) == 1 else 62
+        if f == "line" and st == "Swiss":
+            k = max(n(self.title, c.f(15, True), W * .42, 3), n(self.body, c.f(13), W * .58 - 30, 3))
+            return 20 + 18 * k
+        if f == "line" and st == "Phosphor":
+            return 24 + 17 * n(self.title if c.beg else self.title.upper(), c.mono(13, True), W - 30, 2) + 15 * n(self.body, c.mono(11), W - 30, 3)
+        if f == "card":
+            mono = st in ("Scope", "Blueprint", "Root", "Phosphor")
+            tf = c.mono(14, True) if mono else c.serif(17, True) if st == "Atlas" else c.f(16, True)
+            bf = c.mono(12) if mono else c.serif(14) if st == "Atlas" else c.f(13)
+            return 46 + 21 * n(self.title, tf, W - 42, 2) + 17 * n(self.body, bf, W - 42, 3)
+        return 0
+
+    def fit_height(self):
+        h = self._need()
+        if h and h != self.height():
+            self.setFixedHeight(h)
+
+    def resizeEvent(self, ev):
+        super().resizeEvent(ev)
+        if ev.size().width() != ev.oldSize().width():
+            QtCore.QTimer.singleShot(0, self.fit_height)
+
+    def sizeHint(self):
+        return QtCore.QSize(260, 96)
 
     def _paint_other(self, p, c):
         """The non-card forms; each in its look's idiom."""
@@ -239,23 +254,21 @@ class QuickCard(QtWidgets.QAbstractButton):
             p.setPen(QtGui.QPen(QtGui.QColor(t["accent"] if hov else t["border"]), 1.5 if hov else 1))
             p.setBrush(QtGui.QColor(t["surf"]))
             p.drawRoundedRect(r, r.height() / 2, r.height() / 2)
-            tx(c, p, 20, H // 2, self.title, c.f(14, True), ink, W - 40)
+            lines = e.wrap(self.title, c.f(14, True), W - 40, 2)
+            for i, ln in enumerate(lines):
+                tx(c, p, 20, H / 2 + (i - (len(lines) - 1) / 2) * 19, ln, c.f(14, True), ink, W - 40)
         elif self.form == "strip":                   # Scope / Studio: a channel
             r = QRectF(1, 1, W - 2, H - 2)
             e.paint_card(p, r, st, t, selected=hov, dark=c.dark)
             if st == "Studio":
                 tw = W - 28
             else:
-                tx(c, p, 14, 22, str(self.idx) if c.beg else f"CH{self.idx}", c.mono(11, True), t["accent"])
-                e.hline(p, 14, W - 14, 32, t["muted"], 1, .5)
                 tw = W - 28
             tf = c.mono(14, True) if st == "Scope" else c.f(15, True)
             bf = c.mono(12) if st == "Scope" else c.f(13)
-            y = 52 if st == "Scope" else 30
+            y = 24 if st == "Scope" else 30
             room = int((H - 16 - y) // 17)                 # lines that fit under the head; a squeezed channel ends in "..."
             tl = e.wrap(self.title, tf, tw, 3)
-            if st == "Scope":
-                tl = tl[:max(1, min(len(tl), (room - 1) // 2))] if room < 2 * len(tl) + 1 else tl
             for ln in tl:
                 tx(c, p, 14, y, ln, tf, ink)
                 y += 20
@@ -269,8 +282,10 @@ class QuickCard(QtWidgets.QAbstractButton):
             cy = H // 2
             if st == "Swiss":
                 e.box(p, QRectF(0, cy - 5, 10, 10), t["accent"])
-                tx(c, p, 22, cy, self.title, c.f(15, True), ink, W * .42)
-                tx(c, p, 22 + W * .42, cy, self.body, c.f(13), mu, W * .58 - 30)
+                for x, s_, f_, col, w_ in ((22, self.title, c.f(15, True), ink, W * .42 - 8), (22 + W * .42, self.body, c.f(13), mu, W * .58 - 30)):
+                    lines = e.wrap(s_, f_, w_, 3)
+                    for i, ln in enumerate(lines):
+                        tx(c, p, x, cy + (i - (len(lines) - 1) / 2) * 18, ln, f_, col, w_)
                 e.hline(p, 0, W, H - 1, t["text"], 1 if not hov else 3)
             elif st == "Root":
                 tx(c, p, 4, cy, "" if c.beg else "$ faq", c.mono(13), mu)
@@ -281,8 +296,14 @@ class QuickCard(QtWidgets.QAbstractButton):
                     e.hline(p, 62, W - 4, H - 4, t["accent"], 1)
             else:
                 tx(c, p, 4, cy, "" if c.beg else ">", c.mono(14, True), t["accent"])
-                tx(c, p, 24, cy - 8, self.title if c.beg else self.title.upper(), c.mono(13, True), t["accent"] if hov else ink, W - 30)
-                tx(c, p, 24, cy + 9, self.body, c.mono(11), mu, W - 30)
+                tl = e.wrap(self.title if c.beg else self.title.upper(), c.mono(13, True), W - 30, 2)
+                y = 14
+                for ln in tl:
+                    tx(c, p, 24, y, ln, c.mono(13, True), t["accent"] if hov else ink, W - 30)
+                    y += 17
+                for ln in e.wrap(self.body, c.mono(11), W - 30, 3):
+                    tx(c, p, 24, y, ln, c.mono(11), mu, W - 30)
+                    y += 15
         if self.hasFocus():
             p.setPen(QtGui.QPen(QtGui.QColor(self.win.tok("focus")), 2))
             p.setBrush(Qt.NoBrush)
@@ -305,13 +326,15 @@ class QuickCard(QtWidgets.QAbstractButton):
         tf = c.f(16, True) if st not in ("Atlas",) else c.serif(17, True)
         if st in ("Root", "Phosphor", "Scope", "Blueprint"):
             tf = c.mono(14, True)
-        sk().tx(c, p, x + 4, r.y() + 28, self.title, tf, t["text"], r.width() - 40)
+        y = r.y() + 22
+        for ln in e.wrap(self.title, tf, r.width() - 40, 2):
+            sk().tx(c, p, x + 4, y, ln, tf, t["text"], r.width() - 40)
+            y += 21
         bf = c.f(13) if st != "Atlas" else c.serif(14)
         if st in ("Root", "Phosphor", "Scope", "Blueprint"):
             bf = c.mono(12)
-        lines = e.wrap(self.body, bf, r.width() - 40, 1 if getattr(self, "compact", False) else 2)
-        y = r.y() + (48 if getattr(self, "compact", False) else 52)
-        for ln in lines:
+        y += 3
+        for ln in e.wrap(self.body, bf, r.width() - 40, 3):
             sk().tx(c, p, x + 4, y, ln, bf, t["muted"])
             y += 17
         if self.hasFocus():
@@ -337,15 +360,12 @@ def heading_html(c, title, n):
     esc = qa.QtInspector._esc
     ti = esc(title)
     if st == "Swiss":
-        return (f"<div style='font-family:{fam('display')};font-size:44px;"
+        return (f"<div style='font-family:{fam('display')};font-size:24px;"
                 f"font-weight:800;color:{t['text']}'><span style='background-color:"
                 f"{t['accent']}'>&nbsp;&nbsp;&nbsp;</span>&nbsp;{ti}</div><hr>")
     if st == "Atlas":
         return (f"<div style='font-family:{fam('serif')};font-size:30px;"
-                f"font-weight:700;color:{t['text']}'>{ti}</div>"
-                f"<div style='font-family:{fam('serif')};font-size:13px;"
-                f"font-style:italic;color:{t['muted']}'>"
-                f"{esc(T('Help'))}</div><hr>")
+                f"font-weight:700;color:{t['text']}'>{ti}</div><hr>")
     if st == "Root" and c.beg:
         return (f"<div style='font-family:{fam('mono')};font-size:16px;"
                 f"font-weight:700;color:{t['text']}'>{ti}</div><br>")
@@ -361,17 +381,13 @@ def heading_html(c, title, n):
                 f"<div style='font-family:{fam('mono')};color:{t['muted']}'>"
                 f"{'-' * 40}</div><br>")
     if st == "Blueprint":
-        return (f"<div style='font-family:{fam('mono')};font-size:12px;"
-                f"color:{t['muted']}'>{esc(T('HELP'))}</div>"
-                f"<div style='font-family:{fam('mono')};font-size:22px;"
+        return (f"<div style='font-family:{fam('mono')};font-size:22px;"
                 f"font-weight:700;color:{t['text']}'>{ti.upper()}</div><hr>")
     if st == "Scope":
         return (f"<div style='font-family:{fam('mono')};font-size:20px;"
                 f"font-weight:700;color:{t['accent']}'>{ti.upper()}</div><hr>")
     if st == "Studio":
-        return (f"<div style='font-size:12px;font-weight:700;color:"
-                f"{t['muted']}'>{esc(T('HELP'))}</div>"
-                f"<div style='font-size:24px;font-weight:700;color:"
+        return (f"<div style='font-size:24px;font-weight:700;color:"
                 f"{t['text']}'>{ti}</div><hr>")
     if st == "Fiber":
         return (f"<div style='font-size:26px;font-weight:700;color:"
@@ -428,15 +444,15 @@ HELP_FORMS = {
     # departure board: the article is the board, the questions are its rows
     "Signal / Voltage": ("v", ["Q", ("h", ["T", "A"], [0, 1], 16)], [0, 1], 14),
     # field guide: the article, and a marginal column of stacked "see also" questions over the index
-    "Atlas": ("h", ["A", ("v", ["Q", "T"], [0, 1], 12)], [1, 0], 24),
+    "Atlas": ("v", ["Q", ("h", ["A", "T"], [1, 0], 24)], [0, 1], 14),
     # instrument: index | screen | channel strips of questions
-    "Scope": ("h", ["T", "A", "Q"], [0, 1, 0], 12),
+    "Scope": ("h", ["T", ("v", ["Q", "A"], [0, 1], 12)], [0, 1], 12),
     # one fibre down the left (the questions as its stations), the article in the middle, the topic tree on the right
     "Fiber": ("h", [("v", ["Q", None], [0, 1], 0), "A", "T"], [0, 1, 0], 22),
     # drawing sheet: article and schedule side by side, the legend strip below both
-    "Blueprint": ("v", [("h", ["A", "T"], [1, 0]), "Q"], [1, 0], 12),
+    "Blueprint": ("v", ["Q", ("h", ["A", "T"], [1, 0])], [0, 1], 12),
     # mixing desk: question channel strips at the left, the article, a topic bus at the right
-    "Studio": ("v", [("h", ["T", "A"], [0, 1], 14), "Q"], [1, 0], 14),
+    "Studio": ("v", ["Q", ("h", ["T", "A"], [0, 1], 14)], [0, 1], 14),
     # grid: a wide numbered index in the left third; ruled questions over the article
     "Swiss": ("h", ["T", ("v", ["Q", "A"], [0, 1], 6)], [0, 1], 28),
     # man page: questions as shell lines, a full-width ls band, then the page

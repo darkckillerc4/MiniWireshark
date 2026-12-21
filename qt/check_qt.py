@@ -2115,6 +2115,7 @@ def tools_checks(win, tag, style, w):
     for name in ("feed", "timeline"):
         if name in win.visible_names():
             _sev_mark_check(win, tag, name)
+    _help_card_check(win, tag)
     if w == 1440:
         _info_column_check(win, tag)
         _filter_row_check(win, tag, style)
@@ -2162,6 +2163,23 @@ def _sev_mark_check(win, tag, name):
             if x.width() > 1 and x.height() > 1:
                 fail(f"{tag}/{name}: the severity mark covers {s[:30]!r}")
                 return
+
+
+def _help_card_check(win, tag):
+    """The three questions on Help are whole (M-191: "My Wi-Fi feels..."), and on the page once (M-003: not in the index too)."""
+    if "help" not in win.visible_names():
+        return
+    win.goto("help"); pump(300)
+    view = win.tabs["help"]
+    view.q.clear()
+    for card in view.quick_cards:
+        if card.isVisible() and card.height() + 1 < card._need():
+            fail(f"{tag}/help: the question card {card.title!r} is cut ({card.height()} of {card._need()} px)")
+            return
+    if view.cards.isVisible():
+        keys = {it.get("key") for it in view.list.pm.items}
+        if keys & {q[0] for q in view.QUICK}:
+            fail(f"{tag}/help: the quick questions are listed twice (cards and index)")
 
 
 def _filter_row_check(win, tag, style):
