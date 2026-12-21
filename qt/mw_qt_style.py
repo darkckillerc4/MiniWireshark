@@ -842,8 +842,11 @@ def mirror(p, r, D, t, dark, st, line=2.0, step=False, linear=False, fill=.22, b
     return mid
 
 
-def ranked(p, x, y, w, rows, t, st, col, gap=40, bar=6, f=None, fv=None, ticks=False, raw_names=True, unit=fmt_size):
-    vmax = max([v for _n, v in rows] + [1])
+def ranked(p, x, y, w, rows, t, st, col, gap=40, bar=6, f=None, fv=None, ticks=False, raw_names=True, unit=fmt_size,
+           top=None, cols=None):
+    """top: the value a full bar stands for, when these rows are only one column of a longer list (every column shares it).
+    cols: one colour per row (the key to a chart beside it)."""
+    vmax = top or max([v for _n, v in rows] + [1])
     f = f or font(st, T14); fv = fv or num_font(st, T14)
     for i, (name, v) in enumerate(rows):
         yy = y + i * gap
@@ -851,7 +854,7 @@ def ranked(p, x, y, w, rows, t, st, col, gap=40, bar=6, f=None, fv=None, ticks=F
         text(p, x, yy, fit(name, f, w - vw), f, t["text"], raw=raw_names)
         text(p, x + w, yy, unit(v), fv, t["muted"], "r", raw=True)
         box(p, (x, yy + 22, w, bar), t["border"], radius=bar / 2)
-        box(p, (x, yy + 22, max(bar, w * v / vmax), bar), col, radius=bar / 2)
+        box(p, (x, yy + 22, max(bar, w * v / vmax), bar), cols[i] if cols else col, radius=bar / 2)
     if ticks:
         for k, lab in ((0, "0"), (.5, "50%"), (1, "100%")):
             text(p, x + w * k, y + len(rows) * gap - 4, lab, font(st, FLOOR), t["muted"], "l" if k == 0 else "c" if k < 1 else "r", raw=True)
@@ -1216,14 +1219,22 @@ def sleek(p, D, t, dark, st, w, h):
     colw = (cwid - 48 - 32 - dn_w) / 2 if not narrow else cwid - 48
     if not narrow:
         _donut(p, pr[0] + pr[2] - 24 - 140 + 70, pr[1] + 56 + (pr[3] - 56 - 24) / 2, min(62, (pr[3] - 80) / 2), D, t, st)
+    top = max([b for _n, b in rows] + [1])     # one scale for both columns
+    seg = _donut_cols(t)                       # wide: each bar wears its donut segment's colour, so the ring has a key
     for k in range(2 if not narrow else 1):
-        ranked(p, pr[0] + 24 + k * (colw + 32), pr[1] + 56, colw, rows[k * 3:k * 3 + 3] if not narrow else rows[:3], t, st, t["s3"], gap=44 if not narrow else 28, ticks=False)
+        part = rows[k * 3:k * 3 + 3] if not narrow else rows[:3]
+        ranked(p, pr[0] + 24 + k * (colw + 32), pr[1] + 56, colw, part, t, st, t["s3"], gap=44 if not narrow else 28, ticks=False,
+               top=top, cols=None if narrow else seg[k * 3:k * 3 + 3])
     text(p, pr[0] + pr[2] - 24, pr[1] + 16, "Bars are relative to the busiest.", font(st, T12), t["muted"], "r")
+
+
+def _donut_cols(t):
+    return (t["s1"], t["s2"], t["s3"], t["info"], t["warn_dot"], t["good"], t["muted"])
 
 
 def _donut(p, cx, cy, r, D, t, st):
     """Protocols as shares of the whole (ring segments, largest first); the centre says the total."""
-    tot = max(sum(b for _n, b in D.protocols), 1); a0 = 90 * 16; cols = (t["s1"], t["s2"], t["s3"], t["info"], t["warn_dot"], t["good"], t["muted"])
+    tot = max(sum(b for _n, b in D.protocols), 1); a0 = 90 * 16; cols = _donut_cols(t)
     rect = QRectF(cx - r, cy - r, 2 * r, 2 * r); p.save()
     for i, (_n, b) in enumerate(D.protocols[:7]):
         span = -int(360 * 16 * b / tot)

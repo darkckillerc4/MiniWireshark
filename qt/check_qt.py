@@ -2162,6 +2162,47 @@ def head_detail_checks(win, tag, name):
         fail(f"{tag}/{name}: the page head's sentence is cut in height ({d.height()} px, {len(lines)} lines)")
 
 
+def protocol_scale_checks(win):
+    """Sleek and Legacy split the protocol list over two columns under 'Bars are relative to the busiest': both columns must
+    share that one scale (DNS 1.3 kB once filled the same bar as TLS 137 kB)."""
+    eng = qa.load_style_engine()
+    if eng is None:
+        return
+    prot = [("TLS", 100000), ("QUIC", 60000), ("DNS", 30000), ("TCP", 5000), ("ARP", 2500), ("DHCP", 1000)]
+    series = [0] * 4 + [1000 + 37 * i for i in range(30)]
+    d = dict(bytes_down=series, bytes_up=[v // 9 for v in series], packets=[v // 100 for v in series], devices=[], protocols=prot,
+             sites=[], alerts=[], live=True)
+    for style in ("Sleek", ""):
+        cfg.set("appearance.ux", "Old"); cfg.set("appearance.mode", "Modern" if style else "Legacy")
+        cfg.set("appearance.modern_style", style or "Sleek"); cfg.set("appearance.theme", "Light")
+        mw.set_modern("Modern" if style else "Legacy", style or "Sleek"); win.apply_style(); pump(200)
+        bars = []      # widths in painting order: track, value, track, value ...
+        orig = eng.box
+
+        class Rec(QtGui.QPainter):
+            def fillRect(self, *a):
+                if len(a) == 2 and isinstance(a[0], QtCore.QRectF) and a[0].height() == 4:
+                    bars.append(a[0].width())
+                return super().fillRect(*a)
+
+        def rec_box(p, r, *a, **k):
+            if isinstance(r, tuple) and r[3] == 6:
+                bars.append(r[2])
+            return orig(p, r, *a, **k)
+
+        img = QtGui.QImage(1440, 1100, QtGui.QImage.Format_ARGB32_Premultiplied)
+        q = Rec(img)
+        eng.box = rec_box
+        try:
+            eng.paint_dashboard(q, 1440, 1100, d)
+        finally:
+            q.end(); eng.box = orig
+        got = [bars[i + 1] / bars[i] for i in range(0, len(bars) - 1, 2)][-6:]
+        want = [b / prot[0][1] for _n, b in prot]
+        if len(got) != 6 or any(abs(g - w_) > .03 for g, w_ in zip(got, want)):
+            fail(f"{style or 'Legacy'}: protocol bars are not on one scale: {[round(g, 2) for g in got]} for {[round(w_, 2) for w_ in want]}")
+
+
 def check(win):
     if os.environ.get("MW_OVERLAP_ONLY"):
         return overlap_only(win)
@@ -2213,6 +2254,7 @@ def check(win):
         return legacy_only(win)
     dash_window_checks()
     empty_art_checks(win)
+    protocol_scale_checks(win)
     pump(int(float(os.environ.get("MW_SETTLE", "0")) * 1000))      # the demo's late device (45 s) joins before any look is judged: the 7-tile Map is the tight one
     for style, theme, *ux in LOOKS:
         cfg.set("appearance.ux", ux[0] if ux else "Old")

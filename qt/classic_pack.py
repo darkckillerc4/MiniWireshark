@@ -1169,9 +1169,10 @@ def _box(p, r, k, fill=None):
     p.drawRect(QtCore.QRectF(*r).adjusted(0.5, 0.5, -0.5, -0.5))
 
 
-def _bars(p, k, x, y, w, rows, gap, tint):
-    """Name left, size right, a 4 px bar under it relative to the first."""
-    top = max((b for _n, b in rows), default=1) or 1
+def _bars(p, k, x, y, w, rows, gap, tint, top=None):
+    """Name left, size right, a 4 px bar under it relative to `top` (the
+    largest of the whole list when the rows are one column of it)."""
+    top = top or max((b for _n, b in rows), default=1) or 1
     f, fv = _font(13), _font(13, tnum=True)
     for i, (name, b) in enumerate(rows):
         yy = y + i * gap
@@ -1342,7 +1343,7 @@ def paint_dashboard(p, w, h, d):
     for c in range(cols):
         _bars(p, k, m + 16 + c * (colw + 32), py + 36, colw,
               prot[c * per:(c + 1) * per], gap_,
-              k["accent"])
+              k["accent"], top=max((b for _n, b in prot), default=1) or 1)
     p.restore()
 
 
