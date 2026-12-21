@@ -541,7 +541,7 @@ def bar_qss(t, k, eng):
             "font-family:%s;min-height:20px;min-width:180px;}"
             "QComboBox{background:transparent;border:none;border-radius:0;font-family:%s;padding:0 2px;color:%s;}"
             "QPushButton{background:transparent;border:1px dashed %s;border-radius:0;font-family:%s;color:%s;padding:2px 8px;}"
-            "QLabel{font-family:%s;color:%s;}QLabel#sblead{color:%s;}" % (mut, mono, mono, g("link"), mut, mono, g("link"), mono, mut, acc)) + dis
+            "QLabel{font-family:%s;color:%s;}QLabel#sblead{color:%s;}" % (mut, mono, mono, g("link"), mut, mono, g("link"), mono, mut, text)) + dis
     if k == "Phosphor":
         return base + (
             "QLineEdit{background:transparent;border:none;border-bottom:1px solid %s;border-radius:0;padding:1px 2px;"

@@ -2955,6 +2955,25 @@ def scope_filter_row_checks(win):
                         fail(f"Scope/{w}/{name}: brackets around a toggle or button")
 
 
+def root_red_checks(win):
+    """Root: red is the brand, the page title, the cursor and danger. Start is an off-white key; the demo words, the
+    field prompt and the dashboard's captions are not red."""
+    if "Root" not in [x[0] for x in LOOKS]:
+        return
+    cfg.set("appearance.mode", "Modern"); cfg.set("appearance.modern_style", "Root"); cfg.set("appearance.theme", "Dark")
+    mw.set_modern("Modern", "Root"); win.apply_style(); win.resize(1440, 900); win.goto("dash"); pump(600)
+    def red(c):
+        return c.red() > 150 and c.green() < 140 and c.blue() < 140
+    def reds(w):
+        img = win.grab(QtCore.QRect(w.mapTo(win, QtCore.QPoint(0, 0)), w.size())).toImage()
+        return sum(red(img.pixelColor(x, y)) for x in range(0, img.width(), 2) for y in range(0, img.height(), 2))
+    for what, w in (("Start watching", win.start_btn), ("the demo state line", win.state_line),
+                    ("the dashboard", win.tabs["dash"].canvas), ("the advice button", win.tabs["dash"].b1)):
+        n = reds(w)
+        if n > 8:
+            fail(f"Root: red on {what} ({n} samples)")
+
+
 def check(win):
     try:
         m1c_checks(win)
@@ -3030,6 +3049,7 @@ def check(win):
     nav_bar_checks(win)
     root_beginner_nav_checks(win)
     scope_filter_row_checks(win)
+    root_red_checks(win)
     pump(int(float(os.environ.get("MW_SETTLE", "0")) * 1000))      # the demo's late device (45 s) joins before any look is judged: the 7-tile Map is the tight one
     for style, theme, *ux in LOOKS:
         cfg.set("appearance.ux", ux[0] if ux else "Old")

@@ -1041,7 +1041,7 @@ def paint_card(p, rect, style, t, title=None, tone=None, selected=False, dark=Fa
         box(p, r, None, t["border"], 1)
         if title:
             s = " %s " % title; w = tw_(s, f)
-            box(p, (r.x() + ch, r.y() - 8, w, 16), t["bg"]); text(p, r.x() + ch, r.y() - 8, s, font(style, T12, True, role="mono"), ac)
+            box(p, (r.x() + ch, r.y() - 8, w, 16), t["bg"]); text(p, r.x() + ch, r.y() - 8, s, font(style, T12, True, role="mono"), t["muted"] if ac == t["accent"] else ac)     # a caption is grey: red is for danger
     elif style == "Phosphor":
         lf = font(style, T12, role="mono")
         pre = "" if STATE.get("beginner") else "> "      # Beginner: a plain title, not a prompt
@@ -2116,7 +2116,7 @@ def root(p, D, t, dark, st, w, h):
     if nshow < len(line): _live(p, 33)
     for i_, ln_ in enumerate(items):
         text(p, L + 3 * ch, TOP + 20 + i_ * 20 - 2, ln_, f, ink, raw=True)
-        if i_ == 0 and not beg: text(p, L, TOP + 18, "->", f, red, raw=True)
+        if i_ == 0 and not beg: text(p, L, TOP + 18, "->", f, dim, raw=True)
     TOP += 20 * len(items)
     mw_ = max(8, min(26, int((cwid / (1 if narrow else 3) - 26 * ch) / ch)))
     sy = TOP + 28
@@ -2135,7 +2135,7 @@ def root(p, D, t, dark, st, w, h):
     for i, (nm, fr, val, col) in enumerate(mets):
         x = L + (0 if narrow else i * cwid / 3); y = sy + (i * lh if narrow else 0)
         text(p, x, y, nm, fb, dim, raw=True)
-        text(p, x + lw_ * ch, y, _meter(fr, mw_), f, idle_tint(red if fr > .85 else col, t), raw=True)
+        text(p, x + lw_ * ch, y, _meter(fr, mw_), f, idle_tint(t["warn"] if fr > .85 else col, t), raw=True)
         text(p, x + (lw_ + 1 + mw_ + 2) * ch, y, val, f, ink, raw=True)
     sy2 = sy + (lh if beg else 3 * lh if narrow else lh)
     act = D.active()
@@ -2157,7 +2157,7 @@ def root(p, D, t, dark, st, w, h):
         tr_ = (L, PY, fl, ha); dv = (L + fl + gap, PY, cwid - fl - gap, ha)
         ev = (L, PY + ha + gap, fl, hb); pr_ = (L + fl + gap, PY + ha + gap, cwid - fl - gap, hb)
     def pane(r, title):
-        paint_card(p, r, st, t, title, tone=red, dark=dark)
+        paint_card(p, r, st, t, title, dark=dark)
     if beg:
         pane(tr_, T_("Speed")); pane(dv, T_("Busiest devices")); pane(ev, T_("What happened")); pane(pr_, T_("Kinds of traffic"))
     else:
@@ -2201,11 +2201,11 @@ def root(p, D, t, dark, st, w, h):
         y = dv[1] + 16 + (i + 1) * lh + 4
         new = "!" if d.get("unnamed") else ""
         text(p, dv[0] + 14, y, fit(d["name"], f, (nw_ - (6 if new else 1)) * ch), f, ink, raw=True)
-        if new: text(p, dv[0] + 14 + (nw_ - 6) * ch, y, T_("new") if beg else "[new]", f, red, raw=True)
+        if new: text(p, dv[0] + 14 + (nw_ - 6) * ch, y, T_("new") if beg else "[new]", f, t["warn"], raw=True)
         text(p, dv[0] + 14 + (nw_ + 11) * ch, y, fmt_size(d["down"]), f, ink, "r", raw=True)
         text(p, dv[0] + 14 + (nw_ + 22) * ch, y, fmt_size(d["up"]), f, tx, "r", raw=True)
         tot = d["up"] + d["down"]; n = max(1 if tot else 0, int(round(tot / vmax * (bw - 2))))
-        text(p, dv[0] + 14 + (nw_ + 22) * ch + 2 * ch, y, "[" + "#" * n + " " * (bw - 2 - n) + "]", f, idle_tint(red if i == 0 and tot else ink, t), raw=True)
+        text(p, dv[0] + 14 + (nw_ + 22) * ch + 2 * ch, y, "[" + "#" * n + " " * (bw - 2 - n) + "]", f, idle_tint(ink, t), raw=True)
     rest = len(busy) - nrows
     yy = dv[1] + dv[3] - lh - 8
     text(p, dv[0] + 14, yy, (T_("%d more not shown") % rest) if rest > 0 else "-- %d %s, %d %s --" % (len(busy), T_("devices"), act, D.act_word()), f, dim, raw=True)
@@ -2214,10 +2214,12 @@ def root(p, D, t, dark, st, w, h):
     if not D.alerts:
         text(p, ev[0] + 14, ev[1] + 20, "-- " + T_("No events") + " --", f, dim, raw=True)
     for i, a in enumerate(D.alerts[:nev]):
-        warn = a["sev"] != "INFO"
+        warn = a["sev"] != "INFO"; bad = a["sev"] == "DANGER"
         y = ev[1] + 20 + i * lh
         text(p, ev[0] + 14, y, "%02d" % (i + 1), f, dim, raw=True)
-        text(p, ev[0] + 14 + 4 * ch, y, "!! warn" if warn else "   info", fb if warn else f, t["danger"] if warn else dim, raw=True)
+        if bad:      # danger: an inverse red block with its word; a warning stays amber
+            box(p, (ev[0] + 14 + 4 * ch - 2, y - 1, 9 * ch + 4, lh - 2), red)
+        text(p, ev[0] + 14 + 4 * ch, y, "!! danger" if bad else "!! warn" if warn else "   info", fb if warn else f, t["on_accent"] if bad else t["warn"] if warn else dim, raw=True)
         text(p, ev[0] + 14 + 13 * ch, y, fit(a["text"], f, ev[2] - 28 - 13 * ch), f, ink, raw=True)
     if len(D.alerts) > nev > 0:
         text(p, ev[0] + 14, ev[1] + ev[3] - lh - 4, "-- %s --" % (T_("%d more") % (len(D.alerts) - nev)), f, dim, raw=True)
@@ -2229,7 +2231,7 @@ def root(p, D, t, dark, st, w, h):
     for i, (n_, b) in enumerate(D.protocols[:int((pr_[3] - 40) // lh)]):
         y = pr_[1] + 20 + i * lh; k = int(round(b / ptot * (pb - 2)))      # the bar is the share printed beside it
         text(p, pr_[0] + 14, y, fit(n_, f, nc * ch), f, ink, raw=True)
-        text(p, pr_[0] + 14 + (nc + 1) * ch, y, "[" + "#" * k + " " * (pb - 2 - k) + "]", f, idle_tint(red if i == 0 else ink, t), raw=True)
+        text(p, pr_[0] + 14 + (nc + 1) * ch, y, "[" + "#" * k + " " * (pb - 2 - k) + "]", f, idle_tint(ink, t), raw=True)
         text(p, pr_[0] + pr_[2] - 14 - 5 * ch, y, fmt_size(b), f, ink, "r", raw=True)
         text(p, pr_[0] + pr_[2] - 14, y, "%d%%" % round(100 * b / ptot) if not b or 100 * b / ptot >= .5 else "<1%", f, dim, "r", raw=True)
 

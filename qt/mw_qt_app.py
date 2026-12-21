@@ -4535,7 +4535,7 @@ def table_qss(look, k):
     QHeaderView::section {{ background:{k['fg']}; color:{k['bg']};
         font-weight:800; border:0; border-right:1px solid {k['bg']}; }}""",
         "Root": f"""
-    QHeaderView::section {{ color:{k['accent']}; background:{k['bg']};
+    QHeaderView::section {{ color:{k['muted']}; background:{k['bg']};
         border-bottom:1px solid {k['border']}; font-weight:400; }}
     QTableView, QTreeView {{ alternate-background-color:{k['card']};
         border:0; }}
@@ -5021,10 +5021,10 @@ def chrome_qss(k, look):
         QPushButton, QToolButton {{ background:transparent; border:1px solid transparent;
             border-radius:0; padding:0 6px; }}
         QPushButton:hover, QToolButton:hover {{ background:{fg}; color:{bg}; }}
-        QPushButton#primary {{ background:{acc}; color:{k['accent_fg']};
-            border:1px solid {acc}; font-weight:700; }}
-        QPushButton#primary:hover {{ background:{mix(acc, fg, .15)};
-            color:{k['accent_fg']}; }}
+        QPushButton#primary {{ background:{fg}; color:{bg};
+            border:1px solid {fg}; font-weight:700; }}
+        QPushButton#primary:hover {{ background:{mix(fg, bg, .16)};
+            color:{bg}; }}
         QPushButton#primary:disabled {{ background:transparent;
             color:{k['disabled']}; border:1px dashed {mix(bg, fg, .35)}; }}
         QPushButton#stop {{ background:transparent; color:{fg};
@@ -5474,7 +5474,7 @@ def _demo_look(look, k, bg, fg, accent, mix):
     QFrame#firstRun {{ {banner} }}
     {D} {{ {pill} }}
     {D} QLabel#stateLead {{ color:{afg if look == "Signal / Voltage" else
-                                   accent if look in ("Root", "Phosphor",
+                                   accent if look in ("Phosphor",
                                                       "Scope", "Fiber")
                                    else fg}; }}
     {signal_exit}"""
