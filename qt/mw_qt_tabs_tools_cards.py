@@ -262,11 +262,12 @@ def k_signal(c, p, r, it, m, sp, sel):
     sk().tx(c, p, r.x() + 16, r.y() + 30, "%02d" % it["n"], c.nf(30, True), t["text"])
     draw_text(c, p, r, it, m, sp)
     col = sev_col(c, it["sev"])
-    tile = QRectF(r.right() - 150, r.y() + 12, 134, 28)
+    tw_ = max(134, twid(c, word(it["sev"]), c.f(13, True)) + 16)
+    tile = QRectF(r.right() - 16 - tw_, r.y() + 12, tw_, 28)
     c.eng.box(p, tile, col)
     on = t["on_accent"] if it["sev"] != "warning" else "#000000"
     sk().tx(c, p, tile.center().x(), tile.center().y(), word(it["sev"]),
-            c.f(13, True), on, 126, "c")
+            c.f(13, True), on, tw_ - 8, "c")
 
 
 def k_atlas(c, p, r, it, m, sp, sel):
@@ -328,10 +329,11 @@ def k_blueprint(c, p, r, it, m, sp, sel):
     c.eng.box(p, QRectF(cr.x() + 14, cr.y() + 12, 28, 28), None, ink, 1.2, radius=14)
     sk().tx(c, p, cr.x() + 28, cr.y() + 26, str(it["n"]), c.mono(13, True), ink, al="c")
     draw_text(c, p, cr, it, m, dict(sp, x=sp["x"] - 10))
-    tag = QRectF(cr.right() - 104, cr.y() + 10, 94, 22)
+    gw = max(94, twid(c, word(it["sev"]).upper(), c.mono(12, True)) + 16)
+    tag = QRectF(cr.right() - 10 - gw, cr.y() + 10, gw, 22)
     c.eng.box(p, tag, None, ink, 1)
     sk().tx(c, p, tag.center().x(), tag.center().y(), word(it["sev"]).upper(),
-            c.mono(12, True), ink, 90, "c")
+            c.mono(12, True), ink, gw - 4, "c")
 
 
 def k_studio(c, p, r, it, m, sp, sel):
@@ -345,10 +347,11 @@ def k_studio(c, p, r, it, m, sp, sel):
     c.eng.dot(p, sw.right() - 8 if on else sw.x() + 8, sw.center().y(), 6, col if on else t["muted"])
     c.eng.dot(p, cr.x() + 35, cr.y() + 44, 4, col)
     draw_text(c, p, cr, it, m, sp, t["muted"])
-    pl = QRectF(cr.right() - 148, cr.y() + 12, 132, 24)
+    pw = max(132, twid(c, word(it["sev"]).upper(), c.f(12, True)) + 16)
+    pl = QRectF(cr.right() - 16 - pw, cr.y() + 12, pw, 24)
     c.eng.box(p, pl, t["raised"], t["border"], 1, radius=3)
     sk().tx(c, p, pl.center().x(), pl.center().y(), word(it["sev"]).upper(),
-            c.f(12, True), col, 124, "c")
+            c.f(12, True), col, pw - 8, "c")
 
 
 def k_swiss(c, p, r, it, m, sp, sel):
@@ -588,16 +591,20 @@ def r_sleek(c, p, r, it, sel, hov, row):
     sk().tx(c, p, x + 52, cr.y() + 54, it["gives"], c.f(14), t["muted"], w - 230)
     src_chip(c, p, cr.right() - 28, cr.y() + 38, it)
     c.eng.hline(p, x, x + w, cr.y() + 78, t["border"], 1, .7)
-    cols = ((T("Evidence"), it["evidence"]), (T("Status"), it["status"]),
-            (T("Updated"), it["updated"] or "—"), (T("Details"), it["details"] or "—"))
-    ws_ = (1.45, .9, .6, 1.05)
+    cols = [(T("Evidence"), it["evidence"]), (T("Status"), it["status"])]
+    ws_ = [1.45, .9]
+    for lab_, val_, wt_ in ((T("Updated"), it["updated"], .6), (T("Details"), it["details"], 1.05)):
+        if val_ not in ("", "—", None):
+            cols.append((lab_, val_))
+            ws_.append(wt_)
     xx = x
     for (lab, val), wt in zip(cols, ws_):
-        cw = w * wt / sum(ws_)
+        cw = w * wt / 4.0
         sk().tx(c, p, xx, cr.y() + 98, lab, c.f(12), t["muted"], cw - 12)
         sk().tx(c, p, xx, cr.y() + 118, val, c.f(14, True), t["text"], cw - 12)
         xx += cw
-    sk().tx(c, p, x, cr.y() + 146, said(it), c.f(13), t["muted"], w)
+    if row == 0 or not it.get("observed"):
+        sk().tx(c, p, x, cr.y() + 146, said(it), c.f(13), t["muted"], w)
 
 
 def _tile(c):
@@ -621,12 +628,20 @@ def r_signal(c, p, r, it, sel, hov, row):
     cells = (it["name"], it["gives"], it["evidence"], it["status"], it["updated"] if it["updated"] else "—")
     for i, (x, w, txt) in enumerate(zip(xs, ws, cells)):
         rc = QRectF(r.x() + x, cy - h / 2, w, h)
-        face = src_status_col(c, it) if i == 3 else fill
-        e.box(p, rc, face, t["border"] if c.dark and i != 3 else None, 1, 2)
+        e.box(p, rc, fill, t["border"] if c.dark else None, 1, 2)
         for hx in (rc.x() + 3.5, rc.right() - 3.5):
             e.dot(p, hx, cy, 1.5, t["bg"], a=.8)
         f = c.mono(14 if i not in (1, 2) else 13, True)
-        col = t["on_accent"] if i == 3 else ink
+        col = ink
+        if i == 3:
+            e.dot(p, rc.x() + 14, cy, 5, src_status_col(c, it) if it.get("live") else t["muted"])
+            sk().tx(c, p, rc.x() + 26, cy, txt.upper(), f, col, w - 32)
+            continue
+        if i == 1:                                    # what it tells us: two lines when it needs them
+            lines = e.wrap(txt.upper(), f, w - 24, 2)
+            for j, ln in enumerate(lines):
+                sk().tx(c, p, rc.x() + 12, cy + (j - (len(lines) - 1) / 2) * 16, ln, f, col, w - 24)
+            continue
         sk().tx(c, p, rc.x() + 12, cy, txt.upper() if i != 4 else txt, f, col, w - 24)
 
 
@@ -727,9 +742,10 @@ def r_studio(c, p, r, it, sel, hov, row):
     c.eng.dot(p, cr.x() + 32, cr.center().y(), 6, src_status_col(c, it))
     sk().tx(c, p, cr.x() + 130, cr.y() + 20, it["name"].upper(), c.f(13, True), t["text"], cr.width() - 400)
     sk().tx(c, p, cr.x() + 130, cr.y() + 42, it["gives"], c.f(13), t["muted"], cr.width() - 400)
-    pl = QRectF(cr.right() - 200, cr.center().y() - 14, 184, 28)
+    pw = max(184, twid(c, it["status"].upper(), c.f(12, True)) + 16)
+    pl = QRectF(cr.right() - 16 - pw, cr.center().y() - 14, pw, 28)
     c.eng.box(p, pl, t["raised"], t["border"], 1, radius=3)
-    sk().tx(c, p, pl.center().x(), pl.center().y(), it["status"].upper(), c.f(12, True), src_status_col(c, it), 176, "c")
+    sk().tx(c, p, pl.center().x(), pl.center().y(), it["status"].upper(), c.f(12, True), src_status_col(c, it), pw - 8, "c")
 
 
 def r_swiss(c, p, r, it, sel, hov, row):
@@ -811,7 +827,9 @@ def add_row(c, p, r, it, sel, row):
         for i, (xx, w) in enumerate(zip(xs, ws)):
             _dash_box(c, p, QRectF(x + xx, cy - 23, w, 46), t["border"], 2)
         sk().tx(c, p, x + xs[0] + 12, cy, n.upper(), c.mono(14, True), t["text"], ws[0] - 24)
-        sk().tx(c, p, x + xs[1] + 12, cy, why, c.mono(12), mu, ws[1] + ws[2] - 12)
+        lines = e.wrap(why, c.mono(12), ws[1] + ws[2] - 12, 3)
+        for j, ln in enumerate(lines):
+            sk().tx(c, p, x + xs[1] + 12, cy + (j - (len(lines) - 1) / 2) * 15, ln, c.mono(12), mu, ws[1] + ws[2] - 12)
         sk().tx(c, p, x + xs[3] + 12, cy, it["status"].upper(), c.mono(12, True), mu, ws[3] - 24)
     elif st == "Atlas":
         e.hline(p, x + 16, x + W - 16, r.bottom() - .5, t["border"], 1, dash=[1, 3])

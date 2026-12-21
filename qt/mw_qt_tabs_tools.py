@@ -231,7 +231,7 @@ class FeedView(QtTab):
         self._soon.timeout.connect(self.refilter)
         self.q.textChanged.connect(lambda _t: self._soon.start())
         bar.addWidget(qa.field(T("Show only:"), self.q))
-        self.chatter = bars().Toggle(T("Show technical chatter"), T("chatter"))
+        self.chatter = bars().Toggle(T("Show technical chatter"), T("Show routine chatter"))
         self.chatter.setChecked(not self._beg)
         self.chatter.setToolTip(T(
             "Routine background messages between devices (name lookups on "

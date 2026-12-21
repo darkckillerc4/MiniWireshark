@@ -392,27 +392,31 @@ def text_right(r, it):
     return r.right() - (30 if it.get("sev") in ("WARNING", "DANGER") else 0)
 
 
-def f_sleek(c, p, r, it, sel, hov, row):
+def f_sleek(c, p, r, it, sel, hov, row, rail=False):
     t = c.t
     if sel or hov:
         c.eng.box(p, r.adjusted(6, 2, -6, -2), t["select"] if sel
                   else t["raised"], None, 0, radius=14)
     col = it["kc"]
-    cx, cy = r.x() + 36, r.y() + 20
-    c.eng.dot(p, cx, cy, 14, col, a=.18)
-    if not icon(c, p, KIND_ICON.get(it["tag"]), cx, cy, 16, col):
-        tx(c, p, cx, cy, (it["who"][:1] or "?").upper(), c.f(13, True), col,
-           al="c")
-    x = r.x() + 62
-    tx(c, p, x, r.y() + 14, it["who"], c.f(12, True), t["muted"],
-       r.width() - 200)
-    tx(c, p, text_right(r, it) - 20, r.y() + 14, it["when"], c.nf(12), t["muted"],
-       al="r")
-    f = c.f(14)
-    w = min(text_right(r, it) - 24 - x, twid(it["text_do"], f) + 28)
-    c.eng.box(p, QRectF(x, r.y() + 24, w, 28), t["raised"], t["border"], 1,
-              radius=14)
-    tx(c, p, x + 14, r.y() + 38, it["text_do"], f, t["text"], w - 24)
+    cy = r.center().y()
+    tx(c, p, r.x() + 86, cy, it["when"], c.nf(12), t["muted"], 70, al="r")
+    cx = r.x() + 112
+    if rail:                            # the Timeline: one line through time, a dot per event
+        c.eng.vline(p, cx, r.y(), r.bottom(), t["border"], 2)
+        c.eng.dot(p, cx, cy, 6, col, ring=t["bg"])
+    else:
+        c.eng.dot(p, cx, cy, 13, col, a=.18)
+        if not icon(c, p, KIND_ICON.get(it["tag"]), cx, cy, 15, col):
+            tx(c, p, cx, cy, (it["who"][:1] or "?").upper(), c.f(13, True), col, al="c")
+    x = cx + 26
+    right = text_right(r, it) - 20
+    if rail:
+        w = tx(c, p, x, cy, it["who"], c.f(12, True), t["muted"], 130)
+        x += max(110, w + 14)
+        tx(c, p, x, cy, it["text_do"], c.f(14), t["text"], right - x)
+    else:
+        w = tx(c, p, x, cy, it["who"] + it.get("sep", ""), c.f(14, True), t["text"], 220)
+        tx(c, p, x + w + 8, cy, it["text_do"], c.f(14), t["text"], right - x - w - 8)
 
 
 def f_signal(c, p, r, it, sel, hov, row):
@@ -423,7 +427,7 @@ def f_signal(c, p, r, it, sel, hov, row):
         c.eng.box(p, r, t["raised"])
     _hair(c, p, r, t["text"], .25)
     cy = r.center().y()
-    tx(c, p, r.x() + 16, cy, it["when"], c.nf(20, True), t["text"])
+    tx(c, p, r.x() + 16, cy, it["when"], c.nf(14, True), t["text"])
     x = r.x() + 130
     w = 96
     col = it["kc"]
@@ -453,7 +457,7 @@ def f_atlas(c, p, r, it, sel, hov, row):
        text_right(r, it) - x - w1 - 28)
 
 
-LANE_W = 24
+LANE_W = 60
 
 
 def f_scope(c, p, r, it, sel, hov, row):
@@ -468,11 +472,6 @@ def f_scope(c, p, r, it, sel, hov, row):
                     t["border"], 1, .7)
     lane = LANE_OF.get(it["tag"], 3)
     px_ = gx + lane * LANE_W + LANE_W / 2
-    prev = it.get("prev_lane")
-    if prev is not None:
-        qx = gx + prev * LANE_W + LANE_W / 2
-        p.setPen(c.eng.pen(t["accent"], 1.2, a=.7))
-        p.drawLine(QPointF(qx, r.y() - 1), QPointF(px_, cy))
     s = 5
     path = QtGui.QPainterPath()
     path.moveTo(px_, cy - s)
@@ -702,7 +701,7 @@ def f_plain(c, p, r, it, sel, hov, row):
     tx(c, p, r.right() - 10, cy, it["when"], c.nf(13), t["muted"], al="r")
 
 
-FEED_H = {"Sleek": 58, "Signal / Voltage": 46, "Atlas": 42, "Scope": 32,
+FEED_H = {"Sleek": 36, "Signal / Voltage": 46, "Atlas": 42, "Scope": 32,
           "Fiber": 54, "Blueprint": 30, "Studio": 46, "Swiss": 62,
           "Root": 22, "Phosphor": 44, "": 28}
 FEED_PAINT = {"Sleek": f_sleek, "Signal / Voltage": f_signal, "Atlas": f_atlas,
@@ -725,8 +724,8 @@ def head_feed(c, p, r, heads=("Who", "What happened"), view=None):
     if st == "Signal / Voltage":
         c.eng.box(p, r, t["text"])
         f = c.mono(12, True)
-        for x, s in ((16, "Time"), (146, "Kind"), (258, heads[0]),
-                     (444, heads[1])):
+        for x, s in ((16, "Time"), (130, "Kind"), (242, heads[0]),
+                     (428, heads[1])):
             tx(c, p, r.x() + x, cy, T(s).upper(), f, t["bg"])
     elif st == "Scope":
         gx = r.x() + 100
@@ -737,7 +736,7 @@ def head_feed(c, p, r, heads=("Who", "What happened"), view=None):
         else:
             for i, ln in enumerate(LANES):
                 tx(c, p, gx + i * LANE_W + LANE_W / 2, cy,
-                   kind_word(ln)[:1].upper(), f, t["accent"], al="c")
+                   kind_word(ln), c.mono(11), t["accent"], LANE_W - 3, al="c")
         c.eng.hline(p, r.x(), r.right(), r.bottom() - .5, t["accent"], 1, .6)
     elif st == "Blueprint":
         x = r.x() + 12
@@ -779,7 +778,8 @@ def head_feed(c, p, r, heads=("Who", "What happened"), view=None):
         c.eng.hline(p, r.x(), r.right(), r.bottom() - 4, t["text"], 1.5)
         c.eng.hline(p, r.x(), r.right(), r.bottom() - 1, t["text"], 1)
     elif st == "Root":
-        tx(c, p, r.x() + 8, cy, T("Event log") if c.beg else "$ tail -f /var/log/mw/events", c.mono(13),
+        cmd = "$ journalctl -u mw --reverse" if heads[0] == "Type" else "$ tail -f /var/log/mw/events"      # Timeline: the log read back, not followed
+        tx(c, p, r.x() + 8, cy, T("Event log") if c.beg else cmd, c.mono(13),
            t["muted"])
     elif st == "Phosphor":
         tx(c, p, r.x() + 10, cy, ("" if c.beg else "> ") + T("EVENT LOG"), c.mono(13, True),
@@ -852,7 +852,9 @@ class FeedList(PaintView):
                         c.t["border"], 1, dash=[3, 3])
             return
         k = self.key()
-        if k == "Studio":
+        if k == "Sleek":
+            f_sleek(c, p, r, it, sel, hov, row, rail="ev" in it)
+        elif k == "Studio":
             f_studio(c, p, r, it, sel, hov, row, self)
         else:
             FEED_PAINT[k](c, p, r, it, sel, hov, row)
