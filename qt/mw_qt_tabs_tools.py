@@ -2002,6 +2002,7 @@ class SecurityView(QtTab):
         # the page states its own count, then how it relates to the one total
         head = (T("1 thing to look at here") if own_n == 1 else T("%d things to look at here") % own_n) \
             if own_n else T("Nothing to look at here")
+        here = head
         other = stt.count - own_n                     # the rest of the overall count lives on other pages: say so, not "N in all"
         if stt.count and other > 0:
             head += " · " + (T("1 more on other pages") if other == 1 else T("%d more on other pages") % other)
@@ -2012,8 +2013,8 @@ class SecurityView(QtTab):
         if sig == self._sig:
             return
         self._sig = sig
-        items = [dict(kind="hero", n=cm().counts(cards), headline=head,
-                      cards=cards, noselect=True, a11y=head)] + cards if \
+        items = [dict(kind="hero", n=cm().counts(cards), headline=here,
+                      cards=cards, noselect=True, a11y=here)] + cards if \
             cards else []
         bar = self.text.verticalScrollBar()
         y = bar.value()
@@ -2159,7 +2160,7 @@ class SourcesView(QtTab):
         pm = app.procmap
         bits = []
         if pm.available:
-            bits.append(cell("programs") + (" (" + T("some need admin") + ")"
+            bits.append(T("programs") + (" (" + T("some need admin") + ")"
                                             if pm.needs_admin else ""))
         out.append(dict(
             name=tr("This computer's operating system"),

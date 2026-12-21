@@ -387,6 +387,11 @@ def _hair(c, p, r, col=None, a=None, dash=None, x0=0):
                 col or c.t["border"], 1, a, dash)
 
 
+def text_right(r, it):
+    """Where a row's words may end: short of the severity mark's column when the row carries one."""
+    return r.right() - (30 if it.get("sev") in ("WARNING", "DANGER") else 0)
+
+
 def f_sleek(c, p, r, it, sel, hov, row):
     t = c.t
     if sel or hov:
@@ -401,10 +406,10 @@ def f_sleek(c, p, r, it, sel, hov, row):
     x = r.x() + 62
     tx(c, p, x, r.y() + 14, it["who"], c.f(12, True), t["muted"],
        r.width() - 200)
-    tx(c, p, r.right() - 20, r.y() + 14, it["when"], c.nf(12), t["muted"],
+    tx(c, p, text_right(r, it) - 20, r.y() + 14, it["when"], c.nf(12), t["muted"],
        al="r")
     f = c.f(14)
-    w = min(r.right() - 24 - x, twid(it["text_do"], f) + 28)
+    w = min(text_right(r, it) - 24 - x, twid(it["text_do"], f) + 28)
     c.eng.box(p, QRectF(x, r.y() + 24, w, 28), t["raised"], t["border"], 1,
               radius=14)
     tx(c, p, x + 14, r.y() + 38, it["text_do"], f, t["text"], w - 24)
@@ -428,7 +433,7 @@ def f_signal(c, p, r, it, sel, hov, row):
     x += w + 16
     tx(c, p, x, cy, it["who"], c.f(14, True), t["text"], 170)
     tx(c, p, x + 186, cy, it["text_do"], c.f(14), t["text"],
-       r.right() - x - 200)
+       text_right(r, it) - x - 200)
 
 
 def f_atlas(c, p, r, it, sel, hov, row):
@@ -445,7 +450,7 @@ def f_atlas(c, p, r, it, sel, hov, row):
     x = mx + 18
     w1 = tx(c, p, x, cy, it["who"] + it.get("sep", ""), c.serif(15, True), t["text"], 200)
     tx(c, p, x + w1 + 8, cy, it["text_do"], c.serif(15), t["text"],
-       r.right() - x - w1 - 28)
+       text_right(r, it) - x - w1 - 28)
 
 
 LANE_W = 24
@@ -484,7 +489,7 @@ def f_scope(c, p, r, it, sel, hov, row):
         x += 100
     w1 = tx(c, p, x, cy, it["who"] + it.get("sep", ""), c.mono(13, True), t["accent"], 170)
     tx(c, p, x + w1 + 8, cy, it["text_do"], c.mono(13), t["text"],
-       r.right() - x - w1 - 20)
+       text_right(r, it) - x - w1 - 20)
 
 
 def f_fiber(c, p, r, it, sel, hov, row):
@@ -532,7 +537,7 @@ def f_blueprint(c, p, r, it, sel, hov, row):
         tx(c, p, xs[2] + 8, cy, KIND_CODE.get(it["tag"], "GEN"),
            c.mono(12, True), ink)
     tx(c, p, xs[-1] + 10, cy, beg_text(it) if c.beg else it["text"], c.mono(13), ink,
-       r.right() - xs[-1] - 26)
+       text_right(r, it) - xs[-1] - 26)
 
 
 STUDIO_SPAN = 120           # the feed's lanes: the last two minutes, ending now
@@ -629,7 +634,7 @@ def f_swiss(c, p, r, it, sel, hov, row):
     x = r.x() + 220
     tx(c, p, x, r.y() + 20, kind_word(it["tag"]).upper(), c.f(12, True),
        t["accent"])
-    tx(c, p, x, r.y() + 42, it["text"], c.f(17), ink, r.right() - x - 24)
+    tx(c, p, x, r.y() + 42, it["text"], c.f(17), ink, text_right(r, it) - x - 24)
 
 
 def f_root(c, p, r, it, sel, hov, row):
@@ -649,7 +654,7 @@ def f_root(c, p, r, it, sel, hov, row):
     if code:
         x += tx(c, p, x, cy, code, c.mono(13, True), fg if sel else it["kc"]) + 10
     w1 = tx(c, p, x, cy, it["who"] + ":", c.mono(13, True), fg, 220)
-    tx(c, p, x + w1 + 8, cy, it["text_do"], f, fg, r.right() - x - w1 - 24)
+    tx(c, p, x + w1 + 8, cy, it["text_do"], f, fg, text_right(r, it) - x - w1 - 24)
 
 
 def f_phosphor(c, p, r, it, sel, hov, row):
@@ -666,8 +671,8 @@ def f_phosphor(c, p, r, it, sel, hov, row):
     if kw:
         x += tx(c, p, x, y1, kw.upper(), c.mono(13, True), ac) + 14
     if not (c.beg and it["who"] == kw):
-        tx(c, p, x, y1, it["who"], f, t["text"], r.right() - x - 20)
-    txt = c.eng.fit(it["text_do"], f, r.width() - 80)
+        tx(c, p, x, y1, it["who"], f, t["text"], text_right(r, it) - x - 20)
+    txt = c.eng.fit(it["text_do"], f, text_right(r, it) - r.x() - 80)
     tx(c, p, r.x() + 49, y2, txt, f, ac)          # a faint glow, then ink
     tx(c, p, r.x() + 48, y2, txt, f, t["text"])
     if row == 0 and (int(time.monotonic() * 2) % 2 == 0 or

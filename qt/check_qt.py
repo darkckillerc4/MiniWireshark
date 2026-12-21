@@ -2117,6 +2117,8 @@ def tools_checks(win, tag, style, w):
             _sev_mark_check(win, tag, name)
     if w == 1440:
         _repeat_count_check(win, tag)
+        if style == "Sleek" and tag.split("/")[1:2] == ["Light"]:
+            _tools_source_checks(tag)
 
 
 def _sev_mark_check(win, tag, name):
@@ -2131,7 +2133,8 @@ def _sev_mark_check(win, tag, name):
     row = next((i for i, it in enumerate(keep) if not it.get("digest")), None)
     if row is None:
         return
-    lst.pm.items = keep[:row] + [dict(keep[row], sev="WARNING")] + keep[row + 1:]
+    lst.pm.items = keep[:row] + [dict(keep[row], sev="WARNING", text_do="a very long line that reaches the end of the row " * 6,
+                                        text="a very long line that reaches the end of the row " * 6)] + keep[row + 1:]
     marks, texts = [], []
     ot, os_ = eng.text, eng.paint_sev
 
@@ -2171,6 +2174,37 @@ def _repeat_count_check(win, tag):
             fail(f"{tag}/feed: a repeated line stays English or loses its count in French: {out!r}")
     finally:
         mw.set_locale(before)
+
+
+def _tools_source_checks(tag):
+    """Painted words go through T() (M-206: "SAFETY SCHEDULE", "STATUS:" stayed English), and a heading keeps its
+    abbreviation whole (M-084: "Encrypted DNS (DoH)" lost its "(")."""
+    import ast
+    here = os.path.dirname(os.path.abspath(__file__))
+    for fn in ("mw_qt_tabs_tools_cards.py", "mw_qt_tabs_tools_skin.py", "mw_qt_tabs_tools_packets.py"):
+        for call in ast.walk(ast.parse(open(os.path.join(here, fn), encoding="utf-8").read())):
+            if not isinstance(call, ast.Call) or len(call.args) < 5:
+                continue
+            if getattr(call.func, "attr", getattr(call.func, "id", "")) != "tx":
+                continue
+            todo = [call.args[4]]
+            while todo:
+                a = todo.pop()
+                if isinstance(a, ast.Call):
+                    if getattr(a.func, "attr", "") in ("upper", "lower"):
+                        todo.append(a.func.value)
+                    continue                       # T("..."), a formatter: its own business
+                if isinstance(a, ast.Constant) and isinstance(a.value, str) and re.search(r"[A-Z]{4,}|[A-Za-z]{3,} [a-z]{3,}", a.value):
+                    if not a.value.startswith("$ "):       # a shell command is not prose
+                        fail(f"{tag}: {fn}:{a.lineno}: painted English not passed through T(): {a.value!r}")
+                todo.extend(x for x in ast.iter_child_nodes(a) if isinstance(x, ast.expr))
+    cm = sys.modules.get("mw_qt_tabs_tools_cards") or __import__("mw_qt_tabs_tools_cards")
+    for title, want in (("Encrypted DNS (DoH) — the private option", "Encrypted DNS (DoH)"),
+                        ("DNS cifrado (DoH): la opción privada", "DNS cifrado (DoH)"),
+                        ("Router port forwarding (UPnP)", "Router port forwarding (UPnP)")):
+        got = cm.split_title(title)[0]
+        if got != want:
+            fail(f"{tag}/security: the heading {title!r} is cut to {got!r}")
 
 
 def check(win):
