@@ -1553,7 +1553,6 @@ def scope(p, D, t, dark, st, w, h):
         text(p, ix + 6, mid_y - fh_ - 1, fmt_axis(2 * DIVV), fa_, t["muted"], raw=True)
     hline(p, ix, ix + iw, cen + UPTOP / 2 * usc, t["text"], 1, .30, [1, 4]); hline(p, ix, ix + iw, cen + UPTOP * usc, t["text"], 1, .30, [1, 4])
     text(p, ix + 6, cen - fh_ - 2, "0", fa_, t["muted"], raw=True)      # above the centre line: the traces run on and under it
-    text(p, ix + 6, cen + UPTOP * usc - fh_ - 1, up_title() + "  " + fmt_axis(UPTOP), fa_, t["muted"], raw=True)   # the lower half: its name and its own top value
     gx_ = 46      # the axis numbers have their own gutter at the left: a trace starts after it and never runs through a number
     dn = [(D.X(ix + gx_, iw - gx_, i), iy + th * .5 - min(v, STOP) / STOP * th * .46) for i, v in enumerate(D.dn_mean)]
     # no hatch and no 'No data' beside a live trace (round 21): the plot simply starts where the first sample is
@@ -1565,6 +1564,9 @@ def scope(p, D, t, dark, st, w, h):
     el, now = _clock()
     if el < .8 and not reduced_motion():
         bx = ix + iw * (el / .8); vline(p, bx, iy, iy + th, t["accent"], 2, .8); _live(p, 33)
+    ul_ = up_title() + "  " + fmt_axis(UPTOP)      # the lower half: its name and its own top value, on a plate over the traces
+    p.fillRect(QRectF(ix + 3, cen + UPTOP * usc - fh_ - 2, tw_(ul_, fa_, True) + 6, fh_ + 2), C(t["screen"]))
+    text(p, ix + 6, cen + UPTOP * usc - fh_ - 1, ul_, fa_, t["muted"], raw=True)
     hover_plot(p, D, t, st, (ix + gx_, iy, iw - gx_, th), [("Download", D.dn_mean, fmt_rate, t["s1"], iy + th * .5, th * .46 / STOP), ("Upload", D.up_mean, fmt_rate, t["s2"], iy + th * .5, -usc)], delta=True)
     fcap_ = font(st, FLOOR, role="mono"); lw_ = 0
     if not STATE.get("beginner"):
