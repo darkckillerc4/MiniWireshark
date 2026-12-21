@@ -1833,7 +1833,7 @@ def _vu(p, cx, cy, r, frac, peak, t, label, value, st, col):
 
 
 def _gonio(p, cx, cy, r, D, t, st):
-    """Goniometer: each dot is one moment, download pulls it right, upload pulls it left, more traffic lifts it. The newest is the bright one."""
+    """Balance scope: each dot is one reading, download pulls it right, upload pulls it left, more traffic lifts it. The newest is the bright one."""
     p.save(); pe = t["panel_edge"]; tx = t["panel_text"]
     p.setPen(pen(pe, 1)); p.setBrush(Qt.NoBrush); p.drawEllipse(QPointF(cx, cy), r, r)
     p.setPen(pen(pe, 1, [2, 3])); p.drawLine(QPointF(cx - r, cy + r * .0), QPointF(cx + r, cy)); p.drawLine(QPointF(cx, cy - r), QPointF(cx, cy + r))
@@ -1843,8 +1843,40 @@ def _gonio(p, cx, cy, r, D, t, st):
         x = cx + (dn - up) * r * .8; y = cy + r * .8 - min(dn + up, 1) * r * 1.6
         a = .15 + .85 * (j + 1) / n
         dot(p, x, y, 2.5 if j < n - 1 else 4, t["accent"], a=a)
-    f = font(st, FLOOR); text(p, cx - r - 4, cy + r + 4, T_("Upload"), f, tx, raw=True); text(p, cx + r + 4, cy + r + 4, T_("Download"), f, tx, "r", raw=True)
     p.restore()
+
+
+def _packets_module(p, D, t, st, lx, ly, cw, ph, ball):
+    """Studio's third module: the packet ladder with its scale printed, the figure, and (Advanced) the balance scope."""
+    mxp = max(100, nice(max(D.pk_mean + [1]) * 1.2)); lit = round(10 * ball("pk", min(1, D.now_pk / mxp)))
+    f12 = font(st, T12); tx = t["panel_text"]; beg = bool(STATE.get("beginner"))
+    lab, val, unit = pk_stat(D)
+    text(p, lx, ly, lab, font(st, T12, True), tx)
+    top_, lh = ly + 24, ph - 56 - 24; step = lh / 10
+    if not beg:          # full scale, half and zero, each at its tick
+        text(p, lx, top_ - 2, T_("top = %d pkt/s") % int(mxp), f12, tx, raw=True); top_ += 22; lh -= 14; step = lh / 10
+    for s_ in range(10):
+        box(p, (lx, top_ + (9 - s_) * step, 40, step - 4), t["accent"] if s_ < lit else t["rail"], radius=1)
+    if not beg:
+        for frac, v in ((1, int(mxp)), (.5, int(mxp / 2)), (0, 0)):
+            yy = top_ + (1 - frac) * (lh - 4)
+            hline(p, lx + 42, lx + 48, yy, tx, 1, .7); text(p, lx + 52, yy - 8, str(v), f12, tx, raw=True)
+    nx = lx + 92
+    text(p, nx, ly + 24, val, num_font(st, 24, True), tx, raw=True)
+    text(p, nx, ly + 56, unit, f12, tx, raw=True)
+    if beg:
+        return
+    gx0, gw = nx, lx + cw - nx; gcx = gx0 + gw / 2
+    text(p, gcx, ly + 78, T_("Balance"), font(st, T12, True), tx, "c", raw=True)
+    avail = ly - 28 + ph - 12 - (ly + 98)          # the circle, the two axis ends and the caption
+    gr = max(24, min(56, (avail - 36) / 2, (gw - 8) / 2)); gcy = ly + 98 + gr
+    _gonio(p, gcx, gcy, gr, D, t, st)
+    ey = gcy + gr + 4
+    l_, r_ = T_("more upload"), T_("more download")
+    half = max(gr + 4, (tw_(l_, f12) + tw_(r_, f12) + 16) / 2)
+    text(p, gcx - half, ey, l_, f12, tx, raw=True); text(p, gcx + half, ey, r_, f12, tx, "r", raw=True)
+    for i_, ln in enumerate(wrap(T_("last 30 readings, bright = now"), f12, gw, 2)):
+        text(p, gcx, ey + 17 + i_ * 15, ln, f12, tx, "c", raw=True)
 
 
 def studio(p, D, t, dark, st, w, h):
@@ -1866,39 +1898,37 @@ def studio(p, D, t, dark, st, w, h):
     for cx, cy in ((bridge[0] + 10, bridge[1] + 10), (bridge[0] + bridge[2] - 10, bridge[1] + 10), (bridge[0] + 10, bridge[1] + ph - 10), (bridge[0] + bridge[2] - 10, bridge[1] + ph - 10)):
         dot(p, cx, cy, 3, t["rail"]); hline(p, cx - 2, cx + 2, cy, t["panel_edge"], 1)
     pin = bridge[0] + 28; piw = bridge[2] - 56
-    ncol = 3 if not narrow else 2
-    cwid = piw / ncol
+    tile = 150 if narrow else 0          # a narrow window keeps the packet figure as a number tile
+    cwid = (piw - tile) / (2 if narrow else 3)
     r_ = min(70, cwid / 2.8)
     f12 = font(st, T12)
     idle = bool(STATE.get("idle"))
     if idle:      # after Stop the instruments are a photograph: dimmed, and each dial says so
         p.save(); p.setOpacity(.42)
-    for k, (lab, v, pk) in enumerate((("Receive", D.now_down, D.max), ("Send", D.now_up, D.up_peak))):
+    for k, (lab, v, pk) in enumerate((("Download", D.now_down, D.max), ("Upload", D.now_up, D.up_peak))):
         cx = pin + cwid * (k + .5); cy = bridge[1] + 24 + r_ * 1.15
         fr = ball(lab, pos(v)); pf = pos(pk)
         _vu(p, cx, cy, r_, fr, pf, t, T_(lab), fmt_rate(v), st, t["accent"])
     # log meter under each needle: labelled
     my = bridge[1] + 24 + r_ * 1.15 + 76
     if not narrow:
-        for k, (lab, v, pk) in enumerate((("Receive", D.now_down, D.max), ("Send", D.now_up, D.up_peak))):
+        for k, (lab, v, pk) in enumerate((("Download", D.now_down, D.max), ("Upload", D.now_up, D.up_peak))):
             mx = pin + cwid * k + 16; mw = cwid - 70; segs = 28; sw_ = mw / segs; fr = lev.get(lab, 0)
             for s in range(segs):
                 box(p, (mx + s * sw_, my, sw_ - 3, 12), t["accent"] if (s + .5) / segs < fr else t["rail"], radius=1)
             dec = 100.0
             while dec <= hi:
                 xx = mx + mw * pos(dec); vline(p, xx, my + 16, my + 21, t["panel_text"], 1, .6); text(p, xx, my + 22, fmt_axis(dec), f12, t["panel_text"], "c", raw=True); dec *= 10
-        # LED ladder: packets per second
-        lx = pin + cwid * 2 + 24; ly = bridge[1] + 28; lh = ph - 56
-        mxp = max(100, nice(max(D.pk_mean + [1]) * 1.2)); lit = round(10 * ball("pk", min(1, D.now_pk / mxp)))
-        text(p, lx, ly, pk_stat(D)[0], font(st, T12, True), t["panel_text"])
-        for s in range(10):
-            yy = ly + 24 + (9 - s) * ((lh - 60) / 10)
-            box(p, (lx, yy, 60, (lh - 60) / 10 - 4), t["accent"] if s < lit else t["rail"], radius=1)
-        text(p, lx + 74, ly + 24, pk_stat(D)[1], num_font(st, 24, True), t["panel_text"], raw=True)
-        text(p, lx + 74, ly + 62, pk_stat(D)[2], font(st, T12), t["panel_text"], raw=True)
-        gr_ = int(max(30, min(60, (bridge[1] + ph - 40 - (ly + 96)) / 2, (cwid - 110) / 2))); gcx = lx + 74 + gr_ + 8; gcy = ly + 100 + gr_
-        _gonio(p, gcx, gcy, gr_, D, t, st)
+        _packets_module(p, D, t, st, pin + cwid * 2 + 16, bridge[1] + 28, cwid - 16, ph, ball)
         text(p, pin, bridge[1] + ph - 26, "Log scale, each tick x10. Tick on the arc = busiest second.", f12, t["panel_text"])
+    else:          # the number stands for the module
+        lab_, val_, unit_ = pk_stat(D); tx_ = pin + cwid * 2 + 8; ty_ = bridge[1] + 44
+        vline(p, tx_ - 4, bridge[1] + 20, bridge[1] + ph - 20, t["panel_edge"], 1)
+        for i_, ln in enumerate(wrap(lab_, font(st, T12, True), tile - 12, 2)):
+            text(p, tx_ + 8, ty_ + i_ * 16, ln, font(st, T12, True), t["panel_text"], raw=True)
+        text(p, tx_ + 8, ty_ + 40, val_, num_font(st, 24, True), t["panel_text"], raw=True)
+        if unit_:
+            text(p, tx_ + 8, ty_ + 74, unit_, font(st, T12), t["panel_text"], raw=True)
     if idle:
         p.restore()
         for k in range(2):

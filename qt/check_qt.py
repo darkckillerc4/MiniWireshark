@@ -2827,6 +2827,43 @@ def swiss_one_red_checks(win):
         fail(f"Swiss: the advice button is {a.name()}, Start is {s_.name()}: two red blocks")
 
 
+def _dash_words(win, style, theme, w, h, beg=False):
+    """The strings the style engine draws on the Dashboard at one size."""
+    cfg.set("appearance.mode", "Modern"); cfg.set("appearance.modern_style", style); cfg.set("appearance.theme", theme)
+    mw.set_modern("Modern", style); win.apply_style(); win.resize(w, h); pump(150); win.set_beginner(beg); win.resize(w, h)
+    win.goto("dash"); pump(500)
+    eng = qa.load_style_engine(); was = eng.text; seen = []
+    def rec(p, x, y, s_, *a, **k):
+        seen.append(str(s_)); return was(p, x, y, s_, *a, **k)
+    eng.text = rec
+    try:
+        win.tabs["dash"].canvas.grab()
+    finally:
+        eng.text = was
+        if beg:
+            win.set_beginner(False); pump(150)
+    return seen
+
+
+def studio_labels_checks(win):
+    """Studio's instruments say what they measure: Download / Upload, the ladder's full scale, the balance scope's two
+    ends; no scope for a Beginner; a narrow window keeps the packet figure as a tile."""
+    if "Studio" not in [x[0] for x in LOOKS]:
+        return
+    wide = _dash_words(win, "Studio", "Dark", 1440, 900)
+    for need in ("Download", "Upload", "Balance", "more upload", "more download", "last 30 readings, bright = now"):
+        if mw.translate_text(need) not in " ".join(wide):
+            fail(f"Studio dash: {need!r} is not drawn")
+    if "Receive" in wide or "Send" in wide:
+        fail("Studio dash: the old Receive / Send labels are drawn")
+    if not any(w_.startswith(mw.translate_text("top = %d pkt/s").split("%")[0]) for w_ in wide):
+        fail("Studio dash: the packet ladder prints no full scale")
+    if mw.translate_text("Balance") in _dash_words(win, "Studio", "Dark", 1440, 900, beg=True):
+        fail("Studio dash (Beginner): the balance scope is drawn")
+    if "pkt/s" not in _dash_words(win, "Studio", "Dark", 1024, 690):
+        fail("Studio dash at 1024: the packet figure is gone")
+
+
 def check(win):
     try:
         m1c_checks(win)
@@ -2898,6 +2935,7 @@ def check(win):
     state_contrast_checks(win)
     one_numbering_checks(win)
     swiss_one_red_checks(win)
+    studio_labels_checks(win)
     pump(int(float(os.environ.get("MW_SETTLE", "0")) * 1000))      # the demo's late device (45 s) joins before any look is judged: the 7-tile Map is the tight one
     for style, theme, *ux in LOOKS:
         cfg.set("appearance.ux", ux[0] if ux else "Old")
