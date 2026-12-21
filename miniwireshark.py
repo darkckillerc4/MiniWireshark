@@ -36342,6 +36342,7 @@ How the data is shared ¦ Comment les données sont réparties ¦ Cómo se repar
 How the visits are shared ¦ Comment les visites sont réparties ¦ Cómo se reparten las visitas
 Open (state) ¦ Ouverte ¦ Abierta
 (likely) ¦ (probable) ¦ (probable)
+Other (%d) ¦ Autres (%d) ¦ Otros (%d)
 Every device is one hop from your router. ¦ Chaque appareil est à un saut de votre box. ¦ Cada dispositivo está a un salto de su router.
 Red marks a device with an open alert. ¦ Le rouge signale un appareil avec une alerte ouverte. ¦ El rojo marca un dispositivo con una alerta abierta.
 %d fine ¦ %d corrects ¦ %d correctos

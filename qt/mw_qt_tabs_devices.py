@@ -73,6 +73,14 @@ def share_title(kind):
     return "How the visits are shared" if kind == "website" else "How the data is shared"
 
 
+def share_rows(tot, keep=6):
+    """(name, value) pairs, biggest first, as the band draws them: at most `keep`, the rest summed in "Other (n)"."""
+    if len(tot) <= keep:
+        return tot
+    rest = tot[keep - 1:]
+    return tot[:keep - 1] + [(T("Other (%d)") % len(rest), sum(v for _n, v in rest))]
+
+
 class ShareBand(QtWidgets.QWidget):
     """Under a short list: how the data is shared between its rows, so the page below a few rows is content, not a blank.
     Each style draws its own form (see FORMS) from the same shares; it adapts to the height it is given, paints only inside
@@ -108,7 +116,7 @@ class ShareBand(QtWidgets.QWidget):
         sys.modules["mw_qt_tabs_lists_paint"].BEG = bool(getattr(o.win, "beginner_mode", False))
         try:
             W, Hh = self.width(), self.height()
-            ctx = dict(p=p, e=eng, k=k, t=t, W=W, H=Hh, x0=8, w=W - 16, tot=tot[:6], n_all=len(tot), whole=whole, top=max([v for _n, v in tot] + [1]), subs=subs,
+            ctx = dict(p=p, e=eng, k=k, t=t, W=W, H=Hh, x0=8, w=W - 16, tot=share_rows(tot), n_all=len(tot), whole=whole, top=max([v for _n, v in tot] + [1]), subs=subs,
                        f=eng.font(k, 13), fb=eng.font(k, 13, True), fm=eng.font(k, 12, role="mono"),
                        val=lambda v: (eng.fmt_size(v) if o.kind != "website" else eng.T_("%d visits") % v),
                        cols=[t["accent"], t["text"], t["muted"], eng.C(t["muted"], .6), eng.C(t["muted"], .4), eng.C(t["muted"], .3)])

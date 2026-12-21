@@ -677,7 +677,7 @@ class Root(M):
         frac = (n["w"] or 0) / tot
         ink.rect(QRectF(c[3], y + 6, c[4], 8), None, t["edge"], 1, 0, .6)
         if frac > 0:
-            ink.rect(QRectF(c[3], y + 6, max(3, c[4] * min(1.0, frac * 1.6)), 8), t["danger"] if n["alert"] else t["muted"])
+            ink.rect(QRectF(c[3], y + 6, max(3, c[4] * min(1.0, frac * 1.6)), 8), t["muted"])
 
 
 # ------------------------------------------------------------------ Phosphor: a vector CRT radar

@@ -55,7 +55,7 @@ def blueprint_flow(p, r, d, i, vmax, sel, t, dark, st):
         e.box(p, r, e.C(t["accent"], .14))
     e.hline(p, x0, x0 + w, r.bottom() - .5, ink, .6)
     fr = (.22, .05, .26, .20, .13, .14)
-    put(p, x0 + 23, cy(r, 13), L.rank_no(d, i, "%d" if L.BEG else "L-%02d"), e.num_font(st, 12), t["muted"], "c")
+    put(p, x0 + 23, cy(r, 13), ("%d" if L.BEG else "C-%03d") % (i + 1), e.num_font(st, 12), t["muted"], "c")
     e.vline(p, x0, r.y(), r.bottom(), ink, .6); e.vline(p, x0 + w, r.y(), r.bottom(), ink, .6); e.vline(p, x0 + NO_W, r.y(), r.bottom(), ink, .6)
     cells = [(d["ip"], "l", ink), (None, "c", ink), (d["name"], "l", ink), (sub_of(d, "flow"), "l", t["muted"]),
              (d.get("dur", ""), "r", ink), (e.fmt_size(total(d)), "r", ink)]
@@ -379,7 +379,7 @@ def root_row(kind):
             put(p, c(3), y, d["name"], f, ink, w=ch * 30)
             put(p, c(34), y, d["ip"], f, mute, w=ch * 16)
             g = root_cols(w, ch)
-            n = g["nbar"]; lit = max(1, round(share(d, vmax) * n)) if total(d) else 0
+            n = g["nbar"]; part = total(d) / max(1, d.get("_sum", 1)); lit = round(part * n) if part >= .01 else 0
             if L.BEG:                                    # plain: a bar of blocks, no shell brackets
                 put(p, c(52), y, "\u2588" * lit, f, mute if not sel else ink)
             else:
@@ -430,8 +430,8 @@ def root_head(p, w, h, ctx):
     W = lambda k: e.T_(k).upper()                  # noqa: E731  (S, IP, RX, TX, PROTO, MODE stay command-style)
     g = root_cols(w - 24, ch)
     fg = root_flow_cols(w - 24, ch)
-    lab = dict(device=((0, "S"), (3, W("Name")), (34, "IP"), (52, W("Speed")), (g["rx"], "RX"), (g["tx"], "TX"), (g["pc"], "%")) if not L.BEG else
-               ((3, e.T_("Name")), (34, e.T_("Address")), (52, e.T_("Speed")), (g["rx"], e.T_("Download")), (g["tx"], e.T_("Upload")), (g["pc"], e.T_("Share"))),
+    lab = dict(device=((0, "S"), (3, W("Name")), (34, "IP"), (52, W("Total")), (g["rx"], "RX"), (g["tx"], "TX"), (g["pc"], "%")) if not L.BEG else
+               ((3, e.T_("Name")), (34, e.T_("Address")), (52, e.T_("Total")), (g["rx"], e.T_("Download")), (g["tx"], e.T_("Upload")), (g["pc"], e.T_("Share"))),
                website=((0, W("Website")), (36, W("Visits")), (50, W("Used by"))) if L.BEG else ((0, "PROTO"), (6, W("Website")), (42, W("Visits")), (56, W("Used by"))),
                flow=((0, W("Duration")), (11, W("Device")), (34, W("To")), (fg["state"], W("State"))) + (((fg["pur"], W("Purpose")),) if fg["npur"] else ()),
                remote=((0, "MODE"), (12, W("Size")), (24, W("Website")), (62, "IP")))[kind]

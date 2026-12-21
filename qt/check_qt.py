@@ -2126,6 +2126,14 @@ def m1c_checks(win):
             fail(f"atlas ruler: the dots end at {top}, the ticks at {eng.nice(v)} (busiest {v})")
     if "visits" not in dev.share_title("website") or "visits" in dev.share_title("device"):
         fail("share band: the title does not say what is plotted")
+    for n in (3, 6, 9, 30):
+        parts = dev.share_rows([("h%d" % k, n - k) for k in range(n)])
+        if len(parts) > 6 or sum(v for _n, v in parts) != n * (n + 1) // 2:
+            fail(f"share band: {n} rows are drawn as {len(parts)} parts that do not add up to the whole")
+    for style in ("Sleek", "Atlas", "Blueprint", "Scope", "Swiss", "Root", "Phosphor"):
+        sp = L.spec_for(style, "flow")
+        if style in ("Sleek", "Atlas") and not sp.head:
+            fail(f"{style} connections: the columns have no head")
     row = dict(key="k", name="host.example", ip="Some Device", cls="Secure web connection", status="Open", active=True, open=True,
                dur="<1 s", up=10, down=20)
     orig = eng.text
