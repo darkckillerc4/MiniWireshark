@@ -976,9 +976,7 @@ def paint_elevation(p, rect, style, t, level, radius=0, dark=False):
         p.setPen(pen("#FFFFFF", 1, a=.12)); p.drawLine(r.topLeft() + QPointF(1, 1), r.topRight() + QPointF(-1, 1)); p.drawLine(r.topLeft() + QPointF(1, 1), r.bottomLeft() + QPointF(1, -1))
         p.setPen(pen("#000000", 1, a=.35)); p.drawLine(r.bottomLeft() + QPointF(1, -1), r.bottomRight() + QPointF(-1, -1)); p.drawLine(r.topRight() + QPointF(-1, 1), r.bottomRight() + QPointF(-1, -1))
     elif style == "Fiber":
-        p.setBrush(Qt.NoBrush)
-        p.setPen(pen(t["accent"], 6, a=.05)); p.drawRoundedRect(r.adjusted(-2, -2, 2, 2), radius + 2, radius + 2)
-        p.setPen(pen(t["accent"], 1, a=.25)); p.drawRoundedRect(r.adjusted(1, 1, -1, -1), radius, radius)
+        pass      # a neutral hairline is the whole card: cyan means selected or focused (paint_card)
     elif style in ("Scope", "Phosphor"):
         g = QRadialGradient(r.center(), max(r.width(), r.height()) * .7)
         g.setColorAt(0, C("#000000", 0)); g.setColorAt(1, C("#000000", .35 if dark else .12))
@@ -1021,8 +1019,7 @@ def paint_card(p, rect, style, t, title=None, tone=None, selected=False, dark=Fa
         if title: text(p, r.x() + m["pad"], r.y() + 12, title, fh, ac)
     elif style == "Fiber":
         box(p, r, t["surf"], t["border"], 1, radius=m["radius"]); paint_elevation(p, r, style, t, 1, m["radius"], dark)
-        dot(p, r.x() + 14, r.y() + 20, 4, ac)
-        if title: text(p, r.x() + 28, r.y() + 12, title, fh, ink)
+        if title: text(p, r.x() + m["pad"], r.y() + 12, title, fh, ink)     # no corner dot: it meant nothing
     elif style == "Blueprint":
         box(p, r, None, ink, 1)
         if title:

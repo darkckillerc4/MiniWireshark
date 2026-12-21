@@ -4316,7 +4316,7 @@ PAGE_HEAD_QSS = {
               "font-size:10pt;", "font-size:15pt; font-weight:500;"),
     "Blueprint": ("border:1px solid {fg}; padding:2px 8px; font-size:9pt;"
                   "letter-spacing:2px; font-family:'Cascadia Mono',"
-                  "monospace;", "font-size:14pt; font-weight:600;"
+                  "monospace;", "font-size:22px; font-weight:600;"
                   "letter-spacing:4px;"),
     "Studio": ("background:{accent}; color:{accent_fg}; font-size:11pt;"
                "font-weight:800; padding:3px 9px;",
@@ -4559,7 +4559,8 @@ def table_qss(look, k):
         border-bottom:1px solid {k['border']}; font-weight:400; }}
     QTableView, QTreeView {{ alternate-background-color:{k['card']};
         border:0; }}
-    {inverse}""",
+    QTreeView::item:selected, QTableView::item:selected {{
+        background:#a9afb8; color:#0c0d10; }}""",
         "Phosphor": f"""
     QHeaderView::section {{ color:{k['bg']}; background:{k['accent']};
         font-weight:700; border:0; }}
@@ -4617,7 +4618,7 @@ def _glyph(kind, colour, size=16):
 # look, the selection tint share (the accent over the table), the rule
 TABLE_SPEC = {
     "Sleek": dict(head=28, row=40, zebra=0.0, sel=0.16),
-    "Signal / Voltage": dict(head=28, row=40, zebra=0.05, sel=0.0),
+    "Signal / Voltage": dict(head=28, row=40, zebra=0.05, sel=0.14),
     "Atlas": dict(head=28, row=28, zebra=0.05, sel=0.14),
     "Scope": dict(head=28, row=28, zebra=0.05, sel=0.18),
     "Fiber": dict(head=28, row=32, zebra=0.04, sel=0.20),

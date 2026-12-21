@@ -335,9 +335,8 @@ class StyleBar(QtWidgets.QWidget):
         elif k == "Atlas":                                # a thin rule over a thick one, above and below
             p.setPen(QtGui.QPen(txt, 1)); p.drawLine(0, 1, int(w), 1); p.drawLine(0, h - 4, int(w), h - 4)
             p.setPen(QtGui.QPen(txt, 2.2)); p.drawLine(0, int(h - 1), int(w), int(h - 1))
-        elif k == "Fiber":                                # a trace with a node at its start
+        elif k == "Fiber":                                # a plain trace: nothing on it is live, so it has no node
             p.setPen(QtGui.QPen(alpha(acc, .55), 1)); p.drawLine(10, int(h - 2), int(w), int(h - 2))
-            p.setBrush(acc); p.setPen(Qt.NoPen); p.drawEllipse(QtCore.QPointF(5, h - 2), 3.5, 3.5)
         elif k == "Studio":                               # a raised hardware strip with screws
             g = QtGui.QLinearGradient(0, 0, 0, h)
             g.setColorAt(0, QtGui.QColor(t.get("raised"))); g.setColorAt(1, QtGui.QColor(t.get("panel")))
@@ -384,6 +383,8 @@ class StyleBar(QtWidgets.QWidget):
         items = sorted(self.items, key=lambda it: (order.get(it["role"], 9), 1 if not it["w"].isEnabled() else 0))
         frame = k in ("Blueprint", "Scope", "Studio")
         lead = self._lead_text(k) if any(i["role"] == "filter" for i in items) else ""
+        if k == "Atlas" and self.lead is None and any(i["role"] == "filter" and i["cap"] for i in items):
+            lead = ""                 # the field says "Show only": no second label in front of it
         if lead:
             lbl = QtWidgets.QLabel(lead); lbl.setObjectName("sblead"); self.deco.append(lbl)
             lbl.setParent(self); self.flow.addWidget(lbl); lbl.show()
@@ -454,11 +455,10 @@ class StyleBar(QtWidgets.QWidget):
     def _lead_text(self, k):
         if getattr(self.window(), "beginner_mode", False) and k in ("Root", "Phosphor"):
             return T("Find") + ":"                        # Beginner: no shell commands
-        if getattr(self.window(), "beginner_mode", False) and k == "Atlas":
-            return T("Find") + " \u2014"                   # a plain word, not the book's "Index"
         if self.lead and k in self.lead:
             return self.lead[k]
-        return {"Root": "$ grep -i", "Phosphor": T("FIND") + ">", "Atlas": T("Index") + " —",
+        return {"Root": "$ grep -i", "Phosphor": T("FIND") + ">", "Atlas": T("Find") + " —",      # a plain word, not the book's "Index"
+               
                 "Signal": T("Filter")}.get(k, "")
 
     def _cap_text(self, orig, k):
