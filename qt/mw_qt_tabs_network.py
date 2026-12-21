@@ -205,12 +205,12 @@ class MapView(QtTab):
         for d in devs:
             x, y = pos[d.key]
             letter = d.confidence[:1] if d.confidence != mw.CONFIDENCE_UNCONFIRMED else "?"
-            nodes.append(dict(key=d.key, x=x, y=y, label=self.win.device_label(d), letter=letter, kind=d.type or "unknown",
+            nodes.append(dict(key=d.key, x=x, y=y, label=mw.translate_cell(self.win.device_label(d)), letter=letter, kind=d.type or "unknown",
                               w=int((d.bytes_up or 0) + (d.bytes_down or 0)),
                               hollow=d.live and d.state not in (mw.STATE_ACTIVE, mw.STATE_IDLE),
                               alert=d.key in alerted,
-                              info=f"{self.win.device_label(d)}\n{d.ip or d.mac} · {d.confidence} confidence · "
-                                   f"{mw.STATE_LABEL.get(d.state, d.state)}"))
+                              info=f"{mw.translate_cell(self.win.device_label(d))}\n{d.ip or d.mac} · " + T("How sure: %s") % T(d.confidence) + " · "
+                                   + T(mw.STATE_LABEL.get(d.state, d.state))))
         c = self.canvas
         _e, style, _d, _t = board().look()
         c.nodes = nodes
@@ -226,6 +226,8 @@ class MapView(QtTab):
             msg = what + ". " + T("%d online. Lines are logical: they show who uses the router, not the cables.") % on
         else:                                        # nothing is watched: no "online"
             msg = what + ". " + (self.win.stale_text() or T("Not watching")) + ". " + T("Lines are logical: they show who uses the router, not the cables.")
+        if alerted & {n["key"] for n in nodes}:
+            msg += " " + T("Red marks a device with an open alert.")
         self.win.set_head("map", title, msg,
                           "warn" if alerted & {n["key"] for n in nodes} else st.level)
         beg = bool(self.win.beginner_mode)
@@ -312,7 +314,7 @@ class HealthView(QtTab):
             qa.mw.LOG.exception("Qt health")
             res, note, why = {}, "", ""
         demo = self.ctl.data_mode == "demo"
-        self._why = T("Demo data: these checks use example data.") if demo else (T(why) if why else "")
+        self._why = T("Demo data: the checks use example data, so there is nothing to run.") if demo else (T(why) if why else "")
         if getattr(self.ctl, "prober", None) is None and not self._why:
             self._why = T("Checks run from the classic window for now.")
         self.run.setEnabled(not self._why)
@@ -342,11 +344,12 @@ class HealthView(QtTab):
             level = "unknown"
         else:
             fine = cnt["ok"] + cnt["info"]
-            detail = (T("%d of %d fine") % (fine, n)) + (", " + T("%d not checked yet") % cnt["unknown"] if cnt["unknown"] else "")
+            counts = [T("%d fine") % fine] + ([T("1 needs attention") if bad == 1 else T("%d need attention") % bad] if bad else []) + (
+                [T("%d not checked yet") % cnt["unknown"]] if cnt["unknown"] else [])
+            detail = ", ".join(counts)
             if bad:
                 names = [T(labels[r[0]]) for r in rows if r[1] in ("danger", "warning")][:2]
-                head_ = T("1 health check needs attention") if bad == 1 else T("%d health checks need attention") % bad
-                detail = head_ + ". " + detail + ". " + ", ".join(names)
+                detail += ": " + ", ".join(names)
                 level = st.level if st.level in ("warn", "danger") else "warn"
                 if st.n_alert:
                     detail += ". " + (T("1 more thing is on the Alerts page") if st.n_alert == 1 else T("%d more things are on the Alerts page") % st.n_alert)

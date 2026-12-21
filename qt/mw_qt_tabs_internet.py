@@ -70,7 +70,6 @@ class WebsitesView(NetView):
         self.cat = self.combo(fl, "Category:", ["Any category", "Advertising", "Analytics", "Tracking", "Social", "CDN",
                                                 "Content", "Uncategorised"], "Category", adv=True)
         self.sort = self.combo(fl, "Sort:", list(self.SORTS), "Sort websites", adv=True)
-        self.sort.activated.connect(lambda _i: setattr(self, "_sorted", True))
         self.local = self.later(fl, "Local services")
 
     def _shim(self):
@@ -135,13 +134,6 @@ class WebsitesView(NetView):
     def filtering(self):
         return bool(self.q.text().strip()) or any(c.currentIndex() for c in (self.dev, self.src, self.ev, self.enc, self.cat))
 
-    def on_style(self):
-        if self.name == "websites" and not getattr(self, "_sorted", False):   # Atlas reads as a gazetteer: A to Z
-            eng = qa.load_style_engine()
-            want = self.SORTS.index("Name A to Z") if eng and eng.STATE.get("style") == "Atlas" else 0
-            self.sort.blockSignals(True); self.sort.setCurrentIndex(want); self.sort.blockSignals(False)
-        super().on_style()
-
     def headline(self, rows):
         n = len(rows); bad = sum(not d["active"] for d in rows)
         title = T("1 website") if n == 1 else T("%d websites") % n
@@ -204,7 +196,8 @@ class ConnectionsView(NetView):
             v = tab.values(sh, f)
             news = T("Reset") if f.rst else ""  # news only: a lookup to the router is plain text and normal
             cls = T(str(v[2])) + (" · " + T("not encrypted") if f.encrypted == "no" and f.remote_public else "")
-            out.append(dict(key=f.fid, name=str(v[1]), cls=cls, ip=str(v[0]), status=news or str(v[6]),
+            name = mw.translate_cell(str(v[1])).replace("  (likely)", "  " + T("(likely)"))
+            out.append(dict(key=f.fid, name=name, cls=cls, ip=mw.translate_cell(str(v[0])), status=news or str(v[6]),
                             active=not news, up=f.bytes_out, down=f.bytes_in, open=not f.closed, dur=str(v[5]),
                             ranked=s in (1, 2)))
         return out
@@ -224,8 +217,9 @@ class ConnectionsView(NetView):
         if not self.win.is_live() and n:         # stopped: these are the last reading, not a live count
             title = T("1 connection at the last reading") if n == 1 else T("%d connections at the last reading") % n
         size = qa.mw._human_bytes
-        detail = (T("%d open right now") % live if self.win.is_live() else self.win.stale_text()) + " · " + T("%s received, %s sent") % (
-            size(sum(d["down"] for d in rows)), size(sum(d["up"] for d in rows)))
+        now = T("%d open right now") % live if self.win.is_live() else self.win.stale_text()    # empty before the first capture
+        detail = " · ".join(x for x in (now, T("%s received, %s sent") % (
+            size(sum(d["down"] for d in rows)), size(sum(d["up"] for d in rows)))) if x)
         if bad:
             detail += ", " + (T("1 was reset") if bad == 1 else T("%d were reset") % bad)
         return title, detail, bool(bad)
@@ -285,7 +279,7 @@ class RemoteView(NetView):
             v = tab.values(sh, r)
             prov = " · ".join(x for x in (str(v[2]), str(v[1])) if x and x != "—")
             self._any_prov = self._any_prov or bool(prov)
-            out.append(dict(key=r.ip, name=str(v[3]), cls=prov, ip=r.ip, status="",
+            out.append(dict(key=r.ip, name=qa.mw.translate_cell(str(v[3])), cls=prov, ip=r.ip, status="",
                             active=True, up=r.bytes_out, down=r.bytes_in, who=str(v[6]), ranked=True))
         return out
 

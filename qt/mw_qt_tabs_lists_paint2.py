@@ -55,7 +55,7 @@ def blueprint_flow(p, r, d, i, vmax, sel, t, dark, st):
         e.box(p, r, e.C(t["accent"], .14))
     e.hline(p, x0, x0 + w, r.bottom() - .5, ink, .6)
     fr = (.22, .05, .26, .20, .13, .14)
-    put(p, x0 + 23, cy(r, 13), L.rank_no(d, i, "%d" if L.BEG else "L-%02d"), e.num_font(st, 12), t["muted"], "c")
+    put(p, x0 + 23, cy(r, 13), ("%d" if L.BEG else "C-%03d") % (i + 1), e.num_font(st, 12), t["muted"], "c")
     e.vline(p, x0, r.y(), r.bottom(), ink, .6); e.vline(p, x0 + w, r.y(), r.bottom(), ink, .6); e.vline(p, x0 + NO_W, r.y(), r.bottom(), ink, .6)
     cells = [(d["ip"], "l", ink), (None, "c", ink), (d["name"], "l", ink), (sub_of(d, "flow"), "l", t["muted"]),
              (d.get("dur", ""), "r", ink), (e.fmt_size(total(d)), "r", ink)]
@@ -341,6 +341,32 @@ def root_cols(w, ch):
     return dict(ip=34, bar=52, nbar=n, rx=52 + n + 4, tx=52 + n + 20, pc=52 + n + 32)      # 15 chars under "Download" in French
 
 
+def unencrypted(d):
+    return E().T_("not encrypted") in d.get("cls", "")
+
+
+def root_flow_cols(w, ch):
+    """Root's Connections in characters: the host, the state (only news), the purpose where 16 characters fit, the data at the right."""
+    cw = int(w / ch)
+    nto = max(18, min(34, cw - 34 - 14 - 24 - 9))
+    state = 34 + nto + 1
+    pur = state + 14
+    npur = cw - pur - 9
+    return dict(nto=nto, state=state, pur=pur, npur=npur if npur >= 16 else 0)
+
+
+def phos_flow_cols(w, ch):
+    """The same for Phosphor's call log: duration, to, status, device, purpose, data."""
+    cw = int(w / ch)
+    nto = max(18, min(32, int(cw * .26)))
+    state = 10 + nto + 1
+    dev = state + 12
+    ndev = max(14, min(22, cw - dev - 9))
+    pur = dev + ndev + 1
+    npur = cw - pur - 9
+    return dict(nto=nto, state=state, dev=dev, ndev=ndev, pur=pur, npur=npur if npur >= 16 else 0)
+
+
 def root_row(kind):
     def paint(p, r, d, i, vmax, sel, t, dark, st):
         e = E(); f = e.font(st, 13, role="mono"); ch = QFontMetricsF_adv(f)
@@ -353,7 +379,7 @@ def root_row(kind):
             put(p, c(3), y, d["name"], f, ink, w=ch * 30)
             put(p, c(34), y, d["ip"], f, mute, w=ch * 16)
             g = root_cols(w, ch)
-            n = g["nbar"]; lit = max(1, round(share(d, vmax) * n)) if total(d) else 0
+            n = g["nbar"]; part = total(d) / max(1, d.get("_sum", 1)); lit = round(part * n) if part >= .01 else 0
             if L.BEG:                                    # plain: a bar of blocks, no shell brackets
                 put(p, c(52), y, "\u2588" * lit, f, mute if not sel else ink)
             else:
@@ -372,13 +398,17 @@ def root_row(kind):
             put(p, c(42 - b), y, (d["pair"][1] if d.get("pair") else ""), f, ink, w=ch * 12)
             put(p, c(56 - b), y, d["ip"], f, mute, w=ch * 40)
             put(p, x + w, y, d["pair"][0] if d.get("pair") else "", f, ink, "r")
-        elif kind == "flow":           # tcpdump: dur  dev > host  state
-            put(p, c(0), y, d.get("dur", ""), f, mute, "l", ch * 8)
-            put(p, c(9), y, d["ip"], f, ink, w=ch * 22)
+        elif kind == "flow":           # tcpdump: dur  dev > host  state  purpose  data
+            g = root_flow_cols(w, ch)
+            put(p, c(0), y, d.get("dur", ""), f, mute, "l", ch * 10)
+            put(p, c(11), y, d["ip"], f, ink, w=ch * 20)
             put(p, c(32), y, ">", f, mute)
-            put(p, c(34), y, d["name"], f, ink, w=ch * 34)
+            put(p, c(34), y, d["name"], f, ink, w=ch * g["nto"])
             seen = bool(d.get("idle") and d["active"])          # after Stop: last seen, not open
-            put(p, c(70), y, "[%s]" % e.T_("Last seen").lower() if seen else "[%s]" % ("open" if d.get("open") else "closed") if d["active"] else "[!! %s]" % d["status"], f, mute if d["active"] else (ink if sel else t["danger"]), w=ch * 20, raw=True)
+            state = "[%s]" % e.T_("Last seen").lower() if seen else ("" if d.get("open") else "[%s]" % e.T_("Finished").lower()) if d["active"] else "[!! %s]" % d["status"]
+            put(p, c(g["state"]), y, state, f, mute if d["active"] else (ink if sel else t["danger"]), w=ch * 13, raw=True)
+            if g["npur"]:
+                put(p, c(g["pur"]), y, L.sub_of(d, "flow"), f, t["bg"] if sel else (t["warn"] if unencrypted(d) else mute), w=ch * g["npur"])
             put(p, x + w, y, e.fmt_size(total(d)), f, ink, "r")
         else:                          # ls -l: mode  size  name  provider
             put(p, c(0), y, "-r--r--r--", f, mute)
@@ -399,14 +429,17 @@ def root_head(p, w, h, ctx):
     x = 12
     W = lambda k: e.T_(k).upper()                  # noqa: E731  (S, IP, RX, TX, PROTO, MODE stay command-style)
     g = root_cols(w - 24, ch)
-    lab = dict(device=((0, "S"), (3, W("Name")), (34, "IP"), (52, W("Speed")), (g["rx"], "RX"), (g["tx"], "TX"), (g["pc"], "%")) if not L.BEG else
-               ((3, e.T_("Name")), (34, e.T_("Address")), (52, e.T_("Speed")), (g["rx"], e.T_("Download")), (g["tx"], e.T_("Upload")), (g["pc"], e.T_("Share"))),
+    fg = root_flow_cols(w - 24, ch)
+    lab = dict(device=((0, "S"), (3, W("Name")), (34, "IP"), (52, W("Total")), (g["rx"], "RX"), (g["tx"], "TX"), (g["pc"], "%")) if not L.BEG else
+               ((3, e.T_("Name")), (34, e.T_("Address")), (52, e.T_("Total")), (g["rx"], e.T_("Download")), (g["tx"], e.T_("Upload")), (g["pc"], e.T_("Share"))),
                website=((0, W("Website")), (36, W("Visits")), (50, W("Used by"))) if L.BEG else ((0, "PROTO"), (6, W("Website")), (42, W("Visits")), (56, W("Used by"))),
-               flow=((0, W("Duration")), (9, W("Device")), (34, W("To")), (70, W("State"))),
+               flow=((0, W("Duration")), (11, W("Device")), (34, W("To")), (fg["state"], W("State"))) + (((fg["pur"], W("Purpose")),) if fg["npur"] else ()),
                remote=((0, "MODE"), (12, W("Size")), (24, W("Website")), (62, "IP")))[kind]
     e.box(p, QRectF(0, 2, w, h - 4), t["raised"])
     for n, s in lab:
         e.text(p, x + ch * n, h / 2 - 8, s, f, t["muted"], raw=True)
+    if kind == "flow":
+        e.text(p, w - 12, h / 2 - 8, W("Data"), f, t["muted"], "r", raw=True)
 
 
 
@@ -481,12 +514,16 @@ def phos_row(kind):
                 put(p, x, y, (">" if sel else " ") + num, f, ink)
                 put(p, x + ch * 4, y, "ATDT " + d["name"], f, ink, w=w * .55, raw=True)
                 put(p, x + w, y, "CONNECT x%s" % ((d["pair"][1].split()[0] if d.get("pair") and d["pair"][1] != "once" else "1")), f, ink, "r")
-        elif kind == "flow":           # call log
-            put(p, x, y, d.get("dur", "").ljust(8), f, mute)
-            put(p, x + ch * 9, y, d["name"], f, ink, w=w * .4)
+        elif kind == "flow":           # call log: duration, to, status, device, purpose, data
+            g = phos_flow_cols(w, ch)
+            put(p, x, y, d.get("dur", ""), f, mute, w=ch * 9)
+            put(p, x + ch * 10, y, d["name"], f, ink, w=ch * g["nto"])
             seen = bool(d.get("idle") and d["active"])
-            put(p, x + w * .56, y, e.T_("Last seen").upper() if seen else ("CONNECT" if d.get("open") else "HANGUP") if d["active"] else "NO CARRIER", f, mute if seen else ink if d["active"] else (ink if sel else t["warn"]))
-            put(p, x + w, y, d["ip"], f, mute, "r", w * .25)
+            put(p, x + ch * g["state"], y, e.T_("Last seen").upper() if seen else ("CONNECT" if d.get("open") else "HANGUP") if d["active"] else "NO CARRIER", f, mute if seen else ink if d["active"] else (ink if sel else t["warn"]), w=ch * 11)
+            put(p, x + ch * g["dev"], y, d["ip"], f, mute, w=ch * g["ndev"])
+            if g["npur"]:
+                put(p, x + ch * g["pur"], y, L.sub_of(d, "flow"), f, t["bg"] if sel else (t["warn"] if unencrypted(d) else mute), w=ch * g["npur"])
+            put(p, x + w, y, e.fmt_size(total(d)), f, ink, "r")
         else:                          # BBS node list
             put(p, x, y, "NODE %s" % num, f, mute)
             put(p, x + ch * 9, y, d["ip"], f, ink, w=w * .22)
@@ -502,10 +539,11 @@ def phos_head(p, w, h, ctx):
     x = 20; wd = w - 40; y = h / 2 - 8
     U = lambda s: e.T_(s).upper()                       # noqa: E731
     g = phos_cols(wd, ch)
+    fg = phos_flow_cols(wd, ch)
     cols = dict(device=(((x, "No."),) if not L.BEG else ()) + ((x + (ch * 2 if L.BEG else ch * 6), "Name"), (x + g["ip"], "Address")) + (((x + g["bar"], "%" if not L.BEG else "Share"),) if g.get("bar") else ())
                 + ((x + g["rx"], "Download", "r"), (x + g["tx"], "Upload", "r")),
                 website=(((x + ch * 2, "Website"), (x + wd * .5, "Used by"), (x + wd, "Visits", "r")) if L.BEG else ((x, "No."), (x + ch * 4, "Website"), (x + wd, "Visits", "r"))),
-                flow=((x, "Duration"), (x + ch * 9, "Device"), (x + wd * .56, "Status"), (x + wd, "Address", "r")),
+                flow=((x, "Duration"), (x + ch * 10, "To"), (x + ch * fg["state"], "Status"), (x + ch * fg["dev"], "Device")) + (((x + ch * fg["pur"], "Purpose"),) if fg["npur"] else ()) + ((x + wd, "Data", "r"),),
                 remote=((x, "No."), (x + ch * 9, "Address"), (x + wd * .36, "Name"), (x + wd, "Data", "r")))[ctx["kind"]]
     for c in cols:
         e.text(p, c[0], y, U(c[1]), f, t["muted"], c[2] if len(c) > 2 else "l", raw=True)

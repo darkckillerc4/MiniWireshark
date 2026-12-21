@@ -92,10 +92,16 @@ def state_word(d, kind):
     if d.get("idle") and d["active"] and kind in ("device", "flow") and (kind == "device" or d.get("open")):
         return e.T_("Last seen")
     if kind == "flow":
-        return d["status"] if not d["active"] else (e.T_("Open") if d.get("open") else e.T_("Finished"))
+        return d["status"] if not d["active"] else (open_word() if d.get("open") else e.T_("Finished"))
     if kind == "device":
         return news(d) or e.T_("Active")
     return news(d) or e.T_("Secure")
+
+
+def open_word():
+    """A connection's state "Open" (Ouverte, Abierta), not the verb a button says."""
+    w = E().T_("Open (state)")
+    return "Open" if w == "Open (state)" else w
 
 
 def sub_of(d, kind):
@@ -314,6 +320,19 @@ def sleek_flow(p, r, d, i, vmax, sel, t, dark, st):
     put(p, x + w - 16, cy(r, 14), e.fmt_size(total(d)), e.num_font(st, 14, True), t["text"], "r")
 
 
+def sleek_flow_head(p, w, h, ctx):
+    e = E(); t = ctx["t"]; f = e.font(ctx["st"], 12); wd = w - 12
+    for s, x, al in (("Connected to", 48, "l"), ("Open for", 6 + wd * .76, "r"), ("Data", 6 + wd - 16, "r")):
+        e.text(p, x, h - 20, e.T_(s), f, t["muted"], al, raw=True)
+
+
+def atlas_flow_head(p, w, h, ctx):
+    e = E(); t = ctx["t"]; f = e.font(ctx["st"], 12, families=["Segoe UI Variable Text", "Segoe UI"])
+    x0, x1 = 24 + w * .20, w - 24 - w * .49
+    for s, x, al in (("Device", x0 - 12, "r"), ("Data", (x0 + x1) / 2, "c"), ("Connected to", x1 + 12, "l"), ("Purpose", w - 24, "r")):
+        e.text(p, x, h - 20, e.T_(s), f, t["muted"], al, raw=True)
+
+
 def sleek_remote(p, r, d, i, vmax, sel, t, dark, st):
     e = E(); x, y, w, h = r.x() + 6, r.y() + 6, r.width() - 12, r.height() - 12
     _card(p, x, y, w, h, sel, t, dark)
@@ -391,16 +410,23 @@ def _ruler(p, x0, x1, y, vmax, t, st, labels=True, clear=0):
     """clear: x up to which a title sits on the label row; a tick label that would touch it is left out."""
     e = E(); f = e.font(st, 12, families=["Segoe UI Variable Text", "Segoe UI"])
     e.hline(p, x0, x1, y, t["text"], 1)
-    top = e.nice(max(vmax, 1))
-    for k in range(5):
+    top = max(vmax, 1) / atlas_at(max(vmax, 1), vmax)
+    free = x1 + 10                              # labels are placed from the far end: each must end 10 px before the next begins
+    for k in range(4, -1, -1):
         xx = x0 + (x1 - x0) * k / 4
         e.vline(p, xx, y - 4 if k else y - 6, y, t["text"], 1)
         if labels and k:
             txt = e.fmt_size(top * k / 4)
             wd = QFontMetricsF(f).horizontalAdvance(txt)
             left = xx - wd if k == 4 else xx - wd / 2
-            if left > clear + 10:
+            if left > clear + 10 and left + wd <= free - 10:
+                free = left
                 e.text(p, xx, y - 20, txt, f, t["muted"], "r" if k == 4 else "c", raw=True)
+
+
+def atlas_at(v, vmax):
+    """Where v sits on the Atlas ruler, 0..1: the ruler ends at a round number at or above the busiest device."""
+    return v / E().nice(max(vmax, 1))
 
 
 def atlas_device(p, r, d, i, vmax, sel, t, dark, st):
@@ -430,7 +456,7 @@ def atlas_device(p, r, d, i, vmax, sel, t, dark, st):
     mx0, mx1 = ax + 12, r.right() - 24         # the ruler: a tick-and-diamond on the map scale, no bars
     e.hline(p, ax + 4, mx0, cyy, t["muted"], 1, .6, [1, 3])     # the address leads on to the scale
     e.hline(p, mx0, mx1, cyy, t["muted"], 1, .6, [1, 3])
-    px = mx0 + (mx1 - mx0) * (total(d) / max(vmax, 1))        # linear: the ruler above carries numbers
+    px = mx0 + (mx1 - mx0) * atlas_at(total(d), vmax)         # linear, on the same domain as the ticks above
     e.hline(p, mx0, px, cyy, t["accent"], 2)                    # a leader from the scale's zero to the diamond
     p.setPen(Qt.NoPen); p.setBrush(e.C(t["accent"])); p.save(); p.translate(px, cyy); p.rotate(45)
     p.drawRect(QRectF(-4.5, -4.5, 9, 9)); p.restore(); p.setBrush(Qt.NoBrush)
@@ -627,11 +653,11 @@ def scope_remote(p, r, d, i, vmax, sel, t, dark, st):
 
 
 # ---- Fiber: lanes and rails ----------------------------------------------------------------------------
-def _glow_path(p, x0, x1, y, frac, t, st, a=1.0):
+def _glow_path(p, x0, x1, y, frac, t, st, a=1.0, fade=0):
     e = E(); wd = 1.5 + 7 * min(1, frac ** .5)
     from PySide6.QtGui import QLinearGradient, QBrush
     g = QLinearGradient(x0, 0, x1, 0)
-    g.setColorAt(0, e.C(t["s1"], .95 * a)); g.setColorAt(1, e.C(t["s3"], 0))
+    g.setColorAt(0, e.C(t["s1"], .95 * a)); g.setColorAt(1, e.C(t["s3"], fade))
     pn = e.pen(t["s1"], wd); pn.setBrush(QBrush(g)); pn.setCapStyle(Qt.RoundCap)
     p.setPen(e.pen(t["s1"], wd + 5, a=.10)); p.drawLine(QPointF(x0, y), QPointF(x1, y))
     p.setPen(pn); p.drawLine(QPointF(x0, y), QPointF(x1, y))
@@ -691,10 +717,9 @@ def fiber_website(p, r, d, i, vmax, sel, t, dark, st):
         e.box(p, r.adjusted(6, 2, -6, -2), e.C(t["accent"], .08), t["accent"], 1, radius=8)
     x = r.x() + 20; ly = r.bottom() - 13
     put(p, x, r.y() + 6, d["name"], fn, t["text"], w=w * .4)
-    put(p, x + w * .42, r.y() + 8, d["pair"][1] if d.get("pair") else "", f, t["muted"], w=w * .2)
-    e.hline(p, x, r.right() - 6, ly, t["border"], 1)
-    _glow_path(p, x, r.right() - 6, ly, share(d, vmax), t, st)
-    arrow(p, r.right() - 16, r.right() - 4, ly, t["s3"], 1.4, 5, .8)
+    put(p, r.right() - 20, r.y() + 8, d["pair"][1] if d.get("pair") else "", f, t["muted"], "r", w * .2)
+    e.hline(p, x, r.right() - 20, ly, t["border"], 1)
+    _glow_path(p, x, x + max(12, (r.right() - 20 - x) * share(d, vmax)), ly, share(d, vmax), t, st, fade=.55)
     e.dot(p, x, ly, 3.5, t["s3"])
 
 
@@ -703,8 +728,9 @@ def fiber_flow(p, r, d, i, vmax, sel, t, dark, st):
     e = E(); w = r.width(); f = e.font(st, 13); cyy = r.y() + r.height() / 2
     if sel:
         e.box(p, r.adjusted(6, 2, -6, -2), e.C(t["accent"], .08), t["accent"], 1, radius=8)
-    a0, a1 = r.x() + 20, r.x() + w * .22
-    b0, b1 = r.x() + w * .56, r.right() - 100
+    pw = max(170, w * .18)                      # the purpose, whole
+    a0, a1 = r.x() + 20, r.x() + w * .21
+    b0, b1 = r.x() + w * .46, r.right() - pw - 30
     for x0, x1, s in ((a0, a1, d["ip"]), (b0, b1, d["name"])):
         e.box(p, QRectF(x0, cyy - 13, x1 - x0, 26), t["raised"], t["border"], 1.2, radius=13)
         put(p, x0 + 12, cy(r, 13), s, f, t["text"], w=x1 - x0 - 24)
@@ -713,7 +739,7 @@ def fiber_flow(p, r, d, i, vmax, sel, t, dark, st):
     e.hline(p, a1, b0, cyy, col, lw, .9 if d.get("open") else .4, None if d.get("open") else [3, 3])
     put(p, (a1 + b0) / 2, cyy - 17, e.fmt_size(total(d)), e.num_font(st, 12), t["muted"], "c")
     put(p, (a1 + b0) / 2, cyy + 4, d.get("dur", ""), e.font(st, 12), t["muted"], "c")
-    put(p, r.right() - 20, cy(r, 13), (e.T_(d["status"]) if not d["active"] else sub_of(d, "flow")), e.font(st, 12), t["warn"] if not d["active"] else t["muted"], "r", 80, raw=False)
+    put(p, r.right() - 20, cy(r, 13), (e.T_(d["status"]) if not d["active"] else sub_of(d, "flow")), e.font(st, 12), t["warn"] if not d["active"] else t["muted"], "r", pw, raw=False)
 
 
 def fiber_remote(p, r, d, i, vmax, sel, t, dark, st):
@@ -734,13 +760,13 @@ def fiber_remote(p, r, d, i, vmax, sel, t, dark, st):
 def register():
     reg("Sleek", "device", Spec("rows", 64, sleek_device, head=(26, scale_head(lambda w: (6 + (w - 12) * .56, (w - 12) * .24, w - 26)))))
     reg("Sleek", "website", Spec("tiles", 96, sleek_website, w=330))
-    reg("Sleek", "flow", Spec("rows", 56, sleek_flow))
+    reg("Sleek", "flow", Spec("rows", 56, sleek_flow, head=(26, sleek_flow_head)))
     reg("Sleek", "remote", Spec("tiles", 124, sleek_remote, w=280))
     for k, h in (("device", 36), ("website", 36), ("flow", 36), ("remote", 36)):
         reg("Signal", k, Spec("rows", h, signal_row(k), head=(32, signal_head)))
     reg("Atlas", "device", Spec("rows", 44, atlas_device, head=(46, atlas_head_device)))
     reg("Atlas", "website", Spec("rows", 50, atlas_website))
-    reg("Atlas", "flow", Spec("rows", 54, atlas_flow))
+    reg("Atlas", "flow", Spec("rows", 54, atlas_flow, head=(26, atlas_flow_head)))
     reg("Atlas", "remote", Spec("tiles", 100, atlas_remote, w=260))
     reg("Scope", "device", Spec("tiles", 190, scope_device, w=210, head=(26, scope_head), foot=(32, scope_foot)))
     reg("Scope", "website", Spec("rows", 30, scope_website, head=(26, scope_head), foot=(32, scope_foot)))

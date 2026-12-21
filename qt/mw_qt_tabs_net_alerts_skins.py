@@ -405,21 +405,14 @@ class Studio(Base):
             return
         ink.e.paint_elevation(ink.p, r, ink.style, t, 1, 6, ink.dark)
         ink.rect(r, t["surf"], t["select"] if st.sel else t["border"], 2 if st.sel else 1.2, 6)
-        ink.rect(QRectF(r.x() + 1, r.y() + 1, r.width() - 2, 12 if s else 3), c if not e["ack"] else t["rail"], None, 1, 5 if s else 1)   # a notice has a thin edge, not an empty progress bar
+        ink.rect(QRectF(r.x() + 1, r.y() + 1, r.width() - 2, 3), c if not e["ack"] else t["rail"], None, 1, 1)   # a thin edge: the title is what is read
         ink.tx(r.x() + 12, r.y() + 16, wordof(e) if not e.get("group") else T("Joined"), 12, t["muted"], True)
-        rx = r.right() - 18                                # the fader rail: a cap when unread, a 2 px dash when read
-        if s:                                              # only a problem has a fader: notices carry no unlabelled controls
-            ink.vl(rx, r.y() + 22, r.bottom() - 10, t["rail"], 2)
-            if e["ack"] or e.get("group"):
-                ink.hl(rx - 5, rx + 5, r.bottom() - 16, t["muted"], 2)
-            else:
-                ink.rect(QRectF(rx - 7, r.y() + 34, 14, 9), t["raised"], t["border"], 1, 2); ink.hl(rx - 4, rx + 4, r.y() + 38.5, c, 1.5)
         c1, c2 = self._cols(r.width())
         ink.para(r.x() + 12, r.y() + 38, e["title"], 15, t["text"], c1 - 16, 4, True)
         ink.vl(r.x() + c1 + 8, r.y() + 30, r.bottom() - 12, t["rail"], 1)
         ink.para(r.x() + c1 + 22, r.y() + 38, e.get("meaning") or "", 13, t["muted"], c2 - 20, 6)
         ink.tx(r.x() + 12, r.bottom() - 28, e["ago"], 12, t["muted"], num=True)
-        ink.btn(r.right() - 150, r.bottom() - 36, e["act_label"], e["key"], "primary", False, 24)
+        buttons(ink, r.x() + c1 + 22, r.bottom() - 40, e, c2)
 
 
 # --------------------------------------------------------------------------- Swiss: a big numeral and a ruled list

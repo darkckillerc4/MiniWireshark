@@ -55,6 +55,12 @@ def conf(ink, x, y, letter, col):
     return 10
 
 
+def warn_mark(ink, x, y, col):
+    """A small warning triangle with its "!", centred on x, y."""
+    pa = QPainterPath(QPointF(x, y - 5.5)); pa.lineTo(x + 5.5, y + 4.5); pa.lineTo(x - 5.5, y + 4.5); pa.closeSubpath()
+    ink.p.setPen(ink.e.pen(col, 1.3)); ink.p.setBrush(Qt.NoBrush); ink.p.drawPath(pa); ink.p.drawLine(QPointF(x, y - 2), QPointF(x, y + 1)); ink.p.drawPoint(QPointF(x, y + 3))
+
+
 def edge_w(n):
     return 1 + min(2.5, math.log2(1 + n.get("w", 0) / 5000.0) / 3)
 
@@ -302,17 +308,7 @@ class Atlas(M):
         ptx(ink, r[0], r[1] + 20, T("Router"), 15, t["text"], True, "serif", align="c")
 
     def fg(self, ink, W, H, r):
-        t = ink.t; p = ink.p; cx, cy, R = 70, H - 80, 34
-        p.setPen(ink.e.pen(t["text"], 1.3)); p.setBrush(Qt.NoBrush); p.drawEllipse(QPointF(cx, cy), R * .55, R * .55)
-        for i in range(8):
-            a = math.pi / 4 * i; L = R if i % 2 == 0 else R * .6
-            pa = QPainterPath(QPointF(cx + math.cos(a) * L, cy + math.sin(a) * L)); pa.lineTo(cx + math.cos(a + .35) * R * .2, cy + math.sin(a + .35) * R * .2); pa.lineTo(cx, cy)
-            p.setBrush(ink.e.C(t["text"]) if i % 2 == 0 else Qt.NoBrush); p.drawPath(pa)
-        ink.tx(cx - 4, cy - R - 20, "N", 14, t["text"], True, "serif")
-        x0 = W - 190; y0 = H - 44
-        for i in range(4):
-            ink.rect(QRectF(x0 + i * 30, y0, 30, 6), t["text"] if i % 2 == 0 else None, t["text"], 1)
-        ink.tx(x0, y0 + 10, "0", 12, t["text"], False, "serif"); ink.tx(x0 + 120, y0 + 10, T("1 hop"), 12, t["text"], False, "serif", align="r")
+        ink.tx(28, H - 36, T("Every device is one hop from your router."), 13, ink.t["muted"], False, "serif", w=max(200, W - 100))
 
 
 # ------------------------------------------------------------------ Scope: radar with sweep and range rings
@@ -331,21 +327,11 @@ class Scope(M):
         a = -50 * 16; p.setPen(Qt.NoPen)
         for k in range(12):                                         # the sweep wedge, fading behind the beam
             c = ink.e.C(t["accent"], .20 * (1 - k / 12.0)); p.setBrush(c); p.drawPie(QRectF(r[0] - R, r[1] - R, 2 * R, 2 * R), a + k * 16 * 2, 2 * 16)
-        p.setBrush(Qt.NoBrush); ink.e.pen(t["accent"], 2)
-        p.setPen(ink.e.pen(t["accent"], 2)); ang = math.radians(50); p.drawLine(QPointF(*r), QPointF(r[0] + R * math.cos(ang), r[1] - R * math.sin(ang)))
+        p.setBrush(Qt.NoBrush)
 
     def edges(self, ink, nodes, r, sel):
         for n in nodes:
             edge_line(ink, r, n, ink.t["accent"], .25, [2, 4], .8)
-
-    def fg(self, ink, W, H, r):          # the ring labels last, each on a page-colour plate: no link or name runs through them
-        t = ink.t; R = .45 * min(W, H)
-        for i, k in enumerate((.25, .5, .75, 1.0)):
-            x, y = r[0] + R * k + 4, r[1] - 16 - 14 * (i % 2)
-            if not self.beg:
-                ptx(ink, x, y, ("%d " % (i + 1)) + T("hop"), 12, t["muted"], False, "mono")
-            elif i in (0, 3):                                       # plain words: nearer the router / further out
-                ptx(ink, x, y, T("Close") if i == 0 else T("Further"), 12, t["muted"], False, "mono")
 
     def node(self, ink, n, r, sel):
         t = ink.t; x, y = n["x"], n["y"]; c = t["danger"] if n["alert"] else t["muted"] if n["hollow"] else t["accent"]
@@ -397,7 +383,7 @@ class Fiber(M):
 # ------------------------------------------------------------------ Blueprint: a floor plan sheet with balloons and dimensions
 class Blueprint(M):
     def place(self, nodes, W, H):
-        return ring_place(nodes, W - 220, H - 60, (W - 220) / 2 + 20, H / 2 - 10, .46)
+        return ring_place(nodes, W - 308, H - 60, 26 + (W - 308) / 2, H / 2 - 10, .46)
 
     def bg(self, ink, W, H, r):
         t = ink.t
@@ -406,10 +392,10 @@ class Blueprint(M):
         for y in range(0, int(H), 24):
             ink.hl(0, W, y, t["text"], .5, .07)
         ink.rect(QRectF(10, 10, W - 20, H - 20), None, t["text"], 2)
-        ink.rect(QRectF(26, 26, W - 220, H - 92), None, t["text"], 1.2, 0)                         # the room outline
-        ink.rect(QRectF(30, 30, W - 228, H - 100), None, t["text"], .7)
+        ink.rect(QRectF(26, 26, W - 308, H - 92), None, t["text"], 1.2, 0)                         # the room outline, ending before the key
+        ink.rect(QRectF(30, 30, W - 316, H - 100), None, t["text"], .7)
         for i, z in enumerate("ABCD"):
-            ink.tx(34 + i * (W - 230) / 4 + (W - 230) / 8, 14, z, 12, t["muted"], True, "mono", align="c")
+            ink.tx(34 + i * (W - 318) / 4 + (W - 318) / 8, 14, z, 12, t["muted"], True, "mono", align="c")
 
     def edges(self, ink, nodes, r, sel):
         t = ink.t
@@ -453,7 +439,10 @@ class Blueprint(M):
         ink.tx(x0 + 8, y0 + 6, T("Devices").upper(), 12, t["text"], True)
         for k, n in enumerate(self.nodes[:int((H - 130) // 20)]):
             c = t["danger"] if n["alert"] else t["muted"] if n["hollow"] else t["text"]
-            ink.tx(x0 + 8, y0 + 30 + k * 20, "%d" % n["i"], 12, c, True, "mono", num=True); ink.tx(x0 + 30, y0 + 30 + k * 20, n["label"], 12, c, False, w=150); ink.tx(x0 + 242, y0 + 30 + k * 20, ink.e.fmt_size(n["w"]) if n["w"] else "-", 12, c, False, "mono", align="r", w=64, num=True)
+            ink.tx(x0 + 8, y0 + 30 + k * 20, "%d" % n["i"], 12, c, True, "mono", num=True)
+            if n["alert"]:
+                warn_mark(ink, x0 + 23, y0 + 38 + k * 20, t["danger"])
+            ink.tx(x0 + 30, y0 + 30 + k * 20, n["label"], 12, c, False, w=150); ink.tx(x0 + 242, y0 + 30 + k * 20, ink.e.fmt_size(n["w"]) if n["w"] else "-", 12, c, False, "mono", align="r", w=64, num=True)
         ink.rect(QRectF(W - 276, H - 62, 250, 36), None, t["text"], 1.2)
         ink.tx(W - 268, H - 58, T("Map of your network"), 12, t["text"], True, w=236); ink.tx(W - 268, H - 42, T("Scale: not to scale"), 12, t["muted"], False, w=236)
 
@@ -556,7 +545,7 @@ class Swiss(M):
         ink.hl(36, W - 36, 112, t["text"], 4)                         # one heavy rule under the router block
         ink.tx(212, 50, T("Every device below is on this router."), 14, t["muted"], w=W - 260)
         if getattr(self, "more", 0):
-            ink.tx(212, 74, T("%d more devices are listed on the Devices page.") % self.more, 14, t["muted"], w=W - 260)
+            ink.tx(212, 74, T("1 more device is listed on the Devices page.") if self.more == 1 else T("%d more devices are listed on the Devices page.") % self.more, 14, t["muted"], w=W - 260)
         for gx in [36 + i * self.CW for i in range(self.per + 1)]:    # the faint modular grid
             ink.vl(gx, 130, max(H - 20, 140), t["line"], 1, .5)
 
@@ -569,14 +558,14 @@ class Swiss(M):
         t = ink.t; x = n["x"] - self.CW / 2 + 8; y = n["y"] - 28; w = self.CW - 16; h = self.CH - 12
         ink.rect(QRectF(x, y, w, h), t["select"] if sel else t["bg"], t["line"], 1, 0)
         ink.rect(QRectF(x, y, w, 4), t["danger"] if n["alert"] else t["text"])
-        ink.tx(x + 10, y + 12, T("Offline") if n["hollow"] else T("Online"), 12, t["muted"])
+        ink.tx(x + 10, y + 12, T("Offline") if n["hollow"] else T("Online") if LIVE[0] else T("Last seen"), 12, t["muted"])
         px = next((q for q in (17, 16, 15, 14) if ink.tw(n["label"], q, True) <= w - 20), 14)      # the whole name: shrink a little, never elide
         ink.tx(x + 10, y + 32 + (17 - px) // 2, n["label"], px, t["muted"] if n["hollow"] else t["text"], True, w=w - 20)
         by = y + h - 14                                               # rows: state, name, size, bar: never on top of each other
         ink.tx(x + 10, by - 32, ink.e.fmt_size(n["w"]) if n["w"] else "-", 22, t["muted"] if n["hollow"] else t["text"], True, w=w - 20, num=True)
         ink.rect(QRectF(x + 10, by, w - 20, 5), None, t["line"], 1)
         if n["w"]:
-            ink.rect(QRectF(x + 10, by, max(3, (w - 20) * n["w"] / self.top_w), 5), t["danger"] if n["alert"] else t["text"])
+            ink.rect(QRectF(x + 10, by, max(3, (w - 20) * n["w"] / self.top_w), 5), t["text"])
         conf(ink, x + w - 16, y + 18, n["letter"], t["muted"])
 
     def router(self, ink, r):
@@ -688,7 +677,7 @@ class Root(M):
         frac = (n["w"] or 0) / tot
         ink.rect(QRectF(c[3], y + 6, c[4], 8), None, t["edge"], 1, 0, .6)
         if frac > 0:
-            ink.rect(QRectF(c[3], y + 6, max(3, c[4] * min(1.0, frac * 1.6)), 8), t["danger"] if n["alert"] else t["muted"])
+            ink.rect(QRectF(c[3], y + 6, max(3, c[4] * min(1.0, frac * 1.6)), 8), t["muted"])
 
 
 # ------------------------------------------------------------------ Phosphor: a vector CRT radar
