@@ -2371,6 +2371,28 @@ def legacy_dash_checks(win):
         fail(f"legacy dash (stopped): the upload tile does not keep the last reading {mw.format_rate(700)!r}")
 
 
+def header_focus_checks(win):
+    """The header's search field gets the same focus ring as the buttons beside it, and Signal's ring stands out on its
+    inverted header."""
+    for style, theme, *ux in LOOKS:
+        if not style:
+            continue
+        cfg.set("appearance.mode", "Modern"); cfg.set("appearance.modern_style", style); cfg.set("appearance.theme", theme)
+        mw.set_modern("Modern", style); win.apply_style(); win.resize(1440, 900); pump(200)
+        win.activateWindow(); win.raise_(); pump(300)      # activating gives the focus back by itself, a moment later
+        win.search.clearFocus(); pump(60)
+        for r_ in win.findChildren(qa.FocusRing):
+            r_.keyboard = True
+        win.search.setFocus(QtCore.Qt.TabFocusReason); pump(120)
+        if not win.search.hasFocus():
+            continue
+        ring = win.findChild(qa.FocusRing)
+        if ring is None or ring.target is not win.search or not ring.isVisible():
+            fail(f"{style}/{theme}: the search field shows no focus ring (ring on {ring and ring.target and ring.target.objectName()!r}, "
+                 f"shown {ring and ring.isVisible()}, reason {ring and ring._reason})")
+        win.search.clearFocus()
+
+
 def check(win):
     if os.environ.get("MW_OVERLAP_ONLY"):
         return overlap_only(win)
@@ -2429,6 +2451,7 @@ def check(win):
     beginner_protocol_checks(win)
     phosphor_readout_checks(win)
     legacy_dash_checks(win)
+    header_focus_checks(win)
     pump(int(float(os.environ.get("MW_SETTLE", "0")) * 1000))      # the demo's late device (45 s) joins before any look is judged: the 7-tile Map is the tight one
     for style, theme, *ux in LOOKS:
         cfg.set("appearance.ux", ux[0] if ux else "Old")

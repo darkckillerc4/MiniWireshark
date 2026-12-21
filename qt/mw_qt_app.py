@@ -5771,8 +5771,7 @@ class FocusRing(QtWidgets.QWidget):
                     new.setProperty("mwKbd", shown)
                     new.style().unpolish(new)
                     new.style().polish(new)
-        if shown and self.win.isAncestorOf(new) and \
-                new is not self.win.search and self.win.style_name():
+        if shown and self.win.isAncestorOf(new) and self.win.style_name():    # the search field too: its caret alone is no mark
             self.target = new
             new.installEventFilter(self)
         self.place()
@@ -5838,7 +5837,11 @@ class FocusRing(QtWidgets.QWidget):
         local = r.translated(-self.geometry().topLeft())
         col = QtGui.QColor(k["focus"])
         primary = w.objectName() == "primary"
-        if primary:                       # contrasts with the fill AND the page
+        inverted = look == "Signal / Voltage" and win.header.isAncestorOf(w) \
+            and w.objectName() != "segment"      # a filled segment: the focus colour reads on it
+        if inverted:      # Signal's header is the page inverted: the page's focus colour is near 1.4:1 on it
+            col = win.btn_settings.palette().color(QtGui.QPalette.ButtonText)
+        elif primary:                     # contrasts with the fill AND the page
             col = QtGui.QColor(k["fg"])
         pen = QtGui.QPen(col, ring["w"])
         pen.setJoinStyle(Qt.MiterJoin)
