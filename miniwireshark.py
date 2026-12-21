@@ -36342,6 +36342,10 @@ How the data is shared ¦ Comment les données sont réparties ¦ Cómo se repar
 How the visits are shared ¦ Comment les visites sont réparties ¦ Cómo se reparten las visitas
 Open (state) ¦ Ouverte ¦ Abierta
 (likely) ¦ (probable) ¦ (probable)
+Every device is one hop from your router. ¦ Chaque appareil est à un saut de votre box. ¦ Cada dispositivo está a un salto de su router.
+Red marks a device with an open alert. ¦ Le rouge signale un appareil avec une alerte ouverte. ¦ El rojo marca un dispositivo con una alerta abierta.
+%d fine ¦ %d corrects ¦ %d correctos
+Demo data: the checks use example data, so there is nothing to run. ¦ Données de démo : les contrôles utilisent des données d'exemple, il n'y a donc rien à lancer. ¦ Datos de demostración: las comprobaciones usan datos de ejemplo, así que no hay nada que ejecutar.
 Remote terminal (encrypted) ¦ Terminal à distance (chiffré) ¦ Terminal remoto (cifrado)
 From -> to ¦ De -> vers ¦ De -> a
 Protocol and what it is ¦ Protocole et de quoi il s'agit ¦ Protocolo y qué es

@@ -47,7 +47,7 @@ class DetailCard(QtWidgets.QFrame):
         sc.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff); sc.viewport().setAutoFillBackground(False)
         sc.setStyleSheet("QScrollArea, QScrollArea > QWidget > QWidget#alertDetailInner { background: transparent; }")
         inner = QtWidgets.QWidget(); inner.setAutoFillBackground(False); inner.setObjectName("alertDetailInner")
-        sc.setWidget(inner); outer.addWidget(sc); self.scroll = sc
+        sc.setWidget(inner); outer.addWidget(sc, 100); self.scroll = sc
         lay = QtWidgets.QVBoxLayout(inner); lay.setSpacing(6)
         self.lay = lay
         self.sev = QtWidgets.QLabel(); self.sev.setObjectName("muted")
@@ -64,13 +64,15 @@ class DetailCard(QtWidgets.QFrame):
         self.note = self._body(); self.note.setObjectName("muted"); self.note.setText(T(txt().DISCLAIMER))
         for w in (self.sev, self.title, self.sure, self.h1, self.means, self.h2, self.steps, self.h3, self.seen):
             lay.addWidget(w)
-        lay.addStretch(1); lay.addWidget(self.note)
-        # the real buttons live outside the scrolling text, pinned to the card's foot: never cut off, in any language
+        # the real buttons live outside the scrolling text, right under it (never cut off, in any language); the
+        # text takes only the height it needs, so no void opens between "What to do" and the actions
         foot = QtWidgets.QVBoxLayout(); foot.setSpacing(6); foot.setContentsMargins(14, 4, 14, 12)
         foot.addWidget(self.primary); foot.addWidget(self.ackb)
         row2 = QtWidgets.QHBoxLayout(); row2.setSpacing(8); self.row2 = row2
         row2.addWidget(self.copy); row2.addWidget(self.more); row2.addStretch(1); foot.addLayout(row2)
-        outer.addLayout(foot)
+        outer.addLayout(foot); self.foot = foot
+        under = QtWidgets.QVBoxLayout(); under.setContentsMargins(14, 0, 14, 10); under.addWidget(self.note); self.under = under
+        outer.addLayout(under); outer.addStretch(1)
         for b in (self.primary, self.ackb, self.copy, self.more):
             b.setMinimumHeight(30)
         self.primary.clicked.connect(lambda: view._primary(self.key))
@@ -80,6 +82,20 @@ class DetailCard(QtWidgets.QFrame):
         self.key = None
         self._styled = None
         self.set_margins()
+
+    def fit_text(self):
+        """The scrolling text is as tall as its words (and no taller)."""
+        h = self.lay.totalHeightForWidth(max(200, self.scroll.viewport().width()))
+        if h > 0:
+            self.scroll.setMaximumHeight(h + 2)
+            # a short window: the standing disclaimer (also the count's tooltip) steps aside before the alert's own words are cut
+            nw = max(200, self.width() - 32)
+            used = h + 6 + self.foot.sizeHint().height() + self.note.heightForWidth(nw) + 10 + 3 * max(0, self.layout().spacing())
+            self.note.setVisible(self.height() >= used)
+
+    def resizeEvent(self, ev):
+        super().resizeEvent(ev)
+        self.fit_text()
 
     def _h(self, s):
         l = QtWidgets.QLabel(s); f = l.font(); f.setBold(True); f.setPixelSize(14); l.setFont(f)
@@ -93,7 +109,7 @@ class DetailCard(QtWidgets.QFrame):
         eng = load_style_engine(); st = (eng.STATE.get("style") or "") if eng else ""
         pad = eng.card_metrics(st)["pad"] if eng else 16
         pad = max(pad, 14)
-        self.lay.setContentsMargins(pad, pad + 6, pad, pad)
+        self.lay.setContentsMargins(pad, pad + 6, pad, 4)
 
     HEADS = {}
 
@@ -139,7 +155,10 @@ class DetailCard(QtWidgets.QFrame):
                                 "QPushButton:disabled{color:%s;border-color:%s;}" % (text, mut, mut),
         }.get(st, "QPushButton{background:transparent;border:1px solid %s;border-radius:8px;color:%s;padding:4px 12px;}"
                   "QPushButton:disabled{color:%s;border-color:%s;}" % (acc, acc, mut, mut))
+        look += ("QPushButton#alertAct{background:%s;color:%s;border:1px solid %s;font-weight:bold;font-style:normal;"
+                 "text-decoration:none;font-size:13px;padding:4px 12px;margin:0;}" % (acc, g("bg"), acc))
         self.setStyleSheet(look)
+        self.sev.setContentsMargins(0, 0, 0, 12 if st == "Blueprint" else 0)        # the title block's rule runs below the words
 
     def classic(self):
         """Classic after a Modern look: drop that look's style sheet and its "== HEADING ==" marks."""
@@ -147,6 +166,7 @@ class DetailCard(QtWidgets.QFrame):
             return
         self._styled = None
         self.setStyleSheet("")
+        self.sev.setContentsMargins(0, 0, 0, 0)
         for w, base in ((self.h1, "What it means"), (self.h2, "What to do"), (self.h3, "What was seen")):
             w.setText(T(base))
 
@@ -175,7 +195,8 @@ class DetailCard(QtWidgets.QFrame):
                 p.setPen(QtGui.QPen(C(t["text"]), 1)); p.drawLine(0, 1, w, 1); p.drawLine(0, 4, w, 4); p.drawLine(0, h - 2, w, h - 2)
             elif st == "Blueprint":                            # a title block: boxed, with the header cell ruled off
                 p.setPen(QtGui.QPen(C(t["text"]), 1)); p.setBrush(Qt.NoBrush); p.drawRect(QtCore.QRectF(.5, .5, w - 1, h - 1))
-                p.drawLine(0, 34, w, 34)
+                y_ = self.sev.mapTo(self, QtCore.QPoint(0, self.sev.height())).y() - 4
+                p.drawLine(0, y_, w, y_)
             elif st == "Scope":                                # a panel with corner ticks and an accent label bar
                 p.fillRect(QtCore.QRectF(0, 0, w, h), C(t["panel"])); p.setPen(QtGui.QPen(C(t["accent"]), 1))
                 for (x, y, dx, dy) in ((1, 1, 1, 1), (w - 2, 1, -1, 1), (1, h - 2, 1, -1), (w - 2, h - 2, -1, -1)):
@@ -196,6 +217,8 @@ class DetailCard(QtWidgets.QFrame):
         self.primary.setText(act); self.ackb.setEnabled(not ackd)
         self.ackb.setText(T("I know about this") if not ackd else T("Already handled"))
         self.primary.setToolTip(act); self.ackb.setToolTip(self.ackb.text())
+        self.fit_text()
+        QtCore.QTimer.singleShot(0, self.fit_text)
 
 
 def parts_text(st):

@@ -2145,11 +2145,12 @@ def m1c_checks(win):
                 q.end()
                 left = 12 if style == "Root" else 20           # head and row share this origin
                 for word, cell in (("TO", "host.example"), ("DEVICE", "Some Device"), ("PURPOSE", "Secure web connection")):
+                    word = eng.T_(word.capitalize()).upper()      # the heads are in the window's language
                     if word not in heads or cell not in cells:
                         fail(f"{style} connections {width}: no {word!r} head or cell ({sorted(heads)} / {sorted(cells)})")
                     elif abs(heads[word] - cells[cell]) > 2 + (0 if heads[word] >= left else left):
                         fail(f"{style} connections {width}: head {word!r} at {heads[word]} stands over a cell at {cells[cell]}")
-                if "DATA" not in heads:
+                if eng.T_("Data").upper() not in heads:
                     fail(f"{style} connections {width}: the data column has no head")
     finally:
         eng.text = orig
@@ -2173,6 +2174,11 @@ def m1c_checks(win):
                 fail(f"blueprint map {width}: a drawing frame ends at {r.right():.0f}, under the key at {width - 276}")
     card = win.tabs["alerts"].card
     t = eng.palette("Phosphor", True)
+    win.goto("alerts"); pump(400)
+    if card.isVisible() and card.primary.isVisible():
+        gap = card.primary.mapTo(card, QtCore.QPoint(0, 0)).y() - card.scroll.mapTo(card, QtCore.QPoint(0, card.scroll.height())).y()
+        if gap > 24:
+            fail(f"alerts: {gap} px of nothing between the alert's text and its buttons")
     card._styled = None; card.restyle(eng, "Phosphor", t); card.classic()
     if card.styleSheet() or "==" in card.h1.text():
         fail("alerts: Classic keeps the terminal look's style sheet or headings after a switch")

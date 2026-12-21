@@ -70,7 +70,6 @@ class WebsitesView(NetView):
         self.cat = self.combo(fl, "Category:", ["Any category", "Advertising", "Analytics", "Tracking", "Social", "CDN",
                                                 "Content", "Uncategorised"], "Category", adv=True)
         self.sort = self.combo(fl, "Sort:", list(self.SORTS), "Sort websites", adv=True)
-        self.sort.activated.connect(lambda _i: setattr(self, "_sorted", True))
         self.local = self.later(fl, "Local services")
 
     def _shim(self):
@@ -134,13 +133,6 @@ class WebsitesView(NetView):
 
     def filtering(self):
         return bool(self.q.text().strip()) or any(c.currentIndex() for c in (self.dev, self.src, self.ev, self.enc, self.cat))
-
-    def on_style(self):
-        if self.name == "websites" and not getattr(self, "_sorted", False):   # Atlas reads as a gazetteer: A to Z
-            eng = qa.load_style_engine()
-            want = self.SORTS.index("Name A to Z") if eng and eng.STATE.get("style") == "Atlas" else 0
-            self.sort.blockSignals(True); self.sort.setCurrentIndex(want); self.sort.blockSignals(False)
-        super().on_style()
 
     def headline(self, rows):
         n = len(rows); bad = sum(not d["active"] for d in rows)
