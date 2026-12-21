@@ -576,14 +576,16 @@ class TimelineView(QtTab):
         bar = self.bar = toolbar(lay)
         self.q = QtWidgets.QLineEdit()
         self.q.setClearButtonEnabled(True)
-        self.q.setFixedWidth(170)
+        self.q.setFixedWidth(150)
         bar.addWidget(qa.field(T("Search:"), self.q))
         self.q.setAccessibleName(T("Search"))
         self.type_box = combo(self.TYPES)
         self.sev_box = combo(self.SEVS)
         self.dev_box = QtWidgets.QComboBox()
         self.dev_box.addItem(T("All devices"), None)
-        self.dev_box.setMinimumWidth(180)
+        self.dev_box.setMinimumWidth(150)       # one row of filters: a long device name is cut in the box, whole in its list
+        self.dev_box.setMaximumWidth(200)
+        self.dev_box.setSizeAdjustPolicy(QtWidgets.QComboBox.AdjustToMinimumContentsLengthWithIcon)
         self.zoom_box = combo(self.ZOOMS, "Full session")
         for text, box in (("Type:", self.type_box),
                           ("Severity:", self.sev_box),
@@ -592,6 +594,8 @@ class TimelineView(QtTab):
             box.setAccessibleName(T(text).rstrip(":"))
             if box is not self.dev_box:
                 qa.fit_combo(box)
+            if box is self.type_box:
+                box.setMaximumWidth(180)
             bar.addWidget(qa.field(T(text), box))
             box.currentIndexChanged.connect(lambda _i: self.rebuild())
         self.pause = bars().Toggle(T("Pause live updates"), T("pause"))
@@ -1030,6 +1034,7 @@ class TrafficStrip(QtWidgets.QWidget):
                 bins[min(n - 1, int((d["time"] - t0) / span * n))] += 1
             top = max(bins) or 1
             bw = (W - 16) / n
+            rate = top / (span / n)
             for i, b in enumerate(bins):
                 if b:
                     h = (H - 30) * b / top      # the bars keep clear of the caption line above them
@@ -1042,8 +1047,11 @@ class TrafficStrip(QtWidgets.QWidget):
                     e.hline(p, x, x + 0.1, 4, t["text"], 1)
                     p.setPen(QtGui.QPen(QtGui.QColor(t["text"]), 1.5))
                     p.drawLine(QtCore.QPointF(x, 4), QtCore.QPointF(x, H - 4))
-            sk().tx(c, p, 10, 11, T("Packets over time"), c.mono(11), t["muted"])
-            sk().tx(c, p, W - 10, 11, "%.0f s" % span, c.mono(11), t["muted"], None, "r")
+                    right = x < W - 120
+                    sk().tx(c, p, x + (5 if right else -5), 26, T("selected"), c.mono(11), t["text"], None, "l" if right else "r")
+            f = c.mono(11)
+            sk().tx(c, p, 10, 11, T("Packets per second (peak %d)") % round(rate), f, t["muted"])
+            sk().tx(c, p, W - 10, 11, "-%.0f s \u2192 " % span + T("now"), f, t["muted"], None, "r")
         p.end()
 
 

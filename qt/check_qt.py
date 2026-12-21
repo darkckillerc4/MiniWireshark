@@ -2117,6 +2117,7 @@ def tools_checks(win, tag, style, w):
             _sev_mark_check(win, tag, name)
     if w == 1440:
         _info_column_check(win, tag)
+        _filter_row_check(win, tag, style)
         _repeat_count_check(win, tag)
         if style == "Sleek" and tag.split("/")[1:2] == ["Light"]:
             _tools_source_checks(tag)
@@ -2161,6 +2162,18 @@ def _sev_mark_check(win, tag, name):
             if x.width() > 1 and x.height() > 1:
                 fail(f"{tag}/{name}: the severity mark covers {s[:30]!r}")
                 return
+
+
+def _filter_row_check(win, tag, style):
+    """The Timeline's filters stand on one row at 1440 px (M-080: one wrapped alone under a half-empty row)."""
+    if "timeline" not in win.visible_names() or style in ("", "Root", "Phosphor"):
+        return
+    win.goto("timeline"); pump(200)
+    view = win.tabs["timeline"]
+    ys = [w.mapTo(view, QtCore.QPoint(0, w.height() // 2)).y()
+          for w in (view.q, view.type_box, view.sev_box, view.dev_box, view.zoom_box) if w.isVisible()]
+    if ys and max(ys) - min(ys) > 16:
+        fail(f"{tag}/timeline: the filters take two rows")
 
 
 def _info_column_check(win, tag):
