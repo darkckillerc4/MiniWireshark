@@ -477,6 +477,11 @@ def pk_word(D):
     return T_("Quiet") if D.now_pk == 0 or fr < .15 else T_("Busy") if fr > .66 else T_("Steady")
 
 
+def up_title():
+    """The name of the upload chart under the download one (its top value is on its axis)."""
+    return T_("Upload (drawn larger)") if STATE.get("beginner") else T_("Upload, own scale")
+
+
 def up_cap(top):
     """The upload strip's caption: it is drawn on its own, smaller scale. Beginner says it in plain words."""
     if STATE.get("beginner"):
@@ -789,10 +794,14 @@ def mirror(p, r, D, t, dark, st, line=2.0, step=False, linear=False, fill=.22, b
         hline(p, x, x + w, mid + lower - 4, t["text"], 1, .35)
     if labels:
         text(p, x - 8, mid - 6 if mid - y >= 24 else mid + 3, "0", f, ink, "r", raw=True)      # a very short plot: the zero goes under its line, clear of the top number
-        if up_strip:
-            text(p, x - 8, mid + lower - 4 - 16, "0", f, ink, "r", raw=True)
     ul_pos = None
-    if up_label:    # the upload strip says its own scale (a different one from the download plot)
+    if up_strip:      # a second small chart: its own name and its own top value, so 500 B/s cannot pass for 40 kB/s
+        st_y = mid + lower - 4 - (lower - 22)
+        hline(p, x, x + w, st_y, t["text"], 1, .12, [2, 3])
+        text(p, x + 4, mid + 2, up_title(), font(st, FLOOR), t["muted"], raw=True)
+        if labels:
+            text(p, x - 8, st_y - 7, fmt_axis(up_top), f, ink, "r", raw=True)
+    elif up_label:    # the upload strip says its own scale (a different one from the download plot)
         fs_ = font(st, FLOOR); ul = up_cap(up_top); ulw = tw_(ul, fs_, True)
         gap_r = max(44, tw_(T_("now"), f) + 14)      # clear of the "now" label, whatever the language (fr: "maintenant")
         if labels and ulw + gap_r - 4 < w / 2 - 70:     # on the time axis, right of the middle tick: never over the trace
@@ -1193,7 +1202,7 @@ def sleek(p, D, t, dark, st, w, h):
     pad = 24
     v, u = split_rate(D.now_down)
     stat(p, hero[0] + pad, hero[1] + 18, "Speed right now", v, u, st, t, 24)
-    mirror(p, (hero[0] + pad + 56, hero[1] + 112, hero[2] - 2 * pad - 56, hero[3] - 112 - 38 - 14), D, t, dark, st, line=2, fill=.12, smooth=True, up_strip=True)
+    mirror(p, (hero[0] + pad + 56, hero[1] + 112, hero[2] - 2 * pad - 56, hero[3] - 112 - 38 - 14), D, t, dark, st, line=2, fill=.12, linear=True, up_strip=True)
     if side:
         paint_card(p, side, st, t, "Right now", dark=dark)
         rows = ((T_("Devices online"), str(D.active())), (T_("Upload"), fmt_rate(D.now_up)), (pk_stat(D)[0], pk_stat(D)[1]))
@@ -1519,19 +1528,11 @@ def scope(p, D, t, dark, st, w, h):
         text(p, ix + 6, mid_y - fh_ - 1, fmt_axis(2 * DIVV), fa_, t["muted"], raw=True)
     hline(p, ix, ix + iw, cen + UPTOP / 2 * usc, t["text"], 1, .30, [1, 4]); hline(p, ix, ix + iw, cen + UPTOP * usc, t["text"], 1, .30, [1, 4])
     text(p, ix + 6, cen - fh_ - 2, "0", fa_, t["muted"], raw=True)      # above the centre line: the traces run on and under it
-    upcap_ = up_cap(UPTOP)      # the upload scale note sits UNDER the frame (below), not on the traces
+    text(p, ix + 6, cen + UPTOP * usc - fh_ - 1, up_title() + "  " + fmt_axis(UPTOP), fa_, t["muted"], raw=True)   # the lower half: its name and its own top value
     gx_ = 46      # the axis numbers have their own gutter at the left: a trace starts after it and never runs through a number
     dn = [(D.X(ix + gx_, iw - gx_, i), iy + th * .5 - min(v, STOP) / STOP * th * .46) for i, v in enumerate(D.dn_mean)]
     # no hatch and no 'No data' beside a live trace (round 21): the plot simply starts where the first sample is
     tr = trace(dn, D, D.sw(iw - gx_), linear=True)
-    if not reduced_motion():   # persistence: the last three sweeps fade behind the live trace
-        hist = _ANIM.setdefault("trail", [])
-        if not hist or now_s - hist[-1][0] > .45:
-            hist.append((now_s, [v for v in D.dn_mean])); del hist[:-3]
-        for (ts, vs), a in zip(hist[:-1][::-1], (.2, .1, .05)):
-            old = [(D.X(ix + gx_, iw - gx_, i), iy + th * .5 - min(v, STOP) / STOP * th * .46) for i, v in enumerate(vs)]
-            p.strokePath(trace(old, D, D.sw(iw - gx_), linear=True), pen(t["s1"], 1.6, a=a))
-        _live(p, 450)
     for wd, a in ((4, .12), (1.6, 1)):   # one live trace, one faint halo
         p.strokePath(tr, pen(t["s1"], wd, a=a))
     upl = [(D.X(ix + gx_, iw - gx_, i), cen + min(v, UPTOP) * usc) for i, v in enumerate(D.up_mean)]
@@ -1543,10 +1544,6 @@ def scope(p, D, t, dark, st, w, h):
     fcap_ = font(st, FLOOR, role="mono"); lw_ = 0
     if not STATE.get("beginner"):
         lw_ = text(p, ix + 8, iy + th + 6, T_("Download") + "   " + T_("%s per division") % fmt_axis(DIVV) + "   " + T_("%d s per division") % (D.axis_s // 10), fcap_, t["muted"], raw=True)
-    if upcap_:
-        rm_ = iw - lw_ - 40
-        if rm_ > 120:
-            text(p, ix + iw - 8, iy + th + 6, fit(upcap_, fcap_, rm_), fcap_, t["muted"], "r", raw=True)
     # busiest devices in three columns
     ly = iy + th + 34
     cwid = iw / 3
