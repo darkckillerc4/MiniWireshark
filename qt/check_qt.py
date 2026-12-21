@@ -2990,6 +2990,18 @@ def switch_stays_put_checks(win):
     win.set_beginner(False); pump(150)
 
 
+def terminal_chrome_checks(win):
+    """Root: header, control row and status bar are in the mono face like the page."""
+    if "Root" not in [x[0] for x in LOOKS]:
+        return
+    cfg.set("appearance.mode", "Modern"); cfg.set("appearance.modern_style", "Root"); cfg.set("appearance.theme", "Dark")
+    mw.set_modern("Modern", "Root"); win.apply_style(); win.resize(1440, 900); pump(300)
+    for w in (win.btn_help, win.btn_settings, win.card_lbl, win.start_btn, win.state_lead):
+        w.ensurePolished()
+        if not QtGui.QFontInfo(w.font()).fixedPitch():
+            fail(f"Root: {w.objectName() or type(w).__name__} {w.text()!r} is not in the mono face")
+
+
 def check(win):
     try:
         m1c_checks(win)
@@ -3067,6 +3079,7 @@ def check(win):
     scope_filter_row_checks(win)
     root_red_checks(win)
     switch_stays_put_checks(win)
+    terminal_chrome_checks(win)
     pump(int(float(os.environ.get("MW_SETTLE", "0")) * 1000))      # the demo's late device (45 s) joins before any look is judged: the 7-tile Map is the tight one
     for style, theme, *ux in LOOKS:
         cfg.set("appearance.ux", ux[0] if ux else "Old")

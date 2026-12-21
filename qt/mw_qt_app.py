@@ -4740,14 +4740,13 @@ def modern_qss(k, look):
     /* the segmented control: ONE frame, the chosen part raised */
     QFrame#segmented {{ background:{k['field']}; border:1px solid {edge};
         border-radius:{rb}px; }}
-    QToolButton#segment {{ background:transparent; border:0;
+    QToolButton#segment {{ background:transparent; border:1px solid transparent;
         border-radius:{max(rb - 2, 0)}px; color:{k['muted']};
         padding:0 14px; min-height:{CONTROL_H - 4}px;
         max-height:{CONTROL_H - 4}px; margin:1px; }}
     QToolButton#segment:hover {{ background:{hover}; color:{fg}; }}
     QToolButton#segment:checked {{ background:{mix(card, fg, .12)};
-        color:{fg}; border:0; border-bottom:2px solid {fg};
-        font-weight:600; }}
+        color:{fg}; border:1px solid {edge}; font-weight:600; }}
     /* ---- check boxes and radios: empty when off, accent when on -------- */
     QCheckBox, QRadioButton {{ spacing:8px; padding:2px 6px;
         min-height:{CONTROL_H - 8}px; border:1px solid transparent; }}
@@ -5037,6 +5036,7 @@ def chrome_qss(k, look):
             {k['border']}; }}
         {strip} {{ background:{bg}; }}
         QLabel#headerTitle {{ font-size:15px; font-weight:700; color:{acc}; }}
+        {H} QWidget, {cap} QWidget, QFrame#statusBar QWidget {{ {mono} }}
         {cap} {{ background:{bg}; border:0; }}
         {quiet_in}
         QPushButton, QToolButton {{ background:transparent; border:1px solid transparent;
