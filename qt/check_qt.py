@@ -2974,6 +2974,22 @@ def root_red_checks(win):
             fail(f"Root: red on {what} ({n} samples)")
 
 
+def switch_stays_put_checks(win):
+    """The Beginner / Advanced switch is where it was after it is pressed, in every look and width."""
+    for style, theme, *ux in LOOKS:
+        cfg.set("appearance.ux", ux[0] if ux else "Old"); cfg.set("appearance.mode", "Modern" if style else "Legacy")
+        cfg.set("appearance.modern_style", style or "Sleek"); cfg.set("appearance.theme", theme)
+        mw.set_modern("Modern" if style else "Legacy", style or "Sleek"); win.apply_style()
+        for w, h in SIZES + [(1920, 1000)]:
+            at = []
+            for beg in (False, True, False):
+                win.set_beginner(beg); win.resize(w, h); pump(200)
+                at.append(win.segmented.mapTo(win, QtCore.QPoint(0, 0)).x())
+            if max(at) - min(at) > 2:
+                fail(f"{style or 'Legacy'}/{theme}/{w}: the mode switch moves when pressed (x = {at})")
+    win.set_beginner(False); pump(150)
+
+
 def check(win):
     try:
         m1c_checks(win)
@@ -3050,6 +3066,7 @@ def check(win):
     root_beginner_nav_checks(win)
     scope_filter_row_checks(win)
     root_red_checks(win)
+    switch_stays_put_checks(win)
     pump(int(float(os.environ.get("MW_SETTLE", "0")) * 1000))      # the demo's late device (45 s) joins before any look is judged: the 7-tile Map is the tight one
     for style, theme, *ux in LOOKS:
         cfg.set("appearance.ux", ux[0] if ux else "Old")

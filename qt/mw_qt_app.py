@@ -2432,12 +2432,21 @@ class Window(QtWidgets.QMainWindow):
             not self.beginner_mode
         for b, text in ((self.start_btn, T(mw.tr("btn_start"))),
                         (self.stop_btn, T(mw.tr("btn_stop"))),
-                        (self.more_btn, T("More"))):
+                        (self.more_btn, T("More views"))):
             b.setText(f"[ {text} ]" if term else text)
         for b in (self.btn_beginner, self.btn_advanced):
             name = T("Beginner") if b is self.btn_beginner else T("Advanced")
             name = name.lower() if term else name
             b.setText(f"[{name}]" if term and b.isChecked() else name)
+            # room for the widest form (bold, bracketed), so the switch is
+            # the same size, and so in the same place, in both modes
+            b.ensurePolished()
+            f = b.font()
+            f.setBold(True)
+            word = name if name[:1].isupper() else name.capitalize()
+            fm = QtGui.QFontMetrics(f)
+            b.setFixedWidth(max(fm.horizontalAdvance(f"[{word}]"),
+                                fm.horizontalAdvance(f"[{word.lower()}]")) + 34)
         if self.style_name() == "Root":
             self.hdr_title.setText(
                 "root@miniwireshark:~#" if term else
@@ -2542,9 +2551,9 @@ class Window(QtWidgets.QMainWindow):
         self.export_btn = QtWidgets.QPushButton(
             T("Export ▾").replace("▾", "").strip())   # Qt draws the arrow
         self.session_btn = QtWidgets.QPushButton(T("Demo"))
-        self.more_btn = QtWidgets.QPushButton(T("More"))
-        self.more_btn.setToolTip(T("Export, Demo Mode, network card and "
-                                   "capture filter"))
+        self.more_btn = QtWidgets.QPushButton(T("More views"))
+        self.more_btn.setToolTip(T("The Advanced views, Export, Demo Mode, "
+                                   "network card and capture filter"))
         self.export_menu = QtWidgets.QMenu(self)
         self.session_menu = QtWidgets.QMenu(self)
         self.more_menu = QtWidgets.QMenu(self)
@@ -2581,6 +2590,12 @@ class Window(QtWidgets.QMainWindow):
         has_export = bool(self.export_menu.actions())
         self.export_btn.setEnabled(has_export)       # D-DISABLED: visible,
         self.export_btn.setToolTip("" if has_export else NOT_YET_text())
+        mm.addSeparator()
+        for n in [n for n in mw.TAB_ORDER if n in ADVANCED_TABS and
+                  n in getattr(self, "tabs", {})]:
+            a = mm.addAction(T("%s (Advanced)") %
+                             split_emoji(self.tab_label(n))[1])
+            a.triggered.connect(lambda _c=False, name=n: self.goto(name))
         mm.addSeparator()
         a = mm.addAction(T("Network card and capture filter (Advanced)"))
         a.triggered.connect(lambda: self.set_beginner(False))
@@ -2981,7 +2996,9 @@ class Window(QtWidgets.QMainWindow):
         self._arrange_capture()
         self.cap_left.setMinimumWidth(self.cap_flow.line_width() if one
                                       else 0)
-        self.search.setMinimumWidth(self.SEARCH_MIN if one else 100)
+        # one width per width class: it never breathes as the row changes
+        self.search.setFixedWidth(self.SEARCH_MIN if self.width() < 1280 else
+                                  220 if self.width() < 1600 else 260)
         self.iface_box.setMinimumWidth(140 if one else 160)
         # in the row the bar never holds the window wide: a narrower
         # window puts it back under the header instead (resizeEvent)
@@ -2996,7 +3013,7 @@ class Window(QtWidgets.QMainWindow):
         outer = bar.layout()
         outer.setAlignment(self.session_box, Qt.AlignVCenter)
         self.header.layout().setContentsMargins(
-            *((12, 8, 12, 8) if one else (16, 8, 16, 8)))
+            *((12, 8, 16, 8) if one else (16, 8, 16, 8)))
         if one == inside and getattr(self, "_header_form", None) == \
                 (self.style_name(), one):
             return
@@ -4313,29 +4330,32 @@ PAGE_HEAD_QSS = {
 }
 
 
+# The Beginner / Advanced switch ends every header: the row is filled from the
+# left, so the control just pressed stays where it was, whatever appears or
+# leaves before it
 HEADER_ORDER = {        # (two rows, one merged row) per style
-    "": ("mark title sub * search_lbl search key seg ov help explain settings",
-         "mark title bar * search_lbl search key seg ov help explain settings"),
-    "Sleek": ("mark title * search key * seg ov help explain settings",
-              "mark title bar search key seg ov help explain settings"),
-    "Signal / Voltage": ("mark title sub * seg search key ov help explain settings",
-                         "mark title bar seg search key ov help explain settings"),
-    "Atlas": ("search key * mark title * seg ov help explain settings",
-              "mark title bar search key seg ov help explain settings"),
-    "Scope": ("mark title * seg search key ov help explain settings",
-              "mark title bar seg search key ov help explain settings"),
-    "Fiber": ("mark title sub * search key seg ov help explain settings",
-              "mark title bar * search key seg ov help explain settings"),
-    "Blueprint": ("mark title sub * seg search key ov help explain settings",
-                  "mark title bar seg search key ov help explain settings"),
-    "Studio": ("mark title * seg * search key ov help explain settings",
-               "mark title bar seg search key ov help explain settings"),
-    "Swiss": ("mark title sub * search key seg ov settings help explain",
-              "mark title bar search key seg ov settings help explain"),
-    "Root": ("title sub * seg search key ov help explain settings",
-             "title bar seg search key ov help explain settings"),
-    "Phosphor": ("title sub * seg search key ov help explain settings",
-                 "title bar seg search key ov help explain settings"),
+    "": ("mark title sub * search_lbl search key ov help explain settings seg",
+         "mark title bar * search_lbl search key ov help explain settings seg"),
+    "Sleek": ("mark title * search key * ov help explain settings seg",
+              "mark title bar search key ov help explain settings seg"),
+    "Signal / Voltage": ("mark title sub * search key ov help explain settings seg",
+                         "mark title bar search key ov help explain settings seg"),
+    "Atlas": ("search key * mark title * ov help explain settings seg",
+              "mark title bar search key ov help explain settings seg"),
+    "Scope": ("mark title * search key ov help explain settings seg",
+              "mark title bar search key ov help explain settings seg"),
+    "Fiber": ("mark title sub * search key ov help explain settings seg",
+              "mark title bar * search key ov help explain settings seg"),
+    "Blueprint": ("mark title sub * search key ov help explain settings seg",
+                  "mark title bar search key ov help explain settings seg"),
+    "Studio": ("mark title * * search key ov help explain settings seg",
+               "mark title bar search key ov help explain settings seg"),
+    "Swiss": ("mark title sub * search key ov settings help explain seg",
+              "mark title bar search key ov settings help explain seg"),
+    "Root": ("title sub * search key ov help explain settings seg",
+             "title bar search key ov help explain settings seg"),
+    "Phosphor": ("title sub * search key ov help explain settings seg",
+                 "title bar search key ov help explain settings seg"),
 }
 
 
