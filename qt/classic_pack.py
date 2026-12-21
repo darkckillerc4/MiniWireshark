@@ -1169,6 +1169,19 @@ def _box(p, r, k, fill=None):
     p.drawRect(QtCore.QRectF(*r).adjusted(0.5, 0.5, -0.5, -0.5))
 
 
+def _two_lines(text, fm, wide):
+    """Whole words on at most two lines; only a third line's worth is elided."""
+    words, out = str(text).split(), []
+    while words and len(out) < 2:
+        n = 1
+        while n < len(words) and fm.horizontalAdvance(" ".join(words[:n + 1])) <= wide:
+            n += 1
+        out.append(" ".join(words[:n])); words = words[n:]
+    if words:
+        out[-1] = out[-1] + " " + " ".join(words)
+    return [fm.elidedText(x, Qt.ElideRight, wide) for x in out]
+
+
 def _plain_protocols(rows):
     """Beginner reads what each protocol is for (the style engine's words)."""
     eng = sys.modules.get("mw_qt_style")
@@ -1236,6 +1249,10 @@ def paint_dashboard(p, w, h, d):
     # status dot is paired with the words (never colour alone)
     ft = _font(19, True)
     fm = QtGui.QFontMetrics(ft)
+    fb = _font(13)
+    bfm = QtGui.QFontMetrics(fb)
+    lines = _two_lines(detail, bfm, int(w - 2 * m - 18))      # the sentence that says what is wrong is never cut mid-word
+    extra = max(0, len(lines) - 1) * bfm.lineSpacing()
     p.setBrush(_hex(tone))
     p.setPen(Qt.NoPen)
     p.drawRect(QtCore.QRectF(m, m + fm.ascent() - 10, 10, 10))
@@ -1243,19 +1260,20 @@ def paint_dashboard(p, w, h, d):
     p.setPen(_hex(k["heading_fg"]))
     p.drawText(QtCore.QPointF(m + 18, m + fm.ascent()),
                fm.elidedText(head, Qt.ElideRight, int(w - 2 * m - 18)))
-    if detail:
-        fb = _font(13)
-        p.setFont(fb)
-        p.setPen(_hex(k["muted_fg"]))
-        bfm = QtGui.QFontMetrics(fb)
-        p.drawText(QtCore.QPointF(m + 18, m + fm.height() + 4 + bfm.ascent()),
-                   bfm.elidedText(detail, Qt.ElideRight, int(w - 2 * m - 18)))
+    p.setFont(fb)
+    p.setPen(_hex(k["muted_fg"]))
+    for i, line in enumerate(lines):
+        p.drawText(QtCore.QPointF(m + 18, m + fm.height() + 4 + bfm.ascent() + i * bfm.lineSpacing()), line)
     wide = w >= 1000
-    y = m + (76 if wide else 56)
-    ch = 300 if wide else 190
+    y = m + (76 if wide else 56) + extra
+    ch = 300 if wide else 190 - extra          # narrow: the page still ends on the first screen
     cw = int((w - 2 * m - 12) * (0.64 if wide else 1.0))
     # ---- chart panel
     down, up = list(d["bytes_down"]), list(d["bytes_up"])
+    pkts = list(d.get("packets") or [0])
+    if not live:      # the last reading ends at the last second that carried anything, not in the empty seconds since Stop
+        end = next((i + 1 for i in range(len(down) - 1, -1, -1) if down[i] or up[i]), len(down))
+        down, up, pkts = down[:end], up[:end], pkts[:end]
     first = next((i for i, v in enumerate(down) if v or up[i]),
                  max(0, len(down) - 20))
     first = max(0, min(first, len(down) - 20))
@@ -1295,7 +1313,7 @@ def paint_dashboard(p, w, h, d):
         rows = ((_tr("Devices online" if live else "Devices seen"), str(online)),
                 (_tr("Upload"), mw.format_rate(_now(up))),
                 (_tr("Packets per second"),
-                 str(round(_now(d.get("packets") or [0])))))
+                 str(round(_now(pkts)))))
         fl, fv = _font(13), _font(16, True, True)
         for i, (lab, val) in enumerate(rows):
             yy = y + 34 + i * 25
@@ -1319,7 +1337,7 @@ def paint_dashboard(p, w, h, d):
         rows = ((_tr("Devices online" if live else "Devices seen"), str(len(devices))),
                 (_tr("Upload"), mw.format_rate(_now(up))),
                 (_tr("Packets per second"),
-                 str(round(_now(d.get("packets") or [0])))))
+                 str(round(_now(pkts)))))
         cwid = (w - 2 * m - 32) / 3
         for i, (lab, val) in enumerate(rows):
             x0 = m + 16 + i * cwid

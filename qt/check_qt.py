@@ -2337,6 +2337,40 @@ def phosphor_readout_checks(win):
             fail(f"Phosphor {wide}: the readout's one-line form is not on the scope")
 
 
+def legacy_dash_checks(win):
+    """Legacy Dashboard: a long verdict wraps instead of being cut, and after Stop the figures are the last reading, not zeros."""
+    eng = qa.load_style_engine()
+    if eng is None:
+        return
+    cp = eng._classic()
+    cfg.set("appearance.ux", "Old"); cfg.set("appearance.mode", "Legacy"); cfg.set("appearance.theme", "Light")
+    mw.set_modern("Legacy", "Sleek"); win.apply_style(); pump(200)
+    fm = QtGui.QFontMetrics(cp._font(13))
+    long = "Brother HL-L2350DW used an unencrypted protocol (FTP), Wi-Fi signal (this computer), and one more thing"
+    lines = cp._two_lines(long, fm, 460)
+    if len(lines) != 2 or lines[0].endswith("\u2026") or not long.startswith(lines[0]):
+        fail(f"legacy dash: the verdict is not wrapped whole: {lines}")
+    d = dict(bytes_down=[0] * 4 + [5000] * 30 + [0] * 12, bytes_up=[0] * 4 + [700] * 30 + [0] * 12, packets=[9] * 34 + [0] * 12,
+             devices=[], protocols=[["TLS", 5000]], status={})
+    was = cp._live
+    drawn = []
+
+    class Rec(QtGui.QPainter):
+        def drawText(self, *a):
+            drawn.extend(x for x in a if isinstance(x, str))
+            return super().drawText(*a)
+
+    img = QtGui.QImage(1024, 700, QtGui.QImage.Format_ARGB32_Premultiplied)
+    q = Rec(img)
+    try:
+        cp._live = lambda: False
+        cp.paint_dashboard(q, 1024, 700, d)
+    finally:
+        cp._live = was; q.end()
+    if mw.format_rate(700) not in drawn:
+        fail(f"legacy dash (stopped): the upload tile does not keep the last reading {mw.format_rate(700)!r}")
+
+
 def check(win):
     if os.environ.get("MW_OVERLAP_ONLY"):
         return overlap_only(win)
@@ -2394,6 +2428,7 @@ def check(win):
     upload_chart_checks(win)
     beginner_protocol_checks(win)
     phosphor_readout_checks(win)
+    legacy_dash_checks(win)
     pump(int(float(os.environ.get("MW_SETTLE", "0")) * 1000))      # the demo's late device (45 s) joins before any look is judged: the 7-tile Map is the tight one
     for style, theme, *ux in LOOKS:
         cfg.set("appearance.ux", ux[0] if ux else "Old")

@@ -3361,7 +3361,7 @@ class Window(QtWidgets.QMainWindow):
             "Blueprint": (T("Page %d of %d") % (vis.index(name) + 1, len(vis))   # the views this mode has
                           if name in vis else "") if self.beginner_mode else T("MiniWireshark") + f" · {T('Sheet')} "
                          f"{self._roman(n)}/{self._roman(total)}",
-            "": T({"idle": "Stopped", "live": "Watching",      # Tk's state
+            "": T({"live": "Watching",      # Tk's state; idle: "Not watching" beside it is the one word
                    "demo": "Demo data",
                    "offline": "Reading a file, not live",
                    "session": "Saved session, not live"}.get(
