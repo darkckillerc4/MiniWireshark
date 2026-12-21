@@ -1226,27 +1226,32 @@ class PacketsView(QtTab):
         lay.setSpacing(8)
         bar = self.bar = toolbar(lay)
         self.expr = QtWidgets.QLineEdit()
-        self.expr.setMinimumWidth(420)
+        self.expr.setMinimumWidth(260)
         self.expr.setObjectName("filterExpr")
         self.expr.setClearButtonEnabled(True)
         self.expr.setAccessibleName(T("Display filter"))
-        self.expr.setPlaceholderText("proto:dns  ip:192.168.1.20  "
-                                     "port:443  -site:example.com")
-        self.expr.setToolTip(T(
+        self.expr.setPlaceholderText(T("Example: port:443"))
+        self.expr.setToolTip(T("The capture filter limits what is recorded; this one only hides rows.") + "\n" + T(
             "Terms are ANDed, “or” separates alternatives, -term or not "
             "term negates. Fields: proto: ip: src: dst: port: sport: "
             "dport: site: device: dir: mac: stream: sev: len>N len<N, the "
             "word “marked”, or any word."))
         self.expr.returnPressed.connect(self.apply)
-        bar.addWidget(self.expr, role="filter")
         self.apply_btn = QtWidgets.QPushButton(T("Apply"))
         self.apply_btn.clicked.connect(self.apply)
-        bar.addWidget(self.apply_btn)
+        pair_w = QtWidgets.QWidget()               # Apply stands beside its own field, never past the switch
+        pl = QtWidgets.QHBoxLayout(pair_w)
+        pl.setContentsMargins(0, 0, 0, 0)
+        pl.setSpacing(8)
+        pl.addWidget(self.expr, 1)
+        pl.addWidget(self.apply_btn)
+        bar.addWidget(pair_w, role="filter")
         self.follow = bars().Toggle(T("Follow new packets"), T("follow"))
         self.follow.setChecked(True)
         bar.addWidget(self.follow)
-        bar.lead = {"Root": "$ tshark -Y", "Phosphor": T("FILTER") + ">", "Atlas": T("Display filter") + " \u2014",
-                    "Signal": T("Display filter")}
+        only = T("Show only:")                   # one label in every look; Blueprint and Scope caption the field themselves
+        bar.lead = {"Root": "$ tshark -Y", "Phosphor": T("FILTER") + ">", "Atlas": T("Show only") + " \u2014",
+                    "Signal": only, "Sleek": only, "Fiber": only, "Studio": only, "Swiss": only, "": only}
         self.err = empty_line()
         self.err.hide()                     # shown only with an error
         lay.addWidget(self.err)
@@ -1355,12 +1360,17 @@ class PacketsView(QtTab):
         return super().eventFilter(obj, ev)
 
     _cw = {}
+    _dropped = ()
 
     def _squeeze(self):
-        """The Info column keeps 150 px; Source and Destination give up the rest of what is missing (never below 110)."""
+        """The Info column keeps 240 px (a sentence): Source and Destination give up what is missing (never below 110),
+        then Conn. and Length step out (both are in the packet's details)."""
         t = self.table
         if self._mode in self.ONE_COL:
             return
+        for i in self._dropped:
+            t.setColumnHidden(i, False)
+        self._dropped = []
         shown = [i for i in range(t.model().columnCount()) if not t.isColumnHidden(i)]
         info = shown[-1] if shown else 7
         avail = t.viewport().width()
@@ -1368,7 +1378,7 @@ class PacketsView(QtTab):
             if i in self._cw and i in shown:
                 t.setColumnWidth(i, self._cw[i])
         used = sum(t.columnWidth(i) for i in shown if i != info)
-        keep = 130 if self._mode == "margin" else 150
+        keep = 200 if self._mode == "margin" else 240
         short = used + keep - avail
         if short > 0:
             for i in (2, 3):
@@ -1376,6 +1386,11 @@ class PacketsView(QtTab):
                     cut = min(short, max(0, t.columnWidth(i) - 110))
                     t.setColumnWidth(i, t.columnWidth(i) - cut)
                     short -= cut
+            for i in (6, 5):
+                if i in shown and short > 0:
+                    short -= t.columnWidth(i)
+                    t.setColumnHidden(i, True)
+                    self._dropped.append(i)
 
     def resizeEvent(self, ev):
         super().resizeEvent(ev)
@@ -1714,7 +1729,7 @@ class PacketsView(QtTab):
         """Column widths; a header always fits its (translated, capitalised) words."""
         hdr = self.table.horizontalHeader()
         fm = hdr.fontMetrics()
-        base = (64, 86, 170, 170, 76, 64, 56)
+        base = (52, 70, 170, 170, 78, 60, 52)
         if mode == "board":
             base = (80, 96, 230, 230, 120, 90, 80)
         elif mode == "console":
@@ -1734,6 +1749,7 @@ class PacketsView(QtTab):
         """The list's own form per look: delegates, columns, row height."""
         t = self.table
         hdr = t.horizontalHeader()
+        self._dropped = []
         for i in range(8):
             t.setColumnHidden(i, False)
             t.setItemDelegateForColumn(i, None)

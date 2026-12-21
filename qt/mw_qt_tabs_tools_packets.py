@@ -457,9 +457,9 @@ class TypeHead(QtWidgets.QWidget):
             tx(c, p, 52, y, T("No."), f, mu, 46, "r")
             tx(c, p, 64, y, T("Time") + (" (s)" if v.ctx.time_zero() else ""), f, mu, 70)
             tx(c, p, 140, y, T("From > to"), f, mu, 120)
-            tx(c, p, x2, y, T("Protocol"), f, mu, 56)
-            tx(c, p, x2 + 102, y, T("Bytes"), f, mu, 44, "r")
-            tx(c, p, x2 + 120, y, T("Info"), f, mu, 80)
+            tx(c, p, x2, y, T("Protocol"), f, mu, 76)          # "Protocol" read "Protoc..." at 56
+            tx(c, p, x2 + 124, y, T("Bytes"), f, mu, 44, "r")
+            tx(c, p, x2 + 142, y, T("Info"), f, mu, 80)
             c.eng.hline(p, 0, W, self.height() - .5, t["border"], 1)
             p.end()
             return
@@ -543,7 +543,7 @@ class LogDelegate(_OneCol):
                                            v.addr(d["dst_ip"], d["dst_mac"])), f, fg, min(w * .36, 360))
         x2 = x + 132 + min(w * .36, 360) + 10
         tx(c, p, x2, cy, str(d["proto"]).lower(), f, mu if sel else kind_col(c, d["proto"]), 54)
-        tx(c, p, x2 + 102, cy, str(d["length"]), f, mu, 44, "r")      # right edge, as the "Bytes" heading
+        tx(c, p, x2 + 124, cy, str(d["length"]), f, mu, 44, "r")      # right edge, as the "Bytes" heading
         info = v.model_.data(idx.siblingAtColumn(7))
-        tx(c, p, x2 + 120, cy, info, f, fg, r.right() - x2 - 126)
+        tx(c, p, x2 + 142, cy, info, f, fg, r.right() - x2 - 148)
         p.restore()

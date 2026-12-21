@@ -2116,6 +2116,7 @@ def tools_checks(win, tag, style, w):
         if name in win.visible_names():
             _sev_mark_check(win, tag, name)
     if w == 1440:
+        _info_column_check(win, tag)
         _repeat_count_check(win, tag)
         if style == "Sleek" and tag.split("/")[1:2] == ["Light"]:
             _tools_source_checks(tag)
@@ -2160,6 +2161,20 @@ def _sev_mark_check(win, tag, name):
             if x.width() > 1 and x.height() > 1:
                 fail(f"{tag}/{name}: the severity mark covers {s[:30]!r}")
                 return
+
+
+def _info_column_check(win, tag):
+    """The plain-English Info column is not the one that is cut (M-118): at 1440 px it keeps room for a sentence."""
+    if "packets" not in win.visible_names():
+        return
+    win.goto("packets"); pump(200)
+    view = win.tabs["packets"]
+    t = view.table
+    if view._mode in view.ONE_COL or t.isColumnHidden(7):
+        return
+    seen = min(t.columnWidth(7), t.viewport().width() - t.columnViewportPosition(7))
+    if seen < 180:
+        fail(f"{tag}/packets: the Info column shows {seen} px")
 
 
 def _repeat_count_check(win, tag):
