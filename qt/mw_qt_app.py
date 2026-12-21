@@ -2839,6 +2839,8 @@ class Window(QtWidgets.QMainWindow):
         names = self.visible_names()
         self.nav.set_form(kind, mark, names)
         self._repolish(self.nav)
+        if kind == "tmux" and self.beginner_mode:      # its own row: the 34 px
+            self.nav.layout().setContentsMargins(4, 0, 4, 0)     # keys fill it
         room = self.width() - 8
         if kind not in ("side", "wrap"):
             # one measuring rule for every bar: as built; without icons;
@@ -5035,10 +5037,23 @@ def chrome_qss(k, look):
     }
     return forms.get(look, "") + \
         _nav_shape_qss(look) + \
+        (ROOT_BEGINNER_NAV.format(k=k) if look == "Root" else "") + \
         """QFrame#nav[navKind="top"] QPushButton#navItem,
         QFrame#nav[navKind="line"] QPushButton#navItem {
             min-height:32px; max-height:32px; }""" + \
         "QToolButton#headerButton::menu-indicator { image:none; width:0; }"
+
+
+# Root, Beginner: the window list is a row of its own above the status line
+# (tmux keeps it at the bottom), big enough to press
+ROOT_BEGINNER_NAV = """
+    QFrame#nav[navBeg="true"][navKind="tmux"] QPushButton#navItem {{
+        min-height:34px; max-height:34px; font-size:14px; padding:0 12px; }}
+    QFrame#nav[navBeg="true"][navKind="tmux"] QPushButton#navItem:hover {{
+        background:{k[pressed]}; }}
+    QFrame#nav[navBeg="true"][navKind="tmux"] QPushButton#navItem:checked {{
+        background:{k[fg]}; color:{k[bg]}; }}
+"""
 
 
 def _nav_shape_qss(look):

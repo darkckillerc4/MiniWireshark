@@ -2897,6 +2897,23 @@ def nav_bar_checks(win):
                     fail(f"{tag}/{w}: the group name is {mw.wcag_contrast(ink, ground):.2f}:1")
 
 
+def root_beginner_nav_checks(win):
+    """Root, Beginner: the window list is its own 34 px row above the status line."""
+    if "Root" not in [x[0] for x in LOOKS]:
+        return
+    cfg.set("appearance.mode", "Modern"); cfg.set("appearance.modern_style", "Root"); cfg.set("appearance.theme", "Dark")
+    mw.set_modern("Modern", "Root"); win.apply_style()
+    win.set_beginner(True)
+    for w, h in SIZES + [(1920, 1000)]:
+        win.resize(w, h); pump(300); win.goto("devices"); pump(150)
+        nav = win.nav
+        if nav.parentWidget() is win.status or nav.mapTo(win, QtCore.QPoint(0, nav.height())).y() > win.status.mapTo(win, QtCore.QPoint(0, 0)).y() + 1:
+            fail(f"Root/beginner/{w}: the window list shares the status line")
+        if any(b.height() < 34 for b in nav.buttons.values() if b.isVisible()):
+            fail(f"Root/beginner/{w}: a window name is under 34 px")
+    win.set_beginner(False); pump(150)
+
+
 def check(win):
     try:
         m1c_checks(win)
@@ -2970,6 +2987,7 @@ def check(win):
     swiss_one_red_checks(win)
     studio_labels_checks(win)
     nav_bar_checks(win)
+    root_beginner_nav_checks(win)
     pump(int(float(os.environ.get("MW_SETTLE", "0")) * 1000))      # the demo's late device (45 s) joins before any look is judged: the 7-tile Map is the tight one
     for style, theme, *ux in LOOKS:
         cfg.set("appearance.ux", ux[0] if ux else "Old")
