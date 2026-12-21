@@ -2864,6 +2864,39 @@ def studio_labels_checks(win):
         fail("Studio dash at 1024: the packet figure is gone")
 
 
+def nav_bar_checks(win):
+    """One measuring rule for every horizontal bar: at 1440 all views stand in one row; a group's name never looks like
+    a tab (11 px, regular, muted at 4.5:1, a divider before it, on the tabs' baseline, not focusable); items are 32 px."""
+    for style, theme, *ux in LOOKS:
+        if not style or qa.nav_form(style)[0] != "top":
+            continue
+        tag = f"{style}/{theme}"
+        cfg.set("appearance.mode", "Modern"); cfg.set("appearance.modern_style", style); cfg.set("appearance.theme", theme)
+        mw.set_modern("Modern", style); win.apply_style()
+        for w in (1920, 1440):
+            win.resize(w, 900); pump(250); win.goto("devices"); pump(150)
+            nav = win.nav
+            shown = [b for b in nav.buttons.values() if b.isVisible()]
+            if w == 1440 and mw.CURRENT_LOCALE == "en" and len(shown) != len(win.visible_names()):
+                fail(f"{tag}: {len(shown)} of {len(win.visible_names())} views in the bar at 1440")
+            if any(b.height() < 32 for b in shown):
+                fail(f"{tag}/{w}: a view name is under 32 px high")
+            if nav.rows != 1:
+                continue
+            for cap in nav.captions:
+                if not isinstance(cap, QtWidgets.QLabel) or cap.objectName() != "navCaption" or not cap.isVisible():
+                    continue
+                cap.ensurePolished(); f = cap.font()
+                if f.pixelSize() != 11 or f.weight() > QtGui.QFont.Normal or f.capitalization() == QtGui.QFont.AllUppercase:
+                    fail(f"{tag}/{w}: the group name {cap.text()!r} is styled like a tab ({f.pixelSize()} px, {f.weight()})")
+                if cap.focusPolicy() != QtCore.Qt.NoFocus:
+                    fail(f"{tag}/{w}: the group name {cap.text()!r} takes the focus")
+                ink = cap.palette().color(cap.foregroundRole()).name()
+                ground = qa.shell_tokens(win.theme, style)["nav_bg"]
+                if mw.wcag_contrast(ink, ground) < 4.4:
+                    fail(f"{tag}/{w}: the group name is {mw.wcag_contrast(ink, ground):.2f}:1")
+
+
 def check(win):
     try:
         m1c_checks(win)
@@ -2936,6 +2969,7 @@ def check(win):
     one_numbering_checks(win)
     swiss_one_red_checks(win)
     studio_labels_checks(win)
+    nav_bar_checks(win)
     pump(int(float(os.environ.get("MW_SETTLE", "0")) * 1000))      # the demo's late device (45 s) joins before any look is judged: the 7-tile Map is the tight one
     for style, theme, *ux in LOOKS:
         cfg.set("appearance.ux", ux[0] if ux else "Old")

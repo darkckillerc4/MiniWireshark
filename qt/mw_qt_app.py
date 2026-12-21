@@ -1177,14 +1177,14 @@ class NavBar(QtWidgets.QFrame):
 
     # ---- building ------------------------------------------------------
     def set_form(self, kind, mark, names, captions=True, rows=1,
-                 joined=False, compact=False):
+                 joined=False, icons=True, tight=False):
         """kind: top / line / tmux (one row), side (a column); rows=2 is
         the narrow form of a bar (design §4): the four groups, then the
         shown group's views, every name whole: on one row (joined) when
         that fits, else the views on a second row."""
         self.kind, self.mark, self.rows = kind, mark, rows
-        self.compact = compact
-        self.setProperty("navCompact", compact)
+        self.icons, self.tight = icons, tight
+        self.setProperty("navTight", tight)
         self.setProperty("mwStyle", self.win.style_name())
         self.joined = joined and rows == 2 and kind != "side"
         self.with_captions = captions
@@ -1292,37 +1292,27 @@ class NavBar(QtWidgets.QFrame):
             else:
                 top.addStretch(1)
         last = None
+        per = {}
+        for name in self.order:
+            per[mw.tab_group_of(name)] = per.get(mw.tab_group_of(name), 0) + 1
         for name in self.order:
             gi = mw.tab_group_of(name)
             if rows == 2 and not side:
                 pass                              # the first row names it
-            elif gi != last and kind != "tmux" and not captions:
-                if not side and last is not None:
-                    row.addSpacing(6)         # a bar between the groups
-                    row.addWidget(self._group_sep())
-                    row.addSpacing(6)
-                last = gi
             elif gi != last and kind != "tmux":
-                cap = QtWidgets.QLabel(self.caption_text(gi))
-                cap.setObjectName("navCaption")
-                if compact:
-                    # 12 px floor, the item's own family: one baseline
-                    cap.setStyleSheet("padding:0 2px;font-size:12px;" + (
-                        "font-family:'Cascadia Mono','Consolas',"
-                        "'DejaVu Sans Mono',monospace;font-weight:600;"
-                        if self.win.style_name() == "Scope" else ""))
-                key = self.win.shortcut_text(f"group{gi + 1}")
-                if key:
-                    cap.setToolTip(key)
-                self.captions.append(cap)
-                if not side:
-                    if last is not None and kind != "tmux":
-                        row.addSpacing(8)
+                if side:
+                    if captions:
+                        row.addWidget(self._caption(gi), 0, Qt.AlignVCenter)
+                else:       # a flat row: a divider, then a quiet caption that
+                    if last is not None:          # nobody takes for a tab
+                        row.addSpacing(8 if tight else 20)
                         row.addWidget(self._group_sep())
                         row.addSpacing(8)
-                    else:
-                        row.addSpacing(6)
-                row.addWidget(cap, 0, Qt.AlignVCenter)
+                    if captions and per[gi] > 1:  # one view: the divider says it
+                        cap = self._caption(gi)
+                        self._quiet_caption(cap, gi)
+                        row.addWidget(cap, 0, Qt.AlignVCenter)
+                        row.addSpacing(4)
                 last = gi
             b = QtWidgets.QPushButton()
             b.setObjectName("navItem")
@@ -1335,7 +1325,7 @@ class NavBar(QtWidgets.QFrame):
             b.setProperty("group", gi)
             b.clicked.connect(lambda _c=False, n=name: self.picked.emit(n))
             b.installEventFilter(self)
-            if compact:
+            if tight:
                 b.setStyleSheet(self._compact_css())
             self.buttons[name] = b
             row.addWidget(b)
@@ -1369,10 +1359,27 @@ class NavBar(QtWidgets.QFrame):
             QtCore.QTimer.singleShot(0, self._fit_arrows)
 
     def _compact_css(self):
-        small = self.win.style_name() in ("Scope", "Studio")
-        return (("padding:0 5px;" if self.win.style_name() == "Atlas"
-                 else "padding:0 3px;") + " letter-spacing:0;" +
-                (" font-size:12px;" if small else ""))
+        """The tightest one row: 8 px each side of a name, never less."""
+        return "padding:0 8px; letter-spacing:0;"
+
+    def _caption(self, gi):
+        cap = QtWidgets.QLabel(self.caption_text(gi))
+        cap.setObjectName("navCaption")
+        key = self.win.shortcut_text(f"group{gi + 1}")
+        if key:
+            cap.setToolTip(key)
+        self.captions.append(cap)
+        return cap
+
+    def _quiet_caption(self, cap, gi):
+        """A group's name in a flat row: 11 px, regular, muted, sentence
+        case, on the tabs' baseline, no hover and no focus."""
+        k = self.win.shell_k
+        cap.setText(T(mw.TAB_GROUPS[gi][0]))
+        ink = reach(k["muted"], k["fg"], k["nav_bg"], 4.5)
+        cap.setStyleSheet(
+            f"color:{ink}; font-size:11px; font-weight:400; padding:2px 0 0 0;"
+            " background:transparent; border:0; letter-spacing:0;")
 
     def _wrap_form(self, captions):
         """Classic's tab strip (Legacy with UX Old): every view name in its
@@ -1422,6 +1429,91 @@ class NavBar(QtWidgets.QFrame):
             box.layout().addWidget(b)
         self.sync()
 
+    # ---- each style's own item shape (the places stay the same) ----------
+    def paintEvent(self, ev):
+        super().paintEvent(ev)
+        look = self.win.style_name()
+        if self.kind != "top" or look not in ("Sleek", "Scope", "Fiber",
+                                              "Blueprint"):
+            return
+        items = [b for b in self.buttons.values() if b.isVisible()]
+        if not items:
+            return
+        k = self.win.shell_k
+        mix, C = mw._hex_mix, QtGui.QColor
+        rows = {}                  # one run per row and group
+        for b in sorted(items, key=lambda b: (b.y(), b.x())):
+            rows.setdefault((b.y(), b.property("group")), []).append(b)
+        p = QtGui.QPainter(self)
+        p.setRenderHint(QtGui.QPainter.Antialiasing, look in ("Sleek", "Fiber"))
+        if look == "Sleek":        # pill segments on one soft track per group
+            p.setPen(Qt.NoPen)
+            p.setBrush(C(mix(k["nav_bg"], k["fg"], .07)))
+            for run in rows.values():
+                r = run[0].geometry().united(run[-1].geometry())
+                p.drawRoundedRect(QtCore.QRectF(r).adjusted(-3, 0, 3, 0),
+                                  r.height() / 2, r.height() / 2)
+        elif look == "Blueprint":  # ruled cells, like a title block
+            line = QtGui.QPen(C(mix(k["nav_bg"], k["fg"], .55)), 1)
+            for run in rows.values():
+                r = run[0].geometry().united(run[-1].geometry())
+                for b in run:
+                    if b.isChecked():
+                        p.fillRect(b.geometry(),
+                                   C(mix(k["nav_bg"], k["fg"], .13)))
+                        p.fillRect(b.x(), b.geometry().bottom() - 4, b.width(),
+                                   2, C(k["fg"]))
+                p.setPen(line)
+                p.setBrush(Qt.NoBrush)
+                p.drawRect(r.adjusted(-1, 0, 0, -1))
+                for b in run[1:]:
+                    p.drawLine(b.x() - 1, r.top(), b.x() - 1, r.bottom())
+        elif look == "Scope":      # square channel keys; brackets on the shown
+            for b in items:
+                r = b.geometry().adjusted(0, 0, -1, -1)
+                if not b.isChecked():
+                    p.setPen(QtGui.QPen(C(mix(k["nav_bg"], k["fg"], .28)), 1))
+                    p.drawRect(r)
+                    continue
+                p.setPen(QtGui.QPen(C(k["accent"]), 2))
+                r = b.geometry().adjusted(1, 1, -1, -1)
+                for x, dx in ((r.left(), 7), (r.right(), -7)):
+                    for y, dy in ((r.top(), 7), (r.bottom(), -7)):
+                        p.drawLine(x, y, x + dx, y)
+                        p.drawLine(x, y, x, y + dy)
+        else:                      # Fiber: one hairline, a node at the shown
+            ys = {}
+            for b in items:
+                ys.setdefault(b.y(), []).append(b)
+            for row in ys.values():
+                y = min(self.height() - 4.0, row[0].geometry().bottom() + 1.0)
+                p.setPen(QtGui.QPen(C(mix(k["nav_bg"], k["accent"], .55)), 1))
+                p.drawLine(QtCore.QPointF(min(b.x() for b in row), y),
+                           QtCore.QPointF(max(b.geometry().right()
+                                              for b in row), y))
+                for b in row:
+                    if b.isChecked():
+                        p.setPen(Qt.NoPen)
+                        p.setBrush(C(k["accent"]))
+                        p.drawEllipse(QtCore.QPointF(
+                            b.geometry().center().x(), y), 3.5, 3.5)
+        p.end()
+
+    def _lamp(self, on):
+        """Signal: a square lamp in front of each tab, lit when selected."""
+        k = self.win.shell_k
+        pm = QtGui.QPixmap(10, 10)
+        pm.fill(QtGui.QColor(k["accent"] if on else k["nav_bg"]))
+        p = QtGui.QPainter(pm)
+        p.setPen(QtGui.QPen(QtGui.QColor(k["fg"] if on else k["muted"]), 2))
+        p.drawRect(1, 1, 8, 8)
+        p.end()
+        ic = QtGui.QIcon()
+        for mode in (QtGui.QIcon.Normal, QtGui.QIcon.Active):
+            for state in (QtGui.QIcon.Off, QtGui.QIcon.On):
+                ic.addPixmap(pm, mode, state)
+        return ic
+
     def _group_sep(self):
         if self.win.style_name() == "Phosphor":     # the terminal's own bar
             bar = QtWidgets.QLabel("|")
@@ -1456,7 +1548,9 @@ class NavBar(QtWidgets.QFrame):
         """The pack's line icon for the view (not in the terminal styles,
         which are text only, nor in Swiss, which is type only)."""
         look = self.win.style_name()
-        if getattr(self, "compact", False):
+        if look == "Signal / Voltage":      # lamps are its form, not icons:
+            return self._lamp(on)           # they stay when the row is tight
+        if not getattr(self, "icons", True):
             return None
         if look in ("", "Root", "Phosphor", "Swiss", "Scope"):   # words
             return None
@@ -1481,7 +1575,7 @@ class NavBar(QtWidgets.QFrame):
             num = self.order.index(name) + 1 if name in self.order else 0     # numbered as shown: Beginner never skips a number
             if getattr(self.win, "beginner_mode", False):      # a beginner reads words, not channel numbers
                 return f" {text} "      # the chosen view is the accent colour and an underline (navBeg)
-            return f"[CH{num} {text}]" if on else f" {text} "
+            return f"CH{num} {text}" if on else text
         if look in ("Root", "Phosphor"):
             beg = getattr(self.win, "beginner_mode", False)
             text = text if beg else text.lower()      # Beginner: sentence case as the label is written      # Beginner: words only, no numbers, brackets or key letters
@@ -1527,6 +1621,8 @@ class NavBar(QtWidgets.QFrame):
             b.setAccessibleName(self.badge_name(name, n))
             icon = self.item_icon(name, on)
             b.setIcon(icon if icon is not None else QtGui.QIcon())
+            if icon is not None and self.win.style_name() == "Signal / Voltage":
+                b.setIconSize(QtCore.QSize(10, 10))
             b.setFocusPolicy(Qt.TabFocus if on else Qt.NoFocus)
         gcur = mw.tab_group_of(cur) if cur else -1
         if getattr(self, "rows", 1) == 2 and self.kind != "side":
@@ -1534,6 +1630,7 @@ class NavBar(QtWidgets.QFrame):
                 b.setVisible(b.property("group") == gcur)
             for g in self.group_buttons:
                 g.setChecked(g.property("group") == gcur)
+        self.update()                      # the painted shapes follow
         self.back.setEnabled(self.win.can_back())
         self.fwd.setEnabled(self.win.can_forward())
 
@@ -2741,28 +2838,20 @@ class Window(QtWidgets.QMainWindow):
             mark = ""
         names = self.visible_names()
         self.nav.set_form(kind, mark, names)
+        self._repolish(self.nav)
         room = self.width() - 8
-        if kind == "wrap":
-            # Classic's strip never wraps to 2-3 rows: one row with the
-            # captions, one row without them, else the side list
-            if self.nav.flow_width() > room:
-                self.nav.set_form(kind, mark, names, captions=False)
-            if self.nav.flow_width() > room:
-                kind = "side"
-                self.nav.set_form(kind, mark, names)
-        if kind not in ("side", "wrap") and self.nav.need_width() > room \
-                and self.style_name() in ("Atlas", "Scope", "Studio"):
-            # keep the group captions: first without icons, tighter
-            self.nav.set_form(kind, mark, names, compact=True)
-            self._repolish(self.nav)
-        if kind not in ("side", "wrap") and self.nav.need_width() > room:
-            self.nav.set_form(kind, mark, names, captions=False)
-            if self.nav.need_width() > room:
-                # design §4: the groups, then the shown group's views (on
-                # one row when it fits); never a "More" menu or a cut name
-                self.nav.set_form(kind, mark, names, rows=2, joined=True)
-                if self.nav.need_width() > room:
-                    self.nav.set_form(kind, mark, names, rows=2)
+        if kind not in ("side", "wrap"):
+            # one measuring rule for every bar: as built; without icons;
+            # without captions (the dividers stay); 8 px each side; only
+            # then the two rows (design §4: the groups, then the shown
+            # group's views, on one row when that fits)
+            for form in (dict(icons=False), dict(icons=False, captions=False),
+                         dict(icons=False, captions=False, tight=True),
+                         dict(rows=2, joined=True), dict(rows=2)):
+                if self.nav.need_width() <= room:
+                    break
+                self.nav.set_form(kind, mark, names, **form)
+                self._repolish(self.nav)
         self.status.layout().removeWidget(self.nav)
         self.root_layout.removeWidget(self.nav)
         self.body_layout.removeWidget(self.nav)
@@ -2770,6 +2859,7 @@ class Window(QtWidgets.QMainWindow):
         if kind == "side":
             self.body_layout.insertWidget(0, self.nav)
         elif kind == "tmux" and self.width() >= 1200 and \
+                not self.beginner_mode and \
                 self.nav.need_width() <= self.width() - sum(
                     (it.widget().sizeHint().width() + 8)
                     for it in (self.status.layout().itemAt(i) for i in range(
@@ -4944,11 +5034,25 @@ def chrome_qss(k, look):
         """,
     }
     return forms.get(look, "") + \
-        """QFrame#nav[navCompact="true"] QPushButton#navItem {
-            padding:0 5px; }
-        QFrame#nav[navCompact="true"] QLabel#navCaption {
-            padding:6px 3px 1px 3px; }""" + \
+        _nav_shape_qss(look) + \
+        """QFrame#nav[navKind="top"] QPushButton#navItem,
+        QFrame#nav[navKind="line"] QPushButton#navItem {
+            min-height:32px; max-height:32px; }""" + \
         "QToolButton#headerButton::menu-indicator { image:none; width:0; }"
+
+
+def _nav_shape_qss(look):
+    """The item's own box, where NavBar.paintEvent (or Signal's lamp) draws
+    the shape: no second mark from the shared rules."""
+    bare = "border:0; background:transparent; border-radius:0;"
+    item = 'QFrame#nav[navKind="top"] QPushButton#navItem'
+    if look == "Sleek":
+        return f"{item} {{ border-radius:16px; }}"
+    if look in ("Scope", "Fiber", "Blueprint", "Signal / Voltage"):
+        return (f"{item} {{ {bare} }} {item}:checked {{ {bare} }}"
+                f'QFrame#nav[navBeg="true"][navKind="top"] '
+                f"QPushButton#navItem:checked {{ {bare} }}")
+    return ""
 
 
 # ---------------------------------------------------------------------------
