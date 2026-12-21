@@ -1235,7 +1235,7 @@ class NavBar(QtWidgets.QFrame):
                     (34 * 2 + 6 + 6) if short_rail else (40 * 2 + 8 + 12))
                 self.win.rail_run.layout().setSpacing(6 if short_rail else 8)
                 self.win.rail_run.layout().setContentsMargins(
-                    0, 0, 0, 6 if short_rail else 12)
+                    8, 0, 0, 6 if short_rail else 12)      # on the names' x
         elif rows == 2 and self.joined:
             lay = QtWidgets.QHBoxLayout(self)
             lay.setContentsMargins(4, 2, 4, 2)
@@ -5012,13 +5012,13 @@ def chrome_qss(k, look):
             border-bottom:1px solid {k['border']}; }}
         {quiet_in}
         QFrame#nav QPushButton#navItem {{ min-height:30px; max-height:30px;
-            padding:0 12px; font-size:13px; }}
-        QFrame#nav QLabel#navCaption {{ padding:16px 6px 5px 13px;
+            padding:0 12px 0 5px; font-size:13px; }}
+        QFrame#nav QLabel#navCaption {{ padding:16px 6px 5px 5px;
             font-size:12px; font-weight:800; }}
         QFrame#nav[navShort="true"] QPushButton#navItem {{ min-height:26px;
             max-height:26px; }}
         QFrame#nav[navShort="true"] QLabel#navCaption {{
-            padding:8px 6px 2px 13px; }}
+            padding:8px 6px 2px 5px; }}
         QWidget#railRun[short="true"] QPushButton {{ min-height:34px;
             max-height:34px; }}
         QWidget#railRun QPushButton {{ min-height:40px; max-height:40px;
@@ -5642,8 +5642,8 @@ def forms_qss(k, look):
         padding:0; }}
     QMenu::item {{ padding:7px 16px; font-weight:700; }}
     QMenu::item:selected {{ background:{accent}; color:{fg}; }}
-    QScrollBar:vertical {{ width:8px; background:transparent; }}
-    QScrollBar:horizontal {{ height:8px; background:transparent; }}
+    QScrollBar:vertical {{ width:6px; background:transparent; }}
+    QScrollBar:horizontal {{ height:6px; background:transparent; }}
     QScrollBar::handle {{ background:{mix(bg, fg, .45)}; border-radius:0;
         min-height:36px; min-width:36px; }}
     QScrollBar::handle:hover {{ background:{accent}; }}
@@ -5826,8 +5826,8 @@ def forms_qss(k, look):
         padding:0; font-family:{mono}; }}
     QMenu::item {{ padding:3px 14px; min-height:18px; }}
     QMenu::item:selected {{ background:{fg}; color:{bg}; }}
-    QScrollBar:vertical {{ width:10px; background:{bg}; }}
-    QScrollBar:horizontal {{ height:10px; background:{bg}; }}
+    QScrollBar:vertical {{ width:6px; background:{bg}; }}
+    QScrollBar:horizontal {{ height:6px; background:{bg}; }}
     QScrollBar::handle {{ background:{mix(bg, fg, .35)}; border-radius:0;
         margin:1px; }}
     QScrollBar::handle:hover {{ background:{fg}; }}
