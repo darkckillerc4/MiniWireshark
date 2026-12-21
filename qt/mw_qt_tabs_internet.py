@@ -217,8 +217,9 @@ class ConnectionsView(NetView):
         if not self.win.is_live() and n:         # stopped: these are the last reading, not a live count
             title = T("1 connection at the last reading") if n == 1 else T("%d connections at the last reading") % n
         size = qa.mw._human_bytes
-        detail = (T("%d open right now") % live if self.win.is_live() else self.win.stale_text()) + " · " + T("%s received, %s sent") % (
-            size(sum(d["down"] for d in rows)), size(sum(d["up"] for d in rows)))
+        now = T("%d open right now") % live if self.win.is_live() else self.win.stale_text()    # empty before the first capture
+        detail = " · ".join(x for x in (now, T("%s received, %s sent") % (
+            size(sum(d["down"] for d in rows)), size(sum(d["up"] for d in rows)))) if x)
         if bad:
             detail += ", " + (T("1 was reset") if bad == 1 else T("%d were reset") % bad)
         return title, detail, bool(bad)
@@ -278,7 +279,7 @@ class RemoteView(NetView):
             v = tab.values(sh, r)
             prov = " · ".join(x for x in (str(v[2]), str(v[1])) if x and x != "—")
             self._any_prov = self._any_prov or bool(prov)
-            out.append(dict(key=r.ip, name=str(v[3]), cls=prov, ip=r.ip, status="",
+            out.append(dict(key=r.ip, name=qa.mw.translate_cell(str(v[3])), cls=prov, ip=r.ip, status="",
                             active=True, up=r.bytes_out, down=r.bytes_in, who=str(v[6]), ranked=True))
         return out
 

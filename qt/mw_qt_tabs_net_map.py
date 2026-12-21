@@ -545,7 +545,7 @@ class Swiss(M):
         ink.hl(36, W - 36, 112, t["text"], 4)                         # one heavy rule under the router block
         ink.tx(212, 50, T("Every device below is on this router."), 14, t["muted"], w=W - 260)
         if getattr(self, "more", 0):
-            ink.tx(212, 74, T("%d more devices are listed on the Devices page.") % self.more, 14, t["muted"], w=W - 260)
+            ink.tx(212, 74, T("1 more device is listed on the Devices page.") if self.more == 1 else T("%d more devices are listed on the Devices page.") % self.more, 14, t["muted"], w=W - 260)
         for gx in [36 + i * self.CW for i in range(self.per + 1)]:    # the faint modular grid
             ink.vl(gx, 130, max(H - 20, 140), t["line"], 1, .5)
 

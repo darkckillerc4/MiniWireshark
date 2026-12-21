@@ -2197,6 +2197,12 @@ def m1c_checks(win):
                   "How the visits are shared", "From -> to", "Protocol and what it is", "Secure web connection (fast, encrypted)"):
             if mw.translate_text(s, loc) == s:
                 fail(f"{loc}: {s!r} stays English")
+        for s in ("websites", "%d more", "1 more device is listed on the Devices page."):
+            if mw.translate_text(s, loc) == s:
+                fail(f"{loc}: {s!r} stays English")
+        mixed = [v for v in mw.I18N.get(loc, {}).values() if "ordenador" in v.lower() or "Agregar" in v]
+        if mixed:
+            fail(f"{loc}: {len(mixed)} lines say ordenador/Agregar, the rest equipo/Añadir: {mixed[0][:60]!r}")
         if mw.translate_text("Open (state)", loc) == mw.translate_text("Open", loc):
             fail(f"{loc}: the connection state Open reads as the verb")
 

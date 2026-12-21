@@ -32806,7 +32806,7 @@ New this hour ¦ Nouveaux cette heure ¦ Nuevos en esta hora
 Forget dragged positions ¦ Oublier les positions déplacées ¦ Olvidar posiciones movidas
 List view ¦ Vue en liste ¦ Vista de lista
 Map view ¦ Vue en carte ¦ Vista de mapa
-Kind ¦ Type ¦ Tipo
+Kind ¦ Catégorie ¦ Categoría
 Address ¦ Adresse ¦ Dirección
 Connected via ¦ Connecté via ¦ Conectado mediante
 Network health ¦ Santé du réseau ¦ Salud de la red
@@ -34766,7 +34766,7 @@ This is the normal setup at home: your router looks up websites on your behalf. 
 This is unusual unless you set up a Pi-hole, AdGuard Home, or a similar DNS filter. If you didn't set that up, someone might have added a device to your Wi-Fi. ¦ C'est inhabituel, sauf si vous avez installé un Pi-hole, AdGuard Home ou un filtre DNS similaire. Sinon, quelqu'un a peut-être ajouté un appareil à votre Wi-Fi. ¦ Es poco habitual, salvo que haya instalado un Pi-hole, AdGuard Home o un filtro DNS parecido. Si no lo hizo usted, puede que alguien haya añadido un dispositivo a su Wi-Fi.
 This means a device on your Wi-Fi is bypassing your router's DNS and asking a public DNS provider directly. It usually means either: (a) the device has a custom DNS setting, or (b) your router itself was configured to use this DNS service. On its own, this isn't dangerous — it's a choice about privacy and speed. ¦ Cela signifie qu'un appareil de votre Wi-Fi contourne le DNS de votre box et interroge directement un fournisseur DNS public. En général : (a) l'appareil a un réglage DNS personnalisé, ou (b) votre box elle-même est configurée pour utiliser ce service DNS. En soi, ce n'est pas dangereux — c'est un choix de confidentialité et de vitesse. ¦ Significa que un dispositivo de su Wi-Fi se salta el DNS del router y pregunta directamente a un proveedor DNS público. Suele significar que: (a) el dispositivo tiene una configuración DNS propia, o (b) el propio router está configurado para usar ese servicio DNS. Por sí solo no es peligroso: es una elección de privacidad y velocidad.
 I don't recognize this DNS server. It might be your ISP, or a company VPN, or something unusual. If you didn't set this up yourself, it's worth checking your router's settings. ¦ Je ne reconnais pas ce serveur DNS. Il peut s'agir de votre fournisseur, d'un VPN d'entreprise ou de quelque chose d'inhabituel. Si vous ne l'avez pas configuré vous-même, vérifiez les réglages de votre box. ¦ No reconozco este servidor DNS. Puede ser su proveedor, una VPN de empresa o algo poco habitual. Si no lo configuró usted, conviene revisar los ajustes del router.
-Encrypted DNS (DoH) — the private option ¦ DNS chiffré (DoH) — l'option confidentielle ¦ DNS cifrado (DoH): la opción privada
+Encrypted DNS (DoH) — the private option ¦ DNS chiffré (DoH) — l'option confidentielle ¦ DNS cifrado (DoH) — la opción privada
 Encrypted-DNS detection is turned off in Settings. ¦ La détection du DNS chiffré est désactivée dans les Paramètres. ¦ La detección de DNS cifrado está desactivada en la Configuración.
 Encrypted DNS (DoH) hides your website lookups even from your router. It's good for privacy, but it also means I can't see your browsing history. That's fine — I just want you to know it's happening. ¦ Le DNS chiffré (DoH) cache vos recherches de sites même à votre box. C'est bon pour la confidentialité, mais cela veut aussi dire que je ne vois pas votre historique de navigation. Ce n'est pas un problème — je veux juste que vous le sachiez. ¦ El DNS cifrado (DoH) oculta sus búsquedas de sitios incluso a su router. Es bueno para la privacidad, pero también significa que no puedo ver su historial de navegación. No pasa nada: solo quiero que lo sepa.
 No encrypted DNS detected so far. Website lookups are visible in plain text on your network. ¦ Aucun DNS chiffré détecté pour l'instant. Les recherches de sites sont visibles en clair sur votre réseau. ¦ Por ahora no se ha detectado DNS cifrado. Las búsquedas de sitios se ven en texto claro en su red.
@@ -34789,9 +34789,9 @@ Devices on your Wi-Fi ¦ Appareils sur votre Wi-Fi ¦ Dispositivos en su Wi-Fi
 No local devices seen yet. ¦ Aucun appareil local vu pour l'instant. ¦ Aún no se ha visto ningún dispositivo local.
 Their MAC addresses don't match any known manufacturer. This is common for cheap IoT devices, phones with privacy MAC randomization, and some virtual machines. Check the Devices tab to see them. ¦ Leurs adresses MAC ne correspondent à aucun fabricant connu. C'est courant pour les objets connectés bon marché, les téléphones qui changent leur adresse MAC pour la confidentialité et certaines machines virtuelles. Consultez l'onglet Appareils pour les voir. ¦ Sus direcciones MAC no coinciden con ningún fabricante conocido. Es habitual en dispositivos IoT baratos, teléfonos que cambian su MAC por privacidad y algunas máquinas virtuales. Véalos en la pestaña Dispositivos.
 Every device I've seen can be identified. ¦ Tous les appareils que j'ai vus peuvent être identifiés. ¦ Todos los dispositivos que he visto se pueden identificar.
-This computer: programs that accept connections ¦ Cet ordinateur : programmes qui acceptent des connexions ¦ Este ordenador: programas que aceptan conexiones
+This computer: programs that accept connections ¦ Cet ordinateur : programmes qui acceptent des connexions ¦ Este equipo: programas que aceptan conexiones
 Usually fine (file sharing, games, development tools). New ones are reported on the timeline as they appear. ¦ Généralement sans problème (partage de fichiers, jeux, outils de développement). Les nouveaux sont signalés dans la chronologie dès qu'ils apparaissent. ¦ Normalmente no hay problema (compartir archivos, juegos, herramientas de desarrollo). Los nuevos se anotan en la cronología cuando aparecen.
-No program on this computer accepts connections from the network. ¦ Aucun programme de cet ordinateur n'accepte de connexions venant du réseau. ¦ Ningún programa de este ordenador acepta conexiones desde la red.
+No program on this computer accepts connections from the network. ¦ Aucun programme de cet ordinateur n'accepte de connexions venant du réseau. ¦ Ningún programa de este equipo acepta conexiones desde la red.
 Some programs couldn't be named without administrator rights. ¦ Certains programmes n'ont pas pu être nommés sans droits d'administrateur. ¦ Algunos programas no se pudieron identificar sin permisos de administrador.
 Needs the optional psutil component (Settings → Repair). ¦ Nécessite le composant facultatif psutil (Paramètres → Réparer). ¦ Necesita el componente opcional psutil (Configuración → Reparar).
 Router port forwarding (UPnP) ¦ Redirection de ports de la box (UPnP) ¦ Redirección de puertos del router (UPnP)
@@ -34919,7 +34919,7 @@ New ¦ Nouvelle ¦ Nueva
 Acknowledged ¦ Prise en compte ¦ Reconocida
 New (saved) ¦ Nouvelle (enregistrée) ¦ Nueva (guardada)
 Acknowledged (saved) ¦ Prise en compte (enregistrée) ¦ Reconocida (guardada)
-This is the computer running MiniWireshark ¦ C'est l'ordinateur sur lequel tourne MiniWireshark ¦ Es el ordenador en el que se ejecuta MiniWireshark
+This is the computer running MiniWireshark ¦ C'est l'ordinateur sur lequel tourne MiniWireshark ¦ Es el equipo en el que se ejecuta MiniWireshark
 It is your default gateway (router) ¦ C'est votre passerelle par défaut (la box) ¦ Es su puerta de enlace predeterminada (el router)
 It answered for your router's address ¦ Il a répondu pour l'adresse de votre box ¦ Respondió por la dirección de su router
 It announces itself as an IPv6 router ¦ Il s'annonce comme routeur IPv6 ¦ Se anuncia como router IPv6
@@ -34944,9 +34944,9 @@ It answers Windows network name lookups (NetBIOS) ¦ Il répond aux recherches d
 Device evidence ¦ Preuves de l'appareil ¦ Pruebas del dispositivo
 Not enough information yet — I cannot determine this from passive traffic alone ¦ Pas encore assez d'informations — je ne peux pas le déterminer à partir du seul trafic observé ¦ Aún no hay suficiente información: no puedo determinarlo solo con el tráfico observado
 Too little evidence to guess confidently ¦ Trop peu d'indices pour deviner avec assurance ¦ Muy pocas pruebas para adivinar con seguridad
-This computer's network card ¦ La carte réseau de cet ordinateur ¦ La tarjeta de red de este ordenador
+This computer's network card ¦ La carte réseau de cet ordinateur ¦ La tarjeta de red de este equipo
 Packets on the wire ¦ Paquets qui circulent sur le réseau ¦ Paquetes que circulan por la red
-This computer's operating system ¦ Le système d'exploitation de cet ordinateur ¦ El sistema operativo de este ordenador
+This computer's operating system ¦ Le système d'exploitation de cet ordinateur ¦ El sistema operativo de este equipo
 Programs, listening ports, ARP cache, Wi-Fi ¦ Programmes, ports en écoute, cache ARP, Wi-Fi ¦ Programas, puertos a la escucha, caché ARP, Wi-Fi
 Lookups and device names of every client ¦ Recherches et noms d'appareil de chaque client ¦ Búsquedas y nombres de dispositivo de cada cliente
 Watching ¦ En observation ¦ Observando
@@ -34964,7 +34964,7 @@ Unexpected answer ¦ Réponse inattendue ¦ Respuesta inesperada
 Waiting ¦ En attente ¦ En espera
 Paused ¦ En pause ¦ En pausa
 Remembering text sizes from last time ¦ Rappel des tailles de texte de la dernière fois ¦ Recuperando los tamaños de texto de la última vez
-Measuring this computer's speed (first start only) ¦ Mesure de la vitesse de cet ordinateur (premier démarrage seulement) ¦ Midiendo la velocidad de este ordenador (solo en el primer inicio)
+Measuring this computer's speed (first start only) ¦ Mesure de la vitesse de cet ordinateur (premier démarrage seulement) ¦ Midiendo la velocidad de este equipo (solo en el primer inicio)
 Opening the main window ¦ Ouverture de la fenêtre principale ¦ Abriendo la ventana principal
 Building the tabs and tables ¦ Construction des onglets et des tableaux ¦ Construyendo las pestañas y las tablas
 Listing your network adapters ¦ Liste de vos cartes réseau ¦ Listando sus adaptadores de red
@@ -35574,7 +35574,7 @@ A device sends much more to the Internet at night than it ever did before. ¦ Un
 A device contacts the same server again and again on a timer. ¦ Un appareil contacte le même serveur encore et encore, à intervalles fixes. ¦ Un dispositivo contacta con el mismo servidor una y otra vez, cada cierto tiempo.
 A device looks up many long, random-looking names under one domain. ¦ Un appareil recherche de nombreux noms longs, qui semblent aléatoires, sous un même domaine. ¦ Un dispositivo busca muchos nombres largos y de aspecto aleatorio bajo un mismo dominio.
 This looks like a backup. ¦ Cela ressemble à une sauvegarde. ¦ Parece una copia de seguridad.
-Phones and computers back up while they charge at night. ¦ Les téléphones et les ordinateurs font leurs sauvegardes pendant qu'ils chargent la nuit. ¦ Los teléfonos y los ordenadores hacen sus copias de seguridad mientras se cargan de noche.
+Phones and computers back up while they charge at night. ¦ Les téléphones et les ordinateurs font leurs sauvegardes pendant qu'ils chargent la nuit. ¦ Los teléfonos y los equipos hacen sus copias de seguridad mientras se cargan de noche.
 Most of the data went to a known backup service. ¦ La plupart des données sont allées vers un service de sauvegarde connu. ¦ La mayoría de los datos fueron a un servicio de copias de seguridad conocido.
 Data left this device while it is usually idle. ¦ Des données ont quitté cet appareil à un moment où il est d'habitude inactif. ¦ Salieron datos de este dispositivo cuando normalmente está inactivo.
 Backups, photo syncs and system updates run at night too. It matters if nothing on the device should be sending files. ¦ Les sauvegardes, synchronisations de photos et mises à jour système tournent aussi la nuit. C'est important si rien sur l'appareil ne devrait envoyer de fichiers. ¦ Las copias de seguridad, las sincronizaciones de fotos y las actualizaciones del sistema también se hacen de noche. Importa si nada en el dispositivo debería estar enviando archivos.
@@ -35756,7 +35756,7 @@ Supports the Matter smart-home standard. ¦ Prend en charge la norme de maison c
 Can be controlled remotely over SSH — make sure that's expected. ¦ Peut être contrôlé à distance par SSH : vérifiez que c'est voulu. ¦ Se puede controlar a distancia por SSH: compruebe que es lo esperado.
 Shares files over the network (Windows/SMB file sharing). ¦ Partage des fichiers sur le réseau (partage de fichiers Windows/SMB). ¦ Comparte archivos en la red (uso compartido de archivos de Windows/SMB).
 Shares files over the network (Apple file sharing). ¦ Partage des fichiers sur le réseau (partage de fichiers Apple). ¦ Comparte archivos en la red (uso compartido de archivos de Apple).
-A computer sharing its presence on the network. ¦ Un ordinateur qui signale sa présence sur le réseau. ¦ Un ordenador que anuncia su presencia en la red.
+A computer sharing its presence on the network. ¦ Un ordinateur qui signale sa présence sur le réseau. ¦ Un equipo que anuncia su presencia en la red.
 Supports NVIDIA GameStream. ¦ Prend en charge NVIDIA GameStream. ¦ Admite NVIDIA GameStream.
 This looks like an Xbox console. ¦ Cela ressemble à une console Xbox. ¦ Parece una consola Xbox.
 This looks like a PlayStation console. ¦ Cela ressemble à une console PlayStation. ¦ Parece una consola PlayStation.
@@ -35771,7 +35771,7 @@ A gadget contacted a server it looked up by name, at nearly even intervals. ¦ U
 This looks like a video or voice call. ¦ Cela ressemble à un appel vidéo ou vocal. ¦ Parece una videollamada o una llamada de voz.
 This looks like a video upload. ¦ Cela ressemble à l'envoi d'une vidéo. ¦ Parece la subida de un vídeo.
 A call sends your picture and sound for as long as it lasts. ¦ Un appel envoie votre image et votre son pendant toute sa durée. ¦ Una llamada envía su imagen y su sonido mientras dura.
-Phones and computers often upload videos while they charge at night. ¦ Les téléphones et les ordinateurs envoient souvent des vidéos pendant qu'ils chargent la nuit. ¦ Los teléfonos y los ordenadores suelen subir vídeos mientras se cargan de noche.
+Phones and computers often upload videos while they charge at night. ¦ Les téléphones et les ordinateurs envoient souvent des vidéos pendant qu'ils chargent la nuit. ¦ Los teléfonos y los equipos suelen subir vídeos mientras se cargan de noche.
 Most of the data went to a known call service, looked up by name, at an address the service publishes as its own. ¦ La plupart des données sont allées vers un service d'appels connu, dont le nom a été cherché, à une adresse que ce service déclare comme la sienne. ¦ La mayoría de los datos fueron a un servicio de llamadas conocido, cuyo nombre se buscó, en una dirección que el servicio publica como suya.
 Most of the data went to a known video site, looked up by name, at an address the site publishes as its own. ¦ La plupart des données sont allées vers un site de vidéos connu, dont le nom a été cherché, à une adresse que ce site déclare comme la sienne. ¦ La mayoría de los datos fueron a un sitio de vídeos conocido, cuyo nombre se buscó, en una dirección que el sitio publica como suya.
 This looks like a NAS copying its backup to the Internet. ¦ Cela ressemble à un NAS qui copie sa sauvegarde sur Internet. ¦ Parece un NAS que copia su copia de seguridad en Internet.
@@ -36006,7 +36006,7 @@ Used by ¦ Utilisé par ¦ Usado por
 Visited %s ¦ Visité %s ¦ Visitado %s
 Visited %s by %s ¦ Visité %s par %s ¦ Visitado %s por %s
 Who used it: ¦ Qui l'a utilisé : ¦ Quién lo usó:
-ok ¦ ok ¦ correcto
+ok ¦ ok ¦ ok
 Search: site name ¦ Rechercher : nom du site ¦ Buscar: nombre del sitio
 Search: address, site, device… ¦ Rechercher : adresse, site, appareil… ¦ Buscar: dirección, sitio, dispositivo…
 Search: IP, name, country, provider… ¦ Rechercher : IP, nom, pays, fournisseur… ¦ Buscar: IP, nombre, país, proveedor…
@@ -36043,7 +36043,7 @@ Change that password, then use the secure (https) version. ¦ Changez ce mot de 
 Change your Wi-Fi password if it keeps happening. ¦ Changez le mot de passe du Wi-Fi si cela continue. ¦ Cambie la contraseña del Wi-Fi si sigue ocurriendo.
 Check for a download, update or video call. ¦ Vérifiez s'il y a un téléchargement, une mise à jour ou un appel vidéo. ¦ Compruebe si hay una descarga, una actualización o una videollamada.
 Check for weak Wi-Fi or a bad cable. ¦ Vérifiez si le Wi-Fi est faible ou si un câble est défectueux. ¦ Compruebe si el Wi-Fi es débil o si hay un cable defectuoso.
-Check the cable or the Wi-Fi switch on this computer. ¦ Vérifiez le câble ou l'interrupteur Wi-Fi de cet ordinateur. ¦ Revise el cable o el interruptor de Wi-Fi de este ordenador.
+Check the cable or the Wi-Fi switch on this computer. ¦ Vérifiez le câble ou l'interrupteur Wi-Fi de cet ordinateur. ¦ Revise el cable o el interruptor de Wi-Fi de este equipo.
 Check the device is doing something you expect, like a backup. ¦ Vérifiez que l'appareil fait quelque chose d'attendu, comme une sauvegarde. ¦ Compruebe que el dispositivo hace algo esperado, como una copia de seguridad.
 Check the device name and maker below. ¦ Vérifiez le nom et le fabricant de l'appareil ci-dessous. ¦ Revise el nombre y el fabricante del dispositivo que aparecen abajo.
 Check whether the problem is one device or all of them. ¦ Regardez si le problème touche un seul appareil ou tous. ¦ Compruebe si el problema afecta a un solo dispositivo o a todos.
@@ -36342,6 +36342,39 @@ How the data is shared ¦ Comment les données sont réparties ¦ Cómo se repar
 How the visits are shared ¦ Comment les visites sont réparties ¦ Cómo se reparten las visitas
 Open (state) ¦ Ouverte ¦ Abierta
 (likely) ¦ (probable) ¦ (probable)
+Upload (drawn larger) ¦ Envoi (dessiné en plus grand) ¦ Subida (dibujada más grande)
+Upload, own scale ¦ Envoi, échelle propre ¦ Subida, escala propia
+Secure web (TLS) ¦ Web sécurisé (TLS) ¦ Web segura (TLS)
+Video and apps (QUIC) ¦ Vidéo et applis (QUIC) ¦ Vídeo y aplicaciones (QUIC)
+Joining the network (DHCP) ¦ Arrivée sur le réseau (DHCP) ¦ Entrada a la red (DHCP)
+Unsecured web (HTTP) ¦ Web non sécurisé (HTTP) ¦ Web sin cifrar (HTTP)
+Other connections (TCP) ¦ Autres connexions (TCP) ¦ Otras conexiones (TCP)
+Quick messages (UDP) ¦ Messages rapides (UDP) ¦ Mensajes rápidos (UDP)
+Finding devices (ARP) ¦ Recherche d'appareils (ARP) ¦ Búsqueda de dispositivos (ARP)
+Local names (mDNS) ¦ Noms locaux (mDNS) ¦ Nombres locales (mDNS)
+Local names (LLMNR) ¦ Noms locaux (LLMNR) ¦ Nombres locales (LLMNR)
+Local names (NetBIOS) ¦ Noms locaux (NetBIOS) ¦ Nombres locales (NetBIOS)
+Ping and errors (ICMP) ¦ Ping et erreurs (ICMP) ¦ Ping y errores (ICMP)
+Time check (NTP) ¦ Mise à l'heure (NTP) ¦ Consulta de la hora (NTP)
+fastest %s ¦ maximum %s ¦ máximo %s
+Fastest moment ¦ Instant le plus rapide ¦ Momento más rápido
+A full bar means %s, or %s ¦ Barre pleine : %s, ou %s ¦ Barra llena: %s, o %s
+full bar = %s or %s ¦ plein = %s ou %s ¦ lleno = %s o %s
+off scale ¦ dépassé ¦ excedido
+%s down, %s up, %d packets/s ¦ %s reçus, %s envoyés, %d paquets/s ¦ %s recibidos, %s enviados, %d paquetes/s
+Card: ¦ Carte : ¦ Tarjeta:
+Filter: ¦ Filtre : ¦ Filtro:
+5 s peak %s ¦ pointe sur 5 s : %s ¦ pico en 5 s: %s
+SAFETY SCHEDULE ¦ TABLEAU DE SÉCURITÉ ¦ CUADRO DE SEGURIDAD
+of %d ¦ sur %d ¦ de %d
+%d checks ¦ %d vérifications ¦ %d comprobaciones
+programs ¦ programmes ¦ programas
+Includes an alert ¦ Contient une alerte ¦ Incluye una alerta
+From → to ¦ De → vers ¦ De → a
+From → to, protocol and what it is ¦ De → vers, protocole et ce que c'est ¦ De → a, protocolo y qué es
+websites ¦ sites web ¦ sitios web
+1 more device is listed on the Devices page. ¦ 1 autre appareil figure dans la page Appareils. ¦ Otro dispositivo aparece en la página Dispositivos.
+%d more ¦ %d de plus ¦ %d más
 Other (%d) ¦ Autres (%d) ¦ Otros (%d)
 Every device is one hop from your router. ¦ Chaque appareil est à un saut de votre box. ¦ Cada dispositivo está a un salto de su router.
 Red marks a device with an open alert. ¦ Le rouge signale un appareil avec une alerte ouverte. ¦ El rojo marca un dispositivo con una alerta abierta.
@@ -36472,7 +36505,7 @@ Data sent twice ¦ Données envoyées deux fois ¦ Datos enviados dos veces
 Getting an address ¦ Obtention d'une adresse ¦ Obtención de una dirección
 Same address twice ¦ Même adresse en double ¦ La misma dirección repetida
 Devices dropping off ¦ Appareils qui se déconnectent ¦ Dispositivos que se desconectan
-This computer's connection ¦ Connexion de cet ordinateur ¦ Conexión de este ordenador
+This computer's connection ¦ Connexion de cet ordinateur ¦ Conexión de este equipo
 Cable port ¦ Port du câble ¦ Puerto del cable
 Watching tool ¦ Outil d'observation ¦ Herramienta de observación
 Your Wi-Fi signal is strong enough. ¦ Votre signal Wi-Fi est assez fort. ¦ Su señal Wi-Fi es lo bastante fuerte.
@@ -36486,7 +36519,7 @@ Data is arriving the first time. ¦ Les données arrivent du premier coup. ¦ Lo
 Your devices get their address from the router. ¦ Vos appareils reçoivent leur adresse du routeur. ¦ Sus dispositivos reciben su dirección del router.
 No two devices share an address. ¦ Deux appareils ne partagent pas la même adresse. ¦ Ningún par de dispositivos comparte dirección.
 Devices are staying connected. ¦ Les appareils restent connectés. ¦ Los dispositivos se mantienen conectados.
-This computer's network connection works. ¦ La connexion réseau de cet ordinateur fonctionne. ¦ La conexión de red de este ordenador funciona.
+This computer's network connection works. ¦ La connexion réseau de cet ordinateur fonctionne. ¦ La conexión de red de este equipo funciona.
 The cable port works. ¦ Le port du câble fonctionne. ¦ El puerto del cable funciona.
 The tool that watches your network is ready. ¦ L'outil qui observe votre réseau est prêt. ¦ La herramienta que observa su red está lista.
 The VPN looks fine. ¦ Le VPN semble correct. ¦ La VPN parece estar bien.
@@ -36501,7 +36534,7 @@ Some data has to be sent twice, which slows things down. ¦ Certaines données d
 Your devices may not be getting their addresses properly. ¦ Vos appareils ne reçoivent peut-être pas bien leur adresse. ¦ Puede que sus dispositivos no reciban bien su dirección.
 Two devices are using the same address. ¦ Deux appareils utilisent la même adresse. ¦ Dos dispositivos usan la misma dirección.
 Some devices keep dropping off and coming back. ¦ Certains appareils se déconnectent puis reviennent sans cesse. ¦ Algunos dispositivos se desconectan y vuelven una y otra vez.
-This computer's network connection has a problem. ¦ La connexion réseau de cet ordinateur a un problème. ¦ La conexión de red de este ordenador tiene un problema.
+This computer's network connection has a problem. ¦ La connexion réseau de cet ordinateur a un problème. ¦ La conexión de red de este equipo tiene un problema.
 The cable port may have a problem. ¦ Le port du câble a peut-être un problème. ¦ Puede que el puerto del cable tenga un problema.
 The tool that watches your network needs attention. ¦ L'outil qui observe votre réseau demande votre attention. ¦ La herramienta que observa su red necesita atención.
 The VPN may not be working properly. ¦ Le VPN ne fonctionne peut-être pas correctement. ¦ Puede que la VPN no funcione bien.
@@ -36511,8 +36544,8 @@ FINE ¦ BIEN ¦ BIEN
 NOT LIVE ¦ PAS EN DIRECT ¦ SIN DIRECTO
 NOT RUN ¦ NON LANCÉ ¦ NO HECHO
 Upload is drawn larger here: it reaches %s ¦ L'envoi est dessiné plus grand ici : il atteint %s ¦ El envío se dibuja más grande aquí: llega a %s
-Adding, editing, pausing and removing sources is not in this window yet. Switch to Legacy to do it. ¦ Ajouter, modifier, mettre en pause et retirer des sources n'est pas encore possible dans cette fenêtre. Passez à Legacy pour le faire. ¦ Agregar, editar, pausar y quitar fuentes todavía no se puede hacer en esta ventana. Cambie a Legacy para hacerlo.
-Nothing is connected yet. Adding a helper is not in this window yet; switch to Legacy to do it. ¦ Rien n'est encore connecté. L'ajout d'un assistant n'est pas encore possible dans cette fenêtre ; passez à Legacy pour le faire. ¦ Todavía no hay nada conectado. Agregar un ayudante aún no se puede hacer en esta ventana; cambie a Legacy para hacerlo.
+Adding, editing, pausing and removing sources is not in this window yet. Switch to Legacy to do it. ¦ Ajouter, modifier, mettre en pause et retirer des sources n'est pas encore possible dans cette fenêtre. Passez à Legacy pour le faire. ¦ Añadir, editar, pausar y quitar fuentes todavía no se puede hacer en esta ventana. Cambie a Legacy para hacerlo.
+Nothing is connected yet. Adding a helper is not in this window yet; switch to Legacy to do it. ¦ Rien n'est encore connecté. L'ajout d'un assistant n'est pas encore possible dans cette fenêtre ; passez à Legacy pour le faire. ¦ Todavía no hay nada conectado. Añadir un ayudante aún no se puede hacer en esta ventana; cambie a Legacy para hacerlo.
 Checked only while watching ¦ Vérifié seulement pendant la surveillance ¦ Se comprueba solo mientras observa
 top %d pkt/s ¦ max. %d paquets/s ¦ máx. %d paquetes/s
 Kinds of traffic ¦ Types de trafic ¦ Tipos de tráfico
@@ -36555,14 +36588,14 @@ dial goes to %s ¦ le cadran va jusqu'à %s ¦ el indicador llega hasta %s
 Together these sites had %d visits. ¦ Ces sites ont reçu %d visites en tout. ¦ Estos sitios han recibido %d visitas en total.
 Visits ¦ Visites ¦ Visitas
 Further ¦ Plus loin ¦ Más lejos
-Computers ¦ Ordinateurs ¦ Ordenadores
+Computers ¦ Ordinateurs ¦ Equipos
 Phones ¦ Téléphones ¦ Teléfonos
 TVs and speakers ¦ Téléviseurs et enceintes ¦ Televisores y altavoces
 Printers ¦ Imprimantes ¦ Impresoras
 Cameras ¦ Caméras ¦ Cámaras
 Smart-home devices ¦ Appareils connectés ¦ Dispositivos domóticos
 Smart-home ¦ Maison connectée ¦ Domótica
-Computer ¦ Ordinateur ¦ Ordenador
+Computer ¦ Ordinateur ¦ Equipo
 Phone ¦ Téléphone ¦ Teléfono
 TV ¦ Téléviseur ¦ Televisor
 Needs a look ¦ À vérifier ¦ Conviene revisarlo
