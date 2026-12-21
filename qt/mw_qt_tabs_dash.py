@@ -84,7 +84,7 @@ class DashboardView(QtTab):
         m = getattr(qa, "PAGE_MARGIN", 24)
         sl.setContentsMargins(m, 6, m, 10); sl.setSpacing(8)
         self.b1 = QtWidgets.QPushButton(); self.b2 = QtWidgets.QPushButton()
-        sl.addWidget(self.b1); sl.addWidget(self.b2); sl.addStretch(1)
+        sl.addStretch(0); sl.addWidget(self.b1); sl.addWidget(self.b2); sl.addStretch(1)
         self._fn = (lambda: None, lambda: None)
         self.b1.clicked.connect(lambda: self._fn[0]()); self.b2.clicked.connect(lambda: self._fn[1]())
         self.strip = strip
@@ -98,6 +98,7 @@ class DashboardView(QtTab):
         self.fade = _Fade(self.scroll)
         lay.addWidget(self.scroll, 1)
         lay.addWidget(strip)                     # real buttons under the picture, always in view
+        lay.addStretch(0)                        # takes the rest on the first-start page, where the buttons sit under the words
         self._mode = None
         self._buttons()
 
@@ -133,6 +134,8 @@ class DashboardView(QtTab):
         if eng is None:
             return
         w = self.scroll.viewport().width(); vh = self.scroll.viewport().height()
+        if self._fit_first_start(eng, w):
+            return
         need = max(200, eng.page_height(w, vh, self.canvas.data))
         # the page fills the viewport exactly when it fits (no scroll, no fade over the last row); taller content gets air under
         # its last card, and the first screen ends on a whole card (the style engine pushes the card the fold would cut below it)
@@ -146,6 +149,30 @@ class DashboardView(QtTab):
             self.strip.layout().setContentsMargins(m, 6, m, 10)
         if self.canvas.height() != h:
             self.canvas.setFixedHeight(h)
+
+    def _fit_first_start(self, eng, w):
+        """Nothing seen yet (Modern): the picture ends with its words and the
+        buttons are centred right under them, not in the far corner."""
+        d = self.canvas.data
+        empty = bool(d) and bool(self.win.style_name()) and eng.nothing_seen(d)
+        sl = self.strip.layout()
+        sl.setStretch(0, 1 if empty else 0)
+        if not empty:
+            self.scroll.setMaximumHeight(16777215)
+            return False
+        avail = max(200, self.height() - self.strip.sizeHint().height())
+        eng.STATE["vh"] = avail
+        h = min(avail, eng.nothing_seen_height(w, avail))
+        self.clean = True
+        self.fade.hide()
+        self.scroll.setMaximumHeight(h)
+        if self.canvas.height() != h:
+            self.canvas.setFixedHeight(h)
+        return True
+
+    def resizeEvent(self, ev):
+        super().resizeEvent(ev)
+        self._fit()
 
     def refresh(self):
         eng = load_style_engine()

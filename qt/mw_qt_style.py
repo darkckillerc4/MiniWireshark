@@ -2482,6 +2482,27 @@ def _gap(p, k, w, y0, y1, t):
 FLEX_ROW1 = ("Sleek", "Fiber", "Root", "Phosphor")
 
 
+def nothing_seen(d):
+    """Before the first capture: the Dashboard has no figure to draw."""
+    return sum(d["bytes_down"]) + sum(d["bytes_up"]) == 0 and not d["devices"]
+
+
+def paint_nothing_seen(p, w, avail, k, t):
+    """The first-start page. Returns where its words end: the two buttons go right under them."""
+    return paint_empty(p, QRectF(0, 0, w, min(avail, 560)), k, t, "idle", T_("Nothing seen yet"),
+                       "Click Start watching to see your network live, or turn on Demo Mode.")
+
+
+def nothing_seen_height(w, avail):
+    """The height the first-start page needs when `avail` is free above the buttons."""
+    from PySide6.QtGui import QPicture
+    pic = QPicture(); q = QPainter(pic)
+    try:
+        return int(paint_nothing_seen(q, w, avail, STATE["style"] or STYLES[0], tokens())) + 4
+    finally:
+        q.end()
+
+
 def paint_dashboard(p, w, h, d):
     """Draw this style's Dashboard into w x h. Geometry follows the viewport (layout per style); the canvas is
     page_height(w, vh) tall, so the page scrolls only when its minimum content really exceeds the viewport."""
@@ -2493,9 +2514,8 @@ def paint_dashboard(p, w, h, d):
     t = tokens(); dark = STATE["dark"]
     p.fillRect(QRectF(0, 0, w, h), C(t["bg"]))
     p.setRenderHint(QPainter.Antialiasing); p.setRenderHint(QPainter.TextAntialiasing)
-    if sum(d["bytes_down"]) + sum(d["bytes_up"]) == 0 and not d["devices"]:
-        paint_empty(p, QRectF(0, 0, w, min(h, 560)), k, t, "idle", T_("Nothing seen yet"),
-                    "Click Start watching to see your network live, or turn on Demo Mode.")
+    if nothing_seen(d):
+        paint_nothing_seen(p, w, STATE.get("vh") or h, k, t)
         return
     D = Data(d)
     STATE["idle"] = not D.live

@@ -2411,6 +2411,28 @@ def hint_contrast_checks(win):
             fail(f"{style or 'Legacy'}/{theme}: the field hint is {r:.2f}:1 ({c.name()} on {ground})")
 
 
+def first_start_dash_checks(win):
+    """Before the first capture the Dashboard's two buttons sit centred right under its words."""
+    eng = qa.load_style_engine()
+    view = win.tabs.get("dash")
+    for style, theme, *ux in LOOKS:
+        if not style:
+            continue
+        cfg.set("appearance.mode", "Modern"); cfg.set("appearance.modern_style", style); cfg.set("appearance.theme", theme)
+        mw.set_modern("Modern", style); win.apply_style()
+        for w, h in SIZES:
+            win.resize(w, h); win.goto("dash"); pump(200)
+            view.refresh = lambda: None      # the demo's ticks must not put its figures back while the empty page is judged
+            view.canvas.data = dict(bytes_down=[0] * 30, bytes_up=[0] * 30, packets=[0] * 30, devices=[], protocols=[], sites=[],
+                                    alerts=[], live=False)
+            view._fit(); pump(150); view._fit(); pump(100)
+            gap = view.strip.y() - (view.scroll.y() + view.scroll.height())
+            mid = view.b1.mapTo(view, QtCore.QPoint(0, 0)).x() + (view.b2.geometry().right() - view.b1.geometry().left()) / 2
+            if abs(mid - view.width() / 2) > 40 or gap > 8 or view.strip.y() > view.height() * .8:
+                fail(f"{style}/{theme}/{w}: first-start buttons are not under the words (centre {mid:.0f} of {view.width()}, y {view.strip.y()})")
+        del view.refresh; view.reset(); view.refresh()
+
+
 def check(win):
     if os.environ.get("MW_OVERLAP_ONLY"):
         return overlap_only(win)
@@ -2471,6 +2493,7 @@ def check(win):
     legacy_dash_checks(win)
     header_focus_checks(win)
     hint_contrast_checks(win)
+    first_start_dash_checks(win)
     pump(int(float(os.environ.get("MW_SETTLE", "0")) * 1000))      # the demo's late device (45 s) joins before any look is judged: the 7-tile Map is the tight one
     for style, theme, *ux in LOOKS:
         cfg.set("appearance.ux", ux[0] if ux else "Old")
