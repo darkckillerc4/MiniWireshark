@@ -2110,6 +2110,69 @@ def dash_window_checks():
             fail(f"dash window ({n} samples): the axis does not name its far end ({D.axis_s} s)")
 
 
+def tools_checks(win, tag, style, w):
+    """Mega round 1, the tools pages (Happening, Timeline, Packets, Security, Sources, Help)."""
+    for name in ("feed", "timeline"):
+        if name in win.visible_names():
+            _sev_mark_check(win, tag, name)
+    if w == 1440:
+        _repeat_count_check(win, tag)
+
+
+def _sev_mark_check(win, tag, name):
+    """A severity mark on a list row has its own place: no text of the row is under it (M-072: it covered the seconds of the time)."""
+    eng = qa.load_style_engine()
+    win.goto(name); pump(150)
+    view = win.tabs[name]
+    lst = view.tree
+    if not lst.pm.items:
+        return
+    keep = lst.pm.items
+    row = next((i for i, it in enumerate(keep) if not it.get("digest")), None)
+    if row is None:
+        return
+    lst.pm.items = keep[:row] + [dict(keep[row], sev="WARNING")] + keep[row + 1:]
+    marks, texts = [], []
+    ot, os_ = eng.text, eng.paint_sev
+
+    def text(p, x, y, s, f, col, align="l", w=None, raw=False):
+        tw = ot(p, x, y, s, f, col, align, w, raw)
+        x0 = x - tw if align == "r" else x - tw / 2 if align == "c" else x
+        texts.append((s, p.worldTransform().mapRect(QtCore.QRectF(x0, y, tw, QtGui.QFontMetricsF(f).height()))))
+        return tw
+
+    def mark(p, r, *a, **k):
+        marks.append(p.worldTransform().mapRect(QtCore.QRectF(r)))
+        return os_(p, r, *a, **k)
+    eng.text, eng.paint_sev = text, mark
+    try:
+        img = QtGui.QImage(lst.viewport().size(), QtGui.QImage.Format_RGB32)
+        lst.viewport().render(img)
+    finally:
+        eng.text, eng.paint_sev = ot, os_
+        lst.pm.items = keep
+    for m in marks:
+        for s, r in texts:
+            x = m.intersected(r.adjusted(0, 2, 0, -2))
+            if x.width() > 1 and x.height() > 1:
+                fail(f"{tag}/{name}: the severity mark covers {s[:30]!r}")
+                return
+
+
+def _repeat_count_check(win, tag):
+    """A feed sentence with a repeat count "(×2)" is translated like the sentence without it (M-223)."""
+    if "feed" not in win.tabs:
+        return
+    before = mw.CURRENT_LOCALE
+    mw.set_locale("fr")
+    try:
+        out = win.tabs["feed"].shown("looked up cdn.example.net  (\u00d72)")
+        if "looked up" in out or "\u00d72" not in out:
+            fail(f"{tag}/feed: a repeated line stays English or loses its count in French: {out!r}")
+    finally:
+        mw.set_locale(before)
+
+
 def check(win):
     if os.environ.get("MW_OVERLAP_ONLY"):
         return overlap_only(win)
@@ -2187,6 +2250,10 @@ def check(win):
                     fail(f"{tag}: legacy row checks raised {e!r}")
             if w == 1440 and style == "Sleek" and theme == "Light":
                 api_checks(win, tag)
+            try:
+                tools_checks(win, tag, style, w)
+            except Exception as e:                   # noqa: BLE001
+                fail(f"{tag}: tools checks raised {e!r}")
             try:
                 state_text_checks(win, tag)
                 if style and w == 1440:
