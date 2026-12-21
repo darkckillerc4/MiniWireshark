@@ -2922,7 +2922,7 @@ class Window(QtWidgets.QMainWindow):
         field labels into placeholders (they stay the accessible names)."""
         if not hasattr(self, "card_lbl"):
             return
-        beg = self.beginner_mode and bool(self.style_name())
+        beg = self.beginner_mode            # Legacy too: a beginner is asked for no network card or capture filter
         for w in (self.card_group, self.filter_group, self.export_btn,
                   self.session_btn):
             w.setVisible(not beg)

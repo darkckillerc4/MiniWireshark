@@ -2446,8 +2446,8 @@ def check(win):
                        "state_line", "msg_btn", "insp_btn"):
                 if not getattr(win, nm).isVisible():
                     fail(f"{btag}: {nm} is not shown")
-            if style and win.card_group.isVisible():
-                fail(f"{btag}: the network card is still in the Beginner "
+            if win.card_group.isVisible() or win.filter_group.isVisible() or win.export_btn.isVisible():
+                fail(f"{btag}: the network card, the capture filter or Export is still in the Beginner "
                      f"toolbar")
             try:
                 shell_checks(win, btag, style, theme, w)
