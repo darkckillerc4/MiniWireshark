@@ -894,14 +894,14 @@ def status_mark(p, cx, cy, s, st, level, t, tone=None):
     p.save(); p.setPen(Qt.NoPen); p.setBrush(C(col)); r = s / 2
     if st == "Signal":
         p.drawRect(QRectF(cx - r, cy - r, s, s))
-    elif st == "Atlas":      # compass point: diamond + four ticks
-        pp = QPainterPath(); pp.moveTo(cx, cy - r); pp.lineTo(cx + r * .55, cy); pp.lineTo(cx, cy + r); pp.lineTo(cx - r * .55, cy); pp.closeSubpath(); p.drawPath(pp)
-        p.setPen(pen(col, 1)); p.drawLine(QPointF(cx - r - 3, cy), QPointF(cx - r * .6, cy)); p.drawLine(QPointF(cx + r * .6, cy), QPointF(cx + r + 3, cy))
+    elif st == "Atlas":      # a survey diamond (four ticks around it read as a sparkle)
+        pp = QPainterPath(); pp.moveTo(cx, cy - r); pp.lineTo(cx + r * .7, cy); pp.lineTo(cx, cy + r); pp.lineTo(cx - r * .7, cy); pp.closeSubpath(); p.drawPath(pp)
     elif st == "Blueprint":  # revision triangle
         pp = QPainterPath(); pp.moveTo(cx, cy - r); pp.lineTo(cx + r, cy + r * .8); pp.lineTo(cx - r, cy + r * .8); pp.closeSubpath()
         p.setBrush(Qt.NoBrush); p.setPen(pen(col, 1.5)); p.drawPath(pp)
-    elif st == "Scope":      # trace cursor: bar with a notch
-        p.drawRect(QRectF(cx - 1.5, cy - r, 3, s)); p.drawRect(QRectF(cx - r, cy - r, s, 3))
+    elif st == "Scope" and level in ("warn", "danger"):      # a warning triangle (the old trace cursor read as a letter T)
+        pp = QPainterPath(); pp.moveTo(cx, cy - r); pp.lineTo(cx + r, cy + r * .8); pp.lineTo(cx - r, cy + r * .8); pp.closeSubpath(); p.drawPath(pp)
+        p.setPen(pen(t["bg"], 1.6)); p.drawLine(QPointF(cx, cy - r * .35), QPointF(cx, cy + r * .2)); p.drawPoint(QPointF(cx, cy + r * .52))
     elif st == "Studio":     # lit LED in a bezel
         p.setBrush(C(t["rail"])); p.drawEllipse(QPointF(cx, cy), r + 2, r + 2); p.setBrush(C(col)); p.drawEllipse(QPointF(cx, cy), r - 1, r - 1)
     elif st == "Fiber":      # glowing LED
@@ -1499,8 +1499,8 @@ def scope(p, D, t, dark, st, w, h):
             if STATE.get("beginner") and tw_(s, fn_, True) > room and ": " in s:
                 s = s.split(": ", 1)[1]      # the words say it already: drop the lead-in before eliding any figure
             s = fit(s, fn_, room)
-        sw_ = text(p, sx, iy, s, num_font(st, T14, True, role="mono"), t["text"], raw=True); sx += sw_ + 14
-        vline(p, sx - 7, iy, iy + 18, t["border"], 1)
+        sw_ = text(p, sx, iy, s, num_font(st, T14, True, role="mono"), t["text"], raw=True); sx += sw_ + 24
+        if si < len(strip) - 1: vline(p, sx - 12, iy, iy + 18, t["border"], 1)      # 12 px of air on each side
     iy += 34
     # gauges
     gr = min(88, int(iw / 3 / 2.4)) if not narrow else 48
