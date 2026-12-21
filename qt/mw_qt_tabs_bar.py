@@ -128,9 +128,12 @@ class Toggle(QtWidgets.QCheckBox):
 
         if k == "Sleek":                                  # a switch
             tr = QtCore.QRectF(r.left() + 2, cy - 8, 28, 16)
-            p.setPen(Qt.NoPen); p.setBrush(acc if on and not dis else alpha(line, .55))
-            p.drawRoundedRect(tr, 8, 8)
-            p.setBrush(QtGui.QColor("#ffffff"))
+            if on and not dis:
+                p.setPen(Qt.NoPen); p.setBrush(acc); p.drawRoundedRect(tr, 8, 8); p.setBrush(onacc)
+            else:      # off: an outline and a grey knob, both at 3:1 (a pale filled track was 1.8:1)
+                p.setPen(QtGui.QPen(line, 1.5)); p.setBrush(Qt.NoBrush); p.drawRoundedRect(tr, 8, 8)
+                p.setBrush(col(t, "muted"))
+            p.setPen(Qt.NoPen)
             p.drawEllipse(QtCore.QPointF(tr.right() - 8 if on else tr.left() + 8, cy), 6, 6)
             label(r.left() + 38); ring(tr, 8)
         elif k == "Signal":                               # a chip: filled when on, square
@@ -172,9 +175,12 @@ class Toggle(QtWidgets.QCheckBox):
             if on:
                 p.setBrush(alpha(acc, .25)); p.drawEllipse(QtCore.QPointF(btn.left() + 11, cy), 7, 7)
             label(btn.left() + 22); ring(btn, 3)
-        elif k == "Swiss":                                # a square, filled
+        elif k == "Swiss":                                # a square with a black tick (filled red it read as a stop button)
             b = QtCore.QRectF(r.left() + 2, cy - 6, 12, 12)
-            p.setPen(QtGui.QPen(text, 2)); p.setBrush(acc if on else Qt.NoBrush); p.drawRect(b)
+            p.setPen(QtGui.QPen(text, 1.5)); p.setBrush(Qt.NoBrush); p.drawRect(b)
+            if on:
+                p.setPen(QtGui.QPen(text, 2.2)); p.drawLine(QtCore.QPointF(b.left() + 2, cy), QtCore.QPointF(b.left() + 5, cy + 3))
+                p.drawLine(QtCore.QPointF(b.left() + 5, cy + 3), QtCore.QPointF(b.right() - 1.5, cy - 3.5))
             label(r.left() + 22, text); ring(b)
         elif getattr(self.window(), "beginner_mode", False):   # Root, Phosphor, Beginner: a plain box, not "[ ]"
             b = QtCore.QRectF(r.left() + 2, cy - 6, 12, 12)
