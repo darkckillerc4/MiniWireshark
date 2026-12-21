@@ -83114,7 +83114,19 @@ class DemoGenerator(threading.Thread):
              ("api.example.com", "34.117.59.81"),
              ("updates.example.com", "52.84.150.39"),
              ("photos.example.org", "185.199.108.153"),
-             ("mail.example.com", "23.215.0.136")]
+             ("mail.example.com", "23.215.0.136"),
+             # a household visits more than three sites: reserved .example
+             # names (M-007), at the addresses above, as shared hosting does
+             ("www.streamflix.example", "142.250.80.46"),
+             ("img.streamflix.example", "104.18.32.47"),
+             ("www.photocloud.example", "185.199.108.153"),
+             ("sync.photocloud.example", "185.199.108.153"),
+             ("mail.mailhub.example", "23.215.0.136"),
+             ("www.dailynews.example", "151.101.65.69"),
+             ("play.gameportal.example", "52.84.150.39"),
+             ("www.cornerstore.example", "93.184.215.14"),
+             ("chat.familychat.example", "34.117.59.81"),
+             ("api.weathernow.example", "104.18.32.47")]
 
     def __init__(self, sink, seed=None):
         super().__init__(daemon=True, name="demo")
@@ -83265,7 +83277,7 @@ class DemoGenerator(threading.Thread):
             people = [me, self.DEVICES[0], self.DEVICES[1]]
             dev = self.rng.choice(people)
             site, sip = self.rng.choice(self.SITES)
-            big = dev is self.DEVICES[1] and site.startswith("video")
+            big = dev is self.DEVICES[1] and ("video" in site or "streamflix" in site)
             self._visit(dev, site, sip, size=self.rng.choice(
                 (8000, 20000, 60000)) * (8 if big else 1))
             if tick % 4 == 0:
