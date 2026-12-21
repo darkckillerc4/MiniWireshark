@@ -2146,6 +2146,7 @@ def m1c_checks(win):
                 left = 12 if style == "Root" else 20           # head and row share this origin
                 for word, cell in (("TO", "host.example"), ("DEVICE", "Some Device"), ("PURPOSE", "Secure web connection")):
                     word = eng.T_(word.capitalize()).upper()      # the heads are in the window's language
+                    cell = eng.T_(cell) if cell == "Secure web connection" else cell
                     if word not in heads or cell not in cells:
                         fail(f"{style} connections {width}: no {word!r} head or cell ({sorted(heads)} / {sorted(cells)})")
                     elif abs(heads[word] - cells[cell]) > 2 + (0 if heads[word] >= left else left):
