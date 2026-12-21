@@ -5651,6 +5651,13 @@ def forms_qss(k, look):
         border-radius:0; font-family:{mono}; }}""",
     }
     out.append(fields.get(look, fields["Sleek"]))
+    # hint text: without its own colour Qt paints it as the ink at half strength (2.6:1 in Atlas)
+    hint = muted
+    for i in range(1, 11):
+        if mw.wcag_contrast(hint, field) >= 4.5:
+            break
+        hint = mix(muted, fg, i / 10)
+    out.append(f"QLineEdit {{ placeholder-text-color:{hint}; }}")
     out.append(_demo_look(look, k, bg, fg, accent, mix))
     # a field's box is CONTROL_H high whatever borders its form draws
     bw = {"Signal / Voltage": 4, "Atlas": 1, "Scope": 0, "Root": 1,

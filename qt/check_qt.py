@@ -2393,6 +2393,24 @@ def header_focus_checks(win):
         win.search.clearFocus()
 
 
+def hint_contrast_checks(win):
+    """The hint inside an empty field reads at 4.5:1 (Qt's default is the ink at half strength)."""
+    for style, theme, *ux in LOOKS:
+        cfg.set("appearance.ux", ux[0] if ux else "Old"); cfg.set("appearance.mode", "Modern" if style else "Legacy")
+        cfg.set("appearance.modern_style", style or "Sleek"); cfg.set("appearance.theme", theme)
+        mw.set_modern("Modern" if style else "Legacy", style or "Sleek"); win.apply_style(); pump(150)
+        e = win.cap_filter
+        e.ensurePolished()
+        c = e.palette().color(QtGui.QPalette.PlaceholderText)
+        if c.alpha() < 255:
+            fail(f"{style or 'Legacy'}/{theme}: the field hint is painted half transparent")
+        base = e.palette().color(QtGui.QPalette.Base)      # a see-through field shows the page
+        ground = base.name() if base.alpha() == 255 else win.theme.get("window_bg", "#ffffff")
+        r = mw.wcag_contrast(c.name(), ground)
+        if r < 4.4:
+            fail(f"{style or 'Legacy'}/{theme}: the field hint is {r:.2f}:1 ({c.name()} on {ground})")
+
+
 def check(win):
     if os.environ.get("MW_OVERLAP_ONLY"):
         return overlap_only(win)
@@ -2452,6 +2470,7 @@ def check(win):
     phosphor_readout_checks(win)
     legacy_dash_checks(win)
     header_focus_checks(win)
+    hint_contrast_checks(win)
     pump(int(float(os.environ.get("MW_SETTLE", "0")) * 1000))      # the demo's late device (45 s) joins before any look is judged: the 7-tile Map is the tight one
     for style, theme, *ux in LOOKS:
         cfg.set("appearance.ux", ux[0] if ux else "Old")

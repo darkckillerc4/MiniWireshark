@@ -321,6 +321,7 @@ def classic_shell_qss(k, assets=None):
     QLineEdit, QComboBox {{ background:{k['text_bg']};
         color:{k['text_fg']}; border:1px solid {k['field_border']};
         border-radius:0; padding:3px 6px; min-height:20px; }}
+    QLineEdit {{ placeholder-text-color:{k['placeholder_fg']}; }}
     QComboBox::drop-down {{ border:0; border-left:1px solid
         {k['field_border']}; width:20px; background:{k['btn_bg']}; }}
     QComboBox::down-arrow {{ image:url({a.get('chevron', '')});

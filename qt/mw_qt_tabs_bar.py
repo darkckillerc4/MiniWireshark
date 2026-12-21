@@ -470,7 +470,7 @@ def bar_qss(t, k, eng):
             "QLineEdit{background:%s;border:1px solid %s;border-radius:16px;padding:4px 14px;min-height:22px;}"
             "QComboBox{border:1px solid %s;border-radius:8px;padding:3px 8px;}"
             "QPushButton{border:1px solid %s;border-radius:8px;padding:4px 12px;background:transparent;}"
-            "QLabel#sbcap,QLabel{color:%s;}" % (surf, line, line, line, mut)) + dis
+            "QLabel#sbcap,QLabel{color:%s;}" % (surf, edge, line, line, mut)) + dis     # the field's box at 3:1: a blank pill was invisible
     if k == "Signal":
         return base + (
             "QLineEdit{background:%s;border:2px solid %s;border-radius:0;padding:3px 8px;min-height:22px;}"
