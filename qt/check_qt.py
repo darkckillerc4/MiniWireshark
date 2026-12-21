@@ -2925,6 +2925,36 @@ def root_beginner_nav_checks(win):
     win.set_beginner(False); pump(150)
 
 
+def scope_filter_row_checks(win):
+    """Scope's filter rows: every control 32 px on one centre line, brackets around fields only (never a toggle or button)."""
+    if "Scope" not in [x[0] for x in LOOKS]:
+        return
+    import mw_qt_tabs_bar as bars
+    cfg.set("appearance.mode", "Modern"); cfg.set("appearance.modern_style", "Scope"); cfg.set("appearance.theme", "Dark")
+    mw.set_modern("Modern", "Scope"); win.apply_style()
+    for w, h in SIZES:
+        win.resize(w, h); pump(250)
+        for name in ("devices", "alerts", "feed", "packets"):
+            win.goto(name); pump(300)
+            for bar in win.tabs[name].findChildren(bars.StyleBar):
+                mids = {}
+                for c in bar.findChildren(QtWidgets.QWidget):
+                    if not c.isVisible() or not isinstance(c, (QtWidgets.QLineEdit, QtWidgets.QComboBox, QtWidgets.QPushButton, QtWidgets.QCheckBox)):
+                        continue
+                    if isinstance(c.parentWidget(), (QtWidgets.QComboBox, QtWidgets.QLineEdit)):
+                        continue
+                    if c.height() != 32:
+                        fail(f"Scope/{w}/{name}: a filter-row control is {c.height()} px high ({type(c).__name__} {getattr(c, 'text', lambda: '')()!r})")
+                    y = c.mapTo(bar, QtCore.QPoint(0, c.height() // 2)).y()
+                    mids.setdefault(c.mapTo(bar, QtCore.QPoint(0, 0)).y() // 40, set()).add(y)
+                for ys in mids.values():
+                    if max(ys) - min(ys) > 1:
+                        fail(f"Scope/{w}/{name}: the filter row has centre lines at {sorted(ys)}")
+                for cell in bar.findChildren(bars.Cell):
+                    if cell.frame and isinstance(cell.widget, (QtWidgets.QCheckBox, QtWidgets.QAbstractButton)):
+                        fail(f"Scope/{w}/{name}: brackets around a toggle or button")
+
+
 def check(win):
     try:
         m1c_checks(win)
@@ -2999,6 +3029,7 @@ def check(win):
     studio_labels_checks(win)
     nav_bar_checks(win)
     root_beginner_nav_checks(win)
+    scope_filter_row_checks(win)
     pump(int(float(os.environ.get("MW_SETTLE", "0")) * 1000))      # the demo's late device (45 s) joins before any look is judged: the 7-tile Map is the tight one
     for style, theme, *ux in LOOKS:
         cfg.set("appearance.ux", ux[0] if ux else "Old")
