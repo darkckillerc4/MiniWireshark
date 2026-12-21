@@ -1063,41 +1063,56 @@ def paint_sev(p, rect, sev, style, t, word=True, dark=False):
     return w
 
 
-def paint_empty(p, rect, style, t, kind, title, body):
-    """The painted idle/empty state (the shell adds the real buttons below it). Returns the y where buttons may start."""
-    r = _r(rect); cx = r.center().x(); y0 = r.y() + max(24, r.height() * .22)
-    p.save(); p.setRenderHint(QPainter.Antialiasing)
-    ft = head_font(style, T24 if style not in ("Root", "Phosphor", "Scope") else T18, True); fb = font(style, T14)
-    if style in ("Root", "Phosphor", "Scope"):
-        y = y0
-        pre = {"Root": "$ watch --live", "Phosphor": "> WAITING_", "Scope": "No data"}[style]
-        if style == "Scope":
-            box(p, (cx - 160, y0 - 12, 320, 64), None, t["border"], 1)
-            for k in range(-160, 160, 12):
-                p.setPen(pen(t["muted"], 1, a=.25)); p.drawLine(QPointF(cx + k, y0 + 52), QPointF(cx + k + 14, y0 - 12))
-            text(p, cx, y0 + 6, pre, font(style, T24, True, role="mono"), t["accent"], "c", raw=True); y = y0 + 80
-        else:
-            text(p, cx - 120, y, pre, font(style, T18, True, role="mono"), t["accent"], raw=True)
-            if int(time.monotonic() * 2) % 2 == 0 or reduced_motion():
-                p.fillRect(QRectF(cx - 120 + tw_(pre, font(style, T18, True, role="mono"), True) + 4, y + 2, 10, 20), C(t["accent"]))
-            y += 44
-        text(p, cx, y, title, ft, t["text"], "c"); y += 40
+# the height of each style's idle/empty picture: EmptyState reserves exactly this, so the picture never sits under its words
+EMPTY_ART_H = {"Root": 30, "Phosphor": 30, "Scope": 66, "Swiss": 132, "Atlas": 48, "Blueprint": 122}
+
+
+def empty_art_height(style):
+    return EMPTY_ART_H.get(style, 64)
+
+
+def _empty_art(p, cx, top, style, t):
+    """The picture alone, drawn inside top .. top + empty_art_height(style)."""
+    if style in ("Root", "Phosphor"):
+        pre = {"Root": "$ watch --live", "Phosphor": "> WAITING_"}[style]
+        f = font(style, T18, True, role="mono"); x = cx - (tw_(pre, f, True) + 14) / 2
+        text(p, x, top + 2, pre, f, t["accent"], raw=True)
+        if int(time.monotonic() * 2) % 2 == 0 or reduced_motion():
+            p.fillRect(QRectF(x + tw_(pre, f, True) + 4, top + 4, 10, 20), C(t["accent"]))
+    elif style == "Scope":
+        box(p, (cx - 160, top + 1, 320, 64), None, t["border"], 1)
+        for k in range(-160, 160, 12):
+            p.setPen(pen(t["muted"], 1, a=.25)); p.drawLine(QPointF(cx + k, top + 65), QPointF(cx + k + 14, top + 1))
+        text(p, cx, top + 19, T_("No data"), font(style, T24, True, role="mono"), t["accent"], "c", raw=True)
     elif style == "Swiss":
-        f0 = font(style, 140, True); text(p, cx - 60, y0 - 20, "0", f0, t["text"], "c", raw=True); box(p, (cx - 60, y0 + 150, 120, 8), t["accent"]); y = y0 + 180
-        text(p, cx, y, title, ft, t["text"], "c"); y += 40
+        text(p, cx, top - 12, "0", font(style, 100, True), t["text"], "c", raw=True)
+        box(p, (cx - 40, top + 118, 80, 8), t["accent"])
     elif style == "Atlas":
-        hline(p, cx - 120, cx + 120, y0, t["text"], 1); hline(p, cx - 120, cx + 120, y0 + 4, t["text"], 1)
-        text(p, cx, y0 + 18, "no soundings yet", font(style, T18, False, role="serif"), t["muted"], "c"); y = y0 + 60
-        text(p, cx, y, title, ft, t["text"], "c"); y += 40
+        hline(p, cx - 120, cx + 120, top + 2, t["text"], 1); hline(p, cx - 120, cx + 120, top + 6, t["text"], 1)
+        text(p, cx, top + 18, T_("no soundings yet"), font(style, T18, False, role="serif"), t["muted"], "c", raw=True)
     elif style == "Blueprint":
-        box(p, (cx - 200, y0 - 8, 400, 120), None, t["text"], 1)
-        for k in range(1, 8): vline(p, cx - 200 + k * 50, y0 - 8, y0 + 112, t["text"], 1, .08)
-        hline(p, cx - 200, cx + 200, y0 + 104, t["text"], 1, .5, [6, 4]); y = y0 + 136
-        text(p, cx, y, title, ft, t["text"], "c"); y += 40
+        box(p, (cx - 200, top + 1, 400, 120), None, t["text"], 1)
+        for k in range(1, 8): vline(p, cx - 200 + k * 50, top + 1, top + 121, t["text"], 1, .08)
+        hline(p, cx - 200, cx + 200, top + 113, t["text"], 1, .5, [6, 4])
     else:
-        hline(p, cx - 180, cx + 180, y0 + 60, t["muted"], 1.5, .6, [6, 5])
-        vline(p, cx - 180, y0, y0 + 60, t["muted"], 1, .5); y = y0 + 88
-        text(p, cx, y, title, ft, t["text"], "c"); y += 40
+        hline(p, cx - 180, cx + 180, top + 62, t["muted"], 1.5, .6, [6, 5])
+        vline(p, cx - 180, top + 2, top + 62, t["muted"], 1, .5)
+
+
+def paint_empty(p, rect, style, t, kind, title, body, words=True):
+    """The painted idle/empty state. words=False: only the picture, inside the top of rect (the shell's EmptyState has real
+    labels and buttons for the rest). words=True (the Dashboard canvas): picture, headline and body; returns the y after them."""
+    r = _r(rect); cx = r.center().x()
+    p.save(); p.setRenderHint(QPainter.Antialiasing)
+    if not words:
+        _empty_art(p, cx, r.y(), style, t)
+        p.restore()
+        return r.y() + empty_art_height(style)
+    y0 = r.y() + max(24, r.height() * .22)
+    _empty_art(p, cx, y0, style, t)
+    y = y0 + empty_art_height(style) + 24
+    ft = head_font(style, T24 if style not in ("Root", "Phosphor", "Scope") else T18, True); fb = font(style, T14)
+    text(p, cx, y, title, ft, t["text"], "c"); y += 40
     for ln in wrap(T_(body), fb, min(r.width() - 48, 520), 3):
         text(p, cx, y, ln, fb, t["muted"], "c", raw=True); y += 22
     p.restore()

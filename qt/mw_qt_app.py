@@ -721,12 +721,11 @@ class EmptyState(QtWidgets.QWidget):
         self.body.setObjectName("emptyBody")
         self.body.setAlignment(Qt.AlignCenter)
         self.body.setWordWrap(True)
-        self.body.setMaximumWidth(480)
         self.button = QtWidgets.QPushButton()
         self.button.setObjectName("primary")
         self.button.clicked.connect(self._act)
-        for w in (self.art, self.title):
-            lay.addWidget(w, 0, Qt.AlignHCenter)
+        lay.addWidget(self.art)
+        lay.addWidget(self.title, 0, Qt.AlignHCenter)
         lay.addWidget(self.body, 0, Qt.AlignHCenter)
         lay.addSpacing(6)
         lay.addWidget(self.button, 0, Qt.AlignHCenter)
@@ -757,6 +756,7 @@ class EmptyState(QtWidgets.QWidget):
         self.button.setVisible(bool(action))
         self.setAccessibleName(self.title.text())
         self.setAccessibleDescription(self.body.text())
+        self._size_art()
         self.update()
 
     def _act(self):
@@ -766,18 +766,54 @@ class EmptyState(QtWidgets.QWidget):
     def first_focus(self):
         return self.button if self.button.isVisible() else None
 
+    def _size_art(self):
+        """Room for the style's picture above the words; none when the
+        view is too short for both."""
+        wide = max(120, min(self.width() - 48, 480))
+        for w in (self.title, self.body):      # a wrapped label centred by its own size hint is narrow, and its lines were cut
+            w.setFixedSize(wide, max(0, w.heightForWidth(wide)))
+        eng = load_style_engine()
+        high = getattr(eng, "empty_art_height", None) if eng else None
+        if high is None:
+            return
+        h = high(self.win.style_name())
+        room = self.layout().contentsMargins().top() * 2 + 24 + sum(
+            w.height() + 8 for w in (self.title, self.body))
+        if not self.button.isHidden():
+            room += self.button.sizeHint().height() + 8
+        h = h if self.height() >= room + h else 0
+        if self.art.maximumHeight() != h:
+            self.art.setFixedHeight(h)
+            self.update()
+
+    def resizeEvent(self, ev):
+        super().resizeEvent(ev)
+        self._size_art()
+
+    def showEvent(self, ev):
+        super().showEvent(ev)
+        self._size_art()
+
+    def changeEvent(self, ev):
+        super().changeEvent(ev)
+        if ev.type() == QtCore.QEvent.StyleChange and hasattr(self, "button"):
+            self._size_art()
+
     def paintEvent(self, _ev):
         eng = load_style_engine()
         fn = getattr(eng, "paint_empty", None) if eng is not None else None
         if fn is None:
             return
         win = self.win
+        if not self.art.height():
+            return
         p = QtGui.QPainter(self)
         try:
             tk = eng.tokens() if hasattr(eng, "tokens") else win.theme
-            fn(p, QtCore.QRectF(0, 0, self.width(), self.height()),
+            fn(p, QtCore.QRectF(self.art.geometry().x(), self.art.y(),
+                                self.art.width(), self.art.height()),
                win.style_name(), tk, self.kind,
-               self.title.text(), self.body.text())
+               self.title.text(), self.body.text(), words=False)
         except Exception:                            # noqa: BLE001
             mw.LOG.exception("Qt empty state")
         finally:

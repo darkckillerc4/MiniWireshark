@@ -2110,6 +2110,45 @@ def dash_window_checks():
             fail(f"dash window ({n} samples): the axis does not name its far end ({D.axis_s} s)")
 
 
+def empty_art_checks(win):
+    """EmptyState has real labels for its words, so its painted picture must draw neither (they were drawn twice, one over the
+    other, on every page before the first capture) and must stay inside the height reserved for it."""
+    eng = qa.load_style_engine()
+    if eng is None:
+        return
+    for style, theme, *ux in LOOKS:
+        name = style or "Sleek"
+        cfg.set("appearance.mode", "Modern"); cfg.set("appearance.modern_style", name); cfg.set("appearance.theme", theme)
+        mw.set_modern("Modern", name); win.apply_style(); pump(100)
+        hi = eng.empty_art_height(name)
+        img = QtGui.QImage(600, hi + 160, QtGui.QImage.Format_ARGB32_Premultiplied); img.fill(0)
+        said = []
+        orig = eng.text
+        eng.text = lambda p, x, y, s_, *a, **k: (said.append(str(s_)), orig(p, x, y, s_, *a, **k))[1]
+        q = QtGui.QPainter(img)
+        try:
+            eng.paint_empty(q, QtCore.QRectF(0, 40, 600, hi), name, eng.tokens(), "nodata", "Title words", "Body words", words=False)
+        finally:
+            q.end(); eng.text = orig
+        if any(x in ("Title words", "Body words") for x in said):
+            fail(f"{name}/{theme}: the empty picture draws the words the labels already show")
+        for y in list(range(0, 39)) + list(range(40 + hi + 1, img.height())):
+            if any(img.pixelColor(x, y).alpha() > 8 for x in range(0, 600, 2)):
+                fail(f"{name}/{theme}: the empty picture leaves its reserved {hi} px (ink at y={y - 40})")
+                break
+        holder = QtWidgets.QWidget()
+        es = win.empty_state(holder, "nodata", "No devices yet", "Devices appear as soon as they send something on your network. " * 2)
+        for wide, tall in ((1000, 480), (420, 300)):
+            holder.resize(wide, tall); es.resize(wide, tall); holder.show(); pump(80)
+            for lbl in (es.title, es.body):
+                if lbl.height() < lbl.heightForWidth(lbl.width()):
+                    fail(f"{name}/{theme}: empty state text cut at {wide}x{tall}: {lbl.text()[:30]!r}")
+            if es.title.geometry().intersects(es.body.geometry()) or es.body.geometry().intersects(es.button.geometry()) \
+                    or (es.art.height() and es.art.geometry().intersects(es.title.geometry())):
+                fail(f"{name}/{theme}: empty state parts overlap at {wide}x{tall}")
+        holder.hide(); holder.deleteLater()
+
+
 def check(win):
     if os.environ.get("MW_OVERLAP_ONLY"):
         return overlap_only(win)
@@ -2160,6 +2199,7 @@ def check(win):
     if os.environ.get("MW_LEGACY_ONLY"):
         return legacy_only(win)
     dash_window_checks()
+    empty_art_checks(win)
     pump(int(float(os.environ.get("MW_SETTLE", "0")) * 1000))      # the demo's late device (45 s) joins before any look is judged: the 7-tile Map is the tight one
     for style, theme, *ux in LOOKS:
         cfg.set("appearance.ux", ux[0] if ux else "Old")
