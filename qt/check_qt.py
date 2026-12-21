@@ -1000,6 +1000,9 @@ def ring_load_checks(win, tag):
 def state_text_checks(win, tag):
     """One statement of the state: no text repeats another among the
     state line, the bottom bar and the demo note; one Start button."""
+    for box_, lbl in ((win.iface_box, win.card_lbl), (win.cap_filter, win.filt_lbl)):
+        if box_.isVisible() and not (lbl.isVisible() and lbl.text().strip()):
+            fail(f"{tag}: the {box_.objectName()} box has no visible label")
     if win.ctl.data_mode == "demo" and not mw.LEDGER.killed and \
             win.state_lead.text() != mw.translate_text("Demo data - not live traffic"):
         fail(f"{tag}: the state line does not say in full that this is demo data: {win.state_lead.text()!r}")

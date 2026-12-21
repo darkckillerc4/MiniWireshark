@@ -2918,8 +2918,8 @@ class Window(QtWidgets.QMainWindow):
     def _fit_controls(self):
         """Beginner keeps the essentials in view (Start/Stop, Search,
         Explain, the mode, Settings, the state line) and puts the rest
-        under "More"; Advanced shows them inline. A narrow window turns the
-        field labels into placeholders (they stay the accessible names)."""
+        under "More"; Advanced shows them inline. A narrow window shortens the
+        field labels (the full words stay the accessible names)."""
         if not hasattr(self, "card_lbl"):
             return
         beg = self.beginner_mode            # Legacy too: a beginner is asked for no network card or capture filter
@@ -2930,8 +2930,13 @@ class Window(QtWidgets.QMainWindow):
         self.btn_help.setVisible(not beg and self._chrome_level < 1)
         self.cap_sep.setVisible(not beg)
         wide = self.width() >= 1280 and self._chrome_level < 1
-        self.card_lbl.setVisible(wide)
-        self.filt_lbl.setVisible(wide)
+        # a narrow row keeps a noun on each box ("Chosen automatically" and
+        # "e.g. port 443" alone say nothing about what they set)
+        for lbl, full, short in ((self.card_lbl, "Network card:", "Card:"),
+                                 (self.filt_lbl, "Capture filter:",
+                                  "Filter:")):
+            lbl.setText(T(full if wide else short))
+            lbl.setVisible(True)
         self.cap_filter.setPlaceholderText(T("e.g. port 443"))
         lead = getattr(self, "_lead", "")
         self.state_lead.setText(lead)
