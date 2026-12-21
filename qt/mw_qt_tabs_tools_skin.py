@@ -219,6 +219,8 @@ class PaintDelegate(QtWidgets.QStyledItemDelegate):
         p.setRenderHint(QtGui.QPainter.Antialiasing)
         try:
             v.paint_item(c, p, QRectF(opt.rect), it, sel, hov, idx.row())
+            if sel and isinstance(v, FeedList):      # a tint alone is 1.07-1.42:1: the chosen row also carries a bar (M-288)
+                p.fillRect(QRectF(opt.rect.x(), opt.rect.y() + 2, 3, opt.rect.height() - 4), QtGui.QColor(v.win.tok("focus")))
         finally:
             p.restore()
 
