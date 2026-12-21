@@ -5311,13 +5311,21 @@ def _demo_look(look, k, bg, fg, accent, mix):
     banner, pill = forms.get(look, (None, None))
     if banner is None:
         return ""
+    # Signal's chip is a solid block of accent: the way out of the demo takes
+    # the lead words' own ink (the page's ink vanished on the lime)
+    signal_exit = ""
+    if look == "Signal / Voltage":
+        signal_exit = (f"{D} QPushButton#stateButton {{ color:{afg}; }}\n"
+                       f"    {D} QPushButton#stateButton:hover {{ color:{afg};"
+                       f" background:{mix(accent, fg, .08)}; }}")
     return f"""
     QFrame#firstRun {{ {banner} }}
     {D} {{ {pill} }}
     {D} QLabel#stateLead {{ color:{afg if look == "Signal / Voltage" else
                                    accent if look in ("Root", "Phosphor",
                                                       "Scope", "Fiber")
-                                   else fg}; }}"""
+                                   else fg}; }}
+    {signal_exit}"""
 
 
 def forms_qss(k, look):

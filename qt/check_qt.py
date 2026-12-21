@@ -2757,6 +2757,41 @@ def m1c_checks(win):
             fail(f"{loc}: the connection state Open reads as the verb")
 
 
+def state_contrast_checks(win):
+    """The way out of the demo, in the state chip, reads at 4.5:1 at rest, under the mouse and with the focus, in every look
+    (Signal: in the lead words' own ink)."""
+    for style, theme, *ux in LOOKS:
+        cfg.set("appearance.ux", ux[0] if ux else "Old"); cfg.set("appearance.mode", "Modern" if style else "Legacy")
+        cfg.set("appearance.modern_style", style or "Sleek"); cfg.set("appearance.theme", theme)
+        mw.set_modern("Modern" if style else "Legacy", style or "Sleek"); win.apply_style(); win.resize(1440, 900); pump(250)
+        b = win.state_btn
+        if not b.isVisible():
+            continue
+        tag = f"{style or 'Legacy'}/{theme}"
+        if style == "Signal / Voltage":
+            a = win.state_lead.palette().color(win.state_lead.foregroundRole()).name()
+            c = b.palette().color(b.foregroundRole()).name()
+            if a != c:
+                fail(f"{tag}: 'Exit demo' ink {c} is not the lead words' ink {a}")
+        for state in ("rest", "hover", "focus"):
+            b.setAttribute(QtCore.Qt.WA_UnderMouse, state == "hover")
+            if state == "focus":
+                win.activateWindow(); b.setFocus(QtCore.Qt.TabFocusReason)
+            b.update(); pump(120)
+            tl = b.mapTo(win, QtCore.QPoint(0, 0))
+            img = win.grab(QtCore.QRect(tl, b.size()).adjusted(4, 3, -4, -3)).toImage()
+            count = {}
+            for x in range(img.width()):
+                for y in range(img.height()):
+                    n = img.pixelColor(x, y).name()
+                    count[n] = count.get(n, 0) + 1
+            ground = max(count, key=count.get)
+            best = max(mw.wcag_contrast(n, ground) for n, k in count.items() if k >= 3)
+            if best < 4.5:
+                fail(f"{tag}: 'Exit demo' is {best:.2f}:1 on the state chip ({state})")
+            b.setAttribute(QtCore.Qt.WA_UnderMouse, False); b.clearFocus()
+
+
 def check(win):
     try:
         m1c_checks(win)
@@ -2825,6 +2860,7 @@ def check(win):
     tab_order_checks(win)
     root_scale_checks(win)
     fiber_router_checks(win)
+    state_contrast_checks(win)
     pump(int(float(os.environ.get("MW_SETTLE", "0")) * 1000))      # the demo's late device (45 s) joins before any look is judged: the 7-tile Map is the tight one
     for style, theme, *ux in LOOKS:
         cfg.set("appearance.ux", ux[0] if ux else "Old")
