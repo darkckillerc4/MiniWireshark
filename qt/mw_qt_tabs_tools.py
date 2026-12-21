@@ -2214,7 +2214,8 @@ class SourcesView(QtTab):
         full = h + self.tree.head_h() + 4 if n else 60
         first = self.tree.item_h(self.tree.pm.items[0]) if n else 60
         self.tree.setMaximumHeight(full)                    # whole rows when there is room, a scrolling list (never a panel riding over it) when there is not
-        self.tree.setMinimumHeight(min(full, 2 * first + self.tree.head_h() + 4))
+        # every source on screen: the list is only squeezed when it would take over half the page (the detail card scrolls first)
+        self.tree.setMinimumHeight(full if full <= self.height() * .45 else min(full, 2 * first + self.tree.head_h() + 4))
         self.tree.want_h = full
         self.tree.updateGeometry()
         doc = self.recon.document()
