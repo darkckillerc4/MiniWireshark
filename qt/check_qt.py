@@ -2203,6 +2203,29 @@ def protocol_scale_checks(win):
             fail(f"{style or 'Legacy'}: protocol bars are not on one scale: {[round(g, 2) for g in got]} for {[round(w_, 2) for w_ in want]}")
 
 
+def event_language_checks(win):
+    """The Dashboard's event lines (Root's journal, Swiss's table) are translated like the Alerts page, not left in English."""
+    eng = qa.load_style_engine()
+    if eng is None:
+        return
+    before = mw.CURRENT_LOCALE
+    try:
+        for loc in ("Français", "Español"):
+            mw.set_locale(loc)
+            titles = [str(getattr(a, "title", "") or getattr(a, "reason", "")) for a in list(win.model.alerts.alerts.values())[:40]]
+            if not titles:
+                fail(f"dash events ({loc}): the demo raised no alert to judge")
+            want = {t: eng.event_words(t) for t in titles}
+            got = [a["text"] for a in eng.data_from_model(win.model, win.device_label)["alerts"]]
+            if got != [want[t] for t in titles]:
+                fail(f"dash events ({loc}): the event lines are not passed through the translator")
+            left = [t for t in titles if "joined your network" in want[t]]
+            if left:
+                fail(f"dash events ({loc}): still English: {left[0]!r}")
+    finally:
+        mw.set_locale({"en": "English", "fr": "Français", "es": "Español"}.get(before, "English"))
+
+
 def check(win):
     if os.environ.get("MW_OVERLAP_ONLY"):
         return overlap_only(win)
@@ -2255,6 +2278,7 @@ def check(win):
     dash_window_checks()
     empty_art_checks(win)
     protocol_scale_checks(win)
+    event_language_checks(win)
     pump(int(float(os.environ.get("MW_SETTLE", "0")) * 1000))      # the demo's late device (45 s) joins before any look is judged: the 7-tile Map is the tight one
     for style, theme, *ux in LOOKS:
         cfg.set("appearance.ux", ux[0] if ux else "Old")

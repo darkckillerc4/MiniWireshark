@@ -2354,6 +2354,17 @@ def tokens():
 _BUILTIN_NAMES = ("This computer", "Your router / gateway", "Your router", "Living Room TV")   # the built-in names: translated for fr/es
 
 
+def event_words(s):
+    """An alert or event sentence in the user's language: the event patterns (a name or an address inside stays as it is), then the catalog."""
+    if CORE is None or not s:
+        return s
+    try:
+        out = CORE.translate_event(s)
+        return out if out != s else CORE.translate_text(s)
+    except Exception:                            # noqa: BLE001
+        return s
+
+
 def data_from_model(model, label, status=None, folio=None, live=True, age=None, stale=""):
     """The live model, in the shape the compositions draw. status = win.overall_status(), folio = win.view_folio("dash")."""
     now = time.time(); out = {"secs": 300}
@@ -2371,7 +2382,7 @@ def data_from_model(model, label, status=None, folio=None, live=True, age=None, 
     for w in model.websites.values():
         g[w.registrable] += w.requests
     out["sites"] = g.most_common(8)
-    out["alerts"] = [{"sev": str(getattr(a.severity, "name", a.severity)).upper(), "text": str(getattr(a, "title", "") or getattr(a, "reason", "")),
+    out["alerts"] = [{"sev": str(getattr(a.severity, "name", a.severity)).upper(), "text": event_words(str(getattr(a, "title", "") or getattr(a, "reason", ""))),
                       "when": float(getattr(a, "last_seen", 0) or getattr(a, "when", 0) or 0)}
                      for a in list(model.alerts.alerts.values())[:40]]
     if status is not None:
