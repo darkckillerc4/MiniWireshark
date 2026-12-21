@@ -379,6 +379,12 @@ def nice(v):
     return next(m * e for m in (1, 2, 5, 10) if m * e >= v)
 
 
+def nice_top(v):
+    """The speed axis's top: the next round number with about 15% of air (60, 75 or 80, not 100 for a 60 peak)."""
+    e = 10 ** math.floor(math.log10(max(v, 1)))
+    return next(m * e for m in (1, 1.5, 2, 3, 4, 5, 6, 7.5, 8, 10) if m * e >= v)
+
+
 def fit(s, f, w, mode="right"):
     """Shorten to w. Elides on the RIGHT by default; mode="middle" only for paths and MACs."""
     fm = QFontMetricsF(f)
@@ -529,8 +535,8 @@ def protocol_rows(rows):
 
 
 def peak_words(v):
-    """The chart's highest point: "peak 60 kB/s"; a beginner reads "fastest 60 kB/s"."""
-    return (T_("fastest %s") if STATE.get("beginner") else T_("peak %s")) % fmt_rate(v)
+    """The chart's highest point. It is a 5-second average, and says so: the "busiest second" figure beside it is higher."""
+    return (T_("fastest %s") if STATE.get("beginner") else T_("5 s peak %s")) % fmt_rate(v)
 
 
 class Data:
@@ -561,7 +567,7 @@ class Data:
         self.pk_mean = bins(self.pk, mean)
         self.nb = len(self.dn_mean)
         self.step = self.nb < SMOOTH_FROM
-        self.top = nice(max(self.dn_mean + [1]) * 1.2)   # the plotted line fits with air; the bin-max envelope may touch the top
+        self.top = max(10, nice_top(max(self.dn_mean + [1]) * 1.15))   # the plotted line fits with air; the bin-max envelope may touch the top
         # honest axis: spans the data plus 15%, never less than 20 s (4 bins), never more than 5 min
         self.slots = max(4, min(SLOTS, int(math.ceil(self.nb * 1.15))))
         if self.slots < SLOTS:      # ONE window value: whole 30 s ticks wide, from the first sample's slot to "now" (slots - 1 steps), so ruler, dimension line and trace agree
@@ -1684,14 +1690,8 @@ def need_fiber(w):
 
 # ---------------------------------------------------------------- Blueprint: a drawing sheet with a title block and a schedule band
 def blueprint(p, D, t, dark, st, w, h):
-    """The plot scales to the 95th percentile (one spike must not flatten the drawing); a clipped peak keeps its chevron cap."""
-    xs = sorted(D.dn_mean); p95 = xs[min(len(xs) - 1, int(len(xs) * .95))]
-    old = D.top
-    D.top = min(old, nice(max(p95, 1) * 1.15))
-    try:
-        _blueprint(p, D, t, dark, st, w, h)
-    finally:
-        D.top = old
+    """One axis for both modes, with every peak on it (a clamped Advanced axis once cut peaks that Beginner drew whole)."""
+    _blueprint(p, D, t, dark, st, w, h)
 
 
 def _blueprint(p, D, t, dark, st, w, h):
@@ -1738,7 +1738,7 @@ def _blueprint(p, D, t, dark, st, w, h):
     for k in range(-gh, gw + gh, 9):
         p.setPen(pen(t["s1"], .6, a=.32)); p.drawLine(QPointF(gx + k, mid), QPointF(gx + k + gh, mid - gh))
     p.restore()
-    # drawn axis with three ink ticks 0 / mid / top (top at the 95th percentile of the peaks)
+    # drawn axis with three ink ticks 0 / mid / top
     vline(p, gx, gy, mid, ink, 1)
     for k, v in ((0, 0), (.5, D.top / 2), (1, D.top)):
         yk = mid - (mid - gy) * k; hline(p, gx - 6, gx, yk, ink, 1); label(gx - 10, yk - 8, fmt_axis(v), mono, t["muted"], "r")
@@ -1749,11 +1749,6 @@ def _blueprint(p, D, t, dark, st, w, h):
         if k % 2 == 0 and n30 <= 8 or k % 4 == 0 or (k == n30 and D.axis_s - n30 * 30 < 12): label(xk, mid + 8, "-%ds" % (k * 30) if k else "now", mono, t["muted"], "c")
     if D.axis_s - n30 * 30 >= 12:      # the window does not end on a 30 s tick: its far end is named too, so the ruler and the dimension line say the same
         vline(p, gx, mid, mid + 6, ink, 1); label(gx, mid + 8, "-" + fmt_duration(D.axis_s), mono, t["muted"], "c")
-    if max(D.dn_mean + [0]) > D.top * 1.02:      # clipped peaks are said, and each is capped with a chevron
-        for (qx, qy), v in zip(pts, D.dn_mean):
-            if v > D.top:
-                ch_ = QPainterPath(); ch_.moveTo(qx - 4, gy + 7); ch_.lineTo(qx, gy + 1); ch_.lineTo(qx + 4, gy + 7); p.strokePath(ch_, pen(ink, 1.2))
-        label(gx + gw - 70, gy - 22, T_("Peaks above %s are cut off") % fmt_rate(D.top), mono, t["muted"], "r")
     dy = mid + 40
     hline(p, gx, gx + gw - 70, dy, ink, .8); vline(p, gx, dy - 8, dy + 8, ink, .8); vline(p, gx + gw - 70, dy - 8, dy + 8, ink, .8)
     for ax, sg in ((gx, 1), (gx + gw - 70, -1)):
