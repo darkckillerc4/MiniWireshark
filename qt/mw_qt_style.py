@@ -1617,7 +1617,8 @@ def fiber(p, D, t, dark, st, w, h):
     box_ = (m, y, tw0, th)
     paint_card(p, box_, st, t, "Your network", dark=dark)
     el, now = _clock()
-    devs = D.busy()[:8 if not narrow else 6]
+    hub = next((d for d in D.devices if d.get("gateway")), None)      # the router is the hub of the drawing, never also a leaf
+    devs = [d for d in D.busy() if d is not hub and not d.get("gateway")][:8 if not narrow else 6]
     if not narrow:      # two nodes' labels (name + kind) need 40 px between them: show as many as fit
         devs = devs[:max(3, int((th - 100) // 40) + 1)]
     n = len(devs) or 1
@@ -1631,9 +1632,12 @@ def fiber(p, D, t, dark, st, w, h):
         fr_i = i / max(n - 1, 1); ang = math.radians(-78 + 156 * fr_i)
         ny = cy - 12 + (fr_i - .5) * (th - 100)            # even steps down the column: no two labels meet
         nx = cx + (tw0 * .38) + math.cos(ang) * (tw0 * .12) if not narrow else cx + tw0 * .50 + math.cos(ang) * 20
+        kw_ = _kind_word(d)
+        line2 = fmt_size(d["up"] + d["down"]) if not kw_ or kw_ == d["name"] else kw_ + "  " + fmt_size(d["up"] + d["down"])
+        d = dict(d, line2=line2)
         need_ = max(tw_(d["name"], font(st, T14, True), True) + (34 if d.get("unnamed") else 0),
-                    tw_(_kind_word(d) + "  " + fmt_size(d["up"] + d["down"]), font(st, T12), True))
-        nx = max(cx + 90, min(nx, box_[0] + tw0 - 22 - 16 - need_ - 6))      # a name is shown whole: the node steps left when the label needs room
+                    tw_(line2, font(st, T12), True))
+        nx = max(cx + 90, min(nx, box_[0] + tw0 - 22 - 22 - need_ - 6))      # a name is shown whole: the node steps left when the label needs room
         pts.append((nx, ny, d))
     for nx, ny, d in pts:
         fr = (d["up"] + d["down"]) / vmax
@@ -1647,6 +1651,8 @@ def fiber(p, D, t, dark, st, w, h):
     rw_ = max(56, tw_("Router", font(st, T12, True)) + 24)      # the box is as wide as the word in this language (fr: Routeur)
     box(p, (cx - rw_ / 2, cy - 20, rw_, 40), t["raised"], t["s1"], 1.5, radius=8)
     text(p, cx, cy - 8, "Router", font(st, T12, True), t["text"], "c")
+    if hub is not None:
+        text(p, cx, cy + 24, fmt_size(hub["up"] + hub["down"]), font(st, T12), t["muted"], "c", raw=True)
     dot(p, cx + rw_ / 2 - 8, cy - 14, 3, t["good"])
     nf = font(st, T12); nb = font(st, T14, True)
     for nx, ny, d in pts:
@@ -1655,14 +1661,14 @@ def fiber(p, D, t, dark, st, w, h):
             gl = QRadialGradient(nx, ny, 22); gl.setColorAt(0, C(t["s1"], .35 * (.4 + fr))); gl.setColorAt(1, C(t["s1"], 0)); p.setPen(Qt.NoPen); p.setBrush(QBrush(gl)); p.drawEllipse(QPointF(nx, ny), 22, 22); p.setBrush(Qt.NoBrush)
         dot(p, nx, ny, 12, t["raised"], ring=t["s1"] if act else t["border"])
         _glyph(p, d.get("cls") or d["name"], nx, ny, 9, t["s1"] if act else t["muted"])
-        lw = (box_[0] + tw0 - nx - 22) if not narrow else (box_[0] + tw0 - nx - 18)
-        text(p, nx + 16, ny - 18, fit(d["name"], nb, lw - (34 if d.get("unnamed") else 0)), nb, t["text"], raw=True)
+        lw = (box_[0] + tw0 - nx - 28) if not narrow else (box_[0] + tw0 - nx - 24)
+        text(p, nx + 22, ny - 18, fit(d["name"], nb, lw - (34 if d.get("unnamed") else 0)), nb, t["text"], raw=True)
         if d.get("unnamed"):
-            cwn = tw_("New", nf) + 12; nxn = nx + 16 + min(tw_(d["name"], nb, True), lw - 34) + 6
+            cwn = tw_("New", nf) + 12; nxn = nx + 22 + min(tw_(d["name"], nb, True), lw - 34) + 6
             box(p, (nxn, ny - 17, cwn, 16), t["warn_bg"], t["warn_dot"], 1, radius=8); text(p, nxn + 6, ny - 16, "New", nf, t["text"])
-        text(p, nx + 16, ny + 1, fit(_kind_word(d) + "  " + fmt_size(d["up"] + d["down"]), nf, lw), nf, t["muted"], raw=True)
+        text(p, nx + 22, ny + 1, fit(d["line2"], nf, lw), nf, t["muted"], raw=True)
     _live(p, 50)
-    more_line(p, box_[0] + 22, box_[1] + th - 26, len(devs), D, st, t)
+    more_line(p, box_[0] + 22, box_[1] + th - 26, len(devs) + (hub is not None), D, st, t)
     # side column: speed + line
     if narrow:
         sx, sy, sw_, sh = m, y + th + g, w - 2 * m, 270
@@ -2410,6 +2416,7 @@ def data_from_model(model, label, status=None, folio=None, live=True, age=None, 
     devs = sorted(model.registry.by_key.values(), key=lambda d: -(d.bytes_up + d.bytes_down))
     out["devices"] = [{"name": T_(label(d)) if label(d) in _BUILTIN_NAMES else label(d), "ip": getattr(d, "ip", "") or "", "up": d.bytes_up, "down": d.bytes_down,
                        "state": str(getattr(d, "state", "")).split(".")[-1].upper(), "key": k,
+                       "gateway": bool(getattr(d, "ip", "")) and getattr(d, "ip", "") == getattr(model, "gateway_ip", None),
                        "cls": getattr(d, "user_class", "") or getattr(d, "device_class", ""),
                        "unnamed": not (getattr(d, "alias", "") or getattr(d, "user_class", ""))}
                       for k, d in ((getattr(d, "key", None), d) for d in devs)]

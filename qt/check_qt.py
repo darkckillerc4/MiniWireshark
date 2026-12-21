@@ -2492,6 +2492,32 @@ def root_scale_checks(win):
         fail("Root: a share under half a percent is not written <1%")
 
 
+def fiber_router_checks(win):
+    """Fiber's drawing shows the router once: the hub, with its bytes, never also a leaf."""
+    eng = qa.load_style_engine()
+    if eng is None:
+        return
+    cfg.set("appearance.mode", "Modern"); cfg.set("appearance.modern_style", "Fiber"); cfg.set("appearance.theme", "Dark")
+    mw.set_modern("Modern", "Fiber"); win.apply_style(); pump(200)
+    d = eng.data_from_model(win.model, win.device_label, status=win.overall_status())
+    gw = [x for x in d["devices"] if x.get("gateway")]
+    if len(gw) != 1:
+        fail(f"Fiber: the demo's router is not recognised among its devices ({len(gw)})")
+        return
+    said = []
+    orig = eng.text
+    eng.text = lambda p, x, y, s_, *a, **k: (said.append(str(s_)), orig(p, x, y, s_, *a, **k))[1]
+    eng.STATE["vh"] = 0
+    img = QtGui.QImage(1440, 900, QtGui.QImage.Format_ARGB32_Premultiplied)
+    q = QtGui.QPainter(img)
+    try:
+        eng.paint_dashboard(q, 1440, 900, d)
+    finally:
+        q.end(); eng.text = orig
+    if any(x.startswith(gw[0]["name"][:10]) for x in said):
+        fail(f"Fiber: the router is drawn a second time as {gw[0]['name']!r}")
+
+
 def check(win):
     if os.environ.get("MW_OVERLAP_ONLY"):
         return overlap_only(win)
@@ -2555,6 +2581,7 @@ def check(win):
     first_start_dash_checks(win)
     tab_order_checks(win)
     root_scale_checks(win)
+    fiber_router_checks(win)
     pump(int(float(os.environ.get("MW_SETTLE", "0")) * 1000))      # the demo's late device (45 s) joins before any look is judged: the 7-tile Map is the tight one
     for style, theme, *ux in LOOKS:
         cfg.set("appearance.ux", ux[0] if ux else "Old")
