@@ -2812,8 +2812,28 @@ def m2c_map_checks():
                 fail(f"swiss map {W}: the rows of {n} devices overlap or leave the page")
 
 
+def m2c_list_checks(win):
+    """M-035 M-057 M-056: a hidden board column leaves its width to "Used by"; the Studio rack and the Scope dials carry the
+    shares themselves (no second list under them)."""
+    L = sys.modules.get("mw_qt_tabs_lists_paint")
+    if L is None:
+        return
+    cols, fr = L.signal_cols("website", ("how",))
+    if "how" in [c[0] for c in cols] or abs(sum(fr) - sum(L.SIG_FR["website"][1:])) > 1e-9 or len(cols) != len(fr):
+        fail("signal websites: a hidden column does not leave its width to the others")
+    for style in ("Studio", "Scope"):
+        cfg.set("appearance.mode", "Modern"); cfg.set("appearance.modern_style", style); cfg.set("appearance.theme", "Dark")
+        mw.set_modern("Modern", style); win.apply_style(); win.resize(1440, 900); pump(200)
+        win.goto("devices"); pump(500)
+        v = win.tabs["devices"]
+        band = getattr(v, "_gap", None)
+        if band is not None and band.isVisibleTo(v):
+            fail(f"{style} devices: the share list is drawn under the {len(v.rows_now)} strips that already carry the shares")
+
+
 def check(win):
     try:
+        m2c_list_checks(win)
         m2c_map_checks()
         m2c_alert_checks(win)
     except Exception as e:      # noqa: BLE001

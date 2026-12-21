@@ -36420,6 +36420,9 @@ Getting ready: setting up helpers (first time only) ¦ Préparation : installati
 Getting ready: remembering how your screen draws text ¦ Préparation : mémorisation de l'affichage du texte sur votre écran ¦ Preparándose: recordando cómo dibuja el texto su pantalla
 Mark as seen ¦ Marquer comme vu ¦ Marcar como visto
 Seen ¦ Vu ¦ Visto
+Full meter = busiest device. Out has its own scale. ¦ Vu-mètre plein = appareil le plus actif. « Sortant » a sa propre échelle. ¦ Medidor lleno = el dispositivo más activo. «Salida» tiene su propia escala.
+Full meter = busiest device. Sent has its own scale. ¦ Vu-mètre plein = appareil le plus actif. « Envoyé » a sa propre échelle. ¦ Medidor lleno = el dispositivo más activo. «Enviado» tiene su propia escala.
+full ring = busiest device, %s ¦ anneau plein = appareil le plus actif, %s ¦ anillo lleno = el dispositivo más activo, %s
 Red tick and bar: an open alert ¦ Trait et barre rouges : une alerte ouverte ¦ Marca y barra rojas: una alerta abierta
 Thicker line = more data ¦ Trait plus épais = plus de données ¦ Línea más gruesa = más datos
 Red box = open alert ¦ Cadre rouge = alerte ouverte ¦ Recuadro rojo = alerta abierta

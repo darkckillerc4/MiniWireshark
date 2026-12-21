@@ -652,8 +652,14 @@ class RowsView(QtTab):
             cols = max(1, int(vw // spec.w)); cw = int(vw // cols)
             th = spec.h
             n_ = len(self.rows_now or [])
-            if n_ > cols and self.kind == "device" and look()[1] == "Studio":      # a mixer of a few channels: all of them on one screen when they can be
-                rows_ = -(-n_ // cols); th = int(max(224, min(spec.h, (self.list.viewport().height() - 4) / rows_)))
+            st_ = look()[1]
+            if n_ and self.kind == "device" and st_ in ("Studio", "Scope"):
+                # the rack fills the page: its strips (Studio) or dials (Scope, two rows up to eight) share width and height
+                cols = min(cols, n_ if st_ == "Studio" else -(-n_ // 2) if n_ <= 8 else cols)
+                cw = int(vw // cols)
+                rows_ = -(-n_ // cols)
+                low, high = (268, 520) if st_ == "Studio" else (164, 320)
+                th = int(max(low, min(high, (self.list.viewport().height() - 4) / rows_)))
             size = QtCore.QSize(cw, th)
             self.list.setViewMode(QtWidgets.QListView.IconMode)
             self.list.setFlow(QtWidgets.QListView.LeftToRight)
@@ -707,8 +713,11 @@ class RowsView(QtTab):
             d["idle"] = (not live) and self.kind in ("device", "flow")
         self.rows_now = rows
         whole = sum(d.get("up", 0) + d.get("down", 0) for d in rows)
+        md = max([d.get("down", 0) for d in rows] + [1]); mu = max([d.get("up", 0) for d in rows] + [1])
         for d in rows:
-            d["_sum"] = whole
+            d["_sum"] = whole; d["_md"] = md; d["_mu"] = mu
+            if k == "Signal" and self.kind == "website" and len(rows) > 1 and len({x.get("cls") for x in rows}) == 1:
+                d["_hide"] = ("how",)                # a column that says the same on every row goes; "Used by" takes its room
         self.has_rows = bool(rows)
         self._vmax = max([d.get("v", d["up"] + d["down"]) for d in rows] + [1])
         sig = (k, dark, live, self.list.viewport().width(), tuple(self.sig(d) for d in rows))
@@ -774,8 +783,8 @@ class RowsView(QtTab):
         need = -(-len(rows) // per) * self.cell.height() + (4 if not look()[1] and spec.head else 28)      # Legacy: the head strip is its own widget, the frame hugs the last row
         room = max(self.height() - 180, 240)
         short = need < room * .8
-        if short and self.kind == "website" and look()[1] == "Studio":
-            short = False                  # Studio's site strips carry the shares themselves: no second list of the same names under them
+        if (self.kind == "website" or self.kind == "device") and look()[1] == "Studio" or self.kind == "device" and look()[1] == "Scope":
+            short = False                  # these strips and dials carry the shares themselves and fill the page: no second list under them
         if short and getattr(spec, "foot", None) and room - need < 150:
             short = False                  # the band would be a sliver (a blank strip above the foot): the list fills the page
         self.list.setMaximumHeight(int(need) if short else 16777215)
