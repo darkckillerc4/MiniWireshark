@@ -2279,20 +2279,29 @@ def phosphor(p, D, t, dark, st, w, h):
     # scope's, so equal bars mean equal speeds); packets per second are another unit and say their own.
     mets = ((T_("RECEIVING" if D.live else "LAST RECEIVED"), D.now_down, fmt_rate(D.now_down), max(D.top, 1)), (T_("SENDING" if D.live else "LAST SENT"), D.now_up, fmt_rate(D.now_up), max(D.top, 1)),
             (T_("BUSIEST SECOND"), D.max, fmt_rate(D.max), max(D.top, 1)), (T_("Packets per second") if beg else T_("PACKETS / S"), D.now_pk, str(D.now_pk), max(max(D.pk_mean + [1]), 1)))
+    if beg: mets = (mets[0], mets[1], (T_("Fastest moment"),) + mets[2][1:], mets[3])
     idx = 0 if reduced_motion() or not D.live else int(now / 5) % 4
-    cw_ = int((ro[2] - 28) / (QFontMetricsF(fm).horizontalAdvance("M")))
-    rh = (ro[3] - 28) / (4 if not narrow else 4)
+    bw_ = QFontMetricsF(fm).horizontalAdvance("█") or 8
+    full = [_ro for _ro in (fmt_rate(mets[0][3]), "%d/s" % mets[3][3])]
+    note = (T_("A full bar means %s, or %s") if beg else T_("full bar = %s or %s")) % tuple(full)     # said once, at the panel's foot
+    rh = (ro[3] - 28 - 22) / 4
+    under = rh >= 56      # tall enough: each bar runs the panel's width under its value
     for i, (lab, v, val, mx) in enumerate(mets):
         y = ro[1] + 24 + i * rh
-        if beg: lab = lab.capitalize()
+        if beg and lab.isupper(): lab = lab.capitalize()
+        col = idle_tint(t["s1"] if i != 1 else t["s2"], t)
         text(p, ro[0] + 14, y, lab, fm, ink if i == idx or beg else dim, raw=True)
-        text(p, ro[0] + 14, y + 20, val, font(st, 24), t["s1"] if i != 1 else t["s2"], raw=True)
-        text(p, ro[0] + ro[2] - 14, y + 28, _blocks(v / mx if v <= 0 else max(v / mx, .06), max(8, min(18, cw_ // 2))), fm, idle_tint(t["s1"] if i != 1 else t["s2"], t), "r", raw=True)
-        sc_ = (T_("full bar %s, off scale") if v > mx * 1.001 else T_("full bar = %s")) % (fmt_rate(mx) if i < 3 else "%d/s" % mx)      # every bar says what a full bar is, and a clipped one says so
-        lw2_ = tw_(lab, fm, True) + 28      # the note takes what the label leaves (fr labels are longer)
-        room_ = ro[2] - 28 - lw2_
-        if room_ > 40:
-            text(p, ro[0] + ro[2] - 14, y + 2, fit(sc_, fs, room_), fs, dim, "r", raw=True)
+        text(p, ro[0] + 14, y + 17 if not under else y + 20, val, font(st, 24 if rh >= 42 else 18), t["s1"] if i != 1 else t["s2"], raw=True)
+        cells = max(8, int((ro[2] - 28) / bw_)) if under else max(8, int((ro[2] - 28) / bw_ * .5))
+        frac = v / mx if v <= 0 else max(v / mx, .06)
+        if under: text(p, ro[0] + 14, y + 49, _blocks(frac, cells), fm, col, raw=True)
+        else: text(p, ro[0] + ro[2] - 14, y + 22, _blocks(frac, cells), fm, col, "r", raw=True)
+        if v > mx * 1.001:      # a clipped bar says so beside its own label
+            text(p, ro[0] + ro[2] - 14, y + 2, T_("off scale"), fs, dim, "r", raw=True)
+    text(p, ro[0] + 14, ro[1] + ro[3] - 22, fit(note, fs, ro[2] - 28), fs, dim, raw=True)
+    if narrow:      # the readout is under the fold here: its figures in one line on the scope
+        line_ = T_("%s down, %s up, %d packets/s") % (fmt_rate(D.now_down), fmt_rate(D.now_up), D.now_pk)
+        text(p, sc[0] + sc[2] - 16, sc[1] + 10, fit(line_, fs, sc[2] * .7), fs, ink, "r", raw=True)
     _live(p, 250)
     # ---- devices: name, size, a block bar
     vmax = max([d["up"] + d["down"] for d in D.busy()] + [1]); chw = QFontMetricsF(fm).horizontalAdvance("M")

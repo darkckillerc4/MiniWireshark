@@ -2306,6 +2306,34 @@ def beginner_protocol_checks(win):
         eng.STATE["beginner"] = was
 
 
+def phosphor_readout_checks(win):
+    """Phosphor says what a full bar is once; under 1100 px the readout's figures are also on the scope, in the first view."""
+    eng = qa.load_style_engine()
+    if eng is None:
+        return
+    cfg.set("appearance.mode", "Modern"); cfg.set("appearance.modern_style", "Phosphor"); cfg.set("appearance.theme", "Dark")
+    mw.set_modern("Modern", "Phosphor"); win.apply_style(); pump(200)
+    series = [0] * 4 + [20000 + 900 * i for i in range(40)]
+    d = dict(bytes_down=series, bytes_up=[v // 60 for v in series], packets=[v // 500 for v in series], devices=[], protocols=[("TLS", 5000)],
+             sites=[], alerts=[], live=True)
+    for wide in (1280, 990):
+        said = []
+        orig = eng.text
+        eng.text = lambda p, x, y, s_, *a, **k: (said.append(str(s_)), orig(p, x, y, s_, *a, **k))[1]
+        img = QtGui.QImage(wide, 1300, QtGui.QImage.Format_ARGB32_Premultiplied)
+        q = QtGui.QPainter(img)
+        eng.STATE["vh"] = 0      # one pass: no fold, or the page is drawn twice
+        try:
+            eng.paint_dashboard(q, wide, 1300, d)
+        finally:
+            q.end(); eng.text = orig
+        n = sum(1 for x in said if "full bar" in x.lower())
+        if n != 1:
+            fail(f"Phosphor {wide}: 'full bar' is written {n} times, not once")
+        if wide < 1100 and not any("packets/s" in x and " down," in x for x in said):
+            fail(f"Phosphor {wide}: the readout's one-line form is not on the scope")
+
+
 def check(win):
     if os.environ.get("MW_OVERLAP_ONLY"):
         return overlap_only(win)
@@ -2362,6 +2390,7 @@ def check(win):
     legacy_alert_column_checks(win)
     upload_chart_checks(win)
     beginner_protocol_checks(win)
+    phosphor_readout_checks(win)
     pump(int(float(os.environ.get("MW_SETTLE", "0")) * 1000))      # the demo's late device (45 s) joins before any look is judged: the 7-tile Map is the tight one
     for style, theme, *ux in LOOKS:
         cfg.set("appearance.ux", ux[0] if ux else "Old")
