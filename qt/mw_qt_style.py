@@ -1834,7 +1834,7 @@ def _vu(p, cx, cy, r, frac, peak, t, label, value, st, col):
 
 def _gonio(p, cx, cy, r, D, t, st):
     """Balance scope: each dot is one reading, download pulls it right, upload pulls it left, more traffic lifts it. The newest is the bright one."""
-    p.save(); pe = t["panel_edge"]; tx = t["panel_text"]
+    p.save(); pe = t["panel_edge"]
     p.setPen(pen(pe, 1)); p.setBrush(Qt.NoBrush); p.drawEllipse(QPointF(cx, cy), r, r)
     p.setPen(pen(pe, 1, [2, 3])); p.drawLine(QPointF(cx - r, cy + r * .0), QPointF(cx + r, cy)); p.drawLine(QPointF(cx, cy - r), QPointF(cx, cy + r))
     top = max(D.top, 1); n = min(D.nb, 30)
