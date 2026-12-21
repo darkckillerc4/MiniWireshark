@@ -36420,6 +36420,10 @@ Getting ready: setting up helpers (first time only) ¦ Préparation : installati
 Getting ready: remembering how your screen draws text ¦ Préparation : mémorisation de l'affichage du texte sur votre écran ¦ Preparándose: recordando cómo dibuja el texto su pantalla
 Mark as seen ¦ Marquer comme vu ¦ Marcar como visto
 Seen ¦ Vu ¦ Visto
+Red tick and bar: an open alert ¦ Trait et barre rouges : une alerte ouverte ¦ Marca y barra rojas: una alerta abierta
+Thicker line = more data ¦ Trait plus épais = plus de données ¦ Línea más gruesa = más datos
+Red box = open alert ¦ Cadre rouge = alerte ouverte ¦ Recuadro rojo = alerta abierta
+Inner or outer ring means nothing ¦ Cercle intérieur ou extérieur : sans signification ¦ El anillo interior o exterior no significa nada
 Show seen ¦ Afficher les alertes vues ¦ Ver las vistas
 Newest warning ¦ Dernier avertissement ¦ Último aviso
 Go to the newest warning you have not seen ¦ Aller au dernier avertissement que vous n'avez pas vu ¦ Ir al último aviso que no ha visto

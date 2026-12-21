@@ -2791,8 +2791,30 @@ def m2c_alert_checks(win):
             fail(f"{style} alerts: the buttons read {words}")
 
 
+def m2c_map_checks():
+    """M-071 M-101: no distance on the radar means anything (one ring, two when crowded); Swiss rows never share room."""
+    import math
+    import mw_qt_tabs_net_map as nmap
+
+    def nodes(n):
+        return [dict(key=str(i), label="Living Room Television %d" % i, w=i * 1000, hollow=i == 1, alert=i == 2, letter="H",
+                     kind="iot") for i in range(n)]
+    for n in (3, 12, 20):
+        ns = nodes(n); c = nmap.Phosphor().place(ns, 976, 450)
+        radii = {round(math.hypot(q["x"] - c[0], q["y"] - c[1])) for q in ns}
+        if len(radii) != (1 if n <= 12 else 2):
+            fail(f"phosphor map: {n} devices stand on {len(radii)} rings")
+        for W in (800, 1400):
+            ns = nodes(n); m = nmap.Swiss(); m.place(ns, W, 450)
+            boxes = [q["hit"] for q in ns]
+            if any(a.intersects(b) for i, a in enumerate(boxes) for b in boxes[i + 1:]) or \
+                    min(b.left() for b in boxes) < 0 or max(b.right() for b in boxes) > W or m.need_h < max(b.bottom() for b in boxes):
+                fail(f"swiss map {W}: the rows of {n} devices overlap or leave the page")
+
+
 def check(win):
     try:
+        m2c_map_checks()
         m2c_alert_checks(win)
     except Exception as e:      # noqa: BLE001
         fail(f"m2c alert checks raised {e!r}")

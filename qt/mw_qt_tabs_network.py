@@ -95,6 +95,9 @@ class Canvas(QtWidgets.QWidget):
         self.view.relayout()
 
     def _at(self, pos):
+        row = next((n for n in self.nodes if n.get("hit") is not None and n["hit"].contains(pos)), None)
+        if row:
+            return row
         best = min(self.nodes, key=lambda n: (n["x"] - pos.x()) ** 2 + (n["y"] - pos.y()) ** 2, default=None)
         if best and (best["x"] - pos.x()) ** 2 + (best["y"] - pos.y()) ** 2 < 22 ** 2:
             return best
@@ -123,6 +126,8 @@ class Canvas(QtWidgets.QWidget):
         if ev.key() in (Qt.Key_Right, Qt.Key_Down, Qt.Key_Left, Qt.Key_Up) and keys:
             i = keys.index(self.sel) if self.sel in keys else -1
             self.sel = keys[(i + (1 if ev.key() in (Qt.Key_Right, Qt.Key_Down) else -1)) % len(keys)]
+            n = next(x for x in self.nodes if x["key"] == self.sel)
+            self.view.scroll.ensureVisible(int(n["x"]), int(n["y"]), 0, 60)
             self.update()
         elif ev.key() in (Qt.Key_Return, Qt.Key_Enter) and self.sel:
             self.view.win.inspect("device", self.sel)
@@ -162,7 +167,10 @@ class MapView(QtTab):
         fl.addWidget(self.view_btn)
         lay.addWidget(bar)
         self.bar_widgets = []
-        self.canvas = Canvas(self); lay.addWidget(self.canvas, 1)
+        self.canvas = Canvas(self)
+        self.scroll = QtWidgets.QScrollArea(); self.scroll.setFrameShape(QtWidgets.QFrame.NoFrame); self.scroll.setWidgetResizable(True)
+        self.scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff); self.scroll.setFocusPolicy(Qt.NoFocus)
+        self.scroll.setWidget(self.canvas); lay.addWidget(self.scroll, 1)      # a long schematic scrolls
         self.empty = self.win.empty_state(self, "nodata", "No devices yet", "Start watching and your devices appear around your router.")
         lay.addWidget(self.empty, 1); self.empty.hide()
         self._sig = None
@@ -214,7 +222,10 @@ class MapView(QtTab):
         c = self.canvas
         _e, style, _d, _t = board().look()
         c.nodes = nodes
-        c.centre = maps().place(style, nodes, c.width(), c.height()) if nodes else (cx, cy)
+        c.centre = maps().place(style, nodes, c.width(), self.scroll.viewport().height()) if nodes else (cx, cy)
+        tall = getattr(maps().get(style), "need_h", 0) if nodes else 0
+        if tall != c.minimumHeight():
+            c.setMinimumHeight(tall)
         c.radius = radius
         on = sum(not n["hollow"] for n in nodes)
         st = self.win.overall_status()
@@ -234,7 +245,7 @@ class MapView(QtTab):
         self.bar.set_beginner(beg)
         self.bar.mark(self.dev, essential=True)
         self.topo.setText(T("Who talks to whom") if beg else T("Topology (your LAN)"))
-        self.canvas.setVisible(bool(nodes)); self.empty.setVisible(not nodes)
+        self.scroll.setVisible(bool(nodes)); self.empty.setVisible(not nodes)
         c.update()
 
     def refresh(self):
