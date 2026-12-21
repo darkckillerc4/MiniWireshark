@@ -61071,7 +61071,10 @@ class MiniWireshark:
             menu.grab_release()
 
     # ---- banners --------------------------------------------------------------
-    def _set_banner(self, text, kind="info", action=None):
+    def _set_banner(self, text, kind="info", action=None, offer=False):
+        """`offer`: a tour is only offered; the line may step aside when a
+        short window needs its room (fold_message_line)."""
+        self._banner_offer = bool(offer)
         self._remember_message(text, kind)
         self._banner_action(action)
         colors = {"info": ("#e8f0fe", "#1a3a6b"),
@@ -61163,26 +61166,19 @@ class MiniWireshark:
         DetailDialog(self, "Messages", [("The last 50 messages, newest "
                                          "first", text)], size="620x480")
 
-    # what a message line offers that must stay on screen while it lasts
-    BANNER_KEEP = ("Undo", "Cancel")
-
     def fold_message_line(self):
         """6.0 (CI windows, a 1024x768 screen): with the offline line and
-        a message (the device tour's offer) the Packets list and details
-        were left 177 of their 200 pixels after every Packets row had
-        stepped aside. Then the message line steps aside too: its text
-        stays in Messages (the ✉ button counts it as unread) and the
-        tours stay in Help. An Undo or a Cancel stays: it lasts only a
-        while and can't be found elsewhere. True when it stepped aside."""
+        the device tour's offer the Packets list and details were left 177
+        of their 200 pixels after every Packets row had stepped aside.
+        Then the offer steps aside too: its text stays in Messages (the ✉
+        button counts it as unread) and the tours stay in Help. Anything
+        else (a warning, an Undo, a result) stays until it is closed or
+        its time is up. True when the offer stepped aside."""
         bar = getattr(self, "banner", None)
         try:
-            if bar is None or not bar.winfo_manager():
+            if not getattr(self, "_banner_offer", False) or bar is None \
+                    or not bar.winfo_manager():
                 return False
-            if self.banner_action_shown():
-                said = str(self.banner_action_btn.cget("text"))
-                if said in self.BANNER_KEEP or said in {
-                        translate_text(w) for w in self.BANNER_KEEP}:
-                    return False
         except tk.TclError:
             return False
         if getattr(self, "_banner_job", None):
@@ -64378,7 +64374,7 @@ class MiniWireshark:
         title, offer, _steps = TOURS[name]
         self._set_banner("\U0001F9ED  " + translate_text(offer), "info",
                          action=(translate_text("Take the tour"),
-                                 lambda n=name: self.run_tour(n)))
+                                 lambda n=name: self.run_tour(n)), offer=True)
         return True
 
     def _tours_check(self):
@@ -110630,7 +110626,7 @@ def _kbd_packet_row(app, ctx):
 
 
 @gui_test_step("short window: the message line steps aside for the Packets "
-               "list, an Undo stays")
+               "list, warnings and an Undo stay")
 def gt_message_line_folds(app, ctx):
     """6.0 (CI windows): a tour offer in the message line left the Packets
     list 177 of its 200 pixels on a 1024x768 screen."""
@@ -110638,15 +110634,20 @@ def gt_message_line_folds(app, ctx):
     ptab = app._select_tab("packets")
     ptab.show_subview("Packets")
     _gui_pump(root, 0.3)
-    app._set_banner("Undo test", "info", action=("Undo", lambda: None))
-    _gui_pump(root, 0.2)
-    assert not app.fold_message_line(), "an Undo was folded away"
-    assert app.banner.winfo_manager(), "the Undo line was hidden"
+    for kind, act in (("info", ("Undo", lambda: None)), ("warn", None),
+                      ("good", None)):
+        app._set_banner(f"Stays: {kind}", kind, action=act)
+        _gui_pump(root, 0.2)
+        assert not app.fold_message_line(), f"{kind} was folded away"
+        assert app.banner.winfo_manager(), f"the {kind} line was hidden"
     unread = getattr(app, "_unread", 0)
     app._set_banner("A tour offer", "info",
-                    action=(translate_text("Take the tour"), lambda: None))
+                    action=(translate_text("Take the tour"), lambda: None),
+                    offer=True)
+    # (a short window folds it by itself; a tall one when asked)
     _gui_pump(root, 0.2)
-    assert app.fold_message_line(), "the tour offer did not step aside"
+    assert app.fold_message_line() or not app.banner.winfo_manager(), \
+        "the tour offer did not step aside"
     assert not app.banner.winfo_manager()
     assert getattr(app, "_unread", 0) >= unread + 1, \
         "the folded message is not kept in Messages"
