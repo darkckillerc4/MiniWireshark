@@ -1000,6 +1000,13 @@ def ring_load_checks(win, tag):
 def state_text_checks(win, tag):
     """One statement of the state: no text repeats another among the
     state line, the bottom bar and the demo note; one Start button."""
+    if win.ctl.data_mode == "demo" and not mw.LEDGER.killed and \
+            win.state_lead.text() != mw.translate_text("Demo data - not live traffic"):
+        fail(f"{tag}: the state line does not say in full that this is demo data: {win.state_lead.text()!r}")
+    if win.beginner_mode and win.style_name() == "Blueprint" and win.folio.isVisible():
+        m_ = re.search(r"(\d+)\D+(\d+)", win.folio.text())
+        if m_ and int(m_.group(2)) != len(win.visible_names()):
+            fail(f"{tag}: the status bar counts {m_.group(2)} pages; this mode has {len(win.visible_names())}")
     texts = []
     for w in (win.state_lead, win.state_text, win.state_btn, win.folio,
               win.status_text, win.banner_text):

@@ -3218,8 +3218,9 @@ class Window(QtWidgets.QMainWindow):
                 "or update checks. Watching continues."),
                 T("Turn the kill switch off"))
         elif mode == "demo":
-            lead, rest, btn = (T("Demo") if self._banner_wanted() else
-                               T("Demo data - not live traffic"), T(
+            # the whole sentence in both modes: a beginner is the one most
+            # likely to take the sample devices for their own
+            lead, rest, btn = (T("Demo data - not live traffic"), T(
                 "Everything shown is simulated sample data."),
                 T("Exit demo"))
         elif data:
@@ -3352,7 +3353,8 @@ class Window(QtWidgets.QMainWindow):
             "Studio": (T("Watching for") + " {:02d}:{:02d}:{:02d}".format(
                 up_s // 3600, up_s // 60 % 60, up_s % 60)
                 if self.ctl.data_mode == "live" else ""),
-            "Blueprint": (T("Page %d of %d") % (n, total)) if self.beginner_mode else T("MiniWireshark") + f" · {T('Sheet')} "
+            "Blueprint": (T("Page %d of %d") % (vis.index(name) + 1, len(vis))   # the views this mode has
+                          if name in vis else "") if self.beginner_mode else T("MiniWireshark") + f" · {T('Sheet')} "
                          f"{self._roman(n)}/{self._roman(total)}",
             "": T({"idle": "Stopped", "live": "Watching",      # Tk's state
                    "demo": "Demo data",
