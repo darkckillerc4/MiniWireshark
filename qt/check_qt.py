@@ -2792,6 +2792,24 @@ def state_contrast_checks(win):
             b.setAttribute(QtCore.Qt.WA_UnderMouse, False); b.clearFocus()
 
 
+def one_numbering_checks(win):
+    """Page numerals only where they are the costume (Atlas plate, Blueprint sheet, Scope channel): none in Swiss or
+    Signal, and no second numbering on Atlas's navigation groups."""
+    for style in ("Swiss", "Signal / Voltage", "Atlas"):
+        if style not in [x[0] for x in LOOKS]:
+            continue
+        cfg.set("appearance.mode", "Modern"); cfg.set("appearance.modern_style", style); cfg.set("appearance.theme", "Light")
+        mw.set_modern("Modern", style); win.apply_style(); win.resize(1440, 900); pump(200)
+        for n in win.visible_names():
+            win.goto(n); pump(60)
+            if style != "Atlas" and (win.view_folio(n) or win.page_folio.text()):
+                fail(f"{style}/{n}: a page numeral ({win.view_folio(n) or win.page_folio.text()!r})")
+        if style == "Atlas":
+            for cap in win.nav.captions:
+                if isinstance(cap, QtWidgets.QLabel) and re.match(r"[IVX]+\s", cap.text()):
+                    fail(f"Atlas: a numeral on the navigation group {cap.text()!r}")
+
+
 def check(win):
     try:
         m1c_checks(win)
@@ -2861,6 +2879,7 @@ def check(win):
     root_scale_checks(win)
     fiber_router_checks(win)
     state_contrast_checks(win)
+    one_numbering_checks(win)
     pump(int(float(os.environ.get("MW_SETTLE", "0")) * 1000))      # the demo's late device (45 s) joins before any look is judged: the 7-tile Map is the tight one
     for style, theme, *ux in LOOKS:
         cfg.set("appearance.ux", ux[0] if ux else "Old")

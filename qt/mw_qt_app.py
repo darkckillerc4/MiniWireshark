@@ -1446,8 +1446,6 @@ class NavBar(QtWidgets.QFrame):
             return cap.upper()
         if look == "Root":
             return cap.lower() + "/"
-        if look == "Atlas":         # chapters: I Overview ... IV Tools
-            return f"{self.win._roman(gi + 1)}  {cap}"
         if look == "Studio":
             return cap              # sentence case: no tracked capitals
         if look == "Scope":
@@ -3614,15 +3612,15 @@ class Window(QtWidgets.QMainWindow):
         label = split_emoji(self.tab_label(name))[1] if name else ""
         slug = label.lower().replace(" ", "-")
         return {
-            # never a number that reads as a count: roman numerals
-            "Signal / Voltage": self._roman(n),
+            # numerals only where they are the costume (Atlas plate, Blueprint
+            # sheet, Scope channel): Swiss's "X" read as a mark and Signal's
+            # "XIII" counted nothing the navigation shows
             "Atlas": "" if self.beginner_mode else T("Plate") + f" {self._roman(n)}",
             "Scope": "" if self.beginner_mode else "CH " + self._roman(n),
             "Fiber": T("port") + f" {self._roman(n)}",
             "Blueprint": "" if self.beginner_mode else T("Sheet") + f" {self._roman(n)}/"
                          f"{self._roman(total)}",
             "Studio": self._roman(n),
-            "Swiss": "" if self.beginner_mode else self._roman(n),
             "Root": "" if self.beginner_mode else f"root@mw:~/{slug}#",
             "Phosphor": "" if self.beginner_mode else ">",
         }.get(look, "")
