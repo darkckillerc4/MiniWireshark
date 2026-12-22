@@ -1834,13 +1834,17 @@ class PacketsView(QtTab):
                 top.setStretchFactor(i, k)
         self.split = top
         self.detail.setStyleSheet("QTreeView::item { height: 18px; padding-top: 0; padding-bottom: 0; }" if short else "")
-        self.detail.header().setVisible(not (short and mode in ("rail", "log", "strip")))
+        self.detail.header().setVisible(not (short and mode in ("rail", "log", "strip", "tty")))
         if short and mode == "rail":            # the page head says "packets"; the count sits beside the tabs
             f_tab.title = ""
             self.tabs_w.setCornerWidget(self.count, Qt.TopRightCorner)
             self.count.show()
-        elif self.count.parentWidget() is self.tabs_w:
-            self.tabs_w.setCornerWidget(None, Qt.TopRightCorner)
+        elif short and mode == "log":           # Root, short: the count ends the command line; its own row cost the fields one
+            self.bar.addWidget(self.count)
+            self.count.show()
+        elif self.count.parentWidget() is self.tabs_w or self.count.parentWidget() is self.bar:
+            if self.count.parentWidget() is self.tabs_w:
+                self.tabs_w.setCornerWidget(None, Qt.TopRightCorner)
             self.layout().addWidget(self.count)
             self.count.show()
         self.detail.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff if short else Qt.ScrollBarAsNeeded)
@@ -1848,6 +1852,8 @@ class PacketsView(QtTab):
         self.leader.setVisible(mode in ("comb", "drawing"))
         self.leader.setGeometry(self.rect())
         self.leader.raise_()
+        if short and mode == "log":             # Root, short: the fields' frame closes up round six of them
+            self.detail.setStyleSheet("QTreeView::item { min-height: 20px; height: 20px; padding-top: 0; padding-bottom: 0; }")
         f_det.setMinimumHeight(84); f_hex.setMinimumHeight(72); f_tab.setMinimumHeight(110)   # short windows: the panes shrink and scroll inside their frames
         f_hex.setMinimumWidth(500); f_det.setMinimumWidth(320)      # 16 bytes a row at 12 px, a field and its value
         self._sized = False
