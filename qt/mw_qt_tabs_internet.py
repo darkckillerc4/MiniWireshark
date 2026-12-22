@@ -105,8 +105,12 @@ class WebsitesView(NetView):
                 who += f" +{len(devs) - 3}"
             req, b = sum(w.requests for w in ms), sum(w.bytes for w in ms)
             clear = any(w.cleartext for w in ms)
-            name = reg + ("  · " + T("%d names") % len(ms) if len(ms) > 1 else "")
-            out.append(dict(key=top.domain, name=name, cls=" · ".join(T(x) for x in [mw.assoc_label(best)] + cats if x),
+            beg = self.win.beginner_mode
+            name = reg + ("  · " + T("%d addresses" if beg else "%d names") % len(ms) if len(ms) > 1 else "")
+            how = mw.assoc_label(best)
+            if beg and mw.ASSOC_SHORT.get(best) == "Connected":       # M-254: say what happened, not the evidence grade
+                how = "%s %s" % (how.split(" ")[0], T("Connection opened"))
+            out.append(dict(key=top.domain, name=name, cls=" · ".join(T(x) for x in [how] + cats if x),
                             ip=who, status=T("Not encrypted") if clear else "", active=not clear, up=0, down=b,
                             req=req, first=min(w.first_seen for w in ms), last=max(w.last_seen for w in ms),
                             v=b if s == "Most traffic" else req,
@@ -121,15 +125,16 @@ class WebsitesView(NetView):
             prev = c
         return out[:3000]
 
-    @staticmethod
-    def times(n):
+    def times(self, n):
+        if self.win.beginner_mode:
+            return T("1 time") if n == 1 else T("%d times") % n     # short: it sits in a column or after "contacted"
         return T("1 visit") if n == 1 else T("%d visits") % n
 
     def list_title(self):
         return "Websites"
 
     def totals_text(self, rows):
-        return T("Together these sites had %d visits.") % sum(d.get("req", 0) for d in rows) + " " + \
+        return T("These sites were contacted %d times in all." if self.win.beginner_mode else "Together these sites had %d visits.") % sum(d.get("req", 0) for d in rows) + " " + \
             T("Open a website on a phone and it shows up here.")
 
     def filtering(self):

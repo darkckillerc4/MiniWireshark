@@ -119,14 +119,22 @@ def sub_of(d, kind):
     return "" if s.strip().lower() == d["name"].strip().lower() else s
 
 
+def visits(n):
+    """A site's count: a Beginner reads how often it was contacted, not "visits" (M-254)."""
+    e = E()
+    if BEG:
+        return e.T_("contacted once") if n == 1 else e.T_("contacted %d times") % n
+    return e.T_("%d visits") % n
+
+
 def visited(d):
     """'20 visits by Alex-iPhone, Living Room TV' (Websites)."""
     e = E()
     times = d["pair"][1] if d.get("pair") else ""
     who = d.get("ip", "")
     if not who or who == "—":
-        return times
-    return e.T_("%s by %s") % (times, who)
+        return e.T_("contacted %s") % times if BEG and times else times
+    return e.T_("contacted %s by %s" if BEG else "%s by %s") % (times, who)
 
 
 def val(d, kind, cid):
@@ -185,7 +193,9 @@ def tw(s, f):
 
 def short_name(s, f, w):
     """"Your router / gateway": where both do not fit, the first name whole, never a cut word."""
-    return s.split(" / ")[0] if " / " in s and tw(s, f) > w else s
+    if " / " in s and tw(s, f) > w:
+        return s.split(" / ")[0]
+    return s.split("  \u00b7 ")[0] if "  \u00b7 " in s and tw(s, f) > w else s      # "site.example  · 2 addresses": the site whole
 
 
 def widths(fr, w):
@@ -651,7 +661,7 @@ def scope_head(p, w, h, ctx):
     if kind == "device":
         s_ = e.T_(hm).upper() + "   " + e.T_("full ring = busiest device, %s") % e.fmt_size(max(ctx["vmax"], 1))
     else:
-        s_ = e.T_(hm).upper() + ("  \u00b7  " + (e.T_("visits") if BEG else e.T_("visits, log scale")) if kind == "website" else "")
+        s_ = e.T_(hm).upper() + ("  \u00b7  " + (e.T_("times contacted") if BEG else e.T_("visits, log scale")) if kind == "website" else "")
         if kind == "website" and QFontMetricsF(f).horizontalAdvance(s_) >= w * .26 - 14:
             s_ = e.T_(hm).upper()
     e.text(p, 16, h / 2 - 8, s_, f, t["muted"], raw=True)

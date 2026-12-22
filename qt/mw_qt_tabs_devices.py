@@ -73,6 +73,10 @@ def share_title(kind):
     return "How the visits are shared" if kind == "website" else "How the data is shared"
 
 
+def ctx_beg(owner):
+    return bool(getattr(owner.win, "beginner_mode", False))
+
+
 def share_rows(tot, keep=6):
     """(name, value) pairs, biggest first, as the band draws them: at most `keep`, the rest summed in "Other (n)"."""
     if len(tot) <= keep:
@@ -118,11 +122,11 @@ class ShareBand(QtWidgets.QWidget):
             W, Hh = self.width(), self.height()
             ctx = dict(kind=o.kind, p=p, e=eng, k=k, t=t, W=W, H=Hh, x0=8, w=W - 16, tot=share_rows(tot), n_all=len(tot), whole=whole, top=max([v for _n, v in tot] + [1]), subs=subs,
                        f=eng.font(k, 13), fb=eng.font(k, 13, True), fm=eng.font(k, 12, role="mono"),
-                       val=lambda v: (eng.fmt_size(v) if o.kind != "website" else eng.T_("%d visits") % v),
+                       val=lambda v: (eng.fmt_size(v) if o.kind != "website" else sys.modules["mw_qt_tabs_lists_paint"].visits(v)),
                        cols=[t["accent"], t["text"], t["muted"], eng.C(t["muted"], .6), eng.C(t["muted"], .4), eng.C(t["muted"], .3)])
             if not o.win.is_live():                  # stopped: nothing is lit, every bar is the quiet grey of the last reading
                 ctx["cols"] = [eng.C(t["muted"], a) for a in (.9, .75, .6, .5, .4, .3)]
-            title = eng.T_(share_title(o.kind))
+            title = eng.T_("How often each site was contacted" if o.kind == "website" and ctx_beg(o) else share_title(o.kind))
             if whole <= 0:
                 eng.text(p, 8, 8, title, ctx["fb"], t["text"], raw=True)
                 eng.text(p, 8, 32, eng.T_("No data has moved yet."), ctx["f"], t["muted"], raw=True)

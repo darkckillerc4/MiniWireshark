@@ -233,7 +233,7 @@ def studio_website(p, r, d, i, vmax, sel, t, dark, st):
     x0, x1 = x + lw + 16, x + w - 130
     n = max(8, int((x1 - x0) // 17)); lit = n * L.part_of(total(d), vmax)
     L.segs(p, x0, y + h / 2 - 12, x1 - x0, 24, n, lit, t["accent"], e.C(t["muted"], .22), 3, 2)
-    put(p, x + w - 16, y + h / 2 - 20, e.T_("%d visits") % d.get("req", 0) if d.get("req") is not None else d.get("big", ""), e.num_font(st, 15, True), t["text"], "r", 112)
+    put(p, x + w - 16, y + h / 2 - 20, L.visits(d.get("req", 0)) if d.get("req") is not None else d.get("big", ""), e.num_font(st, 15, True), t["text"], "r", 112)
     if not d["active"]:
         put(p, x + w - 16, y + h / 2 + 2, e.T_("Not encrypted"), e.font(st, 12), t["warn"], "r", 112, raw=True)
 
@@ -492,7 +492,7 @@ def root_head(p, w, h, ctx):
 
 def root_foot(p, w, h, ctx):
     e = E(); t = ctx["t"]; st = ctx["st"]; f = e.font(st, 13, role="mono"); rows = ctx["rows"]; kind = ctx["kind"]
-    tot = e.fmt_size(sum(total(d) for d in rows)) if kind != "website" else e.T_("%d visits") % sum(d.get("req", 0) for d in rows)
+    tot = e.fmt_size(sum(total(d) for d in rows)) if kind != "website" else L.visits(sum(d.get("req", 0) for d in rows))
     on = sum(1 for d in rows if L.on(d))
     e.hline(p, 0, w, 1, t["border"], 1)
     s = "top - %d %s, %d %s, %s" % (len(rows), e.T_(ctx["noun"]), on, e.T_("ok"), tot)
@@ -616,7 +616,7 @@ def phos_foot(p, w, h, ctx):
     e.hline(p, 8, w - 8, 4, t["text"], 1, .7, [3, 3])
     rows = ctx["rows"]; kind = ctx["kind"]
     tot = sum(total(d) for d in rows)
-    visits = e.T_("%d visits") % sum(d.get("req", 0) for d in rows)
+    visits = L.visits(sum(d.get("req", 0) for d in rows))
     sig = "\u03a3 %d %s, %s" % (len(rows), e.T_(ctx["noun"]), e.fmt_size(tot) if kind != "website" else visits)
     if L.BEG:
         sig = "%d %s, %s" % (len(rows), e.T_(ctx["noun"]), (e.T_("%s used") % e.fmt_size(tot)) if kind != "website" else visits)
