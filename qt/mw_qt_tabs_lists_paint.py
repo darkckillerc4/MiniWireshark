@@ -276,12 +276,16 @@ def scale_head(lane):
     def paint(p, w, h, ctx):
         e = E(); t = ctx["t"]; st = ctx["st"]; f = e.font(st, 12)
         bx, bw, rx = lane(w)
-        e.text(p, bx, h - 20, "0", f, t["muted"], raw=True)
         mx = e.fmt_size(max(ctx["vmax"], 1))
-        e.text(p, bx + bw, h - 20, mx, f, t["muted"], "r", raw=True)
+        label, total = e.T_("Data used (full bar = busiest)"), e.T_("Total")
         room = bw - 2 * (tw(mx, f) + 14)                  # between the 0 and the largest figure, in any language
-        e.text(p, bx + bw / 2, h - 20, e.fit(e.T_("Data used (full bar = busiest)"), f, max(40, room)), f, t["muted"], "c", raw=True)
-        e.text(p, rx, h - 20, e.T_("Total"), f, t["muted"], "r", raw=True)
+        if tw(label, f) <= room:
+            e.text(p, bx, h - 20, "0", f, t["muted"], raw=True)
+            e.text(p, bx + bw, h - 20, mx, f, t["muted"], "r", raw=True)
+            e.text(p, bx + bw / 2, h - 20, label, f, t["muted"], "c", raw=True)
+        else:                                             # too narrow: what a full bar means matters more than the two ends
+            e.text(p, bx, h - 20, e.fit(label, f, max(40, rx - tw(total, f) - 16 - bx)), f, t["muted"], raw=True)
+        e.text(p, rx, h - 20, total, f, t["muted"], "r", raw=True)
     return paint
 
 
