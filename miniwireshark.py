@@ -35867,6 +35867,21 @@ No websites match the search. ¦ Aucun site ne correspond à la recherche. ¦ Ni
 Filter packets to this site ¦ Filtrer les paquets sur ce site ¦ Filtrar los paquetes de este sitio
 Show lookups ¦ Afficher les recherches de noms ¦ Mostrar consultas de nombres
 Show name lookups ¦ Afficher les recherches de noms ¦ Mostrar consultas de nombres
+top = %d pkt/s ¦ maximum = %d paquets/s ¦ máximo = %d paquetes/s
+Balance ¦ Équilibre ¦ Equilibrio
+more upload ¦ plus d’envoi ¦ más subida
+more download ¦ plus de réception ¦ más bajada
+last 30 readings, bright = now ¦ 30 dernières mesures, vif = maintenant ¦ últimas 30 lecturas, vivo = ahora
+Stop the demo ¦ Arrêter la démo ¦ Detener la demostración
+More views ¦ Plus de vues ¦ Más vistas
+%s (Advanced) ¦ %s (avancé) ¦ %s (avanzado)
+The Advanced views, Export, Demo Mode, network card and capture filter ¦ Les vues avancées, l’export, le mode démo, la carte réseau et le filtre de capture ¦ Las vistas avanzadas, exportar, el modo demo, la tarjeta de red y el filtro de captura
+last: ¦ avant : ¦ antes:
+Nothing to stop: not watching. ¦ Rien à arrêter : la surveillance est à l'arrêt. ¦ Nada que detener: no se está observando.
+To add or change a source, open the classic window. ¦ Pour ajouter ou modifier une source, ouvrez la fenêtre classique. ¦ Para añadir o cambiar una fuente, abra la ventana clásica.
+This window closes. ¦ Cette fenêtre se ferme. ¦ Esta ventana se cierra.
+of %d checks ¦ sur %d vérifications ¦ de %d comprobaciones
+Name, word or address ¦ Nom, mot ou adresse ¦ Nombre, palabra o dirección
 Website-name lookups sent to your router. Normal, and hidden unless you ask. ¦ Recherches de noms de sites envoyées à votre box. Normal, et masqué sauf demande. ¦ Consultas de nombres de sitios enviadas a su router. Es normal, y se ocultan salvo que usted lo pida.
 No connections match the search. ¦ Aucune connexion ne correspond à la recherche. ¦ Ninguna conexión coincide con la búsqueda.
 Public addresses your devices talked to. Never devices on your network. ¦ Adresses publiques avec lesquelles vos appareils ont communiqué. Jamais des appareils de votre réseau. ¦ Direcciones públicas con las que hablaron sus dispositivos. Nunca dispositivos de su red.
