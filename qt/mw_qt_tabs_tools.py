@@ -2573,7 +2573,7 @@ class HelpView(QtTab):
         lw.setLayout(left)
         col = QtWidgets.QVBoxLayout()
         col.setContentsMargins(8, 0, 0, 0)
-        self.text = QtWidgets.QTextBrowser()
+        self.text = _WantsHeight()              # it asks for its words' height, or the buttons' flow layout gave it 192 px
         self.text.setObjectName("helpText")
         self.text.setAccessibleName(T("Help article"))
         self.text.document().setDocumentMargin(20)
@@ -2627,6 +2627,18 @@ class HelpView(QtTab):
         cl.setSpacing(12 if across else 0)
         for card in self.quick_cards:
             card.set_form(qf)
+        self.cards.setMinimumHeight(0)          # (Swiss short's floor stayed on every look chosen after it and took the article's room)
+        self.art_part.setMinimumWidth(0)
+        self._toc_size()
+        self.art_part.setMaximumWidth({"Sleek": 680, "Atlas": 760, "Swiss": 760}.get(form, 820))      # a readable measure
+        if form == "Fiber":
+            self.cards.setFixedWidth(250)
+        else:
+            self.cards.setMinimumWidth(0)
+            self.cards.setMaximumWidth(16777215)
+
+    def _toc_size(self):
+        h, form = hm(), self._form
         big = 16777215
         tw = h.HELP_T.get(form, 268)
         t = self.toc_part
@@ -2642,12 +2654,6 @@ class HelpView(QtTab):
             self.list.setMinimumHeight(0)
             self.list.setMaximumHeight(big)
             t.setFixedWidth(tw)
-        self.art_part.setMaximumWidth({"Sleek": 680, "Atlas": 760, "Swiss": 760}.get(form, 820))      # a readable measure
-        if form == "Fiber":
-            self.cards.setFixedWidth(250)
-        else:
-            self.cards.setMinimumWidth(0)
-            self.cards.setMaximumWidth(big)
 
     def _root_cards(self):
         """Root shows the three questions as lines above the list in Advanced; in Beginner the list's own first group carries them (one place, five rows)."""
@@ -2668,8 +2674,68 @@ class HelpView(QtTab):
         w = self.text.viewport().width()
         if w > 100 and abs(doc.textWidth() - w) > 1:
             doc.setTextWidth(w)
-        self.text.setMaximumHeight(max(150, int(doc.size().height()) + 36))
+        want = max(150, int(doc.size().height()) + 36)
+        self.text.setMaximumHeight(want)
+        if want != self.text.want_h:
+            self.text.want_h = want
+            self.text.updateGeometry()
         self._fit_root()
+        QtCore.QTimer.singleShot(0, self._short_window)     # (not here: this can run inside the article's own layout signal)
+        QtCore.QTimer.singleShot(0, self._top_of_article)
+
+    def _top_of_article(self):
+        """A pane that shrank and grew again could stay scrolled by 3 px, which no one did; the whole-paragraph snap
+        then left the pane alone, cut at the old height."""
+        sb = self.text.verticalScrollBar()
+        if 0 < sb.value() <= 12:
+            sb.setValue(0)
+        snap = self.text.findChild(qa.TextSnap)
+        if snap is not None and sb.value() == 0:
+            snap.soon()
+
+    STACKED = ("Sleek", "Signal / Voltage", "Atlas", "Scope", "Blueprint", "Studio", "Root")   # the questions stand over the article
+
+    def _article_need(self):
+        """The article's height up to the end of its first real paragraph (the title alone is no article)."""
+        doc = self.text.document()
+        lay, blk = doc.documentLayout(), doc.begin()
+        while blk.isValid():
+            if len(blk.text()) > 60:
+                return int(lay.blockBoundingRect(blk).bottom()) + 24
+            blk = blk.next()
+        return 200
+
+    def _short_window(self):
+        """When the questions, a readable article and its buttons do not fit one column, the questions close up to
+        their titles (and Root puts its topic list beside the page): the article never shows its title alone."""
+        if self._form not in self.STACKED or not self.stage.height() or self.text.width() < 100:
+            return
+        cards = self.quick_cards
+        was = cards[0].compact
+        for card in cards:
+            card.compact = False
+        full = [card._need() or card.height() for card in cards]
+        for card in cards:
+            card.compact = was
+        width = max(200, self.art_part.width() - 8)
+        buttons = self.show_bar.heightForWidth(width) + self.trouble.heightForWidth(width) + 16
+        qh = sum(full) if self._form == "Root" else max(full)
+        if self._form == "Root":                # the topic list stands between, at least two rows and the search field
+            qh += 100
+            if not self._root_cards():
+                qh = 100
+        short = self.stage.height() - qh - 14 - buttons < self._article_need()
+        want = "Root short" if short and self._form == "Root" else self._form
+        if want != self._shape:
+            self._shape = want
+            h = hm()
+            h.compose(self.stage, self.parts, h.HELP_FORMS[want])
+            self._toc_size()
+        if short != was:
+            for card in cards:
+                card.compact = short
+            for card in cards:
+                card.set_form(card.form)
 
     def _sleek_reader(self):
         """Sleek (M-017): a reader 720 px wide at most, the plain topic list right beside it, no frame round either."""
@@ -2710,6 +2776,18 @@ class HelpView(QtTab):
             return
         t, lst = self.toc_part, self.list
         H = self.stage.height()
+        if self._shape == "Root short":
+            for card in self.quick_cards:
+                card.setFixedHeight(24)
+            lst.setMinimumHeight(0)
+            lst.setMaximumHeight(16777215)
+            t.setMinimumHeight(0)
+            t.setMaximumHeight(16777215)
+            t.setFixedWidth(250)
+            self.text.setMinimumHeight(self.ROOT_TEXT_MIN)
+            return
+        t.setMinimumWidth(0)
+        t.setMaximumWidth(16777215)
         short = H < 460
         for card in self.quick_cards:           # a short window: the three questions close up
             card.setFixedHeight(24 if short else 38)
