@@ -2397,7 +2397,7 @@ def phosphor_readout_checks(win):
         finally:
             q.end(); eng.text = orig
         words = T_("full bar = %s or %s").split("%s")[0].lower()      # the painter translates it, so must the check
-        n = sum(1 for x in said if words in x.lower())
+        n = sum(1 for x in said if x.lower().startswith(words))
         if n != 1:
             fail(f"Phosphor {wide}: {words!r} is written {n} times, not once")
         one = T_("%s down, %s up, %d packets/s").split("%s")[-1].split("%d")     # what follows the upload figure

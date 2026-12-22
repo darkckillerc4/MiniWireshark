@@ -1479,11 +1479,11 @@ def _gauge(p, cx, cy, r, frac, label, value, unit, st, t, peak=None, col=None, t
     if peak is not None:
         ang = math.radians(a0 - span * max(0, min(peak, 1))); p.setPen(pen(t["text"], 2))   # the session peak is a neutral tick: warn colours are reserved for status
         p.drawLine(QPointF(cx + (r - 2) * math.cos(ang), cy - (r - 2) * math.sin(ang)), QPointF(cx + (r + 6) * math.cos(ang), cy - (r + 6) * math.sin(ang)))
-        if peak_text:      # the figure the tick stands for, at the tick
-            co, si = math.cos(ang), math.sin(ang)
-            text(p, cx + (r + 18) * co, cy - (r + 18) * si - 8, peak_text, font(st, FLOOR, role="mono"), t["muted"], "l" if co > .3 else "r" if co < -.3 else "c", raw=True)
     p.restore()
     if STATE.get("idle"): p.setOpacity(1)      # the dial is dimmed, its words are not
+    if peak is not None and peak_text:      # the figure the tick stands for, at the tick
+        ang = math.radians(a0 - span * max(0, min(peak, 1))); co, si = math.cos(ang), math.sin(ang)
+        text(p, cx + (r + 18) * co, cy - (r + 18) * si - 8, peak_text, font(st, FLOOR, role="mono"), t["muted"], "l" if co > .3 else "r" if co < -.3 else "c", raw=True)
     if top:   # the dial's own full scale, in words: the three dials do not share one
         text(p, cx, cy + 46, (T_("dial goes to %s") if STATE.get("beginner") else T_("full scale %s")) % top, font(st, 12, role="mono"), t["muted"], "c", raw=True)
     fv = num_font(st, 24, True, role="mono")
@@ -1546,15 +1546,19 @@ def scope(p, D, t, dark, st, w, h):
         if short:      # name, figure and a bar against its own full scale
             x0 = ix + gap * k; cl = t["s1"] if k == 0 else t["s2"] if k == 1 else t["text"]
             nw_ = text(p, x0, iy, T_(lab), font(st, T12, True, role="mono"), cl, raw=True)
-            text(p, x0 + nw_ + 10, iy - 2, "%s %s" % (v_, u_), num_font(st, T14, True, role="mono"), t["text"], raw=True)
-            if k == 0 and D.max:      # the peak, at the far end of the download bar
-                text(p, x0 + gap - 20, iy, T_("peak %s") % fmt_rate(D.max), font(st, FLOOR, role="mono"), t["muted"], "r", raw=True)
+            vw_ = text(p, x0 + nw_ + 10, iy - 2, "%s %s" % (v_, u_), num_font(st, T14, True, role="mono"), t["text"], raw=True)
+            peak_ = T_("peak %s") % fmt_rate(D.max) if k == 0 and D.max else ""
+            if peak_ and nw_ + 10 + vw_ + 8 + tw_(peak_, font(st, FLOOR, role="mono"), True) <= gap - 20:      # at the far end of the download bar, when it fits there
+                text(p, x0 + gap - 20, iy, peak_, font(st, FLOOR, role="mono"), t["muted"], "r", raw=True)
+                peak_ = ""
             box(p, (x0, iy + 22, gap - 20, 6), t["border"])
             bw_ = (gap - 20) * max(0.01, min(val / mx if mx else 0, 1))
             box(p, (x0, iy + 22, bw_, 6), None if idle else cl, cl if idle else None)
             full = (fmt_rate(mx) if k < 2 else None if STATE.get("beginner") else "%d pkt/s" % mx)
             if full:
                 cap_ = (T_("dial goes to %s") if STATE.get("beginner") else T_("full scale %s")) % full
+                if peak_:      # no room beside the figure (longer words): under the bar, first
+                    cap_ = peak_ + "  ·  " + cap_
                 text(p, x0, iy + 32, fit(cap_, font(st, FLOOR, role="mono"), gap - 12), font(st, FLOOR, role="mono"), t["muted"], raw=True)
             continue
         if idle:      # the needle rests at zero, the mark holds where the last reading was
