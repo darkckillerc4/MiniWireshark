@@ -128,7 +128,9 @@ class DetailCard(QtWidgets.QFrame):
         kind = place if place != "bottom" else "Signal" if short else st
         grid = GRIDS.get(kind, GRIDS["right"])
         if place == "right":
-            self.setMinimumWidth(280); self.setMaximumWidth(380); self.setMinimumHeight(0); self.setMaximumHeight(16777215)
+            # wider on a wide page: the same words in fewer lines, so less of them falls below a short window
+            self.setMinimumWidth(max(280, min(380, int(self.view.width() * .26)))); self.setMaximumWidth(380)
+            self.setMinimumHeight(0); self.setMaximumHeight(16777215)
         else:
             self.setMinimumWidth(0); self.setMaximumWidth(16777215)
         if grid is self._grid:
@@ -146,20 +148,30 @@ class DetailCard(QtWidgets.QFrame):
     def needed(self, width, note=True):
         """The height that shows every word and button at this width."""
         w = max(200, width - 4)
+        seen = self.parts["seen"]; was = not seen.isHidden()
+        seen.setVisible(True); self.lay.invalidate()
         h = self.lay.totalHeightForWidth(w) + self.foot.heightForWidth(w) + 4 + 4 * 2
+        seen.setVisible(was)
         if note:
             h += self.note.heightForWidth(w - 28) + 8
         return h + 4
 
     def fit_text(self):
-        """The scrolling text is as tall as its words (and no taller)."""
-        h = self.lay.totalHeightForWidth(max(200, self.scroll.viewport().width()))
-        if h > 0:
-            self.scroll.setMaximumHeight(h + 2)
-            # a short window: the standing disclaimer (also the count's tooltip) steps aside before the alert's own words are cut
-            nw = max(200, self.width() - 32)
-            used = h + 2 + self.foot.heightForWidth(max(200, self.width() - 4)) + self.note.heightForWidth(nw) + 8 + 12
-            self.note.setVisible(self.place == "inline" or self.height() >= used)
+        """The scrolling text is as tall as its words (and no taller), and never ends inside a sentence: where the card
+        cannot be tall enough, the standing disclaimer (also the count's tooltip) steps aside first, then the whole
+        "What was seen" section (Details shows it)."""
+        seen = self.parts["seen"]
+        seen.setVisible(True); self.lay.invalidate()
+        w = max(200, self.scroll.viewport().width())
+        h = self.lay.totalHeightForWidth(w)
+        if h <= 0:
+            return
+        fixed = self.foot.heightForWidth(max(200, self.width() - 4)) + 8
+        if h + fixed > self.height() and self.height() > 100:
+            seen.setVisible(False); self.lay.invalidate()
+            h = self.lay.totalHeightForWidth(w)
+        self.scroll.setMaximumHeight(h + 2)
+        self.note.setVisible(self.height() >= h + 2 + fixed + self.note.heightForWidth(max(200, self.width() - 32)) + 12)
 
     def resizeEvent(self, ev):
         super().resizeEvent(ev)
@@ -697,6 +709,7 @@ class AlertsView(QtTab):
         else:
             card.set_margins()
         self.list.relayout()
+        card.fit_text()
         if self._place == "inline":
             self.list._reveal()
 

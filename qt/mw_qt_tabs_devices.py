@@ -179,13 +179,15 @@ def form_sleek(c, title):
             y += pitch
     elif c["H"] >= 112:
         x = 20
+        fm = QtGui.QFontMetricsF(c["f"])
         for i, (n, v) in enumerate(c["tot"][:4]):
-            e.box(p, QtCore.QRectF(x, 84, 10, 10), c["cols"][i], radius=5)
             s = "%s  %s" % (e.fit(n, c["f"], 150), pct(v, c["whole"]))
-            e.text(p, x + 16, 79, s, c["f"], t["muted"], raw=True)
-            x += 190
-            if x > c["W"] - 200:
+            step = max(190, 16 + fm.horizontalAdvance(s) + 24)     # a long name must not run under the next dot
+            if x + step > c["W"] - 10:
                 break
+            e.box(p, QtCore.QRectF(x, 84, 10, 10), c["cols"][i], radius=5)
+            e.text(p, x + 16, 79, s, c["f"], t["muted"], raw=True)
+            x += step
 
 
 def form_signal(c, title):
