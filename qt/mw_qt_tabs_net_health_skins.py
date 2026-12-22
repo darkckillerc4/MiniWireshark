@@ -85,22 +85,19 @@ class Base(B().Skin):
 
 # ---------------------------------------------------------------- Sleek: traffic-light cards, 3 columns
 class Sleek(Base):
+    """The group heading says the state once; a card is its mark, its name and what was found. Problems get the whole row
+    and a tinted ground; everything else is a compact two-column list."""
     compact_idle = 'card'
-    m, gap, head_h, minw = 16, 12, 34, 290
+    m, gap, head_h, minw = 16, 10, 34, 440
 
     def span(self, e):
         return loud(e)                  # a problem gets the whole row: its advice is never squeezed or cut
 
-    def _lines(self, board, e, w):
-        eng, style, _d, _t = B().look()
-        def n(s, px, bold=False):
-            return len(eng.wrap(s, eng.font(style, px, bold), w, 8)) if s else 0
-        return n(e.get("detail"), 13), (n(T("What to do") + ": " + e["todo"], 13, True) if tail(e) else 0)
-
     def rh(self, e, cw, board):
-        d, t = self._lines(board, e, cw - 62)
-        tl = len(self.wrapped(None, e["title"], 15, cw - 36, 2, None, True))
-        return int(70 + 20 * (tl - 1) + 18 * d + (10 + 18 * t if t else 0) + 10)
+        tl = self.wrapped(None, e["title"], 15, cw - 60, 2, None, True)
+        dl = self.wrapped(None, e.get("detail"), 13, cw - 60, 8)
+        td = self.wrapped(None, T("What to do") + ": " + e["todo"], 13, cw - 60, 8, None, True) if tail(e) else []
+        return int(12 + 20 * len(tl) + 4 + 18 * len(dl) + (8 + 18 * len(td) if td else 0) + 12)
 
     def head_paint(self, ink, r, e, st):
         ink.tx(r.x() + 2, r.y() + 8, e["title"], 14, ink.t["text"], True)
@@ -110,13 +107,14 @@ class Sleek(Base):
         ink.e.paint_elevation(ink.p, r, ink.style, t, 1, 12, ink.dark)
         ink.rect(r, t["warn_bg"] if e["sev"] == "warning" else t["danger_bg"] if e["sev"] == "danger" else t["surf"],
                  t["select"] if st.sel else t["border"], 2 if st.sel else 1, 12)
-        x = r.x() + 18
-        tls = self.wrapped(None, e["title"], 15, r.width() - 36, 2, None, True); dy = 20 * (len(tls) - 1)
-        self.multi(ink, x, r.y() + 14, tls, 15, t["text"], 20, True)
-        ink.sev(x, r.y() + 48 + dy, e["sev"], False, 16); ink.tx(x + 24, r.y() + 41 + dy, word(e), 13, t["text"], True)
-        h = ink.para(x, r.y() + 68 + dy, e["detail"], 13, t["muted"] if e["sev"] in ("ok", "unknown") else t["text"], r.width() - 36, 8)
+        x = r.x() + 44
+        ink.sev(r.x() + 16, r.y() + 22, e["sev"], False, 16)
+        tls = self.wrapped(None, e["title"], 15, r.width() - 60, 2, None, True)
+        self.multi(ink, x, r.y() + 12, tls, 15, t["text"], 20, True)
+        y = r.y() + 16 + 20 * len(tls)
+        h = ink.para(x, y, e["detail"], 13, t["muted"] if e["sev"] in ("ok", "unknown") else t["text"], r.width() - 60, 8)
         if tail(e):
-            ink.para(x, r.y() + 78 + dy + h, T("What to do") + ": " + e["todo"], 13, t["text"], r.width() - 36, 8, True)
+            ink.para(x, y + h + 8, T("What to do") + ": " + e["todo"], 13, t["text"], r.width() - 60, 8, True)
 
 
 # ---------------------------------------------------------------- Signal: status board
@@ -153,40 +151,12 @@ class Signal(Base):
             ink.tx(400, r.y() + 14 + h, T("What to do") + ": " + e["todo"], 13, t["text"], True, w=W - 420)
 
 
-# ---------------------------------------------------------------- Atlas: compass rose and a gazetteer
+# ---------------------------------------------------------------- Atlas: a gazetteer under double rules
 class Atlas(Base):
-    m, gap, head_h, top = 22, 0, 38, 200
+    m, gap, head_h, top = 22, 0, 38, 8
 
     def rh(self, e, cw, board):
         return 36 + 18 * max(1, len(self.wrapped(None, e["detail"], 13, cw - 20, 3, "serif"))) + (20 if tail(e) else 0)
-
-    def decor(self, ink, board, W, H):
-        t = ink.t; c = board.ctx.get("counts", {})
-        ink.rect(QRectF(self.m, 14, W - 2 * self.m, 172), None, t["text"], 1.5); ink.rect(QRectF(self.m + 4, 18, W - 2 * self.m - 8, 164), None, t["text"], .8)
-        ink.tx(self.m + 22, 30, T("The checks, counted").upper(), 12, t["text"], True, "serif")
-        order = ("danger", "warning", "ok", "unknown"); cw = (W - 2 * self.m - 44) / 4
-        idle = bool(board.ctx.get("stale"))
-        if idle and not c.get("danger") and not c.get("warning"):   # not watching: one truth, two counts that never overlap
-            ink.hl(self.m + 22, W - self.m - 22, 52, t["text"], 1)
-            for i, (n, lab) in enumerate(((board.ctx.get("last_ok", 0), T("Fine at the last check")), (max(0, c.get("unknown", 0) - board.ctx.get("last_ok", 0)), T("Never checked")))):
-                x = self.m + 22 + i * 2 * cw
-                if i:
-                    ink.vl(x - 12, 64, 170, t["border"], 1)
-                ink.tx(x, 62, "%d" % n, 54, t["text"] if n else t["muted"], True, "serif", num=True)
-                ink.tx(x + 2, 132, lab, 15, t["text"], True, "serif", w=2 * cw - 30)
-            return
-        ink.hl(self.m + 22, W - self.m - 22, 52, t["text"], 1)
-        cnt = lambda k_: c.get(k_, 0) + (c.get("info", 0) if k_ == "ok" else 0)   # noqa: E731
-        order = tuple(k_ for k_ in order if cnt(k_)) or order      # a tile that counts nothing is noise: hidden
-        cw = (W - 2 * self.m - 44) / len(order)
-        for i, k in enumerate(order):                                # one chip per count that has something in it
-            x = self.m + 22 + i * cw; n = cnt(k)   # Fine = ok + info: the same 10 as the list
-            if i:
-                ink.vl(x - 12, 64, 170, t["border"], 1)
-            ink.tx(x, 62, "%d" % n, 54, t["text"] if n and not (idle and k != "unknown") else t["muted"], True, "serif", num=True)
-            ink.sev(x + 2, 140, k, False, 16)
-            ink.tx(x + 26, 132, T("Not live") if k == "unknown" and board.ctx.get("stale") else word(k), 15, t["text"], True, "serif", w=cw - 44)
-            ink.rect(QRectF(x, 160, (cw - 36) * (n / max(1, board.ctx.get("total", 1))), 4), B().sevcol(t, k)) if n else None
 
     def head_paint(self, ink, r, e, st):
         t = ink.t
@@ -475,7 +445,7 @@ class Swiss(Base):
 
     @staticmethod
     def _det(e):
-        return "" if e["sev"] == "unknown" else e["detail"]        # a check that has not run: its name and state only
+        return e["detail"]                                        # a check that has not run says why
 
     def rh(self, e, cw, board):
         tl = len(self.wrapped(None, e["title"], 17, cw - 14, 2, None, True))
@@ -507,13 +477,6 @@ class Swiss(Base):
             ink.tx(self.m, 8, "%d" % n, 112, t["text"], True, num=True)
             ink.rect(QRectF(self.m, 130, 96, 8), t["danger"] if n else t["good"])
             ink.para(self.m, 150, T("need a look") if n != 1 else T("needs a look"), 16, t["text"], self.left - 40, 2, True)
-        y = 196
-        c["ok"] = c.get("ok", 0) + c.pop("info", 0)           # one "Fine" count, the same as the list's "Fine (12)"
-        for k, lab in (("ok", T("Fine")), ("unknown", T("Never checked") if lok else T("Not live") if stale else T("Not checked"))):
-            if c.get(k) and not (nothing and k == "unknown" and not lok):
-                ink.hl(self.m, self.left - 24, y, t["line"], 1)
-                ink.tx(self.m, y + 6, lab, 13, t["muted"]); ink.tx(self.left - 24, y + 6, str(c[k]), 13, t["text"], True, align="r", num=True)
-                y += 30
 
     def head_paint(self, ink, r, e, st):
         t = ink.t
