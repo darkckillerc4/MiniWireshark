@@ -3456,8 +3456,8 @@ class Window(QtWidgets.QMainWindow):
         self.start_btn.setEnabled(mode != "live")
         self.stop_btn.setEnabled(demo or mode == "live")
         self.stop_btn.setToolTip(T(
-            "Stop watching (demo data: use Exit demo to leave)") if demo
-            else T("Stop watching"))
+            "Stop the demo") if demo else T("Stop watching") if mode == "live"
+            else T("Nothing to stop: not watching."))
         self._place_chrome()
         self._fill_session_menu()
         self._sync_banner()
@@ -4329,7 +4329,8 @@ PAGE_HEAD_QSS = {
               "font-family:'Cascadia Mono',monospace; font-size:10pt;",
               "font-size:13pt; font-weight:700;"),
     "Fiber": ("color:{accent}; font-family:'Cascadia Mono',monospace;"
-              "font-size:10pt;", "font-size:15pt; font-weight:500;"),
+              "font-size:10pt;", "font-size:26px; font-weight:600;"
+              "color:{fg};"),
     "Blueprint": ("border:1px solid {fg}; padding:2px 8px; font-size:9pt;"
                   "letter-spacing:2px; font-family:'Cascadia Mono',"
                   "monospace;", "font-size:22px; font-weight:600;"

@@ -289,7 +289,7 @@
    "light": "#fdf6e3 #f5eedb #fdf6e3 #eee8d5 #d8cfb6 #073642 #4f5f63 #5f6f70 #073642 #fdf6e3 #e6dcc0 #073642 #073642 #4b7300 #586e75 #4f7a00 #4b7300 #7d5800 #b8241f #f5e6c0 #f6dcd2 #e6ecc9 #eee8d5"
   },
   "Scope": {
-   "dark": "#06080a #0a0d10 #0c1014 #141a20 #232b33 #e4e9ec #9aa6ad #7c8890 #e0a630 #1d1404 #2b2410 #ffc56e #e0a630 #3fa8d8 #e0507a #b9e27c #b9e27c #ffd47e #ff8a76 #2b220f #2f1813 #1c2412 #2a2112",
+   "dark": "#06080a #0a0d10 #0c1014 #141a20 #232b33 #e4e9ec #9aa6ad #7c8890 #e0a630 #1d1404 #2b2410 #ffc56e #e0a630 #3fa8d8 #e0507a #b9e27c #b9e27c #fff07a #ff8a76 #2b220f #2f1813 #1c2412 #2a2112",
    "light": "#e4e2da #efede6 #f6f5f0 #e2dfd4 #cfcabb #1d1b16 #4a463b #625d50 #1f7a4a #ffffff #d5e4d2 #1f7a4a #1f7a4a #a8760b #2b5a9e #7a3f8a #1f6e44 #7f5600 #a52a1c #f3e8c8 #f2ddd6 #dbe9d6 #dde5dc"
   },
   "Signal / Voltage": {
@@ -1060,9 +1060,9 @@
      "side": "#0A0D10",
      "surf": "#0C1014",
      "text": "#E4E9EC",
-     "warn": "#ffd47e",
+     "warn": "#fff07a",
      "warn_bg": "#2b220f",
-     "warn_dot": "#FFD47E"
+     "warn_dot": "#FFF07A"
     },
     "light": {
      "accent": "#1F7A4A",
