@@ -295,7 +295,7 @@ class Fiber(Base):
 
     def _ls(self, e, cw):
         sp = self._split(cw); w2 = self._cw(cw) - sp - 12
-        return (self.wrapped(None, e["title"], 14, sp - 12, 3, None, True), self.wrapped(None, e["detail"], 13, w2, 8),
+        return (self.wrapped(None, e["title"], 15, sp - 12, 3, None, True), self.wrapped(None, e["detail"], 13, w2, 8),
                 self.wrapped(None, T("What to do") + ": " + e["todo"], 13, w2, 8, None, True) if tail(e) else [])
 
     def idle_rh(self, e, cw):
@@ -325,11 +325,12 @@ class Fiber(Base):
         t = ink.t; c = col(ink, e); x = r.x(); sp = self._split(r.width())
         if st.sel:
             ink.rect(r.adjusted(22, 2, 0, -2), t["select"], None, 1, 6, .25)
-        self._trunk(ink, r)
+        last = st.board.entries and st.board.entries[-1]["key"] == e["key"]
+        self._trunk(ink, r, None, r.y() + 24 if last else None)              # the fibre ends at its last node
         ink.dot(x + 12, r.y() + 24, 11, c, None, .18)
         ink.dot(x + 12, r.y() + 24, 6, c)
         tl, dl, td = self._ls(e, r.width())
-        self.multi(ink, x + self.TX, r.y() + 14, tl, 14, t["text"], 20, True)
+        self.multi(ink, x + self.TX, r.y() + 14, tl, 15, t["text"], 20, True)
         x2 = x + self.TX + sp
         ink.tx(x2, r.y() + 14, word(e) or "--", 13, c if loud(e) else t["text"], True)
         y = r.y() + 34

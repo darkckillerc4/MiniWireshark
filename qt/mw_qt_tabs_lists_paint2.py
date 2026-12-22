@@ -445,12 +445,12 @@ def root_row(kind):
             if g["npur"]:
                 put(p, c(g["pur"]), y, L.sub_of(d, "flow"), f, t["bg"] if sel else (t["warn"] if unencrypted(d) else mute), w=ch * g["npur"])
             put(p, x + w, y, e.fmt_size(total(d)), f, ink, "r")
-        else:                          # ls -l: mode  size  name  provider
-            put(p, c(0), y, "-r--r--r--", f, mute)
-            put(p, c(12), y, e.fmt_size(total(d)), f, ink, "l", ch * 10)
-            put(p, c(24), y, d["name"], f, ink, w=ch * 36)
-            put(p, c(62), y, d["ip"], f, mute, w=ch * 18)
-            put(p, x + w, y, sub_of(d, "remote"), f, mute, "r", w - ch * 82)
+        else:                          # ls -l: size  used-by (the owner)  host  address  provider
+            put(p, c(0), y, e.fmt_size(total(d)), f, ink, "l", ch * 10)
+            put(p, c(11), y, d.get("who", ""), f, mute, w=ch * 28)
+            put(p, c(40), y, d["name"], f, ink, w=ch * 34)
+            put(p, c(75), y, d["ip"], f, mute, w=ch * 17)
+            put(p, x + w, y, sub_of(d, "remote"), f, mute, "r", w - ch * 94)
     return paint
 
 
@@ -469,7 +469,7 @@ def root_head(p, w, h, ctx):
                ((3, e.T_("Name")), (34, e.T_("Address")), (52, e.T_("Total")), (g["rx"], e.T_("Download")), (g["tx"], e.T_("Upload")), (g["pc"], e.T_("Share"))),
                website=((0, W("Website")), (36, W("Visits")), (50, W("Used by"))) if L.BEG else ((0, "PROTO"), (6, W("Website")), (42, W("Visits")), (56, W("Used by"))),
                flow=((0, W("Duration")), (11, W("Device")), (34, W("To")), (fg["state"], W("State"))) + (((fg["pur"], W("Purpose")),) if fg["npur"] else ()),
-               remote=((0, "MODE"), (12, W("Size")), (24, W("Website")), (62, "IP")))[kind]
+               remote=((0, W("Size")), (11, W("Used by")), (40, W("Website")), (75, "IP")))[kind]
     e.box(p, QRectF(0, 2, w, h - 4), t["raised"])
     for n, s in lab:
         e.text(p, x + ch * n, h / 2 - 8, s, f, t["muted"], raw=True)
@@ -547,8 +547,11 @@ def phos_row(kind):
                 put(p, x + w, y, d["pair"][1] if d.get("pair") else "", f, ink, "r")
             else:
                 put(p, x, y, (">" if sel else " ") + num, f, ink)
-                put(p, x + ch * 4, y, "ATDT " + d["name"], f, ink, w=w * .55, raw=True)
-                put(p, x + w, y, "CONNECT x%s" % ((d["pair"][1].split()[0] if d.get("pair") and d["pair"][1] != "once" else "1")), f, ink, "r")
+                nx = 4 if L.BEG else 9
+                if not L.BEG:
+                    put(p, x + ch * 4, y, "ATDT", f, mute, raw=True)                # the dialling prefix, dim: texture, not data
+                put(p, x + ch * nx, y, d["name"], f, ink, w=w * .55, raw=True)
+                put(p, x + w, y, d["pair"][1] if d.get("pair") else "", f, ink, "r")     # "122 visits": never read as open connections
         elif kind == "flow":           # call log: duration, to, status, device, purpose, data
             g = phos_flow_cols(w, ch)
             put(p, x, y, d.get("dur", ""), f, mute, w=ch * 9)

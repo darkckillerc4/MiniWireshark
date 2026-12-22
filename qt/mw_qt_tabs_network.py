@@ -385,6 +385,7 @@ class HealthView(QtTab):
         def mk(k, sev, txt_):
             nonlocal i
             i += 1
+            sev = "ok" if sev == "info" else sev       # a check that passed with a note is Fine: the mark and the word agree
             todo = T(HEALTH_DO.get(k, "")) if sev in ("danger", "warning") and HEALTH_DO.get(k) else ""
             title = T(_txt().BEG_TITLE[k]) if beg and k in _txt().BEG_TITLE else T(labels[k])
             if k in self._stale:                 # no figure under a Not live badge, and the sentence is said once (the page head), not on every row
@@ -401,7 +402,7 @@ class HealthView(QtTab):
                     txt_ = txt_[:k_].rstrip(" .:;,-\u2014") 
                     txt_ = txt_ + "." if txt_ else txt_
             return dict(kind="row", key=k, sev=sev, title=title, detail=txt_, todo=todo, n=i, i=i, beg=beg, stale=k in self._stale,
-                        idle=k in self._stale and sev == "unknown", last=self._last.get(k, ""),
+                        idle=k in self._stale and sev == "unknown", last="ok" if self._last.get(k) == "info" else self._last.get(k, ""),
                         tip="%s: %s\n%s" % (title, board().sys_word(sev), txt_ or T("Checks only run while watching.")))
         att = [r for r in rows if r[1] in ("danger", "warning")]; unk = [r for r in rows if r[1] == "unknown"]
         ok = [r for r in rows if r[1] == "ok"]; info = [r for r in rows if r[1] == "info"]
