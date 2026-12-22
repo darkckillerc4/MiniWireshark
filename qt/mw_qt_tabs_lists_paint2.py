@@ -382,8 +382,8 @@ def root_cols(w, ch):
     cw = w / ch
     kw = 22 if cw >= 126 else 0                  # the kind, where the page has room for it
     bar = 52 + kw
-    n = int(max(8, min(40, cw - bar - 48)))
-    return dict(kind=28 if kw else 0, ip=28 + kw + (6 if not kw else 0), bar=bar, nbar=n, rx=bar + n + 4, tx=bar + n + 18, pc=bar + n + 32)
+    n = int(max(6, min(40, cw - bar - 52)))
+    return dict(kind=28 if kw else 0, ip=28 + kw + (6 if not kw else 0), bar=bar, nbar=n, rx=bar + n + 4, tx=bar + n + 20, pc=bar + n + 34)
 
 
 def unencrypted(d):
@@ -545,7 +545,7 @@ def phos_row(kind):
             put(p, x + nx, y, "\u25cf" if L.on(d) else "\u25cb", f, ink)
             nx += ch * 2
             end = g["kind"] or g["ip"]
-            a = put(p, x + nx, y, d["name"], f, ink, w=end - ch - nx)
+            a = put(p, x + nx, y, L.short_name(d["name"], f, end - ch - nx), f, ink, w=end - ch - nx)
             if g["kind"]:
                 put(p, x + g["kind"], y, val(d, "device", "kind")[0], f, mute, w=g["ip"] - g["kind"] - ch)
             put(p, x + g["ip"], y, d["ip"], f, ink, "l", ch * 16)

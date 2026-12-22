@@ -183,6 +183,11 @@ def tw(s, f):
     return QFontMetricsF(f).horizontalAdvance(s)
 
 
+def short_name(s, f, w):
+    """"Your router / gateway": where both do not fit, the first name whole, never a cut word."""
+    return s.split(" / ")[0] if " / " in s and tw(s, f) > w else s
+
+
 def widths(fr, w):
     """Left edges and widths of columns from fractions that sum to 1."""
     xs, x = [], 0.0
@@ -364,7 +369,7 @@ def sleek_remote(p, r, d, i, vmax, sel, t, dark, st):
 
 
 # ---- Signal: departure board --------------------------------------------------------------------------
-SIG_FR = dict(device=(.04, .23, .10, .27, .14, .12, .10), website=(.04, .30, .17, .22, .12, .15),
+SIG_FR = dict(device=(.04, .23, .10, .25, .14, .14, .10), website=(.04, .30, .17, .22, .12, .15),
               flow=(.04, .11, .27, .16, .20, .10, .12), remote=(.04, .27, .17, .17, .22, .13))
 
 
@@ -379,7 +384,7 @@ def signal_cols(kind, hide=()):
     for h in hide:
         if h in ids:
             i = ids.index(h); spare = fr.pop(i); cols.pop(i); ids.pop(i)
-            fr[ids.index("who")] += spare
+            fr[ids.index("kind" if h == "state" else "who")] += spare
     return cols, fr
 
 
@@ -422,7 +427,7 @@ def signal_row(kind):
                 put(p, plate.center().x(), cy(r, 14), num, fn, t["bg"], "c")
                 e.hline(p, plate.x(), plate.right(), plate.center().y() + .5, t["bg"], 1, .4)
             elif cid == "name":
-                put(p, xx, y, s, f, t["text"], w=cw - 12)
+                put(p, xx, y, short_name(s, f, cw - 12), f, t["text"], w=cw - 12)
             elif cid in ("how", "kind"):
                 up_ = s.upper() if kind != "remote" and not BEG else s      # Beginner: sentence case, not protocol caps
                 if tw(up_, fm) > cw - 12:       # caps are wider: keep the words whole instead of eliding them

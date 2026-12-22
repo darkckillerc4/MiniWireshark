@@ -36800,6 +36800,7 @@ Share of traffic ¦ Part du trafic ¦ Parte del tráfico
 Show old devices ¦ Afficher les anciens appareils ¦ Mostrar los dispositivos antiguos
 devices that left ¦ appareils partis ¦ dispositivos que se fueron
 old devices ¦ anciens appareils ¦ dispositivos antiguos
+Secure web ¦ Web sécurisé ¦ Web seguro
 Share of all traffic ¦ Part de tout le trafic ¦ Parte de todo el tráfico
 Page %d of %d ¦ Page %d sur %d ¦ Página %d de %d
 Your network now ¦ Votre réseau en ce moment ¦ Su red ahora mismo
