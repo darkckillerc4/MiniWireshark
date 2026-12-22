@@ -4042,10 +4042,13 @@ class _LoaderBar(tk.Frame):
         self._job = None
         self._still = bool(reduce_motion)
         try:
-            self.lh = int(fonts["pct"].metrics("linespace"))
-            self.pw = int(fonts["pct"].measure("100%"))
-        except (tk.TclError, AttributeError, KeyError):
-            self.lh, self.pw = 18, 44
+            f = fonts["pct"]             # Legacy names fonts as tuples
+            if not isinstance(f, tkfont.Font):
+                f = tkfont.Font(root=master, font=f)
+            self.lh = int(f.metrics("linespace"))
+            self.pw = int(f.measure("100%"))
+        except (tk.TclError, KeyError):
+            self.lh, self.pw = px(18), px(44)
         under = px(10) if (graticule or kind == "meter") else 0
         if kind == "trace" and labels:
             under = max(px(36), self.lh + px(18))
@@ -4778,7 +4781,7 @@ class LoaderWindow(tk.Frame):
             self.mrow.pack()
             self.title_lbl.pack(side="top")
             self.status_lbl.configure(anchor="center", justify="center",
-                                      font=self._font_names["sub"],
+                                      font=self._font_names["small"],
                                       fg=self.fg, wraplength=px(580))
             self.status_lbl.pack(pady=(px(40), 0), before=self.card)
             self.progress.pack(fill="x", pady=(px(16), px(4)),
@@ -4901,7 +4904,7 @@ class LoaderWindow(tk.Frame):
             top = int(key.metrics("linespace")) + px(6)
             v = c.create_text(px(12), top + px(6), anchor="nw",
                               text=self.status_var.get(), fill=self.fg,
-                              font=val, width=split - px(20))
+                              font=key, width=split - px(16))
             H = c.bbox(v)[3] + px(8)
             c.create_rectangle(0, 0, W - 1, H - 1, outline=self.muted)
             c.create_line(0, top, W, top, fill=self.line)
