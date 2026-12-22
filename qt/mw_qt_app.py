@@ -2423,7 +2423,7 @@ class Window(QtWidgets.QMainWindow):
             not self.beginner_mode
         for b, text in ((self.start_btn, T(mw.tr("btn_start"))),
                         (self.stop_btn, T(mw.tr("btn_stop"))),
-                        (self.more_btn, T("More views"))):
+                        (self.more_btn, T("More views") + (" \u25be" if self.style_name() in ("Root", "Phosphor") else ""))):     # they hide the menu arrow
             b.setText(f"[ {text} ]" if term else text)
         for b in (self.btn_beginner, self.btn_advanced):
             name = T("Beginner") if b is self.btn_beginner else T("Advanced")
