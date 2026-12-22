@@ -95,6 +95,9 @@ class Canvas(QtWidgets.QWidget):
         self.view.relayout()
 
     def _at(self, pos):
+        row = next((n for n in self.nodes if n.get("hit") is not None and n["hit"].contains(pos)), None)
+        if row:
+            return row
         best = min(self.nodes, key=lambda n: (n["x"] - pos.x()) ** 2 + (n["y"] - pos.y()) ** 2, default=None)
         if best and (best["x"] - pos.x()) ** 2 + (best["y"] - pos.y()) ** 2 < 22 ** 2:
             return best
@@ -123,6 +126,8 @@ class Canvas(QtWidgets.QWidget):
         if ev.key() in (Qt.Key_Right, Qt.Key_Down, Qt.Key_Left, Qt.Key_Up) and keys:
             i = keys.index(self.sel) if self.sel in keys else -1
             self.sel = keys[(i + (1 if ev.key() in (Qt.Key_Right, Qt.Key_Down) else -1)) % len(keys)]
+            n = next(x for x in self.nodes if x["key"] == self.sel)
+            self.view.scroll.ensureVisible(int(n["x"]), int(n["y"]), 0, 60)
             self.update()
         elif ev.key() in (Qt.Key_Return, Qt.Key_Enter) and self.sel:
             self.view.win.inspect("device", self.sel)
@@ -162,7 +167,10 @@ class MapView(QtTab):
         fl.addWidget(self.view_btn)
         lay.addWidget(bar)
         self.bar_widgets = []
-        self.canvas = Canvas(self); lay.addWidget(self.canvas, 1)
+        self.canvas = Canvas(self)
+        self.scroll = QtWidgets.QScrollArea(); self.scroll.setFrameShape(QtWidgets.QFrame.NoFrame); self.scroll.setWidgetResizable(True)
+        self.scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff); self.scroll.setFocusPolicy(Qt.NoFocus)
+        self.scroll.setWidget(self.canvas); lay.addWidget(self.scroll, 1)      # a long schematic scrolls
         self.empty = self.win.empty_state(self, "nodata", "No devices yet", "Start watching and your devices appear around your router.")
         lay.addWidget(self.empty, 1); self.empty.hide()
         self._sig = None
@@ -214,7 +222,10 @@ class MapView(QtTab):
         c = self.canvas
         _e, style, _d, _t = board().look()
         c.nodes = nodes
-        c.centre = maps().place(style, nodes, c.width(), c.height()) if nodes else (cx, cy)
+        c.centre = maps().place(style, nodes, c.width(), self.scroll.viewport().height()) if nodes else (cx, cy)
+        tall = getattr(maps().get(style), "need_h", 0) if nodes else 0
+        if tall != c.minimumHeight():
+            c.setMinimumHeight(tall)
         c.radius = radius
         on = sum(not n["hollow"] for n in nodes)
         st = self.win.overall_status()
@@ -234,7 +245,7 @@ class MapView(QtTab):
         self.bar.set_beginner(beg)
         self.bar.mark(self.dev, essential=True)
         self.topo.setText(T("Who talks to whom") if beg else T("Topology (your LAN)"))
-        self.canvas.setVisible(bool(nodes)); self.empty.setVisible(not nodes)
+        self.scroll.setVisible(bool(nodes)); self.empty.setVisible(not nodes)
         c.update()
 
     def refresh(self):
@@ -322,8 +333,12 @@ class HealthView(QtTab):
         self.note.setText(self._why or (T(note) if note else ""))
         rows = [(k, self.SEV.get(st, "unknown"), txt_) for k, (st, txt_) in res.items() if k in labels and k != "overall"]
         live = self.win.is_live() if hasattr(self.win, "is_live") else True
+        age = getattr(self.win, "last_reading_age", None)
+        never = not live and age is not None and age() is None  # nothing was ever read: there was no "last check"
+        if never:
+            rows = [(k, "unknown", "") for k, _sev, _txt in rows]
         stale_ok = 0; self._stale = set(); self._last = {}
-        if not live:                                 # nothing is being checked: an old "fine" is not a verdict
+        if not live and not never:                               # nothing is being checked: an old "fine" is not a verdict
             for i_, r_ in enumerate(rows):
                 if r_[1] in ("ok", "info"):
                     stale_ok += 1; self._stale.add(r_[0]); self._last[r_[0]] = r_[1]; rows[i_] = (r_[0], "unknown", r_[2])
@@ -374,6 +389,7 @@ class HealthView(QtTab):
         def mk(k, sev, txt_):
             nonlocal i
             i += 1
+            sev = "ok" if sev == "info" else sev       # a check that passed with a note is Fine: the mark and the word agree
             todo = T(HEALTH_DO.get(k, "")) if sev in ("danger", "warning") and HEALTH_DO.get(k) else ""
             title = T(_txt().BEG_TITLE[k]) if beg and k in _txt().BEG_TITLE else T(labels[k])
             if k in self._stale:                 # no figure under a Not live badge, and the sentence is said once (the page head), not on every row
@@ -390,7 +406,7 @@ class HealthView(QtTab):
                     txt_ = txt_[:k_].rstrip(" .:;,-\u2014") 
                     txt_ = txt_ + "." if txt_ else txt_
             return dict(kind="row", key=k, sev=sev, title=title, detail=txt_, todo=todo, n=i, i=i, beg=beg, stale=k in self._stale,
-                        idle=k in self._stale and sev == "unknown", last=self._last.get(k, ""),
+                        idle=k in self._stale and sev == "unknown", last="ok" if self._last.get(k) == "info" else self._last.get(k, ""),
                         tip="%s: %s\n%s" % (title, board().sys_word(sev), txt_ or T("Checks only run while watching.")))
         att = [r for r in rows if r[1] in ("danger", "warning")]; unk = [r for r in rows if r[1] == "unknown"]
         ok = [r for r in rows if r[1] == "ok"]; info = [r for r in rows if r[1] == "info"]

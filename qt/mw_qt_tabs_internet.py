@@ -9,6 +9,7 @@ import sys
 import types
 
 from PySide6 import QtWidgets
+from PySide6.QtCore import Qt
 
 import mw_qt_app as qa
 from mw_qt_app import register_tab, T
@@ -175,7 +176,7 @@ class ConnectionsView(NetView):
         self.group = self.later(fl, "Group by…")
         self.tech = self.later(fl, "Technical columns")
         self.mail = self.later(fl, "Mail")
-        self.dns = base.bars().Toggle(T("Show lookups"), T("lookups"))  # round 7: router lookups were half the rows
+        self.dns = base.bars().Toggle(T("Show name lookups"), T("lookups"))  # round 7: router lookups were half the rows
         self.dns.setToolTip(T("Website-name lookups sent to your router. Normal, and hidden unless you ask."))
         self.dns.toggled.connect(self.rebuild)
         fl.addWidget(self.dns)
@@ -186,7 +187,7 @@ class ConnectionsView(NetView):
         dk = self._dev_key(sh); q = self.q.text().strip().lower()
         flows = [f for f in self.model.flows.all_flows() if tab._match(sh, f, dk, q)]
         look = [f for f in flows if f.remote_port == 53 and not f.remote_public]
-        self.dns.setText(T("Show lookups") + f" ({len(look)})")
+        self.dns.setText(T("Show name lookups") + f" ({len(look)})")
         if not self.dns.isChecked():
             flows = [f for f in flows if not (f.remote_port == 53 and not f.remote_public)]
         s = self.sort.currentIndex()
@@ -264,9 +265,26 @@ class RemoteView(NetView):
         self.geo.setEnabled(False)  # it sends addresses out: changed only where its full warning is shown
         self.geo.setToolTip(T(base.CLASSIC))
         fl.addWidget(self.geo)
+        self.geo_state = QtWidgets.QLabel(T("On") if self.geo.isChecked() else T("Off"))     # the switch's state in a word
+        fl.addWidget(self.geo_state)
         self.test = self.later(fl, "Test", adv=False)
         self.retry = self.later(fl, "Retry failed")
+        self.test.setToolTip(T("Test the lookup service") + ". " + T(base.CLASSIC))
+        self.retry.setToolTip(T("Retry the lookups that failed") + ". " + T(base.CLASSIC))
         self.q = self.search(fl, "Search: IP, name, country, provider…", "Search Internet hosts")
+
+    def build(self):
+        super().build()
+        # what the switch sends, said on the page, beside the way to change it
+        box = QtWidgets.QWidget(); h = QtWidgets.QHBoxLayout(box); h.setContentsMargins(16, 2, 16, 6); h.setSpacing(12)
+        self.geo_note = qa.note(T("When on, this sends the public addresses in this list to a lookup service. Change it in the classic window."))
+        self.geo_note.setWordWrap(True)
+        self.classic_btn = QtWidgets.QPushButton(T("Open the classic window")); self.classic_btn.setFlat(True)
+        self.classic_btn.setStyleSheet("QPushButton{border:none;background:transparent;text-decoration:underline;padding:4px 2px;}")
+        self.classic_btn.setToolTip(T("Closes this window and opens the classic one."))
+        self.classic_btn.clicked.connect(self.win.open_classic)
+        h.addWidget(self.geo_note, 1); h.addWidget(self.classic_btn, 0, Qt.AlignTop)
+        self.layout().insertWidget(1, box)
 
     def rows(self):
         mw = qa.mw; tab = mw.RemoteTab
@@ -316,4 +334,4 @@ class RemoteView(NetView):
 
     def controls(self):
         return self.controls_of("remote", [("geoip", self.geo), ("test", self.test), ("retry", self.retry),
-                                           ("search", self.q)])
+                                           ("search", self.q), ("classic", self.classic_btn)])

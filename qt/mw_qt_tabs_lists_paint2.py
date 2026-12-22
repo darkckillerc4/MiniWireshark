@@ -177,32 +177,48 @@ def _plate(p, x, y, w, h, sel, t, st):
 
 
 def studio_device(p, r, d, i, vmax, sel, t, dark, st):
-    """A mixer channel: name on top, dashed-block fader and meter, level at the bottom, M / S squares."""
+    """A mixer channel strip: name, address, kind and share on top; an In and an Out meter, each with its number under it.
+    In is full for the busiest download, Out for the busiest upload (its own scale, the head says so)."""
     e = E(); x, y, w, h = r.x() + 6, r.y() + 6, r.width() - 12, r.height() - 12
     _plate(p, x, y, w, h, sel, t, st)
     f = e.font(st, 13, True)
-    ln = e.wrap(d["name"], f, w - 20, 2)
-    if any(QFontMetricsF(f).horizontalAdvance(s_) > w - 20 for s_ in ln):         # one long word ("DESKTOP-GUEST7Q"): a size down, never a cut name
-        f = e.font(st, 11, True); ln = e.wrap(d["name"], f, w - 14, 2)
-    for k, s in enumerate(ln):
-        put(p, x + w / 2, y + 12 + k * 17, s, f, t["text"], "c", w - 20)
-    put(p, x + w / 2, y + 50, d["ip"], e.num_font(st, 12), t["muted"], "c", w - 16)
-    my, mh = y + 86, h - 86 - 74
-    n = 20
-    mw_ = 22
-    ld = max(0, round(n * share(dict(d, v=d["down"]), vmax))) if d["down"] else 0           # the left meter is what came in, the right one what went out
-    lu = max(0, round(n * share(dict(d, v=d["up"]), vmax))) if d["up"] else 0
+    ln = e.wrap(d["name"], f, w - 16, 3)
+    if any(QFontMetricsF(f).horizontalAdvance(s_) > w - 16 for s_ in ln):         # one long word ("DESKTOP-GUEST7Q"): a size down, never a cut name
+        f = e.font(st, 11, True); ln = e.wrap(d["name"], f, w - 10, 3)
+    cyy = y + 10
+    for s in ln:
+        put(p, x + w / 2, cyy, s, f, t["text"], "c", w - 10)
+        cyy += 17
+    put(p, x + w / 2, cyy + 2, d["ip"], e.num_font(st, 12), t["muted"], "c", w - 12)
+    cyy += 20
+    fk = e.font(st, 12)
+    for s in e.wrap(sub_of(d, "device"), fk, w - 16, 2):
+        put(p, x + w / 2, cyy, s, fk, t["muted"], "c", w - 10)
+        cyy += 16
+    whole = d.get("_sum", 0)
+    if whole:
+        put(p, x + w / 2, cyy + 2, "%d%%" % round(100 * total(d) / whole), e.num_font(st, 15, True), t["text"], "c", w - 12)
+    top = y + 138                                               # the meters start on one line across the rack
+    my, mh = top + 18, max(30, h - 138 - 18 - 48)
+    n = max(8, int(mh // 5))
     on_ = t["muted"] if d.get("idle") else t["text"]        # stopped: the last reading, not lit
-    L.vsegs(p, x + w / 2 - 44, my, mw_, mh, n, ld, on_, t["surf"], 3, 1)
-    L.vsegs(p, x + w / 2 + 22, my, mw_, mh, n, lu, on_, t["surf"], 3, 1)
-    put(p, x + w / 2 - 33, my - 15, e.T_("Received") if L.BEG else e.T_("In"), e.font(st, 11 if L.BEG else 12), t["muted"], "c", raw=True)
-    put(p, x + w / 2 + 33, my - 15, e.T_("Sent") if L.BEG else e.T_("Out"), e.font(st, 11 if L.BEG else 12), t["muted"], "c", raw=True)
-    if not L.BEG:                                               # the fader knob rides the level (a Beginner has no use for an unlabelled knob)
-        ky = my + mh - mh * share(d, vmax)
-        e.box(p, QRectF(x + w / 2 - 10, ky - 6, 20, 12), t["muted"] if d.get("idle") else t["accent"], t["text"], 1, radius=2)
-    put(p, x + w / 2, y + h - 66, e.fmt_size(total(d)), e.num_font(st, 15, True), t["text"], "c", w - 12)
-    e.dot(p, x + w / 2 - 28, y + h - 25, 4.5, t["good"] if L.on(d) else t["muted"])            # a lamp and a word, not two lettered squares
-    put(p, x + w / 2 - 18, y + h - 33, (e.T_("Last seen") if d["active"] and d.get("idle") else e.T_("Active")) if d["active"] else e.T_("Quiet"), e.font(st, 12), t["text"] if L.on(d) else t["muted"], "l", w / 2)
+    half = w / 2
+    for k, (key, word, mx) in enumerate((("down", e.T_("Received") if L.BEG else e.T_("In"), d.get("_md", vmax)),
+                                         ("up", e.T_("Sent") if L.BEG else e.T_("Out"), d.get("_mu", vmax)))):
+        cx = x + half * k + half / 2
+        lit = max(1, round(n * min(1.0, d[key] / max(1, mx)))) if d[key] else 0
+        put(p, cx, top, word, e.font(st, 11), t["muted"], "c", half - 2)
+        L.vsegs(p, cx - 11, my, 22, mh, n, lit, on_, t["surf"], 2, 1)
+        put(p, cx, my + mh + 4, e.fmt_size(d[key]), e.num_font(st, 12, True), t["text"], "c", half - 2)
+    if not d["active"] or d.get("idle"):                        # a word only when it is news: not Active
+        word = e.T_("Last seen") if d["active"] else e.T_("Quiet")
+        put(p, x + w / 2, y + h - 22, word, e.font(st, 12), t["muted"], "c", w - 8)
+
+
+def studio_device_head(p, w, h, ctx):
+    e = E(); t = ctx["t"]; st = ctx["st"]
+    s = e.T_("Full meter = busiest device. Sent is measured separately.") if L.BEG else e.T_("Full meter = busiest device. Out has its own scale.")
+    e.text(p, 16, h / 2 - 8, s, e.font(st, 12), t["muted"], raw=True)
 
 
 def studio_website(p, r, d, i, vmax, sel, t, dark, st):
@@ -225,21 +241,40 @@ def studio_website(p, r, d, i, vmax, sel, t, dark, st):
         put(p, x + w - 16, y + h / 2 + 2, e.T_("Not encrypted"), e.font(st, 12), t["warn"], "r", 112, raw=True)
 
 
+def studio_cols(x, w):
+    """Device | jack ~ jack | Website over its purpose | Data | Open for."""
+    return dict(dev=x, dev_w=w * .19, a=x + w * .22, b=x + w * .47, site=x + w * .47 + 20, site_w=w * .30 - 20, data=x + w * .88, dur=x + w)
+
+
+def studio_flow_head(p, w, h, ctx):
+    e = E(); t = ctx["t"]; st = ctx["st"]; f = e.font(st, 12, True); g = studio_cols(12, w - 16 - 26)
+    e.hline(p, 12, w - 12, h - .5, t["border"], 1)
+    put(p, g["dev"], h - 22, e.T_("Device"), f, t["muted"], w=g["dev_w"])
+    put(p, g["site"], h - 34, e.T_("Website"), f, t["muted"], w=g["site_w"])
+    put(p, g["site"], h - 18, e.T_("Purpose"), e.font(st, 11), t["muted"], w=g["site_w"])
+    put(p, g["data"], h - 22, e.T_("Data"), f, t["muted"], "r", 100)
+    put(p, g["dur"], h - 22, e.T_("Open for"), f, t["muted"], "r", w * .11)
+
+
 def studio_flow(p, r, d, i, vmax, sel, t, dark, st):
-    """A patch cable: a jack at each end, a sagging cable, the amount on a tag."""
-    e = E(); x, w = r.x() + 12, r.width() - 24; cyy = r.y() + r.height() / 2 - 4; f = e.font(st, 13)
+    """A patch cable: a jack at each end and a thin faint cable (its weight says nothing); the bytes have their own column."""
+    e = E(); g = studio_cols(r.x() + 12, r.width() - 26); cyy = r.y() + r.height() / 2; f = e.font(st, 13)
     if sel:
         e.box(p, r.adjusted(4, 2, -4, -2), e.C(t["accent"], .10), t["accent"], 1)
-    a, b = x + w * .20, x + w * .62
-    put(p, a - 20, cy(r, 13) - 4, d["ip"], f, t["text"], "r", w * .18)
-    put(p, b + 20, cy(r, 13) - 4, d["name"], f, t["text"], w=w * .34 - 20)
-    path = QPainterPath(); path.moveTo(a, cyy); path.cubicTo(a + 30, cyy + 20, b - 30, cyy + 20, b, cyy)
-    p.setPen(e.pen(t["text"] if d["active"] else t["danger"], 2.5, None if d.get("open") else [4, 3], .85)); p.drawPath(path)
+    put(p, g["dev"], cyy - 8, d["ip"], f, t["text"], w=g["dev_w"])
+    a, b = g["a"], g["b"]
+    path = QPainterPath(); path.moveTo(a, cyy); path.cubicTo(a + 30, cyy + 12, b - 30, cyy + 12, b, cyy)
+    p.save(); p.setBrush(Qt.NoBrush)
+    p.setPen(e.pen(t["text"] if d["active"] else t["danger"], 1.5, None if d.get("open") else [4, 3], .45)); p.drawPath(path); p.restore()
     for xx in (a, b):
         e.box(p, QRectF(xx - 7, cyy - 7, 14, 14), t["surf"], t["text"], 1.5, radius=7)
         e.box(p, QRectF(xx - 2.5, cyy - 2.5, 5, 5), t["text"], radius=3)
-    put(p, (a + b) / 2, cyy + 10, e.fmt_size(total(d)), e.num_font(st, 12), t["muted"], "c")
-    put(p, r.right() - 14, cy(r, 12) - 4, d.get("dur", ""), e.font(st, 12), t["muted"], "r")
+    use = sub_of(d, "flow")
+    put(p, g["site"], cyy - (17 if use else 8), d["name"], f, t["text"], w=g["site_w"])
+    if use:
+        put(p, g["site"], cyy + 2, use, e.font(st, 11), t["warn"] if unencrypted(d) else t["muted"], w=g["site_w"])
+    put(p, g["data"], cyy - 8, e.fmt_size(total(d)), e.num_font(st, 12), t["text"], "r", 100)
+    put(p, g["dur"], cyy - 8, d.get("dur", ""), e.font(st, 12), t["muted"], "r", r.width() * .11)
     e.hline(p, r.x() + 12, r.right() - 12, r.bottom() - .5, t["border"], 1)
 
 
@@ -410,12 +445,12 @@ def root_row(kind):
             if g["npur"]:
                 put(p, c(g["pur"]), y, L.sub_of(d, "flow"), f, t["bg"] if sel else (t["warn"] if unencrypted(d) else mute), w=ch * g["npur"])
             put(p, x + w, y, e.fmt_size(total(d)), f, ink, "r")
-        else:                          # ls -l: mode  size  name  provider
-            put(p, c(0), y, "-r--r--r--", f, mute)
-            put(p, c(12), y, e.fmt_size(total(d)), f, ink, "l", ch * 10)
-            put(p, c(24), y, d["name"], f, ink, w=ch * 36)
-            put(p, c(62), y, d["ip"], f, mute, w=ch * 18)
-            put(p, x + w, y, sub_of(d, "remote"), f, mute, "r", w - ch * 82)
+        else:                          # ls -l: size  used-by (the owner)  host  address  provider
+            put(p, c(0), y, e.fmt_size(total(d)), f, ink, "l", ch * 10)
+            put(p, c(11), y, d.get("who", ""), f, mute, w=ch * 28)
+            put(p, c(40), y, d["name"], f, ink, w=ch * 34)
+            put(p, c(75), y, d["ip"], f, mute, w=ch * 17)
+            put(p, x + w, y, sub_of(d, "remote"), f, mute, "r", w - ch * 94)
     return paint
 
 
@@ -434,7 +469,7 @@ def root_head(p, w, h, ctx):
                ((3, e.T_("Name")), (34, e.T_("Address")), (52, e.T_("Total")), (g["rx"], e.T_("Download")), (g["tx"], e.T_("Upload")), (g["pc"], e.T_("Share"))),
                website=((0, W("Website")), (36, W("Visits")), (50, W("Used by"))) if L.BEG else ((0, "PROTO"), (6, W("Website")), (42, W("Visits")), (56, W("Used by"))),
                flow=((0, W("Duration")), (11, W("Device")), (34, W("To")), (fg["state"], W("State"))) + (((fg["pur"], W("Purpose")),) if fg["npur"] else ()),
-               remote=((0, "MODE"), (12, W("Size")), (24, W("Website")), (62, "IP")))[kind]
+               remote=((0, W("Size")), (11, W("Used by")), (40, W("Website")), (75, "IP")))[kind]
     e.box(p, QRectF(0, 2, w, h - 4), t["raised"])
     for n, s in lab:
         e.text(p, x + ch * n, h / 2 - 8, s, f, t["muted"], raw=True)
@@ -512,8 +547,11 @@ def phos_row(kind):
                 put(p, x + w, y, d["pair"][1] if d.get("pair") else "", f, ink, "r")
             else:
                 put(p, x, y, (">" if sel else " ") + num, f, ink)
-                put(p, x + ch * 4, y, "ATDT " + d["name"], f, ink, w=w * .55, raw=True)
-                put(p, x + w, y, "CONNECT x%s" % ((d["pair"][1].split()[0] if d.get("pair") and d["pair"][1] != "once" else "1")), f, ink, "r")
+                nx = 4 if L.BEG else 9
+                if not L.BEG:
+                    put(p, x + ch * 4, y, "ATDT", f, mute, raw=True)                # the dialling prefix, dim: texture, not data
+                put(p, x + ch * nx, y, d["name"], f, ink, w=w * .55, raw=True)
+                put(p, x + w, y, d["pair"][1] if d.get("pair") else "", f, ink, "r")     # "122 visits": never read as open connections
         elif kind == "flow":           # call log: duration, to, status, device, purpose, data
             g = phos_flow_cols(w, ch)
             put(p, x, y, d.get("dur", ""), f, mute, w=ch * 9)
@@ -572,9 +610,9 @@ def register(L1):
     reg("Blueprint", "website", Spec("rows", 30, blueprint_row("website"), head=(30, blueprint_head), foot=(62, blueprint_foot)))
     reg("Blueprint", "flow", Spec("rows", 30, blueprint_flow, head=(30, blueprint_head), foot=(62, blueprint_foot)))
     reg("Blueprint", "remote", Spec("tiles", 96, blueprint_remote, w=250, foot=(62, blueprint_foot)))
-    reg("Studio", "device", Spec("tiles", 262, studio_device, w=138))
+    reg("Studio", "device", Spec("tiles", 300, studio_device, w=138, head=(26, studio_device_head)))
     reg("Studio", "website", Spec("rows", 92, studio_website))
-    reg("Studio", "flow", Spec("rows", 46, studio_flow))
+    reg("Studio", "flow", Spec("rows", 50, studio_flow, head=(40, studio_flow_head)))
     reg("Studio", "remote", Spec("tiles", 96, studio_remote, w=190))
     reg("Swiss", "device", Spec("rows", 58, swiss_device, head=(36, swiss_head)))
     reg("Swiss", "website", Spec("rows", 62, swiss_website, head=(36, swiss_head)))

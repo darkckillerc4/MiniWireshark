@@ -92,6 +92,8 @@ def state_word(d, kind):
     if d.get("idle") and d["active"] and kind in ("device", "flow") and (kind == "device" or d.get("open")):
         return e.T_("Last seen")
     if kind == "flow":
+        if d["active"] and d.get("open") and not (e.STATE.get("style") or ""):
+            return ""                                  # Classic: "Open" on every row says nothing; only the news is printed
         return d["status"] if not d["active"] else (open_word() if d.get("open") else e.T_("Finished"))
     if kind == "device":
         return news(d) or e.T_("Active")
@@ -276,12 +278,16 @@ def scale_head(lane):
     def paint(p, w, h, ctx):
         e = E(); t = ctx["t"]; st = ctx["st"]; f = e.font(st, 12)
         bx, bw, rx = lane(w)
-        e.text(p, bx, h - 20, "0", f, t["muted"], raw=True)
         mx = e.fmt_size(max(ctx["vmax"], 1))
-        e.text(p, bx + bw, h - 20, mx, f, t["muted"], "r", raw=True)
+        label, total = e.T_("Data used (full bar = busiest)"), e.T_("Total")
         room = bw - 2 * (tw(mx, f) + 14)                  # between the 0 and the largest figure, in any language
-        e.text(p, bx + bw / 2, h - 20, e.fit(e.T_("Data used (full bar = busiest)"), f, max(40, room)), f, t["muted"], "c", raw=True)
-        e.text(p, rx, h - 20, e.T_("Total"), f, t["muted"], "r", raw=True)
+        if tw(label, f) <= room:
+            e.text(p, bx, h - 20, "0", f, t["muted"], raw=True)
+            e.text(p, bx + bw, h - 20, mx, f, t["muted"], "r", raw=True)
+            e.text(p, bx + bw / 2, h - 20, label, f, t["muted"], "c", raw=True)
+        else:                                             # too narrow: what a full bar means matters more than the two ends
+            e.text(p, bx, h - 20, e.fit(label, f, max(40, rx - tw(total, f) - 16 - bx)), f, t["muted"], raw=True)
+        e.text(p, rx, h - 20, total, f, t["muted"], "r", raw=True)
     return paint
 
 
@@ -352,6 +358,17 @@ def _sig_cols(kind):  # (index, ...) the leading 4% column is the index numeral
     return COLS[kind]
 
 
+def signal_cols(kind, hide=()):
+    """The board's columns and their shares of the width: a hidden column's share goes to "Used by"."""
+    fr = list(SIG_FR[kind][1:]); cols = list(COLS[kind])
+    ids = [c[0] for c in cols]
+    for h in hide:
+        if h in ids:
+            i = ids.index(h); spare = fr.pop(i); cols.pop(i); ids.pop(i)
+            fr[ids.index("who")] += spare
+    return cols, fr
+
+
 def signal_row(kind):
     def paint(p, r, d, i, vmax, sel, t, dark, st):
         e = E(); f = e.font(st, 15, True, role="mono"); fm = e.font(st, 13, role="mono")
@@ -364,10 +381,11 @@ def signal_row(kind):
         age = time.time() - d.get("_flash", 0)
         if age < .4:
             e.box(p, r, e.C(t["accent"], .35 * (1 - age / .4)))
-        put(p, r.x() + x0, y, rank_no(d, i), f, t["accent"] if sel else t["muted"])
-        fr = SIG_FR[kind]; lead = 44
-        cols = COLS[kind]
-        for n, ((cid, _l, al), (cx, cw)) in enumerate(zip(cols, widths(fr[1:], w - 2 * x0 - lead))):
+        lead = 44 if kind != "remote" else 0            # hosts have no order to number: "Used by" takes the room
+        if lead:
+            put(p, r.x() + x0, y, rank_no(d, i), f, t["accent"] if sel else t["muted"])
+        cols, fr = signal_cols(kind, d.get("_hide", ()))
+        for n, ((cid, _l, al), (cx, cw)) in enumerate(zip(cols, widths(fr, w - 2 * x0 - lead))):
             s, raw = val(d, kind, cid)
             xx = r.x() + x0 + lead + (cx if al == "l" else cx + cw - 12)
             if cid in ("state", "status"):
@@ -377,14 +395,13 @@ def signal_row(kind):
                 bw = tw(code, fm) + 14
                 e.box(p, QRectF(xx, r.y() + r.height() / 2 - 11, bw, 22), None, col, 1.5)
                 put(p, xx + 7, cy(r, 13), code, fm, col, w=cw)
-            elif cid == "times" and BEG:                 # Beginner: a plain number, not one box per digit ("2|0" read as "2 0")
-                put(p, xx, y, s.split()[0] if s and s != "once" else "1", f, t["text"], "r", 40)
-            elif cid == "times":
-                x2 = xx
-                for ch in reversed(s.split()[0] if s != "once" and s else "1"):
-                    bwd = 15; x2 -= bwd + 2
-                    e.box(p, QRectF(x2, r.y() + r.height() / 2 - 11, bwd, 22), t["text"])
-                    put(p, x2 + bwd / 2, cy(r, 14), ch, e.font(st, 14, True, role="mono"), t["bg"], "c")
+            elif cid == "times":                        # one flap plate per number, its digits together, one hinge across
+                num = s.split()[0] if s and s != "once" else "1"
+                fn = e.font(st, 14, True, role="mono"); bw = tw(num, fn) + 12
+                plate = QRectF(xx - bw, r.y() + r.height() / 2 - 11, bw, 22)
+                e.box(p, plate, t["text"])
+                put(p, plate.center().x(), cy(r, 14), num, fn, t["bg"], "c")
+                e.hline(p, plate.x(), plate.right(), plate.center().y() + .5, t["bg"], 1, .4)
             elif cid == "name":
                 put(p, xx, y, s, f, t["text"], w=cw - 12)
             elif cid in ("how", "kind"):
@@ -398,11 +415,17 @@ def signal_row(kind):
 
 
 def signal_head(p, w, h, ctx):
-    e = E(); t = ctx["t"]; st = ctx["st"]
+    e = E(); t = ctx["t"]; st = ctx["st"]; kind = ctx["kind"]
     e.box(p, QRectF(0, 4, w, h - 8), t["text"])
     f = e.font(st, 12, True, role="mono")
-    head_table(p, w, h, ctx, SIG_FR[ctx["kind"]][1:], 16, h / 2 - 8, f, t["bg"], lead=44, upper=False)
-    e.text(p, 16, h / 2 - 8, "#", f, t["bg"], raw=True)
+    rows = ctx["rows"]; lead = 44 if kind != "remote" else 0
+    cols, fr = signal_cols(kind, rows[0].get("_hide", ()) if rows else ())
+    for (cid, lab, al), (cx, cw) in zip(cols, widths(fr, w - 32 - lead)):
+        lab = e.T_(ctx["words"].get(cid, lab))
+        x = 16 + lead + (cx if al == "l" else cx + cw - 12)
+        e.text(p, x, h / 2 - 8, e.fit(lab, f, cw - 12), f, t["bg"], al, raw=True)
+    if lead:
+        e.text(p, 16, h / 2 - 8, "#", f, t["bg"], raw=True)
 
 
 # ---- Atlas: stations, gazetteer, routes, plate ---------------------------------------------------------
@@ -535,15 +558,19 @@ def atlas_remote(p, r, d, i, vmax, sel, t, dark, st):
 
 # ---- Scope: instrument readouts ------------------------------------------------------------------------
 def _arc(p, cx, cy_, rad, frac, t, st, width=7):
+    """A linear ring, full = the busiest; marks at each quarter. Too little traffic for an arc is a dot, never a false length."""
     e = E(); rect = QRectF(cx - rad, cy_ - rad, 2 * rad, 2 * rad)
     p.setPen(e.pen(t["text"], width, a=.18)); p.drawArc(rect, 225 * 16, -270 * 16)
-    if frac > 0:
+    if frac >= .02:
         pn = e.pen(t["s1"], width); pn.setCapStyle(Qt.FlatCap); p.setPen(pn)
-        p.drawArc(rect, 225 * 16, int(-270 * 16 * min(1.0, max(frac, .02))))
-    for k in range(0, 11):
-        a = math.radians(225 - 27 * k); c, s = math.cos(a), -math.sin(a)
-        p.setPen(e.pen(t["text"], 1, a=.45))
-        p.drawLine(QPointF(cx + c * (rad + 6), cy_ + s * (rad + 6)), QPointF(cx + c * (rad + (10 if k % 5 == 0 else 8)), cy_ + s * (rad + (10 if k % 5 == 0 else 8))))
+        p.drawArc(rect, 225 * 16, int(-270 * 16 * min(1.0, frac)))
+    elif frac > 0:
+        a = math.radians(225)
+        e.dot(p, cx + math.cos(a) * rad, cy_ - math.sin(a) * rad, width / 2 + 1, t["s1"])
+    for k in range(0, 5):
+        a = math.radians(225 - 67.5 * k); c, s = math.cos(a), -math.sin(a)
+        p.setPen(e.pen(t["text"], 1.5, a=.6))
+        p.drawLine(QPointF(cx + c * (rad + 6), cy_ + s * (rad + 6)), QPointF(cx + c * (rad + 11), cy_ + s * (rad + 11)))
 
 
 def scope_device(p, r, d, i, vmax, sel, t, dark, st):
@@ -577,7 +604,7 @@ def scope_foot(p, w, h, ctx):
     if idle:                                            # nothing is online "now": say how old the reading is
         parts.append(ctx.get("stale") or e.T_("Last seen"))
     elif lab[1]:
-        parts.append("%s %d" % (e.T_(lab[1]), sum(1 for d in rows if (d.get("open") if kind == "flow" else d["active"])) if kind == "flow" else on))
+        parts.append("%s %d" % (open_word() if lab[1] == "Open" else e.T_(lab[1]), sum(1 for d in rows if (d.get("open") if kind == "flow" else d["active"])) if kind == "flow" else on))
     if not idle:
         parts.append("%s %s" % (e.T_(lab[2]), pk))
     e.text(p, 16, h / 2 - 8, "   |   ".join(parts), f, t["text"], raw=True)
@@ -595,10 +622,21 @@ def scope_head(p, w, h, ctx):
             xx = x0 + (x1 - x0) * k / top
             e.vline(p, xx, h - 8, h, t["muted"], 1)
             e.text(p, xx, h / 2 - 8, "%d" % 10 ** k, f, t["muted"], "c" if k else "l", raw=True) if k < int(top) or xx < w - 60 else None
-    e.text(p, 16, h / 2 - 8, e.T_(hm).upper() + "   " + e.fmt_size(e.nice(max(ctx["vmax"], 1)) / 4) + " / DIV" if kind == "device" and not BEG else
-           (lambda s_: s_ if kind != "website" or QFontMetricsF(f).horizontalAdvance(s_) < w * .26 - 14
-            else e.T_(hm).upper())(e.T_(hm).upper() + ("  \u00b7  " + (e.T_("visits") if BEG else e.T_("visits, log scale")) if kind == "website" else "")),
-           f, t["muted"], raw=True)
+    if kind == "device":
+        s_ = e.T_(hm).upper() + "   " + e.T_("full ring = busiest device, %s") % e.fmt_size(max(ctx["vmax"], 1))
+    else:
+        s_ = e.T_(hm).upper() + ("  \u00b7  " + (e.T_("visits") if BEG else e.T_("visits, log scale")) if kind == "website" else "")
+        if kind == "website" and QFontMetricsF(f).horizontalAdvance(s_) >= w * .26 - 14:
+            s_ = e.T_(hm).upper()
+    e.text(p, 16, h / 2 - 8, s_, f, t["muted"], raw=True)
+    if kind == "flow":                                   # the key to the two-sided bars, over their centre line
+        cx = w * .55
+        rv, sn = e.T_("Received"), e.T_("Sent")
+        e.box(p, QRectF(cx - 18, h / 2 - 4, 12, 8), t["s1"])
+        e.text(p, cx - 22, h / 2 - 8, rv, f, t["muted"], "r", raw=True)
+        e.box(p, QRectF(cx + 6, h / 2 - 4, 12, 8), t["s2"])
+        e.text(p, cx + 22, h / 2 - 8, sn + "   " + e.T_("full bar = %s") % e.fmt_size(max(ctx["vmax"], 1)), f, t["muted"], raw=True)
+        e.text(p, w - 16, h / 2 - 8, e.T_("Open for"), f, t["muted"], "r", raw=True)
 
 
 def scope_website(p, r, d, i, vmax, sel, t, dark, st):
@@ -630,12 +668,12 @@ def scope_flow(p, r, d, i, vmax, sel, t, dark, st):
     if i % 2 == 0:
         e.box(p, r, e.C(t["text"], .04))
     put(p, r.x() + 16, cy(r, 13), d["name"], f, t["text"], w=w * .24)
-    cx = r.x() + w * .55; half = w * .16
+    cx = r.x() + w * .55; half = w * .12            # the bars end before the second column begins
     e.vline(p, cx, r.y() + 3, r.bottom() - 3, t["text"], 1, .4)
-    rel = lambda b: (b / vmax) ** .5 if vmax else 0
-    e.box(p, QRectF(cx - half * min(1, rel(d["down"])), cyy - 4, half * min(1, rel(d["down"])), 8), t["s1"])
-    e.box(p, QRectF(cx, cyy - 4, half * min(1, rel(d["up"])), 8), t["s2"])
-    put(p, r.x() + w * .30 + 10, cy(r, 13), d["ip"], f, t["muted"], w=w * .15)
+    wd = lambda b: max(2, half * min(1, b / vmax)) if b and vmax else 0      # linear, as the key says; 2 px so little is not none
+    e.box(p, QRectF(cx - wd(d["down"]), cyy - 4, wd(d["down"]), 8), t["s1"])
+    e.box(p, QRectF(cx, cyy - 4, wd(d["up"]), 8), t["s2"])
+    put(p, r.x() + w * .30 + 10, cy(r, 13), d["ip"], f, t["muted"], w=cx - half - 8 - (r.x() + w * .30 + 10))
     put(p, r.right() - 16, cy(r, 13), d.get("dur", "") or "", f, t["muted"], "r")
     if not d["active"]:
         put(p, cx + half + 14, cy(r, 13), d["status"], f, t["warn"], w=90, raw=False)

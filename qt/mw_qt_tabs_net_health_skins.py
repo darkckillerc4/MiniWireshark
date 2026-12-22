@@ -215,7 +215,7 @@ class Atlas(Base):
 class Scope(Base):
     compact_idle = 'card'
     idle_radius = 3
-    """Readout panels. One state chip per card (FINE, CHECK or FIX): the card says it once, the section title groups it; the
+    """Readout panels. One state chip per card (FINE, or what is wrong): the card says it once, the section title groups it; the
     chip is the only lamp, no dial, because nothing here is measured on a continuous range."""
     m, gap, head_h, minw = 14, 8, 24, 260
     idle_minw = 420            # the not-live chips hold whole check names: 3 across, not 5 cut ones
@@ -257,15 +257,16 @@ class Scope(Base):
         t = ink.t; c = col(ink, e)
         ink.rect(r, t["raised"], t["select"] if st.sel else t["border"], 2, 3); ink.rect(r.adjusted(4, 4, -4, -4), None, t["border"], 1)
         k = e["sev"]
-        on = {"danger": 2, "warning": 1, "ok": 0, "info": 0, "unknown": -1}[k]
-        labs = (T("Fine").upper(), T("CHECK"), T("FIX"))
+        labs = (T("Fine").upper(),)
         if e.get("beg") and k != "unknown":      # a Beginner reads one plain word, not an OK / CHECK / FIX instrument
             wd = word(e).upper(); q = QRectF(r.x() + 14, r.y() + 12, ink.tw(wd, 12, True, "mono") + 20, 22)
-            ink.rect(q, c, None, 1, 2); ink.tx(q.center().x(), q.y() + 4, wd, 12, t["bg"], True, "mono", align="c")
+            ink.rect(q, c if loud(e) else None, c, 1, 2)      # only a problem is filled: twelve solid "Fine" chips outshone it
+            ink.tx(q.center().x(), q.y() + 4, wd, 12, t["bg"] if loud(e) else c, True, "mono", align="c")
         if k != "unknown" and not e.get("beg"):          # one state per card: only the lit word, never three chips (the other two say nothing)
-            lab = labs[max(on, 0)]
+            lab = word(e).upper() if loud(e) else labs[0]     # "NEEDS ATTENTION", not "FIX": a chip is not a button
             q = QRectF(r.x() + 14, r.y() + 12, ink.tw(lab, 12, True, "mono") + 20, 22)
-            ink.rect(q, c, None, 1, 2); ink.tx(q.center().x(), q.y() + 4, lab, 12, t["bg"], True, "mono", align="c")
+            ink.rect(q, c if loud(e) else None, c, 1, 2)
+            ink.tx(q.center().x(), q.y() + 4, lab, 12, t["bg"] if loud(e) else c, True, "mono", align="c")
         if k == "unknown" and not self._bare(e):
             q = QRectF(r.x() + 14, r.y() + 12, min(r.width() - 28, ink.tw(word(e).upper(), 12, False, "mono") + 20), 22)
             ink.rect(q, None, t["border"], 1, 2); ink.tx(q.center().x(), q.y() + 4, word(e).upper(), 12, t["muted"], False, "mono", align="c")
@@ -295,7 +296,7 @@ class Fiber(Base):
 
     def _ls(self, e, cw):
         sp = self._split(cw); w2 = self._cw(cw) - sp - 12
-        return (self.wrapped(None, e["title"], 14, sp - 12, 3, None, True), self.wrapped(None, e["detail"], 13, w2, 8),
+        return (self.wrapped(None, e["title"], 15, sp - 12, 3, None, True), self.wrapped(None, e["detail"], 13, w2, 8),
                 self.wrapped(None, T("What to do") + ": " + e["todo"], 13, w2, 8, None, True) if tail(e) else [])
 
     def idle_rh(self, e, cw):
@@ -325,11 +326,12 @@ class Fiber(Base):
         t = ink.t; c = col(ink, e); x = r.x(); sp = self._split(r.width())
         if st.sel:
             ink.rect(r.adjusted(22, 2, 0, -2), t["select"], None, 1, 6, .25)
-        self._trunk(ink, r)
+        last = st.board.entries and st.board.entries[-1]["key"] == e["key"]
+        self._trunk(ink, r, None, r.y() + 24 if last else None)              # the fibre ends at its last node
         ink.dot(x + 12, r.y() + 24, 11, c, None, .18)
         ink.dot(x + 12, r.y() + 24, 6, c)
         tl, dl, td = self._ls(e, r.width())
-        self.multi(ink, x + self.TX, r.y() + 14, tl, 14, t["text"], 20, True)
+        self.multi(ink, x + self.TX, r.y() + 14, tl, 15, t["text"], 20, True)
         x2 = x + self.TX + sp
         ink.tx(x2, r.y() + 14, word(e) or "--", 13, c if loud(e) else t["text"], True)
         y = r.y() + 34
@@ -539,7 +541,7 @@ class Swiss(Base):
 class Root(Base):
     m, gap, head_h, row = 8, 0, 26, 22
 
-    X1, X2 = 150, 360                       # name column, detail column (the status word needs 12 characters: "desconocido")
+    X1, X2 = 130, 440                       # name column, detail column (the status word needs 11 characters: "not run yet")
 
     def _x2(self, e):
         return 178 if e.get("beg") else self.X2       # Beginner: the plain title on one line, the detail under it
@@ -550,7 +552,8 @@ class Root(Base):
     def rh(self, e, cw, board):
         if e.get("idle"):
             return 30                        # the stopped page is a calm, roomy list, not a cramped one
-        return 4 + 18 * (max(1, len(self._ls(e, cw))) + (1 if e.get("beg") else 0)) + (20 if tail(e) else 0)
+        lines = max(1, len(self._ls(e, cw))) + (1 if e.get("beg") else 0)
+        return 4 + 18 * max(lines, 2) + (20 if tail(e) else 0)      # two lines at least: the name, its unit under it
 
     def head_paint(self, ink, r, e, st):
         if e.get("beg"):                    # a plain word, not a command
@@ -562,10 +565,12 @@ class Root(Base):
         t = ink.t; k = e["sev"]; y = r.y() + (4 if e.get("idle") else 0)
         c = {"danger": t["danger"], "warning": t["warn"], "info": t["muted"], "ok": t["text"], "unknown": t["muted"]}[k]
         fg = t["text"]
+        if loud(e) and not st.sel:                  # the failing check stands in its own box
+            ink.rect(QRectF(r.x() - 4, r.y(), r.width() + 8, r.height() - 2), None, c, 1.5)
         if st.sel:
             ink.rect(QRectF(r.x() - 4, y, r.width() + 8, r.height()), t["text"]); c = fg = t["bg"]
         ink.dot(r.x() + 7, y + 11, 5, c) if k in ("ok", "info") else (ink.rect(QRectF(r.x() + 2, y + 6, 10, 10), None, c, 1.5) if k == "unknown" else ink.dot(r.x() + 7, y + 11, 5, c))
-        wd = {"danger": T("failed"), "warning": T("degraded"), "ok": T("active"), "info": T("active"), "unknown": T("unknown")}[k]
+        wd = {"danger": "FAIL", "warning": "warn", "ok": "ok", "info": "ok", "unknown": "--"}[k]     # as a unit list prints them
         if e.get("beg"):
             wd = word(e)
         elif e.get("stale") and k == "unknown":
@@ -583,10 +588,11 @@ class Root(Base):
         if e.get("idle"):                    # plain name first; the dotted name only as a dim suffix when it fits
             ink.tx(nx, y + 2, e["title"], 14, fg, False, "mono", w=r.width() - self.X1 - 12)
             return
-        ink.tx(nx, y + 2, e["key"] + ".check", 14, fg, False, "mono", w=self.X2 - self.X1 - 10)
+        ink.tx(nx, y + 2, e["title"], 14, fg, loud(e), "mono", w=self.X2 - self.X1 - 12)          # plain words first
+        ink.tx(nx, y + 20, e["key"] + ".check", 12, fg if st.sel else t["muted"], False, "mono", w=self.X2 - self.X1 - 12)
         self.multi(ink, r.x() + self.X2, y + 2, dl, 14, fg, 18, False, "mono")
         if tail(e):
-            ink.tx(nx, y + 4 + 18 * max(1, len(dl)), "-> " + e["todo"], 14, fg, False, "mono", w=r.width() - self.X1 - 12)
+            ink.tx(r.x() + self.X2, y + 4 + 18 * max(2, len(dl)), "-> " + e["todo"], 14, fg, False, "mono", w=r.width() - self.X2 - 12)
 
 
 # ---------------------------------------------------------------- Phosphor: SYSTEM DIAGNOSTICS

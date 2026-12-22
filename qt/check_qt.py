@@ -2757,7 +2757,99 @@ def m1c_checks(win):
             fail(f"{loc}: the connection state Open reads as the verb")
 
 
+def m2c_alert_checks(win):
+    """M-019 M-257: the alert's detail sits where the look puts it (under the row, along the bottom, at the right), an
+    opened card repeats none of its row's buttons, and one name marks an alert as seen."""
+    import mw_qt_tabs_alerts as A
+    for style in ("Sleek", "Signal", "Atlas", "Blueprint", "Root", "Phosphor", "Fiber", "Swiss"):
+        full = "Signal / Voltage" if style == "Signal" else style
+        theme = "Dark" if style in ("Root", "Phosphor", "Fiber") else "Light"
+        cfg.set("appearance.mode", "Modern"); cfg.set("appearance.modern_style", full); cfg.set("appearance.theme", theme)
+        mw.set_modern("Modern", full); win.apply_style(); win.resize(1440, 900); pump(200)
+        win.goto("alerts"); pump(400)
+        v = win.tabs["alerts"]; card = v.card
+        if v.list.cur is None or card.isHidden():
+            fail(f"{style} alerts: no alert is open to read")
+            continue
+        place = A.PLACE[style]
+        lp = v.list.mapTo(v, QtCore.QPoint(0, 0)); cp = card.mapTo(v, QtCore.QPoint(0, 0))
+        if place == "inline":
+            row = next((r for r, e in v.list.cells if e.get("key") == v.list.cur), None)
+            if card.parentWidget() is not v.list.viewport() or row is None or card.y() + v.list.verticalScrollBar().value() < row.bottom() - 2:
+                fail(f"{style} alerts: the detail does not open under its own row")
+            d = v._rows.get(v.list.cur) or {}
+            if d.get("sev") in ("DANGER", "WARNING") and not d.get("ack") and (card.primary.isVisible() or card.ackb.isVisible()):
+                fail(f"{style} alerts: the opened card repeats the row's buttons")
+        elif place == "bottom":
+            if cp.y() < lp.y() + v.list.height() - 2 or card.width() < v.width() - 4 or card.height() > .4 * v.height() + 1:
+                fail(f"{style} alerts: the detail is not a sheet of at most 40 % along the bottom ({card.geometry()})")
+        elif cp.x() < lp.x() + v.list.width() - 2:
+            fail(f"{style} alerts: the detail is not a pane at the right")
+        words = [b.text() for b in (v.ackb, v.review, card.ackb)]
+        if words[0] != mw.translate_text("Mark as seen") or words[1] != mw.translate_text("Newest warning") \
+                or words[2] not in (mw.translate_text("Mark as seen"), mw.translate_text("Seen")):
+            fail(f"{style} alerts: the buttons read {words}")
+
+
+def m2c_map_checks():
+    """M-071 M-101: no distance on the radar means anything (one ring, two when crowded); Swiss rows never share room."""
+    import math
+    import mw_qt_tabs_net_map as nmap
+
+    def nodes(n):
+        return [dict(key=str(i), label="Living Room Television %d" % i, w=i * 1000, hollow=i == 1, alert=i == 2, letter="H",
+                     kind="iot") for i in range(n)]
+    for n in (3, 12, 20):
+        ns = nodes(n); c = nmap.Phosphor().place(ns, 976, 450)
+        radii = {round(math.hypot(q["x"] - c[0], q["y"] - c[1])) for q in ns}
+        if len(radii) != (1 if n <= 12 else 2):
+            fail(f"phosphor map: {n} devices stand on {len(radii)} rings")
+        for W in (800, 1400):
+            ns = nodes(n); m = nmap.Swiss(); m.place(ns, W, 450)
+            boxes = [q["hit"] for q in ns]
+            if any(a.intersects(b) for i, a in enumerate(boxes) for b in boxes[i + 1:]) or \
+                    min(b.left() for b in boxes) < 0 or max(b.right() for b in boxes) > W or m.need_h < max(b.bottom() for b in boxes):
+                fail(f"swiss map {W}: the rows of {n} devices overlap or leave the page")
+    # M-024: a small network is a line each, busiest first, so a figure is never two devices added together
+    ns = nodes(7); m = nmap.Signal(); m.place(ns, 976, 450)
+    if [len(g) for _k, g in m.lanes] != [1] * 7 or [g[0]["w"] for _k, g in m.lanes] != sorted((q["w"] for q in ns), reverse=True):
+        fail("signal map: the lines are not one device each, busiest first")
+    # states-22: after Stop no device keeps its colour (it would read as "online now")
+    keep = nmap.LIVE[0]; nmap.LIVE[0] = False
+    try:
+        ink = type("I", (), dict(t=dict(muted="#777777")))()
+        if nmap.kcol(ink, "phone") != "#777777":
+            fail("map after Stop: device marks are still drawn in their live colours")
+    finally:
+        nmap.LIVE[0] = keep
+
+
+def m2c_list_checks(win):
+    """M-035 M-057 M-056: a hidden board column leaves its width to "Used by"; the Studio rack and the Scope dials carry the
+    shares themselves (no second list under them)."""
+    L = sys.modules.get("mw_qt_tabs_lists_paint")
+    if L is None:
+        return
+    cols, fr = L.signal_cols("website", ("how",))
+    if "how" in [c[0] for c in cols] or abs(sum(fr) - sum(L.SIG_FR["website"][1:])) > 1e-9 or len(cols) != len(fr):
+        fail("signal websites: a hidden column does not leave its width to the others")
+    for style in ("Studio", "Scope"):
+        cfg.set("appearance.mode", "Modern"); cfg.set("appearance.modern_style", style); cfg.set("appearance.theme", "Dark")
+        mw.set_modern("Modern", style); win.apply_style(); win.resize(1440, 900); pump(200)
+        win.goto("devices"); pump(500)
+        v = win.tabs["devices"]
+        band = getattr(v, "_gap", None)
+        if band is not None and band.isVisibleTo(v):
+            fail(f"{style} devices: the share list is drawn under the {len(v.rows_now)} strips that already carry the shares")
+
+
 def check(win):
+    try:
+        m2c_list_checks(win)
+        m2c_map_checks()
+        m2c_alert_checks(win)
+    except Exception as e:      # noqa: BLE001
+        fail(f"m2c alert checks raised {e!r}")
     try:
         m1c_checks(win)
     except Exception as e:      # noqa: BLE001

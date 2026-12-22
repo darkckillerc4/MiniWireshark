@@ -111,12 +111,12 @@ class ShareBand(QtWidgets.QWidget):
         p = QtGui.QPainter(self)
         p.setRenderHint(QtGui.QPainter.Antialiasing); p.setRenderHint(QtGui.QPainter.TextAntialiasing)
         p.setClipRect(self.rect())
-        if not o.win.is_live():                      # the shares of a stopped session: dimmed, never "now"
+        if not o.win.is_live() and look()[1] not in ("", "Swiss"):   # stopped: dimmed, never "now"
             p.setOpacity(.55)
         sys.modules["mw_qt_tabs_lists_paint"].BEG = bool(getattr(o.win, "beginner_mode", False))
         try:
             W, Hh = self.width(), self.height()
-            ctx = dict(p=p, e=eng, k=k, t=t, W=W, H=Hh, x0=8, w=W - 16, tot=share_rows(tot), n_all=len(tot), whole=whole, top=max([v for _n, v in tot] + [1]), subs=subs,
+            ctx = dict(kind=o.kind, p=p, e=eng, k=k, t=t, W=W, H=Hh, x0=8, w=W - 16, tot=share_rows(tot), n_all=len(tot), whole=whole, top=max([v for _n, v in tot] + [1]), subs=subs,
                        f=eng.font(k, 13), fb=eng.font(k, 13, True), fm=eng.font(k, 12, role="mono"),
                        val=lambda v: (eng.fmt_size(v) if o.kind != "website" else eng.T_("%d visits") % v),
                        cols=[t["accent"], t["text"], t["muted"], eng.C(t["muted"], .6), eng.C(t["muted"], .4), eng.C(t["muted"], .3)])
@@ -179,13 +179,15 @@ def form_sleek(c, title):
             y += pitch
     elif c["H"] >= 112:
         x = 20
+        fm = QtGui.QFontMetricsF(c["f"])
         for i, (n, v) in enumerate(c["tot"][:4]):
-            e.box(p, QtCore.QRectF(x, 84, 10, 10), c["cols"][i], radius=5)
             s = "%s  %s" % (e.fit(n, c["f"], 150), pct(v, c["whole"]))
-            e.text(p, x + 16, 79, s, c["f"], t["muted"], raw=True)
-            x += 190
-            if x > c["W"] - 200:
+            step = max(190, 16 + fm.horizontalAdvance(s) + 24)     # a long name must not run under the next dot
+            if x + step > c["W"] - 10:
                 break
+            e.box(p, QtCore.QRectF(x, 84, 10, 10), c["cols"][i], radius=5)
+            e.text(p, x + 16, 79, s, c["f"], t["muted"], raw=True)
+            x += step
 
 
 def form_signal(c, title):
@@ -411,7 +413,8 @@ def form_phosphor(c, title):
             e.box(p, QtCore.QRectF(bx + k * (cw + 1), y, cw - 1, bh), col)
         tx = bx + ncell * (cw + 1) + cw
         e.text(p, tx, y + 2, "%s  %s" % (pct(v, c["whole"]).rjust(4), e.fit(nm, fm, c["W"] - tx - 130)), fm, t["text"], raw=True)
-        e.text(p, c["x0"] + c["w"], y + 2, c["val"](v), fm, t["muted"], "r", raw=True)
+        if c["kind"] != "website":                     # the directory above already counts the visits
+            e.text(p, c["x0"] + c["w"], y + 2, c["val"](v), fm, t["muted"], "r", raw=True)
         sub = c["subs"].get(nm, "")
         if sub and pitch >= 46:
             e.text(p, tx, y + 20, e.fit(sub, fm, c["W"] - tx - 20), fm, t["muted"], raw=True)
@@ -652,8 +655,18 @@ class RowsView(QtTab):
             cols = max(1, int(vw // spec.w)); cw = int(vw // cols)
             th = spec.h
             n_ = len(self.rows_now or [])
-            if n_ > cols and self.kind == "device" and look()[1] == "Studio":      # a mixer of a few channels: all of them on one screen when they can be
-                rows_ = -(-n_ // cols); th = int(max(224, min(spec.h, (self.list.viewport().height() - 4) / rows_)))
+            st_ = look()[1]
+            if n_ and self.kind == "device" and st_ in ("Studio", "Scope"):
+                # the rack fills the page: its strips (Studio) or dials (Scope, two rows up to eight) share width and height
+                if st_ == "Studio":
+                    cols = max(cols, int(vw // 124))     # a narrow window narrows the strips before it wraps one out of sight
+                cols = min(cols, n_ if st_ == "Studio" else -(-n_ // 2) if n_ <= 8 else cols)
+                cw = int(vw // cols)
+                rows_ = -(-n_ // cols)
+                low, high = (268, 520) if st_ == "Studio" else (164, 320)
+                # the full height, without the strip the row snap may have taken: else the two chase each other for ever
+                full = self.list.viewport().height() + self.list.viewportMargins().bottom()
+                th = int(max(low, min(high, (full - 4) / rows_)))
             size = QtCore.QSize(cw, th)
             self.list.setViewMode(QtWidgets.QListView.IconMode)
             self.list.setFlow(QtWidgets.QListView.LeftToRight)
@@ -707,8 +720,11 @@ class RowsView(QtTab):
             d["idle"] = (not live) and self.kind in ("device", "flow")
         self.rows_now = rows
         whole = sum(d.get("up", 0) + d.get("down", 0) for d in rows)
+        md = max([d.get("down", 0) for d in rows] + [1]); mu = max([d.get("up", 0) for d in rows] + [1])
         for d in rows:
-            d["_sum"] = whole
+            d["_sum"] = whole; d["_md"] = md; d["_mu"] = mu
+            if k == "Signal" and self.kind == "website" and len(rows) > 1 and len({x.get("cls") for x in rows}) == 1:
+                d["_hide"] = ("how",)                # a column that says the same on every row goes; "Used by" takes its room
         self.has_rows = bool(rows)
         self._vmax = max([d.get("v", d["up"] + d["down"]) for d in rows] + [1])
         sig = (k, dark, live, self.list.viewport().width(), tuple(self.sig(d) for d in rows))
@@ -746,10 +762,11 @@ class RowsView(QtTab):
         self.empty.setVisible(not has)
         self.totals.setVisible(has and bool(self.totals.text()))
         stale = has and self.ctl.data_mode == "idle"       # figures from the last session are greyed and say how old they are
+        dim = stale and look()[1] not in ("", "Swiss")     # their grey text would fall under 4.5:1: the words "last reading" do it
         eff = self.list.graphicsEffect()
-        if stale and eff is None:
+        if dim and eff is None:
             eff = QtWidgets.QGraphicsOpacityEffect(self.list); eff.setOpacity(.55); self.list.setGraphicsEffect(eff)
-        elif not stale and eff is not None:
+        elif not dim and eff is not None:
             self.list.setGraphicsEffect(None)
         if has:
             self.totals.setText(self.totals_text(rows) if len(rows) * self.cell.height() < self.height() * .5 else "")
@@ -774,8 +791,8 @@ class RowsView(QtTab):
         need = -(-len(rows) // per) * self.cell.height() + (4 if not look()[1] and spec.head else 28)      # Legacy: the head strip is its own widget, the frame hugs the last row
         room = max(self.height() - 180, 240)
         short = need < room * .8
-        if short and self.kind == "website" and look()[1] == "Studio":
-            short = False                  # Studio's site strips carry the shares themselves: no second list of the same names under them
+        if (self.kind == "website" or self.kind == "device") and look()[1] == "Studio" or self.kind == "device" and look()[1] == "Scope":
+            short = False                  # these strips and dials carry the shares themselves and fill the page: no second list under them
         if short and getattr(spec, "foot", None) and room - need < 150:
             short = False                  # the band would be a sliver (a blank strip above the foot): the list fills the page
         self.list.setMaximumHeight(int(need) if short else 16777215)

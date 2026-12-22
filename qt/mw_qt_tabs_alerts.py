@@ -34,6 +34,38 @@ def txt():
     return sys.modules["mw_qt_tabs_net_text"]
 
 
+# Where the chosen alert's detail sits, by look (the lists differ; so must the page): a pane at the right, a sheet
+# along the bottom, or a card that opens under the row itself. One widget, moved; keyboard and controls are the same.
+PLACE = {"Sleek": "inline", "Fiber": "inline", "Signal": "bottom", "Atlas": "bottom", "Blueprint": "bottom",
+         "Root": "bottom", "Phosphor": "right", "Scope": "right", "Studio": "right", "Swiss": "right", "": "right"}
+
+# The grid of each arrangement: section -> (row, column, columns it spans)
+GRIDS = {
+    "right": {"head": (0, 0, 1), "means": (1, 0, 1), "do": (2, 0, 1), "seen": (3, 0, 1)},
+    "Root": {"head": (0, 0, 1), "means": (1, 0, 1), "do": (2, 0, 1), "seen": (3, 0, 1)},       # a pager: one column
+    "Signal": {"head": (0, 0, 3), "means": (1, 0, 1), "do": (1, 1, 1), "seen": (1, 2, 1)},   # ticket stubs
+    "Blueprint": {"head": (0, 0, 3), "means": (1, 0, 1), "do": (1, 1, 1), "seen": (1, 2, 1)},  # title-block cells
+    "Atlas": {"head": (0, 0, 2), "means": (1, 0, 1), "do": (1, 1, 1), "seen": (2, 0, 1)},      # two columns of text
+    "inline": {"head": (0, 0, 2), "means": (1, 0, 1), "do": (1, 1, 1), "seen": (2, 0, 2)},
+}
+
+
+def look_now():
+    eng = load_style_engine()
+    return (eng.STATE.get("style") or "") if eng else ""
+
+
+class Sheet(QtWidgets.QWidget):
+    """The scrolling text of the detail; the card draws this look's own rules between its sections."""
+
+    def __init__(self, card):
+        super().__init__()
+        self.card = card
+
+    def paintEvent(self, ev):
+        self.card.paint_rules(self)
+
+
 class DetailCard(QtWidgets.QFrame):
     """The chosen alert: what it means, how sure, what to do, and the real buttons. The frame is the style's card."""
 
@@ -41,14 +73,14 @@ class DetailCard(QtWidgets.QFrame):
         super().__init__()
         self.view = view
         self.setObjectName("alertDetail")
-        self.setMinimumWidth(280); self.setMaximumWidth(380)
-        outer = QtWidgets.QVBoxLayout(self); outer.setContentsMargins(2, 2, 2, 2)
+        self.place = "right"
+        outer = QtWidgets.QVBoxLayout(self); outer.setContentsMargins(2, 2, 2, 2); outer.setSpacing(2)
         sc = QtWidgets.QScrollArea(); sc.setFrameShape(QtWidgets.QFrame.NoFrame); sc.setWidgetResizable(True)
         sc.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff); sc.viewport().setAutoFillBackground(False)
         sc.setStyleSheet("QScrollArea, QScrollArea > QWidget > QWidget#alertDetailInner { background: transparent; }")
-        inner = QtWidgets.QWidget(); inner.setAutoFillBackground(False); inner.setObjectName("alertDetailInner")
-        sc.setWidget(inner); outer.addWidget(sc, 100); self.scroll = sc
-        lay = QtWidgets.QVBoxLayout(inner); lay.setSpacing(6)
+        inner = Sheet(self); inner.setAutoFillBackground(False); inner.setObjectName("alertDetailInner")
+        sc.setWidget(inner); outer.addWidget(sc, 100); self.scroll = sc; self.inner = inner
+        lay = QtWidgets.QGridLayout(inner); lay.setVerticalSpacing(8); lay.setHorizontalSpacing(28)
         self.lay = lay
         self.sev = QtWidgets.QLabel(); self.sev.setObjectName("muted")
         self.title = QtWidgets.QLabel(); self.title.setWordWrap(True)
@@ -58,40 +90,88 @@ class DetailCard(QtWidgets.QFrame):
         self.h2 = self._h(T("What to do")); self.steps = self._body()
         self.h3 = self._h(T("What was seen")); self.seen = self._body(); self.seen.setObjectName("muted")
         self.primary = QtWidgets.QPushButton(); self.primary.setObjectName("alertAct")      # the card's own look, never the loud solid CTA
-        self.ackb = QtWidgets.QPushButton(T("I know about this"))
+        self.ackb = QtWidgets.QPushButton(T("Mark as seen"))
         self.copy = QtWidgets.QPushButton(T("Copy report"))
         self.more = QtWidgets.QPushButton(T("Details"))
+        self.close_btn = QtWidgets.QPushButton(T("Close"))
         self.note = self._body(); self.note.setObjectName("muted"); self.note.setText(T(txt().DISCLAIMER))
-        for w in (self.sev, self.title, self.sure, self.h1, self.means, self.h2, self.steps, self.h3, self.seen):
-            lay.addWidget(w)
+        self.parts = {}
+        for name, ws in (("head", (self.sev, self.title, self.sure)), ("means", (self.h1, self.means)),
+                         ("do", (self.h2, self.steps)), ("seen", (self.h3, self.seen))):
+            box = self.parts[name] = QtWidgets.QWidget(inner); box.setAutoFillBackground(False)
+            v = QtWidgets.QVBoxLayout(box); v.setContentsMargins(0, 0, 0, 0); v.setSpacing(5)
+            for w in ws:
+                v.addWidget(w)
+            v.addStretch(1)
         # the real buttons live outside the scrolling text, right under it (never cut off, in any language); the
-        # text takes only the height it needs, so no void opens between "What to do" and the actions
-        foot = QtWidgets.QVBoxLayout(); foot.setSpacing(6); foot.setContentsMargins(14, 4, 14, 12)
-        foot.addWidget(self.primary); foot.addWidget(self.ackb)
-        row2 = QtWidgets.QHBoxLayout(); row2.setSpacing(8); self.row2 = row2
-        row2.addWidget(self.copy); row2.addWidget(self.more); row2.addStretch(1); foot.addLayout(row2)
+        # text takes only the height it needs, so no void opens between the words and the actions
+        foot = qa.FlowLayout(spacing=8); foot.setContentsMargins(14, 4, 14, 8)
+        for b in (self.primary, self.ackb, self.copy, self.more, self.close_btn):
+            b.setMinimumHeight(30); foot.addWidget(b)
         outer.addLayout(foot); self.foot = foot
-        under = QtWidgets.QVBoxLayout(); under.setContentsMargins(14, 0, 14, 10); under.addWidget(self.note); self.under = under
+        under = QtWidgets.QVBoxLayout(); under.setContentsMargins(14, 0, 14, 8); under.addWidget(self.note); self.under = under
         outer.addLayout(under); outer.addStretch(1)
-        for b in (self.primary, self.ackb, self.copy, self.more):
-            b.setMinimumHeight(30)
+        self.close_btn.hide()
         self.primary.clicked.connect(lambda: view._primary(self.key))
         self.ackb.clicked.connect(lambda: view._ack_keys([self.key]))
         self.copy.clicked.connect(lambda: view._copy(self.key))
         self.more.clicked.connect(lambda: view._open_key(self.key))
         self.key = None
         self._styled = None
+        self._grid = None
+        self.arrange("right", "")
         self.set_margins()
 
+    def arrange(self, place, st, short=False):
+        """Put the four sections where this look wants them. A sheet on a short page stands its three texts side by side."""
+        self.place = place
+        kind = place if place != "bottom" else "Signal" if short else st
+        grid = GRIDS.get(kind, GRIDS["right"])
+        if place == "right":
+            # wider on a wide page: the same words in fewer lines, so less of them falls below a short window
+            self.setMinimumWidth(max(280, min(380, int(self.view.width() * .26)))); self.setMaximumWidth(380)
+            self.setMinimumHeight(0); self.setMaximumHeight(16777215)
+        else:
+            self.setMinimumWidth(0); self.setMaximumWidth(16777215)
+        if grid is self._grid:
+            return
+        self._grid = grid
+        for box in self.parts.values():
+            self.lay.removeWidget(box)
+        for name, (r, c, span) in grid.items():
+            self.lay.addWidget(self.parts[name], r, c, 1, span, Qt.AlignTop)
+        n = max(c + span for _r, c, span in grid.values())
+        for c in range(3):
+            self.lay.setColumnStretch(c, 1 if c < n else 0)
+        self.inner.update()
+
+    def needed(self, width, note=True):
+        """The height that shows every word and button at this width."""
+        w = max(200, width - 4)
+        seen = self.parts["seen"]; was = not seen.isHidden()
+        seen.setVisible(True); self.lay.invalidate()
+        h = self.lay.totalHeightForWidth(w) + self.foot.heightForWidth(w) + 4 + 4 * 2
+        seen.setVisible(was)
+        if note:
+            h += self.note.heightForWidth(w - 28) + 8
+        return h + 4
+
     def fit_text(self):
-        """The scrolling text is as tall as its words (and no taller)."""
-        h = self.lay.totalHeightForWidth(max(200, self.scroll.viewport().width()))
-        if h > 0:
-            self.scroll.setMaximumHeight(h + 2)
-            # a short window: the standing disclaimer (also the count's tooltip) steps aside before the alert's own words are cut
-            nw = max(200, self.width() - 32)
-            used = h + 6 + self.foot.sizeHint().height() + self.note.heightForWidth(nw) + 10 + 3 * max(0, self.layout().spacing())
-            self.note.setVisible(self.height() >= used)
+        """The scrolling text is as tall as its words (and no taller), and never ends inside a sentence: where the card
+        cannot be tall enough, the standing disclaimer (also the count's tooltip) steps aside first, then the whole
+        "What was seen" section (Details shows it)."""
+        seen = self.parts["seen"]
+        seen.setVisible(True); self.lay.invalidate()
+        w = max(200, self.scroll.viewport().width())
+        h = self.lay.totalHeightForWidth(w)
+        if h <= 0:
+            return
+        fixed = self.foot.heightForWidth(max(200, self.width() - 4)) + 8
+        if h + fixed > self.height() and self.height() > 100:
+            seen.setVisible(False); self.lay.invalidate()
+            h = self.lay.totalHeightForWidth(w)
+        self.scroll.setMaximumHeight(h + 2)
+        self.note.setVisible(self.height() >= h + 2 + fixed + self.note.heightForWidth(max(200, self.width() - 32)) + 12)
 
     def resizeEvent(self, ev):
         super().resizeEvent(ev)
@@ -105,11 +185,47 @@ class DetailCard(QtWidgets.QFrame):
         l = QtWidgets.QLabel(); l.setWordWrap(True); l.setTextFormat(Qt.PlainText)
         return l
 
-    def set_margins(self):
+    def set_margins(self, short=False):
         eng = load_style_engine(); st = (eng.STATE.get("style") or "") if eng else ""
         pad = eng.card_metrics(st)["pad"] if eng else 16
         pad = max(pad, 14)
-        self.lay.setContentsMargins(pad, pad + 6, pad, 4)
+        self.lay.setContentsMargins(pad, 6 if short else pad, pad, 2 if short else 6)
+        self.lay.setVerticalSpacing(2 if short else 8)
+        self.foot.setContentsMargins(pad, 2 if short else 4, pad, 4 if short else 8); self.under.setContentsMargins(pad, 0, pad, 8)
+
+    def paint_rules(self, sheet):
+        """Rules between the sections: ticket perforations, atlas column rules, title-block cells, pager dashes."""
+        st = look_now()
+        eng = load_style_engine()
+        if eng is None or st not in ("Signal", "Atlas", "Blueprint", "Root") or self.place != "bottom":
+            return
+        t = eng.palette(st, bool(eng.STATE.get("dark")))
+        C = QtGui.QColor
+        p = QtGui.QPainter(sheet)
+        try:
+            W, H = sheet.width(), sheet.height()
+            means, do, head = (self.parts[k].geometry() for k in ("means", "do", "head"))
+            if st == "Signal":
+                p.setPen(QtGui.QPen(C(t["muted"]), 2, Qt.DashLine))
+                for box in (do, self.parts["seen"].geometry()):
+                    p.drawLine(box.left() - 14, means.top(), box.left() - 14, H - 6)
+            elif st == "Atlas":
+                p.setPen(QtGui.QPen(C(t["border"]), 1))
+                p.drawLine(do.left() - 14, means.top(), do.left() - 14, H - 6)
+            elif st == "Blueprint":
+                p.setPen(QtGui.QPen(C(t["text"]), 1))
+                y = head.bottom() + 4
+                p.drawLine(0, y, W, y)
+                for box in (do, self.parts["seen"].geometry()):
+                    p.drawLine(box.left() - 14, y, box.left() - 14, H)
+            else:
+                p.setPen(QtGui.QPen(C(t["edge"]), 1, Qt.DashLine))
+                for k in ("means", "do", "seen"):
+                    if not self.parts[k].isHidden():
+                        y = self.parts[k].geometry().top() - 4
+                        p.drawLine(14, y, W - 14, y)
+        finally:
+            p.end()
 
     HEADS = {}
 
@@ -135,12 +251,12 @@ class DetailCard(QtWidgets.QFrame):
             w.setText({"Root": "-- %s --" % b.lower(), "Phosphor": "== %s ==" % b.upper(), "Blueprint": b.upper(),
                        "Swiss": b, "Atlas": b}.get(st, b))
         look = {
-            "Root": "QLabel{font-family:%s;} QPushButton{background:transparent;border:none;font-family:%s;color:%s;padding:2px 4px;}"
-                    "QPushButton:disabled{color:%s;}" % (mono, mono, g("link"), mut),
+            "Root": "QLabel{font-family:%s;} QPushButton{background:transparent;border:1px dashed %s;font-family:%s;color:%s;padding:2px 8px;}"
+                    "QPushButton:disabled{color:%s;}" % (mono, g("edge"), mono, text, mut),
             "Phosphor": "QLabel{font-family:%s;} QPushButton{background:transparent;border:none;font-family:%s;color:%s;padding:2px 4px;}"
                         "QPushButton:disabled{color:%s;}" % (mono, mono, acc, mut),
-            "Swiss": "QPushButton{background:transparent;border:none;text-decoration:underline;font-weight:bold;padding:3px 0;margin-right:10px;}"
-                     "QPushButton:disabled{color:%s;}" % mut,
+            "Swiss": "QPushButton{background:transparent;border:1px solid %s;border-radius:0;color:%s;font-weight:bold;padding:3px 12px;}"
+                     "QPushButton:disabled{color:%s;border-color:%s;}" % (text, text, mut, mut),
             "Atlas": "QLabel{font-family:%s;} QPushButton{background:transparent;border:none;font-family:%s;font-style:italic;"
                      "text-decoration:underline;padding:3px 4px;} QPushButton:disabled{color:%s;}" % (serif, serif, mut),
             "Blueprint": "QLabel{font-family:%s;} QPushButton{background:transparent;border:1px solid %s;border-radius:0;font-family:%s;padding:4px 10px;}"
@@ -151,14 +267,14 @@ class DetailCard(QtWidgets.QFrame):
                       "QPushButton:disabled{color:%s;}" % (g("raised"), mut),
             "Fiber": "QPushButton{background:transparent;border:1px solid %s;border-radius:14px;color:%s;padding:4px 14px;}"
                      "QPushButton:disabled{color:%s;border-color:%s;}" % (acc, acc, mut, mut),
-            "Signal / Voltage": "QPushButton{background:transparent;border:2px solid %s;border-radius:0;font-weight:bold;padding:3px 10px;}"
+            "Signal": "QPushButton{background:transparent;border:2px solid %s;border-radius:0;font-weight:bold;padding:3px 10px;}"
                                 "QPushButton:disabled{color:%s;border-color:%s;}" % (text, mut, mut),
         }.get(st, "QPushButton{background:transparent;border:1px solid %s;border-radius:8px;color:%s;padding:4px 12px;}"
                   "QPushButton:disabled{color:%s;border-color:%s;}" % (acc, acc, mut, mut))
+        key_ = text if st in ("Root", "Swiss") else acc       # red is for danger there: the main action is an ink key
         look += ("QPushButton#alertAct{background:%s;color:%s;border:1px solid %s;font-weight:bold;font-style:normal;"
-                 "text-decoration:none;font-size:13px;padding:4px 12px;margin:0;}" % (acc, g("bg"), acc))
+                 "text-decoration:none;font-size:13px;padding:4px 12px;margin:0;}" % (key_, g("bg"), key_))
         self.setStyleSheet(look)
-        self.sev.setContentsMargins(0, 0, 0, 12 if st == "Blueprint" else 0)        # the title block's rule runs below the words
 
     def classic(self):
         """Classic after a Modern look: drop that look's style sheet and its "== HEADING ==" marks."""
@@ -166,7 +282,6 @@ class DetailCard(QtWidgets.QFrame):
             return
         self._styled = None
         self.setStyleSheet("")
-        self.sev.setContentsMargins(0, 0, 0, 0)
         for w, base in ((self.h1, "What it means"), (self.h2, "What to do"), (self.h3, "What was seen")):
             w.setText(T(base))
 
@@ -185,18 +300,18 @@ class DetailCard(QtWidgets.QFrame):
             p.setRenderHint(QtGui.QPainter.Antialiasing)
             w, h = self.width(), self.height()
             C = QtGui.QColor
-            if st == "Root":                                   # monospace sections between `--` rules
-                p.setPen(QtGui.QPen(C(t["edge"]), 1, Qt.DashLine)); p.drawLine(0, 1, w, 1); p.drawLine(0, h - 2, w, h - 2)
+            if st == "Root":                                   # a pager: no frame, one dashed rule above
+                p.setPen(QtGui.QPen(C(t["edge"]), 1, Qt.DashLine)); p.drawLine(0, 1, w, 1)
             elif st == "Phosphor":
                 p.setPen(QtGui.QPen(C(t["accent"]), 1)); p.setBrush(Qt.NoBrush); p.drawRect(QtCore.QRectF(1.5, 1.5, w - 3, h - 3))
             elif st == "Swiss":                                # a ruled column: heavy rule on top, hairline on the left
                 p.fillRect(QtCore.QRectF(0, 0, w, 3), C(t["text"])); p.fillRect(QtCore.QRectF(0, 3, 1, h), C(t["line"]))
-            elif st == "Atlas":                                # a caption block between double rules
-                p.setPen(QtGui.QPen(C(t["text"]), 1)); p.drawLine(0, 1, w, 1); p.drawLine(0, 4, w, 4); p.drawLine(0, h - 2, w, h - 2)
-            elif st == "Blueprint":                            # a title block: boxed, with the header cell ruled off
+            elif st == "Atlas":                                # a sheet under a double rule
+                p.setPen(QtGui.QPen(C(t["text"]), 1)); p.drawLine(0, 1, w, 1); p.drawLine(0, 4, w, 4)
+            elif st == "Signal":                     # the ticket strip: a solid heavy edge on the board's ink
+                p.fillRect(QtCore.QRectF(0, 0, w, h), C(t["panel"])); p.fillRect(QtCore.QRectF(0, 0, w, 3), C(t["text"]))
+            elif st == "Blueprint":                            # a title block: boxed (its cells: paint_rules)
                 p.setPen(QtGui.QPen(C(t["text"]), 1)); p.setBrush(Qt.NoBrush); p.drawRect(QtCore.QRectF(.5, .5, w - 1, h - 1))
-                y_ = self.sev.mapTo(self, QtCore.QPoint(0, self.sev.height())).y() - 4
-                p.drawLine(0, y_, w, y_)
             elif st == "Scope":                                # a panel with corner ticks and an accent label bar
                 p.fillRect(QtCore.QRectF(0, 0, w, h), C(t["panel"])); p.setPen(QtGui.QPen(C(t["accent"]), 1))
                 for (x, y, dx, dy) in ((1, 1, 1, 1), (w - 2, 1, -1, 1), (1, h - 2, 1, -1), (w - 2, h - 2, -1, -1)):
@@ -209,14 +324,28 @@ class DetailCard(QtWidgets.QFrame):
     def show_entry(self, e, steps, meaning, seen, act, ackd):
         self.key = e["key"]
         self.sev.setText(T({"DANGER": "Danger", "WARNING": "Warning", "INFO": "Info"}[e["sev"]]) + "  ·  " + e["ago"])
+        sure = T("How sure: %s") % T(e["conf"]) if e["conf"] else ""
+        if self.place == "bottom" and sure:          # a sheet is short: one line, not two
+            self.sev.setText(self.sev.text() + "  ·  " + sure)
         self.title.setText(e["title"])
-        self.sure.setText(T("How sure: %s") % T(e["conf"]) if e["conf"] else "")
+        self.sure.setText(sure); self.sure.setVisible(bool(sure) and self.place != "bottom")
         self.means.setText(meaning)
         self.steps.setText("\n".join("%d.  %s" % (i + 1, s) for i, s in enumerate(steps)))
-        self.seen.setText(T(seen) if seen else ""); self.h3.setVisible(bool(seen)); self.seen.setVisible(bool(seen))
+        self.seen.setText(T(seen) if seen else ""); self.parts["seen"].setVisible(bool(seen))
         self.primary.setText(act); self.ackb.setEnabled(not ackd)
-        self.ackb.setText(T("I know about this") if not ackd else T("Already handled"))
-        self.primary.setToolTip(act); self.ackb.setToolTip(self.ackb.text())
+        self.ackb.setText(T("Mark as seen") if not ackd else T("Seen"))
+        self.primary.setToolTip(act); self.ackb.setToolTip(T("Already seen") if ackd else self.ackb.text())
+        # opened under its own row, the card repeats nothing the row already shows: title, time, meaning, two buttons
+        under = self.place == "inline"
+        shown = under and e["sev"] in ("DANGER", "WARNING") and not ackd
+        self.sev.setVisible(not under); self.title.setVisible(not under)
+        self.parts["means"].setVisible(not shown)
+        self.primary.setVisible(not shown); self.ackb.setVisible(not shown)
+        if under:           # an empty half is not kept: without the meaning, "What to do" takes the left column
+            self.lay.removeWidget(self.parts["do"])
+            self.lay.addWidget(self.parts["do"], 1, 0 if shown else 1, 1, 2 if shown else 1, Qt.AlignTop)
+            self._grid = None
+        self.inner.updateGeometry()
         self.fit_text()
         QtCore.QTimer.singleShot(0, self.fit_text)
 
@@ -248,7 +377,7 @@ class AlertsView(QtTab):
         lay.setSpacing(0)
         bar = self.bar = bars().StyleBar(self)
         fl = bar
-        self.ack = bars().Toggle(T("Show handled"), T("Show handled")); self.ack.setChecked(False)
+        self.ack = bars().Toggle(T("Show seen"), T("Show seen")); self.ack.setChecked(False)
         self.ack.toggled.connect(self.rebuild); fl.addWidget(self.ack)
         self.sev = QtWidgets.QComboBox()
         for _v, lab in self.SEVS:
@@ -262,9 +391,9 @@ class AlertsView(QtTab):
         fl.addWidget(self.q)
         self.inv = QtWidgets.QPushButton(T("Investigate…")); self.inv.setEnabled(False); self.inv.setToolTip(T(CLASSIC))
         self.inv.hide()                              # not wired yet: it lives in the More menu, not as a dead button in the bar
-        self.review = QtWidgets.QPushButton(T("Review")); self.review.setToolTip(T("The newest serious alert first"))
+        self.review = QtWidgets.QPushButton(T("Newest warning")); self.review.setToolTip(T("Go to the newest warning you have not seen"))
         self.review.clicked.connect(self._review); fl.addWidget(self.review)
-        self.ackb = QtWidgets.QPushButton(T("Acknowledge")); self.ackb.clicked.connect(self._acknowledge); fl.addWidget(self.ackb)
+        self.ackb = QtWidgets.QPushButton(T("Mark as seen")); self.ackb.clicked.connect(self._acknowledge); fl.addWidget(self.ackb)
         self.details = QtWidgets.QPushButton(T("Details")); self.details.clicked.connect(self._open); fl.addWidget(self.details)
         self.more = QtWidgets.QPushButton(T("More")); self.more.setMenu(self._more_menu()); fl.addWidget(self.more)
         self.count = QtWidgets.QLabel(""); self.count.setObjectName("muted"); fl.addWidget(self.count)
@@ -281,9 +410,8 @@ class AlertsView(QtTab):
         self.card = DetailCard(self); bl.addWidget(self.card, 0)
         self.card.setContentsMargins(0, 0, 0, 0)
         self.drawer_open = False                     # narrow windows: the inspector is a drawer, opened by choosing an alert
-        self.card.close_btn = QtWidgets.QPushButton(T("Close")); self.card.close_btn.setMinimumHeight(30)
-        self.card.close_btn.clicked.connect(self._close_drawer); self.card.close_btn.hide()
-        self.card.row2.insertWidget(2, self.card.close_btn)
+        self.card.close_btn.clicked.connect(self._close_drawer)
+        self.split = bl; self._place = "right"
         lay.addWidget(body, 1)
         self.empty = self.win.empty_state(self, "nodata", "All clear", "Anything unusual on your network shows up here.")
         lay.addWidget(self.empty, 1); self.empty.hide()
@@ -294,7 +422,7 @@ class AlertsView(QtTab):
     def _more_menu(self):
         m = QtWidgets.QMenu(self)
         m.addAction(T("Details"), self._open)
-        m.addAction(T("Acknowledge"), self._acknowledge)
+        m.addAction(T("Mark as seen"), self._acknowledge)
         a_ = m.addAction(T("Investigate…")); a_.setEnabled(False); a_.setToolTip(T(CLASSIC))
         m.addAction(T("Go to related"), self._related)
         m.addAction(T("Copy report"), lambda: self._copy(None))
@@ -393,7 +521,7 @@ class AlertsView(QtTab):
                     n += 1; out.append(dict(r, i=n, n=n))
         add(T("Needs attention (%d)"), sec["att"])
         add(T("Notices (%d)"), sec["info"], True)
-        add(T("Already handled (%d)"), sec["done"])
+        add(T("Seen (%d)"), sec["done"])
         k_ = 0                                           # margin numerals count notices only: a group header takes none
         for e in out:
             if e["kind"] in ("head", "group"):
@@ -416,7 +544,9 @@ class AlertsView(QtTab):
         st = self.win.overall_status()
         parts = parts_text(st)
         others = max(0, len(new) - len(serious))
-        if parts:                                   # "2 alerts + 1 health check = 3 things to check"
+        if parts and look_now() == "Swiss":         # the big numeral and its two lines say the count already
+            detail = (T("1 other notice.") if others == 1 else T("%d other notices.") % others) if others else ""
+        elif parts:                                 # "2 alerts + 1 health check = 3 things to check"
             detail = parts + (". " + (T("%d other notices.") % others) if others else "")
         elif serious:
             detail = st.headline
@@ -439,8 +569,6 @@ class AlertsView(QtTab):
         st = self.win.overall_status()
         beg = bool(self.win.beginner_mode)
         self.bar.set_beginner(beg)
-        self.ackb.setText(T("Mark as seen") if beg else T("Acknowledge"))
-        self.ackb.setToolTip(T("Mark the chosen alerts as seen"))
         eng_ = load_style_engine()
         classic = eng_ is not None and not (eng_.STATE.get("style") or "")
         self.count.setText("" if classic else T("%d listed") % len(rows))      # Classic: the section titles already count them
@@ -511,26 +639,79 @@ class AlertsView(QtTab):
         if self._sig is not None and hasattr(self, "card"):
             self._sel_changed()
 
+    def _put_card(self):
+        """The one detail card goes where this look shows it."""
+        st = look_now()
+        place = PLACE.get(st, "right")
+        card = self.card
+        if place != self._place:
+            self._place = place
+            card.hide()
+            self.split.removeWidget(card)
+            self.list.inline = None
+            if place == "inline":
+                card.setParent(self.list.viewport()); self.list.inline = card
+            else:
+                card.setParent(self.body); self.split.addWidget(card, 0)
+            prev = self.list
+            for b in (card.primary, card.ackb, card.copy, card.more, card.close_btn):
+                QtWidgets.QWidget.setTabOrder(prev, b); prev = b
+        self.split.setDirection(QtWidgets.QBoxLayout.TopToBottom if place == "bottom" else QtWidgets.QBoxLayout.LeftToRight)
+        card.arrange(place, st)
+        return place
+
     def _sel_changed(self, *_a):
-        on = bool(self._selected_keys())
-        self.ackb.setEnabled(on); self.details.setEnabled(on)
-        self.ackb.setToolTip(T("Mark the chosen alerts as seen") if on else T("Choose an alert first"))
-        self.details.setToolTip("" if on else T("Choose an alert first"))
+        keys = self._selected_keys()
+        al = self.model.alerts.alerts
+        fresh = any(not al[x].acknowledged for x in keys)
+        self.ackb.setEnabled(fresh); self.details.setEnabled(bool(keys))
+        self.ackb.setToolTip(T("Mark the chosen alerts as seen") if fresh else
+                             T("Already seen") if keys else T("Choose an alert first"))
+        self.details.setToolTip("" if keys else T("Choose an alert first"))
         k = self.list.cur
-        a = self.model.alerts.alerts.get(k)
+        a = al.get(k)
         d = self._rows.get(k)
-        narrow = self.narrow()
-        self.card.close_btn.setVisible(narrow)
-        if a is None or d is None or (narrow and not self.drawer_open):
-            self.card.setVisible(False); return
+        place = self._put_card()
+        drawer = place == "right" and self.narrow()
+        self.card.close_btn.setVisible(drawer)
+        if a is None or d is None or (drawer and not self.drawer_open):
+            self.card.setVisible(False); self.list.relayout(); return
         self.card.setVisible(True)
         info = txt().MEANING.get(a.kind, txt().GENERIC)
         steps = [T(s) for s in info[1]]
         seen = (a.observed or "").strip()
         self.card.show_entry(d, steps, d["meaning"], seen, d["act_label"] if "act_label" in d else T("Show details"), a.acknowledged)
-        e = next((c[1] for c in self.list.cells if c[1].get("key") == k), None)
+        e = next((c[1] for c in self.list.cells if c[1].get("key") == k and c[1].get("kind") == "row"), None)
         if e:
             self.card.primary.setText(e["act_label"])
+        self._size_card()
+        QtCore.QTimer.singleShot(0, self._size_card)        # again once the look's fonts have reached the labels
+
+    def _size_card(self):
+        """A sheet or an opened card is as tall as its words; a sheet takes at most 40 % of the page and scrolls."""
+        card = self.card
+        eng = load_style_engine()
+        st = look_now()
+        if card.isHidden():
+            return
+        if eng is not None and st:
+            card.restyle(eng, st, eng.palette(st, bool(eng.STATE.get("dark"))))
+        for w in card.findChildren(QtWidgets.QWidget):
+            w.ensurePolished()
+        if self._place == "bottom":
+            cap = int(.4 * max(self.height(), 300))
+            card.arrange("bottom", st); card.set_margins()
+            full = card.needed(self.width())
+            if full > cap:
+                card.arrange("bottom", st, True); card.set_margins(True)
+                full = card.needed(self.width())
+            card.setFixedHeight(max(120, full if full <= cap else min(card.needed(self.width(), False), cap)))
+        else:
+            card.set_margins()
+        self.list.relayout()
+        card.fit_text()
+        if self._place == "inline":
+            self.list._reveal()
 
     def _toggle_group(self, key):
         self._open_groups ^= {key}
@@ -587,12 +768,12 @@ class AlertsView(QtTab):
         self._ack_keys(self._selected_keys())
 
     def _review(self):
-        for c in self.list.rows():
-            d = c[1]
-            if d["kind"] == "row" and not d["ack"] and d["sev"] in ("DANGER", "WARNING"):
-                self.list._select(d)
-                self.win.inspect("alert", d["key"])
-                return
+        new = [c[1] for c in self.list.rows()
+               if c[1]["kind"] == "row" and not c[1]["ack"] and c[1]["sev"] in ("DANGER", "WARNING")]
+        if new:
+            d = max(new, key=lambda x: x["ts"])
+            self.list._select(d)
+            self.win.inspect("alert", d["key"])
 
     def _related(self):
         sel = self._selected()
