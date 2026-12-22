@@ -215,7 +215,7 @@ class Atlas(Base):
 class Scope(Base):
     compact_idle = 'card'
     idle_radius = 3
-    """Readout panels. One state chip per card (FINE, CHECK or FIX): the card says it once, the section title groups it; the
+    """Readout panels. One state chip per card (FINE, or what is wrong): the card says it once, the section title groups it; the
     chip is the only lamp, no dial, because nothing here is measured on a continuous range."""
     m, gap, head_h, minw = 14, 8, 24, 260
     idle_minw = 420            # the not-live chips hold whole check names: 3 across, not 5 cut ones
@@ -257,15 +257,16 @@ class Scope(Base):
         t = ink.t; c = col(ink, e)
         ink.rect(r, t["raised"], t["select"] if st.sel else t["border"], 2, 3); ink.rect(r.adjusted(4, 4, -4, -4), None, t["border"], 1)
         k = e["sev"]
-        on = {"danger": 2, "warning": 1, "ok": 0, "info": 0, "unknown": -1}[k]
-        labs = (T("Fine").upper(), T("CHECK"), T("FIX"))
+        labs = (T("Fine").upper(),)
         if e.get("beg") and k != "unknown":      # a Beginner reads one plain word, not an OK / CHECK / FIX instrument
             wd = word(e).upper(); q = QRectF(r.x() + 14, r.y() + 12, ink.tw(wd, 12, True, "mono") + 20, 22)
-            ink.rect(q, c, None, 1, 2); ink.tx(q.center().x(), q.y() + 4, wd, 12, t["bg"], True, "mono", align="c")
+            ink.rect(q, c if loud(e) else None, c, 1, 2)      # only a problem is filled: twelve solid "Fine" chips outshone it
+            ink.tx(q.center().x(), q.y() + 4, wd, 12, t["bg"] if loud(e) else c, True, "mono", align="c")
         if k != "unknown" and not e.get("beg"):          # one state per card: only the lit word, never three chips (the other two say nothing)
-            lab = labs[max(on, 0)]
+            lab = word(e).upper() if loud(e) else labs[0]     # "NEEDS ATTENTION", not "FIX": a chip is not a button
             q = QRectF(r.x() + 14, r.y() + 12, ink.tw(lab, 12, True, "mono") + 20, 22)
-            ink.rect(q, c, None, 1, 2); ink.tx(q.center().x(), q.y() + 4, lab, 12, t["bg"], True, "mono", align="c")
+            ink.rect(q, c if loud(e) else None, c, 1, 2)
+            ink.tx(q.center().x(), q.y() + 4, lab, 12, t["bg"] if loud(e) else c, True, "mono", align="c")
         if k == "unknown" and not self._bare(e):
             q = QRectF(r.x() + 14, r.y() + 12, min(r.width() - 28, ink.tw(word(e).upper(), 12, False, "mono") + 20), 22)
             ink.rect(q, None, t["border"], 1, 2); ink.tx(q.center().x(), q.y() + 4, word(e).upper(), 12, t["muted"], False, "mono", align="c")
