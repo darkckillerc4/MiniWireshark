@@ -2108,11 +2108,28 @@ class SecurityView(QtTab):
             "What MiniWireshark noticed, in plain words. Unusual is not "
             "the same as dangerous."), 720))
         bar = self.bar = toolbar(lay)
-        self.fold_btn = QtWidgets.QPushButton()
-        self.fold_btn.clicked.connect(self.toggle_fold)
-        bar.addWidget(self.fold_btn, essential=True)
+        seg = QtWidgets.QFrame()                # both states named, the current one lit (M-030, M-266): a "Less detail" button did not say which was on
+        seg.setObjectName("segmented")
+        sl = QtWidgets.QHBoxLayout(seg)
+        sl.setContentsMargins(2, 2, 2, 2)
+        sl.setSpacing(2)
+        self.plain_btn = QtWidgets.QToolButton(text=T("Plain"))
+        self.fold_btn = QtWidgets.QToolButton(text=T("Detailed"))
+        for b, closed in ((self.plain_btn, True), (self.fold_btn, False)):
+            b.setObjectName("segment")
+            b.setCheckable(True)
+            b.setFocusPolicy(Qt.StrongFocus)
+            b.clicked.connect(lambda _c=False, closed=closed: self.set_fold(closed))
+            sl.addWidget(b)
+        bar.addWidget(seg, essential=True)
+        run = QtWidgets.QWidget()               # the one check that asks the router stands apart from the reports
+        rl = QtWidgets.QHBoxLayout(run)
+        rl.setContentsMargins(0, 0, 0, 0)
+        rl.setSpacing(6)
+        rl.addWidget(label("Run a check:"))
         self.upnp_btn = qa.later_button(
-            bar, T("Check your router's open ports (UPnP)…"))
+            rl, T("Check your router's open ports (UPnP)…"))
+        bar.addWidget(run)
         self.ledger_btn = qa.later_button(bar, T("What MiniWireshark sent…"))
         self.posture_btn = qa.later_button(bar, T("Privacy summary…"))
         self.text = sk().CardList(self.win, "securityList", "security")
@@ -2130,11 +2147,12 @@ class SecurityView(QtTab):
         return [("security.upnp", self.upnp_btn),
                 ("security.ledger", self.ledger_btn),
                 ("security.posture", self.posture_btn),
+                ("security.plain", self.plain_btn),
                 ("security.fold", self.fold_btn),
                 ("security.text", self.text)]
 
-    def toggle_fold(self):
-        self.win.set_fold("security", not self.win.fold_closed("security"))
+    def set_fold(self, closed):
+        self.win.set_fold("security", closed)
         self._sig = None
         with gate():
             self.refresh()
@@ -2157,6 +2175,10 @@ class SecurityView(QtTab):
 
     def on_style(self):
         self._sig = None
+        swiss = self.win.style_name() == "Swiss"       # its quiet buttons read as footnotes under the head (M-179)
+        for b in (self.upnp_btn, self.ledger_btn, self.posture_btn):
+            b.setStyleSheet("QPushButton { border:1px solid %s; min-height:26px; padding:0 10px; text-decoration:none; }"
+                            % self.win.tok("muted") if swiss else "")
         self.text.restyle()
         with gate():
             self.refresh()
@@ -2165,7 +2187,10 @@ class SecurityView(QtTab):
         if hasattr(self, "bar"):
             self.bar.set_beginner(bool(self.win.beginner_mode))
         shim, fold = self._page()
-        self.fold_btn.setText(fold)
+        closed = self.win.fold_closed("security")
+        self.plain_btn.setChecked(closed)
+        self.fold_btn.setChecked(not closed)
+        self.fold_btn.setToolTip(fold.lstrip("\u25b8\u25be ") if closed else "")      # how much more there is
         cards = cm().parse(shim.parts, bool(self.win.beginner_mode))
         never = self.win.data_mode == "idle" and self.win.last_reading_age() is None
         if never:                       # nothing was ever read: no verdict about it (M-277)
