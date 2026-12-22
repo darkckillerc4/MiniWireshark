@@ -774,7 +774,7 @@ def legend(p, x, y, items, f, t, style):
 
 
 def mirror(p, r, D, t, dark, st, line=2.0, step=False, linear=False, fill=.22, band=True, grid=True, labels=True,
-           ink=None, up_col=None, dn_col=None, f=None, legend_on=True, under=False, ticks=3, area_hatch=False, up_label=True, smooth=False, up_strip=False):
+           ink=None, up_col=None, dn_col=None, f=None, legend_on=True, under=False, ticks=3, area_hatch=False, up_label=True, smooth=False, up_strip=False, legend_vals=True):
     """Download above zero, upload below, same scale, on the honest axis (fills in from the right).
     The plot rect is (x, y, w, h); legend, ticks and the peak label live in the 28 px above and the 22 px below."""
     x, y, w, h = r
@@ -876,7 +876,7 @@ def mirror(p, r, D, t, dark, st, line=2.0, step=False, linear=False, fill=.22, b
         text(p, x + w, base, "now", f, ink, "r")
         if ul_pos: text(p, ul_pos[2], base, ul_pos[0], ul_pos[1], t["muted"], raw=True)
     if legend_on and labels:
-        legend(p, x, y - 32, (("Download", dn_col, False, fmt_rate(D.now_down)), ("Upload", up_col, True, fmt_rate(D.now_up))), f, t, st)
+        legend(p, x, y - 32, (("Download", dn_col, False, fmt_rate(D.now_down) if legend_vals else ""), ("Upload", up_col, True, fmt_rate(D.now_up) if legend_vals else "")), f, t, st)
     if D.max > D.top * 0.0 and labels:  # peak: a dot ON the plotted line at its highest point, 1 px leader up to its label
         k = max(range(D.nb), key=lambda i: D.dn_mean[i])
         bx, by = D.X(x, w, k), mid - min(D.dn_mean[k], top) * ppb
@@ -1236,11 +1236,13 @@ def sleek(p, D, t, dark, st, w, h):
         cw = int((cwid - g) * .64); sw = cwid - g - cw
         sh_ = 164 if ch - 164 - g >= 150 else (ch - g) // 2       # "Right now" is as tall as its three figures: the rest of the column lists devices
         hero = (m, y, cw, ch); side = (m + cw + g, y, sw, sh_); dev = (m + cw + g, y + sh_ + g, sw, ch - sh_ - g)
-    paint_card(p, hero, st, t, None, dark=dark)
+    paint_card(p, hero, st, t, "Speed right now" if narrow else None, dark=dark)
     pad = 24
-    v, u = split_rate(D.now_down)
-    stat(p, hero[0] + pad, hero[1] + 18, "Speed right now", v, u, st, t, 24)
-    mirror(p, (hero[0] + pad + 56, hero[1] + 112, hero[2] - 2 * pad - 56, hero[3] - 112 - 38 - 14), D, t, dark, st, line=2, fill=.12, linear=True, up_strip=True)
+    py0 = 80 if narrow else 112      # under 1100 px the figure is the legend's: the plot gets its room (a 45 px plot read as a flat line)
+    if not narrow:
+        v, u = split_rate(D.now_down)
+        stat(p, hero[0] + pad, hero[1] + 18, "Speed right now", v, u, st, t, 24)
+    mirror(p, (hero[0] + pad + 56, hero[1] + py0, hero[2] - 2 * pad - 56, hero[3] - py0 - 38 - (6 if narrow else 14)), D, t, dark, st, line=2, fill=.12, linear=True, up_strip=True)
     if side:
         paint_card(p, side, st, t, "Right now", dark=dark)
         rows = ((T_("Devices online"), str(D.active())), (T_("Upload"), fmt_rate(D.now_up)), (pk_stat(D)[0], pk_stat(D)[1]))
@@ -1252,6 +1254,10 @@ def sleek(p, D, t, dark, st, w, h):
             text(p, side[0] + 20, yy + 4, lab, font(st, T14), t["muted"])
             text(p, side[0] + side[2] - 20, yy - 2, val, fn, t["text"], "r", raw=True)
     paint_card(p, dev, st, t, "Busiest devices", dark=dark)
+    if narrow:
+        _nn = max(2, min(3, int((dev[3] - 50) // 36)))
+        if len(D.devices) > _nn:
+            more_line(p, dev[0] + 24, dev[1] + dev[3] - 22, _nn, D, st, t)
     dev_rows(p, dev[0] + 24, dev[1] + (46 if narrow else 52), dev[2] - 48, D, st, t, max(2, min(3, int((dev[3] - 50) // 36))) if narrow else max(2, min(5, int((dev[3] - 64 - (22 if len(D.devices) > 5 else 0)) // 40))), 36 if narrow else 40)
     if not narrow:
         _nd = max(2, min(5, int((dev[3] - 64 - (22 if len(D.devices) > 5 else 0)) // 40)))
@@ -1399,14 +1405,14 @@ def atlas(p, D, t, dark, st, w, h):
     else:
         ph = max(216, min(h - y - g - ATLAS_DEV_H - 14, 560))     # both rows fit the first screen: no page scrollbar inside the parchment
         pw = int((w - 2 * m - g) * .64); p1 = (m, y, pw, ph)
-    paint_card(p, p1, st, t, "Data received", dark=dark)
+    paint_card(p, p1, st, t, "Traffic", dark=dark)
     px, pw_ = p1[0] + 22 + 56, p1[2] - 44 - 56
     said_ = "↓ %s   ↑ %s" % (fmt_rate(D.now_down), fmt_rate(D.now_up))
     if not D.live:
         said_ = T_("Last reading") + "   " + said_
     text(p, p1[0] + p1[2] - 22, p1[1] + 14, said_, num_font(st, 14, True, role="serif"), ink if D.live else t["muted"], "r", raw=True)
     gy = p1[1] + 84; gh = p1[3] - 84 - 56
-    mid_est = mirror(p, (px, gy, pw_, gh), D, t, dark, st, line=1.75, fill=0, f=sans(T12), up_strip=True)
+    mid_est = mirror(p, (px, gy, pw_, gh), D, t, dark, st, line=1.75, fill=0, f=sans(T12), up_strip=True, legend_vals=False)      # the figures are in the plate's head
     # engraving: hatch under the trace only where data exists
     for k in range(1, 10):   # graticule ticks outside the neatline
         vline(p, px + pw_ * k / 10, gy - 4, gy, ink, 1, .5)
@@ -2398,15 +2404,23 @@ def phosphor(p, D, t, dark, st, w, h):
     _live(p, 250)
     # ---- devices: name, size, a block bar
     vmax = max([d["up"] + d["down"] for d in D.busy()] + [1]); chw = QFontMetricsF(fm).horizontalAdvance("M")
-    nrows = int((dv[3] - 34) // 22); bw = max(6, min(24, int((dv[2] - 28) / chw) // 3))
+    nrows = int((dv[3] - 42) // 22); bw = max(6, min(24, int((dv[2] - 28) / chw) // 3))
+    if len(D.devices) > nrows:      # the last row says what is left out
+        nrows -= 1
+        more_line(p, dv[0] + 14, dv[1] + 32 + nrows * 22, nrows, D, st, t)
+    text(p, dv[0] + dv[2] - 14 - (bw + 1) * chw, dv[1] + 10, T_("total"), fs, dim, "r", raw=True)      # what the figures are: sent and received
     for i, d in enumerate(D.busy()[:nrows]):
-        y = dv[1] + 24 + i * 22; tot = d["up"] + d["down"]
+        y = dv[1] + 30 + i * 22; tot = d["up"] + d["down"]
         if not beg: text(p, dv[0] + 14, y, "%02d" % (i + 1), fm, dim, raw=True)
         text(p, dv[0] + 14 + (0 if beg else 3) * chw, y, fit(d["name"] if beg else d["name"].upper(), fm, dv[2] - 28 - (bw + 14) * chw - (0 if beg else 3) * chw), fm, ink if i == 0 or beg else dim, raw=True)
         text(p, dv[0] + dv[2] - 14 - (bw + 1) * chw, y, fmt_size(tot), num_font(st, T14), ink, "r", raw=True)
         text(p, dv[0] + dv[2] - 14, y, _blocks(tot / vmax, bw), fm, idle_tint(t["s1"], t) if i == 0 else dim, "r", raw=True)
     # ---- protocols: a spectrum of vertical bars, the biggest first
-    prs = D.protocols[:7]; pv = max([b for _n, b in prs] + [1]); n = max(len(prs), 1)
+    prs = D.protocols[:7 if w >= 1300 else 6]; pv = max([b for _n, b in prs] + [1])
+    wide_ = max([tw_(s_, fs, True) for nm, b in prs for s_ in (nm, fmt_size(b))] + [0])
+    if wide_ <= (sp[2] - 28) / 4:      # short names: as many columns as stay 8 px apart
+        prs = prs[:max(4, int((sp[2] - 28) // (wide_ + 8)))]
+    n = max(len(prs), 1)
     pw_ = (sp[2] - 28) / n; ph = sp[3] - 34 - 40
     listed = any(tw_(nm, fs, True) > pw_ - 2 for nm, _b in prs)     # names too long to stand under their columns (a beginner's): one row each
     if listed:
@@ -2417,11 +2431,14 @@ def phosphor(p, D, t, dark, st, w, h):
             text(p, sp[0] + 14, y, fit(nm, fs, nw_ - 8), fs, col, raw=True)
             box(p, (bx, y + 3, max(2 if b else 0, bwide * b / pv), lh_ - 8), C(idle_tint(t["s1"], t), .85 if i == 0 else .45), idle_tint(t["s1"], t), 1)
             text(p, sp[0] + sp[2] - 14, y, fmt_size(b), fs, col, "r", raw=True)
-    for i, (nm, b) in enumerate([] if listed else prs):
-        bx = sp[0] + 14 + i * pw_; bh = max(2 if b else 0, ph * b / pv)
-        box(p, (bx + pw_ * .2, sp[1] + 30 + ph - bh, pw_ * .6, bh), C(idle_tint(t["s1"], t), .85 if i == 0 else .45), idle_tint(t["s1"], t), 1)
-        text(p, bx + pw_ / 2, sp[1] + 30 + ph + 4, fit(nm, fs, pw_ - 2), fs, ink if i == 0 else dim, "c", raw=True)
-        text(p, bx + pw_ / 2, sp[1] + 30 + ph - bh - 16, fmt_size(b), fs, ink if i == 0 else dim, "c", raw=True)
+    base_ = sp[1] + 46 + ph - 16
+    if not listed:
+        hline(p, sp[0] + 14, sp[0] + sp[2] - 14, base_, dim, 1)      # zero
+    for i, (nm, b) in enumerate([] if listed else prs):      # one fill; every figure on one line above its column
+        bx = sp[0] + 14 + i * pw_; bh = max(2 if b else 0, (ph - 16) * b / pv)
+        box(p, (bx + pw_ * .2, base_ - bh, pw_ * .6, bh), C(idle_tint(t["s1"], t), .65), idle_tint(t["s1"], t), 1)
+        text(p, bx + pw_ / 2, base_ + 4, fit(nm, fs, pw_ - 2), fs, ink, "c", raw=True)
+        text(p, bx + pw_ / 2, sp[1] + 24, fmt_size(b), fs, ink, "c", raw=True)
     # ---- the screen itself: fixed scanlines, no flicker, no rolling band
     if not dark or True:
         p.save(); p.setPen(pen("#000000", 1, a=.10))

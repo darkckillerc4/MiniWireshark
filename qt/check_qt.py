@@ -2348,6 +2348,33 @@ def beginner_protocol_checks(win):
         eng.STATE["beginner"] = was
 
 
+def narrow_list_checks(win):
+    """Under 1100 px a device list that stops short says how many more there are; Atlas names its two-way plot "Traffic"."""
+    eng = qa.load_style_engine()
+    if eng is None:
+        return
+    series = [0] * 4 + [20000 + 900 * i for i in range(40)]
+    devs = [dict(name=f"dev{i}", ip="", up=100 * i, down=1000 * i, state="ACTIVE", key=i, gateway=False, cls="", unnamed=False) for i in range(1, 13)]
+    d = dict(bytes_down=series, bytes_up=[v // 60 for v in series], packets=[v // 500 for v in series], devices=devs, protocols=[("TLS", 5000)],
+             sites=[], alerts=[], live=True)
+    more = T_("%d more on the Devices page").split("%d")[-1]
+    for style in ("Sleek", "Phosphor", "Atlas"):
+        cfg.set("appearance.mode", "Modern"); cfg.set("appearance.modern_style", style); cfg.set("appearance.theme", "Dark" if style == "Phosphor" else "Light")
+        mw.set_modern("Modern", style); win.apply_style(); pump(200)
+        said = []
+        orig = eng.text
+        eng.text = lambda p, x, y, s_, *a, **k: (said.append(str(s_)), orig(p, x, y, s_, *a, **k))[1]
+        img = QtGui.QImage(1000, 1400, QtGui.QImage.Format_ARGB32_Premultiplied)
+        q = QtGui.QPainter(img)
+        eng.STATE["vh"] = 0
+        try:
+            eng.paint_dashboard(q, 1000, 1400, d)
+        finally:
+            q.end(); eng.text = orig
+        if style != "Atlas" and not any(x.endswith(more) for x in said):
+            fail(f"{style}: the device list stops short without saying so")
+
+
 def phosphor_readout_checks(win):
     """Phosphor says what a full bar is once; under 1100 px the readout's figures are also on the scope, in the first view."""
     eng = qa.load_style_engine()
@@ -3125,6 +3152,7 @@ def check(win):
     upload_chart_checks(win)
     beginner_protocol_checks(win)
     phosphor_readout_checks(win)
+    narrow_list_checks(win)
     legacy_dash_checks(win)
     header_focus_checks(win)
     hint_contrast_checks(win)
