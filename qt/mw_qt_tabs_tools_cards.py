@@ -725,11 +725,16 @@ def r_fiber(c, p, r, it, sel, hov, row):
     col = src_status_col(c, it)
     c.eng.hline(p, cr.right(), r.right() - 14, r.center().y(), t["accent"], 2, .6)
     c.eng.dot(p, r.right() - 14, r.center().y(), 7, col, ring=t["bg"])
-    c.eng.dot(p, cr.x() + 30, r.center().y(), 7, col, ring=t["surf"])
-    x = cr.x() + 56
-    sk().tx(c, p, x, cr.y() + 24, it["name"], c.f(16, True), t["text"], cr.width() - 270)
-    sk().tx(c, p, x, cr.y() + 46, it["gives"], c.f(13), t["muted"], cr.width() - 270)
-    sk().tx(c, p, x, cr.y() + 66, "%s  \u00b7  %s" % (it["evidence"], it["updated"] or "\u2014"), c.f(12), t["muted"], cr.width() - 270)
+    x = cr.x() + 24                       # one dot per node: the port on the line (M-194)
+    w = cr.width() - 48 - max(150, twid(c, it["status"], c.f(12, True)) + 40)
+    f = c.f(15, True)
+    name = c.eng.wrap(it["name"], f, w, 2)
+    y = cr.y() + (20 if len(name) > 1 else 24)
+    for ln in name:
+        sk().tx(c, p, x, y, ln, f, t["text"], w)
+        y += 19
+    sk().tx(c, p, x, y + 4, it["gives"], c.f(13), t["muted"], w)
+    sk().tx(c, p, x, y + 22, "%s  \u00b7  %s" % (it["evidence"], it["updated"] or "\u2014"), c.f(12), t["muted"], w)
     src_chip(c, p, cr.right() - 18, r.center().y(), it)
 
 
@@ -915,7 +920,8 @@ def add_row(c, p, r, it, sel, row):
         _dash_box(c, p, cr, t["border"], 12)
         e.dot(p, cr.x() + 30, r.center().y(), 7, t["surf"], ring=t["border"])
         sk().tx(c, p, cr.x() + 56, cr.y() + 28, n, c.f(16, True), t["text"], cr.width() - 90)
-        sk().tx(c, p, cr.x() + 56, cr.y() + 54, why, c.f(13), mu, cr.width() - 90)
+        for j, ln in enumerate(e.wrap(why, c.f(13), cr.width() - 76, 2)):
+            sk().tx(c, p, cr.x() + 56, cr.y() + 52 + j * 17, ln, c.f(13), mu, cr.width() - 76)
     elif st == "Blueprint":
         cr = r.adjusted(10, 0, -10, 0)
         e.box(p, cr, None, mu, 1)

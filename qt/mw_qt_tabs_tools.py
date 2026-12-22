@@ -730,7 +730,8 @@ class TimelineView(QtTab):
         flow = self.bar.flow
         cells = [flow.itemAt(i).widget() for i in range(flow.count())]
         cells = [w for w in cells if w is not None and not w.isHidden()]
-        for short, search, lo, hi in self.FILTER_FITS:
+        # where no step fits (a narrow window), two rows at full size beat two rows of squeezed boxes
+        for short, search, lo, hi in self.FILTER_FITS + self.FILTER_FITS[1:2]:
             self.pause.setText(T("pause") if short else T("Pause live updates"))
             self.pause.setAccessibleName(T("Pause live updates"))
             self.q.setFixedWidth(search)
