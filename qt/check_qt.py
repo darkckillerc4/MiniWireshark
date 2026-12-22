@@ -518,6 +518,12 @@ def idle_checks(win, tag):
             data["status"].get("headline") != st.headline:
         fail(f"{tag}: idle Dashboard paints {data['status'].get('headline')!r}")
     idle_truth_checks(win, tag)
+    eng = qa.load_style_engine()
+    if eng is not None and not _DEMO_GONE:      # once: the series end at the last reading, not in a zero line up to now
+        pump(3500)
+        d_ = eng.data_from_model(win.model, win.device_label, live=False, age=win.last_reading_age())
+        if sum(d_["bytes_down"]) and not any(d_["bytes_down"][-3:]):
+            fail(f"{tag}: the stopped chart runs on at zero after the last reading")
     if "Legacy" not in tag:
         try:
             contrast_checks(win, tag + "/idle dash")

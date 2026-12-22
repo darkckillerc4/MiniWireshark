@@ -484,7 +484,7 @@ def bar_qss(t, k, eng):
         return eng.font_css(k, role) if eng else "sans-serif"
     mono, serif = fam("mono"), fam("serif")
     base = "QLabel{background:transparent;}"
-    dis = "QPushButton:disabled{color:%s;border-color:%s;background:transparent;}" % (mut, line)
+    dis = "QPushButton:disabled{color:%s;border-color:%s;background:transparent;text-decoration:none;}" % (mut, line)
     if k == "Sleek":
         return base + (
             "QLineEdit{background:%s;border:1px solid %s;border-radius:16px;padding:4px 14px;min-height:22px;}"

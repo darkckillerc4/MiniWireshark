@@ -5070,8 +5070,11 @@ def chrome_qss(k, look):
         QPushButton#helpAction {{ border:1px solid {mix(bg, fg, .5)}; padding:0 10px; }}
         QPushButton#stop:disabled {{ background:transparent;
             color:{k['disabled']}; border:1px dashed {mix(bg, fg, .35)}; }}
-        QToolButton#segment:checked {{ background:{fg}; border:0;
+        QToolButton#segment:checked {{ background:{mix(fg, bg, .24)}; border:0;
             color:{bg}; font-weight:700; }}
+        QFrame#nav QPushButton#navItem:checked,
+        QFrame#nav[navBeg="true"][navKind="tmux"] QPushButton#navItem:checked {{
+            background:{mix(fg, bg, .24)}; color:{bg}; }}
         QToolButton#segment:!checked {{ border:1px solid {mix(bg, fg, .5)}; }}
         QLineEdit#search, QLineEdit#capFilter {{ background:transparent;
             border:1px solid transparent; border-bottom:1px solid {fg};
@@ -5124,7 +5127,7 @@ ROOT_BEGINNER_NAV = """
     QFrame#nav[navBeg="true"][navKind="tmux"] QPushButton#navItem:hover {{
         background:{k[pressed]}; }}
     QFrame#nav[navBeg="true"][navKind="tmux"] QPushButton#navItem:checked {{
-        background:{k[fg]}; color:{k[bg]}; }}
+        color:{k[bg]}; }}
 """
 
 
