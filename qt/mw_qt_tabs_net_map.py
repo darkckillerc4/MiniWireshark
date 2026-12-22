@@ -170,6 +170,14 @@ class Sleek(M):
             a = -math.pi / 2 + 2 * math.pi * ((i * 0.382 * 1.0) % 1.0 if cnt > 2 else i / cnt) + (0.3 if cnt > 2 else 0)
             rr = (.62 + .38 * (i / max(1, cnt - 1))) if cnt > 1 else .7       # rank decides the distance
             n["x"], n["y"] = cx + self.rx * rr * math.cos(a), cy + self.ry * rr * math.sin(a)
+            # M-110: a mark never covers the router or the word under it; it moves out along its own ray
+            k = 14 + 30 * sh ** .55 + 10
+            word = QRectF(cx - 56, cy + 36, 112, 20)
+            for _ in range(16):
+                box = QRectF(n["x"] - k, n["y"] - k, 2 * k, 2 * k)
+                if not box.intersects(word) and math.hypot(n["x"] - cx, n["y"] - cy) >= k + 44:
+                    break
+                n["x"] += 8 * math.cos(a); n["y"] += 8 * math.sin(a)
         return (cx, cy)
 
     def edges(self, ink, nodes, r, sel):
