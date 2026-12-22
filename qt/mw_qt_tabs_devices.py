@@ -201,10 +201,17 @@ def form_signal(c, title):
     if c["H"] >= 90:
         _segments(c, 62, 4, gap=1)
     if c["H"] >= 112:
-        x = 8
+        x, y = 8, 78                    # each entry as wide as its words; a narrow page wraps, never clips one
+        fm = QtGui.QFontMetricsF(c["f"])
         for i, (n, v) in enumerate(c["tot"][:4]):
-            e.text(p, x, 78, "%02d  %s  %s" % (i + 1, e.fit(n, c["f"], 190), pct(v, c["whole"])), c["f"], t["muted"], raw=True)
-            x += 300
+            s = "%02d  %s  %s" % (i + 1, e.fit(n, c["f"], 190), pct(v, c["whole"]))
+            wd = fm.horizontalAdvance(s)
+            if x > 8 and x + wd > c["W"] - 8:
+                x, y = 8, y + 22
+            if y + 20 > c["H"]:
+                break
+            e.text(p, x, y, s, c["f"], t["muted"], raw=True)
+            x += max(300 if c["W"] >= 1216 else 0, wd + 32)
 
 
 def form_atlas(c, title):

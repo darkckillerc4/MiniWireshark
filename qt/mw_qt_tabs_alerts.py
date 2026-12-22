@@ -161,17 +161,30 @@ class DetailCard(QtWidgets.QFrame):
         cannot be tall enough, the standing disclaimer (also the count's tooltip) steps aside first, then the whole
         "What was seen" section (Details shows it)."""
         seen = self.parts["seen"]
-        seen.setVisible(True); self.lay.invalidate()
+        seen.setVisible(True); self._spread(False); self.lay.invalidate()
         w = max(200, self.scroll.viewport().width())
         h = self.lay.totalHeightForWidth(w)
         if h <= 0:
             return
         fixed = self.foot.heightForWidth(max(200, self.width() - 4)) + 8
         if h + fixed > self.height() and self.height() > 100:
-            seen.setVisible(False); self.lay.invalidate()
+            seen.setVisible(False); self._spread(True); self.lay.invalidate()   # the steps take its column: fewer lines
             h = self.lay.totalHeightForWidth(w)
         self.scroll.setMaximumHeight(h + 2)
         self.note.setVisible(self.height() >= h + 2 + fixed + self.note.heightForWidth(max(200, self.width() - 32)) + 12)
+
+    def _spread(self, on):
+        """In a three-column sheet, "What to do" takes the column of the hidden "What was seen"."""
+        grid = self._grid or {}
+        if grid.get("seen", (0, 0, 0))[:2] != (1, 2):
+            return
+        r, c, span = grid["do"]
+        span = 2 if on else span
+        i = self.lay.indexOf(self.parts["do"])
+        if i >= 0 and self.lay.getItemPosition(i)[3] != span:
+            self.lay.removeWidget(self.parts["do"])
+            self.lay.addWidget(self.parts["do"], r, c, 1, span, Qt.AlignTop)
+            self.inner.update()
 
     def resizeEvent(self, ev):
         super().resizeEvent(ev)
@@ -207,17 +220,21 @@ class DetailCard(QtWidgets.QFrame):
             means, do, head = (self.parts[k].geometry() for k in ("means", "do", "head"))
             if st == "Signal":
                 p.setPen(QtGui.QPen(C(t["muted"]), 2, Qt.DashLine))
-                for box in (do, self.parts["seen"].geometry()):
-                    p.drawLine(box.left() - 14, means.top(), box.left() - 14, H - 6)
+                for k in ("do", "seen"):
+                    if not self.parts[k].isHidden():
+                        x = self.parts[k].geometry().left() - 14
+                        p.drawLine(x, means.top(), x, H - 6)
             elif st == "Atlas":
                 p.setPen(QtGui.QPen(C(t["border"]), 1))
                 p.drawLine(do.left() - 14, means.top(), do.left() - 14, H - 6)
             elif st == "Blueprint":
                 p.setPen(QtGui.QPen(C(t["text"]), 1))
-                y = head.bottom() + 4
+                y = head.bottom() + max(1, self.lay.verticalSpacing() // 2)     # between head and cells, never through a word
                 p.drawLine(0, y, W, y)
-                for box in (do, self.parts["seen"].geometry()):
-                    p.drawLine(box.left() - 14, y, box.left() - 14, H)
+                for k in ("do", "seen"):
+                    if not self.parts[k].isHidden():
+                        x = self.parts[k].geometry().left() - 14
+                        p.drawLine(x, y, x, H)
             else:
                 p.setPen(QtGui.QPen(C(t["edge"]), 1, Qt.DashLine))
                 for k in ("means", "do", "seen"):
