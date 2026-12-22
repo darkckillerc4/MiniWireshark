@@ -1201,6 +1201,9 @@ class PacketModel(QtCore.QAbstractTableModel):
             return self.view.mono_font          # Phosphor: one mono face in every cell
         if role == Qt.FontRole and idx.column() in (0, 1, 5, 6):
             return self.view.num_font
+        if role == Qt.ToolTipRole and idx.column() == 0 and getattr(self.view, "_mode", "") == "mail":
+            d = self.rows[idx.row()]            # the one-line row has no number column: it is here and in the reading pane
+            return "%s %s  \u00b7  %s" % (T("No."), d["no"], self.data(idx.siblingAtColumn(7)))
         if role != Qt.DisplayRole:
             return None
         d = self.rows[idx.row()]
@@ -1653,6 +1656,8 @@ class PacketsView(QtTab):
             return
         self._mode, self._tier_now = mode, tier
         short = tier == "short"
+        # a short window never gives the bytes less than six lines (M-147: Scope's strip left them 2 px short)
+        self.hex.setMinimumHeight(6 * QtGui.QFontMetrics(self.hex.font()).lineSpacing() + 2 * self.hex.frameWidth() + 4 if short else 0)
         S = QtWidgets.QSplitter
         f_tab, f_det, f_hex = self.frames
         self.tabs_w.clear()                     # the panes go back to their own frames
@@ -1871,7 +1876,7 @@ class PacketsView(QtTab):
         hdr.setSectionResizeMode(QtWidgets.QHeaderView.Interactive)
         hdr.setStretchLastSection(True)
         hdr.setVisible(True)
-        base = {"mail": 56, "board": 42, "console": 36, "rail": 30, "type": 46, "log": 22,
+        base = {"mail": 30, "board": 32, "console": 36, "rail": 30, "type": 46, "log": 22,
                 "tty": 20}.get(mode) or \
             qa.TABLE_SPEC.get(self.win.style_name(), {}).get("row", 28)
         if getattr(self, "_tier_now", "") == "short" and mode in ("console", "rail"):
@@ -1936,6 +1941,7 @@ class PacketsView(QtTab):
         self.detail.setItemDelegateForColumn(1, LeftText(self.detail, Qt.ElideRight if phos else Qt.ElideMiddle))
         self._relayout()
         self._table_mode(self._mode)
+        QtCore.QTimer.singleShot(200, self._show_selected)
         for f in self.frames + [self.fr_read, self.fr_tabs]:
             f.restyle()
         if self._tier_now == "short":                 # tight plates: the rows get the height
@@ -2038,6 +2044,12 @@ class PacketsView(QtTab):
             add(top, n.fields)
             out.append(top)
         return out
+
+    def _show_selected(self):
+        """The selected packet is on screen after a build or a new selection (M-083: #295 was chosen and out of view)."""
+        i = self.table.currentIndex()
+        if i.isValid() and self.table.selectionModel().isSelected(i):
+            self.table.scrollTo(i)
 
     def set_arg(self, arg):
         if isinstance(arg, str) and arg.startswith("no:"):

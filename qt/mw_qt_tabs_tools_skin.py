@@ -30,7 +30,7 @@ class Ctx:
         self.legacy = not win.style_name()
         self.st = win.style_name()
         self.dark = bool(win.shell_k.get("dark", False))
-        self.t = self.eng.palette(self.st, self.dark)
+        self.t = self.eng.palette(self.eng.style_key(self.st), self.dark)     # "Signal / Voltage" is "Signal" to the engine (else it got Sleek's colours)
         self.beg = bool(win.beginner_mode)
         self._kc = {}
 
@@ -65,7 +65,7 @@ class Ctx:
                     "Off", "", None)
             c = qa.kind_colours(self.dark, self.win.theme, adapted).get(tag)
             if not c:
-                ks = self.eng.kind_set(self.st, self.dark)
+                ks = self.eng.kind_set(self.eng.style_key(self.st), self.dark)
                 c = ks.get({"dns": "lookup"}.get(tag, tag)) or t["muted"]
         self._kc[tag] = c
         return c

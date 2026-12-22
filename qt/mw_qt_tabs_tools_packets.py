@@ -42,8 +42,11 @@ def arrow_text(view, d):
 
 
 # ---------------------------------------------------------------------------
-#  Sleek: a mail-style list row (two lines, one wide column)
+#  Sleek: a mail-style list row (one line: chip, from to, info, time)
 # ---------------------------------------------------------------------------
+MAIL_ROW = 30
+
+
 class MailDelegate(QtWidgets.QStyledItemDelegate):
     def __init__(self, view):
         super().__init__(view.table)
@@ -61,32 +64,42 @@ class MailDelegate(QtWidgets.QStyledItemDelegate):
         r = QRectF(opt.rect)
         p.save()
         p.setRenderHint(QtGui.QPainter.Antialiasing)
-        p.fillRect(opt.rect, QtGui.QColor(t["bg"]))
-        card = r.adjusted(6, 3, -6, -3)
-        col = kind_col(c, d["proto"])
+        p.fillRect(opt.rect, QtGui.QColor(mix(t["bg"], t["accent"], .14) if sel else t["bg"]))
         if sel:
-            e.box(p, card, mix(t["surf"], t["accent"], .14), t["accent"], 1.2, 10)
-        else:
-            e.hline(p, r.x() + 16, r.right() - 16, r.bottom() - .5, t["border"], 1, .6)
-        x0, w = card.x() + 14, card.width() - 28
-        y1, y2 = card.y() + card.height() * .34, card.y() + card.height() * .72
+            p.fillRect(QRectF(r.x(), r.y(), 3, r.height()), QtGui.QColor(t["accent"]))
+        e.hline(p, r.x() + 12, r.right() - 12, r.bottom() - .5, t["border"], 1, .6)
+        x, right, cy = r.x() + 14, r.right() - 14, r.center().y()
+        col = kind_col(c, d["proto"])
         proto = str(d["proto"])
         pf = c.f(12, True)
-        cw = min(w * .3, sk().twid(proto, pf) + 18)
-        e.box(p, QRectF(x0, y1 - 10, cw, 20), mix(t["bg"], col, .16), None, 1, 10)
-        tx(c, p, x0 + cw / 2, y1, proto, pf, t["text"], cw - 6, "c")
-        tw = 76
+        cw = 68
+        pw = min(cw, sk().twid(proto, pf) + 16)
+        e.box(p, QRectF(x, cy - 10, pw, 20), mix(t["bg"], col, .16), None, 1, 10)
+        tx(c, p, x + pw / 2, cy, proto, pf, t["text"], pw - 4, "c")
+        x += cw + 10
         ts = v.time_text(d)
         if ":" not in ts:
             ts += " s"                          # seconds since the capture began: said, never a bare number
-        tx(c, p, x0 + w, y1, ts, c.nf(12), t["muted"], tw, "r")
-        tx(c, p, x0 + cw + 10, y1, arrow_text(v, d), c.f(13, True), t["text"], w - cw - tw - 24)
-        info = v.model_.data(idx.siblingAtColumn(7))
-        tx(c, p, x0, y2, "#%s  ·  %s" % (d["no"], info), c.f(12), t["muted"], w)
+        tw = 70
+        tx(c, p, right, cy, ts, c.nf(12), t["muted"], tw, "r")
+        right -= tw + 10
+        src, dst = v.addr(d["src_ip"], d["src_mac"]), v.addr(d["dst_ip"], d["dst_mac"])
+        f, b = c.f(13), c.f(13, True)
+        room = right - x
+        arrow = "  \u2192  "
+        aw = sk().twid(arrow, f)
+        sw = min(sk().twid(src, f) + 1, max(60, room * .4))
+        dw = min(sk().twid(dst, b) + 1, max(60, room - sw - aw))
+        tx(c, p, x, cy, src, f, t["text"], sw)
+        tx(c, p, x + sw, cy, arrow, f, t["muted"])
+        tx(c, p, x + sw + aw, cy, dst, b, t["text"], dw)
+        x += sw + aw + dw + 14
+        if right - x > 80:                      # the info only where there is room for some words of it
+            tx(c, p, x, cy, str(v.model_.data(idx.siblingAtColumn(7))), c.f(12), t["muted"], right - x)
         p.restore()
 
     def sizeHint(self, opt, idx):
-        return QtCore.QSize(opt.rect.width(), 56)
+        return QtCore.QSize(opt.rect.width(), MAIL_ROW)
 
 
 class Summary(QtWidgets.QWidget):
@@ -128,7 +141,8 @@ class Summary(QtWidgets.QWidget):
 #  Signal: split-flap tiles and the boarding-pass ticket
 # ---------------------------------------------------------------------------
 class FlapDelegate(QtWidgets.QStyledItemDelegate):
-    """Every cell is a flap tile: a dark block, a hairline across the middle, mono capitals."""
+    """A departure row: flap tiles that touch, a notch between columns, one hairline between rows (M-082).
+    The selection is a bar and a tint, so the row stays readable."""
 
     def __init__(self, view):
         super().__init__(view.table)
@@ -137,27 +151,32 @@ class FlapDelegate(QtWidgets.QStyledItemDelegate):
     def paint(self, p, opt, idx):
         v = self.view
         c = sk().ctx(v.win)
-        e, t, tx = c.eng, c.t, sk().tx
+        t, tx = c.t, sk().tx
         sel = bool(opt.state & QtWidgets.QStyle.State_Selected)
         p.save()
-        p.setRenderHint(QtGui.QPainter.Antialiasing)
-        p.fillRect(opt.rect, QtGui.QColor(t["bg"]))
-        r = QRectF(opt.rect).adjusted(2, 3, -2, -3)
-        tile = t["accent"] if sel else (t["surf"] if c.dark else t["text"])
-        ink = t["on_accent"] if sel else (t["text"] if c.dark else t["bg"])
-        e.box(p, r, tile, t["border"] if c.dark and not sel else None, 1, 2)
-        for hx in (r.x() + 3.5, r.right() - 3.5):               # the flap's hinge pins
-            e.dot(p, hx, r.center().y(), 1.5, t["bg"], a=.8)
+        p.setRenderHint(QtGui.QPainter.Antialiasing, False)
+        tile = t["surf"] if c.dark else t["text"]
+        ink = t["text"] if c.dark else t["bg"]
+        if sel:
+            tile = mix(tile, t["accent"], .14 if c.dark else .28)
+        r = QRectF(opt.rect)
+        p.fillRect(r, QtGui.QColor(tile))
+        p.fillRect(QRectF(r.x(), r.bottom() - 1, r.width(), 1), QtGui.QColor(t["bg"]))     # the line between rows
         col = idx.column()
+        hdr = v.table.horizontalHeader()
+        if hdr.visualIndex(col) > 0:
+            p.fillRect(QRectF(r.x(), r.y(), 1, r.height()), QtGui.QColor(t["bg"]))         # the notch between columns
+        elif sel:
+            p.fillRect(QRectF(r.x(), r.y(), 4, r.height() - 1), QtGui.QColor(t["accent"]))
+        p.setRenderHint(QtGui.QPainter.Antialiasing)
         txt = str(idx.data() or "")
         al = "r" if col in (0, 1, 5, 6) else "l"
-        f = c.mono(14, True)
-        cy = r.center().y()
+        f = c.mono(13, col in (4, 5)) if col != 7 else c.f(13)        # mono for numbers, addresses, hosts; prose in the sans
         if col == 4:
             k = kind_col(c, txt)
-            ink = ink if sel else (k if c.dark else mix(k, "#ffffff", .35))
+            ink = k if c.dark else mix(k, "#ffffff", .35)
         x = r.right() - 10 if al == "r" else r.x() + 10
-        tx(c, p, x, cy, txt, f, ink, r.width() - 20, al)
+        tx(c, p, x, r.center().y(), txt, f, ink, r.width() - 20, al)
         p.restore()
 
 

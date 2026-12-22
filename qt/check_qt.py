@@ -2538,7 +2538,7 @@ def packets_fit_checks(win):
         for what, wd, rh in rows:
             got = wd.viewport().height() // max(1, rh)
             if got < 6:
-                fail(f"{style}/{theme}/1024x700/packets: {got} rows of {what}, under six")
+                fail(f"{style}/{theme}/1024x700/packets: {got} rows of {what}, under six ({wd.viewport().height()} px, row {rh}, widget {wd.height()}, mode {v._mode} {v._tier_now}, win {win.width()}x{win.height()}, min {wd.minimumHeight()}, parent {wd.parentWidget().height()} {type(wd.parentWidget()).__name__})")
 
 
 def help_fit_checks(win):
@@ -2568,6 +2568,19 @@ def help_fit_checks(win):
         if v.text.viewport().height() < 60:
             fail(f"{tag}: the article shows {v.text.viewport().height()} px, its title and nothing else")
         _help_card_check(win, tag)
+
+
+def tools_palette_checks(win):
+    """The tools painters draw each look with its own colours ("Signal / Voltage" fell back to Sleek's)."""
+    eng = qa.load_style_engine()
+    for style, theme, *_ in [x for x in LOOKS if x[0]]:
+        cfg.set("appearance.mode", "Modern"); cfg.set("appearance.modern_style", style); cfg.set("appearance.theme", theme)
+        mw.set_modern("Modern", style); win.apply_style(); pump(200)
+        sk = sys.modules["mw_qt_tabs_tools_skin"]
+        c = sk.ctx(win)
+        want = eng.palette(style.split(" ")[0], c.dark)["accent"]
+        if c.t["accent"] != want:
+            fail(f"{style}/{theme}: the tools pages paint with accent {c.t['accent']}, the look's is {want}")
 
 
 def tools_checks(win, tag, style, w):
@@ -2880,6 +2893,7 @@ def check(win):
     fiber_router_checks(win)
     packets_fit_checks(win)
     help_fit_checks(win)
+    tools_palette_checks(win)
     pump(int(float(os.environ.get("MW_SETTLE", "0")) * 1000))      # the demo's late device (45 s) joins before any look is judged: the 7-tile Map is the tight one
     for style, theme, *ux in LOOKS:
         cfg.set("appearance.ux", ux[0] if ux else "Old")
