@@ -658,6 +658,8 @@ class RowsView(QtTab):
             st_ = look()[1]
             if n_ and self.kind == "device" and st_ in ("Studio", "Scope"):
                 # the rack fills the page: its strips (Studio) or dials (Scope, two rows up to eight) share width and height
+                if st_ == "Studio":
+                    cols = max(cols, int(vw // 124))     # a narrow window narrows the strips before it wraps one out of sight
                 cols = min(cols, n_ if st_ == "Studio" else -(-n_ // 2) if n_ <= 8 else cols)
                 cw = int(vw // cols)
                 rows_ = -(-n_ // cols)
