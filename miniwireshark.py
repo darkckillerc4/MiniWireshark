@@ -38265,6 +38265,19 @@ def _i18n_lookup(s, table, loc):
     return None
 
 
+def _local_numbers(s, loc):
+    """A figure carried into a French or Spanish sentence gets the decimal
+    comma before % and GHz, as the sizes beside it have; French also puts a
+    no-break space before the percent sign. (Addresses and versions never
+    end in either unit.)"""
+    if loc not in ("fr", "es"):
+        return s
+    s = re.sub(r"(?<![\d.])(\d+)\.(\d+)(?=\s?(?:%|GHz))", r"\1,\2", s)
+    if loc == "fr":
+        s = re.sub(r"(\d) ?%(?![%\w])", "\\1\u00a0%", s)
+    return s
+
+
 def translate_text(s, locale=None):
     """English UI text -> the current language (unchanged when English,
     unknown, or not text)."""
@@ -38288,6 +38301,7 @@ def translate_text(s, locale=None):
             # translated sentence ("Avertissement : Device using a
             # private Wi-Fi address propose …")
             out = translate_anonymous_labels(out, loc)
+            out = _local_numbers(out, loc)
             _I18N_CACHE[key] = out
             if len(I18N_REVERSE) > 50000:
                 I18N_REVERSE.clear()
@@ -117109,10 +117123,10 @@ def t_a3_fr_es_leaks(ctx):
     try:
         for loc, cell, wifi in (
                 ("fr", "◉ Connecté",
-                 "-78 dBm (faible), lien 65 Mbit/s, canal 11 (2.4 GHz), "
+                 "-78 dBm (faible), lien 65 Mbit/s, canal 11 (2,4 GHz), "
                  "802.11n"),
                 ("es", "◉ Conectado",
-                 "-78 dBm (débil), enlace 65 Mbit/s, canal 11 (2.4 GHz), "
+                 "-78 dBm (débil), enlace 65 Mbit/s, canal 11 (2,4 GHz), "
                  "802.11n")):
             set_locale(loc)
             _CELL_CACHE.clear()
