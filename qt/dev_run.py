@@ -59,6 +59,9 @@ def go():
         win.btn_advanced.click()
     win.resize(W, H); pump(300)
     if os.environ.get("IDLE"):                   # the app before Start / Demo
+        if os.environ["IDLE"] == "reading":      # the stopped "Last reading" state
+            pump(5000)
+            win.ctl.demo.stop(); win.ctl.demo = None; win.ctl.data_mode = "live"
         win.stop_capture(); pump(500)
     QtGui.QCursor.setPos(win.mapToGlobal(QtCore.QPoint(W - 5, 5)))  # not over a list
     for style, theme, *ux_ in looks:

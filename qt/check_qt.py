@@ -454,6 +454,34 @@ def folio_checks(win, tag, name):
                  f"reads as a number")
 
 
+def stop_as_reading(win):
+    """Stop as a real reading would: the figures stay as the last one. (Stop
+    on a demo discards them: demo_gone_checks. The window has no capture of
+    its own yet, so the running demo stands in for one.)"""
+    if win.ctl.demo is not None:
+        win.ctl.demo.stop()
+        win.ctl.demo = None
+    win.ctl.data_mode = "live"
+    win.stop_capture()
+
+
+_DEMO_GONE = []
+
+
+def demo_gone_checks(win, tag):
+    """After a demo stops nothing invented stays: no devices, no "last
+    reading", no message about the demo's data."""
+    win.say("demo notice")
+    win.stop_capture()
+    pump(400)
+    if win.model.registry.visible_devices() or win.model.alerts.alerts:
+        fail(f"{tag}: demo devices or alerts stay after the demo stopped")
+    if win.last_reading_age() is not None or win.stale_text():
+        fail(f"{tag}: a stopped demo is called a last reading: {win.stale_text()!r}")
+    if any(m[1] == "demo notice" for m in win.messages):
+        fail(f"{tag}: a demo message stays after the demo stopped")
+
+
 def idle_checks(win, tag):
     """After Stop the figures are the last reading: is_live() is False, the
     age is labelled, and the headline never says nothing was checked while
@@ -463,7 +491,7 @@ def idle_checks(win, tag):
         pump(4500)          # the demo needs a few seconds to show devices
     if win.last_reading_age() is not None:
         fail(f"{tag}: live figures have a last-reading age")
-    win.ctl.stop_demo()
+    stop_as_reading(win)
     win.sync_state()
     pump(400)
     st = win.overall_status(force=True)
@@ -497,6 +525,11 @@ def idle_checks(win, tag):
             fail(f"{tag}: idle contrast checks raised {e!r}")
     win.ctl.start_demo()
     pump(3500)          # the demo's alerts need a few seconds
+    if not _DEMO_GONE:          # once: it is not a matter of look
+        _DEMO_GONE.append(1)
+        demo_gone_checks(win, tag)
+        win.ctl.start_demo()
+        pump(3500)
 
 
 _NOW_RE = None
@@ -2330,10 +2363,12 @@ def phosphor_readout_checks(win):
             eng.paint_dashboard(q, wide, 1300, d)
         finally:
             q.end(); eng.text = orig
-        n = sum(1 for x in said if "full bar" in x.lower())
+        words = T_("full bar = %s or %s").split("%s")[0].lower()      # the painter translates it, so must the check
+        n = sum(1 for x in said if words in x.lower())
         if n != 1:
-            fail(f"Phosphor {wide}: 'full bar' is written {n} times, not once")
-        if wide < 1100 and not any("packets/s" in x and " down," in x for x in said):
+            fail(f"Phosphor {wide}: {words!r} is written {n} times, not once")
+        one = T_("%s down, %s up, %d packets/s").split("%s")[-1].split("%d")     # what follows the upload figure
+        if wide < 1100 and not any(all(part in x for part in one) for x in said):
             fail(f"Phosphor {wide}: the readout's one-line form is not on the scope")
 
 

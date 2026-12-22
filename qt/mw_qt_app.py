@@ -199,10 +199,19 @@ class Controller(QtCore.QObject):
         self.state_changed.emit()
 
     def stop_demo(self):
-        self.last_reading = time.time()
+        """The demo's figures are invented: they go with it, so nothing made
+        up stays under "Last reading" (the Tk _leave_nonlive)."""
         if self.demo is not None:
             self.demo.stop()
             self.demo = None
+        self.data_mode, self.data_label = "idle", ""
+        self.last_reading = 0.0
+        self.replace_model(self._new_model(identity=self.real_identity))
+        self.state_changed.emit()
+
+    def stop_live(self):
+        """A real reading stops: its figures stay, as the last reading."""
+        self.last_reading = time.time()
         self.data_mode = "idle"
         self.state_changed.emit()
 
@@ -3255,7 +3264,8 @@ class Window(QtWidgets.QMainWindow):
         self.status_text.setText(text)
         if not text:
             return
-        self.messages.append((time.strftime("%H:%M:%S"), text))
+        self.messages.append((time.strftime("%H:%M:%S"), text,
+                              self.ctl.data_mode == "demo"))
         del self.messages[:-50]
         self.unread += 1
         self._sync_msgs()
@@ -3309,7 +3319,7 @@ class Window(QtWidgets.QMainWindow):
         self.msg_menu.clear()
         if not self.messages:
             self.msg_menu.addAction(T("No messages yet")).setEnabled(False)
-        for ts, text in reversed(self.messages):
+        for ts, text, _demo in reversed(self.messages):
             self.msg_menu.addAction(f"{ts}  {text}").setEnabled(False)
         self.unread = 0
         self._sync_msgs()
@@ -3379,6 +3389,8 @@ class Window(QtWidgets.QMainWindow):
     def stop_capture(self):
         if self.ctl.data_mode == "demo":
             self.ctl.stop_demo()
+        elif self.ctl.data_mode == "live":
+            self.ctl.stop_live()
 
     def toggle_demo(self):
         if self.ctl.data_mode == "demo":
@@ -3878,6 +3890,11 @@ class Window(QtWidgets.QMainWindow):
                 self.page_detail.setVisible(True)
 
     def _on_model_replaced(self):
+        if self.ctl.data_mode != "demo" and any(m[2] for m in self.messages):
+            self.messages = [m for m in self.messages if not m[2]]   # about data that is gone
+            self.unread = min(self.unread, len(self.messages))
+            self._sync_msgs()
+        self._status = None
         for tab in self.tabs.values():
             with contextlib.suppress(Exception):
                 tab.reset()
