@@ -4604,9 +4604,9 @@ class LoaderWindow(tk.Frame):
                 "appearance.reduce_motion", False)) if self.config
             else False)
         # the terminal looks narrate the start-up as a boot log
-        self._boot = [("Starting up", "run")]
+        self._boot = [(translate_text("Starting up"), "run")]
         self.boot_txt = tk.Text(
-            body, height=4, width=60, bg=self.bg, fg=self.muted,
+            body, height=5, width=60, bg=self.bg, fg=self.muted,
             font=fn["boot"], relief="flat", bd=0, highlightthickness=0,
             wrap="word", cursor="arrow", takefocus=0, padx=0, pady=0,
             spacing1=3)
