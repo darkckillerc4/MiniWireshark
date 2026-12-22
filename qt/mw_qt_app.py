@@ -2515,6 +2515,7 @@ class Window(QtWidgets.QMainWindow):
         self.adapters_btn.setAccessibleName(T("Refresh network cards"))
         self.adapters_btn.setFixedWidth(CONTROL_H)
         self.adapters_btn.setStyleSheet("padding:0;")
+        self.adapters_btn.setMinimumHeight(24)
         self.card_group = group(card_lbl, self.iface_box, self.adapters_btn)
         self.card_lbl = card_lbl
         filt_lbl = QtWidgets.QLabel(T("Capture filter:"))
@@ -2624,7 +2625,7 @@ class Window(QtWidgets.QMainWindow):
         self.insp_btn = QtWidgets.QToolButton()
         self.insp_btn.setObjectName("statusButton")
         self.insp_btn.setCheckable(True)
-        self.insp_btn.setText(T("Details") + "  ‹")
+        self.insp_btn.setText(T("Details") + "  ›")
         self.insp_btn.setToolTip(T("Show or hide the Details panel: what "
                                    "MiniWireshark knows about the thing you "
                                    "picked, and how it knows (F2)"))
@@ -3273,7 +3274,7 @@ class Window(QtWidgets.QMainWindow):
             return "F3 " + T("MSG") + (f" {n}" if n else ""), \
                 "F2 " + T("Details").upper()
         return T("Messages") + (f"  {n}" if n else ""), \
-            T("Details") + ("  ›" if self.inspector_visible else "  ‹")
+            T("Details") + ("  ‹" if self.inspector_visible else "  ›")     # closed: points at the pane's side
 
     def _sync_msgs(self):
         n = self.unread
@@ -5118,7 +5119,8 @@ def chrome_qss(k, look):
         """QFrame#nav[navKind="top"] QPushButton#navItem,
         QFrame#nav[navKind="line"] QPushButton#navItem {
             min-height:32px; max-height:32px; }""" + \
-        "QToolButton#headerButton::menu-indicator { image:none; width:0; }"
+        "QToolButton#headerButton::menu-indicator { image:none; width:0; }" \
+        "QPushButton#stateButton { min-height:24px; max-height:24px; padding-top:0; padding-bottom:0; }"
 
 
 # Root, Beginner: the window list is a row of its own above the status line

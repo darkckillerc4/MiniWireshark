@@ -3309,6 +3309,29 @@ def header_one_voice_checks(win):
             fail(f"{tag}: the Beginner word is {best:.2f}:1 when not chosen")
 
 
+def target_size_checks(win):
+    """No control under 24 px (the state line's Exit demo, refresh, check boxes, filter fields); Legacy's header is
+    one height, Start and Stop 32 px."""
+    for style, theme, *ux in LOOKS:
+        cfg.set("appearance.ux", ux[0] if ux else "Old"); cfg.set("appearance.mode", "Modern" if style else "Legacy")
+        cfg.set("appearance.modern_style", style or "Sleek"); cfg.set("appearance.theme", theme)
+        mw.set_modern("Modern" if style else "Legacy", style or "Sleek"); win.apply_style(); win.resize(1024, 690)
+        tag = f"{style or 'Legacy'}/{theme}"
+        for view in ("alerts", "connections", "devices"):
+            win.goto(view); pump(300)
+            for w in win.findChildren(QtWidgets.QWidget):
+                if not (w.isVisible() and isinstance(w, (QtWidgets.QAbstractButton, QtWidgets.QLineEdit, QtWidgets.QComboBox))):
+                    continue
+                if isinstance(w.parentWidget(), (QtWidgets.QComboBox, QtWidgets.QLineEdit, QtWidgets.QHeaderView, QtWidgets.QAbstractItemView)):
+                    continue
+                if w.height() < 24:
+                    fail(f"{tag}/{view}: {type(w).__name__} {w.objectName()!r} is {w.height()} px high")
+        if not style:
+            hs = {b.height() for b in (win.btn_help, win.btn_explain, win.btn_settings) if b.isVisible()}
+            if len(hs) > 1 or {win.start_btn.height(), win.stop_btn.height()} != {32}:
+                fail(f"{tag}: header buttons {sorted(hs)} px, Start/Stop {win.start_btn.height()}/{win.stop_btn.height()}")
+
+
 def switch_stays_put_checks(win):
     """The Beginner / Advanced switch is where it was after it is pressed, in every look and width."""
     for style, theme, *ux in LOOKS:
@@ -3447,6 +3470,7 @@ def check(win):
     root_beginner_nav_checks(win)
     scope_filter_row_checks(win)
     root_red_checks(win)
+    target_size_checks(win)
     header_one_voice_checks(win)
     banner_checks(win)
     filter_count_ink_checks(win)

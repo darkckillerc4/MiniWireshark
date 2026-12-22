@@ -441,6 +441,16 @@ def classic_shell_qss(k, assets=None):
     QScrollBar::add-line, QScrollBar::sub-line {{ width:0; height:0; }}
     QScrollBar::add-page, QScrollBar::sub-page {{ background:none; }}
     QSplitter::handle {{ background:{k['window_bg']}; }}
+    /* one height in the header, one for Start and Stop, and no target under 24 px */
+    QFrame#header QPushButton#headerButton, QFrame#header QToolButton {{
+        min-height:28px; max-height:28px; padding-top:0; padding-bottom:0; }}
+    QPushButton#primary, QPushButton#stop {{ min-height:30px; max-height:30px;
+        padding-top:0; padding-bottom:0; }}
+    QFrame#nav QPushButton#navItem {{ min-height:22px; }}
+    QFrame#statusBar QPushButton#stateButton, QFrame#stateLine QPushButton#stateButton {{
+        min-height:24px; max-height:24px; padding-top:0; padding-bottom:0; }}
+    QFrame#captureBar QToolButton {{ min-height:22px; }}
+    QCheckBox {{ min-height:24px; }}
     """
 
 

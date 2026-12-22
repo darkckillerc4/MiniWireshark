@@ -64,6 +64,7 @@ class Toggle(QtWidgets.QCheckBox):
         super().__init__(text, parent)
         self.short = short or text
         self.setCursor(Qt.PointingHandCursor)
+        self.setMinimumHeight(24)            # a target is never under 24 px (the Legacy box is 16)
 
     def _words(self, k):
         full = self.text()
@@ -527,7 +528,7 @@ def bar_qss(t, k, eng):
             "QLabel{color:%s;}" % (acc, line, acc, acc, mut)) + dis
     if k == "Blueprint":
         return base + (
-            "QLineEdit{background:transparent;border:none;border-radius:0;padding:1px 2px;font-family:%s;min-height:20px;}"
+            "QLineEdit{background:transparent;border:none;border-radius:0;padding:1px 2px;font-family:%s;min-height:22px;}"
             "QComboBox{background:transparent;border:none;border-radius:0;padding:0 2px;font-family:%s;}"
             "QPushButton{background:transparent;border:1px solid %s;border-radius:0;padding:5px 10px;margin-left:8px;font-family:%s;}"
             "QLabel#sbcap{font-family:%s;font-size:12px;color:%s;}" % (mono, mono, text, mono, mono, acc)) + dis
@@ -546,14 +547,14 @@ def bar_qss(t, k, eng):
     if k == "Root":
         return base + (
             "QLineEdit{background:transparent;border:none;border-bottom:1px dashed %s;border-radius:0;padding:1px 2px;"
-            "font-family:%s;min-height:20px;min-width:180px;}"
+            "font-family:%s;min-height:22px;min-width:180px;}"
             "QComboBox{background:transparent;border:none;border-radius:0;font-family:%s;padding:0 2px;color:%s;}"
             "QPushButton{background:transparent;border:1px dashed %s;border-radius:0;font-family:%s;color:%s;padding:2px 8px;}"
             "QLabel{font-family:%s;color:%s;}QLabel#sblead{color:%s;}" % (mut, mono, mono, g("link"), mut, mono, g("link"), mono, mut, text)) + dis
     if k == "Phosphor":
         return base + (
             "QLineEdit{background:transparent;border:none;border-bottom:1px solid %s;border-radius:0;padding:1px 2px;"
-            "font-family:%s;min-height:20px;}"
+            "font-family:%s;min-height:22px;}"
             "QComboBox{background:transparent;border:none;border-radius:0;font-family:%s;color:%s;}"
             "QPushButton{background:transparent;border:1px solid %s;border-radius:0;font-family:%s;color:%s;padding:2px 8px;}"
             "QLabel{font-family:%s;color:%s;}QLabel#sblead{color:%s;}" % (acc, mono, mono, acc, acc, mono, acc, mono, mut, acc)) + dis
