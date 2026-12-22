@@ -4977,7 +4977,7 @@ class LoaderWindow(tk.Frame):
 
     def _wrap_status(self, e):
         """The start-up window's status line wraps at its own column (a
-        long step such as the first-start speed check ran past the edge
+        long step such as the first-start tuning ran past the edge
         of the left-aligned looks). Only in the start-up window, whose
         size we set, like _balance: a content-sized window would grow
         with the wrap and loop."""
@@ -36614,8 +36614,10 @@ Npcap capture driver present. ¦ Pilote de capture Npcap présent. ¦ Controlado
 Npcap is missing. ¦ Npcap est absent. ¦ Falta Npcap.
 Simulated. ¦ Simulé. ¦ Simulado.
 FIX ¦ À CORRIGER ¦ ARREGLAR
-Getting ready: a quick speed check (first start only) ¦ Préparation : un petit test de vitesse (premier démarrage seulement) ¦ Preparándose: una prueba rápida de velocidad (solo el primer inicio)
-Getting ready: setting up helpers (first time only) ¦ Préparation : installation des outils auxiliaires (première fois seulement) ¦ Preparándose: instalando las herramientas auxiliares (solo la primera vez)
+First start: tuning MiniWireshark to this computer ¦ Premier démarrage : réglage pour cet ordinateur ¦ Primer inicio: ajustando MiniWireshark a este equipo
+Booting ¦ Amorçage ¦ Arrancando
+Ready ¦ Prêt ¦ Listo
+Step ¦ Étape ¦ Paso
 Getting ready: remembering how your screen draws text ¦ Préparation : mémorisation de l'affichage du texte sur votre écran ¦ Preparándose: recordando cómo dibuja el texto su pantalla
 Mark as seen ¦ Marquer vu ¦ Marcar visto
 Seen ¦ Vu ¦ Visto
@@ -101879,7 +101881,8 @@ I18N_SAME = {"MiniWireshark": ("fr", "es"), "Qt": ("fr", "es"),
              "Info": ("fr", "es"), "dangers": ("fr",),
              "Tk": ("fr", "es"), "Session ▾": ("fr",),
              "DNS…": ("fr", "es"), "Alt+← / Alt+→": ("fr", "es"),
-             "Inspector": ("es",)}   # Spanish: "Inspector" too
+             "Inspector": ("es",),   # Spanish: "Inspector" too
+             "Version": ("fr",)}
 
 
 @self_test()
