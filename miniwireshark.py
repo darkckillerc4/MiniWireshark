@@ -10492,11 +10492,18 @@ _MODERN_FALLBACK = {
 _ADDR_MEMO = 16384
 
 
+# The demo's made-up sites live at documentation addresses (RFC 5737), never
+# at a real company's; the demo alone treats them as Internet hosts.
+DEMO_HOSTS = frozenset("203.0.113.%d" % n for n in range(21, 31))
+
+
 @functools.lru_cache(maxsize=_ADDR_MEMO)
 def _is_private_cached(ip):
     try:
         a = ipaddress.ip_address(ip)
     except ValueError:
+        return False
+    if ip in DEMO_HOSTS:
         return False
     return any(a.version == n.version and a in n for n in PRIVATE_NETS)
 
@@ -10524,6 +10531,8 @@ def _is_public_cached(ip):
         a = ipaddress.ip_address(ip)
     except ValueError:
         return False
+    if ip in DEMO_HOSTS:
+        return True
     return not a.is_private and not a.is_multicast and not a.is_loopback \
         and not a.is_link_local and not a.is_reserved and \
         not a.is_unspecified and a not in _CGNAT_NET
@@ -83378,26 +83387,26 @@ class DemoGenerator(threading.Thread):
     ]
     LATE = ("192.168.50.88", "3c:22:fb:88:00:88", "DESKTOP-GUEST7Q",
             "MSFT 5.0")
-    SITES = [("www.example.com", "93.184.215.14"),
-             ("news.example.org", "151.101.65.69"),
-             ("video.example.net", "142.250.80.46"),
-             ("cdn.example.net", "104.18.32.47"),
-             ("api.example.com", "34.117.59.81"),
-             ("updates.example.com", "52.84.150.39"),
-             ("photos.example.org", "185.199.108.153"),
-             ("mail.example.com", "23.215.0.136"),
+    SITES = [("www.example.com", "203.0.113.21"),
+             ("news.example.org", "203.0.113.22"),
+             ("video.example.net", "203.0.113.23"),
+             ("cdn.example.net", "203.0.113.24"),
+             ("api.example.com", "203.0.113.25"),
+             ("updates.example.com", "203.0.113.26"),
+             ("photos.example.org", "203.0.113.27"),
+             ("mail.example.com", "203.0.113.28"),
              # a household visits more than three sites: reserved .example
              # names (M-007), at the addresses above, as shared hosting does
-             ("www.streamflix.example", "142.250.80.46"),
-             ("img.streamflix.example", "104.18.32.47"),
-             ("www.photocloud.example", "185.199.108.153"),
-             ("sync.photocloud.example", "185.199.108.153"),
-             ("mail.mailhub.example", "23.215.0.136"),
-             ("www.dailynews.example", "151.101.65.69"),
-             ("play.gameportal.example", "52.84.150.39"),
-             ("www.cornerstore.example", "93.184.215.14"),
-             ("chat.familychat.example", "34.117.59.81"),
-             ("api.weathernow.example", "104.18.32.47")]
+             ("www.streamflix.example", "203.0.113.23"),
+             ("img.streamflix.example", "203.0.113.24"),
+             ("www.photocloud.example", "203.0.113.27"),
+             ("sync.photocloud.example", "203.0.113.27"),
+             ("mail.mailhub.example", "203.0.113.28"),
+             ("www.dailynews.example", "203.0.113.22"),
+             ("play.gameportal.example", "203.0.113.26"),
+             ("www.cornerstore.example", "203.0.113.21"),
+             ("chat.familychat.example", "203.0.113.25"),
+             ("api.weathernow.example", "203.0.113.24")]
 
     def __init__(self, sink, seed=None):
         super().__init__(daemon=True, name="demo")
@@ -83407,6 +83416,7 @@ class DemoGenerator(threading.Thread):
         self.stop_flag = False
         self.t0 = time.time()
         self.port = 40000
+        self.open = []                # connections still running
 
     def stop(self):
         self.stop_flag = True
@@ -83462,12 +83472,14 @@ class DemoGenerator(threading.Thread):
         self._emit(base / self.L.Raw(quic_build_initial(
             dcid, os.urandom(4), tls_client_hello(site))))
         time.sleep(self.rng.uniform(0.018, 0.045))
-        sent = 0
-        while sent < size and not self.stop_flag:
-            chunk = min(1250, size - sent)
-            self._emit(back / self.L.Raw(b"\x40" + os.urandom(8) +
-                                  b"\x00" * (chunk - 9)))
-            sent += chunk
+
+        def push(n):
+            while n > 0 and not self.stop_flag:
+                chunk = min(1250, max(n, 40))
+                self._emit(back / self.L.Raw(b"\x40" + os.urandom(8) +
+                                             b"\x00" * (chunk - 9)))
+                n -= chunk
+        self._keep(size, push, None)
 
     def _visit(self, dev, site, sip, size=40000):
         ip, mac = dev[0], dev[1]
@@ -83495,17 +83507,51 @@ class DemoGenerator(threading.Thread):
         hello = build_client_hello(site)
         self._emit(base / self.L.TCP(sport=sp, dport=443, flags="PA", seq=seq + 1) /
                    self.L.Raw(hello))
-        sent = 0
-        s2 = 8
-        while sent < size and not self.stop_flag:
-            chunk = min(1400, size - sent)
-            self._emit(back / self.L.TCP(sport=443, dport=sp, flags="A", seq=s2) /
-                       self.L.Raw(tls_app_record(chunk)))
-            s2 += chunk
-            sent += chunk
-        self._emit(base / self.L.TCP(sport=sp, dport=443, flags="FA",
-                              seq=seq + 1 + len(hello)))
-        self._emit(back / self.L.TCP(sport=443, dport=sp, flags="FA", seq=s2))
+        s2 = [8]
+
+        def push(n):
+            while n > 0 and not self.stop_flag:
+                chunk = min(1400, max(n, 40))
+                self._emit(back / self.L.TCP(sport=443, dport=sp, flags="A",
+                                             seq=s2[0]) /
+                           self.L.Raw(tls_app_record(chunk)))
+                s2[0] += chunk
+                n -= chunk
+
+        def close():
+            self._emit(base / self.L.TCP(sport=sp, dport=443, flags="FA",
+                                         seq=seq + 1 + len(hello)))
+            self._emit(back / self.L.TCP(sport=443, dport=sp, flags="FA",
+                                         seq=s2[0]))
+        self._keep(size, push, close)
+
+    def _keep(self, size, push, close):
+        """A connection lives a while, as real ones do: most of the answer at
+        once, a trickle while it is open, the rest when it closes (median
+        20 s, a few last minutes); about one in five is never closed."""
+        first = max(40, int(size * 0.6))
+        push(first)
+        now = time.time()
+        life = min(600.0, self.rng.lognormvariate(3.0, 1.5))
+        self.open.append([now + life if self.rng.random() < 0.8 else None,
+                          now + self.rng.uniform(1.0, 6.0), size - first,
+                          push, close])
+        live = [c for c in self.open if c[0] is None or c[0] > now]
+        for c in live[:max(0, len(live) - 16)]:       # 10-25 open at once
+            c[0] = now
+
+    def _service(self):
+        now = time.time()
+        for c in list(self.open):
+            end, nxt, rest, push, close = c
+            if end is not None and now >= end:
+                push(rest)
+                if close:
+                    close()
+                self.open.remove(c)
+            elif now >= nxt:
+                push(self.rng.randint(120, 1200))
+                c[1] = now + self.rng.uniform(3.0, 12.0)
 
     def run(self):
         try:
@@ -83549,12 +83595,12 @@ class DemoGenerator(threading.Thread):
             dev = self.rng.choice(people)
             site, sip = self.rng.choice(self.SITES)
             big = dev is self.DEVICES[1] and ("video" in site or "streamflix" in site)
-            self._visit(dev, site, sip, size=self.rng.choice(
-                (8000, 20000, 60000)) * (8 if big else 1))
+            size = int(min(600000, max(1000, self.rng.lognormvariate(9.6, 1.5))))
+            self._visit(dev, site, sip, size=size * (4 if big else 1))
             if tick % 4 == 0:
                 plug = self.DEVICES[3]
                 self._emit(self.L.Ether(src=plug[1], dst=gw[1]) /
-                           self.L.IP(src=plug[0], dst="129.6.15.28") /
+                           self.L.IP(src=plug[0], dst="203.0.113.29") /
                            self.L.UDP(sport=12345, dport=123) / self.L.Raw(b"\x1b" +
                                                               b"\x00" * 47))
             if tick % 6 == 0:
@@ -83567,15 +83613,15 @@ class DemoGenerator(threading.Thread):
                 late_done = True
                 ip, mac, host, vc = self.LATE
                 self._dhcp(ip, mac, host, vc)
-                self._visit((ip, mac), "www.example.com", "93.184.215.14")
+                self._visit((ip, mac), "www.example.com", "203.0.113.21")
             if elapsed > 25 and not ftp_done:
                 ftp_done = True
                 pr = self.DEVICES[2]
                 b = self.L.Ether(src=pr[1], dst=gw[1]) / self.L.IP(src=pr[0],
-                                                     dst="34.117.59.81")
+                                                     dst="203.0.113.25")
                 self._emit(b / self.L.TCP(sport=40500, dport=21, flags="S"))
                 self._emit(self.L.Ether(src=gw[1], dst=pr[1]) /
-                           self.L.IP(src="34.117.59.81", dst=pr[0]) /
+                           self.L.IP(src="203.0.113.25", dst=pr[0]) /
                            self.L.TCP(sport=21, dport=40500, flags="SA"))
                 self._emit(b / self.L.TCP(sport=40500, dport=21, flags="PA") /
                            self.L.Raw(b"USER scanner\r\n"))
@@ -83596,6 +83642,7 @@ class DemoGenerator(threading.Thread):
                 if self.stop_flag:
                     return
                 time.sleep(0.1)
+                self._service()
 
 
 # ============================================================================

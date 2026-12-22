@@ -89,6 +89,7 @@ class Controller(QtCore.QObject):
 
     MAX_ROWS = 5000
     TICK_MS = 700
+    UPKEEP_MS = 5000
     DRAIN_ROWS = 400
 
     def __init__(self, config, identity=None, parent=None):
@@ -119,6 +120,8 @@ class Controller(QtCore.QObject):
         self.timer.timeout.connect(self._tick)
         self.row_timer = QtCore.QTimer(self)
         self.row_timer.timeout.connect(self._drain_rows)
+        self.upkeep = QtCore.QTimer(self)      # the core's lifecycle: connections close, devices go quiet
+        self.upkeep.timeout.connect(self._upkeep)
 
     # ---- the worker's interface --------------------------------------
     def effective_perf_mode(self):
@@ -153,6 +156,23 @@ class Controller(QtCore.QObject):
     def start(self):
         self.timer.start(self.TICK_MS)
         self.row_timer.start(80)
+        self.upkeep.start(self.UPKEEP_MS)
+
+    def _upkeep(self):
+        """The model's periodic work, one named step per callback (as the Tk window's). A stopped reading is left as it was."""
+        if self.data_mode not in ("live", "demo", "offline"):
+            return
+        model = self.model
+        steps = model.tick_steps()
+
+        def step():
+            if model is not self.model:
+                return
+            with gate():
+                done = next(steps, None) is None
+            if not done:
+                QtCore.QTimer.singleShot(1, self, step)
+        step()
 
     def ensure_worker(self):
         if self.worker is None or not self.worker.is_alive():
@@ -225,6 +245,7 @@ class Controller(QtCore.QObject):
 
     def shutdown(self):
         self.timer.stop()
+        self.upkeep.stop()
         self.row_timer.stop()
         self.stop_all()
         if self.worker is not None:
