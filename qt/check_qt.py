@@ -2810,6 +2810,14 @@ def m2c_map_checks():
             if any(a.intersects(b) for i, a in enumerate(boxes) for b in boxes[i + 1:]) or \
                     min(b.left() for b in boxes) < 0 or max(b.right() for b in boxes) > W or m.need_h < max(b.bottom() for b in boxes):
                 fail(f"swiss map {W}: the rows of {n} devices overlap or leave the page")
+    # states-22: after Stop no device keeps its colour (it would read as "online now")
+    keep = nmap.LIVE[0]; nmap.LIVE[0] = False
+    try:
+        ink = type("I", (), dict(t=dict(muted="#777777")))()
+        if nmap.kcol(ink, "phone") != "#777777":
+            fail("map after Stop: device marks are still drawn in their live colours")
+    finally:
+        nmap.LIVE[0] = keep
 
 
 def m2c_list_checks(win):

@@ -119,6 +119,8 @@ def ring_place(nodes, W, H, cx=None, cy=None, k=.42):
 
 
 def kcol(ink, kind):
+    if not LIVE[0]:
+        return ink.t["muted"]                              # after Stop a device's colour would read as "online now"
     ks = ink.e.kind_set(ink.style, ink.dark); g = GROUPS.get(kind, "iot")
     return {"phone": ks["device"], "computer": ks["device"], "tv": ks["other"] or ks["device"], "printer": ks["lookup"], "camera": ks["secure"], "iot": ks["other"] or ks["lookup"]}.get(g, ks["device"])
 
@@ -282,12 +284,14 @@ class Signal(M):
 class Atlas(M):
     def bg(self, ink, W, H, r):
         t = ink.t; p = ink.p
-        for x in range(0, int(W), 80):
-            ink.vl(x, 0, H, t["border"], 1, .6)
-        for y in range(0, int(H), 80):
-            ink.hl(0, W, y, t["border"], 1, .6)
+        for x in range(80, int(W) - 16, 80):              # the graticule stops at the neatline, as on a printed plate
+            ink.vl(x, 16, H - 16, t["border"], 1, .6)
+        for y in range(80, int(H) - 16, 80):
+            ink.hl(16, W - 16, y, t["border"], 1, .6)
+        p.save(); p.setClipRect(QRectF(16, 16, W - 32, H - 32))
         for k in (.17, .30, .43):
             p.setBrush(Qt.NoBrush); p.setPen(ink.e.pen(t["muted"], 1, [2, 5], .7)); p.drawEllipse(QPointF(*r), k * min(W, H) * 1.05, k * min(W, H) * 1.05)
+        p.restore()
         ink.rect(QRectF(10, 10, W - 20, H - 20), None, t["text"], 2); ink.rect(QRectF(16, 16, W - 32, H - 32), None, t["text"], .8)
 
     def edges(self, ink, nodes, r, sel):
@@ -366,7 +370,7 @@ class Fiber(M):
     def node(self, ink, n, r, sel):
         t = ink.t; x, y = n["x"], n["y"]; c = t["danger"] if n["alert"] else kcol(ink, n["kind"])
         ink.rect(QRectF(x - 34, y - 16, 68 + 0, 32), t["surf"], c, 1.5, 8)
-        for i in range(3):
+        for i in range(3 if LIVE[0] else 0):              # no lamps once nothing is watched
             ink.dot(x - 22 + i * 10, y + 8, 2, c if not n["hollow"] else t["muted"])
         glyph(ink, x + 16, y - 2, n["kind"], 18, c)
         sel_ring(ink, x, y, 20, sel)
@@ -376,7 +380,10 @@ class Fiber(M):
         t = ink.t
         ink.rect(QRectF(r[0] - 40, r[1] - 26, 80, 52), t["surf"], t["accent"], 2, 10)
         for i in range(5):
-            ink.dot(r[0] - 24 + i * 12, r[1] + 12, 2.5, t["accent"]); 
+            if LIVE[0]:
+                ink.dot(r[0] - 24 + i * 12, r[1] + 12, 2.5, t["accent"])
+            else:                                          # hollow and grey: the lamps are out
+                ink.p.setPen(ink.e.pen(t["muted"], 1)); ink.p.setBrush(Qt.NoBrush); ink.p.drawEllipse(QPointF(r[0] - 24 + i * 12, r[1] + 12), 2.5, 2.5)
         ptx(ink, r[0], r[1] - 14, T("Router"), 13, t["text"], True, align="c")
 
 
@@ -789,6 +796,8 @@ def place(style, nodes, W, H):
 
 
 def paint(ink, style, nodes, r, sel, W, H, legend=False, beg=False):
+    if not LIVE[0]:                                        # after Stop nothing may look live: links and lamps go grey
+        ink.t = dict(ink.t, accent=ink.t["muted"])
     t = ink.t; m = get(style); m.nodes = nodes; m.beg = beg
     ink.rect(QRectF(0, 0, W, H), t["bg"])
     m.bg(ink, W, H, r)
