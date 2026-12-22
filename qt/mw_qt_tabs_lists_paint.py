@@ -69,6 +69,11 @@ def total(d):
     return d.get("v", d["up"] + d["down"])
 
 
+def part_of(v, mx):
+    """A meter's true fraction, no floor (the meters draw a tick for a trace)."""
+    return min(1.0, v / mx) if v > 0 and mx > 0 else 0
+
+
 def share(d, vmax):
     """A bar's length: linear, the busiest device is a full bar, so lengths are honest (a 4% floor keeps a quiet device visible; the header says 'full bar = busiest')."""
     v = total(d)
@@ -230,14 +235,22 @@ def chip(p, x, y, s, f, fg, bg, line=None, radius=9, hpad=8, h=18, right=False):
 def segs(p, x, y, w, h, n, lit, on, off, gap=2, radius=0):
     e = E(); sw = (w - gap * (n - 1)) / n
     for s in range(n):
-        e.box(p, QRectF(x + s * (sw + gap), y, sw, h), on if s < lit else off, radius=radius)
+        e.box(p, QRectF(x + s * (sw + gap), y, sw, h), off, radius=radius)
+        part = min(1.0, lit - s)
+        if part > 0:
+            e.box(p, QRectF(x + s * (sw + gap), y, max(1.0, sw * part), h), on, radius=radius if part == 1 else 0)
 
 
 def vsegs(p, x, y, w, h, n, lit, on, off, gap=3, radius=0):
     """A vertical block meter; segments light from the bottom."""
     e = E(); sh = (h - gap * (n - 1)) / n
     for s in range(n):
-        e.box(p, QRectF(x, y + h - (s + 1) * sh - s * gap, w, sh), on if s < lit else off, radius=radius)
+        top = y + h - (s + 1) * sh - s * gap
+        e.box(p, QRectF(x, top, w, sh), off, radius=radius)
+        part = min(1.0, lit - s)
+        if part > 0:
+            ph = max(1.0, sh * part)
+            e.box(p, QRectF(x, top + sh - ph, w, ph), on, radius=radius if part == 1 else 0)
 
 
 # ---- Sleek: calm cards --------------------------------------------------------------------------------
@@ -247,10 +260,9 @@ def _card(p, x, y, w, h, sel, t, dark, radius=12):
 
 
 def _avatar(p, cx, cy_, rad, d, t, dot=True):
-    e = E(); st = "Sleek"
+    e = E()
     p.setPen(Qt.NoPen); p.setBrush(e.C(t["accent"], .14)); p.drawEllipse(QPointF(cx, cy_), rad, rad); p.setBrush(Qt.NoBrush)
-    f = e.font(st, int(rad * .95), True)
-    e.text(p, cx, cy_ - rad * .62, ini(d), f, t["accent"], "c", raw=True)
+    kind_glyph(p, cx, cy_, kind_of(d), rad * 1.15, t["accent"])
     if dot:
         e.dot(p, cx + rad * .72, cy_ + rad * .72, 5, (t["good"] if on(d) else t["muted"]) if d["active"] else t["warn"], ring=t["surf"])
 
@@ -342,11 +354,13 @@ def atlas_flow_head(p, w, h, ctx):
 def sleek_remote(p, r, d, i, vmax, sel, t, dark, st):
     e = E(); x, y, w, h = r.x() + 6, r.y() + 6, r.width() - 12, r.height() - 12
     _card(p, x, y, w, h, sel, t, dark)
-    put(p, x + 18, y + 14, e.fmt_size(total(d)), e.num_font(st, 26, True), t["text"])
-    e.hline(p, x + 18, x + w - 18, y + 54, t["border"], 1)
-    put(p, x + 18, y + 62, d["name"], e.font(st, 14, True), t["text"], w=w - 36)
+    fig, nf = e.fmt_size(total(d)), e.num_font(st, 15, True)
+    put(p, x + 16, y + 14, d["name"], e.font(st, 15, True), t["text"], w=w - 44 - tw(fig, nf))
+    put(p, x + w - 16, y + 14, fig, nf, t["text"], "r")
     sub = " · ".join(s for s in (d["ip"], sub_of(d, "remote")) if s and s != d["name"])
-    put(p, x + 18, y + 82, sub, e.font(st, 12), t["muted"], w=w - 36)
+    put(p, x + 16, y + 38, sub, e.font(st, 12), t["muted"], w=w - 32)
+    e.box(p, QRectF(x + 16, y + h - 16, w - 32, 3), t["border"], radius=1.5)
+    e.box(p, QRectF(x + 16, y + h - 16, max(1, (w - 32) * part_of(total(d), vmax)), 3), t["s1"], radius=1.5)
 
 
 # ---- Signal: departure board --------------------------------------------------------------------------
@@ -388,6 +402,11 @@ def signal_row(kind):
         for n, ((cid, _l, al), (cx, cw)) in enumerate(zip(cols, widths(fr, w - 2 * x0 - lead))):
             s, raw = val(d, kind, cid)
             xx = r.x() + x0 + lead + (cx if al == "l" else cx + cw - 12)
+            if cid == "state" and d.get("open") and d["active"] and not d.get("idle"):
+                continue
+            if cid == "dur":
+                e.box(p, QRectF(xx - 60, r.bottom() - 7, 60, 3), t["border"])
+                e.box(p, QRectF(xx - 60, r.bottom() - 7, max(1, 60 * part_of(d.get("secs", 0), d.get("_maxsecs", 1))), 3), t["accent"])
             if cid in ("state", "status"):
                 bad = (not d["active"]) or (kind == "flow" and d["status"] and not d["active"])
                 code = s
@@ -512,6 +531,8 @@ def atlas_website(p, r, d, i, vmax, sel, t, dark, st):
     if d.get("_letter"):                       # the letter stands in the margin, a hairline opens its group
         put(p, x - 2, cy2 - 15, d["_letter"], e.font(st, 22, True, families=["Sitka Text", "Georgia"]), t["accent"])
         e.hline(p, x, r.right() - 14, r.y() + 1, t["text"], 1, .4)
+    elif d.get("ranked"):
+        put(p, x - 2, cy2 - 9, "%d" % (i + 1), e.num_font(st, 14), t["accent"])
     nm = put(p, x + 28, cy2 - 15, d["name"], fn, t["text"], w=w * .4)
     right = d["pair"][1] if d.get("pair") else ""
     rw = tw(right, e.num_font(st, 14)) + 2
@@ -551,7 +572,7 @@ def atlas_remote(p, r, d, i, vmax, sel, t, dark, st):
     ref = rank_no(d, i, "%d")
     put(p, x + 12, y + 10, ref, e.font(st, 20, True, families=["Sitka Text", "Georgia"]), t["accent"])
     put(p, x + w - 12, y + 12, e.fmt_size(total(d)), e.num_font(st, 13), t["text"], "r")
-    put(p, x + 12, y + 44, d["name"], e.font(st, 14), t["text"], w=w - 24)
+    put(p, x + 12, y + 44, d["name"], e.font(st, 15, True), t["text"], w=w - 24)
     put(p, x + 12, y + 66, " · ".join(s for s in (d["ip"], sub_of(d, "remote")) if s), f, t["muted"], w=w - 24)
     e.hline(p, x + 12, x + w - 12, y + 38, t["text"], 1, .3, [1, 3])
 
@@ -686,7 +707,7 @@ def scope_remote(p, r, d, i, vmax, sel, t, dark, st):
     e.box(p, QRectF(x + 10, y + 10, 8, 8), t["good"])
     put(p, x + 26, y + 6, d["ip"], e.font(st, 14, True, role="mono"), t["text"], w=w - 36)
     put(p, x + 10, y + 28, d["name"] if d["name"] != d["ip"] else sub_of(d, "remote"), f, t["muted"], w=w - 20)
-    segs(p, x + 10, y + h - 20, w - 70, 8, 12, max(1, round(12 * share(d, vmax))), t["s1"], e.C(t["text"], .15), gap=2)
+    segs(p, x + 10, y + h - 20, w - 70, 8, 12, 12 * part_of(total(d), vmax), t["s1"], e.C(t["text"], .15), gap=2)
     put(p, x + w - 10, y + h - 24, e.fmt_size(total(d)), e.num_font(st, 12, role="mono"), t["text"], "r")
 
 
@@ -799,7 +820,7 @@ def register():
     reg("Sleek", "device", Spec("rows", 64, sleek_device, head=(26, scale_head(lambda w: (6 + (w - 12) * .56, (w - 12) * .24, w - 26)))))
     reg("Sleek", "website", Spec("tiles", 96, sleek_website, w=330))
     reg("Sleek", "flow", Spec("rows", 56, sleek_flow, head=(26, sleek_flow_head)))
-    reg("Sleek", "remote", Spec("tiles", 124, sleek_remote, w=280))
+    reg("Sleek", "remote", Spec("tiles", 88, sleek_remote, w=300))
     for k, h in (("device", 36), ("website", 36), ("flow", 36), ("remote", 36)):
         reg("Signal", k, Spec("rows", h, signal_row(k), head=(32, signal_head)))
     reg("Atlas", "device", Spec("rows", 44, atlas_device, head=(46, atlas_head_device)))

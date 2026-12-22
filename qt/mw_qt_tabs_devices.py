@@ -235,6 +235,9 @@ def form_atlas(c, title):
         for hx in range(int(r.left()) - 24, int(r.right()), 6 + 3 * i):
             p.drawLine(hx, int(r.bottom()), hx + 22, int(r.top()))
         p.restore()
+        if ww > 16 and not n.startswith(e.T_("Other (%d)").split("%")[0]):      # the number of its plate or row
+            e.box(p, QtCore.QRectF(x + 3, y + 3, 16, 16), t["bg"] if "bg" in t else t["surf"])
+            e.text(p, x + 11, y + 3, "%d" % (i + 1), c["fm"], t["text"], "c", raw=True)
         x += ww
 
 
@@ -268,12 +271,19 @@ def form_scope(c, title):
     narrow = lambda nm, v: not (w * v / c["whole"] > 60 and fm_.horizontalAdvance("%s  %s" % (pct(v, c["whole"]), nm)) <= w * v / c["whole"] - 14)
     if c["H"] >= 130 and any(narrow(_n, v) for _n, v in c["tot"]):   # a key only for the segments too narrow to name themselves
         ky = ay + 32
-        for i, (nm, v) in enumerate(c["tot"][:4]):
+        kx = x0
+        for i, (nm, v) in enumerate(c["tot"]):
             if not narrow(nm, v):
                 continue
-            kx = x0 + i * min(260, w / 4)
+            s = "%s  %s" % (pct(v, c["whole"]), e.fit(nm, c["fm"], 190))
+            sw_ = fm_.horizontalAdvance(s) + 38
+            if kx > x0 and kx + sw_ > x0 + w:
+                kx, ky = x0, ky + 20
+            if ky + 16 > c["H"]:
+                break
             e.box(p, QtCore.QRectF(kx, ky + 4, 10, 10), e.C(t["accent"], .55 if i == 0 else .32 if i == 1 else .2), t["accent"], 1)
-            e.text(p, kx + 16, ky, e.fit("%s  %s" % (pct(v, c["whole"]), nm), c["fm"], 200), c["fm"], t["muted"], raw=True)
+            e.text(p, kx + 16, ky, s, c["fm"], t["muted"], raw=True)
+            kx += sw_
 
 
 def form_fiber(c, title):
@@ -310,7 +320,8 @@ def form_blueprint(c, title):
     for i, (nm, v) in enumerate(c["tot"][:fit]):
         y = 34 + pitch * i + pitch * .42
         beg_ = sys.modules["mw_qt_tabs_lists_paint"].BEG          # Beginner: the name alone, no drawing-sheet letter
-        e.text(p, 8, y - 9, e.fit(nm, c["fb"], lw - 20) if beg_ else "%s  %s" % ("ABCDEF"[i], e.fit(nm, c["fb"], lw - 20)), c["fb"], ink, raw=True)
+        plain = beg_ or nm.startswith(e.T_("Other (%d)").split("%")[0])
+        e.text(p, 8, y - 9, e.fit(nm, c["fb"], lw - 20) if plain else "%d  %s" % (i + 1, e.fit(nm, c["fb"], lw - 20)), c["fb"], ink, raw=True)
         sub = c["subs"].get(nm, "")
         if sub and pitch >= 46:
             e.text(p, 8, y + 9, e.fit(sub, c["f"], lw), c["f"], t["muted"], raw=True)
@@ -345,10 +356,8 @@ def form_studio(c, title):
             sub = sub.split(" \u00b7 ")[0]          # the kind alone, whole, rather than kind and address cut mid-word
         if sub and two:
             e.text(p, 16, cy + 1, e.fit(sub, c["f"], lw - 20), c["f"], t["muted"], raw=True)
-        lit = max(1, int(round(n * v / c["whole"]))) if v else 0     # lit to its share of the WHOLE, like the % beside it (full strip = 100%)
-        for k in range(n):
-            col = c["cols"][0] if k < lit else e.C(t["muted"], .22)
-            e.box(p, QtCore.QRectF(x0 + k * (cell + gap), cy - 13, cell, 26), col, radius=2)
+        lit = n * v / c["whole"]                     # lit to its share of the WHOLE, like the % beside it (full strip = 100%)
+        paint_mod().segs(p, x0, cy - 13, n * (cell + gap) - gap, 26, n, lit, c["cols"][0], e.C(t["muted"], .22), gap, 2)
         if two:                                      # a tall strip stacks value over share; a short one keeps both on the bar's line
             e.text(p, c["x0"] + c["w"] - 10, cy - 17, c["val"](v), c["fb"], t["text"], "r", raw=True)
             e.text(p, c["x0"] + c["w"] - 10, cy + 1, pct(v, c["whole"]), c["f"], t["muted"], "r", raw=True)
@@ -394,12 +403,6 @@ def form_root(c, title):
         sub = c["subs"].get(nm, "")
         if sub and pitch >= 38:
             e.text(p, 8 + QtGui.QFontMetricsF(fm).horizontalAdvance("M") * 5, y + 18, ("" if beg else "`- ") + e.fit(sub, fm, c["w"] - 150), fm, e.C(t["muted"], .8), raw=True)
-    y = 26 + pitch * fit + 6                       # what the lines mean, once the rows are placed
-    for ln in ((e.T_("Each line is one row; the bar is its part of the whole."),) if beg else
-               ("# " + e.T_("Each line is one row; the meter is its part of the whole."), "# " + e.T_("Press Enter for details."))):
-        if y + 18 <= c["H"]:
-            e.text(p, 8, y, ln, fm, t["muted"], raw=True)
-            y += 18
 
 
 def form_phosphor(c, title):
@@ -569,8 +572,8 @@ class RowsView(QtTab):
         self.rows_now = []
         self._soon = QtCore.QTimer(self, singleShot=True, interval=150, timeout=self.rebuild)
         self.toolbar(fl)
-        self.count = QtWidgets.QLabel(""); self.count.setObjectName("muted")
-        fl.addWidget(self.count)
+        self.count = QtWidgets.QLabel(""); self.count.setObjectName("muted")     # the page head says the count: not twice
+        self.count.hide()
         lay.addWidget(bar)
         self.cols = Band(self, "head")
         lay.addWidget(self.cols)
@@ -685,7 +688,7 @@ class RowsView(QtTab):
         else:
             rh = spec.h
             n = len(self.rows_now or [])
-            if n and self.kind == "device" and look()[1] in ("Atlas", "Root", "Phosphor"):
+            if n and self.kind == "device" and look()[1] in ("Atlas", "Root", "Phosphor", "Sleek", "Fiber"):
                 # a few devices: each row takes its share of the page (up to 2x) instead of leaving the page empty
                 rh = int(max(spec.h, min(spec.h * 2, (max(self.height() - 230, 240) - 28) / n)))
             size = QtCore.QSize(vw, rh)
@@ -738,6 +741,21 @@ class RowsView(QtTab):
         title, detail, warn = self.headline(rows)
         self.win.set_head(self.name, title, detail, "unknown" if not live else ("warn" if warn else "ok"))
         self.count.setText(self.count_label(rows))
+        if k == "Swiss" and self.kind == "flow":
+            order = {}
+            for d in rows:
+                order.setdefault(d["ip"], len(order))
+            rows.sort(key=lambda d: order[d["ip"]])              # stable: the chosen sort holds inside a device
+            for i, d in enumerate(rows):
+                d["_first"] = not i or rows[i - 1]["ip"] != d["ip"]
+                d["_last"] = i == len(rows) - 1 or rows[i + 1]["ip"] != d["ip"]
+        if self.kind == "flow" and rows:
+            longest = max(d.get("secs", 0) for d in rows)
+            quiet = all(d.get("open") and d["active"] and not d.get("idle") for d in rows)
+            for d in rows:
+                d["_maxsecs"] = longest
+                if k == "Signal" and quiet:
+                    d["_hide"] = ("state",)
         if sig == self._sig:
             return
         self._sig = sig
@@ -880,8 +898,8 @@ class DevicesView(RowsView):
 
     def toolbar(self, fl):
         cfg = self.win.config
-        self.off = bars().Toggle(T("Show devices that left"), T("left")); self.off.setChecked(bool(cfg.get("devices.show_inactive", False)))
-        self.exp = bars().Toggle(T("Show expired"), T("expired")); self.exp.setChecked(bool(cfg.get("devices.show_expired", False)))
+        self.off = bars().Toggle(T("Show devices that left"), T("devices that left")); self.off.setChecked(bool(cfg.get("devices.show_inactive", False)))
+        self.exp = bars().Toggle(T("Show old devices"), T("old devices")); self.exp.setChecked(bool(cfg.get("devices.show_expired", False)))
         for c in (self.off, self.exp):
             c.toggled.connect(self._vis_changed)
         self.q = self.search(fl, "Filter: name, IP, MAC, maker…", "Filter devices")

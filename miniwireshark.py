@@ -36216,7 +36216,7 @@ Items ¦ Éléments ¦ Elementos
 Name A to Z ¦ Nom de A à Z ¦ Nombre de A a Z
 Nothing matches ¦ Aucun résultat ¦ Nada coincide
 Open a website on a phone and it shows up here. ¦ Ouvrez un site web sur un téléphone et il apparaît ici. ¦ Abra un sitio web en un teléfono y aparecerá aquí.
-Open for ¦ Ouverte depuis ¦ Abierta desde hace
+Open for ¦ Durée ¦ Duración
 Open the details of the selected device. ¦ Ouvrir les détails de l'appareil sélectionné. ¦ Abrir los detalles del dispositivo seleccionado.
 Peak ¦ Pic ¦ Máximo
 Press Enter for details. ¦ Appuyez sur Entrée pour les détails. ¦ Pulse Intro para ver los detalles.
@@ -36797,6 +36797,10 @@ Kinds of traffic ¦ Types de trafic ¦ Tipos de tráfico
 Share ¦ Part ¦ Parte
 %s used ¦ %s utilisés ¦ %s usados
 Share of traffic ¦ Part du trafic ¦ Parte del tráfico
+Show old devices ¦ Afficher les anciens appareils ¦ Mostrar los dispositivos antiguos
+devices that left ¦ appareils partis ¦ dispositivos que se fueron
+old devices ¦ anciens appareils ¦ dispositivos antiguos
+Share of all traffic ¦ Part de tout le trafic ¦ Parte de todo el tráfico
 Page %d of %d ¦ Page %d sur %d ¦ Página %d de %d
 Your network now ¦ Votre réseau en ce moment ¦ Su red ahora mismo
 1 device active ¦ 1 appareil actif ¦ 1 dispositivo activo

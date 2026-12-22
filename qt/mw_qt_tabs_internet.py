@@ -199,7 +199,7 @@ class ConnectionsView(NetView):
             cls = T(str(v[2])) + (" · " + T("not encrypted") if f.encrypted == "no" and f.remote_public else "")
             name = mw.translate_cell(str(v[1])).replace("  (likely)", "  " + T("(likely)"))
             out.append(dict(key=f.fid, name=name, cls=cls, ip=mw.translate_cell(str(v[0])), status=news or str(v[6]),
-                            active=not news, up=f.bytes_out, down=f.bytes_in, open=not f.closed, dur=str(v[5]),
+                            active=not news, up=f.bytes_out, down=f.bytes_in, open=not f.closed, dur=str(v[5]), secs=f.duration,
                             ranked=s in (1, 2)))
         return out
 
