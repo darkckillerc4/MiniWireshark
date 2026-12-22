@@ -2687,6 +2687,8 @@ class HelpView(QtTab):
         if self._form != "Swiss" or not self.stage.height():
             return
         want = "Swiss short" if self.stage.height() < 560 else "Swiss"
+        # over the index the questions keep their full height; the index is what scrolls
+        self.cards.setMinimumHeight(sum(c.height() for c in self.quick_cards) if want == "Swiss short" else 0)
         if want != self._shape:
             self._shape = want
             h = hm()
