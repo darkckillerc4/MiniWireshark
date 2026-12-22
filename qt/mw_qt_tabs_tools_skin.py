@@ -958,7 +958,9 @@ class CardList(PaintView):
         if it.get("kind") == "card":
             return int(cm.measure(self.c(), it, self.viewport().width())["h"])
         if it.get("kind") == "add":
-            return cm.ADD_H.get(self.key(), 56)
+            return cm.ADD_H.get(self.key(), 56) + (cm.ADD_SUB_H if it.get("first_add") and self.key() in cm.ADD_SUB else 0)
+        if self.key() == "Swiss" and self.viewport().width() > 100:
+            return cm.swiss_h(self.c(), it, self.viewport().width())
         return cm.SRC_H.get(self.key(), 56)
 
     def paint_back(self, c, p, r):

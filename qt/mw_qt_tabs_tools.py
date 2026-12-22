@@ -2196,9 +2196,6 @@ class SourcesView(QtTab):
             "computer sees itself is “Seen by this computer”; what a "
             "connected helper tells it is “Told by a helper”, shown beside "
             "it and never added to it."), 760))
-        self.buttons = []           # adding, editing, pausing: not live in this window, so no dead buttons, one plain note
-        lay.addWidget(qa.note(T(
-            "Adding, editing, pausing and removing sources is not in this window yet. Switch to Legacy to do it."), 760))
         self.tree = sk().CardList(self.win, "sourcesList", "sources")
         self.tree.setAccessibleName(T("Sources"))
         self.recon = QtWidgets.QTextBrowser()
@@ -2217,11 +2214,29 @@ class SourcesView(QtTab):
         self.detail_frame = sk().cards().CardFrame(
             self.win, T("About this source"), self.detail)
         self.joins = hm().Joins(self)
-        self.parts = {"L": self.tree, "R": self.recon_frame,
+        # no source editor in this window: one line under the list says where it is, with the way there (M-119)
+        self.listbox = QtWidgets.QWidget()
+        box = QtWidgets.QVBoxLayout(self.listbox)
+        box.setContentsMargins(0, 0, 0, 0)
+        box.setSpacing(6)
+        box.addWidget(self.tree, 1)
+        more = qa.FlowLayout(spacing=10)
+        said_ = QtWidgets.QLabel(T("To add or change a source, open the classic window."))
+        said_.setObjectName("muted")
+        self.classic_btn = QtWidgets.QPushButton(T("Open the classic window"))
+        self.classic_btn.setObjectName("helpAction")
+        self.classic_btn.setToolTip(T("This window closes."))
+        self.classic_btn.clicked.connect(lambda _c=False: self.win.open_classic())
+        more.addWidget(self.classic_btn)
+        more.addWidget(said_)
+        box.addLayout(more)
+        box.addStretch(0)
+        self.buttons = [self.classic_btn]
+        self.parts = {"L": self.listbox, "R": self.recon_frame,
                       "D": self.detail_frame, "J": self.joins}
         self.stage = QtWidgets.QWidget()
         lay.addWidget(self.stage, 1)
-        self._form = None
+        self._form = self._shape = None
         self.rows_ = []
         self.tree.selectionModel().currentChanged.connect(
             lambda *_: self._about())
@@ -2234,16 +2249,21 @@ class SourcesView(QtTab):
         h = hm()
         st = self.win.style_name()
         form = st if st in h.SRC_FORMS else "Signal / Voltage"
-        if form != self._form:
-            self._form = form
-            h.compose(self.stage, self.parts, h.SRC_FORMS[form])
+        # a narrow Swiss page: the list takes the width, the check and the detail go under it (M-226)
+        shape = "Swiss narrow" if form == "Swiss" and 0 < self.width() < 900 else form
+        if form != self._form or shape != self._shape:
+            self._form, self._shape = form, shape
+            h.compose(self.stage, self.parts, h.SRC_FORMS[shape])
         self.detail_frame.setVisible(form in h.SRC_ABOUT)
         w = h.SRC_W.get(form, 0)
+        self.recon_frame.setMinimumWidth(280 if shape == "Swiss" else 0)
         self.detail_frame.setMinimumWidth(w)
         self.detail_frame.setMaximumWidth(w or 16777215)
         c = sk().ctx(self.win)                  # the check reads in the look's own type, never a second system
         mono = form in ("Root", "Phosphor", "Scope", "Blueprint", "Signal / Voltage")
-        f = c.mono(13) if mono else QtWidgets.QApplication.font()      # the font object, not its family name: a stack's first family may not be installed
+        f = c.mono(13) if mono else QtGui.QFont(QtWidgets.QApplication.font())      # the font object, not its family name: a stack's first family may not be installed
+        if form == "Swiss":
+            f.setPixelSize(13)
         self.recon.setFont(f)
         self.recon.document().setDefaultFont(f)
         self.recon.setStyleSheet("QTextBrowser { border:0; background:transparent; }")
@@ -2262,7 +2282,7 @@ class SourcesView(QtTab):
             self.detail.setHtml(
                 f"<div style='font-size:15px'><h3>{qa.QtInspector._esc(d['name'])}</h3>"
                 f"<p>{qa.QtInspector._esc(d['gives'])}</p><p style='color:{self.win.tok('muted_fg')}'>"
-                + qa.QtInspector._esc(T("Nothing is connected yet. Adding a helper is not in this window yet; switch to Legacy to do it.")) + "</p></div>")
+                + qa.QtInspector._esc(T("To add or change a source, open the classic window.")) + "</p></div>")
             return
         esc = qa.QtInspector._esc
         ln = [(T("Gives"), d.get("gives", "")), (T("Evidence"), d.get("evidence", "")),
@@ -2328,9 +2348,9 @@ class SourcesView(QtTab):
                 updated="—", details=""))
         if len(out) <= 2:                       # no helper yet: the two kinds, as records waiting to be filled
             for nm, why in self.ADD:
-                out.append(dict(kind="add", name=T("Add %s…") % nm, gives=T(why),
+                out.append(dict(kind="add", name=nm, gives=T(why),
                                 evidence="", status=T("Not connected"), updated="—",
-                                details="", observed=False, live=False))
+                                details="", observed=False, live=False, first_add=nm == self.ADD[0][0]))
         for d in out:
             d["a11y"] = "%s: %s, %s" % (d["name"], d["evidence"], d["status"])
             d["tip"] = d["details"] or d["gives"]
@@ -2423,6 +2443,7 @@ class SourcesView(QtTab):
 
     def resizeEvent(self, ev):
         super().resizeEvent(ev)
+        self._compose()
         QtCore.QTimer.singleShot(0, self._fit)
         QtCore.QTimer.singleShot(80, self._fit)         # once the columns have settled: the words are measured at their final width
 

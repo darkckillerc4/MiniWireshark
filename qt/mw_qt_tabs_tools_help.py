@@ -492,8 +492,8 @@ SRC_FORMS = {
     "Signal / Voltage": ("v", ["R", "L", None], [0, 0, 1], 12),
     # plate: a wide ledger of numbered plates, a narrow marginal-note column beside it carrying the detail and the check
     "Atlas": ("h", ["L", ("v", ["D", "R", None], [0, 0, 1], 18)], [3, 1], 28),
-    # instrument: register, then the check and the detail as two modules side by side
-    "Scope": ("v", ["L", ("h", ["R", "D"], [1, 1], 12), None], [0, 0, 1], 12),
+    # instrument: register and the selected record side by side, the check under them
+    "Scope": ("v", [("h", ["L", "D"], [3, 1], 12), "R", None], [0, 0, 1], 12),
     # nodes: every source a node, lines join them to one hub (the check), the selected node's detail under the hub
     "Fiber": ("h", [("v", ["L", None], [0, 1], 10), "J", ("v", ["R", "D", None], [0, 0, 1], 12)], [3, 0, 2], 0),
     # drawing sheet: the schedule over two panels, the title block (the check) at the bottom edge
@@ -502,6 +502,7 @@ SRC_FORMS = {
     "Studio": ("h", ["D", ("v", ["L", "R", None], [0, 0, 1], 12)], [0, 1], 14),
     # grid: the check as a left third, register in the middle, the detail in a right third; no boxes
     "Swiss": ("h", [("v", ["R", None], [0, 1]), ("v", ["L", None], [0, 1]), ("v", ["D", None], [0, 1])], [2, 5, 2], 24),
+    "Swiss narrow": ("v", ["L", ("h", ["R", "D"], [1, 1], 24), None], [0, 0, 1], 12),
     # terminal: register, check, then the selected record as a man page
     "Root": ("v", ["L", "R", "D", None], [0, 0, 0, 1], 8),
     # text-mode windows, one per source, then the log line and the status line

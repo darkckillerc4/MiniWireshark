@@ -537,11 +537,11 @@ def hero(c, p, r, it, sel, hov, row):
 # ---------------------------------------------------------------------------
 #  Sources: a register per look
 # ---------------------------------------------------------------------------
-SRC_H = {"Sleek": 176, "Signal / Voltage": 84, "Atlas": 96, "Scope": 76,
+SRC_H = {"Sleek": 176, "Signal / Voltage": 56, "Atlas": 96, "Scope": 76,
          "Fiber": 104, "Blueprint": 76, "Studio": 80, "Swiss": 132,
          "Root": 46, "Phosphor": 150, "": 56}
-ADD_H = {"Sleek": 100, "Signal / Voltage": 84, "Atlas": 96, "Scope": 76,
-         "Fiber": 104, "Blueprint": 76, "Studio": 80, "Swiss": 132,
+ADD_H = {"Sleek": 100, "Signal / Voltage": 56, "Atlas": 96, "Scope": 76,
+         "Fiber": 104, "Blueprint": 76, "Studio": 80, "Swiss": 84,
          "Root": 46, "Phosphor": 100, "": 56}
 SRC_HEAD_H = {"Signal / Voltage": 34, "Blueprint": 30}      # the looks whose register has a header band
 
@@ -613,43 +613,53 @@ def _tile(c):
     return (t["surf"], t["text"]) if c.dark else (t["text"], t["bg"])
 
 
+def _flap(c, p, rc):
+    fill, _ink = _tile(c)
+    c.eng.box(p, rc, fill, c.t["border"] if c.dark else None, 1, 2)
+
+
+def _flap_text(c, p, rc, txt, f, col, x=12):
+    """The words of a tile in their own case, on two lines when they need them."""
+    w = rc.width() - x - 12
+    lines = c.eng.wrap(txt, f, w, 2)
+    for j, ln in enumerate(lines):
+        sk().tx(c, p, rc.x() + x, rc.center().y() + (j - (len(lines) - 1) / 2) * 17, ln, f, col, w)
+
+
 def r_signal(c, p, r, it, sel, hov, row):
-    """Departure board: every fact is a split-flap tile on its own column."""
+    """Departure board: every fact is a split-flap tile on its own column. Capitals are for the column heads only."""
     t = c.t
     e = c.eng
-    fill, ink = _tile(c)
+    _fill, ink = _tile(c)
     W = r.width()
-    xs = (14, W * .31, W * .58, W * .74, W * .87)
+    xs = sig_cols(W)
     ws = (xs[1] - xs[0] - 6, xs[2] - xs[1] - 6, xs[3] - xs[2] - 6, xs[4] - xs[3] - 6, W - xs[4] - 14)
     cy = r.center().y()
     h = 46
     if sel:
-        e.box(p, QRectF(r.x(), r.y() + 3, W, r.height() - 6), None, t["accent"], 2)
-    cells = (it["name"], it["gives"], it["evidence"], it["status"], it["updated"] if it["updated"] else "—")
+        e.box(p, QRectF(r.x(), r.y() + 2, W, r.height() - 4), None, t["accent"], 2)
+    cells = (it["name"], it["gives"], it["evidence"], it["status"], it["updated"] if it["updated"] else "\u2014")
     for i, (x, w, txt) in enumerate(zip(xs, ws, cells)):
         rc = QRectF(r.x() + x, cy - h / 2, w, h)
-        e.box(p, rc, fill, t["border"] if c.dark else None, 1, 2)
-        for hx in (rc.x() + 3.5, rc.right() - 3.5):
-            e.dot(p, hx, cy, 1.5, t["bg"], a=.8)
-        f = c.mono(14 if i not in (1, 2) else 13, True)
-        col = ink
+        _flap(c, p, rc)
+        f = c.mono(13) if i == 4 else c.f(14, True) if i == 0 else c.f(13)
         if i == 3:
             e.dot(p, rc.x() + 14, cy, 5, src_status_col(c, it) if it.get("live") else t["muted"])
-            sk().tx(c, p, rc.x() + 26, cy, txt.upper(), f, col, w - 32)
+            _flap_text(c, p, rc, txt, f, ink, 26)
             continue
-        if i == 1:                                    # what it tells us: two lines when it needs them
-            lines = e.wrap(txt.upper(), f, w - 24, 2)
-            for j, ln in enumerate(lines):
-                sk().tx(c, p, rc.x() + 12, cy + (j - (len(lines) - 1) / 2) * 16, ln, f, col, w - 24)
-            continue
-        sk().tx(c, p, rc.x() + 12, cy, txt.upper() if i != 4 else txt, f, col, w - 24)
+        _flap_text(c, p, rc, txt, f, ink)
+
+
+def sig_cols(W):
+    """The board's columns: Status is wide enough for "Demo data" in French."""
+    return (14, W * .31, W * .555, W * .705, W * .875)
 
 
 def head_signal(c, p, r, labels=None):
     t = c.t
     labs = (T("Source"), T("Gives"), T("Evidence"), T("Status"), T("Updated"))
     W = r.width()
-    xs = (14, W * .31, W * .58, W * .74, W * .87)
+    xs = sig_cols(W)
     c.eng.box(p, r, t["bg"])
     for x, lab in zip(xs, labs):
         sk().tx(c, p, r.x() + x + 12, r.center().y(), lab.upper(), c.mono(12, True), t["muted"], W * .2)
@@ -661,7 +671,6 @@ def r_atlas(c, p, r, it, sel, hov, row):
     if sel:
         c.eng.box(p, r, t["select"])
     c.eng.hline(p, r.x() + 16, r.right() - 16, r.bottom() - .5, t["border"], 1, dash=[1, 3])
-    sk().tx(c, p, r.x() + 20, r.y() + 18, "[%d]" % (row + 1), c.serif(14), t["muted"])
     f = c.serif(17, True)
     sk().tx(c, p, r.x() + 64, r.y() + 20, it["name"], f, t["text"], r.width() - 300)
     fi = c.serif(14)
@@ -677,10 +686,13 @@ def r_scope(c, p, r, it, sel, hov, row):
     cr = r.adjusted(0, 4, 0, -4)
     c.eng.paint_card(p, cr, c.st, t, selected=sel, dark=c.dark)
     sk().tx(c, p, cr.x() + 22, cr.y() + 18, "IN %d" % (row + 1), c.mono(12, True), t["accent"])
-    sk().tx(c, p, cr.x() + 80, cr.y() + 18, it["name"], c.mono(14, True), t["text"], cr.width() - 420)
-    sk().tx(c, p, cr.x() + 80, cr.y() + 42, it["gives"], c.mono(12), t["muted"], cr.width() - 420)
-    c.eng.dot(p, cr.right() - 224, cr.y() + 20, 5, src_status_col(c, it))
-    sk().tx(c, p, cr.right() - 210, cr.y() + 20, it["status"].upper(), c.mono(12, True), t["text"], 196)
+    sw = twid(c, it["status"].upper(), c.mono(12, True)) + 40          # the words run up to the status, not to a fixed slot
+    nw = cr.width() - 80 - max(sw, 120)
+    sk().tx(c, p, cr.x() + 80, cr.y() + 18, it["name"], c.mono(14, True), t["text"], nw)
+    sk().tx(c, p, cr.x() + 80, cr.y() + 42, it["gives"], c.mono(12), t["muted"], nw)
+    sx = cr.right() - max(sw, 120) + 14
+    c.eng.dot(p, sx, cr.y() + 20, 5, src_status_col(c, it))
+    sk().tx(c, p, sx + 14, cr.y() + 20, it["status"].upper(), c.mono(12, True), t["text"], sw)
 
 
 def r_fiber(c, p, r, it, sel, hov, row):
@@ -748,16 +760,39 @@ def r_studio(c, p, r, it, sel, hov, row):
     sk().tx(c, p, pl.center().x(), pl.center().y(), it["status"].upper(), c.f(12, True), src_status_col(c, it), pw - 8, "c")
 
 
+def _swiss_lines(c, it, width):
+    wide = width >= 620                            # the status has its own column; else it follows the words
+    w = max(200, width - 100 - (210 if wide else 16))
+    return (wide, w, c.eng.wrap(it["name"], c.f(19, True), w, 2),
+            c.eng.wrap("%s  /  %s" % (it["gives"], it["evidence"]), c.f(14), w, 3))
+
+
+def swiss_h(c, it, width):
+    wide, _w, name, lines = _swiss_lines(c, it, width)
+    return 30 + 23 * len(name) + 13 + 20 * len(lines) + (0 if wide else 24) + 6
+
+
 def r_swiss(c, p, r, it, sel, hov, row):
     t = c.t
     c.eng.hline(p, r.x() + 8, r.right() - 8, r.y() + 1, t["text"], 2 if row == 0 else 1, None if row == 0 else .4)
-    sk().tx(c, p, r.x() + 16, r.y() + 40, "%02d" % (row + 1), c.nf(34, True), t["text"], 80)
-    sk().tx(c, p, r.x() + 100, r.y() + 26, it["name"], c.f(19, True), t["text"], r.width() - 310)
-    for i, ln in enumerate(c.eng.wrap("%s  /  %s" % (it["gives"], it["evidence"]), c.f(14), r.width() - 330, 3)):
-        sk().tx(c, p, r.x() + 100, r.y() + 62 + i * 21, ln, c.f(14), t["muted"], r.width() - 330)
-    sk().tx(c, p, r.right() - 20, r.y() + 26, it["status"], c.f(14, True), t["text"], 190, "r")
-    if it["updated"] not in ("", "—"):
-        sk().tx(c, p, r.right() - 20, r.y() + 58, it["updated"], c.nf(13), t["muted"], 190, "r")
+    x = r.x() + 100
+    wide, w, name, lines = _swiss_lines(c, it, r.width())
+    f = c.f(19, True)
+    y = r.y() + 26
+    for ln in name:
+        sk().tx(c, p, x, y, ln, f, t["text"], w)
+        y += 23
+    y += 13
+    for ln in lines:
+        sk().tx(c, p, x, y, ln, c.f(14), t["muted"], w)
+        y += 20
+    when = it["updated"] if it["updated"] not in ("", "\u2014") else ""
+    if wide:
+        sk().tx(c, p, r.right() - 20, r.y() + 26, it["status"], c.f(14, True), t["text"], 190, "r")
+        if when:
+            sk().tx(c, p, r.right() - 20, r.y() + 58, when, c.nf(13), t["muted"], 190, "r")
+    else:
+        sk().tx(c, p, x, y + 2, "  \u00b7  ".join(x_ for x_ in (it["status"], when) if x_), c.f(14, True), t["text"], w)
 
 
 def r_root(c, p, r, it, sel, hov, row):
@@ -804,48 +839,53 @@ def _dash_box(c, p, rc, col, radius=0):
     p.restore()
 
 
+ADD_SUB = ("Signal / Voltage", "Atlas", "Swiss")      # one subhead over the rows that are not connected
+ADD_SUB_H = 30
+
+
 def add_row(c, p, r, it, sel, row):
     """A helper waiting to be connected: the same record as a source, drawn dashed and empty, in the look's own idiom."""
     t = c.t
     e = c.eng
     st = c.st if not c.legacy else ""
     n, why = it["name"], it["gives"]
+    if it.get("first_add") and st in ADD_SUB:
+        sk().tx(c, p, r.x() + 16, r.y() + ADD_SUB_H / 2 + 2, T("Not connected"), c.f(13, True), t["muted"])
+        e.hline(p, r.x() + 8, r.right() - 8, r.y() + ADD_SUB_H - 1, t["text"], 1.5)
+        r = r.adjusted(0, ADD_SUB_H, 0, 0)
     x, W = r.x(), r.width()
     mu = t["muted"]
     if st == "Sleek":
         cr = r.adjusted(0, 6, 0, -6)
         _dash_box(c, p, cr, t["border"], 14)
         cx, cy = cr.x() + 46, cr.center().y()
-        e.dot(p, cx, cy, 18, t["accent"], a=.14)
-        sk().tx(c, p, cx, cy - 1, "+", c.f(24), t["accent"], 30, "c")
+        e.dot(p, cx, cy, 16, t["surf"], ring=t["border"])
         sk().tx(c, p, cx + 40, cy - 14, n, c.f(17, True), t["text"], W - 200)
         sk().tx(c, p, cx + 40, cy + 12, why, c.f(14), mu, W - 200)
     elif st == "Signal / Voltage":
         cy = r.center().y()
-        xs = (14, W * .31, W * .58, W * .74, W * .87)
-        ws = (xs[1] - xs[0] - 6, xs[2] - xs[1] - 6, xs[3] - xs[2] - 6, xs[4] - xs[3] - 6, W - xs[4] - 14)
-        for i, (xx, w) in enumerate(zip(xs, ws)):
-            _dash_box(c, p, QRectF(x + xx, cy - 23, w, 46), t["border"], 2)
-        sk().tx(c, p, x + xs[0] + 12, cy, n.upper(), c.mono(14, True), t["text"], ws[0] - 24)
-        lines = e.wrap(why, c.mono(12), ws[1] + ws[2] - 12, 3)
-        for j, ln in enumerate(lines):
-            sk().tx(c, p, x + xs[1] + 12, cy + (j - (len(lines) - 1) / 2) * 15, ln, c.mono(12), mu, ws[1] + ws[2] - 12)
-        sk().tx(c, p, x + xs[3] + 12, cy, it["status"].upper(), c.mono(12, True), mu, ws[3] - 24)
+        name = QRectF(x + 14, cy - 23, W * .31 - 20, 46)
+        rest = QRectF(x + W * .31, cy - 23, W * .69 - 14, 46)       # the words span Gives to Updated: never cut
+        for rc in (name, rest):
+            _dash_box(c, p, rc, t["border"], 2)
+        _flap_text(c, p, name, n, c.f(14, True), mu)
+        _flap_text(c, p, rest, why, c.f(13), mu)
     elif st == "Atlas":
         e.hline(p, x + 16, x + W - 16, r.bottom() - .5, t["border"], 1, dash=[1, 3])
-        sk().tx(c, p, x + 20, r.y() + 18, "[%d]" % (row + 1), c.serif(14), mu)
+        e.dot(p, x + 34, r.y() + 20, 7, t["bg"], ring=t["border"])
         sk().tx(c, p, x + 64, r.y() + 20, n, c.serif(17, True), t["text"], W - 300)      # the same name as an occupied row; no "vacant", no italic placeholder
         fi = c.serif(14)
         fi.setItalic(True)
         for i, ln in enumerate(e.wrap(why, fi, W - 300, 2)):
             sk().tx(c, p, x + 64, r.y() + 44 + i * 18, ln, fi, mu)
-        sk().tx(c, p, x + W - 20, r.y() + 20, it["status"].lower(), fi, t["text"], al="r")
+
     elif st == "Scope":
         cr = r.adjusted(0, 4, 0, -4)
         _dash_box(c, p, cr, t["border"], 3)
         sk().tx(c, p, cr.x() + 22, cr.y() + 18, "IN %d" % (row + 1), c.mono(12, True), mu)
         sk().tx(c, p, cr.x() + 80, cr.y() + 18, n, c.mono(14, True), t["text"], cr.width() - 420)
-        sk().tx(c, p, cr.x() + 80, cr.y() + 42, why, c.mono(12), mu, cr.width() - 420)
+        for j, ln in enumerate(e.wrap(why, c.mono(12), cr.width() - 320, 2)):
+            sk().tx(c, p, cr.x() + 80, cr.y() + 40 + j * 16, ln, c.mono(12), mu, cr.width() - 320)
         e.dot(p, cr.right() - 224, cr.y() + 20, 5, t["muted"])
         sk().tx(c, p, cr.right() - 210, cr.y() + 20, it["status"].upper(), c.mono(12, True), mu, 196)
     elif st == "Fiber":
@@ -865,16 +905,17 @@ def add_row(c, p, r, it, sel, row):
         cr = r.adjusted(0, 4, 0, -4)
         _dash_box(c, p, cr, t["border"], 6)
         e.dot(p, cr.x() + 32, cr.center().y(), 10, t["bg"], ring=t["border"])
-        sk().tx(c, p, cr.x() + 130, cr.y() + 24, n.upper(), c.f(13, True), t["text"], cr.width() - 400)
-        sk().tx(c, p, cr.x() + 130, cr.y() + 46, why, c.f(13), mu, cr.width() - 400)
+        sk().tx(c, p, cr.x() + 64, cr.y() + 18, n, c.f(15, True), mu, cr.width() - 270)
+        for j, ln in enumerate(e.wrap(why, c.f(13), cr.width() - 270, 2)):
+            sk().tx(c, p, cr.x() + 64, cr.y() + 40 + j * 16, ln, c.f(13), mu, cr.width() - 270)
         sk().tx(c, p, cr.right() - 108, cr.center().y(), it["status"].upper(), c.f(12, True), mu, 176, "c")
     elif st == "Swiss":
         e.hline(p, x + 8, x + W - 8, r.y() + 1, t["text"], 1, .4)
-        sk().tx(c, p, x + 16, r.y() + 40, "%02d" % (row + 1), c.nf(34, True), t["border"], 80)
-        sk().tx(c, p, x + 100, r.y() + 26, n, c.f(19, True), t["text"], W - 310)
-        for i, ln in enumerate(e.wrap(why, c.f(14), W - 330, 3)):
-            sk().tx(c, p, x + 100, r.y() + 62 + i * 21, ln, c.f(14), mu, W - 330)
-        sk().tx(c, p, x + W - 20, r.y() + 26, it["status"], c.f(14), mu, 190, "r")
+        e.dot(p, x + 34, r.y() + 30, 13, t["bg"], ring=t["border"])
+        sk().tx(c, p, x + 100, r.y() + 20, n, c.f(19, True), t["text"], W - 120)
+        for i, ln in enumerate(e.wrap(why, c.f(14), W - 120, 2)):
+            sk().tx(c, p, x + 100, r.y() + 47 + i * 20, ln, c.f(14), mu, W - 120)
+
     elif st == "Root":
         sk().tx(c, p, x + 8, r.y() + 12, "%-2d \u251c\u2500 [ -- ]  %s" % (row + 1, n), c.mono(13, True), mu, W - 16)
         sk().tx(c, p, x + 40, r.y() + 32, why, c.mono(12), mu, W - 60)
