@@ -97,7 +97,7 @@ _M = dict(control_h=32, page_margin=24, page_margin_narrow=16)
 METRICS = {
     s: dict(_M, radius=_V2["radius"].get(s, 0), row_h=dict(Sleek=60, Signal=44, Atlas=36, Scope=34, Fiber=52, Blueprint=32, Studio=44, Swiss=52, Root=24, Phosphor=28).get(s, 40),
             gutter=dict(Swiss=24, Root=8, Phosphor=8, Blueprint=16).get(s, 16),
-            ring=dict(w=2, offset=2, kind=dict(Root="square", Phosphor="dotted", Blueprint="dotted", Swiss="square", Signal="square").get(s, "solid")))
+            ring=dict(w=2, offset=2, kind=dict(Root="square", Phosphor="dotted", Blueprint="dotted", Swiss="square", Signal="square", Scope="square").get(s, "solid")))
     for s in STYLES}
 METRICS[""] = dict(_M, radius=0, row_h=28, gutter=16, ring=dict(w=2, offset=1, kind="solid"))   # Legacy = Classic: square
 FLOOR = 12  # smallest painted text, px

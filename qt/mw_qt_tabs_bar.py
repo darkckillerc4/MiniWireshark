@@ -345,10 +345,7 @@ class StyleBar(QtWidgets.QWidget):
                 low_ = top_.darker(103)   # carries dark words: the muted count stays 4.5:1 at the foot of a second row
             g.setColorAt(0, top_); g.setColorAt(1, low_)
             p.setPen(QtGui.QPen(alpha(QtGui.QColor("#000000"), .6), 1)); p.setBrush(g)
-            p.drawRoundedRect(r.adjusted(.5, .5, -.5, -1.5), 4, 4)
-            p.setPen(Qt.NoPen); p.setBrush(alpha(mut, .6))
-            for x in (7, w - 7):
-                p.drawEllipse(QtCore.QPointF(x, h / 2), 2.4, 2.4)
+            p.drawRoundedRect(r.adjusted(.5, .5, -.5, -1.5), 4, 4)        # no screws: a dot at each end read as a state lamp
         elif k == "Swiss":                                # text only, one heavy rule and one hairline
             p.fillRect(QtCore.QRectF(0, 0, w, 3), txt); p.fillRect(QtCore.QRectF(0, h - 1, w, 1), line)
         elif k == "Phosphor":
@@ -536,8 +533,8 @@ def bar_qss(t, k, eng):
         return base + (
             "QLineEdit{background:%s;border:1px solid #000000;border-radius:3px;padding:3px 8px;min-height:22px;}"
             "QComboBox{background:%s;border:1px solid #000000;border-radius:3px;padding:2px 6px;}"
-            "QPushButton{background:%s;border:1px solid #000000;border-bottom:2px solid #000000;border-radius:3px;padding:4px 12px;}"
-            "QLabel#sbcap{font-size:12px;color:%s;}" % (bg, bg, raised, mut)) + dis
+            "QPushButton{background:%s;border:1px solid %s;border-bottom:2px solid %s;border-radius:3px;padding:4px 12px;}"
+            "QLabel#sbcap{font-size:12px;color:%s;}" % (bg, bg, raised, edge, edge, mut)) + dis
     if k == "Swiss":
         return base + (
             "QLineEdit{background:transparent;border:none;border-bottom:2px solid %s;border-radius:0;padding:2px 0;min-height:22px;}"

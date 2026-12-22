@@ -3041,6 +3041,7 @@ class Window(QtWidgets.QMainWindow):
             lbl.setText(T(full if wide else short))
             lbl.setVisible(True)
         self.cap_filter.setPlaceholderText(T("e.g. port 443"))
+        self.cap_filter.setFixedWidth(220 if wide else 120)      # a filter expression needs room to be read
         lead = getattr(self, "_lead", "")
         self.state_lead.setText(lead)
 
@@ -3167,7 +3168,15 @@ class Window(QtWidgets.QMainWindow):
         want = mw.MODERN_NAV.get(self.style_name(), ("side", ""))[0]
         if want != "side" and getattr(self, "_placed_w", 0) != self.width():
             self._placed_w = self.width()
-            QtCore.QTimer.singleShot(0, self._place_nav)
+            if self.isVisible() and not getattr(self, "_placing_nav", False):     # in this event, painting off:
+                self._placing_nav = True                                         # no frame with an empty tab row
+                self.setUpdatesEnabled(False)
+                try:
+                    self._place_nav()
+                finally:
+                    self.setUpdatesEnabled(True)
+                    self._placing_nav = False
+            QtCore.QTimer.singleShot(0, self._place_nav)     # again once the layout has settled
         elif want == "side" and self.modern_on() and \
                 getattr(self, "_placed_short", None) != (self.height() < 800):
             self._placed_short = self.height() < 800   # the rail's rows
@@ -3490,7 +3499,7 @@ class Window(QtWidgets.QMainWindow):
         title = head[0] if head else label
         folio = self.view_folio(name)
         title = {"Fiber": title.lower(), "Blueprint": title.upper(),
-                 "Phosphor": title if self.beginner_mode else title.upper() + "_"}.get(look, title)
+                 "Phosphor": title if self.beginner_mode else title.lower() + "_"}.get(look, title)      # one case: the tab's
         st = self.overall_status()
         level = head[2] if head else st.level
         detail = head[1] if head else st.headline
@@ -3959,6 +3968,7 @@ class Window(QtWidgets.QMainWindow):
         self.banner_x.setIcon(pack_icon("close", k["fg"], 16))     # a drawn mark: the "×" glyph was 8 px
         self.banner_x.setIconSize(QtCore.QSize(16, 16))
         self.banner_x.setText("")
+        self.session_btn.setText(T("Demo") + (" \u25be" if look in ("Root", "Phosphor") else ""))     # they hide the menu arrow
         terminal = look in ("Root", "Phosphor")
         self.mark.setVisible(not terminal and look != "Swiss")
         if not terminal:
