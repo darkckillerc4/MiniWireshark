@@ -33338,6 +33338,7 @@ Username ¦ Nom d'utilisateur ¦ Usuario
 Check the certificate (https) ¦ Vérifier le certificat (https) ¦ Comprobar el certificado (https)
 Trust this certificate ¦ Faire confiance à ce certificat ¦ Confiar en este certificado
 Save ¦ Enregistrer ¦ Guardar
+Start here. The Dashboard opens with what needs a look, then live traffic, devices and protocols. Click any row to see it in the Inspector. ¦ Commencez ici. Le tableau de bord s'ouvre sur ce qui mérite un coup d'œil, puis le trafic en direct, les appareils et les protocoles. Cliquez sur une ligne pour la voir dans l'inspecteur. ¦ Empiece aquí. El panel se abre con lo que conviene revisar, después el tráfico en directo, los dispositivos y los protocolos. Haga clic en una fila para verla en el inspector.
 Start here. Three questions sit at the top: Is anything wrong? Who is using the Internet? What is new? Each answer has a “Show me” link. The cards below show what's happening right now; click any card to dig in. ¦ Commencez ici. Trois questions sont en haut : Y a-t-il un problème ? Qui utilise Internet ? Quoi de neuf ? Chaque réponse a un lien « Montrer ». Les cartes en dessous montrent ce qui se passe maintenant ; cliquez sur une carte pour approfondir. ¦ Empiece aquí. Arriba hay tres preguntas: ¿Algo va mal? ¿Quién usa Internet? ¿Qué hay de nuevo? Cada respuesta tiene un enlace «Muéstrame». Las tarjetas de abajo muestran lo que pasa ahora mismo; haga clic en una tarjeta para profundizar.
 Back ¦ Retour ¦ Atrás
 Show me ¦ Montrer ¦ Muéstrame
@@ -57557,10 +57558,15 @@ def help_topics():
                     "show": tuple(show), "terms": terms})
     g = "Getting started"
     qs = {step[0]: step for step in QUICK_START}
-    add("Start here", g, qs["The Dashboard"][1] + "\n\nThe Quick Start "
-        "Guide walks through five steps with Show me buttons. Demo Mode "
-        "fills every tab with clearly labelled sample data, apart from "
-        "your real session.",
+    def start_here(_app):
+        # Modern's Dashboard has neither the three questions nor the cards
+        # the Legacy article describes
+        lead = QUICK_START_MODERN if MODERN_STATE["on"] \
+            else qs["The Dashboard"][1]
+        return (lead + "\n\nThe Quick Start Guide walks through five steps "
+                "with Show me buttons. Demo Mode fills every tab with clearly "
+                "labelled sample data, apart from your real session.")
+    add("Start here", g, start_here,
         (("The Dashboard", "dash", "card_grid"),
          ("Quick Start Guide", "do", "open_quick_start")), "welcome begin")
     add("Devices and the Inspector", g, qs["Devices and the Inspector"][1],
@@ -58124,6 +58130,10 @@ REPAIR_STEPS = (
     ("selftest", "Quick self-test"),
 )
 
+QUICK_START_MODERN = (
+    "Start here. The Dashboard opens with what needs a look, then live "
+    "traffic, devices and protocols. Click any row to see it in the "
+    "Inspector.")
 QUICK_START = (
     ("The Dashboard", "Start here. Three questions sit at the top: Is "
      "anything wrong? Who is using the Internet? What is new? Each answer "
