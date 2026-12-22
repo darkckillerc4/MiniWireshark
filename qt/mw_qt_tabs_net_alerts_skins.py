@@ -63,8 +63,13 @@ def meta(e):
     return s
 
 
+ROW_BUTTONS = True     # set by the view: False where the detail pane is always on the page and holds the actions
+
+
 def buttons(ink, x, y, e, avail=10 ** 6):
     """The two in-row actions of a serious alert: the main one and "Mark as seen"."""
+    if not ROW_BUTTONS:
+        return
     w = ink.btn(x, y, e["act_label"], e["key"], "primary", True)
     lab = T("Mark as seen")
     pad = 4 if ink.style in ("Root", "Phosphor") else 24
@@ -75,6 +80,12 @@ def buttons(ink, x, y, e, avail=10 ** 6):
 
 class Base(B().Skin):
     meaning_px = 13
+
+    def __init_subclass__(cls, **kw):
+        super().__init_subclass__(**kw)
+        rh0 = cls.__dict__.get("rh")
+        if rh0:          # without the in-row actions a serious row is that much shorter
+            cls.rh = lambda self, e, cw, board: rh0(self, e, cw, board) - (32 if serious(e) and not ROW_BUTTONS else 0)
 
     def titn(self, e, px, w, n=2, bold=True, role=None):
         """Lines a serious alert's title needs (wrapped, never elided)."""
@@ -133,7 +144,8 @@ class Signal(Base):
         t = ink.t
         ink.rect(QRectF(0, 0, W, 28), t["text"])
         x1, x2, x3 = 18, 130, W * .70
-        for x, s in ((x1, T("STATUS")), (x2, T("WHAT HAPPENED")), (x3, T("WHERE")), (W - 16, T("WHEN"))):
+        where = any(x.get("who") for x in board.entries)
+        for x, s in ((x1, T("STATUS")), (x2, T("WHAT HAPPENED")), (x3, T("WHERE") if where else ""), (W - 16, T("WHEN"))):
             ink.tx(x, 6, s.upper(), 12, t["bg"], True, "mono", align="r" if x == W - 16 else "l")
 
     def head_paint(self, ink, r, e, st):
@@ -152,7 +164,7 @@ class Signal(Base):
         if s:
             ink.rect(blk, c)
             ink.tx(blk.x() + 8, blk.y() + 4, tagword(e).upper(), 13, on(c, t), True, "mono", w=88)
-        else:
+        elif e.get("group") or e["ack"] or e["sev"] != "INFO":
             ink.rect(blk, None, t["text"], 1)
             ink.tx(blk.x() + 8, blk.y() + 4, (T("Seen") if e["ack"] else tagword(e)).upper() if not e.get("group") else T("Joined").upper(), 13, t["text"], False, "mono", w=88)
         if e.get("group"):
@@ -323,20 +335,20 @@ class Blueprint(Base):
         w = W - 2 * self.m
         if self._beg:                    # no REV column for a Beginner: it is drawing jargon
             return [self.m, self.m, self.m, self.m + 116, self.m + w * .78, self.m + w]
-        return [self.m, self.m + 54, self.m + 94, self.m + 210, self.m + w * .78, self.m + w]
+        return [self.m, self.m + 54, self.m + 54, self.m + 170, self.m + w * .78, self.m + w]
 
     def decor(self, ink, board, W, H):
         t = ink.t; self._beg = bool(board.ctx.get("beg")); c = self.cx(W)
         ink.rect(QRectF(c[0], 4, W - 2 * self.m, 26), t["raised"], t["text"], 1.2)
-        for i, (x, s) in enumerate(zip(c[:5], ("" if self._beg else T("No."), "" if self._beg else T("Rev"), T("Status"), T("What happened"), T("Where / when")))):
+        for i, (x, s) in enumerate(zip(c[:5], ("" if self._beg else T("No."), "", T("Status"), T("What happened"), T("Where / when")))):
             ink.tx(x + 8, 9, s.upper(), 12, t["text"], True, w=c[i + 1] - x - 10)
-        for x in (c[1:5] if not self._beg else c[3:5]):
+        for x in (c[2:5] if not self._beg else c[3:5]):
             ink.vl(x, 4, 30, t["text"], 1)
         yb = max([q[0].bottom() for q in board.cells] or [0]) + 1       # the register ends on its last row: a ruled stub under it reads as a cut-off row
         if not 0 < H - 26 - yb < 44:
             yb = max(H - 26, 30)
         ink.rect(QRectF(c[0], 30, W - 2 * self.m, max(yb - 30, 0)), None, t["text"], 1.2)
-        for x in (c[1:5] if not self._beg else c[3:5]):
+        for x in (c[2:5] if not self._beg else c[3:5]):
             ink.vl(x, 30, max(yb, 30), t["text"], 0.8, 0.6)
 
     def head_paint(self, ink, r, e, st):
@@ -350,15 +362,14 @@ class Blueprint(Base):
             ink.rect(r, t["select"], None, 1, 0, 0.35)
         ink.hl(r.x(), r.right(), r.bottom(), t["text"], 0.8, 0.6)
         ink.tx(c[0] + 8, r.y() + 9, "" if self._beg else "%03d" % e.get("num", e["n"]) if not e.get("group") else "---", 13, t["muted"], False, "mono", num=True)
-        if not self._beg:
-            ink.tx(c[1] + 8, r.y() + 9, chr(64 + min(26, max(1, e["count"]))) if not e.get("group") else "", 13, t["text"], False, "mono")
         stt = (T("Seen") if e["ack"] else wordof(e)) if not e.get("group") else T("Joined")
         ink.tx(c[2] + 8, r.y() + 9, stt, 13, t["text"], s, w=c[3] - c[2] - 12)
         if s:
             ink.rect(QRectF(c[2] - 2, r.y(), 3, r.height()), t["danger"] if e["sev"] == "DANGER" else t["warn_dot"])
         if e.get("group"):
             ink.chev(c[3] + 14, r.y() + 18, e.get("open"), t["text"])
-        ink.tx(c[4] + 8, r.y() + 9, e["ago"] + (" · " + e["who"] if e["who"] else ""), 12, t["text"], False, w=c[5] - c[4] - 14)
+        rep = " · ×%d" % e["count"] if e["count"] > 1 and not e.get("group") else ""
+        ink.tx(c[4] + 8, r.y() + 9, e["ago"] + (" · " + e["who"] if e["who"] else "") + rep, 12, t["text"], False, w=c[5] - c[4] - 14)
         if s:
             h0 = ink.para(c[3] + 8, r.y() + 9, e["title"], 14, t["text"], c[4] - c[3] - 34, 3, True)
             h = ink.para(c[3] + 8, r.y() + 13 + h0, e["meaning"], 13, t["text"], c[4] - c[3] - 20, 2)
@@ -415,7 +426,10 @@ class Studio(Base):
         ink.para(r.x() + 12, r.y() + 38, e["title"], 15, t["text"], c1 - 16, 4, True)
         ink.vl(r.x() + c1 + 8, r.y() + 30, r.bottom() - 12, t["rail"], 1)
         ink.para(r.x() + c1 + 22, r.y() + 38, e.get("meaning") or "", 13, t["muted"], c2 - 20, 6)
-        ink.tx(r.x() + 12, r.bottom() - 28, e["ago"], 12, t["muted"], num=True)
+        if ROW_BUTTONS:
+            ink.tx(r.x() + 12, r.bottom() - 28, e["ago"], 12, t["muted"], num=True)
+        else:                                              # no action row under it: the time sits beside the word
+            ink.tx(r.right() - 12, r.y() + 16, e["ago"], 12, t["muted"], num=True, align="r")
         buttons(ink, r.x() + c1 + 22, r.bottom() - 40, e, c2)
 
 
@@ -465,7 +479,8 @@ class Swiss(Base):
             h = ink.para(x, r.y() + 32 + h0, e["meaning"], 14, t["text"], r.width() - 8, 4)
             buttons(ink, x, r.y() + 36 + h0 + h, e, 0 if r.width() < 420 else r.width())
             if r.width() < 420:                      # a narrow column: the second action goes under the first
-                ink.btn(x, r.y() + 36 + h0 + h + 32, T("Mark as seen"), e["key"], "ack", False)
+                if ROW_BUTTONS:
+                    ink.btn(x, r.y() + 36 + h0 + h + 32, T("Mark as seen"), e["key"], "ack", False)
         else:
             h0 = ink.para(x, r.y() + 28, e["title"], 17, t["text"], r.width() - x + r.x(), 2, True, lh=22)
             if meta(e):

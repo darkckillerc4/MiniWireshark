@@ -93,7 +93,6 @@ class DetailCard(QtWidgets.QFrame):
         self.ackb = QtWidgets.QPushButton(T("Mark as seen"))
         self.copy = QtWidgets.QPushButton(T("Copy report"))
         self.more = QtWidgets.QPushButton(T("Details"))
-        self.close_btn = QtWidgets.QPushButton(T("Close"))
         self.note = self._body(); self.note.setObjectName("muted"); self.note.setText(T(txt().DISCLAIMER))
         self.parts = {}
         for name, ws in (("head", (self.sev, self.title, self.sure)), ("means", (self.h1, self.means)),
@@ -106,12 +105,11 @@ class DetailCard(QtWidgets.QFrame):
         # the real buttons live outside the scrolling text, right under it (never cut off, in any language); the
         # text takes only the height it needs, so no void opens between the words and the actions
         foot = qa.FlowLayout(spacing=8); foot.setContentsMargins(14, 4, 14, 8)
-        for b in (self.primary, self.ackb, self.copy, self.more, self.close_btn):
+        for b in (self.primary, self.ackb, self.copy, self.more):
             b.setMinimumHeight(30); foot.addWidget(b)
         outer.addLayout(foot); self.foot = foot
         under = QtWidgets.QVBoxLayout(); under.setContentsMargins(14, 0, 14, 8); under.addWidget(self.note); self.under = under
         outer.addLayout(under); outer.addStretch(1)
-        self.close_btn.hide()
         self.primary.clicked.connect(lambda: view._primary(self.key))
         self.ackb.clicked.connect(lambda: view._ack_keys([self.key]))
         self.copy.clicked.connect(lambda: view._copy(self.key))
@@ -125,7 +123,7 @@ class DetailCard(QtWidgets.QFrame):
     def arrange(self, place, st, short=False):
         """Put the four sections where this look wants them. A sheet on a short page stands its three texts side by side."""
         self.place = place
-        kind = place if place != "bottom" else "Signal" if short else st
+        kind = place if place != "bottom" else "Signal" if short or st not in GRIDS else st
         grid = GRIDS.get(kind, GRIDS["right"])
         if place == "right":
             # wider on a wide page: the same words in fewer lines, so less of them falls below a short window
@@ -413,7 +411,7 @@ class AlertsView(QtTab):
         self.ackb = QtWidgets.QPushButton(T("Mark as seen")); self.ackb.clicked.connect(self._acknowledge); fl.addWidget(self.ackb)
         self.details = QtWidgets.QPushButton(T("Details")); self.details.clicked.connect(self._open); fl.addWidget(self.details)
         self.more = QtWidgets.QPushButton(T("More")); self.more.setMenu(self._more_menu()); fl.addWidget(self.more)
-        self.count = QtWidgets.QLabel(""); self.count.setObjectName("muted"); fl.addWidget(self.count)
+        self.count = QtWidgets.QLabel(""); self.count.setObjectName("muted"); fl.addWidget(self.count); self.count.hide()   # one count: the page head's
         self.count.setToolTip(T(txt().DISCLAIMER)); self.count.setAccessibleDescription(T(txt().DISCLAIMER))
         self.bar.mark(self.ackb, essential=True); self.bar.mark(self.ack, essential=True)
         lay.addWidget(bar)
@@ -426,8 +424,6 @@ class AlertsView(QtTab):
         bl.addWidget(self.list, 1)
         self.card = DetailCard(self); bl.addWidget(self.card, 0)
         self.card.setContentsMargins(0, 0, 0, 0)
-        self.drawer_open = False                     # narrow windows: the inspector is a drawer, opened by choosing an alert
-        self.card.close_btn.clicked.connect(self._close_drawer)
         self.split = bl; self._place = "right"
         lay.addWidget(body, 1)
         self.empty = self.win.empty_state(self, "nodata", "All clear", "Anything unusual on your network shows up here.")
@@ -586,9 +582,6 @@ class AlertsView(QtTab):
         st = self.win.overall_status()
         beg = bool(self.win.beginner_mode)
         self.bar.set_beginner(beg)
-        eng_ = load_style_engine()
-        classic = eng_ is not None and not (eng_.STATE.get("style") or "")
-        self.count.setText("" if classic else T("%d listed") % len(rows))      # Classic: the section titles already count them
         self.review.setEnabled(bool(serious))
         sig = (tuple((d["key"], d["when"], d["count"], d["ack"]) for d in rows), frozenset(self._open_groups), beg,
                qa.mw.CURRENT_LOCALE if hasattr(qa.mw, "CURRENT_LOCALE") else "")
@@ -644,12 +637,7 @@ class AlertsView(QtTab):
 
     def _user_sel(self, *_a):
         self._picked = True                  # the reader chose: never move the selection under them
-        if self.narrow():
-            self.drawer_open = True
         self._sel_changed()
-
-    def _close_drawer(self):
-        self.drawer_open = False; self._sel_changed(); self.list.setFocus()
 
     def resizeEvent(self, ev):
         super().resizeEvent(ev)
@@ -660,6 +648,11 @@ class AlertsView(QtTab):
         """The one detail card goes where this look shows it."""
         st = look_now()
         place = PLACE.get(st, "right")
+        if place == "right" and self.narrow():
+            place = "bottom"                    # never a hidden drawer: what it means and what to do stay on the page
+        skins = sys.modules.get("mw_qt_tabs_net_alerts_skins")
+        if skins is not None:
+            skins.ROW_BUTTONS = place == "inline" or not st
         card = self.card
         if place != self._place:
             self._place = place
@@ -671,7 +664,7 @@ class AlertsView(QtTab):
             else:
                 card.setParent(self.body); self.split.addWidget(card, 0)
             prev = self.list
-            for b in (card.primary, card.ackb, card.copy, card.more, card.close_btn):
+            for b in (card.primary, card.ackb, card.copy, card.more):
                 QtWidgets.QWidget.setTabOrder(prev, b); prev = b
         self.split.setDirection(QtWidgets.QBoxLayout.TopToBottom if place == "bottom" else QtWidgets.QBoxLayout.LeftToRight)
         card.arrange(place, st)
@@ -688,10 +681,8 @@ class AlertsView(QtTab):
         k = self.list.cur
         a = al.get(k)
         d = self._rows.get(k)
-        place = self._put_card()
-        drawer = place == "right" and self.narrow()
-        self.card.close_btn.setVisible(drawer)
-        if a is None or d is None or (drawer and not self.drawer_open):
+        self._put_card()
+        if a is None or d is None:
             self.card.setVisible(False); self.list.relayout(); return
         self.card.setVisible(True)
         info = txt().MEANING.get(a.kind, txt().GENERIC)
