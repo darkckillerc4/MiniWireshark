@@ -540,7 +540,7 @@ class Swiss(Base):
 class Root(Base):
     m, gap, head_h, row = 8, 0, 26, 22
 
-    X1, X2 = 150, 360                       # name column, detail column (the status word needs 12 characters: "desconocido")
+    X1, X2 = 130, 440                       # name column, detail column (the status word needs 11 characters: "not run yet")
 
     def _x2(self, e):
         return 178 if e.get("beg") else self.X2       # Beginner: the plain title on one line, the detail under it
@@ -551,7 +551,8 @@ class Root(Base):
     def rh(self, e, cw, board):
         if e.get("idle"):
             return 30                        # the stopped page is a calm, roomy list, not a cramped one
-        return 4 + 18 * (max(1, len(self._ls(e, cw))) + (1 if e.get("beg") else 0)) + (20 if tail(e) else 0)
+        lines = max(1, len(self._ls(e, cw))) + (1 if e.get("beg") else 0)
+        return 4 + 18 * max(lines, 2) + (20 if tail(e) else 0)      # two lines at least: the name, its unit under it
 
     def head_paint(self, ink, r, e, st):
         if e.get("beg"):                    # a plain word, not a command
@@ -563,10 +564,12 @@ class Root(Base):
         t = ink.t; k = e["sev"]; y = r.y() + (4 if e.get("idle") else 0)
         c = {"danger": t["danger"], "warning": t["warn"], "info": t["muted"], "ok": t["text"], "unknown": t["muted"]}[k]
         fg = t["text"]
+        if loud(e) and not st.sel:                  # the failing check stands in its own box
+            ink.rect(QRectF(r.x() - 4, r.y(), r.width() + 8, r.height() - 2), None, c, 1.5)
         if st.sel:
             ink.rect(QRectF(r.x() - 4, y, r.width() + 8, r.height()), t["text"]); c = fg = t["bg"]
         ink.dot(r.x() + 7, y + 11, 5, c) if k in ("ok", "info") else (ink.rect(QRectF(r.x() + 2, y + 6, 10, 10), None, c, 1.5) if k == "unknown" else ink.dot(r.x() + 7, y + 11, 5, c))
-        wd = {"danger": T("failed"), "warning": T("degraded"), "ok": T("active"), "info": T("active"), "unknown": T("unknown")}[k]
+        wd = {"danger": "FAIL", "warning": "warn", "ok": "ok", "info": "ok", "unknown": "--"}[k]     # as a unit list prints them
         if e.get("beg"):
             wd = word(e)
         elif e.get("stale") and k == "unknown":
@@ -584,10 +587,11 @@ class Root(Base):
         if e.get("idle"):                    # plain name first; the dotted name only as a dim suffix when it fits
             ink.tx(nx, y + 2, e["title"], 14, fg, False, "mono", w=r.width() - self.X1 - 12)
             return
-        ink.tx(nx, y + 2, e["key"] + ".check", 14, fg, False, "mono", w=self.X2 - self.X1 - 10)
+        ink.tx(nx, y + 2, e["title"], 14, fg, loud(e), "mono", w=self.X2 - self.X1 - 12)          # plain words first
+        ink.tx(nx, y + 20, e["key"] + ".check", 12, fg if st.sel else t["muted"], False, "mono", w=self.X2 - self.X1 - 12)
         self.multi(ink, r.x() + self.X2, y + 2, dl, 14, fg, 18, False, "mono")
         if tail(e):
-            ink.tx(nx, y + 4 + 18 * max(1, len(dl)), "-> " + e["todo"], 14, fg, False, "mono", w=r.width() - self.X1 - 12)
+            ink.tx(r.x() + self.X2, y + 4 + 18 * max(2, len(dl)), "-> " + e["todo"], 14, fg, False, "mono", w=r.width() - self.X2 - 12)
 
 
 # ---------------------------------------------------------------- Phosphor: SYSTEM DIAGNOSTICS
