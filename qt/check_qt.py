@@ -2810,6 +2810,10 @@ def m2c_map_checks():
             if any(a.intersects(b) for i, a in enumerate(boxes) for b in boxes[i + 1:]) or \
                     min(b.left() for b in boxes) < 0 or max(b.right() for b in boxes) > W or m.need_h < max(b.bottom() for b in boxes):
                 fail(f"swiss map {W}: the rows of {n} devices overlap or leave the page")
+    # M-024: a small network is a line each, busiest first, so a figure is never two devices added together
+    ns = nodes(7); m = nmap.Signal(); m.place(ns, 976, 450)
+    if [len(g) for _k, g in m.lanes] != [1] * 7 or [g[0]["w"] for _k, g in m.lanes] != sorted((q["w"] for q in ns), reverse=True):
+        fail("signal map: the lines are not one device each, busiest first")
     # states-22: after Stop no device keeps its colour (it would read as "online now")
     keep = nmap.LIVE[0]; nmap.LIVE[0] = False
     try:

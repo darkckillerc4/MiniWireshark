@@ -228,27 +228,35 @@ class Signal(M):
         for n in nodes:
             groups.setdefault(GROUPS.get(n["kind"], "iot"), []).append(n)
         cap = max(2, int((W - 560) // 150)); lanes = []
-        for g, ns in groups.items():
-            for i in range(0, len(ns), cap):
-                lanes.append((g, ns[i:i + cap]))
+        if len(nodes) <= 10:                               # a small network: a line each, so every figure is one device's
+            lanes = [(GROUPS.get(n["kind"], "iot"), [n]) for n in sorted(nodes, key=lambda n: -n["w"])]
+        else:
+            for g, ns in groups.items():
+                for i in range(0, len(ns), cap):
+                    lanes.append((g, ns[i:i + cap]))
         self.lanes = lanes; nl = max(1, len(lanes)); step = min(120, (H - 100) / nl)
         self.W = W; sx = min(260, (W - 560) / max(1, max([len(l[1]) for l in lanes] + [1])))
         for li, (g, ns) in enumerate(lanes):
             y = ry + (li - (nl - 1) / 2) * step
             for j, n in enumerate(ns):
                 n["x"], n["y"] = 290 + j * sx, y
+        if len(nodes) <= 10:                               # each line ends beside its own row of the figures
+            for n in nodes:
+                n["x"] = max(330, W - 420)
         self.ry = ry
         return (rx, ry)
 
     def edges(self, ink, nodes, r, sel):
-        t = ink.t; p = ink.p; ks = ink.e.kind_set(ink.style, ink.dark)
+        t = ink.t; p = ink.p
+        top = max([sum(n["w"] for n in ns) for _g, ns in self.lanes] + [1])
         for li, (g, ns) in enumerate(self.lanes):
             if not ns:
                 continue
-            y = ns[0]["y"]; col = [t["accent"], ks["lookup"], ks["secure"], ks["other"] or t["info"], ks["device"]][li % 5]
-            pa = QPainterPath(QPointF(*r)); pa.lineTo(150, r[1]); d = abs(y - r[1]); pa.lineTo(150 + d, y) if d else None; pa.lineTo(ns[-1]["x"], y)
-            p.setBrush(Qt.NoBrush); p.setPen(ink.e.pen(col, 9)); p.drawPath(pa)
-            p.setPen(ink.e.pen(t["bg"], 3)); p.drawPath(pa)
+            y = ns[0]["y"]; col = t["accent"]                      # one colour, the key's bar; thickness is the data
+            wide = 5 + 7 * math.sqrt(sum(n["w"] for n in ns) / top)
+            pa = QPainterPath(QPointF(*r)); pa.lineTo(150, r[1]); d = abs(y - r[1]); pa.lineTo(min(150 + d, ns[0]["x"] - 24), y) if d else None; pa.lineTo(ns[-1]["x"], y)
+            p.setBrush(Qt.NoBrush); p.setPen(ink.e.pen(col, wide)); p.drawPath(pa)
+            p.setPen(ink.e.pen(t["bg"], wide / 3)); p.drawPath(pa)
 
     def node(self, ink, n, r, sel):
         t = ink.t; x, y = n["x"], n["y"]
@@ -370,21 +378,14 @@ class Fiber(M):
     def node(self, ink, n, r, sel):
         t = ink.t; x, y = n["x"], n["y"]; c = t["danger"] if n["alert"] else kcol(ink, n["kind"])
         ink.rect(QRectF(x - 34, y - 16, 68 + 0, 32), t["surf"], c, 1.5, 8)
-        for i in range(3 if LIVE[0] else 0):              # no lamps once nothing is watched
-            ink.dot(x - 22 + i * 10, y + 8, 2, c if not n["hollow"] else t["muted"])
-        glyph(ink, x + 16, y - 2, n["kind"], 18, c)
+        glyph(ink, x, y, n["kind"], 18, c)
         sel_ring(ink, x, y, 20, sel)
         lab(ink, n, x + 42, y - 8, "l", 12, None, None, 190)
 
     def router(self, ink, r):
         t = ink.t
         ink.rect(QRectF(r[0] - 40, r[1] - 26, 80, 52), t["surf"], t["accent"], 2, 10)
-        for i in range(5):
-            if LIVE[0]:
-                ink.dot(r[0] - 24 + i * 12, r[1] + 12, 2.5, t["accent"])
-            else:                                          # hollow and grey: the lamps are out
-                ink.p.setPen(ink.e.pen(t["muted"], 1)); ink.p.setBrush(Qt.NoBrush); ink.p.drawEllipse(QPointF(r[0] - 24 + i * 12, r[1] + 12), 2.5, 2.5)
-        ptx(ink, r[0], r[1] - 14, T("Router"), 13, t["text"], True, align="c")
+        ptx(ink, r[0], r[1] - 8, T("Router"), 13, t["text"], True, align="c")
 
 
 # ------------------------------------------------------------------ Blueprint: a floor plan sheet with balloons and dimensions
@@ -407,7 +408,7 @@ class Blueprint(M):
     def edges(self, ink, nodes, r, sel):
         t = ink.t
         for n in nodes:
-            ink.p.setPen(ink.e.pen(t["text"], 1.2, [6, 3] if not n["hollow"] else [2, 3], .75)); ink.p.drawLine(QPointF(*r), QPointF(n["x"], n["y"]))
+            ink.p.setPen(ink.e.pen(t["text"], edge_w(n), [6, 3] if not n["hollow"] else [2, 3], .75)); ink.p.drawLine(QPointF(*r), QPointF(n["x"], n["y"]))
         for n in nodes:              # every figure after every line: no later line runs through a figure
             if n.get("w"):
                 # the figure sits where no other device's name or balloon is: try along the line from the middle outwards
