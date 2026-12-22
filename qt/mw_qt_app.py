@@ -903,7 +903,7 @@ class CrtLayer(QtWidgets.QWidget):
         self.setAttribute(Qt.WA_TransparentForMouseEvents)
         self.setFocusPolicy(Qt.NoFocus)
         self._cache = None
-        self._boot, self._shown, self._was_on = [], 0, False
+        self._boot, self._shown = [], 0
         self._timer = QtCore.QTimer(self)
         self._timer.timeout.connect(self._step)
         self._fade = QtCore.QTimer(self)
@@ -946,13 +946,8 @@ class CrtLayer(QtWidgets.QWidget):
             self.raise_()
             self._cache = None
             self.update()
-            if not self._was_on:
-                self.boot(["[ OK ] " + T(x) for x in (
-                    "capture engine", "device table", "alert rules",
-                    "display")], 40, 700)
         elif self._boot:
             self._end_boot()
-        self._was_on = on
         self._glow(on)
 
     def _glow(self, on):
@@ -990,8 +985,10 @@ class CrtLayer(QtWidgets.QWidget):
         if not self.wanted():
             return
         w, h = self.width(), self.height()
-        if self._cache is None or self._cache.size() != self.size():
-            pm = QtGui.QPixmap(self.size())
+        dpr = self.devicePixelRatioF()
+        if self._cache is None or self._cache.size() != self.size() * dpr:
+            pm = QtGui.QPixmap(self.size() * dpr)
+            pm.setDevicePixelRatio(dpr)
             pm.fill(Qt.transparent)
             q = QtGui.QPainter(pm)
             line = QtGui.QColor(0, 0, 0, 22)
@@ -3292,7 +3289,9 @@ class Window(QtWidgets.QMainWindow):
         self.msg_btn.setProperty("unread", bool(n))
         k = getattr(self, "shell_k", None)
         if n and k:
-            pm = QtGui.QPixmap(10, 10)
+            dpr = self.devicePixelRatioF()        # crisp at 125 % to 200 %
+            pm = QtGui.QPixmap(round(10 * dpr), round(10 * dpr))
+            pm.setDevicePixelRatio(dpr)
             pm.fill(Qt.transparent)
             pt = QtGui.QPainter(pm)
             pt.setRenderHint(QtGui.QPainter.Antialiasing)
@@ -6204,7 +6203,8 @@ def run(core, config, identity=None, action=None, argv=None,
     win.resize(*size)
     if start_geometry:              # open centred on the loader
         try:
-            x, y, w, h = [int(v) for v in start_geometry]
+            dpr = app.primaryScreen().devicePixelRatio()   # Tk says pixels,
+            x, y, w, h = [round(int(v) / dpr) for v in start_geometry]   # Qt not
             scr = app.primaryScreen().availableGeometry()
             nx = max(scr.left(), min(x + (w - size[0]) // 2,
                                      scr.right() - size[0]))
@@ -6221,6 +6221,7 @@ def run(core, config, identity=None, action=None, argv=None,
     if fade:
         win.setWindowOpacity(0.0)
     win.show()
+    win._place_nav()      # the tabs are in the first painted frame
     QtCore.QTimer.singleShot(0, win.focus_view)   # the same start focus
                                                   # in every look
 

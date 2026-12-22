@@ -212,7 +212,7 @@ person made it (explicit 880 x 560 floor); the toolbar collapses instead.
   `root@mw:~/view#` + `./view` + `# summary`, Phosphor `> TITLE_` (1.06 Hz cursor,
   still under reduced motion).
 * Phosphor CRT layer: scanlines, vignette, a 0.4 px red/blue fringe and a 6 px
-  glow on headings, `[ OK ]` boot lines (40 ms stagger at start, 200 ms on a view
+  glow on headings, `[ OK ]` boot lines (not at start, the loading screen is the boot; 200 ms on a view
   open); all off under `reduced_motion()` or `appearance.crt_layer = False`
   (`appearance.crt_boot = False` mutes only the boot lines).
 * `qt/check_qt.py` prints a greyscale similarity score per view and size, the
