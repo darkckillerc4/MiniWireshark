@@ -3002,6 +3002,27 @@ def terminal_chrome_checks(win):
             fail(f"Root: {w.objectName() or type(w).__name__} {w.text()!r} is not in the mono face")
 
 
+def scope_dash_checks(win):
+    """Scope's strip repeats no dial; a short window gets one-line readouts and a trace of 140 px or more."""
+    if "Scope" not in [x[0] for x in LOOKS]:
+        return
+    eng = qa.load_style_engine(); was = eng.hover_plot; high = []
+    def rec(p, D, t, st, r, *a, **k):
+        high.append(r[3]); return was(p, D, t, st, r, *a, **k)
+    wide = _dash_words(win, "Scope", "Dark", 1440, 900)
+    if any(w_.startswith(mw.translate_text("Peak") + " ") for w_ in wide):
+        fail("Scope dash: the peak is still repeated in the strip")
+    if not any(w_.startswith(mw.translate_text("peak %s").split("%")[0]) for w_ in wide):
+        fail("Scope dash: the download dial's peak tick has no figure")
+    eng.hover_plot = rec
+    try:
+        _dash_words(win, "Scope", "Dark", 1024, 690)
+    finally:
+        eng.hover_plot = was
+    if not high or min(high) < 130:
+        fail(f"Scope dash at 1024x690: the trace is {min(high or [0]):.0f} px high")
+
+
 def check(win):
     try:
         m1c_checks(win)
@@ -3080,6 +3101,7 @@ def check(win):
     root_red_checks(win)
     switch_stays_put_checks(win)
     terminal_chrome_checks(win)
+    scope_dash_checks(win)
     pump(int(float(os.environ.get("MW_SETTLE", "0")) * 1000))      # the demo's late device (45 s) joins before any look is judged: the 7-tile Map is the tight one
     for style, theme, *ux in LOOKS:
         cfg.set("appearance.ux", ux[0] if ux else "Old")

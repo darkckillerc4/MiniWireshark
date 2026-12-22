@@ -1437,7 +1437,7 @@ def need_atlas(w):
 
 
 # ---------------------------------------------------------------- Scope: an instrument panel, three gauges and a trace strip
-def _gauge(p, cx, cy, r, frac, label, value, unit, st, t, peak=None, col=None, top=None):
+def _gauge(p, cx, cy, r, frac, label, value, unit, st, t, peak=None, col=None, top=None, peak_text=None):
     col = col or t["s1"]
     p.save(); p.setRenderHint(QPainter.Antialiasing)
     a0, span = 200, 220  # degrees, sweep clockwise (Qt angles are counter-clockwise: use negative sweep)
@@ -1453,6 +1453,9 @@ def _gauge(p, cx, cy, r, frac, label, value, unit, st, t, peak=None, col=None, t
     if peak is not None:
         ang = math.radians(a0 - span * max(0, min(peak, 1))); p.setPen(pen(t["text"], 2))   # the session peak is a neutral tick: warn colours are reserved for status
         p.drawLine(QPointF(cx + (r - 2) * math.cos(ang), cy - (r - 2) * math.sin(ang)), QPointF(cx + (r + 6) * math.cos(ang), cy - (r + 6) * math.sin(ang)))
+        if peak_text:      # the figure the tick stands for, at the tick
+            co, si = math.cos(ang), math.sin(ang)
+            text(p, cx + (r + 18) * co, cy - (r + 18) * si - 8, peak_text, font(st, FLOOR, role="mono"), t["muted"], "l" if co > .3 else "r" if co < -.3 else "c", raw=True)
     p.restore()
     if STATE.get("idle"): p.setOpacity(1)      # the dial is dimmed, its words are not
     if top:   # the dial's own full scale, in words: the three dials do not share one
@@ -1477,7 +1480,7 @@ def scope(p, D, t, dark, st, w, h):
         text(p, m + 24, yy, ln, mono(T14), t["muted"], raw=True); yy += 20
     y = yy + 10
     pmin = 500      # the least the instruments need; below the fold the panel is cut to end above the action buttons, never through them
-    panel_h = (h - y - 56) if not narrow else 560
+    panel_h = (h - y - 14) if not narrow else 560      # the trace takes the free height, down to the buttons
     vh_ = STATE.get("vh") or 0
     wide_short = bool(vh_) and not narrow and y + pmin > vh_ - 6      # too short for the instruments AND the devices: the devices list goes (it is the Devices page), never a row under the fold
     if vh_ and not narrow and y + panel_h > vh_ - 6 and not wide_short: panel_h = vh_ - 6 - y
@@ -1489,7 +1492,7 @@ def scope(p, D, t, dark, st, w, h):
     inner = paint_card(p, pr, st, t, T_("Your network now") if STATE.get("beginner") else "Instruments", dark=dark)
     ix, iy, iw, ih = inner.x(), inner.y() + 2, inner.width(), inner.height()
     # readout strip
-    strip = (T_("Devices") + " %d" % D.active(), T_("Alerts") + " " + D.alert_txt, pk_stat(D)[0] + " " + pk_stat(D)[1], T_("Peak") + " " + fmt_rate(D.max))
+    strip = (T_("Devices") + " %d" % D.active(), T_("Alerts") + " " + D.alert_txt)      # packets have a dial, the peak is at the download dial
     if STATE.get("beginner"):
         _na = D.active()
         strip = ((T_("1 device active") if _na == 1 else T_("%d devices active") % _na),
@@ -1506,6 +1509,7 @@ def scope(p, D, t, dark, st, w, h):
         if si < len(strip) - 1: vline(p, sx - 12, iy, iy + 18, t["border"], 1)      # 12 px of air on each side
     iy += 34
     # gauges
+    short = 0 < (STATE.get("vh") or 0) < 600      # a window under 800 px high: the dials become one line and the trace gets the height
     gr = min(88, int(iw / 3 / 2.4)) if not narrow else 48
     gap = iw / 3
     idle = bool(STATE.get("idle"))
@@ -1513,18 +1517,30 @@ def scope(p, D, t, dark, st, w, h):
         p.save(); p.setOpacity(.42)
     for k, (lab, val, mx, pk) in enumerate((("Download", D.now_down, D.top, D.max), ("Upload", D.now_up, nice(max(D.up_max + [1]) * 1.1), D.up_peak), (pk_stat(D)[0], D.now_pk, max(100, nice(max(D.pk_mean + [1]) * 1.2)), None))):
         v_, u_ = (split_rate(val) if k < 2 else pk_stat(D)[1:])
+        if short:      # name, figure and a bar against its own full scale
+            x0 = ix + gap * k; cl = t["s1"] if k == 0 else t["s2"] if k == 1 else t["text"]
+            nw_ = text(p, x0, iy, T_(lab), font(st, T12, True, role="mono"), cl, raw=True)
+            text(p, x0 + nw_ + 10, iy - 2, "%s %s" % (v_, u_), num_font(st, T14, True, role="mono"), t["text"], raw=True)
+            if k == 0 and D.max:      # the peak, at the far end of the download bar
+                text(p, x0 + gap - 20, iy, T_("peak %s") % fmt_rate(D.max), font(st, FLOOR, role="mono"), t["muted"], "r", raw=True)
+            box(p, (x0, iy + 22, gap - 20, 6), t["border"]); box(p, (x0, iy + 22, (gap - 20) * max(0.01, min(val / mx if mx else 0, 1)), 6), cl)
+            full = (fmt_rate(mx) if k < 2 else None if STATE.get("beginner") else "%d pkt/s" % mx)
+            if full:
+                cap_ = (T_("dial goes to %s") if STATE.get("beginner") else T_("full scale %s")) % full
+                text(p, x0, iy + 32, fit(cap_, font(st, FLOOR, role="mono"), gap - 12), font(st, FLOOR, role="mono"), t["muted"], raw=True)
+            continue
         _gauge(p, ix + gap * (k + .5), iy + gr + 24, gr, val / mx if mx else 0, T_(lab), v_, u_, st, t, peak=(min(pk / mx, 1) if pk else None), col=t["s1"] if k == 0 else t["s2"] if k == 1 else t["text"],
-               top=(fmt_rate(mx) if k < 2 else None if STATE.get("beginner") else "%d pkt/s" % mx))
+               top=(fmt_rate(mx) if k < 2 else None if STATE.get("beginner") else "%d pkt/s" % mx), peak_text=(T_("peak %s") % fmt_rate(D.max) if k == 0 and D.max else None))
     if idle:
         p.restore()
-        for k in range(3):
+        for k in range(0 if short else 3):
             text(p, ix + gap * (k + .5), iy + gr + 24 + (92 if not narrow else 88), T_("Last reading"), font(st, FLOOR, role="mono"), t["muted"], "c", raw=True)
-    iy += gr + 24 + (96 if not narrow else 90) + 12     # straight under the gauge captions: no dead band
+    iy += 56 if short else gr + 24 + (96 if not narrow else 90) + 12     # straight under the gauge captions: no dead band
     # trace strip: kept small, the graticule is the point
     rem = inner.y() + ih - iy
     show_dev = not wide_short
     if narrow and vh_:
-        show_dev = rem - 26 - 56 >= 96          # the three busiest devices only when the trace keeps a decent height
+        show_dev = rem - 26 - 56 >= (140 if short else 96)          # the three busiest devices only when the trace keeps a decent height
         th = max(70, rem - 30 - (56 if show_dev else 0))
     else:
         th = max(100 if wide_short else 110, ih - (iy - inner.y()) - (100 if show_dev else 26)) if not narrow else 100
