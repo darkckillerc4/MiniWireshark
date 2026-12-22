@@ -2377,6 +2377,46 @@ def narrow_list_checks(win):
             fail(f"{style}: the device list stops short without saying so")
 
 
+def dash_said_once_checks(win):
+    """Dashboard: a count, a name and "active" are written once; the blank before the first sample is named; Signal's
+    traffic is in the first view of a short window."""
+    eng = qa.load_style_engine()
+    if eng is None:
+        return
+    series = [4000, 9000, 12000] * 4
+    devs = [dict(name=n, ip="", up=100 * i, down=1000 * i, state="ACTIVE", key=i, gateway=False, cls=c, unnamed=False)
+            for i, (n, c) in enumerate((("This computer", "This computer"), ("Phone", "iPhone")), 1)]
+    d = dict(bytes_down=series, bytes_up=[v // 60 for v in series], packets=[v // 500 for v in series], devices=devs,
+             protocols=[("TLS", 5000)], sites=[], alerts=[], live=True,
+             status=dict(headline="3 things to check", detail="One, two, three.", level="warn", count=3))
+    for style in ("Sleek", "Signal / Voltage"):
+        cfg.set("appearance.mode", "Modern"); cfg.set("appearance.modern_style", style); cfg.set("appearance.theme", "Light")
+        mw.set_modern("Modern", style); win.apply_style(); pump(200)
+        said = []
+        orig = eng.text
+        eng.text = lambda p, x, y, s_, *a, **k: (said.append((str(s_), y)), orig(p, x, y, s_, *a, **k))[1]
+        img = QtGui.QImage(1024, 900, QtGui.QImage.Format_ARGB32_Premultiplied)
+        q = QtGui.QPainter(img)
+        was_vh = eng.STATE.get("vh")
+        eng.STATE["vh"] = 470
+        try:
+            eng.paint_dashboard(q, 1024, 900, d)
+        finally:
+            q.end(); eng.text = orig; eng.STATE["vh"] = was_vh
+        words = [w_ for w_, _y in said]
+        if words.count("This computer") > words.count("Phone"):      # (the fold pass draws every word twice)
+            fail(f"{style} dash: 'This computer' is written under 'This computer'")
+        if "no data before this" not in words:
+            fail(f"{style} dash: the empty left of the chart is not named")
+        if style != "Sleek":
+            if "3 things to check" in words:
+                fail("Signal dash: the count is written beside the big count")
+            if "active" in words:
+                fail("Signal dash: 'active' on every row")
+            if not any(w_ == "Traffic" and y < 470 for w_, y in said):
+                fail("Signal dash at 1024: the traffic is not in the first view")
+
+
 def phosphor_readout_checks(win):
     """Phosphor says what a full bar is once; under 1100 px the readout's figures are also on the scope, in the first view."""
     eng = qa.load_style_engine()
@@ -3335,6 +3375,7 @@ def check(win):
     upload_chart_checks(win)
     beginner_protocol_checks(win)
     phosphor_readout_checks(win)
+    dash_said_once_checks(win)
     narrow_list_checks(win)
     legacy_dash_checks(win)
     header_focus_checks(win)
