@@ -2161,15 +2161,20 @@ class SecurityView(QtTab):
         shim, fold = self._page()
         self.fold_btn.setText(fold)
         cards = cm().parse(shim.parts, bool(self.win.beginner_mode))
+        never = self.win.data_mode == "idle" and self.win.last_reading_age() is None
+        if never:                       # nothing was ever read: no verdict about it (M-277)
+            cards = []
         stt = self.win.overall_status()
         own = cm().counts(cards)
         own_n = own["danger"] + own["warning"]
         # the page states its own count, then how it relates to the one total
         head = (T("1 thing to look at here") if own_n == 1 else T("%d things to look at here") % own_n) \
             if own_n else T("Nothing to look at here")
+        if never:
+            head = T("Nothing checked yet")
         here = head
         other = stt.count - own_n                     # the rest of the overall count lives on other pages: say so, not "N in all"
-        if stt.count and other > 0:
+        if stt.count and other > 0 and not never:
             head += " · " + (T("1 more on other pages") if other == 1 else T("%d more on other pages") % other)
         if self.win._heads.get("security", ("", "", "", ""))[1:] != (head, stt.level):      # the page head states the same count as the card under it, never the overall total beside it
             self.win.set_head("security", qa.split_emoji(self.win.tab_label("security"))[1], head, stt.level)

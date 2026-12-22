@@ -1028,8 +1028,9 @@ class ProtoDelegate(QtWidgets.QStyledItemDelegate):
         p.setRenderHint(QtGui.QPainter.Antialiasing)
         # cover the plain text the base paint drew
         bg = idx.data(Qt.BackgroundRole)
+        stripe = bool(opt.features & QtWidgets.QStyleOptionViewItem.Alternate)     # the row's stripe runs through this cell too (M-241)
         base = opt.palette.highlight() if sel else (
-            bg if bg is not None else opt.palette.base())
+            bg if bg is not None else opt.palette.alternateBase() if stripe else opt.palette.base())
         p.fillRect(opt.rect, base)
         e, t = c.eng, c.t
         cy = r.center().y()
