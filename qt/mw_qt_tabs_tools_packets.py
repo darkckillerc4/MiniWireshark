@@ -545,7 +545,8 @@ class LogDelegate(_OneCol):
             return
         d, c, sel, r = got
         v, t, tx = self.view, c.t, sk().tx
-        p.fillRect(opt.rect, QtGui.QColor(t["text"] if sel else t["bg"]))
+        inv = ("#a9afb8" if c.dark else t["text"])        # inverse video on a calmer ground (M-161): near-black words
+        p.fillRect(opt.rect, QtGui.QColor(inv if sel else t["bg"]))
         fg = t["bg"] if sel else t["text"]
         mu = t["bg"] if sel else t["muted"]
         f = c.mono(12)

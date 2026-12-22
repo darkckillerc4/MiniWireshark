@@ -1538,8 +1538,9 @@ class PacketsView(QtTab):
         self._sized = True
         W, H = sp.width(), sp.height()
         mode = getattr(self, "_mode", "stack")
-        if mode == "drawing":
-            sp.setSizes([int(H * .5), int(H * .5)])
+        if mode == "drawing":                   # the drawing takes a third, the schedule the rest (M-117)
+            top = int(H * (.5 if self._tier_now == "short" else .35))
+            sp.setSizes([top, H - top])
             self.comb_split.setSizes([int(W * .5), int(W * .5)])
         elif mode == "type":
             sp.setSizes([int(H * .56), int(H * .44)])
@@ -1889,7 +1890,7 @@ class PacketsView(QtTab):
             base = 28
         self.dl_rail.ROW = base if mode == "rail" else self.dl_rail.ROW
         if mode == "drawing":
-            base = 26                          # Blueprint: the schedule keeps 8 rows under a drawing that keeps 8 fields
+            base = 24                          # Blueprint: at least 12 rows of the schedule at 1440x900 (M-117)
         if mode == "type" and not self.win.beginner_mode:
             base = 30                          # Advanced Swiss: compact one-line rows (a pro scans a capture), see type_compact
         self.dl_type.ROW = base if mode == "type" else self.dl_type.ROW
@@ -2656,12 +2657,29 @@ class HelpView(QtTab):
     def _fit_text(self, size=None):
         self._sync_cards()
         self._swiss_shape()
+        self._sleek_reader()
         doc = self.text.document()
         w = self.text.viewport().width()
         if w > 100 and abs(doc.textWidth() - w) > 1:
             doc.setTextWidth(w)
         self.text.setMaximumHeight(max(150, int(doc.size().height()) + 36))
         self._fit_root()
+
+    def _sleek_reader(self):
+        """Sleek (M-017): a reader 720 px wide at most, the plain topic list right beside it, no frame round either."""
+        sleek = self._form == "Sleek"
+        for w in (self.cards, self.art_part):
+            if sleek and self.stage.width() > 0:
+                w.setFixedWidth(max(420, min(720, self.stage.width() - 268 - 24)))
+            elif self._form not in ("Fiber", "Root"):
+                w.setMinimumWidth(0)
+                if w is self.cards:
+                    w.setMaximumWidth(16777215)
+        bare = "border:0; background:transparent;" if sleek else ""
+        for w, sel in ((self.text, "QTextBrowser"), (self.list, "QAbstractScrollArea")):
+            want = "%s { %s }" % (sel, bare) if bare else ""
+            if w.styleSheet() != want:
+                w.setStyleSheet(want)
 
     def _swiss_shape(self):
         """A short Swiss window: the three questions move over the topic list, so the article keeps the whole column
@@ -2750,6 +2768,21 @@ class HelpView(QtTab):
                  for t, _l, b, sh in self.QUICK]
         return quick + list(mw().help_topics())
 
+    def _size(self, tp):
+        """How long the topic's text is, as `ls -h` would print it (Root's listing column; a real number, M-143)."""
+        if self.win.style_name() != "Root":
+            return ""
+        m, b = mw(), tp["body"]
+        if not isinstance(b, str):
+            try:
+                with gate():
+                    b = m.help_body(tp, self.win)
+            except Exception:                        # noqa: BLE001
+                m.LOG.exception("Qt help size %s", tp["title"])
+                return ""
+        n = len(b)
+        return str(n) if n < 1000 else "%.1fk" % (n / 1000.0)
+
     def _matches(self, q):
         m = mw()
         ql = m.search_fold(q.lower()) if hasattr(m, "search_fold") \
@@ -2778,7 +2811,7 @@ class HelpView(QtTab):
                 group = tp["group"]
                 items.append(dict(cap=True, noselect=True,
                                   text=m.translate_text(group), a11y=group))
-            items.append(dict(key=tp["title"], n=n,
+            items.append(dict(key=tp["title"], n=n, size=self._size(tp),
                               text=self._name(tp["title"]),
                               a11y=self._name(tp["title"])))
         if not topics:

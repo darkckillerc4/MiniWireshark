@@ -92,8 +92,8 @@ def toc_item(c, p, r, it, sel, hov, row):
         if c.beg:                                  # plain words, no file modes
             tx(c, p, r.x() + 12, cy, text, c.mono(13), fg, r.width() - 24)
         else:
-            tx(c, p, r.x() + 8, cy, "-rw-r--r--", c.mono(12), t["bg"] if on else t["muted"])
-            tx(c, p, r.x() + 98, cy, text.lower().replace(" ", "-"), c.mono(13), fg, r.width() - 106)
+            tx(c, p, r.x() + 56, cy, it.get("size", ""), c.mono(12), t["bg"] if on else t["muted"], 48, "r")
+            tx(c, p, r.x() + 72, cy, text.lower().replace(" ", "-"), c.mono(13), fg, r.width() - 80)
     elif st == "Phosphor":
         if on:
             e.box(p, r, t["accent"])
@@ -457,7 +457,7 @@ HELP_FORMS = {
     # Swiss in a short window: questions over the index, the article in the whole other column
     "Swiss short": ("h", [("v", ["Q", "T"], [0, 1], 8), "A"], [0, 1], 28),
     # calm cards: the three questions as cards over an index rail and one article
-    "Sleek": ("h", [("v", ["Q", "A"], [0, 1], 12), "T"], [1, 0], 20),
+    "Sleek": ("h", [("v", ["Q", "A"], [0, 1], 12), "T", None], [0, 0, 1], 24),
     # departure board: the article is the board, the questions are its rows
     "Signal / Voltage": ("v", ["Q", ("h", ["T", "A"], [0, 1], 16)], [0, 1], 14),
     # field guide: the article, and a marginal column of stacked "see also" questions over the index
