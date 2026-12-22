@@ -739,6 +739,9 @@ class RowsView(QtTab):
             d["_sum"] = whole; d["_md"] = md; d["_mu"] = mu
             if k == "Signal" and self.kind == "website" and len(rows) > 1 and len({x.get("cls") for x in rows}) == 1:
                 d["_hide"] = ("how",)                # a column that says the same on every row goes; "Used by" takes its room
+        if k == "Signal" and self.kind == "device" and all(d["active"] and not d["idle"] for d in rows):
+            for d in rows:
+                d["_hide"] = ("status",)             # M-089: "Active" on every row says nothing
         self.has_rows = bool(rows)
         self._vmax = max([d.get("v", d["up"] + d["down"]) for d in rows] + [1])
         sig = (k, dark, live, self.list.viewport().width(), tuple(self.sig(d) for d in rows))
@@ -825,7 +828,7 @@ class RowsView(QtTab):
         need = -(-len(rows) // per) * self.cell.height() + (4 if not look()[1] and spec.head else 28)      # Legacy: the head strip is its own widget, the frame hugs the last row
         room = max(self.height() - 180, 240)
         short = need < room * .8
-        if (self.kind == "website" or self.kind == "device") and look()[1] == "Studio" or self.kind == "device" and look()[1] == "Scope":
+        if self.kind in ("website", "device", "remote") and look()[1] == "Studio" or self.kind == "device" and look()[1] == "Scope":
             short = False                  # these strips and dials carry the shares themselves and fill the page: no second list under them
         if short and getattr(spec, "foot", None) and room - need < 150:
             short = False                  # the band would be a sliver (a blank strip above the foot): the list fills the page

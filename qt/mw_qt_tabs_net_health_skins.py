@@ -83,6 +83,31 @@ class Base(B().Skin):
             ink.tx(x, y + i * lh, ln, px, col, bold, role)
 
 
+class Tally:
+    """M-046: the proportion behind "10 fine, 1, 4 not checked": one cell per check, drawn on the first section's rule."""
+    def decor(self, ink, board, W, H):
+        super().decor(ink, board, W, H)
+        rows = [e for e in board.entries if e["kind"] != "head"]
+        self._tally = sorted((e["sev"] for e in rows), key=lambda k: ("danger", "warning", "info", "ok", "unknown").index(k))
+        self._first = next((e["title"] for e in board.entries if e["kind"] == "head"), None)
+
+    def rule_end(self, ink, r, e, title_w):
+        """Draws the cells at the right end of the first heading; returns where the heading's rule stops."""
+        cells = getattr(self, "_tally", [])
+        cw, gap = 9, 2
+        x = r.right() - len(cells) * (cw + gap)
+        if e["title"] != self._first or not cells or x < r.x() + title_w + 40:
+            return r.right()
+        t = ink.t
+        for i, k in enumerate(cells):
+            q = QRectF(x + i * (cw + gap), r.y() + 7, cw, 12)
+            if k == "unknown":
+                ink.rect(q, None, t["muted"], 1, 1)
+            else:
+                ink.rect(q, B().sevcol(t, k), None, 1, 1)
+        return x - 10
+
+
 # ---------------------------------------------------------------- Sleek: traffic-light cards, 3 columns
 class Sleek(Base):
     """The group heading says the state once; a card is its mark, its name and what was found. Problems get the whole row
@@ -182,7 +207,7 @@ class Atlas(Base):
 
 
 # ---------------------------------------------------------------- Scope: dial readouts, 3 per row
-class Scope(Base):
+class Scope(Tally, Base):
     compact_idle = 'card'
     idle_radius = 3
     """Readout panels. One state chip per card (FINE, or what is wrong): the card says it once, the section title groups it; the
@@ -221,7 +246,8 @@ class Scope(Base):
     def head_paint(self, ink, r, e, st):
         t = ink.t
         ink.tx(r.x(), r.y() + 5, e["title"].upper(), 12, t["accent"], True, "mono")
-        ink.hl(r.x() + ink.tw(e["title"].upper(), 12, True, "mono") + 10, r.right(), r.y() + 13, t["border"], 1)
+        tw_ = ink.tw(e["title"].upper(), 12, True, "mono")
+        ink.hl(r.x() + tw_ + 10, self.rule_end(ink, r, e, tw_), r.y() + 13, t["border"], 1)
 
     def row_paint(self, ink, r, e, st):
         t = ink.t; c = col(ink, e)
@@ -251,7 +277,7 @@ class Scope(Base):
 
 
 # ---------------------------------------------------------------- Fiber: one trunk line, a splice node per check
-class Fiber(Base):
+class Fiber(Tally, Base):
     """No cards: a single fibre runs down the page and every check is a node spliced onto it (the node takes the
     state's colour, the fibre dims after the last node). Title left, state word + finding right of the line."""
     compact_idle = 'rule'
@@ -284,6 +310,7 @@ class Fiber(Base):
         self._trunk(ink, r, r.y() + 16)
         ink.rect(QRectF(r.x() + 6, r.y() + 10, 12, 12), t["accent"], None, 1, 2)             # a section is a square splice box
         ink.tx(r.x() + self.TX, r.y() + 8, e["title"].upper(), 12, t["accent"], True)
+        self.rule_end(ink, r.adjusted(0, 3, -12, 0), e, self.TX + ink.tw(e["title"].upper(), 12, True))
 
     def idle_paint(self, ink, r, e, st):
         t = ink.t
@@ -390,7 +417,7 @@ class Blueprint(Base):
 
 
 # ---------------------------------------------------------------- Studio: channel meters
-class Studio(Base):
+class Studio(Tally, Base):
     compact_idle = 'card'
     """A channel strip per check: a horizontal meter with a three-step scale (OK / CHECK / FIX) and the lit step."""
     m, gap, head_h, minw = 16, 10, 28, 380
@@ -405,12 +432,14 @@ class Studio(Base):
 
     def rh(self, e, cw, board):
         tl, dl, ol = self._ls(e, cw)
-        return 12 + 18 * len(tl) + 8 + 18 + 18 + 16 * len(dl) + (6 + 16 * len(ol) if ol else 0) + 12
+        said = 0 if e["sev"] == "ok" else 28
+        return 12 + 18 * len(tl) + 8 + said + 16 * len(dl) + (6 + 16 * len(ol) if ol else 0) + 12
 
     def head_paint(self, ink, r, e, st):
         t = ink.t
         ink.tx(r.x(), r.y() + 5, e["title"].upper(), 12, t["muted"], True)
-        ink.hl(r.x() + ink.tw(e["title"].upper(), 12, True) + 10, r.right(), r.y() + 13, t["rail"], 2)
+        tw_ = ink.tw(e["title"].upper(), 12, True)
+        ink.hl(r.x() + tw_ + 10, self.rule_end(ink, r, e, tw_), r.y() + 13, t["rail"], 2)
 
     def row_paint(self, ink, r, e, st):
         t = ink.t; c = col(ink, e); k = e["sev"]
@@ -422,8 +451,9 @@ class Studio(Base):
             ink.tx(r.x() + 12, y, ln, 13, t["text"], True); y += 18
         ink.sev(r.right() - 24, r.y() + 20, k, False, 16)
         y += 8
-        ink.tx(r.x() + 12, y, word(e) if k != "unknown" else (word(e) if e.get("stale") else T("Not checked yet")), 13, c if loud(e) else t["muted"] if k == "unknown" else t["text"], True)
-        y += 28                             # the state in words, then the sentence: a strip that only repeated the word carried no data
+        if k != "ok":                       # M-126: a fine card leads with its finding; the tick already says "fine"
+            ink.tx(r.x() + 12, y, word(e) if k != "unknown" else (word(e) if e.get("stale") else T("Not checked yet")), 13, c if loud(e) else t["muted"], True)
+            y += 28                         # the state in words, then the sentence: a strip that only repeated the word carried no data
         self.multi(ink, r.x() + 12, y, dl, 12, t["muted"] if not loud(e) else t["text"], 16)
         y += 16 * len(dl) + 6
         self.multi(ink, r.x() + 12, y, ol, 12, t["text"], 16, True)

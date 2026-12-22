@@ -238,6 +238,11 @@ def studio_website(p, r, d, i, vmax, sel, t, dark, st):
         put(p, x + w - 16, y + h / 2 + 2, e.T_("Not encrypted"), e.font(st, 12), t["warn"], "r", 112, raw=True)
 
 
+def studio_website_head(p, w, h, ctx):
+    e = E(); t = ctx["t"]; st = ctx["st"]                  # M-060: what a full meter stands for, as on Devices
+    e.text(p, 16, h / 2 - 8, e.T_("Full meter = busiest site (%d visits).") % ctx["vmax"], e.font(st, 12), t["muted"], raw=True)
+
+
 def studio_cols(x, w):
     """Device | jack ~ jack | Website over its purpose | Data | Open for."""
     return dict(dev=x, dev_w=w * .19, a=x + w * .22, b=x + w * .47, site=x + w * .47 + 20, site_w=w * .30 - 20, data=x + w * .88, dur=x + w)
@@ -636,9 +641,9 @@ def register(L1):
     reg("Blueprint", "flow", Spec("rows", 30, blueprint_flow, head=(30, blueprint_head), foot=(62, blueprint_foot)))
     reg("Blueprint", "remote", Spec("tiles", 96, blueprint_remote, w=250, foot=(62, blueprint_foot)))
     reg("Studio", "device", Spec("tiles", 300, studio_device, w=138, head=(26, studio_device_head)))
-    reg("Studio", "website", Spec("rows", 92, studio_website))
+    reg("Studio", "website", Spec("rows", 92, studio_website, head=(26, studio_website_head)))
     reg("Studio", "flow", Spec("rows", 50, studio_flow, head=(40, studio_flow_head)))
-    reg("Studio", "remote", Spec("tiles", 96, studio_remote, w=190))
+    reg("Studio", "remote", Spec("tiles", 96, studio_remote, w=320))
     reg("Swiss", "device", Spec("rows", 58, swiss_device, head=(36, swiss_head)))
     reg("Swiss", "website", Spec("rows", 62, swiss_website, head=(36, swiss_head)))
     reg("Swiss", "flow", Spec("rows", 40, swiss_flow, head=(36, swiss_head)))

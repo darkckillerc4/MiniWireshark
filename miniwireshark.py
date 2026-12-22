@@ -33833,6 +33833,10 @@ contacted once ¦ contacté 1 fois ¦ contactado 1 vez
 contacted %d times ¦ contacté %d fois ¦ contactado %d veces
 times contacted ¦ nombre de contacts ¦ veces contactado
 These sites were contacted %d times in all. ¦ Ces sites ont été contactés %d fois en tout. ¦ Estos sitios se contactaron %d veces en total.
+Full bar = %s ¦ Barre pleine = %s ¦ Barra llena = %s
+Full meter = busiest site (%d visits). ¦ Vu-mètre plein = site le plus visité (%d visites). ¦ Medidor lleno = sitio más visitado (%d visitas).
+Test lookup service ¦ Tester le service de recherche ¦ Probar el servicio de consulta
+Mail only ¦ E-mail seulement ¦ Solo correo
 How often each site was contacted ¦ Combien de fois chaque site a été contacté ¦ Cuántas veces se contactó cada sitio
 sites using QUIC, a newer encrypted way of connecting, keep their name hidden unless an earlier lookup revealed it ¦ les sites qui utilisent QUIC, une façon récente et chiffrée de se connecter, gardent leur nom caché sauf si une recherche antérieure l’a révélé ¦ los sitios que usan QUIC, una forma reciente y cifrada de conectarse, ocultan su nombre salvo que una búsqueda anterior lo haya revelado
 Telnet (typing commands on another device) and FTP (copying files) are old methods that send everything, even passwords, so others on the network can read it. Plain POP3/IMAP e-mail does the same. Use the secure versions. ¦ Telnet (taper des commandes sur un autre appareil) et FTP (copier des fichiers) sont d’anciennes méthodes qui envoient tout, même les mots de passe, de façon lisible par d’autres sur le réseau. L’e-mail POP3/IMAP sans chiffrement fait pareil. Utilisez les versions sécurisées. ¦ Telnet (escribir órdenes en otro dispositivo) y FTP (copiar archivos) son métodos antiguos que envían todo, incluso las contraseñas, de forma que otros en la red pueden leerlo. El correo POP3/IMAP sin cifrar hace lo mismo. Use las versiones seguras.

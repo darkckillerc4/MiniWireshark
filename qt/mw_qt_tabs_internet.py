@@ -180,7 +180,7 @@ class ConnectionsView(NetView):
         self.sort = self.combo(fl, "Sort:", list(self.SORTS), "Sort connections")
         self.group = self.later(fl, "Group by…")
         self.tech = self.later(fl, "Technical columns")
-        self.mail = self.later(fl, "Mail")
+        self.mail = self.later(fl, "Mail only")
         self.dns = base.bars().Toggle(T("Show name lookups"), T("lookups"))  # round 7: router lookups were half the rows
         self.dns.setToolTip(T("Website-name lookups sent to your router. Normal, and hidden unless you ask."))
         self.dns.toggled.connect(self.rebuild)
@@ -272,7 +272,7 @@ class RemoteView(NetView):
         fl.addWidget(self.geo)
         self.geo_state = QtWidgets.QLabel(T("On") if self.geo.isChecked() else T("Off"))     # the switch's state in a word
         fl.addWidget(self.geo_state)
-        self.test = self.later(fl, "Test", adv=False)
+        self.test = self.later(fl, "Test lookup service", adv=False)
         self.retry = self.later(fl, "Retry failed")
         self.test.setToolTip(T("Test the lookup service") + ". " + T(base.CLASSIC))
         self.retry.setToolTip(T("Retry the lookups that failed") + ". " + T(base.CLASSIC))

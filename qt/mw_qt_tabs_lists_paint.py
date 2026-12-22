@@ -305,15 +305,9 @@ def scale_head(lane):
     def paint(p, w, h, ctx):
         e = E(); t = ctx["t"]; st = ctx["st"]; f = e.font(st, 12)
         bx, bw, rx = lane(w)
-        mx = e.fmt_size(max(ctx["vmax"], 1))
-        label, total = e.T_("Data used (full bar = busiest)"), e.T_("Total")
-        room = bw - 2 * (tw(mx, f) + 14)                  # between the 0 and the largest figure, in any language
-        if tw(label, f) <= room:
-            e.text(p, bx, h - 20, "0", f, t["muted"], raw=True)
-            e.text(p, bx + bw, h - 20, mx, f, t["muted"], "r", raw=True)
-            e.text(p, bx + bw / 2, h - 20, label, f, t["muted"], "c", raw=True)
-        else:                                             # too narrow: what a full bar means matters more than the two ends
-            e.text(p, bx, h - 20, e.fit(label, f, max(40, rx - tw(total, f) - 16 - bx)), f, t["muted"], raw=True)
+        label, total = e.T_("Full bar = %s") % e.fmt_size(max(ctx["vmax"], 1)), e.T_("Data used")
+        e.text(p, bx, h - 20, "0", f, t["muted"], raw=True)
+        e.text(p, bx + bw, h - 20, e.fit(label, f, bw - 16), f, t["muted"], "r", raw=True)
         e.text(p, rx, h - 20, total, f, t["muted"], "r", raw=True)
     return paint
 
@@ -394,7 +388,7 @@ def signal_cols(kind, hide=()):
     for h in hide:
         if h in ids:
             i = ids.index(h); spare = fr.pop(i); cols.pop(i); ids.pop(i)
-            fr[ids.index("kind" if h == "state" else "who")] += spare
+            fr[ids.index("kind" if h in ("state", "status") else "who")] += spare
     return cols, fr
 
 
@@ -439,7 +433,7 @@ def signal_row(kind):
             elif cid == "name":
                 put(p, xx, y, short_name(s, f, cw - 12), f, t["text"], w=cw - 12)
             elif cid in ("how", "kind"):
-                up_ = s.upper() if kind != "remote" and not BEG else s      # Beginner: sentence case, not protocol caps
+                up_ = s.upper() if cid == "how" and not BEG else s      # M-089: a kind of device is a sentence, not a code
                 if tw(up_, fm) > cw - 12:       # caps are wider: keep the words whole instead of eliding them
                     up_ = s
                 put(p, xx, y, up_, fm, t["muted"], w=cw - 12, raw=True)
@@ -569,11 +563,12 @@ def atlas_flow(p, r, d, i, vmax, sel, t, dark, st):
     put(p, x0 - 12, cyy - 9, d["ip"], fn, t["text"], "r", w * .19)
     put(p, x1 + 12, cyy - 9, d["name"], fn, t["text"], w=w * .27)
     path = QPainterPath(); path.moveTo(x0, cyy); path.quadTo((x0 + x1) / 2, cyy - 30, x1, cyy)
-    p.setPen(e.pen(t["text"], 1.2, None if d.get("open") else [1, 3], .85)); p.drawPath(path)
+    wt = .8 + 3.2 * math.log1p(total(d)) / math.log1p(max(vmax, total(d), 1))         # M-097: heavier = more data
+    p.setPen(e.pen(t["text"], wt, None if d.get("open") else [1, 3], .85)); p.drawPath(path)
     for xx in (x0, x1):
         p.setBrush(e.C(t["bg"])); p.setPen(e.pen(t["text"], 1.6)); p.drawEllipse(QPointF(xx, cyy), 4, 4)
     p.setBrush(Qt.NoBrush)
-    put(p, (x0 + x1) / 2, r.y() + 3, e.fmt_size(total(d)) + ("  ·  " + d["dur"] if d.get("dur") else ""), e.num_font(st, 12), t["muted"], "c")
+    put(p, (x0 + x1) / 2, r.y() + 6, e.fmt_size(total(d)) + ("  ·  " + d["dur"] if d.get("dur") else ""), e.num_font(st, 12), t["muted"], "c")
     s = e.T_(d["status"]) if not d["active"] else sub_of(d, "flow")
     put(p, r.right() - 24, cyy - 8, s, f, t["warn"] if not d["active"] else t["muted"], "r", w * .19, raw=False)
 
@@ -653,15 +648,15 @@ def scope_head(p, w, h, ctx):
     if kind == "website" and BEG:                       # Beginner: names and visits only; the share bar below is the one chart
         pass
     elif kind == "website":                               # the log axis the traces are drawn on: a label at each decade
-        top = max(math.log10(max(ctx["vmax"], 10)), 1); x0, x1 = 16 + w * .26, w - 130
-        for k in range(int(top) + 1):
-            xx = x0 + (x1 - x0) * k / top
+        top = scope_top(ctx["vmax"]); x0, x1 = 16 + w * .26, w - 130
+        for k in range(5):
+            xx = x0 + (x1 - x0) * k / 4
             e.vline(p, xx, h - 8, h, t["muted"], 1)
-            e.text(p, xx, h / 2 - 8, "%d" % 10 ** k, f, t["muted"], "c" if k else "l", raw=True) if k < int(top) or xx < w - 60 else None
+            e.text(p, xx, h / 2 - 8, "%d" % (top * k // 4), f, t["muted"], "c" if k else "l", raw=True)
     if kind == "device":
         s_ = e.T_(hm).upper() + "   " + e.T_("full ring = busiest device, %s") % e.fmt_size(max(ctx["vmax"], 1))
     else:
-        s_ = e.T_(hm).upper() + ("  \u00b7  " + (e.T_("times contacted") if BEG else e.T_("visits, log scale")) if kind == "website" else "")
+        s_ = e.T_(hm).upper() + ("  \u00b7  " + (e.T_("times contacted") if BEG else e.T_("visits")) if kind == "website" else "")
         if kind == "website" and QFontMetricsF(f).horizontalAdvance(s_) >= w * .26 - 14:
             s_ = e.T_(hm).upper()
     e.text(p, 16, h / 2 - 8, s_, f, t["muted"], raw=True)
@@ -675,22 +670,28 @@ def scope_head(p, w, h, ctx):
         e.text(p, w - 16, h / 2 - 8, e.T_("Open for"), f, t["muted"], "r", raw=True)
 
 
+def scope_top(v):
+    """The end of the websites' linear axis: the busiest site rounded up to four equal steps."""
+    return max(4, -(-int(v) // 4) * 4)
+
+
 def scope_website(p, r, d, i, vmax, sel, t, dark, st):
-    """A log-axis contacts chart: one trace per site; decades are the grid."""
+    """A contacts chart on a linear scale: one trace per site; quarters are the grid (M-059: a log scale with two ticks
+    made 62 and 30 visits look alike)."""
     e = E(); f = e.font(st, 13, role="mono"); w = r.width(); cyy = r.y() + r.height() / 2
     if sel:
         e.box(p, r, e.C(t["accent"], .12))
     x0, x1 = r.x() + 16 + w * .26, r.right() - 130           # 130: the value ("60 visits") keeps clear of the marker
-    top = max(math.log10(max(vmax, 10)), 1)
+    top = scope_top(vmax)
     if BEG:                                             # one chart only (the share bar below): here just the name and the visits
         put(p, r.x() + 16, cy(r, 13), d["name"], f, t["text"], w=w * .6)
         put(p, r.right() - 16, cy(r, 13), d["pair"][1] if d.get("pair") else "", e.num_font(st, 13, role="mono"), t["text"], "r")
         return
-    for k in range(int(top) + 1):
-        e.vline(p, x0 + (x1 - x0) * k / top, r.y(), r.bottom(), t["text"], 1, .12, [1, 3])
+    for k in range(5):
+        e.vline(p, x0 + (x1 - x0) * k / 4, r.y(), r.bottom(), t["text"], 1, .12, [1, 3])
     put(p, r.x() + 16, cy(r, 13), d["name"], f, t["text"], w=w * .26 - 14)
     v = max(total(d), 1)
-    ex = x0 + (x1 - x0) * min(1, math.log10(v) / top)
+    ex = x0 + (x1 - x0) * min(1, v / top)
     e.hline(p, x0, ex, cyy, t["s1"], 2)
     e.box(p, QRectF(ex - 3, cyy - 3, 6, 6), t["s1"])
     put(p, r.right() - 16, cy(r, 13), d["pair"][1] if d.get("pair") else "", e.num_font(st, 13, role="mono"), t["text"], "r")
@@ -825,10 +826,13 @@ def fiber_remote(p, r, d, i, vmax, sel, t, dark, st):
     e.dot(p, sx, cyy, 5, t["s1"], ring=t["bg"])
     e.hline(p, sx, sx + 22, cyy, t["s3"], 1.5, .6)
     fn, f = e.font(st, 14, True), e.font(st, 12)
-    put(p, sx + 34, cyy - 18, d["name"], fn, t["text"], w=w * .5)
-    put(p, sx + 34, cyy + 2, " · ".join(s for s in (d["ip"], sub_of(d, "remote")) if s and s != d["name"]), f, t["muted"], w=w * .5)
+    put(p, sx + 34, cyy - 18, d["name"], fn, t["text"], w=w * .42)
+    put(p, sx + 34, cyy + 2, " · ".join(s for s in (d["ip"], sub_of(d, "remote"), d.get("who", "")) if s and s not in (d["name"], "\u2014")), f, t["muted"], w=w * .42)
     put(p, r.right() - 24, cyy - 9, e.fmt_size(total(d)), e.num_font(st, 14, True), t["text"], "r")
-    put(p, r.right() - 130, cyy - 8, d.get("who", ""), f, t["muted"], "r", w * .22)
+    bx = sx + 34 + w * .44; bw = r.right() - 130 - bx           # M-123: the amount drawn across what was empty
+    if bw > 60:
+        e.box(p, QRectF(bx, cyy - 3, bw, 6), t["border"], radius=3)
+        e.box(p, QRectF(bx, cyy - 3, max(4, bw * part_of(total(d), vmax)), 6), t["s1"], radius=3)
 
 
 def register():
