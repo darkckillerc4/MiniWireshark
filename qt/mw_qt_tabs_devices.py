@@ -664,7 +664,9 @@ class RowsView(QtTab):
                 cw = int(vw // cols)
                 rows_ = -(-n_ // cols)
                 low, high = (268, 520) if st_ == "Studio" else (164, 320)
-                th = int(max(low, min(high, (self.list.viewport().height() - 4) / rows_)))
+                # the full height, without the strip the row snap may have taken: else the two chase each other for ever
+                full = self.list.viewport().height() + self.list.viewportMargins().bottom()
+                th = int(max(low, min(high, (full - 4) / rows_)))
             size = QtCore.QSize(cw, th)
             self.list.setViewMode(QtWidgets.QListView.IconMode)
             self.list.setFlow(QtWidgets.QListView.LeftToRight)
