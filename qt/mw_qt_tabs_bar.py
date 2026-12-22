@@ -436,8 +436,13 @@ class StyleBar(QtWidgets.QWidget):
             pw.layout().invalidate()
 
     lead = None
+    one_label = False
 
     def _lead_text(self, k):
+        if self.lead and self.lead.get(k) == "":          # a page whose field label already says it
+            return ""
+        if self.one_label and getattr(self.window(), "beginner_mode", False):      # no second "Find:" beside "Show only"
+            return ""
         if getattr(self.window(), "beginner_mode", False) and k in ("Root", "Phosphor"):
             return T("Find") + ":"                        # Beginner: no shell commands
         if getattr(self.window(), "beginner_mode", False) and k == "Atlas":

@@ -2517,6 +2517,72 @@ def fiber_router_checks(win):
         fail(f"Fiber: the router is drawn a second time as {gw[0]['name']!r}")
 
 
+def packets_fit_checks(win):
+    """M-147: at 1024x700 the packet page shows six rows of packets, of fields and of bytes (a tab may hold two of them)."""
+    looks = ("Root", "Fiber", "Studio", "Phosphor", "Scope")
+    for style, theme, *_ in [x for x in LOOKS if x[0] in looks]:
+        cfg.set("appearance.mode", "Modern"); cfg.set("appearance.modern_style", style); cfg.set("appearance.theme", theme)
+        mw.set_modern("Modern", style); win.apply_style(); win.set_beginner(False)
+        for _ in range(2):
+            win.resize(1024, 700); pump(250)
+        win.goto("packets"); pump(600)
+        v = win.tabs["packets"]
+        v.follow.setChecked(False)
+        v.table.selectRow(v.model_.rowCount() - 1); pump(400)
+        t, d, h = v.table, v.detail, v.hex
+        rows = [("packets", t, t.rowHeight(0))]
+        if d.isVisible():
+            rows.append(("fields", d, d.sizeHintForRow(0)))
+        if h.isVisible():
+            rows.append(("bytes", h, h.fontMetrics().lineSpacing()))
+        for what, wd, rh in rows:
+            got = wd.viewport().height() // max(1, rh)
+            if got < 6:
+                fail(f"{style}/{theme}/1024x700/packets: {got} rows of {what}, under six ({wd.viewport().height()} px, row {rh}, widget {wd.height()}, mode {v._mode} {v._tier_now}, win {win.width()}x{win.height()}, min {wd.minimumHeight()}, parent {wd.parentWidget().height()} {type(wd.parentWidget()).__name__})")
+
+
+def help_fit_checks(win):
+    """M-190 M-218: on Help at 1024x700 no button lies on the article or is narrower than its words, and the three
+    questions are whole. Run with MW_LANG=fr / es too."""
+    for style, theme, *_ in [x for x in LOOKS if x[0]]:
+        cfg.set("appearance.mode", "Modern"); cfg.set("appearance.modern_style", style); cfg.set("appearance.theme", theme)
+        mw.set_modern("Modern", style); win.apply_style(); win.set_beginner(False)
+        for _ in range(2):
+            win.resize(1024, 700); pump(250)
+        if "help" not in win.visible_names():
+            continue
+        win.goto("help"); pump(500)
+        v = win.tabs["help"]
+        tag = f"{style}/{theme}/1024x700/help"
+        art = QtCore.QRect(v.text.mapTo(v, QtCore.QPoint(0, 0)), v.text.size())
+        for b in v.findChildren(QtWidgets.QPushButton):
+            if not b.isVisible():
+                continue
+            if b.width() + 1 < b.sizeHint().width():
+                fail(f"{tag}: the button {b.text()!r} is cut ({b.width()} of {b.sizeHint().width()} px)")
+            r = QtCore.QRect(b.mapTo(v, QtCore.QPoint(0, 0)), b.size())
+            if r.intersected(art).height() > 2 and r.intersected(art).width() > 2:
+                fail(f"{tag}: the button {b.text()!r} lies on the article")
+            if r.bottom() > v.height() + 1 or r.right() > v.width() + 1:
+                fail(f"{tag}: the button {b.text()!r} is off the page")
+        if v.text.viewport().height() < 60:
+            fail(f"{tag}: the article shows {v.text.viewport().height()} px, its title and nothing else")
+        _help_card_check(win, tag)
+
+
+def tools_palette_checks(win):
+    """The tools painters draw each look with its own colours ("Signal / Voltage" fell back to Sleek's)."""
+    eng = qa.load_style_engine()
+    for style, theme, *_ in [x for x in LOOKS if x[0]]:
+        cfg.set("appearance.mode", "Modern"); cfg.set("appearance.modern_style", style); cfg.set("appearance.theme", theme)
+        mw.set_modern("Modern", style); win.apply_style(); pump(200)
+        sk = sys.modules["mw_qt_tabs_tools_skin"]
+        c = sk.ctx(win)
+        want = eng.palette(style.split(" ")[0], c.dark)["accent"]
+        if c.t["accent"] != want:
+            fail(f"{style}/{theme}: the tools pages paint with accent {c.t['accent']}, the look's is {want}")
+
+
 def tools_checks(win, tag, style, w):
     """Mega round 1, the tools pages (Happening, Timeline, Packets, Security, Sources, Help)."""
     for name in ("feed", "timeline"):
@@ -2917,6 +2983,9 @@ def check(win):
     tab_order_checks(win)
     root_scale_checks(win)
     fiber_router_checks(win)
+    packets_fit_checks(win)
+    help_fit_checks(win)
+    tools_palette_checks(win)
     pump(int(float(os.environ.get("MW_SETTLE", "0")) * 1000))      # the demo's late device (45 s) joins before any look is judged: the 7-tile Map is the tight one
     for style, theme, *ux in LOOKS:
         cfg.set("appearance.ux", ux[0] if ux else "Old")

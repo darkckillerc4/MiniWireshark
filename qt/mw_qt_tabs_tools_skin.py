@@ -30,7 +30,7 @@ class Ctx:
         self.legacy = not win.style_name()
         self.st = win.style_name()
         self.dark = bool(win.shell_k.get("dark", False))
-        self.t = self.eng.palette(self.st, self.dark)
+        self.t = self.eng.palette(self.eng.style_key(self.st), self.dark)     # "Signal / Voltage" is "Signal" to the engine (else it got Sleek's colours)
         self.beg = bool(win.beginner_mode)
         self._kc = {}
 
@@ -65,7 +65,7 @@ class Ctx:
                     "Off", "", None)
             c = qa.kind_colours(self.dark, self.win.theme, adapted).get(tag)
             if not c:
-                ks = self.eng.kind_set(self.st, self.dark)
+                ks = self.eng.kind_set(self.eng.style_key(self.st), self.dark)
                 c = ks.get({"dns": "lookup"}.get(tag, tag)) or t["muted"]
         self._kc[tag] = c
         return c
@@ -513,13 +513,21 @@ def f_fiber(c, p, r, it, sel, hov, row):
        cr.width() - w1 - 38)
 
 
+def blueprint_cols(c):
+    """Head and rows share these: (width, heading) per ruled column, each at least as wide as its translated heading
+    ("CATÉGORIE" ran into "DESCRIPTION"). Beginner: When | Kind in words | What happened; no register numbers or codes."""
+    cols = ((84, "When"), (84, "Kind")) if c.beg else ((74, "No."), (84, "When"), (54, "Kind"))
+    fm = QtGui.QFontMetrics(c.mono(12, True))
+    return [(max(w, fm.horizontalAdvance(T(s).upper()) + 16), s) for w, s in cols]
+
+
 def f_blueprint(c, p, r, it, sel, hov, row):
     t = c.t
     if sel:
         c.eng.box(p, r, t["select"])
     cy = r.center().y()
     ink = t["text"]
-    cols = [84, 84] if c.beg else [74, 84, 54]     # Beginner: When | Kind in words | What happened; no register numbers or codes
+    cols = [w for w, _s in blueprint_cols(c)]
     x = r.x() + 12
     xs = [x]
     for w in cols:
@@ -531,7 +539,8 @@ def f_blueprint(c, p, r, it, sel, hov, row):
     c.eng.vline(p, r.right() - 12, r.y(), r.bottom(), ink, 1, .35)
     if c.beg:
         tx(c, p, xs[0] + 8, cy, it["when"], c.mono(12), ink)
-        tx(c, p, xs[1] + 8, cy, beg_kind(it["tag"]), c.mono(12, True), ink, cols[1] - 12)
+        kw = beg_kind(it["tag"])         # a ruled register: an empty cell says "nothing to say", not "data missing" (M-129)
+        tx(c, p, xs[1] + 8, cy, kw or "\u2013", c.mono(12, True), ink if kw else t["muted"], cols[1] - 12)
     else:
         tx(c, p, xs[0] + 8, cy, "R-%04d" % it.get("n", 0), c.mono(12), t["muted"])
         tx(c, p, xs[1] + 8, cy, it["when"], c.mono(12), ink)
@@ -618,23 +627,28 @@ def f_studio(c, p, r, it, sel, hov, row, view):
     tx(c, p, r.right() - STUDIO_MARK, cy, it["when"], c.nf(12), t["text"], al="r")
 
 
-def f_swiss(c, p, r, it, sel, hov, row):
+def f_swiss(c, p, r, it, sel, hov, row, new_minute=True):
     t = c.t
     ink = t["text"]
     if sel:
         c.eng.box(p, r, t["select"])
-    c.eng.hline(p, r.x() + 8, r.right() - 8, r.y() + 1, ink, 2 if row == 0
-                else 1, None if row == 0 else .35)
+    if new_minute:                       # a full rule opens a minute; inside it the rule starts at the words
+        c.eng.hline(p, r.x() + 8, r.right() - 8, r.y() + 1, ink, 2 if row == 0 else 1, None if row == 0 else .6)
+    else:
+        c.eng.hline(p, r.x() + 220, r.right() - 8, r.y() + 1, ink, 1, .25)
     cy = r.y() + 33
     if it["when"].count(":") == 2 and len(it["when"]) == 8:
-        w = tx(c, p, r.x() + 16, cy, it["when"][:5], c.nf(34, True), ink)
-        tx(c, p, r.x() + 16 + w + 3, cy + 8, it["when"][5:], c.nf(16),
-           t["muted"])
+        big = c.nf(34, True)
+        if new_minute:
+            tx(c, p, r.x() + 16, cy, it["when"][:5], big, ink)
+        x = r.x() + 16 + QtGui.QFontMetricsF(big).horizontalAdvance("00:00") + 6      # one place for every row's seconds
+        tx(c, p, x, cy + 8, it["when"][5:], c.nf(14), t["muted"])
     else:
         tx(c, p, r.x() + 16, cy, it["when"], c.nf(20, True), ink, 190)
     x = r.x() + 220
-    tx(c, p, x, r.y() + 20, kind_word(it["tag"]).upper(), c.f(12, True),
-       t["accent"])
+    word_ = kind_word(it["tag"])
+    tx(c, p, x, r.y() + 20, word_[:1].upper() + word_[1:].lower(), c.f(12, True),
+       t["accent"] if it.get("sev") in ("WARNING", "DANGER") else t["muted"])
     tx(c, p, x, r.y() + 42, it["text"], c.f(17), ink, text_right(r, it) - x - 24)
 
 
@@ -743,8 +757,7 @@ def head_feed(c, p, r, heads=("Who", "What happened"), view=None):
     elif st == "Blueprint":
         x = r.x() + 12
         f = c.mono(12, True)
-        for w, s in (((84, "When"), (84, "Kind"), (0, "What happened")) if c.beg else
-                     ((74, "No."), (84, "When"), (54, "Kind"), (0, "Description"))):
+        for w, s in blueprint_cols(c) + [(0, "What happened" if c.beg else "Description")]:
             tx(c, p, x + 8, cy, T(s).upper(), f, t["text"])
             x += w
         c.eng.hline(p, r.x() + 12, r.right() - 12, r.bottom() - 1, t["text"],
@@ -762,7 +775,10 @@ def head_feed(c, p, r, heads=("Who", "What happened"), view=None):
         for k in range(8):
             xx = lx + 3 + (lw - 14) * k / 8 + 4
             c.eng.vline(p, xx, r.bottom() - 9, r.bottom() - 1, t["muted"], 1)
-            tx(c, p, xx + 4, r.bottom() - 9, span_word(span * (8 - k) / 8), f, t["muted"])
+            word = span_word(span * (8 - k) / 8)      # a tick's words never run into "now" (French "maintenant")
+            fm = QtGui.QFontMetricsF(f)
+            if xx + 4 + fm.horizontalAdvance(word) < lx + 7 + (lw - 14) - 11 - fm.horizontalAdvance(T("now")):
+                tx(c, p, xx + 4, r.bottom() - 9, word, f, t["muted"])
         xx = lx + 3 + (lw - 14) + 4
         c.eng.vline(p, xx, r.bottom() - 14, r.bottom(), t["danger"], 2)
         tx(c, p, xx - 5, r.bottom() - 9, T("now"), f, t["text"], al="r")
@@ -827,6 +843,7 @@ class FeedList(PaintView):
     def __init__(self, win, name="feedList", heads=("Who", "What happened")):
         super().__init__(win, name)
         self.heads = heads
+        self.verticalScrollBar().valueChanged.connect(lambda _v: self.viewport().update())      # Swiss: the first row shows its time
 
     def key(self):
         c = self.c()
@@ -858,6 +875,11 @@ class FeedList(PaintView):
             f_sleek(c, p, r, it, sel, hov, row, rail="ev" in it)
         elif k == "Studio":
             f_studio(c, p, r, it, sel, hov, row, self)
+        elif k == "Swiss":
+            prev = self.pm.items[row - 1] if 0 < row < len(self.pm.items) else {}
+            # the big hour:minute prints where a minute starts, and again on the first row on screen (M-079)
+            f_swiss(c, p, r, it, sel, hov, row,
+                    r.y() < 1 or prev.get("digest") or str(prev.get("when", ""))[:5] != str(it.get("when", ""))[:5])
         else:
             FEED_PAINT[k](c, p, r, it, sel, hov, row)
         if it.get("sev") in ("WARNING", "DANGER"):      # shape + tone, in its own column: never over the time
@@ -948,7 +970,9 @@ class CardList(PaintView):
         if it.get("kind") == "card":
             return int(cm.measure(self.c(), it, self.viewport().width())["h"])
         if it.get("kind") == "add":
-            return cm.ADD_H.get(self.key(), 56)
+            return cm.ADD_H.get(self.key(), 56) + (cm.ADD_SUB_H if it.get("first_add") and self.key() in cm.ADD_SUB else 0)
+        if self.key() == "Swiss" and self.viewport().width() > 100:
+            return cm.swiss_h(self.c(), it, self.viewport().width())
         return cm.SRC_H.get(self.key(), 56)
 
     def paint_back(self, c, p, r):
@@ -1004,8 +1028,9 @@ class ProtoDelegate(QtWidgets.QStyledItemDelegate):
         p.setRenderHint(QtGui.QPainter.Antialiasing)
         # cover the plain text the base paint drew
         bg = idx.data(Qt.BackgroundRole)
+        stripe = bool(opt.features & QtWidgets.QStyleOptionViewItem.Alternate)     # the row's stripe runs through this cell too (M-241)
         base = opt.palette.highlight() if sel else (
-            bg if bg is not None else opt.palette.base())
+            bg if bg is not None else opt.palette.alternateBase() if stripe else opt.palette.base())
         p.fillRect(opt.rect, base)
         e, t = c.eng, c.t
         cy = r.center().y()
