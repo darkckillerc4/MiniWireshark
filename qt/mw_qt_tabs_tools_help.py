@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import sys
 
+import shiboken6
 from PySide6 import QtCore, QtGui, QtWidgets
 from PySide6.QtCore import Qt, QRectF
 
@@ -426,7 +427,7 @@ def compose(host, parts, spec):
         # take every part out first, then drop the old boxes
         for w in parts.values():
             w.setParent(None)
-        QtWidgets.QWidget().setLayout(old)
+        shiboken6.delete(old)          # (a layout dropped on a throwaway widget left a dead wrapper that the next one reused)
 
     def build(sp):
         kind, kids, stretch, *rest = sp
@@ -453,6 +454,8 @@ def compose(host, parts, spec):
 # which parts sit where, per look. Q = quick answers, T = search + topic
 # list, A = the article and its buttons
 HELP_FORMS = {
+    # Swiss in a short window: questions over the index, the article in the whole other column
+    "Swiss short": ("h", [("v", ["Q", "T"], [0, 1], 8), "A"], [0, 1], 28),
     # calm cards: the three questions as cards over an index rail and one article
     "Sleek": ("h", [("v", ["Q", "A"], [0, 1], 12), "T"], [1, 0], 20),
     # departure board: the article is the board, the questions are its rows

@@ -704,6 +704,46 @@ class TimelineView(QtTab):
         self.tree.restyle()
         self.strip.restyle()
         self.rebuild()
+        QtCore.QTimer.singleShot(0, self._fit_filters)
+
+    def resizeEvent(self, ev):
+        super().resizeEvent(ev)
+        QtCore.QTimer.singleShot(0, self._fit_filters)
+
+    def showEvent(self, ev):
+        super().showEvent(ev)
+        QtCore.QTimer.singleShot(0, self._fit_filters)
+
+    # (short pause word?, search width, device box min/max), from roomy to tight
+    FILTER_FITS = ((False, 150, 150, 200), (True, 150, 150, 200), (True, 110, 120, 150), (True, 70, 90, 110))
+
+    def _fit_filters(self):
+        """One row of filters where it can be one (M-080, also in French and Spanish): the words and boxes tighten
+        step by step before anything wraps. Nothing is hidden."""
+        self.bar.sync()
+        flow = self.bar.flow
+        cells = [flow.itemAt(i).widget() for i in range(flow.count())]
+        cells = [w for w in cells if w is not None and not w.isHidden()]
+        for short, search, lo, hi in self.FILTER_FITS:
+            self.pause.setText(T("pause") if short else T("Pause live updates"))
+            self.pause.setAccessibleName(T("Pause live updates"))
+            self.q.setFixedWidth(search)
+            self.dev_box.setMinimumWidth(lo)
+            self.dev_box.setMaximumWidth(hi)
+            for w in cells:
+                for part in [w] + w.findChildren(QtWidgets.QWidget):
+                    if part.layout() is not None:
+                        part.layout().invalidate()
+                        part.layout().activate()
+                w.updateGeometry()
+            flow.invalidate()
+            m = flow.contentsMargins()
+            tallest = max((w.sizeHint().height() for w in cells), default=0)
+            if flow.heightForWidth(self.bar.width()) <= tallest + m.top() + m.bottom():
+                break
+        flow.invalidate()
+        flow.activate()
+        self.bar.updateGeometry()
 
     def on_events(self, kind, events):
         if kind != "timeline":
@@ -2530,8 +2570,9 @@ class HelpView(QtTab):
         st = self.win.style_name()
         form = st if st in h.HELP_FORMS else "Sleek"
         if form != self._form:
-            self._form = form
+            self._form = self._shape = form
             h.compose(self.stage, self.parts, h.HELP_FORMS[form])
+            QtCore.QTimer.singleShot(0, self._swiss_shape)
         qf = h.HELP_Q.get(form, "card")
         cl = self.cards.layout()
         across = qf in ("card", "tile", "pill", "node", "strip")
@@ -2575,12 +2616,24 @@ class HelpView(QtTab):
 
     def _fit_text(self, size=None):
         self._sync_cards()
+        self._swiss_shape()
         doc = self.text.document()
         w = self.text.viewport().width()
         if w > 100 and abs(doc.textWidth() - w) > 1:
             doc.setTextWidth(w)
         self.text.setMaximumHeight(max(150, int(doc.size().height()) + 36))
         self._fit_root()
+
+    def _swiss_shape(self):
+        """A short Swiss window: the three questions move over the topic list, so the article keeps the whole column
+        (it showed its title and nothing else at 1024x700)."""
+        if self._form != "Swiss" or not self.stage.height():
+            return
+        want = "Swiss short" if self.stage.height() < 560 else "Swiss"
+        if want != self._shape:
+            self._shape = want
+            h = hm()
+            h.compose(self.stage, self.parts, h.HELP_FORMS[want])
 
     ROOT_TEXT_MIN = 64          # about three lines of the article, which scrolls
 

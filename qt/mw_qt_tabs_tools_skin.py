@@ -513,13 +513,21 @@ def f_fiber(c, p, r, it, sel, hov, row):
        cr.width() - w1 - 38)
 
 
+def blueprint_cols(c):
+    """Head and rows share these: (width, heading) per ruled column, each at least as wide as its translated heading
+    ("CATÉGORIE" ran into "DESCRIPTION"). Beginner: When | Kind in words | What happened; no register numbers or codes."""
+    cols = ((84, "When"), (84, "Kind")) if c.beg else ((74, "No."), (84, "When"), (54, "Kind"))
+    fm = QtGui.QFontMetrics(c.mono(12, True))
+    return [(max(w, fm.horizontalAdvance(T(s).upper()) + 16), s) for w, s in cols]
+
+
 def f_blueprint(c, p, r, it, sel, hov, row):
     t = c.t
     if sel:
         c.eng.box(p, r, t["select"])
     cy = r.center().y()
     ink = t["text"]
-    cols = [84, 84] if c.beg else [74, 84, 54]     # Beginner: When | Kind in words | What happened; no register numbers or codes
+    cols = [w for w, _s in blueprint_cols(c)]
     x = r.x() + 12
     xs = [x]
     for w in cols:
@@ -743,8 +751,7 @@ def head_feed(c, p, r, heads=("Who", "What happened"), view=None):
     elif st == "Blueprint":
         x = r.x() + 12
         f = c.mono(12, True)
-        for w, s in (((84, "When"), (84, "Kind"), (0, "What happened")) if c.beg else
-                     ((74, "No."), (84, "When"), (54, "Kind"), (0, "Description"))):
+        for w, s in blueprint_cols(c) + [(0, "What happened" if c.beg else "Description")]:
             tx(c, p, x + 8, cy, T(s).upper(), f, t["text"])
             x += w
         c.eng.hline(p, r.x() + 12, r.right() - 12, r.bottom() - 1, t["text"],
@@ -762,7 +769,10 @@ def head_feed(c, p, r, heads=("Who", "What happened"), view=None):
         for k in range(8):
             xx = lx + 3 + (lw - 14) * k / 8 + 4
             c.eng.vline(p, xx, r.bottom() - 9, r.bottom() - 1, t["muted"], 1)
-            tx(c, p, xx + 4, r.bottom() - 9, span_word(span * (8 - k) / 8), f, t["muted"])
+            word = span_word(span * (8 - k) / 8)      # a tick's words never run into "now" (French "maintenant")
+            fm = QtGui.QFontMetricsF(f)
+            if xx + 4 + fm.horizontalAdvance(word) < lx + 7 + (lw - 14) - 11 - fm.horizontalAdvance(T("now")):
+                tx(c, p, xx + 4, r.bottom() - 9, word, f, t["muted"])
         xx = lx + 3 + (lw - 14) + 4
         c.eng.vline(p, xx, r.bottom() - 14, r.bottom(), t["danger"], 2)
         tx(c, p, xx - 5, r.bottom() - 9, T("now"), f, t["text"], al="r")

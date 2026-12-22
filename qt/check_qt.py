@@ -2565,6 +2565,8 @@ def help_fit_checks(win):
                 fail(f"{tag}: the button {b.text()!r} lies on the article")
             if r.bottom() > v.height() + 1 or r.right() > v.width() + 1:
                 fail(f"{tag}: the button {b.text()!r} is off the page")
+        if v.text.viewport().height() < 60:
+            fail(f"{tag}: the article shows {v.text.viewport().height()} px, its title and nothing else")
         _help_card_check(win, tag)
 
 
