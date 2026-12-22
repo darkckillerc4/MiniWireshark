@@ -443,12 +443,9 @@ def root_row(kind):
             if ex:
                 put(p, x + w, y, ("" if L.BEG else "!! ") + ex, f, ink if sel else t["danger"], "r", w - ch * (g["pc"] + 6), raw=False)
         elif kind == "website":        # netstat: Proto Local Foreign State
-            b = 6 if L.BEG else 0                       # Beginner: no protocol column, so everything moves left
-            if not L.BEG:
-                put(p, c(0), y, "tcp" if d["active"] else "tcp!", f, mute)
-            put(p, c(6 - b), y, d["name"], f, ink, w=ch * 34)
-            put(p, c(42 - b), y, (d["pair"][1] if d.get("pair") else ""), f, ink, w=ch * 12)
-            put(p, c(56 - b), y, d["ip"], f, mute, w=ch * 40)
+            put(p, c(0), y, d["name"], f, ink, w=ch * 34)
+            put(p, c(36), y, (d["pair"][1] if d.get("pair") else ""), f, ink, w=ch * 12)
+            put(p, c(50), y, d["ip"], f, mute if d["active"] else t["danger"], w=max(ch * 20, w - ch * 62))
             put(p, x + w, y, d["pair"][0] if d.get("pair") else "", f, ink, "r")
         elif kind == "flow":           # tcpdump: dur  dev > host  state  purpose  data
             g = root_flow_cols(w, ch)
@@ -484,13 +481,13 @@ def root_head(p, w, h, ctx):
     fg = root_flow_cols(w - 24, ch)
     lab = dict(device=((0, "ON"), (3, W("Name"))) + (((g["kind"], W("Kind")),) if g["kind"] else ()) + ((g["ip"], "IP"), (g["bar"], W("Total")), (g["rx"], W("Download")), (g["tx"], W("Upload")), (g["pc"], "%")) if not L.BEG else
                ((3, e.T_("Name")),) + (((g["kind"], e.T_("Kind")),) if g["kind"] else ()) + ((g["ip"], e.T_("Address")), (g["bar"], e.T_("Total")), (g["rx"], e.T_("Download")), (g["tx"], e.T_("Upload")), (g["pc"], e.T_("Share"))),
-               website=((0, W("Website")), (36, W("Visits")), (50, W("Used by"))) if L.BEG else ((0, "PROTO"), (6, W("Website")), (42, W("Visits")), (56, W("Used by"))),
+               website=((0, W("Website")), (36, W("Visits")), (50, W("Used by"))),
                flow=((0, W("Duration")), (11, W("Device")), (34, W("To")), (fg["state"], W("State"))) + (((fg["pur"], W("Purpose")),) if fg["npur"] else ()),
                remote=((0, W("Size")), (11, W("Used by")), (40, W("Website")), (75, "IP")))[kind]
     e.box(p, QRectF(0, 2, w, h - 4), t["raised"])
     for n, s in lab:
         e.text(p, x + ch * n, h / 2 - 8, s, f, t["muted"], raw=True)
-    if kind == "flow":
+    if kind in ("flow", "website"):
         e.text(p, w - 12, h / 2 - 8, W("Data"), f, t["muted"], "r", raw=True)
 
 

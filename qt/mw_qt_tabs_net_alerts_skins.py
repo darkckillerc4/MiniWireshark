@@ -6,7 +6,7 @@ act_label, target.
 import sys
 import time
 
-from PySide6.QtCore import QRectF, Qt
+from PySide6.QtCore import QRectF
 
 from mw_qt_app import T
 
@@ -487,6 +487,15 @@ class Swiss(Base):
                 ink.tx(x, r.y() + 6 + h0 + 22, meta(e), 13, t["muted"], w=r.width())
 
 
+def section_line(ink, r, e, st, h):
+    """M-168: "-- + Devices that joined your network (6) --", with no time, level or number of its own."""
+    t = ink.t
+    if st.sel:
+        ink.rect(QRectF(r.x() - 4, r.y(), r.width() + 8, h), None, t["accent"], 1)
+    s = "-- [%s] %s%s --" % ("-" if e.get("open") else "+", e["title"], " (%d)" % e["count"] if e.get("open") else "")
+    ink.tx(r.x(), r.y() + (h - 18) / 2, s, 14, t["text"], True, "mono", w=r.width())
+
+
 # --------------------------------------------------------------------------- Root: journalctl
 class Root(Base):
     m, gap, head_h, row = 8, 0, 26, 22
@@ -507,6 +516,9 @@ class Root(Base):
 
     def row_paint(self, ink, r, e, st):
         t = ink.t; s = serious(e); y = r.y()
+        if e.get("group"):
+            section_line(ink, r, e, st, 22)
+            return
         lvl = {"DANGER": "CRIT", "WARNING": "WARN", "INFO": "info"}[e["sev"]]
         col = {"DANGER": t["danger"], "WARNING": t["warn"], "INFO": t["muted"]}[e["sev"]]
         if st.sel:
@@ -519,7 +531,7 @@ class Root(Base):
             ink.tx(r.x() + 86, y + 2, lvl, 14, col, e["sev"] != "INFO", "mono", w=self._tx() - 92)
         else:
             ink.tx(r.x() + 86, y + 2, ("[!]" if e["sev"] != "INFO" else " - ") + " " + (lvl if not e["ack"] else "ok  "), 14, col, e["sev"] != "INFO", "mono")
-        title = ("+ " if e.get("group") and not e.get("open") else "- " if e.get("group") else "") + e["title"] + ((" -- " + e["who"]) if e["who"] and e["who"] not in e["title"] else "")
+        title = e["title"] + ((" -- " + e["who"]) if e["who"] and e["who"] not in e["title"] else "")
         if s:
             h0 = ink.para(r.x() + self._tx(), y + 2, title, 14, fg, r.width() - self._tx(), 3, True, "mono")
             h = ink.para(r.x() + self._tx(), y + 6 + h0, ("" if self._beg else "-> ") + e["meaning"], 14, t["text"], r.width() - self._tx() - 14 - 28, 3, False, "mono")
@@ -546,15 +558,16 @@ class Phosphor(Base):
     def decor(self, ink, board, W, H):
         t = ink.t
         if not board.ctx.get("beg"):         # key hints are for Advanced; a Beginner just clicks
-            ink.tx(self.m, 16, T("up/dn  enter  space"), 12, t["muted"], False, "mono", w=W - 2 * self.m)
-        p = ink.p; p.setPen(ink.e.pen(t["muted"], 1, [3, 3])); p.setBrush(Qt.NoBrush)
-        p.drawRect(QRectF(self.m - 10, 46, W - 2 * self.m + 20, max(H - 56, 20)))
+            ink.tx(self.m, 16, T("Up/Down select, Enter open"), 12, t["muted"], False, "mono", w=W - 2 * self.m)
 
     def head_paint(self, ink, r, e, st):
         ink.tx(r.x(), r.y() + 6, e["title"].upper() if self._beg else "== %s ==" % e["title"].upper(), 14, ink.t["accent"], True, "mono")
 
     def row_paint(self, ink, r, e, st):
         t = ink.t; s = serious(e); y = r.y()
+        if e.get("group"):
+            section_line(ink, r, e, st, 26)
+            return
         fg = t["text"]
         if st.sel:
             ink.rect(QRectF(r.x() - 8, y, r.width() + 16, 26), t["accent"], None, 1, 0, .14)      # a quiet wash, never a slab
@@ -567,9 +580,9 @@ class Phosphor(Base):
         if self._beg:                        # a plain word, not a list number and a bracket code
             ink.tx(r.x(), y + 4, (T("Seen") if e["ack"] else {"DANGER": T("Danger"), "WARNING": T("Warning"), "INFO": T("Info")}[e["sev"]]).upper(), 14, fg, True, "mono", w=140)
         else:
-            ink.tx(r.x(), y + 4, "%02d" % (e.get("num", e["n"]) if not e.get("group") else 0), 14, fg, False, "mono", num=True)
+            ink.tx(r.x(), y + 4, "%02d" % e.get("num", e["n"]), 14, fg, False, "mono", num=True)
             ink.tx(r.x() + 34, y + 4, tag, 14, fg, True, "mono")
-        title = ("+ " if e.get("group") and not e.get("open") else "- " if e.get("group") else "") + e["title"]
+        title = e["title"]
         ink.tx(r.right(), y + 4, e["when"], 14, fg if st.sel else t["muted"], False, "mono", align="r", num=True)
         if s:
             h0 = ink.para(r.x() + self._tx(), y + 4, title, 14, fg, r.width() - self._tx() - 90, 3, True, "mono")

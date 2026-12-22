@@ -33837,6 +33837,7 @@ Full bar = %s ¦ Barre pleine = %s ¦ Barra llena = %s
 Full meter = busiest site (%d visits). ¦ Vu-mètre plein = site le plus visité (%d visites). ¦ Medidor lleno = sitio más visitado (%d visitas).
 Test lookup service ¦ Tester le service de recherche ¦ Probar el servicio de consulta
 Mail only ¦ E-mail seulement ¦ Solo correo
+Up/Down select, Enter open ¦ Haut/Bas pour choisir, Entrée pour ouvrir ¦ Arriba/Abajo para elegir, Intro para abrir
 How often each site was contacted ¦ Combien de fois chaque site a été contacté ¦ Cuántas veces se contactó cada sitio
 sites using QUIC, a newer encrypted way of connecting, keep their name hidden unless an earlier lookup revealed it ¦ les sites qui utilisent QUIC, une façon récente et chiffrée de se connecter, gardent leur nom caché sauf si une recherche antérieure l’a révélé ¦ los sitios que usan QUIC, una forma reciente y cifrada de conectarse, ocultan su nombre salvo que una búsqueda anterior lo haya revelado
 Telnet (typing commands on another device) and FTP (copying files) are old methods that send everything, even passwords, so others on the network can read it. Plain POP3/IMAP e-mail does the same. Use the secure versions. ¦ Telnet (taper des commandes sur un autre appareil) et FTP (copier des fichiers) sont d’anciennes méthodes qui envoient tout, même les mots de passe, de façon lisible par d’autres sur le réseau. L’e-mail POP3/IMAP sans chiffrement fait pareil. Utilisez les versions sécurisées. ¦ Telnet (escribir órdenes en otro dispositivo) y FTP (copiar archivos) son métodos antiguos que envían todo, incluso las contraseñas, de forma que otros en la red pueden leerlo. El correo POP3/IMAP sin cifrar hace lo mismo. Use las versiones seguras.
@@ -34095,7 +34096,6 @@ Devices on your network ¦ Appareils de votre réseau ¦ Dispositivos de su red
 What the marks mean ¦ Ce que signifient les repères ¦ Qué significan las marcas
 1 more on other pages ¦ 1 autre sur d'autres pages ¦ 1 más en otras páginas
 %d more on other pages ¦ %d autres sur d'autres pages ¦ %d más en otras páginas
-up/dn  enter  space ¦ haut/bas  entrée  espace ¦ arriba/abajo  intro  espacio
 Every device below is on this router. ¦ Tous les appareils ci-dessous sont sur ce routeur. ¦ Todos los dispositivos de abajo están en este router.
 full scale %s ¦ pleine échelle %s ¦ escala completa %s
 How closely it watches ¦ Avec quelle attention il surveille ¦ Con qué atención vigila

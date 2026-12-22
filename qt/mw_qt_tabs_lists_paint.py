@@ -480,6 +480,9 @@ def atlas_at(v, vmax):
     return v / E().nice(max(vmax, 1))
 
 
+ATLAS_VAL = 96          # Atlas devices: the width of the value column
+
+
 def atlas_device(p, r, d, i, vmax, sel, t, dark, st):
     e = E(); fn = e.font(st, 15); fs = e.font(st, 12, families=["Segoe UI Variable Text", "Segoe UI"])
     w = r.width(); x = r.x() + 28
@@ -504,19 +507,14 @@ def atlas_device(p, r, d, i, vmax, sel, t, dark, st):
     ipw = tw(d["ip"], e.num_font(st, 14))
     if ax - 12 - ipw - 10 > end + 14:           # a dotted leader carries the eye from the name to its address
         e.hline(p, end + 8, ax - 12 - ipw - 8, cyy + 5, t["text"], 1.2, .5, [1, 4])
-    mx0, mx1 = ax + 12, r.right() - 24         # the ruler: a tick-and-diamond on the map scale, no bars
+    mx0, mx1 = ax + 12, r.right() - 24 - ATLAS_VAL         # the ruler: a tick-and-diamond on the map scale, no bars
     e.hline(p, ax + 4, mx0, cyy, t["muted"], 1, .6, [1, 3])     # the address leads on to the scale
     e.hline(p, mx0, mx1, cyy, t["muted"], 1, .6, [1, 3])
     px = mx0 + (mx1 - mx0) * atlas_at(total(d), vmax)         # linear, on the same domain as the ticks above
     e.hline(p, mx0, px, cyy, t["accent"], 2)                    # a leader from the scale's zero to the diamond
     p.setPen(Qt.NoPen); p.setBrush(e.C(t["accent"])); p.save(); p.translate(px, cyy); p.rotate(45)
     p.drawRect(QRectF(-4.5, -4.5, 9, 9)); p.restore(); p.setBrush(Qt.NoBrush)
-    fig = e.fmt_size(total(d))                                  # the figure beside its mark: the ruler gives the scale, this gives the value
-    fw = tw(fig, e.num_font(st, 12))
-    if px + 14 + fw < r.right() - 4:
-        put(p, px + 14, cyy - 8, fig, e.num_font(st, 12), t["muted"], "l")
-    else:
-        put(p, px - 12, cyy - 24, fig, e.num_font(st, 12), t["muted"], "r")
+    put(p, r.right() - 24, cyy - 8, e.fmt_size(total(d)), e.num_font(st, 12), t["muted"], "r", ATLAS_VAL - 12)   # M-232: one column
     e.hline(p, r.x() + 28, r.right() - 10, r.bottom() - .5, t["text"], 1, .12)
 
 
@@ -526,8 +524,8 @@ def atlas_head_device(p, w, h, ctx):
     e.text(p, ax - 12, h - 20, e.T_("Address"), f, t["muted"], "r", raw=True)
     e.text(p, 48, h - 20, e.T_("Device"), f, t["muted"], raw=True)
     ttl = e.T_("Data moved")
-    _ruler(p, ax + 12, w - 24, h - 6, ctx["vmax"], t, st, labels=True, clear=ax + 12 + QFontMetricsF(f).horizontalAdvance(ttl))
-    e.text(p, ax + 12, h - 26, ttl, f, t["muted"], raw=True)
+    _ruler(p, ax + 12, w - 24 - ATLAS_VAL, h - 6, ctx["vmax"], t, st, labels=True)
+    e.text(p, w - 24, 2, ttl, f, t["muted"], "r", raw=True)
 
 
 def atlas_website(p, r, d, i, vmax, sel, t, dark, st):
