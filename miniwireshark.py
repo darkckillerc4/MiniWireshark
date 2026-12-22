@@ -36801,6 +36801,8 @@ Show old devices ¦ Afficher les anciens appareils ¦ Mostrar los dispositivos a
 devices that left ¦ appareils partis ¦ dispositivos que se fueron
 old devices ¦ anciens appareils ¦ dispositivos antiguos
 Secure web ¦ Web sécurisé ¦ Web seguro
+offline devices ¦ appareils hors ligne ¦ dispositivos desconectados
+How to read this map ¦ Comment lire cette carte ¦ Cómo leer este mapa
 Share of all traffic ¦ Part de tout le trafic ¦ Parte de todo el tráfico
 Page %d of %d ¦ Page %d sur %d ¦ Página %d de %d
 Your network now ¦ Votre réseau en ce moment ¦ Su red ahora mismo

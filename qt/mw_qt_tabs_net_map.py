@@ -369,10 +369,12 @@ class Fiber(M):
     def place(self, nodes, W, H):
         n = len(nodes); cols = 1 if n <= 8 else 2 if n <= 18 else 3
         per = max(1, math.ceil(n / cols)); step = min(64, (H - 60) / per)
+        run, lane = min(620, W * .46), 250             # router to the first column of nodes, and one column with its names
+        left = max(20, (W - (run + lane * cols)) / 2)
         for i, nd in enumerate(nodes):
             c, rr = divmod(i, per)
-            nd["x"] = W * .5 + c * (W * .5 - 120) / max(1, cols) + 60; nd["y"] = H / 2 + (rr - (per - 1) / 2) * step
-        return (110, H / 2)
+            nd["x"] = left + 40 + run + c * lane; nd["y"] = H / 2 + (rr - (per - 1) / 2) * step
+        return (left + 40, H / 2)
 
     def edges(self, ink, nodes, r, sel):
         t = ink.t; p = ink.p
@@ -492,11 +494,15 @@ class Studio(M):
         t = ink.t; p = ink.p
         top_w = max([x["w"] for x in nodes] + [1])
         for i, n in enumerate(nodes):
-            jx = r[0] + (i % self.per - (min(self.per, len(nodes)) - 1) / 2) * min(22, 560 / max(1, self.per))
+            jx = self.jack(r, i, len(nodes))
             pa = QPainterPath(QPointF(jx, r[1] + 26)); sag = 30 + (i % 3) * 12
             pa.cubicTo(QPointF(jx, r[1] + 26 + sag), QPointF(n["x"], n["y"] - 24 - sag * .4), QPointF(n["x"], n["y"] - 18))
             p.setBrush(Qt.NoBrush); kc = t["danger"] if n["alert"] else t["accent"] if (n["w"] and n["w"] >= top_w) else t["muted"]    # colour means something: an alert, or the busiest
             p.setPen(ink.e.pen(kc, 3, [5, 4] if n["hollow"] else None, .85 if kc != t["muted"] else .55)); p.drawPath(pa)
+
+    @staticmethod
+    def jack(r, i, n):
+        return r[0] + (i - (n - 1) / 2) * min(22, 560 / max(1, n))
 
     def node(self, ink, n, r, sel):
         """Four stacked rows that never share a line: port + icon, the name, the level bar, the amount."""
@@ -514,7 +520,8 @@ class Studio(M):
         ink.tx(x, by + 9, ink.e.fmt_size(n["w"]) if n["w"] else "-", 12, t["muted"], False, align="c", num=True)
 
     def fg(self, ink, W, H, r):        # the meter's scale, under the rack, so the lower part of the page says something
-        t = ink.t; x = 28; y = H - 34
+        t = ink.t; x = 28
+        y = min(H - 34, max([n["y"] - 18 + self.TH for n in self.nodes] or [H]) + 30)
         ink.hl(x, W - 60, y - 10, t["rail"], 1)
         ink.rect(QRectF(x, y + 4, 40, 5), t["accent"], None, 1, 2)
         ink.tx(x + 52, y, T("Bar = data moved. The busiest device is full."), 12, t["muted"], w=W - 160)
@@ -525,9 +532,8 @@ class Studio(M):
         for sx in (-w / 2 + 10, w / 2 - 10):
             ink.dot(r[0] + sx, r[1], 3, t["rail"])
         ink.tx(r[0] - w / 2 + 28, r[1] - 9, T("Router"), 14, t["muted"], True)
-        n = int((w - 200) // 15)
-        for i in range(max(8, min(n, 40))):
-            ink.dot(r[0] + w / 2 - 40 - i * 15, r[1], 3.5, t["bg"], t["rail"])
+        for i in range(len(self.nodes)):                      # the jacks the cables leave from: one per device
+            ink.dot(self.jack(r, i, len(self.nodes)), r[1] + 24, 3.5, t["bg"], t["rail"])
 
 
 # ------------------------------------------------------------------ Swiss: a trunk with stops
@@ -642,20 +648,17 @@ class Root(M):
         # each block is drawn only when it fits whole (the "?" popover holds the legend anyway), never as a cut line
         H = getattr(self, "H", 99999) - 6
         cw3 = max(260, (c[3] + c[4] - 24) / 3)
-        cw2 = max(300, (c[3] + c[4] - 24) / 2)     # the legend: two columns, never an ellipsis
         cur = yb + 40
-        if cur + 92 <= H:                          # three whole legend rows (the last ends at cur+26+44+18)
+        if cur + 68 <= H:                          # two lines: how sure, and the marks
             ink.tx(24, cur, T("What the marks mean") if self.beg else "$ cat legend", 14, t["accent"], True, "mono")
             bm = ("\u25cf", "\u25d0", "\u25cb", "?") if self.beg else ("[H]", "[M]", "[L]", "[?]")
             marks = (T("Alert") if self.beg else "!!", T("Offline") if self.beg else "(%s)" % T("offline"))
-            mx = max([90] + [ink.tw(m_, 14, True, "mono") + 14 for m_ in bm + marks])
-            for j, (mark, what) in enumerate(((bm[0], T("sure it is a real device")), (bm[1], T("probably real")), (bm[2], T("not sure")),
-                                              (bm[3], T("not confirmed")), (T("Alert") if self.beg else "!!", T("an open alert")),
-                                              (T("Offline") if self.beg else "(%s)" % T("offline"), T("not seen lately")))):
-                x_ = 24 + (j % 2) * cw2; y_ = cur + 26 + (j // 2) * 22
-                ink.tx(x_, y_, mark, 14, t["danger"] if mark in ("!!", T("Alert")) else t["text"], True, "mono")
-                ink.tx(x_ + mx, y_, what, 14, t["muted"], False, "mono", w=cw2 - mx - 10)
-            cur += 92
+            conf_ = "   ".join("%s %s" % (m_, T(w_)) for m_, w_ in zip(bm, ("sure it is a real device", "probably real", "not sure", "not confirmed")))
+            ink.tx(24, cur + 26, conf_, 14, t["muted"], False, "mono", w=c[3] + c[4] - 24)
+            ink.tx(24, cur + 48, "%s %s" % (marks[0], T("an open alert")), 14, t["danger"], True, "mono")
+            ink.tx(24 + ink.tw("%s %s" % (marks[0], T("an open alert")), 14, True, "mono") + 28, cur + 48,
+                   "%s %s" % (marks[1], T("not seen lately")), 14, t["muted"], False, "mono")
+            cur += 70
         hot = [l[2] for l in self.lines if l[2] and l[2]["alert"]]
         k = max(1, min(4, len(hot)))
         while k > 1 and cur + 26 + (k - 1) * 22 + 16 > H:
@@ -816,13 +819,15 @@ def paint(ink, style, nodes, r, sel, W, H, legend=False, beg=False):
         m.node(ink, n, r, n["key"] == sel)
     m.fg(ink, W, H, r)
     # the legend is one small "?" on the map (a popover), never a paragraph under it
-    q = QRectF(W - 40, H - 40, 26, 26)
-    ink.rect(q, t["bg"], t["edge"], 1.5, 13); ink.tx(q.center().x(), q.y() + 4, "?", 14, t["text"], True, align="c")
+    lab_ = "?  " + T("How to read this map")
+    qw = ink.tw(lab_, 12, True) + 26
+    q = QRectF(30 if style == "Blueprint" else W - qw - 14, H - 40, qw, 28)      # Blueprint: the title block has the right corner
+    ink.rect(q, t["bg"], t["edge"], 1.5, 14); ink.tx(q.center().x(), q.y() + 6, lab_, 12, t["text"], True, align="c")
     ink.hot.append((q, "legend", "legend"))
     if legend:
         items = [(T("A letter-less name: a device we are sure about"), None), (T("Half dot: probably real"), "M"), (T("Hollow dot: not sure"), "L"), (T("Question mark: not confirmed"), "?"),
                  (T("Dashed line: guessed link, not a cable"), None), (T("Red frame: an open alert"), None), (T("Grey name: offline"), None)]
-        w = 330; h = 22 * len(items) + 16; x0, y0 = W - w - 20, H - 50 - h
+        w = 330; h = 22 * len(items) + 16; x0, y0 = (30 if style == "Blueprint" else W - w - 20), H - 50 - h
         ink.rect(QRectF(x0, y0, w, h), t["surf"], t["edge"], 1.5, 6 if style not in ("Root", "Phosphor", "Swiss", "Signal", "Blueprint", "Atlas") else 0)
         for i, (s, k) in enumerate(items):
             y = y0 + 10 + i * 22

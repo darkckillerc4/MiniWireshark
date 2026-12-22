@@ -156,7 +156,7 @@ class MapView(QtTab):
         self.dev.addItem(T("All devices"), "All devices"); self._choices = ["All devices"]
         self.dev.currentIndexChanged.connect(self.relayout)
         fl.addWidget(qa.field(T("Device:"), self.dev))
-        self.off = base.bars().Toggle(T("Include offline devices"), T("offline")); self.off.toggled.connect(self.relayout)
+        self.off = base.bars().Toggle(T("Show offline devices"), T("offline devices")); self.off.toggled.connect(self.relayout)
         fl.addWidget(self.off)
         # the four classic-only commands live in one "View" menu: shown, explained, not live yet
         self.view_btn = QtWidgets.QPushButton(T("View") + " \u25be"); self.view_btn.setAccessibleName(T("View options"))
