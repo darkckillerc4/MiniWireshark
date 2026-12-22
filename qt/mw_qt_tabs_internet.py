@@ -72,6 +72,16 @@ class WebsitesView(NetView):
                                                 "Content", "Uncategorised"], "Category", adv=True)
         self.sort = self.combo(fl, "Sort:", list(self.SORTS), "Sort websites", adv=True)
         self.local = self.later(fl, "Local services")
+        self.q.setMinimumWidth(170)
+        for c in (self.dev, self.src, self.ev, self.enc, self.cat, self.sort):     # M-094: one row, not two
+            self._snug(c)
+            c.currentIndexChanged.connect(lambda _i, c=c: self._snug(c))
+
+    @staticmethod
+    def _snug(c):
+        """As wide as the choice it shows (the popup still shows every name whole)."""
+        c.setMinimumContentsLength(min(len(c.currentText()) + 2, 40))
+        c.view().setMinimumWidth(c.view().sizeHintForColumn(0) + 24)
 
     def _shim(self):
         sh = types.SimpleNamespace(app=self.win, model=self.model, q_var=var(self.q.text),
