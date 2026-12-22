@@ -230,7 +230,9 @@ class FeedView(QtTab):
         self._soon = QtCore.QTimer(self, singleShot=True, interval=150)
         self._soon.timeout.connect(self.refilter)
         self.q.textChanged.connect(lambda _t: self._soon.start())
+        self.q.setPlaceholderText(T("Name, word or address"))
         bar.addWidget(qa.field(T("Show only:"), self.q))
+        bar.lead, bar.one_label = {"Atlas": ""}, True      # one label, "Show only": "Index"/"Find:" would be a second one (M-229)
         self.chatter = bars().Toggle(T("Show technical chatter"), T("Show routine chatter"))
         self.chatter.setChecked(not self._beg)
         self.chatter.setToolTip(T(
@@ -239,8 +241,9 @@ class FeedView(QtTab):
             "matters."))
         self.chatter.toggled.connect(lambda _b: self.refilter())
         bar.addWidget(self.chatter)
-        hint = label("“Calm” groups busy moments; “Full speed” shows "
-                     "every line.", True)
+        hint = self.speed_hint = label("“Calm” groups busy moments; “Full speed” shows "
+                                       "every line.", True)      # names a control only Advanced has
+        hint.setVisible(not self._beg)
         hint.setMaximumWidth(640)
         lay.addWidget(hint)
         self.hint = empty_line()
@@ -314,8 +317,10 @@ class FeedView(QtTab):
     def _item(self, row, c):
         tag, who, did, when = row[:4]
         if self.digest_line(row):
-            return dict(digest=True, row=row, text=strip_symbol(
-                self.shown(did)), a11y=strip_symbol(self.shown(did)))
+            said = strip_symbol(self.shown(did))
+            if self.win.beginner_mode:          # no speed control here: don't ask for one (M-229)
+                said = re.split(r" \u2014 |: ", said)[0]
+            return dict(digest=True, row=row, text=said, a11y=said)
         who_s = T(strip_symbol(who))
         do_s = strip_symbol(self.shown(did))
         sep = ""
@@ -489,6 +494,7 @@ class FeedView(QtTab):
             self.bar.set_beginner(bool(self.win.beginner_mode))
         if bool(self.win.beginner_mode) != self._beg:    # the mode changed
             self._beg = bool(self.win.beginner_mode)
+            self.speed_hint.setVisible(not self._beg)
             self.chatter.blockSignals(True)
             self.chatter.setChecked(not self._beg)
             self.chatter.blockSignals(False)

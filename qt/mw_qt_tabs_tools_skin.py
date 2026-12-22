@@ -539,7 +539,8 @@ def f_blueprint(c, p, r, it, sel, hov, row):
     c.eng.vline(p, r.right() - 12, r.y(), r.bottom(), ink, 1, .35)
     if c.beg:
         tx(c, p, xs[0] + 8, cy, it["when"], c.mono(12), ink)
-        tx(c, p, xs[1] + 8, cy, beg_kind(it["tag"]), c.mono(12, True), ink, cols[1] - 12)
+        kw = beg_kind(it["tag"])         # a ruled register: an empty cell says "nothing to say", not "data missing" (M-129)
+        tx(c, p, xs[1] + 8, cy, kw or "\u2013", c.mono(12, True), ink if kw else t["muted"], cols[1] - 12)
     else:
         tx(c, p, xs[0] + 8, cy, "R-%04d" % it.get("n", 0), c.mono(12), t["muted"])
         tx(c, p, xs[1] + 8, cy, it["when"], c.mono(12), ink)
@@ -626,23 +627,28 @@ def f_studio(c, p, r, it, sel, hov, row, view):
     tx(c, p, r.right() - STUDIO_MARK, cy, it["when"], c.nf(12), t["text"], al="r")
 
 
-def f_swiss(c, p, r, it, sel, hov, row):
+def f_swiss(c, p, r, it, sel, hov, row, new_minute=True):
     t = c.t
     ink = t["text"]
     if sel:
         c.eng.box(p, r, t["select"])
-    c.eng.hline(p, r.x() + 8, r.right() - 8, r.y() + 1, ink, 2 if row == 0
-                else 1, None if row == 0 else .35)
+    if new_minute:                       # a full rule opens a minute; inside it the rule starts at the words
+        c.eng.hline(p, r.x() + 8, r.right() - 8, r.y() + 1, ink, 2 if row == 0 else 1, None if row == 0 else .6)
+    else:
+        c.eng.hline(p, r.x() + 220, r.right() - 8, r.y() + 1, ink, 1, .25)
     cy = r.y() + 33
     if it["when"].count(":") == 2 and len(it["when"]) == 8:
-        w = tx(c, p, r.x() + 16, cy, it["when"][:5], c.nf(34, True), ink)
-        tx(c, p, r.x() + 16 + w + 3, cy + 8, it["when"][5:], c.nf(16),
-           t["muted"])
+        big = c.nf(34, True)
+        if new_minute:
+            tx(c, p, r.x() + 16, cy, it["when"][:5], big, ink)
+        x = r.x() + 16 + QtGui.QFontMetricsF(big).horizontalAdvance("00:00") + 6      # one place for every row's seconds
+        tx(c, p, x, cy + 8, it["when"][5:], c.nf(14), t["muted"])
     else:
         tx(c, p, r.x() + 16, cy, it["when"], c.nf(20, True), ink, 190)
     x = r.x() + 220
-    tx(c, p, x, r.y() + 20, kind_word(it["tag"]).upper(), c.f(12, True),
-       t["accent"])
+    word_ = kind_word(it["tag"])
+    tx(c, p, x, r.y() + 20, word_[:1].upper() + word_[1:].lower(), c.f(12, True),
+       t["accent"] if it.get("sev") in ("WARNING", "DANGER") else t["muted"])
     tx(c, p, x, r.y() + 42, it["text"], c.f(17), ink, text_right(r, it) - x - 24)
 
 
@@ -837,6 +843,7 @@ class FeedList(PaintView):
     def __init__(self, win, name="feedList", heads=("Who", "What happened")):
         super().__init__(win, name)
         self.heads = heads
+        self.verticalScrollBar().valueChanged.connect(lambda _v: self.viewport().update())      # Swiss: the first row shows its time
 
     def key(self):
         c = self.c()
@@ -868,6 +875,11 @@ class FeedList(PaintView):
             f_sleek(c, p, r, it, sel, hov, row, rail="ev" in it)
         elif k == "Studio":
             f_studio(c, p, r, it, sel, hov, row, self)
+        elif k == "Swiss":
+            prev = self.pm.items[row - 1] if 0 < row < len(self.pm.items) else {}
+            # the big hour:minute prints where a minute starts, and again on the first row on screen (M-079)
+            f_swiss(c, p, r, it, sel, hov, row,
+                    r.y() < 1 or prev.get("digest") or str(prev.get("when", ""))[:5] != str(it.get("when", ""))[:5])
         else:
             FEED_PAINT[k](c, p, r, it, sel, hov, row)
         if it.get("sev") in ("WARNING", "DANGER"):      # shape + tone, in its own column: never over the time
