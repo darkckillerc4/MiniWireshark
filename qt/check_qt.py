@@ -252,18 +252,20 @@ def legacy_row_checks(win, tag):
                     break
 
 
+def settle(win, tag):
+    """Wait out a running fade (a grab mid-fade reads the previous look's pixels); one that never ends fails."""
+    t_end = time.time() + 3
+    while win.transitions_running() and time.time() < t_end:
+        app.processEvents(); time.sleep(0.01)
+    if win.transitions_running():
+        fail(f"{tag}: a page or style fade is still running after 3 s")
+
+
 def shell_checks(win, tag, style, theme, w):
     """What the shell owns: heights, the primary action, the segmented
     mode control, the focus ring, contrast, one status, the helpers."""
     modern = bool(style)
-    # a fade still running would grab two frames mixed: wait it out (a
-    # fade that never ends is a failure of its own)
-    t_end = time.time() + 3
-    while win.transitions_running() and time.time() < t_end:
-        app.processEvents()
-        time.sleep(0.01)
-    if win.transitions_running():
-        fail(f"{tag}: a page or style fade is still running after 3 s")
+    settle(win, tag)    # a fade still running would grab two frames mixed
     img = win.grab().toImage()
     k = win.shell_k
     # contrast of what the shell draws itself
@@ -3182,6 +3184,7 @@ def root_red_checks(win):
         return
     cfg.set("appearance.mode", "Modern"); cfg.set("appearance.modern_style", "Root"); cfg.set("appearance.theme", "Dark")
     mw.set_modern("Modern", "Root"); win.apply_style(); win.resize(1440, 900); win.goto("dash"); pump(600)
+    settle(win, "Root dash")      # after a heavy restyle the old look's fade can outlast the pump: its red packet strip was counted
     def red(c):
         return c.red() > 150 and c.red() > 1.7 * c.green() and c.blue() < 140
     def reds(w):
