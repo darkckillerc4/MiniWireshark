@@ -2479,6 +2479,22 @@ def legacy_dash_checks(win):
         cp._live = was; q.end()
     if mw.format_rate(700) not in drawn:
         fail(f"legacy dash (stopped): the upload tile does not keep the last reading {mw.format_rate(700)!r}")
+    # a list that stops short says so, device shares are of the whole (as on Devices), protocols too
+    drawn.clear()
+    d = dict(d, devices=[dict(name=f"dev{i}", up=0, down=1000 * i, state="ACTIVE") for i in range(1, 13)],
+             protocols=[[f"P{i}", 100 * i] for i in range(12, 0, -1)])
+    img = QtGui.QImage(1440, 700, QtGui.QImage.Format_ARGB32_Premultiplied)
+    q = Rec(img)
+    try:
+        cp.paint_dashboard(q, 1440, 700, d)
+    finally:
+        q.end()
+    said = " | ".join(drawn)
+    for want in (T_("%d more on the Devices page").split("%d")[-1], T_("Other protocols: %d").split("%d")[0], "15%"):
+        if want not in said:
+            fail(f"legacy dash: {want!r} is not written (cut list without saying so, or shares not of the whole)")
+    if [t_ for _a, t_ in cp.rel_ticks(20, str)[0]] != ["-20 s", "-15 s", "-10 s", "-5 s", "now"]:
+        fail("legacy chart: the time axis does not end on 'now'")
 
 
 def header_focus_checks(win):
