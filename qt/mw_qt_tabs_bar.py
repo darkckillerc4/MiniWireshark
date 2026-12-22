@@ -341,7 +341,7 @@ class StyleBar(QtWidgets.QWidget):
             g = QtGui.QLinearGradient(0, 0, 0, h)
             top_, low_ = QtGui.QColor(t.get("raised")), QtGui.QColor(t.get("panel"))
             if (top_.lightness() > 127) != (low_.lightness() > 127):      # Light: the meter panel stays black, this strip
-                low_ = top_.darker(108)                                    # carries dark words (a second row vanished into it)
+                low_ = top_.darker(103)   # carries dark words: the muted count stays 4.5:1 at the foot of a second row
             g.setColorAt(0, top_); g.setColorAt(1, low_)
             p.setPen(QtGui.QPen(alpha(QtGui.QColor("#000000"), .6), 1)); p.setBrush(g)
             p.drawRoundedRect(r.adjusted(.5, .5, -.5, -1.5), 4, 4)

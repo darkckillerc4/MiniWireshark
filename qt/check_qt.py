@@ -3197,6 +3197,28 @@ def root_red_checks(win):
             fail(f"Root: red on {what} ({n} samples)")
 
 
+def filter_count_ink_checks(win):
+    """The count under a filter row keeps 4.5:1 on whatever the strip paints there (Studio Light's gradient darkens)."""
+    style = "Studio"
+    for theme in ("Light", "Dark") if style in [x[0] for x in LOOKS] else ():
+        cfg.set("appearance.mode", "Modern"); cfg.set("appearance.modern_style", style); cfg.set("appearance.theme", theme)
+        mw.set_modern("Modern", style); win.apply_style(); win.resize(1024, 690); win.goto("devices"); pump(600)
+        settle(win, f"{style}/{theme}/devices")
+        import mw_qt_tabs_bar as bars
+        for bar in win.tabs["devices"].findChildren(bars.StyleBar):
+            for it in bar.items:
+                lab = it["w"]
+                if it["role"] != "count" or not lab.isVisible() or not lab.text():
+                    continue
+                img = win.grab(QtCore.QRect(lab.mapTo(win, QtCore.QPoint(0, 0)), lab.size())).toImage()
+                px = [img.pixelColor(x, y).name() for x in range(img.width()) for y in range(img.height())]
+                foot = [img.pixelColor(x, y).name() for x in range(img.width()) for y in range(img.height() - 4, img.height())]
+                ground = max(set(foot), key=foot.count)      # the darkest end of the gradient, under the words
+                best = max(mw.wcag_contrast(c, ground) for c in set(px))
+                if best < 4.45:
+                    fail(f"{style}/{theme}/devices: the filter row's count {lab.text()!r} is {best:.2f}:1")
+
+
 def switch_stays_put_checks(win):
     """The Beginner / Advanced switch is where it was after it is pressed, in every look and width."""
     for style, theme, *ux in LOOKS:
@@ -3334,6 +3356,7 @@ def check(win):
     root_beginner_nav_checks(win)
     scope_filter_row_checks(win)
     root_red_checks(win)
+    filter_count_ink_checks(win)
     switch_stays_put_checks(win)
     terminal_chrome_checks(win)
     scope_dash_checks(win)
