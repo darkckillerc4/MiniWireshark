@@ -36443,6 +36443,7 @@ When on, this sends the public addresses in this list to a lookup service. Chang
 Closes this window and opens the classic one. ¦ Ferme cette fenêtre et ouvre la fenêtre classique. ¦ Cierra esta ventana y abre la clásica.
 Full meter = busiest device. Out has its own scale. ¦ Vu-mètre plein = appareil le plus actif. « Sortant » a sa propre échelle. ¦ Medidor lleno = el dispositivo más activo. «Salida» tiene su propia escala.
 Full meter = busiest device. Sent has its own scale. ¦ Vu-mètre plein = appareil le plus actif. « Envoyé » a sa propre échelle. ¦ Medidor lleno = el dispositivo más activo. «Enviado» tiene su propia escala.
+Full meter = busiest device. Sent is measured separately. ¦ Vu-mètre plein = appareil le plus actif. « Envoyé » est mesuré à part. ¦ Medidor lleno = el dispositivo más activo. «Enviado» se mide aparte.
 full ring = busiest device, %s ¦ anneau plein = appareil le plus actif, %s ¦ anillo lleno = el dispositivo más activo, %s
 Red tick and bar: an open alert ¦ Trait et barre rouges : une alerte ouverte ¦ Marca y barra rojas: una alerta abierta
 Thicker line = more data ¦ Trait plus épais = plus de données ¦ Línea más gruesa = más datos
