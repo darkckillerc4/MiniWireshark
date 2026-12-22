@@ -3283,6 +3283,32 @@ def banner_checks(win):
     win.set_beginner(False); pump(150)
 
 
+def header_one_voice_checks(win):
+    """At 1440 every header has the tagline and the same whole search hint, never a second "Search"; the mode not
+    chosen stays readable (Studio Light: pale words on a white slot)."""
+    looks = [x for x in LOOKS] + ([("Studio", "Light")] if "Studio" in [x[0] for x in LOOKS] else [])
+    for style, theme, *ux in looks:
+        cfg.set("appearance.ux", ux[0] if ux else "Old"); cfg.set("appearance.mode", "Modern" if style else "Legacy")
+        cfg.set("appearance.modern_style", style or "Sleek"); cfg.set("appearance.theme", theme)
+        mw.set_modern("Modern" if style else "Legacy", style or "Sleek"); win.apply_style(); win.set_beginner(False)
+        win.resize(1440, 900); win.goto("devices"); pump(400); settle(win, "header")
+        tag = f"{style or 'Legacy'}/{theme}"
+        sub = win.hdr_subtitle
+        if not sub.isVisible() or sub.width() < sub.fontMetrics().horizontalAdvance(sub.text()):
+            fail(f"{tag}: the header's tagline is missing at 1440 ({sub.width()} px)")
+        if mw.CURRENT_LOCALE == "en" and win.search.placeholderText() != "Search devices, sites, alerts":
+            fail(f"{tag}: the search hint is {win.search.placeholderText()!r}")
+        if win.search_lbl.isVisible():
+            fail(f"{tag}: 'Search' is written beside the search field")
+        b = win.btn_beginner
+        img = win.grab(QtCore.QRect(b.mapTo(win, QtCore.QPoint(0, 0)), b.size())).toImage()
+        px = [img.pixelColor(x, y).name() for x in range(3, img.width() - 3) for y in range(3, img.height() - 5)]
+        ground = max(set(px), key=px.count)
+        best = max(mw.wcag_contrast(c, ground) for c in set(px))
+        if best < 4.4:
+            fail(f"{tag}: the Beginner word is {best:.2f}:1 when not chosen")
+
+
 def switch_stays_put_checks(win):
     """The Beginner / Advanced switch is where it was after it is pressed, in every look and width."""
     for style, theme, *ux in LOOKS:
@@ -3421,6 +3447,7 @@ def check(win):
     root_beginner_nav_checks(win)
     scope_filter_row_checks(win)
     root_red_checks(win)
+    header_one_voice_checks(win)
     banner_checks(win)
     filter_count_ink_checks(win)
     switch_stays_put_checks(win)

@@ -2352,7 +2352,7 @@ class Window(QtWidgets.QMainWindow):
             if tok == "*":
                 hl.addStretch(1)
             elif tok == "sub":
-                hl.addWidget(self.hdr_subtitle, 1)
+                hl.addWidget(self.hdr_subtitle, 100)      # its own width first (capped in _fit_header), the rest is the gap
             elif tok == "bar":
                 if bar is not None and one:
                     bar.setParent(self.header)
@@ -3060,7 +3060,8 @@ class Window(QtWidgets.QMainWindow):
             help_t = split_emoji(help_t)[1]
         self.btn_explain.setText(T("What's this?"))   # one help door with its words, in Legacy too
         self.btn_explain.setAccessibleName(T("Explain inline on / off"))
-        self.search_lbl.setVisible(legacy)
+        self.search_lbl.setVisible(False)       # the field's own hint says Search: never twice
+        self.hdr_subtitle.setMaximumWidth(self.hdr_subtitle.fontMetrics().horizontalAdvance(self.hdr_subtitle.text()) + 6)
         if getattr(self, "nav", None) is not None:
             self.nav.back.setText("◂" if legacy else "◀")
             self.nav.fwd.setText("▸" if legacy else "▶")
@@ -3103,6 +3104,13 @@ class Window(QtWidgets.QMainWindow):
     def _fit_placeholder(self):
         """The whole hint or the short one, never a cut one."""
         full = T("Search devices, sites, alerts")
+        need = self.search.fontMetrics().horizontalAdvance(full) + 52
+        wide = self.width() >= 1280                  # a window with room gives every look the same, whole hint
+        self.search.setMaximumWidth(max(260, need) if wide else 260)
+        self.search.setMinimumWidth(need if wide else 100)
+        if self.search.width() < need and wide:
+            QtCore.QTimer.singleShot(0, self._fit_placeholder)      # the layout has not moved yet
+            return
         room = self.search.width() - 48           # icon, clear button
         self.search.setPlaceholderText(
             full if self.search.fontMetrics().horizontalAdvance(full) <= room
@@ -4341,19 +4349,19 @@ PAGE_HEAD_QSS = {
 HEADER_ORDER = {        # (two rows, one merged row) per style
     "": ("mark title sub * search_lbl search key ov help explain settings seg",
          "mark title bar * search_lbl search key ov help explain settings seg"),
-    "Sleek": ("mark title * search key * ov help explain settings seg",
+    "Sleek": ("mark title sub * search key * ov help explain settings seg",
               "mark title bar search key ov help explain settings seg"),
     "Signal / Voltage": ("mark title sub * search key ov help explain settings seg",
                          "mark title bar search key ov help explain settings seg"),
-    "Atlas": ("search key * mark title * ov help explain settings seg",
+    "Atlas": ("search key * mark title sub * ov help explain settings seg",
               "mark title bar search key ov help explain settings seg"),
-    "Scope": ("mark title * search key ov help explain settings seg",
+    "Scope": ("mark title sub * search key ov help explain settings seg",
               "mark title bar search key ov help explain settings seg"),
     "Fiber": ("mark title sub * search key ov help explain settings seg",
               "mark title bar * search key ov help explain settings seg"),
     "Blueprint": ("mark title sub * search key ov help explain settings seg",
                   "mark title bar search key ov help explain settings seg"),
-    "Studio": ("mark title * * search key ov help explain settings seg",
+    "Studio": ("mark title sub * * search key ov help explain settings seg",
                "mark title bar search key ov help explain settings seg"),
     "Swiss": ("mark title sub * search key ov settings help explain seg",
               "mark title bar search key ov settings help explain seg"),
@@ -4953,6 +4961,10 @@ def chrome_qss(k, look):
         {cap} {{ background:{bg}; border:0; border-bottom:1px solid {acc}; }}
         {quiet_in}
         QPushButton, QToolButton {{ {mono} font-size:12px; }}
+        {H} QLineEdit#search, {cap} QLineEdit#capFilter, {cap} QComboBox {{
+            border:1px solid {k['border']}; }}
+        {H} QLineEdit#search:hover, {cap} QLineEdit#capFilter:hover,
+        {cap} QComboBox:hover {{ border-color:{acc}; }}
         """,
         "Fiber": f"""
         {H} {{ background:{mix(bg, acc, .15)}; border:0;
@@ -4992,6 +5004,7 @@ def chrome_qss(k, look):
             color:#f2f2f2; }}
         {HB} {{ background:#3a3733; color:#f2f2f2; border:1px solid #55514a;
             border-radius:4px; font-weight:700; }}
+        {H} QFrame#segmented {{ background:#1f1d1b; border:1px solid #55514a; }}
         {H} QToolButton#segment {{ color:#d8d2c8; background:transparent;
             border:0; }}
         {H} QToolButton#segment:checked {{ color:#fff; background:#3a3733;
