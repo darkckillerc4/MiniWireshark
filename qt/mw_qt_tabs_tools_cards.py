@@ -6,7 +6,7 @@ from __future__ import annotations
 import re
 import sys
 
-from PySide6 import QtGui, QtWidgets
+from PySide6 import QtCore, QtGui, QtWidgets
 from PySide6.QtCore import Qt, QRectF
 
 import mw_qt_app as qa
@@ -105,7 +105,7 @@ def parse(parts, beginner):
                           tip=" ".join([lead] + body)))
     cards.sort(key=lambda d: RANK[d["sev"]])
     for i, d in enumerate(cards, 1):
-        d["n"] = i
+        d["n"], d["last"] = i, i == len(cards)
     return cards
 
 
@@ -119,7 +119,7 @@ SPEC = {   # x: text left, rx: right inset, trx: extra right inset of the title
     "Scope": dict(x=22, rx=22, trx=170, top=14, bot=16, tf=(14, True, "mono"), bf=(13, False, "mono"), gap=5, pad=8),
     "Fiber": dict(x=54, rx=22, trx=160, top=14, bot=18, tf=(16, True, None), bf=(14, False, None), gap=6, pad=10, maxw=980),
     "Blueprint": dict(x=70, rx=18, trx=100, top=12, bot=14, tf=(13, True, "mono"), bf=(13, False, "mono"), gap=4, pad=6),
-    "Studio": dict(x=64, rx=18, trx=150, top=14, bot=16, tf=(14, True, None), bf=(14, False, None), gap=5, pad=8),
+    "Studio": dict(x=54, rx=18, trx=150, top=14, bot=16, tf=(15, True, None), bf=(14, False, None), gap=5, pad=8),
     "Swiss": dict(x=120, rx=20, trx=140, top=14, bot=18, tf=(20, True, None), bf=(15, False, None), gap=5, pad=0),
     "Root": dict(x=32, rx=16, trx=0, top=4, bot=8, tf=(13, True, "mono"), bf=(13, False, "mono"), gap=0, pad=0),
     "Phosphor": dict(x=30, rx=16, trx=0, top=8, bot=12, tf=(13, True, "mono"), bf=(13, False, "mono"), gap=2, pad=0),
@@ -144,8 +144,6 @@ def shown_title(c, it):
             "== %s [!!] ==" % tt
     if st == "Phosphor":
         return "> SEC-%02d %s" % (it["n"], tt.upper())
-    if st == "Studio":
-        return tt.upper()
     return tt
 
 
@@ -235,6 +233,33 @@ def tally(n):
     return "  /  ".join(out)
 
 
+def big_mark(p, c, x, y, s_, sev, ink):
+    """The severity as one large shape in the slot a finding number used to fill (M-085): triangle = check this,
+    square = worth a look, circle with a tick = fine, circle with an i = good to know."""
+    p.save()
+    p.setRenderHint(QtGui.QPainter.Antialiasing)
+    col = QtGui.QColor(ink)
+    cx, cy, q = x + s_ / 2, y + s_ / 2, s_ / 2
+    p.setPen(QtGui.QPen(col, 2.2))
+    p.setBrush(Qt.NoBrush)
+    if sev == "danger":
+        path = QtGui.QPainterPath(QtCore.QPointF(cx, cy - q))
+        path.lineTo(cx + q, cy + q * .82)
+        path.lineTo(cx - q, cy + q * .82)
+        path.closeSubpath()
+        p.fillPath(path, col)
+    elif sev == "warning":
+        p.fillRect(QRectF(cx - q * .72, cy - q * .72, q * 1.44, q * 1.44), col)
+    else:
+        p.drawEllipse(QtCore.QPointF(cx, cy), q * .82, q * .82)
+        if sev == "ok":
+            p.drawPolyline([QtCore.QPointF(cx - q * .42, cy), QtCore.QPointF(cx - q * .1, cy + q * .34), QtCore.QPointF(cx + q * .46, cy - q * .34)])
+        else:
+            p.drawLine(QtCore.QPointF(cx, cy - q * .05), QtCore.QPointF(cx, cy + q * .42))
+            p.drawPoint(QtCore.QPointF(cx, cy - q * .38))
+    p.restore()
+
+
 # ---- chrome per look ---------------------------------------------------------
 def k_sleek(c, p, r, it, m, sp, sel):
     t = c.t
@@ -259,7 +284,10 @@ def k_signal(c, p, r, it, m, sp, sel):
         c.eng.box(p, r, t["select"])
     c.eng.hline(p, r.x(), r.right(), r.y() + 1, t["text"], 2 if it["n"] == 1 else 1,
                 None if it["n"] == 1 else .4)
-    sk().tx(c, p, r.x() + 16, r.y() + 30, "%02d" % it["n"], c.nf(30, True), t["text"])
+    col = sev_col(c, it["sev"])
+    lamp = QRectF(r.x() + 16, r.y() + 12, 44, 36)                 # a lamp tile: findings are not a sequence
+    c.eng.box(p, lamp, col)
+    big_mark(p, c, lamp.x() + 10, lamp.y() + 6, 24, it["sev"], "#000000" if it["sev"] == "warning" else t["on_accent"])
     draw_text(c, p, r, it, m, sp)
     col = sev_col(c, it["sev"])
     tw_ = max(134, twid(c, word(it["sev"]), c.f(13, True)) + 16)
@@ -276,8 +304,7 @@ def k_atlas(c, p, r, it, m, sp, sel):
         c.eng.box(p, r, t["select"])
     c.eng.vline(p, r.x() + 92, r.y(), r.bottom(), t["text"], 1)
     c.eng.vline(p, r.x() + 95, r.y(), r.bottom(), t["text"], 1)
-    sk().tx(c, p, r.x() + 78, r.y() + 24, "Pl. " + ROMAN[min(it["n"], 20)],
-            c.serif(14, False), t["muted"], al="r")
+    big_mark(p, c, r.x() + 48, r.y() + 12, 28, it["sev"], t["text"])      # an engraved mark in the margin, no second numbering (M-228)
     c.eng.hline(p, r.x() + 98, r.right() - 16, r.bottom() - .5, t["border"], 1, dash=[1, 3])
     draw_text(c, p, r, it, m, sp)
     f = c.serif(14)
@@ -307,7 +334,8 @@ def k_fiber(c, p, r, it, m, sp, sel):
     t = c.t
     cr = card_rect(c, r, sp)
     cr = cr.adjusted(20, 0, 0, 0)
-    c.eng.vline(p, cr.x() - 14, r.y(), r.bottom(), t["accent"], 2, .4)
+    node = cr.y() + 26                                    # the rail runs from the first node to the last, no further
+    c.eng.vline(p, cr.x() - 14, node if it["n"] == 1 else r.y(), node if it.get("last") else r.bottom(), t["accent"], 2, .4)
     col = sev_col(c, it["sev"])
     c.eng.dot(p, cr.x() - 14, cr.y() + 26, 7, col, ring=t["bg"])
     c.eng.paint_card(p, cr, c.st, t, selected=sel, dark=c.dark)
@@ -341,12 +369,8 @@ def k_studio(c, p, r, it, m, sp, sel):
     cr = card_rect(c, r, sp)
     c.eng.paint_card(p, cr, c.st, t, selected=sel, dark=c.dark)
     col = sev_col(c, it["sev"])
-    on = it["sev"] in ("warning", "danger")
-    sw = QRectF(cr.x() + 20, cr.y() + 14, 30, 16)
-    c.eng.box(p, sw, t["bg"], t["border"], 1, radius=8)
-    c.eng.dot(p, sw.right() - 8 if on else sw.x() + 8, sw.center().y(), 6, col if on else t["muted"])
-    c.eng.dot(p, cr.x() + 35, cr.y() + 44, 4, col)
-    draw_text(c, p, cr, it, m, sp, t["muted"])
+    c.eng.dot(p, cr.x() + 32, cr.y() + sp["top"] + m["th"] / 2, 8, col, ring=t["bg"])
+    draw_text(c, p, cr, it, m, sp)
     pw = max(132, twid(c, word(it["sev"]).upper(), c.f(12, True)) + 16)
     pl = QRectF(cr.right() - 16 - pw, cr.y() + 12, pw, 24)
     c.eng.box(p, pl, t["raised"], t["border"], 1, radius=3)
@@ -360,11 +384,8 @@ def k_swiss(c, p, r, it, m, sp, sel):
         c.eng.box(p, r, t["select"])
     c.eng.hline(p, r.x() + 8, r.right() - 8, r.y() + 1, t["text"], 3 if it["n"] == 1 else 1,
                 None if it["n"] == 1 else .4)
-    sk().tx(c, p, r.x() + 16, r.y() + 40, "%02d" % it["n"], c.nf(44, True),
-            t["accent"])
+    big_mark(p, c, r.x() + 24, r.y() + 18, 40, it["sev"], t["text"] if it["sev"] in ("ok", "info") else sev_col(c, it["sev"]))
     draw_text(c, p, r, it, m, sp)
-    col = sev_col(c, it["sev"])
-    c.eng.box(p, QRectF(r.right() - 132, r.y() + 20, 10, 10), col)
     sk().tx(c, p, r.right() - 116, r.y() + 25, word(it["sev"]), c.f(13, True), t["text"], 104)
 
 
@@ -430,17 +451,18 @@ def hero(c, p, r, it, sel, hov, row):
     tx = sk().tx
     if st == "Sleek":
         cx, cy, rad = r.x() + 100, r.y() + 112, 70
-        for a0, a1, col_ in ((180, 60, t["good"]), (120, 60, t["warn_dot"]), (60, 60, t["danger"])):
-            pass
         p.setBrush(Qt.NoBrush)
         rect = QRectF(cx - rad, cy - rad, rad * 2, rad * 2)
-        p.setPen(QtGui.QPen(QtGui.QColor(t["border"]), 12, Qt.SolidLine, Qt.RoundCap))
-        p.drawArc(rect, 0, 180 * 16)
-        frac = 1.0 if level == "danger" else .66 if level == "warning" else .12
-        p.setPen(QtGui.QPen(QtGui.QColor(col), 12, Qt.SolidLine, Qt.RoundCap))
-        p.drawArc(rect, 180 * 16, int(-180 * 16 * frac))
-        tx(c, p, cx, cy - 22, str(watch), c.nf(34, True), t["text"], al="c")
-        tx(c, p, cx, cy + 4, T("to look at"), c.f(12), t["muted"], al="c")
+        kinds = ["danger"] * n["danger"] + ["warning"] * n["warning"] + ["ok"] * (n["ok"] + n["info"])
+        total = len(kinds)
+        gap = 3.0 if total > 1 else 0.0
+        step = 180.0 / max(1, total)
+        for i, k in enumerate(kinds or [""]):
+            cc = t["border"] if not k else t["good"] if k == "ok" else sev_col(c, k)
+            p.setPen(QtGui.QPen(QtGui.QColor(cc), 12, Qt.SolidLine, Qt.FlatCap))
+            p.drawArc(rect, int(round((180 - i * step - gap / 2) * 16)), int(round(-(step - gap) * 16)))
+        tx(c, p, cx, cy - 22, str(watch) if total else "\u2014", c.nf(34, True), t["text"], al="c")
+        tx(c, p, cx, cy + 4, T("of %d checks") % total if total else T("to look at"), c.f(12), t["muted"], al="c")
         tx(c, p, r.x() + 210, r.y() + 44, head, c.disp(24), t["text"], r.width() - 230)
         x = r.x() + 210
         for lbl, k, sv in chips:
@@ -464,8 +486,8 @@ def hero(c, p, r, it, sel, hov, row):
     elif st == "Atlas":
         e.hline(p, r.x(), r.right(), r.y() + 4, t["text"], 1.5)
         e.hline(p, r.x(), r.right(), r.y() + 8, t["text"], 1)
-        tx(c, p, r.x() + 20, r.y() + 40, T("A field guide to this network"), c.serif(24, True), t["text"])
-        tx(c, p, r.x() + 20, r.y() + 74, head + "  —  " + ", ".join("%d %s" % (k, a.lower()) for a, k, _s in chips if k), c.serif(15), t["muted"], r.width() - 40)
+        tx(c, p, r.x() + 20, r.y() + 40, head, c.serif(24, True), t["text"], r.width() - 40)
+        tx(c, p, r.x() + 20, r.y() + 74, ", ".join("%d %s" % (k, a.lower()) for a, k, _s in chips if k), c.serif(15), t["muted"], r.width() - 40)
         e.hline(p, r.x(), r.right(), r.bottom() - 6, t["text"], 1)
     elif st == "Scope":
         cw = (r.width() - 40) / 3
@@ -752,9 +774,9 @@ def r_studio(c, p, r, it, sel, hov, row):
     cr = r.adjusted(0, 4, 0, -4)
     c.eng.paint_card(p, cr, c.st, t, selected=sel, dark=c.dark)
     c.eng.dot(p, cr.x() + 32, cr.center().y(), 6, src_status_col(c, it))
-    sk().tx(c, p, cr.x() + 130, cr.y() + 20, it["name"].upper(), c.f(13, True), t["text"], cr.width() - 400)
-    sk().tx(c, p, cr.x() + 130, cr.y() + 42, it["gives"], c.f(13), t["muted"], cr.width() - 400)
-    pw = max(184, twid(c, it["status"].upper(), c.f(12, True)) + 16)
+    sk().tx(c, p, cr.x() + 64, cr.y() + 20, it["name"], c.f(15, True), t["text"], cr.width() - 270)
+    sk().tx(c, p, cr.x() + 64, cr.y() + 42, it["gives"], c.f(13), t["muted"], cr.width() - 270)
+    pw = max(120, twid(c, it["status"].upper(), c.f(12, True)) + 16)
     pl = QRectF(cr.right() - 16 - pw, cr.center().y() - 14, pw, 28)
     c.eng.box(p, pl, t["raised"], t["border"], 1, radius=3)
     sk().tx(c, p, pl.center().x(), pl.center().y(), it["status"].upper(), c.f(12, True), src_status_col(c, it), pw - 8, "c")

@@ -157,7 +157,7 @@ class FlapDelegate(QtWidgets.QStyledItemDelegate):
             k = kind_col(c, txt)
             ink = ink if sel else (k if c.dark else mix(k, "#ffffff", .35))
         x = r.right() - 10 if al == "r" else r.x() + 10
-        tx(c, p, x, cy, txt.upper() if col in (2, 3, 4, 7) else txt, f, ink, r.width() - 20, al)
+        tx(c, p, x, cy, txt, f, ink, r.width() - 20, al)
         p.restore()
 
 
@@ -202,7 +202,7 @@ class Ticket(QtWidgets.QWidget):
         for lab, val in ((T("Source"), v.addr(d["src_ip"], d["src_mac"])),
                          (T("Destination"), v.addr(d["dst_ip"], d["dst_mac"]))):
             tx(c, p, 16, y, lab.upper(), c.mono(12, True), mu)
-            tx(c, p, 16, y + 20, str(val).upper(), c.mono(14, True), ink, W - 44)
+            tx(c, p, 16, y + 20, str(val), c.mono(14, True), ink, W - 44)
             y += 50
         e.hline(p, 16, W - 24, y - 8, mu, 1, .6, dash=[3, 3])
         tx(c, p, 16, y + 12, T("Time").upper(), c.mono(12, True), mu)
