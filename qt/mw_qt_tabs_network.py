@@ -333,8 +333,12 @@ class HealthView(QtTab):
         self.note.setText(self._why or (T(note) if note else ""))
         rows = [(k, self.SEV.get(st, "unknown"), txt_) for k, (st, txt_) in res.items() if k in labels and k != "overall"]
         live = self.win.is_live() if hasattr(self.win, "is_live") else True
+        age = getattr(self.win, "last_reading_age", None)
+        never = not live and age is not None and age() is None  # nothing was ever read: there was no "last check"
+        if never:
+            rows = [(k, "unknown", "") for k, _sev, _txt in rows]
         stale_ok = 0; self._stale = set(); self._last = {}
-        if not live:                                 # nothing is being checked: an old "fine" is not a verdict
+        if not live and not never:                               # nothing is being checked: an old "fine" is not a verdict
             for i_, r_ in enumerate(rows):
                 if r_[1] in ("ok", "info"):
                     stale_ok += 1; self._stale.add(r_[0]); self._last[r_[0]] = r_[1]; rows[i_] = (r_[0], "unknown", r_[2])
