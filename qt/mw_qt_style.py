@@ -491,9 +491,13 @@ def _live(p, ms=50):
 
 
 def pk_word(D):
-    """Beginner's plain verdict for packet traffic: Quiet / Steady / Busy (against this session's own peak)."""
-    top = max(max(D.pk_mean + [1]), 1); fr = D.now_pk / top
-    return T_("Quiet") if D.now_pk == 0 or fr < .15 else T_("Busy") if fr > .66 else T_("Steady")
+    """Beginner's plain verdict for packet traffic, against the middle value of the last minute: over 1.5 times it is
+    Busier, under half is Calmer, nothing is Quiet. The label says what it is compared with."""
+    if D.now_pk == 0:
+        return T_("Quiet")
+    usual = sorted(D.pk_mean)[len(D.pk_mean) // 2] or 1
+    w = T_("Busier") if D.now_pk > 1.5 * usual else T_("Calmer") if D.now_pk < .5 * usual else T_("As usual")
+    return w.replace(" ", "\u00a0")      # one value: some looks split a figure from its unit at a space
 
 
 def up_title():
@@ -511,7 +515,7 @@ def up_cap(top):
 def pk_stat(D):
     """(label, value, unit): Beginner reads a plain word, Advanced the packets-per-second count."""
     if STATE.get("beginner"):
-        return T_("Network activity"), pk_word(D), ""
+        return T_("Traffic vs usual"), pk_word(D), ""
     return T_("Packets per second"), str(int(D.now_pk)), "pkt/s"
 
 

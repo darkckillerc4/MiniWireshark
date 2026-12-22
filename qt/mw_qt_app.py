@@ -269,6 +269,7 @@ SHELL_ICONS = {         # drawn here: the pack has no such icon
     "settings": "<path d='M4 6h9M19 6h1M4 12h3M13 12h7M4 18h11M21 18h-1'/>"
                 "<circle cx='16' cy='6' r='2.5'/><circle cx='10' cy='12' "
                 "r='2.5'/><circle cx='18' cy='18' r='2.5'/>",
+    "close": "<path d='M6 6l12 12M18 6L6 18'/>",
 }
 
 
@@ -2164,6 +2165,7 @@ class Window(QtWidgets.QMainWindow):
         # no second Start button here: the one in the header is the
         # only Start (the sentence names it)
         self.banner_x = QtWidgets.QToolButton(text="×")
+        self.banner_x.setFixedSize(24, 24)
         self.banner_x.setObjectName("inspectorClose")
         self.banner_x.setToolTip(T("Hide this"))
         self.banner_x.setAccessibleName(T("Hide this"))
@@ -2183,30 +2185,13 @@ class Window(QtWidgets.QMainWindow):
         self.banner_wrap = wrap
         return wrap
 
-    # each look's own idiom for the example-data note: (where it sits, whether it hugs its sentence)
-    _BANNER_PLACE = {"Sleek": ("c", True), "Signal / Voltage": ("l", True), "Atlas": ("l", True),
-                     "Scope": ("c", True), "Fiber": ("r", True), "Blueprint": ("r", True)}
-
     def _place_banner(self):
-        place, hug = self._BANNER_PLACE.get(self.style_name(), ("l", False))
+        """The note is as wide as the page's content, its edges on the page margin, in every look."""
         lay = self._banner_lay
-        while lay.count():
-            lay.takeAt(0)
-        indent = 28 if self.style_name() == "Atlas" else 0
-        lay.setContentsMargins(indent, 0, 0, 10 if self.style_name() == "Blueprint" else 0)     # clear of the drawing ruler
-        if hug and place in ("c", "r"):
-            lay.addStretch(1)
-        lay.addWidget(self.banner)
-        if hug and place in ("c", "l"):
-            lay.addStretch(1)
-        if not hug:
-            self.banner.setMinimumWidth(0)
-            self.banner.setSizePolicy(QtWidgets.QSizePolicy.Expanding, QtWidgets.QSizePolicy.Preferred)
-        else:     # hugs its sentence on one line while the window allows, wraps (full width) when it does not
-            fm = self.banner_text.fontMetrics()
-            need = fm.horizontalAdvance(self.banner_text.text()) + 70 + indent
-            self.banner.setMinimumWidth(min(need, max(0, self.width() - 48)))
-            self.banner.setSizePolicy(QtWidgets.QSizePolicy.Maximum, QtWidgets.QSizePolicy.Preferred)
+        if lay.indexOf(self.banner) < 0:
+            lay.addWidget(self.banner)
+        lay.setContentsMargins(0, 0, 0, 10 if self.style_name() == "Blueprint" else 0)     # clear of the drawing ruler
+        self.banner.setSizePolicy(QtWidgets.QSizePolicy.Expanding, QtWidgets.QSizePolicy.Preferred)
 
     def _dismiss_banner(self):
         self.config.set("ui.first_run_banner", True)
@@ -3962,6 +3947,9 @@ class Window(QtWidgets.QMainWindow):
         k = shell_tokens(self.theme, look)
         self._search_icon.setIcon(pack_icon("search", k["muted"], 16)
                                   or QtGui.QIcon())   # no pack: no icon
+        self.banner_x.setIcon(pack_icon("close", k["fg"], 16))     # a drawn mark: the "×" glyph was 8 px
+        self.banner_x.setIconSize(QtCore.QSize(16, 16))
+        self.banner_x.setText("")
         terminal = look in ("Root", "Phosphor")
         self.mark.setVisible(not terminal and look != "Swiss")
         if not terminal:

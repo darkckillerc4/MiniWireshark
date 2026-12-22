@@ -3259,6 +3259,30 @@ def filter_count_ink_checks(win):
                     fail(f"{style}/{theme}/devices: the filter row's count {lab.text()!r} is {best:.2f}:1")
 
 
+def banner_checks(win):
+    """The example-data note is as wide as the page (both edges on the page margin) and closes with a 24 px icon."""
+    was = cfg.get("ui.first_run_banner", False)
+    cfg.set("ui.first_run_banner", False)
+    for style, theme, *ux in LOOKS:
+        if not style:
+            continue
+        cfg.set("appearance.mode", "Modern"); cfg.set("appearance.modern_style", style); cfg.set("appearance.theme", theme)
+        mw.set_modern("Modern", style); win.apply_style(); win.set_beginner(True)
+        for w, h in SIZES:
+            win.resize(w, h); win.goto("dash"); win._sync_banner(); pump(300)
+            if not win.banner.isVisible():
+                continue
+            left = lambda x: x.mapTo(win, QtCore.QPoint(0, 0)).x()
+            page = win.tabs["dash"]
+            d0, d1 = left(win.banner) - left(page), left(page) + page.width() - left(win.banner) - win.banner.width()
+            if abs(d0) > 4 or abs(d1) > (14 if style == "Blueprint" else 4):
+                fail(f"{style}/{theme}/{w}: the example-data note is {d0} px / {d1} px off the page's edges")
+            if min(win.banner_x.width(), win.banner_x.height()) < 24 or win.banner_x.icon().isNull():
+                fail(f"{style}/{theme}/{w}: the note's close mark is under 24 px or is a text glyph")
+    cfg.set("ui.first_run_banner", was)
+    win.set_beginner(False); pump(150)
+
+
 def switch_stays_put_checks(win):
     """The Beginner / Advanced switch is where it was after it is pressed, in every look and width."""
     for style, theme, *ux in LOOKS:
@@ -3397,6 +3421,7 @@ def check(win):
     root_beginner_nav_checks(win)
     scope_filter_row_checks(win)
     root_red_checks(win)
+    banner_checks(win)
     filter_count_ink_checks(win)
     switch_stays_put_checks(win)
     terminal_chrome_checks(win)
