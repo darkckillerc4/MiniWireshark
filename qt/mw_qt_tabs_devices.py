@@ -111,7 +111,7 @@ class ShareBand(QtWidgets.QWidget):
         p = QtGui.QPainter(self)
         p.setRenderHint(QtGui.QPainter.Antialiasing); p.setRenderHint(QtGui.QPainter.TextAntialiasing)
         p.setClipRect(self.rect())
-        if not o.win.is_live():                      # the shares of a stopped session: dimmed, never "now"
+        if not o.win.is_live() and look()[1] not in ("", "Swiss"):   # stopped: dimmed, never "now"
             p.setOpacity(.55)
         sys.modules["mw_qt_tabs_lists_paint"].BEG = bool(getattr(o.win, "beginner_mode", False))
         try:
@@ -760,10 +760,11 @@ class RowsView(QtTab):
         self.empty.setVisible(not has)
         self.totals.setVisible(has and bool(self.totals.text()))
         stale = has and self.ctl.data_mode == "idle"       # figures from the last session are greyed and say how old they are
+        dim = stale and look()[1] not in ("", "Swiss")     # their grey text would fall under 4.5:1: the words "last reading" do it
         eff = self.list.graphicsEffect()
-        if stale and eff is None:
+        if dim and eff is None:
             eff = QtWidgets.QGraphicsOpacityEffect(self.list); eff.setOpacity(.55); self.list.setGraphicsEffect(eff)
-        elif not stale and eff is not None:
+        elif not dim and eff is not None:
             self.list.setGraphicsEffect(None)
         if has:
             self.totals.setText(self.totals_text(rows) if len(rows) * self.cell.height() < self.height() * .5 else "")

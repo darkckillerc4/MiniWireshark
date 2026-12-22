@@ -176,7 +176,7 @@ class ConnectionsView(NetView):
         self.group = self.later(fl, "Group by…")
         self.tech = self.later(fl, "Technical columns")
         self.mail = self.later(fl, "Mail")
-        self.dns = base.bars().Toggle(T("Show lookups"), T("lookups"))  # round 7: router lookups were half the rows
+        self.dns = base.bars().Toggle(T("Show name lookups"), T("lookups"))  # round 7: router lookups were half the rows
         self.dns.setToolTip(T("Website-name lookups sent to your router. Normal, and hidden unless you ask."))
         self.dns.toggled.connect(self.rebuild)
         fl.addWidget(self.dns)
@@ -187,7 +187,7 @@ class ConnectionsView(NetView):
         dk = self._dev_key(sh); q = self.q.text().strip().lower()
         flows = [f for f in self.model.flows.all_flows() if tab._match(sh, f, dk, q)]
         look = [f for f in flows if f.remote_port == 53 and not f.remote_public]
-        self.dns.setText(T("Show lookups") + f" ({len(look)})")
+        self.dns.setText(T("Show name lookups") + f" ({len(look)})")
         if not self.dns.isChecked():
             flows = [f for f in flows if not (f.remote_port == 53 and not f.remote_public)]
         s = self.sort.currentIndex()

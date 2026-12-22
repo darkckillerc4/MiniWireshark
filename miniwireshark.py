@@ -35866,6 +35866,7 @@ Secure sites show only their name, never the page. ¦ Les sites sécurisés n'af
 No websites match the search. ¦ Aucun site ne correspond à la recherche. ¦ Ningún sitio web coincide con la búsqueda.
 Filter packets to this site ¦ Filtrer les paquets sur ce site ¦ Filtrar los paquetes de este sitio
 Show lookups ¦ Afficher les recherches de noms ¦ Mostrar consultas de nombres
+Show name lookups ¦ Afficher les recherches de noms ¦ Mostrar consultas de nombres
 Website-name lookups sent to your router. Normal, and hidden unless you ask. ¦ Recherches de noms de sites envoyées à votre box. Normal, et masqué sauf demande. ¦ Consultas de nombres de sitios enviadas a su router. Es normal, y se ocultan salvo que usted lo pida.
 No connections match the search. ¦ Aucune connexion ne correspond à la recherche. ¦ Ninguna conexión coincide con la búsqueda.
 Public addresses your devices talked to. Never devices on your network. ¦ Adresses publiques avec lesquelles vos appareils ont communiqué. Jamais des appareils de votre réseau. ¦ Direcciones públicas con las que hablaron sus dispositivos. Nunca dispositivos de su red.

@@ -92,6 +92,8 @@ def state_word(d, kind):
     if d.get("idle") and d["active"] and kind in ("device", "flow") and (kind == "device" or d.get("open")):
         return e.T_("Last seen")
     if kind == "flow":
+        if d["active"] and d.get("open") and not (e.STATE.get("style") or ""):
+            return ""                                  # Classic: "Open" on every row says nothing; only the news is printed
         return d["status"] if not d["active"] else (open_word() if d.get("open") else e.T_("Finished"))
     if kind == "device":
         return news(d) or e.T_("Active")
