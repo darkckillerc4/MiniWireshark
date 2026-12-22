@@ -339,7 +339,10 @@ class StyleBar(QtWidgets.QWidget):
             p.setPen(QtGui.QPen(alpha(acc, .55), 1)); p.drawLine(10, int(h - 2), int(w), int(h - 2))
         elif k == "Studio":                               # a raised hardware strip with screws
             g = QtGui.QLinearGradient(0, 0, 0, h)
-            g.setColorAt(0, QtGui.QColor(t.get("raised"))); g.setColorAt(1, QtGui.QColor(t.get("panel")))
+            top_, low_ = QtGui.QColor(t.get("raised")), QtGui.QColor(t.get("panel"))
+            if (top_.lightness() > 127) != (low_.lightness() > 127):      # Light: the meter panel stays black, this strip
+                low_ = top_.darker(108)                                    # carries dark words (a second row vanished into it)
+            g.setColorAt(0, top_); g.setColorAt(1, low_)
             p.setPen(QtGui.QPen(alpha(QtGui.QColor("#000000"), .6), 1)); p.setBrush(g)
             p.drawRoundedRect(r.adjusted(.5, .5, -.5, -1.5), 4, 4)
             p.setPen(Qt.NoPen); p.setBrush(alpha(mut, .6))
