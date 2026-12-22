@@ -26,7 +26,7 @@ from PySide6.QtCore import Qt
 import mw_qt_app as qa
 from mw_qt_app import T, load_style_engine
 
-CAPTION_STACK = ("Blueprint", "Studio", "Scope")        # the label sits over its control
+CAPTION_STACK = ("Blueprint", "Studio")        # the label sits over its control
 CAPTION_INLINE = ("Sleek", "Signal", "Atlas", "Swiss", "Fiber")
 SHORT_TOGGLES = ("Signal", "Atlas", "Scope", "Fiber", "Blueprint", "Studio", "Swiss", "Root", "Phosphor")
 
@@ -97,7 +97,7 @@ class Toggle(QtWidgets.QCheckBox):
         pad = {"Signal": 24, "Scope": 28, "Studio": 36}.get(k, 4)
         if k in ("Root", "Phosphor"):
             return QtCore.QSize(fm.horizontalAdvance("[x] " + words) + 8, 28)
-        return QtCore.QSize(self._lead(k) + fm.horizontalAdvance(words) + pad, 30)
+        return QtCore.QSize(self._lead(k) + fm.horizontalAdvance(words) + pad, 32 if k == "Scope" else 30)
 
     def minimumSizeHint(self):
         return self.sizeHint()
@@ -149,7 +149,7 @@ class Toggle(QtWidgets.QCheckBox):
                 p.drawLine(QtCore.QPointF(b.left() + 5, cy + 3.5), QtCore.QPointF(b.right() + 2, cy - 7))
             label(r.left() + 22); ring(b)
         elif k == "Scope":                                # a segment with a lit bar
-            seg = r.adjusted(1, 3, -1, -3)
+            seg = r                                       # the same plain 1 px box, 32 high, as the buttons beside it
             p.setPen(QtGui.QPen(acc if on else line, 1)); p.setBrush(alpha(acc, .16) if on else Qt.NoBrush)
             p.drawRoundedRect(seg, 2, 2)
             p.setPen(Qt.NoPen); p.setBrush(acc if on else alpha(line, .6))
@@ -208,10 +208,12 @@ class Cell(QtWidgets.QWidget):
         self.setObjectName("sbcell")
         stack = bool(caption) and k in CAPTION_STACK
         lay = QtWidgets.QVBoxLayout(self) if stack else QtWidgets.QHBoxLayout(self)
-        pad = {"Blueprint": (8, 3, 8, 4), "Scope": (8, 4, 8, 4), "Studio": (4, 2, 4, 4)}.get(k, (0, 0, 0, 0))
-        lay.setContentsMargins(*pad); lay.setSpacing(1 if stack else 6)
+        pad = {"Blueprint": (8, 3, 8, 4), "Scope": (7, 7, 7, 7), "Studio": (4, 2, 4, 4)}.get(k, (0, 0, 0, 0))
+        if k == "Scope" and not frame:
+            pad = (0, 0, 0, 0)          # only a field stands inside brackets
+        lay.setContentsMargins(*pad); lay.setSpacing(1 if stack else 10 if k == "Scope" else 6)
         self.cap = None
-        if stack:
+        if stack or (caption and k == "Scope" and not hasattr(widget, "field_label")):
             self.cap = QtWidgets.QLabel(caption.upper() if k == "Blueprint" else caption)
             self.cap.setObjectName("sbcap"); lay.addWidget(self.cap)
         lay.addWidget(widget)
@@ -231,7 +233,11 @@ class Cell(QtWidgets.QWidget):
         r = QtCore.QRectF(self.rect()).adjusted(.5, .5, -.5, -.5)
         if k == "Blueprint":
             p.setPen(QtGui.QPen(col(t, "text"), 1)); p.setBrush(Qt.NoBrush); p.drawRect(r)
-        elif k == "Scope":                                # four corner ticks
+        elif k == "Scope":                                # four corner brackets, 6 px outside the field itself
+            w = self.widget
+            if not isinstance(w, (QtWidgets.QLineEdit, QtWidgets.QComboBox)):
+                w = w.findChild(QtWidgets.QComboBox) or w.findChild(QtWidgets.QLineEdit) or w
+            r = QtCore.QRectF(QtCore.QRect(w.mapTo(self, QtCore.QPoint(0, 0)), w.size())).adjusted(-6.5, -6.5, 6.5, 6.5)
             p.setPen(QtGui.QPen(alpha(col(t, "accent"), .8), 1)); n = 5
             for (x, y, dx, dy) in ((r.left(), r.top(), 1, 1), (r.right(), r.top(), -1, 1),
                                    (r.left(), r.bottom(), 1, -1), (r.right(), r.bottom(), -1, -1)):
@@ -329,12 +335,14 @@ class StyleBar(QtWidgets.QWidget):
         elif k == "Atlas":                                # a thin rule over a thick one, above and below
             p.setPen(QtGui.QPen(txt, 1)); p.drawLine(0, 1, int(w), 1); p.drawLine(0, h - 4, int(w), h - 4)
             p.setPen(QtGui.QPen(txt, 2.2)); p.drawLine(0, int(h - 1), int(w), int(h - 1))
-        elif k == "Fiber":                                # a trace with a node at its start
+        elif k == "Fiber":                                # a plain trace: nothing on it is live, so it has no node
             p.setPen(QtGui.QPen(alpha(acc, .55), 1)); p.drawLine(10, int(h - 2), int(w), int(h - 2))
-            p.setBrush(acc); p.setPen(Qt.NoPen); p.drawEllipse(QtCore.QPointF(5, h - 2), 3.5, 3.5)
         elif k == "Studio":                               # a raised hardware strip with screws
             g = QtGui.QLinearGradient(0, 0, 0, h)
-            g.setColorAt(0, QtGui.QColor(t.get("raised"))); g.setColorAt(1, QtGui.QColor(t.get("panel")))
+            top_, low_ = QtGui.QColor(t.get("raised")), QtGui.QColor(t.get("panel"))
+            if (top_.lightness() > 127) != (low_.lightness() > 127):      # Light: the meter panel stays black, this strip
+                low_ = top_.darker(108)                                    # carries dark words (a second row vanished into it)
+            g.setColorAt(0, top_); g.setColorAt(1, low_)
             p.setPen(QtGui.QPen(alpha(QtGui.QColor("#000000"), .6), 1)); p.setBrush(g)
             p.drawRoundedRect(r.adjusted(.5, .5, -.5, -1.5), 4, 4)
             p.setPen(Qt.NoPen); p.setBrush(alpha(mut, .6))
@@ -378,6 +386,8 @@ class StyleBar(QtWidgets.QWidget):
         items = sorted(self.items, key=lambda it: (order.get(it["role"], 9), 1 if not it["w"].isEnabled() else 0))
         frame = k in ("Blueprint", "Scope", "Studio")
         lead = self._lead_text(k) if any(i["role"] == "filter" for i in items) else ""
+        if k == "Atlas" and self.lead is None and any(i["role"] == "filter" and i["cap"] for i in items):
+            lead = ""                 # the field says "Show only": no second label in front of it
         if lead:
             lbl = QtWidgets.QLabel(lead); lbl.setObjectName("sblead"); self.deco.append(lbl)
             lbl.setParent(self); self.flow.addWidget(lbl); lbl.show()
@@ -396,6 +406,8 @@ class StyleBar(QtWidgets.QWidget):
             cap = it["cap"].rstrip(":： ") if role == "choice" else ""
             if role == "toggle" and k in CAPTION_STACK and frame:
                 cap = ""
+            if role == "filter" and k == "Scope":
+                cap = "" if it["cap"] else T("Filter")            # one label, left of the field
             if role == "filter" and k in CAPTION_STACK:
                 cap = T("Filter") if k != "Studio" else ""        # Studio: the field's own placeholder says what it is: one row
             if role == "toggle" and k == "Blueprint":
@@ -403,6 +415,12 @@ class StyleBar(QtWidgets.QWidget):
             if role in ("action", "count") and k in CAPTION_STACK:
                 cap = ""
             use_frame = frame and role not in ("action", "count")
+            if k == "Scope":
+                use_frame = role in ("filter", "choice")       # never a toggle or a button
+            if hasattr(w, "field_label") and w.layout() is not None:
+                w.layout().setSpacing(10 if k == "Scope" else 6)
+            elif role == "filter" and k == "Scope" and w.layout() is not None:
+                w.layout().setSpacing(10)
             if role == "seg":
                 if seg_cell is None:
                     seg_cell = QtWidgets.QWidget(self); seg_cell.setObjectName("sbseg")
@@ -445,11 +463,10 @@ class StyleBar(QtWidgets.QWidget):
             return ""
         if getattr(self.window(), "beginner_mode", False) and k in ("Root", "Phosphor"):
             return T("Find") + ":"                        # Beginner: no shell commands
-        if getattr(self.window(), "beginner_mode", False) and k == "Atlas":
-            return T("Find") + " \u2014"                   # a plain word, not the book's "Index"
         if self.lead and k in self.lead:
             return self.lead[k]
-        return {"Root": "$ grep -i", "Phosphor": T("FIND") + ">", "Atlas": T("Index") + " —",
+        return {"Root": "$ grep -i", "Phosphor": T("FIND") + ">", "Atlas": T("Find") + " —",      # a plain word, not the book's "Index"
+               
                 "Signal": T("Filter")}.get(k, "")
 
     def _cap_text(self, orig, k):
@@ -475,7 +492,7 @@ def bar_qss(t, k, eng):
         return eng.font_css(k, role) if eng else "sans-serif"
     mono, serif = fam("mono"), fam("serif")
     base = "QLabel{background:transparent;}"
-    dis = "QPushButton:disabled{color:%s;border-color:%s;background:transparent;}" % (mut, line)
+    dis = "QPushButton:disabled{color:%s;border-color:%s;background:transparent;text-decoration:none;}" % (mut, line)
     if k == "Sleek":
         return base + (
             "QLineEdit{background:%s;border:1px solid %s;border-radius:16px;padding:4px 14px;min-height:22px;}"
@@ -496,11 +513,11 @@ def bar_qss(t, k, eng):
             "QPushButton{background:transparent;border:none;font-family:%s;font-style:italic;text-decoration:underline;padding:2px 4px;}"
             "QLabel{font-family:%s;font-style:italic;color:%s;}QLabel#sblead{font-variant:small-caps;color:%s;}"
             % (text, serif, mut, serif, serif, serif, mut, text)) + dis
-    if k == "Scope":
+    if k == "Scope":                                      # every control 32 px, one centre line
         return base + (
-            "QLineEdit{background:%s;border:1px solid %s;border-radius:2px;padding:3px 8px;min-height:22px;}"
-            "QComboBox{background:%s;border:1px solid %s;border-radius:2px;padding:2px 6px;}"
-            "QPushButton{background:transparent;border:1px solid %s;border-radius:2px;padding:3px 10px;color:%s;}"
+            "QLineEdit{background:%s;border:1px solid %s;border-radius:2px;padding:3px 8px;min-height:24px;max-height:24px;}"
+            "QComboBox{background:%s;border:1px solid %s;border-radius:2px;padding:3px 6px;min-height:24px;max-height:24px;}"
+            "QPushButton{background:transparent;border:1px solid %s;border-radius:2px;padding:3px 10px;color:%s;min-height:24px;max-height:24px;}"
             "QLabel#sbcap{color:%s;font-size:12px;}" % (bg, edge, bg, edge, edge, acc, mut)) + dis
     if k == "Fiber":
         return base + (
@@ -532,7 +549,7 @@ def bar_qss(t, k, eng):
             "font-family:%s;min-height:20px;min-width:180px;}"
             "QComboBox{background:transparent;border:none;border-radius:0;font-family:%s;padding:0 2px;color:%s;}"
             "QPushButton{background:transparent;border:1px dashed %s;border-radius:0;font-family:%s;color:%s;padding:2px 8px;}"
-            "QLabel{font-family:%s;color:%s;}QLabel#sblead{color:%s;}" % (mut, mono, mono, g("link"), mut, mono, g("link"), mono, mut, acc)) + dis
+            "QLabel{font-family:%s;color:%s;}QLabel#sblead{color:%s;}" % (mut, mono, mono, g("link"), mut, mono, g("link"), mono, mut, text)) + dis
     if k == "Phosphor":
         return base + (
             "QLineEdit{background:transparent;border:none;border-bottom:1px solid %s;border-radius:0;padding:1px 2px;"

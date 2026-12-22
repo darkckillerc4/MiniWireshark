@@ -370,6 +370,8 @@ def classic_shell_qss(k, assets=None):
     QFrame#nav QWidget#navGroupBox {{ background:transparent;
         border:0; border-right:1px solid {k['border']}; }}
     QFrame#nav QWidget#navGroupBox[lastGroup="true"] {{ border-right:0; }}
+    QFrame#nav[navKind="wrap"] QLabel#navCaption {{ font-size:11px;
+        font-weight:400; }}
     QFrame#nav[navKind="side"] {{ border:0; border-right:1px solid {k['field_border']}; }}
     QFrame#nav[navKind="side"] QLabel#navCaption {{
         padding:10px 6px 2px 6px; }}
@@ -451,8 +453,7 @@ def bind(app_module, core):
 
 class _Captions(QtCore.QObject):
     """What QSS cannot say about Tk's tab strip, kept on every rebuild and
-    view change of the nav: upper-case group captions (QSS has no
-    text-transform), no icons on the tabs (Tk's have none), and a 1 px
+    view change of the nav: no icons on the tabs (Tk's have none) and a 1 px
     divider after every group but the last."""
 
     def __init__(self, nav):
@@ -487,13 +488,6 @@ class _Captions(QtCore.QObject):
         for b in self.nav.findChildren(QtWidgets.QPushButton, "navItem"):
             if not b.icon().isNull():
                 b.setIcon(QtGui.QIcon())
-        for lab in self.nav.findChildren(QtWidgets.QLabel, "navCaption"):
-            f = lab.font()
-            if f.capitalization() != QtGui.QFont.AllUppercase:
-                f.setCapitalization(QtGui.QFont.AllUppercase)
-                f.setLetterSpacing(QtGui.QFont.AbsoluteSpacing,
-                                   CLASSIC_QT["caption_tracking"])
-                lab.setFont(f)
 
 
 ON = [False]

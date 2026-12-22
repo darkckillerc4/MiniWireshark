@@ -454,6 +454,34 @@ def folio_checks(win, tag, name):
                  f"reads as a number")
 
 
+def stop_as_reading(win):
+    """Stop as a real reading would: the figures stay as the last one. (Stop
+    on a demo discards them: demo_gone_checks. The window has no capture of
+    its own yet, so the running demo stands in for one.)"""
+    if win.ctl.demo is not None:
+        win.ctl.demo.stop()
+        win.ctl.demo = None
+    win.ctl.data_mode = "live"
+    win.stop_capture()
+
+
+_DEMO_GONE = []
+
+
+def demo_gone_checks(win, tag):
+    """After a demo stops nothing invented stays: no devices, no "last
+    reading", no message about the demo's data."""
+    win.say("demo notice")
+    win.stop_capture()
+    pump(400)
+    if win.model.registry.visible_devices() or win.model.alerts.alerts:
+        fail(f"{tag}: demo devices or alerts stay after the demo stopped")
+    if win.last_reading_age() is not None or win.stale_text():
+        fail(f"{tag}: a stopped demo is called a last reading: {win.stale_text()!r}")
+    if any(m[1] == "demo notice" for m in win.messages):
+        fail(f"{tag}: a demo message stays after the demo stopped")
+
+
 def idle_checks(win, tag):
     """After Stop the figures are the last reading: is_live() is False, the
     age is labelled, and the headline never says nothing was checked while
@@ -463,7 +491,7 @@ def idle_checks(win, tag):
         pump(4500)          # the demo needs a few seconds to show devices
     if win.last_reading_age() is not None:
         fail(f"{tag}: live figures have a last-reading age")
-    win.ctl.stop_demo()
+    stop_as_reading(win)
     win.sync_state()
     pump(400)
     st = win.overall_status(force=True)
@@ -490,6 +518,12 @@ def idle_checks(win, tag):
             data["status"].get("headline") != st.headline:
         fail(f"{tag}: idle Dashboard paints {data['status'].get('headline')!r}")
     idle_truth_checks(win, tag)
+    eng = qa.load_style_engine()
+    if eng is not None and not _DEMO_GONE:      # once: the series end at the last reading, not in a zero line up to now
+        pump(3500)
+        d_ = eng.data_from_model(win.model, win.device_label, live=False, age=win.last_reading_age())
+        if sum(d_["bytes_down"]) and not any(d_["bytes_down"][-3:]):
+            fail(f"{tag}: the stopped chart runs on at zero after the last reading")
     if "Legacy" not in tag:
         try:
             contrast_checks(win, tag + "/idle dash")
@@ -497,6 +531,11 @@ def idle_checks(win, tag):
             fail(f"{tag}: idle contrast checks raised {e!r}")
     win.ctl.start_demo()
     pump(3500)          # the demo's alerts need a few seconds
+    if not _DEMO_GONE:          # once: it is not a matter of look
+        _DEMO_GONE.append(1)
+        demo_gone_checks(win, tag)
+        win.ctl.start_demo()
+        pump(3500)
 
 
 _NOW_RE = None
@@ -2309,6 +2348,33 @@ def beginner_protocol_checks(win):
         eng.STATE["beginner"] = was
 
 
+def narrow_list_checks(win):
+    """Under 1100 px a device list that stops short says how many more there are; Atlas names its two-way plot "Traffic"."""
+    eng = qa.load_style_engine()
+    if eng is None:
+        return
+    series = [0] * 4 + [20000 + 900 * i for i in range(40)]
+    devs = [dict(name=f"dev{i}", ip="", up=100 * i, down=1000 * i, state="ACTIVE", key=i, gateway=False, cls="", unnamed=False) for i in range(1, 13)]
+    d = dict(bytes_down=series, bytes_up=[v // 60 for v in series], packets=[v // 500 for v in series], devices=devs, protocols=[("TLS", 5000)],
+             sites=[], alerts=[], live=True)
+    more = T_("%d more on the Devices page").split("%d")[-1]
+    for style in ("Sleek", "Phosphor", "Atlas"):
+        cfg.set("appearance.mode", "Modern"); cfg.set("appearance.modern_style", style); cfg.set("appearance.theme", "Dark" if style == "Phosphor" else "Light")
+        mw.set_modern("Modern", style); win.apply_style(); pump(200)
+        said = []
+        orig = eng.text
+        eng.text = lambda p, x, y, s_, *a, **k: (said.append(str(s_)), orig(p, x, y, s_, *a, **k))[1]
+        img = QtGui.QImage(1000, 1400, QtGui.QImage.Format_ARGB32_Premultiplied)
+        q = QtGui.QPainter(img)
+        eng.STATE["vh"] = 0
+        try:
+            eng.paint_dashboard(q, 1000, 1400, d)
+        finally:
+            q.end(); eng.text = orig
+        if style != "Atlas" and not any(x.endswith(more) for x in said):
+            fail(f"{style}: the device list stops short without saying so")
+
+
 def phosphor_readout_checks(win):
     """Phosphor says what a full bar is once; under 1100 px the readout's figures are also on the scope, in the first view."""
     eng = qa.load_style_engine()
@@ -2330,10 +2396,12 @@ def phosphor_readout_checks(win):
             eng.paint_dashboard(q, wide, 1300, d)
         finally:
             q.end(); eng.text = orig
-        n = sum(1 for x in said if "full bar" in x.lower())
+        words = T_("full bar = %s or %s").split("%s")[0].lower()      # the painter translates it, so must the check
+        n = sum(1 for x in said if x.lower().startswith(words))
         if n != 1:
-            fail(f"Phosphor {wide}: 'full bar' is written {n} times, not once")
-        if wide < 1100 and not any("packets/s" in x and " down," in x for x in said):
+            fail(f"Phosphor {wide}: {words!r} is written {n} times, not once")
+        one = T_("%s down, %s up, %d packets/s").split("%s")[-1].split("%d")     # what follows the upload figure
+        if wide < 1100 and not any(all(part in x for part in one) for x in said):
             fail(f"Phosphor {wide}: the readout's one-line form is not on the scope")
 
 
@@ -2909,6 +2977,272 @@ def m2c_list_checks(win):
             fail(f"{style} devices: the share list is drawn under the {len(v.rows_now)} strips that already carry the shares")
 
 
+def state_contrast_checks(win):
+    """The way out of the demo, in the state chip, reads at 4.5:1 at rest, under the mouse and with the focus, in every look
+    (Signal: in the lead words' own ink)."""
+    for style, theme, *ux in LOOKS:
+        cfg.set("appearance.ux", ux[0] if ux else "Old"); cfg.set("appearance.mode", "Modern" if style else "Legacy")
+        cfg.set("appearance.modern_style", style or "Sleek"); cfg.set("appearance.theme", theme)
+        mw.set_modern("Modern" if style else "Legacy", style or "Sleek"); win.apply_style(); win.resize(1440, 900); pump(250)
+        b = win.state_btn
+        if not b.isVisible():
+            continue
+        tag = f"{style or 'Legacy'}/{theme}"
+        if style == "Signal / Voltage":
+            a = win.state_lead.palette().color(win.state_lead.foregroundRole()).name()
+            c = b.palette().color(b.foregroundRole()).name()
+            if a != c:
+                fail(f"{tag}: 'Exit demo' ink {c} is not the lead words' ink {a}")
+        for state in ("rest", "hover", "focus"):
+            b.setAttribute(QtCore.Qt.WA_UnderMouse, state == "hover")
+            if state == "focus":
+                win.activateWindow(); b.setFocus(QtCore.Qt.TabFocusReason)
+            b.update(); pump(120)
+            tl = b.mapTo(win, QtCore.QPoint(0, 0))
+            img = win.grab(QtCore.QRect(tl, b.size()).adjusted(4, 3, -4, -3)).toImage()
+            count = {}
+            for x in range(img.width()):
+                for y in range(img.height()):
+                    n = img.pixelColor(x, y).name()
+                    count[n] = count.get(n, 0) + 1
+            ground = max(count, key=count.get)
+            best = max(mw.wcag_contrast(n, ground) for n, k in count.items() if k >= 3)
+            if best < 4.5:
+                fail(f"{tag}: 'Exit demo' is {best:.2f}:1 on the state chip ({state})")
+            b.setAttribute(QtCore.Qt.WA_UnderMouse, False); b.clearFocus()
+
+
+def one_numbering_checks(win):
+    """Page numerals only where they are the costume (Atlas plate, Blueprint sheet, Scope channel): none in Swiss or
+    Signal, and no second numbering on Atlas's navigation groups."""
+    for style in ("Swiss", "Signal / Voltage", "Atlas"):
+        if style not in [x[0] for x in LOOKS]:
+            continue
+        cfg.set("appearance.mode", "Modern"); cfg.set("appearance.modern_style", style); cfg.set("appearance.theme", "Light")
+        mw.set_modern("Modern", style); win.apply_style(); win.resize(1440, 900); pump(200)
+        for n in win.visible_names():
+            win.goto(n); pump(60)
+            if style != "Atlas" and (win.view_folio(n) or win.page_folio.text()):
+                fail(f"{style}/{n}: a page numeral ({win.view_folio(n) or win.page_folio.text()!r})")
+        if style == "Atlas":
+            for cap in win.nav.captions:
+                if isinstance(cap, QtWidgets.QLabel) and re.match(r"[IVX]+\s", cap.text()):
+                    fail(f"Atlas: a numeral on the navigation group {cap.text()!r}")
+
+
+def swiss_one_red_checks(win):
+    """Swiss: red belongs to Start, the navigation marker and open alerts; the dashboard's advice button is a black block."""
+    if "Swiss" not in [x[0] for x in LOOKS]:
+        return
+    cfg.set("appearance.mode", "Modern"); cfg.set("appearance.modern_style", "Swiss"); cfg.set("appearance.theme", "Light")
+    mw.set_modern("Modern", "Swiss"); win.apply_style(); win.resize(1440, 900); win.goto("dash"); pump(600)
+    view = win.tabs["dash"]
+    if not view.b1.property("advice"):
+        return
+    def fill(b):
+        tl = b.mapTo(win, QtCore.QPoint(0, 0))
+        return win.grab().toImage().pixelColor(tl.x() + 6, tl.y() + b.height() // 2)
+    a, s_ = fill(view.b1), fill(win.start_btn)
+    if dist(a, s_) < 90 or max(a.red(), a.green(), a.blue()) > 70:
+        fail(f"Swiss: the advice button is {a.name()}, Start is {s_.name()}: two red blocks")
+
+
+def _dash_words(win, style, theme, w, h, beg=False):
+    """The strings the style engine draws on the Dashboard at one size."""
+    cfg.set("appearance.mode", "Modern"); cfg.set("appearance.modern_style", style); cfg.set("appearance.theme", theme)
+    mw.set_modern("Modern", style); win.apply_style(); win.resize(w, h); pump(150); win.set_beginner(beg); win.resize(w, h)
+    win.goto("dash"); pump(500)
+    eng = qa.load_style_engine(); was = eng.text; seen = []
+    def rec(p, x, y, s_, *a, **k):
+        seen.append(str(s_)); return was(p, x, y, s_, *a, **k)
+    eng.text = rec
+    try:
+        win.tabs["dash"].canvas.grab()
+    finally:
+        eng.text = was
+        if beg:
+            win.set_beginner(False); pump(150)
+    return seen
+
+
+def studio_labels_checks(win):
+    """Studio's instruments say what they measure: Download / Upload, the ladder's full scale, the balance scope's two
+    ends; no scope for a Beginner; a narrow window keeps the packet figure as a tile."""
+    if "Studio" not in [x[0] for x in LOOKS]:
+        return
+    wide = _dash_words(win, "Studio", "Dark", 1440, 900)
+    for need in ("Download", "Upload", "Balance", "more upload", "more download", "last 30 readings, bright = now"):
+        if mw.translate_text(need) not in " ".join(wide):
+            fail(f"Studio dash: {need!r} is not drawn")
+    if "Receive" in wide or "Send" in wide:
+        fail("Studio dash: the old Receive / Send labels are drawn")
+    if not any(w_.startswith(mw.translate_text("top = %d pkt/s").split("%")[0]) for w_ in wide):
+        fail("Studio dash: the packet ladder prints no full scale")
+    if mw.translate_text("Balance") in _dash_words(win, "Studio", "Dark", 1440, 900, beg=True):
+        fail("Studio dash (Beginner): the balance scope is drawn")
+    if "pkt/s" not in _dash_words(win, "Studio", "Dark", 1024, 690):
+        fail("Studio dash at 1024: the packet figure is gone")
+
+
+def nav_bar_checks(win):
+    """One measuring rule for every horizontal bar: at 1440 all views stand in one row; a group's name never looks like
+    a tab (11 px, regular, muted at 4.5:1, a divider before it, on the tabs' baseline, not focusable); items are 32 px."""
+    for style, theme, *ux in LOOKS:
+        if not style or qa.nav_form(style)[0] != "top":
+            continue
+        tag = f"{style}/{theme}"
+        cfg.set("appearance.mode", "Modern"); cfg.set("appearance.modern_style", style); cfg.set("appearance.theme", theme)
+        mw.set_modern("Modern", style); win.apply_style()
+        for w in (2560, 1920, 1440):
+            win.resize(w, 900); pump(250); win.goto("devices"); pump(150)
+            nav = win.nav
+            shown = [b for b in nav.buttons.values() if b.isVisible()]
+            if win.width() != w:
+                continue                    # the screen is smaller than this
+            cut = [b.text() for b in shown if b.width() < b.sizeHint().width()]
+            if cut:
+                fail(f"{tag}/{w}: names squeezed in the bar: {cut}")
+            if w >= 1650 and style != "Swiss":     # one column: Start and the page share their left edge
+                left = lambda x: x.mapTo(win, QtCore.QPoint(0, 0)).x()
+                edge = left(win.tabs["devices"])
+                first = min(left(win.start_btn), left(win.card_lbl))     # the look's own order in the capture row
+                if abs(first - edge) > 4 or win.tabs["devices"].width() > 1600:
+                    fail(f"{tag}/{w}: the capture row starts at x={first}, the page at x={edge}, {win.tabs['devices'].width()} px wide")
+            if w == 1440 and mw.CURRENT_LOCALE == "en" and len(shown) != len(win.visible_names()):
+                fail(f"{tag}: {len(shown)} of {len(win.visible_names())} views in the bar at 1440")
+            if any(b.height() < 32 for b in shown):
+                fail(f"{tag}/{w}: a view name is under 32 px high")
+            if nav.rows != 1:
+                continue
+            for cap in nav.captions:
+                if not isinstance(cap, QtWidgets.QLabel) or cap.objectName() != "navCaption" or not cap.isVisible():
+                    continue
+                cap.ensurePolished(); f = cap.font()
+                if f.pixelSize() != 11 or f.weight() > QtGui.QFont.Normal or f.capitalization() == QtGui.QFont.AllUppercase:
+                    fail(f"{tag}/{w}: the group name {cap.text()!r} is styled like a tab ({f.pixelSize()} px, {f.weight()})")
+                if cap.focusPolicy() != QtCore.Qt.NoFocus:
+                    fail(f"{tag}/{w}: the group name {cap.text()!r} takes the focus")
+                ink = cap.palette().color(cap.foregroundRole()).name()
+                ground = qa.shell_tokens(win.theme, style)["nav_bg"]
+                if mw.wcag_contrast(ink, ground) < 4.4:
+                    fail(f"{tag}/{w}: the group name is {mw.wcag_contrast(ink, ground):.2f}:1")
+
+
+def root_beginner_nav_checks(win):
+    """Root, Beginner: the window list is its own 34 px row above the status line."""
+    if "Root" not in [x[0] for x in LOOKS]:
+        return
+    cfg.set("appearance.mode", "Modern"); cfg.set("appearance.modern_style", "Root"); cfg.set("appearance.theme", "Dark")
+    mw.set_modern("Modern", "Root"); win.apply_style()
+    win.set_beginner(True)
+    for w, h in SIZES + [(1920, 1000)]:
+        win.resize(w, h); pump(300); win.goto("devices"); pump(150)
+        nav = win.nav
+        if nav.parentWidget() is win.status or nav.mapTo(win, QtCore.QPoint(0, nav.height())).y() > win.status.mapTo(win, QtCore.QPoint(0, 0)).y() + 1:
+            fail(f"Root/beginner/{w}: the window list shares the status line")
+        if any(b.height() < 34 for b in nav.buttons.values() if b.isVisible()):
+            fail(f"Root/beginner/{w}: a window name is under 34 px")
+    win.set_beginner(False); pump(150)
+
+
+def scope_filter_row_checks(win):
+    """Scope's filter rows: every control 32 px on one centre line, brackets around fields only (never a toggle or button)."""
+    if "Scope" not in [x[0] for x in LOOKS]:
+        return
+    import mw_qt_tabs_bar as bars
+    cfg.set("appearance.mode", "Modern"); cfg.set("appearance.modern_style", "Scope"); cfg.set("appearance.theme", "Dark")
+    mw.set_modern("Modern", "Scope"); win.apply_style()
+    for w, h in SIZES:
+        win.resize(w, h); pump(250)
+        for name in ("devices", "alerts", "feed", "packets"):
+            win.goto(name); pump(300)
+            for bar in win.tabs[name].findChildren(bars.StyleBar):
+                mids = {}
+                for c in bar.findChildren(QtWidgets.QWidget):
+                    if not c.isVisible() or not isinstance(c, (QtWidgets.QLineEdit, QtWidgets.QComboBox, QtWidgets.QPushButton, QtWidgets.QCheckBox)):
+                        continue
+                    if isinstance(c.parentWidget(), (QtWidgets.QComboBox, QtWidgets.QLineEdit)):
+                        continue
+                    if c.height() != 32:
+                        fail(f"Scope/{w}/{name}: a filter-row control is {c.height()} px high ({type(c).__name__} {getattr(c, 'text', lambda: '')()!r})")
+                    y = c.mapTo(bar, QtCore.QPoint(0, c.height() // 2)).y()
+                    mids.setdefault(c.mapTo(bar, QtCore.QPoint(0, 0)).y() // 40, set()).add(y)
+                for ys in mids.values():
+                    if max(ys) - min(ys) > 1:
+                        fail(f"Scope/{w}/{name}: the filter row has centre lines at {sorted(ys)}")
+                for cell in bar.findChildren(bars.Cell):
+                    if cell.frame and isinstance(cell.widget, (QtWidgets.QCheckBox, QtWidgets.QAbstractButton)):
+                        fail(f"Scope/{w}/{name}: brackets around a toggle or button")
+
+
+def root_red_checks(win):
+    """Root: red is the brand, the page title, the cursor and danger. Start is an off-white key; the demo words, the
+    field prompt and the dashboard's captions are not red."""
+    if "Root" not in [x[0] for x in LOOKS]:
+        return
+    cfg.set("appearance.mode", "Modern"); cfg.set("appearance.modern_style", "Root"); cfg.set("appearance.theme", "Dark")
+    mw.set_modern("Modern", "Root"); win.apply_style(); win.resize(1440, 900); win.goto("dash"); pump(600)
+    def red(c):
+        return c.red() > 150 and c.red() > 1.7 * c.green() and c.blue() < 140
+    def reds(w):
+        img = win.grab(QtCore.QRect(w.mapTo(win, QtCore.QPoint(0, 0)), w.size())).toImage()
+        return sum(red(img.pixelColor(x, y)) for x in range(0, img.width(), 2) for y in range(0, img.height(), 2))
+    for what, w in (("Start watching", win.start_btn), ("the demo state line", win.state_line),
+                    ("the dashboard", win.tabs["dash"].canvas), ("the advice button", win.tabs["dash"].b1)):
+        n = reds(w)
+        if n > 8:
+            fail(f"Root: red on {what} ({n} samples)")
+
+
+def switch_stays_put_checks(win):
+    """The Beginner / Advanced switch is where it was after it is pressed, in every look and width."""
+    for style, theme, *ux in LOOKS:
+        cfg.set("appearance.ux", ux[0] if ux else "Old"); cfg.set("appearance.mode", "Modern" if style else "Legacy")
+        cfg.set("appearance.modern_style", style or "Sleek"); cfg.set("appearance.theme", theme)
+        mw.set_modern("Modern" if style else "Legacy", style or "Sleek"); win.apply_style()
+        for w, h in SIZES + [(1920, 1000)]:
+            at = []
+            for beg in (False, True, False):
+                win.set_beginner(beg); win.resize(w, h); pump(200)
+                at.append(win.segmented.mapTo(win, QtCore.QPoint(0, 0)).x())
+            if max(at) - min(at) > 2:
+                fail(f"{style or 'Legacy'}/{theme}/{w}: the mode switch moves when pressed (x = {at})")
+    win.set_beginner(False); pump(150)
+
+
+def terminal_chrome_checks(win):
+    """Root: header, control row and status bar are in the mono face like the page."""
+    if "Root" not in [x[0] for x in LOOKS]:
+        return
+    cfg.set("appearance.mode", "Modern"); cfg.set("appearance.modern_style", "Root"); cfg.set("appearance.theme", "Dark")
+    mw.set_modern("Modern", "Root"); win.apply_style(); win.resize(1440, 900); pump(300)
+    for w in (win.btn_help, win.btn_settings, win.card_lbl, win.start_btn, win.state_lead):
+        w.ensurePolished()
+        if not QtGui.QFontInfo(w.font()).fixedPitch():
+            fail(f"Root: {w.objectName() or type(w).__name__} {w.text()!r} is not in the mono face")
+
+
+def scope_dash_checks(win):
+    """Scope's strip repeats no dial; a short window gets one-line readouts and a trace of 140 px or more."""
+    if "Scope" not in [x[0] for x in LOOKS]:
+        return
+    eng = qa.load_style_engine(); was = eng.hover_plot; high = []
+    def rec(p, D, t, st, r, *a, **k):
+        high.append(r[3]); return was(p, D, t, st, r, *a, **k)
+    wide = _dash_words(win, "Scope", "Dark", 1440, 900)
+    if any(w_.startswith(mw.translate_text("Peak") + " ") for w_ in wide):
+        fail("Scope dash: the peak is still repeated in the strip")
+    if not any(w_.startswith(mw.translate_text("peak %s").split("%")[0]) for w_ in wide):
+        fail("Scope dash: the download dial's peak tick has no figure")
+    eng.hover_plot = rec
+    try:
+        _dash_words(win, "Scope", "Dark", 1024, 690)
+    finally:
+        eng.hover_plot = was
+    if not high or min(high) < 130:
+        fail(f"Scope dash at 1024x690: the trace is {min(high or [0]):.0f} px high")
+
+
 def check(win):
     try:
         m2c_list_checks(win)
@@ -2976,6 +3310,7 @@ def check(win):
     upload_chart_checks(win)
     beginner_protocol_checks(win)
     phosphor_readout_checks(win)
+    narrow_list_checks(win)
     legacy_dash_checks(win)
     header_focus_checks(win)
     hint_contrast_checks(win)
@@ -2986,6 +3321,19 @@ def check(win):
     packets_fit_checks(win)
     help_fit_checks(win)
     tools_palette_checks(win)
+
+
+    state_contrast_checks(win)
+    one_numbering_checks(win)
+    swiss_one_red_checks(win)
+    studio_labels_checks(win)
+    nav_bar_checks(win)
+    root_beginner_nav_checks(win)
+    scope_filter_row_checks(win)
+    root_red_checks(win)
+    switch_stays_put_checks(win)
+    terminal_chrome_checks(win)
+    scope_dash_checks(win)
     pump(int(float(os.environ.get("MW_SETTLE", "0")) * 1000))      # the demo's late device (45 s) joins before any look is judged: the 7-tile Map is the tight one
     for style, theme, *ux in LOOKS:
         cfg.set("appearance.ux", ux[0] if ux else "Old")

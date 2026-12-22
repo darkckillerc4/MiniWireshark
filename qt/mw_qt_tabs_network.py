@@ -359,7 +359,8 @@ class HealthView(QtTab):
             level = "unknown"
         else:
             fine = cnt["ok"] + cnt["info"]
-            counts = [T("%d fine") % fine] + ([T("1 needs attention") if bad == 1 else T("%d need attention") % bad] if bad else []) + (
+            own = T("1 thing to look at here") if bad == 1 else T("%d things to look at here") % bad      # this page's count, said as such: the total is in the chrome
+            counts = [T("%d fine") % fine] + ([own] if bad else []) + (
                 [T("%d not checked yet") % cnt["unknown"]] if cnt["unknown"] else [])
             detail = ", ".join(counts)
             if bad:

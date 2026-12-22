@@ -199,10 +199,19 @@ class Controller(QtCore.QObject):
         self.state_changed.emit()
 
     def stop_demo(self):
-        self.last_reading = time.time()
+        """The demo's figures are invented: they go with it, so nothing made
+        up stays under "Last reading" (the Tk _leave_nonlive)."""
         if self.demo is not None:
             self.demo.stop()
             self.demo = None
+        self.data_mode, self.data_label = "idle", ""
+        self.last_reading = 0.0
+        self.replace_model(self._new_model(identity=self.real_identity))
+        self.state_changed.emit()
+
+    def stop_live(self):
+        """A real reading stops: its figures stay, as the last reading."""
+        self.last_reading = time.time()
         self.data_mode = "idle"
         self.state_changed.emit()
 
@@ -894,7 +903,7 @@ class CrtLayer(QtWidgets.QWidget):
         self.setAttribute(Qt.WA_TransparentForMouseEvents)
         self.setFocusPolicy(Qt.NoFocus)
         self._cache = None
-        self._boot, self._shown, self._was_on = [], 0, False
+        self._boot, self._shown = [], 0
         self._timer = QtCore.QTimer(self)
         self._timer.timeout.connect(self._step)
         self._fade = QtCore.QTimer(self)
@@ -937,13 +946,8 @@ class CrtLayer(QtWidgets.QWidget):
             self.raise_()
             self._cache = None
             self.update()
-            if not self._was_on:
-                self.boot(["[ OK ] " + T(x) for x in (
-                    "capture engine", "device table", "alert rules",
-                    "display")], 40, 700)
         elif self._boot:
             self._end_boot()
-        self._was_on = on
         self._glow(on)
 
     def _glow(self, on):
@@ -981,8 +985,10 @@ class CrtLayer(QtWidgets.QWidget):
         if not self.wanted():
             return
         w, h = self.width(), self.height()
-        if self._cache is None or self._cache.size() != self.size():
-            pm = QtGui.QPixmap(self.size())
+        dpr = self.devicePixelRatioF()
+        if self._cache is None or self._cache.size() != self.size() * dpr:
+            pm = QtGui.QPixmap(self.size() * dpr)
+            pm.setDevicePixelRatio(dpr)
             pm.fill(Qt.transparent)
             q = QtGui.QPainter(pm)
             line = QtGui.QColor(0, 0, 0, 22)
@@ -1177,14 +1183,14 @@ class NavBar(QtWidgets.QFrame):
 
     # ---- building ------------------------------------------------------
     def set_form(self, kind, mark, names, captions=True, rows=1,
-                 joined=False, compact=False):
+                 joined=False, icons=True, tight=False):
         """kind: top / line / tmux (one row), side (a column); rows=2 is
         the narrow form of a bar (design §4): the four groups, then the
         shown group's views, every name whole: on one row (joined) when
         that fits, else the views on a second row."""
         self.kind, self.mark, self.rows = kind, mark, rows
-        self.compact = compact
-        self.setProperty("navCompact", compact)
+        self.icons, self.tight = icons, tight
+        self.setProperty("navTight", tight)
         self.setProperty("mwStyle", self.win.style_name())
         self.joined = joined and rows == 2 and kind != "side"
         self.with_captions = captions
@@ -1235,7 +1241,7 @@ class NavBar(QtWidgets.QFrame):
                     (34 * 2 + 6 + 6) if short_rail else (40 * 2 + 8 + 12))
                 self.win.rail_run.layout().setSpacing(6 if short_rail else 8)
                 self.win.rail_run.layout().setContentsMargins(
-                    0, 0, 0, 6 if short_rail else 12)
+                    8, 0, 0, 6 if short_rail else 12)      # on the names' x
         elif rows == 2 and self.joined:
             lay = QtWidgets.QHBoxLayout(self)
             lay.setContentsMargins(4, 2, 4, 2)
@@ -1292,37 +1298,27 @@ class NavBar(QtWidgets.QFrame):
             else:
                 top.addStretch(1)
         last = None
+        per = {}
+        for name in self.order:
+            per[mw.tab_group_of(name)] = per.get(mw.tab_group_of(name), 0) + 1
         for name in self.order:
             gi = mw.tab_group_of(name)
             if rows == 2 and not side:
                 pass                              # the first row names it
-            elif gi != last and kind != "tmux" and not captions:
-                if not side and last is not None:
-                    row.addSpacing(6)         # a bar between the groups
-                    row.addWidget(self._group_sep())
-                    row.addSpacing(6)
-                last = gi
             elif gi != last and kind != "tmux":
-                cap = QtWidgets.QLabel(self.caption_text(gi))
-                cap.setObjectName("navCaption")
-                if compact:
-                    # 12 px floor, the item's own family: one baseline
-                    cap.setStyleSheet("padding:0 2px;font-size:12px;" + (
-                        "font-family:'Cascadia Mono','Consolas',"
-                        "'DejaVu Sans Mono',monospace;font-weight:600;"
-                        if self.win.style_name() == "Scope" else ""))
-                key = self.win.shortcut_text(f"group{gi + 1}")
-                if key:
-                    cap.setToolTip(key)
-                self.captions.append(cap)
-                if not side:
-                    if last is not None and kind != "tmux":
-                        row.addSpacing(8)
+                if side:
+                    if captions:
+                        row.addWidget(self._caption(gi), 0, Qt.AlignVCenter)
+                else:       # a flat row: a divider, then a quiet caption that
+                    if last is not None:          # nobody takes for a tab
+                        row.addSpacing(8 if tight else 20)
                         row.addWidget(self._group_sep())
                         row.addSpacing(8)
-                    else:
-                        row.addSpacing(6)
-                row.addWidget(cap, 0, Qt.AlignVCenter)
+                    if captions and per[gi] > 1:  # one view: the divider says it
+                        cap = self._caption(gi)
+                        self._quiet_caption(cap, gi)
+                        row.addWidget(cap, 0, Qt.AlignVCenter)
+                        row.addSpacing(4)
                 last = gi
             b = QtWidgets.QPushButton()
             b.setObjectName("navItem")
@@ -1335,7 +1331,7 @@ class NavBar(QtWidgets.QFrame):
             b.setProperty("group", gi)
             b.clicked.connect(lambda _c=False, n=name: self.picked.emit(n))
             b.installEventFilter(self)
-            if compact:
+            if tight:
                 b.setStyleSheet(self._compact_css())
             self.buttons[name] = b
             row.addWidget(b)
@@ -1369,10 +1365,27 @@ class NavBar(QtWidgets.QFrame):
             QtCore.QTimer.singleShot(0, self._fit_arrows)
 
     def _compact_css(self):
-        small = self.win.style_name() in ("Scope", "Studio")
-        return (("padding:0 5px;" if self.win.style_name() == "Atlas"
-                 else "padding:0 3px;") + " letter-spacing:0;" +
-                (" font-size:12px;" if small else ""))
+        """The tightest one row: 8 px each side of a name, never less."""
+        return "padding:0 8px; letter-spacing:0;"
+
+    def _caption(self, gi):
+        cap = QtWidgets.QLabel(self.caption_text(gi))
+        cap.setObjectName("navCaption")
+        key = self.win.shortcut_text(f"group{gi + 1}")
+        if key:
+            cap.setToolTip(key)
+        self.captions.append(cap)
+        return cap
+
+    def _quiet_caption(self, cap, gi):
+        """A group's name in a flat row: 11 px, regular, muted, sentence
+        case, on the tabs' baseline, no hover and no focus."""
+        k = self.win.shell_k
+        cap.setText(T(mw.TAB_GROUPS[gi][0]))
+        ink = reach(k["muted"], k["fg"], k["nav_bg"], 4.5)
+        cap.setStyleSheet(
+            f"color:{ink}; font-size:11px; font-weight:400; padding:2px 0 0 0;"
+            " background:transparent; border:0; letter-spacing:0;")
 
     def _wrap_form(self, captions):
         """Classic's tab strip (Legacy with UX Old): every view name in its
@@ -1422,6 +1435,91 @@ class NavBar(QtWidgets.QFrame):
             box.layout().addWidget(b)
         self.sync()
 
+    # ---- each style's own item shape (the places stay the same) ----------
+    def paintEvent(self, ev):
+        super().paintEvent(ev)
+        look = self.win.style_name()
+        if self.kind != "top" or look not in ("Sleek", "Scope", "Fiber",
+                                              "Blueprint"):
+            return
+        items = [b for b in self.buttons.values() if b.isVisible()]
+        if not items:
+            return
+        k = self.win.shell_k
+        mix, C = mw._hex_mix, QtGui.QColor
+        rows = {}                  # one run per row and group
+        for b in sorted(items, key=lambda b: (b.y(), b.x())):
+            rows.setdefault((b.y(), b.property("group")), []).append(b)
+        p = QtGui.QPainter(self)
+        p.setRenderHint(QtGui.QPainter.Antialiasing, look in ("Sleek", "Fiber"))
+        if look == "Sleek":        # pill segments on one soft track per group
+            p.setPen(Qt.NoPen)
+            p.setBrush(C(mix(k["nav_bg"], k["fg"], .07)))
+            for run in rows.values():
+                r = run[0].geometry().united(run[-1].geometry())
+                p.drawRoundedRect(QtCore.QRectF(r).adjusted(-3, 0, 3, 0),
+                                  r.height() / 2, r.height() / 2)
+        elif look == "Blueprint":  # ruled cells, like a title block
+            line = QtGui.QPen(C(mix(k["nav_bg"], k["fg"], .55)), 1)
+            for run in rows.values():
+                r = run[0].geometry().united(run[-1].geometry())
+                for b in run:
+                    if b.isChecked():
+                        p.fillRect(b.geometry(),
+                                   C(mix(k["nav_bg"], k["fg"], .13)))
+                        p.fillRect(b.x(), b.geometry().bottom() - 4, b.width(),
+                                   2, C(k["fg"]))
+                p.setPen(line)
+                p.setBrush(Qt.NoBrush)
+                p.drawRect(r.adjusted(-1, 0, 0, -1))
+                for b in run[1:]:
+                    p.drawLine(b.x() - 1, r.top(), b.x() - 1, r.bottom())
+        elif look == "Scope":      # square channel keys; brackets on the shown
+            for b in items:
+                r = b.geometry().adjusted(0, 0, -1, -1)
+                if not b.isChecked():
+                    p.setPen(QtGui.QPen(C(mix(k["nav_bg"], k["fg"], .28)), 1))
+                    p.drawRect(r)
+                    continue
+                p.setPen(QtGui.QPen(C(k["accent"]), 2))
+                r = b.geometry().adjusted(1, 1, -1, -1)
+                for x, dx in ((r.left(), 7), (r.right(), -7)):
+                    for y, dy in ((r.top(), 7), (r.bottom(), -7)):
+                        p.drawLine(x, y, x + dx, y)
+                        p.drawLine(x, y, x, y + dy)
+        else:                      # Fiber: one hairline, a node at the shown
+            ys = {}
+            for b in items:
+                ys.setdefault(b.y(), []).append(b)
+            for row in ys.values():
+                y = min(self.height() - 4.0, row[0].geometry().bottom() + 1.0)
+                p.setPen(QtGui.QPen(C(mix(k["nav_bg"], k["accent"], .55)), 1))
+                p.drawLine(QtCore.QPointF(min(b.x() for b in row), y),
+                           QtCore.QPointF(max(b.geometry().right()
+                                              for b in row), y))
+                for b in row:
+                    if b.isChecked():
+                        p.setPen(Qt.NoPen)
+                        p.setBrush(C(k["accent"]))
+                        p.drawEllipse(QtCore.QPointF(
+                            b.geometry().center().x(), y), 3.5, 3.5)
+        p.end()
+
+    def _lamp(self, on):
+        """Signal: a square lamp in front of each tab, lit when selected."""
+        k = self.win.shell_k
+        pm = QtGui.QPixmap(10, 10)
+        pm.fill(QtGui.QColor(k["accent"] if on else k["nav_bg"]))
+        p = QtGui.QPainter(pm)
+        p.setPen(QtGui.QPen(QtGui.QColor(k["fg"] if on else k["muted"]), 2))
+        p.drawRect(1, 1, 8, 8)
+        p.end()
+        ic = QtGui.QIcon()
+        for mode in (QtGui.QIcon.Normal, QtGui.QIcon.Active):
+            for state in (QtGui.QIcon.Off, QtGui.QIcon.On):
+                ic.addPixmap(pm, mode, state)
+        return ic
+
     def _group_sep(self):
         if self.win.style_name() == "Phosphor":     # the terminal's own bar
             bar = QtWidgets.QLabel("|")
@@ -1446,8 +1544,6 @@ class NavBar(QtWidgets.QFrame):
             return cap.upper()
         if look == "Root":
             return cap.lower() + "/"
-        if look == "Atlas":         # chapters: I Overview ... IV Tools
-            return f"{self.win._roman(gi + 1)}  {cap}"
         if look == "Studio":
             return cap              # sentence case: no tracked capitals
         if look == "Scope":
@@ -1458,7 +1554,9 @@ class NavBar(QtWidgets.QFrame):
         """The pack's line icon for the view (not in the terminal styles,
         which are text only, nor in Swiss, which is type only)."""
         look = self.win.style_name()
-        if getattr(self, "compact", False):
+        if look == "Signal / Voltage":      # lamps are its form, not icons:
+            return self._lamp(on)           # they stay when the row is tight
+        if not getattr(self, "icons", True):
             return None
         if look in ("", "Root", "Phosphor", "Swiss", "Scope"):   # words
             return None
@@ -1483,7 +1581,7 @@ class NavBar(QtWidgets.QFrame):
             num = self.order.index(name) + 1 if name in self.order else 0     # numbered as shown: Beginner never skips a number
             if getattr(self.win, "beginner_mode", False):      # a beginner reads words, not channel numbers
                 return f" {text} "      # the chosen view is the accent colour and an underline (navBeg)
-            return f"[CH{num} {text}]" if on else f" {text} "
+            return f"CH{num} {text}" if on else text
         if look in ("Root", "Phosphor"):
             beg = getattr(self.win, "beginner_mode", False)
             text = text if beg else text.lower()      # Beginner: sentence case as the label is written      # Beginner: words only, no numbers, brackets or key letters
@@ -1529,6 +1627,8 @@ class NavBar(QtWidgets.QFrame):
             b.setAccessibleName(self.badge_name(name, n))
             icon = self.item_icon(name, on)
             b.setIcon(icon if icon is not None else QtGui.QIcon())
+            if icon is not None and self.win.style_name() == "Signal / Voltage":
+                b.setIconSize(QtCore.QSize(10, 10))
             b.setFocusPolicy(Qt.TabFocus if on else Qt.NoFocus)
         gcur = mw.tab_group_of(cur) if cur else -1
         if getattr(self, "rows", 1) == 2 and self.kind != "side":
@@ -1536,6 +1636,7 @@ class NavBar(QtWidgets.QFrame):
                 b.setVisible(b.property("group") == gcur)
             for g in self.group_buttons:
                 g.setChecked(g.property("group") == gcur)
+        self.update()                      # the painted shapes follow
         self.back.setEnabled(self.win.can_back())
         self.fwd.setEnabled(self.win.can_forward())
 
@@ -2337,12 +2438,21 @@ class Window(QtWidgets.QMainWindow):
             not self.beginner_mode
         for b, text in ((self.start_btn, T(mw.tr("btn_start"))),
                         (self.stop_btn, T(mw.tr("btn_stop"))),
-                        (self.more_btn, T("More"))):
+                        (self.more_btn, T("More views"))):
             b.setText(f"[ {text} ]" if term else text)
         for b in (self.btn_beginner, self.btn_advanced):
             name = T("Beginner") if b is self.btn_beginner else T("Advanced")
             name = name.lower() if term else name
             b.setText(f"[{name}]" if term and b.isChecked() else name)
+            # room for the widest form (bold, bracketed), so the switch is
+            # the same size, and so in the same place, in both modes
+            b.ensurePolished()
+            f = b.font()
+            f.setBold(True)
+            word = name if name[:1].isupper() else name.capitalize()
+            fm = QtGui.QFontMetrics(f)
+            b.setFixedWidth(max(fm.horizontalAdvance(f"[{word}]"),
+                                fm.horizontalAdvance(f"[{word.lower()}]")) + 34)
         if self.style_name() == "Root":
             self.hdr_title.setText(
                 "root@miniwireshark:~#" if term else
@@ -2447,9 +2557,9 @@ class Window(QtWidgets.QMainWindow):
         self.export_btn = QtWidgets.QPushButton(
             T("Export ▾").replace("▾", "").strip())   # Qt draws the arrow
         self.session_btn = QtWidgets.QPushButton(T("Demo"))
-        self.more_btn = QtWidgets.QPushButton(T("More"))
-        self.more_btn.setToolTip(T("Export, Demo Mode, network card and "
-                                   "capture filter"))
+        self.more_btn = QtWidgets.QPushButton(T("More views"))
+        self.more_btn.setToolTip(T("The Advanced views, Export, Demo Mode, "
+                                   "network card and capture filter"))
         self.export_menu = QtWidgets.QMenu(self)
         self.session_menu = QtWidgets.QMenu(self)
         self.more_menu = QtWidgets.QMenu(self)
@@ -2486,6 +2596,12 @@ class Window(QtWidgets.QMainWindow):
         has_export = bool(self.export_menu.actions())
         self.export_btn.setEnabled(has_export)       # D-DISABLED: visible,
         self.export_btn.setToolTip("" if has_export else NOT_YET_text())
+        mm.addSeparator()
+        for n in [n for n in mw.TAB_ORDER if n in ADVANCED_TABS and
+                  n in getattr(self, "tabs", {})]:
+            a = mm.addAction(T("%s (Advanced)") %
+                             split_emoji(self.tab_label(n))[1])
+            a.triggered.connect(lambda _c=False, name=n: self.goto(name))
         mm.addSeparator()
         a = mm.addAction(T("Network card and capture filter (Advanced)"))
         a.triggered.connect(lambda: self.set_beginner(False))
@@ -2743,28 +2859,24 @@ class Window(QtWidgets.QMainWindow):
             mark = ""
         names = self.visible_names()
         self.nav.set_form(kind, mark, names)
-        room = self.width() - 8
-        if kind == "wrap":
-            # Classic's strip never wraps to 2-3 rows: one row with the
-            # captions, one row without them, else the side list
-            if self.nav.flow_width() > room:
-                self.nav.set_form(kind, mark, names, captions=False)
-            if self.nav.flow_width() > room:
-                kind = "side"
-                self.nav.set_form(kind, mark, names)
-        if kind not in ("side", "wrap") and self.nav.need_width() > room \
-                and self.style_name() in ("Atlas", "Scope", "Studio"):
-            # keep the group captions: first without icons, tighter
-            self.nav.set_form(kind, mark, names, compact=True)
-            self._repolish(self.nav)
-        if kind not in ("side", "wrap") and self.nav.need_width() > room:
-            self.nav.set_form(kind, mark, names, captions=False)
-            if self.nav.need_width() > room:
-                # design §4: the groups, then the shown group's views (on
-                # one row when it fits); never a "More" menu or a cut name
-                self.nav.set_form(kind, mark, names, rows=2, joined=True)
-                if self.nav.need_width() > room:
-                    self.nav.set_form(kind, mark, names, rows=2)
+        self._repolish(self.nav)
+        if kind == "tmux" and self.beginner_mode:      # its own row: the 34 px
+            self.nav.layout().setContentsMargins(4, 0, 4, 0)     # keys fill it
+        extra = self._column_extra()          # the bar lives in the column
+        room = self.width() - (2 * (page_margin(self.width()) + extra)
+                               if extra else 8)
+        if kind not in ("side", "wrap"):
+            # one measuring rule for every bar: as built; without icons;
+            # without captions (the dividers stay); 8 px each side; only
+            # then the two rows (design §4: the groups, then the shown
+            # group's views, on one row when that fits)
+            for form in (dict(icons=False), dict(icons=False, captions=False),
+                         dict(icons=False, captions=False, tight=True),
+                         dict(rows=2, joined=True), dict(rows=2)):
+                if self.nav.need_width() <= room:
+                    break
+                self.nav.set_form(kind, mark, names, **form)
+                self._repolish(self.nav)
         self.status.layout().removeWidget(self.nav)
         self.root_layout.removeWidget(self.nav)
         self.body_layout.removeWidget(self.nav)
@@ -2772,6 +2884,7 @@ class Window(QtWidgets.QMainWindow):
         if kind == "side":
             self.body_layout.insertWidget(0, self.nav)
         elif kind == "tmux" and self.width() >= 1200 and \
+                not self.beginner_mode and \
                 self.nav.need_width() <= self.width() - sum(
                     (it.widget().sizeHint().width() + 8)
                     for it in (self.status.layout().itemAt(i) for i in range(
@@ -2797,6 +2910,7 @@ class Window(QtWidgets.QMainWindow):
             QtWidgets.QSizePolicy.Ignored, QtWidgets.QSizePolicy.Preferred)
         self.nav.setProperty("navKind", kind)
         self._repolish(self.nav)
+        self._chrome_column()
 
     INSPECTOR_W = 320            # docked width (design decision §6)
 
@@ -2834,6 +2948,7 @@ class Window(QtWidgets.QMainWindow):
                 self._fit_header()
                 self._fit_controls()
         self._seat_capture_bar(one)
+        self._chrome_column()
 
     def _merged_row(self):
         """Beginner puts the capture controls in the brand row only where
@@ -2887,7 +3002,9 @@ class Window(QtWidgets.QMainWindow):
         self._arrange_capture()
         self.cap_left.setMinimumWidth(self.cap_flow.line_width() if one
                                       else 0)
-        self.search.setMinimumWidth(self.SEARCH_MIN if one else 100)
+        # one width per width class: it never breathes as the row changes
+        self.search.setFixedWidth(self.SEARCH_MIN if self.width() < 1280 else
+                                  220 if self.width() < 1600 else 260)
         self.iface_box.setMinimumWidth(140 if one else 160)
         # in the row the bar never holds the window wide: a narrower
         # window puts it back under the header instead (resizeEvent)
@@ -2902,7 +3019,7 @@ class Window(QtWidgets.QMainWindow):
         outer = bar.layout()
         outer.setAlignment(self.session_box, Qt.AlignVCenter)
         self.header.layout().setContentsMargins(
-            *((12, 8, 12, 8) if one else (16, 8, 16, 8)))
+            *((12, 8, 16, 8) if one else (16, 8, 16, 8)))
         if one == inside and getattr(self, "_header_form", None) == \
                 (self.style_name(), one):
             return
@@ -3068,9 +3185,7 @@ class Window(QtWidgets.QMainWindow):
         left a darker strip beside Legacy's map)."""
         pm = page_margin(self.width())      # one grid: 24 px, 16 below 1100
         look = self.style_name()
-        extra = 0
-        if look in ("Sleek", "Fiber", "Atlas"):    # a 1280 px column,
-            extra = max(0, (self.width() - 2 * pm - 1280) // 2)   # centred
+        extra = self._column_extra()
         m = self.body_layout.contentsMargins()
         if (m.left(), m.right()) != (pm + extra, pm + extra):
             self.body_layout.setContentsMargins(pm + extra, m.top(),
@@ -3078,6 +3193,39 @@ class Window(QtWidgets.QMainWindow):
         gut = 24 if look == "Swiss" else 8          # Swiss: 24 px gutters
         if self.body_layout.spacing() != gut:
             self.body_layout.setSpacing(gut)
+        self._chrome_column()
+
+    COLUMN_W = 1600              # one column for every Modern look without a rail
+
+    def _column_extra(self):
+        """The margin, past the page's own, that centres a column of
+        COLUMN_W in a wide window (none in Legacy or beside Swiss's rail)."""
+        if self.style_name() in ("", "Swiss"):
+            return 0
+        pm = page_margin(self.width())
+        return max(0, (self.width() - 2 * pm - self.COLUMN_W) // 2)
+
+    def _chrome_column(self):
+        """In a wide window the header, the capture row, the view names and
+        the status bar keep the page's left and right edge (their grounds
+        stay full width): Start, the title and the list share one line."""
+        if not hasattr(self, "capture_bar") or \
+                getattr(self, "nav", None) is None:
+            return
+        extra = self._column_extra()
+        edge = page_margin(self.width()) + extra if extra else 0
+        parts = [(self.header.layout(), 16, 0), (self.status.layout(), 10, 0),
+                 (self.nav.layout(), 4, 4)]
+        if self.capture_bar.property("inHeader") is not True:
+            parts.append((self.capture_bar.layout(), 16, 0))
+        for lay, usual, inset in parts:       # inset: the item's own padding
+            if lay is None or (lay is self.nav.layout() and
+                               getattr(self, "nav_kind_now", "") == "side"):
+                continue
+            x = edge - inset if edge else usual
+            m = lay.contentsMargins()
+            if (m.left(), m.right()) != (x, x):
+                lay.setContentsMargins(x, m.top(), x, m.bottom())
 
     # ---- the view mode, explain, Inspector -------------------------------
     def _on_view_mode(self, btn):
@@ -3113,7 +3261,8 @@ class Window(QtWidgets.QMainWindow):
         self.status_text.setText(text)
         if not text:
             return
-        self.messages.append((time.strftime("%H:%M:%S"), text))
+        self.messages.append((time.strftime("%H:%M:%S"), text,
+                              self.ctl.data_mode == "demo"))
         del self.messages[:-50]
         self.unread += 1
         self._sync_msgs()
@@ -3140,7 +3289,9 @@ class Window(QtWidgets.QMainWindow):
         self.msg_btn.setProperty("unread", bool(n))
         k = getattr(self, "shell_k", None)
         if n and k:
-            pm = QtGui.QPixmap(10, 10)
+            dpr = self.devicePixelRatioF()        # crisp at 125 % to 200 %
+            pm = QtGui.QPixmap(round(10 * dpr), round(10 * dpr))
+            pm.setDevicePixelRatio(dpr)
             pm.fill(Qt.transparent)
             pt = QtGui.QPainter(pm)
             pt.setRenderHint(QtGui.QPainter.Antialiasing)
@@ -3167,7 +3318,7 @@ class Window(QtWidgets.QMainWindow):
         self.msg_menu.clear()
         if not self.messages:
             self.msg_menu.addAction(T("No messages yet")).setEnabled(False)
-        for ts, text in reversed(self.messages):
+        for ts, text, _demo in reversed(self.messages):
             self.msg_menu.addAction(f"{ts}  {text}").setEnabled(False)
         self.unread = 0
         self._sync_msgs()
@@ -3237,6 +3388,8 @@ class Window(QtWidgets.QMainWindow):
     def stop_capture(self):
         if self.ctl.data_mode == "demo":
             self.ctl.stop_demo()
+        elif self.ctl.data_mode == "live":
+            self.ctl.stop_live()
 
     def toggle_demo(self):
         if self.ctl.data_mode == "demo":
@@ -3303,8 +3456,8 @@ class Window(QtWidgets.QMainWindow):
         self.start_btn.setEnabled(mode != "live")
         self.stop_btn.setEnabled(demo or mode == "live")
         self.stop_btn.setToolTip(T(
-            "Stop watching (demo data: use Exit demo to leave)") if demo
-            else T("Stop watching"))
+            "Stop the demo") if demo else T("Stop watching") if mode == "live"
+            else T("Nothing to stop: not watching."))
         self._place_chrome()
         self._fill_session_menu()
         self._sync_banner()
@@ -3614,15 +3767,15 @@ class Window(QtWidgets.QMainWindow):
         label = split_emoji(self.tab_label(name))[1] if name else ""
         slug = label.lower().replace(" ", "-")
         return {
-            # never a number that reads as a count: roman numerals
-            "Signal / Voltage": self._roman(n),
+            # numerals only where they are the costume (Atlas plate, Blueprint
+            # sheet, Scope channel): Swiss's "X" read as a mark and Signal's
+            # "XIII" counted nothing the navigation shows
             "Atlas": "" if self.beginner_mode else T("Plate") + f" {self._roman(n)}",
             "Scope": "" if self.beginner_mode else "CH " + self._roman(n),
             "Fiber": T("port") + f" {self._roman(n)}",
             "Blueprint": "" if self.beginner_mode else T("Sheet") + f" {self._roman(n)}/"
                          f"{self._roman(total)}",
             "Studio": self._roman(n),
-            "Swiss": "" if self.beginner_mode else self._roman(n),
             "Root": "" if self.beginner_mode else f"root@mw:~/{slug}#",
             "Phosphor": "" if self.beginner_mode else ">",
         }.get(look, "")
@@ -3736,6 +3889,11 @@ class Window(QtWidgets.QMainWindow):
                 self.page_detail.setVisible(True)
 
     def _on_model_replaced(self):
+        if self.ctl.data_mode != "demo" and any(m[2] for m in self.messages):
+            self.messages = [m for m in self.messages if not m[2]]   # about data that is gone
+            self.unread = min(self.unread, len(self.messages))
+            self._sync_msgs()
+        self._status = None
         for tab in self.tabs.values():
             with contextlib.suppress(Exception):
                 tab.reset()
@@ -4171,10 +4329,11 @@ PAGE_HEAD_QSS = {
               "font-family:'Cascadia Mono',monospace; font-size:10pt;",
               "font-size:13pt; font-weight:700;"),
     "Fiber": ("color:{accent}; font-family:'Cascadia Mono',monospace;"
-              "font-size:10pt;", "font-size:15pt; font-weight:500;"),
+              "font-size:10pt;", "font-size:26px; font-weight:600;"
+              "color:{fg};"),
     "Blueprint": ("border:1px solid {fg}; padding:2px 8px; font-size:9pt;"
                   "letter-spacing:2px; font-family:'Cascadia Mono',"
-                  "monospace;", "font-size:14pt; font-weight:600;"
+                  "monospace;", "font-size:22px; font-weight:600;"
                   "letter-spacing:4px;"),
     "Studio": ("background:{accent}; color:{accent_fg}; font-size:11pt;"
                "font-weight:800; padding:3px 9px;",
@@ -4188,29 +4347,32 @@ PAGE_HEAD_QSS = {
 }
 
 
+# The Beginner / Advanced switch ends every header: the row is filled from the
+# left, so the control just pressed stays where it was, whatever appears or
+# leaves before it
 HEADER_ORDER = {        # (two rows, one merged row) per style
-    "": ("mark title sub * search_lbl search key seg ov help explain settings",
-         "mark title bar * search_lbl search key seg ov help explain settings"),
-    "Sleek": ("mark title * search key * seg ov help explain settings",
-              "mark title bar search key seg ov help explain settings"),
-    "Signal / Voltage": ("mark title sub * seg search key ov help explain settings",
-                         "mark title bar seg search key ov help explain settings"),
-    "Atlas": ("search key * mark title * seg ov help explain settings",
-              "mark title bar search key seg ov help explain settings"),
-    "Scope": ("mark title * seg search key ov help explain settings",
-              "mark title bar seg search key ov help explain settings"),
-    "Fiber": ("mark title sub * search key seg ov help explain settings",
-              "mark title bar * search key seg ov help explain settings"),
-    "Blueprint": ("mark title sub * seg search key ov help explain settings",
-                  "mark title bar seg search key ov help explain settings"),
-    "Studio": ("mark title * seg * search key ov help explain settings",
-               "mark title bar seg search key ov help explain settings"),
-    "Swiss": ("mark title sub * search key seg ov settings help explain",
-              "mark title bar search key seg ov settings help explain"),
-    "Root": ("title sub * seg search key ov help explain settings",
-             "title bar seg search key ov help explain settings"),
-    "Phosphor": ("title sub * seg search key ov help explain settings",
-                 "title bar seg search key ov help explain settings"),
+    "": ("mark title sub * search_lbl search key ov help explain settings seg",
+         "mark title bar * search_lbl search key ov help explain settings seg"),
+    "Sleek": ("mark title * search key * ov help explain settings seg",
+              "mark title bar search key ov help explain settings seg"),
+    "Signal / Voltage": ("mark title sub * search key ov help explain settings seg",
+                         "mark title bar search key ov help explain settings seg"),
+    "Atlas": ("search key * mark title * ov help explain settings seg",
+              "mark title bar search key ov help explain settings seg"),
+    "Scope": ("mark title * search key ov help explain settings seg",
+              "mark title bar search key ov help explain settings seg"),
+    "Fiber": ("mark title sub * search key ov help explain settings seg",
+              "mark title bar * search key ov help explain settings seg"),
+    "Blueprint": ("mark title sub * search key ov help explain settings seg",
+                  "mark title bar search key ov help explain settings seg"),
+    "Studio": ("mark title * * search key ov help explain settings seg",
+               "mark title bar search key ov help explain settings seg"),
+    "Swiss": ("mark title sub * search key ov settings help explain seg",
+              "mark title bar search key ov settings help explain seg"),
+    "Root": ("title sub * search key ov help explain settings seg",
+             "title bar search key ov help explain settings seg"),
+    "Phosphor": ("title sub * search key ov help explain settings seg",
+                 "title bar search key ov help explain settings seg"),
 }
 
 
@@ -4410,11 +4572,12 @@ def table_qss(look, k):
     QHeaderView::section {{ background:{k['fg']}; color:{k['bg']};
         font-weight:800; border:0; border-right:1px solid {k['bg']}; }}""",
         "Root": f"""
-    QHeaderView::section {{ color:{k['accent']}; background:{k['bg']};
+    QHeaderView::section {{ color:{k['muted']}; background:{k['bg']};
         border-bottom:1px solid {k['border']}; font-weight:400; }}
     QTableView, QTreeView {{ alternate-background-color:{k['card']};
         border:0; }}
-    {inverse}""",
+    QTreeView::item:selected, QTableView::item:selected {{
+        background:#a9afb8; color:#0c0d10; }}""",
         "Phosphor": f"""
     QHeaderView::section {{ color:{k['bg']}; background:{k['accent']};
         font-weight:700; border:0; }}
@@ -4472,7 +4635,7 @@ def _glyph(kind, colour, size=16):
 # look, the selection tint share (the accent over the table), the rule
 TABLE_SPEC = {
     "Sleek": dict(head=28, row=40, zebra=0.0, sel=0.16),
-    "Signal / Voltage": dict(head=28, row=40, zebra=0.05, sel=0.0),
+    "Signal / Voltage": dict(head=28, row=40, zebra=0.05, sel=0.14),
     "Atlas": dict(head=28, row=28, zebra=0.05, sel=0.14),
     "Scope": dict(head=28, row=28, zebra=0.05, sel=0.18),
     "Fiber": dict(head=28, row=32, zebra=0.04, sel=0.20),
@@ -4594,14 +4757,13 @@ def modern_qss(k, look):
     /* the segmented control: ONE frame, the chosen part raised */
     QFrame#segmented {{ background:{k['field']}; border:1px solid {edge};
         border-radius:{rb}px; }}
-    QToolButton#segment {{ background:transparent; border:0;
+    QToolButton#segment {{ background:transparent; border:1px solid transparent;
         border-radius:{max(rb - 2, 0)}px; color:{k['muted']};
         padding:0 14px; min-height:{CONTROL_H - 4}px;
         max-height:{CONTROL_H - 4}px; margin:1px; }}
     QToolButton#segment:hover {{ background:{hover}; color:{fg}; }}
     QToolButton#segment:checked {{ background:{mix(card, fg, .12)};
-        color:{fg}; border:0; border-bottom:2px solid {fg};
-        font-weight:600; }}
+        color:{fg}; border:1px solid {edge}; font-weight:600; }}
     /* ---- check boxes and radios: empty when off, accent when on -------- */
     QCheckBox, QRadioButton {{ spacing:8px; padding:2px 6px;
         min-height:{CONTROL_H - 8}px; border:1px solid transparent; }}
@@ -4867,13 +5029,13 @@ def chrome_qss(k, look):
             border-bottom:1px solid {k['border']}; }}
         {quiet_in}
         QFrame#nav QPushButton#navItem {{ min-height:30px; max-height:30px;
-            padding:0 12px; font-size:13px; }}
-        QFrame#nav QLabel#navCaption {{ padding:16px 6px 5px 13px;
+            padding:0 12px 0 5px; font-size:13px; }}
+        QFrame#nav QLabel#navCaption {{ padding:16px 6px 5px 5px;
             font-size:12px; font-weight:800; }}
         QFrame#nav[navShort="true"] QPushButton#navItem {{ min-height:26px;
             max-height:26px; }}
         QFrame#nav[navShort="true"] QLabel#navCaption {{
-            padding:8px 6px 2px 13px; }}
+            padding:8px 6px 2px 5px; }}
         QWidget#railRun[short="true"] QPushButton {{ min-height:34px;
             max-height:34px; }}
         QWidget#railRun QPushButton {{ min-height:40px; max-height:40px;
@@ -4891,15 +5053,16 @@ def chrome_qss(k, look):
             {k['border']}; }}
         {strip} {{ background:{bg}; }}
         QLabel#headerTitle {{ font-size:15px; font-weight:700; color:{acc}; }}
+        {H} QWidget, {cap} QWidget, QFrame#statusBar QWidget {{ {mono} }}
         {cap} {{ background:{bg}; border:0; }}
         {quiet_in}
         QPushButton, QToolButton {{ background:transparent; border:1px solid transparent;
             border-radius:0; padding:0 6px; }}
         QPushButton:hover, QToolButton:hover {{ background:{fg}; color:{bg}; }}
-        QPushButton#primary {{ background:{acc}; color:{k['accent_fg']};
-            border:1px solid {acc}; font-weight:700; }}
-        QPushButton#primary:hover {{ background:{mix(acc, fg, .15)};
-            color:{k['accent_fg']}; }}
+        QPushButton#primary {{ background:{fg}; color:{bg};
+            border:1px solid {fg}; font-weight:700; }}
+        QPushButton#primary:hover {{ background:{mix(fg, bg, .16)};
+            color:{bg}; }}
         QPushButton#primary:disabled {{ background:transparent;
             color:{k['disabled']}; border:1px dashed {mix(bg, fg, .35)}; }}
         QPushButton#stop {{ background:transparent; color:{fg};
@@ -4908,8 +5071,11 @@ def chrome_qss(k, look):
         QPushButton#helpAction {{ border:1px solid {mix(bg, fg, .5)}; padding:0 10px; }}
         QPushButton#stop:disabled {{ background:transparent;
             color:{k['disabled']}; border:1px dashed {mix(bg, fg, .35)}; }}
-        QToolButton#segment:checked {{ background:{fg}; border:0;
+        QToolButton#segment:checked {{ background:{mix(fg, bg, .24)}; border:0;
             color:{bg}; font-weight:700; }}
+        QFrame#nav QPushButton#navItem:checked,
+        QFrame#nav[navBeg="true"][navKind="tmux"] QPushButton#navItem:checked {{
+            background:{mix(fg, bg, .24)}; color:{bg}; }}
         QToolButton#segment:!checked {{ border:1px solid {mix(bg, fg, .5)}; }}
         QLineEdit#search, QLineEdit#capFilter {{ background:transparent;
             border:1px solid transparent; border-bottom:1px solid {fg};
@@ -4946,11 +5112,38 @@ def chrome_qss(k, look):
         """,
     }
     return forms.get(look, "") + \
-        """QFrame#nav[navCompact="true"] QPushButton#navItem {
-            padding:0 5px; }
-        QFrame#nav[navCompact="true"] QLabel#navCaption {
-            padding:6px 3px 1px 3px; }""" + \
+        _nav_shape_qss(look) + \
+        (ROOT_BEGINNER_NAV.format(k=k) if look == "Root" else "") + \
+        """QFrame#nav[navKind="top"] QPushButton#navItem,
+        QFrame#nav[navKind="line"] QPushButton#navItem {
+            min-height:32px; max-height:32px; }""" + \
         "QToolButton#headerButton::menu-indicator { image:none; width:0; }"
+
+
+# Root, Beginner: the window list is a row of its own above the status line
+# (tmux keeps it at the bottom), big enough to press
+ROOT_BEGINNER_NAV = """
+    QFrame#nav[navBeg="true"][navKind="tmux"] QPushButton#navItem {{
+        min-height:34px; max-height:34px; font-size:14px; padding:0 12px; }}
+    QFrame#nav[navBeg="true"][navKind="tmux"] QPushButton#navItem:hover {{
+        background:{k[pressed]}; }}
+    QFrame#nav[navBeg="true"][navKind="tmux"] QPushButton#navItem:checked {{
+        color:{k[bg]}; }}
+"""
+
+
+def _nav_shape_qss(look):
+    """The item's own box, where NavBar.paintEvent (or Signal's lamp) draws
+    the shape: no second mark from the shared rules."""
+    bare = "border:0; background:transparent; border-radius:0;"
+    item = 'QFrame#nav[navKind="top"] QPushButton#navItem'
+    if look == "Sleek":
+        return f"{item} {{ border-radius:16px; }}"
+    if look in ("Scope", "Fiber", "Blueprint", "Signal / Voltage"):
+        return (f"{item} {{ {bare} }} {item}:checked {{ {bare} }}"
+                f'QFrame#nav[navBeg="true"][navKind="top"] '
+                f"QPushButton#navItem:checked {{ {bare} }}")
+    return ""
 
 
 # ---------------------------------------------------------------------------
@@ -5311,13 +5504,21 @@ def _demo_look(look, k, bg, fg, accent, mix):
     banner, pill = forms.get(look, (None, None))
     if banner is None:
         return ""
+    # Signal's chip is a solid block of accent: the way out of the demo takes
+    # the lead words' own ink (the page's ink vanished on the lime)
+    signal_exit = ""
+    if look == "Signal / Voltage":
+        signal_exit = (f"{D} QPushButton#stateButton {{ color:{afg}; }}\n"
+                       f"    {D} QPushButton#stateButton:hover {{ color:{afg};"
+                       f" background:{mix(accent, fg, .08)}; }}")
     return f"""
     QFrame#firstRun {{ {banner} }}
     {D} {{ {pill} }}
     {D} QLabel#stateLead {{ color:{afg if look == "Signal / Voltage" else
-                                   accent if look in ("Root", "Phosphor",
+                                   accent if look in ("Phosphor",
                                                       "Scope", "Fiber")
-                                   else fg}; }}"""
+                                   else fg}; }}
+    {signal_exit}"""
 
 
 def forms_qss(k, look):
@@ -5461,8 +5662,8 @@ def forms_qss(k, look):
         padding:0; }}
     QMenu::item {{ padding:7px 16px; font-weight:700; }}
     QMenu::item:selected {{ background:{accent}; color:{fg}; }}
-    QScrollBar:vertical {{ width:8px; background:transparent; }}
-    QScrollBar:horizontal {{ height:8px; background:transparent; }}
+    QScrollBar:vertical {{ width:6px; background:transparent; }}
+    QScrollBar:horizontal {{ height:6px; background:transparent; }}
     QScrollBar::handle {{ background:{mix(bg, fg, .45)}; border-radius:0;
         min-height:36px; min-width:36px; }}
     QScrollBar::handle:hover {{ background:{accent}; }}
@@ -5629,6 +5830,8 @@ def forms_qss(k, look):
         border-top:2px solid {fg}; border-bottom:1px solid {fg};
         border-radius:0; }}
     QLabel#bannerText {{ font-weight:700; font-size:14px; }}
+    QPushButton#primary[advice="true"] {{ background:{fg}; color:{bg};
+        border-color:{fg}; }}
     QToolTip {{ background:{fg}; color:{bg}; border:0; border-radius:0; }}""",
         "Root": f"""
     QLineEdit, QComboBox, QAbstractSpinBox {{ background:transparent;
@@ -5643,8 +5846,8 @@ def forms_qss(k, look):
         padding:0; font-family:{mono}; }}
     QMenu::item {{ padding:3px 14px; min-height:18px; }}
     QMenu::item:selected {{ background:{fg}; color:{bg}; }}
-    QScrollBar:vertical {{ width:10px; background:{bg}; }}
-    QScrollBar:horizontal {{ height:10px; background:{bg}; }}
+    QScrollBar:vertical {{ width:6px; background:{bg}; }}
+    QScrollBar:horizontal {{ height:6px; background:{bg}; }}
     QScrollBar::handle {{ background:{mix(bg, fg, .35)}; border-radius:0;
         margin:1px; }}
     QScrollBar::handle:hover {{ background:{fg}; }}
@@ -6004,7 +6207,8 @@ def run(core, config, identity=None, action=None, argv=None,
     win.resize(*size)
     if start_geometry:              # open centred on the loader
         try:
-            x, y, w, h = [int(v) for v in start_geometry]
+            dpr = app.primaryScreen().devicePixelRatio()   # Tk says pixels,
+            x, y, w, h = [round(int(v) / dpr) for v in start_geometry]   # Qt not
             scr = app.primaryScreen().availableGeometry()
             nx = max(scr.left(), min(x + (w - size[0]) // 2,
                                      scr.right() - size[0]))
@@ -6021,6 +6225,7 @@ def run(core, config, identity=None, action=None, argv=None,
     if fade:
         win.setWindowOpacity(0.0)
     win.show()
+    win._place_nav()      # the tabs are in the first painted frame
     QtCore.QTimer.singleShot(0, win.focus_view)   # the same start focus
                                                   # in every look
 
