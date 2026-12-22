@@ -2463,6 +2463,8 @@ class HelpView(QtTab):
                 self.QUICK[i][0]))
             cl.addWidget(card, 1)
             self.quick_cards.append(card)
+        for card in self.quick_cards:
+            card.peers = self.quick_cards
         cl.addStretch(0)
         for i, card in enumerate(self.quick_cards):
             card.idx = i + 1
@@ -2497,17 +2499,16 @@ class HelpView(QtTab):
         col.addWidget(self.text, 100)
         # the article is as tall as its text (up to the page): its buttons follow it, no blank card below
         self.text.document().documentLayout().documentSizeChanged.connect(self._fit_text)
-        self.show_bar = QtWidgets.QHBoxLayout()
+        self.show_bar = qa.FlowLayout(spacing=8)       # buttons wrap; none is ever narrower than its words (M-218)
         self.show_bar.setContentsMargins(20, 0, 0, 0)
         col.addLayout(self.show_bar)
-        tr = QtWidgets.QHBoxLayout()
+        tr = self.trouble = qa.FlowLayout(spacing=8)
         tr.setContentsMargins(20, 0, 0, 0)
         trl = QtWidgets.QLabel(T("Troubleshooting") + ":")
         trl.setObjectName("muted")
         tr.addWidget(trl)
         tr.addWidget(self.folder_btn)
         tr.addWidget(self.logs_btn)
-        tr.addStretch(1)
         col.addLayout(tr)
         col.addStretch(1)
         holder = self.art_part = QtWidgets.QWidget()
@@ -2581,37 +2582,42 @@ class HelpView(QtTab):
         self.text.setMaximumHeight(max(150, int(doc.size().height()) + 36))
         self._fit_root()
 
+    ROOT_TEXT_MIN = 64          # about three lines of the article, which scrolls
+
     def _fit_root(self):
-        """Root stacks questions, topic list and article in one column that cannot scroll. The article takes what it needs
-        first (about five lines of its body, so a reader sees help text, never just a title); the topic list gets the rest,
-        in whole rows, and never ends on a heading whose items are scrolled out of sight."""
-        if self._form != "Root":
+        """Root stacks questions, topic list and article in one column that cannot scroll (M-190). The buttons under the
+        article keep their place, the article scrolls in what is left, and the topic list takes at most 40 % of the height,
+        in whole rows, never ending on a heading whose items are scrolled out of sight."""
+        if self._form != "Root" or not self.stage.height():
             return
         t, lst = self.toc_part, self.list
-        self.text.setMinimumHeight(150)
-        need = self.art_part.minimumSizeHint().height()
+        H = self.stage.height()
+        short = H < 460
+        for card in self.quick_cards:           # a short window: the three questions close up
+            card.setFixedHeight(24 if short else 38)
+        self.text.setMinimumHeight(self.ROOT_TEXT_MIN)
+        width = max(200, self.art_part.width() - 8)
+        buttons = self.show_bar.heightForWidth(width) + self.trouble.heightForWidth(width)
         lay = self.stage.layout()
         gaps = lay.spacing() * 2 if lay is not None else 12
         left = t.layout()
-        room = (self.stage.height() - (self.cards.sizeHint().height() if self.cards.isVisibleTo(self) else 0) - need - gaps
-                - self.q.sizeHint().height() - (left.spacing() if left is not None and left.spacing() > 0 else 6) - 4)
-        items = lst.pm.items
-        def fit_rows(budget):
-            rows, used = 0, 0
-            for i, it in enumerate(items):
-                h = lst.item_h(it)
-                if used + h > budget:
-                    break
-                used += h
-                rows = i + 1
-            while rows and items[rows - 1].get("cap") and rows < len(items) + 1:     # never end on a heading with no item under it
-                rows -= 1
-                used -= lst.item_h(items[rows])
-            return rows, used
-        rows, used = fit_rows(min(room, 320 if self.win.beginner_mode else 180))
-        if rows < min(3, len(items)):                # a short window: three whole rows at least, the page's text still fits
-            rows, used = fit_rows(sum(lst.item_h(it) for it in items[:3]))
         fw = lst.frameWidth() * 2 if hasattr(lst, "frameWidth") else 0
+        head = self.q.sizeHint().height() + (left.spacing() if left is not None and left.spacing() > 0 else 6)
+        room = H - (self.cards.sizeHint().height() if self.cards.isVisibleTo(self) else 0) - buttons - self.ROOT_TEXT_MIN - gaps - head - fw - 12
+        items = lst.pm.items
+        budget = min(room, int(H * (.3 if short else .4)) - head - fw, 320 if self.win.beginner_mode else 180)
+        rows, used = 0, 0
+        for i, it in enumerate(items):
+            h = lst.item_h(it)
+            if used + h > budget:
+                break
+            used += h
+            rows = i + 1
+        while rows and items[rows - 1].get("cap"):      # never end on a heading with no item under it
+            rows -= 1
+            used -= lst.item_h(items[rows])
+        if rows < min(2, len(items)):                   # never less than a heading and one topic
+            used = sum(lst.item_h(it) for it in items[:2])
         lst.setMinimumHeight(used + fw)
         lst.setMaximumHeight(used + fw)
         t.setMinimumHeight(0)
@@ -2774,7 +2780,6 @@ class HelpView(QtTab):
             btn.setObjectName("helpAction")          # a button looks like one in every look (Root and Phosphor draw bare words otherwise)
             btn.clicked.connect(lambda _b=False, tab=tab: self._go(tab))
             self.show_bar.addWidget(btn)
-        self.show_bar.addStretch(1)
         acc = self.win.tok("accent")
         link = qa.reach(acc, self.win.tok("text_fg"),
                         self.win.tok("card_bg"), 4.5)

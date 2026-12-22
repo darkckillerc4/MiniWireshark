@@ -2541,6 +2541,33 @@ def packets_fit_checks(win):
                 fail(f"{style}/{theme}/1024x700/packets: {got} rows of {what}, under six")
 
 
+def help_fit_checks(win):
+    """M-190 M-218: on Help at 1024x700 no button lies on the article or is narrower than its words, and the three
+    questions are whole. Run with MW_LANG=fr / es too."""
+    for style, theme, *_ in [x for x in LOOKS if x[0]]:
+        cfg.set("appearance.mode", "Modern"); cfg.set("appearance.modern_style", style); cfg.set("appearance.theme", theme)
+        mw.set_modern("Modern", style); win.apply_style(); win.set_beginner(False)
+        for _ in range(2):
+            win.resize(1024, 700); pump(250)
+        if "help" not in win.visible_names():
+            continue
+        win.goto("help"); pump(500)
+        v = win.tabs["help"]
+        tag = f"{style}/{theme}/1024x700/help"
+        art = QtCore.QRect(v.text.mapTo(v, QtCore.QPoint(0, 0)), v.text.size())
+        for b in v.findChildren(QtWidgets.QPushButton):
+            if not b.isVisible():
+                continue
+            if b.width() + 1 < b.sizeHint().width():
+                fail(f"{tag}: the button {b.text()!r} is cut ({b.width()} of {b.sizeHint().width()} px)")
+            r = QtCore.QRect(b.mapTo(v, QtCore.QPoint(0, 0)), b.size())
+            if r.intersected(art).height() > 2 and r.intersected(art).width() > 2:
+                fail(f"{tag}: the button {b.text()!r} lies on the article")
+            if r.bottom() > v.height() + 1 or r.right() > v.width() + 1:
+                fail(f"{tag}: the button {b.text()!r} is off the page")
+        _help_card_check(win, tag)
+
+
 def tools_checks(win, tag, style, w):
     """Mega round 1, the tools pages (Happening, Timeline, Packets, Security, Sources, Help)."""
     for name in ("feed", "timeline"):
@@ -2850,6 +2877,7 @@ def check(win):
     root_scale_checks(win)
     fiber_router_checks(win)
     packets_fit_checks(win)
+    help_fit_checks(win)
     pump(int(float(os.environ.get("MW_SETTLE", "0")) * 1000))      # the demo's late device (45 s) joins before any look is judged: the 7-tile Map is the tight one
     for style, theme, *ux in LOOKS:
         cfg.set("appearance.ux", ux[0] if ux else "Old")

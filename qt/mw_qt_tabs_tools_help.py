@@ -134,7 +134,9 @@ class QuickCard(QtWidgets.QAbstractButton):
     def __init__(self, win, title, body):
         super().__init__()
         self.win = win
-        self.title, self.body = title, body
+        nb = lambda s: s.replace(" ?", "\u00a0?").replace(" !", "\u00a0!").replace(" :", "\u00a0:")      # noqa: E731
+        self.title, self.body = nb(title), nb(body)          # French: the mark never leaves its word (M-218)
+        self.peers = ()
         self.setObjectName("helpCard")
         self.setCursor(Qt.PointingHandCursor)
         self.setFixedHeight(100)
@@ -156,6 +158,7 @@ class QuickCard(QtWidgets.QAbstractButton):
             self.setMaximumWidth(big)
             self.setFixedHeight(112 if self.win.style_name() == "Studio" else 128)
             self.setSizePolicy(pol.Expanding, pol.Fixed)
+            self.fit_height()
         else:
             self.setMinimumWidth(0)
             self.setMaximumWidth(big)
@@ -180,15 +183,27 @@ class QuickCard(QtWidgets.QAbstractButton):
             return 20 + 18 * k
         if f == "line" and st == "Phosphor":
             return 24 + 17 * n(self.title if c.beg else self.title.upper(), c.mono(13, True), W - 30, 2) + 15 * n(self.body, c.mono(11), W - 30, 3)
+        if f == "strip":
+            mono = st == "Scope"
+            tf = c.mono(14, True) if mono else c.f(15, True)
+            bf = c.mono(12) if mono else c.f(13)
+            return (24 if mono else 30) + 20 * n(self.title, tf, W - 28, 3) + 6 + 17 * n(self.body, bf, W - 28, 5) + (32 if st == "Studio" else 8)
         if f == "card":
             mono = st in ("Scope", "Blueprint", "Root", "Phosphor")
             tf = c.mono(14, True) if mono else c.serif(17, True) if st == "Atlas" else c.f(16, True)
             bf = c.mono(12) if mono else c.serif(14) if st == "Atlas" else c.f(13)
-            return 46 + 21 * n(self.title, tf, W - 42, 2) + 17 * n(self.body, bf, W - 42, 3)
+            return 46 + 21 * n(self.title, tf, W - 42, 3) + 17 * n(self.body, bf, W - 42, 3)
         return 0
 
     def fit_height(self):
         h = self._need()
+        if h and self.form == "strip":          # channels side by side share the tallest
+            floor = 112 if self.win.style_name() == "Studio" else 128
+            h = max([floor] + [q._need() for q in self.peers])
+            for q in self.peers:
+                if q.form == "strip" and q.height() != h:
+                    q.setFixedHeight(h)
+            return
         if h and h != self.height():
             self.setFixedHeight(h)
 
@@ -272,7 +287,7 @@ class QuickCard(QtWidgets.QAbstractButton):
                 tx(c, p, 14, y, ln, tf, ink)
                 y += 20
             y += 6
-            for ln in e.wrap(self.body, bf, tw, max(1, min(5, int((H - 12 - y) // 17)))):
+            for ln in e.wrap(self.body, bf, tw, max(1, min(5, int((H - 8 - y) // 17)))):
                 tx(c, p, 14, y, ln, bf, mu)
                 y += 17
             if st == "Studio":                     # a verb, not a fader
@@ -326,7 +341,7 @@ class QuickCard(QtWidgets.QAbstractButton):
         if st in ("Root", "Phosphor", "Scope", "Blueprint"):
             tf = c.mono(14, True)
         y = r.y() + 22
-        for ln in e.wrap(self.title, tf, r.width() - 40, 2):
+        for ln in e.wrap(self.title, tf, r.width() - 40, 3):
             sk().tx(c, p, x + 4, y, ln, tf, t["text"], r.width() - 40)
             y += 21
         bf = c.f(13) if st != "Atlas" else c.serif(14)
