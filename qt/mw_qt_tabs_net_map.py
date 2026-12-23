@@ -769,27 +769,47 @@ class Phosphor(M):
 
 # ------------------------------------------------------------------ Classic (Legacy): flat, square, no fill, straight lines
 class Classic(M):
+    """Legacy: square marks, straight links whose width is the data, and a two-line key."""
+
+    def place(self, nodes, W, H):
+        cx, cy = W / 2, H / 2 - 10
+        ry = max(60, .38 * H); rx = max(ry, min(.36 * W, 1.7 * ry))      # the ring uses the page's width, not a narrow disc
+        two = len(nodes) > 14
+        for i, n in enumerate(nodes):
+            a = -math.pi / 2 + 2 * math.pi * i / max(1, len(nodes))
+            f = .62 if two and i % 2 else 1.0
+            n["x"], n["y"] = cx + rx * f * math.cos(a), cy + ry * f * math.sin(a)
+        return (cx, cy)
+
     def edges(self, ink, nodes, r, sel):
-        t = ink.t; p = ink.p
+        p = ink.p; col = "#707a8c" if ink.dark else "#9aa3b2"
+        top = max([n["w"] for n in nodes] + [1])
         for n in nodes:
             p.setBrush(Qt.NoBrush)
-            p.setPen(ink.e.pen(t["border"], 1, [3, 3] if n["hollow"] else None))
+            p.setPen(ink.e.pen(col, 1.5 + 5 * math.sqrt(n["w"] / top), [3, 3] if n["hollow"] else None))
             p.drawLine(QPointF(*r), QPointF(n["x"], n["y"]))
 
     def node(self, ink, n, r, sel):
         t = ink.t; x, y = n["x"], n["y"]
         c = t["danger"] if n["alert"] else t["muted"] if n["hollow"] else t["text"]
-        ink.rect(QRectF(x - 16, y - 16, 32, 32), t["surf"], c, 1, 0)
-        glyph(ink, x, y, n["kind"], 18, c, None, 1.3)
+        ink.rect(QRectF(x - 24, y - 24, 48, 48), t["surf"], c, 2 if n["alert"] else 1, 0)
+        glyph(ink, x, y, n["kind"], 32, c, None, 1.6)
         if sel:
-            ink.rect(QRectF(x - 20, y - 20, 40, 40), None, t["select"], 2, 0)
-        lab(ink, n, x, y + 22)
+            ink.rect(QRectF(x - 28, y - 28, 56, 56), None, t["select"], 2, 0)
+        lab(ink, n, x, y + 30, px=13)
 
     def router(self, ink, r):
         t = ink.t
-        ink.rect(QRectF(r[0] - 20, r[1] - 20, 40, 40), t["surf"], t["text"], 2, 0)
-        glyph(ink, r[0], r[1], "router", 24, t["text"], None, 1.6)
-        ptx(ink, r[0], r[1] + 26, T("Router"), 13, t["text"], True, align="c")
+        ink.rect(QRectF(r[0] - 28, r[1] - 28, 56, 56), t["surf"], t["text"], 2, 0)
+        glyph(ink, r[0], r[1], "router", 36, t["text"], None, 1.8)
+        ptx(ink, r[0], r[1] + 34, T("Router"), 13, t["text"], True, align="c")
+
+    def fg(self, ink, W, H, r):                               # the key: what a line and a box mean
+        t = ink.t
+        ink.p.setPen(ink.e.pen("#707a8c" if ink.dark else "#9aa3b2", 5)); ink.p.drawLine(QPointF(16, H - 38), QPointF(34, H - 38))
+        ink.tx(44, H - 46, T("Thicker line = more data"), 12, t["text"])
+        ink.rect(QRectF(19, H - 24, 12, 12), None, t["danger"], 2, 0)
+        ink.tx(44, H - 26, T("Red box = open alert"), 12, t["text"])
 
 
 MAPS = {"": Classic, "Sleek": Sleek, "Signal": Signal, "Atlas": Atlas, "Scope": Scope, "Fiber": Fiber, "Blueprint": Blueprint,
