@@ -160,7 +160,7 @@ class MapView(QtTab):
         self.off = base.bars().Toggle(T("Show offline devices"), T("offline devices")); self.off.toggled.connect(self.relayout)
         fl.addWidget(self.off)
         # the four classic-only commands live in one "View" menu: shown, explained, not live yet
-        self.view_btn = QtWidgets.QPushButton(T("View") + " \u25be"); self.view_btn.setAccessibleName(T("View options"))
+        self.view_btn = QtWidgets.QPushButton(T("View")); self.view_btn.setAccessibleName(T("View options"))
         vm = QtWidgets.QMenu(self.view_btn); vm.setToolTipsVisible(True)
         for lab in ("Reset view", "Reset layout", "List view", "Show"):
             a = vm.addAction(T(lab)); a.setEnabled(False); a.setToolTip(qa.NOT_YET_text())
@@ -242,6 +242,7 @@ class MapView(QtTab):
         self.win.set_head("map", title, msg,
                           "warn" if alerted & {n["key"] for n in nodes} else st.level)
         beg = bool(self.win.beginner_mode)
+        base.menu_arrow(self.view_btn, T("View"))
         self.bar.set_beginner(beg)
         self.bar.mark(self.dev, essential=True)
         self.topo.setText(T("Who talks to whom") if beg else T("Topology (your LAN)"))

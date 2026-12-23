@@ -4408,7 +4408,39 @@ def n7_share_closes(win):
         band.deleteLater()
 
 
-N7_CHECKS = [n7_map_live, n7_share_bars, n7_share_closes]
+def n7_menu_arrows(win):
+    """uns-A-R2-01, uns-A-R2-03: a menu button shows one arrow: Qt's own, or a typed one where Qt's is hidden."""
+    for style, theme, *ux in LOOKS:
+        n4_look(win, style, theme, ux)
+        for view, attr in (("map", "view_btn"), ("alerts", "more"), ("websites", "more_menu_btn")):
+            win.resize(1440, 900); win.goto(view); pump(300)
+            b = getattr(win.tabs[view], attr, None)
+            if b is None:
+                continue
+            sheets = app.styleSheet() + win.styleSheet() + b.styleSheet()
+            hidden = bool(re.search(r"(^|[,}/])\s*QPushButton::menu-indicator\s*\{\s*image\s*:\s*none", sheets))
+            typed = "\u25be" in b.text()
+            if typed != hidden:
+                fail(f"{style or 'Legacy'}/{view}: the {b.text()!r} button shows {'two arrows' if typed else 'no arrow'}")
+
+
+def n7_studio_hosts(win):
+    """imp-B-R2-03, dvz-B-R2-02: every Studio host prints its amount, and the head says what a full meter stands for."""
+    import mw_qt_tabs_devices as devs
+    n4_look(win, "Studio", "Dark", [])
+    win.resize(1440, 900); win.goto("remote"); pump(500)
+    v = win.tabs["remote"]; eng = qa.load_style_engine()
+    d = v.rows_now[0]
+    _b, said = _n7_boxes(win, v, 0, 340)
+    fig = eng.fmt_size(d.get("v", d["up"] + d["down"]))
+    if fig not in said:
+        fail(f"Studio/remote: the busiest host's card does not print {fig}: {said}")
+    spec = devs.spec_of("remote")
+    if not spec.head or not v.cols.isVisibleTo(v):
+        fail("Studio/remote: no caption says what a full meter stands for")
+
+
+N7_CHECKS = [n7_map_live, n7_share_bars, n7_share_closes, n7_menu_arrows, n7_studio_hosts]
 
 
 def n7_checks(win):

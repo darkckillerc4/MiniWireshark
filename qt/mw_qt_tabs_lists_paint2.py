@@ -298,9 +298,16 @@ def studio_remote(p, r, d, i, vmax, sel, t, dark, st):
     e.box(p, QRectF(cx - 12, cyy - 12, 24, 24), t["surf"], t["text"], 1.5, radius=12)
     e.box(p, QRectF(cx - 6, cyy - 6, 12, 12), t["text"] if total(d) else t["border"], radius=6)
     put(p, x + 50, y + 10, d["name"], e.font(st, 13, True), t["text"], w=w - 58)
-    put(p, x + 50, y + 30, d["ip"], e.num_font(st, 12), t["muted"], w=w - 58)
+    fig, nf = e.fmt_size(total(d)), e.num_font(st, 13, True)
+    put(p, x + w - 10, y + 29, fig, nf, t["text"], "r")
+    put(p, x + 50, y + 30, d["ip"], e.num_font(st, 12), t["muted"], w=w - 68 - L.tw(fig, nf))
     e.box(p, QRectF(x + 10, y + h - 20, w - 20, 10), t["surf"])
     L.segs(p, x + 10, y + h - 20, w - 20, 10, 16, 16 * L.part_of(total(d), vmax), t["text"], e.C(t["muted"], .22), 2, 1)
+
+
+def studio_remote_head(p, w, h, ctx):
+    e = E(); t = ctx["t"]; st = ctx["st"]
+    e.text(p, 16, h / 2 - 8, e.T_("Full meter = busiest host (%s).") % e.fmt_size(ctx["vmax"]), e.font(st, 12), t["muted"], raw=True)
 
 
 # ---- Swiss: grid, poster, ledger ------------------------------------------------------------------------
@@ -656,7 +663,7 @@ def register(L1):
     reg("Studio", "device", Spec("tiles", 300, studio_device, w=138, head=(26, studio_device_head)))
     reg("Studio", "website", Spec("rows", 92, studio_website, head=(26, studio_website_head)))
     reg("Studio", "flow", Spec("rows", 50, studio_flow, head=(40, studio_flow_head)))
-    reg("Studio", "remote", Spec("tiles", 96, studio_remote, w=320))
+    reg("Studio", "remote", Spec("tiles", 96, studio_remote, w=320, head=(26, studio_remote_head)))
     reg("Swiss", "device", Spec("rows", 58, swiss_device, head=(36, swiss_head)))
     reg("Swiss", "website", Spec("rows", 62, swiss_website, head=(36, swiss_head)))
     reg("Swiss", "flow", Spec("rows", 40, swiss_flow, head=(36, swiss_head)))

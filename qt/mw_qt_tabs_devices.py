@@ -57,6 +57,19 @@ def _registries():
     return (m.ROW_PAINTERS, m.CELL_PAINTERS) if m else ({}, {})
 
 
+# looks whose sheet hides Qt's menu arrow, and Atlas, whose flat text button has it painted over the last letter
+TYPED_ARROW = ("Swiss", "Atlas", "Root", "Phosphor")
+
+
+def menu_arrow(b, word):
+    """One arrow on a button that opens a menu: typed where Qt's own is hidden or lands on the word, else Qt's alone."""
+    typed = look()[1] in TYPED_ARROW
+    text = word + (" \u25be" if typed else "")
+    if b.text() != text or bool(b.styleSheet()) != typed:
+        b.setText(text)
+        b.setStyleSheet("QPushButton::menu-indicator { image: none; width: 0; }" if typed else "")
+
+
 class SearchBox(QtWidgets.QLineEdit):
     """A search field wide enough for its own hint, whatever padding the style gives it (usr-adv-14)."""
     def sizeHint(self):
@@ -782,6 +795,8 @@ class RowsView(QtTab):
         for label in labels:
             m.addAction(T("%s: open the classic window") % T(label).rstrip("\u2026."), self.win.open_classic)
         b.setMenu(m); fl.addWidget(b); self.adv.append(b)
+        self.more_menu_btn = b
+        menu_arrow(b, T("More"))
         return b
 
     def tip(self, d):
@@ -890,6 +905,8 @@ class RowsView(QtTab):
         if (k, dark) != self._lk:
             self._lk = (k, dark); self._sig = None
             self._sheet(k)
+            if getattr(self, "more_menu_btn", None):
+                menu_arrow(self.more_menu_btn, T("More"))
         rows = self.rows()
         live = self.win.is_live()
         for d in rows:                     # figures from a stopped session are a last reading, never "active now"

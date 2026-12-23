@@ -37022,6 +37022,7 @@ Never checked ¦ Jamais vérifié ¦ Nunca comprobado
 Peaks above %s are cut off ¦ Les pics au-dessus de %s sont coupés ¦ Los picos por encima de %s se recortan
 %d more devices are listed on the Devices page. ¦ %d autres appareils figurent dans la page Appareils. ¦ Otros %d dispositivos aparecen en la página Dispositivos.
 full bar = %s ¦ barre pleine = %s ¦ barra llena = %s
+Full meter = busiest host (%s). ¦ Vu-mètre plein = hôte le plus actif (%s). ¦ Medidor lleno = equipo más activo (%s).
 full bar = %s, square-root scale ¦ barre pleine = %s, échelle en racine carrée ¦ barra llena = %s, escala de raíz cuadrada
 (off the scale) ¦ (hors échelle) ¦ (fuera de escala)
 Was fine at the last check ¦ Était bien lors de la dernière vérification ¦ Estaba bien en la última comprobación

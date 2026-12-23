@@ -605,6 +605,7 @@ class AlertsView(QtTab):
         st = self.win.overall_status()
         beg = bool(self.win.beginner_mode)
         self.bar.set_beginner(beg)
+        sys.modules["mw_qt_tabs_devices"].menu_arrow(self.more, T("More"))
         self._narrow_bar()
         self.review.setEnabled(bool(serious))
         sig = (tuple((d["key"], d["when"], d["count"], d["ack"]) for d in rows), frozenset(self._open_groups), beg,
