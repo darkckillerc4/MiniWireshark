@@ -3720,7 +3720,8 @@ def atlas_address_checks(win):
     """imp-A-R2-02: Atlas packets at 1024 px: Source and Destination hold a whole IP address, and Info still reads."""
     cfg.set("appearance.mode", "Modern"); cfg.set("appearance.modern_style", "Atlas"); cfg.set("appearance.theme", "Light")
     mw.set_modern("Modern", "Atlas"); win.apply_style()
-    win.set_beginner(False); win.resize(1024, 700); win.goto("packets"); pump(600)
+    win.set_beginner(False); win.resize(1440, 900); win.goto("packets"); pump(400)
+    win.resize(1024, 700); pump(600)          # dragged narrower, not only opened narrow
     t = win.tabs["packets"].table
     need = t.fontMetrics().horizontalAdvance("192.168.255.255") + 12
     for col in (2, 3):

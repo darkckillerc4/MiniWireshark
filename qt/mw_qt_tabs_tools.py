@@ -1783,6 +1783,12 @@ class PacketsView(QtTab):
         return ""
 
     def _retier(self):
+        narrow = self._mode == "margin" and self.width() < 1100
+        if self.split is not None and narrow != getattr(self, "_narrow_now", False):    # Atlas, resized across 1100 px
+            self._narrow_now = narrow
+            self.frames[2].setMinimumWidth(360 if narrow else 500)
+            self._sized = False
+            QtCore.QTimer.singleShot(0, self._first_sizes)
         if self.split is not None and self._tier() != getattr(self, "_tier_now", ""):
             self._relayout()
             self._table_mode(self._mode)
@@ -2003,6 +2009,7 @@ class PacketsView(QtTab):
         line = QtGui.QFontMetrics(self.hex.font()).horizontalAdvance("0" * 71) + 44
         narrow = short and mode == "strip" or mode == "margin" and self.width() < 1100    # 8 bytes a row there (HexView), so the list keeps its addresses whole
         f_hex.setMinimumWidth(max(500, line) if mode == "log" else 360 if narrow else 500); f_det.setMinimumWidth(320)
+        self._narrow_now = mode == "margin" and self.width() < 1100
         for f in (f_det, f_hex):                # Root, short: the rows start right under the frame's title
             f.tight = short and mode == "log"
             f.restyle()
