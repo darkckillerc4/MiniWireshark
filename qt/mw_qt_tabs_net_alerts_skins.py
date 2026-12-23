@@ -141,6 +141,7 @@ class Sleek(Base):
 
 # --------------------------------------------------------------------------- Signal: departure board
 class Signal(Base):
+    sel_bar = ("text", 0)
     m, gap, head_h, top = 0, 0, 30, 30
     bottom = 8
 
@@ -191,6 +192,7 @@ class Signal(Base):
 
 # --------------------------------------------------------------------------- Atlas: the log book
 class Atlas(Base):
+    sel_bar = ("text", -44)
     m, gap, head_h, left = 18, 0, 38, 62
 
     _beg = False
@@ -227,6 +229,7 @@ class Atlas(Base):
 
 # --------------------------------------------------------------------------- Scope: a time plot over dense readout lines
 class Scope(Base):
+    sel_bar = ("accent", 0)
     m, gap, head_h, top = 14, 2, 26, 138
 
     @staticmethod
@@ -334,6 +337,7 @@ class Fiber(Base):
 
 # --------------------------------------------------------------------------- Blueprint: a revision register
 class Blueprint(Base):
+    sel_bar = ("accent", 0)
     m, gap, head_h, top = 12, 0, 28, 30
 
     def rh(self, e, cw, board):
@@ -366,6 +370,7 @@ class Blueprint(Base):
 
     def head_paint(self, ink, r, e, st):
         t = ink.t
+        ink.rect(QRectF(r.x(), r.y(), r.width(), r.height()), t["bg"])      # a caption spans the sheet: no column rule through its words
         ink.rect(QRectF(r.x(), r.y(), r.width(), r.height()), t["select"], t["text"], 1, 0, 0.25)
         ink.tx(r.x() + 8, r.y() + 6, e["title"].upper(), 12, t["text"], True)
 
@@ -394,6 +399,7 @@ class Blueprint(Base):
 # --------------------------------------------------------------------------- Studio: a clip launcher
 class Studio(Base):
     """Channel strips: a problem is a full-width strip (title, advice, action side by side); notices are fader tiles."""
+    sel_bar = ("accent", -8)
     m, gap, head_h = 16, 10, 28
     minw = 260
 
@@ -449,6 +455,7 @@ class Studio(Base):
 
 # --------------------------------------------------------------------------- Swiss: a big numeral and a ruled list
 class Swiss(Base):
+    sel_bar = ("text", -12)
     m, gap, head_h, left, top = 24, 0, 40, 150, 0
     pinned = True                                # the big count never slides off the top with the list
 

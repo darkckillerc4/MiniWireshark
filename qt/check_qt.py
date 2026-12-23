@@ -3760,6 +3760,32 @@ def n2_list_controls(win):
         fail("connections: 'Newest first' is not in the order the connections started")
 
 
+def n2_alert_marked(win):
+    """R2 (usr-adv-R2-05): the selected alert is told from the others at 3:1: the same rows drawn with and without the
+    selection differ by that much over at least a 2 x 20 px mark."""
+    for style, theme, *ux in LOOKS:
+        cfg.set("appearance.ux", ux[0] if ux else "Old"); cfg.set("appearance.mode", "Modern" if style else "Legacy")
+        cfg.set("appearance.modern_style", style or "Sleek"); cfg.set("appearance.theme", theme)
+        mw.set_modern("Modern" if style else "Legacy", style or "Sleek"); win.apply_style()
+        win.set_beginner(False); win.resize(1440, 900); win.goto("alerts"); pump(400)
+        b = win.tabs["alerts"].list
+        win.tabs["alerts"].setFocus(); b.clearFocus()
+        if b.inline is not None and not b.inline.isHidden():
+            continue                                # the card opens under its row: that is the mark
+        sel, cur = set(b.sel), b.cur
+        on = b.viewport().grab().toImage()
+        b.sel = set(); b.viewport().update(); off = b.viewport().grab().toImage()
+        b.sel = sel; b.viewport().update()
+        n = 0
+        for x in range(0, on.width()):
+            for y in range(0, on.height()):
+                a, c = on.pixel(x, y), off.pixel(x, y)
+                if a != c and mw.wcag_contrast(QtGui.QColor(a).name(), QtGui.QColor(c).name()) >= 3:
+                    n += 1
+        if n < 40:
+            fail(f"{style or 'Legacy'}/{theme}: the selected alert is not marked at 3:1 ({n} px)")
+
+
 def check(win):
     if os.environ.get("MW_N2_ONLY"):
         pump(int(float(os.environ.get("MW_SETTLE", "0")) * 1000))
@@ -4051,7 +4077,7 @@ def check(win):
     app.quit()
 
 
-N2_CHECKS = [n2_list_cuts, n2_alert_selected, n2_alert_words, n2_list_controls]
+N2_CHECKS = [n2_list_cuts, n2_alert_selected, n2_alert_words, n2_list_controls, n2_alert_marked]
 
 
 def main():

@@ -393,6 +393,9 @@ class Board(QtWidgets.QAbstractScrollArea):
                     st = types.SimpleNamespace(sel=en["key"] in self.sel, cur=(en["key"] == self.cur), focus=focus,
                                                hover=(en["key"] == self.hover), W=W, board=self, i=en.get("i", 0), ctx=self.ctx)
                     sk.row_paint(ink, r, en, st)
+                    bar = getattr(sk, "sel_bar", None)      # a tint alone is 1.0 to 1.1 : 1 in some looks: a solid edge bar
+                    if bar and st.sel:
+                        ink.rect(QRectF(max(0, r.x() + bar[1]), r.y() + 2, 4, r.height() - 5), t[bar[0]], None, 1, 0, 1)
                     if st.cur and focus:      # the keyboard ring: 2 px, from the shell's focus token
                         ring = self.win.tok("focus")
                         p.setBrush(Qt.NoBrush); p.setPen(e.pen(ring, 2))
