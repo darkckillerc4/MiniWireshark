@@ -1320,7 +1320,7 @@ def need_sleek(w):
 
 
 # ---------------------------------------------------------------- Signal: a departures board, lime rules, hard edges
-SIGNAL_STRIP = 72      # the traffic chart's height above the board under 1100 px
+SIGNAL_STRIP = 116     # the traffic chart above the board under 1100 px: 72 px of download over its upload strip, enough to read
 
 
 def signal(p, D, t, dark, st, w, h):
@@ -1349,9 +1349,12 @@ def signal(p, D, t, dark, st, w, h):
         legend(p, kx, yy, (("Download", t["s1"], False, fmt_rate(D.now_down)), ("Upload", t["s2"], True, fmt_rate(D.now_up))), font(st, T12), t, st)
         text(p, cx_ + cw, yy, D.span_label(), font(st, T12), t["muted"], "r", raw=True)
         hline(p, cx_, cx_ + cw, yy + 22, ink, 2)
-        mirror(p, (cx_ + 56, yy + 34, cw - 56, SIGNAL_STRIP), D, t, dark, st, line=2, step=True, fill=0, band=False, dn_col=t["s1"], up_col=t["s2"], up_strip=True, legend_on=False)
-        rec((m, yy - 4, w - 2 * m, 34 + SIGNAL_STRIP + 30), True)
-        yy += 34 + SIGNAL_STRIP + 36
+        sh, vh_ = SIGNAL_STRIP, STATE.get("vh") or 0
+        if vh_ and yy + 70 + sh + 188 > vh_:      # not even three board rows end above the fold: the chart takes the room left there
+            sh = max(sh, min(200, int(vh_ - yy - 70)))
+        mirror(p, (cx_ + 56, yy + 34, cw - 56, sh), D, t, dark, st, line=2, step=True, fill=0, band=False, dn_col=t["s1"], up_col=t["s2"], up_strip=True, legend_on=False)
+        rec((m, yy - 4, w - 2 * m, 34 + sh + 30), True)
+        yy += 34 + sh + 36
     # the board (left) and the chart (right)
     if narrow:
         bx, bw = m, w - 2 * m
