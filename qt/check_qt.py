@@ -3613,7 +3613,7 @@ def wide_nav_checks(win):
         cfg.set("appearance.mode", "Modern"); cfg.set("appearance.modern_style", style); cfg.set("appearance.theme", theme)
         mw.set_modern("Modern", style); win.apply_style(); win.set_beginner(False)
         for w, h in ((1920, 1080), (2560, 1440)):
-            win.resize(w, h); win.goto("dash"); pump(400)
+            win.resize(w, h); win.goto("dash"); pump(400); pump(400); pump(400)     # turns for the deferred placing after a slow paint
             gone = [n for n, b in win.nav.buttons.items() if n in win.visible_names() and b.isVisible()
                     and b.visibleRegion().boundingRect().width() < min(12, b.width())]
             shown = sum(1 for b in win.nav.buttons.values() if b.isVisible())
