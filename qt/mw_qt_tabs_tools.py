@@ -29,6 +29,12 @@ def bars():
     return sys.modules.get("mw_qt_tabs_bar") or __import__("mw_qt_tabs_bar")
 
 
+def mono_face(view):
+    """Root and Phosphor: the style sheet line for their mono face, else nothing."""
+    c = sk().ctx(view.win)
+    return "font-family: %s;" % c.eng.rich_css(c.st, "mono") if not c.legacy and c.st in ("Root", "Phosphor") else ""
+
+
 def toolbar(parent_layout):
     """The style's own toolbar (mw_qt_tabs_bar): its controls wrap when the width runs out."""
     bar = bars().StyleBar()
@@ -2576,11 +2582,12 @@ class SourcesView(QtTab):
         lay = QtWidgets.QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(8)
-        lay.addWidget(qa.note(T(
+        self.intro = qa.note(T(
             "Where MiniWireshark's information comes from. What this "
             "computer sees itself is “Seen by this computer”; what a "
             "connected helper tells it is “Told by a helper”, shown beside "
-            "it and never added to it."), 760))
+            "it and never added to it."), 760)
+        lay.addWidget(self.intro)
         self.tree = sk().CardList(self.win, "sourcesList", "sources")
         self.tree.setAccessibleName(T("Sources"))
         self.recon = QtWidgets.QTextBrowser()
@@ -2668,6 +2675,8 @@ class SourcesView(QtTab):
 
     def _about(self):
         """The selected source in plain words (Sleek's right-hand pane)."""
+        face = mono_face(self).replace('"', "'")       # rich text takes no face from the style sheet
+        div = f'<div style="font-size:15px; {face}">'
         i = self.tree.currentIndex()
         rows = getattr(self, "rows_", [])
         if not rows:
@@ -2676,7 +2685,7 @@ class SourcesView(QtTab):
         d = rows[i.row()] if i.isValid() and i.row() < len(rows) else rows[0]
         if d.get("kind") == "add":
             self.detail.setHtml(
-                f"<div style='font-size:15px'><h3>{qa.QtInspector._esc(d['name'])}</h3>"
+                f"{div}<h3>{qa.QtInspector._esc(d['name'])}</h3>"
                 f"<p>{qa.QtInspector._esc(d['gives'])}</p><p style='color:{self.win.tok('muted_fg')}'>"
                 + qa.QtInspector._esc(T("To add or change a source, open the classic window.")) + "</p></div>")
             return
@@ -2690,7 +2699,7 @@ class SourcesView(QtTab):
         brk, gap = ("&nbsp; ", 1) if self._shape == "Root short" else ("<br>", 10)     # a short man page: a fact a line (M-186)
         body = "".join(f"<p style='margin:0 0 {gap}px 0'><span style='color:{self.win.tok('muted_fg')}'>"
                        f"{esc(k)}</span>{brk}<b>{esc(str(v))}</b></p>" for k, v in ln if v)
-        self.detail.setHtml(f"<div style='font-size:15px'><h3>{esc(d.get('name', ''))}</h3>{body}"
+        self.detail.setHtml(f"{div}<h3>{esc(d.get('name', ''))}</h3>{body}"
                             f"<p style='color:{self.win.tok('muted_fg')}'>{esc(said)}</p></div>")
 
     def first_focus(self):
@@ -2842,6 +2851,9 @@ class SourcesView(QtTab):
             d.setViewportMargins(0, 0, 0, max(0, int(vp - best - 2)))      # the visible part ends on a whole paragraph, the card keeps its height
 
     def on_style(self):
+        face = mono_face(self)                                  # the terminal looks: one voice on the whole page (imp-C-02, imp-C-13)
+        self.intro.setStyleSheet("QLabel { %s }" % face if face else "")
+        self.detail.setStyleSheet("QTextBrowser { border:0; background:transparent; %s }" % face)
         self._compose()
         self.tree.restyle()
         for fr in [self.recon_frame, self.detail_frame]:

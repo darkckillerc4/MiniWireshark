@@ -4794,6 +4794,20 @@ def craft_checks(win):
                 fail("Swiss/packets: the column heads do not span the rows they name")
     if "QToolButton#segment:checked" not in QtWidgets.QApplication.instance().styleSheet() + win.styleSheet():
         fail("the mode switch has no checked form")
+    for style in ("Root", "Phosphor"):           # imp-C-02/13: a terminal page has one voice
+        cfg.set("appearance.mode", "Modern"); cfg.set("appearance.modern_style", style); cfg.set("appearance.theme", "Dark")
+        mw.set_modern("Modern", style); win.apply_style(); win.set_beginner(False); win.resize(1440, 900); pump(200)
+        win.goto("sources"); pump(400)
+        v = win.tabs["sources"]
+        for name, w in (("intro", v.intro), ("about box", v.detail)):
+            w.ensurePolished()
+            if not QtGui.QFontInfo(w.font()).fixedPitch():
+                fail(f"{style}/sources: the {name} is set in a sans face ({QtGui.QFontInfo(w.font()).family()})")
+        win.goto("dashboard"); pump(400)
+        v = win.tabs["dashboard"]
+        for b in (v.b1, v.b2):
+            if b.isVisible() and not QtGui.QFontInfo(b.font()).fixedPitch():
+                fail(f"{style}/dashboard: '{b.text()}' is set in a sans face")
 
 
 N3_CHECKS = [packets_fit_checks, sources_below_checks, legacy_dash_fit_checks, timeline_bar_checks, craft_checks, words_checks, overlay_checks]

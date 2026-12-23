@@ -195,6 +195,11 @@ class DashboardView(QtTab):
         self.canvas.update()
 
     def on_style(self):
+        look = self.win.style_name()
+        eng = load_style_engine()
+        face = "QPushButton { font-family: %s; }" % eng.rich_css(look, "mono") if eng and look in ("Root", "Phosphor") else ""
+        for b in (self.b1, self.b2):
+            b.setStyleSheet(face)             # "See every device" was the one sans word on a terminal page (imp-C-02)
         self._fit()
         self.canvas.update()
 
