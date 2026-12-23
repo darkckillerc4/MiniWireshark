@@ -444,6 +444,8 @@ def form_classic(c, title):
     """Legacy (Classic on Qt): the 5.x page's plain rows: name, a thin square
     bar in the one accent, value and share. No pills, no card, no second colour."""
     e, p, t = c["e"], c["p"], c["t"]
+    if c["kind"] == "device":           # M-074: the Dashboard's bar is relative to the busiest; this one is a share of the total
+        title = e.T_("How the data is shared (download + upload)")
     _head(c, title, 6)
     y = 32; bx = 8 + min(240, c["w"] * .3); bw = max(40, c["w"] - (bx - 8) - _value_room(c))
     rows = list(c["tot"]); drawn = 0
