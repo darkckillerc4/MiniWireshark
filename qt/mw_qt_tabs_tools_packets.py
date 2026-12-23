@@ -470,10 +470,10 @@ class TypeHead(QtWidgets.QWidget):
             w = W - 8
             x2 = 8 + 132 + min(w * .36, 360) + 10
             tx(c, p, 52, y, T("No."), f, mu, 46, "r")
-            tx(c, p, 64, y, T("Time") + (" (s)" if v.ctx.time_zero() else ""), f, mu, 70)
+            tx(c, p, 64, y, T("Time") + (" (s)" if v.ctx.time_zero() else ""), f, mu, 76)
             tx(c, p, 140, y, T("From > to"), f, mu, 120)
             tx(c, p, x2, y, T("Protocol"), f, mu, 76)          # "Protocol" read "Protoc..." at 56
-            tx(c, p, x2 + 124, y, T("Bytes"), f, mu, 44, "r")
+            tx(c, p, x2 + 124, y, T("Bytes"), f, mu, 54, "r")
             tx(c, p, x2 + 142, y, T("Info"), f, mu, 80)
             c.eng.hline(p, 0, W, self.height() - .5, t["border"], 1)
             p.end()

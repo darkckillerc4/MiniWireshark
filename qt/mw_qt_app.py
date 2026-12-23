@@ -4993,6 +4993,8 @@ def chrome_qss(k, look):
         {cap} {{ background:{bg}; border:0; border-bottom:1px solid {acc}; }}
         {quiet_in}
         QPushButton, QToolButton {{ {mono} font-size:12px; }}
+        QPushButton#helpAction {{ background:transparent; border:1px solid {mix(bg, acc, .5)}; border-radius:0; padding:0 10px; }}
+        QPushButton#helpAction:hover {{ border-color:{acc}; color:{acc}; }}
         {H} QLineEdit#search, {cap} QLineEdit#capFilter, {cap} QComboBox {{
             border:1px solid {k['border']}; min-height:{CONTROL_H - 2}px; max-height:{CONTROL_H - 2}px; }}
         {H} QLineEdit#search:hover, {cap} QLineEdit#capFilter:hover,
@@ -5087,6 +5089,7 @@ def chrome_qss(k, look):
         {strip} {{ background:{bg}; }}
         QLabel#headerTitle {{ font-size:15px; font-weight:700; color:{acc}; }}
         {H} QWidget, {cap} QWidget, QFrame#statusBar QWidget {{ {mono} }}
+        {H} QLabel#headerSubtitle {{ font-family:'Inter','Segoe UI Variable Text','Segoe UI',sans-serif; font-size:12px; }}
         {cap} {{ background:{bg}; border:0; }}
         {quiet_in}
         QPushButton, QToolButton {{ background:transparent; border:1px solid transparent;

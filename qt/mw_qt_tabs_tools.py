@@ -1922,7 +1922,12 @@ class PacketsView(QtTab):
         mm = self.fr_comb.lay.contentsMargins()
         self.fr_comb.setMinimumHeight(6 * 20 + mm.top() + mm.bottom() + 6 if mode == "drawing" and not short else 0)
         f_det.setMinimumHeight(84); f_hex.setMinimumHeight(72); f_tab.setMinimumHeight(110)   # short windows: the panes shrink and scroll inside their frames
-        f_hex.setMinimumWidth(500); f_det.setMinimumWidth(320)      # 16 bytes a row at 12 px, a field and its value
+        # 16 bytes a row and their letters, whole: a sideways scroll bar lay over the last line; a field and its value
+        line = QtGui.QFontMetrics(self.hex.font()).horizontalAdvance("0" * 71) + 44
+        f_hex.setMinimumWidth(max(500, line) if mode == "log" else 500); f_det.setMinimumWidth(320)
+        for f in (f_det, f_hex):                # Root, short: the rows start right under the frame's title
+            f.tight = short and mode == "log"
+            f.restyle()
         self._sized = False
         self.holder.addWidget(top)
 
@@ -2063,6 +2068,9 @@ class PacketsView(QtTab):
                      in ("no", "proto", "src_ip", "dst_ip", "sport",
                          "dport", "length", "text")]
         self.detail.addTopLevelItems(items)
+        for it_ in items:                       # a protocol's name with no value takes the whole line ("Internet P... version 4")
+            if not it_.text(1):
+                it_.setFirstColumnSpanned(True)
         if getattr(self, "mono_font", None) is not None:                 # Phosphor: one mono face, in every field
             it_ = QtWidgets.QTreeWidgetItemIterator(self.detail)
             while it_.value():

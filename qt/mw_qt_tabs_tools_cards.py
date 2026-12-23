@@ -1016,6 +1016,7 @@ class CardFrame(QtWidgets.QWidget):
         self.lay.addWidget(inner)
         self.restyle()
 
+    tight = False         # a short window: no blank band between the title and the first row
     SW_HEAD = 30          # Swiss: a section title is 14 px bold over a 1 px rule, never a display heading
 
     def _title_arg(self, c):
@@ -1031,6 +1032,8 @@ class CardFrame(QtWidgets.QWidget):
         l, t_, rr, b = cont.x() + 1, cont.y() + 1, 400 - cont.right() + 1, 300 - cont.bottom() + 1
         if self._title_arg(c) is None and self.title:
             t_ += self.SW_HEAD
+        if self.tight:
+            t_ = min(t_, 24)
         self.lay.setContentsMargins(int(l), int(t_), int(rr), int(b))
         self.update()
 
