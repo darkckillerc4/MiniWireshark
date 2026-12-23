@@ -273,7 +273,8 @@ def tr_check(txt):
     import re
     m = re.match(r"About ([\d.]+)% of TCP data packets looked re-sent \(possible congestion or weak Wi-Fi\)\. Detected approximately\.$", txt or "")
     if m:
-        return T("About %s%% of TCP data packets looked re-sent (possible congestion or weak Wi-Fi). Detected approximately.") % m.group(1)
+        return qa.mw._local_numbers(T("About %s%% of TCP data packets looked re-sent (possible congestion or weak Wi-Fi). Detected approximately.")
+                                    % m.group(1), getattr(qa.mw, "CURRENT_LOCALE", "en"))      # "0,0 %" in French, as the sizes
     return T(txt) if txt else ""
 
 

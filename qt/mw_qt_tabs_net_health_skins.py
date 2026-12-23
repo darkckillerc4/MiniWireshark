@@ -549,19 +549,22 @@ class Swiss(Base):
 class Root(Base):
     m, gap, head_h, row = 8, 0, 26, 22
 
-    X1, X2 = 130, 440                       # name column, detail column (the status word needs 11 characters: "not run yet")
+    X1, X2 = 130, 460                       # name column, detail column (the status word needs 11 characters: "not run yet")
 
     def _x2(self, e):
         return 178 if e.get("beg") else self.X2       # Beginner: the plain title on one line, the detail under it
 
     def _ls(self, e, cw):
-        return self.wrapped(None, e["detail"], 14, cw - 2 * self.m - self._x2(e) - 12, 3, "mono")
+        return self.wrapped(None, e["detail"], 14, cw - 2 * self.m - self._x2(e) - 12, 5, "mono")
 
     def rh(self, e, cw, board):
         if e.get("idle"):
             return 30                        # the stopped page is a calm, roomy list, not a cramped one
         lines = max(1, len(self._ls(e, cw))) + (1 if e.get("beg") else 0)
-        return 4 + 18 * max(lines, 2) + (20 if tail(e) else 0)      # two lines at least: the name, its unit under it
+        extra = 0
+        if tail(e) and not e.get("beg"):              # the advice wraps to a second line, never cut
+            extra = 18 * (len(self.wrapped(None, "-> " + e["todo"], 14, cw - 2 * self.m - self.X2 - 12, 2, "mono")) - 1)
+        return 4 + 18 * max(lines, 2) + (20 if tail(e) else 0) + extra      # two lines at least: the name, its unit under it
 
     def head_paint(self, ink, r, e, st):
         if e.get("beg"):                    # a plain word, not a command
@@ -600,7 +603,8 @@ class Root(Base):
         ink.tx(nx, y + 20, e["key"] + ".check", 12, fg if st.sel else t["muted"], False, "mono", w=self.X2 - self.X1 - 12)
         self.multi(ink, r.x() + self.X2, y + 2, dl, 14, fg, 18, False, "mono")
         if tail(e):
-            ink.tx(r.x() + self.X2, y + 4 + 18 * max(2, len(dl)), "-> " + e["todo"], 14, fg, False, "mono", w=r.width() - self.X2 - 12)
+            self.multi(ink, r.x() + self.X2, y + 4 + 18 * max(2, len(dl)),
+                       self.wrapped(None, "-> " + e["todo"], 14, r.width() - self.X2 - 12, 2, "mono"), 14, fg, 18, False, "mono")
 
 
 # ---------------------------------------------------------------- Phosphor: SYSTEM DIAGNOSTICS

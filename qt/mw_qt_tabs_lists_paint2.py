@@ -449,7 +449,7 @@ def root_row(kind):
             put(p, c(g["pc"]), y, "%d%%" % round(100 * total(d) / max(1, d.get("_sum", 1))) if d.get("_sum") else "", f, mute, "l", ch * 5)
             ex = news(d)
             if ex:
-                put(p, x + w, y, ("" if L.BEG else "!! ") + ex, f, ink if sel else t["danger"], "r", w - ch * (g["pc"] + 6), raw=False)
+                put(p, x + w, y, ex, f, ink if sel else mute, "r", w - ch * (g["pc"] + 6), raw=False)      # idle is no warning
         elif kind == "website":        # netstat: Proto Local Foreign State
             put(p, c(0), y, d["name"], f, ink, w=ch * 34)
             put(p, c(36), y, (d["pair"][1] if d.get("pair") else ""), f, ink, w=ch * 12)

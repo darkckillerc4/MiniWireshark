@@ -404,7 +404,7 @@ def form_root(c, title):
             bx, bw = 8 + cw * 5, cw * 24
             e.box(p, QtCore.QRectF(bx, y + 3, bw, bh - 6), e.C(t["muted"], .25))
             if k:
-                e.box(p, QtCore.QRectF(bx, y + 3, bw * k / 24, bh - 6), t["accent"] if i == 0 else t["muted"])
+                e.box(p, QtCore.QRectF(bx, y + 3, bw * k / 24, bh - 6), t["muted"])
             e.text(p, bx + bw + cw * 2, y, e.fit(nm, fm, max(60, c["w"] - 330)), fm, t["text"] if i == 0 else t["muted"], raw=True)
         else:
             s = "%3d%% [%s%s] %s" % (round(100 * v / c["whole"]), "=" * k, "." * (24 - k), e.fit(nm, fm, max(60, c["w"] - 330)))
@@ -989,7 +989,7 @@ class DevicesView(RowsView):
                 continue
             v = tab.values(sh, dev)
             out.append(dict(key=key, name=mw.translate_text(str(v[1])), cls=str(v[2]),
-                            ip="" if beg else str(v[3]), mac="" if beg else str(v[4]), status=str(v[8]),
+                            ip="" if beg else str(v[3]), mac="" if beg else str(v[4]), status=mw.translate_text(str(v[8])),
                             last=str(v[10]), up=dev.bytes_up, down=dev.bytes_down, seen=dev.last_seen or 0,
                             active=dev.state == mw.STATE_ACTIVE))
         s = self.sort.currentIndex()
