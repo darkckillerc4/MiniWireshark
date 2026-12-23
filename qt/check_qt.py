@@ -4271,6 +4271,46 @@ def n4_look(win, style, theme, ux, beg=False):
     mw.set_modern("Modern" if style else "Legacy", style or "Sleek"); win.apply_style(); win.set_beginner(beg); pump(150)
 
 
+def n7_map_live(win):
+    """uxp-A-R2-01: the Map redraws when only the bytes or only the alerts change."""
+    n4_look(win, "Sleek", "Light", [])
+    win.resize(1440, 900); win.goto("map"); pump(600)
+    v = win.tabs["map"]; c = v.canvas
+    v.refresh()
+    key = c.nodes[0]["key"]; d = win.model.registry.by_key[key]
+    was_w = next(n["w"] for n in c.nodes if n["key"] == key)
+    d.bytes_down = (d.bytes_down or 0) + 50_000_000
+    v.refresh()
+    if next(n["w"] for n in c.nodes if n["key"] == key) == was_w:
+        fail("map: a device moved 50 MB and the drawing kept its old figure")
+    al = [a for a in win.model.alerts.alerts.values() if a.severity in ("WARNING", "DANGER")]
+    if not al:
+        fail("map: the demo has no open alert to test with")
+        return
+    was = [bool(getattr(a, "acknowledged", False)) for a in al]
+    try:
+        for val in (True, False):
+            for a in al:
+                a.acknowledged = val
+            v.refresh()
+            red = any(n["alert"] for n in c.nodes)
+            if red == val:
+                fail(f"map: alerts {'seen' if val else 'open'}, yet {'a device is' if red else 'no device is'} marked red")
+    finally:
+        for a, w_ in zip(al, was):
+            a.acknowledged = w_
+        v.refresh()
+
+
+N7_CHECKS = [n7_map_live]
+
+
+def n7_checks(win):
+    for f in N7_CHECKS:
+        if not os.environ.get("MW_N7_PICK") or f.__name__ in os.environ["MW_N7_PICK"].split(","):
+            f(win)
+
+
 def n4_connections(win):
     """usr-adv-14/16: the search box shows its whole hint; Status and Sort never leave one of them alone on a line;
     Classic's Purpose cell keeps "not encrypted" when it has to cut."""
@@ -4422,6 +4462,11 @@ N4_CHECKS = [n4_french_marks, n4_share, n4_map, n4_sleek_rows, n4_connections, n
 
 
 def check(win):
+    if os.environ.get("MW_N7_ONLY"):
+        pump(int(float(os.environ.get("MW_SETTLE", "0")) * 1000))
+        n7_checks(win)
+        app.quit()
+        return
     if os.environ.get("MW_N4_ONLY"):
         pump(int(float(os.environ.get("MW_SETTLE", "0")) * 1000))
         for f in N4_CHECKS:
@@ -4558,6 +4603,7 @@ def check(win):
     legacy_dash_fit_checks(win)
     for f in N2_CHECKS:
         f(win)
+    n7_checks(win)
     pump(int(float(os.environ.get("MW_SETTLE", "0")) * 1000))      # the demo's late device (45 s) joins before any look is judged: the 7-tile Map is the tight one
     for style, theme, *ux in LOOKS:
         cfg.set("appearance.ux", ux[0] if ux else "Old")

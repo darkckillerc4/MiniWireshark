@@ -208,8 +208,7 @@ class MapView(QtTab):
         grow = max(1.0, min(w, h) * .42 / max(radius, 1))  # the ring fills the page (0.42 of the short side)
         pos = {k: (cx + (x - cx) * grow, cy + (y - cy) * grow) for k, (x, y) in pos.items()}
         radius *= grow
-        alerted = {a.device_key for a in m.alerts.alerts.values()
-                   if a.severity in ("WARNING", "DANGER") and not getattr(a, "acknowledged", False)}
+        alerted = self._alerted()
         nodes = []
         for d in devs:
             x, y = pos[d.key]
@@ -255,8 +254,16 @@ class MapView(QtTab):
             offer_start(self.empty, self.win, idle)
         c.update()
 
+    def _alerted(self):
+        return {a.device_key for a in list(self.model.alerts.alerts.values())
+                if a.severity in ("WARNING", "DANGER") and not getattr(a, "acknowledged", False)}
+
     def refresh(self):
-        sig = (tuple((k, d.state, d.confidence) for k, d in list(self.model.registry.by_key.items())), bool(self.win.beginner_mode), self.win.is_live(), self.canvas.size().toTuple())
+        # everything the drawing prints: each name and figure (as written, so a few bytes do not redraw), and the alerts
+        fmt = qa.load_style_engine().fmt_size
+        sig = (tuple((k, d.state, d.confidence, self.win.device_label(d), fmt((d.bytes_up or 0) + (d.bytes_down or 0)))
+                     for k, d in list(self.model.registry.by_key.items())), frozenset(self._alerted()),
+               bool(self.win.beginner_mode), self.win.is_live(), self.canvas.size().toTuple())
         if sig != self._sig:
             self._sig = sig
             self.relayout()
