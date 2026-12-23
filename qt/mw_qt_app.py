@@ -4154,9 +4154,13 @@ class TextSnap(QtCore.QObject):
     def fit(self):
         v = self.v
         try:
-            if not v.isVisible() or v.verticalScrollBar().value() > 0:
+            if not v.isVisible():
                 return
             old = v.property("snapBottom") or 0
+            if v.verticalScrollBar().value() > 0:
+                if old:                          # the strip was cut for another size: scrolled text gets the whole pane
+                    v.setViewportMargins(0, 0, 0, 0); v.setProperty("snapBottom", 0)
+                return
             if old:
                 v.setViewportMargins(0, 0, 0, 0)
             lay = v.document().documentLayout()

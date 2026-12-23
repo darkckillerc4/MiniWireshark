@@ -2802,6 +2802,10 @@ class HelpView(QtTab):
         col.setContentsMargins(8, 0, 0, 0)
         self.text = _WantsHeight()              # it asks for its words' height, or the buttons' flow layout gave it 192 px
         self.text.setObjectName("helpText")
+        self._scrolled = False                  # has the person scrolled this article? Until then it stays at its top
+        bar = self.text.verticalScrollBar()
+        bar.actionTriggered.connect(lambda _a: setattr(self, "_scrolled", True))
+        bar.valueChanged.connect(lambda v: v and not self._scrolled and QtCore.QTimer.singleShot(0, self._top_of_article))
         self.text.setAccessibleName(T("Help article"))
         self.text.document().setDocumentMargin(20)
         self.text.setLineWrapMode(QtWidgets.QTextEdit.WidgetWidth)
@@ -2933,10 +2937,10 @@ class HelpView(QtTab):
         QtCore.QTimer.singleShot(0, self._top_of_article)
 
     def _top_of_article(self):
-        """A pane that shrank and grew again could stay scrolled by 3 px, which no one did; the whole-paragraph snap
-        then left the pane alone, cut at the old height."""
+        """In a pane squeezed for a moment (a look or size change) Qt scrolls to keep its cursor in view; no one did,
+        and the whole-paragraph snap leaves scrolled text alone, cut at the old height."""
         sb = self.text.verticalScrollBar()
-        if 0 < sb.value() <= 12:
+        if not self._scrolled and sb.value():
             sb.setValue(0)
         snap = self.text.findChild(qa.TextSnap)
         if snap is not None and sb.value() == 0:
@@ -3252,6 +3256,7 @@ class HelpView(QtTab):
         self.text.document().setDefaultStyleSheet(
             f"a {{ color:{link}; text-decoration:none; font-weight:600; }}"
             "div { font-size:15px; }")
+        self._scrolled = False
         self.text.setHtml("".join(html))
         QtCore.QTimer.singleShot(0, self._fit_text)
         self._mark()
