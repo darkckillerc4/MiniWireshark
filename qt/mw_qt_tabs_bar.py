@@ -388,7 +388,7 @@ class StyleBar(QtWidgets.QWidget):
         order = {"filter": 0, "seg": 1, "toggle": 2, "choice": 3, "action": 4, "count": 5}
         if k in ("Swiss", "Atlas"):
             order = {"filter": 0, "choice": 1, "toggle": 2, "action": 3, "count": 4, "seg": 1}
-        items = sorted(self.items, key=lambda it: (order.get(it["role"], 9), 1 if not it["w"].isEnabled() else 0))
+        items = sorted(self.items, key=lambda it: order.get(it["role"], 9))     # a button keeps its place when it greys out (usr-adv-R2-07)
         frame = k in ("Blueprint", "Scope", "Studio")
         lead = self._lead_text(k) if any(i["role"] == "filter" for i in items) else ""
         if k == "Atlas" and self.lead is None and any(i["role"] == "filter" and i["cap"] for i in items):

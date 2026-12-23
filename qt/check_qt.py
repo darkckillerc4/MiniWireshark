@@ -3749,6 +3749,15 @@ def bar_tab_checks(win):
                 want = [w for w in bar.stops() if w.isVisible() and w.isEnabled()]
                 if len(want) < 2:
                     continue
+                pressable = [w for w in bar.stops() if w.isVisibleTo(bar) and isinstance(w, QtWidgets.QPushButton)]
+                if len(pressable) > 1:                       # usr-adv-R2-07: greying a button out does not move it
+                    first, at = pressable[0], [w.mapTo(bar, w.rect().topLeft()) for w in pressable]
+                    was = first.isEnabled()
+                    first.setEnabled(False); bar.sync(); pump(120)
+                    now = [w.mapTo(bar, w.rect().topLeft()) for w in pressable]
+                    first.setEnabled(was); bar.sync(); pump(120)
+                    if now != at:
+                        fail(f"{style or 'Legacy'}-{theme} {name}: the bar's buttons move when one is disabled")
                 got, w = [], want[0]
                 for _ in range(600):
                     if w in want:
