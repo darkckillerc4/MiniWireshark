@@ -1558,6 +1558,8 @@ class PacketsView(QtTab):
             low = min(170, max([110] + [fm.horizontalAdvance(str(self.model_.data(self.model_.index(r, i)) or "")) + 18
                                         for i in (2, 3) for r in range(self.model_.rowCount() - len(rows), self.model_.rowCount())]))
             keep = 90 if self._tier_now == "short" else keep
+        if self._mode == "margin":             # Atlas: an address is never cut before the number that tells it apart
+            low = t.fontMetrics().horizontalAdvance("192.168.255.255") + 20
         used = sum(t.columnWidth(i) for i in shown if i != info)
         short = used + keep - avail
         if short > 0:
@@ -1573,7 +1575,7 @@ class PacketsView(QtTab):
                     self._dropped.append(i)
             for i in (2, 3):                    # a narrow pane: the sentence about the packet still shows (M-118)
                 if i in shown and short > 0:
-                    cut = min(short, max(0, t.columnWidth(i) - (90 if self._mode != "strip" else low)))
+                    cut = min(short, max(0, t.columnWidth(i) - (90 if self._mode not in ("strip", "margin") else low)))
                     t.setColumnWidth(i, t.columnWidth(i) - cut)
                     short -= cut
 
@@ -1678,7 +1680,8 @@ class PacketsView(QtTab):
             sp.setSizes([int(H * .5), int(H * .5)] if self._tier_now == "short" else [int(H * .56), int(H * .44)])
             sp.widget(1).setSizes([int(W * .58), int(W * .42)])
         elif mode == "margin":
-            sp.setSizes([int(W * .6), int(W * .4)])
+            k = .66 if W < 1100 else .6                   # narrow: the list needs both addresses whole
+            sp.setSizes([int(W * k), int(W * (1 - k))])
             sp.widget(1).setSizes([int(H * .58), int(H * .42)])
         elif mode == "rail":
             sp.setSizes([int(H * .5), int(H * .5)] if self._tier_now == "short" else [int(H * .62), int(H * .38)])
@@ -1998,7 +2001,7 @@ class PacketsView(QtTab):
         f_det.setMinimumHeight(84); f_hex.setMinimumHeight(72); f_tab.setMinimumHeight(110)   # short windows: the panes shrink and scroll inside their frames
         # 16 bytes a row and their letters, whole: a sideways scroll bar lay over the last line; a field and its value
         line = QtGui.QFontMetrics(self.hex.font()).horizontalAdvance("0" * 71) + 44
-        narrow = short and mode == "strip"      # 8 bytes a row there (HexView), so the list keeps its names whole
+        narrow = short and mode == "strip" or mode == "margin" and self.width() < 1100    # 8 bytes a row there (HexView), so the list keeps its addresses whole
         f_hex.setMinimumWidth(max(500, line) if mode == "log" else 360 if narrow else 500); f_det.setMinimumWidth(320)
         for f in (f_det, f_hex):                # Root, short: the rows start right under the frame's title
             f.tight = short and mode == "log"

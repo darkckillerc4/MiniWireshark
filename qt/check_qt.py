@@ -3716,6 +3716,20 @@ def device_box_checks(win):
             fail(f"{style or 'Legacy'}-{theme} timeline 1024: '{box.itemText(0)}' cut, {field.width()} of {need} px")
 
 
+def atlas_address_checks(win):
+    """imp-A-R2-02: Atlas packets at 1024 px: Source and Destination hold a whole IP address, and Info still reads."""
+    cfg.set("appearance.mode", "Modern"); cfg.set("appearance.modern_style", "Atlas"); cfg.set("appearance.theme", "Light")
+    mw.set_modern("Modern", "Atlas"); win.apply_style()
+    win.set_beginner(False); win.resize(1024, 700); win.goto("packets"); pump(600)
+    t = win.tabs["packets"].table
+    need = t.fontMetrics().horizontalAdvance("192.168.255.255") + 12
+    for col in (2, 3):
+        if t.columnWidth(col) < need:
+            fail(f"Atlas packets 1024: column {col} is {t.columnWidth(col)} px, an address needs {need}")
+    if t.columnWidth(7) < 120:
+        fail(f"Atlas packets 1024: Info is only {t.columnWidth(7)} px")
+
+
 def bar_tab_checks(win):
     """a11y-R2-02: Tab goes through a view's filter bar left to right, top to bottom, as it is drawn."""
     bars = sys.modules.get("mw_qt_tabs_bar")
@@ -4286,6 +4300,7 @@ def check(win):
         bar_tab_checks(win)
         legacy_selrow_checks(win)
         device_box_checks(win)
+        atlas_address_checks(win)
     except Exception as e:                   # noqa: BLE001
         fail(f"bar tab checks raised {e!r}")
     try:
