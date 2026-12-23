@@ -13,7 +13,7 @@ import time
 from collections import Counter
 
 from PySide6.QtCore import Qt, QPointF, QRectF, QObject, QEvent
-from PySide6.QtGui import (QRegion, QCursor, QBrush, QColor, QFont, QLinearGradient, QRadialGradient, QPainter, QPainterPath,
+from PySide6.QtGui import (QFontDatabase, QRegion, QCursor, QBrush, QColor, QFont, QLinearGradient, QRadialGradient, QPainter, QPainterPath,
                            QPen, QFontMetricsF, QImage)
 
 # ---- the pack: palette, fonts, radius, motion. Embedded copy is only the fallback when the file is missing.
@@ -120,8 +120,20 @@ def font_stack(style, role="sans"):
     return out
 
 
+_GENERIC = ("monospace", "sans-serif", "serif")
+_HAVE = None
+
+
 def font_css(style, role="sans"):
-    return ", ".join('"%s"' % f if f not in ("monospace", "sans-serif", "serif") else f for f in font_stack(style, role))
+    """The stack for a style sheet or rich text. Qt's rich text takes the first family and, when it is not installed, falls
+    to the app's sans without trying the rest (a man page in Inter): so an installed face, else the generic name, leads."""
+    global _HAVE
+    if _HAVE is None:
+        _HAVE = set(QFontDatabase.families())
+    stack = font_stack(style, role)
+    lead = [f for f in stack if f in _HAVE] or [f for f in stack if f in _GENERIC]
+    stack = lead + [f for f in stack if f not in lead]
+    return ", ".join('"%s"' % f if f not in _GENERIC else f for f in stack)
 
 
 FONTS = {s: font_stack(s, "body") for s in STYLES}  # kept for callers that read the old name

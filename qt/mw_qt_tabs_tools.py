@@ -3038,23 +3038,25 @@ class HelpView(QtTab):
             lst.setMaximumHeight(16777215)
             t.setMinimumHeight(0)
             t.setMaximumHeight(16777215)
-            t.setFixedWidth(250)
+            t.setFixedWidth(300)
             self.text.setMinimumHeight(self.ROOT_TEXT_MIN)
             return
         t.setMinimumWidth(0)
         t.setMaximumWidth(16777215)
-        short = H < 460
+        short = H < 560                                  # a 768 px laptop too: the page's text comes before the spacing
         for card in self.quick_cards:           # a short window: the three questions close up
             card.setFixedHeight(24 if short else 38)
-        self.text.setMinimumHeight(self.ROOT_TEXT_MIN)
         width = max(200, self.art_part.width() - 8)
         buttons = self.show_bar.heightForWidth(width) + self.trouble.heightForWidth(width)
+        # the article keeps its first paragraph whole (NAME and DESCRIPTION alone were an empty page); the list gives way
+        need = max(self.ROOT_TEXT_MIN, self._article_need() + 2 * self.text.frameWidth())
         lay = self.stage.layout()
         gaps = lay.spacing() * 2 if lay is not None else 12
         left = t.layout()
         fw = lst.frameWidth() * 2 if hasattr(lst, "frameWidth") else 0
         head = self.q.sizeHint().height() + (left.spacing() if left is not None and left.spacing() > 0 else 6)
-        room = H - (self.cards.sizeHint().height() if self.cards.isVisibleTo(self) else 0) - buttons - self.ROOT_TEXT_MIN - gaps - head - fw - 12
+        over = (self.cards.sizeHint().height() if self.cards.isVisibleTo(self) else 0) + buttons + gaps + head + fw + 12
+        room = H - over - need
         items = lst.pm.items
         budget = min(room, int(H * (.3 if short else .4)) - head - fw, 320 if self.win.beginner_mode else 180)
         rows, used = 0, 0
@@ -3073,6 +3075,7 @@ class HelpView(QtTab):
         lst.setMaximumHeight(used + fw)
         t.setMinimumHeight(0)
         t.setMaximumHeight(16777215)
+        self.text.setMinimumHeight(max(self.ROOT_TEXT_MIN, min(need, H - over - used)))
 
     def showEvent(self, ev):
         super().showEvent(ev)

@@ -3606,6 +3606,7 @@ def m4a_security_checks(win):
             items = [it for it in view.text.pm.items if it.get("_btn") is not None]     # the demo may refill the list meanwhile
             if not items:
                 fail(f"{tag}: the card's button went away"); continue
+            view.text.viewport().repaint()      # a refilled card places its button when it is painted
             btn = items[0]["_btn"]
             holder = btn.parentWidget()
             if btn.width() < btn.sizeHint().width() or not holder.rect().contains(btn.geometry()) or btn.y() < 20:
@@ -3623,7 +3624,28 @@ def m4a_security_checks(win):
 
 
 def m4a_help_checks(win):
-    """M-164: Classic's questions and article share their edges; M-104: about 70 characters a line in Classic and Signal."""
+    """M-164: Classic's questions and article share their edges; M-104: about 70 characters a line in Classic and Signal.
+    brutal-04: the terminal looks' article is in a mono face. sizes-R2-01: on a 768 px laptop it shows its first paragraph."""
+    for style, theme, *ux in LOOKS:
+        if not style:
+            continue
+        cfg.set("appearance.mode", "Modern"); cfg.set("appearance.modern_style", style); cfg.set("appearance.theme", theme)
+        mw.set_modern("Modern", style); win.apply_style(); pump(150)
+        for w, h in ((1366, 768), (1440, 900)):
+            win.resize(w, h); win.set_beginner(False); win.goto("help"); pump(700)
+            v = win.tabs["help"]
+            tag = f"{style}/{theme}/{w}x{h}/help"
+            if v.text.viewport().height() < min(v._article_need(), 240) - 24:
+                fail(f"{tag}: the article has {v.text.viewport().height()} px, its first paragraph needs {v._article_need()}")
+            if style in ("Root", "Phosphor"):
+                blk = v.text.document().begin()
+                while blk.isValid():
+                    it = blk.begin()
+                    if not it.atEnd() and it.fragment().text().strip():
+                        fam = QtGui.QFontInfo(it.fragment().charFormat().font()).family()
+                        if not QtGui.QFontDatabase.isFixedPitch(fam):
+                            fail(f"{tag}: {it.fragment().text()[:20]!r} is set in {fam}, not a mono face"); break
+                    blk = blk.next()
     for style, theme, *ux in LOOKS:
         if style not in ("", "Signal / Voltage"):
             continue
