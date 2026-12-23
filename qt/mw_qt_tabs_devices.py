@@ -774,6 +774,8 @@ class RowsView(QtTab):
             if n and self.kind == "device" and look()[1] in ("Atlas", "Root", "Phosphor", "Sleek", "Fiber"):
                 # a few devices: each row takes its share of the page (up to 2x) instead of leaving the page empty
                 rh = int(max(spec.h, min(spec.h * 2, (max(self.height() - 230, 240) - 28) / n)))
+                if rh == spec.h and spec.h >= 60:
+                    rh = self._fill_rows(spec, n)          # it scrolls: whole rows only, as in the other looks
             elif n and spec.h >= 60:
                 rh = self._fill_rows(spec, n)
             size = QtCore.QSize(vw, rh)
