@@ -192,8 +192,11 @@ def studio_device(p, r, d, i, vmax, sel, t, dark, st):
     put(p, x + w / 2, cyy + 2, d["ip"], e.num_font(st, 12), t["muted"], "c", w - 12)
     cyy += 20
     fk = e.font(st, 12)
-    for s in e.wrap(sub_of(d, "device"), fk, w - 16, 3):
-        put(p, x + w / 2, cyy, s, fk, t["muted"], "c", w - 10)
+    kind, kw = sub_of(d, "device"), w - 16
+    if any(QFontMetricsF(fk).horizontalAdvance(s_) > kw for s_ in kind.split()):      # "(almacenamiento": a size down, never a cut word
+        fk, kw = e.font(st, 10), w - 8
+    for s in e.wrap(kind, fk, kw, 3):
+        put(p, x + w / 2, cyy, s, fk, t["muted"], "c", w - 6)
         cyy += 16
     whole = d.get("_sum", 0)
     if whole:
