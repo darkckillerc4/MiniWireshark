@@ -748,12 +748,16 @@ def f_plain(c, p, r, it, sel, hov, row):
     elif row % 2:
         c.eng.box(p, r, t["raised"])
     cy = r.center().y()
-    c.eng.dot(p, r.x() + 14, cy, 5, it["kc"])
-    tx(c, p, r.x() + 28, cy, kind_word(it["tag"]), c.f(13), t["text"], 90)
-    tx(c, p, r.x() + 130, cy, type_word(c, it), c.f(13), t["text"], 200)
-    tx(c, p, r.x() + 340, cy, it["text_do"], c.f(13), t["text"],
+    ink, quiet = t["text"], t["muted"]
+    if sel:                              # grey words and tinted dots disappear into the selection blue
+        from mw_qt_tabs_tools_help import row_ink
+        ink = quiet = row_ink(c, t["select"])
+    c.eng.dot(p, r.x() + 14, cy, 5, ink if sel else it["kc"])
+    tx(c, p, r.x() + 28, cy, kind_word(it["tag"]), c.f(13), ink, 90)
+    tx(c, p, r.x() + 130, cy, type_word(c, it), c.f(13), ink, 200)
+    tx(c, p, r.x() + 340, cy, it["text_do"], c.f(13), ink,
        r.width() - 340 - PLAIN_MARK - 8)
-    tx(c, p, r.right() - 10, cy, it["when"], c.nf(13), t["muted"], al="r")
+    tx(c, p, r.right() - 10, cy, it["when"], c.nf(13), quiet, al="r")
 
 
 FEED_H = {"Sleek": 36, "Signal / Voltage": 46, "Atlas": 42, "Scope": 32,

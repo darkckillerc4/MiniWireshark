@@ -3660,6 +3660,44 @@ def packets_checks(win):
             v.model_.set_rows(kept); v.follow.setChecked(follow)
 
 
+def selected_row_checks(win):
+    """a11y-R2-01: on Legacy's solid selection blue, every word of the chosen row (the time too) reads at 4.5:1."""
+    skin = sys.modules.get("mw_qt_tabs_tools_skin")
+    eng = qa.load_style_engine()
+    if skin is None or eng is None:
+        return
+    for theme in ("Light", "Dark"):
+        cfg.set("appearance.ux", "Old"); cfg.set("appearance.mode", "Legacy"); cfg.set("appearance.theme", theme)
+        mw.set_modern("Legacy", "Sleek"); win.apply_style()
+        for name in ("feed", "timeline"):
+            win.goto(name); pump(300)
+            view = win.tabs[name].tree
+            ink, orig, paint, on = [], skin.tx, skin.FEED_PAINT[""], []
+
+            def tx(c, p, x, cy, s, f, col, *a, **k):
+                if on:
+                    ink.append((s, eng.contrast(col, c.t["select"])))
+                return orig(c, p, x, cy, s, f, col, *a, **k)
+
+            def row(c, p, r, it, sel, hov, i):
+                if sel:
+                    on.append(1)
+                paint(c, p, r, it, sel, hov, i)
+                on.clear()
+            try:
+                skin.tx, skin.FEED_PAINT[""] = tx, row
+                for i in range(view.model().rowCount()):
+                    if not (view.pm.items[i].get("digest")):
+                        view.setCurrentIndex(view.model().index(i, 0))
+                        break
+                view.viewport().grab()
+            finally:
+                skin.tx, skin.FEED_PAINT[""] = orig, paint
+            bad = [(s, round(k, 1)) for s, k in ink if k < 4.5]
+            if view.model().rowCount() and (not ink or bad):
+                fail(f"Legacy-{theme} {name}: selected row words under 4.5:1 or not drawn: {bad}")
+
+
 def bar_tab_checks(win):
     """a11y-R2-02: Tab goes through a view's filter bar left to right, top to bottom, as it is drawn."""
     bars = sys.modules.get("mw_qt_tabs_bar")
@@ -4228,6 +4266,7 @@ def check(win):
         fail(f"packets checks raised {e!r}")
     try:
         bar_tab_checks(win)
+        selected_row_checks(win)
     except Exception as e:                   # noqa: BLE001
         fail(f"bar tab checks raised {e!r}")
     try:
