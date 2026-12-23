@@ -360,12 +360,12 @@ class HealthView(QtTab):
         else:
             fine = cnt["ok"] + cnt["info"]
             own = T("1 thing to look at here") if bad == 1 else T("%d things to look at here") % bad      # this page's count, said as such: the total is in the chrome
-            counts = [T("%d fine") % fine] + ([own] if bad else []) + (
+            counts = [T("%d fine") % fine] + (
                 [T("%d not checked yet") % cnt["unknown"]] if cnt["unknown"] else [])
             detail = ", ".join(counts)
-            if bad:
+            if bad:                                  # what needs a look comes first, its name right beside it (not after "not checked")
                 names = [T(labels[r[0]]) for r in rows if r[1] in ("danger", "warning")][:2]
-                detail += ": " + ", ".join(names)
+                detail = own + ": " + ", ".join(names) + " \u00b7 " + " \u00b7 ".join(counts)
                 level = st.level if st.level in ("warn", "danger") else "warn"
                 if st.n_alert:
                     detail += ". " + (T("1 more thing is on the Alerts page") if st.n_alert == 1 else T("%d more things are on the Alerts page") % st.n_alert)

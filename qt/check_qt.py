@@ -3772,7 +3772,7 @@ def n2_alert_marked(win):
         win.tabs["alerts"].setFocus(); b.clearFocus()
         if b.inline is not None and not b.inline.isHidden():
             continue                                # the card opens under its row: that is the mark
-        sel, cur = set(b.sel), b.cur
+        sel = set(b.sel)
         on = b.viewport().grab().toImage()
         b.sel = set(); b.viewport().update(); off = b.viewport().grab().toImage()
         b.sel = sel; b.viewport().update()
@@ -3784,6 +3784,18 @@ def n2_alert_marked(win):
                     n += 1
         if n < 40:
             fail(f"{style or 'Legacy'}/{theme}: the selected alert is not marked at 3:1 ({n} px)")
+
+
+def n2_health_head(win):
+    """R2 (usr-beg-R2-05): the names of what needs a look stand right after that count, never after "not checked yet"."""
+    import mw_qt_tabs_network as net
+    win.set_beginner(True); win.goto("health"); pump(600)
+    said = " ".join(x.text() for x in win.findChildren(QtWidgets.QLabel) if x.isVisible())
+    bad = [e for e in win.tabs["health"].list.entries if e["kind"] == "row" and e["sev"] in ("danger", "warning")]
+    for loc_word in (net.T("%d not checked yet").split("%d")[-1].strip(),):
+        if bad and loc_word + ":" in said:
+            fail(f"health head: the failing check is named after {loc_word!r}")
+    win.set_beginner(False)
 
 
 def check(win):
@@ -4077,7 +4089,7 @@ def check(win):
     app.quit()
 
 
-N2_CHECKS = [n2_list_cuts, n2_alert_selected, n2_alert_words, n2_list_controls, n2_alert_marked]
+N2_CHECKS = [n2_list_cuts, n2_alert_selected, n2_alert_words, n2_list_controls, n2_alert_marked, n2_health_head]
 
 
 def main():
