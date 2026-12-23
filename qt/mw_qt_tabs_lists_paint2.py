@@ -324,7 +324,7 @@ def swiss_head(p, w, h, ctx):
         ww = min(1200, ww); col = ww / 12
     heads = dict(device=((0, "name", "l"), (5, "down", "l"), (12, "total", "r")),
                  website=((1.2, "name", "l"), (12, "times", "r")),
-                 flow=((0, "who", "l"), (3, "name", "l"), (8.8, "dur", "r"), (12, "data", "r")),
+                 flow=((0, "who", "l"), (3, "name", "l"), (8.8, "dur", "r"), (9.1, "kind", "l"), (12, "data", "r")),
                  remote=())[kind]
     for c, cid, al in heads:
         lab = ctx["words"].get(cid, dict((a, b) for a, b, _ in COLS[kind]).get(cid, ""))
@@ -363,6 +363,8 @@ def swiss_flow(p, r, d, i, vmax, sel, t, dark, st):
         put(p, x + col * 7.0, cy(r, 13), word, e.font(st, 13, True), ink, w=col * 1.15, raw=False)
     put(p, nx, cy(r, 14), d["name"], f, ink, w=col * 3.9)
     put(p, x + col * 8.8, cy(r, 14), d.get("dur", ""), e.num_font(st, 14), ink, "r")
+    plain = e.T_("not encrypted") in d.get("cls", "")
+    put(p, x + col * 9.1, cy(r, 13), sub_of(d, "flow"), e.font(st, 13, plain), t["warn"] if plain else t["muted"], w=col * 1.8)
     put(p, x + w - 4, cy(r, 14), e.fmt_size(total(d)), e.num_font(st, 14, True), ink, "r")
 
 

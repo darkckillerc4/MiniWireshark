@@ -774,7 +774,7 @@ class RowsView(QtTab):
                 d["_maxsecs"] = longest
                 if k == "Signal" and quiet:
                     d["_hide"] = ("state",)
-        if self.kind == "flow" and self.width() < 1100 and k in ("", "Signal", "Blueprint", "Phosphor"):
+        if self.kind == "flow" and self.width() < 1100 and k in ("", "Signal", "Blueprint", "Phosphor", "Swiss", "Scope"):
             usual = T("Secure web connection")       # their purpose column is narrow: the short form, never a cut one
             for d in rows:
                 if d["cls"].startswith(usual):

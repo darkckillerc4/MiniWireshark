@@ -706,7 +706,9 @@ def scope_foot(p, w, h, ctx):
         parts.append(ctx.get("stale") or e.T_("Last seen"))
     elif lab[1]:
         parts.append("%s %d" % (open_word(sum(1 for d in rows if d.get("open"))) if lab[1] == "Open" else e.T_(lab[1]), sum(1 for d in rows if (d.get("open") if kind == "flow" else d["active"])) if kind == "flow" else on))
-    if not idle:
+    if kind == "flow":                                  # what a full bar stands for: the busiest connection
+        parts.append(e.T_("full bar = %s") % e.fmt_size(max(ctx["vmax"], 1)))
+    elif not idle:
         parts.append("%s %s" % (e.T_(lab[2]), pk))
     e.text(p, 16, h / 2 - 8, "   |   ".join(parts), f, t["text"], raw=True)
 
@@ -731,12 +733,14 @@ def scope_head(p, w, h, ctx):
             s_ = e.T_(hm).upper()
     e.text(p, 16, h / 2 - 8, s_, f, t["muted"], raw=True)
     if kind == "flow":                                   # the key to the two-sided bars, over their centre line
-        cx = w * .55
+        cx = w * .48
         rv, sn = e.T_("Received"), e.T_("Sent")
         e.box(p, QRectF(cx - 18, h / 2 - 4, 12, 8), t["s1"])
         e.text(p, cx - 22, h / 2 - 8, rv, f, t["muted"], "r", raw=True)
         e.box(p, QRectF(cx + 6, h / 2 - 4, 12, 8), t["s2"])
-        e.text(p, cx + 22, h / 2 - 8, sn + "   " + e.T_("full bar = %s") % e.fmt_size(max(ctx["vmax"], 1)), f, t["muted"], raw=True)
+        e.text(p, cx + 22, h / 2 - 8, sn, f, t["muted"], raw=True)
+        e.text(p, w * .63 - 4, h / 2 - 8, e.T_("Data"), f, t["muted"], "r", raw=True)
+        e.text(p, w * .64 + 8, h / 2 - 8, e.T_("Purpose"), f, t["muted"], raw=True)
         e.text(p, w - 16, h / 2 - 8, e.T_("Open for"), f, t["muted"], "r", raw=True)
 
 
@@ -768,22 +772,28 @@ def scope_website(p, r, d, i, vmax, sel, t, dark, st):
 
 
 def scope_flow(p, r, d, i, vmax, sel, t, dark, st):
-    """Back-to-back spectrum: received grows left from the centre line, sent grows right."""
+    """Back-to-back spectrum: received grows left from the centre line, sent grows right; then the amount, what the connection
+    is for (amber when it is not encrypted) and how long it has been open."""
     e = E(); f = e.font(st, 13, role="mono"); w = r.width(); cyy = r.y() + r.height() / 2
     if sel:
         e.box(p, r, e.C(t["accent"], .12))
     if i % 2 == 0:
         e.box(p, r, e.C(t["text"], .04))
     put(p, r.x() + 16, cy(r, 13), d["name"], f, t["text"], w=w * .23)
-    cx = r.x() + w * .55; half = w * .09            # the bars end before the second column begins
+    cx = r.x() + w * .48; half = w * .06            # the bars end before the next column begins
     e.vline(p, cx, r.y() + 3, r.bottom() - 3, t["text"], 1, .4)
     wd = lambda b: max(2, half * min(1, b / vmax)) if b and vmax else 0      # linear, as the key says; 2 px so little is not none
     e.box(p, QRectF(cx - wd(d["down"]), cyy - 4, wd(d["down"]), 8), t["s1"])
     e.box(p, QRectF(cx, cyy - 4, wd(d["up"]), 8), t["s2"])
-    put(p, r.x() + w * .26 + 10, cy(r, 13), d["ip"], f, t["muted"], w=cx - half - 8 - (r.x() + w * .26 + 10))
-    put(p, r.right() - 16, cy(r, 13), d.get("dur", "") or "", f, t["muted"], "r")
+    put(p, r.x() + w * .25 + 8, cy(r, 13), d["ip"], f, t["muted"], w=cx - half - 8 - (r.x() + w * .25 + 8))
+    put(p, r.x() + w * .63 - 4, cy(r, 13), e.fmt_size(total(d)), f, t["text"], "r")
+    dur = d.get("dur", "") or ""
+    px = r.x() + w * .64 + 8; pw = r.right() - 16 - 88 - px
     if not d["active"]:
-        put(p, cx + half + 14, cy(r, 13), d["status"], f, t["warn"], w=90, raw=False)
+        put(p, px, cy(r, 13), d["status"], f, t["warn"], w=pw, raw=False)
+    else:
+        put(p, px, cy(r, 13), sub_of(d, "flow"), f, t["warn"] if e.T_("not encrypted") in d.get("cls", "") else t["muted"], w=pw)
+    put(p, r.right() - 16, cy(r, 13), dur, f, t["muted"], "r")
 
 
 def scope_remote(p, r, d, i, vmax, sel, t, dark, st):
