@@ -968,6 +968,7 @@ class _Fill(QtCore.QObject):
             if es is not None:
                 top = obj.viewportMargins().top()
                 es.setGeometry(0, top, obj.width(), obj.height() - top)
+                _hold(obj, es)
         return False
 
 
@@ -980,6 +981,26 @@ def attach_empty(win, view, kind, title, body):
     view._es = es
     view.installEventFilter(_FILL)
     return es
+
+
+def _hold(view, es):
+    """A view marked keeps_empty is never shorter than its empty state's words and button (hal-C-R2-01)."""
+    if not getattr(view, "keeps_empty", False):
+        return
+    need = 0
+    if not es.isHidden():
+        es.layout().setContentsMargins(16, 8, 16, 8)      # a short list has no room for the roomy margins
+        es._size_art()
+        words = [es.title, es.body] + ([es.button] if not es.button.isHidden() else [])
+        m = es.layout().contentsMargins()
+        need = (view.viewportMargins().top() + m.top() + m.bottom() + 6
+                + sum(max(w.height() if w is not es.button else w.sizeHint().height(), 0) + 8 for w in words))
+    view.setMinimumHeight(need)
+    box = view.parentWidget()
+    if box is not None:                     # an explicit floor on the plate would beat what its layout asks for
+        if need and box.minimumHeight():
+            box._floor = box.minimumHeight()
+        box.setMinimumHeight(0 if need else box.minimumHeight() or getattr(box, "_floor", 0))
 
 
 def show_empty(view, shown, kind=None, title=None, body=None):
@@ -996,6 +1017,7 @@ def show_empty(view, shown, kind=None, title=None, body=None):
         es.raise_()
     else:
         es.hide()
+    _hold(view, es)
 
 
 # ---------------------------------------------------------------------------

@@ -4265,6 +4265,37 @@ def n2_idle_start(win):
         fail("idle: no view showed an empty page after leaving the demo")
 
 
+def n6_idle_packets(win):
+    """hal-C-R2-01: before Start, the words and the button of the empty Packets list never touch, at 1024x700."""
+    win.set_beginner(False); win.stop_capture(); pump(500)
+    for style, theme, *ux in LOOKS:
+        n4_look(win, style, theme, ux)
+        win.resize(1024, 700); win.goto("packets"); pump(500)
+        v = win.tabs["packets"]
+        es = v.table._es
+        tag = f"{style or 'Legacy'}/{theme}/1024x700/idle packets"
+        if es.isHidden():
+            fail(f"{tag}: no empty state")
+            continue
+        parts = [w for w in (es.title, es.body, es.button) if w.isVisible()]
+        for a, b in zip(parts, parts[1:]):
+            if a.geometry().bottom() >= b.geometry().top():
+                fail(f"{tag}: {type(b).__name__} {getattr(b, 'text', str)()!r} is drawn over the line above it")
+        for w in parts:
+            if w.visibleRegion().boundingRect().height() < w.height():
+                fail(f"{tag}: {w.text()[:40]!r} is cut")
+    win.toggle_demo(); pump(1500)
+
+
+N6_CHECKS = [n6_idle_packets]
+
+
+def n6_checks(win):
+    for f in N6_CHECKS:
+        if not os.environ.get("MW_N6_PICK") or f.__name__ in os.environ["MW_N6_PICK"].split(","):
+            f(win)
+
+
 def n4_look(win, style, theme, ux, beg=False):
     cfg.set("appearance.ux", ux[0] if ux else "Old"); cfg.set("appearance.mode", "Modern" if style else "Legacy")
     cfg.set("appearance.modern_style", style or "Sleek"); cfg.set("appearance.theme", theme)
@@ -4422,6 +4453,11 @@ N4_CHECKS = [n4_french_marks, n4_share, n4_map, n4_sleek_rows, n4_connections, n
 
 
 def check(win):
+    if os.environ.get("MW_N6_ONLY"):
+        pump(int(float(os.environ.get("MW_SETTLE", "0")) * 1000))
+        n6_checks(win)
+        app.quit()
+        return
     if os.environ.get("MW_N4_ONLY"):
         pump(int(float(os.environ.get("MW_SETTLE", "0")) * 1000))
         for f in N4_CHECKS:
@@ -4556,6 +4592,7 @@ def check(win):
     scope_dash_checks(win)
     sources_below_checks(win)
     legacy_dash_fit_checks(win)
+    n6_checks(win)
     for f in N2_CHECKS:
         f(win)
     pump(int(float(os.environ.get("MW_SETTLE", "0")) * 1000))      # the demo's late device (45 s) joins before any look is judged: the 7-tile Map is the tight one

@@ -1494,6 +1494,7 @@ class PacketsView(QtTab):
         self.hex.setAccessibleName(T("Packet bytes"))
         self.hex.setPlaceholderText(T("The packet's bytes appear here."))
         sk().attach_empty(self.win, self.table, "nodata", T("No packets yet"), "")
+        self.table.keeps_empty = True
         self.frames = [sk().cards().CardFrame(self.win, T(t), w) for t, w in (
             ("Packets", self.table), ("Details", self.detail),
             ("Bytes", self.hex))]
@@ -1803,8 +1804,14 @@ class PacketsView(QtTab):
         else:
             sp.setSizes([int(W * .38), int(W * .27), int(W * .35)])
 
+    def _hex_floor(self):
+        """Six lines of bytes in a short window, once there is a packet: an empty box gives its height to the list's words."""
+        six = 6 * QtGui.QFontMetrics(self.hex.font()).lineSpacing() + 2 * self.hex.frameWidth() + 4
+        self.hex.setMinimumHeight(six if getattr(self, "_tier_now", "") == "short" and self.model_.rowCount() else 0)
+
     def refresh(self):
         self._first_sizes()
+        self._hex_floor()
         QtCore.QTimer.singleShot(0, self._six_rows)
         self._count()
 
@@ -1876,7 +1883,7 @@ class PacketsView(QtTab):
         self._mode, self._tier_now, self._wide_now = mode, tier, wide
         short = tier == "short"
         # a short window never gives the bytes less than six lines (M-147: Scope's strip left them 2 px short)
-        self.hex.setMinimumHeight(6 * QtGui.QFontMetrics(self.hex.font()).lineSpacing() + 2 * self.hex.frameWidth() + 4 if short else 0)
+        self._hex_floor()
         S = QtWidgets.QSplitter
         f_tab, f_det, f_hex = self.frames
         self.tabs_w.clear()                     # the panes go back to their own frames
