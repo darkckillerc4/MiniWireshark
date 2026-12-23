@@ -2653,7 +2653,10 @@ class Window(QtWidgets.QMainWindow):
         self.insp_btn.setAccessibleName(T("Details"))
         self.insp_btn.setToolButtonStyle(Qt.ToolButtonTextBesideIcon)
         self.insp_btn.toggled.connect(self.toggle_inspector)
+        self.key_hint = QtWidgets.QLabel()       # the list views' keys, in sight (usr-adv-22)
+        self.key_hint.setObjectName("muted")
         lay.addWidget(self.job_text)
+        lay.addWidget(self.key_hint)
         lay.addWidget(self.footer)
         lay.addWidget(self.insp_btn)             # right: Details
         self.status = s
@@ -3066,7 +3069,7 @@ class Window(QtWidgets.QMainWindow):
         self.cap_filter.setPlaceholderText(T("e.g. port 443"))
         # Legacy at 1024 in French: the long "Start" word needs the room, or it drops to a row of its own and costs the page one
         tight = not self.style_name() and self.width() < 1100 and mw.CURRENT_LOCALE != "en"
-        self.cap_filter.setFixedWidth(220 if wide else 96 if tight else 120)      # a filter expression needs room to be read
+        self.cap_filter.setFixedWidth(240 if wide else 96 if tight else 120)      # a filter expression needs room to be read
         self.iface_box.setMaximumWidth(150 if tight else 16777215)
         lead = getattr(self, "_lead", "")
         self.state_lead.setText(lead)
@@ -3554,6 +3557,9 @@ class Window(QtWidgets.QMainWindow):
         self.page_mark.set_level(level)
         self.page_mark.setToolTip(T(LEVEL_WORD.get(level, "")))
         self.page_mark.setAccessibleName(T(LEVEL_WORD.get(level, "")))
+        keys = name in ("packets", "connections", "alerts") and not self.beginner_mode and self.width() >= 1366
+        self.key_hint.setText(T("Keys: ↑↓ move, F2 details, Ctrl+K search") if keys else "")
+        self.key_hint.setVisible(keys)
         self.page_mark.setVisible(name != "help")      # its own "?" stands there: two circle icons on one title (imp-A-25)
         self.page_detail.setText(detail)
         self.page_detail.setVisible(bool(detail))

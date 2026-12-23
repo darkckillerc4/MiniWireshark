@@ -37081,6 +37081,7 @@ No release key in this copy, so updates are never installed automatically. ¦ Pa
 %d more below ¦ encore %d ci-dessous ¦ %d más abajo
 Open selected ¦ Ouvrir la sélection ¦ Abrir la selección
 Address given ¦ Adresse attribuée ¦ Dirección asignada
+Keys: ↑↓ move, F2 details, Ctrl+K search ¦ Touches : ↑↓ se déplacer, F2 détails, Ctrl+K rechercher ¦ Teclas: ↑↓ moverse, F2 detalles, Ctrl+K buscar
 Which programs use the network ¦ Quels programmes utilisent le réseau ¦ Qué programas usan la red
 """
 
