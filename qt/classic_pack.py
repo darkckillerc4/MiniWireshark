@@ -1002,7 +1002,8 @@ class ClassicLineChart(QtWidgets.QWidget):
             p.drawText(QtCore.QRect(0, y - afm.height() // 2,
                                     gut - round(6 * s), afm.height()),
                        Qt.AlignRight | Qt.AlignVCenter,
-                       self.fmt(ymax * i / nint, False))
+                       axis_label(ymax * i / nint, ymax) if self.fmt is _rate_fmt
+                       else self.fmt(ymax * i / nint, False))
         full = self.fmt(ymax, True)
         unit = full.split(" ", 1)[1] if " " in full else ""
         self.unit = unit         # said once, in the title
@@ -1158,6 +1159,12 @@ def _tr(s):
     return mw.translate_text(s) if mw is not None else s
 
 
+def axis_label(v, top):
+    """A tick of a rate axis, in the unit of the axis's top: 750 under "1 kB/s" is 0.75, never "750" below "1"."""
+    _v, k = mw._si_scale(top, 5)
+    return f"{v / 1000.0 ** k:g}".replace(".", mw._decimal_mark())
+
+
 def _rate_fmt(v, full):
     """Axis labels and readouts through the core formatter (SI, locale)."""
     t = mw.format_rate(v, axis=not full)
@@ -1305,6 +1312,8 @@ def paint_dashboard(p, w, h, d):
     down, up = down[first:], up[first:]
     span = len(down)
     _box(p, (m, y, cw, ch), k)
+    # nothing was ever read: no axis, no zeros under "Last reading"
+    never = not live and not d.get("devices") and not any(d["bytes_down"]) and not any(d["bytes_up"])
     chart = _DASH.get("chart")
     series = [(_tr("Download") + "  " + (mw.format_rate(_now(down))
                                          if down else ""), down,
@@ -1312,13 +1321,17 @@ def paint_dashboard(p, w, h, d):
               (_tr("Upload") + "  " + (mw.format_rate(_now(up))
                                        if up else ""), up,
                k["chart_up"], True)]
+    if never:
+        series, span = [(label, [], colour, dashed) for label, (_old, _v, colour, dashed) in zip(
+            (_tr("Download"), _tr("Upload")), series)], 20
+    name = "%s · %s" % (_tr("Download"), _tr("Upload")) if never else _tr("Speed right now" if live else "Last reading")
     if chart is None:
         chart = _DASH["chart"] = ClassicLineChart(
             k, _tr("Speed right now" if live else "Last reading"), series, _rate_fmt, floor=1000.0,
             span=span, tr=_tr)
         chart.setAttribute(Qt.WA_DontShowOnScreen, True)
     chart.k = k
-    chart.title = _tr("Speed right now" if live else "Last reading") + (f"  ({chart.unit})" if getattr(chart, "unit", "") else "")
+    chart.title = name + (f"  ({chart.unit})" if getattr(chart, "unit", "") and not never else "")
     chart.resize(cw - 14, ch - 8)
     chart.set_series(series, span)
     dpr = p.device().devicePixelRatioF() if hasattr(
@@ -1327,8 +1340,8 @@ def paint_dashboard(p, w, h, d):
     pm.setDevicePixelRatio(dpr)
     unit_was = getattr(chart, "unit", None)
     chart.render(pm)
-    if chart.unit != unit_was:      # first paint, or the scale moved to another unit: the title names it
-        chart.title = _tr("Speed right now" if live else "Last reading") + (f"  ({chart.unit})" if chart.unit else "")
+    if getattr(chart, "unit", None) != unit_was:      # first paint, or the scale moved to another unit: the title names it
+        chart.title = name + (f"  ({chart.unit})" if chart.unit and not never else "")
         pm.fill(Qt.transparent)
         chart.render(pm)
     p.drawPixmap(QtCore.QPoint(m + 6, y + 4), pm)
@@ -1336,7 +1349,7 @@ def paint_dashboard(p, w, h, d):
     if wide:
         rx, rw = m + cw + 12, w - 2 * m - cw - 12
         _box(p, (rx, y, rw, 112), k)
-        _caption(p, k, rx + 16, y + 10, _tr("Right now" if live else "Last reading"))
+        _caption(p, k, rx + 16, y + 10, _tr("Devices") if never else _tr("Right now" if live else "Last reading"))
         devices = d.get("devices") or []
         online = sum(1 for x in devices if str(x.get("state")) != "GONE"
                      and str(x.get("state")) != "OFFLINE") or len(devices)
@@ -1344,6 +1357,8 @@ def paint_dashboard(p, w, h, d):
                 (_tr("Upload"), mw.format_rate(_now(up))),
                 (_tr("Packets per second"),
                  str(round(_now(pkts)))))
+        if never:
+            rows = tuple((lab, "—") for lab, _v in rows)
         fl, fv = _font(13), _font(16, True, True)
         for i, (lab, val) in enumerate(rows):
             yy = y + 34 + i * 25

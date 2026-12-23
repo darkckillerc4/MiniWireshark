@@ -2524,6 +2524,20 @@ def legacy_dash_checks(win):
             fail(f"legacy dash: {want!r} is not written (cut list without saying so, or shares not of the whole)")
     if [t_ for _a, t_ in cp.rel_ticks(20, str)[0]] != ["-20 s", "-15 s", "-10 s", "-5 s", "now"]:
         fail("legacy chart: the time axis does not end on 'now'")
+    # sizes-R2-04: one unit up the axis, and no chart of nothing before anything was read
+    if [float(cp.axis_label(v, 1000).replace(",", ".")) for v in (0, 250, 500, 750, 1000)] != [0, .25, .5, .75, 1]:
+        fail("legacy chart: the ticks under the top one are written in another unit")
+    drawn.clear()
+    d = dict(bytes_down=[0] * 30, bytes_up=[0] * 30, packets=[0] * 30, devices=[], protocols=[], status={})
+    img = QtGui.QImage(1440, 700, QtGui.QImage.Format_ARGB32_Premultiplied)
+    q = Rec(img)
+    try:
+        cp._live = lambda: False
+        cp.paint_dashboard(q, 1440, 700, d)
+    finally:
+        cp._live = was; q.end()
+    if cp._tr("Last reading") in drawn or "0 B/s" in " ".join(drawn):
+        fail("legacy dash: it shows a 'Last reading' before anything was read")
 
 
 def header_focus_checks(win):
