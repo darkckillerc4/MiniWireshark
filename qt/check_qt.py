@@ -2667,6 +2667,25 @@ def packets_fit_checks(win):
                 fail(f"{style}/{theme}/1024x700/packets: {got} rows of {what}, under six ({wd.viewport().height()} px, row {rh}, widget {wd.height()}, mode {v._mode} {v._tier_now}, win {win.width()}x{win.height()}, min {wd.minimumHeight()}, parent {wd.parentWidget().height()} {type(wd.parentWidget()).__name__})")
 
 
+def bytes_columns_checks(win):
+    """The packet bytes are columns: every look draws them in a fixed-pitch face."""
+    for style, theme, *_ in [x for x in LOOKS if x[0]]:
+        cfg.set("appearance.mode", "Modern"); cfg.set("appearance.modern_style", style); cfg.set("appearance.theme", theme)
+        mw.set_modern("Modern", style); win.apply_style(); win.set_beginner(False); win.goto("packets"); pump(300)
+        fm = QtGui.QFontMetrics(win.tabs["packets"].hex.font())
+        if len({fm.horizontalAdvance(ch * 8) for ch in "i0Wf.:"}) > 1:
+            fail(f"{style}/{theme}/packets: the bytes are in a proportional face, their columns do not line up")
+        v = win.tabs["packets"]
+        for w, h in ((1440, 900), (1024, 700)):
+            win.resize(w, h); pump(250); v.table.selectRow(v.model_.rowCount() - 1); pump(300)
+            hx = v.hex
+            if not hx.isVisible() or not hx.toPlainText():
+                continue
+            lh = hx.blockBoundingRect(hx.document().firstBlock()).height()
+            if hx.horizontalScrollBar().isVisible() or (hx.viewport().height() - hx.document().documentMargin()) % lh > .5:
+                fail(f"{style}/{theme}/{w}/packets: the bytes end on a cut line or run off sideways")
+
+
 def help_fit_checks(win):
     """M-190 M-218: on Help at 1024x700 no button lies on the article or is narrower than its words, and the three
     questions are whole. Run with MW_LANG=fr / es too."""
@@ -3695,6 +3714,7 @@ def check(win):
     root_scale_checks(win)
     fiber_router_checks(win)
     packets_fit_checks(win)
+    bytes_columns_checks(win)
     help_fit_checks(win)
     tools_palette_checks(win)
 

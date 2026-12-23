@@ -1025,6 +1025,58 @@ class WholeRowsTable(QtWidgets.QTableView):
             p.end()
 
 
+class HexView(QtWidgets.QPlainTextEdit):
+    """The packet's bytes: 16 a row, 8 where 16 do not fit (never a sideways bar over the last line), and the view
+    ends on a whole line."""
+
+    raw = b""
+    per = 16
+    rewrapped = None                        # called after the rows changed length (the marked bytes move)
+
+    def show_bytes(self, raw):
+        self.raw = raw
+        self._write()
+
+    def clear(self):
+        self.raw = b""
+        super().clear()
+
+    def _write(self):
+        if self.per == 16:
+            text = mw().hex_dump_lines(self.raw)
+        else:
+            rows = []
+            for i in range(0, len(self.raw), 8):
+                chunk = self.raw[i:i + 8]
+                asc = "".join(chr(b) if 32 <= b < 127 else "." for b in chunk)
+                rows.append(f"{i:04x}  {' '.join(f'{b:02x}' for b in chunk):<23}  {asc}")
+            text = "\n".join(rows)
+        self.setPlainText(text)
+        QtCore.QTimer.singleShot(0, self.fit)
+        if self.rewrapped:
+            self.rewrapped()
+
+    def fit(self):
+        fm = self.fontMetrics()
+        margin = 2 * self.document().documentMargin()
+        bar = self.verticalScrollBar().sizeHint().width()
+        room = self.width() - 2 * self.frameWidth() - bar - margin
+        per = 16 if fm.horizontalAdvance("0" * 71) <= room else 8
+        if per != self.per:
+            self.per = per
+            if self.raw:
+                self._write()
+        line = self.blockBoundingRect(self.document().firstBlock()).height() if self.raw else fm.lineSpacing()
+        avail = self.viewport().height() + self.viewportMargins().bottom() - self.document().documentMargin()
+        spare = int(avail % line) if avail > line > 0 else 0
+        if self.viewportMargins().bottom() != spare:
+            self.setViewportMargins(0, 0, 0, spare)
+
+    def resizeEvent(self, ev):
+        super().resizeEvent(ev)
+        self.fit()
+
+
 class LeftText(QtWidgets.QStyledItemDelegate):
     """Addresses are names, not figures: left-aligned in every look (the shell's table delegate right-aligns anything that looks like a number, which pushed an IP to the far side of its column)."""
 
@@ -1398,7 +1450,8 @@ class PacketsView(QtTab):
         self.detail.setColumnWidth(0, 260)
         self.detail.setUniformRowHeights(True)
         self.detail.currentItemChanged.connect(self._field_picked)
-        self.hex = QtWidgets.QPlainTextEdit()
+        self.hex = HexView()
+        self.hex.rewrapped = lambda: self._field_picked(self.detail.currentItem(), None)
         self.hex.setObjectName("packetHex")
         self.hex.setReadOnly(True)
         self.hex.setLineWrapMode(QtWidgets.QPlainTextEdit.NoWrap)
@@ -1487,13 +1540,19 @@ class PacketsView(QtTab):
         for i in (2, 3):                       # the room is back (a first, narrow layout cut them): regrow to the look's width
             if i in self._cw and i in shown:
                 t.setColumnWidth(i, self._cw[i])
-        used = sum(t.columnWidth(i) for i in shown if i != info)
         keep = 200 if self._mode == "margin" else 240
+        low = 110
+        if self._mode == "strip":              # Scope's short list: a device's name is whole before the sentence gets its width
+            fm, rows = t.fontMetrics(), self.model_.rows[-200:]
+            low = min(170, max([110] + [fm.horizontalAdvance(str(self.model_.data(self.model_.index(r, i)) or "")) + 18
+                                        for i in (2, 3) for r in range(self.model_.rowCount() - len(rows), self.model_.rowCount())]))
+            keep = 90 if self._tier_now == "short" else keep
+        used = sum(t.columnWidth(i) for i in shown if i != info)
         short = used + keep - avail
         if short > 0:
             for i in (2, 3):
                 if i in shown and short > 0:
-                    cut = min(short, max(0, t.columnWidth(i) - 110))
+                    cut = min(short, max(0, t.columnWidth(i) - low))
                     t.setColumnWidth(i, t.columnWidth(i) - cut)
                     short -= cut
             for i in (6, 5, 1):                 # the time too: all three are in the packet's details
@@ -1503,7 +1562,7 @@ class PacketsView(QtTab):
                     self._dropped.append(i)
             for i in (2, 3):                    # a narrow pane: the sentence about the packet still shows (M-118)
                 if i in shown and short > 0:
-                    cut = min(short, max(0, t.columnWidth(i) - 90))
+                    cut = min(short, max(0, t.columnWidth(i) - (90 if self._mode != "strip" else low)))
                     t.setColumnWidth(i, t.columnWidth(i) - cut)
                     short -= cut
 
@@ -1925,7 +1984,8 @@ class PacketsView(QtTab):
         f_det.setMinimumHeight(84); f_hex.setMinimumHeight(72); f_tab.setMinimumHeight(110)   # short windows: the panes shrink and scroll inside their frames
         # 16 bytes a row and their letters, whole: a sideways scroll bar lay over the last line; a field and its value
         line = QtGui.QFontMetrics(self.hex.font()).horizontalAdvance("0" * 71) + 44
-        f_hex.setMinimumWidth(max(500, line) if mode == "log" else 500); f_det.setMinimumWidth(320)
+        narrow = short and mode == "strip"      # 8 bytes a row there (HexView), so the list keeps its names whole
+        f_hex.setMinimumWidth(max(500, line) if mode == "log" else 360 if narrow else 500); f_det.setMinimumWidth(320)
         for f in (f_det, f_hex):                # Root, short: the rows start right under the frame's title
             f.tight = short and mode == "log"
             f.restyle()
@@ -2019,7 +2079,11 @@ class PacketsView(QtTab):
         if grid is not None:
             self.table.setGridStyle(grid)
         self.num_font = c.nf(13)
-        self.hex.setFont(c.mono(12))
+        # the bytes stand in columns, so a fixed-pitch face in every look; a sheet, because the app's "QWidget {font-family}" beats setFont
+        self.hex.setStyleSheet("QPlainTextEdit { font-family:'Cascadia Mono','Consolas','Menlo','DejaVu Sans Mono',monospace;"
+                               " font-size:%dpx; }" % c.mono(12).pixelSize())
+        self.hex.ensurePolished()
+        QtCore.QTimer.singleShot(0, self.hex.fit)
         phos = self.win.style_name() == "Phosphor"
         self.mono_font = c.mono(12) if phos else None
         self.detail.setFont(c.mono(12) if phos else self.table.font())
@@ -2086,8 +2150,7 @@ class PacketsView(QtTab):
                 it_ += 1
         self.detail.expandToDepth(0)
         self._raw = d.get("raw") or b""
-        self.hex.setPlainText(mw().hex_dump_lines(self._raw)
-                              if self._raw else "")
+        self.hex.show_bytes(self._raw)
 
     def _field_picked(self, cur, _prev):
         """A field is selected: its bytes are marked in the byte pane."""
@@ -2101,13 +2164,15 @@ class PacketsView(QtTab):
             fmt.setForeground(QtGui.QColor(self.win.tok("accent_fg")
                                            if self.win.tok("accent_fg")
                                            else "#ffffff"))
+            per = self.hex.per
+            asc = 3 * per + 7                   # offset, two spaces, the hex, two spaces: where the letters start
             for i in range(int(off), min(int(off) + ln, len(self._raw))):
-                line, col = divmod(i, 16)
-                for base in (6 + 3 * col, 55 + col):
+                line, col = divmod(i, per)
+                for base in (6 + 3 * col, asc + col):
+                    start = line * (asc + per + 1) + base
                     cur_ = self.hex.textCursor()
-                    cur_.setPosition(line * 72 + base)
-                    cur_.setPosition(line * 72 + base + (2 if base < 55
-                                                         else 1),
+                    cur_.setPosition(start)
+                    cur_.setPosition(start + (2 if base < asc else 1),
                                      QtGui.QTextCursor.KeepAnchor)
                     es = QtWidgets.QTextEdit.ExtraSelection()
                     es.cursor, es.format = cur_, fmt
