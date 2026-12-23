@@ -638,11 +638,14 @@ class RowsView(QtTab):
             self.adv.append(box)
         return c
 
-    def later(self, fl, label, adv=True):
-        """A control whose work is still in the classic window: shown, explained, not live."""
-        b = qa.later_button(fl, T(label))
-        if adv:
-            self.adv.append(b)
+    def classic_menu(self, fl, labels):
+        """The work that is still in the classic window: one "More" menu whose entries go there, never dead buttons."""
+        b = QtWidgets.QPushButton(T("More")); b.setAccessibleName(T("More"))
+        b.setToolTip(T(CLASSIC))
+        m = QtWidgets.QMenu(b)
+        for label in labels:
+            m.addAction(T("%s: open the classic window") % T(label).rstrip("\u2026."), self.win.open_classic)
+        b.setMenu(m); fl.addWidget(b); self.adv.append(b)
         return b
 
     def tip(self, d):
@@ -931,7 +934,7 @@ class DevicesView(RowsView):
         self.details = QtWidgets.QPushButton(T("Details"))
         self.details.clicked.connect(self._open)
         fl.addWidget(self.details)
-        self.merge = qa.later_button(fl, T("Merge devices…")); self.adv.append(self.merge)
+        self.merge = self.classic_menu(fl, ["Merge devices…"])
 
     def _hint(self):
         return "Name or maker…" if ctx_beg(self) else "Filter: name, IP, MAC, maker…"

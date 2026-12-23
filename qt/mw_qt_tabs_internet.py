@@ -71,8 +71,8 @@ class WebsitesView(NetView):
         self.cat = self.combo(fl, "Category:", ["Any category", "Advertising", "Analytics", "Tracking", "Social", "CDN",
                                                 "Content", "Uncategorised"], "Category", adv=True)
         self.sort = self.combo(fl, "Sort:", list(self.SORTS), "Sort websites", adv=True)
-        self.local = self.later(fl, "Local services")
-        fl.keep_together(self.sort, self.local)              # M-094: never "Local services" alone on a line
+        self.more = self.classic_menu(fl, ["Local services"])
+        fl.keep_together(self.sort, self.more)               # M-094: never a lone button on a line
         self.q.setMinimumWidth(170)
         for c in (self.dev, self.src, self.ev, self.enc, self.cat, self.sort):     # M-094: one row, not two
             self._snug(c)
@@ -174,7 +174,7 @@ class WebsitesView(NetView):
     def controls(self):
         return self.controls_of("websites", [("search", self.q), ("device", self.dev), ("source", self.src),
                                              ("evidence", self.ev), ("security", self.enc), ("category", self.cat),
-                                             ("sort", self.sort), ("local", self.local)])
+                                             ("sort", self.sort), ("more", self.more)])
 
 
 @register_tab
@@ -190,13 +190,12 @@ class ConnectionsView(NetView):
         self.dev_combo(fl)
         self.st = self.combo(fl, "Status:", ["All", "Open", "Finished", "Reset", "Not encrypted"], "Status")
         self.sort = self.combo(fl, "Sort:", list(self.SORTS), "Sort connections")
-        self.group = self.later(fl, "Group by…")
-        self.tech = self.later(fl, "Technical columns")
-        self.mail = self.later(fl, "Mail only")
         self.dns = base.bars().Toggle(T("Show name lookups"), T("lookups"))  # round 7: router lookups were half the rows
         self.dns.setToolTip(T("Website-name lookups sent to your router. Normal, and hidden unless you ask."))
         self.dns.toggled.connect(self.rebuild)
         fl.addWidget(self.dns)
+        self.more = self.classic_menu(fl, ["Group by…", "Technical columns", "Mail only"])
+        fl.keep_together(self.dns, self.more)
 
     def rows(self):
         mw = qa.mw; tab = mw.ConnectionsTab
@@ -208,7 +207,7 @@ class ConnectionsView(NetView):
         if not self.dns.isChecked():
             flows = [f for f in flows if not (f.remote_port == 53 and not f.remote_public)]
         s = self.sort.currentIndex()
-        flows.sort(key=[lambda f: -f.last_seen, lambda f: -(f.bytes_in + f.bytes_out), lambda f: -f.duration][s])
+        flows.sort(key=[lambda f: -f.first_seen, lambda f: -(f.bytes_in + f.bytes_out), lambda f: -f.duration][s])
         out = []
         for f in flows[:3000]:
             v = tab.values(sh, f)
@@ -266,8 +265,7 @@ class ConnectionsView(NetView):
 
     def controls(self):
         return self.controls_of("connections", [("search", self.q), ("device", self.dev), ("status", self.st),
-                                                ("sort", self.sort), ("group", self.group), ("tech", self.tech),
-                                                ("mail", self.mail), ("lookups", self.dns)])
+                                                ("sort", self.sort), ("lookups", self.dns), ("more", self.more)])
 
 
 @register_tab
@@ -285,10 +283,6 @@ class RemoteView(NetView):
         fl.addWidget(self.geo)
         self.geo_state = QtWidgets.QLabel(T("On") if self.geo.isChecked() else T("Off"))     # the switch's state in a word
         fl.addWidget(self.geo_state)
-        self.test = self.later(fl, "Test lookup service", adv=False)
-        self.retry = self.later(fl, "Retry failed")
-        self.test.setToolTip(T("Test the lookup service") + ". " + T(base.CLASSIC))
-        self.retry.setToolTip(T("Retry the lookups that failed") + ". " + T(base.CLASSIC))
         self.q = self.search(fl, "Search: IP, name, country, provider…", "Search Internet hosts")
 
     def build(self):
@@ -301,7 +295,8 @@ class RemoteView(NetView):
         self.classic_btn.setStyleSheet("QPushButton{border:none;background:transparent;text-decoration:underline;padding:4px 2px;}")
         self.classic_btn.setToolTip(T("Closes this window and opens the classic one."))
         self.classic_btn.clicked.connect(self.win.open_classic)
-        h.addWidget(self.geo_note, 1); h.addWidget(self.classic_btn, 0, Qt.AlignTop)
+        self.geo_note.setMaximumWidth(self.geo_note.fontMetrics().horizontalAdvance(self.geo_note.text()) + 24)
+        h.addWidget(self.geo_note, 1); h.addWidget(self.classic_btn, 0, Qt.AlignTop); h.addStretch(0)     # the link follows its sentence
         self.layout().insertWidget(1, box)
 
     def rows(self):
@@ -352,5 +347,5 @@ class RemoteView(NetView):
             m.addAction(T("Website") + " — " + r.domain, lambda: self.win.goto("websites", r.domain))
 
     def controls(self):
-        return self.controls_of("remote", [("geoip", self.geo), ("test", self.test), ("retry", self.retry),
+        return self.controls_of("remote", [("geoip", self.geo),
                                            ("search", self.q), ("classic", self.classic_btn)])

@@ -3131,9 +3131,9 @@ def m4b_checks(win):
         for w, h in ((1024, 700), (1440, 900)):
             win.resize(w, h); win.goto("websites"); pump(500)
             v = win.tabs["websites"]
-            mid = [q.mapTo(v, QtCore.QPoint(0, q.height() // 2)).y() for q in (v.sort, v.local)]
+            mid = [q.mapTo(v, QtCore.QPoint(0, q.height() // 2)).y() for q in (v.sort, v.more)]
             if abs(mid[0] - mid[1]) > 16:
-                fail(f"{style} websites {w}: Local services stands alone under Sort")
+                fail(f"{style} websites {w}: More stands alone under Sort")
 
 
 def state_contrast_checks(win):
@@ -3743,6 +3743,23 @@ def n2_alert_words(win):
                     fail(f"alerts: advice not translated ({loc}): {s_!r}")
 
 
+def n2_list_controls(win):
+    """R2 (brutal-R2-06, -08): no button in the list toolbars that can never be pressed; "Newest first" is by the start."""
+    import mw_qt_tabs_devices as devs
+    for name in ("devices", "websites", "connections", "remote"):
+        win.set_beginner(False); win.goto(name); pump(300)
+        v = win.tabs[name]
+        for b in v.findChildren(QtWidgets.QPushButton):
+            if b.isVisibleTo(v) and not b.isEnabled() and devs.T(devs.CLASSIC) in (b.toolTip(), b.accessibleDescription()) \
+                    or b.isVisibleTo(v) and b.accessibleDescription() == qa.NOT_YET_text():
+                fail(f"{name}: a button that can never be pressed: {b.text()!r}")
+    v = win.tabs["connections"]
+    v.sort.setCurrentIndex(0)
+    started = [win.tabs["connections"].model.flows.get(d["key"]).first_seen for d in v.rows()]
+    if started != sorted(started, reverse=True):
+        fail("connections: 'Newest first' is not in the order the connections started")
+
+
 def check(win):
     if os.environ.get("MW_N2_ONLY"):
         pump(int(float(os.environ.get("MW_SETTLE", "0")) * 1000))
@@ -4034,7 +4051,7 @@ def check(win):
     app.quit()
 
 
-N2_CHECKS = [n2_list_cuts, n2_alert_selected, n2_alert_words]
+N2_CHECKS = [n2_list_cuts, n2_alert_selected, n2_alert_words, n2_list_controls]
 
 
 def main():
