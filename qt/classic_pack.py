@@ -1184,8 +1184,8 @@ def _font(px, bold=False, tnum=False, scale=1.0):
 def need_dashboard(w):
     """Minimum content height at width w."""
     if w < 1000:        # fits a 1024 x 690 window without a scroll bar
-        return 24 + 56 + 190 + 12 + 52 + 12 + 140 + 16
-    return 24 + 76 + 12 + 300 + 12 + 210 + 24
+        return 24 + 56 + 146 + 12 + 52 + 12 + 130 + 16
+    return 24 + 76 + 250 + 12 + 200 + 24
 
 
 def _box(p, r, k, fill=None):
@@ -1298,7 +1298,11 @@ def paint_dashboard(p, w, h, d):
         p.drawText(QtCore.QPointF(m + 18, m + fm.height() + 4 + bfm.ascent() + i * bfm.lineSpacing()), line)
     wide = w >= 1000
     y = m + (76 if wide else 56) + extra
-    ch = 300 if wide else 190 - extra          # narrow: the page still ends on the first screen
+    # the chart gives up height before the page scrolls: the protocols panel keeps its rows and its bottom edge on the screen
+    if wide:
+        ch = max(250, min(300, int(h - y - 12 - 200 - 24)))
+    else:
+        ch = max(146, min(190 - extra, int(h - y - 12 - 52 - 12 - 130 - 16)))
     cw = int((w - 2 * m - 12) * (0.64 if wide else 1.0))
     # ---- chart panel
     down, up = list(d["bytes_down"]), list(d["bytes_up"])
@@ -1330,6 +1334,7 @@ def paint_dashboard(p, w, h, d):
             k, _tr("Speed right now" if live else "Last reading"), series, _rate_fmt, floor=1000.0,
             span=span, tr=_tr)
         chart.setAttribute(Qt.WA_DontShowOnScreen, True)
+    chart.setMinimumHeight(0)
     chart.k = k
     chart.title = name + (f"  ({chart.unit})" if getattr(chart, "unit", "") and not never else "")
     chart.resize(cw - 14, ch - 8)
@@ -1372,13 +1377,13 @@ def paint_dashboard(p, w, h, d):
         by = y + 112 + 12
         _box(p, (rx, by, rw, ch - 124), k)
         _caption(p, k, rx + 16, by + 10, _tr("Busiest devices (download + upload)"))
-        n = max(1, int((ch - 124 - 40) // 40))
+        n = max(1, int((ch - 124 - 40) // 36))
         if len(devices) > n:
-            n = max(1, int((ch - 124 - 58) // 40))
+            n = max(1, int((ch - 124 - 58) // 36))
         busiest = sorted(devices, key=lambda x_: -(x_["up"] + x_["down"]))
         rows = [(x["name"], x["up"] + x["down"]) for x in busiest[:n]]
         total = sum(x["up"] + x["down"] for x in devices) or 1      # one scale with the Devices page: share of the whole
-        _bars(p, k, rx + 16, by + 34, rw - 32, rows, 40, k["chart_down"], top=total, share=True)
+        _bars(p, k, rx + 16, by + 34, rw - 32, rows, 36, k["chart_down"], top=total, share=True)
         if len(devices) > len(rows):
             _more(p, k, rx + 16, by + ch - 124 - 10, len(devices) - len(rows))
     else:                       # narrow: the same three figures in a strip
@@ -1401,7 +1406,7 @@ def paint_dashboard(p, w, h, d):
         ch = 52
     # ---- protocols
     py = y + ch + 12
-    ph = max(210 if wide else 140, int(h - py - (24 if wide else 16)))    # the box takes the rest of the page: no half-empty Dashboard
+    ph = max(200 if wide else 130, int(h - py - (24 if wide else 16)))    # the box takes the rest of the page: no half-empty Dashboard
     _box(p, (m, py, w - 2 * m, ph), k)
     _caption(p, k, m + 16, py + 10, _tr("What's using the network"))
     f12 = _font(12)
@@ -1410,8 +1415,8 @@ def paint_dashboard(p, w, h, d):
     note = _tr("Bars are relative to the busiest.")
     p.drawText(QtCore.QPointF(w - m - 16 - QtGui.QFontMetrics(f12)
                               .horizontalAdvance(note), py + 24), note)
-    cols = 2 if wide else 1
-    gap_ = 50 if wide else 32
+    cols = 2
+    gap_ = (50 if ph >= 214 else 44) if wide else (32 if ph >= 150 else 28)
     per = max(3, min(5, int((ph - 44) // gap_)))
     every = _plain_protocols(d.get("protocols") or [])
     prot = [(n_, b) for n_, b in every[:per * cols]]
@@ -1424,7 +1429,13 @@ def paint_dashboard(p, w, h, d):
         note = _tr("Other protocols: %d") % (len(every) - len(prot))
         p.setFont(f12)
         p.setPen(_hex(k["muted_fg"]))
-        p.drawText(QtCore.QPointF(m + 16, py + 36 + per * gap_ + 4), note)
+        under = py + 36 + per * gap_ + 8
+        if under + 6 <= py + ph:
+            p.drawText(QtCore.QPointF(m + 16, under), note)
+        else:           # a low panel: the note stands after the title, never across the bottom edge
+            f13 = _font(13, True)
+            tx_ = m + 16 + QtGui.QFontMetrics(f13).horizontalAdvance(_tr("What's using the network")) + 18
+            p.drawText(QtCore.QPointF(tx_, py + 24), note)
     p.restore()
 
 

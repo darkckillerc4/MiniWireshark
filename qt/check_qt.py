@@ -4378,6 +4378,7 @@ def check(win):
     terminal_chrome_checks(win)
     scope_dash_checks(win)
     sources_below_checks(win)
+    legacy_dash_fit_checks(win)
     for f in N2_CHECKS:
         f(win)
     pump(int(float(os.environ.get("MW_SETTLE", "0")) * 1000))      # the demo's late device (45 s) joins before any look is judged: the 7-tile Map is the tight one
@@ -4607,7 +4608,24 @@ def sources_below_checks(win):
             fail(f"{style}/{theme}/1024x700/sources: {shown} of {t.pm.rowCount()} records shown, the line under them says {said!r}")
 
 
-N3_CHECKS = [packets_fit_checks, sources_below_checks]
+def legacy_dash_fit_checks(win):
+    """imp-C-R2-04: the Classic-look Dashboard fits 1440x900 and 1024x700 with no scroll bar, in both modes."""
+    for ux, theme in (("Old", "Light"), ("Modern", "Light")):
+        cfg.set("appearance.ux", ux); cfg.set("appearance.mode", "Legacy"); cfg.set("appearance.theme", theme)
+        mw.set_modern("Legacy", "Sleek"); win.apply_style()
+        for beg in (False, True):
+            win.set_beginner(beg); pump(150)
+            for w_, h_ in ((1024, 700), (1440, 900)):
+                for _ in range(2):
+                    win.resize(w_, h_); pump(250)
+                win.goto("dash"); pump(900)
+                v = win.tabs["dash"]
+                if v.canvas.height() > v.scroll.viewport().height():
+                    fail(f"Legacy {ux}/{w_}x{h_}{'/beginner' if beg else ''}/dash: the page is {v.canvas.height()} px in a {v.scroll.viewport().height()} px view")
+    win.set_beginner(False); cfg.set("appearance.mode", "Modern")
+
+
+N3_CHECKS = [packets_fit_checks, sources_below_checks, legacy_dash_fit_checks]
 
 
 def main():
