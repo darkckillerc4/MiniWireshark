@@ -707,7 +707,6 @@ class AlertsView(QtTab):
         if a is None or d is None:
             self.card.setVisible(False); self.list.relayout(); return
         self.card.setVisible(True)
-        info = txt().MEANING.get(a.kind, txt().GENERIC)
         dev = self.model.registry.by_key.get(a.device_key)
         mine = a.reason.startswith("This computer ") or bool(
             dev and (dev.device_class == "This computer" or (dev.ip and dev.ip in self.model.my_ips)))
