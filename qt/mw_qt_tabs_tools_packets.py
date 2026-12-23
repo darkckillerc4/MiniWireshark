@@ -408,7 +408,7 @@ class LaneDelegate(_OneCol):
         tx(c, p, x2 + 12, r.y() + r.height() * .5, rn, sf, t["text"], rw - 12)
         info = v.model_.data(idx.siblingAtColumn(7))
         mid = (x1 + x2) / 2
-        tx(c, p, mid, r.y() + r.height() * .34, "%s  %s  ·  %s B" % (d["proto"], info, d["length"]), c.f(12), t["text"] if sel else t["muted"], x2 - x1 - 28, "c")
+        tx(c, p, mid, r.y() + r.height() * .34, "%s  %s  ·  %s B  ·  %s%s" % (d["proto"], info, d["length"], v.time_text(d), " s" if v.ctx.time_zero() else ""), c.f(12), t["text"] if sel else t["muted"], x2 - x1 - 28, "c")
         ay = r.y() + r.height() * .76
         a0, a1 = (x2 - 4, x1 + 4) if coming else (x1 + 4, x2 - 4)
         p.setPen(QtGui.QPen(QtGui.QColor(col), 2.2))
@@ -484,7 +484,7 @@ class TypeHead(QtWidgets.QWidget):
             x0, w1, xm, wm, xl, xt = type_geo(W)
             tx(c, p, x0, y, T("From \u2192 to"), f, mu, w1)
             tx(c, p, xm, y, T("Protocol and what it is"), f, mu, wm)
-            tx(c, p, xl, y, T("Length"), f, mu, 70, "r")
+            tx(c, p, xl, y, T("Length") + " (B)", f, mu, 90, "r")
             tx(c, p, xt, y, tm, f, mu, 90, "r")
             c.eng.hline(p, 0, W, self.height() - .5, t["text"], 1)
             p.end()
@@ -520,8 +520,8 @@ class TypeDelegate(_OneCol):
             tx(c, p, r.x() + x0, cy, arrow_text(v, d), c.f(13, True), fg, w1)
             info = v.model_.data(idx.siblingAtColumn(7))
             tx(c, p, r.x() + xm, cy, "%s  /  %s" % (d["proto"], info), c.f(12), mu, wm)
-            tx(c, p, r.x() + xl, cy, "%s B" % d["length"], c.nf(13, True), fg, 70, "r")
-            tx(c, p, r.x() + xt, cy, v.time_text(d) + (" s" if v.ctx.time_zero() else ""), c.nf(12), mu, 90, "r")
+            tx(c, p, r.x() + xl, cy, str(d["length"]), c.nf(13, True), fg, 70, "r")     # the units are in the head (M-181)
+            tx(c, p, r.x() + xt, cy, v.time_text(d), c.nf(12), mu, 90, "r")
             p.restore()
             return
         tx(c, p, r.x() + 70, r.center().y(), str(d["no"]), c.nf(24, True), fg, 66, "r")

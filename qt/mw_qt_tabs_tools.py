@@ -1315,6 +1315,8 @@ class PacketsView(QtTab):
         self.expr = QtWidgets.QLineEdit()
         self.expr.setMinimumWidth(260)
         self.expr.setObjectName("filterExpr")
+        # also in its own sheet: leaving a look whose sheet set a min-width reset the widget's to 0, and the field shrank to 140 px (M-242)
+        self.expr.setStyleSheet("QLineEdit#filterExpr { min-width: 230px; }")
         self.expr.setClearButtonEnabled(True)
         self.expr.setAccessibleName(T("Display filter"))
         self.expr.setPlaceholderText(T("Example: port:443"))
@@ -1332,6 +1334,19 @@ class PacketsView(QtTab):
         pl.setSpacing(8)
         pl.addWidget(self.expr, 1)
         pl.addWidget(self.apply_btn)
+        self.syntax_btn = QtWidgets.QToolButton(text="?")      # the codes, one click away (M-256): a tooltip on the field was hidden knowledge
+        self.syntax_btn.setAccessibleName(T("How to write a filter"))
+        self.syntax_btn.setToolTip(self.expr.toolTip())
+        self.syntax_btn.setFocusPolicy(Qt.StrongFocus)
+        self.syntax_btn.setCursor(Qt.PointingHandCursor)
+        self.syntax_btn.setFixedSize(qa.CONTROL_H, qa.CONTROL_H)
+        self.syntax_btn.clicked.connect(lambda *_: QtWidgets.QToolTip.showText(
+            self.syntax_btn.mapToGlobal(QtCore.QPoint(0, self.syntax_btn.height())), self.expr.toolTip(), self.syntax_btn))
+        pl.addWidget(self.syntax_btn)
+        self.count_inline = empty_line()
+        self.count_inline.setWordWrap(False)
+        self.count_inline.hide()
+        pl.addWidget(self.count_inline)
         bar.addWidget(pair_w, role="filter")
         self.follow = bars().Toggle(T("Follow new packets"), T("follow"))
         self.follow.setChecked(True)
@@ -1496,6 +1511,7 @@ class PacketsView(QtTab):
     def controls(self):
         return [("packets.filter", self.expr), ("packets.apply",
                                                 self.apply_btn),
+                ("packets.syntax", self.syntax_btn),
                 ("packets.follow", self.follow),
                 ("packets.table", self.table),
                 ("packets.detail", self.detail),
@@ -1643,6 +1659,7 @@ class PacketsView(QtTab):
         shown, total = self.model_.rowCount(), self.ctl.count
         self.count.setText(qa.count_text(shown, max(total, shown),
                                          "packet", "packets"))
+        self.count_inline.setText(self.count.text())
         if shown:
             sk().show_empty(self.table, False)
         elif self.filter is not None and total:
@@ -1714,7 +1731,10 @@ class PacketsView(QtTab):
             old_desk.setParent(None)
             old_desk.deleteLater()
             self._desk = None
-        f_tab.title = "" if self.win.style_name() == "Swiss" else T("Packets")   # the page head already says it
+        st_ = self.win.style_name()
+        f_tab.title = "" if st_ == "Swiss" else T("Captured packets") if st_ == "Atlas" else T("Packets")   # the page head already says it (M-175)
+        self.apply_btn.setStyleSheet("QPushButton { border:1px solid %s; min-height:26px; max-height:26px; padding:0 12px; text-decoration:none; }"
+                                     % self.win.tok("muted") if st_ in ("Atlas", "Swiss") else "")      # a button, not an underlined word
         quiet_head(self, "Every packet, with its fields and bytes.")
         if getattr(self, "type_head", None) is None:
             self.type_head = pk().TypeHead(self)
@@ -1871,13 +1891,15 @@ class PacketsView(QtTab):
             f_tab.title = ""
             self.tabs_w.setCornerWidget(self.count, Qt.TopRightCorner)
             self.count.show()
-        elif short and mode == "log":           # Root, short: the count ends the command line; its own row cost the fields one
-            self.bar.addWidget(self.count)
-            self.count.show()
-        elif self.count.parentWidget() is self.tabs_w or self.count.parentWidget() is self.bar:
-            if self.count.parentWidget() is self.tabs_w:
-                self.tabs_w.setCornerWidget(None, Qt.TopRightCorner)
+        elif self.count.parentWidget() is self.tabs_w:
+            self.tabs_w.setCornerWidget(None, Qt.TopRightCorner)
             self.layout().addWidget(self.count)
+            self.count.show()
+        inline = short and mode == "log"        # Root, short: the count ends the command line; its own row cost the fields one
+        self.count_inline.setVisible(inline)
+        if inline:
+            self.count.hide()
+        elif not (short and mode == "rail"):
             self.count.show()
         self.detail.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff if short else Qt.ScrollBarAsNeeded)
         self.layout().setSpacing(4 if short else 8)
