@@ -505,6 +505,11 @@ class TypeHead(QtWidgets.QWidget):
         self.view = view
         self.setFixedHeight(22)
 
+    def row_span(self):
+        vp = self.view.table.viewport()
+        off = vp.mapTo(self.view, QtCore.QPoint(0, 0)).x() - self.mapTo(self.view, QtCore.QPoint(0, 0)).x()
+        return off, vp.width()
+
     def paintEvent(self, _ev):
         v = self.view
         c = sk().ctx(v.win)
@@ -512,7 +517,9 @@ class TypeHead(QtWidgets.QWidget):
         p = QtGui.QPainter(self)
         p.setRenderHint(QtGui.QPainter.Antialiasing)
         f, mu = c.f(11, True), t["muted"]
-        W, y = self.width(), self.height() / 2 - 1
+        off, W = self.row_span()                        # the rows' own left and width: a scroll bar set the heads 6 px off (imp-A-33)
+        y = self.height() / 2 - 1
+        p.translate(off, 0)
         if self.mode == "rail":
             x1, x2, rw = lane_geo(W)
             tx(c, p, 14, y, T("Packet"), f, mu, 70)

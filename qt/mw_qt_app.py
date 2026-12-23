@@ -3554,6 +3554,7 @@ class Window(QtWidgets.QMainWindow):
         self.page_mark.set_level(level)
         self.page_mark.setToolTip(T(LEVEL_WORD.get(level, "")))
         self.page_mark.setAccessibleName(T(LEVEL_WORD.get(level, "")))
+        self.page_mark.setVisible(name != "help")      # its own "?" stands there: two circle icons on one title (imp-A-25)
         self.page_detail.setText(detail)
         self.page_detail.setVisible(bool(detail))
         tab = self.tabs.get(name)
@@ -4958,6 +4959,8 @@ def chrome_qss(k, look):
             background:{mix(bg, fg, .04)}; border:1px solid {k['border']}; }}
         {HB} {{ background:transparent; border:1px solid transparent;
             color:{k['muted']}; }}
+        {H} QToolButton#segment:checked {{ background:{fg}; color:{bg};
+            border:1px solid {fg}; }}
         """,
         "Signal / Voltage": f"""
         {H} {{ background:{fg}; border:0; border-bottom:4px solid {acc}; }}

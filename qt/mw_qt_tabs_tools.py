@@ -2160,6 +2160,8 @@ class PacketsView(QtTab):
         if mode == "type" and not self.win.beginner_mode:
             base = 30                          # Advanced Swiss: compact one-line rows (a pro scans a capture), see type_compact
         self.dl_type.ROW = base if mode == "type" else self.dl_type.ROW
+        # Sleek's list stands in a card: a second frame inside it was a box in a box (imp-A-04)
+        t.setStyleSheet("QTableView { border:0; }" if mode == "mail" else "")
         t.base_rh = base                       # the row height the look wants; the table shares its height out whole
         t.verticalHeader().setDefaultSectionSize(base)
         one = {"mail": self.dl_mail, "rail": self.dl_rail, "type": self.dl_type, "log": self.dl_log}
@@ -3374,6 +3376,8 @@ class HelpView(QtTab):
         esc = qa.QtInspector._esc
         c = sk().ctx(self.win)
         voice = "font-family:%s;font-size:14px" % c.eng.rich_css(c.st, "mono") if c.st in ("Root", "Phosphor") else "font-size:15px"
+        if c.st == "Atlas":                  # the field guide's one voice: serif, as its headings and index (imp-A-25)
+            voice = "font-family:%s;font-size:15px" % c.eng.rich_css(c.st, "serif")
         if c.st == "Root" and not c.beg:
             voice += ";margin-left:32px"
         head_ = hm().heading_html(c, shown, n)

@@ -4675,7 +4675,29 @@ def timeline_bar_checks(win):
     win.set_beginner(False)
 
 
-N3_CHECKS = [packets_fit_checks, sources_below_checks, legacy_dash_fit_checks, timeline_bar_checks]
+def craft_checks(win):
+    """imp-A-01/04/25/33: one edge on Sleek's mode pill, no box in a box round its packet list, one circle icon on the Help
+    title, and Swiss's column heads end where their figures end."""
+    for style, theme in (("Sleek", "Light"), ("Atlas", "Light"), ("Swiss", "Light")):
+        cfg.set("appearance.mode", "Modern"); cfg.set("appearance.modern_style", style); cfg.set("appearance.theme", theme)
+        mw.set_modern("Modern", style); win.apply_style(); win.set_beginner(False); win.resize(1280, 800); pump(200)
+        win.goto("help"); pump(300)
+        if win.page_mark.isVisible():
+            fail(f"{style}/help: a second circle icon beside the Help title")
+        win.goto("packets"); pump(500)
+        v = win.tabs["packets"]
+        if style == "Sleek" and "border:0" not in v.table.styleSheet():
+            fail("Sleek/packets: the list has a frame of its own inside its card")
+        if style == "Swiss":
+            off, w = v.type_head.row_span()
+            vp = v.table.viewport()
+            if w != vp.width() or off + w != vp.mapTo(v, QtCore.QPoint(vp.width(), 0)).x() - v.type_head.mapTo(v, QtCore.QPoint(0, 0)).x():
+                fail("Swiss/packets: the column heads do not span the rows they name")
+    if "QToolButton#segment:checked" not in QtWidgets.QApplication.instance().styleSheet() + win.styleSheet():
+        fail("the mode switch has no checked form")
+
+
+N3_CHECKS = [packets_fit_checks, sources_below_checks, legacy_dash_fit_checks, timeline_bar_checks, craft_checks]
 
 
 def main():
