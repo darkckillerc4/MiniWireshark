@@ -3603,6 +3603,9 @@ def m4a_security_checks(win):
                 fail(f"{tag}: no card offers 'Show me which device'")
                 continue
             view.text.scrollTo(view.text.pm.index(view.text.pm.items.index(items[0]), 0)); view.text.viewport().repaint(); pump(100)
+            items = [it for it in view.text.pm.items if it.get("_btn") is not None]     # the demo may refill the list meanwhile
+            if not items:
+                fail(f"{tag}: the card's button went away"); continue
             btn = items[0]["_btn"]
             holder = btn.parentWidget()
             if btn.width() < btn.sizeHint().width() or not holder.rect().contains(btn.geometry()) or btn.y() < 20:
