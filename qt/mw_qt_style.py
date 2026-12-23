@@ -1456,6 +1456,8 @@ def signal(p, D, t, dark, st, w, h):
     text(p, cx_ + cw, cy, D.span_label(), font(st, T12), t["muted"], "r", raw=True)
     hline(p, cx_, cx_ + cw, cy + 22, ink, 2)
     chh = max(200, min(h - cy - 68 - 56 - 130, 860))      # a tall window's room goes to the chart (sizes-17)
+    if vh_:      # a short window (1280x720): the time labels stand whole above the fold
+        chh = max(120, min(chh, int(vh_ - cy - 68 - 34)))
     mirror(p, (cx_ + 64, cy + 68, cw - 64, chh), D, t, dark, st, line=2, step=True, fill=0, band=False, dn_col=t["s1"], up_col=t["s2"], up_strip=True)
     ky = cy + 68 + chh + 52
     if ky + 52 <= min(h, STATE.get("vh") or h) - 4:      # the three figures show whole or not at all (a short window drops them: the head and the chart say the same)
@@ -1648,7 +1650,7 @@ def scope(p, D, t, dark, st, w, h):
     iy += 34
     # gauges
     short = 0 < (STATE.get("vh") or 0) < 600      # a window under 800 px high: the dials become one line and the trace gets the height
-    gr = min(88, int(iw / 3 / 2.4)) if not narrow else 48
+    gr = min(130 if (STATE.get("vh") or 0) >= 1000 else 88, int(iw / 3 / 2.4)) if not narrow else 48      # a tall window: bigger dials
     gap = iw / 3
     idle = bool(STATE.get("idle"))
     if idle:
@@ -1911,7 +1913,7 @@ def _blueprint(p, D, t, dark, st, w, h):
         gw = int(iw * .60); gx = ix + 70; gy = top + 40
         vh_ = STATE.get("vh") or 0
         # the whole sheet (frame closed, schedule band in) is the first screen: the plot takes what is left of the viewport
-        gh = max(160, min(420, vh_ - gy - 274)) if vh_ else max(280, h - gy - m - 40 - band_h - 70)
+        gh = max(160, min(760, vh_ - gy - 274)) if vh_ else max(280, h - gy - m - 40 - band_h - 70)
     label(ix, top + 4, T_("Download"), head)      # the window is said once, by the dimension line under the chart
     ph_ = gh - (_lower(gh) - 8)      # the plot and its upload strip; the time labels and the dimension line go under both
     mid = mirror(p, (gx, gy, gw - 70, ph_), D, t, dark, st, line=1.4, linear=True, fill=0, band=False, grid=False, labels=False, ink=ink, dn_col=ink, legend_on=False, up_label=False, up_strip=True)
@@ -2050,7 +2052,8 @@ def studio(p, D, t, dark, st, w, h):
         lev[k] = cur; return cur
     hi = nice(max(D.max, D.up_peak, 1000))
     pos = lambda b: max(0.0, min(1.0, math.log10(max(b, 100) / 100.0) / math.log10(max(hi / 100.0, 10))))
-    ph = 300 if not narrow else 190
+    tall = not narrow and (STATE.get("vh") or 0) >= 1000      # 2560x1440: a taller desk, bigger needles, wider rows
+    ph = (420 if tall else 300) if not narrow else 190
     bridge = (m, y, w - 2 * m, ph)
     box(p, bridge, t["panel"], t["panel_edge"], 1, radius=6); rec(bridge)
     for cx, cy in ((bridge[0] + 10, bridge[1] + 10), (bridge[0] + bridge[2] - 10, bridge[1] + 10), (bridge[0] + 10, bridge[1] + ph - 10), (bridge[0] + bridge[2] - 10, bridge[1] + ph - 10)):
@@ -2058,7 +2061,7 @@ def studio(p, D, t, dark, st, w, h):
     pin = bridge[0] + 28; piw = bridge[2] - 56
     tile = 150 if narrow else 0          # a narrow window keeps the packet figure as a number tile
     cwid = (piw - tile) / (2 if narrow else 3)
-    r_ = min(70, cwid / 2.8)
+    r_ = min(130 if tall else 70, cwid / 2.8)
     f12 = font(st, T12)
     idle = bool(STATE.get("idle"))
     if idle:      # after Stop the instruments are a photograph: dimmed, and each dial says so
@@ -2108,11 +2111,12 @@ def studio(p, D, t, dark, st, w, h):
     devs = D.busy(); vmax = (devs[0]["up"] + devs[0]["down"] or 1) if devs else 1
     nrows = max(3, min(8, int((h - cy0 - 56 - 40) // 28))) if not narrow else 4
     nrows = min(nrows, max(3, len(D.devices)))
+    pitch = max(28, min(52, int((h - cy0 - 120) // max(nrows, 1)))) if tall else 28
     longest = max((tw_(d["name"], font(st, T14), raw=True) for d in devs[:nrows]), default=0) + 14
     nw_ = 220 if not narrow else max(130, min(220, longest)); bx = m + nw_; bw = w - 2 * m - nw_ - 110      # the names whole, the bar takes the rest (lang-R2-07)
     for i, d in enumerate(devs[:nrows]):
-        yy = cy0 + 34 + i * 28; rec((m, yy - 2, w - 2 * m, 26), True)      # a row starts at its own text: the fold's cut line never slices the row above
-        if i: hline(p, m, w - m, yy - 6, t["border"], 1)
+        yy = cy0 + 34 + i * pitch; rec((m, yy - 2, w - 2 * m, 26), True)      # a row starts at its own text: the fold's cut line never slices the row above
+        if i: hline(p, m, w - m, yy + 9 - pitch / 2 - 1, t["border"], 1)
         text(p, m, yy, fit(d["name"], font(st, T14), nw_ - 12), font(st, T14), t["text"], raw=True)
         fr = (d["up"] + d["down"]) / vmax; segs = 36; sw_ = bw / segs; lit = segs * fr
         if idle: p.save(); p.setOpacity(.4)        # after Stop the lit segments are a photograph too
@@ -2122,7 +2126,7 @@ def studio(p, D, t, dark, st, w, h):
                 box(p, (bx + s * sw_, yy + 4, max(2.0, (sw_ - 3) * min(1.0, lit - s)), 10), t["accent"] if i == 0 else C(t["accent"], .55), radius=1)
         if idle: p.restore()
         text(p, bx + bw + 14, yy, fmt_size(d["up"] + d["down"]), num_font(st, T14), t["muted"], raw=True)
-    more_line(p, m, cy0 + 34 + min(nrows, len(devs)) * 28 + 4, nrows, D, st, t)
+    more_line(p, m, cy0 + 34 + min(nrows, len(devs)) * pitch + 4, nrows, D, st, t)
 
 
 def need_studio(w):

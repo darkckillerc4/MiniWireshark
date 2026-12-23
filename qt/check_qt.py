@@ -4455,6 +4455,17 @@ def n5_dash_words(win):
         row = [s_[2] for s_ in d_ if s_[0] == "Living Room TV" or s_[0] == t_("Living Room TV")]
         if not row or max(row) + 20 > vh_:
             fail(f"Atlas at 1366x768: the Devices plate is below the fold (row at {row}, fold {vh_})")
+    if "Signal / Voltage" in have:      # 1280x720: the chart's time labels stand whole above the fold (hal-A-R2-08)
+        d_ = _n5_texts(win, "Signal / Voltage", "Light", 1280, 720)
+        vh_ = eng.STATE.get("vh") or 0
+        at = [s_[2] for s_ in d_ if s_[0] in ("now", t_("now"))]
+        if not at or max(at) + 16 > vh_:
+            fail(f"Signal at 1280x720: the time axis is cut by the fold (at {at}, fold {vh_})")
+    if "Studio" in have:      # 2560x1440: the device rows take the room
+        d_ = _n5_texts(win, "Studio", "Dark", 2560, 1440)
+        rows = sorted(s_[2] for s_ in d_ if s_[0] in ("Alex-iPhone", "Living Room TV", t_("Living Room TV")))
+        if len(rows) < 2 or rows[1] - rows[0] < 34:
+            fail(f"Studio at 2560x1440: the dashboard does not grow with the window (rows at {rows})")
     if "Swiss" in have:      # three and more reasons: the status column names every one it counts
         names = ["Printer out of reach", "Camera sends a lot", "Router is slow", "Unknown gadget here"]
         was = eng.Data.__init__
