@@ -2334,7 +2334,7 @@ def root(p, D, t, dark, st, w, h):
     yb = ty + tx_rows * 17 + 2 + lh
     text(p, gx0, yb - lh, "-" + fmt_duration(D.axis_s), f, dim, raw=True); text(p, gx0 + cols_n * ch, yb - lh, T_("now"), f, dim, "r", raw=True)
     if beg:
-        text(p, x0, yb, (w_dn + " %s   " + w_up + " %s   " + T_("busiest") + " %s") % (fmt_rate(D.now_down), fmt_rate(D.now_up), fmt_rate(D.max)), f, ink, raw=True)
+        text(p, x0, yb, "%s %s" % (T_("busiest"), fmt_rate(D.max)), f, ink, raw=True)      # (the speeds right now are the head's line: never twice)
     else:
         text(p, x0, yb, (T_("down") + " %-10s " + T_("up") + " %-10s " + T_("max") + " %s   " + T_("up scale") + " %s") % (fmt_rate(D.now_down), fmt_rate(D.now_up), fmt_rate(D.max), fmt_rate(txtop)), f, ink, raw=True)
     if not beg:
