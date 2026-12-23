@@ -1160,6 +1160,28 @@ def _empty_art(p, cx, top, style, t):
         box(p, (cx - 200, top + 1, 400, 120), None, t["text"], 1)
         for k in range(1, 8): vline(p, cx - 200 + k * 50, top + 1, top + 121, t["text"], 1, .08)
         hline(p, cx - 200, cx + 200, top + 113, t["text"], 1, .5, [6, 4])
+    elif style == "Sleek":          # the Dashboard's ring, with nothing in it yet
+        p.setBrush(Qt.NoBrush)
+        p.setPen(pen(t["border"], 10, a=1)); p.drawEllipse(QPointF(cx, top + 32), 26, 26)
+        p.setPen(pen(t["muted"], 1)); p.drawEllipse(QPointF(cx, top + 32), 31, 31); p.drawEllipse(QPointF(cx, top + 32), 21, 21)
+    elif style == "Signal / Voltage":   # one departure-board row, every flap blank
+        for k in range(12):
+            x = cx - 198 + k * 33
+            box(p, (x, top + 10, 30, 44), t["surf"], t["muted"], 1, radius=2)
+            hline(p, x + 1, x + 29, top + 32, t["muted"], 1)
+    elif style == "Fiber":          # the hub, its fibres unlit
+        hub = QPointF(cx, top + 32)
+        for dx, dy in ((-170, -24), (-170, 24), (170, -24), (170, 24)):
+            path = QPainterPath(hub); path.cubicTo(cx + dx * .4, top + 32, cx + dx * .6, top + 32 + dy, cx + dx, top + 32 + dy)
+            p.setBrush(Qt.NoBrush); p.setPen(pen(t["muted"], 1.5, [2, 4])); p.drawPath(path)
+            p.setPen(pen(t["muted"], 1.5)); p.drawEllipse(QPointF(cx + dx, top + 32 + dy), 4, 4)
+        p.setBrush(C(t["surf"])); p.setPen(pen(t["muted"], 2)); p.drawEllipse(hub, 11, 11)
+    elif style == "Studio":         # a level meter at zero, left and right
+        for row, ch in enumerate(("L", "R")):
+            y = top + 10 + row * 26
+            text(p, cx - 178, y + 1, ch, font(style, FLOOR, True), t["muted"], raw=True)
+            for k in range(28):
+                box(p, (cx - 160 + k * 12, y, 9, 18), None, t["border"] if k else t["muted"], 1)
     else:
         hline(p, cx - 180, cx + 180, top + 62, t["muted"], 1.5, .6, [6, 5])
         vline(p, cx - 180, top + 2, top + 62, t["muted"], 1, .5)

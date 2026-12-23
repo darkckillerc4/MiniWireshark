@@ -2165,6 +2165,23 @@ def dash_window_checks():
             fail(f"dash window ({n} samples): the axis does not name its far end ({D.axis_s} s)")
 
 
+def empty_art_distinct(win):
+    """brutal-R2-11: the empty state's picture is each look's own (five looks drew the same dashed "L")."""
+    eng = qa.load_style_engine()
+    seen = {}
+    for style in ("Sleek", "Signal / Voltage", "Atlas", "Scope", "Fiber", "Blueprint", "Studio", "Swiss", "Root", "Phosphor", ""):
+        img = QtGui.QImage(480, 180, QtGui.QImage.Format_Grayscale8)
+        img.fill(0)
+        p = QtGui.QPainter(img)
+        t = eng.palette("Sleek", False) if style else eng.palette("Sleek", False)     # one palette: only the drawing differs
+        eng._empty_art(p, 240, 20, style, t)
+        p.end()
+        sig = bytes(img.constBits())
+        if sig in seen:
+            fail(f"empty state: {style or 'Legacy'} draws the same picture as {seen[sig] or 'Legacy'}")
+        seen[sig] = style
+
+
 def empty_art_checks(win):
     """EmptyState has real labels for its words, so its painted picture must draw neither (they were drawn twice, one over the
     other, on every page before the first capture) and must stay inside the height reserved for it."""
@@ -3840,6 +3857,7 @@ def check(win):
     if os.environ.get("MW_LEGACY_ONLY"):
         return legacy_only(win)
     dash_window_checks()
+    empty_art_distinct(win)
     empty_art_checks(win)
     protocol_scale_checks(win)
     event_language_checks(win)
