@@ -188,6 +188,7 @@ TAG_WORD = {"dns": "Lookup", "secure": "Secure", "unsecure": "Not secure",
 
 import re as _re
 REPEATS = _re.compile(r"\A(.*?)(\s+\(\u00d7\d+\))?\Z", _re.S)
+ARP_SAID = _re.compile(r"\bis at [0-9a-f]{2}(:[0-9a-f]{2}){5}", _re.I)
 CHATTER = _re.compile(
     r"said which device it is|asked the network which device has|"
     r"\bis at [0-9a-f]{2}(:[0-9a-f]{2}){5}|time server|\bNTP\b|"
@@ -339,9 +340,31 @@ class FeedView(QtTab):
                     a11y=f"{sk().kind_word(tag)}: {sentence}, {when}",
                     tip=sentence)
 
+    def _fold_arp(self, items):
+        """Sleek: a run of three or more address announcements is one line, the lines it stands for in its tooltip (M-078)."""
+        if self.win.style_name() != "Sleek":
+            return items
+        out, run = [], []
+        for it in items + [None]:
+            if it is not None and not it.get("digest") and ARP_SAID.search(str(it["row"][2])):
+                run.append(it)
+                continue
+            if len(run) >= 3:
+                n = len({str(x["row"][1]) for x in run})
+                s = T("%d devices announced their address") % n if n > 1 else T("%s announced its address %d times") % (run[0]["who"], len(run))
+                out.append(dict(run[0], who="", sep="", text=s, text_do=s, a11y=s,
+                                tip="\n".join(x["text"] for x in run[:12])))
+            else:
+                out.extend(run)
+            run = []
+            if it is not None:
+                out.append(it)
+        return out
+
     def _group(self, items, c):
         """Beginner: repeats from one device become one line
         ("12 lookups from Alex-iPhone")."""
+        items = self._fold_arp(items)
         if not self.win.beginner_mode:
             return items
         out, i = [], 0
