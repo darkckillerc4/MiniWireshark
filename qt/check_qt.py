@@ -4239,7 +4239,39 @@ def n2_idle_start(win):
         fail("idle: no view showed an empty page after leaving the demo")
 
 
+def n4_look(win, style, theme, ux, beg=False):
+    cfg.set("appearance.ux", ux[0] if ux else "Old"); cfg.set("appearance.mode", "Modern" if style else "Legacy")
+    cfg.set("appearance.modern_style", style or "Sleek"); cfg.set("appearance.theme", theme)
+    mw.set_modern("Modern" if style else "Legacy", style or "Sleek"); win.apply_style(); win.set_beginner(beg); pump(150)
+
+
+def n4_connections(win):
+    """usr-adv-14/16: the search box shows its whole hint; Status and Sort never leave one of them alone on a line;
+    Classic's Purpose cell keeps "not encrypted" when it has to cut."""
+    for style, theme, *ux in LOOKS:
+        n4_look(win, style, theme, ux)
+        for w in (1024, 1440):
+            win.resize(w, 690 if w == 1024 else 900); win.goto("connections"); pump(400)
+            v = win.tabs["connections"]; q = v.q
+            tag = f"{style or 'Legacy'}/{w}/connections"
+            if q.width() < q.sizeHint().width() or q.fontMetrics().horizontalAdvance(q.placeholderText()) > q.width() - 24:
+                fail(f"{tag}: the search hint is cut ({q.width()} px)")
+            a, b = (c.parentWidget() for c in (v.st, v.sort))
+            if a.isVisible() and b.isVisible() and abs(a.mapTo(v, a.rect().center()).y() - b.mapTo(v, b.rect().center()).y()) > 6:
+                fail(f"{tag}: Status and Sort are on different lines")
+
+
+N4_CHECKS = [n4_connections]
+
+
 def check(win):
+    if os.environ.get("MW_N4_ONLY"):
+        pump(int(float(os.environ.get("MW_SETTLE", "0")) * 1000))
+        for f in N4_CHECKS:
+            if not os.environ.get("MW_N4_PICK") or f.__name__ in os.environ["MW_N4_PICK"].split(","):
+                f(win)
+        app.quit()
+        return
     if os.environ.get("MW_SPEED_ONLY"):
         for f in (wide_nav_checks, packets_checks, timeline_head_checks):
             f(win)

@@ -57,6 +57,16 @@ def _registries():
     return (m.ROW_PAINTERS, m.CELL_PAINTERS) if m else ({}, {})
 
 
+class SearchBox(QtWidgets.QLineEdit):
+    """A search field wide enough for its own hint, whatever padding the style gives it (usr-adv-14)."""
+    def sizeHint(self):
+        s = super().sizeHint()
+        o = QtWidgets.QStyleOptionFrame(); self.initStyleOption(o)
+        room = QtCore.QSize(self.fontMetrics().horizontalAdvance(self.placeholderText()) + 12, s.height())
+        need = self.style().sizeFromContents(QtWidgets.QStyle.CT_LineEdit, o, room, self)
+        return QtCore.QSize(max(220, need.width()), s.height())
+
+
 class CellList(QtWidgets.QListView):
     """The list: its owner refits the grid when the width changes."""
     def __init__(self, owner):
@@ -516,7 +526,10 @@ class Band(QtWidgets.QWidget):
         p = QtGui.QPainter(self)
         p.setRenderHint(QtGui.QPainter.Antialiasing); p.setRenderHint(QtGui.QPainter.TextAntialiasing)
         try:
-            part[1](p, self.width(), self.height(), o.ctx(eng.palette(k, dark), k))
+            w, bar = self.width(), o.list.verticalScrollBar()
+            if self.which == "head" and bar.isVisible():
+                w -= bar.width()                    # the rows end at the scroll bar: so do the column heads (usr-adv-14)
+            part[1](p, w, self.height(), o.ctx(eng.palette(k, dark), k))
         except Exception:                            # noqa: BLE001
             qa.mw.LOG.exception("list band %s", k)
         finally:
@@ -624,6 +637,7 @@ class RowsView(QtTab):
         self.list.setContextMenuPolicy(Qt.CustomContextMenu)
         self.list.customContextMenuRequested.connect(self._menu)
         lay.addWidget(self.list, 1)
+        self.list.verticalScrollBar().rangeChanged.connect(lambda *_a: self.cols.update())
         self.foot = Band(self, "foot")
         lay.addWidget(self.foot)
         self.totals = qa.note("", max_w=900); self.totals.setContentsMargins(16, 8, 16, 8)
@@ -638,7 +652,7 @@ class RowsView(QtTab):
 
     # ---- toolbar helpers (labels stay with their control: qa.field) ---------------------------------------
     def search(self, fl, hint, name):
-        q = QtWidgets.QLineEdit(); q.setPlaceholderText(T(hint))
+        q = SearchBox(); q.setPlaceholderText(T(hint))
         q.setAccessibleName(T(name)); q.setClearButtonEnabled(True); q.setMinimumWidth(220)
         q.textChanged.connect(lambda _s: self._soon.start())
         fl.addWidget(q)

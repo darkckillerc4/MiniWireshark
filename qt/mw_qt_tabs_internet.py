@@ -190,6 +190,7 @@ class ConnectionsView(NetView):
         self.dev_combo(fl)
         self.st = self.combo(fl, "Status:", ["All", "Open", "Finished", "Reset", "Not encrypted"], "Status")
         self.sort = self.combo(fl, "Sort:", list(self.SORTS), "Sort connections")
+        fl.keep_together(self.st.parentWidget(), self.sort.parentWidget())     # usr-adv-16: never "Sort" alone on a line
         self.dns = base.bars().Toggle(T("Show name lookups"), T("lookups"))  # round 7: router lookups were half the rows
         self.dns.setToolTip(T("Website-name lookups sent to your router. Normal, and hidden unless you ask."))
         self.dns.toggled.connect(self.rebuild)
