@@ -4754,6 +4754,16 @@ def overlay_checks(win):
         if best < 3:
             fail(f"Signal: the focus ring of {b.text()!r} reaches only {best:.1f}:1")
         b.clearFocus(); pump(100)
+    for style, theme in (("Sleek", "Light"), ("Root", "Dark")):      # sizes-24: no empty bar right after a live resize
+        cfg.set("appearance.modern_style", style); cfg.set("appearance.theme", theme)
+        mw.set_modern("Modern", style); win.apply_style(); win.resize(1440, 900); pump(500)
+        for w, h in ((1024, 700), (1920, 1080)):
+            win.resize(w, h); pump(40)
+            early = {n for n, b in win.nav.buttons.items() if b.isVisible()}
+            pump(900)
+            late = {n for n, b in win.nav.buttons.items() if b.isVisible()}
+            if early != late or not late:
+                fail(f"{style}/{w}x{h}: 40 ms after the resize the views' row lacks {sorted(late - early)[:4]}")
 
 
 def qa_contrast(a, b):

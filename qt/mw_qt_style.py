@@ -1438,7 +1438,7 @@ def signal(p, D, t, dark, st, w, h):
     text(p, cx_, cy, "Traffic", font(st, T14, True), ink)
     text(p, cx_ + cw, cy, D.span_label(), font(st, T12), t["muted"], "r", raw=True)
     hline(p, cx_, cx_ + cw, cy + 22, ink, 2)
-    chh = max(200, min(h - cy - 68 - 56 - 130, 420))
+    chh = max(200, min(h - cy - 68 - 56 - 130, 860))      # a tall window's room goes to the chart (sizes-17)
     mirror(p, (cx_ + 64, cy + 68, cw - 64, chh), D, t, dark, st, line=2, step=True, fill=0, band=False, dn_col=t["s1"], up_col=t["s2"], up_strip=True)
     ky = cy + 68 + chh + 52
     if ky + 52 <= min(h, STATE.get("vh") or h) - 4:      # the three figures show whole or not at all (a short window drops them: the head and the chart say the same)
@@ -2150,7 +2150,7 @@ def swiss(p, D, t, dark, st, w, h):
     hline(p, m, w - m, y + 3, t["border"], 1); box(p, (nx, y + 1, wv, 3), ink); y += 28     # a grey hair rule across, a black rule under the big figure: red stays for the action
     # small multiples: ONE shared scale, so the upload really is small
     series = (("Download", D.dn_mean, D.now_down, 2, False), ("Upload", D.up_mean, D.now_up, 2, False), (pk_stat(D)[0], D.pk_mean, D.now_pk, 2, False))     # rates: one stroke (2 px, solid); the scale caption says what differs
-    sh_ = 96 if not narrow else 40
+    sh_ = max(96, min(360, int(h - y - 28 - 58 - 380))) if not narrow else 40      # a tall window's room goes to the plots (sizes-17)
     vm = nice_top(max(D.dn_mean + [1]) * 1.1); vp = math.ceil(nice_top(max(D.pk_mean + [1]) * 1.1))     # each plot fills its own printed top
     pad_ = 58 if not narrow else 38
     rec((m, y - 8, w - 2 * m, 28 + sh_ + pad_), True)       # the small multiples move as one

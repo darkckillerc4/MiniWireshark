@@ -1365,6 +1365,12 @@ class NavBar(QtWidgets.QFrame):
                 self.win._repolish(w)
         self.sync()
         self._fit_arrows()
+        if self.isVisible():            # shown and placed now: a new child is otherwise shown a turn later, an empty bar (sizes-24)
+            for w in self.findChildren(QtWidgets.QWidget):
+                if not w.testAttribute(Qt.WA_WState_ExplicitShowHide):
+                    w.show()
+            if self.layout() is not None:
+                self.layout().activate()
 
     def _fit_arrows(self):
         """Swiss rail: the back / forward pair shows only when the column
@@ -3193,6 +3199,7 @@ class Window(QtWidgets.QMainWindow):
             self._place_banner()
         QtCore.QTimer.singleShot(0, self._size_inspector)
         QtCore.QTimer.singleShot(0, self._fit_footer)
+        QtCore.QTimer.singleShot(0, self._settle_layouts)     # the page's nested layouts, before the next paint (sizes-24)
         want = mw.MODERN_NAV.get(self.style_name(), ("side", ""))[0]
         if want != "side" and getattr(self, "_placed_w", 0) != self.width():
             self._placed_w = self.width()
@@ -3209,6 +3216,10 @@ class Window(QtWidgets.QMainWindow):
                 getattr(self, "_placed_short", None) != (self.height() < 800):
             self._placed_short = self.height() < 800   # the rail's rows
             QtCore.QTimer.singleShot(0, self._place_nav)
+
+    def _settle_layouts(self):
+        for _ in range(3):              # each pass lays out one more level
+            QtWidgets.QApplication.sendPostedEvents(None, QtCore.QEvent.LayoutRequest)
 
     def _apply_margins(self):
         """The body's side margins and gutter for this width and look; also
