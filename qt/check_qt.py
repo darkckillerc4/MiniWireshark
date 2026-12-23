@@ -3660,7 +3660,7 @@ def packets_checks(win):
             v.model_.set_rows(kept); v.follow.setChecked(follow)
 
 
-def selected_row_checks(win):
+def legacy_selrow_checks(win):
     """a11y-R2-01: on Legacy's solid selection blue, every word of the chosen row (the time too) reads at 4.5:1."""
     skin = sys.modules.get("mw_qt_tabs_tools_skin")
     eng = qa.load_style_engine()
@@ -4284,7 +4284,7 @@ def check(win):
         fail(f"packets checks raised {e!r}")
     try:
         bar_tab_checks(win)
-        selected_row_checks(win)
+        legacy_selrow_checks(win)
         device_box_checks(win)
     except Exception as e:                   # noqa: BLE001
         fail(f"bar tab checks raised {e!r}")
