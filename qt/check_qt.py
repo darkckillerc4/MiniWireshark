@@ -574,7 +574,7 @@ def idle_truth_checks(win, tag):
     if win.state_lead.text() in (mw.translate_text("Watching"),
                                  mw.translate_text("Demo data, not live traffic")):
         fail(f"{tag}: after Stop the state pill says {win.state_lead.text()!r}")
-    painted = []
+    painted, faded = [], []      # faded: words of the last reading painted see-through (sizes-R2-03)
     eng = qa.load_style_engine()
     orig = getattr(eng, "text", None)
     cp = sys.modules.get("classic_pack") if not win.style_name() else None
@@ -591,6 +591,8 @@ def idle_truth_checks(win, tag):
                 s = eng._idle_key(s)
                 s = eng.T_(s)
             painted.append(s)
+            if p.opacity() < .9 and any(c.isalnum() for c in str(s)):
+                faded.append(s)
             return orig(p, x, y, s, f, col, align, w, True)
         eng.text = rec
     try:
@@ -603,6 +605,10 @@ def idle_truth_checks(win, tag):
         win.grab()
         pump(100)
         tab.canvas.grab()
+        size = win.size()
+        win.resize(1024, 690); pump(250)      # the short window draws its readouts another way
+        tab.canvas.grab()
+        win.resize(size); pump(150)
     finally:
         if orig is not None:
             eng.text = orig
@@ -610,6 +616,8 @@ def idle_truth_checks(win, tag):
             cp._tr = cp_orig
     if len(painted) < (5 if cp_orig is not None else 15):
         fail(f"{tag}: idle Dashboard painted only {len(painted)} words")
+    if faded:
+        fail(f"{tag}: stopped Dashboard paints its words see-through: {faded[:4]}")
     for s in painted:
         if rx.search(s):
             fail(f"{tag}: idle Dashboard paints {s!r}")
