@@ -1369,6 +1369,8 @@ def signal(p, D, t, dark, st, w, h):
     nrows = 8 if not narrow else 5
     vh_ = STATE.get("vh") or 0      # narrow: as many rows as end above the fold (a board that crosses it is pushed out whole)
     nrows = max(3, min(nrows, int(avail // rowh))) if not narrow else max(3, min(5, int((vh_ - yy - 30 - 26) // rowh))) if vh_ else 5
+    if not narrow and vh_:      # a taller head must not push the last row across the fold
+        nrows = max(3, min(nrows, int((vh_ - yy - 30) // rowh)))
     fr = font(st, 14, True); fv = num_font(st, 14)
     for i, d in enumerate(D.busy()[:nrows]):
         ry = yy + 30 + i * rowh

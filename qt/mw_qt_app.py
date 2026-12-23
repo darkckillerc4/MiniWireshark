@@ -4973,7 +4973,7 @@ def chrome_qss(k, look):
         {quiet_in}
         QPushButton, QToolButton {{ {mono} font-size:12px; }}
         {H} QLineEdit#search, {cap} QLineEdit#capFilter, {cap} QComboBox {{
-            border:1px solid {k['border']}; }}
+            border:1px solid {k['border']}; min-height:{CONTROL_H - 2}px; max-height:{CONTROL_H - 2}px; }}
         {H} QLineEdit#search:hover, {cap} QLineEdit#capFilter:hover,
         {cap} QComboBox:hover {{ border-color:{acc}; }}
         """,

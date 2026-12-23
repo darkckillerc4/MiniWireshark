@@ -3041,7 +3041,7 @@ def state_contrast_checks(win):
     for style, theme, *ux in LOOKS:
         cfg.set("appearance.ux", ux[0] if ux else "Old"); cfg.set("appearance.mode", "Modern" if style else "Legacy")
         cfg.set("appearance.modern_style", style or "Sleek"); cfg.set("appearance.theme", theme)
-        mw.set_modern("Modern" if style else "Legacy", style or "Sleek"); win.apply_style(); win.resize(1440, 900); pump(250)
+        mw.set_modern("Modern" if style else "Legacy", style or "Sleek"); win.apply_style(); win.resize(1440, 900); pump(250); settle(win, f"{style}/{theme} state chip")
         b = win.state_btn
         if not b.isVisible():
             continue
