@@ -4355,7 +4355,28 @@ def n5_ok_footer(win):
         eng.text = orig
 
 
-N5_CHECKS = [n5_chrome_overlap, n5_fade, n5_untested, n5_site_count, n5_ok_footer]
+def n5_capture_hints(win):
+    """The capture filter's example and the default card's words are whole in every look at 1024 and 1440."""
+    for style, theme, *ux in LOOKS:
+        for w, h in ((1024, 690), (1440, 900)):
+            n5_look(win, style, theme, ux, False, w, h)
+            tag = f"{style or 'Legacy'}{ux[0] if ux and not style else ''}/{theme}/{w}"
+            f, box = win.cap_filter, win.iface_box
+            if not f.isVisible():
+                continue
+            opt = QtWidgets.QStyleOptionFrame(); f.initStyleOption(opt)
+            inside = f.style().subElementRect(QtWidgets.QStyle.SE_LineEditContents, opt, f).width() - 4
+            need = f.fontMetrics().horizontalAdvance(f.placeholderText())
+            if need > inside:
+                fail(f"{tag}: the capture filter hint {f.placeholderText()!r} is cut ({need} px in {inside})")
+            o = QtWidgets.QStyleOptionComboBox(); box.initStyleOption(o)
+            field = box.style().subControlRect(QtWidgets.QStyle.CC_ComboBox, o, QtWidgets.QStyle.SC_ComboBoxEditField, box).width()
+            need = box.fontMetrics().horizontalAdvance(box.currentText())
+            if box.currentIndex() == 0 and need > field:
+                fail(f"{tag}: the card box cuts {box.currentText()!r} ({need} px in {field})")
+
+
+N5_CHECKS = [n5_chrome_overlap, n5_fade, n5_untested, n5_site_count, n5_ok_footer, n5_capture_hints]
 
 
 def n5_checks(win):

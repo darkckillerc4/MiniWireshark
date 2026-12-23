@@ -3160,13 +3160,30 @@ class Window(QtWidgets.QMainWindow):
                                   "Filter:")):
             lbl.setText(T(full if wide else short))
             lbl.setVisible(True)
-        self.cap_filter.setPlaceholderText(T("e.g. port 443"))
         # Legacy at 1024 in French: the long "Start" word needs the room, or it drops to a row of its own and costs the page one
         tight = not self.style_name() and self.width() < 1100 and mw.CURRENT_LOCALE != "en"
         self.cap_filter.setFixedWidth(240 if wide else 96 if tight else 120)      # a filter expression needs room to be read
+        self._fit_capture_hints()
+        QtCore.QTimer.singleShot(0, self._fit_capture_hints)      # again in the look's own face
         self.iface_box.setMaximumWidth(150 if tight else 16777215)
         lead = getattr(self, "_lead", "")
         self.state_lead.setText(lead)
+
+    def _fit_capture_hints(self):
+        """The capture filter's example whole or the bare example, never a cut one ("p. ex. port 4…" at 1024)."""
+        f = self.cap_filter
+        f.ensurePolished()
+        opt = QtWidgets.QStyleOptionFrame()
+        f.initStyleOption(opt)
+        inside = f.style().subElementRect(QtWidgets.QStyle.SE_LineEditContents, opt, f).width()
+        inside -= f.textMargins().left() + f.textMargins().right() + 6      # the cursor's own margin
+        full = T("e.g. port 443")
+        f.setPlaceholderText(full if f.fontMetrics().horizontalAdvance(full) <= inside else "port 443")
+        box = self.iface_box                      # the default card's words whole too (Classic at 1024 in French)
+        box.ensurePolished()
+        full = T("Chosen automatically")
+        room = min(box.maximumWidth(), max(box.width(), box.minimumWidth())) - 44      # the frame and the chevron
+        box.setItemText(0, full if box.fontMetrics().horizontalAdvance(full) <= room else T("Automatic"))
 
     def _fit_header(self):
         """Narrow window: the key hints leave the header buttons (they stay
