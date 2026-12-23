@@ -610,11 +610,15 @@ def segmented_qss(t, k):
                 "QRadioButton::indicator{width:0;height:0;}QRadioButton:checked{border-bottom:3px solid %s;font-weight:bold;}"
                 "QRadioButton:disabled{color:%s;}" % (pad, text, mut))
     if k == "Atlas":
-        return ("QRadioButton{background:transparent;border:none;font-style:italic;%s}QRadioButton::indicator{width:0;height:0;}"
-                "QRadioButton:checked{text-decoration:underline;font-weight:bold;}QRadioButton:disabled{color:%s;}" % (pad, mut))
+        return ("QRadioButton{background:transparent;border:none;border-bottom:2px solid transparent;font-style:italic;%s}"
+                "QRadioButton::indicator{width:0;height:0;}QRadioButton:checked{border-bottom:2px solid %s;font-style:normal;font-weight:bold;}"
+                "QRadioButton:disabled{color:%s;}" % (pad, acc, mut))
     return ("QRadioButton{background:transparent;border:1px solid %s;border-radius:%dpx;%s}QRadioButton::indicator{width:0;height:0;}"
             "QRadioButton:checked{background:%s;color:%s;border-color:%s;}QRadioButton:disabled{color:%s;}"
-            % (line, rad, pad, acc, onacc, acc, mut))
+            % (line, rad, pad, acc, onacc, acc, mut)) + (
+            "QRadioButton#segFirst,QRadioButton#segLast{border-radius:0;}"      # one pill track, not two boxes butted together
+            "QRadioButton#segFirst{border-right:none;border-top-left-radius:14px;border-bottom-left-radius:14px;}"
+            "QRadioButton#segLast{border-left:none;border-top-right-radius:14px;border-bottom-right-radius:14px;}" if k == "Sleek" else "")
 
 
 def make_toggle(text, short=None):

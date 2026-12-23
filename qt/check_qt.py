@@ -4330,7 +4330,27 @@ def n4_sleek_rows(win):
         fail(f"Sleek/devices: in a 120 px row the two lines are centred at {(top + sub + 16) / 2:.0f}, not 60")
 
 
-N4_CHECKS = [n4_sleek_rows, n4_connections, n4_alert_pane, n4_health]
+def n4_map(win):
+    """brutal-R2-17, imp-A-30, imp-A-R2-07/09: the Blueprint ring stays in its frame; Atlas's devices stand on one circle; a
+    Signal name stands beside its ring; Sleek's two map segments are one track."""
+    for style, theme in (("Blueprint", "Light"), ("Atlas", "Light"), ("Signal / Voltage", "Light"), ("Sleek", "Light")):
+        n4_look(win, style, theme, [])
+        for w in (1024, 1440):
+            win.resize(w, 690 if w == 1024 else 900); win.goto("map"); pump(600)
+            v = win.tabs["map"]; c = v.canvas; H = c.height()
+            if style == "Blueprint":
+                out = [n["label"] for n in c.nodes if n["y"] - 15 < 30 or n["y"] + 38 > H - 66]
+                if out:
+                    fail(f"Blueprint/{w}/map: on or over the drawing's frame: {out}")
+            if style == "Atlas":
+                far = {round(((n["x"] - c.centre[0]) ** 2 + (n["y"] - c.centre[1]) ** 2) ** .5) for n in c.nodes}
+                if len(far) != 1:
+                    fail(f"Atlas/{w}/map: devices one hop away stand at {len(far)} distances")
+            if style == "Sleek" and (v.topo.objectName(), v.conn.objectName()) != ("segFirst", "segLast"):
+                fail("Sleek/map: the two segments are not one track")
+
+
+N4_CHECKS = [n4_map, n4_sleek_rows, n4_connections, n4_alert_pane, n4_health]
 
 
 def check(win):

@@ -275,7 +275,10 @@ class Signal(M):
         if n["hollow"]:
             ink.dot(x, y, 3, t["muted"])
         sel_ring(ink, x, y, 11, sel)
-        lab(ink, n, x, y + 17, "c", 13, None, None, 140)
+        if len(self.nodes) <= 10:
+            lab(ink, n, x + 19, y - 9, "l", 13, None, None, 150)
+        else:
+            lab(ink, n, x, y + 17, "c", 13, None, None, 140)
         top = max([m["w"] for m in self.nodes] + [1]); self._top = top
 
     def fg(self, ink, W, H, r):
@@ -308,8 +311,9 @@ class Atlas(M):
         for y in range(80, int(H) - 16, 80):
             ink.hl(16, W - 16, y, t["border"], 1, .6)
         p.save(); p.setClipRect(QRectF(16, 16, W - 32, H - 32))
-        for k in (.17, .30, .43):
-            p.setBrush(Qt.NoBrush); p.setPen(ink.e.pen(t["muted"], 1, [2, 5], .7)); p.drawEllipse(QPointF(*r), k * min(W, H) * 1.05, k * min(W, H) * 1.05)
+        far = {round(math.hypot(n["x"] - r[0], n["y"] - r[1])) for n in self.nodes}
+        if len(far) == 1:                                 # one hop, one ring, through the devices: distance says nothing else
+            p.setBrush(Qt.NoBrush); p.setPen(ink.e.pen(t["muted"], 1, [2, 5], .7)); p.drawEllipse(QPointF(*r), *far, *far)
         p.restore()
         ink.rect(QRectF(10, 10, W - 20, H - 20), None, t["text"], 2); ink.rect(QRectF(16, 16, W - 32, H - 32), None, t["text"], .8)
 
@@ -409,7 +413,12 @@ class Fiber(M):
 # ------------------------------------------------------------------ Blueprint: a floor plan sheet with balloons and dimensions
 class Blueprint(M):
     def place(self, nodes, W, H):
-        return ring_place(nodes, W - 308, H - 60, 26 + (W - 308) / 2, H / 2 - 10, .46)
+        k = .46
+        if len(nodes) <= 14:              # balloon above, name below: the whole ring inside the room's frame (brutal-R2-17)
+            cy = H / 2 - 31
+            k = min(k, (cy - 48) / (.86 * max(1, min(W - 308, H - 60))))
+            return ring_place(nodes, W - 308, H - 60, 26 + (W - 308) / 2, cy, k)
+        return ring_place(nodes, W - 308, H - 60, 26 + (W - 308) / 2, H / 2 - 10, k)
 
     def bg(self, ink, W, H, r):
         t = ink.t

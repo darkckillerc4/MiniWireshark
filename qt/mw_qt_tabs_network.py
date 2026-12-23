@@ -149,6 +149,7 @@ class MapView(QtTab):
         self.topo.setToolTip(T("Topology (your LAN)"))
         self.conn = QtWidgets.QRadioButton(T("Connections"))
         self.conn.setEnabled(False); self.conn.setToolTip(T(CLASSIC))
+        self.topo.setObjectName("segFirst"); self.conn.setObjectName("segLast")
         fl.addWidget(self.topo); fl.addWidget(self.conn)
         self.dev = QtWidgets.QComboBox(); self.dev.setAccessibleName(T("Show one device"))
         self.dev.setSizeAdjustPolicy(QtWidgets.QComboBox.AdjustToMinimumContentsLengthWithIcon)
