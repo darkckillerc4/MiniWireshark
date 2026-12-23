@@ -71367,7 +71367,7 @@ proc ::mw_explicit_fonts {top names} {
             status, _word, why, facts = ws
             out["wifi"] = (status, f"{facts}. {why}")
         elif live:
-            out["wifi"] = ("Info", "Not on Wi-Fi (or the system didn't "
+            out["wifi"] = ("Unknown", "Not on Wi-Fi (or the system didn't "       # no signal was read
                                    "report it).")
         elif self.data_mode == "demo":
             out["wifi"] = ("Info", "Simulated.")
@@ -71395,7 +71395,7 @@ proc ::mw_explicit_fonts {top names} {
                              + ("" if sw["fresh"] else
                                 " — not heard recently"))
         else:
-            out["switch"] = ("Info", "No switch has announced itself on "
+            out["switch"] = ("Unknown", "No switch has announced itself on "      # nothing was tested: not "fine"
                                      "this link (normal on Wi-Fi and with "
                                      "most home routers).")
         worst = "Healthy"

@@ -4295,7 +4295,24 @@ def n5_fade(win):
         qa.reduced_motion = keep
 
 
-N5_CHECKS = [n5_chrome_overlap, n5_fade]
+def n5_untested(win):
+    """hal-B-R2-02: a check that tested nothing (no switch ever announced itself, no Wi-Fi signal read) is "not checked",
+    never one of the fine ones."""
+    n5_look(win, "Scope", "Dark", [])
+    win.goto("health"); pump(300)
+    h = qa._HealthProxy(win); h.data_mode = "live"; h._wifi_view = lambda: None
+    res = h.health_summary()
+    for key, words in (("switch", "No switch has announced"), ("wifi", "Not on Wi-Fi")):
+        st, said = res.get(key, ("", ""))
+        if not said.startswith(words):
+            continue
+        if st != "Unknown":
+            fail(f"health/{key}: {said!r} is filed as {st!r}, so it counts as fine though nothing was tested")
+    if not res["switch"][1].startswith("No switch has announced"):
+        fail("health/switch: the check could not see the no-switch case")
+
+
+N5_CHECKS = [n5_chrome_overlap, n5_fade, n5_untested]
 
 
 def n5_checks(win):
