@@ -44,53 +44,61 @@ def toc_item(c, p, r, it, sel, hov, row):
         return
     n, text = it["n"], it["text"]
     ink = t["text"]
+
+    def name(c_, p_, x, y, s_, f, col, w):
+        """A topic's title, over two lines when the column is narrow: never cut to "What this computer can…" (M-109)."""
+        lines = [s_] if sk().twid(s_, f) <= w else e.wrap(s_, f, max(40, w), 2)
+        for k, ln in enumerate(lines):
+            tx(c_, p_, x, y + (k - (len(lines) - 1) / 2) * 17, ln, f, col, w)
     on = sel
     if st == "Sleek":
         if on or hov:
             e.box(p, r.adjusted(6, 2, -6, -2), t["select"] if on else t["raised"], None, 0, radius=10)
-        tx(c, p, r.x() + 18, cy, text, c.f(13, on), ink, r.width() - 30)
+        name(c, p, r.x() + 18, cy, text, c.f(13, on), ink, r.width() - 30)
         if on:
             e.box(p, QRectF(r.x() + 6, cy - 9, 3, 18), t["accent"], radius=2)
     elif st == "Signal / Voltage":
         if on:
             e.box(p, r, t["text"])
         e.hline(p, r.x(), r.right(), r.bottom() - .5, t["text"], 1, .25)
-        tx(c, p, r.x() + 16, cy, text, c.f(13, True), t["bg"] if on else ink, r.width() - 28)   # a reference list: no numbers
+        name(c, p, r.x() + 16, cy, text, c.f(13, True), t["bg"] if on else ink, r.width() - 28)   # a reference list: no numbers
     elif st == "Atlas":
         if on:
             e.box(p, r, t["select"])
-        tx(c, p, r.x() + 14, cy, text, c.serif(14, on), ink, r.width() - 70)
+        name(c, p, r.x() + 14, cy, text, c.serif(14, on), ink, r.width() - 70)
         w = min(r.width() - 90, sk().twid(text, c.serif(14, on)))
         e.hline(p, r.x() + 20 + w, r.right() - 44, cy + 7, t["muted"], 1, dash=[1, 3])
     elif st == "Scope":
         if on:
             e.box(p, r.adjusted(4, 2, -4, -2), None, t["accent"], 1)
-        tx(c, p, r.x() + 14, cy, ("> " if on and not c.beg else "  ") + text, c.mono(13, on), t["accent"] if on else ink, r.width() - 24)
+        if on and not c.beg:
+            tx(c, p, r.x() + 14, cy, ">", c.mono(13, on), t["accent"])
+        name(c, p, r.x() + 30, cy, text, c.mono(13, on), t["accent"] if on else ink, r.width() - 40)
     elif st == "Fiber":
         sx = r.x() + 20
         e.vline(p, sx, r.y(), r.bottom(), t["accent"], 2, .4)
         e.dot(p, sx, cy, 5 if not on else 7, t["accent"] if on else t["muted"], ring=t["bg"])
-        tx(c, p, sx + 18, cy, text, c.f(13, on), ink, r.width() - 50)
+        name(c, p, sx + 18, cy, text, c.f(13, on), ink, r.width() - 50)
     elif st == "Blueprint":
         e.hline(p, r.x() + 8, r.right() - 8, r.bottom() - .5, ink, 1, .3)
         if on:
             e.box(p, r.adjusted(8, 1, -8, -1), None, ink, 1.5)
-        tx(c, p, r.x() + 16, cy, text, c.mono(13, on), ink, r.width() - 28)
+        name(c, p, r.x() + 16, cy, text, c.mono(13, on), ink, r.width() - 28)
     elif st == "Studio":
         e.dot(p, r.x() + 18, cy, 4, t["accent"] if on else t["border"])
         if on:
             e.box(p, r.adjusted(4, 2, -4, -2), t["raised"], t["border"], 1, radius=3)
-        tx(c, p, r.x() + 34, cy, text, c.f(13, True), ink if on else t["muted"], r.width() - 44)
+        name(c, p, r.x() + 34, cy, text, c.f(13, True), ink if on else t["muted"], r.width() - 44)
     elif st == "Swiss":
         if on:
             e.box(p, QRectF(r.x() + 6, r.y() + 6, 5, r.height() - 12), t["accent"])
-        tx(c, p, r.x() + 22, cy, text, c.f(14, on), ink, r.width() - 34)
+        name(c, p, r.x() + 22, cy, text, c.f(14, on), ink, r.width() - 34)
     elif st == "Root":
         if on:
             e.box(p, r, t["text"])
         fg = t["bg"] if on else t["text"]
         if c.beg:                                  # plain words, no file modes
-            tx(c, p, r.x() + 12, cy, text, c.mono(13), fg, r.width() - 24)
+            name(c, p, r.x() + 12, cy, text, c.mono(13), fg, r.width() - 24)
         else:
             tx(c, p, r.x() + 56, cy, it.get("size", ""), c.mono(12), t["bg"] if on else t["muted"], 48, "r")
             tx(c, p, r.x() + 72, cy, text.lower().replace(" ", "-"), c.mono(13), fg, r.width() - 80)
@@ -98,11 +106,11 @@ def toc_item(c, p, r, it, sel, hov, row):
         if on:
             e.box(p, r, t["accent"])
         fg = t["bg"] if on else t["text"]
-        tx(c, p, r.x() + 10, cy, (text if c.beg else "[%d] %s" % (n, text.upper())), c.mono(13, True), fg, r.width() - 20)
+        name(c, p, r.x() + 10, cy, (text if c.beg else "[%d] %s" % (n, text.upper())), c.mono(13, True), fg, r.width() - 20)
     else:
         if on:
             e.box(p, r, t["select"])
-        tx(c, p, r.x() + 12, cy, text, c.f(13), ink, r.width() - 20)
+        name(c, p, r.x() + 12, cy, text, c.f(13), ink, r.width() - 20)
 
 
 def toc_back(c, p, r):
@@ -118,7 +126,15 @@ def make_toc(win):
     class Toc(base):
         def item_h(self, it):
             k = "" if self.c().legacy else self.c().st
-            return CAP_H if it.get("cap") else TOC_H.get(k, 32)
+            if it.get("cap"):
+                return CAP_H
+            c = self.c()
+            mono = k in ("Root", "Phosphor", "Scope", "Blueprint")
+            text = it["text"].upper() if k == "Phosphor" and not c.beg else it["text"]
+            room = self.viewport().width() - {"Sleek": 30, "Atlas": 70, "Fiber": 50, "Studio": 44, "Swiss": 34, "Phosphor": 20, "Scope": 40}.get(k, 28)
+            f = c.mono(13, k == "Phosphor") if mono else c.serif(14, True) if k == "Atlas" else c.f(14 if k == "Swiss" else 13, k in ("Signal / Voltage", "Studio"))
+            two = self.viewport().width() > 80 and not (k == "Root" and not c.beg) and sk().twid(text, f) > room
+            return TOC_H.get(k, 32) + (14 if two else 0)
 
         def paint_back(self, c, p, r):
             toc_back(c, p, r)
@@ -127,6 +143,14 @@ def make_toc(win):
             toc_item(c, p, r, it, sel, hov, row)
 
     return Toc(win, "helpTopics")
+
+
+# a short window (compact cards): form -> (height around the lines, the question's face, the width its frame takes)
+COMPACT_FORMS = {
+    "card": (22, lambda c: c.serif(15, True) if c.st == "Atlas" else c.mono(13, True) if c.st == "Blueprint" else c.f(14, True), 26),
+    "strip": (20, lambda c: c.mono(13, True) if c.st == "Scope" else c.f(14, True), 26),
+    "tile": (24, lambda c: c.mono(12, True), 62),
+}
 
 
 class QuickCard(QtWidgets.QAbstractButton):
@@ -147,6 +171,7 @@ class QuickCard(QtWidgets.QAbstractButton):
         self.setToolTip(body)
         self.setFocusPolicy(Qt.StrongFocus)
         self.form, self.idx = "card", 1
+        self.compact = False                 # a short window: the question alone, the article keeps the room
 
     def set_form(self, form):
         """card (a box), row (a board line), strip (a tall channel), line
@@ -154,7 +179,12 @@ class QuickCard(QtWidgets.QAbstractButton):
         self.form = form
         big = 16777215
         pol = QtWidgets.QSizePolicy
-        if form == "strip":
+        if self.compact and form in COMPACT_FORMS:
+            self.setMinimumWidth(0)
+            self.setMaximumWidth(big)
+            self.setSizePolicy(pol.Expanding, pol.Fixed)
+            self.setFixedHeight(self._need())
+        elif form == "strip":
             self.setMinimumWidth(0)             # Studio, Scope: three channels across the page
             self.setMaximumWidth(big)
             self.setFixedHeight(112 if self.win.style_name() == "Studio" else 128)
@@ -164,8 +194,6 @@ class QuickCard(QtWidgets.QAbstractButton):
             self.setMinimumWidth(0)
             self.setMaximumWidth(big)
             h = {"row": 58, "line": 38, "node": 78, "pill": 44, "tile": 92, "vnode": 104}.get(form, 96)
-            if form == "card" and getattr(self, "compact", False):
-                h = 74                      # a short window: one line of words, the card keeps its frame
             self.setFixedHeight(h)
             self.setSizePolicy(pol.Expanding, pol.Fixed)
             self.fit_height()
@@ -177,6 +205,9 @@ class QuickCard(QtWidgets.QAbstractButton):
         e, W, f = c.eng, max(120, self.width()), self.form
         st = self.win.style_name()
         n = lambda s, font, w, m: len(e.wrap(s, font, max(40, w), m))      # noqa: E731
+        if self.compact and f in COMPACT_FORMS:
+            lines = [self._short_lines(c, q) for q in (self, *self.peers) if q.width() > 100]     # side by side: one height
+            return COMPACT_FORMS[f][0] + 18 * max([len(x) for x in lines] or [1])
         if f == "pill":
             return 44 if n(self.title, c.f(14, True), W - 40, 2) == 1 else 62
         if f == "line" and st == "Swiss":
@@ -196,9 +227,42 @@ class QuickCard(QtWidgets.QAbstractButton):
             return 46 + 21 * n(self.title, tf, W - 42, 3) + 17 * n(self.body, bf, W - 42, 3)
         return 0
 
+    def _short_lines(self, c, card):
+        """A compact card's words: the question alone, over two lines at most."""
+        f, pad = COMPACT_FORMS[self.form][1:]
+        return c.eng.wrap(card.title, f(c), max(40, card.width() - pad), 2)
+
+    def _paint_compact(self, p, c):
+        e, t = c.eng, c.t
+        W, H = self.width(), self.height()
+        hov = self.underMouse() or self.hasFocus()
+        font = COMPACT_FORMS[self.form][1](c)
+        lines = self._short_lines(c, self)
+        ink, x = t["text"], 14
+        if self.form == "tile":                      # Signal: the flap tile, its number beside the question
+            fill, ink = (t["surf"], t["text"]) if c.dark else (t["text"], t["bg"])
+            r = QRectF(1, 2, W - 2, H - 4)
+            e.box(p, r, t["accent"] if hov else fill, t["border"] if c.dark else None, 1, 2)
+            if hov:
+                ink = t["on_accent"]
+            sk().tx(c, p, 14, H / 2, str(self.idx), c.mono(24, True), ink)
+            p.setPen(QtGui.QPen(QtGui.QColor(ink), 1))
+            p.drawLine(QtCore.QPointF(38, 10), QtCore.QPointF(38, H - 10))
+            x = 48
+        else:
+            e.paint_card(p, QRectF(1, 1, W - 2, H - 2), c.st, t, selected=hov, dark=c.dark)
+        y = H / 2 - 9 * (len(lines) - 1)
+        for ln in lines:
+            sk().tx(c, p, x, y, ln.upper() if self.form == "tile" else ln, font, ink, W - x - 10)
+            y += 18
+        if self.hasFocus():
+            p.setPen(QtGui.QPen(QtGui.QColor(self.win.tok("focus")), 2))
+            p.setBrush(Qt.NoBrush)
+            p.drawRect(1, 1, W - 2, H - 2)
+
     def fit_height(self):
         h = self._need()
-        if h and self.form == "strip":          # channels side by side share the tallest
+        if h and self.form == "strip" and not self.compact:          # channels side by side share the tallest
             floor = 112 if self.win.style_name() == "Studio" else 128
             h = max([floor] + [q._need() for q in self.peers])
             for q in self.peers:
@@ -329,6 +393,10 @@ class QuickCard(QtWidgets.QAbstractButton):
         e, t = c.eng, c.t
         p = QtGui.QPainter(self)
         p.setRenderHint(QtGui.QPainter.Antialiasing)
+        if self.compact and self.form in COMPACT_FORMS:
+            self._paint_compact(p, c)
+            p.end()
+            return
         if self.form != "card":
             self._paint_other(p, c)
             p.end()
@@ -474,6 +542,8 @@ HELP_FORMS = {
     "Swiss": ("h", ["T", ("v", ["Q", "A"], [0, 1], 6)], [0, 1], 28),
     # man page: questions as shell lines, a full-width ls band, then the page
     "Root": ("v", ["Q", "T", "A"], [0, 0, 1], 6),
+    # man page in a short window: the ls listing beside the page, so the page keeps the height
+    "Root short": ("v", ["Q", ("h", ["T", "A"], [0, 1], 16)], [0, 1], 6),
     # menu screen: questions over the menu on the left, the text on the right
     "Phosphor": ("h", [("v", ["Q", "T"], [0, 1], 8), "A"], [0, 1], 14),
 }
@@ -505,6 +575,8 @@ SRC_FORMS = {
     "Swiss narrow": ("v", ["L", ("h", ["R", "D"], [1, 1], 24), None], [0, 0, 1], 12),
     # terminal: register, check, then the selected record as a man page
     "Root": ("v", ["L", "R", "D", None], [0, 0, 0, 1], 8),
+    # a short window: the check and the man page side by side under the register, so the page is not cut (M-186)
+    "Root short": ("v", ["L", ("h", ["R", "D"], [1, 1], 12), None], [0, 0, 1], 8),
     # text-mode windows, one per source, then the log line and the status line
     "Phosphor": ("v", ["L", "R", None], [0, 0, 1], 10),
 }

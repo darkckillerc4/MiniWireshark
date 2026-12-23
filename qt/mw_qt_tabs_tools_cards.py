@@ -68,6 +68,19 @@ def clean(s):
     return qa.split_emoji(s)[1].strip()
 
 
+NEXT = {    # the core's section title -> the next step
+    "Device identity checks (ARP)": "Open Devices and check that you recognise the addresses named here.",
+    "Who is handing out addresses (DHCP)?": "Check in your router's settings that it is the only one handing out addresses.",
+    "Who is doing your DNS lookups (finding website addresses)?": "Check the DNS setting in your router and on this computer.",
+    "Unencrypted web traffic": "Do not type passwords on a page whose address starts with http://.",
+    "Other unencrypted protocols": "Use the encrypted version of that service, or turn it off.",
+    "What I can and can't see": "Nothing to fix: it only tells you what this page cannot check.",
+    "VPN": "If you did not set up a VPN yourself, check this computer's network settings.",
+    "Devices on your Wi-Fi": "Open Devices and give a name to the ones you recognise.",
+    "This computer: programs that accept connections": "Close the programs you do not use, or keep the firewall on.",
+}
+
+
 def parse(parts, beginner):
     """The core's page parts -> cards [dict] worst-first; the intro
     section is dropped (the page says it in its own words)."""
@@ -100,6 +113,9 @@ def parse(parts, beginner):
             body.insert(0, gloss[:1].upper() + gloss[1:] + ".")
         if beginner:
             body = body[:1]
+        nxt = next((v for k, v in NEXT.items() if title in (k, T(k))), None)     # the core writes its titles translated
+        if sev in ("warning", "danger") and nxt:       # a finding to look at says what to do about it (M-266)
+            body.append(T("What to do:") + " " + T(nxt))
         cards.append(dict(kind="card", title=ti, sev=sev, lead=lead,
                           body=body, a11y=f"{ti}: {word(sev)}. {lead}",
                           tip=" ".join([lead] + body)))
@@ -285,17 +301,17 @@ def k_signal(c, p, r, it, m, sp, sel):
     c.eng.hline(p, r.x(), r.right(), r.y() + 1, t["text"], 2 if it["n"] == 1 else 1,
                 None if it["n"] == 1 else .4)
     col = sev_col(c, it["sev"])
-    lamp = QRectF(r.x() + 16, r.y() + 12, 44, 36)                 # a lamp tile: findings are not a sequence
-    c.eng.box(p, lamp, col)
-    big_mark(p, c, lamp.x() + 10, lamp.y() + 6, 24, it["sev"], "#000000" if it["sev"] == "warning" else t["on_accent"])
+    worry = it["sev"] in ("warning", "danger")
+    lamp = QRectF(r.x() + 16, r.y() + 12, 44, 36)                 # a lamp tile: findings are not a sequence; lit only when there is something to look at
+    if worry:
+        c.eng.box(p, lamp, col)
+        big_mark(p, c, lamp.x() + 10, lamp.y() + 6, 24, it["sev"], "#000000" if it["sev"] == "warning" else t["on_accent"])
+    else:
+        c.eng.box(p, lamp, None, t["border"], 1)
+        big_mark(p, c, lamp.x() + 10, lamp.y() + 6, 24, it["sev"], t["muted"])
     draw_text(c, p, r, it, m, sp)
-    col = sev_col(c, it["sev"])
-    tw_ = max(134, twid(c, word(it["sev"]), c.f(13, True)) + 16)
-    tile = QRectF(r.right() - 16 - tw_, r.y() + 12, tw_, 28)
-    c.eng.box(p, tile, col)
-    on = t["on_accent"] if it["sev"] != "warning" else "#000000"
-    sk().tx(c, p, tile.center().x(), tile.center().y(), word(it["sev"]),
-            c.f(13, True), on, tw_ - 8, "c")
+    ink = (t["warn"] if it["sev"] == "warning" else col) if worry else t["muted"]     # a word, not a tile that looks like a button (M-086)
+    sk().tx(c, p, r.right() - 16, r.y() + 26, word(it["sev"]), c.f(13, True), ink, al="r")
 
 
 def k_atlas(c, p, r, it, m, sp, sel):

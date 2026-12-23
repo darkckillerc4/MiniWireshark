@@ -26,9 +26,10 @@ class Data:
         self.top = self.sums.index(self.peak) if self.peak else -1
 
 
-def height_for(st):
-    return {"Blueprint": 150, "Studio": 150, "Root": 132,
-            "Phosphor": 140}.get(st, 124)
+def height_for(st, short=False):
+    """The chart's height; a short window gives some of it to the events under it (M-174)."""
+    h = {"Blueprint": 150, "Studio": 150, "Root": 132, "Phosphor": 140}.get(st, 124)
+    return h - (34 if st == "Studio" else 24) if short else h
 
 
 def clock(t):
@@ -97,7 +98,7 @@ def ring_peak(c, p, plot, ymax, bw, d, col=None):
 
 # ---- the ten ---------------------------------------------------------------
 def ch_sleek(c, p, r, d, T):
-    plot, ymax = frame(c, p, r, d)
+    plot, ymax = frame(c, p, r, d, top=30 if r.height() > 110 else 24)      # the title stands clear of the top tick (M-028)
     bw = plot.width() / len(d.bins)
     for i, b in enumerate(d.bins):
         for rc, lvl in stack_rects(plot, ymax, bw, i, b, gap=1.5):

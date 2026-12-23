@@ -432,10 +432,14 @@ def f_signal(c, p, r, it, sel, hov, row):
     tx(c, p, r.x() + 16, cy, it["when"], c.nf(14, True), t["text"])
     x = r.x() + 130
     w = 96
-    col = it["kc"]
-    c.eng.box(p, QRectF(x, cy - 12, w, 24), col)
-    tx(c, p, x + w / 2, cy, kind_word(it["tag"]).upper(), c.f(12, True),
-       max((t["on_accent"], t["text"], t["bg"]), key=lambda k: c.eng.contrast(k, col)), al="c")   # the best ink on this kind's chip
+    if it["tag"] in ("alert", "unsecure"):      # only a warning is filled; the other kinds are framed words, not five colours (M-177)
+        col = it["kc"]
+        c.eng.box(p, QRectF(x, cy - 12, w, 24), col)
+        ink = max((t["on_accent"], t["text"], t["bg"]), key=lambda k: c.eng.contrast(k, col))
+    else:
+        c.eng.box(p, QRectF(x, cy - 12, w, 24), None, t["text"], 1)
+        ink = t["text"]
+    tx(c, p, x + w / 2, cy, kind_word(it["tag"]).upper(), c.f(12, True), ink, al="c")
     x += w + 16
     tx(c, p, x, cy, it["who"], c.f(14, True), t["text"], 170)
     tx(c, p, x + 186, cy, it["text_do"], c.f(14), t["text"],
@@ -678,6 +682,16 @@ def f_phosphor(c, p, r, it, sel, hov, row):
     f = c.mono(13)
     if sel:
         c.eng.box(p, r, t["select"])
+    if "ev" in it:          # the Timeline: one line an event on a tree rail, not the live screen's two-line prompts (M-081)
+        cy = r.center().y()
+        x = r.x() + 10
+        x += tx(c, p, x, cy, it["when"], f, t["muted"]) + 10
+        x += tx(c, p, x, cy, "├─", f, ac) + 8
+        kw = beg_kind(it["tag"]) if c.beg else kind_word(it["tag"])
+        if kw:
+            x += tx(c, p, x, cy, kw.upper(), c.mono(13, True), ac) + 12
+        tx(c, p, x, cy, it["text"], f, t["text"], text_right(r, it) - x - 40)
+        return
     y1, y2 = r.y() + 13, r.y() + 32
     tx(c, p, r.x() + 10, y1, ">", c.mono(13, True), ac)
     x = r.x() + 28
@@ -852,6 +866,8 @@ class FeedList(PaintView):
     def item_h(self, it):
         if it.get("digest"):
             return 34
+        if self.key() == "Phosphor" and "ev" in it:
+            return 24
         return FEED_H.get(self.key(), 40)
 
     def head_h(self):
