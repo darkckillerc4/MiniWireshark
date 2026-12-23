@@ -1472,11 +1472,16 @@ class PacketsView(QtTab):
                     cut = min(short, max(0, t.columnWidth(i) - 110))
                     t.setColumnWidth(i, t.columnWidth(i) - cut)
                     short -= cut
-            for i in (6, 5):
-                if i in shown and short > 0:
+            for i in (6, 5, 1):                 # the time too: all three are in the packet's details
+                if i in shown and short > (80 if i == 1 else 0):      # (the time stays while Info keeps 160 px)
                     short -= t.columnWidth(i)
                     t.setColumnHidden(i, True)
                     self._dropped.append(i)
+            for i in (2, 3):                    # a narrow pane: the sentence about the packet still shows (M-118)
+                if i in shown and short > 0:
+                    cut = min(short, max(0, t.columnWidth(i) - 90))
+                    t.setColumnWidth(i, t.columnWidth(i) - cut)
+                    short -= cut
 
     def resizeEvent(self, ev):
         super().resizeEvent(ev)
@@ -1563,7 +1568,9 @@ class PacketsView(QtTab):
         W, H = sp.width(), sp.height()
         mode = getattr(self, "_mode", "stack")
         if mode == "drawing":                   # the drawing takes a third, the schedule the rest (M-117)
-            top = int(H * (.5 if self._tier_now == "short" else .35))
+            m_ = self.fr_comb.lay.contentsMargins()
+            six = 6 * 20 + m_.top() + m_.bottom() + 2 * self.detail.frameWidth() + 4     # six field rows and their frame
+            top = int(H * .44) if self._tier_now == "short" else six
             sp.setSizes([top, H - top])
             self.comb_split.setSizes([int(W * .5), int(W * .5)])
         elif mode == "type":
@@ -1669,7 +1676,7 @@ class PacketsView(QtTab):
         st, h = self.win.style_name(), self.win.height()
         if st in ("Studio", "Scope") and h < 800:
             return "short"
-        if st in ("Fiber", "Root", "Phosphor") and h < 760:
+        if st in ("Fiber", "Root", "Phosphor", "Blueprint") and h < 760:
             return "short"
         return ""
 
@@ -1856,8 +1863,10 @@ class PacketsView(QtTab):
             for i, k in enumerate((5, 3, 3)):
                 top.setStretchFactor(i, k)
         self.split = top
+        self.fr_comb.title = "" if mode == "drawing" else T("Details and bytes")      # (the drawing's columns name themselves; the line buys a field row)
+        self.fr_comb.restyle()
         self.detail.setStyleSheet("QTreeView::item { height: 18px; padding-top: 0; padding-bottom: 0; }" if short else "")
-        self.detail.header().setVisible(not (short and mode in ("rail", "log", "strip", "tty")))
+        self.detail.header().setVisible(not (mode == "drawing" or short and mode in ("rail", "log", "strip", "tty")))
         if short and mode == "rail":            # the page head says "packets"; the count sits beside the tabs
             f_tab.title = ""
             self.tabs_w.setCornerWidget(self.count, Qt.TopRightCorner)
@@ -1875,8 +1884,12 @@ class PacketsView(QtTab):
         self.leader.setVisible(mode in ("comb", "drawing"))
         self.leader.setGeometry(self.rect())
         self.leader.raise_()
+        if mode == "drawing":                   # Blueprint: no head row on the fields and 20 px rows, so six of them show (M-117 M-183)
+            self.detail.setStyleSheet("QTreeView::item { min-height: 20px; height: 20px; padding-top: 0; padding-bottom: 0; }")
         if short and mode == "log":             # Root, short: the fields' frame closes up round six of them
             self.detail.setStyleSheet("QTreeView::item { min-height: 20px; height: 20px; padding-top: 0; padding-bottom: 0; }")
+        mm = self.fr_comb.lay.contentsMargins()
+        self.fr_comb.setMinimumHeight(6 * 20 + mm.top() + mm.bottom() + 6 if mode == "drawing" and not short else 0)
         f_det.setMinimumHeight(84); f_hex.setMinimumHeight(72); f_tab.setMinimumHeight(110)   # short windows: the panes shrink and scroll inside their frames
         f_hex.setMinimumWidth(500); f_det.setMinimumWidth(320)      # 16 bytes a row at 12 px, a field and its value
         self._sized = False
