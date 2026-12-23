@@ -3605,6 +3605,23 @@ def m4a_timeline_checks(win):
     win.set_beginner(False); pump(150)
 
 
+def timeline_head_checks(win):
+    """lang-R2-03, lang-R2-06: Scope's lane heads and Swiss's chart caption are whole in this language."""
+    import mw_qt_tabs_tools_skin as S
+    for style, theme in (("Scope", "Dark"), ("Swiss", "Light")):
+        if not any(x[0] == style for x in LOOKS):
+            continue
+        cfg.set("appearance.mode", "Modern"); cfg.set("appearance.modern_style", style); cfg.set("appearance.theme", theme)
+        mw.set_modern("Modern", style); win.apply_style(); win.set_beginner(False); win.resize(1024, 690); win.goto("timeline"); pump(300)
+        c = S.ctx(win)
+        if style == "Scope":
+            cut = [S.kind_word(x) for x in S.LANES if S.twid(S.kind_word(x), c.mono(11)) > S.lane_w(c) - 3]
+        else:
+            cut = [x for x in c.eng.wrap(T_("busiest moment"), c.f(12), 98, 2) if x.endswith("\u2026")]
+        if cut:
+            fail(f"{style}/timeline: cut heading {cut}")
+
+
 def m4a_security_checks(win):
     """M-250: a finding about a known device carries "Show me which device", whole, inside its card; it opens that device."""
     import mw_qt_tabs_tools_cards as C
@@ -4085,6 +4102,10 @@ def check(win):
     if len(ACK_WORDS) > 1:
         fail("the Alerts 'show handled' toggle has more than one wording across the looks: " +
              "; ".join(f"{k!r} in {v[0]}" for k, v in ACK_WORDS.items()))
+    try:
+        timeline_head_checks(win)
+    except Exception as e:                   # noqa: BLE001
+        fail(f"timeline head checks raised {e!r}")
     try:
         show_speed_checks(win)
     except Exception as e:                   # noqa: BLE001

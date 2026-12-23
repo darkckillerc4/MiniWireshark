@@ -483,6 +483,11 @@ def f_atlas(c, p, r, it, sel, hov, row):
 LANE_W = 60
 
 
+def lane_w(c):
+    """A Scope lane is as wide as the longest kind word over it needs, in this language ("Appare… Recher…" named nothing)."""
+    return LANE_W if c.beg else max(LANE_W, int(max(twid(kind_word(ln), c.mono(11)) for ln in LANES)) + 8)
+
+
 def f_scope(c, p, r, it, sel, hov, row):
     t = c.t
     if sel:
@@ -490,11 +495,12 @@ def f_scope(c, p, r, it, sel, hov, row):
     cy = r.center().y()
     tx(c, p, r.x() + 12, cy, it["when"], c.mono(13), t["muted"])
     gx = r.x() + 100
+    lw = lane_w(c)
     for i in range(len(LANES)):
-        c.eng.vline(p, gx + i * LANE_W + LANE_W / 2, r.y(), r.bottom(),
+        c.eng.vline(p, gx + i * lw + lw / 2, r.y(), r.bottom(),
                     t["border"], 1, .7)
     lane = LANE_OF.get(it["tag"], 3)
-    px_ = gx + lane * LANE_W + LANE_W / 2
+    px_ = gx + lane * lw + lw / 2
     s = 5
     path = QtGui.QPainterPath()
     path.moveTo(px_, cy - s)
@@ -505,7 +511,7 @@ def f_scope(c, p, r, it, sel, hov, row):
     p.setPen(Qt.NoPen)
     p.setBrush(QtGui.QColor(it["kc"]))
     p.drawPath(path)
-    x = gx + len(LANES) * LANE_W + 14
+    x = gx + len(LANES) * lw + 14
     if c.beg:
         tx(c, p, x, cy, kind_word(it["tag"]), c.mono(13), t["muted"], 90)
         x += 100
@@ -780,12 +786,13 @@ def head_feed(c, p, r, heads=("Who", "What happened"), view=None):
         gx = r.x() + 100
         f = c.mono(12, True)
         tx(c, p, r.x() + 12, cy, T("Time").upper(), f, t["muted"])
+        lw = lane_w(c)
         if c.beg:                                   # initials mean nothing to a beginner: the kind is a word on every row
-            tx(c, p, gx + len(LANES) * LANE_W + 14, cy, T("What kind, and who"), f, t["accent"])
+            tx(c, p, gx + len(LANES) * lw + 14, cy, T("What kind, and who"), f, t["accent"])
         else:
             for i, ln in enumerate(LANES):
-                tx(c, p, gx + i * LANE_W + LANE_W / 2, cy,
-                   kind_word(ln), c.mono(11), t["accent"], LANE_W - 3, al="c")
+                tx(c, p, gx + i * lw + lw / 2, cy,
+                   kind_word(ln), c.mono(11), t["accent"], lw - 3, al="c")
         c.eng.hline(p, r.x(), r.right(), r.bottom() - .5, t["accent"], 1, .6)
     elif st == "Blueprint":
         x = r.x() + 12

@@ -324,8 +324,8 @@ def ch_swiss(c, p, r, d, T):
     plot = QRectF(r.x() + 110, r.y() + 28, r.width() - 120, r.height() - 50)
     big = str(d.peak)
     sk().tx(c, p, r.x() + 8, plot.y() + 24, big, c.nf(54, True), ink)
-    sk().tx(c, p, r.x() + 8, plot.y() + 62, T("busiest moment"), c.f(12),
-            t["muted"], 98)
+    for k, ln in enumerate(c.eng.wrap(T("busiest moment"), c.f(12), 98, 2)):      # two lines, never "moment le plus…"
+        sk().tx(c, p, r.x() + 8, plot.y() + 50 + 14 * k, ln, c.f(12), t["muted"], 98)
     bw = plot.width() / len(d.bins)
     ymax = max(d.peak, 1)
     for i, b in enumerate(d.bins):
