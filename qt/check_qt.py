@@ -4675,6 +4675,40 @@ def timeline_bar_checks(win):
     win.set_beginner(False)
 
 
+def words_checks(win):
+    """lang-05, lang-R2-07, lang-R2-09: no colon between a subject and its verb in Root's feed; Studio's device names are
+    whole beside their bars at 1024x700; the head's cursor never takes a line to itself."""
+    import mw_qt_tabs_tools_skin as S, mw_qt_style as E
+    real_tx, real_fit, said, cut = S.tx, E.fit, [], []
+    def tx(c, p, x, y, text, *a, **k):
+        said.append(str(text))
+        return real_tx(c, p, x, y, text, *a, **k)
+    def fit(text, f, w, mode="right"):
+        got = real_fit(text, f, w, mode)
+        if got != text and any(str(text) == d.display_name() for d in win.model.registry.visible_devices()):
+            cut.append(got)
+        return got
+    for style, theme in (("Root", "Dark"), ("Studio", "Dark")):
+        cfg.set("appearance.mode", "Modern"); cfg.set("appearance.modern_style", style); cfg.set("appearance.theme", theme)
+        mw.set_modern("Modern", style); win.apply_style(); win.set_beginner(False); win.resize(1024, 700); pump(200)
+        S.tx, E.fit = tx, fit
+        try:
+            win.goto("feed" if style == "Root" else "dash"); pump(500)
+            win.tabs[win.current_name()].repaint(); win.grab()
+        finally:
+            S.tx, E.fit = real_tx, real_fit
+        if cut:
+            fail(f"{style}/1024x700/dash: device names cut {sorted(set(cut))}")
+    verbs = tuple(T_(x).split()[0] + " " for x in ("looked up x",))
+    for a, b in zip(said, said[1:]):
+        if a.endswith(":") and b.startswith(verbs):
+            fail(f"Root/feed: a colon between {a!r} and its verb {b!r}")
+    lab = win.page_detail
+    lab.setText("# " + "word " * 12 + "end\u00a0\u25ae")
+    if any(x.strip() == "\u25ae" for x in lab.lines()):
+        fail("the head's cursor stands alone on a line")
+
+
 def craft_checks(win):
     """imp-A-01/04/25/33: one edge on Sleek's mode pill, no box in a box round its packet list, one circle icon on the Help
     title, and Swiss's column heads end where their figures end."""
@@ -4697,7 +4731,7 @@ def craft_checks(win):
         fail("the mode switch has no checked form")
 
 
-N3_CHECKS = [packets_fit_checks, sources_below_checks, legacy_dash_fit_checks, timeline_bar_checks, craft_checks]
+N3_CHECKS = [packets_fit_checks, sources_below_checks, legacy_dash_fit_checks, timeline_bar_checks, craft_checks, words_checks]
 
 
 def main():

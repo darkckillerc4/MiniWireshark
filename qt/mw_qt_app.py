@@ -500,7 +500,7 @@ class HeadDetail(ElidedLabel):
     def lines(self):
         """The lines as painted: whole words, at most LINES."""
         fm, wide = self.fontMetrics(), max(1, self.width())
-        out, words = [], self.text().split()
+        out, words = [], [w for w in self.text().split(" ") if w]      # (a no-break space holds)
         while words and len(out) < self.LINES:
             n = 1
             while n < len(words) and \
@@ -3543,7 +3543,7 @@ class Window(QtWidgets.QMainWindow):
                 if self.ctl.data_mode == "live" else ""
         if look == "Root" and not self.beginner_mode:   # prompt, command, comment, cursor
             title = "./" + slug
-            detail_h = "# " + (detail or detail_h) + " ▮"
+            detail_h = "# " + (detail or detail_h) + "\u00a0▮"      # the cursor never takes a line alone (lang-R2-09)
             detail = detail_h
         if look == "Phosphor" and not self.beginner_mode:      # Beginner: a plain title, no prompt cursor
             title = title.rstrip("_") + ("_" if getattr(

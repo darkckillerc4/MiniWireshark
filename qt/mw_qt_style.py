@@ -2090,7 +2090,8 @@ def studio(p, D, t, dark, st, w, h):
     devs = D.busy(); vmax = (devs[0]["up"] + devs[0]["down"] or 1) if devs else 1
     nrows = max(3, min(8, int((h - cy0 - 56 - 40) // 28))) if not narrow else 4
     nrows = min(nrows, max(3, len(D.devices)))
-    nw_ = 220 if not narrow else 130; bx = m + nw_; bw = w - 2 * m - nw_ - 110
+    longest = max((tw_(d["name"], font(st, T14), raw=True) for d in devs[:nrows]), default=0) + 14
+    nw_ = 220 if not narrow else max(130, min(220, longest)); bx = m + nw_; bw = w - 2 * m - nw_ - 110      # the names whole, the bar takes the rest (lang-R2-07)
     for i, d in enumerate(devs[:nrows]):
         yy = cy0 + 34 + i * 28; rec((m, yy - 2, w - 2 * m, 26), True)      # a row starts at its own text: the fold's cut line never slices the row above
         if i: hline(p, m, w - m, yy - 6, t["border"], 1)

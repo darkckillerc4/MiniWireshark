@@ -697,7 +697,8 @@ def f_root(c, p, r, it, sel, hov, row):
     if code:
         x += tx(c, p, x, cy, code, c.mono(13, True), fg if sel else it["kc"]) + 10
     who = type_word(c, it)
-    w1 = tx(c, p, x, cy, who + ":", c.mono(13, True), fg, 220) if who else -8
+    mark = ":" if "ev" in it else it.get("sep", "")          # no colon between a subject and its verb (lang-05)
+    w1 = tx(c, p, x, cy, who + mark, c.mono(13, True), fg, 220) if who else -8
     tx(c, p, x + w1 + 8, cy, it["text_do"], f, fg, text_right(r, it) - x - w1 - 24)
 
 
