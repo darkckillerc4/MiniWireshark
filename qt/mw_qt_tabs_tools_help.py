@@ -559,6 +559,8 @@ SRC_FORMS = {
     "Swiss narrow": ("v", ["L", ("h", ["R", "D"], [1, 1], 24), None], [0, 0, 1], 12),
     # terminal: register, check, then the selected record as a man page
     "Root": ("v", ["L", "R", "D", None], [0, 0, 0, 1], 8),
+    # a short window: the check and the man page side by side under the register, so the page is not cut (M-186)
+    "Root short": ("v", ["L", ("h", ["R", "D"], [1, 1], 12), None], [0, 0, 1], 8),
     # text-mode windows, one per source, then the log line and the status line
     "Phosphor": ("v", ["L", "R", None], [0, 0, 1], 10),
 }

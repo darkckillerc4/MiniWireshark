@@ -2307,9 +2307,13 @@ class SourcesView(QtTab):
         form = st if st in h.SRC_FORMS else "Signal / Voltage"
         # a narrow Swiss page: the list takes the width, the check and the detail go under it (M-226)
         shape = "Swiss narrow" if form == "Swiss" and 0 < self.width() < 900 else form
+        if form == "Root" and 0 < self.height() < 640:
+            shape = "Root short"
         if form != self._form or shape != self._shape:
             self._form, self._shape = form, shape
             h.compose(self.stage, self.parts, h.SRC_FORMS[shape])
+            if getattr(self, "rows_", None):
+                self._about()
         self.detail_frame.setVisible(form in h.SRC_ABOUT)
         w = h.SRC_W.get(form, 0)
         self.recon_frame.setMinimumWidth(280 if shape == "Swiss" else 0)
@@ -2347,8 +2351,9 @@ class SourcesView(QtTab):
         said = (T("MiniWireshark sees this itself, so it is shown as fact.")
                 if d.get("observed") else
                 T("A helper told us this. It is shown beside what this computer sees, never added to it."))
-        body = "".join(f"<p style='margin:0 0 10px 0'><span style='color:{self.win.tok('muted_fg')}'>"
-                       f"{esc(k)}</span><br><b>{esc(str(v))}</b></p>" for k, v in ln if v)
+        brk, gap = ("&nbsp; ", 1) if self._shape == "Root short" else ("<br>", 10)     # a short man page: a fact a line (M-186)
+        body = "".join(f"<p style='margin:0 0 {gap}px 0'><span style='color:{self.win.tok('muted_fg')}'>"
+                       f"{esc(k)}</span>{brk}<b>{esc(str(v))}</b></p>" for k, v in ln if v)
         self.detail.setHtml(f"<div style='font-size:15px'><h3>{esc(d.get('name', ''))}</h3>{body}"
                             f"<p style='color:{self.win.tok('muted_fg')}'>{esc(said)}</p></div>")
 
@@ -2435,7 +2440,11 @@ class SourcesView(QtTab):
         first = self.tree.item_h(self.tree.pm.items[0]) if n else 60
         self.tree.setMaximumHeight(full)                    # whole rows when there is room, a scrolling list (never a panel riding over it) when there is not
         # every source on screen: the list is only squeezed when it would take over half the page (the detail card scrolls first)
-        self.tree.setMinimumHeight(full if self.height() >= 480 and full <= self.height() * .45 else min(full, 2 * first + self.tree.head_h() + 4))
+        least = min(full, 2 * first + self.tree.head_h() + 4)
+        if self._form == "Phosphor":            # tall records: two of them, the check and the button under the list did not all fit at 1024
+            room = self.stage.height() - self.recon_frame.sizeHint().height() - 64
+            least = min(least, max(first + self.tree.head_h() + 4, room))
+        self.tree.setMinimumHeight(full if self.height() >= 480 and full <= self.height() * .45 else least)
         self.tree.want_h = full
         self.tree.updateGeometry()
         doc = self.recon.document()
@@ -2463,6 +2472,7 @@ class SourcesView(QtTab):
         self.joins.update()
         QtCore.QTimer.singleShot(0, self._snap_about)
         QtCore.QTimer.singleShot(120, self._snap_about)
+        QtCore.QTimer.singleShot(400, self._snap_about)     # (a look that stacks three parts settles later: a line stayed sliced)
 
     def _snap_about(self):
         """The About card never slices a line (Atlas at 1024 px cut 'Status / Demo data' at the card's border): if the card holds less than its
