@@ -448,7 +448,7 @@ class QuickCard(QtWidgets.QAbstractButton):
 def heading_html(c, title, n):
     """The article's heading, in the look's own face."""
     st = "" if c.legacy else c.st
-    fam = lambda role: c.eng.font_css(c.st, role)      # noqa: E731
+    fam = lambda role: c.eng.rich_css(c.st, role)      # noqa: E731
     t = c.t
     esc = qa.QtInspector._esc
     ti = esc(title)

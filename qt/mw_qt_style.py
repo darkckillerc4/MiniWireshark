@@ -125,8 +125,13 @@ _HAVE = None
 
 
 def font_css(style, role="sans"):
-    """The stack for a style sheet or rich text. Qt's rich text takes the first family and, when it is not installed, falls
-    to the app's sans without trying the rest (a man page in Inter): so an installed face, else the generic name, leads."""
+    return ", ".join('"%s"' % f if f not in _GENERIC else f for f in font_stack(style, role))
+
+
+def rich_css(style, role="sans"):
+    """The stack for rich text. It takes the first family and, when that is not installed, falls to the app's sans without
+    trying the rest (a man page in Inter): so an installed face, else the generic name, leads. Style sheets keep font_css
+    (the bars were laid out with it: a wider face pushed Root's view list to two rows)."""
     global _HAVE
     if _HAVE is None:
         _HAVE = set(QFontDatabase.families())
