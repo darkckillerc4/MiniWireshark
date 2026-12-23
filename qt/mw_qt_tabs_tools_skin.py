@@ -153,6 +153,12 @@ def beg_text(it):
     return s[len(k) + 1:].lstrip() if k and s.startswith(k + ":") else s
 
 
+def type_word(c, it):
+    """The Type beside a Kind column; a Beginner's Timeline drops one that only says the Kind again (M-146)."""
+    again = c.beg and "ev" in it and it["who"].casefold() == kind_word(it["tag"]).casefold()
+    return "" if again else it["who"]
+
+
 def clock_secs(s):
     try:
         h, m, sec = (int(x) for x in str(s).split(":")[:3])
@@ -441,7 +447,7 @@ def f_signal(c, p, r, it, sel, hov, row):
         ink = t["text"]
     tx(c, p, x + w / 2, cy, kind_word(it["tag"]).upper(), c.f(12, True), ink, al="c")
     x += w + 16
-    tx(c, p, x, cy, it["who"], c.f(14, True), t["text"], 170)
+    tx(c, p, x, cy, type_word(c, it), c.f(14, True), t["text"], 170)
     tx(c, p, x + 186, cy, it["text_do"], c.f(14), t["text"],
        text_right(r, it) - x - 200)
 
@@ -492,7 +498,8 @@ def f_scope(c, p, r, it, sel, hov, row):
     if c.beg:
         tx(c, p, x, cy, kind_word(it["tag"]), c.mono(13), t["muted"], 90)
         x += 100
-    w1 = tx(c, p, x, cy, it["who"] + it.get("sep", ""), c.mono(13, True), t["accent"], 170)
+    who = type_word(c, it)
+    w1 = tx(c, p, x, cy, who + it.get("sep", ""), c.mono(13, True), t["accent"], 170) if who else -8
     tx(c, p, x + w1 + 8, cy, it["text_do"], c.mono(13), t["text"],
        text_right(r, it) - x - w1 - 20)
 
@@ -653,7 +660,7 @@ def f_swiss(c, p, r, it, sel, hov, row, new_minute=True):
     word_ = kind_word(it["tag"])
     tx(c, p, x, r.y() + 20, word_[:1].upper() + word_[1:].lower(), c.f(12, True),
        t["accent"] if it.get("sev") in ("WARNING", "DANGER") else t["muted"])
-    tx(c, p, x, r.y() + 42, it["text"], c.f(17), ink, text_right(r, it) - x - 24)
+    tx(c, p, x, r.y() + 42, beg_text(it) if c.beg and "ev" in it else it["text"], c.f(17), ink, text_right(r, it) - x - 24)
 
 
 def f_root(c, p, r, it, sel, hov, row):
@@ -672,7 +679,8 @@ def f_root(c, p, r, it, sel, hov, row):
     code = beg_kind(it["tag"]) if c.beg else "[%s]" % KIND_CODE.get(it["tag"], "GEN").lower()
     if code:
         x += tx(c, p, x, cy, code, c.mono(13, True), fg if sel else it["kc"]) + 10
-    w1 = tx(c, p, x, cy, it["who"] + ":", c.mono(13, True), fg, 220)
+    who = type_word(c, it)
+    w1 = tx(c, p, x, cy, who + ":", c.mono(13, True), fg, 220) if who else -8
     tx(c, p, x + w1 + 8, cy, it["text_do"], f, fg, text_right(r, it) - x - w1 - 24)
 
 
@@ -690,7 +698,7 @@ def f_phosphor(c, p, r, it, sel, hov, row):
         kw = beg_kind(it["tag"]) if c.beg else kind_word(it["tag"])
         if kw:
             x += tx(c, p, x, cy, kw.upper(), c.mono(13, True), ac) + 12
-        tx(c, p, x, cy, it["text"], f, t["text"], text_right(r, it) - x - 40)
+        tx(c, p, x, cy, beg_text(it) if c.beg else it["text"], f, t["text"], text_right(r, it) - x - 40)
         return
     y1, y2 = r.y() + 13, r.y() + 32
     tx(c, p, r.x() + 10, y1, ">", c.mono(13, True), ac)
@@ -725,7 +733,7 @@ def f_plain(c, p, r, it, sel, hov, row):
     cy = r.center().y()
     c.eng.dot(p, r.x() + 14, cy, 5, it["kc"])
     tx(c, p, r.x() + 28, cy, kind_word(it["tag"]), c.f(13), t["text"], 90)
-    tx(c, p, r.x() + 130, cy, it["who"], c.f(13), t["text"], 200)
+    tx(c, p, r.x() + 130, cy, type_word(c, it), c.f(13), t["text"], 200)
     tx(c, p, r.x() + 340, cy, it["text_do"], c.f(13), t["text"],
        r.width() - 340 - PLAIN_MARK - 8)
     tx(c, p, r.right() - 10, cy, it["when"], c.nf(13), t["muted"], al="r")

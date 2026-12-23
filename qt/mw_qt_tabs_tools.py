@@ -910,6 +910,8 @@ class Strip(QtWidgets.QWidget):
         span = now - tl[0]["when"]
         # the axis starts 30 s before the first event (one minute at least), not five empty minutes back
         window = max(60.0, span + 30.0)
+        if self.view.win.beginner_mode:      # M-146: whole minutes, never more than the last five (5 s a bar)
+            window = 60.0 * min(5, -(-window // 60))
         t0 = now - window
         width = window / self.BINS
         n = self.BINS
@@ -936,11 +938,11 @@ class Strip(QtWidgets.QWidget):
         r = QtCore.QRectF(self.rect())
         sk().back_for(c, p, r)
         key = "" if c.legacy else c.st
-        sk().tx(c, p, r.x() + 8, r.y() + 10, tm.cap_text(d, T), c.f(12),
+        sk().tx(c, p, r.x() + 8, r.y() + 10, tm.cap_text(d, T, c.beg), c.f(12),
                 c.t["muted"], r.width() - 16) if key not in (
                     "Swiss", "Root") else None
         if key == "Swiss":
-            sk().tx(c, p, r.right() - 10, r.y() + 10, tm.cap_text(d, T),
+            sk().tx(c, p, r.right() - 10, r.y() + 10, tm.cap_text(d, T, c.beg),
                     c.f(12), c.t["muted"], al="r")
         tm.CHART.get(key, tm.ch_signal)(c, p, r, d, T)
         c.eng.hline(p, r.x(), r.right(), r.bottom() - .5, c.t["border"], 1)

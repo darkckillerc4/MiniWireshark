@@ -3461,9 +3461,32 @@ def m4a_device_checks(win):
     win.set_beginner(False); pump(150)
 
 
+def m4a_timeline_checks(win):
+    """M-146: a Beginner's chart says what it shows (at most five minutes, 5 s a bar); no Type that only repeats the Kind."""
+    cfg.set("appearance.mode", "Modern"); cfg.set("appearance.modern_style", "Signal / Voltage"); cfg.set("appearance.theme", "Light")
+    mw.set_modern("Modern", "Signal / Voltage"); win.apply_style(); win.set_beginner(True); win.goto("timeline"); pump(300)
+    view = win.tabs["timeline"]
+    tl = view.model.timeline
+    if tl:
+        first = tl[0]["when"]
+        tl[0]["when"] = first - 3600
+        try:
+            d = view.strip.compute()
+        finally:
+            tl[0]["when"] = first
+        said = sys.modules["mw_qt_tabs_tools_time"].cap_text(d, qa.T, True)
+        if said != qa.T("Activity in the last %d minutes (each bar = %s)") % (5, "5 s"):
+            fail(f"timeline: a Beginner's chart of an hour is titled {said!r}")
+    skin = sys.modules["mw_qt_tabs_tools_skin"]
+    c = skin.ctx(win)
+    if skin.type_word(c, {"ev": 1, "tag": "alert", "who": qa.T("Alert")}) or not skin.type_word(c, {"ev": 1, "tag": "dns", "who": qa.T("Website")}):
+        fail("timeline: a Beginner's Type column repeats the Kind, or lost a Type that says more")
+    win.set_beginner(False); pump(150)
+
+
 def check(win):
     if os.environ.get("MW_M4A_ONLY"):
-        for f in (m4a_device_checks,):
+        for f in (m4a_device_checks, m4a_timeline_checks):
             f(win)
         app.quit()
         return

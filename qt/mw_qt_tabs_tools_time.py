@@ -63,9 +63,13 @@ def frame(c, p, r, d, left=34, right=10, top=22, bottom=20, grid=True,
     return plot, ymax
 
 
-def cap_text(d, T):
+def cap_text(d, T, beg=False):
     secs = d.width
     per = "%d min" % round(secs / 60) if secs >= 60 else "%d s" % round(secs)
+    if beg:                              # M-146: what is on the chart and what a bar is
+        mins = round((d.t1 - d.t0) / 60)
+        return (T("Activity in the last minute (each bar = %s)") % per if mins == 1 else
+                T("Activity in the last %d minutes (each bar = %s)") % (mins, per))
     return T("Events per %s (peak %d)") % (per, d.peak)
 
 
@@ -354,7 +358,7 @@ def ch_root(c, p, r, d, T):
     glyphs = " \u2581\u2582\u2583\u2584\u2585\u2586\u2587\u2588"
     lh = fm.height() * .92
     top = r.y() + 34
-    sk().tx(c, p, r.x() + 8, r.y() + 6, ("" if c.beg else "$ last -n %d  # " % d.total) + cap_text(d, T), f0, t["muted"])
+    sk().tx(c, p, r.x() + 8, r.y() + 6, ("" if c.beg else "$ last -n %d  # " % d.total) + cap_text(d, T, c.beg), f0, t["muted"])
     for rowi in (0, 1):                      # two rows: the upper one carries levels 9..16
         for j in range(n):
             sm = d.sums[j]
