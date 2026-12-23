@@ -5,6 +5,7 @@ Not one of them reuses the Alerts row: Health is a panel of readings, not a list
 """
 import sys
 
+from PySide6.QtGui import QFontMetricsF
 from PySide6.QtCore import QRectF, Qt
 
 from mw_qt_app import T
@@ -660,8 +661,21 @@ def mix_hex(a, b, f):
 class Classic(Base):
     m, gap, head_h, top, bottom = 0, 0, 28, 0, 8
 
+    @staticmethod
+    def name_w(board):
+        """M-212: the name column takes the widest check name (in the shown language), never a cut one."""
+        eng, style, _d, _t = B().look()
+        fm = QFontMetricsF(eng.font(style, 13, True))
+        return int(max([252] + [fm.horizontalAdvance(x["title"]) + 8 for x in board.entries if x["kind"] == "row"]))
+
+    @staticmethod
+    def word_w(board):
+        eng, style, _d, _t = B().look()
+        fm = QFontMetricsF(eng.font(style, 13, True))
+        return int(max([132] + [fm.horizontalAdvance(word(x)) + 8 for x in board.entries if x["kind"] == "row"]))
+
     def rh(self, e, cw, board):
-        n = max(1, self.nlines(board, e, 13, cw - 460, 3))
+        n = max(1, self.nlines(board, e, 13, cw - 76 - self.word_w(board) - self.name_w(board), 3))
         return 16 + 18 * n + (22 if tail(e) else 0) + (0 if n > 1 or tail(e) else 2)
 
     def head_paint(self, ink, r, e, st):
@@ -675,11 +689,13 @@ class Classic(Base):
             ink.rect(QRectF(0, y, W, r.height()), mix_hex(t["bg"], t["select"], .22), t["select"], 1, 0)
         ink.hl(0, W, r.bottom() - .5, t["border"], 1, .6)
         ink.sev(12, y + 17, e["sev"], False, 16)
-        ink.tx(36, y + 8, word(e), 13, col(ink, e), True, w=132)
-        ink.tx(180, y + 8, e["title"], 13, t["text"], True, w=252)
-        h = ink.para(440, y + 8, e["detail"], 13, t["muted"] if e["sev"] in ("ok", "unknown") else t["text"], W - 460, 3)
+        sw, nw = self.word_w(st.board), self.name_w(st.board)
+        x1 = 48 + sw; x2 = x1 + nw + 8
+        ink.tx(36, y + 8, word(e), 13, col(ink, e), True, w=sw)
+        ink.tx(x1, y + 8, e["title"], 13, t["text"], True, w=nw)
+        h = ink.para(x2, y + 8, e["detail"], 13, t["muted"] if e["sev"] in ("ok", "unknown") else t["text"], W - x2 - 20, 3)
         if tail(e):
-            ink.tx(180, y + 12 + max(h, 18), T("What to do") + ": " + e["todo"], 13, t["text"], False, w=W - 200)
+            ink.tx(x1, y + 12 + max(h, 18), T("What to do") + ": " + e["todo"], 13, t["text"], False, w=W - x1 - 20)
 
 
 SKINS = {"": Classic, "Sleek": Sleek, "Signal": Signal, "Atlas": Atlas, "Scope": Scope, "Fiber": Fiber, "Blueprint": Blueprint,
