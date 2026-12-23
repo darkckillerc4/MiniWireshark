@@ -36703,6 +36703,13 @@ sites using QUIC, a newer encrypted way of connecting, keep their name hidden un
 Telnet (typing commands on another device) and FTP (copying files) are old methods that send everything, even passwords, so others on the network can read it. Plain POP3/IMAP e-mail does the same. Use the secure versions. ¦ Telnet (taper des commandes sur un autre appareil) et FTP (copier des fichiers) sont d’anciennes méthodes qui envoient tout, même les mots de passe, de façon lisible par d’autres sur le réseau. L’e-mail POP3/IMAP sans chiffrement fait pareil. Utilisez les versions sécurisées. ¦ Telnet (escribir órdenes en otro dispositivo) y FTP (copiar archivos) son métodos antiguos que envían todo, incluso las contraseñas, de forma que otros en la red pueden leerlo. El correo POP3/IMAP sin cifrar hace lo mismo. Use las versiones seguras.
 How the visits are shared ¦ Comment les visites sont réparties ¦ Cómo se reparten las visitas
 Open (state) ¦ Ouverte ¦ Abierta
+Likely %s ¦ %s probable ¦ %s probable
+Possibly %s ¦ %s possible ¦ %s posible
+Full meter = busiest site (contacted %d times). ¦ Vu-mètre plein = site le plus contacté (%d fois). ¦ Medidor lleno = sitio más contactado (%d veces).
+Open (total) ¦ Ouvertes ¦ Abiertas
+No websites yet ¦ Aucun site web pour l'instant ¦ Aún no hay sitios web
+No connections yet ¦ Aucune connexion pour l'instant ¦ Aún no hay conexiones
+No Internet hosts yet ¦ Aucun hôte Internet pour l'instant ¦ Aún no hay hosts de Internet
 (likely) ¦ (probable) ¦ (probable)
 Upload (drawn larger) ¦ Envoi (dessiné en plus grand) ¦ Subida (dibujada más grande)
 Upload, own scale ¦ Envoi, échelle propre ¦ Subida, escala propia

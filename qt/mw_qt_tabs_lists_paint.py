@@ -97,18 +97,17 @@ def state_word(d, kind):
     if d.get("idle") and d["active"] and kind in ("device", "flow") and (kind == "device" or d.get("open")):
         return e.T_("Last seen")
     if kind == "flow":
-        if d["active"] and d.get("open") and not (e.STATE.get("style") or ""):
-            return ""                                  # Classic: "Open" on every row says nothing; only the news is printed
         return d["status"] if not d["active"] else (open_word() if d.get("open") else e.T_("Finished"))
     if kind == "device":
         return news(d) or e.T_("Active")
     return news(d) or e.T_("Secure")
 
 
-def open_word():
-    """A connection's state "Open" (Ouverte, Abierta), not the verb a button says."""
-    w = E().T_("Open (state)")
-    return "Open" if w == "Open (state)" else w
+def open_word(n=1):
+    """A connection's state "Open" (Ouverte, Abierta; a total: Ouvertes, Abiertas), not the verb a button says."""
+    key = "Open (state)" if n == 1 else "Open (total)"
+    w = E().T_(key)
+    return "Open" if w == key else w
 
 
 def sub_of(d, kind):
@@ -179,11 +178,76 @@ def ini(d):
     return "?"
 
 
+WHO = set()          # the "used by" lists now in the views ("A, B, C +1"), filled by rows(): names are dropped whole, never cut
+
+
+def who_fit(s, f, w):
+    """A line that ends in a list of devices and does not fit: whole names and "+N", else "N devices"."""
+    if tw(s, f) <= w:
+        return s
+    for who in sorted((q for q in WHO if s.endswith(q)), key=len, reverse=True)[:1]:
+        lead = s[:len(s) - len(who)]
+        names = who.split(", ")
+        last, plus, more = names[-1].rpartition(" +")
+        if plus and more.isdigit():
+            names[-1] = last
+        total = len(names) + (int(more) if plus and more.isdigit() else 0)
+        for k in range(len(names) - 1, 0, -1):
+            t = "%s%s +%d" % (lead, ", ".join(names[:k]), total - k)
+            if tw(t, f) <= w:
+                return t
+        if total > 1:
+            return lead + E().T_("%d devices") % total
+    return s
+
+
+def host_fit(s, f, w):
+    """"site  · 2 names" gives up the count before the site; "www.host.example +1" the "www.", and keeps its "+1"."""
+    if tw(s, f) <= w:
+        return s
+    s = short_name(s, f, w) if "  \u00b7 " in s else s
+    nm, plus, n = s.rpartition(" +")
+    if plus and n.isdigit() and nm and tw(s, f) > w:
+        nm = nm[4:] if nm.startswith("www.") else nm
+        tail = " +" + n
+        s = E().fit(nm, f, max(w - tw(tail, f), 8)) + tail
+    return s
+
+
+def clue_fit(s, f, w):
+    """A guess or a warning that does not fit keeps its meaning: "Likely Streaming device" -> "Streaming device?",
+    "Checking the time · not encrypted" -> "not encrypted"."""
+    if tw(s, f) <= w:
+        return s
+    e = E()
+    bare = e.T_("not encrypted")
+    if s.endswith(" \u00b7 " + bare):
+        return bare
+    if " \u2014 " in s:                                  # "203.0.113.29 — time server": the address whole
+        return s.split(" \u2014 ")[0]
+    parts = s.split(" \u00b7 ")
+    likely = e.T_("(likely)")
+    for n, part in enumerate(parts):
+        if part.endswith(likely):
+            part = parts[n] = part[:-len(likely)].rstrip() + "?"
+        for guess in ("Likely %s", "Possibly %s"):
+            lead, _m, trail = e.T_(guess).partition("%s")
+            if part.startswith(lead) and part.endswith(trail) and len(part) > len(lead) + len(trail):
+                core = part[len(lead):len(part) - len(trail)]
+                core = core[:1].upper() + core[1:]
+                if tw(core + "?", f) > w:                     # "NAS (network storage)?" -> "NAS?", "Smart-home / IoT?" -> "IoT?"
+                    core = core.split(" (")[0].split(" / ")[-1]
+                parts[n] = core + "?"
+    s = " \u00b7 ".join(parts)
+    return s.split(" / ")[0] if " / " in s and tw(s, f) > w else s
+
+
 def put(p, x, y, s, f, col, al="l", w=None, raw=True):
     """Draw one line, elided on the right to w; raw data by default."""
     e = E()
     if w is not None:
-        s = e.fit(s, f, max(w, 8))
+        w = max(w, 8)
+        s = e.fit(clue_fit(host_fit(who_fit(s, f, w), f, w), f, w), f, w)
     return e.text(p, x, y, s, f, col, al, raw=raw)
 
 
@@ -319,13 +383,19 @@ def sleek_website(p, r, d, i, vmax, sel, t, dark, st):
     e.box(p, QRectF(x + 16, y + 16, 40, 40), e.C(t["accent"], .12), radius=12)
     put(p, x + 36, y + 24, ini(d), e.font(st, 20, True), t["accent"], "c")
     fn, f = e.font(st, 15, True), e.font(st, 13)
-    put(p, x + 70, y + 16, d["name"], fn, t["text"], w=w - 160)
-    put(p, x + 70, y + 38, visited(d), f, t["muted"], w=w - 90)
+    size_w = tw(e.fmt_size(d["down"]), e.num_font(st, 13)) if d["active"] else tw(e.T_("Not encrypted"), e.font(st, 12)) + 20
+    name, line = d["name"], visited(d)
+    nm, _s, tail = name.partition("  \u00b7 ")
+    if tail and tw(name, fn) > w - 70 - size_w - 28:         # "site.example" whole; its "2 addresses" opens line two
+        name, line = nm, tail + " \u00b7 " + line
+    put(p, x + 70, y + 16, name, fn, t["text"], w=w - 70 - size_w - 28)
+    for k, part in enumerate(e.wrap(who_fit(line, f, 2 * (w - 86) - 60), f, w - 86, 2)):     # who used it, on two lines
+        put(p, x + 70, y + 38 + 18 * k, part, f, t["muted"], w=w - 86)
     by = y + h - 22
     e.box(p, QRectF(x + 16, by, w - 32, 4), t["border"], radius=2)
     e.box(p, QRectF(x + 16, by, max(4, (w - 32) * share(d, vmax)), 4), t["s1"], radius=2)
     if not d["active"]:
-        chip(p, x + w - 16, y + h - 48, e.T_("Not encrypted"), e.font(st, 12), t["warn"], t["warn_bg"], right=True)
+        chip(p, x + w - 16, y + 12, e.T_("Not encrypted"), e.font(st, 12), t["warn"], t["warn_bg"], right=True)
     else:
         put(p, x + w - 16, y + 16, e.fmt_size(d["down"]), e.num_font(st, 13), t["muted"], "r")
 
@@ -375,7 +445,7 @@ def sleek_remote(p, r, d, i, vmax, sel, t, dark, st):
 
 # ---- Signal: departure board --------------------------------------------------------------------------
 SIG_FR = dict(device=(.04, .23, .10, .25, .14, .14, .10), website=(.04, .30, .17, .22, .12, .15),
-              flow=(.04, .11, .27, .16, .20, .10, .12), remote=(.04, .27, .17, .17, .22, .13))
+              flow=(.04, .09, .28, .17, .21, .10, .11), remote=(.04, .27, .17, .17, .22, .13))
 
 
 def _sig_cols(kind):  # (index, ...) the leading 4% column is the index numeral
@@ -414,8 +484,6 @@ def signal_row(kind):
         for n, ((cid, _l, al), (cx, cw)) in enumerate(zip(cols, widths(fr, w - 2 * x0 - lead))):
             s, raw = val(d, kind, cid)
             xx = r.x() + x0 + lead + (cx if al == "l" else cx + cw - 12)
-            if cid == "state" and d.get("open") and d["active"] and not d.get("idle"):
-                continue
             if cid == "dur":
                 e.box(p, QRectF(xx - 60, r.bottom() - 7, 60, 3), t["border"])
                 e.box(p, QRectF(xx - 60, r.bottom() - 7, max(1, 60 * part_of(d.get("secs", 0), d.get("_maxsecs", 1))), 3), t["accent"])
@@ -637,7 +705,7 @@ def scope_foot(p, w, h, ctx):
     if idle:                                            # nothing is online "now": say how old the reading is
         parts.append(ctx.get("stale") or e.T_("Last seen"))
     elif lab[1]:
-        parts.append("%s %d" % (open_word() if lab[1] == "Open" else e.T_(lab[1]), sum(1 for d in rows if (d.get("open") if kind == "flow" else d["active"])) if kind == "flow" else on))
+        parts.append("%s %d" % (open_word(sum(1 for d in rows if d.get("open"))) if lab[1] == "Open" else e.T_(lab[1]), sum(1 for d in rows if (d.get("open") if kind == "flow" else d["active"])) if kind == "flow" else on))
     if not idle:
         parts.append("%s %s" % (e.T_(lab[2]), pk))
     e.text(p, 16, h / 2 - 8, "   |   ".join(parts), f, t["text"], raw=True)
@@ -706,13 +774,13 @@ def scope_flow(p, r, d, i, vmax, sel, t, dark, st):
         e.box(p, r, e.C(t["accent"], .12))
     if i % 2 == 0:
         e.box(p, r, e.C(t["text"], .04))
-    put(p, r.x() + 16, cy(r, 13), d["name"], f, t["text"], w=w * .24)
-    cx = r.x() + w * .55; half = w * .12            # the bars end before the second column begins
+    put(p, r.x() + 16, cy(r, 13), d["name"], f, t["text"], w=w * .23)
+    cx = r.x() + w * .55; half = w * .09            # the bars end before the second column begins
     e.vline(p, cx, r.y() + 3, r.bottom() - 3, t["text"], 1, .4)
     wd = lambda b: max(2, half * min(1, b / vmax)) if b and vmax else 0      # linear, as the key says; 2 px so little is not none
     e.box(p, QRectF(cx - wd(d["down"]), cyy - 4, wd(d["down"]), 8), t["s1"])
     e.box(p, QRectF(cx, cyy - 4, wd(d["up"]), 8), t["s2"])
-    put(p, r.x() + w * .30 + 10, cy(r, 13), d["ip"], f, t["muted"], w=cx - half - 8 - (r.x() + w * .30 + 10))
+    put(p, r.x() + w * .26 + 10, cy(r, 13), d["ip"], f, t["muted"], w=cx - half - 8 - (r.x() + w * .26 + 10))
     put(p, r.right() - 16, cy(r, 13), d.get("dur", "") or "", f, t["muted"], "r")
     if not d["active"]:
         put(p, cx + half + 14, cy(r, 13), d["status"], f, t["warn"], w=90, raw=False)
@@ -839,7 +907,7 @@ def fiber_remote(p, r, d, i, vmax, sel, t, dark, st):
 
 def register():
     reg("Sleek", "device", Spec("rows", 64, sleek_device, head=(26, scale_head(lambda w: (6 + (w - 12) * .56, (w - 12) * .24, w - 26)))))
-    reg("Sleek", "website", Spec("tiles", 96, sleek_website, w=330))
+    reg("Sleek", "website", Spec("tiles", 114, sleek_website, w=330))
     reg("Sleek", "flow", Spec("rows", 56, sleek_flow, head=(26, sleek_flow_head)))
     reg("Sleek", "remote", Spec("tiles", 88, sleek_remote, w=300))
     for k, h in (("device", 36), ("website", 36), ("flow", 36), ("remote", 36)):
@@ -847,7 +915,7 @@ def register():
     reg("Atlas", "device", Spec("rows", 44, atlas_device, head=(46, atlas_head_device)))
     reg("Atlas", "website", Spec("rows", 50, atlas_website))
     reg("Atlas", "flow", Spec("rows", 54, atlas_flow, head=(26, atlas_flow_head)))
-    reg("Atlas", "remote", Spec("tiles", 100, atlas_remote, w=260))
+    reg("Atlas", "remote", Spec("tiles", 100, atlas_remote, w=285))
     reg("Scope", "device", Spec("tiles", 190, scope_device, w=210, head=(26, scope_head), foot=(32, scope_foot)))
     reg("Scope", "website", Spec("rows", 30, scope_website, head=(26, scope_head), foot=(32, scope_foot)))
     reg("Scope", "flow", Spec("rows", 32, scope_flow, head=(26, scope_head), foot=(32, scope_foot)))

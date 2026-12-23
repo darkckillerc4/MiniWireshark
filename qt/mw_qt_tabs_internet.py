@@ -114,6 +114,7 @@ class WebsitesView(NetView):
             who = ", ".join(mw.translate_cell(self.win.short_device_name(k)) for k in sorted(devs)[:3]) or "—"
             if len(devs) > 3:
                 who += f" +{len(devs) - 3}"
+            sys.modules["mw_qt_tabs_lists_paint"].WHO.add(who)
             req, b = sum(w.requests for w in ms), sum(w.bytes for w in ms)
             clear = any(w.cleartext for w in ms)
             beg = self.win.beginner_mode
@@ -212,7 +213,8 @@ class ConnectionsView(NetView):
         for f in flows[:3000]:
             v = tab.values(sh, f)
             news = T("Reset") if f.rst else ""  # news only: a lookup to the router is plain text and normal
-            cls = T(str(v[2])) + (" · " + T("not encrypted") if f.encrypted == "no" and f.remote_public else "")
+            said, guess, _x = str(v[2]).partition(" (likely)")          # the guess word translated on its own
+            cls = T(said) + (" " + T("(likely)") if guess else "") + (" · " + T("not encrypted") if f.encrypted == "no" and f.remote_public else "")
             name = mw.translate_cell(str(v[1])).replace("  (likely)", "  " + T("(likely)"))
             out.append(dict(key=f.fid, name=name, cls=cls, ip=mw.translate_cell(str(v[0])), status=news or str(v[6]),
                             active=not news, up=f.bytes_out, down=f.bytes_in, open=not f.closed, dur=str(v[5]), secs=f.duration,
@@ -313,6 +315,7 @@ class RemoteView(NetView):
             v = tab.values(sh, r)
             prov = " · ".join(x for x in (str(v[2]), str(v[1])) if x and x != "—")
             self._any_prov = self._any_prov or bool(prov)
+            sys.modules["mw_qt_tabs_lists_paint"].WHO.add(str(v[6]))
             out.append(dict(key=r.ip, name=qa.mw.translate_cell(str(v[3])), cls=prov, ip=r.ip, status="",
                             active=True, up=r.bytes_out, down=r.bytes_in, who=str(v[6]), ranked=True))
         return out

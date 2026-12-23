@@ -285,7 +285,7 @@ def form_scope(c, title):
         for i, (nm, v) in enumerate(c["tot"]):
             if not narrow(nm, v):
                 continue
-            s = "%s  %s" % (pct(v, c["whole"]), e.fit(nm, c["fm"], 190))
+            s = "%s  %s" % (pct(v, c["whole"]), e.fit(sys.modules["mw_qt_tabs_lists_paint"].host_fit(nm, c["fm"], 190), c["fm"], 190))
             sw_ = fm_.horizontalAdvance(s) + 38
             if kx > x0 and kx + sw_ > x0 + w:
                 kx, ky = x0, ky + 20

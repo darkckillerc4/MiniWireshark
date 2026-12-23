@@ -99,11 +99,11 @@ def blueprint_device(p, r, d, i, vmax, sel, t, dark, st):
         e.box(p, QRectF(x0, r.y() + (r.height() - 22) / 2, 44, 22), None, ink, .8)
         put(p, x0 + 22, cy(r, 12), L.rank_no(d, i, "%d" if L.BEG else "D-%02d"), e.num_font(st, 12), t["muted"], "c")
         x += 56
-    nw = max(120, w * .30 - (x - x0))
+    nw = max(120, w * .40 - (x - x0) - 8)
     put(p, x, r.y() + 6, d["name"], fb, ink, w=nw)
     ex = news(d)
     put(p, x, r.y() + 24, " \u00b7 ".join(s_ for s_ in (val(d, "device", "kind")[0] if val(d, "device", "kind")[0] != d["name"] else "", d["ip"]) if s_), fs, t["muted"], w=nw, raw=True)
-    dx0, dx1 = x0 + w * .38, x0 + w * .64
+    dx0, dx1 = x0 + w * .40, x0 + w * .64
     y = r.center().y(); part = L.part_of(total(d), d.get("_sum", 0))
     e.hline(p, dx0, dx1, y, ink, 1, .3, [2, 3])
     e.vline(p, dx0, y - 9, y + 9, ink, 1)
@@ -123,7 +123,7 @@ def blueprint_device_head(p, w, h, ctx):
     x0 = 8; ww = w - 16
     off = 0 if L.BEG else 56
     e.text(p, x0 + off, h / 2 - 8, e.T_("Device"), f, ink, raw=True)
-    e.text(p, x0 + ww * .38, h / 2 - 8, e.T_("Share of all traffic"), f, ink, raw=True)
+    e.text(p, x0 + ww * .40, h / 2 - 8, e.T_("Share of all traffic"), f, ink, raw=True)
     e.text(p, x0 + ww * .84, h / 2 - 8, e.T_("Download"), f, ink, "r", raw=True)
     e.text(p, x0 + ww - 8, h / 2 - 8, e.T_("Upload"), f, ink, "r", raw=True)
     e.hline(p, x0, x0 + ww, h - 6, ink, 2)
@@ -179,9 +179,12 @@ def studio_device(p, r, d, i, vmax, sel, t, dark, st):
     e = E(); x, y, w, h = r.x() + 6, r.y() + 6, r.width() - 12, r.height() - 12
     _plate(p, x, y, w, h, sel, t, st)
     f = e.font(st, 13, True)
-    ln = e.wrap(d["name"], f, w - 16, 3)
+    name = d["name"]
+    if max(QFontMetricsF(f).horizontalAdvance(s_) for s_ in name.split() or [""]) > w - 16:
+        name = name.replace("-", "- ")
+    ln = e.wrap(name, f, w - 16, 3)
     if any(QFontMetricsF(f).horizontalAdvance(s_) > w - 16 for s_ in ln):         # one long word ("DESKTOP-GUEST7Q"): a size down, never a cut name
-        f = e.font(st, 11, True); ln = e.wrap(d["name"], f, w - 10, 3)
+        f = e.font(st, 11, True); ln = e.wrap(name, f, w - 10, 3)
     cyy = y + 10
     for s in ln:
         put(p, x + w / 2, cyy, s, f, t["text"], "c", w - 10)
@@ -189,14 +192,14 @@ def studio_device(p, r, d, i, vmax, sel, t, dark, st):
     put(p, x + w / 2, cyy + 2, d["ip"], e.num_font(st, 12), t["muted"], "c", w - 12)
     cyy += 20
     fk = e.font(st, 12)
-    for s in e.wrap(sub_of(d, "device"), fk, w - 16, 2):
+    for s in e.wrap(sub_of(d, "device"), fk, w - 16, 3):
         put(p, x + w / 2, cyy, s, fk, t["muted"], "c", w - 10)
         cyy += 16
     whole = d.get("_sum", 0)
     if whole:
         put(p, x + w / 2, cyy + 2, "%d%%" % round(100 * total(d) / whole), e.num_font(st, 15, True), t["text"], "c", w - 12)
-    top = y + 138                                               # the meters start on one line across the rack
-    my, mh = top + 18, max(30, h - 138 - 18 - 48)
+    top = y + 154                                               # the meters start on one line across the rack
+    my, mh = top + 18, max(30, h - 154 - 18 - 48)
     n = max(8, int(mh // 5))
     on_ = t["muted"] if d.get("idle") else t["text"]        # stopped: the last reading, not lit
     half = w / 2
@@ -230,17 +233,20 @@ def studio_website(p, r, d, i, vmax, sel, t, dark, st):
     sub = (e.T_("Used by") + " " + who) if who and who != "\u2014" else ""
     put(p, x + 16, y + 40, tail, e.font(st, 12), t["muted"], "l", lw - 16, raw=True)
     put(p, x + 16, y + 58 if tail else y + 40, sub, e.font(st, 12), t["muted"], "l", lw - 16, raw=True)
-    x0, x1 = x + lw + 16, x + w - 130
+    nf = e.num_font(st, 15, True)
+    cw = max(112, L.tw(L.visits(88888), nf) + 2, L.tw(e.T_("Not encrypted"), e.font(st, 12)) + 2)    # a count is never cut
+    x0, x1 = x + lw + 16, x + w - 18 - cw
     n = max(8, int((x1 - x0) // 17)); lit = n * L.part_of(total(d), vmax)
     L.segs(p, x0, y + h / 2 - 12, x1 - x0, 24, n, lit, t["accent"], e.C(t["muted"], .22), 3, 2)
-    put(p, x + w - 16, y + h / 2 - 20, L.visits(d.get("req", 0)) if d.get("req") is not None else d.get("big", ""), e.num_font(st, 15, True), t["text"], "r", 112)
+    put(p, x + w - 16, y + h / 2 - 20, L.visits(d.get("req", 0)) if d.get("req") is not None else d.get("big", ""), nf, t["text"], "r", cw)
     if not d["active"]:
-        put(p, x + w - 16, y + h / 2 + 2, e.T_("Not encrypted"), e.font(st, 12), t["warn"], "r", 112, raw=True)
+        put(p, x + w - 16, y + h / 2 + 2, e.T_("Not encrypted"), e.font(st, 12), t["warn"], "r", cw, raw=True)
 
 
 def studio_website_head(p, w, h, ctx):
     e = E(); t = ctx["t"]; st = ctx["st"]                  # M-060: what a full meter stands for, as on Devices
-    e.text(p, 16, h / 2 - 8, e.T_("Full meter = busiest site (%d visits).") % ctx["vmax"], e.font(st, 12), t["muted"], raw=True)
+    said = "Full meter = busiest site (contacted %d times)." if L.BEG else "Full meter = busiest site (%d visits)."
+    e.text(p, 16, h / 2 - 8, e.T_(said) % ctx["vmax"], e.font(st, 12), t["muted"], raw=True)
 
 
 def studio_cols(x, w):
@@ -354,8 +360,8 @@ def swiss_flow(p, r, d, i, vmax, sel, t, dark, st):
     nx = x + col * 3
     if not (d.get("open") and d["active"]) or d.get("idle"):
         word = L.state_word(d, "flow")
-        put(p, x + col * 7.4, cy(r, 13), word, e.font(st, 13, True), ink, w=col * .9, raw=False)
-    put(p, nx, cy(r, 14), d["name"], f, ink, w=col * 4.3)
+        put(p, x + col * 7.0, cy(r, 13), word, e.font(st, 13, True), ink, w=col * 1.15, raw=False)
+    put(p, nx, cy(r, 14), d["name"], f, ink, w=col * 3.9)
     put(p, x + col * 8.8, cy(r, 14), d.get("dur", ""), e.num_font(st, 14), ink, "r")
     put(p, x + w - 4, cy(r, 14), e.fmt_size(total(d)), e.num_font(st, 14, True), ink, "r")
 
@@ -385,7 +391,7 @@ def _term_row(p, r, t, sel, f, e):
 def root_cols(w, ch):
     """Character columns of Root's Devices (ps): the speed meter takes what the width allows; the legend uses the same."""
     cw = w / ch
-    kw = 22 if cw >= 126 else 0                  # the kind, where the page has room for it
+    kw = 30 if cw >= 150 else 22 if cw >= 126 else 0      # the kind, where the page has room for it (its longest word whole)
     bar = 52 + kw
     n = int(max(6, min(40, cw - bar - 52)))
     return dict(kind=28 if kw else 0, ip=28 + kw + (6 if not kw else 0), bar=bar, nbar=n, rx=bar + n + 4, tx=bar + n + 20, pc=bar + n + 34)
@@ -408,8 +414,8 @@ def root_flow_cols(w, ch):
 def phos_flow_cols(w, ch):
     """The same for Phosphor's call log: duration, to, status, device, purpose, data."""
     cw = int(w / ch)
-    nto = max(18, min(32, int(cw * .26)))
-    state = 10 + nto + 1
+    nto = max(18, min(32, int(cw * .25)))
+    state = 12 + nto + 1
     dev = state + 12
     ndev = max(14, min(22, cw - dev - 9))
     pur = dev + ndev + 1
@@ -449,12 +455,12 @@ def root_row(kind):
             put(p, x + w, y, d["pair"][0] if d.get("pair") else "", f, ink, "r")
         elif kind == "flow":           # tcpdump: dur  dev > host  state  purpose  data
             g = root_flow_cols(w, ch)
-            put(p, c(0), y, d.get("dur", ""), f, mute, "l", ch * 10)
-            put(p, c(11), y, d["ip"], f, ink, w=ch * 20)
+            put(p, c(0), y, d.get("dur", ""), f, mute, "l", ch * 11)
+            put(p, c(12), y, d["ip"], f, ink, w=ch * 19)
             put(p, c(32), y, ">", f, mute)
             put(p, c(34), y, d["name"], f, ink, w=ch * g["nto"])
             seen = bool(d.get("idle") and d["active"])          # after Stop: last seen, not open
-            state = "[%s]" % e.T_("Last seen").lower() if seen else ("" if d.get("open") else "[%s]" % e.T_("Finished").lower()) if d["active"] else "[!! %s]" % d["status"]
+            state = "[%s]" % e.T_("Last seen").lower() if seen else "[%s]" % (L.open_word() if d.get("open") else e.T_("Finished")).lower() if d["active"] else "[!! %s]" % d["status"]
             put(p, c(g["state"]), y, state, f, mute if d["active"] else (ink if sel else t["danger"]), w=ch * 13, raw=True)
             if g["npur"]:
                 put(p, c(g["pur"]), y, L.sub_of(d, "flow"), f, t["bg"] if sel else (t["warn"] if unencrypted(d) else mute), w=ch * g["npur"])
@@ -482,7 +488,7 @@ def root_head(p, w, h, ctx):
     lab = dict(device=((0, "ON"), (3, W("Name"))) + (((g["kind"], W("Kind")),) if g["kind"] else ()) + ((g["ip"], "IP"), (g["bar"], W("Total")), (g["rx"], W("Download")), (g["tx"], W("Upload")), (g["pc"], "%")) if not L.BEG else
                ((3, e.T_("Name")),) + (((g["kind"], e.T_("Kind")),) if g["kind"] else ()) + ((g["bar"], e.T_("Total")), (g["rx"], e.T_("Download")), (g["tx"], e.T_("Upload")), (g["pc"], e.T_("Share"))),
                website=((0, W("Website")), (36, W("Visits")), (50, W("Used by"))),
-               flow=((0, W("Duration")), (11, W("Device")), (34, W("To")), (fg["state"], W("State"))) + (((fg["pur"], W("Purpose")),) if fg["npur"] else ()),
+               flow=((0, W("Duration")), (12, W("Device")), (34, W("To")), (fg["state"], W("State"))) + (((fg["pur"], W("Purpose")),) if fg["npur"] else ()),
                remote=((0, W("Size")), (11, W("Used by")), (40, W("Website")), (75, "IP")))[kind]
     e.box(p, QRectF(0, 2, w, h - 4), t["raised"])
     for n, s in lab:
@@ -520,13 +526,13 @@ def phos_cols(w, ch):
     if n >= 100:                                     # name, kind, address, [bar] %, down, up
         wide = n >= 122
         g["kind"] = ch * (34 if wide else 28)
-        g["ip"] = ch * (58 if wide else 46)
-        g["bar"] = g["ip"] + ch * 18; g["nbar"] = 14 if wide else 10
+        g["ip"] = ch * (60 if wide else 54)         # the kind whole: "Dispositivo de streaming?"
+        g["bar"] = g["ip"] + ch * 18; g["nbar"] = 14 if wide else 10 if n >= 116 else 6
         g["pct"] = g["bar"] + (ch + 1) * g["nbar"] + ch * 5
         g["rx"] = g["pct"] + ch * 11; g["tx"] = g["rx"] + ch * 11
     else:
         if n >= 80:
-            g["kind"] = ch * 28; g["ip"] = ch * 48
+            g["kind"] = ch * 28; g["ip"] = ch * max(48, min(54, n - 37))
         g["rx"] = w - ch * 11; g["tx"] = w
     return g
 
@@ -581,8 +587,8 @@ def phos_row(kind):
                 put(p, x + w, y, d["pair"][1] if d.get("pair") else "", f, ink, "r")     # "122 visits": never read as open connections
         elif kind == "flow":           # call log: duration, to, status, device, purpose, data
             g = phos_flow_cols(w, ch)
-            put(p, x, y, d.get("dur", ""), f, mute, w=ch * 9)
-            put(p, x + ch * 10, y, d["name"], f, ink, w=ch * g["nto"])
+            put(p, x, y, d.get("dur", ""), f, mute, w=ch * 11)
+            put(p, x + ch * 12, y, d["name"], f, ink, w=ch * g["nto"])
             seen = bool(d.get("idle") and d["active"])
             put(p, x + ch * g["state"], y, e.T_("Last seen").upper() if seen else ("CONNECT" if d.get("open") else "HANGUP") if d["active"] else "NO CARRIER", f, mute if seen else ink if d["active"] else (ink if sel else t["warn"]), w=ch * 11)
             put(p, x + ch * g["dev"], y, d["ip"], f, mute, w=ch * g["ndev"])
@@ -608,7 +614,7 @@ def phos_head(p, w, h, ctx):
     cols = dict(device=(((x, "No."),) if not L.BEG else ()) + ((x + (ch * 4 if L.BEG else ch * 8), "Name"),) + (((x + g["kind"], "Kind"),) if g["kind"] else ()) + (((x + g["ip"], "Address"),) if not L.BEG else ()) + (((x + g["bar"], "Share"),) if g.get("bar") else ())
                 + ((x + g["rx"], "Download", "r"), (x + g["tx"], "Upload", "r")),
                 website=(((x + ch * 2, "Website"), (x + wd * .5, "Used by"), (x + wd, "Visits", "r")) if L.BEG else ((x, "No."), (x + ch * 4, "Website"), (x + wd, "Visits", "r"))),
-                flow=((x, "Duration"), (x + ch * 10, "To"), (x + ch * fg["state"], "Status"), (x + ch * fg["dev"], "Device")) + (((x + ch * fg["pur"], "Purpose"),) if fg["npur"] else ()) + ((x + wd, "Data", "r"),),
+                flow=((x, "Duration"), (x + ch * 12, "To"), (x + ch * fg["state"], "Status"), (x + ch * fg["dev"], "Device")) + (((x + ch * fg["pur"], "Purpose"),) if fg["npur"] else ()) + ((x + wd, "Data", "r"),),
                 remote=((x, "No."), (x + ch * 9, "Address"), (x + wd * .36, "Name"), (x + wd, "Data", "r")))[ctx["kind"]]
     for c in cols:
         e.text(p, c[0], y, U(c[1]), f, t["muted"], c[2] if len(c) > 2 else "l", raw=True)
@@ -637,7 +643,7 @@ def register(L1):
     reg("Blueprint", "device", Spec("rows", 46, blueprint_device, head=(32, blueprint_device_head), foot=(62, blueprint_foot)))
     reg("Blueprint", "website", Spec("rows", 30, blueprint_row("website"), head=(30, blueprint_head), foot=(62, blueprint_foot)))
     reg("Blueprint", "flow", Spec("rows", 30, blueprint_flow, head=(30, blueprint_head), foot=(62, blueprint_foot)))
-    reg("Blueprint", "remote", Spec("tiles", 96, blueprint_remote, w=250, foot=(62, blueprint_foot)))
+    reg("Blueprint", "remote", Spec("tiles", 96, blueprint_remote, w=278, foot=(62, blueprint_foot)))
     reg("Studio", "device", Spec("tiles", 300, studio_device, w=138, head=(26, studio_device_head)))
     reg("Studio", "website", Spec("rows", 92, studio_website, head=(26, studio_website_head)))
     reg("Studio", "flow", Spec("rows", 50, studio_flow, head=(40, studio_flow_head)))

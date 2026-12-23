@@ -3630,7 +3630,63 @@ def m4a_help_checks(win):
                     fail(f"{tag}: the questions and the article do not share their edges {edges}")
 
 
+def n2_list_cuts(win):
+    """R2: no cell of the four device / traffic lists ends in "…" (a count, a duration, a name of the demo network, the
+    "used by" list, a guess), at 1024 and 1440, Beginner and Advanced; the empty titles of a first start are translated."""
+    import mw_qt_tabs_internet as inet
+    import mw_qt_tabs_devices as devs
+    for cls in (devs.DevicesView, inet.WebsitesView, inet.ConnectionsView, inet.RemoteView):
+        for loc in ("fr", "es"):
+            if mw.translate_text(cls.empty_title, loc) == cls.empty_title:
+                fail(f"{cls.name}: the empty title {cls.empty_title!r} is not translated ({loc})")
+    eng = qa.load_style_engine()
+    orig, got, cur = eng.fit, {}, [None]
+
+    def fit(s, f, w, mode="right"):
+        r = orig(s, f, w, mode)
+        fr = sys._getframe(1)
+        if fr.f_code.co_name == "wrap":         # the elided last line of a wrapped text: the painter is wrap's caller
+            fr = fr.f_back
+        src = fr.f_code.co_filename
+        if r != s and mode == "right" and cur[0] and ("lists_paint" in src or "tabs_devices" in src):
+            got.setdefault(s, cur[0])
+        return r
+    eng.fit = fit
+    try:
+        for style, theme, *ux in LOOKS:
+            if not style:
+                continue
+            cfg.set("appearance.mode", "Modern"); cfg.set("appearance.modern_style", style); cfg.set("appearance.theme", theme)
+            mw.set_modern("Modern", style); win.apply_style()
+            for beg in (False, True):
+                win.set_beginner(beg); pump(100)
+                for w, h in ((1024, 690), (1440, 900)):
+                    win.resize(w, h); pump(200)
+                    for name in ("devices", "websites", "connections", "remote"):
+                        if name not in win.visible_names():
+                            continue
+                        win.goto(name); pump(120)
+                        with qa.gate():
+                            win.tabs[name].refresh()
+                        pump(80)
+                        cur[0] = f"{style}/{w}{'/beginner' if beg else ''}/{name}"
+                        win.tabs[name].list.viewport().grab()       # the rows; the prose under a list wraps and is checked elsewhere
+                        cur[0] = None
+            win.set_beginner(False); pump(100)
+    finally:
+        eng.fit = orig
+    for s, where in list(got.items())[:40]:
+        fail(f"{where}: a list cell is cut: {s!r}")
+
+
 def check(win):
+    if os.environ.get("MW_N2_ONLY"):
+        pump(int(float(os.environ.get("MW_SETTLE", "0")) * 1000))
+        for f in N2_CHECKS:
+            if not os.environ.get("MW_N2_PICK") or f.__name__ in os.environ["MW_N2_PICK"].split(","):
+                f(win)
+        app.quit()
+        return
     if os.environ.get("MW_M4A_ONLY"):
         for f in (m4a_device_checks, m4a_timeline_checks, m4a_security_checks, m4a_help_checks):
             f(win)
@@ -3734,6 +3790,8 @@ def check(win):
     switch_stays_put_checks(win)
     terminal_chrome_checks(win)
     scope_dash_checks(win)
+    for f in N2_CHECKS:
+        f(win)
     pump(int(float(os.environ.get("MW_SETTLE", "0")) * 1000))      # the demo's late device (45 s) joins before any look is judged: the 7-tile Map is the tight one
     for style, theme, *ux in LOOKS:
         cfg.set("appearance.ux", ux[0] if ux else "Old")
@@ -3910,6 +3968,9 @@ def check(win):
         fail("the focus-ring probe could not run on half of the controls "
              "(is the window active?)")
     app.quit()
+
+
+N2_CHECKS = [n2_list_cuts]
 
 
 def main():
