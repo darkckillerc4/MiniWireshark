@@ -167,7 +167,7 @@ class Sleek(M):
         self.rx, self.ry = .44 * (W - pw) - 40, .42 * H - 20
         for i, n in enumerate(nodes):
             sh = n["w"] / top; n["share"] = sh
-            a = -math.pi / 2 + 2 * math.pi * ((i * 0.382 * 1.0) % 1.0 if cnt > 2 else i / cnt) + (0.3 if cnt > 2 else 0)
+            a = -math.pi / 2 + 2 * math.pi * i / cnt + (0.3 if cnt > 2 else 0)         # one fixed slot each: links never cross
             rr = (.62 + .38 * (i / max(1, cnt - 1))) if cnt > 1 else .7       # rank decides the distance
             n["x"], n["y"] = cx + self.rx * rr * math.cos(a), cy + self.ry * rr * math.sin(a)
             # M-110: a mark never covers the router or the word under it; it moves out along its own ray
@@ -183,18 +183,9 @@ class Sleek(M):
     def edges(self, ink, nodes, r, sel):
         t = ink.t; p = ink.p
         for n in nodes:
-            mx, my = (r[0] + n["x"]) / 2, (r[1] + n["y"]) / 2
-            dx, dy = n["x"] - r[0], n["y"] - r[1]; L = math.hypot(dx, dy) or 1
-            cx, cy = mx - dy / L * L * .12, my + dx / L * L * .12
-            pa = QPainterPath(QPointF(*r)); pa.quadTo(QPointF(cx, cy), QPointF(n["x"], n["y"]))
             wd = 1 + 6 * n.get("share", 0) ** .6                  # the line's weight is the device's share of the busiest
-            p.setBrush(Qt.NoBrush); p.setPen(ink.e.pen(t["text"], wd, [4, 4] if n["hollow"] else None, .18 + .4 * n.get("share", 0))); p.drawPath(pa)
-
-    def bg(self, ink, W, H, r):
-        t = ink.t
-        for rr in (.46, .73, 1.0):
-            ink.p.setBrush(Qt.NoBrush); ink.p.setPen(ink.e.pen(t["border"], 1, None, .7))
-            ink.p.drawEllipse(QPointF(*r), self.rx * rr, self.ry * rr)
+            p.setBrush(Qt.NoBrush); p.setPen(ink.e.pen(t["text"], wd, [4, 4] if n["hollow"] else None, .18 + .4 * n.get("share", 0)))
+            p.drawLine(QPointF(*r), QPointF(n["x"], n["y"]))
 
     def node(self, ink, n, r, sel):
         t = ink.t; c = kcol(ink, n["kind"]); x, y = n["x"], n["y"]
@@ -207,7 +198,7 @@ class Sleek(M):
 
     def fg(self, ink, W, H, r):
         t = ink.t; pw = self._pw(W)
-        ink.tx(24, H - 30, T("Busiest devices are larger, closer and joined by a thicker line."), 12, t["muted"])
+        ink.tx(24, H - 32, T("Busiest devices are larger, closer and joined by a thicker line."), 12, t["muted"])
         if not pw:
             return
         x0, y0, w = W - pw + 10, 24, pw - 34
@@ -845,13 +836,16 @@ def paint(ink, style, nodes, r, sel, W, H, legend=False, beg=False):
     # the legend is one small "?" on the map (a popover), never a paragraph under it
     lab_ = "?  " + T("How to read this map")
     qw = ink.tw(lab_, 12, True) + 26
-    q = QRectF(30 if style == "Blueprint" else W - qw - 14, H - 40, qw, 28)      # Blueprint: the title block has the right corner
+    qx = 30 if style == "Blueprint" else W - qw - 14                             # Blueprint: the title block has the right corner
+    if style == "Sleek":                                                         # the key stands beside the caption it completes
+        qx = 24 + ink.tw(T("Busiest devices are larger, closer and joined by a thicker line."), 12) + 16
+    q = QRectF(min(qx, W - qw - 14), H - 40, qw, 28)
     ink.rect(q, t["bg"], t["edge"], 1.5, 14); ink.tx(q.center().x(), q.y() + 6, lab_, 12, t["text"], True, align="c")
     ink.hot.append((q, "legend", "legend"))
     if legend:
         items = [(T("A letter-less name: a device we are sure about"), None), (T("Half dot: probably real"), "M"), (T("Hollow dot: not sure"), "L"), (T("Question mark: not confirmed"), "?"),
                  (T("Dashed line: guessed link, not a cable"), None), (T("Red frame: an open alert"), None), (T("Grey name: offline"), None)]
-        w = 330; h = 22 * len(items) + 16; x0, y0 = (30 if style == "Blueprint" else W - w - 20), H - 50 - h
+        w = 330; h = 22 * len(items) + 16; x0, y0 = (30 if style == "Blueprint" else min(W - w - 20, q.x()) if style == "Sleek" else W - w - 20), H - 50 - h
         ink.rect(QRectF(x0, y0, w, h), t["surf"], t["edge"], 1.5, 6 if style not in ("Root", "Phosphor", "Swiss", "Signal", "Blueprint", "Atlas") else 0)
         for i, (s, k) in enumerate(items):
             y = y0 + 10 + i * 22
