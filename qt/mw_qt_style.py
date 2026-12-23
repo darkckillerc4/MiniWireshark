@@ -1312,8 +1312,8 @@ def sleek(p, D, t, dark, st, w, h):
     if narrow:
         _nn = max(2, min(3, int((dev[3] - 50) // 36)))
         if len(D.devices) > _nn:
-            more_line(p, dev[0] + 24, dev[1] + dev[3] - 22, _nn, D, st, t, rule=dev[2] - 48)
-    dev_rows(p, dev[0] + 24, dev[1] + 46, dev[2] - 48, D, st, t, max(2, min(3, int((dev[3] - 50) // 36))) if narrow else max(2, min(5, int((dev[3] - 64 - (22 if len(D.devices) > 5 else 0)) // 40))), 36 if narrow else 40)
+            more_line(p, dev[0] + 24, dev[1] + dev[3] - 18, _nn, D, st, t, rule=dev[2] - 48)
+    dev_rows(p, dev[0] + 24, dev[1] + (42 if narrow else 46), dev[2] - 48, D, st, t, max(2, min(3, int((dev[3] - 50) // 36))) if narrow else max(2, min(5, int((dev[3] - 64 - (22 if len(D.devices) > 5 else 0)) // 40))), 34 if narrow else 40)
     if not narrow:
         _nd = max(2, min(5, int((dev[3] - 64 - (22 if len(D.devices) > 5 else 0)) // 40)))
         if len(D.devices) > _nd: more_line(p, dev[0] + 24, dev[1] + dev[3] - 21, _nd, D, st, t, rule=dev[2] - 48)
