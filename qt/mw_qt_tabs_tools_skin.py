@@ -459,9 +459,10 @@ def f_signal(c, p, r, it, sel, hov, row):
         ink = t["text"]
     tx(c, p, x + w / 2, cy, kind_word(it["tag"]).upper(), c.f(12, True), ink, al="c")
     x += w + 16
-    tx(c, p, x, cy, type_word(c, it), c.f(14, True), t["text"], 170)
-    tx(c, p, x + 186, cy, it["text_do"], c.f(14), t["text"],
-       text_right(r, it) - x - 200)
+    if "ev" not in it:                  # the Timeline's Kind says it: no Type column that repeats it (fed-A-R2-03)
+        tx(c, p, x, cy, type_word(c, it), c.f(14, True), t["text"], 170)
+        x += 186
+    tx(c, p, x, cy, it["text_do"], c.f(14), t["text"], text_right(r, it) - x - 14)
 
 
 def f_atlas(c, p, r, it, sel, hov, row):
@@ -676,9 +677,13 @@ def f_swiss(c, p, r, it, sel, hov, row, new_minute=True):
         tx(c, p, r.x() + 16, cy, it["when"], c.nf(20, True), ink, 190)
     x = r.x() + 220
     word_ = kind_word(it["tag"])
-    tx(c, p, x, r.y() + 20, word_[:1].upper() + word_[1:].lower(), c.f(12, True),
+    alone = "ev" in it and not c.beg            # the Timeline says its Type once, above the sentence (uns-A-R2-02)
+    if alone:
+        word_ = it["who"]
+    tx(c, p, x, r.y() + 20, word_[:1].upper() + word_[1:].lower() if not alone else word_, c.f(12, True),
        t["accent"] if it.get("sev") in ("WARNING", "DANGER") else t["muted"])
-    tx(c, p, x, r.y() + 42, beg_text(it) if c.beg and "ev" in it else it["text"], c.f(17), ink, text_right(r, it) - x - 24)
+    said = it["text_do"] if alone else beg_text(it) if c.beg and "ev" in it else it["text"]
+    tx(c, p, x, r.y() + 42, said, c.f(17), ink, text_right(r, it) - x - 24)
 
 
 def f_root(c, p, r, it, sel, hov, row):
@@ -756,9 +761,12 @@ def f_plain(c, p, r, it, sel, hov, row):
         ink = quiet = row_ink(c, t["select"])
     c.eng.dot(p, r.x() + 14, cy, 5, ink if sel else it["kc"])
     tx(c, p, r.x() + 28, cy, kind_word(it["tag"]), c.f(13), ink, 90)
-    tx(c, p, r.x() + 130, cy, type_word(c, it), c.f(13), ink, 200)
-    tx(c, p, r.x() + 340, cy, it["text_do"], c.f(13), ink,
-       r.width() - 340 - PLAIN_MARK - 8)
+    at = 340
+    if c.beg and "ev" in it:            # Classic Beginner's Timeline: Kind says it (uxp-C-R2-13)
+        at = 130
+    else:
+        tx(c, p, r.x() + 130, cy, type_word(c, it), c.f(13), ink, 200)
+    tx(c, p, r.x() + at, cy, it["text_do"], c.f(13), ink, r.width() - at - PLAIN_MARK - 8)
     tx(c, p, r.right() - 10, cy, it["when"], c.nf(13), quiet, al="r")
 
 
@@ -785,8 +793,8 @@ def head_feed(c, p, r, heads=("Who", "What happened"), view=None):
     if st == "Signal / Voltage":
         c.eng.box(p, r, t["text"])
         f = c.mono(12, True)
-        for x, s in ((16, "Time"), (130, "Kind"), (242, heads[0]),
-                     (428, heads[1])):
+        for x, s in (((16, "Time"), (130, "Kind"), (242, heads[1])) if heads[0] == "Type" else
+                     ((16, "Time"), (130, "Kind"), (242, heads[0]), (428, heads[1]))):
             tx(c, p, r.x() + x, cy, T(s).upper(), f, t["bg"])
     elif st == "Scope":
         gx = r.x() + 100
@@ -850,7 +858,7 @@ def head_feed(c, p, r, heads=("Who", "What happened"), view=None):
         tx(c, p, r.x() + 8, cy, T("Event log") if c.beg else cmd, c.mono(13),
            t["muted"])
     elif st == "Phosphor":
-        tx(c, p, r.x() + 10, cy, ("" if c.beg else "> ") + T("EVENT LOG"), c.mono(13, True),
+        tx(c, p, r.x() + 10, cy, ("" if c.beg else "> ") + T("HISTORY" if heads[0] == "Type" else "EVENT LOG"), c.mono(13, True),
            t["accent"])
         c.eng.hline(p, r.x() + 10, r.right() - 10, r.bottom() - .5,
                     t["accent"], 1, .5)
@@ -859,8 +867,8 @@ def head_feed(c, p, r, heads=("Who", "What happened"), view=None):
     elif st == "":
         f = c.f(12, True)
         c.eng.box(p, r, t["raised"])
-        for x, s, al in ((28, "Kind", "l"), (130, heads[0], "l"),
-                         (340, heads[1], "l")):
+        for x, s, al in (((28, "Kind", "l"), (130, heads[1], "l")) if c.beg and heads[0] == "Type" else
+                         ((28, "Kind", "l"), (130, heads[0], "l"), (340, heads[1], "l"))):
             tx(c, p, r.x() + x, cy, T(s), f, t["text"], al=al)
         tx(c, p, r.right() - 10, cy, T("When"), f, t["text"], al="r")
 

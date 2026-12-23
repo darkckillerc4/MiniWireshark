@@ -37088,6 +37088,8 @@ Not checked. Open the classic window to run this check. It asks your router only
 1 device couldn't be identified. ¦ 1 appareil n'a pas pu être identifié. ¦ No se pudo identificar 1 dispositivo.
 %d devices couldn't be identified. ¦ %d appareils n'ont pas pu être identifiés. ¦ No se pudieron identificar %d dispositivos.
 Show background messages ¦ Afficher les messages de fond ¦ Mostrar los mensajes de fondo
+Name or word ¦ Nom ou mot ¦ Nombre o palabra
+HISTORY ¦ HISTORIQUE ¦ HISTORIAL
 """
 
 I18N = {"fr": {}, "es": {}}

@@ -4375,7 +4375,47 @@ def n6_root_flags(win):
                 fail(f"Root/{name}: the flag reads {words!r}")
 
 
-N6_CHECKS = [n6_idle_packets, n6_security_says, n6_help_layout, n6_filter_rows, n6_root_flags]
+def n6_painted(view):
+    """Every word the list's painters write in one paint."""
+    sk = sys.modules["mw_qt_tabs_tools_skin"]
+    orig, said = sk.tx, []
+
+    def tx(c, p, x, y, s_, *a, **k):
+        said.append(str(s_))
+        return orig(c, p, x, y, s_, *a, **k)
+    sk.tx = tx
+    try:
+        view.grab()
+    finally:
+        sk.tx = orig
+    return said
+
+
+def n6_timeline_words(win):
+    """uns-A-R2-02 / fed-A-R2-03 / uxp-C-R2-13: the Timeline says a row's category once; uns-C-07: Phosphor's Timeline
+    has its own title."""
+    for style, theme, beg in (("Swiss", "Light", False), ("Signal / Voltage", "Light", False), ("", "Light", True),
+                              ("Phosphor", "Dark", False)):
+        n4_look(win, style, theme, ["Old"], beg)
+        win.resize(1440, 900); win.goto("timeline"); pump(700)
+        v = win.tabs["timeline"]
+        said = n6_painted(v.tree)
+        rows = [i for i in v.tree.pm.items if "ev" in i]
+        if not rows:
+            fail(f"{style or 'Legacy'}/timeline: no rows")
+            continue
+        if style == "Swiss" and any(x.startswith(i["who"] + ":") for x in said for i in rows):
+            fail("Swiss/timeline: the sentence repeats the type above it")
+        if style == "Signal / Voltage" and any(i["who"] in said for i in rows):
+            fail("Signal/timeline: a Type column repeats the Kind column")
+        if style == "" and qa.T("Type") in said:
+            fail("Legacy/Beginner/timeline: a Type column that is blank or says the Kind again")
+        if style == "Phosphor" and any(qa.T("EVENT LOG") in x for x in said):
+            fail("Phosphor/timeline: the same title as Happening")
+    win.set_beginner(False)
+
+
+N6_CHECKS = [n6_idle_packets, n6_security_says, n6_help_layout, n6_filter_rows, n6_root_flags, n6_timeline_words]
 
 
 def n6_checks(win):
