@@ -1520,6 +1520,10 @@ def bare_button_checks(win, tag, name, view):
     img = None
     if win.style_name() not in ("Root", "Phosphor", "Scope"):      # the terse looks draw a stock button as bare text; the others give every button a ground of its own (a faint one in Sleek)
         return
+    for _ in range(100):                        # a page still fading in gives pale pixels: wait until the fade is gone
+        if view.graphicsEffect() is None:
+            break
+        pump(20)
     for b in view.findChildren(QtWidgets.QPushButton):
         if not b.isVisibleTo(view) or not b.isVisible() or b.objectName() != "helpAction" or b.width() < 20:
             continue
