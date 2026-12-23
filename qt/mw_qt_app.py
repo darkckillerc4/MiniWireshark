@@ -2738,8 +2738,6 @@ class Window(QtWidgets.QMainWindow):
         for tv in tab.findChildren(QtWidgets.QTextEdit):      # text panels end between paragraphs
             if tv.property("textSnap") is None and tv.isReadOnly():
                 tv.setProperty("textSnap", True); TextSnap(tv)
-        if prev and prev != name:
-            self._fade_in(tab)
         if record and name != prev:
             del self._history[self._hpos + 1:]
             self._history.append(name)
@@ -2754,6 +2752,7 @@ class Window(QtWidgets.QMainWindow):
         self._sync_folio()
         self._sync_banner()        # the example-data note lives on the Dash
         if prev and prev != name:
+            self._fade_in(tab)      # last: a fade started before the page is built shows nothing while it builds
             self.crt.boot(["[ OK ] " + self.tab_label(name).lower()
                            .split(" ", 1)[-1]], 200, 300)
 
@@ -2769,17 +2768,19 @@ class Window(QtWidgets.QMainWindow):
         return bool(self.style_name()) and self.style_name() != "Swiss" \
             and self.isVisible() and not reduced_motion()
 
+    FADE_FROM = 0.6
+
     def _fade_in(self, w, ms=120):
         """The new page fades in; the opacity effect is removed after, so
         a painted canvas is never left on the slow path."""
         if not self._motion_ok():
             return
         eff = QtWidgets.QGraphicsOpacityEffect(w)
-        eff.setOpacity(0.0)
+        eff.setOpacity(self.FADE_FROM)      # from a readable start: a busy first frame is the page, never a blank
         w.setGraphicsEffect(eff)
         anim = QtCore.QPropertyAnimation(eff, b"opacity", eff)
         anim.setDuration(ms)
-        anim.setStartValue(0.0)
+        anim.setStartValue(self.FADE_FROM)
         anim.setEndValue(1.0)
 
         def done():
@@ -4049,8 +4050,10 @@ class RowSnap(QtCore.QObject):
         # at once: a scroll moves the cut row, and the strip must follow before the next paint (connected here, not when the
         # mode is first set: a list may already scroll by row by then, and would never be connected)
         view.verticalScrollBar().valueChanged.connect(self.now)
+        self._cut, self._queued = None, False
         try:
-            for sig in (view.model().layoutChanged, view.model().rowsInserted, view.model().rowsRemoved, view.model().modelReset):
+            view.model().rowsInserted.connect(self.added)
+            for sig in (view.model().layoutChanged, view.model().rowsRemoved, view.model().modelReset):
                 sig.connect(self.now)       # at once (the edges come from the row heights, not the view's lazy layout) ...
                 sig.connect(self.soon)      # ... and once more when the view has caught up
         except Exception:      # noqa: BLE001
@@ -4063,11 +4066,22 @@ class RowSnap(QtCore.QObject):
         return False
 
     def soon(self, *_a):
-        QtCore.QTimer.singleShot(0, self.fit)
+        if not self._queued:
+            self._queued = True
+            QtCore.QTimer.singleShot(0, self._later)
+
+    def _later(self):
+        self._queued = False
+        self.fit()
 
     def now(self, *_a):
         if not getattr(self, "_busy", False):
             self.fit()
+
+    def added(self, _parent, first, _last):
+        if self._cut is None or first <= self._cut:     # rows under the cut one move nothing on screen (a list is filled a row
+            self.now()                                  # at a time: 500 rows were 500 measures)
+            self.soon()
 
     def fit(self, tries=0):
         """The rows are of different heights (a digest line, a card) and the list may be scrolled: so the blank strip under
@@ -4087,21 +4101,24 @@ class RowSnap(QtCore.QObject):
             if v.verticalScrollMode() != v.ScrollMode.ScrollPerItem:
                 v.setVerticalScrollMode(v.ScrollMode.ScrollPerItem)
             extra = 0
-            if m.rowCount() > 1:
-                if old:                                  # measure against the full viewport, not the shortened one
-                    v.setViewportMargins(0, head, 0, 0)
-                vp_h = v.viewport().height()
+            n = m.rowCount()
+            if n > 1:
+                # the full viewport, worked out without dropping the strip first (that laid the whole list out twice a call)
+                vp_h = v.viewport().height() + (v.viewportMargins().bottom() if old else 0)
                 # row edges worked out from the row heights and the scroll value (a row at a time), not from visualRect: a
                 # scroll signal reaches this slot before the view has moved its rows, and a stale rect put the strip on the wrong row
-                hs = [max(0, v.sizeHintForRow(r)) for r in range(m.rowCount())]
-                first = max(0, min(len(hs) - 1, v.verticalScrollBar().value()))
+                # only the rows on screen are measured: with 500 rows, measuring all of them on every inserted row froze the window
+                first = max(0, min(n - 1, v.verticalScrollBar().value()))
                 y = 0
                 ends = []
+                self._cut = None
                 items = getattr(getattr(v, "pm", None), "items", None)
-                for r in range(first, len(hs)):
+                for r in range(first, n):
                     if y >= vp_h:
                         break
-                    if y + hs[r] > vp_h:                # this row is cut: the strip starts where it does
+                    hr = max(0, v.sizeHintForRow(r))
+                    if y + hr > vp_h:                # this row is cut: the strip starts where it does
+                        self._cut = r
                         if y > 0:
                             extra = vp_h - y
                             # the list must not end on a heading whose item is the cut row: end on the item above the heading
@@ -4113,7 +4130,7 @@ class RowSnap(QtCore.QObject):
                                 if not ends:
                                     extra = 0
                         break
-                    y += hs[r]
+                    y += hr
                     ends.append((r, y))
                 else:
                     extra = 0                            # every row fits

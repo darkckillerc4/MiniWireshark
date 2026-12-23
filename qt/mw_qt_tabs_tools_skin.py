@@ -208,9 +208,11 @@ class PaintDelegate(QtWidgets.QStyledItemDelegate):
         self.view = view
 
     def sizeHint(self, opt, idx):
-        it = idx.data(Qt.UserRole) or {}
-        return QtCore.QSize(self.view.viewport().width(),
-                            self.view.item_h(it))
+        # asked once a row in every layout: the item is read from the list itself (idx.data wraps and unwraps it)
+        v = self.view
+        items = v.pm.items
+        it = items[idx.row()] if idx.row() < len(items) else {}
+        return QtCore.QSize(v.viewport().width(), v.item_h(it))
 
     def paint(self, p, opt, idx):
         it = idx.data(Qt.UserRole)
@@ -325,13 +327,19 @@ class PaintView(QtWidgets.QListView):
         try:
             hh = self.head_h()
             full = self.height() - hh
-            total = sum(self.item_h(it) for it in self.pm.items)
+            total = 0
+            for it in self.pm.items:            # only as far as it takes to know they do not all fit
+                total += self.item_h(it)
+                if total > full:
+                    break
             m = 0
             if total > full and full > 0:
                 self.setVerticalScrollMode(self.ScrollMode.ScrollPerItem)
                 bottom, last = 0, -1
-                for r in range(self.pm.rowCount()):
+                for r in range(max(0, self.indexAt(QtCore.QPoint(4, 1)).row()), self.pm.rowCount()):
                     rc = self.visualRect(self.pm.index(r, 0))
+                    if rc.isValid() and rc.top() > full:
+                        break
                     if rc.isValid() and rc.top() >= 0 and rc.bottom() + 1 <= full and rc.bottom() + 1 > bottom:
                         bottom, last = rc.bottom() + 1, r
                 dropped = False
@@ -356,7 +364,10 @@ class PaintView(QtWidgets.QListView):
     def resizeEvent(self, ev):
         super().resizeEvent(ev)
         self._place()
-        self.doItemsLayout()
+        w = self.viewport().width()
+        if w != getattr(self, "_laid_w", None):     # rows are as wide as the list: a change of height alone moves nothing
+            self._laid_w = w
+            self.doItemsLayout()
 
     def paintEvent(self, ev):
         p = QtGui.QPainter(self.viewport())
@@ -871,12 +882,24 @@ class FeedList(PaintView):
         c = self.c()
         return "" if c.legacy else c.st
 
+    _k = None               # the look the rows are measured for (read once per fill, not once per row)
+
+    def restyle(self):
+        self._k = None
+        super().restyle()
+
+    def set_items(self, items):
+        self._k = None
+        super().set_items(items)
+
     def item_h(self, it):
         if it.get("digest"):
             return 34
-        if self.key() == "Phosphor" and "ev" in it:
+        if self._k is None:
+            self._k = self.key()
+        if self._k == "Phosphor" and "ev" in it:
             return 24
-        return FEED_H.get(self.key(), 40)
+        return FEED_H.get(self._k, 40)
 
     def head_h(self):
         return HEAD_H.get(self.key(), 0)

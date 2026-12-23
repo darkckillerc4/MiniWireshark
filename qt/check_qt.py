@@ -3630,7 +3630,93 @@ def m4a_help_checks(win):
                     fail(f"{tag}: the questions and the article do not share their edges {edges}")
 
 
+class _FirstPaint(QtCore.QObject):
+    """When the first thing inside a view is painted after it is asked for."""
+    at, tab = None, None
+
+    def eventFilter(self, o, e):
+        if self.at is None and e.type() == QtCore.QEvent.Paint and isinstance(o, QtWidgets.QWidget) \
+                and (o is self.tab or self.tab.isAncestorOf(o)):
+            self.at = time.perf_counter()
+        return False
+
+
+SHOW_ROWS, SHOW_MS = 500, 400
+
+
+def show_speed_checks(win):
+    """R2-01: with 500 rows, Happening, Connections and Timeline are on screen within 400 ms of being asked for, in every
+    look, and the page fade never starts from nothing."""
+    cfg.set("appearance.mode", "Modern"); win.set_beginner(False); win.resize(1440, 900)
+    if win.ctl.demo is None:
+        win.toggle_demo()
+    pump(3000)
+    if getattr(qa.Window, "FADE_FROM", 0) < 0.5:
+        fail("speed: the page fade starts from a page nobody can see")
+    feed, conn, tl = (win.tabs[n] for n in ("feed", "connections", "timeline"))
+    feed._flush()
+    kept = list(feed.rows), list(win.model.timeline)
+    base = kept[0] or [("dns", "TV", "looked up example.com", "09:00:00", 0)]
+    feed.rows.clear()
+    for i in range(SHOW_ROWS):
+        feed.seq += 1
+        feed.rows.append(tuple(base[i % len(base)][:4]) + (feed.seq,))
+    feed.paused, was_chatter = True, feed.chatter.isChecked()
+    feed.chatter.setChecked(True)
+    with qa.gate():
+        events = kept[1]
+        if events:
+            win.model.timeline.clear()
+            win.model.timeline.extend(dict(events[i % len(events)]) for i in range(SHOW_ROWS))
+    real = type(conn).rows
+
+    def many(self):
+        rows = real(self)
+        return [rows[i] if i < len(rows) else dict(rows[i % len(rows)], key=("speed", i))
+                for i in range(SHOW_ROWS)] if rows else rows
+    type(conn).rows = many
+    try:
+        for style, theme, *ux in LOOKS:
+            cfg.set("appearance.mode", "Modern" if style else "Legacy")
+            cfg.set("appearance.modern_style", style or "Sleek"); cfg.set("appearance.theme", theme)
+            if not style:
+                cfg.set("appearance.ux", ux[0] if ux else "Old")
+            mw.set_modern("Modern" if style else "Legacy", style or "Sleek"); win.apply_style()
+            feed._rebuild(); tl.rebuild(); pump(400)
+            for name in ("feed", "connections", "timeline"):
+                best = None
+                for _try in (1, 2):      # a second go only for a slow one: a busy machine, not a slow view
+                    win.goto("dash"); pump(500)
+                    seen = _FirstPaint(); seen.tab = win.tabs[name]
+                    app.installEventFilter(seen)
+                    t0 = time.perf_counter()
+                    win.goto(name)
+                    while seen.at is None and time.perf_counter() - t0 < 30:
+                        app.processEvents(); time.sleep(.002)
+                    app.removeEventFilter(seen)
+                    ms = ((seen.at or time.perf_counter()) - t0) * 1000
+                    best = ms if best is None else min(best, ms)
+                    if best <= SHOW_MS:
+                        break
+                if best > SHOW_MS:
+                    fail(f"speed {style or 'Legacy'}/{theme}: {name} with {SHOW_ROWS} rows takes {best:.0f} ms to show")
+                pump(200)
+            views = [v.model().rowCount() for v in feed.findChildren(QtWidgets.QListView) if v.model()]
+            if max(views, default=0) < SHOW_ROWS * 0.8:
+                fail(f"speed {style or 'Legacy'}/{theme}: the feed holds only {views} rows, so nothing was measured")
+    finally:
+        type(conn).rows = real
+        feed.rows.clear(); feed.rows.extend(kept[0]); feed.paused = False; feed.chatter.setChecked(was_chatter)
+        with qa.gate():
+            win.model.timeline.clear(); win.model.timeline.extend(kept[1])
+        feed._rebuild(); tl.rebuild()
+
+
 def check(win):
+    if os.environ.get("MW_SPEED_ONLY"):
+        show_speed_checks(win)
+        app.quit()
+        return
     if os.environ.get("MW_M4A_ONLY"):
         for f in (m4a_device_checks, m4a_timeline_checks, m4a_security_checks, m4a_help_checks):
             f(win)
@@ -3902,6 +3988,10 @@ def check(win):
     if len(ACK_WORDS) > 1:
         fail("the Alerts 'show handled' toggle has more than one wording across the looks: " +
              "; ".join(f"{k!r} in {v[0]}" for k, v in ACK_WORDS.items()))
+    try:
+        show_speed_checks(win)
+    except Exception as e:                   # noqa: BLE001
+        fail(f"speed checks raised {e!r}")
     warn_untranslated()
     similarity_report()
     print(f"focus ring probed on {FOCUS_STATS['tested']} of "
