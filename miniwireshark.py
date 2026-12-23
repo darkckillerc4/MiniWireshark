@@ -117754,7 +117754,7 @@ def gt_a3_demo_once_and_french(app, ctx):
         app._apply_runtime_settings()
         _gui_pump(root, 0.5)
         h = app.honesty_line()
-        assert h.startswith("D'ici : "), h
+        assert h.startswith("D'ici\xa0: "), h
         new = app.answer_new()[0]
         assert re.match(r"(Depuis \d\d:\d\d|[^:]+) : ", new), new
         info = app.connection_info_text()
