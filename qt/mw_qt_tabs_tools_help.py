@@ -23,6 +23,12 @@ TOC_H = {"Sleek": 36, "Signal / Voltage": 38, "Atlas": 34, "Scope": 32,
 CAP_H = 30
 
 
+def row_ink(c, ground):
+    """The row's words on a selection colour: the text colour where it reads (4.5:1), else white or black, whichever does."""
+    k = c.eng.contrast
+    return c.t["text"] if k(c.t["text"], ground) >= 4.5 else max(("#ffffff", "#000000"), key=lambda x: k(x, ground))
+
+
 def toc_item(c, p, r, it, sel, hov, row):
     st = "" if c.legacy else c.st
     t, e, tx = c.t, c.eng, sk().tx
@@ -110,7 +116,7 @@ def toc_item(c, p, r, it, sel, hov, row):
     else:
         if on:
             e.box(p, r, t["select"])
-        name(c, p, r.x() + 12, cy, text, c.f(13), ink, r.width() - 20)
+        name(c, p, r.x() + 12, cy, text, c.f(13), row_ink(c, t["select"]) if on else ink, r.width() - 20)
 
 
 def toc_back(c, p, r):

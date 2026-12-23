@@ -3627,6 +3627,20 @@ def m4a_help_checks(win):
     """M-164: Classic's questions and article share their edges; M-104: about 70 characters a line in Classic and Signal.
     brutal-04: the terminal looks' article is in a mono face. sizes-R2-01: on a 768 px laptop it shows its first paragraph."""
     for style, theme, *ux in LOOKS:
+        if style:
+            continue
+        cfg.set("appearance.mode", "Legacy"); cfg.set("appearance.ux", ux[0]); cfg.set("appearance.theme", theme)
+        mw.set_modern("Legacy", "Sleek"); win.apply_style(); pump(150)
+        win.set_beginner(False); win.goto("help"); pump(400)
+        v = win.tabs["help"]
+        v.open_topic("Start here"); pump(200)
+        if mw.translate_lines(mw.QUICK_START_MODERN).split(". ", 1)[1][:30] not in v.text.toPlainText():
+            fail(f"Legacy/{theme}/help: 'Start here' describes a Dashboard this window does not have")
+        c = __import__("mw_qt_tabs_tools_skin").ctx(win)
+        import mw_qt_tabs_tools_help as H
+        if c.eng.contrast(H.row_ink(c, c.t["select"]), c.t["select"]) < 4.5:
+            fail(f"Legacy/{theme}/help: the selected topic cannot be read on its blue")
+    for style, theme, *ux in LOOKS:
         if not style:
             continue
         cfg.set("appearance.mode", "Modern"); cfg.set("appearance.modern_style", style); cfg.set("appearance.theme", theme)

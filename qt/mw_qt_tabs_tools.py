@@ -3214,7 +3214,10 @@ class HelpView(QtTab):
             shown = self._name(tp["title"])
             try:
                 with gate():
-                    body = m.translate_lines(m.help_body(tp, self.win))
+                    raw = m.help_body(tp, self.win)
+                    # this window's Dashboard has neither Tk Classic's three questions nor its cards, in any look
+                    raw = raw.replace(m.QUICK_START[0][1], m.QUICK_START_MODERN)
+                    body = m.translate_lines(raw)
             except Exception:                        # noqa: BLE001
                 m.LOG.exception("Qt help %s", title)
                 b = tp["body"]
