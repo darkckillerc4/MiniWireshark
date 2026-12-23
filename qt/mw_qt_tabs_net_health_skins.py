@@ -495,7 +495,8 @@ class Swiss(Base):
         off = 0 if self._lab(e) else 18
         if not self._det(e) and not tail(e):
             return 48 + 22 * tl - off      # a check that has not run: its name only
-        return 76 + 22 * tl - off + 18 * (len(self.wrapped(None, self._det(e), 13, cw - 14, 2)) - 1) + (22 if tail(e) else 0)
+        td = len(self.wrapped(None, T("What to do") + ": " + e["todo"], 13, cw - 14, 3, None, True)) if tail(e) else 0
+        return 76 + 22 * tl - off + 18 * (len(self.wrapped(None, self._det(e), 13, cw - 14, 2)) - 1) + (22 + 18 * (td - 1) if td else 0)
 
     def _counts(self, board):
         c = {}
@@ -540,7 +541,8 @@ class Swiss(Base):
         dy = 22 * (len(tls) - 1)
         h = ink.para(r.x() + (14 if loud(e) else 0), r.y() + 54 - off + dy, self._det(e), 13, t["muted"] if not loud(e) else t["text"], r.width() - 14, 2)
         if tail(e):
-            ink.tx(r.x() + 14, r.y() + 58 - off + dy + h, T("What to do") + ": " + e["todo"], 13, t["text"], True, w=r.width() - 14)
+            self.multi(ink, r.x() + 14, r.y() + 58 - off + dy + h, self.wrapped(None, T("What to do") + ": " + e["todo"], 13, r.width() - 14, 3, None, True),
+                       13, t["text"], 18, True)          # the advice wraps, never cut
 
 
 # ---------------------------------------------------------------- Root: systemctl status
