@@ -570,7 +570,7 @@ class FeedView(QtTab):
 # ---------------------------------------------------------------------------
 #  Timeline
 # ---------------------------------------------------------------------------
-SEV_WORD = {"INFO": "Info", "WARNING": "Warning", "DANGER": "Danger"}
+SEV_WORD = {"INFO": "Good to know", "WARNING": "Worth a look", "DANGER": "Check this"}
 
 
 def tmod(name):

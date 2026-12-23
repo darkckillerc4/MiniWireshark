@@ -386,10 +386,12 @@ def signal_cols(kind, hide=()):
     """The board's columns and their shares of the width: a hidden column's share goes to "Used by"."""
     fr = list(SIG_FR[kind][1:]); cols = list(COLS[kind])
     ids = [c[0] for c in cols]
+    if kind == "device" and BEG:            # M-107: a Beginner's board has no Address column
+        hide = tuple(hide) + ("addr",)
     for h in hide:
         if h in ids:
             i = ids.index(h); spare = fr.pop(i); cols.pop(i); ids.pop(i)
-            fr[ids.index("kind" if h in ("state", "status") else "who")] += spare
+            fr[ids.index("kind" if h in ("state", "status", "addr") else "who")] += spare
     return cols, fr
 
 
@@ -522,7 +524,8 @@ def atlas_device(p, r, d, i, vmax, sel, t, dark, st):
 def atlas_head_device(p, w, h, ctx):
     e = E(); t = ctx["t"]; st = ctx["st"]; f = e.font(st, 12, families=["Segoe UI Variable Text", "Segoe UI"])
     ax = w * .58 + 140
-    e.text(p, ax - 12, h - 20, e.T_("Address"), f, t["muted"], "r", raw=True)
+    if not BEG:
+        e.text(p, ax - 12, h - 20, e.T_("Address"), f, t["muted"], "r", raw=True)
     e.text(p, 48, h - 20, e.T_("Device"), f, t["muted"], raw=True)
     ttl = e.T_("Data moved")
     _ruler(p, ax + 12, w - 24 - ATLAS_VAL, h - 6, ctx["vmax"], t, st, labels=True)

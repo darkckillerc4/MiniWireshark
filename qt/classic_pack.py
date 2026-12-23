@@ -1493,8 +1493,8 @@ def row(p, r, d, i, vmax, sel, t, dark, st):
     p.restore()
 
 
-_SEV_MARK = {"Danger": "‼", "Warning": "⚠", "Info": "ℹ", "Attention": "‼",
-             "Degraded": "⚠", "OK": "✓", "Not checked": "?", "Partly": "◐"}
+_SEV_MARK = {"Check this": "‼", "Worth a look": "⚠", "Good to know": "ℹ",
+             "Attention": "‼", "Degraded": "⚠", "Fine": "✓", "OK": "✓", "Not checked": "?", "Partly": "◐"}
 
 
 def alert_row(p, r, a, i, sel, t, dark, st, ink):
@@ -1503,19 +1503,22 @@ def alert_row(p, r, a, i, sel, t, dark, st, ink):
     k = classic_tokens()
     if k is None:
         return
-    word = a.get("sev_word") or {"CRITICAL": "Danger", "DANGER": "Danger",
-                                 "HIGH": "Danger", "WARNING": "Warning",
-                                 "INFO": "Info"}.get(str(a["sev"]).upper(),
+    word = a.get("sev_word") or {"CRITICAL": "Check this", "DANGER": "Check this",
+                                 "HIGH": "Check this", "WARNING": "Worth a look",
+                                 "INFO": "Good to know"}.get(str(a["sev"]).upper(),
                                                      str(a["sev"]).title())
-    col = k.get("danger_fg", "#b3261e") if word in ("Danger", "Attention") \
-        else k["warn_fg"] if word in ("Warning", "Degraded") \
+    col = k.get("danger_fg", "#b3261e") if word in ("Check this", "Attention") \
+        else k["warn_fg"] if word in ("Worth a look", "Degraded") \
         else k["muted_fg"]
     p.save()
     if sel:
         p.fillRect(r, _hex(_mix(k["tab_bg"], k["accent"], 0.18)))
     x, w = r.x() + 12, r.width() - 24
     fb, f, fs = _font(13, True), _font(13), _font(12)
-    sw = 96
+    # the word column holds the longest of the words in this language
+    bm = QtGui.QFontMetrics(fb)
+    sw = max(96, 14 + max(bm.horizontalAdvance(_SEV_MARK[q] + " " + _tr(q))
+                          for q in ("Check this", "Worth a look", "Good to know")))
     mid = r.y() + (r.height() - 36) / 2
     p.setFont(fb)
     p.setPen(_hex(col))

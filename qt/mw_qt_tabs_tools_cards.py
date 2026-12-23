@@ -465,7 +465,7 @@ def hero(c, p, r, it, sel, hov, row):
     watch = n["danger"] + n["warning"]
     level = "danger" if n["danger"] else "warning" if n["warning"] else "ok"
     col = sev_col(c, level)
-    word_ = T("Attention") if level == "danger" else T("Worth a look") \
+    word_ = T("Check this") if level == "danger" else T("Worth a look") \
         if level == "warning" else T("Fine")
     chips = [(T("Fine"), n["ok"], "ok"), (T("Worth a look"), n["warning"], "warning"),
              (T("Check this"), n["danger"], "danger")]

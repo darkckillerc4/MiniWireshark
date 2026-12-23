@@ -72,7 +72,6 @@ HEALTH_DO = {
     "vpn": "Turn the VPN off and on, or check its app.",
 }
 
-SEV_NAME = {"DANGER": "Danger", "WARNING": "Warning", "INFO": "Info"}
 
 # Beginner Health: plain titles and one plain sentence per check (no figures, no protocol names).
 BEG_TITLE = {

@@ -1081,7 +1081,7 @@ def paint_card(p, rect, style, t, title=None, tone=None, selected=False, dark=Fa
 
 _SEV = {"DANGER": "danger", "CRITICAL": "danger", "HIGH": "danger", "WARNING": "warning", "MEDIUM": "warning", "ATTENTION": "warning", "DEGRADED": "warning",
         "INFO": "info", "LOW": "info", "OK": "ok", "GOOD": "ok", "NOTICE": "info", "NOT CHECKED": "unknown", "UNKNOWN": "unknown", "PARTLY": "unknown"}
-_SEVW = {"danger": "Danger", "warning": "Warning", "info": "Info", "ok": "OK", "unknown": "Not checked"}
+_SEVW = {"danger": "Check this", "warning": "Worth a look", "info": "Good to know", "ok": "Fine", "unknown": "Not checked"}
 
 
 def sev_key(sev):

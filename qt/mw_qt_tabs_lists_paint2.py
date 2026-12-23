@@ -429,7 +429,7 @@ def root_row(kind):
             put(p, c(0), y, "\u25cf" if L.on(d) else "\u25cb", f, ink)
             put(p, c(3), y, d["name"], f, ink, w=ch * ((g["kind"] or g["ip"]) - 4))
             if g["kind"]:
-                put(p, c(g["kind"]), y, val(d, "device", "kind")[0], f, mute, w=ch * (g["ip"] - g["kind"] - 1))
+                put(p, c(g["kind"]), y, val(d, "device", "kind")[0], f, mute, w=ch * ((g["bar"] if L.BEG else g["ip"]) - g["kind"] - 1))
             put(p, c(g["ip"]), y, d["ip"], f, mute, w=ch * 16)
             n = g["nbar"]; part = total(d) / max(1, d.get("_sum", 1)); lit = round(part * n) if part >= .01 else 0
             if L.BEG:                                    # plain: a bar of blocks, no shell brackets
@@ -480,7 +480,7 @@ def root_head(p, w, h, ctx):
     g = root_cols(w - 24, ch)
     fg = root_flow_cols(w - 24, ch)
     lab = dict(device=((0, "ON"), (3, W("Name"))) + (((g["kind"], W("Kind")),) if g["kind"] else ()) + ((g["ip"], "IP"), (g["bar"], W("Total")), (g["rx"], W("Download")), (g["tx"], W("Upload")), (g["pc"], "%")) if not L.BEG else
-               ((3, e.T_("Name")),) + (((g["kind"], e.T_("Kind")),) if g["kind"] else ()) + ((g["ip"], e.T_("Address")), (g["bar"], e.T_("Total")), (g["rx"], e.T_("Download")), (g["tx"], e.T_("Upload")), (g["pc"], e.T_("Share"))),
+               ((3, e.T_("Name")),) + (((g["kind"], e.T_("Kind")),) if g["kind"] else ()) + ((g["bar"], e.T_("Total")), (g["rx"], e.T_("Download")), (g["tx"], e.T_("Upload")), (g["pc"], e.T_("Share"))),
                website=((0, W("Website")), (36, W("Visits")), (50, W("Used by"))),
                flow=((0, W("Duration")), (11, W("Device")), (34, W("To")), (fg["state"], W("State"))) + (((fg["pur"], W("Purpose")),) if fg["npur"] else ()),
                remote=((0, W("Size")), (11, W("Used by")), (40, W("Website")), (75, "IP")))[kind]
@@ -549,7 +549,8 @@ def phos_row(kind):
             end = g["kind"] or g["ip"]
             a = put(p, x + nx, y, L.short_name(d["name"], f, end - ch - nx), f, ink, w=end - ch - nx)
             if g["kind"]:
-                put(p, x + g["kind"], y, val(d, "device", "kind")[0], f, mute, w=g["ip"] - g["kind"] - ch)
+                end_ = (g.get("bar") or g["rx"] - ch * 10) if L.BEG else g["ip"]       # no address column for a Beginner
+                put(p, x + g["kind"], y, val(d, "device", "kind")[0], f, mute, w=end_ - g["kind"] - ch)
             put(p, x + g["ip"], y, d["ip"], f, ink, "l", ch * 16)
             lx0 = x + nx + a + ch; lx1 = x + end - ch
             if lx1 > lx0:
@@ -604,7 +605,7 @@ def phos_head(p, w, h, ctx):
     U = lambda s: e.T_(s).upper()                       # noqa: E731
     g = phos_cols(wd, ch)
     fg = phos_flow_cols(wd, ch)
-    cols = dict(device=(((x, "No."),) if not L.BEG else ()) + ((x + (ch * 4 if L.BEG else ch * 8), "Name"),) + (((x + g["kind"], "Kind"),) if g["kind"] else ()) + ((x + g["ip"], "Address"),) + (((x + g["bar"], "Share"),) if g.get("bar") else ())
+    cols = dict(device=(((x, "No."),) if not L.BEG else ()) + ((x + (ch * 4 if L.BEG else ch * 8), "Name"),) + (((x + g["kind"], "Kind"),) if g["kind"] else ()) + (((x + g["ip"], "Address"),) if not L.BEG else ()) + (((x + g["bar"], "Share"),) if g.get("bar") else ())
                 + ((x + g["rx"], "Download", "r"), (x + g["tx"], "Upload", "r")),
                 website=(((x + ch * 2, "Website"), (x + wd * .5, "Used by"), (x + wd, "Visits", "r")) if L.BEG else ((x, "No."), (x + ch * 4, "Website"), (x + wd, "Visits", "r"))),
                 flow=((x, "Duration"), (x + ch * 10, "To"), (x + ch * fg["state"], "Status"), (x + ch * fg["dev"], "Device")) + (((x + ch * fg["pur"], "Purpose"),) if fg["npur"] else ()) + ((x + wd, "Data", "r"),),

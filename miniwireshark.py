@@ -5575,8 +5575,11 @@ class LoaderWindow(tk.Frame):
             cards.append((tile, a, b))
             words.append(max(bold.measure(w) for w in
                              f"{icon}  {translate_text(title)}".split(" ")))
-        tiles.bind("<Configure>", lambda e: _fit_tiles(tiles, cards,
-                                                       max(words), e.width))
+        # fitted to the scrolling canvas, never to the tiles' own width:
+        # until the window is shown that width comes from the tiles, and
+        # each fit asked for the next one without end
+        outer.canvas.bind("<Configure>", lambda e: _fit_tiles(
+            tiles, cards, max(words), e.width), add="+")
         if FEATURES.get("ready_panel", True):
             self._build_ready_panel(top)
         news = tk.Frame(top, bg=self.card_bg, padx=12, pady=8)
@@ -5697,8 +5700,14 @@ class LoaderWindow(tk.Frame):
             text.grid(row=2 * i - 1, column=2, sticky="nw")
             lines.append((head, text))
             self.ready_rows[key] = (mark, text, box, i)
-        box.bind("<Configure>", lambda e: _fit_ready(lines, e.width))
-        self._ready_fit = lambda: _fit_ready(lines, box.winfo_width())
+        canvas = self._welcome_fit[0]           # its width, not the box's
+
+        def fit():
+            with contextlib.suppress(tk.TclError):
+                if canvas.winfo_width() > 1:    # 1 until it is shown
+                    _fit_ready(lines, canvas.winfo_width())
+        canvas.bind("<Configure>", lambda e: fit(), add="+")
+        self._ready_fit = fit
         cfg = self.config
         results = self.ready_results
 
@@ -5723,7 +5732,7 @@ class LoaderWindow(tk.Frame):
             mark, lbl, box, i = rows.pop(key)
             with contextlib.suppress(tk.TclError):
                 mark.config(text=READY_MARK[state], fg=colors[state])
-                lbl.config(text=text, fg=self.fg)
+                lbl.config(text=translate_text(text), fg=self.fg)
                 if fix in READY_FIX_LABEL:
                     ttk.Button(box, text=translate_text(
                         READY_FIX_LABEL[fix]),
@@ -36252,7 +36261,6 @@ Demo ¦ Démo ¦ Demo
 Export, Demo Mode, network card and capture filter ¦ Export, mode démo, carte réseau et filtre de capture ¦ Exportar, modo demo, tarjeta de red y filtro de captura
 Network card and capture filter (Advanced) ¦ Carte réseau et filtre de capture (avancé) ¦ Tarjeta de red y filtro de captura (avanzado)
 Nothing leaves this computer. MiniWireshark sends no discovery probes, health checks, name lookups, downloads or update checks. Watching continues. ¦ Rien ne quitte cet ordinateur. MiniWireshark n'envoie ni sondes de découverte, ni contrôles d'état, ni recherches de noms, ni téléchargements, ni recherches de mises à jour. La surveillance continue. ¦ Nada sale de este equipo. MiniWireshark no envía sondeos de descubrimiento, comprobaciones de salud, consultas de nombres, descargas ni búsquedas de actualizaciones. La observación continúa.
-Demo data - not live traffic ¦ Données de démonstration, pas du trafic réel ¦ Datos de demostración, no tráfico real
 Everything shown is simulated sample data. ¦ Tout ce qui est affiché est un exemple simulé. ¦ Todo lo que se muestra son datos de ejemplo simulados.
 Not watching ¦ Pas de surveillance ¦ Sin observar
 Click “Start watching” to watch your network, or try Demo Mode from the Demo menu. ¦ Cliquez sur « Lancer la surveillance » pour observer votre réseau, ou essayez le mode démo dans le menu Démo. ¦ Pulse «Empezar a observar» para observar su red, o pruebe el modo demo desde el menú Demo.
@@ -37028,6 +37036,24 @@ SEE ALSO ¦ VOIR AUSSI ¦ VÉASE TAMBIÉN
 How to write a filter ¦ Comment écrire un filtre ¦ Cómo escribir un filtro
 Captured packets ¦ Paquets capturés ¦ Paquetes capturados
 Go to what the selected event is about ¦ Aller à ce que concerne l'événement choisi ¦ Ir a lo que trata el suceso elegido
+Name or maker… ¦ Nom ou fabricant… ¦ Nombre o fabricante…
+Activity in the last minute (each bar = %s) ¦ Activité de la dernière minute (une barre = %s) ¦ Actividad del último minuto (cada barra = %s)
+Activity in the last %d minutes (each bar = %s) ¦ Activité des %d dernières minutes (une barre = %s) ¦ Actividad de los últimos %d minutos (cada barra = %s)
+Show me which device ¦ Montrer de quel appareil il s’agit ¦ Muéstreme de qué aparato se trata
+Built-in packet capture ¦ Capture de paquets intégrée ¦ Captura de paquetes integrada
+Npcap capture driver installed ¦ Pilote de capture Npcap installé ¦ Controlador de captura Npcap instalado
+Allowed to watch network traffic ¦ Autorisé à observer le trafic réseau ¦ Con permiso para observar el tráfico de red
+The capture library (scapy) is missing, so only capture files and Demo Mode work. Repair installs it. ¦ La bibliothèque de capture (scapy) manque : seuls les fichiers de capture et le mode démo fonctionnent. Réparer l'installe. ¦ Falta la biblioteca de captura (scapy): solo funcionan los archivos de captura y el modo demo. Reparar la instala.
+The capture driver (Npcap) is not installed. Start Monitoring offers to install it. ¦ Le pilote de capture (Npcap) n'est pas installé. Commencer la surveillance propose de l'installer. ¦ El controlador de captura (Npcap) no está instalado. Al empezar a observar se ofrece instalarlo.
+Not allowed to watch traffic, and this start never asks for administrator rights (--no-elevate or MINIWIRESHARK_NO_ELEVATE). Capture files and Demo Mode work. ¦ Pas autorisé à observer le trafic, et ce démarrage ne demande jamais les droits d'administrateur (--no-elevate ou MINIWIRESHARK_NO_ELEVATE). Les fichiers de capture et le mode démo fonctionnent. ¦ Sin permiso para observar el tráfico, y este inicio nunca pide derechos de administrador (--no-elevate o MINIWIRESHARK_NO_ELEVATE). Los archivos de captura y el modo demo funcionan.
+Needs permission to watch traffic; MiniWireshark asks when you start monitoring (Demo Mode and files don't need it). ¦ Il faut une autorisation pour observer le trafic ; MiniWireshark la demande au début de la surveillance (le mode démo et les fichiers n'en ont pas besoin). ¦ Hace falta permiso para observar el tráfico; MiniWireshark lo pide al empezar a observar (el modo demo y los archivos no lo necesitan).
+No network connection found right now. ¦ Aucune connexion réseau trouvée pour le moment. ¦ No se encuentra ninguna conexión de red ahora mismo.
+History is turned off. ¦ L'historique est désactivé. ¦ El historial está desactivado.
+No history saved yet. ¦ Aucun historique enregistré pour l'instant. ¦ Todavía no hay historial guardado.
+History is in use by another copy. ¦ L'historique est utilisé par une autre copie. ¦ Otra copia está usando el historial.
+History is damaged; Repair restores the backup. ¦ L'historique est endommagé ; Réparer restaure la sauvegarde. ¦ El historial está dañado; Reparar restaura la copia de seguridad.
+Updates install only when signed with the release key. ¦ Les mises à jour ne s'installent que si elles sont signées avec la clé de publication. ¦ Las actualizaciones solo se instalan si están firmadas con la clave de publicación.
+No release key in this copy, so updates are never installed automatically. ¦ Pas de clé de publication dans cette copie : les mises à jour ne s'installent jamais toutes seules. ¦ Esta copia no tiene clave de publicación: las actualizaciones nunca se instalan solas.
 """
 
 I18N = {"fr": {}, "es": {}}
@@ -38260,6 +38286,29 @@ I18N_PATTERNS += [
     (r"DNS it gives: (.+)", r"DNS qu'il donne : \1", r"DNS que da: \1"),
 ]
 I18N_PATTERNS += [
+    # the Welcome Center's "Ready?" answers that hold a value
+    (r"Default network: (\S+), router (\S+), this computer (\S+)\. "
+     r"The best card is picked when you start\.",
+     r"Réseau par défaut : \1, routeur \2, cet ordinateur \3. "
+     r"La meilleure carte est choisie au démarrage.",
+     r"Red predeterminada: \1, router \2, este equipo \3. "
+     r"La mejor tarjeta se elige al empezar."),
+    (r"Data folder: (.+)", r"Dossier des données : \1",
+     r"Carpeta de datos: \1"),
+    (r"The data folder can't be written: (.+)\. "
+     r"Settings and history won't be saved\.",
+     r"Impossible d'écrire dans le dossier des données : \1. "
+     r"Les paramètres et l'historique ne seront pas enregistrés.",
+     r"No se puede escribir en la carpeta de datos: \1. "
+     r"Los ajustes y el historial no se guardarán."),
+    (r"History healthy \(([0-9.]+) MB\)", r"Historique en bon état (\1 Mo)",
+     r"Historial en buen estado (\1 MB)"),
+    (r"What MiniWireshark itself sends is listed in Privacy \(Settings\)\. "
+     r"So far: (.+)",
+     r"Ce que MiniWireshark envoie lui-même est listé dans Confidentialité "
+     r"(Paramètres). Jusqu'ici : {t1}",
+     r"Lo que envía MiniWireshark está en la lista de Privacidad (Ajustes). "
+     r"Hasta ahora: {t1}"),
     # review of #11: a nameless device's label with its address
     (r"Device using a private Wi-Fi address \((\S+)\)",
      r"Appareil avec une adresse Wi-Fi privée (\1)",

@@ -637,8 +637,8 @@ Status = collections.namedtuple(
               "parts live",
     defaults=(0, 0, "", True))
 
-LEVEL_WORD = {"ok": "OK", "notice": "Info", "warn": "Warning",
-              "danger": "Danger", "unknown": "Not checked"}
+LEVEL_WORD = {"ok": "Fine", "notice": "Good to know", "warn": "Worth a look",
+              "danger": "Check this", "unknown": "Not checked"}
 
 
 def field(label, widget):
