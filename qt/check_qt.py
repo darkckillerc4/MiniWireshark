@@ -4275,7 +4275,37 @@ def n4_alert_pane(win):
         win.set_beginner(False)
 
 
-N4_CHECKS = [n4_connections, n4_alert_pane]
+def n4_health(win):
+    """lang-R2-08: no sentence of a health card ends in "…" at 1440; imp-A-19: Sleek's cards start at the page's edge."""
+    eng = qa.load_style_engine()
+    orig, cut = eng.wrap, {}
+    for style, theme, *ux in LOOKS:
+        n4_look(win, style, theme, ux)
+        win.resize(1440, 900); win.goto("health"); pump(400)
+        v = win.tabs["health"]
+
+        def wrap(s, *a, **k):
+            out = orig(s, *a, **k)
+            if out and out[-1].endswith("\u2026") and not s.endswith("\u2026"):
+                cut.setdefault(out[-1], style or "Legacy")
+            return out
+        eng.wrap = wrap
+        try:
+            sb = v.list.verticalScrollBar()
+            for y in range(0, sb.maximum() + v.list.viewport().height(), max(1, v.list.viewport().height())):
+                sb.setValue(y); v.list.viewport().grab()
+            sb.setValue(0)
+        finally:
+            eng.wrap = orig
+        if style == "Sleek":
+            x = min(c[0].left() for c in v.list.cells)
+            if x > 3:
+                fail(f"Sleek/health: cards start {x:.0f} px inside the page's left edge")
+    for s, where in list(cut.items())[:20]:
+        fail(f"{where}/1440/health: a sentence is cut: {s!r}")
+
+
+N4_CHECKS = [n4_connections, n4_alert_pane, n4_health]
 
 
 def check(win):

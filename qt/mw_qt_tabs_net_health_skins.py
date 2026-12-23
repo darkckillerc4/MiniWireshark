@@ -115,7 +115,7 @@ class Sleek(Base):
     """The group heading says the state once; a card is its mark, its name and what was found. Problems get the whole row
     and a tinted ground; everything else is a compact two-column list."""
     compact_idle = 'card'
-    m, gap, head_h, minw = 16, 10, 34, 440
+    m, gap, head_h, minw = 0, 10, 34, 440      # no inset: headings and cards share the page's left edge (imp-A-19)
 
     def span(self, e):
         return loud(e)                  # a problem gets the whole row: its advice is never squeezed or cut
@@ -482,21 +482,16 @@ class Swiss(Base):
         return loud(e)                 # the problem takes the whole column: its advice is read in full
 
     @staticmethod
-    def _lab(e):
-        """The card's small state word; the section title already says "Needs attention", so it is not said again inside."""
-        return "" if e["sev"] == "danger" else word(e)
-
-    @staticmethod
     def _det(e):
         return e["detail"]                                        # a check that has not run says why
 
     def rh(self, e, cw, board):
         tl = len(self.wrapped(None, e["title"], 17, cw - 14, 2, None, True))
-        off = 0 if self._lab(e) else 18
         if not self._det(e) and not tail(e):
-            return 48 + 22 * tl - off      # a check that has not run: its name only
-        td = len(self.wrapped(None, T("What to do") + ": " + e["todo"], 13, cw - 14, 3, None, True)) if tail(e) else 0
-        return 76 + 22 * tl - off + 18 * (len(self.wrapped(None, self._det(e), 13, cw - 14, 2)) - 1) + (22 + 18 * (td - 1) if td else 0)
+            return 30 + 22 * tl            # a check that has not run: its name only
+        td = len(self.wrapped(None, T("What to do") + ": " + e["todo"], 13, cw - 30, 3, None, True)) if tail(e) else 0
+        dl = len(self.wrapped(None, self._det(e), 13, cw - 30, 4))
+        return 58 + 22 * tl + 18 * (dl - 1) + (22 + 18 * (td - 1) if td else 0)
 
     def _counts(self, board):
         c = {}
@@ -530,18 +525,17 @@ class Swiss(Base):
         t = ink.t
         if st.sel:
             ink.rect(QRectF(r.x() - 6, r.y(), r.width() + 12, r.height()), t["select"], None, 1, 0, .3)
-        ink.hl(r.x(), r.right(), r.y() + .5, t["text"], 1)
-        if loud(e):
-            ink.rect(QRectF(r.x(), r.y(), 6, r.height()), col(ink, e))
-        lab = self._lab(e); off = 0 if lab else 18
-        if lab:
-            ink.tx(r.x() + (14 if loud(e) else 0), r.y() + 10, lab, 12, t["muted"])
+        if loud(e):                        # a whole frame in the severity's colour; the group title already says the state
+            ink.rect(QRectF(r.x() + 1, r.y() + 1, r.width() - 2, r.height() - 2), None, col(ink, e), 2, 0)
+        else:
+            ink.hl(r.x(), r.right(), r.y() + .5, t["text"], 1)
+        x, w = r.x() + (14 if loud(e) else 0), r.width() - (30 if loud(e) else 14)
         tls = self.wrapped(None, e["title"], 17, r.width() - 14, 2, None, True)
-        self.multi(ink, r.x() + (14 if loud(e) else 0), r.y() + 28 - off, tls, 17, t["text"], 22, True)
+        self.multi(ink, x, r.y() + 10, tls, 17, t["text"], 22, True)
         dy = 22 * (len(tls) - 1)
-        h = ink.para(r.x() + (14 if loud(e) else 0), r.y() + 54 - off + dy, self._det(e), 13, t["muted"] if not loud(e) else t["text"], r.width() - 14, 2)
+        h = ink.para(x, r.y() + 36 + dy, self._det(e), 13, t["muted"] if not loud(e) else t["text"], w, 4)
         if tail(e):
-            self.multi(ink, r.x() + 14, r.y() + 58 - off + dy + h, self.wrapped(None, T("What to do") + ": " + e["todo"], 13, r.width() - 14, 3, None, True),
+            self.multi(ink, x, r.y() + 40 + dy + h, self.wrapped(None, T("What to do") + ": " + e["todo"], 13, w, 3, None, True),
                        13, t["text"], 18, True)          # the advice wraps, never cut
 
 
