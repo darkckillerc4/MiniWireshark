@@ -34735,15 +34735,15 @@ I18N_PATTERNS = [
 # "Offline since …" would take them (the sort keeps the rest in order)
 # 5.1.2: the Security page's sentences with values in them
 I18N_PATTERNS += [
-    (r"Your router is at (\S+)\. Your traffic to the Internet normally goes "
-     r"through it\.", r"Votre box est à l'adresse \1. Votre trafic vers "
-     r"Internet passe normalement par elle.", r"Su router está en \1. Su "
+    (r"Your router \((\S+)\) looks normal\. Your traffic to the Internet normally goes "
+     r"through it\.", r"Votre box (\1) semble normale. Votre trafic vers "
+     r"Internet passe normalement par elle.", r"Su router (\1) parece normal. Su "
      r"tráfico hacia Internet pasa normalmente por él."),
-    (r"Your router is at (\S+)\. Your traffic to the Internet normally goes "
+    (r"Your router \((\S+)\) looks normal\. Your traffic to the Internet normally goes "
      r"through it \(a VPN is in use, so some of it goes through the VPN "
-     r"first\)\.", r"Votre box est à l'adresse \1. Votre trafic vers "
+     r"first\)\.", r"Votre box (\1) semble normale. Votre trafic vers "
      r"Internet passe normalement par elle (un VPN est utilisé, donc une "
-     r"partie passe d'abord par le VPN).", r"Su router está en \1. Su "
+     r"partie passe d'abord par le VPN).", r"Su router (\1) parece normal. Su "
      r"tráfico hacia Internet pasa normalmente por él (hay una VPN en uso, "
      r"así que una parte pasa antes por la VPN)."),
     (r"It is the box that connects your home to the Internet\. Its settings "
@@ -34824,10 +34824,7 @@ I18N_PATTERNS += [
      r"réseau :", r"Su router redirige \1 puerto(s) de Internet a su "
      r"red:"),
     (r"Checked (\d.+)\.", r"Vérifié \1.", r"Comprobado \1."),
-    (r"I've seen (\d+) packets, (\d+) device\(s\), and (\d+) "
-     r"website\(s\)\.", r"J'ai vu \1 paquets, \2 appareil(s) et \3 "
-     r"site(s) web.", r"He visto \1 paquetes, \2 dispositivo(s) y \3 "
-     r"sitio(s) web."),
+    (r"I've seen (.+) and (.+)\.", r"J'ai vu \1 et \2.", r"He visto \1 y \2."),
 ]
 # 5.1.2: the Inspector's claims with values in them
 I18N_PATTERNS += [
@@ -49354,7 +49351,7 @@ class SecurityTab(BaseTab):
         h1("Your gateway / router")
         if m.gateway_ip:
             vpn = bool(m.vpn.get("iface") or m.vpn.get("endpoint"))
-            good(f"Your router is at {m.gateway_ip}. Your traffic to the "
+            good(f"Your router ({m.gateway_ip}) looks normal. Your traffic to the "
                  f"Internet normally goes through it" + (
                      " (a VPN is in use, so some of it goes through the VPN "
                      "first)." if vpn else "."))
@@ -49606,9 +49603,11 @@ class SecurityTab(BaseTab):
             dim("I'm not watching right now. Click “Start watching” and "
                 "browse the web for a minute to get real results.")
         else:
-            body(f"I've seen {m.count} packets, "
-                 f"{len(m.registry.by_key)} device(s), "
-                 f"and {len(m.websites)} website(s).")
+            devs = translate_text(plural(len(m.registry.by_key), "device"))
+            sites = translate_text(plural(len(m.websites), "website"))
+            if not getattr(app, "beginner_mode", False):     # M-018: a Beginner has no use for the packet count
+                devs = "%s, %s" % (translate_text(plural(m.count, "packet")), devs)
+            body(f"I've seen {devs} and {sites}.")
         self.emit(secs)
         t.config(state="disabled")
 # ---- Display filters (independent of the capture BPF filter) ----------------
@@ -95339,7 +95338,7 @@ def t_st09_security_words(ctx):
     assert plural(3, "more thing") == "3 more things"
     for loc, want in (("fr", "1 paquet"), ("es", "1 paquete")):
         assert translate_text(plural(1, "packet"), loc) == want
-    line = ("Your router is at 192.168.1.1. Your traffic to the Internet "
+    line = ("Your router (192.168.1.1) looks normal. Your traffic to the Internet "
             "normally goes through it.")
     assert translate_text(line, "fr").startswith("Votre box")
     assert translate_text(line[:-1] + " (a VPN is in use, so some of it "
