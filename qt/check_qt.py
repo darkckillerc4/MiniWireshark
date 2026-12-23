@@ -252,18 +252,20 @@ def legacy_row_checks(win, tag):
                     break
 
 
+def settle(win, tag):
+    """Wait out a running fade (a grab mid-fade reads the previous look's pixels); one that never ends fails."""
+    t_end = time.time() + 3
+    while win.transitions_running() and time.time() < t_end:
+        app.processEvents(); time.sleep(0.01)
+    if win.transitions_running():
+        fail(f"{tag}: a page or style fade is still running after 3 s")
+
+
 def shell_checks(win, tag, style, theme, w):
     """What the shell owns: heights, the primary action, the segmented
     mode control, the focus ring, contrast, one status, the helpers."""
     modern = bool(style)
-    # a fade still running would grab two frames mixed: wait it out (a
-    # fade that never ends is a failure of its own)
-    t_end = time.time() + 3
-    while win.transitions_running() and time.time() < t_end:
-        app.processEvents()
-        time.sleep(0.01)
-    if win.transitions_running():
-        fail(f"{tag}: a page or style fade is still running after 3 s")
+    settle(win, tag)    # a fade still running would grab two frames mixed
     img = win.grab().toImage()
     k = win.shell_k
     # contrast of what the shell draws itself
@@ -2375,6 +2377,46 @@ def narrow_list_checks(win):
             fail(f"{style}: the device list stops short without saying so")
 
 
+def dash_said_once_checks(win):
+    """Dashboard: a count, a name and "active" are written once; the blank before the first sample is named; Signal's
+    traffic is in the first view of a short window."""
+    eng = qa.load_style_engine()
+    if eng is None:
+        return
+    series = [4000, 9000, 12000] * 4
+    devs = [dict(name=n, ip="", up=100 * i, down=1000 * i, state="ACTIVE", key=i, gateway=False, cls=c, unnamed=False)
+            for i, (n, c) in enumerate((("This computer", "This computer"), ("Phone", "iPhone")), 1)]
+    d = dict(bytes_down=series, bytes_up=[v // 60 for v in series], packets=[v // 500 for v in series], devices=devs,
+             protocols=[("TLS", 5000)], sites=[], alerts=[], live=True,
+             status=dict(headline="3 things to check", detail="One, two, three.", level="warn", count=3))
+    for style in ("Sleek", "Signal / Voltage"):
+        cfg.set("appearance.mode", "Modern"); cfg.set("appearance.modern_style", style); cfg.set("appearance.theme", "Light")
+        mw.set_modern("Modern", style); win.apply_style(); pump(200)
+        said = []
+        orig = eng.text
+        eng.text = lambda p, x, y, s_, *a, **k: (said.append((str(s_), y)), orig(p, x, y, s_, *a, **k))[1]
+        img = QtGui.QImage(1024, 900, QtGui.QImage.Format_ARGB32_Premultiplied)
+        q = QtGui.QPainter(img)
+        was_vh = eng.STATE.get("vh")
+        eng.STATE["vh"] = 470
+        try:
+            eng.paint_dashboard(q, 1024, 900, d)
+        finally:
+            q.end(); eng.text = orig; eng.STATE["vh"] = was_vh
+        words = [w_ for w_, _y in said]
+        if words.count("This computer") > words.count("Phone"):      # (the fold pass draws every word twice)
+            fail(f"{style} dash: 'This computer' is written under 'This computer'")
+        if "no data before this" not in words:
+            fail(f"{style} dash: the empty left of the chart is not named")
+        if style != "Sleek":
+            if "3 things to check" in words:
+                fail("Signal dash: the count is written beside the big count")
+            if "active" in words:
+                fail("Signal dash: 'active' on every row")
+            if not any(w_ == "Traffic" and y < 470 for w_, y in said):
+                fail("Signal dash at 1024: the traffic is not in the first view")
+
+
 def phosphor_readout_checks(win):
     """Phosphor says what a full bar is once; under 1100 px the readout's figures are also on the scope, in the first view."""
     eng = qa.load_style_engine()
@@ -2437,6 +2479,22 @@ def legacy_dash_checks(win):
         cp._live = was; q.end()
     if mw.format_rate(700) not in drawn:
         fail(f"legacy dash (stopped): the upload tile does not keep the last reading {mw.format_rate(700)!r}")
+    # a list that stops short says so, device shares are of the whole (as on Devices), protocols too
+    drawn.clear()
+    d = dict(d, devices=[dict(name=f"dev{i}", up=0, down=1000 * i, state="ACTIVE") for i in range(1, 13)],
+             protocols=[[f"P{i}", 100 * i] for i in range(12, 0, -1)])
+    img = QtGui.QImage(1440, 700, QtGui.QImage.Format_ARGB32_Premultiplied)
+    q = Rec(img)
+    try:
+        cp.paint_dashboard(q, 1440, 700, d)
+    finally:
+        q.end()
+    said = " | ".join(drawn)
+    for want in (T_("%d more on the Devices page").split("%d")[-1], T_("Other protocols: %d").split("%d")[0], "15%"):
+        if want not in said:
+            fail(f"legacy dash: {want!r} is not written (cut list without saying so, or shares not of the whole)")
+    if [t_ for _a, t_ in cp.rel_ticks(20, str)[0]] != ["-20 s", "-15 s", "-10 s", "-5 s", "now"]:
+        fail("legacy chart: the time axis does not end on 'now'")
 
 
 def header_focus_checks(win):
@@ -3006,7 +3064,7 @@ def state_contrast_checks(win):
     for style, theme, *ux in LOOKS:
         cfg.set("appearance.ux", ux[0] if ux else "Old"); cfg.set("appearance.mode", "Modern" if style else "Legacy")
         cfg.set("appearance.modern_style", style or "Sleek"); cfg.set("appearance.theme", theme)
-        mw.set_modern("Modern" if style else "Legacy", style or "Sleek"); win.apply_style(); win.resize(1440, 900); pump(250)
+        mw.set_modern("Modern" if style else "Legacy", style or "Sleek"); win.apply_style(); win.resize(1440, 900); pump(250); settle(win, f"{style}/{theme} state chip")
         b = win.state_btn
         if not b.isVisible():
             continue
@@ -3205,6 +3263,7 @@ def root_red_checks(win):
         return
     cfg.set("appearance.mode", "Modern"); cfg.set("appearance.modern_style", "Root"); cfg.set("appearance.theme", "Dark")
     mw.set_modern("Modern", "Root"); win.apply_style(); win.resize(1440, 900); win.goto("dash"); pump(600)
+    settle(win, "Root dash")      # after a heavy restyle the old look's fade can outlast the pump: its red packet strip was counted
     def red(c):
         return c.red() > 150 and c.red() > 1.7 * c.green() and c.blue() < 140
     def reds(w):
@@ -3215,6 +3274,101 @@ def root_red_checks(win):
         n = reds(w)
         if n > 8:
             fail(f"Root: red on {what} ({n} samples)")
+
+
+def filter_count_ink_checks(win):
+    """The count under a filter row keeps 4.5:1 on whatever the strip paints there (Studio Light's gradient darkens)."""
+    style = "Studio"
+    for theme in ("Light", "Dark") if style in [x[0] for x in LOOKS] else ():
+        cfg.set("appearance.mode", "Modern"); cfg.set("appearance.modern_style", style); cfg.set("appearance.theme", theme)
+        mw.set_modern("Modern", style); win.apply_style(); win.resize(1024, 690); win.goto("devices"); pump(600)
+        settle(win, f"{style}/{theme}/devices")
+        import mw_qt_tabs_bar as bars
+        for bar in win.tabs["devices"].findChildren(bars.StyleBar):
+            for it in bar.items:
+                lab = it["w"]
+                if it["role"] != "count" or not lab.isVisible() or not lab.text():
+                    continue
+                img = win.grab(QtCore.QRect(lab.mapTo(win, QtCore.QPoint(0, 0)), lab.size())).toImage()
+                px = [img.pixelColor(x, y).name() for x in range(img.width()) for y in range(img.height())]
+                foot = [img.pixelColor(x, y).name() for x in range(img.width()) for y in range(img.height() - 4, img.height())]
+                ground = max(set(foot), key=foot.count)      # the darkest end of the gradient, under the words
+                best = max(mw.wcag_contrast(c, ground) for c in set(px))
+                if best < 4.45:
+                    fail(f"{style}/{theme}/devices: the filter row's count {lab.text()!r} is {best:.2f}:1")
+
+
+def banner_checks(win):
+    """The example-data note is as wide as the page (both edges on the page margin) and closes with a 24 px icon."""
+    was = cfg.get("ui.first_run_banner", False)
+    cfg.set("ui.first_run_banner", False)
+    for style, theme, *ux in LOOKS:
+        if not style:
+            continue
+        cfg.set("appearance.mode", "Modern"); cfg.set("appearance.modern_style", style); cfg.set("appearance.theme", theme)
+        mw.set_modern("Modern", style); win.apply_style(); win.set_beginner(True)
+        for w, h in SIZES:
+            win.resize(w, h); win.goto("dash"); win._sync_banner(); pump(300)
+            if not win.banner.isVisible():
+                continue
+            left = lambda x: x.mapTo(win, QtCore.QPoint(0, 0)).x()
+            page = win.tabs["dash"]
+            d0, d1 = left(win.banner) - left(page), left(page) + page.width() - left(win.banner) - win.banner.width()
+            if abs(d0) > 4 or abs(d1) > (14 if style == "Blueprint" else 4):
+                fail(f"{style}/{theme}/{w}: the example-data note is {d0} px / {d1} px off the page's edges")
+            if min(win.banner_x.width(), win.banner_x.height()) < 24 or win.banner_x.icon().isNull():
+                fail(f"{style}/{theme}/{w}: the note's close mark is under 24 px or is a text glyph")
+    cfg.set("ui.first_run_banner", was)
+    win.set_beginner(False); pump(150)
+
+
+def header_one_voice_checks(win):
+    """At 1440 every header has the tagline and the same whole search hint, never a second "Search"; the mode not
+    chosen stays readable (Studio Light: pale words on a white slot)."""
+    looks = [x for x in LOOKS] + ([("Studio", "Light")] if "Studio" in [x[0] for x in LOOKS] else [])
+    for style, theme, *ux in looks:
+        cfg.set("appearance.ux", ux[0] if ux else "Old"); cfg.set("appearance.mode", "Modern" if style else "Legacy")
+        cfg.set("appearance.modern_style", style or "Sleek"); cfg.set("appearance.theme", theme)
+        mw.set_modern("Modern" if style else "Legacy", style or "Sleek"); win.apply_style(); win.set_beginner(False)
+        win.resize(1440, 900); win.goto("devices"); pump(400); settle(win, "header")
+        tag = f"{style or 'Legacy'}/{theme}"
+        sub = win.hdr_subtitle
+        if not sub.isVisible() or sub.width() < sub.fontMetrics().horizontalAdvance(sub.text()):
+            fail(f"{tag}: the header's tagline is missing at 1440 ({sub.width()} px)")
+        if mw.CURRENT_LOCALE == "en" and win.search.placeholderText() != "Search devices, sites, alerts":
+            fail(f"{tag}: the search hint is {win.search.placeholderText()!r}")
+        if win.search_lbl.isVisible():
+            fail(f"{tag}: 'Search' is written beside the search field")
+        b = win.btn_beginner
+        img = win.grab(QtCore.QRect(b.mapTo(win, QtCore.QPoint(0, 0)), b.size())).toImage()
+        px = [img.pixelColor(x, y).name() for x in range(3, img.width() - 3) for y in range(3, img.height() - 5)]
+        ground = max(set(px), key=px.count)
+        best = max(mw.wcag_contrast(c, ground) for c in set(px))
+        if best < 4.4:
+            fail(f"{tag}: the Beginner word is {best:.2f}:1 when not chosen")
+
+
+def target_size_checks(win):
+    """No control under 24 px (the state line's Exit demo, refresh, check boxes, filter fields); Legacy's header is
+    one height, Start and Stop 32 px."""
+    for style, theme, *ux in LOOKS:
+        cfg.set("appearance.ux", ux[0] if ux else "Old"); cfg.set("appearance.mode", "Modern" if style else "Legacy")
+        cfg.set("appearance.modern_style", style or "Sleek"); cfg.set("appearance.theme", theme)
+        mw.set_modern("Modern" if style else "Legacy", style or "Sleek"); win.apply_style(); win.resize(1024, 690)
+        tag = f"{style or 'Legacy'}/{theme}"
+        for view in ("alerts", "connections", "devices"):
+            win.goto(view); pump(300)
+            for w in win.findChildren(QtWidgets.QWidget):
+                if not (w.isVisible() and isinstance(w, (QtWidgets.QAbstractButton, QtWidgets.QLineEdit, QtWidgets.QComboBox))):
+                    continue
+                if isinstance(w.parentWidget(), (QtWidgets.QComboBox, QtWidgets.QLineEdit, QtWidgets.QHeaderView, QtWidgets.QAbstractItemView)):
+                    continue
+                if w.height() < 24:
+                    fail(f"{tag}/{view}: {type(w).__name__} {w.objectName()!r} is {w.height()} px high")
+        if not style:
+            hs = {b.height() for b in (win.btn_help, win.btn_explain, win.btn_settings) if b.isVisible()}
+            if len(hs) > 1 or {win.start_btn.height(), win.stop_btn.height()} != {32}:
+                fail(f"{tag}: header buttons {sorted(hs)} px, Start/Stop {win.start_btn.height()}/{win.stop_btn.height()}")
 
 
 def switch_stays_put_checks(win):
@@ -3334,6 +3488,7 @@ def check(win):
     upload_chart_checks(win)
     beginner_protocol_checks(win)
     phosphor_readout_checks(win)
+    dash_said_once_checks(win)
     narrow_list_checks(win)
     legacy_dash_checks(win)
     header_focus_checks(win)
@@ -3355,6 +3510,10 @@ def check(win):
     root_beginner_nav_checks(win)
     scope_filter_row_checks(win)
     root_red_checks(win)
+    target_size_checks(win)
+    header_one_voice_checks(win)
+    banner_checks(win)
+    filter_count_ink_checks(win)
     switch_stays_put_checks(win)
     terminal_chrome_checks(win)
     scope_dash_checks(win)

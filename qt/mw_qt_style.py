@@ -97,7 +97,7 @@ _M = dict(control_h=32, page_margin=24, page_margin_narrow=16)
 METRICS = {
     s: dict(_M, radius=_V2["radius"].get(s, 0), row_h=dict(Sleek=60, Signal=44, Atlas=36, Scope=34, Fiber=52, Blueprint=32, Studio=44, Swiss=52, Root=24, Phosphor=28).get(s, 40),
             gutter=dict(Swiss=24, Root=8, Phosphor=8, Blueprint=16).get(s, 16),
-            ring=dict(w=2, offset=2, kind=dict(Root="square", Phosphor="dotted", Blueprint="dotted", Swiss="square", Signal="square").get(s, "solid")))
+            ring=dict(w=2, offset=2, kind=dict(Root="square", Phosphor="dotted", Blueprint="dotted", Swiss="square", Signal="square", Scope="square").get(s, "solid")))
     for s in STYLES}
 METRICS[""] = dict(_M, radius=0, row_h=28, gutter=16, ring=dict(w=2, offset=1, kind="solid"))   # Legacy = Classic: square
 FLOOR = 12  # smallest painted text, px
@@ -491,9 +491,13 @@ def _live(p, ms=50):
 
 
 def pk_word(D):
-    """Beginner's plain verdict for packet traffic: Quiet / Steady / Busy (against this session's own peak)."""
-    top = max(max(D.pk_mean + [1]), 1); fr = D.now_pk / top
-    return T_("Quiet") if D.now_pk == 0 or fr < .15 else T_("Busy") if fr > .66 else T_("Steady")
+    """Beginner's plain verdict for packet traffic, against the middle value of the last minute: over 1.5 times it is
+    Busier, under half is Calmer, nothing is Quiet. The label says what it is compared with."""
+    if D.now_pk == 0:
+        return T_("Quiet")
+    usual = sorted(D.pk_mean)[len(D.pk_mean) // 2] or 1
+    w = T_("Busier") if D.now_pk > 1.5 * usual else T_("Calmer") if D.now_pk < .5 * usual else T_("As usual")
+    return w.replace(" ", "\u00a0")      # one value: some looks split a figure from its unit at a space
 
 
 def up_title():
@@ -511,7 +515,7 @@ def up_cap(top):
 def pk_stat(D):
     """(label, value, unit): Beginner reads a plain word, Advanced the packets-per-second count."""
     if STATE.get("beginner"):
-        return T_("Network activity"), pk_word(D), ""
+        return T_("Traffic vs usual"), pk_word(D), ""
     return T_("Packets per second"), str(int(D.now_pk)), "pkt/s"
 
 
@@ -794,8 +798,8 @@ def mirror(p, r, D, t, dark, st, line=2.0, step=False, linear=False, fill=.22, b
     else:
         up = [(D.X(x, w, i), mid + 4 + min(v, up_top) * upp) for i, v in enumerate(D.up_mean)]
     x_data = D.X(x, w, 0)
-    if x_data - x > 3 * sw and labels:  # the unfilled left: say so instead of leaving it looking empty
-        p.fillRect(QRectF(x, y, x_data - x, h), C(t["text"], .04))
+    if x_data - x >= max(40, sw * .75) and labels:  # the unfilled left: say so instead of leaving it looking empty
+        p.fillRect(QRectF(x, y, x_data - x, h), C(t["text"], .06))
         if h >= 44 and x_data - x >= tw_("no data before this", font(st, FLOOR)) + 14:      # and never wider than the blank it names
             fn_ = font(st, FLOOR); nw_ = tw_("no data before this", fn_) + 4; nh_ = QFontMetricsF(fn_).height()
             pk_ = None      # where the peak label will sit: the note keeps clear of it
@@ -1178,6 +1182,12 @@ def _kind_word(d):
     return T_(d.get("cls") or "Device") if d.get("cls") not in (None, "", "Unknown") else T_("Device")
 
 
+def _sub_word(d):
+    """The kind under a device's name; nothing when it only says the name again ("This computer")."""
+    k = _kind_word(d)
+    return "" if k.lower() == str(d.get("name", "")).lower() else k
+
+
 def dev_rows(p, x, y, w, D, st, t, n, rh, bar=True, num_role=None, mono=False, colour=None, index=False, names_f=None):
     """Busiest devices, one row each: name + plain kind label under it, a 'New' chip when unnamed, size at the right.
     Returns the bottom y."""
@@ -1198,7 +1208,9 @@ def dev_rows(p, x, y, w, D, st, t, n, rh, bar=True, num_role=None, mono=False, c
             box(p, (nx, yy + 3, cw, 16), t["warn_bg"], t["warn_dot"], 1, radius=2 if st not in ("Sleek", "Fiber") else 8)
             text(p, nx + 7, yy + 4, "New", f2, t["text"])
         if rh >= 40:
-            text(p, ix, yy + 21, fit(_kind_word(d) + ("" if d["state"] == "ACTIVE" else "  ·  " + T_("idle")), f2, w - (ix - x) - vw), f2, t["muted"], raw=True)
+            sub = "  ·  ".join(filter(None, (_sub_word(d), "" if d["state"] == "ACTIVE" else T_("idle"))))
+            if sub:
+                text(p, ix, yy + 21, fit(sub, f2, w - (ix - x) - vw), f2, t["muted"], raw=True)
         text(p, x + w, yy + 2, fmt_size(tot), fv, t["text"], "r", raw=True)
         if bar and rh >= 46:
             by = yy + rh - 10
@@ -1206,10 +1218,14 @@ def dev_rows(p, x, y, w, D, st, t, n, rh, bar=True, num_role=None, mono=False, c
     return y + len(devs) * rh
 
 
-def more_line(p, x, y, shown, D, st, t, align="l"):
+def more_line(p, x, y, shown, D, st, t, align="l", rule=0):
+    """rule: the list's width; the line then sits right-aligned under a hairline, so it does not read as one more row."""
     n = len(D.devices) - shown
     if n > 0:
         s = T_("%d more on the Devices page") % n
+        if rule:
+            hline(p, x, x + rule, y - 1, t["border"], 1)
+            x, align = x + rule, "r"
         text(p, x, y, s, font(st, T12), t["muted"], align, raw=True)
 
 
@@ -1257,11 +1273,11 @@ def sleek(p, D, t, dark, st, w, h):
     if narrow:
         _nn = max(2, min(3, int((dev[3] - 50) // 36)))
         if len(D.devices) > _nn:
-            more_line(p, dev[0] + 24, dev[1] + dev[3] - 22, _nn, D, st, t)
-    dev_rows(p, dev[0] + 24, dev[1] + (46 if narrow else 52), dev[2] - 48, D, st, t, max(2, min(3, int((dev[3] - 50) // 36))) if narrow else max(2, min(5, int((dev[3] - 64 - (22 if len(D.devices) > 5 else 0)) // 40))), 36 if narrow else 40)
+            more_line(p, dev[0] + 24, dev[1] + dev[3] - 22, _nn, D, st, t, rule=dev[2] - 48)
+    dev_rows(p, dev[0] + 24, dev[1] + 46, dev[2] - 48, D, st, t, max(2, min(3, int((dev[3] - 50) // 36))) if narrow else max(2, min(5, int((dev[3] - 64 - (22 if len(D.devices) > 5 else 0)) // 40))), 36 if narrow else 40)
     if not narrow:
         _nd = max(2, min(5, int((dev[3] - 64 - (22 if len(D.devices) > 5 else 0)) // 40)))
-        if len(D.devices) > _nd: more_line(p, dev[0] + 24, dev[1] + dev[3] - 26, _nd, D, st, t)
+        if len(D.devices) > _nd: more_line(p, dev[0] + 24, dev[1] + dev[3] - 21, _nd, D, st, t, rule=dev[2] - 48)
     # protocols, in their own series colour
     py = (dev[1] + dev[3] + g) if narrow else (hero[1] + ch + g)
     ph = SLEEK_R2 if not narrow else 150
@@ -1304,6 +1320,9 @@ def need_sleek(w):
 
 
 # ---------------------------------------------------------------- Signal: a departures board, lime rules, hard edges
+SIGNAL_STRIP = 72      # the traffic chart's height above the board under 1100 px
+
+
 def signal(p, D, t, dark, st, w, h):
     m = _gm(w); narrow = w < 1100; acc = t["accent"]; ink = t["text"]
     n = D.head_n
@@ -1315,54 +1334,75 @@ def signal(p, D, t, dark, st, w, h):
     hx = m + nw + 16
     tf = head_font(st, 24 if not narrow else 18, True)
     ty = yy + max(0, fm.ascent() - QFontMetricsF(tf).ascent())     # the headline sits on the numeral's baseline
-    text(p, hx, ty, fit(D.status(), tf, w - m - hx), tf, ink, raw=True)
-    lines = wrap(D.detail(), font(st, T14), w - m - hx, 2)
+    head = D.status()
+    if head.startswith(num + " "):      # the big numeral IS the count: said once ("3  things to check")
+        head = head[len(num) + 1:]
+    text(p, hx, ty, fit(head, tf, w - m - hx), tf, ink, raw=True)
+    lines = wrap(D.detail(), font(st, T14), min(w - m - hx, tw_("n" * 70, font(st, T14), True)), 3)      # a line stays readable: about 70 characters
     for i, ln in enumerate(lines):
         text(p, hx, ty + 34 + i * 20, ln, font(st, T14), ink, raw=True)
     yy += max(fm.height() + 6, ty - yy + 34 + len(lines) * 20 + 10)     # the rule clears the last line of text
     hline(p, m, w - m, yy, acc, 2); yy += 18
-    # the board (left) and the chart (right); stacked on narrow
+    if narrow:      # a short window: the traffic is a strip ABOVE the board, so it is in the first view
+        cx_, cw = m, w - 2 * m
+        kx = m + text(p, m, yy, "Traffic", font(st, T14, True), ink) + 24
+        legend(p, kx, yy, (("Download", t["s1"], False, fmt_rate(D.now_down)), ("Upload", t["s2"], True, fmt_rate(D.now_up))), font(st, T12), t, st)
+        text(p, cx_ + cw, yy, D.span_label(), font(st, T12), t["muted"], "r", raw=True)
+        hline(p, cx_, cx_ + cw, yy + 22, ink, 2)
+        mirror(p, (cx_ + 56, yy + 34, cw - 56, SIGNAL_STRIP), D, t, dark, st, line=2, step=True, fill=0, band=False, dn_col=t["s1"], up_col=t["s2"], up_strip=True, legend_on=False)
+        rec((m, yy - 4, w - 2 * m, 34 + SIGNAL_STRIP + 30), True)
+        yy += 34 + SIGNAL_STRIP + 36
+    # the board (left) and the chart (right)
     if narrow:
-        bx, bw = m, w - 2 * m; cx_, cw = m, w - 2 * m
+        bx, bw = m, w - 2 * m
     else:
         bw = int((w - 2 * m) * .56); bx = m; cx_ = m + bw + 32; cw = w - m - cx_
     rowh = 44
     cols = (("Device", bx + 12), ("State", bx + int(bw * .52)), ("Received", bx + int(bw * .82)), ("Sent", bx + bw))
+    quiet = any(d["state"] != "ACTIVE" for d in D.busy()[:8])      # "active" on every row says nothing: the column shows only what differs
     for lab, x in cols:
+        if lab == "State" and not quiet:
+            continue
         text(p, x, yy, lab, font(st, T12, True), t["muted"], "r" if lab in ("Received", "Sent") else "l")
     hline(p, bx, bx + bw, yy + 22, ink, 2)
     avail = h - yy - 56 - 40
     nrows = 8 if not narrow else 5
-    nrows = max(3, min(nrows, int(avail // rowh))) if not narrow else 5
+    vh_ = STATE.get("vh") or 0      # narrow: as many rows as end above the fold (a board that crosses it is pushed out whole)
+    nrows = max(3, min(nrows, int(avail // rowh))) if not narrow else max(3, min(5, int((vh_ - yy - 30 - 26) // rowh))) if vh_ else 5
+    if not narrow and vh_:      # a taller head must not push the last row across the fold
+        nrows = max(3, min(nrows, int((vh_ - yy - 30) // rowh)))
     fr = font(st, 14, True); fv = num_font(st, 14)
     for i, d in enumerate(D.busy()[:nrows]):
         ry = yy + 30 + i * rowh
         if i % 2 == 0: box(p, (bx, ry - 4, bw, rowh), t["surf"])
         text(p, bx + 12, ry + 2, fit(d["name"], fr, int(bw * .5) - 20), fr, ink, raw=True)
-        text(p, bx + 12, ry + 21, _kind_word(d), font(st, FLOOR), t["muted"], raw=True)
+        if _sub_word(d):
+            text(p, bx + 12, ry + 21, _sub_word(d), font(st, FLOOR), t["muted"], raw=True)
         if d.get("unnamed"):
             text(p, bx + 12 + tw_(d["name"], fr, True) + 8, ry + 4, "New", font(st, FLOOR, True), t["warn"])
-        act = d["state"] == "ACTIVE"
-        text(p, bx + int(bw * .52), ry + 6, "active" if act else ("idle" if D.live else "last seen"), fv, ink if act else t["muted"])
+        if d["state"] != "ACTIVE":
+            text(p, bx + int(bw * .52), ry + 6, "idle" if D.live else "last seen", fv, t["muted"])
         text(p, bx + int(bw * .82), ry + 6, fmt_size(d["down"]), fv, ink, "r", raw=True)
         text(p, bx + bw, ry + 6, fmt_size(d["up"]), fv, ink, "r", raw=True)
-    more_line(p, bx + 12, yy + 30 + nrows * rowh + 4, nrows, D, st, t)
-    if narrow: rec((bx, yy - 4, bw, 30 + nrows * rowh + 24), True); rec((m, yy + 30 + nrows * rowh + 34, w - 2 * m, 68 + 200 + 60), True)     # the board, then the chart
+    more_line(p, bx + 12, yy + 30 + nrows * rowh + 4, nrows, D, st, t, rule=bw - 12)
+    if narrow:
+        rec((bx, yy - 4, bw, 30 + nrows * rowh + 24), True)
+        return
     # traffic: navy line (the series), amber only ever means warning
-    cy = yy if not narrow else yy + 30 + nrows * rowh + 40
+    cy = yy
     text(p, cx_, cy, "Traffic", font(st, T14, True), ink)
     text(p, cx_ + cw, cy, D.span_label(), font(st, T12), t["muted"], "r", raw=True)
     hline(p, cx_, cx_ + cw, cy + 22, ink, 2)
-    chh = max(200, min(h - cy - 68 - 56 - 130, 420)) if not narrow else 200
+    chh = max(200, min(h - cy - 68 - 56 - 130, 420))
     mirror(p, (cx_ + 56, cy + 68, cw - 56, chh), D, t, dark, st, line=2, step=True, fill=0, band=False, dn_col=t["s1"], up_col=t["s2"], up_strip=True)
     ky = cy + 68 + chh + 52
-    if not narrow and ky + 52 <= min(h, STATE.get("vh") or h) - 4:      # the three figures show whole or not at all (a short window drops them: the head and the chart say the same)
+    if ky + 52 <= min(h, STATE.get("vh") or h) - 4:      # the three figures show whole or not at all (a short window drops them: the head and the chart say the same)
         for i, (lab, val) in enumerate((("Devices online", str(D.active())), pk_stat(D)[:2], ("Busiest second", fmt_rate(D.max)))):
             stat(p, cx_ + i * (cw / 3), ky, lab, val.split(" ")[0], " ".join(val.split(" ")[1:]), st, t, 24)
 
 
 def need_signal(w):
-    return (16 + 66 + 20 + 30 + 5 * 44 + 40 + 56 + 360) if w < 1100 else (32 + 100 + 20 + 30 + 8 * 44 + 40 + 56)
+    return (16 + 66 + 20 + 34 + SIGNAL_STRIP + 36 + 30 + 5 * 44 + 40) if w < 1100 else (32 + 100 + 20 + 30 + 8 * 44 + 40 + 56)
 
 
 # ---------------------------------------------------------------- Atlas: engraved plates on parchment
@@ -1625,7 +1665,7 @@ def scope(p, D, t, dark, st, w, h):
         x0 = ix + i * cwid
         text(p, x0, ly, fit(d["name"], mono(T14, True), cwid - 90), mono(T14, True), t["text"], raw=True)
         text(p, x0 + cwid - 16, ly, fmt_size(d["up"] + d["down"]), num_font(st, T14, role="mono"), t["muted"], "r", raw=True)
-        text(p, x0, ly + 20, _kind_word(d) + ("  ·  " + T_("New") if d.get("unnamed") else ""), font(st, FLOOR, role="mono"), t["muted"], raw=True)
+        text(p, x0, ly + 20, "  ·  ".join(filter(None, (_sub_word(d), T_("New") if d.get("unnamed") else ""))), font(st, FLOOR, role="mono"), t["muted"], raw=True)
 
 
 def need_scope(w):
@@ -1786,7 +1826,7 @@ def _blueprint(p, D, t, dark, st, w, h):
     band_h = 40 + 3 * 28 + 16 if not narrow else 0
     if narrow:
         gx, gw = ix + 70, iw - 90; gy = top + 40
-        gh = 220
+        gh = 132 if 0 < (STATE.get("vh") or 0) < 600 else 220      # a short window: the title block stays in the first view
     else:
         gw = int(iw * .60); gx = ix + 70; gy = top + 40
         vh_ = STATE.get("vh") or 0
@@ -1862,7 +1902,7 @@ def _blueprint(p, D, t, dark, st, w, h):
 
 
 def need_blueprint(w):
-    return (16 + 140 + 40 + 220 + 70 + 120 + 58 + 28 + 3 * 28 + 80) if w < 1100 else (32 + 150 + 40 + 160 + 56 + 10 + 3 * 28 + 36)
+    return (16 + 140 + 40 + (132 if 0 < (STATE.get("vh") or 0) < 600 else 220) + 70 + 120 + 58 + 28 + 3 * 28 + 80) if w < 1100 else (32 + 150 + 40 + 160 + 56 + 10 + 3 * 28 + 36)
 
 
 # ---------------------------------------------------------------- Studio: a mixing desk, VU needles and a LED ladder

@@ -64,6 +64,7 @@ class Toggle(QtWidgets.QCheckBox):
         super().__init__(text, parent)
         self.short = short or text
         self.setCursor(Qt.PointingHandCursor)
+        self.setMinimumHeight(24)            # a target is never under 24 px (the Legacy box is 16)
 
     def _words(self, k):
         full = self.text()
@@ -341,13 +342,10 @@ class StyleBar(QtWidgets.QWidget):
             g = QtGui.QLinearGradient(0, 0, 0, h)
             top_, low_ = QtGui.QColor(t.get("raised")), QtGui.QColor(t.get("panel"))
             if (top_.lightness() > 127) != (low_.lightness() > 127):      # Light: the meter panel stays black, this strip
-                low_ = top_.darker(108)                                    # carries dark words (a second row vanished into it)
+                low_ = top_.darker(103)   # carries dark words: the muted count stays 4.5:1 at the foot of a second row
             g.setColorAt(0, top_); g.setColorAt(1, low_)
             p.setPen(QtGui.QPen(alpha(QtGui.QColor("#000000"), .6), 1)); p.setBrush(g)
-            p.drawRoundedRect(r.adjusted(.5, .5, -.5, -1.5), 4, 4)
-            p.setPen(Qt.NoPen); p.setBrush(alpha(mut, .6))
-            for x in (7, w - 7):
-                p.drawEllipse(QtCore.QPointF(x, h / 2), 2.4, 2.4)
+            p.drawRoundedRect(r.adjusted(.5, .5, -.5, -1.5), 4, 4)        # no screws: a dot at each end read as a state lamp
         elif k == "Swiss":                                # text only, one heavy rule and one hairline
             p.fillRect(QtCore.QRectF(0, 0, w, 3), txt); p.fillRect(QtCore.QRectF(0, h - 1, w, 1), line)
         elif k == "Phosphor":
@@ -527,7 +525,7 @@ def bar_qss(t, k, eng):
             "QLabel{color:%s;}" % (acc, line, acc, acc, mut)) + dis
     if k == "Blueprint":
         return base + (
-            "QLineEdit{background:transparent;border:none;border-radius:0;padding:1px 2px;font-family:%s;min-height:20px;}"
+            "QLineEdit{background:transparent;border:none;border-radius:0;padding:1px 2px;font-family:%s;min-height:22px;}"
             "QComboBox{background:transparent;border:none;border-radius:0;padding:0 2px;font-family:%s;}"
             "QPushButton{background:transparent;border:1px solid %s;border-radius:0;padding:5px 10px;margin-left:8px;font-family:%s;}"
             "QLabel#sbcap{font-family:%s;font-size:12px;color:%s;}" % (mono, mono, text, mono, mono, acc)) + dis
@@ -535,8 +533,8 @@ def bar_qss(t, k, eng):
         return base + (
             "QLineEdit{background:%s;border:1px solid #000000;border-radius:3px;padding:3px 8px;min-height:22px;}"
             "QComboBox{background:%s;border:1px solid #000000;border-radius:3px;padding:2px 6px;}"
-            "QPushButton{background:%s;border:1px solid #000000;border-bottom:2px solid #000000;border-radius:3px;padding:4px 12px;}"
-            "QLabel#sbcap{font-size:12px;color:%s;}" % (bg, bg, raised, mut)) + dis
+            "QPushButton{background:%s;border:1px solid %s;border-bottom:2px solid %s;border-radius:3px;padding:4px 12px;}"
+            "QLabel#sbcap{font-size:12px;color:%s;}" % (bg, bg, raised, edge, edge, mut)) + dis
     if k == "Swiss":
         return base + (
             "QLineEdit{background:transparent;border:none;border-bottom:2px solid %s;border-radius:0;padding:2px 0;min-height:22px;}"
@@ -546,14 +544,14 @@ def bar_qss(t, k, eng):
     if k == "Root":
         return base + (
             "QLineEdit{background:transparent;border:none;border-bottom:1px dashed %s;border-radius:0;padding:1px 2px;"
-            "font-family:%s;min-height:20px;min-width:180px;}"
+            "font-family:%s;min-height:22px;min-width:180px;}"
             "QComboBox{background:transparent;border:none;border-radius:0;font-family:%s;padding:0 2px;color:%s;}"
             "QPushButton{background:transparent;border:1px dashed %s;border-radius:0;font-family:%s;color:%s;padding:2px 8px;}"
             "QLabel{font-family:%s;color:%s;}QLabel#sblead{color:%s;}" % (mut, mono, mono, g("link"), mut, mono, g("link"), mono, mut, text)) + dis
     if k == "Phosphor":
         return base + (
             "QLineEdit{background:transparent;border:none;border-bottom:1px solid %s;border-radius:0;padding:1px 2px;"
-            "font-family:%s;min-height:20px;}"
+            "font-family:%s;min-height:22px;}"
             "QComboBox{background:transparent;border:none;border-radius:0;font-family:%s;color:%s;}"
             "QPushButton{background:transparent;border:1px solid %s;border-radius:0;font-family:%s;color:%s;padding:2px 8px;}"
             "QLabel{font-family:%s;color:%s;}QLabel#sblead{color:%s;}" % (acc, mono, mono, acc, acc, mono, acc, mono, mut, acc)) + dis

@@ -441,6 +441,16 @@ def classic_shell_qss(k, assets=None):
     QScrollBar::add-line, QScrollBar::sub-line {{ width:0; height:0; }}
     QScrollBar::add-page, QScrollBar::sub-page {{ background:none; }}
     QSplitter::handle {{ background:{k['window_bg']}; }}
+    /* one height in the header, one for Start and Stop, and no target under 24 px */
+    QFrame#header QPushButton#headerButton, QFrame#header QToolButton {{
+        min-height:28px; max-height:28px; padding-top:0; padding-bottom:0; }}
+    QPushButton#primary, QPushButton#stop {{ min-height:30px; max-height:30px;
+        padding-top:0; padding-bottom:0; }}
+    QFrame#nav QPushButton#navItem {{ min-height:22px; }}
+    QFrame#statusBar QPushButton#stateButton, QFrame#stateLine QPushButton#stateButton {{
+        min-height:24px; max-height:24px; padding-top:0; padding-bottom:0; }}
+    QFrame#captureBar QToolButton {{ min-height:22px; }}
+    QCheckBox {{ min-height:24px; }}
     """
 
 
@@ -800,6 +810,23 @@ def time_ticks(span):
     return out, lab
 
 
+def rel_ticks(span, tr):
+    """The same ticks read back from the right edge: "-30 s", "-15 s", "now" (nothing else says the right edge is now)."""
+    step = next((s_ for s_ in (5, 10, 15, 20, 30, 60, 120, 300, 600, 900, 1800, 3600, 7200, 10800, 21600, 43200, 86400)
+                 if span / s_ <= 5), 86400)
+
+    def lab(a):
+        a = int(round(a))
+        if a <= 0:
+            return tr("now")
+        if a < 60:
+            return f"-{a} s"
+        if a % 60 == 0 and a < 3600:
+            return f"-{a // 60} min"
+        return "-" + time_ticks(a)[1](a)
+    return [(span - a, lab(a)) for a in range(int(span) // step * step, -1, -step)], lab
+
+
 class ClassicLineChart(QtWidgets.QWidget):
     """Anti-aliased line chart for Classic.
 
@@ -978,18 +1005,14 @@ class ClassicLineChart(QtWidgets.QWidget):
                        self.fmt(ymax * i / nint, False))
         full = self.fmt(ymax, True)
         unit = full.split(" ", 1)[1] if " " in full else ""
-        if unit:                 # the unit once, above the top label
-            p.drawText(QtCore.QRect(0, plot.top() - afm.height() -
-                                    afm.height() // 2, gut * 3,
-                                    afm.height()),
-                       Qt.AlignLeft | Qt.AlignVCenter, unit)
+        self.unit = unit         # said once, in the title
         span = self._span()
-        ticks, _lab = time_ticks(span)
+        ticks, _lab = rel_ticks(span, self.tr)
         right = -1e9
         for n_, (t, lab) in enumerate(ticks):
             x = plot.left() + plot.width() * t / span
             w = afm.horizontalAdvance(lab) + 4
-            xr = x if n_ == 0 else (x - w if t == span else x - w / 2)
+            xr = x if t <= 0 else (x - w if t >= span else x - w / 2)
             if xr < right + round(8 * s):      # no room: never overlap
                 continue
             right = xr + w
@@ -1036,8 +1059,8 @@ class ClassicLineChart(QtWidgets.QWidget):
         p.drawLine(QtCore.QPointF(x + 0.5, plot.top()),
                    QtCore.QPointF(x + 0.5, plot.bottom()))
         p.setRenderHint(QtGui.QPainter.Antialiasing, True)
-        _t, lab = time_ticks(self._span())
-        when = lab(self._span() * i / max(1, n - 1))
+        _t, lab = rel_ticks(self._span(), self.tr)
+        when = lab(self._span() * (1 - i / max(1, n - 1)))
         if self.clock(i):
             when += f" ({self.clock(i)})"
         parts, top_y = [], plot.bottom()
@@ -1183,7 +1206,14 @@ def _plain_protocols(rows):
     return eng.protocol_rows(rows) if eng else rows
 
 
-def _bars(p, k, x, y, w, rows, gap, tint, top=None):
+def _more(p, k, x, y, n):
+    """A list that stops short says how many it leaves out."""
+    p.setFont(_font(12))
+    p.setPen(_hex(k["muted_fg"]))
+    p.drawText(QtCore.QPointF(x, y), _tr("%d more on the Devices page") % n)
+
+
+def _bars(p, k, x, y, w, rows, gap, tint, top=None, share=False):
     """Name left, size right, a 4 px bar under it relative to `top` (the
     largest of the whole list when the rows are one column of it)."""
     top = top or max((b for _n, b in rows), default=1) or 1
@@ -1193,7 +1223,7 @@ def _bars(p, k, x, y, w, rows, gap, tint, top=None):
         p.setFont(f)
         p.setPen(_hex(k["text_fg"]))
         fm = QtGui.QFontMetrics(f)
-        val = mw.format_size(b)
+        val = mw.format_size(b) + (f"   {round(100 * b / top)}%" if share else "")
         vw = QtGui.QFontMetrics(fv).horizontalAdvance(val)
         p.drawText(QtCore.QPointF(x, yy + fm.ascent()),
                    fm.elidedText(name, Qt.ElideRight, int(w - vw - 12)))
@@ -1288,14 +1318,19 @@ def paint_dashboard(p, w, h, d):
             span=span, tr=_tr)
         chart.setAttribute(Qt.WA_DontShowOnScreen, True)
     chart.k = k
-    chart.title = _tr("Speed right now" if live else "Last reading")
+    chart.title = _tr("Speed right now" if live else "Last reading") + (f"  ({chart.unit})" if getattr(chart, "unit", "") else "")
     chart.resize(cw - 14, ch - 8)
     chart.set_series(series, span)
     dpr = p.device().devicePixelRatioF() if hasattr(
         p.device(), "devicePixelRatioF") else 1.0
     pm = QtGui.QPixmap(round((cw - 14) * dpr), round((ch - 8) * dpr))
     pm.setDevicePixelRatio(dpr)
+    unit_was = getattr(chart, "unit", None)
     chart.render(pm)
+    if chart.unit != unit_was:      # first paint, or the scale moved to another unit: the title names it
+        chart.title = _tr("Speed right now" if live else "Last reading") + (f"  ({chart.unit})" if chart.unit else "")
+        pm.fill(Qt.transparent)
+        chart.render(pm)
     p.drawPixmap(QtCore.QPoint(m + 6, y + 4), pm)
     # ---- right column
     if wide:
@@ -1321,10 +1356,16 @@ def paint_dashboard(p, w, h, d):
                        Qt.AlignRight | Qt.AlignVCenter, val)
         by = y + 112 + 12
         _box(p, (rx, by, rw, ch - 124), k)
-        _caption(p, k, rx + 16, by + 10, _tr("Busiest devices"))
+        _caption(p, k, rx + 16, by + 10, _tr("Busiest devices (download + upload)"))
         n = max(1, int((ch - 124 - 40) // 40))
-        rows = [(x["name"], x["up"] + x["down"]) for x in devices[:n]]
-        _bars(p, k, rx + 16, by + 34, rw - 32, rows, 40, k["chart_down"])
+        if len(devices) > n:
+            n = max(1, int((ch - 124 - 58) // 40))
+        busiest = sorted(devices, key=lambda x_: -(x_["up"] + x_["down"]))
+        rows = [(x["name"], x["up"] + x["down"]) for x in busiest[:n]]
+        total = sum(x["up"] + x["down"] for x in devices) or 1      # one scale with the Devices page: share of the whole
+        _bars(p, k, rx + 16, by + 34, rw - 32, rows, 40, k["chart_down"], top=total, share=True)
+        if len(devices) > len(rows):
+            _more(p, k, rx + 16, by + ch - 124 - 10, len(devices) - len(rows))
     else:                       # narrow: the same three figures in a strip
         y += ch + 12
         _box(p, (m, y, w - 2 * m, 52), k)
@@ -1357,12 +1398,18 @@ def paint_dashboard(p, w, h, d):
     cols = 2 if wide else 1
     gap_ = 50 if wide else 32
     per = max(3, min(5, int((ph - 44) // gap_)))
-    prot = [(n_, b) for n_, b in _plain_protocols(d.get("protocols") or [])[:per * cols]]
+    every = _plain_protocols(d.get("protocols") or [])
+    prot = [(n_, b) for n_, b in every[:per * cols]]
     colw = (w - 2 * m - 32 - 32 * (cols - 1)) / cols
     for c in range(cols):
         _bars(p, k, m + 16 + c * (colw + 32), py + 36, colw,
               prot[c * per:(c + 1) * per], gap_,
               k["accent"], top=max((b for _n, b in prot), default=1) or 1)
+    if len(every) > len(prot):
+        note = _tr("Other protocols: %d") % (len(every) - len(prot))
+        p.setFont(f12)
+        p.setPen(_hex(k["muted_fg"]))
+        p.drawText(QtCore.QPointF(m + 16, py + 36 + per * gap_ + 4), note)
     p.restore()
 
 
