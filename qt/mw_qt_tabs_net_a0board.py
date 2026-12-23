@@ -215,7 +215,8 @@ class Board(QtWidgets.QAbstractScrollArea):
     def set_entries(self, entries, ctx=None):
         self.entries = entries
         self.ctx = ctx or {}
-        keys = {e["key"] for e in entries if e["kind"] in ("row", "group")}
+        kept = ("row", "group") if self.view == "health" else ("row",)     # Health's fold row keeps the keyboard where it is
+        keys = {e["key"] for e in entries if e["kind"] in kept}
         self.sel &= keys
         if self.cur not in keys:
             self.cur = None
