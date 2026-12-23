@@ -4335,7 +4335,27 @@ def n5_site_count(win):
         fail(f"site count: Security says {sorted(seen)} websites, the Websites page lists {len(win.tabs['websites'].rows())}")
 
 
-N5_CHECKS = [n5_chrome_overlap, n5_fade, n5_untested, n5_site_count]
+def n5_ok_footer(win):
+    """Root's list footer says what it counted (online, open), never "N ok": nothing was judged, and a device with an
+    open alert was among the "ok"."""
+    n5_look(win, "Root", "Dark", [])
+    eng = qa.load_style_engine()
+    saw, orig = [], eng.text
+    eng.text = lambda p, x, y, s, *a, **k: (saw.append(str(s)), orig(p, x, y, s, *a, **k))[1]
+    try:
+        for name in ("devices", "connections", "websites"):
+            saw.clear(); win.goto(name); pump(500); win.grab()
+            feet = [x for x in saw if x.startswith("top - ")]
+            if not feet:
+                fail(f"footer/{name}: no footer was painted, so nothing was checked")
+            for x in feet:
+                if re.search(r"\b\d+ ok\b", x):
+                    fail(f"footer/{name}: {x!r} counts 'ok' things though nothing was judged")
+    finally:
+        eng.text = orig
+
+
+N5_CHECKS = [n5_chrome_overlap, n5_fade, n5_untested, n5_site_count, n5_ok_footer]
 
 
 def n5_checks(win):
