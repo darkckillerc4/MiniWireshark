@@ -29,7 +29,7 @@ def look(win=None):
 
 
 def sys_word(k):
-    return {"danger": T("Needs attention"), "warning": T("Worth a look"), "info": T("Good to know"), "ok": T("Fine"), "unknown": T("Not checked")}.get(k, "")
+    return {"danger": T("Check this"), "warning": T("Worth a look"), "info": T("Good to know"), "ok": T("Fine"), "unknown": T("Not checked")}.get(k, "")
 
 
 def sevcol(t, k):
