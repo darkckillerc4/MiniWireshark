@@ -3587,7 +3587,7 @@ class Window(QtWidgets.QMainWindow):
         ft = self.folio.text().strip().lower()
         said = (self.state_lead.text() + " " + self.state_text.text()
                 ).lower()
-        if ft and not look and ft in said:
+        if ft and not look and (ft in said or self.ctl.data_mode == "demo"):      # the state chip says it (fr/es words differ)
             self.folio.setText("")
         self.folio.setVisible(bool(self.folio.text()))
         self._fit_footer()
@@ -3859,17 +3859,20 @@ class Window(QtWidgets.QMainWindow):
         """The status bar's words for a window that is not watching: 'Getting ready'
         only before anything was ever read; after a Stop, that the last reading
         is still on screen. They go the moment watching starts."""
-        ready = T("Getting ready — pick a network card and click Start "
-                  "watching.")
+        picking = T("Getting ready — pick a network card and click Start "
+                    "watching.")
+        plain = T("Click Start watching to see your network live.")
+        # a Beginner's window has no card picker to pick from
+        ready = picking if self.card_group.isVisibleTo(self) else plain
         stopped = T("Stopped. Your last reading is still on screen. "
                     "Press Start watching to continue.")
         cur = self.status_text.text()
         if self.ctl.data_mode in ("live", "demo"):
-            if cur in (ready, stopped):
+            if cur in (picking, plain, stopped):
                 self.status_text.setText("")
             return
         want = stopped if self.last_reading_age() is not None else ready
-        if cur in ("", ready, stopped) and cur != want:
+        if cur in ("", picking, plain, stopped) and cur != want:
             self.status_text.setText(want)
 
     @gated

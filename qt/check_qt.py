@@ -566,6 +566,8 @@ def idle_truth_checks(win, tag):
     rx = _now_words()
     live_pill = {mw.translate_text(x).lower() for x in ("Active", "active")}
     bar = win.status_text.text()
+    if not win.card_group.isVisibleTo(win) and ("network card" in bar or mw.translate_text("Getting ready") in bar):
+        fail(f"{tag}: the status bar asks for a network card this window does not show: {bar!r}")
     if "Getting ready" in bar or mw.translate_text("Getting ready") in bar:
         if win.last_reading_age() is not None:
             fail(f"{tag}: after Stop the status bar says {bar!r}")
@@ -870,6 +872,8 @@ def selected_row_checks(win, tag, name):
 
 
 def footer_checks(win, tag):
+    if not win.style_name() and win.ctl.data_mode == "demo" and win.folio.isVisibleTo(win):
+        fail(f"{tag}: the status bar says the demo twice ({win.folio.text()!r})")
     """The footer's count stays whole: with the longest sentence the status bar says ('N things to check: 2 alerts + 1 health
     check') the headline is never cut, whatever the width (the sheet/clock segment or the parts give way)."""
     st = win.overall_status()
