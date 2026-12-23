@@ -119,7 +119,7 @@ def parse(parts, beginner):
         if sev in ("warning", "danger") and nxt:       # a finding to look at says what to do about it (M-266)
             body.append(T("What to do:") + " " + T(nxt))
         cards.append(dict(kind="card", title=ti, raw=title, sev=sev, lead=lead,
-                          body=body, a11y=f"{ti}: {word(sev)}. {lead}",
+                          body=body, a11y=qa.labelled(ti, f"{word(sev)}. {lead}"),
                           tip=" ".join([lead] + body)))
     cards.sort(key=lambda d: RANK[d["sev"]])
     for i, d in enumerate(cards, 1):
@@ -637,7 +637,7 @@ def s_common(c, p, r, it, x, w, tf, bf, col_t=None, three=True):
     y = r.y() + 12
     sk().tx(c, p, x, y + 8, it["name"], tf, col_t or t["text"], w)
     if three:
-        sk().tx(c, p, x, y + 28, "%s: %s" % (T("What it tells us"), it["gives"]), bf, t["muted"], w)
+        sk().tx(c, p, x, y + 28, qa.labelled(T("What it tells us"), it["gives"]), bf, t["muted"], w)
         sk().tx(c, p, x, y + 46, "%s  ·  %s" % (it["evidence"], it["details"]) if it["details"] else it["evidence"], bf, t["muted"], w)
 
 
@@ -914,9 +914,9 @@ def r_phosphor(c, p, r, it, sel, hov, row):
     y = cr.y() + 28
     if r.height() <= SRC_LOW["Phosphor"]:           # a short window: two lines a record (its state stands in the top edge)
         y = cr.y() + 19
-        sk().tx(c, p, cr.x() + 20, y, T("Gives").lower() + ":", c.mono(12), t["muted"], 120)
+        sk().tx(c, p, cr.x() + 20, y, qa.labelled(T("Gives").lower()), c.mono(12), t["muted"], 120)
         sk().tx(c, p, cr.x() + 150, y, it["gives"], c.mono(12), t["text"], cr.width() - 170)
-        sk().tx(c, p, cr.x() + 20, y + 20, T("Evidence").lower() + ":", c.mono(12), t["muted"], 120)
+        sk().tx(c, p, cr.x() + 20, y + 20, qa.labelled(T("Evidence").lower()), c.mono(12), t["muted"], 120)
         sk().tx(c, p, cr.x() + 150, y + 20, it["evidence"] + ("" if it["updated"] in ("", "—") else "  ·  %s %s" % (T("Updated").lower(), it["updated"])),
                 c.mono(12), t["text"], cr.width() - 170)
         return
@@ -924,7 +924,7 @@ def r_phosphor(c, p, r, it, sel, hov, row):
                      (T("Status"), it["status"]), (T("Updated"), it["updated"])):
         if val in ("", "—"):
             continue                                        # a lone dash says nothing (imp-C-13)
-        sk().tx(c, p, cr.x() + 20, y, (lab.lower() + ":"), c.mono(12), t["muted"], 120)
+        sk().tx(c, p, cr.x() + 20, y, qa.labelled(lab.lower()), c.mono(12), t["muted"], 120)
         sk().tx(c, p, cr.x() + 150, y, val, c.mono(12), t["text"], cr.width() - 170)
         y += 20
 

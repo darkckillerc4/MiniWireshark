@@ -57,6 +57,16 @@ def _registries():
     return (m.ROW_PAINTERS, m.CELL_PAINTERS) if m else ({}, {})
 
 
+class SearchBox(QtWidgets.QLineEdit):
+    """A search field wide enough for its own hint, whatever padding the style gives it (usr-adv-14)."""
+    def sizeHint(self):
+        s = super().sizeHint()
+        o = QtWidgets.QStyleOptionFrame(); self.initStyleOption(o)
+        room = QtCore.QSize(self.fontMetrics().horizontalAdvance(self.placeholderText()) + 12, s.height())
+        need = self.style().sizeFromContents(QtWidgets.QStyle.CT_LineEdit, o, room, self)
+        return QtCore.QSize(max(220, need.width()), s.height())
+
+
 class CellList(QtWidgets.QListView):
     """The list: its owner refits the grid when the width changes."""
     def __init__(self, owner):
@@ -236,7 +246,8 @@ def form_atlas(c, title):
         e.vline(p, x, y + (28 if i % 50 else 24), y + 34, t["text"], 1)
         if i % 25 == 0 and c["H"] >= 90:
             e.text(p, x, y + 38, "%d%%" % i, c["f"], t["muted"], "c" if 0 < i < 100 else ("l" if i == 0 else "r"), raw=True)
-    x = c["x0"]
+    x = c["x0"]; key = []
+    keyed = c["H"] >= y + 80                   # room for the key under the scale: number each plot there, else name it inside
     for i, (n, v) in enumerate(c["tot"]):
         ww = c["w"] * v / c["whole"]
         if ww < 1:
@@ -247,10 +258,25 @@ def form_atlas(c, title):
         for hx in range(int(r.left()) - 24, int(r.right()), 6 + 3 * i):
             p.drawLine(hx, int(r.bottom()), hx + 22, int(r.top()))
         p.restore()
-        if ww > 16 and not n.startswith(e.T_("Other (%d)").split("%")[0]):      # the number of its plate or row
-            e.box(p, QtCore.QRectF(x + 3, y + 3, 16, 16), t["bg"] if "bg" in t else t["surf"])
-            e.text(p, x + 11, y + 3, "%d" % (i + 1), c["fm"], t["text"], "c", raw=True)
+        said = "%s %s" % (n, pct(v, c["whole"]))
+        fm = QtGui.QFontMetricsF(c["f"])
+        if keyed:
+            key.append("%d  %s" % (i + 1, said))
+        mark = "%d" % (i + 1) if keyed else said
+        mw_ = max(16, fm.horizontalAdvance(mark) + 8)
+        if ww > mw_:
+            e.box(p, QtCore.QRectF(x + 3, y + 3, mw_, 16), t["bg"] if "bg" in t else t["surf"])
+            e.text(p, x + 3 + mw_ / 2, y + 3, mark, c["f"], t["text"], "c", raw=True)
         x += ww
+    fm = QtGui.QFontMetricsF(c["f"]); kx, ky = c["x0"], y + 60
+    for said in key:                           # the key: every number on the bar names its device
+        wd = fm.horizontalAdvance(said)
+        if kx + wd > c["x0"] + c["w"] and kx > c["x0"]:
+            kx, ky = c["x0"], ky + 18
+        if ky + 16 > c["H"]:
+            break
+        e.text(p, kx, ky, said, c["f"], t["text"], raw=True)
+        kx += wd + 24
 
 
 def form_scope(c, title):
@@ -383,12 +409,20 @@ def form_swiss(c, title):
     e.hline(p, 8, 8 + c["w"], 6, t["text"], 4)
     e.text(p, 8, 14, title, c["fb"], t["text"], raw=True)
     e.text(p, c["x0"] + c["w"], 14, c["val"](c["whole"]), c["f"], t["muted"], "r", raw=True)
+    # one 100 % bar in ink steps, then a column per part that carries its own step: the figure is read off the length
+    inks = [e.C(t["text"], a) for a in (1, .65, .42, .24)]
+    x = 8
+    for i, (nm, v) in enumerate(c["tot"]):
+        ww = c["w"] * v / c["whole"]
+        e.box(p, QtCore.QRectF(x, 36, max(0, ww - 2), 16), inks[i] if i < 4 else e.C(t["text"], .12))
+        x += ww
     n = min(len(c["tot"]), 4); cw = c["w"] / 4
     for i, (nm, v) in enumerate(c["tot"][:n]):
         x = 8 + cw * i
-        e.text(p, x, 40, pct(v, c["whole"]), e.num_font(c["k"], 40, True), t["text"], raw=True)   # the unit is written; red is for alerts only
+        e.box(p, QtCore.QRectF(x, 66, 12, 12), inks[i])
+        e.text(p, x + 18, 62, pct(v, c["whole"]), e.num_font(c["k"], 16, True), t["text"], raw=True)   # red is for alerts only
         if c["H"] >= 100:
-            e.text(p, x, 90, e.fit(nm, c["f"], cw - 16), c["f"], t["muted"], raw=True)
+            e.text(p, x + 18, 84, e.fit(nm, c["f"], cw - 34), c["f"], t["muted"], raw=True)
 
 
 def form_root(c, title):
@@ -516,7 +550,10 @@ class Band(QtWidgets.QWidget):
         p = QtGui.QPainter(self)
         p.setRenderHint(QtGui.QPainter.Antialiasing); p.setRenderHint(QtGui.QPainter.TextAntialiasing)
         try:
-            part[1](p, self.width(), self.height(), o.ctx(eng.palette(k, dark), k))
+            w, bar = self.width(), o.list.verticalScrollBar()
+            if self.which == "head" and bar.isVisible():
+                w -= bar.width()                    # the rows end at the scroll bar: so do the column heads (usr-adv-14)
+            part[1](p, w, self.height(), o.ctx(eng.palette(k, dark), k))
         except Exception:                            # noqa: BLE001
             qa.mw.LOG.exception("list band %s", k)
         finally:
@@ -624,6 +661,7 @@ class RowsView(QtTab):
         self.list.setContextMenuPolicy(Qt.CustomContextMenu)
         self.list.customContextMenuRequested.connect(self._menu)
         lay.addWidget(self.list, 1)
+        self.list.verticalScrollBar().rangeChanged.connect(lambda *_a: self.cols.update())
         self.foot = Band(self, "foot")
         lay.addWidget(self.foot)
         self.totals = qa.note("", max_w=900); self.totals.setContentsMargins(16, 8, 16, 8)
@@ -638,7 +676,7 @@ class RowsView(QtTab):
 
     # ---- toolbar helpers (labels stay with their control: qa.field) ---------------------------------------
     def search(self, fl, hint, name):
-        q = QtWidgets.QLineEdit(); q.setPlaceholderText(T(hint))
+        q = SearchBox(); q.setPlaceholderText(T(hint))
         q.setAccessibleName(T(name)); q.setClearButtonEnabled(True); q.setMinimumWidth(220)
         q.textChanged.connect(lambda _s: self._soon.start())
         fl.addWidget(q)
@@ -736,6 +774,8 @@ class RowsView(QtTab):
             if n and self.kind == "device" and look()[1] in ("Atlas", "Root", "Phosphor", "Sleek", "Fiber"):
                 # a few devices: each row takes its share of the page (up to 2x) instead of leaving the page empty
                 rh = int(max(spec.h, min(spec.h * 2, (max(self.height() - 230, 240) - 28) / n)))
+                if rh == spec.h and spec.h >= 60:
+                    rh = self._fill_rows(spec, n)          # it scrolls: whole rows only, as in the other looks
             elif n and spec.h >= 60:
                 rh = self._fill_rows(spec, n)
             size = QtCore.QSize(vw, rh)
@@ -787,6 +827,8 @@ class RowsView(QtTab):
                 d["_hide"] = ("status",)             # M-089: "Active" on every row says nothing
         self.has_rows = bool(rows)
         self._vmax = max([d.get("v", d["up"] + d["down"]) for d in rows] + [1])
+        if (k == "Sleek" and self.kind in ("device", "website", "remote")) != bool(self.list.styleSheet()):     # imp-A-24: cards are
+            self.list.setStyleSheet("" if self.list.styleSheet() else "QListView { border: none; background: transparent; }")  # not framed twice
         sig = (k, dark, live, self.list.viewport().width(), tuple(self.sig(d) for d in rows))
         title, detail, warn = self.headline(rows)
         self.win.set_head(self.name, title, detail, "unknown" if not live else ("warn" if warn else "ok"))
@@ -968,6 +1010,7 @@ class DevicesView(RowsView):
         self.details.clicked.connect(self._open)
         fl.addWidget(self.details)
         self.merge = self.classic_menu(fl, ["Merge devices…"])
+        fl.keep_together(self.details, self.merge)          # never "More" alone on a line
 
     def _hint(self):
         return "Name or maker…" if ctx_beg(self) else "Filter: name, IP, MAC, maker…"

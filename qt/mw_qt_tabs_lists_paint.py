@@ -353,11 +353,12 @@ def sleek_device(p, r, d, i, vmax, sel, t, dark, st):
     fn, f = e.font(st, 15, True), e.font(st, 13)
     ex = news(d)
     nw = w * .34
-    a = put(p, x + 66, y + 11, d["name"], fn, t["text"], w=nw)
+    top = y + h / 2 - 28          # the two lines sit on the row's middle, with the bar and the figure, however tall the row
+    a = put(p, x + 66, top + 11, d["name"], fn, t["text"], w=nw)
     if ex:
-        chip(p, x + 66 + a + 10, y + 10, e.T_(ex), e.font(st, 12), t["warn"], t["warn_bg"], radius=9)
+        chip(p, x + 66 + a + 10, top + 10, e.T_(ex), e.font(st, 12), t["warn"], t["warn_bg"], radius=9)
     sub = " · ".join(s for s in (sub_of(d, "device"), d["ip"]) if s)
-    put(p, x + 66, y + 33, sub, f, t["muted"], w=nw)
+    put(p, x + 66, top + 33, sub, f, t["muted"], w=nw)
     bx, bw = x + w * .56, w * .24
     e.box(p, QRectF(bx, y + h / 2 - 3, bw, 6), t["border"], radius=3)
     e.box(p, QRectF(bx, y + h / 2 - 3, max(6, bw * share(d, vmax)), 6), t["s1"], radius=3)

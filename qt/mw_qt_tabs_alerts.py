@@ -144,13 +144,15 @@ class DetailCard(QtWidgets.QFrame):
             self.lay.setColumnStretch(c, 1 if c < n else 0)
         self.inner.update()
 
-    def needed(self, width, note=True):
-        """The height that shows every word and button at this width."""
+    def needed(self, width, note=True, evidence=True):
+        """The height that shows every word and button at this width; evidence=False: without "What was seen"."""
         w = max(200, width - 4)
         seen = self.parts["seen"]; was = not seen.isHidden()
-        seen.setVisible(True); self.lay.invalidate()
+        for box in self.parts.values():         # each section keeps its own height cache: the last alert's words, else
+            box.layout().invalidate()
+        seen.setVisible(evidence); self._spread(not evidence); self.lay.invalidate()
         h = self.lay.totalHeightForWidth(w) + self.foot.heightForWidth(w) + 4 + 4 * 2 + (0 if note else 8)
-        seen.setVisible(was)
+        seen.setVisible(was); self._spread(not was)
         if note:
             h += self.note.heightForWidth(w - 28) + 8
         return h + 4
@@ -160,18 +162,29 @@ class DetailCard(QtWidgets.QFrame):
         cannot be tall enough, the standing disclaimer (also the count's tooltip) steps aside first, then the whole
         "What was seen" section (Details shows it)."""
         seen = self.parts["seen"]
+        for box in self.parts.values():         # each section keeps its own height cache: the last alert's words, else
+            box.layout().invalidate()
         seen.setVisible(True); self._spread(False); self.lay.invalidate()
         w = max(200, self.width() - 4)          # from the card: the scroll area inside may still have its old width
         h = max(self.lay.totalHeightForWidth(w), self.inner.height() if self.inner.height() > self.scroll.viewport().height()
-                and abs(self.inner.width() - w) <= 12 else 0)      # the sheet as laid out, where that is already taller
+                and abs(self.inner.width() - w) <= self.scroll.verticalScrollBar().sizeHint().width() + 2 else 0)      # the sheet as laid out, where that is already taller
         if h <= 0:
             return
         fixed = self.foot.heightForWidth(max(200, self.width() - 4)) + 16      # margins, gaps and the note's foot margin
         if h + fixed > self.height() and self.height() > 100:
             seen.setVisible(False); self._spread(True); self.lay.invalidate()   # the steps take its column: fewer lines
             h = self.lay.totalHeightForWidth(w)
+        self._room(h, fixed)
+        QtCore.QTimer.singleShot(0, lambda: self._settle(fixed))
+
+    def _room(self, h, fixed):
         self.scroll.setMaximumHeight(h + 2)
         self.note.setVisible(self.height() >= h + 2 + fixed + self.note.heightForWidth(max(200, self.width() - 32)) + 12)
+
+    def _settle(self, fixed):
+        """The sheet as Qt then laid it out (a scroll bar narrows it, fonts arrive late) can be taller than measured."""
+        if self.inner.height() > self.scroll.viewport().height():
+            self._room(self.inner.height(), fixed)
 
     def _spread(self, on):
         """In a three-column sheet, "What to do" takes the column of the hidden "What was seen"."""
@@ -738,7 +751,9 @@ class AlertsView(QtTab):
             if full > cap:
                 card.arrange("bottom", st, True); card.set_margins(True)
                 full = card.needed(self.width())
-            card.setFixedHeight(max(120, full if full <= cap else min(card.needed(self.width(), False), cap)))
+            if full > cap:                  # capped: the evidence may go, what it means and what to do never are cut
+                full = max(card.needed(self.width(), False, False), min(card.needed(self.width(), False), cap))
+            card.setFixedHeight(max(120, full))
         else:
             card.set_margins()
         self.list.relayout()
@@ -784,8 +799,8 @@ class AlertsView(QtTab):
         if a is None:
             return
         info = txt().MEANING.get(a.kind, txt().GENERIC)
-        body = "\n".join([a.reason, "", T("What it means") + ": " + (T(info[0]) if a.kind in txt().MEANING else T(a.interpretation)),
-                          T("What was seen") + ": " + (a.observed or ""), T("How sure: %s") % T(a.confidence or "")])
+        body = "\n".join([a.reason, "", qa.labelled(T("What it means"), "") + (T(info[0]) if a.kind in txt().MEANING else T(a.interpretation)),
+                          qa.labelled(T("What was seen"), a.observed or ""), T("How sure: %s") % T(a.confidence or "")])
         QtWidgets.QApplication.clipboard().setText(body)
         self.win.statusBar().showMessage(T("Report copied"), 3000) if hasattr(self.win, "statusBar") else None
 

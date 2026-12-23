@@ -6,7 +6,7 @@ import sys
 from PySide6.QtCore import QRectF, QPointF, Qt
 from PySide6.QtGui import QFontMetricsF, QPainterPath
 
-from mw_qt_app import T
+from mw_qt_app import T, labelled
 
 
 def B():
@@ -275,7 +275,10 @@ class Signal(M):
         if n["hollow"]:
             ink.dot(x, y, 3, t["muted"])
         sel_ring(ink, x, y, 11, sel)
-        lab(ink, n, x, y + 17, "c", 13, None, None, 140)
+        if len(self.nodes) <= 10:
+            lab(ink, n, x + 19, y - 9, "l", 13, None, None, 150)
+        else:
+            lab(ink, n, x, y + 17, "c", 13, None, None, 140)
         top = max([m["w"] for m in self.nodes] + [1]); self._top = top
 
     def fg(self, ink, W, H, r):
@@ -308,8 +311,9 @@ class Atlas(M):
         for y in range(80, int(H) - 16, 80):
             ink.hl(16, W - 16, y, t["border"], 1, .6)
         p.save(); p.setClipRect(QRectF(16, 16, W - 32, H - 32))
-        for k in (.17, .30, .43):
-            p.setBrush(Qt.NoBrush); p.setPen(ink.e.pen(t["muted"], 1, [2, 5], .7)); p.drawEllipse(QPointF(*r), k * min(W, H) * 1.05, k * min(W, H) * 1.05)
+        far = {round(math.hypot(n["x"] - r[0], n["y"] - r[1])) for n in self.nodes}
+        if len(far) == 1:                                 # one hop, one ring, through the devices: distance says nothing else
+            p.setBrush(Qt.NoBrush); p.setPen(ink.e.pen(t["muted"], 1, [2, 5], .7)); p.drawEllipse(QPointF(*r), *far, *far)
         p.restore()
         ink.rect(QRectF(10, 10, W - 20, H - 20), None, t["text"], 2); ink.rect(QRectF(16, 16, W - 32, H - 32), None, t["text"], .8)
 
@@ -409,7 +413,12 @@ class Fiber(M):
 # ------------------------------------------------------------------ Blueprint: a floor plan sheet with balloons and dimensions
 class Blueprint(M):
     def place(self, nodes, W, H):
-        return ring_place(nodes, W - 308, H - 60, 26 + (W - 308) / 2, H / 2 - 10, .46)
+        k = .46
+        if len(nodes) <= 14:              # balloon above, name below: the whole ring inside the room's frame (brutal-R2-17)
+            cy = H / 2 - 31
+            k = min(k, (cy - 48) / (.86 * max(1, min(W - 308, H - 60))))
+            return ring_place(nodes, W - 308, H - 60, 26 + (W - 308) / 2, cy, k)
+        return ring_place(nodes, W - 308, H - 60, 26 + (W - 308) / 2, H / 2 - 10, k)
 
     def bg(self, ink, W, H, r):
         t = ink.t
@@ -467,8 +476,8 @@ class Blueprint(M):
             c = t["danger"] if n["alert"] else t["muted"] if n["hollow"] else t["text"]
             ink.tx(x0 + 8, y0 + 30 + k * 20, "%d" % n["i"], 12, c, True, "mono", num=True)
             if n["alert"]:
-                warn_mark(ink, x0 + 23, y0 + 38 + k * 20, t["danger"])
-            ink.tx(x0 + 30, y0 + 30 + k * 20, n["label"], 12, c, False, w=150); ink.tx(x0 + 242, y0 + 30 + k * 20, ink.e.fmt_size(n["w"]) if n["w"] else "-", 12, c, False, "mono", align="r", w=64, num=True)
+                warn_mark(ink, x0 + 27, y0 + 38 + k * 20, t["danger"])
+            ink.tx(x0 + 38, y0 + 30 + k * 20, n["label"], 12, c, False, w=142)      # 6 px each side of the warning mark; ink.tx(x0 + 242, y0 + 30 + k * 20, ink.e.fmt_size(n["w"]) if n["w"] else "-", 12, c, False, "mono", align="r", w=64, num=True)
         ink.rect(QRectF(W - 276, H - 62, 250, 36), None, t["text"], 1.2)
         ink.tx(W - 268, H - 58, T("Map of your network"), 12, t["text"], True, w=236); ink.tx(W - 268, H - 42, T("Scale: not to scale"), 12, t["muted"], False, w=236)
 
@@ -679,7 +688,7 @@ class Root(M):
         while k > 1 and cur + 26 + (k - 1) * 22 + 16 > H:
             k -= 1
         if cur + 26 + 16 <= H:
-            ink.tx(24, cur, T("Open alerts") + ":" if getattr(self, "beg", False) else "$ grep '!!' lan", 14, t["muted"], True, "mono")
+            ink.tx(24, cur, labelled(T("Open alerts")) if getattr(self, "beg", False) else "$ grep '!!' lan", 14, t["muted"], True, "mono")
             for j, n_ in enumerate(hot[:k]):
                 ink.tx(24, cur + 26 + j * 22, n_["label"] if self.beg else "!! " + n_["label"].lower(), 14, t["danger"], True, "mono", w=cw3 * 1.5)
                 ink.tx(24 + cw3 * 1.5, cur + 26 + j * 22, T("open alert"), 14, t["muted"], False, "mono", w=cw3)

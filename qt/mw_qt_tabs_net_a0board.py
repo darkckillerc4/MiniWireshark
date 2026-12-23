@@ -111,14 +111,15 @@ class Ink:
         return self.e.paint_sev(self.p, QRectF(x, cy - size / 2, 220, size), k, self.style, self.t, word=word, dark=self.dark)
 
     def chev(self, x, cy, open_, col=None, s=5):
+        """A drawn chevron (two strokes), down when open: never a filled triangle that reads as a typed glyph."""
         pa = QPainterPath()
         if open_:
-            pa.moveTo(x - s, cy - s / 2); pa.lineTo(x + s, cy - s / 2); pa.lineTo(x, cy + s)
+            pa.moveTo(x - s, cy - s / 2); pa.lineTo(x, cy + s / 2); pa.lineTo(x + s, cy - s / 2)
         else:
-            pa.moveTo(x - s / 2, cy - s); pa.lineTo(x - s / 2, cy + s); pa.lineTo(x + s, cy)
-        pa.closeSubpath()
+            pa.moveTo(x - s / 2, cy - s); pa.lineTo(x + s / 2, cy); pa.lineTo(x - s / 2, cy + s)
         self.p.save(); self.p.setRenderHint(QtGui.QPainter.Antialiasing)
-        self.p.setPen(Qt.NoPen); self.p.setBrush(self.e.C(col or self.t["muted"])); self.p.drawPath(pa); self.p.restore()
+        self.p.setPen(QtGui.QPen(self.e.C(col or self.t["muted"]), 1.8, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+        self.p.setBrush(Qt.NoBrush); self.p.drawPath(pa); self.p.restore()
 
     def rect(self, r, fill=None, line=None, w=1, radius=0, a=None):
         self.e.box(self.p, r, fill, line, w, radius, a)

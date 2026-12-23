@@ -898,7 +898,7 @@ def footer_checks(win, tag):
     shown = win.status_text.elided()
     # a live refresh may replace the injected sentence during pump(); then judge the sentence actually shown, not a stale one
     line, head = win.status_text.text(), (win.status_text.alt or head)
-    if not (shown == line or shown == head or (shown.startswith(head) and shown.rstrip("\u2026").strip(" :,;+-").startswith(head))):
+    if not (shown == line or shown == head or (shown.startswith(head) and shown.rstrip("\u2026").strip(" \xa0:,;+-").startswith(head))):
         fail(f"{tag}: the footer cuts its count: {shown!r} for {line!r} ({win.status_text.width()} px)")
     win.status_text.setText(old)
     win.status_text.alt = alt
@@ -1085,7 +1085,7 @@ def state_text_checks(win, tag):
     if len(starts) > 1:
         fail(f"{tag}: {len(starts)} Start buttons are shown")
     nc = win.iface_box.currentText().strip().lower()
-    if nc in (win.card_lbl.text().strip(" :").lower(), "network card", ""):
+    if nc in (win.card_lbl.text().strip(" \xa0:").lower(), "network card", ""):
         fail(f"{tag}: the network card box shows its own label "
              f"({win.iface_box.currentText()!r})")
 
@@ -4265,7 +4265,170 @@ def n2_idle_start(win):
         fail("idle: no view showed an empty page after leaving the demo")
 
 
+def n4_look(win, style, theme, ux, beg=False):
+    cfg.set("appearance.ux", ux[0] if ux else "Old"); cfg.set("appearance.mode", "Modern" if style else "Legacy")
+    cfg.set("appearance.modern_style", style or "Sleek"); cfg.set("appearance.theme", theme)
+    mw.set_modern("Modern" if style else "Legacy", style or "Sleek"); win.apply_style(); win.set_beginner(beg); pump(150)
+
+
+def n4_connections(win):
+    """usr-adv-14/16: the search box shows its whole hint; Status and Sort never leave one of them alone on a line;
+    Classic's Purpose cell keeps "not encrypted" when it has to cut."""
+    for style, theme, *ux in LOOKS:
+        n4_look(win, style, theme, ux)
+        for w in (1024, 1440):
+            win.resize(w, 690 if w == 1024 else 900); win.goto("connections"); pump(400)
+            v = win.tabs["connections"]; q = v.q
+            tag = f"{style or 'Legacy'}/{w}/connections"
+            if q.width() < q.sizeHint().width() or q.fontMetrics().horizontalAdvance(q.placeholderText()) > q.width() - 12:
+                fail(f"{tag}: the search hint is cut ({q.width()} px, wants {q.sizeHint().width()}, "
+                     f"text {q.fontMetrics().horizontalAdvance(q.placeholderText())}, inside {q.contentsRect().width()})")
+            a, b = (c.parentWidget() for c in (v.st, v.sort))
+            if a.isVisible() and b.isVisible() and abs(a.mapTo(v, a.rect().center()).y() - b.mapTo(v, b.rect().center()).y()) > 6:
+                fail(f"{tag}: Status and Sort are on different lines")
+
+
+def n4_alert_pane(win):
+    """Studio "label sliced": no line of the alert card is cut by its scroll area, at 1024 and 1440, either mode."""
+    for style, theme, *ux in LOOKS:
+        for beg in (False, True):
+            n4_look(win, style, theme, ux, beg)
+            for w in (1024, 1440):
+                win.resize(w, 690 if w == 1024 else 900); win.goto("dash"); pump(60); win.goto("alerts"); pump(500)
+                v = win.tabs["alerts"]
+                for e in [c[1] for c in v.list.cells if c[1]["kind"] == "row"]:          # every alert's card, not only the first
+                    v.list.cur, v.list.sel = e["key"], {e["key"]}; v._picked = True; v._sel_changed(); pump(200)
+                    _scrollarea_label_checks(f"{style or 'Legacy'}/{w}{'/beginner' if beg else ''} {e['title'][:20]!r}", "alerts", v)
+        win.set_beginner(False)
+
+
+def n4_health(win):
+    """lang-R2-08: no sentence of a health card ends in "…" at 1440; imp-A-19: Sleek's cards start at the page's edge."""
+    eng = qa.load_style_engine()
+    orig, cut = eng.wrap, {}
+    for style, theme, *ux in LOOKS:
+        n4_look(win, style, theme, ux)
+        win.resize(1440, 900); win.goto("health"); pump(400)
+        v = win.tabs["health"]
+
+        def wrap(s, *a, **k):
+            out = orig(s, *a, **k)
+            if out and out[-1].endswith("\u2026") and not s.endswith("\u2026"):
+                cut.setdefault(out[-1], style or "Legacy")
+            return out
+        eng.wrap = wrap
+        try:
+            sb = v.list.verticalScrollBar()
+            for y in range(0, sb.maximum() + v.list.viewport().height(), max(1, v.list.viewport().height())):
+                sb.setValue(y); v.list.viewport().grab()
+            sb.setValue(0)
+        finally:
+            eng.wrap = orig
+        if style == "Sleek":
+            x = min(c[0].left() for c in v.list.cells)
+            if x > 3:
+                fail(f"Sleek/health: cards start {x:.0f} px inside the page's left edge")
+    for s, where in list(cut.items())[:20]:
+        fail(f"{where}/1440/health: a sentence is cut: {s!r}")
+
+
+def n4_sleek_rows(win):
+    """imp-A-R2-06, imp-A-24: a tall Sleek device row keeps its two lines on its middle; the cards are not framed twice."""
+    import mw_qt_tabs_lists_paint as L
+    n4_look(win, "Sleek", "Light", [])
+    win.resize(1440, 900); win.goto("devices"); pump(400)
+    v = win.tabs["devices"]
+    if "border: none" not in v.list.styleSheet():
+        fail("Sleek/devices: the cards sit inside a second frame")
+    eng = L.E(); orig, ys = eng.text, []
+    d = v.rows_now[0]
+    img = QtGui.QImage(1200, 120, QtGui.QImage.Format_ARGB32); p = QtGui.QPainter(img)
+
+    def text(p_, x, y, s_, *a, **k):
+        ys.append((s_, y))
+        return orig(p_, x, y, s_, *a, **k)
+    eng.text = text
+    try:
+        L.sleek_device(p, QtCore.QRectF(0, 0, 1200, 120), d, 0, 1.0, False, eng.palette("Sleek", False), False, "Sleek")
+    finally:
+        eng.text = orig; p.end()
+    top = next(y for s_, y in ys if s_ == d["name"]); sub = next(y for s_, y in ys if d["ip"] in s_)
+    if abs((top + sub + 16) / 2 - 60) > 5:
+        fail(f"Sleek/devices: in a 120 px row the two lines are centred at {(top + sub + 16) / 2:.0f}, not 60")
+
+
+def n4_map(win):
+    """brutal-R2-17, imp-A-30, imp-A-R2-07/09: the Blueprint ring stays in its frame; Atlas's devices stand on one circle; a
+    Signal name stands beside its ring; Sleek's two map segments are one track."""
+    for style, theme in (("Blueprint", "Light"), ("Atlas", "Light"), ("Signal / Voltage", "Light"), ("Sleek", "Light")):
+        n4_look(win, style, theme, [])
+        for w in (1024, 1440):
+            win.resize(w, 690 if w == 1024 else 900); win.goto("map"); pump(600)
+            v = win.tabs["map"]; c = v.canvas; H = c.height()
+            if style == "Blueprint":
+                out = [n["label"] for n in c.nodes if n["y"] - 15 < 30 or n["y"] + 38 > H - 66]
+                if out:
+                    fail(f"Blueprint/{w}/map: on or over the drawing's frame: {out}")
+            if style == "Atlas":
+                far = {round(((n["x"] - c.centre[0]) ** 2 + (n["y"] - c.centre[1]) ** 2) ** .5) for n in c.nodes}
+                if len(far) != 1:
+                    fail(f"Atlas/{w}/map: devices one hop away stand at {len(far)} distances")
+            if style == "Sleek" and (v.topo.objectName(), v.conn.objectName()) != ("segFirst", "segLast"):
+                fail("Sleek/map: the two segments are not one track")
+
+
+def n4_share(win):
+    """imp-A-R2-03, imp-A-38: every part of the Atlas and Swiss share bars is named beside its figure."""
+    import mw_qt_tabs_devices as devs
+    for style in ("Atlas", "Swiss"):
+        n4_look(win, style, "Light", [])
+        win.resize(2560, 1440); win.goto("devices"); pump(600)
+        v = win.tabs["devices"]; band = v.findChild(devs.ShareBand)
+        if band is None or not band.isVisibleTo(v):
+            fail(f"{style}/devices: no share band under a short list")
+            continue
+        eng = qa.load_style_engine(); orig, said = eng.text, []
+
+        def text(p, x, y, s_, *a, **k):
+            said.append(str(s_))
+            return orig(p, x, y, s_, *a, **k)
+        eng.text = text
+        try:
+            band.grab()
+        finally:
+            eng.text = orig
+        top = max(v.rows_now, key=lambda d: d["up"] + d["down"])["name"]
+        if not any(top in s_ for s_ in said):
+            fail(f"{style}/devices: the share bar does not name {top!r}")
+
+
+def n4_french_marks(win):
+    """lang-R2-11: French keeps a no-break space before : ; ! ? » and after «, in the catalog, the patterns and the joins."""
+    import re
+    plain = re.compile(r" [:;!?»](?=\s|$)|« ")
+    bad = [v for v in mw.I18N["fr"].values() if plain.search(v)]
+    bad += [p[1] for p in list(mw.I18N_PATTERNS) + list(mw.EVENT_PATTERNS) if isinstance(p[1], str) and plain.search(p[1])]
+    for v in bad[:10]:
+        fail(f"French text with a breakable space at a mark: {v[:60]!r}")
+    was, mw.CURRENT_LOCALE = mw.CURRENT_LOCALE, "fr"
+    try:
+        if qa.labelled("Site web", "x") != "Site web\xa0: x":
+            fail("French \"label: value\" joins lose the space before the colon")
+    finally:
+        mw.CURRENT_LOCALE = was
+
+
+N4_CHECKS = [n4_french_marks, n4_share, n4_map, n4_sleek_rows, n4_connections, n4_alert_pane, n4_health]
+
+
 def check(win):
+    if os.environ.get("MW_N4_ONLY"):
+        pump(int(float(os.environ.get("MW_SETTLE", "0")) * 1000))
+        for f in N4_CHECKS:
+            if not os.environ.get("MW_N4_PICK") or f.__name__ in os.environ["MW_N4_PICK"].split(","):
+                f(win)
+        app.quit()
+        return
     if os.environ.get("MW_SPEED_ONLY"):
         for f in (wide_nav_checks, packets_checks, timeline_head_checks):
             f(win)

@@ -51,6 +51,12 @@ def T(s):
     return mw.translate_text(s) if mw is not None else s
 
 
+def labelled(label, value=None):
+    """"Label: value" as the language writes it: French keeps a no-break space before the colon (lang-R2-11)."""
+    s = label + ("\xa0:" if getattr(mw, "CURRENT_LOCALE", "en") == "fr" else ":")
+    return s if value is None else "%s %s" % (s, value)
+
+
 # ---------------------------------------------------------------------------
 #  the GUI gate: Qt callbacks that read the model hold it
 # ---------------------------------------------------------------------------
@@ -1635,7 +1641,7 @@ class NavBar(QtWidgets.QFrame):
         else:
             part = T("1 health check") if k == 1 else \
                 T("%d health checks") % k
-        return f"{split_emoji(label)[1] or label}: {part}"
+        return labelled(split_emoji(label)[1] or label, part)
 
     def sync(self):
         cur = self.win.current_name()
@@ -3908,8 +3914,8 @@ class Window(QtWidgets.QMainWindow):
         if st.n_health:
             b["health"] = str(st.n_health)
         said = getattr(self, "_said_head", "")
-        line = st.headline + (": " + st.parts if st.parts and st.n_alert
-                              and st.n_health else "")   # "3 things: 2 + 1"
+        line = labelled(st.headline, st.parts) if st.parts and st.n_alert \
+            and st.n_health else st.headline   # "3 things: 2 + 1"
         if n > getattr(self, "_alerts_seen", 0):
             self.say(line)
             self._said_head = line

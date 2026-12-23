@@ -1599,7 +1599,7 @@ def list_cols(p, w, h, words=None):
 # ---- Devices / Websites / Connections / Internet hosts as Classic tables
 _FR = {"device": (.24, .10, .22, .15, .145, .145),
        "website": (.28, .18, .26, .12, .16),
-       "flow": (.10, .27, .17, .20, .12, .14),
+       "flow": (.085, .26, .235, .19, .10, .13),
        "remote": (.28, .18, .20, .20, .14)}
 
 
@@ -1657,6 +1657,8 @@ def _table_row(L1, kind):
                 tw = fmn.horizontalAdvance(s)
                 x = r.x() + cx + cw - pad - tw
             else:
+                if cid == "kind" and fm.horizontalAdvance(s) > cw - pad:
+                    s = L1.clue_fit(s, f, cw - pad)     # the warning "not encrypted" survives the cut, never the words before it
                 s = fm.elidedText(s, Qt.ElideRight, int(cw - pad))
                 x = r.x() + cx
             p.drawText(QtCore.QPointF(x, base), s)
@@ -1672,7 +1674,7 @@ def _table_head(L1, kind):
         if k is None:
             return
         p.save()
-        p.fillRect(QtCore.QRectF(0, 0, w, h), _hex(k["side_bg"]))
+        p.fillRect(QtCore.QRectF(0, 0, p.device().width(), h), _hex(k["side_bg"]))
         f = _font(13, True)
         fm = QtGui.QFontMetrics(f)
         p.setFont(f)
