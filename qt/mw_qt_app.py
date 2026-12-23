@@ -1181,6 +1181,53 @@ class PendingTab(QtTab):
 # ---------------------------------------------------------------------------
 #  navigation: each style's own form (MODERN_NAV in the core)
 # ---------------------------------------------------------------------------
+class PageVeil(QtWidgets.QWidget):
+    """A sheet of the ground colour over a freshly shown page, thinning to
+    nothing. Its clock starts when it is first painted, with the page under
+    it: a fade never runs while the page is still being built."""
+
+    def __init__(self, page, ground, alpha, ms):
+        super().__init__(page)
+        self.ground = QtGui.QColor(ground)
+        self.ground.setAlphaF(alpha)
+        self.alpha = alpha
+        self.setAttribute(Qt.WA_TransparentForMouseEvents)
+        self.ms = ms
+        self.clock = QtCore.QElapsedTimer()      # not the animation driver: a flood of packets starved it at 0 ms
+        self.tick = QtCore.QTimer(self)
+        self.tick.setInterval(15)
+        self.tick.timeout.connect(self._step)
+        self.setGeometry(page.rect())
+        page.installEventFilter(self)
+        self.show()
+        self.raise_()
+
+    def eventFilter(self, obj, ev):
+        if obj is self.parentWidget() and ev.type() == QtCore.QEvent.Resize:
+            self.setGeometry(obj.rect())
+        return False
+
+    def _step(self):
+        done = self.clock.elapsed() / self.ms
+        if done >= 1:
+            self.end()
+            return
+        self.ground.setAlphaF(self.alpha * (1 - done))
+        self.update()
+
+    def paintEvent(self, ev):
+        QtGui.QPainter(self).fillRect(self.rect(), self.ground)
+        if not self.clock.isValid():
+            self.clock.start()
+            self.tick.start()
+
+    def end(self):
+        self.tick.stop()
+        self.hide()
+        self.setParent(None)
+        self.deleteLater()
+
+
 class RailScroll(QtWidgets.QScrollArea):
     """The rail's view names under its fixed Start / Stop blocks: as wide as
     the names, and scrolling only when the window is too short for them all
@@ -2814,14 +2861,16 @@ class Window(QtWidgets.QMainWindow):
         if arg is not None and hasattr(tab, "set_arg"):
             tab.set_arg(arg)
         self.config.set("appearance.last_tab", name)
+        built = time.monotonic()
         with gate():
             with contextlib.suppress(Exception):
                 tab.refresh()
+        built = time.monotonic() - built
         self.nav.sync()
         self.nav.reveal(name)
         self._sync_folio()
         self._sync_banner()        # the example-data note lives on the Dash
-        if prev and prev != name:
+        if prev and prev != name and built < .1:      # a slow page is a hard cut: a veil would only sit on it
             self._fade_in(tab)      # last: a fade started before the page is built shows nothing while it builds
             self.crt.boot(["[ OK ] " + self.tab_label(name).lower()
                            .split(" ", 1)[-1]], 200, 300)
@@ -2841,45 +2890,24 @@ class Window(QtWidgets.QMainWindow):
     FADE_FROM = 0.6
 
     def _fade_in(self, w, ms=120):
-        """The new page fades in; the opacity effect is removed after, so
-        a painted canvas is never left on the slow path."""
+        """The new page fades in under a veil of the window's ground. Only
+        the new page is ever drawn: an opacity effect on the page itself
+        was blended over what the old page had left on the screen."""
         if not self._motion_ok():
             return
-        eff = QtWidgets.QGraphicsOpacityEffect(w)
-        eff.setOpacity(self.FADE_FROM)      # from a readable start: a busy first frame is the page, never a blank
-        w.setGraphicsEffect(eff)
-        anim = QtCore.QPropertyAnimation(eff, b"opacity", eff)
-        anim.setDuration(ms)
-        anim.setStartValue(self.FADE_FROM)
-        anim.setEndValue(1.0)
+        self._veil(w, ms, "_fade_anim")
 
-        def done():
-            with contextlib.suppress(RuntimeError):
-                w.setGraphicsEffect(None)
-        anim.finished.connect(done)
-        anim.start(QtCore.QAbstractAnimation.DeleteWhenStopped)
-        self._fade_anim = anim
+    def _veil(self, w, ms, slot):
+        old = getattr(self, slot, None)
+        with contextlib.suppress(RuntimeError, AttributeError):
+            old.end()
+        setattr(self, slot, PageVeil(w, self.shell_k["bg"], 1.0 - self.FADE_FROM, ms))
 
     def _cross_fade(self, before, ms=120):
-        """A style change: the old frame (a grab) over the new one, fading
-        out, so the switch is not a flash."""
-        if before is None or before.isNull() or not self._motion_ok():
-            return
-        ov = QtWidgets.QLabel(self.centralWidget())
-        ov.setPixmap(before)
-        ov.setGeometry(self.centralWidget().rect())
-        ov.setAttribute(Qt.WA_TransparentForMouseEvents)
-        ov.show()
-        ov.raise_()
-        eff = QtWidgets.QGraphicsOpacityEffect(ov)
-        ov.setGraphicsEffect(eff)
-        anim = QtCore.QPropertyAnimation(eff, b"opacity", ov)
-        anim.setDuration(ms)
-        anim.setStartValue(1.0)
-        anim.setEndValue(0.0)
-        anim.finished.connect(ov.deleteLater)
-        anim.start(QtCore.QAbstractAnimation.DeleteWhenStopped)
-        self._xfade_anim = anim
+        """A style change: the new look fades in the same way, so the
+        switch is not a flash (and never two looks at once)."""
+        if before and self._motion_ok():
+            self._veil(self.centralWidget(), ms, "_xfade_anim")
 
     def transitions_running(self):
         """True while a page fade or a style cross-fade is on screen (a
@@ -2887,8 +2915,7 @@ class Window(QtWidgets.QMainWindow):
         for name in ("_fade_anim", "_xfade_anim"):
             a = getattr(self, name, None)
             try:
-                if a is not None and \
-                        a.state() == QtCore.QAbstractAnimation.Running:
+                if a is not None and a.isVisible():      # until it is gone
                     return True
             except RuntimeError:            # deleted when it stopped
                 setattr(self, name, None)
@@ -4034,8 +4061,7 @@ class Window(QtWidgets.QMainWindow):
         """The palette, the header texts, the navigation's form; then the
         style engine (mw_qt_style.apply), when it is installed, draws the
         style's own look over the shell's plain one."""
-        before = self.centralWidget().grab() if self._motion_ok() and \
-            self.theme else None
+        before = bool(self._motion_ok() and self.theme)      # not the first look
         self.setUpdatesEnabled(False)
         try:
             self._apply_style()

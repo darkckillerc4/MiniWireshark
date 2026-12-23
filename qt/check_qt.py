@@ -1520,10 +1520,7 @@ def bare_button_checks(win, tag, name, view):
     img = None
     if win.style_name() not in ("Root", "Phosphor", "Scope"):      # the terse looks draw a stock button as bare text; the others give every button a ground of its own (a faint one in Sleek)
         return
-    for _ in range(100):                        # a page still fading in gives pale pixels: wait until the fade is gone
-        if view.graphicsEffect() is None:
-            break
-        pump(20)
+    settle(win, f"{tag}/{name}")                # a page still fading in gives pale pixels: wait until the fade is gone
     for b in view.findChildren(QtWidgets.QPushButton):
         if not b.isVisibleTo(view) or not b.isVisible() or b.objectName() != "helpAction" or b.width() < 20:
             continue
@@ -4279,7 +4276,26 @@ def n5_chrome_overlap(win):
                         fail(f"{tag}: {named(c)!r} is cut ({_visible_rect(c).height()} of {c.height()} px)")
 
 
-N5_CHECKS = [n5_chrome_overlap]
+def n5_fade(win):
+    """imp-B-R2-01: a view change shows one page. The old opacity effect was blended over what the old page had left on
+    the screen; the new page now carries no effect, only a veil of the ground colour that starts once it is painted."""
+    n5_look(win, "Scope", "Dark", [], False, 1024, 690)
+    qa.reduced_motion, keep = (lambda: False), qa.reduced_motion
+    try:
+        win.goto("timeline"); pump(600)
+        for name in ("packets", "devices", "security"):
+            win.goto(name)
+            v = win.tabs[name]
+            if v.graphicsEffect() is not None:
+                fail(f"fade/{name}: the page is drawn through a graphics effect, so the old page's pixels show through it")
+            elif not win.transitions_running():
+                fail(f"fade/{name}: no fade at all, or it was over before the page was painted")
+            settle(win, f"fade/{name}")      # 3 s: a busy Packets turn alone can take one
+    finally:
+        qa.reduced_motion = keep
+
+
+N5_CHECKS = [n5_chrome_overlap, n5_fade]
 
 
 def n5_checks(win):
