@@ -4261,7 +4261,21 @@ def n4_connections(win):
                 fail(f"{tag}: Status and Sort are on different lines")
 
 
-N4_CHECKS = [n4_connections]
+def n4_alert_pane(win):
+    """Studio "label sliced": no line of the alert card is cut by its scroll area, at 1024 and 1440, either mode."""
+    for style, theme, *ux in LOOKS:
+        for beg in (False, True):
+            n4_look(win, style, theme, ux, beg)
+            for w in (1024, 1440):
+                win.resize(w, 690 if w == 1024 else 900); win.goto("dash"); pump(60); win.goto("alerts"); pump(500)
+                v = win.tabs["alerts"]
+                for e in [c[1] for c in v.list.cells if c[1]["kind"] == "row"]:          # every alert's card, not only the first
+                    v.list.cur, v.list.sel = e["key"], {e["key"]}; v._picked = True; v._sel_changed(); pump(200)
+                    _scrollarea_label_checks(f"{style or 'Legacy'}/{w}{'/beginner' if beg else ''} {e['title'][:20]!r}", "alerts", v)
+        win.set_beginner(False)
+
+
+N4_CHECKS = [n4_connections, n4_alert_pane]
 
 
 def check(win):
