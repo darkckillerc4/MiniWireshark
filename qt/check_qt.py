@@ -3291,20 +3291,20 @@ def _dash_words(win, style, theme, w, h, beg=False):
 
 
 def studio_labels_checks(win):
-    """Studio's instruments say what they measure: Download / Upload, the ladder's full scale, the balance scope's two
-    ends; no scope for a Beginner; a narrow window keeps the packet figure as a tile."""
+    """Studio's instruments say what they measure: Download / Upload, the ladder's full scale; no balance scope (a third,
+    unlabelled display of the two rates, uns-B-R2-09); a narrow window keeps the packet figure as a tile."""
     if "Studio" not in [x[0] for x in LOOKS]:
         return
     wide = _dash_words(win, "Studio", "Dark", 1440, 900)
-    for need in ("Download", "Upload", "Balance", "more upload", "more download", "last 30 readings, bright = now"):
+    for need in ("Download", "Upload"):
         if mw.translate_text(need) not in " ".join(wide):
             fail(f"Studio dash: {need!r} is not drawn")
     if "Receive" in wide or "Send" in wide:
         fail("Studio dash: the old Receive / Send labels are drawn")
     if not any(w_.startswith(mw.translate_text("top = %d pkt/s").split("%")[0]) for w_ in wide):
         fail("Studio dash: the packet ladder prints no full scale")
-    if mw.translate_text("Balance") in _dash_words(win, "Studio", "Dark", 1440, 900, beg=True):
-        fail("Studio dash (Beginner): the balance scope is drawn")
+    if mw.translate_text("Balance") in wide:
+        fail("Studio dash: the balance scope is drawn")
     if "pkt/s" not in _dash_words(win, "Studio", "Dark", 1024, 690):
         fail("Studio dash at 1024: the packet figure is gone")
 
@@ -4392,7 +4392,77 @@ def n5_tagline(win):
             fail(f"{style}/{theme}: the header's tagline is missing after Beginner to Advanced at 1440 ({sub.width()} px)")
 
 
-N5_CHECKS = [n5_chrome_overlap, n5_fade, n5_untested, n5_site_count, n5_ok_footer, n5_capture_hints, header_one_voice_checks, n5_tagline]
+def _n5_texts(win, look, theme, w, h, beg=False, live=None):
+    """Every text the dashboard painter draws, as (string, x, y, font size, colour name)."""
+    cfg.set("appearance.mode", "Modern"); cfg.set("appearance.modern_style", look); cfg.set("appearance.theme", theme)
+    mw.set_modern("Modern", look); win.apply_style(); win.resize(w, h); pump(150); win.set_beginner(beg); win.resize(w, h)
+    win.goto("dash"); pump(500)
+    eng = qa.load_style_engine(); was = eng.text; seen = []
+    def rec(p, x, y, s_, f, col, *a, **k):
+        seen.append((str(s_), x, y, f.pixelSize() if f.pixelSize() > 0 else f.pointSizeF())); return was(p, x, y, s_, f, col, *a, **k)
+    eng.text = rec
+    try:
+        win.tabs["dash"].canvas.grab()
+    finally:
+        eng.text = was
+        if beg:
+            win.set_beginner(False); pump(150)
+    return seen
+
+
+def n5_dash_words(win):
+    """What each look's dashboard says: every reason, every scale, shares of the total, one mark for one verdict."""
+    eng = qa.load_style_engine(); t_ = lambda s: mw.translate_text(s); W = 1440
+    have = [x[0] for x in LOOKS]
+    def words(look, theme="Dark", w=W, h=900, beg=False):
+        return [s_[0] for s_ in _n5_texts(win, look, theme, w, h, beg)]
+    if "Root" in have:
+        seen = _n5_texts(win, "Root", "Dark", 1440, 900)
+        big = [s_ for s_ in seen if s_[3] >= 17]
+        if not any(s_[0] in ("!!", "ok", "--") for s_ in big):
+            fail("Root dash: the verdict has no large line with a state mark")
+        pcs = [int(s_[0].strip("<%")) for s_ in seen if re.fullmatch(r"<?\d+%", s_[0]) and s_[1] > 700 and s_[2] < 400]
+        if not pcs or sum(pcs) > 104:
+            fail(f"Root dash: the devices' SHARE is not a share of the total (figures {pcs})")
+        beg = words("Root", beg=True)
+        if not any(s_.startswith(t_("Busiest second")) for s_ in beg) or t_("Each column = 5 seconds") not in beg:
+            fail("Root dash (Beginner): 'busiest' is not told apart from the graph's 5 s columns")
+        if sum(1 for s_ in beg if re.fullmatch(r"[\d.,]+[\s\xa0]*[kMG]?[Bo]/s", s_)) < 2:
+            fail("Root dash (Beginner): the upload rows have no scale")
+    if "Studio" in have:
+        if not any(s_.startswith(t_("log scale, top %s").split("%")[0]) for s_ in words("Studio", w=1024, h=690)):
+            fail("Studio dash at 1024: the dials state no scale")
+        if t_("usual") not in words("Studio", beg=True):
+            fail("Studio dash (Beginner): the ladder has no 'usual' mark")
+    if "Scope" in have:
+        if t_("usual") not in words("Scope", beg=True):
+            fail("Scope dash (Beginner): the 'As usual' dial has no 'usual' at its middle")
+        nar = words("Scope", w=1024, h=690, beg=True)
+        if any(s_.startswith(t_("dial goes to %s").split("%")[0]) for s_ in nar):
+            fail("Scope dash at 1024 (Beginner): 'dial goes to' under a straight bar")
+        if any(t_("Speed right now") in s_ for s_ in nar):
+            fail("Scope dash at 1024 (Beginner): the two speeds are said twice")
+    if "Phosphor" in have:
+        bars = [s_ for s_ in _n5_texts(win, "Phosphor", "Dark", 1440, 900) if s_[1] > 900 and len(s_[0]) > 8 and not s_[0].strip("\u2588\u2591")]
+        if len(bars) != 3:      # down, up, packets: the busiest second is a figure
+            fail(f"Phosphor dash: {len(bars)} bars in 'Right now', the busiest second still has one")
+    if "Swiss" in have:      # three and more reasons: the status column names every one it counts
+        names = ["Printer out of reach", "Camera sends a lot", "Router is slow", "Unknown gadget here"]
+        was = eng.Data.__init__
+        def many(self, d):
+            was(self, d)
+            self.warn = [{"sev": "WARNING", "text": n_, "kind": "alert"} for n_ in names]
+        eng.Data.__init__ = many
+        try:
+            d_ = " ".join(words("Swiss", "Light", w=1920, h=1080))
+        finally:
+            eng.Data.__init__ = was
+        for n_ in names:
+            if n_ not in d_:
+                fail(f"Swiss dash: a reason the headline counts is not listed ({n_!r})")
+
+
+N5_CHECKS = [n5_chrome_overlap, n5_fade, n5_untested, n5_site_count, n5_ok_footer, n5_capture_hints, header_one_voice_checks, n5_tagline, n5_dash_words, studio_labels_checks, empty_art_checks, empty_art_distinct, dash_said_once_checks, first_start_dash_checks, scope_dash_checks]
 
 
 def n5_checks(win):

@@ -36770,6 +36770,9 @@ From → to, protocol and what it is ¦ De → vers, protocole et ce que c'est �
 websites ¦ sites web ¦ sitios web
 1 more device is listed on the Devices page. ¦ 1 autre appareil figure dans la page Appareils. ¦ Otro dispositivo aparece en la página Dispositivos.
 %d more ¦ %d de plus ¦ %d más
+log scale, top %s ¦ échelle log., max. %s ¦ escala log., máx. %s
+mark = busiest second ¦ repère = seconde de pointe ¦ marca = segundo punta
+usual ¦ d’habitude ¦ habitual
 Other (%d) ¦ Autres (%d) ¦ Otros (%d)
 Every device is one hop from your router. ¦ Chaque appareil est à un saut de votre box. ¦ Cada dispositivo está a un salto de su router.
 Red marks a device with an open alert. ¦ Le rouge signale un appareil avec une alerte ouverte. ¦ El rojo marca un dispositivo con una alerta abierta.
