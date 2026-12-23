@@ -170,19 +170,26 @@ class Sleek(M):
         nodes.sort(key=lambda n: (-n["w"], n["label"]))
         top = max([n["w"] for n in nodes] + [1]); cnt = max(1, len(nodes))
         self.rx, self.ry = .44 * (W - pw) - 40, .42 * H - 20
+        word = QRectF(cx - 56, cy + 36, 112, 20); taken = [word, QRectF(cx - 46, cy - 46, 92, 92)]   # the router and its word
         for i, n in enumerate(nodes):
             sh = n["w"] / top; n["share"] = sh
             a = -math.pi / 2 + 2 * math.pi * i / cnt + (0.3 if cnt > 2 else 0)         # one fixed slot each: links never cross
-            rr = (.62 + .38 * (i / max(1, cnt - 1))) if cnt > 1 else .7       # rank decides the distance
-            n["x"], n["y"] = cx + self.rx * rr * math.cos(a), cy + self.ry * rr * math.sin(a)
-            # M-110: a mark never covers the router or the word under it; it moves out along its own ray
+            rank = (.62 + .38 * (i / max(1, cnt - 1))) if cnt > 1 else .7             # rank decides the distance
             k = 14 + 30 * sh ** .55 + 10
-            word = QRectF(cx - 56, cy + 36, 112, 20)
-            for _ in range(16):
-                box = QRectF(n["x"] - k, n["y"] - k, 2 * k, 2 * k)
-                if not box.intersects(word) and math.hypot(n["x"] - cx, n["y"] - cy) >= k + 44:
-                    break
-                n["x"] += 8 * math.cos(a); n["y"] += 8 * math.sin(a)
+            lw = 7.0 * (len(n["label"]) + 9)                                          # the word under the mark, with its figure
+
+            def at(f, k=k, a=a, lw=lw):
+                x, y = cx + self.rx * f * math.cos(a), cy + self.ry * f * math.sin(a)
+                return x, y, [QRectF(x - k, y - k, 2 * k, 2 * k), QRectF(x - lw / 2, y + k - 4, lw, 18)]
+
+            def free(f, k=k, at=at):
+                x, y, boxes = at(f)
+                return (math.hypot(x - cx, y - cy) >= k + 44 and boxes[1].bottom() < H - 36 and boxes[0].top() > 2
+                        and not any(b.intersects(o) for b in boxes for o in taken))
+            # M-110: a mark never covers the router, another mark or a word; it moves along its own ray
+            f = next((rank + d for d in (0, .08, -.08, .16, -.16, .24, -.24, .32, -.32, .4) if free(rank + d)), rank)
+            n["x"], n["y"], boxes = at(f)
+            taken += boxes
         return (cx, cy)
 
     def edges(self, ink, nodes, r, sel):
