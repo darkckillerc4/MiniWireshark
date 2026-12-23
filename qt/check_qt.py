@@ -3716,6 +3716,33 @@ def n2_alert_selected(win):
         win.set_beginner(False); pump(100)
 
 
+def n2_alert_words(win):
+    """R2 (brutal-R2-05): no alert tells the reader to open what already stands beside the advice; the remote access
+    advice says what to do if it was NOT expected; all of it is translated; "an SSH"."""
+    import mw_qt_tabs_net_text as nt
+    al = [a for a in win.ctl.model.alerts.alerts.values()] if hasattr(win.ctl, "model") else []
+    al = al or list(win.tabs["alerts"].model.alerts.alerts.values())
+    for a in al:
+        if "a SSH " in (a.observed or ""):
+            fail(f"alerts: {a.observed!r}")
+    steps = [nt.GENERIC[1]]
+    for reason in ("x offers remote access (SSH)", "x offers remote access (Remote Desktop (RDP))", "x offers remote access (Telnet)"):
+        for mine in (True, False):
+            for system in ("win32", "darwin", "linux"):
+                a = type("A", (), dict(kind="remote_access", reason=reason))()
+                got = nt.steps_for(a, mine, system)
+                steps.append(got)
+                if not got[-1].startswith("If not"):
+                    fail(f"alerts: remote access advice says nothing for the unexpected case ({got})")
+    for st_ in steps:
+        for s_ in st_:
+            if "Open the details to see" in s_:
+                fail(f"alerts: the advice points at what is already on screen: {s_!r}")
+            for loc in ("fr", "es"):
+                if mw.translate_text(s_, loc) == s_:
+                    fail(f"alerts: advice not translated ({loc}): {s_!r}")
+
+
 def check(win):
     if os.environ.get("MW_N2_ONLY"):
         pump(int(float(os.environ.get("MW_SETTLE", "0")) * 1000))
@@ -4007,7 +4034,7 @@ def check(win):
     app.quit()
 
 
-N2_CHECKS = [n2_list_cuts, n2_alert_selected]
+N2_CHECKS = [n2_list_cuts, n2_alert_selected, n2_alert_words]
 
 
 def main():

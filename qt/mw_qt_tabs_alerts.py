@@ -708,7 +708,10 @@ class AlertsView(QtTab):
             self.card.setVisible(False); self.list.relayout(); return
         self.card.setVisible(True)
         info = txt().MEANING.get(a.kind, txt().GENERIC)
-        steps = [T(s) for s in info[1]]
+        dev = self.model.registry.by_key.get(a.device_key)
+        mine = a.reason.startswith("This computer ") or bool(
+            dev and (dev.device_class == "This computer" or (dev.ip and dev.ip in self.model.my_ips)))
+        steps = [T(s) for s in txt().steps_for(a, mine)]
         seen = (a.observed or "").strip()
         self.card.show_entry(d, steps, d["meaning"], seen, d["act_label"] if "act_label" in d else T("Show details"), a.acknowledged)
         e = next((c[1] for c in self.list.cells if c[1].get("key") == k and c[1].get("kind") == "row"), None)

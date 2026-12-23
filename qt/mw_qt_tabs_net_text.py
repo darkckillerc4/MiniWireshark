@@ -4,6 +4,8 @@ Every string is an English key: callers translate with T() at use. `MEANING[kind
 (what it means, [what to do, 1 to 3 steps], where the main action goes).
 """
 
+import sys
+
 MEANING = {
     "new_device": ("A device joined your network that this program had not seen before. Usually it is a phone, TV or guest you let in.",
                    ["Check the device name and maker below.", "If you know it, press Mark as seen.", "If you do not, change your Wi-Fi password."], "device"),
@@ -49,7 +51,33 @@ MEANING = {
                         ["Unplug extra network cables between switches.", "Restart the switch or router."], "device"),
 }
 GENERIC = ("Something looked different from this network's normal behaviour. That does not mean you have been hacked.",
-           ["Open the details to see what was seen.", "If it is expected, press Mark as seen."], "device")
+           ["Check that you know this device and expected this.", "If you did, press Mark as seen. If not, disconnect the device."],
+           "device")
+
+# Remote access: what to do depends on where it is and which service. "What was seen" stands beside these steps.
+TURN_OFF = {        # this computer, by service and system
+    ("SSH", "win32"): "If not, turn it off: Windows Settings > System > Optional features > OpenSSH Server.",
+    ("SSH", "darwin"): "If not, turn it off: System Settings > General > Sharing > Remote Login.",
+    ("SSH", "linux"): "If not, turn it off: stop the SSH service on this computer.",
+    ("RDP", "win32"): "If not, turn it off: Windows Settings > System > Remote Desktop.",
+}
+
+
+def steps_for(alert, mine, system=sys.platform):
+    """The "What to do" steps of an alert, as English keys. `mine`: the alert is about this computer."""
+    if alert.kind != "remote_access":
+        return MEANING.get(alert.kind, GENERIC)[1]
+    reason = alert.reason or ""
+    svc = "SSH" if "SSH" in reason else "RDP" if "RDP" in reason else ""
+    if not mine:
+        return ["Did you set up remote access on that device? Then press Mark as seen.",
+                "If not, turn it off in the device's settings, or disconnect it."]
+    ask = {"SSH": "Do you use remote login (SSH) on this computer? Then press Mark as seen.",
+           "RDP": "Do you use Remote Desktop on this computer? Then press Mark as seen."}.get(
+               svc, "Do you use remote access on this computer? Then press Mark as seen.")
+    off = TURN_OFF.get((svc, "linux" if system.startswith("linux") else system),
+                       "If not, turn it off in this computer's settings.")
+    return [ask, off]
 
 DISCLAIMER = "An alert means something looked different. It does not mean you have been hacked."
 

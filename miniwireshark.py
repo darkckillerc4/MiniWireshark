@@ -28147,7 +28147,7 @@ class NetworkModel:
                     svc = REMOTE_ACCESS_PORTS[sp]
                     self._alert(self.alerts.remote_access(
                         src_dev.display_name(), src_dev.key, svc,
-                        f"It accepted a {svc} connection (port {sp}) from "
+                        f"It accepted {'an' if svc == 'SSH' else 'a'} {svc} connection (port {sp}) from "
                         f"{dip}."))
             if fl & 0x01:
                 if out_dir:
@@ -36703,6 +36703,18 @@ sites using QUIC, a newer encrypted way of connecting, keep their name hidden un
 Telnet (typing commands on another device) and FTP (copying files) are old methods that send everything, even passwords, so others on the network can read it. Plain POP3/IMAP e-mail does the same. Use the secure versions. ¦ Telnet (taper des commandes sur un autre appareil) et FTP (copier des fichiers) sont d’anciennes méthodes qui envoient tout, même les mots de passe, de façon lisible par d’autres sur le réseau. L’e-mail POP3/IMAP sans chiffrement fait pareil. Utilisez les versions sécurisées. ¦ Telnet (escribir órdenes en otro dispositivo) y FTP (copiar archivos) son métodos antiguos que envían todo, incluso las contraseñas, de forma que otros en la red pueden leerlo. El correo POP3/IMAP sin cifrar hace lo mismo. Use las versiones seguras.
 How the visits are shared ¦ Comment les visites sont réparties ¦ Cómo se reparten las visitas
 Open (state) ¦ Ouverte ¦ Abierta
+Check that you know this device and expected this. ¦ Vérifiez que vous connaissez cet appareil et que c'était prévu. ¦ Compruebe que conoce este dispositivo y que esto era previsto.
+If you did, press Mark as seen. If not, disconnect the device. ¦ Si oui, appuyez sur Marquer comme vu. Sinon, déconnectez l'appareil. ¦ Si es así, pulse Marcar como visto. Si no, desconecte el dispositivo.
+If not, turn it off: Windows Settings > System > Optional features > OpenSSH Server. ¦ Sinon, désactivez-le : Paramètres Windows > Système > Fonctionnalités facultatives > Serveur OpenSSH. ¦ Si no, desactívelo: Configuración de Windows > Sistema > Características opcionales > Servidor OpenSSH.
+If not, turn it off: System Settings > General > Sharing > Remote Login. ¦ Sinon, désactivez-le : Réglages Système > Général > Partage > Session à distance. ¦ Si no, desactívelo: Ajustes del Sistema > General > Compartir > Sesión remota.
+If not, turn it off: stop the SSH service on this computer. ¦ Sinon, désactivez-le : arrêtez le service SSH sur cet ordinateur. ¦ Si no, desactívelo: detenga el servicio SSH en este equipo.
+If not, turn it off: Windows Settings > System > Remote Desktop. ¦ Sinon, désactivez-le : Paramètres Windows > Système > Bureau à distance. ¦ Si no, desactívelo: Configuración de Windows > Sistema > Escritorio remoto.
+Did you set up remote access on that device? Then press Mark as seen. ¦ Avez-vous configuré l'accès à distance sur cet appareil ? Alors appuyez sur Marquer comme vu. ¦ ¿Configuró usted el acceso remoto en ese dispositivo? Entonces pulse Marcar como visto.
+If not, turn it off in the device's settings, or disconnect it. ¦ Sinon, désactivez-le dans les réglages de l'appareil, ou déconnectez-le. ¦ Si no, desactívelo en los ajustes del dispositivo, o desconéctelo.
+Do you use remote login (SSH) on this computer? Then press Mark as seen. ¦ Utilisez-vous la connexion à distance (SSH) sur cet ordinateur ? Alors appuyez sur Marquer comme vu. ¦ ¿Usa el acceso remoto (SSH) en este equipo? Entonces pulse Marcar como visto.
+Do you use Remote Desktop on this computer? Then press Mark as seen. ¦ Utilisez-vous le Bureau à distance sur cet ordinateur ? Alors appuyez sur Marquer comme vu. ¦ ¿Usa el Escritorio remoto en este equipo? Entonces pulse Marcar como visto.
+Do you use remote access on this computer? Then press Mark as seen. ¦ Utilisez-vous l'accès à distance sur cet ordinateur ? Alors appuyez sur Marquer comme vu. ¦ ¿Usa el acceso remoto en este equipo? Entonces pulse Marcar como visto.
+If not, turn it off in this computer's settings. ¦ Sinon, désactivez-le dans les réglages de cet ordinateur. ¦ Si no, desactívelo en los ajustes de este equipo.
 Likely %s ¦ %s probable ¦ %s probable
 Possibly %s ¦ %s possible ¦ %s posible
 Full meter = busiest site (contacted %d times). ¦ Vu-mètre plein = site le plus contacté (%d fois). ¦ Medidor lleno = sitio más contactado (%d veces).
