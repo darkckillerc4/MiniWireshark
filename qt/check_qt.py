@@ -4473,7 +4473,22 @@ def n7_scope_dials(win):
     mw.set_locale(was)
 
 
-N7_CHECKS = [n7_map_live, n7_share_bars, n7_share_closes, n7_menu_arrows, n7_studio_hosts, n7_alert_evidence, n7_scope_dials]
+def n7_map_room(win):
+    """sizes-17: on a 2560 screen the Swiss and Root maps grow with the room."""
+    for style, theme, *ux in LOOKS:
+        if style not in ("Swiss", "Root"):
+            continue
+        n4_look(win, style, theme, ux)
+        win.resize(2560, 1440); win.goto("map"); pump(600)
+        v = win.tabs["map"]; v._sig = None; v.refresh(); pump(500)
+        h = v.scroll.viewport().height()
+        low = max((n["y"] for n in v.canvas.nodes), default=0)
+        if low < h * .36:
+            fail("%s/2560/map: the drawing stays in the top of the page (%d of %d)" % (style, low, h))
+    win.resize(1440, 900)
+
+
+N7_CHECKS = [n7_map_room, n7_map_live, n7_share_bars, n7_share_closes, n7_menu_arrows, n7_studio_hosts, n7_alert_evidence, n7_scope_dials]
 
 
 def n7_checks(win):

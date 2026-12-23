@@ -133,6 +133,7 @@ def zoom(W, H):
 class M:
     beg = False
     pad = 24
+    grows, k_ = False, 1.0       # grows: the whole drawing is enlarged with a large canvas (place() and paint() do it)
 
     def place(self, nodes, W, H):
         return ring_place(nodes, W, H)
@@ -561,6 +562,7 @@ class Swiss(M):
     """A schematic: the router block at the top, one black trunk down from it, the devices hanging left and right in turn, each a
     ruled row with a tick to the trunk. It shows who hangs on the router (not cables). A long list makes a taller page."""
     TOP = 108
+    grows = True
 
     def place(self, nodes, W, H):
         cx = W / 2
@@ -580,7 +582,10 @@ class Swiss(M):
                 nd["x"], nd["y"] = x + rw / 2, y + rh / 2
             y += rh + 12
         self.need_h = int(y + 56)
-        return (cx, 48)
+        self.off = off = max(0, (H - self.need_h) * .4)          # a short list sits in the middle of a tall page
+        for nd in nodes:
+            nd["hit"].translate(0, off); nd["y"] += off
+        return (cx, 48 + off)
 
     def name_lines(self, nd, rw):
         eng = B().eng()
@@ -626,6 +631,7 @@ class Swiss(M):
 # ------------------------------------------------------------------ Root: tree
 class Root(M):
     LH = 22
+    grows = True
 
     def place(self, nodes, W, H):
         order = sorted(nodes, key=lambda n: (GROUPS.get(n["kind"], "iot"), n["label"].lower()))
@@ -854,7 +860,21 @@ def place(style, nodes, W, H):
     m = get(style); m.nodes = nodes
     for i, n in enumerate(nodes):
         n["i"] = i + 1
-    return m.place(nodes, W, H)
+    k = m.k_ = zoom(W, H) if m.grows else 1.0
+    r = m.place(nodes, W / k, H / k)
+    if k > 1:
+        for n in nodes:
+            _scale(n, k)
+        if getattr(m, "need_h", 0):
+            m.need_h = int(m.need_h * k)
+    return (r[0] * k, r[1] * k)
+
+
+def _scale(n, k):
+    n["x"] *= k; n["y"] *= k
+    q = n.get("hit")
+    if q is not None:
+        n["hit"] = QRectF(q.x() * k, q.y() * k, q.width() * k, q.height() * k)
 
 
 def paint(ink, style, nodes, r, sel, W, H, legend=False, beg=False):
@@ -862,12 +882,25 @@ def paint(ink, style, nodes, r, sel, W, H, legend=False, beg=False):
         ink.t = dict(ink.t, accent=ink.t["muted"])
     t = ink.t; m = get(style); m.nodes = nodes; m.beg = beg
     ink.rect(QRectF(0, 0, W, H), t["bg"])
-    m.bg(ink, W, H, r)
-    m.edges(ink, nodes, r, sel)
-    m.router(ink, r)
+    k = m.k_ if m.grows else 1.0
+    screen = [(n, n["x"], n["y"], n.get("hit")) for n in nodes]
+    ink.p.save()
+    if k > 1:                                              # drawn in the layout's own units; the canvas keeps screen ones
+        ink.p.scale(k, k)
+        for n in nodes:
+            _scale(n, 1.0 / k)
+    lw, lh, lr = W / k, H / k, (r[0] / k, r[1] / k)
+    m.bg(ink, lw, lh, lr)
+    m.edges(ink, nodes, lr, sel)
+    m.router(ink, lr)
     for n in sorted(nodes, key=lambda n: n["key"] == sel):
-        m.node(ink, n, r, n["key"] == sel)
-    m.fg(ink, W, H, r)
+        m.node(ink, n, lr, n["key"] == sel)
+    m.fg(ink, lw, lh, lr)
+    ink.p.restore()
+    for n, x, y, hit in screen:
+        n["x"], n["y"] = x, y
+        if hit is not None:
+            n["hit"] = hit
     # the legend is one small "?" on the map (a popover), never a paragraph under it
     lab_ = "?  " + T("How to read this map")
     qw = ink.tw(lab_, 12, True) + 26
