@@ -2859,7 +2859,7 @@ def _info_column_check(win, tag):
     """The plain-English Info column is not the one that is cut (M-118): at 1440 px it keeps room for a sentence."""
     if "packets" not in win.visible_names():
         return
-    win.goto("packets"); pump(200)
+    win.goto("packets"); pump(600)          # a short-to-tall resize rebuilds the panes after the switch (Scope)
     view = win.tabs["packets"]
     t = view.table
     if view._mode in view.ONE_COL or t.isColumnHidden(7):
