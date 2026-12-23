@@ -4376,7 +4376,23 @@ def n5_capture_hints(win):
                 fail(f"{tag}: the card box cuts {box.currentText()!r} ({need} px in {field})")
 
 
-N5_CHECKS = [n5_chrome_overlap, n5_fade, n5_untested, n5_site_count, n5_ok_footer, n5_capture_hints]
+def n5_tagline(win):
+    """A look applied in Beginner and then switched to Advanced shows its tagline at 1440 (Root's was missing)."""
+    for style, theme in (("Root", "Dark"), ("Phosphor", "Dark"), ("Swiss", "Light"), ("Sleek", "Light")):
+        n5_look(win, style, theme, []); win.goto("devices"); pump(300)
+        for look, beg in (("Sleek", None), (None, True), (style, None), (None, False)):      # no turn of the event loop between
+            if look:
+                cfg.set("appearance.modern_style", look); cfg.set("appearance.theme", theme if look == style else "Light")
+                mw.set_modern("Modern", look); win.apply_style()
+            else:
+                win.set_beginner(beg)
+        pump(500)
+        sub = win.hdr_subtitle
+        if not sub.isVisible() or sub.width() < sub.fontMetrics().horizontalAdvance(sub.text()):
+            fail(f"{style}/{theme}: the header's tagline is missing after Beginner to Advanced at 1440 ({sub.width()} px)")
+
+
+N5_CHECKS = [n5_chrome_overlap, n5_fade, n5_untested, n5_site_count, n5_ok_footer, n5_capture_hints, header_one_voice_checks, n5_tagline]
 
 
 def n5_checks(win):

@@ -3128,9 +3128,11 @@ class Window(QtWidgets.QMainWindow):
             *((12, 8, 16, 8) if one else (16, 8, 16, 8)))
         if one == inside and getattr(self, "_header_form", None) == \
                 (self.style_name(), one):
+            self._show_tagline(one)
             return
         self.root_layout.removeWidget(bar)
         self._arrange_header(one)
+        self._show_tagline(one)
         bar.layout().setContentsMargins(*((4, 0, 4, 0) if one else
                                           (16, 6, 16, 6)))
         bar.setProperty("inHeader", one)
@@ -3185,15 +3187,19 @@ class Window(QtWidgets.QMainWindow):
         room = min(box.maximumWidth(), max(box.width(), box.minimumWidth())) - 44      # the frame and the chevron
         box.setItemText(0, full if box.fontMetrics().horizontalAdvance(full) <= room else T("Automatic"))
 
+    def _show_tagline(self, one):
+        """Asked again once the row's parts are arranged: after Beginner's
+        one row, the old list of parts had left the tagline hidden."""
+        self.hdr_subtitle.setVisible(self.width() >= 1100 and not one and
+                                     "sub" in getattr(self, "_hdr_tokens", {"sub"}))
+
     def _fit_header(self):
         """Narrow window: the key hints leave the header buttons (they stay
         in the tooltips), so nothing is cut."""
         one = self._merged_row()                        # the one row
         wide = self.width() >= 1180 and bool(self.style_name())  # Tk: none
-        tk = getattr(self, "_hdr_tokens", {"key", "sub"})
         self.search_key.setVisible(False)       # Ctrl+K stays in the tooltip
-        self.hdr_subtitle.setVisible(self.width() >= 1100 and not one and
-                                     "sub" in tk)
+        self._show_tagline(one)
         self.hdr_title.setVisible(self._chrome_level < 2)
         sk = self.shortcut_text("settings") or "Ctrl+,"
         legacy = not self.style_name()      # Tk's own words there
