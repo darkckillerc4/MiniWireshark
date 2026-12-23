@@ -80,6 +80,7 @@ class DetailCard(QtWidgets.QFrame):
         sc.setStyleSheet("QScrollArea, QScrollArea > QWidget > QWidget#alertDetailInner { background: transparent; }")
         inner = Sheet(self); inner.setAutoFillBackground(False); inner.setObjectName("alertDetailInner")
         sc.setWidget(inner); outer.addWidget(sc, 100); self.scroll = sc; self.inner = inner
+        inner.installEventFilter(self)
         lay = QtWidgets.QGridLayout(inner); lay.setVerticalSpacing(8); lay.setHorizontalSpacing(28)
         self.lay = lay
         self.sev = QtWidgets.QLabel()
@@ -160,8 +161,9 @@ class DetailCard(QtWidgets.QFrame):
         "What was seen" section (Details shows it)."""
         seen = self.parts["seen"]
         seen.setVisible(True); self._spread(False); self.lay.invalidate()
-        w = max(200, self.scroll.viewport().width())
-        h = self.lay.totalHeightForWidth(w)
+        w = max(200, self.width() - 4)          # from the card: the scroll area inside may still have its old width
+        h = max(self.lay.totalHeightForWidth(w), self.inner.height() if self.inner.height() > self.scroll.viewport().height()
+                and abs(self.inner.width() - w) <= 12 else 0)      # the sheet as laid out, where that is already taller
         if h <= 0:
             return
         fixed = self.foot.heightForWidth(max(200, self.width() - 4)) + 16      # margins, gaps and the note's foot margin
@@ -183,6 +185,13 @@ class DetailCard(QtWidgets.QFrame):
             self.lay.removeWidget(self.parts["do"])
             self.lay.addWidget(self.parts["do"], r, c, 1, span, Qt.AlignTop)
             self.inner.update()
+
+    def eventFilter(self, obj, ev):
+        # the words can grow after the last fit (a wrap settles late): a sheet that then overflows is fitted again
+        if obj is self.inner and ev.type() == QtCore.QEvent.Resize and not self.parts["seen"].isHidden() \
+                and self.inner.height() > self.scroll.viewport().height():
+            QtCore.QTimer.singleShot(0, self.fit_text)
+        return False
 
     def resizeEvent(self, ev):
         super().resizeEvent(ev)
