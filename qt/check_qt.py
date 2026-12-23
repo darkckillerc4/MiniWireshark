@@ -3174,9 +3174,9 @@ def m4b_checks(win):
         for w, h in ((1024, 700), (1440, 900)):
             win.resize(w, h); win.goto("websites"); pump(500)
             v = win.tabs["websites"]
-            mid = [q.mapTo(v, QtCore.QPoint(0, q.height() // 2)).y() for q in (v.sort, v.local)]
+            mid = [q.mapTo(v, QtCore.QPoint(0, q.height() // 2)).y() for q in (v.sort, v.more)]
             if abs(mid[0] - mid[1]) > 16:
-                fail(f"{style} websites {w}: Local services stands alone under Sort")
+                fail(f"{style} websites {w}: More stands alone under Sort")
 
 
 def state_contrast_checks(win):
@@ -4024,6 +4024,234 @@ def check(win):
         for f in (wide_nav_checks, packets_checks, timeline_head_checks):
             f(win)
         show_speed_checks(win)
+
+
+def n2_list_cuts(win):
+    """R2: no cell of the four device / traffic lists ends in "…" (a count, a duration, a name of the demo network, the
+    "used by" list, a guess), at 1024 and 1440, Beginner and Advanced; the empty titles of a first start are translated."""
+    import mw_qt_tabs_internet as inet
+    import mw_qt_tabs_devices as devs
+    for cls in (devs.DevicesView, inet.WebsitesView, inet.ConnectionsView, inet.RemoteView):
+        for loc in ("fr", "es"):
+            if mw.translate_text(cls.empty_title, loc) == cls.empty_title:
+                fail(f"{cls.name}: the empty title {cls.empty_title!r} is not translated ({loc})")
+    eng = qa.load_style_engine()
+    orig, got, cur = eng.fit, {}, [None]
+
+    def fit(s, f, w, mode="right"):
+        r = orig(s, f, w, mode)
+        fr = sys._getframe(1)
+        if fr.f_code.co_name == "wrap":         # the elided last line of a wrapped text: the painter is wrap's caller
+            fr = fr.f_back
+        src = fr.f_code.co_filename
+        if r != s and mode == "right" and cur[0] and ("lists_paint" in src or "tabs_devices" in src):
+            got.setdefault(s, cur[0])
+        return r
+    eng.fit = fit
+    try:
+        for style, theme, *ux in LOOKS:
+            if not style:
+                continue
+            cfg.set("appearance.mode", "Modern"); cfg.set("appearance.modern_style", style); cfg.set("appearance.theme", theme)
+            mw.set_modern("Modern", style); win.apply_style()
+            for beg in (False, True):
+                win.set_beginner(beg); pump(100)
+                for w, h in ((1024, 690), (1440, 900)):
+                    win.resize(w, h); pump(200)
+                    for name in ("devices", "websites", "connections", "remote"):
+                        if name not in win.visible_names():
+                            continue
+                        win.goto(name); pump(120)
+                        with qa.gate():
+                            win.tabs[name].refresh()
+                        pump(80)
+                        cur[0] = f"{style}/{w}{'/beginner' if beg else ''}/{name}"
+                        win.tabs[name].list.viewport().grab()       # the rows; the prose under a list wraps and is checked elsewhere
+                        cur[0] = None
+            win.set_beginner(False); pump(100)
+    finally:
+        eng.fit = orig
+    for s, where in list(got.items())[:40]:
+        fail(f"{where}: a list cell is cut: {s!r}")
+
+
+def n2_alert_selected(win):
+    """R2: the alert the sheet describes is on screen, whole, with its group head when it is the first one: after a fresh
+    open, a smaller and a larger window, a look change, and after another alert was chosen (brutal-R2-03, sizes-R2-05)."""
+    def judge(tag):
+        v = win.tabs["alerts"]
+        b = v.list
+        cur = next((c for c in b.cells if c[1].get("key") == b.cur), None)
+        if cur is None:
+            return
+        off, H = b.verticalScrollBar().value(), b.viewport().height()
+        top, bot = cur[0].top() - off, cur[0].bottom() - off
+        if top < -1 or (bot > H + 1 and cur[0].height() <= H):
+            fail(f"{tag}/alerts: the selected alert is out of view (row {top:.0f}..{bot:.0f} of a {H} px list)")
+        first = next(c for c in b.cells if c[1]["kind"] != "head")
+        if first is cur and off and cur[0].bottom() <= H:
+            fail(f"{tag}/alerts: the first alert is selected and its group head is scrolled off ({off} px)")
+
+    for style, theme, *ux in LOOKS:
+        cfg.set("appearance.ux", ux[0] if ux else "Old"); cfg.set("appearance.mode", "Modern" if style else "Legacy")
+        cfg.set("appearance.modern_style", style or "Sleek"); cfg.set("appearance.theme", theme)
+        mw.set_modern("Modern" if style else "Legacy", style or "Sleek"); win.apply_style()
+        tag = f"{style or 'Legacy'}/{theme}"
+        for beg in (False, True):
+            win.set_beginner(beg); win.resize(1440, 900); win.goto("alerts"); pump(400)
+            judge(f"{tag}/1440{beg and '/beginner' or ''}")
+            win.resize(1024, 690); pump(400)
+            judge(f"{tag}/1440->1024{beg and '/beginner' or ''}")
+            win.goto("dash"); pump(100); win.goto("alerts"); pump(400)
+            judge(f"{tag}/1024{beg and '/beginner' or ''}")
+            v = win.tabs["alerts"]
+            mids = [c.mapTo(v, QtCore.QPoint(0, c.height() // 2)).y() for c in (v.ack, v.review, v.ackb, v.more)
+                    if c.isVisibleTo(v)]
+            if style and max(mids) - min(mids) > 16:       # fr wrapped "More" alone under the bar: 58 px less list
+                fail(f"{tag}/1024: the alerts filter bar takes more than one row")
+        win.set_beginner(False); pump(100)
+
+
+def n2_alert_words(win):
+    """R2 (brutal-R2-05): no alert tells the reader to open what already stands beside the advice; the remote access
+    advice says what to do if it was NOT expected; all of it is translated; "an SSH"."""
+    import mw_qt_tabs_net_text as nt
+    al = [a for a in win.ctl.model.alerts.alerts.values()] if hasattr(win.ctl, "model") else []
+    al = al or list(win.tabs["alerts"].model.alerts.alerts.values())
+    for a in al:
+        if "a SSH " in (a.observed or ""):
+            fail(f"alerts: {a.observed!r}")
+    steps = [nt.GENERIC[1]]
+    for reason in ("x offers remote access (SSH)", "x offers remote access (Remote Desktop (RDP))", "x offers remote access (Telnet)"):
+        for mine in (True, False):
+            for system in ("win32", "darwin", "linux"):
+                a = type("A", (), dict(kind="remote_access", reason=reason))()
+                got = nt.steps_for(a, mine, system)
+                steps.append(got)
+                if not got[-1].startswith("If not"):
+                    fail(f"alerts: remote access advice says nothing for the unexpected case ({got})")
+    for st_ in steps:
+        for s_ in st_:
+            if "Open the details to see" in s_:
+                fail(f"alerts: the advice points at what is already on screen: {s_!r}")
+            for loc in ("fr", "es"):
+                if mw.translate_text(s_, loc) == s_:
+                    fail(f"alerts: advice not translated ({loc}): {s_!r}")
+
+
+def n2_list_controls(win):
+    """R2 (brutal-R2-06, -08): no button in the list toolbars that can never be pressed; "Newest first" is by the start."""
+    import mw_qt_tabs_devices as devs
+    for name in ("devices", "websites", "connections", "remote"):
+        win.set_beginner(False); win.goto(name); pump(300)
+        v = win.tabs[name]
+        for b in v.findChildren(QtWidgets.QPushButton):
+            if b.isVisibleTo(v) and not b.isEnabled() and devs.T(devs.CLASSIC) in (b.toolTip(), b.accessibleDescription()) \
+                    or b.isVisibleTo(v) and b.accessibleDescription() == qa.NOT_YET_text():
+                fail(f"{name}: a button that can never be pressed: {b.text()!r}")
+    v = win.tabs["connections"]
+    v.sort.setCurrentIndex(0)
+    started = [win.tabs["connections"].model.flows.get(d["key"]).first_seen for d in v.rows()]
+    if started != sorted(started, reverse=True):
+        fail("connections: 'Newest first' is not in the order the connections started")
+
+
+def n2_alert_marked(win):
+    """R2 (usr-adv-R2-05): the selected alert is told from the others at 3:1: the same rows drawn with and without the
+    selection differ by that much over at least a 2 x 20 px mark."""
+    for style, theme, *ux in LOOKS:
+        cfg.set("appearance.ux", ux[0] if ux else "Old"); cfg.set("appearance.mode", "Modern" if style else "Legacy")
+        cfg.set("appearance.modern_style", style or "Sleek"); cfg.set("appearance.theme", theme)
+        mw.set_modern("Modern" if style else "Legacy", style or "Sleek"); win.apply_style()
+        win.set_beginner(False); win.resize(1440, 900); win.goto("alerts"); pump(400)
+        b = win.tabs["alerts"].list
+        win.tabs["alerts"].setFocus(); b.clearFocus()
+        if b.inline is not None and not b.inline.isHidden():
+            continue                                # the card opens under its row: that is the mark
+        sel = set(b.sel)
+        on = b.viewport().grab().toImage()
+        b.sel = set(); b.viewport().update(); off = b.viewport().grab().toImage()
+        b.sel = sel; b.viewport().update()
+        n = 0
+        for x in range(0, on.width()):
+            for y in range(0, on.height()):
+                a, c = on.pixel(x, y), off.pixel(x, y)
+                if a != c and mw.wcag_contrast(QtGui.QColor(a).name(), QtGui.QColor(c).name()) >= 3:
+                    n += 1
+        if n < 40:
+            fail(f"{style or 'Legacy'}/{theme}: the selected alert is not marked at 3:1 ({n} px)")
+
+
+def n2_health_head(win):
+    """R2 (usr-beg-R2-05): the names of what needs a look stand right after that count, never after "not checked yet"."""
+    import mw_qt_tabs_network as net
+    win.set_beginner(True); win.goto("health"); pump(600)
+    said = " ".join(x.text() for x in win.findChildren(QtWidgets.QLabel) if x.isVisible())
+    bad = [e for e in win.tabs["health"].list.entries if e["kind"] == "row" and e["sev"] in ("danger", "warning")]
+    for loc_word in (net.T("%d not checked yet").split("%d")[-1].strip(),):
+        if bad and loc_word + ":" in said:
+            fail(f"health head: the failing check is named after {loc_word!r}")
+    win.set_beginner(False)
+
+
+def n2_list_blank(win):
+    """R2 (brutal-R2-04): a tall-cell list that scrolls has no strip of nothing under its last whole row; the Studio rack
+    shows every device at 1024."""
+    for style, theme, *ux in LOOKS:
+        if not style:
+            continue
+        cfg.set("appearance.mode", "Modern"); cfg.set("appearance.modern_style", style); cfg.set("appearance.theme", theme)
+        mw.set_modern("Modern", style); win.apply_style(); win.set_beginner(False); win.resize(1024, 690); pump(200)
+        for name in ("devices", "websites", "remote"):
+            win.goto(name); pump(500)
+            v = win.tabs[name]
+            lv = v.list
+            n = lv.model().rowCount()
+            if n < 2 or v.cell.height() < 60 or not lv.isVisibleTo(v):
+                continue
+            last = lv.visualRect(lv.model().index(n - 1, 0))
+            h = lv.viewport().height() + lv.viewportMargins().bottom()
+            if last.bottom() > h + 2:                       # it scrolls
+                if style == "Studio" and name == "devices":
+                    fail(f"{style}/{name}: a strip is out of sight at 1024 ({n} devices)")
+                whole = [lv.visualRect(lv.model().index(i, 0)) for i in range(n)]
+                end = max([r.bottom() for r in whole if r.bottom() <= h] or [0])
+                if h - end >= 60:
+                    fail(f"{style}/{name}: {h - end} px of nothing under the last whole row of a scrolling list")
+
+
+def n2_idle_start(win):
+    """R2 (brutal-R2-14): before anything is watched, the empty Devices, Map and Websites pages offer Start watching and
+    the demo beside it, and their body does not repeat the headline. Leaves the demo, so it runs last."""
+    cfg.set("appearance.mode", "Modern"); cfg.set("appearance.modern_style", "Sleek"); cfg.set("appearance.theme", "Light")
+    mw.set_modern("Modern", "Sleek"); win.apply_style(); win.resize(1440, 900); pump(200)
+    if win.tabs["devices"].ctl.data_mode == "demo":
+        win.toggle_demo(); pump(1500)
+    seen = 0
+    for name in ("devices", "map", "websites", "connections", "remote"):
+        win.goto(name); pump(600)
+        v = win.tabs.get(name)
+        e = getattr(v, "empty", None)
+        if e is None or not e.isVisibleTo(v):
+            continue
+        seen += 1
+        demo = getattr(e, "demo2", None)
+        if e.button.text() != qa.T("Start watching") or demo is None or not demo.isVisibleTo(v):
+            fail(f"idle {name}: the empty page offers {e.button.text()!r}, not Start watching with the demo beside it")
+        if e.body.text().startswith(e.title.text()):
+            fail(f"idle {name}: the line under {e.title.text()!r} says it again")
+    if not seen:
+        fail("idle: no view showed an empty page after leaving the demo")
+
+
+def check(win):
+    if os.environ.get("MW_N2_ONLY"):
+        pump(int(float(os.environ.get("MW_SETTLE", "0")) * 1000))
+        for f in N2_CHECKS:
+            if not os.environ.get("MW_N2_PICK") or f.__name__ in os.environ["MW_N2_PICK"].split(","):
+                f(win)
+        if os.environ.get("MW_N2_PICK") in (None, "", "n2_idle_start"):
+            n2_idle_start(win)
         app.quit()
         return
     if os.environ.get("MW_M4A_ONLY"):
@@ -4130,6 +4358,8 @@ def check(win):
     switch_stays_put_checks(win)
     terminal_chrome_checks(win)
     scope_dash_checks(win)
+    for f in N2_CHECKS:
+        f(win)
     pump(int(float(os.environ.get("MW_SETTLE", "0")) * 1000))      # the demo's late device (45 s) joins before any look is judged: the 7-tile Map is the tight one
     for style, theme, *ux in LOOKS:
         cfg.set("appearance.ux", ux[0] if ux else "Old")
@@ -4332,7 +4562,11 @@ def check(win):
     if FOCUS_STATS["tested"] < 0.5 * FOCUS_STATS["asked"]:
         fail("the focus-ring probe could not run on half of the controls "
              "(is the window active?)")
+    n2_idle_start(win)
     app.quit()
+
+
+N2_CHECKS = [n2_list_cuts, n2_alert_selected, n2_alert_words, n2_list_controls, n2_alert_marked, n2_health_head, n2_list_blank]
 
 
 def main():

@@ -204,9 +204,11 @@ def form_signal(c, title):
     """Typographic: the biggest share as a large numeral, hairline segments, a ranked line of the rest."""
     e, p, t = c["e"], c["p"], c["t"]
     n0, v0 = c["tot"][0]
-    e.text(p, 8, 4, pct(v0, c["whole"]), e.num_font(c["k"], 40, True), t["accent"], raw=True)
-    e.text(p, 100, 12, e.fit(n0, c["fb"], c["W"] - 360), c["fb"], t["text"], raw=True)
-    e.text(p, 100, 34, title, c["f"], t["muted"], raw=True)
+    big = e.num_font(c["k"], 40, True)
+    e.text(p, 8, 4, pct(v0, c["whole"]), big, t["accent"], raw=True)
+    tx = max(100, 8 + QtGui.QFontMetricsF(big).horizontalAdvance(pct(v0, c["whole"])) + 12)     # the words start clear of the numeral
+    e.text(p, tx, 12, e.fit(n0, c["fb"], c["W"] - tx - 260), c["fb"], t["text"], raw=True)
+    e.text(p, tx, 34, title, c["f"], t["muted"], raw=True)
     e.text(p, c["x0"] + c["w"], 12, c["val"](c["whole"]), c["f"], t["muted"], "r", raw=True)
     if c["H"] >= 90:
         _segments(c, 62, 4, gap=1)
@@ -285,7 +287,7 @@ def form_scope(c, title):
         for i, (nm, v) in enumerate(c["tot"]):
             if not narrow(nm, v):
                 continue
-            s = "%s  %s" % (pct(v, c["whole"]), e.fit(nm, c["fm"], 190))
+            s = "%s  %s" % (pct(v, c["whole"]), e.fit(sys.modules["mw_qt_tabs_lists_paint"].host_fit(nm, c["fm"], 190), c["fm"], 190))
             sw_ = fm_.horizontalAdvance(s) + 38
             if kx > x0 and kx + sw_ > x0 + w:
                 kx, ky = x0, ky + 20
@@ -404,7 +406,7 @@ def form_root(c, title):
             bx, bw = 8 + cw * 5, cw * 24
             e.box(p, QtCore.QRectF(bx, y + 3, bw, bh - 6), e.C(t["muted"], .25))
             if k:
-                e.box(p, QtCore.QRectF(bx, y + 3, bw * k / 24, bh - 6), t["accent"] if i == 0 else t["muted"])
+                e.box(p, QtCore.QRectF(bx, y + 3, bw * k / 24, bh - 6), t["muted"])
             e.text(p, bx + bw + cw * 2, y, e.fit(nm, fm, max(60, c["w"] - 330)), fm, t["text"] if i == 0 else t["muted"], raw=True)
         else:
             s = "%3d%% [%s%s] %s" % (round(100 * v / c["whole"]), "=" * k, "." * (24 - k), e.fit(nm, fm, max(60, c["w"] - 330)))
@@ -563,6 +565,23 @@ class SheetFrame(QtWidgets.QWidget):
             p.end()
 
 
+def offer_start(empty, win, idle):
+    """Before anything is watched the empty page offers Start watching first and the demo beside it, as the Dashboard does."""
+    demo = getattr(empty, "demo2", None)
+    if demo is None:
+        if not idle:
+            return
+        lay, btn = empty.layout(), empty.button
+        at = lay.indexOf(btn); lay.removeWidget(btn)
+        row = QtWidgets.QHBoxLayout(); row.setSpacing(8); row.addStretch(1); row.addWidget(btn)
+        demo = empty.demo2 = QtWidgets.QPushButton()
+        demo.clicked.connect(win.toggle_demo)
+        row.addWidget(demo); row.addStretch(1); lay.insertLayout(at, row)
+    demo.setText(T("Try Demo Mode")); demo.setVisible(idle)
+    if idle:
+        empty.set(action=(T("Start watching"), win.start_capture))
+
+
 class RowsView(QtTab):
     """A list page: toolbar, rows composed in the style's own form (rows, tiles, strips), Inspector on Enter.
     A view gives toolbar(fl), rows(), headline(rows), empty_text(), menu(m, key) and kind/list_name."""
@@ -638,11 +657,14 @@ class RowsView(QtTab):
             self.adv.append(box)
         return c
 
-    def later(self, fl, label, adv=True):
-        """A control whose work is still in the classic window: shown, explained, not live."""
-        b = qa.later_button(fl, T(label))
-        if adv:
-            self.adv.append(b)
+    def classic_menu(self, fl, labels):
+        """The work that is still in the classic window: one "More" menu whose entries go there, never dead buttons."""
+        b = QtWidgets.QPushButton(T("More")); b.setAccessibleName(T("More"))
+        b.setToolTip(T(CLASSIC))
+        m = QtWidgets.QMenu(b)
+        for label in labels:
+            m.addAction(T("%s: open the classic window") % T(label).rstrip("\u2026."), self.win.open_classic)
+        b.setMenu(m); fl.addWidget(b); self.adv.append(b)
         return b
 
     def tip(self, d):
@@ -667,6 +689,15 @@ class RowsView(QtTab):
         self.layout().setContentsMargins(*((26, 24, 26, 24) if on else (0, 0, 0, 0)))
         self.frame.setVisible(on); self.frame.raise_(); self.frame.setGeometry(self.rect()); self.frame.update()
 
+    def _fill_rows(self, spec, rows):
+        """Tall cells in a list that scrolls: they grow until whole rows fill it, so the page never ends in a blank that
+        reads as the end of the list (brutal-R2-04: 1 of 4 rows over 145 px of nothing). Never more than half again."""
+        full = self.list.viewport().height() + self.list.viewportMargins().bottom()
+        shown = int((full - 4) // spec.h)
+        if rows <= shown or shown < 1:
+            return spec.h
+        return int(min(spec.h * 1.5, (full - 4) // shown))
+
     def fit_grid(self):
         spec = spec_of(self.kind)
         if spec is None:
@@ -681,14 +712,16 @@ class RowsView(QtTab):
             if n_ and self.kind == "device" and st_ in ("Studio", "Scope"):
                 # the rack fills the page: its strips (Studio) or dials (Scope, two rows up to eight) share width and height
                 if st_ == "Studio":
-                    cols = max(cols, int(vw // 124))     # a narrow window narrows the strips before it wraps one out of sight
+                    cols = max(cols, int(vw // 112))     # a narrow window narrows the strips before it wraps one out of sight
                 cols = min(cols, n_ if st_ == "Studio" else -(-n_ // 2) if n_ <= 8 else cols)
                 cw = int(vw // cols)
                 rows_ = -(-n_ // cols)
                 low, high = (268, 520) if st_ == "Studio" else (164, 320)
                 # the full height, without the strip the row snap may have taken: else the two chase each other for ever
                 full = self.list.viewport().height() + self.list.viewportMargins().bottom()
-                th = int(max(low, min(high, (full - 4) / rows_)))
+                th = int(max(low, min(high, (full - 4) / min(rows_, max(1, int((full - 4) // low))))))     # rows that cannot all show share the height: no blank under them
+            elif n_:
+                th = self._fill_rows(spec, -(-n_ // cols))
             size = QtCore.QSize(cw, th)
             self.list.setViewMode(QtWidgets.QListView.IconMode)
             self.list.setFlow(QtWidgets.QListView.LeftToRight)
@@ -703,6 +736,8 @@ class RowsView(QtTab):
             if n and self.kind == "device" and look()[1] in ("Atlas", "Root", "Phosphor", "Sleek", "Fiber"):
                 # a few devices: each row takes its share of the page (up to 2x) instead of leaving the page empty
                 rh = int(max(spec.h, min(spec.h * 2, (max(self.height() - 230, 240) - 28) / n)))
+            elif n and spec.h >= 60:
+                rh = self._fill_rows(spec, n)
             size = QtCore.QSize(vw, rh)
             self.list.setViewMode(QtWidgets.QListView.ListMode)
             self.list.setFlow(QtWidgets.QListView.TopToBottom)
@@ -771,7 +806,7 @@ class RowsView(QtTab):
                 d["_maxsecs"] = longest
                 if k == "Signal" and quiet:
                     d["_hide"] = ("state",)
-        if self.kind == "flow" and self.width() < 1100 and k in ("", "Signal", "Blueprint", "Phosphor"):
+        if self.kind == "flow" and self.width() < 1100 and k in ("", "Signal", "Blueprint", "Phosphor", "Swiss", "Scope"):
             usual = T("Secure web connection")       # their purpose column is narrow: the short form, never a cut one
             for d in rows:
                 if d["cls"].startswith(usual):
@@ -825,6 +860,7 @@ class RowsView(QtTab):
             self.empty.kind = "filtered" if self.filtering() else "nodata"
             self.empty.set(T("Nothing matches") if self.filtering() else T(self.empty_title), self.empty_text(),
                            None)
+            offer_start(self.empty, self.win, self.ctl.data_mode == "idle" and not self.filtering())
         self._sel_changed()
 
     def _anchor(self, rows):
@@ -931,7 +967,7 @@ class DevicesView(RowsView):
         self.details = QtWidgets.QPushButton(T("Details"))
         self.details.clicked.connect(self._open)
         fl.addWidget(self.details)
-        self.merge = qa.later_button(fl, T("Merge devices…")); self.adv.append(self.merge)
+        self.merge = self.classic_menu(fl, ["Merge devices…"])
 
     def _hint(self):
         return "Name or maker…" if ctx_beg(self) else "Filter: name, IP, MAC, maker…"
@@ -973,7 +1009,7 @@ class DevicesView(RowsView):
                 continue
             v = tab.values(sh, dev)
             out.append(dict(key=key, name=mw.translate_text(str(v[1])), cls=str(v[2]),
-                            ip="" if beg else str(v[3]), mac="" if beg else str(v[4]), status=str(v[8]),
+                            ip="" if beg else str(v[3]), mac="" if beg else str(v[4]), status=mw.translate_text(str(v[8])),
                             last=str(v[10]), up=dev.bytes_up, down=dev.bytes_down, seen=dev.last_seen or 0,
                             active=dev.state == mw.STATE_ACTIVE))
         s = self.sort.currentIndex()
@@ -992,7 +1028,7 @@ class DevicesView(RowsView):
 
     def empty_text(self):
         return (T("No devices match the filter.") if self.q.text().strip() else
-                T("No devices yet. They appear as soon as they send something on your network."))
+                T("They appear as soon as they send something on your network."))
 
     def tip(self, d):
         return "\n".join(x for x in (d["name"], "  ".join(a for a in (d["ip"], d["mac"]) if a), d["status"]) if x)

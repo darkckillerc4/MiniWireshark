@@ -635,15 +635,20 @@ class Root(M):
         return {"computer": T("Computers"), "phone": T("Phones"), "tv": T("TVs and speakers"), "printer": T("Printers"),
                 "camera": T("Cameras"), "iot": T("Smart-home devices")}.get(k, k)
 
+    def type_word(self, k):
+        """The type column's word, translated in both modes (a French table has no English column)."""
+        return {"iot": T("Smart-home"), "tv": T("TV"), "computer": T("Computer"), "phone": T("Phone"), "printer": T("Printer"),
+                "camera": T("Camera")}.get(k, k)
+
     def cols(self):
         """x of the TYPE, STATE, MOVED columns and the share bar: the data sits right of the tree, like `ls -l`."""
         W = getattr(self, "W", 1000)
         x0 = max(430, min(W * .42, 620))
-        return x0, x0 + 130, x0 + 250, x0 + 330, max(120, min(W - x0 - 400, 420))
+        return x0, x0 + 150, x0 + 262, x0 + 342, max(110, min(W - x0 - 412, 420))
 
     def router(self, ink, r):
         t = ink.t
-        ink.tx(24, 34, T("Devices on your network") if self.beg else "$ tree --net lan", 14, t["accent"], True, "mono")
+        ink.tx(24, 34, T("Devices on your network") if self.beg else "$ tree --net lan", 14, t["muted"], True, "mono")
         c = self.cols()
         cw = (lambda w: w.capitalize()) if self.beg else (lambda w: w)
         ink.tx(c[0], 34, cw(T("type")), 14, t["muted"], False, "mono"); ink.tx(c[1], 34, cw(T("state")), 14, t["muted"], False, "mono")
@@ -660,7 +665,7 @@ class Root(M):
         cw3 = max(260, (c[3] + c[4] - 24) / 3)
         cur = yb + 40
         if cur + 68 <= H:                          # two lines: how sure, and the marks
-            ink.tx(24, cur, T("What the marks mean") if self.beg else "$ cat legend", 14, t["accent"], True, "mono")
+            ink.tx(24, cur, T("What the marks mean") if self.beg else "$ cat legend", 14, t["muted"], True, "mono")
             bm = ("\u25cf", "\u25d0", "\u25cb", "?") if self.beg else ("[H]", "[M]", "[L]", "[?]")
             marks = (T("Alert") if self.beg else "!!", T("Offline") if self.beg else "(%s)" % T("offline"))
             conf_ = "   ".join("%s %s" % (m_, T(w_)) for m_, w_ in zip(bm, ("sure it is a real device", "probably real", "not sure", "not confirmed")))
@@ -674,7 +679,7 @@ class Root(M):
         while k > 1 and cur + 26 + (k - 1) * 22 + 16 > H:
             k -= 1
         if cur + 26 + 16 <= H:
-            ink.tx(24, cur, T("Open alerts") + ":" if getattr(self, "beg", False) else "$ grep '!!' lan", 14, t["accent"], True, "mono")
+            ink.tx(24, cur, T("Open alerts") + ":" if getattr(self, "beg", False) else "$ grep '!!' lan", 14, t["muted"], True, "mono")
             for j, n_ in enumerate(hot[:k]):
                 ink.tx(24, cur + 26 + j * 22, n_["label"] if self.beg else "!! " + n_["label"].lower(), 14, t["danger"], True, "mono", w=cw3 * 1.5)
                 ink.tx(24 + cw3 * 1.5, cur + 26 + j * 22, T("open alert"), 14, t["muted"], False, "mono", w=cw3)
@@ -689,7 +694,7 @@ class Root(M):
                 ink.tx(24, y, T("Router") if self.beg else ". " + T("router"), 14, t["text"], True, "mono")
             elif ind == 1:
                 last_grp = not any(l[0] == 1 for l in self.lines[i + 1:])
-                ink.tx(24 if not self.beg else 40, y, self.group_word(s) if self.beg else ("`-- " if last_grp else "|-- ") + s + "/", 14, t["accent"], self.beg, "mono")
+                ink.tx(24 if not self.beg else 40, y, self.group_word(s) if self.beg else ("`-- " if last_grp else "|-- ") + self.group_word(s).lower() + "/", 14, t["muted"], self.beg, "mono")
 
     def node(self, ink, n, r, sel):
         t = ink.t; y = n["y"] - 11; x = 24 if not self.beg else 56
@@ -704,10 +709,13 @@ class Root(M):
             ink.rect(QRectF(x - 4, y - 1, w0 + ink.tw(body, 14, False, "mono") + 12, 22), t["text"]); col = t["bg"]
         ink.tx(x, y, pre, 14, t["muted"] if not sel else t["bg"], False, "mono")
         c = self.cols()
-        ink.tx(x + w0, y, body, 14, col, bool(n["alert"]), "mono", w=max(120, c[0] - x - w0 - 16))
+        room = max(120, c[0] - x - w0 - 16)
+        if n["alert"] and ink.tw(body, 14, True, "mono") > room:          # the mark stays, the two words give way
+            body = body.replace("  !! " + T("open alert"), "  !!")
+        ink.tx(x + w0, y, body, 14, col, bool(n["alert"]), "mono", w=room)
         dim = t["muted"] if not n["alert"] else t["danger"]
         g_ = GROUPS.get(n["kind"], "iot")
-        ink.tx(c[0], y, ({"iot": T("Smart-home"), "tv": T("TV"), "computer": T("Computer"), "phone": T("Phone"), "printer": T("Printer"), "camera": T("Camera")}.get(g_, g_) if self.beg else g_), 14, dim, False, "mono", w=c[1] - c[0] - 8)
+        ink.tx(c[0], y, self.type_word(g_) if self.beg else self.type_word(g_).lower(), 14, dim, False, "mono", w=c[1] - c[0] - 8)
         ink.tx(c[1], y, ((T("Offline") if self.beg else T("offline")) if n["hollow"] else ((T("Online") if self.beg else T("online")) if LIVE[0] else T("last seen"))), 14, t["muted"] if n["hollow"] or not LIVE[0] else t["text"], False, "mono", w=c[2] - c[1] - 8)
         ink.tx(c[3] - 20, y, ink.e.fmt_size(n["w"]) if n["w"] else "-", 14, col if not sel else t["text"], False, "mono", align="r", w=80, num=True)
         tot = getattr(self, "tot", 1) or 1
@@ -857,7 +865,7 @@ def paint(ink, style, nodes, r, sel, W, H, legend=False, beg=False):
     if style == "Sleek":                                                         # the key stands beside the caption it completes
         qx = 24 + ink.tw(T("Busiest devices are larger, closer and joined by a thicker line."), 12) + 16
     q = QRectF(min(qx, W - qw - 14), H - 40, qw, 28)
-    ink.rect(q, t["bg"], t["edge"], 1.5, 14); ink.tx(q.center().x(), q.y() + 6, lab_, 12, t["text"], True, align="c")
+    ink.rect(q, t["bg"], t["edge"], 1.5, 0 if style in ("Root", "Phosphor", "Swiss", "Signal", "Blueprint", "Atlas") else 14); ink.tx(q.center().x(), q.y() + 6, lab_, 12, t["text"], True, align="c")
     ink.hot.append((q, "legend", "legend"))
     if legend:
         items = [(T("A letter-less name: a device we are sure about"), None), (T("Half dot: probably real"), "M"), (T("Hollow dot: not sure"), "L"), (T("Question mark: not confirmed"), "?"),
