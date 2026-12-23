@@ -2160,6 +2160,42 @@ def cm():
         "mw_qt_tabs_tools_cards")
 
 
+def finding_device(model, title):
+    """The registry key of the device a Security finding is about, or None
+    where the finding names none that is known (the newest first)."""
+    reg = model.registry
+    m = mw()
+    is_ = lambda name: title in (name, T(name))       # noqa: E731  (the core writes its titles translated)
+
+    def by_ip(ips):
+        for ip in ips:
+            for key, dev in list(reg.by_key.items()):
+                if ip and dev.ip == ip:
+                    return key
+        return None
+
+    if is_("Device identity checks (ARP)"):
+        if len(reg.gw_macs | reg.gw_candidates) > 1:
+            return by_ip([model.gateway_ip])
+        return by_ip([ip for ip, macs in reg.ip_macs.items() if len(macs) > 1])
+    if is_("Who is handing out addresses (DHCP)?"):
+        return by_ip([ip for ip in sorted(model.dhcp_servers) if ip != model.gateway_ip])
+    if is_("Who is doing your DNS lookups (finding website addresses)?"):
+        return by_ip([ip for ip in model.dns.servers if ip != model.gateway_ip and m.is_private_ip(ip)])
+    if is_("Unencrypted web traffic"):
+        for f in sorted(model.flows.all_flows(), key=lambda f: -f.last_seen):
+            if f.remote_port == 80 and f.device_key in reg.by_key:
+                return f.device_key
+    if is_("Other unencrypted protocols"):
+        for aid in reversed(list(model.alerts.order)):
+            a = model.alerts.alerts.get(aid)
+            if a is not None and a.kind.startswith("cleartext") and "(HTTP)" not in a.reason and a.device_key in reg.by_key:
+                return a.device_key
+    if is_("Devices on your Wi-Fi"):
+        return next((key for key, d in list(reg.by_key.items()) if d.type == "unknown" and not d.vendor), None)
+    return None
+
+
 @register_tab
 class SecurityView(QtTab):
     """The Security check: the core's own page writer (SecurityTab.render
@@ -2259,6 +2295,9 @@ class SecurityView(QtTab):
         self.fold_btn.setChecked(not closed)
         self.fold_btn.setToolTip(fold.lstrip("\u25b8\u25be ") if closed else "")      # how much more there is
         cards = cm().parse(shim.parts, bool(self.win.beginner_mode))
+        for d in cards:                 # M-250: a finding about a device this page knows gets a button to it
+            if d["sev"] in ("warning", "danger"):
+                d["device"] = finding_device(self.model, d["raw"])
         never = self.win.data_mode == "idle" and self.win.last_reading_age() is None
         if never:                       # nothing was ever read: no verdict about it (M-277)
             cards = []
@@ -2277,7 +2316,7 @@ class SecurityView(QtTab):
         if self.win._heads.get("security", ("", "", "", ""))[1:] != (head, stt.level):      # the page head states the same count as the card under it, never the overall total beside it
             self.win.set_head("security", qa.split_emoji(self.win.tab_label("security"))[1], head, stt.level)
         sig = (tuple(shim.parts), bool(self.win.beginner_mode), head,
-               self.win.style_name())
+               self.win.style_name(), tuple(d.get("device") for d in cards))
         if sig == self._sig:
             return
         self._sig = sig

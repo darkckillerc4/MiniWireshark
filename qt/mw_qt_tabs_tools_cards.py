@@ -116,7 +116,7 @@ def parse(parts, beginner):
         nxt = next((v for k, v in NEXT.items() if title in (k, T(k))), None)     # the core writes its titles translated
         if sev in ("warning", "danger") and nxt:       # a finding to look at says what to do about it (M-266)
             body.append(T("What to do:") + " " + T(nxt))
-        cards.append(dict(kind="card", title=ti, sev=sev, lead=lead,
+        cards.append(dict(kind="card", title=ti, raw=title, sev=sev, lead=lead,
                           body=body, a11y=f"{ti}: {word(sev)}. {lead}",
                           tip=" ".join([lead] + body)))
     cards.sort(key=lambda d: RANK[d["sev"]])
@@ -163,6 +163,9 @@ def shown_title(c, it):
     return tt
 
 
+ACT_H = 40
+
+
 def measure(c, it, W):
     st = key_of(c)
     sp = SPEC[st]
@@ -183,6 +186,8 @@ def measure(c, it, W):
     th = QtGui.QFontMetricsF(tf).height() + 3
     h = sp["top"] + th * len(tl) + sp["gap"] + lh * len(ll) + \
         sum(lh * len(b) + 3 for b in bl) + sp["bot"] + sp["pad"] * 2
+    if it.get("device"):
+        h += ACT_H                          # room for "Show me which device" (M-250)
     m = dict(tl=tl, ll=ll, bl=bl, h=max(h, 62 if st in ("Signal / Voltage", "Swiss", "Atlas", "Blueprint", "Scope") else 48),
              tw=tw, bw=bw, wtot=wtot, lh=lh, th=th)
     it["_k"], it["_m"] = ck, m
@@ -213,6 +218,7 @@ def draw_text(c, p, cr, it, m, sp, tcol=None, bcol=None):
         for ln in b:
             sk().tx(c, p, x, y + m["lh"] / 2, ln, bf, bcol or t["muted"])
             y += m["lh"]
+    it["_end"] = (x, y)                     # where the words end: the card's button goes under them
 
 
 def sev_mark(c, p, x, cy, sev, with_word=True, col=None):

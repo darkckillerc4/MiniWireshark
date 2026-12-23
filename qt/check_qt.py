@@ -3484,9 +3484,52 @@ def m4a_timeline_checks(win):
     win.set_beginner(False); pump(150)
 
 
+def m4a_security_checks(win):
+    """M-250: a finding about a known device carries "Show me which device", whole, inside its card; it opens that device."""
+    m = win.model
+    key, dev = next((k, d) for k, d in m.registry.by_key.items() if d.ip and d.ip != m.gateway_ip)
+    with qa.gate():
+        m.cleartext_seen["FTP"] += 1
+        m.alerts.cleartext(dev.display_name(), key, "FTP", "203.0.113.9", True)
+    for style, theme, *ux in LOOKS:
+        cfg.set("appearance.mode", "Modern" if style else "Legacy")
+        if style:
+            cfg.set("appearance.modern_style", style)
+        else:
+            cfg.set("appearance.ux", ux[0])
+        cfg.set("appearance.theme", theme)
+        mw.set_modern("Modern" if style else "Legacy", style or "Sleek"); win.apply_style(); pump(150)
+        for w, h in SIZES:
+            win.resize(w, h); win.set_beginner(True); win.goto("security"); pump(200)
+            view = win.tabs["security"]
+            with qa.gate():
+                view.refresh()
+            pump(200)
+            tag = f"{style or 'Legacy'}/{theme}/{w}/security"
+            items = [it for it in view.text.pm.items if it.get("_btn") is not None]
+            if not items:
+                fail(f"{tag}: no card offers 'Show me which device'")
+                continue
+            view.text.scrollTo(view.text.pm.index(view.text.pm.items.index(items[0]), 0)); view.text.viewport().repaint(); pump(100)
+            btn = items[0]["_btn"]
+            holder = btn.parentWidget()
+            if btn.width() < btn.sizeHint().width() or not holder.rect().contains(btn.geometry()) or btn.y() < 20:
+                fail(f"{tag}: the card's button is cut or outside its card ({btn.geometry()} in {holder.size()})")
+    opened = []
+    was = win.inspect
+    win.inspect = lambda kind, k: opened.append((kind, k))
+    try:
+        items[0]["_btn"].click()
+    finally:
+        win.inspect = was
+    if not opened or opened[0][0] != "device" or opened[0][1] not in m.registry.by_key:
+        fail(f"security: the card's button opened {opened}")
+    win.set_beginner(False); pump(150)
+
+
 def check(win):
     if os.environ.get("MW_M4A_ONLY"):
-        for f in (m4a_device_checks, m4a_timeline_checks):
+        for f in (m4a_device_checks, m4a_timeline_checks, m4a_security_checks):
             f(win)
         app.quit()
         return

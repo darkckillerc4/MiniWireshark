@@ -1010,6 +1010,22 @@ class CardList(PaintView):
         if fn is not None:
             fn(c, p, r)
 
+    def set_items(self, items):
+        super().set_items(items)
+        for row, it in enumerate(items):
+            if it.get("device"):            # a real button (keyboard, the look's own style) on the painted card (M-250)
+                holder = QtWidgets.QWidget()
+                btn = it["_btn"] = QtWidgets.QPushButton(T("Show me which device"), holder)
+                btn.setObjectName("cardDevice")
+                btn.setAccessibleName(btn.text() + ": " + it["title"])
+                btn.setCursor(Qt.PointingHandCursor)
+                btn.clicked.connect(lambda _c=False, key=it["device"]: self.win.inspect("device", key))
+                if self.key() in ("Root", "Phosphor"):      # their quiet buttons read as one more line of the report
+                    btn.setStyleSheet("QPushButton { border:1px solid %s; padding:2px 10px; }" % self.win.tok("muted"))
+                btn.move(cards().SPEC[self.key()]["x"], 0)
+                self.setIndexWidget(self.pm.index(row, 0), holder)
+                holder.setAutoFillBackground(False)
+
     def paint_item(self, c, p, r, it, sel, hov, row):
         cm = cards()
         k = self.key()
@@ -1018,6 +1034,13 @@ class CardList(PaintView):
         elif it.get("kind") == "card":
             m = cm.measure(c, it, r.width())
             cm.CARD[k](c, p, r, it, m, cm.SPEC[k], sel)
+            btn = it.get("_btn")
+            if btn is not None and "_end" in it:
+                x, y = it["_end"]
+                at = QtCore.QPoint(round(x - r.x()), round(y - r.y()) + 8)
+                if btn.pos() != at or btn.size() != btn.sizeHint():     # its size is known once the look has styled it
+                    btn.resize(btn.sizeHint())
+                    btn.move(at)
         elif it.get("kind") == "add":
             cm.add_row(c, p, r, it, sel, row)
         else:
