@@ -29089,6 +29089,19 @@ class NetworkModel:
             key = mac.lower() if mac.lower() in self.registry.by_key else None
         return self.registry.by_key.get(key) if key else None
 
+    # M-205: a feed line starts with what the device did, never with a noun
+    # phrase ("Alex-iPhone: Secure connection to ...")
+    _FEED_VERBS = (
+        ("Secure connection to ", "opened a secure connection to "),
+        ("Secure connection (", "opened a secure connection ("),
+        ("Looking up ", "looked up "),
+        ("Local name lookup: ", "looked up on the local network: "),
+        ("Unsecured web request: ", "sent an unsecured web request: "),
+        ("Announced itself: ", "announced itself: "),
+        ("Who has ", "asked who has "),
+    )
+    _FEED_IS_AT = re.compile(r"\A(\W*)(\S+ is at )")
+
     def _feed_add(self, d):
         proto = d["proto"]
         if proto in ("TCP", "UDP") and not d["dns_names"]:
@@ -29160,6 +29173,12 @@ class NetworkModel:
             did = f"🖥  {d['text']}"
         elif proto in ("NTP", "IGMP", "NBNS"):
             did = f"🕑 {d['text']}" if proto == "NTP" else d["text"]
+        for noun, verb in self._FEED_VERBS:
+            at = did.find(noun)
+            if 0 <= at <= 3:                      # after the line's symbol only
+                did = did[:at] + verb + did[at + len(noun):]
+                break
+        did = self._FEED_IS_AT.sub(r"\1said \2", did)
         self.feed(tag, who, did, fmt_clock(d["time"]))
 
     # ---- periodic work --------------------------------------------------------
@@ -35509,6 +35528,9 @@ Look again during the call, on the computer that makes it. ¦ Regardez de nouvea
 DNS lookup ¦ Recherche DNS ¦ Búsqueda DNS
 opened a fast secure connection (QUIC) ¦ a ouvert une connexion sécurisée rapide (QUIC) ¦ abrió una conexión segura rápida (QUIC)
 opened a fast secure connection ¦ a ouvert une connexion sécurisée rapide ¦ abrió una conexión segura rápida
+said which device it is ¦ a indiqué quel appareil il est ¦ indicó qué dispositivo es
+opened a secure connection (site name not visible) ¦ a ouvert une connexion sécurisée (nom du site non visible) ¦ abrió una conexión segura (nombre del sitio no visible)
+opened a secure connection (HTTP/3 — site name not visible) ¦ a ouvert une connexion sécurisée (HTTP/3 — nom du site non visible) ¦ abrió una conexión segura (HTTP/3: nombre del sitio no visible)
 Checking the time (NTP request) ¦ Mise à l'heure (requête NTP) ¦ Consulta de la hora (petición NTP)
 Checking the time (NTP reply) ¦ Mise à l'heure (réponse NTP) ¦ Consulta de la hora (respuesta NTP)
 Checking the time (NTP message) ¦ Mise à l'heure (message NTP) ¦ Consulta de la hora (mensaje NTP)
@@ -37836,6 +37858,25 @@ EVENT_PATTERNS = [
     # 5.3.4 (M16, ST-05, ST-08): feed lines that stayed English
     (r"looked up ([\w.-]+)", r"a cherché \1", r"buscó \1"),
     (r"Looking up ([\w.-]+)", r"Recherche de \1", r"Buscando \1"),
+    (r"opened a secure connection to (.+) \(HTTP/3 — the name was read from the "
+     r"connection's first packet\)",
+     r"a ouvert une connexion sécurisée à \1 (HTTP/3 — le nom a été lu dans le premier paquet de la connexion)",
+     r"abrió una conexión segura con \1 (HTTP/3 — el nombre se leyó del primer paquete de la conexión)"),
+    (r"opened a secure connection to (.+)", r"a ouvert une connexion sécurisée à \1",
+     r"abrió una conexión segura con \1"),
+    (r"looked up on the local network: (.+)", r"a cherché sur le réseau local : \1",
+     r"buscó en la red local: \1"),
+    (r"said (\S+) is at (\S+) \(Windows name\)", r"a indiqué que \1 est à \2 (nom Windows)",
+     r"indicó que \1 corresponde a \2 (nombre de Windows)"),
+    (r"said (\S+) is at (\S+) \(IPv6\)", r"a indiqué que \1 est à \2 (IPv6)",
+     r"indicó que \1 corresponde a \2 (IPv6)"),
+    (r"said (\S+) is at (\S+)", r"a indiqué que \1 est à \2", r"indicó que \1 corresponde a \2"),
+    (r"asked who has (\S+)\? Tell (\S+)", r"a demandé qui a \1 (répondre à \2)",
+     r"preguntó quién tiene \1 (avisar a \2)"),
+    (r"asked who has (\S+)\? \(IPv6\)", r"a demandé qui a \1 (IPv6)", r"preguntó quién tiene \1 (IPv6)"),
+    (r"announced itself: (.+)", r"s'est annoncé : \1", r"se anunció: \1"),
+    (r"sent an unsecured web request: (.+)", r"a envoyé une requête web non sécurisée : \1",
+     r"envió una petición web no segura: \1"),
     (r"Secure connection to (.+) \(HTTP/3 — the name was read from the "
      r"connection's first packet\)", r"Connexion sécurisée à \1 (HTTP/3 — "
      r"le nom a été lu dans le premier paquet de la connexion)",
@@ -38862,6 +38903,11 @@ def translate_event(text):
 # naming the protocol (ARP, QUIC, MAC). English in, English out; the
 # result goes through translate_event like any feed line.
 BEGINNER_PLAIN = [
+    # M-205: the same three, as a feed line says them (a verb first)
+    (r"said (\S+) is at (?:[0-9a-fA-F]{2}:){5}[0-9a-fA-F]{2}(?: \(IPv6\))?",
+     r"said which device it is"),
+    (r"asked who has (\S+)\? Tell \S+", r"asked the network which device has \1"),
+    (r"asked who has (\S+)\? \(IPv6\)", r"asked the network which device has \1"),
     (r"(\S+) is at (?:[0-9a-fA-F]{2}:){5}[0-9a-fA-F]{2}(?: \(IPv6\))?",
      r"\1 said which device it is"),
     (r"Who has (\S+)\? Tell \S+", r"asked the network which device has \1"),
