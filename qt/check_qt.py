@@ -2925,6 +2925,29 @@ def m2c_alert_checks(win):
             fail(f"{style} alerts: the buttons read {words}")
 
 
+def m3c_checks():
+    """M-008 M-089 M-146 M-254 M-059: the demo's remote hosts count as public; a Beginner's words; hidden columns keep the
+    row full; the linear websites scale ends on a whole step; a narrow cell keeps a whole site name."""
+    import mw_qt_tabs_lists_paint as L
+    if mw.is_private_ip("203.0.113.25") or not mw.is_private_ip("192.168.1.2"):
+        fail("M-008: the demo's Internet hosts are read as local (or a local address as public)")
+    said = mw.plain_event_text("Living Room TV got address 10.0.0.9 from DHCP")
+    if said != "Living Room TV was given the network address 10.0.0.9":
+        fail(f"M-146: a Beginner's lease line reads {said!r}")
+    for kind, col in (("device", "status"), ("flow", "state")):
+        if abs(sum(L.signal_cols(kind, (col,))[1]) - sum(L.signal_cols(kind)[1])) > 1e-9:
+            fail(f"M-089: hiding {col} on the Signal {kind} list loses width")
+    if L.scope_top(62) != 64 or L.scope_top(1) != 4:
+        fail("M-059: the websites axis does not end on a whole step")
+    was = L.BEG
+    try:
+        L.BEG = True
+        if "4" not in L.visits(4) or L.visits(4) == mw.translate_text("%d visits") % 4:
+            fail(f"M-254: a Beginner still reads {L.visits(4)!r}")
+    finally:
+        L.BEG = was
+
+
 def m2c_map_checks():
     """M-071 M-101: no distance on the radar means anything (one ring, two when crowded); Swiss rows never share room."""
     import math
@@ -3247,6 +3270,7 @@ def check(win):
     try:
         m2c_list_checks(win)
         m2c_map_checks()
+        m3c_checks()
         m2c_alert_checks(win)
     except Exception as e:      # noqa: BLE001
         fail(f"m2c alert checks raised {e!r}")
