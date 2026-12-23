@@ -4350,7 +4350,32 @@ def n4_map(win):
                 fail("Sleek/map: the two segments are not one track")
 
 
-N4_CHECKS = [n4_map, n4_sleek_rows, n4_connections, n4_alert_pane, n4_health]
+def n4_share(win):
+    """imp-A-R2-03, imp-A-38: every part of the Atlas and Swiss share bars is named beside its figure."""
+    import mw_qt_tabs_devices as devs
+    for style in ("Atlas", "Swiss"):
+        n4_look(win, style, "Light", [])
+        win.resize(2560, 1440); win.goto("devices"); pump(600)
+        v = win.tabs["devices"]; band = v.findChild(devs.ShareBand)
+        if band is None or not band.isVisibleTo(v):
+            fail(f"{style}/devices: no share band under a short list")
+            continue
+        eng = qa.load_style_engine(); orig, said = eng.text, []
+
+        def text(p, x, y, s_, *a, **k):
+            said.append(str(s_))
+            return orig(p, x, y, s_, *a, **k)
+        eng.text = text
+        try:
+            band.grab()
+        finally:
+            eng.text = orig
+        top = max(v.rows_now, key=lambda d: d["up"] + d["down"])["name"]
+        if not any(top in s_ for s_ in said):
+            fail(f"{style}/devices: the share bar does not name {top!r}")
+
+
+N4_CHECKS = [n4_share, n4_map, n4_sleek_rows, n4_connections, n4_alert_pane, n4_health]
 
 
 def check(win):

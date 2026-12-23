@@ -246,7 +246,8 @@ def form_atlas(c, title):
         e.vline(p, x, y + (28 if i % 50 else 24), y + 34, t["text"], 1)
         if i % 25 == 0 and c["H"] >= 90:
             e.text(p, x, y + 38, "%d%%" % i, c["f"], t["muted"], "c" if 0 < i < 100 else ("l" if i == 0 else "r"), raw=True)
-    x = c["x0"]
+    x = c["x0"]; key = []
+    keyed = c["H"] >= y + 80                   # room for the key under the scale: number each plot there, else name it inside
     for i, (n, v) in enumerate(c["tot"]):
         ww = c["w"] * v / c["whole"]
         if ww < 1:
@@ -257,10 +258,25 @@ def form_atlas(c, title):
         for hx in range(int(r.left()) - 24, int(r.right()), 6 + 3 * i):
             p.drawLine(hx, int(r.bottom()), hx + 22, int(r.top()))
         p.restore()
-        if ww > 16 and not n.startswith(e.T_("Other (%d)").split("%")[0]):      # the number of its plate or row
-            e.box(p, QtCore.QRectF(x + 3, y + 3, 16, 16), t["bg"] if "bg" in t else t["surf"])
-            e.text(p, x + 11, y + 3, "%d" % (i + 1), c["fm"], t["text"], "c", raw=True)
+        said = "%s %s" % (n, pct(v, c["whole"]))
+        fm = QtGui.QFontMetricsF(c["f"])
+        if keyed:
+            key.append("%d  %s" % (i + 1, said))
+        mark = "%d" % (i + 1) if keyed else said
+        mw_ = max(16, fm.horizontalAdvance(mark) + 8)
+        if ww > mw_:
+            e.box(p, QtCore.QRectF(x + 3, y + 3, mw_, 16), t["bg"] if "bg" in t else t["surf"])
+            e.text(p, x + 3 + mw_ / 2, y + 3, mark, c["f"], t["text"], "c", raw=True)
         x += ww
+    fm = QtGui.QFontMetricsF(c["f"]); kx, ky = c["x0"], y + 60
+    for said in key:                           # the key: every number on the bar names its device
+        wd = fm.horizontalAdvance(said)
+        if kx + wd > c["x0"] + c["w"] and kx > c["x0"]:
+            kx, ky = c["x0"], ky + 18
+        if ky + 16 > c["H"]:
+            break
+        e.text(p, kx, ky, said, c["f"], t["text"], raw=True)
+        kx += wd + 24
 
 
 def form_scope(c, title):
@@ -393,12 +409,20 @@ def form_swiss(c, title):
     e.hline(p, 8, 8 + c["w"], 6, t["text"], 4)
     e.text(p, 8, 14, title, c["fb"], t["text"], raw=True)
     e.text(p, c["x0"] + c["w"], 14, c["val"](c["whole"]), c["f"], t["muted"], "r", raw=True)
+    # one 100 % bar in ink steps, then a column per part that carries its own step: the figure is read off the length
+    inks = [e.C(t["text"], a) for a in (1, .65, .42, .24)]
+    x = 8
+    for i, (nm, v) in enumerate(c["tot"]):
+        ww = c["w"] * v / c["whole"]
+        e.box(p, QtCore.QRectF(x, 36, max(0, ww - 2), 16), inks[i] if i < 4 else e.C(t["text"], .12))
+        x += ww
     n = min(len(c["tot"]), 4); cw = c["w"] / 4
     for i, (nm, v) in enumerate(c["tot"][:n]):
         x = 8 + cw * i
-        e.text(p, x, 40, pct(v, c["whole"]), e.num_font(c["k"], 40, True), t["text"], raw=True)   # the unit is written; red is for alerts only
+        e.box(p, QtCore.QRectF(x, 66, 12, 12), inks[i])
+        e.text(p, x + 18, 62, pct(v, c["whole"]), e.num_font(c["k"], 16, True), t["text"], raw=True)   # red is for alerts only
         if c["H"] >= 100:
-            e.text(p, x, 90, e.fit(nm, c["f"], cw - 16), c["f"], t["muted"], raw=True)
+            e.text(p, x + 18, 84, e.fit(nm, c["f"], cw - 34), c["f"], t["muted"], raw=True)
 
 
 def form_root(c, title):
@@ -984,6 +1008,7 @@ class DevicesView(RowsView):
         self.details.clicked.connect(self._open)
         fl.addWidget(self.details)
         self.merge = self.classic_menu(fl, ["Merge devices…"])
+        fl.keep_together(self.details, self.merge)          # never "More" alone on a line
 
     def _hint(self):
         return "Name or maker…" if ctx_beg(self) else "Filter: name, IP, MAC, maker…"
