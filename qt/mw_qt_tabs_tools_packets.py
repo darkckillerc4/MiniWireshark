@@ -274,7 +274,7 @@ class Bridge(QtWidgets.QWidget):
     def __init__(self, view):
         super().__init__()
         self.view = view
-        self.setFixedHeight(112)
+        self.setFixedHeight(44)                 # one line of chips: the rows belong to the list (usr-adv-06)
         self.setCursor(Qt.PointingHandCursor)
         self.setMouseTracking(True)
         self._hit = []
@@ -306,19 +306,25 @@ class Bridge(QtWidgets.QWidget):
         cur = self.current()
         self._hit = []
         gap, pad = 6, 8
-        cw = min(190, (W - 2 * pad - gap * (self.CH - 1)) / self.CH)
+        cw = (W - 2 * pad - gap * (max(1, len(chans)) - 1)) / max(1, len(chans))       # the chips share the whole strip
         for i, (proto, n) in enumerate(chans):
             r = QRectF(pad + i * (cw + gap), 8, cw, H - 16)
             self._hit.append((r, str(proto)))
             on = str(proto).upper() == cur
             e.box(p, r, mix(t["surf"], t["accent"], .2) if on else t["surf"],
                   t["accent"] if on else (t["muted"] if i == self._hover else t["border"]), 1.4 if on else 1, 4)
-            tx(c, p, r.x() + 12, r.y() + 20, str(proto).upper(), c.f(12, True), t["text"], r.width() - 24)
-            tx(c, p, r.x() + 12, r.y() + 42, "%d%%" % round(100 * n / total), c.nf(14, True), t["text"], r.width() - 24)
-            tx(c, p, r.x() + 12, r.y() + 64, "%d" % n, c.nf(12), t["muted"], r.width() - 24)
-            bar = QRectF(r.x() + 12, r.bottom() - 16, r.width() - 24, 6)      # one colour, length = share: 10 % and 1 % read apart
-            e.box(p, bar, mix(t["bg"], t["muted"], .22), None, 1, 2)
-            e.box(p, QRectF(bar.x(), bar.y(), max(2, bar.width() * n / total), bar.height()), t["accent"], None, 1, 2)
+            cy = r.center().y() - 1
+            name = str(proto).upper()
+            tx(c, p, r.x() + 10, cy, name, c.f(12, True), t["text"], r.width() - 20)
+            x = r.x() + 18 + sk().twid(name, c.f(12, True))
+            pct = "%d%%" % round(100 * n / total)
+            tx(c, p, x, cy, pct, c.nf(13, True), t["text"], r.right() - x - 6)
+            x += 8 + sk().twid(pct, c.nf(13, True))
+            if sk().twid("%d" % n, c.nf(12)) <= r.right() - x - 8:
+                tx(c, p, r.right() - 8 - sk().twid("%d" % n, c.nf(12)), cy, "%d" % n, c.nf(12), t["muted"], r.right() - x)
+            bar = QRectF(r.x() + 10, r.bottom() - 5, r.width() - 20, 3)      # one colour, length = share: 10 % and 1 % read apart
+            e.box(p, bar, mix(t["bg"], t["muted"], .22), None, 1, 1)
+            e.box(p, QRectF(bar.x(), bar.y(), max(2, bar.width() * n / total), bar.height()), t["accent"], None, 1, 1)
         if not chans:
             tx(c, p, 16, H / 2, T("No packets yet"), c.f(13), t["muted"], W - 32)
         p.end()

@@ -2687,7 +2687,7 @@ def fiber_router_checks(win):
 
 
 def packets_fit_checks(win):
-    """M-147: at 1024x700 and on a 1366x768 laptop the packet page shows six rows of packets, of fields and of bytes (a tab
+    """M-147: at 1024x700, 1366x768, 1440x900 and 1920x1080 the packet page shows six rows of packets, of fields and of bytes (a tab
     may hold two of them), in every look; Signal's pass is on screen with room for its destination."""
     for style, theme, *ux in LOOKS:
         cfg.set("appearance.mode", "Modern" if style else "Legacy")
@@ -2697,7 +2697,7 @@ def packets_fit_checks(win):
             cfg.set("appearance.ux", ux[0] if ux else "Old")
         cfg.set("appearance.theme", theme)
         mw.set_modern("Modern" if style else "Legacy", style or "Sleek"); win.apply_style(); win.set_beginner(False)
-        for w_, h_ in ((1024, 700), (1366, 768)):
+        for w_, h_ in ((1024, 700), (1366, 768), (1440, 900), (1920, 1080)):
             for _ in range(2):
                 win.resize(w_, h_); pump(250)
             win.goto("packets"); pump(600)
@@ -2720,6 +2720,16 @@ def packets_fit_checks(win):
                 if not k.isVisible() or not win.rect().contains(QtCore.QRect(k.mapTo(win, QtCore.QPoint(0, 0)), k.size())) \
                         or k.width() < (480 if k.strip else 300) or k.height() < (20 if k.strip else 200):
                     fail(f"{tag}: the pass is cut ({k.width()}x{k.height()}, strip {k.strip})")
+            if style == "Signal / Voltage" and w_ == 1920 and not (d.isVisible() and h.isVisible()):
+                fail(f"{tag}: fields and bytes are still behind tabs on a wide screen (usr-adv-09)")
+            if v._mode == "console" and v.bridge.isVisible() and v.bridge.height() > 48:
+                fail(f"{tag}: the protocol strip takes {v.bridge.height()} px (usr-adv-06)")
+            if v._mode not in v.ONE_COL:           # usr-adv-03: no name is cut while the sentence column has room to spare
+                info = [i for i in range(t.model().columnCount()) if not t.isColumnHidden(i)][-1]
+                spare = t.columnWidth(info) - v.text_need(info, .75)
+                cut = [i for i in (2, 3) if not t.isColumnHidden(i) and t.columnWidth(i) + 6 < v.text_need(i)]
+                if cut and spare > 40:
+                    fail(f"{tag}: column {cut} cuts names with {spare} px spare in the sentence column")
 
 
 def bytes_columns_checks(win):

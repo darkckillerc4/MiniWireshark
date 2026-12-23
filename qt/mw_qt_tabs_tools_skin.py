@@ -1146,7 +1146,8 @@ class ProtoDelegate(QtWidgets.QStyledItemDelegate):
             tx(c, p, x + 14, cy, proto, c.f(13), fg, w - 14)
         elif st == "Blueprint":
             ww = min(w, twid(proto, c.mono(12, True)) + 12)
-            e.box(p, QRectF(x - 2, cy - 10, ww, 20), None, fg if sel else t["text"], 1)
+            if sel:                                    # a box on every row was noise (usr-adv-07)
+                e.box(p, QRectF(x - 2, cy - 10, ww, 20), None, fg, 1)
             tx(c, p, x + 4, cy, proto, c.mono(12, True), fg, ww - 8)
         elif st == "Studio":
             e.dot(p, x + 3, cy, 4, col)
