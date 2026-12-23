@@ -3527,9 +3527,34 @@ def m4a_security_checks(win):
     win.set_beginner(False); pump(150)
 
 
+def m4a_help_checks(win):
+    """M-164: Classic's questions and article share their edges; M-104: about 70 characters a line in Classic and Signal."""
+    for style, theme, *ux in LOOKS:
+        if style not in ("", "Signal / Voltage"):
+            continue
+        cfg.set("appearance.mode", "Modern" if style else "Legacy")
+        if style:
+            cfg.set("appearance.modern_style", style)
+        else:
+            cfg.set("appearance.ux", ux[0])
+        cfg.set("appearance.theme", theme)
+        mw.set_modern("Modern" if style else "Legacy", style or "Sleek"); win.apply_style(); pump(150)
+        for w, h in ((1440, 900), (2560, 1440)):
+            win.resize(w, h); win.set_beginner(False); win.goto("help"); pump(600)
+            v = win.tabs["help"]
+            tag = f"{style or 'Legacy'}/{theme}/{w}/help"
+            doc = v.text.document().textWidth()
+            if doc > (560 if style else 680) + 1:
+                fail(f"{tag}: the article's lines are {doc:.0f} px wide")
+            if not style:
+                edges = [(x.mapTo(v, QtCore.QPoint(0, 0)).x(), x.mapTo(v, QtCore.QPoint(x.width(), 0)).x()) for x in (v.cards, v.art_part)]
+                if abs(edges[0][0] + 8 - edges[1][0]) > 9 or abs(edges[0][1] - edges[1][1]) > 2:
+                    fail(f"{tag}: the questions and the article do not share their edges {edges}")
+
+
 def check(win):
     if os.environ.get("MW_M4A_ONLY"):
-        for f in (m4a_device_checks, m4a_timeline_checks, m4a_security_checks):
+        for f in (m4a_device_checks, m4a_timeline_checks, m4a_security_checks, m4a_help_checks):
             f(win)
         app.quit()
         return
