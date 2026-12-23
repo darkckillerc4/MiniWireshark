@@ -1620,7 +1620,7 @@ class PacketsView(QtTab):
         ends = [i for i in (2, 3) if not t.isColumnHidden(i) and i != info]
         if not ends:
             return
-        spare = avail - sum(t.columnWidth(i) for i in range(t.model().columnCount()) if not t.isColumnHidden(i) and i != info) - max(keep, self.text_need(info, .75))   # (one long sentence does not cut every name)
+        spare = avail - sum(t.columnWidth(i) for i in range(t.model().columnCount()) if not t.isColumnHidden(i) and i != info) - max(min(keep, 140), self.text_need(info, .75))   # (one long sentence does not cut every name; short ones give way to names)
         want = {i: max(0, self.text_need(i) - t.columnWidth(i)) for i in ends}
         total = sum(want.values())
         if spare > 0 and total:
