@@ -1505,7 +1505,10 @@ def atlas(p, D, t, dark, st, w, h):
     if narrow:
         ph = max(270, fill); p1 = (m, y, w - 2 * m, ph)
     else:
-        ph = max(216, min(h - y - g - ATLAS_DEV_H - 14, 560))     # both rows fit the first screen: no page scrollbar inside the parchment
+        dh_ = _atlas_dev_h(w)
+        ph = max(216 if dh_ == ATLAS_DEV_H else 196, min(h - y - g - dh_ - 14, 560))     # both rows fit the first screen: no page scrollbar inside the parchment
+        if vh and vh < _atlas_base(w):      # still too short (1280x720): the first row runs to the fold, the Devices plate starts under it
+            ph = max(196, min(vh - y - 14, 560))
         pw = int((w - 2 * m - g) * .64); p1 = (m, y, pw, ph)
     paint_card(p, p1, st, t, "Traffic", dark=dark)
     px, pw_ = p1[0] + 22 + 56, p1[2] - 44 - 56
@@ -1526,7 +1529,7 @@ def atlas(p, D, t, dark, st, w, h):
         p3 = (m, p1[1] + ph + g, w - 2 * m, 24 + 44 + 3 * 34); p2 = (m, p3[1] + p3[3] + g, w - 2 * m, 170)
     else:
         p2 = (p1[0] + p1[2] + g, y, w - m - (p1[0] + p1[2] + g), ph); p3y = y + ph + g
-        p3 = (m, p3y, w - 2 * m, ATLAS_DEV_H)
+        p3 = (m, p3y, w - 2 * m, dh_)
     paint_card(p, p2, st, t, "Protocols", dark=dark)
     npr = 3 if narrow else max(3, min(5, int((p2[3] - 56 - 20) // 44) + 1))      # whole rows only: five at most, and the plate's foot is never crossed by one
     pgap = 30 if narrow else int(max(44, min(70, (p2[3] - 56 - 30) / npr)))      # the rows fill the plate down to its foot
@@ -1551,13 +1554,21 @@ def atlas(p, D, t, dark, st, w, h):
 ATLAS_DEV_H = 190      # the Devices plate: three rows in two columns, and the "more" line
 
 
+def _atlas_dev_h(w):
+    """A short wide window (1366x768, or 150 % scaling) gets a two-row Devices plate, so it stays on the first screen."""
+    vh = STATE.get("vh") or 0
+    return 156 if vh and w >= 1100 and vh < 112 + 216 + 20 + ATLAS_DEV_H + 14 else ATLAS_DEV_H
+
+
 def _atlas_base(w):
-    return (16 + 130 + 300 + 20 + 170 + 20 + 190 + 96) if w < 1100 else (112 + 216 + 20 + ATLAS_DEV_H + 14)
+    return (16 + 130 + 300 + 20 + 170 + 20 + 190 + 96) if w < 1100 else (112 + (216 if _atlas_dev_h(w) == ATLAS_DEV_H else 196) + 20 + _atlas_dev_h(w) + 14)
 
 
 def need_atlas(w):
     base = _atlas_base(w)
     vh = STATE.get("vh") or 0
+    if vh and w >= 1100 and vh < base:
+        base += max(0, min(vh - 112 - 14, 560) - 196)
     if vh and w < 1100 and vh < base - 60:           # the first plate fills the screen (see atlas)
         base += max(0, min(vh - 130 - 14, 560) - (270 if w < 1100 else 420))
     return base

@@ -4399,7 +4399,10 @@ def _n5_texts(win, look, theme, w, h, beg=False, live=None):
     win.goto("dash"); pump(500)
     eng = qa.load_style_engine(); was = eng.text; seen = []
     def rec(p, x, y, s_, f, col, *a, **k):
-        seen.append((str(s_), x, y, f.pixelSize() if f.pixelSize() > 0 else f.pointSizeF())); return was(p, x, y, s_, f, col, *a, **k)
+        r_ = p.clipBoundingRect()
+        if not p.hasClipping() or r_.top() <= y < r_.bottom():      # (a pushed block is drawn twice, clipped: count what shows)
+            seen.append((str(s_), x, p.transform().map(x * 1.0, y * 1.0)[1], f.pixelSize() if f.pixelSize() > 0 else f.pointSizeF()))
+        return was(p, x, y, s_, f, col, *a, **k)
     eng.text = rec
     try:
         win.tabs["dash"].canvas.grab()
@@ -4446,6 +4449,12 @@ def n5_dash_words(win):
         bars = [s_ for s_ in _n5_texts(win, "Phosphor", "Dark", 1440, 900) if s_[1] > 900 and len(s_[0]) > 8 and not s_[0].strip("\u2588\u2591")]
         if len(bars) != 3:      # down, up, packets: the busiest second is a figure
             fail(f"Phosphor dash: {len(bars)} bars in 'Right now', the busiest second still has one")
+    if "Atlas" in have:      # 1366x768: the Devices plate's rows stand on the first screen (hal-A-R2-02)
+        d_ = _n5_texts(win, "Atlas", "Light", 1366, 768)
+        vh_ = eng.STATE.get("vh") or 0
+        row = [s_[2] for s_ in d_ if s_[0] == "Living Room TV" or s_[0] == t_("Living Room TV")]
+        if not row or max(row) + 20 > vh_:
+            fail(f"Atlas at 1366x768: the Devices plate is below the fold (row at {row}, fold {vh_})")
     if "Swiss" in have:      # three and more reasons: the status column names every one it counts
         names = ["Printer out of reach", "Camera sends a lot", "Router is slow", "Unknown gadget here"]
         was = eng.Data.__init__
