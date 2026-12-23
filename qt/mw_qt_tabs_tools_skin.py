@@ -156,7 +156,7 @@ def beg_text(it):
 def type_word(c, it):
     """The Type beside a Kind column; a Beginner's Timeline drops one that only says the Kind again (M-146)."""
     again = c.beg and "ev" in it and it["who"].casefold() == kind_word(it["tag"]).casefold()
-    return "" if again else it["who"]
+    return "" if again or c.beg and it.get("said") else it["who"]
 
 
 def clock_secs(s):

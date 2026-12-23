@@ -687,10 +687,14 @@ class TimelineView(QtTab):
         typ = acronyms(cap_first(m.translate_text(e["kind"])))
         if str(e["kind"]).lower() == "alert" and sev == "INFO":      # "device joined": an info tone, never a red Alert
             typ = T("Joined") if "joined" in str(e.get("text", "")).lower() else T("Notice")
+        beg = self.win.beginner_mode
+        said = beg and ("joined" in str(e.get("text", "")).lower() or str(e["kind"]).lower().startswith("dhcp"))     # the sentence says it: no "Joined:" (usr-beg-22)
+        if beg and str(e["kind"]).lower().startswith("dhcp"):
+            typ = T("Address given")                                  # not the protocol's own "DHCP lease"
         when = m.fmt_clock(e["when"], with_date=old)
         sw = T(SEV_WORD.get(sev, sev))
-        return dict(tag=tag, who=typ, text_do=what, text=f"{typ}: {what}",
-                    sep="", when=when, kc=c.kc(tag), t=e["when"], sev=sev,
+        return dict(tag=tag, who=typ, text_do=what, text=what if said else f"{typ}: {what}",
+                    sep="", said=said, when=when, kc=c.kc(tag), t=e["when"], sev=sev,
                     n=n, ev=e,
                     a11y=f"{typ}, {sw}, {when}: {what}", tip=what)
 

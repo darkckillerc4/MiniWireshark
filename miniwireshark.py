@@ -37080,6 +37080,7 @@ Updates install only when signed with the release key. ¦ Les mises à jour ne s
 No release key in this copy, so updates are never installed automatically. ¦ Pas de clé de publication dans cette copie : les mises à jour ne s'installent jamais toutes seules. ¦ Esta copia no tiene clave de publicación: las actualizaciones nunca se instalan solas.
 %d more below ¦ encore %d ci-dessous ¦ %d más abajo
 Open selected ¦ Ouvrir la sélection ¦ Abrir la selección
+Address given ¦ Adresse attribuée ¦ Dirección asignada
 Which programs use the network ¦ Quels programmes utilisent le réseau ¦ Qué programas usan la red
 """
 

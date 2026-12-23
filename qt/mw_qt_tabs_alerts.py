@@ -524,7 +524,8 @@ class AlertsView(QtTab):
                         done.add(gk)
                         if gk not in self._auto:             # a folded group opens once, so the page is not a blank with one line
                             self._auto.add(gk)
-                            if len(grp) <= 12:
+                            busy = sec["att"] and getattr(getattr(self, "win", None), "beginner_mode", False)
+                            if len(grp) <= 12 and not busy:      # a Beginner with a warning above reads one line, not six joins (usr-beg-13)
                                 self._open_groups.add(gk)
                         n += 1
                         newest = max(grp, key=lambda x: x["ts"])

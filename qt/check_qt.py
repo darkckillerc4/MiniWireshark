@@ -4703,6 +4703,18 @@ def words_checks(win):
     for a, b in zip(said, said[1:]):
         if a.endswith(":") and b.startswith(verbs):
             fail(f"Root/feed: a colon between {a!r} and its verb {b!r}")
+    cfg.set("appearance.modern_style", "Sleek"); mw.set_modern("Modern", "Sleek"); win.apply_style(); win.set_beginner(True)
+    m = win.model
+    key, dev = next((k, d) for k, d in m.registry.by_key.items() if d.ip and d.ip != m.gateway_ip)
+    with qa.gate():
+        m.cleartext_seen["FTP"] += 1
+        m.alerts.cleartext(dev.display_name(), key, "FTP", "203.0.113.9", True)
+    win.goto("alerts"); pump(300)
+    view = win.tabs["alerts"]
+    view.reset(); view.refresh(); pump(500)
+    if "grp:new_device" in view._open_groups:
+        fail("alerts/beginner: the joins are unfolded under their own group line, below a warning (usr-beg-13)")
+    win.set_beginner(False)
     lab = win.page_detail
     lab.setText("# " + "word " * 12 + "end\u00a0\u25ae")
     if any(x.strip() == "\u25ae" for x in lab.lines()):
