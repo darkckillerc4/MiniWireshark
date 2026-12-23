@@ -82,10 +82,10 @@ class DetailCard(QtWidgets.QFrame):
         sc.setWidget(inner); outer.addWidget(sc, 100); self.scroll = sc; self.inner = inner
         lay = QtWidgets.QGridLayout(inner); lay.setVerticalSpacing(8); lay.setHorizontalSpacing(28)
         self.lay = lay
-        self.sev = QtWidgets.QLabel(); self.sev.setObjectName("muted")
+        self.sev = QtWidgets.QLabel()
         self.title = QtWidgets.QLabel(); self.title.setWordWrap(True)
         f = self.title.font(); f.setPixelSize(18); f.setBold(True); self.title.setFont(f)
-        self.sure = QtWidgets.QLabel(); self.sure.setObjectName("muted"); self.sure.setWordWrap(True)
+        self.sure = QtWidgets.QLabel(); self.sure.setWordWrap(True)
         self.h1 = self._h(T("What it means")); self.means = self._body()
         self.h2 = self._h(T("What to do")); self.steps = self._body()
         self.h3 = self._h(T("What was seen")); self.seen = self._body(); self.seen.setObjectName("muted")

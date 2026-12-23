@@ -33565,7 +33565,6 @@ I know about this ¦ Je suis au courant ¦ Estoy al tanto
 Item ¦ N° ¦ N.º
 Joined ¦ Arrivé ¦ Se unió
 Legend ¦ Légende ¦ Leyenda
-Look at this ¦ À regarder ¦ Revisar
 Look for a second router handing out addresses and unplug it. ¦ Cherchez un second routeur qui distribue des adresses et débranchez-le. ¦ Busque un segundo router que reparta direcciones y desenchúfelo.
 Look for a second router or extender you plugged in. ¦ Cherchez un second routeur ou un répéteur que vous auriez branché. ¦ Busque un segundo router o repetidor que haya enchufado.
 MESSAGES ¦ MESSAGES ¦ MENSAJES
@@ -34150,7 +34149,7 @@ Packets per second (peak %d) ¦ Paquets par seconde (maximum %d) ¦ Paquetes por
 selected ¦ sélectionné ¦ seleccionado
 Example data is on ¦ Données d'exemple affichées ¦ Datos de ejemplo activados
 DESCRIPTION ¦ DESCRIPTION ¦ DESCRIPCIÓN
-Show routine chatter ¦ Afficher les messages de routine ¦ Mostrar mensajes de rutina
+Show routine chatter ¦ Afficher les messages techniques ¦ Mostrar mensajes técnicos
 """
 I18N = {"fr": {}, "es": {}}
 I18N_LOCALES = ("en", "fr", "es")
@@ -35124,8 +35123,8 @@ EVENT_PATTERNS = [
      r"Petición web no segura: \1"),
     (r"Who has (\S+)\? Tell (\S+)", r"Qui a \1 ? Répondre à \2",
      r"¿Quién tiene \1? Avisar a \2"),
-    (r"connecting to (.+) \((.+)\)", r"connexion à \1 ({t2})",
-     r"conectando con \1 ({t2})"),
+    (r"connecting to (.+) \((.+)\)", r"se connecte à \1 ({t2})",
+     r"se conecta con \1 ({t2})"),
     # "<device> ...": the most specific endings first
     (r"(.+) is unusually active right now", r"\1 est anormalement actif en "
      r"ce moment", r"\1 está inusualmente activo ahora mismo"),

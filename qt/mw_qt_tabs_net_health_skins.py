@@ -24,7 +24,7 @@ def word(k):
         if k.get("stale") and k["sev"] == "unknown":
             return T("Was fine") if k.get("last") else ""      # the section title says "not checked now" once; a row shows its last result, dimmed
         k = k["sev"]
-    return {"danger": T("Needs attention"), "warning": T("Look at this"), "info": T("Info"), "ok": T("Fine"), "unknown": T("Not checked")}[k]
+    return {"danger": T("Needs attention"), "warning": T("Worth a look"), "info": T("Good to know"), "ok": T("Fine"), "unknown": T("Not checked")}[k]
 
 
 def loud(e):
@@ -617,7 +617,7 @@ class Phosphor(Base):
         if k == "unknown" and e.get("stale") and e.get("last"):
             tag = "[ ok ]"                            # fine at its last check (lower case: a reading, not live) vs "[ -- ]": never checked
         if e.get("beg"):                              # plain words for a beginner, not a log level
-            tag = {"danger": T("Needs attention"), "warning": T("Look at this"), "ok": T("Fine"), "info": T("Fine"),
+            tag = {"danger": T("Needs attention"), "warning": T("Worth a look"), "ok": T("Fine"), "info": T("Good to know"),
                    "unknown": (T("Was fine") if e.get("last") else T("Never checked")) if e.get("stale") else T("Not checked")}[k].upper()
         fg = t["text"]
         if st.sel or loud(e):
