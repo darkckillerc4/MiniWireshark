@@ -4287,7 +4287,33 @@ def n6_idle_packets(win):
     win.toggle_demo(); pump(1500)
 
 
-N6_CHECKS = [n6_idle_packets]
+def n6_security_says(win):
+    """hal-C-R2-02 / fed-C-03, uxp-C-R2-08, fed-A-44: disabled Security buttons give their reason on the page, no
+    card names a button "above" that cannot be pressed, and no count is printed as "device(s)"."""
+    win.set_beginner(False); win.resize(1440, 900); win.goto("security"); pump(900)
+    v = win.tabs["security"]
+    said = " ".join(x.text() for x in v.findChildren(QtWidgets.QLabel) if x.isVisibleTo(v))
+    btns = [b for b in v.findChildren(QtWidgets.QPushButton) if b.isVisibleTo(v)]
+    if any(not b.isEnabled() for b in btns):
+        if qa.T("These open in the classic window.") not in said or not any(
+                b.isEnabled() and b.text() == qa.T("Open the classic window") for b in btns):
+            fail("security: disabled buttons with no visible reason and no way to the classic window")
+    reg = v.model.registry.by_key
+    d = next(iter(reg.values()))
+    was, d.type, vend, d.vendor = d.type, "unknown", d.vendor, ""          # one nameless device, so the count is said
+    page = "".join(t for t, _tags in v._page()[0].parts)
+    d.type, d.vendor = was, vend
+    old = ("Not checked. Use “Check my router's port forwarding” above (Active Mode, on a network you trust). It asks "
+           "your router only, and every request appears in the ledger.")
+    for bad in (old, mw.translate_text(old)):
+        if bad in page:
+            fail("security: a card says to press a button \"above\" that this window does not have")
+    for line in page.splitlines():
+        if "(s)" in line and "identifi" in line:
+            fail(f"security: {line.strip()!r}")
+
+
+N6_CHECKS = [n6_idle_packets, n6_security_says]
 
 
 def n6_checks(win):

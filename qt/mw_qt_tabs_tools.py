@@ -2466,6 +2466,17 @@ class SecurityView(QtTab):
         bar.addWidget(run)
         self.ledger_btn = qa.later_button(bar, T("What MiniWireshark sent…"))
         self.posture_btn = qa.later_button(bar, T("Privacy summary…"))
+        away = QtWidgets.QHBoxLayout()          # the three disabled buttons above say why, where it is seen (hal-C-R2-02)
+        away.setSpacing(8)
+        self.away_note = QtWidgets.QLabel(T("These open in the classic window."))
+        self.away_note.setProperty("muted", True)
+        self.away_note.setWordWrap(False)
+        self.away_btn = QtWidgets.QPushButton(T("Open the classic window"))
+        self.away_btn.clicked.connect(lambda *_: self.win.open_classic())
+        away.addWidget(self.away_note)
+        away.addWidget(self.away_btn)
+        away.addStretch(1)
+        lay.addLayout(away)
         self.text = sk().CardList(self.win, "securityList", "security")
         self.text.setAccessibleName(T("Security"))
         sk().attach_empty(self.win, self.text, "pending", T("Nothing to show"), "")
@@ -2505,7 +2516,23 @@ class SecurityView(QtTab):
         page._place_unusual = lambda: m.SecurityTab._place_unusual(page)
         page.emit = lambda secs: m.SecurityTab.emit(page, secs)
         m.SecurityTab.render(page)
+        self._reword(shim)
         return shim, fold.text
+
+    def _reword(self, shim):
+        """The core's words for its own window, made true here: no button is "above" to run the router check
+        (uxp-C-R2-08), and a count reads as a count, never "1 device(s)" (fed-A-44)."""
+        m = mw()
+        n = sum(1 for d in self.model.registry.by_key.values() if d.type == "unknown" and not d.vendor)
+        swaps = (("Not checked. Use “Check my router's port forwarding” above (Active Mode, on a network you "
+                  "trust). It asks your router only, and every request appears in the ledger.",
+                  T("Not checked. Open the classic window to run this check. It asks your router only, and every "
+                    "request appears in the ledger.")),
+                 (f"{n} device(s) couldn't be identified.",
+                  T("1 device couldn't be identified.") if n == 1 else T("%d devices couldn't be identified.") % n))
+        for old, new in swaps:
+            for said in (old, m.translate_text(old)):
+                shim.parts = [(t.replace(said, new), tags) for t, tags in shim.parts]
 
     def on_style(self):
         self._sig = None
