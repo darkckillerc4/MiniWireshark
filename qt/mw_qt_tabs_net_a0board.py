@@ -143,6 +143,7 @@ class Skin:
     bottom = 24
     minw = 0             # grid: min cell width (0 = one column)
     left = 0             # extra left inset for the list (Swiss numeral column, Atlas margin)
+    pinned = False       # the decor stays put while the list scrolls (it is a column of its own, not the list's head)
 
     def top_of(self, board):                     # the decor's height can depend on the page (Beginner, few rows)
         return self.top
@@ -337,9 +338,12 @@ class Board(QtWidgets.QAbstractScrollArea):
             p.fillRect(self.viewport().rect(), e.C(t["bg"]))
             sk = self.skin(); self.hot = []; ink = Ink(p, e, style, dark, t, self.hot); ink.beg = bool(self.ctx.get("beg"))
             off = self.verticalScrollBar().value()
-            p.translate(0, -off)
             W = self.viewport().width()
-            sk.decor(ink, self, W, max(self.total, self.viewport().height()))
+            if sk.pinned:
+                sk.decor(ink, self, W, self.viewport().height())
+            p.translate(0, -off)
+            if not sk.pinned:
+                sk.decor(ink, self, W, max(self.total, self.viewport().height()))
             vis = QRectF(0, off - 120, W, self.viewport().height() + 240)
             focus = self.hasFocus()
             H = self.viewport().height(); scrolls = self.total > H + 4

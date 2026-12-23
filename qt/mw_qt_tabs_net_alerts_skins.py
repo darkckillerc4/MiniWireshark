@@ -450,6 +450,7 @@ class Studio(Base):
 # --------------------------------------------------------------------------- Swiss: a big numeral and a ruled list
 class Swiss(Base):
     m, gap, head_h, left, top = 24, 0, 40, 150, 0
+    pinned = True                                # the big count never slides off the top with the list
 
     def rh(self, e, cw, board):
         if not serious(e):
