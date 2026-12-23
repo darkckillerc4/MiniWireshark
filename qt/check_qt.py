@@ -4349,7 +4349,7 @@ def n7_share_bars(win):
     n4_look(win, "Root", "Dark", [])
     win.resize(1440, 900); win.goto("map"); pump(600)
     v = win.tabs["map"]; m = maps.get("Root")
-    orig, got = maps.Root.node, []
+    got = []
     board = sys.modules["mw_qt_tabs_net_a0board"]
     orect = board.Ink.rect
 
@@ -4369,7 +4369,46 @@ def n7_share_bars(win):
         fail(f"Root/map: the longest share bar is {have[-1] if have else 0:.0f} px for a share of {want[-1]:.0f} px")
 
 
-N7_CHECKS = [n7_map_live, n7_share_bars]
+def n7_share_closes(win):
+    """hal-A-R2-01, hal-B-R2-04, dvz-A-R2-01, dvz-C-R2-02, uxp-C-R2-01: the figures a share band prints add up to the whole:
+    no part is dropped or left without a name, whatever the height."""
+    import types
+    import mw_qt_tabs_devices as devs
+    eng = qa.load_style_engine()
+    names = ["photocloud.example", "streamflix.example", "familychat.example", "news.example.org", "example.org", "example.net",
+             "weathernow.example", "dailynews.example", "updates.example"]
+    rows = [dict(name=nm, cls="", ip="This computer", up=0, down=0, req=v) for nm, v in zip(names, (40, 33, 31, 25, 19, 17, 12, 8, 5))]
+    for style, theme, *ux in LOOKS:
+        if theme != LOOKS[[x[0] for x in LOOKS].index(style)][1]:
+            continue                                     # one mode: the figures do not depend on the palette
+        n4_look(win, style, theme, ux)
+        band = devs.ShareBand(types.SimpleNamespace(kind="website", rows_now=rows, win=win))
+        for w, h in ((1400, 90), (1400, 120), (1400, 180), (1400, 260), (1400, 420), (760, 130), (760, 300)):
+            band.resize(w, h)
+            said, orig = [], eng.text
+
+            def text(p, x, y, s_, *a, **k):
+                said.append(str(s_))
+                return orig(p, x, y, s_, *a, **k)
+            eng.text = text
+            try:
+                band.grab()
+            finally:
+                eng.text = orig
+            figs = [s_ for s_ in said if re.search(r"\d\s?%", s_)]
+            if style in ("Atlas", "Scope"):               # their 0..100 scale is not a figure of any part
+                figs = [s_ for s_ in figs if not re.fullmatch(r"(0|25|50|75|100)%", s_)]
+            if style.startswith("Signal") and figs:
+                figs = [s_ for s_ in figs if not re.fullmatch(r"(<1|\d+)%", s_)]      # the big numeral says the first entry again
+            if not figs:
+                continue                                  # nothing drawn: no unnamed part either
+            total_ = sum(int(m) for s_ in figs for m in re.findall(r"(?<![<\d])(\d+)\s?%", s_))
+            if not 95 <= total_ <= 105 or any(re.search(r"^\d+ (more|de plus|más)$", s_) for s_ in said):
+                fail(f"{style or 'Legacy'}/share {w}x{h}: the parts named add to {total_}%: {figs}")
+        band.deleteLater()
+
+
+N7_CHECKS = [n7_map_live, n7_share_bars, n7_share_closes]
 
 
 def n7_checks(win):
