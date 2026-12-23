@@ -2555,6 +2555,13 @@ class SourcesView(QtTab):
         self.classic_btn.clicked.connect(lambda _c=False: self.win.open_classic())
         more.addWidget(self.classic_btn)
         more.addWidget(said_)
+        self.below = QtWidgets.QLabel()         # a list that ends on a whole card looks finished: say how many are under it
+        self.below.setObjectName("sourcesBelow")
+        self.below.setStyleSheet("QLabel { font-weight:600; }")
+        more.addWidget(self.below)
+        self.below.hide()
+        self.tree.verticalScrollBar().valueChanged.connect(lambda *_: self._more_below())
+        self.tree.verticalScrollBar().rangeChanged.connect(lambda *_: QtCore.QTimer.singleShot(0, self._more_below))
         box.addLayout(more)
         box.addStretch(0)
         self.buttons = [self.classic_btn]
@@ -2744,9 +2751,17 @@ class SourcesView(QtTab):
         QtCore.QTimer.singleShot(120, self._snap_about)
         QtCore.QTimer.singleShot(400, self._snap_about)     # (a look that stacks three parts settles later: a line stayed sliced)
 
+    def _more_below(self):
+        t = self.tree
+        h = t.viewport().height()
+        n = sum(1 for r in range(t.pm.rowCount()) if t.visualRect(t.pm.index(r, 0)).bottom() > h + 1)
+        self.below.setText(T("%d more below") % n + "  \u2193" if n else "")
+        self.below.setVisible(bool(n))
+
     def _snap_about(self):
         """The About card never slices a line (Atlas at 1024 px cut 'Status / Demo data' at the card's border): if the card holds less than its
         text it ends on the last whole paragraph that fits and scrolls the rest, with its scroll bar showing."""
+        self._more_below()
         d = self.detail
         if not d.isVisible():
             return

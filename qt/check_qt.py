@@ -4377,6 +4377,7 @@ def check(win):
     switch_stays_put_checks(win)
     terminal_chrome_checks(win)
     scope_dash_checks(win)
+    sources_below_checks(win)
     for f in N2_CHECKS:
         f(win)
     pump(int(float(os.environ.get("MW_SETTLE", "0")) * 1000))      # the demo's late device (45 s) joins before any look is judged: the 7-tile Map is the tight one
@@ -4588,7 +4589,25 @@ def check(win):
 N2_CHECKS = [n2_list_cuts, n2_alert_selected, n2_alert_words, n2_list_controls, n2_alert_marked, n2_health_head, n2_list_blank]
 
 
-N3_CHECKS = [packets_fit_checks]
+def sources_below_checks(win):
+    """brutal-R2-04: at 1024x700 Sources shows two records at least, and says how many are under the last one."""
+    for style, theme, *_ in [x for x in LOOKS if x[0]]:
+        cfg.set("appearance.mode", "Modern"); cfg.set("appearance.modern_style", style); cfg.set("appearance.theme", theme)
+        mw.set_modern("Modern", style); win.apply_style(); win.set_beginner(False)
+        for _ in range(2):
+            win.resize(1024, 700); pump(250)
+        win.goto("sources"); pump(900)
+        v = win.tabs["sources"]; t = v.tree
+        h = t.viewport().height()
+        shown = sum(1 for r in range(t.pm.rowCount()) if t.visualRect(t.pm.index(r, 0)).bottom() <= h + 1)
+        hidden = t.pm.rowCount() - shown
+        want = qa.T("%d more below") % hidden if hidden else ""
+        said = v.below.text() if v.below.isVisible() else ""
+        if shown < 2 or (want and not said.startswith(want)) or (said and not want):
+            fail(f"{style}/{theme}/1024x700/sources: {shown} of {t.pm.rowCount()} records shown, the line under them says {said!r}")
+
+
+N3_CHECKS = [packets_fit_checks, sources_below_checks]
 
 
 def main():

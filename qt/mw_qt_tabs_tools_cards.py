@@ -604,6 +604,7 @@ SRC_H = {"Sleek": 176, "Signal / Voltage": 56, "Atlas": 96, "Scope": 76,
 ADD_H = {"Sleek": 100, "Signal / Voltage": 56, "Atlas": 96, "Scope": 76,
          "Fiber": 104, "Blueprint": 76, "Studio": 80, "Swiss": 84,
          "Root": 46, "Phosphor": 100, "": 56}
+SRC_LOW = {"Phosphor": 70, "Swiss": 64}       # a record's height in a window under 760 px
 SRC_HEAD_H = {"Signal / Voltage": 34, "Blueprint": 30}      # the looks whose register has a header band
 
 
@@ -842,6 +843,12 @@ def r_swiss(c, p, r, it, sel, hov, row):
     t = c.t
     c.eng.hline(p, r.x() + 8, r.right() - 8, r.y() + 1, t["text"], 2 if row == 0 else 1, None if row == 0 else .4)
     x = r.x() + 100
+    if r.height() <= SRC_LOW["Swiss"]:              # a short window: the name, and under it what it gives and its state
+        sk().tx(c, p, x, r.y() + 22, it["name"], c.f(17, True), t["text"], r.width() - 120)
+        when = it["updated"] if it["updated"] not in ("", "\u2014") else ""
+        line = "  /  ".join(x_ for x_ in (it["status"], it["gives"], it["evidence"], when) if x_)
+        sk().tx(c, p, x, r.y() + 46, line, c.f(13), t["muted"], r.width() - 120)
+        return
     wide, w, name, lines = _swiss_lines(c, it, r.width())
     f = c.f(19, True)
     y = r.y() + 26
@@ -890,6 +897,14 @@ def r_phosphor(c, p, r, it, sel, hov, row):
     e.box(p, QRectF(cr.right() - sw - 18, cr.y() - 8, sw + 4, 16), t["bg"])
     sk().tx(c, p, cr.right() - sw - 16, cr.y(), st, c.mono(12, True), src_status_col(c, it))
     y = cr.y() + 28
+    if r.height() <= SRC_LOW["Phosphor"]:           # a short window: two lines a record (its state stands in the top edge)
+        y = cr.y() + 19
+        sk().tx(c, p, cr.x() + 20, y, T("Gives").lower() + ":", c.mono(12), t["muted"], 120)
+        sk().tx(c, p, cr.x() + 150, y, it["gives"], c.mono(12), t["text"], cr.width() - 170)
+        sk().tx(c, p, cr.x() + 20, y + 20, T("Evidence").lower() + ":", c.mono(12), t["muted"], 120)
+        sk().tx(c, p, cr.x() + 150, y + 20, "%s  ·  %s %s" % (it["evidence"], T("Updated").lower(), it["updated"] or "-"),
+                c.mono(12), t["text"], cr.width() - 170)
+        return
     for lab, val in ((T("Gives"), it["gives"]), (T("Evidence"), it["evidence"]),
                      (T("Status"), it["status"]), (T("Updated"), it["updated"] or "-")):
         sk().tx(c, p, cr.x() + 20, y, (lab.lower() + ":"), c.mono(12), t["muted"], 120)
@@ -976,6 +991,12 @@ def add_row(c, p, r, it, sel, row):
         for j, ln in enumerate(e.wrap(why, c.f(13), cr.width() - 270, 2)):
             sk().tx(c, p, cr.x() + 64, cr.y() + 40 + j * 16, ln, c.f(13), mu, cr.width() - 270)
         sk().tx(c, p, cr.right() - 108, cr.center().y(), it["status"].upper(), c.f(12, True), mu, 176, "c")
+    elif st == "Swiss" and r.height() <= SRC_LOW["Swiss"]:
+        e.hline(p, x + 8, x + W - 8, r.y() + 1, t["text"], 1, .4)
+        e.dot(p, x + 34, r.center().y(), 11, t["bg"], ring=t["border"])
+        sk().tx(c, p, x + 100, r.y() + 22, n, c.f(17, True), t["text"], W - 120)
+        sk().tx(c, p, x + 100, r.y() + 46, why, c.f(13), mu, W - 120)
+
     elif st == "Swiss":
         e.hline(p, x + 8, x + W - 8, r.y() + 1, t["text"], 1, .4)
         e.dot(p, x + 34, r.y() + 30, 13, t["bg"], ring=t["border"])
@@ -994,8 +1015,9 @@ def add_row(c, p, r, it, sel, row):
         tw = min(cr.width() - 220, sk().twid(title, f))
         e.box(p, QRectF(cr.x() + 14, cr.y() - 8, tw + 4, 16), t["bg"])
         sk().tx(c, p, cr.x() + 16, cr.y(), title, f, mu, tw)
-        sk().tx(c, p, cr.x() + 20, cr.y() + 34, why, c.mono(12), t["text"], cr.width() - 40)
-        sk().tx(c, p, cr.x() + 20, cr.y() + 56, T("Status:").lower() + " " + it["status"], c.mono(12), mu, cr.width() - 40)
+        sk().tx(c, p, cr.x() + 20, cr.y() + (26 if r.height() <= SRC_LOW["Phosphor"] else 34), why, c.mono(12), t["text"], cr.width() - 40)
+        low_ = r.height() <= SRC_LOW["Phosphor"]
+        sk().tx(c, p, cr.x() + 20, cr.y() + (45 if low_ else 56), T("Status:").lower() + " " + it["status"], c.mono(12), mu, cr.width() - 40)
     else:
         sk().tx(c, p, x + 10, r.center().y(), n + " \u2014 " + why, c.f(13), mu, W - 20)
 

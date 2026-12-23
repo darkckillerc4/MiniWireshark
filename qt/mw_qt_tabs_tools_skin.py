@@ -1028,6 +1028,9 @@ class CardList(PaintView):
             return low if low and self.height() < 360 else cm.HERO_H.get(self.key(), 100)
         if it.get("kind") == "card":
             return int(cm.measure(self.c(), it, self.viewport().width())["h"])
+        if self.win.height() < 760 and self.key() in cm.SRC_LOW:     # a short window: two-line records, more of them on screen
+            low_ = cm.SRC_LOW[self.key()]
+            return low_ + (cm.ADD_SUB_H if it.get("first_add") and self.key() in cm.ADD_SUB else 0)
         if it.get("kind") == "add":
             return cm.ADD_H.get(self.key(), 56) + (cm.ADD_SUB_H if it.get("first_add") and self.key() in cm.ADD_SUB else 0)
         if self.key() == "Swiss" and self.viewport().width() > 100:
