@@ -4241,6 +4241,58 @@ def n2_list_blank(win):
                     fail(f"{style}/{name}: {h - end} px of nothing under the last whole row of a scrolling list")
 
 
+def n5_look(win, style, theme, ux, beg=False, w=1440, h=900):
+    n4_look(win, style, theme, ux, beg)
+    win.resize(w, h); pump(200); win.resize(w, h); pump(250)
+
+
+def n5_chrome_overlap(win):
+    """dvz-A-R2-05: no two controls of the header, the capture row, the rail and the status bar are painted over each
+    other, and Start / Stop and the shown view's name are whole, at the laptop sizes a scaled screen gives."""
+    for style, theme, *ux in LOOKS:
+        for w, h in ((1093, 614), (1280, 620), (960, 600)):
+            for beg in (False, True):
+                n5_look(win, style, theme, ux, beg, w, h)
+                win.goto("help" if "help" in win.visible_names() else "dash"); pump(300)
+                tag = f"{style or 'Legacy'}/{theme}/{w}x{h}{'/beginner' if beg else ''}"
+                items = []
+                for root in (win.header, win.capture_bar, win.nav, getattr(win, "rail_run", None), win.status):
+                    if root is None or not root.isVisible():
+                        continue
+                    for c in root.findChildren(QtWidgets.QWidget):
+                        if isinstance(c, (QtWidgets.QAbstractButton, QtWidgets.QLineEdit, QtWidgets.QComboBox, QtWidgets.QLabel)) \
+                                and c.isVisible() and not isinstance(c.parentWidget(), (QtWidgets.QAbstractButton, QtWidgets.QLineEdit, QtWidgets.QComboBox)) \
+                                and c not in [i[0] for i in items]:
+                            r = _visible_rect(c)
+                            if r.width() > 2 and r.height() > 2:
+                                items.append((c, r))
+                def named(c):
+                    return getattr(c, "text", lambda: "")() or c.objectName() or type(c).__name__
+                for i, (a, ra) in enumerate(items):
+                    for b, rb in items[i + 1:]:
+                        x = ra.intersected(rb)
+                        if x.width() > 2 and x.height() > 2 and not a.isAncestorOf(b) and not b.isAncestorOf(a):
+                            fail(f"{tag}: {named(a)!r} and {named(b)!r} are painted over each other ({x.width()}x{x.height()} px)")
+                cur = win.nav.buttons.get(win.current_name())
+                for c in (win.start_btn, win.stop_btn, cur):
+                    if c is not None and c.isVisible() and _visible_rect(c).height() < c.height() - 1:
+                        fail(f"{tag}: {named(c)!r} is cut ({_visible_rect(c).height()} of {c.height()} px)")
+
+
+N5_CHECKS = [n5_chrome_overlap]
+
+
+def n5_checks(win):
+    """MW_N5_ONLY=1 (MW_N5_PICK=n5_x,n5_y narrows)."""
+    for f in N5_CHECKS:
+        if not os.environ.get("MW_N5_PICK") or f.__name__ in os.environ["MW_N5_PICK"].split(","):
+            try:
+                f(win)
+            except Exception as e:      # noqa: BLE001
+                import traceback; traceback.print_exc()
+                fail(f"{f.__name__} raised {e!r}")
+
+
 def n2_idle_start(win):
     """R2 (brutal-R2-14): before anything is watched, the empty Devices, Map and Websites pages offer Start watching and
     the demo beside it, and their body does not repeat the headline. Leaves the demo, so it runs last."""
@@ -4442,6 +4494,10 @@ def check(win):
                 f(win)
         if os.environ.get("MW_N2_PICK") in (None, "", "n2_idle_start"):
             n2_idle_start(win)
+        app.quit()
+        return
+    if os.environ.get("MW_N5_ONLY"):
+        n5_checks(win)
         app.quit()
         return
     if os.environ.get("MW_N3_ONLY"):

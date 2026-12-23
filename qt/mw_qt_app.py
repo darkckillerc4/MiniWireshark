@@ -1181,6 +1181,45 @@ class PendingTab(QtTab):
 # ---------------------------------------------------------------------------
 #  navigation: each style's own form (MODERN_NAV in the core)
 # ---------------------------------------------------------------------------
+class RailScroll(QtWidgets.QScrollArea):
+    """The rail's view names under its fixed Start / Stop blocks: as wide as
+    the names, and scrolling only when the window is too short for them all
+    (at 1440x900 scaled to 150 % they were painted over each other)."""
+
+    def __init__(self):
+        super().__init__()
+        self.setObjectName("navScroll")
+        self.setFrameShape(QtWidgets.QFrame.NoFrame)
+        self.setWidgetResizable(True)
+        self.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.setFocusPolicy(Qt.NoFocus)
+        self.names = QtWidgets.QWidget()
+        self.names.setObjectName("navNames")
+        self.setWidget(self.names)
+        self.viewport().setAutoFillBackground(False)
+        self.names.setAutoFillBackground(False)
+        self.names.installEventFilter(self)
+
+    def sizeHint(self):
+        s = self.names.sizeHint()
+        w = s.width()
+        if self.names.minimumSizeHint().height() > self.height() > 0:
+            w += self.verticalScrollBar().sizeHint().width()
+        return QtCore.QSize(w, s.height())
+
+    def minimumSizeHint(self):
+        return QtCore.QSize(self.sizeHint().width(), 60)
+
+    def resizeEvent(self, ev):
+        super().resizeEvent(ev)
+        self.updateGeometry()
+
+    def eventFilter(self, obj, ev):
+        if obj is self.names and ev.type() == QtCore.QEvent.LayoutRequest:
+            self.updateGeometry()
+        return super().eventFilter(obj, ev)
+
+
 class NavBar(QtWidgets.QFrame):
     """The views as one row (top / line / tmux) or a column (side). One
     Tab stop: the shown view; Left / Right (Up / Down in the column),
@@ -1247,6 +1286,8 @@ class NavBar(QtWidgets.QFrame):
         # name fit one above the other without touching
         short_rail = side and self.win.height() < 800
         self.setProperty("navShort", short_rail)
+        self.setProperty("navDense", side and self.win.height() < 680)     # 1366x768 at 125 %: every name still fits
+        self.rail_scroll = None
         if kind == "wrap":
             self._wrap_form(captions)
             return
@@ -1259,7 +1300,6 @@ class NavBar(QtWidgets.QFrame):
             lay.setContentsMargins(8, 6, 8, 6)
             lay.setSpacing(0)
             arrows.addStretch(1)
-            row = lay
             if getattr(self.win, "_run_in_rail", False):
                 lay.addWidget(self.win.rail_run)
                 self.win.rail_run.setProperty("short", short_rail)
@@ -1269,6 +1309,10 @@ class NavBar(QtWidgets.QFrame):
                 self.win.rail_run.layout().setSpacing(6 if short_rail else 8)
                 self.win.rail_run.layout().setContentsMargins(
                     8, 0, 0, 6 if short_rail else 12)      # on the names' x
+            self.rail_scroll = RailScroll()
+            row = QtWidgets.QVBoxLayout(self.rail_scroll.names)
+            row.setContentsMargins(0, 0, 0, 0)
+            row.setSpacing(0)
         elif rows == 2 and self.joined:
             lay = QtWidgets.QHBoxLayout(self)
             lay.setContentsMargins(4, 2, 4, 2)
@@ -1290,6 +1334,8 @@ class NavBar(QtWidgets.QFrame):
             lay.setSpacing(2)
             row = lay
         (top if rows == 2 and not side else lay).addLayout(arrows)
+        if side:
+            lay.addWidget(self.rail_scroll, 1)
         self._swiss_rail = side and self.win.style_name() == "Swiss"
         self.back.setVisible(not self._swiss_rail)
         self.fwd.setVisible(not self._swiss_rail)
@@ -1335,7 +1381,7 @@ class NavBar(QtWidgets.QFrame):
             elif gi != last and kind != "tmux":
                 if side:
                     if captions:
-                        row.addWidget(self._caption(gi), 0, Qt.AlignVCenter)
+                        row.addWidget(self._caption(gi))
                 else:       # a flat row: a divider, then a quiet caption that
                     if last is not None:          # nobody takes for a tab
                         row.addSpacing(8 if tight else 20)
@@ -1378,6 +1424,12 @@ class NavBar(QtWidgets.QFrame):
             if self.layout() is not None:
                 self.layout().activate()
 
+    def reveal(self, name):
+        """Rail that scrolls: the shown view's name is on screen."""
+        b = self.buttons.get(name)
+        if self.rail_scroll is not None and b is not None:
+            self.rail_scroll.ensureWidgetVisible(b, 0, 4)
+
     def _fit_arrows(self):
         """Swiss rail: the back / forward pair shows only when the column
         has the room for it (a squeezed column drew it over Stop);
@@ -1388,9 +1440,12 @@ class NavBar(QtWidgets.QFrame):
             b.setVisible(True)
         lay = self.layout()
         lay.activate()
-        if lay.minimumSize().height() > self.height():
+        sc = self.rail_scroll
+        cut = sc is not None and sc.names.minimumSizeHint().height() > sc.height()
+        if lay.minimumSize().height() > self.height() or cut:
             for b in (self.back, self.fwd):
                 b.setVisible(False)
+        self.reveal(self.win.current_name())
 
     def resizeEvent(self, ev):
         super().resizeEvent(ev)
@@ -2763,6 +2818,7 @@ class Window(QtWidgets.QMainWindow):
             with contextlib.suppress(Exception):
                 tab.refresh()
         self.nav.sync()
+        self.nav.reveal(name)
         self._sync_folio()
         self._sync_banner()        # the example-data note lives on the Dash
         if prev and prev != name:
@@ -3219,8 +3275,8 @@ class Window(QtWidgets.QMainWindow):
                     self._placing_nav = False
             QtCore.QTimer.singleShot(0, self._place_nav)     # again once the layout has settled
         elif want == "side" and self.modern_on() and \
-                getattr(self, "_placed_short", None) != (self.height() < 800):
-            self._placed_short = self.height() < 800   # the rail's rows
+                getattr(self, "_placed_short", None) != (self.height() < 800, self.height() < 680):
+            self._placed_short = (self.height() < 800, self.height() < 680)   # the rail's rows
             QtCore.QTimer.singleShot(0, self._place_nav)
 
     def _settle_layouts(self):
@@ -5124,6 +5180,12 @@ def chrome_qss(k, look):
             max-height:26px; }}
         QFrame#nav[navShort="true"] QLabel#navCaption {{
             padding:8px 6px 2px 5px; }}
+        QFrame#nav[navDense="true"] QPushButton#navItem {{ min-height:22px;
+            max-height:22px; font-size:12px; }}
+        QFrame#nav[navDense="true"] QLabel#navCaption {{
+            padding:4px 6px 0 5px; font-size:11px; }}
+        QScrollArea#navScroll, QWidget#navNames {{ background:transparent;
+            border:0; }}
         QWidget#railRun[short="true"] QPushButton {{ min-height:34px;
             max-height:34px; }}
         QWidget#railRun QPushButton {{ min-height:40px; max-height:40px;
