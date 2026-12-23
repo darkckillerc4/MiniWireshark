@@ -3545,23 +3545,56 @@ def _bezier(p0, p1, p2, p3, n=14):
     return out
 def draw_fin_mark(canvas, x, y, size, colour):
     """The product's mark (a fin cutting a wave line, the same drawing as
-    the Qt window's) on a Tk canvas, top-left at x, y."""
+    the Qt window's) on a Tk canvas, top-left at x, y. Tk draws polygons
+    with hard stair-step edges, so the mark is a small picture whose edge
+    pixels are blended with the canvas's own background."""
     k = size / 24.0
-    pt = lambda a, b: (x + a * k, y + b * k)          # noqa: E731
+    pt = lambda a, b: (a * k, b * k)                  # noqa: E731
     fin = [pt(5, 16)]
     for seg in (((9, 13), (12, 7), (13, 2.5)), ((15.5, 7), (17, 12), (19, 16))):
         cur = fin[-1]
         fin += _bezier(cur, pt(*seg[0]), pt(*seg[1]), pt(*seg[2]))
-    flat = [c for q in fin for c in q]
-    canvas.create_polygon(flat, fill=colour, outline=colour, width=1)
     wave = [pt(1.5, 19.5)]
     for i in range(3):
         o = 1.5 + i * 7
         wave += _bezier(wave[-1], pt(o + 1.75, 17.5), pt(o + 5.25, 21.5),
                         pt(o + 7, 19.5))
-    canvas.create_line([c for q in wave for c in q], fill=colour,
-                       width=max(1.5, 1.8 * k), capstyle="round",
-                       joinstyle="round")
+    half = max(1.5, 1.8 * k) / 2.0
+    ink = [c // 257 for c in canvas.winfo_rgb(colour)]
+    paper = [c // 257 for c in canvas.winfo_rgb(canvas.cget("bg"))]
+    n = 4                                             # samples per pixel side
+    side = int(size + 2)
+    img = tk.PhotoImage(master=canvas, width=side, height=side)
+    for py in range(side):
+        hits = [0] * side
+        for sy in range(n):
+            yy = py + (sy + .5) / n
+            # where this scan line crosses the fin's outline
+            cuts = sorted(ax + (yy - ay) * (bx - ax) / (by - ay)
+                          for (ax, ay), (bx, by) in zip(fin, fin[1:] + fin[:1])
+                          if (ay > yy) != (by > yy))
+            near = [(a, b) for a, b in zip(wave, wave[1:])
+                    if min(a[1], b[1]) - half <= yy <= max(a[1], b[1]) + half]
+            for sx in range(side * n):
+                xx = (sx + .5) / n
+                on = any(a <= xx < b for a, b in zip(cuts[::2], cuts[1::2]))
+                for (ax, ay), (bx, by) in near if not on else ():
+                    dx, dy = bx - ax, by - ay
+                    u = max(0.0, min(1.0, ((xx - ax) * dx + (yy - ay) * dy)
+                                     / (dx * dx + dy * dy or 1.0)))
+                    if (xx - ax - u * dx) ** 2 + (yy - ay - u * dy) ** 2 \
+                            <= half * half:
+                        on = True
+                        break
+                hits[sx // n] += on
+        for px_, h in enumerate(hits):
+            if h:                                     # the rest stays clear
+                a = h / float(n * n)
+                img.put("#%02x%02x%02x" % tuple(
+                    int(round(b + (f - b) * a)) for f, b in zip(ink, paper)),
+                    to=(px_, py))
+    canvas._mw_fin = getattr(canvas, "_mw_fin", []) + [img]   # Tk keeps no ref
+    canvas.create_image(x, y, image=img, anchor="nw")
 class _LoaderBar(tk.Frame):
     """The loading screen's progress bar: drawn on a canvas, in the style's
     accent over a track that shows on its background, and eased towards
@@ -3881,6 +3914,46 @@ class _LoaderBar(tk.Frame):
         c.create_oval(x0, y0, x0 + 2 * r, y0 + h, width=0, fill=color)
         c.create_oval(x1 - 2 * r, y0, x1, y0 + h, width=0, fill=color)
         c.create_rectangle(x0 + r, y0, x1 - r, y0 + h, width=0, fill=color)
+def _fit_tiles(tiles, cards, word, width):
+    """The Welcome Center's choices: as many in a row as keep every word
+    whole (four, else two, else one), each wrapped to its own tile."""
+    inner = 40                              # the tile's padding and border
+    cols = next((n for n in (4, 2) if width // n - inner >= word), 1)
+    wrap = max(60, width // cols - inner)
+    with contextlib.suppress(tk.TclError):
+        if getattr(tiles, "_mw_fit", None) == (cols, wrap):
+            return
+        tiles._mw_fit = (cols, wrap)
+        for n in range(4):
+            tiles.columnconfigure(n, weight=int(n < cols),
+                                  uniform="tile" if n < cols else "")
+        for i, (tile, a, b) in enumerate(cards):
+            tile.grid(row=i // cols, column=i % cols, sticky="nsew",
+                      padx=4, pady=2)
+            for lbl in (a, b):
+                lbl.configure(wraplength=wrap)
+                lbl._mw_wrap0 = 0           # fitted here, not by _autowrap
+
+
+def _fit_ready(lines, width):
+    """"Ready?": the answer beside its question, or under it where the
+    window leaves the answer no room for a line."""
+    with contextlib.suppress(tk.TclError, ValueError):
+        head_w = max(h.winfo_reqwidth() for h, _t in lines)
+        box = lines[0][0].master
+        side = max([w.winfo_reqwidth() + 6
+                    for w in box.grid_slaves(column=3)] or [0])
+        room = width - head_w - side - 70
+        under = room < 260
+        wrap = max(120, width - side - 90 if under else min(room, 520))
+        for i, (_head, text) in enumerate(lines, start=1):
+            text.grid(row=2 * i if under else 2 * i - 1,
+                      column=1 if under else 2,
+                      columnspan=2 if under else 1, sticky="nw")
+            text.configure(wraplength=wrap)
+            text._mw_wrap0 = 0
+
+
 class LoaderWindow(tk.Frame):
     """Runtime Manager & Welcome Center.
     One window that (1) checks and, with your consent, installs or repairs
@@ -4059,7 +4132,8 @@ class LoaderWindow(tk.Frame):
             "Your network, explained in plain English")
         self.sub_lbl = tk.Label(left, textvariable=self.sub_var,
                                 fg=self.muted, bg=self.bg, font=fn["sub"],
-                                anchor="w")
+                                anchor="w", justify="left",
+                                wraplength=px(620))
         self.sub_var.trace_add("write", lambda *_: self._sub_changed())
         # the health chip appears only once there is something to say
         # (never a green "Healthy" before the checks have run)
@@ -4750,7 +4824,11 @@ class LoaderWindow(tk.Frame):
             bg, fg = self.card_bg, {"healthy": self.fg, "failed": self.bad
                                     }.get(kind, self.warn)
         self.health_lbl.configure(text=text, bg=bg, fg=fg)
-        self.health_lbl.pack(side="right")
+        others = [w for w in self.health_lbl.master.pack_slaves()
+                  if w is not self.health_lbl]
+        # first in line for room, so a long title never cuts the chip
+        self.health_lbl.pack(side="right", **(
+            {"before": others[0]} if others else {}))
     def _bring_forward(self):
         """5.3.4 (review): a question the start waits for is shown where
         the person sees it: the window comes back from the taskbar, in
@@ -4966,6 +5044,8 @@ class LoaderWindow(tk.Frame):
                 ("diagnostics", "\U0001FA7A", "Diagnostics",
                  "Check the setup, capture driver and environment."))
         first_tile = None
+        cards, words = [], []
+        bold = tkfont.Font(root=self, font=mw_font(11, "bold"))
         for i, (key, icon, title, text) in enumerate(spec):
             tile = tk.Frame(tiles, bg=self.card_bg, padx=12, pady=10,
                             cursor="hand2", takefocus=1,
@@ -4989,6 +5069,11 @@ class LoaderWindow(tk.Frame):
             tile.bind("<space>", lambda e, k=key: self._choose(k))
             if first_tile is None:
                 first_tile = tile
+            cards.append((tile, a, b))
+            words.append(max(bold.measure(w) for w in
+                             f"{icon}  {translate_text(title)}".split(" ")))
+        tiles.bind("<Configure>", lambda e: _fit_tiles(tiles, cards,
+                                                       max(words), e.width))
         if FEATURES.get("ready_panel", True):
             self._build_ready_panel(top)
         news = tk.Frame(top, bg=self.card_bg, padx=12, pady=8)
@@ -5092,18 +5177,22 @@ class LoaderWindow(tk.Frame):
         self.ready_rows = {}
         self.ready_results = {}
         box.columnconfigure(2, weight=1)
+        lines = []
         for i, (key, title, _fn) in enumerate(READY_PROBES, start=1):
             mark = tk.Label(box, text="…", bg=self.card_bg, fg=self.muted,
                             width=2)
-            mark.grid(row=i, column=0, sticky="nw")
-            tk.Label(box, text=translate_text(title), bg=self.card_bg,
-                     fg=self.fg, anchor="w").grid(row=i, column=1,
-                                                  sticky="nw", padx=(0, 8))
+            mark.grid(row=2 * i - 1, column=0, sticky="nw")
+            head = tk.Label(box, text=translate_text(title), bg=self.card_bg,
+                            fg=self.fg, anchor="w")
+            head.grid(row=2 * i - 1, column=1, sticky="nw", padx=(0, 8))
             text = tk.Label(box, text=translate_text("checking…"),
                             bg=self.card_bg, fg=self.muted, anchor="w",
                             justify="left", wraplength=380)
-            text.grid(row=i, column=2, sticky="nw")
+            text.grid(row=2 * i - 1, column=2, sticky="nw")
+            lines.append((head, text))
             self.ready_rows[key] = (mark, text, box, i)
+        box.bind("<Configure>", lambda e: _fit_ready(lines, e.width))
+        self._ready_fit = lambda: _fit_ready(lines, box.winfo_width())
         cfg = self.config
         results = self.ready_results
         def run():
@@ -5131,7 +5220,8 @@ class LoaderWindow(tk.Frame):
                     ttk.Button(box, text=translate_text(
                         READY_FIX_LABEL[fix]),
                         command=lambda f=fix: self._ready_fix(f)).grid(
-                        row=i, column=3, sticky="ne", padx=(6, 0))
+                        row=2 * i - 1, column=3, sticky="ne", padx=(6, 0))
+                    self.after_idle(self._ready_fit)
     def _ready_fix(self, fix):
         if fix == "folder":
             _open_path(PATHS.data)
