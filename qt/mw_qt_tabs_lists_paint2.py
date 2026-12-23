@@ -599,7 +599,9 @@ def phos_row(kind):
                 nx = 4 if L.BEG else 9
                 if not L.BEG:
                     put(p, x + ch * 4, y, "ATDT", f, mute, raw=True)                # the dialling prefix, dim: texture, not data
-                put(p, x + ch * nx, y, d["name"], f, ink, w=w * .55, raw=True)
+                put(p, x + ch * nx, y, d["name"], f, ink, w=w * .5 - ch * (nx + 1), raw=True)
+                put(p, x + w * .52, y, d.get("ip", "") if d.get("ip") != "\u2014" else "", f, ink, w=w * .24)      # used by
+                put(p, x + w * .84, y, d["pair"][0] if d.get("pair") else "", f, ink, "r", w * .1)
                 put(p, x + w, y, d["pair"][1] if d.get("pair") else "", f, ink, "r")     # "122 visits": never read as open connections
         elif kind == "flow":           # call log: duration, to, status, device, purpose, data
             g = phos_flow_cols(w, ch)
@@ -629,7 +631,7 @@ def phos_head(p, w, h, ctx):
     fg = phos_flow_cols(wd, ch)
     cols = dict(device=(((x, "No."),) if not L.BEG else ()) + ((x + (ch * 4 if L.BEG else ch * 8), "Name"),) + (((x + g["kind"], "Kind"),) if g["kind"] else ()) + (((x + g["ip"], "Address"),) if not L.BEG else ()) + (((x + g["bar"], "Share"),) if g.get("bar") else ())
                 + ((x + g["rx"], "Download", "r"), (x + g["tx"], "Upload", "r")),
-                website=(((x + ch * 2, "Website"), (x + wd * .5, "Used by"), (x + wd, "Visits", "r")) if L.BEG else ((x, "No."), (x + ch * 4, "Website"), (x + wd, "Visits", "r"))),
+                website=(((x + ch * 2, "Website"), (x + wd * .5, "Used by"), (x + wd, "Visits", "r")) if L.BEG else ((x, "No."), (x + ch * 4, "Website"), (x + wd * .52, "Used by"), (x + wd * .84, "Data", "r"), (x + wd, "Visits", "r"))),
                 flow=((x, "Duration"), (x + ch * 12, "To"), (x + ch * fg["state"], "Status"), (x + ch * fg["dev"], "Device")) + (((x + ch * fg["pur"], "Purpose"),) if fg["npur"] else ()) + ((x + wd, "Data", "r"),),
                 remote=((x, "No."), (x + ch * 9, "Address"), (x + wd * .36, "Name"), (x + wd, "Data", "r")))[ctx["kind"]]
     for c in cols:

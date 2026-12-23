@@ -562,9 +562,9 @@ class Root(Base):
 
     def head_paint(self, ink, r, e, st):
         if e.get("beg"):                    # a plain word, not a command
-            ink.tx(r.x(), r.y() + 5, "-- %s --" % e["title"], 14, ink.t["accent"], True, "mono"); return
+            ink.tx(r.x(), r.y() + 5, "-- %s --" % e["title"], 14, ink.t["muted"], True, "mono"); return       # red is for a problem
         ink.tx(r.x(), r.y() + 5, "$ systemctl status --failed" if e["key"] == "h:att" else "-- %s --" % e["title"], 14,
-               ink.t["muted"] if e.get("stale") else ink.t["accent"], True, "mono")      # "Not live" is a calm state, not an alarm
+               ink.t["muted"], True, "mono")      # a caption, never red: red marks the failing check itself
 
     def row_paint(self, ink, r, e, st):
         t = ink.t; k = e["sev"]; y = r.y() + (4 if e.get("idle") else 0)

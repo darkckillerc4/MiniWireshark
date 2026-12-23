@@ -683,18 +683,21 @@ class Root(M):
         if cur + 68 <= H:                          # two lines: how sure, and the marks
             ink.tx(24, cur, T("What the marks mean") if self.beg else "$ cat legend", 14, t["muted"], True, "mono")
             bm = ("\u25cf", "\u25d0", "\u25cb", "?") if self.beg else ("[H]", "[M]", "[L]", "[?]")
-            marks = (T("Alert") if self.beg else "!!", T("Offline") if self.beg else "(%s)" % T("offline"))
+            said = (labelled(T("Needs a look")) + " " + T("has an open alert"), labelled(T("Offline")) + " " + T("not seen lately")) if self.beg else (
+                "!! " + T("an open alert"), "(%s) %s" % (T("offline"), T("not seen lately")))       # the marks as the rows draw them
             conf_ = "   ".join("%s %s" % (m_, T(w_)) for m_, w_ in zip(bm, ("sure it is a real device", "probably real", "not sure", "not confirmed")))
             ink.tx(24, cur + 26, conf_, 14, t["muted"], False, "mono", w=c[3] + c[4] - 24)
-            ink.tx(24, cur + 48, "%s %s" % (marks[0], T("an open alert")), 14, t["danger"], True, "mono")
-            ink.tx(24 + ink.tw("%s %s" % (marks[0], T("an open alert")), 14, True, "mono") + 28, cur + 48,
-                   "%s %s" % (marks[1], T("not seen lately")), 14, t["muted"], False, "mono")
+            ink.tx(24, cur + 48, said[0], 14, t["danger"], True, "mono")
+            ink.tx(24 + ink.tw(said[0], 14, True, "mono") + 28, cur + 48, said[1], 14, t["muted"], False, "mono")
             cur += 70
         hot = [l[2] for l in self.lines if l[2] and l[2]["alert"]]
         k = max(1, min(4, len(hot)))
         while k > 1 and cur + 26 + (k - 1) * 22 + 16 > H:
             k -= 1
-        if cur + 26 + 16 <= H:
+        if self.beg:                               # the rows already say "Needs a look": no second list
+            if cur + 16 <= H:
+                ink.tx(24, cur, T("Lines are logical: they show who uses the router, not the cables."), 14, t["muted"], False, "mono", w=c[3] + c[4] - 24)
+        elif cur + 26 + 16 <= H:
             ink.tx(24, cur, labelled(T("Open alerts")) if getattr(self, "beg", False) else "$ grep '!!' lan", 14, t["muted"], True, "mono")
             for j, n_ in enumerate(hot[:k]):
                 ink.tx(24, cur + 26 + j * 22, n_["label"] if self.beg else "!! " + n_["label"].lower(), 14, t["danger"], True, "mono", w=cw3 * 1.5)

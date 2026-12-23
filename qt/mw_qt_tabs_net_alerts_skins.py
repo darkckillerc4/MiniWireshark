@@ -598,12 +598,12 @@ class Phosphor(Base):
                 ink.tx(r.x() - 6, y + 4, ">", 14, t["accent"], True, "mono")
         elif e["sev"] == "INFO":
             fg = t["muted"]
-        tag = "[!]" if e["sev"] == "DANGER" else "[?]" if e["sev"] == "WARNING" else "[i]"
+        tag = "[!!]" if e["sev"] == "DANGER" else "[!]" if e["sev"] == "WARNING" else "[i]"
         if self._beg:                        # a plain word, not a list number and a bracket code
             ink.tx(r.x(), y + 4, (T("Seen") if e["ack"] else wordof(e)).upper(), 14, fg, True, "mono", w=self._tx() - 10)
         else:
             ink.tx(r.x(), y + 4, "%02d" % e.get("num", e["n"]), 14, fg, False, "mono", num=True)
-            ink.tx(r.x() + 34, y + 4, tag, 14, fg, True, "mono")
+            ink.tx(r.x() + 34, y + 4, tag, 14, fg if st.sel or e["sev"] == "INFO" else t["danger"] if e["sev"] == "DANGER" else t["warn"], True, "mono")
         title = e["title"]
         ink.tx(r.right(), y + 4, e["when"], 14, fg if st.sel else t["muted"], False, "mono", align="r", num=True)
         if s:

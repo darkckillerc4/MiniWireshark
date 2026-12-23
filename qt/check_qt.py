@@ -4488,7 +4488,40 @@ def n7_map_room(win):
     win.resize(1440, 900)
 
 
-N7_CHECKS = [n7_map_room, n7_map_live, n7_share_bars, n7_share_closes, n7_menu_arrows, n7_studio_hosts, n7_alert_evidence, n7_scope_dials]
+def n7_painted_words(win):
+    """uxp-C-R2-06/10, uxp-C-R2-05, hal-C-16, imp: what three looks paint: alert marks, Phosphor's website columns, Root's legend and red."""
+    from mw_qt_tabs_net_a0board import Ink
+    seen = []
+    orig = Ink.tx
+
+    def tx(self, x, y, s, px=14, col=None, *a, **kw):
+        seen.append((str(s), qa.QColor(col).name() if col and hasattr(qa, "QColor") else str(col)))
+        return orig(self, x, y, s, px, col, *a, **kw)
+    Ink.tx = tx
+    try:
+        n4_look(win, "Phosphor", "Dark", [])
+        win.resize(1440, 900); win.goto("alerts"); pump(700); win.tabs["alerts"].grab()
+        if any(s == "[?]" for s, _c in seen):
+            fail("Phosphor/alerts: 'Worth a look' is marked [?], which reads as unknown")
+        n4_look(win, "Root", "Dark", [], True)
+        del seen[:]
+        win.goto("map"); pump(600); win.tabs["map"].canvas.grab()
+        if any(s.startswith(("Alert an ", "Open alerts")) for s, _c in seen):
+            fail("Root/map Beginner: the legend defines a word with itself, or lists the marked rows twice")
+        n4_look(win, "Root", "Dark", [])
+        del seen[:]
+        win.goto("health"); pump(700); win.tabs["health"].grab()
+        red = str(qa.load_style_engine().palette("Root", True)["accent"]).lower()
+        bad = [s for s, c in seen if (s.startswith("-- ") or s.startswith("$ ")) and str(c).lower() == red]
+        if bad:
+            fail(f"Root/health: red section captions {bad[:2]}")
+        elif not any(s.startswith("-- ") for s, _c in seen):
+            fail("Root/health: no section caption was painted (the check sees nothing)")
+    finally:
+        Ink.tx = orig
+
+
+N7_CHECKS = [n7_painted_words, n7_map_room, n7_map_live, n7_share_bars, n7_share_closes, n7_menu_arrows, n7_studio_hosts, n7_alert_evidence, n7_scope_dials]
 
 
 def n7_checks(win):

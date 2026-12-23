@@ -152,8 +152,7 @@ class MapView(QtTab):
         self.topo.setObjectName("segFirst"); self.conn.setObjectName("segLast")
         fl.addWidget(self.topo); fl.addWidget(self.conn)
         self.dev = QtWidgets.QComboBox(); self.dev.setAccessibleName(T("Show one device"))
-        self.dev.setSizeAdjustPolicy(QtWidgets.QComboBox.AdjustToMinimumContentsLengthWithIcon)
-        self.dev.setMinimumContentsLength(12)
+        self.dev.setSizeAdjustPolicy(QtWidgets.QComboBox.AdjustToContents)      # the longest choice whole, in any language
         self.dev.addItem(T("All devices"), "All devices"); self._choices = ["All devices"]
         self.dev.currentIndexChanged.connect(self.relayout)
         fl.addWidget(qa.field(T("Device:"), self.dev))
@@ -411,6 +410,8 @@ class HealthView(QtTab):
             title = T(_txt().BEG_TITLE[k]) if beg and k in _txt().BEG_TITLE else T(labels[k])
             if k in self._stale:                 # no figure under a Not live badge, and the sentence is said once (the page head), not on every row
                 txt_ = ""
+            elif beg and ((sev == "unknown" and live and k in ("switch", "wifi")) or (k == "vpn" and (txt_ or "").startswith("No VPN"))):
+                txt_ = tr_check(txt_)           # nothing was read (or there is no VPN): say that, not "it looks fine"
             elif beg and sev == "unknown":       # a Beginner's tile always says something: when the check runs
                 txt_ = T("Checked only while watching")
             elif beg:                            # a Beginner reads one plain sentence; the figures stay in the tooltip
