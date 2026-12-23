@@ -2775,7 +2775,7 @@ class HelpView(QtTab):
             QtCore.QTimer.singleShot(0, self._swiss_shape)
         qf = h.HELP_Q.get(form, "card")
         cl = self.cards.layout()
-        across = qf in ("card", "tile", "pill", "node", "strip")
+        across = qf in ("card", "tile", "pill", "node", "strip", "ask")
         cl.setDirection(QtWidgets.QBoxLayout.LeftToRight if across
                         else QtWidgets.QBoxLayout.TopToBottom)
         cl.setSpacing(12 if across else 0)
@@ -2784,12 +2784,24 @@ class HelpView(QtTab):
         self.cards.setMinimumHeight(0)          # (Swiss short's floor stayed on every look chosen after it and took the article's room)
         self.art_part.setMinimumWidth(0)
         self._toc_size()
-        self.art_part.setMaximumWidth({"Sleek": 680, "Atlas": 760, "Swiss": 760}.get(form, 820))      # a readable measure
+        self.art_part.setMaximumWidth({"": 1120, "Sleek": 680, "Atlas": 760, "Swiss": 760}.get(form, 820))      # a readable measure
+        self._wrap_article()
         if form == "Fiber":
             self.cards.setFixedWidth(250)
         else:
             self.cards.setMinimumWidth(0)
-            self.cards.setMaximumWidth(16777215)
+            self.cards.setMaximumWidth(1120 if form == "" else 16777215)
+
+    def _wrap_article(self):
+        """Lines of about 70 characters where the look's article box is wider than that (M-104, M-164); returns the width."""
+        w, m = self.text.viewport().width(), hm().HELP_MEASURE.get(self._form)
+        short = self._form == "Signal / Voltage" and self.win.height() < 760       # there the second paragraph must stay on screen
+        if not m or w <= m or short:        # a narrower box wraps at its own width
+            self.text.setLineWrapMode(QtWidgets.QTextEdit.WidgetWidth)
+            return w
+        self.text.setLineWrapMode(QtWidgets.QTextEdit.FixedPixelWidth)
+        self.text.setLineWrapColumnOrWidth(m)
+        return m
 
     def _toc_size(self):
         h, form = hm(), self._form
@@ -2828,7 +2840,7 @@ class HelpView(QtTab):
         QtCore.QTimer.singleShot(0, self._swiss_shape)     # (composing inside the article's layout signal left two compositions on top of each other)
         self._sleek_reader()
         doc = self.text.document()
-        w = self.text.viewport().width()
+        w = self._wrap_article()
         if w > 100 and abs(doc.textWidth() - w) > 1:
             doc.setTextWidth(w)
         want = max(150, int(doc.size().height()) + 36)
@@ -2850,7 +2862,7 @@ class HelpView(QtTab):
         if snap is not None and sb.value() == 0:
             snap.soon()
 
-    STACKED = ("Sleek", "Signal / Voltage", "Atlas", "Scope", "Blueprint", "Studio", "Root")   # the questions stand over the article
+    STACKED = ("", "Sleek", "Signal / Voltage", "Atlas", "Scope", "Blueprint", "Studio", "Root")   # the questions stand over the article
 
     def _article_need(self):
         """The article's height up to the end of its first real paragraph (the title alone is no article)."""
@@ -2900,7 +2912,7 @@ class HelpView(QtTab):
         for w in (self.cards, self.art_part):
             if sleek and self.stage.width() > 0:
                 w.setFixedWidth(max(420, min(720, self.stage.width() - 268 - 24)))
-            elif self._form not in ("Fiber", "Root"):
+            elif self._form not in ("", "Fiber", "Root"):
                 w.setMinimumWidth(0)
                 if w is self.cards:
                     w.setMaximumWidth(16777215)

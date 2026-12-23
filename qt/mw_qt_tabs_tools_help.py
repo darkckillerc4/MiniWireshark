@@ -149,7 +149,7 @@ def make_toc(win):
 COMPACT_FORMS = {
     "card": (22, lambda c: c.serif(15, True) if c.st == "Atlas" else c.mono(13, True) if c.st == "Blueprint" else c.f(14, True), 26),
     "strip": (20, lambda c: c.mono(13, True) if c.st == "Scope" else c.f(14, True), 26),
-    "tile": (24, lambda c: c.mono(12, True), 62),
+    "tile": (24, lambda c: c.f(14, True), 28),
 }
 
 
@@ -193,7 +193,7 @@ class QuickCard(QtWidgets.QAbstractButton):
         else:
             self.setMinimumWidth(0)
             self.setMaximumWidth(big)
-            h = {"row": 58, "line": 38, "node": 78, "pill": 44, "tile": 92, "vnode": 104}.get(form, 96)
+            h = {"row": 58, "line": 38, "node": 78, "pill": 44, "ask": 40, "tile": 92, "vnode": 104}.get(form, 96)
             self.setFixedHeight(h)
             self.setSizePolicy(pol.Expanding, pol.Fixed)
             self.fit_height()
@@ -208,6 +208,8 @@ class QuickCard(QtWidgets.QAbstractButton):
         if self.compact and f in COMPACT_FORMS:
             lines = [self._short_lines(c, q) for q in (self, *self.peers) if q.width() > 100]     # side by side: one height
             return COMPACT_FORMS[f][0] + 18 * max([len(x) for x in lines] or [1])
+        if f == "ask":
+            return 40 if n(self.title, c.f(13, True), W - 44, 2) == 1 else 58
         if f == "pill":
             return 44 if n(self.title, c.f(14, True), W - 40, 2) == 1 else 62
         if f == "line" and st == "Swiss":
@@ -239,21 +241,17 @@ class QuickCard(QtWidgets.QAbstractButton):
         font = COMPACT_FORMS[self.form][1](c)
         lines = self._short_lines(c, self)
         ink, x = t["text"], 14
-        if self.form == "tile":                      # Signal: the flap tile, its number beside the question
+        if self.form == "tile":                      # Signal: the flap tile
             fill, ink = (t["surf"], t["text"]) if c.dark else (t["text"], t["bg"])
             r = QRectF(1, 2, W - 2, H - 4)
             e.box(p, r, t["accent"] if hov else fill, t["border"] if c.dark else None, 1, 2)
             if hov:
                 ink = t["on_accent"]
-            sk().tx(c, p, 14, H / 2, str(self.idx), c.mono(24, True), ink)
-            p.setPen(QtGui.QPen(QtGui.QColor(ink), 1))
-            p.drawLine(QtCore.QPointF(38, 10), QtCore.QPointF(38, H - 10))
-            x = 48
         else:
             e.paint_card(p, QRectF(1, 1, W - 2, H - 2), c.st, t, selected=hov, dark=c.dark)
         y = H / 2 - 9 * (len(lines) - 1)
         for ln in lines:
-            sk().tx(c, p, x, y, ln.upper() if self.form == "tile" else ln, font, ink, W - x - 10)
+            sk().tx(c, p, x, y, ln, font, ink, W - x - 10)
             y += 18
         if self.hasFocus():
             p.setPen(QtGui.QPen(QtGui.QColor(self.win.tok("focus")), 2))
@@ -287,18 +285,24 @@ class QuickCard(QtWidgets.QAbstractButton):
         W, H = self.width(), self.height()
         hov = self.underMouse() or self.hasFocus()
         tx, ink, mu = sk().tx, t["text"], t["muted"]
-        if self.form == "tile":                      # Signal: a flap tile with its number
+        if self.form == "tile":                      # Signal: a flap tile, the question in sentence case (M-104: no numbers, no capitals)
             fill, tink = (t["surf"], t["text"]) if c.dark else (t["text"], t["bg"])
             r = QRectF(1, 2, W - 2, H - 4)
             e.box(p, r, t["accent"] if hov else fill, t["border"] if c.dark else None, 1, 2)
             if hov:
                 tink = t["on_accent"]
-            tx(c, p, 18, H / 2, str(self.idx), c.mono(40, True), tink)
-            e.hline(p, 56, 56.1, 12, tink, 1)
-            p.setPen(QtGui.QPen(QtGui.QColor(tink), 1)); p.drawLine(QtCore.QPointF(58, 14), QtCore.QPointF(58, H - 14))
-            tx(c, p, 72, H / 2 - 12, self.title.upper(), c.mono(13, True), tink, W - 86)
-            for i, ln in enumerate(e.wrap(self.body, c.mono(12), W - 86, 2)):
-                tx(c, p, 72, H / 2 + 8 + i * 16, ln, c.mono(12), tink, W - 86)
+            lines = e.wrap(self.body, c.f(13), W - 32, 2)
+            y = H / 2 - 9 * len(lines)
+            tx(c, p, 16, y - 2, self.title, c.f(15, True), tink, W - 32)
+            for i, ln in enumerate(lines):
+                tx(c, p, 16, y + 22 + i * 17, ln, c.f(13), tink, W - 32)
+        elif self.form == "ask":                     # Classic: a square button, the question and an arrow (M-164)
+            r = QRectF(1, 2, W - 2, H - 4)
+            e.box(p, r, t["raised"] if hov else t["surf"], t["accent"] if hov else t["border"], 1, radius=2)
+            lines = e.wrap(self.title, c.f(13, True), W - 44, 2)
+            for i, ln in enumerate(lines):
+                tx(c, p, 12, H / 2 + (i - (len(lines) - 1) / 2) * 18, ln, c.f(13, True), ink, W - 44)
+            tx(c, p, W - 12, H / 2, "\u2192", c.f(14, True), t["accent"], al="r")
         elif self.form == "row":                       # Signal: a board line
             if hov:
                 e.box(p, QRectF(0, 0, W, H), t["text"])
@@ -483,6 +487,8 @@ def heading_html(c, title, n):
 # ---------------------------------------------------------------------------
 #  Composition: each look arranges the same parts its own way (round I)
 # ---------------------------------------------------------------------------
+# the article's line length, in px of the page it wraps in (the document's 20 px margins included)
+HELP_MEASURE = {"": 680, "Signal / Voltage": 560}
 FILL = {"D", "A", "T", "Q"}          # parts that take the column's whole height
 
 
@@ -524,6 +530,9 @@ def compose(host, parts, spec):
 HELP_FORMS = {
     # Swiss in a short window: questions over the index, the article in the whole other column
     "Swiss short": ("h", [("v", ["Q", "T"], [0, 1], 8), "A"], [0, 1], 28),
+    # Classic (Legacy): the three questions and the article share one column that fills the row, the index at its right
+    # (on a very wide screen the pair stops growing and stands in the middle)
+    "": ("h", [None, ("v", ["Q", "A"], [0, 1], 12), "T", None], [1, 100, 0, 1], 8),
     # calm cards: the three questions as cards over an index rail and one article
     "Sleek": ("h", [("v", ["Q", "A"], [0, 1], 12), "T", None], [0, 0, 1], 24),
     # departure board: the article is the board, the questions are its rows
@@ -547,11 +556,11 @@ HELP_FORMS = {
     # menu screen: questions over the menu on the left, the text on the right
     "Phosphor": ("h", [("v", ["Q", "T"], [0, 1], 8), "A"], [0, 1], 14),
 }
-HELP_Q = {"Sleek": "pill", "Signal / Voltage": "tile", "Atlas": "card",
+HELP_Q = {"": "ask", "Sleek": "pill", "Signal / Voltage": "tile", "Atlas": "card",
           "Scope": "strip", "Fiber": "vnode", "Blueprint": "card",
           "Studio": "strip", "Swiss": "line", "Root": "line",
           "Phosphor": "line"}
-HELP_T = {"Signal / Voltage": 300, "Atlas": 340, "Scope": 250, "Fiber": 260,
+HELP_T = {"": 280, "Signal / Voltage": 300, "Atlas": 340, "Scope": 250, "Fiber": 260,
           "Blueprint": 280, "Studio": 250, "Swiss": 340, "Root": 0,
           "Phosphor": 320, "Sleek": 268}
 
