@@ -4312,7 +4312,30 @@ def n5_untested(win):
         fail("health/switch: the check could not see the no-switch case")
 
 
-N5_CHECKS = [n5_chrome_overlap, n5_fade, n5_untested]
+def n5_site_count(win):
+    """uxp-B-R2-01: Security's "N websites" is the Websites page's N (sites, not host names)."""
+    n5_look(win, "Sleek", "Light", [])
+    if win.ctl.demo is None:
+        win.toggle_demo()
+    win.goto("websites")
+    for _ in range(90):                      # the demo visits a second name of a site after a while
+        pump(500)
+        page = len(win.tabs["websites"].rows())
+        if page < len(win.model.websites):
+            break
+    if page == len(win.model.websites):
+        fail("site count: the demo has no site with two names, so the check sees nothing")
+    win.goto("security"); pump(700)
+    said = str(win.tabs["security"]._page()[0].parts)
+    seen = {int(x) for x in re.findall(r"(\d+) websites?\b", said)}
+    page = len(win.tabs["websites"].rows())
+    if not seen:
+        fail("site count: no 'N websites' found on Security")
+    elif seen != {len(win.tabs["websites"].rows())}:
+        fail(f"site count: Security says {sorted(seen)} websites, the Websites page lists {len(win.tabs['websites'].rows())}")
+
+
+N5_CHECKS = [n5_chrome_overlap, n5_fade, n5_untested, n5_site_count]
 
 
 def n5_checks(win):

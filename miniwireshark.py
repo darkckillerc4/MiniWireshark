@@ -11275,6 +11275,15 @@ def domain_category(host):
     return "", ""
 
 
+def site_count(websites, config):
+    """What “N websites” counts everywhere: sites as the Websites page lists
+    them (one row for a domain's names, unless that grouping is off)."""
+    recs = list(websites.values())
+    if not config.get("websites.group_subdomains", True):
+        return len(recs)
+    return len({w.registrable or w.domain for w in recs})
+
+
 def registrable_domain(name):
     """eTLD+1 grouping: the downloaded Public Suffix List when available,
     otherwise a small built-in heuristic."""
@@ -53748,7 +53757,7 @@ class SecurityTab(BaseTab):
                 "browse the web for a minute to get real results.")
         else:
             devs = translate_text(plural(len(m.registry.by_key), "device"))
-            sites = translate_text(plural(len(m.websites), "website"))
+            sites = translate_text(plural(site_count(m.websites, app.config), "website"))
             if not getattr(app, "beginner_mode", False):     # M-018: a Beginner has no use for the packet count
                 devs = "%s, %s" % (translate_text(plural(m.count, "packet")), devs)
             body(f"I've seen {devs} and {sites}.")
@@ -71066,7 +71075,7 @@ proc ::mw_explicit_fonts {top names} {
         return (tr_(f"👀 Watching “{self.current_iface_label}”.") + "  " +
                 ", ".join((n_(self.count, "packet", "packets"),
                            n_(len(m.registry.by_key), "device", "devices"),
-                           n_(len(m.websites), "website", "websites"),
+                           n_(site_count(m.websites, self.config), "website", "websites"),
                            n_(len(m.flows.active), "open connection",
                               "open connections"))) +
                 (tr_(d) if d else "") + (tr_(perf) if perf else ""))
@@ -76600,7 +76609,7 @@ class ReportBuilder:
         now = m.now()
         c = m.alerts.counts(include_ack=True)
         cards = [("Packets", m.count), ("Devices", len(m.registry.by_key)),
-                 ("Websites", len(m.websites)),
+                 ("Websites", site_count(m.websites, app.config)),
                  ("Remote hosts", len(m.remote_hosts)),
                  ("Connections", m.flows.total_flows or
                   len(m.flows.all_flows())),
