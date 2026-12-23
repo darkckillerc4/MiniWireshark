@@ -199,6 +199,7 @@ class Board(QtWidgets.QAbstractScrollArea):
         self.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self.verticalScrollBar().setSingleStep(24)
         self._last = 0
+        self._shape = None
         self.verticalScrollBar().valueChanged.connect(self._snap)
 
     # --- skins -----------------------------------------------------------
@@ -278,8 +279,34 @@ class Board(QtWidgets.QAbstractScrollArea):
             self.setViewportMargins(0, 0, 0, pad)
         sb = self.verticalScrollBar()
         sb.setRange(0, max(0, self.total - self.viewport().height())); sb.setPageStep(self.viewport().height())
+        # the list or the sheet under it changed height (or another alert is chosen): the chosen one is on screen again.
+        # A reader's own scrolling changes none of these, so it is never undone
+        shape = (self.viewport().height(), self.total, self.cur)
+        if self.view == "alerts" and shape != self._shape:
+            self._shape = shape
+            self._keep_selected()
         self._place_inline()
         self.viewport().update()
+
+    def _keep_selected(self):
+        i = next((n for n, (_r, en) in enumerate(self.cells) if en.get("key") == self.cur and en["kind"] in ("row", "group")), None)
+        if i is None:
+            return
+        r = self.cells[i][0]; sb = self.verticalScrollBar(); h = self.viewport().height()
+        low = max([c[0].bottom() for c in self.cells if c[1].get("of") == self.cur] + [r.bottom()])
+        head = self.cells[i - 1][0] if i and self.cells[i - 1][1]["kind"] == "head" else r
+        if low <= h:
+            to = 0                                          # it shows from the very top, its group head included
+        elif low - head.top() + self.skin().m / 2 <= h:
+            to = int(head.top() - self.skin().m / 2)
+        else:
+            to = int(r.top() - 8)
+        self._snapping = True                               # exact: the row-step snap would move it past the head
+        try:
+            sb.setValue(max(0, to))
+        finally:
+            self._snapping = False
+        self._last = sb.value()
 
     def _place_inline(self):
         if self.inline is None:
@@ -399,6 +426,9 @@ class Board(QtWidgets.QAbstractScrollArea):
                     sb.setValue(int(r.top() - 8))
                 elif low > sb.value() + h:
                     sb.setValue(int(min(low - h + 8, r.top() - 8)))
+                first = next((c for c in self.cells if c[1]["kind"] != "head"), None)
+                if first is not None and first[1].get("key") == self.cur and low <= h:
+                    sb.setValue(0)
 
     def mousePressEvent(self, ev):
         self.setFocus()

@@ -36804,7 +36804,7 @@ Thicker line = more data ¦ Trait plus épais = plus de données ¦ Línea más 
 Red box = open alert ¦ Cadre rouge = alerte ouverte ¦ Recuadro rojo = alerta abierta
 Inner or outer ring means nothing ¦ Cercle intérieur ou extérieur : sans signification ¦ El anillo interior o exterior no significa nada
 Show seen ¦ Afficher les alertes vues ¦ Ver las vistas
-Newest warning ¦ Dernier avertissement ¦ Último aviso
+Newest warning ¦ Dernière alerte ¦ Último aviso
 Go to the newest warning you have not seen ¦ Aller au dernier avertissement que vous n'avez pas vu ¦ Ir al último aviso que no ha visto
 Already seen ¦ Déjà vu ¦ Ya visto
 Seen (%d) ¦ Vues (%d) ¦ Vistas (%d)

@@ -591,6 +591,7 @@ class AlertsView(QtTab):
         st = self.win.overall_status()
         beg = bool(self.win.beginner_mode)
         self.bar.set_beginner(beg)
+        self._narrow_bar()
         self.review.setEnabled(bool(serious))
         sig = (tuple((d["key"], d["when"], d["count"], d["ack"]) for d in rows), frozenset(self._open_groups), beg,
                qa.mw.CURRENT_LOCALE if hasattr(qa.mw, "CURRENT_LOCALE") else "")
@@ -650,8 +651,20 @@ class AlertsView(QtTab):
 
     def resizeEvent(self, ev):
         super().resizeEvent(ev)
+        if hasattr(self, "details"):
+            self._narrow_bar()
         if self._sig is not None and hasattr(self, "card"):
             self._sel_changed()
+
+    def _narrow_bar(self):
+        """A narrow window: the sheet's own Details button (and More) do that job, and the bar keeps to one row (58 px of
+        list in French)."""
+        show = not self.narrow()
+        self.q.setPlaceholderText(T("Search alerts") if show else T("Search"))    # whole in the short box
+        self.q.setMinimumWidth(160 if show else 100)
+        self.q.setMaximumWidth(16777215 if show else 115)
+        if self.details.isVisibleTo(self) != show:
+            self.details.setVisible(show)
 
     def _put_card(self):
         """The one detail card goes where this look shows it."""
@@ -820,7 +833,8 @@ class AlertsView(QtTab):
     def controls(self):
         return [("alerts.ack", self.ack), ("alerts.severity", self.sev), ("alerts.search", self.q),
                 ("alerts.review", self.review), ("alerts.acknowledge", self.ackb),
-                ("alerts.details", self.details), ("alerts.more", self.more), ("alerts.list", self.list)]
+                *([] if self.narrow() else [("alerts.details", self.details)]), ("alerts.more", self.more),
+                ("alerts.list", self.list)]
 
     def first_focus(self):
         return self.list

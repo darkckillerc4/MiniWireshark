@@ -3679,6 +3679,43 @@ def n2_list_cuts(win):
         fail(f"{where}: a list cell is cut: {s!r}")
 
 
+def n2_alert_selected(win):
+    """R2: the alert the sheet describes is on screen, whole, with its group head when it is the first one: after a fresh
+    open, a smaller and a larger window, a look change, and after another alert was chosen (brutal-R2-03, sizes-R2-05)."""
+    def judge(tag):
+        v = win.tabs["alerts"]
+        b = v.list
+        cur = next((c for c in b.cells if c[1].get("key") == b.cur), None)
+        if cur is None:
+            return
+        off, H = b.verticalScrollBar().value(), b.viewport().height()
+        top, bot = cur[0].top() - off, cur[0].bottom() - off
+        if top < -1 or (bot > H + 1 and cur[0].height() <= H):
+            fail(f"{tag}/alerts: the selected alert is out of view (row {top:.0f}..{bot:.0f} of a {H} px list)")
+        first = next(c for c in b.cells if c[1]["kind"] != "head")
+        if first is cur and off and cur[0].bottom() <= H:
+            fail(f"{tag}/alerts: the first alert is selected and its group head is scrolled off ({off} px)")
+
+    for style, theme, *ux in LOOKS:
+        cfg.set("appearance.ux", ux[0] if ux else "Old"); cfg.set("appearance.mode", "Modern" if style else "Legacy")
+        cfg.set("appearance.modern_style", style or "Sleek"); cfg.set("appearance.theme", theme)
+        mw.set_modern("Modern" if style else "Legacy", style or "Sleek"); win.apply_style()
+        tag = f"{style or 'Legacy'}/{theme}"
+        for beg in (False, True):
+            win.set_beginner(beg); win.resize(1440, 900); win.goto("alerts"); pump(400)
+            judge(f"{tag}/1440{beg and '/beginner' or ''}")
+            win.resize(1024, 690); pump(400)
+            judge(f"{tag}/1440->1024{beg and '/beginner' or ''}")
+            win.goto("dash"); pump(100); win.goto("alerts"); pump(400)
+            judge(f"{tag}/1024{beg and '/beginner' or ''}")
+            v = win.tabs["alerts"]
+            mids = [c.mapTo(v, QtCore.QPoint(0, c.height() // 2)).y() for c in (v.ack, v.review, v.ackb, v.more)
+                    if c.isVisibleTo(v)]
+            if style and max(mids) - min(mids) > 16:       # fr wrapped "More" alone under the bar: 58 px less list
+                fail(f"{tag}/1024: the alerts filter bar takes more than one row")
+        win.set_beginner(False); pump(100)
+
+
 def check(win):
     if os.environ.get("MW_N2_ONLY"):
         pump(int(float(os.environ.get("MW_SETTLE", "0")) * 1000))
@@ -3970,7 +4007,7 @@ def check(win):
     app.quit()
 
 
-N2_CHECKS = [n2_list_cuts]
+N2_CHECKS = [n2_list_cuts, n2_alert_selected]
 
 
 def main():
