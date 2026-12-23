@@ -117756,7 +117756,7 @@ def gt_a3_demo_once_and_french(app, ctx):
         h = app.honesty_line()
         assert h.startswith("D'ici\xa0: "), h
         new = app.answer_new()[0]
-        assert re.match(r"(Depuis \d\d:\d\d|[^:]+) : ", new), new
+        assert re.match("(Depuis \\d\\d:\\d\\d|[^:]+)\xa0: ", new), new
         info = app.connection_info_text()
         wifi = [x.strip() for x in info.splitlines()
                 if "dBm" in x or x.startswith("Wi-Fi")]
