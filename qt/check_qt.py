@@ -3058,6 +3058,65 @@ def m2c_list_checks(win):
             fail(f"{style} devices: the share list is drawn under the {len(v.rows_now)} strips that already carry the shares")
 
 
+def m4b_checks(win):
+    """M-075 M-100 M-133 M-134 M-212 M-094 M-205 M-258."""
+    import math
+    import mw_qt_tabs_net_map as nmap
+    import mw_qt_tabs_net_alerts_skins as al
+
+    def nodes(n):
+        return [dict(key=str(i), label="Device %d" % i, w=1000 * (i + 1), hollow=False, alert=False, letter="H", kind="iot") for i in range(n)]
+    # the Legacy ring uses the page; Sleek's devices have a slot each; Fiber and Studio grow on a large canvas
+    ns = nodes(6); nmap.Classic().place(ns, 1400, 650)
+    if max(q["x"] for q in ns) - min(q["x"] for q in ns) < 700:
+        fail("legacy map: the devices stand in a narrow disc again")
+    ns = nodes(8); c = nmap.Sleek().place(ns, 1400, 700)
+    at = sorted(math.atan2(q["y"] - c[1], q["x"] - c[0]) for q in ns)
+    if min(b - a for a, b in zip(at, at[1:])) < .2:
+        fail("sleek map: two links leave the router on top of each other")
+    for cls in (nmap.Fiber, nmap.Studio):
+        m = cls(); m.place(nodes(6), 1600, 1100)
+        if 12 * m.k < 14:
+            fail(f"{cls.__name__} map: a 1600x1100 canvas keeps labels under 14 px")
+    for loc in ("fr", "es"):
+        keep = mw.CURRENT_LOCALE
+        mw.CURRENT_LOCALE = loc
+        try:
+            for said in ("opened a secure connection to a.example.com", "looked up on the local network: nas",
+                         "said 192.168.1.2 is at da:a1:19:23:45:67", "asked who has 192.168.1.1? Tell 192.168.1.5"):
+                if mw.translate_event("🔐 " + said) == "🔐 " + said:
+                    fail(f"feed ({loc}): {said!r} stays English")
+            if mw.translate_event(mw.beginner_plain("🔎 said 192.168.1.2 is at da:a1:19:23:45:67")).endswith("is"):
+                fail(f"feed ({loc}): the Beginner line stays English")
+        finally:
+            mw.CURRENT_LOCALE = keep
+    if [al.wordof(dict(sev=k)) for k in ("DANGER", "WARNING", "INFO")] != [qa.T(w) for w in ("Check this", "Worth a look", "Good to know")]:
+        fail("alerts: the level words are not those of Security and Health")
+    cfg.set("appearance.mode", "Modern"); cfg.set("appearance.modern_style", "Fiber"); cfg.set("appearance.theme", "Dark")
+    mw.set_modern("Modern", "Fiber"); win.apply_style(); win.resize(1440, 900); pump(200)
+    win.btn_beginner.click(); pump(200); win.goto("health"); pump(500)
+    v = win.tabs["health"]
+    fold = [e for e in v.list.entries if e["kind"] == "group"]
+    fine = [e for e in v.list.entries if e["kind"] == "row" and e["sev"] == "ok"]
+    if not fold or fine:
+        fail(f"fiber health (Beginner): the fine checks are not one folded row ({len(fine)} listed)")
+    else:
+        v._toggle("g:ok"); pump(200)
+        if not [e for e in v.list.entries if e["kind"] == "row" and e["sev"] == "ok"]:
+            fail("fiber health: Show does not list the fine checks")
+        v._toggle("g:ok"); pump(200)
+    win.btn_advanced.click(); pump(200)
+    for style, theme in (("Scope", "Dark"), ("Swiss", "Light")):
+        cfg.set("appearance.modern_style", style); cfg.set("appearance.theme", theme)
+        mw.set_modern("Modern", style); win.apply_style(); pump(200)
+        for w, h in ((1024, 700), (1440, 900)):
+            win.resize(w, h); win.goto("websites"); pump(500)
+            v = win.tabs["websites"]
+            mid = [q.mapTo(v, QtCore.QPoint(0, q.height() // 2)).y() for q in (v.sort, v.local)]
+            if abs(mid[0] - mid[1]) > 16:
+                fail(f"{style} websites {w}: Local services stands alone under Sort")
+
+
 def state_contrast_checks(win):
     """The way out of the demo, in the state chip, reads at 4.5:1 at rest, under the mouse and with the focus, in every look
     (Signal: in the lead words' own ink)."""
@@ -3425,6 +3484,7 @@ def check(win):
         m2c_list_checks(win)
         m2c_map_checks()
         m3c_checks()
+        m4b_checks(win)
         m2c_alert_checks(win)
     except Exception as e:      # noqa: BLE001
         fail(f"m2c alert checks raised {e!r}")

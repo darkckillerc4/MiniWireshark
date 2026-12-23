@@ -127,10 +127,11 @@ class Sleek(Base):
         ink.e.paint_elevation(ink.p, r, ink.style, t, 1 if s else 0, 12, ink.dark)
         ink.rect(r, t["warn_bg"] if s and e["sev"] == "WARNING" else t["danger_bg"] if s else t["surf"],
                  t["select"] if st.sel else t["border"], 2 if st.sel else 1, 12)
-        cy = r.y() + 22
+        one = not s and not meta(e)                       # a one-line row: its mark and time sit level with the title
+        cy = r.y() + (15 if one else 22)
         ink.chev(r.x() + 20, cy, e.get("open"), t["muted"]) if e.get("group") else ink.sev(r.x() + 14, cy, e["sev"])
-        ink.tx(r.x() + 44, r.y() + (11 if s else 6 if meta(e) else 13), e["title"], 14, t["text"], s or e.get("group"), w=r.width() - 130)   # one line sits level with its mark
-        ink.tx(r.right() - 14, r.y() + 12, e["ago"], 12, t["muted"], align="r", num=True)
+        ink.tx(r.x() + 44, r.y() + (11 if s else 6), e["title"], 14, t["text"], s or e.get("group"), w=r.width() - 130)
+        ink.tx(r.right() - 14, r.y() + (7 if one else 12), e["ago"], 12, t["muted"], align="r", num=True)
         if s:
             h = ink.para(r.x() + 44, r.y() + 36, e["meaning"], 13, t["text"], r.width() - 64, 2)
             buttons(ink, r.x() + 44, r.y() + 40 + h, e, r.width() - 60)
