@@ -4313,7 +4313,33 @@ def n6_security_says(win):
             fail(f"security: {line.strip()!r}")
 
 
-N6_CHECKS = [n6_idle_packets, n6_security_says]
+def n6_help_layout(win):
+    """uxp-C-R2-02: Root's topic list shows six topics or more at 1024x700; imp-B-R2-09 / hal-A-R2-05: the questions
+    end on the same two edges as the index and the article under them."""
+    for style, theme, *ux in LOOKS:
+        n4_look(win, style, theme, ux)
+        for w, h in ((1024, 700), (1440, 900)):
+            win.resize(w, h); win.goto("dash"); pump(80); win.goto("help"); pump(700)
+            v = win.tabs["help"]
+            tag = f"{style or 'Legacy'}/{w}/help"
+            if style == "Root":
+                lst, port = v.list, v.list.viewport().height()
+                seen = sum(1 for i, it in enumerate(lst.pm.items)
+                           if not it.get("cap") and 0 <= lst.visualRect(lst.pm.index(i)).bottom() <= port)
+                if seen < 6:
+                    fail(f"{tag}: {seen} topics in sight")
+            if style in ("Sleek", "Signal / Voltage", "Atlas", "Blueprint", "Studio"):
+                x = lambda wd: (wd.mapTo(v, wd.rect().topLeft()).x(), wd.mapTo(v, wd.rect().topRight()).x())  # noqa: E731
+                cards = [x(c) for c in v.quick_cards if c.isVisible()]
+                under = [x(v.toc_part), x(v.art_part)]
+                left, right = min(a for a, _b in under), max(b for _a, b in under)
+                if abs(min(a for a, _b in cards) - left) > 10 or (style != "Sleek" and abs(max(b for _a, b in cards) - right) > 10):
+                    fail(f"{tag}: questions span {min(a for a, _b in cards)}..{max(b for _a, b in cards)}, the block under them {left}..{right}")
+                if w == 1440 and abs(left - (v.width() - right)) > 30:
+                    fail(f"{tag}: the page hangs to one side ({left} px before it, {v.width() - right} after)")
+
+
+N6_CHECKS = [n6_idle_packets, n6_security_says, n6_help_layout]
 
 
 def n6_checks(win):

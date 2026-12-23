@@ -3071,11 +3071,21 @@ class HelpView(QtTab):
         self._toc_size()
         self.art_part.setMaximumWidth({"": 1120, "Sleek": 680, "Atlas": 760, "Swiss": 760}.get(form, 820))      # a readable measure
         self._wrap_article()
+        # the questions, the index and the article are one block with one pair of edges, in the middle of a wide page
+        # (imp-B-R2-09, hal-A-R2-05)
+        block = {"Sleek": 1012, "Signal / Voltage": 1136, "Atlas": 1124, "Blueprint": 1112, "Studio": 1084}
+        self._block = block.get(form, 0)
+        self._centre()
+        self.art_part.layout().setContentsMargins(0 if form == "Root" else 8, 0, 0, 0)      # Root: one left edge (hal-C-14)
         if form == "Fiber":
             self.cards.setFixedWidth(250)
         else:
             self.cards.setMinimumWidth(0)
             self.cards.setMaximumWidth(1120 if form == "" else 16777215)
+
+    def _centre(self):
+        extra = max(0, self.width() - self._block) if getattr(self, "_block", 0) else 0
+        self.stage.setContentsMargins(extra // 2, 0, extra - extra // 2, 0)
 
     def _wrap_article(self):
         """Lines of about 70 characters where the look's article box is wider than that (M-104, M-164); returns the width."""
@@ -3174,10 +3184,9 @@ class HelpView(QtTab):
         width = max(200, self.art_part.width() - 8)
         buttons = self.show_bar.heightForWidth(width) + self.trouble.heightForWidth(width) + 16
         qh = sum(full) if self._form == "Root" else max(full)
-        if self._form == "Root":                # the topic list stands between, at least two rows and the search field
-            qh += 100
-            if not self._root_cards():
-                qh = 100
+        if self._form == "Root":                # the topic list stands between: the search field, a heading and six topics
+            rows = sum(self.list.item_h(it) for it in self.list.pm.items[:7]) + self.q.sizeHint().height() + 14
+            qh = (sum(full) if self._root_cards() else 0) + rows
         short = self.stage.height() - qh - 14 - buttons < self._article_need()
         want = "Root short" if short and self._form == "Root" else self._form
         if want != self._shape:
@@ -3196,7 +3205,7 @@ class HelpView(QtTab):
         sleek = self._form == "Sleek"
         for w in (self.cards, self.art_part):
             if sleek and self.stage.width() > 0:
-                w.setFixedWidth(max(420, min(720, self.stage.width() - 268 - 24)))
+                w.setFixedWidth(max(420, min(720, self.stage.contentsRect().width() - 268 - 24)))
             elif self._form not in ("", "Fiber", "Root"):
                 w.setMinimumWidth(0)
                 if w is self.cards:
@@ -3258,6 +3267,8 @@ class HelpView(QtTab):
         room = H - over - need
         items = lst.pm.items
         budget = min(room, int(H * (.3 if short else .4)) - head - fw, 320 if self.win.beginner_mode else 180)
+        # what the whole article leaves free under it is the list's too (hal-C-17)
+        budget = max(budget, H - over - max(need, self.text.want_h))
         rows, used = 0, 0
         for i, it in enumerate(items):
             h = lst.item_h(it)
@@ -3282,6 +3293,7 @@ class HelpView(QtTab):
 
     def resizeEvent(self, ev):
         super().resizeEvent(ev)
+        self._centre()
         QtCore.QTimer.singleShot(0, self._fit_text)
 
     def first_focus(self):
