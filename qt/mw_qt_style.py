@@ -814,7 +814,7 @@ def mirror(p, r, D, t, dark, st, line=2.0, step=False, linear=False, fill=.22, b
         up = [(D.X(x, w, i), ub - min(v, up_top) * (lower - 22) / up_top) for i, v in enumerate(D.up_mean)]
     else:
         up = [(D.X(x, w, i), mid + 4 + min(v, up_top) * upp) for i, v in enumerate(D.up_mean)]
-    x_data = D.X(x, w, 0)
+    x_data = D.X(x, w, 0) - (sw if step or (D.step and not smooth) else 0)      # a step is drawn from one bin before its point (trace)
     if x_data - x >= max(40, sw * .75) and labels:  # the unfilled left: say so instead of leaving it looking empty
         p.fillRect(QRectF(x, y, x_data - x, h), C(t["text"], .06))
         if h >= 44 and x_data - x >= tw_("no data before this", font(st, FLOOR)) + 14:      # and never wider than the blank it names
