@@ -917,11 +917,13 @@ def r_phosphor(c, p, r, it, sel, hov, row):
         sk().tx(c, p, cr.x() + 20, y, T("Gives").lower() + ":", c.mono(12), t["muted"], 120)
         sk().tx(c, p, cr.x() + 150, y, it["gives"], c.mono(12), t["text"], cr.width() - 170)
         sk().tx(c, p, cr.x() + 20, y + 20, T("Evidence").lower() + ":", c.mono(12), t["muted"], 120)
-        sk().tx(c, p, cr.x() + 150, y + 20, "%s  ·  %s %s" % (it["evidence"], T("Updated").lower(), it["updated"] or "-"),
+        sk().tx(c, p, cr.x() + 150, y + 20, it["evidence"] + ("" if it["updated"] in ("", "—") else "  ·  %s %s" % (T("Updated").lower(), it["updated"])),
                 c.mono(12), t["text"], cr.width() - 170)
         return
     for lab, val in ((T("Gives"), it["gives"]), (T("Evidence"), it["evidence"]),
-                     (T("Status"), it["status"]), (T("Updated"), it["updated"] or "-")):
+                     (T("Status"), it["status"]), (T("Updated"), it["updated"])):
+        if val in ("", "—"):
+            continue                                        # a lone dash says nothing (imp-C-13)
         sk().tx(c, p, cr.x() + 20, y, (lab.lower() + ":"), c.mono(12), t["muted"], 120)
         sk().tx(c, p, cr.x() + 150, y, val, c.mono(12), t["text"], cr.width() - 170)
         y += 20

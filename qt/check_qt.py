@@ -4803,8 +4803,25 @@ def craft_checks(win):
             w.ensurePolished()
             if not QtGui.QFontInfo(w.font()).fixedPitch():
                 fail(f"{style}/sources: the {name} is set in a sans face ({QtGui.QFontInfo(w.font()).family()})")
+        if style == "Root" and v.detail.verticalScrollBar().maximum() > 0:
+            fail("Root/sources: the About box scrolls at 1440x900, where all of it fits")
+        if "\u2014" in v.detail.toPlainText():
+            fail(f"{style}/sources: a bare dash in the About box")
         win.goto("dashboard"); pump(400)
         v = win.tabs["dashboard"]
+        said = [b for b in win.findChildren(QtWidgets.QAbstractButton) if b.objectName() in ("navItem", "navGroup") and b.isVisible()]
+        for b in said + [win.hdr_subtitle]:
+            b.ensurePolished()
+            if b.isVisible() and not QtGui.QFontInfo(b.font()).fixedPitch():
+                fail(f"{style}: '{b.text()[:30]}' in the header or view list is set in a sans face")
+        if len({b.mapTo(win, QtCore.QPoint(0, 0)).y() for b in said if b.objectName() == "navItem"}) != 1:
+            fail(f"{style}: the view list is not on one row at 1440")
+        win.resize(1024, 700); pump(300)            # the two-row form: the group names too
+        for b in win.findChildren(QtWidgets.QToolButton, "navGroup"):
+            b.ensurePolished()
+            if b.isVisible() and not QtGui.QFontInfo(b.font()).fixedPitch():
+                fail(f"{style}: the view group '{b.text()}' is set in a sans face")
+        win.resize(1440, 900); pump(300)
         for b in (v.b1, v.b2):
             if b.isVisible() and not QtGui.QFontInfo(b.font()).fixedPitch():
                 fail(f"{style}/dashboard: '{b.text()}' is set in a sans face")

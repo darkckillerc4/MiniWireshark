@@ -5197,6 +5197,7 @@ def chrome_qss(k, look):
     return forms.get(look, "") + \
         _nav_shape_qss(look) + \
         (ROOT_BEGINNER_NAV.format(k=k) if look == "Root" else "") + \
+        (TERMINAL_VOICE % _mono_family() if look in ("Root", "Phosphor") else "") + \
         """QFrame#nav[navKind="top"] QPushButton#navItem,
         QFrame#nav[navKind="line"] QPushButton#navItem {
             min-height:32px; max-height:32px; }""" + \
@@ -5213,6 +5214,15 @@ ROOT_BEGINNER_NAV = """
         background:{k[pressed]}; }}
     QFrame#nav[navBeg="true"][navKind="tmux"] QPushButton#navItem:checked {{
         color:{k[bg]}; }}
+"""
+
+
+# Root, Phosphor: the tagline and the view list speak mono too (imp-C-02). The installed face by name, since a sheet's
+# first family gets no fallback; a size down, so the list stays on one row
+TERMINAL_VOICE = """
+    QFrame#header QLabel#headerSubtitle, QFrame#nav QPushButton#navItem,
+    QFrame#statusBar QPushButton#navItem, QFrame#nav QToolButton#navGroup,
+    QFrame#statusBar QToolButton#navGroup { font-family:'%s'; font-size:11px; }
 """
 
 

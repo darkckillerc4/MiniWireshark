@@ -2696,9 +2696,9 @@ class SourcesView(QtTab):
         said = (T("MiniWireshark sees this itself, so it is shown as fact.")
                 if d.get("observed") else
                 T("A helper told us this. It is shown beside what this computer sees, never added to it."))
-        brk, gap = ("&nbsp; ", 1) if self._shape == "Root short" else ("<br>", 10)     # a short man page: a fact a line (M-186)
+        brk, gap = ("&nbsp; ", 1) if self._form == "Root" else ("<br>", 10)     # a man page: a fact a line, and it all fits (M-186, imp-C-13)
         body = "".join(f"<p style='margin:0 0 {gap}px 0'><span style='color:{self.win.tok('muted_fg')}'>"
-                       f"{esc(k)}</span>{brk}<b>{esc(str(v))}</b></p>" for k, v in ln if v)
+                       f"{esc(k)}</span>{brk}<b>{esc(str(v))}</b></p>" for k, v in ln if v and v != "—")
         self.detail.setHtml(f"{div}<h3>{esc(d.get('name', ''))}</h3>{body}"
                             f"<p style='color:{self.win.tok('muted_fg')}'>{esc(said)}</p></div>")
 
