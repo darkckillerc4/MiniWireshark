@@ -1168,7 +1168,7 @@ class TrafficStrip(QtWidgets.QWidget):
             n = max(20, int(W / 6))
             bins = [0] * n
             for d in rows:
-                bins[min(n - 1, int((d["time"] - t0) / span * n))] += 1
+                bins[max(0, min(n - 1, int((d["time"] - t0) / span * n)))] += 1      # a late packet can be older than the first
             top = max(bins) or 1
             bw = (W - 16) / n
             rate = top / (span / n)
@@ -1327,6 +1327,7 @@ class PacketModel(QtCore.QAbstractTableModel):
             self.beginRemoveRows(QtCore.QModelIndex(), 0, extra - 1)
             del self.rows[:extra]
             self.endRemoveRows()
+        return max(0, extra)
 
     def set_rows(self, rows):
         self.beginResetModel()
@@ -1620,9 +1621,12 @@ class PacketsView(QtTab):
         with gate():
             self.ctx._alert_cache = None
             new = [d for d in rows if self._keep(d)]
-        self.model_.append(new, self.ctl.max_rows)
+        top = -1 if self.follow.isChecked() else self.table.rowAt(1)
+        gone = self.model_.append(new, self.ctl.max_rows)
         if new and self.follow.isChecked() and self.is_shown():
             self._to_end()
+        elif gone and top >= 0:      # Follow off: the oldest rows left the top, so the view goes up with its row, not on past it
+            self.table.scrollTo(self.model_.index(max(0, top - gone), 0), QtWidgets.QAbstractItemView.PositionAtTop)
         if new:
             self._count()                   # the counter keeps up
 
@@ -2007,9 +2011,12 @@ class PacketsView(QtTab):
             head = str(self.model_.headerData(i, Qt.Horizontal))
             hw = int(fm.horizontalAdvance(head) * 1.1) + 22 if mode == "margin" else int(fm.horizontalAdvance(head.upper()) * 1.2) + 28
             self.table.setColumnWidth(i, max(w, hw))
-        nw = QtGui.QFontMetrics(self.num_font).horizontalAdvance("99999") + 26      # No.: five digits, never "1…" (a capture grows past 999)
-        if self.table.columnWidth(0) < nw:
-            self.table.setColumnWidth(0, nw)
+        # No. and Time: five digits (and three decimals), never "1…" / "100…": a capture grows past 999 rows and 100 s
+        faces = [QtGui.QFontMetrics(f) for f in (self.num_font, getattr(self, "mono_font", None)) if f is not None]
+        for col, sample in ((0, "99999"), (1, "99999.999")):
+            nw = max(m.horizontalAdvance(sample) for m in faces) + 26
+            if self.table.columnWidth(col) < nw:
+                self.table.setColumnWidth(col, nw)
         self._cw = {i: self.table.columnWidth(i) for i in (2, 3)}
 
     def _table_mode(self, mode):

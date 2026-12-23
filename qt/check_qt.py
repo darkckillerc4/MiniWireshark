@@ -3605,6 +3605,45 @@ def m4a_timeline_checks(win):
     win.set_beginner(False); pump(150)
 
 
+def packets_checks(win):
+    """imp-A-R2-01: a time past 100 s and a five-digit number are whole. usr-adv-R2-01: with Follow off and the list full,
+    the row at the top stays while new packets arrive."""
+    for style, theme, *ux in LOOKS:
+        cfg.set("appearance.mode", "Modern" if style else "Legacy")
+        if style:
+            cfg.set("appearance.modern_style", style)
+        cfg.set("appearance.theme", theme)
+        mw.set_modern("Modern" if style else "Legacy", style or "Sleek"); win.apply_style()
+        win.set_beginner(False); win.resize(1440, 900); win.goto("packets"); pump(300)
+        v = win.tabs["packets"]
+        t, tag = v.table, f"{style or 'Legacy'}/{theme}/packets"
+        if not v.model_.rows:
+            fail(f"{tag}: no packets to check"); continue
+        kept, limit, follow = list(v.model_.rows), v.ctl.max_rows, v.follow.isChecked()
+        if not t.isColumnHidden(1):
+            face = getattr(v, "mono_font", None) or v.num_font
+            need = QtGui.QFontMetrics(face).horizontalAdvance("99999.999") + 10
+            if t.columnWidth(1) < need:
+                fail(f"{tag}: the time column is {t.columnWidth(1)} px, 99999.999 needs {need}")
+        feed_in, v.on_rows = v.on_rows, lambda rows: None      # the demo's own packets wait: only these arrive
+        try:
+            v.follow.setChecked(False)
+            v.model_.set_rows([dict(kept[i % len(kept)], no=i + 1, time=kept[0]["time"] + i * .01) for i in range(300)])
+            v.ctl.max_rows = 300
+            pump(100)
+            t.scrollTo(v.model_.index(150, 0), QtWidgets.QAbstractItemView.PositionAtTop); pump(100)
+            was = v.model_.rows[t.rowAt(1)]["no"]
+            for k in range(10):
+                feed_in([dict(kept[0], no=301 + k * 8 + i, time=kept[0]["time"] + 3 + k + i * .01) for i in range(8)]); pump(30)
+            now = v.model_.rows[t.rowAt(1)]["no"]
+            if now != was:
+                fail(f"{tag}: Follow is off, yet the top row went from packet {was} to {now}")
+        finally:
+            v.ctl.max_rows = limit
+            del v.on_rows
+            v.model_.set_rows(kept); v.follow.setChecked(follow)
+
+
 def timeline_head_checks(win):
     """lang-R2-03, lang-R2-06: Scope's lane heads and Swiss's chart caption are whole in this language."""
     import mw_qt_tabs_tools_skin as S
@@ -3827,6 +3866,8 @@ def show_speed_checks(win):
 
 def check(win):
     if os.environ.get("MW_SPEED_ONLY"):
+        for f in (packets_checks, timeline_head_checks):
+            f(win)
         show_speed_checks(win)
         app.quit()
         return
@@ -4102,6 +4143,10 @@ def check(win):
     if len(ACK_WORDS) > 1:
         fail("the Alerts 'show handled' toggle has more than one wording across the looks: " +
              "; ".join(f"{k!r} in {v[0]}" for k, v in ACK_WORDS.items()))
+    try:
+        packets_checks(win)
+    except Exception as e:                   # noqa: BLE001
+        fail(f"packets checks raised {e!r}")
     try:
         timeline_head_checks(win)
     except Exception as e:                   # noqa: BLE001
