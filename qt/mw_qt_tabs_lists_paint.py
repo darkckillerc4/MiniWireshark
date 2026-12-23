@@ -75,11 +75,17 @@ def part_of(v, mx):
 
 
 def share(d, vmax):
-    """A bar's length: linear, the busiest device is a full bar, so lengths are honest (a 4% floor keeps a quiet device visible; the header says 'full bar = busiest')."""
+    """A bar's length: linear, the busiest device is a full bar. No floor in the value: each painter keeps a tick of a few px."""
     v = total(d)
     if v <= 0 or vmax <= 0:
         return 0
-    return max(.04, min(1.0, v / vmax))
+    return min(1.0, v / vmax)
+
+
+def pct(v, whole):
+    """A share as written everywhere: never "0%" for something that is not nothing."""
+    part = v / whole if whole else 0
+    return "<1%" if 0 < part < .005 else "%d%%" % round(100 * part)
 
 
 def news(d):
@@ -708,7 +714,7 @@ def scope_foot(p, w, h, ctx):
     elif lab[1]:
         parts.append("%s %d" % (open_word(sum(1 for d in rows if d.get("open"))) if lab[1] == "Open" else e.T_(lab[1]), sum(1 for d in rows if (d.get("open") if kind == "flow" else d["active"])) if kind == "flow" else on))
     if kind == "flow":                                  # what a full bar stands for: the busiest connection
-        parts.append(e.T_("full bar = %s") % e.fmt_size(max(ctx["vmax"], 1)))
+        parts.append(e.T_("full bar = %s, square-root scale") % e.fmt_size(max(ctx["vmax"], 1)))
     elif not idle:
         parts.append("%s %s" % (e.T_(lab[2]), pk))
     e.text(p, 16, h / 2 - 8, "   |   ".join(parts), f, t["text"], raw=True)
@@ -783,7 +789,7 @@ def scope_flow(p, r, d, i, vmax, sel, t, dark, st):
     put(p, r.x() + 16, cy(r, 13), d["name"], f, t["text"], w=w * .23)
     cx = r.x() + w * .48; half = w * .06            # the bars end before the next column begins
     e.vline(p, cx, r.y() + 3, r.bottom() - 3, t["text"], 1, .4)
-    wd = lambda b: max(2, half * min(1, b / vmax)) if b and vmax else 0      # linear, as the key says; 2 px so little is not none
+    wd = lambda b: max(2, half * min(1, b / vmax) ** .5) if b and vmax else 0      # square root, as the key says: one huge link would flatten the rest
     e.box(p, QRectF(cx - wd(d["down"]), cyy - 4, wd(d["down"]), 8), t["s1"])
     e.box(p, QRectF(cx, cyy - 4, wd(d["up"]), 8), t["s2"])
     put(p, r.x() + w * .25 + 8, cy(r, 13), d["ip"], f, t["muted"], w=cx - half - 8 - (r.x() + w * .25 + 8))

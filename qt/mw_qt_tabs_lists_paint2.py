@@ -37,6 +37,7 @@ def blueprint_row(kind):
             if cid == "times":
                 tw_ = QFontMetricsF(f).horizontalAdvance(s) + 4         # the words keep their whole width; the tally takes what is left
                 hw = min(cw * .5, cw - 16 - tw_ - 10) * share(d, vmax)
+                hw = max(5, hw) if total(d) else 0
                 if hw >= 5:
                     for k in range(int(hw // 5)):
                         e.vline(p, cx + 8 + k * 5, r.y() + 8, r.bottom() - 8, ink, 1, .55)
@@ -110,7 +111,7 @@ def blueprint_device(p, r, d, i, vmax, sel, t, dark, st):
     if total(d) > 0:
         e.box(p, QRectF(dx0, y - 3, max(1.0, (dx1 - dx0) * part), 6), ink)
     if d.get("_sum"):
-        pc = "<1%" if 0 < part < .005 else "%d%%" % round(100 * part)
+        pc = L.pct(total(d), d["_sum"])
         put(p, dx1 + 10, cy(r, 13), pc, e.num_font(st, 12), ink, w=48)
     if ex:
         put(p, dx0, r.y() + 3, ex, fs, t["danger"], w=dx1 - dx0, raw=False)
@@ -200,7 +201,7 @@ def studio_device(p, r, d, i, vmax, sel, t, dark, st):
         cyy += 16
     whole = d.get("_sum", 0)
     if whole:
-        put(p, x + w / 2, cyy + 2, "%d%%" % round(100 * total(d) / whole), e.num_font(st, 15, True), t["text"], "c", w - 12)
+        put(p, x + w / 2, cyy + 2, L.pct(total(d), whole), e.num_font(st, 15, True), t["text"], "c", w - 12)
     top = y + 154                                               # the meters start on one line across the rack
     my, mh = top + 18, max(30, h - 154 - 18 - 48)
     n = max(8, int(mh // 5))
@@ -449,7 +450,7 @@ def root_row(kind):
                 put(p, c(g["bar"]), y, "[" + "|" * lit + " " * (n - lit) + "]", f, mute if not sel else ink)
             put(p, c(g["rx"]), y, e.fmt_size(d["down"]), f, ink, "l", ch * 10)
             put(p, c(g["tx"]), y, e.fmt_size(d["up"]), f, ink, "l", ch * 10)
-            put(p, c(g["pc"]), y, "%d%%" % round(100 * total(d) / max(1, d.get("_sum", 1))) if d.get("_sum") else "", f, mute, "l", ch * 5)
+            put(p, c(g["pc"]), y, L.pct(total(d), d["_sum"]) if d.get("_sum") else "", f, mute, "l", ch * 5)
             ex = news(d)
             if ex:
                 put(p, x + w, y, ex, f, ink if sel else mute, "r", w - ch * (g["pc"] + 6), raw=False)      # idle is no warning
@@ -567,11 +568,14 @@ def phos_row(kind):
             if lx1 > lx0:
                 e.hline(p, lx0, lx1, y + 12, ink, 1, .5, [1, 3])
             if g.get("bar"):
-                n = g["nbar"]; lit = max(1, round(share(d, vmax) * n)) if total(d) else 0
+                n = g["nbar"]; lit = n * L.part_of(total(d), d.get("_sum", 0))     # the % beside it: a share of the total
                 for k in range(n):
-                    e.box(p, QRectF(x + g["bar"] + k * (ch + 1), y + 3, ch - 1, 15), mute if sel else (t["text"] if k < lit else e.C(t["muted"], .22)))
+                    cell = QRectF(x + g["bar"] + k * (ch + 1), y + 3, ch - 1, 15)
+                    e.box(p, cell, mute if sel else e.C(t["muted"], .22))
+                    if lit > k:
+                        e.box(p, QRectF(cell.x(), cell.y(), max(1.0, (ch - 1) * min(1.0, lit - k)), 15), t["bg"] if sel else t["text"])
                 if d.get("_sum"):
-                    put(p, x + g["pct"], y, "%d%%" % round(100 * total(d) / max(1, d["_sum"])), f, ink, "r")
+                    put(p, x + g["pct"], y, L.pct(total(d), d["_sum"]), f, ink, "r")
             put(p, x + g["rx"], y, e.fmt_size(d["down"]), f, ink, "r", ch * 9)
             put(p, x + g["tx"], y, e.fmt_size(d["up"]), f, ink, "r", ch * 9)
             ex = news(d) or (e.T_("Last seen") if d.get("idle") else "")

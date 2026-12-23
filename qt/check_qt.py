@@ -4302,13 +4302,83 @@ def n7_map_live(win):
         v.refresh()
 
 
-N7_CHECKS = [n7_map_live]
+def _n7_boxes(win, view, idx, width=1200):
+    """The rectangles row `idx` of a list view fills when painted 1200 px wide, and the texts it writes."""
+    import mw_qt_tabs_lists_paint as L
+    import mw_qt_tabs_devices as devs
+    spec = devs.spec_of(view.kind); eng = L.E(); style = devs.look()[1]
+    d = view.rows_now[idx]; boxes, said = [], []
+    orig, origt = eng.box, eng.text
+
+    def box(p, r, *a, **k):
+        boxes.append((QtCore.QRectF(r), str(a[0] if a else k.get("fill"))))
+        return orig(p, r, *a, **k)
+
+    def text(p, x, y, s_, *a, **k):
+        said.append(str(s_))
+        return origt(p, x, y, s_, *a, **k)
+    img = QtGui.QImage(width, spec.h, QtGui.QImage.Format_ARGB32); p = QtGui.QPainter(img)
+    eng.box, eng.text = box, text
+    try:
+        spec.paint(p, QtCore.QRectF(0, 0, width, spec.h), d, idx, view._vmax, False, eng.palette(style, False), False, style)
+    finally:
+        eng.box, eng.text = orig, origt; p.end()
+    return boxes, said
+
+
+def n7_share_bars(win):
+    """dvz-C-04, dvz-C-R2-01: a bar beside a share is that share long; dvz-C-R2-03, dvz-B-R2-10: never "0%" for some data."""
+    import mw_qt_tabs_devices as devs
+    import mw_qt_tabs_net_map as maps
+    n4_look(win, "Phosphor", "Dark", [])
+    win.resize(1440, 900); win.goto("devices"); pump(500)
+    v = win.tabs["devices"]
+    boxes, said = _n7_boxes(win, v, 0)
+    d = v.rows_now[0]; part = (d["up"] + d["down"]) / d["_sum"]
+    ink = str(qa.load_style_engine().palette("Phosphor", False)["text"])
+    cells = [b for b in boxes if abs(b[0].height() - 15) < .1]
+    if cells:
+        n = len({round(b[0].x()) for b in cells})
+        lit = sum(b[0].width() for b in cells if b[1] == ink) / cells[0][0].width()
+        if abs(lit / n - part) > 1.5 / n:
+            fail(f"Phosphor/devices: {lit / n:.0%} of the busiest device's bar is lit beside {part:.0%}")
+    else:
+        fail("Phosphor/devices: no share cells seen")
+    if devs.pct(1, 1000) == "0%":
+        fail("devices: a share of 0.1% is written 0%")
+    n4_look(win, "Root", "Dark", [])
+    win.resize(1440, 900); win.goto("map"); pump(600)
+    v = win.tabs["map"]; m = maps.get("Root")
+    orig, got = maps.Root.node, []
+    board = sys.modules["mw_qt_tabs_net_a0board"]
+    orect = board.Ink.rect
+
+    def rect(self, r, fill, *a, **k):
+        if abs(r.height() - 8) < .1 and fill:
+            got.append(r.width())
+        return orect(self, r, fill, *a, **k)
+    board.Ink.rect = rect
+    try:
+        v.canvas.grab()
+    finally:
+        board.Ink.rect = orect
+    tot = sum(n["w"] for n in v.canvas.nodes) or 1
+    want = sorted(n["w"] / tot * m.cols()[4] for n in v.canvas.nodes if n["w"] / tot * m.cols()[4] > 4)
+    have = sorted(w for w in got if w > 4)
+    if not have or abs(have[-1] - want[-1]) > 2:
+        fail(f"Root/map: the longest share bar is {have[-1] if have else 0:.0f} px for a share of {want[-1]:.0f} px")
+
+
+N7_CHECKS = [n7_map_live, n7_share_bars]
 
 
 def n7_checks(win):
     for f in N7_CHECKS:
         if not os.environ.get("MW_N7_PICK") or f.__name__ in os.environ["MW_N7_PICK"].split(","):
-            f(win)
+            try:
+                f(win)
+            except Exception as e:                   # noqa: BLE001
+                fail(f"{f.__name__} raised {e!r}")
 
 
 def n4_connections(win):

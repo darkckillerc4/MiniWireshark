@@ -147,7 +147,7 @@ class ShareBand(QtWidgets.QWidget):
 
 
 def pct(v, whole):
-    return "%d%%" % round(100 * v / whole)
+    return paint_mod().pct(v, whole)
 
 
 def _head(c, title, y=8, upper=False, mono=False, left=8):
@@ -436,14 +436,14 @@ def form_root(c, title):
         k = int(round(24 * v / c["whole"]))
         if beg:                                  # Beginner: a drawn bar, not "[====....]" characters
             cw = QtGui.QFontMetricsF(fm).horizontalAdvance("M"); bh = QtGui.QFontMetricsF(fm).height()
-            e.text(p, 8, y, "%d%%" % round(100 * v / c["whole"]), fm, t["text"] if i == 0 else t["muted"], raw=True)
+            e.text(p, 8, y, pct(v, c["whole"]), fm, t["text"] if i == 0 else t["muted"], raw=True)
             bx, bw = 8 + cw * 5, cw * 24
             e.box(p, QtCore.QRectF(bx, y + 3, bw, bh - 6), e.C(t["muted"], .25))
             if k:
                 e.box(p, QtCore.QRectF(bx, y + 3, bw * k / 24, bh - 6), t["muted"])
             e.text(p, bx + bw + cw * 2, y, e.fit(nm, fm, max(60, c["w"] - 330)), fm, t["text"] if i == 0 else t["muted"], raw=True)
         else:
-            s = "%3d%% [%s%s] %s" % (round(100 * v / c["whole"]), "=" * k, "." * (24 - k), e.fit(nm, fm, max(60, c["w"] - 330)))
+            s = "%s [%s%s] %s" % (pct(v, c["whole"]).rjust(4), "=" * k, "." * (24 - k), e.fit(nm, fm, max(60, c["w"] - 330)))
             e.text(p, 8, y, s, fm, t["text"] if i == 0 else t["muted"], raw=True)
         e.text(p, c["x0"] + c["w"], y, c["val"](v), fm, t["muted"], "r", raw=True)
         sub = c["subs"].get(nm, "")
