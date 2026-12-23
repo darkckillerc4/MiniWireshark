@@ -204,9 +204,11 @@ def form_signal(c, title):
     """Typographic: the biggest share as a large numeral, hairline segments, a ranked line of the rest."""
     e, p, t = c["e"], c["p"], c["t"]
     n0, v0 = c["tot"][0]
-    e.text(p, 8, 4, pct(v0, c["whole"]), e.num_font(c["k"], 40, True), t["accent"], raw=True)
-    e.text(p, 100, 12, e.fit(n0, c["fb"], c["W"] - 360), c["fb"], t["text"], raw=True)
-    e.text(p, 100, 34, title, c["f"], t["muted"], raw=True)
+    big = e.num_font(c["k"], 40, True)
+    e.text(p, 8, 4, pct(v0, c["whole"]), big, t["accent"], raw=True)
+    tx = max(100, 8 + QtGui.QFontMetricsF(big).horizontalAdvance(pct(v0, c["whole"])) + 12)     # the words start clear of the numeral
+    e.text(p, tx, 12, e.fit(n0, c["fb"], c["W"] - tx - 260), c["fb"], t["text"], raw=True)
+    e.text(p, tx, 34, title, c["f"], t["muted"], raw=True)
     e.text(p, c["x0"] + c["w"], 12, c["val"](c["whole"]), c["f"], t["muted"], "r", raw=True)
     if c["H"] >= 90:
         _segments(c, 62, 4, gap=1)

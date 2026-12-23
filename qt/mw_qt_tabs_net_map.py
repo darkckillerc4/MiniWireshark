@@ -865,7 +865,7 @@ def paint(ink, style, nodes, r, sel, W, H, legend=False, beg=False):
     if style == "Sleek":                                                         # the key stands beside the caption it completes
         qx = 24 + ink.tw(T("Busiest devices are larger, closer and joined by a thicker line."), 12) + 16
     q = QRectF(min(qx, W - qw - 14), H - 40, qw, 28)
-    ink.rect(q, t["bg"], t["edge"], 1.5, 14); ink.tx(q.center().x(), q.y() + 6, lab_, 12, t["text"], True, align="c")
+    ink.rect(q, t["bg"], t["edge"], 1.5, 0 if style in ("Root", "Phosphor", "Swiss", "Signal", "Blueprint", "Atlas") else 14); ink.tx(q.center().x(), q.y() + 6, lab_, 12, t["text"], True, align="c")
     ink.hot.append((q, "legend", "legend"))
     if legend:
         items = [(T("A letter-less name: a device we are sure about"), None), (T("Half dot: probably real"), "M"), (T("Hollow dot: not sure"), "L"), (T("Question mark: not confirmed"), "?"),

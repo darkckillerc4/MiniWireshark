@@ -37947,6 +37947,11 @@ EVENT_PATTERNS = [
      r"\4"),
     (_DHCP_WORDS + r" as “(.+)”", r"{t1} en tant que « \2 »",
      r"{t1} como «\2»"),
+    # a confirmation comes from the box that hands addresses out: it gave the
+    # address, it did not get one (lang-R2-10)
+    (r"confirmed got (\S+) for (.+)", r"a confirmé l'adresse \1, attribuée "
+     r"pour \2", r"confirmó la dirección \1, asignada durante \2"),
+    (r"confirmed got (\S+)", r"a confirmé l'adresse \1", r"confirmó la dirección \1"),
     (_DHCP_WORDS + r" got (\S+) for (.+)", r"{t1}, a obtenu \2 pour \3",
      r"{t1}, obtuvo \2 durante \3"),
     (_DHCP_WORDS + r" got (\S+)", r"{t1}, a obtenu \2", r"{t1}, obtuvo \2"),
