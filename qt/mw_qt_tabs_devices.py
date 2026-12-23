@@ -801,6 +801,8 @@ class RowsView(QtTab):
                 d["_hide"] = ("status",)             # M-089: "Active" on every row says nothing
         self.has_rows = bool(rows)
         self._vmax = max([d.get("v", d["up"] + d["down"]) for d in rows] + [1])
+        if (k == "Sleek" and self.kind in ("device", "website", "remote")) != bool(self.list.styleSheet()):     # imp-A-24: cards are
+            self.list.setStyleSheet("" if self.list.styleSheet() else "QListView { border: none; background: transparent; }")  # not framed twice
         sig = (k, dark, live, self.list.viewport().width(), tuple(self.sig(d) for d in rows))
         title, detail, warn = self.headline(rows)
         self.win.set_head(self.name, title, detail, "unknown" if not live else ("warn" if warn else "ok"))

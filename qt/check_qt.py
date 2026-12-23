@@ -4305,7 +4305,32 @@ def n4_health(win):
         fail(f"{where}/1440/health: a sentence is cut: {s!r}")
 
 
-N4_CHECKS = [n4_connections, n4_alert_pane, n4_health]
+def n4_sleek_rows(win):
+    """imp-A-R2-06, imp-A-24: a tall Sleek device row keeps its two lines on its middle; the cards are not framed twice."""
+    import mw_qt_tabs_lists_paint as L
+    n4_look(win, "Sleek", "Light", [])
+    win.resize(1440, 900); win.goto("devices"); pump(400)
+    v = win.tabs["devices"]
+    if "border: none" not in v.list.styleSheet():
+        fail("Sleek/devices: the cards sit inside a second frame")
+    eng = L.E(); orig, ys = eng.text, []
+    d = v.rows_now[0]
+    img = QtGui.QImage(1200, 120, QtGui.QImage.Format_ARGB32); p = QtGui.QPainter(img)
+
+    def text(p_, x, y, s_, *a, **k):
+        ys.append((s_, y))
+        return orig(p_, x, y, s_, *a, **k)
+    eng.text = text
+    try:
+        L.sleek_device(p, QtCore.QRectF(0, 0, 1200, 120), d, 0, 1.0, False, eng.palette("Sleek", False), False, "Sleek")
+    finally:
+        eng.text = orig; p.end()
+    top = next(y for s_, y in ys if s_ == d["name"]); sub = next(y for s_, y in ys if d["ip"] in s_)
+    if abs((top + sub + 16) / 2 - 60) > 5:
+        fail(f"Sleek/devices: in a 120 px row the two lines are centred at {(top + sub + 16) / 2:.0f}, not 60")
+
+
+N4_CHECKS = [n4_sleek_rows, n4_connections, n4_alert_pane, n4_health]
 
 
 def check(win):
