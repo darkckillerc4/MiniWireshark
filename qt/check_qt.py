@@ -2701,7 +2701,7 @@ def packets_fit_checks(win):
             cfg.set("appearance.ux", ux[0] if ux else "Old")
         cfg.set("appearance.theme", theme)
         mw.set_modern("Modern" if style else "Legacy", style or "Sleek"); win.apply_style(); win.set_beginner(False)
-        for w_, h_ in ((1024, 700), (1366, 768), (1440, 900), (1920, 1080)):
+        for w_, h_ in ((1024, 700), (1366, 768), (1440, 800), (1440, 900), (1920, 1080)):
             for _ in range(2):
                 win.resize(w_, h_); pump(250)
             win.goto("packets"); pump(600)

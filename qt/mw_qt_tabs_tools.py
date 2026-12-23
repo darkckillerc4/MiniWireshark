@@ -1600,7 +1600,7 @@ class PacketsView(QtTab):
                     cut = min(short, max(0, t.columnWidth(i) - (90 if self._mode not in ("strip", "margin") else low)))
                     t.setColumnWidth(i, t.columnWidth(i) - cut)
                     short -= cut
-        self._grow_addresses(t, info, avail)
+        self._grow_addresses(t, info, avail, keep)
 
     def text_need(self, col, share=1.0):
         """The width at which `share` of the newest rows' words in `col` are whole."""
@@ -1609,12 +1609,12 @@ class PacketsView(QtTab):
         widths = sorted(fm.horizontalAdvance(str(m.data(m.index(r, col)) or "")) for r in range(max(0, n - 200), n))
         return (widths[int((len(widths) - 1) * share)] if widths else 0) + 34          # the cell's own padding (Studio 14 a side)
 
-    def _grow_addresses(self, t, info, avail):
+    def _grow_addresses(self, t, info, avail, keep):
         """A name is not cut while the sentence column has room it does not use (usr-adv-03)."""
         ends = [i for i in (2, 3) if not t.isColumnHidden(i) and i != info]
         if not ends:
             return
-        spare = avail - sum(t.columnWidth(i) for i in range(t.model().columnCount()) if not t.isColumnHidden(i) and i != info) - self.text_need(info, .75)   # (one long sentence does not cut every name)
+        spare = avail - sum(t.columnWidth(i) for i in range(t.model().columnCount()) if not t.isColumnHidden(i) and i != info) - max(keep, self.text_need(info, .75))   # (one long sentence does not cut every name)
         want = {i: max(0, self.text_need(i) - t.columnWidth(i)) for i in ends}
         total = sum(want.values())
         if spare > 0 and total:
@@ -1840,7 +1840,7 @@ class PacketsView(QtTab):
         """The arrangement a short window needs (M-147: six rows of packets, fields and bytes at 1024x700)."""
         st, h = self.win.style_name(), self.win.height()
         # a 1366x768 laptop is short too; the two terminal looks already hold six rows of each at that height
-        return "short" if h < (760 if st in ("Root", "Phosphor") else 800) else ""
+        return "short" if h < (760 if st in ("Root", "Phosphor") else 801) else ""      # (800 too: Signal showed 3 field rows at 1440x800)
 
     def _retier(self):
         narrow = self._mode == "margin" and self.width() < 1100
