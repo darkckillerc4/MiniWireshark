@@ -819,7 +819,7 @@ def head_feed(c, p, r, heads=("Who", "What happened"), view=None):
         dom = studio_domain(view)
         span = dom[1] - dom[0] if dom else STUDIO_SPAN
         fm = QtGui.QFontMetricsF(f)
-        if view.strip is not None:                    # the Timeline: the chart's own clock ticks, in the same places
+        if view.strip is not None and dom is not None:      # the Timeline: the chart's own clock ticks, in the same places
             tm = sys.modules["mw_qt_tabs_tools_time"]
             marks = [((x_ - dom[0]) / span, tm.clock(x_)) for x_ in tm.round_ticks(*dom)]
         else:

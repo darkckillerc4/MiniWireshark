@@ -477,7 +477,8 @@ class Blueprint(M):
             ink.tx(x0 + 8, y0 + 30 + k * 20, "%d" % n["i"], 12, c, True, "mono", num=True)
             if n["alert"]:
                 warn_mark(ink, x0 + 27, y0 + 38 + k * 20, t["danger"])
-            ink.tx(x0 + 38, y0 + 30 + k * 20, n["label"], 12, c, False, w=142)      # 6 px each side of the warning mark; ink.tx(x0 + 242, y0 + 30 + k * 20, ink.e.fmt_size(n["w"]) if n["w"] else "-", 12, c, False, "mono", align="r", w=64, num=True)
+            ink.tx(x0 + 38, y0 + 30 + k * 20, n["label"], 12, c, False, w=142)      # 6 px each side of the warning mark
+            ink.tx(x0 + 242, y0 + 30 + k * 20, ink.e.fmt_size(n["w"]) if n["w"] else "-", 12, c, False, "mono", align="r", w=64, num=True)
         ink.rect(QRectF(W - 276, H - 62, 250, 36), None, t["text"], 1.2)
         ink.tx(W - 268, H - 58, T("Map of your network"), 12, t["text"], True, w=236); ink.tx(W - 268, H - 42, T("Scale: not to scale"), 12, t["muted"], False, w=236)
 
