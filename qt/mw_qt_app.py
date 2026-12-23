@@ -2893,7 +2893,8 @@ class Window(QtWidgets.QMainWindow):
             self.body_layout.insertWidget(0, self.nav)
         elif kind == "tmux" and self.width() >= 1200 and \
                 not self.beginner_mode and \
-                self.nav.need_width() <= self.width() - sum(
+                self.nav.need_width() <= self.width() - 2 * (      # the status bar keeps the page column's edges (M-182)
+                    page_margin(self.width()) + extra if extra else 10) - sum(
                     (it.widget().sizeHint().width() + 8)
                     for it in (self.status.layout().itemAt(i) for i in range(
                         self.status.layout().count()))

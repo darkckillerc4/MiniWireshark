@@ -3605,6 +3605,22 @@ def m4a_timeline_checks(win):
     win.set_beginner(False); pump(150)
 
 
+def wide_nav_checks(win):
+    """imp-C-R2-01: at 2560 every view's name in the list is on screen (Root's one bottom line had none)."""
+    for style, theme, *ux in LOOKS:
+        if style not in ("Root", "Phosphor", "Scope"):
+            continue
+        cfg.set("appearance.mode", "Modern"); cfg.set("appearance.modern_style", style); cfg.set("appearance.theme", theme)
+        mw.set_modern("Modern", style); win.apply_style(); win.set_beginner(False)
+        for w, h in ((1920, 1080), (2560, 1440)):
+            win.resize(w, h); win.goto("dash"); pump(400)
+            gone = [n for n, b in win.nav.buttons.items() if n in win.visible_names() and b.isVisible()
+                    and b.visibleRegion().boundingRect().width() < min(12, b.width())]
+            shown = sum(1 for b in win.nav.buttons.values() if b.isVisible())
+            if gone or (style == "Root" and shown < len(win.visible_names())):
+                fail(f"{style}/{theme}/{w}: the view list shows {shown} names, unreadable: {gone[:5]}")
+
+
 def packets_checks(win):
     """imp-A-R2-01: a time past 100 s and a five-digit number are whole. usr-adv-R2-01: with Follow off and the list full,
     the row at the top stays while new packets arrive."""
@@ -3866,7 +3882,7 @@ def show_speed_checks(win):
 
 def check(win):
     if os.environ.get("MW_SPEED_ONLY"):
-        for f in (packets_checks, timeline_head_checks):
+        for f in (wide_nav_checks, packets_checks, timeline_head_checks):
             f(win)
         show_speed_checks(win)
         app.quit()
@@ -4143,6 +4159,10 @@ def check(win):
     if len(ACK_WORDS) > 1:
         fail("the Alerts 'show handled' toggle has more than one wording across the looks: " +
              "; ".join(f"{k!r} in {v[0]}" for k, v in ACK_WORDS.items()))
+    try:
+        wide_nav_checks(win)
+    except Exception as e:                   # noqa: BLE001
+        fail(f"wide nav checks raised {e!r}")
     try:
         packets_checks(win)
     except Exception as e:                   # noqa: BLE001
