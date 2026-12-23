@@ -164,7 +164,7 @@ class WebsitesView(NetView):
             return T("No websites match the search.")
         if any(c.currentIndex() for c in (self.dev, self.src, self.ev, self.enc, self.cat)):
             return T("No websites match these filters.")
-        return T("No websites yet. Names appear when a device looks one up or connects.")
+        return T("Names appear when a device looks one up or connects.")
 
     def menu(self, m, k):
         cb = QtWidgets.QApplication.clipboard()
@@ -249,7 +249,7 @@ class ConnectionsView(NetView):
             return T("No connections match these filters.")
         if self.win.beginner_mode and self.win.config.get("connections.hide_short_beginner", True):
             return T("No connections in this view. Short ones are hidden in Beginner.")
-        return T("No connections yet.")
+        return T("They appear when your devices start talking.")
 
     def menu(self, m, k):
         f = self.model.flows.get(k)
@@ -333,7 +333,7 @@ class RemoteView(NetView):
     def empty_text(self):
         if self.q.text().strip():
             return T("No Internet hosts match the search.")
-        return T("No Internet hosts yet. They appear when a device talks to a public address.")
+        return T("They appear when a device talks to a public address.")
 
     def menu(self, m, k):
         r = self.model.remote_hosts.get(k)

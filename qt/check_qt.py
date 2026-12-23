@@ -3824,12 +3824,38 @@ def n2_list_blank(win):
                     fail(f"{style}/{name}: {h - end} px of nothing under the last whole row of a scrolling list")
 
 
+def n2_idle_start(win):
+    """R2 (brutal-R2-14): before anything is watched, the empty Devices, Map and Websites pages offer Start watching and
+    the demo beside it, and their body does not repeat the headline. Leaves the demo, so it runs last."""
+    cfg.set("appearance.mode", "Modern"); cfg.set("appearance.modern_style", "Sleek"); cfg.set("appearance.theme", "Light")
+    mw.set_modern("Modern", "Sleek"); win.apply_style(); win.resize(1440, 900); pump(200)
+    if win.tabs["devices"].ctl.data_mode == "demo":
+        win.toggle_demo(); pump(1500)
+    seen = 0
+    for name in ("devices", "map", "websites", "connections", "remote"):
+        win.goto(name); pump(600)
+        v = win.tabs.get(name)
+        e = getattr(v, "empty", None)
+        if e is None or not e.isVisibleTo(v):
+            continue
+        seen += 1
+        demo = getattr(e, "demo2", None)
+        if e.button.text() != qa.T("Start watching") or demo is None or not demo.isVisibleTo(v):
+            fail(f"idle {name}: the empty page offers {e.button.text()!r}, not Start watching with the demo beside it")
+        if e.body.text().startswith(e.title.text()):
+            fail(f"idle {name}: the line under {e.title.text()!r} says it again")
+    if not seen:
+        fail("idle: no view showed an empty page after leaving the demo")
+
+
 def check(win):
     if os.environ.get("MW_N2_ONLY"):
         pump(int(float(os.environ.get("MW_SETTLE", "0")) * 1000))
         for f in N2_CHECKS:
             if not os.environ.get("MW_N2_PICK") or f.__name__ in os.environ["MW_N2_PICK"].split(","):
                 f(win)
+        if os.environ.get("MW_N2_PICK") in (None, "", "n2_idle_start"):
+            n2_idle_start(win)
         app.quit()
         return
     if os.environ.get("MW_M4A_ONLY"):
@@ -4112,6 +4138,7 @@ def check(win):
     if FOCUS_STATS["tested"] < 0.5 * FOCUS_STATS["asked"]:
         fail("the focus-ring probe could not run on half of the controls "
              "(is the window active?)")
+    n2_idle_start(win)
     app.quit()
 
 

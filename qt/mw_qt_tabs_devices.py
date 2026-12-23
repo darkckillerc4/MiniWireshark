@@ -563,6 +563,23 @@ class SheetFrame(QtWidgets.QWidget):
             p.end()
 
 
+def offer_start(empty, win, idle):
+    """Before anything is watched the empty page offers Start watching first and the demo beside it, as the Dashboard does."""
+    demo = getattr(empty, "demo2", None)
+    if demo is None:
+        if not idle:
+            return
+        lay, btn = empty.layout(), empty.button
+        at = lay.indexOf(btn); lay.removeWidget(btn)
+        row = QtWidgets.QHBoxLayout(); row.setSpacing(8); row.addStretch(1); row.addWidget(btn)
+        demo = empty.demo2 = QtWidgets.QPushButton()
+        demo.clicked.connect(win.toggle_demo)
+        row.addWidget(demo); row.addStretch(1); lay.insertLayout(at, row)
+    demo.setText(T("Try Demo Mode")); demo.setVisible(idle)
+    if idle:
+        empty.set(action=(T("Start watching"), win.start_capture))
+
+
 class RowsView(QtTab):
     """A list page: toolbar, rows composed in the style's own form (rows, tiles, strips), Inspector on Enter.
     A view gives toolbar(fl), rows(), headline(rows), empty_text(), menu(m, key) and kind/list_name."""
@@ -841,6 +858,7 @@ class RowsView(QtTab):
             self.empty.kind = "filtered" if self.filtering() else "nodata"
             self.empty.set(T("Nothing matches") if self.filtering() else T(self.empty_title), self.empty_text(),
                            None)
+            offer_start(self.empty, self.win, self.ctl.data_mode == "idle" and not self.filtering())
         self._sel_changed()
 
     def _anchor(self, rows):
@@ -1008,7 +1026,7 @@ class DevicesView(RowsView):
 
     def empty_text(self):
         return (T("No devices match the filter.") if self.q.text().strip() else
-                T("No devices yet. They appear as soon as they send something on your network."))
+                T("They appear as soon as they send something on your network."))
 
     def tip(self, d):
         return "\n".join(x for x in (d["name"], "  ".join(a for a in (d["ip"], d["mac"]) if a), d["status"]) if x)

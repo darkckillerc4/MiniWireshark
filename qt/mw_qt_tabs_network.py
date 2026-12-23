@@ -246,6 +246,12 @@ class MapView(QtTab):
         self.bar.mark(self.dev, essential=True)
         self.topo.setText(T("Who talks to whom") if beg else T("Topology (your LAN)"))
         self.scroll.setVisible(bool(nodes)); self.empty.setVisible(not nodes)
+        if not nodes:
+            from mw_qt_tabs_devices import offer_start
+            idle = self.ctl.data_mode == "idle"
+            if not idle:
+                self.empty.set(action=self.empty._default_action())
+            offer_start(self.empty, self.win, idle)
         c.update()
 
     def refresh(self):

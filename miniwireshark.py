@@ -36483,7 +36483,7 @@ Sign ¦ Visa ¦ Firma
 Something looked different from this network's normal behaviour. That does not mean you have been hacked. ¦ Quelque chose a semblé différent du comportement habituel de ce réseau. Cela ne veut pas dire que vous avez été piraté. ¦ Algo se vio distinto del comportamiento normal de esta red. Eso no significa que le hayan hackeado.
 South: no reading yet ¦ Sud : pas encore de mesure ¦ Sur: aún sin lectura
 Start watching and unusual things on your network will show up here. ¦ Lancez la surveillance : les événements inhabituels de votre réseau apparaîtront ici. ¦ Inicie la vigilancia y lo inusual de su red aparecerá aquí.
-Start watching and your devices appear around your router. ¦ Lancez la surveillance et vos appareils apparaîtront autour de votre routeur. ¦ Inicie la vigilancia y sus dispositivos aparecerán alrededor de su router.
+Start watching and your devices appear around your router. ¦ Commencez à observer et vos appareils apparaîtront autour de votre box. ¦ Inicie la vigilancia y sus dispositivos aparecerán alrededor de su router.
 Start watching, then press Run checks now. ¦ Commencez à observer, puis appuyez sur « Lancer les vérifications ». ¦ Inicie la vigilancia y pulse «Comprobar ahora».
 Stop using that app or website on this network. ¦ Cessez d'utiliser cette application ou ce site sur ce réseau. ¦ Deje de usar esa aplicación o sitio en esta red.
 Switch it to a secure option if it has one, such as https or SFTP. ¦ Passez à une option sécurisée si elle existe, comme https ou SFTP. ¦ Cambie a una opción segura si la hay, como https o SFTP.
@@ -36703,6 +36703,10 @@ sites using QUIC, a newer encrypted way of connecting, keep their name hidden un
 Telnet (typing commands on another device) and FTP (copying files) are old methods that send everything, even passwords, so others on the network can read it. Plain POP3/IMAP e-mail does the same. Use the secure versions. ¦ Telnet (taper des commandes sur un autre appareil) et FTP (copier des fichiers) sont d’anciennes méthodes qui envoient tout, même les mots de passe, de façon lisible par d’autres sur le réseau. L’e-mail POP3/IMAP sans chiffrement fait pareil. Utilisez les versions sécurisées. ¦ Telnet (escribir órdenes en otro dispositivo) y FTP (copiar archivos) son métodos antiguos que envían todo, incluso las contraseñas, de forma que otros en la red pueden leerlo. El correo POP3/IMAP sin cifrar hace lo mismo. Use las versiones seguras.
 How the visits are shared ¦ Comment les visites sont réparties ¦ Cómo se reparten las visitas
 Open (state) ¦ Ouverte ¦ Abierta
+They appear as soon as they send something on your network. ¦ Ils apparaissent dès qu'ils envoient quelque chose sur votre réseau. ¦ Aparecen en cuanto envían algo en su red.
+Names appear when a device looks one up or connects. ¦ Les noms apparaissent quand un appareil en recherche un ou s'y connecte. ¦ Los nombres aparecen cuando un dispositivo busca uno o se conecta.
+They appear when your devices start talking. ¦ Elles apparaissent dès que vos appareils communiquent. ¦ Aparecen cuando sus dispositivos empiezan a comunicarse.
+They appear when a device talks to a public address. ¦ Ils apparaissent quand un appareil communique avec une adresse publique. ¦ Aparecen cuando un dispositivo se comunica con una dirección pública.
 %s: open the classic window ¦ %s : ouvrir la fenêtre classique ¦ %s: abrir la ventana clásica
 Check that you know this device and expected this. ¦ Vérifiez que vous connaissez cet appareil et que c'était prévu. ¦ Compruebe que conoce este dispositivo y que esto era previsto.
 If you did, press Mark as seen. If not, disconnect the device. ¦ Si oui, appuyez sur Marquer comme vu. Sinon, déconnectez l'appareil. ¦ Si es así, pulse Marcar como visto. Si no, desconecte el dispositivo.
