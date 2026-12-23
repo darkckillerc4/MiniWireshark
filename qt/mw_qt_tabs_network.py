@@ -421,7 +421,9 @@ class HealthView(QtTab):
                 # M-134: a Beginner's Fiber page folds the fine checks into one row; what needs attention stays open
                 say = T("1 check is fine") if len(grp) == 1 else T("%d checks are fine") % len(grp)
                 ents.append(dict(kind="group", key="g:ok", sev="ok", title=say, open=self._open,
-                                 act=T("Hide") if self._open else T("Show"), tip=""))
+                                 act=T("Hide") if self._open else T("Show"), tip="",
+                                 # a row's other fields too: another look may lay this entry out before the page rebuilds
+                                 detail="", todo="", n=0, i=0, beg=True, stale=False, idle=False, last=""))
                 if self._open:
                     ents += [mk(*r) for r in grp]
             elif grp:
