@@ -3798,6 +3798,32 @@ def n2_health_head(win):
     win.set_beginner(False)
 
 
+def n2_list_blank(win):
+    """R2 (brutal-R2-04): a tall-cell list that scrolls has no strip of nothing under its last whole row; the Studio rack
+    shows every device at 1024."""
+    for style, theme, *ux in LOOKS:
+        if not style:
+            continue
+        cfg.set("appearance.mode", "Modern"); cfg.set("appearance.modern_style", style); cfg.set("appearance.theme", theme)
+        mw.set_modern("Modern", style); win.apply_style(); win.set_beginner(False); win.resize(1024, 690); pump(200)
+        for name in ("devices", "websites", "remote"):
+            win.goto(name); pump(500)
+            v = win.tabs[name]
+            lv = v.list
+            n = lv.model().rowCount()
+            if n < 2 or v.cell.height() < 60 or not lv.isVisibleTo(v):
+                continue
+            last = lv.visualRect(lv.model().index(n - 1, 0))
+            h = lv.viewport().height() + lv.viewportMargins().bottom()
+            if last.bottom() > h + 2:                       # it scrolls
+                if style == "Studio" and name == "devices":
+                    fail(f"{style}/{name}: a strip is out of sight at 1024 ({n} devices)")
+                whole = [lv.visualRect(lv.model().index(i, 0)) for i in range(n)]
+                end = max([r.bottom() for r in whole if r.bottom() <= h] or [0])
+                if h - end >= 60:
+                    fail(f"{style}/{name}: {h - end} px of nothing under the last whole row of a scrolling list")
+
+
 def check(win):
     if os.environ.get("MW_N2_ONLY"):
         pump(int(float(os.environ.get("MW_SETTLE", "0")) * 1000))
@@ -4089,7 +4115,7 @@ def check(win):
     app.quit()
 
 
-N2_CHECKS = [n2_list_cuts, n2_alert_selected, n2_alert_words, n2_list_controls, n2_alert_marked, n2_health_head]
+N2_CHECKS = [n2_list_cuts, n2_alert_selected, n2_alert_words, n2_list_controls, n2_alert_marked, n2_health_head, n2_list_blank]
 
 
 def main():

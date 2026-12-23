@@ -670,6 +670,15 @@ class RowsView(QtTab):
         self.layout().setContentsMargins(*((26, 24, 26, 24) if on else (0, 0, 0, 0)))
         self.frame.setVisible(on); self.frame.raise_(); self.frame.setGeometry(self.rect()); self.frame.update()
 
+    def _fill_rows(self, spec, rows):
+        """Tall cells in a list that scrolls: they grow until whole rows fill it, so the page never ends in a blank that
+        reads as the end of the list (brutal-R2-04: 1 of 4 rows over 145 px of nothing). Never more than half again."""
+        full = self.list.viewport().height() + self.list.viewportMargins().bottom()
+        shown = int((full - 4) // spec.h)
+        if rows <= shown or shown < 1:
+            return spec.h
+        return int(min(spec.h * 1.5, (full - 4) // shown))
+
     def fit_grid(self):
         spec = spec_of(self.kind)
         if spec is None:
@@ -684,7 +693,7 @@ class RowsView(QtTab):
             if n_ and self.kind == "device" and st_ in ("Studio", "Scope"):
                 # the rack fills the page: its strips (Studio) or dials (Scope, two rows up to eight) share width and height
                 if st_ == "Studio":
-                    cols = max(cols, int(vw // 124))     # a narrow window narrows the strips before it wraps one out of sight
+                    cols = max(cols, int(vw // 112))     # a narrow window narrows the strips before it wraps one out of sight
                 cols = min(cols, n_ if st_ == "Studio" else -(-n_ // 2) if n_ <= 8 else cols)
                 cw = int(vw // cols)
                 rows_ = -(-n_ // cols)
@@ -692,6 +701,8 @@ class RowsView(QtTab):
                 # the full height, without the strip the row snap may have taken: else the two chase each other for ever
                 full = self.list.viewport().height() + self.list.viewportMargins().bottom()
                 th = int(max(low, min(high, (full - 4) / rows_)))
+            elif n_:
+                th = self._fill_rows(spec, -(-n_ // cols))
             size = QtCore.QSize(cw, th)
             self.list.setViewMode(QtWidgets.QListView.IconMode)
             self.list.setFlow(QtWidgets.QListView.LeftToRight)
@@ -706,6 +717,8 @@ class RowsView(QtTab):
             if n and self.kind == "device" and look()[1] in ("Atlas", "Root", "Phosphor", "Sleek", "Fiber"):
                 # a few devices: each row takes its share of the page (up to 2x) instead of leaving the page empty
                 rh = int(max(spec.h, min(spec.h * 2, (max(self.height() - 230, 240) - 28) / n)))
+            elif n and spec.h >= 60:
+                rh = self._fill_rows(spec, n)
             size = QtCore.QSize(vw, rh)
             self.list.setViewMode(QtWidgets.QListView.ListMode)
             self.list.setFlow(QtWidgets.QListView.TopToBottom)
