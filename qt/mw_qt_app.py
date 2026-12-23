@@ -955,6 +955,10 @@ class CrtLayer(QtWidgets.QWidget):
         self._boot, self._shown = [], 0
         self.update()
 
+    def boot_rect(self):
+        bar = self.win.status
+        return QtCore.QRect(bar.mapTo(self.parentWidget(), QtCore.QPoint(0, 0)), bar.size())
+
     def wanted(self):
         w = self.win
         return w.style_name() == "Phosphor" and not reduced_motion() and \
@@ -1030,15 +1034,10 @@ class CrtLayer(QtWidgets.QWidget):
         if self._boot:
             f = QtGui.QFont("DejaVu Sans Mono", 10)
             p.setFont(f)
-            lines = self._boot[:self._shown + 1]
-            fm = p.fontMetrics()
-            bw = max(fm.horizontalAdvance(x) for x in self._boot) + 24
-            y0 = self.height() - 28 - 14 * 0 - (len(lines) * 18 + 14)
-            p.fillRect(12, y0, bw, len(lines) * 18 + 10,
-                       QtGui.QColor(0, 0, 0, 215))
+            r = self.boot_rect()      # in the status bar, on its own ground: over a list's total both read through each other (imp-C-R2-08)
+            p.fillRect(r, QtGui.QColor(self.win.tok("window_bg")))
             p.setPen(QtGui.QColor(self.win.shell_k["accent"]))
-            for i, ln in enumerate(lines):
-                p.drawText(24, y0 + 18 + i * 18, ln)
+            p.drawText(r.adjusted(12, 0, -8, 0), int(Qt.AlignVCenter | Qt.AlignLeft), self._boot[min(self._shown, len(self._boot) - 1)])
         p.end()
 
 
@@ -6158,8 +6157,8 @@ class FocusRing(QtWidgets.QWidget):
         local = r.translated(-self.geometry().topLeft())
         col = QtGui.QColor(k["focus"])
         primary = w.objectName() == "primary"
-        inverted = look == "Signal / Voltage" and win.header.isAncestorOf(w) \
-            and w.objectName() != "segment"      # a filled segment: the focus colour reads on it
+        inverted = look == "Signal / Voltage" and win.header.isAncestorOf(w)
+        seg = inverted and w.objectName() == "segment"
         if inverted:      # Signal's header is the page inverted: the page's focus colour is near 1.4:1 on it
             col = win.btn_settings.palette().color(QtGui.QPalette.ButtonText)
         elif primary:                     # contrasts with the fill AND the page
@@ -6172,6 +6171,11 @@ class FocusRing(QtWidgets.QWidget):
         p.setBrush(Qt.NoBrush)
         half = ring["w"] / 2.0
         rr = QtCore.QRectF(local).adjusted(half, half, -half, -half)
+        if seg:           # inside the segment, in its own words' colour: outside it lay on the control's frame (a11y-08)
+            d = ring["w"]
+            rr = rr.adjusted(d, d, -d, -d)
+            if w.isChecked():
+                p.setPen(pen := QtGui.QPen(QtGui.QColor(k["fg"]), ring["w"])); pen.setJoinStyle(Qt.MiterJoin); p.setPen(pen)
         rad = metrics(look)["radius"] + ring["offset"] if \
             ring["kind"] == "solid" else 0
         if w.objectName() in ("primary",) or isinstance(

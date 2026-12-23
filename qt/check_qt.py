@@ -4729,6 +4729,37 @@ def words_checks(win):
         fail("the head's cursor stands alone on a line")
 
 
+def overlay_checks(win):
+    """imp-C-R2-08, a11y-08: Phosphor's boot line stays in the status bar; Signal's mode segments ring inside themselves,
+    in an ink that stands against their fill."""
+    cfg.set("appearance.mode", "Modern"); cfg.set("appearance.modern_style", "Phosphor"); cfg.set("appearance.theme", "Dark")
+    mw.set_modern("Modern", "Phosphor"); win.apply_style(); win.resize(1024, 700); pump(300)
+    bar = QtCore.QRect(win.status.mapTo(win.crt.parentWidget(), QtCore.QPoint(0, 0)), win.status.size())
+    if win.crt.boot_rect() != bar:
+        fail("Phosphor: the boot line is not on the status bar's own ground")
+    cfg.set("appearance.modern_style", "Signal / Voltage"); cfg.set("appearance.theme", "Light")
+    mw.set_modern("Modern", "Signal / Voltage"); win.apply_style(); win.resize(1440, 900); pump(300); win.activateWindow()
+    for b in (win.btn_beginner, win.btn_advanced):
+        win.activateWindow(); win.btn_explain.setFocus(); pump(150)
+        at = b.mapTo(win, QtCore.QPoint(0, 0))
+        before = win.grab(QtCore.QRect(at, b.size())).toImage()
+        b.setFocus(QtCore.Qt.TabFocusReason); pump(300)
+        after = win.grab(QtCore.QRect(at, b.size())).toImage()
+        best = max((qa_contrast(before.pixelColor(x, y), after.pixelColor(x, y))
+                    for x in range(0, after.width()) for y in range(0, after.height() // 3)), default=1)
+        if best < 3:
+            fail(f"Signal: the focus ring of {b.text()!r} reaches only {best:.1f}:1")
+        b.clearFocus(); pump(100)
+
+
+def qa_contrast(a, b):
+    def lum(c):
+        f = lambda v: v / 12.92 if v <= .03928 else ((v + .055) / 1.055) ** 2.4     # noqa: E731
+        return .2126 * f(c.redF()) + .7152 * f(c.greenF()) + .0722 * f(c.blueF())
+    x, y = sorted((lum(a), lum(b)), reverse=True)
+    return (x + .05) / (y + .05)
+
+
 def craft_checks(win):
     """imp-A-01/04/25/33: one edge on Sleek's mode pill, no box in a box round its packet list, one circle icon on the Help
     title, and Swiss's column heads end where their figures end."""
@@ -4751,7 +4782,7 @@ def craft_checks(win):
         fail("the mode switch has no checked form")
 
 
-N3_CHECKS = [packets_fit_checks, sources_below_checks, legacy_dash_fit_checks, timeline_bar_checks, craft_checks, words_checks]
+N3_CHECKS = [packets_fit_checks, sources_below_checks, legacy_dash_fit_checks, timeline_bar_checks, craft_checks, words_checks, overlay_checks]
 
 
 def main():

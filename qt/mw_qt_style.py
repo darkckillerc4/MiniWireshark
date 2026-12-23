@@ -824,7 +824,7 @@ def mirror(p, r, D, t, dark, st, line=2.0, step=False, linear=False, fill=.22, b
                 k0_ = max(range(D.nb), key=lambda i: D.dn_mean[i])
                 bx0_, by0_ = D.X(x, w, k0_), mid - min(D.dn_mean[k0_], top) * ppb
                 lw0_ = tw_(peak_words(D.dn_mean[k0_]), f, True)
-                lx0_ = min(max(bx0_, x + lw0_ / 2), x + w - lw0_ / 2); ly0_ = by0_ - 24 if by0_ - 24 > y else by0_ + 10
+                lx0_ = min(max(bx0_, x + lw0_ / 2), x + w - lw0_ / 2); ly0_ = by0_ - 24 if by0_ - 24 > y - 14 else by0_ + 10
                 pk_ = QRectF(lx0_ - lw0_ / 2 - 6, ly0_ - 4, lw0_ + 12, QFontMetricsF(f).height() + 8)
             for ny_ in (y + 4, mid - nh_ - 6, y + h / 2):
                 if pk_ is None or not pk_.intersects(QRectF(x + 6, ny_, nw_, nh_)):
@@ -874,7 +874,7 @@ def mirror(p, r, D, t, dark, st, line=2.0, step=False, linear=False, fill=.22, b
                 k_ = max(range(D.nb), key=lambda i: D.dn_mean[i])
                 bx_, by_ = D.X(x, w, k_), mid - min(D.dn_mean[k_], top) * ppb
                 lw2_ = tw_(peak_words(D.dn_mean[k_]), f, True)
-                lx_ = min(max(bx_, x + lw2_ / 2), x + w - lw2_ / 2); ly_ = by_ - 24 if by_ - 24 > y else by_ + 10
+                lx_ = min(max(bx_, x + lw2_ / 2), x + w - lw2_ / 2); ly_ = by_ - 24 if by_ - 24 > y - 14 else by_ + 10
                 pr_ = QRectF(lx_ - lw2_ / 2 - 3, ly_ - 1, lw2_ + 6, QFontMetricsF(f).height() + 2)
                 if pr_.intersects(QRectF(x + 4, cy_, ulw + 10, QFontMetricsF(fs_).height() + 2)):
                     cy_ = max(cy_, mid + lower - QFontMetricsF(fs_).height() - 4)
@@ -904,7 +904,7 @@ def mirror(p, r, D, t, dark, st, line=2.0, step=False, linear=False, fill=.22, b
         lab = peak_words(D.dn_mean[k])
         lw_ = tw_(lab, f, True)
         lx = min(max(bx, x + lw_ / 2), x + w - lw_ / 2)      # the label sits right on its dot, never a long drop line
-        ly = by - 24 if by - 24 > y else by + 10
+        ly = by - 24 if by - 24 > y - 14 else by + 10       # (the 28 px above the plot hold it: below the dot the line crossed it)
         p.fillRect(QRectF(lx - lw_ / 2 - 3, ly - 1, lw_ + 6, QFontMetricsF(f).height() + 2), C(t["surf"], .85))
         text(p, lx, ly, lab, f, t["text"], "c", raw=True)
         vline(p, bx, ly + QFontMetricsF(f).height() + 1 if ly < by else by + 5, by - 5 if ly < by else ly - 1, t["text"], 1, .6)

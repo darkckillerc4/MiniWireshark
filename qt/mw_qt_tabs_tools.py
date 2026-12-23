@@ -1211,11 +1211,10 @@ class TrafficStrip(QtWidgets.QWidget):
                 d = v.model_.rows[cur.row()]
                 if t0 <= d["time"] <= t1:
                     x = 8 + (d["time"] - t0) / span * (W - 16)
-                    e.hline(p, x, x + 0.1, 4, t["text"], 1)
                     p.setPen(QtGui.QPen(QtGui.QColor(t["text"]), 1.5))
-                    p.drawLine(QtCore.QPointF(x, 4), QtCore.QPointF(x, H - 4))
+                    p.drawLine(QtCore.QPointF(x, 21), QtCore.QPointF(x, H - 4))      # starts under the caption and the axis label
                     right = x < W - 120
-                    sk().tx(c, p, x + (5 if right else -5), 26, T("selected"), c.mono(11), t["text"], None, "l" if right else "r")
+                    sk().tx(c, p, x + (5 if right else -5), 28, T("selected"), c.mono(11), t["text"], None, "l" if right else "r")
             f = c.mono(11)
             sk().tx(c, p, 10, 11, T("Packets per second (peak %d)") % round(rate), f, t["muted"])
             sk().tx(c, p, W - 10, 11, "-%.0f s \u2192 " % span + T("now"), f, t["muted"], None, "r")
