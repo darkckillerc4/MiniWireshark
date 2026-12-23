@@ -16,6 +16,7 @@ import sys
 from PySide6 import QtCore, QtGui, QtWidgets
 from PySide6.QtCore import Qt, QRectF
 
+import mw_qt_app as qa
 from mw_qt_app import T
 
 
@@ -214,7 +215,7 @@ class Ticket(QtWidgets.QWidget):
             tx(c, p, 12, H / 2, T("No packet selected"), c.mono(12, True), ink, W - 24)
             return
         d = v.model_.rows[i.row()]
-        head = "%s %s   %s   %s B" % (T("No."), d["no"], str(d["proto"]).upper(), d["length"])
+        head = "%s %s   %s   %s %s" % (T("No."), d["no"], str(d["proto"]).upper(), d["length"], byte_unit())
         hw = sk().twid(head, c.mono(13, True))
         tx(c, p, 10, H / 2, head, c.mono(13, True), ink, hw + 4)
         rest = "%s \u2192 %s" % (v.addr(d["src_ip"], d["src_mac"]), v.addr(d["dst_ip"], d["dst_mac"]))
@@ -250,7 +251,7 @@ class Ticket(QtWidgets.QWidget):
         pw = sk().twid(pr, c.mono(14, True)) + 18
         e.box(p, QRectF(W - 28 - pw, 12, pw, 26), k)
         tx(c, p, W - 28 - pw / 2, 25, pr, c.mono(14, True), t["on_accent"], pw - 4, "c")
-        tx(c, p, W - 28, 54, "%s %s" % (d["length"], "B"), c.mono(14, True), ink, 120, "r")
+        tx(c, p, W - 28, 54, "%s %s" % (d["length"], byte_unit()), c.mono(14, True), ink, 120, "r")
         e.hline(p, 16, W - 24, 70, mu, 1, .6, dash=[3, 3])
         y = 90
         for lab, val in ((T("Source"), v.addr(d["src_ip"], d["src_mac"])),
@@ -397,11 +398,20 @@ class _OneCol(QtWidgets.QStyledItemDelegate):
         return rows[idx.row()], c, sel, QRectF(opt.rect)
 
 
+def byte_unit():
+    """"B", or "o" in French, as everywhere else in the app (lang-24)."""
+    m = qa.mw
+    return m._SI_UNITS.get(m.CURRENT_LOCALE, m._SI_UNITS["en"])[0]
+
+
 def lane_geo(W):
     """Fiber, Packets: where the two rails and the name columns sit in a row of width W."""
     right = 200 if W > 700 else 120
-    x1 = 84 + (176 if W > 700 else 96)
+    x1 = 84 + (min(284, max(176, int(W * .22))) if W > 700 else 96)      # a wide lane gives the sender 260 px
     return x1, max(x1 + 120, W - right - 16), right
+
+
+LANE_TIME, LANE_FIGS = 82, 152          # px: the time slot; size and time together
 
 
 class LaneDelegate(_OneCol):
@@ -442,8 +452,14 @@ class LaneDelegate(_OneCol):
         tx(c, p, x1 - 12, r.y() + r.height() * .5, ln, sf, t["text"], x1 - 84 - 24, "r")
         tx(c, p, x2 + 12, r.y() + r.height() * .5, rn, sf, t["text"], rw - 12)
         info = v.model_.data(idx.siblingAtColumn(7))
-        mid = (x1 + x2) / 2
-        tx(c, p, mid, r.y() + r.height() * .34, "%s  %s  ·  %s B  ·  %s%s" % (d["proto"], info, d["length"], v.time_text(d), " s" if v.ctx.time_zero() else ""), c.f(12), t["text"] if sel else t["muted"], x2 - x1 - 28, "c")
+        # what was said at the arrow's left end; size and time in two fixed slots at its right end, so they read down
+        ink, y1 = t["text"] if sel else t["muted"], r.y() + r.height() * .34
+        said = str(info or "")
+        if said.endswith(" (%s)" % d["proto"]):              # "TLS  Encrypted data (TLS)" named it twice
+            said = said[:-len(str(d["proto"])) - 3]
+        tx(c, p, x1 + 14, y1, "%s  %s" % (d["proto"], said), c.f(12), ink, x2 - x1 - 28 - LANE_FIGS)
+        tx(c, p, x2 - 14 - LANE_TIME, y1, "%s %s" % (d["length"], byte_unit()), c.nf(12), ink, LANE_FIGS - LANE_TIME, "r")
+        tx(c, p, x2 - 14, y1, v.time_text(d) + (" s" if v.ctx.time_zero() else ""), c.nf(12), ink, LANE_TIME - 8, "r")
         ay = r.y() + r.height() * .76
         a0, a1 = (x2 - 4, x1 + 4) if coming else (x1 + 4, x2 - 4)
         p.setPen(QtGui.QPen(QtGui.QColor(col), 2.2))
@@ -495,7 +511,9 @@ class TypeHead(QtWidgets.QWidget):
             x1, x2, rw = lane_geo(W)
             tx(c, p, 14, y, T("Packet"), f, mu, 70)
             tx(c, p, x1 - 12, y, T("This computer or sender"), f, mu, x1 - 84 - 24, "r")
-            tx(c, p, (x1 + x2) / 2, y, T("What was said, and which way"), f, mu, x2 - x1 - 28, "c")
+            tx(c, p, x1 + 14, y, T("What was said, and which way"), f, mu, x2 - x1 - 28 - LANE_FIGS)
+            tx(c, p, x2 - 14 - LANE_TIME, y, T("Length"), f, mu, LANE_FIGS - LANE_TIME, "r")
+            tx(c, p, x2 - 14, y, T("Time"), f, mu, LANE_TIME - 8, "r")
             tx(c, p, x2 + 12, y, T("Other device or receiver"), f, mu, rw - 12)
             c.eng.hline(p, 0, W, self.height() - .5, t["border"], 1)
             p.end()
@@ -519,7 +537,7 @@ class TypeHead(QtWidgets.QWidget):
             x0, w1, xm, wm, xl, xt = type_geo(W)
             tx(c, p, x0, y, T("From \u2192 to"), f, mu, w1)
             tx(c, p, xm, y, T("Protocol and what it is"), f, mu, wm)
-            tx(c, p, xl, y, T("Length") + " (B)", f, mu, 90, "r")
+            tx(c, p, xl, y, T("Length") + " (%s)" % byte_unit(), f, mu, 90, "r")
             tx(c, p, xt, y, tm, f, mu, 90, "r")
             c.eng.hline(p, 0, W, self.height() - .5, t["text"], 1)
             p.end()
@@ -565,7 +583,7 @@ class TypeDelegate(_OneCol):
         tx(c, p, x0, y1, arrow_text(v, d), c.f(14, True), fg, w)
         info = v.model_.data(idx.siblingAtColumn(7))
         tx(c, p, x0, y2, "%s  /  %s" % (d["proto"], info), c.f(12), mu, w)
-        tx(c, p, r.right() - 10, y1, "%s B" % d["length"], c.nf(13, True), fg, 64, "r")
+        tx(c, p, r.right() - 10, y1, "%s %s" % (d["length"], byte_unit()), c.nf(13, True), fg, 64, "r")
         tx(c, p, r.right() - 10, y2, v.time_text(d) + (" s" if v.ctx.time_zero() else ""), c.nf(12), mu, 72, "r")
         p.restore()
 
