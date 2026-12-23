@@ -794,7 +794,7 @@ class RowsView(QtTab):
             it = QtGui.QStandardItem(d["name"])
             it.setData(d["key"], KEY); it.setData(d, ROW); it.setData(i, RANK); it.setData(self._vmax, VMAX)
             it.setToolTip(self.tip(d))
-            it.setAccessibleDescription("%s, %s, %s" % (d["cls"], d["ip"], d["status"]))
+            it.setAccessibleDescription(", ".join(x for x in (d["cls"], d["ip"], d["status"]) if x))
             self.items.appendRow(it)
             if d["key"] in keep:
                 self.list.selectionModel().select(self.items.index(i, 0), QtCore.QItemSelectionModel.Select)
@@ -920,7 +920,7 @@ class DevicesView(RowsView):
         self.exp = bars().Toggle(T("Show old devices"), T("old devices")); self.exp.setChecked(bool(cfg.get("devices.show_expired", False)))
         for c in (self.off, self.exp):
             c.toggled.connect(self._vis_changed)
-        self.q = self.search(fl, "Filter: name, IP, MAC, maker…", "Filter devices")
+        self.q = self.search(fl, self._hint(), "Filter devices")
         fl.addWidget(self.off); fl.addWidget(self.exp); self.adv.append(self.exp)
         self.sort = QtWidgets.QComboBox(); self.sort.addItems([T(s) for s in self.SORTS])
         self.sort.setAccessibleName(T("Sort devices")); self.sort.currentIndexChanged.connect(self.rebuild)
@@ -930,6 +930,13 @@ class DevicesView(RowsView):
         self.details.clicked.connect(self._open)
         fl.addWidget(self.details)
         self.merge = qa.later_button(fl, T("Merge devices…")); self.adv.append(self.merge)
+
+    def _hint(self):
+        return "Name or maker…" if ctx_beg(self) else "Filter: name, IP, MAC, maker…"
+
+    def refresh(self):
+        self.q.setPlaceholderText(T(self._hint()))
+        super().refresh()
 
     def _sel_changed(self):
         ok = self._key() is not None and bool(self.list.selectionModel().selectedIndexes())
@@ -958,11 +965,13 @@ class DevicesView(RowsView):
     def rows(self):
         mw = qa.mw; tab = mw.DevicesTab; sh = self._shim()
         out = []
+        beg = ctx_beg(self)          # M-107: no IP or MAC in a Beginner's list; Details (the Inspector) has both
         for key, dev in list(self.model.registry.by_key.items()):
             if not tab._visible(sh, dev):
                 continue
             v = tab.values(sh, dev)
-            out.append(dict(key=key, name=mw.translate_text(str(v[1])), cls=str(v[2]), ip=str(v[3]), mac=str(v[4]), status=str(v[8]),
+            out.append(dict(key=key, name=mw.translate_text(str(v[1])), cls=str(v[2]),
+                            ip="" if beg else str(v[3]), mac="" if beg else str(v[4]), status=str(v[8]),
                             last=str(v[10]), up=dev.bytes_up, down=dev.bytes_down, seen=dev.last_seen or 0,
                             active=dev.state == mw.STATE_ACTIVE))
         s = self.sort.currentIndex()
@@ -984,7 +993,7 @@ class DevicesView(RowsView):
                 T("No devices yet. They appear as soon as they send something on your network."))
 
     def tip(self, d):
-        return "%s\n%s  %s\n%s" % (d["name"], d["ip"], d["mac"], d["status"])
+        return "\n".join(x for x in (d["name"], "  ".join(a for a in (d["ip"], d["mac"]) if a), d["status"]) if x)
 
     def menu(self, m, k):
         dev = self.model.registry.by_key.get(k)

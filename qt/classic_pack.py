@@ -1583,8 +1583,24 @@ def _cols(kind, w, lead=12):
     return out
 
 
+def _table_cols(L1, kind, w):
+    """(column, (x, width)) pairs. A Beginner's Devices table has no Address
+    column (M-107): its share goes to the name and the kind."""
+    pairs = list(zip(L1.COLS[kind], _cols(kind, w)))
+    if kind == "device" and L1.BEG:
+        spare = next(cw for c, (_x, cw) in pairs if c[0] == "addr") / 2
+        out, x = [], pairs[0][1][0]
+        for c, (_x, cw) in pairs:
+            if c[0] == "addr":
+                continue
+            cw += spare if c[0] in ("name", "kind") else 0
+            out.append((c, (x, cw)))
+            x += cw
+        return out
+    return pairs
+
+
 def _table_row(L1, kind):
-    cols = L1.COLS[kind]
 
     def paint(p, r, d, i, vmax, sel, t, dark, st):
         k = classic_tokens()
@@ -1597,8 +1613,7 @@ def _table_row(L1, kind):
         fm = QtGui.QFontMetrics(f)
         fmn = QtGui.QFontMetricsF(fn)      # the right-aligned cells are drawn in the tabular font: measure them in it
         base = r.y() + (r.height() - fm.height()) / 2 + fm.ascent()
-        for n, ((cid, _lab, al), (cx, cw)) in enumerate(zip(cols,
-                                                            _cols(kind, r.width()))):
+        for n, ((cid, _lab, al), (cx, cw)) in enumerate(_table_cols(L1, kind, r.width())):
             s, raw = L1.val(d, kind, cid)
             s = s if raw or not s else _tr(s)
             news = cid in ("state", "status") and d.get("active", True) is False
@@ -1622,7 +1637,6 @@ def _table_row(L1, kind):
 
 
 def _table_head(L1, kind):
-    cols = L1.COLS[kind]
 
     def paint(p, w, h, ctx):
         k = classic_tokens()
@@ -1634,7 +1648,7 @@ def _table_head(L1, kind):
         fm = QtGui.QFontMetrics(f)
         p.setFont(f)
         p.setPen(_hex(k["text_fg"]))
-        for (cid, lab, al), (cx, cw) in zip(cols, _cols(kind, w)):
+        for (cid, lab, al), (cx, cw) in _table_cols(L1, kind, w):
             s = _tr((ctx.get("words") or {}).get(cid, lab))
             s = fm.elidedText(s, Qt.ElideRight, int(cw - 8))
             x = cx + (cw - 8 - fm.horizontalAdvance(s) if al == "r" else 0)

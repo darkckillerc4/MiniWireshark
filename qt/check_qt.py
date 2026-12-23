@@ -3420,7 +3420,53 @@ def scope_dash_checks(win):
         fail(f"Scope dash at 1024x690: the trace is {min(high or [0]):.0f} px high")
 
 
+def m4a_device_checks(win):
+    """M-107: a Beginner's device list has no IP or MAC (Advanced has); M-074: Legacy's share band says what it sums."""
+    import re
+    dotted = re.compile(r"\d+\.\d+\.\d+\.\d+")
+    eng = qa.load_style_engine()
+    for style, theme, *ux in LOOKS:
+        cfg.set("appearance.mode", "Modern" if style else "Legacy")
+        if style:
+            cfg.set("appearance.modern_style", style)
+        else:
+            cfg.set("appearance.ux", ux[0])
+        cfg.set("appearance.theme", theme)
+        mw.set_modern("Modern" if style else "Legacy", style or "Sleek"); win.apply_style(); pump(150)
+        for beg in (True, False):
+            win.set_beginner(beg); win.goto("devices"); pump(250)
+            view = win.tabs["devices"]
+            with qa.gate():
+                view.refresh()
+            said = " ".join([view.q.placeholderText()] + [view.items.item(i).toolTip() + " " + view.items.item(i).accessibleDescription()
+                                                          for i in range(view.items.rowCount())])
+            bad = dotted.search(said) or re.search(r"\b(IP|MAC)\b", said)
+            tag = f"{style or 'Legacy'}/{theme}/devices"
+            if beg and (bad or any(d["ip"] or d["mac"] for d in view.rows_now)):
+                fail(f"{tag}: a Beginner reads an IP or MAC ({bad.group(0) if bad else 'row data'})")
+            if not beg and view.rows_now and not bad:
+                fail(f"{tag}: Advanced lost the IP and MAC")
+        if not style:
+            got = []
+            band = getattr(view, "_gap", None)
+            orig = eng.text
+            eng.text = lambda p, x, y, s_, *a, **k: (got.append(str(s_)), orig(p, x, y, s_, *a, **k))[1]
+            try:
+                if band is not None and band.isVisible():
+                    band.grab()
+            finally:
+                eng.text = orig
+            if got and mw.translate_text("How the data is shared (download + upload)") not in got:
+                fail(f"{tag}: the share band does not say it is download plus upload ({got[:2]})")
+    win.set_beginner(False); pump(150)
+
+
 def check(win):
+    if os.environ.get("MW_M4A_ONLY"):
+        for f in (m4a_device_checks,):
+            f(win)
+        app.quit()
+        return
     try:
         m2c_list_checks(win)
         m2c_map_checks()
