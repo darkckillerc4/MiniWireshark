@@ -317,7 +317,7 @@ class RemoteView(NetView):
         return out
 
     def tip(self, d):
-        return "%s\n%s\n%s\n%s" % (d["name"], d["ip"], d["cls"], T("Contacted by") + ": " + d["who"])
+        return "%s\n%s\n%s\n%s" % (d["name"], d["ip"], d["cls"], qa.labelled(T("Contacted by"), d["who"]))
 
     def list_title(self):
         return "Internet hosts"

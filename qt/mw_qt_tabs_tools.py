@@ -329,15 +329,15 @@ class FeedView(QtTab):
             sentence = do_s
             do_only = do_s[len(who_s):].lstrip()
         elif do_s[:1].isupper() and not do_s[1:2].isupper():
-            sentence = f"{who_s}: {do_s}"      # a noun phrase, not a verb
-            do_only, sep = do_s, ":"
+            sentence = qa.labelled(who_s, do_s)      # a noun phrase, not a verb
+            do_only, sep = do_s, qa.labelled("")
         else:
             sentence = f"{who_s} {do_s}"
             do_only = do_s
         return dict(tag=tag, who=who_s, text_do=do_only, text=sentence, sep=sep,
                     when=str(when), kc=c.kc(tag), n=row[4] if len(row) > 4
                     else 0, t=sk().clock_secs(when), row=row,
-                    a11y=f"{sk().kind_word(tag)}: {sentence}, {when}",
+                    a11y=qa.labelled(sk().kind_word(tag), f"{sentence}, {when}"),
                     tip=sentence)
 
     def _fold_arp(self, items):
@@ -624,7 +624,7 @@ class TimelineView(QtTab):
                           ("Severity:", self.sev_box),
                           ("Device:", self.dev_box),
                           ("Show:", self.zoom_box)):
-            box.setAccessibleName(T(text).rstrip(":"))
+            box.setAccessibleName(T(text).rstrip(":").rstrip())
             if box is not self.dev_box:
                 qa.fit_combo(box)
             if box is self.type_box:
@@ -688,10 +688,10 @@ class TimelineView(QtTab):
             typ = T("Joined") if "joined" in str(e.get("text", "")).lower() else T("Notice")
         when = m.fmt_clock(e["when"], with_date=old)
         sw = T(SEV_WORD.get(sev, sev))
-        return dict(tag=tag, who=typ, text_do=what, text=f"{typ}: {what}",
+        return dict(tag=tag, who=typ, text_do=what, text=qa.labelled(typ, what),
                     sep="", when=when, kc=c.kc(tag), t=e["when"], sev=sev,
                     n=n, ev=e,
-                    a11y=f"{typ}, {sw}, {when}: {what}", tip=what)
+                    a11y=qa.labelled(f"{typ}, {sw}, {when}", what), tip=what)
 
     def _fill_devices(self):
         cur = self.dev_box.currentData()
@@ -981,7 +981,7 @@ class Strip(QtWidgets.QWidget):
         t0 = d.t0 + i * d.width
         QtWidgets.QToolTip.showText(
             ev.globalPosition().toPoint(),
-            f"{qa.mw.fmt_clock(t0)}: {sum(b)} " + T("events") +
+            qa.labelled(qa.mw.fmt_clock(t0), f"{sum(b)} ") + T("events") +
             (f" ({b[1]} " + T("warnings") + ")" if b[1] else "") +
             (f" ({b[2]} " + T("dangers") + ")" if b[2] else ""), self)
 
@@ -2850,7 +2850,7 @@ class HelpView(QtTab):
         col.addLayout(self.show_bar)
         tr = self.trouble = qa.FlowLayout(spacing=8)
         tr.setContentsMargins(20, 0, 0, 0)
-        trl = QtWidgets.QLabel(T("Troubleshooting") + ":")
+        trl = QtWidgets.QLabel(qa.labelled(T("Troubleshooting")))
         trl.setObjectName("muted")
         tr.addWidget(trl)
         tr.addWidget(self.folder_btn)
@@ -3280,8 +3280,8 @@ class HelpView(QtTab):
             if tab == "tour":
                 continue
             btn = QtWidgets.QPushButton(
-                T("Show me") + ": " + (T(lbl) if tp.get("quick")
-                                       else m.translate_text(lbl)))
+                qa.labelled(T("Show me"), T(lbl) if tp.get("quick")
+                            else m.translate_text(lbl)))
             btn.setObjectName("helpAction")          # a button looks like one in every look (Root and Phosphor draw bare words otherwise)
             btn.clicked.connect(lambda _b=False, tab=tab: self._go(tab))
             self.show_bar.addWidget(btn)

@@ -6,7 +6,7 @@ import sys
 from PySide6.QtCore import QRectF, QPointF, Qt
 from PySide6.QtGui import QFontMetricsF, QPainterPath
 
-from mw_qt_app import T
+from mw_qt_app import T, labelled
 
 
 def B():
@@ -688,7 +688,7 @@ class Root(M):
         while k > 1 and cur + 26 + (k - 1) * 22 + 16 > H:
             k -= 1
         if cur + 26 + 16 <= H:
-            ink.tx(24, cur, T("Open alerts") + ":" if getattr(self, "beg", False) else "$ grep '!!' lan", 14, t["muted"], True, "mono")
+            ink.tx(24, cur, labelled(T("Open alerts")) if getattr(self, "beg", False) else "$ grep '!!' lan", 14, t["muted"], True, "mono")
             for j, n_ in enumerate(hot[:k]):
                 ink.tx(24, cur + 26 + j * 22, n_["label"] if self.beg else "!! " + n_["label"].lower(), 14, t["danger"], True, "mono", w=cw3 * 1.5)
                 ink.tx(24 + cw3 * 1.5, cur + 26 + j * 22, T("open alert"), 14, t["muted"], False, "mono", w=cw3)

@@ -150,7 +150,8 @@ def beg_kind(tag):
 def beg_text(it):
     """The sentence without a leading "Alert: " the kind column already says."""
     s = it["text"]; k = beg_kind(it["tag"])
-    return s[len(k) + 1:].lstrip() if k and s.startswith(k + ":") else s
+    head = qa.labelled(k) if k else ""
+    return s[len(head):].lstrip() if k and s.startswith(head) else s
 
 
 def type_word(c, it):
@@ -697,7 +698,7 @@ def f_root(c, p, r, it, sel, hov, row):
     if code:
         x += tx(c, p, x, cy, code, c.mono(13, True), fg if sel else it["kc"]) + 10
     who = type_word(c, it)
-    w1 = tx(c, p, x, cy, who + ":", c.mono(13, True), fg, 220) if who else -8
+    w1 = tx(c, p, x, cy, qa.labelled(who), c.mono(13, True), fg, 220) if who else -8
     tx(c, p, x + w1 + 8, cy, it["text_do"], f, fg, text_right(r, it) - x - w1 - 24)
 
 
@@ -1052,7 +1053,7 @@ class CardList(PaintView):
                 holder = QtWidgets.QWidget()
                 btn = it["_btn"] = QtWidgets.QPushButton(T("Show me which device"), holder)
                 btn.setObjectName("cardDevice")
-                btn.setAccessibleName(btn.text() + ": " + it["title"])
+                btn.setAccessibleName(qa.labelled(btn.text(), it["title"]))
                 btn.setCursor(Qt.PointingHandCursor)
                 btn.clicked.connect(lambda _c=False, key=it["device"]: self.win.inspect("device", key))
                 if self.key() in ("Root", "Phosphor"):      # their quiet buttons read as one more line of the report

@@ -798,8 +798,8 @@ class AlertsView(QtTab):
         if a is None:
             return
         info = txt().MEANING.get(a.kind, txt().GENERIC)
-        body = "\n".join([a.reason, "", T("What it means") + ": " + (T(info[0]) if a.kind in txt().MEANING else T(a.interpretation)),
-                          T("What was seen") + ": " + (a.observed or ""), T("How sure: %s") % T(a.confidence or "")])
+        body = "\n".join([a.reason, "", qa.labelled(T("What it means"), "") + (T(info[0]) if a.kind in txt().MEANING else T(a.interpretation)),
+                          qa.labelled(T("What was seen"), a.observed or ""), T("How sure: %s") % T(a.confidence or "")])
         QtWidgets.QApplication.clipboard().setText(body)
         self.win.statusBar().showMessage(T("Report copied"), 3000) if hasattr(self.win, "statusBar") else None
 

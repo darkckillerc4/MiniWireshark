@@ -498,7 +498,7 @@ class StyleBar(QtWidgets.QWidget):
         if self.one_label and getattr(self.window(), "beginner_mode", False):      # no second "Find:" beside "Show only"
             return ""
         if getattr(self.window(), "beginner_mode", False) and k in ("Root", "Phosphor"):
-            return T("Find") + ":"                        # Beginner: no shell commands
+            return qa.labelled(T("Find"))                 # Beginner: no shell commands
         if self.lead and k in self.lead:
             return self.lead[k]
         return {"Root": "$ grep -i", "Phosphor": T("FIND") + ">", "Atlas": T("Find") + " —",      # a plain word, not the book's "Index"

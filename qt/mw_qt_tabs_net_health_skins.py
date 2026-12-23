@@ -8,7 +8,7 @@ import sys
 from PySide6.QtGui import QFontMetricsF
 from PySide6.QtCore import QRectF, Qt
 
-from mw_qt_app import T
+from mw_qt_app import T, labelled
 
 
 def B():
@@ -123,7 +123,7 @@ class Sleek(Base):
     def rh(self, e, cw, board):
         tl = self.wrapped(None, e["title"], 15, cw - 60, 2, None, True)
         dl = self.wrapped(None, e.get("detail"), 13, cw - 60, 8)
-        td = self.wrapped(None, T("What to do") + ": " + e["todo"], 13, cw - 60, 8, None, True) if tail(e) else []
+        td = self.wrapped(None, labelled(T("What to do"), e["todo"]), 13, cw - 60, 8, None, True) if tail(e) else []
         return int(12 + 20 * len(tl) + 4 + 18 * len(dl) + (8 + 18 * len(td) if td else 0) + 12)
 
     def head_paint(self, ink, r, e, st):
@@ -141,7 +141,7 @@ class Sleek(Base):
         y = r.y() + 16 + 20 * len(tls)
         h = ink.para(x, y, e["detail"], 13, t["muted"] if e["sev"] in ("ok", "unknown") else t["text"], r.width() - 60, 8)
         if tail(e):
-            ink.para(x, y + h + 8, T("What to do") + ": " + e["todo"], 13, t["text"], r.width() - 60, 8, True)
+            ink.para(x, y + h + 8, labelled(T("What to do"), e["todo"]), 13, t["text"], r.width() - 60, 8, True)
 
 
 # ---------------------------------------------------------------- Signal: status board
@@ -175,7 +175,7 @@ class Signal(Base):
         self.multi(ink, 170, r.y() + 10, self.wrapped(None, e["title"], 15, 220, 2, None, True), 15, t["text"], 20, True)
         h = ink.para(400, r.y() + 12, e["detail"], 13, t["text"], W - 420, 3)
         if tail(e):
-            ink.tx(400, r.y() + 14 + h, T("What to do") + ": " + e["todo"], 13, t["text"], True, w=W - 420)
+            ink.tx(400, r.y() + 14 + h, labelled(T("What to do"), e["todo"]), 13, t["text"], True, w=W - 420)
 
 
 # ---------------------------------------------------------------- Atlas: a gazetteer under double rules
@@ -204,7 +204,7 @@ class Atlas(Base):
         dl = self.wrapped(None, e["detail"], 13, r.width() - 20, 3, "serif")
         self.multi(ink, r.x() + 6, r.y() + 30, dl, 13, t["muted"], 18, False, "serif")
         if tail(e):
-            ink.tx(r.x() + 6, r.y() + 32 + 18 * len(dl), T("What to do") + ": " + e["todo"], 13, t["text"], True, "serif", w=r.width() - 20)
+            ink.tx(r.x() + 6, r.y() + 32 + 18 * len(dl), labelled(T("What to do"), e["todo"]), 13, t["text"], True, "serif", w=r.width() - 20)
         ink.hl(r.x(), r.right(), r.bottom() - 1, t["border"], 1)
 
 
@@ -223,7 +223,7 @@ class Scope(Tally, Base):
     def _ls(self, e, cw):
         W = cw - 28
         return (self.wrapped(None, e["detail"], 12, W, 9, "mono"), self.wrapped(None, e["title"], 14, W, 4, None, True),
-                self.wrapped(None, T("What to do") + ": " + e["todo"], 12, W, 9, "mono", True) if tail(e) else [])
+                self.wrapped(None, labelled(T("What to do"), e["todo"]), 12, W, 9, "mono", True) if tail(e) else [])
 
     def idle_rh(self, e, cw):
         return 50
@@ -295,7 +295,7 @@ class Fiber(Tally, Base):
     def _ls(self, e, cw):
         sp = self._split(cw); w2 = self._cw(cw) - sp - 12
         return (self.wrapped(None, e["title"], 15, sp - 12, 3, None, True), self.wrapped(None, e["detail"], 13, w2, 8),
-                self.wrapped(None, T("What to do") + ": " + e["todo"], 13, w2, 8, None, True) if tail(e) else [])
+                self.wrapped(None, labelled(T("What to do"), e["todo"]), 13, w2, 8, None, True) if tail(e) else [])
 
     def idle_rh(self, e, cw):
         return 30
@@ -426,7 +426,7 @@ class Blueprint(Base):
         if fi is not None:
             self.multi(ink, c[fi] + 8, r.y() + 10, dl, 13, t["text"], 18)
             if tail(e):
-                ink.tx(c[fi] + 8, r.y() + 12 + 18 * max(1, len(tl), len(dl)), T("What to do") + ": " + e["todo"], 13, t["text"], True, w=c[fi + 1] - c[fi] - 14)
+                ink.tx(c[fi] + 8, r.y() + 12 + 18 * max(1, len(tl), len(dl)), labelled(T("What to do"), e["todo"]), 13, t["text"], True, w=c[fi + 1] - c[fi] - 14)
 
 
 # ---------------------------------------------------------------- Studio: channel meters
@@ -441,7 +441,7 @@ class Studio(Tally, Base):
     def _ls(self, e, cw):
         W = cw - 24
         return (self.wrapped(None, e["title"], 13, W - 40, 2, None, True), self.wrapped(None, e["detail"], 12, W, 3),
-                self.wrapped(None, T("What to do") + ": " + e["todo"], 12, W, 3, None, True) if tail(e) else [])
+                self.wrapped(None, labelled(T("What to do"), e["todo"]), 12, W, 3, None, True) if tail(e) else [])
 
     def rh(self, e, cw, board):
         tl, dl, ol = self._ls(e, cw)
@@ -489,7 +489,7 @@ class Swiss(Base):
         tl = len(self.wrapped(None, e["title"], 17, cw - 14, 2, None, True))
         if not self._det(e) and not tail(e):
             return 30 + 22 * tl            # a check that has not run: its name only
-        td = len(self.wrapped(None, T("What to do") + ": " + e["todo"], 13, cw - 30, 3, None, True)) if tail(e) else 0
+        td = len(self.wrapped(None, labelled(T("What to do"), e["todo"]), 13, cw - 30, 3, None, True)) if tail(e) else 0
         dl = len(self.wrapped(None, self._det(e), 13, cw - 30, 4))
         return 58 + 22 * tl + 18 * (dl - 1) + (22 + 18 * (td - 1) if td else 0)
 
@@ -535,7 +535,7 @@ class Swiss(Base):
         dy = 22 * (len(tls) - 1)
         h = ink.para(x, r.y() + 36 + dy, self._det(e), 13, t["muted"] if not loud(e) else t["text"], w, 4)
         if tail(e):
-            self.multi(ink, x, r.y() + 40 + dy + h, self.wrapped(None, T("What to do") + ": " + e["todo"], 13, w, 3, None, True),
+            self.multi(ink, x, r.y() + 40 + dy + h, self.wrapped(None, labelled(T("What to do"), e["todo"]), 13, w, 3, None, True),
                        13, t["text"], 18, True)          # the advice wraps, never cut
 
 
@@ -695,7 +695,7 @@ class Classic(Base):
         ink.tx(x1, y + 8, e["title"], 13, t["text"], True, w=nw)
         h = ink.para(x2, y + 8, e["detail"], 13, t["muted"] if e["sev"] in ("ok", "unknown") else t["text"], W - x2 - 20, 3)
         if tail(e):
-            ink.tx(x1, y + 12 + max(h, 18), T("What to do") + ": " + e["todo"], 13, t["text"], False, w=W - x1 - 20)
+            ink.tx(x1, y + 12 + max(h, 18), labelled(T("What to do"), e["todo"]), 13, t["text"], False, w=W - x1 - 20)
 
 
 SKINS = {"": Classic, "Sleek": Sleek, "Signal": Signal, "Atlas": Atlas, "Scope": Scope, "Fiber": Fiber, "Blueprint": Blueprint,

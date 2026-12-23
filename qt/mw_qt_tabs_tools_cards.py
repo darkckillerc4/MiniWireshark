@@ -119,7 +119,7 @@ def parse(parts, beginner):
         if sev in ("warning", "danger") and nxt:       # a finding to look at says what to do about it (M-266)
             body.append(T("What to do:") + " " + T(nxt))
         cards.append(dict(kind="card", title=ti, raw=title, sev=sev, lead=lead,
-                          body=body, a11y=f"{ti}: {word(sev)}. {lead}",
+                          body=body, a11y=qa.labelled(ti, f"{word(sev)}. {lead}"),
                           tip=" ".join([lead] + body)))
     cards.sort(key=lambda d: RANK[d["sev"]])
     for i, d in enumerate(cards, 1):
@@ -622,7 +622,7 @@ def s_common(c, p, r, it, x, w, tf, bf, col_t=None, three=True):
     y = r.y() + 12
     sk().tx(c, p, x, y + 8, it["name"], tf, col_t or t["text"], w)
     if three:
-        sk().tx(c, p, x, y + 28, "%s: %s" % (T("What it tells us"), it["gives"]), bf, t["muted"], w)
+        sk().tx(c, p, x, y + 28, qa.labelled(T("What it tells us"), it["gives"]), bf, t["muted"], w)
         sk().tx(c, p, x, y + 46, "%s  ·  %s" % (it["evidence"], it["details"]) if it["details"] else it["evidence"], bf, t["muted"], w)
 
 
@@ -892,7 +892,7 @@ def r_phosphor(c, p, r, it, sel, hov, row):
     y = cr.y() + 28
     for lab, val in ((T("Gives"), it["gives"]), (T("Evidence"), it["evidence"]),
                      (T("Status"), it["status"]), (T("Updated"), it["updated"] or "-")):
-        sk().tx(c, p, cr.x() + 20, y, (lab.lower() + ":"), c.mono(12), t["muted"], 120)
+        sk().tx(c, p, cr.x() + 20, y, qa.labelled(lab.lower()), c.mono(12), t["muted"], 120)
         sk().tx(c, p, cr.x() + 150, y, val, c.mono(12), t["text"], cr.width() - 170)
         y += 20
 

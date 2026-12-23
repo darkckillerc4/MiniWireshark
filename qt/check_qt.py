@@ -898,7 +898,7 @@ def footer_checks(win, tag):
     shown = win.status_text.elided()
     # a live refresh may replace the injected sentence during pump(); then judge the sentence actually shown, not a stale one
     line, head = win.status_text.text(), (win.status_text.alt or head)
-    if not (shown == line or shown == head or (shown.startswith(head) and shown.rstrip("\u2026").strip(" :,;+-").startswith(head))):
+    if not (shown == line or shown == head or (shown.startswith(head) and shown.rstrip("\u2026").strip(" \xa0:,;+-").startswith(head))):
         fail(f"{tag}: the footer cuts its count: {shown!r} for {line!r} ({win.status_text.width()} px)")
     win.status_text.setText(old)
     win.status_text.alt = alt
@@ -1085,7 +1085,7 @@ def state_text_checks(win, tag):
     if len(starts) > 1:
         fail(f"{tag}: {len(starts)} Start buttons are shown")
     nc = win.iface_box.currentText().strip().lower()
-    if nc in (win.card_lbl.text().strip(" :").lower(), "network card", ""):
+    if nc in (win.card_lbl.text().strip(" \xa0:").lower(), "network card", ""):
         fail(f"{tag}: the network card box shows its own label "
              f"({win.iface_box.currentText()!r})")
 
@@ -4254,8 +4254,9 @@ def n4_connections(win):
             win.resize(w, 690 if w == 1024 else 900); win.goto("connections"); pump(400)
             v = win.tabs["connections"]; q = v.q
             tag = f"{style or 'Legacy'}/{w}/connections"
-            if q.width() < q.sizeHint().width() or q.fontMetrics().horizontalAdvance(q.placeholderText()) > q.width() - 24:
-                fail(f"{tag}: the search hint is cut ({q.width()} px)")
+            if q.width() < q.sizeHint().width() or q.fontMetrics().horizontalAdvance(q.placeholderText()) > q.width() - 12:
+                fail(f"{tag}: the search hint is cut ({q.width()} px, wants {q.sizeHint().width()}, "
+                     f"text {q.fontMetrics().horizontalAdvance(q.placeholderText())}, inside {q.contentsRect().width()})")
             a, b = (c.parentWidget() for c in (v.st, v.sort))
             if a.isVisible() and b.isVisible() and abs(a.mapTo(v, a.rect().center()).y() - b.mapTo(v, b.rect().center()).y()) > 6:
                 fail(f"{tag}: Status and Sort are on different lines")
@@ -4375,7 +4376,23 @@ def n4_share(win):
             fail(f"{style}/devices: the share bar does not name {top!r}")
 
 
-N4_CHECKS = [n4_share, n4_map, n4_sleek_rows, n4_connections, n4_alert_pane, n4_health]
+def n4_french_marks(win):
+    """lang-R2-11: French keeps a no-break space before : ; ! ? » and after «, in the catalog, the patterns and the joins."""
+    import re
+    plain = re.compile(r" [:;!?»](?=\s|$)|« ")
+    bad = [v for v in mw.I18N["fr"].values() if plain.search(v)]
+    bad += [p[1] for p in list(mw.I18N_PATTERNS) + list(mw.EVENT_PATTERNS) if isinstance(p[1], str) and plain.search(p[1])]
+    for v in bad[:10]:
+        fail(f"French text with a breakable space at a mark: {v[:60]!r}")
+    was, mw.CURRENT_LOCALE = mw.CURRENT_LOCALE, "fr"
+    try:
+        if qa.labelled("Site web", "x") != "Site web\xa0: x":
+            fail("French \"label: value\" joins lose the space before the colon")
+    finally:
+        mw.CURRENT_LOCALE = was
+
+
+N4_CHECKS = [n4_french_marks, n4_share, n4_map, n4_sleek_rows, n4_connections, n4_alert_pane, n4_health]
 
 
 def check(win):

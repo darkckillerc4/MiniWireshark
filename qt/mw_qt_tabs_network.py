@@ -373,7 +373,7 @@ class HealthView(QtTab):
             detail = ", ".join(counts)
             if bad:                                  # what needs a look comes first, its name right beside it (not after "not checked")
                 names = [T(labels[r[0]]) for r in rows if r[1] in ("danger", "warning")][:2]
-                detail = own + ": " + ", ".join(names) + " \u00b7 " + " \u00b7 ".join(counts)
+                detail = qa.labelled(own, ", ".join(names)) + " \u00b7 " + " \u00b7 ".join(counts)
                 level = st.level if st.level in ("warn", "danger") else "warn"
                 if st.n_alert:
                     detail += ". " + (T("1 more thing is on the Alerts page") if st.n_alert == 1 else T("%d more things are on the Alerts page") % st.n_alert)
@@ -416,7 +416,7 @@ class HealthView(QtTab):
                     txt_ = txt_ + "." if txt_ else txt_
             return dict(kind="row", key=k, sev=sev, title=title, detail=txt_, todo=todo, n=i, i=i, beg=beg, stale=k in self._stale,
                         idle=k in self._stale and sev == "unknown", last="ok" if self._last.get(k) == "info" else self._last.get(k, ""),
-                        tip="%s: %s\n%s" % (title, board().sys_word(sev), txt_ or T("Checks only run while watching.")))
+                        tip="%s\n%s" % (qa.labelled(title, board().sys_word(sev)), txt_ or T("Checks only run while watching.")))
         att = [r for r in rows if r[1] in ("danger", "warning")]; unk = [r for r in rows if r[1] == "unknown"]
         ok = [r for r in rows if r[1] == "ok"]; info = [r for r in rows if r[1] == "info"]
         stale_n = sum(1 for r in unk if r[0] in self._stale)

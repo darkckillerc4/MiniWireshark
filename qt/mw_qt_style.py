@@ -201,6 +201,12 @@ def idle_tint(col, t):
 _TR = {}
 
 
+def L_(label, value=""):
+    """"Label: value"; French keeps a no-break space before the colon."""
+    colon = "\xa0:" if getattr(CORE, "CURRENT_LOCALE", "en") == "fr" else ":"
+    return label + colon + (" " + value if value else "")
+
+
 def T_(s):
     """Interface words in the user's language (the core's catalog); memoised per locale."""
     if CORE is None or not s:
@@ -783,7 +789,7 @@ def legend(p, x, y, items, f, t, style):
     """Swatches at the plot's top-left: 18 px sample + label in the TEXT ink (never the series colour)."""
     cx = x
     if STATE.get("idle"):      # the figures are not "now": say so in front of them, in grey
-        cx += text(p, cx, y, T_("Last reading") + ":", f, t["muted"], raw=True) + 14
+        cx += text(p, cx, y, L_(T_("Last reading")), f, t["muted"], raw=True) + 14
     for lab, col, dashed, val in items:
         if dashed:
             p.setPen(pen(col, 2, DASH)); p.drawLine(QPointF(cx, y + 7), QPointF(cx + 18, y + 7))
@@ -1608,7 +1614,7 @@ def scope(p, D, t, dark, st, w, h):
         _na = D.active()
         strip = ((T_("1 device active") if _na == 1 else T_("%d devices active") % _na),
                  D.things_txt(),
-                 T_("Speed right now") + ": " + T_("Download") + " " + fmt_rate(D.now_down) + ", " + T_("Upload") + " " + fmt_rate(D.now_up))
+                 L_(T_("Speed right now"), T_("Download")) + " " + fmt_rate(D.now_down) + ", " + T_("Upload") + " " + fmt_rate(D.now_up))
     sx = ix
     for si, s in enumerate(strip):
         if si == len(strip) - 1:      # the last segment takes what is left, whole or elided (never cut by the panel edge)
@@ -2256,8 +2262,8 @@ def root(p, D, t, dark, st, w, h):
     beg = bool(STATE.get("beginner"))       # Beginner: plain words, no terminal labels, no scale or window figures
     line = ("" if beg else "$ " + T_("status") + "  ") + D.status()
     items = []       # every item the headline counts, named (never one of three): inline when it all fits, else on lines of its own below
-    if D.warn and D.head_n <= 1 and tw_(line + ": " + D.warn[0]["text"], fb, True) <= cwid - 24:
-        line += ": " + D.warn[0]["text"]
+    if D.warn and D.head_n <= 1 and tw_(L_(line, D.warn[0]["text"]), fb, True) <= cwid - 24:
+        line = L_(line, D.warn[0]["text"])
     elif D.warn or (D.level in ("warn", "danger") and D.detail()):
         items = wrap(D.detail(), f, cwid - 24 - 3 * ch, 2)
     nshow = len(line) if reduced_motion() else min(len(line), int(elt / min(.025, .5 / max(len(line), 1))))   # typed in half a second at most
