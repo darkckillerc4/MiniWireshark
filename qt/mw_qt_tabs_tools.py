@@ -1710,6 +1710,7 @@ class PacketsView(QtTab):
         if self.split is not None and self._tier() != getattr(self, "_tier_now", ""):
             self._relayout()
             self._table_mode(self._mode)
+            self._frame_margins()
             QtCore.QTimer.singleShot(0, self._first_sizes)
             QtCore.QTimer.singleShot(0, self.table.updateGeometries)
 
@@ -2028,6 +2029,21 @@ class PacketsView(QtTab):
         self._relayout()
         self._table_mode(self._mode)
         QtCore.QTimer.singleShot(200, self._show_selected)
+        self._frame_margins()
+        self.table.bar_col = c.t["accent"] if phos else None    # Phosphor: the selected line carries a bright bar
+        self.table.model().layoutChanged.emit()
+        if not self.table.selectionModel().hasSelection():
+            self.detail.clear()
+            self._hint()
+            self.hex.clear()
+        for w_ in (self.ticket, self.summary, self.bridge):
+            w_.update()
+        QtCore.QTimer.singleShot(0, self.table.updateGeometries)
+
+    def _frame_margins(self):
+        """Each plate's margins for its title and the window's height: after a look change and after a resize (a plate
+        restyled for a tall window kept a title's head room and cost a short one its sixth row)."""
+        phos = self.win.style_name() == "Phosphor"
         for f in self.frames + [self.fr_read, self.fr_tabs]:
             f.restyle()
         if self._tier_now == "short":                 # tight plates: the rows get the height
@@ -2040,15 +2056,6 @@ class PacketsView(QtTab):
         if phos:                                   # no empty line under a box's caption, 6 px inside its rules
             for f in self.frames:
                 f.lay.setContentsMargins(7, 23, 7, 7)
-        self.table.bar_col = c.t["accent"] if phos else None    # Phosphor: the selected line carries a bright bar
-        self.table.model().layoutChanged.emit()
-        if not self.table.selectionModel().hasSelection():
-            self.detail.clear()
-            self._hint()
-            self.hex.clear()
-        for w_ in (self.ticket, self.summary, self.bridge):
-            w_.update()
-        QtCore.QTimer.singleShot(0, self.table.updateGeometries)
 
     def _picked(self, cur, _prev):
         self.detail.clear()
