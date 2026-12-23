@@ -1184,7 +1184,7 @@ def _font(px, bold=False, tnum=False, scale=1.0):
 def need_dashboard(w):
     """Minimum content height at width w."""
     if w < 1000:        # fits a 1024 x 690 window without a scroll bar
-        return 24 + 56 + 146 + 12 + 52 + 12 + 130 + 16
+        return 24 + 56 + 136 + 12 + 52 + 12 + 126 + 16
     return 24 + 76 + 250 + 12 + 200 + 24
 
 
@@ -1302,7 +1302,7 @@ def paint_dashboard(p, w, h, d):
     if wide:
         ch = max(250, min(300, int(h - y - 12 - 200 - 24)))
     else:
-        ch = max(146, min(190 - extra, int(h - y - 12 - 52 - 12 - 130 - 16)))
+        ch = max(136, min(190 - extra, int(h - y - 12 - 52 - 12 - 126 - 16)))
     cw = int((w - 2 * m - 12) * (0.64 if wide else 1.0))
     # ---- chart panel
     down, up = list(d["bytes_down"]), list(d["bytes_up"])
@@ -1406,7 +1406,7 @@ def paint_dashboard(p, w, h, d):
         ch = 52
     # ---- protocols
     py = y + ch + 12
-    ph = max(200 if wide else 130, int(h - py - (24 if wide else 16)))    # the box takes the rest of the page: no half-empty Dashboard
+    ph = max(200 if wide else 126, int(h - py - (24 if wide else 16)))    # the box takes the rest of the page: no half-empty Dashboard
     _box(p, (m, py, w - 2 * m, ph), k)
     _caption(p, k, m + 16, py + 10, _tr("What's using the network"))
     f12 = _font(12)

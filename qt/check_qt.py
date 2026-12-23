@@ -4615,7 +4615,7 @@ def legacy_dash_fit_checks(win):
         mw.set_modern("Legacy", "Sleek"); win.apply_style()
         for beg in (False, True):
             win.set_beginner(beg); pump(150)
-            for w_, h_ in ((1024, 700), (1440, 900)):
+            for w_, h_ in ((1024, 690), (1440, 900)):
                 for _ in range(2):
                     win.resize(w_, h_); pump(250)
                 win.goto("dash"); pump(900)
