@@ -601,6 +601,10 @@ class TimelineView(QtTab):
         self.status = empty_line()
         self.status.setWordWrap(False)
         head.addWidget(self.status, 0, Qt.AlignRight | Qt.AlignTop)
+        self.go_btn = QtWidgets.QPushButton(T("Open"))       # one click selects, this (or Enter, or a double-click) goes there (M-260)
+        self.go_btn.setToolTip(T("Go to what the selected event is about"))
+        self.go_btn.setEnabled(False)
+        head.addWidget(self.go_btn, 0, Qt.AlignRight | Qt.AlignTop)
         lay.addLayout(head)
         bar = self.bar = toolbar(lay)
         self.q = QtWidgets.QLineEdit()
@@ -639,6 +643,8 @@ class TimelineView(QtTab):
         self.tree.setAccessibleName(T("Timeline"))
         self.tree.strip = self.strip
         self.tree.activated.connect(self._open)
+        self.tree.selectionModel().currentChanged.connect(lambda i, _p: self.go_btn.setEnabled(i.isValid()))
+        self.go_btn.clicked.connect(lambda *_: self.tree.currentIndex().isValid() and self._open(self.tree.currentIndex()))
         sk().attach_empty(self.win, self.tree, "nodata", T("Nothing yet"), "")
         lay.addWidget(self.tree, 1)
         self.pending = []
@@ -655,7 +661,7 @@ class TimelineView(QtTab):
                 ("timeline.device", self.dev_box),
                 ("timeline.zoom", self.zoom_box),
                 ("timeline.pause", self.pause), ("timeline.strip", self.strip),
-                ("timeline.list", self.tree)]
+                ("timeline.list", self.tree), ("timeline.open", self.go_btn)]
 
     def _filters(self):
         now = self.model.now()
@@ -738,6 +744,7 @@ class TimelineView(QtTab):
     def resizeEvent(self, ev):
         super().resizeEvent(ev)
         QtCore.QTimer.singleShot(0, self._fit_filters)
+        QtCore.QTimer.singleShot(0, self.strip.restyle)
 
     def showEvent(self, ev):
         super().showEvent(ev)
@@ -885,7 +892,7 @@ class Strip(QtWidgets.QWidget):
     def restyle(self):
         c = sk().ctx(self.view.win)
         self.setFixedHeight(tmod("mw_qt_tabs_tools_time").height_for(
-            "" if c.legacy else c.st))
+            "" if c.legacy else c.st, self.view.win.height() < 760))
         self.update()
 
     def sync(self):
@@ -2694,6 +2701,13 @@ class HelpView(QtTab):
         tr.addWidget(trl)
         tr.addWidget(self.folder_btn)
         tr.addWidget(self.logs_btn)
+        self.trouble_btn = QtWidgets.QPushButton(T("More"))     # Beginner: the two support actions fold under one button (M-109)
+        self.trouble_btn.setObjectName("helpAction")
+        menu = QtWidgets.QMenu(self.trouble_btn)
+        menu.addAction(T("Open data folder"), self.folder_btn.click)
+        menu.addAction(T("Open logs"), self.logs_btn.click)
+        self.trouble_btn.setMenu(menu)
+        tr.addWidget(self.trouble_btn)
         col.addLayout(tr)
         col.addStretch(1)
         holder = self.art_part = QtWidgets.QWidget()
@@ -2766,8 +2780,11 @@ class HelpView(QtTab):
             QtCore.QTimer.singleShot(150, self._fit_root)
 
     def _fit_text(self, size=None):
+        beg = bool(self.win.beginner_mode)
+        for b, shown in ((self.folder_btn, not beg), (self.logs_btn, not beg), (self.trouble_btn, beg)):
+            b.setVisible(shown)
         self._sync_cards()
-        self._swiss_shape()
+        QtCore.QTimer.singleShot(0, self._swiss_shape)     # (composing inside the article's layout signal left two compositions on top of each other)
         self._sleek_reader()
         doc = self.text.document()
         w = self.text.viewport().width()
@@ -2930,8 +2947,9 @@ class HelpView(QtTab):
         return self.list
 
     def controls(self):
-        return [("help.demo", self.demo_btn), ("help.data", self.folder_btn),
-                ("help.logs", self.logs_btn), ("help.search", self.q),
+        support = [("help.support", self.trouble_btn)] if self.win.beginner_mode else \
+            [("help.data", self.folder_btn), ("help.logs", self.logs_btn)]
+        return [("help.demo", self.demo_btn), *support, ("help.search", self.q),
                 ("help.topics", self.list), ("help.text", self.text)]
 
     BEGINNER_NAMES = {"Evidence marks": "What the marks mean",
@@ -3117,6 +3135,7 @@ class HelpView(QtTab):
             first = self._beg_names is None if hasattr(self, "_beg_names") else True
             self._beg_names = bool(self.win.beginner_mode)
             if not first:
+                self._fit_text()                       # which support buttons show (M-109)
                 self.refill()
                 if self.topic is not None:
                     self.open_topic(self.topic["title"])

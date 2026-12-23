@@ -44,53 +44,61 @@ def toc_item(c, p, r, it, sel, hov, row):
         return
     n, text = it["n"], it["text"]
     ink = t["text"]
+
+    def name(c_, p_, x, y, s_, f, col, w):
+        """A topic's title, over two lines when the column is narrow: never cut to "What this computer can…" (M-109)."""
+        lines = [s_] if sk().twid(s_, f) <= w else e.wrap(s_, f, max(40, w), 2)
+        for k, ln in enumerate(lines):
+            tx(c_, p_, x, y + (k - (len(lines) - 1) / 2) * 17, ln, f, col, w)
     on = sel
     if st == "Sleek":
         if on or hov:
             e.box(p, r.adjusted(6, 2, -6, -2), t["select"] if on else t["raised"], None, 0, radius=10)
-        tx(c, p, r.x() + 18, cy, text, c.f(13, on), ink, r.width() - 30)
+        name(c, p, r.x() + 18, cy, text, c.f(13, on), ink, r.width() - 30)
         if on:
             e.box(p, QRectF(r.x() + 6, cy - 9, 3, 18), t["accent"], radius=2)
     elif st == "Signal / Voltage":
         if on:
             e.box(p, r, t["text"])
         e.hline(p, r.x(), r.right(), r.bottom() - .5, t["text"], 1, .25)
-        tx(c, p, r.x() + 16, cy, text, c.f(13, True), t["bg"] if on else ink, r.width() - 28)   # a reference list: no numbers
+        name(c, p, r.x() + 16, cy, text, c.f(13, True), t["bg"] if on else ink, r.width() - 28)   # a reference list: no numbers
     elif st == "Atlas":
         if on:
             e.box(p, r, t["select"])
-        tx(c, p, r.x() + 14, cy, text, c.serif(14, on), ink, r.width() - 70)
+        name(c, p, r.x() + 14, cy, text, c.serif(14, on), ink, r.width() - 70)
         w = min(r.width() - 90, sk().twid(text, c.serif(14, on)))
         e.hline(p, r.x() + 20 + w, r.right() - 44, cy + 7, t["muted"], 1, dash=[1, 3])
     elif st == "Scope":
         if on:
             e.box(p, r.adjusted(4, 2, -4, -2), None, t["accent"], 1)
-        tx(c, p, r.x() + 14, cy, ("> " if on and not c.beg else "  ") + text, c.mono(13, on), t["accent"] if on else ink, r.width() - 24)
+        if on and not c.beg:
+            tx(c, p, r.x() + 14, cy, ">", c.mono(13, on), t["accent"])
+        name(c, p, r.x() + 30, cy, text, c.mono(13, on), t["accent"] if on else ink, r.width() - 40)
     elif st == "Fiber":
         sx = r.x() + 20
         e.vline(p, sx, r.y(), r.bottom(), t["accent"], 2, .4)
         e.dot(p, sx, cy, 5 if not on else 7, t["accent"] if on else t["muted"], ring=t["bg"])
-        tx(c, p, sx + 18, cy, text, c.f(13, on), ink, r.width() - 50)
+        name(c, p, sx + 18, cy, text, c.f(13, on), ink, r.width() - 50)
     elif st == "Blueprint":
         e.hline(p, r.x() + 8, r.right() - 8, r.bottom() - .5, ink, 1, .3)
         if on:
             e.box(p, r.adjusted(8, 1, -8, -1), None, ink, 1.5)
-        tx(c, p, r.x() + 16, cy, text, c.mono(13, on), ink, r.width() - 28)
+        name(c, p, r.x() + 16, cy, text, c.mono(13, on), ink, r.width() - 28)
     elif st == "Studio":
         e.dot(p, r.x() + 18, cy, 4, t["accent"] if on else t["border"])
         if on:
             e.box(p, r.adjusted(4, 2, -4, -2), t["raised"], t["border"], 1, radius=3)
-        tx(c, p, r.x() + 34, cy, text, c.f(13, True), ink if on else t["muted"], r.width() - 44)
+        name(c, p, r.x() + 34, cy, text, c.f(13, True), ink if on else t["muted"], r.width() - 44)
     elif st == "Swiss":
         if on:
             e.box(p, QRectF(r.x() + 6, r.y() + 6, 5, r.height() - 12), t["accent"])
-        tx(c, p, r.x() + 22, cy, text, c.f(14, on), ink, r.width() - 34)
+        name(c, p, r.x() + 22, cy, text, c.f(14, on), ink, r.width() - 34)
     elif st == "Root":
         if on:
             e.box(p, r, t["text"])
         fg = t["bg"] if on else t["text"]
         if c.beg:                                  # plain words, no file modes
-            tx(c, p, r.x() + 12, cy, text, c.mono(13), fg, r.width() - 24)
+            name(c, p, r.x() + 12, cy, text, c.mono(13), fg, r.width() - 24)
         else:
             tx(c, p, r.x() + 56, cy, it.get("size", ""), c.mono(12), t["bg"] if on else t["muted"], 48, "r")
             tx(c, p, r.x() + 72, cy, text.lower().replace(" ", "-"), c.mono(13), fg, r.width() - 80)
@@ -98,11 +106,11 @@ def toc_item(c, p, r, it, sel, hov, row):
         if on:
             e.box(p, r, t["accent"])
         fg = t["bg"] if on else t["text"]
-        tx(c, p, r.x() + 10, cy, (text if c.beg else "[%d] %s" % (n, text.upper())), c.mono(13, True), fg, r.width() - 20)
+        name(c, p, r.x() + 10, cy, (text if c.beg else "[%d] %s" % (n, text.upper())), c.mono(13, True), fg, r.width() - 20)
     else:
         if on:
             e.box(p, r, t["select"])
-        tx(c, p, r.x() + 12, cy, text, c.f(13), ink, r.width() - 20)
+        name(c, p, r.x() + 12, cy, text, c.f(13), ink, r.width() - 20)
 
 
 def toc_back(c, p, r):
@@ -118,7 +126,15 @@ def make_toc(win):
     class Toc(base):
         def item_h(self, it):
             k = "" if self.c().legacy else self.c().st
-            return CAP_H if it.get("cap") else TOC_H.get(k, 32)
+            if it.get("cap"):
+                return CAP_H
+            c = self.c()
+            mono = k in ("Root", "Phosphor", "Scope", "Blueprint")
+            text = it["text"].upper() if k == "Phosphor" and not c.beg else it["text"]
+            room = self.viewport().width() - {"Sleek": 30, "Atlas": 70, "Fiber": 50, "Studio": 44, "Swiss": 34, "Phosphor": 20, "Scope": 40}.get(k, 28)
+            f = c.mono(13, k == "Phosphor") if mono else c.serif(14, True) if k == "Atlas" else c.f(14 if k == "Swiss" else 13, k in ("Signal / Voltage", "Studio"))
+            two = self.viewport().width() > 80 and not (k == "Root" and not c.beg) and sk().twid(text, f) > room
+            return TOC_H.get(k, 32) + (14 if two else 0)
 
         def paint_back(self, c, p, r):
             toc_back(c, p, r)
