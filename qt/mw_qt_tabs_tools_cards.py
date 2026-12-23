@@ -448,7 +448,7 @@ CARD = {"Sleek": k_sleek, "Signal / Voltage": k_signal, "Atlas": k_atlas,
 HERO_H = {"Sleek": 150, "Signal / Voltage": 96, "Atlas": 112, "Scope": 132,
           "Fiber": 100, "Blueprint": 118, "Studio": 112, "Swiss": 112,
           "Root": 72, "Phosphor": 74, "": 76}
-HERO_LOW = {"Sleek": 100, "Studio": 94}           # a short list: the summary closes up, so the first card under it is whole
+HERO_LOW = {"Sleek": 100, "Studio": 94, "Blueprint": 108}     # a short list: the summary closes up, so the first card under it is whole
 
 
 def counts(items):
@@ -535,14 +535,15 @@ def hero(c, p, r, it, sel, hov, row):
         tx(c, p, r.x() + 20, r.y() + 74, tally(n), c.f(14), t["text"], r.width() - 40)
     elif st == "Blueprint":
         ink = t["text"]
-        tx(c, p, r.x() + 14, r.y() + 14, T("SAFETY SCHEDULE"), c.mono(13, True), ink)
+        low = r.height() < HERO_H["Blueprint"]             # the schedule's cells close up
+        tx(c, p, r.x() + 14, r.y() + (12 if low else 14), T("SAFETY SCHEDULE"), c.mono(13, True), ink)
         cw = (r.width() - 28) / 3
         for i, (lbl, k, sv) in enumerate(chips):
-            g = QRectF(r.x() + 14 + i * cw, r.y() + 32, cw, 70)
+            g = QRectF(r.x() + 14 + i * cw, r.y() + (26 if low else 32), cw, 66 if low else 70)
             e.box(p, g, None, ink, 1)
             e.hline(p, g.x(), g.right(), g.y() + 24, ink, 1)
             tx(c, p, g.center().x(), g.y() + 12, lbl.upper(), c.mono(12, True), ink, g.width() - 10, "c")
-            tx(c, p, g.center().x(), g.y() + 48, str(k), c.nf(28, True), ink, al="c")
+            tx(c, p, g.center().x(), g.y() + (45 if low else 48), str(k), c.nf(28, True), ink, al="c")
     elif st == "Studio":
         e.paint_card(p, r.adjusted(0, 4, 0, -4), c.st, t, dark=c.dark)
         x, y0 = r.x() + 30, r.y() + (14 if r.height() < HERO_H["Studio"] else 24)
