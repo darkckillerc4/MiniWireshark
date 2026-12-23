@@ -599,18 +599,26 @@ def hero(c, p, r, it, sel, hov, row):
 #  Sources: a register per look
 # ---------------------------------------------------------------------------
 SRC_H = {"Sleek": 176, "Signal / Voltage": 56, "Atlas": 96, "Scope": 76,
-         "Fiber": 104, "Blueprint": 76, "Studio": 80, "Swiss": 132,
+         "Fiber": 104, "Blueprint": 96, "Studio": 80, "Swiss": 132,
          "Root": 46, "Phosphor": 150, "": 56}
 ADD_H = {"Sleek": 100, "Signal / Voltage": 56, "Atlas": 96, "Scope": 76,
          "Fiber": 104, "Blueprint": 76, "Studio": 80, "Swiss": 84,
          "Root": 46, "Phosphor": 100, "": 56}
 SRC_LOW = {"Phosphor": 70, "Swiss": 64}       # a record's height in a window under 760 px
-SRC_HEAD_H = {"Signal / Voltage": 34, "Blueprint": 30}      # the looks whose register has a header band
+PLAIN_COLS = ((10, "name", .26), (.28, "gives", .24), (.54, "evidence", .14), (.69, "status", .13), (.83, "updated", .14))
+SRC_HEAD_H = {"Signal / Voltage": 34, "Blueprint": 30, "": 28}      # the looks whose register has a header band
 
 
 def said(it):
     return (T("MiniWireshark sees this itself, so it is shown as fact.") if it.get("observed") else
             T("A helper told us this. It is shown beside what this computer sees, never added to it."))
+
+
+def lines_(c, p, x, y, text, f, col, w, n=2, lh=17):
+    """A register cell's words, whole: they wrap onto a second line before anything is cut."""
+    for i, ln in enumerate(c.eng.wrap(str(text), f, w, n)):
+        sk().tx(c, p, x, y + i * lh, ln, f, col, w)
+    return len(c.eng.wrap(str(text), f, w, n))
 
 
 def src_status_col(c, it):
@@ -653,8 +661,8 @@ def r_sleek(c, p, r, it, sel, hov, row):
     sk().tx(c, p, x + 52, cr.y() + 54, it["gives"], c.f(14), t["muted"], w - 230)
     src_chip(c, p, cr.right() - 28, cr.y() + 38, it)
     c.eng.hline(p, x, x + w, cr.y() + 78, t["border"], 1, .7)
-    cols = [(T("Evidence"), it["evidence"]), (T("Status"), it["status"])]
-    ws_ = [1.45, .9]
+    cols = [(T("Evidence"), it["evidence"])]          # (the state is the chip above: never said twice)
+    ws_ = [1.45]
     for lab_, val_, wt_ in ((T("Updated"), it["updated"], .6), (T("Details"), it["details"], 1.05)):
         if val_ not in ("", "—", None):
             cols.append((lab_, val_))
@@ -663,7 +671,7 @@ def r_sleek(c, p, r, it, sel, hov, row):
     for (lab, val), wt in zip(cols, ws_):
         cw = w * wt / 4.0
         sk().tx(c, p, xx, cr.y() + 98, lab, c.f(12), t["muted"], cw - 12)
-        sk().tx(c, p, xx, cr.y() + 118, val, c.f(14, True), t["text"], cw - 12)
+        lines_(c, p, xx, cr.y() + 118, val, c.f(14, True), t["text"], cw - 12 if lab != T("Details") else x + w - xx)
         xx += cw
     if row == 0 or not it.get("observed"):
         sk().tx(c, p, x, cr.y() + 146, said(it), c.f(13), t["muted"], w)
@@ -737,7 +745,7 @@ def r_atlas(c, p, r, it, sel, hov, row):
     sk().tx(c, p, r.x() + 64, r.y() + 20, it["name"], f, t["text"], r.width() - 300)
     fi = c.serif(14)
     fi.setItalic(True)
-    sk().tx(c, p, r.x() + 64, r.y() + 44, "%s. %s." % (it["gives"], it["evidence"]), fi, t["muted"], r.width() - 300)
+    lines_(c, p, r.x() + 64, r.y() + 44, "%s. %s." % (it["gives"], it["evidence"]), fi, t["muted"], r.width() - 240, 2, 19)
     sk().tx(c, p, r.right() - 20, r.y() + 20, it["status"].lower(), fi, t["text"], al="r")
     if it["updated"] not in ("", "—"):
         sk().tx(c, p, r.right() - 20, r.y() + 44, it["updated"], c.serif(13), t["muted"], al="r")
@@ -805,11 +813,12 @@ def r_blueprint(c, p, r, it, sel, hov, row):
         c.eng.vline(p, x, cr.y(), cr.bottom(), ink, 1, .5)
     f = c.mono(13)
     sk().tx(c, p, xs[0] + 8, cr.center().y(), "S-%02d" % (row + 1), c.mono(12, True), ink)
-    sk().tx(c, p, xs[1] + 10, cr.y() + 20, it["name"], c.mono(13, True), ink, xs[2] - xs[1] - 20)
-    sk().tx(c, p, xs[1] + 10, cr.y() + 44, it["gives"], c.mono(12), t["muted"], xs[2] - xs[1] - 20)
-    sk().tx(c, p, xs[2] + 10, cr.y() + 20, it["evidence"], f, ink, xs[3] - xs[2] - 20)
-    sk().tx(c, p, xs[2] + 10, cr.y() + 44, it["details"], c.mono(12), t["muted"], xs[3] - xs[2] - 20)
-    sk().tx(c, p, xs[3] + 10, cr.y() + 20, it["status"], c.mono(12, True), ink, cr.right() - xs[3] - 20)
+    w1, w2 = xs[2] - xs[1] - 20, xs[3] - xs[2] - 20
+    n = lines_(c, p, xs[1] + 10, cr.y() + 17, it["name"], c.mono(13, True), ink, w1, 2, 16)
+    lines_(c, p, xs[1] + 10, cr.y() + 20 + 18 * n + 4, it["gives"], c.mono(12), t["muted"], w1, 2, 15)
+    n = lines_(c, p, xs[2] + 10, cr.y() + 17, it["evidence"], f, ink, w2, 2, 16)
+    lines_(c, p, xs[2] + 10, cr.y() + 20 + 18 * n + 4, it["details"], c.mono(12), t["muted"], w2, 2, 15)
+    lines_(c, p, xs[3] + 10, cr.y() + 17, it["status"], c.mono(12, True), ink, cr.right() - xs[3] - 20, 2, 16)
     if it["updated"] not in ("", "—"):
         sk().tx(c, p, xs[3] + 10, cr.y() + 44, it["updated"], c.mono(12), t["muted"], cr.right() - xs[3] - 20)
 
@@ -1030,12 +1039,24 @@ def r_plain(c, p, r, it, sel, hov, row):
         c.eng.box(p, r, t["raised"])
     cy = r.center().y()
     W = r.width()
-    for x, k, w in ((10, "name", .26), (.28, "gives", .24), (.54, "evidence", .14), (.69, "status", .13), (.83, "updated", .1)):
+    for x, k, w in PLAIN_COLS:
         xx = r.x() + (x if x > 1 else x * W)
-        sk().tx(c, p, xx, cy, it[k], c.f(13), t["text"], W * w - 8)
+        if k == "updated" and it[k] in ("", "—"):
+            it = dict(it, updated=T("never"))            # a lone dash in a column says nothing
+        n = len(c.eng.wrap(str(it[k]), c.f(13), W * w - 8, 2))
+        lines_(c, p, xx, cy - 8 * (n - 1), it[k], c.f(13), t["text"], W * w - 8)
 
 
-SRC_HEAD = {"Signal / Voltage": head_signal, "Blueprint": head_blueprint}
+def head_plain(c, p, r):
+    """Legacy: every list has column heads; this one too (imp-C-R2-07)."""
+    t = c.t
+    c.eng.box(p, r, t["raised"])
+    for (x, _k, w), lab in zip(PLAIN_COLS, (T("Source"), T("Gives"), T("Evidence"), T("Status"), T("Updated"))):
+        sk().tx(c, p, r.x() + (x if x > 1 else x * r.width()), r.center().y(), lab, c.f(12, True), t["text"], r.width() * w - 8)
+    c.eng.hline(p, r.x(), r.right(), r.bottom() - .5, t["border"], 1)
+
+
+SRC_HEAD = {"Signal / Voltage": head_signal, "Blueprint": head_blueprint, "": head_plain}
 SRC = {"Sleek": r_sleek, "Signal / Voltage": r_signal, "Atlas": r_atlas,
        "Scope": r_scope, "Fiber": r_fiber, "Blueprint": r_blueprint,
        "Studio": r_studio, "Swiss": r_swiss, "Root": r_root,

@@ -2593,7 +2593,7 @@ class SourcesView(QtTab):
                 self._about()
         self.detail_frame.setVisible(form in h.SRC_ABOUT)
         w = h.SRC_W.get(form, 0)
-        self.recon_frame.setMinimumWidth(280 if shape == "Swiss" else 0)
+        self.recon_frame.setMinimumWidth(280 if shape in ("Swiss", "Atlas") else 0)      # "Reported vs observed" whole in fr/es
         self.detail_frame.setMinimumWidth(w)
         self.detail_frame.setMaximumWidth(w or 16777215)
         c = sk().ctx(self.win)                  # the check reads in the look's own type, never a second system
@@ -2657,12 +2657,12 @@ class SourcesView(QtTab):
                                "session": "Saved session, not live",
                                "demo": "Demo data"}.get(mode, mode)),
                     live=mode in ("live", "demo"),
-                    updated=T("now") if mode == "live" else "—",
+                    updated=T("now") if mode in ("live", "demo") else "—",
                     details=tr(m.VANTAGE_TEXT.get(v, ("",))[0]))]
         pm = app.procmap
         bits = []
         if pm.available:
-            bits.append(T("programs") + (" (" + T("some need admin") + ")"
+            bits.append(T("Which programs use the network") + (" (" + T("some need admin") + ")"
                                             if pm.needs_admin else ""))
         out.append(dict(
             name=tr("This computer's operating system"),
@@ -2727,14 +2727,11 @@ class SourcesView(QtTab):
         doc = self.recon.document()
         doc.setTextWidth(self.recon.viewport().width() or 800)
         need = min(220, int(doc.size().height()) + 14)
-        if self._form == "Sleek":               # the side card is as tall as the cards beside it, never a small floating box
-            self.recon.setMinimumHeight(need)
-            self.recon.setMaximumHeight(16777215)
-            self.recon_frame.setMinimumHeight(self.tree.height())
-        else:
-            self.recon.setMinimumHeight(0)
-            self.recon_frame.setMinimumHeight(0)
-            self.recon.setFixedHeight(need)
+        self.recon.setMinimumHeight(0)
+        self.recon_frame.setMinimumHeight(0)
+        self.recon.setFixedHeight(need)
+        # Sleek's side card ends after its words, at the top of the column (brutal-R2-16: a full-height card held three lines)
+        self.recon_frame.setMaximumHeight(self.recon_frame.sizeHint().height() if self._form == "Sleek" else 16777215)
         dd = self.detail.document()                 # the About card is as tall as its words, never a tall empty box
         dd.setTextWidth(self.detail.viewport().width() or 360)
         cap = 460
