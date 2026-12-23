@@ -132,6 +132,8 @@ class DetailCard(QtWidgets.QFrame):
             self.setMinimumHeight(0); self.setMaximumHeight(16777215)
         else:
             self.setMinimumWidth(0); self.setMaximumWidth(16777215)
+            if place == "inline":            # a sheet's fixed height from the last look must not hold the opened card
+                self.setMinimumHeight(0); self.setMaximumHeight(16777215)
         if grid is self._grid:
             return
         self._grid = grid
@@ -171,7 +173,9 @@ class DetailCard(QtWidgets.QFrame):
         if h <= 0:
             return
         fixed = self.foot.heightForWidth(max(200, self.width() - 4)) + 16      # margins, gaps and the note's foot margin
-        if h + fixed > self.height() and self.height() > 100:
+        if self.place == "bottom" and self.height() < h + fixed <= int(.5 * self.view.height()):
+            self.setFixedHeight(h + fixed)      # the words settled taller than measured: the sheet grows before any are dropped
+        elif h + fixed > self.height() and self.height() > 100:
             seen.setVisible(False); self._spread(True); self.lay.invalidate()   # the steps take its column: fewer lines
             h = self.lay.totalHeightForWidth(w)
         self._room(h, fixed)
@@ -752,8 +756,9 @@ class AlertsView(QtTab):
             if full > cap:
                 card.arrange("bottom", st, True); card.set_margins(True)
                 full = card.needed(self.width())
-            if full > cap:                  # capped: the evidence may go, what it means and what to do never are cut
-                full = max(card.needed(self.width(), False, False), min(card.needed(self.width(), False), cap))
+            if full > cap:                  # the disclaimer steps aside; the evidence may take up to half the page (hal-B-R2-03)
+                whole = card.needed(self.width(), False)
+                full = whole if whole <= int(.5 * self.height()) else max(card.needed(self.width(), False, False), min(whole, cap))
             card.setFixedHeight(max(120, full))
         else:
             card.set_margins()

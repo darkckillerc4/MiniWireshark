@@ -4440,7 +4440,24 @@ def n7_studio_hosts(win):
         fail("Studio/remote: no caption says what a full meter stands for")
 
 
-N7_CHECKS = [n7_map_live, n7_share_bars, n7_share_closes, n7_menu_arrows, n7_studio_hosts]
+def n7_alert_evidence(win):
+    """hal-B-R2-03: at 1024x700 every alert's card keeps "What was seen"."""
+    for style, theme, *ux in LOOKS:
+        n4_look(win, style, theme, ux)
+        win.resize(1024, 700); win.goto("dash"); pump(60); win.goto("alerts"); pump(500)
+        v = win.tabs["alerts"]
+        for e in [c[1] for c in v.list.cells if c[1]["kind"] == "row"]:
+            a = win.model.alerts.alerts.get(e["key"])
+            if a is None or not (a.observed or "").strip():
+                continue
+            v.list.cur, v.list.sel = e["key"], {e["key"]}; v._picked = True; v._sel_changed(); pump(250)
+            if not v.card.parts["seen"].isVisibleTo(v):
+                fail(f"{style or 'Legacy'}/1024/alerts: {e['title'][:40]!r} has no \"What was seen\" "
+                     f"(card {v.card.height()} of {v.height()}, needs {v.card.needed(v.width(), False)}, list {v.list.viewport().height()}, {v.card.place}, rows {[round(r.height()) for r, x in v.list.cells if x.get('key') == e['key']]})")
+                break
+
+
+N7_CHECKS = [n7_map_live, n7_share_bars, n7_share_closes, n7_menu_arrows, n7_studio_hosts, n7_alert_evidence]
 
 
 def n7_checks(win):
