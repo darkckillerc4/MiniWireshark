@@ -2657,11 +2657,15 @@ def fold_shift(d, w, vh):
         from PySide6.QtGui import QPicture
         pic = QPicture(); q = QPainter(pic)
         STATE["rec"] = []
+        was = STATE.get("idle")
         try:
-            _draw(q, Data(d), tokens(), STATE["dark"], k, w, h0)
+            D = Data(d)
+            STATE["idle"] = not D.live          # measured with the words that will be painted ("Last reading", not "right now")
+            _draw(q, D, tokens(), STATE["dark"], k, w, h0)
         except Exception:   # noqa: BLE001
             STATE["rec"] = []
         finally:
+            STATE["idle"] = was
             q.end(); blocks = STATE["rec"]; STATE["rec"] = None
         fold = vh - 4
         if os.environ.get("MW_FOLD_DEBUG"):
