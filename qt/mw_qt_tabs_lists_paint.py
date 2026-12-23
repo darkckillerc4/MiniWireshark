@@ -307,7 +307,8 @@ def scale_head(lane):
         bx, bw, rx = lane(w)
         label, total = e.T_("Full bar = %s") % e.fmt_size(max(ctx["vmax"], 1)), e.T_("Data used")
         e.text(p, bx, h - 20, "0", f, t["muted"], raw=True)
-        e.text(p, bx + bw, h - 20, e.fit(label, f, bw - 16), f, t["muted"], "r", raw=True)
+        end = min(bx + bw, rx - tw(total, f) - 12)        # the column's own word keeps its room
+        e.text(p, end, h - 20, e.fit(label, f, end - bx - 16), f, t["muted"], "r", raw=True)
         e.text(p, rx, h - 20, total, f, t["muted"], "r", raw=True)
     return paint
 

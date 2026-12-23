@@ -456,7 +456,7 @@ class Swiss(Base):
         nh = c.get("n_health", 0)
         y = 156 + ink.para(self.m, 156, T("Things to check"), 14, t["text"], self.left - 40, 2, True) + 4      # what the big number counts
         h = ink.para(self.m, y, T("1 alert") if n == 1 else T("%d alerts") % n, 13, t["muted"], self.left - 40, 4, False)
-        if nh:                       # what else makes the one number on the other pages
+        if nh and y + h + 48 < board.viewport().height():      # what else makes the one number on the other pages; never a line cut in half
             ink.para(self.m, y + 4 + h, T("plus 1 health check") if nh == 1 else T("plus %d health checks") % nh, 13, t["muted"], self.left - 40, 3, False)
 
     def head_paint(self, ink, r, e, st):
