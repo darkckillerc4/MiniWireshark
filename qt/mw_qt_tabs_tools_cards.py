@@ -3,6 +3,7 @@ TL-05), plus CardFrame (a widget framed by the style engine's paint_card).
 A helper module: it registers nothing."""
 from __future__ import annotations
 
+import math
 import re
 import sys
 
@@ -343,14 +344,16 @@ def k_scope(c, p, r, it, m, sp, sel):
     draw_text(c, p, cr, it, m, sp)
     lit = {"ok": 1, "info": 2, "warning": 4, "danger": 5}[it["sev"]]
     col = sev_col(c, it["sev"])
-    x0 = cr.right() - 150
+    said = word(it["sev"]).upper()
+    ww = math.ceil(twid(c, said, c.mono(12, True))) + 4
+    x0 = cr.right() - max(150, ww + 16)      # the longest severity word of the language is whole
     for i in range(5):
         rc = QRectF(x0 + i * 22, cr.y() + 8, 18, 10)      # the badge ends above the first full-width line (long translations reach it)
         if i < lit:
             sk().tint(p, rc, col, 1.0)
         else:
             c.eng.box(p, rc, None, t["border"], 1)
-    sk().tx(c, p, x0, cr.y() + 27, word(it["sev"]).upper(), c.mono(12, True), col, 130)
+    sk().tx(c, p, x0, cr.y() + 27, said, c.mono(12, True), col, max(130, ww))
 
 
 def k_fiber(c, p, r, it, m, sp, sel):
@@ -409,7 +412,8 @@ def k_swiss(c, p, r, it, m, sp, sel):
                 None if it["n"] == 1 else .4)
     big_mark(p, c, r.x() + 24, r.y() + 18, 40, it["sev"], t["text"] if it["sev"] in ("ok", "info") else sev_col(c, it["sev"]))
     draw_text(c, p, r, it, m, sp)
-    sk().tx(c, p, r.right() - 116, r.y() + 25, word(it["sev"]), c.f(13, True), t["text"], 104)
+    ww = max(104, math.ceil(twid(c, word(it["sev"]), c.f(13, True))) + 4)
+    sk().tx(c, p, r.right() - 12 - ww, r.y() + 25, word(it["sev"]), c.f(13, True), t["text"], ww)
 
 
 def k_root(c, p, r, it, m, sp, sel):
@@ -560,7 +564,8 @@ def hero(c, p, r, it, sel, hov, row):
             cc = sev_col(c, sv)
             e.box(p, QRectF(x, y0, 110, 44), t["bg"], t["border"], 1, radius=3)
             tx(c, p, x + 100, y0 + 22, "%02d" % k, c.nf(28, True), cc, al="r")
-            tx(c, p, x, y0 + 58, lbl.upper(), c.f(12, True), t["muted"], 110)
+            for j, ln in enumerate(e.wrap(lbl.upper(), c.f(12, True), 126, 2)):      # "MERECE UN VISTA" on two lines
+                tx(c, p, x, y0 + 58 + 14 * j, ln, c.f(12, True), t["muted"], 126)
             e.dot(p, x + 10, y0 + 8, 3, cc)
             x += 134
         tx(c, p, x + 10, y0 + 22, head, c.f(16, True), t["text"], r.right() - x - 30)

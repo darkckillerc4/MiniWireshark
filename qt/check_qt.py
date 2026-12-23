@@ -3660,6 +3660,35 @@ def packets_checks(win):
             v.model_.set_rows(kept); v.follow.setChecked(follow)
 
 
+def severity_word_checks(win):
+    """a11y-R2-03 = lang-28: Security's severity word, the cue that is not colour, is whole in this language."""
+    eng = qa.load_style_engine()
+    words = {T_(x) for x in ("Fine", "Worth a look", "Check this", "Good to know")}
+    words |= {w.upper() for w in words}
+    for style in ("Studio", "Scope", "Swiss"):
+        theme = next((x[1] for x in LOOKS if x[0] == style), None)
+        if theme is None:
+            continue
+        cfg.set("appearance.mode", "Modern"); cfg.set("appearance.modern_style", style); cfg.set("appearance.theme", theme)
+        mw.set_modern("Modern", style); win.apply_style(); win.set_beginner(False); win.resize(1024, 690); win.goto("security"); pump(400)
+        cut, real = [], eng.fit
+
+        def fit(s, f, w, _real=real):
+            out = _real(s, f, w)
+            if s in words and out != s:
+                cut.append(out)
+            return out
+        eng.fit = fit
+        try:
+            v = win.tabs["security"].text
+            for k in range(0, v.pm.rowCount(), 2):
+                v.scrollTo(v.pm.index(k), QtWidgets.QAbstractItemView.PositionAtTop); v.viewport().repaint()
+        finally:
+            eng.fit = real
+        if cut:
+            fail(f"{style}/security: severity words cut: {sorted(set(cut))}")
+
+
 def timeline_head_checks(win):
     """lang-R2-03, lang-R2-06: Scope's lane heads and Swiss's chart caption are whole in this language."""
     import mw_qt_tabs_tools_skin as S
@@ -4167,6 +4196,10 @@ def check(win):
         packets_checks(win)
     except Exception as e:                   # noqa: BLE001
         fail(f"packets checks raised {e!r}")
+    try:
+        severity_word_checks(win)
+    except Exception as e:                   # noqa: BLE001
+        fail(f"severity word checks raised {e!r}")
     try:
         timeline_head_checks(win)
     except Exception as e:                   # noqa: BLE001
