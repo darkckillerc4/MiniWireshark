@@ -4457,7 +4457,23 @@ def n7_alert_evidence(win):
                 break
 
 
-N7_CHECKS = [n7_map_live, n7_share_bars, n7_share_closes, n7_menu_arrows, n7_studio_hosts, n7_alert_evidence]
+def n7_scope_dials(win):
+    """brutal-R2-04: every Scope device dial is on screen at 1024, also under a filter row that wrapped (fr)."""
+    n4_look(win, "Scope", "Dark", [])
+    was = mw.CURRENT_LOCALE
+    for lang in ("en", "fr"):
+        mw.set_locale(lang)
+        for h in (690, 700):
+            win.resize(1024, h); win.goto("dash"); pump(60); win.goto("devices"); pump(600)
+            v = win.tabs["devices"]; lv = v.list; n = lv.model().rowCount()
+            room = lv.viewport().height() + lv.viewportMargins().bottom()
+            hid = [i for i in range(n) if lv.visualRect(lv.model().index(i, 0)).bottom() > room + 2]
+            if hid:
+                fail(f"Scope/1024x{h}/devices: {len(hid)} of {n} dials are out of sight ({v.cell.width()}x{v.cell.height()} in {room})")
+    mw.set_locale(was)
+
+
+N7_CHECKS = [n7_map_live, n7_share_bars, n7_share_closes, n7_menu_arrows, n7_studio_hosts, n7_alert_evidence, n7_scope_dials]
 
 
 def n7_checks(win):

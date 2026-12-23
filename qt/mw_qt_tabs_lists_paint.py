@@ -685,6 +685,20 @@ def scope_device(p, r, d, i, vmax, sel, t, dark, st):
     e = E(); x, y, w, h = r.x() + 4, r.y() + 4, r.width() - 8, r.height() - 8
     e.box(p, QRectF(x, y, w, h), t["surf"], t["accent"] if sel else t["border"], 2 if sel else 1)
     f = e.font(st, 13, role="mono")
+    if h < 150:                                   # a short page: a small dial at the left, the words beside it
+        rad = min(34, (h - 30) / 2)
+        _arc(p, x + 16 + rad, y + h / 2, rad, share(d, vmax), t, st, width=5)
+        tx = x + 2 * rad + 36; tw_ = x + w - 8 - tx
+        fnm = e.font(st, 13, True, role="mono")
+        lines = e.wrap(d["name"], fnm, tw_, 2) if h >= 92 else [d["name"]]
+        top = y + h / 2 - (len(lines) * 17 + 34) / 2
+        for k, s_ in enumerate(lines):
+            put(p, tx, top + 17 * k, s_, fnm, t["text"], w=tw_)
+        top += 17 * len(lines)
+        put(p, tx, top, e.fmt_size(total(d)), e.num_font(st, 15, True, role="mono"), t["text"], w=tw_)
+        put(p, tx, top + 18, d["ip"], f, t["muted"], w=tw_)
+        e.box(p, QRectF(x + 8, y + 8, 7, 7), (t["good"] if on(d) else t["muted"]) if d["active"] else t["warn"])
+        return
     rad = min(w * .30, (h - 76) / 2 + 6)
     gx, gy = x + w / 2, y + 22 + rad + 8
     _arc(p, gx, gy, rad, share(d, vmax), t, st)
