@@ -37,6 +37,18 @@ def clock(t):
     return qa.mw.fmt_clock(t)
 
 
+def round_ticks(t0, t1, most=8):
+    """Clock times at round steps inside (t0, t1): Studio's chart and the lanes under it share them."""
+    span = max(1.0, t1 - t0)
+    step = next((s for s in (10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600, 7200, 21600) if span / s <= most), 86400)
+    k = int(t0 // step) + 1
+    out = []
+    while k * step < t1:
+        out.append(k * step)
+        k += 1
+    return out
+
+
 def frame(c, p, r, d, left=34, right=10, top=22, bottom=20, grid=True,
           mono=False, caption=True, ticks=True, lbl=None, gap=6):
     """The shared axes: y ticks 0 / half / peak, one gridline at the
@@ -47,6 +59,7 @@ def frame(c, p, r, d, left=34, right=10, top=22, bottom=20, grid=True,
                   r.height() - top - bottom)
     peak = max(d.peak, 1)
     ymax = peak if peak % 2 == 0 or peak < 3 else peak + 1
+    d.plot = (plot, ymax)                # where the alert marks go (alert_marks)
     for v in sorted({0, ymax // 2, ymax}):
         y = plot.bottom() - plot.height() * v / ymax
         if grid and v not in (0,):
@@ -98,6 +111,30 @@ def ring_peak(c, p, plot, ymax, bw, d, col=None):
     p.setPen(c.eng.pen(col or c.t["text"], 1.5))
     p.setBrush(Qt.NoBrush)
     p.drawEllipse(QPointF(x, y - 5), 4, 4)
+
+
+def warn_mark(c, p, x, y, col):
+    """The list's warning triangle, 9 px wide, centred on x with its foot on y."""
+    tri = QtGui.QPolygonF([QPointF(x - 4.5, y), QPointF(x + 4.5, y), QPointF(x, y - 8)])
+    p.setPen(Qt.NoPen)
+    p.setBrush(QtGui.QColor(col))
+    p.drawPolygon(tri)
+
+
+def alert_marks(c, p, r, d, T, right):
+    """A bar that holds an alert carries the triangle, and the chart says what it means: never colour alone (a11y-R2-04)."""
+    hit = [(i, b) for i, b in enumerate(d.bins) if b[1] or b[2]]
+    if not hit or getattr(d, "plot", None) is None:
+        return
+    plot, ymax = d.plot
+    bw = plot.width() / len(d.bins)
+    for i, b in hit:
+        col = c.t["danger"] if b[2] else c.t["warn_dot"]
+        warn_mark(c, p, plot.x() + (i + .5) * bw, max(r.y() + 19, plot.bottom() - plot.height() * d.sums[i] / ymax - 7), col)
+    f = c.f(12)
+    s = T("Includes an alert")
+    sk().tx(c, p, right, r.y() + 10, s, f, c.t["muted"], al="r")
+    warn_mark(c, p, right - sk().twid(s, f) - 10, r.y() + 14, c.t["danger"] if any(b[2] for _i, b in hit) else c.t["warn_dot"])
 
 
 # ---- the ten ---------------------------------------------------------------
@@ -291,6 +328,8 @@ def ch_studio(c, p, r, d, T):
     """A DAW: lanes per kind with event blocks, a playhead at now."""
     t = c.t
     plot, lh = lanes_geom(c, r, d, left=104)
+    if getattr(d, "edges", None):                      # the lanes of the list under it: one time scale, one left and right edge
+        plot = QRectF(d.edges[0], plot.y(), d.edges[1] - d.edges[0], plot.height())
     bw = plot.width() / len(d.bins)
     f = c.f(12, True)
     for k, ln in enumerate(sk().LANES):
@@ -306,13 +345,16 @@ def ch_studio(c, p, r, d, T):
             if n:
                 rc = QRectF(plot.x() + i * bw, y + 3, max(3, bw - 1), lh - 6)
                 sk().tint(p, rc, c.kc(ln), shade(n), 2)
-    for k in range(4):
-        x = plot.x() + plot.width() * k / 3
-        s = clock(d.t0 + (d.t1 - d.t0) * k / 3) if k < 3 else sk().T("now")
-        sk().tx(c, p, x if k < 3 else plot.right(), plot.bottom() + 12, s,
-                c.nf(12), t["muted"], al="l" if k == 0 else "r" if k == 3
-                else "c")
-    shade_key(c, p, r, t["text"], T)
+    nf, last = c.nf(12), plot.right() - sk().twid(sk().T("now"), c.nf(12)) - 12
+    for tick in round_ticks(d.t0, d.t1):
+        x = plot.x() + plot.width() * (tick - d.t0) / (d.t1 - d.t0)
+        s = clock(tick)
+        half = sk().twid(s, nf) / 2
+        c.eng.vline(p, x, plot.bottom(), plot.bottom() + 4, t["muted"], 1)
+        if plot.x() <= x - half and x + half < last:
+            sk().tx(c, p, x, plot.bottom() + 12, s, nf, t["muted"], al="c")
+    sk().tx(c, p, plot.right(), plot.bottom() + 12, sk().T("now"), nf, t["muted"], al="r")
+    shade_key(c, p, QRectF(r.x(), r.y(), plot.right() - r.x() - 8, r.height()), t["text"], T)
     c.eng.vline(p, plot.right() - 1, plot.y() - 6, plot.bottom(),
                 t["danger"], 2)
     c.eng.box(p, QRectF(plot.right() - 7, plot.y() - 10, 12, 6), t["danger"])
@@ -328,6 +370,7 @@ def ch_swiss(c, p, r, d, T):
         sk().tx(c, p, r.x() + 8, plot.y() + 50 + 14 * k, ln, c.f(12), t["muted"], 98)
     bw = plot.width() / len(d.bins)
     ymax = max(d.peak, 1)
+    d.plot = (plot, ymax)
     for i, b in enumerate(d.bins):
         for rc, lvl in stack_rects(plot, ymax, bw, i, b, gap=0):
             rc.setWidth(max(1.0, bw - 2))

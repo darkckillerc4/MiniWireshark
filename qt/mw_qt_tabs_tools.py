@@ -601,7 +601,7 @@ class TimelineView(QtTab):
         self.status = empty_line()
         self.status.setWordWrap(False)
         head.addWidget(self.status, 0, Qt.AlignRight | Qt.AlignTop)
-        self.go_btn = QtWidgets.QPushButton(T("Open"))       # one click selects, this (or Enter, or a double-click) goes there (M-260)
+        self.go_btn = QtWidgets.QPushButton(T("Open selected"))       # names what it opens (usr-beg-R2-10); one click selects, this (or Enter, or a double-click) goes there (M-260)
         self.go_btn.setToolTip(T("Go to what the selected event is about"))
         self.go_btn.setEnabled(False)
         head.addWidget(self.go_btn, 0, Qt.AlignRight | Qt.AlignTop)
@@ -631,6 +631,7 @@ class TimelineView(QtTab):
                 box.setMaximumWidth(180)
             bar.addWidget(qa.field(T(text), box))
             box.currentIndexChanged.connect(lambda _i: self.rebuild())
+        bar.keep_together(self.dev_box.parentWidget(), self.zoom_box.parentWidget())      # never "Show" alone on row 2 (imp-A-15)
         self.pause = bars().Toggle(T("Pause live updates"), T("pause"))
         bar.addWidget(self.pause)
         self._soon = QtCore.QTimer(self, singleShot=True, interval=150)
@@ -750,17 +751,17 @@ class TimelineView(QtTab):
         super().showEvent(ev)
         QtCore.QTimer.singleShot(0, self._fit_filters)
 
-    # (short pause word?, search width, device box min/max), from roomy to tight
-    FILTER_FITS = ((False, 150, 150, 200), (True, 150, 150, 200), (True, 110, 120, 150), (True, 70, 90, 110))
+    # (short pause word?, search width, device box min/max, boxes only as wide as their choice?), from roomy to tight
+    FILTER_FITS = ((False, 150, 150, 200, False), (True, 150, 150, 200, False), (True, 110, 120, 150, False),
+                   (True, 110, 100, 130, True), (True, 70, 90, 110, True))
 
-    def _dev_need(self):
-        """The width at which the box's default choice, All devices, is whole (es was cut mid-letter)."""
-        box = self.dev_box
+    def _box_need(self, box, text):
+        """The width at which `text` is whole in `box` (es "All devices" was cut mid-letter)."""
         box.ensurePolished()
         opt = QtWidgets.QStyleOptionComboBox()
         box.initStyleOption(opt)
         field = box.style().subControlRect(QtWidgets.QStyle.CC_ComboBox, opt, QtWidgets.QStyle.SC_ComboBoxEditField, box)
-        return box.fontMetrics().horizontalAdvance(box.itemText(0)) + max(0, box.width() - field.width()) + 6
+        return box.fontMetrics().horizontalAdvance(text) + max(0, box.width() - field.width()) + 6
 
     def _fit_filters(self):
         """One row of filters where it can be one (M-080, also in French and Spanish): the words and boxes tighten
@@ -770,11 +771,16 @@ class TimelineView(QtTab):
         cells = [flow.itemAt(i).widget() for i in range(flow.count())]
         cells = [w for w in cells if w is not None and not w.isHidden()]
         # where no step fits (a narrow window), two rows at full size beat two rows of squeezed boxes
-        for short, search, lo, hi in self.FILTER_FITS + self.FILTER_FITS[1:2]:
+        for short, search, lo, hi, snug in self.FILTER_FITS + self.FILTER_FITS[1:2]:
             self.pause.setText(T("pause") if short else T("Pause live updates"))
             self.pause.setAccessibleName(T("Pause live updates"))
             self.q.setFixedWidth(search)
-            need = self._dev_need()
+            need = self._box_need(self.dev_box, self.dev_box.itemText(0))
+            for box, most in ((self.type_box, 180), (self.sev_box, 16777215), (self.zoom_box, 16777215)):
+                if snug:       # the chosen words whole, no room for the longest of the others (imp-A-15: "Show" alone on row 2)
+                    box.setFixedWidth(self._box_need(box, box.currentText()))
+                else:
+                    box.setMinimumWidth(0); box.setMaximumWidth(most)
             self.dev_box.setMinimumWidth(max(lo, need))
             self.dev_box.setMaximumWidth(max(hi, need))
             for w in cells:
@@ -954,7 +960,17 @@ class Strip(QtWidgets.QWidget):
         if key == "Swiss":
             sk().tx(c, p, r.right() - 10, r.y() + 10, tm.cap_text(d, T, c.beg),
                     c.f(12), c.t["muted"], al="r")
+        tree = self.view.tree
+        if key == "Studio" and tree.isVisible():              # the chart's plot stands exactly over the list's lanes
+            _nw, lx, lw, _tw = sk().studio_geo(tree, c, QtCore.QRectF(tree.viewport().rect()))
+            x0 = tree.viewport().mapTo(self.view, QtCore.QPoint(int(lx) + 7, 0)).x() - self.x()
+            d.edges = (x0, x0 + lw - 14)
         tm.CHART.get(key, tm.ch_signal)(c, p, r, d, T)
+        if key not in ("", "Root", "Studio", "Blueprint"):        # (those four print their own key)
+            right = r.right() - 10
+            if key == "Swiss":
+                right -= sk().twid(tm.cap_text(d, T, c.beg), c.f(12)) + 24
+            tm.alert_marks(c, p, r, d, T, right)
         c.eng.hline(p, r.x(), r.right(), r.bottom() - .5, c.t["border"], 1)
         if self.hasFocus():
             p.setPen(QtGui.QPen(QtGui.QColor(win.tok("focus")), 2))

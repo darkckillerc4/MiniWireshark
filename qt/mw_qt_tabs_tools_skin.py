@@ -816,12 +816,16 @@ def head_feed(c, p, r, heads=("Who", "What happened"), view=None):
             x += 12 + tx(c, p, x + 11, r.y() + 12, kind_word(tag), c.f(12), t["muted"]) + 14
         dom = studio_domain(view)
         span = dom[1] - dom[0] if dom else STUDIO_SPAN
-        for k in range(8):
-            xx = lx + 3 + (lw - 14) * k / 8 + 4
+        fm = QtGui.QFontMetricsF(f)
+        if view.strip is not None:                    # the Timeline: the chart's own clock ticks, in the same places
+            tm = sys.modules["mw_qt_tabs_tools_time"]
+            marks = [((x_ - dom[0]) / span, tm.clock(x_)) for x_ in tm.round_ticks(*dom)]
+        else:
+            marks = [(k / 8, span_word(span * (8 - k) / 8)) for k in range(8)]
+        for frac, word in marks:
+            xx = lx + 3 + (lw - 14) * frac + 4
             c.eng.vline(p, xx, r.bottom() - 9, r.bottom() - 1, t["muted"], 1)
-            word = span_word(span * (8 - k) / 8)      # a tick's words never run into "now" (French "maintenant")
-            fm = QtGui.QFontMetricsF(f)
-            if xx + 4 + fm.horizontalAdvance(word) < lx + 7 + (lw - 14) - 11 - fm.horizontalAdvance(T("now")):
+            if xx + 4 + fm.horizontalAdvance(word) < lx + 7 + (lw - 14) - 11 - fm.horizontalAdvance(T("now")):      # never into "now"
                 tx(c, p, xx + 4, r.bottom() - 9, word, f, t["muted"])
         xx = lx + 3 + (lw - 14) + 4
         c.eng.vline(p, xx, r.bottom() - 14, r.bottom(), t["danger"], 2)

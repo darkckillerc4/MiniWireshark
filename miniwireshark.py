@@ -37079,6 +37079,7 @@ History is damaged; Repair restores the backup. ¦ L'historique est endommagé ;
 Updates install only when signed with the release key. ¦ Les mises à jour ne s'installent que si elles sont signées avec la clé de publication. ¦ Las actualizaciones solo se instalan si están firmadas con la clave de publicación.
 No release key in this copy, so updates are never installed automatically. ¦ Pas de clé de publication dans cette copie : les mises à jour ne s'installent jamais toutes seules. ¦ Esta copia no tiene clave de publicación: las actualizaciones nunca se instalan solas.
 %d more below ¦ encore %d ci-dessous ¦ %d más abajo
+Open selected ¦ Ouvrir la sélection ¦ Abrir la selección
 Which programs use the network ¦ Quels programmes utilisent le réseau ¦ Qué programas usan la red
 """
 

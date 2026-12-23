@@ -4625,7 +4625,47 @@ def legacy_dash_fit_checks(win):
     win.set_beginner(False); cfg.set("appearance.mode", "Modern")
 
 
-N3_CHECKS = [packets_fit_checks, sources_below_checks, legacy_dash_fit_checks]
+def timeline_bar_checks(win):
+    """imp-A-15, lang-R2-04, usr-beg-R2-10, a11y-R2-04, brutal-R2-10: the Timeline at 1024x700."""
+    import mw_qt_tabs_tools_time as tm
+    drawn, ticks = [], []
+    real_marks, real_ticks = tm.alert_marks, tm.round_ticks
+    tm.alert_marks = lambda *a, **k: (drawn.append(1), real_marks(*a, **k))[1]
+    tm.round_ticks = lambda *a, **k: (ticks.append(real_ticks(*a, **k)), ticks[-1])[1]
+    try:
+        for style, theme, *_ in [x for x in LOOKS if x[0]]:
+            cfg.set("appearance.mode", "Modern"); cfg.set("appearance.modern_style", style); cfg.set("appearance.theme", theme)
+            mw.set_modern("Modern", style); win.apply_style()
+            for beg in (False, True):
+                win.set_beginner(beg); pump(150)
+                for _ in range(2):
+                    win.resize(1024, 700); pump(250)
+                del drawn[:], ticks[:]
+                win.goto("timeline"); pump(900)
+                v = win.tabs["timeline"]
+                v.strip.update(); v.tree.viewport().update(); pump(150)
+                at = f"{style}/{theme}/1024x700{'/beginner' if beg else ''}/timeline"
+                if v.go_btn.text() == qa.T("Open"):
+                    fail(f"{at}: the greyed button says only 'Open'")
+                if beg:
+                    labels = [w for w in v.bar.findChildren(QtWidgets.QLabel) if w.isVisible() and w.text().rstrip(":： ") in (qa.T("Find"), qa.T("Search:").rstrip(":： "))]
+                    if len(labels) > 1:
+                        fail(f"{at}: the search field has two labels, {[w.text() for w in labels]}")
+                    continue
+                show, dev = (b.parentWidget() for b in (v.zoom_box, v.dev_box))
+                y = lambda w: w.mapTo(v.bar, w.rect().center()).y()            # noqa: E731
+                if abs(y(show) - y(dev)) > 12:
+                    fail(f"{at}: 'Show' stands on a row of its own")
+                if style not in ("Root", "Studio", "Blueprint") and not drawn:
+                    fail(f"{at}: the chart has no 'Includes an alert' key")
+                if style == "Studio" and (len(ticks) < 2 or len({tuple(x) for x in ticks[-4:]}) != 1):
+                    fail(f"{at}: the chart and the list ruler do not share one time scale ({len(ticks)} scales)")
+    finally:
+        tm.alert_marks, tm.round_ticks = real_marks, real_ticks
+    win.set_beginner(False)
+
+
+N3_CHECKS = [packets_fit_checks, sources_below_checks, legacy_dash_fit_checks, timeline_bar_checks]
 
 
 def main():

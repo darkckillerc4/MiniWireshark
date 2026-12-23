@@ -498,6 +498,8 @@ class StyleBar(QtWidgets.QWidget):
         if self.one_label and getattr(self.window(), "beginner_mode", False):      # no second "Find:" beside "Show only"
             return ""
         if getattr(self.window(), "beginner_mode", False) and k in ("Root", "Phosphor"):
+            if any(i["role"] == "filter" and i["cap"] for i in self.items):
+                return ""                                 # the field's own label says it: "Search: Search:" (lang-R2-04)
             return T("Find") + ":"                        # Beginner: no shell commands
         if self.lead and k in self.lead:
             return self.lead[k]
