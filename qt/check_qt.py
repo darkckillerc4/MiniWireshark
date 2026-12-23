@@ -570,7 +570,7 @@ def idle_truth_checks(win, tag):
         if win.last_reading_age() is not None:
             fail(f"{tag}: after Stop the status bar says {bar!r}")
     if win.state_lead.text() in (mw.translate_text("Watching"),
-                                 mw.translate_text("Demo data - not live traffic")):
+                                 mw.translate_text("Demo data, not live traffic")):
         fail(f"{tag}: after Stop the state pill says {win.state_lead.text()!r}")
     painted = []
     eng = qa.load_style_engine()
@@ -1045,7 +1045,7 @@ def state_text_checks(win, tag):
         if box_.isVisible() and not (lbl.isVisible() and lbl.text().strip()):
             fail(f"{tag}: the {box_.objectName()} box has no visible label")
     if win.ctl.data_mode == "demo" and not mw.LEDGER.killed and \
-            win.state_lead.text() != mw.translate_text("Demo data - not live traffic"):
+            win.state_lead.text() != mw.translate_text("Demo data, not live traffic"):
         fail(f"{tag}: the state line does not say in full that this is demo data: {win.state_lead.text()!r}")
     if win.beginner_mode and win.style_name() == "Blueprint" and win.folio.isVisible():
         m_ = re.search(r"(\d+)\D+(\d+)", win.folio.text())

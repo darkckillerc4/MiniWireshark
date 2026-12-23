@@ -3439,7 +3439,7 @@ class Window(QtWidgets.QMainWindow):
         elif mode == "demo":
             # the whole sentence in both modes: a beginner is the one most
             # likely to take the sample devices for their own
-            lead, rest, btn = (T("Demo data - not live traffic"), T(
+            lead, rest, btn = (T("Demo data, not live traffic"), T(
                 "Everything shown is simulated sample data."),
                 T("Exit demo"))
         elif data:
