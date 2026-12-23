@@ -87,8 +87,9 @@ class Tally:
     """M-046: the proportion behind "10 fine, 1, 4 not checked": one cell per check, drawn on the first section's rule."""
     def decor(self, ink, board, W, H):
         super().decor(ink, board, W, H)
-        rows = [e for e in board.entries if e["kind"] != "head"]
-        self._tally = sorted((e["sev"] for e in rows), key=lambda k: ("danger", "warning", "info", "ok", "unknown").index(k))
+        cnt = board.ctx.get("counts", {})                      # every check, also the ones folded into one row
+        cnt = dict(cnt, ok=cnt.get("ok", 0) + cnt.get("info", 0), info=0)
+        self._tally = [k for k in ("danger", "warning", "ok", "unknown") for _ in range(cnt.get(k, 0))]
         self._first = next((e["title"] for e in board.entries if e["kind"] == "head"), None)
 
     def rule_end(self, ink, r, e, title_w):
@@ -288,7 +289,7 @@ class Fiber(Tally, Base):
         return max(120, cw - self.TX - 10)
 
     def _split(self, cw):
-        return int(self._cw(cw) * .34)
+        return min(300, int(self._cw(cw) * .34))               # title and finding stay one glance apart on a wide page
 
     def _ls(self, e, cw):
         sp = self._split(cw); w2 = self._cw(cw) - sp - 12
@@ -299,6 +300,8 @@ class Fiber(Tally, Base):
         return 30
 
     def rh(self, e, cw, board):
+        if e["kind"] == "group":
+            return 48
         tl, dl, td = self._ls(e, cw)
         return int(16 + max(20 * len(tl), 20 + 18 * len(dl) + (6 + 18 * len(td) if td else 0)) + 10)
 
@@ -321,6 +324,15 @@ class Fiber(Tally, Base):
 
     def row_paint(self, ink, r, e, st):
         t = ink.t; c = col(ink, e); x = r.x(); sp = self._split(r.width())
+        if e["kind"] == "group":                             # the fine checks, folded into one node on the fibre
+            self._trunk(ink, r, None, None if e["open"] else r.center().y())
+            ink.dot(x + 12, r.center().y(), 11, c, None, .18); ink.dot(x + 12, r.center().y(), 6, c)
+            ink.tx(x + self.TX, r.center().y() - 10, e["title"], 15, t["text"], True)
+            x2 = x + self.TX + max(sp, ink.tw(e["title"], 15, True) + 24)
+            ink.tx(x2, r.center().y() - 9, e["act"], 13, t["accent"], True)
+            ink.chev(x2 + ink.tw(e["act"], 13, True) + 12, r.center().y(), e["open"], t["accent"])
+            ink.hl(x + self.TX, r.right(), r.bottom() - .5, t["border"], 1, .6)
+            return
         if st.sel:
             ink.rect(r.adjusted(22, 2, 0, -2), t["select"], None, 1, 6, .25)
         last = st.board.entries and st.board.entries[-1]["key"] == e["key"]

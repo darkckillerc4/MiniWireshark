@@ -215,7 +215,7 @@ class Board(QtWidgets.QAbstractScrollArea):
     def set_entries(self, entries, ctx=None):
         self.entries = entries
         self.ctx = ctx or {}
-        keys = {e["key"] for e in entries if e["kind"] == "row"}
+        keys = {e["key"] for e in entries if e["kind"] in ("row", "group")}
         self.sel &= keys
         if self.cur not in keys:
             self.cur = None

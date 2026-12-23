@@ -33018,6 +33018,9 @@ Type ¦ Type ¦ Tipo
 Severity ¦ Gravité ¦ Gravedad
 Device ¦ Appareil ¦ Dispositivo
 Show ¦ Afficher ¦ Mostrar
+Hide ¦ Masquer ¦ Ocultar
+1 check is fine ¦ 1 contrôle est en ordre ¦ 1 comprobación está bien
+%d checks are fine ¦ %d contrôles sont en ordre ¦ %d comprobaciones están bien
 Pause live updates ¦ Suspendre les mises à jour ¦ Pausar actualizaciones
 Source ¦ Source ¦ Fuente
 Group into episodes ¦ Regrouper en épisodes ¦ Agrupar en episodios
