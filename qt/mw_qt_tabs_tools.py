@@ -3016,6 +3016,11 @@ class HelpView(QtTab):
         html = [head_,
                 "".join("<p style='white-space:pre-wrap;line-height:150%%;margin:0 0 12px 0;%s'>%s</p>" % (voice, esc(para))
                         for para in re.split(r"\n\s*\n", body.strip()) if para.strip())]
+        refs = [t for _l, t, _a in (tp.get("show") or ()) if t != "tour"]
+        if c.st == "Root" and not c.beg and refs:       # a man page ends by naming where to go next (M-004); the buttons under it go there
+            mono = c.eng.font_css(c.st, "mono")
+            html.append("<div style='font-family:%s;font-size:13px;font-weight:700'>%s</div><p style='margin-left:32px;font-family:%s;font-size:14px'>%s</p>"
+                        % (mono, esc(T("SEE ALSO")), mono, esc(", ".join("%s(1)" % t for t in dict.fromkeys(refs)))))
         while self.show_bar.count():
             w = self.show_bar.takeAt(0).widget()
             if w is not None:
