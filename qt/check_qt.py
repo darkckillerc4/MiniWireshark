@@ -4415,7 +4415,39 @@ def n6_timeline_words(win):
     win.set_beginner(False)
 
 
-N6_CHECKS = [n6_idle_packets, n6_security_says, n6_help_layout, n6_filter_rows, n6_root_flags, n6_timeline_words]
+def n6_time_axes(win):
+    """uns-B-R2-01: Happening's lanes reach back to the oldest row on screen, not a fixed two minutes; imp-B-R2-06:
+    Studio's lanes keep 18 px at 1024; dvz-B-R2-12: Fiber draws counts as steps."""
+    sk, tm = sys.modules["mw_qt_tabs_tools_skin"], sys.modules["mw_qt_tabs_tools_time"]
+    n4_look(win, "Studio", "Dark", [])
+    win.resize(1024, 700); win.goto("feed"); pump(1200)
+    v = win.tabs["feed"].tree
+    dom = sk.studio_domain(v)
+    fr = [sk.studio_frac(v, i) for i in v.pm.items[:v.viewport().height() // sk.FEED_H["Studio"]] if not i.get("digest")]
+    if dom and dom[1] - dom[0] > 16 and fr and min(fr) > .5:
+        fail(f"Studio/feed: {dom[1] - dom[0]} s of lane and every mark in the last {100 * (1 - min(fr)):.0f} %")
+    win.goto("timeline"); pump(700)
+    h = win.tabs["timeline"].strip.height()
+    if (h - 44) / len(sk.LANES) < 18:
+        fail(f"Studio/1024/timeline: {(h - 44) / len(sk.LANES):.0f} px a lane")
+    n4_look(win, "Fiber", "Dark", [])
+    win.goto("timeline"); pump(700)
+    eng = qa.load_style_engine()
+    said, orig = [], eng.mono_path
+
+    def mono(*a, **k):
+        said.append(1)
+        return orig(*a, **k)
+    eng.mono_path = mono
+    try:
+        win.tabs["timeline"].strip.grab()
+    finally:
+        eng.mono_path = orig
+    if said:
+        fail("Fiber/timeline: event counts drawn as a smooth curve")
+
+
+N6_CHECKS = [n6_idle_packets, n6_security_says, n6_help_layout, n6_filter_rows, n6_root_flags, n6_timeline_words, n6_time_axes]
 
 
 def n6_checks(win):

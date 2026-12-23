@@ -616,7 +616,7 @@ class TimelineView(QtTab):
         bar = self.bar = toolbar(lay)
         self.q = QtWidgets.QLineEdit()
         self.q.setClearButtonEnabled(True)
-        self.q.setFixedWidth(150)
+        self.q.setFixedWidth(176)        # the hint whole in Fiber's round field too
         self.q.setPlaceholderText(T("Name or word"))       # a blank pill read as a loading skeleton (uns-A-R2-06)
         bar.addWidget(qa.field(T("Search:"), self.q))
         self.q.setAccessibleName(T("Search"))

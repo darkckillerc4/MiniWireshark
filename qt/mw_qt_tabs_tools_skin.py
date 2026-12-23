@@ -581,6 +581,7 @@ def f_blueprint(c, p, r, it, sel, hov, row):
 
 
 STUDIO_SPAN = 120           # the feed's lanes: the last two minutes, ending now
+STUDIO_SPANS = (16, 24, 40, 64, 80, STUDIO_SPAN)     # seconds: each divides into the ruler's eight steps
 STUDIO_MARK = 34            # the column the severity mark sits in, right of the clock time
 
 
@@ -601,12 +602,18 @@ def studio_geo(view, c, r):
 
 
 def studio_domain(view):
-    """(t0, t1) of the lanes: the Timeline's rows share the chart's own window above them; the feed shows the last two minutes. None until there is a chart."""
+    """(t0, t1) of the lanes: the Timeline's rows share the chart's own window above them; the feed's reaches back to
+    its oldest row on screen (a fixed two minutes held every mark in its last 40 px, uns-B-R2-01). None until there
+    is a chart."""
     if view.strip is not None:
         d = view.strip.data
         return (d.t0, d.t1) if d is not None else None
     now = clock_secs(qa.mw.fmt_clock(view.win.model.now()))
-    return (now - STUDIO_SPAN, now)
+    top = view.indexAt(QtCore.QPoint(4, 4)).row()
+    seen = view.pm.items[max(0, top):max(0, top) + view.viewport().height() // FEED_H["Studio"] + 1]
+    ages = [(now - i["t"]) % 86400 for i in seen if not i.get("digest") and "t" in i]
+    oldest = max([a for a in ages if a <= 43200] or [0])
+    return (now - next((s for s in STUDIO_SPANS if s >= oldest), STUDIO_SPAN), now)
 
 
 def studio_frac(view, it):
@@ -834,9 +841,12 @@ def head_feed(c, p, r, heads=("Who", "What happened"), view=None):
             marks = [(k / 8, span_word(span * (8 - k) / 8)) for k in range(8)]
         for frac, word in marks:
             xx = lx + 3 + (lw - 14) * frac + 4
-            c.eng.vline(p, xx, r.bottom() - 9, r.bottom() - 1, t["muted"], 1)
-            if xx + 4 + fm.horizontalAdvance(word) < lx + 7 + (lw - 14) - 11 - fm.horizontalAdvance(T("now")):      # never into "now"
-                tx(c, p, xx + 4, r.bottom() - 9, word, f, t["muted"])
+            c.eng.vline(p, xx, r.bottom() - (3 if view.strip is not None else 9), r.bottom() - 1, t["muted"], 1)     # under its word
+            # the Timeline's words stand on their ticks, as the chart's over them do (dvz-B-R2-11)
+            half = fm.horizontalAdvance(word) / 2
+            at = xx - half if view.strip is not None else xx + 4
+            if at >= lx and at + 2 * half < lx + 7 + (lw - 14) - 11 - fm.horizontalAdvance(T("now")):      # never into "now"
+                tx(c, p, at, r.bottom() - 11 if view.strip is not None else r.bottom() - 9, word, f, t["muted"])
         xx = lx + 3 + (lw - 14) + 4
         c.eng.vline(p, xx, r.bottom() - 14, r.bottom(), t["danger"], 2)
         tx(c, p, xx - 5, r.bottom() - 9, T("now"), f, t["text"], al="r")

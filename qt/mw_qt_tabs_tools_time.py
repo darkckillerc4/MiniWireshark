@@ -29,7 +29,7 @@ class Data:
 def height_for(st, short=False):
     """The chart's height; a short window gives some of it to the events under it (M-174)."""
     h = {"Blueprint": 150, "Studio": 150, "Root": 132, "Phosphor": 140}.get(st, 124)
-    return h - (34 if st == "Studio" else 24) if short else h
+    return h - (16 if st == "Studio" else 24) if short else h     # Studio keeps 18 px a lane (imp-B-R2-06)
 
 
 def clock(t):
@@ -242,14 +242,10 @@ def ch_scope(c, p, r, d, T):
 def ch_fiber(c, p, r, d, T):
     t = c.t
     plot, ymax = frame(c, p, r, d, grid=True)
-    bw = plot.width() / len(d.bins)
-    pts = [(plot.x() + i * bw + bw / 2,
-            plot.bottom() - plot.height() * s / ymax)
-           for i, s in enumerate(d.sums)]
-    path = c.eng.mono_path(pts)
+    path, bw, y = step_path(plot, ymax, d)          # counts per slice are steps: a curve drew half events between them (dvz-B-R2-12)
     fill = QtGui.QPainterPath(path)
-    fill.lineTo(pts[-1][0], plot.bottom())
-    fill.lineTo(pts[0][0], plot.bottom())
+    fill.lineTo(plot.right(), plot.bottom())
+    fill.lineTo(plot.x(), plot.bottom())
     fill.closeSubpath()
     g = QtGui.QLinearGradient(0, plot.y(), 0, plot.bottom())
     a = QtGui.QColor(t["accent"])
@@ -266,7 +262,7 @@ def ch_fiber(c, p, r, d, T):
     p.drawPath(path)
     for i, b_ in enumerate(d.bins):
         if b_[2] or b_[1]:
-            c.eng.dot(p, pts[i][0], pts[i][1], 4, t["danger"] if b_[2]
+            c.eng.dot(p, plot.x() + (i + .5) * bw, y(d.sums[i]), 4, t["danger"] if b_[2]
                       else t["warn_dot"], ring=t["bg"])
     ring_peak(c, p, plot, ymax, bw, d, t["accent"])
 
