@@ -2393,8 +2393,10 @@ class SecurityView(QtTab):
         other = stt.count - own_n                     # the rest of the overall count lives on other pages: say so, not "N in all"
         if stt.count and other > 0 and not never:
             head += " · " + (T("1 more on other pages") if other == 1 else T("%d more on other pages") % other)
-        if self.win._heads.get("security", ("", "", "", ""))[1:] != (head, stt.level):      # the page head states the same count as the card under it, never the overall total beside it
-            self.win.set_head("security", qa.split_emoji(self.win.tab_label("security"))[1], head, stt.level)
+        # the head's mark is this page's own result: an amber triangle beside "Nothing to look at here" said two things
+        level = stt.level if never else "danger" if own["danger"] else "warn" if own["warning"] else "ok"
+        if self.win._heads.get("security", ("", "", "", ""))[1:] != (head, level):      # the page head states the same count as the card under it, never the overall total beside it
+            self.win.set_head("security", qa.split_emoji(self.win.tab_label("security"))[1], head, level)
         sig = (tuple(shim.parts), bool(self.win.beginner_mode), head,
                self.win.style_name(), tuple(d.get("device") for d in cards))
         if sig == self._sig:

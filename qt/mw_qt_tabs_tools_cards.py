@@ -92,8 +92,9 @@ def parse(parts, beginner):
         elif cur is not None:
             cur[1].append((text, tags))
     cards = []
+    intro = {"What is this?", T("What is this?").strip()}     # the core writes its titles translated
     for title, lines in secs:
-        if title.lower().startswith("what is this"):
+        if title in intro:
             continue
         tags = {t for _x, ts in lines for t in ts}
         sev = sev_of(tags)
@@ -459,6 +460,15 @@ def counts(items):
     return n
 
 
+def chips_of(n):
+    """The counts a verdict shows: they add up to the number of checks (the notes are checks too)."""
+    out = [(T("Fine"), n["ok"], "ok"), (T("Worth a look"), n["warning"], "warning"),
+           (T("Check this"), n["danger"], "danger")]
+    if n["info"]:
+        out.append((T("Good to know"), n["info"], "info"))
+    return out
+
+
 def hero(c, p, r, it, sel, hov, row):
     st = key_of(c)
     t = c.t
@@ -468,8 +478,7 @@ def hero(c, p, r, it, sel, hov, row):
     col = sev_col(c, level)
     word_ = T("Check this") if level == "danger" else T("Worth a look") \
         if level == "warning" else T("Fine")
-    chips = [(T("Fine"), n["ok"], "ok"), (T("Worth a look"), n["warning"], "warning"),
-             (T("Check this"), n["danger"], "danger")]
+    chips = chips_of(n)
     e = c.eng
     tx = sk().tx
     if st == "Sleek":
@@ -514,7 +523,7 @@ def hero(c, p, r, it, sel, hov, row):
         tx(c, p, r.x() + 20, r.y() + 74, ", ".join("%d %s" % (k, a.lower()) for a, k, _s in chips if k), c.serif(15), t["muted"], r.width() - 40)
         e.hline(p, r.x(), r.right(), r.bottom() - 6, t["text"], 1)
     elif st == "Scope":
-        cw = (r.width() - 40) / 3
+        cw = (r.width() - 16 - 8 * len(chips)) / len(chips)
         for i, (lbl, k, sv) in enumerate(chips):
             g = QRectF(r.x() + 12 + i * (cw + 8), r.y() + 8, cw, r.height() - 16)
             e.paint_card(p, g, c.st, t, dark=c.dark)
@@ -537,7 +546,7 @@ def hero(c, p, r, it, sel, hov, row):
         ink = t["text"]
         low = r.height() < HERO_H["Blueprint"]             # the schedule's cells close up
         tx(c, p, r.x() + 14, r.y() + (12 if low else 14), T("SAFETY SCHEDULE"), c.mono(13, True), ink)
-        cw = (r.width() - 28) / 3
+        cw = (r.width() - 28) / len(chips)
         for i, (lbl, k, sv) in enumerate(chips):
             g = QRectF(r.x() + 14 + i * cw, r.y() + (26 if low else 32), cw, 66 if low else 70)
             e.box(p, g, None, ink, 1)

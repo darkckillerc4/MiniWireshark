@@ -3564,6 +3564,17 @@ def m4a_timeline_checks(win):
 
 def m4a_security_checks(win):
     """M-250: a finding about a known device carries "Show me which device", whole, inside its card; it opens that device."""
+    import mw_qt_tabs_tools_cards as C
+    counts = {"ok": 7, "warning": 1, "danger": 1, "info": 5}
+    if sum(k for _l, k, _s in C.chips_of(counts)) != sum(counts.values()):
+        fail("security: the verdict's counts do not add up to the number of checks")
+    win.goto("security"); pump(200)
+    view = win.tabs["security"]
+    with qa.gate():
+        view.refresh()
+    own = C.counts(view.text.pm.items)
+    if view.text.pm.items and not own["warning"] + own["danger"] and win.page_mark.level != "ok":
+        fail(f"security: the head's mark is {win.page_mark.level!r} beside 'nothing to look at here'")
     m = win.model
     key, dev = next((k, d) for k, d in m.registry.by_key.items() if d.ip and d.ip != m.gateway_ip)
     with qa.gate():
@@ -3584,6 +3595,9 @@ def m4a_security_checks(win):
                 view.refresh()
             pump(200)
             tag = f"{style or 'Legacy'}/{theme}/{w}/security"
+            intro = next(t for t, tags in view._page()[0].parts if "h1" in tags).strip()     # "What is this?", in any language
+            if any(it.get("raw") == intro for it in view.text.pm.items):
+                fail(f"{tag}: the page's own introduction is counted as a check (fr/es showed one more than English)")
             items = [it for it in view.text.pm.items if it.get("_btn") is not None]
             if not items:
                 fail(f"{tag}: no card offers 'Show me which device'")
