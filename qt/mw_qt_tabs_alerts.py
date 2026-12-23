@@ -148,7 +148,7 @@ class DetailCard(QtWidgets.QFrame):
         w = max(200, width - 4)
         seen = self.parts["seen"]; was = not seen.isHidden()
         seen.setVisible(True); self.lay.invalidate()
-        h = self.lay.totalHeightForWidth(w) + self.foot.heightForWidth(w) + 4 + 4 * 2
+        h = self.lay.totalHeightForWidth(w) + self.foot.heightForWidth(w) + 4 + 4 * 2 + (0 if note else 8)
         seen.setVisible(was)
         if note:
             h += self.note.heightForWidth(w - 28) + 8
@@ -164,7 +164,7 @@ class DetailCard(QtWidgets.QFrame):
         h = self.lay.totalHeightForWidth(w)
         if h <= 0:
             return
-        fixed = self.foot.heightForWidth(max(200, self.width() - 4)) + 8
+        fixed = self.foot.heightForWidth(max(200, self.width() - 4)) + 16      # margins, gaps and the note's foot margin
         if h + fixed > self.height() and self.height() > 100:
             seen.setVisible(False); self._spread(True); self.lay.invalidate()   # the steps take its column: fewer lines
             h = self.lay.totalHeightForWidth(w)
