@@ -186,8 +186,39 @@ class Ticket(QtWidgets.QWidget):
     def __init__(self, view):
         super().__init__()
         self.view = view
+        self.strip = False
         self.setFixedWidth(300)
         self.setAccessibleName(T("Selected packet"))
+
+    def sizeHint(self):                  # QTabWidget places a corner widget by this, not by its fixed size
+        return self.minimumSize() if self.strip and self.minimumWidth() else QtCore.QSize(300, 150)
+
+    def set_strip(self, on):
+        """A short window: the pass is one line (number, protocol, size, from and to)."""
+        self.strip = on
+        self.setMinimumSize(0, 0)
+        self.setMaximumSize(16777215, 16777215)
+        if not on:
+            self.setFixedWidth(300)
+        self.updateGeometry()
+        self.update()
+
+    def _paint_strip(self, p, c):
+        v, t, tx = self.view, c.t, sk().tx
+        W, H = self.width(), self.height()
+        ink = t["bg"] if not c.dark else t["text"]
+        tile = t["text"] if not c.dark else t["surf"]
+        c.eng.box(p, QRectF(0.5, 0.5, W - 1, H - 1), tile, t["border"] if c.dark else None, 1, 2)
+        i = v.table.currentIndex()
+        if not i.isValid() or i.row() >= len(v.model_.rows):
+            tx(c, p, 12, H / 2, T("No packet selected"), c.mono(12, True), ink, W - 24)
+            return
+        d = v.model_.rows[i.row()]
+        head = "%s %s   %s   %s B" % (T("No."), d["no"], str(d["proto"]).upper(), d["length"])
+        hw = sk().twid(head, c.mono(13, True))
+        tx(c, p, 10, H / 2, head, c.mono(13, True), ink, hw + 4)
+        rest = "%s \u2192 %s" % (v.addr(d["src_ip"], d["src_mac"]), v.addr(d["dst_ip"], d["dst_mac"]))
+        tx(c, p, 10 + hw + 18, H / 2, rest, c.mono(13, True), ink, W - hw - 38)
 
     def paintEvent(self, _ev):
         v = self.view
@@ -198,6 +229,10 @@ class Ticket(QtWidgets.QWidget):
         W, H = self.width(), self.height()
         ink = t["bg"] if not c.dark else t["text"]
         tile = t["text"] if not c.dark else t["surf"]
+        if self.strip:
+            self._paint_strip(p, c)
+            p.end()
+            return
         e.box(p, QRectF(0.5, 0.5, W - 1, H - 1), tile, t["border"] if c.dark else None, 1, 2)
         for y in range(10, H - 8, 12):              # the perforation along the right edge
             e.dot(p, W - 1, y, 2.2, t["bg"])

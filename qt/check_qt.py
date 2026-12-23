@@ -2687,27 +2687,39 @@ def fiber_router_checks(win):
 
 
 def packets_fit_checks(win):
-    """M-147: at 1024x700 the packet page shows six rows of packets, of fields and of bytes (a tab may hold two of them)."""
-    looks = ("Root", "Fiber", "Studio", "Phosphor", "Scope")
-    for style, theme, *_ in [x for x in LOOKS if x[0] in looks]:
-        cfg.set("appearance.mode", "Modern"); cfg.set("appearance.modern_style", style); cfg.set("appearance.theme", theme)
-        mw.set_modern("Modern", style); win.apply_style(); win.set_beginner(False)
-        for _ in range(2):
-            win.resize(1024, 700); pump(250)
-        win.goto("packets"); pump(600)
-        v = win.tabs["packets"]
-        v.follow.setChecked(False)
-        v.table.selectRow(v.model_.rowCount() - 1); pump(400)
-        t, d, h = v.table, v.detail, v.hex
-        rows = [("packets", t, t.rowHeight(0))]
-        if d.isVisible():
-            rows.append(("fields", d, d.sizeHintForRow(0)))
-        if h.isVisible():
-            rows.append(("bytes", h, h.fontMetrics().lineSpacing()))
-        for what, wd, rh in rows:
-            got = wd.viewport().height() // max(1, rh)
-            if got < 6:
-                fail(f"{style}/{theme}/1024x700/packets: {got} rows of {what}, under six ({wd.viewport().height()} px, row {rh}, widget {wd.height()}, mode {v._mode} {v._tier_now}, win {win.width()}x{win.height()}, min {wd.minimumHeight()}, parent {wd.parentWidget().height()} {type(wd.parentWidget()).__name__})")
+    """M-147: at 1024x700 and on a 1366x768 laptop the packet page shows six rows of packets, of fields and of bytes (a tab
+    may hold two of them), in every look; Signal's pass is on screen with room for its destination."""
+    for style, theme, *ux in LOOKS:
+        cfg.set("appearance.mode", "Modern" if style else "Legacy")
+        if style:
+            cfg.set("appearance.modern_style", style)
+        else:
+            cfg.set("appearance.ux", ux[0] if ux else "Old")
+        cfg.set("appearance.theme", theme)
+        mw.set_modern("Modern" if style else "Legacy", style or "Sleek"); win.apply_style(); win.set_beginner(False)
+        for w_, h_ in ((1024, 700), (1366, 768)):
+            for _ in range(2):
+                win.resize(w_, h_); pump(250)
+            win.goto("packets"); pump(600)
+            v = win.tabs["packets"]
+            v.follow.setChecked(False)
+            v.table.selectRow(v.model_.rowCount() - 1); pump(400)
+            t, d, h = v.table, v.detail, v.hex
+            tag = f"{style or 'Legacy'}/{theme}/{w_}x{h_}/packets"
+            rows = [("packets", t, t.rowHeight(0))]
+            if d.isVisible():
+                rows.append(("fields", d, d.sizeHintForRow(0)))
+            if h.isVisible():
+                rows.append(("bytes", h, h.fontMetrics().lineSpacing()))
+            for what, wd, rh in rows:
+                got = wd.viewport().height() // max(1, rh)
+                if got < 6:
+                    fail(f"{tag}: {got} rows of {what}, under six ({wd.viewport().height()} px, row {rh}, mode {v._mode} {v._tier_now}, win {win.width()}x{win.height()})")
+            if v._mode == "board":
+                k = v.ticket
+                if not k.isVisible() or not win.rect().contains(QtCore.QRect(k.mapTo(win, QtCore.QPoint(0, 0)), k.size())) \
+                        or k.width() < (480 if k.strip else 300) or k.height() < (20 if k.strip else 200):
+                    fail(f"{tag}: the pass is cut ({k.width()}x{k.height()}, strip {k.strip})")
 
 
 def bytes_columns_checks(win):
@@ -4255,6 +4267,12 @@ def check(win):
             n2_idle_start(win)
         app.quit()
         return
+    if os.environ.get("MW_N3_ONLY"):
+        for f in N3_CHECKS:
+            if not os.environ.get("MW_N3_PICK") or f.__name__ in os.environ["MW_N3_PICK"].split(","):
+                f(win)
+        app.quit()
+        return
     if os.environ.get("MW_M4A_ONLY"):
         for f in (m4a_device_checks, m4a_timeline_checks, m4a_security_checks, m4a_help_checks):
             f(win)
@@ -4568,6 +4586,9 @@ def check(win):
 
 
 N2_CHECKS = [n2_list_cuts, n2_alert_selected, n2_alert_words, n2_list_controls, n2_alert_marked, n2_health_head, n2_list_blank]
+
+
+N3_CHECKS = [packets_fit_checks]
 
 
 def main():

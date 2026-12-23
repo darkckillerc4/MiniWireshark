@@ -3064,7 +3064,10 @@ class Window(QtWidgets.QMainWindow):
             lbl.setText(T(full if wide else short))
             lbl.setVisible(True)
         self.cap_filter.setPlaceholderText(T("e.g. port 443"))
-        self.cap_filter.setFixedWidth(220 if wide else 120)      # a filter expression needs room to be read
+        # Legacy at 1024 in French: the long "Start" word needs the room, or it drops to a row of its own and costs the page one
+        tight = not self.style_name() and self.width() < 1100 and mw.CURRENT_LOCALE != "en"
+        self.cap_filter.setFixedWidth(220 if wide else 96 if tight else 120)      # a filter expression needs room to be read
+        self.iface_box.setMaximumWidth(150 if tight else 16777215)
         lead = getattr(self, "_lead", "")
         self.state_lead.setText(lead)
 
