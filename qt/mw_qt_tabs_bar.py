@@ -329,7 +329,7 @@ class StyleBar(QtWidgets.QWidget):
             return
         p = QtGui.QPainter(self); p.setRenderHint(QtGui.QPainter.Antialiasing)
         r = QtCore.QRectF(self.rect()); w, h = r.width(), r.height()
-        line, acc, txt, mut = col(t, "line"), col(t, "accent"), col(t, "text"), col(t, "muted")
+        line, acc, txt = col(t, "line"), col(t, "accent"), col(t, "text")
         if k == "Signal":                                 # board header: filled strip, heavy left block, rule
             p.fillRect(r, alpha(acc, .16)); p.fillRect(QtCore.QRectF(0, 0, 6, h), acc)
             p.fillRect(QtCore.QRectF(0, h - 2, w, 2), txt)
