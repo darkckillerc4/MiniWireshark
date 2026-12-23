@@ -29,7 +29,7 @@ def look(win=None):
 
 
 def sys_word(k):
-    return {"danger": T("Needs attention"), "warning": T("Worth a look"), "info": T("Good to know"), "ok": T("Fine"), "unknown": T("Not checked")}.get(k, "")
+    return {"danger": T("Check this"), "warning": T("Worth a look"), "info": T("Good to know"), "ok": T("Fine"), "unknown": T("Not checked")}.get(k, "")
 
 
 def sevcol(t, k):
@@ -215,7 +215,8 @@ class Board(QtWidgets.QAbstractScrollArea):
     def set_entries(self, entries, ctx=None):
         self.entries = entries
         self.ctx = ctx or {}
-        keys = {e["key"] for e in entries if e["kind"] == "row"}
+        kept = ("row", "group") if self.view == "health" else ("row",)     # Health's fold row keeps the keyboard where it is
+        keys = {e["key"] for e in entries if e["kind"] in kept}
         self.sel &= keys
         if self.cur not in keys:
             self.cur = None

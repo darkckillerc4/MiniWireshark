@@ -381,7 +381,7 @@ class HealthView(QtTab):
         if stale:
             detail = detail.strip().rstrip(".") + ". " + stale
         self.win.set_head("health", title, detail.strip(), level)
-        sig = (tuple(rows), live, self._open, bool(self.win.beginner_mode), self._why)
+        sig = (tuple(rows), live, self._open, bool(self.win.beginner_mode), self._why, board().look()[1])
         if sig == self._sig:
             return
         self._sig = sig
@@ -412,8 +412,21 @@ class HealthView(QtTab):
         att = [r for r in rows if r[1] in ("danger", "warning")]; unk = [r for r in rows if r[1] == "unknown"]
         ok = [r for r in rows if r[1] == "ok"]; info = [r for r in rows if r[1] == "info"]
         stale_n = sum(1 for r in unk if r[0] in self._stale)
-        for key, ttl, grp in (("att", T("Needs attention (%d)"), att), ("unk", T("Last results, not checked now (%d)") if stale_n else T("Not checked (%d)"), unk), ("ok", T("Fine (%d)"), ok + info)):
-            if grp:
+        fold = beg and board().look()[1] == "Fiber"
+        sects = [("att", T("Needs attention (%d)"), att), ("unk", T("Last results, not checked now (%d)") if stale_n else T("Not checked (%d)"), unk), ("ok", T("Fine (%d)"), ok + info)]
+        if fold:
+            sects.insert(1, sects.pop())                     # the one folded row stays on the first screen
+        for key, ttl, grp in sects:
+            if grp and key == "ok" and fold:
+                # M-134: a Beginner's Fiber page folds the fine checks into one row; what needs attention stays open
+                say = T("1 check is fine") if len(grp) == 1 else T("%d checks are fine") % len(grp)
+                ents.append(dict(kind="group", key="g:ok", sev="ok", title=say, open=self._open,
+                                 act=T("Hide") if self._open else T("Show"), tip="",
+                                 # a row's other fields too: another look may lay this entry out before the page rebuilds
+                                 detail="", todo="", n=0, i=0, beg=True, stale=False, idle=False, last=""))
+                if self._open:
+                    ents += [mk(*r) for r in grp]
+            elif grp:
                 ents.append(dict(kind="head", key="h:" + key, title=ttl % len(grp), beg=beg, stale=key == "unk" and bool(stale_n)))
                 ents += [mk(*r) for r in grp]
         self.list.set_entries(ents, dict(counts=cnt, total=n, stale=stale_n, last_ok=stale_ok))

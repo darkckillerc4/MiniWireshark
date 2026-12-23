@@ -72,6 +72,7 @@ class WebsitesView(NetView):
                                                 "Content", "Uncategorised"], "Category", adv=True)
         self.sort = self.combo(fl, "Sort:", list(self.SORTS), "Sort websites", adv=True)
         self.local = self.later(fl, "Local services")
+        fl.keep_together(self.sort, self.local)              # M-094: never "Local services" alone on a line
         self.q.setMinimumWidth(170)
         for c in (self.dev, self.src, self.ev, self.enc, self.cat, self.sort):     # M-094: one row, not two
             self._snug(c)

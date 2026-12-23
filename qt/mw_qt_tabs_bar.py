@@ -205,6 +205,7 @@ class Cell(QtWidgets.QWidget):
 
     def __init__(self, bar, widget, caption, k, frame):
         super().__init__(bar)
+        self.bar = bar
         self.k, self.frame, self.widget = k, frame, widget
         self.setObjectName("sbcell")
         stack = bool(caption) and k in CAPTION_STACK
@@ -221,7 +222,7 @@ class Cell(QtWidgets.QWidget):
 
     def release(self):
         self.layout().removeWidget(self.widget)
-        self.widget.setParent(self.parentWidget())
+        self.widget.setParent(self.bar)          # not the holder of a kept-together pair: that one is deleted
         self.widget.hide()
         self.hide()
         self.setParent(None)
@@ -258,6 +259,7 @@ class StyleBar(QtWidgets.QWidget):
         self.view = view
         self.items = []                         # dict(w, role, adv, cap, ess)
         self.cells, self.deco = [], []
+        self.pairs = []                         # (first, second): controls that wrap to the next line together
         self._lk = None
         self._beg = False
         self.flow = qa.FlowLayout(self, spacing=8)
@@ -284,6 +286,10 @@ class StyleBar(QtWidgets.QWidget):
 
     def addStretch(self, _n=0):
         pass
+
+    def keep_together(self, a, b):
+        """`a` and `b` (neighbours in the bar) stand on one line: the pair wraps as one item."""
+        self.pairs.append((a, b)); self._lk = None
 
     def mark(self, widget, adv=None, essential=None):
         for it in self.items:
@@ -390,6 +396,7 @@ class StyleBar(QtWidgets.QWidget):
             lbl = QtWidgets.QLabel(lead); lbl.setObjectName("sblead"); self.deco.append(lbl)
             lbl.setParent(self); self.flow.addWidget(lbl); lbl.show()
         seg_cell = None
+        holders = {}                              # pair index -> the widget that holds both cells
         for it in items:
             w, role = it["w"], it["role"]
             hidden = self._beg and role not in ("filter", "count") and not it["ess"]
@@ -434,7 +441,17 @@ class StyleBar(QtWidgets.QWidget):
                 continue
             cell = Cell(self, w, cap, k, use_frame)
             self.cells.append(cell)
-            self.flow.addWidget(cell)
+            n = next((i for i, pair in enumerate(self.pairs) if any(x is w or w.isAncestorOf(x) for x in pair)), None)
+            if n is None:
+                self.flow.addWidget(cell)
+            else:
+                if n not in holders:
+                    holders[n] = box = QtWidgets.QWidget(self); box.setObjectName("sbpair")
+                    bl = QtWidgets.QHBoxLayout(box); bl.setContentsMargins(0, 0, 0, 0); bl.setSpacing(sp)
+                    self.deco.append(box); self.flow.addWidget(box); box.setVisible(not hidden)
+                holders[n].layout().addWidget(cell, 0, Qt.AlignBottom if k in CAPTION_STACK else Qt.AlignVCenter)     # level with the field, not its caption
+                if not hidden:
+                    holders[n].setVisible(True)
             cell.setVisible(not hidden)
             w.setVisible(not hidden)
         self.updateGeometry()

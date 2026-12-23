@@ -7,6 +7,7 @@ import sys
 import time
 
 from PySide6.QtCore import QRectF
+from PySide6.QtGui import QFontMetricsF
 
 from mw_qt_app import T
 
@@ -46,14 +47,19 @@ def tone(t, e):
     return B().sevcol(t, k)
 
 
+SEV_WORDS = {"DANGER": "Check this", "WARNING": "Worth a look", "INFO": "Good to know"}    # M-258: the words of Security and Health
+
+
 def wordof(e):
-    return {"DANGER": T("Danger"), "WARNING": T("Warning"), "INFO": T("Info")}[e["sev"]]
+    return T(SEV_WORDS[e["sev"]])
 
 
-def tagword(e, n=9):
-    """The severity word for a narrow cell: "Avertissement" becomes "Avert." instead of being elided."""
-    w = wordof(e)
-    return w if len(w) <= n else T("Warn.")
+def words_w(px, bold=False, role=None, upper=False, least=0):
+    """The width of the widest level word (also "Seen", "Joined") in the shown language: cells are sized to it, never cut."""
+    eng, style, _d, _t = B().look()
+    fm = QFontMetricsF(eng.font(style, px, bold, role=role))
+    say = [T(w) for w in SEV_WORDS.values()] + [T("Seen"), T("Joined")]
+    return int(max([least] + [fm.horizontalAdvance(w.upper() if upper else w) + 2 for w in say]))
 
 
 def meta(e):
@@ -121,10 +127,11 @@ class Sleek(Base):
         ink.e.paint_elevation(ink.p, r, ink.style, t, 1 if s else 0, 12, ink.dark)
         ink.rect(r, t["warn_bg"] if s and e["sev"] == "WARNING" else t["danger_bg"] if s else t["surf"],
                  t["select"] if st.sel else t["border"], 2 if st.sel else 1, 12)
-        cy = r.y() + 22
+        one = not s and not meta(e)                       # a one-line row: its mark and time sit level with the title
+        cy = r.y() + (15 if one else 22)
         ink.chev(r.x() + 20, cy, e.get("open"), t["muted"]) if e.get("group") else ink.sev(r.x() + 14, cy, e["sev"])
         ink.tx(r.x() + 44, r.y() + (11 if s else 6), e["title"], 14, t["text"], s or e.get("group"), w=r.width() - 130)
-        ink.tx(r.right() - 14, r.y() + 12, e["ago"], 12, t["muted"], align="r", num=True)
+        ink.tx(r.right() - 14, r.y() + (7 if one else 12), e["ago"], 12, t["muted"], align="r", num=True)
         if s:
             h = ink.para(r.x() + 44, r.y() + 36, e["meaning"], 13, t["text"], r.width() - 64, 2)
             buttons(ink, r.x() + 44, r.y() + 40 + h, e, r.width() - 60)
@@ -143,10 +150,14 @@ class Signal(Base):
     def decor(self, ink, board, W, H):
         t = ink.t
         ink.rect(QRectF(0, 0, W, 28), t["text"])
-        x1, x2, x3 = 18, 130, W * .70
+        x1, x2, x3 = 18, self._tx0(), W * .70
         where = any(x.get("who") for x in board.entries)
         for x, s in ((x1, T("STATUS")), (x2, T("WHAT HAPPENED")), (x3, T("WHERE") if where else ""), (W - 16, T("WHEN"))):
             ink.tx(x, 6, s.upper(), 12, t["bg"], True, "mono", align="r" if x == W - 16 else "l")
+
+    @staticmethod
+    def _tx0():
+        return 18 + words_w(13, True, "mono", True, 84) + 16 + 12      # tag, then the words column
 
     def head_paint(self, ink, r, e, st):
         t = ink.t
@@ -160,21 +171,22 @@ class Signal(Base):
         if st.sel:
             ink.rect(QRectF(0, y, W, r.height()), t["select"], None, 1, 0, 0.35)
         ink.hl(0, W, r.bottom() - 0.5, t["text"], 1, 0.3)
-        blk = QRectF(18, y + 6, 100, 24)
-        if s:
-            ink.rect(blk, c)
-            ink.tx(blk.x() + 8, blk.y() + 4, tagword(e).upper(), 13, on(c, t), True, "mono", w=88)
+        tx = self._tx0()
+        blk = QRectF(18, y + 6, tx - 18 - 12, 24)
+        if s:                                            # outlined, in the level's colour: only buttons are filled
+            ink.rect(blk, None, c, 2)
+            ink.tx(blk.x() + 8, blk.y() + 4, wordof(e).upper(), 13, t["text"], True, "mono", w=blk.width() - 12)
         elif e.get("group") or e["ack"] or e["sev"] != "INFO":
             ink.rect(blk, None, t["text"], 1)
-            ink.tx(blk.x() + 8, blk.y() + 4, (T("Seen") if e["ack"] else tagword(e)).upper() if not e.get("group") else T("Joined").upper(), 13, t["text"], False, "mono", w=88)
+            ink.tx(blk.x() + 8, blk.y() + 4, (T("Seen") if e["ack"] else wordof(e)).upper() if not e.get("group") else T("Joined").upper(), 13, t["text"], False, "mono", w=blk.width() - 12)
         if e.get("group"):
-            ink.chev(136, y + 18, e.get("open"), t["text"])
-        ink.tx(130 + (14 if e.get("group") else 0), y + 8, e["title"], 14, t["text"], s, w=W * .70 - 150)
+            ink.chev(tx + 6, y + 18, e.get("open"), t["text"])
+        ink.tx(tx + (14 if e.get("group") else 0), y + 8, e["title"], 14, t["text"], s, w=W * .70 - 150)
         ink.tx(W * .70, y + 9, e["who"], 13, t["text"], False, "mono", w=W * .30 - 100)
         ink.tx(W - 16, y + 9, e["when"], 13, t["text"], False, "mono", align="r", num=True)
         if s:
-            h = ink.para(130, y + 34, e["meaning"], 13, t["text"], W * .6, 2)
-            buttons(ink, 130, y + 38 + h, e, W)
+            h = ink.para(tx, y + 34, e["meaning"], 13, t["text"], W * .6, 2)
+            buttons(ink, tx, y + 38 + h, e, W)
 
 
 # --------------------------------------------------------------------------- Atlas: the log book
@@ -240,11 +252,12 @@ class Scope(Base):
         ink.rect(r.adjusted(4, 4, -4, -4), None, t["border"], 1)
         t0, t1 = c.get("t0", time.time() - 3600), c.get("t1", time.time())
         span = max(t1 - t0, 60)
-        px0, px1 = r.x() + 92, r.right() - 16
-        for i, (k, lab) in enumerate((("DANGER", T("Danger")), ("WARNING", T("Warning")), ("INFO", T("Info")))):
+        lw = words_w(12, True, "mono", True, 70)
+        px0, px1 = r.x() + 22 + lw, r.right() - 16
+        for i, k in enumerate(("DANGER", "WARNING", "INFO")):
             y = r.y() + 26 + i * 28
             ink.hl(px0, px1, y, t["muted"], 1, 0.35, [2, 4])
-            ink.tx(r.x() + 14, y - 8, (lab if len(lab) <= 9 else T("Warn.")).upper(), 12, t["accent"], True, "mono", w=70)
+            ink.tx(r.x() + 14, y - 8, T(SEV_WORDS[k]).upper(), 12, t["accent"], True, "mono", w=lw)
         for i in range(0, 11):
             x = px0 + (px1 - px0) * i / 10
             ink.vl(x, r.y() + 12, r.bottom() - 22, t["muted"], 1, 0.18)
@@ -334,8 +347,8 @@ class Blueprint(Base):
     def cx(self, W):
         w = W - 2 * self.m
         if self._beg:                    # no REV column for a Beginner: it is drawing jargon
-            return [self.m, self.m, self.m, self.m + 116, self.m + w * .78, self.m + w]
-        return [self.m, self.m + 54, self.m + 54, self.m + 170, self.m + w * .78, self.m + w]
+            return [self.m, self.m, self.m, self.m + words_w(13, True, least=104) + 14, self.m + w * .78, self.m + w]
+        return [self.m, self.m + 54, self.m + 54, self.m + 54 + words_w(13, True, least=104) + 14, self.m + w * .78, self.m + w]
 
     def decor(self, ink, board, W, H):
         t = ink.t; self._beg = bool(board.ctx.get("beg")); c = self.cx(W)
@@ -416,7 +429,8 @@ class Studio(Base):
                 ink.chev(rx - 4, r.y() + 20, e.get("open"), t["muted"]); rx -= 28
             ago = ink.tw(e["ago"], 12)
             ink.tx(rx, r.y() + 12, e["ago"], 12, t["muted"], num=True, align="r")
-            ink.tx(r.x() + 96, r.y() + 10, e["title"], 14, t["text"], False, w=max(40, r.width() - 96 - ago - 52))
+            tx = 16 + words_w(12, True, least=66) + 14
+            ink.tx(r.x() + tx, r.y() + 10, e["title"], 14, t["text"], False, w=max(40, r.width() - tx - ago - 52))
             return
         ink.e.paint_elevation(ink.p, r, ink.style, t, 1, 6, ink.dark)
         ink.rect(r, t["surf"], t["select"] if st.sel else t["border"], 2 if st.sel else 1.2, 6)
@@ -503,7 +517,7 @@ class Root(Base):
     _beg = False
 
     def _tx(self):
-        return 224 if self._beg else 176
+        return 86 + words_w(14, True, "mono", least=132) + 6 if self._beg else 176
 
     def rh(self, e, cw, board):
         self._beg = bool(board.ctx.get("beg"))
@@ -527,7 +541,7 @@ class Root(Base):
             fg = t["text"] if e["sev"] != "INFO" else t["muted"]
         ink.tx(r.x(), y + 2, e["when"], 14, fg if st.sel else t["muted"], False, "mono", num=True, w=80)
         if self._beg:                       # plain words for a Beginner, not a log level
-            lvl = (T("Seen") if e["ack"] else {"DANGER": T("Danger"), "WARNING": T("Warning"), "INFO": T("Info")}[e["sev"]]).lower()
+            lvl = (T("Seen") if e["ack"] else wordof(e)).lower()
             ink.tx(r.x() + 86, y + 2, lvl, 14, col, e["sev"] != "INFO", "mono", w=self._tx() - 92)
         else:
             ink.tx(r.x() + 86, y + 2, ("[!]" if e["sev"] != "INFO" else " - ") + " " + (lvl if not e["ack"] else "ok  "), 14, col, e["sev"] != "INFO", "mono")
@@ -547,7 +561,7 @@ class Phosphor(Base):
     _beg = False
 
     def _tx(self):
-        return 150 if self._beg else 76
+        return words_w(14, True, "mono", True, 140) + 10 if self._beg else 76
 
     def rh(self, e, cw, board):
         self._beg = bool(board.ctx.get("beg"))
@@ -578,7 +592,7 @@ class Phosphor(Base):
             fg = t["muted"]
         tag = "[!]" if e["sev"] == "DANGER" else "[?]" if e["sev"] == "WARNING" else "[i]"
         if self._beg:                        # a plain word, not a list number and a bracket code
-            ink.tx(r.x(), y + 4, (T("Seen") if e["ack"] else {"DANGER": T("Danger"), "WARNING": T("Warning"), "INFO": T("Info")}[e["sev"]]).upper(), 14, fg, True, "mono", w=140)
+            ink.tx(r.x(), y + 4, (T("Seen") if e["ack"] else wordof(e)).upper(), 14, fg, True, "mono", w=self._tx() - 10)
         else:
             ink.tx(r.x(), y + 4, "%02d" % e.get("num", e["n"]), 14, fg, False, "mono", num=True)
             ink.tx(r.x() + 34, y + 4, tag, 14, fg, True, "mono")

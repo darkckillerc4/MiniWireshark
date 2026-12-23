@@ -338,7 +338,7 @@ class DetailCard(QtWidgets.QFrame):
 
     def show_entry(self, e, steps, meaning, seen, act, ackd):
         self.key = e["key"]
-        self.sev.setText(T({"DANGER": "Danger", "WARNING": "Warning", "INFO": "Info"}[e["sev"]]) + "  ·  " + e["ago"])
+        self.sev.setText(T({"DANGER": "Check this", "WARNING": "Worth a look", "INFO": "Good to know"}[e["sev"]]) + "  ·  " + e["ago"])
         sure = T("How sure: %s") % T(e["conf"]) if e["conf"] else ""
         if self.place == "bottom" and sure:          # a sheet is short: one line, not two
             self.sev.setText(self.sev.text() + "  ·  " + sure)
@@ -384,7 +384,7 @@ class AlertsView(QtTab):
     name = "alerts"
     page_head = True
 
-    SEVS = (("All", "All"), ("DANGER", "Danger"), ("WARNING", "Warning"), ("INFO", "Info"))
+    SEVS = (("All", "All"), ("DANGER", "Check this"), ("WARNING", "Worth a look"), ("INFO", "Good to know"))
 
     def build(self):
         lay = QtWidgets.QVBoxLayout(self)

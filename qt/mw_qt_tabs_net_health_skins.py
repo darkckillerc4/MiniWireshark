@@ -5,6 +5,7 @@ Not one of them reuses the Alerts row: Health is a panel of readings, not a list
 """
 import sys
 
+from PySide6.QtGui import QFontMetricsF
 from PySide6.QtCore import QRectF, Qt
 
 from mw_qt_app import T
@@ -24,7 +25,7 @@ def word(k):
         if k.get("stale") and k["sev"] == "unknown":
             return T("Was fine") if k.get("last") else ""      # the section title says "not checked now" once; a row shows its last result, dimmed
         k = k["sev"]
-    return {"danger": T("Needs attention"), "warning": T("Worth a look"), "info": T("Good to know"), "ok": T("Fine"), "unknown": T("Not checked")}[k]
+    return {"danger": T("Check this"), "warning": T("Worth a look"), "info": T("Good to know"), "ok": T("Fine"), "unknown": T("Not checked")}[k]
 
 
 def loud(e):
@@ -87,8 +88,9 @@ class Tally:
     """M-046: the proportion behind "10 fine, 1, 4 not checked": one cell per check, drawn on the first section's rule."""
     def decor(self, ink, board, W, H):
         super().decor(ink, board, W, H)
-        rows = [e for e in board.entries if e["kind"] != "head"]
-        self._tally = sorted((e["sev"] for e in rows), key=lambda k: ("danger", "warning", "info", "ok", "unknown").index(k))
+        cnt = board.ctx.get("counts", {})                      # every check, also the ones folded into one row
+        cnt = dict(cnt, ok=cnt.get("ok", 0) + cnt.get("info", 0), info=0)
+        self._tally = [k for k in ("danger", "warning", "ok", "unknown") for _ in range(cnt.get(k, 0))]
         self._first = next((e["title"] for e in board.entries if e["kind"] == "head"), None)
 
     def rule_end(self, ink, r, e, title_w):
@@ -288,7 +290,7 @@ class Fiber(Tally, Base):
         return max(120, cw - self.TX - 10)
 
     def _split(self, cw):
-        return int(self._cw(cw) * .34)
+        return min(300, int(self._cw(cw) * .34))               # title and finding stay one glance apart on a wide page
 
     def _ls(self, e, cw):
         sp = self._split(cw); w2 = self._cw(cw) - sp - 12
@@ -299,6 +301,8 @@ class Fiber(Tally, Base):
         return 30
 
     def rh(self, e, cw, board):
+        if e["kind"] == "group":
+            return 48
         tl, dl, td = self._ls(e, cw)
         return int(16 + max(20 * len(tl), 20 + 18 * len(dl) + (6 + 18 * len(td) if td else 0)) + 10)
 
@@ -321,6 +325,15 @@ class Fiber(Tally, Base):
 
     def row_paint(self, ink, r, e, st):
         t = ink.t; c = col(ink, e); x = r.x(); sp = self._split(r.width())
+        if e["kind"] == "group":                             # the fine checks, folded into one node on the fibre
+            self._trunk(ink, r, None, None if e["open"] else r.center().y())
+            ink.dot(x + 12, r.center().y(), 11, c, None, .18); ink.dot(x + 12, r.center().y(), 6, c)
+            ink.tx(x + self.TX, r.center().y() - 10, e["title"], 15, t["text"], True)
+            x2 = x + self.TX + max(sp, ink.tw(e["title"], 15, True) + 24)
+            ink.tx(x2, r.center().y() - 9, e["act"], 13, t["accent"], True)
+            ink.chev(x2 + ink.tw(e["act"], 13, True) + 12, r.center().y(), e["open"], t["accent"])
+            ink.hl(x + self.TX, r.right(), r.bottom() - .5, t["border"], 1, .6)
+            return
         if st.sel:
             ink.rect(r.adjusted(22, 2, 0, -2), t["select"], None, 1, 6, .25)
         last = st.board.entries and st.board.entries[-1]["key"] == e["key"]
@@ -482,7 +495,8 @@ class Swiss(Base):
         off = 0 if self._lab(e) else 18
         if not self._det(e) and not tail(e):
             return 48 + 22 * tl - off      # a check that has not run: its name only
-        return 76 + 22 * tl - off + 18 * (len(self.wrapped(None, self._det(e), 13, cw - 14, 2)) - 1) + (22 if tail(e) else 0)
+        td = len(self.wrapped(None, T("What to do") + ": " + e["todo"], 13, cw - 14, 3, None, True)) if tail(e) else 0
+        return 76 + 22 * tl - off + 18 * (len(self.wrapped(None, self._det(e), 13, cw - 14, 2)) - 1) + (22 + 18 * (td - 1) if td else 0)
 
     def _counts(self, board):
         c = {}
@@ -527,7 +541,8 @@ class Swiss(Base):
         dy = 22 * (len(tls) - 1)
         h = ink.para(r.x() + (14 if loud(e) else 0), r.y() + 54 - off + dy, self._det(e), 13, t["muted"] if not loud(e) else t["text"], r.width() - 14, 2)
         if tail(e):
-            ink.tx(r.x() + 14, r.y() + 58 - off + dy + h, T("What to do") + ": " + e["todo"], 13, t["text"], True, w=r.width() - 14)
+            self.multi(ink, r.x() + 14, r.y() + 58 - off + dy + h, self.wrapped(None, T("What to do") + ": " + e["todo"], 13, r.width() - 14, 3, None, True),
+                       13, t["text"], 18, True)          # the advice wraps, never cut
 
 
 # ---------------------------------------------------------------- Root: systemctl status
@@ -617,7 +632,7 @@ class Phosphor(Base):
         if k == "unknown" and e.get("stale") and e.get("last"):
             tag = "[ ok ]"                            # fine at its last check (lower case: a reading, not live) vs "[ -- ]": never checked
         if e.get("beg"):                              # plain words for a beginner, not a log level
-            tag = {"danger": T("Needs attention"), "warning": T("Worth a look"), "ok": T("Fine"), "info": T("Good to know"),
+            tag = {"danger": T("Check this"), "warning": T("Worth a look"), "ok": T("Fine"), "info": T("Good to know"),
                    "unknown": (T("Was fine") if e.get("last") else T("Never checked")) if e.get("stale") else T("Not checked")}[k].upper()
         fg = t["text"]
         if st.sel or loud(e):
@@ -648,8 +663,21 @@ def mix_hex(a, b, f):
 class Classic(Base):
     m, gap, head_h, top, bottom = 0, 0, 28, 0, 8
 
+    @staticmethod
+    def name_w(board):
+        """M-212: the name column takes the widest check name (in the shown language), never a cut one."""
+        eng, style, _d, _t = B().look()
+        fm = QFontMetricsF(eng.font(style, 13, True))
+        return int(max([252] + [fm.horizontalAdvance(x["title"]) + 8 for x in board.entries if x["kind"] == "row"]))
+
+    @staticmethod
+    def word_w(board):
+        eng, style, _d, _t = B().look()
+        fm = QFontMetricsF(eng.font(style, 13, True))
+        return int(max([132] + [fm.horizontalAdvance(word(x)) + 8 for x in board.entries if x["kind"] == "row"]))
+
     def rh(self, e, cw, board):
-        n = max(1, self.nlines(board, e, 13, cw - 460, 3))
+        n = max(1, self.nlines(board, e, 13, cw - 76 - self.word_w(board) - self.name_w(board), 3))
         return 16 + 18 * n + (22 if tail(e) else 0) + (0 if n > 1 or tail(e) else 2)
 
     def head_paint(self, ink, r, e, st):
@@ -663,11 +691,13 @@ class Classic(Base):
             ink.rect(QRectF(0, y, W, r.height()), mix_hex(t["bg"], t["select"], .22), t["select"], 1, 0)
         ink.hl(0, W, r.bottom() - .5, t["border"], 1, .6)
         ink.sev(12, y + 17, e["sev"], False, 16)
-        ink.tx(36, y + 8, word(e), 13, col(ink, e), True, w=132)
-        ink.tx(180, y + 8, e["title"], 13, t["text"], True, w=252)
-        h = ink.para(440, y + 8, e["detail"], 13, t["muted"] if e["sev"] in ("ok", "unknown") else t["text"], W - 460, 3)
+        sw, nw = self.word_w(st.board), self.name_w(st.board)
+        x1 = 48 + sw; x2 = x1 + nw + 8
+        ink.tx(36, y + 8, word(e), 13, col(ink, e), True, w=sw)
+        ink.tx(x1, y + 8, e["title"], 13, t["text"], True, w=nw)
+        h = ink.para(x2, y + 8, e["detail"], 13, t["muted"] if e["sev"] in ("ok", "unknown") else t["text"], W - x2 - 20, 3)
         if tail(e):
-            ink.tx(180, y + 12 + max(h, 18), T("What to do") + ": " + e["todo"], 13, t["text"], False, w=W - 200)
+            ink.tx(x1, y + 12 + max(h, 18), T("What to do") + ": " + e["todo"], 13, t["text"], False, w=W - x1 - 20)
 
 
 SKINS = {"": Classic, "Sleek": Sleek, "Signal": Signal, "Atlas": Atlas, "Scope": Scope, "Fiber": Fiber, "Blueprint": Blueprint,
