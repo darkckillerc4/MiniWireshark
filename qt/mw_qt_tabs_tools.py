@@ -753,6 +753,15 @@ class TimelineView(QtTab):
     # (short pause word?, search width, device box min/max), from roomy to tight
     FILTER_FITS = ((False, 150, 150, 200), (True, 150, 150, 200), (True, 110, 120, 150), (True, 70, 90, 110))
 
+    def _dev_need(self):
+        """The width at which the box's default choice, All devices, is whole (es was cut mid-letter)."""
+        box = self.dev_box
+        box.ensurePolished()
+        opt = QtWidgets.QStyleOptionComboBox()
+        box.initStyleOption(opt)
+        field = box.style().subControlRect(QtWidgets.QStyle.CC_ComboBox, opt, QtWidgets.QStyle.SC_ComboBoxEditField, box)
+        return box.fontMetrics().horizontalAdvance(box.itemText(0)) + max(0, box.width() - field.width()) + 6
+
     def _fit_filters(self):
         """One row of filters where it can be one (M-080, also in French and Spanish): the words and boxes tighten
         step by step before anything wraps. Nothing is hidden."""
@@ -765,8 +774,9 @@ class TimelineView(QtTab):
             self.pause.setText(T("pause") if short else T("Pause live updates"))
             self.pause.setAccessibleName(T("Pause live updates"))
             self.q.setFixedWidth(search)
-            self.dev_box.setMinimumWidth(lo)
-            self.dev_box.setMaximumWidth(hi)
+            need = self._dev_need()
+            self.dev_box.setMinimumWidth(max(lo, need))
+            self.dev_box.setMaximumWidth(max(hi, need))
             for w in cells:
                 for part in [w] + w.findChildren(QtWidgets.QWidget):
                     if part.layout() is not None:

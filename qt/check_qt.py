@@ -3698,6 +3698,24 @@ def selected_row_checks(win):
                 fail(f"Legacy-{theme} {name}: selected row words under 4.5:1 or not drawn: {bad}")
 
 
+def device_box_checks(win):
+    """imp-A-R2-05: the Timeline's device box writes All devices whole at 1024 px in every look."""
+    for style, theme, *ux in LOOKS:
+        cfg.set("appearance.mode", "Modern" if style else "Legacy")
+        if style:
+            cfg.set("appearance.modern_style", style)
+        cfg.set("appearance.theme", theme)
+        mw.set_modern("Modern" if style else "Legacy", style or "Sleek"); win.apply_style()
+        win.set_beginner(False); win.resize(1024, 700); win.goto("timeline"); pump(250)
+        box = win.tabs["timeline"].dev_box
+        opt = QtWidgets.QStyleOptionComboBox()
+        box.initStyleOption(opt)
+        field = box.style().subControlRect(QtWidgets.QStyle.CC_ComboBox, opt, QtWidgets.QStyle.SC_ComboBoxEditField, box)
+        need = box.fontMetrics().horizontalAdvance(box.itemText(0))
+        if box.isVisible() and box.currentIndex() == 0 and field.width() < need:
+            fail(f"{style or 'Legacy'}-{theme} timeline 1024: '{box.itemText(0)}' cut, {field.width()} of {need} px")
+
+
 def bar_tab_checks(win):
     """a11y-R2-02: Tab goes through a view's filter bar left to right, top to bottom, as it is drawn."""
     bars = sys.modules.get("mw_qt_tabs_bar")
@@ -4267,6 +4285,7 @@ def check(win):
     try:
         bar_tab_checks(win)
         selected_row_checks(win)
+        device_box_checks(win)
     except Exception as e:                   # noqa: BLE001
         fail(f"bar tab checks raised {e!r}")
     try:
