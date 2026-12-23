@@ -161,6 +161,12 @@ def _segments(c, y, h, radius=0, gap=2, fill=None, outline=False, x0=None, w=Non
         x += ww
 
 
+def _value_room(c):
+    """What the value and share at a row's right end take ("contacted 24 times   22%"), and at least 130."""
+    fm = QtGui.QFontMetricsF(c["f"])
+    return max([130] + [fm.horizontalAdvance("%s   %s" % (c["val"](v), pct(v, c["whole"]))) + 16 for _n, v in c["tot"]])
+
+
 def form_sleek(c, title):
     """A card: a rounded pill split by share, one chip per row under it."""
     e, p, t = c["e"], c["p"], c["t"]
@@ -168,7 +174,7 @@ def form_sleek(c, title):
     _head(c, title, 16, left=20); c["x0"] = 20; c["w"] = c["W"] - 40
     _segments(c, 46, 18, radius=9, gap=3)
     if c["H"] >= 170:                  # a tall card is a ranked list: dot, name, its own bar, value and share
-        y = 84; bx = 20 + min(280, c["w"] * .3); bw = c["w"] - (bx - 20) - 130
+        y = 84; bx = 20 + min(280, c["w"] * .3); bw = c["w"] - (bx - 20) - _value_room(c)
         n_ = max(1, len(c["tot"]))
         pitch = max(32, min(56, (c["H"] - 84 - 12) / n_)); th = 14
         for i, (n, v) in enumerate(c["tot"]):
@@ -439,7 +445,7 @@ def form_classic(c, title):
     bar in the one accent, value and share. No pills, no card, no second colour."""
     e, p, t = c["e"], c["p"], c["t"]
     _head(c, title, 6)
-    y = 32; bx = 8 + min(240, c["w"] * .3); bw = max(40, c["w"] - (bx - 8) - 130)
+    y = 32; bx = 8 + min(240, c["w"] * .3); bw = max(40, c["w"] - (bx - 8) - _value_room(c))
     rows = list(c["tot"]); drawn = 0
     room = int((c["H"] - y) // 24)
     if c.get("n_all", len(rows)) > room > 0:
