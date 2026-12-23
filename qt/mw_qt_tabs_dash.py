@@ -143,8 +143,10 @@ class DashboardView(QtTab):
         h = need if need <= vh else need + 20
         self.clean = need <= vh or (eng.fold_shift(self.canvas.data, w, vh)[2] if self.canvas.data else False)
         self.fade.place()
-        m = getattr(qa, "PAGE_MARGIN", 24)
-        if self.win.style_name() == "Swiss":      # the buttons start where the grid's first column starts (the page margin is 64 there)
+        # the buttons start where the cards start: one left edge (the engine's own margin for each look)
+        st = self.win.style_name()
+        m = 24 if not st else 16 if st == "Root" else eng._gm(w)
+        if st == "Swiss":                         # the grid's first column (the page margin is 64 there)
             m = 64 if w >= 1100 else 24
         if self.strip.layout().contentsMargins().left() != m:
             self.strip.layout().setContentsMargins(m, 6, m, 10)
