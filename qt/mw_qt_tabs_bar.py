@@ -316,6 +316,7 @@ class StyleBar(QtWidgets.QWidget):
     def showEvent(self, ev):
         super().showEvent(ev)
         self.sync()
+        QtCore.QTimer.singleShot(0, self._chain_tab)
         QtCore.QTimer.singleShot(0, self._no_autofocus)
 
     def _no_autofocus(self):
@@ -454,9 +455,28 @@ class StyleBar(QtWidgets.QWidget):
                     holders[n].setVisible(True)
             cell.setVisible(not hidden)
             w.setVisible(not hidden)
+        self._chain_tab()
         self.updateGeometry()
         self.update()
         QtCore.QTimer.singleShot(0, self._relayout)        # the new fonts and frames are polished by now: measure again
+
+    def stops(self):
+        """The bar's Tab stops in the order they are laid out (the items are placed by role, not in the order made)."""
+        out = []
+        for i in range(self.flow.count()):
+            w = self.flow.itemAt(i).widget()
+            if w is None:
+                continue
+            out += [x for x in [w] + w.findChildren(QtWidgets.QWidget)
+                    if x.focusPolicy() & Qt.TabFocus and x.focusProxy() is None and not x.isHidden()
+                    and x.window() is w.window()]       # not a choice's drop-down list, a window of its own
+        return out
+
+    def _chain_tab(self):
+        stops = self.stops()
+        for a, b in zip(stops, stops[1:]):
+            if a.window() is b.window():      # a view not yet in the window is chained when it is shown
+                QtWidgets.QWidget.setTabOrder(a, b)
 
     def _relayout(self):
         for it in self.items:
@@ -464,6 +484,7 @@ class StyleBar(QtWidgets.QWidget):
         for c in self.cells:
             c.updateGeometry()
         self.flow.invalidate(); self.updateGeometry(); self.update()
+        self._chain_tab()       # again once every item is shown and in its cell
         pw = self.parentWidget()
         if pw is not None and pw.layout() is not None:
             pw.layout().invalidate()

@@ -3660,6 +3660,36 @@ def packets_checks(win):
             v.model_.set_rows(kept); v.follow.setChecked(follow)
 
 
+def bar_tab_checks(win):
+    """a11y-R2-02: Tab goes through a view's filter bar left to right, top to bottom, as it is drawn."""
+    bars = sys.modules.get("mw_qt_tabs_bar")
+    for style, theme, *ux in LOOKS:
+        cfg.set("appearance.mode", "Modern" if style else "Legacy")
+        if style:
+            cfg.set("appearance.modern_style", style)
+        cfg.set("appearance.theme", theme)
+        mw.set_modern("Modern" if style else "Legacy", style or "Sleek"); win.apply_style()
+        win.set_beginner(False); win.resize(1440, 900)
+        for name in ("alerts", "feed", "timeline", "map", "connections"):
+            win.goto(name); pump(150)
+            for bar in win.tabs[name].findChildren(bars.StyleBar):
+                if not bar.isVisible():
+                    continue
+                want = [w for w in bar.stops() if w.isVisible() and w.isEnabled()]
+                if len(want) < 2:
+                    continue
+                got, w = [], want[0]
+                for _ in range(600):
+                    if w in want:
+                        got.append(w)
+                    w = w.nextInFocusChain()
+                    if w is want[0]:
+                        break
+                if got != want:
+                    say = lambda ws: [(x.accessibleName() or getattr(x, "text", lambda: "")() or type(x).__name__)[:14] for x in ws]     # noqa: E731
+                    fail(f"{style or 'Legacy'}/{theme}/{name}: Tab goes {say(got)}, the bar reads {say(want)}")
+
+
 def severity_word_checks(win):
     """a11y-R2-03 = lang-28: Security's severity word, the cue that is not colour, is whole in this language."""
     eng = qa.load_style_engine()
@@ -4196,6 +4226,10 @@ def check(win):
         packets_checks(win)
     except Exception as e:                   # noqa: BLE001
         fail(f"packets checks raised {e!r}")
+    try:
+        bar_tab_checks(win)
+    except Exception as e:                   # noqa: BLE001
+        fail(f"bar tab checks raised {e!r}")
     try:
         severity_word_checks(win)
     except Exception as e:                   # noqa: BLE001
