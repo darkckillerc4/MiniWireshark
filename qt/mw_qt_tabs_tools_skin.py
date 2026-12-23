@@ -990,7 +990,8 @@ class CardList(PaintView):
     def item_h(self, it):
         cm = cards()
         if it.get("kind") == "hero":
-            return cm.HERO_H.get(self.key(), 100)
+            low = cm.HERO_LOW.get(self.key())
+            return low if low and self.height() < 360 else cm.HERO_H.get(self.key(), 100)
         if it.get("kind") == "card":
             return int(cm.measure(self.c(), it, self.viewport().width())["h"])
         if it.get("kind") == "add":
@@ -1037,7 +1038,8 @@ class CardList(PaintView):
             btn = it.get("_btn")
             if btn is not None and "_end" in it:
                 x, y = it["_end"]
-                at = QtCore.QPoint(round(x - r.x()), round(y - r.y()) + 8)
+                box_ = btn.parentWidget().pos()          # its left edge stands under the words
+                at = QtCore.QPoint(round(x) - box_.x(), round(y) - box_.y() + 8)
                 if btn.pos() != at or btn.size() != btn.sizeHint():     # its size is known once the look has styled it
                     btn.resize(btn.sizeHint())
                     btn.move(at)

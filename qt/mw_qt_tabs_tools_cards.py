@@ -448,6 +448,7 @@ CARD = {"Sleek": k_sleek, "Signal / Voltage": k_signal, "Atlas": k_atlas,
 HERO_H = {"Sleek": 150, "Signal / Voltage": 96, "Atlas": 112, "Scope": 132,
           "Fiber": 100, "Blueprint": 118, "Studio": 112, "Swiss": 112,
           "Root": 72, "Phosphor": 74, "": 76}
+HERO_LOW = {"Sleek": 100, "Studio": 94}           # a short list: the summary closes up, so the first card under it is whole
 
 
 def counts(items):
@@ -472,7 +473,8 @@ def hero(c, p, r, it, sel, hov, row):
     e = c.eng
     tx = sk().tx
     if st == "Sleek":
-        cx, cy, rad = r.x() + 100, r.y() + 112, 70
+        low = r.height() < HERO_H["Sleek"]
+        cx, cy, rad = (r.x() + 100, r.y() + 66, 50) if low else (r.x() + 100, r.y() + 112, 70)
         p.setBrush(Qt.NoBrush)
         rect = QRectF(cx - rad, cy - rad, rad * 2, rad * 2)
         kinds = ["danger"] * n["danger"] + ["warning"] * n["warning"] + ["ok"] * (n["ok"] + n["info"])
@@ -481,15 +483,15 @@ def hero(c, p, r, it, sel, hov, row):
         step = 180.0 / max(1, total)
         for i, k in enumerate(kinds or [""]):
             cc = t["border"] if not k else t["good"] if k == "ok" else sev_col(c, k)
-            p.setPen(QtGui.QPen(QtGui.QColor(cc), 12, Qt.SolidLine, Qt.FlatCap))
+            p.setPen(QtGui.QPen(QtGui.QColor(cc), 9 if low else 12, Qt.SolidLine, Qt.FlatCap))
             p.drawArc(rect, int(round((180 - i * step - gap / 2) * 16)), int(round(-(step - gap) * 16)))
-        tx(c, p, cx, cy - 22, str(watch) if total else "\u2014", c.nf(34, True), t["text"], al="c")
-        tx(c, p, cx, cy + 4, T("of %d checks") % total if total else T("to look at"), c.f(12), t["muted"], al="c")
-        tx(c, p, r.x() + 210, r.y() + 44, head, c.disp(24), t["text"], r.width() - 230)
+        tx(c, p, cx, cy - (12 if low else 22), str(watch) if total else "\u2014", c.nf(26 if low else 34, True), t["text"], al="c")
+        tx(c, p, cx, cy + (14 if low else 4), T("of %d checks") % total if total else T("to look at"), c.f(12), t["muted"], al="c")
+        tx(c, p, r.x() + 210, r.y() + (28 if low else 44), head, c.disp(24), t["text"], r.width() - 230)
         x = r.x() + 210
         for lbl, k, sv in chips:
             w = twid(c, "%d  %s" % (k, lbl), c.f(13, True)) + 34
-            ch = QRectF(x, r.y() + 78, w, 28)
+            ch = QRectF(x, r.y() + (56 if low else 78), w, 28)
             if k:
                 sk().tint(p, ch, sev_col(c, sv), .12, 14)
                 e.box(p, ch, None, sev_col(c, sv), 1, radius=14)
@@ -543,15 +545,15 @@ def hero(c, p, r, it, sel, hov, row):
             tx(c, p, g.center().x(), g.y() + 48, str(k), c.nf(28, True), ink, al="c")
     elif st == "Studio":
         e.paint_card(p, r.adjusted(0, 4, 0, -4), c.st, t, dark=c.dark)
-        x = r.x() + 30
+        x, y0 = r.x() + 30, r.y() + (14 if r.height() < HERO_H["Studio"] else 24)
         for lbl, k, sv in chips:
             cc = sev_col(c, sv)
-            e.box(p, QRectF(x, r.y() + 24, 110, 44), t["bg"], t["border"], 1, radius=3)
-            tx(c, p, x + 100, r.y() + 46, "%02d" % k, c.nf(28, True), cc, al="r")
-            tx(c, p, x, r.y() + 82, lbl.upper(), c.f(12, True), t["muted"], 110)
-            e.dot(p, x + 10, r.y() + 32, 3, cc)
+            e.box(p, QRectF(x, y0, 110, 44), t["bg"], t["border"], 1, radius=3)
+            tx(c, p, x + 100, y0 + 22, "%02d" % k, c.nf(28, True), cc, al="r")
+            tx(c, p, x, y0 + 58, lbl.upper(), c.f(12, True), t["muted"], 110)
+            e.dot(p, x + 10, y0 + 8, 3, cc)
             x += 134
-        tx(c, p, x + 10, r.y() + 46, head, c.f(16, True), t["text"], r.right() - x - 30)
+        tx(c, p, x + 10, y0 + 22, head, c.f(16, True), t["text"], r.right() - x - 30)
     elif st == "Swiss":
         e.hline(p, r.x() + 8, r.right() - 8, r.y() + 2, t["text"], 3)
         tx(c, p, r.x() + 16, r.y() + 34, head, c.disp(24), t["text"], r.width() - 32)

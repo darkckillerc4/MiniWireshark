@@ -1370,7 +1370,10 @@ def signal(p, D, t, dark, st, w, h):
     vh_ = STATE.get("vh") or 0      # narrow: as many rows as end above the fold (a board that crosses it is pushed out whole)
     nrows = max(3, min(nrows, int(avail // rowh))) if not narrow else max(3, min(5, int((vh_ - yy - 30 - 26) // rowh))) if vh_ else 5
     if not narrow and vh_:      # a taller head must not push the last row across the fold
-        nrows = max(3, min(nrows, int((vh_ - yy - 30) // rowh)))
+        fit_ = int((vh_ - yy - 30) // rowh)
+        if fit_ < len(D.devices):           # "1 more on the Devices page" needs its own line above the fold too
+            fit_ = int((vh_ - yy - 30 - 26) // rowh)
+        nrows = max(3, min(nrows, fit_))
     fr = font(st, 14, True); fv = num_font(st, 14)
     for i, d in enumerate(D.busy()[:nrows]):
         ry = yy + 30 + i * rowh
@@ -1394,7 +1397,7 @@ def signal(p, D, t, dark, st, w, h):
     text(p, cx_ + cw, cy, D.span_label(), font(st, T12), t["muted"], "r", raw=True)
     hline(p, cx_, cx_ + cw, cy + 22, ink, 2)
     chh = max(200, min(h - cy - 68 - 56 - 130, 420))
-    mirror(p, (cx_ + 56, cy + 68, cw - 56, chh), D, t, dark, st, line=2, step=True, fill=0, band=False, dn_col=t["s1"], up_col=t["s2"], up_strip=True)
+    mirror(p, (cx_ + 64, cy + 68, cw - 64, chh), D, t, dark, st, line=2, step=True, fill=0, band=False, dn_col=t["s1"], up_col=t["s2"], up_strip=True)
     ky = cy + 68 + chh + 52
     if ky + 52 <= min(h, STATE.get("vh") or h) - 4:      # the three figures show whole or not at all (a short window drops them: the head and the chart say the same)
         for i, (lab, val) in enumerate((("Devices online", str(D.active())), pk_stat(D)[:2], ("Busiest second", fmt_rate(D.max)))):
@@ -1957,14 +1960,15 @@ def _packets_module(p, D, t, st, lx, ly, cw, ph, ball):
             yy = top_ + (1 - frac) * (lh - 4)
             hline(p, lx + 42, lx + 48, yy, tx, 1, .7); text(p, lx + 52, yy - 8, str(v), f12, tx, raw=True)
     nx = lx + 92
-    text(p, nx, ly + 24, val, num_font(st, 24, True), tx, raw=True)
-    text(p, nx, ly + 56, unit, f12, tx, raw=True)
+    vy = 0 if beg else 16                      # under the "top = ..." line, which runs past this column in French and Spanish
+    text(p, nx, ly + 24 + vy, val, num_font(st, 24, True), tx, raw=True)
+    text(p, nx, ly + 56 + vy, unit, f12, tx, raw=True)
     if beg:
         return
     gx0, gw = nx, lx + cw - nx; gcx = gx0 + gw / 2
-    text(p, gcx, ly + 78, T_("Balance"), font(st, T12, True), tx, "c", raw=True)
-    avail = ly - 28 + ph - 12 - (ly + 98)          # the circle, the two axis ends and the caption
-    gr = max(24, min(56, (avail - 36) / 2, (gw - 8) / 2)); gcy = ly + 98 + gr
+    text(p, gcx, ly + 78 + vy, T_("Balance"), font(st, T12, True), tx, "c", raw=True)
+    avail = ly - 28 + ph - 12 - (ly + 98 + vy)          # the circle, the two axis ends and the caption
+    gr = max(24, min(56, (avail - 36) / 2, (gw - 8) / 2)); gcy = ly + 98 + vy + gr
     _gonio(p, gcx, gcy, gr, D, t, st)
     ey = gcy + gr + 4
     l_, r_ = T_("more upload"), T_("more download")
