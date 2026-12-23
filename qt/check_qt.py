@@ -4019,11 +4019,6 @@ def show_speed_checks(win):
         feed._rebuild(); tl.rebuild()
 
 
-def check(win):
-    if os.environ.get("MW_SPEED_ONLY"):
-        for f in (wide_nav_checks, packets_checks, timeline_head_checks):
-            f(win)
-        show_speed_checks(win)
 
 
 def n2_list_cuts(win):
@@ -4245,6 +4240,12 @@ def n2_idle_start(win):
 
 
 def check(win):
+    if os.environ.get("MW_SPEED_ONLY"):
+        for f in (wide_nav_checks, packets_checks, timeline_head_checks):
+            f(win)
+        show_speed_checks(win)
+        app.quit()
+        return
     if os.environ.get("MW_N2_ONLY"):
         pump(int(float(os.environ.get("MW_SETTLE", "0")) * 1000))
         for f in N2_CHECKS:
