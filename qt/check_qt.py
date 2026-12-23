@@ -4339,7 +4339,43 @@ def n6_help_layout(win):
                     fail(f"{tag}: the page hangs to one side ({left} px before it, {v.width() - right} after)")
 
 
-N6_CHECKS = [n6_idle_packets, n6_security_says, n6_help_layout]
+def n6_filter_rows(win):
+    """uns-A-05, uxp-A-11, fed-A-24: at 1024x700 no filter bar takes more than two rows, in any look or language."""
+    import mw_qt_tabs_bar as bars
+    for style, theme, *ux in LOOKS:
+        n4_look(win, style, theme, ux)
+        win.resize(1024, 700)
+        for name in ("feed", "timeline", "websites", "connections", "devices", "remote", "alerts", "map", "packets", "security"):
+            win.goto(name); pump(450)
+            v = win.tabs[name]
+            for b in v.findChildren(bars.StyleBar):
+                if not b.isVisibleTo(v):
+                    continue
+                rows = []
+                for i in range(b.flow.count()):
+                    w = b.flow.itemAt(i).widget()
+                    if w is not None and not w.isHidden() and not any(a <= w.geometry().center().y() <= z for a, z in rows):
+                        rows.append((w.geometry().top(), w.geometry().bottom()))
+                if len(rows) > 2:
+                    fail(f"{style or 'Legacy'}/{theme}/1024/{name}: the filters take {len(rows)} rows")
+
+
+def n6_root_flags(win):
+    """uns-C-R2-01: Root's switches are short fixed flags: no translated words glued with hyphens, no count inside a flag."""
+    import mw_qt_tabs_bar as bars
+    n4_look(win, "Root", "Dark", [])
+    for name in ("feed", "connections", "devices", "alerts", "map", "timeline", "packets"):
+        win.goto(name); pump(400)
+        v = win.tabs[name]
+        for t in v.findChildren(bars.Toggle):
+            if not t.isVisibleTo(v):
+                continue
+            words = t._words("Root").partition("  # ")[0]
+            if words.count("-") > 2 or "(" in words or not words.isascii():
+                fail(f"Root/{name}: the flag reads {words!r}")
+
+
+N6_CHECKS = [n6_idle_packets, n6_security_says, n6_help_layout, n6_filter_rows, n6_root_flags]
 
 
 def n6_checks(win):

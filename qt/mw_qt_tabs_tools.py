@@ -240,7 +240,7 @@ class FeedView(QtTab):
         self.q.setPlaceholderText(T("Name, word or address"))
         bar.addWidget(qa.field(T("Show only:"), self.q))
         bar.lead, bar.one_label = {"Atlas": ""}, True      # one label, "Show only": "Index"/"Find:" would be a second one (M-229)
-        self.chatter = bars().Toggle(T("Show technical chatter"), T("Show routine chatter"))
+        self.chatter = bars().Toggle(T("Show background messages"), T("Show background messages"))
         self.chatter.setChecked(not self._beg)
         self.chatter.setToolTip(T(
             "Routine background messages between devices (name lookups on "
@@ -1445,7 +1445,7 @@ class PacketsView(QtTab):
         self.count_inline.hide()
         pl.addWidget(self.count_inline)
         bar.addWidget(pair_w, role="filter")
-        self.follow = bars().Toggle(T("Follow new packets"), T("follow"))
+        self.follow = bars().Toggle(T("Follow new packets"), T("Follow new packets"))
         self.follow.setChecked(True)
         bar.addWidget(self.follow)
         only = T("Show only:")                   # one label in every look; Blueprint and Scope caption the field themselves

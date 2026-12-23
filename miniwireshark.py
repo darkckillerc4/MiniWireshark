@@ -37087,6 +37087,7 @@ These open in the classic window. ¦ Ceux-ci s'ouvrent dans la fenêtre classiqu
 Not checked. Open the classic window to run this check. It asks your router only, and every request appears in the ledger. ¦ Non vérifié. Ouvrez la fenêtre classique pour lancer cette vérification. Seule votre box est interrogée, et chaque requête apparaît dans le registre. ¦ Sin comprobar. Abra la ventana clásica para hacer esta comprobación. Solo se pregunta a su router y cada petición aparece en el registro.
 1 device couldn't be identified. ¦ 1 appareil n'a pas pu être identifié. ¦ No se pudo identificar 1 dispositivo.
 %d devices couldn't be identified. ¦ %d appareils n'ont pas pu être identifiés. ¦ No se pudieron identificar %d dispositivos.
+Show background messages ¦ Afficher les messages de fond ¦ Mostrar los mensajes de fondo
 """
 
 I18N = {"fr": {}, "es": {}}

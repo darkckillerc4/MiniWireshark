@@ -31,6 +31,20 @@ CAPTION_INLINE = ("Sleek", "Signal", "Atlas", "Swiss", "Fiber")
 SHORT_TOGGLES = ("Signal", "Atlas", "Scope", "Fiber", "Blueprint", "Studio", "Swiss", "Root", "Phosphor")
 
 
+# the Root command line's switch names: short, fixed and never translated (a flag made of glued French words, with a live
+# count inside, read as a string-building fault: uns-C-R2-01). Keyed by the toggle's English short form.
+FLAGS = {"lookups": "lookups", "devices that left": "left", "old devices": "old", "Show seen": "seen", "pause": "pause",
+         "country lookup": "country", "offline devices": "offline", "Show background messages": "all",
+         "Follow new packets": "follow"}
+
+
+def flag_name(short):
+    for en, flag in FLAGS.items():
+        if short in (en, T(en)):
+            return flag
+    return re.sub(r"\s+", "-", short.strip().lower())
+
+
 def look():
     eng = load_style_engine()
     k = eng.STATE["style"] if eng else ""
@@ -73,7 +87,9 @@ class Toggle(QtWidgets.QCheckBox):
         w = (self.short if k in SHORT_TOGGLES else re.sub(r"\s*\(\d+\)\s*$", "", full)) + tail
         beg = bool(getattr(self.window(), "beginner_mode", False))
         if k == "Root":
-            return w[:1].upper() + w[1:] if beg else "--" + re.sub(r"\s+", "-", w.strip().lower())
+            if beg:
+                return w[:1].upper() + w[1:]
+            return "--" + flag_name(self.short) + ("  # " + m.group(1)[1:-1] if m else "")
         if k == "Phosphor":
             return w[:1].upper() + w[1:] if beg else w.upper()
         return w[:1].upper() + w[1:]          # a chip never starts in lowercase
@@ -193,7 +209,13 @@ class Toggle(QtWidgets.QCheckBox):
             p.setPen(acc if on else col(t, "muted"))
             p.drawText(r, Qt.AlignVCenter | Qt.AlignLeft, glyph)
             adv = QtGui.QFontMetrics(f).horizontalAdvance(glyph)
-            label(r.left() + adv, (acc if k == "Phosphor" else text) if on else col(t, "muted"))
+            flag, mark_, note = words.partition("  # ")          # the live count is a comment, not part of the flag
+            p.setPen((acc if k == "Phosphor" else text) if on else col(t, "muted"))
+            p.drawText(r.adjusted(adv, 0, 0, 0), Qt.AlignVCenter | Qt.AlignLeft, flag)
+            if mark_:
+                p.setPen(col(t, "muted"))
+                p.drawText(r.adjusted(adv + QtGui.QFontMetrics(f).horizontalAdvance(flag), 0, 0, 0),
+                           Qt.AlignVCenter | Qt.AlignLeft, mark_ + note)
             if foc:
                 p.setPen(QtGui.QPen(col(t, "focus"), 1, Qt.DashLine)); p.setBrush(Qt.NoBrush); p.drawRect(r.adjusted(0, 3, 0, -3))
         p.end()
@@ -260,6 +282,7 @@ class StyleBar(QtWidgets.QWidget):
         self.items = []                         # dict(w, role, adv, cap, ess)
         self.cells, self.deco = [], []
         self.pairs = []                         # (first, second): controls that wrap to the next line together
+        self._sp0 = 10
         self._lk = None
         self._beg = False
         self.flow = qa.FlowLayout(self, spacing=8)
@@ -384,7 +407,7 @@ class StyleBar(QtWidgets.QWidget):
              "Root": (0, 4, 0, 4), "Phosphor": (0, 4, 0, 6)}.get(k, (0, 0, 0, 0))
         self.flow.setContentsMargins(*m)
         sp = {"Blueprint": 8, "Studio": 10, "Root": 14, "Phosphor": 14, "Swiss": 22, "Atlas": 16}.get(k, 10)
-        self.flow._sp = sp
+        self.flow._sp = self._sp0 = sp
         order = {"filter": 0, "seg": 1, "toggle": 2, "choice": 3, "action": 4, "count": 5}
         if k in ("Swiss", "Atlas"):
             order = {"filter": 0, "choice": 1, "toggle": 2, "action": 3, "count": 4, "seg": 1}
@@ -396,7 +419,7 @@ class StyleBar(QtWidgets.QWidget):
         if lead:
             lbl = QtWidgets.QLabel(lead); lbl.setObjectName("sblead"); self.deco.append(lbl)
             lbl.setParent(self); self.flow.addWidget(lbl); lbl.show()
-        seg_cell = None
+        seg_cell, said_show = None, False
         holders = {}                              # pair index -> the widget that holds both cells
         for it in items:
             w, role = it["w"], it["role"]
@@ -417,7 +440,8 @@ class StyleBar(QtWidgets.QWidget):
             if role == "filter" and k in CAPTION_STACK:
                 cap = T("Filter") if k != "Studio" else ""        # Studio: the field's own placeholder says what it is: one row
             if role == "toggle" and k == "Blueprint":
-                cap = T("Show")
+                cap = " " if said_show else T("Show")          # one caption over the switches, not "SHOW" twice (uxp-B-08)
+                said_show = True
             if role in ("action", "count") and k in CAPTION_STACK:
                 cap = ""
             use_frame = frame and role not in ("action", "count")
@@ -455,6 +479,8 @@ class StyleBar(QtWidgets.QWidget):
                     holders[n].setVisible(True)
             cell.setVisible(not hidden)
             w.setVisible(not hidden)
+            if role == "toggle" and k == "Root" and not w.toolTip():       # the words behind the flag
+                w.setToolTip(w.text())
         self._chain_tab()
         self.updateGeometry()
         self.update()
@@ -483,11 +509,85 @@ class StyleBar(QtWidgets.QWidget):
             it["w"].updateGeometry()
         for c in self.cells:
             c.updateGeometry()
-        self.flow.invalidate(); self.updateGeometry(); self.update()
+        self.flow.invalidate(); self._fit_rows(); self.updateGeometry(); self.update()
         self._chain_tab()       # again once every item is shown and in its cell
         pw = self.parentWidget()
         if pw is not None and pw.layout() is not None:
             pw.layout().invalidate()
+
+    def rows(self):
+        """How many lines the controls take at this width (FlowLayout's own wrap rule)."""
+        m = self.flow.contentsMargins()
+        left, right = m.left(), self.width() - m.right()
+        n, x = 0, left
+        for i in range(self.flow.count()):
+            it = self.flow.itemAt(i)
+            if it.widget() is not None and it.widget().isHidden():
+                continue
+            w = it.sizeHint().width()
+            if not n or (x > left and x + w > right):
+                n, x = n + 1, left
+            x += w + self.flow._sp
+        return n
+
+    def _fit_rows(self):
+        """Never three rows of filters over a list (uns-A-05, uxp-A-11, fed-A-24): where the captions beside their
+        choices would need a third, they stand above them, and every filter stays in sight (M-094)."""
+        if self.width() < 100:
+            return
+
+        def stale(w):
+            """Its cell, and the pair that holds the cell, measure themselves again."""
+            while w is not None and w is not self:
+                if w.layout() is not None:
+                    w.layout().invalidate(); w.layout().activate()
+                w.updateGeometry()
+                w = w.parentWidget()
+
+        def stack(on):
+            for it in self.items:
+                w = it["w"]
+                if it["role"] != "choice" or not hasattr(w, "field_label") or not isinstance(w.layout(), QtWidgets.QBoxLayout):
+                    continue
+                lay = w.layout()
+                way = QtWidgets.QBoxLayout.TopToBottom if on else QtWidgets.QBoxLayout.LeftToRight
+                if lay.direction() == way:
+                    continue
+                lay.setDirection(way)
+                lay.setSpacing(1 if on else 10 if look()[1] == "Scope" else 6)
+                stale(w)
+            self.flow.invalidate()
+
+        def tight(on):
+            """The last step: one gap for all, and each choice as wide as what it shows (its list opens as wide as ever)."""
+            self.flow._sp = 8 if on else self._sp0
+            for it in self.items:
+                if it["role"] != "choice":
+                    continue
+                for box in [it["w"]] + it["w"].findChildren(QtWidgets.QComboBox):
+                    if not isinstance(box, QtWidgets.QComboBox):
+                        continue
+                    if on:
+                        if not hasattr(box, "_width0"):
+                            box._width0 = (box.minimumWidth(), box.maximumWidth())
+                            box.currentTextChanged.connect(lambda *_: QtCore.QTimer.singleShot(0, self._fit_rows))
+                        box.setFixedWidth(box.fontMetrics().horizontalAdvance(box.currentText()) + 52)
+                    elif hasattr(box, "_width0"):
+                        box.setMinimumWidth(box._width0[0]); box.setMaximumWidth(box._width0[1])
+                stale(it["w"])
+            self.flow.invalidate()
+
+        tight(False)
+        stack(False)
+        if self.rows() > 2:
+            stack(True)
+        if self.rows() > 2:
+            tight(True)
+
+    def resizeEvent(self, ev):
+        super().resizeEvent(ev)
+        if ev.size().width() != ev.oldSize().width():
+            QtCore.QTimer.singleShot(0, self._fit_rows)
 
     lead = None
     one_label = False
