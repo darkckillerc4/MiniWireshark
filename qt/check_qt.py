@@ -4715,6 +4715,14 @@ def words_checks(win):
     if "grp:new_device" in view._open_groups:
         fail("alerts/beginner: the joins are unfolded under their own group line, below a warning (usr-beg-13)")
     win.set_beginner(False)
+    cfg.set("appearance.modern_style", "Fiber"); cfg.set("appearance.theme", "Dark"); mw.set_modern("Modern", "Fiber"); win.apply_style()
+    win.goto("security"); pump(500)
+    view = win.tabs["security"]
+    for it in view.text.pm.items:
+        if any(str(x).strip() == T_("The private option.") or str(x).strip() == "The private option." for x in it.get("body") or ()):
+            fail("security: a heading's tail printed as a sentence of its own (usr-adv-11)")
+    if "border:0" not in view.text.styleSheet():
+        fail("Fiber/security: the list is boxed, with dead space under its last card (usr-adv-12)")
     lab = win.page_detail
     lab.setText("# " + "word " * 12 + "end\u00a0\u25ae")
     if any(x.strip() == "\u25ae" for x in lab.lines()):

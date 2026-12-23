@@ -2501,6 +2501,9 @@ class SecurityView(QtTab):
         for b in (self.upnp_btn, self.ledger_btn, self.posture_btn):
             b.setStyleSheet("QPushButton { border:1px solid %s; min-height:26px; padding:0 10px; text-decoration:none; }"
                             % self.win.tok("muted") if swiss else "")
+        # Fiber: no box round the list; the room under its last whole card was a dead band inside it (usr-adv-12)
+        self.text.setStyleSheet("QListView, QTreeView, QTableView { border:0; background:transparent; }"
+                                if self.win.style_name() == "Fiber" else "")
         self.text.restyle()
         with gate():
             self.refresh()

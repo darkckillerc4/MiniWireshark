@@ -111,7 +111,7 @@ def parse(parts, beginner):
         if not lead and body:
             lead = body.pop(0)
         ti, gloss = split_title(T(title))
-        if gloss:
+        if gloss and not re.match(r"(?i)(the|l['\u2019]|la)\b", gloss):      # "The private option." alone said nothing (usr-adv-11)
             body.insert(0, gloss[:1].upper() + gloss[1:] + ".")
         if beginner:
             body = body[:1]
@@ -545,7 +545,13 @@ def hero(c, p, r, it, sel, hov, row):
     elif st == "Fiber":
         tx(c, p, r.x() + 20, r.y() + 22, T("%d checks") % sum(n.values()), c.f(13, True), t["muted"])
         sev_cells(c, p, QRectF(r.x() + 20, r.y() + 40, min(560, r.width() - 40), 14), n)
-        tx(c, p, r.x() + 20, r.y() + 74, tally(n), c.f(14), t["text"], r.width() - 40)
+        x = r.x() + 20                                   # each count behind a dot in its cells' colour: the key (usr-adv-12)
+        for k, lbl in (("ok", "Fine"), ("warning", "Worth a look"), ("danger", "Check this"), ("info", "Good to know")):
+            if k != "info" or n[k]:
+                words = "%d %s" % (n[k], T(lbl).lower())
+                e.dot(p, x + 5, r.y() + 74, 5, t["good"] if k == "ok" else sev_col(c, k))
+                tx(c, p, x + 16, r.y() + 74, words, c.f(14), t["text"])
+                x += 40 + twid(c, words, c.f(14))
     elif st == "Blueprint":
         ink = t["text"]
         low = r.height() < HERO_H["Blueprint"]             # the schedule's cells close up
@@ -589,7 +595,7 @@ def hero(c, p, r, it, sel, hov, row):
         e.box(p, r.adjusted(0, 3, 0, -3), t["raised"], t["border"], 1)
         sev_mark(c, p, r.x() + 14, r.center().y(), level)
         x = r.x() + 14 + mark_w(c, level) + 24
-        tx(c, p, x, r.center().y(), head, c.f(14, True), t["text"], r.right() - x - 16)
+        tx(c, p, x, r.center().y(), tally(n), c.f(14, True), t["text"], r.right() - x - 16)     # the page head says the verdict: not twice (usr-adv-11)
     # a separator under the hero
     if st in ("Root", "Phosphor"):
         e.hline(p, r.x() + 8, r.right() - 8, r.bottom() - 2, t["muted"], 1, dash=[2, 3])
