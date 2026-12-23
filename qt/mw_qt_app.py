@@ -1602,7 +1602,7 @@ class NavBar(QtWidgets.QFrame):
             text = (text if beg_ else text.lower()) + (f" {n}" if n else "")
             num = self.order.index(name) + 1 if name in self.order else 0     # numbered as shown: Beginner never skips a number
             if getattr(self.win, "beginner_mode", False):      # a beginner reads words, not channel numbers
-                return f" {text} "      # the chosen view is the accent colour and an underline (navBeg)
+                return text if getattr(self, "tight", False) else f" {text} "      # (accent and underline mark the view; a tight row drops the spaces)
             return f"CH{num} {text}" if on else text
         if look in ("Root", "Phosphor"):
             beg = getattr(self.win, "beginner_mode", False)
