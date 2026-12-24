@@ -1124,8 +1124,8 @@ def api_checks(win, tag):
         fail(f"{tag}: later_button is not a disabled stub with the reason")
     for kind in qa.EmptyState.KINDS:
         es = win.empty_state(holder, kind, "A title", "A body")
-        if kind in ("idle", "nodata") and not es.button.isVisibleTo(es) and \
-                es.button.isHidden():
+        if (kind == "idle" or (kind == "nodata" and win.data_mode == "idle")) and \
+                not es.button.isVisibleTo(es) and es.button.isHidden():
             fail(f"{tag}: empty_state({kind}) has no default action")
         if es.button.focusPolicy() == QtCore.Qt.NoFocus:
             fail(f"{tag}: empty_state({kind}) button cannot take focus")
@@ -5543,7 +5543,50 @@ def s1_studio_empty(win):
             fail(f"Studio/{theme} empty picture: no segment is lit, so it does not read as a meter")
 
 
-S1_CHECKS = [s1_phosphor_readout, s1_fiber_narrow, s1_studio_empty]
+def s1_quiet_nodata(win):
+    """uns-B-R4-01: a quiet live network or the demo gets no 'Try Demo Mode' call on an empty view."""
+    n5_look(win, "Sleek", "Light", [], False, 1440, 900)
+    if win.data_mode not in ("demo", "live"):
+        win.toggle_demo(); pump(800)
+    holder = QtWidgets.QWidget()
+    es = win.empty_state(holder, "nodata", "All clear", "Body")
+    if not es.button.isHidden():
+        fail(f"empty state while {win.data_mode}: offers {es.button.text()!r}")
+
+
+def s1_tab_counts(win):
+    """imp-C-R4-02: in Root and Phosphor a tab's count stands one space from its own name."""
+    for look in ("Root", "Phosphor"):
+        for beg in (False, True):
+            n5_look(win, look, "Dark", [], beg, 1440, 900); pump(300)
+            for name, n in win.nav.badges.items():
+                b = win.nav.buttons.get(name)
+                t = b.text() if b is not None else ""
+                if n and b.isVisible() and re.search(r"\S {2,}[\[(]?%s\b" % n, t):
+                    fail(f"{look}{'/beginner' if beg else ''}: the count floats off its tab: {t!r}")
+    win.set_beginner(False)
+
+
+def s1_status_covered(win):
+    """uns-C-R4-07, imp-A-R4-01: nothing is painted over the demo line on a tab change (Phosphor), and the state dot
+    of the Signal chip reads 3:1 on the chip."""
+    n5_look(win, "Phosphor", "Dark", [], False, 1440, 900)
+    if win.data_mode not in ("demo", "live"):
+        win.toggle_demo(); pump(800)
+    win.goto("dash"); pump(400); win.goto("devices"); pump(250)
+    if getattr(win.crt, "_boot", None):
+        fail("Phosphor: a boot line covers the status bar after a tab change")
+    for theme in ("Light", "Dark"):
+        n5_look(win, "Signal / Voltage", theme, [], False, 1440, 900); pump(500)
+        d, f = win.state_dot, win.state_line
+        img = f.grab().toImage()
+        at = d.mapTo(f, QtCore.QPoint(4, 4)); chip = d.mapTo(f, QtCore.QPoint(-3, 4))
+        r = qa_contrast(img.pixelColor(at), img.pixelColor(chip))
+        if r < 3:
+            fail(f"Signal/{theme}: the state dot is {r:.1f}:1 on its chip")
+
+
+S1_CHECKS = [s1_phosphor_readout, s1_fiber_narrow, s1_studio_empty, s1_quiet_nodata, s1_tab_counts, s1_status_covered]
 
 
 def s1_checks(win):
@@ -8045,13 +8088,10 @@ def words_checks(win):
 
 
 def overlay_checks(win):
-    """imp-C-R2-08, a11y-08: Phosphor's boot line stays in the status bar; Signal's mode segments ring inside themselves,
+    """a11y-08: Signal's mode segments ring inside themselves,
     in an ink that stands against their fill."""
     cfg.set("appearance.mode", "Modern"); cfg.set("appearance.modern_style", "Phosphor"); cfg.set("appearance.theme", "Dark")
     mw.set_modern("Modern", "Phosphor"); win.apply_style(); win.resize(1024, 700); pump(300)
-    bar = QtCore.QRect(win.status.mapTo(win.crt.parentWidget(), QtCore.QPoint(0, 0)), win.status.size())
-    if win.crt.boot_rect() != bar:
-        fail("Phosphor: the boot line is not on the status bar's own ground")
     cfg.set("appearance.modern_style", "Signal / Voltage"); cfg.set("appearance.theme", "Light")
     mw.set_modern("Modern", "Signal / Voltage"); win.apply_style(); win.resize(1440, 900); pump(300); win.activateWindow()
     for b in (win.btn_beginner, win.btn_advanced):

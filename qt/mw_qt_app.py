@@ -845,8 +845,6 @@ class EmptyState(QtWidgets.QWidget):
         w = self.win
         if self.kind == "idle":
             return (T("Start watching"), w.start_capture)
-        if self.kind == "nodata":
-            return (T("Try Demo Mode"), w.toggle_demo)
         return None
 
     def set(self, title=None, body=None, action=None):
@@ -953,39 +951,7 @@ class CrtLayer(QtWidgets.QWidget):
         self.setAttribute(Qt.WA_TransparentForMouseEvents)
         self.setFocusPolicy(Qt.NoFocus)
         self._cache = None
-        self._boot, self._shown = [], 0
-        self._timer = QtCore.QTimer(self)
-        self._timer.timeout.connect(self._step)
-        self._fade = QtCore.QTimer(self)
-        self._fade.setSingleShot(True)
-        self._fade.timeout.connect(self._end_boot)
         self.hide()
-
-    def boot(self, lines, stagger_ms, hold_ms):
-        """Boot lines, one after another (`[ OK ] capture engine`), then
-        gone. Not under reduced motion; not when the layer is off."""
-        if not self.wanted() or self.win.config.get(
-                "appearance.crt_boot", True) is False:
-            return
-        self._boot, self._shown, self._hold = list(lines), 0, hold_ms
-        self._timer.start(max(10, int(stagger_ms)))
-        self._fade.stop()
-        self.update()
-
-    def _step(self):
-        self._shown += 1
-        if self._shown >= len(self._boot):
-            self._timer.stop()
-            self._fade.start(self._hold)
-        self.update()
-
-    def _end_boot(self):
-        self._boot, self._shown = [], 0
-        self.update()
-
-    def boot_rect(self):
-        bar = self.win.status
-        return QtCore.QRect(bar.mapTo(self.parentWidget(), QtCore.QPoint(0, 0)), bar.size())
 
     def wanted(self):
         w = self.win
@@ -1000,8 +966,6 @@ class CrtLayer(QtWidgets.QWidget):
             self.raise_()
             self._cache = None
             self.update()
-        elif self._boot:
-            self._end_boot()
         self._glow(on)
 
     def _glow(self, on):
@@ -1059,13 +1023,6 @@ class CrtLayer(QtWidgets.QWidget):
         p.drawPixmap(0, 0, self._cache)
         p.setRenderHint(QtGui.QPainter.TextAntialiasing)
         self._fringe(p)
-        if self._boot:
-            f = QtGui.QFont("DejaVu Sans Mono", 10)
-            p.setFont(f)
-            r = self.boot_rect()      # in the status bar, on its own ground: over a list's total both read through each other (imp-C-R2-08)
-            p.fillRect(r, QtGui.QColor(self.win.tok("window_bg")))
-            p.setPen(QtGui.QColor(self.win.shell_k["accent"]))
-            p.drawText(r.adjusted(12, 0, -8, 0), int(Qt.AlignVCenter | Qt.AlignLeft), self._boot[min(self._shown, len(self._boot) - 1)])
         p.end()
 
 
@@ -1751,9 +1708,15 @@ class NavBar(QtWidgets.QFrame):
                 text = (f"> {text}*" if on else f"  {text}") if not beg else f"{pad}{text}{pad}"
             elif look == "Phosphor":
                 text = (f"> {text}" if on else f"  {text}") if not beg else f"{pad}{text}{pad}"
-        if n:
-            text += {"Root": f" ({n})", "Phosphor": f" [{n}]"}.get(
-                look, f"  {n}") if not getattr(self.win, "beginner_mode", False) else f"  {n}"
+        if n:      # Root and Phosphor have no badge box: the count stands close to its own name, never between two
+            beg_ = getattr(self.win, "beginner_mode", False)
+            if look in ("Root", "Phosphor"):
+                text = text.rstrip(" ")
+                text += f" {n}" if beg_ else {"Root": f" ({n})", "Phosphor": f" [{n}]"}[look]
+                if beg_ and not getattr(self, "bare", False):
+                    text += " "
+            else:
+                text += f"  {n}"
         return text
 
     def badge_name(self, name, n):
@@ -2896,8 +2859,6 @@ class Window(QtWidgets.QMainWindow):
         self._sync_banner()        # the example-data note lives on the Dash
         if prev and prev != name and built < .1:      # a slow page is a hard cut: a veil would only sit on it
             self._fade_in(tab)      # last: a fade started before the page is built shows nothing while it builds
-            self.crt.boot(["[ OK ] " + self.tab_label(name).lower()
-                           .split(" ", 1)[-1]], 200, 300)
 
     def _blink(self):
         if self.style_name() == "Phosphor" and not reduced_motion() \
@@ -5763,7 +5724,9 @@ def _demo_look(look, k, bg, fg, accent, mix):
     if look == "Signal / Voltage":
         signal_exit = (f"{D} QPushButton#stateButton {{ color:{afg}; }}\n"
                        f"    {D} QPushButton#stateButton:hover {{ color:{afg};"
-                       f" background:{mix(accent, fg, .08)}; }}")
+                       f" background:{mix(accent, fg, .08)}; }}\n"
+                       # the state dot too: amber on the lime was 1.2:1
+                       f"    {D} QLabel#stateDot {{ background:{afg}; }}")
     return f"""
     QFrame#firstRun {{ {banner} }}
     {D} {{ {pill} }}
