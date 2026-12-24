@@ -5835,6 +5835,7 @@ def check(win):
     scope_dash_checks(win)
     sources_below_checks(win)
     legacy_dash_fit_checks(win)
+    n5_checks(win)
     n6_checks(win)
     for f in N2_CHECKS:
         f(win)
