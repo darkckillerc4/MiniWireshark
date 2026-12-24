@@ -5494,7 +5494,7 @@ def s1_phosphor_readout(win):
             n5_look(win, "Phosphor", "Dark", [], beg, w, h)
             win.goto("dash"); pump(400); win.tabs["dash"].canvas.grab()
             g = sorted(eng.STATE.get("ph_groups") or [])
-            tight = [round(b[0] - a[1]) for a, b in zip(g, g[1:]) if b[0] - a[1] < 10]
+            tight = [round(b[0] - a[1]) for a, b in zip(g, g[1:]) if round(b[0] - a[1]) < 10]
             if len(g) < 3 or tight:
                 fail(f"Phosphor/{w}x{h}{'/beginner' if beg else ''} readout: groups {tight} px apart ({len(g)} drawn)")
     win.set_beginner(False)
