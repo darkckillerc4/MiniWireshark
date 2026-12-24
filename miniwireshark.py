@@ -33336,6 +33336,9 @@ Nothing found for ¦ Rien trouvé pour ¦ Nada encontrado para
 Nothing matches these filters. ¦ Rien ne correspond à ces filtres. ¦ Nada coincide con estos filtros.
 Open the classic window ¦ Ouvrir la fenêtre classique ¦ Abrir la ventana clásica
 Other ¦ Autre ¦ Otro
+%d online. ¦ %d en ligne. ¦ %d en línea.
+Storage and servers ¦ Stockage et serveurs ¦ Almacenamiento y servidores
+Other devices ¦ Autres appareils ¦ Otros dispositivos
 Picked when you start ¦ Choisie au démarrage ¦ Se elige al empezar
 Plate ¦ Planche ¦ Lámina
 Secure ¦ Sécurisé ¦ Seguro

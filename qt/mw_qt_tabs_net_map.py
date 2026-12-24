@@ -14,12 +14,13 @@ def B():
 
 
 GROUPS = {"phone": "phone", "tablet": "phone", "computer": "computer", "this-pc": "computer", "tv": "tv", "console": "tv",
-          "speaker": "tv", "printer": "printer", "camera": "camera", "router": "router"}
+          "speaker": "tv", "printer": "printer", "camera": "camera", "router": "router", "access-point": "router", "vm": "computer",
+          "nas": "storage", "server": "storage", "iot": "iot"}                                          # anything else is "other", never smart-home
 
 
 def glyph(ink, x, y, kind, s, col, fill=None, lw=1.6):
     """A small device-kind pictogram, centred on x, y, about s px."""
-    p = ink.p; g = GROUPS.get(kind, "iot"); r = s / 2
+    p = ink.p; g = GROUPS.get(kind, "other"); r = s / 2
     p.setBrush(ink.e.C(fill) if fill else Qt.NoBrush); p.setPen(ink.e.pen(col, lw))
     if g == "phone":
         p.drawRoundedRect(QRectF(x - r * .45, y - r * .8, r * .9, r * 1.6), 2, 2)
@@ -32,6 +33,8 @@ def glyph(ink, x, y, kind, s, col, fill=None, lw=1.6):
         p.drawRect(QRectF(x - r * .85, y - r * .2, r * 1.7, r * .8)); p.drawRect(QRectF(x - r * .5, y - r * .8, r, r * .6))
     elif g == "camera":
         p.drawEllipse(QPointF(x, y), r * .75, r * .75); p.drawEllipse(QPointF(x, y), r * .28, r * .28)
+    elif g == "storage":                                                 # two stacked drives
+        p.drawRect(QRectF(x - r * .75, y - r * .75, r * 1.5, r * .65)); p.drawRect(QRectF(x - r * .75, y + r * .1, r * 1.5, r * .65))
     elif g == "router":
         p.drawRect(QRectF(x - r * .9, y - r * .1, r * 1.8, r * .7)); p.drawLine(QPointF(x - r * .6, y - r * .1), QPointF(x - r * .8, y - r * .9)); p.drawLine(QPointF(x + r * .6, y - r * .1), QPointF(x + r * .8, y - r * .9))
     else:
@@ -121,8 +124,8 @@ def ring_place(nodes, W, H, cx=None, cy=None, k=.42):
 def kcol(ink, kind):
     if not LIVE[0]:
         return ink.t["muted"]                              # after Stop a device's colour would read as "online now"
-    ks = ink.e.kind_set(ink.style, ink.dark); g = GROUPS.get(kind, "iot")
-    return {"phone": ks["device"], "computer": ks["device"], "tv": ks["other"] or ks["device"], "printer": ks["lookup"], "camera": ks["secure"], "iot": ks["other"] or ks["lookup"]}.get(g, ks["device"])
+    ks = ink.e.kind_set(ink.style, ink.dark); g = GROUPS.get(kind, "other")
+    return {"phone": ks["device"], "computer": ks["device"], "tv": ks["other"] or ks["device"], "printer": ks["lookup"], "camera": ks["secure"], "iot": ks["other"] or ks["lookup"], "storage": ks["device"], "other": ks["other"] or ks["lookup"]}.get(g, ks["device"])
 
 
 def zoom(W, H):
@@ -245,10 +248,10 @@ class Signal(M):
         rx, ry = 90, H / 2
         groups = {}
         for n in nodes:
-            groups.setdefault(GROUPS.get(n["kind"], "iot"), []).append(n)
+            groups.setdefault(GROUPS.get(n["kind"], "other"), []).append(n)
         cap = max(2, int((W - 560) // 150)); lanes = []
         if len(nodes) <= 10:                               # a small network: a line each, so every figure is one device's
-            lanes = [(GROUPS.get(n["kind"], "iot"), [n]) for n in sorted(nodes, key=lambda n: -n["w"])]
+            lanes = [(GROUPS.get(n["kind"], "other"), [n]) for n in sorted(nodes, key=lambda n: -n["w"])]
         else:
             for g, ns in groups.items():
                 for i in range(0, len(ns), cap):
@@ -694,10 +697,10 @@ class Root(M):
     grows = True
 
     def place(self, nodes, W, H):
-        order = sorted(nodes, key=lambda n: (GROUPS.get(n["kind"], "iot"), n["label"].lower()))
+        order = sorted(nodes, key=lambda n: (GROUPS.get(n["kind"], "other"), n["label"].lower()))
         self.lines = [(0, "router", None)]; g = None
         for n in order:
-            k = GROUPS.get(n["kind"], "iot")
+            k = GROUPS.get(n["kind"], "other")
             if k != g:
                 g = k; self.lines.append((1, k, None))
             self.lines.append((2, "", n))
@@ -710,12 +713,13 @@ class Root(M):
 
     def group_word(self, k):
         return {"computer": T("Computers"), "phone": T("Phones"), "tv": T("TVs and speakers"), "printer": T("Printers"),
-                "camera": T("Cameras"), "iot": T("Smart-home devices")}.get(k, k)
+                "camera": T("Cameras"), "iot": T("Smart-home devices"),
+                "storage": T("Storage and servers"), "other": T("Other devices")}.get(k, k)
 
     def type_word(self, k):
         """The type column's word, translated in both modes (a French table has no English column)."""
         return {"iot": T("Smart-home"), "tv": T("TV"), "computer": T("Computer"), "phone": T("Phone"), "printer": T("Printer"),
-                "camera": T("Camera")}.get(k, k)
+                "camera": T("Camera"), "nas": "NAS", "storage": "NAS", "server": T("Server"), "other": T("Other")}.get(k, k)
 
     def cols(self):
         """x of the TYPE, STATE, MOVED columns and the share bar: the data sits right of the tree, like `ls -l`."""
@@ -794,7 +798,7 @@ class Root(M):
             body = body.replace("  !! " + T("open alert"), "  !!")
         ink.tx(x + w0, y, body, 14, col, bool(n["alert"]), "mono", w=room)
         dim = t["muted"] if not n["alert"] else t["danger"]
-        g_ = GROUPS.get(n["kind"], "iot")
+        g_ = n["kind"] if n["kind"] in ("nas", "server") else GROUPS.get(n["kind"], "other")
         ink.tx(c[0], y, self.type_word(g_) if self.beg else self.type_word(g_).lower(), 14, dim, False, "mono", w=c[1] - c[0] - 8)
         ink.tx(c[1], y, ((T("Offline") if self.beg else T("offline")) if n["hollow"] else ((T("Online") if self.beg else T("online")) if LIVE[0] else T("last seen"))), 14, t["muted"] if n["hollow"] or not LIVE[0] else t["text"], False, "mono", w=c[2] - c[1] - 8)
         ink.tx(c[3] - 20, y, ink.e.fmt_size(n["w"]) if n["w"] else "-", 14, col if not sel else t["text"], False, "mono", align="r", w=80, num=True)
