@@ -856,6 +856,8 @@ class RowsView(QtTab):
             self.frame.setGeometry(self.rect()); self.frame.raise_()
         if ev.oldSize().width() != ev.size().width():
             self._sheet(look()[1])
+        if look()[1] == "Blueprint" and getattr(self, "foot", None):     # a very short page: the list before the title block
+            self.foot.setVisible(self.has_rows and self.height() >= 420)
 
     def _sheet(self, k):
         """Blueprint draws its page as a bordered sheet: inset the content, show the frame."""
@@ -1032,7 +1034,7 @@ class RowsView(QtTab):
         has = bool(rows)
         self._anchor(rows)
         self.list.setVisible(has); self.cols.setVisible(has and self.cols.height() > 0)
-        self.foot.setVisible(has and self.foot.height() > 0)
+        self.foot.setVisible(has and self.foot.height() > 0 and (look()[1] != "Blueprint" or self.height() >= 420))
         self.empty.setVisible(not has)
         self.totals.setVisible(has and bool(self.totals.text()))
         stale = has and self.ctl.data_mode == "idle"       # figures from the last session are greyed and say how old they are
