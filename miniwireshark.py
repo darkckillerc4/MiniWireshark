@@ -19350,6 +19350,12 @@ class FlowRecord:
     def duration(self):
         return max(0.0, self.last_seen - self.first_seen)
 
+    def open_for(self, read):
+        """How long it has been open. A connection that is still open runs to `read` (the newest packet of the whole
+        capture: now while watching, the last reading once stopped), not to its own last packet."""
+        end = self.last_seen if self.closed else max(self.last_seen, read or 0.0)
+        return max(0.0, end - self.first_seen)
+
     @property
     def total_bytes(self):
         return self.bytes_out + self.bytes_in
@@ -50012,7 +50018,8 @@ class ConnectionsTab(BaseTab):
         return (self.app.short_device_name(f.device_key) if f.device_key
                 else f.local_ip, to, f.purpose(),
                 _human_bytes(f.bytes_out), _human_bytes(f.bytes_in),
-                human_duration(f.duration), f.status_text(),
+                human_duration(max(.5, f.open_for(self.model.metrics.last_ts))),      # under a second: "<1 s", never "0 s"
+                f.status_text(),
                 f"{f.local_ip}:{f.local_port}" if f.local_port else
                 f.local_ip,
                 f"{f.remote_ip}:{f.remote_port}" if f.remote_port else

@@ -5090,7 +5090,27 @@ def q1_scope_reasons(win):
         fail("Scope dash at 880x560 (Beginner): the sentence under the verdict is cut")
 
 
-Q1_CHECKS = [q1_legacy_low, q1_beginner_nav, q1_new_to_you, q1_scope_reasons]
+def q1_open_for(win):
+    """brutal-R2-06: the core's "Open for" of a connection that is still open runs to the newest packet read, not to its own."""
+    import types
+    m = win.model
+    f = next(iter(m.flows.all_flows()))
+    keep = f.first_seen, f.last_seen, f.closed, m.metrics.last_ts
+    sh = types.SimpleNamespace(model=m, app=win)
+    try:
+        now = keep[3] or time.time()
+        f.first_seen = f.last_seen = now - 30
+        m.metrics.last_ts = now
+        for closed, want in ((False, mw.human_duration(30)), (True, mw.human_duration(.5))):
+            f.closed = closed
+            got = mw.ConnectionsTab.values(sh, f)[5]
+            if got != want:
+                fail(f"Open for of a {'closed' if closed else 'open'} connection with one packet 30 s ago: {got!r}, not {want!r}")
+    finally:
+        f.first_seen, f.last_seen, f.closed, m.metrics.last_ts = keep
+
+
+Q1_CHECKS = [q1_open_for, q1_legacy_low, q1_beginner_nav, q1_new_to_you, q1_scope_reasons]
 
 
 def q1_checks(win):
