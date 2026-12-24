@@ -1212,7 +1212,7 @@ def _box(p, r, k, fill=None):
 
 def _two_lines(text, fm, wide):
     """Whole words on at most two lines; only a third line's worth is elided."""
-    words, out = str(text).split(), []
+    words, out = [x for x in str(text).split(" ") if x], []      # a no-break space holds "moi ?" together
     while words and len(out) < 2:
         n = 1
         while n < len(words) and fm.horizontalAdvance(" ".join(words[:n + 1])) <= wide:

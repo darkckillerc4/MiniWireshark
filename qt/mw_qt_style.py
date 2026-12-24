@@ -330,6 +330,8 @@ def fmt_axis(v):
 
 
 def fmt_duration(s):
+    if 60 <= round(s) < 3600 and round(s) % 60 == 0:      # "2 min", never "2 min 00 s"
+        return T_("%d min") % (round(s) // 60)
     f = getattr(CORE, "format_duration", None) if CORE is not None else None
     if f:
         try:
@@ -441,7 +443,7 @@ def fit(s, f, w, mode="right"):
 def wrap(s, f, w, lines=2):
     """Word-wrap into at most `lines` lines; the last one is elided if the text still does not fit."""
     fm = QFontMetricsF(f); out = []; cur = ""
-    for word in s.split():
+    for word in [x for x in s.replace("\n", " ").split(" ") if x]:      # a no-break space holds "moi ?" together
         trial = (cur + " " + word).strip()
         if fm.horizontalAdvance(trial) <= w or not cur:
             cur = trial
@@ -1339,9 +1341,10 @@ def sleek(p, D, t, dark, st, w, h):
         _nn = max(2, min(3, int((dev[3] - 50) // 36)))
         if len(D.devices) > _nn:
             more_line(p, dev[0] + 24, dev[1] + dev[3] - 18, _nn, D, st, t, rule=dev[2] - 48)
-    dev_rows(p, dev[0] + 24, dev[1] + (42 if narrow else 46), dev[2] - 48, D, st, t, max(2, min(3, int((dev[3] - 50) // 36))) if narrow else max(2, min(5, int((dev[3] - 64 - (22 if len(D.devices) > 5 else 0)) // 40))), 34 if narrow else 40)
+    _fits = int((dev[3] - 56) // 40)
+    _nd = max(2, _fits if len(D.devices) <= _fits else int((dev[3] - 64 - 22) // 40))
+    dev_rows(p, dev[0] + 24, dev[1] + (42 if narrow else 46), dev[2] - 48, D, st, t, max(2, min(3, int((dev[3] - 50) // 36))) if narrow else _nd, 34 if narrow else 40)
     if not narrow:
-        _nd = max(2, min(5, int((dev[3] - 64 - (22 if len(D.devices) > 5 else 0)) // 40)))
         if len(D.devices) > _nd: more_line(p, dev[0] + 24, dev[1] + dev[3] - 21, _nd, D, st, t, rule=dev[2] - 48)
     # protocols, in their own series colour
     py = (dev[1] + dev[3] + g) if narrow else (hero[1] + ch + g)
@@ -1520,6 +1523,7 @@ def atlas(p, D, t, dark, st, w, h):
         ph = max(216 if dh_ == ATLAS_DEV_H else 196, min(h - y - g - dh_ - 14, 560))     # both rows fit the first screen: no page scrollbar inside the parchment
         if vh and vh < _atlas_base(w):      # still too short (1280x720): the first row runs to the fold, the Devices plate starts under it
             ph = max(196, min(vh - y - 14, 560))
+        dh_ = max(dh_, min(64 + 34 * ((len(D.devices) + 1) // 2), h - y - ph - g - 14))      # every device, when the window has the room
         pw = int((w - 2 * m - g) * .64); p1 = (m, y, pw, ph)
     paint_card(p, p1, st, t, "Traffic", dark=dark)
     px, pw_ = p1[0] + 22 + 56, p1[2] - 44 - 56
@@ -1628,7 +1632,6 @@ def scope(p, D, t, dark, st, w, h):
     status_mark(p, m + 6, y + 12, 14, st, D.level, t, tone_of(D, t))
     text(p, m + 24, y, fit(D.status(), mono(22 if not narrow else 18, True), w - 2 * m - 24), mono(22 if not narrow else 18, True), t["text"], raw=True)
     yy = y + 34
-    vh0 = STATE.get("vh") or 0
     lns = wrap(D.detail(), mono(T14), w - 2 * m - 24, 3)      # every reason whole: the instruments give up the height, never the sentence
     for ln in lns:
         text(p, m + 24, yy, ln, mono(T14), t["muted"], raw=True); yy += 20
@@ -1795,9 +1798,7 @@ def _glyph(p, kind, cx, cy, r, col):
 def fiber(p, D, t, dark, st, w, h):
     m = _gm(w); narrow = w < 1100
     y = head_block(p, m, m, w - 2 * m, D, t, st, 30 if not narrow else 24, 2, tone=tone_of(D, t)) + 14
-    # four-strand divider fan
-    for k, c in enumerate((t["s1"], t["s2"], t["good"], t["warn_dot"])):
-        hline(p, m, w - m, y + k * 3, c, 1, .55)
+    hline(p, m, w - m, y + 4, t["border"], 1)      # one neutral divider: a colour here would read as a fifth series
     y += 20
     g = 16
     low = narrow and 0 < (STATE.get("vh") or 0) < 600      # a short window: one node fewer, so nothing stands under the fade at the foot
@@ -1956,7 +1957,7 @@ def _blueprint(p, D, t, dark, st, w, h):
     n30 = int(D.axis_s // 30)
     for k in range(n30 + 1):
         xk = gx + (gw - 70) * (1 - k * 30 / max(D.axis_s, 1)); vline(p, xk, base_ - 4, base_ + 2, ink, 1)
-        if k % 2 == 0 and n30 <= 8 or k % 4 == 0 or (k == n30 and D.axis_s - n30 * 30 < 12): label(xk, base_ + 5, "-%ds" % (k * 30) if k else "now", mono, t["muted"], "c")
+        if k % (1 if (gw - 70) / max(n30, 1) >= 56 else 2 if n30 <= 8 else 4) == 0: label(xk, base_ + 5, "-%ds" % (k * 30) if k else "now", mono, t["muted"], "c")
     if D.axis_s - n30 * 30 >= 12:      # the window does not end on a 30 s tick: its far end is named too, so the ruler and the dimension line say the same
         vline(p, gx, base_ - 4, base_ + 2, ink, 1); label(gx, base_ + 5, "-" + fmt_duration(D.axis_s), mono, t["muted"], "c")
     dy = base_ + 34
@@ -2238,7 +2239,7 @@ def swiss(p, D, t, dark, st, w, h):
             RP = 44 if narrow else 48
             ry = y + (30 if narrow else 40)
             vfit = min(h, STATE.get("vh") or h) - 4 - ry        # the rows that fit, and the "N more" line that names the rest must fit too: else drop a row
-            nd = min(n, 5, len(D.devices), max(1, int(vfit // RP)))
+            nd = min(len(D.devices), max(1, int(vfit // RP)))      # every device that fits: rows are never withheld beside empty page
             if len(D.devices) > nd:
                 nd = min(nd, max(1, int((vfit - 18) // RP)))
             rec((m, y - 4, w - 2 * m, ry - y + 4), True)
@@ -2427,9 +2428,9 @@ def root(p, D, t, dark, st, w, h):
         y = ev[1] + 20 + i * lh
         text(p, ev[0] + 14, y, "%02d" % (i + 1), f, dim, raw=True)
         if bad:      # danger: an inverse red block with its word; a warning stays amber
-            box(p, (ev[0] + 14 + 4 * ch - 2, y - 1, 9 * ch + 4, lh - 2), red)
-        text(p, ev[0] + 14 + 4 * ch, y, "!! danger" if bad else "!! warn" if warn else "   info", fb if warn else f, t["on_accent"] if bad else t["warn"] if warn else dim, raw=True)
-        text(p, ev[0] + 14 + 13 * ch, y, fit(a["text"], f, ev[2] - 28 - 13 * ch), f, ink, raw=True)
+            box(p, (ev[0] + 14 + 4 * ch - 2, y - 1, 2 * ch + 4, lh - 2), red)
+        text(p, ev[0] + 14 + 4 * ch, y, "!!" if bad else "!" if warn else "·", fb if warn else f, t["on_accent"] if bad else t["warn"] if warn else dim, raw=True)
+        text(p, ev[0] + 14 + 7 * ch, y, fit(a["text"], f, ev[2] - 28 - 7 * ch), f, ink, raw=True)
     if len(D.alerts) > nev > 0:
         text(p, ev[0] + 14, ev[1] + ev[3] - lh - 4, "-- %s --" % (T_("%d more") % (len(D.alerts) - nev)), f, dim, raw=True)
     # ---- protocols: name, bar, size, share
@@ -2496,7 +2497,7 @@ def phosphor(p, D, t, dark, st, w, h):
         sc = (m, gy, w - 2 * m, sch); dv = (m, gy + sch + gap, w - 2 * m, dvh)
         ro = (m, dv[1] + dvh + gap, w - 2 * m, 262); sp = (m, ro[1] + 262 + gap, w - 2 * m, 190)
     else:
-        hb = int(max(130, min(190, avail - STATE.get("xs", 0) - 190 - gap))); ha = max(190, avail - hb - gap)      # the devices panel shows all 7 rows; the scope takes the rest (and any growth)
+        hb = int(max(130, min(max(190, 46 + 22 * min(8, len(D.devices))), avail - STATE.get("xs", 0) - 190 - gap))); ha = max(190, avail - hb - gap)      # the devices panel shows all 7 rows; the scope takes the rest (and any growth)
         lw = int((w - 2 * m - gap) * .64)
         sc = (m, gy, lw, ha); ro = (m + lw + gap, gy, w - 2 * m - lw - gap, ha)
         dv = (m, gy + ha + gap, lw, hb); sp = (m + lw + gap, gy + ha + gap, w - 2 * m - lw - gap, hb)
@@ -2533,7 +2534,7 @@ def phosphor(p, D, t, dark, st, w, h):
     if beg: mets = (mets[0], mets[1], (T_("Fastest moment"),) + mets[2][1:], mets[3])
     idx = 0 if reduced_motion() or not D.live else int(now / 5) % 4
     bw_ = QFontMetricsF(fm).horizontalAdvance("█") or 8
-    full = [_ro for _ro in (fmt_rate(mets[0][3]), "%d/s" % mets[3][3])]
+    full = (fmt_rate(mets[0][3]), (T_("%d packets/s") if beg else T_("%d pkt/s")) % mets[3][3])
     note = (T_("A full bar means %s, or %s") if beg else T_("full bar = %s or %s")) % tuple(full)     # said once, at the panel's foot
     rh = (ro[3] - 28 - 22) / 4
     under = rh >= 56      # tall enough: each bar runs the panel's width under its value
