@@ -200,6 +200,7 @@ class Board(QtWidgets.QAbstractScrollArea):
         self.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self.verticalScrollBar().setSingleStep(24)
         self._last = 0
+        self._aligned = False
         self._shape = None
         self.verticalScrollBar().valueChanged.connect(self._snap)
 
@@ -279,7 +280,12 @@ class Board(QtWidgets.QAbstractScrollArea):
             self._pad = pad
             self.setViewportMargins(0, 0, 0, pad)
         sb = self.verticalScrollBar()
-        sb.setRange(0, max(0, self.total - self.viewport().height())); sb.setPageStep(self.viewport().height())
+        # the end of a scrolling list is a row top too: scrolled to the end (the chosen alert is the last one), the row
+        # at the top edge was cut through the middle. The room under the last row is left blank
+        end = max(0, self.total - self.viewport().height())
+        top = next((t for t in self._tops() if t >= end), None) if end else None
+        self._aligned = top is not None
+        sb.setRange(0, end if top is None else top); sb.setPageStep(self.viewport().height())
         # the list or the sheet under it changed height (or another alert is chosen): the chosen one is on screen again.
         # A reader's own scrolling changes none of these, so it is never undone
         shape = (self.viewport().height(), self.total, self.cur)
@@ -328,13 +334,17 @@ class Board(QtWidgets.QAbstractScrollArea):
         self.relayout()
 
     # --- per-row scrolling ---------------------------------------------------
+    def _tops(self):
+        m = self.skin().m / 2
+        return sorted({int(c[0].top() - m) for c in self.cells if c[0].top() - m > 0})
+
     def _snap(self, v):
         """A scrolling list moves a whole row at a time: the top edge always lands on a row (or heading) top, in the
         direction the user scrolled, so no row is ever sliced by the edge of the list. The end of the list is exact."""
         sb = self.verticalScrollBar(); last, self._last = self._last, v
         if getattr(self, "_snapping", False) or v <= 0 or v >= sb.maximum():
             return
-        tops = sorted({int(c[0].top() - self.skin().m / 2) for c in self.cells if c[0].top() - self.skin().m / 2 > 0})
+        tops = self._tops()
         if not tops or v in tops:
             return
         if v > last:
@@ -353,7 +363,8 @@ class Board(QtWidgets.QAbstractScrollArea):
     def _shown(self, r, off, H):
         """True when the cell is whole inside the window [off, off+H]; a list that scrolls never draws a sliced row
         (the blank strip under the last whole row is the viewport's own background)."""
-        return r.bottom() <= off + H + 0.5 and (r.top() >= off - 1 or off >= self.verticalScrollBar().maximum())
+        return r.bottom() <= off + H + 0.5 and (
+            r.top() >= off - 1 or not self._aligned and off >= self.verticalScrollBar().maximum())
 
     # --- painting --------------------------------------------------------
     def paintEvent(self, _ev):
