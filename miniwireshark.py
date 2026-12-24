@@ -3872,6 +3872,553 @@ def _suppress_tcl(fn, *args):
         fn(*args)
 
 
+# ---- the loading screen's own look (V6) --------------------------------------
+# The loading screen is Tk and runs before Qt is imported, so it cannot use
+# the Qt style engine: it reads the colours and font names of the chosen
+# Modern style straight from themes/modern-pack.json. (fields order of a
+# pack line: bg side surface raised line text muted faint accent ...)
+_LOADER_FIELDS = ("bg", "side", "surface", "raised", "line", "text",
+                  "muted", "faint", "accent", "on_accent", "select", "link",
+                  "c1", "c2", "c3", "c4", "good")
+# per style: (bar kind, rounded?, bar height px). 6-8 px lines, a pill where the
+# style's corners are round, 10 px cells for the terminal looks.
+_LOADER_SHAPE = {
+    "Sleek": ("ring", True, 8), "Signal / Voltage": ("ticks", False, 18),
+    "Atlas": ("line", False, 4), "Scope": ("scope", False, 44),
+    "Fiber": ("trace", True, 8), "Blueprint": ("dim", False, 6),
+    "Studio": ("meter", True, 22), "Swiss": ("line", False, 8),
+    "Root": ("cells", False, 10), "Phosphor": ("blocks", False, 12)}
+# styles whose look carries a soft light (the bar gets a faint halo)
+_LOADER_GLOW = ("Scope",)
+_LOADER_MONO = ("Root", "Phosphor")
+_LOADER_MONO_FALLBACK = ("Cascadia Mono", "Consolas", "DejaVu Sans Mono",
+                         "Menlo", "Liberation Mono", "Courier New")
+
+
+def _loader_pack_lines(style, dark):
+    """-> {field: '#rrggbb'} and the style's font names, from the pack
+    already loaded or, before that, from the pack file (the add-on's own
+    copy next to this script, or the downloaded one). {} when none."""
+    line = None
+    fonts = ()
+    if MODERN_LINES.get(style):
+        line = MODERN_LINES[style][1 if dark else 0]
+        fonts = MODERN_FONTS.get(style, ())
+    else:
+        for path in (os.path.join(os.path.dirname(os.path.abspath(
+                __file__)), "themes", "modern-pack.json"),
+                modern_pack_path()):
+            try:
+                if os.path.getsize(path) > MODERN_PACK_MAX:
+                    continue
+                with open(path, "rb") as f:
+                    pack = json.loads(f.read().decode("utf-8"))
+                line = pack["styles"][style]["dark" if dark else "light"]
+                fonts = tuple(pack.get("fonts", {}).get(style, ()))
+                break
+            except (OSError, ValueError, KeyError, TypeError):
+                continue
+    if not line:
+        return {}, ()
+    vals = str(line).lower().split()
+    out = {k: v for k, v in zip(_LOADER_FIELDS, vals)
+           if re.fullmatch(r"#[0-9a-f]{6}", v)}
+    return (out if len(out) == len(_LOADER_FIELDS) else {}), fonts
+
+
+def loader_look(config):
+    """-> dict(style, dark, bg, side, surface, line, text, muted, accent,
+    on_accent, fonts) for the loading screen when Modern is the chosen
+    look (and the colour-contrast mode is off), else None (Legacy)."""
+    if not config or config.get("appearance.mode", "Legacy") != "Modern":
+        return None
+    if config.get("appearance.high_contrast", False):
+        return None
+    style = config.get("appearance.modern_style", "Sleek")
+    if style not in MODERN_STYLES:
+        style = "Sleek"
+    dark = resolve_theme(config.get("appearance.theme", "Light")) == "Dark"
+    vals, fonts = _loader_pack_lines(style, dark)
+    if not vals:
+        return None
+    vals.update(style=style, dark=dark, fonts=tuple(fonts))
+    return vals
+
+
+def _loader_family(names, mono=False):
+    """First installed family out of `names` (then a monospaced or sans
+    fallback). Called with a Tk root alive."""
+    try:
+        have = set(tkfont.families())
+    except (tk.TclError, RuntimeError):
+        have = set()
+    for f in tuple(names) + (_LOADER_MONO_FALLBACK if mono else ()):
+        if f in have:
+            return f
+    if mono:
+        with contextlib.suppress(tk.TclError, RuntimeError):
+            return tkfont.nametofont("TkFixedFont").actual("family")
+    return _mw_family_legacy()
+
+
+def _blend(c1, c2, k):
+    """'#rrggbb' mixed k of the way from c1 to c2."""
+    try:
+        a = [int(c1[i:i + 2], 16) for i in (1, 3, 5)]
+        b = [int(c2[i:i + 2], 16) for i in (1, 3, 5)]
+    except (ValueError, TypeError, IndexError):
+        return c1
+    return "#%02x%02x%02x" % tuple(round(x + (y - x) * k)
+                                   for x, y in zip(a, b))
+
+
+def _bezier(p0, p1, p2, p3, n=14):
+    out = []
+    for i in range(1, n + 1):
+        t = i / n
+        u = 1 - t
+        out.append((u ** 3 * p0[0] + 3 * u * u * t * p1[0] + 3 * u * t * t
+                    * p2[0] + t ** 3 * p3[0],
+                    u ** 3 * p0[1] + 3 * u * u * t * p1[1] + 3 * u * t * t
+                    * p2[1] + t ** 3 * p3[1]))
+    return out
+
+
+def draw_fin_mark(canvas, x, y, size, colour):
+    """The product's mark (a fin cutting a wave line, the same drawing as
+    the Qt window's) on a Tk canvas, top-left at x, y. Tk draws polygons
+    with hard stair-step edges, so the mark is a small picture whose edge
+    pixels are blended with the canvas's own background."""
+    k = size / 24.0
+    pt = lambda a, b: (a * k, b * k)                  # noqa: E731
+    fin = [pt(5, 16)]
+    for seg in (((9, 13), (12, 7), (13, 2.5)), ((15.5, 7), (17, 12), (19, 16))):
+        cur = fin[-1]
+        fin += _bezier(cur, pt(*seg[0]), pt(*seg[1]), pt(*seg[2]))
+    wave = [pt(1.5, 19.5)]
+    for i in range(3):
+        o = 1.5 + i * 7
+        wave += _bezier(wave[-1], pt(o + 1.75, 17.5), pt(o + 5.25, 21.5),
+                        pt(o + 7, 19.5))
+    half = max(1.5, 1.8 * k) / 2.0
+    ink = [c // 257 for c in canvas.winfo_rgb(colour)]
+    paper = [c // 257 for c in canvas.winfo_rgb(canvas.cget("bg"))]
+    n = 4                                             # samples per pixel side
+    side = int(size + 2)
+    img = tk.PhotoImage(master=canvas, width=side, height=side)
+    for py in range(side):
+        hits = [0] * side
+        for sy in range(n):
+            yy = py + (sy + .5) / n
+            # where this scan line crosses the fin's outline
+            cuts = sorted(ax + (yy - ay) * (bx - ax) / (by - ay)
+                          for (ax, ay), (bx, by) in zip(fin, fin[1:] + fin[:1])
+                          if (ay > yy) != (by > yy))
+            near = [(a, b) for a, b in zip(wave, wave[1:])
+                    if min(a[1], b[1]) - half <= yy <= max(a[1], b[1]) + half]
+            for sx in range(side * n):
+                xx = (sx + .5) / n
+                on = any(a <= xx < b for a, b in zip(cuts[::2], cuts[1::2]))
+                for (ax, ay), (bx, by) in near if not on else ():
+                    dx, dy = bx - ax, by - ay
+                    u = max(0.0, min(1.0, ((xx - ax) * dx + (yy - ay) * dy)
+                                     / (dx * dx + dy * dy or 1.0)))
+                    if (xx - ax - u * dx) ** 2 + (yy - ay - u * dy) ** 2 \
+                            <= half * half:
+                        on = True
+                        break
+                hits[sx // n] += on
+        for px_, h in enumerate(hits):
+            if h:                                     # the rest stays clear
+                a = h / float(n * n)
+                img.put("#%02x%02x%02x" % tuple(
+                    int(round(b + (f - b) * a)) for f, b in zip(ink, paper)),
+                    to=(px_, py))
+    canvas._mw_fin = getattr(canvas, "_mw_fin", []) + [img]   # Tk keeps no ref
+    canvas.create_image(x, y, image=img, anchor="nw")
+
+
+class _LoaderBar(tk.Frame):
+    """The loading screen's progress bar: drawn on a canvas, in the style's
+    accent over a track that shows on its background, and eased towards
+    each new value (about 120 ms). Each family of looks draws its own bar:
+    a line or pill, terminal cells, a dimension line (Blueprint), a link
+    trace between two nodes (Fiber) or a segmented meter (Studio). The
+    percentage is drawn on the canvas, on the bar's own centre line, at
+    the right end (`pct_at` "right"), or is a big numeral above ("above").
+    `bar["value"]` works like ttk's."""
+
+    EASE_S = 0.12
+    GAP = 12                       # bar end to percent, the same everywhere
+
+    def __init__(self, master, look, fonts, reduce_motion=False, width=None,
+                 pct_at="right", graticule=False, labels=None,
+                 pct_anchor="w", monotonic=False):
+        self.monotonic = monotonic
+        self.look = look
+        self.pct_anchor = pct_anchor
+        self.graticule = graticule
+        self.labels = labels
+        self.fonts = fonts
+        self.pct_at = pct_at
+        super().__init__(master, bg=look["bg"])
+        kind, rounded, height = look["shape"]
+        height = px(height)
+        self.kind, self.rounded, self.h = kind, rounded, height
+        self.GAP = px(12)
+        self._photos = {}
+        self.track = _blend(look["bg"], look.get("text", look["muted"]), .14)
+        self.glow = bool(look.get("glow"))
+        self.pad = px(4) if self.glow else 0   # room for the halo
+        self.target = self.shown = 0.0
+        self._t = time.perf_counter()
+        self._job = None
+        self._still = bool(reduce_motion)
+        try:
+            f = fonts["pct"]             # Legacy names fonts as tuples
+            if not isinstance(f, tkfont.Font):
+                f = tkfont.Font(root=master, font=f)
+            self.lh = int(f.metrics("linespace"))
+            self.pw = int(f.measure("100%"))
+        except (tk.TclError, KeyError):
+            self.lh, self.pw = px(18), px(44)
+        under = px(10) if (graticule or kind == "meter") else 0
+        if kind == "trace" and labels:
+            under = max(px(36), self.lh + px(18))
+        self.under = under
+        self.ch = max(height + 2 * self.pad,
+                      px(18) if kind == "trace" else 0,
+                      self.lh if pct_at == "right" else 0) + under
+        if kind == "ring":
+            self.ch = px(124)
+        self.canvas = tk.Canvas(self, height=self.ch, bg=look["bg"],
+                                highlightthickness=0, bd=0,
+                                **({"width": width} if width else {}))
+        self.pct = None
+        if pct_at == "above":
+            self.pct = tk.Label(self, text="0%", bg=look["bg"],
+                                fg=look.get("text", look["muted"]),
+                                font=fonts["pct"], anchor=pct_anchor)
+            self.pct.pack(side="top", fill="x", pady=(0, 6))
+            self.canvas.pack(side="top", fill="x", expand=True)
+        else:
+            self.canvas.pack(side="left", fill=None if width else "x",
+                             expand=not width)
+        self.canvas.bind("<Configure>", lambda e: self._draw())
+
+    on_full = None       # told when the bar is full (the boot log's last line)
+
+    def fit(self, width=None):
+        """A fixed bar length (the start-up screen) or the full row."""
+        if self.pct_at in ("above", "ring"):
+            return
+        self.canvas.configure(width=width or 10)
+        self.canvas.pack_configure(fill="none" if width else "x",
+                                   expand=not width)
+
+    def __setitem__(self, key, value):
+        if key == "value":
+            self.set(value)
+        else:
+            super().__setitem__(key, value)
+
+    def __getitem__(self, key):
+        return self.target if key == "value" else super().__getitem__(key)
+
+    def set(self, value):
+        try:
+            value = max(0.0, min(100.0, float(value)))
+        except (TypeError, ValueError):
+            return
+        if value < self.target:
+            if self.monotonic:           # the start never takes progress back
+                return
+            self.shown = value           # a new job: start again, no glide
+        self.target = value
+        if value >= 100 and self.on_full:
+            self.on_full()
+        self.tick()
+
+    def finish(self):
+        """Full at once: what comes next leaves no time to ease."""
+        self.target = self.shown = 100.0
+        if self.on_full:
+            self.on_full()
+        self._draw()
+
+    def tick(self):
+        now = time.perf_counter()
+        dt = max(0.0, min(0.5, now - self._t))
+        self._t = now
+        if self._still or abs(self.target - self.shown) < 0.15:
+            self.shown = self.target
+        else:
+            self.shown += (self.target - self.shown) * (
+                1.0 - math.exp(-dt / self.EASE_S))
+        self._draw()
+        if self.shown != self.target and self._job is None:
+            with contextlib.suppress(tk.TclError):
+                self._job = self.after(16, self._again)
+
+    def _again(self):
+        self._job = None
+        if self.winfo_exists():
+            self.tick()
+
+    def _draw(self):
+        c = self.canvas
+        try:
+            W = max(2, c.winfo_width())
+        except tk.TclError:
+            return
+        lk, h = self.look, self.h
+        c.delete("all")
+        frac = self.shown / 100.0
+        rowh = self.ch - self.under
+        cy = rowh / 2.0                  # the one centre line: bar and percent
+        y0 = cy - h / 2.0
+        w = W
+        if self.kind == "ring":          # Sleek: a ring, the percent inside
+            cx, cy = W / 2.0, self.ch / 2.0
+            size = int(min(W, self.ch))
+            c.create_image(cx, cy, image=self._ring(size, size / 2.0 - px(8),
+                                                    h, frac))
+            c.create_text(cx, cy, text=f"{int(self.shown)}%",
+                          fill=lk.get("text", lk["muted"]),
+                          font=self.fonts["title"])
+            return
+        if self.pct_at == "right":
+            w = max(10, W - self.pw - self.GAP)
+            c.create_text(W, cy, text=f"{int(self.shown)}%", anchor="e",
+                          fill=lk.get("text", lk["muted"]),
+                          font=self.fonts["pct"])
+        elif self.pct:
+            self.pct.config(text=f"{int(self.shown)}%")
+        k = self.kind
+        if k in ("cells", "meter"):
+            n = 28 if k == "cells" else 24
+            gap = px(3 if k == "cells" else 2)
+            cw = (w - gap * (n - 1)) / n
+            full = int(round(frac * n))
+            for i in range(n):
+                x0 = i * (cw + gap)
+                c.create_rectangle(
+                    x0, y0, x0 + cw, y0 + h, width=0,
+                    fill=lk["accent"] if i < full else self.track)
+            if k == "meter":             # a level scale under the meter
+                f = self.fonts.get("small")
+                for i in range(5):
+                    x = min(w - 1, i * (w - 1) / 4)
+                    c.create_line(x, y0 + h + px(3), x, y0 + h + px(7),
+                                  fill=lk["muted"])
+        elif k == "blocks":              # Phosphor: the readout meter's block cells (10 px, 2 px gap)
+            g = px(2)
+            n = max(8, int((w + g) // px(12)))
+            cw = (w - g * (n - 1)) / n
+            full = int(round(frac * n))
+            for i in range(n):
+                x0 = i * (cw + g)
+                c.create_rectangle(x0, y0, x0 + cw, y0 + h, width=0,
+                                   fill=lk["accent"] if i < full
+                                   else self.track)
+        elif k == "ticks":               # Signal: a row of slim lamps, like a level readout
+            g = px(3)
+            n = max(8, int((w + g) // px(7)))
+            cw = (w - g * (n - 1)) / n
+            full = int(round(frac * n))
+            for i in range(n):
+                x0 = i * (cw + g)
+                c.create_rectangle(x0, y0, x0 + cw, y0 + h, width=0,
+                                   fill=lk["accent"] if i < full
+                                   else self.track)
+        elif k == "scope":               # Scope: a screen with a graticule, the trace drawn to the progress
+            c.create_rectangle(0, y0, w - 1, y0 + h, outline=lk["muted"])
+            for i in range(1, 10):
+                x = i * (w - 1) / 10
+                c.create_line(x, y0 + 1, x, y0 + h - 1, fill=self.track)
+            for i in range(1, 4):
+                yy = y0 + i * h / 4.0
+                c.create_line(1, yy, w - 2, yy, fill=self.track)
+            xe = (w - 2) * frac
+            c.create_line(1, cy, w - 2, cy, fill=self.track, width=2)     # the idle trace: never an empty screen
+            if xe <= 2:
+                c.create_line(1, cy, 14, cy, fill=lk["accent"], width=2)
+            if xe > 2:
+                pts = []
+                x = 1.0
+                while x <= xe:
+                    pts += [x, cy + (h * 0.32) * math.sin(x / 11.0)
+                            * (0.5 + 0.5 * math.sin(x / 47.0))]
+                    x += 2.0
+                if len(pts) >= 4:
+                    c.create_line(*pts, fill=_blend(lk["bg"], lk["accent"], .3),
+                                  width=4)
+                    c.create_line(*pts, fill=lk["accent"], width=2)
+        elif k == "dim":                 # a dimension line, end ticks
+            c.create_line(0, cy, w, cy, fill=lk["muted"])
+            for x in (1, w - 1):
+                c.create_line(x, cy - 7, x, cy + 7, fill=lk["muted"])
+            for x, d in ((1, 1), (w - 1, -1)):
+                c.create_line(x, cy, x + 6 * d, cy - 3, fill=lk["muted"])
+                c.create_line(x, cy, x + 6 * d, cy + 3, fill=lk["muted"])
+            if frac > 0:
+                c.create_rectangle(1, cy - h / 2.0, max(2, (w - 2) * frac),
+                                   cy + h / 2.0, width=0, fill=lk["accent"])
+        elif k == "trace":               # a link between two nodes
+            r = px(9)
+            x1, x2 = r + 1, w - r - 1
+            c.create_line(x1 + r - 2, cy, x2 - r + 2, cy, fill=self.track,
+                          width=px(4))
+            xh = x1 + (x2 - x1) * frac
+            if frac > 0:
+                c.create_line(x1, cy, xh, cy, fill=_blend(lk["bg"],
+                              lk["accent"], .25), width=px(10),
+                              capstyle="round")
+                c.create_line(x1, cy, xh, cy, fill=lk["accent"], width=px(3),
+                              capstyle="round")
+                for i in range(1, 4):    # the light pulse trails its head
+                    xp = xh - i * px(16)
+                    if xp > x1 + r:
+                        self._disc(xp, cy, px(3), _blend(
+                            lk["accent"], "#ffffff", .5 / i))
+            for x, on in ((x1, True), (x2, frac >= 0.999)):
+                self._disc(x, cy, r, lk["accent"] if on else lk["bg"],
+                           lk["accent"] if on else lk["muted"], px(2))
+            if 0 < frac < 0.999:
+                self._disc(xh, cy, px(7), _blend(lk["bg"], lk["accent"], .3))
+                self._disc(xh, cy, px(4),
+                           _blend(lk["accent"], "#ffffff", .6))
+            if self.labels:
+                f = self.fonts.get("small")
+                yy = cy + r + max(px(20), self.lh // 2 + px(6))
+                c.create_text(0, yy, text=self.labels[0], anchor="w",
+                              fill=lk["muted"], font=f)
+                c.create_text(w, yy, text=self.labels[1], anchor="e",
+                              fill=lk["muted"], font=f)
+        else:
+            r = h / 2.0 if self.rounded else 0
+            self._bar(c, 0, w, self.track, r, h, y0)
+            fw = w * frac
+            if fw >= 1:
+                fw = max(fw, 2 * r) if r else fw
+                if self.glow:
+                    self._bar(c, -1, min(w + 1, fw + 1),
+                              _blend(lk["bg"], lk["accent"], .22), r + 3,
+                              h + 6, y0 - 3)
+                self._bar(c, 0, fw, lk["accent"], r, h, y0)
+        if self.graticule:                       # an instrument scale under the bar
+            for i in range(11):
+                x = min(w - 1, i * (w - 1) / 10)
+                c.create_line(x, y0 + h + px(3), x, y0 + h + px(
+                    9 if i % 5 == 0 else 6), fill=lk["muted"])
+
+    # Tk's canvas has no anti-aliasing: round things are pictures, each
+    # pixel mixed by how much of it the shape covers
+    def _ring(self, size, radius, width, frac):
+        """The Sleek ring: track, arc from 12 o'clock with round ends."""
+        key = ("ring", size)
+        cells = self._photos.get(key)
+        if cells is None:
+            cells, mid, turn = [], size / 2.0, 2 * math.pi
+            for y in range(size):
+                for x in range(size):
+                    dx, dy = x + .5 - mid, y + .5 - mid
+                    cov = width / 2.0 - abs(math.hypot(dx, dy) - radius) + .5
+                    if cov > 0:
+                        cells.append((x, y, dx, dy, min(1.0, cov),
+                                      math.atan2(dx, -dy) % turn))
+            self._photos[key] = cells
+        img = self._photos.get("img")
+        if img is None or img.width() != size:
+            img = self._photos["img"] = tk.PhotoImage(
+                master=self, width=size, height=size)
+        end = 2 * math.pi * min(1.0, frac)
+        caps = [(radius * math.sin(a), -radius * math.cos(a))
+                for a in (0.0, end)] if frac > 0.002 else []
+        bg, acc = self.look["bg"], self.look["accent"]
+        rows = [[bg] * size for _ in range(size)]
+        for x, y, dx, dy, cov, ang in cells:
+            arc = cov if caps and ang <= end else 0.0
+            for ex, ey in caps:
+                arc = max(arc, min(1.0, width / 2.0 -
+                                   math.hypot(dx - ex, dy - ey) + .5))
+            col = _blend(bg, self.track, cov)
+            rows[y][x] = _blend(col, acc, arc) if arc > 0 else col
+        img.put(" ".join("{%s}" % " ".join(r) for r in rows), to=(0, 0))
+        return img
+
+    def _disc(self, x, y, r, fill, outline=None, edge=0):
+        """A smooth disc of radius r centred on (x, y)."""
+        key = (r, fill, outline, edge)
+        img = self._photos.get(key)
+        if img is None:
+            size = int(2 * r) + 2
+            img = tk.PhotoImage(master=self, width=size, height=size)
+            bg, mid = self.look["bg"], size / 2.0
+            for j in range(size):
+                for i in range(size):
+                    d = math.hypot(i + .5 - mid, j + .5 - mid)
+                    cov = min(1.0, r - d + .5)
+                    if cov <= 0:
+                        continue
+                    col = _blend(bg, outline or fill, cov)
+                    if outline:
+                        col = _blend(col, fill, max(0.0, min(
+                            1.0, r - edge - d + .5)))
+                    img.put(col, to=(i, j))
+            self._photos[key] = img
+        self.canvas.create_image(x, y, image=img)
+
+    @staticmethod
+    def _bar(c, x0, x1, color, r, h, y0=0):
+        if not r:
+            c.create_rectangle(x0, y0, x1, y0 + h, width=0, fill=color)
+            return
+        c.create_oval(x0, y0, x0 + 2 * r, y0 + h, width=0, fill=color)
+        c.create_oval(x1 - 2 * r, y0, x1, y0 + h, width=0, fill=color)
+        c.create_rectangle(x0 + r, y0, x1 - r, y0 + h, width=0, fill=color)
+def _fit_tiles(tiles, cards, word, width):
+    """The Welcome Center's choices: as many in a row as keep every word
+    whole (four, else two, else one), each wrapped to its own tile."""
+    inner = 40                              # the tile's padding and border
+    cols = next((n for n in (4, 2) if width // n - inner >= word), 1)
+    wrap = max(60, width // cols - inner)
+    with contextlib.suppress(tk.TclError):
+        if getattr(tiles, "_mw_fit", None) == (cols, wrap):
+            return
+        tiles._mw_fit = (cols, wrap)
+        for n in range(4):
+            tiles.columnconfigure(n, weight=int(n < cols),
+                                  uniform="tile" if n < cols else "")
+        for i, (tile, a, b) in enumerate(cards):
+            tile.grid(row=i // cols, column=i % cols, sticky="nsew",
+                      padx=4, pady=2)
+            for lbl in (a, b):
+                lbl.configure(wraplength=wrap)
+                lbl._mw_wrap0 = 0           # fitted here, not by _autowrap
+
+
+def _fit_ready(lines, width):
+    """"Ready?": the answer beside its question, or under it where the
+    window leaves the answer no room for a line."""
+    with contextlib.suppress(tk.TclError, ValueError):
+        head_w = max(h.winfo_reqwidth() for h, _t in lines)
+        box = lines[0][0].master
+        side = max([w.winfo_reqwidth() + 6
+                    for w in box.grid_slaves(column=3)] or [0])
+        room = width - head_w - side - 70
+        under = room < 260
+        wrap = max(120, width - side - 90 if under else min(room, 520))
+        for i, (_head, text) in enumerate(lines, start=1):
+            text.grid(row=2 * i if under else 2 * i - 1,
+                      column=1 if under else 2,
+                      columnspan=2 if under else 1, sticky="nw")
+            text.configure(wraplength=wrap)
+            text._mw_wrap0 = 0
+
+
+
+
 class LoaderWindow(tk.Frame):
     """Runtime Manager & Welcome Center.
 
@@ -3927,6 +4474,14 @@ class LoaderWindow(tk.Frame):
         self.good = t.get("good_fg", "#0b6b3a")
         self.warn = t.get("warn_fg", "#8a5a00")
         self.bad = t.get("danger_fg", "#a01a08")
+        self.look = loader_look(config)
+        if self.look:
+            lk = self.look
+            self.bg, self.fg, self.muted = lk["bg"], lk["text"], lk["muted"]
+            self.accent, self.card_bg = lk["accent"], lk["surface"]
+            self.line = lk["line"]
+        else:
+            self.line = t.get("border", "#e0e2e8")
         super().__init__(master, bg=self.bg)
         self.mode = mode
         self.q = queue.Queue()
@@ -3941,52 +4496,225 @@ class LoaderWindow(tk.Frame):
                   if e.widget is self else None)
 
     # ---- layout ------------------------------------------------------------------
+    def _make_fonts(self):
+        """The loading screen's fonts: the chosen style's own families
+        when Modern, the classic window's otherwise."""
+        lk = self.look
+        F = tkfont.Font
+        if lk:
+            mono = lk["style"] in _LOADER_MONO
+            names = lk["fonts"]
+            body = _loader_family(names[:1], mono)
+            disp = _loader_family(tuple(names[1:2]) + tuple(names[:1]), mono)
+            mono_fam = _loader_family(("Cascadia Mono",), True)
+            self._fonts = dict(
+                title=F(root=self, family=disp, size=22, weight="bold"),
+                sub=F(root=self, family=body, size=13),
+                status=F(root=self, family=body, size=13),
+                small=F(root=self, family=body, size=12),
+                small_b=F(root=self, family=body, size=12, weight="bold"),
+                mono_small=F(root=self, family=mono_fam, size=11),
+                pct=F(root=self, family=mono_fam if mono else body, size=13),
+                big=F(root=self, family=disp, size=44, weight="bold"),
+                boot=F(root=self, family=mono_fam, size=11),
+                boot_b=F(root=self, family=mono_fam, size=13, weight="bold"),
+                name=F(root=self, family=disp, size=26, weight="bold"))
+            serif = _loader_family(("Iowan Old Style", "Palatino Linotype",
+                                    "Georgia", "DejaVu Serif"))
+            word = {"Atlas": (serif, 30, "normal", "italic"),
+                    "Blueprint": (mono_fam, 17, "normal", "roman"),
+                    "Phosphor": (mono_fam, 24, "normal", "roman"),
+                    "Scope": (mono_fam, 22, "bold", "roman"),
+                    "Fiber": (mono_fam, 24, "normal", "roman")
+                    }.get(lk["style"])
+            if word:
+                self._fonts["name"].configure(
+                    family=word[0], size=word[1], weight=word[2],
+                    slant=word[3])
+            self._font_names = {k: v for k, v in self._fonts.items()}
+        else:
+            self._fonts = {}
+            self._font_names = dict(
+                title=mw_font(16, "bold"), sub=mw_font(13),
+                status=mw_font(13, "bold"), small=mw_font(11),
+                small_b=mw_font(11, "bold"), mono_small=mw_font(10),
+                pct=mw_font(12, "bold"), big=mw_font(28, "bold"),
+                boot=mw_font(9), boot_b=mw_font(11, "bold"),
+                name=mw_font(18, "bold"))
+
     def _build(self):
-        hdr = tk.Frame(self, bg="#2b3a55", padx=18, pady=12)
-        hdr.pack(fill="x")
-        left = tk.Frame(hdr, bg="#2b3a55")
-        left.pack(side="left", fill="x", expand=True)
-        tk.Label(left, text=f"MiniWireshark {SCRIPT_VERSION}", fg="white",
-                 bg="#2b3a55", font=mw_font(16, "bold")).pack(
-            anchor="w")
+        lk = self.look
+        self._make_fonts()
+        fn = self._font_names
+        style = lk["style"] if lk else ""
+        # the start-up screen is composed per family of looks: terminal
+        # looks are a boot log, Swiss is typographic, the rest are centred
+        self.style_name = style
+        self.term = style == "Root"       # the boot log is Root's alone
+        self.phos = style == "Phosphor"   # one line on a CRT, no log
+        self.swiss = style == "Swiss"
+        self.scope = style == "Scope"
+        self.atlas = style == "Atlas"
+        self.bp = style == "Blueprint"
+        self.fiber = style == "Fiber"
+        self.studio = style == "Studio"
+        self.signal = style == "Signal / Voltage"
+        self.sleek = style == "Sleek"
+        self.booting = self.mode != "maintenance"
+        self._top = None
+        title = {"Root": "root@miniwireshark:~# starting",
+                 "Phosphor": "> MINIWIRESHARK_",
+                 "Blueprint": "MINIWIRESHARK",
+                 "Fiber": "miniwireshark"}.get(
+            style, f"MiniWireshark {SCRIPT_VERSION}"
+            if self.mode == "maintenance" else "MiniWireshark")
+        hdr = tk.Frame(self, bg=self.bg, padx=px(28), pady=px(8))
+        self.hdr = hdr
+        self.deco = tk.Frame(self, bg=self.accent, height=px(6))
+        left = tk.Frame(hdr, bg=self.bg)
+        self.left = left
+        self.mrow = tk.Frame(left, bg=self.bg)
+        self.swiss_tab = tk.Frame(left, bg=self.accent, height=px(6),
+                                  width=px(64))
+        msz = 20 if self.term else 28 if self.swiss or self.scope else 52 if style == "Fiber" else 40
+        msz = px(msz)
+        self.mark = tk.Canvas(self.mrow, width=msz, height=msz, bg=self.bg,
+                              highlightthickness=0, bd=0)
+        draw_fin_mark(self.mark, 0, 0, msz, self.accent)
+        self.msz = msz
+        ink = self.accent if self.term or (self.booting and style in (
+            "Phosphor", "Scope", "Fiber", "Blueprint")) else self.fg
+        face = fn["boot_b"] if self.term else fn["name"] if self.booting \
+            else fn["title"]
+        track = {"Phosphor": 4, "Blueprint": 3}.get(style, 0) \
+            if self.booting else 0
+        if track:
+            self.title_lbl = self._wordmark(title, face, ink, px(track),
+                                            boxed=style == "Blueprint")
+        else:
+            self.title_lbl = tk.Label(self.mrow, text=title, fg=ink,
+                                      bg=self.bg, anchor="w", font=face)
+        # no duplicated headline: the tagline exists only when it differs
+        # from the status line (the Welcome Center and a maintenance run)
         self.sub_var = DisplayVar(
             value="Runtime Manager — checking everything is ready"
             if self.mode == "maintenance" else
-            "Getting everything ready — quick after the first time")
-        tk.Label(left, textvariable=self.sub_var, fg="#c8d2e0",
-                 bg="#2b3a55").pack(anchor="w")
-        self.health_lbl = tk.Label(hdr, text="● Checking", fg="#2b3a55",
-                                   bg="#c8d2e0", padx=10, pady=4,
-                                   font=mw_font(10, "bold"))
-        self.health_lbl.pack(side="right")
-        body = tk.Frame(self, bg=self.bg, padx=18, pady=10)
-        body.pack(fill="both", expand=True)
+            "" if self.term else
+            "Your network, explained in plain English")
+        self.sub_lbl = tk.Label(left, textvariable=self.sub_var,
+                                fg=self.muted, bg=self.bg, font=fn["sub"],
+                                anchor="w", justify="left",
+                                wraplength=px(620))
+        self.sub_var.trace_add("write", lambda *_: self._sub_changed())
+        # the health chip appears only once there is something to say
+        # (never a green "Healthy" before the checks have run)
+        self.health_lbl = tk.Label(hdr, text="● Checking",
+                                   fg=self.muted, bg=self.card_bg,
+                                   padx=10, pady=4, font=fn["small_b"])
+        body = tk.Frame(self, bg=self.bg, padx=px(28), pady=px(10))
         self.body = body
         stages = tk.Frame(body, bg=self.bg)
-        stages.pack(fill="x", pady=(0, 6))
-        self.stage_lbls = {}
+        self.stages_frame = stages       # shown only while something is
+        self.stage_lbls = {}             # really being installed
         for i, name in enumerate(RuntimeManager.STAGES):
             lb = tk.Label(stages, text=f"○ {name}", bg=self.bg, fg=self.muted,
-                          font=mw_font(9))
+                          font=fn["small"])
             lb.pack(side="left", padx=(0, 4))
             if i < len(RuntimeManager.STAGES) - 1:
                 tk.Label(stages, text="›", bg=self.bg,
                          fg=self.muted).pack(side="left", padx=(0, 4))
             self.stage_lbls[name] = lb
-        self.status_var = DisplayVar(value="Starting …")
-        tk.Label(body, textvariable=self.status_var, bg=self.bg, fg=self.fg,
-                 font=mw_font(11, "bold"), anchor="w",
-                 justify="left", wraplength=600).pack(fill="x")
-        self.progress = ttk.Progressbar(body, mode="determinate",
-                                        maximum=100)
-        self.progress.pack(fill="x", pady=(6, 2))
+        self.status_var = DisplayVar(value="Booting" if self.phos
+                                     else "Starting up")
+        self.status_lbl = tk.Label(
+            body, textvariable=self.status_var, bg=self.bg, fg=self.fg,
+            font=fn["status"], anchor="w", justify="left",
+            wraplength=px(640))
+        self.status_lbl.bind("<Configure>", self._wrap_status, add="+")
+        blook = dict(lk) if lk else {
+            "bg": self.bg, "line": self.line, "accent": self.accent,
+            "muted": self.muted}
+        blook["text"] = self.fg
+        if self.term:            # red is Root's danger colour: a healthy start is off-white, only its prompt is red
+            blook["accent"] = self.fg
+        blook["glow"] = style in _LOADER_GLOW
+        blook["shape"] = _LOADER_SHAPE.get(style, ("line", False, 8))
+        # each look's own pieces: Atlas plate rules, a hairline (Signal,
+        # Blueprint) and Blueprint's drawing title block
+        def _rules(parent, n):
+            f = tk.Frame(parent, bg=self.bg)
+            for i in range(n):
+                tk.Frame(f, bg=self.line if i else self.accent, width=px(360),
+                         height=px(2) if not i else 1).pack(
+                    pady=(0, px(3)) if i < n - 1 else 0)
+            return f
+        self.rules_top = _rules(hdr, 2)
+        self.rules_bot = _rules(body, 2)
+        self.plate_lbl = tk.Label(self, text=translate_text("Plate I"),
+                                  bg=self.bg, fg=self.muted, font=fn["small"])
+        self.hair = tk.Frame(self, bg=self.line, height=1)
+        # Legacy: the classic window's regions in miniature: the navy band with
+        # the name, a framed panel, and the state band (same words, same colours)
+        dark_ = resolve_theme(self.config.get("appearance.theme", "Light") if self.config else "Light") == "Dark"
+        self.lg_band = tk.Frame(self, bg="#2b4166" if dark_ else "#385587",
+                                padx=px(28), pady=px(12))
+        self.lg_mark = tk.Canvas(self.lg_band, width=px(26), height=px(26), bg=self.lg_band["bg"], highlightthickness=0, bd=0)
+        draw_fin_mark(self.lg_mark, 0, 0, px(26), "#ffffff")
+        self.lg_mark.pack(side="left")
+        tk.Label(self.lg_band, text="MiniWireshark", bg=self.lg_band["bg"], fg="#ffffff",
+                 font=fn["name"] if not self.look else mw_font(16, "bold")).pack(side="left", padx=(10, 0))
+        tk.Label(self.lg_band, text=SCRIPT_VERSION, bg=self.lg_band["bg"], fg="#c9d4ea",
+                 font=fn["small"]).pack(side="right")
+        self.hair_a = tk.Frame(body, bg=self.accent, height=1)
+        self.hair_b = tk.Frame(body, bg=self.line, height=1)
+        self.tblock = tk.Canvas(body, width=10, height=px(54), bg=self.bg,
+                                highlightthickness=0, bd=0)
+        if self.bp:          # the drawing's title block tells the step
+            self.tblock.bind("<Configure>", lambda e: self._title_block())
+            self.status_var.trace_add("write",
+                                      lambda *_: self._title_block())
+        self.cursor = tk.Label(body, text="\u2588", bg=self.bg,
+                               fg=self.accent, font=fn["sub"], bd=0, padx=0)
+        self.progress = _LoaderBar(
+            body, blook, fn,
+            pct_at="ring" if self.sleek else "right",
+            pct_anchor="center", width=px(124) if self.sleek else None,
+            monotonic=self.mode == "startup",
+            graticule=self.atlas,
+            labels=(translate_text("Starting"),
+                    translate_text("Ready")) if self.fiber else None,
+            reduce_motion=bool(self.config.get(
+                "appearance.reduce_motion", False)) if self.config
+            else False)
+        self.progress.on_full = self._boot_done
+        # the terminal looks narrate the start-up as a boot log
+        self._boot = [(translate_text("Starting up"), "run")]
+        self.boot_txt = tk.Text(
+            body, height=5, width=60, bg=self.bg, fg=self.muted,
+            font=fn["boot"], relief="flat", bd=0, highlightthickness=0,
+            wrap="word", cursor="arrow", takefocus=0, padx=0, pady=0,
+            spacing1=3)
+        self.boot_txt.tag_configure("run", foreground=self.fg)
+        self.boot_txt.tag_configure("ok", foreground=self.muted)
+        self.boot_txt.tag_configure("fail", foreground=self.bad)
+        self._boot_draw()
         self.speed_var = DisplayVar(value="")
-        tk.Label(body, textvariable=self.speed_var, bg=self.bg,
-                 fg=self.muted, anchor="w").pack(fill="x")
+        self.speed_lbl = tk.Label(body, textvariable=self.speed_var,
+                                  bg=self.bg, fg=self.muted, anchor="w",
+                                  font=fn["small"])
+        self.speed_var.trace_add("write", lambda *_: self._speed_changed())
         self.card = tk.Frame(body, bg=self.bg)
-        self.card.pack(fill="both", expand=True, pady=(6, 4))
+        self.card.pack(fill="both", expand=True, pady=(px(6), px(4)))
+        if self.phos and self.booting:
+            self.after(530, self._blink)
+        self.hdr.pack(fill="x")
+        body.pack(fill="both", expand=True)
+        self._apply_layout(self.booting)
+        self.bind("<Configure>", self._balance, add="+")
+        # the details bar (technical details, Copy) is for when something
+        # went wrong: it appears with the first error, not before
         bar = tk.Frame(body, bg=self.bg)
-        bar.pack(fill="x")
+        self.details_bar = bar
         tk.Checkbutton(bar, text="Show technical details",
                        variable=self.details_var, bg=self.bg, fg=self.fg,
                        selectcolor=self.card_bg, activebackground=self.bg,
@@ -4013,13 +4741,420 @@ class LoaderWindow(tk.Frame):
         self.log.tag_configure("warn", foreground=t.get("warn_fg",
                                                         "#8a5a00"))
         self.log.tag_configure("detail", foreground=self.muted)
-        self.footer = tk.Label(self, text="Please wait …",
-                               bg=t.get("side_bg", "#e3e6eb"), fg=self.fg,
-                               anchor="w", justify="left", wraplength=740,
-                               padx=12, pady=5)
-        # packed ahead of the body so a short screen squeezes the body,
-        # not the hint line at the bottom
-        self.footer.pack(side="bottom", fill="x", before=self.body)
+        self.footer = tk.Label(self, text="",
+                               bg=t.get("side_bg", "#e3e6eb") if not self.look
+                               else self.card_bg, fg=self.fg if not self.look
+                               else self.muted,
+                               anchor="w", justify="left", wraplength=px(740),
+                               padx=12, pady=5, font=fn["small"])
+        self._footer_shown = False
+
+    # ---- composition ---------------------------------------------------------------
+    def _speed_changed(self):
+        with contextlib.suppress(tk.TclError, AttributeError):
+            if self.speed_var.get() and not self.speed_lbl.winfo_manager():
+                self.speed_lbl.pack(fill="x", before=self.card)
+
+    def _sub_changed(self):
+        with contextlib.suppress(tk.TclError):
+            if self.sub_var.get():
+                if not self.sub_lbl.winfo_manager():
+                    self.sub_lbl.pack(fill="x", pady=(2, 0))
+            else:
+                self.sub_lbl.pack_forget()
+
+    def _apply_layout(self, boot):
+        """Place the header, status line and bar. boot = the start-up
+        screen, composed per family of looks; otherwise the compact header
+        of the Welcome Center and the Runtime Manager."""
+        self.booting = bool(boot) and self.mode != "maintenance"
+        boot = self.booting
+        with contextlib.suppress(tk.TclError):
+            self.card.pack_configure(expand=True)
+        for w in (self.deco, self.swiss_tab, self.mrow, self.title_lbl, self.mark,
+                  self.sub_lbl, self.left, self.status_lbl, self.progress,
+                  self.speed_lbl, self.boot_txt, self.rules_top,
+                  self.rules_bot, self.hair, self.tblock,
+                  self.hair_a, self.hair_b, self.lg_band):
+            with contextlib.suppress(tk.TclError):
+                w.pack_forget()
+        self.body.configure(highlightthickness=0)
+        self.plate_lbl.place_forget()
+        self.cursor.place_forget()
+        self.body.pack_configure(fill="both", expand=True, padx=0, pady=0)
+        side = px((40 if self.term else 64) if boot and (
+            self.term or self.phos or self.swiss or self.scope or self.signal
+            or self.bp or self.studio or self.sleek or self.fiber
+            or self.atlas) else 28)
+        self.hdr.configure(padx=side)
+        self.body.configure(padx=side)
+
+        self._top = None
+        wide = None
+        for ln in getattr(self, "_plate", ()):
+            ln.place_forget()
+        if boot and (self.atlas or self.phos):
+            self._plate_frame()
+        if boot and self.style_name == "Signal / Voltage":
+            self.deco.pack(fill="x", before=self.hdr)
+        if boot and self.swiss:
+            self.swiss_tab.configure(width=px(64), height=px(6))
+            self.swiss_tab.pack(anchor="w", pady=(0, px(18)))
+        leftish = self.signal or self.bp
+        self.sub_lbl.configure(anchor="center" if boot and not (
+            self.term or self.swiss or self.scope or self.studio
+            or leftish) else "w")
+        if boot and self.studio:
+            # Studio: the name at the top left of the rack; the status line
+            # and the segmented level meter run along the bottom edge
+            self.left.pack(anchor="w", fill="x")
+            self.mrow.pack(anchor="w")
+            self.mark.pack(side="left")
+            self.title_lbl.pack(side="left", padx=(12, 0))
+            self.status_lbl.configure(anchor="w", justify="left",
+                                      font=self._font_names["status"],
+                                      fg=self.fg)
+            # the block is balanced in the window like the other looks
+            # (no void between the name and the meter)
+            self.status_lbl.pack(fill="x", pady=(30, 0), before=self.card)
+            self.progress.pack(fill="x", pady=(12, 4), before=self.card)
+        elif boot and self.sleek:
+            # Sleek: centred; the percentage over a pill, the reading under
+            self.left.pack(anchor="center")
+            self.mrow.pack()
+            self.mark.pack(side="left", padx=(0, 10))
+            self.title_lbl.pack(side="left")
+            self.status_lbl.configure(anchor="center", justify="center",
+                                      font=self._font_names["sub"],
+                                      fg=self.muted)
+            self.progress.pack(pady=(22, 6), before=self.card)
+            self.status_lbl.pack(fill="x", pady=(2, 0), before=self.card)
+        elif boot and leftish:
+            # Signal: a board line under the title row; Blueprint: a
+            # drawing title block under a dimension line; Studio: the
+            # name over a segmented level meter with its scale
+            self.left.pack(anchor="w", fill="x")
+            self.mrow.pack(anchor="w")
+            self.mark.pack(side="left")
+            self.title_lbl.pack(side="left", padx=(12, 0))
+            if self.signal:
+                self.hair.pack(fill="x", padx=64, before=self.body)
+            self.status_lbl.configure(anchor="w", justify="left",
+                                      font=self._font_names["sub"],
+                                      fg=self.muted)
+            if self.signal:      # the lamp row first, its reading under it
+                self.progress.pack(fill="x", pady=(30, 8), before=self.card)
+                self.status_lbl.pack(fill="x", before=self.card)
+            else:
+                self.progress.pack(fill="x", pady=(px(40), px(4)),
+                                   before=self.card)
+                self.tblock.pack(fill="x", pady=(px(18), 0), before=self.card)
+        elif boot and self.atlas:
+            # a map plate: a hairline frame inside the sheet, the italic
+            # name centred as in the window's header, a double rule under
+            # it, a ruler (ticks) for the bar
+            self.left.pack(anchor="center")
+            self.mrow.pack()
+            self.mark.pack(side="left")
+            self.title_lbl.pack(side="left", padx=(12, 0))
+            self.rules_top.pack(pady=(px(14), 0))
+            self.status_lbl.configure(anchor="center", justify="center",
+                                      font=self._font_names["sub"],
+                                      fg=self.muted)
+            self.status_lbl.pack(fill="x", pady=(px(30), 0), before=self.card)
+            self.progress.pack(fill="x", pady=(px(12), px(6)),
+                               before=self.card)
+        elif boot and self.phos:
+            # one CRT frame: the tracked name, the one current line with a
+            # block cursor, a thin raster-scan bar
+            self.left.pack(anchor="center")
+            self.mrow.pack()
+            self.title_lbl.pack(side="top")
+            self.status_lbl.configure(anchor="center", justify="center",
+                                      font=self._font_names["small"],
+                                      fg=self.fg, wraplength=px(580))
+            self.status_lbl.pack(pady=(px(40), 0), before=self.card)
+            self.progress.pack(fill="x", pady=(px(16), px(4)),
+                               before=self.card)
+            self.cursor.place(in_=self.status_lbl, relx=1, x=px(6), rely=.5,
+                              anchor="w")
+            self.cursor.lift()
+        elif boot and self.fiber:
+            self.left.pack(anchor="center")
+            self.mrow.pack()
+            self.mark.pack(side="top", pady=(0, 16))
+            self.title_lbl.pack(side="top")
+            self.status_lbl.configure(anchor="center", justify="center",
+                                      font=self._font_names["sub"],
+                                      fg=self.muted)
+            self.progress.pack(fill="x", pady=(30, 4), before=self.card)
+            self.status_lbl.pack(fill="x", pady=(8, 0), before=self.card)
+        elif boot and self.scope:
+            # an instrument panel: left-aligned readout in a hairline frame,
+            # the bar over a graticule, the percentage at the bar's end
+            self.left.pack(anchor="w", fill="x")
+            self.mrow.pack(anchor="w")
+            self.mark.pack(side="left")
+            self.title_lbl.pack(side="left", padx=(12, 0))
+            self.status_lbl.configure(anchor="w", justify="left",
+                                      font=self._font_names["sub"],
+                                      fg=self.muted)
+            self.progress.pack(fill="x", pady=(px(36), 6), before=self.card)
+            self.status_lbl.pack(fill="x", pady=(2, 0), before=self.card)
+        elif boot and not self.look:
+            # Legacy: navy band with the name, then the tagline, the step and
+            # the bar on one left edge, the state band along the bottom
+            self.lg_band.pack(fill="x", before=self.hdr)
+            self.left.pack(anchor="w", fill="x")
+            self.sub_lbl.configure(anchor="w", padx=0)
+            self.body.configure(padx=side, pady=8)
+            self.body.pack_configure(fill="x", expand=False)
+            self.status_lbl.configure(anchor="w", justify="left",
+                                      font=self._font_names["status"], fg=self.fg)
+            self.status_lbl.pack(fill="x", before=self.card)
+            self.status_lbl.configure(padx=0, bd=0)       # one left edge with the bar under it
+            self.progress.pack(fill="x", pady=(12, 0), before=self.card)
+            self.card.pack_configure(expand=False, pady=0)    # no empty strip under the bar inside the framed box
+        elif boot and not (self.term or self.swiss):
+            # centred: mark above the name, status line under it
+            self.left.pack(anchor="center")
+            self.mrow.pack()
+            self.mark.pack(side="top", pady=(0, 10))
+            self.title_lbl.pack(side="top")
+            self.status_lbl.configure(anchor="center", justify="center",
+                                      font=self._font_names["sub"],
+                                      fg=self.muted)
+            self.status_lbl.pack(fill="x", pady=(16, 0), before=self.card)
+            self.progress.pack(pady=(10, 4), before=self.card)
+            wide = px(360)
+        elif boot and self.swiss:
+            self.left.pack(anchor="w", fill="x")
+            self.mrow.pack(anchor="w")
+            self.mark.pack(side="left")
+            self.title_lbl.pack(side="left", padx=(12, 0))
+            self.status_lbl.configure(anchor="w", justify="left",
+                                      font=self._font_names["status"])
+            self.status_lbl.pack(fill="x", pady=(46, 0), before=self.card)
+            self.progress.pack(fill="x", pady=(10, 4), before=self.card)
+        elif boot:                       # terminal: a boot log
+            self.left.pack(anchor="w", fill="x")
+            self.mrow.pack(anchor="w")
+            self.mark.pack(side="left")
+            self.title_lbl.pack(side="left", padx=(10, 0))
+            self.boot_txt.pack(fill="x", pady=(20, 0), before=self.card)
+            self.progress.pack(fill="x", pady=(20, 4), before=self.card)
+        else:                            # compact
+            self.left.pack(side="left", fill="x", expand=True)
+            self.mrow.pack(anchor="w")
+            self.mark.pack(side="left", padx=(0, 10))
+            self.title_lbl.pack(side="left")
+            self.status_lbl.configure(anchor="w", justify="left",
+                                      font=self._font_names["status"],
+                                      fg=self.fg)
+            self.status_lbl.pack(fill="x", before=self.card)
+            self.progress.pack(fill="x", pady=(10, 4), before=self.card)
+        self.progress.fit(wide)
+        if boot and not self.term:
+            self.speed_lbl.configure(
+                anchor="w" if self.swiss or self.scope or self.studio or leftish
+                else "center")
+        else:
+            self.speed_lbl.configure(anchor="w")
+        # Legacy and Root's boot screen: no empty line under the bar (the box and the card hung from the top)
+        if not (boot and (self.term or not self.look)) or self.speed_var.get():
+            self.speed_lbl.pack(fill="x", before=self.card)
+        self._sub_changed()
+        self.after_idle(self._balance)
+
+    def _wordmark(self, text, font, fg, track, boxed=False):
+        """The name as the window's header draws it: letter-spaced, and in
+        Blueprint boxed (Tk labels have no letter-spacing)."""
+        c = tk.Canvas(self.mrow, bg=self.bg, highlightthickness=0, bd=0)
+        padx, pady = (px(12), px(6)) if boxed else (0, 0)
+        x, h = padx, int(font.metrics("linespace"))
+        for ch in text:
+            c.create_text(x, pady, text=ch, anchor="nw", fill=fg, font=font)
+            x += font.measure(ch) + track
+        w, hh = x - track + padx, h + 2 * pady
+        c.configure(width=w + 2, height=hh + 2)
+        if boxed:
+            c.create_rectangle(1, 1, w, hh, outline=fg, width=px(2))
+        return c
+
+    def _title_block(self):
+        """Blueprint: Step and Version over the bar row's full width."""
+        c, fn = self.tblock, self._font_names
+        with contextlib.suppress(tk.TclError):
+            W = c.winfo_width()
+            if W < 80:
+                return
+            c.delete("all")
+            key, val = fn["small"], fn["small_b"]
+            vw = max(val.measure(SCRIPT_VERSION),
+                     key.measure(translate_text("Version").upper())) + px(36)
+            split = W - vw
+            top = int(key.metrics("linespace")) + px(6)
+            v = c.create_text(px(12), top + px(6), anchor="nw",
+                              text=self.status_var.get(), fill=self.fg,
+                              font=key, width=split - px(16))
+            H = c.bbox(v)[3] + px(8)
+            c.create_rectangle(0, 0, W - 1, H - 1, outline=self.muted)
+            c.create_line(0, top, W, top, fill=self.line)
+            c.create_line(split, 0, split, H, fill=self.muted)
+            for x, t in ((0, translate_text("Step")),
+                         (split, translate_text("Version"))):
+                c.create_text(x + px(12), top // 2, anchor="w",
+                              text=t.upper(), fill=self.muted, font=key)
+            c.create_text(split + px(12), top + px(6), anchor="nw",
+                          text=SCRIPT_VERSION, fill=self.fg, font=val)
+            c.configure(height=H)
+
+    def _blink(self):
+        """Phosphor's block cursor (still under reduced motion)."""
+        if not self._alive or not self.booting or (self.config and \
+                self.config.get("appearance.reduce_motion", False)):
+            return
+        with contextlib.suppress(tk.TclError):
+            on = self.cursor.cget("fg") == self.accent
+            self.cursor.configure(fg=self.bg if on else self.accent)
+            self.after(530, self._blink)
+
+    def _plate_frame(self):
+        """Atlas: the plate's hairline border, four 1 px lines placed
+        over the window (place never changes the window's own size)."""
+        if not getattr(self, "_plate", None):
+            self._plate = [tk.Frame(self, bg=self.muted if self.atlas else
+                                    _blend(self.bg, self.accent, .5))
+                           for _ in range(4)]
+        t, b, lf, r = self._plate
+        m = px(18)
+        t.place(x=m, y=m, relwidth=1, width=-2 * m, height=1)
+        b.place(x=m, rely=1, y=-m, relwidth=1, width=-2 * m, height=1)
+        lf.place(x=m, y=m, relheight=1, height=-2 * m, width=1)
+        r.place(relx=1, x=-m, y=m, relheight=1, height=-2 * m, width=1)
+        for ln in self._plate:
+            ln.lift()
+
+    def _balance(self, _e=None):
+        """Vertically balance the start-up block in the window (the optical
+        centre sits a little above the middle); once a question or the
+        Welcome Center fills the card it moves to the top.
+
+        Only in the start-up window, whose size we set: a window that is as
+        tall as its content (a Toplevel, Settings) grows with the padding
+        this adds, which fires <Configure> again and makes Tk 8.6.12 spin
+        in its geometry loop (the CI GUI test hung here)."""
+        if not self.booting or self.mode != "startup" or \
+                not isinstance(self.winfo_toplevel(), tk.Tk):
+            return
+        try:
+            H = self.winfo_height()
+            if H < 80:
+                return
+            if self.card.winfo_children():
+                top = px(18)
+            else:
+                block = (self.hdr.winfo_reqheight()
+                         + self.body.winfo_reqheight())
+                with contextlib.suppress(tk.TclError):      # Legacy: the navy band is not free space: balance what is under it
+                    if self.lg_band.winfo_manager():
+                        block += self.lg_band.winfo_reqheight()
+                top = max(px(18), int((H - block) * 0.5))
+                if self.term and self.progress.winfo_height() > 1:
+                    # Root: centre what is drawn (name to bar), not the empty card under it
+                    above = self.left.winfo_y()
+                    ink = (self.hdr.winfo_height() - above
+                           + self.progress.winfo_y() + self.progress.winfo_height())
+                    top = max(px(18), (H - ink) // 2 - above)
+                if self.lg_band.winfo_manager():      # Legacy: the tagline follows its header
+                    top = px(16)
+            if top != self._top:
+                self._top = top
+                self.hdr.pack_configure(pady=(top, 0))
+        except tk.TclError:
+            pass
+
+    def _wrap_status(self, e):
+        """The start-up window's status line wraps at its own column (a
+        long step such as the first-start tuning ran past the edge
+        of the left-aligned looks). Only in the start-up window, whose
+        size we set, like _balance: a content-sized window would grow
+        with the wrap and loop."""
+        if not self.booting or self.mode != "startup" or self.phos or \
+                not isinstance(self.winfo_toplevel(), tk.Tk):
+            return
+        w = max(120, int(e.width) - 4)
+        with contextlib.suppress(tk.TclError):
+            if int(self.status_lbl.cget("wraplength")) != w:
+                self.status_lbl.configure(wraplength=w)
+
+    def _grow(self):
+        """A question or the Welcome Center needs room: the small start-up
+        window opens to the full size."""
+        try:
+            top = self.winfo_toplevel()
+            if (self.mode == "startup" and isinstance(top, tk.Tk)
+                    and top.winfo_height() < px(600)):
+                _center_window(top, px(760), px(680))
+        except tk.TclError:
+            pass
+
+    def _boot_draw(self):
+        txt = self.boot_txt
+        mark = {"Root": ("[  ok  ]", "[ .... ]", "[ FAIL ]"),
+                "Phosphor": ("[OK]", "[..]", "[!!]")}.get(
+            self.style_name, ("[ ok ]", "[ .. ]", "[fail]"))
+        with contextlib.suppress(tk.TclError):
+            txt.configure(state="normal")
+            txt.delete("1.0", "end")
+            for i, (line, st) in enumerate(self._boot[-5:]):
+                tag = {"ok": "ok", "fail": "fail"}.get(st, "run")
+                m = mark[{"ok": 0, "fail": 2}.get(st, 1)]
+                txt.insert("end", ("\n" if i else "") + f"{m} {line}", tag)
+            txt.configure(state="disabled")
+
+    def _note_boot(self, text):
+        """The terminal looks' boot log keeps the steps as they pass."""
+        if not self.term or not isinstance(text, str):
+            return
+        raw = translate_text(text)
+        fail = raw.startswith("\u2716")
+        line = raw.lstrip("\u2714\u2716 ").rstrip(".\u2026 ").strip()
+        line = re.sub(r"\s*[(\uff08][^()]*[)\uff09]\s*$", "", line) or line
+        if not line or (self._boot and self._boot[-1][0] == line):
+            return
+        if self._boot and self._boot[-1][1] == "run":
+            self._boot[-1] = (self._boot[-1][0], "ok")
+        self._boot.append((line, "fail" if fail else "run"))
+        del self._boot[:-8]
+        self._boot_draw()
+
+    def _boot_done(self):
+        """A full bar leaves no step still running."""
+        boot = getattr(self, "_boot", None)
+        if boot and boot[-1][1] == "run":
+            boot[-1] = (boot[-1][0], "ok")
+            self._boot_draw()
+
+    def _set_footer(self, text):
+        """The hint line at the bottom exists only while it has something
+        to say. Packed ahead of the body so a short screen squeezes the
+        body, not the hint line."""
+        with contextlib.suppress(tk.TclError):
+            if text:
+                self.footer.config(text=text)
+                if not self._footer_shown:
+                    self.footer.pack(side="bottom", fill="x",
+                                     before=self.body)
+                    self._footer_shown = True
+            elif self._footer_shown:
+                self.footer.pack_forget()
+                self._footer_shown = False
+
+    def _show_details_bar(self):
+        with contextlib.suppress(tk.TclError):
+            if not self.details_bar.winfo_ismapped():
+                self.details_bar.pack(fill="x", after=self.card)
 
     def _toggle_details(self):
         if self.details_var.get():
@@ -4042,9 +5177,11 @@ class LoaderWindow(tk.Frame):
     def _clear_card(self):
         for w in self.card.winfo_children():
             w.destroy()
+        self.after_idle(self._balance)
 
     def _card_frame(self, title, text=""):
         self._clear_card()
+        self._grow()
         # scrolls when the window is shorter than the card (a 768-pixel
         # screen cut the Runtime Manager's buttons and footer off)
         outer, holder = make_scrollable(self.card, self.card_bg)
@@ -4056,10 +5193,10 @@ class LoaderWindow(tk.Frame):
         f.pack(fill="both", expand=True)
         tk.Label(f, text=title, bg=self.card_bg, fg=self.fg,
                  font=mw_font(12, "bold"), anchor="w",
-                 justify="left", wraplength=620).pack(fill="x")
+                 justify="left", wraplength=px(620)).pack(fill="x")
         if text:
             tk.Label(f, text=text, bg=self.card_bg, fg=self.fg, anchor="w",
-                     justify="left", wraplength=620).pack(fill="x",
+                     justify="left", wraplength=px(620)).pack(fill="x",
                                                           pady=(6, 8))
         return f
 
@@ -4075,7 +5212,16 @@ class LoaderWindow(tk.Frame):
         self.q.put(("status", t))
 
     def post_progress(self, p):
-        self.q.put(("progress", p))
+        self.q.put(("progress", self._scaled(p)))
+
+    def span(self, lo, hi):
+        """One bar for the whole start: what follows reports its own 0-100,
+        drawn between lo and hi."""
+        self._span = (lo, hi)
+
+    def _scaled(self, p):
+        lo, hi = getattr(self, "_span", (0, 100))
+        return lo + (hi - lo) * p / 100.0
 
     def post_footer(self, t):
         self.q.put(("footer", t))
@@ -4133,16 +5279,19 @@ class LoaderWindow(tk.Frame):
             k = it[0]
             try:
                 if k == "log":
+                    if it[2] == "err":
+                        self._show_details_bar()
                     self.log.config(state="normal")
                     self.log.insert("end", it[1] + "\n", it[2] or ())
                     self.log.see("end")
                     self.log.config(state="disabled")
                 elif k == "status":
                     self.status_var.set(it[1])
+                    self._note_boot(it[1])
                 elif k == "progress":
                     self.progress["value"] = it[1]
                 elif k == "footer":
-                    self.footer.config(text=it[1])
+                    self._set_footer(it[1])
                 elif k == "speed":
                     self.speed_var.set(it[1])
                 elif k == "stage":
@@ -4159,6 +5308,8 @@ class LoaderWindow(tk.Frame):
                 pass
         if self.mode == "maintenance":
             return          # inside the app: its own main loop draws
+        with contextlib.suppress(AttributeError, tk.TclError):
+            self.progress.tick()
         try:
             self.update_idletasks()
             self.update()
@@ -4167,6 +5318,10 @@ class LoaderWindow(tk.Frame):
 
     def _set_stage(self, name, state):
         self.stage_state[name] = state
+        with contextlib.suppress(tk.TclError):
+            if not self.stages_frame.winfo_manager():
+                self.stages_frame.pack(fill="x", pady=(0, 6),
+                                       before=self.progress)
         lb = self.stage_lbls.get(name)
         if lb is None:
             return
@@ -4191,8 +5346,19 @@ class LoaderWindow(tk.Frame):
                          t.get("warn_fg", "#8a5a00")),
             "failed": ("✖ Problem", t.get("danger_bg", "#fbe9e7"),
                        t.get("danger_fg", "#8a1a08"))}.get(
-            kind, ("● Checking", "#c8d2e0", "#2b3a55"))
+            kind, ("", "", ""))
+        if not text:                       # still checking: say nothing
+            self.health_lbl.pack_forget()
+            return
+        if self.look:      # the style's own tint, not the classic palette
+            bg, fg = self.card_bg, {"healthy": self.fg, "failed": self.bad
+                                    }.get(kind, self.warn)
         self.health_lbl.configure(text=text, bg=bg, fg=fg)
+        others = [w for w in self.health_lbl.master.pack_slaves()
+                  if w is not self.health_lbl]
+        # first in line for room, so a long title never cuts the chip
+        self.health_lbl.pack(side="right", **(
+            {"before": others[0]} if others else {}))
 
     def _bring_forward(self):
         """5.3.4 (review): a question the start waits for is shown where
@@ -4285,6 +5451,7 @@ class LoaderWindow(tk.Frame):
             ttk.Button(row, text="Copy details",
                        command=self._copy_details).pack(side="right")
             self._set_health("failed")
+            self._show_details_bar()
         else:
             f = self._card_frame(kw.get("title", "Question"),
                                  kw.get("text", ""))
@@ -4318,6 +5485,7 @@ class LoaderWindow(tk.Frame):
         self.post_log(m, "err")
         self.post_footer("Close this window to exit. Details are in the "
                          "log: " + PATHS.log_file)
+        self._show_details_bar()
         self.pump()
         choice = {"v": None}
         try:
@@ -4362,6 +5530,8 @@ class LoaderWindow(tk.Frame):
         """Turn into the Welcome Center and wait for a choice. Returns
         "monitor", "demo", "guide", "diagnostics", "repair" or "exit"."""
         self.choice = None
+        self._apply_layout(False)
+        self._grow()
         for w in (self.progress,):
             with contextlib.suppress(tk.TclError):
                 w.pack_forget()
@@ -4372,10 +5542,11 @@ class LoaderWindow(tk.Frame):
         self.speed_var.set("")
         self._set_health(health)
         with contextlib.suppress(tk.TclError):
-            self.copy_btn.master.pack_forget()      # details bar
+            self.details_bar.pack_forget()
             self.logf.pack_forget()
         self.sub_var.set("Welcome — your network, explained in plain "
                          "English")
+        self.hdr.pack_configure(pady=(0, 0))
         self.status_var.set("Welcome back!" if not first_time else
                             f"Welcome to MiniWireshark "
                             f"{'.'.join(SCRIPT_VERSION.split('.')[:2])}!")
@@ -4408,6 +5579,8 @@ class LoaderWindow(tk.Frame):
                 ("diagnostics", "\U0001FA7A", "Diagnostics",
                  "Check the setup, capture driver and environment."))
         first_tile = None
+        cards, words = [], []
+        bold = tkfont.Font(root=self, font=mw_font(11, "bold"))
         for i, (key, icon, title, text) in enumerate(spec):
             tile = tk.Frame(tiles, bg=self.card_bg, padx=12, pady=10,
                             cursor="hand2", takefocus=1,
@@ -4431,6 +5604,14 @@ class LoaderWindow(tk.Frame):
             tile.bind("<space>", lambda e, k=key: self._choose(k))
             if first_tile is None:
                 first_tile = tile
+            cards.append((tile, a, b))
+            words.append(max(bold.measure(w) for w in
+                             f"{icon}  {translate_text(title)}".split(" ")))
+        # fitted to the scrolling canvas, never to the tiles' own width:
+        # until the window is shown that width comes from the tiles, and
+        # each fit asked for the next one without end
+        outer.canvas.bind("<Configure>", lambda e: _fit_tiles(
+            tiles, cards, max(words), e.width), add="+")
         if FEATURES.get("ready_panel", True):
             self._build_ready_panel(top)
         news = tk.Frame(top, bg=self.card_bg, padx=12, pady=8)
@@ -4463,10 +5644,9 @@ class LoaderWindow(tk.Frame):
                        font=mw_font(10, "underline"))
         rep.pack(side="right")
         rep.bind("<Button-1>", lambda e: self._choose("repair"))
-        self.footer.config(text="Enter = Start Monitoring · Tab moves "
-                                "between choices · new networks start in "
-                                "Quiet Mode", wraplength=720,
-                           justify="left")
+        self._set_footer(translate_text(
+            "Enter = Start Monitoring · Tab moves between choices · new "
+            "networks start in Quiet Mode"))
         self.winfo_toplevel().bind("<Return>",
                                    lambda e: self._choose("monitor"))
         self.winfo_toplevel().protocol("WM_DELETE_WINDOW",
@@ -4538,18 +5718,28 @@ class LoaderWindow(tk.Frame):
         self.ready_rows = {}
         self.ready_results = {}
         box.columnconfigure(2, weight=1)
+        lines = []
         for i, (key, title, _fn) in enumerate(READY_PROBES, start=1):
             mark = tk.Label(box, text="…", bg=self.card_bg, fg=self.muted,
                             width=2)
-            mark.grid(row=i, column=0, sticky="nw")
-            tk.Label(box, text=translate_text(title), bg=self.card_bg,
-                     fg=self.fg, anchor="w").grid(row=i, column=1,
-                                                  sticky="nw", padx=(0, 8))
+            mark.grid(row=2 * i - 1, column=0, sticky="nw")
+            head = tk.Label(box, text=translate_text(title), bg=self.card_bg,
+                            fg=self.fg, anchor="w")
+            head.grid(row=2 * i - 1, column=1, sticky="nw", padx=(0, 8))
             text = tk.Label(box, text=translate_text("checking…"),
                             bg=self.card_bg, fg=self.muted, anchor="w",
                             justify="left", wraplength=380)
-            text.grid(row=i, column=2, sticky="nw")
+            text.grid(row=2 * i - 1, column=2, sticky="nw")
+            lines.append((head, text))
             self.ready_rows[key] = (mark, text, box, i)
+        canvas = self._welcome_fit[0]           # its width, not the box's
+
+        def fit():
+            with contextlib.suppress(tk.TclError):
+                if canvas.winfo_width() > 1:    # 1 until it is shown
+                    _fit_ready(lines, canvas.winfo_width())
+        canvas.bind("<Configure>", lambda e: fit(), add="+")
+        self._ready_fit = fit
         cfg = self.config
         results = self.ready_results
 
@@ -4574,12 +5764,13 @@ class LoaderWindow(tk.Frame):
             mark, lbl, box, i = rows.pop(key)
             with contextlib.suppress(tk.TclError):
                 mark.config(text=READY_MARK[state], fg=colors[state])
-                lbl.config(text=text, fg=self.fg)
+                lbl.config(text=translate_text(text), fg=self.fg)
                 if fix in READY_FIX_LABEL:
                     ttk.Button(box, text=translate_text(
                         READY_FIX_LABEL[fix]),
                         command=lambda f=fix: self._ready_fix(f)).grid(
-                        row=i, column=3, sticky="ne", padx=(6, 0))
+                        row=2 * i - 1, column=3, sticky="ne", padx=(6, 0))
+                    self.after_idle(self._ready_fit)
 
     def _ready_fix(self, fix):
         if fix == "folder":
@@ -4593,18 +5784,38 @@ class LoaderWindow(tk.Frame):
         with contextlib.suppress(tk.TclError):
             self._clear_card()
             self.winfo_toplevel().unbind("<Return>")
-            self.progress.pack(fill="x", pady=(6, 2), before=self.card)
-            self.progress["value"] = 0
+            self._apply_layout(True)
             self.sub_var.set(title)
             self.speed_var.set("")
-            self.footer.config(text="Please wait …")
+            self._set_footer("")
 
     def cover(self):
         """Lie over the whole window, so the main window can be built and
         laid out underneath and appear finished (rc.11)."""
         with contextlib.suppress(tk.TclError):
+            # the main window grows to its own size underneath: the loader
+            # stays the card it was, centred on a plain sheet
+            w, h = self.winfo_width(), self.winfo_height()
+            if w < 200 or h < 150:
+                w, h = px(640), px(220)
+            if getattr(self, "_sheet", None) is None:
+                self._sheet = tk.Frame(self.master, bg=self.bg)
+                self.bind("<Destroy>", lambda e: _suppress_tcl(
+                    self._sheet.destroy) if e.widget is self else None,
+                    add="+")
             self.pack_forget()
-            self.place(x=0, y=0, relwidth=1, relheight=1)
+            self._sheet.place(x=0, y=0, relwidth=1, relheight=1)
+            if not self.look:
+                self.configure(highlightthickness=1,
+                               highlightbackground=self.line)
+            self.place(relx=.5, rely=.45, anchor="center", width=w,
+                       height=h)
+            self.raise_cover()
+
+    def raise_cover(self):
+        with contextlib.suppress(tk.TclError):
+            if getattr(self, "_sheet", None) is not None:
+                self._sheet.lift()
             self.lift()
 
     def warm_step(self, text, pct=None, live=True):
@@ -4615,33 +5826,23 @@ class LoaderWindow(tk.Frame):
         steps = self.__dict__.setdefault("_warm", [])
         if steps and steps[-1][2] is None:
             steps[-1][2] = now - steps[-1][1]
-        if text:
+        if text and not (steps and steps[-1][0] == text):
             steps.append([text, now, None])
-        lines = []
-        for t, _t0, took in steps:
-            mark = "\u2713" if took is not None else "\u25b8"
-            lines.append(f"{mark}  {translate_text(t)}" + (
-                f"   {took:.2f} s" if took is not None and took >= 0.05
-                else ""))
+        # the status line is the one headline (no checklist repeating it);
+        # the terminal looks keep the steps as their boot log
         try:
             for lb in self.stage_lbls.values():   # the Runtime Manager's
                 lb.master.pack_forget()           # stages: not these
                 break
-            lbl = getattr(self, "_warm_lbl", None)
-            if lbl is None or not lbl.winfo_exists():
-                lbl = self._warm_lbl = tk.Label(
-                    self.card, bg=self.bg, fg=self.muted, anchor="nw",
-                    justify="left", font=mw_font(10))
-                lbl.pack(fill="x", anchor="w", pady=(8, 0))
-            lbl.configure(text="\n".join(lines))
             if text:
-                self.status_var.set(text + " …")
+                self.status_var.set(text)
+                self._note_boot(text)
             if pct is not None:
-                self.progress["value"] = pct
+                self.progress["value"] = self._scaled(pct)
             if live:
                 self.pump()
             else:
-                self.lift()
+                self.raise_cover()
                 self.update_idletasks()
                 # the window grew to its real size: its exposed parts are
                 # drawn only on window events (timers wait for the end)
@@ -4654,8 +5855,10 @@ class LoaderWindow(tk.Frame):
             pass
 
     def build_step(self, text, pct):
-        """The main window's own steps (MiniWireshark(progress=…))."""
-        self.warm_step(text, pct, live=False)
+        """The main window's own steps (MiniWireshark(progress=…)): the
+        person reads one plain line, the log keeps which step it was."""
+        LOG.debug("window step: %s", text)
+        self.warm_step("Opening MiniWireshark", pct, live=False)
 
 
 def warm_up_before_window(loader, cfg):
@@ -4669,13 +5872,14 @@ def warm_up_before_window(loader, cfg):
     if not FEATURES.get("warm_start", True) or SAFE_MODE:
         return done
     t0 = time.perf_counter()
-    loader.post_health("degraded" if CAPTURE_LIMITED[0] or HANDOFF_NOTE[0]
-                       else "healthy")
-    loader.warm_step("Remembering text sizes from last time", 0)
+    if CAPTURE_LIMITED[0] or HANDOFF_NOTE[0]:   # never "Healthy" before the
+        loader.post_health("degraded")          # checks have actually run
+    span = getattr(loader, "span", lambda lo, hi: None)
     done["text_widths"] = TEXT_WIDTHS.load(loader)
     if needs_calibration(cfg) and not os.environ.get("MW_NO_CALIBRATION"):
-        loader.warm_step("Measuring this computer's speed — only on the "
-                         "first start (about 2 seconds)", 0)
+        span(30, 60)
+        loader.warm_step("First start: tuning MiniWireshark to this "
+                         "computer", 0)
         box = []
 
         def run():
@@ -4700,8 +5904,9 @@ def warm_up_before_window(loader, cfg):
     # Waited for here (up to 20 s), so it does not compete with the window
     proc = prepare_compiled_copy(cfg=cfg)
     if proc is not None:
-        loader.warm_step("Preparing the helper processes — once per "
-                         "version", 0)
+        span(60, 70)
+        loader.warm_step("First start: tuning MiniWireshark to this "
+                         "computer", 0)
         tc = time.perf_counter()
         while proc.poll() is None and time.perf_counter() - tc < 20:
             loader.post_progress(min(99, int(
@@ -4710,6 +5915,7 @@ def warm_up_before_window(loader, cfg):
             time.sleep(0.04)
         loader.post_progress(100)
         done["compiled_copy"] = proc.poll()
+    span(0, 100)
     loader.warm_step(None)
     done["ms"] = round((time.perf_counter() - t0) * 1000)
     LOG.info("warm-up before the window: %s", done)
@@ -4814,6 +6020,7 @@ def open_main_window(root, loader, cfg, ident, action, welcomed=False):
     if welcomed:
         loader.show_progress_again()
     loader.cover()
+    loader.span(70, 100)
     loader.build_step("Opening the main window", 10)
     t0 = time.perf_counter()
     try:
@@ -4970,20 +6177,36 @@ def install_qt(progress=None, cancel=lambda: False, packages=None):
         raise RuntimeError_("other", "Qt needs Python 3.10 or newer on "
                                      "Windows, Linux or macOS")
     pk = packages or PRIVATE_PACKAGES
-    for i, (filename, sha, size) in enumerate(QT_WHEELS[key]):
+    wheels = QT_WHEELS[key]
+    total = sum(w[2] for w in wheels)
+
+    def adapt(i):
+        """fetch_to_file's (stage, fraction, text, extra) -> the plain
+        progress(done_bytes, total_bytes, label) the callers use"""
+        before = sum(w[2] for w in wheels[:i])
+        size = wheels[i][2]
+
+        def cb(stage, frac, text, extra):
+            if progress:
+                progress(before + min(1.0, max(0.0, frac)) * size, total,
+                         text)
+        return cb
+    for i, (filename, sha, size) in enumerate(wheels):
         dest = os.path.join(pk.cache, filename)
         url = pypi_file_url(filename)
-        if progress:
-            progress("Download", 0.0, f"{filename} ({size / 1e6:.0f} MB)",
-                     {"step": i})
-        fetch_to_file(url, dest, sha, "packages", progress, cancel,
+        cb = adapt(i)
+        cb("Download", 0.0, f"{filename} ({size / 1e6:.0f} MB)", {})
+        fetch_to_file(url, dest, sha, "packages", cb, cancel,
                       size_hint=size, max_bytes=size + (1 << 20),
                       timeout=120)
         pk.install_wheel_file(dest, source=url, sha=sha)
+        if progress:
+            progress(sum(w[2] for w in wheels[:i + 1]), total,
+                     "Unpacking")
     pk.activate()
     importlib.invalidate_caches()
     if not MODERN_LINES and not load_modern_pack():
-        install_modern_pack(progress, cancel)
+        install_modern_pack(None, cancel)
     return QT_VERSION
 
 
@@ -4993,6 +6216,45 @@ def qt_offer_wanted(cfg, environ=None, addon=None, have_qt=None):
     folder, why = qt_window_wanted(cfg, environ, addon, have_qt)
     return not folder and why == "PySide6 is not installed" and \
         bool(qt_wheel_key()) and not FROZEN
+
+
+def _accepts_kwarg(fn, name):
+    try:
+        ps = inspect.signature(fn).parameters
+    except (TypeError, ValueError):
+        return False
+    return name in ps or any(p.kind == p.VAR_KEYWORD for p in ps.values())
+
+
+def _loader_geometry(root):
+    """(x, y, w, h) of the loading window on the screen, or None."""
+    with contextlib.suppress(tk.TclError):
+        root.update_idletasks()
+        return (root.winfo_rootx(), root.winfo_rooty(),
+                root.winfo_width(), root.winfo_height())
+    return None
+
+
+def _import_qt_beside_loader(loader):
+    """Import PySide6's widgets on a helper thread while the loading
+    screen keeps drawing, so the bar never freezes in the hand-off."""
+    err = []
+
+    def work():
+        try:
+            importlib.import_module("PySide6.QtWidgets")
+        except Exception as e:                       # noqa: BLE001
+            err.append(e)
+    th = threading.Thread(target=work, daemon=True, name="qt-import")
+    th.start()
+    pct = 10.0
+    while th.is_alive():
+        pct = min(70.0, pct + 1.0)
+        loader.post_progress(pct)
+        loader.pump()
+        th.join(0.03)
+    if err:
+        raise err[0]
 
 
 def run_qt_window(root, loader, cfg, ident, action, folder):
@@ -5012,9 +6274,21 @@ def run_qt_window(root, loader, cfg, ident, action, folder):
     try:
         if folder not in sys.path:
             sys.path.insert(0, folder)
+        # the bar keeps moving while Qt is imported (a second or two on a
+        # cold start): the heavy import runs beside the loading screen
+        loader.span(70, 100)
+        loader.build_step("Qt import", 10)
+        _import_qt_beside_loader(loader)
         mod = importlib.import_module(QT_ADDON_MODULE)
-        mod.run(sys.modules[__name__], cfg, ident[:3], action,
-                on_shown=on_shown)
+        # full before the window covers it (building it takes the thread,
+        # so this is the last picture the loader draws)
+        loader.progress.finish()
+        loader.build_step("Qt window", 100)
+        kw = {"on_shown": on_shown}
+        geo = _loader_geometry(root)
+        if geo and _accepts_kwarg(mod.run, "start_geometry"):
+            kw["start_geometry"] = geo       # the Qt window opens on it
+        mod.run(sys.modules[__name__], cfg, ident[:3], action, **kw)
     except Exception as e:                           # noqa: BLE001
         if shown:
             raise                     # it ran: a real error, not a start
@@ -5408,7 +6682,11 @@ def run_bootstrap(loader):
         total = sum(s[2] for s in BOOTSTRAP_STEPS)
         accum = 0
         for title, fn, w in BOOTSTRAP_STEPS:
-            loader.post_status(title + " ...")
+            # a normal start says "Starting up"; a step is named only while
+            # something really has to be installed
+            installing = title in CAPTURE_ONLY_STEPS and \
+                not SKIP_DOWNLOADS[0] and bool(preflight_items(state))
+            loader.post_status(title if installing else "Starting up")
             loader.post_log(f"→ {title}", "step")
             try:
                 ok, msg = fn(loader, state)
@@ -8990,7 +10268,7 @@ MODERN_STYLES = ('Sleek', 'Signal / Voltage', 'Atlas', 'Scope', 'Fiber', 'Bluepr
 # the same official repository the update check trusts, and no other
 MODERN_PACK_URL = ("https://raw.githubusercontent.com/" + OFFICIAL_UPDATE_REPO +
                    "/main/themes/modern-pack.json")
-MODERN_PACK_SHA256 = "7747fde1c4e8fed1f60636feffee7b6773a0aa20d0d04a4940a35b19f2196074"
+MODERN_PACK_SHA256 = "ab6b16c28e0bac1b96822163d02dc229a473ded533122b3fa28762ef3a4a4198"
 MODERN_PACK_MAX = 256 * 1024
 MODERN_LINES = {}        # style -> (light line, dark line), from the pack
 MODERN_FONTS = {}        # style -> (body font, title font)
@@ -9345,11 +10623,18 @@ _MODERN_FALLBACK = {
 _ADDR_MEMO = 16384
 
 
+# The demo's made-up sites live at documentation addresses (RFC 5737), never
+# at a real company's; the demo alone treats them as Internet hosts.
+DEMO_HOSTS = frozenset("203.0.113.%d" % n for n in range(21, 31))
+
+
 @functools.lru_cache(maxsize=_ADDR_MEMO)
 def _is_private_cached(ip):
     try:
         a = ipaddress.ip_address(ip)
     except ValueError:
+        return False
+    if ip in DEMO_HOSTS:
         return False
     return any(a.version == n.version and a in n for n in PRIVATE_NETS)
 
@@ -9363,14 +10648,8 @@ def is_private_ip(ip):
 
 
 def _human_bytes(n):
-    # 5.3.4 QA: the unit is chosen after rounding, so 1,048,575 bytes is
-    # "1.0 MB", not "1024.0 KB".
-    n = float(n or 0)
-    for unit in ("B", "KB", "MB", "GB"):
-        if round(n, 0 if unit == "B" else 1) < 1024 or unit == "GB":
-            return f"{n:.0f} {unit}" if unit == "B" else f"{n:.1f} {unit}"
-        n /= 1024
-    return f"{n:.1f} GB"
+    """Kept for its many callers: the canonical size text."""
+    return format_size(n)
 
 
 # 5.3.4: carrier-grade NAT / Tailscale space (RFC 6598), never the Internet
@@ -9383,6 +10662,8 @@ def _is_public_cached(ip):
         a = ipaddress.ip_address(ip)
     except ValueError:
         return False
+    if ip in DEMO_HOSTS:
+        return True
     return not a.is_private and not a.is_multicast and not a.is_loopback \
         and not a.is_link_local and not a.is_reserved and \
         not a.is_unspecified and a not in _CGNAT_NET
@@ -9732,19 +11013,100 @@ DHCPV6_MSG = {1: "looking for an IPv6 address (Solicit)",
               9: "declining an address", 11: "asking for network settings"}
 
 
+def _decimal_mark():
+    """The decimal separator of the current language."""
+    return "," if CURRENT_LOCALE in ("fr", "es") else "."
+
+
+_SI_UNITS = {"en": ("B", "kB", "MB", "GB", "TB"),
+             "es": ("B", "kB", "MB", "GB", "TB"),
+             "fr": ("o", "ko", "Mo", "Go", "To")}
+
+
+def _si_number(v, axis=False):
+    """v (already scaled) -> at most 3 significant digits: 1.5, 12.3, 123
+    (the same digits an axis shows, without a trailing ".0")."""
+    a = abs(v)
+    text = f"{v:.1f}" if a < 100 else f"{v:.0f}"
+    if axis and "." in text:
+        text = text.rstrip("0").rstrip(".")
+    return text.replace(".", _decimal_mark())
+
+
+def _si_scale(v, steps):
+    """-> (scaled value, index of unit): the unit is chosen after
+    rounding, so 999,950 bytes read "1.0 MB", never "1000.0 kB"."""
+    v = float(v or 0)
+    k = 0
+    while k < steps - 1 and round(abs(v), 0 if k == 0 else 1) >= 1000:
+        v /= 1000.0
+        k += 1
+    if k and k < steps - 1 and round(abs(v), 1 if abs(v) < 100 else 0) \
+            >= 1000:
+        v /= 1000.0
+        k += 1
+    return v, k
+
+
+def format_size(b, axis=False):
+    """Bytes -> "512 B", "1.5 kB", "12.3 MB", "123 GB" (SI, 1000 based;
+    French "ko", "Mo"; locale decimal mark)."""
+    units = _SI_UNITS.get(CURRENT_LOCALE, _SI_UNITS["en"])
+    v, k = _si_scale(b, len(units))
+    num = f"{v:.0f}" if k == 0 else _si_number(v, axis)
+    return f"{num} {units[k]}"
+
+
+def format_rate(b, axis=False):
+    """Bytes per second -> "512 B/s", "1.5 kB/s", "12.3 MB/s"."""
+    units = _SI_UNITS.get(CURRENT_LOCALE, _SI_UNITS["en"])
+    v, k = _si_scale(b, len(units))
+    num = f"{v:.0f}" if k == 0 else _si_number(v, axis)
+    return f"{num} {units[k]}/s"
+
+
+_DURATION_WORDS = {"en": ("s", "min", "h", "d"), "es": ("s", "min", "h", "d"),
+                   "fr": ("s", "min", "h", "j")}
+
+
+def format_duration(sec):
+    """Seconds -> "<1 s", "42 s", "1 min 05 s", "2 h 05 min", "3 d 4 h"."""
+    try:
+        raw = max(0.0, float(sec or 0))
+    except (TypeError, ValueError):
+        raw = 0.0
+    s_, m_, h_, d_ = _DURATION_WORDS.get(CURRENT_LOCALE,
+                                         _DURATION_WORDS["en"])
+    if 0 < raw < 1:
+        return f"<1 {s_}"
+    n = int(raw)
+    if n < 60:
+        return f"{n} {s_}"
+    if n < 3600:
+        return f"{n // 60} {m_} {n % 60:02d} {s_}"
+    if n < 86400:
+        return f"{n // 3600} {h_} {(n % 3600) // 60:02d} {m_}"
+    return f"{n // 86400} {d_} {(n % 86400) // 3600} {h_}"
+
+
 def axis_number(v):
     """A chart axis number with as many decimals as small values need,
     so neighbouring grid lines never read the same (crowd test #27: a
-    DNS axis from 0 to 0.5 ms read "0" twice)."""
+    DNS axis from 0 to 0.5 ms read "0" twice). No trailing ".0"; the
+    decimal mark of the current language."""
     v = float(v or 0)
     if v == 0:
         return "0"
     a = abs(v)
     if a < 1:
-        return f"{v:.2f}"
-    if a < 10:
-        return f"{v:.1f}"
-    return f"{v:,.0f}"
+        text = f"{v:.2f}"
+    elif a < 10:
+        text = f"{v:.1f}"
+    else:
+        return f"{v:,.0f}"
+    if "." in text:
+        text = text.rstrip("0").rstrip(".")
+    return text.replace(".", _decimal_mark())
 
 
 def bit_rate(bps):
@@ -9758,31 +11120,12 @@ def bit_rate(bps):
 
 
 def human_rate(bps):
-    """Bytes per second → friendly text."""
-    bps = float(bps or 0)
-    for unit in ("B/s", "KB/s", "MB/s", "GB/s"):
-        if round(bps, 0 if unit == "B/s" else 1) < 1024 or unit == "GB/s":
-            return f"{bps:.0f} {unit}" if unit == "B/s" else \
-                f"{bps:.1f} {unit}"
-        bps /= 1024
-    return f"{bps:.1f} GB/s"
+    """Bytes per second → friendly text (the canonical format_rate)."""
+    return format_rate(bps)
 
 
 def human_duration(sec):
-    try:
-        raw = max(0.0, float(sec or 0))
-    except (TypeError, ValueError):
-        raw = 0.0
-    if 0 < raw < 1:
-        return "<1s"            # was "0s" for a connection that lasted 0.4 s
-    sec = int(raw)
-    if sec < 60:
-        return f"{sec}s"
-    if sec < 3600:
-        return f"{sec // 60}m {sec % 60:02d}s"
-    if sec < 86400:
-        return f"{sec // 3600}h {(sec % 3600) // 60:02d}m"
-    return f"{sec // 86400}d {(sec % 86400) // 3600}h"
+    return format_duration(sec)
 
 
 def fmt_clock(ts, with_date=False):
@@ -9962,6 +11305,15 @@ def domain_category(host):
         if h == suf or h.endswith("." + suf):
             return "CDN", "built-in CDN list"
     return "", ""
+
+
+def site_count(websites, config):
+    """What “N websites” counts everywhere: sites as the Websites page lists
+    them (one row for a domain's names, unless that grouping is off)."""
+    recs = list(websites.values())
+    if not config.get("websites.group_subdomains", True):
+        return len(recs)
+    return len({w.registrable or w.domain for w in recs})
 
 
 def registrable_domain(name):
@@ -10417,7 +11769,7 @@ def _tcp_app_from_payload(load, sport, dport):
     head = load[:16]
     if head.startswith(b"SSH-"):
         ver = load.split(b"\r\n", 1)[0][:40].decode("ascii", "ignore")
-        return "SSH", f"Remote terminal (SSH) handshake: {ver}"
+        return "SSH", f"Remote terminal (SSH) connection starting: {ver}"
     if 21 in (sport, dport) and (head[:4] in (b"220 ", b"220-", b"USER",
                                               b"PASS", b"230 ", b"331 ")):
         return "FTP", "File transfer (FTP, not encrypted)"
@@ -18013,6 +19365,12 @@ class FlowRecord:
     def duration(self):
         return max(0.0, self.last_seen - self.first_seen)
 
+    def open_for(self, read):
+        """How long it has been open. A connection that is still open runs to `read` (the newest packet of the whole
+        capture: now while watching, the last reading once stopped), not to its own last packet."""
+        end = self.last_seen if self.closed else max(self.last_seen, read or 0.0)
+        return max(0.0, end - self.first_seen)
+
     @property
     def total_bytes(self):
         return self.bytes_out + self.bytes_in
@@ -23119,7 +24477,7 @@ class LookupCorrelator:
 #  "not seen" means "didn't happen".
 # ============================================================================
 VANTAGE_TEXT = {
-    "unknown": ("Still measuring", "Not enough traffic yet to tell what "
+    "unknown": ("Not known yet", "Not enough traffic yet to tell what "
                 "this computer can see."),
     "endpoint": ("This computer's view", "I see this computer's own "
                  "traffic plus broadcasts and announcements from everyone. "
@@ -23929,7 +25287,7 @@ def _t(tpl, *args):
     if not args:
         return out
     try:
-        return out % args
+        return _local_numbers(out % args, CURRENT_LOCALE)    # "0,0 %" (fr, es)
     except (TypeError, ValueError):
         LOG.debug("translation of %r does not fit its values", tpl)
         return tpl % args
@@ -26836,7 +28194,7 @@ class NetworkModel:
                     svc = REMOTE_ACCESS_PORTS[sp]
                     self._alert(self.alerts.remote_access(
                         src_dev.display_name(), src_dev.key, svc,
-                        f"It accepted a {svc} connection (port {sp}) from "
+                        f"It accepted {'an' if svc == 'SSH' else 'a'} {svc} connection (port {sp}) from "
                         f"{dip}."))
             if fl & 0x01:
                 if out_dir:
@@ -27787,6 +29145,19 @@ class NetworkModel:
             key = mac.lower() if mac.lower() in self.registry.by_key else None
         return self.registry.by_key.get(key) if key else None
 
+    # M-205: a feed line starts with what the device did, never with a noun
+    # phrase ("Alex-iPhone: Secure connection to ...")
+    _FEED_VERBS = (
+        ("Secure connection to ", "opened a secure connection to "),
+        ("Secure connection (", "opened a secure connection ("),
+        ("Looking up ", "looked up "),
+        ("Local name lookup: ", "looked up on the local network: "),
+        ("Unsecured web request: ", "sent an unsecured web request: "),
+        ("Announced itself: ", "announced itself: "),
+        ("Who has ", "asked who has "),
+    )
+    _FEED_IS_AT = re.compile(r"\A(\W*)(\S+ is at )")
+
     def _feed_add(self, d):
         proto = d["proto"]
         if proto in ("TCP", "UDP") and not d["dns_names"]:
@@ -27858,6 +29229,12 @@ class NetworkModel:
             did = f"🖥  {d['text']}"
         elif proto in ("NTP", "IGMP", "NBNS"):
             did = f"🕑 {d['text']}" if proto == "NTP" else d["text"]
+        for noun, verb in self._FEED_VERBS:
+            at = did.find(noun)
+            if 0 <= at <= 3:                      # after the line's symbol only
+                did = did[:at] + verb + did[at + len(noun):]
+                break
+        did = self._FEED_IS_AT.sub(r"\1said \2", did)
         self.feed(tag, who, did, fmt_clock(d["time"]))
 
     # ---- periodic work --------------------------------------------------------
@@ -31597,7 +32974,7 @@ I18N_CATALOG = """\
 Getting everything ready — quick after the first time ¦ Préparation en cours — rapide après la première fois ¦ Preparando todo — rápido después de la primera vez
 Checking ¦ Vérification ¦ Comprobando
 The self-test didn't finish within 2 minutes. ¦ L'autotest ne s'est pas terminé en 2 minutes. ¦ La autoprueba no terminó en 2 minutos.
-Check ¦ Vérifier ¦ Comprobar
+Check ¦ Vérification ¦ Comprobación
 Download ¦ Téléchargement ¦ Descarga
 Verify ¦ Contrôler ¦ Verificar
 Unpack ¦ Décompresser ¦ Descomprimir
@@ -31611,7 +32988,7 @@ Hide technical details ¦ Masquer les détails techniques ¦ Ocultar detalles t�
 Cancel ¦ Annuler ¦ Cancelar
 Copy details ¦ Copier les détails ¦ Copiar detalles
 Please wait ¦ Veuillez patienter ¦ Espere, por favor
-Set up MiniWireshark's own Python? (recommended) ¦ Installer le Python privé de MiniWireshark ? (recommandé) ¦ ¿Instalar el Python propio de MiniWireshark? (recomendado)
+Set up MiniWireshark's own Python? (recommended) ¦ Installer le Python privé de MiniWireshark ? (recommandé) ¦ ¿Instalar el Python propio de MiniWireshark? (recomendado)
 Install private Python ¦ Installer le Python privé ¦ Instalar el Python privado
 Use my current Python ¦ Utiliser mon Python actuel ¦ Usar mi Python actual
 Exit ¦ Quitter ¦ Salir
@@ -31620,14 +32997,14 @@ Something unexpected went wrong ¦ Une erreur inattendue s'est produite ¦ Algo 
 See the details. ¦ Voir les détails. ¦ Vea los detalles.
 Try again ¦ Réessayer ¦ Reintentar
 Continue with my current Python ¦ Continuer avec mon Python actuel ¦ Continuar con mi Python actual
-Install into your system Python? ¦ Installer dans le Python du système ? ¦ ¿Instalar en el Python del sistema?
+Install into your system Python? ¦ Installer dans le Python du système ? ¦ ¿Instalar en el Python del sistema?
 Yes, install it ¦ Oui, l'installer ¦ Sí, instalarlo
 No ¦ Non ¦ No
 Yes ¦ Oui ¦ Sí
 Welcome — your network, explained in plain English ¦ Bienvenue — votre réseau expliqué simplement ¦ Bienvenido — su red, explicada con palabras sencillas
 Healthy ¦ Sain ¦ Correcto
 Start Monitoring ¦ Commencer la surveillance ¦ Empezar a vigilar
-Pick the best network card and start watching. ¦ Choisit la meilleure carte réseau et commence à observer. ¦ Elige la mejor tarjeta de red y empieza a observar.
+Pick the best network card and start watching. ¦ Choisit la meilleure carte réseau et commence à observer. ¦ Elija la mejor tarjeta de red y empiece a observar.
 Try Demo Mode ¦ Essayer le mode démo ¦ Probar el modo demo
 Explore with simulated data. Nothing real is shown. ¦ Explorer avec des données simulées. Rien de réel n'est affiché. ¦ Explore con datos simulados. No se muestra nada real.
 Quick Start Guide ¦ Guide de démarrage rapide ¦ Guía de inicio rápido
@@ -31636,19 +33013,19 @@ Diagnostics ¦ Diagnostic ¦ Diagnóstico
 Check the setup, capture driver and environment. ¦ Vérifier l'installation, le pilote de capture et l'environnement. ¦ Comprobar la instalación, el controlador de captura y el entorno.
 What's new in 4.0 ¦ Nouveautés de la 4.0 ¦ Novedades de la 4.0
 Ten times faster capture — A new capture pipeline keeps up with busy networks without freezing the window. ¦ Capture dix fois plus rapide — Un nouveau moteur suit les réseaux chargés sans figer la fenêtre. ¦ Captura diez veces más rápida — Un nuevo motor sigue el ritmo de redes con mucho tráfico sin congelar la ventana.
-Quiet on new networks — Networks you haven't marked as yours start in Quiet Mode — nothing is sent until you trust them. ¦ Discret sur les nouveaux réseaux — Les réseaux que vous n'avez pas marqués comme vôtres démarrent en mode discret : rien n'est envoyé tant que vous ne leur faites pas confiance. ¦ Discreto en redes nuevas — Las redes que no ha marcado como suyas empiezan en modo silencioso: no se envía nada hasta que confíe en ellas.
-History and “what changed” — Optional history keeps evidence across restarts and tells you what's new since yesterday. ¦ Historique et « ce qui a changé » — L'historique optionnel conserve les preuves entre les redémarrages et indique ce qui est nouveau depuis hier. ¦ Historial y «qué cambió» — El historial opcional conserva las pruebas entre reinicios y le dice qué hay de nuevo desde ayer.
-One-click Repair — Something wrong? Settings → Repair MiniWireshark checks and fixes the usual problems for you. ¦ Réparation en un clic — Un souci ? Paramètres → Réparer MiniWireshark vérifie et corrige les problèmes habituels pour vous. ¦ Reparación con un clic — ¿Algo falla? Ajustes → Reparar MiniWireshark comprueba y corrige los problemas habituales por usted.
+Quiet on new networks — Networks you haven't marked as yours start in Quiet Mode — nothing is sent until you trust them. ¦ Discret sur les nouveaux réseaux — Les réseaux que vous n'avez pas marqués comme vôtres démarrent en mode discret : rien n'est envoyé tant que vous ne leur faites pas confiance. ¦ Discreto en redes nuevas — Las redes que no ha marcado como suyas empiezan en modo silencioso: no se envía nada hasta que confíe en ellas.
+History and “what changed” — Optional history keeps evidence across restarts and tells you what's new since yesterday. ¦ Historique et « ce qui a changé » — L'historique optionnel conserve les preuves entre les redémarrages et indique ce qui est nouveau depuis hier. ¦ Historial y «qué cambió» — El historial opcional conserva las pruebas entre reinicios y le dice qué hay de nuevo desde ayer.
+One-click Repair — Something wrong? Settings → Repair MiniWireshark checks and fixes the usual problems for you. ¦ Réparation en un clic — Un souci ? Paramètres → Réparer MiniWireshark vérifie et corrige les problèmes habituels pour vous. ¦ Reparación con un clic — ¿Algo falla? Ajustes → Reparar MiniWireshark comprueba y corrige los problemas habituales por usted.
 Evidence you can check — Every statement says how it's known (◉ observed, ◎ correlated, ◌ inferred) and links to the packets behind it. ¦ Des preuves vérifiables — Chaque affirmation indique comment elle est connue (◉ observé, ◎ corrélé, ◌ déduit) et renvoie aux paquets qui la justifient. ¦ Pruebas que puede comprobar — Cada afirmación dice cómo se sabe (◉ observado, ◎ correlacionado, ◌ deducido) y enlaza con los paquetes que la respaldan.
 Show the Welcome Center at startup ¦ Afficher l'accueil au démarrage ¦ Mostrar la bienvenida al iniciar
-Something wrong? Repair ¦ Un souci ? Réparer ¦ ¿Algo falla? Reparar
+Something wrong? Repair ¦ Un souci ? Réparer ¦ ¿Algo falla? Reparar
 Enter = Start Monitoring · Tab moves between choices · new networks start in Quiet Mode ¦ Entrée = commencer la surveillance · Tab passe d'un choix à l'autre · les nouveaux réseaux démarrent en mode discret ¦ Intro = empezar a vigilar · Tab cambia de opción · las redes nuevas empiezan en modo silencioso
-Your network, explained in plain English ¦ Votre réseau, expliqué simplement ¦ Su red, explicada con palabras sencillas
+Your network, explained in plain English ¦ Votre réseau, expliqué simplement ¦ Su red, explicada con claridad
 Settings ¦ Paramètres ¦ Ajustes
 Help / About ¦ Aide / À propos ¦ Ayuda / Acerca de
 View ¦ Affichage ¦ Vista
 Search ¦ Rechercher ¦ Buscar
-ACTIVE SCANNING — MiniWireshark is also sending harmless discovery probes (ARP/mDNS/SSDP) on your own local network to find quiet devices.  (Nothing is being sent right now: not capturing live.) ¦ ANALYSE ACTIVE — MiniWireshark envoie aussi des sondes de découverte inoffensives (ARP/mDNS/SSDP) sur votre propre réseau local pour trouver les appareils discrets.  (Rien n'est envoyé en ce moment : pas de capture en direct.) ¦ EXPLORACIÓN ACTIVA — MiniWireshark también envía sondas de descubrimiento inofensivas (ARP/mDNS/SSDP) en su propia red local para encontrar dispositivos silenciosos.  (Ahora no se envía nada: no hay captura en directo.)
+ACTIVE SCANNING — MiniWireshark is also sending harmless discovery probes (ARP/mDNS/SSDP) on your own local network to find quiet devices.  (Nothing is being sent right now: not capturing live.) ¦ ANALYSE ACTIVE — MiniWireshark envoie aussi des sondes de découverte inoffensives (ARP/mDNS/SSDP) sur votre propre réseau local pour trouver les appareils discrets.  (Rien n'est envoyé en ce moment : pas de capture en direct.) ¦ EXPLORACIÓN ACTIVA — MiniWireshark también envía sondas de descubrimiento inofensivas (ARP/mDNS/SSDP) en su propia red local para encontrar dispositivos silenciosos.  (Ahora no se envía nada: no hay captura en directo.)
 Switch to Quiet Mode ¦ Passer en mode discret ¦ Pasar a modo silencioso
 Switch to Active Scanning ¦ Passer en analyse active ¦ Pasar a exploración activa
 Trust this network ¦ Faire confiance à ce réseau ¦ Confiar en esta red
@@ -31657,7 +33034,7 @@ Turn the kill switch off ¦ Désactiver l'arrêt d'urgence ¦ Desactivar el inte
 DEMO DATA — NOT LIVE TRAFFIC. Everything shown is simulated sample data.   [simulated] ¦ DONNÉES DE DÉMO — PAS DU TRAFIC RÉEL. Tout ce qui est affiché est simulé.   [simulé] ¦ DATOS DE DEMOSTRACIÓN — NO ES TRÁFICO REAL. Todo lo que se muestra es simulado.   [simulado]
 simulated ¦ simulé ¦ simulado
 Exit demo ¦ Quitter la démo ¦ Salir de la demo
-DEMO DATA — NOT LIVE TRAFFIC. Explore the tabs; nothing here is real and nothing mixes with your real session. ¦ DONNÉES DE DÉMO — PAS DU TRAFIC RÉEL. Explorez les onglets ; rien ici n'est réel et rien ne se mélange à votre vraie session. ¦ DATOS DE DEMOSTRACIÓN — NO ES TRÁFICO REAL. Explore las pestañas; nada de esto es real y nada se mezcla con su sesión real.
+DEMO DATA — NOT LIVE TRAFFIC. Explore the tabs; nothing here is real and nothing mixes with your real session. ¦ DONNÉES DE DÉMO — PAS DU TRAFIC RÉEL. Explorez les onglets ; rien ici n'est réel et rien ne se mélange à votre vraie session. ¦ DATOS DE DEMOSTRACIÓN — NO ES TRÁFICO REAL. Explore las pestañas; nada de esto es real y nada se mezcla con su sesión real.
 Session ¦ Session ¦ Sesión
 Export ¦ Exporter ¦ Exportar
 Clear ¦ Effacer ¦ Borrar
@@ -31705,7 +33082,7 @@ CAPTURE DURATION ¦ DURÉE DE CAPTURE ¦ DURACIÓN DE LA CAPTURA
 Feed speed ¦ Vitesse du fil ¦ Velocidad del flujo
 Pause feed ¦ Mettre le fil en pause ¦ Pausar el flujo
 Resume feed ¦ Reprendre le fil ¦ Reanudar el flujo
-“Calm” groups busy moments so they're easy to read — “Full speed” shows every line as it happens. ¦ « Calme » regroupe les moments chargés pour une lecture facile — « Pleine vitesse » affiche chaque ligne en temps réel. ¦ «Tranquilo» agrupa los momentos de mucho movimiento para leerlos con facilidad — «Velocidad máxima» muestra cada línea al instante.
+“Calm” groups busy moments so they're easy to read — “Full speed” shows every line as it happens. ¦ « Calme » regroupe les moments chargés pour une lecture facile — « Pleine vitesse » affiche chaque ligne en temps réel. ¦ «Tranquilo» agrupa los momentos de mucho movimiento para leerlos con facilidad — «Velocidad máxima» muestra cada línea al instante.
 Calm ¦ Calme ¦ Tranquilo
 Full speed ¦ Pleine vitesse ¦ Velocidad máxima
 Who ¦ Qui ¦ Quién
@@ -31716,6 +33093,9 @@ Type ¦ Type ¦ Tipo
 Severity ¦ Gravité ¦ Gravedad
 Device ¦ Appareil ¦ Dispositivo
 Show ¦ Afficher ¦ Mostrar
+Hide ¦ Masquer ¦ Ocultar
+1 check is fine ¦ 1 vérification est en ordre ¦ 1 comprobación está bien
+%d checks are fine ¦ %d vérifications sont en ordre ¦ %d comprobaciones están bien
 Pause live updates ¦ Suspendre les mises à jour ¦ Pausar actualizaciones
 Source ¦ Source ¦ Fuente
 Group into episodes ¦ Regrouper en épisodes ¦ Agrupar en episodios
@@ -31734,7 +33114,7 @@ Local IP ¦ IP locale ¦ IP local
 MAC address ¦ Adresse MAC ¦ Dirección MAC
 Made by ¦ Fabricant ¦ Fabricante
 Confidence ¦ Confiance ¦ Confianza
-Evidence ¦ Preuve ¦ Prueba
+Evidence ¦ Preuve ¦ Evidencia
 Status ¦ État ¦ Estado
 Traffic ↑/↓ ¦ Trafic ↑/↓ ¦ Tráfico ↑/↓
 Last seen ¦ Vu en dernier ¦ Última vez
@@ -31749,8 +33129,8 @@ Contacted by ¦ Contacté par ¦ Contactado por
 First seen ¦ Vu en premier ¦ Primera vez
 Where ¦ Où ¦ Dónde
 Server IPs ¦ IP des serveurs ¦ IP de servidores
-Connections — each row is one conversation between a device and something else. Upload is what the device sent; download is what it received. ¦ Connexions — chaque ligne est une conversation entre un appareil et autre chose. L'envoi est ce que l'appareil a émis ; le téléchargement ce qu'il a reçu. ¦ Conexiones — cada fila es una conversación entre un dispositivo y otra cosa. La subida es lo que envió el dispositivo; la descarga, lo que recibió.
-Double-click for a plain-English report. “Domain (how known)” says whether the name was seen in the connection itself or inferred from an earlier lookup. ¦ Double-cliquez pour un rapport en clair. « Domaine (comment connu) » indique si le nom a été vu dans la connexion elle-même ou déduit d'une recherche antérieure. ¦ Haga doble clic para un informe en lenguaje sencillo. «Dominio (cómo se sabe)» indica si el nombre se vio en la propia conexión o se dedujo de una búsqueda anterior.
+Connections — each row is one conversation between a device and something else. Upload is what the device sent; download is what it received. ¦ Connexions — chaque ligne est une conversation entre un appareil et autre chose. L'envoi est ce que l'appareil a émis ; le téléchargement ce qu'il a reçu. ¦ Conexiones — cada fila es una conversación entre un dispositivo y otra cosa. La subida es lo que envió el dispositivo; la descarga, lo que recibió.
+Double-click for a plain-English report. “Domain (how known)” says whether the name was seen in the connection itself or inferred from an earlier lookup. ¦ Double-cliquez pour un rapport en clair. « Domaine (comment connu) » indique si le nom a été vu dans la connexion elle-même ou déduit d'une recherche antérieure. ¦ Haga doble clic para un informe en lenguaje sencillo. «Dominio (cómo se sabe)» indica si el nombre se vio en la propia conexión o se dedujo de una búsqueda anterior.
 Technical columns ¦ Colonnes techniques ¦ Columnas técnicas
 Connected to ¦ Connecté à ¦ Conectado a
 Purpose ¦ Rôle ¦ Finalidad
@@ -31779,14 +33159,14 @@ Alerts — every alert separates what was observed from what it might mean. Thes
 INFO — normal activity ¦ INFO — activité normale ¦ INFO — actividad normal
 WARNING — worth a look ¦ AVERTISSEMENT — à vérifier ¦ AVISO — merece un vistazo
 DANGER — strong evidence of a real problem ¦ DANGER — indices sérieux d'un vrai problème ¦ PELIGRO — indicios sólidos de un problema real
-Show acknowledged ¦ Afficher les alertes vues ¦ Mostrar las reconocidas
+Show acknowledged ¦ Afficher les traitées ¦ Mostrar reconocidas
 Investigate ¦ Enquêter ¦ Investigar
 Copy report ¦ Copier le rapport ¦ Copiar informe
 Go to related ¦ Aller à l'élément lié ¦ Ir a lo relacionado
 Mute for this device ¦ Masquer pour cet appareil ¦ Silenciar para este dispositivo
 Mute this type ¦ Masquer ce type ¦ Silenciar este tipo
 Mark expected ¦ Marquer comme attendu ¦ Marcar como esperado
-Acknowledge ¦ Marquer comme vu ¦ Reconocer
+Acknowledge ¦ Marquer vu ¦ Reconocer
 Related to ¦ Concerne ¦ Relacionado con
 Times ¦ Fois ¦ Veces
 Network map ¦ Carte du réseau ¦ Mapa de la red
@@ -31802,12 +33182,12 @@ New this hour ¦ Nouveaux cette heure ¦ Nuevos en esta hora
 Forget dragged positions ¦ Oublier les positions déplacées ¦ Olvidar posiciones movidas
 List view ¦ Vue en liste ¦ Vista de lista
 Map view ¦ Vue en carte ¦ Vista de mapa
-Kind ¦ Genre ¦ Clase
+Kind ¦ Catégorie ¦ Categoría
 Address ¦ Adresse ¦ Dirección
 Connected via ¦ Connecté via ¦ Conectado mediante
 Network health ¦ Santé du réseau ¦ Salud de la red
 Run checks now ¦ Lancer les vérifications ¦ Comprobar ahora
-Why is it slow? ¦ Pourquoi c'est lent ? ¦ ¿Por qué va lento?
+Why is it slow? ¦ Pourquoi c'est lent ? ¦ ¿Por qué va lento?
 Showing what can be worked out from the demo data — active checks don't run on data that isn't live. ¦ Ce qui peut être déduit des données de démo — les vérifications actives ne s'exécutent pas sur des données qui ne sont pas en direct. ¦ Lo que se puede deducir de los datos de demostración — las comprobaciones activas no se ejecutan con datos que no son en directo.
 Needs attention ¦ À surveiller ¦ Requiere atención
 Degraded ¦ Dégradé ¦ Degradado
@@ -31837,6 +33217,7 @@ No switch has announced itself on this link (normal on Wi-Fi and with most home 
 Capture driver ¦ Pilote de capture ¦ Controlador de captura
 Built-in packet capture. ¦ Capture de paquets intégrée. ¦ Captura de paquetes integrada.
 No VPN detected. ¦ Aucun VPN détecté. ¦ No se ha detectado VPN.
+No VPN in use. ¦ Aucun VPN en service. ¦ No hay ninguna VPN en uso.
 Your connection ¦ Votre connexion ¦ Su conexión
 DNS servers seen ¦ Serveurs DNS vus ¦ Servidores DNS vistos
 Server ¦ Serveur ¦ Servidor
@@ -31849,8 +33230,8 @@ Security check ¦ Contrôle de sécurité ¦ Revisión de seguridad
 Friendly explanations of what I've noticed. Unusual is not the same as dangerous. ¦ Explications simples de ce que j'ai remarqué. Inhabituel ne veut pas dire dangereux. ¦ Explicaciones sencillas de lo que he notado. Inusual no es lo mismo que peligroso.
 Check my router's port forwarding (UPnP) ¦ Vérifier les redirections de ports de ma box (UPnP) ¦ Comprobar la redirección de puertos de mi router (UPnP)
 What MiniWireshark sent ¦ Ce que MiniWireshark a envoyé ¦ Lo que envió MiniWireshark
-Sources — where MiniWireshark's information comes from. What this computer sees itself is “Observed”; what a connected helper tells it is “Reported”, shown beside it and never added to it. ¦ Sources — d'où viennent les informations de MiniWireshark. Ce que cet ordinateur voit lui-même est « Observé » ; ce qu'un assistant connecté lui dit est « Signalé », affiché à côté et jamais additionné. ¦ Fuentes — de dónde viene la información de MiniWireshark. Lo que ve este equipo es «Observado»; lo que le dice un ayudante conectado es «Informado», mostrado al lado y nunca sumado.
-Optional: connect your Pi-hole or AdGuard Home to see the lookups of devices this computer can't hear. Read-only — nothing is ever changed on them. ¦ Facultatif : connectez votre Pi-hole ou AdGuard Home pour voir les recherches des appareils que cet ordinateur n'entend pas. Lecture seule — rien n'y est jamais modifié. ¦ Opcional: conecte su Pi-hole o AdGuard Home para ver las búsquedas de los dispositivos que este equipo no oye. Solo lectura — nunca se cambia nada en ellos.
+Sources — where MiniWireshark's information comes from. What this computer sees itself is “Observed”; what a connected helper tells it is “Reported”, shown beside it and never added to it. ¦ Sources — d'où viennent les informations de MiniWireshark. Ce que cet ordinateur voit lui-même est « Observé » ; ce qu'un assistant connecté lui dit est « Signalé », affiché à côté et jamais additionné. ¦ Fuentes — de dónde viene la información de MiniWireshark. Lo que ve este equipo es «Observado»; lo que le dice un ayudante conectado es «Informado», mostrado al lado y nunca sumado.
+Optional: connect your Pi-hole or AdGuard Home to see the lookups of devices this computer can't hear. Read-only — nothing is ever changed on them. ¦ Facultatif : connectez votre Pi-hole ou AdGuard Home pour voir les recherches des appareils que cet ordinateur n'entend pas. Lecture seule — rien n'y est jamais modifié. ¦ Opcional: conecte su Pi-hole o AdGuard Home para ver las búsquedas de los dispositivos que este equipo no oye. Solo lectura — nunca se cambia nada en ellos.
 Add Pi-hole ¦ Ajouter Pi-hole ¦ Añadir Pi-hole
 Add AdGuard Home ¦ Ajouter AdGuard Home ¦ Añadir AdGuard Home
 Edit ¦ Modifier ¦ Editar
@@ -31873,7 +33254,7 @@ Delete preset ¦ Supprimer le préréglage ¦ Borrar ajuste
 Pause display ¦ Suspendre l'affichage ¦ Pausar la vista
 Resume display ¦ Reprendre l'affichage ¦ Reanudar la vista
 Follow newest packet ¦ Suivre le paquet le plus récent ¦ Seguir el paquete más reciente
-Display filter: showing everything ¦ Filtre d'affichage : tout est affiché ¦ Filtro de vista: se muestra todo
+Display filter: showing everything ¦ Filtre d'affichage : tout est affiché ¦ Filtro de vista: se muestra todo
 No. ¦ N° ¦ N.º
 Destination ¦ Destination ¦ Destino
 Protocol ¦ Protocole ¦ Protocolo
@@ -31889,8 +33270,8 @@ Run self-test ¦ Lancer l'autotest ¦ Ejecutar autoprueba
 Open data folder ¦ Ouvrir le dossier des données ¦ Abrir la carpeta de datos
 Open logs ¦ Ouvrir les journaux ¦ Abrir registros
 Inspector ¦ Inspecteur ¦ Inspector
-observed  ◈ reported  ◎ correlated  ◌ inferred  ? unknown ¦ observé  ◈ signalé  ◎ corrélé  ◌ déduit  ? inconnu ¦ observado  ◈ informado  ◎ correlacionado  ◌ deducido  ? desconocido
-Ready. Click “Start watching” when you'd like to begin. ¦ Prêt. Cliquez sur « Commencer à observer » quand vous voulez. ¦ Listo. Haga clic en «Empezar a observar» cuando quiera.
+observed  ◈ reported  ◎ correlated  ◌ inferred  ? unknown ¦ observé  ◈ signalé  ◎ corrélé  ◌ déduit  ? inconnu ¦ observado  ◈ informado  ◎ correlacionado  ◌ deducido  ? desconocido
+Ready. Click “Start watching” when you'd like to begin. ¦ Prêt. Cliquez sur « Commencer à observer » quand vous voulez. ¦ Listo. Haga clic en «Empezar a observar» cuando quiera.
 General ¦ Général ¦ General
 Appearance ¦ Apparence ¦ Apariencia
 Accessibility ¦ Accessibilité ¦ Accesibilidad
@@ -31909,9 +33290,9 @@ How MiniWireshark starts up and how much it explains. ¦ Comment MiniWireshark d
 All changes saved ¦ Modifications enregistrées ¦ Cambios guardados
 OK ¦ OK ¦ Aceptar
 Reset this page ¦ Page par défaut ¦ Restaurar página
-Something not working? ¦ Quelque chose ne fonctionne pas ? ¦ ¿Algo no funciona?
+Something not working? ¦ Quelque chose ne fonctionne pas ? ¦ ¿Algo no funciona?
 Repair MiniWireshark ¦ Réparer MiniWireshark ¦ Reparar MiniWireshark
-One click checks and fixes the usual problems: missing components, damaged reference lists or history, a broken settings file and a stuck capture engine — then tells you what it fixed. ¦ Un clic vérifie et corrige les problèmes habituels : composants manquants, listes de référence ou historique endommagés, fichier de paramètres cassé, moteur de capture bloqué — puis vous dit ce qui a été réparé. ¦ Un clic comprueba y corrige los problemas habituales: componentes que faltan, listas de referencia o historial dañados, un archivo de ajustes roto y un motor de captura bloqueado — y luego le dice qué arregló.
+One click checks and fixes the usual problems: missing components, damaged reference lists or history, a broken settings file and a stuck capture engine — then tells you what it fixed. ¦ Un clic vérifie et corrige les problèmes habituels : composants manquants, listes de référence ou historique endommagés, fichier de paramètres cassé, moteur de capture bloqué — puis vous dit ce qui a été réparé. ¦ Un clic comprueba y corrige los problemas habituales: componentes que faltan, listas de referencia o historial dañados, un archivo de ajustes roto y un motor de captura bloqueado — y luego le dice qué arregló.
 Startup ¦ Démarrage ¦ Inicio
 Start Monitoring, Demo Mode, the Quick Start Guide and Diagnostics in one place each time MiniWireshark opens. Turn off to go straight to the main window. ¦ Surveillance, mode démo, guide de démarrage et diagnostic réunis à chaque ouverture de MiniWireshark. Désactivez pour aller directement à la fenêtre principale. ¦ Vigilancia, modo demo, guía de inicio y diagnóstico en un solo lugar cada vez que se abre MiniWireshark. Desactívelo para ir directamente a la ventana principal.
 Start watching automatically when MiniWireshark opens ¦ Commencer à observer automatiquement à l'ouverture ¦ Empezar a observar automáticamente al abrir MiniWireshark
@@ -31920,9 +33301,9 @@ Ask before clearing data ¦ Demander avant d'effacer les données ¦ Preguntar a
 Shows a confirmation before Clear wipes the devices, websites and alerts collected so far, and before the Stop key stops watching. ¦ Demande confirmation avant qu'Effacer supprime les appareils, sites et alertes collectés, et avant que la touche Arrêter arrête l'observation. ¦ Pide confirmación antes de que Borrar elimine los dispositivos, sitios y alertas recogidos, y antes de que la tecla Detener detenga la observación.
 Explanations ¦ Explications ¦ Explicaciones
 Include plain-English guidance ¦ Inclure des conseils en langage simple ¦ Incluir consejos en lenguaje sencillo
-Adds “what should I check?” advice to device cards, alerts and the Security check. Turn off for just the facts. ¦ Ajoute des conseils « que dois-je vérifier ? » aux fiches d'appareils, alertes et au contrôle de sécurité. Désactivez pour n'avoir que les faits. ¦ Añade consejos de «¿qué debo comprobar?» a las fichas de dispositivos, alertas y la revisión de seguridad. Desactívelo para ver solo los hechos.
+Adds “what should I check?” advice to device cards, alerts and the Security check. Turn off for just the facts. ¦ Ajoute des conseils « que dois-je vérifier ? » aux fiches d'appareils, alertes et au contrôle de sécurité. Désactivez pour n'avoir que les faits. ¦ Añade consejos de «¿qué debo comprobar?» a las fichas de dispositivos, alertas y la revisión de seguridad. Desactívelo para ver solo los hechos.
 Detail level ¦ Niveau de détail ¦ Nivel de detalle
-Short: the essentials. Normal: what was seen and what it means. Detailed: also shows how confidence was scored, protocols, websites and step-by-step checks. ¦ Court : l'essentiel. Normal : ce qui a été vu et ce que cela signifie. Détaillé : montre aussi le calcul de la confiance, les protocoles, les sites et les vérifications pas à pas. ¦ Breve: lo esencial. Normal: lo que se vio y qué significa. Detallado: también cómo se calculó la confianza, protocolos, sitios y comprobaciones paso a paso.
+Short: the essentials. Normal: what was seen and what it means. Detailed: also shows how confidence was scored, protocols, websites and step-by-step checks. ¦ Court : l'essentiel. Normal : ce qui a été vu et ce que cela signifie. Détaillé : montre aussi le calcul de la confiance, les protocoles, les sites et les vérifications pas à pas. ¦ Breve: lo esencial. Normal: lo que se vio y qué significa. Detallado: también cómo se calculó la confianza, protocolos, sitios y comprobaciones paso a paso.
 Short ¦ Court ¦ Breve
 Normal ¦ Normal ¦ Normal
 Detailed ¦ Détaillé ¦ Detallado
@@ -31951,21 +33332,21 @@ The Modern look is installed. ¦ L'aspect moderne est installé. ¦ El aspecto m
 The Modern look could not be downloaded, so the classic look stays. Try again from Settings → Appearance. ¦ L'aspect moderne n'a pas pu être téléchargé, l'aspect classique reste. Réessayez depuis Réglages → Apparence. ¦ No se pudo descargar el aspecto moderno, así que se mantiene el aspecto clásico. Vuelva a intentarlo desde Ajustes → Apariencia.
 Downloading the Modern look… ¦ Téléchargement de l'aspect moderne… ¦ Descargando el aspecto moderno…
 Last 60 s ¦ 60 dernières s ¦ Últimos 60 s
-The Modern look is a small download (about 25 KB of colours, icons and settings, no programs) from the official MiniWireshark page on GitHub. It is checked against a fingerprint built into MiniWireshark before it is used.⏎⏎Download it now? ¦ L'aspect moderne est un petit téléchargement (environ 25 Ko de couleurs, d’icônes et de réglages, aucun programme) depuis la page officielle de MiniWireshark sur GitHub. Il est vérifié avec une empreinte intégrée à MiniWireshark avant d'être utilisé.⏎⏎Le télécharger maintenant ? ¦ El aspecto moderno es una descarga pequeña (unos 25 KB de colores, iconos y ajustes, ningún programa) desde la página oficial de MiniWireshark en GitHub. Se comprueba con una huella incluida en MiniWireshark antes de usarlo.⏎⏎¿Descargarlo ahora?
+The Modern look is a small download (about 25 KB of colours, icons and settings, no programs) from the official MiniWireshark page on GitHub. It is checked against a fingerprint built into MiniWireshark before it is used.⏎⏎Download it now? ¦ L'aspect moderne est un petit téléchargement (environ 25 Ko de couleurs, d’icônes et de réglages, aucun programme) depuis la page officielle de MiniWireshark sur GitHub. Il est vérifié avec une empreinte intégrée à MiniWireshark avant d'être utilisé.⏎⏎Le télécharger maintenant ? ¦ El aspecto moderno es una descarga pequeña (unos 25 KB de colores, iconos y ajustes, ningún programa) desde la página oficial de MiniWireshark en GitHub. Se comprueba con una huella incluida en MiniWireshark antes de usarlo.⏎⏎¿Descargarlo ahora?
 Modern look ¦ Aspect moderne ¦ Aspecto moderno
 Modern look (a download you approved) ¦ Aspect moderne (un téléchargement que vous avez accepté) ¦ Aspecto moderno (una descarga que usted aceptó)
 Window engine ¦ Moteur de fenêtre ¦ Motor de ventana
 Qt ¦ Qt ¦ Qt
 Tk ¦ Tk ¦ Tk
 Alert ¦ Alerte ¦ Alerta
-Click “Start watching” to watch your network, or try Demo Mode from the Session menu. ¦ Cliquez sur « Commencer à observer » pour observer votre réseau, ou essayez le mode démo depuis le menu Session. ¦ Haga clic en «Empezar a observar» para observar su red, o pruebe el modo demo desde el menú Sesión.
-Display filter: ¦ Filtre d'affichage : ¦ Filtro de visualización:
+Click “Start watching” to watch your network, or try Demo Mode from the Session menu. ¦ Cliquez sur « Commencer à observer » pour observer votre réseau, ou essayez le mode démo depuis le menu Session. ¦ Haga clic en «Empezar a observar» para observar su red, o pruebe el modo demo desde el menú Sesión.
+Display filter: ¦ Filtre d'affichage : ¦ Filtro de visualización:
 Events per ¦ Événements par ¦ Eventos por
 Explain ¦ Expliquer ¦ Explicar
 Follow new packets ¦ Suivre les nouveaux paquets ¦ Seguir los paquetes nuevos
 Getting ready — pick a network card and click Start watching. ¦ Préparation — choisissez une carte réseau et cliquez sur Commencer à observer. ¦ Preparando — elija una tarjeta de red y haga clic en Empezar a observar.
 Greyed buttons open in the classic window for now. ¦ Les boutons grisés s'ouvrent pour l'instant dans la fenêtre classique. ¦ Por ahora, los botones en gris se abren en la ventana clásica.
-In the classic window for now (Settings → Appearance → Window engine: Tk). ¦ Dans la fenêtre classique pour l'instant (Paramètres → Apparence → Moteur de fenêtre : Tk). ¦ En la ventana clásica por ahora (Ajustes → Apariencia → Motor de ventana: Tk).
+In the classic window for now (Settings → Appearance → Window engine: Tk). ¦ Dans la fenêtre classique pour l'instant (Paramètres → Apparence → Moteur de fenêtre : Tk). ¦ En la ventana clásica por ahora (Ajustes → Apariencia → Motor de ventana: Tk).
 Kill switch on. ¦ Arrêt d'urgence activé. ¦ Interruptor de corte activado.
 Look for network cards again ¦ Rechercher à nouveau les cartes réseau ¦ Buscar de nuevo las tarjetas de red
 Lookup ¦ Recherche ¦ Búsqueda
@@ -31976,14 +33357,17 @@ Nothing found for ¦ Rien trouvé pour ¦ Nada encontrado para
 Nothing matches these filters. ¦ Rien ne correspond à ces filtres. ¦ Nada coincide con estos filtros.
 Open the classic window ¦ Ouvrir la fenêtre classique ¦ Abrir la ventana clásica
 Other ¦ Autre ¦ Otro
+%d online. ¦ %d en ligne. ¦ %d en línea.
+Storage and servers ¦ Stockage et serveurs ¦ Almacenamiento y servidores
+Other devices ¦ Autres appareils ¦ Otros dispositivos
 Picked when you start ¦ Choisie au démarrage ¦ Se elige al empezar
 Plate ¦ Planche ¦ Lámina
 Secure ¦ Sécurisé ¦ Seguro
-Select a packet above to see its fields. ¦ Sélectionnez un paquet ci-dessus pour voir ses champs. ¦ Seleccione un paquete arriba para ver sus campos.
-Settings open in the Legacy window for now (Settings → Appearance → Mode: Legacy). ¦ Les paramètres s'ouvrent pour l'instant dans la fenêtre classique (Paramètres → Apparence → Mode : Classique). ¦ Por ahora, los ajustes se abren en la ventana clásica (Ajustes → Apariencia → Modo: Clásico).
-Show or hide the Inspector: what MiniWireshark knows about the thing you picked, and how it knows (F2) ¦ Afficher ou masquer l'Inspecteur : ce que MiniWireshark sait de l'élément choisi, et comment il le sait (F2) ¦ Mostrar u ocultar el Inspector: lo que MiniWireshark sabe de lo que eligió y cómo lo sabe (F2)
+Select a packet in the list to see its fields. ¦ Sélectionnez un paquet dans la liste pour voir ses champs. ¦ Seleccione un paquete en la lista para ver sus campos.
+Settings open in the Legacy window for now (Settings → Appearance → Mode: Legacy). ¦ Les paramètres s'ouvrent pour l'instant dans la fenêtre classique (Paramètres → Apparence → Mode : Classique). ¦ Por ahora, los ajustes se abren en la ventana clásica (Ajustes → Apariencia → Modo: Clásico).
+Show or hide the Inspector: what MiniWireshark knows about the thing you picked, and how it knows (F2) ¦ Afficher ou masquer l'Inspecteur : ce que MiniWireshark sait de l'élément choisi, et comment il le sait (F2) ¦ Mostrar u ocultar el Inspector: lo que MiniWireshark sabe de lo que eligió y cómo lo sabe (F2)
 Showing ¦ Affichés ¦ Mostrando
-Terms are ANDed, “or” separates alternatives, -term or not term negates. Fields: proto: ip: src: dst: port: sport: dport: site: device: dir: mac: stream: sev: len>N len<N, the word “marked”, or any word. ¦ Les termes sont combinés par ET, « or » sépare des alternatives, -terme ou not terme les inverse. Champs : proto: ip: src: dst: port: sport: dport: site: device: dir: mac: stream: sev: len>N len<N, le mot « marked », ou n'importe quel mot. ¦ Los términos se combinan con Y, «or» separa alternativas, -término o not término los niega. Campos: proto: ip: src: dst: port: sport: dport: site: device: dir: mac: stream: sev: len>N len<N, la palabra «marked» o cualquier palabra.
+Terms are ANDed, “or” separates alternatives, -term or not term negates. Fields: proto: ip: src: dst: port: sport: dport: site: device: dir: mac: stream: sev: len>N len<N, the word “marked”, or any word. ¦ Les termes sont combinés par ET, « or » sépare des alternatives, -terme ou not terme les inverse. Champs : proto: ip: src: dst: port: sport: dport: site: device: dir: mac: stream: sev: len>N len<N, le mot « marked », ou n'importe quel mot. ¦ Los términos se combinan con Y, «or» separa alternativas, -término o not término los niega. Campos: proto: ip: src: dst: port: sport: dport: site: device: dir: mac: stream: sev: len>N len<N, la palabra «marked» o cualquier palabra.
 The classic window could not be started. ¦ La fenêtre classique n'a pas pu démarrer. ¦ No se pudo iniciar la ventana clásica.
 This view is still being moved to the new window. You can see it in the classic window now. ¦ Cette vue est encore en cours de transfert vers la nouvelle fenêtre. Vous pouvez la voir dès maintenant dans la fenêtre classique. ¦ Esta vista aún se está trasladando a la ventana nueva. Ya puede verla en la ventana clásica.
 Watching live opens the classic window for now. ¦ Pour l'instant, l'observation en direct ouvre la fenêtre classique. ¦ Por ahora, observar en directo abre la ventana clásica.
@@ -31999,14 +33383,14 @@ Fine ¦ Normal ¦ Bien
 Level ¦ Niveau ¦ Nivel
 Time (s) ¦ Temps (s) ¦ Tiempo (s)
 events so far, in the last two minutes. The chart fills in as the session goes on. ¦ événements jusqu'ici, au cours des deux dernières minutes. Le graphique se remplit au fil de la session. ¦ eventos hasta ahora, en los últimos dos minutos. El gráfico se completa a medida que avanza la sesión.
-V6: Modern draws its window with Qt, which gives smooth charts and sharp text. Automatic uses Qt for Modern when it is installed and the classic window otherwise. Legacy keeps the classic window until its Qt version can watch live and show the Dashboard. Tk always uses the classic window. Whenever Qt is missing or fails to start, the classic window opens instead. Takes effect at the next start. ¦ V6 : le mode Moderne dessine sa fenêtre avec Qt, pour des graphiques fluides et un texte net. Automatique utilise Qt pour Moderne quand il est installé, et la fenêtre classique sinon. Classique garde la fenêtre classique tant que sa version Qt ne peut pas observer en direct ni afficher le tableau de bord. Tk utilise toujours la fenêtre classique. Si Qt manque ou ne démarre pas, la fenêtre classique s'ouvre à sa place. Prend effet au prochain démarrage. ¦ V6: el modo Moderno dibuja su ventana con Qt, con gráficos suaves y texto nítido. Automático usa Qt para Moderno cuando está instalado, y la ventana clásica si no. Clásico mantiene la ventana clásica hasta que su versión Qt pueda observar en directo y mostrar el panel. Tk usa siempre la ventana clásica. Si Qt falta o no arranca, se abre la ventana clásica en su lugar. Se aplica en el próximo inicio.
+V6: Modern draws its window with Qt, which gives smooth charts and sharp text. Automatic uses Qt for Modern when it is installed and the classic window otherwise. Legacy keeps the classic window until its Qt version can watch live and show the Dashboard. Tk always uses the classic window. Whenever Qt is missing or fails to start, the classic window opens instead. Takes effect at the next start. ¦ V6 : le mode Moderne dessine sa fenêtre avec Qt, pour des graphiques fluides et un texte net. Automatique utilise Qt pour Moderne quand il est installé, et la fenêtre classique sinon. Classique garde la fenêtre classique tant que sa version Qt ne peut pas observer en direct ni afficher le tableau de bord. Tk utilise toujours la fenêtre classique. Si Qt manque ou ne démarre pas, la fenêtre classique s'ouvre à sa place. Prend effet au prochain démarrage. ¦ V6: el modo Moderno dibuja su ventana con Qt, con gráficos suaves y texto nítido. Automático usa Qt para Moderno cuando está instalado, y la ventana clásica si no. Clásico mantiene la ventana clásica hasta que su versión Qt pueda observar en directo y mostrar el panel. Tk usa siempre la ventana clásica. Si Qt falta o no arranca, se abre la ventana clásica en su lugar. Se aplica en el próximo inicio.
 Modern window ¦ Fenêtre moderne ¦ Ventana moderna
-Modern looks its best in its own window, drawn with Qt: smooth charts and sharp text. ¦ Le mode Moderne est à son meilleur dans sa propre fenêtre, dessinée avec Qt : graphiques fluides et texte net. ¦ El modo Moderno luce mejor en su propia ventana, dibujada con Qt: gráficos suaves y texto nítido.
+Modern looks its best in its own window, drawn with Qt: smooth charts and sharp text. ¦ Le mode Moderne est à son meilleur dans sa propre fenêtre, dessinée avec Qt : graphiques fluides et texte net. ¦ El modo Moderno luce mejor en su propia ventana, dibujada con Qt: gráficos suaves y texto nítido.
 That needs Qt (PySide6 {v}, about {mb} MB, LGPL licence) from pypi.org, the official Python package site. Each file is checked against a fingerprint built into MiniWireshark before it is used, and it goes into MiniWireshark's own folder, not into your Python. ¦ Il faut pour cela Qt (PySide6 {v}, environ {mb} Mo, licence LGPL) depuis pypi.org, le site officiel des paquets Python. Chaque fichier est vérifié avec une empreinte intégrée à MiniWireshark avant d'être utilisé, et il va dans le dossier de MiniWireshark, pas dans votre Python. ¦ Para ello hace falta Qt (PySide6 {v}, unos {mb} MB, licencia LGPL) desde pypi.org, el sitio oficial de paquetes de Python. Cada archivo se comprueba con una huella incluida en MiniWireshark antes de usarlo, y va a la carpeta de MiniWireshark, no a su Python.
-Download it now? No keeps Modern in this window. ¦ Le télécharger maintenant ? Non garde le mode Moderne dans cette fenêtre. ¦ ¿Descargarlo ahora? No mantiene el modo Moderno en esta ventana.
+Download it now? No keeps Modern in this window. ¦ Le télécharger maintenant ? Non garde le mode Moderne dans cette fenêtre. ¦ ¿Descargarlo ahora? No mantiene el modo Moderno en esta ventana.
 Downloading Qt for the Modern window… ¦ Téléchargement de Qt pour la fenêtre moderne… ¦ Descargando Qt para la ventana moderna…
 Qt could not be downloaded, so Modern stays in this window. Try again by choosing Modern in Settings → Appearance. ¦ Qt n'a pas pu être téléchargé, le mode Moderne reste donc dans cette fenêtre. Réessayez en choisissant Moderne dans Réglages → Apparence. ¦ No se pudo descargar Qt, así que el modo Moderno se queda en esta ventana. Vuelva a intentarlo eligiendo Moderno en Ajustes → Apariencia.
-Qt is installed: the Modern window opens the next time MiniWireshark starts. ¦ Qt est installé : la fenêtre moderne s'ouvre au prochain démarrage de MiniWireshark. ¦ Qt está instalado: la ventana moderna se abre la próxima vez que se inicie MiniWireshark.
+Qt is installed: the Modern window opens the next time MiniWireshark starts. ¦ Qt est installé : la fenêtre moderne s'ouvre au prochain démarrage de MiniWireshark. ¦ Qt está instalado: la ventana moderna se abre la próxima vez que se inicie MiniWireshark.
 Phosphor ¦ Phosphore ¦ Fósforo
 Root ¦ Root ¦ Root
 Scope ¦ Oscilloscope ¦ Osciloscopio
@@ -32014,16 +33398,16 @@ Signal / Voltage ¦ Signal / Voltage ¦ Señal / Voltaje
 Sleek ¦ Épuré ¦ Pulido
 Studio ¦ Studio ¦ Estudio
 Swiss ¦ Suisse ¦ Suizo
-Legacy is the classic look. Modern is a new look in one of several styles; Theme picks its light or dark version. High contrast always uses the classic colours. ¦ Classique est l'aspect habituel. Moderne est un nouvel aspect, en plusieurs styles ; Thème choisit sa version claire ou sombre. Le contraste élevé utilise toujours les couleurs classiques. ¦ Clásico es el aspecto de siempre. Moderno es un aspecto nuevo con varios estilos; Tema elige su versión clara u oscura. El alto contraste usa siempre los colores clásicos.
+Legacy is the classic look. Modern is a new look in one of several styles; Theme picks its light or dark version. High contrast always uses the classic colours. ¦ Classique est l'aspect habituel. Moderne est un nouvel aspect, en plusieurs styles ; Thème choisit sa version claire ou sombre. Le contraste élevé utilise toujours les couleurs classiques. ¦ Clásico es el aspecto de siempre. Moderno es un aspecto nuevo con varios estilos; Tema elige su versión clara u oscura. El alto contraste usa siempre los colores clásicos.
 Used when Mode is Modern. Every style has its own light and dark design. ¦ Utilisé quand le mode est Moderne. Chaque style a son propre design clair et sombre. ¦ Se usa cuando el modo es Moderno. Cada estilo tiene su propio diseño claro y oscuro.
 Applies to every window, table, chart and dialog. ¦ S'applique à chaque fenêtre, tableau, graphique et boîte de dialogue. ¦ Se aplica a cada ventana, tabla, gráfico y cuadro de diálogo.
 Layout ¦ Disposition ¦ Diseño
 Beginner view ¦ Vue débutant ¦ Vista para principiantes
 Hides the technical Connections, Remote hosts and Packets tabs and the advanced filter fields. Nothing is removed — switch this off any time to see everything. ¦ Masque les onglets techniques Connexions, Hôtes distants et Paquets ainsi que les filtres avancés. Rien n'est supprimé — désactivez à tout moment pour tout voir. ¦ Oculta las pestañas técnicas Conexiones, Equipos remotos y Paquetes y los filtros avanzados. No se elimina nada — desactívelo cuando quiera para verlo todo.
-Colours, contrast and size that work for your eyes. Every status also has an icon and a word, so colour is never the only signal. ¦ Des couleurs, un contraste et une taille adaptés à vos yeux. Chaque état a aussi une icône et un mot : la couleur n'est jamais le seul signal. ¦ Colores, contraste y tamaño que se adaptan a su vista. Cada estado tiene también un icono y una palabra, así que el color nunca es la única señal.
+Colours, contrast and size that work for your eyes. Every status also has an icon and a word, so colour is never the only signal. ¦ Des couleurs, un contraste et une taille adaptés à vos yeux. Chaque état a aussi une icône et un mot : la couleur n'est jamais le seul signal. ¦ Colores, contraste y tamaño que se adaptan a su vista. Cada estado tiene también un icono y una palabra, así que el color nunca es la única señal.
 Colour vision ¦ Vision des couleurs ¦ Visión del color
 Colour-blind mode ¦ Mode daltonien ¦ Modo daltónico
-Recolours good / warning / danger, charts, the map and the setup window so they stay easy to tell apart. Red-green (deuteranopia) is the most common kind, then protanopia; blue-yellow (tritanopia) is rare. ¦ Recolore bon / avertissement / danger, les graphiques, la carte et la fenêtre d'installation pour qu'ils restent faciles à distinguer. Le rouge-vert (deutéranopie) est le plus courant, puis la protanopie ; le bleu-jaune (tritanopie) est rare. ¦ Cambia los colores de bien / aviso / peligro, gráficos, mapa y ventana de instalación para que sigan siendo fáciles de distinguir. El rojo-verde (deuteranopía) es el más común, luego la protanopía; el azul-amarillo (tritanopía) es raro.
+Recolours good / warning / danger, charts, the map and the setup window so they stay easy to tell apart. Red-green (deuteranopia) is the most common kind, then protanopia; blue-yellow (tritanopia) is rare. ¦ Recolore bon / avertissement / danger, les graphiques, la carte et la fenêtre d'installation pour qu'ils restent faciles à distinguer. Le rouge-vert (deutéranopie) est le plus courant, puis la protanopie ; le bleu-jaune (tritanopie) est rare. ¦ Cambia los colores de bien / aviso / peligro, gráficos, mapa y ventana de instalación para que sigan siendo fáciles de distinguir. El rojo-verde (deuteranopía) es el más común, luego la protanopía; el azul-amarillo (tritanopía) es raro.
 Off ¦ Désactivé ¦ Desactivado
 Contrast and size ¦ Contraste et taille ¦ Contraste y tamaño
 High contrast ¦ Contraste élevé ¦ Alto contraste
@@ -32033,11 +33417,11 @@ Scales text and table rows throughout the app. ¦ Agrandit le texte et les ligne
 What MiniWireshark listens to. ¦ Ce que MiniWireshark écoute. ¦ Lo que escucha MiniWireshark.
 Scanning ¦ Analyse ¦ Exploración
 Actively look for devices (Active Scanning) ¦ Chercher activement les appareils (analyse active) ¦ Buscar dispositivos activamente (exploración activa)
-Sends a few harmless ARP / mDNS / SSDP probes on your own network about every 40 seconds to find quiet devices. Off is Quiet Mode: listen only, send nothing (health checks pause too). The banner at the top always shows which mode is on. ¦ Envoie quelques sondes ARP / mDNS / SSDP inoffensives sur votre propre réseau environ toutes les 40 secondes pour trouver les appareils discrets. Désactivé = mode discret : écoute seule, rien n'est envoyé (les vérifications de santé aussi s'arrêtent). Le bandeau en haut indique toujours le mode actif. ¦ Envía unas pocas sondas ARP / mDNS / SSDP inofensivas en su propia red cada 40 segundos aproximadamente para encontrar dispositivos silenciosos. Desactivado es el modo silencioso: solo escucha, no envía nada (las comprobaciones de salud también se pausan). La franja superior siempre muestra el modo activo.
+Sends a few harmless ARP / mDNS / SSDP probes on your own network about every 40 seconds to find quiet devices. Off is Quiet Mode: listen only, send nothing (health checks pause too). The banner at the top always shows which mode is on. ¦ Envoie quelques sondes ARP / mDNS / SSDP inoffensives sur votre propre réseau environ toutes les 40 secondes pour trouver les appareils discrets. Désactivé = mode discret : écoute seule, rien n'est envoyé (les vérifications de santé aussi s'arrêtent). Le bandeau en haut indique toujours le mode actif. ¦ Envía unas pocas sondas ARP / mDNS / SSDP inofensivas en su propia red cada 40 segundos aproximadamente para encontrar dispositivos silenciosos. Desactivado es el modo silencioso: solo escucha, no envía nada (las comprobaciones de salud también se pausan). La franja superior siempre muestra el modo activo.
 Choose the network card automatically ¦ Choisir la carte réseau automatiquement ¦ Elegir la tarjeta de red automáticamente
 Scores every adapter (default route, real address, not virtual/VPN/loopback) and explains its choice. Turn off to always use the card you pick. ¦ Note chaque carte (route par défaut, adresse réelle, ni virtuelle ni VPN ni boucle locale) et explique son choix. Désactivez pour toujours utiliser la carte choisie. ¦ Puntúa cada adaptador (ruta predeterminada, dirección real, no virtual/VPN/bucle local) y explica su elección. Desactívelo para usar siempre la tarjeta que elija.
 Listen to all traffic the card can see ¦ Écouter tout le trafic visible par la carte ¦ Escuchar todo el tráfico que ve la tarjeta
-“Promiscuous mode.” On most Wi-Fi networks you'll still mainly see this computer's traffic plus broadcasts — that's how Wi-Fi works. ¦ « Mode promiscuité. » Sur la plupart des réseaux Wi-Fi, vous verrez surtout le trafic de cet ordinateur plus les diffusions — c'est le fonctionnement du Wi-Fi. ¦ «Modo promiscuo.» En la mayoría de redes Wi-Fi seguirá viendo sobre todo el tráfico de este equipo más las difusiones — así funciona el Wi-Fi.
+“Promiscuous mode.” On most Wi-Fi networks you'll still mainly see this computer's traffic plus broadcasts — that's how Wi-Fi works. ¦ « Mode promiscuité. » Sur la plupart des réseaux Wi-Fi, vous verrez surtout le trafic de cet ordinateur plus les diffusions — c'est le fonctionnement du Wi-Fi. ¦ «Modo promiscuo.» En la mayoría de redes Wi-Fi seguirá viendo sobre todo el tráfico de este equipo más las difusiones — así funciona el Wi-Fi.
 Memory ¦ Mémoire ¦ Memoria
 Packets kept in memory ¦ Paquets gardés en mémoire ¦ Paquetes guardados en memoria
 Older packets are dropped beyond this. Higher means a longer history for the Packets tab and .pcap export, at the cost of memory. ¦ Au-delà, les plus anciens paquets sont abandonnés. Plus haut = historique plus long pour l'onglet Paquets et l'export .pcap, au prix de mémoire. ¦ Más allá de esto se descartan los paquetes más antiguos. Más alto significa más historial para la pestaña Paquetes y la exportación .pcap, a costa de memoria.
@@ -32047,7 +33431,7 @@ Keeps the newest packet in view. You can also toggle this on the Packets tab. ¦
 When a device counts as gone, and how identities are combined. ¦ Quand un appareil est considéré parti, et comment les identités sont combinées. ¦ Cuándo se considera que un dispositivo se ha ido y cómo se combinan las identidades.
 Device lifetime ¦ Durée de vie des appareils ¦ Vida de los dispositivos
 Idle after ¦ Inactif après ¦ Inactivo tras
-No traffic for this long and a device shows as “Idle”. It's still counted as online. ¦ Sans trafic pendant cette durée, un appareil apparaît « Inactif ». Il reste compté comme en ligne. ¦ Sin tráfico durante este tiempo, el dispositivo aparece como «Inactivo». Sigue contando como conectado.
+No traffic for this long and a device shows as “Idle”. It's still counted as online. ¦ Sans trafic pendant cette durée, un appareil apparaît « Inactif ». Il reste compté comme en ligne. ¦ Sin tráfico durante este tiempo, el dispositivo aparece como «Inactivo». Sigue contando como conectado.
 minutes ¦ minutes ¦ minutos
 Offline after ¦ Hors ligne après ¦ Desconectado tras
 Silent this long and it's treated as offline (its presence history records when it left). ¦ Silencieux pendant cette durée, il est considéré hors ligne (son historique de présence note quand il est parti). ¦ Si está en silencio este tiempo, se considera desconectado (su historial de presencia registra cuándo se fue).
@@ -32061,12 +33445,12 @@ Include devices not seen for a long time. ¦ Inclure les appareils non vus depui
 Identity ¦ Identité ¦ Identidad
 Combine identities automatically (only when certain) ¦ Combiner les identités automatiquement (seulement en cas de certitude) ¦ Combinar identidades automáticamente (solo si es seguro)
 Phones and laptops rotate their Wi-Fi address for privacy. Two entries are combined only when they announce the same distinctive name (or send the same DHCP client identifier), at least one uses a private address, and they were never online at the same time. Never based on traffic similarity. ¦ Les téléphones et portables changent d'adresse Wi-Fi pour la confidentialité. Deux entrées ne sont combinées que si elles annoncent le même nom distinctif (ou envoient le même identifiant client DHCP), qu'au moins une utilise une adresse privée et qu'elles n'ont jamais été en ligne en même temps. Jamais sur la base d'un trafic similaire. ¦ Los teléfonos y portátiles cambian su dirección Wi-Fi por privacidad. Dos entradas solo se combinan si anuncian el mismo nombre distintivo (o envían el mismo identificador de cliente DHCP), al menos una usa una dirección privada y nunca estuvieron conectadas a la vez. Nunca por similitud de tráfico.
-Suggest “Possibly the same device” ¦ Suggérer « Peut-être le même appareil » ¦ Sugerir «Posiblemente el mismo dispositivo»
+Suggest “Possibly the same device” ¦ Suggérer « Peut-être le même appareil » ¦ Sugerir «Posiblemente el mismo dispositivo»
 When MiniWireshark isn't sure, it doesn't merge — it adds a suggestion to the Timeline and the device card so you can decide. ¦ Quand MiniWireshark n'est pas sûr, il ne fusionne pas — il ajoute une suggestion dans la chronologie et la fiche de l'appareil pour que vous décidiez. ¦ Cuando MiniWireshark no está seguro, no fusiona — añade una sugerencia a la cronología y a la ficha del dispositivo para que usted decida.
 How websites and name lookups are shown. ¦ Comment les sites et recherches de noms sont affichés. ¦ Cómo se muestran los sitios web y las búsquedas de nombres.
 Group sub-sites under their main domain ¦ Regrouper les sous-sites sous leur domaine principal ¦ Agrupar subsitios bajo su dominio principal
 Label advertising / analytics / tracking domains ¦ Étiqueter les domaines de publicité / mesure / pistage ¦ Etiquetar dominios de publicidad / analítica / rastreo
-Downloads a public tracker list (Disconnect) to this computer and labels domains locally. Informational only: nothing is blocked, and being on the list doesn't mean a domain is malicious. ¦ Télécharge une liste publique de traqueurs (Disconnect) sur cet ordinateur et étiquette les domaines localement. Pour information seulement : rien n'est bloqué, et figurer sur la liste ne veut pas dire qu'un domaine est malveillant. ¦ Descarga una lista pública de rastreadores (Disconnect) en este equipo y etiqueta los dominios localmente. Solo informativo: no se bloquea nada y estar en la lista no significa que un dominio sea malicioso.
+Downloads a public tracker list (Disconnect) to this computer and labels domains locally. Informational only: nothing is blocked, and being on the list doesn't mean a domain is malicious. ¦ Télécharge une liste publique de traqueurs (Disconnect) sur cet ordinateur et étiquette les domaines localement. Pour information seulement : rien n'est bloqué, et figurer sur la liste ne veut pas dire qu'un domaine est malveillant. ¦ Descarga una lista pública de rastreadores (Disconnect) en este equipo y etiqueta los dominios localmente. Solo informativo: no se bloquea nada y estar en la lista no significa que un dominio sea malicioso.
 Detect encrypted DNS (DoH / DoT) ¦ Détecter le DNS chiffré (DoH / DoT) ¦ Detectar DNS cifrado (DoH / DoT)
 Notices when a device hides its website lookups behind encryption, and explains why some names can't be seen. Detection only — never decryption. ¦ Remarque quand un appareil chiffre ses recherches de sites et explique pourquoi certains noms sont invisibles. Détection seulement — jamais de déchiffrement. ¦ Detecta cuándo un dispositivo oculta sus búsquedas tras cifrado y explica por qué algunos nombres no se ven. Solo detección — nunca descifrado.
 Call DNS slow above ¦ DNS considéré lent au-delà de ¦ Considerar DNS lento por encima de
@@ -32088,7 +33472,7 @@ Check every ¦ Vérifier toutes les ¦ Comprobar cada
 How often the checks run. ¦ Fréquence des vérifications. ¦ Con qué frecuencia se hacen las comprobaciones.
 seconds ¦ secondes ¦ segundos
 Internet test address ¦ Adresse de test Internet ¦ Dirección de prueba de Internet
-An always-on public address and port used to test Internet reachability (only a connection attempt is made; no data is sent). ¦ Une adresse publique et un port toujours actifs pour tester l'accès à Internet (seule une tentative de connexion est faite ; aucune donnée n'est envoyée). ¦ Una dirección y puerto públicos siempre activos para probar el acceso a Internet (solo se intenta conectar; no se envían datos).
+An always-on public address and port used to test Internet reachability (only a connection attempt is made; no data is sent). ¦ Une adresse publique et un port toujours actifs pour tester l'accès à Internet (seule une tentative de connexion est faite ; aucune donnée n'est envoyée). ¦ Una dirección y puerto públicos siempre activos para probar el acceso a Internet (solo se intenta conectar; no se envían datos).
 Choose what gets flagged and how sensitive it is. Alerts describe unusual behaviour — never a verdict that something is hacked. ¦ Choisissez ce qui est signalé et avec quelle sensibilité. Les alertes décrivent un comportement inhabituel — jamais un verdict de piratage. ¦ Elija qué se señala y con qué sensibilidad. Las alertas describen comportamientos inusuales — nunca un veredicto de pirateo.
 New device ¦ Nouvel appareil ¦ Dispositivo nuevo
 INFO ¦ INFO ¦ INFO
@@ -32145,7 +33529,7 @@ New country contacted ¦ Nouveau pays contacté ¦ Nuevo país contactado
 A device contacts a country it hasn't before (needs country lookup). ¦ Un appareil contacte un pays jamais contacté avant (nécessite la recherche de pays). ¦ Un dispositivo contacta con un país nuevo para él (requiere búsqueda de país).
 Sensitivity ¦ Sensibilité ¦ Sensibilidad
 Busy-device threshold ¦ Seuil d'appareil chargé ¦ Umbral de dispositivo ocupado
-A device is “unusual” when this minute exceeds this multiple of its own recent average. ¦ Un appareil est « inhabituel » quand la minute en cours dépasse ce multiple de sa moyenne récente. ¦ Un dispositivo es «inusual» cuando este minuto supera este múltiplo de su media reciente.
+A device is “unusual” when this minute exceeds this multiple of its own recent average. ¦ Un appareil est « inhabituel » quand la minute en cours dépasse ce multiple de sa moyenne récente. ¦ Un dispositivo es «inusual» cuando este minuto supera este múltiplo de su media reciente.
 its usual rate ¦ son rythme habituel ¦ su ritmo habitual
 Ignore quiet devices below ¦ Ignorer les appareils calmes sous ¦ Ignorar dispositivos tranquilos por debajo de
 Devices averaging less than this are never flagged as chatty, so sleepy gadgets don't cause noise. ¦ Les appareils en dessous de cette moyenne ne sont jamais signalés comme bavards, pour que les gadgets endormis ne fassent pas de bruit. ¦ Los dispositivos con una media inferior nunca se señalan como activos, para que los aparatos dormidos no generen ruido.
@@ -32167,10 +33551,10 @@ Connection-reset threshold ¦ Seuil de réinitialisations ¦ Umbral de restablec
 Resets per device in 10 minutes before it's flagged. ¦ Réinitialisations par appareil en 10 minutes avant signalement. ¦ Restablecimientos por dispositivo en 10 minutos antes de señalarlo.
 Broadcast flood threshold ¦ Seuil d'inondation de diffusion ¦ Umbral de inundación de difusión
 packets/sec ¦ paquets/s ¦ paquetes/s
-Scanning: ports on one host ¦ Balayage : ports d'un hôte ¦ Exploración: puertos de un equipo
+Scanning: ports on one host ¦ Balayage : ports d'un hôte ¦ Exploración: puertos de un equipo
 Unanswered attempts to this many different ports on one host within a minute looks like a port scan. ¦ Des tentatives sans réponse vers autant de ports différents d'un hôte en une minute ressemblent à un balayage de ports. ¦ Intentos sin respuesta a tantos puertos distintos de un equipo en un minuto parecen un escaneo de puertos.
 ports/min ¦ ports/min ¦ puertos/min
-Scanning: hosts on one port ¦ Balayage : hôtes sur un port ¦ Exploración: equipos en un puerto
+Scanning: hosts on one port ¦ Balayage : hôtes sur un port ¦ Exploración: equipos en un puerto
 Unanswered attempts to this many different hosts on one port within a minute looks like a sweep. ¦ Des tentatives sans réponse vers autant d'hôtes différents sur un port en une minute ressemblent à un balayage. ¦ Intentos sin respuesta a tantos equipos distintos en un puerto en un minuto parecen un barrido.
 hosts/min ¦ hôtes/min ¦ equipos/min
 Also flag unencrypted web (http://) uploads ¦ Signaler aussi les envois web non chiffrés (http://) ¦ Señalar también las subidas web sin cifrar (http://)
@@ -32179,24 +33563,24 @@ Where alerts appear ¦ Où apparaissent les alertes ¦ Dónde aparecen las alert
 Also show alerts in the live feed ¦ Afficher aussi les alertes dans le fil en direct ¦ Mostrar también las alertas en el flujo en directo
 Alerts always appear in the Alerts and Timeline tabs. ¦ Les alertes apparaissent toujours dans les onglets Alertes et Chronologie. ¦ Las alertas siempre aparecen en las pestañas Alertas y Cronología.
 In the feed, only show DANGER alerts ¦ Dans le fil, n'afficher que les alertes DANGER ¦ En el flujo, mostrar solo las alertas de PELIGRO
-Keeps the feed calm; warnings stay in the Alerts tab. ¦ Garde le fil calme ; les avertissements restent dans l'onglet Alertes. ¦ Mantiene el flujo tranquilo; los avisos quedan en la pestaña Alertas.
+Keeps the feed calm; warnings stay in the Alerts tab. ¦ Garde le fil calme ; les avertissements restent dans l'onglet Alertes. ¦ Mantiene el flujo tranquilo; los avisos quedan en la pestaña Alertas.
 Get my attention when a DANGER alert arrives while the window is minimised ¦ M'avertir quand une alerte DANGER arrive alors que la fenêtre est réduite ¦ Avisarme cuando llegue una alerta de PELIGRO con la ventana minimizada
-Off by default. The window's title counts the new alerts, like “(2) MiniWireshark”, and on Windows its taskbar button flashes. No sound. It clears when you come back to the window or open the Alerts tab. Muted and snoozed alerts never count. ¦ Désactivé par défaut. Le titre de la fenêtre compte les nouvelles alertes, comme « (2) MiniWireshark », et sous Windows son bouton clignote dans la barre des tâches. Aucun son. Tout s'efface quand vous revenez dans la fenêtre ou ouvrez l'onglet Alertes. Les alertes muettes ou en pause ne comptent jamais. ¦ Desactivado de forma predeterminada. El título de la ventana cuenta las alertas nuevas, como «(2) MiniWireshark», y en Windows su botón parpadea en la barra de tareas. Sin sonido. Se borra cuando vuelve a la ventana o abre la pestaña Alertas. Las alertas silenciadas o pospuestas nunca cuentan.
+Off by default. The window's title counts the new alerts, like “(2) MiniWireshark”, and on Windows its taskbar button flashes. No sound. It clears when you come back to the window or open the Alerts tab. Muted and snoozed alerts never count. ¦ Désactivé par défaut. Le titre de la fenêtre compte les nouvelles alertes, comme « (2) MiniWireshark », et sous Windows son bouton clignote dans la barre des tâches. Aucun son. Tout s'efface quand vous revenez dans la fenêtre ou ouvrez l'onglet Alertes. Les alertes muettes ou en pause ne comptent jamais. ¦ Desactivado de forma predeterminada. El título de la ventana cuenta las alertas nuevas, como «(2) MiniWireshark», y en Windows su botón parpadea en la barra de tareas. Sin sonido. Se borra cuando vuelve a la ventana o abre la pestaña Alertas. Las alertas silenciadas o pospuestas nunca cuentan.
 Also for WARNING alerts ¦ Aussi pour les alertes AVERTISSEMENT ¦ También para las alertas de AVISO
-Off by default, so only DANGER alerts call you back. ¦ Désactivé par défaut : seules les alertes DANGER vous rappellent. ¦ Desactivado de forma predeterminada: solo las alertas de PELIGRO le llaman.
-Windows: also show a notification by the clock ¦ Windows : afficher aussi une notification près de l'horloge ¦ Windows: mostrar también una notificación junto al reloj
-A silent notification from the system tray, at most one a minute. Windows only; on Linux and macOS the title count is used. ¦ Une notification silencieuse de la zone de notification, une par minute au plus. Windows uniquement ; sous Linux et macOS, le compte dans le titre est utilisé. ¦ Una notificación silenciosa del área de notificación, como mucho una por minuto. Solo Windows; en Linux y macOS se usa el recuento del título.
+Off by default, so only DANGER alerts call you back. ¦ Désactivé par défaut : seules les alertes DANGER vous rappellent. ¦ Desactivado de forma predeterminada: solo las alertas de PELIGRO le llaman.
+Windows: also show a notification by the clock ¦ Windows : afficher aussi une notification près de l'horloge ¦ Windows: mostrar también una notificación junto al reloj
+A silent notification from the system tray, at most one a minute. Windows only; on Linux and macOS the title count is used. ¦ Une notification silencieuse de la zone de notification, une par minute au plus. Windows uniquement ; sous Linux et macOS, le compte dans le titre est utilisé. ¦ Una notificación silenciosa del área de notificación, como mucho una por minuto. Solo Windows; en Linux y macOS se usa el recuento del título.
 Show device names in that notification ¦ Afficher les noms des appareils dans cette notification ¦ Mostrar los nombres de los dispositivos en esa notificación
-Off by default for privacy: what is shown outside the window says how many alerts and what kind, never which device. Addresses are never shown there. ¦ Désactivé par défaut pour la confidentialité : ce qui s'affiche hors de la fenêtre indique combien d'alertes et de quel type, jamais quel appareil. Les adresses n'y sont jamais affichées. ¦ Desactivado de forma predeterminada por privacidad: lo que se muestra fuera de la ventana dice cuántas alertas y de qué tipo, nunca qué dispositivo. Las direcciones nunca se muestran ahí.
+Off by default for privacy: what is shown outside the window says how many alerts and what kind, never which device. Addresses are never shown there. ¦ Désactivé par défaut pour la confidentialité : ce qui s'affiche hors de la fenêtre indique combien d'alertes et de quel type, jamais quel appareil. Les adresses n'y sont jamais affichées. ¦ Desactivado de forma predeterminada por privacidad: lo que se muestra fuera de la ventana dice cuántas alertas y de qué tipo, nunca qué dispositivo. Las direcciones nunca se muestran ahí.
 1 new alert while MiniWireshark was in the background. ¦ 1 nouvelle alerte pendant que MiniWireshark était en arrière-plan. ¦ 1 alerta nueva mientras MiniWireshark estaba en segundo plano.
 %d new alerts while MiniWireshark was in the background. ¦ %d nouvelles alertes pendant que MiniWireshark était en arrière-plan. ¦ %d alertas nuevas mientras MiniWireshark estaba en segundo plano.
 1 is DANGER. ¦ 1 est DANGER. ¦ 1 es de PELIGRO.
 %d are DANGER. ¦ %d sont DANGER. ¦ %d son de PELIGRO.
-Latest: %s ¦ Dernière : %s ¦ Última: %s
+Latest: %s ¦ Dernière : %s ¦ Última: %s
 Un-mute all alerts ¦ Réactiver toutes les alertes ¦ Reactivar todas las alertas
 Every feature that contacts an outside service is listed here, with exactly what it sends. Nothing is uploaded silently and there is no telemetry. ¦ Chaque fonction qui contacte un service extérieur est listée ici, avec exactement ce qu'elle envoie. Rien n'est envoyé en silence et il n'y a aucune télémétrie. ¦ Cada función que contacta con un servicio externo aparece aquí, con exactamente lo que envía. No se sube nada en silencio y no hay telemetría.
 What MiniWireshark itself sends ¦ Ce que MiniWireshark envoie lui-même ¦ Lo que envía el propio MiniWireshark
-Kill switch: stop everything MiniWireshark sends ¦ Arrêt d'urgence : stopper tout envoi de MiniWireshark ¦ Interruptor de corte: detener todo lo que envía MiniWireshark
+Kill switch: stop everything MiniWireshark sends ¦ Arrêt d'urgence : stopper tout envoi de MiniWireshark ¦ Interruptor de corte: detener todo lo que envía MiniWireshark
 Open the self-traffic ledger ¦ Ouvrir le registre des envois ¦ Abrir el registro de envíos propios
 Reference data (no personal data sent) ¦ Données de référence (aucune donnée personnelle envoyée) ¦ Datos de referencia (no se envían datos personales)
 Download public reference lists ¦ Télécharger les listes de référence publiques ¦ Descargar listas de referencia públicas
@@ -32210,21 +33594,21 @@ Online country lookup (fallback) ¦ Recherche de pays en ligne (secours) ¦ Bús
 Sends each remote (Internet) IP address — never your own devices' addresses, MAC addresses, packet contents or website names — to a public geolocation service (ipwho.is, geojs.io, ipapi.co) to find its country. ¦ Envoie chaque adresse IP distante (Internet) — jamais les adresses de vos appareils, les adresses MAC, le contenu des paquets ni les noms de sites — à un service public de géolocalisation (ipwho.is, geojs.io, ipapi.co) pour trouver son pays. ¦ Envía cada dirección IP remota (de Internet) — nunca las de sus dispositivos, direcciones MAC, contenido de paquetes ni nombres de sitios — a un servicio público de geolocalización (ipwho.is, geojs.io, ipapi.co) para saber su país.
 Test lookup ¦ Tester la recherche ¦ Probar la búsqueda
 What MiniWireshark keeps ¦ Ce que MiniWireshark conserve ¦ Lo que guarda MiniWireshark
-Captured network information is processed on this computer and stays here unless you export it. Raw packets are never written to disk unless you export them or enable it under History. Settings live in a small file next to the program; names you give devices are kept in the data folder. ¦ Les informations réseau capturées sont traitées sur cet ordinateur et y restent sauf si vous les exportez. Les paquets bruts ne sont jamais écrits sur disque sauf si vous les exportez ou l'activez dans Historique. Les paramètres sont dans un petit fichier à côté du programme ; les noms donnés aux appareils sont dans le dossier des données. ¦ La información de red capturada se procesa en este equipo y se queda aquí salvo que la exporte. Los paquetes en bruto nunca se escriben en disco salvo que los exporte o lo active en Historial. Los ajustes están en un pequeño archivo junto al programa; los nombres que da a los dispositivos se guardan en la carpeta de datos.
+Captured network information is processed on this computer and stays here unless you export it. Raw packets are never written to disk unless you export them or enable it under History. Settings live in a small file next to the program; names you give devices are kept in the data folder. ¦ Les informations réseau capturées sont traitées sur cet ordinateur et y restent sauf si vous les exportez. Les paquets bruts ne sont jamais écrits sur disque sauf si vous les exportez ou l'activez dans Historique. Les paramètres sont dans un petit fichier à côté du programme ; les noms donnés aux appareils sont dans le dossier des données. ¦ La información de red capturada se procesa en este equipo y se queda aquí salvo que la exporte. Los paquetes en bruto nunca se escriben en disco salvo que los exporte o lo active en Historial. Los ajustes están en un pequeño archivo junto al programa; los nombres que da a los dispositivos se guardan en la carpeta de datos.
 Optional long-term memory, stored only on this computer. ¦ Mémoire à long terme facultative, stockée uniquement sur cet ordinateur. ¦ Memoria a largo plazo opcional, guardada solo en este equipo.
 Local history ¦ Historique local ¦ Historial local
 Remember devices and summaries between sessions ¦ Mémoriser appareils et résumés entre les sessions ¦ Recordar dispositivos y resúmenes entre sesiones
 Saves compact summaries (devices, presence, daily traffic totals, alerts, domains, learned baselines) in a local database. No packet contents. ¦ Enregistre des résumés compacts (appareils, présence, totaux de trafic quotidiens, alertes, domaines, habitudes apprises) dans une base locale. Aucun contenu de paquet. ¦ Guarda resúmenes compactos (dispositivos, presencia, totales diarios de tráfico, alertas, dominios, referencias aprendidas) en una base de datos local. Sin contenido de paquetes.
 Keep history for ¦ Conserver l'historique pendant ¦ Guardar historial durante
-Older summaries are deleted automatically. “Session only” keeps nothing after you close MiniWireshark. ¦ Les résumés plus anciens sont supprimés automatiquement. « Session seulement » ne garde rien après la fermeture de MiniWireshark. ¦ Los resúmenes más antiguos se borran automáticamente. «Solo la sesión» no guarda nada al cerrar MiniWireshark.
+Older summaries are deleted automatically. “Session only” keeps nothing after you close MiniWireshark. ¦ Les résumés plus anciens sont supprimés automatiquement. « Session seulement » ne garde rien après la fermeture de MiniWireshark. ¦ Los resúmenes más antiguos se borran automáticamente. «Solo la sesión» no guarda nada al cerrar MiniWireshark.
 Session only ¦ Session seulement ¦ Solo la sesión
-Raw packets are not saved on exit while history is set to “Session only”, which keeps nothing after you close. ¦ Les paquets bruts ne sont pas enregistrés à la fermeture tant que l'historique est sur « Session seulement », qui ne garde rien après la fermeture. ¦ Los paquetes en bruto no se guardan al cerrar mientras el historial esté en «Solo la sesión», que no guarda nada al cerrar.
+Raw packets are not saved on exit while history is set to “Session only”, which keeps nothing after you close. ¦ Les paquets bruts ne sont pas enregistrés à la fermeture tant que l'historique est sur « Session seulement », qui ne garde rien après la fermeture. ¦ Los paquetes en bruto no se guardan al cerrar mientras el historial esté en «Solo la sesión», que no guarda nada al cerrar.
 Custom ¦ Personnalisé ¦ Personalizado
 Custom retention ¦ Durée personnalisée ¦ Retención personalizada
-Used when “Keep history for” is Custom. ¦ Utilisé quand « Conserver l'historique pendant » est Personnalisé. ¦ Se usa cuando «Guardar historial durante» es Personalizado.
+Used when “Keep history for” is Custom. ¦ Utilisé quand « Conserver l'historique pendant » est Personnalisé. ¦ Se usa cuando «Guardar historial durante» es Personalizado.
 days ¦ jours ¦ días
 Keep recent packets on disk (packet history) ¦ Garder les paquets récents sur disque (historique des paquets) ¦ Guardar paquetes recientes en disco (historial de paquetes)
-Stores the newest raw packets in files in the data folder (oldest deleted first), so evidence links can open packets that already left memory. Raw packets can contain private information. Off by default; never uploaded. ¦ Stocke les paquets bruts les plus récents dans des fichiers du dossier des données (les plus anciens supprimés d'abord), pour que les liens de preuve ouvrent des paquets sortis de la mémoire. Les paquets bruts peuvent contenir des informations privées. Désactivé par défaut ; jamais envoyé. ¦ Guarda los paquetes en bruto más recientes en archivos de la carpeta de datos (se borran primero los más antiguos), para que los enlaces de pruebas abran paquetes que ya salieron de la memoria. Pueden contener información privada. Desactivado por defecto; nunca se sube.
+Stores the newest raw packets in files in the data folder (oldest deleted first), so evidence links can open packets that already left memory. Raw packets can contain private information. Off by default; never uploaded. ¦ Stocke les paquets bruts les plus récents dans des fichiers du dossier des données (les plus anciens supprimés d'abord), pour que les liens de preuve ouvrent des paquets sortis de la mémoire. Les paquets bruts peuvent contenir des informations privées. Désactivé par défaut ; jamais envoyé. ¦ Guarda los paquetes en bruto más recientes en archivos de la carpeta de datos (se borran primero los más antiguos), para que los enlaces de pruebas abran paquetes que ya salieron de la memoria. Pueden contener información privada. Desactivado por defecto; nunca se sube.
 Packet history size ¦ Taille de l'historique des paquets ¦ Tamaño del historial de paquetes
 The most disk space the packet history may use. ¦ L'espace disque maximal de l'historique des paquets. ¦ El máximo espacio en disco que puede usar el historial de paquetes.
 Also save raw packets when closing (off by default) ¦ Enregistrer aussi les paquets bruts à la fermeture (désactivé par défaut) ¦ Guardar también los paquetes en bruto al cerrar (desactivado por defecto)
@@ -32254,19 +33638,19 @@ Open settings folder ¦ Ouvrir le dossier des paramètres ¦ Abrir la carpeta de
 Keep MiniWireshark up to date from its official GitHub page, and its helpers when you ask. ¦ Gardez MiniWireshark à jour depuis sa page GitHub officielle, et ses composants quand vous le demandez. ¦ Mantenga MiniWireshark al día desde su página oficial de GitHub, y sus componentes cuando lo pida.
 Update checks ¦ Recherche de mises à jour ¦ Comprobación de actualizaciones
 GitHub repository ¦ Dépôt GitHub ¦ Repositorio de GitHub
-Where new releases are looked for, as owner/name. To go back to the official page, click “Use the official source” below. Other download sites may be fake. ¦ Où chercher les nouvelles versions, sous la forme propriétaire/nom. Pour revenir à la page officielle, cliquez sur « Utiliser la source officielle » ci-dessous. Les autres sites de téléchargement peuvent être faux. ¦ Dónde se buscan las versiones nuevas, como propietario/nombre. Para volver a la página oficial, pulse «Usar la fuente oficial» abajo. Otros sitios de descarga pueden ser falsos.
+Where new releases are looked for, as owner/name. To go back to the official page, click “Use the official source” below. Other download sites may be fake. ¦ Où chercher les nouvelles versions, sous la forme propriétaire/nom. Pour revenir à la page officielle, cliquez sur « Utiliser la source officielle » ci-dessous. Les autres sites de téléchargement peuvent être faux. ¦ Dónde se buscan las versiones nuevas, como propietario/nombre. Para volver a la página oficial, pulse «Usar la fuente oficial» abajo. Otros sitios de descarga pueden ser falsos.
 Check for a new version once a day ¦ Chercher une nouvelle version une fois par jour ¦ Buscar una versión nueva una vez al día
 One request to api.github.com for the latest version number. Nothing about you is sent. ¦ Une seule demande à api.github.com pour le numéro de la dernière version. Rien sur vous n'est envoyé. ¦ Una sola petición a api.github.com para el número de la última versión. No se envía nada sobre usted.
 Use the official source ¦ Utiliser la source officielle ¦ Usar la fuente oficial
 Use only owner/name as on GitHub (letters, digits, - . _), not a web address. ¦ Indiquez seulement propriétaire/nom comme sur GitHub (lettres, chiffres, - . _), pas une adresse web. ¦ Indique solo propietario/nombre como en GitHub (letras, números, - . _), no una dirección web.
-This isn't a GitHub owner/name, so nothing would be checked. ¦ Ce n'est pas un propriétaire/nom GitHub : rien ne serait vérifié. ¦ Esto no es un propietario/nombre de GitHub, así que no se comprobaría nada.
-Official update source: github.com/darkckillerc4/MiniWireshark. Links in GitHub's answer are followed only to GitHub itself. ¦ Source de mises à jour officielle : github.com/darkckillerc4/MiniWireshark. Les liens de la réponse de GitHub ne sont suivis que vers GitHub lui-même. ¦ Fuente de actualizaciones oficial: github.com/darkckillerc4/MiniWireshark. Los enlaces de la respuesta de GitHub solo se siguen hacia el propio GitHub.
-Update check: once a day, one request to api.github.com for the latest version number. Nothing about you is sent. Turn it off in Updates & Dependencies. ¦ Recherche de mises à jour : une fois par jour, une seule demande à api.github.com pour le numéro de la dernière version. Rien sur vous n'est envoyé. Désactivez-la dans Mises à jour. ¦ Búsqueda de actualizaciones: una vez al día, una sola petición a api.github.com para el número de la última versión. No se envía nada sobre usted. Desactívela en Actualizaciones.
+This isn't a GitHub owner/name, so nothing would be checked. ¦ Ce n'est pas un propriétaire/nom GitHub : rien ne serait vérifié. ¦ Esto no es un propietario/nombre de GitHub, así que no se comprobaría nada.
+Official update source: github.com/darkckillerc4/MiniWireshark. Links in GitHub's answer are followed only to GitHub itself. ¦ Source de mises à jour officielle : github.com/darkckillerc4/MiniWireshark. Les liens de la réponse de GitHub ne sont suivis que vers GitHub lui-même. ¦ Fuente de actualizaciones oficial: github.com/darkckillerc4/MiniWireshark. Los enlaces de la respuesta de GitHub solo se siguen hacia el propio GitHub.
+Update check: once a day, one request to api.github.com for the latest version number. Nothing about you is sent. Turn it off in Updates & Dependencies. ¦ Recherche de mises à jour : une fois par jour, une seule demande à api.github.com pour le numéro de la dernière version. Rien sur vous n'est envoyé. Désactivez-la dans Mises à jour. ¦ Búsqueda de actualizaciones: una vez al día, una sola petición a api.github.com para el número de la última versión. No se envía nada sobre usted. Desactívela en Actualizaciones.
 Offer to install updates (keeps a backup) ¦ Proposer d'installer les mises à jour (garde une sauvegarde) ¦ Ofrecer instalar actualizaciones (guarda una copia)
 Downloads the new .py from the release, checks it, saves a backup of this version, then replaces it atomically. If the new version fails to start, the backup is restored automatically. ¦ Télécharge le nouveau .py de la version, le vérifie, sauvegarde cette version puis la remplace d'un coup. Si la nouvelle version ne démarre pas, la sauvegarde est restaurée automatiquement. ¦ Descarga el nuevo .py de la versión, lo comprueba, guarda una copia de esta versión y la sustituye de una vez. Si la nueva versión no arranca, la copia se restaura automáticamente.
 Check for updates now ¦ Rechercher des mises à jour ¦ Buscar actualizaciones ahora
 Install a signed data pack ¦ Installer un pack de données signé ¦ Instalar un paquete de datos firmado
-No release key is built into this copy, so updates are check-only: you're told about a new version and download it yourself. Nothing unsigned is ever installed. ¦ Aucune clé de publication n'est intégrée à cette copie : les mises à jour sont seulement signalées et vous les téléchargez vous-même. Rien de non signé n'est jamais installé. ¦ Esta copia no incluye clave de publicación, así que las actualizaciones solo se comprueban: se le avisa de una versión nueva y la descarga usted. Nunca se instala nada sin firmar.
+No release key is built into this copy, so updates are check-only: you're told about a new version and download it yourself. Nothing unsigned is ever installed. ¦ Aucune clé de publication n'est intégrée à cette copie : les mises à jour sont seulement signalées et vous les téléchargez vous-même. Rien de non signé n'est jamais installé. ¦ Esta copia no incluye clave de publicación, así que las actualizaciones solo se comprueban: se le avisa de una versión nueva y la descarga usted. Nunca se instala nada sin firmar.
 Helpers ¦ Composants ¦ Componentes auxiliares
 Repair dependencies ¦ Réparer les dépendances ¦ Reparar dependencias
 Information for troubleshooting — no terminal needed. ¦ Informations de dépannage — aucun terminal nécessaire. ¦ Información para resolver problemas — sin necesidad de terminal.
@@ -32310,21 +33694,21 @@ Every probe, lookup and download this app made, newest first. Packets it only li
 Feature ¦ Fonction ¦ Función
 What ¦ Quoi ¦ Qué
 To ¦ Vers ¦ Hacia
-Why is my Internet slow? ¦ Pourquoi mon Internet est-il lent ? ¦ ¿Por qué va lento mi Internet?
-A ranked list of explanations with the evidence for and against each. It is not a verdict: the top one is the best fit for what this computer can see (Network-wide view). ¦ Une liste classée d'explications avec les preuves pour et contre chacune. Ce n'est pas un verdict : la première est la plus cohérente avec ce que cet ordinateur peut voir (vue de tout le réseau). ¦ Una lista ordenada de explicaciones con las pruebas a favor y en contra de cada una. No es un veredicto: la primera es la que mejor encaja con lo que ve este equipo (vista de toda la red).
+Why is my Internet slow? ¦ Pourquoi mon Internet est-il lent ? ¦ ¿Por qué va lento mi Internet?
+A ranked list of explanations with the evidence for and against each. It is not a verdict: the top one is the best fit for what this computer can see (Network-wide view). ¦ Une liste classée d'explications avec les preuves pour et contre chacune. Ce n'est pas un verdict : la première est la plus cohérente avec ce que cet ordinateur peut voir (vue de tout le réseau). ¦ Una lista ordenada de explicaciones con las pruebas a favor y en contra de cada una. No es un veredicto: la primera es la que mejor encaja con lo que ve este equipo (vista de toda la red).
 Likely ¦ Probable ¦ Probable
 Possible ¦ Possible ¦ Posible
 Unlikely ¦ Peu probable ¦ Poco probable
 Weak Wi-Fi on this computer ¦ Wi-Fi faible sur cet ordinateur ¦ Wi-Fi débil en este equipo
-What to try: Move closer to the router, remove obstacles, or use 5 GHz / a cable. ¦ À essayer : rapprochez-vous de la box, enlevez les obstacles ou utilisez le 5 GHz / un câble. ¦ Qué probar: acérquese al router, quite obstáculos o use 5 GHz / un cable.
+What to try: Move closer to the router, remove obstacles, or use 5 GHz / a cable. ¦ À essayer : rapprochez-vous de la box, enlevez les obstacles ou utilisez le 5 GHz / un câble. ¦ Qué probar: acérquese al router, quite obstáculos o use 5 GHz / un cable.
 Slow website lookups (DNS) ¦ Recherches de sites lentes (DNS) ¦ Búsquedas de sitios lentas (DNS)
 Delay beyond your router ¦ Retard au-delà de votre box ¦ Retraso más allá de su router
 Run again ¦ Relancer ¦ Volver a ejecutar
 Copy result ¦ Copier le résultat ¦ Copiar resultado
 Close ¦ Fermer ¦ Cerrar
-What is using my bandwidth? ¦ Qu'est-ce qui utilise ma bande passante ? ¦ ¿Qué está usando mi ancho de banda?
+What is using my bandwidth? ¦ Qu'est-ce qui utilise ma bande passante ? ¦ ¿Qué está usando mi ancho de banda?
 Counted from connections active in the last 10 minutes, by device. Bytes that can't be tied to a device are shown separately — never guessed. ¦ Calculé à partir des connexions actives ces 10 dernières minutes, par appareil. Les octets non attribuables à un appareil sont affichés à part — jamais devinés. ¦ Contado a partir de las conexiones activas en los últimos 10 minutos, por dispositivo. Los bytes que no se pueden atribuir a un dispositivo se muestran aparte — nunca se adivinan.
-No single device stands out; the usage is spread out. ¦ Aucun appareil ne se distingue ; l'utilisation est répartie. ¦ Ningún dispositivo destaca; el uso está repartido.
+No single device stands out; the usage is spread out. ¦ Aucun appareil ne se distingue ; l'utilisation est répartie. ¦ Ningún dispositivo destaca; el uso está repartido.
 Connect your Pi-hole (read-only) ¦ Connecter votre Pi-hole (lecture seule) ¦ Conectar su Pi-hole (solo lectura)
 Connect your AdGuard Home (read-only) ¦ Connecter votre AdGuard Home (lecture seule) ¦ Conectar su AdGuard Home (solo lectura)
 MiniWireshark only reads its query log and device names, about once a minute. Nothing is changed on it. The password is kept in a private file only your user account can read (this system has no keyring). ¦ MiniWireshark lit seulement son journal de requêtes et les noms d'appareils, environ une fois par minute. Rien n'y est modifié. Le mot de passe est gardé dans un fichier privé que seul votre compte peut lire (ce système n'a pas de trousseau). ¦ MiniWireshark solo lee su registro de consultas y los nombres de dispositivos, más o menos una vez por minuto. No se cambia nada en él. La contraseña se guarda en un archivo privado que solo su cuenta puede leer (este sistema no tiene llavero).
@@ -32334,7 +33718,8 @@ Username ¦ Nom d'utilisateur ¦ Usuario
 Check the certificate (https) ¦ Vérifier le certificat (https) ¦ Comprobar el certificado (https)
 Trust this certificate ¦ Faire confiance à ce certificat ¦ Confiar en este certificado
 Save ¦ Enregistrer ¦ Guardar
-Start here. Three questions sit at the top: Is anything wrong? Who is using the Internet? What is new? Each answer has a “Show me” link. The cards below show what's happening right now; click any card to dig in. ¦ Commencez ici. Trois questions sont en haut : Y a-t-il un problème ? Qui utilise Internet ? Quoi de neuf ? Chaque réponse a un lien « Montrer ». Les cartes en dessous montrent ce qui se passe maintenant ; cliquez sur une carte pour approfondir. ¦ Empiece aquí. Arriba hay tres preguntas: ¿Algo va mal? ¿Quién usa Internet? ¿Qué hay de nuevo? Cada respuesta tiene un enlace «Muéstrame». Las tarjetas de abajo muestran lo que pasa ahora mismo; haga clic en una tarjeta para profundizar.
+Start here. The Dashboard opens with what needs a look, then live traffic, devices and protocols. Click any row, then Details, to read about it. ¦ Commencez ici. Le tableau de bord s'ouvre sur ce qui mérite un coup d'œil, puis le trafic en direct, les appareils et les protocoles. Cliquez sur une ligne, puis sur Détails, pour lire ce qui la concerne. ¦ Empiece aquí. El panel se abre con lo que conviene revisar, después el tráfico en directo, los dispositivos y los protocolos. Haga clic en una fila y luego en Detalles para leer sobre ella.
+Start here. Three questions sit at the top: Is anything wrong? Who is using the Internet? What is new? Each answer has a “Show me” link. The cards below show what's happening right now; click any card to dig in. ¦ Commencez ici. Trois questions sont en haut : Y a-t-il un problème ? Qui utilise Internet ? Quoi de neuf ? Chaque réponse a un lien « Montrer ». Les cartes en dessous montrent ce qui se passe maintenant ; cliquez sur une carte pour approfondir. ¦ Empiece aquí. Arriba hay tres preguntas: ¿Algo va mal? ¿Quién usa Internet? ¿Qué hay de nuevo? Cada respuesta tiene un enlace «Muéstrame». Las tarjetas de abajo muestran lo que pasa ahora mismo; haga clic en una tarjeta para profundizar.
 Back ¦ Retour ¦ Atrás
 Show me ¦ Montrer ¦ Muéstrame
 Next ¦ Suivant ¦ Siguiente
@@ -32366,15 +33751,15 @@ Finish ¦ Terminer ¦ Terminar
 The Dashboard ¦ Le tableau de bord ¦ El panel
 This is the Dashboard — click any card for details. ¦ Voici le tableau de bord — cliquez sur une carte pour les détails. ¦ Este es el panel — haga clic en una tarjeta para ver detalles.
 Devices and the Inspector ¦ Les appareils et l'inspecteur ¦ Los dispositivos y el inspector
-Every device on your network, with how sure MiniWireshark is. Select one and press F2: the Inspector shows each fact about it and the packets that prove it. ¦ Chaque appareil de votre réseau, avec le degré de certitude de MiniWireshark. Sélectionnez-en un et appuyez sur F2 : l'inspecteur montre chaque fait le concernant et les paquets qui le prouvent. ¦ Cada dispositivo de su red, con lo seguro que está MiniWireshark. Seleccione uno y pulse F2: el inspector muestra cada dato sobre él y los paquetes que lo demuestran.
+Every device on your network, with how sure MiniWireshark is. Select one and press F2: the Inspector shows each fact about it and the packets that prove it. ¦ Chaque appareil de votre réseau, avec le degré de certitude de MiniWireshark. Sélectionnez-en un et appuyez sur F2 : l'inspecteur montre chaque fait le concernant et les paquets qui le prouvent. ¦ Cada dispositivo de su red, con lo seguro que está MiniWireshark. Seleccione uno y pulse F2: el inspector muestra cada dato sobre él y los paquetes que lo demuestran.
 Select a device, then press F2 to open the Inspector. ¦ Sélectionnez un appareil, puis appuyez sur F2 pour ouvrir l'inspecteur. ¦ Seleccione un dispositivo y pulse F2 para abrir el inspector.
 Evidence marks ¦ Les marques de preuve ¦ Las marcas de prueba
-◉ Observed — seen in a packet.  ◎ Correlated — two observations line up (a lookup, then a connection).  ◌ Inferred — a reasonable guess.  ? Unknown — not seen either way, which never means “didn't happen”. ¦ ◉ Observé — vu dans un paquet.  ◎ Corrélé — deux observations concordent (une recherche, puis une connexion).  ◌ Déduit — une supposition raisonnable.  ? Inconnu — rien n'a été vu, ce qui ne veut jamais dire « ne s'est pas produit ». ¦ ◉ Observado — visto en un paquete.  ◎ Correlacionado — dos observaciones coinciden (una búsqueda y luego una conexión).  ◌ Deducido — una suposición razonable.  ? Desconocido — no se vio nada, lo que nunca significa «no ocurrió».
-The “How we know” column shows the evidence mark for each site. ¦ La colonne « Comment on le sait » montre la marque de preuve de chaque site. ¦ La columna «Cómo lo sabemos» muestra la marca de prueba de cada sitio.
+◉ Observed — seen in a packet.  ◎ Correlated — two observations line up (a lookup, then a connection).  ◌ Inferred — a reasonable guess.  ? Unknown — not seen either way, which never means “didn't happen”. ¦ ◉ Observé — vu dans un paquet.  ◎ Corrélé — deux observations concordent (une recherche, puis une connexion).  ◌ Déduit — une supposition raisonnable.  ? Inconnu — rien n'a été vu, ce qui ne veut jamais dire « ne s'est pas produit ». ¦ ◉ Observado — visto en un paquete.  ◎ Correlacionado — dos observaciones coinciden (una búsqueda y luego una conexión).  ◌ Deducido — una suposición razonable.  ? Desconocido — no se vio nada, lo que nunca significa «no ocurrió».
+The “How we know” column shows the evidence mark for each site. ¦ La colonne « Comment on le sait » montre la marque de preuve de chaque site. ¦ La columna «Cómo lo sabemos» muestra la marca de prueba de cada sitio.
 Quiet and Active ¦ Discret et actif ¦ Silencioso y activo
-The banner at the top always tells the truth: in Quiet Mode MiniWireshark only listens. Active Scanning also sends small discovery probes — only on networks you've marked as yours. ¦ Le bandeau en haut dit toujours la vérité : en mode discret, MiniWireshark ne fait qu'écouter. L'analyse active envoie aussi de petites sondes de découverte — seulement sur les réseaux que vous avez marqués comme vôtres. ¦ La franja superior siempre dice la verdad: en modo silencioso MiniWireshark solo escucha. La exploración activa también envía pequeñas sondas de descubrimiento — solo en redes que ha marcado como suyas.
+The banner at the top always tells the truth: in Quiet Mode MiniWireshark only listens. Active Scanning also sends small discovery probes — only on networks you've marked as yours. ¦ Le bandeau en haut dit toujours la vérité : en mode discret, MiniWireshark ne fait qu'écouter. L'analyse active envoie aussi de petites sondes de découverte — seulement sur les réseaux que vous avez marqués comme vôtres. ¦ La franja superior siempre dice la verdad: en modo silencioso MiniWireshark solo escucha. La exploración activa también envía pequeñas sondas de descubrimiento — solo en redes que ha marcado como suyas.
 The coloured banner at the top shows Quiet or Active. ¦ Le bandeau coloré en haut indique discret ou actif. ¦ La franja de color de arriba indica silencioso o activo.
-Alerts flag unusual things with innocent explanations and what to check. Nothing here means “hacked” — it means “worth a look”. ¦ Les alertes signalent ce qui est inhabituel, avec des explications innocentes et quoi vérifier. Rien ici ne veut dire « piraté » — cela veut dire « à regarder ». ¦ Las alertas señalan lo inusual con explicaciones inocentes y qué comprobar. Nada aquí significa «pirateado» — significa «merece un vistazo».
+Alerts flag unusual things with innocent explanations and what to check. Nothing here means “hacked” — it means “worth a look”. ¦ Les alertes signalent ce qui est inhabituel, avec des explications innocentes et quoi vérifier. Rien ici ne veut dire « piraté » — cela veut dire « à regarder ». ¦ Las alertas señalan lo inusual con explicaciones inocentes y qué comprobar. Nada aquí significa «pirateado» — significa «merece un vistazo».
 Alerts explain what was seen and what to check. ¦ Les alertes expliquent ce qui a été vu et quoi vérifier. ¦ Las alertas explican lo que se vio y qué comprobar.
 Evidence you can check ¦ Des preuves vérifiables ¦ Pruebas que puede comprobar
 Every statement says how it's known (◉ observed, ◎ correlated, ◌ inferred) and links to the packets behind it. Press F2 for the Inspector. ¦ Chaque affirmation indique comment elle est connue (◉ observé, ◎ corrélé, ◌ déduit) et renvoie aux paquets qui la justifient. Appuyez sur F2 pour l'inspecteur. ¦ Cada afirmación dice cómo se sabe (◉ observado, ◎ correlacionado, ◌ deducido) y enlaza con los paquetes que la respaldan. Pulse F2 para el inspector.
@@ -32382,14 +33767,14 @@ Ten times faster capture ¦ Capture dix fois plus rapide ¦ Captura diez veces m
 A new capture pipeline keeps up with busy networks without freezing the window. ¦ Un nouveau moteur de capture suit les réseaux chargés sans figer la fenêtre. ¦ Un nuevo motor de captura sigue el ritmo de redes con mucho tráfico sin congelar la ventana.
 Quiet on new networks ¦ Discret sur les nouveaux réseaux ¦ Discreto en redes nuevas
 Networks you haven't marked as yours start in Quiet Mode — nothing is sent until you trust them. ¦ Les réseaux que vous n'avez pas marqués comme vôtres démarrent en mode discret — rien n'est envoyé tant que vous ne leur faites pas confiance. ¦ Las redes que no ha marcado como suyas empiezan en modo silencioso — no se envía nada hasta que confíe en ellas.
-History and “what changed” ¦ Historique et « ce qui a changé » ¦ Historial y «qué cambió»
+History and “what changed” ¦ Historique et « ce qui a changé » ¦ Historial y «qué cambió»
 Optional history keeps evidence across restarts and tells you what's new since yesterday. ¦ L'historique facultatif conserve les preuves entre les redémarrages et indique ce qui est nouveau depuis hier. ¦ El historial opcional conserva las pruebas entre reinicios y le dice qué hay de nuevo desde ayer.
 One-click Repair ¦ Réparation en un clic ¦ Reparación con un clic
-Something wrong? Settings → Repair MiniWireshark checks and fixes the usual problems for you. ¦ Un souci ? Paramètres → Réparer MiniWireshark vérifie et corrige les problèmes habituels pour vous. ¦ ¿Algo falla? Ajustes → Reparar MiniWireshark comprueba y corrige los problemas habituales por usted.
+Something wrong? Settings → Repair MiniWireshark checks and fixes the usual problems for you. ¦ Un souci ? Paramètres → Réparer MiniWireshark vérifie et corrige les problèmes habituels pour vous. ¦ ¿Algo falla? Ajustes → Reparar MiniWireshark comprueba y corrige los problemas habituales por usted.
 DEMO DATA — NOT LIVE TRAFFIC. Everything shown is simulated sample data. ¦ DONNÉES DE DÉMO — PAS DU TRAFIC RÉEL. Tout ce qui est affiché est simulé. ¦ DATOS DE DEMOSTRACIÓN — NO ES TRÁFICO REAL. Todo lo que se muestra es simulado.
 OFFLINE CAPTURE — not live. You're looking at packets from a file. ¦ CAPTURE HORS LIGNE — pas en direct. Vous regardez des paquets issus d'un fichier. ¦ CAPTURA SIN CONEXIÓN — no en directo. Está viendo paquetes de un archivo.
 SAVED SESSION — not live. You're looking at a previously saved session. ¦ SESSION ENREGISTRÉE — pas en direct. Vous regardez une session enregistrée. ¦ SESIÓN GUARDADA — no en directo. Está viendo una sesión guardada anteriormente.
-QUIET MODE — PASSIVE ONLY — MiniWireshark is only listening to traffic that already exists; it is not sending anything itself. ¦ MODE DISCRET — ÉCOUTE SEULE — MiniWireshark écoute seulement le trafic existant ; il n'envoie rien lui-même. ¦ MODO SILENCIOSO — SOLO ESCUCHA — MiniWireshark solo escucha el tráfico que ya existe; no envía nada por sí mismo.
+QUIET MODE — PASSIVE ONLY — MiniWireshark is only listening to traffic that already exists; it is not sending anything itself. ¦ MODE DISCRET — ÉCOUTE SEULE — MiniWireshark écoute seulement le trafic existant ; il n'envoie rien lui-même. ¦ MODO SILENCIOSO — SOLO ESCUCHA — MiniWireshark solo escucha el tráfico que ya existe; no envía nada por sí mismo.
 ACTIVE SCANNING — MiniWireshark is also sending harmless discovery probes (ARP/mDNS/SSDP) on your own local network to find quiet devices. ¦ ANALYSE ACTIVE — MiniWireshark envoie aussi des sondes de découverte inoffensives (ARP/mDNS/SSDP) sur votre propre réseau local pour trouver les appareils discrets. ¦ EXPLORACIÓN ACTIVA — MiniWireshark también envía sondas de descubrimiento inofensivas (ARP/mDNS/SSDP) en su propia red local para encontrar dispositivos silenciosos.
 Last 5 minutes ¦ 5 dernières minutes ¦ Últimos 5 minutos
 Last hour ¦ Dernière heure ¦ Última hora
@@ -32422,7 +33807,7 @@ Warning ¦ Avertissement ¦ Aviso
 Click to open the details. ¦ Cliquez pour ouvrir les détails. ¦ Haga clic para abrir los detalles.
 INTERNET (outside your network) ¦ INTERNET (hors de votre réseau) ¦ INTERNET (fuera de su red)
 YOUR LOCAL NETWORK ¦ VOTRE RÉSEAU LOCAL ¦ SU RED LOCAL
-Letter on a device = how sure it is real: H high, M medium, L low, ? unconfirmed · hollow = offline · ─ seen (switch said so) · ┄ logical (inferred) · ★ new this hour · red ring = open alert · drag a device to place it ¦ Lettre sur un appareil = certitude qu'il est réel : H élevée, M moyenne, L faible, ? non confirmé · creux = hors ligne · ─ vu (selon le commutateur) · ┄ logique (déduit) · ★ nouveau cette heure · anneau rouge = alerte ouverte · faites glisser un appareil pour le placer ¦ Letra en un dispositivo = certeza de que es real: H alta, M media, L baja, ? sin confirmar · hueco = desconectado · ─ visto (según el conmutador) · ┄ lógico (deducido) · ★ nuevo en esta hora · anillo rojo = alerta abierta · arrastre un dispositivo para colocarlo
+Letter on a device = how sure it is real: H high, M medium, L low, ? unconfirmed · hollow = offline · ─ seen (switch said so) · ┄ logical (inferred) · ★ new this hour · red ring = open alert · drag a device to place it ¦ Lettre sur un appareil = certitude qu'il est réel : H élevée, M moyenne, L faible, ? non confirmé · creux = hors ligne · ─ vu (selon le commutateur) · ┄ logique (déduit) · ★ nouveau cette heure · anneau rouge = alerte ouverte · faites glisser un appareil pour le placer ¦ Letra en un dispositivo = certeza de que es real: H alta, M media, L baja, ? sin confirmar · hueco = desconectado · ─ visto (según el conmutador) · ┄ lógico (deducido) · ★ nuevo en esta hora · anillo rojo = alerta abierta · arrastre un dispositivo para colocarlo
 Load 200 older ¦ Charger 200 plus anciens ¦ Cargar 200 anteriores
 Internet traffic ¦ Trafic Internet ¦ Tráfico de Internet
 No Internet traffic measured yet ¦ Aucun trafic Internet mesuré pour l'instant ¦ Aún no se ha medido tráfico de Internet
@@ -32437,7 +33822,7 @@ Your router ¦ Votre box ¦ Su router
 Your router / gateway ¦ Votre box / passerelle ¦ Su router / puerta de enlace
 Network-wide view ¦ Vue de tout le réseau ¦ Vista de toda la red
 Network-wide view. No known blind spots right now.  (click for details) ¦ Vue de tout le réseau. Aucun angle mort connu pour l'instant.  (cliquez pour les détails) ¦ Vista de toda la red. No hay puntos ciegos conocidos por ahora.  (clic para detalles)
-Network-wide view  ·  ◉ observed ◎ correlated ◌ inferred ? unknown  ·  F2 inspector ¦ Vue de tout le réseau  ·  ◉ observé ◎ corrélé ◌ déduit ? inconnu  ·  F2 inspecteur ¦ Vista de toda la red  ·  ◉ observado ◎ correlacionado ◌ deducido ? desconocido  ·  F2 inspector
+Network-wide view  ·  ◉ observed ◎ correlated ◌ inferred ? unknown  ·  F2 inspector ¦ Vue de tout le réseau  ·  ◉ observé ◎ corrélé ◌ déduit ? inconnu  ·  F2 inspecteur ¦ Vista de toda la red  ·  ◉ observado ◎ correlacionado ◌ deducido ? desconocido  ·  F2 inspector
 For secure (https) sites MiniWireshark sees only the site NAME (e.g. example.com) — never the page or full address like https://example.com/private/page. Lookups hidden by encrypted DNS or a VPN can't be listed. ¦ Pour les sites sécurisés (https), MiniWireshark ne voit que le NOM du site (par ex. example.com) — jamais la page ni l'adresse complète comme https://example.com/private/page. Les recherches cachées par un DNS chiffré ou un VPN ne peuvent pas être listées. ¦ En los sitios seguros (https) MiniWireshark solo ve el NOMBRE del sitio (p. ej. example.com) — nunca la página ni la dirección completa como https://example.com/private/page. Las búsquedas ocultas por DNS cifrado o una VPN no se pueden listar.
 Network cards refreshed. ¦ Cartes réseau actualisées. ¦ Tarjetas de red actualizadas.
 Now ¦ Maintenant ¦ Ahora
@@ -32457,16 +33842,16 @@ Moving closer usually helps. ¦ Se rapprocher aide en général. ¦ Acercarse su
 This computer uses a cable ¦ Cet ordinateur utilise un câble ¦ Este equipo usa cable
 The router isn't answering ¦ La box ne répond pas ¦ El router no responde
 The router didn't answer the check ¦ La box n'a pas répondu à la vérification ¦ El router no respondió a la comprobación
-Restart the router; check its cables. ¦ Redémarrez la box ; vérifiez ses câbles. ¦ Reinicie el router; revise sus cables.
+Restart the router; check its cables. ¦ Redémarrez la box ; vérifiez ses câbles. ¦ Reinicie el router; revise sus cables.
 The router is slow to answer ¦ La box répond lentement ¦ El router tarda en responder
-The router may be overloaded; restart it. ¦ La box est peut-être surchargée ; redémarrez-la. ¦ Puede que el router esté sobrecargado; reinícielo.
+The router may be overloaded; restart it. ¦ La box est peut-être surchargée ; redémarrez-la. ¦ Puede que el router esté sobrecargado; reinícielo.
 The router is slow or down ¦ La box est lente ou hors service ¦ El router va lento o no funciona
 Slow or failing website lookups (DNS) ¦ Recherches de sites lentes ou en échec (DNS) ¦ Búsquedas de sitios lentas o fallidas (DNS)
 Try another DNS server (in the router or this computer's settings). ¦ Essayez un autre serveur DNS (dans la box ou les réglages de cet ordinateur). ¦ Pruebe otro servidor DNS (en el router o en los ajustes de este equipo).
 Lookups are encrypted, so they can't be timed ¦ Les recherches sont chiffrées, on ne peut pas les chronométrer ¦ Las búsquedas están cifradas, así que no se pueden cronometrar
 Delay beyond your router (Internet provider or the sites themselves) ¦ Retard au-delà de votre box (fournisseur d'accès ou les sites eux-mêmes) ¦ Retraso más allá de su router (proveedor de Internet o los propios sitios)
 Wi-Fi and router look fine ¦ Le Wi-Fi et la box semblent corrects ¦ El Wi-Fi y el router parecen estar bien
-Test at another time; if it persists, contact your Internet provider. ¦ Testez à un autre moment ; si cela persiste, contactez votre fournisseur d'accès. ¦ Pruebe en otro momento; si continúa, contacte con su proveedor de Internet.
+Test at another time; if it persists, contact your Internet provider. ¦ Testez à un autre moment ; si cela persiste, contactez votre fournisseur d'accès. ¦ Pruebe en otro momento; si continúa, contacte con su proveedor de Internet.
 Packets getting lost on the way ¦ Des paquets se perdent en route ¦ Se pierden paquetes por el camino
 Packets getting lost ¦ Des paquets se perdent ¦ Se pierden paquetes
 Consistent with the weak Wi-Fi ¦ Cohérent avec le Wi-Fi faible ¦ Coherente con el Wi-Fi débil
@@ -32487,10 +33872,10 @@ Usable, but video calls and big downloads may stutter. ¦ Utilisable, mais les a
 Good signal. ¦ Bon signal. ¦ Buena señal.
 Strong signal. ¦ Signal fort. ¦ Señal fuerte.
 Signal strength not reported. ¦ Force du signal non indiquée. ¦ Intensidad de señal no indicada.
-Welcome back! ¦ Bon retour ! ¦ ¡Bienvenido de nuevo!
-Welcome to MiniWireshark 4! ¦ Bienvenue dans MiniWireshark 4 ! ¦ ¡Bienvenido a MiniWireshark 4!
+Welcome back! ¦ Bon retour ! ¦ ¡Bienvenido de nuevo!
+Welcome to MiniWireshark 4! ¦ Bienvenue dans MiniWireshark 4 ! ¦ ¡Bienvenido a MiniWireshark 4!
 Getting started ¦ Démarrage ¦ Empezando
-Works; a different version than the one this release verified ¦ Fonctionne ; version différente de celle vérifiée par cette version ¦ Funciona; una versión distinta de la que verificó esta versión
+Works; a different version than the one this release verified ¦ Fonctionne ; version différente de celle vérifiée par cette version ¦ Funciona; una versión distinta de la que verificó esta versión
 Beginner ¦ Débutant ¦ Principiante
 Advanced ¦ Avancé ¦ Avanzado
 Advertising ¦ Publicité ¦ Publicidad
@@ -32561,11 +33946,11 @@ All packets as CSV ¦ Tous les paquets en CSV ¦ Todos los paquetes en CSV
 Asking the connected helpers ¦ Interrogation des assistants connectés ¦ Consultando a los ayudantes conectados
 Asking your router about port forwarding ¦ Interrogation de votre box sur les redirections de ports ¦ Consultando a su router sobre la redirección de puertos
 Beginner shows the essentials. Advanced adds the Connections, Remote hosts and Packets tabs, technical columns and filter expressions. Same data either way. ¦ Débutant montre l'essentiel. Avancé ajoute les onglets Connexions, Hôtes distants et Paquets, les colonnes techniques et les expressions de filtre. Mêmes données dans les deux cas. ¦ Principiante muestra lo esencial. Avanzado añade las pestañas Conexiones, Equipos remotos y Paquetes, columnas técnicas y expresiones de filtro. Los mismos datos en ambos casos.
-Cached copy was damaged; will download again. ¦ La copie en cache était endommagée ; nouveau téléchargement. ¦ La copia en caché estaba dañada; se volverá a descargar.
+Cached copy was damaged; will download again. ¦ La copie en cache était endommagée ; nouveau téléchargement. ¦ La copia en caché estaba dañada; se volverá a descargar.
 Check for updates ¦ Rechercher des mises à jour ¦ Buscar actualizaciones
-Check the router's port forwarding? ¦ Vérifier les redirections de ports de la box ? ¦ ¿Comprobar la redirección de puertos del router?
+Check the router's port forwarding? ¦ Vérifier les redirections de ports de la box ? ¦ ¿Comprobar la redirección de puertos del router?
 Checking every component ¦ Vérification de chaque composant ¦ Comprobando cada componente
-Clear everything? ¦ Tout effacer ? ¦ ¿Borrarlo todo?
+Clear everything? ¦ Tout effacer ? ¦ ¿Borrarlo todo?
 Comparing sessions needs the saved history. Turn it on in Settings → History. ¦ Comparer des sessions nécessite l'historique enregistré. Activez-le dans Paramètres → Historique. ¦ Comparar sesiones requiere el historial guardado. Actívelo en Ajustes → Historial.
 Connections as CSV ¦ Connexions en CSV ¦ Conexiones en CSV
 Copy error ¦ Erreur de copie ¦ Error al copiar
@@ -32573,32 +33958,32 @@ Data folder ¦ Dossier des données ¦ Carpeta de datos
 Data pack ¦ Pack de données ¦ Paquete de datos
 Debug bundle ¦ Paquet de débogage ¦ Paquete de depuración
 Demo Mode ¦ Mode démo ¦ Modo demo
-Demo Mode ended — all demo data was discarded. Nothing is being captured: click “Start watching” when you'd like to watch your real network. ¦ Mode démo terminé : toutes les données de démo ont été supprimées. Rien n'est capturé : cliquez sur « Commencer à observer » quand vous voulez observer votre vrai réseau. ¦ Modo demo terminado: se descartaron todos los datos de demostración. No se captura nada: haga clic en «Empezar a observar» cuando quiera observar su red real.
-Add Ctrl or Alt to that key: a letter, digit or symbol on its own would fire while you type. ¦ Ajoutez Ctrl ou Alt à cette touche : une lettre, un chiffre ou un symbole seul se déclencherait pendant la saisie. ¦ Añada Ctrl o Alt a esa tecla: una letra, cifra o símbolo solo se activaría mientras escribe.
-Demo Mode sends nothing, but this button goes online to download or check something. Go online anyway? ¦ Le mode démo n'envoie rien, mais ce bouton se connecte à Internet pour télécharger ou vérifier quelque chose. Se connecter quand même ? ¦ El modo demo no envía nada, pero este botón se conecta a Internet para descargar o comprobar algo. ¿Conectarse de todos modos?
+Demo Mode ended — all demo data was discarded. Nothing is being captured: click “Start watching” when you'd like to watch your real network. ¦ Mode démo terminé : toutes les données de démo ont été supprimées. Rien n'est capturé : cliquez sur « Commencer à observer » quand vous voulez observer votre vrai réseau. ¦ Modo demo terminado: se descartaron todos los datos de demostración. No se captura nada: haga clic en «Empezar a observar» cuando quiera observar su red real.
+Add Ctrl or Alt to that key: a letter, digit or symbol on its own would fire while you type. ¦ Ajoutez Ctrl ou Alt à cette touche : une lettre, un chiffre ou un symbole seul se déclencherait pendant la saisie. ¦ Añada Ctrl o Alt a esa tecla: una letra, cifra o símbolo solo se activaría mientras escribe.
+Demo Mode sends nothing, but this button goes online to download or check something. Go online anyway? ¦ Le mode démo n'envoie rien, mais ce bouton se connecte à Internet pour télécharger ou vérifier quelque chose. Se connecter quand même ? ¦ El modo demo no envía nada, pero este botón se conecta a Internet para descargar o comprobar algo. ¿Conectarse de todos modos?
 Active Scanning starts only on a network you trust. ¦ L'analyse active ne démarre que sur un réseau auquel vous faites confiance. ¦ La exploración activa solo empieza en una red de confianza.
 Demo Mode ended — all demo data was discarded. ¦ Mode démo terminé — toutes les données de démo ont été supprimées. ¦ Modo demo terminado — se descartaron todos los datos de demostración.
-Demo Mode stops live capture and shows simulated data instead. Your live data on screen will be cleared (save it first if you want it). Continue? ¦ Le mode démo arrête la capture en direct et affiche des données simulées. Vos données réelles à l'écran seront effacées (enregistrez-les d'abord si vous voulez les garder). Continuer ? ¦ El modo demo detiene la captura en directo y muestra datos simulados. Sus datos reales en pantalla se borrarán (guárdelos antes si los quiere). ¿Continuar?
+Demo Mode stops live capture and shows simulated data instead. Your live data on screen will be cleared (save it first if you want it). Continue? ¦ Le mode démo arrête la capture en direct et affiche des données simulées. Vos données réelles à l'écran seront effacées (enregistrez-les d'abord si vous voulez les garder). Continuer ? ¦ El modo demo detiene la captura en directo y muestra datos simulados. Sus datos reales en pantalla se borrarán (guárdelos antes si los quiere). ¿Continuar?
 Device inventory (printable) ¦ Inventaire des appareils (imprimable) ¦ Inventario de dispositivos (para imprimir)
 Device report ¦ Rapport d'appareil ¦ Informe del dispositivo
 Device report (HTML) ¦ Rapport d'appareil (HTML) ¦ Informe del dispositivo (HTML)
 Devices as CSV ¦ Appareils en CSV ¦ Dispositivos en CSV
-Discard changes? ¦ Abandonner les modifications ? ¦ ¿Descartar los cambios?
+Discard changes? ¦ Abandonner les modifications ? ¦ ¿Descartar los cambios?
 Everything as JSON ¦ Tout en JSON ¦ Todo en JSON
-Everything you changed about device identities in this session. Undo any of them; the packets and observations themselves are never changed. ¦ Tout ce que vous avez modifié dans l'identité des appareils pendant cette session. Annulez ce que vous voulez ; les paquets et observations eux-mêmes ne sont jamais modifiés. ¦ Todo lo que cambió en la identidad de los dispositivos en esta sesión. Deshaga lo que quiera; los paquetes y observaciones nunca se modifican.
+Everything you changed about device identities in this session. Undo any of them; the packets and observations themselves are never changed. ¦ Tout ce que vous avez modifié dans l'identité des appareils pendant cette session. Annulez ce que vous voulez ; les paquets et observations eux-mêmes ne sont jamais modifiés. ¦ Todo lo que cambió en la identidad de los dispositivos en esta sesión. Deshaga lo que quiera; los paquetes y observaciones nunca se modifican.
 Expected / known ¦ Attendu / connu ¦ Esperado / conocido
 Explore every tab with simulated, clearly labelled sample data. No real capture happens and nothing mixes with your real session. ¦ Explorez chaque onglet avec des données d'exemple simulées et clairement signalées. Aucune vraie capture n'a lieu et rien ne se mélange à votre vraie session. ¦ Explore cada pestaña con datos de ejemplo simulados y claramente señalados. No se captura nada real y nada se mezcla con su sesión real.
 Export CSV ¦ Exporter en CSV ¦ Exportar CSV
 Export error ¦ Erreur d'export ¦ Error al exportar
 Folder for the offline kit ¦ Dossier du kit hors ligne ¦ Carpeta del kit sin conexión
 Forget network ¦ Oublier le réseau ¦ Olvidar la red
-Forget this network? If you join it again it starts in Quiet Mode. ¦ Oublier ce réseau ? Si vous le rejoignez à nouveau, il démarrera en mode discret. ¦ ¿Olvidar esta red? Si vuelve a conectarse, empezará en modo silencioso.
-Forget what's normal for every device? Traffic-spike alerts pause until each device has been observed again. ¦ Oublier l'habitude de chaque appareil ? Les alertes de pic sont suspendues jusqu'à ce que chaque appareil soit de nouveau observé. ¦ ¿Olvidar lo normal de cada dispositivo? Las alertas de picos se pausan hasta volver a observar cada dispositivo.
+Forget this network? If you join it again it starts in Quiet Mode. ¦ Oublier ce réseau ? Si vous le rejoignez à nouveau, il démarrera en mode discret. ¦ ¿Olvidar esta red? Si vuelve a conectarse, empezará en modo silencioso.
+Forget what's normal for every device? Traffic-spike alerts pause until each device has been observed again. ¦ Oublier l'habitude de chaque appareil ? Les alertes de pic sont suspendues jusqu'à ce que chaque appareil soit de nouveau observé. ¦ ¿Olvidar lo normal de cada dispositivo? Las alertas de picos se pausan hasta volver a observar cada dispositivo.
 Full report (HTML) ¦ Rapport complet (HTML) ¦ Informe completo (HTML)
-Health checks send a few tiny test connections, so they only run while watching live with Active Scanning on (not in Quiet Mode). ¦ Les vérifications de santé envoient quelques minuscules connexions de test : elles ne tournent que pendant l'observation en direct avec l'analyse active (pas en mode discret). ¦ Las comprobaciones de salud envían unas pocas conexiones de prueba diminutas, así que solo se ejecutan al observar en directo con la exploración activa (no en modo silencioso).
+Health checks send a few tiny test connections, so they only run while watching live with Active Scanning on (not in Quiet Mode). ¦ Les vérifications de santé envoient quelques minuscules connexions de test : elles ne tournent que pendant l'observation en direct avec l'analyse active (pas en mode discret). ¦ Las comprobaciones de salud envían unas pocas conexiones de prueba diminutas, así que solo se ejecutan al observar en directo con la exploración activa (no en modo silencioso).
 Help & glossary ¦ Aide et glossaire ¦ Ayuda y glosario
 Hide the inspector (F2 shows it again) ¦ Masquer l'inspecteur (F2 le réaffiche) ¦ Ocultar el inspector (F2 lo vuelve a mostrar)
-History is off, but old history, saved sessions or recent filters are still on this computer. Delete them? ¦ L'historique est désactivé, mais un ancien historique, des sessions enregistrées ou des filtres récents sont encore sur cet ordinateur. Les supprimer ? ¦ El historial está desactivado, pero aún hay un historial antiguo, sesiones guardadas o filtros recientes en este equipo. ¿Borrarlos?
+History is off, but old history, saved sessions or recent filters are still on this computer. Delete them? ¦ L'historique est désactivé, mais un ancien historique, des sessions enregistrées ou des filtres récents sont encore sur cet ordinateur. Les supprimer ? ¦ El historial está desactivado, pero aún hay un historial antiguo, sesiones guardadas o filtros recientes en este equipo. ¿Borrarlos?
 Load session error ¦ Erreur de chargement de session ¦ Error al cargar la sesión
 Load session ¦ Charger une session ¦ Cargar sesión
 Mask IP and hardware addresses (recommended) ¦ Masquer les adresses IP et matérielles (recommandé) ¦ Ocultar direcciones IP y físicas (recomendado)
@@ -32609,36 +33994,36 @@ Never merge ¦ Ne jamais fusionner ¦ No fusionar nunca
 New session (stop → clear) ¦ Nouvelle session (arrêter → effacer) ¦ Nueva sesión (detener → borrar)
 New shortcut ¦ Nouveau raccourci ¦ Nuevo atajo
 No devices yet. ¦ Pas encore d'appareils. ¦ Aún no hay dispositivos.
-No matches found. Tip: try device:, site:, ip:, port: or alert: ¦ Aucun résultat. Astuce : essayez device:, site:, ip:, port: ou alert: ¦ Sin resultados. Consejo: pruebe device:, site:, ip:, port: o alert:
+No matches found. Tip: try device:, site:, ip:, port: or alert: ¦ Aucun résultat. Astuce : essayez device:, site:, ip:, port: ou alert: ¦ Sin resultados. Consejo: pruebe device:, site:, ip:, port: o alert:
 No packets to save yet. ¦ Pas encore de paquets à enregistrer. ¦ Aún no hay paquetes que guardar.
 No settings match that search. ¦ Aucun paramètre ne correspond à cette recherche. ¦ Ningún ajuste coincide con esa búsqueda.
 No timed lookups yet ¦ Pas encore de recherche chronométrée ¦ Aún no hay búsquedas cronometradas
 MiniWireshark now checks the official GitHub page for a new version once a day. You can turn this off in Settings → Updates & Dependencies. ¦ MiniWireshark cherche maintenant une nouvelle version sur sa page GitHub officielle une fois par jour. Vous pouvez le désactiver dans Paramètres → Mises à jour. ¦ MiniWireshark ahora busca una versión nueva en su página oficial de GitHub una vez al día. Puede desactivarlo en Ajustes → Actualizaciones.
-The update source in Settings → Updates & Dependencies isn't a GitHub owner/name, so nothing was checked. Click “Use the official source” there to fix it. ¦ La source de mises à jour dans Paramètres → Mises à jour n'est pas un propriétaire/nom GitHub : rien n'a été vérifié. Cliquez sur « Utiliser la source officielle » pour la corriger. ¦ La fuente de actualizaciones en Ajustes → Actualizaciones no es un propietario/nombre de GitHub, así que no se comprobó nada. Pulse «Usar la fuente oficial» para corregirla.
-It says a newer version is out (%s). Check it yourself before you download anything: %s ¦ Elle annonce une version plus récente (%s). Vérifiez vous-même avant de télécharger quoi que ce soit : %s ¦ Dice que hay una versión más nueva (%s). Compruébelo usted antes de descargar nada: %s
-A newer version (%s) is on the official GitHub page: %s ¦ Une version plus récente (%s) est sur la page GitHub officielle : %s ¦ Hay una versión más nueva (%s) en la página oficial de GitHub: %s
+The update source in Settings → Updates & Dependencies isn't a GitHub owner/name, so nothing was checked. Click “Use the official source” there to fix it. ¦ La source de mises à jour dans Paramètres → Mises à jour n'est pas un propriétaire/nom GitHub : rien n'a été vérifié. Cliquez sur « Utiliser la source officielle » pour la corriger. ¦ La fuente de actualizaciones en Ajustes → Actualizaciones no es un propietario/nombre de GitHub, así que no se comprobó nada. Pulse «Usar la fuente oficial» para corregirla.
+It says a newer version is out (%s). Check it yourself before you download anything: %s ¦ Elle annonce une version plus récente (%s). Vérifiez vous-même avant de télécharger quoi que ce soit : %s ¦ Dice que hay una versión más nueva (%s). Compruébelo usted antes de descargar nada: %s
+A newer version (%s) is on the official GitHub page: %s ¦ Une version plus récente (%s) est sur la page GitHub officielle : %s ¦ Hay una versión más nueva (%s) en la página oficial de GitHub: %s
 No website names were seen for this address. ¦ Aucun nom de site n'a été vu pour cette adresse. ¦ No se vio ningún nombre de sitio para esta dirección.
 Nothing to show yet — start watching and browse for a bit. ¦ Rien à afficher pour l'instant — commencez à observer et naviguez un peu. ¦ Aún no hay nada que mostrar — empiece a observar y navegue un poco.
 Nothing to undo — you haven't changed any device identities in this session. ¦ Rien à annuler — vous n'avez modifié aucune identité d'appareil dans cette session. ¦ Nada que deshacer — no ha cambiado ninguna identidad de dispositivo en esta sesión.
-Online country lookup is off. The test sends one well-known public address (8.8.8.8) to the lookup service. Run the test? ¦ La recherche de pays en ligne est désactivée. Le test envoie une adresse publique bien connue (8.8.8.8) au service de recherche. Lancer le test ? ¦ La búsqueda de país en línea está desactivada. La prueba envía una dirección pública conocida (8.8.8.8) al servicio de búsqueda. ¿Ejecutar la prueba?
+Online country lookup is off. The test sends one well-known public address (8.8.8.8) to the lookup service. Run the test? ¦ La recherche de pays en ligne est désactivée. Le test envoie une adresse publique bien connue (8.8.8.8) au service de recherche. Lancer le test ? ¦ La búsqueda de país en línea está desactivada. La prueba envía una dirección pública conocida (8.8.8.8) al servicio de búsqueda. ¿Ejecutar la prueba?
 Open PCAP / PCAPNG file ¦ Ouvrir un fichier PCAP / PCAPNG ¦ Abrir archivo PCAP / PCAPNG
 Open last autosave ¦ Ouvrir la dernière sauvegarde automatique ¦ Abrir el último guardado automático
 Open log ¦ Ouvrir le journal ¦ Abrir el registro
-Open the report now? ¦ Ouvrir le rapport maintenant ? ¦ ¿Abrir el informe ahora?
-Optional (advanced): only CAPTURE packets matching a BPF filter, e.g. “host 192.168.1.20”. Leave empty to see everything. For viewing, use the display filters on the Packets tab instead. ¦ Facultatif (avancé) : ne CAPTURER que les paquets correspondant à un filtre BPF, par ex. « host 192.168.1.20 ». Laissez vide pour tout voir. Pour l'affichage, utilisez plutôt les filtres de l'onglet Paquets. ¦ Opcional (avanzado): solo CAPTURAR los paquetes que coincidan con un filtro BPF, p. ej. «host 192.168.1.20». Déjelo vacío para verlo todo. Para la vista, use los filtros de la pestaña Paquetes.
+Open the report now? ¦ Ouvrir le rapport maintenant ? ¦ ¿Abrir el informe ahora?
+Optional (advanced): only CAPTURE packets matching a BPF filter, e.g. “host 192.168.1.20”. Leave empty to see everything. For viewing, use the display filters on the Packets tab instead. ¦ Facultatif (avancé) : ne CAPTURER que les paquets correspondant à un filtre BPF, par ex. « host 192.168.1.20 ». Laissez vide pour tout voir. Pour l'affichage, utilisez plutôt les filtres de l'onglet Paquets. ¦ Opcional (avanzado): solo CAPTURAR los paquetes que coincidan con un filtro BPF, p. ej. «host 192.168.1.20». Déjelo vacío para verlo todo. Para la vista, use los filtros de la pestaña Paquetes.
 Packets as .pcap ¦ Paquets en .pcap ¦ Paquetes en .pcap
 Packets in current view as CSV ¦ Paquets de la vue actuelle en CSV ¦ Paquetes de la vista actual en CSV
 Press the new key combination now⏎(Esc to cancel) ¦ Appuyez sur la nouvelle combinaison⏎(Échap pour annuler) ¦ Pulse la nueva combinación⏎(Esc para cancelar)
 Preview — this is exactly what will be saved. It never contains packets or captured contents. ¦ Aperçu — c'est exactement ce qui sera enregistré. Il ne contient jamais de paquets ni de contenu capturé. ¦ Vista previa — esto es exactamente lo que se guardará. Nunca contiene paquetes ni contenido capturado.
 Quiet Mode ¦ Mode discret ¦ Modo silencioso
-Quiet Mode is on. This test sends a tiny amount of traffic (you asked for it). Run it anyway? ¦ Le mode discret est actif. Ce test envoie une toute petite quantité de trafic (à votre demande). Le lancer quand même ? ¦ El modo silencioso está activo. Esta prueba envía una cantidad mínima de tráfico (usted lo pidió). ¿Ejecutarla de todos modos?
-Reinstall/upgrade the packet capture engine (scapy) and optional helpers now? This needs an Internet connection and may take a minute. MiniWireshark keeps running. ¦ Réinstaller / mettre à jour le moteur de capture (scapy) et les composants facultatifs maintenant ? Il faut une connexion Internet et cela peut prendre une minute. MiniWireshark continue de fonctionner. ¦ ¿Reinstalar / actualizar ahora el motor de captura (scapy) y los componentes opcionales? Necesita conexión a Internet y puede tardar un minuto. MiniWireshark sigue funcionando.
+Quiet Mode is on. This test sends a tiny amount of traffic (you asked for it). Run it anyway? ¦ Le mode discret est actif. Ce test envoie une toute petite quantité de trafic (à votre demande). Le lancer quand même ? ¦ El modo silencioso está activo. Esta prueba envía una cantidad mínima de tráfico (usted lo pidió). ¿Ejecutarla de todos modos?
+Reinstall/upgrade the packet capture engine (scapy) and optional helpers now? This needs an Internet connection and may take a minute. MiniWireshark keeps running. ¦ Réinstaller / mettre à jour le moteur de capture (scapy) et les composants facultatifs maintenant ? Il faut une connexion Internet et cela peut prendre une minute. MiniWireshark continue de fonctionner. ¦ ¿Reinstalar / actualizar ahora el motor de captura (scapy) y los componentes opcionales? Necesita conexión a Internet y puede tardar un minuto. MiniWireshark sigue funcionando.
 Remove helper ¦ Supprimer l'assistant ¦ Quitar el ayudante
-Remove this connection? Its password is deleted too. What it reported this session stays visible until you clear. ¦ Supprimer cette connexion ? Son mot de passe est aussi supprimé. Ce qu'elle a rapporté pendant cette session reste visible jusqu'à ce que vous effaciez. ¦ ¿Quitar esta conexión? También se borra su contraseña. Lo que informó en esta sesión sigue visible hasta que borre.
+Remove this connection? Its password is deleted too. What it reported this session stays visible until you clear. ¦ Supprimer cette connexion ? Son mot de passe est aussi supprimé. Ce qu'elle a rapporté pendant cette session reste visible jusqu'à ce que vous effaciez. ¦ ¿Quitar esta conexión? También se borra su contraseña. Lo que informó en esta sesión sigue visible hasta que borre.
 Report error ¦ Erreur de rapport ¦ Error del informe
 Report saved ¦ Rapport enregistré ¦ Informe guardado
 Restart MiniWireshark ¦ Redémarrer MiniWireshark ¦ Reiniciar MiniWireshark
-Restore every setting to its default?⏎⏎Your captured data isn't affected. ¦ Rétablir tous les paramètres par défaut ?⏎⏎Vos données capturées ne sont pas touchées. ¦ ¿Restablecer todos los ajustes a sus valores predeterminados?⏎⏎Sus datos capturados no se ven afectados.
+Restore every setting to its default?⏎⏎Your captured data isn't affected. ¦ Rétablir tous les paramètres par défaut ?⏎⏎Vos données capturées ne sont pas touchées. ¦ ¿Restablecer todos los ajustes a sus valores predeterminados?⏎⏎Sus datos capturados no se ven afectados.
 Return to live capture ¦ Revenir à la capture en direct ¦ Volver a la captura en directo
 Router check done — see the Security tab. ¦ Vérification de la box terminée — voir l'onglet Sécurité. ¦ Comprobación del router terminada — vea la pestaña Seguridad.
 Router port forwarding ¦ Redirections de ports de la box ¦ Redirección de puertos del router
@@ -32647,7 +34032,7 @@ Save error ¦ Erreur d'enregistrement ¦ Error al guardar
 Save session error ¦ Erreur d'enregistrement de session ¦ Error al guardar la sesión
 Save session ¦ Enregistrer la session ¦ Guardar sesión
 Saved history is off. Turn it on in Settings → History to keep events from earlier sessions. ¦ L'historique enregistré est désactivé. Activez-le dans Paramètres → Historique pour garder les événements des sessions précédentes. ¦ El historial guardado está desactivado. Actívelo en Ajustes → Historial para conservar los eventos de sesiones anteriores.
-Search devices, names, MACs, IPs, vendors, websites, remote hosts, countries, providers, alerts, timeline and ports. Tokens: device: site: ip: port: alert: (Ctrl+F) ¦ Rechercher appareils, noms, MAC, IP, fabricants, sites, hôtes distants, pays, fournisseurs, alertes, chronologie et ports. Mots-clés : device: site: ip: port: alert: (Ctrl+F) ¦ Buscar dispositivos, nombres, MAC, IP, fabricantes, sitios, equipos remotos, países, proveedores, alertas, cronología y puertos. Palabras clave: device: site: ip: port: alert: (Ctrl+F)
+Search devices, names, MACs, IPs, vendors, websites, remote hosts, countries, providers, alerts, timeline and ports. Tokens: device: site: ip: port: alert: (Ctrl+F) ¦ Rechercher appareils, noms, MAC, IP, fabricants, sites, hôtes distants, pays, fournisseurs, alertes, chronologie et ports. Mots-clés : device: site: ip: port: alert: (Ctrl+F) ¦ Buscar dispositivos, nombres, MAC, IP, fabricantes, sitios, equipos remotos, países, proveedores, alertas, cronología y puertos. Palabras clave: device: site: ip: port: alert: (Ctrl+F)
 Security report (HTML) ¦ Rapport de sécurité (HTML) ¦ Informe de seguridad (HTML)
 Select a device in the Devices tab first. ¦ Sélectionnez d'abord un appareil dans l'onglet Appareils. ¦ Seleccione primero un dispositivo en la pestaña Dispositivos.
 Select one device (to choose what to merge it with) or two devices (Ctrl+click), then click Merge. ¦ Sélectionnez un appareil (pour choisir avec quoi le fusionner) ou deux appareils (Ctrl+clic), puis cliquez sur Fusionner. ¦ Seleccione un dispositivo (para elegir con cuál fusionarlo) o dos (Ctrl+clic) y pulse Fusionar.
@@ -32661,33 +34046,33 @@ Startup error ¦ Erreur au démarrage ¦ Error al iniciar
 There is no other device this one can be merged with. ¦ Il n'y a aucun autre appareil avec lequel fusionner celui-ci. ¦ No hay otro dispositivo con el que fusionar este.
 There is only one saved session so far — come back after the next one. ¦ Il n'y a qu'une session enregistrée pour l'instant — revenez après la prochaine. ¦ Por ahora solo hay una sesión guardada — vuelva después de la próxima.
 There's no single related item for this alert. ¦ Cette alerte ne concerne pas un élément unique. ¦ Esta alerta no tiene un único elemento relacionado.
-These two can't be merged (one is marked “never merge”, or one is from a saved session). ¦ Ces deux-là ne peuvent pas être fusionnés (l'un est marqué « ne jamais fusionner » ou provient d'une session enregistrée). ¦ Estos dos no se pueden fusionar (uno está marcado «no fusionar nunca» o es de una sesión guardada).
-This alert isn't about one device; use “Mute this type” instead. ¦ Cette alerte ne concerne pas un seul appareil ; utilisez plutôt « Masquer ce type ». ¦ Esta alerta no trata de un solo dispositivo; use «Silenciar este tipo».
-This banner always tells the truth about whether MiniWireshark is sending discovery probes and health checks on your network or only listening. It can never be hidden — that's a transparency guarantee, not a setting. ¦ Ce bandeau dit toujours la vérité : MiniWireshark envoie-t-il des sondes de découverte et des vérifications de santé sur votre réseau, ou écoute-t-il seulement ? Il ne peut jamais être masqué — c'est une garantie de transparence, pas un réglage. ¦ Esta franja siempre dice la verdad sobre si MiniWireshark envía sondas de descubrimiento y comprobaciones de salud en su red o solo escucha. Nunca se puede ocultar — es una garantía de transparencia, no un ajuste.
+These two can't be merged (one is marked “never merge”, or one is from a saved session). ¦ Ces deux-là ne peuvent pas être fusionnés (l'un est marqué « ne jamais fusionner » ou provient d'une session enregistrée). ¦ Estos dos no se pueden fusionar (uno está marcado «no fusionar nunca» o es de una sesión guardada).
+This alert isn't about one device; use “Mute this type” instead. ¦ Cette alerte ne concerne pas un seul appareil ; utilisez plutôt « Masquer ce type ». ¦ Esta alerta no trata de un solo dispositivo; use «Silenciar este tipo».
+This banner always tells the truth about whether MiniWireshark is sending discovery probes and health checks on your network or only listening. It can never be hidden — that's a transparency guarantee, not a setting. ¦ Ce bandeau dit toujours la vérité : MiniWireshark envoie-t-il des sondes de découverte et des vérifications de santé sur votre réseau, ou écoute-t-il seulement ? Il ne peut jamais être masqué — c'est une garantie de transparence, pas un réglage. ¦ Esta franja siempre dice la verdad sobre si MiniWireshark envía sondas de descubrimiento y comprobaciones de salud en su red o solo escucha. Nunca se puede ocultar — es una garantía de transparencia, no un ajuste.
 This check needs Active Mode on a network you've marked as yours, while watching live (and the kill switch off). ¦ Cette vérification nécessite le mode actif sur un réseau marqué comme vôtre, pendant l'observation en direct (et l'arrêt d'urgence désactivé). ¦ Esta comprobación necesita el modo activo en una red marcada como suya, observando en directo (y el interruptor de corte desactivado).
-This clears all packets, devices, websites, connections, alerts and the timeline from this session. Continue? ¦ Cela efface tous les paquets, appareils, sites, connexions, alertes et la chronologie de cette session. Continuer ? ¦ Esto borra todos los paquetes, dispositivos, sitios, conexiones, alertas y la cronología de esta sesión. ¿Continuar?
-This clears all packets, devices, websites, connections, alerts and the timeline from this session. Watching carries on if it is running. You can undo it for 30 seconds.⏎⏎Continue? ¦ Cela efface tous les paquets, appareils, sites, connexions, alertes et la chronologie de cette session. L'observation continue si elle est en cours. Vous pouvez l'annuler pendant 30 secondes.⏎⏎Continuer ? ¦ Esto borra todos los paquetes, dispositivos, sitios, conexiones, alertas y la cronología de esta sesión. La observación continúa si está en marcha. Puede deshacerlo durante 30 segundos.⏎⏎¿Continuar?
-This clears all packets, devices, websites, connections, alerts and the timeline from this session. Watching carries on if it is running. This can't be undone.⏎⏎Continue? ¦ Cela efface tous les paquets, appareils, sites, connexions, alertes et la chronologie de cette session. L'observation continue si elle est en cours. Cette action est irréversible.⏎⏎Continuer ? ¦ Esto borra todos los paquetes, dispositivos, sitios, conexiones, alertas y la cronología de esta sesión. La observación continúa si está en marcha. No se puede deshacer.⏎⏎¿Continuar?
-This clears all packets, devices, websites, connections, alerts and the timeline from this session. Watching stops too (New session). You can undo it for 30 seconds.⏎⏎Continue? ¦ Cela efface tous les paquets, appareils, sites, connexions, alertes et la chronologie de cette session. L'observation s'arrête aussi (nouvelle session). Vous pouvez l'annuler pendant 30 secondes.⏎⏎Continuer ? ¦ Esto borra todos los paquetes, dispositivos, sitios, conexiones, alertas y la cronología de esta sesión. La observación también se detiene (nueva sesión). Puede deshacerlo durante 30 segundos.⏎⏎¿Continuar?
-This clears all packets, devices, websites, connections, alerts and the timeline from this session. Watching stops too (New session). This can't be undone.⏎⏎Continue? ¦ Cela efface tous les paquets, appareils, sites, connexions, alertes et la chronologie de cette session. L'observation s'arrête aussi (nouvelle session). Cette action est irréversible.⏎⏎Continuer ? ¦ Esto borra todos los paquetes, dispositivos, sitios, conexiones, alertas y la cronología de esta sesión. La observación también se detiene (nueva sesión). No se puede deshacer.⏎⏎¿Continuar?
-This preset uses an advanced expression; switch to Advanced view to see it. ¦ Ce préréglage utilise une expression avancée ; passez en vue avancée pour la voir. ¦ Este ajuste usa una expresión avanzada; cambie a la vista avanzada para verla.
+This clears all packets, devices, websites, connections, alerts and the timeline from this session. Continue? ¦ Cela efface tous les paquets, appareils, sites, connexions, alertes et la chronologie de cette session. Continuer ? ¦ Esto borra todos los paquetes, dispositivos, sitios, conexiones, alertas y la cronología de esta sesión. ¿Continuar?
+This clears all packets, devices, websites, connections, alerts and the timeline from this session. Watching carries on if it is running. You can undo it for 30 seconds.⏎⏎Continue? ¦ Cela efface tous les paquets, appareils, sites, connexions, alertes et la chronologie de cette session. L'observation continue si elle est en cours. Vous pouvez l'annuler pendant 30 secondes.⏎⏎Continuer ? ¦ Esto borra todos los paquetes, dispositivos, sitios, conexiones, alertas y la cronología de esta sesión. La observación continúa si está en marcha. Puede deshacerlo durante 30 segundos.⏎⏎¿Continuar?
+This clears all packets, devices, websites, connections, alerts and the timeline from this session. Watching carries on if it is running. This can't be undone.⏎⏎Continue? ¦ Cela efface tous les paquets, appareils, sites, connexions, alertes et la chronologie de cette session. L'observation continue si elle est en cours. Cette action est irréversible.⏎⏎Continuer ? ¦ Esto borra todos los paquetes, dispositivos, sitios, conexiones, alertas y la cronología de esta sesión. La observación continúa si está en marcha. No se puede deshacer.⏎⏎¿Continuar?
+This clears all packets, devices, websites, connections, alerts and the timeline from this session. Watching stops too (New session). You can undo it for 30 seconds.⏎⏎Continue? ¦ Cela efface tous les paquets, appareils, sites, connexions, alertes et la chronologie de cette session. L'observation s'arrête aussi (nouvelle session). Vous pouvez l'annuler pendant 30 secondes.⏎⏎Continuer ? ¦ Esto borra todos los paquetes, dispositivos, sitios, conexiones, alertas y la cronología de esta sesión. La observación también se detiene (nueva sesión). Puede deshacerlo durante 30 segundos.⏎⏎¿Continuar?
+This clears all packets, devices, websites, connections, alerts and the timeline from this session. Watching stops too (New session). This can't be undone.⏎⏎Continue? ¦ Cela efface tous les paquets, appareils, sites, connexions, alertes et la chronologie de cette session. L'observation s'arrête aussi (nouvelle session). Cette action est irréversible.⏎⏎Continuer ? ¦ Esto borra todos los paquetes, dispositivos, sitios, conexiones, alertas y la cronología de esta sesión. La observación también se detiene (nueva sesión). No se puede deshacer.⏎⏎¿Continuar?
+This preset uses an advanced expression; switch to Advanced view to see it. ¦ Ce préréglage utilise une expression avancée ; passez en vue avancée pour la voir. ¦ Este ajuste usa una expresión avanzada; cambie a la vista avanzada para verla.
 Trust / untrust ¦ Faire confiance / retirer ¦ Confiar / dejar de confiar
-Trust this certificate? ¦ Faire confiance à ce certificat ? ¦ ¿Confiar en este certificado?
+Trust this certificate? ¦ Faire confiance à ce certificat ? ¦ ¿Confiar en este certificado?
 Type the address first. ¦ Saisissez d'abord l'adresse. ¦ Escriba primero la dirección.
 Undo selected ¦ Annuler la sélection ¦ Deshacer lo seleccionado
 Update available ¦ Mise à jour disponible ¦ Actualización disponible
 Update rolled back ¦ Mise à jour annulée ¦ Actualización revertida
 What this computer can and can't see. Click for the full coverage report. ¦ Ce que cet ordinateur peut voir ou non. Cliquez pour le rapport de couverture complet. ¦ Lo que este equipo puede y no puede ver. Haga clic para el informe de cobertura completo.
-Yes = delete ALL stored history: the history, saved packets, the last autosave, crash copies, your device names and notes, remembered networks, the list of programs that wait for connections, recent filters, places on the Map, the website categories you chose and alert rules for one device or address.⏎No = delete only the selected device's history (Devices tab). ¦ Oui = supprimer TOUT l'historique enregistré : l'historique, les paquets enregistrés, la dernière sauvegarde automatique, les copies après plantage, les noms et notes de vos appareils, les réseaux mémorisés, la liste des programmes qui attendent des connexions, les filtres récents, les emplacements sur la Carte, les catégories de sites que vous avez choisies et les règles d'alerte pour un seul appareil ou une seule adresse.⏎Non = supprimer seulement l'historique de l'appareil sélectionné (onglet Appareils). ¦ Sí = borrar TODO el historial guardado: el historial, los paquetes guardados, el último guardado automático, las copias tras un fallo, los nombres y notas de sus dispositivos, las redes recordadas, la lista de programas que esperan conexiones, los filtros recientes, los lugares en el Mapa, las categorías de sitios que eligió y las reglas de alerta para un solo dispositivo o dirección.⏎No = borrar solo el historial del dispositivo seleccionado (pestaña Dispositivos).
-You have unsaved changes. Close without saving? ¦ Vous avez des modifications non enregistrées. Fermer sans enregistrer ? ¦ Tiene cambios sin guardar. ¿Cerrar sin guardar?
+Yes = delete ALL stored history: the history, saved packets, the last autosave, crash copies, your device names and notes, remembered networks, the list of programs that wait for connections, recent filters, places on the Map, the website categories you chose and alert rules for one device or address.⏎No = delete only the selected device's history (Devices tab). ¦ Oui = supprimer TOUT l'historique enregistré : l'historique, les paquets enregistrés, la dernière sauvegarde automatique, les copies après plantage, les noms et notes de vos appareils, les réseaux mémorisés, la liste des programmes qui attendent des connexions, les filtres récents, les emplacements sur la Carte, les catégories de sites que vous avez choisies et les règles d'alerte pour un seul appareil ou une seule adresse.⏎Non = supprimer seulement l'historique de l'appareil sélectionné (onglet Appareils). ¦ Sí = borrar TODO el historial guardado: el historial, los paquetes guardados, el último guardado automático, las copias tras un fallo, los nombres y notas de sus dispositivos, las redes recordadas, la lista de programas que esperan conexiones, los filtros recientes, los lugares en el Mapa, las categorías de sitios que eligió y las reglas de alerta para un solo dispositivo o dirección.⏎No = borrar solo el historial del dispositivo seleccionado (pestaña Dispositivos).
+You have unsaved changes. Close without saving? ¦ Vous avez des modifications non enregistrées. Fermer sans enregistrer ? ¦ Tiene cambios sin guardar. ¿Cerrar sin guardar?
 Your device corrections (undo) ¦ Vos corrections d'appareils (annuler) ¦ Sus correcciones de dispositivos (deshacer)
 Your identity corrections ¦ Vos corrections d'identité ¦ Sus correcciones de identidad
 Your networks ¦ Vos réseaux ¦ Sus redes
 now (green = online) ¦ maintenant (vert = en ligne) ¦ ahora (verde = conectado)
 waiting to retry download ¦ en attente d'un nouvel essai de téléchargement ¦ esperando para reintentar la descarga
 Stopped watching. ¦ Observation arrêtée. ¦ Observación detenida.
-Stop watching? ¦ Arrêter l'observation ? ¦ ¿Detener la observación?
-Watching the network stops. Everything seen so far stays on screen.⏎⏎Stop now? ¦ L'observation du réseau s'arrête. Tout ce qui a été vu reste à l'écran.⏎⏎Arrêter maintenant ? ¦ La observación de la red se detiene. Todo lo visto hasta ahora sigue en pantalla.⏎⏎¿Detener ahora?
+Stop watching? ¦ Arrêter l'observation ? ¦ ¿Detener la observación?
+Watching the network stops. Everything seen so far stays on screen.⏎⏎Stop now? ¦ L'observation du réseau s'arrête. Tout ce qui a été vu reste à l'écran.⏎⏎Arrêter maintenant ? ¦ La observación de la red se detiene. Todo lo visto hasta ahora sigue en pantalla.⏎⏎¿Detener ahora?
 Unsaved changes ¦ Modifications non enregistrées ¦ Cambios sin guardar
 This is mine ¦ C'est à moi ¦ Es mío
 Settings saved. ¦ Paramètres enregistrés. ¦ Ajustes guardados.
@@ -32698,7 +34083,7 @@ The capture engine isn't available. ¦ Le moteur de capture n'est pas disponible
 The capture engine isn't available, so MiniWireshark can't watch live traffic here. What's on screen was kept. Repair can install what is missing. ¦ Le moteur de capture n'est pas disponible, donc MiniWireshark ne peut pas observer le trafic en direct ici. Ce qui est affiché a été conservé. Réparer peut installer ce qui manque. ¦ El motor de captura no está disponible, así que MiniWireshark no puede observar el tráfico en directo aquí. Se ha conservado lo que hay en pantalla. Reparar puede instalar lo que falta.
 The capture engine isn't available, so MiniWireshark can't watch live traffic here. Repair can install what is missing. ¦ Le moteur de capture n'est pas disponible, donc MiniWireshark ne peut pas observer le trafic en direct ici. Réparer peut installer ce qui manque. ¦ El motor de captura no está disponible, así que MiniWireshark no puede observar el tráfico en directo aquí. Reparar puede instalar lo que falta.
 Testing country lookup ¦ Test de la recherche de pays ¦ Probando la búsqueda de país
-Welcome! I'll pick your network card and start watching. I'll explain everything in plain English. ¦ Bienvenue ! Je vais choisir votre carte réseau et commencer à observer. J'expliquerai tout simplement. ¦ ¡Bienvenido! Elegiré su tarjeta de red y empezaré a observar. Se lo explicaré todo con palabras sencillas.
+Welcome! I'll pick your network card and start watching. I'll explain everything in plain English. ¦ Bienvenue ! Je vais choisir votre carte réseau et commencer à observer. J'expliquerai tout simplement. ¦ ¡Bienvenido! Elegiré su tarjeta de red y empezaré a observar. Se lo explicaré todo con palabras sencillas.
 Copied to the clipboard. ¦ Copié dans le presse-papiers. ¦ Copiado al portapapeles.
 Refreshing reference data in the background ¦ Actualisation des données de référence en arrière-plan ¦ Actualizando los datos de referencia en segundo plano
 Search results ¦ Résultats de recherche ¦ Resultados de la búsqueda
@@ -32722,7 +34107,7 @@ Snooze ¦ Mettre en pause ¦ Posponer
 Snooze for 1 hour ¦ Mettre en pause 1 heure ¦ Posponer 1 hora
 Snooze for 1 day ¦ Mettre en pause 1 jour ¦ Posponer 1 día
 Until tomorrow ¦ Jusqu'à demain ¦ Hasta mañana
-Ready? ¦ Prêt ? ¦ ¿Listo?
+Ready? ¦ Prêt ? ¦ ¿Listo?
 checking… ¦ vérification… ¦ comprobando…
 Python and window toolkit ¦ Python et boîte à outils graphique ¦ Python y kit de ventanas
 Capture permission ¦ Autorisation de capture ¦ Permiso de captura
@@ -32736,14 +34121,14 @@ Optional intelligence ¦ Intelligence facultative ¦ Inteligencia opcional
 Updates ¦ Mises à jour ¦ Actualizaciones
 Manual ¦ Manuelles ¦ Manuales
 Weekly ¦ Chaque semaine ¦ Semanales
-Manual: downloads happen only when you click Get or Check now. Weekly: sources you turned on are checked about once a week (each one never more often than its publisher allows). ¦ Manuelles : les téléchargements n'ont lieu que lorsque vous cliquez sur Obtenir ou Vérifier maintenant. Chaque semaine : les sources activées sont vérifiées environ une fois par semaine (jamais plus souvent que leur éditeur ne le permet). ¦ Manuales: las descargas solo ocurren cuando pulsa Obtener o Comprobar ahora. Semanales: las fuentes activadas se comprueban más o menos una vez por semana (nunca más a menudo de lo que permite su editor).
+Manual: downloads happen only when you click Get or Check now. Weekly: sources you turned on are checked about once a week (each one never more often than its publisher allows). ¦ Manuelles : les téléchargements n'ont lieu que lorsque vous cliquez sur Obtenir ou Vérifier maintenant. Chaque semaine : les sources activées sont vérifiées environ une fois par semaine (jamais plus souvent que leur éditeur ne le permet). ¦ Manuales: las descargas solo ocurren cuando pulsa Obtener o Comprobar ahora. Semanales: las fuentes activadas se comprueban más o menos una vez por semana (nunca más a menudo de lo que permite su editor).
 Open the Components Center ¦ Ouvrir le centre des composants ¦ Abrir el centro de componentes
 Return to built-in data ¦ Revenir aux données intégrées ¦ Volver a los datos integrados
 Components Center ¦ Centre des composants ¦ Centro de componentes
 Address on a public blocklist contacted ¦ Adresse d'une liste de blocage publique contactée ¦ Contacto con una dirección de una lista de bloqueo pública
 A device contacts an address on a public blocklist you turned on in the Components Center. ¦ Un appareil contacte une adresse figurant sur une liste de blocage publique activée dans le centre des composants. ¦ Un dispositivo contacta con una dirección de una lista de bloqueo pública que activó en el centro de componentes.
 Use the downloaded vendor and site lists ¦ Utiliser les listes de fabricants et de sites téléchargées ¦ Usar las listas de fabricantes y sitios descargadas
-Uses the hardware-vendor list and the Public Suffix List you got in the Components Center. Nothing is downloaded unless you ask: with Updates set to Manual there (the default), only when you press Get, Check now or Refresh now. With Weekly, a missing list is downloaded when MiniWireshark starts, and each list again once your copy is more than 30 days old. Nothing about your network is sent. Built-in lists are used when this is off or nothing was downloaded. ¦ Utilise la liste des fabricants et la Public Suffix List obtenues dans le centre des composants. Rien n'est téléchargé sans votre demande : avec Mises à jour sur Manuelles (par défaut), seulement quand vous cliquez sur Obtenir, Vérifier maintenant ou Actualiser maintenant. Avec Chaque semaine, une liste absente est téléchargée au démarrage de MiniWireshark, et chaque liste l'est de nouveau quand votre copie a plus de 30 jours. Rien sur votre réseau n'est envoyé. Les listes intégrées servent quand c'est désactivé ou que rien n'a été téléchargé. ¦ Usa la lista de fabricantes y la Public Suffix List que obtuvo en el centro de componentes. No se descarga nada salvo que lo pida: con Actualizaciones en Manuales (la opción por defecto), solo cuando pulsa Obtener, Comprobar ahora o Actualizar ahora. Con Semanales, una lista que falta se descarga al iniciar MiniWireshark, y cada lista de nuevo cuando su copia tiene más de 30 días. No se envía nada sobre su red. Se usan las listas integradas cuando está desactivado o no se descargó nada.
+Uses the hardware-vendor list and the Public Suffix List you got in the Components Center. Nothing is downloaded unless you ask: with Updates set to Manual there (the default), only when you press Get, Check now or Refresh now. With Weekly, a missing list is downloaded when MiniWireshark starts, and each list again once your copy is more than 30 days old. Nothing about your network is sent. Built-in lists are used when this is off or nothing was downloaded. ¦ Utilise la liste des fabricants et la Public Suffix List obtenues dans le centre des composants. Rien n'est téléchargé sans votre demande : avec Mises à jour sur Manuelles (par défaut), seulement quand vous cliquez sur Obtenir, Vérifier maintenant ou Actualiser maintenant. Avec Chaque semaine, une liste absente est téléchargée au démarrage de MiniWireshark, et chaque liste l'est de nouveau quand votre copie a plus de 30 jours. Rien sur votre réseau n'est envoyé. Les listes intégrées servent quand c'est désactivé ou que rien n'a été téléchargé. ¦ Usa la lista de fabricantes y la Public Suffix List que obtuvo en el centro de componentes. No se descarga nada salvo que lo pida: con Actualizaciones en Manuales (la opción por defecto), solo cuando pulsa Obtener, Comprobar ahora o Actualizar ahora. Con Semanales, una lista que falta se descarga al iniciar MiniWireshark, y cada lista de nuevo cuando su copia tiene más de 30 días. No se envía nada sobre su red. Se usan las listas integradas cuando está desactivado o no se descargó nada.
 Startup history ¦ Historique des démarrages ¦ Historial de inicios
 Set device type… ¦ Définir le type d'appareil… ¦ Definir el tipo de dispositivo…
 Set device type ¦ Définir le type d'appareil ¦ Definir el tipo de dispositivo
@@ -32751,22 +34136,22 @@ Automatic (MiniWireshark decides) ¦ Automatique (MiniWireshark décide) ¦ Auto
 You set this type ¦ Vous avez choisi ce type ¦ Usted eligió este tipo
 detected ¦ détecté ¦ detectado
 Fixes for small screens and long translations (5.0.2) ¦ Corrections pour petits écrans et longues traductions (5.0.2) ¦ Correcciones para pantallas pequeñas y traducciones largas (5.0.2)
-No more cut-off or overlapping text: tabs and toolbars wrap instead of hiding buttons, dialogs fit the screen, charts and the map measure their labels, and views that looked empty now fill in or say why. ¦ Plus de texte coupé ou superposé : les onglets et les barres d'outils passent à la ligne au lieu de cacher des boutons, les fenêtres tiennent dans l'écran, les graphiques et la carte mesurent leurs libellés, et les vues qui semblaient vides se remplissent ou disent pourquoi. ¦ No más texto cortado o superpuesto: las pestañas y barras de herramientas pasan a otra línea en lugar de ocultar botones, las ventanas caben en la pantalla, los gráficos y el mapa miden sus etiquetas, y las vistas que parecían vacías se llenan o explican por qué.
-For example: ¦ Par exemple : ¦ Por ejemplo:
+No more cut-off or overlapping text: tabs and toolbars wrap instead of hiding buttons, dialogs fit the screen, charts and the map measure their labels, and views that looked empty now fill in or say why. ¦ Plus de texte coupé ou superposé : les onglets et les barres d'outils passent à la ligne au lieu de cacher des boutons, les fenêtres tiennent dans l'écran, les graphiques et la carte mesurent leurs libellés, et les vues qui semblaient vides se remplissent ou disent pourquoi. ¦ No más texto cortado o superpuesto: las pestañas y barras de herramientas pasan a otra línea en lugar de ocultar botones, las ventanas caben en la pantalla, los gráficos y el mapa miden sus etiquetas, y las vistas que parecían vacías se llenan o explican por qué.
+For example: ¦ Par exemple : ¦ Por ejemplo:
 (leave the password empty to keep the saved one) ¦ (laissez le mot de passe vide pour garder celui enregistré) ¦ (deje la contraseña vacía para conservar la guardada)
 Checking which network this is before sending anything… ¦ Vérification du réseau avant tout envoi… ¦ Comprobando qué red es antes de enviar nada…
-(Nothing is being sent right now: not capturing live.) ¦ (Rien n'est envoyé en ce moment : pas de capture en direct.) ¦ (Ahora no se envía nada: no hay captura en directo.)
+(Nothing is being sent right now: not capturing live.) ¦ (Rien n'est envoyé en ce moment : pas de capture en direct.) ¦ (Ahora no se envía nada: no hay captura en directo.)
 I'm also quietly looking for other devices on your network. ¦ Je cherche aussi discrètement les autres appareils de votre réseau. ¦ También busco discretamente otros dispositivos en su red.
-I'm in Quiet Mode, so I'm only listening. ¦ Je suis en mode discret : j'écoute seulement. ¦ Estoy en modo silencioso: solo escucho.
+I'm in Quiet Mode, so I'm only listening. ¦ Je suis en mode discret : j'écoute seulement. ¦ Estoy en modo silencioso: solo escucho.
 packet ¦ paquet ¦ paquete
-⚡ busy: slower screen refresh ¦ ⚡ occupé : affichage ralenti ¦ ⚡ ocupado: pantalla más lenta
-· ⚡ busy: slower screen refresh ¦ · ⚡ occupé : affichage ralenti ¦ · ⚡ ocupado: pantalla más lenta
+⚡ busy: slower screen refresh ¦ ⚡ occupé : affichage ralenti ¦ ⚡ ocupado: pantalla más lenta
+· ⚡ busy: slower screen refresh ¦ · ⚡ occupé : affichage ralenti ¦ · ⚡ ocupado: pantalla más lenta
 it was the best of the available cards ¦ c'était la meilleure des cartes disponibles ¦ era la mejor de las tarjetas disponibles
 it carries your default Internet route ¦ elle porte votre route Internet par défaut ¦ lleva su ruta a Internet predeterminada
 your router is on the same network ¦ votre box est sur le même réseau ¦ su router está en la misma red
-The file ended early, so not all of it could be read. ¦ Le fichier s'arrête trop tôt : il n'a pas pu être lu en entier. ¦ El archivo termina antes de tiempo: no se pudo leer entero.
+The file ended early, so not all of it could be read. ¦ Le fichier s'arrête trop tôt : il n'a pas pu être lu en entier. ¦ El archivo termina antes de tiempo: no se pudo leer entero.
 The file had no packets in it. ¦ Le fichier ne contenait aucun paquet. ¦ El archivo no contenía ningún paquete.
-Some packets named a network card the file doesn't describe, so they were left out. ¦ Certains paquets citent une carte réseau que le fichier ne décrit pas : ils ont été laissés de côté. ¦ Algunos paquetes nombran una tarjeta de red que el archivo no describe, así que se dejaron fuera.
+Some packets named a network card the file doesn't describe, so they were left out. ¦ Certains paquets citent une carte réseau que le fichier ne décrit pas : ils ont été laissés de côté. ¦ Algunos paquetes nombran una tarjeta de red que el archivo no describe, así que se dejaron fuera.
 (stopped early) ¦ (arrêtée avant la fin) ¦ (detenida antes del final)
 file is empty ¦ le fichier est vide ¦ el archivo está vacío
 not a pcap/pcapng file ¦ ce n'est pas un fichier pcap/pcapng ¦ no es un archivo pcap/pcapng
@@ -32775,8 +34160,8 @@ corrupt pcapng section header ¦ en-tête de section pcapng endommagé ¦ cabece
 corrupt pcapng block ¦ bloc pcapng endommagé ¦ bloque pcapng dañado
 corrupt pcapng packet block ¦ bloc de paquet pcapng endommagé ¦ bloque de paquete pcapng dañado
 Windows' own routing sends your Internet traffic through it ¦ le routage de Windows lui-même y fait passer votre trafic Internet ¦ el propio enrutamiento de Windows envía por ella su tráfico de Internet
-your Internet route goes through a VPN; the physical card shows the local network ¦ votre route Internet passe par un VPN ; la carte physique montre le réseau local ¦ su ruta a Internet pasa por una VPN; la tarjeta física muestra la red local
-Pick another card in the list, or click “Refresh”. ¦ Choisissez une autre carte dans la liste, ou cliquez sur « Actualiser ». ¦ Elija otra tarjeta de la lista o pulse «Actualizar».
+your Internet route goes through a VPN; the physical card shows the local network ¦ votre route Internet passe par un VPN ; la carte physique montre le réseau local ¦ su ruta a Internet pasa por una VPN; la tarjeta física muestra la red local
+Pick another card in the list, or click “Refresh”. ¦ Choisissez une autre carte dans la liste, ou cliquez sur « Actualiser ». ¦ Elija otra tarjeta de la lista o pulse «Actualizar».
 No address assignments seen yet (they happen when devices join). ¦ Aucune attribution d'adresse vue pour l'instant (elles ont lieu quand des appareils arrivent). ¦ Aún no se han visto asignaciones de direcciones (ocurren cuando se conectan dispositivos).
 Built-in packet capture is working. ¦ La capture de paquets intégrée fonctionne. ¦ La captura de paquetes integrada funciona.
 Not on Wi-Fi (or the system didn't report it). ¦ Pas en Wi-Fi (ou le système ne l'a pas indiqué). ¦ No está en Wi-Fi (o el sistema no lo indicó).
@@ -32792,9 +34177,9 @@ A saved session keeps devices, connections and alerts, not packets — open a ca
 Show ▾ ¦ Afficher ▾ ¦ Mostrar ▾
 Packet capture and decoding ¦ Capture et décodage des paquets ¦ Captura y decodificación de paquetes
 Adapter link status, CPU-aware performance mode ¦ État de la liaison de la carte, mode de performance selon le processeur ¦ Estado del enlace del adaptador, modo de rendimiento según la CPU
-This finding is about a whole connection or session, not single packets, so there is nothing to show in the packet list. ¦ Ce constat porte sur une connexion ou une session entière, pas sur des paquets précis : il n'y a rien à afficher dans la liste des paquets. ¦ Este hallazgo se refiere a una conexión o sesión completa, no a paquetes concretos, así que no hay nada que mostrar en la lista de paquetes.
-blind spots: ¦ angles morts : ¦ puntos ciegos:
-Time: ¦ Heure : ¦ Hora:
+This finding is about a whole connection or session, not single packets, so there is nothing to show in the packet list. ¦ Ce constat porte sur une connexion ou une session entière, pas sur des paquets précis : il n'y a rien à afficher dans la liste des paquets. ¦ Este hallazgo se refiere a una conexión o sesión completa, no a paquetes concretos, así que no hay nada que mostrar en la lista de paquetes.
+blind spots: ¦ angles morts : ¦ puntos ciegos:
+Time: ¦ Heure : ¦ Hora:
 Time of day ¦ Heure du jour ¦ Hora del día
 Seconds since start ¦ Secondes depuis le début ¦ Segundos desde el inicio
 Since previous shown ¦ Depuis le précédent affiché ¦ Desde el anterior mostrado
@@ -32811,7 +34196,7 @@ Go to host ¦ Aller à l'hôte ¦ Ir al host
 Go to packet ¦ Aller au paquet ¦ Ir al paquete
 Go to packet… ¦ Aller au paquet… ¦ Ir al paquete…
 Go to packet number ¦ Aller au paquet numéro ¦ Ir al paquete número
-Packet number: ¦ Numéro du paquet : ¦ Número de paquete:
+Packet number: ¦ Numéro du paquet : ¦ Número de paquete:
 Both directions ¦ Les deux sens ¦ Ambos sentidos
 Client → server ¦ Client → serveur ¦ Cliente → servidor
 Server → client ¦ Serveur → client ¦ Servidor → cliente
@@ -32837,7 +34222,7 @@ Expert finding text ¦ Texte du constat d'expert ¦ Texto del hallazgo de expert
 Seconds since the first packet ¦ Secondes depuis le premier paquet ¦ Segundos desde el primer paquete
 Connection number ¦ Numéro de connexion ¦ Número de conexión
 Fixes and small additions (5.0.1) ¦ Corrections et petits ajouts (5.0.1) ¦ Correcciones y pequeñas mejoras (5.0.1)
-Expert findings open their packets and export to CSV, Copy as filter in more places, Follow stream can save, step ◀ ▶ and pick a direction, Ctrl+G goes to a packet, three time formats and coloured expert rows. ¦ Les constats d'expert ouvrent leurs paquets et s'exportent en CSV, « Copier comme filtre » à plus d'endroits, le suivi de flux peut enregistrer, passer ◀ ▶ et choisir un sens, Ctrl+G va à un paquet, trois formats d'heure et des lignes colorées pour les constats. ¦ Los hallazgos de experto abren sus paquetes y se exportan a CSV, «Copiar como filtro» en más lugares, seguir flujo puede guardar, pasar ◀ ▶ y elegir un sentido, Ctrl+G va a un paquete, tres formatos de hora y filas coloreadas para los hallazgos.
+Expert findings open their packets and export to CSV, Copy as filter in more places, Follow stream can save, step ◀ ▶ and pick a direction, Ctrl+G goes to a packet, three time formats and coloured expert rows. ¦ Les constats d'expert ouvrent leurs paquets et s'exportent en CSV, « Copier comme filtre » à plus d'endroits, le suivi de flux peut enregistrer, passer ◀ ▶ et choisir un sens, Ctrl+G va à un paquet, trois formats d'heure et des lignes colorées pour les constats. ¦ Los hallazgos de experto abren sus paquetes y se exportan a CSV, «Copiar como filtro» en más lugares, seguir flujo puede guardar, pasar ◀ ▶ y elegir un sentido, Ctrl+G va a un paquete, tres formatos de hora y filas coloreadas para los hallazgos.
 High ¦ Élevée ¦ Alta
 Medium ¦ Moyenne ¦ Media
 Low ¦ Faible ¦ Baja
@@ -32848,26 +34233,26 @@ This computer's view ¦ Vue de cet ordinateur ¦ Vista de este equipo
 Partial view ¦ Vue partielle ¦ Vista parcial
 Imported capture ¦ Capture importée ¦ Captura importada
 ‼ Investigate — one or more DANGER alerts need a look. ¦ ‼ À examiner — une ou plusieurs alertes DANGER méritent un coup d'œil. ¦ ‼ Investigar — una o más alertas de PELIGRO merecen una revisión.
-⚠ Attention — a few unusual things are worth a glance; nothing is necessarily wrong. ¦ ⚠ Attention — quelques éléments inhabituels méritent un coup d'œil ; rien n'est forcément anormal. ¦ ⚠ Atención — algunas cosas inusuales merecen un vistazo; nada está necesariamente mal.
+⚠ Attention — a few unusual things are worth a glance; nothing is necessarily wrong. ¦ ⚠ Attention — quelques éléments inhabituels méritent un coup d'œil ; rien n'est forcément anormal. ¦ ⚠ Atención — algunas cosas inusuales merecen un vistazo; nada está necesariamente mal.
 ⏸ Not watching right now. ¦ ⏸ Pas de surveillance en ce moment. ¦ ⏸ Sin vigilar ahora mismo.
 ✔ Healthy — nothing unusual noticed so far. ¦ ✔ Tout va bien — rien d'inhabituel jusqu'ici. ¦ ✔ Todo bien — nada inusual por ahora.
 No router check has run yet. ¦ Aucune vérification de la box n'a encore été faite. ¦ Aún no se ha hecho ninguna comprobación del router.
-Sent since start, by feature: ¦ Envoyé depuis le démarrage, par fonction : ¦ Enviado desde el inicio, por función:
+Sent since start, by feature: ¦ Envoyé depuis le démarrage, par fonction : ¦ Enviado desde el inicio, por función:
 Nothing sent yet. ¦ Rien n'a encore été envoyé. ¦ Aún no se ha enviado nada.
-Settings are saved in: ¦ Les réglages sont enregistrés dans : ¦ Los ajustes se guardan en:
-Data folder (caches, logs, history, sessions): ¦ Dossier de données (caches, journaux, historique, sessions) : ¦ Carpeta de datos (cachés, registros, historial, sesiones):
-◉ observed ◎ correlated ◌ inferred ? unknown ¦ ◉ observé ◎ corrélé ◌ déduit ? inconnu ¦ ◉ observado ◎ correlacionado ◌ deducido ? desconocido
+Settings are saved in: ¦ Les réglages sont enregistrés dans : ¦ Los ajustes se guardan en:
+Data folder (caches, logs, history, sessions): ¦ Dossier de données (caches, journaux, historique, sessions) : ¦ Carpeta de datos (cachés, registros, historial, sesiones):
+◉ observed ◎ correlated ◌ inferred ? unknown ¦ ◉ observé ◎ corrélé ◌ déduit ? inconnu ¦ ◉ observado ◎ correlacionado ◌ deducido ? desconocido
 F2 inspector ¦ F2 inspecteur ¦ Inspector (F2)
 About its ports ¦ À propos de ses ports ¦ Sobre sus puertos
 Advertised services ¦ Services annoncés ¦ Servicios anunciados
 Blind spots right now ¦ Angles morts actuels ¦ Puntos ciegos ahora
 Category (informational) ¦ Catégorie (pour information) ¦ Categoría (informativa)
-Could this be normal? ¦ Est-ce que ça peut être normal ? ¦ ¿Puede ser normal?
+Could this be normal? ¦ Est-ce que ça peut être normal ? ¦ ¿Puede ser normal?
 DETAILS ¦ DÉTAILS ¦ DETALLES
 From this computer ¦ Depuis cet ordinateur ¦ Desde este equipo
-How confident is MiniWireshark? ¦ À quel point MiniWireshark est-il sûr ? ¦ ¿Qué seguridad tiene MiniWireshark?
+How confident is MiniWireshark? ¦ À quel point MiniWireshark est-il sûr ? ¦ ¿Qué seguridad tiene MiniWireshark?
 How much of it MiniWireshark can see ¦ Ce que MiniWireshark peut en voir ¦ Cuánto puede ver MiniWireshark
-How sure is this? ¦ À quel point est-ce sûr ? ¦ ¿Qué tan seguro es?
+How sure is this? ¦ À quel point est-ce sûr ? ¦ ¿Qué tan seguro es?
 How the score was calculated ¦ Comment le score a été calculé ¦ Cómo se calculó la puntuación
 How to see more ¦ Comment en voir plus ¦ Cómo ver más
 INTERPRETATION ¦ INTERPRÉTATION ¦ INTERPRETACIÓN
@@ -32884,32 +34269,32 @@ Regular check-ins (repeating connections) ¦ Contacts réguliers (connexions ré
 Saved data ¦ Données enregistrées ¦ Datos guardados
 WHAT TO CHECK ¦ CE QU'IL FAUT VÉRIFIER ¦ QUÉ COMPROBAR
 Websites contacted ¦ Sites contactés ¦ Sitios contactados
-What can this device do? ¦ Que peut faire cet appareil ? ¦ ¿Qué puede hacer este dispositivo?
-What did MiniWireshark see? ¦ Qu'a vu MiniWireshark ? ¦ ¿Qué vio MiniWireshark?
-What is it? ¦ Qu'est-ce que c'est ? ¦ ¿Qué es?
-What should I check? ¦ Que dois-je vérifier ? ¦ ¿Qué debo comprobar?
+What can this device do? ¦ Que peut faire cet appareil ? ¦ ¿Qué puede hacer este dispositivo?
+What did MiniWireshark see? ¦ Qu'a vu MiniWireshark ? ¦ ¿Qué vio MiniWireshark?
+What is it? ¦ Qu'est-ce que c'est ? ¦ ¿Qué es?
+What should I check? ¦ Que dois-je vérifier ? ¦ ¿Qué debo comprobar?
 Your notes ¦ Vos notes ¦ Sus notas
 ⚠ Reputation ¦ ⚠ Réputation ¦ ⚠ Reputación
 Strongly supported by several independent local signals. ¦ Solidement étayé par plusieurs signaux locaux indépendants. ¦ Respaldado por varias señales locales independientes.
 Take the identity with a grain of salt until more evidence arrives. ¦ Prenez cette identité avec prudence en attendant plus de preuves. ¦ Tome esta identidad con cautela hasta que lleguen más pruebas.
-Reasonably supported; it could still firm up further. ¦ Raisonnablement étayé ; cela peut encore se confirmer. ¦ Razonablemente respaldado; aún puede confirmarse más.
+Reasonably supported; it could still firm up further. ¦ Raisonnablement étayé ; cela peut encore se confirmer. ¦ Razonablemente respaldado; aún puede confirmarse más.
 This device comes from a saved session or file — it is not live. ¦ Cet appareil vient d'une session enregistrée ou d'un fichier — ce n'est pas en direct. ¦ Este dispositivo viene de una sesión guardada o de un archivo — no es en directo.
 I cannot determine this from passive traffic alone yet ¦ Je ne peux pas encore le déterminer à partir du seul trafic observé ¦ Todavía no puedo determinarlo solo con el tráfico observado
 If you don't recognize this device, check your router's connected-devices list and, if needed, change your Wi-Fi password. ¦ Si vous ne reconnaissez pas cet appareil, consultez la liste des appareils connectés de votre box et, si besoin, changez le mot de passe Wi-Fi. ¦ Si no reconoce este dispositivo, revise la lista de dispositivos conectados de su router y, si hace falta, cambie la contraseña del Wi-Fi.
-Confidence is still low — keep watching; it improves as more evidence arrives, or fades if the signal doesn't repeat. ¦ La confiance est encore faible — continuez d'observer ; elle augmente avec de nouvelles preuves, ou diminue si le signal ne se répète pas. ¦ La confianza aún es baja — siga observando; mejora a medida que llegan pruebas, o se desvanece si la señal no se repite.
-Yes, in most cases: new phones, guests, smart-home gadgets and laptops waking from sleep all look like this. It only matters if you don't recognize the device. ¦ Oui, dans la plupart des cas : nouveaux téléphones, invités, objets connectés et portables qui sortent de veille ressemblent tous à ça. Ça ne compte que si vous ne reconnaissez pas l'appareil. ¦ Sí, en la mayoría de los casos: teléfonos nuevos, invitados, aparatos domésticos inteligentes y portátiles que salen de suspensión se ven así. Solo importa si no reconoce el dispositivo.
-All of it: this is the computer MiniWireshark runs on. ¦ Tout : c'est l'ordinateur sur lequel MiniWireshark tourne. ¦ Todo: es el equipo donde se ejecuta MiniWireshark.
+Confidence is still low — keep watching; it improves as more evidence arrives, or fades if the signal doesn't repeat. ¦ La confiance est encore faible — continuez d'observer ; elle augmente avec de nouvelles preuves, ou diminue si le signal ne se répète pas. ¦ La confianza aún es baja — siga observando; mejora a medida que llegan pruebas, o se desvanece si la señal no se repite.
+Yes, in most cases: new phones, guests, smart-home gadgets and laptops waking from sleep all look like this. It only matters if you don't recognize the device. ¦ Oui, dans la plupart des cas : nouveaux téléphones, invités, objets connectés et portables qui sortent de veille ressemblent tous à ça. Ça ne compte que si vous ne reconnaissez pas l'appareil. ¦ Sí, en la mayoría de los casos: teléfonos nuevos, invitados, aparatos domésticos inteligentes y portátiles que salen de suspensión se ven así. Solo importa si no reconoce el dispositivo.
+All of it: this is the computer MiniWireshark runs on. ¦ Tout : c'est l'ordinateur sur lequel MiniWireshark tourne. ¦ Todo: es el equipo donde se ejecuta MiniWireshark.
 Only what it broadcasts or sends to this computer (announcements, name lookups shared on the network). Its private connections go straight to the router and are not visible from here. ¦ Seulement ce qu'il diffuse ou envoie à cet ordinateur (annonces, recherches de noms partagées sur le réseau). Ses connexions privées vont directement à la box et ne sont pas visibles d'ici. ¦ Solo lo que difunde o envía a este equipo (anuncios, búsquedas de nombres compartidas en la red). Sus conexiones privadas van directamente al router y no se ven desde aquí.
-Seen through local announcements and the traffic that passes this computer; no Internet connections of its own were visible. ¦ Vu par ses annonces locales et le trafic qui passe par cet ordinateur ; aucune de ses propres connexions Internet n'était visible. ¦ Visto por sus anuncios locales y el tráfico que pasa por este equipo; no se vio ninguna conexión a Internet propia.
+Seen through local announcements and the traffic that passes this computer; no Internet connections of its own were visible. ¦ Vu par ses annonces locales et le trafic qui passe par cet ordinateur ; aucune de ses propres connexions Internet n'était visible. ¦ Visto por sus anuncios locales y el tráfico que pasa por este equipo; no se vio ninguna conexión a Internet propia.
 present ¦ maintenant ¦ ahora
 Note… ¦ Note… ¦ Nota…
 Report… ¦ Rapport… ¦ Informe…
 📂 File (not live) ¦ 📂 Fichier (pas en direct) ¦ 📂 Archivo (no en directo)
 Session ▾ ¦ Session ▾ ¦ Sesión ▾
 🔌 Sources ¦ 🔌 Sources ¦ 🔌 Fuentes
-Type: ¦ Type : ¦ Tipo:
-Source: ¦ Source : ¦ Fuente:
-Port: ¦ Port : ¦ Puerto:
+Type: ¦ Type : ¦ Tipo:
+Source: ¦ Source : ¦ Fuente:
+Port: ¦ Port : ¦ Puerto:
 Mail ¦ Courrier ¦ Correo
 Mail server ¦ Serveur de courrier ¦ Servidor de correo
 Encryption ¦ Chiffrement ¦ Cifrado
@@ -32921,17 +34306,17 @@ Streams ¦ Flux ¦ Flujos
 Exchanges ¦ Échanges ¦ Intercambios
 Statistics ¦ Statistiques ¦ Estadísticas
 Expert ¦ Expert ¦ Experto
-Expression: ¦ Expression : ¦ Expresión:
+Expression: ¦ Expression : ¦ Expresión:
 Fields… ¦ Champs… ¦ Campos…
-Connection: ¦ Connexion : ¦ Conexión:
+Connection: ¦ Connexion : ¦ Conexión:
 Text ¦ Texte ¦ Texto
 Hex ¦ Hexa ¦ Hex
-Find: ¦ Rechercher : ¦ Buscar:
+Find: ¦ Rechercher : ¦ Buscar:
 Find ¦ Rechercher ¦ Buscar
 Client ¦ Client ¦ Cliente
 Took ¦ Durée ¦ Duración
-Kind: ¦ Type : ¦ Tipo:
-Show: ¦ Afficher : ¦ Mostrar:
+Kind: ¦ Type : ¦ Tipo:
+Show: ¦ Afficher : ¦ Mostrar:
 Note and above ¦ Notes et plus ¦ Notas y superior
 Warning and above ¦ Avertissements et plus ¦ Advertencias y superior
 Errors ¦ Erreurs ¦ Errores
@@ -32972,14 +34357,14 @@ The capture engine and optional helpers installed for this Python. ¦ Le moteur 
 Saved sessions, autosave and crash journal ¦ Sessions enregistrées, sauvegarde automatique et journal de secours ¦ Sesiones guardadas, autoguardado y diario de recuperación
 Sessions you saved and the automatic copies. ¦ Les sessions que vous avez enregistrées et les copies automatiques. ¦ Las sesiones que guardó y las copias automáticas.
 Logs and startup history ¦ Journaux et historique des démarrages ¦ Registros e historial de inicios
-Diagnostics text; nothing captured from the network. ¦ Texte de diagnostic ; rien de capturé sur le réseau. ¦ Texto de diagnóstico; nada capturado de la red.
+Diagnostics text; nothing captured from the network. ¦ Texte de diagnostic ; rien de capturé sur le réseau. ¦ Texto de diagnóstico; nada capturado de la red.
 Meaning ¦ Signification ¦ Significado
 📡  Capture ¦ 📡  Capture ¦ 📡  Captura
 cores ¦ cœurs ¦ núcleos
 ℹ INFO ¦ ℹ INFO ¦ ℹ INFO
 ‼ DANGER ¦ ‼ DANGER ¦ ‼ PELIGRO
 Timed from matched question/answer pairs (Full Power). One slow resolver makes every site feel slow. ¦ Mesuré sur des paires question/réponse appariées (pleine puissance). Un seul résolveur lent rend chaque site lent. ¦ Medido con pares pregunta/respuesta emparejados (máxima potencia). Un solo resolutor lento hace que todos los sitios parezcan lentos.
-No DNS timings yet: they are measured in Full Power mode. ¦ Pas encore de temps DNS : ils sont mesurés en mode pleine puissance. ¦ Aún no hay tiempos DNS: se miden en el modo de máxima potencia.
+No DNS timings yet: they are measured in Full Power mode. ¦ Pas encore de temps DNS : ils sont mesurés en mode pleine puissance. ¦ Aún no hay tiempos DNS: se miden en el modo de máxima potencia.
 No DNS timings (turn on Full Power) ¦ Pas de temps DNS (activez la pleine puissance) ¦ Sin tiempos DNS (active la máxima potencia)
 packets/s ¦ paquets/s ¦ paquetes/s
 upload bits/s ¦ bits/s envoyés ¦ bits/s enviados
@@ -32998,7 +34383,7 @@ Show the connection ¦ Afficher la connexion ¦ Mostrar la conexión
 Bookmark this packet ¦ Marquer ce paquet ¦ Marcar este paquete
 Go to… ¦ Aller à… ¦ Ir a…
 Save workspace ¦ Enregistrer l'espace de travail ¦ Guardar espacio de trabajo
-Name for this view (tab, sub-view, filter and mode): ¦ Nom de cette vue (onglet, sous-vue, filtre et mode) : ¦ Nombre de esta vista (pestaña, subvista, filtro y modo):
+Name for this view (tab, sub-view, filter and mode): ¦ Nom de cette vue (onglet, sous-vue, filtre et mode) : ¦ Nombre de esta vista (pestaña, subvista, filtro y modo):
 Slow Internet ¦ Internet lent ¦ Internet lento
 Mail problem ¦ Problème de courrier ¦ Problema de correo
 Who is new on my network ¦ Qui est nouveau sur mon réseau ¦ Quién es nuevo en mi red
@@ -33026,7 +34411,7 @@ rotated automatically ¦ renouvelés automatiquement ¦ rotados automáticamente
 the capture engine's bundled vendor list ¦ la liste de fabricants fournie avec le moteur de capture ¦ la lista de fabricantes incluida con el motor de captura
 Encrypted DNS lookups ¦ Recherches DNS chiffrées ¦ Búsquedas DNS cifradas
 DNS latency (Full Power) ¦ Latence DNS (pleine puissance) ¦ Latencia DNS (máxima potencia)
-Delete these files? ¦ Supprimer ces fichiers ? ¦ ¿Eliminar estos archivos?
+Delete these files? ¦ Supprimer ces fichiers ? ¦ ¿Eliminar estos archivos?
 Destination unreachable (IPv6) ¦ Destination inaccessible (IPv6) ¦ Destino inalcanzable (IPv6)
 Export mail report ¦ Exporter le rapport de messagerie ¦ Exportar el informe de correo
 Filter fields ¦ Champs de filtre ¦ Campos de filtro
@@ -33045,14 +34430,14 @@ Storage used ¦ Espace utilisé ¦ Espacio utilizado
 Storage used… ¦ Espace utilisé… ¦ Espacio utilizado…
 The packets from before this alert are no longer in memory. ¦ Les paquets d'avant cette alerte ne sont plus en mémoire. ¦ Los paquetes de antes de esta alerta ya no están en memoria.
 These are needed to capture. Use Diagnostics → Repair to reinstall them instead of deleting them. ¦ Ils sont nécessaires pour capturer. Utilisez Diagnostics → Réparer pour les réinstaller plutôt que de les supprimer. ¦ Son necesarios para capturar. Use Diagnóstico → Reparar para reinstalarlos en lugar de eliminarlos.
-This connection can contain passwords, cookies or private mail. The raw text stays in this window only and is never saved unless you export the packets yourself. Show it for this session? ¦ Cette connexion peut contenir des mots de passe, des cookies ou du courrier privé. Le texte brut reste dans cette fenêtre et n'est jamais enregistré, sauf si vous exportez vous-même les paquets. L'afficher pour cette session ? ¦ Esta conexión puede contener contraseñas, cookies o correo privado. El texto sin procesar se queda en esta ventana y nunca se guarda salvo que usted exporte los paquetes. ¿Mostrarlo durante esta sesión?
+This connection can contain passwords, cookies or private mail. The raw text stays in this window only and is never saved unless you export the packets yourself. Show it for this session? ¦ Cette connexion peut contenir des mots de passe, des cookies ou du courrier privé. Le texte brut reste dans cette fenêtre et n'est jamais enregistré, sauf si vous exportez vous-même les paquets. L'afficher pour cette session ? ¦ Esta conexión puede contener contraseñas, cookies o correo privado. El texto sin procesar se queda en esta ventana y nunca se guarda salvo que usted exporte los paquetes. ¿Mostrarlo durante esta sesión?
 Turn on Full Power ¦ Activer la pleine puissance ¦ Activar la máxima potencia
 Where MiniWireshark's disk space goes. Nothing is sent anywhere. ¦ Où va l'espace disque de MiniWireshark. Rien n'est envoyé nulle part. ¦ En qué usa MiniWireshark el espacio en disco. No se envía nada a ningún sitio.
 ✉  Email Traffic — which mail servers your devices use, whether the connection was encrypted, and where it failed. What anyone wrote is never shown. ¦ ✉  Trafic de messagerie — quels serveurs de courrier vos appareils utilisent, si la connexion était chiffrée et où elle a échoué. Ce que quelqu'un a écrit n'est jamais affiché. ¦ ✉  Tráfico de correo — qué servidores de correo usan sus dispositivos, si la conexión estaba cifrada y dónde falló. Nunca se muestra lo que alguien escribió.
-🛟  The last session ended unexpectedly. Session → “Restore the interrupted session” brings it back (up to its last 30 seconds). ¦ 🛟  La dernière session s'est terminée de façon inattendue. Session → « Restaurer la session interrompue » la récupère (jusqu'à ses 30 dernières secondes). ¦ 🛟  La última sesión terminó de forma inesperada. Sesión → «Restaurar la sesión interrumpida» la recupera (hasta sus últimos 30 segundos).
+🛟  The last session ended unexpectedly. Session → “Restore the interrupted session” brings it back (up to its last 30 seconds). ¦ 🛟  La dernière session s'est terminée de façon inattendue. Session → « Restaurer la session interrompue » la récupère (jusqu'à ses 30 dernières secondes). ¦ 🛟  La última sesión terminó de forma inesperada. Sesión → «Restaurar la sesión interrumpida» la recupera (hasta sus últimos 30 segundos).
 A packet workspace like Wireshark's ¦ Un espace paquets à la Wireshark ¦ Un espacio de paquetes como el de Wireshark
 Every field with its exact bytes, Follow stream, request and reply pairs, statistics and expert findings — each packet also explained in one plain sentence. ¦ Chaque champ avec ses octets exacts, le suivi de flux, les paires requête-réponse, les statistiques et les constats d'expert — et chaque paquet expliqué en une phrase simple. ¦ Cada campo con sus bytes exactos, seguir flujo, pares de solicitud y respuesta, estadísticas y hallazgos de experto — y cada paquete explicado en una frase sencilla.
-A deeper pass inside a budget you set: every decoder, rebuilt connections and expert findings. It never changes what is captured or sends anything. ¦ Une analyse plus poussée dans un budget que vous fixez : tous les décodeurs, les connexions reconstruites et les constats d'expert. Elle ne change jamais ce qui est capturé et n'envoie rien. ¦ Un análisis más profundo dentro de un presupuesto que usted fija: todos los decodificadores, conexiones reconstruidas y hallazgos de experto. Nunca cambia lo que se captura ni envía nada.
+A deeper pass inside a budget you set: every decoder, rebuilt connections and expert findings. It never changes what is captured or sends anything. ¦ Une analyse plus poussée dans un budget que vous fixez : tous les décodeurs, les connexions reconstruites et les constats d'expert. Elle ne change jamais ce qui est capturé et n'envoie rien. ¦ Un análisis más profundo dentro de un presupuesto que usted fija: todos los decodificadores, conexiones reconstruidas y hallazgos de experto. Nunca cambia lo que se captura ni envía nada.
 Email Traffic ¦ Trafic de messagerie ¦ Tráfico de correo
 How mail connections behave — encryption, logins, failures — never what anyone wrote, and never a password. ¦ Comment se comportent les connexions de messagerie — chiffrement, connexions, échecs — jamais ce que quelqu'un a écrit, et jamais un mot de passe. ¦ Cómo se comportan las conexiones de correo — cifrado, inicios de sesión, fallos — nunca lo que alguien escribió, y nunca una contraseña.
 Optional, verified downloads (vendor names, encrypted-DNS lists, public blocklists), offline packs and one click back to the built-in data. ¦ Des téléchargements facultatifs et vérifiés (noms de fabricants, listes DNS chiffré, listes de blocage publiques), des packs hors ligne et un clic pour revenir aux données intégrées. ¦ Descargas opcionales y verificadas (nombres de fabricantes, listas de DNS cifrado, listas de bloqueo públicas), paquetes sin conexión y un clic para volver a los datos integrados.
@@ -33070,7 +34455,7 @@ Smart ¦ Intelligent ¦ Inteligente
 Strict ¦ Strict ¦ Estricto
 Smart skips the least useful work first (repeats of a big download before names, connection set-up and anything behind an alert), using the measured cost of each analyzer. Off only skips when the queue is full. Strict keeps a small queue. Skipped packets are counted, never hidden. ¦ Intelligent saute d'abord le travail le moins utile (les répétitions d'un gros téléchargement avant les noms, l'ouverture des connexions et tout ce qui est lié à une alerte), selon le coût mesuré de chaque analyseur. Désactivé ne saute que si la file est pleine. Strict garde une petite file. Les paquets sautés sont comptés, jamais cachés. ¦ Inteligente omite primero el trabajo menos útil (las repeticiones de una descarga grande antes que los nombres, el inicio de conexiones y todo lo relacionado con una alerta), según el coste medido de cada analizador. Desactivado solo omite cuando la cola está llena. Estricto mantiene una cola pequeña. Los paquetes omitidos se cuentan, nunca se ocultan.
 Pause Full Power on battery below 30 % ¦ Suspendre la pleine puissance sur batterie sous 30 % ¦ Pausar la máxima potencia con batería por debajo del 30 %
-Full Power works like Normal until the computer is plugged in again; the status bar says so. ¦ La pleine puissance fonctionne comme Normal jusqu'à ce que l'ordinateur soit rebranché ; la barre d'état l'indique. ¦ La máxima potencia funciona como Normal hasta que el equipo se vuelva a enchufar; la barra de estado lo indica.
+Full Power works like Normal until the computer is plugged in again; the status bar says so. ¦ La pleine puissance fonctionne comme Normal jusqu'à ce que l'ordinateur soit rebranché ; la barre d'état l'indique. ¦ La máxima potencia funciona como Normal hasta que el equipo se vuelva a enchufar; la barra de estado lo indica.
 Where the deep pass runs ¦ Où tourne l'analyse approfondie ¦ Dónde se ejecuta el análisis profundo
 Thread ¦ Fil d'exécution ¦ Hilo
 Automatic uses helper processes when the computer has more than one core (measured faster), else a thread. Thread keeps everything in one process. ¦ Automatique utilise des processus d'aide quand l'ordinateur a plus d'un cœur (plus rapide, mesuré), sinon un fil d'exécution. Fil d'exécution garde tout dans un seul processus. ¦ Automático usa procesos auxiliares cuando el equipo tiene más de un núcleo (medido más rápido); si no, un hilo. Hilo mantiene todo en un solo proceso.
@@ -33081,22 +34466,22 @@ Run MiniWireshark as Administrator (Windows) or with sudo / the capture capabili
 The capture driver is missing ¦ Le pilote de capture est absent ¦ Falta el controlador de captura
 Install or repair Npcap with Diagnostics → Repair dependencies, then start watching again. ¦ Installez ou réparez Npcap avec Diagnostics → Réparer les dépendances, puis relancez la surveillance. ¦ Instale o repare Npcap con Diagnóstico → Reparar dependencias y vuelva a empezar a vigilar.
 The capture filter is not valid ¦ Le filtre de capture n'est pas valide ¦ El filtro de captura no es válido
-Clear or fix the text in “Capture filter” (it uses BPF syntax, for example “port 53”). ¦ Effacez ou corrigez le texte de « Filtre de capture » (syntaxe BPF, par exemple « port 53 »). ¦ Borre o corrija el texto de «Filtro de captura» (usa sintaxis BPF, por ejemplo «port 53»).
+Clear or fix the text in “Capture filter” (it uses BPF syntax, for example “port 53”). ¦ Effacez ou corrigez le texte de « Filtre de capture » (syntaxe BPF, par exemple « port 53 »). ¦ Borre o corrija el texto de «Filtro de captura» (usa sintaxis BPF, por ejemplo «port 53»).
 That network card cannot be watched ¦ Cette carte réseau ne peut pas être surveillée ¦ Esa tarjeta de red no se puede vigilar
-Pick another card in the list, or click “Refresh adapters”. ¦ Choisissez une autre carte dans la liste ou cliquez sur « Actualiser les cartes ». ¦ Elija otra tarjeta de la lista o pulse «Actualizar adaptadores».
+Pick another card in the list, or click “Refresh adapters”. ¦ Choisissez une autre carte dans la liste ou cliquez sur « Actualiser les cartes ». ¦ Elija otra tarjeta de la lista o pulse «Actualizar adaptadores».
 The network card went away ¦ La carte réseau a disparu ¦ La tarjeta de red desapareció
 This happens when Wi-Fi reconnects, a cable is pulled or a VPN restarts. MiniWireshark retries on its own. ¦ Cela arrive quand le Wi-Fi se reconnecte, qu'un câble est débranché ou qu'un VPN redémarre. MiniWireshark réessaie tout seul. ¦ Ocurre cuando el Wi-Fi se reconecta, se desconecta un cable o se reinicia una VPN. MiniWireshark lo reintenta solo.
 The system's capture buffer overflowed ¦ Le tampon de capture du système a débordé ¦ El búfer de captura del sistema se desbordó
-Traffic arrived faster than it could be read. Use the “Low CPU” performance mode, or a capture filter. ¦ Le trafic arrivait plus vite qu'il ne pouvait être lu. Utilisez le mode de performance « Économie de processeur » ou un filtre de capture. ¦ El tráfico llegó más rápido de lo que se podía leer. Use el modo de rendimiento «Bajo consumo de CPU» o un filtro de captura.
+Traffic arrived faster than it could be read. Use the “Low CPU” performance mode, or a capture filter. ¦ Le trafic arrivait plus vite qu'il ne pouvait être lu. Utilisez le mode de performance « Économie de processeur » ou un filtre de capture. ¦ El tráfico llegó más rápido de lo que se podía leer. Use el modo de rendimiento «Bajo consumo de CPU» o un filtro de captura.
 A packet could not be read ¦ Un paquet n'a pas pu être lu ¦ No se pudo leer un paquete
-Usually harmless; the packet is counted as a decode error. If it keeps happening, send a debug bundle. ¦ Généralement sans gravité ; le paquet est compté comme erreur de décodage. Si cela se répète, envoyez un paquet de débogage. ¦ Normalmente inofensivo; el paquete se cuenta como error de decodificación. Si se repite, envíe un paquete de depuración.
+Usually harmless; the packet is counted as a decode error. If it keeps happening, send a debug bundle. ¦ Généralement sans gravité ; le paquet est compté comme erreur de décodage. Si cela se répète, envoyez un paquet de débogage. ¦ Normalmente inofensivo; el paquete se cuenta como error de decodificación. Si se repite, envíe un paquete de depuración.
 The computer was asleep ¦ L'ordinateur était en veille ¦ El equipo estaba en suspensión
-Nothing is known about the time it was asleep; capture restarts on its own. ¦ On ne sait rien du temps passé en veille ; la capture redémarre toute seule. ¦ No se sabe nada del tiempo en suspensión; la captura se reinicia sola.
+Nothing is known about the time it was asleep; capture restarts on its own. ¦ On ne sait rien du temps passé en veille ; la capture redémarre toute seule. ¦ No se sabe nada del tiempo en suspensión; la captura se reinicia sola.
 Capture stopped for an unknown reason ¦ La capture s'est arrêtée pour une raison inconnue ¦ La captura se detuvo por un motivo desconocido
 MiniWireshark retries on its own. Diagnostics has the original error. ¦ MiniWireshark réessaie tout seul. Diagnostics contient l'erreur d'origine. ¦ MiniWireshark lo reintenta solo. Diagnóstico muestra el error original.
-Try running as Administrator / root, or pick a different network card and click “Start watching”. ¦ Essayez de lancer en tant qu'administrateur / root, ou choisissez une autre carte réseau et cliquez sur « Commencer à observer ». ¦ Pruebe a ejecutar como administrador / root, o elija otra tarjeta de red y pulse «Empezar a vigilar».
-Did MiniWireshark see every packet? ¦ MiniWireshark a-t-il vu chaque paquet ? ¦ ¿Vio MiniWireshark todos los paquetes?
-Counted from the moment capture started: packets the operating system dropped (when it reports them), packets MiniWireshark had to drop because analysis fell behind, and time nothing was captured (sleep, restarts). ¦ Compté depuis le début de la capture : paquets perdus par le système (quand il le signale), paquets que MiniWireshark a dû abandonner parce que l'analyse prenait du retard, et moments sans capture (veille, redémarrages). ¦ Contado desde que empezó la captura: paquetes que el sistema descartó (cuando lo informa), paquetes que MiniWireshark tuvo que descartar porque el análisis se retrasó, y tiempo sin captura (suspensión, reinicios).
+Try running as Administrator / root, or pick a different network card and click “Start watching”. ¦ Essayez de lancer en tant qu'administrateur / root, ou choisissez une autre carte réseau et cliquez sur « Commencer à observer ». ¦ Pruebe a ejecutar como administrador / root, o elija otra tarjeta de red y pulse «Empezar a vigilar».
+Did MiniWireshark see every packet? ¦ MiniWireshark a-t-il vu chaque paquet ? ¦ ¿Vio MiniWireshark todos los paquetes?
+Counted from the moment capture started: packets the operating system dropped (when it reports them), packets MiniWireshark had to drop because analysis fell behind, and time nothing was captured (sleep, restarts). ¦ Compté depuis le début de la capture : paquets perdus par le système (quand il le signale), paquets que MiniWireshark a dû abandonner parce que l'analyse prenait du retard, et moments sans capture (veille, redémarrages). ¦ Contado desde que empezó la captura: paquetes que el sistema descartó (cuando lo informa), paquetes que MiniWireshark tuvo que descartar porque el análisis se retrasó, y tiempo sin captura (suspensión, reinicios).
 Choose ¦ Choisir ¦ Elegir
 Access point ¦ Point d'accès ¦ Punto de acceso
 Windows PC ¦ PC Windows ¦ PC con Windows
@@ -33114,16 +34499,16 @@ Smart-home/IoT ¦ Maison connectée / IoT ¦ Hogar inteligente / IoT
 Virtual machine ¦ Machine virtuelle ¦ Máquina virtual
 Container/virtual interface ¦ Conteneur / interface virtuelle ¦ Contenedor / interfaz virtual
 Learn from the device types I set ¦ Apprendre des types d'appareils que je définis ¦ Aprender de los tipos de dispositivo que defino
-When you use “Set device type…”, the device's fingerprint (maker block, DHCP request list, services, name pattern) is kept on this computer so look-alike devices get the same suggestion. Two matching signals are needed; nothing is sent anywhere. ¦ Quand vous utilisez « Définir le type d'appareil… », l'empreinte de l'appareil (bloc du fabricant, liste de requêtes DHCP, services, modèle de nom) est gardée sur cet ordinateur pour que les appareils semblables reçoivent la même suggestion. Deux signaux concordants sont nécessaires ; rien n'est envoyé. ¦ Cuando usa «Definir el tipo de dispositivo…», la huella del dispositivo (bloque del fabricante, lista de solicitudes DHCP, servicios, patrón de nombre) se guarda en este equipo para que los dispositivos parecidos reciban la misma sugerencia. Se necesitan dos señales coincidentes; no se envía nada.
+When you use “Set device type…”, the device's fingerprint (maker block, DHCP request list, services, name pattern) is kept on this computer so look-alike devices get the same suggestion. Two matching signals are needed; nothing is sent anywhere. ¦ Quand vous utilisez « Définir le type d'appareil… », l'empreinte de l'appareil (bloc du fabricant, liste de requêtes DHCP, services, modèle de nom) est gardée sur cet ordinateur pour que les appareils semblables reçoivent la même suggestion. Deux signaux concordants sont nécessaires ; rien n'est envoyé. ¦ Cuando usa «Definir el tipo de dispositivo…», la huella del dispositivo (bloque del fabricante, lista de solicitudes DHCP, servicios, patrón de nombre) se guarda en este equipo para que los dispositivos parecidos reciban la misma sugerencia. Se necesitan dos señales coincidentes; no se envía nada.
 Forget learned device types… ¦ Oublier les types d'appareils appris… ¦ Olvidar los tipos de dispositivo aprendidos…
 Forget learned device types ¦ Oublier les types d'appareils appris ¦ Olvidar los tipos de dispositivo aprendidos
 Each start of MiniWireshark writes what it did and how long it took. If starting ever fails, this shows where — copy it if you ask for help (it contains no network data). ¦ Chaque démarrage de MiniWireshark note ce qu'il a fait et combien de temps cela a pris. Si un démarrage échoue, ceci montre où — copiez-le si vous demandez de l'aide (il ne contient aucune donnée réseau). ¦ Cada inicio de MiniWireshark anota lo que hizo y cuánto tardó. Si alguna vez falla, esto muestra dónde — cópielo si pide ayuda (no contiene datos de red).
 Open folder ¦ Ouvrir le dossier ¦ Abrir carpeta
 Get / rebuild managed Python ¦ Obtenir / reconstruire le Python géré ¦ Obtener / reconstruir el Python gestionado
 Remove managed Python ¦ Supprimer le Python géré ¦ Eliminar el Python gestionado
-Start in the managed Python (used only after its window reports back; otherwise the Python you started with) ¦ Démarrer dans le Python géré (utilisé seulement si sa fenêtre confirme son ouverture ; sinon le Python avec lequel vous avez démarré) ¦ Iniciar en el Python gestionado (solo si su ventana confirma que se abrió; si no, el Python con el que lo inició)
+Start in the managed Python (used only after its window reports back; otherwise the Python you started with) ¦ Démarrer dans le Python géré (utilisé seulement si sa fenêtre confirme son ouverture ; sinon le Python avec lequel vous avez démarré) ¦ Iniciar en el Python gestionado (solo si su ventana confirma que se abrió; si no, el Python con el que lo inició)
 Repair / Update fixes the private packages folder (the capture engine is reinstalled from a fingerprinted file) and, if you have a managed Python, reinstalls its verified components and updates its pip. A newer Python is only installed when you ask. Nothing outside MiniWireshark's data folder is changed. ¦ Réparer / mettre à jour corrige le dossier des paquets privés (le moteur de capture est réinstallé depuis un fichier à empreinte vérifiée) et, si vous avez un Python géré, réinstalle ses composants vérifiés et met à jour son pip. Un Python plus récent n'est installé que sur demande. Rien n'est modifié hors du dossier de données de MiniWireshark. ¦ Reparar / actualizar arregla la carpeta de paquetes privados (el motor de captura se reinstala desde un archivo con huella verificada) y, si tiene un Python gestionado, reinstala sus componentes verificados y actualiza su pip. Un Python más reciente solo se instala si lo pide. No se cambia nada fuera de la carpeta de datos de MiniWireshark.
-Optional data, packages and helpers. MiniWireshark watches your network without any of them, and nothing downloads unless you ask (Get, Check now, or Updates: Weekly). Every download is listed in the self-traffic ledger, and the kill switch blocks them all. ¦ Données, paquets et outils facultatifs. MiniWireshark surveille votre réseau sans aucun d'eux, et rien n'est téléchargé sans votre demande (Obtenir, Vérifier maintenant, ou Mises à jour : Chaque semaine). Chaque téléchargement figure dans le registre des envois, et l'arrêt d'urgence les bloque tous. ¦ Datos, paquetes y herramientas opcionales. MiniWireshark vigila su red sin ninguno de ellos y no se descarga nada salvo que lo pida (Obtener, Comprobar ahora, o Actualizaciones: Semanales). Cada descarga figura en el registro de envíos y el interruptor de corte las bloquea todas.
+Optional data, packages and helpers. MiniWireshark watches your network without any of them, and nothing downloads unless you ask (Get, Check now, or Updates: Weekly). Every download is listed in the self-traffic ledger, and the kill switch blocks them all. ¦ Données, paquets et outils facultatifs. MiniWireshark surveille votre réseau sans aucun d'eux, et rien n'est téléchargé sans votre demande (Obtenir, Vérifier maintenant, ou Mises à jour : Chaque semaine). Chaque téléchargement figure dans le registre des envois, et l'arrêt d'urgence les bloque tous. ¦ Datos, paquetes y herramientas opcionales. MiniWireshark vigila su red sin ninguno de ellos y no se descarga nada salvo que lo pida (Obtener, Comprobar ahora, o Actualizaciones: Semanales). Cada descarga figura en el registro de envíos y el interruptor de corte las bloquea todas.
 Check now ¦ Vérifier maintenant ¦ Comprobar ahora
 Export offline pack ¦ Exporter un pack hors ligne ¦ Exportar paquete sin conexión
 Import offline pack ¦ Importer un pack hors ligne ¦ Importar paquete sin conexión
@@ -33186,7 +34571,7 @@ Labels domains as Advertising / Analytics / Social / Tracking (informational onl
 Shows the country and network provider (ASN) of Internet hosts without asking any online service. ¦ Affiche le pays et le fournisseur réseau (ASN) des hôtes Internet sans interroger aucun service en ligne. ¦ Muestra el país y el proveedor de red (ASN) de los equipos de Internet sin consultar ningún servicio en línea.
 Recognizes hundreds of DNS-over-HTTPS / TLS / QUIC servers, so hidden website lookups are explained instead of missed. ¦ Reconnaît des centaines de serveurs DNS-over-HTTPS / TLS / QUIC, pour que les recherches de sites cachées soient expliquées au lieu d'être manquées. ¦ Reconoce cientos de servidores DNS-over-HTTPS / TLS / QUIC, para que las búsquedas ocultas se expliquen en vez de pasar desapercibidas.
 Flags a device that talks to an address abuse.ch currently lists as a botnet command server (recommended list only). ¦ Signale un appareil qui communique avec une adresse qu'abuse.ch répertorie actuellement comme serveur de commande de botnet (liste recommandée uniquement). ¦ Señala un dispositivo que habla con una dirección que abuse.ch incluye actualmente como servidor de mando de botnet (solo la lista recomendada).
-Flags traffic to address blocks Spamhaus lists as hijacked or run by criminals ("Don't Route Or Peer"). ¦ Signale le trafic vers des blocs d'adresses que Spamhaus répertorie comme détournés ou exploités par des criminels (« Don't Route Or Peer »). ¦ Señala el tráfico hacia bloques de direcciones que Spamhaus incluye como secuestrados o gestionados por delincuentes («Don't Route Or Peer»).
+Flags traffic to address blocks Spamhaus lists as hijacked or run by criminals ("Don't Route Or Peer"). ¦ Signale le trafic vers des blocs d'adresses que Spamhaus répertorie comme détournés ou exploités par des criminels (« Don't Route Or Peer »). ¦ Señala el tráfico hacia bloques de direcciones que Spamhaus incluye como secuestrados o gestionados por delincuentes («Don't Route Or Peer»).
 Downloads a public file from wireshark.org. Nothing about your network is sent. ¦ Télécharge un fichier public depuis wireshark.org. Rien sur votre réseau n'est envoyé. ¦ Descarga un archivo público de wireshark.org. No se envía nada sobre su red.
 Downloads IANA's public registry. Nothing about your network is sent. ¦ Télécharge le registre public de l'IANA. Rien sur votre réseau n'est envoyé. ¦ Descarga el registro público de la IANA. No se envía nada sobre su red.
 Downloads a public file from publicsuffix.org. Nothing about your network is sent. ¦ Télécharge un fichier public depuis publicsuffix.org. Rien sur votre réseau n'est envoyé. ¦ Descarga un archivo público de publicsuffix.org. No se envía nada sobre su red.
@@ -33209,35 +34594,35 @@ about 130 built-in ports with plain-English names ¦ environ 130 ports intégré
 a compact built-in list of common suffixes ¦ une liste intégrée compacte des suffixes courants ¦ una lista integrada compacta de sufijos comunes
 none — shown as unknown (the online lookup stays off unless you turn it on) ¦ aucun — affiché comme inconnu (la recherche en ligne reste désactivée sauf si vous l'activez) ¦ ninguno — se muestra como desconocido (la búsqueda en línea sigue desactivada salvo que la active)
 about 40 well-known providers built in ¦ environ 40 fournisseurs connus intégrés ¦ unos 40 proveedores conocidos integrados
-public registry data; not re-shared in offline packs ¦ données de registre public ; non partagées dans les packs hors ligne ¦ datos de registro público; no se comparten en paquetes sin conexión
+public registry data; not re-shared in offline packs ¦ données de registre public ; non partagées dans les packs hors ligne ¦ datos de registro público; no se comparten en paquetes sin conexión
 public registry ¦ registre public ¦ registro público
-no license stated: used on this computer only, never re-shared ¦ aucune licence indiquée : utilisé sur cet ordinateur uniquement, jamais partagé ¦ sin licencia indicada: se usa solo en este equipo, nunca se comparte
-free to use; copyrighted and revocable — your own use only, never re-shared ¦ utilisation gratuite ; protégé par le droit d'auteur et révocable — pour votre usage uniquement, jamais partagé ¦ uso gratuito; con derechos de autor y revocable — solo para su propio uso, nunca se comparte
+no license stated: used on this computer only, never re-shared ¦ aucune licence indiquée : utilisé sur cet ordinateur uniquement, jamais partagé ¦ sin licencia indicada: se usa solo en este equipo, nunca se comparte
+free to use; copyrighted and revocable — your own use only, never re-shared ¦ utilisation gratuite ; protégé par le droit d'auteur et révocable — pour votre usage uniquement, jamais partagé ¦ uso gratuito; con derechos de autor y revocable — solo para su propio uso, nunca se comparte
 Public Domain (PDDL 1.0) ¦ Domaine public (PDDL 1.0) ¦ Dominio público (PDDL 1.0)
 Npcap free license (Nmap) ¦ Licence gratuite Npcap (Nmap) ¦ Licencia gratuita de Npcap (Nmap)
 part of the operating system ¦ fait partie du système d'exploitation ¦ forma parte del sistema operativo
 System capture (libpcap / raw sockets) ¦ Capture du système (libpcap / sockets bruts) ¦ Captura del sistema (libpcap / sockets sin procesar)
 Lets Windows programs capture network traffic. ¦ Permet aux programmes Windows de capturer le trafic réseau. ¦ Permite a los programas de Windows capturar el tráfico de red.
-Linux and macOS capture traffic with their own built-in facilities; nothing to install. ¦ Linux et macOS capturent le trafic avec leurs propres outils intégrés ; rien à installer. ¦ Linux y macOS capturan el tráfico con sus propias herramientas integradas; no hay nada que instalar.
-Shows which program on this computer owns each connection; adapter link status; CPU-aware performance mode. ¦ Montre quel programme de cet ordinateur possède chaque connexion ; état de liaison des cartes ; mode de performances adapté au processeur. ¦ Muestra qué programa de este equipo es dueño de cada conexión; estado del enlace de los adaptadores; modo de rendimiento según la CPU.
+Linux and macOS capture traffic with their own built-in facilities; nothing to install. ¦ Linux et macOS capturent le trafic avec leurs propres outils intégrés ; rien à installer. ¦ Linux y macOS capturan el tráfico con sus propias herramientas integradas; no hay nada que instalar.
+Shows which program on this computer owns each connection; adapter link status; CPU-aware performance mode. ¦ Montre quel programme de cet ordinateur possède chaque connexion ; état de liaison des cartes ; mode de performances adapté au processeur. ¦ Muestra qué programa de este equipo es dueño de cada conexión; estado del enlace de los adaptadores; modo de rendimiento según la CPU.
 Reads HTTP/3 (QUIC) site names about 50x faster than the built-in pure-Python code. ¦ Lit les noms de sites HTTP/3 (QUIC) environ 50 fois plus vite que le code Python intégré. ¦ Lee los nombres de sitios HTTP/3 (QUIC) unas 50 veces más rápido que el código Python integrado.
-MiniWireshark works normally; the feature above is simply slower or unavailable. ¦ MiniWireshark fonctionne normalement ; la fonction ci-dessus est simplement plus lente ou indisponible. ¦ MiniWireshark funciona con normalidad; la función de arriba simplemente es más lenta o no está disponible.
+MiniWireshark works normally; the feature above is simply slower or unavailable. ¦ MiniWireshark fonctionne normalement ; la fonction ci-dessus est simplement plus lente ou indisponible. ¦ MiniWireshark funciona con normalidad; la función de arriba simplemente es más lenta o no está disponible.
 not installed in the private folder ¦ non installé dans le dossier privé ¦ no instalado en la carpeta privada
 No optional data source is turned on yet. ¦ Aucune source de données facultative n'est encore activée. ¦ Todavía no hay ninguna fuente de datos opcional activada.
-The kill switch is on, so nothing can be downloaded. ¦ L'arrêt d'urgence est activé : rien ne peut être téléchargé. ¦ El interruptor de corte está activado, así que no se puede descargar nada.
+The kill switch is on, so nothing can be downloaded. ¦ L'arrêt d'urgence est activé : rien ne peut être téléchargé. ¦ El interruptor de corte está activado, así que no se puede descargar nada.
 There is no previous copy to go back to. ¦ Il n'y a pas de copie précédente vers laquelle revenir. ¦ No hay ninguna copia anterior a la que volver.
-Turn off every optional data source and delete everything downloaded for them? MiniWireshark keeps working with its built-in lists. (Private packages are not touched.) ¦ Désactiver toutes les sources de données facultatives et supprimer tout ce qui a été téléchargé pour elles ? MiniWireshark continue avec ses listes intégrées. (Les paquets privés ne sont pas touchés.) ¦ ¿Desactivar todas las fuentes de datos opcionales y borrar todo lo descargado para ellas? MiniWireshark sigue funcionando con sus listas integradas. (Los paquetes privados no se tocan.)
+Turn off every optional data source and delete everything downloaded for them? MiniWireshark keeps working with its built-in lists. (Private packages are not touched.) ¦ Désactiver toutes les sources de données facultatives et supprimer tout ce qui a été téléchargé pour elles ? MiniWireshark continue avec ses listes intégrées. (Les paquets privés ne sont pas touchés.) ¦ ¿Desactivar todas las fuentes de datos opcionales y borrar todo lo descargado para ellas? MiniWireshark sigue funcionando con sus listas integradas. (Los paquetes privados no se tocan.)
 not downloaded (get it in Components) ¦ non téléchargé (à obtenir dans Composants) ¦ sin descargar (obténgalo en Componentes)
 off (deleted) ¦ désactivé (supprimé) ¦ desactivado (eliminado)
 up to date (checked moments ago) ¦ à jour (vérifié à l'instant) ¦ actualizado (comprobado hace un momento)
 Kill switch ¦ Arrêt d'urgence ¦ Interruptor de corte
-Demo Mode builds its sample traffic with the capture engine (scapy), which isn't available right now. Opening a capture file still works.⏎⏎Run Repair now to install it? ¦ Le mode démo construit son trafic d'exemple avec le moteur de capture (scapy), qui n'est pas disponible pour l'instant. L'ouverture d'un fichier de capture fonctionne toujours.⏎⏎Lancer la réparation maintenant pour l'installer ? ¦ El modo demo crea su tráfico de ejemplo con el motor de captura (scapy), que ahora no está disponible. Abrir un archivo de captura sigue funcionando.⏎⏎¿Ejecutar la reparación ahora para instalarlo?
-Reinstall the packet capture engine (scapy) and the optional packages you installed, into MiniWireshark's own packages folder? This needs an Internet connection and may take a minute. Your Python is not changed. MiniWireshark keeps running. ¦ Réinstaller le moteur de capture (scapy) et les paquets facultatifs que vous avez installés, dans le dossier de paquets de MiniWireshark ? Il faut une connexion Internet et cela peut prendre une minute. Votre Python n'est pas modifié. MiniWireshark continue de fonctionner. ¦ ¿Reinstalar el motor de captura (scapy) y los paquetes opcionales que instaló, en la carpeta de paquetes propia de MiniWireshark? Necesita conexión a Internet y puede tardar un minuto. Su Python no cambia. MiniWireshark sigue funcionando.
+Demo Mode builds its sample traffic with the capture engine (scapy), which isn't available right now. Opening a capture file still works.⏎⏎Run Repair now to install it? ¦ Le mode démo construit son trafic d'exemple avec le moteur de capture (scapy), qui n'est pas disponible pour l'instant. L'ouverture d'un fichier de capture fonctionne toujours.⏎⏎Lancer la réparation maintenant pour l'installer ? ¦ El modo demo crea su tráfico de ejemplo con el motor de captura (scapy), que ahora no está disponible. Abrir un archivo de captura sigue funcionando.⏎⏎¿Ejecutar la reparación ahora para instalarlo?
+Reinstall the packet capture engine (scapy) and the optional packages you installed, into MiniWireshark's own packages folder? This needs an Internet connection and may take a minute. Your Python is not changed. MiniWireshark keeps running. ¦ Réinstaller le moteur de capture (scapy) et les paquets facultatifs que vous avez installés, dans le dossier de paquets de MiniWireshark ? Il faut une connexion Internet et cela peut prendre une minute. Votre Python n'est pas modifié. MiniWireshark continue de fonctionner. ¦ ¿Reinstalar el motor de captura (scapy) y los paquetes opcionales que instaló, en la carpeta de paquetes propia de MiniWireshark? Necesita conexión a Internet y puede tardar un minuto. Su Python no cambia. MiniWireshark sigue funcionando.
 Safe Mode ¦ Mode sans échec ¦ Modo seguro
 You asked for Safe Mode (--safe). ¦ Vous avez demandé le mode sans échec (--safe). ¦ Pidió el modo seguro (--safe).
-The last two starts didn't reach the main window, so this start uses Safe Mode. ¦ Les deux derniers démarrages n'ont pas atteint la fenêtre principale : ce démarrage utilise le mode sans échec. ¦ Los dos últimos inicios no llegaron a la ventana principal, así que este inicio usa el modo seguro.
+The last two starts didn't reach the main window, so this start uses Safe Mode. ¦ Les deux derniers démarrages n'ont pas atteint la fenêtre principale : ce démarrage utilise le mode sans échec. ¦ Los dos últimos inicios no llegaron a la ventana principal, así que este inicio usa el modo seguro.
 Automatic capture, history, helpers and downloads are off for this session. Repair checks the usual causes. ¦ La capture automatique, l'historique, les assistants et les téléchargements sont désactivés pour cette session. La réparation vérifie les causes habituelles. ¦ La captura automática, el historial, los ayudantes y las descargas están desactivados en esta sesión. La reparación comprueba las causas habituales.
-The managed Python couldn't open its window, so MiniWireshark is using the Python you started it with. ¦ Le Python géré n'a pas pu ouvrir sa fenêtre : MiniWireshark utilise le Python avec lequel vous l'avez démarré. ¦ El Python gestionado no pudo abrir su ventana, así que MiniWireshark usa el Python con el que lo inició.
+The managed Python couldn't open its window, so MiniWireshark is using the Python you started it with. ¦ Le Python géré n'a pas pu ouvrir sa fenêtre : MiniWireshark utilise le Python avec lequel vous l'avez démarré. ¦ El Python gestionado no pudo abrir su ventana, así que MiniWireshark usa el Python con el que lo inició.
 Live capture is off because the capture engine (scapy) isn't available. Opening capture files still works, and Repair can fix it. ¦ La capture en direct est désactivée car le moteur de capture (scapy) n'est pas disponible. L'ouverture de fichiers de capture fonctionne toujours, et la réparation peut corriger cela. ¦ La captura en directo está desactivada porque el motor de captura (scapy) no está disponible. Abrir archivos de captura sigue funcionando y la reparación puede arreglarlo.
 Running on this Python ¦ Fonctionne sur ce Python ¦ Funciona con este Python
 Saving the session ¦ Enregistrement de la session ¦ Guardando la sesión
@@ -33255,7 +34640,7 @@ Clear the sort ¦ Annuler le tri ¦ Quitar el orden
 Export this table… ¦ Exporter ce tableau… ¦ Exportar esta tabla…
 Export this table ¦ Exporter ce tableau ¦ Exportar esta tabla
 Exporting the table ¦ Exportation du tableau ¦ Exportando la tabla
-Sort column: {col} — Shift+Enter sorts, Alt+Down opens the column menu ¦ Colonne de tri : {col} — Maj+Entrée trie, Alt+Bas ouvre le menu des colonnes ¦ Columna de orden: {col} — Mayús+Intro ordena, Alt+Abajo abre el menú de columnas
+Sort column: {col} — Shift+Enter sorts, Alt+Down opens the column menu ¦ Colonne de tri : {col} — Maj+Entrée trie, Alt+Bas ouvre le menu des colonnes ¦ Columna de orden: {col} — Mayús+Intro ordena, Alt+Abajo abre el menú de columnas
 Sorted by {col} ¦ Trié par {col} ¦ Ordenado por {col}
 This table can't be sorted. ¦ Ce tableau ne peut pas être trié. ¦ Esta tabla no se puede ordenar.
 Sort by ¦ Trier par ¦ Ordenar por
@@ -33286,7 +34671,7 @@ Copy remote address ¦ Copier l'adresse distante ¦ Copiar la dirección remota
 Copy name ¦ Copier le nom ¦ Copiar el nombre
 No websites match these filters. ¦ Aucun site web ne correspond à ces filtres. ¦ Ningún sitio web coincide con estos filtros.
 No websites yet. Names appear when a device looks one up or connects. ¦ Aucun site web pour l'instant. Les noms apparaissent quand un appareil en recherche un ou s'y connecte. ¦ Aún no hay sitios web. Los nombres aparecen cuando un dispositivo busca uno o se conecta.
-Group by: ¦ Regrouper par : ¦ Agrupar por:
+Group by: ¦ Regrouper par : ¦ Agrupar por:
 None ¦ Aucun ¦ Ninguno
 No connections match these filters. ¦ Aucune connexion ne correspond à ces filtres. ¦ Ninguna conexión coincide con estos filtros.
 No connections in this view. Short ones are hidden in Beginner. ¦ Aucune connexion dans cette vue. Les connexions courtes sont masquées en mode Débutant. ¦ No hay conexiones en esta vista. Las cortas se ocultan en modo Principiante.
@@ -33297,12 +34682,12 @@ time server ¦ serveur de temps ¦ servidor de hora
 Name hidden (encrypted DNS + QUIC) ¦ Nom masqué (DNS chiffré + QUIC) ¦ Nombre oculto (DNS cifrado + QUIC)
 Name hidden by ECH (encrypted hello) ¦ Nom masqué par ECH (hello chiffré) ¦ Nombre oculto por ECH (hello cifrado)
 Contacted directly (no name looked up) ¦ Contacté directement (aucun nom recherché) ¦ Contactado directamente (no se buscó ningún nombre)
-Provider unknown: the offline provider database is off. Turn on “Offline country/provider database” in Settings → Privacy. ¦ Fournisseur inconnu : la base de fournisseurs hors ligne est désactivée. Activez « Base pays/fournisseur hors ligne » dans Paramètres → Confidentialité. ¦ Proveedor desconocido: la base de datos de proveedores sin conexión está desactivada. Active «Base de datos de país/proveedor sin conexión» en Ajustes → Privacidad.
+Provider unknown: the offline provider database is off. Turn on “Offline country/provider database” in Settings → Privacy. ¦ Fournisseur inconnu : la base de fournisseurs hors ligne est désactivée. Activez « Base pays/fournisseur hors ligne » dans Paramètres → Confidentialité. ¦ Proveedor desconocido: la base de datos de proveedores sin conexión está desactivada. Active «Base de datos de país/proveedor sin conexión» en Ajustes → Privacidad.
 Device using a private Wi-Fi address ¦ Appareil avec une adresse Wi-Fi privée ¦ Dispositivo con una dirección Wi-Fi privada
 Device without a network address (self-assigned 169.254) ¦ Appareil sans adresse réseau (169.254 auto-attribuée) ¦ Dispositivo sin dirección de red (169.254 autoasignada)
 Internet host ¦ Hôte Internet ¦ Equipo de Internet
-No Internet hosts yet. They appear when a device talks to a public address. ¦ Aucun hôte Internet pour l'instant. Ils apparaissent quand un appareil communique avec une adresse publique. ¦ Aún no hay hosts de Internet. Aparecen cuando un dispositivo habla con una dirección pública.
-Search: ¦ Rechercher : ¦ Buscar:
+No Internet hosts yet. They appear when a device talks to a public address. ¦ Aucun hôte Internet pour l'instant. Ils apparaissent quand un appareil communique avec une adresse publique. ¦ Aún no hay equipos de Internet. Aparecen cuando un dispositivo habla con una dirección pública.
+Search: ¦ Rechercher : ¦ Buscar:
 More ¦ Plus ¦ Más
 No alerts match these filters. ¦ Aucune alerte ne correspond à ces filtres. ¦ Ninguna alerta coincide con estos filtros.
 Show all ¦ Tout afficher ¦ Mostrar todo
@@ -33312,7 +34697,7 @@ Only this session is shown. Turn on History to keep earlier days. ¦ Seule cette
 History settings ¦ Réglages de l'historique ¦ Ajustes del historial
 Nothing in this view yet. ¦ Rien dans cette vue pour l'instant. ¦ Aún no hay nada en esta vista.
 Jump to now ¦ Revenir au présent ¦ Ir al momento actual
-Show only: ¦ Afficher seulement : ¦ Mostrar solo:
+Show only: ¦ Afficher seulement : ¦ Mostrar solo:
 INTERNET HOSTS — public Internet addresses your devices talked to. These are never devices on your network — they live somewhere out on the Internet. ¦ HÔTES INTERNET — adresses Internet publiques avec lesquelles vos appareils ont communiqué. Ce ne sont jamais des appareils de votre réseau — ils sont quelque part sur Internet. ¦ EQUIPOS DE INTERNET — direcciones públicas de Internet con las que hablaron sus dispositivos. Nunca son dispositivos de su red — están en algún lugar de Internet.
 Hides the technical Connections, Internet hosts, Packets and Sources tabs and the advanced filter fields. Nothing is removed — switch this off any time to see everything. ¦ Masque les onglets techniques Connexions, Hôtes Internet, Paquets et Sources ainsi que les filtres avancés. Rien n'est supprimé — désactivez à tout moment pour tout voir. ¦ Oculta las pestañas técnicas Conexiones, Equipos de Internet, Paquetes y Fuentes y los filtros avanzados. No se elimina nada — desactívelo cuando quiera para verlo todo.
 Beginner shows the essentials. Advanced adds the Connections, Internet hosts, Packets and Sources tabs, technical columns and filter expressions. Same data either way. ¦ Débutant montre l'essentiel. Avancé ajoute les onglets Connexions, Hôtes Internet, Paquets et Sources, les colonnes techniques et les expressions de filtre. Mêmes données dans les deux cas. ¦ Principiante muestra lo esencial. Avanzado añade las pestañas Conexiones, Equipos de Internet, Paquetes y Fuentes, columnas técnicas y expresiones de filtro. Los mismos datos en ambos casos.
@@ -33344,16 +34729,16 @@ No messages yet. ¦ Aucun message pour l'instant. ¦ Aún no hay mensajes.
 What the capture is doing. Click for Diagnostics. ¦ Ce que fait la capture. Cliquez pour les diagnostics. ¦ Lo que está haciendo la captura. Haga clic para ver el diagnóstico.
 MiniWireshark health ¦ État de MiniWireshark ¦ Estado de MiniWireshark
 Startup history… ¦ Historique des démarrages… ¦ Historial de inicios…
-Network: not identified yet. ¦ Réseau : pas encore identifié. ¦ Red: aún sin identificar.
-Network: ¦ Réseau : ¦ Red:
+Network: not identified yet. ¦ Réseau : pas encore identifié. ¦ Red: aún sin identificar.
+Network: ¦ Réseau : ¦ Red:
 unnamed ¦ sans nom ¦ sin nombre
 trusted (yours) ¦ de confiance (le vôtre) ¦ de confianza (la suya)
 not marked as yours ¦ non marqué comme le vôtre ¦ no marcada como suya
-Sent by MiniWireshark in the last 10 minutes: ¦ Envoyé par MiniWireshark ces 10 dernières minutes : ¦ Enviado por MiniWireshark en los últimos 10 minutos:
+Sent by MiniWireshark in the last 10 minutes: ¦ Envoyé par MiniWireshark ces 10 dernières minutes : ¦ Enviado por MiniWireshark en los últimos 10 minutos:
 Nothing was sent in the last 10 minutes. ¦ Rien n'a été envoyé ces 10 dernières minutes. ¦ No se envió nada en los últimos 10 minutos.
-What this computer cannot see: ¦ Ce que cet ordinateur ne peut pas voir : ¦ Lo que este equipo no puede ver:
+What this computer cannot see: ¦ Ce que cet ordinateur ne peut pas voir : ¦ Lo que este equipo no puede ver:
 No known blind spots right now. ¦ Aucun angle mort connu pour l'instant. ¦ Ningún punto ciego conocido por ahora.
-What can I see from here? ¦ Que puis-je voir d'ici ? ¦ ¿Qué puedo ver desde aquí?
+What can I see from here? ¦ Que puis-je voir d'ici ? ¦ ¿Qué puedo ver desde aquí?
 Keep open ¦ Garder ouvert ¦ Mantener abierta
 Show in the inspector ¦ Afficher dans l'inspecteur ¦ Mostrar en el inspector
 capture file ¦ fichier de capture ¦ archivo de captura
@@ -33364,9 +34749,9 @@ This device is no longer listed (it expired, or the data was cleared). ¦ Cet ap
 This item is no longer listed (it expired, or the data was cleared or replaced). ¦ Cet élément n'est plus dans la liste (il a expiré, ou les données ont été effacées ou remplacées). ¦ Este elemento ya no está en la lista (caducó o los datos se borraron o se reemplazaron).
 Open it ¦ L'ouvrir ¦ Abrirlo
 Paused while the pointer is over the list — move it away to resume ¦ En pause tant que le pointeur est sur la liste — éloignez-le pour reprendre ¦ En pausa mientras el puntero está sobre la lista: apártelo para continuar
-Start here ¦ Commencer ici ¦ Empieza aquí
+Start here ¦ Commencer ici ¦ Empiece aquí
 The device list ¦ La liste des appareils ¦ La lista de dispositivos
-How we know column ¦ La colonne « Comment on le sait » ¦ La columna «Cómo lo sabemos»
+How we know column ¦ La colonne « Comment on le sait » ¦ La columna «Cómo lo sabemos»
 The state line ¦ La ligne d'état ¦ La línea de estado
 What this computer can see ¦ Ce que cet ordinateur peut voir ¦ Lo que este equipo puede ver
 The alert list ¦ La liste des alertes ¦ La lista de alertas
@@ -33398,8 +34783,8 @@ Back and forward ¦ Retour et avance ¦ Atrás y adelante
 Tables ¦ Tableaux ¦ Tablas
 A table ¦ Un tableau ¦ Una tabla
 Workspaces ¦ Espaces de travail ¦ Espacios de trabajo
-Explanations (the ? button) ¦ Explications (le bouton ?) ¦ Explicaciones (el botón ?)
-The ? button ¦ Le bouton ? ¦ El botón ?
+Explanations (the ? button) ¦ Explications (le bouton ?) ¦ Explicaciones (el botón ?)
+The What's this? button ¦ Le bouton « Qu'est-ce que c'est ? » ¦ El botón «¿Qué es esto?»
 Keyboard map ¦ Raccourcis clavier ¦ Mapa del teclado
 ARP ¦ ARP ¦ ARP
 Glossary A–Z ¦ Glossaire A–Z ¦ Glosario A–Z
@@ -33420,51 +34805,51 @@ Why some information may be missing ¦ Pourquoi certaines informations peuvent m
 About ¦ À propos ¦ Acerca de
 You opened a device. A 1-minute tour shows how to find out what it is. ¦ Vous avez ouvert un appareil. Une visite d'une minute montre comment savoir ce que c'est. ¦ Ha abierto un dispositivo. Un recorrido de un minuto muestra cómo averiguar qué es.
 The card ¦ La fiche ¦ La ficha
-Every fact MiniWireshark has about the device, each with its evidence mark: ◉ seen in a packet, ◌ a reasonable guess. ¦ Tout ce que MiniWireshark sait de l'appareil, chaque fait avec sa marque de preuve : ◉ vu dans un paquet, ◌ une supposition raisonnable. ¦ Todo lo que MiniWireshark sabe del dispositivo, cada dato con su marca de evidencia: ◉ visto en un paquete, ◌ una suposición razonable.
+Every fact MiniWireshark has about the device, each with its evidence mark: ◉ seen in a packet, ◌ a reasonable guess. ¦ Tout ce que MiniWireshark sait de l'appareil, chaque fait avec sa marque de preuve : ◉ vu dans un paquet, ◌ une supposition raisonnable. ¦ Todo lo que MiniWireshark sabe del dispositivo, cada dato con su marca de evidencia: ◉ visto en un paquete, ◌ una suposición razonable.
 Name it ¦ Nommez-le ¦ Póngale nombre
 Right-click it → Rename, or mark it as yours. Names stay on this computer. ¦ Clic droit → Renommer, ou marquez-le comme le vôtre. Les noms restent sur cet ordinateur. ¦ Clic derecho → Cambiar nombre, o márquelo como suyo. Los nombres se quedan en este equipo.
 The Inspector ¦ L'inspecteur ¦ El inspector
-Press F2: the Inspector shows each claim and the packets that prove it. ¦ Appuyez sur F2 : l'inspecteur montre chaque affirmation et les paquets qui la prouvent. ¦ Pulse F2: el inspector muestra cada afirmación y los paquetes que la prueban.
-Still not sure? ¦ Toujours pas sûr ? ¦ ¿Aún no está seguro?
-Unknown means not seen either way. Leave it running a while: phones, TVs and printers announce themselves (mDNS, SSDP, DHCP). ¦ Inconnu signifie que rien n'a été vu dans un sens ou dans l'autre. Laissez tourner un moment : téléphones, téléviseurs et imprimantes s'annoncent (mDNS, SSDP, DHCP). ¦ Desconocido significa que no se ha visto nada en ningún sentido. Déjelo funcionar un rato: teléfonos, televisores e impresoras se anuncian (mDNS, SSDP, DHCP).
+Press F2: the Inspector shows each claim and the packets that prove it. ¦ Appuyez sur F2 : l'inspecteur montre chaque affirmation et les paquets qui la prouvent. ¦ Pulse F2: el inspector muestra cada afirmación y los paquetes que la prueban.
+Still not sure? ¦ Toujours pas sûr ? ¦ ¿Aún no está seguro?
+Unknown means not seen either way. Leave it running a while: phones, TVs and printers announce themselves (mDNS, SSDP, DHCP). ¦ Inconnu signifie que rien n'a été vu dans un sens ou dans l'autre. Laissez tourner un moment : téléphones, téléviseurs et imprimantes s'annoncent (mDNS, SSDP, DHCP). ¦ Desconocido significa que no se ha visto nada en ningún sentido. Déjelo funcionar un rato: teléfonos, televisores e impresoras se anuncian (mDNS, SSDP, DHCP).
 A warning was raised. A 1-minute tour shows how to read it. ¦ Un avertissement a été émis. Une visite d'une minute montre comment le lire. ¦ Se ha emitido una advertencia. Un recorrido de un minuto muestra cómo leerla.
 Read the reason ¦ Lisez la raison ¦ Lea el motivo
-Each alert says what was seen, in one line. It means “worth a look”, never “hacked”. ¦ Chaque alerte dit ce qui a été vu, en une ligne. Elle veut dire « à regarder », jamais « piraté ». ¦ Cada alerta dice lo que se vio, en una línea. Significa «vale la pena mirarlo», nunca «hackeado».
+Each alert says what was seen, in one line. It means “worth a look”, never “hacked”. ¦ Chaque alerte dit ce qui a été vu, en une ligne. Elle veut dire « à regarder », jamais « piraté ». ¦ Cada alerta dice lo que se vio, en una línea. Significa «vale la pena mirarlo», nunca «hackeado».
 What it usually means ¦ Ce que cela veut dire d'habitude ¦ Lo que suele significar
-The ? button (F1) adds what this kind usually means and what to check, under the list. ¦ Le bouton ? (F1) ajoute sous la liste ce que ce type veut dire d'habitude et quoi vérifier. ¦ El botón ? (F1) añade bajo la lista lo que suele significar este tipo y qué comprobar.
+“What's this?” (F1) adds what this kind usually means and what to check, under the list. ¦ « Qu'est-ce que c'est ? » (F1) ajoute sous la liste ce que ce type veut dire d'habitude et quoi vérifier. ¦ «¿Qué es esto?» (F1) añade bajo la lista lo que suele significar este tipo y qué comprobar.
 Check, then decide ¦ Vérifiez, puis décidez ¦ Compruebe y luego decida
 Open it for innocent explanations and the packets behind it. Acknowledge it when you've looked, or mute the kind. ¦ Ouvrez-la pour voir les explications innocentes et les paquets à l'origine. Marquez-la comme vue une fois vérifiée, ou mettez ce type en sourdine. ¦ Ábrala para ver explicaciones inocentes y los paquetes que hay detrás. Márquela como vista cuando la haya revisado, o silencie ese tipo.
 Full Power is on. A 1-minute tour shows what it adds. ¦ La pleine puissance est activée. Une visite d'une minute montre ce qu'elle ajoute. ¦ La potencia máxima está activada. Un recorrido de un minuto muestra lo que añade.
 Each connection is followed in more depth. It never decrypts HTTPS or reads passwords. ¦ Chaque connexion est suivie plus en détail. Elle ne déchiffre jamais le HTTPS et ne lit jamais les mots de passe. ¦ Cada conexión se sigue con más detalle. Nunca descifra HTTPS ni lee contraseñas.
-Every conversation, who to where; double-click one for its details. ¦ Chaque conversation, qui vers où ; double-cliquez pour les détails. ¦ Cada conversación, quién hacia dónde; haga doble clic para ver los detalles.
-The packets themselves, with filter expressions; proof chips elsewhere open them here. ¦ Les paquets eux-mêmes, avec des expressions de filtre ; les puces de preuve ailleurs les ouvrent ici. ¦ Los paquetes en sí, con expresiones de filtro; las marcas de prueba de otras partes los abren aquí.
+Every conversation, who to where; double-click one for its details. ¦ Chaque conversation, qui vers où ; double-cliquez pour les détails. ¦ Cada conversación, quién hacia dónde; haga doble clic para ver los detalles.
+The packets themselves, with filter expressions; proof chips elsewhere open them here. ¦ Les paquets eux-mêmes, avec des expressions de filtre ; les puces de preuve ailleurs les ouvrent ici. ¦ Los paquetes en sí, con expresiones de filtro; las marcas de prueba de otras partes los abren aquí.
 Observed ¦ Observé ¦ Observado
 Seen directly in a packet (you can open that packet). ¦ Vu directement dans un paquet (vous pouvez ouvrir ce paquet). ¦ Visto directamente en un paquete (puede abrir ese paquete).
 Reported ¦ Signalé ¦ Informado
 Reported by another system you connected (for example your Pi-hole), not seen by this computer itself. ¦ Signalé par un autre système que vous avez connecté (par exemple votre Pi-hole), pas vu par cet ordinateur lui-même. ¦ Informado por otro sistema que conectó (por ejemplo su Pi-hole), no visto por este equipo.
 Correlated ¦ Corrélé ¦ Correlacionado
 Inferred ¦ Déduit ¦ Deducido
-A reasonable guess. It could be wrong; the reasons are listed. ¦ Une supposition raisonnable. Elle peut être fausse ; les raisons sont indiquées. ¦ Una suposición razonable. Puede ser errónea; se indican los motivos.
+A reasonable guess. It could be wrong; the reasons are listed. ¦ Une supposition raisonnable. Elle peut être fausse ; les raisons sont indiquées. ¦ Una suposición razonable. Puede ser errónea; se indican los motivos.
 Nothing seen either way. Not seeing something does not mean it didn't happen. ¦ Rien de vu dans un sens ou dans l'autre. Ne pas voir quelque chose ne veut pas dire que cela n'a pas eu lieu. ¦ No se ha visto nada en ningún sentido. No ver algo no significa que no haya ocurrido.
-Several independent local signals agree: it sent traffic of its own and its identity comes from more than one source. ¦ Plusieurs signaux locaux indépendants concordent : il a envoyé son propre trafic et son identité vient de plus d'une source. ¦ Varias señales locales independientes coinciden: envió tráfico propio y su identidad procede de más de una fuente.
+Several independent local signals agree: it sent traffic of its own and its identity comes from more than one source. ¦ Plusieurs signaux locaux indépendants concordent : il a envoyé son propre trafic et son identité vient de plus d'une source. ¦ Varias señales locales independientes coinciden: envió tráfico propio y su identidad procede de más de una fuente.
 It sent traffic, but its name or type comes from one source only. ¦ Il a envoyé du trafic, mais son nom ou son type ne vient que d'une source. ¦ Envió tráfico, pero su nombre o tipo procede de una sola fuente.
 Only a little evidence so far, for example an address seen in someone else's traffic. More will come as it talks. ¦ Peu d'indices pour l'instant, par exemple une adresse vue dans le trafic d'un autre. Il y en aura plus à mesure qu'il communique. ¦ Pocas pruebas por ahora, por ejemplo una dirección vista en el tráfico de otro. Habrá más a medida que se comunique.
-Nothing yet proves it is a real device on your network; it may be a passing address. ¦ Rien ne prouve encore que c'est un vrai appareil de votre réseau ; ce peut être une adresse de passage. ¦ Nada demuestra aún que sea un dispositivo real de su red; puede ser una dirección de paso.
+Nothing yet proves it is a real device on your network; it may be a passing address. ¦ Rien ne prouve encore que c'est un vrai appareil de votre réseau ; ce peut être une adresse de passage. ¦ Nada demuestra aún que sea un dispositivo real de su red; puede ser una dirección de paso.
 Active ¦ Actif ¦ Activo
 Sent something in the last few minutes. ¦ A envoyé quelque chose ces dernières minutes. ¦ Envió algo en los últimos minutos.
 Still here, but quiet for a couple of minutes (phones and smart devices sleep a lot). ¦ Toujours là, mais silencieux depuis quelques minutes (téléphones et objets connectés dorment beaucoup). ¦ Sigue aquí, pero en silencio desde hace un par de minutos (los teléfonos y dispositivos inteligentes duermen mucho).
 Not heard from for a while. It may be switched off, asleep, or out of range. ¦ Pas de nouvelles depuis un moment. Il est peut-être éteint, en veille ou hors de portée. ¦ Sin noticias desde hace un rato. Puede estar apagado, en reposo o fuera de alcance.
-Not seen for a long time; kept so you can see its history. ¦ Pas vu depuis longtemps ; conservé pour que vous puissiez voir son historique. ¦ No se ve desde hace mucho; se conserva para que pueda ver su historial.
+Not seen for a long time; kept so you can see its history. ¦ Pas vu depuis longtemps ; conservé pour que vous puissiez voir son historique. ¦ No se ve desde hace mucho; se conserva para que pueda ver su historial.
 Usually a phone, laptop or gadget of someone in the house, or a guest joining the Wi-Fi. ¦ D'habitude un téléphone, un portable ou un gadget de quelqu'un de la maison, ou un invité qui rejoint le Wi-Fi. ¦ Normalmente un teléfono, portátil o aparato de alguien de la casa, o un invitado que se une al Wi-Fi.
-Sometimes a router restart or a device with two network cards; rarely, a machine trying to sit between devices and the router. ¦ Parfois un redémarrage du routeur ou un appareil à deux cartes réseau ; rarement, une machine qui tente de se placer entre les appareils et le routeur. ¦ A veces un reinicio del router o un dispositivo con dos tarjetas de red; rara vez, una máquina que intenta situarse entre los dispositivos y el router.
+Sometimes a router restart or a device with two network cards; rarely, a machine trying to sit between devices and the router. ¦ Parfois un redémarrage du routeur ou un appareil à deux cartes réseau ; rarement, une machine qui tente de se placer entre les appareils et le routeur. ¦ A veces un reinicio del router o un dispositivo con dos tarjetas de red; rara vez, una máquina que intenta situarse entre los dispositivos y el router.
 Usually a router restart, firmware update or a replaced router. ¦ D'habitude un redémarrage du routeur, une mise à jour du micrologiciel ou un routeur remplacé. ¦ Normalmente un reinicio del router, una actualización de firmware o un router sustituido.
 Usually a second router or access point handing out addresses by mistake. ¦ D'habitude un deuxième routeur ou point d'accès qui distribue des adresses par erreur. ¦ Normalmente un segundo router o punto de acceso que reparte direcciones por error.
 Usually an update, a backup, streaming or a video call. ¦ D'habitude une mise à jour, une sauvegarde, du streaming ou un appel vidéo. ¦ Normalmente una actualización, una copia de seguridad, streaming o una videollamada.
-Usually a quiet gadget that hasn't said much yet; confidence grows as it talks. ¦ D'habitude un gadget discret qui n'a pas encore dit grand-chose ; la confiance augmente à mesure qu'il communique. ¦ Normalmente un aparato discreto que aún no ha dicho mucho; la confianza crece a medida que se comunica.
+Usually a quiet gadget that hasn't said much yet; confidence grows as it talks. ¦ D'habitude un gadget discret qui n'a pas encore dit grand-chose ; la confiance augmente à mesure qu'il communique. ¦ Normalmente un aparato discreto que aún no ha dicho mucho; la confianza crece a medida que se comunica.
 Usually weak Wi-Fi or power saving on the device. ¦ D'habitude un Wi-Fi faible ou l'économie d'énergie de l'appareil. ¦ Normalmente un Wi-Fi débil o el ahorro de energía del dispositivo.
 Usually two devices set to the same fixed address, or a device that kept an old lease. ¦ D'habitude deux appareils réglés sur la même adresse fixe, ou un appareil qui a gardé un ancien bail. ¦ Normalmente dos dispositivos con la misma dirección fija, o uno que conservó una concesión antigua.
 Usually a VPN, a new router setting or an app with its own DNS. ¦ D'habitude un VPN, un nouveau réglage du routeur ou une application avec son propre DNS. ¦ Normalmente una VPN, un nuevo ajuste del router o una aplicación con su propio DNS.
-Usually a provider or router hiccup; sometimes an app asking for names that don't exist. ¦ D'habitude un raté du fournisseur ou du routeur ; parfois une application qui demande des noms inexistants. ¦ Normalmente un fallo del proveedor o del router; a veces una aplicación que pide nombres que no existen.
+Usually a provider or router hiccup; sometimes an app asking for names that don't exist. ¦ D'habitude un raté du fournisseur ou du routeur ; parfois une application qui demande des noms inexistants. ¦ Normalmente un fallo del proveedor o del router; a veces una aplicación que pide nombres que no existen.
 Usually your provider's DNS being slow at the moment. ¦ D'habitude le DNS de votre fournisseur qui est lent en ce moment. ¦ Normalmente el DNS de su proveedor, lento en este momento.
 Usually browsers, VPNs or apps with their own DNS. ¦ D'habitude des navigateurs, des VPN ou des applications avec leur propre DNS. ¦ Normalmente navegadores, VPN o aplicaciones con su propio DNS.
 Usually updates, cloud sync or peer-to-peer apps. ¦ D'habitude des mises à jour, une synchronisation cloud ou des applications pair à pair. ¦ Normalmente actualizaciones, sincronización en la nube o aplicaciones entre pares.
@@ -33472,14 +34857,14 @@ Usually browsers, games or updates opening many connections at once. ¦ D'habitu
 Usually a photo backup, a video upload or a call. ¦ D'habitude une sauvegarde de photos, l'envoi d'une vidéo ou un appel. ¦ Normalmente una copia de fotos, la subida de un vídeo o una llamada.
 Usually an update, a game download or streaming. ¦ D'habitude une mise à jour, le téléchargement d'un jeu ou du streaming. ¦ Normalmente una actualización, la descarga de un juego o streaming.
 Usually a service refusing connections, a firewall or an ad-blocker. ¦ D'habitude un service qui refuse les connexions, un pare-feu ou un bloqueur de publicités. ¦ Normalmente un servicio que rechaza conexiones, un cortafuegos o un bloqueador de anuncios.
-Usually something you just enabled: file sharing, casting, a printer. ¦ D'habitude quelque chose que vous venez d'activer : partage de fichiers, diffusion, imprimante. ¦ Normalmente algo que acaba de activar: compartir archivos, enviar a la pantalla, una impresora.
+Usually something you just enabled: file sharing, casting, a printer. ¦ D'habitude quelque chose que vous venez d'activer : partage de fichiers, diffusion, imprimante. ¦ Normalmente algo que acaba de activar: compartir archivos, enviar a la pantalla, una impresora.
 Usually older devices or simple home gear that doesn't encrypt. ¦ D'habitude des appareils anciens ou du matériel domestique simple qui ne chiffre pas. ¦ Normalmente dispositivos antiguos o equipos domésticos sencillos que no cifran.
 Usually remote-desktop or SSH you set up on purpose. ¦ D'habitude un bureau à distance ou un SSH que vous avez configuré exprès. ¦ Normalmente un escritorio remoto o SSH que configuró a propósito.
 Usually a content network or cloud service hosted abroad. ¦ D'habitude un réseau de diffusion de contenu ou un service cloud hébergé à l'étranger. ¦ Normalmente una red de contenidos o un servicio en la nube alojado en el extranjero.
 Usually a misbehaving device or a network cable loop. ¦ D'habitude un appareil qui se comporte mal ou une boucle de câble réseau. ¦ Normalmente un dispositivo que funciona mal o un bucle de cable de red.
 Usually a network scanner you ran yourself, or a device's own discovery feature. ¦ D'habitude un scanner réseau que vous avez lancé vous-même, ou la fonction de découverte d'un appareil. ¦ Normalmente un escáner de red que ejecutó usted mismo, o la función de descubrimiento de un dispositivo.
 Usually a second router, a mesh node or a shared connection (phone hotspot, VM host). ¦ D'habitude un deuxième routeur, un nœud maillé ou une connexion partagée (point d'accès du téléphone, hôte de machines virtuelles). ¦ Normalmente un segundo router, un nodo de malla o una conexión compartida (punto de acceso del teléfono, anfitrión de máquinas virtuales).
-Usually a shared server or an old list entry; sometimes a link to a site known for trouble. ¦ D'habitude un serveur partagé ou une ancienne entrée de liste ; parfois un lien vers un site connu pour poser problème. ¦ Normalmente un servidor compartido o una entrada antigua de la lista; a veces un enlace a un sitio conocido por dar problemas.
+Usually a shared server or an old list entry; sometimes a link to a site known for trouble. ¦ D'habitude un serveur partagé ou une ancienne entrée de liste ; parfois un lien vers un site connu pour poser problème. ¦ Normalmente un servidor compartido o una entrada antigua de la lista; a veces un enlace a un sitio conocido por dar problemas.
 Whether the Internet answers from here, measured passively from your own traffic. ¦ Si Internet répond d'ici, mesuré passivement à partir de votre propre trafic. ¦ Si Internet responde desde aquí, medido de forma pasiva con su propio tráfico.
 What MiniWireshark is listening to right now. ¦ Ce que MiniWireshark écoute en ce moment. ¦ Lo que MiniWireshark está escuchando ahora mismo.
 Devices that sent something in the last few minutes. ¦ Les appareils qui ont envoyé quelque chose ces dernières minutes. ¦ Dispositivos que enviaron algo en los últimos minutos.
@@ -33488,7 +34873,7 @@ What is arriving from the Internet right now. ¦ Ce qui arrive d'Internet en ce 
 What is leaving for the Internet right now. ¦ Ce qui part vers Internet en ce moment. ¦ Lo que sale hacia Internet ahora mismo.
 How busy the network card is. ¦ À quel point la carte réseau est occupée. ¦ Lo ocupada que está la tarjeta de red.
 How quickly names (like example.com) are answered. ¦ À quelle vitesse les noms (comme example.com) obtiennent une réponse. ¦ Con qué rapidez se responden los nombres (como example.com).
-Unusual things worth a look; none means 'hacked'. ¦ Des choses inhabituelles à regarder ; aucune ne veut dire « piraté ». ¦ Cosas inusuales que vale la pena mirar; ninguna significa «hackeado».
+Unusual things worth a look; none means 'hacked'. ¦ Des choses inhabituelles à regarder ; aucune ne veut dire « piraté ». ¦ Cosas inusuales que vale la pena mirar; ninguna significa «hackeado».
 The device moving the most data right now. ¦ L'appareil qui échange le plus de données en ce moment. ¦ El dispositivo que mueve más datos ahora mismo.
 The website most looked up or connected to. ¦ Le site web le plus recherché ou contacté. ¦ El sitio web más consultado o al que más se conecta.
 How long this capture has been running. ¦ Depuis combien de temps cette capture tourne. ¦ Cuánto tiempo lleva en marcha esta captura.
@@ -33507,29 +34892,29 @@ Show all results ¦ Afficher tous les résultats ¦ Mostrar todos los resultados
 1 result. Double-click or press Enter to open it. ¦ 1 résultat. Double-cliquez ou appuyez sur Entrée pour l'ouvrir. ¦ 1 resultado. Haga doble clic o pulse Intro para abrirlo.
 No matches. Try a tab, a setting, a device or an action. ¦ Aucun résultat. Essayez un onglet, un paramètre, un appareil ou une action. ¦ Sin resultados. Pruebe una pestaña, un ajuste, un dispositivo o una acción.
 No changes yet ¦ Aucune modification pour l'instant ¦ Aún no hay cambios
-Save changes? ¦ Enregistrer les modifications ? ¦ ¿Guardar los cambios?
-Save your changes before closing?⏎⏎Yes saves them. No closes without saving. Cancel keeps this window open. ¦ Enregistrer vos modifications avant de fermer ?⏎⏎Oui les enregistre. Non ferme sans enregistrer. Annuler garde cette fenêtre ouverte. ¦ ¿Guardar los cambios antes de cerrar?⏎⏎Sí los guarda. No cierra sin guardar. Cancelar deja esta ventana abierta.
-No matches. Tip: device:, site:, ip:, port: or alert: ¦ Aucun résultat. Astuce : device:, site:, ip:, port: ou alert: ¦ Sin resultados. Consejo: device:, site:, ip:, port: o alert:
+Save changes? ¦ Enregistrer les modifications ? ¦ ¿Guardar los cambios?
+Save your changes before closing?⏎⏎Yes saves them. No closes without saving. Cancel keeps this window open. ¦ Enregistrer vos modifications avant de fermer ?⏎⏎Oui les enregistre. Non ferme sans enregistrer. Annuler garde cette fenêtre ouverte. ¦ ¿Guardar los cambios antes de cerrar?⏎⏎Sí los guarda. No cierra sin guardar. Cancelar deja esta ventana abierta.
+No matches. Tip: device:, site:, ip:, port: or alert: ¦ Aucun résultat. Astuce : device:, site:, ip:, port: ou alert: ¦ Sin resultados. Consejo: device:, site:, ip:, port: o alert:
 Rename a workspace ¦ Renommer un espace de travail ¦ Cambiar el nombre de un espacio de trabajo
-Which workspace? ¦ Quel espace de travail ? ¦ ¿Qué espacio de trabajo?
-New name: ¦ Nouveau nom : ¦ Nuevo nombre:
+Which workspace? ¦ Quel espace de travail ? ¦ ¿Qué espacio de trabajo?
+New name: ¦ Nouveau nom : ¦ Nuevo nombre:
 Change them in Settings → Shortcuts. ¦ Modifiez-les dans Paramètres → Raccourcis. ¦ Cámbielos en Configuración → Atajos.
 Changed from default ¦ Paramètres modifiés ¦ Ajustes cambiados
 Delete a workspace ¦ Supprimer un espace de travail ¦ Eliminar un espacio de trabajo
 Delete a workspace… ¦ Supprimer un espace de travail… ¦ Eliminar un espacio de trabajo…
 Every setting you changed, each with its own Reset. ¦ Chaque paramètre que vous avez modifié, chacun avec sa propre réinitialisation. ¦ Cada ajuste que cambió, cada uno con su propio restablecimiento.
 Everything is at its default. ¦ Tout est à sa valeur par défaut. ¦ Todo está en su valor predeterminado.
-Explain inline (F1): write out what marks, states and alerts mean, right where they are ¦ Explications sur place (F1) : écrire ce que veulent dire les marques, les états et les alertes, à l'endroit même ¦ Explicar en el sitio (F1): escribir lo que significan las marcas, los estados y las alertas, justo donde están
+Explain inline (F1): write out what marks, states and alerts mean, right where they are ¦ Explications sur place (F1) : écrire ce que veulent dire les marques, les états et les alertes, à l'endroit même ¦ Explicar en el sitio (F1): escribir lo que significan las marcas, los estados y las alertas, justo donde están
 Rename a workspace… ¦ Renommer un espace de travail… ¦ Cambiar el nombre de un espacio de trabajo…
 Reset to default ¦ Rétablir la valeur par défaut ¦ Restablecer el valor predeterminado
 Save this view as a workspace… ¦ Enregistrer cette vue comme espace de travail… ¦ Guardar esta vista como espacio de trabajo…
-Search devices, names, MACs, IPs, vendors, websites, Internet hosts, countries, providers, alerts, timeline, settings and help — or Ctrl+K for anything. Tokens: device: site: ip: port: alert: ¦ Rechercher des appareils, noms, MAC, IP, fabricants, sites web, hôtes Internet, pays, fournisseurs, alertes, chronologie, paramètres et aide — ou Ctrl+K pour tout. Mots-clés : device: site: ip: port: alert: ¦ Buscar dispositivos, nombres, MAC, IP, fabricantes, sitios web, equipos de Internet, países, proveedores, alertas, cronología, ajustes y ayuda — o Ctrl+K para todo. Prefijos: device: site: ip: port: alert:
+Search devices, names, MACs, IPs, vendors, websites, Internet hosts, countries, providers, alerts, timeline, settings and help — or Ctrl+K for anything. Tokens: device: site: ip: port: alert: ¦ Rechercher des appareils, noms, MAC, IP, fabricants, sites web, hôtes Internet, pays, fournisseurs, alertes, chronologie, paramètres et aide — ou Ctrl+K pour tout. Mots-clés : device: site: ip: port: alert: ¦ Buscar dispositivos, nombres, MAC, IP, fabricantes, sitios web, equipos de Internet, países, proveedores, alertas, cronología, ajustes y ayuda — o Ctrl+K para todo. Prefijos: device: site: ip: port: alert:
 Search help ¦ Rechercher dans l'aide ¦ Buscar en la ayuda
 ✎  Changed from default ¦ ✎  Modifié par rapport au défaut ¦ ✎  Cambiado respecto al valor predeterminado
-Open: ¦ Ouvrir : ¦ Abrir:
+Open: ¦ Ouvrir : ¦ Abrir:
 🐢  The window fell behind a few times in the last minute. If it keeps happening, Settings → Performance → Low CPU can help. A freeze report is now being kept for Help → Diagnostics → Export debug bundle. ¦ 🐢  La fenêtre a pris du retard plusieurs fois au cours de la dernière minute. Si cela continue, Paramètres → Performances → Faible CPU peut aider. Un rapport de blocage est maintenant conservé pour Aide → Diagnostics → Exporter le paquet de débogage. ¦ 🐢  La ventana se retrasó varias veces en el último minuto. Si sigue pasando, Configuración → Rendimiento → Bajo uso de CPU puede ayudar. Ahora se guarda un informe de bloqueos para Ayuda → Diagnóstico → Exportar paquete de depuración.
 Explain inline on / off ¦ Explications sur place oui / non ¦ Explicaciones en el sitio sí / no
-Shows what marks, states and alerts mean right under them (the Inspector, the selected row of a table, the Dashboard cards). Off: they stay in tooltips. The ? button in the header and F1 switch it too. ¦ Affiche ce que veulent dire les marques, les états et les alertes juste en dessous (l'inspecteur, la ligne sélectionnée d'un tableau, les cartes du tableau de bord). Désactivé : elles restent dans les infobulles. Le bouton ? de l'en-tête et F1 l'activent aussi. ¦ Muestra lo que significan las marcas, los estados y las alertas justo debajo (el inspector, la fila seleccionada de una tabla, las tarjetas del panel). Desactivado: se quedan en las descripciones emergentes. El botón ? de la cabecera y F1 también lo cambian.
+Shows what marks, states and alerts mean right under them (the Inspector, the selected row of a table, the Dashboard cards). Off: they stay in tooltips. “What's this?” in the header and F1 switch it too. ¦ Affiche ce que veulent dire les marques, les états et les alertes juste en dessous (l'inspecteur, la ligne sélectionnée d'un tableau, les cartes du tableau de bord). Désactivé : elles restent dans les infobulles. « Qu'est-ce que c'est ? » de l'en-tête et F1 l'activent aussi. ¦ Muestra lo que significan las marcas, los estados y las alertas justo debajo (el inspector, la fila seleccionada de una tabla, las tarjetas del panel). Desactivado: se quedan en las descripciones emergentes. «¿Qué es esto?» de la cabecera y F1 también lo cambian.
 Write explanations out in place ¦ Écrire les explications sur place ¦ Escribir las explicaciones en el sitio
 %d blind spots ¦ %d angles morts ¦ %d puntos ciegos
 %d of 30 active minutes ¦ %d sur 30 minutes actives ¦ %d de 30 minutos activos
@@ -33542,13 +34927,13 @@ Write explanations out in place ¦ Écrire les explications sur place ¦ Escribi
 1 blind spot ¦ 1 angle mort ¦ 1 punto ciego
 1 open alert ¦ 1 alerte ouverte ¦ 1 alerta abierta
 1 warning to look at. ¦ 1 avertissement à regarder. ¦ 1 advertencia que revisar.
-A ranked list of explanations with the evidence for and against each. It is not a verdict: the top one is the best fit for what this computer can see ¦ Une liste classée d'explications, avec les indices pour et contre chacune. Ce n'est pas un verdict : la première est celle qui colle le mieux à ce que cet ordinateur peut voir ¦ Una lista ordenada de explicaciones, con las pruebas a favor y en contra de cada una. No es un veredicto: la primera es la que mejor encaja con lo que este equipo puede ver
+A ranked list of explanations with the evidence for and against each. It is not a verdict: the top one is the best fit for what this computer can see ¦ Une liste classée d'explications, avec les indices pour et contre chacune. Ce n'est pas un verdict : la première est celle qui colle le mieux à ce que cet ordinateur peut voir ¦ Una lista ordenada de explicaciones, con las pruebas a favor y en contra de cada una. No es un veredicto: la primera es la que mejor encaja con lo que este equipo puede ver
 Alerts you chose to look at later stay open in the Alerts tab. ¦ Les alertes que vous avez gardées pour plus tard restent ouvertes dans l'onglet Alertes. ¦ Las alertas que dejó para más tarde siguen abiertas en la pestaña Alertas.
 All reviewed. ¦ Tout est passé en revue. ¦ Todo revisado.
 Answer times (last hour) ¦ Temps de réponse (dernière heure) ¦ Tiempos de respuesta (última hora)
 Being on such a list doesn't mean a domain is malicious. ¦ Figurer sur une telle liste ne veut pas dire qu'un domaine est malveillant. ¦ Estar en una lista así no significa que un dominio sea malicioso.
 Can't tell right now. ¦ Impossible à dire pour l'instant. ¦ No se puede saber ahora mismo.
-Can't tell yet: MiniWireshark isn't watching. Press Start watching. ¦ Impossible à dire pour l'instant : MiniWireshark n'observe pas. Appuyez sur Commencer à observer. ¦ Aún no se puede saber: MiniWireshark no está observando. Pulse Empezar a observar.
+Can't tell yet: MiniWireshark isn't watching. Press Start watching. ¦ Impossible à dire pour l'instant : MiniWireshark n'observe pas. Appuyez sur Commencer à observer. ¦ Aún no se puede saber: MiniWireshark no está observando. Pulse Empezar a observar.
 Checking the router… ¦ Vérification du routeur… ¦ Comprobando el router…
 Copy chart data as CSV ¦ Copier les données du graphique en CSV ¦ Copiar los datos del gráfico como CSV
 Copy chart data as text ¦ Copier les données du graphique en texte ¦ Copiar los datos del gráfico como texto
@@ -33556,19 +34941,19 @@ Expected ¦ Attendu ¦ Esperado
 From here ¦ D'ici ¦ Desde aquí
 In the last hour ¦ Au cours de la dernière heure ¦ En la última hora
 In this file, last hour ¦ Dans ce fichier, dernière heure ¦ En este archivo, última hora
-Is anything wrong? ¦ Y a-t-il un problème ? ¦ ¿Algo va mal?
+Is anything wrong? ¦ Y a-t-il un problème ? ¦ ¿Algo va mal?
 Let MiniWireshark decide ¦ Laisser MiniWireshark décider ¦ Dejar que MiniWireshark decida
 Look later ¦ Voir plus tard ¦ Ver más tarde
 Maybe. %d alert(s) need a look ¦ Peut-être. %d alerte(s) à regarder ¦ Quizá. %d alerta(s) que revisar
 No category (an ordinary website) ¦ Pas de catégorie (un site ordinaire) ¦ Sin categoría (un sitio normal)
-No category: not on any list MiniWireshark has. ¦ Pas de catégorie : absent de toutes les listes de MiniWireshark. ¦ Sin categoría: no está en ninguna lista de MiniWireshark.
-No category: the tracker list is off (Settings → Privacy). CDNs are still marked. ¦ Pas de catégorie : la liste des traqueurs est désactivée (Paramètres → Vie privée). Les CDN restent signalés. ¦ Sin categoría: la lista de rastreadores está desactivada (Configuración → Privacidad). Los CDN siguen marcados.
-No more “%s” alerts for %s ¦ Plus d'alertes « %s » pour %s ¦ No más alertas «%s» para %s
+No category: not on any list MiniWireshark has. ¦ Pas de catégorie : absent de toutes les listes de MiniWireshark. ¦ Sin categoría: no está en ninguna lista de MiniWireshark.
+No category: the tracker list is off (Settings → Privacy). CDNs are still marked. ¦ Pas de catégorie : la liste des traqueurs est désactivée (Paramètres → Vie privée). Les CDN restent signalés. ¦ Sin categoría: la lista de rastreadores está desactivada (Configuración → Privacidad). Los CDN siguen marcados.
+No more “%s” alerts for %s ¦ Plus d'alertes « %s » pour %s ¦ No más alertas «%s» para %s
 No open alerts to review. ¦ Aucune alerte ouverte à passer en revue. ¦ No hay alertas abiertas que revisar.
 No problem seen ¦ Aucun problème vu ¦ No se ha visto ningún problema
 No single device stands out. ¦ Aucun appareil ne se détache. ¦ Ningún dispositivo destaca.
 No. The Internet and website lookups answer normally ¦ Non. Internet et les recherches de sites répondent normalement ¦ No. Internet y las búsquedas de sitios responden con normalidad
-None yet. “Mark expected” and “Mute for this device” add one here. ¦ Aucune pour l'instant. « Marquer comme attendu » et « Mettre en sourdine pour cet appareil » en ajoutent une ici. ¦ Ninguna por ahora. «Marcar como esperado» y «Silenciar para este dispositivo» añaden una aquí.
+None yet. “Mark expected” and “Mute for this device” add one here. ¦ Aucune pour l'instant. « Marquer comme attendu » et « Mettre en sourdine pour cet appareil » en ajoutent une ici. ¦ Ninguna por ahora. «Marcar como esperado» y «Silenciar para este dispositivo» añaden una aquí.
 Nothing measured in the last ¦ Rien de mesuré au cours des dernières ¦ Nada medido en los últimos
 Offline since ¦ Hors ligne depuis ¦ Desconectado desde
 One line when you come back after a while (what happened while the window was in the background) and the short tours, each offered once. ¦ Une ligne quand vous revenez après un moment (ce qui s'est passé pendant que la fenêtre était en arrière-plan) et les courtes visites guidées, chacune proposée une fois. ¦ Una línea cuando vuelve tras un rato (lo que pasó mientras la ventana estaba en segundo plano) y los recorridos breves, cada uno ofrecido una vez.
@@ -33577,25 +34962,25 @@ Other devices' Internet traffic is not visible from here. ¦ Le trafic Internet 
 Place / owner ¦ Lieu / propriétaire ¦ Lugar / propietario
 Place and owner ¦ Lieu et propriétaire ¦ Lugar y propietario
 Place and owner… ¦ Lieu et propriétaire… ¦ Lugar y propietario…
-Quiet Mode (or a network not marked as yours): ranked only on what was overheard; nothing was sent to check. ¦ Mode discret (ou réseau non marqué comme le vôtre) : classé uniquement d'après ce qui a été entendu ; rien n'a été envoyé pour vérifier. ¦ Modo silencioso (o una red no marcada como suya): ordenado solo con lo que se ha escuchado; no se envió nada para comprobar.
-Review ¦ Passer en revue ¦ Revisar
+Quiet Mode (or a network not marked as yours): ranked only on what was overheard; nothing was sent to check. ¦ Mode discret (ou réseau non marqué comme le vôtre) : classé uniquement d'après ce qui a été entendu ; rien n'a été envoyé pour vérifier. ¦ Modo silencioso (o una red no marcada como suya): ordenado solo con lo que se ha escuchado; no se envió nada para comprobar.
+Review ¦ Examiner ¦ Revisar
 Display paused at %d shown · %d in memory (still capturing) ¦ Affichage suspendu à %d affichés · %d en mémoire (la capture continue) ¦ Vista en pausa con %d mostrados · %d en memoria (la captura continúa)
 0 shown · %d in memory — no packet in memory matches this filter ¦ 0 affiché · %d en mémoire — aucun paquet en mémoire ne correspond à ce filtre ¦ 0 mostrados · %d en memoria — ningún paquete en memoria coincide con este filtro
-No findings yet. Full Power checks packets as they arrive, so packets from before it was switched on are not checked. ¦ Aucune constatation pour l'instant. La pleine puissance vérifie les paquets à leur arrivée : ceux d'avant son activation ne sont pas vérifiés. ¦ Aún no hay hallazgos. La máxima potencia comprueba los paquetes a medida que llegan, así que los de antes de activarla no se comprueban.
+No findings yet. Full Power checks packets as they arrive, so packets from before it was switched on are not checked. ¦ Aucune constatation pour l'instant. La pleine puissance vérifie les paquets à leur arrivée : ceux d'avant son activation ne sont pas vérifiés. ¦ Aún no hay hallazgos. La máxima potencia comprueba los paquetes a medida que llegan, así que los de antes de activarla no se comprueban.
 Print ¦ Imprimer ¦ Imprimir
-Demo Mode: this is made-up sample data, not your network. ¦ Mode démo : ce sont des données d'exemple inventées, pas votre réseau. ¦ Modo demo: son datos de ejemplo inventados, no su red.
+Demo Mode: this is made-up sample data, not your network. ¦ Mode démo : ce sont des données d'exemple inventées, pas votre réseau. ¦ Modo demo: son datos de ejemplo inventados, no su red.
 The page couldn't be opened in your web browser. Save it and open the file to print it. ¦ La page n'a pas pu être ouverte dans votre navigateur. Enregistrez-la et ouvrez le fichier pour l'imprimer. ¦ No se pudo abrir la página en su navegador. Guárdela y abra el archivo para imprimirla.
-Opened in your web browser: print it from there, or choose Save as PDF. ¦ Ouvert dans votre navigateur : imprimez-le depuis celui-ci ou choisissez Enregistrer en PDF. ¦ Abierto en su navegador: imprímalo desde allí o elija Guardar como PDF.
-“%s” replaces %s in the view. Nothing is captured live. ¦ « %s » remplace %s dans l'affichage. Rien n'est capturé en direct. ¦ «%s» reemplaza %s en la vista. No se captura nada en directo.
-“%s” starts a fresh live session, so %s will be cleared from view. ¦ « %s » démarre une nouvelle session en direct : %s sera retiré(e) de l'affichage. ¦ «%s» inicia una nueva sesión en directo, así que %s se quitará de la vista.
-Save it first (Session ▾ Save session) if you want to keep it. Continue? ¦ Enregistrez d'abord (Session ▾ Enregistrer la session) si vous voulez le garder. Continuer ? ¦ Guárdelo antes (Sesión ▾ Guardar sesión) si quiere conservarlo. ¿Continuar?
-“%s” stops live capture and replaces what's on screen. Save the current session first if you want to keep it. Continue? ¦ « %s » arrête la capture en direct et remplace ce qui est affiché. Enregistrez d'abord la session en cours si vous voulez la garder. Continuer ? ¦ «%s» detiene la captura en directo y reemplaza lo que hay en pantalla. Guarde antes la sesión actual si quiere conservarla. ¿Continuar?
+Opened in your web browser: print it from there, or choose Save as PDF. ¦ Ouvert dans votre navigateur : imprimez-le depuis celui-ci ou choisissez Enregistrer en PDF. ¦ Abierto en su navegador: imprímalo desde allí o elija Guardar como PDF.
+“%s” replaces %s in the view. Nothing is captured live. ¦ « %s » remplace %s dans l'affichage. Rien n'est capturé en direct. ¦ «%s» reemplaza %s en la vista. No se captura nada en directo.
+“%s” starts a fresh live session, so %s will be cleared from view. ¦ « %s » démarre une nouvelle session en direct : %s sera retiré(e) de l'affichage. ¦ «%s» inicia una nueva sesión en directo, así que %s se quitará de la vista.
+Save it first (Session ▾ Save session) if you want to keep it. Continue? ¦ Enregistrez d'abord (Session ▾ Enregistrer la session) si vous voulez le garder. Continuer ? ¦ Guárdelo antes (Sesión ▾ Guardar sesión) si quiere conservarlo. ¿Continuar?
+“%s” stops live capture and replaces what's on screen. Save the current session first if you want to keep it. Continue? ¦ « %s » arrête la capture en direct et remplace ce qui est affiché. Enregistrez d'abord la session en cours si vous voulez la garder. Continuer ? ¦ «%s» detiene la captura en directo y reemplaza lo que hay en pantalla. Guarde antes la sesión actual si quiere conservarla. ¿Continuar?
 the opened capture file ¦ le fichier de capture ouvert ¦ el archivo de captura abierto
 the loaded session ¦ la session chargée ¦ la sesión cargada
 the demo data ¦ les données de démo ¦ los datos de demostración
-The Quick Start Guide walks through five steps with Show me buttons. Demo Mode fills every tab with clearly labelled sample data, apart from your real session. ¦ Le guide de démarrage rapide parcourt cinq étapes avec des boutons « Montrer ». Le mode démo remplit chaque onglet de données d'exemple clairement signalées, à part de votre vraie session. ¦ La guía de inicio rápido recorre cinco pasos con botones «Mostrar». El modo demo llena cada pestaña con datos de ejemplo claramente marcados, aparte de su sesión real.
+The Quick Start Guide walks through five steps with Show me buttons. Demo Mode fills every tab with clearly labelled sample data, apart from your real session. ¦ Le guide de démarrage rapide parcourt cinq étapes avec des boutons « Montrer ». Le mode démo remplit chaque onglet de données d'exemple clairement signalées, à part de votre vraie session. ¦ La guía de inicio rápido recorre cinco pasos con botones «Mostrar». El modo demo llena cada pestaña con datos de ejemplo claramente marcados, aparte de su sesión real.
 Correlated — Two separate observations line up — for example a device looked a name up and connected to the answer a moment later. ¦ Corrélé — Deux observations distinctes concordent — par exemple un appareil a cherché un nom puis s'est connecté à la réponse un instant plus tard. ¦ Correlacionado — Dos observaciones distintas coinciden — por ejemplo, un dispositivo buscó un nombre y se conectó a la respuesta un momento después.
-Nothing appears: check the network card at the top, and that watching is started. On Windows, Npcap must be installed. On Linux and macOS, watching needs administrator (root) rights: MiniWireshark asks for your password when watching starts, or you can start it with sudo. To watch without a password on Linux, give Python the capture right once in a terminal: sudo setcap cap_net_raw,cap_net_admin+eip "$(readlink -f "$(command -v python3)")" (it is then allowed for every program run with that Python). Help / About → MiniWireshark health → Diagnostics… checks all of this: its "Capture rights" line says what is missing. Repair fixes the program's own files; the debug bundle (masked by default) is what to attach when asking for help. ¦ Rien n'apparaît : vérifiez la carte réseau en haut, et que l'observation est lancée. Sous Windows, Npcap doit être installé. Sous Linux et macOS, l'observation demande les droits d'administrateur (root) : MiniWireshark demande votre mot de passe quand l'observation commence, ou vous pouvez le lancer avec sudo. Pour observer sans mot de passe sous Linux, donnez une fois le droit de capture à Python dans un terminal : sudo setcap cap_net_raw,cap_net_admin+eip "$(readlink -f "$(command -v python3)")" (il vaut alors pour tout programme lancé avec ce Python). Aide / À propos → État de MiniWireshark → Diagnostic… vérifie tout cela : sa ligne « Droits de capture » dit ce qui manque. Réparer corrige les fichiers du programme ; le paquet de débogage (masqué par défaut) est ce qu'il faut joindre pour demander de l'aide. ¦ No aparece nada: compruebe la tarjeta de red de arriba y que la observación está iniciada. En Windows, Npcap debe estar instalado. En Linux y macOS, observar necesita derechos de administrador (root): MiniWireshark pide su contraseña al empezar a observar, o puede iniciarlo con sudo. Para observar sin contraseña en Linux, dé una vez a Python el derecho de captura en un terminal: sudo setcap cap_net_raw,cap_net_admin+eip "$(readlink -f "$(command -v python3)")" (vale entonces para todo programa que use ese Python). Ayuda / Acerca de → Estado de MiniWireshark → Diagnóstico… lo comprueba todo: su línea «Derechos de captura» dice qué falta. Reparar arregla los archivos del programa; el paquete de depuración (enmascarado por defecto) es lo que hay que adjuntar al pedir ayuda.
+Nothing appears: check the network card at the top, and that watching is started. On Windows, Npcap must be installed. On Linux and macOS, watching needs administrator (root) rights: MiniWireshark asks for your password when watching starts, or you can start it with sudo. To watch without a password on Linux, give Python the capture right once in a terminal: sudo setcap cap_net_raw,cap_net_admin+eip "$(readlink -f "$(command -v python3)")" (it is then allowed for every program run with that Python). Help / About → MiniWireshark health → Diagnostics… checks all of this: its "Capture rights" line says what is missing. Repair fixes the program's own files; the debug bundle (masked by default) is what to attach when asking for help. ¦ Rien n'apparaît : vérifiez la carte réseau en haut, et que l'observation est lancée. Sous Windows, Npcap doit être installé. Sous Linux et macOS, l'observation demande les droits d'administrateur (root) : MiniWireshark demande votre mot de passe quand l'observation commence, ou vous pouvez le lancer avec sudo. Pour observer sans mot de passe sous Linux, donnez une fois le droit de capture à Python dans un terminal : sudo setcap cap_net_raw,cap_net_admin+eip "$(readlink -f "$(command -v python3)")" (il vaut alors pour tout programme lancé avec ce Python). Aide / À propos → État de MiniWireshark → Diagnostic… vérifie tout cela : sa ligne « Droits de capture » dit ce qui manque. Réparer corrige les fichiers du programme ; le paquet de débogage (masqué par défaut) est ce qu'il faut joindre pour demander de l'aide. ¦ No aparece nada: compruebe la tarjeta de red de arriba y que la observación está iniciada. En Windows, Npcap debe estar instalado. En Linux y macOS, observar necesita derechos de administrador (root): MiniWireshark pide su contraseña al empezar a observar, o puede iniciarlo con sudo. Para observar sin contraseña en Linux, dé una vez a Python el derecho de captura en un terminal: sudo setcap cap_net_raw,cap_net_admin+eip "$(readlink -f "$(command -v python3)")" (vale entonces para todo programa que use ese Python). Ayuda / Acerca de → Estado de MiniWireshark → Diagnóstico… lo comprueba todo: su línea «Derechos de captura» dice qué falta. Reparar arregla los archivos del programa; el paquete de depuración (enmascarado por defecto) es lo que hay que adjuntar al pedir ayuda.
 Traffic (bits per second) ¦ Trafic (bits par seconde) ¦ Tráfico (bits por segundo)
 Review %d new ¦ Revoir %d nouvelles ¦ Revisar %d nuevas
 Review alerts ¦ Passer en revue les alertes ¦ Revisar alertas
@@ -33605,11 +34990,11 @@ Since ¦ Depuis ¦ Desde
 Some devices' traffic may not be visible from here. ¦ Le trafic de certains appareils peut ne pas être visible d'ici. ¦ Puede que el tráfico de algunos dispositivos no sea visible desde aquí.
 This is wrong… ¦ C'est faux… ¦ Esto está mal…
 Tips and catch-up lines ¦ Astuces et lignes de rattrapage ¦ Consejos y líneas de puesta al día
-What is new? ¦ Quoi de neuf ? ¦ ¿Qué hay de nuevo?
-What kind of site is %s? Your answer is kept on this computer for every address of this site. ¦ Quel genre de site est %s ? Votre réponse est conservée sur cet ordinateur pour toutes les adresses de ce site. ¦ ¿Qué tipo de sitio es %s? Su respuesta se guarda en este equipo para todas las direcciones de este sitio.
-Where is %s, and whose is it? Two short words, kept on this computer only. ¦ Où se trouve %s, et à qui est-il ? Deux mots courts, conservés uniquement sur cet ordinateur. ¦ ¿Dónde está %s y de quién es? Dos palabras cortas, guardadas solo en este equipo.
+What is new? ¦ Quoi de neuf ? ¦ ¿Qué hay de nuevo?
+What kind of site is %s? Your answer is kept on this computer for every address of this site. ¦ Quel genre de site est %s ? Votre réponse est conservée sur cet ordinateur pour toutes les adresses de ce site. ¦ ¿Qué tipo de sitio es %s? Su respuesta se guarda en este equipo para todas las direcciones de este sitio.
+Where is %s, and whose is it? Two short words, kept on this computer only. ¦ Où se trouve %s, et à qui est-il ? Deux mots courts, conservés uniquement sur cet ordinateur. ¦ ¿Dónde está %s y de quién es? Dos palabras cortas, guardadas solo en este equipo.
 While this window was in the background ¦ Pendant que cette fenêtre était en arrière-plan ¦ Mientras esta ventana estaba en segundo plano
-Who is using the Internet? ¦ Qui utilise Internet ? ¦ ¿Quién usa Internet?
+Who is using the Internet? ¦ Qui utilise Internet ? ¦ ¿Quién usa Internet?
 Wi-Fi signal as last read by this computer ¦ signal Wi-Fi tel que lu en dernier par cet ordinateur ¦ señal Wi-Fi según la última lectura de este equipo
 Your rules ¦ Vos règles ¦ Sus reglas
 ago ¦ plus tôt ¦ antes
@@ -33640,7 +35025,7 @@ today ¦ aujourd'hui ¦ hoy
 website lookups and connections over the last ¦ recherches de sites et connexions des dernières ¦ búsquedas de sitios y conexiones de los últimos
 website lookups are slow (typically %d ms) ¦ les recherches de sites sont lentes (en général %d ms) ¦ las búsquedas de sitios son lentas (normalmente %d ms)
 your router didn't answer the last check ¦ votre routeur n'a pas répondu à la dernière vérification ¦ su router no respondió a la última comprobación
-“%s” about %s is expected ¦ « %s » au sujet de %s est attendu ¦ «%s» sobre %s es esperado
+“%s” about %s is expected ¦ « %s » au sujet de %s est attendu ¦ «%s» sobre %s es esperado
 Its story ¦ Son histoire ¦ Su historia
 your correction ¦ votre correction ¦ su corrección
 from the ¦ d'après la ¦ según la
@@ -33657,20 +35042,20 @@ No checks in the last hour (they need live watching with Active Scanning) ¦ Auc
 No checks yet ¦ Pas encore de vérification ¦ Aún no hay comprobaciones
 + and ¦ + et ¦ + y
 + or ¦ + ou ¦ + o
-All packets are analysed; the Packets list keeps the last %d. ¦ Tous les paquets sont analysés ; la liste des paquets garde les %d derniers. ¦ Se analizan todos los paquetes; la lista de paquetes conserva los últimos %d.
+All packets are analysed; the Packets list keeps the last %d. ¦ Tous les paquets sont analysés ; la liste des paquets garde les %d derniers. ¦ Se analizan todos los paquetes; la lista de paquetes conserva los últimos %d.
 Back to now ¦ Revenir à maintenant ¦ Volver a ahora
 Build… ¦ Construire… ¦ Construir…
 Compare devices ¦ Comparer des appareils ¦ Comparar dispositivos
 Compare one device across two days… ¦ Comparer un appareil sur deux jours… ¦ Comparar un dispositivo entre dos días…
-Compressed session (smaller; MiniWireshark 5.0.2 can't open it) ¦ Session compressée (plus petite ; MiniWireshark 5.0.2 ne peut pas l'ouvrir) ¦ Sesión comprimida (más pequeña; MiniWireshark 5.0.2 no puede abrirla)
+Compressed session (smaller; MiniWireshark 5.0.2 can't open it) ¦ Session compressée (plus petite ; MiniWireshark 5.0.2 ne peut pas l'ouvrir) ¦ Sesión comprimida (más pequeña; MiniWireshark 5.0.2 no puede abrirla)
 Device inventory ¦ Inventaire des appareils ¦ Inventario de dispositivos
 Network sheet (printable)… ¦ Fiche du réseau (imprimable)… ¦ Ficha de la red (para imprimir)…
 Network sheet ¦ Fiche du réseau ¦ Ficha de la red
 Pinned %s. Pin a second device to compare. ¦ %s épinglé. Épinglez un deuxième appareil pour comparer. ¦ %s fijado. Fije un segundo dispositivo para comparar.
-Pinned %s; %s was unpinned (two at a time). ¦ %s épinglé ; %s a été désépinglé (deux à la fois). ¦ %s fijado; %s se ha desfijado (dos a la vez).
+Pinned %s; %s was unpinned (two at a time). ¦ %s épinglé ; %s a été désépinglé (deux à la fois). ¦ %s fijado; %s se ha desfijado (dos a la vez).
 Showing %s, not now ¦ Affichage de %s, pas de maintenant ¦ Mostrando %s, no ahora
-Showing now; the time on Timeline applies to Timeline, Devices and Websites. ¦ Affichage de maintenant ; l'heure choisie dans la Chronologie s'applique à la Chronologie, aux Appareils et aux Sites web. ¦ Mostrando ahora; la hora de la Cronología se aplica a Cronología, Dispositivos y Sitios web.
-Sorting by a field column works up to 5,000 rows; filter the list first. ¦ Le tri par une colonne de champ fonctionne jusqu'à 5 000 lignes ; filtrez d'abord la liste. ¦ Ordenar por una columna de campo funciona hasta 5.000 filas; filtre antes la lista.
+Showing now; the time on Timeline applies to Timeline, Devices and Websites. ¦ Affichage de maintenant ; l'heure choisie dans la Chronologie s'applique à la Chronologie, aux Appareils et aux Sites web. ¦ Mostrando ahora; la hora de la Cronología se aplica a Cronología, Dispositivos y Sitios web.
+Sorting by a field column works up to 5,000 rows; filter the list first. ¦ Le tri par une colonne de champ fonctionne jusqu'à 5 000 lignes ; filtrez d'abord la liste. ¦ Ordenar por una columna de campo funciona hasta 5.000 filas; filtre antes la lista.
 Top websites ¦ Principaux sites web ¦ Sitios web principales
 Unpinned ¦ Désépinglé ¦ Desfijado
 shared ¦ en commun ¦ en común
@@ -33682,10 +35067,10 @@ Remove the column ¦ Retirer la colonne ¦ Quitar la columna
 Online this session ¦ En ligne pendant cette session ¦ Conectado en esta sesión
 Usual hours ¦ Heures habituelles ¦ Horario habitual
 Compare days ¦ Comparer des jours ¦ Comparar días
-First day: ¦ Premier jour : ¦ Primer día:
-Second day: ¦ Deuxième jour : ¦ Segundo día:
+First day: ¦ Premier jour : ¦ Primer día:
+Second day: ¦ Deuxième jour : ¦ Segundo día:
 Sorting the packets ¦ Tri des paquets ¦ Ordenando los paquetes
-Events per minute. Click or drag to see Timeline, Devices and Websites as of that minute; Left/Right move a minute, Shift ten, Escape goes back to now. ¦ Événements par minute. Cliquez ou faites glisser pour voir la Chronologie, les Appareils et les Sites web à cette minute ; Gauche/Droite avancent d'une minute, Maj de dix, Échap revient à maintenant. ¦ Eventos por minuto. Haga clic o arrastre para ver Cronología, Dispositivos y Sitios web en ese minuto; Izquierda/Derecha mueven un minuto, Mayús diez, Escape vuelve a ahora.
+Events per minute. Click or drag to see Timeline, Devices and Websites as of that minute; Left/Right move a minute, Shift ten, Escape goes back to now. ¦ Événements par minute. Cliquez ou faites glisser pour voir la Chronologie, les Appareils et les Sites web à cette minute ; Gauche/Droite avancent d'une minute, Maj de dix, Échap revient à maintenant. ¦ Eventos por minuto. Haga clic o arrastre para ver Cronología, Dispositivos y Sitios web en ese minuto; Izquierda/Derecha mueven un minuto, Mayús diez, Escape vuelve a ahora.
 Needs the saved history (Settings → History), which keeps traffic per device per day. ¦ Nécessite l'historique enregistré (Paramètres → Historique), qui garde le trafic par appareil et par jour. ¦ Necesita el historial guardado (Configuración → Historial), que guarda el tráfico por dispositivo y por día.
 Comparing days needs the saved history (Settings → History). ¦ Comparer des jours nécessite l'historique enregistré (Paramètres → Historique). ¦ Comparar días necesita el historial guardado (Configuración → Historial).
 There is only one saved day for this device so far. ¦ Il n'y a qu'un jour enregistré pour cet appareil pour l'instant. ¦ Por ahora solo hay un día guardado para este dispositivo.
@@ -33699,10 +35084,10 @@ less than ¦ inférieur à ¦ menor que
 Applies to every window, table, chart and dialog. System follows your computer's light or dark setting (read when MiniWireshark starts). ¦ S'applique à toutes les fenêtres, tableaux, graphiques et boîtes de dialogue. Système suit le réglage clair ou sombre de votre ordinateur (lu au démarrage de MiniWireshark). ¦ Se aplica a todas las ventanas, tablas, gráficos y diálogos. Sistema sigue el ajuste claro u oscuro de su equipo (se lee al iniciar MiniWireshark).
 Automatic follows the screen. Choose a size when everything looks too small or too large (some Linux desktops report the wrong screen density). Takes full effect after restarting MiniWireshark. ¦ Automatique suit l'écran. Choisissez une taille si tout paraît trop petit ou trop grand (certains bureaux Linux indiquent une mauvaise densité d'écran). Prend pleinement effet après le redémarrage de MiniWireshark. ¦ Automático sigue la pantalla. Elija un tamaño si todo se ve demasiado pequeño o grande (algunos escritorios Linux informan mal la densidad de pantalla). Surte pleno efecto al reiniciar MiniWireshark.
 Interface scale ¦ Échelle de l'interface ¦ Escala de la interfaz
-Nothing moves by itself: the Happening feed is calm and keeps its place, the packet list doesn't follow new packets, messages stay until you close them, highlights stay until your next click, and table rows never move under the pointer. ¦ Rien ne bouge tout seul : le fil En direct est calme et garde sa place, la liste des paquets ne suit pas les nouveaux paquets, les messages restent jusqu'à ce que vous les fermiez, les mises en évidence restent jusqu'à votre prochain clic, et les lignes des tableaux ne bougent jamais sous le pointeur. ¦ Nada se mueve solo: el directo es tranquilo y conserva su sitio, la lista de paquetes no sigue a los nuevos, los mensajes se quedan hasta que los cierre, los resaltados se quedan hasta el siguiente clic y las filas de las tablas nunca se mueven bajo el puntero.
+Nothing moves by itself: the Happening feed is calm and keeps its place, the packet list doesn't follow new packets, messages stay until you close them, highlights stay until your next click, and table rows never move under the pointer. ¦ Rien ne bouge tout seul : le fil En direct est calme et garde sa place, la liste des paquets ne suit pas les nouveaux paquets, les messages restent jusqu'à ce que vous les fermiez, les mises en évidence restent jusqu'à votre prochain clic, et les lignes des tableaux ne bougent jamais sous le pointeur. ¦ Nada se mueve solo: el directo es tranquilo y conserva su sitio, la lista de paquetes no sigue a los nuevos, los mensajes se quedan hasta que los cierre, los resaltados se quedan hasta el siguiente clic y las filas de las tablas nunca se mueven bajo el puntero.
 Reduce motion ¦ Réduire les animations ¦ Reducir el movimiento
 Movement and keyboard ¦ Mouvement et clavier ¦ Movimiento y teclado
-Every action can be reached with the keyboard: Tab moves between controls, Enter runs a dialog's main button and Escape closes it. Help → Keyboard map lists every shortcut. Screen readers: Tk, the toolkit MiniWireshark is built on, shows them very little, so MiniWireshark doesn't claim to support them; every report can be copied as plain text. ¦ Chaque action est accessible au clavier : Tab passe d'une commande à l'autre, Entrée lance le bouton principal d'une boîte de dialogue et Échap la ferme. Aide → Raccourcis clavier les liste tous. Lecteurs d'écran : Tk, la boîte à outils sur laquelle MiniWireshark est construit, leur montre très peu de choses, donc MiniWireshark ne prétend pas les prendre en charge ; chaque rapport peut être copié en texte brut. ¦ Todas las acciones se pueden hacer con el teclado: Tab pasa de un control a otro, Intro ejecuta el botón principal de un diálogo y Escape lo cierra. Ayuda → Mapa del teclado lista todos los atajos. Lectores de pantalla: Tk, el kit sobre el que está hecho MiniWireshark, les muestra muy poco, así que MiniWireshark no afirma ser compatible con ellos; todos los informes se pueden copiar como texto sin formato.
+Every action can be reached with the keyboard: Tab moves between controls, Enter runs a dialog's main button and Escape closes it. Help → Keyboard map lists every shortcut. Screen readers: Tk, the toolkit MiniWireshark is built on, shows them very little, so MiniWireshark doesn't claim to support them; every report can be copied as plain text. ¦ Chaque action est accessible au clavier : Tab passe d'une commande à l'autre, Entrée lance le bouton principal d'une boîte de dialogue et Échap la ferme. Aide → Raccourcis clavier les liste tous. Lecteurs d'écran : Tk, la boîte à outils sur laquelle MiniWireshark est construit, leur montre très peu de choses, donc MiniWireshark ne prétend pas les prendre en charge ; chaque rapport peut être copié en texte brut. ¦ Todas las acciones se pueden hacer con el teclado: Tab pasa de un control a otro, Intro ejecuta el botón principal de un diálogo y Escape lo cierra. Ayuda → Mapa del teclado lista todos los atajos. Lectores de pantalla: Tk, el kit sobre el que está hecho MiniWireshark, les muestra muy poco, así que MiniWireshark no afirma ser compatible con ellos; todos los informes se pueden copiar como texto sin formato.
 100 % ¦ 100 % ¦ 100 %
 125 % ¦ 125 % ¦ 125 %
 150 % ¦ 150 % ¦ 150 %
@@ -33723,8 +35108,8 @@ Start without live capture ¦ Démarrer sans capture en direct ¦ Empezar sin ca
 Before anything is downloaded ¦ Avant tout téléchargement ¦ Antes de descargar nada
 MiniWireshark needs these to watch your network live. Nothing else is downloaded, and your own Python is not changed. ¦ MiniWireshark en a besoin pour observer votre réseau en direct. Rien d'autre n'est téléchargé, et votre propre Python n'est pas modifié. ¦ MiniWireshark los necesita para observar su red en directo. No se descarga nada más y su propio Python no se modifica.
 Safer by default ¦ Plus sûr par défaut ¦ Más seguro por defecto
-Linux and macOS ask for administrator rights only when capture starts. The data folder is closed to other users, Session only history is really cleared, and passwords never reach a file. ¦ Linux et macOS ne demandent les droits d'administrateur qu'au démarrage de la capture. Le dossier de données est fermé aux autres utilisateurs, l'historique « Session seulement » est vraiment effacé, et les mots de passe n'arrivent jamais dans un fichier. ¦ Linux y macOS piden derechos de administrador solo al empezar la captura. La carpeta de datos está cerrada a otros usuarios, el historial «Solo la sesión» se borra de verdad y las contraseñas nunca llegan a un archivo.
-Ready? and Story mode ¦ Prêt ? et le mode récit ¦ ¿Listo? y el modo relato
+Linux and macOS ask for administrator rights only when capture starts. The data folder is closed to other users, Session only history is really cleared, and passwords never reach a file. ¦ Linux et macOS ne demandent les droits d'administrateur qu'au démarrage de la capture. Le dossier de données est fermé aux autres utilisateurs, l'historique « Session seulement » est vraiment effacé, et les mots de passe n'arrivent jamais dans un fichier. ¦ Linux y macOS piden derechos de administrador solo al empezar la captura. La carpeta de datos está cerrada a otros usuarios, el historial «Solo la sesión» se borra de verdad y las contraseñas nunca llegan a un archivo.
+Ready? and Story mode ¦ Prêt ? et le mode récit ¦ ¿Listo? y el modo relato
 The Welcome Center says what is ready, with a fix button for each problem. The Timeline tells what changed, day by day, in plain sentences. ¦ L'écran d'accueil dit ce qui est prêt, avec un bouton de réparation pour chaque problème. La Chronologie raconte ce qui a changé, jour après jour, en phrases simples. ¦ La pantalla de bienvenida dice qué está listo, con un botón para arreglar cada problema. La Cronología cuenta qué cambió, día a día, con frases sencillas.
 Unusual activity and more questions ¦ Activité inhabituelle et plus de questions ¦ Actividad inusual y más preguntas
 The Security tab shows each unusual thing with a worrying and an innocent reading side by side. Seven guided questions, including DNS, IPv6, Wi-Fi or Internet, and calls. ¦ L'onglet Sécurité montre chaque chose inhabituelle avec une lecture inquiétante et une lecture innocente côte à côte. Sept questions guidées, dont le DNS, l'IPv6, le Wi-Fi ou Internet, et les appels. ¦ La pestaña Seguridad muestra cada cosa inusual con una lectura preocupante y otra inocente, una al lado de la otra. Siete preguntas guiadas, entre ellas DNS, IPv6, Wi-Fi o Internet, y llamadas.
@@ -33742,9 +35127,9 @@ Export… ¦ Exporter… ¦ Exportar…
 Forward ¦ Suivant ¦ Adelante
 Explain inline (on / off) ¦ Explications en ligne (activer / désactiver) ¦ Explicaciones en línea (activar / desactivar)
 Each fact and how it is known ¦ Chaque fait et comment il est connu ¦ Cada dato y cómo se sabe
-★ not shown: most devices are new this hour ¦ ★ non affichées : la plupart des appareils sont nouveaux cette heure ¦ ★ no se muestran: la mayoría de los dispositivos son nuevos en esta hora
-What is this? ¦ Qu'est-ce que c'est ? ¦ ¿Qué es esto?
-This page explains, in plain English, what this computer could see on your network. What you capture stays on this computer; “What MiniWireshark sent” lists the little the program sends itself. ¦ Cette page explique simplement ce que cet ordinateur a pu voir sur votre réseau. Ce que vous capturez reste sur cet ordinateur ; « Ce que MiniWireshark a envoyé » liste le peu que le programme envoie lui-même. ¦ Esta página explica con palabras sencillas lo que este equipo pudo ver en su red. Lo que captura se queda en este equipo; «Lo que envió MiniWireshark» enumera lo poco que envía el propio programa.
+★ not shown: most devices are new this hour ¦ ★ non affichées : la plupart des appareils sont nouveaux cette heure ¦ ★ no se muestran: la mayoría de los dispositivos son nuevos en esta hora
+What is this? ¦ Qu'est-ce que c'est ? ¦ ¿Qué es esto?
+This page explains, in plain English, what this computer could see on your network. What you capture stays on this computer; “What MiniWireshark sent” lists the little the program sends itself. ¦ Cette page explique simplement ce que cet ordinateur a pu voir sur votre réseau. Ce que vous capturez reste sur cet ordinateur ; « Ce que MiniWireshark a envoyé » liste le peu que le programme envoie lui-même. ¦ Esta página explica con palabras sencillas lo que este equipo pudo ver en su red. Lo que captura se queda en este equipo; «Lo que envió MiniWireshark» enumera lo poco que envía el propio programa.
 Your gateway / router ¦ Votre passerelle / box ¦ Su puerta de enlace / router
 I couldn't detect your router yet. Start watching and then open a website — I'll figure it out. ¦ Je n'ai pas encore détecté votre box. Lancez l'observation puis ouvrez un site web — je la trouverai. ¦ Aún no he detectado su router. Empiece a observar y abra un sitio web: lo averiguaré.
 Device identity checks (ARP) ¦ Vérification de l'identité des appareils (ARP) ¦ Comprobación de la identidad de los dispositivos (ARP)
@@ -33752,17 +35137,17 @@ If you didn't just restart your router, disconnect from this Wi-Fi and check you
 Your router's address has stayed consistent — no signs of ARP spoofing so far. ¦ L'adresse de votre box n'a pas changé — aucun signe d'usurpation ARP pour l'instant. ¦ La dirección de su router no ha cambiado: ninguna señal de suplantación ARP por ahora.
 Watching for this once I know where your router is. ¦ Je surveillerai cela dès que je saurai où se trouve votre box. ¦ Lo vigilaré en cuanto sepa dónde está su router.
 This is usually harmless — phones and laptops often rotate their Wi-Fi address for privacy, and a device reconnecting can pick up the same IP as before. It's only worth worrying about if it happens a lot, all at once, right when something on your network starts acting strangely. ¦ C'est généralement sans danger — les téléphones et les ordinateurs portables changent souvent d'adresse Wi-Fi pour préserver la confidentialité, et un appareil qui se reconnecte peut reprendre la même IP qu'avant. Cela ne mérite d'inquiétude que si cela arrive souvent, d'un coup, au moment précis où quelque chose sur votre réseau commence à se comporter bizarrement. ¦ Normalmente no es nada: los teléfonos y portátiles cambian a menudo su dirección Wi-Fi por privacidad, y un dispositivo que se reconecta puede recibir la misma IP que antes. Solo merece preocuparse si ocurre mucho, todo a la vez, justo cuando algo en su red empieza a comportarse de forma extraña.
-Who is handing out addresses (DHCP)? ¦ Qui distribue les adresses (DHCP) ? ¦ ¿Quién reparte las direcciones (DHCP)?
+Who is handing out addresses (DHCP)? ¦ Qui distribue les adresses (DHCP) ? ¦ ¿Quién reparte las direcciones (DHCP)?
 No DHCP activity seen yet. ¦ Aucune activité DHCP vue pour l'instant. ¦ Aún no se ha visto actividad DHCP.
 Normally only your router does this. More than one usually means either a second router plugged into the network by mistake, or — less commonly — a rogue DHCP server. If a device you don't recognize is on that list, unplug it and check your network. ¦ Normalement, seule votre box le fait. Plusieurs signifient en général soit qu'un second routeur a été branché par erreur sur le réseau, soit — plus rarement — qu'un serveur DHCP pirate est présent. Si un appareil que vous ne reconnaissez pas figure dans cette liste, débranchez-le et vérifiez votre réseau. ¦ Normalmente solo lo hace su router. Más de uno suele significar que se conectó por error un segundo router a la red o, con menos frecuencia, que hay un servidor DHCP no autorizado. Si en la lista hay un dispositivo que no reconoce, desconéctelo y revise su red.
 Unusual, but not necessarily bad — some home setups use a separate DHCP server on purpose. ¦ Inhabituel, mais pas forcément grave — certaines installations domestiques utilisent volontairement un serveur DHCP séparé. ¦ Poco habitual, pero no necesariamente malo: algunas instalaciones domésticas usan a propósito un servidor DHCP aparte.
-Who is doing your DNS lookups (finding website addresses)? ¦ Qui fait vos recherches DNS (trouver l'adresse des sites) ? ¦ ¿Quién hace sus búsquedas DNS (encontrar las direcciones de los sitios)?
+Who is doing your DNS lookups (finding website addresses)? ¦ Qui fait vos recherches DNS (trouver l'adresse des sites) ? ¦ ¿Quién hace sus búsquedas DNS (encontrar las direcciones de los sitios)?
 No DNS traffic seen yet. Open a website and check again. ¦ Aucun trafic DNS vu pour l'instant. Ouvrez un site web et revenez voir. ¦ Aún no se ha visto tráfico DNS. Abra un sitio web y vuelva a mirar.
-This is the normal setup at home: your router looks up websites on your behalf. Whatever DNS service your router uses (often your ISP's, sometimes a custom one), that's what you get. ¦ C'est l'installation habituelle à la maison : votre box recherche les sites pour vous. Quel que soit le service DNS qu'utilise votre box (souvent celui de votre fournisseur, parfois un autre), c'est celui-là que vous obtenez. ¦ Es la configuración habitual en casa: su router busca los sitios web por usted. Sea cual sea el servicio DNS que use su router (a menudo el de su proveedor, a veces otro), es el que usted obtiene.
+This is the normal setup at home: your router looks up websites on your behalf. Whatever DNS service your router uses (often your ISP's, sometimes a custom one), that's what you get. ¦ C'est l'installation habituelle à la maison : votre box recherche les sites pour vous. Quel que soit le service DNS qu'utilise votre box (souvent celui de votre fournisseur, parfois un autre), c'est celui-là que vous obtenez. ¦ Es la configuración habitual en casa: su router busca los sitios web por usted. Sea cual sea el servicio DNS que use su router (a menudo el de su proveedor, a veces otro), es el que usted obtiene.
 This is unusual unless you set up a Pi-hole, AdGuard Home, or a similar DNS filter. If you didn't set that up, someone might have added a device to your Wi-Fi. ¦ C'est inhabituel, sauf si vous avez installé un Pi-hole, AdGuard Home ou un filtre DNS similaire. Sinon, quelqu'un a peut-être ajouté un appareil à votre Wi-Fi. ¦ Es poco habitual, salvo que haya instalado un Pi-hole, AdGuard Home o un filtro DNS parecido. Si no lo hizo usted, puede que alguien haya añadido un dispositivo a su Wi-Fi.
-This means a device on your Wi-Fi is bypassing your router's DNS and asking a public DNS provider directly. It usually means either: (a) the device has a custom DNS setting, or (b) your router itself was configured to use this DNS service. On its own, this isn't dangerous — it's a choice about privacy and speed. ¦ Cela signifie qu'un appareil de votre Wi-Fi contourne le DNS de votre box et interroge directement un fournisseur DNS public. En général : (a) l'appareil a un réglage DNS personnalisé, ou (b) votre box elle-même est configurée pour utiliser ce service DNS. En soi, ce n'est pas dangereux — c'est un choix de confidentialité et de vitesse. ¦ Significa que un dispositivo de su Wi-Fi se salta el DNS del router y pregunta directamente a un proveedor DNS público. Suele significar que: (a) el dispositivo tiene una configuración DNS propia, o (b) el propio router está configurado para usar ese servicio DNS. Por sí solo no es peligroso: es una elección de privacidad y velocidad.
+This means a device on your Wi-Fi is bypassing your router's DNS and asking a public DNS provider directly. It usually means either: (a) the device has a custom DNS setting, or (b) your router itself was configured to use this DNS service. On its own, this isn't dangerous — it's a choice about privacy and speed. ¦ Cela signifie qu'un appareil de votre Wi-Fi contourne le DNS de votre box et interroge directement un fournisseur DNS public. En général : (a) l'appareil a un réglage DNS personnalisé, ou (b) votre box elle-même est configurée pour utiliser ce service DNS. En soi, ce n'est pas dangereux — c'est un choix de confidentialité et de vitesse. ¦ Significa que un dispositivo de su Wi-Fi se salta el DNS del router y pregunta directamente a un proveedor DNS público. Suele significar que: (a) el dispositivo tiene una configuración DNS propia, o (b) el propio router está configurado para usar ese servicio DNS. Por sí solo no es peligroso: es una elección de privacidad y velocidad.
 I don't recognize this DNS server. It might be your ISP, or a company VPN, or something unusual. If you didn't set this up yourself, it's worth checking your router's settings. ¦ Je ne reconnais pas ce serveur DNS. Il peut s'agir de votre fournisseur, d'un VPN d'entreprise ou de quelque chose d'inhabituel. Si vous ne l'avez pas configuré vous-même, vérifiez les réglages de votre box. ¦ No reconozco este servidor DNS. Puede ser su proveedor, una VPN de empresa o algo poco habitual. Si no lo configuró usted, conviene revisar los ajustes del router.
-Encrypted DNS (DoH) — the private option ¦ DNS chiffré (DoH) — l'option confidentielle ¦ DNS cifrado (DoH): la opción privada
+Encrypted DNS (DoH) — the private option ¦ DNS chiffré (DoH) — l'option confidentielle ¦ DNS cifrado (DoH) — la opción privada
 Encrypted-DNS detection is turned off in Settings. ¦ La détection du DNS chiffré est désactivée dans les Paramètres. ¦ La detección de DNS cifrado está desactivada en la Configuración.
 Encrypted DNS (DoH) hides your website lookups even from your router. It's good for privacy, but it also means I can't see your browsing history. That's fine — I just want you to know it's happening. ¦ Le DNS chiffré (DoH) cache vos recherches de sites même à votre box. C'est bon pour la confidentialité, mais cela veut aussi dire que je ne vois pas votre historique de navigation. Ce n'est pas un problème — je veux juste que vous le sachiez. ¦ El DNS cifrado (DoH) oculta sus búsquedas de sitios incluso a su router. Es bueno para la privacidad, pero también significa que no puedo ver su historial de navegación. No pasa nada: solo quiero que lo sepa.
 No encrypted DNS detected so far. Website lookups are visible in plain text on your network. ¦ Aucun DNS chiffré détecté pour l'instant. Les recherches de sites sont visibles en clair sur votre réseau. ¦ Por ahora no se ha detectado DNS cifrado. Las búsquedas de sitios se ven en texto claro en su red.
@@ -33770,10 +35155,9 @@ Unencrypted web traffic ¦ Trafic web non chiffré ¦ Tráfico web sin cifrar
 These send the web page contents in plain text. Anyone on the same Wi-Fi could read them. Modern sites use https:// which is encrypted. If you see a lot of these, it might be an old website or an app that needs updating. ¦ Elles envoient le contenu des pages en clair. N'importe qui sur le même Wi-Fi pourrait le lire. Les sites modernes utilisent https://, qui est chiffré. Si vous en voyez beaucoup, il s'agit peut-être d'un vieux site ou d'une application à mettre à jour. ¦ Envían el contenido de las páginas en texto claro. Cualquiera en la misma Wi-Fi podría leerlo. Los sitios modernos usan https://, que está cifrado. Si ve muchas, puede ser un sitio antiguo o una aplicación que necesita actualizarse.
 No unencrypted web traffic seen so far. ¦ Aucun trafic web non chiffré vu pour l'instant. ¦ Por ahora no se ha visto tráfico web sin cifrar.
 Other unencrypted protocols ¦ Autres protocoles non chiffrés ¦ Otros protocolos sin cifrar
-Telnet, FTP, plain POP3/IMAP and similar protocols send everything — sometimes including passwords — without encryption. Prefer their secure versions. ¦ Telnet, FTP, POP3/IMAP sans chiffrement et les protocoles similaires envoient tout — parfois même les mots de passe — sans chiffrement. Préférez leurs versions sécurisées. ¦ Telnet, FTP, POP3/IMAP sin cifrar y protocolos parecidos lo envían todo (a veces incluso las contraseñas) sin cifrar. Use sus versiones seguras.
 No Telnet, FTP or other unencrypted logins seen. ¦ Aucune connexion Telnet, FTP ou autre connexion non chiffrée vue. ¦ No se han visto inicios de sesión Telnet, FTP ni otros sin cifrar.
 What I can and can't see ¦ Ce que je peux voir et ce que je ne peux pas voir ¦ Lo que puedo ver y lo que no
-That's privacy technology working as intended. MiniWireshark never tries to decrypt anything; it reports only what is visible. ¦ C'est la technologie de confidentialité qui fonctionne comme prévu. MiniWireshark n'essaie jamais de déchiffrer quoi que ce soit ; il ne rapporte que ce qui est visible. ¦ Es la tecnología de privacidad funcionando como debe. MiniWireshark nunca intenta descifrar nada; solo informa de lo que es visible.
+That's privacy technology working as intended. MiniWireshark never tries to decrypt anything; it reports only what is visible. ¦ C'est la technologie de confidentialité qui fonctionne comme prévu. MiniWireshark n'essaie jamais de déchiffrer quoi que ce soit ; il ne rapporte que ce qui est visible. ¦ Es la tecnología de privacidad funcionando como debe. MiniWireshark nunca intenta descifrar nada; solo informa de lo que es visible.
 Nothing is currently hiding website names from me. ¦ Rien ne me cache actuellement le nom des sites. ¦ Ahora mismo nada me oculta los nombres de los sitios.
 For secure (https) sites I see only the site name — never the pages, searches or passwords. ¦ Pour les sites sécurisés (https), je ne vois que le nom du site — jamais les pages, les recherches ni les mots de passe. ¦ De los sitios seguros (https) solo veo el nombre del sitio, nunca las páginas, las búsquedas ni las contraseñas.
 Traffic may be encrypted inside a VPN tunnel, so MiniWireshark can see less about individual Internet destinations. ¦ Le trafic peut être chiffré dans un tunnel VPN, donc MiniWireshark voit moins de choses sur chaque destination Internet. ¦ El tráfico puede ir cifrado dentro de un túnel VPN, así que MiniWireshark ve menos de cada destino de Internet.
@@ -33785,24 +35169,23 @@ Devices on your Wi-Fi ¦ Appareils sur votre Wi-Fi ¦ Dispositivos en su Wi-Fi
 No local devices seen yet. ¦ Aucun appareil local vu pour l'instant. ¦ Aún no se ha visto ningún dispositivo local.
 Their MAC addresses don't match any known manufacturer. This is common for cheap IoT devices, phones with privacy MAC randomization, and some virtual machines. Check the Devices tab to see them. ¦ Leurs adresses MAC ne correspondent à aucun fabricant connu. C'est courant pour les objets connectés bon marché, les téléphones qui changent leur adresse MAC pour la confidentialité et certaines machines virtuelles. Consultez l'onglet Appareils pour les voir. ¦ Sus direcciones MAC no coinciden con ningún fabricante conocido. Es habitual en dispositivos IoT baratos, teléfonos que cambian su MAC por privacidad y algunas máquinas virtuales. Véalos en la pestaña Dispositivos.
 Every device I've seen can be identified. ¦ Tous les appareils que j'ai vus peuvent être identifiés. ¦ Todos los dispositivos que he visto se pueden identificar.
-This computer: programs that accept connections ¦ Cet ordinateur : programmes qui acceptent des connexions ¦ Este ordenador: programas que aceptan conexiones
+This computer: programs that accept connections ¦ Cet ordinateur : programmes qui acceptent des connexions ¦ Este equipo: programas que aceptan conexiones
 Usually fine (file sharing, games, development tools). New ones are reported on the timeline as they appear. ¦ Généralement sans problème (partage de fichiers, jeux, outils de développement). Les nouveaux sont signalés dans la chronologie dès qu'ils apparaissent. ¦ Normalmente no hay problema (compartir archivos, juegos, herramientas de desarrollo). Los nuevos se anotan en la cronología cuando aparecen.
-No program on this computer accepts connections from the network. ¦ Aucun programme de cet ordinateur n'accepte de connexions venant du réseau. ¦ Ningún programa de este ordenador acepta conexiones desde la red.
+No program on this computer accepts connections from the network. ¦ Aucun programme de cet ordinateur n'accepte de connexions venant du réseau. ¦ Ningún programa de este equipo acepta conexiones desde la red.
 Some programs couldn't be named without administrator rights. ¦ Certains programmes n'ont pas pu être nommés sans droits d'administrateur. ¦ Algunos programas no se pudieron identificar sin permisos de administrador.
 Needs the optional psutil component (Settings → Repair). ¦ Nécessite le composant facultatif psutil (Paramètres → Réparer). ¦ Necesita el componente opcional psutil (Configuración → Reparar).
 Router port forwarding (UPnP) ¦ Redirection de ports de la box (UPnP) ¦ Redirección de puertos del router (UPnP)
-Not checked. Use “Check my router's port forwarding” above (Active Mode, on a network you trust). It asks your router only, and every request appears in the ledger. ¦ Non vérifié. Utilisez « Vérifier les redirections de ports de ma box » ci-dessus (mode actif, sur un réseau de confiance). Seule votre box est interrogée, et chaque requête apparaît dans le registre. ¦ Sin comprobar. Use «Comprobar la redirección de puertos de mi router» arriba (modo activo, en una red de confianza). Solo se pregunta a su router y cada petición aparece en el registro.
+Not checked. Use “Check my router's port forwarding” above (Active Mode, on a network you trust). It asks your router only, and every request appears in the ledger. ¦ Non vérifié. Utilisez « Vérifier les redirections de ports de ma box » ci-dessus (mode actif, sur un réseau de confiance). Seule votre box est interrogée, et chaque requête apparaît dans le registre. ¦ Sin comprobar. Use «Comprobar la redirección de puertos de mi router» arriba (modo activo, en una red de confianza). Solo se pregunta a su router y cada petición aparece en el registro.
 Each one lets the Internet reach a device here. Remove the ones you don't recognise in the router's settings, and turn UPnP off if you don't need it. ¦ Chacune permet à Internet d'atteindre un appareil d'ici. Supprimez celles que vous ne reconnaissez pas dans les réglages de la box, et désactivez UPnP si vous n'en avez pas besoin. ¦ Cada una permite que Internet llegue a un dispositivo de aquí. Quite las que no reconozca en los ajustes del router y desactive UPnP si no lo necesita.
 UPnP is on, but no ports are forwarded right now. ¦ UPnP est activé, mais aucun port n'est redirigé pour le moment. ¦ UPnP está activado, pero ahora mismo no se redirige ningún puerto.
 The honest summary ¦ Le résumé honnête ¦ El resumen sincero
-I'm not watching right now. Click “Start watching” and browse the web for a minute to get real results. ¦ Je n'observe rien pour le moment. Cliquez sur « Commencer à observer » et naviguez une minute pour obtenir de vrais résultats. ¦ Ahora mismo no estoy observando. Pulse «Empezar a observar» y navegue un minuto para obtener resultados reales.
+I'm not watching right now. Click “Start watching” and browse the web for a minute to get real results. ¦ Je n'observe rien pour le moment. Cliquez sur « Commencer à observer » et naviguez une minute pour obtenir de vrais résultats. ¦ Ahora mismo no estoy observando. Pulse «Empezar a observar» y navegue un minuto para obtener resultados reales.
 some devices use encrypted DNS ¦ certains appareils utilisent un DNS chiffré ¦ algunos dispositivos usan DNS cifrado
-QUIC connections hide the site name unless an earlier lookup revealed it ¦ les connexions QUIC cachent le nom du site, sauf si une recherche précédente l'a révélé ¦ las conexiones QUIC ocultan el nombre del sitio salvo que una búsqueda anterior lo revelara
 a VPN tunnel hides individual destinations ¦ un tunnel VPN cache les destinations individuelles ¦ un túnel VPN oculta los destinos individuales
 It sent traffic on your local network. ¦ Il a envoyé du trafic sur votre réseau local. ¦ Envió tráfico en su red local.
 Is on your network ¦ Est sur votre réseau ¦ Está en su red
 It answered or announced itself. ¦ Il a répondu ou s'est annoncé. ¦ Respondió o se anunció.
-Only heard about: other traffic was addressed to it, but it hasn't been seen sending anything itself. ¦ Seulement entendu parler : du trafic lui était adressé, mais on ne l'a pas vu envoyer quoi que ce soit lui-même. ¦ Solo se ha oído hablar de él: había tráfico dirigido a él, pero no se le ha visto enviar nada.
+Only heard about: other traffic was addressed to it, but it hasn't been seen sending anything itself. ¦ Seulement entendu parler : du trafic lui était adressé, mais on ne l'a pas vu envoyer quoi que ce soit lui-même. ¦ Solo se ha oído hablar de él: había tráfico dirigido a él, pero no se le ha visto enviar nada.
 High confidence ¦ Confiance élevée ¦ Confianza alta
 Medium confidence ¦ Confiance moyenne ¦ Confianza media
 Low confidence ¦ Confiance faible ¦ Confianza baja
@@ -33819,11 +35202,11 @@ Select a device, website, connection or alert to see what MiniWireshark knows ab
 Every statement carries a mark ¦ Chaque affirmation porte une marque ¦ Cada afirmación lleva una marca
 Open full details… ¦ Ouvrir tous les détails… ¦ Abrir todos los detalles…
 Best evidence ¦ Meilleure preuve ¦ Mejor prueba
-A lookup alone doesn't prove a visit; HTTPS shows only the site name, never the page. ¦ Une recherche seule ne prouve pas une visite ; HTTPS ne montre que le nom du site, jamais la page. ¦ Una búsqueda sola no demuestra una visita; HTTPS solo muestra el nombre del sitio, nunca la página.
+A lookup alone doesn't prove a visit; HTTPS shows only the site name, never the page. ¦ Une recherche seule ne prouve pas une visite ; HTTPS ne montre que le nom du site, jamais la page. ¦ Una búsqueda sola no demuestra una visita; HTTPS solo muestra el nombre del sitio, nunca la página.
 Server addresses ¦ Adresses du serveur ¦ Direcciones del servidor
 From DNS answers or the connection itself. ¦ D'après les réponses DNS ou la connexion elle-même. ¦ Según las respuestas DNS o la propia conexión.
 Names for this address ¦ Noms pour cette adresse ¦ Nombres de esta dirección
-Names come from DNS answers and secure-connection names; shared (CDN) addresses serve many sites. ¦ Les noms viennent des réponses DNS et des noms des connexions sécurisées ; les adresses partagées (CDN) servent de nombreux sites. ¦ Los nombres vienen de respuestas DNS y de los nombres de conexiones seguras; las direcciones compartidas (CDN) sirven muchos sitios.
+Names come from DNS answers and secure-connection names; shared (CDN) addresses serve many sites. ¦ Les noms viennent des réponses DNS et des noms des connexions sécurisées ; les adresses partagées (CDN) servent de nombreux sites. ¦ Los nombres vienen de respuestas DNS y de los nombres de conexiones seguras; las direcciones compartidas (CDN) sirven muchos sitios.
 Never a local device ¦ Jamais un appareil local ¦ Nunca un dispositivo local
 it's on the Internet ¦ il est sur Internet ¦ está en Internet
 Public addresses are kept separate from your devices. ¦ Les adresses publiques sont tenues à part de vos appareils. ¦ Las direcciones públicas se mantienen aparte de sus dispositivos.
@@ -33915,7 +35298,7 @@ New ¦ Nouvelle ¦ Nueva
 Acknowledged ¦ Prise en compte ¦ Reconocida
 New (saved) ¦ Nouvelle (enregistrée) ¦ Nueva (guardada)
 Acknowledged (saved) ¦ Prise en compte (enregistrée) ¦ Reconocida (guardada)
-This is the computer running MiniWireshark ¦ C'est l'ordinateur sur lequel tourne MiniWireshark ¦ Es el ordenador en el que se ejecuta MiniWireshark
+This is the computer running MiniWireshark ¦ C'est l'ordinateur sur lequel tourne MiniWireshark ¦ Es el equipo en el que se ejecuta MiniWireshark
 It is your default gateway (router) ¦ C'est votre passerelle par défaut (la box) ¦ Es su puerta de enlace predeterminada (el router)
 It answered for your router's address ¦ Il a répondu pour l'adresse de votre box ¦ Respondió por la dirección de su router
 It announces itself as an IPv6 router ¦ Il s'annonce comme routeur IPv6 ¦ Se anuncia como router IPv6
@@ -33940,9 +35323,9 @@ It answers Windows network name lookups (NetBIOS) ¦ Il répond aux recherches d
 Device evidence ¦ Preuves de l'appareil ¦ Pruebas del dispositivo
 Not enough information yet — I cannot determine this from passive traffic alone ¦ Pas encore assez d'informations — je ne peux pas le déterminer à partir du seul trafic observé ¦ Aún no hay suficiente información: no puedo determinarlo solo con el tráfico observado
 Too little evidence to guess confidently ¦ Trop peu d'indices pour deviner avec assurance ¦ Muy pocas pruebas para adivinar con seguridad
-This computer's network card ¦ La carte réseau de cet ordinateur ¦ La tarjeta de red de este ordenador
+This computer's network card ¦ La carte réseau de cet ordinateur ¦ La tarjeta de red de este equipo
 Packets on the wire ¦ Paquets qui circulent sur le réseau ¦ Paquetes que circulan por la red
-This computer's operating system ¦ Le système d'exploitation de cet ordinateur ¦ El sistema operativo de este ordenador
+This computer's operating system ¦ Le système d'exploitation de cet ordinateur ¦ El sistema operativo de este equipo
 Programs, listening ports, ARP cache, Wi-Fi ¦ Programmes, ports en écoute, cache ARP, Wi-Fi ¦ Programas, puertos a la escucha, caché ARP, Wi-Fi
 Lookups and device names of every client ¦ Recherches et noms d'appareil de chaque client ¦ Búsquedas y nombres de dispositivo de cada cliente
 Watching ¦ En observation ¦ Observando
@@ -33960,7 +35343,7 @@ Unexpected answer ¦ Réponse inattendue ¦ Respuesta inesperada
 Waiting ¦ En attente ¦ En espera
 Paused ¦ En pause ¦ En pausa
 Remembering text sizes from last time ¦ Rappel des tailles de texte de la dernière fois ¦ Recuperando los tamaños de texto de la última vez
-Measuring this computer's speed — only on the first start (about 2 seconds) ¦ Mesure de la vitesse de cet ordinateur — seulement au premier démarrage (environ 2 secondes) ¦ Midiendo la velocidad de este ordenador — solo en el primer inicio (unos 2 segundos)
+Measuring this computer's speed (first start only) ¦ Mesure de la vitesse de cet ordinateur (premier démarrage seulement) ¦ Midiendo la velocidad de este equipo (solo en el primer inicio)
 Opening the main window ¦ Ouverture de la fenêtre principale ¦ Abriendo la ventana principal
 Building the tabs and tables ¦ Construction des onglets et des tableaux ¦ Construyendo las pestañas y las tablas
 Listing your network adapters ¦ Liste de vos cartes réseau ¦ Listando sus adaptadores de red
@@ -33989,20 +35372,20 @@ Sunday ¦ Dimanche ¦ Domingo
 %s left and came back %d times ¦ %s est parti puis revenu %d fois ¦ %s se fue y volvió %d veces
 %s went offline %d times ¦ %s s'est déconnecté %d fois ¦ %s se desconectó %d veces
 %s came back online %d times ¦ %s est revenu en ligne %d fois ¦ %s volvió a conectarse %d veces
-New device: %s ¦ Nouvel appareil : %s ¦ Dispositivo nuevo: %s
+New device: %s ¦ Nouvel appareil : %s ¦ Dispositivo nuevo: %s
 %d new devices joined, including %s ¦ %d nouveaux appareils sont arrivés, dont %s ¦ Llegaron %d dispositivos nuevos, entre ellos %s
 First visit to %s ¦ Première visite sur %s ¦ Primera visita a %s
 %d websites visited for the first time, including %s ¦ %d sites web visités pour la première fois, dont %s ¦ %d sitios web visitados por primera vez, entre ellos %s
 %s changed its address %d times ¦ %s a changé d'adresse %d fois ¦ %s cambió de dirección %d veces
 %s changed DNS server %d times ¦ %s a changé de serveur DNS %d fois ¦ %s cambió de servidor DNS %d veces
 %s (%d times) ¦ %s (%d fois) ¦ %s (%d veces)
-Warning: %s ¦ Avertissement : %s ¦ Aviso: %s
-Warning (%d times): %s ¦ Avertissement (%d fois) : %s ¦ Aviso (%d veces): %s
-Danger: %s ¦ Danger : %s ¦ Peligro: %s
-Danger (%d times): %s ¦ Danger (%d fois) : %s ¦ Peligro (%d veces): %s
-What changed: the story ¦ Ce qui a changé : le récit ¦ Qué cambió: el relato
+Warning: %s ¦ Avertissement : %s ¦ Aviso: %s
+Warning (%d times): %s ¦ Avertissement (%d fois) : %s ¦ Aviso (%d veces): %s
+Danger: %s ¦ Danger : %s ¦ Peligro: %s
+Danger (%d times): %s ¦ Danger (%d fois) : %s ¦ Peligro (%d veces): %s
+What changed: the story ¦ Ce qui a changé : le récit ¦ Qué cambió: el relato
 Read the story ¦ Lire le récit ¦ Leer el relato
-Your settings can't be read: there is a folder where the settings file should be. This run uses the defaults and leaves the folder as it is; move or rename that folder so your settings can be saved. ¦ Vos réglages ne peuvent pas être lus : il y a un dossier à la place du fichier de réglages. Cette session utilise les réglages par défaut et laisse le dossier tel quel ; déplacez ou renommez ce dossier pour que vos réglages puissent être enregistrés. ¦ No se pueden leer sus ajustes: hay una carpeta donde debería estar el archivo de ajustes. Esta sesión usa los ajustes predeterminados y deja la carpeta como está; mueva o cambie el nombre de esa carpeta para que sus ajustes se puedan guardar.
+Your settings can't be read: there is a folder where the settings file should be. This run uses the defaults and leaves the folder as it is; move or rename that folder so your settings can be saved. ¦ Vos réglages ne peuvent pas être lus : il y a un dossier à la place du fichier de réglages. Cette session utilise les réglages par défaut et laisse le dossier tel quel ; déplacez ou renommez ce dossier pour que vos réglages puissent être enregistrés. ¦ No se pueden leer sus ajustes: hay una carpeta donde debería estar el archivo de ajustes. Esta sesión usa los ajustes predeterminados y deja la carpeta como está; mueva o cambie el nombre de esa carpeta para que sus ajustes se puedan guardar.
 The changes of the last days in plain sentences, with what is new since you last looked. ¦ Les changements des derniers jours en phrases simples, avec ce qui est nouveau depuis votre dernier coup d'œil. ¦ Los cambios de los últimos días con frases sencillas, con lo nuevo desde la última vez que miró.
 1 change in this data. ¦ 1 changement dans ces données. ¦ 1 cambio en estos datos.
 %d changes in this data. ¦ %d changements dans ces données. ¦ %d cambios en estos datos.
@@ -34017,23 +35400,23 @@ How many times ¦ Combien de fois ¦ Cuántas veces
 New service used ¦ Nouveau service utilisé ¦ Nuevo servicio utilizado
 A device that does one job (a plug, a camera, a printer) uses a service it never used before. ¦ Un appareil qui ne fait qu'une chose (une prise, une caméra, une imprimante) utilise un service qu'il n'avait jamais utilisé. ¦ Un dispositivo que hace una sola cosa (un enchufe, una cámara, una impresora) usa un servicio que nunca había usado.
 Usually a firmware update or a new feature in the device's app. ¦ D'habitude une mise à jour du micrologiciel ou une nouvelle fonction de l'application de l'appareil. ¦ Normalmente una actualización del firmware o una función nueva de la aplicación del dispositivo.
-Did the device update itself, or did you add a feature in its app? ¦ L'appareil s'est-il mis à jour, ou avez-vous ajouté une fonction dans son application ? ¦ ¿Se actualizó el dispositivo, o añadió una función en su aplicación?
-If not, restart it and check its app for an update; unplug it if it keeps happening. ¦ Sinon, redémarrez-le et cherchez une mise à jour dans son application ; débranchez-le si cela continue. ¦ Si no, reinícielo y busque una actualización en su aplicación; desenchúfelo si sigue ocurriendo.
+Did the device update itself, or did you add a feature in its app? ¦ L'appareil s'est-il mis à jour, ou avez-vous ajouté une fonction dans son application ? ¦ ¿Se actualizó el dispositivo, o añadió una función en su aplicación?
+If not, restart it and check its app for an update; unplug it if it keeps happening. ¦ Sinon, redémarrez-le et cherchez une mise à jour dans son application ; débranchez-le si cela continue. ¦ Si no, reinícielo y busque una actualización en su aplicación; desenchúfelo si sigue ocurriendo.
 Devices that do one job usually talk the same way every day. ¦ Les appareils qui ne font qu'une chose communiquent d'habitude de la même façon chaque jour. ¦ Los dispositivos que hacen una sola cosa suelen comunicarse igual cada día.
 A firmware update or a new feature in its app can add a service. It matters if you didn't change anything and the service is one used for remote control. ¦ Une mise à jour du micrologiciel ou une nouvelle fonction de son application peut ajouter un service. C'est important si vous n'avez rien changé et que ce service sert au contrôle à distance. ¦ Una actualización del firmware o una función nueva de su aplicación puede añadir un servicio. Importa si no cambió nada y el servicio es de control remoto.
 Compared with the services this device learned over at least an hour. ¦ Comparé aux services que cet appareil a appris pendant au moins une heure. ¦ Comparado con los servicios que este dispositivo aprendió durante al menos una hora.
 Knows this device (less than a day) ¦ Connaît cet appareil (moins d'un jour) ¦ Conoce este dispositivo (menos de un día)
 Knows this device (1 day) ¦ Connaît cet appareil (1 jour) ¦ Conoce este dispositivo (1 día)
 Calls ¦ Appels ¦ Llamadas
-Your video call lost %s of packets between %s and %s; jitter %d ms (usually fine below %d). ¦ Votre appel vidéo a perdu %s des paquets entre %s et %s ; gigue %d ms (en général sans souci sous %d). ¦ Su videollamada perdió el %s de los paquetes entre las %s y las %s; fluctuación %d ms (suele ir bien por debajo de %d).
-Your voice call lost %s of packets between %s and %s; jitter %d ms (usually fine below %d). ¦ Votre appel audio a perdu %s des paquets entre %s et %s ; gigue %d ms (en général sans souci sous %d). ¦ Su llamada de voz perdió el %s de los paquetes entre las %s y las %s; fluctuación %d ms (suele ir bien por debajo de %d).
-Worst moment: %s lost around %s. ¦ Pire moment : %s perdus vers %s. ¦ Peor momento: %s perdido hacia las %s.
+Your video call lost %s of packets between %s and %s; jitter %d ms (usually fine below %d). ¦ Votre appel vidéo a perdu %s des paquets entre %s et %s ; gigue %d ms (en général sans souci sous %d). ¦ Su videollamada perdió el %s de los paquetes entre las %s y las %s; fluctuación %d ms (suele ir bien por debajo de %d).
+Your voice call lost %s of packets between %s and %s; jitter %d ms (usually fine below %d). ¦ Votre appel audio a perdu %s des paquets entre %s et %s ; gigue %d ms (en général sans souci sous %d). ¦ Su llamada de voz perdió el %s de los paquetes entre las %s y las %s; fluctuación %d ms (suele ir bien por debajo de %d).
+Worst moment: %s lost around %s. ¦ Pire moment : %s perdus vers %s. ¦ Peor momento: %s perdido hacia las %s.
 And 1 more call. ¦ Et 1 autre appel. ¦ Y 1 llamada más.
 And %d more calls. ¦ Et %d autres appels. ¦ Y %d llamadas más.
 No calls seen yet. ¦ Aucun appel vu pour l'instant. ¦ Todavía no se ha visto ninguna llamada.
-1 connection looked like a call but had no connection check, so it is not measured. ¦ 1 connexion ressemblait à un appel mais sans vérification de connexion : elle n'est pas mesurée. ¦ 1 conexión parecía una llamada pero no tenía comprobación de conexión, así que no se mide.
-%d connections looked like a call but had no connection check, so they are not measured. ¦ %d connexions ressemblaient à un appel mais sans vérification de connexion : elles ne sont pas mesurées. ¦ %d conexiones parecían una llamada pero no tenían comprobación de conexión, así que no se miden.
-Observed from packet headers only: no names, no sound or picture. Calls are measured after the call app checks its connection (STUN); some call apps can't be measured. ¦ Observé uniquement à partir des en-têtes des paquets : ni noms, ni son, ni image. Les appels sont mesurés après que l'application d'appel a vérifié sa connexion (STUN) ; certaines applications d'appel ne peuvent pas être mesurées. ¦ Observado solo a partir de las cabeceras de los paquetes: sin nombres, sin sonido ni imagen. Las llamadas se miden después de que la aplicación de llamadas compruebe su conexión (STUN); algunas aplicaciones de llamadas no se pueden medir.
+1 connection looked like a call but had no connection check, so it is not measured. ¦ 1 connexion ressemblait à un appel mais sans vérification de connexion : elle n'est pas mesurée. ¦ 1 conexión parecía una llamada pero no tenía comprobación de conexión, así que no se mide.
+%d connections looked like a call but had no connection check, so they are not measured. ¦ %d connexions ressemblaient à un appel mais sans vérification de connexion : elles ne sont pas mesurées. ¦ %d conexiones parecían una llamada pero no tenían comprobación de conexión, así que no se miden.
+Observed from packet headers only: no names, no sound or picture. Calls are measured after the call app checks its connection (STUN); some call apps can't be measured. ¦ Observé uniquement à partir des en-têtes des paquets : ni noms, ni son, ni image. Les appels sont mesurés après que l'application d'appel a vérifié sa connexion (STUN) ; certaines applications d'appel ne peuvent pas être mesurées. ¦ Observado solo a partir de las cabeceras de los paquetes: sin nombres, sin sonido ni imagen. Las llamadas se miden después de que la aplicación de llamadas compruebe su conexión (STUN); algunas aplicaciones de llamadas no se pueden medir.
 Login sent without encryption ¦ Connexion envoyée sans chiffrement ¦ Inicio de sesión enviado sin cifrar
 If it is your own router, camera or storage box, look in its settings for a secure (HTTPS) way to sign in. ¦ S'il s'agit de votre propre routeur, caméra ou boîtier de stockage, cherchez dans ses réglages une connexion sécurisée (HTTPS). ¦ Si es su propio router, cámara o equipo de almacenamiento, busque en sus ajustes una forma segura (HTTPS) de iniciar sesión.
 Use a password there that you don't use anywhere else, and change it if this login crossed the Internet. ¦ Utilisez-y un mot de passe que vous n'utilisez nulle part ailleurs, et changez-le si cette connexion a traversé Internet. ¦ Use allí una contraseña que no use en ningún otro sitio, y cámbiela si este inicio de sesión cruzó Internet.
@@ -34058,11 +35441,11 @@ Check what the device was doing at that time (backup, video call, upload). ¦ V�
 Check whether an update, a game or a film was downloading then. ¦ Vérifiez si une mise à jour, un jeu ou un film se téléchargeait à ce moment-là. ¦ Compruebe si en ese momento se descargaba una actualización, un juego o una película.
 Look at the device's connections to see which program made them. ¦ Regardez les connexions de l'appareil pour voir quel programme les a ouvertes. ¦ Mire las conexiones del dispositivo para ver qué programa las abrió.
 Open the device to see which websites and services it used then. ¦ Ouvrez l'appareil pour voir quels sites et services il a utilisés à ce moment-là. ¦ Abra el dispositivo para ver qué sitios y servicios usó en ese momento.
-Check the device's app for an update; restart it if nothing changed. ¦ Cherchez une mise à jour dans l'application de l'appareil ; redémarrez-le si rien n'a changé. ¦ Busque una actualización en la aplicación del dispositivo; reinícielo si nada cambió.
+Check the device's app for an update; restart it if nothing changed. ¦ Cherchez une mise à jour dans l'application de l'appareil ; redémarrez-le si rien n'a changé. ¦ Busque una actualización en la aplicación del dispositivo; reinícielo si nada cambió.
 Open the device and look at the remote hosts it contacted. ¦ Ouvrez l'appareil et regardez les hôtes distants qu'il a contactés. ¦ Abra el dispositivo y mire los hosts remotos con los que contactó.
 Open the alert for the details. ¦ Ouvrez l'alerte pour les détails. ¦ Abra la alerta para ver los detalles.
 Nothing unusual right now. ¦ Rien d'inhabituel pour le moment. ¦ Nada inusual por ahora.
-1 thing is unusual: see both readings. ¦ 1 chose est inhabituelle : voyez les deux lectures. ¦ 1 cosa es inusual: vea las dos lecturas.
+1 thing is unusual: see both readings. ¦ 1 chose est inhabituelle : voyez les deux lectures. ¦ 1 cosa es inusual: vea las dos lecturas.
 Unusual activity ¦ Activité inhabituelle ¦ Actividad inusual
 nothing to look at ¦ rien à examiner ¦ nada que revisar
 1 finding ¦ 1 constat ¦ 1 hallazgo
@@ -34076,7 +35459,7 @@ Next step ¦ Prochaine étape ¦ Siguiente paso
 See both readings ¦ Voir les deux lectures ¦ Ver las dos lecturas
 Things a device did that differ from what it usually does, each with the worrying and the innocent reading. ¦ Ce qu'un appareil a fait de différent de d'habitude, avec à chaque fois la lecture inquiétante et la lecture innocente. ¦ Lo que un dispositivo hizo distinto de lo habitual, cada cosa con la lectura preocupante y la inocente.
 Your own blocklist ¦ Votre propre liste de blocage ¦ Su propia lista de bloqueo
-A plain text file you keep yourself: one address, range (like 203.0.113.0/24) or domain name per line, and # for comments. IPv6 works too. It is read from this computer only when you choose it or press Reload; nothing is downloaded. Addresses of your own network are never used. ¦ Un fichier texte que vous tenez vous-même : une adresse, une plage (comme 203.0.113.0/24) ou un nom de domaine par ligne, et # pour les commentaires. L'IPv6 fonctionne aussi. Il est lu depuis cet ordinateur seulement quand vous le choisissez ou appuyez sur Recharger ; rien n'est téléchargé. Les adresses de votre propre réseau ne sont jamais utilisées. ¦ Un archivo de texto que usted mismo mantiene: una dirección, un rango (como 203.0.113.0/24) o un nombre de dominio por línea, y # para comentarios. IPv6 también funciona. Se lee desde este equipo solo cuando lo elige o pulsa Recargar; no se descarga nada. Las direcciones de su propia red nunca se usan.
+A plain text file you keep yourself: one address, range (like 203.0.113.0/24) or domain name per line, and # for comments. IPv6 works too. It is read from this computer only when you choose it or press Reload; nothing is downloaded. Addresses of your own network are never used. ¦ Un fichier texte que vous tenez vous-même : une adresse, une plage (comme 203.0.113.0/24) ou un nom de domaine par ligne, et # pour les commentaires. L'IPv6 fonctionne aussi. Il est lu depuis cet ordinateur seulement quand vous le choisissez ou appuyez sur Recharger ; rien n'est téléchargé. Les adresses de votre propre réseau ne sont jamais utilisées. ¦ Un archivo de texto que usted mismo mantiene: una dirección, un rango (como 203.0.113.0/24) o un nombre de dominio por línea, y # para comentarios. IPv6 también funciona. Se lee desde este equipo solo cuando lo elige o pulsa Recargar; no se descarga nada. Las direcciones de su propia red nunca se usan.
 Choose file ¦ Choisir un fichier ¦ Elegir archivo
 Reload ¦ Recharger ¦ Recargar
 Stop using it ¦ Ne plus l'utiliser ¦ Dejar de usarla
@@ -34085,20 +35468,20 @@ Stopped using your own blocklist. ¦ Votre propre liste de blocage n'est plus ut
 Lines not used, and why ¦ Lignes non utilisées, et pourquoi ¦ Líneas no usadas, y por qué
 Every line was used. ¦ Toutes les lignes ont été utilisées. ¦ Se usaron todas las líneas.
 Reading your own blocklist… ¦ Lecture de votre propre liste de blocage… ¦ Leyendo su propia lista de bloqueo…
-a private, local or special-use address: your own network is never checked against a blocklist ¦ une adresse privée, locale ou à usage spécial : votre propre réseau n'est jamais comparé à une liste de blocage ¦ una dirección privada, local o de uso especial: su propia red nunca se compara con una lista de bloqueo
-too wide: it would cover a large part of the Internet ¦ trop large : elle couvrirait une grande partie d'Internet ¦ demasiado amplio: cubriría una gran parte de Internet
-a local name: names on your own network are never listed ¦ un nom local : les noms de votre propre réseau ne sont jamais listés ¦ un nombre local: los nombres de su propia red nunca se incluyen
+a private, local or special-use address: your own network is never checked against a blocklist ¦ une adresse privée, locale ou à usage spécial : votre propre réseau n'est jamais comparé à une liste de blocage ¦ una dirección privada, local o de uso especial: su propia red nunca se compara con una lista de bloqueo
+too wide: it would cover a large part of the Internet ¦ trop large : elle couvrirait une grande partie d'Internet ¦ demasiado amplio: cubriría una gran parte de Internet
+a local name: names on your own network are never listed ¦ un nom local : les noms de votre propre réseau ne sont jamais listés ¦ un nombre local: los nombres de su propia red nunca se incluyen
 not an address, a range or a domain name ¦ ni une adresse, ni une plage, ni un nom de domaine ¦ no es una dirección, un rango ni un nombre de dominio
 more than one entry on the line ¦ plus d'une entrée sur la ligne ¦ más de una entrada en la línea
 You put this on your own blocklist. ¦ Vous l'avez mis sur votre propre liste de blocage. ¦ Usted lo puso en su propia lista de bloqueo.
-Is my DNS working? ¦ Mon DNS fonctionne-t-il ? ¦ ¿Funciona mi DNS?
-Is IPv6 working? ¦ L'IPv6 fonctionne-t-il ? ¦ ¿Funciona IPv6?
-Why can't this device connect? ¦ Pourquoi cet appareil ne se connecte-t-il pas ? ¦ ¿Por qué no se conecta este dispositivo?
-Is it my Wi-Fi or the Internet? ¦ C'est mon Wi-Fi ou Internet ? ¦ ¿Es mi Wi-Fi o Internet?
-Why does my call stutter? ¦ Pourquoi mon appel saccade-t-il ? ¦ ¿Por qué se entrecorta mi llamada?
+Is my DNS working? ¦ Mon DNS fonctionne-t-il ? ¦ ¿Funciona mi DNS?
+Is IPv6 working? ¦ L'IPv6 fonctionne-t-il ? ¦ ¿Funciona IPv6?
+Why can't this device connect? ¦ Pourquoi cet appareil ne se connecte-t-il pas ? ¦ ¿Por qué no se conecta este dispositivo?
+Is it my Wi-Fi or the Internet? ¦ C'est mon Wi-Fi ou Internet ? ¦ ¿Es mi Wi-Fi o Internet?
+Why does my call stutter? ¦ Pourquoi mon appel saccade-t-il ? ¦ ¿Por qué se entrecorta mi llamada?
 More questions… ¦ Autres questions… ¦ Más preguntas…
-Device: ¦ Appareil : ¦ Dispositivo:
-Built only from what was overheard; nothing is sent to check. ¦ Établi uniquement à partir de ce qui a été entendu ; rien n'est envoyé pour vérifier. ¦ Basado solo en lo que se ha escuchado; no se envía nada para comprobar.
+Device: ¦ Appareil : ¦ Dispositivo:
+Built only from what was overheard; nothing is sent to check. ¦ Établi uniquement à partir de ce qui a été entendu ; rien n'est envoyé pour vérifier. ¦ Basado solo en lo que se ha escuchado; no se envía nada para comprobar.
 Nothing seen here explains it right now. ¦ Rien de ce qui est visible ici ne l'explique pour l'instant. ¦ Nada de lo que se ve aquí lo explica por ahora.
 ◉ %d%% of %d recent lookups got an error or no answer ¦ ◉ %d %% des %d recherches récentes ont reçu une erreur ou aucune réponse ¦ ◉ El %d %% de %d búsquedas recientes recibió un error o ninguna respuesta
 Website lookups are failing ¦ Les recherches de sites web échouent ¦ Las búsquedas de sitios web fallan
@@ -34115,39 +35498,39 @@ Some lookups are encrypted ¦ Certaines recherches sont chiffrées ¦ Algunas b�
 ○ Encrypted lookups can't be timed or checked from here ¦ ○ Les recherches chiffrées ne peuvent être ni chronométrées ni vérifiées d'ici ¦ ○ Las búsquedas cifradas no se pueden cronometrar ni comprobar desde aquí
 DNS looks fine ¦ Le DNS a l'air de bien fonctionner ¦ El DNS parece funcionar bien
 ◉ %d lookups answered, typically in %d ms ¦ ◉ %d recherches ont reçu une réponse, d'habitude en %d ms ¦ ◉ %d búsquedas recibieron respuesta, normalmente en %d ms
-Lookups here are encrypted (DNS-over-HTTPS or DNS-over-TLS), so they can't be timed or checked from here. ¦ Les recherches sont ici chiffrées (DNS-over-HTTPS ou DNS-over-TLS) : elles ne peuvent être ni chronométrées ni vérifiées d'ici. ¦ Aquí las búsquedas están cifradas (DNS-over-HTTPS o DNS-over-TLS), así que no se pueden cronometrar ni comprobar desde aquí.
+Lookups here are encrypted (DNS-over-HTTPS or DNS-over-TLS), so they can't be timed or checked from here. ¦ Les recherches sont ici chiffrées (DNS-over-HTTPS ou DNS-over-TLS) : elles ne peuvent être ni chronométrées ni vérifiées d'ici. ¦ Aquí las búsquedas están cifradas (DNS-over-HTTPS o DNS-over-TLS), así que no se pueden cronometrar ni comprobar desde aquí.
 This file has too few name lookups (%d) to judge. ¦ Ce fichier contient trop peu de recherches de noms (%d) pour juger. ¦ Este archivo tiene demasiado pocas búsquedas de nombres (%d) para juzgar.
 Too few name lookups were seen (%d) to judge. ¦ Trop peu de recherches de noms ont été vues (%d) pour juger. ¦ Se vieron demasiado pocas búsquedas de nombres (%d) para juzgar.
 Other devices' lookups aren't visible from this computer, only its own. ¦ Les recherches des autres appareils ne sont pas visibles depuis cet ordinateur, seulement les siennes. ¦ Las búsquedas de otros dispositivos no se ven desde este equipo, solo las suyas.
 Look again after browsing a few websites. ¦ Regardez de nouveau après avoir visité quelques sites web. ¦ Vuelva a mirar después de visitar algunos sitios web.
 ◉ %d of %d IPv6 connections got no answer ¦ ◉ %d connexions IPv6 sur %d n'ont reçu aucune réponse ¦ ◉ %d de %d conexiones IPv6 no recibieron respuesta
-IPv6 is offered but doesn't work, so devices fall back to IPv4 ¦ L'IPv6 est proposé mais ne fonctionne pas : les appareils se rabattent sur l'IPv4 ¦ IPv6 se ofrece pero no funciona, así que los dispositivos vuelven a IPv4
+IPv6 is offered but doesn't work, so devices fall back to IPv4 ¦ L'IPv6 est proposé mais ne fonctionne pas : les appareils se rabattent sur l'IPv4 ¦ IPv6 se ofrece pero no funciona, así que los dispositivos vuelven a IPv4
 ◉ %d IPv4 connections worked meanwhile ¦ ◉ %d connexions IPv4 ont fonctionné pendant ce temps ¦ ◉ %d conexiones IPv4 funcionaron mientras tanto
-Restart the router. If it keeps happening, turn IPv6 off in the router or ask your Internet provider; IPv4 keeps working meanwhile, sometimes with a short delay. ¦ Redémarrez le routeur. Si cela continue, désactivez l'IPv6 dans le routeur ou demandez à votre fournisseur d'accès ; l'IPv4 continue de fonctionner en attendant, parfois avec un court délai. ¦ Reinicie el router. Si sigue ocurriendo, desactive IPv6 en el router o consulte a su proveedor de Internet; mientras tanto IPv4 sigue funcionando, a veces con un pequeño retraso.
+Restart the router. If it keeps happening, turn IPv6 off in the router or ask your Internet provider; IPv4 keeps working meanwhile, sometimes with a short delay. ¦ Redémarrez le routeur. Si cela continue, désactivez l'IPv6 dans le routeur ou demandez à votre fournisseur d'accès ; l'IPv4 continue de fonctionner en attendant, parfois avec un court délai. ¦ Reinicie el router. Si sigue ocurriendo, desactive IPv6 en el router o consulte a su proveedor de Internet; mientras tanto IPv4 sigue funcionando, a veces con un pequeño retraso.
 Some IPv6 connections fail ¦ Certaines connexions IPv6 échouent ¦ Algunas conexiones IPv6 fallan
 IPv6 is working ¦ L'IPv6 fonctionne ¦ IPv6 funciona
 ◉ %d IPv6 connections opened normally ¦ ◉ %d connexions IPv6 se sont ouvertes normalement ¦ ◉ %d conexiones IPv6 se abrieron con normalidad
 ◉ %d%% of Internet traffic went over IPv6 ¦ ◉ %d %% du trafic Internet est passé par l'IPv6 ¦ ◉ El %d %% del tráfico de Internet fue por IPv6
 Your network doesn't offer IPv6 (common, and not a problem) ¦ Votre réseau ne propose pas l'IPv6 (c'est courant, et sans problème) ¦ Su red no ofrece IPv6 (es habitual, y no es un problema)
 ◉ No IPv6 router announcement in %d minutes ¦ ◉ Aucune annonce de routeur IPv6 en %d minutes ¦ ◉ Ningún anuncio de router IPv6 en %d minutos
-Nothing to fix: everything works over IPv4. Your router or Internet provider may offer IPv6 as an option. ¦ Rien à corriger : tout fonctionne en IPv4. Votre routeur ou votre fournisseur d'accès propose peut-être l'IPv6 en option. ¦ No hay nada que arreglar: todo funciona por IPv4. Su router o su proveedor de Internet quizá ofrezca IPv6 como opción.
+Nothing to fix: everything works over IPv4. Your router or Internet provider may offer IPv6 as an option. ¦ Rien à corriger : tout fonctionne en IPv4. Votre routeur ou votre fournisseur d'accès propose peut-être l'IPv6 en option. ¦ No hay nada que arreglar: todo funciona por IPv4. Su router o su proveedor de Internet quizá ofrezca IPv6 como opción.
 IPv6 is announced, but nothing used it yet ¦ L'IPv6 est annoncé, mais rien ne l'a encore utilisé ¦ IPv6 está anunciado, pero nada lo ha usado todavía
 ◉ The router announces IPv6 ¦ ◉ Le routeur annonce l'IPv6 ¦ ◉ El router anuncia IPv6
 This file has no IPv6 router announcement and no IPv6 connections, and it is too short to tell that IPv6 is off. ¦ Ce fichier ne contient ni annonce de routeur IPv6 ni connexion IPv6, et il est trop court pour dire que l'IPv6 est désactivé. ¦ Este archivo no tiene ningún anuncio de router IPv6 ni conexiones IPv6, y es demasiado corto para saber si IPv6 está desactivado.
-No IPv6 router announcement was seen yet (routers send one every few minutes) and no IPv6 traffic, so it can't be told yet. ¦ Aucune annonce de routeur IPv6 n'a encore été vue (les routeurs en envoient une toutes les quelques minutes) et aucun trafic IPv6 : impossible de le dire pour l'instant. ¦ Todavía no se ha visto ningún anuncio de router IPv6 (los routers envían uno cada pocos minutos) ni tráfico IPv6, así que aún no se puede saber.
+No IPv6 router announcement was seen yet (routers send one every few minutes) and no IPv6 traffic, so it can't be told yet. ¦ Aucune annonce de routeur IPv6 n'a encore été vue (les routeurs en envoient une toutes les quelques minutes) et aucun trafic IPv6 : impossible de le dire pour l'instant. ¦ Todavía no se ha visto ningún anuncio de router IPv6 (los routers envían uno cada pocos minutos) ni tráfico IPv6, así que aún no se puede saber.
 Leave it watching for a few minutes, then look again. ¦ Laissez l'observation tourner quelques minutes, puis regardez de nuevo. ¦ Déjelo observando unos minutos y vuelva a mirar.
 ○ The router's answers may go only to that device, which this computer can't see ¦ ○ Les réponses du routeur peuvent n'aller qu'à cet appareil, ce que cet ordinateur ne peut pas voir ¦ ○ Las respuestas del router pueden ir solo a ese dispositivo, y este equipo no las ve
 The router refused the address it asked for ¦ Le routeur a refusé l'adresse demandée ¦ El router rechazó la dirección que pidió
 ◉ The address server said no (DHCP NAK) %d times ¦ ◉ Le serveur d'adresses a dit non (DHCP NAK) %d fois ¦ ◉ El servidor de direcciones dijo que no (DHCP NAK) %d veces
 Turn the device's Wi-Fi off and on, or forget the network and join it again, so it asks for a fresh address. ¦ Coupez puis rallumez le Wi-Fi de l'appareil, ou oubliez le réseau et reconnectez-vous, pour qu'il demande une nouvelle adresse. ¦ Apague y encienda el Wi-Fi del dispositivo, u olvide la red y vuelva a unirse, para que pida una dirección nueva.
 ◉ It asked for an address %d times and got no offer ¦ ◉ Il a demandé une adresse %d fois sans recevoir d'offre ¦ ◉ Pidió una dirección %d veces y no recibió ninguna oferta
-Restart the router (it hands out the addresses). If other devices still work, the router may have run out of addresses: restart it or remove old devices from its list. ¦ Redémarrez le routeur (c'est lui qui distribue les adresses). Si les autres appareils fonctionnent encore, le routeur n'a peut-être plus d'adresses libres : redémarrez-le ou retirez d'anciens appareils de sa liste. ¦ Reinicie el router (es quien reparte las direcciones). Si los demás dispositivos siguen funcionando, puede que el router se haya quedado sin direcciones: reinícielo o quite dispositivos antiguos de su lista.
-No address server answered, so it has no address ¦ Aucun serveur d'adresses n'a répondu : il n'a donc pas d'adresse ¦ Ningún servidor de direcciones respondió, así que no tiene dirección
+Restart the router (it hands out the addresses). If other devices still work, the router may have run out of addresses: restart it or remove old devices from its list. ¦ Redémarrez le routeur (c'est lui qui distribue les adresses). Si les autres appareils fonctionnent encore, le routeur n'a peut-être plus d'adresses libres : redémarrez-le ou retirez d'anciens appareils de sa liste. ¦ Reinicie el router (es quien reparte las direcciones). Si los demás dispositivos siguen funcionando, puede que el router se haya quedado sin direcciones: reinícielo o quite dispositivos antiguos de su lista.
+No address server answered, so it has no address ¦ Aucun serveur d'adresses n'a répondu : il n'a donc pas d'adresse ¦ Ningún servidor de direcciones respondió, así que no tiene dirección
 It has no address ¦ Il n'a pas d'adresse ¦ No tiene dirección
 ◉ It got an address from the router (DHCP) %d times ¦ ◉ Il a reçu une adresse du routeur (DHCP) %d fois ¦ ◉ Recibió una dirección del router (DHCP) %d veces
 It was offered an address but didn't take it ¦ Une adresse lui a été proposée mais il ne l'a pas prise ¦ Se le ofreció una dirección pero no la tomó
 ◉ %d offers, and no request after them ¦ ◉ %d offres, et aucune demande ensuite ¦ ◉ %d ofertas, y ninguna petición después
-Forget the network on the device and join it again; check the Wi-Fi password. ¦ Oubliez le réseau sur l'appareil puis reconnectez-vous ; vérifiez le mot de passe Wi-Fi. ¦ Olvide la red en el dispositivo y vuelva a unirse; compruebe la contraseña del Wi-Fi.
+Forget the network on the device and join it again; check the Wi-Fi password. ¦ Oubliez le réseau sur l'appareil puis reconnectez-vous ; vérifiez le mot de passe Wi-Fi. ¦ Olvide la red en el dispositivo y vuelva a unirse; compruebe la contraseña del Wi-Fi.
 ◉ It asked for the router %d times and got no answer ¦ ◉ Il a demandé le routeur %d fois sans réponse ¦ ◉ Preguntó por el router %d veces sin respuesta
 The router isn't answering on the home network ¦ Le routeur ne répond pas sur le réseau de la maison ¦ El router no responde en la red de casa
 ◉ The router sent nothing in the last 5 minutes ¦ ◉ Le routeur n'a rien envoyé ces 5 dernières minutes ¦ ◉ El router no envió nada en los últimos 5 minutos
@@ -34157,27 +35540,27 @@ The router doesn't answer this device ¦ Le routeur ne répond pas à cet appare
 Check the router's settings for a blocked-devices list or guest isolation, then restart the device. ¦ Cherchez dans les réglages du routeur une liste d'appareils bloqués ou une isolation des invités, puis redémarrez l'appareil. ¦ Busque en los ajustes del router una lista de dispositivos bloqueados o el aislamiento de invitados, y luego reinicie el dispositivo.
 The router doesn't answer ¦ Le routeur ne répond pas ¦ El router no responde
 ◉ The router answered when it asked for it ¦ ◉ Le routeur a répondu quand il l'a demandé ¦ ◉ El router respondió cuando preguntó por él
-It is connected: it reached the Internet ¦ Il est connecté : il a atteint Internet ¦ Está conectado: llegó a Internet
+It is connected: it reached the Internet ¦ Il est connecté : il a atteint Internet ¦ Está conectado: llegó a Internet
 ◉ %d Internet connections got an answer in the last %d minutes ¦ ◉ %d connexions Internet ont reçu une réponse ces %d dernières minutes ¦ ◉ %d conexiones a Internet recibieron respuesta en los últimos %d minutos
 If one app or website still fails, the trouble is that app or website, not the connection. ¦ Si une application ou un site échoue encore, le problème vient de cette application ou de ce site, pas de la connexion. ¦ Si una aplicación o un sitio web sigue fallando, el problema es esa aplicación o ese sitio, no la conexión.
 It has an address, but its Internet connections get no answer ¦ Il a une adresse, mais ses connexions Internet ne reçoivent aucune réponse ¦ Tiene dirección, pero sus conexiones a Internet no reciben respuesta
 ◉ %d Internet connections got no answer ¦ ◉ %d connexions Internet n'ont reçu aucune réponse ¦ ◉ %d conexiones a Internet no recibieron respuesta
 Restart the router. If other devices work, check the device's date and time and its VPN or proxy settings. ¦ Redémarrez le routeur. Si les autres appareils fonctionnent, vérifiez la date et l'heure de l'appareil et ses réglages de VPN ou de proxy. ¦ Reinicie el router. Si los demás dispositivos funcionan, revise la fecha y la hora del dispositivo y sus ajustes de VPN o proxy.
-Nothing from this device was seen in the last %d minutes: it may be out of range, on another network, or not trying to connect. ¦ Rien n'a été vu de cet appareil ces %d dernières minutes : il est peut-être hors de portée, sur un autre réseau, ou il n'essaie pas de se connecter. ¦ No se vio nada de este dispositivo en los últimos %d minutos: puede estar fuera de alcance, en otra red o sin intentar conectarse.
+Nothing from this device was seen in the last %d minutes: it may be out of range, on another network, or not trying to connect. ¦ Rien n'a été vu de cet appareil ces %d dernières minutes : il est peut-être hors de portée, sur un autre réseau, ou il n'essaie pas de se connecter. ¦ No se vio nada de este dispositivo en los últimos %d minutos: puede estar fuera de alcance, en otra red o sin intentar conectarse.
 From this computer, only that device's broadcasts are visible, not the router's answers to it (they go straight to the device). ¦ Depuis cet ordinateur, seules les diffusions de cet appareil sont visibles, pas les réponses du routeur (elles vont directement à l'appareil). ¦ Desde este equipo solo se ven las difusiones de ese dispositivo, no las respuestas del router (van directamente al dispositivo).
 Try connecting the device again while this window is open, then look again. The router's own list of devices shows more. ¦ Essayez de reconnecter l'appareil pendant que cette fenêtre est ouverte, puis regardez de nouveau. La liste des appareils du routeur en montre davantage. ¦ Intente conectar el dispositivo de nuevo con esta ventana abierta y vuelva a mirar. La lista de dispositivos del propio router muestra más.
-Move closer to the router or use a cable; if it is just as slow on a cable, restart the router. ¦ Rapprochez-vous du routeur ou utilisez un câble ; si c'est aussi lent avec un câble, redémarrez le routeur. ¦ Acérquese al router o use un cable; si va igual de lento con cable, reinicie el router.
+Move closer to the router or use a cable; if it is just as slow on a cable, restart the router. ¦ Rapprochez-vous du routeur ou utilisez un câble ; si c'est aussi lent avec un câble, redémarrez le routeur. ¦ Acérquese al router o use un cable; si va igual de lento con cable, reinicie el router.
 ◉ Wi-Fi signal %d dBm (weak) ¦ ◉ Signal Wi-Fi %d dBm (faible) ¦ ◉ Señal Wi-Fi %d dBm (débil)
 ◉ Wi-Fi signal %d dBm (good) ¦ ◉ Signal Wi-Fi %d dBm (bon) ¦ ◉ Señal Wi-Fi %d dBm (buena)
 ◉ Connections to your router open in %d ms ¦ ◉ Les connexions vers votre routeur s'ouvrent en %d ms ¦ ◉ Las conexiones con su router se abren en %d ms
 ◉ Connections to other devices at home open in %d ms ¦ ◉ Les connexions vers les autres appareils de la maison s'ouvrent en %d ms ¦ ◉ Las conexiones con otros dispositivos de casa se abren en %d ms
 Your Wi-Fi or home network ¦ Votre Wi-Fi ou votre réseau domestique ¦ Su Wi-Fi o su red de casa
 ◉ Connections to Internet sites open in %d ms ¦ ◉ Les connexions vers les sites Internet s'ouvrent en %d ms ¦ ◉ Las conexiones con sitios de Internet se abren en %d ms
-Test again at another time; if it stays slow, contact your Internet provider. ¦ Refaites le test à un autre moment ; si c'est toujours lent, contactez votre fournisseur d'accès. ¦ Vuelva a probar en otro momento; si sigue lento, contacte con su proveedor de Internet.
+Test again at another time; if it stays slow, contact your Internet provider. ¦ Refaites le test à un autre moment ; si c'est toujours lent, contactez votre fournisseur d'accès. ¦ Vuelva a probar en otro momento; si sigue lento, contacte con su proveedor de Internet.
 The Internet side (beyond your router) ¦ Le côté Internet (au-delà de votre routeur) ¦ El lado de Internet (más allá de su router)
-◎ The home part is fast, so the delay is further away ¦ ◎ La partie maison est rapide : le délai vient de plus loin ¦ ◎ La parte de casa es rápida, así que el retraso está más lejos
+◎ The home part is fast, so the delay is further away ¦ ◎ La partie maison est rapide : le délai vient de plus loin ¦ ◎ La parte de casa es rápida, así que el retraso está más lejos
 ○ The home part couldn't be ruled out ¦ ○ La partie maison n'a pas pu être écartée ¦ ○ No se pudo descartar la parte de casa
-No connections to your router or other home devices were timed, so the home part can't be measured. ¦ Aucune connexion vers votre routeur ou d'autres appareils de la maison n'a été chronométrée : la partie maison ne peut pas être mesurée. ¦ No se cronometró ninguna conexión con su router u otros dispositivos de casa, así que la parte de casa no se puede medir.
+No connections to your router or other home devices were timed, so the home part can't be measured. ¦ Aucune connexion vers votre routeur ou d'autres appareils de la maison n'a été chronométrée : la partie maison ne peut pas être mesurée. ¦ No se cronometró ninguna conexión con su router u otros dispositivos de casa, así que la parte de casa no se puede medir.
 Too few Internet connections were timed (%d) to measure the Internet side. ¦ Trop peu de connexions Internet ont été chronométrées (%d) pour mesurer le côté Internet. ¦ Se cronometraron demasiado pocas conexiones a Internet (%d) para medir el lado de Internet.
 While it's slow, open your router's page in a browser (that times the home part), then look again. ¦ Pendant que c'est lent, ouvrez la page de votre routeur dans un navigateur (cela chronomètre la partie maison), puis regardez de nouveau. ¦ Mientras vaya lento, abra la página de su router en un navegador (así se cronometra la parte de casa) y vuelva a mirar.
 ◉ Your video call (%s to %s) lost %s of the packets coming in ¦ ◉ Votre appel vidéo (%s à %s) a perdu %s des paquets entrants ¦ ◉ Su videollamada (de %s a %s) perdió el %s de los paquetes entrantes
@@ -34185,19 +35568,19 @@ While it's slow, open your router's page in a browser (that times the home part)
 ◉ Jitter %d ms (usually fine below %d) ¦ ◉ Gigue %d ms (en général sans souci sous %d) ¦ ◉ Fluctuación %d ms (suele ir bien por debajo de %d)
 Move closer to the router or use a cable. If it is the same on a cable, the loss is on the Internet side or at the other person's end. ¦ Rapprochez-vous du routeur ou utilisez un câble. Si c'est pareil avec un câble, la perte vient du côté Internet ou de chez votre correspondant. ¦ Acérquese al router o use un cable. Si con cable pasa lo mismo, la pérdida está en el lado de Internet o en el extremo de la otra persona.
 Packets lost on the way ¦ Paquets perdus en route ¦ Paquetes perdidos por el camino
-○ Only what this computer sent was seen; packets lost after they left can't be counted here ¦ ○ Seul ce que cet ordinateur a envoyé a été vu ; les paquets perdus après leur départ ne peuvent pas être comptés ici ¦ ○ Solo se vio lo que envió este equipo; los paquetes perdidos después de salir no se pueden contar aquí
-◉ This capture itself missed %s of the packets (the computer was too busy), so the loss can't be trusted ¦ ◉ Cette capture a elle-même manqué %s des paquets (l'ordinateur était trop occupé) : la perte n'est donc pas fiable ¦ ◉ Esta captura se perdió el %s de los paquetes (el equipo estaba demasiado ocupado), así que la pérdida no es fiable
-Close heavy programs, or pick “Low CPU” in Settings → Performance, and look again during the call. ¦ Fermez les programmes lourds, ou choisissez « Économie de processeur » dans Paramètres → Performances, puis regardez de nouveau pendant l'appel. ¦ Cierre los programas pesados, o elija «Bajo consumo de CPU» en Ajustes → Rendimiento, y vuelva a mirar durante la llamada.
+○ Only what this computer sent was seen; packets lost after they left can't be counted here ¦ ○ Seul ce que cet ordinateur a envoyé a été vu ; les paquets perdus après leur départ ne peuvent pas être comptés ici ¦ ○ Solo se vio lo que envió este equipo; los paquetes perdidos después de salir no se pueden contar aquí
+◉ This capture itself missed %s of the packets (the computer was too busy), so the loss can't be trusted ¦ ◉ Cette capture a elle-même manqué %s des paquets (l'ordinateur était trop occupé) : la perte n'est donc pas fiable ¦ ◉ Esta captura se perdió el %s de los paquetes (el equipo estaba demasiado ocupado), así que la pérdida no es fiable
+Close heavy programs, or pick “Low CPU” in Settings → Performance, and look again during the call. ¦ Fermez les programmes lourds, ou choisissez « Économie de processeur » dans Paramètres → Performances, puis regardez de nouveau pendant l'appel. ¦ Cierre los programas pesados, o elija «Bajo consumo de CPU» en Ajustes → Rendimiento, y vuelva a mirar durante la llamada.
 Pause downloads, streaming and backups during calls, and move closer to the router or use a cable. ¦ Mettez en pause téléchargements, streaming et sauvegardes pendant les appels, et rapprochez-vous du routeur ou utilisez un câble. ¦ Pause las descargas, el streaming y las copias de seguridad durante las llamadas, y acérquese al router o use un cable.
 Packets arrive unevenly (jitter) ¦ Les paquets arrivent de façon irrégulière (gigue) ¦ Los paquetes llegan de forma irregular (fluctuación)
 Move closer to the router, or use 5 GHz or a cable for calls. ¦ Rapprochez-vous du routeur, ou utilisez le 5 GHz ou un câble pour les appels. ¦ Acérquese al router, o use 5 GHz o un cable para las llamadas.
-Only the packets this computer sent were seen, so loss on the way can't be counted here. ¦ Seuls les paquets envoyés par cet ordinateur ont été vus : la perte en route ne peut pas être comptée ici. ¦ Solo se vieron los paquetes que envió este equipo, así que la pérdida por el camino no se puede contar aquí.
-The call's packets arrived complete and on time, so the stutter isn't visible here: it may come from the other person's connection, the call app or the computer itself. ¦ Les paquets de l'appel sont arrivés complets et à l'heure : la saccade n'est pas visible ici. Elle peut venir de la connexion de votre correspondant, de l'application d'appel ou de l'ordinateur lui-même. ¦ Los paquetes de la llamada llegaron completos y a tiempo, así que el corte no se ve aquí: puede venir de la conexión de la otra persona, de la aplicación de llamadas o del propio equipo.
-This capture itself missed packets, so it can't tell whether the call's packets arrived complete. They arrived on time; look again while the computer is less busy. ¦ Cette capture a elle-même manqué des paquets : impossible de dire si les paquets de l'appel sont arrivés complets. Ils sont arrivés à l'heure ; regardez de nouveau quand l'ordinateur est moins occupé. ¦ Esta captura perdió paquetes por sí misma, así que no puede saber si los paquetes de la llamada llegaron completos. Llegaron a tiempo; vuelva a mirar cuando el equipo esté menos ocupado.
-The call lost only %s of its packets and they arrived on time, so the stutter isn't visible here: it may come from the other person's connection, the call app or the computer itself. ¦ L'appel n'a perdu que %s de ses paquets et ils sont arrivés à l'heure : la saccade n'est pas visible ici. Elle peut venir de la connexion de votre correspondant, de l'application d'appel ou de l'ordinateur lui-même. ¦ La llamada solo perdió %s de sus paquetes y llegaron a tiempo, así que el corte no se ve aquí: puede venir de la conexión de la otra persona, de la aplicación de llamadas o del propio equipo.
+Only the packets this computer sent were seen, so loss on the way can't be counted here. ¦ Seuls les paquets envoyés par cet ordinateur ont été vus : la perte en route ne peut pas être comptée ici. ¦ Solo se vieron los paquetes que envió este equipo, así que la pérdida por el camino no se puede contar aquí.
+The call's packets arrived complete and on time, so the stutter isn't visible here: it may come from the other person's connection, the call app or the computer itself. ¦ Les paquets de l'appel sont arrivés complets et à l'heure : la saccade n'est pas visible ici. Elle peut venir de la connexion de votre correspondant, de l'application d'appel ou de l'ordinateur lui-même. ¦ Los paquetes de la llamada llegaron completos y a tiempo, así que el corte no se ve aquí: puede venir de la conexión de la otra persona, de la aplicación de llamadas o del propio equipo.
+This capture itself missed packets, so it can't tell whether the call's packets arrived complete. They arrived on time; look again while the computer is less busy. ¦ Cette capture a elle-même manqué des paquets : impossible de dire si les paquets de l'appel sont arrivés complets. Ils sont arrivés à l'heure ; regardez de nouveau quand l'ordinateur est moins occupé. ¦ Esta captura perdió paquetes por sí misma, así que no puede saber si los paquetes de la llamada llegaron completos. Llegaron a tiempo; vuelva a mirar cuando el equipo esté menos ocupado.
+The call lost only %s of its packets and they arrived on time, so the stutter isn't visible here: it may come from the other person's connection, the call app or the computer itself. ¦ L'appel n'a perdu que %s de ses paquets et ils sont arrivés à l'heure : la saccade n'est pas visible ici. Elle peut venir de la connexion de votre correspondant, de l'application d'appel ou de l'ordinateur lui-même. ¦ La llamada solo perdió %s de sus paquetes y llegaron a tiempo, así que el corte no se ve aquí: puede venir de la conexión de la otra persona, de la aplicación de llamadas o del propio equipo.
 Call measuring is turned off. ¦ La mesure des appels est désactivée. ¦ La medición de llamadas está desactivada.
-1 connection looked like a call, but the call app sent no connection check (STUN), so it can't be measured. ¦ 1 connexion ressemblait à un appel, mais l'application d'appel n'a envoyé aucune vérification de connexion (STUN) : elle ne peut pas être mesurée. ¦ 1 conexión parecía una llamada, pero la aplicación de llamadas no envió ninguna comprobación de conexión (STUN), así que no se puede medir.
-%d connections looked like a call, but the call app sent no connection check (STUN), so they can't be measured. ¦ %d connexions ressemblaient à un appel, mais l'application d'appel n'a envoyé aucune vérification de connexion (STUN) : elles ne peuvent pas être mesurées. ¦ %d conexiones parecían una llamada, pero la aplicación de llamadas no envió ninguna comprobación de conexión (STUN), así que no se pueden medir.
+1 connection looked like a call, but the call app sent no connection check (STUN), so it can't be measured. ¦ 1 connexion ressemblait à un appel, mais l'application d'appel n'a envoyé aucune vérification de connexion (STUN) : elle ne peut pas être mesurée. ¦ 1 conexión parecía una llamada, pero la aplicación de llamadas no envió ninguna comprobación de conexión (STUN), así que no se puede medir.
+%d connections looked like a call, but the call app sent no connection check (STUN), so they can't be measured. ¦ %d connexions ressemblaient à un appel, mais l'application d'appel n'a envoyé aucune vérification de connexion (STUN) : elles ne peuvent pas être mesurées. ¦ %d conexiones parecían una llamada, pero la aplicación de llamadas no envió ninguna comprobación de conexión (STUN), así que no se pueden medir.
 A call on another device (a phone, a TV) isn't visible from this computer. ¦ Un appel sur un autre appareil (un téléphone, une télé) n'est pas visible depuis cet ordinateur. ¦ Una llamada en otro dispositivo (un teléfono, una tele) no se ve desde este equipo.
 No call was seen. Look again during a call. ¦ Aucun appel n'a été vu. Regardez de nouveau pendant un appel. ¦ No se vio ninguna llamada. Vuelva a mirar durante una llamada.
 Look again during the call, on the computer that makes it. ¦ Regardez de nouveau pendant l'appel, sur l'ordinateur qui le passe. ¦ Vuelva a mirar durante la llamada, en el equipo que la hace.
@@ -34205,6 +35588,9 @@ Look again during the call, on the computer that makes it. ¦ Regardez de nouvea
 DNS lookup ¦ Recherche DNS ¦ Búsqueda DNS
 opened a fast secure connection (QUIC) ¦ a ouvert une connexion sécurisée rapide (QUIC) ¦ abrió una conexión segura rápida (QUIC)
 opened a fast secure connection ¦ a ouvert une connexion sécurisée rapide ¦ abrió una conexión segura rápida
+said which device it is ¦ a indiqué quel appareil il est ¦ indicó qué dispositivo es
+opened a secure connection (site name not visible) ¦ a ouvert une connexion sécurisée (nom du site non visible) ¦ abrió una conexión segura (nombre del sitio no visible)
+opened a secure connection (HTTP/3 — site name not visible) ¦ a ouvert une connexion sécurisée (HTTP/3 — nom du site non visible) ¦ abrió una conexión segura (HTTP/3: nombre del sitio no visible)
 Checking the time (NTP request) ¦ Mise à l'heure (requête NTP) ¦ Consulta de la hora (petición NTP)
 Checking the time (NTP reply) ¦ Mise à l'heure (réponse NTP) ¦ Consulta de la hora (respuesta NTP)
 Checking the time (NTP message) ¦ Mise à l'heure (message NTP) ¦ Consulta de la hora (mensaje NTP)
@@ -34265,7 +35651,7 @@ Merge… ¦ Fusionner… ¦ Combinar…
 Split ¦ Séparer ¦ Separar
 Continue ¦ Continuer ¦ Continuar
 Undo — the last %d s will be lost ¦ Annuler — les %d dernières secondes seront perdues ¦ Deshacer — se perderán los últimos %d s
-Three questions open the page: Is anything wrong? Who is using the Internet? What is new? The “From here” line under them says what this computer can and can't see. The cards below show what's happening right now; click any card to open the tab behind it. ¦ Trois questions ouvrent la page : Y a-t-il un problème ? Qui utilise Internet ? Quoi de neuf ? La ligne « D'ici » en dessous dit ce que cet ordinateur peut et ne peut pas voir. Les cartes plus bas montrent ce qui se passe maintenant ; cliquez sur une carte pour ouvrir l'onglet correspondant. ¦ Tres preguntas abren la página: ¿Algo va mal? ¿Quién usa Internet? ¿Qué hay de nuevo? La línea «Desde aquí» debajo dice lo que este equipo puede y no puede ver. Las tarjetas de abajo muestran lo que pasa ahora mismo; haga clic en una tarjeta para abrir la pestaña correspondiente.
+Three questions open the page: Is anything wrong? Who is using the Internet? What is new? The “From here” line under them says what this computer can and can't see. The cards below show what's happening right now; click any card to open the tab behind it. ¦ Trois questions ouvrent la page : Y a-t-il un problème ? Qui utilise Internet ? Quoi de neuf ? La ligne « D'ici » en dessous dit ce que cet ordinateur peut et ne peut pas voir. Les cartes plus bas montrent ce qui se passe maintenant ; cliquez sur une carte pour ouvrir l'onglet correspondant. ¦ Tres preguntas abren la página: ¿Algo va mal? ¿Quién usa Internet? ¿Qué hay de nuevo? La línea «Desde aquí» debajo dice lo que este equipo puede y no puede ver. Las tarjetas de abajo muestran lo que pasa ahora mismo; haga clic en una tarjeta para abrir la pestaña correspondiente.
 # 5.3.4 (M16, IP-023): a typed filter in plain words
 TCP traffic ¦ Trafic TCP ¦ Tráfico TCP
 UDP traffic ¦ Trafic UDP ¦ Tráfico UDP
@@ -34301,14 +35687,14 @@ not %s ¦ sauf %s ¦ excepto %s
 %s or %s ¦ %s ou %s ¦ %s o %s
 %s and %s ¦ %s et %s ¦ %s y %s
 Everything except %s ¦ Tout sauf %s ¦ Todo excepto %s
-that have %s ¦ qui ont : %s ¦ que tienen: %s
+that have %s ¦ qui ont : %s ¦ que tienen: %s
 where %s %s %s ¦ où %s %s %s ¦ donde %s %s %s
 is more than ¦ est supérieur à ¦ es mayor que
 is less than ¦ est inférieur à ¦ es menor que
 is at least ¦ est au moins ¦ es al menos
 is at most ¦ est au plus ¦ es como máximo
 contains ¦ contient ¦ contiene
-Too busy to inspect every packet: counting only. Deep analysis is paused and comes back on its own. ¦ Trop occupé pour examiner chaque paquet : simple comptage. L'analyse approfondie est en pause et reprendra d'elle-même. ¦ Demasiado ocupado para examinar cada paquete: solo se cuentan. El análisis a fondo está en pausa y se reanudará solo.
+Too busy to inspect every packet: counting only. Deep analysis is paused and comes back on its own. ¦ Trop occupé pour examiner chaque paquet : simple comptage. L'analyse approfondie est en pause et reprendra d'elle-même. ¦ Demasiado ocupado para examinar cada paquete: solo se cuentan. El análisis a fondo está en pausa y se reanudará solo.
 Network check-up ¦ Bilan du réseau ¦ Revisión de la red
 Preparing the check-up ¦ Préparation du bilan ¦ Preparando la revisión
 Live capture ¦ Capture en direct ¦ Captura en directo
@@ -34316,9 +35702,9 @@ Live capture (stopped) ¦ Capture en direct (arrêtée) ¦ Captura en directo (d
 Offline capture file (not live) ¦ Fichier de capture (pas en direct) ¦ Archivo de captura (no en directo)
 Saved session (not live) ¦ Session enregistrée (pas en direct) ¦ Sesión guardada (no en directo)
 Demo data, not live traffic ¦ Données de démo, pas du trafic réel ¦ Datos de demostración, no es tráfico real
-Personal details are hidden: device names, addresses, network names, user names and websites are replaced by stand-ins such as “Device 3” and “Network A”. ¦ Les détails personnels sont masqués : les noms d'appareils, les adresses, les noms de réseau, les noms d'utilisateur et les sites web sont remplacés par des substituts comme « Device 3 » et « Network A ». ¦ Los datos personales están ocultos: los nombres de dispositivos, las direcciones, los nombres de red, los nombres de usuario y los sitios web se sustituyen por marcadores como «Device 3» y «Network A».
+Personal details are hidden: device names, addresses, network names, user names and websites are replaced by stand-ins such as “Device 3” and “Network A”. ¦ Les détails personnels sont masqués : les noms d'appareils, les adresses, les noms de réseau, les noms d'utilisateur et les sites web sont remplacés par des substituts comme « Device 3 » et « Network A ». ¦ Los datos personales están ocultos: los nombres de dispositivos, las direcciones, los nombres de red, los nombres de usuario y los sitios web se sustituyen por marcadores como «Device 3» y «Network A».
 Personal details are shown. Turn hiding on before you send this page to anyone. ¦ Les détails personnels sont visibles. Activez le masquage avant d'envoyer cette page à qui que ce soit. ¦ Los datos personales están visibles. Active la ocultación antes de enviar esta página a nadie.
-One page about your network: is MiniWireshark ready, what changed, anything unusual, answers to common questions, and the devices seen. ¦ Une page sur votre réseau : MiniWireshark est-il prêt, ce qui a changé, ce qui est inhabituel, les réponses aux questions courantes et les appareils vus. ¦ Una página sobre su red: si MiniWireshark está listo, qué cambió, si hay algo inusual, respuestas a preguntas frecuentes y los dispositivos vistos.
+One page about your network: is MiniWireshark ready, what changed, anything unusual, answers to common questions, and the devices seen. ¦ Une page sur votre réseau : MiniWireshark est-il prêt, ce qui a changé, ce qui est inhabituel, les réponses aux questions courantes et les appareils vus. ¦ Una página sobre su red: si MiniWireshark está listo, qué cambió, si hay algo inusual, respuestas a preguntas frecuentes y los dispositivos vistos.
 devices seen ¦ appareils vus ¦ dispositivos vistos
 unusual findings ¦ constats inhabituels ¦ hallazgos inusuales
 items to fix ¦ points à corriger ¦ puntos que corregir
@@ -34327,12 +35713,12 @@ What changed ¦ Ce qui a changé ¦ Qué cambió
 %d more not shown. ¦ %d de plus non affichés. ¦ %d más no mostrados.
 Other open alerts ¦ Autres alertes ouvertes ¦ Otras alertas abiertas
 Common questions ¦ Questions courantes ¦ Preguntas frecuentes
-This is a summary, not a verdict: each answer is the best fit for what this computer could see. ¦ C'est un résumé, pas un verdict : chaque réponse est la plus plausible d'après ce que cet ordinateur a pu voir. ¦ Es un resumen, no un veredicto: cada respuesta es la que mejor encaja con lo que este equipo pudo ver.
+This is a summary, not a verdict: each answer is the best fit for what this computer could see. ¦ C'est un résumé, pas un verdict : chaque réponse est la plus plausible d'après ce que cet ordinateur a pu voir. ¦ Es un resumen, no un veredicto: cada respuesta es la que mejor encaja con lo que este equipo pudo ver.
 What to try ¦ À essayer ¦ Qué probar
 Devices by kind ¦ Appareils par type ¦ Dispositivos por tipo
-Devices by kind: %s ¦ Appareils par type : %s ¦ Dispositivos por tipo: %s
+Devices by kind: %s ¦ Appareils par type : %s ¦ Dispositivos por tipo: %s
 Most active devices ¦ Appareils les plus actifs ¦ Dispositivos más activos
-Most active devices: %s ¦ Appareils les plus actifs : %s ¦ Dispositivos más activos: %s
+Most active devices: %s ¦ Appareils les plus actifs : %s ¦ Dispositivos más activos: %s
 Maker ¦ Fabricant ¦ Fabricante
 No devices seen yet. ¦ Aucun appareil vu pour l'instant. ¦ Aún no se ha visto ningún dispositivo.
 What this computer could see ¦ Ce que cet ordinateur pouvait voir ¦ Lo que este equipo podía ver
@@ -34342,24 +35728,24 @@ Made on this computer by MiniWireshark %s. To keep a copy, print this page or sa
 No unusual behaviour, but 1 open warning needs a look. ¦ Aucun comportement inhabituel, mais 1 avertissement ouvert mérite un coup d'œil. ¦ Ningún comportamiento inusual, pero 1 aviso abierto merece una revisión.
 They are in the Alerts tab. ¦ Ils sont dans l'onglet Alertes. ¦ Están en la pestaña Alertas.
 no unusual behaviour ¦ aucun comportement inhabituel ¦ ningún comportamiento inusual
-MiniWireshark sends nothing: no discovery probes, health checks, name lookups, downloads or update checks. Watching continues. ¦ MiniWireshark n'envoie rien : ni sondes de découverte, ni vérifications de santé, ni recherches de noms, ni téléchargements, ni recherche de mises à jour. L'observation continue. ¦ MiniWireshark no envía nada: ni sondas de descubrimiento, ni comprobaciones de salud, ni búsquedas de nombres, ni descargas, ni comprobación de actualizaciones. La observación continúa.
+MiniWireshark sends nothing: no discovery probes, health checks, name lookups, downloads or update checks. Watching continues. ¦ MiniWireshark n'envoie rien : ni sondes de découverte, ni vérifications de santé, ni recherches de noms, ni téléchargements, ni recherche de mises à jour. L'observation continue. ¦ MiniWireshark no envía nada: ni sondas de descubrimiento, ni comprobaciones de salud, ni búsquedas de nombres, ni descargas, ni comprobación de actualizaciones. La observación continúa.
 KILL SWITCH ON ¦ ARRÊT D'URGENCE ACTIVÉ ¦ INTERRUPTOR DE CORTE ACTIVADO
 Kill switch on ¦ Arrêt d'urgence activé ¦ Interruptor de corte activado
-MiniWireshark sends nothing: no discovery probes, health checks, name lookups, downloads or update checks. Watching continues. Each request it sent or blocked is listed in the self-traffic ledger (the button below). ¦ MiniWireshark n'envoie rien : ni sondes de découverte, ni vérifications de santé, ni recherches de noms, ni téléchargements, ni recherche de mises à jour. L'observation continue. Chaque requête envoyée ou bloquée figure dans le registre des envois (le bouton ci-dessous). ¦ MiniWireshark no envía nada: ni sondas de descubrimiento, ni comprobaciones de salud, ni búsquedas de nombres, ni descargas, ni comprobación de actualizaciones. La observación continúa. Cada solicitud enviada o bloqueada figura en el registro de envíos (el botón de abajo).
-Settings → Privacy → Kill switch. MiniWireshark sends nothing: no discovery probes, health checks, name lookups, downloads or update checks. Watching continues. ¦ Paramètres → Confidentialité → Arrêt d'urgence. MiniWireshark n'envoie rien : ni sondes de découverte, ni vérifications de santé, ni recherches de noms, ni téléchargements, ni recherche de mises à jour. L'observation continue. ¦ Ajustes → Privacidad → Interruptor de corte. MiniWireshark no envía nada: ni sondas de descubrimiento, ni comprobaciones de salud, ni búsquedas de nombres, ni descargas, ni comprobación de actualizaciones. La observación continúa.
-KILL SWITCH ON — MiniWireshark sends nothing: no discovery probes, health checks, name lookups, downloads or update checks. Watching continues. ¦ ARRÊT D'URGENCE ACTIVÉ — MiniWireshark n'envoie rien : ni sondes de découverte, ni vérifications de santé, ni recherches de noms, ni téléchargements, ni recherche de mises à jour. L'observation continue. ¦ INTERRUPTOR DE CORTE ACTIVADO — MiniWireshark no envía nada: ni sondas de descubrimiento, ni comprobaciones de salud, ni búsquedas de nombres, ni descargas, ni comprobación de actualizaciones. La observación continúa.
-Kill switch on — MiniWireshark sends nothing: no discovery probes, health checks, name lookups, downloads or update checks. Watching continues. ¦ Arrêt d'urgence activé — MiniWireshark n'envoie rien : ni sondes de découverte, ni vérifications de santé, ni recherches de noms, ni téléchargements, ni recherche de mises à jour. L'observation continue. ¦ Interruptor de corte activado — MiniWireshark no envía nada: ni sondas de descubrimiento, ni comprobaciones de salud, ni búsquedas de nombres, ni descargas, ni comprobación de actualizaciones. La observación continúa.
+MiniWireshark sends nothing: no discovery probes, health checks, name lookups, downloads or update checks. Watching continues. Each request it sent or blocked is listed in the self-traffic ledger (the button below). ¦ MiniWireshark n'envoie rien : ni sondes de découverte, ni vérifications de santé, ni recherches de noms, ni téléchargements, ni recherche de mises à jour. L'observation continue. Chaque requête envoyée ou bloquée figure dans le registre des envois (le bouton ci-dessous). ¦ MiniWireshark no envía nada: ni sondas de descubrimiento, ni comprobaciones de salud, ni búsquedas de nombres, ni descargas, ni comprobación de actualizaciones. La observación continúa. Cada solicitud enviada o bloqueada figura en el registro de envíos (el botón de abajo).
+Settings → Privacy → Kill switch. MiniWireshark sends nothing: no discovery probes, health checks, name lookups, downloads or update checks. Watching continues. ¦ Paramètres → Confidentialité → Arrêt d'urgence. MiniWireshark n'envoie rien : ni sondes de découverte, ni vérifications de santé, ni recherches de noms, ni téléchargements, ni recherche de mises à jour. L'observation continue. ¦ Ajustes → Privacidad → Interruptor de corte. MiniWireshark no envía nada: ni sondas de descubrimiento, ni comprobaciones de salud, ni búsquedas de nombres, ni descargas, ni comprobación de actualizaciones. La observación continúa.
+KILL SWITCH ON — MiniWireshark sends nothing: no discovery probes, health checks, name lookups, downloads or update checks. Watching continues. ¦ ARRÊT D'URGENCE ACTIVÉ — MiniWireshark n'envoie rien : ni sondes de découverte, ni vérifications de santé, ni recherches de noms, ni téléchargements, ni recherche de mises à jour. L'observation continue. ¦ INTERRUPTOR DE CORTE ACTIVADO — MiniWireshark no envía nada: ni sondas de descubrimiento, ni comprobaciones de salud, ni búsquedas de nombres, ni descargas, ni comprobación de actualizaciones. La observación continúa.
+Kill switch on — MiniWireshark sends nothing: no discovery probes, health checks, name lookups, downloads or update checks. Watching continues. ¦ Arrêt d'urgence activé — MiniWireshark n'envoie rien : ni sondes de découverte, ni vérifications de santé, ni recherches de noms, ni téléchargements, ni recherche de mises à jour. L'observation continue. ¦ Interruptor de corte activado — MiniWireshark no envía nada: ni sondas de descubrimiento, ni comprobaciones de salud, ni búsquedas de nombres, ni descargas, ni comprobación de actualizaciones. La observación continúa.
 Nothing sent or blocked yet. ¦ Rien n'a encore été envoyé ni bloqué. ¦ Aún no se ha enviado ni bloqueado nada.
-Checks only run while watching live; this is demo data. ¦ Les vérifications ne tournent qu'en observation en direct ; ce sont des données de démo. ¦ Las comprobaciones solo se ejecutan observando en directo; estos son datos de demostración.
-Checks only run while watching live; this is saved data. ¦ Les vérifications ne tournent qu'en observation en direct ; ce sont des données enregistrées. ¦ Las comprobaciones solo se ejecutan observando en directo; estos son datos guardados.
+Checks only run while watching live; this is demo data. ¦ Les vérifications ne tournent qu'en observation en direct ; ce sont des données de démo. ¦ Las comprobaciones solo se ejecutan observando en directo; estos son datos de demostración.
+Checks only run while watching live; this is saved data. ¦ Les vérifications ne tournent qu'en observation en direct ; ce sont des données enregistrées. ¦ Las comprobaciones solo se ejecutan observando en directo; estos son datos guardados.
 Checks only run while watching live. Press Start watching. ¦ Les vérifications ne tournent qu'en observation en direct. Appuyez sur Commencer à observer. ¦ Las comprobaciones solo se ejecutan observando en directo. Pulse Empezar a observar.
-The kill switch is on, so no checks are sent. ¦ L'arrêt d'urgence est activé : aucune vérification n'est envoyée. ¦ El interruptor de corte está activado, así que no se envía ninguna comprobación.
+The kill switch is on, so no checks are sent. ¦ L'arrêt d'urgence est activé : aucune vérification n'est envoyée. ¦ El interruptor de corte está activado, así que no se envía ninguna comprobación.
 Quiet Mode sends no test traffic. Switch to Active Scanning to run the checks. ¦ Le mode discret n'envoie aucun trafic de test. Passez au balayage actif pour lancer les vérifications. ¦ El modo silencioso no envía tráfico de prueba. Cambie al escaneo activo para ejecutar las comprobaciones.
-Still finding out which network this is; checks start once it is one you trust. ¦ Identification du réseau en cours ; les vérifications commencent dès que c'est un réseau de confiance. ¦ Todavía se está averiguando qué red es; las comprobaciones empiezan cuando sea una red de confianza.
-This network isn't marked as yours, so no test traffic is sent. Use “Trust this network” to allow the checks. ¦ Ce réseau n'est pas marqué comme le vôtre : aucun trafic de test n'est envoyé. Utilisez « Faire confiance à ce réseau » pour autoriser les vérifications. ¦ Esta red no está marcada como suya, así que no se envía tráfico de prueba. Use «Confiar en esta red» para permitir las comprobaciones.
+Still finding out which network this is; checks start once it is one you trust. ¦ Identification du réseau en cours ; les vérifications commencent dès que c'est un réseau de confiance. ¦ Todavía se está averiguando qué red es; las comprobaciones empiezan cuando sea una red de confianza.
+This network isn't marked as yours, so no test traffic is sent. Use “Trust this network” to allow the checks. ¦ Ce réseau n'est pas marqué comme le vôtre : aucun trafic de test n'est envoyé. Utilisez « Faire confiance à ce réseau » pour autoriser les vérifications. ¦ Esta red no está marcada como suya, así que no se envía tráfico de prueba. Use «Confiar en esta red» para permitir las comprobaciones.
 Active checks are switched off in Settings → Network Health. ¦ Les vérifications actives sont désactivées dans Paramètres → Santé du réseau. ¦ Las comprobaciones activas están desactivadas en Ajustes → Salud de la red.
 Check the router, DNS and the Internet now (a few tiny test connections). ¦ Vérifier maintenant le routeur, le DNS et Internet (quelques petites connexions de test). ¦ Comprobar ahora el router, el DNS e Internet (unas pocas conexiones de prueba diminutas).
-none: not capturing live ¦ aucune : pas de capture en direct ¦ ninguna: no se captura en directo
+none: not capturing live ¦ aucune : pas de capture en direct ¦ ninguna: no se captura en directo
 not picked yet ¦ pas encore choisie ¦ aún no elegida
 not seen yet ¦ pas encore vu ¦ aún no visto
 none seen (no IPv6 router announcement) ¦ aucun vu (pas d'annonce de routeur IPv6) ¦ ninguno visto (sin anuncio de router IPv6)
@@ -34370,13 +35756,13 @@ router and Internet seen in traffic, not checked yet ¦ routeur et Internet vus 
 Weak signal — likely to make the connection slower. Move closer to the router or remove obstacles. ¦ Signal faible — risque de ralentir la connexion. Rapprochez-vous de la box ou enlevez les obstacles. ¦ Señal débil — probablemente haga la conexión más lenta. Acérquese al router o quite obstáculos.
 Time window ¦ Période ¦ Periodo
 %s of data so far ¦ %s de données pour l'instant ¦ %s de datos por ahora
-Device evidence: is it a real device? ●●● High (score 60+) · ●●○ Medium (score 30+) · ●○○ Low (score 10+) · ○○○ Unconfirmed. The Evidence column is off unless you turn it on (right-click a heading → Columns); it shows how three facts are known, in order: on your network · name · kind (◉ Observed · ◈ Reported · ◎ Correlated · ◌ Inferred · ? Unknown). “Likely” or “Possibly” before a kind is how sure that guess is, so a device with High evidence can still be only “Possibly” a printer. ¦ Preuves de l'appareil : est-ce un vrai appareil ? ●●● Élevée (score 60+) · ●●○ Moyenne (score 30+) · ●○○ Faible (score 10+) · ○○○ Non confirmé. La colonne Preuve est masquée sauf si vous l'affichez (clic droit sur un en-tête → Colonnes) ; elle montre comment trois faits sont connus, dans l'ordre : sur votre réseau · nom · type (◉ Observé · ◈ Signalé · ◎ Corrélé · ◌ Déduit · ? Inconnu). « Probable » ou « Peut-être » devant un type dit à quel point cette supposition est sûre : un appareil aux preuves élevées peut n'être que « Peut-être » une imprimante. ¦ Pruebas del dispositivo: ¿es un dispositivo real? ●●● Alta (puntuación 60+) · ●●○ Media (puntuación 30+) · ●○○ Baja (puntuación 10+) · ○○○ Sin confirmar. La columna Prueba está oculta salvo que la active (clic derecho en un encabezado → Columnas); muestra cómo se conocen tres datos, en orden: en su red · nombre · tipo (◉ Observado · ◈ Informado · ◎ Correlacionado · ◌ Deducido · ? Desconocido). «Probable» o «Posiblemente» delante de un tipo indica lo segura que es esa suposición, así que un dispositivo con pruebas altas puede ser solo «Posiblemente» una impresora.
+Device evidence: is it a real device? ●●● High (score 60+) · ●●○ Medium (score 30+) · ●○○ Low (score 10+) · ○○○ Unconfirmed. The Evidence column is off unless you turn it on (right-click a heading → Columns); it shows how three facts are known, in order: on your network · name · kind (◉ Observed · ◈ Reported · ◎ Correlated · ◌ Inferred · ? Unknown). “Likely” or “Possibly” before a kind is how sure that guess is, so a device with High evidence can still be only “Possibly” a printer. ¦ Preuves de l'appareil : est-ce un vrai appareil ? ●●● Élevée (score 60+) · ●●○ Moyenne (score 30+) · ●○○ Faible (score 10+) · ○○○ Non confirmé. La colonne Preuve est masquée sauf si vous l'affichez (clic droit sur un en-tête → Colonnes) ; elle montre comment trois faits sont connus, dans l'ordre : sur votre réseau · nom · type (◉ Observé · ◈ Signalé · ◎ Corrélé · ◌ Déduit · ? Inconnu). « Probable » ou « Peut-être » devant un type dit à quel point cette supposition est sûre : un appareil aux preuves élevées peut n'être que « Peut-être » une imprimante. ¦ Pruebas del dispositivo: ¿es un dispositivo real? ●●● Alta (puntuación 60+) · ●●○ Media (puntuación 30+) · ●○○ Baja (puntuación 10+) · ○○○ Sin confirmar. La columna Prueba está oculta salvo que la active (clic derecho en un encabezado → Columnas); muestra cómo se conocen tres datos, en orden: en su red · nombre · tipo (◉ Observado · ◈ Informado · ◎ Correlacionado · ◌ Deducido · ? Desconocido). «Probable» o «Posiblemente» delante de un tipo indica lo segura que es esa suposición, así que un dispositivo con pruebas altas puede ser solo «Posiblemente» una impresora.
 The devices on your local network. Device evidence shows how sure it is that each one is a real device — an IP address alone is never enough to count as a device. ¦ Les appareils de votre réseau local. Les preuves de l'appareil indiquent à quel point il est sûr que chacun est un vrai appareil — une adresse IP seule ne suffit jamais à compter comme appareil. ¦ Los dispositivos de su red local. Las pruebas del dispositivo indican lo seguro que es que cada uno sea un dispositivo real — una dirección IP sola nunca basta para contar como dispositivo.
 # 5.3.4: Websites → Local services
 Local services ¦ Services locaux ¦ Servicios locales
 Websites → Local services ¦ Sites web → Services locaux ¦ Sitios web → Servicios locales
-Local services — programs on this computer that wait for connections. Most are normal: development tools, printing, file sharing. ¦ Services locaux — les programmes de cet ordinateur qui attendent des connexions. La plupart sont normaux : outils de développement, impression, partage de fichiers. ¦ Servicios locales — los programas de este equipo que esperan conexiones. La mayoría son normales: herramientas de desarrollo, impresión, uso compartido de archivos.
-“This computer only” can't be reached from other devices. “The whole network” can, unless a firewall blocks it. Double-click a web app to open it in your browser. ¦ « Cet ordinateur seulement » est inaccessible depuis les autres appareils. « Tout le réseau » l'est, sauf si un pare-feu le bloque. Double-cliquez sur une application web pour l'ouvrir dans votre navigateur. ¦ «Solo este equipo» no es accesible desde otros dispositivos. «Toda la red» sí lo es, salvo que un cortafuegos lo bloquee. Haga doble clic en una aplicación web para abrirla en su navegador.
+Local services — programs on this computer that wait for connections. Most are normal: development tools, printing, file sharing. ¦ Services locaux — les programmes de cet ordinateur qui attendent des connexions. La plupart sont normaux : outils de développement, impression, partage de fichiers. ¦ Servicios locales — los programas de este equipo que esperan conexiones. La mayoría son normales: herramientas de desarrollo, impresión, uso compartido de archivos.
+“This computer only” can't be reached from other devices. “The whole network” can, unless a firewall blocks it. Double-click a web app to open it in your browser. ¦ « Cet ordinateur seulement » est inaccessible depuis les autres appareils. « Tout le réseau » l'est, sauf si un pare-feu le bloque. Double-cliquez sur une application web pour l'ouvrir dans votre navigateur. ¦ «Solo este equipo» no es accesible desde otros dispositivos. «Toda la red» sí lo es, salvo que un cortafuegos lo bloquee. Haga doble clic en una aplicación web para abrirla en su navegador.
 Refresh ¦ Actualiser ¦ Actualizar
 Open in browser ¦ Ouvrir dans le navigateur ¦ Abrir en el navegador
 What it probably is ¦ Ce que c'est probablement ¦ Qué es probablemente
@@ -34392,9 +35778,9 @@ This computer didn't let MiniWireshark read the list of services without adminis
 The list of services hasn't been read yet. ¦ La liste des services n'a pas encore été lue. ¦ La lista de servicios aún no se ha leído.
 No services are listening on this computer. ¦ Aucun service n'est à l'écoute sur cet ordinateur. ¦ No hay ningún servicio a la escucha en este equipo.
 This service doesn't look like a web page, so it isn't opened in the browser. ¦ Ce service ne ressemble pas à une page web, il n'est donc pas ouvert dans le navigateur. ¦ Este servicio no parece una página web, así que no se abre en el navegador.
-Demo Mode: this service is made up, so nothing is opened. ¦ Mode démo : ce service est inventé, rien n'est donc ouvert. ¦ Modo demo: este servicio es inventado, así que no se abre nada.
-Not opened: the kill switch is on. ¦ Pas ouvert : l'arrêt d'urgence est activé. ¦ No se abrió: el interruptor de corte está activado.
-To open it yourself, type this address in your browser: ¦ Pour l'ouvrir vous-même, tapez cette adresse dans votre navigateur : ¦ Para abrirlo usted mismo, escriba esta dirección en su navegador:
+Demo Mode: this service is made up, so nothing is opened. ¦ Mode démo : ce service est inventé, rien n'est donc ouvert. ¦ Modo demo: este servicio es inventado, así que no se abre nada.
+Not opened: the kill switch is on. ¦ Pas ouvert : l'arrêt d'urgence est activé. ¦ No se abrió: el interruptor de corte está activado.
+To open it yourself, type this address in your browser: ¦ Pour l'ouvrir vous-même, tapez cette adresse dans votre navigateur : ¦ Para abrirlo usted mismo, escriba esta dirección en su navegador:
 The browser couldn't be opened. ¦ Le navigateur n'a pas pu être ouvert. ¦ No se pudo abrir el navegador.
 Copy port ¦ Copier le port ¦ Copiar el puerto
 Copy address ¦ Copier l'adresse ¦ Copiar la dirección
@@ -34461,11 +35847,11 @@ Part of Windows. ¦ Fait partie de Windows. ¦ Forma parte de Windows.
 A website or app being built on this computer. Open it in your browser to see it. ¦ Un site ou une application en cours de création sur cet ordinateur. Ouvrez-le dans votre navigateur pour le voir. ¦ Un sitio o una aplicación que se está creando en este equipo. Ábralo en su navegador para verlo.
 Notebooks you open in your browser (code, notes and charts). ¦ Des carnets que vous ouvrez dans votre navigateur (code, notes et graphiques). ¦ Cuadernos que abre en su navegador (código, notas y gráficos).
 A settings page for a program, opened in a browser. ¦ La page de réglages d'un programme, ouverte dans un navigateur. ¦ La página de ajustes de un programa, abierta en un navegador.
-A web server: it sends web pages to a browser. ¦ Un serveur web : il envoie des pages web à un navigateur. ¦ Un servidor web: envía páginas web a un navegador.
-A database: programs keep and read their data here. ¦ Une base de données : des programmes y gardent et y lisent leurs données. ¦ Una base de datos: los programas guardan y leen aquí sus datos.
+A web server: it sends web pages to a browser. ¦ Un serveur web : il envoie des pages web à un navigateur. ¦ Un servidor web: envía páginas web a un navegador.
+A database: programs keep and read their data here. ¦ Une base de données : des programmes y gardent et y lisent leurs données. ¦ Una base de datos: los programas guardan y leen aquí sus datos.
 A fast store that apps use to keep data close at hand. ¦ Un stockage rapide où les applications gardent des données à portée de main. ¦ Un almacenamiento rápido donde las aplicaciones guardan datos a mano.
 Finds printers on your network so you can print to them. ¦ Trouve les imprimantes de votre réseau pour que vous puissiez y imprimer. ¦ Encuentra las impresoras de su red para que pueda imprimir en ellas.
-Printing: pages go through it on their way to a printer. ¦ Impression : les pages passent par lui avant d'arriver à une imprimante. ¦ Impresión: las páginas pasan por aquí camino de una impresora.
+Printing: pages go through it on their way to a printer. ¦ Impression : les pages passent par lui avant d'arriver à une imprimante. ¦ Impresión: las páginas pasan por aquí camino de una impresora.
 Shares files and folders with other computers. ¦ Partage des fichiers et des dossiers avec d'autres ordinateurs. ¦ Comparte archivos y carpetas con otros equipos.
 Sends and receives files (an FTP-style file server). ¦ Envoie et reçoit des fichiers (un serveur de fichiers de type FTP). ¦ Envía y recibe archivos (un servidor de archivos tipo FTP).
 Lets other computers open files stored here. ¦ Permet à d'autres ordinateurs d'ouvrir les fichiers stockés ici. ¦ Permite que otros equipos abran los archivos guardados aquí.
@@ -34475,9 +35861,9 @@ Lets phones and computers play sound or video through this computer. ¦ Permet a
 Shares your films, music and photos with other devices. ¦ Partage vos films, musiques et photos avec d'autres appareils. ¦ Comparte sus películas, música y fotos con otros dispositivos.
 Streams video or sound to other devices. ¦ Diffuse de la vidéo ou du son vers d'autres appareils. ¦ Transmite vídeo o sonido a otros dispositivos.
 Lets this computer cast to a TV. ¦ Permet à cet ordinateur de diffuser sur une télé. ¦ Permite que este equipo transmita a una tele.
-Lets someone sign in to this computer and type commands. Normal if you set it up; worth a look if you didn't. ¦ Permet à quelqu'un de se connecter à cet ordinateur et de taper des commandes. Normal si vous l'avez installé ; à vérifier sinon. ¦ Permite que alguien inicie sesión en este equipo y escriba órdenes. Normal si usted lo configuró; conviene revisarlo si no.
-Lets someone see and control this computer's screen. Normal if you set it up; worth a look if you didn't. ¦ Permet à quelqu'un de voir et de contrôler l'écran de cet ordinateur. Normal si vous l'avez installé ; à vérifier sinon. ¦ Permite que alguien vea y controle la pantalla de este equipo. Normal si usted lo configuró; conviene revisarlo si no.
-A remote-help tool: someone you give the code to can use this computer. ¦ Un outil d'aide à distance : la personne à qui vous donnez le code peut utiliser cet ordinateur. ¦ Una herramienta de ayuda remota: quien reciba el código puede usar este equipo.
+Lets someone sign in to this computer and type commands. Normal if you set it up; worth a look if you didn't. ¦ Permet à quelqu'un de se connecter à cet ordinateur et de taper des commandes. Normal si vous l'avez installé ; à vérifier sinon. ¦ Permite que alguien inicie sesión en este equipo y escriba órdenes. Normal si usted lo configuró; conviene revisarlo si no.
+Lets someone see and control this computer's screen. Normal if you set it up; worth a look if you didn't. ¦ Permet à quelqu'un de voir et de contrôler l'écran de cet ordinateur. Normal si vous l'avez installé ; à vérifier sinon. ¦ Permite que alguien vea y controle la pantalla de este equipo. Normal si usted lo configuró; conviene revisarlo si no.
+A remote-help tool: someone you give the code to can use this computer. ¦ Un outil d'aide à distance : la personne à qui vous donnez le code peut utiliser cet ordinateur. ¦ Una herramienta de ayuda remota: quien reciba el código puede usar este equipo.
 Lets an administrator manage this computer from elsewhere. ¦ Permet à un administrateur de gérer cet ordinateur à distance. ¦ Permite que un administrador gestione este equipo a distancia.
 Runs programs in containers for software development. ¦ Fait tourner des programmes dans des conteneurs pour le développement. ¦ Ejecuta programas en contenedores para el desarrollo de software.
 Runs AI models on this computer for apps that ask it. ¦ Fait tourner des modèles d'IA sur cet ordinateur pour les applications qui le demandent. ¦ Ejecuta modelos de IA en este equipo para las aplicaciones que lo piden.
@@ -34495,13 +35881,13 @@ Lets devices on your network find each other (TVs, printers, speakers). ¦ Perme
 Lets your Apple devices work together (Handoff, copy and paste). ¦ Permet à vos appareils Apple de travailler ensemble (Handoff, copier-coller). ¦ Permite que sus dispositivos Apple trabajen juntos (Handoff, copiar y pegar).
 Hands out network addresses (DHCP). ¦ Distribue les adresses réseau (DHCP). ¦ Reparte las direcciones de red (DHCP).
 Keeps this computer's clock right. ¦ Garde l'horloge de cet ordinateur à l'heure. ¦ Mantiene en hora el reloj de este equipo.
-A VPN: connects this computer to another network. ¦ Un VPN : relie cet ordinateur à un autre réseau. ¦ Una VPN: conecta este equipo con otra red.
+A VPN: connects this computer to another network. ¦ Un VPN : relie cet ordinateur à un autre réseau. ¦ Una VPN: conecta este equipo con otra red.
 Part of the operating system. ¦ Fait partie du système d'exploitation. ¦ Forma parte del sistema operativo.
 Collects the system's log messages. ¦ Recueille les messages du journal du système. ¦ Recoge los mensajes del registro del sistema.
 Answers network monitoring tools (SNMP). ¦ Répond aux outils de surveillance du réseau (SNMP). ¦ Responde a las herramientas de supervisión de red (SNMP).
 A company directory (users and computers). ¦ Un annuaire d'entreprise (utilisateurs et ordinateurs). ¦ Un directorio de empresa (usuarios y equipos).
 An email server or email app. ¦ Un serveur ou une application de messagerie. ¦ Un servidor o una aplicación de correo.
-MiniWireshark doesn't recognise it: look up the program's name. ¦ MiniWireshark ne le reconnaît pas : cherchez le nom du programme. ¦ MiniWireshark no lo reconoce: busque el nombre del programa.
+MiniWireshark doesn't recognise it: look up the program's name. ¦ MiniWireshark ne le reconnaît pas : cherchez le nom du programme. ¦ MiniWireshark no lo reconoce: busque el nombre del programa.
 Select a service to read what it does and who runs it. ¦ Sélectionnez un service pour lire ce qu'il fait et qui le lance. ¦ Seleccione un servicio para leer qué hace y quién lo ejecuta.
 Cache server (memcached) ¦ Serveur de cache (memcached) ¦ Servidor de caché (memcached)
 Web server (Apache) ¦ Serveur web (Apache) ¦ Servidor web (Apache)
@@ -34544,33 +35930,33 @@ Database connection (MongoDB) ¦ Connexion à une base de données (MongoDB) ¦ 
 Local services opened in your browser (this computer) ¦ Services locaux ouverts dans votre navigateur (cet ordinateur) ¦ Servicios locales abiertos en su navegador (este equipo)
 Local services checked for a web page (this computer) ¦ Services locaux vérifiés pour savoir s'ils sont une page web (cet ordinateur) ¦ Servicios locales comprobados para saber si son una página web (este equipo)
 Check which ones are web pages ¦ Vérifier lesquels sont des pages web ¦ Comprobar cuáles son páginas web
-Off by default. When on, MiniWireshark asks each service that may be a web page for its home page (one “GET /”), only on this computer, to show its title. Listed in “What MiniWireshark sent”; the kill switch stops it. ¦ Désactivé par défaut. Une fois activé, MiniWireshark demande sa page d'accueil (un seul « GET / ») à chaque service qui pourrait être une page web, uniquement sur cet ordinateur, pour afficher son titre. Listé dans « Ce que MiniWireshark a envoyé » ; l'arrêt d'urgence l'arrête. ¦ Desactivado por defecto. Al activarlo, MiniWireshark pide su página de inicio (un solo «GET /») a cada servicio que podría ser una página web, solo en este equipo, para mostrar su título. Aparece en «Lo que envió MiniWireshark»; el interruptor de corte lo detiene.
-MiniWireshark is running as administrator, so it doesn't open this page: your browser would run as administrator too. ¦ MiniWireshark fonctionne en administrateur, il n'ouvre donc pas cette page : votre navigateur fonctionnerait lui aussi en administrateur. ¦ MiniWireshark se ejecuta como administrador, así que no abre esta página: su navegador también se ejecutaría como administrador.
+Off by default. When on, MiniWireshark asks each service that may be a web page for its home page (one “GET /”), only on this computer, to show its title. Listed in “What MiniWireshark sent”; the kill switch stops it. ¦ Désactivé par défaut. Une fois activé, MiniWireshark demande sa page d'accueil (un seul « GET / ») à chaque service qui pourrait être une page web, uniquement sur cet ordinateur, pour afficher son titre. Listé dans « Ce que MiniWireshark a envoyé » ; l'arrêt d'urgence l'arrête. ¦ Desactivado por defecto. Al activarlo, MiniWireshark pide su página de inicio (un solo «GET /») a cada servicio que podría ser una página web, solo en este equipo, para mostrar su título. Aparece en «Lo que envió MiniWireshark»; el interruptor de corte lo detiene.
+MiniWireshark is running as administrator, so it doesn't open this page: your browser would run as administrator too. ¦ MiniWireshark fonctionne en administrateur, il n'ouvre donc pas cette page : votre navigateur fonctionnerait lui aussi en administrateur. ¦ MiniWireshark se ejecuta como administrador, así que no abre esta página: su navegador también se ejecutaría como administrador.
 Large upload at night ¦ Gros envoi pendant la nuit ¦ Gran subida durante la noche
 Regular check-ins to one server ¦ Contacts réguliers avec un même serveur ¦ Contactos regulares con un mismo servidor
 Data hidden in name lookups ¦ Données cachées dans des recherches de noms ¦ Datos ocultos en búsquedas de nombres
 A device sent a lot to the Internet at night, more than it ever did at night before. ¦ Un appareil a envoyé beaucoup vers Internet pendant la nuit, plus qu'il ne l'avait jamais fait la nuit. ¦ Un dispositivo envió mucho a Internet durante la noche, más de lo que nunca había enviado de noche.
 A device opened new connections to the same server many times, at nearly even intervals. ¦ Un appareil a ouvert de nombreuses fois de nouvelles connexions vers le même serveur, à intervalles presque réguliers. ¦ Un dispositivo abrió muchas veces conexiones nuevas con el mismo servidor, a intervalos casi regulares.
 Many long, random-looking names were looked up under one domain in a few minutes. ¦ De nombreux noms longs, qui semblent aléatoires, ont été recherchés sous un même domaine en quelques minutes. ¦ Se buscaron muchos nombres largos y de aspecto aleatorio bajo un mismo dominio en pocos minutos.
-Was the device backing up, syncing photos or uploading a video overnight? Then this is expected. ¦ L'appareil faisait-il une sauvegarde, une synchronisation de photos ou l'envoi d'une vidéo cette nuit ? Alors c'est normal. ¦ ¿El dispositivo hacía una copia de seguridad, sincronizaba fotos o subía un vídeo esta noche? Entonces es lo esperado.
+Was the device backing up, syncing photos or uploading a video overnight? Then this is expected. ¦ L'appareil faisait-il une sauvegarde, une synchronisation de photos ou l'envoi d'une vidéo cette nuit ? Alors c'est normal. ¦ ¿El dispositivo hacía una copia de seguridad, sincronizaba fotos o subía un vídeo esta noche? Entonces es lo esperado.
 If it should be idle at night, look at which program sent the data, and run a malware scan on it. ¦ S'il devrait être inactif la nuit, regardez quel programme a envoyé les données et lancez une analyse antivirus sur l'appareil. ¦ Si debería estar inactivo de noche, mire qué programa envió los datos y analice el dispositivo en busca de malware.
-Do you know the server? A weather, news or smart-home app checking in is normal. ¦ Connaissez-vous le serveur ? Une application de météo, d'actualités ou de maison connectée qui se signale, c'est normal. ¦ ¿Conoce el servidor? Que una aplicación del tiempo, de noticias o de hogar inteligente se conecte es normal.
+Do you know the server? A weather, news or smart-home app checking in is normal. ¦ Connaissez-vous le serveur ? Une application de météo, d'actualités ou de maison connectée qui se signale, c'est normal. ¦ ¿Conoce el servidor? Que una aplicación del tiempo, de noticias o de hogar inteligente se conecte es normal.
 If the device should be idle and you don't know the server, look at which program makes the connections. ¦ Si l'appareil devrait être inactif et que vous ne connaissez pas le serveur, regardez quel programme ouvre ces connexions. ¦ Si el dispositivo debería estar inactivo y no conoce el servidor, mire qué programa abre esas conexiones.
-Is antivirus, a VPN or a remote-access tool installed on the device? Some use name lookups like this on purpose. ¦ Un antivirus, un VPN ou un outil d'accès à distance est-il installé sur l'appareil ? Certains utilisent volontairement des recherches de noms de ce genre. ¦ ¿Hay un antivirus, una VPN o una herramienta de acceso remoto en el dispositivo? Algunos usan búsquedas de nombres así a propósito.
+Is antivirus, a VPN or a remote-access tool installed on the device? Some use name lookups like this on purpose. ¦ Un antivirus, un VPN ou un outil d'accès à distance est-il installé sur l'appareil ? Certains utilisent volontairement des recherches de noms de ce genre. ¦ ¿Hay un antivirus, una VPN o una herramienta de acceso remoto en el dispositivo? Algunos usan búsquedas de nombres así a propósito.
 If not, disconnect the device from the network and run a malware scan on it. ¦ Sinon, déconnectez l'appareil du réseau et lancez une analyse antivirus. ¦ Si no, desconecte el dispositivo de la red y analícelo en busca de malware.
 Usually a backup or a photo sync that runs while the device charges at night. ¦ D'habitude une sauvegarde ou une synchronisation de photos qui tourne pendant que l'appareil charge la nuit. ¦ Normalmente una copia de seguridad o una sincronización de fotos que se hace mientras el dispositivo se carga de noche.
 Usually an app or a gadget that checks in with its server on a timer (weather, smart home, mail, updates). ¦ D'habitude une application ou un objet connecté qui se signale à son serveur à intervalles fixes (météo, maison connectée, courrier, mises à jour). ¦ Normalmente una aplicación o un aparato que se conecta con su servidor cada cierto tiempo (tiempo, hogar inteligente, correo, actualizaciones).
-Sometimes antivirus or a VPN that uses name lookups on purpose; otherwise a way to sneak data past a firewall. ¦ Parfois un antivirus ou un VPN qui utilise volontairement des recherches de noms ; sinon, un moyen de faire passer des données en douce à travers un pare-feu. ¦ A veces un antivirus o una VPN que usa búsquedas de nombres a propósito; si no, una forma de sacar datos a escondidas a través de un cortafuegos.
+Sometimes antivirus or a VPN that uses name lookups on purpose; otherwise a way to sneak data past a firewall. ¦ Parfois un antivirus ou un VPN qui utilise volontairement des recherches de noms ; sinon, un moyen de faire passer des données en douce à travers un pare-feu. ¦ A veces un antivirus o una VPN que usa búsquedas de nombres a propósito; si no, una forma de sacar datos a escondidas a través de un cortafuegos.
 Something on this device may be sending your files out while nobody uses it. ¦ Quelque chose sur cet appareil envoie peut-être vos fichiers à l'extérieur pendant que personne ne l'utilise. ¦ Puede que algo en este dispositivo esté enviando sus archivos fuera mientras nadie lo usa.
 A program on this device may be checking in with someone else's server for orders. ¦ Un programme de cet appareil demande peut-être des ordres au serveur de quelqu'un d'autre. ¦ Puede que un programa de este dispositivo esté pidiendo órdenes al servidor de otra persona.
-Check whether the device was backing up then; if not, look at which program sent the data. ¦ Vérifiez si l'appareil faisait une sauvegarde à ce moment-là ; sinon, regardez quel programme a envoyé les données. ¦ Compruebe si el dispositivo hacía una copia de seguridad en ese momento; si no, mire qué programa envió los datos.
-Look up the server; if you don't know it, see which program on the device makes the connections. ¦ Renseignez-vous sur le serveur ; si vous ne le connaissez pas, regardez quel programme de l'appareil ouvre ces connexions. ¦ Busque información sobre el servidor; si no lo conoce, mire qué programa del dispositivo abre esas conexiones.
+Check whether the device was backing up then; if not, look at which program sent the data. ¦ Vérifiez si l'appareil faisait une sauvegarde à ce moment-là ; sinon, regardez quel programme a envoyé les données. ¦ Compruebe si el dispositivo hacía una copia de seguridad en ese momento; si no, mire qué programa envió los datos.
+Look up the server; if you don't know it, see which program on the device makes the connections. ¦ Renseignez-vous sur le serveur ; si vous ne le connaissez pas, regardez quel programme de l'appareil ouvre ces connexions. ¦ Busque información sobre el servidor; si no lo conoce, mire qué programa del dispositivo abre esas conexiones.
 A password is sent without encryption (the password itself is never kept). ¦ Un mot de passe est envoyé sans chiffrement (le mot de passe lui-même n'est jamais conservé). ¦ Se envía una contraseña sin cifrar (la contraseña en sí nunca se guarda).
 A device sends much more to the Internet at night than it ever did before. ¦ Un appareil envoie la nuit beaucoup plus vers Internet qu'il ne l'a jamais fait. ¦ Un dispositivo envía de noche mucho más a Internet de lo que nunca había enviado.
 A device contacts the same server again and again on a timer. ¦ Un appareil contacte le même serveur encore et encore, à intervalles fixes. ¦ Un dispositivo contacta con el mismo servidor una y otra vez, cada cierto tiempo.
 A device looks up many long, random-looking names under one domain. ¦ Un appareil recherche de nombreux noms longs, qui semblent aléatoires, sous un même domaine. ¦ Un dispositivo busca muchos nombres largos y de aspecto aleatorio bajo un mismo dominio.
 This looks like a backup. ¦ Cela ressemble à une sauvegarde. ¦ Parece una copia de seguridad.
-Phones and computers back up while they charge at night. ¦ Les téléphones et les ordinateurs font leurs sauvegardes pendant qu'ils chargent la nuit. ¦ Los teléfonos y los ordenadores hacen sus copias de seguridad mientras se cargan de noche.
+Phones and computers back up while they charge at night. ¦ Les téléphones et les ordinateurs font leurs sauvegardes pendant qu'ils chargent la nuit. ¦ Los teléfonos y los equipos hacen sus copias de seguridad mientras se cargan de noche.
 Most of the data went to a known backup service. ¦ La plupart des données sont allées vers un service de sauvegarde connu. ¦ La mayoría de los datos fueron a un servicio de copias de seguridad conocido.
 Data left this device while it is usually idle. ¦ Des données ont quitté cet appareil à un moment où il est d'habitude inactif. ¦ Salieron datos de este dispositivo cuando normalmente está inactivo.
 Backups, photo syncs and system updates run at night too. It matters if nothing on the device should be sending files. ¦ Les sauvegardes, synchronisations de photos et mises à jour système tournent aussi la nuit. C'est important si rien sur l'appareil ne devrait envoyer de fichiers. ¦ Las copias de seguridad, las sincronizaciones de fotos y las actualizaciones del sistema también se hacen de noche. Importa si nada en el dispositivo debería estar enviando archivos.
@@ -34592,13 +35978,13 @@ A sign-in was recognised in an unencrypted packet. ¦ Une connexion a été reco
 a password field in a web form ¦ un champ de mot de passe dans un formulaire web ¦ un campo de contraseña en un formulario web
 a password in the web address ¦ un mot de passe dans l'adresse web ¦ una contraseña en la dirección web
 LOGIN command ¦ commande LOGIN ¦ comando LOGIN
-This is the first time it has been busy at night, so it was compared with what is usual for its kind. ¦ C'est la première fois qu'il est actif la nuit : il a donc été comparé à ce qui est habituel pour ce type d'appareil. ¦ Es la primera vez que está activo de noche, así que se comparó con lo habitual para su tipo de dispositivo.
-This is the first time it has been busy during the day, so it was compared with what is usual for its kind. ¦ C'est la première fois qu'il est actif en journée : il a donc été comparé à ce qui est habituel pour ce type d'appareil. ¦ Es la primera vez que está activo de día, así que se comparó con lo habitual para su tipo de dispositivo.
+This is the first time it has been busy at night, so it was compared with what is usual for its kind. ¦ C'est la première fois qu'il est actif la nuit : il a donc été comparé à ce qui est habituel pour ce type d'appareil. ¦ Es la primera vez que está activo de noche, así que se comparó con lo habitual para su tipo de dispositivo.
+This is the first time it has been busy during the day, so it was compared with what is usual for its kind. ¦ C'est la première fois qu'il est actif en journée : il a donc été comparé à ce qui est habituel pour ce type d'appareil. ¦ Es la primera vez que está activo de día, así que se comparó con lo habitual para su tipo de dispositivo.
 first time active at night ¦ première activité de nuit ¦ primera actividad de noche
 first time active during the day ¦ première activité de jour ¦ primera actividad de día
 This device's traffic this minute is well above its own recent average. ¦ Le trafic de cet appareil cette minute est bien au-dessus de sa moyenne récente. ¦ El tráfico de este dispositivo en este minuto está muy por encima de su media reciente.
 A destination country this device hadn't used this session. ¦ Un pays de destination que cet appareil n'avait pas utilisé pendant cette session. ¦ Un país de destino que este dispositivo no había usado en esta sesión.
-A device normally answers for its address consistently. Rapid flip-flopping is the signature of ARP spoofing — one device impersonating another so traffic passes through it. It can also happen if two devices were accidentally given the same fixed IP. If this is your router's address, treat it seriously: disconnect and check the router's device list. ¦ Un appareil répond normalement toujours de la même façon pour son adresse. Des allers-retours rapides sont la signature de l'usurpation ARP : un appareil se fait passer pour un autre afin que le trafic passe par lui. Cela peut aussi arriver si deux appareils ont reçu par erreur la même adresse IP fixe. S'il s'agit de l'adresse de votre routeur, prenez-le au sérieux : déconnectez-vous et vérifiez la liste des appareils du routeur. ¦ Un dispositivo normalmente responde siempre igual por su dirección. Los cambios rápidos de un lado a otro son la señal de la suplantación ARP: un dispositivo se hace pasar por otro para que el tráfico pase por él. También puede pasar si a dos dispositivos se les dio por error la misma IP fija. Si es la dirección de su router, tómeselo en serio: desconéctese y revise la lista de dispositivos del router.
+A device normally answers for its address consistently. Rapid flip-flopping is the signature of ARP spoofing — one device impersonating another so traffic passes through it. It can also happen if two devices were accidentally given the same fixed IP. If this is your router's address, treat it seriously: disconnect and check the router's device list. ¦ Un appareil répond normalement toujours de la même façon pour son adresse. Des allers-retours rapides sont la signature de l'usurpation ARP : un appareil se fait passer pour un autre afin que le trafic passe par lui. Cela peut aussi arriver si deux appareils ont reçu par erreur la même adresse IP fixe. S'il s'agit de l'adresse de votre routeur, prenez-le au sérieux : déconnectez-vous et vérifiez la liste des appareils du routeur. ¦ Un dispositivo normalmente responde siempre igual por su dirección. Los cambios rápidos de un lado a otro son la señal de la suplantación ARP: un dispositivo se hace pasar por otro para que el tráfico pase por él. También puede pasar si a dos dispositivos se les dio por error la misma IP fija. Si es la dirección de su router, tómeselo en serio: desconéctese y revise la lista de dispositivos del router.
 A known device advertised a service it hadn't advertised before. ¦ Un appareil connu a annoncé un service qu'il n'annonçait pas avant. ¦ Un dispositivo conocido anunció un servicio que antes no anunciaba.
 A remote-access service was advertised or accepted connections. ¦ Un service d'accès à distance a été annoncé ou a accepté des connexions. ¦ Un servicio de acceso remoto se anunció o aceptó conexiones.
 Anyone on the same network path could read this traffic. ¦ Toute personne sur le même chemin réseau pourrait lire ce trafic. ¦ Cualquiera en el mismo camino de red podría leer este tráfico.
@@ -34614,9 +36000,9 @@ Devices on your network don't all use the same DNS service. ¦ Les appareils de 
 Devices that accept this announcement may send IPv6 traffic through that device. ¦ Les appareils qui acceptent cette annonce peuvent faire passer leur trafic IPv6 par cet appareil. ¦ Los dispositivos que aceptan este anuncio pueden enviar su tráfico IPv6 a través de ese dispositivo.
 Expected if you run a scanner (or IT tools, printers/NAS discovery) on purpose. Otherwise, check what software the device runs. ¦ Normal si vous lancez volontairement un scanner (ou des outils informatiques, la découverte d'imprimantes ou de NAS). Sinon, vérifiez quels logiciels tournent sur l'appareil. ¦ Es lo esperado si ejecuta un escáner a propósito (o herramientas informáticas, el descubrimiento de impresoras o NAS). Si no, compruebe qué programas ejecuta el dispositivo.
 Fine if you set it up (e.g. SSH on a Raspberry Pi, Remote Desktop on your PC). Make sure it's intended and protected by a strong password. ¦ Pas de souci si vous l'avez mis en place (par ex. SSH sur un Raspberry Pi, le Bureau à distance sur votre PC). Vérifiez que c'est voulu et protégé par un mot de passe solide. ¦ No pasa nada si lo configuró usted (p. ej. SSH en una Raspberry Pi, Escritorio remoto en su PC). Asegúrese de que es intencionado y está protegido con una contraseña fuerte.
-If it persists, restart the router and this computer's Wi-Fi; if it comes back, look for an unknown device on the network. It can also happen right after a router is replaced. ¦ Si cela persiste, redémarrez le routeur et le Wi-Fi de cet ordinateur ; si cela revient, cherchez un appareil inconnu sur le réseau. Cela peut aussi arriver juste après le remplacement d'un routeur. ¦ Si persiste, reinicie el router y el Wi-Fi de este equipo; si vuelve, busque un dispositivo desconocido en la red. También puede pasar justo después de cambiar el router.
+If it persists, restart the router and this computer's Wi-Fi; if it comes back, look for an unknown device on the network. It can also happen right after a router is replaced. ¦ Si cela persiste, redémarrez le routeur et le Wi-Fi de cet ordinateur ; si cela revient, cherchez un appareil inconnu sur le réseau. Cela peut aussi arriver juste après le remplacement d'un routeur. ¦ Si persiste, reinicie el router y el Wi-Fi de este equipo; si vuelve, busque un dispositivo desconocido en la red. También puede pasar justo después de cambiar el router.
 Its behavior changed compared to its own baseline this session. ¦ Son comportement a changé par rapport à son habitude pendant cette session. ¦ Su comportamiento cambió respecto a lo habitual en esta sesión.
-Lists can be out of date, and one address can host many unrelated sites. Check which program on that device made the connection; if you don't recognise it, run a malware scan on that device. ¦ Les listes peuvent être périmées, et une adresse peut héberger de nombreux sites sans lien. Vérifiez quel programme de cet appareil a ouvert la connexion ; si vous ne le reconnaissez pas, lancez une analyse antivirus sur cet appareil. ¦ Las listas pueden estar desfasadas y una dirección puede alojar muchos sitios sin relación. Compruebe qué programa de ese dispositivo abrió la conexión; si no lo reconoce, analice ese dispositivo en busca de malware.
+Lists can be out of date, and one address can host many unrelated sites. Check which program on that device made the connection; if you don't recognise it, run a malware scan on that device. ¦ Les listes peuvent être périmées, et une adresse peut héberger de nombreux sites sans lien. Vérifiez quel programme de cet appareil a ouvert la connexion ; si vous ne le reconnaissez pas, lancez une analyse antivirus sur cet appareil. ¦ Las listas pueden estar desfasadas y una dirección puede alojar muchos sitios sin relación. Compruebe qué programa de ese dispositivo abrió la conexión; si no lo reconoce, analice ese dispositivo en busca de malware.
 Many distinct connection attempts with few successful replies. ¦ De nombreuses tentatives de connexion différentes, avec peu de réponses. ¦ Muchos intentos de conexión distintos con pocas respuestas.
 Median DNS latency exceeded the slow-DNS threshold. ¦ Le temps de réponse DNS médian a dépassé le seuil de DNS lent. ¦ La latencia DNS mediana superó el umbral de DNS lento.
 Mesh Wi-Fi nodes, a second router, a phone hotspot or a virtual-machine host can do this legitimately. ¦ Des bornes Wi-Fi maillées, un second routeur, un partage de connexion d'un téléphone ou un hôte de machines virtuelles peuvent le faire légitimement. ¦ Los nodos de Wi-Fi en malla, un segundo router, el punto de acceso de un teléfono o un anfitrión de máquinas virtuales pueden hacerlo legítimamente.
@@ -34629,15 +36015,15 @@ Normal with VPNs, browsers that use their own secure DNS, or gadgets with hard-c
 Normally only your router does this. ¦ Normalement, seul votre routeur fait cela. ¦ Normalmente solo su router hace esto.
 Often a service that's down, a firewall/ad-blocker refusing connections, or a flaky connection. Rarely a security issue. ¦ Souvent un service en panne, un pare-feu ou un bloqueur de publicité qui refuse des connexions, ou une connexion instable. Rarement un problème de sécurité. ¦ A menudo un servicio caído, un cortafuegos o bloqueador de anuncios que rechaza conexiones, o una conexión inestable. Rara vez un problema de seguridad.
 Often a temporary problem at your Internet provider or router, or an ad-blocker deliberately refusing some names. ¦ Souvent un problème passager chez votre fournisseur d'accès ou sur votre routeur, ou un bloqueur de publicité qui refuse volontairement certains noms. ¦ A menudo un problema pasajero de su proveedor de Internet o del router, o un bloqueador de anuncios que rechaza algunos nombres a propósito.
-Often harmless — Wi-Fi privacy MAC rotation or a device reconnecting and briefly overlapping the old lease. Worth a look if it keeps happening. ¦ Souvent sans danger : changement d'adresse MAC privée Wi-Fi, ou un appareil qui se reconnecte et chevauche brièvement l'ancien bail. À regarder si cela se répète. ¦ A menudo inofensivo: cambio de la MAC privada de Wi-Fi o un dispositivo que se reconecta y se solapa un momento con la concesión anterior. Conviene revisarlo si se repite.
+Often harmless — Wi-Fi privacy MAC rotation or a device reconnecting and briefly overlapping the old lease. Worth a look if it keeps happening. ¦ Souvent sans danger : changement d'adresse MAC privée Wi-Fi, ou un appareil qui se reconnecte et chevauche brièvement l'ancien bail. À regarder si cela se répète. ¦ A menudo inofensivo: cambio de la MAC privada de Wi-Fi o un dispositivo que se reconecta y se solapa un momento con la concesión anterior. Conviene revisarlo si se repite.
 Often normal (a game, a file-sharing app, a developer tool). If you don't recognise the program, close it or check it with your antivirus. ¦ Souvent normal (un jeu, une application de partage de fichiers, un outil de développement). Si vous ne reconnaissez pas le programme, fermez-le ou vérifiez-le avec votre antivirus. ¦ A menudo normal (un juego, una aplicación para compartir archivos, una herramienta de desarrollo). Si no reconoce el programa, ciérrelo o compruébelo con su antivirus.
-Often normal right after a router reboot or firmware update. It is also the classic sign of ARP spoofing — a device pretending to be your router. If you didn't just restart your router, investigate. ¦ Souvent normal juste après un redémarrage ou une mise à jour du routeur. C'est aussi le signe classique de l'usurpation ARP : un appareil qui se fait passer pour votre routeur. Si vous n'avez pas redémarré votre routeur, cherchez la cause. ¦ A menudo normal justo después de reiniciar o actualizar el router. También es la señal clásica de la suplantación ARP: un dispositivo que se hace pasar por su router. Si no acaba de reiniciar el router, investigue.
-Often normal — a big download, a video call, a software update. Worth a glance if you don't expect that device to be busy right now. ¦ Souvent normal : un gros téléchargement, un appel vidéo, une mise à jour. À regarder si vous ne vous attendez pas à ce que cet appareil soit occupé en ce moment. ¦ A menudo normal: una descarga grande, una videollamada, una actualización. Merece un vistazo si no espera que ese dispositivo esté ocupado ahora.
+Often normal right after a router reboot or firmware update. It is also the classic sign of ARP spoofing — a device pretending to be your router. If you didn't just restart your router, investigate. ¦ Souvent normal juste après un redémarrage ou une mise à jour du routeur. C'est aussi le signe classique de l'usurpation ARP : un appareil qui se fait passer pour votre routeur. Si vous n'avez pas redémarré votre routeur, cherchez la cause. ¦ A menudo normal justo después de reiniciar o actualizar el router. También es la señal clásica de la suplantación ARP: un dispositivo que se hace pasar por su router. Si no acaba de reiniciar el router, investigue.
+Often normal — a big download, a video call, a software update. Worth a glance if you don't expect that device to be busy right now. ¦ Souvent normal : un gros téléchargement, un appel vidéo, une mise à jour. À regarder si vous ne vous attendez pas à ce que cet appareil soit occupé en ce moment. ¦ A menudo normal: una descarga grande, una videollamada, una actualización. Merece un vistazo si no espera que ese dispositivo esté ocupado ahora.
 Pages may feel slow to start loading. ¦ Les pages peuvent sembler lentes à commencer à charger. ¦ Las páginas pueden tardar en empezar a cargarse.
 The address-to-hardware mapping this computer uses differs from the one seen in replies on the wire. ¦ La correspondance adresse–matériel qu'utilise cet ordinateur diffère de celle vue dans les réponses sur le réseau. ¦ La correspondencia dirección–hardware que usa este equipo difiere de la vista en las respuestas en la red.
 The device claiming to be your router is not consistent. ¦ L'appareil qui se présente comme votre routeur n'est pas toujours le même. ¦ El dispositivo que dice ser su router no es siempre el mismo.
-The local network is being flooded with 'to everyone' messages. ¦ Le réseau local est inondé de messages « à tout le monde ». ¦ La red local se está inundando de mensajes «para todos».
-The operating system lists it as listening; it wasn't there before. ¦ Le système d'exploitation l'indique en attente de connexions ; il n'y était pas avant. ¦ El sistema operativo lo muestra esperando conexiones; antes no estaba.
+The local network is being flooded with 'to everyone' messages. ¦ Le réseau local est inondé de messages « à tout le monde ». ¦ La red local se está inundando de mensajes «para todos».
+The operating system lists it as listening; it wasn't there before. ¦ Le système d'exploitation l'indique en attente de connexions ; il n'y était pas avant. ¦ El sistema operativo lo muestra esperando conexiones; antes no estaba.
 The protocol was recognised from the traffic itself. ¦ Le protocole a été reconnu à partir du trafic lui-même. ¦ El protocolo se reconoció a partir del propio tráfico.
 The reset count crossed the threshold for this window. ¦ Le nombre de réinitialisations a dépassé le seuil pour cette période. ¦ El número de restablecimientos superó el umbral para este periodo.
 The service that turns website names into addresses changed for this device. ¦ Le service qui transforme les noms de sites en adresses a changé pour cet appareil. ¦ El servicio que convierte los nombres de sitios en direcciones cambió para este dispositivo.
@@ -34648,67 +36034,67 @@ This device consistently used one DNS server, then moved to another. ¦ Cet appa
 This device is repeatedly reconnecting. ¦ Cet appareil se reconnecte sans cesse. ¦ Este dispositivo se reconecta una y otra vez.
 This device now offers something new on your network. ¦ Cet appareil propose maintenant quelque chose de nouveau sur votre réseau. ¦ Este dispositivo ofrece ahora algo nuevo en su red.
 This is a new local device on your network. ¦ C'est un nouvel appareil local sur votre réseau. ¦ Es un dispositivo local nuevo en su red.
-This is usually harmless. But if you don't have a device with two network connections, treat it as possible ARP spoofing — one device impersonating another so traffic passes through it. ¦ C'est en général sans danger. Mais si vous n'avez pas d'appareil avec deux connexions réseau, considérez cela comme une possible usurpation ARP : un appareil qui se fait passer pour un autre afin que le trafic passe par lui. ¦ Normalmente es inofensivo. Pero si no tiene un dispositivo con dos conexiones de red, trátelo como una posible suplantación ARP: un dispositivo que se hace pasar por otro para que el tráfico pase por él.
+This is usually harmless. But if you don't have a device with two network connections, treat it as possible ARP spoofing — one device impersonating another so traffic passes through it. ¦ C'est en général sans danger. Mais si vous n'avez pas d'appareil avec deux connexions réseau, considérez cela comme une possible usurpation ARP : un appareil qui se fait passer pour un autre afin que le trafic passe par lui. ¦ Normalmente es inofensivo. Pero si no tiene un dispositivo con dos conexiones de red, trátelo como una posible suplantación ARP: un dispositivo que se hace pasar por otro para que el tráfico pase por él.
 This looks like what network-scanning tools do. ¦ Cela ressemble à ce que font les outils de balayage réseau. ¦ Se parece a lo que hacen las herramientas de escaneo de red.
 Two devices are repeatedly fighting over the same network address. ¦ Deux appareils se disputent sans cesse la même adresse réseau. ¦ Dos dispositivos se disputan una y otra vez la misma dirección de red.
 Two devices currently disagree about who owns this address. ¦ Deux appareils ne sont pas d'accord en ce moment sur le propriétaire de cette adresse. ¦ Dos dispositivos no se ponen de acuerdo ahora mismo sobre quién tiene esta dirección.
 Updates, backups, video calls, game downloads and cloud sync all cause bursts like this. It only matters if the device shouldn't be doing anything right now. ¦ Les mises à jour, sauvegardes, appels vidéo, téléchargements de jeux et synchronisations dans le cloud provoquent tous ce genre de pics. Ce n'est important que si l'appareil ne devrait rien faire en ce moment. ¦ Las actualizaciones, copias de seguridad, videollamadas, descargas de juegos y sincronizaciones en la nube causan picos así. Solo importa si el dispositivo no debería estar haciendo nada ahora.
-Usually Wi-Fi interference, a weak signal, or a device with power-saving/roaming quirks — rarely an attack. ¦ D'habitude des interférences Wi-Fi, un signal faible ou un appareil aux réglages d'économie d'énergie ou d'itinérance capricieux ; rarement une attaque. ¦ Normalmente interferencias de Wi-Fi, una señal débil o un dispositivo con ajustes de ahorro de energía o itinerancia peculiares; rara vez un ataque.
-Usually your provider's DNS being slow or a congested connection; it isn't a security problem. ¦ D'habitude le DNS de votre fournisseur qui est lent ou une connexion encombrée ; ce n'est pas un problème de sécurité. ¦ Normalmente el DNS de su proveedor va lento o la conexión está saturada; no es un problema de seguridad.
-Very often normal: cloud and content services are spread across many countries. Location databases can also be wrong. ¦ Très souvent normal : les services cloud et de contenu sont répartis dans de nombreux pays. Les bases de localisation peuvent aussi se tromper. ¦ Muy a menudo normal: los servicios en la nube y de contenidos están repartidos por muchos países. Las bases de datos de ubicación también pueden equivocarse.
+Usually Wi-Fi interference, a weak signal, or a device with power-saving/roaming quirks — rarely an attack. ¦ D'habitude des interférences Wi-Fi, un signal faible ou un appareil aux réglages d'économie d'énergie ou d'itinérance capricieux ; rarement une attaque. ¦ Normalmente interferencias de Wi-Fi, una señal débil o un dispositivo con ajustes de ahorro de energía o itinerancia peculiares; rara vez un ataque.
+Usually your provider's DNS being slow or a congested connection; it isn't a security problem. ¦ D'habitude le DNS de votre fournisseur qui est lent ou une connexion encombrée ; ce n'est pas un problème de sécurité. ¦ Normalmente el DNS de su proveedor va lento o la conexión está saturada; no es un problema de seguridad.
+Very often normal: cloud and content services are spread across many countries. Location databases can also be wrong. ¦ Très souvent normal : les services cloud et de contenu sont répartis dans de nombreux pays. Les bases de localisation peuvent aussi se tromper. ¦ Muy a menudo normal: los servicios en la nube y de contenidos están repartidos por muchos países. Las bases de datos de ubicación también pueden equivocarse.
 Website names aren't being resolved reliably right now. ¦ Les noms de sites ne sont pas traduits en adresses de façon fiable en ce moment. ¦ Los nombres de los sitios no se están resolviendo de forma fiable ahora mismo.
 little evidence ¦ peu d'indices ¦ pocos indicios
-The interrupted session can't be restored: its crash copy is incomplete or damaged. It was left in the sessions folder. ¦ La session interrompue ne peut pas être restaurée : sa copie après plantage est incomplète ou abîmée. Elle a été laissée dans le dossier des sessions. ¦ La sesión interrumpida no se puede restaurar: su copia tras un fallo está incompleta o dañada. Se ha dejado en la carpeta de sesiones.
-The interrupted session can't be restored: its crash copy couldn't be read or copied. ¦ La session interrompue ne peut pas être restaurée : sa copie après plantage n'a pas pu être lue ni copiée. ¦ La sesión interrumpida no se puede restaurar: su copia tras un fallo no se pudo leer ni copiar.
+The interrupted session can't be restored: its crash copy is incomplete or damaged. It was left in the sessions folder. ¦ La session interrompue ne peut pas être restaurée : sa copie après plantage est incomplète ou abîmée. Elle a été laissée dans le dossier des sessions. ¦ La sesión interrumpida no se puede restaurar: su copia tras un fallo está incompleta o dañada. Se ha dejado en la carpeta de sesiones.
+The interrupted session can't be restored: its crash copy couldn't be read or copied. ¦ La session interrompue ne peut pas être restaurée : sa copie après plantage n'a pas pu être lue ni copiée. ¦ La sesión interrumpida no se puede restaurar: su copia tras un fallo no se pudo leer ni copiar.
 A device appeared that I haven't seen in this session. ¦ Un appareil que je n'avais pas vu pendant cette session est apparu. ¦ Apareció un dispositivo que no había visto en esta sesión.
 # fourth audit (#40): the fixed sentences of the alerts that stayed English
 Open your router's connected-devices list and look for this device. ¦ Ouvrez la liste des appareils connectés de votre box et cherchez cet appareil. ¦ Abra la lista de dispositivos conectados de su router y busque este dispositivo.
 If it isn't yours or a guest's, change your Wi-Fi password and re-check. ¦ S'il n'est ni à vous ni à un invité, changez votre mot de passe Wi-Fi et vérifiez à nouveau. ¦ Si no es suyo ni de un invitado, cambie la contraseña de su Wi-Fi y vuelva a comprobarlo.
 Disconnect from this network on any device you're unsure about. ¦ Déconnectez de ce réseau tout appareil dont vous n'êtes pas sûr. ¦ Desconecte de esta red cualquier dispositivo del que no esté seguro.
 Open your router's admin page from a device you trust and check its connected devices. ¦ Ouvrez la page d'administration de votre box depuis un appareil de confiance et vérifiez ses appareils connectés. ¦ Abra la página de administración de su router desde un dispositivo de confianza y revise sus dispositivos conectados.
-Restart the router; if this returns immediately, look for a device that shouldn't be there. ¦ Redémarrez la box ; si cela revient aussitôt, cherchez un appareil qui ne devrait pas être là. ¦ Reinicie el router; si vuelve a pasar enseguida, busque un dispositivo que no debería estar ahí.
-Did you just restart, update or replace the router? If yes, this is expected. ¦ Venez-vous de redémarrer, mettre à jour ou remplacer la box ? Si oui, c'est normal. ¦ ¿Acaba de reiniciar, actualizar o sustituir el router? Si es así, es lo esperado.
+Restart the router; if this returns immediately, look for a device that shouldn't be there. ¦ Redémarrez la box ; si cela revient aussitôt, cherchez un appareil qui ne devrait pas être là. ¦ Reinicie el router; si vuelve a pasar enseguida, busque un dispositivo que no debería estar ahí.
+Did you just restart, update or replace the router? If yes, this is expected. ¦ Venez-vous de redémarrer, mettre à jour ou remplacer la box ? Si oui, c'est normal. ¦ ¿Acaba de reiniciar, actualizar o sustituir el router? Si es así, es lo esperado.
 If not, check the router's admin page and its connected devices before trusting this network. ¦ Sinon, vérifiez la page d'administration de la box et ses appareils connectés avant de faire confiance à ce réseau. ¦ Si no, revise la página de administración del router y sus dispositivos conectados antes de confiar en esta red.
 Normal if you have a second router, a mesh system or a device sharing its connection (phone hotspot, VM host). ¦ Normal si vous avez un second routeur, un système maillé ou un appareil qui partage sa connexion (point d'accès d'un téléphone, hôte de machines virtuelles). ¦ Normal si tiene un segundo router, un sistema en malla o un dispositivo que comparte su conexión (punto de acceso de un teléfono, anfitrión de máquinas virtuales).
-Otherwise find that device: a rogue router announcement can redirect IPv6 traffic through it. ¦ Sinon, trouvez cet appareil : une fausse annonce de routeur peut faire passer le trafic IPv6 par lui. ¦ Si no, busque ese dispositivo: un anuncio de router falso puede desviar el tráfico IPv6 a través de él.
+Otherwise find that device: a rogue router announcement can redirect IPv6 traffic through it. ¦ Sinon, trouvez cet appareil : une fausse annonce de routeur peut faire passer le trafic IPv6 par lui. ¦ Si no, busque ese dispositivo: un anuncio de router falso puede desviar el tráfico IPv6 a través de él.
 Check whether a second router or access point was plugged in recently. ¦ Vérifiez si un second routeur ou point d'accès a été branché récemment. ¦ Compruebe si se ha conectado hace poco un segundo router o punto de acceso.
 Unplug anything you don't recognize and see whether the second DHCP server disappears. ¦ Débranchez ce que vous ne reconnaissez pas et regardez si le second serveur DHCP disparaît. ¦ Desconecte lo que no reconozca y compruebe si desaparece el segundo servidor DHCP.
-Is the device downloading an update, streaming or on a video call? ¦ L'appareil télécharge-t-il une mise à jour, diffuse-t-il une vidéo ou est-il en appel vidéo ? ¦ ¿El dispositivo está descargando una actualización, reproduciendo contenido o en una videollamada?
+Is the device downloading an update, streaming or on a video call? ¦ L'appareil télécharge-t-il une mise à jour, diffuse-t-il une vidéo ou est-il en appel vidéo ? ¦ ¿El dispositivo está descargando una actualización, reproduciendo contenido o en una videollamada?
 If it should be idle, restart it or look at what it is running. ¦ S'il devrait être inactif, redémarrez-le ou regardez ce qu'il exécute. ¦ Si debería estar inactivo, reinícielo o mire qué está ejecutando.
-Give it time — confidence rises as more evidence arrives. ¦ Laissez-lui du temps : la confiance augmente à mesure que les indices arrivent. ¦ Dele tiempo: la confianza aumenta a medida que llegan más indicios.
+Give it time — confidence rises as more evidence arrives. ¦ Laissez-lui du temps : la confiance augmente à mesure que les indices arrivent. ¦ Dele tiempo: la confianza aumenta a medida que llegan más indicios.
 Compare its MAC address with the labels on your devices or your router's list. ¦ Comparez son adresse MAC avec les étiquettes de vos appareils ou la liste de votre box. ¦ Compare su dirección MAC con las etiquetas de sus dispositivos o la lista de su router.
 Check the device's Wi-Fi signal and its distance from the router. ¦ Vérifiez le signal Wi-Fi de l'appareil et sa distance à la box. ¦ Compruebe la señal Wi-Fi del dispositivo y su distancia al router.
 Look for power-saving or roaming settings on the device. ¦ Cherchez des réglages d'économie d'énergie ou d'itinérance sur l'appareil. ¦ Busque ajustes de ahorro de energía o de itinerancia en el dispositivo.
 Check for two devices set to the same fixed IP. ¦ Cherchez deux appareils réglés sur la même adresse IP fixe. ¦ Busque dos dispositivos configurados con la misma IP fija.
 Renew the lease (reconnect the device) and see if it stops. ¦ Renouvelez le bail (reconnectez l'appareil) et regardez si cela cesse. ¦ Renueve la concesión (vuelva a conectar el dispositivo) y compruebe si se detiene.
-Did you (or an app/VPN) just change DNS settings? Then this is expected. ¦ Vous (ou une application, un VPN) venez de changer les réglages DNS ? Alors c'est normal. ¦ ¿Usted (o una aplicación o VPN) acaba de cambiar los ajustes DNS? Entonces es lo esperado.
+Did you (or an app/VPN) just change DNS settings? Then this is expected. ¦ Vous (ou une application, un VPN) venez de changer les réglages DNS ? Alors c'est normal. ¦ ¿Usted (o una aplicación o VPN) acaba de cambiar los ajustes DNS? Entonces es lo esperado.
 Otherwise, check the DNS settings in your router and on the device. ¦ Sinon, vérifiez les réglages DNS de votre box et de l'appareil. ¦ Si no, revise los ajustes DNS de su router y del dispositivo.
 Check whether websites load normally right now. ¦ Vérifiez si les sites se chargent normalement en ce moment. ¦ Compruebe si los sitios web cargan con normalidad ahora mismo.
-If not, restart the router; if it persists, try a different DNS server or contact your provider. ¦ Sinon, redémarrez la box ; si cela persiste, essayez un autre serveur DNS ou contactez votre fournisseur. ¦ Si no, reinicie el router; si persiste, pruebe otro servidor DNS o contacte con su proveedor.
+If not, restart the router; if it persists, try a different DNS server or contact your provider. ¦ Sinon, redémarrez la box ; si cela persiste, essayez un autre serveur DNS ou contactez votre fournisseur. ¦ Si no, reinicie el router; si persiste, pruebe otro servidor DNS o contacte con su proveedor.
 Run the Health tab's checks to compare router and Internet response times. ¦ Lancez les vérifications de l'onglet Santé pour comparer les temps de réponse de la box et d'Internet. ¦ Ejecute las comprobaciones de la pestaña Salud para comparar los tiempos de respuesta del router y de Internet.
-Slow DNS is often your provider's — a different DNS server can help. ¦ Un DNS lent est souvent celui de votre fournisseur : un autre serveur DNS peut aider. ¦ Un DNS lento suele ser el de su proveedor: otro servidor DNS puede ayudar.
-Usually harmless: VPNs, browsers with secure DNS, and some apps use their own DNS servers. ¦ En général sans danger : les VPN, les navigateurs avec DNS sécurisé et certaines applications utilisent leurs propres serveurs DNS. ¦ Normalmente inofensivo: las VPN, los navegadores con DNS seguro y algunas aplicaciones usan sus propios servidores DNS.
-Is the device updating, syncing a cloud folder, or running a peer-to-peer app? ¦ L'appareil se met-il à jour, synchronise-t-il un dossier cloud ou exécute-t-il une application pair-à-pair ? ¦ ¿El dispositivo se está actualizando, sincronizando una carpeta en la nube o ejecutando una aplicación P2P?
+Slow DNS is often your provider's — a different DNS server can help. ¦ Un DNS lent est souvent celui de votre fournisseur : un autre serveur DNS peut aider. ¦ Un DNS lento suele ser el de su proveedor: otro servidor DNS puede ayudar.
+Usually harmless: VPNs, browsers with secure DNS, and some apps use their own DNS servers. ¦ En général sans danger : les VPN, les navigateurs avec DNS sécurisé et certaines applications utilisent leurs propres serveurs DNS. ¦ Normalmente inofensivo: las VPN, los navegadores con DNS seguro y algunas aplicaciones usan sus propios servidores DNS.
+Is the device updating, syncing a cloud folder, or running a peer-to-peer app? ¦ L'appareil se met-il à jour, synchronise-t-il un dossier cloud ou exécute-t-il une application pair-à-pair ? ¦ ¿El dispositivo se está actualizando, sincronizando una carpeta en la nube o ejecutando una aplicación P2P?
 If it should be idle, look at what it is running. ¦ S'il devrait être inactif, regardez ce qu'il exécute. ¦ Si debería estar inactivo, mire qué está ejecutando.
-Browsers, games and updates open many connections; check what the device is doing. ¦ Les navigateurs, jeux et mises à jour ouvrent beaucoup de connexions ; regardez ce que fait l'appareil. ¦ Los navegadores, los juegos y las actualizaciones abren muchas conexiones; mire qué está haciendo el dispositivo.
+Browsers, games and updates open many connections; check what the device is doing. ¦ Les navigateurs, jeux et mises à jour ouvrent beaucoup de connexions ; regardez ce que fait l'appareil. ¦ Los navegadores, los juegos y las actualizaciones abren muchas conexiones; mire qué está haciendo el dispositivo.
 Restart the device if it should be idle. ¦ Redémarrez l'appareil s'il devrait être inactif. ¦ Reinicie el dispositivo si debería estar inactivo.
-Is the device backing up photos, uploading video, or on a video call? ¦ L'appareil sauvegarde-t-il des photos, envoie-t-il une vidéo ou est-il en appel vidéo ? ¦ ¿El dispositivo está haciendo copia de fotos, subiendo vídeo o en una videollamada?
-If not, check what it is running — large unexpected uploads are worth understanding. ¦ Sinon, regardez ce qu'il exécute : un gros envoi inattendu mérite d'être compris. ¦ Si no, mire qué está ejecutando: merece la pena entender una subida grande e inesperada.
+Is the device backing up photos, uploading video, or on a video call? ¦ L'appareil sauvegarde-t-il des photos, envoie-t-il une vidéo ou est-il en appel vidéo ? ¦ ¿El dispositivo está haciendo copia de fotos, subiendo vídeo o en una videollamada?
+If not, check what it is running — large unexpected uploads are worth understanding. ¦ Sinon, regardez ce qu'il exécute : un gros envoi inattendu mérite d'être compris. ¦ Si no, mire qué está ejecutando: merece la pena entender una subida grande e inesperada.
 A website or service may be refusing connections. ¦ Un site ou un service refuse peut-être les connexions. ¦ Puede que un sitio web o un servicio esté rechazando conexiones.
-Firewalls and ad-blockers also cause resets; check if something isn't working. ¦ Les pare-feu et bloqueurs de publicité provoquent aussi des réinitialisations ; vérifiez si quelque chose ne fonctionne pas. ¦ Los cortafuegos y los bloqueadores de anuncios también causan restablecimientos; compruebe si algo no funciona.
-Did you just install or enable something on that device (e.g. file sharing, casting)? ¦ Venez-vous d'installer ou d'activer quelque chose sur cet appareil (par exemple partage de fichiers, diffusion) ? ¦ ¿Acaba de instalar o activar algo en ese dispositivo (por ejemplo, compartir archivos o enviar contenido)?
+Firewalls and ad-blockers also cause resets; check if something isn't working. ¦ Les pare-feu et bloqueurs de publicité provoquent aussi des réinitialisations ; vérifiez si quelque chose ne fonctionne pas. ¦ Los cortafuegos y los bloqueadores de anuncios también causan restablecimientos; compruebe si algo no funciona.
+Did you just install or enable something on that device (e.g. file sharing, casting)? ¦ Venez-vous d'installer ou d'activer quelque chose sur cet appareil (par exemple partage de fichiers, diffusion) ? ¦ ¿Acaba de instalar o activar algo en ese dispositivo (por ejemplo, compartir archivos o enviar contenido)?
 Avoid entering passwords on services that are not encrypted. ¦ Évitez de saisir des mots de passe sur des services non chiffrés. ¦ Evite escribir contraseñas en servicios sin cifrar.
 Check whether the device/app offers a secure (TLS) option. ¦ Vérifiez si l'appareil ou l'application propose une option sécurisée (TLS). ¦ Compruebe si el dispositivo o la aplicación ofrece una opción segura (TLS).
 Make sure remote access on that device is something you set up on purpose. ¦ Vérifiez que l'accès à distance sur cet appareil est bien quelque chose que vous avez configuré volontairement. ¦ Asegúrese de que el acceso remoto en ese dispositivo es algo que configuró a propósito.
 Use strong passwords and turn the service off if you don't need it. ¦ Utilisez des mots de passe solides et désactivez le service si vous n'en avez pas besoin. ¦ Use contraseñas seguras y desactive el servicio si no lo necesita.
-Usually normal: content networks and cloud services live in many countries. ¦ En général normal : les réseaux de contenu et les services cloud sont présents dans de nombreux pays. ¦ Normalmente es normal: las redes de contenidos y los servicios en la nube están en muchos países.
+Usually normal: content networks and cloud services live in many countries. ¦ En général normal : les réseaux de contenu et les services cloud sont présents dans de nombreux pays. ¦ Normalmente es normal: las redes de contenidos y los servicios en la nube están en muchos países.
 Only worth a look if the device should rarely use the Internet. ¦ À regarder seulement si l'appareil ne devrait que rarement utiliser Internet. ¦ Solo merece una revisión si el dispositivo debería usar Internet muy poco.
 A misbehaving device or a network loop can flood the network. ¦ Un appareil défaillant ou une boucle réseau peut inonder le réseau. ¦ Un dispositivo que funciona mal o un bucle de red puede inundar la red.
 Unplug recently added network cables/switches and see if it stops. ¦ Débranchez les câbles réseau ou commutateurs ajoutés récemment et regardez si cela cesse. ¦ Desconecte los cables de red o conmutadores añadidos hace poco y compruebe si se detiene.
 If you ran a network scanner yourself, this is expected. ¦ Si vous avez lancé vous-même un scanner réseau, c'est normal. ¦ Si usted mismo ejecutó un escáner de red, es lo esperado.
 Otherwise, find that device and check what software it is running. ¦ Sinon, trouvez cet appareil et regardez quels logiciels il exécute. ¦ Si no, busque ese dispositivo y mire qué programas ejecuta.
 Look at which device contacted it and whether that was expected (an app, an update, a link someone opened). ¦ Regardez quel appareil l'a contacté et si c'était attendu (une application, une mise à jour, un lien que quelqu'un a ouvert). ¦ Mire qué dispositivo lo contactó y si era lo esperado (una aplicación, una actualización, un enlace que alguien abrió).
-A list entry is a reason to look, not proof: shared servers and old entries are common. ¦ Une entrée dans une liste est une raison de regarder, pas une preuve : les serveurs partagés et les entrées anciennes sont courants. ¦ Una entrada en una lista es un motivo para mirar, no una prueba: los servidores compartidos y las entradas antiguas son habituales.
+A list entry is a reason to look, not proof: shared servers and old entries are common. ¦ Une entrée dans une liste est une raison de regarder, pas une preuve : les serveurs partagés et les entrées anciennes sont courants. ¦ Una entrada en una lista es un motivo para mirar, no una prueba: los servidores compartidos y las entradas antiguas son habituales.
 Your router's hardware (MAC) address changed during this session. ¦ L'adresse matérielle (MAC) de votre box a changé pendant cette session. ¦ La dirección de hardware (MAC) de su router cambió durante esta sesión.
 The address is on a public list of malicious servers you turned on in the Components Center. ¦ L'adresse figure sur une liste publique de serveurs malveillants que vous avez activée dans le Centre des composants. ¦ La dirección está en una lista pública de servidores maliciosos que activó en el Centro de componentes.
 Two different hardware addresses claimed the same IP address. ¦ Deux adresses matérielles différentes ont revendiqué la même adresse IP. ¦ Dos direcciones de hardware distintas reclamaron la misma dirección IP.
@@ -34749,10 +36135,10 @@ This looks like a Sonos speaker. ¦ Cela ressemble à une enceinte Sonos. ¦ Par
 This is a network printer. ¦ C'est une imprimante réseau. ¦ Es una impresora de red.
 Supports Apple HomeKit smart-home control. ¦ Prend en charge la maison connectée Apple HomeKit. ¦ Admite el control de hogar inteligente Apple HomeKit.
 Supports the Matter smart-home standard. ¦ Prend en charge la norme de maison connectée Matter. ¦ Admite el estándar de hogar inteligente Matter.
-Can be controlled remotely over SSH — make sure that's expected. ¦ Peut être contrôlé à distance par SSH : vérifiez que c'est voulu. ¦ Se puede controlar a distancia por SSH: compruebe que es lo esperado.
+Can be controlled remotely over SSH — make sure that's expected. ¦ Peut être contrôlé à distance par SSH : vérifiez que c'est voulu. ¦ Se puede controlar a distancia por SSH: compruebe que es lo esperado.
 Shares files over the network (Windows/SMB file sharing). ¦ Partage des fichiers sur le réseau (partage de fichiers Windows/SMB). ¦ Comparte archivos en la red (uso compartido de archivos de Windows/SMB).
 Shares files over the network (Apple file sharing). ¦ Partage des fichiers sur le réseau (partage de fichiers Apple). ¦ Comparte archivos en la red (uso compartido de archivos de Apple).
-A computer sharing its presence on the network. ¦ Un ordinateur qui signale sa présence sur le réseau. ¦ Un ordenador que anuncia su presencia en la red.
+A computer sharing its presence on the network. ¦ Un ordinateur qui signale sa présence sur le réseau. ¦ Un equipo que anuncia su presencia en la red.
 Supports NVIDIA GameStream. ¦ Prend en charge NVIDIA GameStream. ¦ Admite NVIDIA GameStream.
 This looks like an Xbox console. ¦ Cela ressemble à une console Xbox. ¦ Parece una consola Xbox.
 This looks like a PlayStation console. ¦ Cela ressemble à une console PlayStation. ¦ Parece una consola PlayStation.
@@ -34760,23 +36146,23 @@ One of them may be a device pretending to be your router's DHCP server. ¦ L'un 
 Two devices answered DHCP with the same server address and gave different settings. ¦ Deux appareils ont répondu au DHCP avec la même adresse de serveur et ont donné des réglages différents. ¦ Dos dispositivos respondieron al DHCP con la misma dirección de servidor y dieron ajustes distintos.
 Smart-home gadgets, TVs and speakers check in with their maker's server on a timer. ¦ Les objets connectés, téléviseurs et enceintes contactent le serveur de leur fabricant à intervalles réguliers. ¦ Los dispositivos de hogar inteligente, televisores y altavoces contactan con el servidor de su fabricante a intervalos regulares.
 This is what these gadgets usually do. It matters if you don't know the server. ¦ C'est ce que font d'habitude ces appareils. C'est important si vous ne connaissez pas le serveur. ¦ Es lo que suelen hacer estos dispositivos. Importa si no conoce el servidor.
-A content delivery network's server holds files for many websites and apps; apps and TVs fetch from it on a timer. ¦ Le serveur d'un réseau de diffusion de contenu (CDN) stocke des fichiers pour de nombreux sites et applications ; applications et téléviseurs y puisent à intervalles réguliers. ¦ El servidor de una red de distribución de contenidos (CDN) guarda archivos de muchos sitios y aplicaciones; las aplicaciones y los televisores los descargan a intervalos regulares.
+A content delivery network's server holds files for many websites and apps; apps and TVs fetch from it on a timer. ¦ Le serveur d'un réseau de diffusion de contenu (CDN) stocke des fichiers pour de nombreux sites et applications ; applications et téléviseurs y puisent à intervalles réguliers. ¦ El servidor de una red de distribución de contenidos (CDN) guarda archivos de muchos sitios y aplicaciones; las aplicaciones y los televisores los descargan a intervalos regulares.
 News, pictures and updates are fetched like this. It matters if the device should be idle. ¦ Les actualités, images et mises à jour sont récupérées ainsi. C'est important si l'appareil devrait être inactif. ¦ Las noticias, imágenes y actualizaciones se descargan así. Importa si el dispositivo debería estar inactivo.
 A content delivery network's server, looked up by name, was contacted at nearly even intervals. ¦ Le serveur d'un réseau de diffusion de contenu, dont le nom a été cherché, a été contacté à intervalles presque réguliers. ¦ Se contactó con el servidor de una red de distribución de contenidos, cuyo nombre se buscó, a intervalos casi regulares.
 A gadget contacted a server it looked up by name, at nearly even intervals. ¦ Un objet connecté a contacté un serveur dont il avait cherché le nom, à intervalles presque réguliers. ¦ Un dispositivo conectado contactó con un servidor cuyo nombre había buscado, a intervalos casi regulares.
 This looks like a video or voice call. ¦ Cela ressemble à un appel vidéo ou vocal. ¦ Parece una videollamada o una llamada de voz.
 This looks like a video upload. ¦ Cela ressemble à l'envoi d'une vidéo. ¦ Parece la subida de un vídeo.
 A call sends your picture and sound for as long as it lasts. ¦ Un appel envoie votre image et votre son pendant toute sa durée. ¦ Una llamada envía su imagen y su sonido mientras dura.
-Phones and computers often upload videos while they charge at night. ¦ Les téléphones et les ordinateurs envoient souvent des vidéos pendant qu'ils chargent la nuit. ¦ Los teléfonos y los ordenadores suelen subir vídeos mientras se cargan de noche.
+Phones and computers often upload videos while they charge at night. ¦ Les téléphones et les ordinateurs envoient souvent des vidéos pendant qu'ils chargent la nuit. ¦ Los teléfonos y los equipos suelen subir vídeos mientras se cargan de noche.
 Most of the data went to a known call service, looked up by name, at an address the service publishes as its own. ¦ La plupart des données sont allées vers un service d'appels connu, dont le nom a été cherché, à une adresse que ce service déclare comme la sienne. ¦ La mayoría de los datos fueron a un servicio de llamadas conocido, cuyo nombre se buscó, en una dirección que el servicio publica como suya.
 Most of the data went to a known video site, looked up by name, at an address the site publishes as its own. ¦ La plupart des données sont allées vers un site de vidéos connu, dont le nom a été cherché, à une adresse que ce site déclare comme la sienne. ¦ La mayoría de los datos fueron a un sitio de vídeos conocido, cuyo nombre se buscó, en una dirección que el sitio publica como suya.
 This looks like a NAS copying its backup to the Internet. ¦ Cela ressemble à un NAS qui copie sa sauvegarde sur Internet. ¦ Parece un NAS que copia su copia de seguridad en Internet.
 A NAS often copies its backup to a cloud service at night. It matters if you never set that up. ¦ Un NAS copie souvent sa sauvegarde vers un service en ligne la nuit. C'est important si vous ne l'avez jamais configuré. ¦ Un NAS suele copiar su copia de seguridad a un servicio en la nube de noche. Importa si nunca lo configuró.
 You marked this device as a NAS. ¦ Vous avez indiqué que cet appareil est un NAS. ¦ Usted indicó que este dispositivo es un NAS.
-One of them may be a device pretending to be your router: devices that take an address from it send their Internet traffic and name lookups through it. ¦ L'un d'eux est peut-être un appareil qui se fait passer pour votre box : les appareils qui en reçoivent une adresse font passer par lui leur trafic Internet et leurs recherches de noms. ¦ Puede que uno de ellos sea un dispositivo que se hace pasar por su router: los dispositivos que reciben una dirección de él envían a través de él su tráfico de Internet y sus búsquedas de nombres.
+One of them may be a device pretending to be your router: devices that take an address from it send their Internet traffic and name lookups through it. ¦ L'un d'eux est peut-être un appareil qui se fait passer pour votre box : les appareils qui en reçoivent une adresse font passer par lui leur trafic Internet et leurs recherches de noms. ¦ Puede que uno de ellos sea un dispositivo que se hace pasar por su router: los dispositivos que reciben una dirección de él envían a través de él su tráfico de Internet y sus búsquedas de nombres.
 Two DHCP servers named different routers, and nothing showed which one is real. ¦ Deux serveurs DHCP ont indiqué des routeurs différents, et rien n'a montré lequel est le vrai. ¦ Dos servidores DHCP indicaron routers distintos y nada mostró cuál es el verdadero.
 It hands out addresses (DHCP) and names itself as the router, but so does another device, so it is not confirmed as your router ¦ Il distribue des adresses (DHCP) et se désigne comme routeur, mais un autre appareil le fait aussi, donc il n'est pas confirmé comme votre box ¦ Reparte direcciones (DHCP) y se indica a sí mismo como router, pero otro dispositivo también lo hace, así que no está confirmado como su router
-It looks like a NAS, and a NAS often copies its backup to a cloud service at night. If this is your NAS and you set that up, right-click it in Devices, choose Set device type… and pick NAS: a later night backup is then only an INFO, out of Unusual activity. ¦ Il ressemble à un NAS, et un NAS copie souvent sa sauvegarde vers un service en ligne la nuit. Si c'est votre NAS et que vous l'avez configuré, faites un clic droit dessus dans Appareils, choisissez Définir le type d'appareil… et prenez NAS : une sauvegarde de nuit suivante ne sera alors qu'une INFO, en dehors d'« Activité inhabituelle ». ¦ Parece un NAS, y un NAS suele copiar su copia de seguridad en un servicio en línea de noche. Si es su NAS y usted lo configuró, haga clic derecho sobre él en Dispositivos, elija Definir el tipo de dispositivo… y escoja NAS: una copia de seguridad de noche posterior será entonces solo una INFO, fuera de «Actividad inusual».
+It looks like a NAS, and a NAS often copies its backup to a cloud service at night. If this is your NAS and you set that up, right-click it in Devices, choose Set device type… and pick NAS: a later night backup is then only an INFO, out of Unusual activity. ¦ Il ressemble à un NAS, et un NAS copie souvent sa sauvegarde vers un service en ligne la nuit. Si c'est votre NAS et que vous l'avez configuré, faites un clic droit dessus dans Appareils, choisissez Définir le type d'appareil… et prenez NAS : une sauvegarde de nuit suivante ne sera alors qu'une INFO, en dehors d'« Activité inhabituelle ». ¦ Parece un NAS, y un NAS suele copiar su copia de seguridad en un servicio en línea de noche. Si es su NAS y usted lo configuró, haga clic derecho sobre él en Dispositivos, elija Definir el tipo de dispositivo… y escoja NAS: una copia de seguridad de noche posterior será entonces solo una INFO, fuera de «Actividad inusual».
 tab ¦ onglet ¦ pestaña
 view ¦ vue ¦ vista
 action ¦ action ¦ acción
@@ -34791,12 +36177,12 @@ Tabs ¦ Onglets ¦ Pestañas
 Filters ¦ Filtres ¦ Filtros
 Recent ¦ Récents ¦ Recientes
 Suggested ¦ Suggestions ¦ Sugerencias
-Filter packets: ¦ Filtrer les paquets : ¦ Filtrar paquetes:
+Filter packets: ¦ Filtrer les paquets : ¦ Filtrar paquetes:
 Show device ¦ Afficher l'appareil ¦ Mostrar el dispositivo
 Search everything for ¦ Tout rechercher pour ¦ Buscar en todo
 {n} of {m} – keep typing ¦ {n} sur {m} – continuez à taper ¦ {n} de {m} – siga escribiendo
-Type a packet number, for example :123 ¦ Saisissez un numéro de paquet, par exemple :123 ¦ Escriba un número de paquete, por ejemplo :123
-Type to search. Start with > commands, @ devices, # packet number, / filter, ? help. Tab changes the group. ¦ Tapez pour chercher. Commencez par > commandes, @ appareils, # numéro de paquet, / filtre, ? aide. Tab change de groupe. ¦ Escriba para buscar. Empiece con > comandos, @ dispositivos, # número de paquete, / filtro, ? ayuda. Tab cambia de grupo.
+Type a packet number, for example :123 ¦ Saisissez un numéro de paquet, par exemple :123 ¦ Escriba un número de paquete, por ejemplo :123
+Type to search. Start with > commands, @ devices, # packet number, / filter, ? help. Tab changes the group. ¦ Tapez pour chercher. Commencez par > commandes, @ appareils, # numéro de paquet, / filtre, ? aide. Tab change de groupe. ¦ Escriba para buscar. Empiece con > comandos, @ dispositivos, # número de paquete, / filtro, ? ayuda. Tab cambia de grupo.
 # ---- keyboard-only navigation (F6 / F7 / F8, tab strip, dividers)
 Next part of the window ¦ Partie suivante de la fenêtre ¦ Siguiente parte de la ventana
 Previous part of the window ¦ Partie précédente de la fenêtre ¦ Parte anterior de la ventana
@@ -34819,23 +36205,995 @@ Move along the toolbar ¦ Se déplacer dans la barre d'outils ¦ Moverse por la 
 Now in the Advanced view (%s goes back to Beginner). ¦ Vue Avancé activée (%s revient à Débutant). ¦ Vista Avanzada activada (%s vuelve a Principiante).
 Now in the Beginner view (%s shows Advanced again). ¦ Vue Débutant activée (%s réaffiche Avancé). ¦ Vista Principiante activada (%s vuelve a mostrar Avanzada).
 Refreshed this tab. ¦ Onglet actualisé. ¦ Pestaña actualizada.
-%s: divider at %d%%. ¦ %s : séparation à %d %%. ¦ %s: divisor al %d %%.
+%s: divider at %d%%. ¦ %s : séparation à %d %%. ¦ %s: divisor al %d %%.
 Packet list ¦ Liste des paquets ¦ Lista de paquetes
-There is no divider to move: show the Inspector (F2) first. ¦ Aucune séparation à déplacer : affichez d'abord l'inspecteur (F2). ¦ No hay divisor que mover: muestre antes el inspector (F2).
+There is no divider to move: show the Inspector (F2) first. ¦ Aucune séparation à déplacer : affichez d'abord l'inspecteur (F2). ¦ No hay divisor que mover: muestre antes el inspector (F2).
 UX ¦ UX ¦ UX
 Old ¦ Ancienne ¦ Antigua
 Modern ¦ Moderne ¦ Moderna
 Old is the layout of the 5.x versions, with the tabs in a row above the page. Modern lists the views at the left, in their four groups, so no name is ever cut or wrapped. The header, the state line, the capture buttons and every key stay the same. Works with every theme. ¦ Ancienne est la disposition des versions 5.x, avec les onglets en rangée au-dessus de la page. Moderne liste les vues à gauche, dans leurs quatre groupes, pour qu'aucun nom ne soit coupé ni renvoyé à la ligne. L'en-tête, la ligne d'état, les boutons de capture et toutes les touches restent les mêmes. Fonctionne avec tous les thèmes. ¦ Antigua es la disposición de las versiones 5.x, con las pestañas en una fila sobre la página. Moderna muestra las vistas a la izquierda, en sus cuatro grupos, para que ningún nombre se corte ni pase a otra línea. La cabecera, la línea de estado, los botones de captura y todas las teclas siguen igual. Funciona con todos los temas.
 Open Settings ¦ Ouvrir les paramètres ¦ Abrir la configuración
-UX: %s ¦ UX : %s ¦ UX: %s
+UX: %s ¦ UX : %s ¦ UX: %s
 %d new ¦ %d nouveaux ¦ %d nuevos
 Alt+← / Alt+→ ¦ Alt+← / Alt+→ ¦ Alt+← / Alt+→
-UX: Modern (views in a list at the left) ¦ UX : Moderne (vues en liste à gauche) ¦ UX: Moderna (vistas en una lista a la izquierda)
-UX: Old (the 5.x layout) ¦ UX : Ancienne (la disposition 5.x) ¦ UX: Antigua (la disposición 5.x)
+UX: Modern (views in a list at the left) ¦ UX : Moderne (vues en liste à gauche) ¦ UX: Moderna (vistas en una lista a la izquierda)
+UX: Old (the 5.x layout) ¦ UX : Ancienne (la disposition 5.x) ¦ UX: Antigua (la disposición 5.x)
 Search devices, sites, alerts ¦ Chercher appareils, sites, alertes ¦ Buscar dispositivos, sitios, alertas
 %d views ¦ %d vues ¦ %d vistas
-%s next ¦ %s : suivante ¦ %s: siguiente
+%s next ¦ %s : suivante ¦ %s: siguiente
 %s moves here ¦ %s vient ici ¦ %s viene aquí
+Tools ¦ Outils ¦ Herramientas
+open alert ¦ alerte ouverte ¦ alerta abierta
+Alerts are unusual behaviour, never a verdict that something is hacked. Each one keeps what was seen apart from what it might mean. ¦ Une alerte signale un comportement inhabituel, jamais la preuve d'un piratage. Chacune sépare ce qui a été vu de ce que cela peut signifier. ¦ Una alerta señala un comportamiento inusual, nunca un veredicto de que algo ha sido hackeado. Cada una separa lo que se vio de lo que podría significar.
+Search alerts ¦ Rechercher dans les alertes ¦ Buscar alertas
+The newest serious alert first ¦ L'alerte grave la plus récente d'abord ¦ Primero la alerta grave más reciente
+Nothing needs attention ¦ Rien à signaler ¦ Nada requiere atención
+%d other new alerts, %d in total ¦ %d autres nouvelles alertes, %d au total ¦ %d alertas nuevas más, %d en total
+1 needs attention ¦ 1 demande votre attention ¦ 1 requiere atención
+%d shown ¦ %d affichés ¦ %d mostrados
+%d need attention ¦ %d demandent votre attention ¦ %d requieren atención
+No alerts match. ¦ Aucune alerte ne correspond. ¦ Ninguna alerta coincide.
+No alerts. Anything unusual on your network shows up here. ¦ Aucune alerte. Tout ce qui sort de l'ordinaire sur votre réseau apparaît ici. ¦ Sin alertas. Todo lo inusual en su red aparece aquí.
+Dashboard: your network at a glance ¦ Tableau de bord : votre réseau en un coup d'œil ¦ Panel: su red de un vistazo
+Sort devices ¦ Trier les appareils ¦ Ordenar dispositivos
+Double-click a device for details, or right-click for actions. ¦ Double-cliquez sur un appareil pour les détails, ou faites un clic droit pour les actions. ¦ Haga doble clic en un dispositivo para ver los detalles, o clic derecho para las acciones.
+Merging opens in the classic window for now. ¦ La fusion s'ouvre pour l'instant dans la fenêtre classique. ¦ Por ahora, la fusión se abre en la ventana clásica.
+No devices match the filter. ¦ Aucun appareil ne correspond au filtre. ¦ Ningún dispositivo coincide con el filtro.
+%d devices ¦ %d appareils ¦ %d dispositivos
+%d online right now ¦ %d en ligne en ce moment ¦ %d en línea ahora mismo
+, filtered ¦ , filtrés ¦ , filtrados
+once ¦ une fois ¦ una vez
+Secure sites show only their name, never the page. ¦ Les sites sécurisés n'affichent que leur nom, jamais la page. ¦ Los sitios seguros solo muestran su nombre, nunca la página.
+No websites match the search. ¦ Aucun site ne correspond à la recherche. ¦ Ningún sitio web coincide con la búsqueda.
+Filter packets to this site ¦ Filtrer les paquets sur ce site ¦ Filtrar los paquetes de este sitio
+Show lookups ¦ Afficher les recherches de noms ¦ Mostrar consultas de nombres
+Show name lookups ¦ Afficher les recherches de noms ¦ Mostrar consultas de nombres
+top = %d pkt/s ¦ maximum = %d paquets/s ¦ máximo = %d paquetes/s
+Balance ¦ Équilibre ¦ Equilibrio
+more upload ¦ plus d’envoi ¦ más subida
+more download ¦ plus de réception ¦ más bajada
+last 30 readings, bright = now ¦ 30 dernières mesures, vif = maintenant ¦ últimas 30 lecturas, vivo = ahora
+Stop the demo ¦ Arrêter la démo ¦ Detener la demostración
+More views ¦ Plus de vues ¦ Más vistas
+%s (Advanced) ¦ %s (avancé) ¦ %s (avanzado)
+The Advanced views, Export, Demo Mode, network card and capture filter ¦ Les vues avancées, l’export, le mode démo, la carte réseau et le filtre de capture ¦ Las vistas avanzadas, exportar, el modo demo, la tarjeta de red y el filtro de captura
+last: ¦ avant : ¦ antes:
+Nothing to stop: not watching. ¦ Rien à arrêter : la surveillance est à l'arrêt. ¦ Nada que detener: no se está observando.
+To add or change a source, open the classic window. ¦ Pour ajouter ou modifier une source, ouvrez la fenêtre classique. ¦ Para añadir o cambiar una fuente, abra la ventana clásica.
+This window closes. ¦ Cette fenêtre se ferme. ¦ Esta ventana se cierra.
+of %d checks ¦ sur %d vérifications ¦ de %d comprobaciones
+Name, word or address ¦ Nom, mot ou adresse ¦ Nombre, palabra o dirección
+Website-name lookups sent to your router. Normal, and hidden unless you ask. ¦ Recherches de noms de sites envoyées à votre box. Normal, et masqué sauf demande. ¦ Consultas de nombres de sitios enviadas a su router. Es normal, y se ocultan salvo que usted lo pida.
+No connections match the search. ¦ Aucune connexion ne correspond à la recherche. ¦ Ninguna conexión coincide con la búsqueda.
+Public addresses your devices talked to. Never devices on your network. ¦ Adresses publiques avec lesquelles vos appareils ont communiqué. Jamais des appareils de votre réseau. ¦ Direcciones públicas con las que hablaron sus dispositivos. Nunca dispositivos de su red.
+No Internet hosts match the search. ¦ Aucun hôte Internet ne correspond à la recherche. ¦ Ningún host de Internet coincide con la búsqueda.
+Show its connections ¦ Afficher ses connexions ¦ Mostrar sus conexiones
+%d times ¦ %d fois ¦ %d veces
+%d connections ¦ %d connexions ¦ %d conexiones
+%s received, %s sent ¦ %s reçus, %s envoyés ¦ %s recibidos, %s enviados
+1 Internet host ¦ 1 hôte Internet ¦ 1 host de Internet
+1 is not encrypted ¦ 1 n'est pas chiffré ¦ 1 no está cifrado
+%d open right now ¦ %d ouvertes en ce moment ¦ %d abiertas ahora mismo
+1 was reset ¦ 1 a été réinitialisée ¦ 1 fue restablecida
+%d Internet hosts ¦ %d hôtes Internet ¦ %d equipos de Internet
+%d are not encrypted ¦ %d ne sont pas chiffrées ¦ %d no están cifradas
+not encrypted ¦ non chiffré ¦ sin cifrar
+%d were reset ¦ %d ont été réinitialisées ¦ %d fueron restablecidas
+%d names ¦ %d noms ¦ %d nombres
+Letter = how sure a device is real: H high, M medium, L low, ? unconfirmed · hollow = offline · dashed line = logical (inferred) · ring = open alert ¦ Lettre = degré de certitude qu'un appareil existe : H élevé, M moyen, L faible, ? non confirmé · creux = hors ligne · trait en pointillés = lien logique (déduit) · anneau = alerte ouverte ¦ Letra = qué tan seguro es que un dispositivo existe: H alta, M media, L baja, ? sin confirmar · hueco = sin conexión · línea discontinua = lógica (deducida) · anillo = alerta abierta
+1 device around your router ¦ 1 appareil autour de votre box ¦ 1 dispositivo alrededor de su router
+%d online. Lines are logical: they show who uses the router, not the cables. ¦ %d en ligne. Les traits sont logiques : ils montrent qui utilise la box, pas les câbles. ¦ %d en línea. Las líneas son lógicas: muestran quién usa el router, no los cables.
+Network health checks ¦ Vérifications de l'état du réseau ¦ Comprobaciones de salud de la red
+Your network looks healthy ¦ Votre réseau semble en bonne santé ¦ Su red parece estar sana
+%d devices around your router ¦ %d appareils autour de votre box ¦ %d dispositivos alrededor de su router
+1 thing needs a look ¦ 1 point à vérifier ¦ 1 cosa merece una revisión
+%d things need a look ¦ %d points à vérifier ¦ %d cosas merecen una revisión
+%d checks, none with a problem ¦ %d vérifications, aucun problème ¦ %d comprobaciones, ninguna con problemas
+Not in the new window yet ¦ Pas encore dans la nouvelle fenêtre ¦ Todavía no está en la ventana nueva
+You can use this view in the Legacy window for now. ¦ Pour l'instant, vous pouvez utiliser cette vue dans la fenêtre classique. ¦ Por ahora puede usar esta vista en la ventana clásica.
+Not in this window yet. Switch to Legacy to use it. ¦ Pas encore dans cette fenêtre. Passez en mode classique pour l'utiliser. ¦ Todavía no está en esta ventana. Cambie a Clásico para usarlo.
+Showing %d of %d ¦ %d affichés sur %d ¦ Mostrando %d de %d
+1 alert needs attention ¦ 1 alerte demande votre attention ¦ 1 alerta requiere atención
+%d alerts need attention ¦ %d alertes demandent votre attention ¦ %d alertas requieren atención
+%d things to check ¦ %d points à vérifier ¦ %d cosas por revisar
+Nothing checked yet ¦ Rien n'a encore été vérifié ¦ Aún no se ha comprobado nada
+Nothing wrong so far ¦ Rien d'anormal pour l'instant ¦ Nada raro por ahora
+Your network looks fine ¦ Votre réseau semble en ordre ¦ Su red parece estar bien
+Start watching or try Demo Mode to see your network. ¦ Lancez la surveillance ou essayez le mode démo pour voir votre réseau. ¦ Empiece a observar o pruebe el modo demo para ver su red.
+The health checks have not run yet. ¦ Les vérifications n'ont pas encore été lancées. ¦ Las comprobaciones todavía no se han ejecutado.
+No open alerts, no failing checks. ¦ Aucune alerte ouverte, aucune vérification en échec. ¦ Sin alertas abiertas ni comprobaciones fallidas.
+port ¦ port ¦ puerto
+Sheet ¦ Feuille ¦ Hoja
+Not checked ¦ Non vérifié ¦ Sin comprobar
+What's this? ¦ Qu'est-ce que c'est ? ¦ ¿Qué es esto?
+Explain this page (F1): write out what marks, states and alerts mean, right where they are ¦ Expliquer cette page (F1) : écrit sur place ce que signifient les repères, les états et les alertes ¦ Explicar esta página (F1): escribe, justo donde están, lo que significan las marcas, los estados y las alertas
+Refresh network cards ¦ Actualiser les cartes réseau ¦ Actualizar las tarjetas de red
+Demo ¦ Démo ¦ Demo
+Export, Demo Mode, network card and capture filter ¦ Export, mode démo, carte réseau et filtre de capture ¦ Exportar, modo demo, tarjeta de red y filtro de captura
+Network card and capture filter (Advanced) ¦ Carte réseau et filtre de capture (avancé) ¦ Tarjeta de red y filtro de captura (avanzado)
+Nothing leaves this computer. MiniWireshark sends no discovery probes, health checks, name lookups, downloads or update checks. Watching continues. ¦ Rien ne quitte cet ordinateur. MiniWireshark n'envoie ni sondes de découverte, ni vérifications d'état, ni recherches de noms, ni téléchargements, ni recherches de mises à jour. La surveillance continue. ¦ Nada sale de este equipo. MiniWireshark no envía sondeos de descubrimiento, comprobaciones de salud, consultas de nombres, descargas ni búsquedas de actualizaciones. La observación continúa.
+Everything shown is simulated sample data. ¦ Tout ce qui est affiché est un exemple simulé. ¦ Todo lo que se muestra son datos de ejemplo simulados.
+Not watching ¦ Pas de surveillance ¦ Sin observar
+Click “Start watching” to watch your network, or try Demo Mode from the Demo menu. ¦ Cliquez sur « Commencer à observer » pour observer votre réseau, ou essayez le mode démo dans le menu Démo. ¦ Pulse «Empezar a observar» para observar su red, o pruebe el modo demo desde el menú Demo.
+Stop watching ¦ Arrêter la surveillance ¦ Dejar de observar
+Stop watching (demo data: use Exit demo to leave) ¦ Arrêter la surveillance (données de démo : utilisez « Quitter la démo ») ¦ Dejar de observar (datos de demo: use «Salir de la demo»)
+Show or hide the Details panel: what MiniWireshark knows about the thing you picked, and how it knows (F2) ¦ Afficher ou masquer le panneau Détails : ce que MiniWireshark sait de l'élément choisi, et comment il le sait (F2) ¦ Mostrar u ocultar el panel Detalles: lo que MiniWireshark sabe del elemento elegido y cómo lo sabe (F2)
+Select any row to see what it means ¦ Sélectionnez une ligne pour voir ce qu'elle signifie ¦ Seleccione una fila para ver qué significa
+Click a device, website, connection or alert: MiniWireshark shows what it knows about it, and how it knows. ¦ Cliquez sur un appareil, un site, une connexion ou une alerte : MiniWireshark montre ce qu'il en sait, et comment il le sait. ¦ Haga clic en un dispositivo, sitio web, conexión o alerta: MiniWireshark muestra lo que sabe de él y cómo lo sabe.
+show or hide this panel ¦ afficher ou masquer ce panneau ¦ mostrar u ocultar este panel
+move between the areas ¦ passer d'une zone à l'autre ¦ moverse entre las áreas
+search everything ¦ tout rechercher ¦ buscar en todo
+Getting your network ready ¦ Préparation de votre réseau ¦ Preparando su red
+Opening the Modern window ¦ Ouverture de la fenêtre moderne ¦ Abriendo la ventana moderna
+Downloading the Modern window ¦ Téléchargement de la fenêtre moderne ¦ Descargando la ventana moderna
+({a} of {b} MB) ¦ ({a} sur {b} Mo) ¦ ({a} de {b} MB)
+about {t} left ¦ environ {t} restantes ¦ quedan unos {t}
+Keep classic ¦ Garder le classique ¦ Mantener el clásico
+Download cancelled. Modern stays in this window; choose Modern in Settings → Appearance to try again. ¦ Téléchargement annulé. Le style moderne reste dans cette fenêtre ; choisissez Moderne dans Réglages → Apparence pour réessayer. ¦ Descarga cancelada. Moderno se queda en esta ventana; elija Moderno en Ajustes → Apariencia para intentarlo de nuevo.
+The Modern window could not be downloaded, so the classic window stays. Try again by choosing Modern in Settings → Appearance. ¦ La fenêtre moderne n'a pas pu être téléchargée : la fenêtre classique reste en place. Réessayez en choisissant Moderne dans Réglages → Apparence. ¦ No se pudo descargar la ventana moderna, así que se queda la ventana clásica. Vuelva a intentarlo eligiendo Moderno en Ajustes → Apariencia.
+  ·  %d more ¦   ·  %d de plus ¦   ·  %d más
+%d devices seen, nothing unusual ¦ %d appareils vus, rien d'inhabituel ¦ %d dispositivos vistos, nada inusual
+%d min ¦ %d min ¦ %d min
+%d min %02d s ¦ %d min %02d s ¦ %d min %02d s
+%d more on the Devices page ¦ %d de plus sur la page Appareils ¦ %d más en la página Dispositivos
+%d s ¦ %d s ¦ %d s
+%d s per division ¦ %d s par division ¦ %d s por división
+%d seen ¦ %d vus ¦ %d vistos
+%s ago ¦ il y a %s ¦ hace %s
+%s per division ¦ %s par division ¦ %s por división
+1 device seen, nothing unusual ¦ 1 appareil vu, rien d'inhabituel ¦ 1 dispositivo visto, nada inusual
+1 thing to check ¦ 1 point à vérifier ¦ 1 cosa por revisar
+BUSIEST SECOND ¦ SECONDE LA PLUS CHARGÉE ¦ SEGUNDO MÁS ACTIVO
+Bars are relative to the busiest. ¦ Les barres sont relatives à la plus grande. ¦ Las barras son relativas a la más grande.
+Busiest devices ¦ Appareils les plus actifs ¦ Dispositivos más activos
+Busiest second ¦ Seconde la plus chargée ¦ Segundo más activo
+Click Start watching to see your network live, or turn on Demo Mode. ¦ Cliquez sur « Commencer à observer » pour voir votre réseau en direct, ou activez le mode démo. ¦ Pulse «Empezar a observar» para ver su red en directo, o active el modo demo.
+Data received ¦ Données reçues ¦ Datos recibidos
+Devices online ¦ Appareils en ligne ¦ Dispositivos en línea
+Each column = 5 seconds ¦ Chaque colonne = 5 secondes ¦ Cada columna = 5 segundos
+Each bar = 5 seconds ¦ Chaque barre = 5 secondes ¦ Cada barra = 5 segundos
+Events ¦ Événements ¦ Eventos
+FULL SCALE ¦ PLEINE ÉCHELLE ¦ ESCALA COMPLETA
+INSTRUMENTS ¦ INSTRUMENTS ¦ INSTRUMENTOS
+Log scale, each tick x10. Tick on the arc = busiest second. ¦ Échelle logarithmique, chaque graduation ×10. Le repère sur l'arc = la seconde la plus chargée. ¦ Escala logarítmica, cada marca ×10. La marca en el arco = el segundo más activo.
+NO DATA ¦ AUCUNE DONNÉE ¦ SIN DATOS
+Nothing seen yet ¦ Rien vu pour l'instant ¦ Nada visto todavía
+PACKETS / S ¦ PAQUETS / S ¦ PAQUETES / S
+Protocols ¦ Protocoles ¦ Protocolos
+RECEIVING ¦ RÉCEPTION ¦ RECIBIENDO
+Receive ¦ Réception ¦ Recepción
+Received now ¦ Reçu maintenant ¦ Recibido ahora
+SENDING ¦ ENVOI ¦ ENVIANDO
+SOLID = RECEIVED · DASHED = SENT ¦ TRAIT PLEIN = REÇU · POINTILLÉS = ENVOYÉ ¦ LÍNEA CONTINUA = RECIBIDO · DISCONTINUA = ENVIADO
+Send ¦ Envoi ¦ Envío
+Speed right now ¦ Vitesse en ce moment ¦ Velocidad ahora mismo
+What's using the network ¦ Ce qui utilise le réseau ¦ Qué está usando la red
+active ¦ actif ¦ activo
+idle ¦ inactif ¦ inactivo
+last %d min ¦ %d dernières minutes ¦ últimos %d min
+linear scale, busiest = full ¦ échelle linéaire, le plus actif = plein ¦ escala lineal, el más activo = lleno
+no data before this ¦ pas de données avant ceci ¦ sin datos antes de esto
+no soundings yet ¦ aucun sondage pour l'instant ¦ aún no hay sondeos
+peak %s ¦ pic %s ¦ pico %s
+same scale as download ¦ même échelle que la réception ¦ misma escala que la descarga
+top %s ¦ max. %s ¦ máx. %s
+x%.2f of download ¦ ×%.2f de la réception ¦ ×%.2f de la descarga
+A fast connection (QUIC) ¦ Une connexion rapide (QUIC) ¦ Una conexión rápida (QUIC)
+A name lookup ¦ Une recherche de nom ¦ Una búsqueda de nombre
+A plain web page ¦ Une page web simple ¦ Una página web sin cifrar
+A secure connection ¦ Une connexion sécurisée ¦ Una conexión segura
+Any way ¦ N'importe comment ¦ De cualquier forma
+Found by ¦ Trouvé par ¦ Detectado por
+Did it connect ¦ Connexion ¦ Conexión
+Data moved ¦ Données échangées ¦ Datos movidos
+Hosts ¦ Hôtes ¦ Servidores
+Items ¦ Éléments ¦ Elementos
+Name A to Z ¦ Nom de A à Z ¦ Nombre de A a Z
+Nothing matches ¦ Aucun résultat ¦ Nada coincide
+Open a website on a phone and it shows up here. ¦ Ouvrez un site web sur un téléphone et il apparaît ici. ¦ Abra un sitio web en un teléfono y aparecerá aquí.
+Open for ¦ Durée ¦ Duración
+Open the details of the selected device. ¦ Ouvrir les détails de l'appareil sélectionné. ¦ Abrir los detalles del dispositivo seleccionado.
+Peak ¦ Pic ¦ Máximo
+Press Enter for details. ¦ Appuyez sur Entrée pour les détails. ¦ Pulse Intro para ver los detalles.
+Provider ¦ Fournisseur ¦ Proveedor
+Schedule ¦ Liste ¦ Lista
+Select a row first ¦ Sélectionnez d'abord une ligne ¦ Seleccione primero una fila
+Select one and press Enter for details. ¦ Sélectionnez-en un et appuyez sur Entrée pour les détails. ¦ Seleccione uno y pulse Intro para ver los detalles.
+Show devices that left ¦ Afficher les appareils partis ¦ Mostrar los dispositivos que se fueron
+Together these devices moved %s. The busiest is %s. ¦ Ensemble, ces appareils ont échangé %s. Le plus actif est %s. ¦ En conjunto, estos dispositivos movieron %s. El más activo es %s.
+Together these sites were contacted %d times. ¦ Ensemble, ces sites ont été contactés %d fois. ¦ En conjunto, estos sitios fueron contactados %d veces.
+Used by ¦ Utilisé par ¦ Usado por
+Visited %s ¦ Visité %s ¦ Visitado %s
+Visited %s by %s ¦ Visité %s par %s ¦ Visitado %s por %s
+Who used it: ¦ Qui l'a utilisé : ¦ Quién lo usó:
+ok ¦ ok ¦ ok
+Search: site name ¦ Rechercher : nom du site ¦ Buscar: nombre del sitio
+Search: address, site, device… ¦ Rechercher : adresse, site, appareil… ¦ Buscar: dirección, sitio, dispositivo…
+Search: IP, name, country, provider… ¦ Rechercher : IP, nom, pays, fournisseur… ¦ Buscar: IP, nombre, país, proveedor…
+Filter: name, IP, MAC, maker… ¦ Filtrer : nom, IP, MAC, fabricant… ¦ Filtrar: nombre, IP, MAC, fabricante…
+Group by… ¦ Regrouper par… ¦ Agrupar por…
+Data ¦ Données ¦ Datos
+%d not checked yet ¦ %d pas encore vérifiés ¦ %d sin comprobar todavía
+%d of %d checks haven't run. Start watching, then Run checks now. ¦ %d vérifications sur %d n'ont pas encore été faites. Commencez à observer, puis « Lancer les vérifications ». ¦ %d de %d comprobaciones aún no se han hecho. Inicie la vigilancia y pulse «Comprobar ahora».
+%d of %d fine ¦ %d sur %d sont en ordre ¦ %d de %d están bien
+%d other notices. ¦ %d autres avis. ¦ %d avisos más.
+%d similar notices ¦ %d avis semblables ¦ %d avisos parecidos
+1 hop ¦ 1 saut ¦ 1 salto
+A device contacted an address that appears on a public list of bad servers. ¦ Un appareil a contacté une adresse qui figure sur une liste publique de serveurs dangereux. ¦ Un dispositivo contactó una dirección que figura en una lista pública de servidores peligrosos.
+A device has been talking for a while but the program cannot tell what it is. ¦ Un appareil communique depuis un moment, mais le programme ne sait pas ce que c'est. ¦ Un dispositivo lleva un rato comunicándose, pero el programa no sabe qué es.
+A device is sending far more than usual right now. ¦ Un appareil envoie beaucoup plus que d'habitude en ce moment. ¦ Un dispositivo está enviando mucho más de lo habitual en este momento.
+A device joined your network that this program had not seen before. Usually it is a phone, TV or guest you let in. ¦ Un appareil que le programme n'avait jamais vu s'est connecté à votre réseau. C'est souvent un téléphone, un téléviseur ou un invité. ¦ Un dispositivo que el programa no había visto se ha conectado a su red. Suele ser un teléfono, un televisor o un invitado.
+A device keeps contacting the same server at even intervals. Some apps do this; so can malware. ¦ Un appareil contacte le même serveur à intervalles réguliers. Certaines applications le font, un logiciel malveillant aussi. ¦ Un dispositivo contacta con el mismo servidor a intervalos regulares. Algunas aplicaciones lo hacen, y el malware también.
+A device keeps dropping off and coming back. This is often weak Wi-Fi or a flaky cable. ¦ Un appareil se déconnecte puis revient sans cesse. C'est souvent dû à un Wi-Fi faible ou à un câble défectueux. ¦ Un dispositivo se desconecta y vuelve a conectarse sin parar. Suele deberse a un Wi-Fi débil o a un cable defectuoso.
+A device made many strange, long website lookups. This can be a way to hide data inside lookups. ¦ Un appareil a fait beaucoup de recherches de sites longues et étranges. Cela peut servir à cacher des données. ¦ Un dispositivo hizo muchas consultas de sitios largas y extrañas. Pueden servir para ocultar datos.
+A device other than your router announced itself as an IPv6 router. It could steer traffic through itself. ¦ Un appareil autre que votre routeur s'est présenté comme routeur IPv6. Il pourrait faire passer le trafic par lui. ¦ Un dispositivo distinto de su router se presentó como router IPv6. Podría desviar el tráfico hacia sí mismo.
+A device reached a server in a country it had not contacted before. ¦ Un appareil a joint un serveur dans un pays qu'il n'avait jamais contacté. ¦ Un dispositivo contactó con un servidor de un país al que nunca se había conectado.
+A device sent far more data than usual to the Internet at night. ¦ Un appareil a envoyé bien plus de données que d'habitude vers Internet pendant la nuit. ¦ Un dispositivo envió por la noche muchos más datos de lo habitual a Internet.
+A device sent information without encryption. Anyone on your Wi-Fi could read it. ¦ Un appareil a envoyé des informations sans chiffrement. Toute personne sur votre Wi-Fi pourrait les lire. ¦ Un dispositivo envió información sin cifrar. Cualquiera en su Wi-Fi podría leerla.
+A flood of broadcast traffic is slowing your network down. A network loop is a common cause. ¦ Un flot de trafic de diffusion ralentit votre réseau. Une boucle réseau en est une cause fréquente. ¦ Una avalancha de tráfico de difusión está ralentizando su red. Un bucle de red es una causa frecuente.
+A letter-less name: a device we are sure about ¦ Un nom sans repère : un appareil dont nous sommes sûrs ¦ Un nombre sin marca: un dispositivo del que estamos seguros
+A sign-in travelled across your Wi-Fi without encryption, so anyone on it could read the password. ¦ Une connexion a circulé sur votre Wi-Fi sans chiffrement : n'importe qui pouvait lire le mot de passe. ¦ Un inicio de sesión viajó por su Wi-Fi sin cifrar, así que cualquiera podía leer la contraseña.
+All clear ¦ Tout est calme ¦ Todo en calma
+Already handled ¦ Déjà traité ¦ Ya atendido
+Already handled (%d) ¦ Déjà traités (%d) ¦ Ya atendidas (%d)
+An alert means something looked different. It does not mean you have been hacked. ¦ Une alerte signifie que quelque chose a semblé différent. Cela ne veut pas dire que vous avez été piraté. ¦ Una alerta significa que algo se vio distinto. No significa que le hayan hackeado.
+Anything unusual on your network shows up here. ¦ Tout ce qui est inhabituel sur votre réseau apparaît ici. ¦ Todo lo inusual en su red aparece aquí.
+CHECK ¦ À VOIR ¦ REVISAR
+Change that password, then use the secure (https) version. ¦ Changez ce mot de passe, puis utilisez la version sécurisée (https). ¦ Cambie esa contraseña y use la versión segura (https).
+Change your Wi-Fi password if it keeps happening. ¦ Changez le mot de passe du Wi-Fi si cela continue. ¦ Cambie la contraseña del Wi-Fi si sigue ocurriendo.
+Check for a download, update or video call. ¦ Vérifiez s'il y a un téléchargement, une mise à jour ou un appel vidéo. ¦ Compruebe si hay una descarga, una actualización o una videollamada.
+Check for weak Wi-Fi or a bad cable. ¦ Vérifiez si le Wi-Fi est faible ou si un câble est défectueux. ¦ Compruebe si el Wi-Fi es débil o si hay un cable defectuoso.
+Check the cable or the Wi-Fi switch on this computer. ¦ Vérifiez le câble ou l'interrupteur Wi-Fi de cet ordinateur. ¦ Revise el cable o el interruptor de Wi-Fi de este equipo.
+Check the device is doing something you expect, like a backup. ¦ Vérifiez que l'appareil fait quelque chose d'attendu, comme une sauvegarde. ¦ Compruebe que el dispositivo hace algo esperado, como una copia de seguridad.
+Check the device name and maker below. ¦ Vérifiez le nom et le fabricant de l'appareil ci-dessous. ¦ Revise el nombre y el fabricante del dispositivo que aparecen abajo.
+Check whether the problem is one device or all of them. ¦ Regardez si le problème touche un seul appareil ou tous. ¦ Compruebe si el problema afecta a un solo dispositivo o a todos.
+Check whether your router was restarted. ¦ Vérifiez si votre routeur a redémarré. ¦ Compruebe si su router se reinició.
+Checking your network... ¦ Vérification de votre réseau... ¦ Comprobando su red...
+Checks run from the classic window for now. ¦ Les vérifications se lancent pour l'instant depuis la fenêtre classique. ¦ Por ahora las comprobaciones se hacen desde la ventana clásica.
+Choose an alert first ¦ Choisissez d'abord une alerte ¦ Elija primero una alerta
+Clear filters ¦ Effacer les filtres ¦ Quitar los filtros
+Clear the search or pick All severities. ¦ Effacez la recherche ou choisissez Toutes les gravités. ¦ Borre la búsqueda o elija Todas las gravedades.
+Click to show or hide them ¦ Cliquez pour les afficher ou les masquer ¦ Haga clic para mostrarlos u ocultarlos
+Closed ¦ Clos ¦ Cerrado
+Dashed line: guessed link, not a cable ¦ Ligne en pointillés : lien supposé, pas un câble ¦ Línea discontinua: enlace supuesto, no un cable
+Demo data - checks run on live traffic ¦ Données de démonstration : les vérifications se font sur le trafic réel ¦ Datos de demostración: las comprobaciones se hacen con tráfico real
+Disconnect it if you do not recognise it. ¦ Déconnectez-le si vous ne le reconnaissez pas. ¦ Desconéctelo si no lo reconoce.
+East: working ¦ Est : en état de marche ¦ Este: funciona
+Fine (%d) ¦ En ordre (%d) ¦ Bien (%d)
+Got it ¦ Compris ¦ Entendido
+Grey name: offline ¦ Nom grisé : hors ligne ¦ Nombre gris: sin conexión
+Half dot: probably real ¦ Demi-point : probablement réel ¦ Medio punto: probablemente real
+Hollow dot: not sure ¦ Point creux : pas sûr ¦ Punto hueco: no seguro
+How sure: %s ¦ Degré de certitude : %s ¦ Grado de certeza: %s
+If it is expected, press Got it. ¦ Si c'est normal, appuyez sur Compris. ¦ Si es lo esperado, pulse Entendido.
+If it is not, disconnect it. ¦ Sinon, déconnectez-le. ¦ Si no lo es, desconéctelo.
+If it is yours, give it a name so it is easy to recognise. ¦ S'il est à vous, donnez-lui un nom pour le reconnaître facilement. ¦ Si es suyo, póngale un nombre para reconocerlo fácilmente.
+If it looks wrong, turn the device off and scan it. ¦ Si cela vous semble anormal, éteignez l'appareil et analysez-le. ¦ Si le parece raro, apague el dispositivo y analícelo.
+If it was not, disconnect unknown devices and change the Wi-Fi password. ¦ Sinon, déconnectez les appareils inconnus et changez le mot de passe du Wi-Fi. ¦ Si no fue así, desconecte los dispositivos desconocidos y cambie la contraseña del Wi-Fi.
+If not, turn it off and look at the website it sent data to. ¦ Sinon, éteignez-le et regardez le site vers lequel il a envoyé des données. ¦ Si no, apáguelo y mire el sitio al que envió datos.
+If nothing explains it, restart the device. ¦ Si rien ne l'explique, redémarrez l'appareil. ¦ Si nada lo explica, reinicie el dispositivo.
+If you do not recognise it, press Got it only after checking the device. ¦ Si vous ne le reconnaissez pas, n'appuyez sur Compris qu'après avoir vérifié l'appareil. ¦ Si no lo reconoce, pulse Entendido solo después de revisar el dispositivo.
+If you do not trust it, disconnect it. ¦ Si vous ne lui faites pas confiance, déconnectez-le. ¦ Si no confía en él, desconéctelo.
+If you do not, change your Wi-Fi password. ¦ Sinon, changez le mot de passe de votre Wi-Fi. ¦ Si no, cambie la contraseña de su Wi-Fi.
+If you know it, press Got it. ¦ Si vous le connaissez, appuyez sur Compris. ¦ Si lo conoce, pulse Entendido.
+I know about this ¦ Je suis au courant ¦ Estoy al tanto
+Item ¦ N° ¦ N.º
+Joined ¦ Arrivé ¦ Se unió
+Legend ¦ Légende ¦ Leyenda
+Look for a second router handing out addresses and unplug it. ¦ Cherchez un second routeur qui distribue des adresses et débranchez-le. ¦ Busque un segundo router que reparta direcciones y desenchúfelo.
+Look for a second router or extender you plugged in. ¦ Cherchez un second routeur ou un répéteur que vous auriez branché. ¦ Busque un segundo router o repetidor que haya enchufado.
+MESSAGES ¦ MESSAGES ¦ MENSAJES
+Many connections were cut off suddenly. This can mean a flaky network or a service refusing connections. ¦ De nombreuses connexions ont été coupées d'un coup. Le réseau est peut-être instable, ou un service refuse les connexions. ¦ Muchas conexiones se cortaron de golpe. Puede ser una red inestable o un servicio que rechaza conexiones.
+Many website lookups are failing, so pages may load slowly or not at all. ¦ Beaucoup de recherches de sites échouent : les pages peuvent s'ouvrir lentement ou pas du tout. ¦ Muchas consultas de sitios fallan, así que las páginas pueden cargar despacio o no cargar.
+Map of your network ¦ Plan de votre réseau ¦ Plano de su red
+Mark the chosen alerts as seen ¦ Marquer les alertes choisies comme vues ¦ Marcar las alertas elegidas como vistas
+More than one device is handing out network addresses. Normally only your router does that. ¦ Plus d'un appareil distribue des adresses réseau. Normalement, seul votre routeur le fait. ¦ Más de un dispositivo está repartiendo direcciones de red. Normalmente solo lo hace su router.
+Move closer to the router or remove walls in between. ¦ Rapprochez-vous du routeur ou retirez les obstacles entre vous. ¦ Acérquese al router o quite los obstáculos que haya entre ambos.
+Move closer to the router, or try a cable. ¦ Rapprochez-vous du routeur, ou essayez un câble. ¦ Acérquese al router o pruebe con un cable.
+Move the device closer to the router. ¦ Rapprochez l'appareil du routeur. ¦ Acerque el dispositivo al router.
+Needs attention (%d) ¦ À surveiller (%d) ¦ Requiere atención (%d)
+No devices yet ¦ Aucun appareil pour l'instant ¦ Aún no hay dispositivos
+North: something is wrong ¦ Nord : quelque chose ne va pas ¦ Norte: algo va mal
+Not checked (%d) ¦ Pas encore vérifiés (%d) ¦ Sin comprobar (%d)
+Not watching yet ¦ Pas encore de surveillance ¦ Aún no se vigila
+Nothing urgent. ¦ Rien d'urgent. ¦ Nada urgente.
+Nothing urgent. %d notices: %s. ¦ Rien d'urgent. %d avis : %s. ¦ Nada urgente. %d avisos: %s.
+Notices (%d) ¦ Avis (%d) ¦ Avisos (%d)
+OK? ¦ OK ? ¦ ¿OK?
+One device tried many doors on other devices in a short time. That is how a scanner works. ¦ Un appareil a essayé beaucoup de « portes » sur d'autres appareils en peu de temps. C'est ainsi qu'agit un scanner. ¦ Un dispositivo probó muchas «puertas» de otros dispositivos en poco tiempo. Así actúa un escáner.
+Open the details to see what was seen. ¦ Ouvrez les détails pour voir ce qui a été observé. ¦ Abra los detalles para ver lo que se observó.
+Open the device and check it is one you know. ¦ Ouvrez l'appareil et vérifiez que vous le connaissez. ¦ Abra el dispositivo y compruebe que lo conoce.
+Open the device and check what it is. ¦ Ouvrez l'appareil et vérifiez ce que c'est. ¦ Abra el dispositivo y compruebe qué es.
+Open the device and look at its maker and name. ¦ Ouvrez l'appareil et regardez son fabricant et son nom. ¦ Abra el dispositivo y mire su fabricante y su nombre.
+Open the device to see which service it used. ¦ Ouvrez l'appareil pour voir quel service il a utilisé. ¦ Abra el dispositivo para ver qué servicio usó.
+Open the website for details. ¦ Ouvrez le site pour plus de détails. ¦ Abra el sitio para ver los detalles.
+Open the website it contacts and see if you know it. ¦ Ouvrez le site qu'il contacte et voyez si vous le connaissez. ¦ Abra el sitio con el que contacta y vea si lo conoce.
+Open the website to see who runs it. ¦ Ouvrez le site pour voir qui l'exploite. ¦ Abra el sitio para ver quién lo gestiona.
+Pause big downloads and video calls, then check again. ¦ Mettez en pause les gros téléchargements et les appels vidéo, puis vérifiez de nouveau. ¦ Pause las descargas grandes y las videollamadas y vuelva a comprobar.
+Question mark: not confirmed ¦ Point d'interrogation : non confirmé ¦ Signo de interrogación: sin confirmar
+Red frame: an open alert ¦ Cadre rouge : une alerte ouverte ¦ Marco rojo: una alerta abierta
+Reinstall the capture driver from the Components Center. ¦ Réinstallez le pilote de capture depuis le Centre des composants. ¦ Reinstale el controlador de captura desde el Centro de componentes.
+Report copied ¦ Rapport copié ¦ Informe copiado
+Restart the device and the router. ¦ Redémarrez l'appareil et le routeur. ¦ Reinicie el dispositivo y el router.
+Restart the device that has the most resets. ¦ Redémarrez l'appareil qui a le plus de coupures. ¦ Reinicie el dispositivo con más cortes.
+Restart the device you added last. ¦ Redémarrez le dernier appareil que vous avez ajouté. ¦ Reinicie el último dispositivo que añadió.
+Restart the device you added most recently. ¦ Redémarrez l'appareil ajouté le plus récemment. ¦ Reinicie el dispositivo que añadió más recientemente.
+Restart the router if it affects everything. ¦ Redémarrez le routeur si tout est touché. ¦ Reinicie el router si afecta a todo.
+Restart the switch or router. ¦ Redémarrez le commutateur ou le routeur. ¦ Reinicie el conmutador o el router.
+Restart your router and modem, then call your provider if it stays down. ¦ Redémarrez votre routeur et votre modem, puis appelez votre fournisseur si cela persiste. ¦ Reinicie su router y su módem y llame a su proveedor si sigue sin funcionar.
+Restart your router, or try another DNS server in its settings. ¦ Redémarrez votre routeur, ou essayez un autre serveur DNS dans ses réglages. ¦ Reinicie su router o pruebe otro servidor DNS en sus ajustes.
+Restart your router. ¦ Redémarrez votre routeur. ¦ Reinicie su router.
+Restart your router. Check the cable or Wi-Fi to it. ¦ Redémarrez votre routeur. Vérifiez le câble ou le Wi-Fi qui y mène. ¦ Reinicie su router. Revise el cable o el Wi-Fi que llega a él.
+Rev ¦ Rév ¦ Rev
+STATUS ¦ ÉTAT ¦ ESTADO
+SYSTEM DIAGNOSTICS ¦ DIAGNOSTIC DU SYSTÈME ¦ DIAGNÓSTICO DEL SISTEMA
+Scale: not to scale ¦ Échelle : non respectée ¦ Escala: sin escala
+See alerts ¦ Voir les alertes ¦ Ver las alertas
+See the website ¦ Voir le site ¦ Ver el sitio
+Set your router to give out addresses automatically. ¦ Réglez votre routeur pour qu'il distribue les adresses automatiquement. ¦ Configure su router para que reparta las direcciones automáticamente.
+Show all %d checks ¦ Afficher les %d vérifications ¦ Mostrar las %d comprobaciones
+Show details ¦ Afficher les détails ¦ Mostrar los detalles
+Sign ¦ Visa ¦ Firma
+Something looked different from this network's normal behaviour. That does not mean you have been hacked. ¦ Quelque chose a semblé différent du comportement habituel de ce réseau. Cela ne veut pas dire que vous avez été piraté. ¦ Algo se vio distinto del comportamiento normal de esta red. Eso no significa que le hayan hackeado.
+South: no reading yet ¦ Sud : pas encore de mesure ¦ Sur: aún sin lectura
+Start watching and unusual things on your network will show up here. ¦ Lancez la surveillance : les événements inhabituels de votre réseau apparaîtront ici. ¦ Inicie la vigilancia y lo inusual de su red aparecerá aquí.
+Start watching and your devices appear around your router. ¦ Commencez à observer et vos appareils apparaîtront autour de votre box. ¦ Inicie la vigilancia y sus dispositivos aparecerán alrededor de su router.
+Start watching, then press Run checks now. ¦ Commencez à observer, puis appuyez sur « Lancer les vérifications ». ¦ Inicie la vigilancia y pulse «Comprobar ahora».
+Stop using that app or website on this network. ¦ Cessez d'utiliser cette application ou ce site sur ce réseau. ¦ Deje de usar esa aplicación o sitio en esta red.
+Switch it to a secure option if it has one, such as https or SFTP. ¦ Passez à une option sécurisée si elle existe, comme https ou SFTP. ¦ Cambie a una opción segura si la hay, como https o SFTP.
+Try another DNS server in your router settings. ¦ Essayez un autre serveur DNS dans les réglages de votre routeur. ¦ Pruebe otro servidor DNS en los ajustes de su router.
+Try another port or cable on the switch. ¦ Essayez un autre port ou un autre câble sur le commutateur. ¦ Pruebe otro puerto u otro cable en el conmutador.
+Turn off IPv6 routing on it, or disconnect it. ¦ Désactivez le routage IPv6 sur cet appareil, ou déconnectez-le. ¦ Desactive el enrutamiento IPv6 en él o desconéctelo.
+Turn the VPN off and on, or check its app. ¦ Désactivez puis réactivez le VPN, ou vérifiez son application. ¦ Apague y vuelva a encender la VPN, o revise su aplicación.
+Turn the device off if you do not trust it, and scan it. ¦ Éteignez l'appareil si vous ne lui faites pas confiance, et analysez-le. ¦ Apague el dispositivo si no confía en él y analícelo.
+Two devices are using the same address, which makes both of them unreliable. ¦ Deux appareils utilisent la même adresse, ce qui les rend tous deux peu fiables. ¦ Dos dispositivos usan la misma dirección, lo que hace que ambos sean poco fiables.
+Two different devices claimed the same address on your network within a minute. Someone may be pretending to be another device. ¦ Deux appareils différents ont revendiqué la même adresse sur votre réseau en une minute. Quelqu'un fait peut-être semblant d'être un autre appareil. ¦ Dos dispositivos distintos reclamaron la misma dirección en su red en un minuto. Alguien podría estar haciéndose pasar por otro dispositivo.
+Unplug extra network cables between switches. ¦ Débranchez les câbles réseau en trop entre les commutateurs. ¦ Desenchufe los cables de red sobrantes entre conmutadores.
+Unplug it and see if the alert goes away. ¦ Débranchez-le et voyez si l'alerte disparaît. ¦ Desenchúfelo y vea si la alerta desaparece.
+Up/Down: choose   Enter: open   Space: mark ¦ Haut/Bas : choisir   Entrée : ouvrir   Espace : marquer ¦ Arriba/Abajo: elegir   Intro: abrir   Espacio: marcar
+WHAT HAPPENED ¦ CE QUI S'EST PASSÉ ¦ QUÉ PASÓ
+WHAT WE FOUND ¦ CE QUE NOUS AVONS TROUVÉ ¦ LO QUE ENCONTRAMOS
+WHEN ¦ QUAND ¦ CUÁNDO
+WHERE ¦ OÙ ¦ DÓNDE
+Website lookups are slow, which makes everything feel slow. ¦ Les recherches de sites sont lentes, ce qui ralentit tout. ¦ Las consultas de sitios son lentas, lo que hace que todo parezca lento.
+West: worth a look ¦ Ouest : à regarder ¦ Oeste: conviene revisar
+What do the marks mean? Click the question mark. ¦ Que signifient les repères ? Cliquez sur le point d'interrogation. ¦ ¿Qué significan las marcas? Haga clic en el signo de interrogación.
+What it means ¦ Ce que cela signifie ¦ Qué significa
+What to do ¦ Que faire ¦ Qué hacer
+Where / when ¦ Où / quand ¦ Dónde / cuándo
+Who talks to whom ¦ Qui parle à qui ¦ Quién habla con quién
+Your router's hardware address changed while you were watching. Either the router restarted, or something is posing as it. ¦ L'adresse matérielle de votre routeur a changé pendant la surveillance. Soit le routeur a redémarré, soit quelque chose se fait passer pour lui. ¦ La dirección física de su router cambió mientras vigilaba. O el router se reinició, o algo se hace pasar por él.
+hop ¦ saut ¦ salto
+new devices joined ¦ de nouveaux appareils se sont connectés ¦ se han conectado dispositivos nuevos
+offline ¦ hors ligne ¦ sin conexión
+router ¦ routeur ¦ router
+seen %d times ¦ vu %d fois ¦ visto %d veces
+worth a look when you have a minute ¦ à regarder quand vous aurez un instant ¦ conviene revisar cuando tenga un momento
+Show technical chatter ¦ Afficher les messages techniques ¦ Mostrar mensajes técnicos
+Routine background messages between devices (name lookups on the local network, clock checks). Off keeps the list to what matters. ¦ Messages de routine entre appareils (recherches de noms sur le réseau local, vérifications d'horloge). Désactivé, la liste ne garde que l'essentiel. ¦ Mensajes de rutina entre dispositivos (búsquedas de nombres en la red local, comprobaciones de reloj). Desactivado, la lista muestra solo lo importante.
+“Calm” groups busy moments; “Full speed” shows every line. ¦ « Calme » regroupe les moments chargés ; « Pleine vitesse » affiche chaque ligne. ¦ «Tranquilo» agrupa los momentos de mucha actividad; «Máxima velocidad» muestra cada línea.
+%d lookups from %s ¦ %d recherches de %s ¦ %d búsquedas de %s
+%d background messages from %s ¦ %d messages de fond de %s ¦ %d mensajes de fondo de %s
+Nothing yet ¦ Rien pour l'instant ¦ Todavía nada
+Everything is hidden by “Show only” or by the technical-chatter switch. Clear them to see it. ¦ Tout est masqué par « Afficher seulement » ou par l'option des messages techniques. Effacez-les pour tout voir. ¦ Todo está oculto por «Mostrar solo» o por la opción de mensajes técnicos. Bórrelos para verlo.
+This feed is for live watching ¦ Ce flux sert à la surveillance en direct ¦ Este flujo es para la vigilancia en directo
+It shows what happens while MiniWireshark is watching live. For this capture, see the Timeline, Devices and Connections tabs. ¦ Il montre ce qui se passe pendant que MiniWireshark surveille en direct. Pour cette capture, voyez les onglets Chronologie, Appareils et Connexions. ¦ Muestra lo que ocurre mientras MiniWireshark vigila en directo. Para esta captura, vea las pestañas Cronología, Dispositivos y Conexiones.
+Start watching and what your devices do will appear here as it happens. ¦ Lancez la surveillance et ce que font vos appareils apparaîtra ici en direct. ¦ Inicie la vigilancia y lo que hagan sus dispositivos aparecerá aquí en directo.
+This feed fills in as soon as devices do something. ¦ Ce flux se remplit dès que des appareils font quelque chose. ¦ Este flujo se llena en cuanto los dispositivos hacen algo.
+Devices joining and leaving, name changes, first visits to websites, alerts, in order. Double-click a row to jump to it. ¦ Appareils qui arrivent et partent, changements de nom, premières visites de sites, alertes, dans l'ordre. Double-cliquez sur une ligne pour l'ouvrir. ¦ Dispositivos que entran y salen, cambios de nombre, primeras visitas a sitios, alertas, en orden. Haga doble clic en una fila para abrirla.
+Nothing matches these filters ¦ Aucun résultat avec ces filtres ¦ Nada coincide con estos filtros
+Try a wider time range, or clear the search. ¦ Essayez une période plus large ou effacez la recherche. ¦ Pruebe un rango de tiempo más amplio o borre la búsqueda.
+Start watching and every join, leave and alert is listed here, in order. ¦ Lancez la surveillance : chaque arrivée, départ et alerte sera listé ici, dans l'ordre. ¦ Inicie la vigilancia y cada entrada, salida y alerta se listará aquí, en orden.
+Events appear here as devices join, leave or change. ¦ Les événements apparaissent ici quand des appareils arrivent, partent ou changent. ¦ Los eventos aparecen aquí cuando los dispositivos entran, salen o cambian.
+Events over time ¦ Événements dans le temps ¦ Eventos a lo largo del tiempo
+Events per %s (peak %d) ¦ Événements par %s (pic : %d) ¦ Eventos por %s (máximo: %d)
+busiest moment ¦ moment le plus chargé ¦ momento de más actividad
+What MiniWireshark noticed, in plain words. Unusual is not the same as dangerous. ¦ Ce que MiniWireshark a remarqué, en mots simples. Inhabituel ne veut pas dire dangereux. ¦ Lo que MiniWireshark ha notado, en palabras sencillas. Inusual no es lo mismo que peligroso.
+Check your router's open ports (UPnP)… ¦ Vérifier les ports ouverts de votre routeur (UPnP)… ¦ Comprobar los puertos abiertos de su router (UPnP)…
+What MiniWireshark sent… ¦ Ce que MiniWireshark a envoyé… ¦ Lo que MiniWireshark ha enviado…
+Privacy summary… ¦ Résumé de confidentialité… ¦ Resumen de privacidad…
+Nothing to show ¦ Rien à afficher ¦ Nada que mostrar
+Nothing to show yet ¦ Rien à afficher pour l'instant ¦ Nada que mostrar todavía
+The checks appear here once MiniWireshark has watched for a moment. ¦ Les vérifications apparaissent ici après un moment de surveillance. ¦ Las comprobaciones aparecen aquí cuando MiniWireshark haya vigilado un momento.
+Good to know ¦ Bon à savoir ¦ Bueno saber
+Attention ¦ Attention ¦ Atención
+to look at ¦ à regarder ¦ por revisar
+A field guide to this network ¦ Guide de terrain de ce réseau ¦ Guía de campo de esta red
+Layers of protection ¦ Couches de protection ¦ Capas de protección
+Where MiniWireshark's information comes from. What this computer sees itself is “Seen by this computer”; what a connected helper tells it is “Told by a helper”, shown beside it and never added to it. ¦ D'où viennent les informations de MiniWireshark. Ce que cet ordinateur voit lui-même est « Vu par cet ordinateur » ; ce que lui dit un assistant connecté est « Indiqué par un assistant », affiché à côté et jamais mélangé. ¦ De dónde vienen los datos de MiniWireshark. Lo que este equipo ve por sí mismo es «Visto por este equipo»; lo que le dice un ayudante conectado es «Indicado por un ayudante», mostrado al lado y nunca mezclado.
+Seen by this computer ¦ Vu par cet ordinateur ¦ Visto por este equipo
+Told by a helper ¦ Indiqué par un assistant ¦ Indicado por un ayudante
+What it tells us ¦ Ce qu'elle nous apprend ¦ Qué nos dice
+Add ¦ Ajouter ¦ Añadir
+Shows the lookups of every device on your network, not only this computer's. Read-only. ¦ Montre les recherches de chaque appareil du réseau, pas seulement celles de cet ordinateur. Lecture seule. ¦ Muestra las búsquedas de cada dispositivo de la red, no solo las de este equipo. Solo lectura.
+some need admin ¦ certains demandent les droits admin ¦ algunos requieren permisos de administrador
+and the optional psutil component ¦ et le composant facultatif psutil ¦ y el componente opcional psutil
+My Wi-Fi feels slow ¦ Mon Wi-Fi est lent ¦ Mi Wi-Fi va lento
+Find out which device is using the connection. ¦ Trouvez quel appareil utilise la connexion. ¦ Descubra qué dispositivo usa la conexión.
+Is that device mine? ¦ Cet appareil est-il à moi ? ¦ ¿Ese dispositivo es mío?
+Names, makers and when each device joined. ¦ Noms, fabricants et heure d'arrivée de chaque appareil. ¦ Nombres, fabricantes y cuándo se unió cada dispositivo.
+Is someone on my network? ¦ Quelqu'un est-il sur mon réseau ? ¦ ¿Hay alguien en mi red?
+New devices are announced as they join. ¦ Les nouveaux appareils sont signalés à leur arrivée. ¦ Los dispositivos nuevos se avisan al unirse.
+Slow Wi-Fi is usually one device using most of the connection. The Devices list shows who is using the most right now: a phone or TV updating, a computer backing up, a video call. Open that device for details. ¦ Un Wi-Fi lent vient souvent d'un seul appareil qui utilise presque toute la connexion. La liste des appareils montre qui en utilise le plus : un téléphone ou une télé qui se met à jour, une sauvegarde, un appel vidéo. Ouvrez cet appareil pour les détails. ¦ Un Wi-Fi lento suele deberse a un solo dispositivo que usa casi toda la conexión. La lista de dispositivos muestra quién usa más: un teléfono o TV actualizándose, una copia de seguridad, una videollamada. Abra ese dispositivo para ver los detalles.
+Every device on your network is listed with its name and its maker. A name you do not recognise is worth a look: open it to see its maker and when it joined, then give it a name you will remember. Unusual is not the same as dangerous. ¦ Chaque appareil du réseau est listé avec son nom et son fabricant. Un nom inconnu mérite un coup d'œil : ouvrez-le pour voir son fabricant et son heure d'arrivée, puis donnez-lui un nom facile à retenir. Inhabituel ne veut pas dire dangereux. ¦ Cada dispositivo de la red aparece con su nombre y su fabricante. Un nombre que no reconoce merece un vistazo: ábralo para ver su fabricante y cuándo se unió, y póngale un nombre que recuerde. Inusual no es lo mismo que peligroso.
+A new device is announced in Alerts the first time it joins. If you see one you do not know, open it to see its maker and the time it joined. If it still looks wrong, change your Wi-Fi password in your router's settings. ¦ Un nouvel appareil est signalé dans Alertes dès sa première arrivée. Si vous en voyez un inconnu, ouvrez-le pour voir son fabricant et son heure d'arrivée. Si cela vous semble toujours anormal, changez le mot de passe Wi-Fi dans les réglages du routeur. ¦ Un dispositivo nuevo se avisa en Alertas la primera vez que se une. Si ve uno desconocido, ábralo para ver su fabricante y la hora en que se unió. Si sigue pareciendo raro, cambie la contraseña del Wi-Fi en los ajustes del router.
+Show me the devices ¦ Voir les appareils ¦ Ver los dispositivos
+Show me the alerts ¦ Voir les alertes ¦ Ver las alertas
+Quick answers ¦ Réponses rapides ¦ Respuestas rápidas
+Help topics ¦ Sujets d'aide ¦ Temas de ayuda
+Help article ¦ Article d'aide ¦ Artículo de ayuda
+help page ¦ page d'aide ¦ página de ayuda
+SHEET ¦ FEUILLE ¦ HOJA
+No packet matches this filter ¦ Aucun paquet ne correspond à ce filtre ¦ Ningún paquete coincide con este filtro
+Edit or clear the display filter to see packets again. ¦ Modifiez ou effacez le filtre d'affichage pour revoir les paquets. ¦ Edite o borre el filtro de visualización para volver a ver paquetes.
+Start watching and every packet is listed here, with its fields and bytes. ¦ Lancez la surveillance : chaque paquet sera listé ici avec ses champs et ses octets. ¦ Inicie la vigilancia y cada paquete se listará aquí con sus campos y bytes.
+No packets yet ¦ Aucun paquet pour l'instant ¦ Aún no hay paquetes
+Packets appear here as they arrive. ¦ Les paquets apparaissent ici à leur arrivée. ¦ Los paquetes aparecen aquí a medida que llegan.
+Packet bytes ¦ Octets du paquet ¦ Bytes del paquet
+The packet's bytes appear here. ¦ Les octets du paquet apparaissent ici. ¦ Los bytes del paquet aparecen aquí.
+Latest first ¦ Plus récent d'abord ¦ Más reciente primero
+Date ¦ Date ¦ Fecha
+Entry ¦ Entrée ¦ Entrada
+EVENT LOG ¦ JOURNAL DES ÉVÉNEMENTS ¦ REGISTRO DE EVENTOS
+Description ¦ Description ¦ Descripción
+Quiet ¦ Calme ¦ Tranquila
+Steady ¦ Stable ¦ Estable
+Busy ¦ Occupé ¦ Ocupada
+Network activity ¦ Activité du réseau ¦ Actividad de la red
+down ¦ réception ¦ bajada
+up ¦ envoi ¦ subida
+pkts ¦ paquets ¦ paquetes
+DOWN ¦ RÉCEPTION ¦ BAJADA
+UP ¦ ENVOI ¦ SUBIDA
+NAME ¦ NOM ¦ NOMBRE
+SHARE ¦ PART ¦ PARTE
+devices ¦ appareils ¦ dispositivos
+alerts ¦ alertes ¦ alertas
+window ¦ fenêtre ¦ ventana
+scale ¦ échelle ¦ escala
+max ¦ max ¦ máx
+No events ¦ Aucun événement ¦ Sin eventos
+%d more not shown ¦ %d de plus non affichés ¦ %d más sin mostrar
+%d packets/s ¦ %d paquets/s ¦ %d paquetes/s
+total ¦ total ¦ total
+You're looking at example data. Press Start watching to see your own network. ¦ Vous regardez des données d'exemple. Appuyez sur Commencer à observer pour voir votre propre réseau. ¦ Está viendo datos de ejemplo. Pulse Empezar a observar para ver su propia red.
+Hide this ¦ Masquer ¦ Ocultar
+No messages yet ¦ Aucun message pour l'instant ¦ Aún no hay mensajes
+new ¦ nouveau ¦ nuevo
+More: Help, What's this?, Settings ¦ Plus : aide, c'est quoi ?, réglages ¦ Más: ayuda, ¿qué es esto?, ajustes
+capture engine ¦ moteur de capture ¦ motor de captura
+device table ¦ table des appareils ¦ tabla de dispositivos
+alert rules ¦ règles d'alerte ¦ reglas de alerta
+display ¦ affichage ¦ pantalla
+DWG ¦ PLAN ¦ PLANO
+SCALE ¦ ÉCHELLE ¦ ESCALA
+REV ¦ RÉV ¦ REV
+link up ¦ lien actif ¦ enlace activo
+link idle ¦ lien inactif ¦ enlace inactivo
+See every device ¦ Voir tous les appareils ¦ Ver todos los dispositivos
+traffic ¦ trafic ¦ tráfico
+protocols ¦ protocoles ¦ protocolos
+status ¦ état ¦ estado
+up scale ¦ échelle d'envoi ¦ escala de subida
+scope ¦ oscilloscope ¦ osciloscopio
+readout ¦ mesures ¦ lecturas
+See the device ¦ Voir l'appareil ¦ Ver el dispositivo
+Busiest first ¦ Plus actifs d'abord ¦ Más activos primero
+Newest first ¦ Plus récents d'abord ¦ Más recientes primero
+Longest ¦ Plus longues ¦ Más largas
+%d devices joined your network ¦ %d appareils ont rejoint votre réseau ¦ %d dispositivos se han unido a su red
+Checking the time ¦ Vérification de l'heure ¦ Comprobación de la hora
+Speed ¦ Débit ¦ Velocidad
+Chosen automatically ¦ Choisie automatiquement ¦ Elegida automáticamente
+The network card is picked when you start watching. ¦ La carte réseau est choisie quand vous commencez à observer. ¦ La tarjeta de red se elige cuando empieza a observar.
+You're looking at example data. Press %s to see your own network. ¦ Vous regardez des données d'exemple. Appuyez sur %s pour voir votre propre réseau. ¦ Está viendo datos de ejemplo. Pulse %s para ver su propia red.
+Note. ¦ Note. ¦ Nota.
+NOTE 1: ¦ NOTE 1 : ¦ NOTA 1:
+Simulated ¦ Simulé ¦ Simulado
+Example data ¦ Données d'exemple ¦ Datos de ejemplo
+msgs ¦ msg ¦ msj
+MSG ¦ MSG ¦ MSJ
+Watching for ¦ Observation depuis ¦ Observando desde hace
+Instruments ¦ Instruments ¦ Instrumentos
+left ¦ parti ¦ ausentes
+expired ¦ expiré ¦ caducados
+handled ¦ traitées ¦ tratadas
+lookups ¦ recherches ¦ búsquedas
+country lookup ¦ pays en ligne ¦ país en línea
+pause ¦ pause ¦ pausa
+chatter ¦ bavardage ¦ ruido de fondo
+follow ¦ suivre ¦ seguir
+Topology ¦ Topologie ¦ Topología
+View options ¦ Options d'affichage ¦ Opciones de vista
+Reset layout ¦ Réinitialiser la disposition ¦ Restablecer la disposición
+FIND ¦ CHERCHER ¦ BUSCAR
+FILTER ¦ FILTRE ¦ FILTRO
+Index ¦ Index ¦ Índice
+Display filter ¦ Filtre d'affichage ¦ Filtro de visualización
+See the advice ¦ Voir les conseils ¦ Ver los consejos
+See what needs attention ¦ Voir ce qui demande votre attention ¦ Ver lo que requiere su atención
+Notice ¦ Information ¦ Aviso
+%d notices. ¦ %d informations. ¦ %d avisos.
+Data used ¦ Données utilisées ¦ Datos usados
+Total ¦ Total ¦ Total
+need a look ¦ à vérifier ¦ por revisar
+needs a look ¦ à vérifier ¦ por revisar
+HELP ¦ AIDE ¦ AYUDA
+Show handled ¦ Afficher les traitées ¦ Mostrar las atendidas
+Busiest devices are larger, closer and joined by a thicker line. ¦ Les appareils les plus actifs sont plus gros, plus proches et reliés par un trait plus épais. ¦ Los dispositivos más activos son más grandes, están más cerca y se unen con una línea más gruesa.
+No data ¦ Aucune donnée ¦ Sin datos
+e.g. port 443 ¦ p. ex. port 443 ¦ p. ej. port 443
+Last reading, a moment ago ¦ Dernière lecture, à l'instant ¦ Última lectura, hace un momento
+Last reading, %d min ago ¦ Dernière lecture, il y a %d min ¦ Última lectura, hace %d min
+Last reading, %d h ago ¦ Dernière lecture, il y a %d h ¦ Última lectura, hace %d h
+1 alert ¦ 1 alerte ¦ 1 alerta
+%d alerts ¦ %d alertes ¦ %d alertas
+1 health check ¦ 1 vérification de santé ¦ 1 comprobación de salud
+%d health checks ¦ %d vérifications de santé ¦ %d comprobaciones de salud
+Start watching or try Demo Mode for live figures. ¦ Lancez la surveillance ou essayez le mode démo pour voir des chiffres en direct. ¦ Inicie la vigilancia o pruebe el modo de demostración para ver cifras en vivo.
+%d listed ¦ %d affichées ¦ %d en la lista
+1 thing to look at here ¦ 1 point à regarder ici ¦ 1 cosa que revisar aquí
+%d things to look at here ¦ %d points à regarder ici ¦ %d cosas que revisar aquí
+Nothing to look at here ¦ Rien à regarder ici ¦ Nada que revisar aquí
+1 thing to check in all ¦ 1 point à vérifier au total ¦ 1 cosa que comprobar en total
+%d things to check in all ¦ %d points à vérifier au total ¦ %d cosas que comprobar en total
+How the data is shared ¦ Comment les données sont réparties ¦ Cómo se reparten los datos
+%d addresses ¦ %d adresses ¦ %d direcciones
+Connection opened ¦ Connexion ouverte ¦ Conexión abierta
+1 time ¦ 1 fois ¦ 1 vez
+contacted %s ¦ contacté %s ¦ contactado %s
+contacted %s by %s ¦ contacté %s par %s ¦ contactado %s por %s
+contacted once ¦ contacté 1 fois ¦ contactado 1 vez
+contacted %d times ¦ contacté %d fois ¦ contactado %d veces
+times contacted ¦ nombre de contacts ¦ veces contactado
+These sites were contacted %d times in all. ¦ Ces sites ont été contactés %d fois en tout. ¦ Estos sitios se contactaron %d veces en total.
+Full bar = %s ¦ Barre pleine = %s ¦ Barra llena = %s
+Full meter = busiest site (%d visits). ¦ Vu-mètre plein = site le plus visité (%d visites). ¦ Medidor lleno = sitio más visitado (%d visitas).
+Test lookup service ¦ Tester le service de recherche ¦ Probar el servicio de consulta
+Mail only ¦ E-mail seulement ¦ Solo correo
+Up/Down select, Enter open ¦ Haut/Bas pour choisir, Entrée pour ouvrir ¦ Arriba/Abajo para elegir, Intro para abrir
+How often each site was contacted ¦ Combien de fois chaque site a été contacté ¦ Cuántas veces se contactó cada sitio
+sites using QUIC, a newer encrypted way of connecting, keep their name hidden unless an earlier lookup revealed it ¦ les sites qui utilisent QUIC, une façon récente et chiffrée de se connecter, gardent leur nom caché sauf si une recherche antérieure l’a révélé ¦ los sitios que usan QUIC, una forma reciente y cifrada de conectarse, ocultan su nombre salvo que una búsqueda anterior lo haya revelado
+Telnet (typing commands on another device) and FTP (copying files) are old methods that send everything, even passwords, so others on the network can read it. Plain POP3/IMAP e-mail does the same. Use the secure versions. ¦ Telnet (taper des commandes sur un autre appareil) et FTP (copier des fichiers) sont d’anciennes méthodes qui envoient tout, même les mots de passe, de façon lisible par d’autres sur le réseau. L’e-mail POP3/IMAP sans chiffrement fait pareil. Utilisez les versions sécurisées. ¦ Telnet (escribir órdenes en otro dispositivo) y FTP (copiar archivos) son métodos antiguos que envían todo, incluso las contraseñas, de forma que otros en la red pueden leerlo. El correo POP3/IMAP sin cifrar hace lo mismo. Use las versiones seguras.
+How the visits are shared ¦ Comment les visites sont réparties ¦ Cómo se reparten las visitas
+Open (state) ¦ Ouverte ¦ Abierta
+They appear as soon as they send something on your network. ¦ Ils apparaissent dès qu'ils envoient quelque chose sur votre réseau. ¦ Aparecen en cuanto envían algo en su red.
+Names appear when a device looks one up or connects. ¦ Les noms apparaissent quand un appareil en recherche un ou s'y connecte. ¦ Los nombres aparecen cuando un dispositivo busca uno o se conecta.
+They appear when your devices start talking. ¦ Elles apparaissent dès que vos appareils communiquent. ¦ Aparecen cuando sus dispositivos empiezan a comunicarse.
+They appear when a device talks to a public address. ¦ Ils apparaissent quand un appareil communique avec une adresse publique. ¦ Aparecen cuando un dispositivo se comunica con una dirección pública.
+%s: open the classic window ¦ %s : ouvrir la fenêtre classique ¦ %s: abrir la ventana clásica
+Check that you know this device and expected this. ¦ Vérifiez que vous connaissez cet appareil et que c'était prévu. ¦ Compruebe que conoce este dispositivo y que esto era previsto.
+If you did, press Mark as seen. If not, disconnect the device. ¦ Si oui, appuyez sur Marquer comme vu. Sinon, déconnectez l'appareil. ¦ Si es así, pulse Marcar como visto. Si no, desconecte el dispositivo.
+If not, turn it off: Windows Settings > System > Optional features > OpenSSH Server. ¦ Sinon, désactivez-le : Paramètres Windows > Système > Fonctionnalités facultatives > Serveur OpenSSH. ¦ Si no, desactívelo: Configuración de Windows > Sistema > Características opcionales > Servidor OpenSSH.
+If not, turn it off: System Settings > General > Sharing > Remote Login. ¦ Sinon, désactivez-le : Réglages Système > Général > Partage > Session à distance. ¦ Si no, desactívelo: Ajustes del Sistema > General > Compartir > Sesión remota.
+If not, turn it off: stop the SSH service on this computer. ¦ Sinon, désactivez-le : arrêtez le service SSH sur cet ordinateur. ¦ Si no, desactívelo: detenga el servicio SSH en este equipo.
+If not, turn it off: Windows Settings > System > Remote Desktop. ¦ Sinon, désactivez-le : Paramètres Windows > Système > Bureau à distance. ¦ Si no, desactívelo: Configuración de Windows > Sistema > Escritorio remoto.
+Did you set up remote access on that device? Then press Mark as seen. ¦ Avez-vous configuré l'accès à distance sur cet appareil ? Alors appuyez sur Marquer comme vu. ¦ ¿Configuró usted el acceso remoto en ese dispositivo? Entonces pulse Marcar como visto.
+If not, turn it off in the device's settings, or disconnect it. ¦ Sinon, désactivez-le dans les réglages de l'appareil, ou déconnectez-le. ¦ Si no, desactívelo en los ajustes del dispositivo, o desconéctelo.
+Do you use remote login (SSH) on this computer? Then press Mark as seen. ¦ Utilisez-vous la connexion à distance (SSH) sur cet ordinateur ? Alors appuyez sur Marquer comme vu. ¦ ¿Usa el acceso remoto (SSH) en este equipo? Entonces pulse Marcar como visto.
+Do you use Remote Desktop on this computer? Then press Mark as seen. ¦ Utilisez-vous le Bureau à distance sur cet ordinateur ? Alors appuyez sur Marquer comme vu. ¦ ¿Usa el Escritorio remoto en este equipo? Entonces pulse Marcar como visto.
+Do you use remote access on this computer? Then press Mark as seen. ¦ Utilisez-vous l'accès à distance sur cet ordinateur ? Alors appuyez sur Marquer comme vu. ¦ ¿Usa el acceso remoto en este equipo? Entonces pulse Marcar como visto.
+If not, turn it off in this computer's settings. ¦ Sinon, désactivez-le dans les réglages de cet ordinateur. ¦ Si no, desactívelo en los ajustes de este equipo.
+Likely %s ¦ %s probable ¦ %s probable
+Possibly %s ¦ %s possible ¦ %s posible
+Full meter = busiest site (contacted %d times). ¦ Vu-mètre plein = site le plus contacté (%d fois). ¦ Medidor lleno = sitio más contactado (%d veces).
+Open (total) ¦ Ouvertes ¦ Abiertas
+No websites yet ¦ Aucun site web pour l'instant ¦ Aún no hay sitios web
+No connections yet ¦ Aucune connexion pour l'instant ¦ Aún no hay conexiones
+No Internet hosts yet ¦ Aucun hôte Internet pour l'instant ¦ Aún no hay equipos de Internet
+(likely) ¦ (probable) ¦ (probable)
+Upload (drawn larger) ¦ Envoi (dessiné en plus grand) ¦ Subida (dibujada más grande)
+Upload, own scale ¦ Envoi, échelle propre ¦ Subida, escala propia
+Secure web (TLS) ¦ Web sécurisé (TLS) ¦ Web segura (TLS)
+Video and apps (QUIC) ¦ Vidéo et applis (QUIC) ¦ Vídeo y aplicaciones (QUIC)
+Joining the network (DHCP) ¦ Arrivée sur le réseau (DHCP) ¦ Entrada a la red (DHCP)
+Unsecured web (HTTP) ¦ Web non sécurisé (HTTP) ¦ Web sin cifrar (HTTP)
+Other connections (TCP) ¦ Autres connexions (TCP) ¦ Otras conexiones (TCP)
+Quick messages (UDP) ¦ Messages rapides (UDP) ¦ Mensajes rápidos (UDP)
+Finding devices (ARP) ¦ Recherche d'appareils (ARP) ¦ Búsqueda de dispositivos (ARP)
+Local names (mDNS) ¦ Noms locaux (mDNS) ¦ Nombres locales (mDNS)
+Local names (LLMNR) ¦ Noms locaux (LLMNR) ¦ Nombres locales (LLMNR)
+Local names (NetBIOS) ¦ Noms locaux (NetBIOS) ¦ Nombres locales (NetBIOS)
+Ping and errors (ICMP) ¦ Ping et erreurs (ICMP) ¦ Ping y errores (ICMP)
+Time check (NTP) ¦ Mise à l'heure (NTP) ¦ Consulta de la hora (NTP)
+fastest %s ¦ maximum %s ¦ máximo %s
+Fastest moment ¦ Instant le plus rapide ¦ Momento más rápido
+A full bar means %s, or %s ¦ Barre pleine : %s, ou %s ¦ Barra llena: %s, o %s
+full bar = %s or %s ¦ barre pleine = %s ou %s ¦ lleno = %s o %s
+off scale ¦ dépassé ¦ excedido
+%s down, %s up, %d packets/s ¦ %s reçus, %s envoyés, %d paquets/s ¦ %s recibidos, %s enviados, %d paquetes/s
+Card: ¦ Carte : ¦ Tarjeta:
+Filter: ¦ Filtre : ¦ Filtro:
+5 s peak %s ¦ pointe sur 5 s : %s ¦ pico en 5 s: %s
+SAFETY SCHEDULE ¦ TABLEAU DE SÉCURITÉ ¦ CUADRO DE SEGURIDAD
+of %d ¦ sur %d ¦ de %d
+%d checks ¦ %d vérifications ¦ %d comprobaciones
+programs ¦ programmes ¦ programas
+Includes an alert ¦ Contient une alerte ¦ Incluye una alerta
+From → to ¦ De → vers ¦ De → a
+From → to, protocol and what it is ¦ De → vers, protocole et ce que c'est ¦ De → a, protocolo y qué es
+websites ¦ sites web ¦ sitios web
+1 more device is listed on the Devices page. ¦ 1 autre appareil figure dans la page Appareils. ¦ Otro dispositivo aparece en la página Dispositivos.
+%d more ¦ %d de plus ¦ %d más
+log scale, top %s ¦ échelle log., max. %s ¦ escala log., máx. %s
+mark = busiest second ¦ repère = seconde de pointe ¦ marca = segundo punta
+usual ¦ d’habitude ¦ habitual
+Other (%d) ¦ Autres (%d) ¦ Otros (%d)
+Every device is one hop from your router. ¦ Chaque appareil est à un saut de votre box. ¦ Cada dispositivo está a un salto de su router.
+Red marks a device with an open alert. ¦ Le rouge signale un appareil avec une alerte ouverte. ¦ El rojo marca un dispositivo con una alerta abierta.
+%d fine ¦ %d corrects ¦ %d correctos
+Demo data: the checks use example data, so there is nothing to run. ¦ Données de démo : les vérifications utilisent des données d'exemple, il n'y a donc rien à lancer. ¦ Datos de demostración: las comprobaciones usan datos de ejemplo, así que no hay nada que ejecutar.
+Remote terminal (encrypted) ¦ Terminal à distance (chiffré) ¦ Terminal remoto (cifrado)
+From -> to ¦ De -> vers ¦ De -> a
+Protocol and what it is ¦ Protocole et de quoi il s'agit ¦ Protocolo y qué es
+Secure web connection (fast, encrypted) ¦ Connexion web sécurisée (rapide, chiffrée) ¦ Conexión web segura (rápida, cifrada)
+No data has moved yet. ¦ Aucune donnée n'a encore circulé. ¦ Todavía no se han movido datos.
+%d visits ¦ %d visites ¦ %d visitas
+Data used (log scale) ¦ Données utilisées (échelle logarithmique) ¦ Datos usados (escala logarítmica)
+In ¦ Reçu ¦ Recibido
+Out ¦ Envoyé ¦ Enviado
+Plate I ¦ Planche I ¦ Lámina I
+Starting up ¦ Démarrage ¦ Iniciando
+Scale ¦ Échelle ¦ Escala
+Living Room TV ¦ Télévision du salon ¦ Televisor del salón
+Click Start watching to see your network live. ¦ Cliquez sur Commencer à observer pour voir votre réseau en direct. ¦ Pulse Empezar a observar para ver su red en directo.
+Upload, its own scale: 0 to %s ¦ Envoi, sur sa propre échelle : de 0 à %s ¦ Subida, con su propia escala: de 0 a %s
+Last reading, less than a minute ago ¦ Dernière lecture il y a moins d'une minute ¦ Última lectura hace menos de un minuto
+Nothing is being watched now. ¦ Rien n'est surveillé en ce moment. ¦ Ahora no se está vigilando nada.
+1 health check needs attention ¦ 1 vérification de santé demande de l'attention ¦ 1 comprobación de salud requiere atención
+%d health checks need attention ¦ %d vérifications de santé demandent de l'attention ¦ %d comprobaciones de salud requieren atención
+1 more thing is on the Alerts page ¦ 1 autre point se trouve dans la page Alertes ¦ 1 punto más está en la página Alertas
+%d more things are on the Alerts page ¦ %d autres points se trouvent dans la page Alertes ¦ %d puntos más están en la página Alertas
+No health check needs attention ¦ Aucune vérification de santé ne demande d'attention ¦ Ninguna comprobación de salud requiere atención
+1 alert is on the Alerts page ¦ 1 alerte se trouve dans la page Alertes ¦ 1 alerta está en la página Alertas
+%d alerts are on the Alerts page ¦ %d alertes se trouvent dans la page Alertes ¦ %d alertas están en la página Alertas
+Data used (full bar = busiest) ¦ Données utilisées (barre pleine = le plus actif) ¦ Datos usados (barra llena = el más activo)
+About %s%% of TCP data packets looked re-sent (possible congestion or weak Wi-Fi). Detected approximately. ¦ Environ %s %% des paquets de données TCP semblent avoir été renvoyés (congestion possible ou Wi-Fi faible). Détection approximative. ¦ Cerca del %s %% de los paquetes de datos TCP parecen haberse reenviado (posible congestión o Wi-Fi débil). Detección aproximada.
+failed ¦ en échec ¦ con fallo
+degraded ¦ dégradé ¦ degradado
+Not checked yet ¦ Pas encore vérifié ¦ Aún sin comprobar
+No DNS lookups seen yet. ¦ Aucune recherche DNS observée pour l'instant. ¦ Aún no se han visto búsquedas DNS.
+No Internet traffic or checks yet. ¦ Pas encore de trafic Internet ni de vérifications. ¦ Aún no hay tráfico de Internet ni comprobaciones.
+Npcap capture driver present. ¦ Pilote de capture Npcap présent. ¦ Controlador de captura Npcap presente.
+Npcap is missing. ¦ Npcap est absent. ¦ Falta Npcap.
+Simulated. ¦ Simulé. ¦ Simulado.
+FIX ¦ À CORRIGER ¦ ARREGLAR
+First start: tuning MiniWireshark to this computer ¦ Premier démarrage : réglage pour cet ordinateur ¦ Primer inicio: ajustando MiniWireshark a este equipo
+Booting ¦ Amorçage ¦ Arrancando
+Ready ¦ Prêt ¦ Listo
+Step ¦ Étape ¦ Paso
+Getting ready: remembering how your screen draws text ¦ Préparation : mémorisation de l'affichage du texte sur votre écran ¦ Preparándose: recordando cómo dibuja el texto su pantalla
+Mark as seen ¦ Marquer comme vu ¦ Marcar como visto
+Seen ¦ Vu ¦ Visto
+Test the lookup service ¦ Tester le service de recherche ¦ Probar el servicio de consulta
+Retry the lookups that failed ¦ Relancer les recherches qui ont échoué ¦ Reintentar las consultas fallidas
+When on, this sends the public addresses in this list to a lookup service. Change it in the classic window. ¦ Activé, ce réglage envoie les adresses publiques de cette liste à un service de recherche. Changez-le dans la fenêtre classique. ¦ Cuando está activado, envía las direcciones públicas de esta lista a un servicio de consulta. Cámbielo en la ventana clásica.
+Closes this window and opens the classic one. ¦ Ferme cette fenêtre et ouvre la fenêtre classique. ¦ Cierra esta ventana y abre la clásica.
+Full meter = busiest device. Out has its own scale. ¦ Vu-mètre plein = appareil le plus actif. « Sortant » a sa propre échelle. ¦ Medidor lleno = el dispositivo más activo. «Salida» tiene su propia escala.
+Full meter = busiest device. Sent has its own scale. ¦ Vu-mètre plein = appareil le plus actif. « Envoyé » a sa propre échelle. ¦ Medidor lleno = el dispositivo más activo. «Enviado» tiene su propia escala.
+Full meter = busiest device. Sent is measured separately. ¦ Vu-mètre plein = appareil le plus actif. « Envoyé » est mesuré à part. ¦ Medidor lleno = el dispositivo más activo. «Enviado» se mide aparte.
+full ring = busiest device, %s ¦ anneau plein = appareil le plus actif, %s ¦ anillo lleno = el dispositivo más activo, %s
+Red tick and bar: an open alert ¦ Trait et barre rouges : une alerte ouverte ¦ Marca y barra rojas: una alerta abierta
+Thicker line = more data ¦ Trait plus épais = plus de données ¦ Línea más gruesa = más datos
+Red box = open alert ¦ Cadre rouge = alerte ouverte ¦ Recuadro rojo = alerta abierta
+Inner or outer ring means nothing ¦ Cercle intérieur ou extérieur : sans signification ¦ El anillo interior o exterior no significa nada
+Show seen ¦ Alertes vues ¦ Ver las vistas
+Newest warning ¦ Dernière alerte ¦ Último aviso
+Go to the newest warning you have not seen ¦ Aller au dernier avertissement que vous n'avez pas vu ¦ Ir al último aviso que no ha visto
+Already seen ¦ Déjà vu ¦ Ya visto
+Seen (%d) ¦ Vues (%d) ¦ Vistas (%d)
+1 other notice. ¦ 1 autre information. ¦ 1 aviso informativo más.
+If you know it, press Mark as seen. ¦ Si vous le connaissez, appuyez sur Marquer comme vu. ¦ Si lo conoce, pulse Marcar como visto.
+If it is expected, press Mark as seen. ¦ Si c'est normal, appuyez sur Marquer comme vu. ¦ Si es lo esperado, pulse Marcar como visto.
+If you do not recognise it, press Mark as seen only after checking the device. ¦ Si vous ne le reconnaissez pas, n'appuyez sur Marquer comme vu qu'après avoir vérifié l'appareil. ¦ Si no lo reconoce, pulse Marcar como visto solo después de revisar el dispositivo.
+Last reading ¦ Dernière lecture ¦ Última lectura
+Checks only run while watching ¦ Les vérifications ne tournent qu'en observation ¦ Las comprobaciones solo se ejecutan mientras se observa
+%d of %d were fine when you stopped ¦ %d sur %d étaient en ordre quand vous avez arrêté ¦ %d de %d estaban bien cuando se detuvo
+Lines are logical: they show who uses the router, not the cables. ¦ Les traits sont logiques : ils montrent qui utilise la box, pas les câbles. ¦ Las líneas son lógicas: muestran quién usa el router, no los cables.
+I know this ¦ Je sais ce que c'est ¦ Lo conozco
+Devices seen ¦ Appareils vus ¦ Dispositivos vistos
+Download, last reading ¦ Réception, dernière lecture ¦ Descarga, última lectura
+Upload, last reading ¦ Envoi, dernière lecture ¦ Subida, última lectura
+Received, last reading ¦ Reçu, dernière lecture ¦ Recibido, última lectura
+Sent, last reading ¦ Envoyé, dernière lecture ¦ Enviado, última lectura
+last seen ¦ vu en dernier ¦ visto por última vez
+seen ¦ vus ¦ vistos
+LAST RECEIVED ¦ DERNIER REÇU ¦ ÚLTIMO RECIBIDO
+LAST SENT ¦ DERNIER ENVOYÉ ¦ ÚLTIMO ENVIADO
+Menu ¦ Menu ¦ Menú
+Stopped. Your last reading is still on screen. Press Start watching to continue. ¦ Arrêté. Votre dernière lecture reste affichée. Appuyez sur Commencer à observer pour continuer. ¦ Detenido. Su última lectura sigue en pantalla. Pulse Empezar a observar para continuar.
+Page ¦ Page ¦ Página
+No new messages. Click to read the earlier ones. ¦ Aucun nouveau message. Cliquez pour lire les précédents. ¦ No hay mensajes nuevos. Haga clic para leer los anteriores.
+%d notice(s) from before you stopped. Click to read them. ¦ %d avis datant d'avant l'arrêt. Cliquez pour les lire. ¦ %d aviso(s) de antes de detenerse. Haga clic para leerlos.
+%d new message(s). Click to read them. ¦ %d nouveau(x) message(s). Cliquez pour les lire. ¦ %d mensaje(s) nuevo(s). Haga clic para leerlos.
+About this source ¦ À propos de cette source ¦ Acerca de esta fuente
+MiniWireshark sees this itself, so it is shown as fact. ¦ MiniWireshark le voit lui-même : c'est donc présenté comme un fait. ¦ MiniWireshark lo ve por sí mismo, así que se muestra como un hecho.
+A helper told us this. It is shown beside what this computer sees, never added to it. ¦ Un assistant nous l'a indiqué. C'est affiché à côté de ce que cet ordinateur voit, jamais mélangé. ¦ Un ayudante nos lo ha dicho. Se muestra junto a lo que ve este equipo, nunca mezclado con ello.
+Each line is one row; the meter is its part of the whole. ¦ Chaque ligne est un élément ; la jauge montre sa part du total. ¦ Cada línea es un elemento; el medidor muestra su parte del total.
+type ¦ type ¦ tipo
+state ¦ état ¦ estado
+moved ¦ échangé ¦ movido
+share ¦ part ¦ parte
+online ¦ en ligne ¦ en línea
+Not live ¦ Pas en direct ¦ No en vivo
+Not live (%d) ¦ Pas en direct (%d) ¦ No en vivo (%d)
+Last result ¦ Dernier résultat ¦ Último resultado
+%d not live ¦ %d pas en direct ¦ %d no en vivo
+%d not checked ¦ %d pas encore vérifiés ¦ %d sin comprobar
+not live ¦ pas en direct ¦ no en vivo
+NETWORK CHECK-UP ¦ BILAN DU RÉSEAU ¦ REVISIÓN DE LA RED
+What we found ¦ Ce que nous avons trouvé ¦ Lo que encontramos
+Demo data: these checks use example data. ¦ Données de démonstration : ces vérifications utilisent des exemples. ¦ Datos de demostración: estas comprobaciones usan datos de ejemplo.
+Devices that joined your network ¦ Appareils qui ont rejoint votre réseau ¦ Dispositivos que se unieron a su red
+Similar notices ¦ Avis similaires ¦ Avisos similares
+plus 1 health check ¦ et 1 vérification de santé ¦ más 1 comprobación de salud
+plus %d health checks ¦ et %d vérifications de santé ¦ más %d comprobaciones de salud
+sure it is a real device ¦ appareil sûr ¦ dispositivo seguro
+probably real ¦ probablement réel ¦ probablemente real
+not sure ¦ pas sûr ¦ no seguro
+not confirmed ¦ non confirmé ¦ sin confirmar
+an open alert ¦ une alerte ouverte ¦ una alerta abierta
+not seen lately ¦ pas vu récemment ¦ no visto últimamente
+Checks only run while watching. ¦ Les vérifications ne tournent qu'en observation. ¦ Las comprobaciones solo se ejecutan mientras se observa.
+The checks, counted ¦ Les vérifications, comptées ¦ Las comprobaciones, contadas
+Warn. ¦ Avert. ¦ Aviso
+last minute ¦ dernière minute ¦ último minuto
+No open alerts on these devices. ¦ Aucune alerte ouverte sur ces appareils. ¦ Ninguna alerta abierta en estos dispositivos.
+Every packet, with its fields and bytes. ¦ Chaque paquet, avec ses champs et ses octets. ¦ Cada paquete, con sus campos y sus bytes.
+Where each piece of information comes from. ¦ D'où vient chaque information. ¦ De dónde viene cada dato.
+Plain answers, and how to read each screen. ¦ Des réponses simples, et comment lire chaque écran. ¦ Respuestas sencillas y cómo leer cada pantalla.
+No Pi-hole or AdGuard Home is connected. Add one with the buttons above to see every device's lookups. ¦ Aucun Pi-hole ni AdGuard Home n'est connecté. Ajoutez-en un avec les boutons ci-dessus pour voir les requêtes de chaque appareil. ¦ No hay ningún Pi-hole ni AdGuard Home conectado. Añada uno con los botones de arriba para ver las consultas de cada dispositivo.
+Details and bytes ¦ Détails et octets ¦ Detalles y bytes
+Packets over time ¦ Paquets au fil du temps ¦ Paquetes a lo largo del tiempo
+1 connection at the last reading ¦ 1 connexion à la dernière lecture ¦ 1 conexión en la última lectura
+%d connections at the last reading ¦ %d connexions à la dernière lecture ¦ %d conexiones en la última lectura
+Selected packet ¦ Paquet sélectionné ¦ Paquete seleccionado
+No packet selected ¦ Aucun paquet sélectionné ¦ Ningún paquete seleccionado
+Click a protocol to list only its packets. ¦ Cliquez sur un protocole pour ne lister que ses paquets. ¦ Haga clic en un protocolo para ver solo sus paquetes.
+CH1   1 s/div   DC ¦ CH1   1 s/div   CC ¦ CH1   1 s/div   CC
+Add %s… ¦ Ajouter %s… ¦ Añadir %s…
+Not connected ¦ Non connecté ¦ No conectado
+Vacant plate ¦ Emplacement libre ¦ Ficha libre
+RESERVED ¦ RÉSERVÉ ¦ RESERVADO
+Nothing is connected yet. Use the “Add” buttons above. ¦ Rien n’est connecté pour l’instant. Utilisez les boutons « Ajouter » ci-dessus. ¦ Todavía no hay nada conectado. Use los botones «Añadir» de arriba.
+Bar = data moved. The busiest device is full. ¦ Barre = données échangées. L'appareil le plus actif est plein. ¦ Barra = datos movidos. El dispositivo más activo está lleno.
+Solid line: coming in. Dashed line: going out. ¦ Trait plein : ce qui arrive. Pointillé : ce qui part. ¦ Línea continua: lo que entra. Línea discontinua: lo que sale.
+What kind, and who ¦ De quel type, et qui ¦ De qué tipo y quién
+Wi-Fi signal ¦ Signal Wi-Fi ¦ Señal Wi-Fi
+Finding websites ¦ Recherche des sites web ¦ Búsqueda de sitios web
+Lost data ¦ Données perdues ¦ Datos perdidos
+Internet reply time ¦ Temps de réponse d'Internet ¦ Tiempo de respuesta de Internet
+Cut-off connections ¦ Connexions coupées ¦ Conexiones cortadas
+Data sent twice ¦ Données envoyées deux fois ¦ Datos enviados dos veces
+Getting an address ¦ Obtention d'une adresse ¦ Obtención de una dirección
+Same address twice ¦ Même adresse en double ¦ La misma dirección repetida
+Devices dropping off ¦ Appareils qui se déconnectent ¦ Dispositivos que se desconectan
+This computer's connection ¦ Connexion de cet ordinateur ¦ Conexión de este equipo
+Cable port ¦ Port du câble ¦ Puerto del cable
+Watching tool ¦ Outil d'observation ¦ Herramienta de observación
+Your Wi-Fi signal is strong enough. ¦ Votre signal Wi-Fi est assez fort. ¦ Su señal Wi-Fi es lo bastante fuerte.
+Your router answers. ¦ Votre routeur répond. ¦ Su router responde.
+The Internet can be reached. ¦ Internet est joignable. ¦ Se puede llegar a Internet.
+Websites are found quickly. ¦ Les sites web sont trouvés rapidement. ¦ Los sitios web se encuentran con rapidez.
+No data is being lost on the way. ¦ Aucune donnée n'est perdue en route. ¦ No se pierden datos por el camino.
+The Internet answers quickly. ¦ Internet répond rapidement. ¦ Internet responde con rapidez.
+Connections are staying open. ¦ Les connexions restent ouvertes. ¦ Las conexiones se mantienen abiertas.
+Data is arriving the first time. ¦ Les données arrivent du premier coup. ¦ Los datos llegan a la primera.
+Your devices get their address from the router. ¦ Vos appareils reçoivent leur adresse du routeur. ¦ Sus dispositivos reciben su dirección del router.
+No two devices share an address. ¦ Deux appareils ne partagent pas la même adresse. ¦ Ningún par de dispositivos comparte dirección.
+Devices are staying connected. ¦ Les appareils restent connectés. ¦ Los dispositivos se mantienen conectados.
+This computer's network connection works. ¦ La connexion réseau de cet ordinateur fonctionne. ¦ La conexión de red de este equipo funciona.
+The cable port works. ¦ Le port du câble fonctionne. ¦ El puerto del cable funciona.
+The tool that watches your network is ready. ¦ L'outil qui observe votre réseau est prêt. ¦ La herramienta que observa su red está lista.
+The VPN looks fine. ¦ Le VPN semble correct. ¦ La VPN parece estar bien.
+Your Wi-Fi signal is weak, so things may be slow. ¦ Votre signal Wi-Fi est faible, donc tout peut être lent. ¦ Su señal Wi-Fi es débil, así que todo puede ir lento.
+Your router is not answering. ¦ Votre routeur ne répond pas. ¦ Su router no responde.
+The Internet cannot be reached. ¦ Internet est injoignable. ¦ No se puede llegar a Internet.
+Websites are slow to be found, so pages may load slowly. ¦ Les sites web sont longs à trouver, donc les pages peuvent s'afficher lentement. ¦ Los sitios web tardan en encontrarse, así que las páginas pueden cargar despacio.
+Some data is getting lost on the way. ¦ Des données se perdent en route. ¦ Se están perdiendo datos por el camino.
+The Internet is slow to answer. ¦ Internet met du temps à répondre. ¦ Internet tarda en responder.
+Connections are being cut off suddenly. ¦ Des connexions sont coupées brusquement. ¦ Se están cortando conexiones de repente.
+Some data has to be sent twice, which slows things down. ¦ Certaines données doivent être envoyées deux fois, ce qui ralentit tout. ¦ Algunos datos deben enviarse dos veces, lo que lo ralentiza todo.
+Your devices may not be getting their addresses properly. ¦ Vos appareils ne reçoivent peut-être pas bien leur adresse. ¦ Puede que sus dispositivos no reciban bien su dirección.
+Two devices are using the same address. ¦ Deux appareils utilisent la même adresse. ¦ Dos dispositivos usan la misma dirección.
+Some devices keep dropping off and coming back. ¦ Certains appareils se déconnectent puis reviennent sans cesse. ¦ Algunos dispositivos se desconectan y vuelven una y otra vez.
+This computer's network connection has a problem. ¦ La connexion réseau de cet ordinateur a un problème. ¦ La conexión de red de este equipo tiene un problema.
+The cable port may have a problem. ¦ Le port du câble a peut-être un problème. ¦ Puede que el puerto del cable tenga un problema.
+The tool that watches your network needs attention. ¦ L'outil qui observe votre réseau demande votre attention. ¦ La herramienta que observa su red necesita atención.
+The VPN may not be working properly. ¦ Le VPN ne fonctionne peut-être pas correctement. ¦ Puede que la VPN no funcione bien.
+PROBLEM ¦ PROBLÈME ¦ PROBLEMA
+LOOK ¦ À VOIR ¦ A MIRAR
+FINE ¦ BIEN ¦ BIEN
+NOT LIVE ¦ PAS EN DIRECT ¦ SIN DIRECTO
+NOT RUN ¦ NON LANCÉ ¦ NO HECHO
+Upload is drawn larger here: it reaches %s ¦ L'envoi est dessiné plus grand ici : il atteint %s ¦ La subida se dibuja más grande aquí: llega a %s
+Adding, editing, pausing and removing sources is not in this window yet. Switch to Legacy to do it. ¦ Ajouter, modifier, mettre en pause et retirer des sources n'est pas encore possible dans cette fenêtre. Passez à Legacy pour le faire. ¦ Añadir, editar, pausar y quitar fuentes todavía no se puede hacer en esta ventana. Cambie a Legacy para hacerlo.
+Nothing is connected yet. Adding a helper is not in this window yet; switch to Legacy to do it. ¦ Rien n'est encore connecté. L'ajout d'un assistant n'est pas encore possible dans cette fenêtre ; passez à Legacy pour le faire. ¦ Todavía no hay nada conectado. Añadir un ayudante aún no se puede hacer en esta ventana; cambie a Legacy para hacerlo.
+Checked only while watching ¦ Vérifié seulement pendant la surveillance ¦ Se comprueba solo mientras observa
+top %d pkt/s ¦ max. %d paquets/s ¦ máx. %d paquetes/s
+A device appeared that wasn't here before. MiniWireshark is sure what kind of device this is. ¦ Un appareil est apparu qui n'était pas là avant. MiniWireshark est sûr du type d'appareil. ¦ Apareció un dispositivo que antes no estaba. MiniWireshark está seguro de qué tipo de dispositivo es.
+A device appeared that wasn't here before. MiniWireshark is not yet sure what kind of device this is. ¦ Un appareil est apparu qui n'était pas là avant. MiniWireshark n'est pas encore sûr du type d'appareil. ¦ Apareció un dispositivo que antes no estaba. MiniWireshark aún no está seguro de qué tipo de dispositivo es.
+Kinds of traffic ¦ Types de trafic ¦ Tipos de tráfico
+Share ¦ Part ¦ Parte
+%s used ¦ %s utilisés ¦ %s usados
+Share of traffic ¦ Part du trafic ¦ Parte del tráfico
+Show old devices ¦ Afficher les anciens appareils ¦ Mostrar los dispositivos antiguos
+devices that left ¦ appareils partis ¦ dispositivos que se fueron
+old devices ¦ anciens appareils ¦ dispositivos antiguos
+Secure web ¦ Web sécurisé ¦ Web seguro
+offline devices ¦ appareils hors ligne ¦ dispositivos desconectados
+How to read this map ¦ Comment lire cette carte ¦ Cómo leer este mapa
+Share of all traffic ¦ Part de tout le trafic ¦ Parte de todo el tráfico
+Page %d of %d ¦ Page %d sur %d ¦ Página %d de %d
+Your network now ¦ Votre réseau en ce moment ¦ Su red ahora mismo
+1 device active ¦ 1 appareil actif ¦ 1 dispositivo activo
+%d devices active ¦ %d appareils actifs ¦ %d dispositivos activos
+%s alerts ¦ %s alertes ¦ %s alertas
+No alerts kept ¦ Aucune alerte conservée ¦ Ninguna alerta guardada
+Your Wi-Fi signal is weak ¦ Votre signal Wi-Fi est faible ¦ Su señal Wi-Fi es débil
+Solid line: download. Dashed line: upload. ¦ Trait plein : téléchargement. Trait en pointillés : envoi. ¦ Línea continua: descarga. Línea discontinua: subida.
+SOLID = DOWNLOAD · DASHED = UPLOAD ¦ PLEIN = TÉLÉCHARGEMENT · POINTILLÉS = ENVOI ¦ CONTINUA = DESCARGA · DISCONTINUA = SUBIDA
+Download %s, upload %s, %d packets/s ¦ Téléchargement %s, envoi %s, %d paquets/s ¦ Descarga %s, subida %s, %d paquetes/s
+last %d s ¦ %d dernières s ¦ últimos %d s
+pkt/s ¦ paq./s ¦ paq./s
+%d pkt/s ¦ %d paq./s ¦ %d paq./s
+LAST DOWNLOAD ¦ DERNIER TÉLÉCHARGEMENT ¦ ÚLTIMA DESCARGA
+LAST UPLOAD ¦ DERNIER ENVOI ¦ ÚLTIMA SUBIDA
+fastest 5 s: %s ¦ maximum sur 5 s : %s ¦ máximo en 5 s: %s
+1 device is new to you ¦ 1 appareil est nouveau pour vous ¦ 1 dispositivo es nuevo para usted
+%d devices are new to you ¦ %d appareils sont nouveaux pour vous ¦ %d dispositivos son nuevos para usted
+SECURITY CHECK DONE ¦ VÉRIFICATION DE SÉCURITÉ TERMINÉE ¦ REVISIÓN DE SEGURIDAD TERMINADA
+Event log ¦ Journal des événements ¦ Registro de eventos
+Summary ¦ Résumé ¦ Resumen
+Devices on your network ¦ Appareils de votre réseau ¦ Dispositivos de su red
+What the marks mean ¦ Ce que signifient les repères ¦ Qué significan las marcas
+1 more on other pages ¦ 1 autre sur d'autres pages ¦ 1 más en otras páginas
+%d more on other pages ¦ %d autres sur d'autres pages ¦ %d más en otras páginas
+Every device below is on this router. ¦ Tous les appareils ci-dessous sont sur ce routeur. ¦ Todos los dispositivos de abajo están en este router.
+full scale %s ¦ pleine échelle %s ¦ escala completa %s
+How closely it watches ¦ Avec quelle attention il surveille ¦ Con qué atención vigila
+Watching in more detail ¦ Une surveillance plus détaillée ¦ Una vigilancia más detallada
+Your devices, and the details panel ¦ Vos appareils et le panneau de détails ¦ Sus dispositivos y el panel de detalles
+What this computer can and cannot see ¦ Ce que cet ordinateur peut et ne peut pas voir ¦ Lo que este equipo puede y no puede ver
+Packet ¦ Paquet ¦ Paquete
+This computer or sender ¦ Cet ordinateur ou l'expéditeur ¦ Este equipo o el remitente
+Other device or receiver ¦ Autre appareil ou destinataire ¦ Otro dispositivo o destinatario
+What was said, and which way ¦ Ce qui a été dit, et dans quel sens ¦ Qué se dijo y en qué sentido
+bytes ¦ octets ¦ bytes
+From > to ¦ De > vers ¦ De > a
+Each line is one row; the bar is its part of the whole. ¦ Chaque ligne est une ligne du tableau ; la barre est sa part du total. ¦ Cada línea es una fila; la barra es su parte del total.
+Click one for its details. ¦ Cliquez sur un appareil pour ses détails. ¦ Haga clic en uno para ver sus detalles.
+dial goes to %s ¦ le cadran va jusqu'à %s ¦ el indicador llega hasta %s
+%s by %s ¦ %s par %s ¦ %s por %s
+1 visit ¦ 1 visite ¦ 1 visita
+Together these sites had %d visits. ¦ Ces sites ont reçu %d visites en tout. ¦ Estos sitios han recibido %d visitas en total.
+Visits ¦ Visites ¦ Visitas
+Further ¦ Plus loin ¦ Más lejos
+Computers ¦ Ordinateurs ¦ Equipos
+Phones ¦ Téléphones ¦ Teléfonos
+TVs and speakers ¦ Téléviseurs et enceintes ¦ Televisores y altavoces
+Printers ¦ Imprimantes ¦ Impresoras
+Cameras ¦ Caméras ¦ Cámaras
+Smart-home devices ¦ Appareils connectés ¦ Dispositivos domóticos
+Smart-home ¦ Maison connectée ¦ Domótica
+Computer ¦ Ordinateur ¦ Equipo
+Phone ¦ Téléphone ¦ Teléfono
+TV ¦ Téléviseur ¦ Televisor
+Needs a look ¦ À vérifier ¦ Conviene revisarlo
+%d of %d were fine at the last check ¦ %d sur %d étaient en ordre au dernier contrôle ¦ %d de %d estaban bien en la última comprobación
+Last results, not checked now (%d) ¦ Derniers résultats, non vérifiés maintenant (%d) ¦ Últimos resultados, sin comprobar ahora (%d)
+Was fine ¦ Était bon ¦ Estaba bien
+was fine ¦ était bon ¦ estaba bien
+Not run yet ¦ Pas encore lancé ¦ Aún sin ejecutar
+not run yet ¦ pas encore lancé ¦ aún sin ejecutar
+Fine at the last check ¦ Bon au dernier contrôle ¦ Bien en la última comprobación
+Never checked ¦ Jamais vérifié ¦ Nunca comprobado
+Peaks above %s are cut off ¦ Les pics au-dessus de %s sont coupés ¦ Los picos por encima de %s se recortan
+%d more devices are listed on the Devices page. ¦ %d autres appareils figurent dans la page Appareils. ¦ Otros %d dispositivos aparecen en la página Dispositivos.
+full bar = %s ¦ barre pleine = %s ¦ barra llena = %s
+Full meter = busiest host (%s). ¦ Vu-mètre plein = hôte le plus actif (%s). ¦ Medidor lleno = equipo más activo (%s).
+has an open alert ¦ a une alerte ouverte ¦ tiene una alerta abierta
+full bar = %s, square-root scale ¦ barre pleine = %s, échelle en racine carrée ¦ barra llena = %s, escala de raíz cuadrada
+Download %s, upload %s ¦ Téléchargement %s, envoi %s ¦ Descarga %s, subida %s
+Full meter = busiest device. Upload has its own scale. ¦ Vu-mètre plein = appareil le plus actif. « Envoi » a sa propre échelle. ¦ Medidor lleno = el dispositivo más activo. «Subida» tiene su propia escala.
+(off the scale) ¦ (hors échelle) ¦ (fuera de escala)
+Was fine at the last check ¦ Était bien lors de la dernière vérification ¦ Estaba bien en la última comprobación
+visits, log scale ¦ visites, échelle logarithmique ¦ visitas, escala logarítmica
+Things to check ¦ À vérifier ¦ Cosas por revisar
+visits ¦ visites ¦ visitas
+full bar %s, off scale ¦ barre pleine %s, hors échelle ¦ barra llena %s, fuera de escala
+Example: port:443 ¦ Exemple : port:443 ¦ Ejemplo: port:443
+The capture filter limits what is recorded; this one only hides rows. ¦ Le filtre de capture limite ce qui est enregistré ; celui-ci ne fait que masquer des lignes. ¦ El filtro de captura limita lo que se graba; este solo oculta filas.
+Packets per second (peak %d) ¦ Paquets par seconde (maximum %d) ¦ Paquetes por segundo (máximo %d)
+selected ¦ sélectionné ¦ seleccionado
+Example data is on ¦ Données d'exemple affichées ¦ Datos de ejemplo activados
+DESCRIPTION ¦ DESCRIPTION ¦ DESCRIPCIÓN
+Show routine chatter ¦ Afficher les messages techniques ¦ Mostrar mensajes técnicos
+Traffic vs usual ¦ Trafic comparé à d'habitude ¦ Tráfico comparado con lo habitual
+Busier ¦ Plus actif ¦ Más activo
+Calmer ¦ Plus calme ¦ Más tranquilo
+As usual ¦ Habituel ¦ Lo habitual
+Busiest devices (download + upload) ¦ Appareils les plus actifs (réception + envoi) ¦ Dispositivos más activos (descarga + subida)
+Other protocols: %d ¦ Autres protocoles : %d ¦ Otros protocolos: %d
+How the data is shared (download + upload) ¦ Répartition des données (réception + envoi) ¦ Reparto de los datos (descarga + subida)
+Plain ¦ Simple ¦ Sencillo
+Run a check: ¦ Lancer une vérification : ¦ Hacer una comprobación:
+What to do: ¦ Que faire : ¦ Qué hacer:
+Open Devices and check that you recognise the addresses named here. ¦ Ouvrez Appareils et vérifiez que vous reconnaissez les adresses citées ici. ¦ Abra Dispositivos y compruebe que reconoce las direcciones indicadas aquí.
+Check in your router's settings that it is the only one handing out addresses. ¦ Vérifiez dans les réglages de votre box qu'elle est la seule à distribuer des adresses. ¦ Compruebe en los ajustes de su router que solo él reparte direcciones.
+Check the DNS setting in your router and on this computer. ¦ Vérifiez le réglage DNS de votre box et de cet ordinateur. ¦ Revise el ajuste DNS de su router y de este equipo.
+Do not type passwords on a page whose address starts with http://. ¦ Ne saisissez pas de mot de passe sur une page dont l'adresse commence par http://. ¦ No escriba contraseñas en una página cuya dirección empiece por http://.
+Use the encrypted version of that service, or turn it off. ¦ Utilisez la version chiffrée de ce service, ou désactivez-le. ¦ Use la versión cifrada de ese servicio o desactívelo.
+Nothing to fix: it only tells you what this page cannot check. ¦ Rien à corriger : cela indique seulement ce que cette page ne peut pas vérifier. ¦ No hay nada que arreglar: solo indica lo que esta página no puede comprobar.
+If you did not set up a VPN yourself, check this computer's network settings. ¦ Si vous n'avez pas installé de VPN vous-même, vérifiez les réglages réseau de cet ordinateur. ¦ Si usted no configuró una VPN, revise los ajustes de red de este equipo.
+Open Devices and give a name to the ones you recognise. ¦ Ouvrez Appareils et donnez un nom à ceux que vous reconnaissez. ¦ Abra Dispositivos y ponga nombre a los que reconozca.
+Close the programs you do not use, or keep the firewall on. ¦ Fermez les programmes que vous n'utilisez pas, ou gardez le pare-feu activé. ¦ Cierre los programas que no use o mantenga activado el cortafuegos.
+SEE ALSO ¦ VOIR AUSSI ¦ VÉASE TAMBIÉN
+%d devices announced their address ¦ %d appareils ont annoncé leur adresse ¦ %d dispositivos anunciaron su dirección
+%s announced its address %d times ¦ %s a annoncé son adresse %d fois ¦ %s anunció su dirección %d veces
+How to write a filter ¦ Comment écrire un filtre ¦ Cómo escribir un filtro
+Captured packets ¦ Paquets capturés ¦ Paquetes capturados
+Go to what the selected event is about ¦ Aller à ce que concerne l'événement choisi ¦ Ir a lo que trata el suceso elegido
+Name or maker… ¦ Nom ou fabricant… ¦ Nombre o fabricante…
+Activity in the last minute (each bar = %s) ¦ Activité de la dernière minute (une barre = %s) ¦ Actividad del último minuto (cada barra = %s)
+Activity in the last %d minutes (each bar = %s) ¦ Activité des %d dernières minutes (une barre = %s) ¦ Actividad de los últimos %d minutos (cada barra = %s)
+Show me which device ¦ Montrer de quel appareil il s’agit ¦ Muéstreme de qué aparato se trata
+Built-in packet capture ¦ Capture de paquets intégrée ¦ Captura de paquetes integrada
+Npcap capture driver installed ¦ Pilote de capture Npcap installé ¦ Controlador de captura Npcap instalado
+Allowed to watch network traffic ¦ Autorisé à observer le trafic réseau ¦ Con permiso para observar el tráfico de red
+The capture library (scapy) is missing, so only capture files and Demo Mode work. Repair installs it. ¦ La bibliothèque de capture (scapy) manque : seuls les fichiers de capture et le mode démo fonctionnent. Réparer l'installe. ¦ Falta la biblioteca de captura (scapy): solo funcionan los archivos de captura y el modo demo. Reparar la instala.
+The capture driver (Npcap) is not installed. Start Monitoring offers to install it. ¦ Le pilote de capture (Npcap) n'est pas installé. Commencer la surveillance propose de l'installer. ¦ El controlador de captura (Npcap) no está instalado. Al empezar a observar se ofrece instalarlo.
+Not allowed to watch traffic, and this start never asks for administrator rights (--no-elevate or MINIWIRESHARK_NO_ELEVATE). Capture files and Demo Mode work. ¦ Pas autorisé à observer le trafic, et ce démarrage ne demande jamais les droits d'administrateur (--no-elevate ou MINIWIRESHARK_NO_ELEVATE). Les fichiers de capture et le mode démo fonctionnent. ¦ Sin permiso para observar el tráfico, y este inicio nunca pide derechos de administrador (--no-elevate o MINIWIRESHARK_NO_ELEVATE). Los archivos de captura y el modo demo funcionan.
+Needs permission to watch traffic; MiniWireshark asks when you start monitoring (Demo Mode and files don't need it). ¦ Il faut une autorisation pour observer le trafic ; MiniWireshark la demande au début de la surveillance (le mode démo et les fichiers n'en ont pas besoin). ¦ Hace falta permiso para observar el tráfico; MiniWireshark lo pide al empezar a observar (el modo demo y los archivos no lo necesitan).
+No network connection found right now. ¦ Aucune connexion réseau trouvée pour le moment. ¦ No se encuentra ninguna conexión de red ahora mismo.
+History is turned off. ¦ L'historique est désactivé. ¦ El historial está desactivado.
+No history saved yet. ¦ Aucun historique enregistré pour l'instant. ¦ Todavía no hay historial guardado.
+History is in use by another copy. ¦ L'historique est utilisé par une autre copie. ¦ Otra copia está usando el historial.
+History is damaged; Repair restores the backup. ¦ L'historique est endommagé ; Réparer restaure la sauvegarde. ¦ El historial está dañado; Reparar restaura la copia de seguridad.
+Updates install only when signed with the release key. ¦ Les mises à jour ne s'installent que si elles sont signées avec la clé de publication. ¦ Las actualizaciones solo se instalan si están firmadas con la clave de publicación.
+No release key in this copy, so updates are never installed automatically. ¦ Pas de clé de publication dans cette copie : les mises à jour ne s'installent jamais toutes seules. ¦ Esta copia no tiene clave de publicación: las actualizaciones nunca se instalan solas.
+%d more below ¦ encore %d ci-dessous ¦ %d más abajo
+Open selected ¦ Ouvrir la sélection ¦ Abrir la selección
+Address given ¦ Adresse attribuée ¦ Dirección asignada
+Keys: ↑↓ move, F2 details, Ctrl+K search ¦ Touches : ↑↓ se déplacer, F2 détails, Ctrl+K rechercher ¦ Teclas: ↑↓ moverse, F2 detalles, Ctrl+K buscar
+Which programs use the network ¦ Quels programmes utilisent le réseau ¦ Qué programas usan la red
+Turn Active Scanning off ¦ Désactiver l'analyse active ¦ Desactivar la exploración activa
+Not known yet ¦ Pas encore connu ¦ Aún no se sabe
+These open in the classic window. ¦ Ceux-ci s'ouvrent dans la fenêtre classique. ¦ Estos se abren en la ventana clásica.
+Not checked. Open the classic window to run this check. It asks your router only, and every request appears in the ledger. ¦ Non vérifié. Ouvrez la fenêtre classique pour lancer cette vérification. Seule votre box est interrogée, et chaque requête apparaît dans le registre. ¦ Sin comprobar. Abra la ventana clásica para hacer esta comprobación. Solo se pregunta a su router y cada petición aparece en el registro.
+1 device couldn't be identified. ¦ 1 appareil n'a pas pu être identifié. ¦ No se pudo identificar 1 dispositivo.
+%d devices couldn't be identified. ¦ %d appareils n'ont pas pu être identifiés. ¦ No se pudieron identificar %d dispositivos.
+Show background messages ¦ Afficher les messages de fond ¦ Mostrar los mensajes de fondo
+Name or word ¦ Nom ou mot ¦ Nombre o palabra
+HISTORY ¦ HISTORIQUE ¦ HISTORIAL
+Packets over time (tallest bar: %d packets in %s) ¦ Paquets au fil du temps (barre la plus haute : %d paquets en %s) ¦ Paquetes en el tiempo (barra más alta: %d paquetes en %s)
+Full bar = busiest site (%d visits). ¦ Barre pleine = site le plus visité (%d visites). ¦ Barra llena = sitio más visitado (%d visitas).
+Full bar = busiest site (contacted %d times). ¦ Barre pleine = site le plus contacté (%d fois). ¦ Barra llena = sitio más contactado (%d veces).
+Busiest devices are larger and joined by a thicker line. ¦ Les appareils les plus actifs sont plus gros et reliés par un trait plus épais. ¦ Los dispositivos más activos son más grandes y se unen con una línea más gruesa.
+Go to newest ¦ Voir la dernière ¦ Ir a la última
+All severities ¦ Toutes gravités ¦ Toda gravedad
+The router port check (UPnP), the list of what MiniWireshark sent and the privacy summary are in the classic window. ¦ Le test des ports de la box (UPnP), la liste de ce que MiniWireshark a envoyé et le résumé de confidentialité sont dans la fenêtre classique. ¦ La comprobación de puertos del router (UPnP), la lista de lo que envió MiniWireshark y el resumen de privacidad están en la ventana clásica.
+Range: ¦ Période : ¦ Periodo:
+--lookups ¦ --recherches ¦ --consultas
+--left ¦ --partis ¦ --ausentes
+--old ¦ --anciens ¦ --antiguos
+--seen ¦ --vues ¦ --vistas
+--pause ¦ --pause ¦ --pausa
+--country ¦ --pays ¦ --país
+--offline ¦ --hors-ligne ¦ --desconectados
+--all ¦ --tout ¦ --todo
+--follow ¦ --suivre ¦ --seguir
+Pause ¦ Pause ¦ Pausa
+Packet %d is no longer in the list; its details stay open. ¦ Le paquet %d n'est plus dans la liste ; ses détails restent ouverts. ¦ El paquete %d ya no está en la lista; sus detalles siguen abiertos.
+The busiest is %s. ¦ Le plus actif est %s. ¦ El más activo es %s.
+Busiest site: %s ¦ Site le plus actif : %s ¦ Sitio más activo: %s
+Busiest host: %s ¦ Hôte le plus actif : %s ¦ Equipo más activo: %s
+Sort within device: ¦ Trier par appareil : ¦ Ordenar por dispositivo:
+Nothing to report for a cable connection. This is normal on Wi-Fi. ¦ Rien à signaler pour une connexion par câble. C'est normal en Wi-Fi. ¦ Nada que señalar en una conexión por cable. Es normal con Wi-Fi.
+1 notice. ¦ 1 information. ¦ 1 aviso.
+file storage ¦ boîte de stockage ¦ almacén de archivos
+smart gadget ¦ objet connecté ¦ aparato conectado
+Full meter = busiest device. Upload is measured separately. ¦ Vu-mètre plein = appareil le plus actif. L'envoi est mesuré à part. ¦ Medidor lleno = el dispositivo más activo. La subida se mide aparte.
 """
 
 I18N = {"fr": {}, "es": {}}
@@ -34882,18 +37240,18 @@ I18N_PATTERNS = [
     # ---- 5.3.4: an update source that isn't the official one
     (r"Unofficial update source: (.+?)\. Official releases come only from "
      r"github\.com/darkckillerc4/MiniWireshark(\.?)",
-     r"Source de mises à jour non officielle : \1. Les versions officielles "
+     r"Source de mises à jour non officielle : \1. Les versions officielles "
      r"viennent uniquement de github.com/darkckillerc4/MiniWireshark\2",
      r"Fuente de actualizaciones no oficial: \1. Las versiones oficiales "
      r"solo vienen de github.com/darkckillerc4/MiniWireshark\2"),
     # ---- V5.0.2: live status pieces
-    (r"👀 Watching “(.+)”\.", r"👀 Observation de « \1 ».",
+    (r"👀 Watching “(.+)”\.", r"👀 Observation de « \1 ».",
      r"👀 Observando «\1»."),
-    (r"👀  Watching “(.+)”\.", r"👀  Observation de « \1 ».",
+    (r"👀  Watching “(.+)”\.", r"👀  Observation de « \1 ».",
      r"👀  Observando «\1»."),
     (r"👀  “(.+)” didn't work, so I switched to “(.+)” automatically\.",
-     r"👀  « \1 » n'a pas fonctionné, je suis passé automatiquement à "
-     r"« \2 ».",
+     r"👀  « \1 » n'a pas fonctionné, je suis passé automatiquement à "
+     r"« \2 ».",
      r"👀  «\1» no funcionó, así que cambié automáticamente a «\2»."),
     (r"Picked because (.+)\.", r"Choisie parce que \1.",
      r"Elegida porque \1."),
@@ -34909,33 +37267,33 @@ I18N_PATTERNS = [
     (r"([\d,]+) open connections", r"\1 connexions ouvertes",
      r"\1 conexiones abiertas"),
     (r"1 open connection", r"1 connexion ouverte", r"1 conexión abierta"),
-    (r"Network: (.+)\.", r"Réseau : \1.", r"Red: \1."),
+    (r"Network: (.+)\.", r"Réseau : \1.", r"Red: \1."),
     (r"🔵 QUIET MODE — “(.+)” is a network you haven't marked as yours, so "
      r"MiniWireshark is only listening and sends nothing\.",
-     r"🔵 MODE DISCRET — « \1 » est un réseau que vous n'avez pas marqué "
-     r"comme le vôtre : MiniWireshark écoute seulement et n'envoie rien.",
+     r"🔵 MODE DISCRET — « \1 » est un réseau que vous n'avez pas marqué "
+     r"comme le vôtre : MiniWireshark écoute seulement et n'envoie rien.",
      r"🔵 MODO SILENCIOSO — «\1» es una red que no ha marcado como suya, así "
      r"que MiniWireshark solo escucha y no envía nada."),
     (r"it has a usable address \((.+)\)", r"elle a une adresse utilisable "
      r"(\1)", r"tiene una dirección utilizable (\1)"),
     # ---- V5.0.2
     (r"Welcome to MiniWireshark ([\d.]+)!",
-     r"Bienvenue dans MiniWireshark \1 !",
+     r"Bienvenue dans MiniWireshark \1 !",
      r"¡Bienvenido a MiniWireshark \1!"),
     # ---- V5.0.1: health info block and runtime status, line by line
-    (r"Network card : ([^\n]*)", r"Carte réseau   : \1", r"Tarjeta de red : \1"),
-    (r"This computer: ([^\n]*)", r"Cet ordinateur : \1", r"Este equipo    : \1"),
-    (r"Subnet\(s\)    : ([^\n]*)", r"Sous-réseau(x) : \1",
+    (r"Network card : ([^\n]*)", r"Carte réseau   : \1", r"Tarjeta de red : \1"),
+    (r"This computer: ([^\n]*)", r"Cet ordinateur : \1", r"Este equipo    : \1"),
+    (r"Subnet\(s\)    : ([^\n]*)", r"Sous-réseau(x) : \1",
      r"Subred(es)     : \1"),
-    (r"Router       : ([^\n]*)", r"Box / routeur  : \1", r"Router         : \1"),
-    (r"DNS servers  : ([^\n]*)", r"Serveurs DNS   : \1",
+    (r"Router       : ([^\n]*)", r"Box / routeur  : \1", r"Router         : \1"),
+    (r"DNS servers  : ([^\n]*)", r"Serveurs DNS   : \1",
      r"Servidores DNS : \1"),
-    (r"IPv6 prefix  : ([^\n]*)", r"Préfixe IPv6   : \1",
+    (r"IPv6 prefix  : ([^\n]*)", r"Préfixe IPv6   : \1",
      r"Prefijo IPv6   : \1"),
-    (r"Why this card: ([^\n]*)", r"Pourquoi cette carte : {t1}",
+    (r"Why this card: ([^\n]*)", r"Pourquoi cette carte : {t1}",
      r"Por qué esta tarjeta: {t1}"),
-    (r"Wi-Fi        : ([^\n]*)", r"Wi-Fi          : \1", r"Wi-Fi          : \1"),
-    (r"Switch port  : ([^\n]*)", r"Port du switch : \1",
+    (r"Wi-Fi        : ([^\n]*)", r"Wi-Fi          : \1", r"Wi-Fi          : \1"),
+    (r"Switch port  : ([^\n]*)", r"Port du switch : \1",
      r"Puerto del switch: \1"),
     (r"Running on Python (\S+) \((.+)\) — the Python that started "
      r"MiniWireshark\. It is never modified\.",
@@ -34947,20 +37305,20 @@ I18N_PATTERNS = [
      r"Exécuté avec le Python géré de MiniWireshark \1 (\2).",
      r"Ejecutándose con el Python gestionado de MiniWireshark \1 (\2)."),
     (r"Private packages folder \((.+)\): empty",
-     r"Dossier des paquets privés (\1) : vide",
+     r"Dossier des paquets privés (\1) : vide",
      r"Carpeta de paquetes privados (\1): vacía"),
     (r"Private packages folder \((.+)\): (.+)",
-     r"Dossier des paquets privés (\1) : \2",
+     r"Dossier des paquets privés (\1) : \2",
      r"Carpeta de paquetes privados (\1): \2"),
     # ---- V5.0.1
     (r"What's new in (\d+\.\d+)", r"Nouveautés de la \1",
      r"Novedades de la \1"),
     (r"“(.+)” is not a packet number\.",
-     r"« \1 » n'est pas un numéro de paquet.",
+     r"« \1 » n'est pas un numéro de paquet.",
      r"«\1» no es un número de paquete."),
     (r"Saved connection #(\d+) to (.+?) \(redacted: mail, web or login "
      r"protocol\)\.",
-     r"Connexion n° \1 enregistrée dans \2 (masquée : messagerie, web ou "
+     r"Connexion n° \1 enregistrée dans \2 (masquée : messagerie, web ou "
      r"protocole de connexion).",
      r"Conexión n.º \1 guardada en \2 (ocultada: correo, web o protocolo "
      r"de inicio de sesión)."),
@@ -34999,12 +37357,12 @@ I18N_PATTERNS = [
      r"Cartes réseau redétectées (\1 trouvées).",
      r"Tarjetas de red detectadas de nuevo (\1 encontradas)."),
     (r"Step (\d+) of (\d+)", r"Étape \1 sur \2", r"Paso \1 de \2"),
-    (r"Examples:(\s+.+)", r"Exemples :\1", r"Ejemplos:\1"),
+    (r"Examples:(\s+.+)", r"Exemples :\1", r"Ejemplos:\1"),
     # explanations built from live measurements
-    (r"What to try: (.+)", "À essayer : {t1}", "Qué probar: {t1}"),
-    (r"For: (.+)", "Pour : {t1}", "A favor: {t1}"),
-    (r"Against: (.+)", "Contre : {t1}", "En contra: {t1}"),
-    (r"Likely culprit: (.+?) — (.+)", "Cause probable : {t1} — {t2}",
+    (r"What to try: (.+)", "À essayer : {t1}", "Qué probar: {t1}"),
+    (r"For: (.+)", "Pour : {t1}", "A favor: {t1}"),
+    (r"Against: (.+)", "Contre : {t1}", "En contra: {t1}"),
+    (r"Likely culprit: (.+?) — (.+)", "Cause probable : {t1} — {t2}",
      "Causa probable: {t1} — {t2}"),
     (r"Signal (-?\d+) dBm \((\w+)\)", r"Signal \1 dBm ({t2})",
      r"Señal \1 dBm ({t2})"),
@@ -35022,10 +37380,10 @@ I18N_PATTERNS = [
     (r"Discovering your network … (.+)", "Découverte de votre réseau … {t1}",
      "Descubriendo su red … {t1}"),
     (r"(.+): not downloaded \(get it in Components\)",
-     "{t1} : non téléchargé (à obtenir dans Composants)",
+     "{t1} : non téléchargé (à obtenir dans Composants)",
      "{t1}: no descargado (consígalo en Componentes)"),
-    (r"(.+): off", "{t1} : désactivé", "{t1}: desactivado"),
-    (r"(.+): ready \((.+)\)", "{t1} : prêt (\\2)", "{t1}: listo (\\2)"),
+    (r"(.+): off", "{t1} : désactivé", "{t1}: desactivado"),
+    (r"(.+): ready \((.+)\)", "{t1} : prêt (\\2)", "{t1}: listo (\\2)"),
     (r"📂  OFFLINE CAPTURE — not live\. You're looking at packets from a "
      r"file\.   \[(.+)\]",
      r"📂  CAPTURE HORS LIGNE — pas en direct. Vous regardez des paquets "
@@ -35037,24 +37395,24 @@ I18N_PATTERNS = [
     (r"📂  OFFLINE CAPTURE — finished reading (\d+ packets?) from (.+?)"
      r"( \(stopped early\))?\. Router identified from the capture "
      r"\(likely\): (\S+)\. Nothing here is live\.( .+)?",
-     r"📂  CAPTURE HORS LIGNE — lecture terminée : {t1} de \2{t3}. Box "
-     r"identifiée dans la capture (probable) : \4. Rien n'est en "
+     r"📂  CAPTURE HORS LIGNE — lecture terminée : {t1} de \2{t3}. Box "
+     r"identifiée dans la capture (probable) : \4. Rien n'est en "
      r"direct.{t5}",
      r"📂  CAPTURA SIN CONEXIÓN — lectura terminada: {t1} de \2{t3}. "
      r"Router identificado en la captura (probable): \4. Nada es en "
      r"directo.{t5}"),
     (r"📂  OFFLINE CAPTURE — finished reading (\d+ packets?) from (.+?)"
      r"( \(stopped early\))?\.\s+Nothing here is live\.( .+)?",
-     r"📂  CAPTURE HORS LIGNE — lecture terminée : {t1} de \2{t3}. Rien "
+     r"📂  CAPTURE HORS LIGNE — lecture terminée : {t1} de \2{t3}. Rien "
      r"n'est en direct.{t4}",
      r"📂  CAPTURA SIN CONEXIÓN — lectura terminada: {t1} de \2{t3}. "
      r"Nada es en directo.{t4}"),
     (r"📂 Offline capture: (.+) — (\d+ packets?) \(not live\)",
-     r"📂 Capture hors ligne : \1 — {t2} (pas en direct)",
+     r"📂 Capture hors ligne : \1 — {t2} (pas en direct)",
      r"📂 Captura sin conexión: \1 — {t2} (no en directo)"),
     (r"Stopped reading the file: (.+?)\. The file may be damaged, or it "
      r"isn't a pcap/pcapng capture\.",
-     r"Lecture du fichier arrêtée : {t1}. Le fichier est peut-être "
+     r"Lecture du fichier arrêtée : {t1}. Le fichier est peut-être "
      r"endommagé, ou ce n'est pas une capture pcap/pcapng.",
      r"Se dejó de leer el archivo: {t1}. Puede que el archivo esté dañado "
      r"o que no sea una captura pcap/pcapng."),
@@ -35063,7 +37421,7 @@ I18N_PATTERNS = [
      r"un paquete dice tener \1 bytes, más que cualquier paquete real"),
     (r"\(Not live\) (.+)", "(Pas en direct) {t1}", "(No en directo) {t1}"),
     (r"Imported capture\. Blind spots: (.+)\.  \(click for details\)",
-     "Capture importée. Angles morts : {t1}.  (cliquez pour les détails)",
+     "Capture importée. Angles morts : {t1}.  (cliquez pour les détails)",
      "Captura importada. Puntos ciegos: {t1}.  (clic para detalles)"),
     (r"(\d+) new devices? · (\d+) new websites? · (\d+) devices? left · "
      r"(\d+) warnings?  \(click for details\)",
@@ -35075,7 +37433,7 @@ I18N_PATTERNS = [
      r"\1 mostrados de \2"),
     (r"⚡ Full Power (\d+) %", r"⚡ Pleine puissance \1 %",
      r"⚡ Máxima potencia \1 %"),
-    (r"encrypted (\d+) of (\d+)", r"chiffrées : \1 sur \2",
+    (r"encrypted (\d+) of (\d+)", r"chiffrées : \1 sur \2",
      r"cifradas: \1 de \2"),
     (r"(\d+) failed login\(s\)", r"\1 connexion(s) échouée(s)",
      r"\1 inicio(s) de sesión fallido(s)"),
@@ -35089,10 +37447,10 @@ I18N_PATTERNS = [
      r"\1 de \2 conexiones se reiniciaron (\3 %). Algunos reinicios son "
      r"normales."),
     (r"(\d+) DHCP servers answered: (.+)\.",
-     r"\1 serveurs DHCP ont répondu : \2.",
+     r"\1 serveurs DHCP ont répondu : \2.",
      r"\1 servidores DHCP respondieron: \2."),
     (r"(\d+) address\(es\) claimed by more than one device: (.+)\.",
-     r"\1 adresse(s) revendiquée(s) par plusieurs appareils : \2.",
+     r"\1 adresse(s) revendiquée(s) par plusieurs appareils : \2.",
      r"\1 dirección(es) reclamada(s) por más de un dispositivo: \2."),
     (r"([\d,]+) exchanges · double-click to open the first packet",
      r"\1 échanges · double-cliquez pour ouvrir le premier paquet",
@@ -35127,18 +37485,18 @@ I18N_PATTERNS = [
      r"graphique pour ouvrir les paquets de ce moment.",
      r"\1 paquetes en memoria, \2 s por punto. Doble clic en el gráfico "
      r"para abrir los paquetes de ese momento."),
-    (r"(.+?)   \(limit: (.+)\)", "\\1   (limite : {t2})",
+    (r"(.+?)   \(limit: (.+)\)", "\\1   (limite : {t2})",
      "\\1   (límite: {t2})"),
     (r"(\d+) optional data sources? in use, (\d+) private packages?; (.+) "
      r"of downloaded data\. Updates: (.+)\.",
      "\\1 source(s) de données facultative(s) utilisée(s), \\2 paquet(s) "
-     "privé(s) ; \\3 de données téléchargées. Mises à jour : {t4}.",
+     "privé(s) ; \\3 de données téléchargées. Mises à jour : {t4}.",
      "\\1 fuente(s) de datos opcional(es) en uso, \\2 paquete(s) "
      "privado(s); \\3 de datos descargados. Actualizaciones: {t4}."),
-    (r"Device: (.+)", r"Appareil : \1", r"Dispositivo: \1"),
-    (r"Mail session: (.+)", r"Session de courrier : \1",
+    (r"Device: (.+)", r"Appareil : \1", r"Dispositivo: \1"),
+    (r"Mail session: (.+)", r"Session de courrier : \1",
      r"Sesión de correo: \1"),
-    (r"Based on: (.+)", "D'après : {t1}", "Según: {t1}"),
+    (r"Based on: (.+)", "D'après : {t1}", "Según: {t1}"),
     (r"(High|Medium|Low|Unconfirmed) \(score (\d+)/100\)\. (.+)",
      "{t1} (score \\2/100). {t3}", "{t1} (puntuación \\2/100). {t3}"),
     (r"(High|Medium|Low|Unconfirmed) \(score (\d+)/100\)\.",
@@ -35149,32 +37507,32 @@ I18N_PATTERNS = [
      "\\1 — {t2} (posible)."),
     (r"(.+) — (.+)\.", "{t1} — {t2}.", "{t1} — {t2}."),
     (r"MAC: (\S+)  \(private / randomized address\)",
-     r"MAC : \1  (adresse privée / aléatoire)",
+     r"MAC : \1  (adresse privée / aléatoire)",
      r"MAC: \1  (dirección privada / aleatoria)"),
-    (r"MAC: (.+)", r"MAC : \1", r"MAC: \1"),
-    (r"IP: (.+)", r"IP : \1", r"IP: \1"),
-    (r"Vendor: (.+?) \(from (.+)\)", "Fabricant : \\1 (source : {t2})",
+    (r"MAC: (.+)", r"MAC : \1", r"MAC: \1"),
+    (r"IP: (.+)", r"IP : \1", r"IP: \1"),
+    (r"Vendor: (.+?) \(from (.+)\)", "Fabricant : \\1 (source : {t2})",
      "Fabricante: \\1 (fuente: {t2})"),
-    (r"Vendor: (.+)", "Fabricant : {t1}", "Fabricante: {t1}"),
+    (r"Vendor: (.+)", "Fabricant : {t1}", "Fabricante: {t1}"),
     (r"First seen: (.+?)    Last seen: (.+)",
-     r"Vu la première fois : \1    Vu la dernière fois : \2",
+     r"Vu la première fois : \1    Vu la dernière fois : \2",
      r"Visto por primera vez: \1    Visto por última vez: \2"),
-    (r"Status: (.+)", "État : {t1}", "Estado: {t1}"),
+    (r"Status: (.+)", "État : {t1}", "Estado: {t1}"),
     (r"Sent: (.+?) \((\d+) packets\)    Received: (.+)",
-     r"Envoyé : \1 (\2 paquets)    Reçu : \3",
+     r"Envoyé : \1 (\2 paquets)    Reçu : \3",
      r"Enviado: \1 (\2 paquetes)    Recibido: \3"),
-    (r"Local: (.+?)    Internet: (.+)", r"Local : \1    Internet : \2",
+    (r"Local: (.+?)    Internet: (.+)", r"Local : \1    Internet : \2",
      r"Local: \1    Internet: \2"),
-    (r"Online:  (.+?)–(.+?) \((.+)\)", "En ligne :  \\1–{t2} (\\3)",
+    (r"Online:  (.+?)–(.+?) \((.+)\)", "En ligne :  \\1–{t2} (\\3)",
      "En línea:  \\1–{t2} (\\3)"),
-    (r"Offline: (.+?)–(.+?) \((.+)\)", r"Hors ligne : \1–\2 (\3)",
+    (r"Offline: (.+?)–(.+?) \((.+)\)", r"Hors ligne : \1–\2 (\3)",
      r"Desconectado: \1–\2 (\3)"),
     (r"Offline since (.+)", r"Hors ligne depuis \1",
      r"Desconectado desde \1"),
     (r"Its own Internet connections are visible here \((\d+) seen\), so "
      r"this computer sees its traffic \(a mirrored port, a hub, or it is "
      r"this computer's router path\)\.",
-     r"Ses propres connexions Internet sont visibles ici (\1 vues) : cet "
+     r"Ses propres connexions Internet sont visibles ici (\1 vues) : cet "
      r"ordinateur voit donc son trafic (port miroir, concentrateur, ou il "
      r"passe par cet ordinateur).",
      r"Sus propias conexiones a Internet se ven aquí (\1 vistas): este "
@@ -35185,14 +37543,14 @@ I18N_PATTERNS = [
      r"minute\. Usual hours: (.+)\.",
      r"Appris sur \1 minute(s) d'activité. Envoie en général \2/min et "
      r"reçoit \3/min, en parlant à environ \4 hôtes Internet par minute. "
-     r"Heures habituelles : \5.",
+     r"Heures habituelles : \5.",
      r"Aprendido en \1 minuto(s) de actividad. Suele enviar \2/min y "
-     r"recibir \3/min, hablando con unos \4 hosts de Internet por minuto. "
+     r"recibir \3/min, hablando con unos \4 equipos de Internet por minuto. "
      r"Horas habituales: \5."),
     (r"(\d+) attempt\(s\) using (.+?): (\d+) accepted, (\d+) refused\. A "
      r"login was sent before the connection was encrypted\. Passwords and "
      r"login data are never read\.",
-     r"\1 tentative(s) avec \2 : \3 acceptée(s), \4 refusée(s). Une "
+     r"\1 tentative(s) avec \2 : \3 acceptée(s), \4 refusée(s). Une "
      r"connexion a été envoyée avant le chiffrement. Les mots de passe et "
      r"les données de connexion ne sont jamais lus.",
      r"\1 intento(s) con \2: \3 aceptado(s), \4 rechazado(s). Se envió un "
@@ -35200,7 +37558,7 @@ I18N_PATTERNS = [
      r"inicio de sesión nunca se leen."),
     (r"(\d+) attempt\(s\) using (.+?): (\d+) accepted, (\d+) refused\. "
      r"Passwords and login data are never read\.",
-     r"\1 tentative(s) avec \2 : \3 acceptée(s), \4 refusée(s). Les mots "
+     r"\1 tentative(s) avec \2 : \3 acceptée(s), \4 refusée(s). Les mots "
      r"de passe et les données de connexion ne sont jamais lus.",
      r"\1 intento(s) con \2: \3 aceptado(s), \4 rechazado(s). Las "
      r"contraseñas y los datos de inicio de sesión nunca se leen."),
@@ -35219,17 +37577,17 @@ I18N_PATTERNS = [
      r"\1 a demandé à \2 l'adresse de \3 (DNS).",
      r"\1 pidió a \2 la dirección de \3 (DNS)."),
     (r"(.+) answered the name lookup for (.+?): (.+)\. \(DNS\)",
-     "\\1 a répondu à la recherche de \\2 : {t3}. (DNS)",
+     "\\1 a répondu à la recherche de \\2 : {t3}. (DNS)",
      "\\1 respondió a la búsqueda de \\2: {t3}. (DNS)"),
     (r"(.+) started an encrypted connection \(TLS\) to (.+); the site name "
      r"is visible, the content will not be\.",
-     r"\1 a ouvert une connexion chiffrée (TLS) vers \2 ; le nom du site "
+     r"\1 a ouvert une connexion chiffrée (TLS) vers \2 ; le nom du site "
      r"est visible, pas le contenu.",
      r"\1 inició una conexión cifrada (TLS) con \2; el nombre del sitio se "
      r"ve, el contenido no."),
     (r"Encrypted data between (.+) and (.+) \(TLS\); the content is not "
      r"visible\.",
-     r"Données chiffrées entre \1 et \2 (TLS) ; le contenu n'est pas "
+     r"Données chiffrées entre \1 et \2 (TLS) ; le contenu n'est pas "
      r"visible.",
      r"Datos cifrados entre \1 y \2 (TLS); el contenido no se ve."),
     (r"(.+) asked (.+) for (.+) over plain HTTP \(not encrypted\)\.",
@@ -35262,7 +37620,7 @@ I18N_PATTERNS = [
     # V5 teach-once device types
     (r"What is (.+?)\? Look-alike devices will get the same suggestion "
      r"\(learned on this computer only\)\.",
-     r"Qu'est-ce que \1 ? Les appareils semblables recevront la même "
+     r"Qu'est-ce que \1 ? Les appareils semblables recevront la même "
      r"suggestion (apprise sur cet ordinateur uniquement).",
      r"¿Qué es \1? Los dispositivos parecidos recibirán la misma "
      r"sugerencia (aprendida solo en este equipo)."),
@@ -35274,26 +37632,32 @@ I18N_PATTERNS = [
      r"Se analizó cada paquete recibido (\1)"),
     (r"Every packet received was analysed \(([\d,]+)\); the operating "
      r"system's own drops are not reported by this capture method",
-     r"Chaque paquet reçu a été analysé (\1) ; les pertes du système "
+     r"Chaque paquet reçu a été analysé (\1) ; les pertes du système "
      r"lui-même ne sont pas signalées par cette méthode de capture",
      r"Se analizó cada paquete recibido (\1); esta forma de captura no "
      r"informa de los descartes del propio sistema"),
-    (r"Not everything: (.+)", "Pas tout : {t1}", "No todo: {t1}"),
-    (r"Detection alone suggests: (.+)", "La détection seule suggère : {t1}",
+    (r"Not everything: (.+)", "Pas tout : {t1}", "No todo: {t1}"),
+    (r"Detection alone suggests: (.+)", "La détection seule suggère : {t1}",
      "La detección por sí sola sugiere: {t1}"),
     (r"Set the type of (.+?): (.+?) → (.+)",
-     "Type de {t1} défini : {t2} → {t3}",
+     "Type de {t1} défini : {t2} → {t3}",
      "Tipo de {t1} definido: {t2} → {t3}"),
     (r"Typical lookup (\d+) ms over (\d+) lookups",
      r"Recherche habituelle \1 ms sur \2 recherches",
      r"Búsqueda típica \1 ms en \2 búsquedas"),
+    (r"Typical lookup (\d+) ms, (\d+)% failed",      # es: "0 %"
+     r"Recherche habituelle \1 ms, \2 % en échec",
+     r"Búsqueda típica \1 ms, \2 % fallidas"),
     (r"Typical lookup (\d+) ms, (\S+) failed",
      r"Recherche habituelle \1 ms, \2 en échec",
      r"Búsqueda típica \1 ms, \2 fallidas"),
     (r"Typical lookup (\d+) ms", r"Recherche habituelle \1 ms",
      r"Búsqueda típica \1 ms"),
+    (r"Typical lookup (\d+) ms over (\d+) recent lookups?; (\d+)% failed\.",
+     r"Recherche habituelle \1 ms sur \2 recherches récentes ; \3 % en échec.",
+     r"Búsqueda típica \1 ms en \2 búsquedas recientes; \3 % fallidas."),
     (r"Typical lookup (\d+) ms over (\d+) recent lookups?; (\S+) failed\.",
-     r"Recherche habituelle \1 ms sur \2 recherches récentes ; \3 en échec.",
+     r"Recherche habituelle \1 ms sur \2 recherches récentes ; \3 en échec.",
      r"Búsqueda típica \1 ms en \2 búsquedas recientes; \3 fallidas."),
     (r"Connections take (\d+) ms to open",
      r"Les connexions mettent \1 ms à s'ouvrir",
@@ -35318,7 +37682,7 @@ I18N_PATTERNS = [
      r"{t1} usó \2 en los últimos \3 (\4 de lo que veo)."),
     (r"Data is arriving from the Internet \((.+) so far\), so it's "
      r"reachable\.",
-     r"Des données arrivent d'Internet (\1 jusqu'ici) : il est joignable.",
+     r"Des données arrivent d'Internet (\1 jusqu'ici) : il est joignable.",
      r"Llegan datos de Internet (\1 hasta ahora), así que es accesible."),
     (r"Your router \((.+)\) is visible on the network \(passive\)\.",
      r"Votre box (\1) est visible sur le réseau (passif).",
@@ -35345,7 +37709,7 @@ I18N_PATTERNS = [
     (r"(\d+) min ago", r"il y a \1 min", r"hace \1 min"),
     (r"(\d+) h ago", r"il y a \1 h", r"hace \1 h"),
     (r"(\d+) d ago", r"il y a \1 j", r"hace \1 d"),
-    (r"No rows match “(.+)”\.", r"Aucune ligne ne correspond à « \1 ».",
+    (r"No rows match “(.+)”\.", r"Aucune ligne ne correspond à « \1 ».",
      r"Ninguna fila coincide con «\1»."),
     (r"(\d[\d,]*) new since you last looked",
      r"\1 nouveaux depuis votre dernière visite",
@@ -35358,7 +37722,7 @@ I18N_PATTERNS = [
      r"Deshacer — se perderán los últimos \1 s"),
     (r"This device was merged into (.+)\.", r"Cet appareil a été fusionné "
      r"avec \1.", r"Este dispositivo se fusionó con \1."),
-    (r"Internet host: (.+)", r"Hôte Internet : \1",
+    (r"Internet host: (.+)", r"Hôte Internet : \1",
      r"Equipo de Internet: \1"),
     (r"Paused while the pointer is over the list — move it away to resume "
      r"\((\d+) waiting\)",
@@ -35371,7 +37735,7 @@ I18N_PATTERNS = [
      r"Habituellement en ligne \1 (appris sur \2 minutes actives).",
      r"Normalmente conectado \1 (aprendido en \2 minutos activos)."),
     (r"Usual hours: still learning \((\d+) of 30 active minutes\)\.",
-     r"Heures habituelles : encore en apprentissage (\1 sur 30 minutes "
+     r"Heures habituelles : encore en apprentissage (\1 sur 30 minutes "
      r"actives).",
      r"Horario habitual: todavía aprendiendo (\1 de 30 minutos activos)."),
     (r"Talks mostly to (.+)\.", r"Communique surtout avec \1.",
@@ -35384,14 +37748,14 @@ I18N_PATTERNS = [
     (r"Reportedly talks mostly to (.+)\.",
      r"Communiquerait surtout avec \1.",
      r"Según lo informado, habla sobre todo con \1."),
-    (r"New today: 1 website\.", r"Nouveau aujourd'hui : 1 site web.",
+    (r"New today: 1 website\.", r"Nouveau aujourd'hui : 1 site web.",
      r"Nuevo hoy: 1 sitio web."),
     (r"New today: (\d+) websites\.",
-     r"Nouveaux aujourd'hui : \1 sites web.",
+     r"Nouveaux aujourd'hui : \1 sites web.",
      r"Nuevos hoy: \1 sitios web."),
-    (r"1 open alert: (.+)", r"1 alerte ouverte : \1",
+    (r"1 open alert: (.+)", r"1 alerte ouverte : \1",
      r"1 alerta abierta: \1"),
-    (r"(\d+) open alerts: (.+)", r"\1 alertes ouvertes : \2",
+    (r"(\d+) open alerts: (.+)", r"\1 alertes ouvertes : \2",
      r"\1 alertas abiertas: \2"),
 ] + [
     # first seen: today / on a date × this session / in this file
@@ -35414,12 +37778,12 @@ I18N_PATTERNS = [
          r"Desconectado desde las \1", 1))
     for off, offf, offe in (
         ("", "", ""),
-        ("; offline once today", " ; hors ligne une fois aujourd'hui",
+        ("; offline once today", " ; hors ligne une fois aujourd'hui",
          "; desconectado una vez hoy"),
-        ("; offline twice today", " ; hors ligne deux fois aujourd'hui",
+        ("; offline twice today", " ; hors ligne deux fois aujourd'hui",
          "; desconectado dos veces hoy"),
         (r"; offline (\d+) times today",
-         r" ; hors ligne \%d fois aujourd'hui" % (n + 1),
+         r" ; hors ligne \%d fois aujourd'hui" % (n + 1),
          r"; desconectado \%d veces hoy" % (n + 1)))
 ] + [
     (r"(\d+)\. (.+)", None, None),         # numbered title: translate rest
@@ -35428,15 +37792,15 @@ I18N_PATTERNS = [
 # "Offline since …" would take them (the sort keeps the rest in order)
 # 5.1.2: the Security page's sentences with values in them
 I18N_PATTERNS += [
-    (r"Your router is at (\S+)\. Your traffic to the Internet normally goes "
-     r"through it\.", r"Votre box est à l'adresse \1. Votre trafic vers "
-     r"Internet passe normalement par elle.", r"Su router está en \1. Su "
+    (r"Your router \((\S+)\) looks normal\. Your traffic to the Internet normally goes "
+     r"through it\.", r"Votre box (\1) semble normale. Votre trafic vers "
+     r"Internet passe normalement par elle.", r"Su router (\1) parece normal. Su "
      r"tráfico hacia Internet pasa normalmente por él."),
-    (r"Your router is at (\S+)\. Your traffic to the Internet normally goes "
+    (r"Your router \((\S+)\) looks normal\. Your traffic to the Internet normally goes "
      r"through it \(a VPN is in use, so some of it goes through the VPN "
-     r"first\)\.", r"Votre box est à l'adresse \1. Votre trafic vers "
+     r"first\)\.", r"Votre box (\1) semble normale. Votre trafic vers "
      r"Internet passe normalement par elle (un VPN est utilisé, donc une "
-     r"partie passe d'abord par le VPN).", r"Su router está en \1. Su "
+     r"partie passe d'abord par le VPN).", r"Su router (\1) parece normal. Su "
      r"tráfico hacia Internet pasa normalmente por él (hay una VPN en uso, "
      r"así que una parte pasa antes por la VPN)."),
     (r"It is the box that connects your home to the Internet\. Its settings "
@@ -35460,10 +37824,10 @@ I18N_PATTERNS += [
      r"de su Wi-Fi que se hace pasar por el router para ver su tráfico."),
     (r"(\d+) local address\(es\) have answered from more than one device: "
      r"(.+)\.", r"\1 adresse(s) locale(s) ont répondu depuis plus d'un "
-     r"appareil : \2.", r"\1 dirección(es) local(es) han respondido desde "
+     r"appareil : \2.", r"\1 dirección(es) local(es) han respondido desde "
      r"más de un dispositivo: \2."),
     (r"(\d+) different devices are handing out IP addresses: (.+)\.",
-     r"\1 appareils différents distribuent des adresses IP : \2.",
+     r"\1 appareils différents distribuent des adresses IP : \2.",
      r"\1 dispositivos distintos reparten direcciones IP: \2."),
     (r"Your router \((\S+)\) is the one handing out addresses\. Normal "
      r"setup\.", r"C'est votre box (\1) qui distribue les adresses. "
@@ -35491,8 +37855,8 @@ I18N_PATTERNS += [
     (r"I saw (\d+) unencrypted \(http://\) web requests\.",
      r"J'ai vu \1 requêtes web non chiffrées (http://).",
      r"He visto \1 peticiones web sin cifrar (http://)."),
-    (r"Examples: (.+)", r"Exemples : \1", r"Ejemplos: \1"),
-    (r"Seen: (.+)", r"Vu : \1", r"Visto: \1"),
+    (r"Examples: (.+)", r"Exemples : \1", r"Ejemplos: \1"),
+    (r"Seen: (.+)", r"Vu : \1", r"Visto: \1"),
     (r"Visibility is reduced because (.+)\.",
      r"La visibilité est réduite car \1.",
      r"La visibilidad es menor porque \1."),
@@ -35509,18 +37873,15 @@ I18N_PATTERNS += [
      r"\1 dispositivo(s) no se pudieron identificar."),
     (r"(\d+) program\(s\) on this computer can be reached from the "
      r"network:", r"\1 programme(s) de cet ordinateur sont joignables "
-     r"depuis le réseau :", r"\1 programa(s) de este ordenador son "
+     r"depuis le réseau :", r"\1 programa(s) de este equipo son "
      r"accesibles desde la red:"),
     (r"(.+) — (\S+) port (\d+)", r"\1 — \2 port \3", r"\1 — \2 puerto \3"),
     (r"Your router forwards (\d+) port\(s\) from the Internet into your "
      r"network:", r"Votre box redirige \1 port(s) d'Internet vers votre "
-     r"réseau :", r"Su router redirige \1 puerto(s) de Internet a su "
+     r"réseau :", r"Su router redirige \1 puerto(s) de Internet a su "
      r"red:"),
     (r"Checked (\d.+)\.", r"Vérifié \1.", r"Comprobado \1."),
-    (r"I've seen (\d+) packets, (\d+) device\(s\), and (\d+) "
-     r"website\(s\)\.", r"J'ai vu \1 paquets, \2 appareil(s) et \3 "
-     r"site(s) web.", r"He visto \1 paquetes, \2 dispositivo(s) y \3 "
-     r"sitio(s) web."),
+    (r"I've seen (.+) and (.+)\.", r"J'ai vu \1 et \2.", r"He visto \1 y \2."),
 ]
 # 5.1.2: the Inspector's claims with values in them
 I18N_PATTERNS += [
@@ -35534,9 +37895,9 @@ I18N_PATTERNS += [
     (r"↑(\S+ \S+) ↓(\S+ \S+) · (\d+) packets · (.+)",
      r"↑\1 ↓\2 · \3 paquets · \4", r"↑\1 ↓\2 · \3 paquetes · \4"),
     (r"🔗 Connection #(\d+)", r"🔗 Connexion n° \1", r"🔗 Conexión n.º \1"),
-    (r"Confidence: (\S+)\. (.+)", r"Confiance : {t1}. {t2}",
+    (r"Confidence: (\S+)\. (.+)", r"Confiance : {t1}. {t2}",
      r"Confianza: {t1}. {t2}"),
-    (r"From (.+); an estimate\.", r"D'après \1 ; une estimation.",
+    (r"From (.+); an estimate\.", r"D'après \1 ; une estimation.",
      r"Según \1; una estimación."),
 ]
 # 5.3.4 (MC5): what the baseline learned, and its state
@@ -35552,39 +37913,39 @@ I18N_PATTERNS += [
      r"Conoce este dispositivo (\1 días)"),
     (r"During the day \(07:00–23:00\): usually sends (.+?)/min and "
      r"receives (.+?)/min \((\d+) active minutes\)\.",
-     r"En journée (07:00–23:00) : envoie en général \1/min et reçoit "
+     r"En journée (07:00–23:00) : envoie en général \1/min et reçoit "
      r"\2/min (\3 minutes actives).",
      r"De día (07:00–23:00): suele enviar \1/min y recibir \2/min "
      r"(\3 minutos activos)."),
     (r"At night \(23:00–07:00\): usually sends (.+?)/min and "
      r"receives (.+?)/min \((\d+) active minutes\)\.",
-     r"La nuit (23:00–07:00) : envoie en général \1/min et reçoit "
+     r"La nuit (23:00–07:00) : envoie en général \1/min et reçoit "
      r"\2/min (\3 minutes actives).",
      r"De noche (23:00–07:00): suele enviar \1/min y recibir \2/min "
      r"(\3 minutos activos)."),
     (r"During the day \(07:00–23:00\): not active yet\.",
-     r"En journée (07:00–23:00) : pas encore actif.",
+     r"En journée (07:00–23:00) : pas encore actif.",
      r"De día (07:00–23:00): todavía no activo."),
     (r"At night \(23:00–07:00\): not active yet\. Its first busy minute "
      r"there is compared with what is usual for its kind\.",
-     r"La nuit (23:00–07:00) : pas encore actif. Sa première minute "
+     r"La nuit (23:00–07:00) : pas encore actif. Sa première minute "
      r"chargée y est comparée à ce qui est habituel pour ce type "
      r"d'appareil.",
      r"De noche (23:00–07:00): todavía no activo. Su primer minuto con "
      r"actividad se compara con lo habitual para su tipo de dispositivo."),
     (r"(.+) used a new service: (.+)",
-     r"\1 a utilisé un nouveau service : \2",
+     r"\1 a utilisé un nouveau service : \2",
      r"\1 usó un servicio nuevo: \2"),
     # 5.3.4 (M9): unusual activity, own blocklist, logins in plain text
     (r"(\d+) things are unusual: see both readings\.",
-     r"\1 choses sont inhabituelles : voyez les deux lectures.",
+     r"\1 choses sont inhabituelles : voyez les deux lectures.",
      r"\1 cosas son inusuales: vea las dos lecturas."),
     (r"(\d+) findings", r"\1 constats", r"\1 hallazgos"),
     (r"(\d+) more findings in the Alerts tab\.",
      r"\1 constats de plus dans l'onglet Alertes.",
      r"\1 hallazgos más en la pestaña Alertas."),
     (r"(.+): login sent without encryption \((.+)\)",
-     r"\1 : connexion envoyée sans chiffrement (\2)",
+     r"\1 : connexion envoyée sans chiffrement (\2)",
      r"\1: inicio de sesión enviado sin cifrar (\2)"),
     (r"A (.+) login to (.+) \(port (\d+)\) travelled as plain text\. "
      r"MiniWireshark noticed it but never reads or keeps the password\.",
@@ -35593,11 +37954,11 @@ I18N_PATTERNS += [
      r"de passe.",
      r"Un inicio de sesión \1 hacia \2 (puerto \3) viajó en texto claro. "
      r"MiniWireshark lo notó pero nunca lee ni guarda la contraseña."),
-    (r"Server on the Internet: (.+)", r"Serveur sur Internet : \1",
+    (r"Server on the Internet: (.+)", r"Serveur sur Internet : \1",
      r"Servidor en Internet: \1"),
-    (r"Server on your network: (.+)", r"Serveur sur votre réseau : \1",
+    (r"Server on your network: (.+)", r"Serveur sur votre réseau : \1",
      r"Servidor en su red: \1"),
-    (r"Kind of login: (.+)", "Type de connexion : {t1}",
+    (r"Kind of login: (.+)", "Type de connexion : {t1}",
      "Tipo de inicio de sesión: {t1}"),
     (r"(\S+) login to (.+) sent without encryption",
      r"Connexion \1 vers \2 envoyée sans chiffrement",
@@ -35609,13 +37970,13 @@ I18N_PATTERNS += [
      r"\1 envió un inicio de sesión \2 hacia \3 sin cifrar (MiniWireshark "
      r"no lee la contraseña en sí)"),
     (r"Telnet: typed text, (\d+) bytes \(hidden\)",
-     r"Telnet : texte tapé, \1 octets (masqué)",
+     r"Telnet : texte tapé, \1 octets (masqué)",
      r"Telnet: texto escrito, \1 bytes (oculto)"),
     (r"typed text, (\d+) bytes \(hidden\)",
      r"texte tapé, \1 octets (masqué)",
      r"texto escrito, \1 bytes (oculto)"),
     (r"Telnet: terminal text, (\d+) bytes \(hidden\)",
-     r"Telnet : texte du terminal, \1 octets (masqué)",
+     r"Telnet : texte du terminal, \1 octets (masqué)",
      r"Telnet: texto del terminal, \1 bytes (oculto)"),
     (r"terminal text, (\d+) bytes \(hidden\)",
      r"texte du terminal, \1 octets (masqué)",
@@ -35632,7 +37993,7 @@ I18N_PATTERNS += [
      r"liste publique",
      r"\1 contactó con una dirección de su propia lista de bloqueo y de "
      r"una lista pública"),
-    (r"In use: (.+) \(read at (\S+)\)", r"Utilisée : \1 (lue à \2)",
+    (r"In use: (.+) \(read at (\S+)\)", r"Utilisée : \1 (lue à \2)",
      r"En uso: \1 (leída a las \2)"),
     (r"([\d,]+) addresses, ([\d,]+) ranges and ([\d,]+) names",
      r"\1 adresses, \2 plages et \3 noms",
@@ -35647,7 +38008,7 @@ I18N_PATTERNS += [
      r"solo se conservaron las primeras \1 entradas"),
     (r"… and ([\d,]+) more", r"… et \1 de plus", r"… y \1 más"),
     (r"Your own blocklist could not be read: (.+) \((\w+)\)\.",
-     r"Votre propre liste de blocage n'a pas pu être lue : \1 (\2).",
+     r"Votre propre liste de blocage n'a pas pu être lue : \1 (\2).",
      r"No se pudo leer su propia lista de bloqueo: \1 (\2)."),
 ]
 _CLASS_RX = "(" + "|".join(re.escape(c) for c in DEVICE_CLASSES) + ")"
@@ -35669,6 +38030,25 @@ EVENT_PATTERNS = [
     # 5.3.4 (M16, ST-05, ST-08): feed lines that stayed English
     (r"looked up ([\w.-]+)", r"a cherché \1", r"buscó \1"),
     (r"Looking up ([\w.-]+)", r"Recherche de \1", r"Buscando \1"),
+    (r"opened a secure connection to (.+) \(HTTP/3 — the name was read from the "
+     r"connection's first packet\)",
+     r"a ouvert une connexion sécurisée à \1 (HTTP/3 — le nom a été lu dans le premier paquet de la connexion)",
+     r"abrió una conexión segura con \1 (HTTP/3 — el nombre se leyó del primer paquete de la conexión)"),
+    (r"opened a secure connection to (.+)", r"a ouvert une connexion sécurisée à \1",
+     r"abrió una conexión segura con \1"),
+    (r"looked up on the local network: (.+)", r"a cherché sur le réseau local : \1",
+     r"buscó en la red local: \1"),
+    (r"said (\S+) is at (\S+) \(Windows name\)", r"a indiqué que \1 est à \2 (nom Windows)",
+     r"indicó que \1 corresponde a \2 (nombre de Windows)"),
+    (r"said (\S+) is at (\S+) \(IPv6\)", r"a indiqué que \1 est à \2 (IPv6)",
+     r"indicó que \1 corresponde a \2 (IPv6)"),
+    (r"said (\S+) is at (\S+)", r"a indiqué que \1 est à \2", r"indicó que \1 corresponde a \2"),
+    (r"asked who has (\S+)\? Tell (\S+)", r"a demandé qui a \1 (répondre à \2)",
+     r"preguntó quién tiene \1 (avisar a \2)"),
+    (r"asked who has (\S+)\? \(IPv6\)", r"a demandé qui a \1 (IPv6)", r"preguntó quién tiene \1 (IPv6)"),
+    (r"announced itself: (.+)", r"s'est annoncé : \1", r"se anunció: \1"),
+    (r"sent an unsecured web request: (.+)", r"a envoyé une requête web non sécurisée : \1",
+     r"envió una petición web no segura: \1"),
     (r"Secure connection to (.+) \(HTTP/3 — the name was read from the "
      r"connection's first packet\)", r"Connexion sécurisée à \1 (HTTP/3 — "
      r"le nom a été lu dans le premier paquet de la connexion)",
@@ -35680,15 +38060,20 @@ EVENT_PATTERNS = [
      r"\1 corresponde a \2 (IPv6)"),
     (r"Router announcement \(IPv6\) — network (.+)", r"Annonce du routeur "
      r"(IPv6) — réseau \1", r"Anuncio del router (IPv6) — red \1"),
-    (r"Announced itself: (.+)", r"S'est annoncé : \1", r"Se anunció: \1"),
-    (r"Remote terminal \(SSH\) handshake: (.+)", r"Terminal à distance "
-     r"(SSH), début de connexion : \1", r"Terminal remoto (SSH), inicio de "
+    (r"Announced itself: (.+)", r"S'est annoncé : \1", r"Se anunció: \1"),
+    (r"Remote terminal \(SSH\) connection starting: (.+)", r"Terminal à distance "
+     r"(SSH), début de connexion : \1", r"Terminal remoto (SSH), inicio de "
      r"conexión: \1"),
     (_DHCP_WORDS + r" as “(.+)” got (\S+) for (.+)", r"{t1} en tant que "
-     r"« \2 », a obtenu \3 pour \4", r"{t1} como «\2», obtuvo \3 durante "
+     r"« \2 », a obtenu \3 pour \4", r"{t1} como «\2», obtuvo \3 durante "
      r"\4"),
-    (_DHCP_WORDS + r" as “(.+)”", r"{t1} en tant que « \2 »",
+    (_DHCP_WORDS + r" as “(.+)”", r"{t1} en tant que « \2 »",
      r"{t1} como «\2»"),
+    # a confirmation comes from the box that hands addresses out: it gave the
+    # address, it did not get one (lang-R2-10)
+    (r"confirmed got (\S+) for (.+)", r"a confirmé l'adresse \1, attribuée "
+     r"pour \2", r"confirmó la dirección \1, asignada durante \2"),
+    (r"confirmed got (\S+)", r"a confirmé l'adresse \1", r"confirmó la dirección \1"),
     (_DHCP_WORDS + r" got (\S+) for (.+)", r"{t1}, a obtenu \2 pour \3",
      r"{t1}, obtuvo \2 durante \3"),
     (_DHCP_WORDS + r" got (\S+)", r"{t1}, a obtenu \2", r"{t1}, obtuvo \2"),
@@ -35703,17 +38088,17 @@ EVENT_PATTERNS = [
     (r"At (\d\d:\d\d) an unknown program on this computer sent (.+) in one "
      r"minute", r"À \1, un programme inconnu de cet ordinateur a envoyé \2 "
      r"en une minute", r"A las \1, un programa desconocido de este "
-     r"ordenador envió \2 en un minuto"),
+     r"equipo envió \2 en un minuto"),
     (r"At (\d\d:\d\d) an unknown program on this computer received (.+) in "
      r"one minute", r"À \1, un programme inconnu de cet ordinateur a reçu "
      r"\2 en une minute", r"A las \1, un programa desconocido de este "
-     r"ordenador recibió \2 en un minuto"),
+     r"equipo recibió \2 en un minuto"),
     (r"At (\d\d:\d\d) (.+) on this computer sent (.+) in one minute",
      r"À \1, \2 sur cet ordinateur a envoyé \3 en une minute",
-     r"A las \1, \2 en este ordenador envió \3 en un minuto"),
+     r"A las \1, \2 en este equipo envió \3 en un minuto"),
     (r"At (\d\d:\d\d) (.+) on this computer received (.+) in one minute",
      r"À \1, \2 sur cet ordinateur a reçu \3 en une minute",
-     r"A las \1, \2 en este ordenador recibió \3 en un minuto"),
+     r"A las \1, \2 en este equipo recibió \3 en un minuto"),
     (r"At (\d\d:\d\d) (.+) sent (.+) in one minute",
      r"À \1, \2 a envoyé \3 en une minute",
      r"A las \1, \2 envió \3 en un minuto"),
@@ -35724,32 +38109,32 @@ EVENT_PATTERNS = [
      r"Primera visita a \1"),
 
     (r"Capture gap (.+) – (.+) \((.+), (.+)\): nothing was observed in "
-     r"that time", r"Interruption de capture \1 – \2 (\3, \4) : rien n'a "
+     r"that time", r"Interruption de capture \1 – \2 (\3, \4) : rien n'a "
      r"été observé pendant ce temps", r"Interrupción de la captura \1 – \2 "
      r"(\3, \4): no se observó nada en ese tiempo"),
-    (r"Capture restarted on “(.+)”", r"Capture relancée sur « \1 »",
+    (r"Capture restarted on “(.+)”", r"Capture relancée sur « \1 »",
      r"Captura reiniciada en «\1»"),
     (r"Capture stopped unexpectedly: (.+); retrying in (\d+)s",
-     r"La capture s'est arrêtée de façon inattendue : \1 ; nouvel essai "
+     r"La capture s'est arrêtée de façon inattendue : \1 ; nouvel essai "
      r"dans \2 s", r"La captura se detuvo de forma inesperada: \1; "
      r"reintento en \2 s"),
-    (r"Capture stopped: (.+)", r"Capture arrêtée : \1",
+    (r"Capture stopped: (.+)", r"Capture arrêtée : \1",
      r"Captura detenida: \1"),
     (r"Most Internet traffic goes to (\S+), which looks like a (.+) server",
      r"La plupart du trafic Internet va vers \1, qui ressemble à un "
      r"serveur \2", r"La mayor parte del tráfico de Internet va a \1, que "
      r"parece un servidor \2"),
     (r"New network: (.+) — Quiet Mode until you say it's yours",
-     r"Nouveau réseau : \1 — mode discret jusqu'à ce que vous disiez qu'il "
+     r"Nouveau réseau : \1 — mode discret jusqu'à ce que vous disiez qu'il "
      r"est à vous", r"Red nueva: \1 — modo silencioso hasta que diga que "
      r"es suya"),
     (r"New service on this computer: (.+) on (\S+) port (\d+) \(reachable "
-     r"from (.+)\)", r"Nouveau service sur cet ordinateur : \1 sur \2 port "
-     r"\3 (joignable depuis \4)", r"Servicio nuevo en este ordenador: \1 en "
+     r"from (.+)\)", r"Nouveau service sur cet ordinateur : \1 sur \2 port "
+     r"\3 (joignable depuis \4)", r"Servicio nuevo en este equipo: \1 en "
      r"\2 puerto \3 (accesible desde \4)"),
     (r"Possibly the same device: (.+) and (.+) \((\S+) confidence\) — open "
-     r"either device to merge them", r"Peut-être le même appareil : \1 et "
-     r"\2 (confiance : {t3}) — ouvrez l'un des deux pour les fusionner",
+     r"either device to merge them", r"Peut-être le même appareil : \1 et "
+     r"\2 (confiance : {t3}) — ouvrez l'un des deux pour les fusionner",
      r"Posiblemente el mismo dispositivo: \1 y \2 (confianza: {t3}) — abra "
      r"cualquiera de los dos para fusionarlos"),
     (r"Router address is now (\S+)", r"L'adresse de la box est "
@@ -35760,11 +38145,11 @@ EVENT_PATTERNS = [
      r"UPnP)"),
     (r"Split (.+) back out of (.+)", r"\1 séparé à nouveau de \2",
      r"\1 separado de nuevo de \2"),
-    (r"Started watching “(.+)”(.*)", r"Observation commencée sur « \1 »\2",
+    (r"Started watching “(.+)”(.*)", r"Observation commencée sur « \1 »\2",
      r"Observación iniciada en «\1»\2"),
-    (r"Switched capture to “(.+)”", r"Capture basculée sur « \1 »",
+    (r"Switched capture to “(.+)”", r"Capture basculée sur « \1 »",
      r"Captura cambiada a «\1»"),
-    (r"The network card “(.+)” disappeared", r"La carte réseau « \1 » a "
+    (r"The network card “(.+)” disappeared", r"La carte réseau « \1 » a "
      r"disparu", r"La tarjeta de red «\1» ha desaparecido"),
     (r"The operating system dropped (\d+) packets before MiniWireshark "
      r"could read them \(its capture buffer was full\)",
@@ -35774,55 +38159,55 @@ EVENT_PATTERNS = [
      r"pudiera leerlos (su búfer de captura estaba lleno)"),
     (r"This computer's Wi-Fi signal became weak \((-?\d+) dBm, was "
      r"(-?\d+) dBm\)", r"Le signal Wi-Fi de cet ordinateur est devenu "
-     r"faible (\1 dBm, contre \2 dBm)", r"La señal Wi-Fi de este ordenador "
+     r"faible (\1 dBm, contre \2 dBm)", r"La señal Wi-Fi de este equipo "
      r"se ha debilitado (\1 dBm, antes \2 dBm)"),
     (r"This computer's address is now (\S+)", r"L'adresse de cet "
-     r"ordinateur est maintenant \1", r"La dirección de este ordenador es "
+     r"ordinateur est maintenant \1", r"La dirección de este equipo es "
      r"ahora \1"),
     (r"Watchdog: (.+) has not moved for (\d+) s although work is waiting",
-     r"Surveillance : \1 n'a pas avancé depuis \2 s alors que du travail "
+     r"Surveillance : \1 n'a pas avancé depuis \2 s alors que du travail "
      r"attend", r"Vigilancia: \1 no ha avanzado en \2 s aunque hay trabajo "
      r"pendiente"),
     (r"Wi-Fi signal recovered \((-?\d+) dBm\)", r"Signal Wi-Fi rétabli "
      r"(\1 dBm)", r"Señal Wi-Fi recuperada (\1 dBm)"),
     (r"You are on (.+)", r"Vous êtes sur \1", r"Está en \1"),
-    (r"You undid: (.+)", r"Vous avez annulé : \1", r"Ha deshecho: \1"),
+    (r"You undid: (.+)", r"Vous avez annulé : \1", r"Ha deshecho: \1"),
     (r"Your router address changed (\S+) → (\S+) \(new network or "
      r"router\?\)", r"L'adresse de votre box a changé \1 → \2 (nouveau "
-     r"réseau ou nouvelle box ?)", r"La dirección de su router cambió \1 → "
+     r"réseau ou nouvelle box ?)", r"La dirección de su router cambió \1 → "
      r"\2 (¿red o router nuevos?)"),
     (r"A program on this computer started accepting connections: (.+) on "
      r"(\S+) port (\d+)", r"Un programme de cet ordinateur a commencé à "
-     r"accepter des connexions : \1 sur \2 port \3", r"Un programa de este "
-     r"ordenador empezó a aceptar conexiones: \1 en \2 puerto \3"),
+     r"accepter des connexions : \1 sur \2 port \3", r"Un programa de este "
+     r"equipo empezó a aceptar conexiones: \1 en \2 puerto \3"),
     (r"This computer's ARP cache disagrees about (\S+)", r"Le cache ARP de "
      r"cet ordinateur n'est pas d'accord sur \1", r"La caché ARP de este "
-     r"ordenador no coincide sobre \1"),
+     r"equipo no coincide sobre \1"),
     (r"(\d+) different DNS servers are in use", r"\1 serveurs DNS "
      r"différents sont utilisés", r"Se usan \1 servidores DNS distintos"),
     # the "+" before the number stays outside (it is not a letter)
     (r"1 more thing just happened — switch to “Full speed” to see every "
-     r"line", r"1 autre événement à l'instant — passez en « Pleine "
-     r"vitesse » pour voir chaque ligne", r"1 cosa más acaba de pasar: "
+     r"line", r"1 autre événement à l'instant — passez en « Pleine "
+     r"vitesse » pour voir chaque ligne", r"1 cosa más acaba de pasar: "
      r"cambie a «Velocidad máxima» para ver cada línea"),
     (r"0 more things just happened — switch to “Full speed” to see every "
-     r"line", r"0 autre événement à l'instant — passez en « Pleine "
-     r"vitesse » pour voir chaque ligne", r"0 cosas más acaban de pasar: "
+     r"line", r"0 autre événement à l'instant — passez en « Pleine "
+     r"vitesse » pour voir chaque ligne", r"0 cosas más acaban de pasar: "
      r"cambie a «Velocidad máxima» para ver cada línea"),
     (r"([\d,]+) more things just happened — switch to “Full speed” to see "
-     r"every line", r"\1 autres événements à l'instant — passez en « Pleine "
-     r"vitesse » pour voir chaque ligne", r"\1 cosas más acaban de pasar: "
+     r"every line", r"\1 autres événements à l'instant — passez en « Pleine "
+     r"vitesse » pour voir chaque ligne", r"\1 cosas más acaban de pasar: "
      r"cambie a «Velocidad máxima» para ver cada línea"),
     (r"Secure connection to (.+)", r"Connexion sécurisée à \1",
      r"Conexión segura con \1"),
-    (r"Local name lookup: (.+)", r"Recherche de nom locale : \1",
+    (r"Local name lookup: (.+)", r"Recherche de nom locale : \1",
      r"Búsqueda de nombre local: \1"),
-    (r"Unsecured web request: (.+)", r"Requête web non sécurisée : \1",
+    (r"Unsecured web request: (.+)", r"Requête web non sécurisée : \1",
      r"Petición web no segura: \1"),
-    (r"Who has (\S+)\? Tell (\S+)", r"Qui a \1 ? Répondre à \2",
+    (r"Who has (\S+)\? Tell (\S+)", r"Qui a \1 ? Répondre à \2",
      r"¿Quién tiene \1? Avisar a \2"),
-    (r"connecting to (.+) \((.+)\)", r"connexion à \1 ({t2})",
-     r"conectando con \1 ({t2})"),
+    (r"connecting to (.+) \((.+)\)", r"se connecte à \1 ({t2})",
+     r"se conecta con \1 ({t2})"),
     # "<device> ...": the most specific endings first
     (r"(.+) is unusually active right now", r"\1 est anormalement actif en "
      r"ce moment", r"\1 está inusualmente activo ahora mismo"),
@@ -35833,7 +38218,7 @@ EVENT_PATTERNS = [
     (r"(.+) came back online", r"\1 est de nouveau en ligne",
      r"\1 vuelve a estar en línea"),
     (r"(.+) connected: reporting lookups for (\d+) device\(s\)",
-     r"\1 connecté : signale les recherches de \2 appareil(s)",
+     r"\1 connecté : signale les recherches de \2 appareil(s)",
      r"\1 conectado: informa de las búsquedas de \2 dispositivo(s)"),
     (r"(.+) got address (\S+) from DHCP", r"{t1} a obtenu l'adresse \2 par "
      r"DHCP", r"{t1} obtuvo la dirección \2 por DHCP"),
@@ -35842,20 +38227,20 @@ EVENT_PATTERNS = [
     (r"(.+) moved to history \(expired\)", r"\1 passé dans l'historique "
      r"(expiré)", r"\1 pasado al historial (caducado)"),
     (r"(.+) now uses DNS server (\S+) \(was (\S+)\)", r"\1 utilise "
-     r"maintenant le serveur DNS \2 (avant : \3)", r"\1 usa ahora el "
+     r"maintenant le serveur DNS \2 (avant : \3)", r"\1 usa ahora el "
      r"servidor DNS \2 (antes: \3)"),
-    (r"(.+) started advertising “(.+)”", r"\1 a commencé à annoncer « \2 »",
+    (r"(.+) started advertising “(.+)”", r"\1 a commencé à annoncer « \2 »",
      r"\1 empezó a anunciar «\2»"),
     (r"(.+) started advertising (.+)", r"\1 a commencé à annoncer \2",
      r"\1 empezó a anunciar \2"),
     (r"(.+) went offline", r"\1 s'est déconnecté", r"\1 se desconectó"),
-    (r"(.+): two identities combined \(automatic\)", r"\1 : deux identités "
+    (r"(.+): two identities combined \(automatic\)", r"\1 : deux identités "
      r"fusionnées (automatiquement)", r"\1: dos identidades combinadas "
      r"(automáticamente)"),
-    (r"(.+): two identities combined \(by you\)", r"\1 : deux identités "
+    (r"(.+): two identities combined \(by you\)", r"\1 : deux identités "
      r"fusionnées (par vous)", r"\1: dos identidades combinadas (por "
      r"usted)"),
-    (r"(.+): many connections are being reset", r"\1 : beaucoup de "
+    (r"(.+): many connections are being reset", r"\1 : beaucoup de "
      r"connexions sont réinitialisées", r"\1: muchas conexiones se están "
      r"restableciendo"),
     (r"(.+) contacted a new country \((.+)\)", r"\1 a contacté un nouveau "
@@ -35905,19 +38290,19 @@ EVENT_PATTERNS += [
     (r"A second device hands out addresses and names itself as your "
      r"router: (\S+)",
      r"Un second appareil distribue des adresses et se désigne comme "
-     r"votre routeur : \1",
+     r"votre routeur : \1",
      r"Un segundo dispositivo reparte direcciones y se indica como su "
      r"router: \1"),
     (r"A second device hands out addresses and a different router: (\S+)",
-     r"Un second appareil distribue des adresses et un autre routeur : \1",
+     r"Un second appareil distribue des adresses et un autre routeur : \1",
      r"Un segundo dispositivo reparte direcciones y otro router: \1"),
-    (r"(.+): unusual upload spike", r"\1 : pic d'envoi inhabituel",
+    (r"(.+): unusual upload spike", r"\1 : pic d'envoi inhabituel",
      r"\1: pico de subida inusual"),
-    (r"(.+): unusual download spike", r"\1 : pic de téléchargement "
+    (r"(.+): unusual download spike", r"\1 : pic de téléchargement "
      r"inhabituel", r"\1: pico de descarga inusual"),
-    (r"(.+): unusually many destinations", r"\1 : nombre inhabituel de "
+    (r"(.+): unusually many destinations", r"\1 : nombre inhabituel de "
      r"destinations", r"\1: número inusual de destinos"),
-    (r"(.+): unusually many new connections", r"\1 : nombre inhabituel de "
+    (r"(.+): unusually many new connections", r"\1 : nombre inhabituel de "
      r"nouvelles connexions", r"\1: número inusual de conexiones nuevas"),
 ]
 I18N_PATTERNS += EVENT_PATTERNS[-10:]
@@ -35925,35 +38310,35 @@ I18N_PATTERNS += [
     (r"A device appeared that wasn't here before\. How sure MiniWireshark "
      r"is of what it is: (\w+) \((.+)\)\.",
      "Un appareil est apparu qui n'était pas là avant. Ce que "
-     "MiniWireshark sait de ce qu'il est : {t1} ({t2}).",
+     "MiniWireshark sait de ce qu'il est : {t1} ({t2}).",
      "Apareció un dispositivo que antes no estaba. Lo seguro que está "
      "MiniWireshark de qué es: {t1} ({t2})."),
     # (#40) the existing alerts' "what we saw" sentences
     (r"In one minute it uploaded (.+); its usual minute is about (.+)\."
      r"((?: .+)?)",
-     "En une minute, il a envoyé \\1 ; d'habitude environ \\2 par "
+     "En une minute, il a envoyé \\1 ; d'habitude environ \\2 par "
      "minute.{t3}",
      "En un minuto subió \\1; lo habitual es unos \\2 por minuto.{t3}"),
     (r"In one minute it downloaded (.+); its usual minute is about (.+)\."
      r"((?: .+)?)",
-     "En une minute, il a téléchargé \\1 ; d'habitude environ \\2 par "
+     "En une minute, il a téléchargé \\1 ; d'habitude environ \\2 par "
      "minute.{t3}",
      "En un minuto descargó \\1; lo habitual es unos \\2 por minuto.{t3}"),
     (r"In one minute it contacted (\d+) different Internet hosts; its usual "
      r"minute is about (\d+)\.((?: .+)?)",
-     "En une minute, il a contacté \\1 hôtes Internet différents ; "
+     "En une minute, il a contacté \\1 hôtes Internet différents ; "
      "d'habitude environ \\2.{t3}",
-     "En un minuto contactó con \\1 hosts de Internet distintos; lo "
+     "En un minuto contactó con \\1 equipos de Internet distintos; lo "
      "habitual es unos \\2.{t3}"),
     (r"In one minute it opened (\d+) new connections; its usual minute is "
      r"about (\d+)\.((?: .+)?)",
-     "En une minute, il a ouvert \\1 nouvelles connexions ; d'habitude "
+     "En une minute, il a ouvert \\1 nouvelles connexions ; d'habitude "
      "environ \\2.{t3}",
      "En un minuto abrió \\1 conexiones nuevas; lo habitual es unas "
      "\\2.{t3}"),
-    (r"This minute: (.+)", r"Cette minute : \1", r"Este minuto: \1"),
-    (r"Usual: (.+)", "D'habitude : {t1}", "Lo habitual: {t1}"),
-    (r"Why now: (.+)", "Pourquoi maintenant : {t1}", "Por qué ahora: {t1}"),
+    (r"This minute: (.+)", r"Cette minute : \1", r"Este minuto: \1"),
+    (r"Usual: (.+)", "D'habitude : {t1}", "Lo habitual: {t1}"),
+    (r"Why now: (.+)", "Pourquoi maintenant : {t1}", "Por qué ahora: {t1}"),
     (r"(\d+) different MAC addresses have claimed (\S+)\.",
      r"\1 adresses MAC différentes ont revendiqué \2.",
      r"\1 direcciones MAC distintas han reclamado \2."),
@@ -35999,7 +38384,7 @@ I18N_PATTERNS += [
      r"En un minuto probó \1 hosts distintos en el puerto \2, la mayoría "
      r"sin respuesta."),
     (r"(\d+) different DHCP servers seen: ([0-9a-fA-F.:, ]+)\.",
-     r"\1 serveurs DHCP différents vus : \2.",
+     r"\1 serveurs DHCP différents vus : \2.",
      r"Se vieron \1 servidores DHCP distintos: \2."),
     (r"(.+) and (\d+) other servers", r"\1 et \2 autres serveurs",
      r"\1 y otros \2 servidores"),
@@ -36017,41 +38402,64 @@ I18N_PATTERNS += [
      "jamais envoyé autant en une heure de nuit.",
      "Durante la noche envió \\1 a {t2} en \\3 minutos. Nunca había "
      "enviado tanto en una hora de noche."),
-    (r"Sent: (.+)", r"Envoyé : \1", r"Enviado: \1"),
-    (r"To: (.+)", "Vers : {t1}", "A: {t1}"),
+    (r"Sent: (.+)", r"Envoyé : \1", r"Enviado: \1"),
+    (r"To: (.+)", "Vers : {t1}", "A: {t1}"),
     (r"It opened a new connection to (\S+) (\d+) times, about once every "
      r"(.+)\.", r"Il a ouvert une nouvelle connexion vers \1 \2 fois, à peu "
      r"près une fois toutes les \3.", r"Abrió una conexión nueva con \1 \2 "
      r"veces, más o menos una vez cada \3."),
-    (r"Server: (.+)", r"Serveur : \1", r"Servidor: \1"),
-    (r"Contacts: (\d+)", r"Contacts : \1", r"Contactos: \1"),
-    (r"Every: (.+)", r"Intervalle : \1", r"Intervalo: \1"),
+    (r"Server: (.+)", r"Serveur : \1", r"Servidor: \1"),
+    (r"Contacts: (\d+)", r"Contacts : \1", r"Contactos: \1"),
+    (r"Every: (.+)", r"Intervalle : \1", r"Intervalo: \1"),
     (r"In (\d+) minutes it looked up (\d+) different long, random-looking "
      r"names under (\S+), such as (.+)\.",
      r"En \1 minutes, il a recherché \2 noms différents, longs et qui "
      r"semblent aléatoires, sous \3, par exemple \4.",
      r"En \1 minutos buscó \2 nombres distintos, largos y de aspecto "
      r"aleatorio, bajo \3, por ejemplo \4."),
-    (r"Domain: (.+)", r"Domaine : \1", r"Dominio: \1"),
-    (r"Different names: (\d+)", r"Noms différents : \1",
+    (r"Domain: (.+)", r"Domaine : \1", r"Dominio: \1"),
+    (r"Different names: (\d+)", r"Noms différents : \1",
      r"Nombres distintos: \1"),
     (r"(\d+) different DHCP servers seen: (.+?)\. (\S+) gives devices (\S+) "
      r"as their router and (.+?) for name lookups\. The usual one, (\S+), "
      r"gives (\S+) as the router\.((?: .+)?)",
-     "\\1 serveurs DHCP différents vus : \\2. \\3 donne aux appareils \\4 "
+     "\\1 serveurs DHCP différents vus : \\2. \\3 donne aux appareils \\4 "
      "comme routeur et {t5} pour les recherches de noms. L'habituel, \\6, "
      "donne \\7 comme routeur.{t8}",
      "Se vieron \\1 servidores DHCP distintos: \\2. \\3 da a los "
      "dispositivos \\4 como router y {t5} para las búsquedas de nombres. "
      "El habitual, \\6, da \\7 como router.{t8}"),
-    (r"DHCP server: (.+)", r"Serveur DHCP : \1", r"Servidor DHCP: \1"),
-    (r"Router it gives: (.+)", r"Routeur qu'il donne : \1",
+    (r"DHCP server: (.+)", r"Serveur DHCP : \1", r"Servidor DHCP: \1"),
+    (r"Router it gives: (.+)", r"Routeur qu'il donne : \1",
      r"Router que da: \1"),
-    (r"Usual router: (.+)", r"Routeur habituel : \1",
+    (r"Usual router: (.+)", r"Routeur habituel : \1",
      r"Router habitual: \1"),
-    (r"DNS it gives: (.+)", r"DNS qu'il donne : \1", r"DNS que da: \1"),
+    (r"DNS it gives: (.+)", r"DNS qu'il donne : \1", r"DNS que da: \1"),
 ]
 I18N_PATTERNS += [
+    # the Welcome Center's "Ready?" answers that hold a value
+    (r"Default network: (\S+), router (\S+), this computer (\S+)\. "
+     r"The best card is picked when you start\.",
+     r"Réseau par défaut : \1, routeur \2, cet ordinateur \3. "
+     r"La meilleure carte est choisie au démarrage.",
+     r"Red predeterminada: \1, router \2, este equipo \3. "
+     r"La mejor tarjeta se elige al empezar."),
+    (r"Data folder: (.+)", r"Dossier des données : \1",
+     r"Carpeta de datos: \1"),
+    (r"The data folder can't be written: (.+)\. "
+     r"Settings and history won't be saved\.",
+     r"Impossible d'écrire dans le dossier des données : \1. "
+     r"Les paramètres et l'historique ne seront pas enregistrés.",
+     r"No se puede escribir en la carpeta de datos: \1. "
+     r"Los ajustes y el historial no se guardarán."),
+    (r"History healthy \(([0-9.]+) MB\)", r"Historique en bon état (\1 Mo)",
+     r"Historial en buen estado (\1 MB)"),
+    (r"What MiniWireshark itself sends is listed in Privacy \(Settings\)\. "
+     r"So far: (.+)",
+     r"Ce que MiniWireshark envoie lui-même est listé dans Confidentialité "
+     r"(Paramètres). Jusqu'ici : {t1}",
+     r"Lo que envía MiniWireshark está en la lista de Privacidad (Ajustes). "
+     r"Hasta ahora: {t1}"),
     # review of #11: a nameless device's label with its address
     (r"Device using a private Wi-Fi address \((\S+)\)",
      r"Appareil avec une adresse Wi-Fi privée (\1)",
@@ -36059,20 +38467,20 @@ I18N_PATTERNS += [
     (r"Device without a network address \(self-assigned ([0-9.]+)\)",
      r"Appareil sans adresse réseau (\1 auto-attribuée)",
      r"Dispositivo sin dirección de red (\1 autoasignada)"),
-    (r"Its name \(“(.+)”\) looks like an? (.+)", r"Son nom (« \1 ») "
-     r"ressemble à : {t2}", r"Su nombre («\1») parece de: {t2}"),
+    (r"Its name \(“(.+)”\) looks like an? (.+)", r"Son nom (« \1 ») "
+     r"ressemble à : {t2}", r"Su nombre («\1») parece de: {t2}"),
     # 5.3.4 (MC3)
     (r"It advertised the model “(.+)” \((.+)\)",
-     r"Il a annoncé le modèle « \1 » (\2)",
+     r"Il a annoncé le modèle « \1 » (\2)",
      r"Anunció el modelo «\1» (\2)"),
-    (r"It advertised the model “(.+)”", r"Il a annoncé le modèle « \1 »",
+    (r"It advertised the model “(.+)”", r"Il a annoncé le modèle « \1 »",
      r"Anunció el modelo «\1»"),
     (r"But: (.+) — that hints at a different kind of device",
-     r"Mais : {t1} — cela laisse penser à un autre type d'appareil",
+     r"Mais : {t1} — cela laisse penser à un autre type d'appareil",
      r"Pero: {t1} — eso apunta a otro tipo de dispositivo"),
     (r"It asks DHCP for the same settings, in the same order, as “(.+)”, "
      r"which is likely an? (.+)", r"Il demande au DHCP les mêmes réglages, "
-     r"dans le même ordre, que « \1 », qui est probablement : {t2}",
+     r"dans le même ordre, que « \1 », qui est probablement : {t2}",
      r"Pide al DHCP los mismos ajustes, en el mismo orden, que «\1», que "
      r"probablemente es: {t2}"),
     (r"Made by (.+)", r"Fabriqué par \1", r"Fabricado por \1"),
@@ -36081,24 +38489,24 @@ I18N_PATTERNS += [
      r"\1 résultats. Double-cliquez ou appuyez sur Entrée pour en ouvrir "
      r"un.", r"\1 resultados. Haga doble clic o pulse Intro para abrir "
      r"uno."),
-    (r"Search results for “(.+)”", r"Résultats de recherche pour « \1 »",
+    (r"Search results for “(.+)”", r"Résultats de recherche pour « \1 »",
      r"Resultados de la búsqueda de «\1»"),
-    (r"It advertises the “(.+)” service", r"Il annonce le service « \1 »",
+    (r"It advertises the “(.+)” service", r"Il annonce le service « \1 »",
      r"Anuncia el servicio «\1»"),
     (r"Its UPnP announcement mentions “(.+)”", r"Son annonce UPnP "
-     r"mentionne « \1 »", r"Su anuncio UPnP menciona «\1»"),
-    (r"Detection alone suggests: (.+)", r"La détection seule suggère : "
+     r"mentionne « \1 »", r"Su anuncio UPnP menciona «\1»"),
+    (r"Detection alone suggests: (.+)", r"La détection seule suggère : "
      r"{t1}", r"La detección por sí sola sugiere: {t1}"),
     (r"Offline capture: (.+) — (\d+) packets \(not live\)",
-     r"Capture hors ligne : \1 — \2 paquets (pas en direct)",
+     r"Capture hors ligne : \1 — \2 paquets (pas en direct)",
      r"Captura sin conexión: \1 — \2 paquetes (no en directo)"),
     (r"No helper connected\. Observed lookups so far: (\d+) \(only the "
      r"ones that crossed this computer's network card\)\.",
-     r"Aucun assistant connecté. Recherches observées jusqu'ici : \1 "
+     r"Aucun assistant connecté. Recherches observées jusqu'ici : \1 "
      r"(seulement celles qui sont passées par la carte réseau de cet "
      r"ordinateur).", r"Ningún asistente conectado. Búsquedas observadas "
      r"hasta ahora: \1 (solo las que pasaron por la tarjeta de red de "
-     r"este ordenador)."),
+     r"este equipo)."),
 ]
 # 5.3.4 crowd test: the places where the app contradicted itself (in
 # front: the generic "(.+) — (.+)." would take them first)
@@ -36109,12 +38517,12 @@ I18N_PATTERNS[:0] = [
      r"Ningún comportamiento inusual, pero \1 avisos abiertos merecen una "
      r"revisión."),
     (r"No problems in what was checked\. Not checked yet: (.+)\.",
-     r"Aucun problème dans ce qui a été vérifié. Pas encore vérifié : "
+     r"Aucun problème dans ce qui a été vérifié. Pas encore vérifié : "
      r"{t1}.",
      r"Ningún problema en lo que se comprobó. Aún sin comprobar: {t1}."),
     (r"Worth a look: (.+?) — (.+) No slowness was measured, so it may not "
      r"be slowing anything down\.",
-     "À regarder : {t1} — {t2} Aucune lenteur n'a été mesurée : ce n'est "
+     "À regarder : {t1} — {t2} Aucune lenteur n'a été mesurée : ce n'est "
      "peut-être la cause de rien.",
      "Para revisar: {t1} — {t2} No se midió ninguna lentitud, así que "
      "puede que no esté frenando nada."),
@@ -36142,7 +38550,7 @@ _A4_EVENT = [
      r"Le cache ARP de cet ordinateur contredit le réseau pour \1",
      r"La caché ARP de este equipo contradice a la red sobre \1"),
     (r"A device answers DHCP in your router's name: MAC (\S+)",
-     r"Un appareil répond au DHCP au nom de votre box : MAC \1",
+     r"Un appareil répond au DHCP au nom de votre box : MAC \1",
      r"Un dispositivo responde al DHCP en nombre de su router: MAC \1"),
     (r"Two devices answer DHCP as (\S+) and hand out different settings",
      r"Deux appareils répondent au DHCP en tant que \1 et donnent des "
@@ -36156,7 +38564,7 @@ _A4_TEXT = [
      r"network connections\.",
      r"Deux cartes réseau d'un même appareil (MAC \1 et MAC \2) répondent "
      r"toutes les deux pour cette adresse et pour une autre adresse (\3). "
-     r"On appelle cela « ARP flux » ; c'est courant sur les machines Linux "
+     r"On appelle cela « ARP flux » ; c'est courant sur les machines Linux "
      r"avec deux connexions réseau.",
      r"Dos tarjetas de red de un mismo dispositivo (MAC \1 y MAC \2) "
      r"responden ambas por esta dirección y por otra dirección (\3). Esto "
@@ -36168,27 +38576,27 @@ _A4_TEXT = [
      r"aussi toutes les deux pour \3.",
      r"\1 fue reclamada por \2 direcciones MAC distintas, que también "
      r"responden ambas por \3."),
-    (r"([\d:]+): (\S+) claimed by (\S+)", r"\1 : \2 revendiquée par \3",
+    (r"([\d:]+): (\S+) claimed by (\S+)", r"\1 : \2 revendiquée par \3",
      r"\1: \2 reclamada por \3"),
     (r"also both answering for (\S+)",
      r"les deux répondent aussi pour \1", r"ambas responden también por \1"),
     (r"An IPv6 Router Advertisement came from (\S+) for (.+?)\. Routers "
      r"announcing on this network: (.+)\.",
      r"Une annonce de routeur IPv6 est venue de \1 pour \2. Routeurs qui "
-     r"s'annoncent sur ce réseau : \3.",
+     r"s'annoncent sur ce réseau : \3.",
      r"Llegó un anuncio de router IPv6 de \1 para \2. Routers que se "
      r"anuncian en esta red: \3."),
     (r"An IPv6 Router Advertisement came from (\S+)\. Routers announcing "
      r"on this network: (.+)\.",
      r"Une annonce de routeur IPv6 est venue de \1. Routeurs qui "
-     r"s'annoncent sur ce réseau : \2.",
+     r"s'annoncent sur ce réseau : \2.",
      r"Llegó un anuncio de router IPv6 de \1. Routers que se anuncian en "
      r"esta red: \2."),
     (r"RA from (\S+)", r"Annonce de routeur venue de \1",
      r"Anuncio de router de \1"),
     (r"prefix (\S+)", r"préfixe \1", r"prefijo \1"),
     (r"Only (.+) evidence is available for this device\.",
-     "Seuls ces indices sont disponibles pour cet appareil : {t1}.",
+     "Seuls ces indices sont disponibles pour cet appareil : {t1}.",
      "Solo hay estos indicios para este dispositivo: {t1}."),
     (r"(\d+) reconnects in the last (\d+) minutes\.",
      r"\1 reconnexions ces \2 dernières minutes.",
@@ -36197,13 +38605,13 @@ _A4_TEXT = [
      r"Il utilisait \1 pour ses recherches de noms et utilise maintenant "
      r"\2.",
      r"Usaba \1 para sus búsquedas de nombres y ahora usa \2."),
-    (r"Previous server: (.+)", r"Serveur précédent : \1",
+    (r"Previous server: (.+)", r"Serveur précédent : \1",
      r"Servidor anterior: \1"),
-    (r"New server: (.+)", r"Nouveau serveur : \1", r"Servidor nuevo: \1"),
+    (r"New server: (.+)", r"Nouveau serveur : \1", r"Servidor nuevo: \1"),
     (r"(\d+)% of the last (\d+) DNS lookups failed or got no answer "
      r"\(servers: (.+)\)\.",
      "\\1 % des \\2 dernières recherches DNS ont échoué ou sont restées "
-     "sans réponse (serveurs : {t3}).",
+     "sans réponse (serveurs : {t3}).",
      "El \\1 % de las últimas \\2 búsquedas DNS fallaron o no tuvieron "
      "respuesta (servidores: {t3})."),
     (r"The typical DNS answer took (\d+) ms over the last (\d+) lookups "
@@ -36212,7 +38620,7 @@ _A4_TEXT = [
      "recherches ({t3}).",
      "La respuesta DNS típica tardó \\1 ms en las últimas \\2 búsquedas "
      "({t3})."),
-    (r"Lookups went to: (.+)\.", r"Recherches envoyées à : \1.",
+    (r"Lookups went to: (.+)\.", r"Recherches envoyées à : \1.",
      r"Las búsquedas fueron a: \1."),
     (r"It opened a connection to (.+?) on port (\d+) \((.+)\), which it "
      r"had never used before\.",
@@ -36226,19 +38634,19 @@ _A4_TEXT = [
      "jamais utilisé.",
      "Abrió una conexión con {t1} en el puerto \\2, que nunca había "
      "usado."),
-    (r"New: port (\d+) \((.+)\)", "Nouveau : port \\1 ({t2})",
+    (r"New: port (\d+) \((.+)\)", "Nouveau : port \\1 ({t2})",
      "Nuevo: puerto \\1 ({t2})"),
-    (r"New: port (\d+)", r"Nouveau : port \1", r"Nuevo: puerto \1"),
+    (r"New: port (\d+)", r"Nouveau : port \1", r"Nuevo: puerto \1"),
     (r"A device I already knew began announcing a new network service: "
      r"(.+?)\. (.+)",
      "Un appareil que je connaissais déjà a commencé à annoncer un "
-     "nouveau service réseau : \\1. {t2}",
+     "nouveau service réseau : \\1. {t2}",
      "Un dispositivo que ya conocía empezó a anunciar un nuevo servicio "
      "de red: \\1. {t2}"),
     (r"A device I already knew began announcing a new network service: "
      r"(.+)\.",
      r"Un appareil que je connaissais déjà a commencé à annoncer un "
-     r"nouveau service réseau : \1.",
+     r"nouveau service réseau : \1.",
      r"Un dispositivo que ya conocía empezó a anunciar un nuevo servicio "
      r"de red: \1."),
     (r"Unencrypted (\S+) traffic with (.+) was observed\.",
@@ -36248,7 +38656,7 @@ _A4_TEXT = [
      "Il a accepté une connexion {t1} (port \\2) depuis \\3.",
      "Aceptó una conexión {t1} (puerto \\2) desde \\3."),
     (r"It advertises the remote-access service “(.+)” over (.+)\.",
-     r"Il annonce le service d'accès à distance « \1 » via \2.",
+     r"Il annonce le service d'accès à distance « \1 » via \2.",
      r"Anuncia el servicio de acceso remoto «\1» mediante \2."),
     (r"Your router forwards Internet port (\d+) to it \(UPnP\)\.",
      r"Votre box lui redirige le port Internet \1 (UPnP).",
@@ -36266,7 +38674,7 @@ _A4_TEXT = [
      r"Este equipo tiene \1 → \2, pero en la red \3 responde desde \4."),
     (r"It connected to (\S+), located in (.+) \(per the lookup database\), "
      r"after its usual destinations were learned\.",
-     r"Il s'est connecté à \1 (pays : \2, d'après la base de "
+     r"Il s'est connecté à \1 (pays : \2, d'après la base de "
      r"localisation), après l'apprentissage de ses destinations "
      r"habituelles.",
      r"Se conectó a \1 (país: \2, según la base de datos de ubicación), "
@@ -36282,13 +38690,13 @@ _A4_TEXT = [
      r"lookups; MAC \2 gives (\S+) and (.+?)\.((?: .+)?)",
      "Des réponses en tant que serveur DHCP \\1 sont venues de la MAC \\2 "
      "et de la MAC \\3. La MAC \\3 donne {t4} comme routeur et {t5} pour "
-     "les recherches de noms ; la MAC \\2 donne {t6} et {t7}.{t8}",
+     "les recherches de noms ; la MAC \\2 donne {t6} et {t7}.{t8}",
      "Llegaron respuestas como servidor DHCP \\1 de la MAC \\2 y de la "
      "MAC \\3. La MAC \\3 da {t4} como router y {t5} para las búsquedas "
      "de nombres; la MAC \\2 da {t6} y {t7}.{t8}"),
     (r"MAC (\S+) is your router's\.", r"La MAC \1 est celle de votre box.",
      r"La MAC \1 es la de su router."),
-    (r"Second MAC: (\S+)", r"Seconde MAC : \1", r"Segunda MAC: \1"),
+    (r"Second MAC: (\S+)", r"Seconde MAC : \1", r"Segunda MAC: \1"),
     (r"About (\d+) broadcast/multicast packets per second\.",
      r"Environ \1 paquets de diffusion (broadcast/multicast) par seconde.",
      r"Unos \1 paquetes de difusión (broadcast/multicast) por segundo."),
@@ -36309,7 +38717,7 @@ _A6_EVENT = [
      r"\1 envió \2 durante la noche (usted lo indicó como NAS)"),
     (r"Two devices hand out addresses and different routers: (\S+) and "
      r"(\S+)",
-     r"Deux appareils distribuent des adresses et des routeurs différents "
+     r"Deux appareils distribuent des adresses et des routeurs différents "
      r": \1 et \2",
      r"Dos dispositivos reparten direcciones y routers distintos: \1 y "
      r"\2"),
@@ -36337,7 +38745,7 @@ _A6_TEXT = [
      r"(\S+) as the router and (\S+) gives (\S+)\. Nothing in what was "
      r"seen shows which router the Internet traffic really goes through, "
      r"so neither is taken as your router\.",
-     r"\1 serveurs DHCP différents vus : \2. \3 donne \4 comme routeur et "
+     r"\1 serveurs DHCP différents vus : \2. \3 donne \4 comme routeur et "
      r"\5 donne \6. Rien de ce qui a été vu ne montre par quel routeur "
      r"passe vraiment le trafic Internet, donc aucun n'est pris pour votre "
      r"box.",
@@ -36347,6 +38755,42 @@ _A6_TEXT = [
      r"router."),
 ]
 EVENT_PATTERNS[:0] = _A6_EVENT
+# round G (R5): health-check sentences that stayed English in fr/es
+I18N_PATTERNS += [
+    (r"The DNS server (\S+) didn't answer the test lookup\.",
+     r"Le serveur DNS \1 n'a pas répondu à la recherche de test.",
+     r"El servidor DNS \1 no respondió a la búsqueda de prueba."),
+    (r"(\d+) device\(s\) dropped off and returned 3\+ times in 30 minutes "
+     r"\(often weak Wi-Fi\)\.",
+     r"\1 appareil(s) se sont déconnectés puis reconnectés 3 fois ou plus "
+     r"en 30 minutes (souvent un Wi-Fi faible).",
+     r"\1 dispositivo(s) se desconectaron y volvieron 3 veces o más en 30 "
+     r"minutos (a menudo por un Wi-Fi débil)."),
+    (r"(\d+) of the last (\d+) router checks failed \((\d+)%\)\. Estimated "
+     r"from occasional checks, so treat it as rough\.",
+     r"\1 des \2 dernières vérifications de la box ont échoué (\3 %). "
+     r"Estimation à partir de vérifications occasionnelles : à prendre "
+     r"comme approximatif.",
+     r"\1 de las últimas \2 comprobaciones del router fallaron (\3 %). "
+     r"Estimado a partir de comprobaciones ocasionales: tómelo como "
+     r"aproximado."),
+    (r"([\d.,]+)% of recent lookups failed\.",
+     r"\1 % des recherches récentes ont échoué.",
+     r"El \1 % de las búsquedas recientes falló."),
+    (r"About ([\d.,]+)% of TCP data packets looked re-sent"
+     r"(?: \(possible congestion or weak Wi-Fi\)\. Detected approximately\.)?",
+     r"Environ \1 % des paquets de données TCP semblent renvoyés "
+     r"(congestion ou Wi-Fi faible possibles). Détection approximative.",
+     r"Alrededor del \1 % de los paquetes de datos TCP parecen "
+     r"reenviados (posible congestión o Wi-Fi débil). Detección "
+     r"aproximada."),
+    (r"Lookups are slow \(typically (\d+) ms\)\.",
+     r"Les recherches sont lentes (en général \1 ms).",
+     r"Las búsquedas son lentas (normalmente \1 ms)."),
+    (r"Test lookup answered in (\d+) ms\.",
+     r"La recherche de test a reçu une réponse en \1 ms.",
+     r"La búsqueda de prueba obtuvo respuesta en \1 ms."),
+]
 I18N_PATTERNS[:0] = _A6_EVENT + _A6_TEXT
 I18N_PATTERNS.sort(key=lambda x: 0 if x[0].startswith(
     ("Online now", r"Offline since (\d\d")) else 1)
@@ -36424,6 +38868,20 @@ def _i18n_lookup(s, table, loc):
     return None
 
 
+def _local_numbers(s, loc):
+    """A figure carried into a French or Spanish sentence gets the decimal
+    comma before % and GHz, as the sizes beside it have; French also puts a
+    no-break space before the percent sign. (Addresses and versions never
+    end in either unit.)"""
+    if loc not in ("fr", "es"):
+        return s
+    s = re.sub(r"(?<![\d.])(\d+)\.(\d+)(?=\s?(?:%|GHz))", r"\1,\2", s)
+    if loc == "fr":
+        s = re.sub(r"(\d) ?%(?![%\w])", "\\1\u00a0%", s)
+        s = re.sub(r" (?=[:;!?»](?:\s|$))|(?<=«) ", "\u00a0", s)     # never a lone mark on the next line
+    return s
+
+
 def translate_text(s, locale=None):
     """English UI text -> the current language (unchanged when English,
     unknown, or not text)."""
@@ -36447,10 +38905,28 @@ def translate_text(s, locale=None):
             # translated sentence ("Avertissement : Device using a
             # private Wi-Fi address propose …")
             out = translate_anonymous_labels(out, loc)
+            out = _local_numbers(out, loc)
             _I18N_CACHE[key] = out
             if len(I18N_REVERSE) > 50000:
                 I18N_REVERSE.clear()
             I18N_REVERSE[out] = s
+    return out
+
+
+def untranslated(strings, locale):
+    """CO-05: the strings (of `strings`) that stay English in `locale`
+    although they hold words: no catalog entry, no pattern that fits.
+    qt/check_qt.py fails on any T() literal listed here for fr and es."""
+    if locale == "en":
+        return []
+    table = I18N.get(locale) or {}
+    out = []
+    for text in strings:
+        if not isinstance(text, str) or not re.search(r"[A-Za-z]{2}", text):
+            continue
+        if text in table or translate_text(text, locale) != text:
+            continue
+        out.append(text)
     return out
 
 
@@ -36542,6 +39018,34 @@ def timeline_text(model, e):
     return text.replace(old, new, 1) if new and new != old else text
 
 
+_JARGON_PAREN = re.compile(
+    r"\s*[(\[][^()\[\]]*\b(?:HTTP/3|QUIC|mDNS|SSDP|LLDP|CDP|DHCP|ARP|"
+    r"SNI|TLS)\b[^()\[\]]*[)\]]", re.I)
+_PLAIN_LEASE = (
+    (re.compile(r"\A(.+) got address (\S+) from DHCP\Z"),
+     r"\1 was given the network address \2"),
+    (re.compile(r"\A(.+) a obtenu l'adresse (\S+) par DHCP\Z"),
+     r"\1 a reçu l'adresse réseau \2"),
+    (re.compile(r"\A(.+) obtuvo la direcci\u00f3n (\S+) por DHCP\Z"),
+     r"\1 recibió la dirección de red \2"),
+)
+
+
+def plain_event_text(text):
+    """CO-06: a feed / timeline sentence for Beginner mode without the
+    protocol-jargon parentheses ("(HTTP/3 — the name was read from the
+    first packet)"); MAC addresses stay a decoder-level matter. Works on the text as shown
+    (any language); Advanced and the Inspector keep the full sentence.
+    Never returns an empty string."""
+    if not isinstance(text, str):
+        return text
+    out = _JARGON_PAREN.sub("", text)
+    for rx, say in _PLAIN_LEASE:           # M-146: "got address X from DHCP"
+        out = rx.sub(say, out)
+    out = re.sub(r"\s{2,}", " ", re.sub(r"\s+([,.;:])", r"\1", out)).strip()
+    return out or text
+
+
 def translate_event(text):
     """A Timeline / Live feed / alert sentence in the current language:
     the catalog, then only EVENT_PATTERNS (not every pattern), cached.
@@ -36600,6 +39104,11 @@ def translate_event(text):
 # naming the protocol (ARP, QUIC, MAC). English in, English out; the
 # result goes through translate_event like any feed line.
 BEGINNER_PLAIN = [
+    # M-205: the same three, as a feed line says them (a verb first)
+    (r"said (\S+) is at (?:[0-9a-fA-F]{2}:){5}[0-9a-fA-F]{2}(?: \(IPv6\))?",
+     r"said which device it is"),
+    (r"asked who has (\S+)\? Tell \S+", r"asked the network which device has \1"),
+    (r"asked who has (\S+)\? \(IPv6\)", r"asked the network which device has \1"),
     (r"(\S+) is at (?:[0-9a-fA-F]{2}:){5}[0-9a-fA-F]{2}(?: \(IPv6\))?",
      r"\1 said which device it is"),
     (r"Who has (\S+)\? Tell \S+", r"asked the network which device has \1"),
@@ -36608,6 +39117,15 @@ BEGINNER_PLAIN = [
      r"\1 announced itself on the network"),
     (r"opened a fast secure connection \(QUIC\)",
      r"opened a fast secure connection"),
+    # usr-beg-R3-02: a Beginner's "What was seen" lists no protocols
+    (r"A device appeared that wasn't here before\. How sure MiniWireshark "
+     r"is of what it is: High \(.+\)\.",
+     r"A device appeared that wasn't here before. MiniWireshark is sure "
+     r"what kind of device this is."),
+    (r"A device appeared that wasn't here before\. How sure MiniWireshark "
+     r"is of what it is: (?:Medium|Low) \(.+\)\.",
+     r"A device appeared that wasn't here before. MiniWireshark is not yet "
+     r"sure what kind of device this is."),
 ]
 _BEGINNER_RX = []
 BEGINNER_HEADINGS = {"MAC address": "Hardware address"}
@@ -39391,7 +41909,7 @@ SETTINGS_PAGES = [
               "help": "Shows what marks, states and alerts mean right under "
                       "them (the Inspector, the selected row of a table, "
                       "the Dashboard cards). Off: they stay in tooltips. "
-                      "The ? button in the header and F1 switch it too."},
+                      "“What's this?” in the header and F1 switch it too."},
              {"key": "general.tips", "type": "bool",
               "label": "Tips and catch-up lines",
               "help": "One line when you come back after a while (what "
@@ -41497,15 +44015,21 @@ class SettingsWindow:
 #  every new widget is themed through the same palette (no hard-coded white
 #  panels in Dark mode).
 # ============================================================================
-_UNIT_MULT = {"B": 1, "KB": 1024, "MB": 1024 ** 2, "GB": 1024 ** 3,
-              "B/s": 1, "KB/s": 1024, "MB/s": 1024 ** 2, "GB/s": 1024 ** 3}
+_UNIT_MULT = {}
+for _p, _m in (("", 1), ("k", 1e3), ("K", 1e3), ("M", 1e6), ("G", 1e9),
+               ("T", 1e12)):
+    for _b in ("B", "o"):                  # B, and French "ko", "Mo"
+        _UNIT_MULT[_p + _b] = _m
+        _UNIT_MULT[_p + _b + "/s"] = _m
 
 
-_DURATION_PART = re.compile(r"(\d+(?:\.\d+)?)\s*(d|h|m|s|ms)\b")
+_DUR_UNITS = r"(?:ms|min|d|j|h|m|s)"
+_DURATION_PART = re.compile(r"(\d+(?:\.\d+)?)\s*(ms|min|d|j|h|m|s)\b")
 _DURATION_CELL = re.compile(
-    r"^<?\s*\d+(?:\.\d+)?\s*(?:d|h|m|s|ms)"
-    r"(?:\s+\d+(?:\.\d+)?\s*(?:d|h|m|s|ms))*$")
-_DURATION_SECS = {"d": 86400, "h": 3600, "m": 60, "s": 1, "ms": 0.001}
+    r"^<?\s*\d+(?:\.\d+)?\s*" + _DUR_UNITS +
+    r"(?:\s+\d+(?:\.\d+)?\s*" + _DUR_UNITS + r")*$")
+_DURATION_SECS = {"d": 86400, "j": 86400, "h": 3600, "m": 60, "min": 60,
+                  "s": 1, "ms": 0.001}
 
 
 def _cell_number(s):
@@ -41535,10 +44059,15 @@ def sort_key(v):
     n = _cell_number(s)
     if n is not None:
         return (0, n, "")
-    m = re.match(r"^[^\d\-]*(-?[\d,]*\.?\d+)\s*([KMG]?B(?:/s)?)?", s)
+    m = re.match(r"^[^\d\-]*(-?[\d,]*\.?\d+)\s*([kKMGT]?[Bo](?:/s)?)?",
+                 s)
     if m and (m.group(2) or re.match(r"^-?[\d,]*\.?\d+$", s.replace(" ", ""))):
         try:
-            n = float(m.group(1).replace(",", ""))
+            num = m.group(1)
+            if CURRENT_LOCALE in ("fr", "es") and \
+                    re.fullmatch(r"-?\d+,\d{1,2}", num):
+                num = num.replace(",", ".")      # a decimal comma
+            n = float(num.replace(",", ""))
             return (0, n * _UNIT_MULT.get(m.group(2) or "", 1), "")
         except ValueError:
             pass
@@ -43661,6 +46190,9 @@ class Charts:
         # as many grid lines as fit without their labels touching
         steps = max(1, min(4, int(ph // (fs.metrics("linespace") + 4))))
         labels = [fmt(nm * i / steps) for i in range(steps + 1)]
+        while steps > 1 and len(set(labels)) < len(labels):
+            steps -= 1          # never "1 B/s" twice on a tiny scale
+            labels = [fmt(nm * i / steps) for i in range(steps + 1)]
         left = x + max(30, max(fs.measure(s) for s in labels) + 10)
         pw = max(40, x + w - left - 4)
         for i in range(steps + 1):
@@ -43733,7 +46265,6 @@ class Charts:
         text = [human_rate(now[0]), human_rate(now[1]), f"{now[2]:.0f}/s"]
         names = [translate_text(n) for n in ("Download", "Upload",
                                              "Packets per second")]
-        big = default_font(22)
         small = default_font(9)
         fg, muted = t["text_fg"], t["muted_fg"]
         title = translate_text("Right now")
@@ -44634,7 +47165,7 @@ class Inspector:
 
     def _claim(self, label, value, level, why=""):
         # French puts a space before the colon
-        colon = " : " if CURRENT_LOCALE == "fr" else ": "
+        colon = " : " if CURRENT_LOCALE == "fr" else ": "
         if getattr(self, "_kv", False):
             if why and "; " in why and CURRENT_LOCALE != "en":
                 why = "; ".join(translate_text(x) for x in why.split("; "))
@@ -45461,7 +47992,8 @@ class DashboardTab(BaseTab):
         self.vars["up"].set(human_rate(up))
         self.vars["pps"].set(f"{m.metrics.current('packets', now):.0f}")
         c = m.alerts.counts()
-        self.vars["alerts"].set(alerts_card_text(c))
+        self.vars["alerts"].set(re.sub(     # a word and its count never part
+            r" (\d)", "\u00a0\\1", translate_text(alerts_card_text(c))))
         self.vars["capture"].set(app.capture_status_short())
         self.vars["internet"].set(app.internet_status_short())
         self.vars["dns"].set(app.dns_status_short())
@@ -47557,7 +50089,8 @@ class ConnectionsTab(BaseTab):
         return (self.app.short_device_name(f.device_key) if f.device_key
                 else f.local_ip, to, f.purpose(),
                 _human_bytes(f.bytes_out), _human_bytes(f.bytes_in),
-                human_duration(f.duration), f.status_text(),
+                human_duration(max(.5, f.open_for(self.model.metrics.last_ts))),      # under a second: "<1 s", never "0 s"
+                f.status_text(),
                 f"{f.local_ip}:{f.local_port}" if f.local_port else
                 f.local_ip,
                 f"{f.remote_ip}:{f.remote_port}" if f.remote_port else
@@ -51081,7 +53614,7 @@ class SecurityTab(BaseTab):
         h1("Your gateway / router")
         if m.gateway_ip:
             vpn = bool(m.vpn.get("iface") or m.vpn.get("endpoint"))
-            good(f"Your router is at {m.gateway_ip}. Your traffic to the "
+            good(f"Your router ({m.gateway_ip}) looks normal. Your traffic to the "
                  f"Internet normally goes through it" + (
                      " (a VPN is in use, so some of it goes through the VPN "
                      "first)." if vpn else "."))
@@ -51225,9 +53758,11 @@ class SecurityTab(BaseTab):
             warn("Seen: " + ", ".join(
                 f"{k} ({translate_text(plural(v, 'packet'))})"
                 for k, v in sorted(others.items())))
-            body("Telnet, FTP, plain POP3/IMAP and similar protocols send "
-                 "everything \u2014 sometimes including passwords \u2014 "
-                 "without encryption. Prefer their secure versions.")
+            body("Telnet (typing commands on another device) and FTP "
+                 "(copying files) are old methods that send everything, "
+                 "even passwords, so others on the network can read it. "
+                 "Plain POP3/IMAP e-mail does the same. Use the secure "
+                 "versions.")
         else:
             good("No Telnet, FTP or other unencrypted logins seen.")
 
@@ -51237,12 +53772,13 @@ class SecurityTab(BaseTab):
             hidden.append("some devices use encrypted DNS")
         quic = m.metrics.proto_bytes.get("QUIC", 0)
         if quic:
-            hidden.append("QUIC connections hide the site name unless an "
+            hidden.append("sites using QUIC, a newer encrypted way of "
+                          "connecting, keep their name hidden unless an "
                           "earlier lookup revealed it")
         if m.vpn.get("endpoint") or m.vpn.get("iface"):
             hidden.append("a VPN tunnel hides individual destinations")
         if hidden:
-            warn("Visibility is reduced because " + "; ".join(
+            body("Visibility is reduced because " + "; ".join(
                 translate_text(x) for x in hidden) + ".")
             body("That's privacy technology working as intended. "
                  "MiniWireshark never tries to decrypt anything; it reports "
@@ -51342,9 +53878,11 @@ class SecurityTab(BaseTab):
             dim("I'm not watching right now. Click “Start watching” and "
                 "browse the web for a minute to get real results.")
         else:
-            body(f"I've seen {m.count} packets, "
-                 f"{len(m.registry.by_key)} device(s), "
-                 f"and {len(m.websites)} website(s).")
+            devs = translate_text(plural(len(m.registry.by_key), "device"))
+            sites = translate_text(plural(site_count(m.websites, app.config), "website"))
+            if not getattr(app, "beginner_mode", False):     # M-018: a Beginner has no use for the packet count
+                devs = "%s, %s" % (translate_text(plural(m.count, "packet")), devs)
+            body(f"I've seen {devs} and {sites}.")
         self.emit(secs)
         t.config(state="disabled")
 
@@ -52711,7 +55249,8 @@ class PacketsTab(BaseTab):
         button, then Clear filter (an emptied box and Enter clear it
         too). They come back when there's room. When even that is not
         enough (a smaller window, larger text) the filter rows stay whole
-        and the list and details take what is left."""
+        and the list and details take what is left, unless the message
+        line can step aside (App.fold_message_line)."""
         self._rows_job = None
         vert = self.vert_pane
         view = vert.master
@@ -52757,7 +55296,10 @@ class PacketsTab(BaseTab):
             # the list and details ask for PANE_MIN, or what the rows
             # leave when even the last step is not enough (Tk would
             # otherwise leave the filter row out)
-            ask = px(self.PANE_MIN) if height - rows(level) >= need else \
+            short = height - rows(level) < need
+            if short and self.app.fold_message_line():
+                return          # the view grows: <Configure> fits again
+            ask = px(self.PANE_MIN) if not short else \
                 max(1, height - rows(level) - pad)
             if _int(vert.cget("height")) != ask:
                 vert.configure(height=ask)
@@ -55624,11 +58166,11 @@ HELP_USING = (
      "and selection. Session → Workspaces opens one, saves the current "
      "view, renames or deletes yours.", ()),
     ("Explanations (the ? button)",
-     "The ? button at the top right (F1, or Settings → General → "
+     "The “What's this?” button at the top right (F1, or Settings → General → "
      "Explanations) adds a short explanation under each fact in the "
      "Inspector and cards, under the table for the selected row, and "
      "under each Dashboard card. Off by default.",
-     (("The ? button", "app", "explain_btn"),)),
+     (("The What's this? button", "app", "explain_btn"),)),
     ("Messages",
      "Short messages appear in the line under the header and go away "
      "after a while; warnings stay until closed. The ✉ button in the "
@@ -55668,10 +58210,15 @@ def help_topics():
                     "show": tuple(show), "terms": terms})
     g = "Getting started"
     qs = {step[0]: step for step in QUICK_START}
-    add("Start here", g, qs["The Dashboard"][1] + "\n\nThe Quick Start "
-        "Guide walks through five steps with Show me buttons. Demo Mode "
-        "fills every tab with clearly labelled sample data, apart from "
-        "your real session.",
+    def start_here(_app):
+        # Modern's Dashboard has neither the three questions nor the cards
+        # the Legacy article describes
+        lead = QUICK_START_MODERN if MODERN_STATE["on"] \
+            else qs["The Dashboard"][1]
+        return (lead + "\n\nThe Quick Start Guide walks through five steps "
+                "with Show me buttons. Demo Mode fills every tab with clearly "
+                "labelled sample data, apart from your real session.")
+    add("Start here", g, start_here,
         (("The Dashboard", "dash", "card_grid"),
          ("Quick Start Guide", "do", "open_quick_start")), "welcome begin")
     add("Devices and the Inspector", g, qs["Devices and the Inspector"][1],
@@ -55831,7 +58378,7 @@ TOURS = OrderedDict((
                "it.", (
         ("Read the reason", "Each alert says what was seen, in one line. "
          "It means “worth a look”, never “hacked”.", "alerts", "tree"),
-        ("What it usually means", "The ? button (F1) adds what this kind "
+        ("What it usually means", "“What's this?” (F1) adds what this kind "
          "usually means and what to check, under the list.",
          "app", "explain_btn"),
         ("Check, then decide", "Open it for innocent explanations and the "
@@ -56235,6 +58782,10 @@ REPAIR_STEPS = (
     ("selftest", "Quick self-test"),
 )
 
+QUICK_START_MODERN = (
+    "Start here. The Dashboard opens with what needs a look, then live "
+    "traffic, devices and protocols. Click any row, then Details, "
+    "to read about it.")
 QUICK_START = (
     ("The Dashboard", "Start here. Three questions sit at the top: Is "
      "anything wrong? Who is using the Internet? What is new? Each answer "
@@ -57508,6 +60059,8 @@ class SideNav:
                 pass
         self.order = ids
         self._paint_badges()
+        if self.narrow and getattr(self, "_win_w", None):
+            self.set_width(self._win_w)   # names in a new language
         self.schedule()
         with contextlib.suppress(tk.TclError, RuntimeError):
             self.frame.after_idle(self.scroll_to_selected)
@@ -57674,8 +60227,14 @@ class SideNav:
     def set_width(self, window_width):
         """The wide list above SIDENAV_NARROW_BELOW pixels of window,
         the narrow one below; both keep every name and caption."""
+        self._win_w = window_width
         narrow = window_width < px(SIDENAV_NARROW_BELOW)
         w = px(SIDENAV_NARROW if narrow else SIDENAV_WIDTH)
+        if narrow:
+            # never a clipped name: a font with wider glyphs (a colour
+            # emoji font draws the icons wider) widens the narrow list,
+            # up to the wide one, instead of cutting the longest name
+            w = max(w, min(px(SIDENAV_WIDTH), self._need_width()))
         if w != self.width or not _int(self.frame.cget("width")):
             self.width = w
             self.narrow = narrow
@@ -57695,6 +60254,19 @@ class SideNav:
                     self.hint.pack_forget()
                 elif not self.hint.winfo_manager():
                     self.hint.pack(side="left")
+
+    def _need_width(self):
+        """The narrow list's width that shows every row's name whole, in
+        its bold (selected) face: the inner pad, the tick, the name with
+        its pad, the badge and the rule."""
+        need = 0
+        bold = tkfont.Font(font=mw_font(10, "bold"))
+        for _row, _tick, lbl, badge in self.tabs.values():
+            with contextlib.suppress(tk.TclError):
+                b = badge.winfo_reqwidth() if badge.winfo_manager() else 0
+                need = max(need, bold.measure(str(lbl.cget("text")))
+                           + 2 * 6 + 3 + b)
+        return need + 2 * 4 + 1 + 2 if need else 0
 
     def set_compact(self, compact):
         if compact != self.compact:
@@ -58523,7 +61095,7 @@ class MiniWireshark:
         self.explain_var = tk.BooleanVar(
             value=bool(self.config.get("appearance.explain_inline", False)))
         self.explain_btn = ttk.Checkbutton(
-            header, text="?", variable=self.explain_var,
+            header, text="What's this?", variable=self.explain_var,
             style="View.Toolbutton", command=lambda: self.set_explain(
                 self.explain_var.get()))
         self.explain_btn.pack(side="right", padx=(0, 4))
@@ -59230,7 +61802,10 @@ class MiniWireshark:
             menu.grab_release()
 
     # ---- banners --------------------------------------------------------------
-    def _set_banner(self, text, kind="info", action=None):
+    def _set_banner(self, text, kind="info", action=None, offer=False):
+        """`offer`: a tour is only offered; the line may step aside when a
+        short window needs its room (fold_message_line)."""
+        self._banner_offer = bool(offer)
         self._remember_message(text, kind)
         self._banner_action(action)
         colors = {"info": ("#e8f0fe", "#1a3a6b"),
@@ -59322,6 +61897,27 @@ class MiniWireshark:
         DetailDialog(self, "Messages", [("The last 50 messages, newest "
                                          "first", text)], size="620x480")
 
+    def fold_message_line(self):
+        """6.0 (CI windows, a 1024x768 screen): with the offline line and
+        the device tour's offer the Packets list and details were left 177
+        of their 200 pixels after every Packets row had stepped aside.
+        Then the offer steps aside too: its text stays in Messages (the ✉
+        button counts it as unread) and the tours stay in Help. Anything
+        else (a warning, an Undo, a result) stays until it is closed or
+        its time is up. True when the offer stepped aside."""
+        bar = getattr(self, "banner", None)
+        try:
+            if not getattr(self, "_banner_offer", False) or bar is None \
+                    or not bar.winfo_manager():
+                return False
+        except tk.TclError:
+            return False
+        if getattr(self, "_banner_job", None):
+            with contextlib.suppress(tk.TclError):
+                self.root.after_cancel(self._banner_job)
+        self._hide_banner()
+        return True
+
     def _hide_banner(self):
         self._banner_job = None
         with contextlib.suppress(tk.TclError):
@@ -59379,7 +61975,7 @@ class MiniWireshark:
             if not live:
                 text += ("  (Nothing is being sent right now: not capturing "
                          "live.)")
-            btn_text = ("Switch to Quiet Mode" if wanted else
+            btn_text = ("Stay in Quiet Mode" if wanted else
                         "Switch to Active Scanning")
         # the pieces are joined with two spaces; each has its own
         # translation (the joined sentence had none)
@@ -59420,7 +62016,9 @@ class MiniWireshark:
                             "Return to live capture", self._return_to_live))
         if prof is not None and not prof.get("trusted") and wanted:
             actions.append(("Trust this network", self.trust_network))
-        actions.append(("Switch to Quiet Mode" if wanted else
+        running = (live and prof is not None and prof.get("trusted"))
+        actions.append((("Switch to Quiet Mode" if running else
+                         "Turn Active Scanning off") if wanted else
                         "Switch to Active Scanning",
                         self._toggle_active_scanning))
         if LEDGER.killed:
@@ -61067,7 +63665,7 @@ class MiniWireshark:
             head = tr("In this file, last hour")
         show = lambda: self.open_changes("Last hour")       # noqa: E731
         # third audit (UI): "Depuis 23:13 : …" in French
-        colon = " : " if CURRENT_LOCALE == "fr" else ": "
+        colon = " : " if CURRENT_LOCALE == "fr" else ": "
         if not parts:
             return head + colon + tr("nothing new."), "muted", show
         return head + colon + ", ".join(parts) + ".", "", show
@@ -61078,7 +63676,7 @@ class MiniWireshark:
         spots = blind_spots(self.model, self.data_mode, self.active_mode())
         tr = translate_text
         # third audit (UI): French puts a space before the colon ("D'ici:")
-        colon = " : " if CURRENT_LOCALE == "fr" else ": "
+        colon = " : " if CURRENT_LOCALE == "fr" else ": "
         return (tr("From here") + colon + tr(VANTAGE_TEXT[v][0]) +
                 (" · " + (tr("1 blind spot") if len(spots) == 1 else
                           tr("%d blind spots") % len(spots))
@@ -61179,7 +63777,7 @@ class MiniWireshark:
         return ((pill + "  ·  ") if pill else "") + (
                 f"{tr(VANTAGE_TEXT[v][0])}"
                 f"{' · ' + tr('blind spots:') + ' ' + str(len(spots)) if spots else ''}"
-                + ("  ·  ◉ ◎ ◌ ?" if narrow else
+                + ("" if narrow else      # four glyphs without words said nothing
                    f"  ·  {tr('◉ observed ◎ correlated ◌ inferred ? unknown')}"
                    f"  ·  {tr('F2 inspector')}"))
 
@@ -62509,7 +65107,7 @@ class MiniWireshark:
         title, offer, _steps = TOURS[name]
         self._set_banner("\U0001F9ED  " + translate_text(offer), "info",
                          action=(translate_text("Take the tour"),
-                                 lambda n=name: self.run_tour(n)))
+                                 lambda n=name: self.run_tour(n)), offer=True)
         return True
 
     def _tours_check(self):
@@ -62900,7 +65498,6 @@ class MiniWireshark:
         if hint is None:
             return
         with contextlib.suppress(tk.TclError):
-            se = self.search_entry
             # shown while the box is empty, focused or not (the window
             # starts with the focus in it): typing hides it
             show = self._modern_on() and not self.global_search_var.get()
@@ -63476,7 +66073,12 @@ class MiniWireshark:
         later = self._theme_steps_start()
         self._forms_undo()                             # V6: theme colours
         self._retheme_widget_tree(self.root, pal,
-                                  skip=[t.frame for t in later])
+                                  skip=[t.frame for t in later] + [
+                                      # the loading screen over the window
+                                      # keeps its own colours (its white
+                                      # name turned dark on the navy band)
+                                      w for w in self.root.winfo_children()
+                                      if isinstance(w, LoaderWindow)])
         self._restyle_ttk(dark, self.high_contrast)
         set_dark_title_bars(self.root, dark)          # IP-003
         with contextlib.suppress(tk.TclError):
@@ -65157,31 +67759,57 @@ proc ::mw_retheme {w map fgnew deffg} {
                 not qt_offer_wanted(self.config):
             return
         cfg = self.config
-        ok = messagebox.askyesno(
+        ok = self._ask_two(
             translate_text("Modern window"),
-            translate_text("Modern looks its best in its own window, drawn "
-                           "with Qt: smooth charts and sharp text.") +
-            "\n\n" + translate_text(
-                "That needs Qt (PySide6 {v}, about {mb} MB, LGPL licence) "
-                "from pypi.org, the official Python package site. Each "
-                "file is checked against a fingerprint built into "
-                "MiniWireshark before it is used, and it goes into "
-                "MiniWireshark's own folder, not into your Python.").format(
-                    v=QT_VERSION, mb=qt_download_mb()) + "\n\n" +
-            translate_text("Download it now? No keeps Modern in this "
-                           "window."), parent=self.root)
+            translate_text(
+                "Modern looks its best in its own window, drawn with Qt: "
+                "smooth charts and sharp text.") + "\n\n" + translate_text(
+                "That is a one-time download of about {mb} MB from "
+                "pypi.org, the official Python package site. Each file "
+                "is checked before it is used, and it goes into "
+                "MiniWireshark's own folder, not into your Python."
+            ).format(mb=qt_download_mb()),
+            translate_text("Download now"), translate_text("Keep classic"))
         if not ok:
             cfg.set("appearance.toolkit", "Tk")
             cfg.save()
             return
         self._qt_busy = True
-        self._set_banner(translate_text("Downloading Qt for the Modern "
-                                        "window…"))
+        self._qt_cancel = [False]
+        self._qt_started = time.time()
+        self._qt_shown = [0.0]
+        self._set_banner(
+            translate_text("Downloading the Modern window") + "  0%",
+            kind="warn", action=(translate_text("Cancel"),
+                                 lambda: self._qt_cancel.__setitem__(
+                                     0, True)))
+
+        def progress(done, total, label):
+            now = time.time()
+            if now - self._qt_shown[0] < 0.4 and done < total:
+                return
+            self._qt_shown[0] = now
+            el = max(0.5, now - self._qt_started)
+            speed = done / el
+            left = (total - done) / speed if speed else 0
+            text = translate_text("Downloading the Modern window") + \
+                f"  {int(100 * done / max(1, total))}%  " + \
+                translate_text("({a} of {b} MB)").format(
+                    a=int(done / 1e6), b=int(total / 1e6))
+            if el > 3 and left:
+                text += "  ·  " + translate_text("about {t} left").format(
+                    t=human_duration(left))
+            self._async_results.put(lambda t=text: self._qt_banner(t))
 
         def work():
             try:
-                install_qt()
+                install_qt(progress, lambda: self._qt_cancel[0])
                 err = None
+            except RuntimeError_ as e:
+                LOG.exception("Qt download")
+                err = "cancelled" if getattr(e, "kind", "") == \
+                    "cancelled" or "cancelled" in str(e) else (
+                    str(e) or type(e).__name__)
             except Exception as e:                     # noqa: BLE001
                 LOG.exception("Qt download")
                 err = str(e) or type(e).__name__
@@ -65189,13 +67817,67 @@ proc ::mw_retheme {w map fgnew deffg} {
         threading.Thread(target=work, name="qt-download",
                          daemon=True).start()
 
+    def _qt_banner(self, text):
+        """The download's running line: replaced in place, not added to
+        the message history on every update."""
+        if not getattr(self, "_qt_busy", False):
+            return
+        with contextlib.suppress(tk.TclError, AttributeError):
+            self.banner_lbl.config(text=text)
+
+    def _ask_two(self, title, text, yes_label, no_label):
+        """A plain question with two named buttons (not Yes / No) ->
+        True for the first. Escape or closing the window is the second."""
+        win = tk.Toplevel(self.root)
+        win.title(title)
+        win.transient(self.root)
+        win.resizable(False, False)
+        box = ttk.Frame(win, padding=18)
+        box.pack(fill="both", expand=True)
+        ttk.Label(box, text=text, wraplength=460, justify="left").pack(
+            anchor="w")
+        row = ttk.Frame(box)
+        row.pack(fill="x", pady=(16, 0))
+        out = [False]
+
+        def done(v):
+            out[0] = v
+            win.destroy()
+        go = ttk.Button(row, text=yes_label, style="Accent.TButton",
+                        command=lambda: done(True))
+        go.pack(side="right")
+        ttk.Button(row, text=no_label, command=lambda: done(False)).pack(
+            side="right", padx=(0, 8))
+        win.bind("<Escape>", lambda e: done(False))
+        win.bind("<Return>", lambda e: done(True))
+        win.protocol("WM_DELETE_WINDOW", lambda: done(False))
+        win.update_idletasks()
+        with contextlib.suppress(tk.TclError):
+            x = self.root.winfo_rootx() + (self.root.winfo_width() -
+                                           win.winfo_reqwidth()) // 2
+            y = self.root.winfo_rooty() + (self.root.winfo_height() -
+                                           win.winfo_reqheight()) // 3
+            win.geometry(f"+{max(0, x)}+{max(0, y)}")
+        go.focus_set()
+        with contextlib.suppress(tk.TclError):
+            win.grab_set()
+        win.wait_window()
+        return out[0]
+
     def _qt_done(self, err):
         self._qt_busy = False
+        self._banner_action(None)
+        if err == "cancelled":
+            self._set_banner(translate_text(
+                "Download cancelled. Modern stays in this window; choose "
+                "Modern in Settings → Appearance to try again."))
+            return
         if err:
             self._set_banner(translate_text(
-                "Qt could not be downloaded, so Modern stays in this "
-                "window. Try again by choosing Modern in Settings → "
-                "Appearance.") + f" ({err})", kind="warn")
+                "The Modern window could not be downloaded, so the "
+                "classic window stays. Try again by choosing Modern in "
+                "Settings → Appearance.") + " " + translate_text(
+                "Details") + f": {err}", kind="warn")
             return
         self._set_banner(translate_text(
             "Qt is installed: the Modern window opens the next time "
@@ -68517,7 +71199,7 @@ proc ::mw_explicit_fonts {top names} {
         return (tr_(f"👀 Watching “{self.current_iface_label}”.") + "  " +
                 ", ".join((n_(self.count, "packet", "packets"),
                            n_(len(m.registry.by_key), "device", "devices"),
-                           n_(len(m.websites), "website", "websites"),
+                           n_(site_count(m.websites, self.config), "website", "websites"),
                            n_(len(m.flows.active), "open connection",
                               "open connections"))) +
                 (tr_(d) if d else "") + (tr_(perf) if perf else ""))
@@ -68818,7 +71500,7 @@ proc ::mw_explicit_fonts {top names} {
             status, _word, why, facts = ws
             out["wifi"] = (status, f"{facts}. {why}")
         elif live:
-            out["wifi"] = ("Info", "Not on Wi-Fi (or the system didn't "
+            out["wifi"] = ("Unknown", "Not on Wi-Fi (or the system didn't "       # no signal was read
                                    "report it).")
         elif self.data_mode == "demo":
             out["wifi"] = ("Info", "Simulated.")
@@ -68846,7 +71528,7 @@ proc ::mw_explicit_fonts {top names} {
                              + ("" if sw["fresh"] else
                                 " — not heard recently"))
         else:
-            out["switch"] = ("Info", "No switch has announced itself on "
+            out["switch"] = ("Unknown", "No switch has announced itself on "      # nothing was tested: not "fine"
                                      "this link (normal on Wi-Fi and with "
                                      "most home routers).")
         worst = "Healthy"
@@ -70438,7 +73120,9 @@ proc ::mw_explicit_fonts {top names} {
             icon = self.SEVERITY_ICON.get(a.severity, "")
             head.configure(text=f"{icon} {a.reason}")
             means = explain("alert", a.kind)
-            body.configure(text=f"{tr('What was seen')}: {a.observed}\n\n"
+            seen = tr(beginner_plain(a.observed)) if getattr(
+                self, "beginner_mode", False) else a.observed
+            body.configure(text=f"{tr('What was seen')}: {seen}\n\n"
                                 f"{tr('What it might mean')}: "
                                 f"{a.interpretation}" +
                            (f"\n\n{tr('Usually')}: {tr(means)}" if means
@@ -74051,7 +76735,7 @@ class ReportBuilder:
         now = m.now()
         c = m.alerts.counts(include_ack=True)
         cards = [("Packets", m.count), ("Devices", len(m.registry.by_key)),
-                 ("Websites", len(m.websites)),
+                 ("Websites", site_count(m.websites, app.config)),
                  ("Remote hosts", len(m.remote_hosts)),
                  ("Connections", m.flows.total_flows or
                   len(m.flows.all_flows())),
@@ -81089,6 +83773,16 @@ def build_client_hello(sni, alpn=("h2", "http/1.1"), pad=600, rnd=None):
     return b"\x16\x03\x01" + struct.pack(">H", len(hs)) + hs
 
 
+DEMO_SEED = [1]
+
+
+def demo_seed(seed=1):
+    """CO-08: seed the demo generator: the same devices, visits and
+    alerts every time (the screenshot harness and tests call this)."""
+    DEMO_SEED[0] = seed
+    return seed
+
+
 class DemoGenerator(threading.Thread):
     L = PK                    # our own packet builder: works without scapy
     GW = ("192.168.50.1", "02:00:5e:10:00:01")
@@ -81108,21 +83802,36 @@ class DemoGenerator(threading.Thread):
     ]
     LATE = ("192.168.50.88", "3c:22:fb:88:00:88", "DESKTOP-GUEST7Q",
             "MSFT 5.0")
-    SITES = [("www.example.com", "93.184.215.14"),
-             ("news.example.org", "151.101.65.69"),
-             ("video.example.net", "142.250.80.46"),
-             ("cdn.example.net", "104.18.32.47"),
-             ("api.example.com", "34.117.59.81"),
-             ("updates.example.com", "52.84.150.39"),
-             ("photos.example.org", "185.199.108.153"),
-             ("mail.example.com", "23.215.0.136")]
+    SITES = [("www.example.com", "203.0.113.21"),
+             ("news.example.org", "203.0.113.22"),
+             ("video.example.net", "203.0.113.23"),
+             ("cdn.example.net", "203.0.113.24"),
+             ("api.example.com", "203.0.113.25"),
+             ("updates.example.com", "203.0.113.26"),
+             ("photos.example.org", "203.0.113.27"),
+             ("mail.example.com", "203.0.113.28"),
+             # a household visits more than three sites: reserved .example
+             # names (M-007), at the addresses above, as shared hosting does
+             ("www.streamflix.example", "203.0.113.23"),
+             ("img.streamflix.example", "203.0.113.24"),
+             ("www.photocloud.example", "203.0.113.27"),
+             ("sync.photocloud.example", "203.0.113.27"),
+             ("mail.mailhub.example", "203.0.113.28"),
+             ("www.dailynews.example", "203.0.113.22"),
+             ("play.gameportal.example", "203.0.113.26"),
+             ("www.cornerstore.example", "203.0.113.21"),
+             ("chat.familychat.example", "203.0.113.25"),
+             ("api.weathernow.example", "203.0.113.24")]
 
-    def __init__(self, sink):
+    def __init__(self, sink, seed=None):
         super().__init__(daemon=True, name="demo")
+        # CO-08: the same story in every run (and in Light and Dark)
+        self.rng = random.Random(DEMO_SEED[0] if seed is None else seed)
         self.sink = sink              # sink(raw, ts, lt, cancelled)
         self.stop_flag = False
         self.t0 = time.time()
         self.port = 40000
+        self.open = []                # connections still running
 
     def stop(self):
         self.stop_flag = True
@@ -81177,19 +83886,21 @@ class DemoGenerator(threading.Thread):
         dcid = os.urandom(8)
         self._emit(base / self.L.Raw(quic_build_initial(
             dcid, os.urandom(4), tls_client_hello(site))))
-        time.sleep(random.uniform(0.018, 0.045))
-        sent = 0
-        while sent < size and not self.stop_flag:
-            chunk = min(1250, size - sent)
-            self._emit(back / self.L.Raw(b"\x40" + os.urandom(8) +
-                                  b"\x00" * (chunk - 9)))
-            sent += chunk
+        time.sleep(self.rng.uniform(0.018, 0.045))
+
+        def push(n):
+            while n > 0 and not self.stop_flag:
+                chunk = min(1250, max(n, 40))
+                self._emit(back / self.L.Raw(b"\x40" + os.urandom(8) +
+                                             b"\x00" * (chunk - 9)))
+                n -= chunk
+        self._keep(size, push, None)
 
     def _visit(self, dev, site, sip, size=40000):
         ip, mac = dev[0], dev[1]
         self.port += 1
         sp = self.port
-        qid = random.randint(1, 65000)
+        qid = self.rng.randint(1, 65000)
         self._emit(self.L.Ether(src=mac, dst=self.GW[1]) / self.L.IP(src=ip, dst=self.GW[0])
                    / self.L.UDP(sport=sp, dport=53) /
                    self.L.DNS(id=qid, rd=1, qd=self.L.DNSQR(qname=site)))
@@ -81198,30 +83909,64 @@ class DemoGenerator(threading.Thread):
                    / self.L.UDP(sport=53, dport=sp) /
                    self.L.DNS(id=qid, qr=1, qd=self.L.DNSQR(qname=site),
                        an=self.L.DNSRR(rrname=site, rdata=sip, ttl=300)))
-        seq = random.randint(1000, 10 ** 9)
+        seq = self.rng.randint(1000, 10 ** 9)
         base = self.L.Ether(src=mac, dst=self.GW[1]) / self.L.IP(src=ip, dst=sip)
         back = self.L.Ether(src=self.GW[1], dst=mac) / self.L.IP(src=sip, dst=ip, ttl=54)
-        if random.random() < 0.3:
+        if self.rng.random() < 0.3:
             self._visit_quic(dev, site, sip, sp, size)
             return
         self._emit(base / self.L.TCP(sport=sp, dport=443, flags="S", seq=seq))
-        time.sleep(random.uniform(0.018, 0.045))     # an Internet round trip
+        time.sleep(self.rng.uniform(0.018, 0.045))     # an Internet round trip
         self._emit(back / self.L.TCP(sport=443, dport=sp, flags="SA", seq=7,
                               ack=seq + 1))
         hello = build_client_hello(site)
         self._emit(base / self.L.TCP(sport=sp, dport=443, flags="PA", seq=seq + 1) /
                    self.L.Raw(hello))
-        sent = 0
-        s2 = 8
-        while sent < size and not self.stop_flag:
-            chunk = min(1400, size - sent)
-            self._emit(back / self.L.TCP(sport=443, dport=sp, flags="A", seq=s2) /
-                       self.L.Raw(tls_app_record(chunk)))
-            s2 += chunk
-            sent += chunk
-        self._emit(base / self.L.TCP(sport=sp, dport=443, flags="FA",
-                              seq=seq + 1 + len(hello)))
-        self._emit(back / self.L.TCP(sport=443, dport=sp, flags="FA", seq=s2))
+        s2 = [8]
+
+        def push(n):
+            while n > 0 and not self.stop_flag:
+                chunk = min(1400, max(n, 40))
+                self._emit(back / self.L.TCP(sport=443, dport=sp, flags="A",
+                                             seq=s2[0]) /
+                           self.L.Raw(tls_app_record(chunk)))
+                s2[0] += chunk
+                n -= chunk
+
+        def close():
+            self._emit(base / self.L.TCP(sport=sp, dport=443, flags="FA",
+                                         seq=seq + 1 + len(hello)))
+            self._emit(back / self.L.TCP(sport=443, dport=sp, flags="FA",
+                                         seq=s2[0]))
+        self._keep(size, push, close)
+
+    def _keep(self, size, push, close):
+        """A connection lives a while, as real ones do: most of the answer at
+        once, a trickle while it is open, the rest when it closes (median
+        20 s, a few last minutes); about one in five is never closed."""
+        first = max(40, int(size * 0.6))
+        push(first)
+        now = time.time()
+        life = min(600.0, self.rng.lognormvariate(3.0, 1.5))
+        self.open.append([now + life if self.rng.random() < 0.8 else None,
+                          now + self.rng.uniform(1.0, 6.0), size - first,
+                          push, close])
+        live = [c for c in self.open if c[0] is None or c[0] > now]
+        for c in live[:max(0, len(live) - 16)]:       # 10-25 open at once
+            c[0] = now
+
+    def _service(self):
+        now = time.time()
+        for c in list(self.open):
+            end, nxt, rest, push, close = c
+            if end is not None and now >= end:
+                push(rest)
+                if close:
+                    close()
+                self.open.remove(c)
+            elif now >= nxt:
+                push(self.rng.randint(120, 1200))
+                c[1] = now + self.rng.uniform(3.0, 12.0)
 
     def run(self):
         try:
@@ -81242,8 +83987,11 @@ class DemoGenerator(threading.Thread):
                            hwdst=gw[1]))
         for ip, mac, host, vc, md in self.DEVICES:
             self._dhcp(ip, mac, host, vc)
-            if md:
-                self._mdns(ip, mac, *md)
+            if md:      # the demo's own device names follow the language (fr/es)
+                svc, nm, txt = md
+                self._mdns(ip, mac, svc, translate_text(nm),
+                           {k: translate_text(v) if k == "fn" else v
+                            for k, v in txt.items()})
         self._emit(self.L.Ether(src=gw[1], dst="33:33:00:00:00:01") /
                    self.L.IPv6(src="fe80::1", dst="ff02::1") / self.L.ICMPv6ND_RA() /
                    self.L.ICMPv6NDOptSrcLLAddr(lladdr=gw[1]))
@@ -81259,15 +84007,15 @@ class DemoGenerator(threading.Thread):
         while not self.stop_flag:
             tick += 1
             people = [me, self.DEVICES[0], self.DEVICES[1]]
-            dev = random.choice(people)
-            site, sip = random.choice(self.SITES)
-            big = dev is self.DEVICES[1] and site.startswith("video")
-            self._visit(dev, site, sip, size=random.choice(
-                (8000, 20000, 60000)) * (8 if big else 1))
+            dev = self.rng.choice(people)
+            site, sip = self.rng.choice(self.SITES)
+            big = dev is self.DEVICES[1] and ("video" in site or "streamflix" in site)
+            size = int(min(600000, max(1000, self.rng.lognormvariate(9.6, 1.5))))
+            self._visit(dev, site, sip, size=size * (4 if big else 1))
             if tick % 4 == 0:
                 plug = self.DEVICES[3]
                 self._emit(self.L.Ether(src=plug[1], dst=gw[1]) /
-                           self.L.IP(src=plug[0], dst="129.6.15.28") /
+                           self.L.IP(src=plug[0], dst="203.0.113.29") /
                            self.L.UDP(sport=12345, dport=123) / self.L.Raw(b"\x1b" +
                                                               b"\x00" * 47))
             if tick % 6 == 0:
@@ -81280,15 +84028,15 @@ class DemoGenerator(threading.Thread):
                 late_done = True
                 ip, mac, host, vc = self.LATE
                 self._dhcp(ip, mac, host, vc)
-                self._visit((ip, mac), "www.example.com", "93.184.215.14")
+                self._visit((ip, mac), "www.example.com", "203.0.113.21")
             if elapsed > 25 and not ftp_done:
                 ftp_done = True
                 pr = self.DEVICES[2]
                 b = self.L.Ether(src=pr[1], dst=gw[1]) / self.L.IP(src=pr[0],
-                                                     dst="34.117.59.81")
+                                                     dst="203.0.113.25")
                 self._emit(b / self.L.TCP(sport=40500, dport=21, flags="S"))
                 self._emit(self.L.Ether(src=gw[1], dst=pr[1]) /
-                           self.L.IP(src="34.117.59.81", dst=pr[0]) /
+                           self.L.IP(src="203.0.113.25", dst=pr[0]) /
                            self.L.TCP(sport=21, dport=40500, flags="SA"))
                 self._emit(b / self.L.TCP(sport=40500, dport=21, flags="PA") /
                            self.L.Raw(b"USER scanner\r\n"))
@@ -81305,10 +84053,11 @@ class DemoGenerator(threading.Thread):
                            self.L.IP(src=me[0], dst=ph[0]) /
                            self.L.TCP(sport=22, dport=50022, flags="PA") /
                            self.L.Raw(b"SSH-2.0-OpenSSH_9.6\r\n"))
-            for _ in range(int(random.uniform(8, 20))):
+            for _ in range(int(self.rng.uniform(8, 20))):
                 if self.stop_flag:
                     return
                 time.sleep(0.1)
+                self._service()
 
 
 # ============================================================================
@@ -92627,7 +95376,7 @@ def test_i18n_catalog(ctx):
     assert translate_text("1,204 shown", "fr") == "1,204 affichés"
     assert translate_text("3. The Dashboard", "es") == "3. El panel"
     assert translate_text("For: ◉ Signal -80 dBm (weak)", "fr") == \
-        "Pour : ◉ Signal -80 dBm (faible)"
+        "Pour : ◉ Signal -80 dBm (faible)"
     assert translate_text("Start watching", "en") == "Start watching"
     assert translate_text("my-laptop", "fr") == "my-laptop"   # data stays
     assert untranslate_text(translate_text("Devices", "fr")) == "Devices"
@@ -94524,6 +97273,41 @@ def t_text_widths_remembered(ctx):
 
 
 @self_test()
+def t_loader_one_scale_and_pack_colours(ctx):
+    """The loading screen never takes progress back, maps each phase onto
+    one scale, wears the pack's own accent, and a normal start names no
+    step that sounds like downloading."""
+    class Bar:
+        monotonic, target, shown = True, 40.0, 40.0
+
+        def tick(self):
+            pass
+    bar = Bar()
+    _LoaderBar.set(bar, 10)
+    assert bar.target == 40.0
+    _LoaderBar.set(bar, 70)
+    assert bar.target == 70.0
+    bar.monotonic = False                    # the Runtime Manager's jobs
+    _LoaderBar.set(bar, 0)
+    assert bar.target == 0.0 == bar.shown
+
+    class Win:
+        _span = (30, 60)
+    assert LoaderWindow._scaled(Win(), 0) == 30
+    assert LoaderWindow._scaled(Win(), 100) == 60
+    for style in MODERN_STYLES:
+        for dark in (False, True):
+            vals, _fonts = _loader_pack_lines(style, dark)
+            if not vals:
+                continue
+            got = loader_look({"appearance.mode": "Modern",
+                               "appearance.modern_style": style,
+                               "appearance.theme": "Dark" if dark
+                               else "Light"})
+            assert got["accent"] == vals["accent"], (style, dark)
+
+
+@self_test()
 def t_warm_up_on_the_loading_screen(ctx):
     """rc.11: the first start measures the computer's speed on the loading
     screen (not 6 s into the window); later starts do not, unless the
@@ -94561,8 +97345,8 @@ def t_warm_up_on_the_loading_screen(ctx):
         ld = FakeLoader()
         done = warm_up_before_window(ld, cfg)
         assert ran == [1.5] and done.get("calibration_pps") == 12345
-        assert any("speed" in (t or "") for t in ld.steps), ld.steps
-        assert ld.pumps >= 1 and ld.health in ("healthy", "degraded")
+        assert any("tuning" in (t or "") for t in ld.steps), ld.steps
+        assert ld.pumps >= 1 and ld.health in (None, "degraded")
         cal = cfg.get("performance.calibration")
         assert cal["pps"] == 12345 and cal["cores"] == (os.cpu_count() or 1)
         assert not needs_calibration(cfg)
@@ -95647,8 +98431,8 @@ def test_v501_fixes_and_filters(ctx):
     filters, frame.time_relative (was always empty), time formats, CSV
     cells that cannot run as formulas, and the stream text that is saved
     exactly as shown (redacted in Hex too)."""
-    assert human_duration(0.4) == "<1s" and human_duration(0) == "0s"
-    assert human_duration(None) == "0s" and human_duration(75) == "1m 15s"
+    assert human_duration(0.4) == "<1 s" and human_duration(0) == "0 s"
+    assert human_duration(None) == "0 s" and human_duration(75) == "1 min 15 s"
     frames = ScenarioBuilder().home_network() + \
         ScenarioBuilder(t0=SCENARIO_T0 + 9000).protocol_exchanges() + \
         ScenarioBuilder(t0=SCENARIO_T0 + 9500).mail_sessions()
@@ -95744,7 +98528,7 @@ def test_v501_translations(ctx):
     runtime line is no longer shadowed by a generic pattern, French puts
     a space before a colon, and the new messages have translations."""
     fr = lambda t: translate_text(t, "fr")
-    assert fr("blind spots:") == "angles morts :"
+    assert fr("blind spots:") == "angles morts :"
     assert fr("Running on Python 3.12.3 (/x/python) — the Python that "
               "started MiniWireshark. It is never modified.").startswith(
         "Exécuté avec Python 3.12.3 (/x/python)")
@@ -95754,8 +98538,8 @@ def test_v501_translations(ctx):
     old = CURRENT_LOCALE
     try:
         set_locale("fr")
-        assert DisplayVar.shown(block) == ("Carte réseau   : eth0\n"
-                                           "Box / routeur  : 192.168.1.1")
+        assert DisplayVar.shown(block) == ("Carte réseau   : eth0\n"
+                                           "Box / routeur  : 192.168.1.1")
     finally:
         set_locale(old)
     for t in TIME_FORMATS + STREAM_DIRECTIONS:
@@ -96006,19 +98790,19 @@ def t_qa_small_text_details(ctx):
     language; a zero-length conversation has no average rate; durations,
     clock times and percentages sort by value; a cut error detail ends in
     "…"; --boot-check doesn't say "Data folder: Data folder:"."""
-    assert _human_bytes(1048575) == "1.0 MB", _human_bytes(1048575)
-    assert _human_bytes(1073741800) == "1.0 GB"
-    assert _human_bytes(1023) == "1023 B" and _human_bytes(1024) == "1.0 KB"
-    assert human_rate(1048575) == "1.0 MB/s" and human_rate(5) == "5 B/s"
+    assert _human_bytes(999999) == "1.0 MB", _human_bytes(999999)
+    assert _human_bytes(999999999) == "1.0 GB"
+    assert _human_bytes(999) == "999 B" and _human_bytes(1000) == "1.0 kB"
+    assert human_rate(999999) == "1.0 MB/s" and human_rate(5) == "5 B/s"
     assert usual_hours_text([22, 23, 0, 1]) == "22:00–02:00"
     assert usual_hours_text(range(8, 23)) == "08:00–23:00"
     assert usual_hours_text(range(24)) == "00:00–24:00"
     assert usual_hours_text([]) == ""
     assert conversation_rate_text(1500, 0) == "—"
-    assert conversation_rate_text(2048, 2) == "1.0 KB/s"
+    assert conversation_rate_text(2000, 2) == "1.0 kB/s"
     cells = [human_duration(x) for x in (90000, 0.4, 61, 59, 3700, 5)]
     assert sorted(cells, key=sort_key) == [
-        "<1s", "5s", "59s", "1m 01s", "1h 01m", "1d 1h"], cells
+        "<1 s", "5 s", "59 s", "1 min 01 s", "1 h 01 min", "1 d 1 h"], cells
     assert sorted(["1000 ms", "35 ms", "—", "120 ms"], key=sort_key) == [
         "35 ms", "120 ms", "1000 ms", "—"]
     assert sorted(["12:01:05", "9:59:59", "10:00:00"], key=sort_key) == [
@@ -96892,13 +99676,13 @@ def t_story_spike_names_program(ctx):
     assert m.spike_program(me, True, now - 60) == ""      # unknown
     other = types.SimpleNamespace(key="aa:tv", display_name=lambda: "TV")
     assert m.spike_program(other, True, now - 60) is None
-    a = m.alerts.baseline_anomaly(me, "bytes_up", 80 * 1024 * 1024, 1000.0)
-    e = m._spike_story(me, a, True, 80 * 1024 * 1024)
+    a = m.alerts.baseline_anomaly(me, "bytes_up", 80 * 10 ** 6, 1000.0)
+    e = m._spike_story(me, a, True, 80 * 10 ** 6)
     assert e["kind"] == "traffic spike" and "an unknown program on this " \
         "computer sent 80.0 MB in one minute" in e["text"], e["text"]
     m.use_packet_clock = True                    # a file: no program
     assert m.spike_program(me, True, 0) is None
-    e = m._spike_story(other, a, False, 5 * 1024 * 1024)
+    e = m._spike_story(other, a, False, 5 * 10 ** 6)
     assert e["text"].endswith("TV received 5.0 MB in one minute"), e
     assert TIMELINE_CATEGORY["traffic spike"] == "Devices"
 
@@ -99617,7 +102401,8 @@ I18N_SAME = {"MiniWireshark": ("fr", "es"), "Qt": ("fr", "es"),
              "Info": ("fr", "es"), "dangers": ("fr",),
              "Tk": ("fr", "es"), "Session ▾": ("fr",),
              "DNS…": ("fr", "es"), "Alt+← / Alt+→": ("fr", "es"),
-             "Inspector": ("es",)}   # Spanish: "Inspector" too
+             "Inspector": ("es",),   # Spanish: "Inspector" too
+             "Version": ("fr",)}
 
 
 @self_test()
@@ -100024,7 +102809,7 @@ def t_st09_security_words(ctx):
     assert plural(3, "more thing") == "3 more things"
     for loc, want in (("fr", "1 paquet"), ("es", "1 paquete")):
         assert translate_text(plural(1, "packet"), loc) == want
-    line = ("Your router is at 192.168.1.1. Your traffic to the Internet "
+    line = ("Your router (192.168.1.1) looks normal. Your traffic to the Internet "
             "normally goes through it.")
     assert translate_text(line, "fr").startswith("Votre box")
     assert translate_text(line[:-1] + " (a VPN is in use, so some of it "
@@ -103257,22 +106042,37 @@ def t_534_ci_inspector_lent_when_opening_narrow(ctx):
 
 @self_test()
 def t_b9_human_bytes(ctx):
-    """B9: sizes in B (whole), KB/MB/GB (one decimal), never past GB."""
+    """D-UNITS: sizes in SI (1000-based): B whole, kB/MB/GB/TB with at
+    most three digits, the unit chosen after rounding."""
     assert _human_bytes(None) == _human_bytes(0) == "0 B"
-    assert _human_bytes(1023) == "1023 B" and _human_bytes(1024) == "1.0 KB"
-    assert _human_bytes(1536) == "1.5 KB"
-    assert _human_bytes(1048576) == "1.0 MB"
-    assert _human_bytes(5 * 2 ** 30) == "5.0 GB"
-    assert _human_bytes(3 * 2 ** 40) == "3072.0 GB"
+    assert _human_bytes(999) == "999 B" and _human_bytes(1000) == "1.0 kB"
+    assert _human_bytes(1536) == "1.5 kB"
+    assert _human_bytes(999950) == "1.0 MB"
+    assert _human_bytes(5 * 10 ** 9) == "5.0 GB"
+    assert format_size(12345, axis=True) == "12.3 kB"
+    assert format_size(2000, axis=True) == "2 kB"
 
 
 @self_test()
 def t_b9_human_rate(ctx):
-    """B9: rates in B/s (whole), KB/s, MB/s, GB/s (one decimal)."""
+    """D-UNITS: rates in B/s, kB/s, MB/s, GB/s; French "ko/s" with a
+    decimal comma; durations in one form."""
     assert human_rate(None) == human_rate(0) == "0 B/s"
-    assert human_rate(1023) == "1023 B/s" and human_rate(1024) == "1.0 KB/s"
-    assert human_rate(2.5 * 2 ** 20) == "2.5 MB/s"
-    assert human_rate(2000 * 2 ** 30) == "2000.0 GB/s"
+    assert human_rate(999) == "999 B/s" and human_rate(1000) == "1.0 kB/s"
+    assert human_rate(2.5e6) == "2.5 MB/s"
+    assert human_rate(150e9) == "150 GB/s"
+    assert format_duration(65) == "1 min 05 s" and \
+        format_duration(0.4) == "<1 s" and format_duration(7500) == \
+        "2 h 05 min"
+    global CURRENT_LOCALE
+    old = CURRENT_LOCALE
+    CURRENT_LOCALE = "fr"
+    try:
+        assert format_rate(1500) == "1,5 ko/s"
+        assert format_size(2.5e6) == "2,5 Mo"
+        assert axis_number(0.5) == "0,5"
+    finally:
+        CURRENT_LOCALE = old
 
 
 @self_test()
@@ -103969,7 +106769,7 @@ def t_a2_import_banner_translated(ctx):
     err = ("⚠️  Stopped reading the file: corrupt pcapng block. The file "
            "may be damaged, or it isn't a pcap/pcapng capture.")
     fr = translate_text(err, "fr")
-    assert fr.startswith("⚠️  Lecture du fichier arrêtée : bloc pcapng "
+    assert fr.startswith("⚠️  Lecture du fichier arrêtée : bloc pcapng "
                          "endommagé.") and "damaged" not in fr, fr
     assert "dañado" in translate_text(err, "es")
     assert translate_text(PCAP_NO_IFACE, "fr") != PCAP_NO_IFACE
@@ -107952,7 +110752,16 @@ def _gs_truth(app, ctx):
     for w in root.winfo_children():
         if isinstance(w, tk.Toplevel):
             w.destroy()
-    assert "◉" in app.footer_text()
+    # the key to the evidence marks: with its words in a wide window, not
+    # at all in a narrow one (four bare glyphs told nobody anything)
+    key = translate_text("◉ observed ◎ correlated ◌ inferred ? unknown")
+    try:
+        for width, shown in ((1600, True), (1499, False)):
+            root.winfo_width = lambda w=width: w
+            foot = app.footer_text()
+            assert (key in foot) is shown and ("◉" in foot) is shown, foot
+    finally:
+        del root.winfo_width
     app.mode_ui_var.set("Beginner")
     app._on_ui_mode_change()
     app.data_mode = "idle"
@@ -108649,6 +111458,36 @@ def _kbd_packet_row(app, ctx):
     if app.current_tab_name() == "packets":
         _kbd_room(root, app.tabs["packets"].vert_pane)
     return row
+
+
+@gui_test_step("short window: the message line steps aside for the Packets "
+               "list, warnings and an Undo stay")
+def gt_message_line_folds(app, ctx):
+    """6.0 (CI windows): a tour offer in the message line left the Packets
+    list 177 of its 200 pixels on a 1024x768 screen."""
+    root = app.root
+    ptab = app._select_tab("packets")
+    ptab.show_subview("Packets")
+    _gui_pump(root, 0.3)
+    for kind, act in (("info", ("Undo", lambda: None)), ("warn", None),
+                      ("good", None)):
+        app._set_banner(f"Stays: {kind}", kind, action=act)
+        _gui_pump(root, 0.2)
+        assert not app.fold_message_line(), f"{kind} was folded away"
+        assert app.banner.winfo_manager(), f"the {kind} line was hidden"
+    unread = getattr(app, "_unread", 0)
+    app._set_banner("A tour offer", "info",
+                    action=(translate_text("Take the tour"), lambda: None),
+                    offer=True)
+    # (a short window folds it by itself; a tall one when asked)
+    _gui_pump(root, 0.2)
+    assert app.fold_message_line() or not app.banner.winfo_manager(), \
+        "the tour offer did not step aside"
+    assert not app.banner.winfo_manager()
+    assert getattr(app, "_unread", 0) >= unread + 1, \
+        "the folded message is not kept in Messages"
+    assert app.messages[-1][2] == "A tour offer"
+    _kbd_room(root, ptab.vert_pane)
 
 
 @gui_test_step("keyboard B: read-only text panes are in the Tab chain, "
@@ -109483,7 +112322,9 @@ def gt_m6_understand(app, ctx):
               if d.key != m.my_device_key()]
     assert not any(n in text for n in others if len(n) > 3), text
     # while you were away: exactly one line after 31 minutes
-    n0 = len(app.messages)
+    # (the list keeps the last 50: on CI's Windows with Python 3.14 it was
+    # full here, so its length could not grow; compare what it holds)
+    before = [x[2] for x in app.messages]
     mode = app.data_mode
     app.note_focus_lost(now=10000.0)
     assert app.note_focus_back(now=10000.0 + 31 * 60) is None  # a file
@@ -109493,7 +112334,8 @@ def gt_m6_understand(app, ctx):
         line = app.note_focus_back(now=10000.0 + 31 * 60)
         assert line and "background" in line, line
         assert app.note_focus_back(now=10000.0 + 40 * 60) is None
-        assert len(app.messages) == n0 + 1
+        held = [x[2] for x in app.messages]
+        assert held == (before + [line])[-app.MESSAGES_KEPT:], held
         app.note_focus_lost(now=20000.0)
         assert app.note_focus_back(now=20000.0 + 10 * 60) is None
     finally:
@@ -110234,7 +113076,7 @@ def gt_rc5_french(app, ctx):
         st = app.tabs["security"]
         st.refresh()
         text = st.text.get("1.0", "end")
-        for fr in ("Qu'est-ce que c'est ?", "Le résumé honnête",
+        for fr in ("Qu'est-ce que c'est\xa0?", "Le résumé honnête",
                    "Vérification de l'identité des appareils (ARP)"):
             assert fr in text, (fr, text[:400])
         assert "The honest summary" not in text
@@ -110244,7 +113086,7 @@ def gt_rc5_french(app, ctx):
         app.inspect("device", key)
         _gui_pump(root, 0.2)
         body = app.inspector.txt.get("1.0", "end")
-        assert "Est sur votre réseau : " in body, body[:400]
+        assert "Est sur votre réseau : " in body, body[:400]
         assert "Is on your network" not in body
         app.inspector.show("none", "")
         assert "Chaque affirmation porte une marque" in \
@@ -110546,15 +113388,17 @@ def gt_rc11_warm_start(app, ctx):
         ld.warm_step("Remembering text sizes from last time", 5)
         ld.warm_step("Building the tabs and tables", 40, live=False)
         ld.warm_step(None, 100, live=False)
-        text = ld._warm_lbl.cget("text")
-        assert text.count("\u2713") == 2, text
+        # the status line is the one headline: no checklist repeats it
+        assert [x[0] for x in ld._warm] == [
+            "Remembering text sizes from last time",
+            "Building the tabs and tables"], ld._warm
+        assert all(x[2] is not None for x in ld._warm)    # each timed
+        assert not ld.card.winfo_children()
         assert int(float(ld.progress["value"])) == 100
         ld.show_progress_again()
-        assert not ld._warm_lbl.winfo_exists()      # the card was cleared
         assert ld.progress.winfo_manager() == "pack"
         ld.warm_step("Laying out the window", 80)
-        assert ld._warm_lbl.winfo_exists()          # rebuilt, all lines
-        assert "Building the tabs" in ld._warm_lbl.cget("text")
+        assert "Laying out the window" in ld.status_var.get()
         ld.cover()
         assert ld.winfo_manager() == "place"
     finally:
@@ -111274,7 +114118,7 @@ def gt_534_investigations_v2(app, ctx):
         w, _m = ask("dns", sc["dns"][0])
         h = w._mw_result["hyps"][0]
         assert h["title"] == "Les recherches de sites web échouent", h
-        assert w.title() == "Mon DNS fonctionne-t-il ?", w.title()
+        assert w.title() == "Mon DNS fonctionne-t-il\xa0?", w.title()
         w.destroy()
     finally:
         set_locale("English")
@@ -114978,8 +117822,8 @@ def t_a3_fr_label_colon_and_es_is_at(ctx):
     """Third audit leftovers: a label translated on its words got its
     colon back without French's space ("Gravité:"), and the Spanish
     packet line "X is at <MAC>" read "X está en <MAC>" (is located in)."""
-    for en, fr in (("Severity:", "Gravité :"), ("Evidence:", "Preuve :"),
-                   ("Severity: ", "Gravité : ")):
+    for en, fr in (("Severity:", "Gravité :"), ("Evidence:", "Preuve :"),
+                   ("Severity: ", "Gravité : ")):
         assert translate_text(en, "fr") == fr, (en, translate_text(en, "fr"))
     assert translate_text("Severity:", "es") == "Gravedad:", \
         translate_text("Severity:", "es")
@@ -115012,10 +117856,10 @@ def t_a3_fr_es_leaks(ctx):
     try:
         for loc, cell, wifi in (
                 ("fr", "◉ Connecté",
-                 "-78 dBm (faible), lien 65 Mbit/s, canal 11 (2.4 GHz), "
+                 "-78 dBm (faible), lien 65 Mbit/s, canal 11 (2,4 GHz), "
                  "802.11n"),
                 ("es", "◉ Conectado",
-                 "-78 dBm (débil), enlace 65 Mbit/s, canal 11 (2.4 GHz), "
+                 "-78 dBm (débil), enlace 65 Mbit/s, canal 11 (2,4 GHz), "
                  "802.11n")):
             set_locale(loc)
             _CELL_CACHE.clear()
@@ -115057,9 +117901,9 @@ def gt_a3_demo_once_and_french(app, ctx):
         app._apply_runtime_settings()
         _gui_pump(root, 0.5)
         h = app.honesty_line()
-        assert h.startswith("D'ici : "), h
+        assert h.startswith("D'ici\xa0: "), h
         new = app.answer_new()[0]
-        assert re.match(r"(Depuis \d\d:\d\d|[^:]+) : ", new), new
+        assert re.match("(Depuis \\d\\d:\\d\\d|[^:]+)\xa0: ", new), new
         info = app.connection_info_text()
         wifi = [x.strip() for x in info.splitlines()
                 if "dBm" in x or x.startswith("Wi-Fi")]
@@ -119246,8 +122090,12 @@ def gt_v6_modern_chrome(app, ctx):
                 assert str(app.hdr_title.cget("text")).startswith("root@")
                 t = str(lbl.cget("text"))
                 if app._nav_kind == "side":     # the list: "> name*"
-                    assert t.startswith("> ") and t.endswith("*") and \
-                        t == t.lower(), t
+                    # (the 176 px narrow list drops the space: ">name*",
+                    # see SideNav.row_text; a wide window keeps it)
+                    head = ">" if getattr(sn, "narrow", False) else "> "
+                    assert t.startswith(head) and t.endswith("*") and \
+                        t == t.lower() and t[len(head)] != " ", \
+                        (t, getattr(sn, "narrow", None))
                 else:                           # tmux: "0:dashboard*"
                     assert re.fullmatch(r"\d+:\S.*\*", t) and \
                         t == t.lower(), t
@@ -119466,7 +122314,10 @@ def gt_v6_ux_modern(app, ctx):
         # 1024x690: the narrow list; every row and caption whole
         root.geometry(px_geo("1024x690"))
         _gui_pump(root, 0.8)
-        assert sn.width == px(SIDENAV_NARROW), sn.width
+        # the narrow list: its design width, wider only when a name
+        # would not fit (a wider emoji font)
+        assert sn.narrow and px(SIDENAV_NARROW) <= sn.width <= \
+            px(SIDENAV_WIDTH), (sn.narrow, sn.width)
         for lang in ("English", "Français", "Español"):
             app.config.set("general.language", lang)
             app._apply_runtime_settings()
@@ -120037,12 +122888,29 @@ def main():
         no_display_exit(e)
     apply_ui_scale(root, "Automatic" if SAFE_MODE else
                    cfg.get("accessibility.ui_scale", "Automatic"))
+    # hidden until it is dressed in the chosen style and placed: no flash
+    # of the system's white window, no jump from a corner to the middle
+    root.withdraw()
     root.title("MiniWireshark")
     root.minsize(640, 520)
-    _center_window(root, 760, 680)
+    sw, sh = root.winfo_screenwidth(), root.winfo_screenheight()
+    # a compact start-up card: it opens to the full size only when a
+    # question or the Welcome Center needs the room
+    root.minsize(px(520), px(400))
+    _center_window(root, min(px(640), int(sw * 0.9)),
+                   min(px(480), int(sh * 0.85)))
     base_ttk_style()
     loader = LoaderWindow(root, cfg)
+    root.configure(background=loader.bg)
     loader.pack(fill="both", expand=True)
+    if not loader.look:
+        # Legacy: the navy band + tagline + step + bar is a ~190 px block;
+        # in a taller window it hung from the top. The window is set to the
+        # block's size once, here (never from a <Configure>); a question or
+        # the Welcome Center grows it (_grow).
+        root.minsize(px(520), px(200))
+        _center_window(root, min(px(640), int(sw * 0.9)),
+                       min(px(220), int(sh * 0.85)))
     if rolled:
         # audit 2026-11-12 (#12): never a message box here, which held the
         # start until it was clicked: the log, the loading screen and the
@@ -120051,13 +122919,15 @@ def main():
         LOG.warning("update rolled back: %s", rolled)
         loader.post_log("⚠ " + translate_text("Update rolled back") +
                         ": " + rolled, "warn")
-    root.configure(background=loader.bg)
+    root.update_idletasks()
+    root.deiconify()
     root.update()
     boot_step("window", True, f"Tk {tk.TkVersion}")
     if BOOT is not None:
         BOOT.mark(reached_window=True)
     signal_ready()
 
+    loader.span(0, 20)
     while True:
         ok, err = run_bootstrap(loader)
         if ok:
@@ -120078,7 +122948,7 @@ def main():
         return
     if loader.handoff:
         # the private Python is ready: continue inside it
-        loader.post_status("Starting inside the private Python …")
+        loader.post_status("Starting inside the private Python…")
         loader.pump()
         with contextlib.suppress(tk.TclError):
             root.destroy()
@@ -120089,8 +122959,9 @@ def main():
                           "problem persists.")
         return
 
-    loader.post_status("Loading the packet engine ...")
-    loader.post_progress(100)
+    loader.span(0, 100)
+    loader.post_status("Loading the packet engine")
+    loader.post_progress(22)
     loader.pump()
     if not CAPTURE_LIMITED[0]:
         try:
@@ -120103,7 +122974,7 @@ def main():
             CAPTURE_LIMITED[0] = (f"The capture engine (scapy) didn't load: "
                                   f"{type(e).__name__}: {str(e)[:160]}")
             boot_step("capture engine", False, error=e)
-    loader.post_status("Looking at your network adapters ...")
+    loader.post_progress(28)
     loader.pump()
     gw, my_ips, my_macs, default_iface_name = detect_gateway_and_self()
     LOG.info("default iface=%s gateway=%s my_ips=%s", default_iface_name, gw,

@@ -7,6 +7,7 @@ DisplayFilter, help_topics), so the words and rules are the Tk window's.
 """
 from __future__ import annotations
 
+import re
 import collections
 import contextlib
 import time
@@ -23,12 +24,21 @@ def mw():
     return qa.mw
 
 
+def bars():
+    import sys
+    return sys.modules.get("mw_qt_tabs_bar") or __import__("mw_qt_tabs_bar")
+
+
+def mono_face(view):
+    """Root and Phosphor: the style sheet line for their mono face, else nothing."""
+    c = sk().ctx(view.win)
+    return "font-family: %s;" % c.eng.rich_css(c.st, "mono") if not c.legacy and c.st in ("Root", "Phosphor") else ""
+
+
 def toolbar(parent_layout):
-    """A row of controls that wraps when the width runs out."""
-    holder = QtWidgets.QWidget()
-    holder.setObjectName("toolbar")
-    bar = qa.FlowLayout(holder)
-    parent_layout.addWidget(holder)
+    """The style's own toolbar (mw_qt_tabs_bar): its controls wrap when the width runs out."""
+    bar = bars().StyleBar()
+    parent_layout.addWidget(bar)
     return bar
 
 
@@ -155,29 +165,21 @@ def empty_line():
 # ---------------------------------------------------------------------------
 #  Happening (the live feed)
 # ---------------------------------------------------------------------------
-TAG_TOKEN = {"dns": "chart_c", "secure": "chart_a",
-             "unsecure": "warn_fg", "device": "chart_d",
-             "other": "muted_fg", "alert": "danger_fg"}
-TAG_FALLBACK = {"dns": "#6a2ca0", "secure": "#0b5394", "unsecure": "#a05608",
-                "device": "#8a5a00", "other": "#666666", "alert": "#a01a08"}
-def kind_colour(win, tag):
-    """Kinds take the categorical set; only Alert and Not secure take
-    the status colours, so red and amber keep their meaning."""
-    if tag in ("alert", "unsecure"):
-        return win.theme.get(TAG_TOKEN[tag]) or TAG_FALLBACK[tag]
-    cfg = win.config
-    adapted = bool(cfg.get("appearance.high_contrast", False)) or \
-        cfg.get("accessibility.colorblind", "Off") not in ("Off", "", None)
-    c = qa.kind_colours(win.shell_k.get("dark", False), win.theme,
-                        adapted).get(tag)
-    return c or win.shell_k.get("muted", "#666666")
+def sk():
+    """The painting kit (a helper module, fetched at use: BACKLOG R1)."""
+    import sys
+    return sys.modules.get("mw_qt_tabs_tools_skin") or __import__(
+        "mw_qt_tabs_tools_skin")
 
 
-def event_kind(kind):
+def event_kind(kind, sev=None, text=""):
     """A timeline event's kind -> the feed's kind tag (one list of kinds
-    and colours for both views)."""
+    and colours for both views). An alert of INFO weight (a device
+    joined) is news about a device, not an Alert."""
     k = str(kind).lower()
     if "alert" in k:
+        if sev == "INFO":
+            return "device"
         return "alert"
     if any(w in k for w in ("website", "dns", "visit", "site")):
         return "dns"
@@ -188,7 +190,15 @@ def event_kind(kind):
 
 
 TAG_WORD = {"dns": "Lookup", "secure": "Secure", "unsecure": "Not secure",
-            "device": "Device", "other": "Other", "alert": "Alert"}
+            "device": "Device", "other": "General", "alert": "Alert"}
+
+import re as _re
+REPEATS = _re.compile(r"\A(.*?)(\s+\(\u00d7\d+\))?\Z", _re.S)
+ARP_SAID = _re.compile(r"\bis at [0-9a-f]{2}(:[0-9a-f]{2}){5}", _re.I)
+CHATTER = _re.compile(
+    r"said which device it is|asked the network which device has|"
+    r"\bis at [0-9a-f]{2}(:[0-9a-f]{2}){5}|time server|\bNTP\b|"
+    r"multicast|announced itself|router advertisement|keep-?alive", _re.I)
 
 
 @register_tab
@@ -202,45 +212,72 @@ class FeedView(QtTab):
         self.paused = False
         self.hover = False
         self.buffer = []
+        self.seq = 0
         self.rows = collections.deque(maxlen=self.ROWS_KEEP)
+        self._beg = bool(self.win.beginner_mode)
         lay = QtWidgets.QVBoxLayout(self)
-        lay.setContentsMargins(4, 4, 4, 4)
-        bar = toolbar(lay)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(8)
+        bar = self.bar = toolbar(lay)
         self.speed_box = combo(list(m.FEED_SPEEDS), self.speed)
-        bar.addWidget(pair("Feed speed:", self.speed_box))
+        qa.fit_combo(self.speed_box)
+        bar.addWidget(qa.field(T("Feed speed:"), self.speed_box))
         self.speed_box.currentIndexChanged.connect(
             lambda _i: setattr(self, "speed", self.speed_box.currentData()))
         self.pause_btn = QtWidgets.QPushButton()
         self.pause_btn.clicked.connect(self.toggle_pause)
-        bar.addWidget(self.pause_btn)
+        bar.addWidget(self.pause_btn, essential=True)
         self.now_btn = QtWidgets.QPushButton(T("Jump to now"))
         self.now_btn.clicked.connect(self.jump_to_now)
         bar.addWidget(self.now_btn)
         self.q = QtWidgets.QLineEdit()
         self.q.setClearButtonEnabled(True)
-        self.q.setFixedWidth(160)
+        self.q.setFixedWidth(180)
+        self.q.setAccessibleName(T("Show only"))
         self._soon = QtCore.QTimer(self, singleShot=True, interval=150)
         self._soon.timeout.connect(self.refilter)
         self.q.textChanged.connect(lambda _t: self._soon.start())
-        bar.addWidget(pair("Show only:", self.q))
-        hint = label("“Calm” groups busy moments so they're easy to read — "
-                     "“Full speed” shows every line as it happens.", True)
-        hint.setWordWrap(True)
+        self.q.setPlaceholderText(T("Name, word or address"))
+        bar.addWidget(qa.field(T("Show only:"), self.q))
+        bar.lead, bar.one_label = {"Atlas": ""}, True      # one label, "Show only": "Index"/"Find:" would be a second one (M-229)
+        self.chatter = bars().Toggle(T("Show background messages"), T("Show background messages"))
+        self.chatter.setChecked(not self._beg)
+        self.chatter.setToolTip(T(
+            "Routine background messages between devices (name lookups on "
+            "the local network, clock checks). Off keeps the list to what "
+            "matters."))
+        self.chatter.toggled.connect(lambda _b: self.refilter())
+        bar.addWidget(self.chatter)
+        hint = self.speed_hint = label("“Calm” groups busy moments; “Full speed” shows "
+                                       "every line.", True)      # names a control only Advanced has
+        hint.setVisible(not self._beg)
+        hint.setMaximumWidth(640)
         lay.addWidget(hint)
         self.hint = empty_line()
+        self.hint.hide()
         lay.addWidget(self.hint)
-        self.tree = tree([("Kind", 120, False), ("Who", 230, False),
-                          ("What they did", 600, False), ("When", 90, False)])
-        self.tree.header().setStretchLastSection(True)
-        self.tree.setObjectName("feedList")
+        self.tree = sk().FeedList(self.win, "feedList")
+        self.tree.setAccessibleName(T("Happening"))
         self.tree.viewport().installEventFilter(self)
-        self.tree.itemActivated.connect(self._activated)
-        self.tree.itemClicked.connect(self._clicked)
+        self.tree.activated.connect(self._activated)
+        self.tree.clicked.connect(self._clicked)
+        sk().attach_empty(self.win, self.tree, "nodata", T("Nothing yet"), "")
         lay.addWidget(self.tree, 1)
         self.timer = QtCore.QTimer(self, singleShot=True)
         self.timer.timeout.connect(self._flush_tick)
         self.timer.start(300)
         self.update_pause_label()
+        self.tree.restyle()
+        self._blink = QtCore.QTimer(self, interval=500)
+        self._blink.timeout.connect(self._cursor)
+        self._blink.start()
+
+    def _cursor(self):
+        """Phosphor's block cursor blinks; nothing else animates."""
+        if self.is_shown() and self.win.style_name() == "Phosphor" and \
+                not self.tree.pm.items == [] and \
+                not sk().eng().reduced_motion():
+            self.tree.viewport().update()
 
     def first_focus(self):
         return self.tree
@@ -248,20 +285,11 @@ class FeedView(QtTab):
     def controls(self):
         return [("feed.speed", self.speed_box), ("feed.pause", self.pause_btn),
                 ("feed.now", self.now_btn), ("feed.filter", self.q),
-                ("feed.list", self.tree)]
-
-    WHAT_MAX = 720          # "When" stays near the event it times
-
-    def _fit_columns(self):
-        free = self.tree.viewport().width() - sum(
-            self.tree.columnWidth(i) for i in (0, 1)) - 90
-        self.tree.setColumnWidth(2, max(240, min(self.WHAT_MAX, free)))
+                ("feed.chatter", self.chatter), ("feed.list", self.tree)]
 
     def eventFilter(self, obj, ev):
         if obj is self.tree.viewport():
-            if ev.type() == QtCore.QEvent.Resize:
-                self._fit_columns()
-            elif ev.type() == QtCore.QEvent.Enter:
+            if ev.type() == QtCore.QEvent.Enter:
                 self.hover = True
                 self.update_pause_label()
             elif ev.type() == QtCore.QEvent.Leave:
@@ -271,12 +299,21 @@ class FeedView(QtTab):
 
     # ---- rows ----------------------------------------------------------
     def shown(self, did):
+        m = mw()
+        did, times = REPEATS.match(str(did)).groups()      # "... (×2)": translate the sentence, keep the count
         if self.win.beginner_mode:
-            did = mw().beginner_plain(did)
-        return mw().translate_event(did)
+            did = m.beginner_plain(did)
+        out = m.translate_event(did)
+        if self.win.beginner_mode:
+            out = m.plain_event_text(out)
+        return out + (times or "")
 
     def _match(self, row):
         q = self.q.text().strip().lower()
+        if self.digest_line(row):
+            return True
+        if not self.chatter.isChecked() and CHATTER.search(str(row[2])):
+            return False
         return not q or q in f"{row[1]} {row[2]}".lower() or \
             q in self.shown(row[2]).lower()
 
@@ -284,34 +321,125 @@ class FeedView(QtTab):
     def digest_line(row):
         return str(row[1]) == "…"
 
-    def _item(self, row):
-        tag, who, did, when = row
+    def _item(self, row, c):
+        tag, who, did, when = row[:4]
         if self.digest_line(row):
-            # a digest line is not an event: one muted line across the
-            # row (no dot, no kind); a click shows every line
-            it = QtWidgets.QTreeWidgetItem(
-                [strip_symbol(self.shown(did)), "", "", ""])
-            f = it.font(0)
-            f.setItalic(True)
-            it.setFont(0, f)
-            it.setForeground(0, QtGui.QBrush(QtGui.QColor(
-                self.win.tok("muted_fg"))))
+            said = strip_symbol(self.shown(did))
+            if self.win.beginner_mode:          # no speed control here: don't ask for one (M-229)
+                said = re.split(r" \u2014 |: ", said)[0]
+            return dict(digest=True, row=row, text=said, a11y=said)
+        who_s = T(strip_symbol(who))
+        do_s = strip_symbol(self.shown(did))
+        sep = ""
+        if do_s.startswith(who_s):
+            sentence = do_s
+            do_only = do_s[len(who_s):].lstrip()
+        elif do_s[:1].isupper() and not do_s[1:2].isupper():
+            sentence = qa.labelled(who_s, do_s)      # a noun phrase, not a verb
+            do_only, sep = do_s, qa.labelled("")
         else:
-            it = QtWidgets.QTreeWidgetItem([
-                T(TAG_WORD.get(tag, "Other")), T(strip_symbol(who)),
-                strip_symbol(self.shown(did)), str(when)])
-            it.setIcon(0, dot_icon(kind_colour(self.win, tag)))
-        it.setData(0, Qt.UserRole, row)
-        return it
+            sentence = f"{who_s} {do_s}"
+            do_only = do_s
+        return dict(tag=tag, who=who_s, text_do=do_only, text=sentence, sep=sep,
+                    when=str(when), kc=c.kc(tag), n=row[4] if len(row) > 4
+                    else 0, t=sk().clock_secs(when), row=row,
+                    a11y=qa.labelled(sk().kind_word(tag), f"{sentence}, {when}"),
+                    tip=sentence)
 
-    def _span(self, items):
+    def _fold_arp(self, items):
+        """Sleek: a run of three or more address announcements is one line, the lines it stands for in its tooltip (M-078)."""
+        if self.win.style_name() != "Sleek":
+            return items
+        out, run = [], []
+        for it in items + [None]:
+            if it is not None and not it.get("digest") and ARP_SAID.search(str(it["row"][2])):
+                run.append(it)
+                continue
+            if len(run) >= 3:
+                n = len({str(x["row"][1]) for x in run})
+                s = T("%d devices announced their address") % n if n > 1 else T("%s announced its address %d times") % (run[0]["who"], len(run))
+                out.append(dict(run[0], who="", sep="", text=s, text_do=s, a11y=s,
+                                tip="\n".join(x["text"] for x in run[:12])))
+            else:
+                out.extend(run)
+            run = []
+            if it is not None:
+                out.append(it)
+        return out
+
+    def _group(self, items, c):
+        """Beginner: repeats from one device become one line
+        ("12 lookups from Alex-iPhone")."""
+        items = self._fold_arp(items)
+        if not self.win.beginner_mode:
+            return items
+        out, i = [], 0
+        while i < len(items):
+            it = items[i]
+            j = i
+            while j + 1 < len(items) and not items[j + 1].get("digest") \
+                    and not it.get("digest") and items[j + 1]["tag"] == \
+                    it["tag"] and items[j + 1]["who"] == it["who"] and \
+                    it["tag"] in ("dns", "other"):
+                j += 1
+            n = j - i + 1
+            if n >= 3 and not it.get("digest"):
+                word = "%d lookups from %s" if it["tag"] == "dns" else \
+                    "%d background messages from %s"
+                s = T(word) % (n, it["who"])
+                g = dict(it, text=s, text_do=s.replace(it["who"], "").strip()
+                         if False else s, a11y=s, tip=s)
+                g["who"] = it["who"]
+                out.append(g)
+            else:
+                out.extend(items[i:j + 1])
+            i = j + 1
+        return out
+
+    def _decorate(self, items):
+        """Time position for the lanes (Studio) and the lane before (Scope)."""
+        ts = [it["t"] for it in items if not it.get("digest")]
+        if ts:
+            top = max(ts)
+            span = max(60, top - min(ts))
+            for it in items:
+                if not it.get("digest"):
+                    age = (top - it["t"]) % 86400
+                    it["frac"] = max(0.0, 1 - age / span)
+        prev = None
         for it in items:
-            if self.digest_line(it.data(0, Qt.UserRole)):
-                it.setFirstColumnSpanned(True)
+            if it.get("digest"):
+                continue
+            it["prev_lane"] = prev
+            prev = sk().LANE_OF.get(it["tag"], 3)
+        return items
 
-    def _clicked(self, item, _col):
-        row = item.data(0, Qt.UserRole)
-        if row and self.digest_line(row):
+    def _rebuild(self):
+        c = sk().ctx(self.win)
+        sel = self._selected_seq()
+        rows = [r for r in reversed(self.rows) if self._match(r)]
+        items = self._decorate(self._group(
+            [self._item(r, c) for r in rows], c))
+        bar = self.tree.verticalScrollBar()
+        y = bar.value()
+        self.tree.set_items(items)
+        bar.setValue(y)
+        if sel is not None:
+            for i, it in enumerate(items):
+                if it.get("n") == sel:
+                    self.tree.setCurrentIndex(self.tree.pm.index(i))
+                    break
+        self.refresh()
+
+    def _selected_seq(self):
+        i = self.tree.currentIndex()
+        if not i.isValid():
+            return None
+        return (i.data(Qt.UserRole) or {}).get("n")
+
+    def _clicked(self, idx):
+        it = idx.data(Qt.UserRole)
+        if it and it.get("digest"):
             self.full_speed()
 
     def full_speed(self):
@@ -322,12 +450,7 @@ class FeedView(QtTab):
             self.speed_box.setCurrentIndex(i)
 
     def refilter(self):
-        self.tree.clear()
-        items = [self._item(r) for r in reversed(self.rows)
-                 if self._match(r)]
-        self.tree.addTopLevelItems(items)
-        self._span(items)
-        self.refresh()
+        self._rebuild()
 
     def on_events(self, kind, events):
         if kind != "feed":
@@ -352,7 +475,9 @@ class FeedView(QtTab):
             self.hint.setText(T(
                 "Paused while the pointer is over the list — move it away "
                 "to resume") + (f" ({n} " + T("waiting") + ")" if n else ""))
+            self.hint.show()
         else:
+            self.hint.hide()
             self.refresh()
 
     def jump_to_now(self):
@@ -378,63 +503,96 @@ class FeedView(QtTab):
             else:
                 rows = [(b["tag"], b["who"], b["did"], b["when"])
                         for b in buf]
-            items = []
+            fresh = False
             for row in rows:
+                self.seq += 1
+                row = tuple(row) + (self.seq,)
                 self.rows.append(row)
-                if self._match(row):
-                    items.append(self._item(row))
-            for it in items:
-                self.tree.insertTopLevelItem(0, it)
-            self._span(items)
-            while self.tree.topLevelItemCount() > self.ROWS_KEEP:
-                self.tree.takeTopLevelItem(self.tree.topLevelItemCount() - 1)
-            self.refresh()
+                fresh = fresh or self._match(row)
+            if fresh:
+                self._rebuild()
         return cfg["interval"]
 
     def holding(self):
         """The pointer over a list that has lines holds it still; over an
         empty list there is nothing to hold, so new lines come in."""
-        return self.hover and self.tree.topLevelItemCount() > 0
+        return self.hover and self.tree.pm.rowCount() > 0
 
     def refresh(self):
+        if hasattr(self, "bar"):
+            self.bar.set_beginner(bool(self.win.beginner_mode))
+        if bool(self.win.beginner_mode) != self._beg:    # the mode changed
+            self._beg = bool(self.win.beginner_mode)
+            self.speed_hint.setVisible(not self._beg)
+            self.chatter.blockSignals(True)
+            self.chatter.setChecked(not self._beg)
+            self.chatter.blockSignals(False)
+            self._rebuild()
+            return
+        self.tree.now_moved()
         if self.holding() and not self.paused:
             return
-        if self.tree.topLevelItemCount():
-            text = ""
+        if self.tree.pm.rowCount():
+            sk().show_empty(self.tree, False)
+            return
+        if self.rows and (self.q.text().strip() or
+                          not self.chatter.isChecked()):
+            sk().show_empty(self.tree, True, "filtered", T(
+                "Nothing matches"), T("Everything is hidden by “Show "
+                                      "only” or by the technical-chatter "
+                                      "switch. Clear them to see it."))
         elif self.ctl.data_mode in ("offline", "session"):
-            text = T("This feed shows what happens while MiniWireshark is "
-                     "watching live. For this capture, see the Timeline, "
-                     "Devices and Connections tabs.")
+            sk().show_empty(self.tree, True, "nodata", T(
+                "This feed is for live watching"), T(
+                "It shows what happens while MiniWireshark is watching "
+                "live. For this capture, see the Timeline, Devices and "
+                "Connections tabs."))
+        elif self.ctl.data_mode == "idle":
+            sk().show_empty(self.tree, True, "idle", T("Not watching yet"),
+                            T("Start watching and what your devices do "
+                              "will appear here as it happens."))
         else:
-            text = T("Nothing yet — this feed fills in as soon as "
-                     "MiniWireshark is watching and devices do something.")
-        self.hint.setText(text)
-        self.hint.setVisible(bool(text))
+            sk().show_empty(self.tree, True, "nodata", T("Nothing yet"), T(
+                "This feed fills in as soon as devices do something."))
 
     def on_style(self):
-        self.refilter()
+        self.tree.restyle()
+        self._rebuild()
+        QtCore.QTimer.singleShot(0, self._fit_hint)
 
-    def _activated(self, item, _col):
-        row = item.data(0, Qt.UserRole)
-        if row and self.digest_line(row):
+    def showEvent(self, ev):
+        super().showEvent(ev)
+        QtCore.QTimer.singleShot(0, self._fit_hint)
+
+    def _fit_hint(self):
+        """The search field shows its whole hint (es cut "Nombre, palabra o dire…", uns-B-R2-12)."""
+        q = self.q
+        q.ensurePolished()
+        q.setFixedWidth(max(180, q.fontMetrics().horizontalAdvance(q.placeholderText()) + 52))
+
+    def _activated(self, idx):
+        it = idx.data(Qt.UserRole)
+        if it and it.get("digest"):
             self.full_speed()
-        elif row:
-            self.q.setText(str(row[1]))
+        elif it:
+            self.q.setText(str(it["row"][1]))
 
     def reset(self):
         self.buffer.clear()
         self.rows.clear()
-        self.tree.clear()
+        self.tree.set_items([])
         self.refresh()
 
 
 # ---------------------------------------------------------------------------
 #  Timeline
 # ---------------------------------------------------------------------------
-SEV_TOKEN = {"INFO": ("muted_fg", "#666666"),
-             "WARNING": ("warn_fg", "#8a5a00"),
-             "DANGER": ("danger_fg", "#a01a08")}
-SEV_WORD = {"INFO": "Info", "WARNING": "Warning", "DANGER": "Danger"}
+SEV_WORD = {"INFO": "Good to know", "WARNING": "Worth a look", "DANGER": "Check this"}
+
+
+def tmod(name):
+    import sys
+    return sys.modules.get(name) or __import__(name)
 
 
 @register_tab
@@ -448,50 +606,69 @@ class TimelineView(QtTab):
 
     def build(self):
         lay = QtWidgets.QVBoxLayout(self)
-        lay.setContentsMargins(4, 4, 4, 4)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(8)
         head = QtWidgets.QHBoxLayout()       # the purpose and the count:
         head.setSpacing(16)                  # one line
-        head.addWidget(self.intro(
-            "\U0001F553  Timeline — devices joining and leaving, address "
-            "and name changes, first visits to websites, DNS changes, "
-            "capture events and alerts, in order. Double-click a row to "
-            "jump to it."), 1)
+        intro = label("Devices joining and leaving, name changes, first "
+                      "visits to websites, alerts, in order. Double-click a "
+                      "row to jump to it.", True)
+        self.intro = intro                   # as wide as its words (fit in showEvent): it wrapped with room to spare
+        head.addWidget(intro, 100, Qt.AlignBottom)
         self.status = empty_line()
         self.status.setWordWrap(False)
-        head.addWidget(self.status, 0, Qt.AlignRight | Qt.AlignTop)
+        head.addWidget(self.status, 0, Qt.AlignLeft | Qt.AlignBottom)     # the count shares the description's last baseline (imp-B-R3-01)
+        head.addStretch(1)
+        self.go_btn = QtWidgets.QPushButton(T("Open selected"))       # names what it opens (usr-beg-R2-10); one click selects, this (or Enter, or a double-click) goes there (M-260)
+        self.go_btn.setToolTip(T("Go to what the selected event is about"))
+        self.go_btn.setEnabled(False)
+        head.addWidget(self.go_btn, 0, Qt.AlignRight | Qt.AlignTop)
         lay.addLayout(head)
-        bar = toolbar(lay)
+        bar = self.bar = toolbar(lay)
         self.q = QtWidgets.QLineEdit()
         self.q.setClearButtonEnabled(True)
-        self.q.setFixedWidth(170)
-        bar.addWidget(pair("Search:", self.q))
+        self.q.setPlaceholderText(T("Name or word"))       # a blank pill read as a loading skeleton (uns-A-R2-06)
+        bar.addWidget(qa.field(T("Search:"), self.q))
+        self.q.setAccessibleName(T("Search"))
         self.type_box = combo(self.TYPES)
         self.sev_box = combo(self.SEVS)
         self.dev_box = QtWidgets.QComboBox()
         self.dev_box.addItem(T("All devices"), None)
-        self.dev_box.setMinimumWidth(180)
+        self.dev_box.setMinimumWidth(150)       # one row of filters: a long device name is cut in the box, whole in its list
+        self.dev_box.setMaximumWidth(200)
+        self.dev_box.setSizeAdjustPolicy(QtWidgets.QComboBox.AdjustToMinimumContentsLengthWithIcon)
         self.zoom_box = combo(self.ZOOMS, "Full session")
         for text, box in (("Type:", self.type_box),
                           ("Severity:", self.sev_box),
                           ("Device:", self.dev_box),
-                          ("Show:", self.zoom_box)):
-            bar.addWidget(pair(text, box))
+                          ("Range:", self.zoom_box)):
+            box.setAccessibleName(T(text).rstrip(":").rstrip())
+            if box is not self.dev_box:
+                qa.fit_combo(box)
+            if box is self.type_box:
+                box.setMaximumWidth(180)
+            bar.addWidget(qa.field(T(text), box))
             box.currentIndexChanged.connect(lambda _i: self.rebuild())
-        self.pause = QtWidgets.QCheckBox(T("Pause live updates"))
+        bar.keep_together(self.dev_box.parentWidget(), self.zoom_box.parentWidget())      # never "Show" alone on row 2 (imp-A-15)
+        self.pause = bars().Toggle(T("Pause live updates"), T("Pause"))
         bar.addWidget(self.pause)
-        bar.addStretch(1)
         self._soon = QtCore.QTimer(self, singleShot=True, interval=150)
         self._soon.timeout.connect(self.rebuild)
         self.q.textChanged.connect(lambda _t: self._soon.start())
         self.strip = Strip(self)
         lay.addWidget(self.strip)
-        self.tree = tree([("Level", 110, False), ("Time", 90, False),
-                          ("Type", 140, False), ("What happened", 600, True)])
-        self.tree.setObjectName("timelineList")
-        self.tree.setIconSize(QtCore.QSize(10, 10))
-        self.tree.itemActivated.connect(self._open)
+        self.tree = sk().FeedList(self.win, "timelineList",
+                                  heads=("Type", "What happened"))
+        self.tree.setAccessibleName(T("Timeline"))
+        self.tree.strip = self.strip
+        self.tree.activated.connect(self._open)
+        self.tree.selectionModel().currentChanged.connect(lambda i, _p: self.go_btn.setEnabled(i.isValid()))
+        self.go_btn.clicked.connect(lambda *_: self.tree.currentIndex().isValid() and self._open(self.tree.currentIndex()))
+        sk().attach_empty(self.win, self.tree, "nodata", T("Nothing yet"), "")
         lay.addWidget(self.tree, 1)
         self.pending = []
+        self.listed = {}
+        self.tree.restyle()
         self.rebuild()
 
     def first_focus(self):
@@ -503,7 +680,7 @@ class TimelineView(QtTab):
                 ("timeline.device", self.dev_box),
                 ("timeline.zoom", self.zoom_box),
                 ("timeline.pause", self.pause), ("timeline.strip", self.strip),
-                ("timeline.list", self.tree)]
+                ("timeline.list", self.tree), ("timeline.open", self.go_btn)]
 
     def _filters(self):
         now = self.model.now()
@@ -517,44 +694,27 @@ class TimelineView(QtTab):
         return mw().timeline_match(e, cutoff, self.sev_box.currentData(),
                                    self.type_box.currentData(), dev, q)
 
-    def _item(self, e):
+    def _item(self, e, c, n=0):
         m = mw()
         old = e.get("live", True) is False and time.time() - e["when"] > 86400
         sev = e["severity"]
-        it = QtWidgets.QTreeWidgetItem([
-            T(SEV_WORD.get(sev, sev)), m.fmt_clock(e["when"], with_date=old),
-            acronyms(cap_first(m.translate_text(e["kind"]))),
-            strip_symbol(m.translate_event(m.timeline_text(self.model, e)))])
-        kind = event_kind(e["kind"])
-        tok = SEV_TOKEN.get(sev, ("muted_fg", "#666666"))
-        col = self.win.theme.get(tok[0]) or tok[1]
-        if kind == "alert":                # never grey: an alert is news
-            acol = col if sev != "INFO" else (self.win.theme.get("warn_fg")
-                                              or "#8a5a00")
-            it.setIcon(2, dot_icon(acol))
-        else:
-            it.setIcon(2, dot_icon(kind_colour(self.win, kind)))
-        it.setIcon(0, dot_icon(col))
-        if sev != "INFO":
-            it.setForeground(0, QtGui.QBrush(QtGui.QColor(col)))
-            f = it.font(0)
-            f.setBold(True)
-            it.setFont(0, f)
-        it.setData(0, Qt.UserRole, e)
-        return it
-
-    def _sev_column(self):
-        """The level column only when levels differ (a column of fifteen
-        "Info" says nothing)."""
-        legacy = not self.win.style_name()
-        self.tree.headerItem().setText(0, T("Severity" if legacy
-                                            else "Level"))
-        if legacy:                             # Tk's Severity column stays
-            self.tree.setColumnHidden(0, False)
-            return
-        levels = {self.tree.topLevelItem(i).data(0, Qt.UserRole)["severity"]
-                  for i in range(min(self.tree.topLevelItemCount(), 400))}
-        self.tree.setColumnHidden(0, len(levels) <= 1)
+        tag = event_kind(e["kind"], sev)
+        what = strip_symbol(m.translate_event(m.timeline_text(self.model, e)))
+        if self.win.beginner_mode:
+            what = m.plain_event_text(what)
+        typ = acronyms(cap_first(m.translate_text(e["kind"])))
+        if str(e["kind"]).lower() == "alert" and sev == "INFO":      # "device joined": an info tone, never a red Alert
+            typ = T("Joined") if "joined" in str(e.get("text", "")).lower() else T("Notice")
+        beg = self.win.beginner_mode
+        said = beg and ("joined" in str(e.get("text", "")).lower() or str(e["kind"]).lower().startswith("dhcp"))     # the sentence says it: no "Joined:" (usr-beg-22)
+        if beg and str(e["kind"]).lower().startswith("dhcp"):
+            typ = T("Address given")                                  # not the protocol's own "DHCP lease"
+        when = m.fmt_clock(e["when"], with_date=old)
+        sw = T(SEV_WORD.get(sev, sev))
+        return dict(tag=tag, who=typ, text_do=what, text=what if said else qa.labelled(typ, what),
+                    sep="", said=said, when=when, kc=c.kc(tag), t=e["when"], sev=sev,
+                    n=n, ev=e,
+                    a11y=qa.labelled(f"{typ}, {sw}, {when}", what), tip=what)
 
     def _fill_devices(self):
         cur = self.dev_box.currentData()
@@ -571,22 +731,100 @@ class TimelineView(QtTab):
         self.dev_box.setCurrentIndex(max(0, i))
         self.dev_box.blockSignals(False)
 
+    def _decorate(self, items):
+        prev = None
+        for it in items:
+            it["prev_lane"] = prev
+            prev = sk().LANE_OF.get(it["tag"], 3)
+        if items:
+            top = max(i["t"] for i in items)
+            span = max(60, top - min(i["t"] for i in items))
+            for it in items:
+                it["frac"] = max(0.0, 1 - (top - it["t"]) / span)
+        return items
+
     def rebuild(self):
+        c = sk().ctx(self.win)
         with gate():
             f = self._filters()
             rows = [e for e in self.model.timeline if self._match(e, f)]
-            items = [self._item(e) for e in
-                     reversed(rows[-self.ROWS_KEEP:])]
-        self.tree.clear()
-        self.tree.addTopLevelItems(items)
+            kept = rows[-self.ROWS_KEEP:]
+            items = [self._item(e, c, len(kept) - i)
+                     for i, e in enumerate(reversed(kept))]
+        self.tree.set_items(self._decorate(items))
         # held, not only their ids, so an id is never a reused one
-        self.listed = {id(e): e for e in rows[-self.ROWS_KEEP:]}
+        self.listed = {id(e): e for e in kept}
         self.pending = []
         self._status()
         self.strip.sync()
 
     def on_style(self):
+        self.tree.restyle()
+        self.strip.restyle()
         self.rebuild()
+        QtCore.QTimer.singleShot(0, self._fit_filters)
+
+    def resizeEvent(self, ev):
+        super().resizeEvent(ev)
+        QtCore.QTimer.singleShot(0, self._fit_filters)
+        QtCore.QTimer.singleShot(0, self.strip.restyle)
+
+    def showEvent(self, ev):
+        super().showEvent(ev)
+        QtCore.QTimer.singleShot(0, self._fit_filters)
+
+    # (short pause word?, search width, device box min/max, boxes only as wide as their choice?), from roomy to tight
+    FILTER_FITS = ((False, 150, 150, 200, False), (True, 150, 150, 200, False), (True, 110, 120, 150, False),
+                   (True, 110, 100, 130, True), (True, 70, 90, 110, True))
+
+    def _box_need(self, box, text):
+        """The width at which `text` is whole in `box` (es "All devices" was cut mid-letter)."""
+        box.ensurePolished()
+        opt = QtWidgets.QStyleOptionComboBox()
+        box.initStyleOption(opt)
+        field = box.style().subControlRect(QtWidgets.QStyle.CC_ComboBox, opt, QtWidgets.QStyle.SC_ComboBoxEditField, box)
+        return box.fontMetrics().horizontalAdvance(text) + max(0, box.width() - field.width()) + 6
+
+    def _fit_filters(self):
+        """One row of filters where it can be one (M-080, also in French and Spanish): the words and boxes tighten
+        step by step before anything wraps. Nothing is hidden."""
+        self.bar.sync()
+        self.q.ensurePolished()
+        hint = self.q.fontMetrics().horizontalAdvance(self.q.placeholderText()) + 56     # the hint whole (a11y-R3-04)
+        flow = self.bar.flow
+        cells = [flow.itemAt(i).widget() for i in range(flow.count())]
+        cells = [w for w in cells if w is not None and not w.isHidden()]
+        self.intro.setVisible(self.win.height() >= 640)     # the smallest windows give the height to the events
+        self.strip.sync()
+        self.intro.ensurePolished()
+        self.intro.setMaximumWidth(self.intro.fontMetrics().horizontalAdvance(self.intro.text()) + 8)     # (uns-C-R2-02)
+        # where no step fits (a narrow window), two rows at full size beat two rows of squeezed boxes
+        for short, search, lo, hi, snug in self.FILTER_FITS + self.FILTER_FITS[1:2]:
+            self.pause.setText(T("Pause") if short else T("Pause live updates"))
+            self.pause.setAccessibleName(T("Pause live updates"))
+            self.q.setFixedWidth(max(search, hint))
+            need = self._box_need(self.dev_box, self.dev_box.itemText(0))
+            for box, most in ((self.type_box, 180), (self.sev_box, 16777215), (self.zoom_box, 16777215)):
+                if snug:       # the chosen words whole, no room for the longest of the others (imp-A-15: "Show" alone on row 2)
+                    box.setFixedWidth(self._box_need(box, box.currentText()))
+                else:
+                    box.setMinimumWidth(0); box.setMaximumWidth(most)
+            self.dev_box.setMinimumWidth(max(lo, need))
+            self.dev_box.setMaximumWidth(max(hi, need))
+            for w in cells:
+                for part in [w] + w.findChildren(QtWidgets.QWidget):
+                    if part.layout() is not None:
+                        part.layout().invalidate()
+                        part.layout().activate()
+                w.updateGeometry()
+            flow.invalidate()
+            m = flow.contentsMargins()
+            tallest = max((w.sizeHint().height() for w in cells), default=0)
+            if flow.heightForWidth(self.bar.width()) <= tallest + m.top() + m.bottom():
+                break
+        flow.invalidate()
+        flow.activate()
+        self.bar.updateGeometry()
 
     def on_events(self, kind, events):
         if kind != "timeline":
@@ -599,42 +837,59 @@ class TimelineView(QtTab):
 
     def _add(self, events):
         with gate():
-            f = self._filters()
             new = [e for e in events if self.listed.get(id(e)) is not e]
-            # an event the last rebuild already took from the model comes
-            # again in the next tick's news: listed once
             self.listed.update((id(e), e) for e in new)
             if len(self.listed) > 4 * self.ROWS_KEEP:
                 self.listed = {id(e): e for e in
                                list(self.model.timeline)[-self.ROWS_KEEP:]}
-            items = [self._item(e) for e in new if self._match(e, f)]
-        for it in items:
-            self.tree.insertTopLevelItem(0, it)
-        while self.tree.topLevelItemCount() > self.ROWS_KEEP:
-            self.tree.takeTopLevelItem(self.tree.topLevelItemCount() - 1)
-        self._status()
-        self.strip.sync()
+        if new:
+            self.rebuild()
+        else:
+            self._status()
 
     def refresh(self):
+        if hasattr(self, "bar"):
+            self.bar.set_beginner(bool(self.win.beginner_mode))
         if self.pending and not self.pause.isChecked():
             ev, self.pending = self.pending, []
             self._add(ev)
+        self.tree.now_moved()
         if self.dev_box.count() <= 1 and self.model.registry.by_key:
             self._fill_devices()
+        self.strip.sync()
 
     def _status(self):
-        self._sev_column()
-        n = self.tree.topLevelItemCount()
+        n = self.tree.pm.rowCount()
         total = len(self.model.timeline)
+        self.status.setText(qa.count_text(n, total, "event", "events")
+                            if total else "")
         if n:
-            self.status.setText(T("Showing") + f" {n:,} / {total:,}")
+            sk().show_empty(self.tree, False)
         elif total:
-            self.status.setText(T("Nothing matches these filters."))
+            sk().show_empty(self.tree, True, "filtered", T(
+                "Nothing matches these filters"), T(
+                "Try a wider time range, or clear the search."))
+        elif self.ctl.data_mode == "idle":
+            sk().show_empty(self.tree, True, "idle", T("Not watching yet"),
+                            T("Start watching and every join, leave and "
+                              "alert is listed here, in order."))
         else:
-            self.status.setText(T("Nothing in this view yet."))
+            sk().show_empty(self.tree, True, "nodata", T("Nothing yet"), T(
+                "Events appear here as devices join, leave or change."))
 
-    def _open(self, item, _col):
-        e = item.data(0, Qt.UserRole)
+    def select_span(self, t0, t1):
+        """A double-click on the chart: the first row inside that span."""
+        for i, it in enumerate(self.tree.pm.items):
+            if t0 <= it["t"] < t1:
+                idx = self.tree.pm.index(i)
+                self.tree.setCurrentIndex(idx)
+                self.tree.scrollTo(idx, QtWidgets.QAbstractItemView.PositionAtCenter)
+                self.tree.setFocus(Qt.OtherFocusReason)
+                return
+
+    def _open(self, idx):
+        it = idx.data(Qt.UserRole)
+        e = (it or {}).get("ev")
         if not e:
             return
         ref = e.get("ref") or ()
@@ -650,20 +905,21 @@ class TimelineView(QtTab):
     def reset(self):
         self.pending = []
         self.listed = {}
-        self.tree.clear()
+        self.tree.set_items([])
         self.dev_box.blockSignals(True)
         self.dev_box.clear()
         self.dev_box.addItem(T("All devices"), None)
         self.dev_box.blockSignals(False)
         self._status()
+        self.strip.sync()
 
 
 class Strip(QtWidgets.QWidget):
-    """Events over the session: 60 bars on a time axis from the first
-    event (two minutes at least) to now, start and end times under it,
-    the busiest bar's count above it, each bar stacked by level. Shown
-    once three bars have events (one or two bars say nothing a list
-    does not). Hover: that bar's time and count."""
+    """Events over the session, the Timeline's hero: 60 bars on a time
+    axis ending now (from 30 s before the first event, one minute at
+    least), drawn in the look's own composition
+    (mw_qt_tabs_tools_time). Hover: that bar's time and count.
+    Double-click: the first row in that span."""
 
     BINS = 60
 
@@ -671,18 +927,22 @@ class Strip(QtWidgets.QWidget):
         super().__init__()
         self.view = view
         self.setObjectName("timelineStrip")
-        self.setFixedHeight(80)              # the bars: 48 px
         self.setFocusPolicy(Qt.TabFocus)
         self.setMouseTracking(True)
-        self._bins = []
-        self._span = (0, 0, 1)
+        self.setAccessibleName(T("Events over time"))
+        self.data = None
+        self.restyle()
 
-    MIN_BARS = 3
+    def restyle(self):
+        c = sk().ctx(self.view.win)
+        self.setFixedHeight(tmod("mw_qt_tabs_tools_time").height_for(
+            "" if c.legacy else c.st, self.view.win.height() < 760))
+        self.update()
 
     def sync(self):
-        """Shown once three bars have events; no thin band before that."""
-        bins, _span = self.compute()
-        self.setVisible(sum(1 for b in bins if any(b)) >= self.MIN_BARS)
+        d = self.compute()
+        self.data = d
+        self.setVisible(d is not None and self.view.win.height() >= 640)     # the smallest windows: whole rows before the chart
         self.update()
 
     def compute(self):
@@ -690,86 +950,91 @@ class Strip(QtWidgets.QWidget):
             tl = list(self.view.model.timeline)
             now = self.view.model.now()
         if not tl:
-            return [], (now, now, 1)
-        # from the first event, two minutes at least
-        t0 = min(tl[0]["when"], now - 120)
-        width = (now - t0) / self.BINS
+            return None
+        span = now - tl[0]["when"]
+        # the axis starts 30 s before the first event (one minute at least), not five empty minutes back
+        window = max(60.0, span + 30.0)
+        if self.view.win.beginner_mode:      # M-146: whole minutes, never more than the last five (5 s a bar)
+            window = 60.0 * min(5, -(-window // 60))
+        t0 = now - window
+        width = window / self.BINS
         n = self.BINS
         bins = [[0, 0, 0] for _ in range(n)]
+        lanes = [[0] * n for _ in sk().LANES]
         rank = {"INFO": 0, "WARNING": 1, "DANGER": 2}
         for e in tl:
-            i = min(n - 1, max(0, int((e["when"] - t0) // width)))
+            i = int((e["when"] - t0) // width)
+            if not 0 <= i < n:
+                continue
             bins[i][rank.get(e["severity"], 0)] += 1
-        return bins, (t0, now, width)
+            lanes[sk().LANE_OF.get(event_kind(e["kind"], e["severity"]), 3)][i] += 1
+        return tmod("mw_qt_tabs_tools_time").Data(bins, lanes, t0, now, width)
 
     def paintEvent(self, _ev):
         win = self.view.win
-        bins, (t0, t1, width) = self.compute()
-        self._bins, self._span = bins, (t0, t1, width)
+        d = self.data
+        if d is None:
+            return
+        c = sk().ctx(win)
+        tm = tmod("mw_qt_tabs_tools_time")
         p = QtGui.QPainter(self)
         p.setRenderHint(QtGui.QPainter.Antialiasing)
-        w, h = self.width(), self.height()
-        muted = QtGui.QColor(win.tok("muted_fg"))
-        f = p.font()
-        f.setPointSizeF(max(9.0, f.pointSizeF() - 1))   # 12 px or more
-        p.setFont(f)
-        if not bins:                   # hidden by the view; nothing to draw
-            p.end()
-            return
-        top, base = 16, h - 16
-        peak = max(sum(b) for b in bins) or 1
-        total = sum(sum(b) for b in bins)
-        bw = w / len(bins)
-        cols = [QtGui.QColor(win.shell_k.get("accent", "#2b6cb0")),
-                QtGui.QColor(win.tok("warn_fg")),
-                QtGui.QColor(win.tok("danger_fg"))]
-        p.setPen(Qt.NoPen)
-        for i, b in enumerate(bins):
-            y = base
-            for lvl, v in enumerate(b):
-                if not v:
-                    continue
-                bh = (base - top) * v / peak
-                p.setBrush(cols[lvl])
-                p.drawRect(QtCore.QRectF(i * bw + 1, y - bh,
-                                         max(1.0, bw - 2), bh))
-                y -= bh
-        p.setPen(QtGui.QPen(muted, 1))          # 3:1 or more, not border
-        p.drawLine(0, base, w, base)
-        p.setPen(muted)
-        m = qa.mw
-        p.drawText(QtCore.QRectF(0, base + 2, w / 2, 14),
-                   int(Qt.AlignLeft | Qt.AlignTop), m.fmt_clock(t0))
-        p.drawText(QtCore.QRectF(w / 2, base + 2, w / 2, 14),
-                   int(Qt.AlignRight | Qt.AlignTop), T("now"))
-        mins = width / 60
-        per = f"{mins:.0f} min" if mins >= 1 else f"{width:.0f} s"
-        # the scale sits over the bars' end, where a young session's bars are
-        p.drawText(QtCore.QRectF(0, 0, w, 14), int(Qt.AlignRight),
-                   f"{T('Events per')} {per} · {T('busiest')}: {peak}")
-        if t1 - self.view.model.timeline[0]["when"] < 120:
-            p.drawText(QtCore.QRectF(0, 0, w * 0.6, 14), int(Qt.AlignLeft),
-                       f"{total} " + T("events so far, in the last two "
-                                       "minutes. The chart fills in as the "
-                                       "session goes on."))
+        r = QtCore.QRectF(self.rect())
+        sk().back_for(c, p, r)
+        key = "" if c.legacy else c.st
+        sk().tx(c, p, r.x() + 8, r.y() + 10, tm.cap_text(d, T, c.beg), c.f(12),
+                c.t["muted"], r.width() - 16) if key not in (
+                    "Swiss", "Root") else None
+        if key == "Swiss":
+            sk().tx(c, p, r.right() - 10, r.y() + 10, tm.cap_text(d, T, c.beg),
+                    c.f(12), c.t["muted"], al="r")
+        tree = self.view.tree
+        if key == "Studio" and tree.isVisible():              # the chart's plot stands exactly over the list's lanes
+            _nw, lx, lw, _tw = sk().studio_geo(tree, c, QtCore.QRectF(tree.viewport().rect()))
+            x0 = tree.viewport().mapTo(self.view, QtCore.QPoint(int(lx) + 7, 0)).x() - self.x()
+            d.edges = (x0, x0 + lw - 14)
+        tm.CHART.get(key, tm.ch_signal)(c, p, r, d, T)
+        if key not in ("", "Root", "Studio", "Blueprint"):        # (those four print their own key)
+            right = r.right() - 10
+            if key == "Swiss":
+                right -= sk().twid(tm.cap_text(d, T, c.beg), c.f(12)) + 24
+            tm.alert_marks(c, p, r, d, T, right)
+        c.eng.hline(p, r.x(), r.right(), r.bottom() - .5, c.t["border"], 1)
         if self.hasFocus():
             p.setPen(QtGui.QPen(QtGui.QColor(win.tok("focus")), 2))
             p.setBrush(Qt.NoBrush)
-            p.drawRect(1, 1, w - 2, h - 2)
+            p.drawRect(1, 1, self.width() - 2, self.height() - 2)
         p.end()
 
+    def _bin_at(self, x):
+        d = self.data
+        if d is None:
+            return None
+        left = 34 if sk().ctx(self.view.win).st not in (
+            "Blueprint", "Studio") else 100
+        w = max(1, self.width() - left - 10)
+        i = int((x - left) / (w / len(d.bins)))
+        return i if 0 <= i < len(d.bins) else None
+
     def mouseMoveEvent(self, ev):
-        if len(self._bins) < 2:
+        i = self._bin_at(ev.position().x())
+        d = self.data
+        if i is None or d is None:
             return
-        i = min(len(self._bins) - 1, int(ev.position().x() /
-                                         (self.width() / len(self._bins))))
-        t0, _t1, width = self._span
-        b = self._bins[i]
+        b = d.bins[i]
+        t0 = d.t0 + i * d.width
         QtWidgets.QToolTip.showText(
             ev.globalPosition().toPoint(),
-            f"{qa.mw.fmt_clock(t0 + i * width)}: {sum(b)} " + T("events") +
+            qa.labelled(qa.mw.fmt_clock(t0), f"{sum(b)} ") + T("events") +
             (f" ({b[1]} " + T("warnings") + ")" if b[1] else "") +
             (f" ({b[2]} " + T("dangers") + ")" if b[2] else ""), self)
+
+    def mouseDoubleClickEvent(self, ev):
+        i = self._bin_at(ev.position().x())
+        d = self.data
+        if i is not None and d is not None:
+            self.view.select_span(d.t0 + i * d.width,
+                                  d.t0 + (i + 1) * d.width)
 
 
 # ---------------------------------------------------------------------------
@@ -780,15 +1045,314 @@ class WholeRowsTable(QtWidgets.QTableView):
     is an empty margin under the last row), so no row is ever cut, at
     either end, whatever the pane's height."""
 
+    base_rh = 0
+    bar_col = None
+
     def updateGeometries(self):
         super().updateGeometries()          # sets the header's top margin
         m = self.viewportMargins()
-        rh = self.verticalHeader().defaultSectionSize() or 24
+        vh = self.verticalHeader()
+        base = self.base_rh or vh.defaultSectionSize() or 24
         inner = self.height() - 2 * self.frameWidth() - m.top()
-        spare = max(0, inner - self.horizontalScrollBar().height()
-                    if self.horizontalScrollBar().isVisible() else inner) % rh
+        if self.horizontalScrollBar().isVisible():
+            inner -= self.horizontalScrollBar().height()
+        # rows share the height exactly (a few px taller than the look's row), so no blank strip is left under the last one
+        n = max(1, inner // base) if inner > 0 else 1
+        rh = max(base, inner // n)
+        if self.base_rh and vh.defaultSectionSize() != rh and inner > base:
+            vh.setDefaultSectionSize(rh)
+        spare = max(0, inner - rh * n) if inner > 0 else 0
+        self._rh = self.rowHeight(0) if self.model() and self.model().rowCount() else rh
         if m.bottom() != spare:
             self.setViewportMargins(m.left(), m.top(), m.right(), spare)
+
+    def paintEvent(self, ev):
+        mdl = self.model()
+        if mdl is not None and mdl.rowCount() and self.rowHeight(0) != getattr(self, "_rh", 0):
+            self._rh = self.rowHeight(0)
+            QtCore.QTimer.singleShot(0, self.updateGeometries)   # rows added or the look set another height
+        super().paintEvent(ev)
+        cur = self.currentIndex()
+        self._hold_selected(cur)
+        if self.bar_col and cur.isValid() and self.selectionModel().hasSelection():
+            p = QtGui.QPainter(self.viewport())
+            p.fillRect(0, self.rowViewportPosition(cur.row()), 3, self.rowHeight(cur.row()), QtGui.QColor(self.bar_col))
+            p.end()
+
+    _seen = None
+
+    def scrollTo(self, index, hint=QtWidgets.QAbstractItemView.EnsureVisible):
+        super().scrollTo(index, hint)
+        self._hold_selected(self.currentIndex())     # seen now: the pane may change height before the next paint
+
+    def _hold_selected(self, cur):
+        """A selected row that was whole in view stays so when the pane or the rows change height (not when the user
+        scrolls away from it)."""
+        if not (cur.isValid() and self.selectionModel().isSelected(cur)):
+            self._seen = None
+            return
+        y, h, vp = self.rowViewportPosition(cur.row()), self.rowHeight(cur.row()), self.viewport().height()
+        now = (cur.row(), self.verticalScrollBar().value(), vp, h)
+        whole = 0 <= y and y + h <= vp + 1
+        if not whole and self._seen and self._seen[:2] == now[:2] and self._seen[2:] != now[2:]:
+            row = QtCore.QPersistentModelIndex(cur)
+            QtCore.QTimer.singleShot(0, lambda: row.isValid() and self.scrollTo(self.model().index(row.row(), 0)))
+        self._seen = now if whole else None
+
+
+class HexView(QtWidgets.QPlainTextEdit):
+    """The packet's bytes: 16 a row, 8 where 16 do not fit (never a sideways bar over the last line), and the view
+    ends on a whole line."""
+
+    raw = b""
+    per = 16
+    rewrapped = None                        # called after the rows changed length (the marked bytes move)
+
+    def show_bytes(self, raw):
+        self.raw = raw
+        self._write()
+
+    def clear(self):
+        self.raw = b""
+        super().clear()
+
+    def _write(self):
+        if self.per == 16:
+            text = mw().hex_dump_lines(self.raw)
+        else:
+            rows = []
+            for i in range(0, len(self.raw), 8):
+                chunk = self.raw[i:i + 8]
+                asc = "".join(chr(b) if 32 <= b < 127 else "." for b in chunk)
+                rows.append(f"{i:04x}  {' '.join(f'{b:02x}' for b in chunk):<23}  {asc}")
+            text = "\n".join(rows)
+        self.setPlainText(text)
+        QtCore.QTimer.singleShot(0, self.fit)
+        if self.rewrapped:
+            self.rewrapped()
+
+    def fit(self):
+        fm = self.fontMetrics()
+        margin = 2 * self.document().documentMargin()
+        bar = self.verticalScrollBar().sizeHint().width()
+        room = self.width() - 2 * self.frameWidth() - bar - margin
+        per = 16 if fm.horizontalAdvance("0" * 71) <= room else 8
+        if per != self.per:
+            self.per = per
+            if self.raw:
+                self._write()
+        line = self.blockBoundingRect(self.document().firstBlock()).height() if self.raw else fm.lineSpacing()
+        avail = self.viewport().height() + self.viewportMargins().bottom() - self.document().documentMargin()
+        spare = int(avail % line) if avail > line > 0 else 0
+        if self.viewportMargins().bottom() != spare:
+            self.setViewportMargins(0, 0, 0, spare)
+
+    def resizeEvent(self, ev):
+        super().resizeEvent(ev)
+        self.fit()
+
+
+class LeftText(QtWidgets.QStyledItemDelegate):
+    """Addresses are names, not figures: left-aligned in every look (the shell's table delegate right-aligns anything that looks like a number, which pushed an IP to the far side of its column)."""
+
+    def __init__(self, parent=None, elide=Qt.ElideMiddle):
+        super().__init__(parent)
+        self.elide = elide
+
+    def initStyleOption(self, option, index):
+        super().initStyleOption(option, index)
+        option.displayAlignment = Qt.AlignLeft | Qt.AlignVCenter
+        option.textElideMode = self.elide
+
+
+class DetailTree(QtWidgets.QTreeWidget):
+    """Field names take about half the pane, never a fixed 260 px, so a value keeps room."""
+
+    def resizeEvent(self, ev):
+        super().resizeEvent(ev)
+        w = ev.size().width()
+        self.setColumnWidth(0, int(max(120, min(150, w * .54), min(260, w * .46))))
+        if self.isVisible() and not getattr(self, "_in_snap", False) and self.maximumHeight() == 16777215:
+            self._snap()        # a pane that was just given a height ends on a whole row at once, not a tick later
+
+    def showEvent(self, ev):
+        super().showEvent(ev)
+        par = self.parentWidget()
+        if par is not None and not getattr(self, "_watching", False):
+            self._watching = True
+            par.installEventFilter(self)
+            # rows arrive (a packet is picked) after the first snap: whenever the scroll range changes, snap again
+            self.verticalScrollBar().rangeChanged.connect(lambda *_: QtCore.QTimer.singleShot(0, self._snap))
+        QtCore.QTimer.singleShot(0, self._snap)
+
+    _tries = 0
+    _chrome = None
+
+    def chrome(self):
+        """What the frame and header really take: frameWidth() says 2 where the look's sheet draws 1 (Swiss), and the row
+        under the last whole one was cut by those 2 px (from where the viewport stands, not its height, which lags a resize)."""
+        return self.viewport().y() + self.viewport().x() + self.viewportMargins().bottom()
+
+    def updateGeometries(self):
+        super().updateGeometries()      # (also when the header comes or goes: the cap was for the other frame)
+        rh = self.sizeHintForRow(0) if self.isVisible() and not getattr(self, "_in_snap", False) else 0
+        if rh < 4 or self.verticalScrollBar().maximum() <= 0:
+            return
+        if self._chrome != self.chrome():      # the last snap measured another frame (a header just hidden): try afresh
+            self._tries = 0
+        if not self.viewport().height() % rh:
+            self._tries = 0
+        elif self._tries < 3:           # a few goes only: a snap that cannot land must not go round for ever
+            self._tries += 1
+            QtCore.QTimer.singleShot(0, self._snap)
+
+    def eventFilter(self, obj, ev):
+        if ev.type() == QtCore.QEvent.Resize and obj is self.parentWidget() and not getattr(self, "_in_snap", False):
+            QtCore.QTimer.singleShot(0, self._snap)
+        return super().eventFilter(obj, ev)
+
+    def _snap(self):
+        """Whole rows: the tree ends on its last whole row, never through one (the strip below it stays empty)."""
+        par = self.parentWidget()
+        if par is None or not self.isVisible():      # the parent may be a splitter (no layout): it gives the pane its height, we only cap it
+            return
+        if getattr(self, "_in_snap", False):
+            return
+        self._in_snap = True
+        try:
+            chrome = self._chrome = self.chrome()
+            self.setMaximumHeight(16777215)
+            if par.layout() is not None:
+                par.layout().activate()
+            rh = self.sizeHintForRow(0)
+            if rh < 4:
+                return
+            vh = self.height() - chrome
+            if self.verticalScrollBar().maximum() > 0 and vh % rh:
+                cap = self.height() - vh % rh
+                self.setMaximumHeight(cap)
+                self.resize(self.width(), cap)
+            self._snap_h = self.height()
+            if getattr(self, "peer", None) is not None:
+                self.peer.setMaximumHeight(self.height())
+        finally:
+            self._in_snap = False
+
+
+class TrafficStrip(QtWidgets.QWidget):
+    """Scope: packets per slice of time, a trace across the whole width above
+    the list, the selected packet marked on it."""
+
+    def __init__(self, view):
+        super().__init__()
+        self.view = view
+        self.setFixedHeight(84)
+        self.setAccessibleName(T("Packets over time"))
+
+    def paintEvent(self, _ev):
+        v = self.view
+        c = sk().ctx(v.win)
+        e, t = c.eng, c.t
+        p = QtGui.QPainter(self)
+        p.setRenderHint(QtGui.QPainter.Antialiasing)
+        W, H = self.width(), self.height()
+        e.box(p, QtCore.QRectF(0.5, 0.5, W - 1, H - 1), t["bg"], t["border"], 1)
+        rows = v.model_.rows[-600:]
+        for gy in (H * .25, H * .5, H * .75):          # graticule
+            e.hline(p, 1, W - 1, gy, t["border"], 1, .5, dash=[2, 4])
+        if len(rows) > 2:
+            t0, t1 = rows[0]["time"], rows[-1]["time"]
+            span = max(1e-6, t1 - t0)
+            n = max(20, int(W / 6))
+            bins = [0] * n
+            for d in rows:
+                bins[max(0, min(n - 1, int((d["time"] - t0) / span * n)))] += 1      # a late packet can be older than the first
+            top = max(bins) or 1
+            bw = (W - 16) / n
+            for i, b in enumerate(bins):
+                if b:
+                    h = (H - 30) * b / top      # the bars keep clear of the caption line above them
+                    e.box(p, QtCore.QRectF(8 + i * bw, H - 6 - h, max(1.5, bw - 1), h), t["accent"])
+            cur = v.table.currentIndex()
+            if cur.isValid() and cur.row() < len(v.model_.rows):
+                d = v.model_.rows[cur.row()]
+                if t0 <= d["time"] <= t1:
+                    x = 8 + (d["time"] - t0) / span * (W - 16)
+                    p.setPen(QtGui.QPen(QtGui.QColor(t["text"]), 1.5))
+                    p.drawLine(QtCore.QPointF(x, 21), QtCore.QPointF(x, H - 4))      # starts under the caption and the axis label
+                    right = x < W - 120
+                    sk().tx(c, p, x + (5 if right else -5), 28, T("selected"), c.mono(11), t["text"], None, "l" if right else "r")
+            f = c.mono(11)
+            each = span / n              # a bar is a slice of the capture, not a second: say which (dvz-B-R2-03, dvz-B-16)
+            slice_ = "%d ms" % round(each * 1000) if each < 1 else "%d s" % round(each)
+            sk().tx(c, p, 10, 11, T("Packets over time (tallest bar: %d packets in %s)") % (top, slice_), f, t["muted"])
+            sk().tx(c, p, W - 10, 11, "-%.0f s \u2192 " % span + T("now"), f, t["muted"], None, "r")
+        p.end()
+
+
+class Leader(QtWidgets.QWidget):
+    """Blueprint: a dashed callout leader from the selected packet down to its
+    dimension sheet, a lettered circle at each end."""
+
+    def __init__(self, view):
+        super().__init__(view)
+        self.view = view
+        self.setAttribute(Qt.WA_TransparentForMouseEvents)
+        self.setAttribute(Qt.WA_NoSystemBackground)
+
+    def paintEvent(self, _ev):
+        v = self.view
+        if getattr(v, "_mode", "") not in ("comb", "drawing") or not v.fr_comb.isVisible():
+            return
+        idx = v.table.currentIndex()
+        if not idx.isValid():
+            return
+        rc = v.table.visualRect(idx)
+        if not v.table.viewport().rect().contains(rc.center()):
+            return
+        c = sk().ctx(v.win)
+        t = c.t
+        if v._mode == "drawing":                # the drawing is above the schedule: the leader runs up
+            gx = 12    # the leader keeps to the margin, never over the table
+            rowc = v.table.viewport().mapTo(v, QtCore.QPoint(0, rc.center().y()))
+            a = QtCore.QPoint(gx, rowc.y())
+            b = QtCore.QPoint(gx, v.fr_comb.mapTo(v, QtCore.QPoint(0, v.fr_comb.height() - 12)).y())
+            if b.y() >= a.y() - 12:
+                return
+            col = QtGui.QColor(t["accent"])
+            p = QtGui.QPainter(self)
+            p.setRenderHint(QtGui.QPainter.Antialiasing)
+            pen = QtGui.QPen(col, 1.5)
+            pen.setStyle(Qt.DashLine)
+            p.setPen(pen)
+            p.drawLine(a, QtCore.QPoint(a.x(), b.y() + 9))
+            p.setPen(QtGui.QPen(col, 1.5))
+            p.drawLine(QtCore.QPoint(gx, rowc.y()), QtCore.QPoint(v.table.viewport().mapTo(v, QtCore.QPoint(0, 0)).x() - 2, rowc.y()))
+            p.setBrush(col)
+            p.drawEllipse(QtCore.QPointF(a.x(), a.y()), 3, 3)
+            p.setBrush(QtGui.QColor(t["bg"]))
+            p.drawEllipse(QtCore.QPointF(b.x(), b.y()), 9, 9)
+            sk().tx(c, p, b.x(), b.y(), "A", c.mono(11, True), t["accent"], None, "c")
+            p.end()
+            return
+        a = v.table.viewport().mapTo(v, QtCore.QPoint(150, rc.bottom()))
+        b = v.fr_comb.mapTo(v, QtCore.QPoint(150, 12))
+        if b.y() <= a.y() + 12:
+            return
+        p = QtGui.QPainter(self)
+        p.setRenderHint(QtGui.QPainter.Antialiasing)
+        col = QtGui.QColor(t["accent"])
+        pen = QtGui.QPen(col, 1.5)
+        pen.setStyle(Qt.DashLine)
+        p.setPen(pen)
+        p.drawLine(a, QtCore.QPoint(a.x(), b.y() - 9))
+        p.setPen(QtGui.QPen(col, 1.5))
+        p.setBrush(col)
+        p.drawEllipse(QtCore.QPointF(a.x(), a.y()), 3, 3)
+        p.setBrush(QtGui.QColor(t["bg"]))
+        p.drawEllipse(QtCore.QPointF(b.x(), b.y()), 9, 9)
+        sk().tx(c, p, b.x(), b.y(), "A", c.mono(11, True), t["accent"], None, "c")
+        p.end()
 
 
 class PacketModel(QtCore.QAbstractTableModel):
@@ -799,6 +1363,7 @@ class PacketModel(QtCore.QAbstractTableModel):
         super().__init__()
         self.view = view
         self.rows = []
+        self.merged = False              # a narrow list: Source and Destination share column 2
 
     def rowCount(self, _p=QtCore.QModelIndex()):
         return len(self.rows)
@@ -812,6 +1377,8 @@ class PacketModel(QtCore.QAbstractTableModel):
         if role == Qt.DisplayRole:
             if s == 1 and self.view.ctx.time_zero():
                 return T("Time") + " (s)"
+            if s == 2 and self.merged:
+                return T("From \u2192 to")
             return T(self.COLS[s])
         if role == Qt.TextAlignmentRole:          # over its data
             return int((Qt.AlignRight if s in (0, 1, 5, 6) else
@@ -822,8 +1389,13 @@ class PacketModel(QtCore.QAbstractTableModel):
         if role == Qt.TextAlignmentRole:
             return int(Qt.AlignRight | Qt.AlignVCenter) if idx.column() in \
                 (0, 1, 5, 6) else int(Qt.AlignLeft | Qt.AlignVCenter)
+        if role == Qt.FontRole and getattr(self.view, "mono_font", None) is not None:
+            return self.view.mono_font          # Phosphor: one mono face in every cell
         if role == Qt.FontRole and idx.column() in (0, 1, 5, 6):
             return self.view.num_font
+        if role == Qt.ToolTipRole and idx.column() == 0 and getattr(self.view, "_mode", "") == "mail":
+            d = self.rows[idx.row()]            # the one-line row has no number column: it is here and in the reading pane
+            return "%s %s  \u00b7  %s" % (T("No."), d["no"], self.data(idx.siblingAtColumn(7)))
         if role != Qt.DisplayRole:
             return None
         d = self.rows[idx.row()]
@@ -856,11 +1428,38 @@ class PacketModel(QtCore.QAbstractTableModel):
             self.beginRemoveRows(QtCore.QModelIndex(), 0, extra - 1)
             del self.rows[:extra]
             self.endRemoveRows()
+        return max(0, extra)
 
     def set_rows(self, rows):
         self.beginResetModel()
         self.rows = list(rows)
         self.endResetModel()
+
+
+def pk():
+    import sys
+    return sys.modules.get("mw_qt_tabs_tools_packets") or __import__(
+        "mw_qt_tabs_tools_packets")
+
+
+def quiet_head(view, line):
+    """A page that is not about alerts: its own one-line purpose in the page head, not the overall "3 things to check" chip."""
+    win = view.win
+    label = qa.split_emoji(win.tab_label(view.name))[1]
+    win.set_head(view.name, label, T(line), "notice")
+
+
+
+class _WantsHeight(QtWidgets.QTextBrowser):
+    """A text card that asks for the height of its words (sizeHint) but can be given less: it then ends on a whole paragraph and scrolls."""
+    want_h = 0
+
+    def sizeHint(self):
+        sh = super().sizeHint()
+        return QtCore.QSize(sh.width(), self.want_h or sh.height())
+
+    def minimumSizeHint(self):
+        return QtCore.QSize(60, 60)
 
 
 @register_tab
@@ -873,29 +1472,51 @@ class PacketsView(QtTab):
         self.ctx = m.FilterContext(self.ctl)
         self.filter = None
         lay = QtWidgets.QVBoxLayout(self)
-        lay.setContentsMargins(4, 4, 4, 4)
-        bar = QtWidgets.QHBoxLayout()           # the filter takes the width
-        bar.setSpacing(6)
-        lay.addLayout(bar)
-        bar.addWidget(label("Display filter:"))
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(8)
+        bar = self.bar = toolbar(lay)
         self.expr = QtWidgets.QLineEdit()
-        self.expr.setMinimumWidth(160)
+        self.expr.setMinimumWidth(260)
         self.expr.setObjectName("filterExpr")
-        self.expr.setPlaceholderText("proto:dns  ip:192.168.1.20  "
-                                     "port:443  -site:example.com")
-        self.expr.setToolTip(T(
+        # also in its own sheet: leaving a look whose sheet set a min-width reset the widget's to 0, and the field shrank to 140 px (M-242)
+        self.expr.setStyleSheet("QLineEdit#filterExpr { min-width: 230px; }")
+        self.expr.setClearButtonEnabled(True)
+        self.expr.setAccessibleName(T("Display filter"))
+        self.expr.setPlaceholderText(T("Example: port:443"))
+        self.expr.setToolTip(T("The capture filter limits what is recorded; this one only hides rows.") + "\n" + T(
             "Terms are ANDed, “or” separates alternatives, -term or not "
             "term negates. Fields: proto: ip: src: dst: port: sport: "
             "dport: site: device: dir: mac: stream: sev: len>N len<N, the "
             "word “marked”, or any word."))
         self.expr.returnPressed.connect(self.apply)
-        bar.addWidget(self.expr, 1)
         self.apply_btn = QtWidgets.QPushButton(T("Apply"))
         self.apply_btn.clicked.connect(self.apply)
-        bar.addWidget(self.apply_btn)
-        self.follow = QtWidgets.QCheckBox(T("Follow new packets"))
+        pair_w = QtWidgets.QWidget()               # Apply stands beside its own field, never past the switch
+        pl = QtWidgets.QHBoxLayout(pair_w)
+        pl.setContentsMargins(0, 0, 0, 0)
+        pl.setSpacing(8)
+        pl.addWidget(self.expr, 1)
+        pl.addWidget(self.apply_btn)
+        self.syntax_btn = QtWidgets.QToolButton(text="?")      # the codes, one click away (M-256): a tooltip on the field was hidden knowledge
+        self.syntax_btn.setAccessibleName(T("How to write a filter"))
+        self.syntax_btn.setToolTip(self.expr.toolTip())
+        self.syntax_btn.setFocusPolicy(Qt.StrongFocus)
+        self.syntax_btn.setCursor(Qt.PointingHandCursor)
+        self.syntax_btn.setFixedSize(qa.CONTROL_H, qa.CONTROL_H)
+        self.syntax_btn.clicked.connect(lambda *_: QtWidgets.QToolTip.showText(
+            self.syntax_btn.mapToGlobal(QtCore.QPoint(0, self.syntax_btn.height())), self.expr.toolTip(), self.syntax_btn))
+        pl.addWidget(self.syntax_btn)
+        self.count_inline = empty_line()
+        self.count_inline.setWordWrap(False)
+        self.count_inline.hide()
+        pl.addWidget(self.count_inline)
+        bar.addWidget(pair_w, role="filter")
+        self.follow = bars().Toggle(T("Follow new packets"), T("Follow new packets"))
         self.follow.setChecked(True)
         bar.addWidget(self.follow)
+        only = T("Show only:")                   # one label in every look; Blueprint and Scope caption the field themselves
+        bar.lead = {"Root": "$ tshark -Y", "Phosphor": T("FILTER") + ">", "Atlas": T("Show only") + " \u2014",
+                    "Signal": only, "Sleek": only, "Fiber": only, "Studio": only, "Swiss": only, "": only}
         self.err = empty_line()
         self.err.hide()                     # shown only with an error
         lay.addWidget(self.err)
@@ -918,37 +1539,243 @@ class PacketsView(QtTab):
         if hasattr(QtGui.QFont, "Tag"):              # tabular digits
             with contextlib.suppress(Exception):
                 self.num_font.setFeature(QtGui.QFont.Tag("tnum"), 1)
-        hdr = self.table.horizontalHeader()
-        fm = self.table.horizontalHeader().fontMetrics()
-        for i, w in enumerate((64, 86, 170, 170, 76, 64, 56)):
-            head = str(self.model_.headerData(i, Qt.Horizontal))
-            self.table.setColumnWidth(i, max(w, fm.horizontalAdvance(head)
-                                             + 28))   # translated heads fit
-        hdr.setStretchLastSection(True)
+        self.table.horizontalHeader().setStretchLastSection(True)
+        self.table.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)    # a squeezed list shortens its columns, never scrolls sideways
+        self.table.viewport().installEventFilter(self)
+        self._widths()
         self.table.selectionModel().currentRowChanged.connect(self._picked)
-        split = QtWidgets.QSplitter(Qt.Vertical)
-        split.addWidget(self.table)
-        self.detail = QtWidgets.QTreeWidget()
+        self.detail = DetailTree()
         self.detail.setObjectName("packetDetail")
+        self.detail.setTextElideMode(Qt.ElideMiddle)
+        self.detail.setItemDelegateForColumn(1, LeftText(self.detail))
         self.detail.setHeaderLabels([T("Field"), T("Value")])
         self.detail.setColumnWidth(0, 260)
-        split.addWidget(self.detail)
-        split.setStretchFactor(0, 3)
-        split.setStretchFactor(1, 2)
-        lay.addWidget(split, 1)
+        self.detail.setUniformRowHeights(True)
+        self.detail.currentItemChanged.connect(self._field_picked)
+        self.hex = HexView()
+        self.hex.rewrapped = lambda: self._field_picked(self.detail.currentItem(), None)
+        self.hex.setObjectName("packetHex")
+        self.hex.setReadOnly(True)
+        self.hex.setLineWrapMode(QtWidgets.QPlainTextEdit.NoWrap)
+        self.hex.setAccessibleName(T("Packet bytes"))
+        self.hex.setPlaceholderText(T("The packet's bytes appear here."))
+        sk().attach_empty(self.win, self.table, "nodata", T("No packets yet"), "")
+        self.table.keeps_empty = True
+        self.frames = [sk().cards().CardFrame(self.win, T(t), w) for t, w in (
+            ("Packets", self.table), ("Details", self.detail),
+            ("Bytes", self.hex))]
+        self.tabs_w = QtWidgets.QTabWidget()                  # Signal: details | bytes
+        self.tabs_w.setObjectName("packetTabs")
+        self.tabs_w.setAccessibleName(T("Details and bytes"))
+        self.tabs_w.installEventFilter(self)
+        self.fr_tabs = sk().cards().CardFrame(self.win, "", self.tabs_w)
+        self.comb_split = QtWidgets.QSplitter(Qt.Horizontal)  # Blueprint: one sheet
+        self.comb_split.setChildrenCollapsible(False)
+        self.fr_comb = sk().cards().CardFrame(self.win, T("Details and bytes"), self.comb_split)
+        self.strip = TrafficStrip(self)                        # Scope
+        P = pk()
+        self.ticket = P.Ticket(self)                           # Signal: the boarding pass
+        self.summary = P.Summary(self)                         # Sleek: the reading pane's header
+        self.bridge = P.Bridge(self)                           # Studio: the meter bridge
+        self.dl_mail, self.dl_flap = P.MailDelegate(self), P.FlapDelegate(self)
+        self.dl_meter = P.MeterDelegate(self)
+        self.dl_rail, self.dl_type, self.dl_log = P.RailDelegate(self), P.TypeDelegate(self), P.LogDelegate(self)
+        self.dl_proto = sk().ProtoDelegate(self)
+        self.dl_pair = P.pair_delegate(self, LeftText)
+        self.dl_left = LeftText(self.table)
+        self.dl_left_end = LeftText(self.table, Qt.ElideRight)   # Phosphor: a name is cut at its end, never in the middle
+        self.read_box = QtWidgets.QWidget()                    # Sleek: summary, fields, bytes in one card
+        self.read_lay = QtWidgets.QVBoxLayout(self.read_box)
+        self.read_lay.setContentsMargins(0, 0, 0, 0)
+        self.read_lay.setSpacing(6)
+        self.read_lay.addWidget(self.summary)
+        self.lab_det, self.lab_hex = QtWidgets.QLabel(T("Details")), QtWidgets.QLabel(T("Bytes"))
+        for lb in (self.lab_det, self.lab_hex):
+            lb.setObjectName("muted")
+        self.read_lay.addWidget(self.lab_det)
+        self.read_lay.addWidget(self.lab_hex)
+        self.fr_read = sk().cards().CardFrame(self.win, T("Selected packet"), self.read_box)
+        self.board_bottom = QtWidgets.QWidget()                # Signal: ticket | tabs
+        bl = QtWidgets.QHBoxLayout(self.board_bottom)
+        bl.setContentsMargins(0, 0, 0, 0)
+        bl.setSpacing(12)
+        self.board_lay = bl
+        self.console = QtWidgets.QWidget()                     # Studio: the bridge over the desk
+        cl_ = QtWidgets.QVBoxLayout(self.console)
+        cl_.setContentsMargins(0, 0, 0, 0)
+        cl_.setSpacing(8)
+        cl_.addWidget(self.bridge)
+        self.console_lay = cl_
+        self.holder = QtWidgets.QVBoxLayout()
+        self.holder.setContentsMargins(0, 0, 0, 0)
+        lay.addLayout(self.holder, 1)
+        self.split = None
+        self.leader = Leader(self)
+        self.leader.hide()
+        self.table.selectionModel().currentRowChanged.connect(lambda *_: (
+            self.strip.update(), self.leader.update(), self.ticket.update(), self.summary.update()))
+        self.table.verticalScrollBar().valueChanged.connect(lambda *_: self.leader.update())
+        self.model_.modelReset.connect(self.strip.update)
+        self.model_.modelReset.connect(self.bridge.update)
+        self.model_.rowsInserted.connect(lambda *_: (self.strip.update(), self.bridge.update()))
         self.count = empty_line()
         lay.addWidget(self.count)
         self.on_style()
 
+    def eventFilter(self, obj, ev):
+        # width only: the squeeze itself sends the viewport a resize of the same width, which ran it again, without end
+        if ev.type() == QtCore.QEvent.Resize and obj is self.table.viewport() and ev.size().width() != self._squeezed_at:
+            QtCore.QTimer.singleShot(0, self._squeeze)
+        if ev.type() == QtCore.QEvent.Resize and obj is self.table.viewport() and ev.size().height() < ev.oldSize().height():
+            i = self.table.currentIndex()        # the pane under the list grew: a selected row in sight stays in sight
+            if i.isValid() and self.table.selectionModel().isSelected(i) \
+                    and 0 <= self.table.rowViewportPosition(i.row()) < ev.oldSize().height():
+                QtCore.QTimer.singleShot(0, self._show_selected)
+        if ev.type() == QtCore.QEvent.Resize and obj is self.tabs_w:
+            QtCore.QTimer.singleShot(0, self._fit_ticket)
+        return super().eventFilter(obj, ev)
+
+    _base = {}
+    _squeezed_at = -1
+    _num_w = {}
+    _dropped = ()
+
+    def _squeeze(self):
+        """No name is cut while another column has room to give (uxp-A-R2-02, fed-C-20, imp-A-R2-02) and the sentence
+        about the packet keeps 160 to 200 px (fed-B-R2-01). In this order: the figure columns go down to their words,
+        then Conn., Length and Time step out (all in the packet's details), then Source and Destination share one
+        column, then No. goes too (fed-B-R2-02)."""
+        t = self.table
+        self._squeezed_at = t.viewport().width()
+        if self._mode in self.ONE_COL or not self._base:
+            return
+        self._merge(False)
+        for i in self._dropped:
+            t.setColumnHidden(i, False)
+        self._dropped = []
+        for i, w in self._base.items():
+            if not t.isColumnHidden(i):
+                t.setColumnWidth(i, w)
+        avail = t.viewport().width()
+        info = [i for i in range(t.model().columnCount()) if not t.isColumnHidden(i)][-1]
+        need = {i: self.text_need(i) for i in (2, 3) if not t.isColumnHidden(i)}
+        if info != 7 or len(need) < 2:
+            return
+        head = {i: self.head_need(i) for i in range(8)}
+        need = {i: max(n, head[i]) for i, n in need.items()}
+        keep = min(200, max(160, self.text_need(info, .75))) if t.model().rowCount() else head[info]     # no rows: the heads alone
+        fig = [i for i in (0, 1, 4, 5, 6) if not t.isColumnHidden(i)]
+        floor = {i: head[i] for i in fig}
+        for i in (0, 1):
+            floor[i] = max(head[i], self._num_w.get(i, 0))
+        floor[4] = max(head[4], self.text_need(4) + 8)
+
+        def short():
+            return sum(t.columnWidth(i) for i in fig if not t.isColumnHidden(i)) + sum(need.values()) + keep - avail
+        for i in (6, 5, 4, 1, 0):
+            if i in floor and short() > 0:
+                t.setColumnWidth(i, t.columnWidth(i) - min(short(), max(0, t.columnWidth(i) - floor[i])))
+        for i in (6, 5, 1):
+            if i in fig and short() > 0:
+                t.setColumnHidden(i, True)
+                self._dropped.append(i)
+        if short() > 0 and self._mode != "board":
+            self._merge(True)
+            t.setColumnHidden(3, True)
+            self._dropped.append(3)
+            need = {2: self.pair_need()}
+        wide = self.text_need(info, .9) - (avail - sum(need.values()) - sum(t.columnWidth(i) for i in fig if not t.isColumnHidden(i)))
+        for i in (6, 5, 4, 1, 0):            # the sentence takes the figure columns' spare width before it is cut (fed-C-20)
+            if i in floor and wide > 0 and not t.isColumnHidden(i):
+                give = min(wide, max(0, t.columnWidth(i) - floor[i]))
+                t.setColumnWidth(i, t.columnWidth(i) - give)
+                wide -= give
+        used = sum(t.columnWidth(i) for i in fig if not t.isColumnHidden(i))
+        room = avail - used - keep
+        if sum(need.values()) > room:                       # the sentence gives before a name is cut: it repeats the protocol
+            least_ = 180 if self.win.width() >= 1440 else 120       # a wide window keeps room for a sentence (M-118)
+            keep = max(least_, keep - (sum(need.values()) - room))      # (under 120 it no longer reads; under 100 it overflows the list)
+            room = avail - used - keep
+        if sum(need.values()) > room:                       # even then: the names share what there is
+            if 3 in need:
+                need = dict(zip((2, 3), pk().pair_widths(need[2], need[3], room)))
+            else:
+                need = {2: room}
+        spare = avail - used - sum(need.values()) - max(keep, self.text_need(info, .75))
+        for i, w in need.items():                           # room left over: the look's own widths come back
+            more = min(max(0, self._base[i] - w), max(0, spare)) if 3 in need else 0
+            spare -= more
+            t.setColumnWidth(i, w + more)
+
+    def _merge(self, on):
+        """Source and Destination in one column, or each in its own."""
+        if self.model_.merged != on:
+            self.model_.merged = on
+            self.table.setItemDelegateForColumn(2, self.dl_pair if on else self.dl_left_end)
+            self.model_.headerDataChanged.emit(Qt.Horizontal, 2, 2)
+        if not on and 3 in self._dropped:
+            self.table.setColumnHidden(3, False)
+
+    def head_need(self, col):
+        """A column head whole: the looks that set capitals in bold are wider than the section's own size hint says (lang-R3-01)."""
+        hdr = self.table.horizontalHeader()
+        need = hdr.sectionSizeFromContents(col).width() + 4
+        if self._mode not in ("board", "strip"):
+            return need
+        hdr.ensurePolished()
+        f = QtGui.QFont(hdr.font())
+        f.setBold(True)
+        text = str(self.model_.headerData(col, Qt.Horizontal))
+        if self._mode == "board":
+            return max(need, QtGui.QFontMetrics(f).horizontalAdvance(text.upper()) + 26)
+        f = QtGui.QFont(sk().ctx(self.win).mono(12, True))        # Scope's heads are mono, wider than the section says (dvz-B-R3-12)
+        return max(need, QtGui.QFontMetrics(f).horizontalAdvance(text) + 22)
+
+    def cell_metrics(self, col):
+        """The face that draws a column's words: Signal's flaps are mono, wider than the table's own font."""
+        if self._mode == "board":
+            c = sk().ctx(self.win)
+            return QtGui.QFontMetrics(c.mono(13, col in (4, 5)) if col != 7 else c.f(13))
+        return self.table.fontMetrics()
+
+    def pair_need(self):
+        m, fm = self.model_, self.table.fontMetrics()
+        n = m.rowCount()
+        return max([fm.horizontalAdvance(pk().arrow_text(self, m.rows[r])) for r in range(max(0, n - 200), n)] or [120]) + 34
+
+    def text_need(self, col, share=1.0):
+        """The width at which `share` of the newest rows' words in `col` are whole."""
+        m, fm = self.model_, self.cell_metrics(col)
+        n = m.rowCount()
+        widths = sorted(fm.horizontalAdvance(str(m.data(m.index(r, col)) or "")) for r in range(max(0, n - 200), n))
+        return (widths[int((len(widths) - 1) * share)] if widths else 0) + 34          # the cell's own padding (Studio 14 a side)
+
+    def resizeEvent(self, ev):
+        super().resizeEvent(ev)
+        if hasattr(self, "leader"):
+            self.leader.setGeometry(self.rect())
+            self.leader.raise_()
+            QtCore.QTimer.singleShot(0, self._retier)
+            QtCore.QTimer.singleShot(0, self._fit_ticket)
+
     def first_focus(self):
         return self.table
+
+    def _fit_ticket(self):
+        """Signal, short: the one-line pass takes what the two tabs leave."""
+        if self.ticket.strip and self.tabs_w.cornerWidget(Qt.TopRightCorner) is self.ticket:
+            bar = self.tabs_w.tabBar()
+            self.ticket.setFixedSize(max(200, self.tabs_w.width() - bar.sizeHint().width() - 12), bar.sizeHint().height())
+            QtCore.QCoreApplication.sendEvent(self.tabs_w, QtCore.QEvent(QtCore.QEvent.LayoutRequest))   # now: it was placed for its old width, half outside the window until a later turn
 
     def controls(self):
         return [("packets.filter", self.expr), ("packets.apply",
                                                 self.apply_btn),
+                ("packets.syntax", self.syntax_btn),
                 ("packets.follow", self.follow),
                 ("packets.table", self.table),
-                ("packets.detail", self.detail)]
+                ("packets.detail", self.detail),
+                ("packets.hex", self.tabs_w if self.tabs_w.indexOf(self.frames[2].inner) >= 0 else self.hex)]
 
     def addr(self, ip, mac):
         if ip:
@@ -985,11 +1812,42 @@ class PacketsView(QtTab):
         with gate():
             self.ctx._alert_cache = None
             new = [d for d in rows if self._keep(d)]
-        self.model_.append(new, self.ctl.max_rows)
+        sb = self.table.verticalScrollBar()
+        was = sb.value()
+        i = self.table.currentIndex()
+        if new and not self.follow.isChecked() and i.isValid() and self.table.selectionModel().isSelected(i) \
+                and i.row() < self.model_.rowCount() + len(new) - self.ctl.max_rows:
+            self._keep_open(self.model_.rows[i.row()])     # the packet being read is leaving the list: it stays open (usr-adv-R3-07)
+        gone = self.model_.append(new, self.ctl.max_rows)
         if new and self.follow.isChecked() and self.is_shown():
             self._to_end()
+        elif gone:      # Follow off: the oldest rows left the top, so the view goes up with its row, not on past it (to the pixel: a
+            px = self.table.verticalScrollMode() == QtWidgets.QAbstractItemView.ScrollPerPixel    # part row at the top stays a part row)
+            self.table.updateGeometries()
+            sb.setValue(max(0, was - gone * (self.table.rowHeight(0) if px else 1)))
         if new:
             self._count()                   # the counter keeps up
+
+    kept = None              # the open packet, once it has left the list
+
+    def _keep_open(self, d):
+        """Its fields and bytes stay; no row is lit, and a line says why. Left alone, the selection moved on to the next
+        packet by itself."""
+        sm = self.table.selectionModel()
+        sm.blockSignals(True)
+        sm.clear()
+        sm.blockSignals(False)
+        self.kept = d
+        self.err.setText(T("Packet %d is no longer in the list; its details stay open.") % d["no"])
+        self.err.show()
+        self.table.viewport().update()
+
+    def shown_packet(self):
+        """The packet the panes show: the selected row's, or the one kept after it left the list."""
+        i = self.table.currentIndex()
+        if i.isValid() and i.row() < len(self.model_.rows):
+            return self.model_.rows[i.row()]
+        return self.kept
 
     def _to_end(self):
         """Follow: the newest packet in view, every row whole."""
@@ -997,33 +1855,605 @@ class PacketsView(QtTab):
         # the newest row at the bottom leaves the top row whole too
         self.table.scrollToBottom()
 
+    def _six_rows(self):
+        """A split with the list in one half moves until the list shows six whole rows, then gives the fields six of theirs (M-147)."""
+        sp, t = self.split, self.table
+        if not isinstance(sp, QtWidgets.QSplitter) \
+                or sp.orientation() != Qt.Vertical or not t.isVisible():
+            return
+        short = 6 * max(t.base_rh, 20) - t.viewport().height() - t.viewportMargins().bottom()
+        sizes = sp.sizes()
+        own = next((i for i in range(sp.count()) if sp.widget(i).isAncestorOf(t)), None)
+        if short <= 0 and self.detail.isVisible() and self.detail.model().rowCount():      # the list has rows to spare: the fields
+            row = max(18, self.detail.sizeHintForRow(0))                                    # take them, up to six of their own
+            short = -min(-short, max(0, 6 * row + 2 - self.detail.viewport().height()))
+        if short and len(sizes) == 2 and own is not None:
+            sizes[own] += short
+            sizes[1 - own] -= short
+            sp.setSizes(sizes)
+            t.updateGeometries()
+
+    def _first_sizes(self):
+        """The panes open 55/45 (list over details), never a 190 px strip; the user's drag is kept after that."""
+        sp = self.split
+        if sp is None or getattr(self, "_sized", True) or sp.height() < (100 if getattr(self, "_tiny_now", False) else 240) or sp.width() < 400:
+            return
+        self._sized = True
+        W, H = sp.width(), sp.height()
+        mode = getattr(self, "_mode", "stack")
+        if mode == "drawing":                   # the drawing takes a third, the schedule the rest (M-117)
+            m_ = self.fr_comb.lay.contentsMargins()
+            six = 6 * 22 + m_.top() + m_.bottom() + 2 * self.detail.frameWidth() + 4     # six field rows (22 px with their line) and their frame
+            top = int(H * .44) if self._tier_now == "short" else six
+            sp.setSizes([top, H - top])
+            self.comb_split.setSizes([int(W * .5), int(W * .5)])
+        elif mode == "strip" and self._tiny_now:
+            sp.setSizes([int(W * .58), int(W * .42)])
+        elif mode in ("type", "stack") and self._tiny_now:
+            sp.setSizes([int(H * .55), int(H * .45)])
+        elif mode == "type":
+            sp.setSizes([int(H * .56), int(H * .44)])
+            sp.widget(1).setSizes([int(W * .42), int(W * .58)])
+        elif mode == "tty":
+            sp.setSizes([int(H * .5), int(H * .5)] if self._tier_now == "short" else [int(H * .56), int(H * .44)])
+            sp.widget(1).setSizes([int(W * .58), int(W * .42)])
+        elif mode == "margin" and self._tier_now == "short":
+            sp.setSizes([int(W * .64), int(W * .36)])
+        elif mode == "margin":
+            k = .66 if W < 1100 else .6                   # narrow: the list needs both addresses whole
+            sp.setSizes([int(W * k), int(W * (1 - k))])
+            sp.widget(1).setSizes([int(H * .58), int(H * .42)])
+        elif mode == "rail":
+            sp.setSizes([int(H * .5), int(H * .5)] if self._tier_now == "short" else [int(H * .68), int(H * .32)])      # (the list, not a pane of zeros, takes the height: fed-B-09)
+            if isinstance(sp.widget(1), QtWidgets.QSplitter):
+                sp.widget(1).setSizes([int(W * .45), int(W * .55)])
+        elif mode == "log":
+            k = .6 if self._tiny_now else .5        # 880x560: a second packet before a third field
+            sp.setSizes([int(H * k), int(H * (1 - k))])
+            if isinstance(sp.widget(1), QtWidgets.QSplitter):
+                sp.widget(1).setSizes([int(W * .45), int(W * .55)])
+        elif mode in ("tabs", "comb"):
+            sp.setSizes([int(H * .58), int(H * .42)])
+            if mode == "comb":
+                self.comb_split.setSizes([int(W * .45), int(W * .55)])
+        elif mode == "mail":
+            k = .63 if self._tiny_now else .6 if W < 1100 else .45 if self._tier_now == "short" else .4   # narrow: both names whole in the list
+            sp.setSizes([int(W * k), int(W * (1 - k))])
+            if self._tier_now == "short" and isinstance(sp.widget(1), QtWidgets.QSplitter):
+                sp.widget(1).setSizes([1, H])       # the header card at its own height, the rest to the tabs
+        elif mode == "board":
+            k = .55 if self._tier_now == "short" else .6
+            sp.setSizes([int(H * k), int(H * (1 - k))])
+        elif mode == "console":
+            inner = self._desk
+            k = .34 if W < 1100 else .4              # narrow: the list needs both names whole
+            inner.setSizes([int(W * k), int(W * (1 - k))])
+            if isinstance(inner.widget(0), QtWidgets.QSplitter):
+                inner.widget(0).setSizes([int(H * .5), int(H * .5)])
+        elif mode == "strip":
+            inner = sp.layout().itemAt(sp.layout().count() - 1).widget()
+            k = .66 if W < 1100 else .62
+            inner.setSizes([int(W * k), int(W * (1 - k))])
+            inner.widget(1).setSizes([int(H * .43), int(H * .57)])
+        elif mode == "stack":
+            sp.setSizes([int(H * .58), int(H * .42)])
+            inner = sp.widget(1)
+            inner.setSizes([int(W * .45), int(W * .55)])
+        elif mode == "stack3":
+            sp.setSizes([int(H * .5), int(H * .26), int(H * .24)])
+        elif mode == "stack3b":
+            sp.setSizes([int(H * .44), int(H * .26), int(H * .30)])
+        elif mode == "stackr":
+            sp.setSizes([int(H * .58), int(H * .42)])
+            sp.widget(1).setSizes([int(W * .55), int(W * .45)])
+        elif mode == "bottom":
+            sp.setSizes([int(H * .62), int(H * .38)])
+            sp.widget(0).setSizes([int(W * .6), int(W * .4)])
+        elif mode == "left":
+            sp.setSizes([int(W * .3), int(W * .7)])
+            sp.widget(1).setSizes([int(H * .6), int(H * .4)])
+        elif mode == "left2":
+            sp.setSizes([int(W * .42), int(W * .58)])
+            sp.widget(0).setSizes([int(H * .5), int(H * .5)])
+        elif mode == "right":
+            sp.setSizes([int(W * .5), int(W * .5)])
+            sp.widget(1).setSizes([int(H * .5), int(H * .5)])
+        elif mode == "cols3b":
+            sp.setSizes([int(W * .27), int(W * .38), int(W * .35)])
+        else:
+            sp.setSizes([int(W * .38), int(W * .27), int(W * .35)])
+
+    def _hex_floor(self):
+        """Six lines of bytes in a short window, once there is a packet: an empty box gives its height to the list's words."""
+        six = 6 * QtGui.QFontMetrics(self.hex.font()).lineSpacing() + 2 * self.hex.frameWidth() + 4
+        self.hex.setMinimumHeight(six if getattr(self, "_tier_now", "") == "short" and self.model_.rowCount() else 0)
+
     def refresh(self):
+        self._first_sizes()
+        self._hex_floor()
+        QtCore.QTimer.singleShot(0, self._six_rows)
         self._count()
 
     def _count(self):
         shown, total = self.model_.rowCount(), self.ctl.count
-        self.count.setText(T("Packets") + f": {shown:,}" + (
-            f" / {total:,}" if self.filter is not None or shown < total
-            else ""))
+        for strip in (self.strip, self.bridge):      # no empty frame over an empty list (hal-B-R3-02, uns-B-R3-05)
+            if strip.parentWidget() is not None and strip.isHidden() == bool(total):
+                strip.setVisible(bool(total))
+        self.count.setText(qa.count_text(shown, max(total, shown),
+                                         "packet", "packets"))
+        self.count_inline.setText(self.count.text())
+        QtCore.QTimer.singleShot(0, self._squeeze)          # names that came with these rows
+        if shown:
+            sk().show_empty(self.table, False)
+        elif self.filter is not None and total:
+            sk().show_empty(self.table, True, "filtered", T(
+                "No packet matches this filter"), T(
+                "Edit or clear the display filter to see packets again."))
+        elif self.ctl.data_mode == "idle":
+            sk().show_empty(self.table, True, "idle", T("Not watching yet"),
+                            T("Start watching and every packet is listed "
+                              "here, with its fields and bytes."))
+        else:
+            sk().show_empty(self.table, True, "nodata", T("No packets yet"),
+                            T("Packets appear here as they arrive."))
 
     def _hint(self):
-        it = QtWidgets.QTreeWidgetItem([T("Select a packet above to see "
-                                          "its fields."), ""])
+        if self.win.style_name() == "Sleek":        # the pane's header over the tree says it: once (fed-A-R2-04)
+            return
+        it = QtWidgets.QTreeWidgetItem([T("Select a packet in the list to see its fields."), ""])
         it.setForeground(0, QtGui.QBrush(QtGui.QColor(
             self.win.tok("muted_fg"))))
         self.detail.addTopLevelItem(it)
         it.setFirstColumnSpanned(True)      # the whole sentence, not cut
 
+    LAYOUT = {"Sleek": "mail", "Signal / Voltage": "board", "Atlas": "margin",
+              "Scope": "strip", "Fiber": "rail", "Blueprint": "drawing",
+              "Studio": "console", "Swiss": "type", "Root": "log",
+              "Phosphor": "tty", "": "stack"}
+    ONE_COL = ("mail", "rail", "type", "log")
+
+    def _tier(self):
+        """The arrangement a short window needs (M-147: six rows of packets, fields and bytes at 1024x700)."""
+        st, h = self.win.style_name(), self.win.height()
+        # a 1366x768 laptop is short too; the two terminal looks already hold six rows of each at that height
+        return "short" if h < (760 if st in ("Root", "Phosphor") else 801) else ""      # (800 too: Signal showed 3 field rows at 1440x800)
+
+    def _retier(self):
+        narrow = self._mode in ("margin", "mail") and self.width() < 1100
+        if self.split is not None and narrow != getattr(self, "_narrow_now", False):    # Atlas, resized across 1100 px
+            self._narrow_now = narrow
+            self.frames[2].setMinimumWidth(360 if narrow else 500)
+            self._sized = False
+            QtCore.QTimer.singleShot(0, self._first_sizes)
+        if self.split is not None and (self._tier() != getattr(self, "_tier_now", "") or self._wide() != getattr(self, "_wide_now", False)
+                                       or (self.win.height() < 640) != getattr(self, "_tiny_now", False)):
+            self._relayout()
+            self._table_mode(self._mode)
+            self._frame_margins()
+            QtCore.QTimer.singleShot(0, self._first_sizes)
+            QtCore.QTimer.singleShot(0, self.table.updateGeometries)
+
+    def _wide(self):
+        """Signal on a wide page: Details and Bytes side by side, both in sight (usr-adv-09)."""
+        return self.LAYOUT.get(self.win.style_name()) == "board" and not self._tier() and self.width() >= 1500
+
+    def _relayout(self):
+        """Each look arranges the three panes its own way."""
+        mode, tier = self.LAYOUT.get(self.win.style_name(), "stack"), self._tier()
+        wide, tiny = self._wide(), self.win.height() < 640
+        if (tiny == getattr(self, "_tiny_now", False) and getattr(self, "_mode", None) == mode and self.split is not None and tier == getattr(self, "_tier_now", "")
+                and wide == getattr(self, "_wide_now", False)):
+            return
+        self._mode, self._tier_now, self._wide_now, self._tiny_now = mode, tier, wide, tiny
+        short = tier == "short"
+        # a short window never gives the bytes less than six lines (M-147: Scope's strip left them 2 px short)
+        self._hex_floor()
+        S = QtWidgets.QSplitter
+        f_tab, f_det, f_hex = self.frames
+        self.tabs_w.clear()                     # the panes go back to their own frames
+        for w_ in (self.fr_read, self.board_bottom, self.console):
+            w_.setParent(None)
+        for f in self.frames:
+            self.read_lay.removeWidget(f.inner)
+            f.setParent(None)
+            f.lay.addWidget(f.inner)
+            f.inner.show()                      # a tab page is hidden when it leaves the tabs
+        self.tabs_w.setCornerWidget(None, Qt.TopRightCorner)    # (Signal's strip and Fiber's count sit there when short)
+        for w_ in (self.fr_tabs, self.fr_comb, self.strip, self.ticket, self.bridge):
+            w_.setParent(None)
+        old_desk = getattr(self, "_desk", None)
+        if old_desk is not None:                # the console's inner splitter goes with the look
+            old_desk.hide()
+            old_desk.setParent(None)
+            old_desk.deleteLater()
+            self._desk = None
+        st_ = self.win.style_name()
+        f_tab.title = "" if st_ == "Swiss" or (tiny and mode == "log") else T("Captured packets") if st_ == "Atlas" else T("Packets")   # the page head already says it (M-175)
+        self.apply_btn.setStyleSheet("QPushButton { border:1px solid %s; min-height:26px; max-height:26px; padding:0 12px; text-decoration:none; }"
+                                     % self.win.tok("muted") if st_ in ("Atlas", "Swiss") else "")      # a button, not an underlined word
+        quiet_head(self, "Every packet, with its fields and bytes.")
+        if getattr(self, "type_head", None) is None:
+            self.type_head = pk().TypeHead(self)
+            f_tab.lay.insertWidget(0, self.type_head)
+        self.type_head.mode = {"rail": "rail", "log": "log"}.get(mode, "type")
+        self.type_head.setVisible(mode in ("type", "rail", "log"))      # names the figures in the one-column lists (Swiss, Fiber, Root)
+        self.type_head.update()
+        if self.split is not None:
+            self.split.hide()
+            self.split.setParent(None)
+            if self.split is not self.console:
+                self.split.deleteLater()
+
+        def sp(orient, *ws):
+            w = S(orient)
+            w.setChildrenCollapsible(False)
+            for x in ws:
+                w.addWidget(x)
+            return w
+        V, H = Qt.Vertical, Qt.Horizontal
+        self.lab_det.setVisible(not short)
+        self.lab_hex.setVisible(not short)
+        self.ticket.set_strip(short and mode == "board")
+        if mode in ("mail", "log", "type", "stack", "strip") and tiny:    # 880x560: one box with two tabs; a header card or a second column was cut to pieces
+            self.tabs_w.addTab(f_det.inner, T("Details"))
+            self.tabs_w.addTab(f_hex.inner, T("Bytes"))
+            self.fr_tabs.show()
+            top = sp(H if mode in ("mail", "strip") else V, f_tab, self.fr_tabs)
+            top.setStretchFactor(0, 1)
+            top.setStretchFactor(1, 1)
+        elif mode == "mail" and short:            # the header card over one box with two tabs: both panes keep six rows
+            self.tabs_w.addTab(f_det.inner, T("Details"))
+            self.tabs_w.addTab(f_hex.inner, T("Bytes"))
+            self.fr_read.show()
+            self.fr_tabs.show()
+            right = sp(V, self.fr_read, self.fr_tabs)
+            right.setStretchFactor(1, 1)
+            top = sp(H, f_tab, right)
+            top.setStretchFactor(0, 2)
+            top.setStretchFactor(1, 3)
+        elif mode == "mail":
+            self.read_lay.insertWidget(2, f_det.inner, 3)
+            self.read_lay.insertWidget(4, f_hex.inner, 2)      # after the "Bytes" label
+            for w_ in (f_det.inner, f_hex.inner, self.fr_read):
+                w_.show()
+            top = sp(H, f_tab, self.fr_read)
+            top.setStretchFactor(0, 2)
+            top.setStretchFactor(1, 3)
+        elif mode == "board":
+            if not wide:
+                self.tabs_w.addTab(f_det.inner, T("Details"))
+                self.tabs_w.addTab(f_hex.inner, T("Bytes"))
+            if short:                           # the pass becomes one line beside the tabs
+                self.tabs_w.setCornerWidget(self.ticket, Qt.TopRightCorner)
+                f_tab.title = ""
+                QtCore.QTimer.singleShot(0, self._fit_ticket)
+            else:
+                self.board_lay.addWidget(self.ticket)
+            if wide:
+                for f in (f_det, f_hex):
+                    self.board_lay.addWidget(f, 1)
+                    f.show()
+                self.fr_tabs.hide()
+            else:
+                self.board_lay.addWidget(self.fr_tabs, 1)
+                self.fr_tabs.show()
+            self.ticket.show()
+            top = sp(V, f_tab, self.board_bottom)
+            top.setStretchFactor(0, 3)
+            top.setStretchFactor(1, 2)
+        elif mode == "console":
+            if short:                           # one rack module, two tabs
+                self.tabs_w.addTab(f_det.inner, T("Details"))
+                self.tabs_w.addTab(f_hex.inner, T("Bytes"))
+                desk = sp(H, self.fr_tabs, f_tab)
+                self.fr_tabs.show()
+            else:
+                desk = sp(H, sp(V, f_det, f_hex), f_tab)
+            desk.setStretchFactor(1, 3)
+            self._desk = desk
+            if not short:                       # a short window gives the protocol strip's room to the list
+                self.console_lay.addWidget(self.bridge, 0)
+                self.bridge.show()
+            self.console_lay.addWidget(desk, 1)
+            top = self.console
+            top.show()                          # it was hidden when another look took over
+        elif mode == "tabs":
+            self.tabs_w.addTab(f_det.inner, T("Details"))
+            self.tabs_w.addTab(f_hex.inner, T("Bytes"))
+            top = sp(V, f_tab, self.fr_tabs)
+            top.setStretchFactor(0, 3)
+            top.setStretchFactor(1, 2)
+        elif mode == "strip":
+            col = QtWidgets.QWidget()
+            cl = QtWidgets.QVBoxLayout(col)
+            cl.setContentsMargins(0, 0, 0, 0)
+            cl.setSpacing(8)
+            if not short:                       # under 800 px the strip leaves its room to the panes
+                cl.addWidget(self.strip)
+                self.strip.show()
+            cl.addWidget(sp(H, f_tab, sp(V, f_hex, f_det)), 1)
+            top = col
+        elif mode == "comb":
+            self.comb_split.addWidget(f_det.inner)
+            self.comb_split.addWidget(f_hex.inner)
+            top = sp(V, f_tab, self.fr_comb)
+            top.setStretchFactor(0, 3)
+            top.setStretchFactor(1, 2)
+            top.splitterMoved.connect(lambda *_: self.leader.update())
+        elif mode == "stack":
+            top = sp(V, f_tab, sp(H, f_det, f_hex))
+            top.setStretchFactor(0, 3)
+            top.setStretchFactor(1, 2)
+        elif mode == "drawing":                 # Blueprint: the drawing (fields beside bytes) over the schedule of packets
+            self.comb_split.addWidget(f_det.inner)
+            self.comb_split.addWidget(f_hex.inner)
+            top = sp(V, self.fr_comb, f_tab)
+            top.setStretchFactor(0, 2)
+            top.setStretchFactor(1, 3)
+            top.splitterMoved.connect(lambda *_: self.leader.update())
+        elif mode == "type":                    # Swiss: a type-only list over two columns of the grid
+            top = sp(V, f_tab, sp(H, f_det, f_hex))
+            top.setStretchFactor(0, 3)
+            top.setStretchFactor(1, 2)
+        elif mode == "tty":                     # Phosphor: terminal lines, bytes and fields under them
+            top = sp(V, f_tab, sp(H, f_hex, f_det))
+            top.setStretchFactor(0, 3)
+            top.setStretchFactor(1, 2)
+        elif mode == "margin" and short:        # Atlas, short: the margin holds one box with two tabs
+            self.tabs_w.addTab(f_det.inner, T("Details"))
+            self.tabs_w.addTab(f_hex.inner, T("Bytes"))
+            self.fr_tabs.show()
+            top = sp(H, f_tab, self.fr_tabs)
+            top.setStretchFactor(0, 3)
+            top.setStretchFactor(1, 2)
+        elif mode == "margin":                  # Atlas: the plate, the bytes as a marginal figure
+            top = sp(H, f_tab, sp(V, f_det, f_hex))     # the list takes the plate; fields over bytes in the margin (a pro reads the fields)
+            top.setStretchFactor(0, 3)
+            top.setStretchFactor(1, 2)
+        elif mode == "rail":                    # Fiber: the conversation lane across the width, the fields and the bytes in one row under it
+            if short:
+                self.tabs_w.addTab(f_det.inner, T("Details"))
+                self.tabs_w.addTab(f_hex.inner, T("Bytes"))
+                top = sp(V, f_tab, self.fr_tabs)
+                self.fr_tabs.show()
+            else:
+                top = sp(V, f_tab, sp(H, f_det, f_hex))
+            top.setStretchFactor(0, 3)
+            top.setStretchFactor(1, 2)
+        elif mode == "log":                     # Root: the log on top; under it the bytes at the left, the fields at the right
+            top = sp(V, f_tab, sp(H, f_hex, f_det))
+            top.setStretchFactor(0, 1)
+            top.setStretchFactor(1, 1)
+        elif mode == "stack3":
+            top = sp(V, f_tab, f_det, f_hex)
+            for i, k in enumerate((6, 3, 2)):
+                top.setStretchFactor(i, k)
+        elif mode == "stack3b":
+            top = sp(V, f_tab, f_hex, f_det)
+            for i, k in enumerate((6, 2, 3)):
+                top.setStretchFactor(i, k)
+        elif mode == "stackr":
+            top = sp(V, f_tab, sp(H, f_hex, f_det))
+            top.setStretchFactor(0, 3)
+            top.setStretchFactor(1, 2)
+        elif mode == "bottom":
+            top = sp(V, sp(H, f_tab, f_det), f_hex)
+            top.setStretchFactor(0, 3)
+            top.setStretchFactor(1, 2)
+        elif mode == "left":
+            top = sp(H, f_det, sp(V, f_tab, f_hex))
+            top.setStretchFactor(1, 3)
+        elif mode == "left2":
+            top = sp(H, sp(V, f_det, f_hex), f_tab)
+            top.setStretchFactor(1, 3)
+        elif mode == "cols3b":
+            top = sp(H, f_det, f_tab, f_hex)
+            for i, k in enumerate((3, 5, 3)):
+                top.setStretchFactor(i, k)
+        elif mode == "right":
+            top = sp(H, f_tab, sp(V, f_det, f_hex))
+            top.setStretchFactor(0, 3)
+            top.setStretchFactor(1, 2)
+        else:
+            top = sp(H, f_tab, f_det, f_hex)
+            for i, k in enumerate((5, 3, 3)):
+                top.setStretchFactor(i, k)
+        self.split = top
+        if short and mode in ("stack", "drawing"):       # the page head says "Packets": the line buys a row (M-175)
+            f_tab.title = ""
+        # (a window too short for it buys a field row with the title line; a tall one says what the two panes are, uns-B-R2-05)
+        self.fr_comb.title = "" if mode == "drawing" and self.win.height() < 860 else T("Details and bytes")
+        self.fr_comb.restyle()
+        self.detail.peer = self.hex if mode == "drawing" else None      # one sheet: its two panes end on one line
+        self.hex.setMaximumHeight(16777215)
+        self.detail.setStyleSheet("QTreeView::item { height: 18px; padding-top: 0; padding-bottom: 0; }" if short else "")
+        self.detail.header().setVisible(not (mode == "drawing" or short))
+        if short and mode == "rail":            # the page head says "packets"; the count sits beside the tabs
+            f_tab.title = ""
+            self.tabs_w.setCornerWidget(self.count, Qt.TopRightCorner)
+            self.count.show()
+        elif self.count.parentWidget() is self.tabs_w:
+            self.tabs_w.setCornerWidget(None, Qt.TopRightCorner)
+            self.layout().addWidget(self.count)
+            self.count.show()
+        inline = short and mode in ("log", "board", "stack")   # short: the count ends the filter line; its own row cost the fields one
+        self.count_inline.setVisible(inline)
+        if inline:
+            self.count.hide()
+        elif not (short and mode == "rail"):
+            self.count.show()
+        self.detail.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff if short else Qt.ScrollBarAsNeeded)
+        self.layout().setSpacing(4 if short else 8)
+        self.leader.setVisible(mode in ("comb", "drawing"))
+        self.leader.setGeometry(self.rect())
+        self.leader.raise_()
+        if mode == "drawing":                   # Blueprint: no head row on the fields and 20 px rows, so six of them show (M-117 M-183)
+            self.detail.setStyleSheet("QTreeView::item { min-height: 20px; height: 20px; padding-top: 0; padding-bottom: 0; }")
+        if short and mode == "log":             # Root, short: the fields' frame closes up round six of them
+            self.detail.setStyleSheet("QTreeView::item { min-height: 20px; height: 20px; padding-top: 0; padding-bottom: 0; }")
+        mm = self.fr_comb.lay.contentsMargins()
+        self.fr_comb.setMinimumHeight(6 * 22 + mm.top() + mm.bottom() + 6 if mode == "drawing" and not short else 0)
+        f_det.setMinimumHeight(84); f_hex.setMinimumHeight(72); f_tab.setMinimumHeight(110)   # short windows: the panes shrink and scroll inside their frames
+        # 16 bytes a row and their letters, whole: a sideways scroll bar lay over the last line; a field and its value
+        line = QtGui.QFontMetrics(self.hex.font()).horizontalAdvance("0" * 71) + 44
+        narrow = short and mode == "strip" or mode in ("margin", "mail", "console") and self.width() < 1100    # 8 bytes a row there (HexView), so the list keeps its addresses whole
+        f_hex.setMinimumWidth(max(500, line) if mode == "log" else 300 if narrow and mode == "console" else 360 if narrow else 500)
+        f_det.setMinimumWidth(300 if narrow and mode == "console" else 320)
+        self._narrow_now = mode in ("margin", "mail") and self.width() < 1100
+        for f in (f_det, f_hex):                # Root, short: the rows start right under the frame's title
+            f.tight = short and mode == "log"
+            f.restyle()
+        self._sized = False
+        self.holder.addWidget(top)
+
+    def _widths(self, mode=""):
+        """Column widths; a header always fits its (translated, capitalised) words."""
+        hdr = self.table.horizontalHeader()
+        fm = hdr.fontMetrics()
+        base = (52, 70, 170, 170, 78, 60, 52)
+        if mode == "board":
+            base = (80, 96, 230, 230, 120, 90, 80)
+        elif mode == "console":
+            base = (56, 76, 130, 130, 92, 76, 56)
+        elif mode == "margin":              # Atlas: the table shares the plate with the bytes, so Source and Destination get what a
+            base = (50, 66, 144, 144, 62, 54, 0)      # name like Living-Room-TV.local needs and Info keeps the rest
+        for i, w in enumerate(base):
+            head = str(self.model_.headerData(i, Qt.Horizontal))
+            hw = int(fm.horizontalAdvance(head) * 1.1) + 22 if mode == "margin" else int(fm.horizontalAdvance(head.upper()) * 1.2) + 28
+            self.table.setColumnWidth(i, max(w, hw))
+        # No. and Time: five digits (and three decimals), never "1…" / "100…": a capture grows past 999 rows and 100 s
+        faces = [QtGui.QFontMetrics(f) for f in (self.num_font, getattr(self, "mono_font", None)) if f is not None]
+        self._num_w = {}
+        for col, sample in ((0, "99999"), (1, "99999.999")):
+            nw = self._num_w[col] = max(m.horizontalAdvance(sample) for m in faces) + 26
+            if self.table.columnWidth(col) < nw:
+                self.table.setColumnWidth(col, nw)
+        self._base = {i: self.table.columnWidth(i) for i in range(7)}
+
+    def _table_mode(self, mode):
+        """The list's own form per look: delegates, columns, row height."""
+        t = self.table
+        hdr = t.horizontalHeader()
+        self._merge(False)
+        self._dropped = []
+        for i in range(8):
+            t.setColumnHidden(i, False)
+            t.setItemDelegateForColumn(i, None)
+        hdr.setSectionResizeMode(QtWidgets.QHeaderView.Interactive)
+        hdr.setStretchLastSection(True)
+        hdr.setVisible(True)
+        base = {"mail": 30, "board": 32, "console": 36, "rail": 30, "type": 46, "log": 22,
+                "tty": 20}.get(mode) or \
+            qa.TABLE_SPEC.get(self.win.style_name(), {}).get("row", 28)
+        if getattr(self, "_tier_now", "") == "short" and mode in ("console", "rail", "board"):
+            base = 28
+        self.dl_rail.ROW = base if mode == "rail" else self.dl_rail.ROW
+        if mode == "drawing":
+            base = 24                          # Blueprint: at least 12 rows of the schedule at 1440x900 (M-117)
+        if mode == "type" and not self.win.beginner_mode:
+            base = 30                          # Advanced Swiss: compact one-line rows (a pro scans a capture), see type_compact
+        self.dl_type.ROW = base if mode == "type" else self.dl_type.ROW
+        # Sleek's list stands in a card: a second frame inside it was a box in a box (imp-A-04)
+        t.setStyleSheet("QTableView { border:0; }" if mode == "mail" else "")
+        t.base_rh = base                       # the row height the look wants; the table shares its height out whole
+        t.verticalHeader().setDefaultSectionSize(base)
+        one = {"mail": self.dl_mail, "rail": self.dl_rail, "type": self.dl_type, "log": self.dl_log}
+        if mode in one:
+            for i in range(1, 8):
+                t.setColumnHidden(i, True)
+            hdr.setVisible(False)
+            hdr.setStretchLastSection(False)
+            hdr.setSectionResizeMode(0, QtWidgets.QHeaderView.Stretch)
+            t.setItemDelegateForColumn(0, one[mode])
+            t.setShowGrid(False)
+            t.setAlternatingRowColors(False)
+            return
+        self._widths(mode)
+        if mode == "board":
+            for i in range(8):
+                t.setItemDelegateForColumn(i, self.dl_flap)
+            t.setShowGrid(False)
+            t.setAlternatingRowColors(False)
+            return
+        t.setAlternatingRowColors(mode != "tty")
+        t.setItemDelegateForColumn(4, self.dl_proto)
+        for col in (2, 3):
+            t.setItemDelegateForColumn(col, self.dl_left_end)      # a long name is cut at its end, never in the middle
+        if mode == "tty":                        # terminal lines with a mono header row that names every column
+            t.setShowGrid(False)
+            for i, w_ in enumerate((60, 84, 210, 210, 78, 84, 64)):
+                head = str(self.model_.headerData(i, Qt.Horizontal))
+                t.setColumnWidth(i, max(w_, int(hdr.fontMetrics().horizontalAdvance(head) * 1.25) + 24))
+            self._base = {i: t.columnWidth(i) for i in range(7)}
+            t.setItemDelegateForColumn(1, self.dl_left_end)
+            t.setItemDelegateForColumn(7, self.dl_left_end)
+        if mode == "margin":
+            t.setColumnHidden(6, True)           # Atlas: the connection number is in the details; its room goes to the addresses
+        if mode == "console":
+            t.setColumnHidden(6, True)           # the desk list is the narrower pane
+            t.setItemDelegateForColumn(5, self.dl_meter)
+        QtCore.QTimer.singleShot(0, self._squeeze)      # the look's base widths again: fit them to the names, rows or no rows
+
     def on_style(self):
+        c = sk().ctx(self.win)
         grid = qa.TABLE_GRID.get(self.win.style_name())
         self.table.setShowGrid(grid is not None)
         if grid is not None:
             self.table.setGridStyle(grid)
+        self.num_font = c.nf(13)
+        # the bytes stand in columns, so a fixed-pitch face in every look; a sheet, because the app's "QWidget {font-family}" beats setFont
+        self.hex.setStyleSheet("QPlainTextEdit { font-family:'Cascadia Mono','Consolas','Menlo','DejaVu Sans Mono',monospace;"
+                               " font-size:%dpx; }" % c.mono(12).pixelSize())
+        self.hex.ensurePolished()
+        QtCore.QTimer.singleShot(0, self.hex.fit)
+        phos = self.win.style_name() == "Phosphor"
+        self.mono_font = c.mono(12) if phos else None
+        self.detail.setFont(c.mono(12) if phos else self.table.font())
+        self.detail.header().setFont(c.mono(12, True) if phos else self.table.font())
+        self.detail.setTextElideMode(Qt.ElideRight if phos else Qt.ElideMiddle)
+        self.detail.setItemDelegateForColumn(1, LeftText(self.detail, Qt.ElideRight if phos else Qt.ElideMiddle))
+        self._relayout()
+        self._table_mode(self._mode)
+        QtCore.QTimer.singleShot(200, self._show_selected)
+        self._frame_margins()
+        self.table.bar_col = c.t["accent"] if phos else None    # Phosphor: the selected line carries a bright bar
+        self.table.model().layoutChanged.emit()
         if not self.table.selectionModel().hasSelection():
             self.detail.clear()
             self._hint()
+            self.hex.clear()
+        for w_ in (self.ticket, self.summary, self.bridge):
+            w_.update()
+        QtCore.QTimer.singleShot(0, self.table.updateGeometries)
+
+    def _frame_margins(self):
+        """Each plate's margins for its title and the window's height: after a look change and after a resize (a plate
+        restyled for a tall window kept a title's head room and cost a short one its sixth row)."""
+        phos = self.win.style_name() == "Phosphor"
+        for f in self.frames + [self.fr_read, self.fr_tabs]:
+            f.restyle()
+        if self._tier_now == "short":                 # tight plates: the rows get the height
+            for f in self.frames + [self.fr_tabs]:
+                m = f.lay.contentsMargins()
+                top = 20 if self._mode == "rail" and not f.title else m.top()
+                if self._mode == "rail" and f is self.fr_tabs:
+                    top = 8                      # the tabs are the plate's own head
+                f.lay.setContentsMargins(min(m.left(), 10), top, min(m.right(), 10), min(m.bottom(), 4 if self._mode == "rail" else 6))
+        if self._tier_now == "short" and self._mode == "drawing":      # Blueprint: the sheet's air goes to the field rows
+            m = self.fr_comb.lay.contentsMargins()
+            self.fr_comb.lay.setContentsMargins(m.left(), 8, m.right(), 8)
+        if self._tier_now == "short" and self._mode == "board":        # Signal: the boards' air goes to the field rows
+            for f in (self.frames[0], self.fr_tabs):
+                m = f.lay.contentsMargins()
+                f.lay.setContentsMargins(m.left(), 6, m.right(), 4)
+        if phos:                                   # no empty line under a box's caption, 6 px inside its rules
+            for f in self.frames:
+                f.lay.setContentsMargins(7, 23, 7, 7)
 
     def _picked(self, cur, _prev):
+        if self.kept is not None:
+            self.kept = None
+            self.err.hide()
         self.detail.clear()
         if not cur.isValid():
             self._hint()
@@ -1041,7 +2471,45 @@ class PacketsView(QtTab):
                      in ("no", "proto", "src_ip", "dst_ip", "sport",
                          "dport", "length", "text")]
         self.detail.addTopLevelItems(items)
+        for it_ in items:                       # a protocol's name with no value takes the whole line ("Internet P... version 4")
+            if not it_.text(1):
+                it_.setFirstColumnSpanned(True)
+        if getattr(self, "mono_font", None) is not None:                 # Phosphor: one mono face, in every field
+            it_ = QtWidgets.QTreeWidgetItemIterator(self.detail)
+            while it_.value():
+                for col_ in (0, 1):
+                    it_.value().setFont(col_, self.mono_font)
+                it_ += 1
         self.detail.expandToDepth(0)
+        self._raw = d.get("raw") or b""
+        self.hex.show_bytes(self._raw)
+
+    def _field_picked(self, cur, _prev):
+        """A field is selected: its bytes are marked in the byte pane."""
+        rng = cur.data(0, Qt.UserRole) if cur is not None else None
+        sel = []
+        if rng and getattr(self, "_raw", b""):
+            off, ln = rng
+            ln = max(1, int(ln))
+            fmt = QtGui.QTextCharFormat()
+            fmt.setBackground(QtGui.QColor(self.win.tok("accent")))
+            fmt.setForeground(QtGui.QColor(self.win.tok("accent_fg")
+                                           if self.win.tok("accent_fg")
+                                           else "#ffffff"))
+            per = self.hex.per
+            asc = 3 * per + 7                   # offset, two spaces, the hex, two spaces: where the letters start
+            for i in range(int(off), min(int(off) + ln, len(self._raw))):
+                line, col = divmod(i, per)
+                for base in (6 + 3 * col, asc + col):
+                    start = line * (asc + per + 1) + base
+                    cur_ = self.hex.textCursor()
+                    cur_.setPosition(start)
+                    cur_.setPosition(start + (2 if base < asc else 1),
+                                     QtGui.QTextCursor.KeepAnchor)
+                    es = QtWidgets.QTextEdit.ExtraSelection()
+                    es.cursor, es.format = cur_, fmt
+                    sel.append(es)
+        self.hex.setExtraSelections(sel)
 
     @staticmethod
     def _dis_items(dis):
@@ -1053,6 +2521,9 @@ class PacketsView(QtTab):
                 w = f"  ⚠ {f.warning}" if f.warning else ""
                 it = QtWidgets.QTreeWidgetItem([str(f.name),
                                                 f"{f.value}{w}"])
+                it.setData(0, Qt.UserRole, (f.offset, f.length))
+                it.setSizeHint(0, QtCore.QSize(0, 22))
+                it.setToolTip(1, str(f.value))
                 parent.addChild(it)
                 add(it, f.children)
         out = []
@@ -1061,9 +2532,17 @@ class PacketsView(QtTab):
             if n.warning:
                 head += f"  ⚠ {n.warning}"
             top = QtWidgets.QTreeWidgetItem([head, ""])
+            top.setData(0, Qt.UserRole, (n.offset, n.length))
+            top.setSizeHint(0, QtCore.QSize(0, 22))
             add(top, n.fields)
             out.append(top)
         return out
+
+    def _show_selected(self):
+        """The selected packet is on screen after a build or a new selection (M-083: #295 was chosen and out of view)."""
+        i = self.table.currentIndex()
+        if i.isValid() and self.table.selectionModel().isSelected(i):
+            self.table.scrollTo(i)
 
     def set_arg(self, arg):
         if isinstance(arg, str) and arg.startswith("no:"):
@@ -1077,8 +2556,11 @@ class PacketsView(QtTab):
 
     def reset(self):
         self.ctx = mw().FilterContext(self.ctl)
+        self.kept = None
+        self.err.hide()
         self.model_.set_rows([])
         self.detail.clear()
+        self.hex.clear()
         self._hint()
         self._count()
 
@@ -1086,59 +2568,113 @@ class PacketsView(QtTab):
 # ---------------------------------------------------------------------------
 #  Security
 # ---------------------------------------------------------------------------
-def later_button(win, text):
-    """A control whose dialog is still in the classic window: it can be
-    pressed and opens that window (a greyed button reads as broken); its
-    tooltip says so (design §7: a reason, never a mystery)."""
-    b = QtWidgets.QPushButton(T(text))
-    b.clicked.connect(win.open_classic)
-    b.setToolTip(T("In the classic window for now (Settings → Appearance "
-                   "→ Window engine: Tk)."))
-    return b
+def cm():
+    import sys
+    return sys.modules.get("mw_qt_tabs_tools_cards") or __import__(
+        "mw_qt_tabs_tools_cards")
+
+
+def finding_device(model, title):
+    """The registry key of the device a Security finding is about, or None
+    where the finding names none that is known (the newest first)."""
+    reg = model.registry
+    m = mw()
+    is_ = lambda name: title in (name, T(name))       # noqa: E731  (the core writes its titles translated)
+
+    def by_ip(ips):
+        for ip in ips:
+            for key, dev in list(reg.by_key.items()):
+                if ip and dev.ip == ip:
+                    return key
+        return None
+
+    if is_("Device identity checks (ARP)"):
+        if len(reg.gw_macs | reg.gw_candidates) > 1:
+            return by_ip([model.gateway_ip])
+        return by_ip([ip for ip, macs in reg.ip_macs.items() if len(macs) > 1])
+    if is_("Who is handing out addresses (DHCP)?"):
+        return by_ip([ip for ip in sorted(model.dhcp_servers) if ip != model.gateway_ip])
+    if is_("Who is doing your DNS lookups (finding website addresses)?"):
+        return by_ip([ip for ip in model.dns.servers if ip != model.gateway_ip and m.is_private_ip(ip)])
+    if is_("Unencrypted web traffic"):
+        for f in sorted(model.flows.all_flows(), key=lambda f: -f.last_seen):
+            if f.remote_port == 80 and f.device_key in reg.by_key:
+                return f.device_key
+    if is_("Other unencrypted protocols"):
+        for aid in reversed(list(model.alerts.order)):
+            a = model.alerts.alerts.get(aid)
+            if a is not None and a.kind.startswith("cleartext") and "(HTTP)" not in a.reason and a.device_key in reg.by_key:
+                return a.device_key
+    if is_("Devices on your Wi-Fi"):
+        return next((key for key, d in list(reg.by_key.items()) if d.type == "unknown" and not d.vendor), None)
+    return None
 
 
 @register_tab
 class SecurityView(QtTab):
     """The Security check: the core's own page writer (SecurityTab.render
-    and emit), its words and its folding, drawn as rich text."""
+    and emit), its words and its folding, as cards in the look's own
+    composition, worst first."""
     name = "security"
 
     def build(self):
         lay = QtWidgets.QVBoxLayout(self)
-        lay.setContentsMargins(14, 10, 14, 10)
-        lay.addWidget(label("Friendly explanations of what I've noticed. "
-                            "Unusual is not the same as dangerous.", True))
-        bar = toolbar(lay)
-        self.upnp_btn = later_button(
-            self.win, "Check my router's port forwarding (UPnP)…")
-        self.ledger_btn = later_button(self.win, "What MiniWireshark sent…")
-        self.posture_btn = later_button(self.win, "Privacy posture…")
-        self.fold_btn = QtWidgets.QPushButton()
-        self.fold_btn.clicked.connect(self.toggle_fold)
-        bar.addWidget(self.fold_btn)
-        for b in (self.upnp_btn, self.ledger_btn, self.posture_btn):
-            bar.addWidget(b)
-        self.text = QtWidgets.QTextBrowser()
-        self.text.setObjectName("securityText")
-        self.text.setLineWrapMode(QtWidgets.QTextEdit.WidgetWidth)
-        self.text.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(8)
+        lay.addWidget(qa.note(T(
+            "What MiniWireshark noticed, in plain words. Unusual is not "
+            "the same as dangerous."), 720))
+        bar = self.bar = toolbar(lay)
+        seg = QtWidgets.QFrame()                # both states named, the current one lit (M-030, M-266): a "Less detail" button did not say which was on
+        seg.setObjectName("segmented")
+        sl = QtWidgets.QHBoxLayout(seg)
+        sl.setContentsMargins(2, 2, 2, 2)
+        sl.setSpacing(2)
+        self.plain_btn = QtWidgets.QToolButton(text=T("Plain"))
+        self.fold_btn = QtWidgets.QToolButton(text=T("Detailed"))
+        for b, closed in ((self.plain_btn, True), (self.fold_btn, False)):
+            b.setObjectName("segment")
+            b.setCheckable(True)
+            b.setFocusPolicy(Qt.StrongFocus)
+            b.clicked.connect(lambda _c=False, closed=closed: self.set_fold(closed))
+            sl.addWidget(b)
+        bar.addWidget(seg, essential=True)
+        # the three reports are only in the classic window: one sentence names them beside the one button that goes there
+        # (three buttons that could never be pressed read as broken, usr-beg-R3-01); Beginner has none of it
+        self.away = QtWidgets.QWidget()
+        away = QtWidgets.QHBoxLayout(self.away)
+        away.setContentsMargins(0, 0, 0, 0)
+        away.setSpacing(8)
+        self.away_note = QtWidgets.QLabel(T("The router port check (UPnP), the list of what MiniWireshark sent and "
+                                            "the privacy summary are in the classic window."))
+        self.away_note.setProperty("muted", True)
+        self.away_note.setWordWrap(True)
+        self.away_note.setSizePolicy(QtWidgets.QSizePolicy.Preferred, QtWidgets.QSizePolicy.Preferred)
+        self.away_btn = QtWidgets.QPushButton(T("Open the classic window"))
+        self.away_btn.clicked.connect(lambda *_: self.win.open_classic())
+        away.addWidget(self.away_note, 100)       # its own width where there is room, wrapped where not
+        away.addWidget(self.away_btn, 0, Qt.AlignVCenter)
+        away.addStretch(1)
+        lay.addWidget(self.away)
+        self.text = sk().CardList(self.win, "securityList", "security")
+        self.text.setAccessibleName(T("Security"))
+        sk().attach_empty(self.win, self.text, "pending", T("Nothing to show"), "")
         lay.addWidget(self.text, 1)
-        self._cols = 1
         self.shim = None
         self._sig = None
+        self.text.restyle()
 
     def first_focus(self):
         return self.text
 
     def controls(self):
-        return [("security.upnp", self.upnp_btn),
-                ("security.ledger", self.ledger_btn),
-                ("security.posture", self.posture_btn),
+        return [("security.classic", self.away_btn),
+                ("security.plain", self.plain_btn),
                 ("security.fold", self.fold_btn),
                 ("security.text", self.text)]
 
-    def toggle_fold(self):
-        self.win.set_fold("security", not self.win.fold_closed("security"))
+    def set_fold(self, closed):
+        self.win.set_fold("security", closed)
         self._sig = None
         with gate():
             self.refresh()
@@ -1157,97 +2693,86 @@ class SecurityView(QtTab):
         page._place_unusual = lambda: m.SecurityTab._place_unusual(page)
         page.emit = lambda secs: m.SecurityTab.emit(page, secs)
         m.SecurityTab.render(page)
+        self._reword(shim)
         return shim, fold.text
+
+    def _reword(self, shim):
+        """The core's words for its own window, made true here: no button is "above" to run the router check
+        (uxp-C-R2-08), and a count reads as a count, never "1 device(s)" (fed-A-44)."""
+        m = mw()
+        n = sum(1 for d in self.model.registry.by_key.values() if d.type == "unknown" and not d.vendor)
+        swaps = (("Not checked. Use “Check my router's port forwarding” above (Active Mode, on a network you "
+                  "trust). It asks your router only, and every request appears in the ledger.",
+                  T("Not checked. Open the classic window to run this check. It asks your router only, and every "
+                    "request appears in the ledger.")),
+                 (f"{n} device(s) couldn't be identified.",
+                  T("1 device couldn't be identified.") if n == 1 else T("%d devices couldn't be identified.") % n))
+        for old, new in swaps:
+            for said in (old, m.translate_text(old)):
+                shim.parts = [(t.replace(said, new), tags) for t, tags in shim.parts]
 
     def on_style(self):
         self._sig = None
-
-    def resizeEvent(self, ev):
-        super().resizeEvent(ev)
-        cols = 2 if self.width() >= 1150 else 1
-        if cols != self._cols:
-            self._cols = cols
-            self._sig = None
-            with gate():
-                self.refresh()
+        # Fiber: no box round the list; the room under its last whole card was a dead band inside it (usr-adv-12)
+        self.text.setStyleSheet("QListView, QTreeView, QTableView { border:0; background:transparent; }"
+                                if self.win.style_name() == "Fiber" else "")
+        self.text.restyle()
+        # the two terminal looks draw a plain button as words: this one is boxed, so it reads as a button
+        self.away_btn.setStyleSheet("QPushButton { border:1px solid %s; min-height:26px; padding:0 10px; }" % self.win.tok("muted")
+                                    if self.win.style_name() in ("Root", "Phosphor") else "")
+        with gate():
+            self.refresh()
 
     def refresh(self):
+        if hasattr(self, "bar"):
+            self.bar.set_beginner(bool(self.win.beginner_mode))
+        self.away.setVisible(not self.win.beginner_mode)
+        self.away_note.ensurePolished()
+        self.away_note.setMaximumWidth(self.away_note.fontMetrics().horizontalAdvance(self.away_note.text()) + 8)
         shim, fold = self._page()
-        self.fold_btn.setText(fold)
-        sig = tuple(shim.parts)
+        closed = self.win.fold_closed("security")
+        self.plain_btn.setChecked(closed)
+        self.fold_btn.setChecked(not closed)
+        self.fold_btn.setToolTip(fold.lstrip("\u25b8\u25be ") if closed else "")      # how much more there is
+        cards = cm().parse(shim.parts, bool(self.win.beginner_mode))
+        for d in cards:                 # M-250: a finding about a device this page knows gets a button to it
+            if d["sev"] in ("warning", "danger"):
+                d["device"] = finding_device(self.model, d["raw"])
+        never = self.win.data_mode == "idle" and self.win.last_reading_age() is None
+        if never:                       # nothing was ever read: no verdict about it (M-277)
+            cards = []
+        stt = self.win.overall_status()
+        own = cm().counts(cards)
+        own_n = own["danger"] + own["warning"]
+        # the page states its own count, then how it relates to the one total
+        head = (T("1 thing to look at here") if own_n == 1 else T("%d things to look at here") % own_n) \
+            if own_n else T("Nothing to look at here")
+        if never:
+            head = T("Nothing checked yet")
+        here = head
+        other = stt.count - own_n                     # the rest of the overall count lives on other pages: say so, not "N in all"
+        if stt.count and other > 0 and not never:
+            head += " · " + (T("1 more on other pages") if other == 1 else T("%d more on other pages") % other)
+        # the head's mark is this page's own result: an amber triangle beside "Nothing to look at here" said two things
+        level = stt.level if never else "danger" if own["danger"] else "warn" if own["warning"] else "ok"
+        if self.win._heads.get("security", ("", "", "", ""))[1:] != (head, level):      # the page head states the same count as the card under it, never the overall total beside it
+            self.win.set_head("security", qa.split_emoji(self.win.tab_label("security"))[1], head, level)
+        sig = (tuple(shim.parts), bool(self.win.beginner_mode), head,
+               self.win.style_name(), tuple(d.get("device") for d in cards))
         if sig == self._sig:
             return
         self._sig = sig
+        items = [dict(kind="hero", n=cm().counts(cards), headline=here,
+                      cards=cards, noselect=True, a11y=here)] + cards if \
+            cards else []
         bar = self.text.verticalScrollBar()
         y = bar.value()
-        self.text.setHtml(self.cards(shim.parts))
+        self.text.set_items(items)
         bar.setValue(y)
-
-    def cards(self, parts):
-        """One card per section: a coloured edge and a word for its worst
-        line (colour is never the only sign), the title, then the lines;
-        quiet text in the muted colour."""
-        w = self.win
-        esc = qa.QtInspector._esc
-        secs, cur = [], None
-        for text, tags in parts:
-            if "h1" in tags:
-                cur = [text.strip(), []]
-                secs.append(cur)
-                continue
-            if cur is None:
-                cur = ["", []]
-                secs.append(cur)
-            cur[1].append((text, tags))
-        tone = {"bad": ("danger_fg", "Check this"),
-                "warn": ("warn_fg", "Worth a look"),
-                "good": ("good_fg", "Fine"),
-                None: ("muted_fg", "Info")}
-        cards = []
-        for title, lines in secs:
-            tags = {t for _x, ts in lines for t in ts}
-            worst = next((k for k in ("bad", "warn", "good") if k in tags),
-                         None)
-            edge = w.tok(tone[worst][0])
-            badge = (f"&nbsp;&nbsp;<span style='color:{edge};"
-                     f"font-weight:700;font-size:9pt'>"
-                     f"{esc(T(tone[worst][1]).upper())}</span>")
-            body = []
-            for text, ts in lines:
-                css = ""
-                if "dim" in ts or "body" in ts:
-                    css = f"color:{w.tok('muted_fg')}"
-                elif "fold_h" in ts:
-                    css = "font-weight:600"
-                t = esc(text.strip("\n")).replace("\n", "<br>")
-                t = t.lstrip()
-                t = strip_symbol(t)          # the badge says it in words
-                body.append(f"<div style='{css};margin-top:3px'>{t}</div>")
-            cards.append((edge,
-                          f"<div><span style='font-size:12pt;"
-                          f"font-weight:700'>"
-                          f"{esc(T(title)) if title else ''}</span>{badge}"
-                          "</div>" + "".join(body)))
-        card_bg = w.tok("card_bg")
-
-        def cell(card):
-            if card is None:
-                return "<td width='4'></td><td></td>"
-            edge, inner = card
-            return (f"<td width='4' style='background:{edge}'></td>"
-                    f"<td width='{100 // per}%' valign='top' "
-                    f"style='background:{card_bg};"
-                    f"padding:10px 14px'>{inner}</td>")
-        rows = []
-        per = self._cols
-        for i in range(0, len(cards), per):
-            group = cards[i:i + per] + [None] * (per - len(cards[i:i + per]))
-            gap = "<td width='12'></td>"
-            # one table row per pair: both cards share its height
-            rows.append("<tr>" + gap.join(cell(c) for c in group) + "</tr>"
-                        f"<tr><td colspan='{per * 3}' height='10'></td></tr>")
-        return ("<table width='100%' cellspacing='0' cellpadding='0'>" +
-                "".join(rows) + "</table>")
+        sk().show_empty(self.text, not cards, "pending", T(
+            "Nothing to show yet"), T("The checks appear here once "
+                                      "MiniWireshark has watched for a "
+                                      "moment."))
 
     def reset(self):
         self._sig = None
@@ -1261,39 +2786,156 @@ class SourcesView(QtTab):
     name = "sources"
     advanced = True
 
+    ADD = (("Pi-hole", "Shows the lookups of every device on your network, "
+            "not only this computer's. Read-only."),
+           ("AdGuard Home", "Shows the lookups of every device on your "
+            "network, not only this computer's. Read-only."))
+
     def build(self):
         lay = QtWidgets.QVBoxLayout(self)
-        lay.setContentsMargins(4, 4, 4, 4)
-        lay.addWidget(self.intro(
-            "\U0001F50C  Sources — where MiniWireshark's information comes "
-            "from. What this computer sees itself is “Observed”; what a "
-            "connected helper tells it is “Reported”, shown beside it and "
-            "never added to it."))
-        lay.addWidget(label("Optional: connect your Pi-hole or AdGuard Home "
-                            "to see the lookups of devices this computer "
-                            "can't hear. Read-only — nothing is ever "
-                            "changed on them.", True))
-        bar = toolbar(lay)
-        self.buttons = [later_button(self.win, t) for t in (
-            "Add Pi-hole…", "Add AdGuard Home…", "Edit…", "Ask now",
-            "Pause / resume", "Remove")]
-        for b in self.buttons:
-            bar.addWidget(b)
-        self.tree = tree([("Source", 260, True), ("Gives", 230, False),
-                          ("Evidence", 100, False), ("Status", 150, False),
-                          ("Last update", 100, False),
-                          ("Details", 380, True)])
-        self.tree.setObjectName("sourcesList")
-        lay.addWidget(self.tree)
-        lay.addSpacing(10)
-        cap = QtWidgets.QLabel(T("Reported vs observed"))
-        cap.setObjectName("pageTitle")
-        lay.addWidget(cap)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(8)
+        self.intro = qa.note(T(
+            "Where MiniWireshark's information comes from. What this "
+            "computer sees itself is “Seen by this computer”; what a "
+            "connected helper tells it is “Told by a helper”, shown beside "
+            "it and never added to it."), 760)
+        lay.addWidget(self.intro)
+        self.tree = sk().CardList(self.win, "sourcesList", "sources")
+        self.tree.setAccessibleName(T("Sources"))
         self.recon = QtWidgets.QTextBrowser()
         self.recon.setObjectName("sourcesRecon")
-        lay.addWidget(self.recon)
-        lay.addStretch(1)               # the lists take what they show
+        self.recon.setAccessibleName(T("Reported vs observed"))
+        self.recon.setFrameShape(QtWidgets.QFrame.NoFrame)      # the card is the frame: no box in a box
+        self.recon.setStyleSheet("QTextBrowser { border:0; background:transparent; }")
+        self.recon_frame = sk().cards().CardFrame(
+            self.win, T("Reported vs observed"), self.recon)
+        self.detail = _WantsHeight()
+        self.detail.setObjectName("sourcesDetail")
+        self.detail.setAccessibleName(T("About this source"))
+        self.detail.setFrameShape(QtWidgets.QFrame.NoFrame)     # the card is the frame: no box in a box
+        self.detail.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)     # as tall as its words: nothing to scroll, no line ending on a label
+        self.detail.setStyleSheet("QTextBrowser { border:0; background:transparent; }")
+        self.detail_frame = sk().cards().CardFrame(
+            self.win, T("About this source"), self.detail)
+        self.joins = hm().Joins(self)
+        # no source editor in this window: one line under the list says where it is, with the way there (M-119)
+        self.listbox = QtWidgets.QWidget()
+        box = QtWidgets.QVBoxLayout(self.listbox)
+        box.setContentsMargins(0, 0, 0, 0)
+        box.setSpacing(6)
+        box.addWidget(self.tree, 1)
+        more = qa.FlowLayout(spacing=10)
+        said_ = QtWidgets.QLabel(T("To add or change a source, open the classic window."))
+        said_.setObjectName("muted")
+        self.classic_btn = QtWidgets.QPushButton(T("Open the classic window"))
+        self.classic_btn.setObjectName("helpAction")
+        self.classic_btn.setToolTip(T("This window closes."))
+        self.classic_btn.clicked.connect(lambda _c=False: self.win.open_classic())
+        more.addWidget(self.classic_btn)
+        more.addWidget(said_)
+        self.below = QtWidgets.QLabel()         # a list that ends on a whole card looks finished: say how many are under it
+        self.below.setObjectName("sourcesBelow")
+        self.below.setStyleSheet("QLabel { font-weight:600; }")
+        more.addWidget(self.below)
+        self.below.hide()
+        self.tree.verticalScrollBar().valueChanged.connect(lambda *_: self._more_below())
+        self.tree.verticalScrollBar().rangeChanged.connect(lambda *_: QtCore.QTimer.singleShot(0, self._more_below))
+        box.addLayout(more)
+        box.addStretch(0)
+        self.buttons = [self.classic_btn]
+        self.parts = {"L": self.listbox, "R": self.recon_frame,
+                      "D": self.detail_frame, "J": self.joins}
+        self.stage = QtWidgets.QWidget()
+        lay.addWidget(self.stage, 1)
+        self._form = self._shape = None
+        self.rows_ = []
+        self.tree.selectionModel().currentChanged.connect(
+            lambda *_: self._about())
+        self._compose()
         self._sig = None
+        self.tree.restyle()
+        quiet_head(self, "Where each piece of information comes from.")
+
+    def _compose(self):
+        h = hm()
+        st = self.win.style_name()
+        form = st if st in h.SRC_FORMS else "Signal / Voltage"
+        # a narrow Swiss page: the list takes the width, the check and the detail go under it (M-226)
+        shape = "Swiss narrow" if form == "Swiss" and 0 < self.width() < 900 else form
+        if form == "Root" and 0 < self.height() < 640:
+            shape = "Root short"
+        if form == "Atlas" and 0 < self.height() < 640:
+            shape = "Atlas short"
+        tiny = self.win.height() < 640
+        if tiny:                # the list says each source's facts itself, so the "About" card gives way
+            shape = "tiny"
+        # Studio draws a card 12 px inside its frame: the register starts where the bus's card does (fed-B-16)
+        self.listbox.layout().setContentsMargins(0, 12 if form == "Studio" else 0, 0, 0)
+        if form != self._form or shape != self._shape:
+            self._form, self._shape = form, shape
+            h.compose(self.stage, self.parts, h.SRC_FORMS[shape])
+            if getattr(self, "rows_", None):
+                self._about()
+        self.detail_frame.setVisible(form in h.SRC_ABOUT and not tiny)
+        w = 0 if tiny else h.SRC_W.get(form, 0)
+        self.recon_frame.setMinimumWidth(240 if tiny else 280 if shape in ("Swiss", "Atlas") else 0)      # "Reported vs observed" whole in fr/es
+        self.detail_frame.setMinimumWidth(w)
+        self.detail_frame.setMaximumWidth(w or 16777215)
+        c = sk().ctx(self.win)                  # the check reads in the look's own type, never a second system
+        mono = form in ("Root", "Phosphor", "Scope", "Blueprint", "Signal / Voltage")
+        f = c.mono(13) if mono else QtGui.QFont(QtWidgets.QApplication.font())      # the font object, not its family name: a stack's first family may not be installed
+        if form == "Swiss":
+            f.setPixelSize(13)
+        self.recon.setFont(f)
+        self.recon.document().setDefaultFont(f)
+        self.recon.setStyleSheet("QTextBrowser { border:0; background:transparent; }")
+        self.detail_frame.setMinimumHeight(150)         # its text scrolls: a short window shrinks the card, never lets it ride over the list
+        self.joins.setVisible(form == "Fiber" and not tiny)
+
+    def _about(self):
+        """The selected source in plain words (Sleek's right-hand pane)."""
+        face = mono_face(self).replace('"', "'")       # rich text takes no face from the style sheet
+        div = f'<div style="font-size:15px; {face}">'
+        i = self.tree.currentIndex()
+        rows = getattr(self, "rows_", [])
+        if not rows:
+            self.detail.setHtml("")
+            return
+        d = rows[i.row()] if i.isValid() and i.row() < len(rows) else rows[0]
+        if d.get("kind") == "add":
+            self.detail.setHtml(
+                f"{div}<h3>{qa.QtInspector._esc(d['name'])}</h3>"
+                f"<p>{qa.QtInspector._esc(d['gives'])}</p><p style='color:{self.win.tok('muted_fg')}'>"
+                + qa.QtInspector._esc(T("To add or change a source, open the classic window.")) + "</p></div>")
+            return
+        esc = qa.QtInspector._esc
+        ln = [(T("Gives"), d.get("gives", "")), (T("Evidence"), d.get("evidence", "")),
+              (T("Status"), d.get("status", "")), (T("Updated"), d.get("updated", "")),
+              (T("Details"), d.get("details", ""))]
+        said = (T("MiniWireshark sees this itself, so it is shown as fact.")
+                if d.get("observed") else
+                T("A helper told us this. It is shown beside what this computer sees, never added to it."))
+        brk, gap = ("&nbsp; ", 1) if self._form == "Root" else ("<br>", 10)     # a man page: a fact a line, and it all fits (M-186, imp-C-13)
+        if self._shape == "Swiss narrow":       # beside the check, three facts to a line: nothing to scroll (uns-A-R2-11)
+            cells = [f"<td width='33%' style='padding:0 8px 6px 0'><span style='color:{self.win.tok('muted_fg')}'>{esc(k)}"
+                     f"</span><br><b>{esc(str(v))}</b></td>" for k, v in ln if v and v != "\u2014"]
+            self.detail.setHtml(f"<div style='{face}'><b style='font-size:15px'>{esc(d.get('name', ''))}</b>"
+                                "<table width='100%' cellspacing='0' cellpadding='0'>"
+                                + "".join("<tr>%s</tr>" % "".join(cells[i:i + 3]) for i in range(0, len(cells), 3))
+                                + "</table></div>")
+            return
+        short = self._form == "Atlas" and 0 < self.height() < 640     # a short plate: a fact a line, nothing to scroll (uns-A-R2-11)
+        if short:
+            brk, gap = "&nbsp; ", 1
+        wide = max(len(k) for k, _v in ln)
+        pad = (lambda k: "&nbsp;" * (wide - len(k))) if self._form == "Root" else (lambda k: "")     # a mono page: values in one column (imp-C-R3-07)
+        body = "".join(f"<p style='margin:0 0 {gap}px 0'><span style='color:{self.win.tok('muted_fg')}'>"
+                       f"{esc(k)}</span>{pad(k)}{brk}<b>{esc(str(v))}</b></p>" for k, v in ln if v and v != "—")
+        head = (f"<p style='margin:0 0 4px 0'><b>{esc(d.get('name', ''))}</b></p>" if short
+                else f"<h3>{esc(d.get('name', ''))}</h3>")
+        self.detail.setHtml(f"{div}{head}{body}"
+                            f"<p style='color:{self.win.tok('muted_fg')}'>{esc(said)}</p></div>")
 
     def first_focus(self):
         return self.tree
@@ -1309,65 +2951,172 @@ class SourcesView(QtTab):
         mode = app.data_mode
         v = model.vantage.classify(offline=mode in ("offline", "session"))
         tr = m.translate_text
-        out = [tuple(tr(x) for x in (
-            "This computer's network card", "Packets on the wire",
-            "◉ Observed", {"live": "✔ Watching", "idle": "Stopped",
-                           "offline": "Reading a file, not live",
-                           "session": "Saved session, not live",
-                           "demo": "Demo data"}.get(mode, mode),
-            "now" if mode == "live" else "—",
-            m.VANTAGE_TEXT.get(v, ("",))[0]))]
+        seen, told = T("Seen by this computer"), T("Told by a helper")
+        out = [dict(name=tr("This computer's network card"),
+                    gives=tr("Packets on the wire"), evidence=seen,
+                    observed=True,
+                    status=tr({"live": "Watching", "idle": "Stopped",
+                               "offline": "Reading a file, not live",
+                               "session": "Saved session, not live",
+                               "demo": "Demo data"}.get(mode, mode)),
+                    live=mode in ("live", "demo"), demo=mode == "demo",
+                    updated=T("now") if mode in ("live", "demo") else "—",
+                    details=tr(m.VANTAGE_TEXT.get(v, ("",))[0]))]
         pm = app.procmap
         bits = []
         if pm.available:
-            bits.append("programs" + (" (some need admin)"
-                                      if pm.needs_admin else ""))
-        out.append(tuple(tr(x) for x in (
-            "This computer's operating system",
-            "Programs, listening ports, ARP cache, Wi-Fi", "◉ Observed",
-            "✔ Available" if bits else "—",
-            m.fmt_clock(pm.at) if pm.at else "—",
-            ", ".join(bits) or "Needs live capture" + (
-                "" if pm.available else
-                " and the optional psutil component"))))
+            bits.append(T("Which programs use the network") + (" (" + T("some need admin") + ")"
+                                            if pm.needs_admin else ""))
+        out.append(dict(
+            name=tr("This computer's operating system"),
+            gives=tr("Programs, listening ports, ARP cache, Wi-Fi"),
+            evidence=seen, observed=True,
+            status=tr("Available") if bits else "—", live=bool(bits),
+            updated=m.fmt_clock(pm.at) if pm.at else "—",
+            details=", ".join(bits) or T("Needs live capture") + (
+                "" if pm.available else " " + T("and the optional psutil "
+                                                "component"))))
         for sp in m.connector_specs(app.config.get("connectors.list", [])):
             kind = m.CONNECTOR_KINDS.get(sp.get("kind"))
-            out.append((
-                f"{sp.get('name') or (kind.title if kind else '?')} — "
-                f"{sp.get('url', '')}",
-                tr("Lookups and device names of every client"),
-                tr("◈ Reported"),
-                tr("⏸ Paused") if not sp.get("enabled", True)
-                else T("Not asked from this window yet"), "—", ""))
+            paused = not sp.get("enabled", True)
+            out.append(dict(
+                name=f"{sp.get('name') or (kind.title if kind else '?')} — "
+                     f"{sp.get('url', '')}",
+                gives=tr("Lookups and device names of every client"),
+                evidence=told, observed=False, live=False,
+                status=tr("Paused") if paused
+                else T("Not asked from this window yet"),
+                updated="—", details=""))
+        if len(out) <= 2:                       # no helper yet: the two kinds, as records waiting to be filled
+            for nm, why in self.ADD:
+                out.append(dict(kind="add", name=nm, gives=T(why),
+                                evidence="", status=T("Not connected"), updated="—",
+                                details="", observed=False, live=False, first_add=nm == self.ADD[0][0]))
+        for d in out:
+            d["a11y"] = "%s: %s, %s" % (d["name"], d["evidence"], d["status"])
+            d["tip"] = d["details"] or d["gives"]
         return out
 
     def refresh(self):
+        if hasattr(self, "bar"):
+            self.bar.set_beginner(bool(self.win.beginner_mode))
         rows = self.rows()
         text = mw().translate_lines(self.win.reconciliation_text())
-        sig = (tuple(rows), text)
+        sig = (tuple(tuple(r.items()) for r in rows), text,
+               self.win.style_name())
         if sig == self._sig:
             return
         self._sig = sig
-        self.tree.clear()
-        self.tree.addTopLevelItems(
-            [QtWidgets.QTreeWidgetItem([str(c) for c in r]) for r in rows])
+        self.rows_ = rows
+        self.tree.set_items(rows)
+        self._about()
         self.recon.setPlainText(text)
         self._fit()
 
     def _fit(self):
-        """Each list as tall as its rows (up to a limit), so a short list
-        is not a tall empty box."""
-        n = self.tree.topLevelItemCount()
-        rh = self.tree.sizeHintForRow(0) if n else 24
-        self.tree.setFixedHeight(min(360, self.tree.header().height() +
-                                     max(1, n) * max(rh, 24) + 8))
+        n = self.tree.pm.rowCount()
+        h = sum(self.tree.item_h(it) for it in self.tree.pm.items)
+        full = h + self.tree.head_h() + 4 if n else 60
+        first = self.tree.item_h(self.tree.pm.items[0]) if n else 60
+        self.tree.setMaximumHeight(full)                    # whole rows when there is room, a scrolling list (never a panel riding over it) when there is not
+        # every source on screen: the list is only squeezed when it would take over half the page (the detail card scrolls first)
+        least = min(full, 2 * first + self.tree.head_h() + 4)
+        if self._form == "Phosphor":            # tall records: two of them, the check and the button under the list did not all fit at 1024
+            room = self.stage.height() - self.recon_frame.sizeHint().height() - 64
+            least = min(least, max(first + self.tree.head_h() + 4, room))
+        self.tree.setMinimumHeight(full if self.height() >= 480 and full <= self.height() * .45 else least)
+        if self.win.height() < 640:         # the list scrolls in what is left: its button never lies over it
+            self.tree.setMinimumHeight(min(full, 60))
+        self.tree.want_h = full
+        self.tree.updateGeometry()
         doc = self.recon.document()
         doc.setTextWidth(self.recon.viewport().width() or 800)
-        self.recon.setFixedHeight(min(320, int(doc.size().height()) + 14))
+        need = min(220, int(doc.size().height()) + 14)
+        self.recon.setMinimumHeight(0)
+        self.recon_frame.setMinimumHeight(0)
+        self.recon.setFixedHeight(need)
+        # Sleek's side card ends after its words, at the top of the column (brutal-R2-16: a full-height card held three lines)
+        self.recon_frame.setMaximumHeight(self.recon_frame.sizeHint().height() if self._form == "Sleek" else 16777215)
+        dd = self.detail.document()                 # the About card is as tall as its words, never a tall empty box
+        dd.setTextWidth(self.detail.viewport().width() or 360)
+        cap = 460
+        dh = min(cap, int(dd.size().height()) + 28)
+        self.detail.setMaximumHeight(dh)
+        if self.detail.want_h != dh:           # its natural height when there is room (sizeHint)
+            self.detail.want_h = dh
+            self.detail.updateGeometry()
+        self.detail.setMinimumHeight(0)       # a short window gives it less than its words: it then ends on a whole paragraph and scrolls (_snap_about)
+        m = self.detail_frame.layout().contentsMargins()
+        self.detail_frame.setMaximumHeight(dh + m.top() + m.bottom() + 8)
+        self.joins.update()
+        QtCore.QTimer.singleShot(0, self._snap_about)
+        QtCore.QTimer.singleShot(120, self._snap_about)
+        QtCore.QTimer.singleShot(400, self._snap_about)     # (a look that stacks three parts settles later: a line stayed sliced)
+
+    def _more_below(self):
+        t = self.tree
+        h = t.viewport().height()
+        n = sum(1 for r in range(t.pm.rowCount()) if t.visualRect(t.pm.index(r, 0)).bottom() > h + 1)
+        self.below.setText(T("%d more below") % n + "  \u2193" if n else "")
+        self.below.setVisible(bool(n))
+
+    def _snap_about(self):
+        """The About card never slices a line (Atlas at 1024 px cut 'Status / Demo data' at the card's border): if the card holds less than its
+        text it ends on the last whole paragraph that fits and scrolls the rest, with its scroll bar showing."""
+        self._more_below()
+        d = self.detail
+        if not d.isVisible():
+            return
+        if self._form == "Studio" and self.recon_frame.isVisible():
+            # the left bus starts with the register and ends with the check under it (imp-B-R2-02, M-115)
+            h = self.recon_frame.mapTo(self.stage, QtCore.QPoint(0, self.recon_frame.height())).y()
+            if h > 150:
+                d.setMaximumHeight(16777215)
+                self.detail_frame.setMaximumHeight(h)
+                self.detail_frame.setMinimumHeight(h)
+                self.detail_frame.layout().activate()
+        d.setViewportMargins(0, 0, 0, 0)
+        if d.viewport().height() < 30:
+            return
+        doc = d.document()
+        doc.setTextWidth(d.viewport().width())
+        d.verticalScrollBar().setValue(0)
+        vp, total = d.viewport().height(), doc.size().height()
+        if self._form == "Swiss" and 0 < total - vp <= 24:      # a line short: the list above gives it, nothing scrolls (uns-A-R2-11)
+            d.setMinimumHeight(int(total + .999) + d.height() - vp)
+            return
+        if total <= vp + 1:
+            d.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+            return
+        lay, best, blk = doc.documentLayout(), 0.0, doc.begin()
+        while blk.isValid():
+            r = lay.blockBoundingRect(blk)
+            if r.bottom() <= vp + 0.5:
+                best = r.bottom()
+            blk = blk.next()
+        d.setVerticalScrollBarPolicy(Qt.ScrollBarAsNeeded)
+        if best > 40:
+            d.setViewportMargins(0, 0, 0, max(0, int(vp - best - 2)))      # the visible part ends on a whole paragraph, the card keeps its height
+
+    def on_style(self):
+        face = mono_face(self)                                  # the terminal looks: one voice on the whole page (imp-C-02, imp-C-13)
+        self.intro.setStyleSheet("QLabel { %s }" % face if face else "")
+        self.detail.setStyleSheet("QTextBrowser { border:0; background:transparent; %s }" % face)
+        self._compose()
+        self.tree.restyle()
+        for fr in [self.recon_frame, self.detail_frame]:
+            fr.restyle()
+        self._sig = None
 
     def resizeEvent(self, ev):
         super().resizeEvent(ev)
+        self._compose()
         QtCore.QTimer.singleShot(0, self._fit)
+        QtCore.QTimer.singleShot(80, self._fit)         # once the columns have settled: the words are measured at their final width
+
+    def showEvent(self, ev):
+        super().showEvent(ev)
+        QtCore.QTimer.singleShot(80, self._fit)
 
     def reset(self):
         self._sig = None
@@ -1376,20 +3125,50 @@ class SourcesView(QtTab):
 # ---------------------------------------------------------------------------
 #  Help / About
 # ---------------------------------------------------------------------------
+def hm():
+    import sys
+    return sys.modules.get("mw_qt_tabs_tools_help") or __import__(
+        "mw_qt_tabs_tools_help")
+
+
 @register_tab
 class HelpView(QtTab):
     name = "help"
 
+    QUICK = (
+        ("My Wi-Fi feels slow",
+         "Find out which device is using the connection.",
+         "Slow Wi-Fi is usually one device using most of the connection. "
+         "The Devices list shows who is using the most right now: a phone "
+         "or TV updating, a computer backing up, a video call. Open that "
+         "device for details.",
+         (("Show me the devices", "devices"),)),
+        ("Is that device mine?",
+         "Names, makers and when each device joined.",
+         "Every device on your network is listed with its name and its "
+         "maker. A name you do not recognise is worth a look: open it to "
+         "see its maker and when it joined, then give it a name you will "
+         "remember. Unusual is not the same as dangerous.",
+         (("Show me the devices", "devices"),)),
+        ("Is someone on my network?",
+         "New devices are announced as they join.",
+         "A new device is announced in Alerts the first time it joins. If "
+         "you see one you do not know, open it to see its maker and the "
+         "time it joined. If it still looks wrong, change your Wi-Fi "
+         "password in your router's settings.",
+         (("Show me the alerts", "alerts"),)),
+    )
+
     def build(self):
         m = mw()
         lay = QtWidgets.QVBoxLayout(self)
-        lay.setContentsMargins(14, 10, 14, 10)
-        head = QtWidgets.QLabel(f"MiniWireshark {m.SCRIPT_VERSION}")
+        lay.setContentsMargins(0, 0, 0, 8)          # the last row never sits on the footer
+        lay.setSpacing(10)
+        head = self.ver = QtWidgets.QLabel(f"MiniWireshark {m.SCRIPT_VERSION}")
         head.setObjectName("muted")
-        lay.addWidget(head)
-        bar = toolbar(lay)
+        bar = self.bar = toolbar(lay)
+        bar.addWidget(head)
         self.demo_btn = QtWidgets.QPushButton(T("Demo Mode"))
-        self.demo_btn.setCheckable(True)      # on / off, one name
         self.demo_btn.clicked.connect(self.win.toggle_demo)
         bar.addWidget(self.demo_btn)
         self.folder_btn = QtWidgets.QPushButton(T("Open data folder"))
@@ -1398,59 +3177,444 @@ class HelpView(QtTab):
         self.logs_btn = QtWidgets.QPushButton(T("Open logs"))
         self.logs_btn.clicked.connect(lambda: QtGui.QDesktopServices.openUrl(
             QtCore.QUrl.fromLocalFile(str(m.PATHS.logs))))
-        bar.addWidget(self.folder_btn)
-        bar.addWidget(self.logs_btn)
-        bar.addStretch(1)
-        body = QtWidgets.QHBoxLayout()
-        lay.addLayout(body, 1)
+        self.folder_btn.setObjectName("helpAction")
+        self.logs_btn.setObjectName("helpAction")
+        # the three questions people actually ask
+        self.cards = QtWidgets.QWidget()
+        cl = QtWidgets.QHBoxLayout(self.cards)
+        cl.setContentsMargins(0, 0, 0, 0)
+        cl.setSpacing(12)
+        self.quick_cards = []
+        for i, (title, line, _body, _show) in enumerate(self.QUICK):
+            card = hm().QuickCard(self.win, T(title), T(line))
+            card.clicked.connect(lambda _b=False, i=i: self.open_topic(
+                self.QUICK[i][0]))
+            cl.addWidget(card, 1)
+            self.quick_cards.append(card)
+        for card in self.quick_cards:
+            card.peers = self.quick_cards
+        cl.addStretch(0)
+        for i, card in enumerate(self.quick_cards):
+            card.idx = i + 1
+        self.stage = QtWidgets.QWidget()            # the look arranges the parts in here
+        lay.addWidget(self.stage, 1)
         left = QtWidgets.QVBoxLayout()
-        left.addWidget(label("Search help", True))
+        left.setContentsMargins(0, 0, 0, 0)
         self.q = QtWidgets.QLineEdit()
         self.q.setAccessibleName(T("Search help"))
+        self.q.setPlaceholderText(T("Search help"))
         self.q.setClearButtonEnabled(True)
         self.q.textChanged.connect(lambda _t: self.refill())
         self.q.returnPressed.connect(self._open_first)
         left.addWidget(self.q)
-        self.list = QtWidgets.QListWidget()
+        self.list = hm().make_toc(self.win)
+        self.list.setAccessibleName(T("Help topics"))
         self.list.setObjectName("helpTopics")
-        self.list.setWordWrap(True)
-        self.list.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
-        self.list.setTextElideMode(Qt.ElideNone)
-        self.list.currentItemChanged.connect(self._picked)
         left.addWidget(self.list, 1)
-        lw = QtWidgets.QWidget()
+        lw = self.toc_part = QtWidgets.QWidget()
         lw.setLayout(left)
-        lw.setFixedWidth(262)
-        body.addWidget(lw)
-        self.text = QtWidgets.QTextBrowser()
+        col = QtWidgets.QVBoxLayout()
+        col.setContentsMargins(8, 0, 0, 0)
+        self.text = _WantsHeight()              # it asks for its words' height, or the buttons' flow layout gave it 192 px
         self.text.setObjectName("helpText")
-        self.text.document().setDocumentMargin(16)
-        self.text.setLineWrapMode(QtWidgets.QTextEdit.FixedPixelWidth)
-        self.text.setLineWrapColumnOrWidth(700)      # a reading column
+        self._scrolled = False                  # has the person scrolled this article? Until then it stays at its top
+        bar = self.text.verticalScrollBar()
+        bar.actionTriggered.connect(lambda _a: setattr(self, "_scrolled", True))
+        bar.valueChanged.connect(lambda v: v and not self._scrolled and QtCore.QTimer.singleShot(0, self._top_of_article))
+        self.text.setAccessibleName(T("Help article"))
+        self.text.document().setDocumentMargin(20)
+        self.text.setLineWrapMode(QtWidgets.QTextEdit.WidgetWidth)
+        self.text.setWordWrapMode(
+            QtGui.QTextOption.WrapAtWordBoundaryOrAnywhere)
+        self.text.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self.text.setOpenLinks(False)
-        self.text.anchorClicked.connect(self._link)
-        body.addWidget(self.text, 1)
+        col.addWidget(self.text, 100)
+        # the article is as tall as its text (up to the page): its buttons follow it, no blank card below
+        self.text.document().documentLayout().documentSizeChanged.connect(self._fit_text)
+        self.show_bar = qa.FlowLayout(spacing=8)       # buttons wrap; none is ever narrower than its words (M-218)
+        self.show_bar.setContentsMargins(20, 0, 0, 0)
+        col.addLayout(self.show_bar)
+        tr = self.trouble = qa.FlowLayout(spacing=8)
+        tr.setContentsMargins(20, 0, 0, 0)
+        trl = QtWidgets.QLabel(qa.labelled(T("Troubleshooting")))
+        trl.setObjectName("muted")
+        tr.addWidget(trl)
+        tr.addWidget(self.folder_btn)
+        tr.addWidget(self.logs_btn)
+        self.trouble_btn = QtWidgets.QPushButton(T("More"))     # Beginner: the two support actions fold under one button (M-109)
+        self.trouble_btn.setObjectName("helpAction")
+        menu = QtWidgets.QMenu(self.trouble_btn)
+        menu.addAction(T("Open data folder"), self.folder_btn.click)
+        menu.addAction(T("Open logs"), self.logs_btn.click)
+        self.trouble_btn.setMenu(menu)
+        tr.addWidget(self.trouble_btn)
+        col.addLayout(tr)
+        self.trouble_label = trl
+        col.addStretch(1)
+        holder = self.art_part = QtWidgets.QWidget()
+        holder.setLayout(col)
+        self.parts = {"Q": self.cards, "T": lw, "A": holder}
         self.topic = None
         self._show = {}
+        self.list.restyle()
+        self.list.selectionModel().currentChanged.connect(self._picked)
+        self._form = None
+        self._compose()
         self.refill()
         self.open_topic("Start here")
+        quiet_head(self, "Plain answers, and how to read each screen.")
+
+    def _compose(self):
+        """Each look arranges questions, index and article its own way."""
+        h = hm()
+        st = self.win.style_name()
+        form = st if st in h.HELP_FORMS else "Sleek"
+        if form != self._form:
+            self._form = self._shape = form
+            h.compose(self.stage, self.parts, h.HELP_FORMS[form])
+            QtCore.QTimer.singleShot(0, self._swiss_shape)
+        qf = h.HELP_Q.get(form, "card")
+        cl = self.cards.layout()
+        across = qf in ("card", "tile", "pill", "node", "strip", "ask")
+        cl.setDirection(QtWidgets.QBoxLayout.LeftToRight if across
+                        else QtWidgets.QBoxLayout.TopToBottom)
+        cl.setSpacing(12 if across else 0)
+        for card in self.quick_cards:
+            card.set_form(qf)
+        self.cards.setMinimumHeight(0)          # (Swiss short's floor stayed on every look chosen after it and took the article's room)
+        self.art_part.setMinimumWidth(0)
+        self._toc_size()
+        self.art_part.setMaximumWidth({"": 1120, "Sleek": 680, "Atlas": 760, "Swiss": 760}.get(form, 820))      # a readable measure
+        self._wrap_article()
+        # the questions, the index and the article are one block with one pair of edges, in the middle of a wide page
+        # (imp-B-R2-09, hal-A-R2-05)
+        block = {"Sleek": 1012, "Scope": 1090, "Signal / Voltage": 1136, "Atlas": 1124, "Blueprint": 1112, "Studio": 1084}
+        self._block = block.get(form, 0)
+        self._centre()
+        self.art_part.layout().setContentsMargins(0 if form == "Root" else 8, 0, 0, 0)      # Root: one left edge (hal-C-14)
+        if form == "Fiber":
+            self.cards.setFixedWidth(250)
+        else:
+            self.cards.setMinimumWidth(0)
+            self.cards.setMaximumWidth(1120 if form == "" else 16777215)
+
+    def _centre(self):
+        extra = max(0, self.width() - self._block) if getattr(self, "_block", 0) else 0
+        left = extra // 2
+        if getattr(self, "_form", "") == "Root" and self.win.width() >= 1024:      # one left edge: the column and the page beside it
+            left, extra = 0, max(0, self.width() - 300 - 16 - 820)
+        self.stage.setContentsMargins(left, 0, extra - left, 0)
+        # the smallest window: the version line and its Demo button (both said at the foot too) give the article their row
+        self.bar.setVisible(not self._tiny())
+
+    def _wrap_article(self):
+        """Lines of about 70 characters where the look's article box is wider than that (M-104, M-164); returns the width."""
+        w, m = self.text.viewport().width(), hm().HELP_MEASURE.get(self._form)
+        short = self._form == "Signal / Voltage" and self.win.height() < 760       # there the second paragraph must stay on screen
+        if not m or w <= m or short:        # a narrower box wraps at its own width
+            self.text.setLineWrapMode(QtWidgets.QTextEdit.WidgetWidth)
+            return w
+        self.text.setLineWrapMode(QtWidgets.QTextEdit.FixedPixelWidth)
+        self.text.setLineWrapColumnOrWidth(m)
+        return m
+
+    def _toc_size(self):
+        h, form = hm(), self._form
+        big = 16777215
+        tw = h.HELP_T.get(form, 268)
+        t = self.toc_part
+        t.setMinimumWidth(0)
+        t.setMaximumWidth(big)
+        t.setMinimumHeight(0)
+        t.setMaximumHeight(big)
+        if self._tiny():
+            tw = min(tw or 240, 240)
+        if form == "Root":
+            t.setMaximumHeight(210)
+            t.setMinimumHeight(88)             # a short window: the topic list scrolls, never covers the article
+            QtCore.QTimer.singleShot(0, self._fit_root)
+        else:
+            self.list.setMinimumHeight(0)
+            self.list.setMaximumHeight(big)
+            t.setFixedWidth(tw)
+
+    def _root_cards(self):
+        """Root shows the three questions as lines above the list in Advanced; in Beginner the list's own first group carries them (one place, five rows)."""
+        return self.win.style_name() == "Root" and not self.win.beginner_mode and not self._tiny()
+
+    def _tiny(self):
+        """The smallest windows (880x560 is allowed): the article needs the whole page (sizes-R3-04)."""
+        return self.win.height() < 640
+
+    def _sync_cards(self):
+        want = not self._tiny() and not (self.win.style_name() == "Root" and self.win.beginner_mode)
+        if self.cards.isHidden() == want:        # hidden cards' questions are listed with the topics (refill)
+            self.cards.setVisible(want)
+            self.refill()
+            QtCore.QTimer.singleShot(0, self._fit_root)
+            QtCore.QTimer.singleShot(150, self._fit_root)
+
+    def _fit_text(self, size=None):
+        self._support_buttons()
+        self._sync_cards()
+        margin = 8 if self._tiny() or self._tight else 20
+        if self.text.document().documentMargin() != margin:
+            self.text.document().setDocumentMargin(margin)
+        QtCore.QTimer.singleShot(0, self._swiss_shape)     # (composing inside the article's layout signal left two compositions on top of each other)
+        self._sleek_reader()
+        doc = self.text.document()
+        w = self._wrap_article()
+        if w > 100 and abs(doc.textWidth() - w) > 1:
+            doc.setTextWidth(w)
+        want = max(150, int(doc.size().height()) + 36)
+        self.text.setMaximumHeight(want)
+        if want != self.text.want_h:
+            self.text.want_h = want
+            self.text.updateGeometry()
+        self._fit_root()
+        QtCore.QTimer.singleShot(0, self._short_window)     # (not here: this can run inside the article's own layout signal)
+        QtCore.QTimer.singleShot(0, self._top_of_article)
+
+    _tight = False          # Swiss in the smallest window: see _swiss_shape
+
+    def _support_buttons(self):
+        """Beginner, and a window too small for them: the two support actions fold under one button."""
+        fold = bool(self.win.beginner_mode) or self._tight or self._tiny()
+        for b, shown in ((self.folder_btn, not fold), (self.logs_btn, not fold), (self.trouble_btn, fold)):
+            b.setVisible(shown)
+        # the smallest window: "More" stands beside the Show me buttons, not on a row of its own
+        self.trouble_label.setVisible(not self._tiny())
+        home, other = (self.show_bar, self.trouble) if self._tiny() else (self.trouble, self.show_bar)
+        if other.indexOf(self.trouble_btn) >= 0:
+            other.takeAt(other.indexOf(self.trouble_btn))
+            home.addWidget(self.trouble_btn)
+            self.art_part.updateGeometry()
+
+    def _top_of_article(self):
+        """In a pane squeezed for a moment (a look or size change) Qt scrolls to keep its cursor in view; no one did,
+        and the whole-paragraph snap leaves scrolled text alone, cut at the old height."""
+        sb = self.text.verticalScrollBar()
+        if not self._scrolled and sb.value():
+            sb.setValue(0)
+        snap = self.text.findChild(qa.TextSnap)
+        if snap is not None and sb.value() == 0:
+            snap.soon()
+
+    STACKED = ("", "Sleek", "Signal / Voltage", "Atlas", "Scope", "Blueprint", "Studio", "Root")   # the questions stand over the article
+
+    def _article_need(self):
+        """The article's height up to the end of its first real paragraph (the title alone is no article)."""
+        doc = self.text.document()
+        lay, blk = doc.documentLayout(), doc.begin()
+        while blk.isValid():
+            if len(blk.text()) > 60:
+                return int(lay.blockBoundingRect(blk).bottom()) + 24
+            blk = blk.next()
+        return 200
+
+    def _short_window(self):
+        """When the questions, a readable article and its buttons do not fit one column, the questions close up to
+        their titles (and Root puts its topic list beside the page): the article never shows its title alone."""
+        if self._form not in self.STACKED or not self.stage.height() or self.text.width() < 100:
+            return
+        cards = self.quick_cards
+        was = cards[0].compact
+        for card in cards:
+            card.compact = False
+        full = [card._need() or card.height() for card in cards]
+        for card in cards:
+            card.compact = was
+        width = max(200, self.art_part.width() - 8)
+        buttons = self.show_bar.heightForWidth(width) + self.trouble.heightForWidth(width) + 16
+        qh = sum(full) if self._form == "Root" else max(full)
+        if self._form == "Root":                # the topic list stands between: the search field, a heading and six topics
+            rows = sum(self.list.item_h(it) for it in self.list.pm.items[:7]) + self.q.sizeHint().height() + 14
+            qh = (sum(full) if self._root_cards() else 0) + rows
+        short = self.stage.height() - qh - 14 - buttons < self._article_need()
+        want = "Root short" if self._form == "Root" and (short or self.win.width() >= 1024) else self._form
+        if want != self._shape:
+            self._shape = want
+            h = hm()
+            h.compose(self.stage, self.parts, h.HELP_FORMS[want])
+            self._toc_size()
+        if short != was:
+            for card in cards:
+                card.compact = short
+            for card in cards:
+                card.set_form(card.form)
+
+    def _sleek_reader(self):
+        """Sleek (M-017): a reader 720 px wide at most, the plain topic list right beside it, no frame round either."""
+        sleek = self._form == "Sleek"
+        for w in (self.cards, self.art_part):
+            if sleek and self.stage.width() > 0:
+                w.setFixedWidth(max(420, min(720, self.stage.contentsRect().width() - 268 - 24)))
+            elif self._form not in ("", "Fiber", "Root"):
+                w.setMinimumWidth(0)
+                if w is self.cards:
+                    w.setMaximumWidth(16777215)
+        bare = "border:0; background:transparent;" if sleek else ""
+        for w, sel in ((self.text, "QTextBrowser"), (self.list, "QAbstractScrollArea")):
+            want = "%s { %s }" % (sel, bare) if bare else ""
+            if w.styleSheet() != want:
+                w.setStyleSheet(want)
+
+    def _swiss_shape(self):
+        """A short Swiss window: the three questions move over the topic list, so the article keeps the whole column
+        (it showed its title and nothing else at 1024x700)."""
+        if self._form != "Swiss" or not self.stage.height():
+            if self._tight:
+                self._tight = False
+                self.text.document().setDocumentMargin(20)
+                self._support_buttons()
+            return
+        want = "Swiss short" if self.stage.height() < 560 else "Swiss"
+        # over the index the questions keep their full height; the index is what scrolls
+        self.cards.setMinimumHeight(sum(c.height() for c in self.quick_cards) if want == "Swiss short" else 0)
+        if want != self._shape:
+            self._shape = want
+            h = hm()
+            h.compose(self.stage, self.parts, h.HELP_FORMS[want])
+        # a small window: the index gives up width, so the buttons stand two to a line and the article keeps its height
+        tw = min(hm().HELP_T["Swiss"], 240 if self._tiny() else 9999)
+        if want == "Swiss short":
+            tw = min(tw, max(220, int(self.stage.width() * .4)))
+        if self.toc_part.width() != tw or self.toc_part.maximumWidth() != tw:
+            self.toc_part.setFixedWidth(tw)
+        # the smallest window, in a language with long button words: the first paragraph and two rows of buttons under it
+        # do not fit, so the support actions fold and the article's margin closes up
+        doc = self.text.document()
+        need = self._article_need() + 2 * (20 - doc.documentMargin())      # as with the wide margin, so it cannot flip back
+        width = max(200, self.art_part.width() - 8)
+        row = self.folder_btn.sizeHint().height()
+        tight = want == "Swiss short" and self.stage.height() < need + self.show_bar.heightForWidth(width) + 2 * row + 8
+        if tight != self._tight:
+            self._tight = tight
+            doc.setDocumentMargin(8 if tight else 20)
+            self._support_buttons()
+            QtCore.QTimer.singleShot(0, self._fit_text)
+
+    ROOT_TEXT_MIN = 64          # about three lines of the article, which scrolls
+
+    def _fit_root(self):
+        """Root stacks questions, topic list and article in one column that cannot scroll (M-190). The buttons under the
+        article keep their place, the article scrolls in what is left, and the topic list takes at most 40 % of the height,
+        in whole rows, never ending on a heading whose items are scrolled out of sight."""
+        if self._form != "Root" or not self.stage.height():
+            return
+        t, lst = self.toc_part, self.list
+        H = self.stage.height()
+        if self._shape == "Root short":
+            for card in self.quick_cards:
+                card.setFixedHeight(24)
+            lst.setMinimumHeight(0)
+            lst.setMaximumHeight(16777215)
+            t.setMinimumHeight(0)
+            t.setMaximumHeight(16777215)
+            t.setFixedWidth(240 if self._tiny() else 300)
+            self.text.setMinimumHeight(self.ROOT_TEXT_MIN)
+            return
+        t.setMinimumWidth(0)
+        t.setMaximumWidth(16777215)
+        short = H < 560                                  # a 768 px laptop too: the page's text comes before the spacing
+        for card in self.quick_cards:           # a short window: the three questions close up
+            card.setFixedHeight(24 if short else 38)
+        width = max(200, self.art_part.width() - 8)
+        buttons = self.show_bar.heightForWidth(width) + self.trouble.heightForWidth(width)
+        # the article keeps its first paragraph whole (NAME and DESCRIPTION alone were an empty page); the list gives way
+        need = max(self.ROOT_TEXT_MIN, self._article_need() + 2 * self.text.frameWidth())
+        lay = self.stage.layout()
+        gaps = lay.spacing() * 2 if lay is not None else 12
+        left = t.layout()
+        fw = lst.frameWidth() * 2 if hasattr(lst, "frameWidth") else 0
+        head = self.q.sizeHint().height() + (left.spacing() if left is not None and left.spacing() > 0 else 6)
+        over = (self.cards.sizeHint().height() if self.cards.isVisibleTo(self) else 0) + buttons + gaps + head + fw + 12
+        room = H - over - need
+        items = lst.pm.items
+        budget = min(room, int(H * (.3 if short else .4)) - head - fw, 320 if self.win.beginner_mode else 180)
+        # what the whole article leaves free under it is the list's too (hal-C-17)
+        budget = max(budget, H - over - max(need, self.text.want_h))
+        rows, used = 0, 0
+        for i, it in enumerate(items):
+            h = lst.item_h(it)
+            if used + h > budget:
+                break
+            used += h
+            rows = i + 1
+        while rows and items[rows - 1].get("cap"):      # never end on a heading with no item under it
+            rows -= 1
+            used -= lst.item_h(items[rows])
+        if rows < min(2, len(items)):                   # never less than a heading and one topic
+            used = sum(lst.item_h(it) for it in items[:2])
+        lst.setMinimumHeight(used + fw)
+        lst.setMaximumHeight(used + fw)
+        t.setMinimumHeight(0)
+        t.setMaximumHeight(16777215)
+        self.text.setMinimumHeight(max(self.ROOT_TEXT_MIN, min(need, H - over - used)))
+
+    def showEvent(self, ev):
+        super().showEvent(ev)
+        QtCore.QTimer.singleShot(0, self._fit_text)
+
+    def resizeEvent(self, ev):
+        super().resizeEvent(ev)
+        if self._form and self._tiny() != getattr(self, "_tiny_was", False):
+            self._tiny_was = self._tiny()
+            self._toc_size()
+        self._centre()
+        QtCore.QTimer.singleShot(0, self._fit_text)
 
     def first_focus(self):
         return self.list
 
     def controls(self):
-        return [("help.demo", self.demo_btn), ("help.data", self.folder_btn),
-                ("help.logs", self.logs_btn), ("help.search", self.q),
+        support = [("help.support", self.trouble_btn)] if self.win.beginner_mode else \
+            [("help.data", self.folder_btn), ("help.logs", self.logs_btn)]
+        return [("help.demo", self.demo_btn), *support, ("help.search", self.q),
                 ("help.topics", self.list), ("help.text", self.text)]
+
+    BEGINNER_NAMES = {"Evidence marks": "What the marks mean",
+                      "Quiet and Active": "How closely it watches",
+                      "Full Power": "Watching in more detail",
+                      "Devices and the Inspector": "Your devices, and the details panel",
+                      "What this computer can see": "What this computer can and cannot see"}
+
+    def _name(self, title):
+        """A topic's name as shown: plain words in Beginner, the technical name in Advanced."""
+        if self.win.beginner_mode and title in self.BEGINNER_NAMES:
+            return T(self.BEGINNER_NAMES[title])
+        return mw().translate_text(title)
+
+    def topics(self):
+        """The quick answers first, then the core's topics."""
+        quick = [dict(title=t, group="Quick answers", body=b, quick=True,
+                      show=tuple((lbl, tab, "") for lbl, tab in sh))
+                 for t, _l, b, sh in self.QUICK]
+        return quick + list(mw().help_topics())
+
+    def _size(self, tp):
+        """How long the topic's text is, as `ls -h` would print it (Root's listing column; a real number, M-143)."""
+        if self.win.style_name() != "Root":
+            return ""
+        m, b = mw(), tp["body"]
+        if not isinstance(b, str):
+            try:
+                with gate():
+                    b = m.help_body(tp, self.win)
+            except Exception:                        # noqa: BLE001
+                m.LOG.exception("Qt help size %s", tp["title"])
+                return ""
+        n = len(b)
+        return str(n) if n < 1000 else "%.1fk" % (n / 1000.0)
 
     def _matches(self, q):
         m = mw()
         ql = m.search_fold(q.lower()) if hasattr(m, "search_fold") \
             else q.lower()
         out = []
-        for tp in m.help_topics():
+        for tp in self.topics():
             title = tp["title"]
-            hay = f"{title} {m.translate_text(title)}".lower()
+            hay = f"{title} {m.translate_text(title)} {self._name(title)}".lower()
             if hasattr(m, "search_fold"):
                 hay = m.search_fold(hay)
             if ql in hay:
@@ -1460,100 +3624,152 @@ class HelpView(QtTab):
     def refill(self):
         m = mw()
         q = self.q.text().strip()
-        self.list.blockSignals(True)
-        self.list.clear()
-        if q:
-            hits = self._matches(q)
-            for tp in hits:
-                it = QtWidgets.QListWidgetItem(m.translate_text(tp["title"]))
-                it.setData(Qt.UserRole, tp["title"])
-                self.list.addItem(it)
-            if not hits:
-                it = QtWidgets.QListWidgetItem(T("No topic matches."))
-                it.setFlags(Qt.NoItemFlags)
-                self.list.addItem(it)
-        else:
-            group = None
-            for tp in m.help_topics():
-                if tp["group"] != group:
-                    group = tp["group"]
-                    cap = QtWidgets.QListWidgetItem(
-                        m.translate_text(group).upper())
-                    cap.setFlags(Qt.NoItemFlags)
-                    f = cap.font()
-                    f.setPointSizeF(max(9.0, f.pointSizeF() - 1))   # 12 px or more
-                    cap.setFont(f)
-                    self.list.addItem(cap)
-                it = QtWidgets.QListWidgetItem(
-                    "  " + m.translate_text(tp["title"]))
-                it.setData(Qt.UserRole, tp["title"])
-                self.list.addItem(it)
-        self.list.blockSignals(False)
+        items, n = [], 0
+        topics = self._matches(q) if q else self.topics()
+        if not q and self.cards.isVisibleTo(self):       # the three questions are the cards above: not listed twice
+            topics = [tp for tp in topics if not tp.get("quick")]
+        group = None
+        for tp in topics:
+            n += 1
+            if not q and tp["group"] != group:
+                group = tp["group"]
+                items.append(dict(cap=True, noselect=True,
+                                  text=m.translate_text(group), a11y=group))
+            items.append(dict(key=tp["title"], n=n, size=self._size(tp),
+                              text=self._name(tp["title"]),
+                              a11y=self._name(tp["title"])))
+        if not topics:
+            items.append(dict(cap=True, noselect=True,
+                              text=T("No topic matches."), a11y=""))
+        self.list.selectionModel().blockSignals(True)
+        self.list.set_items(items)
+        self.list.selectionModel().blockSignals(False)
         self._mark()
 
     def _mark(self):
-        for i in range(self.list.count()):
-            it = self.list.item(i)
-            if self.topic and it.data(Qt.UserRole) == self.topic["title"]:
-                self.list.blockSignals(True)
-                self.list.setCurrentRow(i)
-                self.list.blockSignals(False)
+        for i, it in enumerate(self.list.pm.items):
+            if self.topic and it.get("key") == self.topic["title"]:
+                self.list.selectionModel().blockSignals(True)
+                self.list.setCurrentIndex(self.list.pm.index(i))
+                self.list.selectionModel().blockSignals(False)
+                self.list.viewport().update()
                 return
 
     def _picked(self, cur, _prev):
-        if cur is not None and cur.data(Qt.UserRole):
-            self.open_topic(cur.data(Qt.UserRole))
+        it = cur.data(Qt.UserRole) if cur.isValid() else None
+        if it and it.get("key"):
+            self.open_topic(it["key"])
 
     def _open_first(self):
-        for i in range(self.list.count()):
-            t = self.list.item(i).data(Qt.UserRole)
-            if t:
-                self.open_topic(t)
+        for it in self.list.pm.items:
+            if it.get("key"):
+                self.open_topic(it["key"])
                 return
 
     def on_style(self):
+        self._compose()
+        self._sync_cards()
+        self.refill()                                # Root leaves the three quick answers out of the list
+        QtCore.QTimer.singleShot(0, self._fit_root)
+        QtCore.QTimer.singleShot(200, self._fit_root)
+        self.list.restyle()
+        for card in self.quick_cards:
+            card.update()
         if self.topic is not None:
             self.open_topic(self.topic["title"])     # links take the colour
 
     def open_topic(self, title):
         m = mw()
-        tp = next((x for x in m.help_topics() if x["title"] == title), None)
+        topics = self.topics()
+        tp = next((x for x in topics if x["title"] == title), None)
         if tp is None:
             return False
         self.topic = tp
-        try:
-            with gate():
-                body = m.translate_lines(m.help_body(tp, self.win))
-        except Exception:                            # noqa: BLE001
-            m.LOG.exception("Qt help %s", title)
-            b = tp["body"]
-            body = m.translate_lines(b if isinstance(b, str) else "")
+        n = topics.index(tp) + 1
+        if tp.get("quick"):
+            body = T(tp["body"])
+            shown = T(tp["title"])
+        else:
+            shown = self._name(tp["title"])
+            try:
+                with gate():
+                    raw = m.help_body(tp, self.win)
+                    # this window's Dashboard has neither Tk Classic's three questions nor its cards, in any look
+                    raw = raw.replace(m.QUICK_START[0][1], m.QUICK_START_MODERN)
+                    body = m.translate_lines(raw)
+            except Exception:                        # noqa: BLE001
+                m.LOG.exception("Qt help %s", title)
+                b = tp["body"]
+                body = m.translate_lines(b if isinstance(b, str) else "")
+        for lead in (shown, tp["title"], m.translate_text(tp["title"])):          # the heading already says it
+            if body.lstrip().lower().startswith(lead.lower() + "."):
+                body = body.lstrip()[len(lead) + 1:].lstrip()
+                break
         esc = qa.QtInspector._esc
-        html = [f"<h2>{esc(m.translate_text(tp['title']))}</h2>",
-                "<div style='white-space:pre-wrap'>" + esc(body) + "</div>"]
+        c = sk().ctx(self.win)
+        voice = "font-family:%s;font-size:14px" % c.eng.rich_css(c.st, "mono") if c.st in ("Root", "Phosphor") else "font-size:15px"
+        if c.st == "Atlas":                  # the field guide's one voice: serif, as its headings and index (imp-A-25)
+            voice = "font-family:%s;font-size:15px" % c.eng.rich_css(c.st, "serif")
+        if c.st == "Root" and not c.beg:
+            voice += ";margin-left:32px"
+        head_ = hm().heading_html(c, shown, n)
+        if c.st == "Root" and not c.beg:
+            head_ += "<div style='font-family:%s;font-size:13px;font-weight:700'>%s</div>" % (c.eng.rich_css(c.st, "mono"), esc(T("DESCRIPTION")))
+        html = [head_,
+                "".join("<p style='white-space:pre-wrap;line-height:150%%;margin:0 0 12px 0;%s'>%s</p>" % (voice, esc(para))
+                        for para in re.split(r"\n\s*\n", body.strip()) if para.strip())]
+        refs = [t for _l, t, _a in (tp.get("show") or ()) if t != "tour"]
+        if c.st == "Root" and not c.beg and refs:       # a man page ends by naming where to go next (M-004); the buttons under it go there
+            mono = c.eng.rich_css(c.st, "mono")
+            html.append("<div style='font-family:%s;font-size:13px;font-weight:700'>%s</div><p style='margin-left:32px;font-family:%s;font-size:14px'>%s</p>"
+                        % (mono, esc(T("SEE ALSO")), mono, esc(", ".join("%s(1)" % t for t in dict.fromkeys(refs)))))
+        while self.show_bar.count():
+            w = self.show_bar.takeAt(0).widget()
+            if w is not None and w is not self.trouble_btn:
+                w.hide()
+                w.setParent(None)
+                w.deleteLater()
         self._show = {}
         for i, (lbl, tab, _attr) in enumerate(tp.get("show") or ()):
             if tab == "tour":
                 continue
-            key = f"show:{i}"
-            self._show[key] = tab
-            html.append(f"<p><a href='{key}'>{esc(T('Show me'))}: "
-                        f"{esc(m.translate_text(lbl))}</a></p>")
+            btn = QtWidgets.QPushButton(
+                qa.labelled(T("Show me"), T(lbl) if tp.get("quick")
+                            else m.translate_text(lbl)))
+            btn.setObjectName("helpAction")          # a button looks like one in every look (Root and Phosphor draw bare words otherwise)
+            btn.clicked.connect(lambda _b=False, tab=tab: self._go(tab))
+            self.show_bar.addWidget(btn)
+        if self._tiny():
+            self.show_bar.addWidget(self.trouble_btn)
         acc = self.win.tok("accent")
         link = qa.reach(acc, self.win.tok("text_fg"),
                         self.win.tok("card_bg"), 4.5)
         self.text.document().setDefaultStyleSheet(
             f"a {{ color:{link}; text-decoration:none; font-weight:600; }}"
-            "h2 { margin-bottom:8px; }")
+            "div { font-size:15px; }")
+        self._scrolled = False
         self.text.setHtml("".join(html))
+        QtCore.QTimer.singleShot(0, self._fit_text)
         self._mark()
         return True
 
-    def _link(self, url):
-        tab = self._show.get(url.toString())
+    def _go(self, tab):
         if tab in self.win.tabs:
             self.win.goto(tab)
 
     def refresh(self):
+        if hasattr(self, "bar"):
+            self.bar.set_beginner(bool(self.win.beginner_mode))
+        if getattr(self, "_beg_names", None) != bool(self.win.beginner_mode):   # Beginner and Advanced name some topics differently
+            first = self._beg_names is None if hasattr(self, "_beg_names") else True
+            self._beg_names = bool(self.win.beginner_mode)
+            if not first:
+                self._fit_text()                       # which support buttons show (M-109)
+                self.refill()
+                if self.topic is not None:
+                    self.open_topic(self.topic["title"])
         demo = self.ctl.data_mode == "demo"
-        self.demo_btn.setChecked(demo)
+        self.demo_btn.setText(T("Exit demo") if demo else T("Demo Mode"))
+        said = "MiniWireshark %s" % mw().SCRIPT_VERSION + (" \u00b7 " + T("Example data is on") if demo else "")
+        if self.ver.text() != said:
+            self.ver.setText(said)
