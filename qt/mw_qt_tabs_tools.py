@@ -1760,7 +1760,7 @@ class PacketsView(QtTab):
         if self.ticket.strip and self.tabs_w.cornerWidget(Qt.TopRightCorner) is self.ticket:
             bar = self.tabs_w.tabBar()
             self.ticket.setFixedSize(max(200, self.tabs_w.width() - bar.sizeHint().width() - 12), bar.sizeHint().height())
-            QtCore.QCoreApplication.postEvent(self.tabs_w, QtCore.QEvent(QtCore.QEvent.LayoutRequest))   # (placed for its old width)
+            QtCore.QCoreApplication.sendEvent(self.tabs_w, QtCore.QEvent(QtCore.QEvent.LayoutRequest))   # now: it was placed for its old width, half outside the window until a later turn
 
     def controls(self):
         return [("packets.filter", self.expr), ("packets.apply",
