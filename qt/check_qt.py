@@ -4623,6 +4623,30 @@ def n5_root_calm(win):
         fail("Root: a note on the page head is red")
 
 
+def n5_swiss_calm(win):
+    """imp-A-R3-05: Swiss's "good to know" mark on a page head is not red; its Alerts numeral counts a warning that
+    stands beside it, never a health check alone over "good to know" rows."""
+    from mw_qt_tabs_net_a0board import Ink
+    n5_look(win, "Swiss", "Light", [], False, 1024, 700)
+    if win.level_colour("notice") == win.theme.get("accent"):
+        fail("Swiss: a note on the page head is red")
+    win.goto("alerts"); pump(600)
+    lst = win.tabs["alerts"].list
+    was, orig, said = dict(lst.ctx), Ink.tx, []
+
+    def tx(self, x, y, s_, px, *a, **k):
+        said.append((str(s_), px))
+        return orig(self, x, y, s_, px, *a, **k)
+    Ink.tx = tx
+    try:
+        lst.ctx.update(n_alert=0, n_health=1)
+        lst.viewport().repaint(); pump(50)
+        if any(px >= 48 and s_.isdigit() for s_, px in said):
+            fail("Swiss/alerts: a big numeral over good-to-know rows counts only a health check")
+    finally:
+        Ink.tx = orig; lst.ctx.clear(); lst.ctx.update(was)
+
+
 def n5_tk_axis(win):
     """sizes-R2-04: a Tk chart on a tiny scale never labels two gridlines alike."""
     import tkinter as tk
@@ -4658,7 +4682,7 @@ def n5_loader(win):
             cfg.set(k, v)
 
 
-N5_CHECKS = [n5_chrome_overlap, n5_fade, n5_untested, n5_site_count, n5_ok_footer, n5_capture_hints, header_one_voice_checks, n5_tagline, n5_dash_words, studio_labels_checks, empty_art_checks, empty_art_distinct, dash_said_once_checks, first_start_dash_checks, scope_dash_checks, n5_legacy_dash, legacy_dash_checks, n5_legacy_fit, n5_empty_buttons, n5_header_still, n5_plain_words, n5_root_calm, n5_tk_axis, n5_loader]
+N5_CHECKS = [n5_chrome_overlap, n5_fade, n5_untested, n5_site_count, n5_ok_footer, n5_capture_hints, header_one_voice_checks, n5_tagline, n5_dash_words, studio_labels_checks, empty_art_checks, empty_art_distinct, dash_said_once_checks, first_start_dash_checks, scope_dash_checks, n5_legacy_dash, legacy_dash_checks, n5_legacy_fit, n5_empty_buttons, n5_header_still, n5_plain_words, n5_root_calm, n5_swiss_calm, n5_tk_axis, n5_loader]
 
 
 # ---- round 8a (o1)

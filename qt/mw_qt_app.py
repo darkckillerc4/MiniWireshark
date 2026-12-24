@@ -3783,7 +3783,7 @@ class Window(QtWidgets.QMainWindow):
 
     def level_colour(self, level):
         t = self.theme
-        note = t.get("muted_fg" if self.style_name() == "Root" else "accent")      # Root's accent is red: a note is no problem
+        note = t.get("muted_fg" if self.style_name() == "Root" else "text_fg" if self.style_name() == "Swiss" else "accent")      # Root's and Swiss's accent is red: a note is no problem
         return {"ok": t.get("good_fg"), "notice": note,
                 "warn": t.get("warn_fg"), "danger": t.get("danger_fg"),
                 "unknown": t.get("muted_fg")}.get(level) or \
