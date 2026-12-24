@@ -37138,6 +37138,9 @@ Busiest devices are larger and joined by a thicker line. ¦ Les appareils les pl
 Go to newest ¦ Voir la dernière ¦ Ir a la última
 All severities ¦ Toutes gravités ¦ Toda gravedad
 The busiest is %s. ¦ Le plus actif est %s. ¦ El más activo es %s.
+Busiest site: %s ¦ Site le plus actif : %s ¦ Sitio más activo: %s
+Busiest host: %s ¦ Hôte le plus actif : %s ¦ Equipo más activo: %s
+Sort within device: ¦ Trier par appareil : ¦ Ordenar por dispositivo:
 """
 
 I18N = {"fr": {}, "es": {}}

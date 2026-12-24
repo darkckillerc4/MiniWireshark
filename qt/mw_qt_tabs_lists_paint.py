@@ -286,8 +286,12 @@ def clue_fit(s, f, w):
             if part.startswith(lead) and part.endswith(trail) and len(part) > len(lead) + len(trail):
                 core = part[len(lead):len(part) - len(trail)]
                 core = core[:1].upper() + core[1:]
-                if tw(core + "?", f) > w:                     # "NAS (network storage)?" -> "NAS?", "Smart-home / IoT?" -> "IoT?"
+                if tw(core + "?", f) > w:                     # "NAS (network storage)?" -> "Possibly NAS", "NAS?"; "IoT?"
                     core = core.split(" (")[0].split(" / ")[-1]
+                    said = e.T_(guess) % core                  # the guess in words while they fit (fed-A-R3-04, uxp-C-R3-02)
+                    if len(parts) == 1 and tw(said, f) <= w:
+                        parts[n] = said
+                        continue
                 parts[n] = core + "?"
     s = " \u00b7 ".join(parts)
     return s.split(" / ")[0] if " / " in s and tw(s, f) > w else s
@@ -405,10 +409,11 @@ def sleek_device(p, r, d, i, vmax, sel, t, dark, st):
     ex = news(d)
     nw = w * .34
     top = y + h / 2 - 28          # the two lines sit on the row's middle, with the bar and the figure, however tall the row
-    a = put(p, x + 66, top + 11, d["name"], fn, t["text"], w=nw)
-    if ex:
-        chip(p, x + 66 + a + 10, top + 10, e.T_(ex), e.font(st, 12), t["warn"], t["warn_bg"], radius=9)
     sub = " · ".join(s for s in (sub_of(d, "device"), d["ip"]) if s)
+    up = top + 11 if sub else y + h / 2 - 10          # no second line: the name sits on the icon's middle (hal-A-R3-03)
+    a = put(p, x + 66, up, d["name"], fn, t["text"], w=nw)
+    if ex:
+        chip(p, x + 66 + a + 10, up - 1, e.T_(ex), e.font(st, 12), t["warn"], t["warn_bg"], radius=9)
     put(p, x + 66, top + 33, sub, f, t["muted"], w=nw)
     bx, bw = x + w * .44, w * .38
     e.box(p, QRectF(bx, y + h / 2 - 3, bw, 6), t["border"], radius=3)
@@ -758,7 +763,8 @@ def scope_device(p, r, d, i, vmax, sel, t, dark, st):
         top += 17 * len(lines)
         put(p, tx, top, e.fmt_size(total(d)), e.num_font(st, 15, True, role="mono"), t["text"], w=tw_)
         put(p, tx, top + 18, d["ip"], f, t["muted"], w=tw_)
-        e.box(p, QRectF(x + 8, y + 8, 7, 7), (t["good"] if on(d) else t["muted"]) if d["active"] else t["warn"])
+        if not (d["active"] and on(d)):
+            e.box(p, QRectF(x + 8, y + 8, 7, 7), t["muted"] if d["active"] else t["warn"])
         return
     rad = min(w * .30, (h - 76) / 2 + 6)
     gx, gy = x + w / 2, y + 22 + rad + 8
@@ -770,23 +776,24 @@ def scope_device(p, r, d, i, vmax, sel, t, dark, st):
         nm = nm.split(" / ")[0]                  # "Su router / puerta de enlace": the first name fits whole, never a cut word
     put(p, x + w / 2, y + h - 40, nm, fnm, t["text"], "c", w - 16)
     put(p, x + w / 2, y + h - 22, d["ip"], f, t["muted"], "c", w - 16)
-    col = (t["good"] if on(d) else t["muted"]) if d["active"] else t["warn"]
-    e.box(p, QRectF(x + 8, y + 8, 7, 7), col)
+    if not (d["active"] and on(d)):
+        e.box(p, QRectF(x + 8, y + 8, 7, 7), t["muted"] if d["active"] else t["warn"])
 
 
 def scope_foot(p, w, h, ctx):
     e = E(); t = ctx["t"]; st = ctx["st"]; f = e.font(st, 12, role="mono")
     e.box(p, QRectF(0, 4, w, h - 8), t["surf"], t["border"], 1)
     rows = ctx["rows"]; kind = ctx["kind"]
-    pk = e.fmt_size(max([total(d) for d in rows] + [0])) if kind != "website" else "%d" % max([total(d) for d in rows] + [0])
     parts = []                                          # the page head has the counts: only the scale is new here (uns-B-R2-02)
     if bool(rows) and rows[0].get("idle") and kind in ("device", "flow"):
         parts.append(ctx.get("stale") or e.T_("Last seen"))      # nothing is online "now": say how old the reading is
     idle = bool(parts)
     if kind == "flow":                                  # what a full bar stands for: the busiest connection
         parts.append(e.T_("full bar = %s, square-root scale") % e.fmt_size(max(ctx["vmax"], 1)))
-    elif not idle:
-        parts.append("%s %s" % (e.T_("Peak"), pk))
+    elif not idle and kind == "website":
+        parts.append(e.T_("Busiest site: %s") % visits(max([total(d) for d in rows] + [0])))
+    elif not idle and kind == "remote":
+        parts.append(e.T_("Busiest host: %s") % e.fmt_size(max([total(d) for d in rows] + [0])))
     e.text(p, 16, h / 2 - 8, "   |   ".join(parts), f, t["text"], raw=True)
 
 
@@ -877,8 +884,7 @@ def scope_remote(p, r, d, i, vmax, sel, t, dark, st):
     e = E(); x, y, w, h = r.x() + 4, r.y() + 4, r.width() - 8, r.height() - 8
     e.box(p, QRectF(x, y, w, h), t["surf"], t["accent"] if sel else t["border"], 2 if sel else 1)
     f = e.font(st, 13, role="mono")
-    e.box(p, QRectF(x + 10, y + 10, 8, 8), t["good"])
-    put(p, x + 26, y + 6, d["ip"], e.font(st, 14, True, role="mono"), t["text"], w=w - 36)
+    put(p, x + 10, y + 6, d["ip"], e.font(st, 14, True, role="mono"), t["text"], w=w - 20)
     put(p, x + 10, y + 28, d["name"] if d["name"] != d["ip"] else sub_of(d, "remote"), f, t["muted"], w=w - 20)
     segs(p, x + 10, y + h - 20, w - 70, 8, 12, 12 * part_of(total(d), vmax), t["s1"], e.C(t["text"], .15), gap=2)
     put(p, x + w - 10, y + h - 24, e.fmt_size(total(d)), e.num_font(st, 12, role="mono"), t["text"], "r")
@@ -932,7 +938,8 @@ def fiber_device(p, r, d, i, vmax, sel, t, dark, st):
     x = r.x() + 20
     e.box(p, QRectF(x, cyy - 14, 34, 28), t["raised"], t["border"], 1.5, radius=6)
     kind_glyph(p, x + 17, cyy, kind_of(d), 20, t["accent"] if on(d) else t["muted"])
-    e.dot(p, x + 40, cyy - 12, 3.5, t["s3"] if on(d) else t["border"])
+    if not (d["active"] and on(d)):                   # the state that differs (uns-B-R3-02)
+        e.dot(p, x + 40, cyy - 12, 3.5, t["border"] if d["active"] else t["warn"])
     fn, f = e.font(st, 14, True), e.font(st, 12)
     put(p, x + 52, cyy - 18, d["name"], fn, t["text"], w=w * .36 - 92)
     put(p, x + 52, cyy + 2, " · ".join(s for s in (d["ip"], news(d) or sub_of(d, "device")) if s), f, t["muted"], w=w * .36 - 92)

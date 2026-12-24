@@ -207,7 +207,12 @@ class ConnectionsView(NetView):
         dk = self._dev_key(sh); q = self.q.text().strip().lower()
         flows = [f for f in self.model.flows.all_flows() if tab._match(sh, f, dk, q)]
         look = [f for f in flows if f.remote_port == 53 and not f.remote_public]
+        style = self.win.style_name()          # the short form still says what turning it on does (uxp-B-R3-02)
+        self.dns.short = T("lookups") if style in ("Root", "Phosphor") else T("Show lookups")
         self.dns.setText(T("Show name lookups") + f" ({len(look)})")
+        box = self.sort.parentWidget()         # Swiss groups by device, so the sort works inside one (uxp-A-R3-03)
+        if getattr(box, "field_label", None) is not None:
+            box.field_label.setText(T("Sort within device:") if style == "Swiss" else T("Sort:"))
         if not self.dns.isChecked():
             flows = [f for f in flows if not (f.remote_port == 53 and not f.remote_public)]
         s = self.sort.currentIndex()

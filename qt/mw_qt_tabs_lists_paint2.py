@@ -41,9 +41,8 @@ def blueprint_row(kind):
                 tw_ = QFontMetricsF(f).horizontalAdvance(s) + 4         # the words keep their whole width; the tally takes what is left
                 hw = min(cw * .5, cw - 16 - tw_ - 10) * share(d, vmax)
                 hw = max(5, hw) if total(d) else 0
-                if hw >= 5:
-                    for k in range(int(hw // 5)):
-                        e.vline(p, cx + 8 + k * 5, r.y() + 8, r.bottom() - 8, ink, 1, .55)
+                if hw >= 5:          # one bar in proportion: tally strokes read as units they were not (dvz-B-R3-08)
+                    e.box(p, QRectF(cx + 8, r.y() + 10, hw, r.height() - 20), e.C(ink, .3), ink, 1)
                 put(p, cx + cw - 8, cy(r, 13), s, f, ink, "r", cw - 16)
                 continue
             pad = 8
@@ -520,7 +519,7 @@ def root_head(p, w, h, ctx):
                ((3, e.T_("Name")),) + (((g["kind"], e.T_("Kind")),) if g["kind"] else ()) + ((g["bar"], e.T_("Total")), (g["rx"], e.T_("Download")), (g["tx"], e.T_("Upload")), (g["pc"], e.T_("Share"))),
                website=((0, W("Website")), (36, W("Visits")), (50, W("Used by"))),
                flow=((0, W("Duration")), (12, W("Device")), (34, W("To")), (fg["state"], W("State"))) + (((fg["pur"], W("Purpose")),) if fg["npur"] else ()),
-               remote=((0, W("Size")), (11, W("Used by")), (40, W("Website")), (75, "IP")))[kind]
+               remote=((0, W("Size")), (11, W("Used by")), (40, W("Name")), (75, "IP")))[kind]
     e.box(p, QRectF(0, 2, w, h - 4), t["raised"])
     if kind == "device" and not g["nbar"]:
         lab = tuple(x for x in lab if x[1] not in (W("Total"), e.T_("Total")))
@@ -616,6 +615,7 @@ def phos_row(kind):
                 put(p, x, y, (">" if sel else " "), f, ink)
                 put(p, x + ch * 2, y, d["name"], f, ink, w=w * .45)
                 put(p, x + w * .5, y, d.get("ip", "") if d.get("ip") != "\u2014" else "", f, ink, w=w * .3)
+                put(p, x + w * .84, y, d["pair"][0] if d.get("pair") else "", f, ink, "r", w * .1)
                 put(p, x + w, y, d["pair"][1] if d.get("pair") else "", f, ink, "r")
             else:
                 put(p, x, y, (">" if sel else " ") + num, f, ink)
@@ -631,7 +631,7 @@ def phos_row(kind):
             put(p, x, y, d.get("dur", ""), f, mute, w=ch * 11)
             put(p, x + ch * 12, y, d["name"], f, ink, w=ch * g["nto"])
             seen = bool(d.get("idle") and d["active"])
-            put(p, x + ch * g["state"], y, e.T_("Last seen").upper() if seen else ("CONNECT" if d.get("open") else "HANGUP") if d["active"] else "NO CARRIER", f, mute if seen else ink if d["active"] else (ink if sel else t["warn"]), w=ch * 11)
+            put(p, x + ch * g["state"], y, e.T_("Last seen").upper() if seen else (L.open_word() if d.get("open") else e.T_("Finished")).upper() if d["active"] else d["status"].upper(), f, mute if seen else ink if d["active"] else (ink if sel else t["warn"]), w=ch * 11)
             put(p, x + ch * g["dev"], y, d["ip"], f, mute, w=ch * g["ndev"])
             if g["npur"]:
                 what, how = L.sub_of(d, "flow"), t["bg"] if sel else (t["warn"] if L.unencrypted(d) else mute)
@@ -661,7 +661,7 @@ def phos_head(p, w, h, ctx):
     fg = phos_flow_cols(wd, ch)
     cols = dict(device=(((x, "No."),) if not L.BEG else ()) + ((x + (ch * 4 if L.BEG else ch * 8), "Name"),) + (((x + g["kind"], "Kind"),) if g["kind"] else ()) + (((x + g["ip"], "Address"),) if not L.BEG else ()) + (((x + g["bar"], "Share"),) if g.get("bar") else ())
                 + ((x + g["rx"], "Download", "r"), (x + g["tx"], "Upload", "r")),
-                website=(((x + ch * 2, "Website"), (x + wd * .5, "Used by"), (x + wd, "Visits", "r")) if L.BEG else ((x, "No."), (x + ch * 4, "Website"), (x + wd * .52, "Used by"), (x + wd * .84, "Data", "r"), (x + wd, "Visits", "r"))),
+                website=(((x + ch * 2, "Website"), (x + wd * .5, "Used by"), (x + wd * .84, "Data", "r"), (x + wd, "Visits", "r")) if L.BEG else ((x, "No."), (x + ch * 4, "Website"), (x + wd * .52, "Used by"), (x + wd * .84, "Data", "r"), (x + wd, "Visits", "r"))),
                 flow=((x, "Duration"), (x + ch * 12, "To"), (x + ch * fg["state"], "Status"), (x + ch * fg["dev"], "Device")) + (((x + ch * fg["pur"], "Purpose"),) if fg["npur"] else ()) + ((x + wd, "Data", "r"),),
                 remote=((x, "No."), (x + ch * 9, "Address"), (x + wd * .36, "Name"), (x + wd, "Data", "r")))[ctx["kind"]]
     for c in cols:

@@ -6232,7 +6232,52 @@ def q3_share(win):
         fail(f"connections share: parts read {[n for n, _v in parts]}")
 
 
-Q3_CHECKS = [q3_open, q3_alerts_small, q3_map_small, q3_map_words, q3_join_fold, q3_share_other, q3_purpose, q3_health_form, q3_share]
+def q3_list_marks(win):
+    """uns-B-R3-02 marks only for what differs; dvz-B-R3-11 no "Peak"; uxp-C-R3-03 Phosphor states in the filter's words;
+    fed-C-R3-04 Data for a Beginner; uxp-B-R3-02 the lookups toggle says Show; uxp-A-R3-03 Swiss says where it sorts;
+    uxp-C-R3-02 a guess keeps its words while they fit."""
+    import mw_qt_tabs_lists_paint as L
+    eng = qa.load_style_engine()
+
+    def heard(v, beg=False):
+        out, orig = [], eng.text
+        eng.text = lambda p, x, y, s_, *a, **k: (out.append(str(s_)), orig(p, x, y, s_, *a, **k))[1]
+        try:
+            v.grab()
+        finally:
+            eng.text = orig
+        return out
+    for style, theme, *ux in LOOKS:
+        if style not in ("Scope", "Phosphor", "Swiss", "Root"):
+            continue
+        n4_look(win, style, theme, ux, beg=style == "Phosphor")
+        win.resize(1440, 900)
+        if style == "Scope":
+            win.goto("devices"); pump(600)
+            if any(s_.startswith(qa.T("Peak")) for s_ in heard(win.tabs["devices"])):
+                fail("Scope/devices: the foot repeats the head as a Peak")
+        win.goto("connections"); pump(600)
+        v = win.tabs["connections"]
+        if style == "Phosphor":
+            words = " ".join(heard(v))
+            if "CONNECT " in words + " " or "HANGUP" in words:
+                fail("Phosphor/connections: modem words for the states the filter calls Open and Finished")
+            win.goto("websites"); pump(500)
+            if qa.T("Data").upper() not in heard(win.tabs["websites"]):
+                fail("Phosphor/websites: a Beginner has no Data column")
+        if style == "Swiss" and v.sort.parentWidget().field_label.text() != qa.T("Sort within device:"):
+            fail(f"Swiss/connections: the sort is labelled {v.sort.parentWidget().field_label.text()!r}")
+        if style == "Scope" and v.dns.short != qa.T("Show lookups"):
+            fail(f"Scope/connections: the toggle is a bare {v.dns.short!r}")
+    f = eng.font("Signal", 13)
+    full = qa.T("Possibly %s") % "NAS (network storage)"
+    want = qa.T("Possibly %s") % "NAS"
+    got = L.clue_fit(full, f, L.tw(want, f) + 4)
+    if got != want:
+        fail(f"clue_fit: {full!r} in the room of {want!r} reads {got!r}")
+
+
+Q3_CHECKS = [q3_open, q3_alerts_small, q3_map_small, q3_map_words, q3_join_fold, q3_share_other, q3_purpose, q3_health_form, q3_share, q3_list_marks]
 
 
 def q3_checks(win):
