@@ -1367,7 +1367,7 @@ class NavBar(QtWidgets.QFrame):
         arrows.addWidget(self.fwd)
         if side:
             lay = QtWidgets.QVBoxLayout(self)
-            lay.setContentsMargins(8, 6, 8, 6)
+            lay.setContentsMargins(8, 2 if short_rail else 6, 8, 2 if short_rail else 6)      # short: "Help" whole at 1024x690
             lay.setSpacing(0)
             arrows.addStretch(1)
             if getattr(self.win, "_run_in_rail", False):
