@@ -3929,7 +3929,7 @@ class Window(QtWidgets.QMainWindow):
             head, target = T("Your network looks fine"), "dash"
         if count:
             names = [i[2] for i in items[:3]]
-            detail = ", ".join(names) + (" ..." if count > 3 else "")
+            detail = " · ".join(names) + (" ..." if count > 3 else "")
             if stale:
                 detail += ". " + stale
         elif level == "unknown" and head == T("Not watching"):

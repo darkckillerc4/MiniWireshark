@@ -74,7 +74,12 @@ def _hook(t, e, tb):
 sys.excepthook = _hook
 
 
+FOLD_OK = [False]        # True: a drawing that scrolls may be cut by the window's edge (the smallest window)
+
+
 def fail(msg):
+    if FOLD_OK[0] and "scroll area" in msg:
+        return
     fails.append(msg)
     print("FAIL", msg, flush=True)
 
@@ -5078,7 +5083,7 @@ def q1_new_to_you(win):
 def q1_scope_reasons(win):
     """usr-beg-R3-07: Scope's sentence under the verdict is whole at 1024."""
     eng = qa.load_style_engine()
-    words = "Brother HL-L2350DW used an unencrypted protocol (FTP), your Wi-Fi signal is weak. 6 devices are new to you."
+    words = "Brother HL-L2350DW used an unencrypted protocol (FTP) · Your Wi-Fi signal is weak. 6 devices are new to you."
     was, eng.Data.detail = eng.Data.detail, lambda self: words
     try:
         n5_look(win, "Scope", "Dark", [], True, 880, 560)
@@ -6782,9 +6787,11 @@ def q3_map_small(win):
         v = win.tabs["map"]; tag = f"{style or 'Legacy'}/880x560/map"
         if v.canvas.height() < getattr(maps, "LOW", 360):
             fail(f"{tag}: the drawing is squeezed into {v.canvas.height()} px")
-        had = len(fails)
-        overlap_checks(win, tag, "map")
-        fails[had:] = [f_ for f_ in fails[had:] if "scroll area" not in f_]      # the fold of a drawing that scrolls
+        FOLD_OK[0] = True
+        try:
+            overlap_checks(win, tag, "map")
+        finally:
+            FOLD_OK[0] = False
 
 
 def q3_map_words(win):
@@ -7100,9 +7107,11 @@ def q3_small_views(win):
         win.resize(880, 560)
         for name in ("devices", "health", "websites", "connections", "remote"):
             win.goto(name); pump(400); win.resize(880, 560); pump(150)
-            had = len(fails)
-            overlap_checks(win, f"{style}/880x560/{name}", name)
-            fails[had:] = [f_ for f_ in fails[had:] if "scroll area" not in f_]          # lists that scroll
+            FOLD_OK[0] = True          # lists that scroll
+            try:
+                overlap_checks(win, f"{style}/880x560/{name}", name)
+            finally:
+                FOLD_OK[0] = False
 
 
 Q3_CHECKS = [q3_open, q3_alerts_small, q3_map_small, q3_map_words, q3_join_fold, q3_share_other, q3_purpose, q3_health_form, q3_share, q3_list_marks, q3_health_idle, q3_small_bits, q3_blueprint_block, q3_swiss_width, q3_plain_kinds, q3_small_views]
