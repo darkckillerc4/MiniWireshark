@@ -110750,7 +110750,16 @@ def _gs_truth(app, ctx):
     for w in root.winfo_children():
         if isinstance(w, tk.Toplevel):
             w.destroy()
-    assert "◉" in app.footer_text()
+    # the key to the evidence marks: with its words in a wide window, not
+    # at all in a narrow one (four bare glyphs told nobody anything)
+    key = translate_text("◉ observed ◎ correlated ◌ inferred ? unknown")
+    try:
+        for width, shown in ((1600, True), (1499, False)):
+            root.winfo_width = lambda w=width: w
+            foot = app.footer_text()
+            assert (key in foot) is shown and ("◉" in foot) is shown, foot
+    finally:
+        del root.winfo_width
     app.mode_ui_var.set("Beginner")
     app._on_ui_mode_change()
     app.data_mode = "idle"
