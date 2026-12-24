@@ -37009,6 +37009,14 @@ Your network now ¦ Votre réseau en ce moment ¦ Su red ahora mismo
 %s alerts ¦ %s alertes ¦ %s alertas
 No alerts kept ¦ Aucune alerte conservée ¦ Ninguna alerta guardada
 Your Wi-Fi signal is weak ¦ Votre signal Wi-Fi est faible ¦ Su señal Wi-Fi es débil
+Solid line: download. Dashed line: upload. ¦ Trait plein : téléchargement. Trait en pointillés : envoi. ¦ Línea continua: descarga. Línea discontinua: subida.
+SOLID = DOWNLOAD · DASHED = UPLOAD ¦ PLEIN = TÉLÉCHARGEMENT · POINTILLÉS = ENVOI ¦ CONTINUA = DESCARGA · DISCONTINUA = SUBIDA
+Download %s, upload %s, %d packets/s ¦ Téléchargement %s, envoi %s, %d paquets/s ¦ Descarga %s, subida %s, %d paquetes/s
+last %d s ¦ %d dernières s ¦ últimos %d s
+pkt/s ¦ paq./s ¦ paq./s
+%d pkt/s ¦ %d paq./s ¦ %d paq./s
+LAST DOWNLOAD ¦ DERNIER TÉLÉCHARGEMENT ¦ ÚLTIMA DESCARGA
+LAST UPLOAD ¦ DERNIER ENVOI ¦ ÚLTIMA SUBIDA
 1 device is new to you ¦ 1 appareil est nouveau pour vous ¦ 1 dispositivo es nuevo para usted
 %d devices are new to you ¦ %d appareils sont nouveaux pour vous ¦ %d dispositivos son nuevos para usted
 SECURITY CHECK DONE ¦ VÉRIFICATION DE SÉCURITÉ TERMINÉE ¦ REVISIÓN DE SEGURIDAD TERMINADA

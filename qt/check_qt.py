@@ -2472,7 +2472,7 @@ def phosphor_readout_checks(win):
         n = sum(1 for x in said if x.lower().startswith(words))
         if n != 1:
             fail(f"Phosphor {wide}: {words!r} is written {n} times, not once")
-        one = T_("%s down, %s up, %d packets/s").split("%s")[-1].split("%d")     # what follows the upload figure
+        one = T_("Download %s, upload %s, %d packets/s").split("%s")[-1].split("%d")     # what follows the upload figure
         if wide < 1100 and not any(all(part in x for part in one) for x in said):
             fail(f"Phosphor {wide}: the readout's one-line form is not on the scope")
 
@@ -5132,7 +5132,34 @@ def q1_legacy_unencrypted(win):
     cfg.set("appearance.mode", "Modern")
 
 
-Q1_CHECKS = [q1_legacy_unencrypted, q1_open_for, q1_legacy_low, q1_beginner_nav, q1_new_to_you, q1_scope_reasons]
+def q1_dash_amounts(win):
+    """The ruling and usr-beg-R3-10, dvz-A-R3-01/02, lang-R3-06: dashboards say Download / Upload, a range that matches the
+    axis, one spelling of packets per second, and a donut that never gives two protocols one colour."""
+    same = {mw.translate_text(x).lower() for x in ("Download", "Upload")}
+    bad = [mw.translate_text(x) for x in ("Received", "Sent", "DOWN", "UP", "Received now", "RECEIVING", "SENDING", "down", "up")]
+    bad = [x for x in bad if x.lower() not in same]
+    for style, theme, *ux in LOOKS:
+        if not style:
+            continue
+        for beg in (False, True):
+            n5_look(win, style, theme, ux, beg, 1440, 900)
+            said = [x[0] for x in _n5_texts(win, style, theme, 1440, 900, beg)]
+            hit = [x for x in said if x in bad or any(x.startswith(mw.translate_text(b) + " ") and mw.translate_text(b).lower() not in same for b in ("down", "up"))]
+            if hit:
+                fail(f"{style}/dash{'/beginner' if beg else ''}: amounts are headed {hit[:4]}, not Download / Upload")
+            if mw.CURRENT_LOCALE != "en" and any("pkt/s" in x for x in said):
+                fail(f"{style}/dash: 'pkt/s' is left in {mw.CURRENT_LOCALE}: {[x for x in said if 'pkt/s' in x][:2]}")
+    eng = qa.load_style_engine()
+    D = eng.Data(eng.data_from_model(win.model, win.device_label))
+    D.axis_s, D.win = 30, 1
+    if D.span_label() == eng.T_("last minute"):
+        fail("a 30 s axis is headed 'last minute'")
+    cols = eng._donut_cols(eng.tokens())[:4]
+    if len(set(cols)) != 4:
+        fail(f"Sleek donut: two of the first four protocols share a colour {cols}")
+
+
+Q1_CHECKS = [q1_dash_amounts, q1_legacy_unencrypted, q1_open_for, q1_legacy_low, q1_beginner_nav, q1_new_to_you, q1_scope_reasons]
 
 
 def q1_checks(win):

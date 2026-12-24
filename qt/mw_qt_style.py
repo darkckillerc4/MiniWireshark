@@ -227,7 +227,7 @@ def T_(s):
 # Words that say "this very moment": when the figures are the last reading (after Stop) they say so instead.
 _IDLE_WORDS = {"Speed right now": "Last reading", "Right now": "Last reading", "Devices online": "Devices seen",
                "Download now": "Download, last reading", "Upload now": "Upload, last reading",
-               "Received now": "Received, last reading", "Sent now": "Sent, last reading"}
+               }
 
 
 def _idle_key(s):
@@ -548,7 +548,7 @@ def pk_stat(D):
     """(label, value, unit): Beginner reads a plain word, Advanced the packets-per-second count."""
     if STATE.get("beginner"):
         return T_("Traffic vs usual"), pk_word(D), ""
-    return T_("Packets per second"), str(int(D.now_pk)), "pkt/s"
+    return T_("Packets per second"), str(int(D.now_pk)), T_("pkt/s")
 
 
 def nice125(v):
@@ -663,6 +663,8 @@ class Data:
         return w / max(self.slots - 1, 1)
 
     def span_label(self):
+        if self.axis_s < 60:      # the head and the axis under it name one range
+            return T_("last %d s") % self.axis_s
         return T_("last minute") if self.win == 1 else T_("last %d min") % self.win
 
     def ago(self, i):
@@ -1358,7 +1360,7 @@ def sleek(p, D, t, dark, st, w, h):
 
 
 def _donut_cols(t):
-    return (t["s1"], t["s2"], t["s3"], t["info"], t["warn_dot"], t["good"], t["muted"])
+    return (t["s1"], t["s2"], t["s3"], t["muted"], t["edge"], t["muted"], t["edge"])      # three series colours, then neutrals: never two protocols in one colour, never a status colour
 
 
 def _donut(p, cx, cy, r, D, t, st):
@@ -1421,12 +1423,12 @@ def signal(p, D, t, dark, st, w, h):
     else:
         bw = int((w - 2 * m) * .56); bx = m; cx_ = m + bw + 32; cw = w - m - cx_
     rowh = 44
-    cols = (("Device", bx + 12), ("State", bx + int(bw * .52)), ("Received", bx + int(bw * .82)), ("Sent", bx + bw))
+    cols = (("Device", bx + 12), ("State", bx + int(bw * .52)), ("Download", bx + int(bw * .80)), ("Upload", bx + bw))
     quiet = any(d["state"] != "ACTIVE" for d in D.busy()[:8])      # "active" on every row says nothing: the column shows only what differs
     for lab, x in cols:
         if lab == "State" and not quiet:
             continue
-        text(p, x, yy, lab, font(st, T12, True), t["muted"], "r" if lab in ("Received", "Sent") else "l")
+        text(p, x, yy, lab, font(st, T12, True), t["muted"], "r" if lab in ("Download", "Upload") else "l")
     hline(p, bx, bx + bw, yy + 22, ink, 2)
     avail = h - yy - 56 - 40
     nrows = 8 if not narrow else 5
@@ -1448,7 +1450,7 @@ def signal(p, D, t, dark, st, w, h):
             text(p, bx + 12 + tw_(d["name"], fr, True) + 8, ry + 4, "New", font(st, FLOOR, True), t["warn"])
         if d["state"] != "ACTIVE":
             text(p, bx + int(bw * .52), ry + 6, "idle" if D.live else "last seen", fv, t["muted"])
-        text(p, bx + int(bw * .82), ry + 6, fmt_size(d["down"]), fv, ink, "r", raw=True)
+        text(p, bx + int(bw * .80), ry + 6, fmt_size(d["down"]), fv, ink, "r", raw=True)
         text(p, bx + bw, ry + 6, fmt_size(d["up"]), fv, ink, "r", raw=True)
     more_line(p, bx + 12, yy + 30 + nrows * rowh + 4, nrows, D, st, t, rule=bw - 12)
     if narrow:
@@ -1679,7 +1681,7 @@ def scope(p, D, t, dark, st, w, h):
             bw_ = (cw_ - 20) * max(0.01, min(val / mx if mx else 0, 1))
             box(p, (x0, iy + 22, bw_, 6), None if idle else cl, cl if idle else None)
             if idle: p.setOpacity(1)
-            full = (fmt_rate(mx) if k < 2 else None if STATE.get("beginner") else "%d pkt/s" % mx)
+            full = (fmt_rate(mx) if k < 2 else None if STATE.get("beginner") else T_("%d pkt/s") % mx)
             if full:
                 cap_ = (T_("top %s") if STATE.get("beginner") else T_("full scale %s")) % full
                 text(p, x0, iy + 32, fit(cap_, font(st, FLOOR, role="mono"), cw_ - 12), font(st, FLOOR, role="mono"), t["muted"], raw=True)
@@ -1694,7 +1696,7 @@ def scope(p, D, t, dark, st, w, h):
         if k == 2 and STATE.get("beginner"):      # against the usual, which is the middle of this dial
             frac_, mark_, said_ = pk_level(D), .5, T_("usual")
         _gauge(p, ix + off_ + cw_ / 2, iy + gr + 24, gr if k == 0 else gr / lead, 0 if idle else frac_, T_(lab), v_, u_, st, t, peak=mark_, col=t["s1"] if k == 0 else t["s2"] if k == 1 else t["text"],
-               top=(fmt_rate(mx) if k < 2 else None if STATE.get("beginner") else "%d pkt/s" % mx), peak_text=said_, big=round(24 * lead) if k == 0 else 24)
+               top=(fmt_rate(mx) if k < 2 else None if STATE.get("beginner") else T_("%d pkt/s") % mx), peak_text=said_, big=round(24 * lead) if k == 0 else 24)
     if idle:
         p.restore()
         for k in range(0 if short else 3):
@@ -2167,7 +2169,7 @@ def swiss(p, D, t, dark, st, w, h):
         text(p, gx(3), y, "Status", font(st, T14), ink)
         ft_ = head_font(st, 30, True)      # the page's title, in the first columns, level with the verdict
         text(p, gx(0), y + 28, fit(T_("Dashboard"), ft_, cspan(0, 3)), ft_, ink, raw=True)
-    text(p, nx, y, "Received now", font(st, T14), ink)
+    text(p, nx, y, "Download now", font(st, T14), ink)
     y += 28
     wv = text(p, nx, y, v, fb, ink, raw=True)
     text(p, nx + wv + 8, y + QFontMetricsF(fb).ascent() - QFontMetricsF(fu).ascent(), u, fu, ink, raw=True)
@@ -2311,11 +2313,11 @@ def root(p, D, t, dark, st, w, h):
     TOP += 20 * len(items) + (4 if items else 0)
     mw_ = max(8, min(26, int((cwid / (1 if narrow else 3) - 26 * ch) / ch)))
     sy = TOP + 36
-    w_dn, w_up, w_pk = ((T_("Download").lower(), T_("Upload").lower(), T_("Packets").lower()) if beg else (T_("down"), T_("up"), T_("pkts")))
+    w_dn, w_up, w_pk = (T_("Download").lower(), T_("Upload").lower(), T_("Packets").lower() if beg else T_("pkts"))
     up_top = nice(max(D.up_mean + [1]) * 1.1)     # upload's own scale, the one the graph below states; every meter prints what a full bar is
     mets = ((w_dn, D.now_down / max(D.top, 1), fmt_rate(D.now_down) + "  /" + fmt_rate(D.top), ink),
             (w_up, D.now_up / max(up_top, 1), fmt_rate(D.now_up) + "  /" + fmt_rate(up_top), tx),
-            (w_pk, D.now_pk / tot_pk, (T_("%d packets/s") % D.now_pk + "  /%d pkt/s" % tot_pk) if not STATE.get("beginner") else pk_word(D), ink))
+            (w_pk, D.now_pk / tot_pk, (T_("%d packets/s") % D.now_pk + "  /" + T_("%d pkt/s") % tot_pk) if not STATE.get("beginner") else pk_word(D), ink))
     lw_ = max(6, max(len(m[0]) for m in mets) + 1)     # the label column fits the longest word (fr: réception)
     mw_ = max(8, mw_ - (lw_ - 6))
     room_ = cwid / (1 if narrow else 3)      # name, [bar], value and scale stay inside their own third: the bar takes what is left
@@ -2381,14 +2383,15 @@ def root(p, D, t, dark, st, w, h):
     if beg:
         text(p, x0, yb, L_(T_("Busiest second"), fmt_rate(D.max)), f, ink, raw=True)      # (the speeds right now are the head's line: never twice)
     else:
-        text(p, x0, yb, (T_("down") + " %-10s " + T_("up") + " %-10s " + T_("max") + " %s   " + T_("up scale") + " %s") % (fmt_rate(D.now_down), fmt_rate(D.now_up), fmt_rate(D.max), fmt_rate(txtop)), f, ink, raw=True)
+        text(p, x0, yb, (T_("Download").lower() + " %-10s " + T_("Upload").lower() + " %-10s " + T_("max") + " %s   " + T_("up scale") + " %s") % (fmt_rate(D.now_down), fmt_rate(D.now_up), fmt_rate(D.max), fmt_rate(txtop)), f, ink, raw=True)
     text(p, x0, yb + lh, T_("Each bar = 5 seconds" if beg else "Each column = 5 seconds"), f, dim, raw=True)
     # ---- devices: an iftop table: name, rx, tx, share
     inner = int((dv[2] - 28) / ch)
     vsum = max(sum(d["up"] + d["down"] for d in D.busy()), 1)
-    nw_ = max(10, inner - 2 * 11 - 19); bw = max(6, inner - nw_ - 2 * 11 - 8)      # the share bar and its figure end inside the panel
-    h_dn, h_up = (T_("Received").upper(), T_("Sent").upper()) if beg else (T_("DOWN"), T_("UP"))
-    text(p, dv[0] + 14, dv[1] + 16, "%-*s%*s%*s  %s" % (nw_, T_("NAME"), 11, h_dn, 11, h_up, T_("SHARE")), f, dim, raw=True)
+    h_dn, h_up = T_("Download").upper(), T_("Upload").upper()
+    cw_n = max(11, len(h_dn) + 2, len(h_up) + 2)      # a figure column holds its head (fr: TÉLÉCHARGEMENT)
+    nw_ = max(10, inner - 2 * cw_n - 19); bw = max(6, inner - nw_ - 2 * cw_n - 8)      # the share bar and its figure end inside the panel
+    text(p, dv[0] + 14, dv[1] + 16, "%-*s%*s%*s  %s" % (nw_, T_("NAME"), cw_n, h_dn, cw_n, h_up, T_("SHARE")), f, dim, raw=True)
     nrows = int((dv[3] - 58) // lh)
     busy = D.busy()
     for i, d in enumerate(busy[:nrows]):
@@ -2396,11 +2399,11 @@ def root(p, D, t, dark, st, w, h):
         new = "!" if d.get("unnamed") else ""
         text(p, dv[0] + 14, y, fit(d["name"], f, (nw_ - (6 if new else 1)) * ch), f, ink, raw=True)
         if new: text(p, dv[0] + 14 + (nw_ - 6) * ch, y, T_("new") if beg else "[new]", f, t["warn"], raw=True)
-        text(p, dv[0] + 14 + (nw_ + 11) * ch, y, fmt_size(d["down"]), f, ink, "r", raw=True)
-        text(p, dv[0] + 14 + (nw_ + 22) * ch, y, fmt_size(d["up"]), f, tx, "r", raw=True)
+        text(p, dv[0] + 14 + (nw_ + cw_n) * ch, y, fmt_size(d["down"]), f, ink, "r", raw=True)
+        text(p, dv[0] + 14 + (nw_ + 2 * cw_n) * ch, y, fmt_size(d["up"]), f, tx, "r", raw=True)
         tot = d["up"] + d["down"]; pc = 100 * tot / vsum; n = int(round(tot / vsum * (bw - 2)))
-        text(p, dv[0] + 14 + (nw_ + 22) * ch + 2 * ch, y, "[" + "#" * n + " " * (bw - 2 - n) + "]", f, idle_tint(ink, t), raw=True)
-        text(p, dv[0] + 14 + (nw_ + 22 + 2 + bw + 5) * ch, y, "%d%%" % round(pc) if not tot or pc >= .5 else "<1%", f, dim, "r", raw=True)
+        text(p, dv[0] + 14 + (nw_ + 2 * cw_n) * ch + 2 * ch, y, "[" + "#" * n + " " * (bw - 2 - n) + "]", f, idle_tint(ink, t), raw=True)
+        text(p, dv[0] + 14 + (nw_ + 2 * cw_n + 2 + bw + 5) * ch, y, "%d%%" % round(pc) if not tot or pc >= .5 else "<1%", f, dim, "r", raw=True)
     rest = len(busy) - nrows
     yy = dv[1] + dv[3] - lh - 8
     text(p, dv[0] + 14, yy, (T_("%d more not shown") % rest) if rest > 0 else "-- %d %s, %d %s --" % (len(busy), T_("devices"), act, D.act_word()), f, dim, raw=True)
@@ -2508,13 +2511,13 @@ def phosphor(p, D, t, dark, st, w, h):
     for k, lab in ((0, _ago(D.axis_s)), (1, _ago(D.axis_s / 2)), (2, T_("now"))):
         text(p, sx + sw * k / 2, sy + sh + 4, lab, fs, dim, "l" if k == 0 else "c" if k == 1 else "r", raw=True)
     if STATE.get("beginner"):
-        text(p, sc[0] + 16, sc[1] + sc[3] - 26, T_("Solid line: coming in. Dashed line: going out."), fs, dim, raw=True)
+        text(p, sc[0] + 16, sc[1] + sc[3] - 26, T_("Solid line: download. Dashed line: upload."), fs, dim, raw=True)
     else:
-        text(p, sc[0] + 16, sc[1] + sc[3] - 26, T_("SOLID = RECEIVED · DASHED = SENT"), fs, dim, raw=True)
+        text(p, sc[0] + 16, sc[1] + sc[3] - 26, T_("SOLID = DOWNLOAD · DASHED = UPLOAD"), fs, dim, raw=True)
         text(p, sc[0] + sc[2] - 16, sc[1] + sc[3] - 26, T_("FULL SCALE") + " " + fmt_rate(D.top), fs, dim, "r", raw=True)
     # ---- readout: all four meters at once; the one being read out (moves every 5 s) is bright, the rest dim. Speeds share ONE full scale (the
     # scope's, so equal bars mean equal speeds); packets per second are another unit and say their own.
-    mets = ((T_("RECEIVING" if D.live else "LAST RECEIVED"), D.now_down, fmt_rate(D.now_down), max(D.top, 1)), (T_("SENDING" if D.live else "LAST SENT"), D.now_up, fmt_rate(D.now_up), max(D.top, 1)),
+    mets = ((T_("Download").upper() if D.live else T_("LAST DOWNLOAD"), D.now_down, fmt_rate(D.now_down), max(D.top, 1)), (T_("Upload").upper() if D.live else T_("LAST UPLOAD"), D.now_up, fmt_rate(D.now_up), max(D.top, 1)),
             (T_("BUSIEST SECOND"), D.max, fmt_rate(D.max), max(D.top, 1)), (T_("Packets per second") if beg else T_("PACKETS / S"), D.now_pk, str(D.now_pk), max(max(D.pk_mean + [1]), 1)))
     if beg: mets = (mets[0], mets[1], (T_("Fastest moment"),) + mets[2][1:], mets[3])
     idx = 0 if reduced_motion() or not D.live else int(now / 5) % 4
@@ -2530,16 +2533,20 @@ def phosphor(p, D, t, dark, st, w, h):
         text(p, ro[0] + 14, y, lab, fm, ink if i == idx or beg else dim, raw=True)
         text(p, ro[0] + 14, y + 17 if not under else y + 20, val, font(st, 24 if rh >= 42 else 18), t["s1"] if i != 1 else t["s2"], raw=True)
         cells = max(8, int((ro[2] - 28) / bw_)) if under else max(8, int((ro[2] - 28) / bw_ * .5))
-        frac = v / mx if v <= 0 else max(v / mx, .06)
+        frac = v / mx      # a bar's length is its value: a trace of traffic is a 2 px tick, never a floor of 6 %
         if i == 2:      # the busiest single second is a figure: against the averaged columns' scale its bar was always full
             continue
-        if under: text(p, ro[0] + 14, y + 49, _blocks(frac, cells), fm, col, raw=True)
-        else: text(p, ro[0] + ro[2] - 14, y + 22, _blocks(frac, cells), fm, col, "r", raw=True)
+        bar_ = _blocks(frac, cells)
+        if under: text(p, ro[0] + 14, y + 49, bar_, fm, col, raw=True)
+        else: text(p, ro[0] + ro[2] - 14, y + 22, bar_, fm, col, "r", raw=True)
+        if v > 0 and frac * cells < 1:
+            bx_ = ro[0] + 14 if under else ro[0] + ro[2] - 14 - QFontMetricsF(fm).horizontalAdvance(bar_)
+            p.fillRect(QRectF(bx_, (y + 49 if under else y + 22) + 2, 2, QFontMetricsF(fm).height() - 4), C(col))
         if v > mx * 1.001:      # a clipped bar says so beside its own label
             text(p, ro[0] + ro[2] - 14, y + 2, T_("off scale"), fs, dim, "r", raw=True)
     text(p, ro[0] + 14, ro[1] + ro[3] - 22, fit(note, fs, ro[2] - 28), fs, dim, raw=True)
     if narrow:      # the readout is under the fold here: its figures in one line on the scope
-        line_ = T_("%s down, %s up, %d packets/s") % (fmt_rate(D.now_down), fmt_rate(D.now_up), D.now_pk)
+        line_ = T_("Download %s, upload %s, %d packets/s") % (fmt_rate(D.now_down), fmt_rate(D.now_up), D.now_pk)
         text(p, sc[0] + sc[2] - 16, sc[1] + 10, fit(line_, fs, sc[2] * .7), fs, ink, "r", raw=True)
     _live(p, 250)
     # ---- devices: name, size, a block bar
