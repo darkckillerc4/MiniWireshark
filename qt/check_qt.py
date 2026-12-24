@@ -6608,17 +6608,18 @@ def n7_checks(win):
 
 
 def p2_scope_gutter(win):
-    """The Scope chart's widest axis figure ("75 kB/s") ends before the plot begins: the trace never runs under it."""
+    """The Scope chart's widest axis figure ("75 kB/s") ends before the plot begins: the trace never runs under it. An axis
+    figure stands at the plot's height: a low window's "Download 401 kB/s" line above the plot is not one."""
     eng = qa.load_style_engine()
     top, text, hover = eng.nice_top, eng.text, eng.hover_plot
     ends, starts = [], []
 
     def said(p, x, y, s_, f, *a, **k):
         if re.fullmatch(r"\d{2,}[\s\xa0]*[kMG]?[Bo]/s", str(s_)):
-            ends.append((x, x + QtGui.QFontMetricsF(f).horizontalAdvance(str(s_))))
+            ends.append((x, x + QtGui.QFontMetricsF(f).horizontalAdvance(str(s_)), y))
         return text(p, x, y, s_, f, *a, **k)
     eng.nice_top, eng.text = (lambda v: 300000), said
-    eng.hover_plot = lambda p, D, t, st_, rect, *a, **k: (starts.append(rect[0]), hover(p, D, t, st_, rect, *a, **k))[1]
+    eng.hover_plot = lambda p, D, t, st_, rect, *a, **k: (starts.append(tuple(rect)), hover(p, D, t, st_, rect, *a, **k))[1]
     try:
         n4_look(win, "Scope", "Dark", [])
         for w, h in ((1440, 800), (1024, 690)):
@@ -6627,9 +6628,10 @@ def p2_scope_gutter(win):
             if not ends or not starts:
                 fail(f"Scope/{w}x{h}/dash: no axis figure or plot was painted, so nothing was checked")
             else:                                    # an axis figure starts left of the plot; a figure that starts inside it is a label on the chart
-                over = [e for x0, e in ends if x0 < min(starts) < e]
+                left, top, _w, tall = min(starts)
+                over = [e for x0, e, y in ends if x0 < left < e and top <= y < top + tall]
                 if over:
-                    fail(f"Scope/{w}x{h}/dash: the plot starts at {min(starts):.0f}, under an axis figure that ends at {max(over):.0f}")
+                    fail(f"Scope/{w}x{h}/dash: the plot starts at {left:.0f}, under an axis figure that ends at {max(over):.0f}")
     finally:
         eng.nice_top, eng.text, eng.hover_plot = top, text, hover
 
