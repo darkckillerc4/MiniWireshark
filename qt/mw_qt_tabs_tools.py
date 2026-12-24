@@ -1161,14 +1161,17 @@ class DetailTree(QtWidgets.QTreeWidget):
             self.verticalScrollBar().rangeChanged.connect(lambda *_: QtCore.QTimer.singleShot(0, self._snap))
         QtCore.QTimer.singleShot(0, self._snap)
 
-    _tried = None
+    _tries = 0
 
     def updateGeometries(self):
         super().updateGeometries()      # (also when the header comes or goes: the cap was for the other frame)
         rh = self.sizeHintForRow(0) if self.isVisible() and not getattr(self, "_in_snap", False) else 0
-        state = (self.height(), self.viewport().height())
-        if rh > 3 and self.verticalScrollBar().maximum() > 0 and state[1] % rh and state != self._tried:
-            self._tried = state
+        if rh < 4 or self.verticalScrollBar().maximum() <= 0:
+            return
+        if not self.viewport().height() % rh:
+            self._tries = 0
+        elif self._tries < 3:           # a few goes only: a snap that cannot land must not go round for ever
+            self._tries += 1
             QtCore.QTimer.singleShot(0, self._snap)
 
     def eventFilter(self, obj, ev):

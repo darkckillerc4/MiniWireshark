@@ -1061,6 +1061,12 @@ class CardList(PaintView):
         if self.kind == "sources" or self.findChild(qa.RowSnap) is not None:      # the security list scrolls by pixel unless the shell's RowSnap manages it
             super()._snap()
 
+    def resizeEvent(self, ev):
+        # the summary's height follows the list's height, and a list view keeps the heights it was first told
+        if self.kind == "security" and ev.size().height() != ev.oldSize().height():
+            self.scheduleDelayedItemsLayout()
+        super().resizeEvent(ev)
+
     def sizeHint(self):                     # as tall as its rows: the layout offers that first, then shrinks the list (it scrolls) before anything is covered
         sh = super().sizeHint()
         return QtCore.QSize(sh.width(), self.want_h) if self.want_h else sh
