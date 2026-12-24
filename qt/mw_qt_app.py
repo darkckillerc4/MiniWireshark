@@ -3771,7 +3771,8 @@ class Window(QtWidgets.QMainWindow):
 
     def level_colour(self, level):
         t = self.theme
-        return {"ok": t.get("good_fg"), "notice": t.get("accent"),
+        note = t.get("muted_fg" if self.style_name() == "Root" else "accent")      # Root's accent is red: a note is no problem
+        return {"ok": t.get("good_fg"), "notice": note,
                 "warn": t.get("warn_fg"), "danger": t.get("danger_fg"),
                 "unknown": t.get("muted_fg")}.get(level) or \
             t.get("text_fg", "#222222")
@@ -4591,6 +4592,8 @@ def base_qss(t, look):
     the selection mark, the page head, the corners, the type voice.
     Selectors use object names (see CONTRACT.md)."""
     k = shell_tokens(t, look)
+    if look == "Root":      # the chosen view is not a problem: its rule is not red
+        k["mark"] = k["fg"]
     mono = look in ("Root", "Phosphor")
     font = "font-family:'Cascadia Mono','Consolas','DejaVu Sans Mono'," \
         "monospace;" if mono else ""
@@ -4699,7 +4702,7 @@ def base_qss(t, look):
         border:0; padding:4px 12px; font-weight:600; font-size:10.5pt;
         {("color:" + k['fg'] + "; font-weight:800;") if look == "Studio" else ""} }}
     QToolButton#navGroup:checked {{ color:{k['fg']}; border-bottom:2px solid
-        {k['accent']}; }}
+        {k['mark']}; }}
     QToolButton#navArrow {{ padding:2px 7px; }}
     {legacy_arrows}
     QFrame#navSep {{ background:{k['border']}; }}
@@ -6116,6 +6119,9 @@ def forms_qss(k, look):
     QScrollBar::handle {{ background:{mix(bg, accent, .55)};
         border-radius:0; margin:1px; }}
     QScrollBar::handle:hover {{ background:{accent}; }}
+    QPushButton:disabled, QToolButton:disabled {{ background:transparent;
+        border:1px dashed {mix(bg, accent, .35)};
+        color:{mix(bg, accent, .5)}; }}
     QGroupBox {{ border:1px solid {mix(bg, accent, .5)}; border-radius:0;
         margin-top:12px; padding:10px; font-family:{mono}; }}
     QGroupBox::title {{ subcontrol-origin:margin; left:8px; padding:0 4px;

@@ -61,6 +61,8 @@ def palette(style, dark):
     if k == "Swiss":      # a selection is calm grey in this idiom, never a pink that reads as an error (the pack's pink is fingerprinted: override here)
         t["select"] = "#2C2C2C" if dark else "#E6E6E6"
         t["accent"] = _reach_on(t["accent"], "#ffffff" if dark else "#000000", (t["select"], t["surf"], t["bg"]), 4.5)      # the red word on a selected row is text
+    if k == "Root":      # red means a problem or the main action: a "good to know" mark is not one
+        t["info"] = t["muted"]
     fb = _FALLBACK["dark" if dark else "light"]
     for key in _BASEKEYS:
         t.setdefault(key, fb.get(key) or t.get("surf") or t.get("bg") or "#808080")
