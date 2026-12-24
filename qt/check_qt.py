@@ -4483,7 +4483,34 @@ def n6_packet_names(win):
                 fail(f"{tag}: Source and Destination are cut by {cut} px; they were not merged (fed-B-R2-02)")
 
 
-N6_CHECKS = [n6_idle_packets, n6_security_says, n6_help_layout, n6_filter_rows, n6_root_flags, n6_timeline_words, n6_time_axes, n6_packet_names]
+def n6_small_help(win):
+    """Swiss in a very small window: the Help article shows its first paragraph, not only its title (found by n5)."""
+    n4_look(win, "Swiss", "Light", [])
+    for w, h in ((880, 560), (1024, 700)):
+        win.resize(w, h); win.goto("help"); pump(900)
+        v = win.tabs["help"]
+        seen, need = v.text.viewport().height(), v._article_need()
+        if seen < need - 24:             # (need: the paragraph's bottom and 24 px of air)
+            fail(f"Swiss/{w}x{h}/help: the article box shows {seen} of the {need} px of its title and first paragraph")
+
+
+def n6_whole_findings(win):
+    """dvz-A-R2-06: a finding on Security is never cut after three lines; the card grows."""
+    cm = sys.modules["mw_qt_tabs_tools_cards"]
+    n4_look(win, "Swiss", "Light", [])
+    win.resize(1024, 700); win.goto("security"); pump(600)
+    v = win.tabs["security"]
+    c = cm.sk().ctx(win)
+    said = "Plusieurs appareils envoient des donn\u00e9es sans chiffrement sur votre r\u00e9seau. " * 6
+    it = dict(n=1, sev="warning", title="Autres protocoles", raw="x", lead="", body=[said])
+    m = cm.measure(c, it, v.text.viewport().width())
+    shown = " ".join(" ".join(b) for b in m["bl"])
+    if len(shown.split()) < len(said.split()) or "\u2026" in shown:
+        fail(f"Swiss/1024/security: a finding keeps {len(shown.split())} of its {len(said.split())} words")
+
+
+N6_CHECKS = [n6_idle_packets, n6_security_says, n6_help_layout, n6_filter_rows, n6_root_flags, n6_timeline_words, n6_time_axes, n6_packet_names,
+             n6_small_help, n6_whole_findings]
 
 
 def n6_checks(win):

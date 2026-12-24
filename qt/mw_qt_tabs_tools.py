@@ -3254,6 +3254,12 @@ class HelpView(QtTab):
             self._shape = want
             h = hm()
             h.compose(self.stage, self.parts, h.HELP_FORMS[want])
+        # a small window: the index gives up width, so the buttons stand two to a line and the article keeps its height
+        tw = hm().HELP_T["Swiss"]
+        if want == "Swiss short":
+            tw = min(tw, max(220, int(self.stage.width() * .4)))
+        if self.toc_part.width() != tw or self.toc_part.maximumWidth() != tw:
+            self.toc_part.setFixedWidth(tw)
 
     ROOT_TEXT_MIN = 64          # about three lines of the article, which scrolls
 
