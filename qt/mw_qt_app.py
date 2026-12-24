@@ -1351,7 +1351,7 @@ class NavBar(QtWidgets.QFrame):
         # a short window (1024 x 690, the smallest): the rail's rows are
         # tighter so the Start / Stop blocks, the four groups and every view
         # name fit one above the other without touching
-        short_rail = side and self.win.height() < 800
+        short_rail = side and self.win.height() <= 800       # 800 itself: Swiss was 13 px short of Help
         self.setProperty("navShort", short_rail)
         self.setProperty("navDense", side and self.win.height() < 680)     # 1366x768 at 125 %: every name still fits
         self.rail_scroll = None
@@ -3349,8 +3349,8 @@ class Window(QtWidgets.QMainWindow):
                     self._placing_nav = False
             QtCore.QTimer.singleShot(0, self._place_nav)     # again once the layout has settled
         elif want == "side" and self.modern_on() and \
-                getattr(self, "_placed_short", None) != (self.height() < 800, self.height() < 680):
-            self._placed_short = (self.height() < 800, self.height() < 680)   # the rail's rows
+                getattr(self, "_placed_short", None) != (self.height() <= 800, self.height() < 680):
+            self._placed_short = (self.height() <= 800, self.height() < 680)   # the rail's rows
             QtCore.QTimer.singleShot(0, self._place_nav)
 
     def _settle_layouts(self):
