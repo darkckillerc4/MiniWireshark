@@ -4375,12 +4375,12 @@ def n5_ok_footer(win):
             saw.clear(); win.goto(name); pump(500); win.grab()
             feet = [x for x in saw if x.startswith("top - ")]
             if name == "websites":      # no foot under this list since uns-C-05 (the counts were said twice): the line under it is the one that sums up
-                total = sum(d.get("req", 0) for d in win.tabs[name].rows())
-                want = qa.T("Together these sites had %d visits.") % total
+                want = qa.T("Together these sites had %d visits.").split("%d")[0]      # not the figure: the demo adds visits as we look
                 feet = [x.text() for x in win.tabs[name].findChildren(QtWidgets.QLabel) if x.isVisible() and x.text().startswith(want)]
                 feet += [x for x in saw if x.startswith("top - ")]
             if not feet:
-                fail(f"footer/{name}: no footer was painted, so nothing was checked")
+                under = [x.text()[:60] for x in win.tabs[name].findChildren(QtWidgets.QLabel) if x.isVisible()]
+                fail(f"footer/{name}: no footer was painted, so nothing was checked (labels {under}, beginner {win.beginner_mode})")
             for x in feet:
                 if re.search(r"\b\d+ ok\b", x):
                     fail(f"footer/{name}: {x!r} counts 'ok' things though nothing was judged")
@@ -5925,7 +5925,29 @@ def p2_scope_gutter(win):
         eng.nice_top, eng.text, eng.hover_plot = top, text, hover
 
 
-P2_CHECKS = [p2_scope_gutter]
+def p2_dial_word(win):
+    """The Beginner packets dial's word ("Plus actif") stays between the dial's end ticks."""
+    eng = qa.load_style_engine()
+    real_word, real_text = eng.pk_word, eng.text
+    seen = []
+
+    def said(p, x, y, s_, f, *a, **k):
+        if str(s_) == "Plus\xa0actif!!":
+            seen.append(QtGui.QFontMetricsF(f).horizontalAdvance(str(s_)))
+        return real_text(p, x, y, s_, f, *a, **k)
+    eng.pk_word, eng.text = (lambda D: "Plus\xa0actif!!"), said
+    try:
+        n4_look(win, "Scope", "Dark", [], True)
+        win.resize(1440, 900); win.goto("dash"); pump(400); win.grab()
+        if not seen:
+            fail("Scope/beginner/dash: the packets dial was not painted, so nothing was checked")
+        overlap_checks(win, "Scope/1440x900/beginner/dial", "dash")
+    finally:
+        eng.pk_word, eng.text = real_word, real_text
+        win.set_beginner(False)
+
+
+P2_CHECKS = [p2_scope_gutter, p2_dial_word]
 
 
 def p2_checks(win):

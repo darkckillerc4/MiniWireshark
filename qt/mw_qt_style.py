@@ -1607,6 +1607,8 @@ def _gauge(p, cx, cy, r, frac, label, value, unit, st, t, peak=None, col=None, t
         text(p, cx, cy + 46, (T_("dial goes to %s") if STATE.get("beginner") else T_("full scale %s")) % top, font(st, 12, role="mono"), t["muted"], "c", raw=True)
     fv = num_font(st, big, True, role="mono")
     wv = tw_(value, fv, True); fu = font(st, T14, role="mono"); wu = tw_(unit, fu, True)
+    while wv + wu + 4 > 2 * (.94 * (r + 8) - 6) and big > 14:      # a word ("Plus actif") stays between the dial's end ticks
+        big -= 2; fv = num_font(st, big, True, role="mono"); wv = tw_(value, fv, True)
     base_ = cy + 14 + QFontMetricsF(num_font(st, 24, True, role="mono")).ascent() + 4      # one baseline for the three figures, whatever their size
     text(p, cx - (wv + wu + 4) / 2, base_ - QFontMetricsF(fv).ascent(), value, fv, t["text"], raw=True); text(p, cx - (wv + wu + 4) / 2 + wv + 4, base_ - QFontMetricsF(fu).ascent(), unit, fu, t["muted"], raw=True)
     text(p, cx, cy + 70, label, font(st, T14, True, role="mono"), col if st == "Scope" else t["accent"], "c", raw=True)
