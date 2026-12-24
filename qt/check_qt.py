@@ -6277,7 +6277,27 @@ def q3_list_marks(win):
         fail(f"clue_fit: {full!r} in the room of {want!r} reads {got!r}")
 
 
-Q3_CHECKS = [q3_open, q3_alerts_small, q3_map_small, q3_map_words, q3_join_fold, q3_share_other, q3_purpose, q3_health_form, q3_share, q3_list_marks]
+def q3_health_idle(win):
+    """usr-beg-R3-12: before anything was read the Health page offers Start watching and the demo, and says "not checked" once."""
+    for style, theme, *ux in LOOKS:
+        if not style:
+            continue
+        n4_look(win, style, theme, ux, beg=True)
+        win.resize(1024, 700); win.goto("health"); pump(400)
+        v = win.tabs["health"]; was = win.ctl.data_mode; age = getattr(win, "last_reading_age", None)
+        try:
+            win.ctl.data_mode = "idle"; win.last_reading_age = lambda: None; v.reset(); v.refresh(); pump(150)
+            if win.is_live():
+                fail(f"{style}/health: could not stage the idle page")
+            elif not (v.start.isVisible() and v.demo.isVisible()):
+                fail(f"{style}/health: idle, and no Start watching and Try Demo Mode")
+            elif any(e.get("detail") for _r, e in v.list.cells if e["kind"] == "row"):
+                fail(f"{style}/health: idle, every row repeats why it was not checked")
+        finally:
+            win.ctl.data_mode = was; win.last_reading_age = age; v.reset(); v.refresh()
+
+
+Q3_CHECKS = [q3_open, q3_alerts_small, q3_map_small, q3_map_words, q3_join_fold, q3_share_other, q3_purpose, q3_health_form, q3_share, q3_list_marks, q3_health_idle]
 
 
 def q3_checks(win):

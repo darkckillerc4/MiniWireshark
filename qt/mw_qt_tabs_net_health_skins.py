@@ -72,7 +72,7 @@ class Base(B().Skin):
         x = r.x() + 12
         ink.sev(x, r.y() + 17, "unknown", False, 14)
         ink.tx(x + 22, r.y() + 8, e["title"], 13, t["text"] if self.compact_idle != "card" else t["muted"], False, mono, w=r.width() - 48)
-        ink.tx(x + 22, r.y() + 28, T("Was fine at the last check") if e.get("last") else T("Never checked"), 12, t["muted"], False, mono, w=r.width() - 48)
+        ink.tx(x + 22, r.y() + 28, "" if e.get("never") else T("Was fine at the last check") if e.get("last") else T("Never checked"), 12, t["muted"], False, mono, w=r.width() - 48)
 
     def nlines(self, board, e, px, w, n=2, role=None):
         eng, style, _d, _t = B().look()
@@ -154,14 +154,20 @@ class Signal(Base):
     compact_idle = 'mono'
     m, gap, head_h, top = 0, 0, 30, 28
 
+    def found_at(self, W):
+        """Where "what we found" starts, and the room for a check's name before it."""
+        x = 480 if W >= 1200 else 400
+        return x, x - 180
+
     def rh(self, e, cw, board):
-        tl = len(self.wrapped(None, e["title"], 15, 220, 2, None, True))
-        return 24 + 20 * max(1, self.nlines(board, e, 13, cw - 330), tl) + (22 if tail(e) else 0)
+        x, tw_ = self.found_at(cw)
+        tl = len(self.wrapped(None, e["title"], 15, tw_, 2, None, True))
+        return 24 + 20 * max(1, self.nlines(board, e, 13, cw - x + 70), tl) + (22 if tail(e) else 0)
 
     def decor(self, ink, board, W, H):
         t = ink.t
         ink.rect(QRectF(0, 0, W, 28), t["text"])
-        for x, s in ((18, T("STATUS")), (170, T("CHECK")), (400, T("WHAT WE FOUND"))):
+        for x, s in ((18, T("STATUS")), (170, T("CHECK")), (self.found_at(W)[0], T("WHAT WE FOUND"))):
             ink.tx(x, 6, s, 12, t["bg"], True, "mono")
 
     def head_paint(self, ink, r, e, st):
@@ -170,29 +176,29 @@ class Signal(Base):
         ink.tx(18, r.y() + 7, e["title"].upper(), 13, t["text"], True, "mono")
 
     def row_paint(self, ink, r, e, st):
-        t = ink.t; c = col(ink, e); W = st.W
+        t = ink.t; W = st.W
         if st.sel:
             ink.rect(QRectF(0, r.y(), W, r.height()), t["select"], None, 1, 0, 0.35)
         ink.hl(0, W, r.bottom() - .5, t["text"], 1, .3)
-        ink.rect(QRectF(0, r.y() + 1, 8, r.height() - 2), c)
         ink.sev(20, r.y() + 20, e["sev"], False, 16)
         ink.tx(44, r.y() + 12, word(e).upper(), 12, t["text"], True, "mono", w=116)
-        self.multi(ink, 170, r.y() + 10, self.wrapped(None, e["title"], 15, 220, 2, None, True), 15, t["text"], 20, True)
-        h = ink.para(400, r.y() + 12, e["detail"], 13, t["text"], W - 420, 3)
+        x, tw_ = self.found_at(W)
+        self.multi(ink, 170, r.y() + 10, self.wrapped(None, e["title"], 15, tw_, 2, None, True), 15, t["text"], 20, True)
+        h = ink.para(x, r.y() + 12, e["detail"], 13, t["text"], W - x - 20, 3)
         if tail(e):
-            ink.tx(400, r.y() + 14 + h, labelled(T("What to do"), e["todo"]), 13, t["text"], True, w=W - 420)
+            ink.tx(x, r.y() + 14 + h, labelled(T("What to do"), e["todo"]), 13, t["text"], True, w=W - x - 20)
 
 
 # ---------------------------------------------------------------- Atlas: a gazetteer under double rules
 class Atlas(Base):
-    m, gap, head_h, top = 22, 0, 38, 8
+    m, gap, head_h, top = 10, 0, 38, 8          # the rows' words start under the page head's (imp-A-19)
 
     def rh(self, e, cw, board):
         return 36 + 18 * max(1, len(self.wrapped(None, e["detail"], 13, cw - 20, 3, "serif"))) + (20 if tail(e) else 0)
 
     def head_paint(self, ink, r, e, st):
         t = ink.t
-        ink.tx(r.x(), r.y() + 12, e["title"].upper(), 12, t["text"], True, "serif")
+        ink.tx(r.x() + 6, r.y() + 12, e["title"].upper(), 12, t["text"], True, "serif")
         ink.hl(r.x(), r.right(), r.bottom() - 4, t["text"], 1.5); ink.hl(r.x(), r.right(), r.bottom() - 1, t["text"], .8)
 
     def row_paint(self, ink, r, e, st):
@@ -568,8 +574,7 @@ class Root(Base):
     def head_paint(self, ink, r, e, st):
         if e.get("beg"):                    # a plain word, not a command
             ink.tx(r.x(), r.y() + 5, "-- %s --" % e["title"], 14, ink.t["muted"], True, "mono"); return       # red is for a problem
-        ink.tx(r.x(), r.y() + 5, "$ systemctl status --failed" if e["key"] == "h:att" else "-- %s --" % e["title"], 14,
-               ink.t["muted"], True, "mono")      # a caption, never red: red marks the failing check itself
+        ink.tx(r.x(), r.y() + 5, "-- %s --" % e["title"], 14, ink.t["muted"], True, "mono")      # a caption, never red: red marks the failing check itself
 
     def row_paint(self, ink, r, e, st):
         t = ink.t; k = e["sev"]; y = r.y() + (4 if e.get("idle") else 0)

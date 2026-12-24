@@ -313,7 +313,11 @@ class HealthView(QtTab):
         self.note = QtWidgets.QLabel(""); self.note.setObjectName("muted"); self.note.setWordWrap(True)
         self.note.setMinimumWidth(420)
         fl.addWidget(self.note)
-        bar.mark(self.run, essential=True)
+        self.start = QtWidgets.QPushButton(T("Start watching")); self.start.setObjectName("primary")
+        self.start.clicked.connect(lambda: self.win.start_capture()); fl.addWidget(self.start)
+        self.demo = QtWidgets.QPushButton(T("Try Demo Mode")); self.demo.clicked.connect(lambda: self.win.toggle_demo())
+        fl.addWidget(self.demo)
+        bar.mark(self.run, essential=True); bar.mark(self.start, essential=True)
         lay.addWidget(bar)
         self.list = board().Board(self.win, "health", T("Network health checks"))
         self.list.toggled.connect(self._toggle)
@@ -351,13 +355,17 @@ class HealthView(QtTab):
         self.run.setEnabled(not self._why)
         self.run.setToolTip(self._why or T("Check the router, DNS and the Internet now (a few tiny test connections)."))
         self.note.setText(self._why or (T(note) if note else ""))
-        self.note.setMinimumWidth(max(420, min(760, self.note.fontMetrics().horizontalAdvance(self.note.text()) + 8)))
+        self.note.ensurePolished()                  # the look's own font, or a sentence breaks with room to spare
+        room = max(420, self.width() - self.run.sizeHint().width() - 80)
+        self.note.setMinimumWidth(max(420, min(room, self.note.fontMetrics().horizontalAdvance(self.note.text()) + 12)))
         rows = [(k, self.SEV.get(st, "unknown"), txt_) for k, (st, txt_) in res.items() if k in labels and k != "overall"]
         live = self.win.is_live() if hasattr(self.win, "is_live") else True
         age = getattr(self.win, "last_reading_age", None)
         never = not live and age is not None and age() is None  # nothing was ever read: there was no "last check"
         if never:
             rows = [(k, "unknown", "") for k, _sev, _txt in rows]
+        offer = never and self.ctl.data_mode == "idle"
+        self.start.setVisible(offer); self.demo.setVisible(offer); self.run.setVisible(not offer)
         stale_ok = 0; self._stale = set(); self._last = {}
         if not live and not never:                               # nothing is being checked: an old "fine" is not a verdict
             for i_, r_ in enumerate(rows):
@@ -418,8 +426,12 @@ class HealthView(QtTab):
                 txt_ = ""
             elif beg and k == "vpn" and (txt_ or "").startswith("No VPN"):
                 txt_ = T("No VPN in use.")      # there is no VPN to look fine
-            elif beg and sev == "unknown" and live and k in ("switch", "wifi"):
+            elif beg and sev == "unknown" and live and k == "switch":
+                txt_ = T("Nothing to report for a cable connection. This is normal on Wi-Fi.")     # uxp-A-R3-06
+            elif beg and sev == "unknown" and live and k == "wifi":
                 txt_ = tr_check(txt_)           # nothing was read: say that, not "it looks fine"
+            elif never:                          # nothing was ever read: the head says so once (usr-beg-R3-12)
+                txt_ = ""
             elif beg and sev == "unknown":       # a Beginner's tile always says something: when the check runs
                 txt_ = T("Checked only while watching")
             elif beg:                            # a Beginner reads one plain sentence; the figures stay in the tooltip
@@ -432,6 +444,7 @@ class HealthView(QtTab):
                     txt_ = txt_[:k_].rstrip(" .:;,-\u2014") 
                     txt_ = txt_ + "." if txt_ else txt_
             return dict(kind="row", key=k, sev=sev, title=title, detail=txt_, todo=todo, n=i, i=i, beg=beg, stale=k in self._stale,
+                        never=never,
                         idle=k in self._stale and sev == "unknown", last="ok" if self._last.get(k) == "info" else self._last.get(k, ""),
                         tip="%s\n%s" % (qa.labelled(title, board().sys_word(sev)), txt_ or T("Checks only run while watching.")))
         att = [r for r in rows if r[1] in ("danger", "warning")]; unk = [r for r in rows if r[1] == "unknown"]
