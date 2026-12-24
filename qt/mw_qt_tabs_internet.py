@@ -6,6 +6,7 @@ variables; the style engine paints the rows in the style's list form, with
 the view's own column words. Details open in the Inspector.
 """
 import sys
+import time
 import types
 
 from PySide6 import QtWidgets
@@ -146,8 +147,10 @@ class WebsitesView(NetView):
         return "Websites"
 
     def totals_text(self, rows):
-        return T("These sites were contacted %d times in all." if self.win.beginner_mode else "Together these sites had %d visits.") % sum(d.get("req", 0) for d in rows) + " " + \
-            T("Open a website on a phone and it shows up here.")
+        hint = T("Open a website on a phone and it shows up here.")
+        if self.win.style_name() in ("", "Phosphor", "Blueprint"):   # said once already (uns-C-R3-01, uns-B-R3-04); Root has no foot here
+            return hint
+        return T("These sites were contacted %d times in all." if self.win.beginner_mode else "Together these sites had %d visits.") % sum(d.get("req", 0) for d in rows) + " " + hint
 
     def filtering(self):
         return bool(self.q.text().strip()) or any(c.currentIndex() for c in (self.dev, self.src, self.ev, self.enc, self.cat))
@@ -204,11 +207,21 @@ class ConnectionsView(NetView):
         dk = self._dev_key(sh); q = self.q.text().strip().lower()
         flows = [f for f in self.model.flows.all_flows() if tab._match(sh, f, dk, q)]
         look = [f for f in flows if f.remote_port == 53 and not f.remote_public]
+        style = self.win.style_name()          # the short form still says what turning it on does (uxp-B-R3-02)
+        self.dns.short = T("lookups") if style in ("Root", "Phosphor") else T("Show lookups")
         self.dns.setText(T("Show name lookups") + f" ({len(look)})")
+        box = self.sort.parentWidget()         # Swiss groups by device, so the sort works inside one (uxp-A-R3-03)
+        if getattr(box, "field_label", None) is not None:
+            box.field_label.setText(T("Sort within device:") if style == "Swiss" else T("Sort:"))
         if not self.dns.isChecked():
             flows = [f for f in flows if not (f.remote_port == 53 and not f.remote_public)]
         s = self.sort.currentIndex()
-        flows.sort(key=[lambda f: -f.first_seen, lambda f: -(f.bytes_in + f.bytes_out), lambda f: -f.duration][s])
+        live, read = self.win.is_live(), getattr(self.win.ctl, "last_reading", 0.0) or 0.0
+
+        def open_for(f):          # an open connection runs to now (to the last reading once stopped), not to its last packet
+            end = f.last_seen if f.closed else max(f.last_seen, time.time() if live else read)
+            return max(0.0, end - f.first_seen)
+        flows.sort(key=[lambda f: -f.first_seen, lambda f: -(f.bytes_in + f.bytes_out), lambda f: -open_for(f)][s])
         out = []
         for f in flows[:3000]:
             v = tab.values(sh, f)
@@ -217,7 +230,9 @@ class ConnectionsView(NetView):
             cls = T(said) + (" " + T("(likely)") if guess else "") + (" · " + T("not encrypted") if f.encrypted == "no" and f.remote_public else "")
             name = mw.translate_cell(str(v[1])).replace("  (likely)", "  " + T("(likely)"))
             out.append(dict(key=f.fid, name=name, cls=cls, ip=mw.translate_cell(str(v[0])), status=news or str(v[6]),
-                            active=not news, up=f.bytes_out, down=f.bytes_in, open=not f.closed, dur=str(v[5]), secs=f.duration,
+                            active=not news, up=f.bytes_out, down=f.bytes_in, open=not f.closed,
+                            dur=mw.human_duration(max(open_for(f), .5)),        # under a second reads "<1 s", never "0 s"
+                            secs=open_for(f),
                             ranked=s in (1, 2)))
         return out
 
@@ -231,13 +246,13 @@ class ConnectionsView(NetView):
         return bool(self.q.text().strip()) or bool(self.st.currentIndex() or self.dev.currentIndex())
 
     def headline(self, rows):
-        n = len(rows); bad = sum(not d["active"] for d in rows); live = sum(d["open"] for d in rows)
+        n = len(rows); bad = sum(not d["active"] for d in rows); live = sum(map(sys.modules["mw_qt_tabs_lists_paint"].is_open, rows))
         title = T("1 connection") if n == 1 else T("%d connections") % n
         if not self.win.is_live() and n:         # stopped: these are the last reading, not a live count
             title = T("1 connection at the last reading") if n == 1 else T("%d connections at the last reading") % n
         size = qa.mw._human_bytes
         now = T("%d open right now") % live if self.win.is_live() else self.win.stale_text()    # empty before the first capture
-        detail = " · ".join(x for x in (now, T("%s received, %s sent") % (
+        detail = " · ".join(x for x in (now, T("Download %s, upload %s") % (
             size(sum(d["down"] for d in rows)), size(sum(d["up"] for d in rows)))) if x)
         if bad:
             detail += ", " + (T("1 was reset") if bad == 1 else T("%d were reset") % bad)

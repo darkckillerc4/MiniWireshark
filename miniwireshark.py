@@ -33357,6 +33357,9 @@ Nothing found for ¦ Rien trouvé pour ¦ Nada encontrado para
 Nothing matches these filters. ¦ Rien ne correspond à ces filtres. ¦ Nada coincide con estos filtros.
 Open the classic window ¦ Ouvrir la fenêtre classique ¦ Abrir la ventana clásica
 Other ¦ Autre ¦ Otro
+%d online. ¦ %d en ligne. ¦ %d en línea.
+Storage and servers ¦ Stockage et serveurs ¦ Almacenamiento y servidores
+Other devices ¦ Autres appareils ¦ Otros dispositivos
 Picked when you start ¦ Choisie au démarrage ¦ Se elige al empezar
 Plate ¦ Planche ¦ Lámina
 Secure ¦ Sécurisé ¦ Seguro
@@ -36884,7 +36887,7 @@ If you do not recognise it, press Mark as seen only after checking the device. �
 Last reading ¦ Dernière lecture ¦ Última lectura
 Checks only run while watching ¦ Les vérifications ne tournent qu'en observation ¦ Las comprobaciones solo se ejecutan mientras se observa
 %d of %d were fine when you stopped ¦ %d sur %d étaient en ordre quand vous avez arrêté ¦ %d de %d estaban bien cuando se detuvo
-Lines are logical: they show who uses the router, not the cables. ¦ Les lignes sont logiques : elles montrent qui utilise le routeur, pas les câbles. ¦ Las líneas son lógicas: muestran quién usa el router, no los cables.
+Lines are logical: they show who uses the router, not the cables. ¦ Les traits sont logiques : ils montrent qui utilise la box, pas les câbles. ¦ Las líneas son lógicas: muestran quién usa el router, no los cables.
 I know this ¦ Je sais ce que c'est ¦ Lo conozco
 Devices seen ¦ Appareils vus ¦ Dispositivos vistos
 Download, last reading ¦ Réception, dernière lecture ¦ Descarga, última lectura
@@ -37089,6 +37092,8 @@ full bar = %s ¦ barre pleine = %s ¦ barra llena = %s
 Full meter = busiest host (%s). ¦ Vu-mètre plein = hôte le plus actif (%s). ¦ Medidor lleno = equipo más activo (%s).
 has an open alert ¦ a une alerte ouverte ¦ tiene una alerta abierta
 full bar = %s, square-root scale ¦ barre pleine = %s, échelle en racine carrée ¦ barra llena = %s, escala de raíz cuadrada
+Download %s, upload %s ¦ Téléchargement %s, envoi %s ¦ Descarga %s, subida %s
+Full meter = busiest device. Upload has its own scale. ¦ Vu-mètre plein = appareil le plus actif. « Envoi » a sa propre échelle. ¦ Medidor lleno = el dispositivo más activo. «Subida» tiene su propia escala.
 (off the scale) ¦ (hors échelle) ¦ (fuera de escala)
 Was fine at the last check ¦ Était bien lors de la dernière vérification ¦ Estaba bien en la última comprobación
 visits, log scale ¦ visites, échelle logarithmique ¦ visitas, escala logarítmica
@@ -37178,6 +37183,15 @@ Range: ¦ Période : ¦ Periodo:
 --follow ¦ --suivre ¦ --seguir
 Pause ¦ Pause ¦ Pausa
 Packet %d is no longer in the list; its details stay open. ¦ Le paquet %d n'est plus dans la liste ; ses détails restent ouverts. ¦ El paquete %d ya no está en la lista; sus detalles siguen abiertos.
+The busiest is %s. ¦ Le plus actif est %s. ¦ El más activo es %s.
+Busiest site: %s ¦ Site le plus actif : %s ¦ Sitio más activo: %s
+Busiest host: %s ¦ Hôte le plus actif : %s ¦ Equipo más activo: %s
+Sort within device: ¦ Trier par appareil : ¦ Ordenar por dispositivo:
+Nothing to report for a cable connection. This is normal on Wi-Fi. ¦ Rien à signaler pour une connexion par câble. C'est normal en Wi-Fi. ¦ Nada que señalar en una conexión por cable. Es normal con Wi-Fi.
+1 notice. ¦ 1 information. ¦ 1 aviso.
+file storage ¦ boîte de stockage ¦ almacén de archivos
+smart gadget ¦ objet connecté ¦ aparato conectado
+Full meter = busiest device. Upload is measured separately. ¦ Vu-mètre plein = appareil le plus actif. L'envoi est mesuré à part. ¦ Medidor lleno = el dispositivo más activo. La subida se mide aparte.
 """
 
 I18N = {"fr": {}, "es": {}}

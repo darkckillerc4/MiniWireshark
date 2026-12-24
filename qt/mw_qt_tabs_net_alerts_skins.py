@@ -240,6 +240,8 @@ class Scope(Base):
         c = board.ctx
         ts = [e["ts"] for e in board.entries if e.get("kind") == "row" and e.get("ts")]
         # a strip with no marks, or with every mark piled at one instant, says nothing: hide it
+        if board.window().height() < 660:        # sizes-R3-03: in a short window the alerts themselves need the room
+            return False
         return not c.get("beg") and c.get("nrows", 9) >= 4 and len(ts) >= 2 and max(ts) - min(ts) >= 120
 
     def top_of(self, board):
@@ -481,6 +483,8 @@ class Swiss(Base):
             px -= 4
         ink.tx(self.m, 8 + (120 - d - px), total, px, t["text"], True, num=True)
         ink.rect(QRectF(self.m, 136 - d, 96, 8), t["accent"] if n + nh else t["muted"])
+        if board.viewport().height() < 200:          # no room for the words under it: the page head says the same
+            return
         y = 156 - d + ink.para(self.m, 156 - d, T("Things to check"), 14, t["text"], self.left - 40, 2, True) + 4      # what the big number counts
         if n or not nh:                             # no "0 alerts" line over the one thing that is counted
             y += ink.para(self.m, y, T("1 alert") if n == 1 else T("%d alerts") % n, 13, t["muted"], self.left - 40, 4, False) + 4

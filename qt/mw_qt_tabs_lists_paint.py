@@ -7,6 +7,7 @@ palette the view hands in (t); no hex literals here.  Part 1: shared parts, Slee
 Part 2 (mw_qt_tabs_lists_paint2.py): Blueprint, Studio, Swiss, Root, Phosphor.
 """
 import math
+import re
 import sys
 import time
 
@@ -107,6 +108,48 @@ def state_word(d, kind):
     if kind == "device":
         return news(d) or e.T_("Active")
     return news(d) or e.T_("Secure")
+
+
+def is_open(d):
+    """The one meaning of "open" for the head, the foot and the rows: not closed, not reset, and read now."""
+    return bool(d.get("open")) and bool(d["active"]) and not d.get("idle")
+
+
+def done_word(d):
+    """"Finished" for a connection that ended in the ordinary way; a reset one already says Reset."""
+    return E().T_("Finished") if d["active"] and not d.get("open") else ""
+
+
+def unencrypted(d):
+    return E().T_("not encrypted") in d.get("cls", "")
+
+
+def purpose_put(p, x, y, d, f, t, w, al="l", done=True, lead="", warn=True):
+    """A connection's purpose with what the row must not lose: the warning in its own colour, "Finished" for an ended
+    one (never by line style alone), both whole: where one line does not hold them, two."""
+    s = sub_of(d, "flow")
+    col = t["warn"] if warn and unencrypted(d) else t["muted"]
+    parts = [(lead, t["muted"])] if lead else []
+    if done and done_word(d):
+        parts.append((done_word(d), t["muted"]))
+    if s:
+        parts.append((s, col))
+    if not parts:
+        return
+    sep = " \u00b7 "
+    whole = sep.join(a for a, _c in parts)
+    if tw(whole, f) <= w:
+        xx = x - tw(whole, f) if al == "r" else x
+        for n, (a, c) in enumerate(parts):
+            a = a + (sep if n < len(parts) - 1 else "")
+            put(p, xx, y, a, f, c)
+            xx += tw(a, f)
+    elif len(parts) == 1:
+        put(p, x, y, parts[0][0], f, parts[0][1], al, w)
+    else:
+        top = sep.join(a for a, _c in parts[:-1])
+        put(p, x, y - 8, top, f, parts[0][1], al, w)
+        put(p, x, y + 8, parts[-1][0], f, parts[-1][1], al, w)
 
 
 def open_word(n=1):
@@ -227,8 +270,10 @@ def clue_fit(s, f, w):
         return s
     e = E()
     bare = e.T_("not encrypted")
-    if s.endswith(" \u00b7 " + bare):
-        return bare
+    if s.endswith(" \u00b7 " + bare):          # the protocol before the warning is lost: "FTP \u00b7 not encrypted"
+        short = re.search(r"\(([A-Z]{2,6})\)$", s[:-len(bare) - 3])
+        short = short.group(1) + " \u00b7 " + bare if short else bare
+        return short if tw(short, f) <= w else bare
     if " \u2014 " in s:                                  # "203.0.113.29 — time server": the address whole
         return s.split(" \u2014 ")[0]
     parts = s.split(" \u00b7 ")
@@ -241,8 +286,12 @@ def clue_fit(s, f, w):
             if part.startswith(lead) and part.endswith(trail) and len(part) > len(lead) + len(trail):
                 core = part[len(lead):len(part) - len(trail)]
                 core = core[:1].upper() + core[1:]
-                if tw(core + "?", f) > w:                     # "NAS (network storage)?" -> "NAS?", "Smart-home / IoT?" -> "IoT?"
+                if tw(core + "?", f) > w:                     # "NAS (network storage)?" -> "Possibly NAS", "NAS?"; "IoT?"
                     core = core.split(" (")[0].split(" / ")[-1]
+                    said = e.T_(guess) % core                  # the guess in words while they fit (fed-A-R3-04, uxp-C-R3-02)
+                    if len(parts) == 1 and tw(said, f) <= w:
+                        parts[n] = said
+                        continue
                 parts[n] = core + "?"
     s = " \u00b7 ".join(parts)
     return s.split(" / ")[0] if " / " in s and tw(s, f) > w else s
@@ -360,10 +409,11 @@ def sleek_device(p, r, d, i, vmax, sel, t, dark, st):
     ex = news(d)
     nw = w * .34
     top = y + h / 2 - 28          # the two lines sit on the row's middle, with the bar and the figure, however tall the row
-    a = put(p, x + 66, top + 11, d["name"], fn, t["text"], w=nw)
-    if ex:
-        chip(p, x + 66 + a + 10, top + 10, e.T_(ex), e.font(st, 12), t["warn"], t["warn_bg"], radius=9)
     sub = " · ".join(s for s in (sub_of(d, "device"), d["ip"]) if s)
+    up = top + 11 if sub else y + h / 2 - 10          # no second line: the name sits on the icon's middle (hal-A-R3-03)
+    a = put(p, x + 66, up, d["name"], fn, t["text"], w=nw)
+    if ex:
+        chip(p, x + 66 + a + 10, up - 1, e.T_(ex), e.font(st, 12), t["warn"], t["warn_bg"], radius=9)
     put(p, x + 66, top + 33, sub, f, t["muted"], w=nw)
     bx, bw = x + w * .44, w * .38
     e.box(p, QRectF(bx, y + h / 2 - 3, bw, 6), t["border"], radius=3)
@@ -422,10 +472,11 @@ def sleek_flow(p, r, d, i, vmax, sel, t, dark, st):
         e.dot(p, x + 22, y + h / 2, 5, col)
     fn, f = e.font(st, 14, True), e.font(st, 13)
     put(p, x + 42, y + 8, d["name"], fn, t["text"], w=w * .4)
-    sub = " · ".join(s for s in (d["ip"], sub_of(d, "flow")) if s)
-    put(p, x + 42, y + 28, sub, f, t["muted"], w=w * .4)
+    purpose_put(p, x + 42, y + 28, d, f, t, w * .5, done=False, lead=d["ip"])
     if not d["active"]:
         chip(p, x + w * .5, y + h / 2 - 9, e.T_(d["status"]), e.font(st, 12), t["danger"], t["danger_bg"])
+    elif done_word(d):
+        chip(p, x + w * .56, y + h / 2 - 9, done_word(d), e.font(st, 12), t["muted"], None, t["border"])
     put(p, x + w * .76, cy(r, 13), d.get("dur", ""), f, t["muted"], "r")
     put(p, x + w - 16, cy(r, 14), e.fmt_size(total(d)), e.num_font(st, 14, True), t["text"], "r")
 
@@ -457,7 +508,7 @@ def sleek_remote(p, r, d, i, vmax, sel, t, dark, st):
 
 # ---- Signal: departure board --------------------------------------------------------------------------
 SIG_FR = dict(device=(.04, .23, .10, .25, .14, .14, .10), website=(.04, .30, .17, .22, .12, .15),
-              flow=(.04, .09, .27, .20, .19, .10, .11), remote=(.04, .27, .17, .17, .22, .13))
+              flow=(.04, .09, .26, .25, .17, .09, .10), remote=(.04, .27, .17, .17, .22, .13))
 
 
 def _sig_cols(kind):  # (index, ...) the leading 4% column is the index numeral
@@ -477,6 +528,11 @@ def signal_cols(kind, hide=()):
     return cols, fr
 
 
+def signal_lead(kind, d):
+    """The "#" column's room: only where the rows are numbered (hosts are not; nor connections listed by time)."""
+    return 44 if kind != "remote" and rank_no(d, 0) else 0
+
+
 def signal_row(kind):
     def paint(p, r, d, i, vmax, sel, t, dark, st):
         e = E(); f = e.font(st, 15, True, role="mono"); fm = e.font(st, 13, role="mono")
@@ -489,16 +545,13 @@ def signal_row(kind):
         age = time.time() - d.get("_flash", 0)
         if age < .4:
             e.box(p, r, e.C(t["accent"], .35 * (1 - age / .4)))
-        lead = 44 if kind != "remote" else 0            # hosts have no order to number: "Used by" takes the room
+        lead = signal_lead(kind, d)
         if lead:
             put(p, r.x() + x0, y, rank_no(d, i), f, t["accent"] if sel else t["muted"])
         cols, fr = signal_cols(kind, d.get("_hide", ()))
         for n, ((cid, _l, al), (cx, cw)) in enumerate(zip(cols, widths(fr, w - 2 * x0 - lead))):
             s, raw = val(d, kind, cid)
             xx = r.x() + x0 + lead + (cx if al == "l" else cx + cw - 12)
-            if cid == "dur":
-                e.box(p, QRectF(xx - 60, r.bottom() - 7, 60, 3), t["border"])
-                e.box(p, QRectF(xx - 60, r.bottom() - 7, max(1, 60 * part_of(d.get("secs", 0), d.get("_maxsecs", 1))), 3), t["accent"])
             if cid in ("state", "status"):
                 bad = (not d["active"]) or (kind == "flow" and d["status"] and not d["active"])
                 code = s
@@ -514,8 +567,6 @@ def signal_row(kind):
                 plate = QRectF(xx - bw, r.y() + r.height() / 2 - 11, bw, 22)
                 e.box(p, plate, t["text"])
                 put(p, plate.center().x(), cy(r, 14), num, fn, t["bg"], "c")
-                for hx in (plate.x(), plate.right() - 2):          # the hinge: two notches, clear of the digits
-                    e.box(p, QRectF(hx, plate.center().y() - .5, 2, 2), t["bg"])
             elif cid == "name":
                 put(p, xx, y, short_name(s, f, cw - 12), f, t["text"], w=cw - 12)
             elif cid in ("how", "kind"):
@@ -524,7 +575,8 @@ def signal_row(kind):
                     up_ = s
                 lines = e.wrap(up_, fm, cw - 12) if kind == "flow" else [up_]      # a long purpose takes two lines
                 for k_, line in enumerate(lines):
-                    put(p, xx, y + (16 * k_ - 8 if len(lines) > 1 else 0), line, fm, t["muted"], w=cw - 12, raw=True)
+                    put(p, xx, y + (16 * k_ - 8 if len(lines) > 1 else 0), line, fm,
+                        t["warn"] if kind == "flow" and unencrypted(d) else t["muted"], w=cw - 12, raw=True)
             else:
                 put(p, xx, y, s, fm, t["text"] if cid in ("down", "up", "data", "addr", "dur") else t["muted"], al, cw - 12)
     return paint
@@ -534,7 +586,7 @@ def signal_head(p, w, h, ctx):
     e = E(); t = ctx["t"]; st = ctx["st"]; kind = ctx["kind"]
     e.box(p, QRectF(0, 4, w, h - 8), t["text"])
     f = e.font(st, 12, True, role="mono")
-    rows = ctx["rows"]; lead = 44 if kind != "remote" else 0
+    rows = ctx["rows"]; lead = signal_lead(kind, rows[0] if rows else {})
     cols, fr = signal_cols(kind, rows[0].get("_hide", ()) if rows else ())
     for (cid, lab, al), (cx, cw) in zip(cols, widths(fr, w - 32 - lead)):
         lab = e.T_(ctx["words"].get(cid, lab))
@@ -656,8 +708,10 @@ def atlas_flow(p, r, d, i, vmax, sel, t, dark, st):
         p.setBrush(e.C(t["bg"])); p.setPen(e.pen(t["text"], 1.6)); p.drawEllipse(QPointF(xx, cyy), 4, 4)
     p.setBrush(Qt.NoBrush)
     put(p, (x0 + x1) / 2, r.y() + 6, e.fmt_size(total(d)) + ("  ·  " + d["dur"] if d.get("dur") else ""), e.num_font(st, 12), t["muted"], "c")
-    s = e.T_(d["status"]) if not d["active"] else sub_of(d, "flow")
-    put(p, r.right() - 24, cyy - 8, s, f, t["warn"] if not d["active"] else t["muted"], "r", w * .19, raw=False)
+    if not d["active"]:
+        put(p, r.right() - 24, cyy - 8, e.T_(d["status"]), f, t["warn"], "r", w * .19)
+    else:
+        purpose_put(p, r.right() - 24, cyy - 8, d, f, t, w * .19, "r")
 
 
 def atlas_remote(p, r, d, i, vmax, sel, t, dark, st):
@@ -707,7 +761,8 @@ def scope_device(p, r, d, i, vmax, sel, t, dark, st):
         top += 17 * len(lines)
         put(p, tx, top, e.fmt_size(total(d)), e.num_font(st, 15, True, role="mono"), t["text"], w=tw_)
         put(p, tx, top + 18, d["ip"], f, t["muted"], w=tw_)
-        e.box(p, QRectF(x + 8, y + 8, 7, 7), (t["good"] if on(d) else t["muted"]) if d["active"] else t["warn"])
+        if not (d["active"] and on(d)):
+            e.box(p, QRectF(x + 8, y + 8, 7, 7), t["muted"] if d["active"] else t["warn"])
         return
     rad = min(w * .30, (h - 76) / 2 + 6)
     gx, gy = x + w / 2, y + 22 + rad + 8
@@ -719,23 +774,26 @@ def scope_device(p, r, d, i, vmax, sel, t, dark, st):
         nm = nm.split(" / ")[0]                  # "Su router / puerta de enlace": the first name fits whole, never a cut word
     put(p, x + w / 2, y + h - 40, nm, fnm, t["text"], "c", w - 16)
     put(p, x + w / 2, y + h - 22, d["ip"], f, t["muted"], "c", w - 16)
-    col = (t["good"] if on(d) else t["muted"]) if d["active"] else t["warn"]
-    e.box(p, QRectF(x + 8, y + 8, 7, 7), col)
+    if not (d["active"] and on(d)):
+        e.box(p, QRectF(x + 8, y + 8, 7, 7), t["muted"] if d["active"] else t["warn"])
 
 
 def scope_foot(p, w, h, ctx):
     e = E(); t = ctx["t"]; st = ctx["st"]; f = e.font(st, 12, role="mono")
-    e.box(p, QRectF(0, 4, w, h - 8), t["surf"], t["border"], 1)
     rows = ctx["rows"]; kind = ctx["kind"]
-    pk = e.fmt_size(max([total(d) for d in rows] + [0])) if kind != "website" else "%d" % max([total(d) for d in rows] + [0])
     parts = []                                          # the page head has the counts: only the scale is new here (uns-B-R2-02)
     if bool(rows) and rows[0].get("idle") and kind in ("device", "flow"):
         parts.append(ctx.get("stale") or e.T_("Last seen"))      # nothing is online "now": say how old the reading is
     idle = bool(parts)
     if kind == "flow":                                  # what a full bar stands for: the busiest connection
         parts.append(e.T_("full bar = %s, square-root scale") % e.fmt_size(max(ctx["vmax"], 1)))
-    elif not idle:
-        parts.append("%s %s" % (e.T_("Peak"), pk))
+    elif not idle and kind == "website":
+        parts.append(e.T_("Busiest site: %s") % visits(max([total(d) for d in rows] + [0])))
+    elif not idle and kind == "remote":
+        parts.append(e.T_("Busiest host: %s") % e.fmt_size(max([total(d) for d in rows] + [0])))
+    if not parts:
+        return                                          # nothing to add: no empty box
+    e.box(p, QRectF(0, 4, w, h - 8), t["surf"], t["border"], 1)
     e.text(p, 16, h / 2 - 8, "   |   ".join(parts), f, t["text"], raw=True)
 
 
@@ -760,7 +818,7 @@ def scope_head(p, w, h, ctx):
     e.text(p, 16, h / 2 - 8, s_, f, t["muted"], raw=True)
     if kind == "flow":                                   # the key to the two-sided bars, over their centre line
         cx = w * .48
-        rv, sn = e.T_("Received"), e.T_("Sent")
+        rv, sn = e.T_("Download"), e.T_("Upload")
         e.box(p, QRectF(cx - 18, h / 2 - 4, 12, 8), t["s1"])
         e.text(p, cx - 22, h / 2 - 8, rv, f, t["muted"], "r", raw=True)
         e.box(p, QRectF(cx + 6, h / 2 - 4, 12, 8), t["s2"])
@@ -814,7 +872,11 @@ def scope_flow(p, r, d, i, vmax, sel, t, dark, st):
     if not d["active"]:
         put(p, px, cy(r, 13), d["status"], f, t["warn"], w=pw, raw=False)
     else:
-        put(p, px, cy(r, 13), sub_of(d, "flow"), f, t["warn"] if e.T_("not encrypted") in d.get("cls", "") else t["muted"], w=pw)
+        done = done_word(d)
+        sw = tw(done, f) + 14 if done else 0      # its own word before the duration: the rows are otherwise identical
+        if done:
+            put(p, r.right() - 16 - 64, cy(r, 13), done, f, t["text"], "r")
+        purpose_put(p, px, cy(r, 13), d, f, t, pw + 24 - sw, done=False)
     put(p, r.right() - 16, cy(r, 13), dur, f, t["muted"], "r")
 
 
@@ -822,8 +884,7 @@ def scope_remote(p, r, d, i, vmax, sel, t, dark, st):
     e = E(); x, y, w, h = r.x() + 4, r.y() + 4, r.width() - 8, r.height() - 8
     e.box(p, QRectF(x, y, w, h), t["surf"], t["accent"] if sel else t["border"], 2 if sel else 1)
     f = e.font(st, 13, role="mono")
-    e.box(p, QRectF(x + 10, y + 10, 8, 8), t["good"])
-    put(p, x + 26, y + 6, d["ip"], e.font(st, 14, True, role="mono"), t["text"], w=w - 36)
+    put(p, x + 10, y + 6, d["ip"], e.font(st, 14, True, role="mono"), t["text"], w=w - 20)
     put(p, x + 10, y + 28, d["name"] if d["name"] != d["ip"] else sub_of(d, "remote"), f, t["muted"], w=w - 20)
     segs(p, x + 10, y + h - 20, w - 70, 8, 12, 12 * part_of(total(d), vmax), t["s1"], e.C(t["text"], .15), gap=2)
     put(p, x + w - 10, y + h - 24, e.fmt_size(total(d)), e.num_font(st, 12, role="mono"), t["text"], "r")
@@ -842,7 +903,7 @@ def _glow_path(p, x0, x1, y, frac, t, st, a=1.0, fade=0):
 
 def kind_of(d):
     """A device's picture group from its plain-English class."""
-    c = (d.get("cls") or "").lower()
+    c = (d.get("cls0") or d.get("cls") or "").lower()      # the class itself, not a Beginner's words for it
     for g, words in (("router", ("router", "gateway", "modem")), ("phone", ("phone", "ipad", "tablet", "android")),
                      ("tv", ("tv", "stream", "console", "speaker")), ("printer", ("printer", "scanner")),
                      ("camera", ("camera", "doorbell")), ("computer", ("computer", "pc", "laptop", "mac", "windows", "nas", "server"))):
@@ -877,7 +938,8 @@ def fiber_device(p, r, d, i, vmax, sel, t, dark, st):
     x = r.x() + 20
     e.box(p, QRectF(x, cyy - 14, 34, 28), t["raised"], t["border"], 1.5, radius=6)
     kind_glyph(p, x + 17, cyy, kind_of(d), 20, t["accent"] if on(d) else t["muted"])
-    e.dot(p, x + 40, cyy - 12, 3.5, t["s3"] if on(d) else t["border"])
+    if not (d["active"] and on(d)):                   # the state that differs (uns-B-R3-02)
+        e.dot(p, x + 40, cyy - 12, 3.5, t["border"] if d["active"] else t["warn"])
     fn, f = e.font(st, 14, True), e.font(st, 12)
     put(p, x + 52, cyy - 18, d["name"], fn, t["text"], w=w * .36 - 92)
     put(p, x + 52, cyy + 2, " · ".join(s for s in (d["ip"], news(d) or sub_of(d, "device")) if s), f, t["muted"], w=w * .36 - 92)
@@ -916,7 +978,10 @@ def fiber_flow(p, r, d, i, vmax, sel, t, dark, st):
     e.hline(p, a1, b0, cyy, col, lw, .9 if d.get("open") else .4, None if d.get("open") else [3, 3])
     put(p, (a1 + b0) / 2, cyy - 17, e.fmt_size(total(d)), e.num_font(st, 12), t["muted"], "c")
     put(p, (a1 + b0) / 2, cyy + 4, d.get("dur", ""), e.font(st, 12), t["muted"], "c")
-    put(p, r.right() - 20, cy(r, 13), (e.T_(d["status"]) if not d["active"] else sub_of(d, "flow")), e.font(st, 12), t["warn"] if not d["active"] else t["muted"], "r", pw, raw=False)
+    if not d["active"]:
+        put(p, r.right() - 20, cy(r, 13), e.T_(d["status"]), e.font(st, 12), t["warn"], "r", pw)
+    else:
+        purpose_put(p, r.right() - 20, cy(r, 13), d, e.font(st, 12), t, pw, "r")
 
 
 def fiber_flow_head(p, w, h, ctx):

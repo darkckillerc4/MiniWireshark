@@ -203,6 +203,7 @@ class Board(QtWidgets.QAbstractScrollArea):
         self._aligned = False
         self._shape = None
         self.verticalScrollBar().valueChanged.connect(self._snap)
+        self.below = QtWidgets.QLabel(self); self.below.setAlignment(Qt.AlignCenter); self.below.hide()
 
     # --- skins -----------------------------------------------------------
     def skin(self):
@@ -273,9 +274,12 @@ class Board(QtWidgets.QAbstractScrollArea):
         full = self.viewport().height() + self._pad
         pad = 0
         if self.total > full + 4 and not any(c[1]["kind"] == "detail" for c in cells):
-            fit = max([c[0].bottom() for c in cells if c[0].bottom() <= full] or [0])
+            said = 20 if self.view == "alerts" else 0           # the line that says how many alerts are below
+            fit = max([c[0].bottom() for c in cells if c[0].bottom() <= full - said] or [0])
             if fit > 0.5 * full and 2 <= full - fit < min(220, 0.45 * full):
                 pad = int(full - fit)
+            elif said and full > 3 * said:
+                pad = said
         if pad != self._pad:
             self._pad = pad
             self.setViewportMargins(0, 0, 0, pad)
@@ -293,7 +297,24 @@ class Board(QtWidgets.QAbstractScrollArea):
             self._shape = shape
             self._keep_selected()
         self._place_inline()
+        self._say_below()
         self.viewport().update()
+
+    def _say_below(self):
+        """brutal-R3-04: empty room under the last whole alert read as the end of the list, with a warning below it."""
+        if self.view != "alerts":
+            return
+        end = self.verticalScrollBar().value() + self.viewport().height()
+        n = sum(1 for r, en in self.cells if en["kind"] in ("row", "group") and r.bottom() > end + .5)
+        if not n or self._pad < 16:
+            self.below.hide()
+            return
+        e, _style, _dark, t = look()
+        if e is not None:
+            self.below.setStyleSheet("background:%s;color:%s;" % (t["bg"], t["muted"]))
+        self.below.setText(T("%d more below") % n + "  \u2193")
+        self.below.setGeometry(self.viewport().x(), self.viewport().geometry().bottom() + 1, self.viewport().width(), self._pad)
+        self.below.show(); self.below.raise_()
 
     def _keep_selected(self):
         i = next((n for n, (_r, en) in enumerate(self.cells) if en.get("key") == self.cur and en["kind"] in ("row", "group")), None)
@@ -327,6 +348,7 @@ class Board(QtWidgets.QAbstractScrollArea):
 
     def scrollContentsBy(self, dx, dy):
         self._place_inline()
+        self._say_below()
         self.viewport().update()
 
     def resizeEvent(self, ev):

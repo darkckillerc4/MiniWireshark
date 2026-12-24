@@ -6476,7 +6476,8 @@ def n7_health_words(win):
             win.goto("health"); pump(400)
             v = win.tabs["health"]; b = v.run
             img = b.grab().toImage()
-            if not b.isEnabled() and len({img.pixelColor(img.width() // 2, y).name() for y in (0, 1, img.height() // 4)}) < 2:
+            if not b.isEnabled() and not any(len({img.pixelColor(x, y).name() for y in (0, 1, img.height() // 4)}) > 1
+                                             for x in range(img.width() // 3, img.width() // 3 + 16)):    # a dashed edge
                 fail(f"{style}/health: the disabled Run checks now has no edge")
         if HS.Fiber().rh({"kind": "group"}, 800, None) < 60:
             fail("Fiber/health: the folded Fine row sits inside Needs attention with no break")
@@ -6659,6 +6660,464 @@ def p2_checks(win):
             f(win)
 
 
+def _q3_said(win, view, idx, width=1000):
+    """(text, colour) of everything row `idx` of a list view writes when painted `width` px wide."""
+    import mw_qt_tabs_lists_paint as L
+    import mw_qt_tabs_devices as devs
+    spec = devs.spec_of(view.kind); eng = L.E(); style = devs.look()[1]
+    d = view.rows_now[idx]; said, orig = [], eng.text
+
+    def text(p, x, y, s_, f, col, *a, **k):
+        said.append((str(s_), QtGui.QColor(col).name()))
+        return orig(p, x, y, s_, f, col, *a, **k)
+    img = QtGui.QImage(width, spec.h, QtGui.QImage.Format_ARGB32); p = QtGui.QPainter(img)
+    eng.text = text
+    pal = eng.palette(style, qa.is_dark(win) if hasattr(qa, "is_dark") else cfg.get("appearance.theme") == "Dark")
+    try:
+        spec.paint(p, QtCore.QRectF(0, 0, width, spec.h), d, idx, view._vmax, False, pal, False, style)
+    finally:
+        eng.text = orig; p.end()
+    return said, pal
+
+
+def q3_open(win):
+    """dvz-C-R3-01: the head, the Root foot and the rows mean one thing by "open"; usr-adv-R3-01: every look says
+    "Finished" on an ended connection; usr-adv-R3-06: "not encrypted" has its word and its colour; brutal-R2-06: an open
+    connection's "Open for" runs to now."""
+    import mw_qt_tabs_lists_paint as L
+    import mw_qt_tabs_lists_paint2 as L2
+    eng = qa.load_style_engine()
+    flows = [f for f in win.model.flows.all_flows() if not (f.remote_port == 53 and not f.remote_public)]
+    was = [(f.closed, f.encrypted, f.first_seen, f.last_seen) for f in flows]
+    try:
+        def stage():                    # again per look: the demo goes on closing and filling connections
+            for n, f in enumerate(flows):
+                f.closed = bool(n % 2)
+                if n < 2:
+                    f.first_seen, f.last_seen = time.time() - 75, time.time() - 74.9
+                if n < 4:
+                    f.encrypted = "no"
+        for style, theme, *ux in LOOKS:
+            if not style:
+                continue                    # Legacy's list is classic_pack's: it prints State in a column of its own
+            n4_look(win, style, theme, ux)
+            win.resize(1024, 700); win.goto("connections"); pump(150)
+            v = win.tabs["connections"]; stage(); v.rebuild()
+            rows = v.rows_now; tag = f"{style}/connections"
+            open_n = sum(1 for d in rows if L.is_open(d))
+            head = v.headline(rows)[1]
+            if not head.startswith(qa.T("%d open right now") % open_n):
+                fail(f"{tag}: the head says {head!r}, {open_n} rows are open")
+            if style == "Root":
+                heard, orig = [], eng.text
+                eng.text = lambda p, x, y, s_, *a, **k: (heard.append(str(s_)), orig(p, x, y, s_, *a, **k))[1]
+                img = QtGui.QImage(1000, 60, QtGui.QImage.Format_ARGB32); p = QtGui.QPainter(img)
+                try:
+                    L2.root_foot(p, 1000, 60, dict(t=eng.palette(style, True), st=style, rows=rows, kind="flow", noun=v.noun[1]))
+                finally:
+                    eng.text = orig; p.end()
+                if not any((qa.T("%d open right now") % open_n) in s_ for s_ in heard):
+                    fail(f"{tag}: the foot says {heard[:1]}, the head {open_n} open")
+            done = next((i for i, d in enumerate(rows) if L.done_word(d)), None)
+            clear = next((i for i, d in enumerate(rows) if L.unencrypted(d) and d["active"]), None)
+            if done is None or clear is None:
+                fail(f"{tag}: no finished or no unencrypted row, so nothing was checked")
+                continue
+            said, _pal = _q3_said(win, v, done)
+            words = " ".join(s_ for s_, _c in said).lower()
+            if qa.T("Finished").lower() not in words and not (style == "Phosphor" and "hangup" in words):
+                fail(f"{tag}: a finished row does not say so: {words!r}")
+            said, pal = _q3_said(win, v, clear)
+            bare = qa.T("not encrypted")
+            warn = [c for s_, c in said if bare in s_ or s_ in bare.split()]
+            if not warn:
+                fail(f"{tag}: the unencrypted row lost its word: {[s_ for s_, _c in said]}")
+            elif QtGui.QColor(pal["warn"]).name() not in warn:
+                fail(f"{tag}: 'not encrypted' is painted {warn}, not the warning colour")
+            old = next((d for d in rows if d["key"] == flows[0].fid), None)
+            if old and old["secs"] < 74.5:
+                fail(f"{tag}: open for 75 s, the row says {old['dur']!r}")
+    finally:
+        for f, (c, enc, a, b) in zip(flows, was):
+            f.closed, f.encrypted, f.first_seen, f.last_seen = c, enc, a, b
+        win.tabs["connections"].rebuild()
+
+
+def q3_alerts_small(win):
+    """sizes-R3-03, brutal-R3-04: at the smallest window the chosen alert's row is whole, the sheet ends inside the page,
+    and alerts below the list's edge are counted in a line."""
+    for style, theme, *ux in LOOKS:
+        n4_look(win, style, theme, ux)
+        for w, h in ((880, 560), (1024, 700)):
+            win.resize(w, h); win.goto("dash"); pump(100); win.goto("alerts"); pump(700); win.resize(w, h); pump(300)
+            v = win.tabs["alerts"]; lst = v.list; tag = f"{style or 'Legacy'}/{w}x{h}/alerts"
+            r = next((c[0] for c in lst.cells if c[1].get("key") == lst.cur and c[1]["kind"] == "row"), None)
+            if r is None:
+                fail(f"{tag}: no chosen alert, so nothing was checked")
+                continue
+            top = r.top() - lst.verticalScrollBar().value()
+            if top < -1 or top + r.height() > lst.viewport().height() + 1:
+                fail(f"{tag}: the chosen alert's row {top:.0f}+{r.height():.0f} is not whole in a list {lst.viewport().height()} high")
+            card = v.card
+            if v._place != "inline" and card.isVisible():
+                if card.mapTo(v, QtCore.QPoint(0, card.height())).y() > v.height() + 1:
+                    fail(f"{tag}: the sheet runs under the page's foot")
+                for b in (card.primary, card.more):
+                    if b.isVisible() and b.mapTo(card, QtCore.QPoint(0, b.height())).y() > card.height() + 1:
+                        fail(f"{tag}: the button {b.text()!r} is cut")
+            end = lst.verticalScrollBar().value() + lst.viewport().height()
+            hidden = sum(1 for c, e in lst.cells if e["kind"] in ("row", "group") and c.bottom() > end + .5)
+            want = qa.T("%d more below") % hidden if hidden else ""
+            said = lst.below.text() if lst.below.isVisible() else ""
+            if hidden and v._place != "inline" and not said.startswith(want):
+                fail(f"{tag}: {hidden} rows are below the list and it says {said!r}")
+
+
+def q3_map_small(win):
+    """sizes-R3-01/02: at the smallest window the drawing keeps its least height (the page scrolls) and no words cross."""
+    import mw_qt_tabs_net_map as maps
+    for style, theme, *ux in LOOKS:
+        n4_look(win, style, theme, ux)
+        win.resize(880, 560); win.goto("dash"); pump(100); win.goto("map"); pump(600); win.resize(880, 560); pump(400)
+        v = win.tabs["map"]; tag = f"{style or 'Legacy'}/880x560/map"
+        if v.canvas.height() < getattr(maps, "LOW", 360):
+            fail(f"{tag}: the drawing is squeezed into {v.canvas.height()} px")
+        had = len(fails)
+        overlap_checks(win, tag, "map")
+        fails[had:] = [f_ for f_ in fails[had:] if "scroll area" not in f_]      # the fold of a drawing that scrolls
+
+
+def q3_map_words(win):
+    """dvz-C-R3-03/04, usr-beg-R3-05, hal-C-R3-02: a NAS is not smart home; off looks off; "lines are logical" only over
+    lines; Root's flagged rows keep their words."""
+    import mw_qt_tabs_net_map as maps
+    if maps.GROUPS.get("nas") != "storage" or maps.GROUPS.get("unknown", "other") != "other":
+        fail(f"map groups: nas={maps.GROUPS.get('nas')!r}")
+    for style, theme, *ux in LOOKS:
+        n4_look(win, style, theme, ux)
+        tag = f"{style or 'Legacy'}/map"
+        said = {}; orig = win.set_head
+        win.set_head = lambda key, title, msg="", *a: (said.__setitem__(key, str(msg)), orig(key, title, msg, *a))[1]
+        try:
+            win.resize(1024, 700); win.goto("dash"); pump(100); win.goto("map"); pump(700)
+            win.tabs["map"].reset(); win.tabs["map"].refresh(); pump(100)
+        finally:
+            del win.set_head
+        lines = maps.T("Lines are logical: they show who uses the router, not the cables.")
+        if win.tabs["map"].canvas.nodes and (" ".join(lines.split()) in " ".join(said.get("map", "").split())) == (style == "Root"):
+            fail(f"{tag}: the lines sentence is {'said over a list' if style == 'Root' else 'missing'}: {said.get('map')!r}")
+        win.goto("health"); pump(500)
+        run = win.tabs["health"].run; css = run.styleSheet()
+        if not run.isEnabled() and not ("dashed" in css and "color:" in css):
+            fail(f"{tag}: the disabled Run checks now is not drawn as off: {css!r}")
+
+
+def q3_join_fold(win):
+    """usr-beg-13: joins that arrive before the warning still fold once it is there, in Beginner."""
+    v = win.tabs["alerts"]
+    was = win.beginner_mode; saved = (set(v._open_groups), set(v._auto))
+    rows = [dict(kind="row", tgt="none", title="t", who="", meaning="", conf="", status="", key=f"j{i}", sev="INFO", akind="new_device", ack=False, ts=i, when="now") for i in range(6)]
+    warn = dict(kind="row", tgt="none", title="t", who="", meaning="", conf="", status="", key="w", sev="WARNING", akind="port_scan", ack=False, ts=9, when="now")
+    try:
+        win.beginner_mode = True; v._open_groups, v._auto = set(), set()
+        v._entries([dict(r) for r in rows])
+        out = v._entries([dict(warn)] + [dict(r) for r in rows])
+        if any(e["kind"] == "row" and e["key"].startswith("j") for e in out):
+            fail("alerts: a Beginner with a warning still reads every join under the group row")
+    finally:
+        win.beginner_mode = was; v._open_groups, v._auto = saved
+
+
+def q3_share_other(win):
+    """brutal-R3-03 and the ruling: an "Other" over half is never drawn under fewer than five named parts."""
+    import mw_qt_tabs_devices as devs
+    tot = [(f"s{i}", v) for i, v in enumerate((17, 11, 11, 11, 11, 11, 10, 9, 9))]
+    for room in (2, 3, 4, 5):
+        c = dict(all=tot, whole=100)
+        if devs._fold(c, room) and c["tot"][-1][1] > 50:
+            fail(f"share band: room for {room} draws Other at {c['tot'][-1][1]} %")
+    c = dict(all=tot, whole=100)
+    if not devs._fold(c, 6) or len(c["tot"]) != 6:
+        fail("share band: with room for six, five parts and Other are not drawn")
+
+
+def q3_purpose(win):
+    """usr-adv-R3-02: the unencrypted FTP row keeps the protocol's name beside the warning."""
+    from mw_qt_tabs_net_map import T as maps_T
+    for style, theme, *ux in LOOKS:
+        if not style:
+            continue
+        n4_look(win, style, theme, ux)
+        for w, h in ((1024, 700), (1440, 900)):
+            win.resize(w, h); win.goto("connections"); pump(150)
+            v = win.tabs["connections"]; v.rebuild()
+            d = dict(v.rows_now[0], cls=maps_T("File transfer (FTP)") + " \u00b7 " + maps_T("not encrypted"), name="192.168.50.20")
+            v.rows_now = [d] + v.rows_now[1:]; i = 0
+            said, _pal = _q3_said(win, v, i, max(300, v.list.viewport().width()))
+            words = " ".join(s_ for s_, _c in said)
+            if "FTP" not in words:
+                fail(f"{style}/{w}/connections: the FTP row lost its protocol: {words!r}")
+
+
+
+
+def q3_health_form(win):
+    """hal-B-R3-01: Studio's Health is its own composition (one rack unit per check, full width), not Scope's card grid."""
+    for style, theme, *ux in LOOKS:
+        if style != "Studio":
+            continue
+        n4_look(win, style, theme, ux)
+        win.resize(1440, 900); win.goto("dash"); pump(100); win.goto("health"); pump(700)
+        lst = win.tabs["health"].list
+        rows = [r for r, e in lst.cells if e["kind"] == "row"]
+        narrow = sum(1 for r in rows if r.width() < .9 * lst.viewport().width())
+        if not rows or narrow:
+            fail(f"{style}/health: {narrow} of {len(rows)} checks are cards in a grid, not units of the rack")
+
+
+def q3_share(win):
+    """hal-C-R3-04, fed-C-R3-02: a share row is no taller than a row above it; usr-adv-R3-04: no two parts read the same;
+    fed-C-R3-03, uns-C-R3-04: Root has no sub-lines; dvz-B-R3-09: no second share chart under Blueprint's devices;
+    uns-C-R3-01: the total is not said again in the sentence of a look that draws it."""
+    eng = qa.load_style_engine()
+    for style, theme, *ux in LOOKS:
+        if not style:
+            continue
+        n4_look(win, style, theme, ux)
+        win.resize(2560, 1440)
+        for name in ("devices", "websites", "remote", "connections"):
+            win.goto(name); pump(400)
+            v = win.tabs[name]; tag = f"{style}/{name}"
+            band = getattr(v, "_gap", None)
+            if v.totals.isVisible() and (style == "Phosphor" or style == "Root" and name == "devices" or style == "Blueprint" and name == "websites"):
+                said = v.totals.text()
+                if name == "devices" and qa.mw._human_bytes(sum(d["up"] + d["down"] for d in v.rows_now)) in said or \
+                        name == "websites" and str(sum(d.get("req", 0) for d in v.rows_now)) in said.split():
+                    fail(f"{tag}: the sentence says the total again: {said!r}")
+            if not band or not band.isVisible():
+                continue
+            heard, orig = [], eng.text
+            eng.text = lambda p, x, y, s_, *a, **k: (heard.append((x, y, str(s_))), orig(p, x, y, s_, *a, **k))[1]
+            try:
+                band.grab()
+            finally:
+                eng.text = orig
+            if style == "Blueprint" and name == "devices" and heard:
+                fail(f"{tag}: a second share chart under the share column")
+            if style == "Root" and any(s_.startswith("`- ") or s_.startswith(qa.T("Used by")) for _x, _y, s_ in heard):
+                fail(f"{tag}: a share row has a sub-line")
+            if style in ("Root", "Studio", "Blueprint", "Phosphor", "Sleek") and heard:
+                col = {}
+                for x, y, s_ in heard:
+                    if s_.endswith("%"):
+                        col.setdefault(round(x), []).append(y)
+                ys = sorted(max(col.values(), key=len)) if col else []
+                gap = max([b - a for a, b in zip(ys, ys[1:])] + [0])
+                if len(ys) > 2 and gap > max(v.cell.height(), 46) + 2:
+                    fail(f"{tag}: share rows {gap:.0f} px apart, the list's are {v.cell.height()}")
+    for style, theme, *ux in LOOKS:                     # sizes-17: at 2560 the rack's frame closes on its tiles
+        if style not in ("Studio", "Scope"):
+            continue
+        n4_look(win, style, theme, ux)
+        win.resize(2560, 1440); win.goto("devices"); pump(700)
+        lst = win.tabs["devices"].list
+        low = max((lst.visualRect(lst.model().index(i, 0)).bottom() for i in range(lst.model().rowCount())), default=0)
+        if low and lst.viewport().height() - low > 60:
+            fail(f"{style}/devices: {lst.viewport().height() - low} px of empty frame under the tiles")
+    parts, _s = sys.modules["mw_qt_tabs_devices"].share_parts(
+        "flow", [dict(name="h", ip=i, cls="", up=1, down=n) for i, n in (("a", 3), ("b", 2), ("a", 1))], eng)
+    if sorted(n for n, _v in parts) != ["h \u00b7 a", "h \u00b7 b"]:
+        fail(f"connections share: parts read {[n for n, _v in parts]}")
+
+
+def q3_list_marks(win):
+    """uns-B-R3-02 marks only for what differs; dvz-B-R3-11 no "Peak"; uxp-C-R3-03 Phosphor states in the filter's words;
+    fed-C-R3-04 Data for a Beginner; uxp-B-R3-02 the lookups toggle says Show; uxp-A-R3-03 Swiss says where it sorts;
+    uxp-C-R3-02 a guess keeps its words while they fit."""
+    import mw_qt_tabs_lists_paint as L
+    eng = qa.load_style_engine()
+
+    def heard(v, beg=False):
+        out, orig = [], eng.text
+        eng.text = lambda p, x, y, s_, *a, **k: (out.append(str(s_)), orig(p, x, y, s_, *a, **k))[1]
+        try:
+            v.grab()
+        finally:
+            eng.text = orig
+        return out
+    for style, theme, *ux in LOOKS:
+        if style not in ("Scope", "Phosphor", "Swiss", "Root"):
+            continue
+        n4_look(win, style, theme, ux, beg=style == "Phosphor")
+        win.resize(1440, 900)
+        if style == "Scope":
+            win.goto("devices"); pump(600)
+            if any(s_.startswith(qa.T("Peak")) for s_ in heard(win.tabs["devices"])):
+                fail("Scope/devices: the foot repeats the head as a Peak")
+        win.goto("connections"); pump(600)
+        v = win.tabs["connections"]
+        if style == "Phosphor":
+            words = " ".join(heard(v))
+            if "CONNECT " in words + " " or "HANGUP" in words:
+                fail("Phosphor/connections: modem words for the states the filter calls Open and Finished")
+            win.goto("websites"); pump(500)
+            if qa.T("Data").upper() not in heard(win.tabs["websites"]):
+                fail("Phosphor/websites: a Beginner has no Data column")
+        if style == "Swiss" and v.sort.parentWidget().field_label.text() != qa.T("Sort within device:"):
+            fail(f"Swiss/connections: the sort is labelled {v.sort.parentWidget().field_label.text()!r}")
+        if style == "Scope" and v.dns.short != qa.T("Show lookups"):
+            fail(f"Scope/connections: the toggle is a bare {v.dns.short!r}")
+    f = eng.font("Signal", 13)
+    full = qa.T("Possibly %s") % "NAS (network storage)"
+    want = qa.T("Possibly %s") % "NAS"
+    got = L.clue_fit(full, f, L.tw(want, f) + 4)
+    if got != want:
+        fail(f"clue_fit: {full!r} in the room of {want!r} reads {got!r}")
+
+
+def q3_health_idle(win):
+    """usr-beg-R3-12: before anything was read the Health page offers Start watching and the demo, and says "not checked" once."""
+    for style, theme, *ux in LOOKS:
+        if not style:
+            continue
+        n4_look(win, style, theme, ux, beg=True)
+        win.resize(1024, 700); win.goto("health"); pump(400)
+        v = win.tabs["health"]; was = win.ctl.data_mode; age = getattr(win, "last_reading_age", None)
+        try:
+            win.ctl.data_mode = "idle"; win.last_reading_age = lambda: None; v.reset(); v.refresh(); pump(150)
+            if win.is_live():
+                fail(f"{style}/health: could not stage the idle page")
+            elif not (v.start.isVisible() and v.demo.isVisible()):
+                fail(f"{style}/health: idle, and no Start watching and Try Demo Mode")
+            elif any(e.get("detail") for _r, e in v.list.cells if e["kind"] == "row"):
+                fail(f"{style}/health: idle, every row repeats why it was not checked")
+        finally:
+            win.ctl.data_mode = was; win.last_reading_age = age; v.reset(); v.refresh()
+
+
+def q3_small_bits(win):
+    """fed-A-R3-02: Swiss's alerts line counts notices, never "other"; uns-C-R3-03: Root's map does not list its alerts twice;
+    dvz-A-R3-06: a key entry under a share bar is read whole."""
+    eng = qa.load_style_engine()
+    for style, theme, *ux in LOOKS:
+        if style not in ("Swiss", "Root", "Signal / Voltage"):
+            continue
+        n4_look(win, style, theme, ux)
+        win.resize(1440, 900)
+        heard, orig = [], eng.text
+        said = {}; head = win.set_head
+        win.set_head = lambda key, title, msg="", *a: (said.__setitem__(key, str(msg)), head(key, title, msg, *a))[1]
+        eng.text = lambda p, x, y, s_, *a, **k: (heard.append(str(s_)), orig(p, x, y, s_, *a, **k))[1]
+        try:
+            if style == "Swiss":
+                win.goto("dash"); pump(100); win.goto("alerts"); pump(600)
+                win.tabs["alerts"].reset() if hasattr(win.tabs["alerts"], "reset") else None
+                win.tabs["alerts"].refresh(); pump(100)
+                if said.get("alerts", "").startswith(qa.T("%d other notices.").split("%d")[1].strip()) or \
+                        qa.T("%d other notices.").split("%d")[1].strip() in said.get("alerts", ""):
+                    fail(f"Swiss/alerts: the head says {said.get('alerts')!r} over a warning mark")
+            elif style == "Root":
+                win.goto("map"); pump(700); win.tabs["map"].grab()
+                if any("grep" in s_ for s_ in heard):
+                    fail("Root/map: the open alerts are listed a second time under the legend")
+            else:
+                win.goto("websites"); pump(600)
+                band = getattr(win.tabs["websites"], "_gap", None)
+                heard.clear()
+                if band and band.isVisible():
+                    band.grab()
+                    cut = [s_ for s_ in heard if "\u2026" in s_]
+                    if cut:
+                        fail(f"Signal/websites: the key is cut: {cut}")
+        finally:
+            eng.text = orig; del win.set_head
+
+
+def q3_blueprint_block(win):
+    """uns-B-R3-04: no empty cell in the title block; usr-beg-20: no "How we know" column that says one thing on every row."""
+    eng = qa.load_style_engine()
+    for style, theme, *ux in LOOKS:
+        if style != "Blueprint":
+            continue
+        n4_look(win, style, theme, ux)
+        win.resize(1440, 900); win.goto("websites"); pump(600)
+        v = win.tabs["websites"]
+        heard, orig = [], eng.text
+        eng.text = lambda p, x, y, s_, *a, **k: (heard.append(str(s_)), orig(p, x, y, s_, *a, **k))[1]
+        try:
+            v.foot.grab(); v.cols.grab()
+        finally:
+            eng.text = orig
+        if qa.T("Schedule") in heard or qa.T("Summary") in heard:
+            fail("Blueprint/websites: the title block has a cell with nothing in it")
+        if len({d["cls"] for d in v.rows_now}) == 1 and qa.T("How we know") in heard:
+            fail("Blueprint/websites: \"How we know\" is a column of one repeated phrase")
+
+
+def q3_swiss_width(win):
+    """dvz-A-R3-05, imp-A-R3-04: Swiss's device and host lists, their sheet and their share band end together."""
+    for style, theme, *ux in LOOKS:
+        if style != "Swiss":
+            continue
+        n4_look(win, style, theme, ux)
+        win.resize(2560, 1440)
+        for name in ("devices", "remote"):
+            win.goto(name); pump(500)
+            v = win.tabs[name]
+            if v.list.width() > 1232 or v.width() > 1232 and v.list.width() < 1200:
+                fail(f"Swiss/{name}: the sheet is {v.list.width()} px wide, its rows stop at 1216")
+        win.resize(1024, 700); win.goto("devices"); pump(400)
+        if win.tabs["devices"].layout().contentsMargins().right():
+            fail("Swiss/devices: the margin of a wide window stayed in a narrow one")
+
+
+def q3_plain_kinds(win):
+    """usr-beg-06: a Beginner's device list says no "NAS" and no "IoT"."""
+    eng = qa.load_style_engine()
+    for style, theme, *ux in LOOKS:
+        if not style:
+            continue
+        n4_look(win, style, theme, ux, beg=True)
+        win.resize(1440, 900); win.goto("devices"); pump(500)
+        v = win.tabs["devices"]
+        heard, orig = [], eng.text
+        eng.text = lambda p, x, y, s_, *a, **k: (heard.append(str(s_)), orig(p, x, y, s_, *a, **k))[1]
+        try:
+            v.list.viewport().grab()
+        finally:
+            eng.text = orig
+        bad = [s_ for s_ in heard if re.search(r"\bNAS\b|\bIoT\b", s_) and "family-nas" not in s_.lower()]
+        if bad:
+            fail(f"{style}/devices: a Beginner reads {bad[:2]}")
+
+
+def q3_small_views(win):
+    """The smallest window (880x560): nothing on top of anything on Devices, Health, Websites, Connections and hosts."""
+    for style, theme, *ux in LOOKS:
+        if not style:
+            continue
+        n4_look(win, style, theme, ux)
+        win.resize(880, 560)
+        for name in ("devices", "health", "websites", "connections", "remote"):
+            win.goto(name); pump(400); win.resize(880, 560); pump(150)
+            had = len(fails)
+            overlap_checks(win, f"{style}/880x560/{name}", name)
+            fails[had:] = [f_ for f_ in fails[had:] if "scroll area" not in f_]          # lists that scroll
+
+
+Q3_CHECKS = [q3_open, q3_alerts_small, q3_map_small, q3_map_words, q3_join_fold, q3_share_other, q3_purpose, q3_health_form, q3_share, q3_list_marks, q3_health_idle, q3_small_bits, q3_blueprint_block, q3_swiss_width, q3_plain_kinds, q3_small_views]
+
+
+def q3_checks(win):
+    """MW_Q3_ONLY=1 (MW_Q3_PICK=q3_x,q3_y narrows)."""
+    for f in Q3_CHECKS:
+        if not os.environ.get("MW_Q3_PICK") or f.__name__ in os.environ["MW_Q3_PICK"].split(","):
+            try:
+                f(win)
+            except Exception as e:                   # noqa: BLE001
+                fail(f"{f.__name__} raised {e!r}")
+
+
 def n4_connections(win):
     """usr-adv-14/16: the search box shows its whole hint; Status and Sort never leave one of them alone on a line;
     Classic's Purpose cell keeps "not encrypted" when it has to cut."""
@@ -6835,6 +7294,10 @@ def check(win):
         o1_checks(win)
         app.quit()
         return
+    if os.environ.get("MW_Q3_ONLY"):
+        q3_checks(win)
+        app.quit()
+        return
     if os.environ.get("MW_N7_ONLY"):
         pump(int(float(os.environ.get("MW_SETTLE", "0")) * 1000))
         n7_checks(win)
@@ -6989,6 +7452,7 @@ def check(win):
     for f in N2_CHECKS:
         f(win)
     n7_checks(win)
+    q3_checks(win)
     o1_checks(win)
     p1_checks(win)
     p2_checks(win)

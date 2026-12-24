@@ -6,7 +6,7 @@ Not one of them reuses the Alerts row: Health is a panel of readings, not a list
 import sys
 
 from PySide6.QtGui import QFontMetricsF
-from PySide6.QtCore import QRectF, Qt
+from PySide6.QtCore import QPointF, QRectF, Qt
 
 from mw_qt_app import T, labelled
 
@@ -72,7 +72,7 @@ class Base(B().Skin):
         x = r.x() + 12
         ink.sev(x, r.y() + 17, "unknown", False, 14)
         ink.tx(x + 22, r.y() + 8, e["title"], 13, t["text"] if self.compact_idle != "card" else t["muted"], False, mono, w=r.width() - 48)
-        ink.tx(x + 22, r.y() + 28, T("Was fine at the last check") if e.get("last") else T("Never checked"), 12, t["muted"], False, mono, w=r.width() - 48)
+        ink.tx(x + 22, r.y() + 28, "" if e.get("never") else T("Was fine at the last check") if e.get("last") else T("Never checked"), 12, t["muted"], False, mono, w=r.width() - 48)
 
     def nlines(self, board, e, px, w, n=2, role=None):
         eng, style, _d, _t = B().look()
@@ -154,14 +154,20 @@ class Signal(Base):
     compact_idle = 'mono'
     m, gap, head_h, top = 0, 0, 30, 28
 
+    def found_at(self, W):
+        """Where "what we found" starts, and the room for a check's name before it."""
+        x = 480 if W >= 1200 else 400
+        return x, x - 180
+
     def rh(self, e, cw, board):
-        tl = len(self.wrapped(None, e["title"], 15, 220, 2, None, True))
-        return 24 + 20 * max(1, self.nlines(board, e, 13, cw - 330), tl) + (22 if tail(e) else 0)
+        x, tw_ = self.found_at(cw)
+        tl = len(self.wrapped(None, e["title"], 15, tw_, 2, None, True))
+        return 24 + 20 * max(1, self.nlines(board, e, 13, cw - x + 70), tl) + (22 if tail(e) else 0)
 
     def decor(self, ink, board, W, H):
         t = ink.t
         ink.rect(QRectF(0, 0, W, 28), t["text"])
-        for x, s in ((18, T("STATUS")), (170, T("CHECK")), (400, T("WHAT WE FOUND"))):
+        for x, s in ((18, T("STATUS")), (170, T("CHECK")), (self.found_at(W)[0], T("WHAT WE FOUND"))):
             ink.tx(x, 6, s, 12, t["bg"], True, "mono")
 
     def head_paint(self, ink, r, e, st):
@@ -170,29 +176,29 @@ class Signal(Base):
         ink.tx(18, r.y() + 7, e["title"].upper(), 13, t["text"], True, "mono")
 
     def row_paint(self, ink, r, e, st):
-        t = ink.t; c = col(ink, e); W = st.W
+        t = ink.t; W = st.W
         if st.sel:
             ink.rect(QRectF(0, r.y(), W, r.height()), t["select"], None, 1, 0, 0.35)
         ink.hl(0, W, r.bottom() - .5, t["text"], 1, .3)
-        ink.rect(QRectF(0, r.y() + 1, 8, r.height() - 2), c)
         ink.sev(20, r.y() + 20, e["sev"], False, 16)
         ink.tx(44, r.y() + 12, word(e).upper(), 12, t["text"], True, "mono", w=116)
-        self.multi(ink, 170, r.y() + 10, self.wrapped(None, e["title"], 15, 220, 2, None, True), 15, t["text"], 20, True)
-        h = ink.para(400, r.y() + 12, e["detail"], 13, t["text"], W - 420, 3)
+        x, tw_ = self.found_at(W)
+        self.multi(ink, 170, r.y() + 10, self.wrapped(None, e["title"], 15, tw_, 2, None, True), 15, t["text"], 20, True)
+        h = ink.para(x, r.y() + 12, e["detail"], 13, t["text"], W - x - 20, 3)
         if tail(e):
-            ink.tx(400, r.y() + 14 + h, labelled(T("What to do"), e["todo"]), 13, t["text"], True, w=W - 420)
+            ink.tx(x, r.y() + 14 + h, labelled(T("What to do"), e["todo"]), 13, t["text"], True, w=W - x - 20)
 
 
 # ---------------------------------------------------------------- Atlas: a gazetteer under double rules
 class Atlas(Base):
-    m, gap, head_h, top = 22, 0, 38, 8
+    m, gap, head_h, top = 10, 0, 38, 8          # the rows' words start under the page head's (imp-A-19)
 
     def rh(self, e, cw, board):
         return 36 + 18 * max(1, len(self.wrapped(None, e["detail"], 13, cw - 20, 3, "serif"))) + (20 if tail(e) else 0)
 
     def head_paint(self, ink, r, e, st):
         t = ink.t
-        ink.tx(r.x(), r.y() + 12, e["title"].upper(), 12, t["text"], True, "serif")
+        ink.tx(r.x() + 6, r.y() + 12, e["title"].upper(), 12, t["text"], True, "serif")
         ink.hl(r.x(), r.right(), r.bottom() - 4, t["text"], 1.5); ink.hl(r.x(), r.right(), r.bottom() - 1, t["text"], .8)
 
     def row_paint(self, ink, r, e, st):
@@ -428,47 +434,53 @@ class Blueprint(Base):
                 ink.tx(c[fi] + 8, r.y() + 12 + 18 * max(1, len(tl), len(dl)), labelled(T("What to do"), e["todo"]), 13, t["text"], True, w=c[fi + 1] - c[fi] - 14)
 
 
-# ---------------------------------------------------------------- Studio: channel meters
-class Studio(Tally, Base):
+# ---------------------------------------------------------------- Studio: a patch bay, one rack unit per check
+class Studio(Base):
     compact_idle = 'card'
-    """A channel strip per check: a horizontal meter with a three-step scale (OK / CHECK / FIX) and the lit step."""
-    m, gap, head_h, minw = 16, 10, 28, 380
+    """A rack of one-unit channels (hal-B-R3-01: not Scope's card grid): each check is a full-width unit with screw
+    holes at its ears, its lamp and name on the label strip at the left, what was found on the right."""
+    m, gap, head_h, minw = 16, 3, 34, 100000          # one unit per row, whatever the width
+    EAR = 22
 
     def span(self, e):
-        return loud(e)
+        return True
+
+    def _split(self, cw):
+        return int(max(170, min(280, cw * .28)))       # the label strip
 
     def _ls(self, e, cw):
-        W = cw - 24
-        return (self.wrapped(None, e["title"], 13, W - 40, 2, None, True), self.wrapped(None, e["detail"], 12, W, 3),
-                self.wrapped(None, labelled(T("What to do"), e["todo"]), 12, W, 3, None, True) if tail(e) else [])
+        sp = self._split(cw); w2 = min(900, cw - self.EAR * 2 - sp - 14)
+        return (self.wrapped(None, e["title"], 13, sp - 34, 3, None, True), self.wrapped(None, e["detail"], 12, w2, 8),
+                self.wrapped(None, labelled(T("What to do"), e["todo"]), 12, w2, 8, None, True) if tail(e) else [])
 
     def rh(self, e, cw, board):
         tl, dl, ol = self._ls(e, cw)
-        word_h = 28 if said(e) else 0
-        return 12 + 18 * len(tl) + 8 + word_h + 16 * len(dl) + (6 + 16 * len(ol) if ol else 0) + 12
+        return max(18 * len(tl), (18 if said(e) else 0) + 16 * len(dl) + (4 + 16 * len(ol) if ol else 0)) + 16
 
     def head_paint(self, ink, r, e, st):
-        t = ink.t
-        ink.tx(r.x(), r.y() + 5, e["title"], 13, t["muted"], True)
-        tw_ = ink.tw(e["title"], 13, True)
-        ink.hl(r.x() + tw_ + 10, self.rule_end(ink, r, e, tw_), r.y() + 13, t["rail"], 2)
+        t = ink.t; tw_ = ink.tw(e["title"], 13, True)
+        ink.rect(QRectF(r.x(), r.y() + 8, tw_ + 24, r.height() - 8), t["rail"], None, 1, 2)           # the rack's label plate
+        ink.tx(r.x() + 12, r.y() + 12, e["title"], 13, t["text"], True)
+        ink.hl(r.x(), r.right(), r.bottom() - .5, t["rail"], 2)
 
     def row_paint(self, ink, r, e, st):
-        t = ink.t; c = col(ink, e); k = e["sev"]
-        ink.e.paint_elevation(ink.p, r, ink.style, t, 1, 6, ink.dark)
-        ink.rect(r, t["surf"], t["select"] if st.sel else t["border"], 2 if st.sel else 1.2, 6)
+        t = ink.t; c = col(ink, e); k = e["sev"]; sp = self._split(r.width())
+        ink.rect(r, t["surf"], t["select"] if st.sel else t["border"], 2 if st.sel else 1, 2)
+        for x in (r.x() + 10, r.right() - 10):                                   # the ears' screw holes
+            ink.p.setPen(ink.e.pen(t["muted"], 1)); ink.p.setBrush(Qt.NoBrush); ink.p.drawEllipse(QPointF(x, r.y() + 16), 3, 3)
+        x = r.x() + self.EAR
+        ink.sev(x + 10, r.y() + 16, k, False, 14)
         tl, dl, ol = self._ls(e, r.width())
-        y = r.y() + 12
-        for ln in tl:
-            ink.tx(r.x() + 12, y, ln, 13, t["text"], True); y += 18
-        ink.sev(r.right() - 24, r.y() + 20, k, False, 16)
-        y += 8
-        if said(e):                         # M-126: a fine card leads with its finding; the tick already says "fine"
-            ink.tx(r.x() + 12, y, word(e), 13, c if loud(e) else t["muted"], True)
-            y += 28                         # the state in words, then the sentence: a strip that only repeated the word carried no data
-        self.multi(ink, r.x() + 12, y, dl, 12, t["muted"] if not loud(e) else t["text"], 16)
-        y += 16 * len(dl) + 6
-        self.multi(ink, r.x() + 12, y, ol, 12, t["text"], 16, True)
+        for n, ln in enumerate(tl):
+            ink.tx(x + 26, r.y() + 8 + 18 * n, ln, 13, t["text"], True)
+        x2 = x + sp
+        ink.vl(x2, r.y() + 4, r.bottom() - 4, t["border"], 1)
+        y = r.y() + 8
+        if said(e):                        # the state in words where the plate above does not already say it (M-115)
+            ink.tx(x2 + 14, y, word(e), 13, c if loud(e) else t["muted"], True); y += 18
+        self.multi(ink, x2 + 14, y, dl, 12, t["muted"] if not loud(e) else t["text"], 16)
+        y += 16 * len(dl) + 4
+        self.multi(ink, x2 + 14, y, ol, 12, t["text"], 16, True)
 
 
 # ---------------------------------------------------------------- Swiss: a typographic checklist in two columns
@@ -562,8 +574,7 @@ class Root(Base):
     def head_paint(self, ink, r, e, st):
         if e.get("beg"):                    # a plain word, not a command
             ink.tx(r.x(), r.y() + 5, "-- %s --" % e["title"], 14, ink.t["muted"], True, "mono"); return       # red is for a problem
-        ink.tx(r.x(), r.y() + 5, "$ systemctl status --failed" if e["key"] == "h:att" else "-- %s --" % e["title"], 14,
-               ink.t["muted"], True, "mono")      # a caption, never red: red marks the failing check itself
+        ink.tx(r.x(), r.y() + 5, "-- %s --" % e["title"], 14, ink.t["muted"], True, "mono")      # a caption, never red: red marks the failing check itself
 
     def row_paint(self, ink, r, e, st):
         t = ink.t; k = e["sev"]; y = r.y() + (4 if e.get("idle") else 0)
