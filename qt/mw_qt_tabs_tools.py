@@ -1073,10 +1073,27 @@ class WholeRowsTable(QtWidgets.QTableView):
             QtCore.QTimer.singleShot(0, self.updateGeometries)   # rows added or the look set another height
         super().paintEvent(ev)
         cur = self.currentIndex()
+        self._hold_selected(cur)
         if self.bar_col and cur.isValid() and self.selectionModel().hasSelection():
             p = QtGui.QPainter(self.viewport())
             p.fillRect(0, self.rowViewportPosition(cur.row()), 3, self.rowHeight(cur.row()), QtGui.QColor(self.bar_col))
             p.end()
+
+    _seen = None
+
+    def _hold_selected(self, cur):
+        """A selected row that was whole in view stays so when the pane or the rows change height (not when the user
+        scrolls away from it)."""
+        if not (cur.isValid() and self.selectionModel().isSelected(cur)):
+            self._seen = None
+            return
+        y, h, vp = self.rowViewportPosition(cur.row()), self.rowHeight(cur.row()), self.viewport().height()
+        now = (cur.row(), self.verticalScrollBar().value(), vp, h)
+        whole = 0 <= y and y + h <= vp + 1
+        if not whole and self._seen and self._seen[:2] == now[:2] and self._seen[2:] != now[2:]:
+            row = QtCore.QPersistentModelIndex(cur)
+            QtCore.QTimer.singleShot(0, lambda: row.isValid() and self.scrollTo(self.model().index(row.row(), 0)))
+        self._seen = now if whole else None
 
 
 class HexView(QtWidgets.QPlainTextEdit):
