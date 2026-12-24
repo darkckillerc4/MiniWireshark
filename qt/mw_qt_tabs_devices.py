@@ -127,8 +127,8 @@ class ShareBand(QtWidgets.QWidget):
     def paintEvent(self, _ev):
         o = self.owner; eng, k, dark = look()
         rows = [d for d in (o.rows_now or [])]
-        if eng is None or not rows or self.height() < 64:
-            return
+        if eng is None or not rows or self.height() < 64 or (k == "Sleek" and o.kind == "website"):
+            return                               # Sleek's website cards already compare the sites: no second chart (uns-A-R3-03)
         m = paint_mod(); t = eng.palette(k, dark)
         tot = [(d["name"], max(0, d.get("req", 0) if o.kind == "website" else m.total(d))) for d in rows]   # websites: always visits, whatever the sort (bytes under "Most traffic")
         tot.sort(key=lambda x: -x[1]); whole = sum(v for _n, v in tot)
