@@ -4795,7 +4795,28 @@ def o1_scope_wedge(win):
         win.resize(1440, 900)
 
 
-O1_CHECKS = [o1_scope_lead, o1_studio_orange, o1_scope_wedge]
+def o1_health_edge(win):
+    """imp-B-05: on Fiber Health the heading, the "Run checks now" box and the trunk's marks start on one left edge."""
+    n4_look(win, "Fiber", "Dark", [])
+    for w, h in ((1024, 690), (1440, 900)):
+        for beg in (False, True):
+            win.set_beginner(beg); win.resize(w, h); win.goto("health"); pump(600)
+            v = win.tabs["health"]
+            tag = f"Fiber/{w}{'/beginner' if beg else ''}/health"
+            head = [l for l in win.findChildren(QtWidgets.QLabel) if l.isVisible() and l.objectName() == "pageName"]
+            x = head[0].mapTo(win, QtCore.QPoint(0, 0)).x()
+            bx = v.run.mapTo(win, QtCore.QPoint(0, 0)).x()
+            if abs(bx - x) > 2:
+                fail(f"{tag}: the button starts at {bx}, the heading at {x}")
+            img = v.list.viewport().grab().toImage()
+            ink_ = [i for i in range(60) if sum(img.pixel(i, y) != img.pixel(img.width() - 20, y) for y in range(img.height())) > 6]
+            rx = v.list.viewport().mapTo(win, QtCore.QPoint(0, 0)).x() + (ink_[0] if ink_ else 999)
+            if abs(rx - x) > 2:
+                fail(f"{tag}: the trunk's marks start at {rx}, the heading at {x}")
+    win.set_beginner(False)
+
+
+O1_CHECKS = [o1_scope_lead, o1_studio_orange, o1_scope_wedge, o1_health_edge]
 
 
 def o1_checks(win):

@@ -279,8 +279,8 @@ class Fiber(Tally, Base):
     """No cards: a single fibre runs down the page and every check is a node spliced onto it (the node takes the
     state's colour, the fibre dims after the last node). Title left, state word + finding right of the line."""
     compact_idle = 'rule'
-    m, gap, head_h = 16, 0, 36
-    TX = 40                                                    # text inset from the trunk
+    m, gap, head_h = 0, 0, 36      # no inset: the splice squares start on the page's left edge (imp-B-05)
+    TX = 30                                                    # text inset from the trunk
 
     def _cw(self, cw):
         return max(120, cw - self.TX - 10)
@@ -303,19 +303,19 @@ class Fiber(Tally, Base):
         return int(16 + max(20 * len(tl), (20 if said(e) else 0) + 18 * len(dl) + (6 + 18 * len(td) if td else 0)) + 10)
 
     def _trunk(self, ink, r, y0=None, y1=None):
-        ink.vl(r.x() + 12, r.y() if y0 is None else y0, r.bottom() if y1 is None else y1, ink.t["accent"], 2, .55)
+        ink.vl(r.x() + 6, r.y() if y0 is None else y0, r.bottom() if y1 is None else y1, ink.t["accent"], 2, .55)
 
     def head_paint(self, ink, r, e, st):
         t = ink.t
         self._trunk(ink, r, r.y() + 16)
-        ink.rect(QRectF(r.x() + 6, r.y() + 10, 12, 12), t["accent"], None, 1, 2)             # a section is a square splice box
+        ink.rect(QRectF(r.x(), r.y() + 10, 12, 12), t["accent"], None, 1, 2)             # a section is a square splice box
         ink.tx(r.x() + self.TX, r.y() + 8, e["title"], 13, t["accent"], True)
         self.rule_end(ink, r.adjusted(0, 3, -12, 0), e, self.TX + ink.tw(e["title"], 13, True))
 
     def idle_paint(self, ink, r, e, st):
         t = ink.t
         self._trunk(ink, r)
-        ink.dot(r.x() + 12, r.center().y(), 4, t["muted"], None, .6)
+        ink.dot(r.x() + 6, r.center().y(), 4, t["muted"], None, .6)
         ink.tx(r.x() + self.TX, r.center().y() - 9, e["title"], 13, t["muted"], False, w=r.width() - self.TX - 140)
         ink.tx(r.right() - 10, r.center().y() - 8, T("Was fine") if e.get("last") else T("Never checked"), 12, t["muted"], False, align="r", w=120)
 
@@ -325,7 +325,7 @@ class Fiber(Tally, Base):
             ink.hl(r.x() + self.TX, r.right(), r.y() + 8, t["accent"], 1, .5)
             whole, r = r, r.adjusted(0, 16, 0, 0)
             self._trunk(ink, whole, None, None if e["open"] else r.center().y())
-            ink.dot(x + 12, r.center().y(), 11, c, None, .18); ink.dot(x + 12, r.center().y(), 6, c)
+            ink.dot(x + 6, r.center().y(), 6, c)
             ink.tx(x + self.TX, r.center().y() - 10, e["title"], 15, t["text"], True)
             x2 = x + self.TX + max(sp, ink.tw(e["title"], 15, True) + 24)
             ink.tx(x2, r.center().y() - 9, e["act"], 13, t["accent"], True)
@@ -333,11 +333,10 @@ class Fiber(Tally, Base):
             ink.hl(x + self.TX, r.right(), r.bottom() - .5, t["border"], 1, .6)
             return
         if st.sel:
-            ink.rect(r.adjusted(22, 2, 0, -2), t["select"], None, 1, 6, .25)
+            ink.rect(r.adjusted(16, 2, 0, -2), t["select"], None, 1, 6, .25)
         last = st.board.entries and st.board.entries[-1]["key"] == e["key"]
         self._trunk(ink, r, None, r.y() + 24 if last else None)              # the fibre ends at its last node
-        ink.dot(x + 12, r.y() + 24, 11, c, None, .18)
-        ink.dot(x + 12, r.y() + 24, 6, c)
+        ink.dot(x + 6, r.y() + 24, 6, c)
         tl, dl, td = self._ls(e, r.width())
         self.multi(ink, x + self.TX, r.y() + 14, tl, 15, t["text"], 20, True)
         x2 = x + self.TX + sp
