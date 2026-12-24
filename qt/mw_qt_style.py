@@ -1787,13 +1787,14 @@ def fiber(p, D, t, dark, st, w, h):
         hline(p, m, w - m, y + k * 3, c, 1, .55)
     y += 20
     g = 16
-    th = 300 if narrow else max(300, h - y - 28 - g - 108)        # fills the viewport; the KPI row ends above the bar, never under it
+    low = narrow and 0 < (STATE.get("vh") or 0) < 600      # a short window: one node fewer, so nothing stands under the fade at the foot
+    th = (262 if low else 300) if narrow else max(300, h - y - 28 - g - 108)        # fills the viewport; the KPI row ends above the bar, never under it
     tw0 = w - 2 * m if narrow else int((w - 2 * m) * .62)
     box_ = (m, y, tw0, th)
     paint_card(p, box_, st, t, "Your network", dark=dark)
     el, now = _clock()
     hub = next((d for d in D.devices if d.get("gateway")), None)      # the router is the hub of the drawing, never also a leaf
-    devs = [d for d in D.busy() if d is not hub and not d.get("gateway")][:8 if not narrow else 6]
+    devs = [d for d in D.busy() if d is not hub and not d.get("gateway")][:8 if not narrow else 5 if low else 6]
     if not narrow:      # two nodes' labels (name + kind) need 40 px between them: show as many as fit
         devs = devs[:max(3, int((th - 100) // 40) + 1)]
     n = len(devs) or 1
