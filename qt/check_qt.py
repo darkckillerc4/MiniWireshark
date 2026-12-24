@@ -5110,7 +5110,29 @@ def q1_open_for(win):
         f.first_seen, f.last_seen, f.closed, m.metrics.last_ts = keep
 
 
-Q1_CHECKS = [q1_open_for, q1_legacy_low, q1_beginner_nav, q1_new_to_you, q1_scope_reasons]
+def q1_legacy_unencrypted(win):
+    """usr-adv-R3-06 and the ruling: the Classic-look Connections prints "not encrypted" in the warning colour."""
+    eng = qa.load_style_engine(); cp = eng._classic()
+    import mw_qt_tabs_lists_paint as L1
+    n5_look(win, "", "Light", ["Old"], False, 1440, 900)
+    d = dict(key=1, name="files.example", cls=qa.T("File transfer (FTP)") + " \u00b7 " + qa.T("not encrypted"), ip="NAS",
+             status="Open", active=True, open=True, up=1, down=1, dur="3 s", secs=3, ranked=False)
+    pens = []
+    class Rec(QtGui.QPainter):
+        def drawText(self, *a):
+            if any(isinstance(x, str) and qa.T("not encrypted") in x for x in a):
+                pens.append(self.pen().color().name())
+            return super().drawText(*a)
+    img = QtGui.QImage(1400, 40, QtGui.QImage.Format_ARGB32_Premultiplied); q = Rec(img)
+    cp._table_row(L1, "flow")(q, QtCore.QRectF(0, 0, 1400, 28), d, 0, 1, False, {}, False, "")
+    q.end()
+    want = QtGui.QColor(cp._hex(cp.classic_tokens()["warn_fg"])).name()
+    if pens != [want]:
+        fail(f"Legacy connections: 'not encrypted' is drawn in {pens}, not the warning colour {want}")
+    cfg.set("appearance.mode", "Modern")
+
+
+Q1_CHECKS = [q1_legacy_unencrypted, q1_open_for, q1_legacy_low, q1_beginner_nav, q1_new_to_you, q1_scope_reasons]
 
 
 def q1_checks(win):

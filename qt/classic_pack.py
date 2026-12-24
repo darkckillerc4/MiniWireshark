@@ -1700,6 +1700,7 @@ def _table_row(L1, kind):
             s, raw = L1.val(d, kind, cid)
             s = s if raw or not s else _tr(s)
             news = cid in ("state", "status") and d.get("active", True) is False
+            news = news or (cid == "kind" and _tr("not encrypted") in str(d.get("cls", "")))      # the warning by colour as well as by its word
             p.setFont(fn if al == "r" else f)
             p.setPen(_hex(k["warn_fg"] if news else
                           k["text_fg"] if cid in ("name", "down", "up", "data",
