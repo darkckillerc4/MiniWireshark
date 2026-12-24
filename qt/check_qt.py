@@ -4901,7 +4901,24 @@ def o1_bar_states(win):
             fail(f"Phosphor/devices: {off[0].text()!r} is greyed but keeps a solid edge")
 
 
-O1_CHECKS = [o1_scope_lead, o1_studio_orange, o1_scope_wedge, o1_health_edge, o1_swiss_edge, o1_root_scale, o1_bar_states]
+def o1_no_vpn(win):
+    """A Beginner with no VPN reads "No VPN in use.", never that the VPN looks fine."""
+    was = mw.CURRENT_LOCALE
+    try:
+        for lang_, want in (("en", "No VPN in use."), ("fr", "Aucun VPN en service."), ("es", "No hay ninguna VPN en uso.")):
+            mw.set_locale(lang_)
+            n4_look(win, "Sleek", "Light", [], True)
+            win.resize(1440, 900); win.goto("health"); pump(500)
+            v = win.tabs["health"]; v._open = True; v._sig = None; v.refresh(); pump(200)
+            got = [e["detail"] for e in v.list.entries if e.get("key") == "vpn"]
+            if got != [want]:
+                fail(f"health/{lang_} Beginner with no VPN: the VPN row says {got}")
+            v._open = False; v._sig = None
+    finally:
+        mw.set_locale(was); win.set_beginner(False)
+
+
+O1_CHECKS = [o1_scope_lead, o1_studio_orange, o1_scope_wedge, o1_health_edge, o1_swiss_edge, o1_root_scale, o1_bar_states, o1_no_vpn]
 
 
 def o1_checks(win):

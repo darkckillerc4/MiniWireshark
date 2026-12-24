@@ -33196,6 +33196,7 @@ No switch has announced itself on this link (normal on Wi-Fi and with most home 
 Capture driver ¦ Pilote de capture ¦ Controlador de captura
 Built-in packet capture. ¦ Capture de paquets intégrée. ¦ Captura de paquetes integrada.
 No VPN detected. ¦ Aucun VPN détecté. ¦ No se ha detectado VPN.
+No VPN in use. ¦ Aucun VPN en service. ¦ No hay ninguna VPN en uso.
 Your connection ¦ Votre connexion ¦ Su conexión
 DNS servers seen ¦ Serveurs DNS vus ¦ Servidores DNS vistos
 Server ¦ Serveur ¦ Servidor
