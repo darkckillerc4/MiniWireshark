@@ -206,6 +206,15 @@ def studio_device(p, r, d, i, vmax, sel, t, dark, st):
     for s in ln:
         put(p, x + w / 2, cyy, s, f, t["text"], "c", w - 10)
         cyy += 17
+    if h < 250:                  # the smallest window: no room for meters, so the strip says its figures (880x560)
+        whole = d.get("_sum", 0)
+        yy = max(cyy + 2, y + 44)
+        if whole:
+            put(p, x + w / 2, yy, L.pct(total(d), whole), e.num_font(st, 15, True), t["text"], "c", w - 12); yy += 22
+        for key, mark in (("down", "\u2193 "), ("up", "\u2191 ")):
+            if yy + 16 <= y + h:
+                put(p, x + w / 2, yy, mark + e.fmt_size(d[key]), e.num_font(st, 12, True), t["text"], "c", w - 6); yy += 17
+        return
     put(p, x + w / 2, y + 63, d["ip"], e.num_font(st, 12), t["muted"], "c", w - 12)
     cyy = y + 83
     fk = e.font(st, 12)

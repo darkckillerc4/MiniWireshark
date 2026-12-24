@@ -896,6 +896,9 @@ class RowsView(QtTab):
                 low, high = (268, 520) if st_ == "Studio" else (164, 320)
                 # the full height, without the strip the row snap may have taken: else the two chase each other for ever
                 full = self.list.viewport().height() + self.list.viewportMargins().bottom()
+                if st_ == "Studio":
+                    low = min(low, max(110, int(full - 4)))     # a very short page: a shorter strip, never a cut one
+                    self.cols.setVisible(self.height() >= 420)  # its line about the meters, only where there are meters
                 if st_ == "Scope" and rows_ * low > full - 4:
                     low = 84            # a short page: the dials lie down beside their words, so every device still shows
                 th = int(max(low, min(high, (full - 4) / min(rows_, max(1, int((full - 4) // low))))))     # rows that cannot all show share the height: no blank under them
