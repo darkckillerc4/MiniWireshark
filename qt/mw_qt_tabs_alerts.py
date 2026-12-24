@@ -258,7 +258,7 @@ class DetailCard(QtWidgets.QFrame):
         pad = eng.card_metrics(st)["pad"] if eng else 16
         pad = max(pad, 14)
         self.lay.setContentsMargins(pad, 6 if short else pad, pad, 2 if short else 6)
-        self.lay.setVerticalSpacing(2 if short else 12 if st == "Blueprint" else 16 if st == "Root" else 8)      # a rule between title and cells: room both sides (hal-C-R3-03)
+        self.lay.setVerticalSpacing(12 if st == "Blueprint" else 2 if short else 16 if st == "Root" else 8)      # a rule between title and cells: room both sides (hal-C-R3-03)
         self.foot.setContentsMargins(pad, 2 if short else 4, pad, 4 if short else 8); self.under.setContentsMargins(pad, 0, pad, 8)
 
     def paint_rules(self, sheet):

@@ -253,7 +253,7 @@ def studio_device(p, r, d, i, vmax, sel, t, dark, st):
 
 def studio_device_head(p, w, h, ctx):
     e = E(); t = ctx["t"]; st = ctx["st"]
-    s = e.T_("Full meter = busiest device. Upload has its own scale.")
+    s = e.T_("Full meter = busiest device. Upload is measured separately." if L.BEG else "Full meter = busiest device. Upload has its own scale.")
     e.text(p, 16, h / 2 - 8, s, e.font(st, 12), t["muted"], raw=True)
 
 

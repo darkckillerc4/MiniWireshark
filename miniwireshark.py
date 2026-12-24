@@ -37060,7 +37060,7 @@ Full meter = busiest host (%s). ¦ Vu-mètre plein = hôte le plus actif (%s). �
 has an open alert ¦ a une alerte ouverte ¦ tiene una alerta abierta
 full bar = %s, square-root scale ¦ barre pleine = %s, échelle en racine carrée ¦ barra llena = %s, escala de raíz cuadrada
 Download %s, upload %s ¦ Téléchargement %s, envoi %s ¦ Descarga %s, subida %s
-Full meter = busiest device. Upload has its own scale. ¦ Vu-mètre plein = appareil le plus actif. « Envoi » a sa propre échelle. ¦ Medidor lleno = el dispositivo más activo. «Subida» tiene su propia escala.
+Full meter = busiest device. Upload has its own scale. ¦ Vu-mètre plein = appareil le plus actif. « Envoi » a sa propre échelle. ¦ Medidor lleno = el dispositivo más activo. «Subida» tiene su propia escala.
 (off the scale) ¦ (hors échelle) ¦ (fuera de escala)
 Was fine at the last check ¦ Était bien lors de la dernière vérification ¦ Estaba bien en la última comprobación
 visits, log scale ¦ visites, échelle logarithmique ¦ visitas, escala logarítmica
@@ -37138,13 +37138,14 @@ Busiest devices are larger and joined by a thicker line. ¦ Les appareils les pl
 Go to newest ¦ Voir la dernière ¦ Ir a la última
 All severities ¦ Toutes gravités ¦ Toda gravedad
 The busiest is %s. ¦ Le plus actif est %s. ¦ El más activo es %s.
-Busiest site: %s ¦ Site le plus actif : %s ¦ Sitio más activo: %s
-Busiest host: %s ¦ Hôte le plus actif : %s ¦ Equipo más activo: %s
-Sort within device: ¦ Trier par appareil : ¦ Ordenar por dispositivo:
+Busiest site: %s ¦ Site le plus actif : %s ¦ Sitio más activo: %s
+Busiest host: %s ¦ Hôte le plus actif : %s ¦ Equipo más activo: %s
+Sort within device: ¦ Trier par appareil : ¦ Ordenar por dispositivo:
 Nothing to report for a cable connection. This is normal on Wi-Fi. ¦ Rien à signaler pour une connexion par câble. C’est normal en Wi-Fi. ¦ Nada que señalar en una conexión por cable. Es normal con Wi-Fi.
 1 notice. ¦ 1 information. ¦ 1 aviso.
 file storage ¦ boîte de stockage ¦ almacén de archivos
 smart gadget ¦ objet connecté ¦ aparato conectado
+Full meter = busiest device. Upload is measured separately. ¦ Vu-mètre plein = appareil le plus actif. L’envoi est mesuré à part. ¦ Medidor lleno = el dispositivo más activo. La subida se mide aparte.
 """
 
 I18N = {"fr": {}, "es": {}}

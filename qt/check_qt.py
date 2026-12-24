@@ -5781,7 +5781,8 @@ def n7_health_words(win):
             win.goto("health"); pump(400)
             v = win.tabs["health"]; b = v.run
             img = b.grab().toImage()
-            if not b.isEnabled() and len({img.pixelColor(img.width() // 2, y).name() for y in (0, 1, img.height() // 4)}) < 2:
+            if not b.isEnabled() and not any(len({img.pixelColor(x, y).name() for y in (0, 1, img.height() // 4)}) > 1
+                                             for x in range(img.width() // 3, img.width() // 3 + 16)):    # a dashed edge
                 fail(f"{style}/health: the disabled Run checks now has no edge")
         if HS.Fiber().rh({"kind": "group"}, 800, None) < 60:
             fail("Fiber/health: the folded Fine row sits inside Needs attention with no break")

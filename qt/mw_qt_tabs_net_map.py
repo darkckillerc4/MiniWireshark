@@ -735,15 +735,18 @@ class Root(M):
         return name + (("  " + T("Needs a look") if self.beg else "  !! " + T("open alert")) if n["alert"] else "") + (
             ("  " if self.beg else "  (") + T("offline") + ("" if self.beg else ")") if n["hollow"] else "")
 
-    def cols(self, ink):
+    def cols(self, ink=None):
         """x of the TYPE, STATE, MOVED columns and the share bar: the data sits right of the tree, like `ls -l`.
         They start right of the longest flagged row, so what "!!" means is never cut (hal-C-R3-02)."""
+        if ink is None:                          # as last drawn
+            return self.drawn
         W = getattr(self, "W", 1000)
         x0 = max(430, min(W * .42, 620))
         lead = 56 + 8 if self.beg else 24 + ink.tw("    |-- ", 14, False, "mono")
         need = max([lead + ink.tw(self.body(l[2]), 14, True, "mono") + 16 for l in self.lines if l[2] and l[2]["alert"]] + [0])
         x0 = max(x0, min(need, W - 462))
-        return x0, x0 + 150, x0 + 262, x0 + 342, max(110, min(W - x0 - 412, 420))
+        self.drawn = x0, x0 + 150, x0 + 262, x0 + 342, max(110, min(W - x0 - 412, 420))
+        return self.drawn
 
     def router(self, ink, r):
         t = ink.t
