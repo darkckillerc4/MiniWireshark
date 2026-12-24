@@ -4327,7 +4327,7 @@ def n5_site_count(win):
         fail("site count: the demo has no site with two names, so the check sees nothing")
     win.goto("security"); pump(700)
     said = str(win.tabs["security"]._page()[0].parts)
-    seen = {int(x) for x in re.findall(r"(\d+) websites?\b", said)}
+    seen = {int(x) for x in re.findall(r"(\d+)\s(?:websites?|sites?|sitios?)\b", said)}
     page = len(win.tabs["websites"].rows())
     if not seen:
         fail("site count: no 'N websites' found on Security")

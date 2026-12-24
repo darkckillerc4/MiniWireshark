@@ -3277,7 +3277,7 @@ class Window(QtWidgets.QMainWindow):
         """The whole hint or the short one, never a cut one."""
         full = T("Search devices, sites, alerts")
         need = self.search.fontMetrics().horizontalAdvance(full) + 52
-        wide = self.width() >= 1280                  # a window with room gives every look the same, whole hint
+        wide = self.width() >= 1280 and not self._merged_row()      # a window with room gives every look the same, whole hint; the one row lets the field give way
         self.search.setMaximumWidth(max(260, need) if wide else 260)
         self.search.setMinimumWidth(need if wide else 100)
         if self.search.width() < need and wide:
