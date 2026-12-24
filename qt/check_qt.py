@@ -4727,7 +4727,75 @@ def o1_studio_orange(win):
     win.set_beginner(False)
 
 
-O1_CHECKS = [o1_scope_lead, o1_studio_orange]
+def o1_scope_wedge(win):
+    """uns-B-18: no device dot or name lies under the Scope map's sweep wedge, for 1 to 12 devices."""
+    import math
+    import mw_qt_tabs_net_map as nm
+    n4_look(win, "Scope", "Dark", [])
+    labs, wedge, seen = [], [], []
+    lab0, bg0 = nm.lab, nm.Scope.bg
+
+    def lab(ink, n, x, y, align="c", *a, **kw):
+        tw = lab0(ink, n, x, y, align, *a, **kw)
+        labs.append((n["label"], QtCore.QRectF(x if align == "l" else x - tw if align == "r" else x - tw / 2, y, tw, 14)))
+        return tw
+
+    class Tap:
+        def __init__(self, p):
+            self.p = p
+
+        def __getattr__(self, k):
+            return getattr(self.p, k)
+
+        def drawPie(self, q, a, s):
+            wedge.append((q, a / 16, s / 16))
+            return self.p.drawPie(q, a, s)
+
+    def bg(self, ink, W, H, r):
+        seen.append(r)
+        p = ink.p
+        ink.p = Tap(p)
+        try:
+            bg0(self, ink, W, H, r)
+        finally:
+            ink.p = p
+    names = ["This computer", "Living Room TV", "Alex-iPhone", "Brother HL-L2350DW", "family-nas", "ESP_6A1B2C", "Your router"]
+    nm.lab, nm.Scope.bg = lab, bg
+    try:
+        for w, h in ((1024, 690), (1440, 900), (2560, 1440)):
+            win.resize(w, h); win.goto("map"); pump(600)
+            v = win.tabs["map"]; c = v.canvas
+            base = dict(c.nodes[0])
+            for n in range(1, 13):
+                for turn in (0, 1):      # "This computer" first, then last: two places on the ring
+                    who = [names[(i + 3 * turn) % len(names)] for i in range(n)]
+                    nodes = [dict(base, key="o1-%d" % i, label=who[i], alert=False, hit=None) for i in range(n)]
+                    c.nodes = nodes
+                    c.centre = nm.place("Scope", nodes, c.width(), v.scroll.viewport().height())
+                    del labs[:]; del wedge[:]; del seen[:]
+                    c.grab()
+                    if not wedge:
+                        fail(f"Scope/{w}/map {n} devices: no sweep wedge"); continue
+                    r = seen[-1]; R = wedge[0][0].width() / 2
+                    a0 = min(x[1] for x in wedge); span = sum(x[2] for x in wedge)
+                    boxes = labs + [(d["label"], QtCore.QRectF(d["x"] - 5, d["y"] - 5, 10, 10)) for d in nodes]
+                    for name, q in boxes:
+                        under = False
+                        for i in range(13):
+                            for j in range(5):
+                                px, py = q.left() + q.width() * i / 12, q.top() + q.height() * j / 4
+                                if math.hypot(px - r[0], py - r[1]) <= R and (math.degrees(math.atan2(r[1] - py, px - r[0])) - a0) % 360 <= span:
+                                    under = True
+                        if under:
+                            fail(f"Scope/{w}/map {n} devices: the sweep lies over {name!r}")
+                            break
+    finally:
+        nm.lab, nm.Scope.bg = lab0, bg0
+        win.tabs["map"]._sig = None
+        win.resize(1440, 900)
+
+
+O1_CHECKS = [o1_scope_lead, o1_studio_orange, o1_scope_wedge]
 
 
 def o1_checks(win):
