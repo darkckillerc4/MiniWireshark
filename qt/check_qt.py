@@ -4872,7 +4872,36 @@ def o1_root_scale(win):
         win.resize(1440, 900)
 
 
-O1_CHECKS = [o1_scope_lead, o1_studio_orange, o1_scope_wedge, o1_health_edge, o1_swiss_edge, o1_root_scale]
+def o1_bar_states(win):
+    """Root's chosen Map half is not red; Phosphor's greyed bar button is told apart by a dashed edge."""
+    n4_look(win, "Root", "Dark", [])
+    win.resize(1440, 900); win.goto("map"); pump(600)
+    radios = [r for r in win.tabs["map"].findChildren(QtWidgets.QRadioButton) if r.isVisible() and r.isChecked()]
+    if not radios:
+        fail("Root/map: no checked segment to look at")
+    else:
+        img = radios[0].grab().toImage()
+        red = 0
+        for x in range(img.width()):
+            for y in range(img.height()):
+                c = img.pixelColor(x, y)
+                red += c.red() > 150 and c.green() < 110 and c.blue() < 110
+        if red > 5:
+            fail(f"Root/map: the chosen segment is written in red ({red} px)")
+    n4_look(win, "Phosphor", "Dark", [])
+    win.goto("devices"); pump(600)
+    off = [b for b in win.tabs["devices"].bar.findChildren(QtWidgets.QPushButton) if b.isVisible() and not b.isEnabled()]
+    if not off:
+        fail("Phosphor/devices: no greyed button to look at")
+    else:
+        img = off[0].grab().toImage()
+        ground = img.pixel(3, 3)
+        edge = max(sum(img.pixel(x, y) != ground for x in range(img.width())) for y in (0, 1))
+        if edge > img.width() * .85:
+            fail(f"Phosphor/devices: {off[0].text()!r} is greyed but keeps a solid edge")
+
+
+O1_CHECKS = [o1_scope_lead, o1_studio_orange, o1_scope_wedge, o1_health_edge, o1_swiss_edge, o1_root_scale, o1_bar_states]
 
 
 def o1_checks(win):

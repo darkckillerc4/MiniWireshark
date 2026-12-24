@@ -698,7 +698,8 @@ def bar_qss(t, k, eng):
             "font-family:%s;min-height:22px;}"
             "QComboBox{background:transparent;border:none;border-radius:0;font-family:%s;color:%s;}"
             "QPushButton{background:transparent;border:1px solid %s;border-radius:0;font-family:%s;color:%s;padding:2px 8px;}"
-            "QLabel{font-family:%s;color:%s;}QLabel#sblead{color:%s;}" % (acc, mono, mono, acc, acc, mono, acc, mono, mut, acc)) + dis
+            "QLabel{font-family:%s;color:%s;}QLabel#sblead{color:%s;}" % (acc, mono, mono, acc, acc, mono, acc, mono, mut, acc)) + dis + (
+            "QPushButton:disabled{border:1px dashed %s;}" % mut)      # a greyed button reads as off, not as one more button
     return ""
 
 
@@ -708,7 +709,10 @@ def segmented_qss(t, k):
     acc, line, text, onacc, mut = g("accent"), g("edge"), g("text"), g("on_accent"), g("muted")
     rad = {"Sleek": 8, "Fiber": 14, "Studio": 3, "Scope": 2}.get(k, 0)
     pad = "padding:4px 12px;"
-    if k in ("Root", "Phosphor"):
+    if k == "Root":      # red is a problem or the main action: the chosen half is white and underlined (hal-C-16)
+        return ("QRadioButton{background:transparent;border:none;border-bottom:2px solid transparent;%s}QRadioButton::indicator{width:0;height:0;}"
+                "QRadioButton:checked{color:%s;border-bottom:2px solid %s;}QRadioButton:!checked{color:%s;}" % (pad, text, text, mut))
+    if k == "Phosphor":
         return ("QRadioButton{background:transparent;border:none;%s}QRadioButton::indicator{width:0;height:0;}"
                 "QRadioButton:checked{color:%s;}QRadioButton:!checked{color:%s;}" % (pad, acc, mut))
     if k == "Swiss":
