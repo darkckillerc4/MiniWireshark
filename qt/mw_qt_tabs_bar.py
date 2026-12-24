@@ -208,6 +208,8 @@ class Toggle(QtWidgets.QCheckBox):
         else:                                             # Root, Phosphor: text glyphs
             mark = "[x] " if k == "Root" else "[X] "
             glyph = (mark if on else "[ ] ")
+            if k == "Root":
+                acc = text                      # red is a problem or the main action, not a ticked box (hal-C-16)
             p.setPen(acc if on else col(t, "muted"))
             p.drawText(r, Qt.AlignVCenter | Qt.AlignLeft, glyph)
             adv = QtGui.QFontMetrics(f).horizontalAdvance(glyph)

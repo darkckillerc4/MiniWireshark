@@ -5517,7 +5517,31 @@ def tsk():
     return sys.modules["mw_qt_tabs_tools_skin"]
 
 
-Q2_CHECKS = [q2_security, q2_packets, q2_help, q2_bar, q2_evicted]
+def q2_sources(win):
+    """uns-A-R2-11, imp-C-R3-07, fed-B-16: "About this source" needs no scrolling on a short Atlas page, Root's values stand in one
+    column, Studio's two columns start level."""
+    for st, th, ux in q2_looks(win):
+        if st not in ("Atlas", "Root", "Studio"):
+            continue
+        name = f"sources {st}:{th}"
+        n4_look(win, st, th, ux); win.resize(1024, 700); win.goto("sources"); pump(900)
+        v = win.tabs["sources"]
+        if st == "Atlas" and v.detail.verticalScrollBar().maximum() > 0:
+            fail(f"{name}: About this source scrolls ({v.detail.document().size().height():.0f} px in {v.detail.viewport().height()})")
+        if st == "Root":
+            keys = tuple(qa.T(k) for k in ("Gives", "Evidence", "Status", "Updated", "Details"))
+            lines = [x.replace("\xa0", " ") for x in v.detail.toPlainText().splitlines() if x.startswith(keys)]
+            at = {m.end() for m in (re.match(r".*?\S\s{2,}", x) for x in lines) if m}
+            if not lines or len(at) > 1:
+                fail(f"{name}: the values start in {len(at)} columns: {lines}")
+        if st == "Studio":
+            a = v.tree.mapTo(v.stage, QtCore.QPoint(0, 0)).y()
+            b = v.detail_frame.mapTo(v.stage, QtCore.QPoint(0, 0)).y() + 12       # (the card is drawn 12 px inside its frame)
+            if abs(a - b) > 4:
+                fail(f"{name}: the register starts at {a}, the bus at {b}")
+
+
+Q2_CHECKS = [q2_security, q2_packets, q2_help, q2_bar, q2_evicted, q2_sources]
 
 
 def q2_checks(win):

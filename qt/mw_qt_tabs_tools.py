@@ -2819,6 +2819,10 @@ class SourcesView(QtTab):
         shape = "Swiss narrow" if form == "Swiss" and 0 < self.width() < 900 else form
         if form == "Root" and 0 < self.height() < 640:
             shape = "Root short"
+        if form == "Atlas" and 0 < self.height() < 640:
+            shape = "Atlas short"
+        # Studio draws a card 12 px inside its frame: the register starts where the bus's card does (fed-B-16)
+        self.listbox.layout().setContentsMargins(0, 12 if form == "Studio" else 0, 0, 0)
         if form != self._form or shape != self._shape:
             self._form, self._shape = form, shape
             h.compose(self.stage, self.parts, h.SRC_FORMS[shape])
@@ -2872,9 +2876,16 @@ class SourcesView(QtTab):
                                 + "".join("<tr>%s</tr>" % "".join(cells[i:i + 3]) for i in range(0, len(cells), 3))
                                 + "</table></div>")
             return
+        short = self._form == "Atlas" and 0 < self.height() < 640     # a short plate: a fact a line, nothing to scroll (uns-A-R2-11)
+        if short:
+            brk, gap = "&nbsp; ", 1
+        wide = max(len(k) for k, _v in ln)
+        pad = (lambda k: "&nbsp;" * (wide - len(k))) if self._form == "Root" else (lambda k: "")     # a mono page: values in one column (imp-C-R3-07)
         body = "".join(f"<p style='margin:0 0 {gap}px 0'><span style='color:{self.win.tok('muted_fg')}'>"
-                       f"{esc(k)}</span>{brk}<b>{esc(str(v))}</b></p>" for k, v in ln if v and v != "—")
-        self.detail.setHtml(f"{div}<h3>{esc(d.get('name', ''))}</h3>{body}"
+                       f"{esc(k)}</span>{pad(k)}{brk}<b>{esc(str(v))}</b></p>" for k, v in ln if v and v != "—")
+        head = (f"<p style='margin:0 0 4px 0'><b>{esc(d.get('name', ''))}</b></p>" if short
+                else f"<h3>{esc(d.get('name', ''))}</h3>")
+        self.detail.setHtml(f"{div}{head}{body}"
                             f"<p style='color:{self.win.tok('muted_fg')}'>{esc(said)}</p></div>")
 
     def first_focus(self):
@@ -3239,7 +3250,7 @@ class HelpView(QtTab):
     def _centre(self):
         extra = max(0, self.width() - self._block) if getattr(self, "_block", 0) else 0
         left = extra // 2
-        if getattr(self, "_form", "") == "Root" and self.width() >= 1150:      # one left edge: the column and the page beside it
+        if getattr(self, "_form", "") == "Root" and self.win.width() >= 1024:      # one left edge: the column and the page beside it
             left, extra = 0, max(0, self.width() - 300 - 16 - 820)
         self.stage.setContentsMargins(left, 0, extra - left, 0)
         # the smallest window: the version line and its Demo button (both said at the foot too) give the article their row
@@ -3369,7 +3380,7 @@ class HelpView(QtTab):
             rows = sum(self.list.item_h(it) for it in self.list.pm.items[:7]) + self.q.sizeHint().height() + 14
             qh = (sum(full) if self._root_cards() else 0) + rows
         short = self.stage.height() - qh - 14 - buttons < self._article_need()
-        want = "Root short" if self._form == "Root" and (short or self.width() >= 1150) else self._form
+        want = "Root short" if self._form == "Root" and (short or self.win.width() >= 1024) else self._form
         if want != self._shape:
             self._shape = want
             h = hm()
