@@ -1175,14 +1175,16 @@ class DetailTree(QtWidgets.QTreeWidget):
             return
         self._in_snap = True
         try:
+            # what the frame and header really take: frameWidth() says 2 where the look's sheet draws 1 (Swiss), and the
+            # row under the last whole one was cut by those 2 px
+            chrome = self.height() - self.viewport().height()
             self.setMaximumHeight(16777215)
             if par.layout() is not None:
                 par.layout().activate()
             rh = self.sizeHintForRow(0)
             if rh < 4:
                 return
-            top = self.viewportMargins().top()
-            vh = self.height() - top - 2 * self.frameWidth()
+            vh = self.height() - chrome
             if self.verticalScrollBar().maximum() > 0 and vh % rh:
                 cap = self.height() - vh % rh
                 self.setMaximumHeight(cap)
