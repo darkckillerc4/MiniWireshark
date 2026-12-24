@@ -462,7 +462,8 @@ class HealthView(QtTab):
 
     def on_style(self):
         self._sig = None; self.list.skins = {}
-        self.run.setStyleSheet("QPushButton#primary:disabled { border:1px solid %s; }" % self.win.tok("muted"))     # off, but a button
+        m = board().look()[3]["muted"]               # dvz-C-R3-04: off looks off (dim words, dashed edge, no fill)
+        self.run.setStyleSheet("QPushButton#primary:disabled { border:1px dashed %s; color:%s; background:transparent; }" % (m, m))
         self.refresh(); self.list.relayout()
 
     def controls(self):
