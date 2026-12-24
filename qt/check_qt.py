@@ -4617,6 +4617,79 @@ def n5_loader(win):
 N5_CHECKS = [n5_chrome_overlap, n5_fade, n5_untested, n5_site_count, n5_ok_footer, n5_capture_hints, header_one_voice_checks, n5_tagline, n5_dash_words, studio_labels_checks, empty_art_checks, empty_art_distinct, dash_said_once_checks, first_start_dash_checks, scope_dash_checks, n5_legacy_dash, legacy_dash_checks, n5_legacy_fit, n5_empty_buttons, n5_header_still, n5_plain_words, n5_root_calm, n5_tk_axis, n5_loader]
 
 
+# ---- round 8a (o1)
+def o1_scope_lead(win):
+    """uns-B-02: on the Scope dashboard Download leads (about 1.35 times the other two) and the figures share one baseline."""
+    import mw_qt_style as st_
+    dials, figs = [], []
+    g0, t0 = st_._gauge, st_.text
+
+    def g(p, cx, cy, r, *a, **kw):
+        dials.append(r)
+
+        def t(p_, x, y, s, f, *b, **k):
+            if f.pixelSize() >= 20 or f.pointSizeF() >= 15:
+                figs.append(y + QtGui.QFontMetricsF(f).ascent())
+            return t0(p_, x, y, s, f, *b, **k)
+        st_.text = t
+        try:
+            return g0(p, cx, cy, r, *a, **kw)
+        finally:
+            st_.text = t0
+    st_._gauge = g
+    was = mw.CURRENT_LOCALE
+    try:
+        for lang_ in ("en", "fr", "es"):
+            mw.set_locale(lang_)
+            for beg in (False, True):
+                n4_look(win, "Scope", "Dark", [], beg)
+                for w, h in ((1024, 690), (1024, 900), (1440, 900), (2560, 1440)):
+                    tag = f"Scope/{lang_}/{w}{'/beginner' if beg else ''}"
+                    win.resize(w, h); win.goto("dash"); pump(400)
+                    del dials[:]; del figs[:]
+                    win.grab()
+                    if len(dials) < 3:
+                        if h == 690 and not dials:      # a short window: three bars, the first column the widest
+                            bars = []
+                            b0 = st_.box
+
+                            def bx(p_, r_, fill, *a, **k):
+                                q = QtCore.QRectF(*r_) if isinstance(r_, tuple) else QtCore.QRectF(r_)
+                                if q.height() == 6:
+                                    bars.append(q.width())
+                                return b0(p_, r_, fill, *a, **k)
+                            st_.box = bx
+                            win.tabs["dash"].grab(); win.grab()
+                            st_.box = b0
+                            tracks = bars[:6:2]      # each column paints its track, then its fill
+                            if len(tracks) < 3 or tracks[0] < 1.25 * tracks[1]:
+                                fail(f"{tag}: the Download bar is not the widest {[round(v) for v in tracks]}")
+                            continue
+                        fail(f"{tag}: {len(dials)} dials painted"); continue
+                    a, b, c = dials[-3:]
+                    if not (1.25 <= a / b <= 1.45 and abs(b - c) < 1):
+                        fail(f"{tag}: dial radii {a:.0f}/{b:.0f}/{c:.0f}, Download does not lead by about 1.35")
+                    if len(figs) >= 3 and max(figs[-3:]) - min(figs[-3:]) > 1.5:
+                        fail(f"{tag}: the three figures are not on one baseline {[round(v) for v in figs[-3:]]}")
+    finally:
+        st_._gauge = g0
+        mw.set_locale(was); win.set_beginner(False); win.resize(1440, 900)
+
+
+O1_CHECKS = [o1_scope_lead]
+
+
+def o1_checks(win):
+    """MW_O1_ONLY=1 (MW_O1_PICK=o1_x,o1_y narrows)."""
+    for f in O1_CHECKS:
+        if not os.environ.get("MW_O1_PICK") or f.__name__ in os.environ["MW_O1_PICK"].split(","):
+            try:
+                f(win)
+            except Exception as e:      # noqa: BLE001
+                import traceback; traceback.print_exc()
+                fail(f"{f.__name__} raised {e!r}")
+
+
 def n5_checks(win):
     """MW_N5_ONLY=1 (MW_N5_PICK=n5_x,n5_y narrows)."""
     for f in N5_CHECKS:
@@ -5692,6 +5765,11 @@ def check(win):
         n6_checks(win)
         app.quit()
         return
+    if os.environ.get("MW_O1_ONLY"):
+        pump(int(float(os.environ.get("MW_SETTLE", "0")) * 1000))
+        o1_checks(win)
+        app.quit()
+        return
     if os.environ.get("MW_N7_ONLY"):
         pump(int(float(os.environ.get("MW_SETTLE", "0")) * 1000))
         n7_checks(win)
@@ -5840,6 +5918,7 @@ def check(win):
     for f in N2_CHECKS:
         f(win)
     n7_checks(win)
+    o1_checks(win)
     pump(int(float(os.environ.get("MW_SETTLE", "0")) * 1000))      # the demo's late device (45 s) joins before any look is judged: the 7-tile Map is the tight one
     for style, theme, *ux in LOOKS:
         cfg.set("appearance.ux", ux[0] if ux else "Old")

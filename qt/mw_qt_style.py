@@ -1581,7 +1581,7 @@ def need_atlas(w):
 
 
 # ---------------------------------------------------------------- Scope: an instrument panel, three gauges and a trace strip
-def _gauge(p, cx, cy, r, frac, label, value, unit, st, t, peak=None, col=None, top=None, peak_text=None):
+def _gauge(p, cx, cy, r, frac, label, value, unit, st, t, peak=None, col=None, top=None, peak_text=None, big=24):
     col = col or t["s1"]
     p.save(); p.setRenderHint(QPainter.Antialiasing)
     a0, span = 200, 220  # degrees, sweep clockwise (Qt angles are counter-clockwise: use negative sweep)
@@ -1605,10 +1605,11 @@ def _gauge(p, cx, cy, r, frac, label, value, unit, st, t, peak=None, col=None, t
         text(p, cx + (r + 18) * co, cy - (r + 18) * si - 8, peak_text, font(st, FLOOR, role="mono"), t["muted"], "l" if co > .3 else "r" if co < -.3 else "c", raw=True)
     if top:   # the dial's own full scale, in words: the three dials do not share one
         text(p, cx, cy + 46, (T_("dial goes to %s") if STATE.get("beginner") else T_("full scale %s")) % top, font(st, 12, role="mono"), t["muted"], "c", raw=True)
-    fv = num_font(st, 24, True, role="mono")
+    fv = num_font(st, big, True, role="mono")
     wv = tw_(value, fv, True); fu = font(st, T14, role="mono"); wu = tw_(unit, fu, True)
-    text(p, cx - (wv + wu + 4) / 2, cy + 14, value, fv, t["text"], raw=True); text(p, cx - (wv + wu + 4) / 2 + wv + 4, cy + 14 + QFontMetricsF(fv).ascent() - QFontMetricsF(fu).ascent(), unit, fu, t["muted"], raw=True)
-    text(p, cx, cy + (70 if top else 50), label, font(st, T14, True, role="mono"), col if st == "Scope" else t["accent"], "c", raw=True)
+    base_ = cy + 14 + QFontMetricsF(num_font(st, 24, True, role="mono")).ascent() + 4      # one baseline for the three figures, whatever their size
+    text(p, cx - (wv + wu + 4) / 2, base_ - QFontMetricsF(fv).ascent(), value, fv, t["text"], raw=True); text(p, cx - (wv + wu + 4) / 2 + wv + 4, base_ - QFontMetricsF(fu).ascent(), unit, fu, t["muted"], raw=True)
+    text(p, cx, cy + 70, label, font(st, T14, True, role="mono"), col if st == "Scope" else t["accent"], "c", raw=True)
 
 
 def scope(p, D, t, dark, st, w, h):
@@ -1654,33 +1655,36 @@ def scope(p, D, t, dark, st, w, h):
     iy += 34
     # gauges
     short = 0 < (STATE.get("vh") or 0) < 600      # a window under 800 px high: the dials become one line and the trace gets the height
-    gr = min(130 if (STATE.get("vh") or 0) >= 1000 else 88, int(iw / 3 / 2.4)) if not narrow else 48      # a tall window: bigger dials
-    gap = iw / 3
+    lead = 1.35      # Download leads: its column, dial and figure are this much larger than the other two
+    gap = iw / (lead + 2)      # an Upload / Packets column
+    gr = min(130 if (STATE.get("vh") or 0) >= 1000 else 92, int(gap * lead / 2.4)) if not narrow else 60      # a tall window: bigger dials
+    cols_ = ((0, gap * lead), (gap * lead, gap), (gap * (lead + 1), gap))      # (offset, width)
     idle = bool(STATE.get("idle"))
     if idle:
         p.save(); p.setOpacity(.42)
     for k, (lab, val, mx, pk) in enumerate((("Download", D.now_down, D.top, D.max), ("Upload", D.now_up, nice(max(D.up_max + [1]) * 1.1), D.up_peak), (pk_stat(D)[0], D.now_pk, max(100, nice(max(D.pk_mean + [1]) * 1.2)), None))):
         v_, u_ = (split_rate(val) if k < 2 else pk_stat(D)[1:])
+        off_, cw_ = cols_[k]
         if short:      # name, figure and a bar against its own full scale
-            x0 = ix + gap * k; cl = t["s1"] if k == 0 else t["s2"] if k == 1 else t["text"]
+            x0 = ix + off_; cl = t["s1"] if k == 0 else t["s2"] if k == 1 else t["text"]
             if idle: p.setOpacity(1)      # only the bar is old news: the figures stay readable (they were 1.5:1)
             nw_ = text(p, x0, iy, T_(lab), font(st, T12, True, role="mono"), cl, raw=True)
             vw_ = text(p, x0 + nw_ + 10, iy - 2, "%s %s" % (v_, u_), num_font(st, T14, True, role="mono"), t["text"], raw=True)
             peak_ = T_("peak %s") % fmt_rate(D.max) + (", " + T_("off scale") if D.max > mx else "") if k == 0 and D.max else ""      # never pinned past the bar's end unmarked
-            if peak_ and nw_ + 10 + vw_ + 8 + tw_(peak_, font(st, FLOOR, role="mono"), True) <= gap - 20:      # at the far end of the download bar, when it fits there
-                text(p, x0 + gap - 20, iy, peak_, font(st, FLOOR, role="mono"), t["muted"], "r", raw=True)
+            if peak_ and nw_ + 10 + vw_ + 8 + tw_(peak_, font(st, FLOOR, role="mono"), True) <= cw_ - 20:      # at the far end of the download bar, when it fits there
+                text(p, x0 + cw_ - 20, iy, peak_, font(st, FLOOR, role="mono"), t["muted"], "r", raw=True)
                 peak_ = ""
             if idle: p.setOpacity(.42)
-            box(p, (x0, iy + 22, gap - 20, 6), t["border"])
-            bw_ = (gap - 20) * max(0.01, min(val / mx if mx else 0, 1))
+            box(p, (x0, iy + 22, cw_ - 20, 6), t["border"])
+            bw_ = (cw_ - 20) * max(0.01, min(val / mx if mx else 0, 1))
             box(p, (x0, iy + 22, bw_, 6), None if idle else cl, cl if idle else None)
             if idle: p.setOpacity(1)
             full = (fmt_rate(mx) if k < 2 else None if STATE.get("beginner") else "%d pkt/s" % mx)
             if full:
                 cap_ = (T_("top %s") if STATE.get("beginner") else T_("full scale %s")) % full
-                text(p, x0, iy + 32, fit(cap_, font(st, FLOOR, role="mono"), gap - 12), font(st, FLOOR, role="mono"), t["muted"], raw=True)
+                text(p, x0, iy + 32, fit(cap_, font(st, FLOOR, role="mono"), cw_ - 12), font(st, FLOOR, role="mono"), t["muted"], raw=True)
                 if peak_:      # no room beside the figure (longer words): its own line, the scale keeps its unit
-                    text(p, x0, iy + 47, fit(peak_, font(st, FLOOR, role="mono"), gap - 12), font(st, FLOOR, role="mono"), t["muted"], raw=True)
+                    text(p, x0, iy + 47, fit(peak_, font(st, FLOOR, role="mono"), cw_ - 12), font(st, FLOOR, role="mono"), t["muted"], raw=True)
             continue
         if idle:      # the needle rests at zero, the mark holds where the last reading was
             pk = val
@@ -1689,13 +1693,13 @@ def scope(p, D, t, dark, st, w, h):
         said_ = (T_("peak %s") % fmt_rate(D.max) + (", " + T_("off scale") if D.max > mx else "")) if k == 0 and D.max else None
         if k == 2 and STATE.get("beginner"):      # against the usual, which is the middle of this dial
             frac_, mark_, said_ = pk_level(D), .5, T_("usual")
-        _gauge(p, ix + gap * (k + .5), iy + gr + 24, gr, 0 if idle else frac_, T_(lab), v_, u_, st, t, peak=mark_, col=t["s1"] if k == 0 else t["s2"] if k == 1 else t["text"],
-               top=(fmt_rate(mx) if k < 2 else None if STATE.get("beginner") else "%d pkt/s" % mx), peak_text=said_)
+        _gauge(p, ix + off_ + cw_ / 2, iy + gr + 24, gr if k == 0 else gr / lead, 0 if idle else frac_, T_(lab), v_, u_, st, t, peak=mark_, col=t["s1"] if k == 0 else t["s2"] if k == 1 else t["text"],
+               top=(fmt_rate(mx) if k < 2 else None if STATE.get("beginner") else "%d pkt/s" % mx), peak_text=said_, big=round(24 * lead) if k == 0 else 24)
     if idle:
         p.restore()
         for k in range(0 if short else 3):
-            text(p, ix + gap * (k + .5), iy + gr + 24 + (92 if not narrow else 88), T_("Last reading"), font(st, FLOOR, role="mono"), t["muted"], "c", raw=True)
-    iy += 68 if short else gr + 24 + (96 if not narrow else 90) + 12     # straight under the gauge captions: no dead band
+            text(p, ix + cols_[k][0] + cols_[k][1] / 2, iy + gr + 24 + 92, T_("Last reading"), font(st, FLOOR, role="mono"), t["muted"], "c", raw=True)
+    iy += 68 if short else gr + 24 + 96 + 12     # straight under the gauge captions: no dead band
     # trace strip: kept small, the graticule is the point
     rem = inner.y() + ih - iy
     show_dev = not wide_short
