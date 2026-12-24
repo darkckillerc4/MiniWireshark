@@ -525,6 +525,9 @@ def pk_word(D):
     return w.replace(" ", "\u00a0")      # one value: some looks split a figure from its unit at a space
 
 
+USUAL_BAND = (.25, .75)      # pk_word's "as usual" (half to one and a half times usual) on a dial or ladder whose middle is usual
+
+
 def pk_level(D):
     """Where this second stands against the usual one, for a dial or a ladder whose middle is "usual" (the same
     thresholds as pk_word: Calmer under a quarter, Busier over three quarters)."""
@@ -585,7 +588,7 @@ def protocol_rows(rows):
 
 def peak_words(v):
     """The chart's highest point. It is a 5-second average, and says so: the "busiest second" figure beside it is higher."""
-    return (T_("fastest %s") if STATE.get("beginner") else T_("5 s peak %s")) % fmt_rate(v)
+    return (T_("fastest 5 s: %s") if STATE.get("beginner") else T_("5 s peak %s")) % fmt_rate(v)
 
 
 class Data:
@@ -1583,7 +1586,7 @@ def need_atlas(w):
 
 
 # ---------------------------------------------------------------- Scope: an instrument panel, three gauges and a trace strip
-def _gauge(p, cx, cy, r, frac, label, value, unit, st, t, peak=None, col=None, top=None, peak_text=None, big=24):
+def _gauge(p, cx, cy, r, frac, label, value, unit, st, t, peak=None, col=None, top=None, peak_text=None, big=24, band=None):
     col = col or t["s1"]
     p.save(); p.setRenderHint(QPainter.Antialiasing)
     a0, span = 200, 220  # degrees, sweep clockwise (Qt angles are counter-clockwise: use negative sweep)
@@ -1594,6 +1597,9 @@ def _gauge(p, cx, cy, r, frac, label, value, unit, st, t, peak=None, col=None, t
     for k in range(0, 11):   # ticks
         ang = math.radians(a0 - span * k / 10); r1 = r + 8; r2 = r + (14 if k % 5 == 0 else 11)
         p.setPen(pen(t["muted"], 1)); p.drawLine(QPointF(cx + r1 * math.cos(ang), cy - r1 * math.sin(ang)), QPointF(cx + r2 * math.cos(ang), cy - r2 * math.sin(ang)))
+    if band:      # the stretch of the dial its word "as usual" covers: the needle anywhere on it agrees with the word
+        p.setPen(QPen(C(t["muted"]), 3, Qt.SolidLine, Qt.FlatCap))
+        p.drawArc(rect.adjusted(-6.5, -6.5, 6.5, 6.5), int((a0 - span * band[0]) * 16), int(-span * (band[1] - band[0]) * 16))
     ang = math.radians(a0 - span * max(0, min(frac, 1)))
     p.setPen(pen(t["text"], 2)); p.drawLine(QPointF(cx, cy), QPointF(cx + (r - 6) * math.cos(ang), cy - (r - 6) * math.sin(ang)))
     dot(p, cx, cy, 4, t["text"])
@@ -1696,7 +1702,8 @@ def scope(p, D, t, dark, st, w, h):
         if k == 2 and STATE.get("beginner"):      # against the usual, which is the middle of this dial
             frac_, mark_, said_ = pk_level(D), .5, T_("usual")
         _gauge(p, ix + off_ + cw_ / 2, iy + gr + 24, gr if k == 0 else gr / lead, 0 if idle else frac_, T_(lab), v_, u_, st, t, peak=mark_, col=t["s1"] if k == 0 else t["s2"] if k == 1 else t["text"],
-               top=(fmt_rate(mx) if k < 2 else None if STATE.get("beginner") else T_("%d pkt/s") % mx), peak_text=said_, big=round(24 * lead) if k == 0 else 24)
+               top=(fmt_rate(mx) if k < 2 else None if STATE.get("beginner") else T_("%d pkt/s") % mx), peak_text=said_, big=round(24 * lead) if k == 0 else 24,
+               band=USUAL_BAND if k == 2 and STATE.get("beginner") else None)
     if idle:
         p.restore()
         for k in range(0 if short else 3):
@@ -1755,9 +1762,9 @@ def scope(p, D, t, dark, st, w, h):
     cwid = iw / 3
     for i, d in enumerate(D.busy()[:3] if show_dev else []):
         x0 = ix + i * cwid
-        text(p, x0, ly, fit(d["name"], mono(T14, True), cwid - 90), mono(T14, True), t["text"], raw=True)
-        text(p, x0 + cwid - 16, ly, fmt_size(d["up"] + d["down"]), num_font(st, T14, role="mono"), t["muted"], "r", raw=True)
-        text(p, x0, ly + 20, "  ·  ".join(filter(None, (_sub_word(d), T_("New") if d.get("unnamed") else ""))), font(st, FLOOR, role="mono"), t["muted"], raw=True)
+        text(p, x0, ly, fit(d["name"], mono(T14, True), cwid - 24), mono(T14, True), t["text"], raw=True)
+        text(p, x0, ly + 20, "  ·  ".join(filter(None, (fmt_size(d["up"] + d["down"]), _sub_word(d), T_("New") if d.get("unnamed") else ""))),      # the figure under its own name
+             font(st, FLOOR, role="mono"), t["muted"], raw=True)
 
 
 def need_scope(w):
@@ -1798,6 +1805,9 @@ def fiber(p, D, t, dark, st, w, h):
     tw0 = w - 2 * m if narrow else int((w - 2 * m) * .62)
     box_ = (m, y, tw0, th)
     paint_card(p, box_, st, t, "Your network", dark=dark)
+    if narrow:      # the speeds are under the fold here: the two headline figures stand in this card's own head
+        text(p, box_[0] + tw0 - 20, box_[1] + 14, "%s %s    %s %s" % (T_("Download"), fmt_rate(D.now_down), T_("Upload"), fmt_rate(D.now_up)),
+             font(st, T14, True), t["text"], "r", raw=True)
     el, now = _clock()
     hub = next((d for d in D.devices if d.get("gateway")), None)      # the router is the hub of the drawing, never also a leaf
     devs = [d for d in D.busy() if d is not hub and not d.get("gateway")][:8 if not narrow else 5 if low else 6]
@@ -2048,6 +2058,7 @@ def _packets_module(p, D, t, st, lx, ly, cw, ph, ball):
     text(p, nx, ly + 56 + vy, unit, f12, tx, raw=True)
     if beg:      # the ladder's middle is the usual traffic, so the mark agrees with the word
         hline(p, lx - 4, lx + 48, top_ + 5 * step - 2, tx, 1)
+        vline(p, lx + 45, top_ + 10 * step * (1 - USUAL_BAND[1]), top_ + 10 * step * (1 - USUAL_BAND[0]) - 4, tx, 3)
         text(p, lx + 52, top_ + 5 * step - 10, T_("usual"), f12, tx, raw=True)
 
 

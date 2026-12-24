@@ -5159,7 +5159,35 @@ def q1_dash_amounts(win):
         fail(f"Sleek donut: two of the first four protocols share a colour {cols}")
 
 
-Q1_CHECKS = [q1_dash_amounts, q1_legacy_unencrypted, q1_open_for, q1_legacy_low, q1_beginner_nav, q1_new_to_you, q1_scope_reasons]
+def q1_dash_marks(win):
+    """dvz-B-R3-04/05/06, dvz-B-06: Fiber shows both speeds on the first screen at 1024; Scope's busiest-device figure
+    stands under its own name; the "as usual" stretch of the dial and ladder is drawn; the chart's peak says 5 s."""
+    eng = qa.load_style_engine()
+    def said(look, beg, w, h):
+        n5_look(win, look, "Dark", [], beg, w, h)
+        return _n5_texts(win, look, "Dark", w, h, beg)
+    got = said("Fiber", False, 1024, 700)
+    head = [x for x in got if eng.T_("Download") in x[0] and eng.T_("Upload") in x[0] and x[2] < (eng.STATE.get("vh") or 500)]
+    if not head:
+        fail("Fiber dash at 1024: no download and upload figure on the first screen")
+    got = said("Scope", False, 1440, 900)
+    name = [x for x in got if x[0] == "Alex-iPhone"]
+    if not name or not any(x[0].startswith(tuple("0123456789")) and abs(x[1] - name[-1][1]) < 2 and 10 < x[2] - name[-1][2] < 30 for x in got):
+        fail("Scope dash: a busiest device's figure does not stand under its name")
+    bands, was = [], eng._gauge
+    eng._gauge = lambda *a, **k: (bands.append(k.get("band")), was(*a, **k))[1]
+    try:
+        said("Scope", True, 1440, 900)
+    finally:
+        eng._gauge = was
+    if eng.USUAL_BAND not in bands:
+        fail("Scope dash (Beginner): the 'as usual' stretch of the dial is not drawn")
+    if eng.peak_words(1000) == eng.T_("fastest %s") % eng.fmt_rate(1000):
+        fail("Beginner: the chart's peak does not say it is a 5 s figure")
+    win.set_beginner(False)
+
+
+Q1_CHECKS = [q1_dash_marks, q1_dash_amounts, q1_legacy_unencrypted, q1_open_for, q1_legacy_low, q1_beginner_nav, q1_new_to_you, q1_scope_reasons]
 
 
 def q1_checks(win):

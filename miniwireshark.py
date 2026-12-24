@@ -37017,6 +37017,7 @@ pkt/s ¦ paq./s ¦ paq./s
 %d pkt/s ¦ %d paq./s ¦ %d paq./s
 LAST DOWNLOAD ¦ DERNIER TÉLÉCHARGEMENT ¦ ÚLTIMA DESCARGA
 LAST UPLOAD ¦ DERNIER ENVOI ¦ ÚLTIMA SUBIDA
+fastest 5 s: %s ¦ maximum sur 5 s : %s ¦ máximo en 5 s: %s
 1 device is new to you ¦ 1 appareil est nouveau pour vous ¦ 1 dispositivo es nuevo para usted
 %d devices are new to you ¦ %d appareils sont nouveaux pour vous ¦ %d dispositivos son nuevos para usted
 SECURITY CHECK DONE ¦ VÉRIFICATION DE SÉCURITÉ TERMINÉE ¦ REVISIÓN DE SEGURIDAD TERMINADA
@@ -37084,7 +37085,7 @@ selected ¦ sélectionné ¦ seleccionado
 Example data is on ¦ Données d'exemple affichées ¦ Datos de ejemplo activados
 DESCRIPTION ¦ DESCRIPTION ¦ DESCRIPCIÓN
 Show routine chatter ¦ Afficher les messages techniques ¦ Mostrar mensajes técnicos
-Traffic vs usual ¦ Trafic et habitude ¦ Tráfico y lo habitual
+Traffic vs usual ¦ Trafic comparé à d'habitude ¦ Tráfico comparado con lo habitual
 Busier ¦ Plus actif ¦ Más activo
 Calmer ¦ Plus calme ¦ Más tranquilo
 As usual ¦ Habituel ¦ Lo habitual
