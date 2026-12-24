@@ -5382,6 +5382,46 @@ def n6_checks(win):
             f(win)
 
 
+Q2_LOOKS = [("Sleek", "Light", []), ("Sleek", "Dark", []), ("Signal / Voltage", "Light", []), ("Signal / Voltage", "Dark", []),
+            ("Atlas", "Light", []), ("Scope", "Dark", []), ("Fiber", "Dark", []), ("Blueprint", "Light", []), ("Studio", "Dark", []),
+            ("Swiss", "Light", []), ("Root", "Dark", []), ("Phosphor", "Dark", []), ("", "Light", ["Old"]), ("", "Dark", ["Old"])]
+
+
+def q2_looks(win):
+    """Every look, or those named in MW_LOOKS ("Sleek:Light,Root:Dark")."""
+    pick = os.environ.get("MW_LOOKS")
+    for st, th, ux in Q2_LOOKS:
+        if not pick or f"{st or 'Legacy'}:{th}" in pick.split(","):
+            yield st, th, ux
+
+
+def q2_security(win):
+    """usr-beg-R3-01 / brutal +1 / usr-adv-R3-03 and the ruling: no greyed buttons on Security; Advanced has one
+    sentence naming the three checks and one enabled button; Beginner has nothing of it."""
+    note = qa.T("The router port check (UPnP), the list of what MiniWireshark sent and the privacy summary are in the classic window.")
+    for st, th, ux in q2_looks(win):
+        for beg in (False, True):
+            n4_look(win, st, th, ux, beg); win.resize(1024, 700); win.goto("security"); pump(500)
+            v = win.tabs["security"]
+            shown = [b for b in v.findChildren(QtWidgets.QAbstractButton) if b.isVisibleTo(v)]
+            said = " ".join(x.text() for x in v.findChildren(QtWidgets.QLabel) if x.isVisibleTo(v))
+            dead = [b.text() for b in shown if not b.isEnabled()]
+            classic = [b for b in shown if b.text() == qa.T("Open the classic window")]
+            if dead:
+                fail(f"security {st or 'Legacy'}:{th} beg={beg}: buttons that cannot be pressed {dead}")
+            if (len(classic), note in said) != ((0, False) if beg else (1, True)):
+                fail(f"security {st or 'Legacy'}:{th} beg={beg}: {len(classic)} classic-window button(s), sentence shown: {note in said}")
+
+
+Q2_CHECKS = [q2_security]
+
+
+def q2_checks(win):
+    for f in Q2_CHECKS:
+        if not os.environ.get("MW_Q2_PICK") or f.__name__ in os.environ["MW_Q2_PICK"].split(","):
+            f(win)
+
+
 def n4_look(win, style, theme, ux, beg=False):
     cfg.set("appearance.ux", ux[0] if ux else "Old"); cfg.set("appearance.mode", "Modern" if style else "Legacy")
     cfg.set("appearance.modern_style", style or "Sleek"); cfg.set("appearance.theme", theme)
@@ -6118,6 +6158,11 @@ def check(win):
         p2_checks(win)
         app.quit()
         return
+    if os.environ.get("MW_Q2_ONLY"):
+        pump(int(float(os.environ.get("MW_SETTLE", "0")) * 1000))
+        q2_checks(win)
+        app.quit()
+        return
     if os.environ.get("MW_N6_ONLY"):
         pump(int(float(os.environ.get("MW_SETTLE", "0")) * 1000))
         n6_checks(win)
@@ -6278,6 +6323,7 @@ def check(win):
     legacy_dash_fit_checks(win)
     n5_checks(win)
     n6_checks(win)
+    q2_checks(win)
     for f in N2_CHECKS:
         f(win)
     n7_checks(win)

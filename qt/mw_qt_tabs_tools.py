@@ -2522,27 +2522,23 @@ class SecurityView(QtTab):
             b.clicked.connect(lambda _c=False, closed=closed: self.set_fold(closed))
             sl.addWidget(b)
         bar.addWidget(seg, essential=True)
-        run = QtWidgets.QWidget()               # the one check that asks the router stands apart from the reports
-        rl = QtWidgets.QHBoxLayout(run)
-        rl.setContentsMargins(0, 0, 0, 0)
-        rl.setSpacing(6)
-        rl.addWidget(label("Run a check:"))
-        self.upnp_btn = qa.later_button(
-            rl, T("Check your router's open ports (UPnP)…"))
-        bar.addWidget(run)
-        self.ledger_btn = qa.later_button(bar, T("What MiniWireshark sent…"))
-        self.posture_btn = qa.later_button(bar, T("Privacy summary…"))
-        away = QtWidgets.QHBoxLayout()          # the three disabled buttons above say why, where it is seen (hal-C-R2-02)
+        # the three reports are only in the classic window: one sentence names them beside the one button that goes there
+        # (three buttons that could never be pressed read as broken, usr-beg-R3-01); Beginner has none of it
+        self.away = QtWidgets.QWidget()
+        away = QtWidgets.QHBoxLayout(self.away)
+        away.setContentsMargins(0, 0, 0, 0)
         away.setSpacing(8)
-        self.away_note = QtWidgets.QLabel(T("These open in the classic window."))
+        self.away_note = QtWidgets.QLabel(T("The router port check (UPnP), the list of what MiniWireshark sent and "
+                                            "the privacy summary are in the classic window."))
         self.away_note.setProperty("muted", True)
-        self.away_note.setWordWrap(False)
+        self.away_note.setWordWrap(True)
+        self.away_note.setSizePolicy(QtWidgets.QSizePolicy.Preferred, QtWidgets.QSizePolicy.Preferred)
         self.away_btn = QtWidgets.QPushButton(T("Open the classic window"))
         self.away_btn.clicked.connect(lambda *_: self.win.open_classic())
-        away.addWidget(self.away_note)
-        away.addWidget(self.away_btn)
+        away.addWidget(self.away_note, 100)       # its own width where there is room, wrapped where not
+        away.addWidget(self.away_btn, 0, Qt.AlignVCenter)
         away.addStretch(1)
-        lay.addLayout(away)
+        lay.addWidget(self.away)
         self.text = sk().CardList(self.win, "securityList", "security")
         self.text.setAccessibleName(T("Security"))
         sk().attach_empty(self.win, self.text, "pending", T("Nothing to show"), "")
@@ -2555,9 +2551,7 @@ class SecurityView(QtTab):
         return self.text
 
     def controls(self):
-        return [("security.upnp", self.upnp_btn),
-                ("security.ledger", self.ledger_btn),
-                ("security.posture", self.posture_btn),
+        return [("security.classic", self.away_btn),
                 ("security.plain", self.plain_btn),
                 ("security.fold", self.fold_btn),
                 ("security.text", self.text)]
@@ -2602,20 +2596,22 @@ class SecurityView(QtTab):
 
     def on_style(self):
         self._sig = None
-        swiss = self.win.style_name() == "Swiss"       # its quiet buttons read as footnotes under the head (M-179)
-        for b in (self.upnp_btn, self.ledger_btn, self.posture_btn):
-            b.setStyleSheet("QPushButton { border:1px solid %s; min-height:26px; padding:0 10px; text-decoration:none; }"
-                            % self.win.tok("muted") if swiss else "")
         # Fiber: no box round the list; the room under its last whole card was a dead band inside it (usr-adv-12)
         self.text.setStyleSheet("QListView, QTreeView, QTableView { border:0; background:transparent; }"
                                 if self.win.style_name() == "Fiber" else "")
         self.text.restyle()
+        # the two terminal looks draw a plain button as words: this one is boxed, so it reads as a button
+        self.away_btn.setStyleSheet("QPushButton { border:1px solid %s; min-height:26px; padding:0 10px; }" % self.win.tok("muted")
+                                    if self.win.style_name() in ("Root", "Phosphor") else "")
         with gate():
             self.refresh()
 
     def refresh(self):
         if hasattr(self, "bar"):
             self.bar.set_beginner(bool(self.win.beginner_mode))
+        self.away.setVisible(not self.win.beginner_mode)
+        self.away_note.ensurePolished()
+        self.away_note.setMaximumWidth(self.away_note.fontMetrics().horizontalAdvance(self.away_note.text()) + 8)
         shim, fold = self._page()
         closed = self.win.fold_closed("security")
         self.plain_btn.setChecked(closed)
