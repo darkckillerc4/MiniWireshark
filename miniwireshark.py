@@ -4106,6 +4106,8 @@ class _LoaderBar(tk.Frame):
                              expand=not width)
         self.canvas.bind("<Configure>", lambda e: self._draw())
 
+    on_full = None       # told when the bar is full (the boot log's last line)
+
     def fit(self, width=None):
         """A fixed bar length (the start-up screen) or the full row."""
         if self.pct_at in ("above", "ring"):
@@ -4133,11 +4135,15 @@ class _LoaderBar(tk.Frame):
                 return
             self.shown = value           # a new job: start again, no glide
         self.target = value
+        if value >= 100 and self.on_full:
+            self.on_full()
         self.tick()
 
     def finish(self):
         """Full at once: what comes next leaves no time to ease."""
         self.target = self.shown = 100.0
+        if self.on_full:
+            self.on_full()
         self._draw()
 
     def tick(self):
@@ -4628,6 +4634,8 @@ class LoaderWindow(tk.Frame):
             "bg": self.bg, "line": self.line, "accent": self.accent,
             "muted": self.muted}
         blook["text"] = self.fg
+        if self.term:            # red is Root's danger colour: a healthy start is off-white, only its prompt is red
+            blook["accent"] = self.fg
         blook["glow"] = style in _LOADER_GLOW
         blook["shape"] = _LOADER_SHAPE.get(style, ("line", False, 8))
         # each look's own pieces: Atlas plate rules, a hairline (Signal,
@@ -4677,6 +4685,7 @@ class LoaderWindow(tk.Frame):
             reduce_motion=bool(self.config.get(
                 "appearance.reduce_motion", False)) if self.config
             else False)
+        self.progress.on_full = self._boot_done
         # the terminal looks narrate the start-up as a boot log
         self._boot = [(translate_text("Starting up"), "run")]
         self.boot_txt = tk.Text(
@@ -4684,7 +4693,7 @@ class LoaderWindow(tk.Frame):
             font=fn["boot"], relief="flat", bd=0, highlightthickness=0,
             wrap="word", cursor="arrow", takefocus=0, padx=0, pady=0,
             spacing1=3)
-        self.boot_txt.tag_configure("run", foreground=self.accent)
+        self.boot_txt.tag_configure("run", foreground=self.fg)
         self.boot_txt.tag_configure("ok", foreground=self.muted)
         self.boot_txt.tag_configure("fail", foreground=self.bad)
         self._boot_draw()
@@ -4886,14 +4895,13 @@ class LoaderWindow(tk.Frame):
             self.progress.pack(fill="x", pady=(px(36), 6), before=self.card)
             self.status_lbl.pack(fill="x", pady=(2, 0), before=self.card)
         elif boot and not self.look:
-            # Legacy: navy band with the name, the tagline over a framed panel
-            # holding the step and the bar, the state band along the bottom
+            # Legacy: navy band with the name, then the tagline, the step and
+            # the bar on one left edge, the state band along the bottom
             self.lg_band.pack(fill="x", before=self.hdr)
             self.left.pack(anchor="w", fill="x")
             self.sub_lbl.configure(anchor="w", padx=0)
-            self.body.configure(highlightthickness=1, highlightbackground=self.line,
-                                highlightcolor=self.line, padx=20, pady=16)
-            self.body.pack_configure(fill="x", expand=False, padx=28, pady=(0, 0))
+            self.body.configure(padx=side, pady=8)
+            self.body.pack_configure(fill="x", expand=False)
             self.status_lbl.configure(anchor="w", justify="left",
                                       font=self._font_names["status"], fg=self.fg)
             self.status_lbl.pack(fill="x", before=self.card)
@@ -5043,6 +5051,8 @@ class LoaderWindow(tk.Frame):
                         block += self.lg_band.winfo_reqheight()
                 top = max(px(18), int((H - block) * (
                     0.44 if self.term else 0.5)))
+                if self.lg_band.winfo_manager():      # Legacy: the tagline follows its header
+                    top = px(16)
             if top != self._top:
                 self._top = top
                 self.hdr.pack_configure(pady=(top, 0))
@@ -5103,6 +5113,13 @@ class LoaderWindow(tk.Frame):
         self._boot.append((line, "fail" if fail else "run"))
         del self._boot[:-8]
         self._boot_draw()
+
+    def _boot_done(self):
+        """A full bar leaves no step still running."""
+        boot = getattr(self, "_boot", None)
+        if boot and boot[-1][1] == "run":
+            boot[-1] = (boot[-1][0], "ok")
+            self._boot_draw()
 
     def _set_footer(self, text):
         """The hint line at the bottom exists only while it has something
