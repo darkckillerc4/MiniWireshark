@@ -153,6 +153,9 @@ class Summary(QtWidgets.QWidget):
             p.end()
             return
         d = v.model_.rows[i.row()]
+        two = sk().twid(arrow_text(v, d), c.f(16, True)) > W - 8
+        if self.height() != (106 if two else 84):
+            self.setFixedHeight(106 if two else 84)
         col = kind_col(c, d["proto"])
         proto = str(d["proto"])
         pf = c.f(13, True)
@@ -160,8 +163,14 @@ class Summary(QtWidgets.QWidget):
         e.box(p, QRectF(4, 10, cw, 24), mix(t["bg"], col, .18), None, 1, 12)
         tx(c, p, 4 + cw / 2, 22, proto, pf, t["text"], cw - 6, "c")
         tx(c, p, 4 + cw + 12, 22, "#%s" % d["no"], c.nf(14, True), t["muted"])
-        tx(c, p, 4, 52, arrow_text(v, d), c.f(16, True), t["text"], W - 8)
-        tx(c, p, 4, 74, "%s %s  ·  %s %s" % (T("Length"), d["length"], T("Time"), v.time_text(d)),
+        y = 74
+        if two:                             # a narrow pane: who and to whom on their own lines, both whole
+            tx(c, p, 4, 52, v.addr(d["src_ip"], d["src_mac"]) + "  \u2192", c.f(16, True), t["text"], W - 8)
+            tx(c, p, 4, 74, v.addr(d["dst_ip"], d["dst_mac"]), c.f(16, True), t["text"], W - 8)
+            y = 96
+        else:
+            tx(c, p, 4, 52, arrow_text(v, d), c.f(16, True), t["text"], W - 8)
+        tx(c, p, 4, y, "%s %s  ·  %s %s" % (T("Length"), d["length"], T("Time"), v.time_text(d)),
            c.nf(13), t["muted"], W - 8)
         p.end()
 

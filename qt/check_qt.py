@@ -5413,7 +5413,45 @@ def q2_security(win):
                 fail(f"security {st or 'Legacy'}:{th} beg={beg}: {len(classic)} classic-window button(s), sentence shown: {note in said}")
 
 
-Q2_CHECKS = [q2_security]
+def q2_packets(win):
+    """brutal-R3-01, imp-A-R3-02, lang-R3-01, imp-A-R3-01: at 1024 the names and column heads of the packet list are
+    whole, No. or Time is there, and the selected row stays in sight when the panes under the list are laid out."""
+    for st, th, ux in q2_looks(win):
+        name = f"packets {st or 'Legacy'}:{th}"
+        for w, h in ((1024, 700), (1440, 900), (1280, 800)):
+            n4_look(win, st, th, ux); win.resize(w, h); win.goto("packets"); pump(500)
+            v = win.tabs["packets"]
+            v.follow.setChecked(False)
+            t, m = v.table, v.model_
+            row = max(0, m.rowCount() - 4)
+            t.selectRow(row); t.scrollTo(m.index(row, 0)); pump(700)
+            y = t.rowViewportPosition(row)
+            if not 0 <= y <= t.viewport().height() - t.rowHeight(row) + 1:
+                fail(f"{name} {w}x{h}: the selected packet is out of view (at {y} of {t.viewport().height()})")
+            if w != 1024:
+                continue
+            if v._mode == "mail":
+                c = tsk().ctx(win)
+                wide = max(tsk().twid(v.addr(d["src_ip"], d["src_mac"]), c.f(13)) +
+                           tsk().twid(v.addr(d["dst_ip"], d["dst_mac"]), c.f(13, True)) for d in m.rows[-40:])
+                if wide + 190 > t.viewport().width():
+                    fail(f"{name} 1024: names cut ({wide:.0f} px of names in a list {t.viewport().width()} wide)")
+                continue
+            if v._mode in v.ONE_COL:
+                continue
+            if t.isColumnHidden(0) and t.isColumnHidden(1):
+                fail(f"{name} 1024: neither No. nor Time: rows cannot be told apart")
+            for i in range(8):
+                if not t.isColumnHidden(i) and i < 7 and t.columnWidth(i) < v.head_need(i):
+                    fail(f"{name} 1024: column head {m.headerData(i, QtCore.Qt.Horizontal)!r} sliced "
+                         f"({t.columnWidth(i)} < {v.head_need(i)})")
+
+
+def tsk():
+    return sys.modules["mw_qt_tabs_tools_skin"]
+
+
+Q2_CHECKS = [q2_security, q2_packets]
 
 
 def q2_checks(win):
