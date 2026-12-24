@@ -4457,7 +4457,8 @@ def n5_dash_words(win):
         big = [s_ for s_ in seen if s_[3] >= 17]
         if not any(s_[0] in ("!!", "ok", "--") for s_ in big):
             fail("Root dash: the verdict has no large line with a state mark")
-        pcs = [int(s_[0].strip("<%")) for s_ in seen if re.fullmatch(r"<?\d+%", s_[0]) and s_[1] > 700 and s_[2] < 400]
+        pcs = [0 if s_[0].startswith("<") else int(s_[0].strip("%"))      # "<1%" is under 1: five of them are not 5
+               for s_ in seen if re.fullmatch(r"<?\d+%", s_[0]) and s_[1] > 700 and s_[2] < 400]
         if not pcs or sum(pcs) > 104:
             fail(f"Root dash: the devices' SHARE is not a share of the total (figures {pcs})")
         beg = words("Root", beg=True)
