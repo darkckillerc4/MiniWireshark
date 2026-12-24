@@ -2144,9 +2144,10 @@ def studio(p, D, t, dark, st, w, h):
     dw_ = text(p, m, cy0, "Devices", head_font(st, T18, True), t["text"])
     text(p, m + max(100, dw_ + 16), cy0 + 4, "linear scale, busiest = full", font(st, T12), t["muted"])
     devs = D.busy(); vmax = (devs[0]["up"] + devs[0]["down"] or 1) if devs else 1
-    nrows = max(3, min(8, int((h - cy0 - 56 - 40) // 28))) if not narrow else 4
+    hv = min(h, STATE.get("vh") or h)      # the fold: rows are counted to what shows, not to the page's length
+    nrows = max(3, min(8, int((hv - cy0 - 56 - 40) // 28))) if not narrow else 4
     nrows = min(nrows, max(3, len(D.devices)))
-    if not narrow and len(D.devices) <= 8 and cy0 + 34 + 28 * len(D.devices) <= h - 6:      # all of them fit: no "1 more" over blank desk (fed-A-R3-01)
+    if not narrow and len(D.devices) <= 8 and cy0 + 34 + 28 * len(D.devices) <= hv - 6:      # all of them fit: no "1 more" over blank desk (fed-A-R3-01)
         nrows = max(nrows, len(D.devices))
     pitch = max(28, min(52, int((h - cy0 - 120) // max(nrows, 1)))) if tall else 28
     longest = max((tw_(d["name"], font(st, T14), raw=True) for d in devs[:nrows]), default=0) + 14
