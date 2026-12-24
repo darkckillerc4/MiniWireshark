@@ -3193,9 +3193,7 @@ class HelpView(QtTab):
             QtCore.QTimer.singleShot(150, self._fit_root)
 
     def _fit_text(self, size=None):
-        beg = bool(self.win.beginner_mode)
-        for b, shown in ((self.folder_btn, not beg), (self.logs_btn, not beg), (self.trouble_btn, beg)):
-            b.setVisible(shown)
+        self._support_buttons()
         self._sync_cards()
         QtCore.QTimer.singleShot(0, self._swiss_shape)     # (composing inside the article's layout signal left two compositions on top of each other)
         self._sleek_reader()
@@ -3211,6 +3209,14 @@ class HelpView(QtTab):
         self._fit_root()
         QtCore.QTimer.singleShot(0, self._short_window)     # (not here: this can run inside the article's own layout signal)
         QtCore.QTimer.singleShot(0, self._top_of_article)
+
+    _tight = False          # Swiss in the smallest window: see _swiss_shape
+
+    def _support_buttons(self):
+        """Beginner, and a window too small for them: the two support actions fold under one button."""
+        fold = bool(self.win.beginner_mode) or self._tight
+        for b, shown in ((self.folder_btn, not fold), (self.logs_btn, not fold), (self.trouble_btn, fold)):
+            b.setVisible(shown)
 
     def _top_of_article(self):
         """In a pane squeezed for a moment (a look or size change) Qt scrolls to keep its cursor in view; no one did,
@@ -3285,6 +3291,10 @@ class HelpView(QtTab):
         """A short Swiss window: the three questions move over the topic list, so the article keeps the whole column
         (it showed its title and nothing else at 1024x700)."""
         if self._form != "Swiss" or not self.stage.height():
+            if self._tight:
+                self._tight = False
+                self.text.document().setDocumentMargin(20)
+                self._support_buttons()
             return
         want = "Swiss short" if self.stage.height() < 560 else "Swiss"
         # over the index the questions keep their full height; the index is what scrolls
@@ -3299,6 +3309,18 @@ class HelpView(QtTab):
             tw = min(tw, max(220, int(self.stage.width() * .4)))
         if self.toc_part.width() != tw or self.toc_part.maximumWidth() != tw:
             self.toc_part.setFixedWidth(tw)
+        # the smallest window, in a language with long button words: the first paragraph and two rows of buttons under it
+        # do not fit, so the support actions fold and the article's margin closes up
+        doc = self.text.document()
+        need = self._article_need() + 2 * (20 - doc.documentMargin())      # as with the wide margin, so it cannot flip back
+        width = max(200, self.art_part.width() - 8)
+        row = self.folder_btn.sizeHint().height()
+        tight = want == "Swiss short" and self.stage.height() < need + self.show_bar.heightForWidth(width) + 2 * row + 8
+        if tight != self._tight:
+            self._tight = tight
+            doc.setDocumentMargin(8 if tight else 20)
+            self._support_buttons()
+            QtCore.QTimer.singleShot(0, self._fit_text)
 
     ROOT_TEXT_MIN = 64          # about three lines of the article, which scrolls
 
