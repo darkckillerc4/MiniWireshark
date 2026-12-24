@@ -507,6 +507,11 @@ class StyleBar(QtWidgets.QWidget):
                 QtWidgets.QWidget.setTabOrder(a, b)
 
     def _relayout(self):
+        v = self
+        while v is not None and not hasattr(v, "_fit_hint"):
+            v = v.parentWidget()
+        if v is not None:         # the search field's width follows the new look's font, or it jumps on the next rebuild
+            v._fit_hint()
         for it in self.items:
             it["w"].updateGeometry()
         for c in self.cells:
