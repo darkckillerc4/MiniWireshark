@@ -872,8 +872,9 @@ class Classic(M):
     """Legacy: square marks, straight links whose width is the data, and a two-line key."""
 
     def place(self, nodes, W, H):
-        cx, cy = W / 2, H / 2 - 10
-        ry = max(60, .38 * H); rx = max(ry, min(.36 * W, 1.7 * ry))      # the ring uses the page's width, not a narrow disc
+        cx, low = W / 2, H < 460
+        cy = H / 2 - (30 if low else 10)                          # a low page: the lowest name stays above the key's button
+        ry = max(60, (.33 if low else .38) * H); rx = max(ry, min(.36 * W, 1.7 * ry))      # the ring uses the page's width, not a narrow disc
         two = len(nodes) > 14
         for i, n in enumerate(nodes):
             a = -math.pi / 2 + 2 * math.pi * i / max(1, len(nodes))
