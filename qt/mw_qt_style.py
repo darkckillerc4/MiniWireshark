@@ -1159,6 +1159,8 @@ def empty_art_height(style):
 def _empty_art(p, cx, top, style, t):
     """The picture alone, drawn inside top .. top + empty_art_height(style)."""
     if style in ("Root", "Phosphor"):
+        if STATE.get("beginner"):      # no shell syntax for a beginner: the plain title says it
+            return
         pre = {"Root": "$ watch --live", "Phosphor": "> WAITING_"}[style]
         f = font(style, T18, True, role="mono"); x = cx - (tw_(pre, f, True) + 14) / 2
         text(p, x, top + 2, pre, f, t["accent"], raw=True)

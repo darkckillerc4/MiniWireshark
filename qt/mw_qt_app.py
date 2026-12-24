@@ -827,9 +827,18 @@ class EmptyState(QtWidgets.QWidget):
         lay.addWidget(self.title, 0, Qt.AlignHCenter)
         lay.addWidget(self.body, 0, Qt.AlignHCenter)
         lay.addSpacing(6)
-        lay.addWidget(self.button, 0, Qt.AlignHCenter)
+        row = QtWidgets.QHBoxLayout()
+        row.setSpacing(8)
+        row.addStretch(1)
+        row.addWidget(self.button)
+        self.demo2 = QtWidgets.QPushButton()      # beside Start watching, before anything is watched
+        self.demo2.clicked.connect(win.toggle_demo)
+        self.demo2.hide()
+        row.addWidget(self.demo2)
+        row.addStretch(1)
+        lay.addLayout(row)
         lay.addStretch(6)
-        self._fn = None
+        self._fn = self._last = None
         self.set(title, body, action)
 
     def _default_action(self):
@@ -845,7 +854,19 @@ class EmptyState(QtWidgets.QWidget):
             self.title.setText(T(title))
         if body is not None:
             self.body.setText(T(body))
-        if action is None:
+        self._last = action
+        self._buttons(action)
+        self.setAccessibleName(self.title.text())
+        self.setAccessibleDescription(self.body.text())
+        self._size_art()
+        self.update()
+
+    def _buttons(self, action):
+        """Before anything is watched every empty view offers the same two: Start watching and the demo."""
+        idle = self.win.data_mode == "idle" and self.kind != "filtered"
+        if idle:
+            action = (T("Start watching"), self.win.start_capture)
+        elif action is None:
             action = self._default_action()
         if action:
             label, fn = action
@@ -853,10 +874,8 @@ class EmptyState(QtWidgets.QWidget):
                                 else label)
             self._fn = fn
         self.button.setVisible(bool(action))
-        self.setAccessibleName(self.title.text())
-        self.setAccessibleDescription(self.body.text())
-        self._size_art()
-        self.update()
+        self.demo2.setText(T("Try Demo Mode"))
+        self.demo2.setVisible(idle)
 
     def _act(self):
         if self._fn:
@@ -891,6 +910,7 @@ class EmptyState(QtWidgets.QWidget):
 
     def showEvent(self, ev):
         super().showEvent(ev)
+        self._buttons(self._last)
         self._size_art()
 
     def changeEvent(self, ev):
