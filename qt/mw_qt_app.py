@@ -2526,7 +2526,7 @@ class Window(QtWidgets.QMainWindow):
         """Capture cluster order: Studio / Sleek / Signal lead with the
         transport (Start, Stop); the others with the network card."""
         look = self.style_name()
-        lead_run = look in ("Studio", "Sleek", "Signal / Voltage", "Fiber")
+        lead_run = bool(look)      # every Modern look: Start / Stop first, at one x in both modes
         order = ([self.run_group, self.card_group, self.filter_group]
                  if lead_run else
                  [self.card_group, self.filter_group, self.run_group])
@@ -3079,13 +3079,12 @@ class Window(QtWidgets.QMainWindow):
         self._chrome_column()
 
     def _merged_row(self):
-        """Beginner puts the capture controls in the brand row only where
-        height is short (under 1280 px wide) or the style is a terminal
-        command line; a wide window keeps two intentional rows."""
+        """Beginner puts the capture controls in the brand row where the
+        style is a terminal command line or Swiss; elsewhere the header
+        keeps Advanced's two rows, so Start and Stop stay where they were."""
         if not (self.modern_on() and self.beginner_mode):
             return False
-        return self.width() < 1280 or self.style_name() in (
-            "Root", "Phosphor", "Swiss")
+        return self.style_name() in ("Root", "Phosphor", "Swiss")
 
     def _row_min(self, one):
         """What the header row really needs (its layout's own minimum, with
@@ -3174,6 +3173,9 @@ class Window(QtWidgets.QMainWindow):
                   self.session_btn):
             w.setVisible(not beg)
         self.more_btn.setVisible(beg)
+        sp = self.btn_help.sizePolicy()      # Beginner keeps Help's room: the search box does not move
+        sp.setRetainSizeWhenHidden(beg and self._chrome_level < 1)
+        self.btn_help.setSizePolicy(sp)
         self.btn_help.setVisible(not beg and self._chrome_level < 1)
         self.cap_sep.setVisible(not beg)
         wide = self.width() >= 1280 and self._chrome_level < 1
@@ -4574,8 +4576,8 @@ HEADER_ORDER = {        # (two rows, one merged row) per style
                   "mark title bar search key ov help explain settings seg"),
     "Studio": ("mark title sub * * search key ov help explain settings seg",
                "mark title bar search key ov help explain settings seg"),
-    "Swiss": ("mark title sub * search key ov settings help explain seg",
-              "mark title bar search key ov settings help explain seg"),
+    "Swiss": ("mark title sub * search key ov help explain settings seg",
+              "mark title bar search key ov help explain settings seg"),
     "Root": ("title sub * search key ov help explain settings seg",
              "title bar search key ov help explain settings seg"),
     "Phosphor": ("title sub * search key ov help explain settings seg",
