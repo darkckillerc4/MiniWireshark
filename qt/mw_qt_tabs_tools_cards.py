@@ -180,10 +180,10 @@ def measure(c, it, W):
     tw = wtot - sp["x"] - sp["rx"] - sp["trx"]
     bw = wtot - sp["x"] - sp["rx"]
     tl = e.wrap(shown_title(c, it), tf, tw, 2)
-    ll = e.wrap(it["lead"], bf, bw, 3) if it["lead"] else []
+    ll = e.wrap(it["lead"], bf, bw, 6) if it["lead"] else []
     bl = []
     for b in it["body"][:2 if c.beg else 4]:
-        bl.append(e.wrap(b, bf, bw, 3))
+        bl.append(e.wrap(b, bf, bw, 6))          # whole: the card grows (dvz-A-R2-06)
     lh = QtGui.QFontMetricsF(bf).height() + 3
     th = QtGui.QFontMetricsF(tf).height() + 3
     h = sp["top"] + th * len(tl) + sp["gap"] + lh * len(ll) + \
