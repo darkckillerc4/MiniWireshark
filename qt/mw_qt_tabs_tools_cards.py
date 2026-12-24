@@ -462,6 +462,7 @@ CARD = {"Sleek": k_sleek, "Signal / Voltage": k_signal, "Atlas": k_atlas,
 HERO_H = {"Sleek": 150, "Signal / Voltage": 96, "Atlas": 112, "Scope": 132,
           "Fiber": 100, "Blueprint": 118, "Studio": 112, "Swiss": 112,
           "Root": 72, "Phosphor": 74, "": 76}
+HERO_ONE = 40     # the summary as one line of counts, where the first finding would not fit under it
 HERO_LOW = {"Sleek": 100, "Studio": 94, "Blueprint": 108}     # a short list: the summary closes up, so the first card under it is whole
 
 
@@ -494,6 +495,16 @@ def hero(c, p, r, it, sel, hov, row):
     chips = chips_of(n)
     e = c.eng
     tx = sk().tx
+    if r.height() <= HERO_ONE:          # one line of counts in every look (the page head over it says the verdict)
+        if st in ("Root", "Phosphor"):
+            tx(c, p, r.x() + 8, r.center().y(), tally(n), c.mono(13, True), t["text"], r.width() - 16)
+            e.hline(p, r.x() + 8, r.right() - 8, r.bottom() - 2, t["muted"], 1, dash=[2, 3])
+        else:
+            e.box(p, r.adjusted(0, 3, 0, -3), t["raised"], t["border"], 1)
+            sev_mark(c, p, r.x() + 14, r.center().y(), level)
+            x = r.x() + 14 + mark_w(c, level) + 24
+            tx(c, p, x, r.center().y(), tally(n), c.f(14, True), t["text"], r.right() - x - 16)
+        return
     if st == "Sleek":
         low = r.height() < HERO_H["Sleek"]
         cx, cy, rad = (r.x() + 100, r.y() + 66, 50) if low else (r.x() + 100, r.y() + 112, 70)
