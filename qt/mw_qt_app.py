@@ -889,6 +889,8 @@ class EmptyState(QtWidgets.QWidget):
         view is too short for both."""
         wide = max(120, min(self.width() - 48, 480))
         for w in (self.title, self.body):      # a wrapped label centred by its own size hint is narrow, and its lines were cut
+            w.setMinimumSize(0, 0); w.setMaximumSize(16777215, 16777215)      # heightForWidth never answers under the minimum: an old height stuck
+            w.ensurePolished()
             w.setFixedSize(wide, max(0, w.heightForWidth(wide)))
         eng = load_style_engine()
         high = getattr(eng, "empty_art_height", None) if eng else None

@@ -5217,7 +5217,28 @@ def q1_focus_and_ink(win):
                 fail(f"{style}/{theme}: the alert's main button is {(z + .05) / (a + .05):.1f}:1 ({ink.name()} on {back.name()})")
 
 
-Q1_CHECKS = [q1_focus_and_ink, q1_dash_marks, q1_dash_amounts, q1_legacy_unencrypted, q1_open_for, q1_legacy_low, q1_beginner_nav, q1_new_to_you, q1_scope_reasons]
+def q1_empty_rhythm(win):
+    """imp-B-R3-04: an empty page's headline and sentence are as tall as their words, in every look and view."""
+    for style, theme, *ux in LOOKS:
+        if not style:
+            continue
+        n5_look(win, style, theme, ux, False, 1440, 900)
+        if win.ctl.data_mode == "demo":
+            win.toggle_demo(); pump(400)
+        win.stop_capture(); pump(300)
+        for n in ("remote", "map", "devices", "remote"):
+            win.goto(n); pump(400)
+            for e in win.tabs[n].findChildren(qa.EmptyState):
+                if e.isVisible():      # a height left over from a longer text or a bigger face must not stick
+                    e.body.setFixedHeight(e.body.height() + 40); e._size_art(); pump(100)
+                for w in (e.title, e.body) if e.isVisible() else ():
+                    lines = w.fontMetrics().boundingRect(QtCore.QRect(0, 0, w.width(), 2000), QtCore.Qt.TextWordWrap, w.text()).height()
+                    if w.height() > lines + w.fontMetrics().height() * .6:
+                        fail(f"{style}/{theme}/{n}: empty state {w.objectName()} is {w.height()} px for {lines} px of words")
+    win.toggle_demo(); pump(600)
+
+
+Q1_CHECKS = [q1_empty_rhythm, q1_focus_and_ink, q1_dash_marks, q1_dash_amounts, q1_legacy_unencrypted, q1_open_for, q1_legacy_low, q1_beginner_nav, q1_new_to_you, q1_scope_reasons]
 
 
 def q1_checks(win):
