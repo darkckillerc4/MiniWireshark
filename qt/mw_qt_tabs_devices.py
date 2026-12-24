@@ -164,9 +164,13 @@ class ShareBand(QtWidgets.QWidget):
 def _fold(c, room):
     """The parts the form can NAME: at most `room`, the tail summed in "Other (n)", so the bar and its key close at 100%.
     False when not even two can be named: then nothing is drawn, never a bar with unnamed parts."""
+    room = min(6, room)
     if room < min(2, len(c["all"])):
         return False
-    c["tot"] = share_rows(c["all"], min(6, room))
+    rows = share_rows(c["all"], room)
+    if room < min(6, len(c["all"])) and len(rows) < len(c["all"]) and rows[-1][1] * 2 > c["whole"]:
+        return False             # "Other" over half says nothing: five parts are named first, or there is no chart (brutal-R3-03)
+    c["tot"] = rows
     return True
 
 
@@ -209,7 +213,7 @@ def form_sleek(c, title):
     def chip_step(n, v):                 # a long name must not run under the next dot
         return max(190, 16 + fm.horizontalAdvance("%s  %s" % (e.fit(n, c["f"], 150), pct(v, c["whole"]))) + 24)
     if c["H"] >= 170:
-        room = int((c["H"] - 84 - 7) // 32)
+        room = int((c["H"] - 84 - 7) // 28)
     else:
         room = 0
         for k_ in range(min(4, len(c["all"])), 1, -1) if c["H"] >= 112 else ():
@@ -218,13 +222,16 @@ def form_sleek(c, title):
                 break
     if not _fold(c, room):
         return
-    e.box(p, QtCore.QRectF(0, 4, c["W"], c["H"] - 8), t["raised"] if "raised" in t else t["surf"], t["border"], 1, radius=12)
+    tall = c["H"] - 8
+    if c["H"] >= 170:                  # the card closes on its rows, never an empty box under them (uns-A-R3-04)
+        tall = min(tall, 84 + 56 * len(c["tot"]) + 8)
+    e.box(p, QtCore.QRectF(0, 4, c["W"], tall), t["raised"] if "raised" in t else t["surf"], t["border"], 1, radius=12)
     _head(c, title, 16, left=20); c["x0"] = 20; c["w"] = c["W"] - 40
     _segments(c, 46, 18, radius=9, gap=3)
     if c["H"] >= 170:                  # a tall card is a ranked list: dot, name, its own bar, value and share
         y = 84; bx = 20 + min(280, c["w"] * .3); bw = c["w"] - (bx - 20) - _value_room(c)
         n_ = max(1, len(c["tot"]))
-        pitch = max(32, min(56, (c["H"] - 84 - 12) / n_)); th = 14
+        pitch = max(28, min(56, (c["H"] - 84 - 12) / n_)); th = 14
         for i, (n, v) in enumerate(c["tot"]):
             if y + pitch > c["H"] - 8 + 1:
                 break

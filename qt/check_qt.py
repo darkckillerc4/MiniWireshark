@@ -6130,7 +6130,20 @@ def q3_join_fold(win):
         win.beginner_mode = was; v._open_groups, v._auto = saved
 
 
-Q3_CHECKS = [q3_open, q3_alerts_small, q3_map_small, q3_map_words, q3_join_fold]
+def q3_share_other(win):
+    """brutal-R3-03 and the ruling: an "Other" over half is never drawn under fewer than five named parts."""
+    import mw_qt_tabs_devices as devs
+    tot = [(f"s{i}", v) for i, v in enumerate((17, 11, 11, 11, 11, 11, 10, 9, 9))]
+    for room in (2, 3, 4, 5):
+        c = dict(all=tot, whole=100)
+        if devs._fold(c, room) and c["tot"][-1][1] > 50:
+            fail(f"share band: room for {room} draws Other at {c['tot'][-1][1]} %")
+    c = dict(all=tot, whole=100)
+    if not devs._fold(c, 6) or len(c["tot"]) != 6:
+        fail("share band: with room for six, five parts and Other are not drawn")
+
+
+Q3_CHECKS = [q3_open, q3_alerts_small, q3_map_small, q3_map_words, q3_join_fold, q3_share_other]
 
 
 def q3_checks(win):
