@@ -6,6 +6,7 @@ variables; the style engine paints the rows in the style's list form, with
 the view's own column words. Details open in the Inspector.
 """
 import sys
+import time
 import types
 
 from PySide6 import QtWidgets
@@ -208,7 +209,12 @@ class ConnectionsView(NetView):
         if not self.dns.isChecked():
             flows = [f for f in flows if not (f.remote_port == 53 and not f.remote_public)]
         s = self.sort.currentIndex()
-        flows.sort(key=[lambda f: -f.first_seen, lambda f: -(f.bytes_in + f.bytes_out), lambda f: -f.duration][s])
+        live, read = self.win.is_live(), getattr(self.win.ctl, "last_reading", 0.0) or 0.0
+
+        def open_for(f):          # an open connection runs to now (to the last reading once stopped), not to its last packet
+            end = f.last_seen if f.closed else max(f.last_seen, time.time() if live else read)
+            return max(0.0, end - f.first_seen)
+        flows.sort(key=[lambda f: -f.first_seen, lambda f: -(f.bytes_in + f.bytes_out), lambda f: -open_for(f)][s])
         out = []
         for f in flows[:3000]:
             v = tab.values(sh, f)
@@ -217,7 +223,9 @@ class ConnectionsView(NetView):
             cls = T(said) + (" " + T("(likely)") if guess else "") + (" · " + T("not encrypted") if f.encrypted == "no" and f.remote_public else "")
             name = mw.translate_cell(str(v[1])).replace("  (likely)", "  " + T("(likely)"))
             out.append(dict(key=f.fid, name=name, cls=cls, ip=mw.translate_cell(str(v[0])), status=news or str(v[6]),
-                            active=not news, up=f.bytes_out, down=f.bytes_in, open=not f.closed, dur=str(v[5]), secs=f.duration,
+                            active=not news, up=f.bytes_out, down=f.bytes_in, open=not f.closed,
+                            dur=mw.human_duration(max(open_for(f), .5)),        # under a second reads "<1 s", never "0 s"
+                            secs=open_for(f),
                             ranked=s in (1, 2)))
         return out
 

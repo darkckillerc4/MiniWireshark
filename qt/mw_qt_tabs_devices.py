@@ -942,10 +942,8 @@ class RowsView(QtTab):
                 d["_first"] = not i or rows[i - 1]["ip"] != d["ip"]
                 d["_last"] = i == len(rows) - 1 or rows[i + 1]["ip"] != d["ip"]
         if self.kind == "flow" and rows:
-            longest = max(d.get("secs", 0) for d in rows)
             quiet = all(d.get("open") and d["active"] and not d.get("idle") for d in rows)
             for d in rows:
-                d["_maxsecs"] = longest
                 if k == "Signal" and quiet:
                     d["_hide"] = ("state",)
         if self.kind == "flow" and self.width() < 1100 and k in ("", "Signal", "Blueprint", "Phosphor", "Swiss", "Scope"):

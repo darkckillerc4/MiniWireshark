@@ -7,6 +7,7 @@ palette the view hands in (t); no hex literals here.  Part 1: shared parts, Slee
 Part 2 (mw_qt_tabs_lists_paint2.py): Blueprint, Studio, Swiss, Root, Phosphor.
 """
 import math
+import re
 import sys
 import time
 
@@ -112,6 +113,43 @@ def state_word(d, kind):
 def is_open(d):
     """The one meaning of "open" for the head, the foot and the rows: not closed, not reset, and read now."""
     return bool(d.get("open")) and bool(d["active"]) and not d.get("idle")
+
+
+def done_word(d):
+    """"Finished" for a connection that ended in the ordinary way; a reset one already says Reset."""
+    return E().T_("Finished") if d["active"] and not d.get("open") else ""
+
+
+def unencrypted(d):
+    return E().T_("not encrypted") in d.get("cls", "")
+
+
+def purpose_put(p, x, y, d, f, t, w, al="l", done=True, lead="", warn=True):
+    """A connection's purpose with what the row must not lose: the warning in its own colour, "Finished" for an ended
+    one (never by line style alone), both whole: where one line does not hold them, two."""
+    s = sub_of(d, "flow")
+    col = t["warn"] if warn and unencrypted(d) else t["muted"]
+    parts = [(lead, t["muted"])] if lead else []
+    if done and done_word(d):
+        parts.append((done_word(d), t["muted"]))
+    if s:
+        parts.append((s, col))
+    if not parts:
+        return
+    sep = " \u00b7 "
+    whole = sep.join(a for a, _c in parts)
+    if tw(whole, f) <= w:
+        xx = x - tw(whole, f) if al == "r" else x
+        for n, (a, c) in enumerate(parts):
+            a = a + (sep if n < len(parts) - 1 else "")
+            put(p, xx, y, a, f, c)
+            xx += tw(a, f)
+    elif len(parts) == 1:
+        put(p, x, y, parts[0][0], f, parts[0][1], al, w)
+    else:
+        top = sep.join(a for a, _c in parts[:-1])
+        put(p, x, y - 8, top, f, parts[0][1], al, w)
+        put(p, x, y + 8, parts[-1][0], f, parts[-1][1], al, w)
 
 
 def open_word(n=1):
@@ -232,8 +270,10 @@ def clue_fit(s, f, w):
         return s
     e = E()
     bare = e.T_("not encrypted")
-    if s.endswith(" \u00b7 " + bare):
-        return bare
+    if s.endswith(" \u00b7 " + bare):          # the protocol before the warning is lost: "FTP \u00b7 not encrypted"
+        short = re.search(r"\(([A-Z]{2,6})\)$", s[:-len(bare) - 3])
+        short = short.group(1) + " \u00b7 " + bare if short else bare
+        return short if tw(short, f) <= w else bare
     if " \u2014 " in s:                                  # "203.0.113.29 — time server": the address whole
         return s.split(" \u2014 ")[0]
     parts = s.split(" \u00b7 ")
@@ -427,10 +467,11 @@ def sleek_flow(p, r, d, i, vmax, sel, t, dark, st):
         e.dot(p, x + 22, y + h / 2, 5, col)
     fn, f = e.font(st, 14, True), e.font(st, 13)
     put(p, x + 42, y + 8, d["name"], fn, t["text"], w=w * .4)
-    sub = " · ".join(s for s in (d["ip"], sub_of(d, "flow")) if s)
-    put(p, x + 42, y + 28, sub, f, t["muted"], w=w * .4)
+    purpose_put(p, x + 42, y + 28, d, f, t, w * .5, done=False, lead=d["ip"])
     if not d["active"]:
         chip(p, x + w * .5, y + h / 2 - 9, e.T_(d["status"]), e.font(st, 12), t["danger"], t["danger_bg"])
+    elif done_word(d):
+        chip(p, x + w * .56, y + h / 2 - 9, done_word(d), e.font(st, 12), t["muted"], None, t["border"])
     put(p, x + w * .76, cy(r, 13), d.get("dur", ""), f, t["muted"], "r")
     put(p, x + w - 16, cy(r, 14), e.fmt_size(total(d)), e.num_font(st, 14, True), t["text"], "r")
 
@@ -462,7 +503,7 @@ def sleek_remote(p, r, d, i, vmax, sel, t, dark, st):
 
 # ---- Signal: departure board --------------------------------------------------------------------------
 SIG_FR = dict(device=(.04, .23, .10, .25, .14, .14, .10), website=(.04, .30, .17, .22, .12, .15),
-              flow=(.04, .09, .27, .20, .19, .10, .11), remote=(.04, .27, .17, .17, .22, .13))
+              flow=(.04, .09, .26, .25, .17, .09, .10), remote=(.04, .27, .17, .17, .22, .13))
 
 
 def _sig_cols(kind):  # (index, ...) the leading 4% column is the index numeral
@@ -482,6 +523,11 @@ def signal_cols(kind, hide=()):
     return cols, fr
 
 
+def signal_lead(kind, d):
+    """The "#" column's room: only where the rows are numbered (hosts are not; nor connections listed by time)."""
+    return 44 if kind != "remote" and rank_no(d, 0) else 0
+
+
 def signal_row(kind):
     def paint(p, r, d, i, vmax, sel, t, dark, st):
         e = E(); f = e.font(st, 15, True, role="mono"); fm = e.font(st, 13, role="mono")
@@ -494,16 +540,13 @@ def signal_row(kind):
         age = time.time() - d.get("_flash", 0)
         if age < .4:
             e.box(p, r, e.C(t["accent"], .35 * (1 - age / .4)))
-        lead = 44 if kind != "remote" else 0            # hosts have no order to number: "Used by" takes the room
+        lead = signal_lead(kind, d)
         if lead:
             put(p, r.x() + x0, y, rank_no(d, i), f, t["accent"] if sel else t["muted"])
         cols, fr = signal_cols(kind, d.get("_hide", ()))
         for n, ((cid, _l, al), (cx, cw)) in enumerate(zip(cols, widths(fr, w - 2 * x0 - lead))):
             s, raw = val(d, kind, cid)
             xx = r.x() + x0 + lead + (cx if al == "l" else cx + cw - 12)
-            if cid == "dur":
-                e.box(p, QRectF(xx - 60, r.bottom() - 7, 60, 3), t["border"])
-                e.box(p, QRectF(xx - 60, r.bottom() - 7, max(1, 60 * part_of(d.get("secs", 0), d.get("_maxsecs", 1))), 3), t["accent"])
             if cid in ("state", "status"):
                 bad = (not d["active"]) or (kind == "flow" and d["status"] and not d["active"])
                 code = s
@@ -529,7 +572,8 @@ def signal_row(kind):
                     up_ = s
                 lines = e.wrap(up_, fm, cw - 12) if kind == "flow" else [up_]      # a long purpose takes two lines
                 for k_, line in enumerate(lines):
-                    put(p, xx, y + (16 * k_ - 8 if len(lines) > 1 else 0), line, fm, t["muted"], w=cw - 12, raw=True)
+                    put(p, xx, y + (16 * k_ - 8 if len(lines) > 1 else 0), line, fm,
+                        t["warn"] if kind == "flow" and unencrypted(d) else t["muted"], w=cw - 12, raw=True)
             else:
                 put(p, xx, y, s, fm, t["text"] if cid in ("down", "up", "data", "addr", "dur") else t["muted"], al, cw - 12)
     return paint
@@ -539,7 +583,7 @@ def signal_head(p, w, h, ctx):
     e = E(); t = ctx["t"]; st = ctx["st"]; kind = ctx["kind"]
     e.box(p, QRectF(0, 4, w, h - 8), t["text"])
     f = e.font(st, 12, True, role="mono")
-    rows = ctx["rows"]; lead = 44 if kind != "remote" else 0
+    rows = ctx["rows"]; lead = signal_lead(kind, rows[0] if rows else {})
     cols, fr = signal_cols(kind, rows[0].get("_hide", ()) if rows else ())
     for (cid, lab, al), (cx, cw) in zip(cols, widths(fr, w - 32 - lead)):
         lab = e.T_(ctx["words"].get(cid, lab))
@@ -661,8 +705,10 @@ def atlas_flow(p, r, d, i, vmax, sel, t, dark, st):
         p.setBrush(e.C(t["bg"])); p.setPen(e.pen(t["text"], 1.6)); p.drawEllipse(QPointF(xx, cyy), 4, 4)
     p.setBrush(Qt.NoBrush)
     put(p, (x0 + x1) / 2, r.y() + 6, e.fmt_size(total(d)) + ("  ·  " + d["dur"] if d.get("dur") else ""), e.num_font(st, 12), t["muted"], "c")
-    s = e.T_(d["status"]) if not d["active"] else sub_of(d, "flow")
-    put(p, r.right() - 24, cyy - 8, s, f, t["warn"] if not d["active"] else t["muted"], "r", w * .19, raw=False)
+    if not d["active"]:
+        put(p, r.right() - 24, cyy - 8, e.T_(d["status"]), f, t["warn"], "r", w * .19)
+    else:
+        purpose_put(p, r.right() - 24, cyy - 8, d, f, t, w * .19, "r")
 
 
 def atlas_remote(p, r, d, i, vmax, sel, t, dark, st):
@@ -819,7 +865,11 @@ def scope_flow(p, r, d, i, vmax, sel, t, dark, st):
     if not d["active"]:
         put(p, px, cy(r, 13), d["status"], f, t["warn"], w=pw, raw=False)
     else:
-        put(p, px, cy(r, 13), sub_of(d, "flow"), f, t["warn"] if e.T_("not encrypted") in d.get("cls", "") else t["muted"], w=pw)
+        done = done_word(d)
+        sw = tw(done, f) + 14 if done else 0      # its own word before the duration: the rows are otherwise identical
+        if done:
+            put(p, r.right() - 16 - 64, cy(r, 13), done, f, t["text"], "r")
+        purpose_put(p, px, cy(r, 13), d, f, t, pw + 24 - sw, done=False)
     put(p, r.right() - 16, cy(r, 13), dur, f, t["muted"], "r")
 
 
@@ -921,7 +971,10 @@ def fiber_flow(p, r, d, i, vmax, sel, t, dark, st):
     e.hline(p, a1, b0, cyy, col, lw, .9 if d.get("open") else .4, None if d.get("open") else [3, 3])
     put(p, (a1 + b0) / 2, cyy - 17, e.fmt_size(total(d)), e.num_font(st, 12), t["muted"], "c")
     put(p, (a1 + b0) / 2, cyy + 4, d.get("dur", ""), e.font(st, 12), t["muted"], "c")
-    put(p, r.right() - 20, cy(r, 13), (e.T_(d["status"]) if not d["active"] else sub_of(d, "flow")), e.font(st, 12), t["warn"] if not d["active"] else t["muted"], "r", pw, raw=False)
+    if not d["active"]:
+        put(p, r.right() - 20, cy(r, 13), e.T_(d["status"]), e.font(st, 12), t["warn"], "r", pw)
+    else:
+        purpose_put(p, r.right() - 20, cy(r, 13), d, e.font(st, 12), t, pw, "r")
 
 
 def fiber_flow_head(p, w, h, ctx):

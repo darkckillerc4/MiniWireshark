@@ -70,7 +70,10 @@ def blueprint_flow(p, r, d, i, vmax, sel, t, dark, st):
         if s is None:
             L.arrow(p, cx + 8, cx + cw - 8, r.y() + r.height() / 2, ink if d["active"] else t["danger"], 1, 5)
             continue
-        put(p, cx + (8 if al == "l" else cw - 8), cy(r, 13), s, f, col, al, cw - 16, raw=n != 3)
+        if n == 3:
+            L.purpose_put(p, cx + 8, cy(r, 13), d, f if not L.done_word(d) else e.font(st, 12), t, cw - 16)
+            continue
+        put(p, cx + (8 if al == "l" else cw - 8), cy(r, 13), s, f, col, al, cw - 16)
 
 
 def blueprint_remote(p, r, d, i, vmax, sel, t, dark, st):
@@ -284,10 +287,10 @@ def studio_flow(p, r, d, i, vmax, sel, t, dark, st):
     for xx in (a, b):
         e.box(p, QRectF(xx - 7, cyy - 7, 14, 14), t["surf"], t["text"], 1.5, radius=7)
         e.box(p, QRectF(xx - 2.5, cyy - 2.5, 5, 5), t["text"], radius=3)
-    use = sub_of(d, "flow")
+    use = sub_of(d, "flow") or L.done_word(d)
     put(p, g["site"], cyy - (17 if use else 8), d["name"], f, t["text"], w=g["site_w"])
     if use:
-        put(p, g["site"], cyy + 2, use, e.font(st, 11), t["warn"] if unencrypted(d) else t["muted"], w=g["site_w"])
+        L.purpose_put(p, g["site"], cyy + 2, d, e.font(st, 11), t, g["site_w"])
     put(p, g["data"], cyy - 8, e.fmt_size(total(d)), e.num_font(st, 12), t["text"], "r", 100)
     put(p, g["dur"], cyy - 8, d.get("dur", ""), e.font(st, 12), t["muted"], "r", r.width() * .11)
     e.hline(p, r.x() + 12, r.right() - 12, r.bottom() - .5, t["border"], 1)
@@ -420,10 +423,6 @@ def root_cols(w, ch):
     return dict(kind=28 if kw else 0, ip=28 + kw + (6 if not kw else 0), bar=bar, nbar=n, rx=bar + n + 4, tx=bar + n + 20, pc=bar + n + 34)
 
 
-def unencrypted(d):
-    return E().T_("not encrypted") in d.get("cls", "")
-
-
 def root_flow_cols(w, ch):
     """Root's Connections in characters: the host, the state (only news), the purpose where 16 characters fit, the data at the right."""
     cw = int(w / ch)
@@ -488,7 +487,7 @@ def root_row(kind):
             state = "[%s]" % e.T_("Last seen").lower() if seen else "[%s]" % (L.open_word() if d.get("open") else e.T_("Finished")).lower() if d["active"] else "[!! %s]" % d["status"]
             put(p, c(g["state"]), y, state, f, mute if d["active"] else (ink if sel else t["danger"]), w=ch * 13, raw=True)
             if g["npur"]:
-                put(p, c(g["pur"]), y, L.sub_of(d, "flow"), f, t["bg"] if sel else (t["warn"] if unencrypted(d) else mute), w=ch * g["npur"])
+                put(p, c(g["pur"]), y, L.sub_of(d, "flow"), f, t["bg"] if sel else (t["warn"] if L.unencrypted(d) else mute), w=ch * g["npur"])
             put(p, x + w, y, e.fmt_size(total(d)), f, ink, "r")
         else:                          # ls -l: size  used-by (the owner)  host  address  provider
             put(p, c(0), y, e.fmt_size(total(d)), f, ink, "l", ch * 10)
@@ -628,7 +627,7 @@ def phos_row(kind):
             put(p, x + ch * g["state"], y, e.T_("Last seen").upper() if seen else ("CONNECT" if d.get("open") else "HANGUP") if d["active"] else "NO CARRIER", f, mute if seen else ink if d["active"] else (ink if sel else t["warn"]), w=ch * 11)
             put(p, x + ch * g["dev"], y, d["ip"], f, mute, w=ch * g["ndev"])
             if g["npur"]:
-                what, how = L.sub_of(d, "flow"), t["bg"] if sel else (t["warn"] if unencrypted(d) else mute)
+                what, how = L.sub_of(d, "flow"), t["bg"] if sel else (t["warn"] if L.unencrypted(d) else mute)
                 if QFontMetricsF(f).horizontalAdvance(what) <= ch * g["npur"]:
                     put(p, x + ch * g["pur"], y, what, f, how, w=ch * g["npur"])
                 else:                  # a long purpose: two small lines inside the row, never cut

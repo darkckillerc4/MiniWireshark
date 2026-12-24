@@ -5962,6 +5962,102 @@ def p2_checks(win):
             f(win)
 
 
+def _q3_said(win, view, idx, width=1000):
+    """(text, colour) of everything row `idx` of a list view writes when painted `width` px wide."""
+    import mw_qt_tabs_lists_paint as L
+    import mw_qt_tabs_devices as devs
+    spec = devs.spec_of(view.kind); eng = L.E(); style = devs.look()[1]
+    d = view.rows_now[idx]; said, orig = [], eng.text
+
+    def text(p, x, y, s_, f, col, *a, **k):
+        said.append((str(s_), QtGui.QColor(col).name()))
+        return orig(p, x, y, s_, f, col, *a, **k)
+    img = QtGui.QImage(width, spec.h, QtGui.QImage.Format_ARGB32); p = QtGui.QPainter(img)
+    eng.text = text
+    pal = eng.palette(style, qa.is_dark(win) if hasattr(qa, "is_dark") else cfg.get("appearance.theme") == "Dark")
+    try:
+        spec.paint(p, QtCore.QRectF(0, 0, width, spec.h), d, idx, view._vmax, False, pal, False, style)
+    finally:
+        eng.text = orig; p.end()
+    return said, pal
+
+
+def q3_open(win):
+    """dvz-C-R3-01: the head, the Root foot and the rows mean one thing by "open"; usr-adv-R3-01: every look says
+    "Finished" on an ended connection; usr-adv-R3-06: "not encrypted" has its word and its colour; brutal-R2-06: an open
+    connection's "Open for" runs to now."""
+    import mw_qt_tabs_lists_paint as L
+    import mw_qt_tabs_lists_paint2 as L2
+    eng = qa.load_style_engine()
+    flows = [f for f in win.model.flows.all_flows() if not (f.remote_port == 53 and not f.remote_public)]
+    was = [(f.closed, f.encrypted, f.first_seen, f.last_seen) for f in flows]
+    try:
+        def stage():                    # again per look: the demo goes on closing and filling connections
+            for n, f in enumerate(flows):
+                f.closed = bool(n % 2)
+                if n < 2:
+                    f.first_seen, f.last_seen = time.time() - 75, time.time() - 74.9
+                if n < 4:
+                    f.encrypted = "no"
+        for style, theme, *ux in LOOKS:
+            if not style:
+                continue                    # Legacy's list is classic_pack's: it prints State in a column of its own
+            n4_look(win, style, theme, ux)
+            win.resize(1024, 700); win.goto("connections"); pump(150)
+            v = win.tabs["connections"]; stage(); v.rebuild()
+            rows = v.rows_now; tag = f"{style}/connections"
+            open_n = sum(1 for d in rows if L.is_open(d))
+            head = v.headline(rows)[1]
+            if not head.startswith(qa.T("%d open right now") % open_n):
+                fail(f"{tag}: the head says {head!r}, {open_n} rows are open")
+            if style == "Root":
+                heard, orig = [], eng.text
+                eng.text = lambda p, x, y, s_, *a, **k: (heard.append(str(s_)), orig(p, x, y, s_, *a, **k))[1]
+                img = QtGui.QImage(1000, 60, QtGui.QImage.Format_ARGB32); p = QtGui.QPainter(img)
+                try:
+                    L2.root_foot(p, 1000, 60, dict(t=eng.palette(style, True), st=style, rows=rows, kind="flow", noun=v.noun[1]))
+                finally:
+                    eng.text = orig; p.end()
+                if not any((qa.T("%d open right now") % open_n) in s_ for s_ in heard):
+                    fail(f"{tag}: the foot says {heard[:1]}, the head {open_n} open")
+            done = next((i for i, d in enumerate(rows) if L.done_word(d)), None)
+            clear = next((i for i, d in enumerate(rows) if L.unencrypted(d) and d["active"]), None)
+            if done is None or clear is None:
+                fail(f"{tag}: no finished or no unencrypted row, so nothing was checked")
+                continue
+            said, _pal = _q3_said(win, v, done)
+            words = " ".join(s_ for s_, _c in said).lower()
+            if qa.T("Finished").lower() not in words and not (style == "Phosphor" and "hangup" in words):
+                fail(f"{tag}: a finished row does not say so: {words!r}")
+            said, pal = _q3_said(win, v, clear)
+            bare = qa.T("not encrypted")
+            warn = [c for s_, c in said if bare in s_ or s_ in bare.split()]
+            if not warn:
+                fail(f"{tag}: the unencrypted row lost its word: {[s_ for s_, _c in said]}")
+            elif QtGui.QColor(pal["warn"]).name() not in warn:
+                fail(f"{tag}: 'not encrypted' is painted {warn}, not the warning colour")
+            old = next((d for d in rows if d["key"] == flows[0].fid), None)
+            if old and old["secs"] < 74.5:
+                fail(f"{tag}: open for 75 s, the row says {old['dur']!r}")
+    finally:
+        for f, (c, enc, a, b) in zip(flows, was):
+            f.closed, f.encrypted, f.first_seen, f.last_seen = c, enc, a, b
+        win.tabs["connections"].rebuild()
+
+
+Q3_CHECKS = [q3_open]
+
+
+def q3_checks(win):
+    """MW_Q3_ONLY=1 (MW_Q3_PICK=q3_x,q3_y narrows)."""
+    for f in Q3_CHECKS:
+        if not os.environ.get("MW_Q3_PICK") or f.__name__ in os.environ["MW_Q3_PICK"].split(","):
+            try:
+                f(win)
+            except Exception as e:                   # noqa: BLE001
+                fail(f"{f.__name__} raised {e!r}")
+
+
 def n4_connections(win):
     """usr-adv-14/16: the search box shows its whole hint; Status and Sort never leave one of them alone on a line;
     Classic's Purpose cell keeps "not encrypted" when it has to cut."""
@@ -6133,6 +6229,10 @@ def check(win):
         o1_checks(win)
         app.quit()
         return
+    if os.environ.get("MW_Q3_ONLY"):
+        q3_checks(win)
+        app.quit()
+        return
     if os.environ.get("MW_N7_ONLY"):
         pump(int(float(os.environ.get("MW_SETTLE", "0")) * 1000))
         n7_checks(win)
@@ -6281,6 +6381,7 @@ def check(win):
     for f in N2_CHECKS:
         f(win)
     n7_checks(win)
+    q3_checks(win)
     o1_checks(win)
     p1_checks(win)
     p2_checks(win)
