@@ -1773,7 +1773,7 @@ class PacketsView(QtTab):
         mode = getattr(self, "_mode", "stack")
         if mode == "drawing":                   # the drawing takes a third, the schedule the rest (M-117)
             m_ = self.fr_comb.lay.contentsMargins()
-            six = 6 * 20 + m_.top() + m_.bottom() + 2 * self.detail.frameWidth() + 4     # six field rows and their frame
+            six = 6 * 22 + m_.top() + m_.bottom() + 2 * self.detail.frameWidth() + 4     # six field rows (22 px with their line) and their frame
             top = int(H * .44) if self._tier_now == "short" else six
             sp.setSizes([top, H - top])
             self.comb_split.setSizes([int(W * .5), int(W * .5)])
@@ -2162,7 +2162,7 @@ class PacketsView(QtTab):
         if short and mode == "log":             # Root, short: the fields' frame closes up round six of them
             self.detail.setStyleSheet("QTreeView::item { min-height: 20px; height: 20px; padding-top: 0; padding-bottom: 0; }")
         mm = self.fr_comb.lay.contentsMargins()
-        self.fr_comb.setMinimumHeight(6 * 20 + mm.top() + mm.bottom() + 6 if mode == "drawing" and not short else 0)
+        self.fr_comb.setMinimumHeight(6 * 22 + mm.top() + mm.bottom() + 6 if mode == "drawing" and not short else 0)
         f_det.setMinimumHeight(84); f_hex.setMinimumHeight(72); f_tab.setMinimumHeight(110)   # short windows: the panes shrink and scroll inside their frames
         # 16 bytes a row and their letters, whole: a sideways scroll bar lay over the last line; a field and its value
         line = QtGui.QFontMetrics(self.hex.font()).horizontalAdvance("0" * 71) + 44
