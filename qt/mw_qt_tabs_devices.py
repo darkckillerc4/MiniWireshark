@@ -966,7 +966,7 @@ class RowsView(QtTab):
         md = max([d.get("down", 0) for d in rows] + [1]); mu = max([d.get("up", 0) for d in rows] + [1])
         for d in rows:
             d["_sum"] = whole; d["_md"] = md; d["_mu"] = mu
-            if k == "Signal" and self.kind == "website" and len(rows) > 1 and len({x.get("cls") for x in rows}) == 1:
+            if k in ("Signal", "Blueprint") and self.kind == "website" and len(rows) > 1 and len({x.get("cls") for x in rows}) == 1:
                 d["_hide"] = ("how",)                # a column that says the same on every row goes; "Used by" takes its room
         if k == "Signal" and self.kind == "device" and all(d["active"] and not d["idle"] for d in rows):
             for d in rows:

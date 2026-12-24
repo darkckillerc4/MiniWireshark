@@ -20,6 +20,16 @@ NO_W = 46
 BP_FLOW = (.20, .04, .26, .26, .12, .12)      # device, arrow, to, purpose (the longest words), time, data
 
 
+def bp_cols(kind, hide):
+    """The schedule's columns and their widths without the hidden ones: "Used by" takes the room."""
+    cols = list(COLS[kind]); fr = list(BP_FR[kind])
+    for n in range(len(cols) - 1, -1, -1):
+        if cols[n][0] in hide:
+            to = next((i for i, c in enumerate(cols) if c[0] == "who"), 0)
+            fr[to] += fr[n]; del cols[n], fr[n]
+    return cols, fr
+
+
 def blueprint_row(kind):
     def paint(p, r, d, i, vmax, sel, t, dark, st):
         e = E(); ink = t["text"]; f = e.font(st, 13); x0, w = r.x() + 8, r.width() - 16
@@ -31,8 +41,8 @@ def blueprint_row(kind):
         e.vline(p, x0 + NO_W, r.y(), r.bottom(), ink, .6)
         tag = dict(device="", website="S-", flow="L-", remote="H-")[kind]
         put(p, x0 + NO_W / 2, cy(r, 13), L.rank_no(d, i, "%d" if L.BEG else tag + "%02d"), e.num_font(st, 12), t["muted"], "c")
-        xs = widths(BP_FR[kind], w - NO_W)
-        for n, ((cid, _l, al), (cx, cw)) in enumerate(zip(COLS[kind], xs)):
+        cols, fr = bp_cols(kind, d.get("_hide", ()))
+        for n, ((cid, _l, al), (cx, cw)) in enumerate(zip(cols, widths(fr, w - NO_W))):
             cx += x0 + NO_W
             if n:
                 e.vline(p, cx, r.y(), r.bottom(), ink, .6)
@@ -140,8 +150,8 @@ def blueprint_head(p, w, h, ctx):
     e = E(); t = ctx["t"]; st = ctx["st"]; ink = t["text"]; f = e.font(st, 12, True); kind = ctx["kind"]
     x0 = 8; e.box(p, QRectF(x0, 2, w - 16, h - 4), t["raised"], ink, .6)
     e.text(p, x0 + NO_W / 2, h / 2 - 8, "#" if L.BEG else "No.", f, ink, "c", raw=True)
-    fr = BP_FR[kind]
-    cols = COLS[kind]
+    rows = ctx["rows"]
+    cols, fr = bp_cols(kind, rows[0].get("_hide", ()) if rows else ())
     if kind == "flow":
         fr = BP_FLOW
         cols = [("who", "Device", "l"), ("x", "", "c"), ("name", "Connected to", "l"), ("kind", "Purpose", "l"), ("dur", "Open for", "r"), ("data", "Data", "r")]
@@ -154,20 +164,21 @@ def blueprint_head(p, w, h, ctx):
 
 
 def blueprint_foot(p, w, h, ctx):
-    """The title block: the drawing's own corner box."""
+    """The title block: the drawing's own corner box. No empty cell that reads as a missing value (uns-B-R3-04)."""
     e = E(); t = ctx["t"]; st = ctx["st"]; ink = t["text"]; f = e.font(st, 12); fb = e.font(st, 13, True)
-    bw = min(w - 16, 560); x0 = w - 8 - bw
-    e.box(p, QRectF(x0, 8, bw, h - 12), None, ink, 1)
-    cells = [(ctx["title"], bw * .38), (e.T_("Items"), bw * .17), (e.T_("Data moved") if ctx["kind"] != "website" else e.T_("Visits"), bw * .25), (e.T_("Sheet"), bw * .20)]
+    bw = min(w - 16, 350)
+    cells = [(e.T_("Items"), bw * .28), (e.T_("Data moved") if ctx["kind"] != "website" else e.T_("Visits"), bw * .40), (e.T_("Sheet"), bw * .32)]
     if L.BEG:                                        # Beginner: no sheet number, a plain summary strip
-        cells = cells[:3]; cells[0] = (cells[0][0], bw * .46); cells[1] = (cells[1][0], bw * .22); cells[2] = (cells[2][0], bw * .32)
-    vals = [ctx["note"], "%d" % len(ctx["rows"]), e.fmt_size(sum(total(d) for d in ctx["rows"])) if ctx["kind"] != "website" else "%d" % sum(total(d) for d in ctx["rows"]),
+        cells = [(cells[0][0], bw * .40), (cells[1][0], bw * .60)]
+    x0 = w - 8 - bw
+    e.box(p, QRectF(x0, 8, bw, h - 12), None, ink, 1)
+    vals = ["%d" % len(ctx["rows"]), e.fmt_size(sum(total(d) for d in ctx["rows"])) if ctx["kind"] != "website" else "%d" % sum(total(d) for d in ctx["rows"]),
             ctx["folio"].replace("Sheet ", "").replace("Feuille ", "").replace("Hoja ", "")]
     x = x0
     for (lab, cw), v in zip(cells, vals):
         if x > x0:
             e.vline(p, x, 8, h - 4, ink, .6)
-        e.text(p, x + 8, 12, lab if x > x0 else e.T_("Summary" if L.BEG else "Schedule"), f, t["muted"], raw=True)
+        e.text(p, x + 8, 12, lab, f, t["muted"], raw=True)
         put(p, x + 8, 30, v, fb, ink, w=cw - 14)
         x += cw
 

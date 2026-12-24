@@ -6335,7 +6335,29 @@ def q3_small_bits(win):
             eng.text = orig; del win.set_head
 
 
-Q3_CHECKS = [q3_open, q3_alerts_small, q3_map_small, q3_map_words, q3_join_fold, q3_share_other, q3_purpose, q3_health_form, q3_share, q3_list_marks, q3_health_idle, q3_small_bits]
+def q3_blueprint_block(win):
+    """uns-B-R3-04: no empty cell in the title block; usr-beg-20: no "How we know" column that says one thing on every row."""
+    import mw_qt_tabs_lists_paint as L
+    eng = qa.load_style_engine()
+    for style, theme, *ux in LOOKS:
+        if style != "Blueprint":
+            continue
+        n4_look(win, style, theme, ux)
+        win.resize(1440, 900); win.goto("websites"); pump(600)
+        v = win.tabs["websites"]
+        heard, orig = [], eng.text
+        eng.text = lambda p, x, y, s_, *a, **k: (heard.append(str(s_)), orig(p, x, y, s_, *a, **k))[1]
+        try:
+            v.foot.grab(); v.cols.grab()
+        finally:
+            eng.text = orig
+        if qa.T("Schedule") in heard or qa.T("Summary") in heard:
+            fail("Blueprint/websites: the title block has a cell with nothing in it")
+        if len({d["cls"] for d in v.rows_now}) == 1 and qa.T("How we know") in heard:
+            fail("Blueprint/websites: \"How we know\" is a column of one repeated phrase")
+
+
+Q3_CHECKS = [q3_open, q3_alerts_small, q3_map_small, q3_map_words, q3_join_fold, q3_share_other, q3_purpose, q3_health_form, q3_share, q3_list_marks, q3_health_idle, q3_small_bits, q3_blueprint_block]
 
 
 def q3_checks(win):

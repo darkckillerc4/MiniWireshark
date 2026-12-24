@@ -780,7 +780,6 @@ def scope_device(p, r, d, i, vmax, sel, t, dark, st):
 
 def scope_foot(p, w, h, ctx):
     e = E(); t = ctx["t"]; st = ctx["st"]; f = e.font(st, 12, role="mono")
-    e.box(p, QRectF(0, 4, w, h - 8), t["surf"], t["border"], 1)
     rows = ctx["rows"]; kind = ctx["kind"]
     parts = []                                          # the page head has the counts: only the scale is new here (uns-B-R2-02)
     if bool(rows) and rows[0].get("idle") and kind in ("device", "flow"):
@@ -792,6 +791,9 @@ def scope_foot(p, w, h, ctx):
         parts.append(e.T_("Busiest site: %s") % visits(max([total(d) for d in rows] + [0])))
     elif not idle and kind == "remote":
         parts.append(e.T_("Busiest host: %s") % e.fmt_size(max([total(d) for d in rows] + [0])))
+    if not parts:
+        return                                          # nothing to add: no empty box
+    e.box(p, QRectF(0, 4, w, h - 8), t["surf"], t["border"], 1)
     e.text(p, 16, h / 2 - 8, "   |   ".join(parts), f, t["text"], raw=True)
 
 
