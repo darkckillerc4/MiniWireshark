@@ -6,7 +6,7 @@ Not one of them reuses the Alerts row: Health is a panel of readings, not a list
 import sys
 
 from PySide6.QtGui import QFontMetricsF
-from PySide6.QtCore import QRectF, Qt
+from PySide6.QtCore import QPointF, QRectF, Qt
 
 from mw_qt_app import T, labelled
 
@@ -428,47 +428,53 @@ class Blueprint(Base):
                 ink.tx(c[fi] + 8, r.y() + 12 + 18 * max(1, len(tl), len(dl)), labelled(T("What to do"), e["todo"]), 13, t["text"], True, w=c[fi + 1] - c[fi] - 14)
 
 
-# ---------------------------------------------------------------- Studio: channel meters
-class Studio(Tally, Base):
+# ---------------------------------------------------------------- Studio: a patch bay, one rack unit per check
+class Studio(Base):
     compact_idle = 'card'
-    """A channel strip per check: a horizontal meter with a three-step scale (OK / CHECK / FIX) and the lit step."""
-    m, gap, head_h, minw = 16, 10, 28, 380
+    """A rack of one-unit channels (hal-B-R3-01: not Scope's card grid): each check is a full-width unit with screw
+    holes at its ears, its lamp and name on the label strip at the left, what was found on the right."""
+    m, gap, head_h, minw = 16, 3, 34, 100000          # one unit per row, whatever the width
+    EAR = 22
 
     def span(self, e):
-        return loud(e)
+        return True
+
+    def _split(self, cw):
+        return int(max(170, min(280, cw * .28)))       # the label strip
 
     def _ls(self, e, cw):
-        W = cw - 24
-        return (self.wrapped(None, e["title"], 13, W - 40, 2, None, True), self.wrapped(None, e["detail"], 12, W, 3),
-                self.wrapped(None, labelled(T("What to do"), e["todo"]), 12, W, 3, None, True) if tail(e) else [])
+        sp = self._split(cw); w2 = min(900, cw - self.EAR * 2 - sp - 14)
+        return (self.wrapped(None, e["title"], 13, sp - 34, 3, None, True), self.wrapped(None, e["detail"], 12, w2, 8),
+                self.wrapped(None, labelled(T("What to do"), e["todo"]), 12, w2, 8, None, True) if tail(e) else [])
 
     def rh(self, e, cw, board):
         tl, dl, ol = self._ls(e, cw)
-        word_h = 28 if said(e) else 0
-        return 12 + 18 * len(tl) + 8 + word_h + 16 * len(dl) + (6 + 16 * len(ol) if ol else 0) + 12
+        return max(18 * len(tl), (18 if said(e) else 0) + 16 * len(dl) + (4 + 16 * len(ol) if ol else 0)) + 16
 
     def head_paint(self, ink, r, e, st):
-        t = ink.t
-        ink.tx(r.x(), r.y() + 5, e["title"], 13, t["muted"], True)
-        tw_ = ink.tw(e["title"], 13, True)
-        ink.hl(r.x() + tw_ + 10, self.rule_end(ink, r, e, tw_), r.y() + 13, t["rail"], 2)
+        t = ink.t; tw_ = ink.tw(e["title"], 13, True)
+        ink.rect(QRectF(r.x(), r.y() + 8, tw_ + 24, r.height() - 8), t["rail"], None, 1, 2)           # the rack's label plate
+        ink.tx(r.x() + 12, r.y() + 12, e["title"], 13, t["text"], True)
+        ink.hl(r.x(), r.right(), r.bottom() - .5, t["rail"], 2)
 
     def row_paint(self, ink, r, e, st):
-        t = ink.t; c = col(ink, e); k = e["sev"]
-        ink.e.paint_elevation(ink.p, r, ink.style, t, 1, 6, ink.dark)
-        ink.rect(r, t["surf"], t["select"] if st.sel else t["border"], 2 if st.sel else 1.2, 6)
+        t = ink.t; c = col(ink, e); k = e["sev"]; sp = self._split(r.width())
+        ink.rect(r, t["surf"], t["select"] if st.sel else t["border"], 2 if st.sel else 1, 2)
+        for x in (r.x() + 10, r.right() - 10):                                   # the ears' screw holes
+            ink.p.setPen(ink.e.pen(t["muted"], 1)); ink.p.setBrush(Qt.NoBrush); ink.p.drawEllipse(QPointF(x, r.y() + 16), 3, 3)
+        x = r.x() + self.EAR
+        ink.sev(x + 10, r.y() + 16, k, False, 14)
         tl, dl, ol = self._ls(e, r.width())
-        y = r.y() + 12
-        for ln in tl:
-            ink.tx(r.x() + 12, y, ln, 13, t["text"], True); y += 18
-        ink.sev(r.right() - 24, r.y() + 20, k, False, 16)
-        y += 8
-        if said(e):                         # M-126: a fine card leads with its finding; the tick already says "fine"
-            ink.tx(r.x() + 12, y, word(e), 13, c if loud(e) else t["muted"], True)
-            y += 28                         # the state in words, then the sentence: a strip that only repeated the word carried no data
-        self.multi(ink, r.x() + 12, y, dl, 12, t["muted"] if not loud(e) else t["text"], 16)
-        y += 16 * len(dl) + 6
-        self.multi(ink, r.x() + 12, y, ol, 12, t["text"], 16, True)
+        for n, ln in enumerate(tl):
+            ink.tx(x + 26, r.y() + 8 + 18 * n, ln, 13, t["text"], True)
+        x2 = x + sp
+        ink.vl(x2, r.y() + 4, r.bottom() - 4, t["border"], 1)
+        y = r.y() + 8
+        if said(e):                        # the state in words where the plate above does not already say it (M-115)
+            ink.tx(x2 + 14, y, word(e), 13, c if loud(e) else t["muted"], True); y += 18
+        self.multi(ink, x2 + 14, y, dl, 12, t["muted"] if not loud(e) else t["text"], 16)
+        y += 16 * len(dl) + 4
+        self.multi(ink, x2 + 14, y, ol, 12, t["text"], 16, True)
 
 
 # ---------------------------------------------------------------- Swiss: a typographic checklist in two columns

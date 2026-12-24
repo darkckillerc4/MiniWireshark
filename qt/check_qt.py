@@ -6161,7 +6161,23 @@ def q3_purpose(win):
                 fail(f"{style}/{w}/connections: the FTP row lost its protocol: {words!r}")
 
 
-Q3_CHECKS = [q3_open, q3_alerts_small, q3_map_small, q3_map_words, q3_join_fold, q3_share_other, q3_purpose]
+
+
+def q3_health_form(win):
+    """hal-B-R3-01: Studio's Health is its own composition (one rack unit per check, full width), not Scope's card grid."""
+    for style, theme, *ux in LOOKS:
+        if style != "Studio":
+            continue
+        n4_look(win, style, theme, ux)
+        win.resize(1440, 900); win.goto("dash"); pump(100); win.goto("health"); pump(700)
+        lst = win.tabs["health"].list
+        rows = [r for r, e in lst.cells if e["kind"] == "row"]
+        narrow = sum(1 for r in rows if r.width() < .9 * lst.viewport().width())
+        if not rows or narrow:
+            fail(f"{style}/health: {narrow} of {len(rows)} checks are cards in a grid, not units of the rack")
+
+
+Q3_CHECKS = [q3_open, q3_alerts_small, q3_map_small, q3_map_words, q3_join_fold, q3_share_other, q3_purpose, q3_health_form]
 
 
 def q3_checks(win):
