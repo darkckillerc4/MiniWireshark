@@ -3174,7 +3174,7 @@ class Window(QtWidgets.QMainWindow):
             w.setVisible(not beg)
         self.more_btn.setVisible(beg)
         sp = self.btn_help.sizePolicy()      # Beginner keeps Help's room: the search box does not move
-        sp.setRetainSizeWhenHidden(beg and self._chrome_level < 1)
+        sp.setRetainSizeWhenHidden(beg and self._chrome_level < 1 and not self._merged_row())      # the one row has no room to spare
         self.btn_help.setSizePolicy(sp)
         self.btn_help.setVisible(not beg and self._chrome_level < 1)
         self.cap_sep.setVisible(not beg)
@@ -3669,7 +3669,6 @@ class Window(QtWidgets.QMainWindow):
         vis = self.visible_names()
         n = list(mw.TAB_ORDER).index(name) + 1 \
             if name in mw.TAB_ORDER else 0       # stable in Beginner too
-        total = len(mw.TAB_ORDER)
         now = time.strftime("%H:%M")
         head = self._heads.get(name)
         title = head[0] if head else label
@@ -3727,13 +3726,12 @@ class Window(QtWidgets.QMainWindow):
             "Root": (f"{label.lower()}  {now}" if self.beginner_mode
                      else f"[mw] {label.lower()}  {now}"),
             "Phosphor": f"{label.upper()} ▮  {now}",
-            "Scope": now if self.beginner_mode else f"CH {self._roman(n)}  {now}",
+            "Scope": now,      # the channel number stands on the page badge and the tab, not a third time
             "Studio": (T("Watching for") + " {:02d}:{:02d}:{:02d}".format(
                 up_s // 3600, up_s // 60 % 60, up_s % 60)
                 if self.ctl.data_mode == "live" else ""),
             "Blueprint": (T("Page %d of %d") % (vis.index(name) + 1, len(vis))   # the views this mode has
-                          if name in vis else "") if self.beginner_mode else T("MiniWireshark") + f" · {T('Sheet')} "
-                         f"{self._roman(n)}/{self._roman(total)}",
+                          if name in vis else "") if self.beginner_mode else "",      # the badge and the title block number the sheet
             "": T({"live": "Watching",      # Tk's state; idle: "Not watching" beside it is the one word
                    "demo": "Demo data",
                    "offline": "Reading a file, not live",
@@ -5983,7 +5981,7 @@ def forms_qss(k, look):
         color:{fg}; }}
     QScrollBar:vertical {{ width:6px; }} QScrollBar:horizontal {{
         height:6px; }}
-    QScrollBar::handle {{ background:{mix(bg, accent, .5)};
+    QScrollBar::handle {{ background:{mix(bg, fg, .28)};
         border-radius:3px; }}
     QScrollBar::handle:hover {{ background:{accent}; }}
     QGroupBox {{ border:1px solid {mix(bg, accent, .35)}; border-radius:12px;

@@ -1666,7 +1666,7 @@ def scope(p, D, t, dark, st, w, h):
             if idle: p.setOpacity(1)      # only the bar is old news: the figures stay readable (they were 1.5:1)
             nw_ = text(p, x0, iy, T_(lab), font(st, T12, True, role="mono"), cl, raw=True)
             vw_ = text(p, x0 + nw_ + 10, iy - 2, "%s %s" % (v_, u_), num_font(st, T14, True, role="mono"), t["text"], raw=True)
-            peak_ = T_("peak %s") % fmt_rate(D.max) if k == 0 and D.max else ""
+            peak_ = T_("peak %s") % fmt_rate(D.max) + (", " + T_("off scale") if D.max > mx else "") if k == 0 and D.max else ""      # never pinned past the bar's end unmarked
             if peak_ and nw_ + 10 + vw_ + 8 + tw_(peak_, font(st, FLOOR, role="mono"), True) <= gap - 20:      # at the far end of the download bar, when it fits there
                 text(p, x0 + gap - 20, iy, peak_, font(st, FLOOR, role="mono"), t["muted"], "r", raw=True)
                 peak_ = ""
