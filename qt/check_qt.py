@@ -4482,7 +4482,47 @@ def n5_dash_words(win):
                 fail(f"Swiss dash: a reason the headline counts is not listed ({n_!r})")
 
 
-N5_CHECKS = [n5_chrome_overlap, n5_fade, n5_untested, n5_site_count, n5_ok_footer, n5_capture_hints, header_one_voice_checks, n5_tagline, n5_dash_words, studio_labels_checks, empty_art_checks, empty_art_distinct, dash_said_once_checks, first_start_dash_checks, scope_dash_checks]
+def n5_legacy_dash(win):
+    """The Classic-look Dashboard names who uses the network at every width, shows Download among the figures, never
+    prints "0%" for a share that is not nothing, and keeps one column at 2560."""
+    eng = qa.load_style_engine(); cp = eng._classic()
+    cfg.set("appearance.ux", "Old"); cfg.set("appearance.mode", "Legacy"); cfg.set("appearance.theme", "Light")
+    mw.set_modern("Legacy", "Sleek"); win.apply_style(); pump(200)
+    drawn = []
+    class Rec(QtGui.QPainter):
+        def drawText(self, *a):
+            drawn.extend(x for x in a if isinstance(x, str))
+            return super().drawText(*a)
+    devs = [dict(name=f"dev{i}", up=0, down=n_, state="ACTIVE") for i, n_ in enumerate((900000, 80000, 4000, 300), 1)]
+    d = dict(bytes_down=[5000] * 40, bytes_up=[700] * 40, packets=[9] * 40, devices=devs, protocols=[["TLS", 5000]], status={})
+    for w_, h_ in ((990, 560), (1400, 720)):      # the page inside a 1024x700 and a 1440x900 window
+        drawn.clear()
+        img = QtGui.QImage(w_, h_, QtGui.QImage.Format_ARGB32_Premultiplied); q = Rec(img)
+        was = cp._live
+        try:
+            cp._live = lambda: True
+            cp.paint_dashboard(q, w_, h_, d)
+        finally:
+            cp._live = was; q.end()
+        if not any(t_.startswith("dev1") for t_ in drawn) or not any(t_.startswith("dev3") for t_ in drawn):
+            fail(f"Legacy dash at {w_}: the busiest devices are not listed")
+        if mw.translate_text("Download") not in drawn:
+            fail(f"Legacy dash at {w_}: no Download among the figures")
+        if any(t_.endswith("   0%") for t_ in drawn):
+            fail(f"Legacy dash at {w_}: a share that is not nothing is printed 0%")
+    win.resize(2560, 1440); pump(250); win.goto("devices"); pump(200)
+    if win.width() == 2560 and win.tabs["devices"].width() > 1600:
+        fail(f"Legacy at 2560: the page is {win.tabs['devices'].width()} px wide")
+    if win.width() == 2560 and win.nav.rows != 1:
+        fail("Legacy at 2560: the view names take a second row")
+    cfg.set("appearance.mode", "Modern")
+
+
+def n5_legacy_fit(win):
+    legacy_dash_fit_checks(win)      # (defined further down)
+
+
+N5_CHECKS = [n5_chrome_overlap, n5_fade, n5_untested, n5_site_count, n5_ok_footer, n5_capture_hints, header_one_voice_checks, n5_tagline, n5_dash_words, studio_labels_checks, empty_art_checks, empty_art_distinct, dash_said_once_checks, first_start_dash_checks, scope_dash_checks, n5_legacy_dash, legacy_dash_checks, n5_legacy_fit]
 
 
 def n5_checks(win):

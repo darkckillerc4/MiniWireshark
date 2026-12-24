@@ -2970,6 +2970,8 @@ class Window(QtWidgets.QMainWindow):
         extra = self._column_extra()          # the bar lives in the column
         room = self.width() - (2 * (page_margin(self.width()) + extra)
                                if extra else 8)
+        if extra and not self.style_name():
+            room += extra
         if kind not in ("side", "wrap"):
             # one measuring rule for every bar: as built; without icons;
             # without captions (the dividers stay); 8 px each side; only
@@ -3353,8 +3355,8 @@ class Window(QtWidgets.QMainWindow):
 
     def _column_extra(self):
         """The margin, past the page's own, that centres a column of
-        COLUMN_W in a wide window (none in Legacy or beside Swiss's rail)."""
-        if self.style_name() in ("", "Swiss"):
+        COLUMN_W in a wide window (none beside Swiss's rail)."""
+        if self.style_name() == "Swiss":
             return 0
         pm = page_margin(self.width())
         return max(0, (self.width() - 2 * pm - self.COLUMN_W) // 2)
@@ -3377,9 +3379,10 @@ class Window(QtWidgets.QMainWindow):
                                getattr(self, "nav_kind_now", "") == "side"):
                 continue
             x = edge - inset if edge else usual
+            x2 = usual if lay is self.nav.layout() and not self.style_name() else x      # Legacy's bold names run on past the column: never a second row for it
             m = lay.contentsMargins()
-            if (m.left(), m.right()) != (x, x):
-                lay.setContentsMargins(x, m.top(), x, m.bottom())
+            if (m.left(), m.right()) != (x, x2):
+                lay.setContentsMargins(x, m.top(), x2, m.bottom())
 
     # ---- the view mode, explain, Inspector -------------------------------
     def _on_view_mode(self, btn):

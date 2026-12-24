@@ -993,7 +993,10 @@ class ClassicLineChart(QtWidgets.QWidget):
                 "chart."))
             p.end()
             return
-        for i in range(nint + 1):
+        marks = range(nint + 1)
+        if plot.height() < 120 and nint > 2:      # a low plot keeps three ticks (two when the steps do not halve), never six on top of each other
+            marks = (0, nint // 2, nint) if nint % 2 == 0 else (0, nint)
+        for i in marks:
             y = plot.bottom() - round(plot.height() * i / nint)
             p.setPen(QtGui.QPen(_hex(k["axis"] if i == 0 else k["grid"]), 1))
             p.drawLine(QtCore.QPointF(plot.left(), y + 0.5),
@@ -1181,10 +1184,19 @@ def _font(px, bold=False, tnum=False, scale=1.0):
     return f
 
 
+NARROW_PAIR_H = 126      # a narrow window: the three busiest devices and the protocols, side by side
+
+
+def _pct(part, whole):
+    """A share that is not nothing is never printed "0%"."""
+    v = 100 * part / whole
+    return f"{round(v)}%" if not part or v >= .5 else "<1%"
+
+
 def need_dashboard(w):
     """Minimum content height at width w."""
-    if w < 1000:        # fits a 1024 x 690 window without a scroll bar
-        return 24 + 56 + 136 + 12 + 52 + 12 + 126 + 16
+    if w < 1000:        # one column: chart, figures, the busiest devices, protocols
+        return 24 + 56 + 136 + 12 + 52 + 12 + NARROW_PAIR_H + 16
     return 24 + 76 + 250 + 12 + 200 + 24
 
 
@@ -1220,7 +1232,7 @@ def _more(p, k, x, y, n):
     p.drawText(QtCore.QPointF(x, y), _tr("%d more on the Devices page") % n)
 
 
-def _bars(p, k, x, y, w, rows, gap, tint, top=None, share=False):
+def _bars(p, k, x, y, w, rows, gap, tint, top=None, share=False, bar=3):
     """Name left, size right, a 4 px bar under it relative to `top` (the
     largest of the whole list when the rows are one column of it)."""
     top = top or max((b for _n, b in rows), default=1) or 1
@@ -1230,14 +1242,14 @@ def _bars(p, k, x, y, w, rows, gap, tint, top=None, share=False):
         p.setFont(f)
         p.setPen(_hex(k["text_fg"]))
         fm = QtGui.QFontMetrics(f)
-        val = mw.format_size(b) + (f"   {round(100 * b / top)}%" if share else "")
+        val = mw.format_size(b) + ("   " + _pct(b, top) if share else "")
         vw = QtGui.QFontMetrics(fv).horizontalAdvance(val)
         p.drawText(QtCore.QPointF(x, yy + fm.ascent()),
                    fm.elidedText(name, Qt.ElideRight, int(w - vw - 12)))
         p.setFont(fv)
         p.setPen(_hex(k["muted_fg"]))
         p.drawText(QtCore.QPointF(x + w - vw, yy + fm.ascent()), val)
-        by = yy + fm.height() + 3
+        by = yy + fm.height() + bar
         p.fillRect(QtCore.QRectF(x, by, w, 4), _hex(k["grid"]))
         p.fillRect(QtCore.QRectF(x, by, max(1.0, w * b / top), 4),
                    _hex(tint))
@@ -1257,6 +1269,27 @@ def _live():
         return bool(win[0].is_live()) if win else True
     except Exception:                                # noqa: BLE001
         return True
+
+
+def _busiest(p, k, x, y, w, h, devices, pitch=36, title=None):
+    """The box that says who is using the network: as many whole rows as fit, and how many are left out. With a `pitch`
+    under 36 (a narrow window) the left-out count stands at the caption's right, so three rows fit."""
+    _box(p, (x, y, w, h), k)
+    _caption(p, k, x + 16, y + 10, title or _tr("Busiest devices (download + upload)"))
+    low = pitch < 36
+    n = max(1, int((h - (34 if low else 40)) // pitch))
+    if len(devices) > n and not low:
+        n = max(1, int((h - 58) // pitch))
+    busiest = sorted(devices, key=lambda x_: -(x_["up"] + x_["down"]))
+    rows = [(x_["name"], x_["up"] + x_["down"]) for x_ in busiest[:n]]
+    total = sum(x_["up"] + x_["down"] for x_ in devices) or 1      # one scale with the Devices page: share of the whole
+    _bars(p, k, x + 16, y + 34, w - 32, rows, pitch, k["chart_down"], top=total, share=True, bar=1 if low else 3)
+    if len(devices) > len(rows):
+        if low:
+            note = _tr("%d more on the Devices page") % (len(devices) - len(rows))
+            _more(p, k, x + w - 16 - QtGui.QFontMetrics(_font(12)).horizontalAdvance(note), y + 24, len(devices) - len(rows))
+        else:
+            _more(p, k, x + 16, y + h - 10, len(devices) - len(rows))
 
 
 def paint_dashboard(p, w, h, d):
@@ -1300,9 +1333,11 @@ def paint_dashboard(p, w, h, d):
     y = m + (76 if wide else 56) + extra
     # the chart gives up height before the page scrolls: the protocols panel keeps its rows and its bottom edge on the screen
     if wide:
-        ch = max(250, min(300, int(h - y - 12 - 200 - 24)))
+        ch = max(250, min(322, int(h - y - 12 - 200 - 24)))      # (322: the device box keeps three rows under "Right now")
+        if h >= 1000:      # 2560x1440: the protocols box keeps its five rows, the chart and the device list take the rest
+            ch = int(min(760, h - y - 12 - 340 - 24))
     else:
-        ch = max(136, min(190 - extra, int(h - y - 12 - 52 - 12 - 126 - 16)))
+        ch = max(136, min(190 - extra, int(h - y - 12 - 52 - 12 - NARROW_PAIR_H - 16)))
     cw = int((w - 2 * m - 12) * (0.64 if wide else 1.0))
     # ---- chart panel
     down, up = list(d["bytes_down"]), list(d["bytes_up"])
@@ -1353,12 +1388,13 @@ def paint_dashboard(p, w, h, d):
     # ---- right column
     if wide:
         rx, rw = m + cw + 12, w - 2 * m - cw - 12
-        _box(p, (rx, y, rw, 112), k)
+        _box(p, (rx, y, rw, 128), k)
         _caption(p, k, rx + 16, y + 10, _tr("Devices") if never else _tr("Right now" if live else "Last reading"))
         devices = d.get("devices") or []
         online = sum(1 for x in devices if str(x.get("state")) != "GONE"
                      and str(x.get("state")) != "OFFLINE") or len(devices)
         rows = ((_tr("Devices online" if live else "Devices seen"), str(online)),
+                (_tr("Download"), mw.format_rate(_now(down))),
                 (_tr("Upload"), mw.format_rate(_now(up))),
                 (_tr("Packets per second"),
                  str(round(_now(pkts)))))
@@ -1366,7 +1402,7 @@ def paint_dashboard(p, w, h, d):
             rows = tuple((lab, "—") for lab, _v in rows)
         fl, fv = _font(13), _font(16, True, True)
         for i, (lab, val) in enumerate(rows):
-            yy = y + 34 + i * 25
+            yy = y + 32 + i * 23
             p.setFont(fl)
             p.setPen(_hex(k["muted_fg"]))
             p.drawText(QtCore.QPointF(rx + 16, yy + 14), lab)
@@ -1374,67 +1410,66 @@ def paint_dashboard(p, w, h, d):
             p.setPen(_hex(k["value_fg"] if live else k["muted_fg"]))
             p.drawText(QtCore.QRectF(rx, yy, rw - 16, 20),
                        Qt.AlignRight | Qt.AlignVCenter, val)
-        by = y + 112 + 12
-        _box(p, (rx, by, rw, ch - 124), k)
-        _caption(p, k, rx + 16, by + 10, _tr("Busiest devices (download + upload)"))
-        n = max(1, int((ch - 124 - 40) // 36))
-        if len(devices) > n:
-            n = max(1, int((ch - 124 - 58) // 36))
-        busiest = sorted(devices, key=lambda x_: -(x_["up"] + x_["down"]))
-        rows = [(x["name"], x["up"] + x["down"]) for x in busiest[:n]]
-        total = sum(x["up"] + x["down"] for x in devices) or 1      # one scale with the Devices page: share of the whole
-        _bars(p, k, rx + 16, by + 34, rw - 32, rows, 36, k["chart_down"], top=total, share=True)
-        if len(devices) > len(rows):
-            _more(p, k, rx + 16, by + ch - 124 - 10, len(devices) - len(rows))
-    else:                       # narrow: the same three figures in a strip
+        by = y + 128 + 12
+        _busiest(p, k, rx, by, rw, ch - 140, devices)
+    else:                       # narrow: the figures in a strip, then who is using the network
         y += ch + 12
         _box(p, (m, y, w - 2 * m, 52), k)
         devices = d.get("devices") or []
         rows = ((_tr("Devices online" if live else "Devices seen"), str(len(devices))),
+                (_tr("Download"), mw.format_rate(_now(down))),
                 (_tr("Upload"), mw.format_rate(_now(up))),
                 (_tr("Packets per second"),
                  str(round(_now(pkts)))))
-        cwid = (w - 2 * m - 32) / 3
+        if never:
+            rows = tuple((lab, "—") for lab, _v in rows)
+        cwid = (w - 2 * m - 32) / 4
         for i, (lab, val) in enumerate(rows):
             x0 = m + 16 + i * cwid
-            p.setFont(_font(11, True))
+            p.setFont(_font(12))
             p.setPen(_hex(k["muted_fg"]))
-            p.drawText(QtCore.QPointF(x0, y + 18), lab.upper())
+            p.drawText(QtCore.QPointF(x0, y + 18), lab)
             p.setFont(_font(16, True, True))
             p.setPen(_hex(k["value_fg"] if live else k["muted_fg"]))
             p.drawText(QtCore.QPointF(x0, y + 40), val)
         ch = 52
     # ---- protocols
     py = y + ch + 12
-    ph = max(200 if wide else 126, int(h - py - (24 if wide else 16)))    # the box takes the rest of the page: no half-empty Dashboard
-    _box(p, (m, py, w - 2 * m, ph), k)
-    _caption(p, k, m + 16, py + 10, _tr("What's using the network"))
+    ph = max(200 if wide else NARROW_PAIR_H, int(h - py - (24 if wide else 16)))    # the box takes the rest of the page: no half-empty Dashboard
+    bx_, bw_ = m, w - 2 * m
+    if not wide:      # who is using the network stands beside what is using it
+        half = int((bw_ - 12) / 2)
+        _busiest(p, k, m, py, half, ph, d.get("devices") or [], pitch=30, title=_tr("Busiest devices"))
+        bx_, bw_ = m + half + 12, bw_ - half - 12
+    _box(p, (bx_, py, bw_, ph), k)
+    _caption(p, k, bx_ + 16, py + 10, _tr("What's using the network"))
     f12 = _font(12)
     p.setFont(f12)
     p.setPen(_hex(k["muted_fg"]))
     note = _tr("Bars are relative to the busiest.")
-    p.drawText(QtCore.QPointF(w - m - 16 - QtGui.QFontMetrics(f12)
-                              .horizontalAdvance(note), py + 24), note)
-    cols = 2
-    gap_ = (50 if ph >= 214 else 44) if wide else (32 if ph >= 150 else 28)
-    per = max(3, min(5, int((ph - 44) // gap_)))
+    if wide:
+        p.drawText(QtCore.QPointF(w - m - 16 - QtGui.QFontMetrics(f12)
+                                  .horizontalAdvance(note), py + 24), note)
+    cols = 2 if wide else 1
+    gap_ = (50 if ph >= 214 else 44) if wide else 30
+    per = max(3, min(5, int((ph - 44 if wide else ph - 34) // gap_)))
     every = _plain_protocols(d.get("protocols") or [])
     prot = [(n_, b) for n_, b in every[:per * cols]]
-    colw = (w - 2 * m - 32 - 32 * (cols - 1)) / cols
+    colw = (bw_ - 32 - 32 * (cols - 1)) / cols
     for c in range(cols):
-        _bars(p, k, m + 16 + c * (colw + 32), py + 36, colw,
+        _bars(p, k, bx_ + 16 + c * (colw + 32), py + (36 if wide else 34), colw,
               prot[c * per:(c + 1) * per], gap_,
-              k["accent"], top=max((b for _n, b in prot), default=1) or 1)
+              k["accent"], top=max((b for _n, b in prot), default=1) or 1, bar=3 if wide else 1)
     if len(every) > len(prot):
         note = _tr("Other protocols: %d") % (len(every) - len(prot))
         p.setFont(f12)
         p.setPen(_hex(k["muted_fg"]))
         under = py + 36 + per * gap_ + 8
-        if under + 6 <= py + ph:
+        if wide and under + 6 <= py + ph:
             p.drawText(QtCore.QPointF(m + 16, under), note)
         else:           # a low panel: the note stands after the title, never across the bottom edge
             f13 = _font(13, True)
-            tx_ = m + 16 + QtGui.QFontMetrics(f13).horizontalAdvance(_tr("What's using the network")) + 18
+            tx_ = bx_ + 16 + QtGui.QFontMetrics(f13).horizontalAdvance(_tr("What's using the network")) + 18
             p.drawText(QtCore.QPointF(tx_, py + 24), note)
     p.restore()
 
