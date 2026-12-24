@@ -1653,9 +1653,9 @@ def list_cols(p, w, h, words=None):
 
 # ---- Devices / Websites / Connections / Internet hosts as Classic tables
 _FR = {"device": (.24, .10, .22, .15, .145, .145),
-       "website": (.28, .18, .26, .12, .16),
+       "website": (.27, .17, .36, .09, .11),
        "flow": (.085, .26, .235, .19, .10, .13),
-       "remote": (.28, .18, .20, .20, .14)}
+       "remote": (.27, .15, .18, .29, .11)}      # an IP address needs little: the spare goes to the names (dvz-C-R3-05)
 
 
 def _cols(kind, w, lead=12):
@@ -1681,7 +1681,27 @@ def _table_cols(L1, kind, w):
             out.append((c, (x, cw)))
             x += cw
         return out
+    if kind == "website" and L1.BEG:      # "How we know" says the same thing on every row: "Used by" takes it (usr-beg-R3-06)
+        spare = next(cw for c, (_x, cw) in pairs if c[0] == "how")
+        out, x = [], pairs[0][1][0]
+        for c, (_x, cw) in pairs:
+            if c[0] == "how":
+                continue
+            cw += spare if c[0] == "who" else 0
+            out.append((c, (x, cw)))
+            x += cw
+        return out
     return pairs
+
+
+def _names_fit(s, fm, wide):
+    """A list of names that does not fit keeps whole names and counts the rest: "This computer, Alex-iPhone +2"."""
+    names = [n for n in s.split(", ") if n]
+    for k in range(len(names) - 1, 0, -1):
+        t = "%s +%d" % (", ".join(names[:k]), len(names) - k)
+        if fm.horizontalAdvance(t) <= wide:
+            return t
+    return s
 
 
 def _table_row(L1, kind):
@@ -1715,6 +1735,8 @@ def _table_row(L1, kind):
             else:
                 if cid == "kind" and fm.horizontalAdvance(s) > cw - pad:
                     s = L1.clue_fit(s, f, cw - pad)     # the warning "not encrypted" survives the cut, never the words before it
+                if cid == "who" and fm.horizontalAdvance(s) > cw - pad:
+                    s = _names_fit(s, fm, cw - pad)
                 s = fm.elidedText(s, Qt.ElideRight, int(cw - pad))
                 x = r.x() + cx
             p.drawText(QtCore.QPointF(x, base), s)

@@ -5318,7 +5318,34 @@ def q1_min_window(win):
             overlap_checks(win, tag, "dash")
 
 
-Q1_CHECKS = [q1_min_window, q1_min_header, q1_legacy_messages, q1_legacy_column, q1_empty_rhythm, q1_focus_and_ink, q1_dash_marks, q1_dash_amounts, q1_legacy_unencrypted, q1_open_for, q1_legacy_low, q1_beginner_nav, q1_new_to_you, q1_scope_reasons]
+def q1_tall_devices(win):
+    """fed-A-R3-01: on a 2560x1440 screen no Dashboard holds a device back ("N more") beside empty page."""
+    tail = mw.translate_text("%d more on the Devices page").split("%d")[-1]
+    for style, theme, *ux in LOOKS:
+        if not style:
+            continue
+        said = [s for s, *_ in _n5_texts(win, style, theme, 2560, 1440, False) if tail in s]
+        if said:
+            fail(f"{style}/{theme}/2560x1440: {said[0]!r} with room for every device")
+
+
+def q1_plain_words(win):
+    """usr-beg-R3-02 / 06: a Beginner's "What was seen" lists no protocols, and the Classic lists give "Used by" whole names."""
+    for sure in ("High", "Medium"):
+        said = mw.beginner_plain("A device appeared that wasn't here before. How sure MiniWireshark is of what it is: "
+                                 f"{sure} (MAC seen locally, ARP reply, DHCP lease).")
+        if "ARP" in said or "DHCP" in said or mw.translate_text(said) == said and mw.CURRENT_LOCALE != "en":
+            fail(f"Beginner 'What was seen' ({sure}): {said!r}")
+    import classic_pack as cp
+    fit = getattr(cp, "_names_fit", None)
+    fm = QtGui.QFontMetrics(QtGui.QFont())
+    names = "This computer, Alex-iPhone, Living Room TV"
+    got = fit(names, fm, fm.horizontalAdvance("This computer, Alex-iPhone +1") + 2) if fit else names
+    if got != "This computer, Alex-iPhone +1":
+        fail(f"Classic 'Used by' cuts a name instead of counting the rest: {got!r}")
+
+
+Q1_CHECKS = [q1_tall_devices, q1_plain_words, q1_min_window, q1_min_header, q1_legacy_messages, q1_legacy_column, q1_empty_rhythm, q1_focus_and_ink, q1_dash_marks, q1_dash_amounts, q1_legacy_unencrypted, q1_open_for, q1_legacy_low, q1_beginner_nav, q1_new_to_you, q1_scope_reasons]
 
 
 def q1_checks(win):
