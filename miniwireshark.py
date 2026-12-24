@@ -34759,7 +34759,7 @@ Tables ¦ Tableaux ¦ Tablas
 A table ¦ Un tableau ¦ Una tabla
 Workspaces ¦ Espaces de travail ¦ Espacios de trabajo
 Explanations (the ? button) ¦ Explications (le bouton ?) ¦ Explicaciones (el botón ?)
-The What's this? button ¦ Le bouton « Qu'est-ce que c'est ? » ¦ El botón «¿Qué es esto?»
+The What's this? button ¦ Le bouton « Qu'est-ce que c'est ? » ¦ El botón «¿Qué es esto?»
 Keyboard map ¦ Raccourcis clavier ¦ Mapa del teclado
 ARP ¦ ARP ¦ ARP
 Glossary A–Z ¦ Glossaire A–Z ¦ Glosario A–Z
@@ -34791,7 +34791,7 @@ A warning was raised. A 1-minute tour shows how to read it. ¦ Un avertissement 
 Read the reason ¦ Lisez la raison ¦ Lea el motivo
 Each alert says what was seen, in one line. It means “worth a look”, never “hacked”. ¦ Chaque alerte dit ce qui a été vu, en une ligne. Elle veut dire « à regarder », jamais « piraté ». ¦ Cada alerta dice lo que se vio, en una línea. Significa «vale la pena mirarlo», nunca «hackeado».
 What it usually means ¦ Ce que cela veut dire d'habitude ¦ Lo que suele significar
-“What's this?” (F1) adds what this kind usually means and what to check, under the list. ¦ « Qu'est-ce que c'est ? » (F1) ajoute sous la liste ce que ce type veut dire d'habitude et quoi vérifier. ¦ «¿Qué es esto?» (F1) añade bajo la lista lo que suele significar este tipo y qué comprobar.
+“What's this?” (F1) adds what this kind usually means and what to check, under the list. ¦ « Qu'est-ce que c'est ? » (F1) ajoute sous la liste ce que ce type veut dire d'habitude et quoi vérifier. ¦ «¿Qué es esto?» (F1) añade bajo la lista lo que suele significar este tipo y qué comprobar.
 Check, then decide ¦ Vérifiez, puis décidez ¦ Compruebe y luego decida
 Open it for innocent explanations and the packets behind it. Acknowledge it when you've looked, or mute the kind. ¦ Ouvrez-la pour voir les explications innocentes et les paquets à l'origine. Marquez-la comme vue une fois vérifiée, ou mettez ce type en sourdine. ¦ Ábrala para ver explicaciones inocentes y los paquetes que hay detrás. Márquela como vista cuando la haya revisado, o silencie ese tipo.
 Full Power is on. A 1-minute tour shows what it adds. ¦ La pleine puissance est activée. Une visite d'une minute montre ce qu'elle ajoute. ¦ La potencia máxima está activada. Un recorrido de un minuto muestra lo que añade.
@@ -34889,7 +34889,7 @@ Search help ¦ Rechercher dans l'aide ¦ Buscar en la ayuda
 Open: ¦ Ouvrir : ¦ Abrir:
 🐢  The window fell behind a few times in the last minute. If it keeps happening, Settings → Performance → Low CPU can help. A freeze report is now being kept for Help → Diagnostics → Export debug bundle. ¦ 🐢  La fenêtre a pris du retard plusieurs fois au cours de la dernière minute. Si cela continue, Paramètres → Performances → Faible CPU peut aider. Un rapport de blocage est maintenant conservé pour Aide → Diagnostics → Exporter le paquet de débogage. ¦ 🐢  La ventana se retrasó varias veces en el último minuto. Si sigue pasando, Configuración → Rendimiento → Bajo uso de CPU puede ayudar. Ahora se guarda un informe de bloqueos para Ayuda → Diagnóstico → Exportar paquete de depuración.
 Explain inline on / off ¦ Explications sur place oui / non ¦ Explicaciones en el sitio sí / no
-Shows what marks, states and alerts mean right under them (the Inspector, the selected row of a table, the Dashboard cards). Off: they stay in tooltips. “What's this?” in the header and F1 switch it too. ¦ Affiche ce que veulent dire les marques, les états et les alertes juste en dessous (l'inspecteur, la ligne sélectionnée d'un tableau, les cartes du tableau de bord). Désactivé : elles restent dans les infobulles. « Qu'est-ce que c'est ? » de l'en-tête et F1 l'activent aussi. ¦ Muestra lo que significan las marcas, los estados y las alertas justo debajo (el inspector, la fila seleccionada de una tabla, las tarjetas del panel). Desactivado: se quedan en las descripciones emergentes. «¿Qué es esto?» de la cabecera y F1 también lo cambian.
+Shows what marks, states and alerts mean right under them (the Inspector, the selected row of a table, the Dashboard cards). Off: they stay in tooltips. “What's this?” in the header and F1 switch it too. ¦ Affiche ce que veulent dire les marques, les états et les alertes juste en dessous (l'inspecteur, la ligne sélectionnée d'un tableau, les cartes du tableau de bord). Désactivé : elles restent dans les infobulles. « Qu'est-ce que c'est ? » de l'en-tête et F1 l'activent aussi. ¦ Muestra lo que significan las marcas, los estados y las alertas justo debajo (el inspector, la fila seleccionada de una tabla, las tarjetas del panel). Desactivado: se quedan en las descripciones emergentes. «¿Qué es esto?» de la cabecera y F1 también lo cambian.
 Write explanations out in place ¦ Écrire les explications sur place ¦ Escribir las explicaciones en el sitio
 %d blind spots ¦ %d angles morts ¦ %d puntos ciegos
 %d of 30 active minutes ¦ %d sur 30 minutes actives ¦ %d de 30 minutos activos

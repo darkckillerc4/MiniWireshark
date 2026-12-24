@@ -5361,8 +5361,8 @@ def craft_checks(win):
             fail("Root/sources: the About box scrolls at 1440x900, where all of it fits")
         if "\u2014" in v.detail.toPlainText():
             fail(f"{style}/sources: a bare dash in the About box")
-        win.goto("dashboard"); pump(400)
-        v = win.tabs["dashboard"]
+        win.goto("dash"); pump(400)
+        v = win.tabs["dash"]
         said = [b for b in win.findChildren(QtWidgets.QAbstractButton) if b.objectName() in ("navItem", "navGroup") and b.isVisible()]
         for b in said + [win.hdr_subtitle]:
             b.ensurePolished()
