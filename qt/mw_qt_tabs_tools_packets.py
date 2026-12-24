@@ -42,6 +42,35 @@ def arrow_text(view, d):
                                view.addr(d["dst_ip"], d["dst_mac"]))
 
 
+def pair_widths(a, b, room):
+    """Widths for two names in `room`: the shorter one stays whole while it can, so neither end of a line is lost."""
+    if a + b <= room:
+        return a, b
+    half = room / 2
+    if a <= half:
+        return a, int(room - a)
+    if b <= half:
+        return int(room - b), b
+    return int(half), int(half)
+
+
+def pair_delegate(view, base):
+    """"source  →  destination" in one cell of a narrow list, each name cut on its own."""
+    class Pair(base):
+        def initStyleOption(self, option, index):
+            super().initStyleOption(option, index)
+            if index.row() >= len(view.model_.rows):
+                return
+            d, fm = view.model_.rows[index.row()], option.fontMetrics
+            src, dst = view.addr(d["src_ip"], d["src_mac"]), view.addr(d["dst_ip"], d["dst_mac"])
+            arrow = "  \u2192  "
+            a, b = fm.horizontalAdvance(src) + 1, fm.horizontalAdvance(dst) + 1
+            a, b = pair_widths(a, b, option.rect.width() - fm.horizontalAdvance(arrow) - 16)
+            option.text = fm.elidedText(src, Qt.ElideRight, a) + arrow + fm.elidedText(dst, Qt.ElideRight, b)
+            option.textElideMode = Qt.ElideRight
+    return Pair(view.table)
+
+
 # ---------------------------------------------------------------------------
 #  Sleek: a mail-style list row (one line: chip, from to, info, time)
 # ---------------------------------------------------------------------------
@@ -81,7 +110,7 @@ class MailDelegate(QtWidgets.QStyledItemDelegate):
         ts = v.time_text(d)
         if ":" not in ts:
             ts += " s"                          # seconds since the capture began: said, never a bare number
-        tw = 70
+        tw = sk().twid(ts, c.nf(12)) + 4               # its own width: what it does not use goes to the names (uxp-A-R2-03)
         tx(c, p, right, cy, ts, c.nf(12), t["muted"], tw, "r")
         right -= tw + 10
         src, dst = v.addr(d["src_ip"], d["src_mac"]), v.addr(d["dst_ip"], d["dst_mac"])
@@ -89,8 +118,7 @@ class MailDelegate(QtWidgets.QStyledItemDelegate):
         room = right - x
         arrow = "  \u2192  "
         aw = sk().twid(arrow, f)
-        sw = min(sk().twid(src, f) + 1, max(60, room * .4))
-        dw = min(sk().twid(dst, b) + 1, max(60, room - sw - aw))
+        sw, dw = pair_widths(sk().twid(src, f) + 1, sk().twid(dst, b) + 1, room - aw)
         tx(c, p, x, cy, src, f, t["text"], sw)
         tx(c, p, x + sw, cy, arrow, f, t["muted"])
         tx(c, p, x + sw + aw, cy, dst, b, t["text"], dw)
@@ -485,11 +513,31 @@ def type_compact(view):
     return not bool(getattr(view.win, "beginner_mode", False))
 
 
-def type_geo(W):
+def type_need(view):
+    """The widest "from -> to" and "protocol / what it is" among the newest rows (once per batch of rows)."""
+    rows = view.model_.rows
+    c = sk().ctx(view.win)
+    key = (len(rows), rows[0]["no"] if rows else 0, rows[-1]["no"] if rows else 0, c.f(13, True).key())
+    if getattr(view, "_type_need", (None,))[0] != key:
+        new = range(max(0, len(rows) - 200), len(rows))
+        who = max([sk().twid(arrow_text(view, rows[i]), c.f(13, True)) for i in new] or [200]) + 4
+        said = sorted(sk().twid("%s  /  %s" % (rows[i]["proto"], view.model_.data(view.model_.index(i, 7))), c.f(12))
+                      for i in new)                 # (three in four whole: one long sentence does not cut every name)
+        what = (said[(len(said) - 1) * 3 // 4] if said else 200) + 4
+        view._type_need = (key, who, what)
+    return view._type_need[1:]
+
+
+def type_geo(W, view):
     """Swiss compact row: number | from -> to | protocol and what it is | length | time (x of each, widths)."""
     xt, xl = W - 10, W - 108
     x0 = 90
+    space = xl - 80 - x0 - 16
+    who, what = type_need(view)
     w1 = max(200, int((xl - 90 - 90) * .46))
+    if who > w1 or what > space - w1:                 # one side is cut at the look's share: give it what the other can spare
+        w1 = min(who, max(int(space * .6), space - what))
+        w1 = max(w1, min(int(space * .46), space - what))
     xm = x0 + w1 + 16
     return x0, w1, xm, max(60, xl - 80 - xm), xl, xt
 
@@ -547,7 +595,7 @@ class TypeHead(QtWidgets.QWidget):
         tx(c, p, 70, y, T("No."), f, mu, 66, "r")
         tm = T("Time") + (" (s)" if v.ctx.time_zero() else "")
         if type_compact(v):        # Advanced: one line per packet, a column each, so a screenful of packets can be scanned
-            x0, w1, xm, wm, xl, xt = type_geo(W)
+            x0, w1, xm, wm, xl, xt = type_geo(W, v)
             tx(c, p, x0, y, T("From \u2192 to"), f, mu, w1)
             tx(c, p, xm, y, T("Protocol and what it is"), f, mu, wm)
             tx(c, p, xl, y, T("Length") + " (%s)" % byte_unit(), f, mu, 90, "r")
@@ -580,10 +628,16 @@ class TypeDelegate(_OneCol):
         mu = t["bg"] if sel else t["muted"]
         e.hline(p, r.x(), r.right(), r.bottom() - .5, t["text"] if not sel else fg, 1)
         if type_compact(v):
-            x0, w1, xm, wm, xl, xt = type_geo(r.width())
+            x0, w1, xm, wm, xl, xt = type_geo(r.width(), v)
             cy = r.center().y()
             tx(c, p, r.x() + 70, cy, str(d["no"]), c.nf(15, True), fg, 66, "r")
-            tx(c, p, r.x() + x0, cy, arrow_text(v, d), c.f(13, True), fg, w1)
+            f = c.f(13, True)
+            src, dst = v.addr(d["src_ip"], d["src_mac"]), v.addr(d["dst_ip"], d["dst_mac"])
+            aw = sk().twid("  \u2192  ", f)
+            sw, dw = pair_widths(sk().twid(src, f) + 1, sk().twid(dst, f) + 1, w1 - aw)
+            tx(c, p, r.x() + x0, cy, src, f, fg, sw)
+            tx(c, p, r.x() + x0 + sw, cy, "  \u2192  ", f, fg)
+            tx(c, p, r.x() + x0 + sw + aw, cy, dst, f, fg, dw)
             info = v.model_.data(idx.siblingAtColumn(7))
             tx(c, p, r.x() + xm, cy, "%s  /  %s" % (d["proto"], info), c.f(12), mu, wm)
             tx(c, p, r.x() + xl, cy, str(d["length"]), c.nf(13, True), fg, 70, "r")     # the units are in the head (M-181)

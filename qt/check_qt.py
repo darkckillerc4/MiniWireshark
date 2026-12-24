@@ -4418,7 +4418,7 @@ def n6_timeline_words(win):
 def n6_time_axes(win):
     """uns-B-R2-01: Happening's lanes reach back to the oldest row on screen, not a fixed two minutes; imp-B-R2-06:
     Studio's lanes keep 18 px at 1024; dvz-B-R2-12: Fiber draws counts as steps."""
-    sk, tm = sys.modules["mw_qt_tabs_tools_skin"], sys.modules["mw_qt_tabs_tools_time"]
+    sk = sys.modules["mw_qt_tabs_tools_skin"]
     n4_look(win, "Studio", "Dark", [])
     win.resize(1024, 700); win.goto("feed"); pump(1200)
     v = win.tabs["feed"].tree
@@ -4447,7 +4447,43 @@ def n6_time_axes(win):
         fail("Fiber/timeline: event counts drawn as a smooth curve")
 
 
-N6_CHECKS = [n6_idle_packets, n6_security_says, n6_help_layout, n6_filter_rows, n6_root_flags, n6_timeline_words, n6_time_axes]
+def n6_packet_names(win):
+    """No name in the packet list is cut while another column has room to give, and the sentence column is never
+    sliced by the pane's edge (uxp-A-R2-02, uxp-A-R2-03, fed-B-R2-01, fed-B-R2-02, fed-C-20, imp-A-R2-02)."""
+    for style, theme, *_ in LOOKS:
+        n4_look(win, style, theme, ["Old"])
+        for w, h in ((1024, 700), (1440, 900)):
+            win.resize(w, h); win.goto("packets"); pump(600)
+            v, tag = win.tabs["packets"], f"{style or 'Legacy'}/{theme}/{w}/packets"
+            t, m = v.table, v.model_
+            v._squeeze(); pump(150)
+            if v._mode in v.ONE_COL:
+                continue
+            shown = [i for i in range(8) if not t.isColumnHidden(i)]
+            over = sum(t.columnWidth(i) for i in shown) - t.viewport().width()
+            if over > 1:
+                fail(f"{tag}: the columns are {over} px wider than the list: the last one is sliced (fed-B-R2-01)")
+            fm, rows = t.fontMetrics(), range(max(0, m.rowCount() - 200), m.rowCount())
+            names = [i for i in (2, 3) if i in shown]
+            if len(names) == 1:
+                need = [max(fm.horizontalAdvance(v.addr(m.rows[r]["src_ip"], m.rows[r]["src_mac"]) + "  \u2192  "
+                                                 + v.addr(m.rows[r]["dst_ip"], m.rows[r]["dst_mac"])) for r in rows) + 16]
+            else:
+                need = [max(fm.horizontalAdvance(str(m.data(m.index(r, i)) or "")) for r in rows) + 16 for i in names]
+            cut = sum(max(0, n - t.columnWidth(i)) for i, n in zip(names, need))
+            slack = 0
+            for i in shown:
+                if i not in names and i != shown[-1]:
+                    words = max([fm.horizontalAdvance(str(m.data(m.index(r, i)) or "")) for r in rows] or [0])
+                    head = t.horizontalHeader().sectionSizeFromContents(i).width()
+                    slack += max(0, t.columnWidth(i) - max(words + 45, head + 12, 90 if i < 2 else 0))
+            if cut > 12 and slack > 40:
+                fail(f"{tag}: names cut by {cut} px while the figure columns have {slack} px to give")
+            if cut > 60 and len(names) == 2:
+                fail(f"{tag}: Source and Destination are cut by {cut} px; they were not merged (fed-B-R2-02)")
+
+
+N6_CHECKS = [n6_idle_packets, n6_security_says, n6_help_layout, n6_filter_rows, n6_root_flags, n6_timeline_words, n6_time_axes, n6_packet_names]
 
 
 def n6_checks(win):

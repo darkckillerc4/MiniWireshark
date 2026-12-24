@@ -1302,6 +1302,7 @@ class PacketModel(QtCore.QAbstractTableModel):
         super().__init__()
         self.view = view
         self.rows = []
+        self.merged = False              # a narrow list: Source and Destination share column 2
 
     def rowCount(self, _p=QtCore.QModelIndex()):
         return len(self.rows)
@@ -1315,6 +1316,8 @@ class PacketModel(QtCore.QAbstractTableModel):
         if role == Qt.DisplayRole:
             if s == 1 and self.view.ctx.time_zero():
                 return T("Time") + " (s)"
+            if s == 2 and self.merged:
+                return T("From \u2192 to")
             return T(self.COLS[s])
         if role == Qt.TextAlignmentRole:          # over its data
             return int((Qt.AlignRight if s in (0, 1, 5, 6) else
@@ -1517,6 +1520,7 @@ class PacketsView(QtTab):
         self.dl_meter = P.MeterDelegate(self)
         self.dl_rail, self.dl_type, self.dl_log = P.RailDelegate(self), P.TypeDelegate(self), P.LogDelegate(self)
         self.dl_proto = sk().ProtoDelegate(self)
+        self.dl_pair = P.pair_delegate(self, LeftText)
         self.dl_left = LeftText(self.table)
         self.dl_left_end = LeftText(self.table, Qt.ElideRight)   # Phosphor: a name is cut at its end, never in the middle
         self.read_box = QtWidgets.QWidget()                    # Sleek: summary, fields, bytes in one card
@@ -1564,52 +1568,82 @@ class PacketsView(QtTab):
             QtCore.QTimer.singleShot(0, self._fit_ticket)
         return super().eventFilter(obj, ev)
 
-    _cw = {}
+    _base = {}
+    _num_w = {}
     _dropped = ()
 
     def _squeeze(self):
-        """The Info column keeps 240 px (a sentence): Source and Destination give up what is missing (never below 110),
-        then Conn. and Length step out (both are in the packet's details)."""
+        """No name is cut while another column has room to give (uxp-A-R2-02, fed-C-20, imp-A-R2-02) and the sentence
+        about the packet keeps 160 to 200 px (fed-B-R2-01). In this order: the figure columns go down to their words,
+        then Conn., Length and Time step out (all in the packet's details), then Source and Destination share one
+        column, then No. goes too (fed-B-R2-02)."""
         t = self.table
-        if self._mode in self.ONE_COL:
+        if self._mode in self.ONE_COL or not self._base:
             return
+        self._merge(False)
         for i in self._dropped:
             t.setColumnHidden(i, False)
         self._dropped = []
-        shown = [i for i in range(t.model().columnCount()) if not t.isColumnHidden(i)]
-        info = shown[-1] if shown else 7
-        avail = t.viewport().width()
-        for i in (2, 3):                       # the room is back (a first, narrow layout cut them): regrow to the look's width
-            if i in self._cw and i in shown:
-                t.setColumnWidth(i, self._cw[i])
-        keep = 200 if self._mode == "margin" else 240
-        low = 110
-        if self._mode == "strip":              # Scope's short list: a device's name is whole before the sentence gets its width
-            fm, rows = t.fontMetrics(), self.model_.rows[-200:]
-            low = min(170, max([110] + [fm.horizontalAdvance(str(self.model_.data(self.model_.index(r, i)) or "")) + 18
-                                        for i in (2, 3) for r in range(self.model_.rowCount() - len(rows), self.model_.rowCount())]))
-            keep = 90 if self._tier_now == "short" else keep
-        if self._mode == "margin":             # Atlas: an address is never cut before the number that tells it apart
-            low = t.fontMetrics().horizontalAdvance("192.168.255.255") + 20
-        used = sum(t.columnWidth(i) for i in shown if i != info)
-        short = used + keep - avail
-        if short > 0:
-            for i in (2, 3):
-                if i in shown and short > 0:
-                    cut = min(short, max(0, t.columnWidth(i) - low))
-                    t.setColumnWidth(i, t.columnWidth(i) - cut)
-                    short -= cut
-            for i in (6, 5, 1):                 # the time too: all three are in the packet's details
-                if i in shown and short > (80 if i == 1 else 0):      # (the time stays while Info keeps 160 px)
-                    short -= t.columnWidth(i)
-                    t.setColumnHidden(i, True)
-                    self._dropped.append(i)
-            for i in (2, 3):                    # a narrow pane: the sentence about the packet still shows (M-118)
-                if i in shown and short > 0:
-                    cut = min(short, max(0, t.columnWidth(i) - (90 if self._mode not in ("strip", "margin") else low)))
-                    t.setColumnWidth(i, t.columnWidth(i) - cut)
-                    short -= cut
-        self._grow_addresses(t, info, avail, keep)
+        for i, w in self._base.items():
+            if not t.isColumnHidden(i):
+                t.setColumnWidth(i, w)
+        hdr, avail = t.horizontalHeader(), t.viewport().width()
+        info = [i for i in range(t.model().columnCount()) if not t.isColumnHidden(i)][-1]
+        need = {i: self.text_need(i) for i in (2, 3) if not t.isColumnHidden(i)}
+        if info != 7 or len(need) < 2:
+            return
+        head = {i: hdr.sectionSizeFromContents(i).width() + 4 for i in range(8)}
+        need = {i: max(n, head[i]) for i, n in need.items()}
+        keep = min(200, max(160, self.text_need(info, .75)))
+        fig = [i for i in (0, 1, 4, 5, 6) if not t.isColumnHidden(i)]
+        floor = {i: head[i] for i in fig}
+        for i in (0, 1):
+            floor[i] = max(head[i], self._num_w.get(i, 0))
+        floor[4] = max(head[4], self.text_need(4) + 8)
+
+        def short():
+            return sum(t.columnWidth(i) for i in fig if not t.isColumnHidden(i)) + sum(need.values()) + keep - avail
+        for i in (6, 5, 4, 1, 0):
+            if i in floor and short() > 0:
+                t.setColumnWidth(i, t.columnWidth(i) - min(short(), max(0, t.columnWidth(i) - floor[i])))
+        for i in (6, 5, 1):
+            if i in fig and short() > 0:
+                t.setColumnHidden(i, True)
+                self._dropped.append(i)
+        if short() > 0 and self._mode != "board":
+            self._merge(True)
+            t.setColumnHidden(3, True)
+            self._dropped.append(3)
+            need = {2: self.pair_need()}
+            if short() > 0:
+                t.setColumnHidden(0, True)
+                self._dropped.append(0)
+        used = sum(t.columnWidth(i) for i in fig if not t.isColumnHidden(i))
+        room = avail - used - keep
+        if sum(need.values()) > room:                       # even then: the names share what there is
+            if 3 in need:
+                need = dict(zip((2, 3), pk().pair_widths(need[2], need[3], room)))
+            else:
+                need = {2: room}
+        spare = avail - used - sum(need.values()) - max(keep, self.text_need(info, .75))
+        for i, w in need.items():                           # room left over: the look's own widths come back
+            more = min(max(0, self._base[i] - w), max(0, spare)) if 3 in need else 0
+            spare -= more
+            t.setColumnWidth(i, w + more)
+
+    def _merge(self, on):
+        """Source and Destination in one column, or each in its own."""
+        if self.model_.merged != on:
+            self.model_.merged = on
+            self.table.setItemDelegateForColumn(2, self.dl_pair if on else self.dl_left_end)
+            self.model_.headerDataChanged.emit(Qt.Horizontal, 2, 2)
+        if not on and 3 in self._dropped:
+            self.table.setColumnHidden(3, False)
+
+    def pair_need(self):
+        m, fm = self.model_, self.table.fontMetrics()
+        n = m.rowCount()
+        return max([fm.horizontalAdvance(pk().arrow_text(self, m.rows[r])) for r in range(max(0, n - 200), n)] or [120]) + 34
 
     def text_need(self, col, share=1.0):
         """The width at which `share` of the newest rows' words in `col` are whole."""
@@ -1617,18 +1651,6 @@ class PacketsView(QtTab):
         n = m.rowCount()
         widths = sorted(fm.horizontalAdvance(str(m.data(m.index(r, col)) or "")) for r in range(max(0, n - 200), n))
         return (widths[int((len(widths) - 1) * share)] if widths else 0) + 34          # the cell's own padding (Studio 14 a side)
-
-    def _grow_addresses(self, t, info, avail, keep):
-        """A name is not cut while the sentence column has room it does not use (usr-adv-03)."""
-        ends = [i for i in (2, 3) if not t.isColumnHidden(i) and i != info]
-        if not ends:
-            return
-        spare = avail - sum(t.columnWidth(i) for i in range(t.model().columnCount()) if not t.isColumnHidden(i) and i != info) - max(min(keep, 140), self.text_need(info, .75))   # (one long sentence does not cut every name; short ones give way to names)
-        want = {i: max(0, self.text_need(i) - t.columnWidth(i)) for i in ends}
-        total = sum(want.values())
-        if spare > 0 and total:
-            for i in ends:
-                t.setColumnWidth(i, t.columnWidth(i) + min(want[i], int(spare * want[i] / total)))
 
     def resizeEvent(self, ev):
         super().resizeEvent(ev)
@@ -2150,16 +2172,18 @@ class PacketsView(QtTab):
             self.table.setColumnWidth(i, max(w, hw))
         # No. and Time: five digits (and three decimals), never "1…" / "100…": a capture grows past 999 rows and 100 s
         faces = [QtGui.QFontMetrics(f) for f in (self.num_font, getattr(self, "mono_font", None)) if f is not None]
+        self._num_w = {}
         for col, sample in ((0, "99999"), (1, "99999.999")):
-            nw = max(m.horizontalAdvance(sample) for m in faces) + 26
+            nw = self._num_w[col] = max(m.horizontalAdvance(sample) for m in faces) + 26
             if self.table.columnWidth(col) < nw:
                 self.table.setColumnWidth(col, nw)
-        self._cw = {i: self.table.columnWidth(i) for i in (2, 3)}
+        self._base = {i: self.table.columnWidth(i) for i in range(7)}
 
     def _table_mode(self, mode):
         """The list's own form per look: delegates, columns, row height."""
         t = self.table
         hdr = t.horizontalHeader()
+        self._merge(False)
         self._dropped = []
         for i in range(8):
             t.setColumnHidden(i, False)
@@ -2209,7 +2233,7 @@ class PacketsView(QtTab):
             for i, w_ in enumerate((60, 84, 210, 210, 78, 84, 64)):
                 head = str(self.model_.headerData(i, Qt.Horizontal))
                 t.setColumnWidth(i, max(w_, int(hdr.fontMetrics().horizontalAdvance(head) * 1.25) + 24))
-            self._cw = {i: t.columnWidth(i) for i in (2, 3)}
+            self._base = {i: t.columnWidth(i) for i in range(7)}
             t.setItemDelegateForColumn(1, self.dl_left_end)
             t.setItemDelegateForColumn(7, self.dl_left_end)
         if mode == "margin":
