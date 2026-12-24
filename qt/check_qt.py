@@ -6045,7 +6045,37 @@ def q3_open(win):
         win.tabs["connections"].rebuild()
 
 
-Q3_CHECKS = [q3_open]
+def q3_alerts_small(win):
+    """sizes-R3-03, brutal-R3-04: at the smallest window the chosen alert's row is whole, the sheet ends inside the page,
+    and alerts below the list's edge are counted in a line."""
+    for style, theme, *ux in LOOKS:
+        n4_look(win, style, theme, ux)
+        for w, h in ((880, 560), (1024, 700)):
+            win.resize(w, h); win.goto("dash"); pump(100); win.goto("alerts"); pump(700); win.resize(w, h); pump(300)
+            v = win.tabs["alerts"]; lst = v.list; tag = f"{style or 'Legacy'}/{w}x{h}/alerts"
+            r = next((c[0] for c in lst.cells if c[1].get("key") == lst.cur and c[1]["kind"] == "row"), None)
+            if r is None:
+                fail(f"{tag}: no chosen alert, so nothing was checked")
+                continue
+            top = r.top() - lst.verticalScrollBar().value()
+            if top < -1 or top + r.height() > lst.viewport().height() + 1:
+                fail(f"{tag}: the chosen alert's row {top:.0f}+{r.height():.0f} is not whole in a list {lst.viewport().height()} high")
+            card = v.card
+            if v._place != "inline" and card.isVisible():
+                if card.mapTo(v, QtCore.QPoint(0, card.height())).y() > v.height() + 1:
+                    fail(f"{tag}: the sheet runs under the page's foot")
+                for b in (card.primary, card.more):
+                    if b.isVisible() and b.mapTo(card, QtCore.QPoint(0, b.height())).y() > card.height() + 1:
+                        fail(f"{tag}: the button {b.text()!r} is cut")
+            end = lst.verticalScrollBar().value() + lst.viewport().height()
+            hidden = sum(1 for c, e in lst.cells if e["kind"] in ("row", "group") and c.bottom() > end + .5)
+            want = qa.T("%d more below") % hidden if hidden else ""
+            said = lst.below.text() if lst.below.isVisible() else ""
+            if hidden and v._place != "inline" and not said.startswith(want):
+                fail(f"{tag}: {hidden} rows are below the list and it says {said!r}")
+
+
+Q3_CHECKS = [q3_open, q3_alerts_small]
 
 
 def q3_checks(win):

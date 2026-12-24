@@ -166,14 +166,15 @@ class DetailCard(QtWidgets.QFrame):
         seen = self.parts["seen"]
         for box in self.parts.values():         # each section keeps its own height cache: the last alert's words, else
             box.layout().invalidate()
-        seen.setVisible(True); self._spread(False); self.lay.invalidate()
+        short = getattr(self, "is_compact", False)         # a very short window: "What was seen" is under Details
+        seen.setVisible(not short); self._spread(short); self.lay.invalidate()
         w = max(200, self.width() - 4)          # from the card: the scroll area inside may still have its old width
         h = max(self.lay.totalHeightForWidth(w), self.inner.height() if self.inner.height() > self.scroll.viewport().height()
                 and abs(self.inner.width() - w) <= self.scroll.verticalScrollBar().sizeHint().width() + 2 else 0)      # the sheet as laid out, where that is already taller
         if h <= 0:
             return
         fixed = self.foot.heightForWidth(max(200, self.width() - 4)) + 16      # margins, gaps and the note's foot margin
-        if self.place == "bottom" and self.height() < h + fixed <= int(.5 * self.view.height()):
+        if self.place == "bottom" and self.height() < h + fixed <= min(int(.5 * self.view.height()), getattr(self, "limit", 0) or 9999):
             self.setFixedHeight(h + fixed)      # the words settled taller than measured: the sheet grows before any are dropped
         elif h + fixed > self.height() and self.height() > 100:
             seen.setVisible(False); self._spread(True); self.lay.invalidate()   # the steps take its column: fewer lines
@@ -181,8 +182,38 @@ class DetailCard(QtWidgets.QFrame):
         self._room(h, fixed)
         QtCore.QTimer.singleShot(0, lambda: self._settle(fixed))
 
+    def compact(self, e):
+        """The sheet without what the chosen row already says (its title; a warning's meaning): what to do and the
+        buttons. Returns the smallest height that still shows two lines of it."""
+        self.is_compact = True
+        self.parts["head"].setVisible(False)
+        self.parts["means"].setVisible(not (e and e["sev"] in ("DANGER", "WARNING")))
+        first = self.parts["means"] if not self.parts["means"].isHidden() else self.parts["do"]
+        grid = {"means": (1, 0, 3), "do": (2, 0, 3), "head": (0, 0, 3), "seen": (3, 0, 3)}
+        for box in self.parts.values():
+            self.lay.removeWidget(box)
+        for name, (r, c, span) in grid.items():
+            self.lay.addWidget(self.parts[name], r, c, 1, span, Qt.AlignTop)
+        self._grid = grid
+        line = self.means.fontMetrics().lineSpacing()
+        return first.layout().itemAt(0).widget().sizeHint().height() + 2 * line \
+            + self.foot.heightForWidth(max(200, self.width() - 4)) + 28
+
+    def _whole_lines(self, most):
+        """The tallest height up to `most` that no line of the sheet's text crosses."""
+        spans = []
+        for lab in (self.sev, self.title, self.sure, self.h1, self.means, self.h2, self.steps, self.h3, self.seen):
+            if lab.isHidden() or lab.parentWidget().isHidden() or not lab.text():
+                continue
+            top = lab.mapTo(self.inner, QtCore.QPoint(0, 0)).y(); line = lab.fontMetrics().lineSpacing()
+            spans += [(top + i * line, top + (i + 1) * line) for i in range(max(1, round(lab.height() / line)))]
+        while most > 0 and any(a + 2 < most < b - 1 for a, b in spans):
+            most -= 1
+        return most
+
     def _room(self, h, fixed):
-        self.scroll.setMaximumHeight(h + 2)
+        room = self.height() - fixed
+        self.scroll.setMaximumHeight(self._whole_lines(room) + 2 if 0 < room < h else h + 2)
         self.note.setVisible(self.height() >= h + 2 + fixed + self.note.heightForWidth(max(200, self.width() - 32)) + 12)
 
     def _settle(self, fixed):
@@ -234,7 +265,7 @@ class DetailCard(QtWidgets.QFrame):
         """Rules between the sections: ticket perforations, atlas column rules, title-block cells, pager dashes."""
         st = look_now()
         eng = load_style_engine()
-        if eng is None or st not in ("Signal", "Atlas", "Blueprint", "Root") or self.place != "bottom":
+        if eng is None or st not in ("Signal", "Atlas", "Blueprint", "Root") or self.place != "bottom" or getattr(self, "is_compact", False):
             return
         t = eng.palette(st, bool(eng.STATE.get("dark")))
         C = QtGui.QColor
@@ -751,6 +782,15 @@ class AlertsView(QtTab):
             card.restyle(eng, st, eng.palette(st, bool(eng.STATE.get("dark"))))
         for w in card.findChildren(QtWidgets.QWidget):
             w.ensurePolished()
+        for name in ("head", "means"):
+            if self._place == "bottom":
+                card.parts[name].setVisible(True)
+        card.is_compact = False; card.limit = 0; card.h2.show(); card.parts["do"].show(); card.scroll.show()
+        if self._place == "inline":      # opened under its row: in a short window "How sure" gives up its two lines
+            r = next((c[0].height() for c in self.list.cells if c[1].get("key") == self.list.cur and c[1]["kind"] == "row"), 0)
+            card.parts["head"].setVisible(True)
+            if card.needed(self.list.viewport().width()) + 16 > self.list.viewport().height() - r - 24:
+                card.parts["head"].setVisible(False)
         if self._place == "bottom":
             cap = int(.4 * max(self.height(), 300))
             card.arrange("bottom", st); card.set_margins()
@@ -761,15 +801,38 @@ class AlertsView(QtTab):
             if full > cap:                  # the disclaimer steps aside; the evidence may take up to half the page (hal-B-R2-03)
                 whole = card.needed(self.width(), False)
                 full = whole if whole <= int(.5 * self.height()) else max(card.needed(self.width(), False, False), min(whole, cap))
-            card.setFixedHeight(max(120, full))
+            row = self._row_room()
+            avail = self.height() - max(self.bar.height(), self.body.y())
+            most = avail - row      # sizes-R3-03: the chosen alert's row is not the sheet's to take
+            if row and full > most:
+                card.arrange("bottom", st, True); card.set_margins(True)
+                full = card.needed(self.width(), False, False)
+                if full > most:                 # a very short window: the row above says the title and what it means
+                    full = card.compact(self._rows.get(self.list.cur))
+                    if full > most:          # still too tall: the numbered steps say what they are
+                        card.h2.hide(); full -= card.h2.sizeHint().height() + 5
+                    e_ = self._rows.get(self.list.cur)
+                    if full > most and e_ and e_["sev"] in ("DANGER", "WARNING"):      # the buttons alone: Details has the rest
+                        card.parts["do"].hide(); card.scroll.hide(); full = card.foot.heightForWidth(max(200, self.width() - 4)) + 24
+                    full = max(full, most)
+            self.list.setMinimumHeight(min(row, max(0, avail - max(56, full))))
+            card.limit = avail - self.list.minimumHeight()      # fit_text never grows the sheet into the row
+            card.setFixedHeight(max(56, full))
         else:
             card.set_margins()
+            self.list.setMinimumHeight(0)
         self.list.relayout()
         # a sheet follows a short list instead of standing at the foot of an empty page (fed-A-R2-05)
         self.list.setMaximumHeight(max(320, self.list.total + 4) if self._place == "bottom" else 16777215)
         card.fit_text()
         if self._place == "inline":
             self.list._reveal()
+
+    def _row_room(self):
+        """What the list needs to show the chosen row whole."""
+        r = next((c[0] for c in self.list.cells if c[1].get("key") == self.list.cur and c[1]["kind"] in ("row", "group")), None)
+        sk = self.list.skin()
+        return int(r.height() + sk.top_of(self.list)) + 38 if r is not None else 0     # its margins and the "N more below" line
 
     def _toggle_group(self, key):
         self._open_groups ^= {key}
