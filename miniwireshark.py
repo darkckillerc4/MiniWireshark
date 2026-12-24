@@ -37002,6 +37002,7 @@ Your network now ¦ Votre réseau en ce moment ¦ Su red ahora mismo
 %d devices active ¦ %d appareils actifs ¦ %d dispositivos activos
 %s alerts ¦ %s alertes ¦ %s alertas
 No alerts kept ¦ Aucune alerte conservée ¦ Ninguna alerta guardada
+Your Wi-Fi signal is weak ¦ Votre signal Wi-Fi est faible ¦ Su señal Wi-Fi es débil
 1 device is new to you ¦ 1 appareil est nouveau pour vous ¦ 1 dispositivo es nuevo para usted
 %d devices are new to you ¦ %d appareils sont nouveaux pour vous ¦ %d dispositivos son nuevos para usted
 SECURITY CHECK DONE ¦ VÉRIFICATION DE SÉCURITÉ TERMINÉE ¦ REVISIÓN DE SEGURIDAD TERMINADA

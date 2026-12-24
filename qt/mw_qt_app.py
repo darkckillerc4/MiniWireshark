@@ -3878,7 +3878,7 @@ class Window(QtWidgets.QMainWindow):
         bad = [r for r in bad       # a failing check an alert already names
                if " ".join(T(labels[r[0]]).lower().split()) not in said]
         items = [("alert", a.id, T(a.reason), "alerts") for a in alerts] + \
-            [("health", r[0], T(labels[r[0]]), "health") for r in bad]
+            [("health", r[0], T("Your Wi-Fi signal is weak" if r[0] == "wifi" else labels[r[0]]), "health") for r in bad]
         n_alert, n_bad = len(alerts), len(bad)
         count = len(items)
         parts = ""

@@ -5038,7 +5038,59 @@ def q1_beginner_nav(win):
                 fail(f"{style}/1024 Beginner: views hidden behind group tabs or cut: {out}")
 
 
-Q1_CHECKS = [q1_legacy_low, q1_beginner_nav]
+def q1_new_to_you(win):
+    """usr-beg-R3-03: "new to you" never counts this computer or the router, and nothing is new on a first run; a bad Wi-Fi
+    is said as a sentence."""
+    eng = qa.load_style_engine(); m = win.model
+    path = mw.PATHS.known_devices
+    def names():
+        return [d for d in eng.data_from_model(m, win.device_label)["devices"] if d["unnamed"]]
+    demo, keep = m.demo, open(path, "rb").read() if os.path.exists(path) else None
+    try:
+        if keep is not None:
+            os.remove(path)
+        m.demo = False
+        if names():
+            fail(f"first run: {len(names())} devices are called new with no history")
+        with open(path, "w") as f:
+            f.write('{"00:00:00:00:00:01": {"alias": "Old friend"}}')
+        mine = [d for d in names() if d["gateway"] or d["ip"] in m.my_ips]
+        if mine:
+            fail(f"new to you counts this computer or the router: {[d['name'] for d in mine]}")
+        if not names():
+            fail("with history, an unnamed device is not called new")
+    finally:
+        m.demo = demo
+        if keep is None:
+            os.remove(path)
+        else:
+            open(path, "wb").write(keep)
+    rows = win._health_rows
+    win._health_rows = lambda: [("wifi", "Degraded", "weak")]
+    try:
+        items = win._compute_status().items
+    finally:
+        win._health_rows = rows
+    if not any(i[2] == qa.T("Your Wi-Fi signal is weak") for i in items):
+        fail(f"a weak Wi-Fi is listed as a bare label: {[i[2] for i in items]}")
+
+
+def q1_scope_reasons(win):
+    """usr-beg-R3-07: Scope's sentence under the verdict is whole at 1024."""
+    eng = qa.load_style_engine()
+    words = "Brother HL-L2350DW used an unencrypted protocol (FTP), your Wi-Fi signal is weak. 6 devices are new to you."
+    was, eng.Data.detail = eng.Data.detail, lambda self: words
+    try:
+        n5_look(win, "Scope", "Dark", [], True, 880, 560)
+        seen = " ".join(x[0] for x in _n5_texts(win, "Scope", "Dark", 880, 560, True))
+    finally:
+        eng.Data.detail = was
+        win.set_beginner(False)
+    if words not in seen:
+        fail("Scope dash at 880x560 (Beginner): the sentence under the verdict is cut")
+
+
+Q1_CHECKS = [q1_legacy_low, q1_beginner_nav, q1_new_to_you, q1_scope_reasons]
 
 
 def q1_checks(win):

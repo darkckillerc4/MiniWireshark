@@ -1621,9 +1621,7 @@ def scope(p, D, t, dark, st, w, h):
     text(p, m + 24, y, fit(D.status(), mono(22 if not narrow else 18, True), w - 2 * m - 24), mono(22 if not narrow else 18, True), t["text"], raw=True)
     yy = y + 34
     vh0 = STATE.get("vh") or 0
-    lns = wrap(D.detail(), mono(T14), w - 2 * m - 24, 2)
-    if narrow and vh0 and len(lns) > 1 and yy + 40 + 10 + 330 > vh0 - 6:      # no room for a second line: the instruments below must end on the first screen
-        lns = [fit(D.detail(), mono(T14), w - 2 * m - 24)]
+    lns = wrap(D.detail(), mono(T14), w - 2 * m - 24, 3)      # every reason whole: the instruments give up the height, never the sentence
     for ln in lns:
         text(p, m + 24, yy, ln, mono(T14), t["muted"], raw=True); yy += 20
     y = yy + 10
@@ -1635,7 +1633,7 @@ def scope(p, D, t, dark, st, w, h):
     panel_h = max(panel_h, (400 if wide_short else pmin) if not narrow else 470)
     if wide_short: panel_h = max(400, min(panel_h, vh_ - 6 - y))
     if narrow and vh_:      # narrow: the panel ends exactly above the action buttons, and what is inside shrinks to fit (never a caption behind them)
-        panel_h = max(330, min(560, vh_ - 6 - y))
+        panel_h = max(300 if len(lns) > 1 else 330, min(560, vh_ - 6 - y))
     pr = (m, y, w - 2 * m, panel_h)
     inner = paint_card(p, pr, st, t, T_("Your network now") if STATE.get("beginner") else "Instruments", dark=dark)
     ix, iy, iw, ih = inner.x(), inner.y() + 2, inner.width(), inner.height()
@@ -2653,6 +2651,14 @@ def event_words(s):
         return s
 
 
+def _has_history():
+    """Something is remembered from before (a device the user told the app about). Without it nothing can be "new to you"."""
+    try:
+        return bool(CORE.KnownDevicesStore(CORE.PATHS.known_devices).data)
+    except Exception:                            # noqa: BLE001
+        return False
+
+
 def data_from_model(model, label, status=None, folio=None, live=True, age=None, stale=""):
     """The live model, in the shape the compositions draw. status = win.overall_status(), folio = win.view_folio("dash")."""
     now = time.time(); out = {"secs": 300}
@@ -2664,11 +2670,21 @@ def data_from_model(model, label, status=None, folio=None, live=True, age=None, 
         out[name] = [v for _b, v in model.metrics.series[name].series(1, 300, now - 1)]
     out["protocols"] = [[p, b] for p, b in model.metrics.top_protocols(recent_minutes=5, n=7)]
     devs = sorted(model.registry.by_key.values(), key=lambda d: -(d.bytes_up + d.bytes_down))
+    past = not getattr(model, "demo", False) and _has_history()
+    mine = set(getattr(model, "my_ips", ()) or ())
+    gate_ip = getattr(model, "gateway_ip", None)
+
+    def new_to_you(d):
+        """Never this computer or the router, and never on a first run."""
+        ip = getattr(d, "ip", "") or ""
+        if not past or getattr(d, "device_class", "") in ("This computer", "Router") or (ip and (ip in mine or ip == gate_ip)):
+            return False
+        return not (getattr(d, "alias", "") or getattr(d, "user_class", ""))
     out["devices"] = [{"name": T_(label(d)) if label(d) in _BUILTIN_NAMES else label(d), "ip": getattr(d, "ip", "") or "", "up": d.bytes_up, "down": d.bytes_down,
                        "state": str(getattr(d, "state", "")).split(".")[-1].upper(), "key": k,
                        "gateway": bool(getattr(d, "ip", "")) and getattr(d, "ip", "") == getattr(model, "gateway_ip", None),
                        "cls": getattr(d, "user_class", "") or getattr(d, "device_class", ""),
-                       "unnamed": not (getattr(d, "alias", "") or getattr(d, "user_class", ""))}
+                       "unnamed": new_to_you(d)}
                       for k, d in ((getattr(d, "key", None), d) for d in devs)]
     g = Counter()
     for w in model.websites.values():
