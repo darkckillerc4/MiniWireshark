@@ -759,19 +759,13 @@ class Root(M):
         k = max(1, min(4, len(hot)))
         while k > 1 and cur + 26 + (k - 1) * 22 + 16 > H:
             k -= 1
-        if self.beg:                               # the rows already say "Needs a look": no second list
-            if cur + 16 <= H:
-                ink.tx(24, cur, T("Lines are logical: they show who uses the router, not the cables."), 14, t["muted"], False, "mono", w=c[3] + c[4] - 24)
-        elif cur + 26 + 16 <= H:
+        if not self.beg and cur + 26 + 16 <= H:          # in Beginner the rows already say "Needs a look": no second list
             ink.tx(24, cur, labelled(T("Open alerts")) if getattr(self, "beg", False) else "$ grep '!!' lan", 14, t["muted"], True, "mono")
             for j, n_ in enumerate(hot[:k]):
                 ink.tx(24, cur + 26 + j * 22, n_["label"] if self.beg else "!! " + n_["label"].lower(), 14, t["danger"], True, "mono", w=cw3 * 1.5)
                 ink.tx(24 + cw3 * 1.5, cur + 26 + j * 22, T("open alert"), 14, t["muted"], False, "mono", w=cw3)
             if not hot:
                 ink.tx(24, cur + 26, ("" if self.beg else "# ") + T("No open alerts on these devices."), 14, t["muted"], False, "mono", w=cw3 * 2)
-            cur += 36 + 22 * k + 10
-            if cur + 16 <= H:
-                ink.tx(24, cur, ("" if self.beg else "# ") + T("Lines are logical: they show who uses the router, not the cables."), 14, t["muted"], False, "mono", w=c[3] + c[4] - 24)
         for i, (ind, s, n) in enumerate(self.lines):
             y = 64 + i * self.LH
             if ind == 0:
