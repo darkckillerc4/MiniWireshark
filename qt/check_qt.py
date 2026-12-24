@@ -4652,6 +4652,382 @@ def n2_idle_start(win):
         fail("idle: no view showed an empty page after leaving the demo")
 
 
+def n6_idle_packets(win):
+    """hal-C-R2-01: before Start, the words and the button of the empty Packets list never touch, at 1024x700."""
+    win.set_beginner(False); win.stop_capture(); pump(500)
+    for style, theme, *ux in LOOKS:
+        n4_look(win, style, theme, ux)
+        win.resize(1024, 700); win.goto("packets"); pump(500)
+        v = win.tabs["packets"]
+        es = v.table._es
+        tag = f"{style or 'Legacy'}/{theme}/1024x700/idle packets"
+        if es.isHidden():
+            fail(f"{tag}: no empty state")
+            continue
+        parts = [w for w in (es.title, es.body, es.button) if w.isVisible()]
+        for a, b in zip(parts, parts[1:]):
+            if a.geometry().bottom() >= b.geometry().top():
+                fail(f"{tag}: {type(b).__name__} {getattr(b, 'text', str)()!r} is drawn over the line above it")
+        for w in parts:
+            if w.visibleRegion().boundingRect().height() < w.height():
+                fail(f"{tag}: {w.text()[:40]!r} is cut")
+    win.toggle_demo(); pump(1500)
+
+
+def n6_security_says(win):
+    """hal-C-R2-02 / fed-C-03, uxp-C-R2-08, fed-A-44: disabled Security buttons give their reason on the page, no
+    card names a button "above" that cannot be pressed, and no count is printed as "device(s)"."""
+    win.set_beginner(False); win.resize(1440, 900); win.goto("security"); pump(900)
+    v = win.tabs["security"]
+    said = " ".join(x.text() for x in v.findChildren(QtWidgets.QLabel) if x.isVisibleTo(v))
+    btns = [b for b in v.findChildren(QtWidgets.QPushButton) if b.isVisibleTo(v)]
+    if any(not b.isEnabled() for b in btns):
+        if qa.T("These open in the classic window.") not in said or not any(
+                b.isEnabled() and b.text() == qa.T("Open the classic window") for b in btns):
+            fail("security: disabled buttons with no visible reason and no way to the classic window")
+    reg = v.model.registry.by_key
+    d = next(iter(reg.values()))
+    was, d.type, vend, d.vendor = d.type, "unknown", d.vendor, ""          # one nameless device, so the count is said
+    page = "".join(t for t, _tags in v._page()[0].parts)
+    d.type, d.vendor = was, vend
+    old = ("Not checked. Use “Check my router's port forwarding” above (Active Mode, on a network you trust). It asks "
+           "your router only, and every request appears in the ledger.")
+    for bad in (old, mw.translate_text(old)):
+        if bad in page:
+            fail("security: a card says to press a button \"above\" that this window does not have")
+    for line in page.splitlines():
+        if "(s)" in line and "identifi" in line:
+            fail(f"security: {line.strip()!r}")
+
+
+def n6_help_layout(win):
+    """uxp-C-R2-02: Root's topic list shows six topics or more at 1024x700; imp-B-R2-09 / hal-A-R2-05: the questions
+    end on the same two edges as the index and the article under them."""
+    for style, theme, *ux in LOOKS:
+        n4_look(win, style, theme, ux)
+        for w, h in ((1024, 700), (1440, 900)):
+            win.resize(w, h); win.goto("dash"); pump(80); win.goto("help"); pump(700)
+            v = win.tabs["help"]
+            tag = f"{style or 'Legacy'}/{w}/help"
+            if style == "Root":
+                lst, port = v.list, v.list.viewport().height()
+                seen = sum(1 for i, it in enumerate(lst.pm.items)
+                           if not it.get("cap") and 0 <= lst.visualRect(lst.pm.index(i)).bottom() <= port)
+                if seen < 6:
+                    fail(f"{tag}: {seen} topics in sight")
+            if style in ("Sleek", "Signal / Voltage", "Atlas", "Blueprint", "Studio"):
+                x = lambda wd: (wd.mapTo(v, wd.rect().topLeft()).x(), wd.mapTo(v, wd.rect().topRight()).x())  # noqa: E731
+                cards = [x(c) for c in v.quick_cards if c.isVisible()]
+                under = [x(v.toc_part), x(v.art_part)]
+                left, right = min(a for a, _b in under), max(b for _a, b in under)
+                if abs(min(a for a, _b in cards) - left) > 10 or (style != "Sleek" and abs(max(b for _a, b in cards) - right) > 10):
+                    fail(f"{tag}: questions span {min(a for a, _b in cards)}..{max(b for _a, b in cards)}, the block under them {left}..{right}")
+                if w == 1440 and abs(left - (v.width() - right)) > 30:
+                    fail(f"{tag}: the page hangs to one side ({left} px before it, {v.width() - right} after)")
+
+
+def n6_filter_rows(win):
+    """uns-A-05, uxp-A-11, fed-A-24: at 1024x700 no filter bar takes more than two rows, in any look or language."""
+    import mw_qt_tabs_bar as bars
+    for style, theme, *ux in LOOKS:
+        n4_look(win, style, theme, ux)
+        win.resize(1024, 700)
+        for name in ("feed", "timeline", "websites", "connections", "devices", "remote", "alerts", "map", "packets", "security"):
+            win.goto(name); pump(450)
+            v = win.tabs[name]
+            for b in v.findChildren(bars.StyleBar):
+                if not b.isVisibleTo(v):
+                    continue
+                rows = []
+                for i in range(b.flow.count()):
+                    w = b.flow.itemAt(i).widget()
+                    if w is not None and not w.isHidden() and not any(a <= w.geometry().center().y() <= z for a, z in rows):
+                        rows.append((w.geometry().top(), w.geometry().bottom()))
+                if len(rows) > 2:
+                    fail(f"{style or 'Legacy'}/{theme}/1024/{name}: the filters take {len(rows)} rows")
+
+
+def n6_root_flags(win):
+    """uns-C-R2-01: Root's switches are short fixed flags: no translated words glued with hyphens, no count inside a flag."""
+    import mw_qt_tabs_bar as bars
+    n4_look(win, "Root", "Dark", [])
+    for name in ("feed", "connections", "devices", "alerts", "map", "timeline", "packets"):
+        win.goto(name); pump(400)
+        v = win.tabs[name]
+        for t in v.findChildren(bars.Toggle):
+            if not t.isVisibleTo(v):
+                continue
+            words = t._words("Root").partition("  # ")[0]
+            if words.count("-") > 2 or "(" in words or not words.isascii():
+                fail(f"Root/{name}: the flag reads {words!r}")
+
+
+def n6_painted(view):
+    """Every word the list's painters write in one paint."""
+    sk = sys.modules["mw_qt_tabs_tools_skin"]
+    orig, said = sk.tx, []
+
+    def tx(c, p, x, y, s_, *a, **k):
+        said.append(str(s_))
+        return orig(c, p, x, y, s_, *a, **k)
+    sk.tx = tx
+    try:
+        view.grab()
+    finally:
+        sk.tx = orig
+    return said
+
+
+def n6_timeline_words(win):
+    """uns-A-R2-02 / fed-A-R2-03 / uxp-C-R2-13: the Timeline says a row's category once; uns-C-07: Phosphor's Timeline
+    has its own title."""
+    for style, theme, beg in (("Swiss", "Light", False), ("Signal / Voltage", "Light", False), ("", "Light", True),
+                              ("Phosphor", "Dark", False)):
+        n4_look(win, style, theme, ["Old"], beg)
+        win.resize(1440, 900); win.goto("timeline"); pump(700)
+        v = win.tabs["timeline"]
+        said = n6_painted(v.tree)
+        rows = [i for i in v.tree.pm.items if "ev" in i]
+        if not rows:
+            fail(f"{style or 'Legacy'}/timeline: no rows")
+            continue
+        if style == "Swiss" and any(x.startswith(i["who"] + ":") for x in said for i in rows):
+            fail("Swiss/timeline: the sentence repeats the type above it")
+        if style == "Signal / Voltage" and any(i["who"] in said for i in rows):
+            fail("Signal/timeline: a Type column repeats the Kind column")
+        if style == "" and qa.T("Type") in said:
+            fail("Legacy/Beginner/timeline: a Type column that is blank or says the Kind again")
+        if style == "Phosphor" and any(qa.T("EVENT LOG") in x for x in said):
+            fail("Phosphor/timeline: the same title as Happening")
+    win.set_beginner(False)
+
+
+def n6_time_axes(win):
+    """uns-B-R2-01: Happening's lanes reach back to the oldest row on screen, not a fixed two minutes; imp-B-R2-06:
+    Studio's lanes keep 18 px at 1024; dvz-B-R2-12: Fiber draws counts as steps."""
+    sk = sys.modules["mw_qt_tabs_tools_skin"]
+    n4_look(win, "Studio", "Dark", [])
+    win.resize(1024, 700); win.goto("feed"); pump(1200)
+    v = win.tabs["feed"].tree
+    dom = sk.studio_domain(v)
+    fr = [sk.studio_frac(v, i) for i in v.pm.items[:v.viewport().height() // sk.FEED_H["Studio"]] if not i.get("digest")]
+    if dom and dom[1] - dom[0] > 16 and fr and min(fr) > .5:
+        fail(f"Studio/feed: {dom[1] - dom[0]} s of lane and every mark in the last {100 * (1 - min(fr)):.0f} %")
+    win.goto("timeline"); pump(700)
+    h = win.tabs["timeline"].strip.height()
+    if (h - 44) / len(sk.LANES) < 18:
+        fail(f"Studio/1024/timeline: {(h - 44) / len(sk.LANES):.0f} px a lane")
+    n4_look(win, "Fiber", "Dark", [])
+    win.goto("timeline"); pump(700)
+    eng = qa.load_style_engine()
+    said, orig = [], eng.mono_path
+
+    def mono(*a, **k):
+        said.append(1)
+        return orig(*a, **k)
+    eng.mono_path = mono
+    try:
+        win.tabs["timeline"].strip.grab()
+    finally:
+        eng.mono_path = orig
+    if said:
+        fail("Fiber/timeline: event counts drawn as a smooth curve")
+
+
+def n6_packet_names(win):
+    """No name in the packet list is cut while another column has room to give, and the sentence column is never
+    sliced by the pane's edge (uxp-A-R2-02, uxp-A-R2-03, fed-B-R2-01, fed-B-R2-02, fed-C-20, imp-A-R2-02)."""
+    for style, theme, *_ in LOOKS:
+        n4_look(win, style, theme, ["Old"])
+        for w, h in ((1024, 700), (1440, 900)):
+            win.resize(w, h); win.goto("packets"); pump(600)
+            v, tag = win.tabs["packets"], f"{style or 'Legacy'}/{theme}/{w}/packets"
+            t, m = v.table, v.model_
+            v._squeeze(); pump(150)
+            if v._mode in v.ONE_COL:
+                continue
+            shown = [i for i in range(8) if not t.isColumnHidden(i)]
+            over = sum(t.columnWidth(i) for i in shown) - t.viewport().width()
+            if over > 1:
+                fail(f"{tag}: the columns are {over} px wider than the list: the last one is sliced (fed-B-R2-01)")
+            fm, rows = t.fontMetrics(), range(max(0, m.rowCount() - 200), m.rowCount())
+            names = [i for i in (2, 3) if i in shown]
+            if len(names) == 1:
+                need = [max(fm.horizontalAdvance(v.addr(m.rows[r]["src_ip"], m.rows[r]["src_mac"]) + "  \u2192  "
+                                                 + v.addr(m.rows[r]["dst_ip"], m.rows[r]["dst_mac"])) for r in rows) + 16]
+            else:
+                need = [max(fm.horizontalAdvance(str(m.data(m.index(r, i)) or "")) for r in rows) + 16 for i in names]
+            cut = sum(max(0, n - t.columnWidth(i)) for i, n in zip(names, need))
+            slack = 0
+            for i in shown:
+                if i not in names and i != shown[-1]:
+                    words = max([fm.horizontalAdvance(str(m.data(m.index(r, i)) or "")) for r in rows] or [0])
+                    head = t.horizontalHeader().sectionSizeFromContents(i).width()
+                    slack += max(0, t.columnWidth(i) - max(words + 45, head + 12, 90 if i < 2 else 0))
+            if cut > 12 and slack > 40:
+                fail(f"{tag}: names cut by {cut} px while the figure columns have {slack} px to give")
+            if cut > 60 and len(names) == 2:
+                fail(f"{tag}: Source and Destination are cut by {cut} px; they were not merged (fed-B-R2-02)")
+
+
+def n6_small_help(win):
+    """Swiss in a very small window: the Help article shows its first paragraph, not only its title (found by n5)."""
+    n4_look(win, "Swiss", "Light", [])
+    for w, h in ((880, 560), (1024, 700)):
+        win.resize(w, h); win.goto("help"); pump(900)
+        v = win.tabs["help"]
+        seen, need = v.text.viewport().height(), v._article_need()
+        if seen < need - 24:             # (need: the paragraph's bottom and 24 px of air)
+            fail(f"Swiss/{w}x{h}/help: the article box shows {seen} of the {need} px of its title and first paragraph")
+
+
+def n6_whole_findings(win):
+    """dvz-A-R2-06: a finding on Security is never cut after three lines; the card grows."""
+    cm = sys.modules["mw_qt_tabs_tools_cards"]
+    n4_look(win, "Swiss", "Light", [])
+    win.resize(1024, 700); win.goto("security"); pump(600)
+    v = win.tabs["security"]
+    c = cm.sk().ctx(win)
+    said = "Plusieurs appareils envoient des donn\u00e9es sans chiffrement sur votre r\u00e9seau. " * 6
+    it = dict(n=1, sev="warning", title="Autres protocoles", raw="x", lead="", body=[said])
+    m = cm.measure(c, it, v.text.viewport().width())
+    shown = " ".join(" ".join(b) for b in m["bl"])
+    if len(shown.split()) < len(said.split()) or "\u2026" in shown:
+        fail(f"Swiss/1024/security: a finding keeps {len(shown.split())} of its {len(said.split())} words")
+
+
+def n6_sources(win):
+    """imp-B-R2-02: Studio's About pane starts with the register and ends with the check; hal-B-09: Fiber prints no lone
+    dash; imp-B-04: what a source gives is whole in Fiber fr; dvz-A-11: demo data does not wear "Available"'s colour;
+    uns-A-R2-11: Swiss at 1024 shows About this source without scrolling."""
+    cm = sys.modules["mw_qt_tabs_tools_cards"]
+    for style, theme, w, h in (("Studio", "Dark", 1440, 900), ("Fiber", "Dark", 1024, 700), ("Swiss", "Light", 1024, 700),
+                               ("Sleek", "Light", 1440, 900)):
+        n4_look(win, style, theme, [])
+        win.resize(w, h); win.goto("sources"); pump(1200)
+        v, tag = win.tabs["sources"], f"{style}/{w}/sources"
+        card, os_ = v.rows_[0], v.rows_[1]
+        c = cm.sk().ctx(win)
+        if win.data_mode == "demo" and cm.src_status_col(c, card) == cm.src_status_col(c, os_) and os_["live"]:
+            fail(f"{tag}: Demo data wears the same colour as Available (dvz-A-11)")
+        if style == "Studio":
+            top = lambda w_: w_.mapTo(v, QtCore.QPoint(0, 0)).y()          # noqa: E731
+            a, b = top(v.detail_frame), top(v.listbox)
+            e, f = a + v.detail_frame.height(), top(v.recon_frame) + v.recon_frame.height()
+            if abs(a - b) > 4 or abs(e - f) > 4:
+                fail(f"{tag}: About this source spans {a}-{e}, the register and check {b}-{f} (imp-B-R2-02)")
+        if style == "Fiber":
+            said = n6_painted(v.tree)
+            if any(x.endswith("\u2014") for x in said):
+                fail(f"{tag}: a lone dash is printed after the evidence (hal-B-09)")
+            if not all(word_ in " ".join(said) for word_ in os_["gives"].split()):
+                fail(f"{tag}: what the operating system gives is cut: {os_['gives']!r}")
+        if style == "Swiss" and v.detail.verticalScrollBar().maximum() > 0:
+            fail(f"{tag}: About this source scrolls inside its pane (uns-A-R2-11)")
+
+
+def n6_toolbar_words(win):
+    """uns-B-R2-12: Happening's search hint is whole; uns-C-R2-02: the Timeline's description wraps only when the row is
+    full; uxp-C-R2-04: a Beginner reads "Device:", never "--device"; fed-A-R2-04 / uxp-B-R2-02: the Packets hint is said once;
+    hal-B-R2-05 / uns-B-R2-04: a Beginner's rows name their kind in words."""
+    sk = sys.modules["mw_qt_tabs_tools_skin"]
+    for style, theme, *ux in LOOKS:
+        if style not in ("Scope", "Fiber", "Studio", "Root", "Phosphor", "", "Sleek"):
+            continue
+        n4_look(win, style, theme, ux, True)
+        win.resize(1440, 900); win.goto("feed"); pump(500)
+        v = win.tabs["feed"]; q = v.q
+        tag = f"{style or 'Legacy'}"
+        if q.fontMetrics().horizontalAdvance(q.placeholderText()) > q.width() - 36:
+            fail(f"{tag}/feed: the search hint is cut ({q.width()} px)")
+        win.goto("timeline"); pump(600)
+        v = win.tabs["timeline"]
+        intro = max((x for x in v.findChildren(QtWidgets.QLabel) if x.isVisible()), key=lambda x: len(x.text()))
+        need = intro.fontMetrics().horizontalAdvance(intro.text())
+        if intro.width() < need <= v.width() - v.status.width() - v.go_btn.width() - 60:
+            fail(f"{tag}/timeline: the description wraps at {intro.width()} of {need} px with room to spare")
+        if style in ("Root", "Phosphor"):
+            win.goto("map"); pump(600)
+            said = [x.text() for x in win.tabs["map"].findChildren(QtWidgets.QLabel) if x.isVisible()]
+            if any(x.startswith("--") or x.endswith("=") for x in said):
+                fail(f"{tag}/map Beginner: a command flag for a label: {said}")
+    n4_look(win, "Scope", "Dark", [], True)
+    win.resize(1440, 900); win.goto("feed"); pump(500)
+    words = {sk.kind_word(k) for k in sk.LANES}
+    at = []
+    orig = sk.tx
+
+    def tx(c, p, x, y, s_, *a, **k):
+        if str(s_) in words:
+            at.append(x)
+        return orig(c, p, x, y, s_, *a, **k)
+    sk.tx = tx
+    try:
+        win.tabs["feed"].tree.viewport().grab()
+    finally:
+        sk.tx = orig
+    if at and min(at) > 200:      # lanes without heads stood between the time and the word
+        fail(f"Scope/feed Beginner: the kind stands {min(at):.0f} px in, past five lanes with no heads")
+    n4_look(win, "Blueprint", "Light", [], True)
+    win.goto("timeline"); pump(600)
+    if "\u2013" in n6_painted(win.tabs["timeline"].tree):
+        fail("Blueprint/timeline Beginner: a dash where the kind should be named")
+    n4_look(win, "Sleek", "Light", [])
+    win.goto("packets"); pump(400)
+    v = win.tabs["packets"]
+    v.table.clearSelection(); v.table.setCurrentIndex(QtCore.QModelIndex()); v._picked(QtCore.QModelIndex(), None); pump(200)
+    if v.detail.topLevelItemCount():
+        fail("Sleek/packets: the pick-a-packet hint is printed under the header that already says it")
+
+
+def n6_security_marks(win):
+    """hal-A-R2-06: "worth a look" is a triangle as on Alerts, never a square; hal-B-06: Studio says the count once;
+    uns-B-R2-08: Fiber's key runs in the order of its cells."""
+    cm = sys.modules["mw_qt_tabs_tools_cards"]
+    im = QtGui.QImage(60, 60, QtGui.QImage.Format_ARGB32)
+    im.fill(QtGui.QColor("white"))
+    p = QtGui.QPainter(im)
+    cm.big_mark(p, None, 10, 10, 40, "warning", "#000000")
+    p.end()
+    if QtGui.QColor(im.pixel(17, 17)).lightness() < 128:
+        fail("security: the mark for worth a look fills a square's corner: it reads as Stop (hal-A-R2-06)")
+    for style, theme in (("Studio", "Dark"), ("Fiber", "Dark")):
+        n4_look(win, style, theme, [])
+        win.resize(1440, 900); win.goto("security"); pump(700)
+        v = win.tabs["security"]
+        said = n6_painted(v.text.viewport())
+        here = v.text.pm.items[0]["headline"]
+        if style == "Studio" and here in said:
+            fail(f"Studio/security: the counter card repeats the page head: {here!r}")
+        if style == "Fiber":
+            keys = [next((i for i, x in enumerate(said) if x.endswith(" " + w.lower())), -1) for w in
+                    ("Check this", "Worth a look", "Good to know", "Fine")]
+            keys = [i for i in keys if i >= 0]
+            if keys != sorted(keys):
+                fail(f"Fiber/security: the key is in another order than the cells: {said[:6]}")
+
+
+def n6_sheet_panes(win):
+    """uns-B-R2-05: Blueprint's fields and bytes are one titled sheet and end on one line."""
+    n4_look(win, "Blueprint", "Light", [])
+    win.resize(1440, 900); win.goto("packets"); pump(1500)
+    v = win.tabs["packets"]
+    if not v.fr_comb.title:
+        fail("Blueprint/1440/packets: the fields and bytes have no title")
+    if abs(v.detail.height() - v.hex.height()) > 3:
+        fail(f"Blueprint/1440/packets: the fields pane is {v.detail.height()} px high, the bytes pane {v.hex.height()}")
+
+
+N6_CHECKS = [n6_idle_packets, n6_security_says, n6_help_layout, n6_filter_rows, n6_root_flags, n6_timeline_words, n6_time_axes, n6_packet_names,
+             n6_small_help, n6_whole_findings, n6_sources, n6_toolbar_words, n6_security_marks, n6_sheet_panes]
+
+
+def n6_checks(win):
+    for f in N6_CHECKS:
+        if not os.environ.get("MW_N6_PICK") or f.__name__ in os.environ["MW_N6_PICK"].split(","):
+            f(win)
+
+
 def n4_look(win, style, theme, ux, beg=False):
     cfg.set("appearance.ux", ux[0] if ux else "Old"); cfg.set("appearance.mode", "Modern" if style else "Legacy")
     cfg.set("appearance.modern_style", style or "Sleek"); cfg.set("appearance.theme", theme)
@@ -4809,6 +5185,11 @@ N4_CHECKS = [n4_french_marks, n4_share, n4_map, n4_sleek_rows, n4_connections, n
 
 
 def check(win):
+    if os.environ.get("MW_N6_ONLY"):
+        pump(int(float(os.environ.get("MW_SETTLE", "0")) * 1000))
+        n6_checks(win)
+        app.quit()
+        return
     if os.environ.get("MW_N4_ONLY"):
         pump(int(float(os.environ.get("MW_SETTLE", "0")) * 1000))
         for f in N4_CHECKS:
@@ -4947,6 +5328,7 @@ def check(win):
     scope_dash_checks(win)
     sources_below_checks(win)
     legacy_dash_fit_checks(win)
+    n6_checks(win)
     for f in N2_CHECKS:
         f(win)
     pump(int(float(os.environ.get("MW_SETTLE", "0")) * 1000))      # the demo's late device (45 s) joins before any look is judged: the 7-tile Map is the tight one

@@ -459,9 +459,10 @@ def f_signal(c, p, r, it, sel, hov, row):
         ink = t["text"]
     tx(c, p, x + w / 2, cy, kind_word(it["tag"]).upper(), c.f(12, True), ink, al="c")
     x += w + 16
-    tx(c, p, x, cy, type_word(c, it), c.f(14, True), t["text"], 170)
-    tx(c, p, x + 186, cy, it["text_do"], c.f(14), t["text"],
-       text_right(r, it) - x - 200)
+    if "ev" not in it:                  # the Timeline's Kind says it: no Type column that repeats it (fed-A-R2-03)
+        tx(c, p, x, cy, type_word(c, it), c.f(14, True), t["text"], 170)
+        x += 186
+    tx(c, p, x, cy, it["text_do"], c.f(14), t["text"], text_right(r, it) - x - 14)
 
 
 def f_atlas(c, p, r, it, sel, hov, row):
@@ -496,8 +497,8 @@ def f_scope(c, p, r, it, sel, hov, row):
     cy = r.center().y()
     tx(c, p, r.x() + 12, cy, it["when"], c.mono(13), t["muted"])
     gx = r.x() + 100
-    lw = lane_w(c)
-    for i in range(len(LANES)):
+    lw = 0 if c.beg else lane_w(c)          # a Beginner reads the word; diamonds in lanes with no heads said nothing (hal-B-R2-05)
+    for i in range(0 if c.beg else len(LANES)):
         c.eng.vline(p, gx + i * lw + lw / 2, r.y(), r.bottom(),
                     t["border"], 1, .7)
     lane = LANE_OF.get(it["tag"], 3)
@@ -509,9 +510,10 @@ def f_scope(c, p, r, it, sel, hov, row):
     path.lineTo(px_, cy + s)
     path.lineTo(px_ - s, cy)
     path.closeSubpath()
-    p.setPen(Qt.NoPen)
-    p.setBrush(QtGui.QColor(it["kc"]))
-    p.drawPath(path)
+    if not c.beg:
+        p.setPen(Qt.NoPen)
+        p.setBrush(QtGui.QColor(it["kc"]))
+        p.drawPath(path)
     x = gx + len(LANES) * lw + 14
     if c.beg:
         tx(c, p, x, cy, kind_word(it["tag"]), c.mono(13), t["muted"], 90)
@@ -568,8 +570,8 @@ def f_blueprint(c, p, r, it, sel, hov, row):
     c.eng.vline(p, r.right() - 12, r.y(), r.bottom(), ink, 1, .35)
     if c.beg:
         tx(c, p, xs[0] + 8, cy, it["when"], c.mono(12), ink)
-        kw = beg_kind(it["tag"])         # a ruled register: an empty cell says "nothing to say", not "data missing" (M-129)
-        tx(c, p, xs[1] + 8, cy, kw or "\u2013", c.mono(12, True), ink if kw else t["muted"], cols[1] - 12)
+        kw = beg_kind(it["tag"])         # the catch-all says "General", as Scope does: a dash read as data missing (uns-B-R2-04)
+        tx(c, p, xs[1] + 8, cy, kw or kind_word(it["tag"]), c.mono(12, True), ink if kw else t["muted"], cols[1] - 12)
     else:
         tx(c, p, xs[0] + 8, cy, "R-%04d" % it.get("n", 0), c.mono(12), t["muted"])
         tx(c, p, xs[1] + 8, cy, it["when"], c.mono(12), ink)
@@ -580,6 +582,7 @@ def f_blueprint(c, p, r, it, sel, hov, row):
 
 
 STUDIO_SPAN = 120           # the feed's lanes: the last two minutes, ending now
+STUDIO_SPANS = (16, 24, 40, 64, 80, STUDIO_SPAN)     # seconds: each divides into the ruler's eight steps
 STUDIO_MARK = 34            # the column the severity mark sits in, right of the clock time
 
 
@@ -600,12 +603,18 @@ def studio_geo(view, c, r):
 
 
 def studio_domain(view):
-    """(t0, t1) of the lanes: the Timeline's rows share the chart's own window above them; the feed shows the last two minutes. None until there is a chart."""
+    """(t0, t1) of the lanes: the Timeline's rows share the chart's own window above them; the feed's reaches back to
+    its oldest row on screen (a fixed two minutes held every mark in its last 40 px, uns-B-R2-01). None until there
+    is a chart."""
     if view.strip is not None:
         d = view.strip.data
         return (d.t0, d.t1) if d is not None else None
     now = clock_secs(qa.mw.fmt_clock(view.win.model.now()))
-    return (now - STUDIO_SPAN, now)
+    top = view.indexAt(QtCore.QPoint(4, 4)).row()
+    seen = view.pm.items[max(0, top):max(0, top) + view.viewport().height() // FEED_H["Studio"] + 1]
+    ages = [(now - i["t"]) % 86400 for i in seen if not i.get("digest") and "t" in i]
+    oldest = max([a for a in ages if a <= 43200] or [0])
+    return (now - next((s for s in STUDIO_SPANS if s >= oldest), STUDIO_SPAN), now)
 
 
 def studio_frac(view, it):
@@ -676,9 +685,13 @@ def f_swiss(c, p, r, it, sel, hov, row, new_minute=True):
         tx(c, p, r.x() + 16, cy, it["when"], c.nf(20, True), ink, 190)
     x = r.x() + 220
     word_ = kind_word(it["tag"])
-    tx(c, p, x, r.y() + 20, word_[:1].upper() + word_[1:].lower(), c.f(12, True),
+    alone = "ev" in it and not c.beg            # the Timeline says its Type once, above the sentence (uns-A-R2-02)
+    if alone:
+        word_ = it["who"]
+    tx(c, p, x, r.y() + 20, word_[:1].upper() + word_[1:].lower() if not alone else word_, c.f(12, True),
        t["accent"] if it.get("sev") in ("WARNING", "DANGER") else t["muted"])
-    tx(c, p, x, r.y() + 42, beg_text(it) if c.beg and "ev" in it else it["text"], c.f(17), ink, text_right(r, it) - x - 24)
+    said = it["text_do"] if alone else beg_text(it) if c.beg and "ev" in it else it["text"]
+    tx(c, p, x, r.y() + 42, said, c.f(17), ink, text_right(r, it) - x - 24)
 
 
 def f_root(c, p, r, it, sel, hov, row):
@@ -756,9 +769,12 @@ def f_plain(c, p, r, it, sel, hov, row):
         ink = quiet = row_ink(c, t["select"])
     c.eng.dot(p, r.x() + 14, cy, 5, ink if sel else it["kc"])
     tx(c, p, r.x() + 28, cy, kind_word(it["tag"]), c.f(13), ink, 90)
-    tx(c, p, r.x() + 130, cy, type_word(c, it), c.f(13), ink, 200)
-    tx(c, p, r.x() + 340, cy, it["text_do"], c.f(13), ink,
-       r.width() - 340 - PLAIN_MARK - 8)
+    at = 340
+    if c.beg and "ev" in it:            # Classic Beginner's Timeline: Kind says it (uxp-C-R2-13)
+        at = 130
+    else:
+        tx(c, p, r.x() + 130, cy, type_word(c, it), c.f(13), ink, 200)
+    tx(c, p, r.x() + at, cy, it["text_do"], c.f(13), ink, r.width() - at - PLAIN_MARK - 8)
     tx(c, p, r.right() - 10, cy, it["when"], c.nf(13), quiet, al="r")
 
 
@@ -785,8 +801,8 @@ def head_feed(c, p, r, heads=("Who", "What happened"), view=None):
     if st == "Signal / Voltage":
         c.eng.box(p, r, t["text"])
         f = c.mono(12, True)
-        for x, s in ((16, "Time"), (130, "Kind"), (242, heads[0]),
-                     (428, heads[1])):
+        for x, s in (((16, "Time"), (130, "Kind"), (242, heads[1])) if heads[0] == "Type" else
+                     ((16, "Time"), (130, "Kind"), (242, heads[0]), (428, heads[1]))):
             tx(c, p, r.x() + x, cy, T(s).upper(), f, t["bg"])
     elif st == "Scope":
         gx = r.x() + 100
@@ -794,7 +810,7 @@ def head_feed(c, p, r, heads=("Who", "What happened"), view=None):
         tx(c, p, r.x() + 12, cy, T("Time").upper(), f, t["muted"])
         lw = lane_w(c)
         if c.beg:                                   # initials mean nothing to a beginner: the kind is a word on every row
-            tx(c, p, gx + len(LANES) * lw + 14, cy, T("What kind, and who"), f, t["accent"])
+            tx(c, p, gx + 14, cy, T("What kind, and who"), f, t["accent"])
         else:
             for i, ln in enumerate(LANES):
                 tx(c, p, gx + i * lw + lw / 2, cy,
@@ -826,9 +842,12 @@ def head_feed(c, p, r, heads=("Who", "What happened"), view=None):
             marks = [(k / 8, span_word(span * (8 - k) / 8)) for k in range(8)]
         for frac, word in marks:
             xx = lx + 3 + (lw - 14) * frac + 4
-            c.eng.vline(p, xx, r.bottom() - 9, r.bottom() - 1, t["muted"], 1)
-            if xx + 4 + fm.horizontalAdvance(word) < lx + 7 + (lw - 14) - 11 - fm.horizontalAdvance(T("now")):      # never into "now"
-                tx(c, p, xx + 4, r.bottom() - 9, word, f, t["muted"])
+            c.eng.vline(p, xx, r.bottom() - (3 if view.strip is not None else 9), r.bottom() - 1, t["muted"], 1)     # under its word
+            # the Timeline's words stand on their ticks, as the chart's over them do (dvz-B-R2-11)
+            half = fm.horizontalAdvance(word) / 2
+            at = xx - half if view.strip is not None else xx + 4
+            if at >= lx and at + 2 * half < lx + 7 + (lw - 14) - 11 - fm.horizontalAdvance(T("now")):      # never into "now"
+                tx(c, p, at, r.bottom() - 11 if view.strip is not None else r.bottom() - 9, word, f, t["muted"])
         xx = lx + 3 + (lw - 14) + 4
         c.eng.vline(p, xx, r.bottom() - 14, r.bottom(), t["danger"], 2)
         tx(c, p, xx - 5, r.bottom() - 9, T("now"), f, t["text"], al="r")
@@ -850,7 +869,7 @@ def head_feed(c, p, r, heads=("Who", "What happened"), view=None):
         tx(c, p, r.x() + 8, cy, T("Event log") if c.beg else cmd, c.mono(13),
            t["muted"])
     elif st == "Phosphor":
-        tx(c, p, r.x() + 10, cy, ("" if c.beg else "> ") + T("EVENT LOG"), c.mono(13, True),
+        tx(c, p, r.x() + 10, cy, ("" if c.beg else "> ") + T("HISTORY" if heads[0] == "Type" else "EVENT LOG"), c.mono(13, True),
            t["accent"])
         c.eng.hline(p, r.x() + 10, r.right() - 10, r.bottom() - .5,
                     t["accent"], 1, .5)
@@ -859,8 +878,8 @@ def head_feed(c, p, r, heads=("Who", "What happened"), view=None):
     elif st == "":
         f = c.f(12, True)
         c.eng.box(p, r, t["raised"])
-        for x, s, al in ((28, "Kind", "l"), (130, heads[0], "l"),
-                         (340, heads[1], "l")):
+        for x, s, al in (((28, "Kind", "l"), (130, heads[1], "l")) if c.beg and heads[0] == "Type" else
+                         ((28, "Kind", "l"), (130, heads[0], "l"), (340, heads[1], "l"))):
             tx(c, p, r.x() + x, cy, T(s), f, t["text"], al=al)
         tx(c, p, r.right() - 10, cy, T("When"), f, t["text"], al="r")
 
@@ -968,6 +987,7 @@ class _Fill(QtCore.QObject):
             if es is not None:
                 top = obj.viewportMargins().top()
                 es.setGeometry(0, top, obj.width(), obj.height() - top)
+                _hold(obj, es)
         return False
 
 
@@ -980,6 +1000,26 @@ def attach_empty(win, view, kind, title, body):
     view._es = es
     view.installEventFilter(_FILL)
     return es
+
+
+def _hold(view, es):
+    """A view marked keeps_empty is never shorter than its empty state's words and button (hal-C-R2-01)."""
+    if not getattr(view, "keeps_empty", False):
+        return
+    need = 0
+    if not es.isHidden():
+        es.layout().setContentsMargins(16, 8, 16, 8)      # a short list has no room for the roomy margins
+        es._size_art()
+        words = [es.title, es.body] + ([es.button] if not es.button.isHidden() else [])
+        m = es.layout().contentsMargins()
+        need = (view.viewportMargins().top() + m.top() + m.bottom() + 6
+                + sum(max(w.height() if w is not es.button else w.sizeHint().height(), 0) + 8 for w in words))
+    view.setMinimumHeight(need)
+    box = view.parentWidget()
+    if box is not None:                     # an explicit floor on the plate would beat what its layout asks for
+        if need and box.minimumHeight():
+            box._floor = box.minimumHeight()
+        box.setMinimumHeight(0 if need else box.minimumHeight() or getattr(box, "_floor", 0))
 
 
 def show_empty(view, shown, kind=None, title=None, body=None):
@@ -996,6 +1036,7 @@ def show_empty(view, shown, kind=None, title=None, body=None):
         es.raise_()
     else:
         es.hide()
+    _hold(view, es)
 
 
 # ---------------------------------------------------------------------------
@@ -1041,6 +1082,8 @@ class CardList(PaintView):
             return cm.ADD_H.get(self.key(), 56) + (cm.ADD_SUB_H if it.get("first_add") and self.key() in cm.ADD_SUB else 0)
         if self.key() == "Swiss" and self.viewport().width() > 100:
             return cm.swiss_h(self.c(), it, self.viewport().width())
+        if self.key() == "Fiber" and self.viewport().width() > 100:
+            return cm.fiber_h(self.c(), it, self.viewport().width())
         return cm.SRC_H.get(self.key(), 56)
 
     def paint_back(self, c, p, r):

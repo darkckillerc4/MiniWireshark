@@ -103,11 +103,7 @@ def toc_item(c, p, r, it, sel, hov, row):
         if on:
             e.box(p, r, t["text"])
         fg = t["bg"] if on else t["text"]
-        if c.beg:                                  # plain words, no file modes
-            name(c, p, r.x() + 12, cy, text, c.mono(13), fg, r.width() - 24)
-        else:
-            tx(c, p, r.x() + 56, cy, it.get("size", ""), c.mono(12), t["bg"] if on else t["muted"], 48, "r")
-            tx(c, p, r.x() + 72, cy, text.lower().replace(" ", "-"), c.mono(13), fg, r.width() - 80)
+        name(c, p, r.x() + 12, cy, text, c.mono(13), fg, r.width() - 24)     # titles, not slugs and unnamed sizes (uxp-C-R2-03)
     elif st == "Phosphor":
         if on:
             e.box(p, r, t["accent"])
@@ -139,7 +135,7 @@ def make_toc(win):
             text = it["text"].upper() if k == "Phosphor" and not c.beg else it["text"]
             room = self.viewport().width() - {"Sleek": 30, "Atlas": 70, "Fiber": 50, "Studio": 44, "Swiss": 34, "Phosphor": 20, "Scope": 40}.get(k, 28)
             f = c.mono(13, k == "Phosphor") if mono else c.serif(14, True) if k == "Atlas" else c.f(14 if k == "Swiss" else 13, k in ("Signal / Voltage", "Studio"))
-            two = self.viewport().width() > 80 and not (k == "Root" and not c.beg) and sk().twid(text, f) > room
+            two = self.viewport().width() > 80 and sk().twid(text, f) > room
             return TOC_H.get(k, 32) + (14 if two else 0)
 
         def paint_back(self, c, p, r):
@@ -227,12 +223,12 @@ class QuickCard(QtWidgets.QAbstractButton):
             mono = st == "Scope"
             tf = c.mono(14, True) if mono else c.f(15, True)
             bf = c.mono(12) if mono else c.f(13)
-            return (24 if mono else 30) + 20 * n(self.title, tf, W - 28, 3) + 6 + 17 * n(self.body, bf, W - 28, 5) + (32 if st == "Studio" else 8)
+            return (24 if mono else 30) + 20 * n(self.title, tf, W - 28, 3) + 6 + 17 * n(self.body, bf, W - 28, 5) + 32
         if f == "card":
             mono = st in ("Scope", "Blueprint", "Root", "Phosphor")
             tf = c.mono(14, True) if mono else c.serif(17, True) if st == "Atlas" else c.f(16, True)
             bf = c.mono(12) if mono else c.serif(14) if st == "Atlas" else c.f(13)
-            return 46 + 21 * n(self.title, tf, W - 42, 3) + 17 * n(self.body, bf, W - 42, 3)
+            return 46 + 21 * n(self.title, tf, W - 42, 3) + 17 * n(self.body, bf, W - 42, 3) + (20 if st == "Blueprint" else 0)
         return 0
 
     def _short_lines(self, c, card):
@@ -329,9 +325,8 @@ class QuickCard(QtWidgets.QAbstractButton):
             p.drawEllipse(QRectF(8 - r0, 16 - r0, 2 * r0, 2 * r0))
             tx(c, p, 4, 42, self.title, c.f(15, True), ink, W - 16)
             tx(c, p, 4, 62, self.body, c.f(12), mu, W - 16)
-        elif self.form == "vnode":                   # Fiber: the three questions as stations on one vertical fibre, at the page's left
+        elif self.form == "vnode":                   # Fiber: the three questions, each its own node, at the page's left
             ac = t["accent"]
-            e.vline(p, 10, 0 if self.idx > 1 else 18, H, ac, 2, .5)
             e.dot(p, 10, 18, 8 if hov else 6, ac if hov else t["bg"], ring=ac)
             e.hline(p, 18, 40, 18, ac, 2, .5)
             for i, ln in enumerate(e.wrap(self.title, c.f(15, True), W - 34, 2)):
@@ -339,6 +334,7 @@ class QuickCard(QtWidgets.QAbstractButton):
             n = len(e.wrap(self.title, c.f(15, True), W - 34, 2))
             for i, ln in enumerate(e.wrap(self.body, c.f(12), W - 34, 2)):
                 tx(c, p, 30, 40 + n * 19 + 2 + i * 16, ln, c.f(12), mu, W - 34)
+            tx(c, p, 30, H - 12, T("Open"), c.f(12, True), ac)
         elif self.form == "pill":                    # Sleek: a rounded ask-chip
             r = QRectF(1, 3, W - 2, H - 6)
             p.setPen(QtGui.QPen(QtGui.QColor(t["accent"] if hov else t["border"]), 1.5 if hov else 1))
@@ -365,8 +361,7 @@ class QuickCard(QtWidgets.QAbstractButton):
             for ln in e.wrap(self.body, bf, tw, max(1, min(5, int((H - 8 - y) // 17)))):
                 tx(c, p, 14, y, ln, bf, mu)
                 y += 17
-            if st == "Studio":                     # a verb, not a fader
-                tx(c, p, 14, H - 16, T("Open"), c.f(12, True), t["accent"])
+            tx(c, p, 14, H - 16, T("Open"), c.f(12, True), t["accent"])     # a verb, not a fader
         else:                                        # line: Swiss / Root / Phosphor
             cy = H // 2
             if st == "Swiss":
@@ -430,6 +425,8 @@ class QuickCard(QtWidgets.QAbstractButton):
         for ln in e.wrap(self.body, bf, r.width() - 40, 3):
             sk().tx(c, p, x + 4, y, ln, bf, t["muted"])
             y += 17
+        if st == "Blueprint":
+            sk().tx(c, p, x + 4, self.height() - 16, T("Open"), c.f(12, True), t["accent"])
         if self.hasFocus():
             p.setPen(QtGui.QPen(QtGui.QColor(self.win.tok("focus")), 2))
             p.setBrush(Qt.NoBrush)
@@ -540,7 +537,7 @@ HELP_FORMS = {
     # (on a very wide screen the pair stops growing and stands in the middle)
     "": ("h", [None, ("v", ["Q", "A"], [0, 1], 12), "T", None], [1, 100, 0, 1], 8),
     # calm cards: the three questions as cards over an index rail and one article
-    "Sleek": ("h", [("v", ["Q", "A"], [0, 1], 12), "T", None], [0, 0, 1], 24),
+    "Sleek": ("h", [("v", ["Q", "A"], [0, 1], 12), "T"], [1, 0], 24),
     # departure board: the article is the board, the questions are its rows
     "Signal / Voltage": ("v", ["Q", ("h", ["T", "A"], [0, 1], 16)], [0, 1], 14),
     # field guide: the article, and a marginal column of stacked "see also" questions over the index
@@ -584,10 +581,10 @@ SRC_FORMS = {
     # drawing sheet: the schedule over two panels, the title block (the check) at the bottom edge
     "Blueprint": ("v", [("h", ["L", "D"], [3, 1], 16), "R", None], [0, 0, 1], 12),
     # desk: the selected source's detail in a left bus, register over the check on the right
-    "Studio": ("h", ["D", ("v", ["L", "R", None], [0, 0, 1], 12)], [0, 1], 14),
+    "Studio": ("h", [("v", ["D", None], [0, 1]), ("v", ["L", "R", None], [0, 0, 1], 12)], [0, 1], 14),
     # grid: the check as a left third, register in the middle, the detail in a right third; no boxes
     "Swiss": ("h", [("v", ["R", None], [0, 1]), ("v", ["L", None], [0, 1]), ("v", ["D", None], [0, 1])], [2, 5, 2], 24),
-    "Swiss narrow": ("v", ["L", ("h", ["R", "D"], [1, 1], 24), None], [0, 0, 1], 12),
+    "Swiss narrow": ("v", ["L", ("h", ["R", "D"], [1, 2], 24), None], [0, 0, 1], 12),
     # terminal: register, check, then the selected record as a man page
     "Root": ("v", ["L", "R", "D", None], [0, 0, 0, 1], 8),
     # a short window: the check and the man page side by side under the register, so the page is not cut (M-186)

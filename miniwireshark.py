@@ -33338,7 +33338,7 @@ Other ¦ Autre ¦ Otro
 Picked when you start ¦ Choisie au démarrage ¦ Se elige al empezar
 Plate ¦ Planche ¦ Lámina
 Secure ¦ Sécurisé ¦ Seguro
-Select a packet above to see its fields. ¦ Sélectionnez un paquet ci-dessus pour voir ses champs. ¦ Seleccione un paquete arriba para ver sus campos.
+Select a packet in the list to see its fields. ¦ Sélectionnez un paquet dans la liste pour voir ses champs. ¦ Seleccione un paquete en la lista para ver sus campos.
 Settings open in the Legacy window for now (Settings → Appearance → Mode: Legacy). ¦ Les paramètres s'ouvrent pour l'instant dans la fenêtre classique (Paramètres → Apparence → Mode : Classique). ¦ Por ahora, los ajustes se abren en la ventana clásica (Ajustes → Apariencia → Modo: Clásico).
 Show or hide the Inspector: what MiniWireshark knows about the thing you picked, and how it knows (F2) ¦ Afficher ou masquer l'Inspecteur : ce que MiniWireshark sait de l'élément choisi, et comment il le sait (F2) ¦ Mostrar u ocultar el Inspector: lo que MiniWireshark sabe de lo que eligió y cómo lo sabe (F2)
 Showing ¦ Affichés ¦ Mostrando
@@ -37114,6 +37114,14 @@ Keys: ↑↓ move, F2 details, Ctrl+K search ¦ Touches : ↑↓ se déplacer, 
 Which programs use the network ¦ Quels programmes utilisent le réseau ¦ Qué programas usan la red
 Turn Active Scanning off ¦ Désactiver l'analyse active ¦ Desactivar la exploración activa
 Not known yet ¦ Pas encore connu ¦ Aún no se sabe
+These open in the classic window. ¦ Ceux-ci s'ouvrent dans la fenêtre classique. ¦ Estos se abren en la ventana clásica.
+Not checked. Open the classic window to run this check. It asks your router only, and every request appears in the ledger. ¦ Non vérifié. Ouvrez la fenêtre classique pour lancer cette vérification. Seule votre box est interrogée, et chaque requête apparaît dans le registre. ¦ Sin comprobar. Abra la ventana clásica para hacer esta comprobación. Solo se pregunta a su router y cada petición aparece en el registro.
+1 device couldn't be identified. ¦ 1 appareil n'a pas pu être identifié. ¦ No se pudo identificar 1 dispositivo.
+%d devices couldn't be identified. ¦ %d appareils n'ont pas pu être identifiés. ¦ No se pudieron identificar %d dispositivos.
+Show background messages ¦ Afficher les messages de fond ¦ Mostrar los mensajes de fondo
+Name or word ¦ Nom ou mot ¦ Nombre o palabra
+HISTORY ¦ HISTORIQUE ¦ HISTORIAL
+Packets over time (tallest bar: %d packets in %s) ¦ Paquets au fil du temps (barre la plus haute : %d paquets en %s) ¦ Paquetes en el tiempo (barra más alta: %d paquetes en %s)
 """
 
 I18N = {"fr": {}, "es": {}}
