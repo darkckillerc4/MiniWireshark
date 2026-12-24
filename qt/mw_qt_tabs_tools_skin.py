@@ -1072,7 +1072,13 @@ class CardList(PaintView):
         cm = cards()
         if it.get("kind") == "hero":
             low = cm.HERO_LOW.get(self.key())
-            return low if low and self.height() < 360 else cm.HERO_H.get(self.key(), 100)
+            h = low if low and self.height() < 360 else cm.HERO_H.get(self.key(), 100)
+            # a short window: when the first finding does not fit under the summary, the summary is one line (it was
+            # the only thing shown, over a finding cut through)
+            first = self.pm.items[1] if len(self.pm.items) > 1 else None
+            if first and first.get("kind") == "card" and h + self.item_h(first) > self.height() - 2 * self.frameWidth():
+                return cm.HERO_ONE
+            return h
         if it.get("kind") == "card":
             return int(cm.measure(self.c(), it, self.viewport().width())["h"])
         if self.win.height() < 760 and self.key() in cm.SRC_LOW:     # a short window: two-line records, more of them on screen
