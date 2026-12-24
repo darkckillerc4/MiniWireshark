@@ -4711,7 +4711,56 @@ def n7_alert_said_once(win):
     win.set_beginner(False)
 
 
-N7_CHECKS = [n7_alert_said_once, n7_health_words, n7_named_marks, n7_short_column, n7_painted_words, n7_map_room, n7_map_live, n7_share_bars, n7_share_closes, n7_menu_arrows, n7_studio_hosts, n7_alert_evidence, n7_scope_dials]
+def n7_room_and_repeats(win):
+    """fed-A-48, fed-B-55, fed-B-R2-07, uns-B-R2-02, uns-C-05, uns-C-R2-02/04, uxp-C-R2-09."""
+    import mw_qt_tabs_lists_paint as L1
+    import mw_qt_tabs_lists_paint2 as L2
+    import mw_qt_tabs_net_map as NM
+    st_ = L1.E()
+    text, put2, put1 = st_.text, L2.put, L1.put
+    said = []
+    st_.text = lambda p, x, y, s, *a, **kw: (said.append(str(s)), text(p, x, y, s, *a, **kw))[1]
+    L2.put = lambda p, x, y, s, *a, **kw: (said.append(str(s)), put2(p, x, y, s, *a, **kw))[1]
+    L1.put = lambda p, x, y, s, *a, **kw: (said.append(str(s)), put1(p, x, y, s, *a, **kw))[1]
+
+    def look_at(style, tab, w=1440, h=900, beg=False):
+        n4_look(win, style, "Light" if style in ("", "Sleek") else "Dark", ["Old"] if not style else [], beg)
+        win.resize(w, h); win.goto(tab); pump(700)
+        del said[:]
+        win.tabs[tab].grab()
+        return said
+    try:
+        if "Purpose" not in look_at("Fiber", "connections"):
+            fail("Fiber/connections: no column heads")
+        if any(re.match(r"(Connections|Open) \d", s.split("   |")[0]) for s in look_at("Scope", "connections")):
+            fail("Scope/connections: the readout repeats the counts in the page head")
+        if any("websites, contacted" in s for s in look_at("Root", "websites", beg=True)):
+            fail("Root/beginner/websites: the counts are said again under the table")
+        win.set_beginner(False)
+        if any(" \u00b7 192.168." in s for s in look_at("Phosphor", "devices", 2560, 1440)):
+            fail("Phosphor/devices: the share block repeats kind and address")
+        s = look_at("Root", "devices", 1024, 690)
+        if "KIND" not in s:
+            fail("Root/1024/devices: the kind is dropped while the total is said twice")
+        look_at("", "hosts" if "hosts" in win.tabs else "remote")
+        n = win.tabs["hosts" if "hosts" in win.tabs else "remote"].geo_note
+        if n.width() < n.fontMetrics().horizontalAdvance(n.text()):
+            fail("Legacy/hosts: the lookup sentence breaks with room to spare")
+        if not NM.MAPS["Studio"].grows:
+            fail("Studio/map: nothing grows with a large canvas")
+        n4_look(win, "Sleek", "Light", [])
+        win.resize(1024, 700); win.goto("map"); pump(700)
+        c = win.tabs["map"].canvas
+        cx = c.width() / 2 - NM.Sleek.PW / 2 * (c.width() >= 980)
+        for nd in c.nodes:
+            if nd["y"] < c.height() / 2 - 60 and abs(nd["x"] - cx) < 40 and nd.get("label_y", 1e9) > nd["y"]:
+                fail("Sleek/map: the link to the top device runs through its name")
+    finally:
+        st_.text, L2.put, L1.put = text, put2, put1
+        win.set_beginner(False)
+
+
+N7_CHECKS = [n7_room_and_repeats, n7_alert_said_once, n7_health_words, n7_named_marks, n7_short_column, n7_painted_words, n7_map_room, n7_map_live, n7_share_bars, n7_share_closes, n7_menu_arrows, n7_studio_hosts, n7_alert_evidence, n7_scope_dials]
 
 
 def n7_checks(win):

@@ -296,9 +296,24 @@ class RemoteView(NetView):
         self.classic_btn.setStyleSheet("QPushButton{border:none;background:transparent;text-decoration:underline;padding:4px 2px;}")
         self.classic_btn.setToolTip(T("Closes this window and opens the classic one."))
         self.classic_btn.clicked.connect(self.win.open_classic)
-        self.geo_note.setMaximumWidth(self.geo_note.fontMetrics().horizontalAdvance(self.geo_note.text()) + 24)
+        self._fit_note()
         h.addWidget(self.geo_note, 1); h.addWidget(self.classic_btn, 0, Qt.AlignTop); h.addStretch(0)     # the link follows its sentence
         self.layout().insertWidget(1, box)
+
+    def _fit_note(self):
+        n = self.geo_note; n.ensurePolished()
+        w = n.fontMetrics().horizontalAdvance(n.text()) + 24
+        n.setMaximumWidth(w); n.setMinimumWidth(min(w, max(420, self.width() - 280)))
+
+    def resizeEvent(self, ev):
+        super().resizeEvent(ev)
+        if hasattr(self, "geo_note"):
+            self._fit_note()
+
+    def on_style(self):
+        super().on_style()
+        if hasattr(self, "geo_note"):
+            self._fit_note()
 
     def rows(self):
         mw = qa.mw; tab = mw.RemoteTab

@@ -135,6 +135,8 @@ class ShareBand(QtWidgets.QWidget):
         subs = {d["name"]: (eng.T_("Used by") + " " + d["ip"] if o.kind == "website" and d.get("ip") and d["ip"] != "\u2014" else
                             " \u00b7 ".join(x for x in (eng.T_(d["cls"]) if d.get("cls") else "", d.get("ip", "") if o.kind != "website" else "") if x))
                 for d in rows}
+        if o.kind == "device" and k in ("Phosphor", "Root"):     # both are columns of the table right above (uns-C-R2-04)
+            subs = dict.fromkeys(subs, "")
         p = QtGui.QPainter(self)
         p.setRenderHint(QtGui.QPainter.Antialiasing); p.setRenderHint(QtGui.QPainter.TextAntialiasing)
         p.setClipRect(self.rect())

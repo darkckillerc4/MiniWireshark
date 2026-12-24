@@ -406,6 +406,8 @@ def root_cols(w, ch):
     """Character columns of Root's Devices (ps): the speed meter takes what the width allows; the legend uses the same."""
     cw = w / ch
     kw = 30 if cw >= 150 else 22 if cw >= 126 else 0      # the kind, where the page has room for it (its longest word whole)
+    if not kw and cw >= 100:      # no room for both: the Total bar repeats the share column, the kind says something new
+        return dict(kind=28, ip=50, bar=68, nbar=0, rx=68, tx=84, pc=98)
     bar = 52 + kw
     n = int(max(6, min(40, cw - bar - 52)))
     return dict(kind=28 if kw else 0, ip=28 + kw + (6 if not kw else 0), bar=bar, nbar=n, rx=bar + n + 4, tx=bar + n + 20, pc=bar + n + 34)
@@ -452,7 +454,9 @@ def root_row(kind):
                 put(p, c(g["kind"]), y, val(d, "device", "kind")[0], f, mute, w=ch * ((g["bar"] if L.BEG else g["ip"]) - g["kind"] - 1))
             put(p, c(g["ip"]), y, d["ip"], f, mute, w=ch * 16)
             n = g["nbar"]; part = total(d) / max(1, d.get("_sum", 1)); lit = round(part * n) if part >= .01 else 0
-            if L.BEG:                                    # plain: a bar of blocks, no shell brackets
+            if not n:
+                pass
+            elif L.BEG:                                  # plain: a bar of blocks, no shell brackets
                 put(p, c(g["bar"]), y, "\u2588" * lit, f, mute if not sel else ink)
             else:
                 put(p, c(g["bar"]), y, "[" + "|" * lit + " " * (n - lit) + "]", f, mute if not sel else ink)
@@ -505,6 +509,8 @@ def root_head(p, w, h, ctx):
                flow=((0, W("Duration")), (12, W("Device")), (34, W("To")), (fg["state"], W("State"))) + (((fg["pur"], W("Purpose")),) if fg["npur"] else ()),
                remote=((0, W("Size")), (11, W("Used by")), (40, W("Website")), (75, "IP")))[kind]
     e.box(p, QRectF(0, 2, w, h - 4), t["raised"])
+    if kind == "device" and not g["nbar"]:
+        lab = tuple(x for x in lab if x[1] not in (W("Total"), e.T_("Total")))
     for n, s in lab:
         e.text(p, x + ch * n, h / 2 - 8, s, f, t["muted"], raw=True)
     if kind in ("flow", "website"):
@@ -514,6 +520,8 @@ def root_head(p, w, h, ctx):
 
 def root_foot(p, w, h, ctx):
     e = E(); t = ctx["t"]; st = ctx["st"]; f = e.font(st, 13, role="mono"); rows = ctx["rows"]; kind = ctx["kind"]
+    if kind == "website":                        # the head counts the sites, the line under the list the contacts (uns-C-05)
+        return e.hline(p, 0, w, 1, t["border"], 1)
     tot = e.fmt_size(sum(total(d) for d in rows)) if kind != "website" else L.visits(sum(d.get("req", 0) for d in rows))
     on = sum(1 for d in rows if L.on(d))
     e.hline(p, 0, w, 1, t["border"], 1)

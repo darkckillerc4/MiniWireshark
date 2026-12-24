@@ -181,15 +181,17 @@ class Sleek(M):
 
             def at(f, k=k, a=a, lw=lw):
                 x, y = cx + self.rx * f * math.cos(a), cy + self.ry * f * math.sin(a)
-                return x, y, [QRectF(x - k, y - k, 2 * k, 2 * k), QRectF(x - lw / 2, y + k - 4, lw, 18)]
+                ly = y - k - 22 if y < cy and abs(x - cx) < lw / 2 + 20 else y + k + 6
+                return x, y, [QRectF(x - k, y - k, 2 * k, 2 * k), QRectF(x - lw / 2, ly - 2, lw, 18)]
 
             def free(f, k=k, at=at):
                 x, y, boxes = at(f)
-                return (math.hypot(x - cx, y - cy) >= k + 44 and boxes[1].bottom() < H - 36 and boxes[0].top() > 2
+                return (math.hypot(x - cx, y - cy) >= k + 44 and max(b.bottom() for b in boxes) < H - 36 and min(b.top() for b in boxes) > 2
                         and not any(b.intersects(o) for b in boxes for o in taken))
             # M-110: a mark never covers the router, another mark or a word; it moves along its own ray
             f = next((rank + d for d in (0, .08, -.08, .16, -.16, .24, -.24, .32, -.32, .4) if free(rank + d)), rank)
             n["x"], n["y"], boxes = at(f)
+            n["label_y"] = boxes[1].top() + 2
             taken += boxes
         return (cx, cy)
 
@@ -207,7 +209,7 @@ class Sleek(M):
         ink.rect(QRectF(x - k, y - k, 2 * k, 2 * k), t["surf"], t["danger"] if n["alert"] else c, 2 if not n["hollow"] else 1.2, k)
         glyph(ink, x, y, n["kind"], k * .8, c if not n["hollow"] else t["muted"])
         sel_ring(ink, x, y, k, sel)
-        lab(ink, n, x, y + k + 6, text="%s  %s" % (n["label"], ink.e.fmt_size(n["w"])) if n["w"] else None)
+        lab(ink, n, x, n.get("label_y", y + k + 6), text="%s  %s" % (n["label"], ink.e.fmt_size(n["w"])) if n["w"] else None)
 
     def fg(self, ink, W, H, r):
         t = ink.t; pw = self._pw(W)
@@ -495,14 +497,15 @@ class Blueprint(M):
 class Studio(M):
     """A patch bay: the router is a rack unit, every device a big channel tile; the group is centred in the canvas."""
     TW, TH, SP, k = 132, 108, 148, 1.0
+    grows = True                 # a large canvas enlarges the whole rack (fed-B-55); in place() k stays 1
 
     def place(self, nodes, W, H):
-        n = len(nodes); self.W = W; k = self.k = zoom(W, H)
+        n = len(nodes); self.W = W; k = self.k = 1.0
         per0 = max(1, min(max(n, 1), int((W - 80) // 148))); low = 148; room = W - 80
         if n > per0 and n <= int((W - 24) // 128):                # nearly fits: narrower tiles, so no cable runs behind a tile
             per0, low, room = n, 128, W - 24
         sp = max(low, min(230 * k, room / max(1, per0)))          # tiles grow to the width they are given
-        self.SP = sp; self.TW = sp - (16 if low == 148 else 8); self.TH = int(min(sp * k, 210 * k))
+        self.SP = sp; self.TW = sp - (16 if low == 148 else 8); self.TH = int(min(sp * k, 160 * k))        # no taller than its four rows need
         self.top_w = max([x["w"] for x in nodes] + [1])
         per = per0
         if n > per:

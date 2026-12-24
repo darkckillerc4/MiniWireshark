@@ -725,20 +725,15 @@ def scope_foot(p, w, h, ctx):
     e = E(); t = ctx["t"]; st = ctx["st"]; f = e.font(st, 12, role="mono")
     e.box(p, QRectF(0, 4, w, h - 8), t["surf"], t["border"], 1)
     rows = ctx["rows"]; kind = ctx["kind"]
-    on = sum(1 for d in rows if d["active"] and not d.get("idle")); n = len(rows)
-    lab = dict(device=("Devices", "Online", "Peak"), website=("Websites", "Secure", "Peak"),
-               flow=("Connections", "Open", "Peak"), remote=("Hosts", "", "Peak"))[kind]
     pk = e.fmt_size(max([total(d) for d in rows] + [0])) if kind != "website" else "%d" % max([total(d) for d in rows] + [0])
-    parts = ["%s %d" % (e.T_(lab[0]), n)]
-    idle = bool(rows) and rows[0].get("idle") and kind in ("device", "flow")
-    if idle:                                            # nothing is online "now": say how old the reading is
-        parts.append(ctx.get("stale") or e.T_("Last seen"))
-    elif lab[1]:
-        parts.append("%s %d" % (open_word(sum(1 for d in rows if d.get("open"))) if lab[1] == "Open" else e.T_(lab[1]), sum(1 for d in rows if (d.get("open") if kind == "flow" else d["active"])) if kind == "flow" else on))
+    parts = []                                          # the page head has the counts: only the scale is new here (uns-B-R2-02)
+    if bool(rows) and rows[0].get("idle") and kind in ("device", "flow"):
+        parts.append(ctx.get("stale") or e.T_("Last seen"))      # nothing is online "now": say how old the reading is
+    idle = bool(parts)
     if kind == "flow":                                  # what a full bar stands for: the busiest connection
         parts.append(e.T_("full bar = %s, square-root scale") % e.fmt_size(max(ctx["vmax"], 1)))
     elif not idle:
-        parts.append("%s %s" % (e.T_(lab[2]), pk))
+        parts.append("%s %s" % (e.T_("Peak"), pk))
     e.text(p, 16, h / 2 - 8, "   |   ".join(parts), f, t["text"], raw=True)
 
 
@@ -922,6 +917,16 @@ def fiber_flow(p, r, d, i, vmax, sel, t, dark, st):
     put(p, r.right() - 20, cy(r, 13), (e.T_(d["status"]) if not d["active"] else sub_of(d, "flow")), e.font(st, 12), t["warn"] if not d["active"] else t["muted"], "r", pw, raw=False)
 
 
+def fiber_flow_head(p, w, h, ctx):
+    """What stands where on a link: nothing else says that the second figure is how long it has been open (fed-B-R2-07)."""
+    e = E(); t = ctx["t"]; st = ctx["st"]; f = e.font(st, 12, True); pw = max(170, w * .18)
+    a1, b0 = w * .21, w * .46
+    put(p, 32, h - 20, e.T_("Device"), f, t["muted"])
+    put(p, (a1 + b0) / 2, h - 20, e.T_("Data") + " \u00b7 " + e.T_("Open for"), f, t["muted"], "c", b0 - a1)
+    put(p, b0 + 12, h - 20, e.T_("Website"), f, t["muted"])
+    put(p, w - 20, h - 20, e.T_("Purpose"), f, t["muted"], "r", pw)
+
+
 def fiber_remote(p, r, d, i, vmax, sel, t, dark, st):
     """A vertical path: a spine down the left, a node and a branch to each host."""
     e = E(); w = r.width(); cyy = r.y() + r.height() / 2; sx = r.x() + 26
@@ -957,7 +962,7 @@ def register():
     reg("Scope", "remote", Spec("tiles", 92, scope_remote, w=230, head=(26, scope_head), foot=(32, scope_foot)))
     reg("Fiber", "device", Spec("rows", 68, fiber_device, head=(26, scale_head(lambda w: (w * .36 + 6, w - 110 - w * .36 - 12, w - 24)))))
     reg("Fiber", "website", Spec("rows", 44, fiber_website))
-    reg("Fiber", "flow", Spec("rows", 52, fiber_flow))
+    reg("Fiber", "flow", Spec("rows", 52, fiber_flow, head=(26, fiber_flow_head)))
     reg("Fiber", "remote", Spec("rows", 60, fiber_remote))
     p2 = sys.modules.get("mw_qt_tabs_lists_paint2")
     if p2 is not None:
