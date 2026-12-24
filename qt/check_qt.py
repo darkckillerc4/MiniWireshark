@@ -5526,7 +5526,24 @@ def s1_fiber_narrow(win):
                     fail(f"{tag}: a device line at {low:.0f} is cut by the fold at {vh}")
 
 
-S1_CHECKS = [s1_phosphor_readout, s1_fiber_narrow]
+def s1_studio_empty(win):
+    """imp-B-R4-01: Studio's empty picture is a meter: filled segments, some lit, never rows of hollow boxes."""
+    eng = qa.load_style_engine()
+    for theme in ("Dark", "Light"):
+        n5_look(win, "Studio", theme, [], False, 1440, 900); win.goto("dash"); pump(300)
+        t = eng.tokens()
+        img = QtGui.QImage(400, 90, QtGui.QImage.Format_ARGB32_Premultiplied); img.fill(QtGui.QColor(t["bg"]))
+        q = QtGui.QPainter(img); eng.paint_empty(q, (0, 0, 400, 90), "Studio", t, "idle", "", "", words=False); q.end()
+        cx = 200
+        mid = [img.pixelColor(cx - 167 + k * 12 + 4, 16).name() for k in range(28)]
+        ground = img.pixelColor(cx - 167 + 9 + 1, 16).name()
+        if ground in mid:
+            fail(f"Studio/{theme} empty picture: hollow segments (the middle of one is the ground, {ground})")
+        if len(set(mid)) < 2:
+            fail(f"Studio/{theme} empty picture: no segment is lit, so it does not read as a meter")
+
+
+S1_CHECKS = [s1_phosphor_readout, s1_fiber_narrow, s1_studio_empty]
 
 
 def s1_checks(win):

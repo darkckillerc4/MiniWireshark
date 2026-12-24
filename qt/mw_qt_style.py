@@ -1213,11 +1213,15 @@ def _empty_art(p, cx, top, style, t):
             p.setBrush(Qt.NoBrush); p.setPen(pen(t["muted"], 1.5, [2, 4])); p.drawPath(path)
             p.setPen(pen(t["muted"], 1.5)); p.drawEllipse(QPointF(cx + dx, top + 32 + dy), 4, 4)
         p.setBrush(C(t["surf"])); p.setPen(pen(t["muted"], 2)); p.drawEllipse(hub, 11, 11)
-    elif style == "Studio":         # a level meter at zero, left and right
+    elif style == "Studio":         # a level meter: two rows of lamps in a bezel over its scale, the first few lit
+        box(p, (cx - 176, top, 352, 66), t["surf"], t["border"], 1, radius=4)
         for row in range(2):      # no "L"/"R": nothing in a network is left or right (hal-B-R3-03)
-            y = top + 10 + row * 26
-            for k in range(28):
-                box(p, (cx - 160 + k * 12, y, 9, 18), None, t["border"] if k else t["muted"], 1)
+            y = top + 10 + row * 18
+            for k in range(28):      # filled, never outlines: hollow 9 x 18 boxes read as a font that failed
+                box(p, (cx - 167 + k * 12, y, 9, 12), t["muted"] if k < 4 else t["border"], radius=1)
+        for k in range(8):
+            x = cx - 167 + k * 48
+            vline(p, x, top + 50, top + (58 if k % 7 == 0 else 55), t["muted"], 1)
     else:
         hline(p, cx - 180, cx + 180, top + 62, t["muted"], 1.5, .6, [6, 5])
         vline(p, cx - 180, top + 2, top + 62, t["muted"], 1, .5)
