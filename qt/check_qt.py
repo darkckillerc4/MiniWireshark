@@ -5541,7 +5541,29 @@ def q2_sources(win):
                 fail(f"{name}: the register starts at {a}, the bus at {b}")
 
 
-Q2_CHECKS = [q2_security, q2_packets, q2_help, q2_bar, q2_evicted, q2_sources]
+def q2_ring(win):
+    """uns-A-R3-05: the figure in Sleek's half ring says what it counts."""
+    import mw_qt_tabs_tools as tools
+    kit = tools.sk()
+    for st, th, ux in q2_looks(win):
+        if st != "Sleek":
+            continue
+        n4_look(win, st, th, ux); win.resize(1024, 700); win.goto("security"); pump(900)
+        said, real = [], kit.tx
+
+        def tx(c, p, x, y, text, *a, **k):
+            said.append(str(text))
+            return real(c, p, x, y, text, *a, **k)
+        kit.tx = tx
+        try:
+            win.tabs["security"].grab()
+        finally:
+            kit.tx = real
+        if qa.T("to look at") not in said:
+            fail(f"ring {st}:{th}: the figure has no word for what it counts {said[:6]}")
+
+
+Q2_CHECKS = [q2_ring, q2_security, q2_packets, q2_help, q2_bar, q2_evicted, q2_sources]
 
 
 def q2_checks(win):

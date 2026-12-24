@@ -519,7 +519,9 @@ def hero(c, p, r, it, sel, hov, row):
             p.setPen(QtGui.QPen(QtGui.QColor(cc), 9 if low else 12, Qt.SolidLine, Qt.FlatCap))
             p.drawArc(rect, int(round((180 - i * step - gap / 2) * 16)), int(round(-(step - gap) * 16)))
         tx(c, p, cx, cy - (12 if low else 22), str(watch) if total else "\u2014", c.nf(26 if low else 34, True), t["text"], al="c")
-        tx(c, p, cx, cy + (14 if low else 4), T("of %d checks") % total if total else T("to look at"), c.f(12), t["muted"], al="c")
+        said = [T("to look at")] + ([T("of %d checks") % total] if total else [])      # says what it counts (uns-A-R3-05)
+        for i, line in enumerate(said):
+            tx(c, p, cx, cy + (8 if low else 4) + i * (16 if low else 18), line, c.f(12), t["muted"], al="c")
         x = r.x() + 210
         for lbl, k, sv in chips:
             w = twid(c, "%d  %s" % (k, lbl), c.f(13, True)) + 34
