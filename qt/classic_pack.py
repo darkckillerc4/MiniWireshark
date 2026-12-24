@@ -266,6 +266,7 @@ def classic_shell_qss(k, assets=None):
     /* the Messages chevron sat 4 px under the text: lifted onto its middle */
     QToolButton#statusButton::menu-indicator {{ subcontrol-origin:padding;
         subcontrol-position:right center; right:6px; top:1px; }}
+    QFrame#statusBar QToolButton#statusButton {{ padding-right:20px; }}      /* the chevron's own room: with no count it lay on the last "s" */
 
     /* the state line: Tk's own colours per mode */
     QFrame#stateLine {{ background:{k['mode_quiet_bg']}; border:0;
@@ -1197,7 +1198,10 @@ def need_dashboard(w):
     """Minimum content height at width w."""
     if w < 1000:        # one column: chart, figures, the busiest devices, protocols
         return 24 + 56 + 136 + 12 + 52 + 12 + NARROW_PAIR_H + 16
-    return 24 + 76 + 250 + 12 + 200 + 24
+    return 24 + 76 + 190 + 12 + NARROW_PAIR_H + 16      # a low wide window: three protocol rows (WIDE_FULL_H and up: five)
+
+
+WIDE_FULL_H = 24 + 76 + 250 + 12 + 200 + 24      # a wide page under this height takes the compact protocols panel
 
 
 def _box(p, r, k, fill=None):
@@ -1208,7 +1212,7 @@ def _box(p, r, k, fill=None):
 
 def _two_lines(text, fm, wide):
     """Whole words on at most two lines; only a third line's worth is elided."""
-    words, out = str(text).split(), []
+    words, out = [x for x in str(text).split(" ") if x], []      # a no-break space holds "moi ?" together
     while words and len(out) < 2:
         n = 1
         while n < len(words) and fm.horizontalAdvance(" ".join(words[:n + 1])) <= wide:
@@ -1283,6 +1287,8 @@ def _busiest(p, k, x, y, w, h, devices, pitch=36, title=None):
     busiest = sorted(devices, key=lambda x_: -(x_["up"] + x_["down"]))
     rows = [(x_["name"], x_["up"] + x_["down"]) for x_ in busiest[:n]]
     total = sum(x_["up"] + x_["down"] for x_ in devices) or 1      # one scale with the Devices page: share of the whole
+    if not rows:
+        _empty(p, k, x + 16, y + 34, _tr("No devices yet"))
     _bars(p, k, x + 16, y + 34, w - 32, rows, pitch, k["chart_down"], top=total, share=True, bar=1 if low else 3)
     if len(devices) > len(rows):
         if low:
@@ -1290,6 +1296,14 @@ def _busiest(p, k, x, y, w, h, devices, pitch=36, title=None):
             _more(p, k, x + w - 16 - QtGui.QFontMetrics(_font(12)).horizontalAdvance(note), y + 24, len(devices) - len(rows))
         else:
             _more(p, k, x + 16, y + h - 10, len(devices) - len(rows))
+
+
+def _empty(p, k, x, y, text):
+    """An empty panel says why it is empty."""
+    f = _font(13)
+    p.setFont(f)
+    p.setPen(_hex(k["muted_fg"]))
+    p.drawText(QtCore.QPointF(x, y + QtGui.QFontMetrics(f).ascent()), text)
 
 
 def paint_dashboard(p, w, h, d):
@@ -1331,14 +1345,17 @@ def paint_dashboard(p, w, h, d):
         p.drawText(QtCore.QPointF(m + 18, m + fm.height() + 4 + bfm.ascent() + i * bfm.lineSpacing()), line)
     wide = w >= 1000
     y = m + (76 if wide else 56) + extra
+    low = wide and h < WIDE_FULL_H + extra      # 1366x768, 1280x800: the whole page, not a panel cut through a row
     # the chart gives up height before the page scrolls: the protocols panel keeps its rows and its bottom edge on the screen
-    if wide:
+    if low:
+        ch = max(190, int(h - y - 12 - NARROW_PAIR_H - 16))
+    elif wide:
         ch = max(250, min(322, int(h - y - 12 - 200 - 24)))      # (322: the device box keeps three rows under "Right now")
         if h >= 1000:      # 2560x1440: the protocols box keeps its five rows, the chart and the device list take the rest
             ch = int(min(760, h - y - 12 - 340 - 24))
     else:
         ch = max(136, min(190 - extra, int(h - y - 12 - 52 - 12 - NARROW_PAIR_H - 16)))
-    cw = int((w - 2 * m - 12) * (0.64 if wide else 1.0))
+    cw = int((w - 2 * m - 12) * 0.64) if wide else int(w - 2 * m)      # one right edge with the boxes under it
     # ---- chart panel
     down, up = list(d["bytes_down"]), list(d["bytes_up"])
     pkts = list(d.get("packets") or [0])
@@ -1411,7 +1428,7 @@ def paint_dashboard(p, w, h, d):
             p.drawText(QtCore.QRectF(rx, yy, rw - 16, 20),
                        Qt.AlignRight | Qt.AlignVCenter, val)
         by = y + 128 + 12
-        _busiest(p, k, rx, by, rw, ch - 140, devices)
+        _busiest(p, k, rx, by, rw, ch - 140, devices, pitch=36 if ch - 140 >= 150 else 30)
     else:                       # narrow: the figures in a strip, then who is using the network
         y += ch + 12
         _box(p, (m, y, w - 2 * m, 52), k)
@@ -1435,7 +1452,8 @@ def paint_dashboard(p, w, h, d):
         ch = 52
     # ---- protocols
     py = y + ch + 12
-    ph = max(200 if wide else NARROW_PAIR_H, int(h - py - (24 if wide else 16)))    # the box takes the rest of the page: no half-empty Dashboard
+    tight = low or not wide
+    ph = max(NARROW_PAIR_H if tight else 200, int(h - py - (16 if tight else 24)))    # the box takes the rest of the page: no half-empty Dashboard
     bx_, bw_ = m, w - 2 * m
     if not wide:      # who is using the network stands beside what is using it
         half = int((bw_ - 12) / 2)
@@ -1447,19 +1465,21 @@ def paint_dashboard(p, w, h, d):
     p.setFont(f12)
     p.setPen(_hex(k["muted_fg"]))
     note = _tr("Bars are relative to the busiest.")
-    if wide:
+    if not d.get("protocols"):
+        _empty(p, k, bx_ + 16, py + 36, _tr("Nothing seen yet"))
+    elif wide:
         p.drawText(QtCore.QPointF(w - m - 16 - QtGui.QFontMetrics(f12)
                                   .horizontalAdvance(note), py + 24), note)
     cols = 2 if wide else 1
-    gap_ = (50 if ph >= 214 else 44) if wide else 30
-    per = max(3, min(5, int((ph - 44 if wide else ph - 34) // gap_)))
+    gap_ = 30 if tight else (50 if ph >= 214 else 44)
+    per = max(3, min(5, int((ph - 34 if tight else ph - 44) // gap_)))
     every = _plain_protocols(d.get("protocols") or [])
     prot = [(n_, b) for n_, b in every[:per * cols]]
     colw = (bw_ - 32 - 32 * (cols - 1)) / cols
     for c in range(cols):
-        _bars(p, k, bx_ + 16 + c * (colw + 32), py + (36 if wide else 34), colw,
+        _bars(p, k, bx_ + 16 + c * (colw + 32), py + (34 if tight else 36), colw,
               prot[c * per:(c + 1) * per], gap_,
-              k["accent"], top=max((b for _n, b in prot), default=1) or 1, bar=3 if wide else 1)
+              k["accent"], top=max((b for _n, b in prot), default=1) or 1, bar=1 if tight else 3)
     if len(every) > len(prot):
         note = _tr("Other protocols: %d") % (len(every) - len(prot))
         p.setFont(f12)
@@ -1633,9 +1653,9 @@ def list_cols(p, w, h, words=None):
 
 # ---- Devices / Websites / Connections / Internet hosts as Classic tables
 _FR = {"device": (.24, .10, .22, .15, .145, .145),
-       "website": (.28, .18, .26, .12, .16),
+       "website": (.27, .17, .36, .09, .11),
        "flow": (.085, .26, .235, .19, .10, .13),
-       "remote": (.28, .18, .20, .20, .14)}
+       "remote": (.27, .15, .18, .29, .11)}      # an IP address needs little: the spare goes to the names (dvz-C-R3-05)
 
 
 def _cols(kind, w, lead=12):
@@ -1661,7 +1681,27 @@ def _table_cols(L1, kind, w):
             out.append((c, (x, cw)))
             x += cw
         return out
+    if kind == "website" and L1.BEG:      # "How we know" says the same thing on every row: "Used by" takes it (usr-beg-R3-06)
+        spare = next(cw for c, (_x, cw) in pairs if c[0] == "how")
+        out, x = [], pairs[0][1][0]
+        for c, (_x, cw) in pairs:
+            if c[0] == "how":
+                continue
+            cw += spare if c[0] == "who" else 0
+            out.append((c, (x, cw)))
+            x += cw
+        return out
     return pairs
+
+
+def _names_fit(s, fm, wide):
+    """A list of names that does not fit keeps whole names and counts the rest: "This computer, Alex-iPhone +2"."""
+    names = [n for n in s.split(", ") if n]
+    for k in range(len(names) - 1, 0, -1):
+        t = "%s +%d" % (", ".join(names[:k]), len(names) - k)
+        if fm.horizontalAdvance(t) <= wide:
+            return t
+    return s
 
 
 def _table_row(L1, kind):
@@ -1681,6 +1721,7 @@ def _table_row(L1, kind):
             s, raw = L1.val(d, kind, cid)
             s = s if raw or not s else _tr(s)
             news = cid in ("state", "status") and d.get("active", True) is False
+            news = news or (cid == "kind" and _tr("not encrypted") in str(d.get("cls", "")))      # the warning by colour as well as by its word
             p.setFont(fn if al == "r" else f)
             p.setPen(_hex(k["warn_fg"] if news else
                           k["text_fg"] if cid in ("name", "down", "up", "data",
@@ -1694,6 +1735,8 @@ def _table_row(L1, kind):
             else:
                 if cid == "kind" and fm.horizontalAdvance(s) > cw - pad:
                     s = L1.clue_fit(s, f, cw - pad)     # the warning "not encrypted" survives the cut, never the words before it
+                if cid == "who" and fm.horizontalAdvance(s) > cw - pad:
+                    s = _names_fit(s, fm, cw - pad)
                 s = fm.elidedText(s, Qt.ElideRight, int(cw - pad))
                 x = r.x() + cx
             p.drawText(QtCore.QPointF(x, base), s)

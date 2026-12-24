@@ -314,7 +314,7 @@ class DetailCard(QtWidgets.QFrame):
                   "QPushButton:disabled{color:%s;border-color:%s;}" % (acc, acc, mut, mut))
         key_ = text if st in ("Root", "Swiss") else acc       # red is for danger there: the main action is an ink key
         look += ("QPushButton#alertAct{background:%s;color:%s;border:1px solid %s;font-weight:bold;font-style:normal;"
-                 "text-decoration:none;font-size:13px;padding:4px 12px;margin:0;}" % (key_, g("bg"), key_))
+                 "text-decoration:none;font-size:13px;padding:4px 12px;margin:0;}" % (key_, g("on_accent") if key_ == acc else g("bg"), key_))
         self.setStyleSheet(look)
 
     def classic(self):
@@ -374,6 +374,8 @@ class DetailCard(QtWidgets.QFrame):
         self.sure.setText(sure); self.sure.setVisible(bool(sure) and self.place != "bottom")
         self.means.setText(meaning)
         self.steps.setText("\n".join("%d.  %s" % (i + 1, s) for i, s in enumerate(steps)))
+        if seen and self.view.win.beginner_mode:
+            seen = qa.mw.beginner_plain(seen)
         self.seen.setText(T(seen) if seen else ""); self.parts["seen"].setVisible(bool(seen))
         self.primary.setText(act); self.ackb.setEnabled(not ackd)
         self.ackb.setText(T("Mark as seen") if not ackd else T("Seen"))

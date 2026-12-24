@@ -889,6 +889,8 @@ class EmptyState(QtWidgets.QWidget):
         view is too short for both."""
         wide = max(120, min(self.width() - 48, 480))
         for w in (self.title, self.body):      # a wrapped label centred by its own size hint is narrow, and its lines were cut
+            w.setMinimumSize(0, 0); w.setMaximumSize(16777215, 16777215)      # heightForWidth never answers under the minimum: an old height stuck
+            w.ensurePolished()
             w.setFixedSize(wide, max(0, w.heightForWidth(wide)))
         eng = load_style_engine()
         high = getattr(eng, "empty_art_height", None) if eng else None
@@ -1316,13 +1318,14 @@ class NavBar(QtWidgets.QFrame):
 
     # ---- building ------------------------------------------------------
     def set_form(self, kind, mark, names, captions=True, rows=1,
-                 joined=False, icons=True, tight=False):
+                 joined=False, icons=True, tight=False, bare=False):
         """kind: top / line / tmux (one row), side (a column); rows=2 is
         the narrow form of a bar (design §4): the four groups, then the
         shown group's views, every name whole: on one row (joined) when
         that fits, else the views on a second row."""
         self.kind, self.mark, self.rows = kind, mark, rows
         self.icons, self.tight = icons, tight
+        self.bare = bare          # no group dividers either: a terminal look's ten Beginner names on one row
         self.setProperty("navTight", tight)
         self.setProperty("mwStyle", self.win.style_name())
         self.joined = joined and rows == 2 and kind != "side"
@@ -1445,7 +1448,7 @@ class NavBar(QtWidgets.QFrame):
             gi = mw.tab_group_of(name)
             if rows == 2 and not side:
                 pass                              # the first row names it
-            elif gi != last and kind != "tmux":
+            elif gi != last and kind != "tmux" and not bare:
                 if side:
                     if captions:
                         row.addWidget(self._caption(gi))
@@ -1740,13 +1743,14 @@ class NavBar(QtWidgets.QFrame):
         if look in ("Root", "Phosphor"):
             beg = getattr(self.win, "beginner_mode", False)
             text = text if beg else text.lower()      # Beginner: sentence case as the label is written      # Beginner: words only, no numbers, brackets or key letters
+            pad = "" if getattr(self, "bare", False) else " "
             if look == "Root" and self.kind == "tmux" and not beg:
                 num = self.order.index(name) + 1 if name in self.order else index + 1
                 text = f"{num}:{text}" + ("*" if on else "")
             elif look == "Root":
-                text = (f"> {text}*" if on else f"  {text}") if not beg else f" {text} "
+                text = (f"> {text}*" if on else f"  {text}") if not beg else f"{pad}{text}{pad}"
             elif look == "Phosphor":
-                text = (f"> {text}" if on else f"  {text}") if not beg else f" {text} "
+                text = (f"> {text}" if on else f"  {text}") if not beg else f"{pad}{text}{pad}"
         if n:
             text += {"Root": f" ({n})", "Phosphor": f" [{n}]"}.get(
                 look, f"  {n}") if not getattr(self.win, "beginner_mode", False) else f"  {n}"
@@ -2997,8 +3001,10 @@ class Window(QtWidgets.QMainWindow):
             # without captions (the dividers stay); 8 px each side; only
             # then the two rows (design §4: the groups, then the shown
             # group's views, on one row when that fits)
+            flat = [dict(icons=False, captions=False, tight=True, bare=True)] \
+                if self.beginner_mode and self.style_name() in ("Root", "Phosphor") else []
             for form in (dict(icons=False), dict(icons=False, captions=False),
-                         dict(icons=False, captions=False, tight=True),
+                         dict(icons=False, captions=False, tight=True), *flat,
                          dict(rows=2, joined=True), dict(rows=2)):
                 if self.nav.need_width() <= room:
                     break
@@ -3132,7 +3138,7 @@ class Window(QtWidgets.QMainWindow):
         # one width per width class: it never breathes as the row changes
         self.search.setFixedWidth(self.SEARCH_MIN if self.width() < 1280 else
                                   220 if self.width() < 1600 else 260)
-        self.iface_box.setMinimumWidth(140 if one else 160)
+        self.iface_box.setMinimumWidth(140 if one else 120 if self.width() < 960 else 160)
         # in the row the bar never holds the window wide: a narrower
         # window puts it back under the header instead (resizeEvent)
         # (its own parts keep their width, the Search field gives way: its
@@ -3145,6 +3151,13 @@ class Window(QtWidgets.QMainWindow):
             bar.setMinimumWidth(0)
         outer = bar.layout()
         outer.setAlignment(self.session_box, Qt.AlignVCenter)
+        small = not one and self.width() < 960      # 880x560: the air between the groups gives way before the filter wraps
+        outer.setSpacing(8 if small else 24)
+        if small:      # where a wide mono face still wraps (Root, Phosphor), Export and Demo stand on the second row's line
+            outer.setAlignment(self.session_box, Qt.AlignBottom)
+        if not one:
+            outer.setContentsMargins(*((8, 6, 8, 6) if small else (16, 6, 16, 6)))
+        row_margins = (4, 0, 4, 0) if one else (8, 6, 8, 6) if small else (16, 6, 16, 6)
         self.header.layout().setContentsMargins(
             *((12, 8, 16, 8) if one else (16, 8, 16, 8)))
         if one == inside and getattr(self, "_header_form", None) == \
@@ -3154,8 +3167,7 @@ class Window(QtWidgets.QMainWindow):
         self.root_layout.removeWidget(bar)
         self._arrange_header(one)
         self._show_tagline(one)
-        bar.layout().setContentsMargins(*((4, 0, 4, 0) if one else
-                                          (16, 6, 16, 6)))
+        bar.layout().setContentsMargins(*row_margins)
         bar.setProperty("inHeader", one)
         self._repolish(bar)
         for c in bar.findChildren(QtWidgets.QWidget):   # `[inHeader] Child`
@@ -3187,11 +3199,12 @@ class Window(QtWidgets.QMainWindow):
             lbl.setText(T(full if wide else short))
             lbl.setVisible(True)
         # Legacy at 1024 in French: the long "Start" word needs the room, or it drops to a row of its own and costs the page one
-        tight = not self.style_name() and self.width() < 1100 and mw.CURRENT_LOCALE != "en"
-        self.cap_filter.setFixedWidth(240 if wide else 96 if tight else 120)      # a filter expression needs room to be read
+        # and in the smallest windows of every look (880x560 is 1366x768 at 150 %): the filter must not take a row of its own
+        tight = self.width() < 960 or not self.style_name() and self.width() < 1100 and mw.CURRENT_LOCALE != "en"
+        self.cap_filter.setFixedWidth(240 if wide else (80 if self.width() < 960 else 96) if tight else 120)      # a filter expression needs room to be read
         self._fit_capture_hints()
         QtCore.QTimer.singleShot(0, self._fit_capture_hints)      # again in the look's own face
-        self.iface_box.setMaximumWidth(150 if tight else 16777215)
+        self.iface_box.setMaximumWidth((120 if self.width() < 960 else 150) if tight else 16777215)
         lead = getattr(self, "_lead", "")
         self.state_lead.setText(lead)
 
@@ -3242,15 +3255,17 @@ class Window(QtWidgets.QMainWindow):
         icons = False
         ov = self._chrome_level >= 1 and bool(self.style_name())
         self.btn_overflow.setVisible(ov)
-        self.btn_explain.setVisible(not ov)
+        keep_help = bool(getattr(self, "beginner_mode", False))      # the beginner's help button never goes into a menu
+        self.btn_explain.setVisible(not ov or keep_help)
         self.btn_settings.setVisible(not ov)
         self.overflow_menu.clear()
         self.overflow_menu.addAction(help_t,
                                      self.open_help)
-        ex = self.overflow_menu.addAction(T("What's this?"))
-        ex.setCheckable(True)
-        ex.setChecked(self.explain_on())
-        ex.toggled.connect(self.btn_explain.setChecked)
+        if not keep_help:
+            ex = self.overflow_menu.addAction(T("What's this?"))
+            ex.setCheckable(True)
+            ex.setChecked(self.explain_on())
+            ex.toggled.connect(self.btn_explain.setChecked)
         self.overflow_menu.addAction(set_t, self.open_settings)
         for b, text, icon in ((self.btn_help, help_t, "help"),
                               (self.btn_settings, set_t, "settings")):
@@ -3401,7 +3416,7 @@ class Window(QtWidgets.QMainWindow):
                                getattr(self, "nav_kind_now", "") == "side"):
                 continue
             x = edge - inset if edge else usual
-            x2 = usual if lay is self.nav.layout() and not self.style_name() else x      # Legacy's bold names run on past the column: never a second row for it
+            x2 = x      # the view names keep the column too (Legacy's wrap onto a second row inside it)
             m = lay.contentsMargins()
             if (m.left(), m.right()) != (x, x2):
                 lay.setContentsMargins(x, m.top(), x2, m.bottom())
@@ -3730,8 +3745,7 @@ class Window(QtWidgets.QMainWindow):
             "Studio": (T("Watching for") + " {:02d}:{:02d}:{:02d}".format(
                 up_s // 3600, up_s // 60 % 60, up_s % 60)
                 if self.ctl.data_mode == "live" else ""),
-            "Blueprint": (T("Page %d of %d") % (vis.index(name) + 1, len(vis))   # the views this mode has
-                          if name in vis else "") if self.beginner_mode else "",      # the badge and the title block number the sheet
+            "Blueprint": "",      # a page number reads as a list that pages: the tabs are the pages (usr-beg-R3-08)
             "": T({"live": "Watching",      # Tk's state; idle: "Not watching" beside it is the one word
                    "demo": "Demo data",
                    "offline": "Reading a file, not live",
@@ -3872,7 +3886,7 @@ class Window(QtWidgets.QMainWindow):
         bad = [r for r in bad       # a failing check an alert already names
                if " ".join(T(labels[r[0]]).lower().split()) not in said]
         items = [("alert", a.id, T(a.reason), "alerts") for a in alerts] + \
-            [("health", r[0], T(labels[r[0]]), "health") for r in bad]
+            [("health", r[0], T("Your Wi-Fi signal is weak" if r[0] == "wifi" else labels[r[0]]), "health") for r in bad]
         n_alert, n_bad = len(alerts), len(bad)
         count = len(items)
         parts = ""
@@ -5280,6 +5294,7 @@ def chrome_qss(k, look):
         QLabel#headerTitle {{ font-size:15px; font-weight:700; color:{acc}; }}
         {H} QWidget, {cap} QWidget, QFrame#statusBar QWidget {{ {mono} }}
         {H} QLabel#headerSubtitle {{ font-family:'Inter','Segoe UI Variable Text','Segoe UI',sans-serif; font-size:12px; }}
+        QLabel#pageDetail {{ {mono} }}
         {cap} {{ background:{bg}; border:0; }}
         {quiet_in}
         QPushButton, QToolButton {{ background:transparent; border:1px solid transparent;
@@ -5314,6 +5329,7 @@ def chrome_qss(k, look):
         {H} {{ background:{bg}; border:0; border-bottom:1px solid
             {mix(bg, acc, .5)}; }}
         {strip} {{ background:{bg}; }}
+        {H} QWidget, {cap} QWidget, QFrame#statusBar QWidget, QLabel#pageDetail {{ {mono} }}
         QLabel#headerTitle {{ font-size:15px; letter-spacing:3px;
             color:{acc}; }}
         {cap} {{ background:{bg}; border:0; }}
@@ -6209,6 +6225,26 @@ def apply_table_spec(root, look):
         tr.setUniformRowHeights(True)
 
 
+def _lum_of(c):
+    def ch(v):
+        return v / 12.92 if v <= .03928 else ((v + .055) / 1.055) ** 2.4
+    return .2126 * ch(c.redF()) + .7152 * ch(c.greenF()) + .0722 * ch(c.blueF())
+
+
+def ring_on_fill(w, col, k):
+    """The focus ring of a chosen segment is drawn ON its fill: 3:1 against that fill, or the darkest / lightest ink that is
+    (Root's green on its grey was 1.1:1, Sleek's blue on a white pill 1.8:1)."""
+    img = w.grab().toImage()
+    fill = img.pixelColor(int(6 * img.devicePixelRatio()), img.height() // 2)
+
+    def ratio(c):
+        a, b = sorted((_lum_of(c), _lum_of(fill)))
+        return (b + .05) / (a + .05)
+    if ratio(col) >= 3:
+        return col
+    return max((QtGui.QColor(c) for c in (k["bg"], k["fg"], "#000000", "#ffffff")), key=ratio)
+
+
 class FocusRing(QtWidgets.QWidget):
     """The one keyboard focus ring: a transparent overlay that follows the
     focused widget and paints the style's ring around it (solid, dotted or
@@ -6330,6 +6366,8 @@ class FocusRing(QtWidgets.QWidget):
             col = win.btn_settings.palette().color(QtGui.QPalette.ButtonText)
         elif primary:                     # contrasts with the fill AND the page
             col = QtGui.QColor(k["fg"])
+        if w.objectName() == "segment" and w.isChecked() and not inverted:
+            col = ring_on_fill(w, col, k)
         pen = QtGui.QPen(col, ring["w"])
         pen.setJoinStyle(Qt.MiterJoin)
         if ring["kind"] == "dotted":
@@ -6342,7 +6380,7 @@ class FocusRing(QtWidgets.QWidget):
             d = ring["w"]
             rr = rr.adjusted(d, d, -d, -d)
             if w.isChecked():
-                p.setPen(pen := QtGui.QPen(QtGui.QColor(k["fg"]), ring["w"])); pen.setJoinStyle(Qt.MiterJoin); p.setPen(pen)
+                p.setPen(pen := QtGui.QPen(ring_on_fill(w, QtGui.QColor(k["fg"]), k), ring["w"])); pen.setJoinStyle(Qt.MiterJoin); p.setPen(pen)
         rad = metrics(look)["radius"] + ring["offset"] if \
             ring["kind"] == "solid" else 0
         if w.objectName() in ("primary",) or isinstance(

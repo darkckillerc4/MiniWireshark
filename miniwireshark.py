@@ -3887,7 +3887,7 @@ _LOADER_SHAPE = {
     "Atlas": ("line", False, 4), "Scope": ("scope", False, 44),
     "Fiber": ("trace", True, 8), "Blueprint": ("dim", False, 6),
     "Studio": ("meter", True, 22), "Swiss": ("line", False, 8),
-    "Root": ("cells", False, 10), "Phosphor": ("raster", False, 6)}
+    "Root": ("cells", False, 10), "Phosphor": ("blocks", False, 12)}
 # styles whose look carries a soft light (the bar gets a faint halo)
 _LOADER_GLOW = ("Scope",)
 _LOADER_MONO = ("Root", "Phosphor")
@@ -4211,15 +4211,16 @@ class _LoaderBar(tk.Frame):
                     x = min(w - 1, i * (w - 1) / 4)
                     c.create_line(x, y0 + h + px(3), x, y0 + h + px(7),
                                   fill=lk["muted"])
-        elif k == "raster":              # Phosphor: a thin line of raster scans
-            step, lit = px(3), max(1, px(1))
-            x = 0
-            while x < w:
-                on = x < w * frac
-                c.create_rectangle(x, y0, x + (lit if not on else px(2)),
-                                   y0 + h, width=0,
-                                   fill=lk["accent"] if on else self.track)
-                x += step
+        elif k == "blocks":              # Phosphor: the readout meter's block cells (10 px, 2 px gap)
+            g = px(2)
+            n = max(8, int((w + g) // px(12)))
+            cw = (w - g * (n - 1)) / n
+            full = int(round(frac * n))
+            for i in range(n):
+                x0 = i * (cw + g)
+                c.create_rectangle(x0, y0, x0 + cw, y0 + h, width=0,
+                                   fill=lk["accent"] if i < full
+                                   else self.track)
         elif k == "ticks":               # Signal: a row of slim lamps, like a level readout
             g = px(3)
             n = max(8, int((w + g) // px(7)))
@@ -4701,6 +4702,7 @@ class LoaderWindow(tk.Frame):
         self.speed_lbl = tk.Label(body, textvariable=self.speed_var,
                                   bg=self.bg, fg=self.muted, anchor="w",
                                   font=fn["small"])
+        self.speed_var.trace_add("write", lambda *_: self._speed_changed())
         self.card = tk.Frame(body, bg=self.bg)
         self.card.pack(fill="both", expand=True, pady=(px(6), px(4)))
         if self.phos and self.booting:
@@ -4748,6 +4750,11 @@ class LoaderWindow(tk.Frame):
         self._footer_shown = False
 
     # ---- composition ---------------------------------------------------------------
+    def _speed_changed(self):
+        with contextlib.suppress(tk.TclError, AttributeError):
+            if self.speed_var.get() and not self.speed_lbl.winfo_manager():
+                self.speed_lbl.pack(fill="x", before=self.card)
+
     def _sub_changed(self):
         with contextlib.suppress(tk.TclError):
             if self.sub_var.get():
@@ -4905,6 +4912,7 @@ class LoaderWindow(tk.Frame):
             self.status_lbl.configure(anchor="w", justify="left",
                                       font=self._font_names["status"], fg=self.fg)
             self.status_lbl.pack(fill="x", before=self.card)
+            self.status_lbl.configure(padx=0, bd=0)       # one left edge with the bar under it
             self.progress.pack(fill="x", pady=(12, 0), before=self.card)
             self.card.pack_configure(expand=False, pady=0)    # no empty strip under the bar inside the framed box
         elif boot and not (self.term or self.swiss):
@@ -4952,7 +4960,9 @@ class LoaderWindow(tk.Frame):
                 else "center")
         else:
             self.speed_lbl.configure(anchor="w")
-        self.speed_lbl.pack(fill="x", before=self.card)
+        # Legacy and Root's boot screen: no empty line under the bar (the box and the card hung from the top)
+        if not (boot and (self.term or not self.look)) or self.speed_var.get():
+            self.speed_lbl.pack(fill="x", before=self.card)
         self._sub_changed()
         self.after_idle(self._balance)
 
@@ -5049,8 +5059,13 @@ class LoaderWindow(tk.Frame):
                 with contextlib.suppress(tk.TclError):      # Legacy: the navy band is not free space: balance what is under it
                     if self.lg_band.winfo_manager():
                         block += self.lg_band.winfo_reqheight()
-                top = max(px(18), int((H - block) * (
-                    0.44 if self.term else 0.5)))
+                top = max(px(18), int((H - block) * 0.5))
+                if self.term and self.progress.winfo_height() > 1:
+                    # Root: centre what is drawn (name to bar), not the empty card under it
+                    above = self.left.winfo_y()
+                    ink = (self.hdr.winfo_height() - above
+                           + self.progress.winfo_y() + self.progress.winfo_height())
+                    top = max(px(18), (H - ink) // 2 - above)
                 if self.lg_band.winfo_manager():      # Legacy: the tagline follows its header
                     top = px(16)
             if top != self._top:
@@ -5782,7 +5797,7 @@ class LoaderWindow(tk.Frame):
             # stays the card it was, centred on a plain sheet
             w, h = self.winfo_width(), self.winfo_height()
             if w < 200 or h < 150:
-                w, h = px(640), px(340)
+                w, h = px(640), px(220)
             if getattr(self, "_sheet", None) is None:
                 self._sheet = tk.Frame(self.master, bg=self.bg)
                 self.bind("<Destroy>", lambda e: _suppress_tcl(
@@ -19349,6 +19364,12 @@ class FlowRecord:
     @property
     def duration(self):
         return max(0.0, self.last_seen - self.first_seen)
+
+    def open_for(self, read):
+        """How long it has been open. A connection that is still open runs to `read` (the newest packet of the whole
+        capture: now while watching, the last reading once stopped), not to its own last packet."""
+        end = self.last_seen if self.closed else max(self.last_seen, read or 0.0)
+        return max(0.0, end - self.first_seen)
 
     @property
     def total_bytes(self):
@@ -32953,7 +32974,7 @@ I18N_CATALOG = """\
 Getting everything ready — quick after the first time ¦ Préparation en cours — rapide après la première fois ¦ Preparando todo — rápido después de la primera vez
 Checking ¦ Vérification ¦ Comprobando
 The self-test didn't finish within 2 minutes. ¦ L'autotest ne s'est pas terminé en 2 minutes. ¦ La autoprueba no terminó en 2 minutos.
-Check ¦ Vérifier ¦ Comprobar
+Check ¦ Vérification ¦ Comprobación
 Download ¦ Téléchargement ¦ Descarga
 Verify ¦ Contrôler ¦ Verificar
 Unpack ¦ Décompresser ¦ Descomprimir
@@ -33073,8 +33094,8 @@ Severity ¦ Gravité ¦ Gravedad
 Device ¦ Appareil ¦ Dispositivo
 Show ¦ Afficher ¦ Mostrar
 Hide ¦ Masquer ¦ Ocultar
-1 check is fine ¦ 1 contrôle est en ordre ¦ 1 comprobación está bien
-%d checks are fine ¦ %d contrôles sont en ordre ¦ %d comprobaciones están bien
+1 check is fine ¦ 1 vérification est en ordre ¦ 1 comprobación está bien
+%d checks are fine ¦ %d vérifications sont en ordre ¦ %d comprobaciones están bien
 Pause live updates ¦ Suspendre les mises à jour ¦ Pausar actualizaciones
 Source ¦ Source ¦ Fuente
 Group into episodes ¦ Regrouper en épisodes ¦ Agrupar en episodios
@@ -34662,7 +34683,7 @@ Provider unknown: the offline provider database is off. Turn on “Offline count
 Device using a private Wi-Fi address ¦ Appareil avec une adresse Wi-Fi privée ¦ Dispositivo con una dirección Wi-Fi privada
 Device without a network address (self-assigned 169.254) ¦ Appareil sans adresse réseau (169.254 auto-attribuée) ¦ Dispositivo sin dirección de red (169.254 autoasignada)
 Internet host ¦ Hôte Internet ¦ Equipo de Internet
-No Internet hosts yet. They appear when a device talks to a public address. ¦ Aucun hôte Internet pour l'instant. Ils apparaissent quand un appareil communique avec une adresse publique. ¦ Aún no hay hosts de Internet. Aparecen cuando un dispositivo habla con una dirección pública.
+No Internet hosts yet. They appear when a device talks to a public address. ¦ Aucun hôte Internet pour l'instant. Ils apparaissent quand un appareil communique avec une adresse publique. ¦ Aún no hay equipos de Internet. Aparecen cuando un dispositivo habla con una dirección pública.
 Search: ¦ Rechercher : ¦ Buscar:
 More ¦ Plus ¦ Más
 No alerts match these filters. ¦ Aucune alerte ne correspond à ces filtres. ¦ Ninguna alerta coincide con estos filtros.
@@ -36251,7 +36272,7 @@ Show its connections ¦ Afficher ses connexions ¦ Mostrar sus conexiones
 1 is not encrypted ¦ 1 n'est pas chiffré ¦ 1 no está cifrado
 %d open right now ¦ %d ouvertes en ce moment ¦ %d abiertas ahora mismo
 1 was reset ¦ 1 a été réinitialisée ¦ 1 fue restablecida
-%d Internet hosts ¦ %d hôtes Internet ¦ %d hosts de Internet
+%d Internet hosts ¦ %d hôtes Internet ¦ %d equipos de Internet
 %d are not encrypted ¦ %d ne sont pas chiffrées ¦ %d no están cifradas
 not encrypted ¦ non chiffré ¦ sin cifrar
 %d were reset ¦ %d ont été réinitialisées ¦ %d fueron restablecidas
@@ -36259,12 +36280,12 @@ not encrypted ¦ non chiffré ¦ sin cifrar
 Letter = how sure a device is real: H high, M medium, L low, ? unconfirmed · hollow = offline · dashed line = logical (inferred) · ring = open alert ¦ Lettre = degré de certitude qu'un appareil existe : H élevé, M moyen, L faible, ? non confirmé · creux = hors ligne · trait en pointillés = lien logique (déduit) · anneau = alerte ouverte ¦ Letra = qué tan seguro es que un dispositivo existe: H alta, M media, L baja, ? sin confirmar · hueco = sin conexión · línea discontinua = lógica (deducida) · anillo = alerta abierta
 1 device around your router ¦ 1 appareil autour de votre box ¦ 1 dispositivo alrededor de su router
 %d online. Lines are logical: they show who uses the router, not the cables. ¦ %d en ligne. Les traits sont logiques : ils montrent qui utilise la box, pas les câbles. ¦ %d en línea. Las líneas son lógicas: muestran quién usa el router, no los cables.
-Network health checks ¦ Contrôles de l'état du réseau ¦ Comprobaciones de salud de la red
+Network health checks ¦ Vérifications de l'état du réseau ¦ Comprobaciones de salud de la red
 Your network looks healthy ¦ Votre réseau semble en bonne santé ¦ Su red parece estar sana
 %d devices around your router ¦ %d appareils autour de votre box ¦ %d dispositivos alrededor de su router
 1 thing needs a look ¦ 1 point à vérifier ¦ 1 cosa merece una revisión
 %d things need a look ¦ %d points à vérifier ¦ %d cosas merecen una revisión
-%d checks, none with a problem ¦ %d contrôles, aucun problème ¦ %d comprobaciones, ninguna con problemas
+%d checks, none with a problem ¦ %d vérifications, aucun problème ¦ %d comprobaciones, ninguna con problemas
 Not in the new window yet ¦ Pas encore dans la nouvelle fenêtre ¦ Todavía no está en la ventana nueva
 You can use this view in the Legacy window for now. ¦ Pour l'instant, vous pouvez utiliser cette vue dans la fenêtre classique. ¦ Por ahora puede usar esta vista en la ventana clásica.
 Not in this window yet. Switch to Legacy to use it. ¦ Pas encore dans cette fenêtre. Passez en mode classique pour l'utiliser. ¦ Todavía no está en esta ventana. Cambie a Clásico para usarlo.
@@ -36276,8 +36297,8 @@ Nothing checked yet ¦ Rien n'a encore été vérifié ¦ Aún no se ha comproba
 Nothing wrong so far ¦ Rien d'anormal pour l'instant ¦ Nada raro por ahora
 Your network looks fine ¦ Votre réseau semble en ordre ¦ Su red parece estar bien
 Start watching or try Demo Mode to see your network. ¦ Lancez la surveillance ou essayez le mode démo pour voir votre réseau. ¦ Empiece a observar o pruebe el modo demo para ver su red.
-The health checks have not run yet. ¦ Les contrôles n'ont pas encore été lancés. ¦ Las comprobaciones todavía no se han ejecutado.
-No open alerts, no failing checks. ¦ Aucune alerte ouverte, aucun contrôle en échec. ¦ Sin alertas abiertas ni comprobaciones fallidas.
+The health checks have not run yet. ¦ Les vérifications n'ont pas encore été lancées. ¦ Las comprobaciones todavía no se han ejecutado.
+No open alerts, no failing checks. ¦ Aucune alerte ouverte, aucune vérification en échec. ¦ Sin alertas abiertas ni comprobaciones fallidas.
 port ¦ port ¦ puerto
 Sheet ¦ Feuille ¦ Hoja
 Not checked ¦ Non vérifié ¦ Sin comprobar
@@ -36287,7 +36308,7 @@ Refresh network cards ¦ Actualiser les cartes réseau ¦ Actualizar las tarjeta
 Demo ¦ Démo ¦ Demo
 Export, Demo Mode, network card and capture filter ¦ Export, mode démo, carte réseau et filtre de capture ¦ Exportar, modo demo, tarjeta de red y filtro de captura
 Network card and capture filter (Advanced) ¦ Carte réseau et filtre de capture (avancé) ¦ Tarjeta de red y filtro de captura (avanzado)
-Nothing leaves this computer. MiniWireshark sends no discovery probes, health checks, name lookups, downloads or update checks. Watching continues. ¦ Rien ne quitte cet ordinateur. MiniWireshark n'envoie ni sondes de découverte, ni contrôles d'état, ni recherches de noms, ni téléchargements, ni recherches de mises à jour. La surveillance continue. ¦ Nada sale de este equipo. MiniWireshark no envía sondeos de descubrimiento, comprobaciones de salud, consultas de nombres, descargas ni búsquedas de actualizaciones. La observación continúa.
+Nothing leaves this computer. MiniWireshark sends no discovery probes, health checks, name lookups, downloads or update checks. Watching continues. ¦ Rien ne quitte cet ordinateur. MiniWireshark n'envoie ni sondes de découverte, ni vérifications d'état, ni recherches de noms, ni téléchargements, ni recherches de mises à jour. La surveillance continue. ¦ Nada sale de este equipo. MiniWireshark no envía sondeos de descubrimiento, comprobaciones de salud, consultas de nombres, descargas ni búsquedas de actualizaciones. La observación continúa.
 Everything shown is simulated sample data. ¦ Tout ce qui est affiché est un exemple simulé. ¦ Todo lo que se muestra son datos de ejemplo simulados.
 Not watching ¦ Pas de surveillance ¦ Sin observar
 Click “Start watching” to watch your network, or try Demo Mode from the Demo menu. ¦ Cliquez sur « Commencer à observer » pour observer votre réseau, ou essayez le mode démo dans le menu Démo. ¦ Pulse «Empezar a observar» para observar su red, o pruebe el modo demo desde el menú Demo.
@@ -36388,7 +36409,7 @@ Filter: name, IP, MAC, maker… ¦ Filtrer : nom, IP, MAC, fabricant… ¦ Filt
 Group by… ¦ Regrouper par… ¦ Agrupar por…
 Data ¦ Données ¦ Datos
 %d not checked yet ¦ %d pas encore vérifiés ¦ %d sin comprobar todavía
-%d of %d checks haven't run. Start watching, then Run checks now. ¦ %d contrôles sur %d n'ont pas encore été faits. Commencez à observer, puis « Lancer les vérifications ». ¦ %d de %d comprobaciones aún no se han hecho. Inicie la vigilancia y pulse «Comprobar ahora».
+%d of %d checks haven't run. Start watching, then Run checks now. ¦ %d vérifications sur %d n'ont pas encore été faites. Commencez à observer, puis « Lancer les vérifications ». ¦ %d de %d comprobaciones aún no se han hecho. Inicie la vigilancia y pulse «Comprobar ahora».
 %d of %d fine ¦ %d sur %d sont en ordre ¦ %d de %d están bien
 %d other notices. ¦ %d autres avis. ¦ %d avisos más.
 %d similar notices ¦ %d avis semblables ¦ %d avisos parecidos
@@ -36423,14 +36444,14 @@ Check the device name and maker below. ¦ Vérifiez le nom et le fabricant de l'
 Check whether the problem is one device or all of them. ¦ Regardez si le problème touche un seul appareil ou tous. ¦ Compruebe si el problema afecta a un solo dispositivo o a todos.
 Check whether your router was restarted. ¦ Vérifiez si votre routeur a redémarré. ¦ Compruebe si su router se reinició.
 Checking your network... ¦ Vérification de votre réseau... ¦ Comprobando su red...
-Checks run from the classic window for now. ¦ Les contrôles se lancent pour l'instant depuis la fenêtre classique. ¦ Por ahora las comprobaciones se hacen desde la ventana clásica.
+Checks run from the classic window for now. ¦ Les vérifications se lancent pour l'instant depuis la fenêtre classique. ¦ Por ahora las comprobaciones se hacen desde la ventana clásica.
 Choose an alert first ¦ Choisissez d'abord une alerte ¦ Elija primero una alerta
 Clear filters ¦ Effacer les filtres ¦ Quitar los filtros
 Clear the search or pick All severities. ¦ Effacez la recherche ou choisissez Toutes les gravités. ¦ Borre la búsqueda o elija Todas las gravedades.
 Click to show or hide them ¦ Cliquez pour les afficher ou les masquer ¦ Haga clic para mostrarlos u ocultarlos
 Closed ¦ Clos ¦ Cerrado
 Dashed line: guessed link, not a cable ¦ Ligne en pointillés : lien supposé, pas un câble ¦ Línea discontinua: enlace supuesto, no un cable
-Demo data - checks run on live traffic ¦ Données de démonstration : les contrôles se font sur le trafic réel ¦ Datos de demostración: las comprobaciones se hacen con tráfico real
+Demo data - checks run on live traffic ¦ Données de démonstration : les vérifications se font sur le trafic réel ¦ Datos de demostración: las comprobaciones se hacen con tráfico real
 Disconnect it if you do not recognise it. ¦ Déconnectez-le si vous ne le reconnaissez pas. ¦ Desconéctelo si no lo reconoce.
 East: working ¦ Est : en état de marche ¦ Este: funciona
 Fine (%d) ¦ En ordre (%d) ¦ Bien (%d)
@@ -36505,7 +36526,7 @@ Scale: not to scale ¦ Échelle : non respectée ¦ Escala: sin escala
 See alerts ¦ Voir les alertes ¦ Ver las alertas
 See the website ¦ Voir le site ¦ Ver el sitio
 Set your router to give out addresses automatically. ¦ Réglez votre routeur pour qu'il distribue les adresses automatiquement. ¦ Configure su router para que reparta las direcciones automáticamente.
-Show all %d checks ¦ Afficher les %d contrôles ¦ Mostrar las %d comprobaciones
+Show all %d checks ¦ Afficher les %d vérifications ¦ Mostrar las %d comprobaciones
 Show details ¦ Afficher les détails ¦ Mostrar los detalles
 Sign ¦ Visa ¦ Firma
 Something looked different from this network's normal behaviour. That does not mean you have been hacked. ¦ Quelque chose a semblé différent du comportement habituel de ce réseau. Cela ne veut pas dire que vous avez été piraté. ¦ Algo se vio distinto del comportamiento normal de esta red. Eso no significa que le hayan hackeado.
@@ -36696,7 +36717,7 @@ HELP ¦ AIDE ¦ AYUDA
 Show handled ¦ Afficher les traitées ¦ Mostrar las atendidas
 Busiest devices are larger, closer and joined by a thicker line. ¦ Les appareils les plus actifs sont plus gros, plus proches et reliés par un trait plus épais. ¦ Los dispositivos más activos son más grandes, están más cerca y se unen con una línea más gruesa.
 No data ¦ Aucune donnée ¦ Sin datos
-e.g. port 443 ¦ p. ex. port 443 ¦ p. ej. puerto 443
+e.g. port 443 ¦ p. ex. port 443 ¦ p. ej. port 443
 Last reading, a moment ago ¦ Dernière lecture, à l'instant ¦ Última lectura, hace un momento
 Last reading, %d min ago ¦ Dernière lecture, il y a %d min ¦ Última lectura, hace %d min
 Last reading, %d h ago ¦ Dernière lecture, il y a %d h ¦ Última lectura, hace %d h
@@ -36754,7 +36775,7 @@ Full meter = busiest site (contacted %d times). ¦ Vu-mètre plein = site le plu
 Open (total) ¦ Ouvertes ¦ Abiertas
 No websites yet ¦ Aucun site web pour l'instant ¦ Aún no hay sitios web
 No connections yet ¦ Aucune connexion pour l'instant ¦ Aún no hay conexiones
-No Internet hosts yet ¦ Aucun hôte Internet pour l'instant ¦ Aún no hay hosts de Internet
+No Internet hosts yet ¦ Aucun hôte Internet pour l'instant ¦ Aún no hay equipos de Internet
 (likely) ¦ (probable) ¦ (probable)
 Upload (drawn larger) ¦ Envoi (dessiné en plus grand) ¦ Subida (dibujada más grande)
 Upload, own scale ¦ Envoi, échelle propre ¦ Subida, escala propia
@@ -36773,7 +36794,7 @@ Time check (NTP) ¦ Mise à l'heure (NTP) ¦ Consulta de la hora (NTP)
 fastest %s ¦ maximum %s ¦ máximo %s
 Fastest moment ¦ Instant le plus rapide ¦ Momento más rápido
 A full bar means %s, or %s ¦ Barre pleine : %s, ou %s ¦ Barra llena: %s, o %s
-full bar = %s or %s ¦ plein = %s ou %s ¦ lleno = %s o %s
+full bar = %s or %s ¦ barre pleine = %s ou %s ¦ lleno = %s o %s
 off scale ¦ dépassé ¦ excedido
 %s down, %s up, %d packets/s ¦ %s reçus, %s envoyés, %d paquets/s ¦ %s recibidos, %s enviados, %d paquetes/s
 Card: ¦ Carte : ¦ Tarjeta:
@@ -36796,7 +36817,7 @@ Other (%d) ¦ Autres (%d) ¦ Otros (%d)
 Every device is one hop from your router. ¦ Chaque appareil est à un saut de votre box. ¦ Cada dispositivo está a un salto de su router.
 Red marks a device with an open alert. ¦ Le rouge signale un appareil avec une alerte ouverte. ¦ El rojo marca un dispositivo con una alerta abierta.
 %d fine ¦ %d corrects ¦ %d correctos
-Demo data: the checks use example data, so there is nothing to run. ¦ Données de démo : les contrôles utilisent des données d'exemple, il n'y a donc rien à lancer. ¦ Datos de demostración: las comprobaciones usan datos de ejemplo, así que no hay nada que ejecutar.
+Demo data: the checks use example data, so there is nothing to run. ¦ Données de démo : les vérifications utilisent des données d'exemple, il n'y a donc rien à lancer. ¦ Datos de demostración: las comprobaciones usan datos de ejemplo, así que no hay nada que ejecutar.
 Remote terminal (encrypted) ¦ Terminal à distance (chiffré) ¦ Terminal remoto (cifrado)
 From -> to ¦ De -> vers ¦ De -> a
 Protocol and what it is ¦ Protocole et de quoi il s'agit ¦ Protocolo y qué es
@@ -36980,11 +37001,13 @@ LOOK ¦ À VOIR ¦ A MIRAR
 FINE ¦ BIEN ¦ BIEN
 NOT LIVE ¦ PAS EN DIRECT ¦ SIN DIRECTO
 NOT RUN ¦ NON LANCÉ ¦ NO HECHO
-Upload is drawn larger here: it reaches %s ¦ L'envoi est dessiné plus grand ici : il atteint %s ¦ El envío se dibuja más grande aquí: llega a %s
+Upload is drawn larger here: it reaches %s ¦ L'envoi est dessiné plus grand ici : il atteint %s ¦ La subida se dibuja más grande aquí: llega a %s
 Adding, editing, pausing and removing sources is not in this window yet. Switch to Legacy to do it. ¦ Ajouter, modifier, mettre en pause et retirer des sources n'est pas encore possible dans cette fenêtre. Passez à Legacy pour le faire. ¦ Añadir, editar, pausar y quitar fuentes todavía no se puede hacer en esta ventana. Cambie a Legacy para hacerlo.
 Nothing is connected yet. Adding a helper is not in this window yet; switch to Legacy to do it. ¦ Rien n'est encore connecté. L'ajout d'un assistant n'est pas encore possible dans cette fenêtre ; passez à Legacy pour le faire. ¦ Todavía no hay nada conectado. Añadir un ayudante aún no se puede hacer en esta ventana; cambie a Legacy para hacerlo.
 Checked only while watching ¦ Vérifié seulement pendant la surveillance ¦ Se comprueba solo mientras observa
 top %d pkt/s ¦ max. %d paquets/s ¦ máx. %d paquetes/s
+A device appeared that wasn't here before. MiniWireshark is sure what kind of device this is. ¦ Un appareil est apparu qui n'était pas là avant. MiniWireshark est sûr du type d'appareil. ¦ Apareció un dispositivo que antes no estaba. MiniWireshark está seguro de qué tipo de dispositivo es.
+A device appeared that wasn't here before. MiniWireshark is not yet sure what kind of device this is. ¦ Un appareil est apparu qui n'était pas là avant. MiniWireshark n'est pas encore sûr du type d'appareil. ¦ Apareció un dispositivo que antes no estaba. MiniWireshark aún no está seguro de qué tipo de dispositivo es.
 Kinds of traffic ¦ Types de trafic ¦ Tipos de tráfico
 Share ¦ Part ¦ Parte
 %s used ¦ %s utilisés ¦ %s usados
@@ -37002,6 +37025,16 @@ Your network now ¦ Votre réseau en ce moment ¦ Su red ahora mismo
 %d devices active ¦ %d appareils actifs ¦ %d dispositivos activos
 %s alerts ¦ %s alertes ¦ %s alertas
 No alerts kept ¦ Aucune alerte conservée ¦ Ninguna alerta guardada
+Your Wi-Fi signal is weak ¦ Votre signal Wi-Fi est faible ¦ Su señal Wi-Fi es débil
+Solid line: download. Dashed line: upload. ¦ Trait plein : téléchargement. Trait en pointillés : envoi. ¦ Línea continua: descarga. Línea discontinua: subida.
+SOLID = DOWNLOAD · DASHED = UPLOAD ¦ PLEIN = TÉLÉCHARGEMENT · POINTILLÉS = ENVOI ¦ CONTINUA = DESCARGA · DISCONTINUA = SUBIDA
+Download %s, upload %s, %d packets/s ¦ Téléchargement %s, envoi %s, %d paquets/s ¦ Descarga %s, subida %s, %d paquetes/s
+last %d s ¦ %d dernières s ¦ últimos %d s
+pkt/s ¦ paq./s ¦ paq./s
+%d pkt/s ¦ %d paq./s ¦ %d paq./s
+LAST DOWNLOAD ¦ DERNIER TÉLÉCHARGEMENT ¦ ÚLTIMA DESCARGA
+LAST UPLOAD ¦ DERNIER ENVOI ¦ ÚLTIMA SUBIDA
+fastest 5 s: %s ¦ maximum sur 5 s : %s ¦ máximo en 5 s: %s
 1 device is new to you ¦ 1 appareil est nouveau pour vous ¦ 1 dispositivo es nuevo para usted
 %d devices are new to you ¦ %d appareils sont nouveaux pour vous ¦ %d dispositivos son nuevos para usted
 SECURITY CHECK DONE ¦ VÉRIFICATION DE SÉCURITÉ TERMINÉE ¦ REVISIÓN DE SEGURIDAD TERMINADA
@@ -37069,7 +37102,7 @@ selected ¦ sélectionné ¦ seleccionado
 Example data is on ¦ Données d'exemple affichées ¦ Datos de ejemplo activados
 DESCRIPTION ¦ DESCRIPTION ¦ DESCRIPCIÓN
 Show routine chatter ¦ Afficher les messages techniques ¦ Mostrar mensajes técnicos
-Traffic vs usual ¦ Trafic et habitude ¦ Tráfico y lo habitual
+Traffic vs usual ¦ Trafic comparé à d'habitude ¦ Tráfico comparado con lo habitual
 Busier ¦ Plus actif ¦ Más activo
 Calmer ¦ Plus calme ¦ Más tranquilo
 As usual ¦ Habituel ¦ Lo habitual
@@ -37483,7 +37516,7 @@ I18N_PATTERNS = [
      r"reçoit \3/min, en parlant à environ \4 hôtes Internet par minute. "
      r"Heures habituelles : \5.",
      r"Aprendido en \1 minuto(s) de actividad. Suele enviar \2/min y "
-     r"recibir \3/min, hablando con unos \4 hosts de Internet por minuto. "
+     r"recibir \3/min, hablando con unos \4 equipos de Internet por minuto. "
      r"Horas habituales: \5."),
     (r"(\d+) attempt\(s\) using (.+?): (\d+) accepted, (\d+) refused\. A "
      r"login was sent before the connection was encrypted\. Passwords and "
@@ -37583,11 +37616,17 @@ I18N_PATTERNS = [
     (r"Typical lookup (\d+) ms over (\d+) lookups",
      r"Recherche habituelle \1 ms sur \2 recherches",
      r"Búsqueda típica \1 ms en \2 búsquedas"),
+    (r"Typical lookup (\d+) ms, (\d+)% failed",      # es: "0 %"
+     r"Recherche habituelle \1 ms, \2 % en échec",
+     r"Búsqueda típica \1 ms, \2 % fallidas"),
     (r"Typical lookup (\d+) ms, (\S+) failed",
      r"Recherche habituelle \1 ms, \2 en échec",
      r"Búsqueda típica \1 ms, \2 fallidas"),
     (r"Typical lookup (\d+) ms", r"Recherche habituelle \1 ms",
      r"Búsqueda típica \1 ms"),
+    (r"Typical lookup (\d+) ms over (\d+) recent lookups?; (\d+)% failed\.",
+     r"Recherche habituelle \1 ms sur \2 recherches récentes ; \3 % en échec.",
+     r"Búsqueda típica \1 ms en \2 búsquedas recientes; \3 % fallidas."),
     (r"Typical lookup (\d+) ms over (\d+) recent lookups?; (\S+) failed\.",
      r"Recherche habituelle \1 ms sur \2 recherches récentes ; \3 en échec.",
      r"Búsqueda típica \1 ms en \2 búsquedas recientes; \3 fallidas."),
@@ -38260,7 +38299,7 @@ I18N_PATTERNS += [
      r"minute is about (\d+)\.((?: .+)?)",
      "En une minute, il a contacté \\1 hôtes Internet différents ; "
      "d'habitude environ \\2.{t3}",
-     "En un minuto contactó con \\1 hosts de Internet distintos; lo "
+     "En un minuto contactó con \\1 equipos de Internet distintos; lo "
      "habitual es unos \\2.{t3}"),
     (r"In one minute it opened (\d+) new connections; its usual minute is "
      r"about (\d+)\.((?: .+)?)",
@@ -39049,6 +39088,15 @@ BEGINNER_PLAIN = [
      r"\1 announced itself on the network"),
     (r"opened a fast secure connection \(QUIC\)",
      r"opened a fast secure connection"),
+    # usr-beg-R3-02: a Beginner's "What was seen" lists no protocols
+    (r"A device appeared that wasn't here before\. How sure MiniWireshark "
+     r"is of what it is: High \(.+\)\.",
+     r"A device appeared that wasn't here before. MiniWireshark is sure "
+     r"what kind of device this is."),
+    (r"A device appeared that wasn't here before\. How sure MiniWireshark "
+     r"is of what it is: (?:Medium|Low) \(.+\)\.",
+     r"A device appeared that wasn't here before. MiniWireshark is not yet "
+     r"sure what kind of device this is."),
 ]
 _BEGINNER_RX = []
 BEGINNER_HEADINGS = {"MAC address": "Hardware address"}
@@ -47915,7 +47963,8 @@ class DashboardTab(BaseTab):
         self.vars["up"].set(human_rate(up))
         self.vars["pps"].set(f"{m.metrics.current('packets', now):.0f}")
         c = m.alerts.counts()
-        self.vars["alerts"].set(alerts_card_text(c))
+        self.vars["alerts"].set(re.sub(     # a word and its count never part
+            r" (\d)", "\u00a0\\1", translate_text(alerts_card_text(c))))
         self.vars["capture"].set(app.capture_status_short())
         self.vars["internet"].set(app.internet_status_short())
         self.vars["dns"].set(app.dns_status_short())
@@ -50011,7 +50060,8 @@ class ConnectionsTab(BaseTab):
         return (self.app.short_device_name(f.device_key) if f.device_key
                 else f.local_ip, to, f.purpose(),
                 _human_bytes(f.bytes_out), _human_bytes(f.bytes_in),
-                human_duration(f.duration), f.status_text(),
+                human_duration(max(.5, f.open_for(self.model.metrics.last_ts))),      # under a second: "<1 s", never "0 s"
+                f.status_text(),
                 f"{f.local_ip}:{f.local_port}" if f.local_port else
                 f.local_ip,
                 f"{f.remote_ip}:{f.remote_port}" if f.remote_port else
@@ -61896,7 +61946,7 @@ class MiniWireshark:
             if not live:
                 text += ("  (Nothing is being sent right now: not capturing "
                          "live.)")
-            btn_text = ("Turn Active Scanning off" if wanted else
+            btn_text = ("Stay in Quiet Mode" if wanted else
                         "Switch to Active Scanning")
         # the pieces are joined with two spaces; each has its own
         # translation (the joined sentence had none)
@@ -63698,7 +63748,7 @@ class MiniWireshark:
         return ((pill + "  ·  ") if pill else "") + (
                 f"{tr(VANTAGE_TEXT[v][0])}"
                 f"{' · ' + tr('blind spots:') + ' ' + str(len(spots)) if spots else ''}"
-                + ("  ·  ◉ ◎ ◌ ?" if narrow else
+                + ("" if narrow else      # four glyphs without words said nothing
                    f"  ·  {tr('◉ observed ◎ correlated ◌ inferred ? unknown')}"
                    f"  ·  {tr('F2 inspector')}"))
 
@@ -73041,7 +73091,9 @@ proc ::mw_explicit_fonts {top names} {
             icon = self.SEVERITY_ICON.get(a.severity, "")
             head.configure(text=f"{icon} {a.reason}")
             means = explain("alert", a.kind)
-            body.configure(text=f"{tr('What was seen')}: {a.observed}\n\n"
+            seen = tr(beginner_plain(a.observed)) if getattr(
+                self, "beginner_mode", False) else a.observed
+            body.configure(text=f"{tr('What was seen')}: {seen}\n\n"
                                 f"{tr('What it might mean')}: "
                                 f"{a.interpretation}" +
                            (f"\n\n{tr('Usually')}: {tr(means)}" if means
@@ -122814,12 +122866,13 @@ def main():
     root.configure(background=loader.bg)
     loader.pack(fill="both", expand=True)
     if not loader.look:
-        # Legacy: the navy band + tagline + framed box is a ~190 px block;
-        # in 480 px it left ~110 px empty above and below. The window is
-        # set to the block's size once, here (never from a <Configure>).
-        root.minsize(px(520), px(320))
+        # Legacy: the navy band + tagline + step + bar is a ~190 px block;
+        # in a taller window it hung from the top. The window is set to the
+        # block's size once, here (never from a <Configure>); a question or
+        # the Welcome Center grows it (_grow).
+        root.minsize(px(520), px(200))
         _center_window(root, min(px(640), int(sw * 0.9)),
-                       min(px(340), int(sh * 0.85)))
+                       min(px(220), int(sh * 0.85)))
     if rolled:
         # audit 2026-11-12 (#12): never a message box here, which held the
         # start until it was clicked: the log, the loading screen and the

@@ -2472,7 +2472,7 @@ def phosphor_readout_checks(win):
         n = sum(1 for x in said if x.lower().startswith(words))
         if n != 1:
             fail(f"Phosphor {wide}: {words!r} is written {n} times, not once")
-        one = T_("%s down, %s up, %d packets/s").split("%s")[-1].split("%d")     # what follows the upload figure
+        one = T_("Download %s, upload %s, %d packets/s").split("%s")[-1].split("%d")     # what follows the upload figure
         if wide < 1100 and not any(all(part in x for part in one) for x in said):
             fail(f"Phosphor {wide}: the readout's one-line form is not on the scope")
 
@@ -3305,7 +3305,7 @@ def studio_labels_checks(win):
         fail("Studio dash: the packet ladder prints no full scale")
     if mw.translate_text("Balance") in wide:
         fail("Studio dash: the balance scope is drawn")
-    if "pkt/s" not in _dash_words(win, "Studio", "Dark", 1024, 690):
+    if mw.translate_text("pkt/s") not in _dash_words(win, "Studio", "Dark", 1024, 690):
         fail("Studio dash at 1024: the packet figure is gone")
 
 
@@ -4982,6 +4982,465 @@ def n5_checks(win):
                 fail(f"{f.__name__} raised {e!r}")
 
 
+# ---- round 9 (q1)
+def q1_legacy_low(win):
+    """imp-C-R3-01, imp-C-R3-02, dvz-C-R3-06: the Classic-look Dashboard ends on a whole panel at 1366x768 and 1280x800,
+    its chart shares the right edge of the boxes under it, and an empty panel says why."""
+    for theme in ("Light", "Dark"):
+        n5_look(win, "", theme, ["Old"], False, 1366, 768)
+        for w, h in ((1366, 768), (1280, 800)):
+            for beg in (False, True):
+                win.set_beginner(beg); win.resize(w, h); pump(200); win.resize(w, h); win.goto("dash"); pump(700)
+                v = win.tabs["dash"]
+                if v.canvas.height() > v.scroll.viewport().height():
+                    fail(f"Legacy/{theme}/{w}x{h}{'/beginner' if beg else ''}/dash: the page is {v.canvas.height()} px in a "
+                         f"{v.scroll.viewport().height()} px view: a panel is cut through")
+        win.set_beginner(False)
+    eng = qa.load_style_engine(); cp = eng._classic()
+    boxes, drawn, was = [], [], cp._box
+    cp._box = lambda p, r, k, fill=None: (boxes.append(r), was(p, r, k, fill))[1]
+    class Rec(QtGui.QPainter):
+        def drawText(self, *a):
+            drawn.extend(x for x in a if isinstance(x, str))
+            return super().drawText(*a)
+    d = dict(bytes_down=[0] * 40, bytes_up=[0] * 40, packets=[0] * 40, devices=[], protocols=[], status={})
+    live = cp._live
+    try:
+        cp._live = lambda: False
+        img = QtGui.QImage(992, 520, QtGui.QImage.Format_ARGB32_Premultiplied); q = Rec(img)
+        cp.paint_dashboard(q, 992, 520, d); q.end()
+    finally:
+        cp._box, cp._live = was, live
+    rights = {round(r[0] + r[2]) for r in boxes}
+    if max(rights) - min(r[0] + r[2] for r in boxes if r[0] < 100 and r[2] > 600) > 1:
+        fail(f"Legacy dash at 992: the boxes end at {sorted(rights)}, not on one edge")
+    for t_ in ("No devices yet", "Nothing seen yet"):
+        if mw.translate_text(t_) not in drawn:
+            fail(f"Legacy dash before Start: an empty panel does not say {t_!r}")
+    if mw.translate_text("Bars are relative to the busiest.") in drawn:
+        fail("Legacy dash before Start: a note about bars with no bars")
+    cfg.set("appearance.mode", "Modern")
+
+
+def q1_beginner_nav(win):
+    """usr-beg-R3-04, usr-beg-R3-11: in Root and Phosphor, Beginner, 1024, all ten views stand in the bar (no group tabs);
+    "What's this?" is a button in the header in every look, never only a menu entry."""
+    for style, theme, *ux in LOOKS:
+        if not style:
+            continue
+        n5_look(win, style, theme, ux, True, 1024, 700)
+        if not win.btn_explain.isVisible() or _visible_rect(win.btn_explain).width() < win.btn_explain.width():
+            fail(f"{style}/1024 Beginner: What's this? is not in the header")
+        if style in ("Root", "Phosphor"):
+            out = [n for n in win.visible_names() if n not in win.nav.buttons or not win.nav.buttons[n].isVisible()
+                   or _visible_rect(win.nav.buttons[n]).width() < win.nav.buttons[n].width()]
+            if out:
+                fail(f"{style}/1024 Beginner: views hidden behind group tabs or cut: {out}")
+
+
+def q1_new_to_you(win):
+    """usr-beg-R3-03: "new to you" never counts this computer or the router, and nothing is new on a first run; a bad Wi-Fi
+    is said as a sentence."""
+    eng = qa.load_style_engine(); m = win.model
+    path = mw.PATHS.known_devices
+    def names():
+        return [d for d in eng.data_from_model(m, win.device_label)["devices"] if d["unnamed"]]
+    demo, keep = m.demo, open(path, "rb").read() if os.path.exists(path) else None
+    try:
+        if keep is not None:
+            os.remove(path)
+        m.demo = False
+        if names():
+            fail(f"first run: {len(names())} devices are called new with no history")
+        with open(path, "w") as f:
+            f.write('{"00:00:00:00:00:01": {"alias": "Old friend"}}')
+        mine = [d for d in names() if d["gateway"] or d["ip"] in m.my_ips]
+        if mine:
+            fail(f"new to you counts this computer or the router: {[d['name'] for d in mine]}")
+        if not names():
+            fail("with history, an unnamed device is not called new")
+    finally:
+        m.demo = demo
+        if keep is None:
+            os.remove(path)
+        else:
+            open(path, "wb").write(keep)
+    rows = win._health_rows
+    win._health_rows = lambda: [("wifi", "Degraded", "weak")]
+    try:
+        items = win._compute_status().items
+    finally:
+        win._health_rows = rows
+    if not any(i[2] == qa.T("Your Wi-Fi signal is weak") for i in items):
+        fail(f"a weak Wi-Fi is listed as a bare label: {[i[2] for i in items]}")
+
+
+def q1_scope_reasons(win):
+    """usr-beg-R3-07: Scope's sentence under the verdict is whole at 1024."""
+    eng = qa.load_style_engine()
+    words = "Brother HL-L2350DW used an unencrypted protocol (FTP), your Wi-Fi signal is weak. 6 devices are new to you."
+    was, eng.Data.detail = eng.Data.detail, lambda self: words
+    try:
+        n5_look(win, "Scope", "Dark", [], True, 880, 560)
+        seen = " ".join(x[0] for x in _n5_texts(win, "Scope", "Dark", 880, 560, True))
+    finally:
+        eng.Data.detail = was
+        win.set_beginner(False)
+    if words not in seen:
+        fail("Scope dash at 880x560 (Beginner): the sentence under the verdict is cut")
+
+
+def q1_open_for(win):
+    """brutal-R2-06: the core's "Open for" of a connection that is still open runs to the newest packet read, not to its own."""
+    import types
+    m = win.model
+    f = next(iter(m.flows.all_flows()))
+    keep = f.first_seen, f.last_seen, f.closed, m.metrics.last_ts
+    sh = types.SimpleNamespace(model=m, app=win)
+    try:
+        now = keep[3] or time.time()
+        f.first_seen = f.last_seen = now - 30
+        m.metrics.last_ts = now
+        for closed, want in ((False, mw.human_duration(30)), (True, mw.human_duration(.5))):
+            f.closed = closed
+            got = mw.ConnectionsTab.values(sh, f)[5]
+            if got != want:
+                fail(f"Open for of a {'closed' if closed else 'open'} connection with one packet 30 s ago: {got!r}, not {want!r}")
+    finally:
+        f.first_seen, f.last_seen, f.closed, m.metrics.last_ts = keep
+
+
+def q1_legacy_unencrypted(win):
+    """usr-adv-R3-06 and the ruling: the Classic-look Connections prints "not encrypted" in the warning colour."""
+    eng = qa.load_style_engine(); cp = eng._classic()
+    import mw_qt_tabs_lists_paint as L1
+    n5_look(win, "", "Light", ["Old"], False, 1440, 900)
+    d = dict(key=1, name="files.example", cls=qa.T("File transfer (FTP)") + " \u00b7 " + qa.T("not encrypted"), ip="NAS",
+             status="Open", active=True, open=True, up=1, down=1, dur="3 s", secs=3, ranked=False)
+    pens = []
+    class Rec(QtGui.QPainter):
+        def drawText(self, *a):
+            if any(isinstance(x, str) and qa.T("not encrypted") in x for x in a):
+                pens.append(self.pen().color().name())
+            return super().drawText(*a)
+    img = QtGui.QImage(1400, 40, QtGui.QImage.Format_ARGB32_Premultiplied); q = Rec(img)
+    cp._table_row(L1, "flow")(q, QtCore.QRectF(0, 0, 1400, 28), d, 0, 1, False, {}, False, "")
+    q.end()
+    want = QtGui.QColor(cp._hex(cp.classic_tokens()["warn_fg"])).name()
+    if pens != [want]:
+        fail(f"Legacy connections: 'not encrypted' is drawn in {pens}, not the warning colour {want}")
+    cfg.set("appearance.mode", "Modern")
+
+
+def q1_dash_amounts(win):
+    """The ruling and usr-beg-R3-10, dvz-A-R3-01/02, lang-R3-06: dashboards say Download / Upload, a range that matches the
+    axis, one spelling of packets per second, and a donut that never gives two protocols one colour."""
+    same = {mw.translate_text(x).lower() for x in ("Download", "Upload")}
+    bad = [mw.translate_text(x) for x in ("Received", "Sent", "DOWN", "UP", "Received now", "RECEIVING", "SENDING", "down", "up")]
+    bad = [x for x in bad if x.lower() not in same]
+    for style, theme, *ux in LOOKS:
+        if not style:
+            continue
+        for beg in (False, True):
+            n5_look(win, style, theme, ux, beg, 1440, 900)
+            said = [x[0] for x in _n5_texts(win, style, theme, 1440, 900, beg)]
+            hit = [x for x in said if x in bad or any(x.startswith(mw.translate_text(b) + " ") and mw.translate_text(b).lower() not in same for b in ("down", "up"))]
+            if hit:
+                fail(f"{style}/dash{'/beginner' if beg else ''}: amounts are headed {hit[:4]}, not Download / Upload")
+            if mw.CURRENT_LOCALE != "en" and any("pkt/s" in x for x in said):
+                fail(f"{style}/dash: 'pkt/s' is left in {mw.CURRENT_LOCALE}: {[x for x in said if 'pkt/s' in x][:2]}")
+    eng = qa.load_style_engine()
+    D = eng.Data(eng.data_from_model(win.model, win.device_label))
+    D.axis_s, D.win = 30, 1
+    if D.span_label() == eng.T_("last minute"):
+        fail("a 30 s axis is headed 'last minute'")
+    cols = eng._donut_cols(eng.tokens())[:4]
+    if len(set(cols)) != 4:
+        fail(f"Sleek donut: two of the first four protocols share a colour {cols}")
+
+
+def q1_dash_marks(win):
+    """dvz-B-R3-04/05/06, dvz-B-06: Fiber shows both speeds on the first screen at 1024; Scope's busiest-device figure
+    stands under its own name; the "as usual" stretch of the dial and ladder is drawn; the chart's peak says 5 s."""
+    eng = qa.load_style_engine()
+    def said(look, beg, w, h):
+        n5_look(win, look, "Dark", [], beg, w, h)
+        return _n5_texts(win, look, "Dark", w, h, beg)
+    got = said("Fiber", False, 1024, 700)
+    head = [x for x in got if eng.T_("Download") in x[0] and eng.T_("Upload") in x[0] and x[2] < (eng.STATE.get("vh") or 500)]
+    if not head:
+        fail("Fiber dash at 1024: no download and upload figure on the first screen")
+    got = said("Scope", False, 1440, 900)
+    name = [x for x in got if x[0] == "Alex-iPhone"]
+    if not name or not any(x[0].startswith(tuple("0123456789")) and abs(x[1] - name[-1][1]) < 2 and 10 < x[2] - name[-1][2] < 30 for x in got):
+        fail("Scope dash: a busiest device's figure does not stand under its name")
+    bands, was = [], eng._gauge
+    eng._gauge = lambda *a, **k: (bands.append(k.get("band")), was(*a, **k))[1]
+    try:
+        said("Scope", True, 1440, 900)
+    finally:
+        eng._gauge = was
+    if eng.USUAL_BAND not in bands:
+        fail("Scope dash (Beginner): the 'as usual' stretch of the dial is not drawn")
+    if eng.peak_words(1000) == eng.T_("fastest %s") % eng.fmt_rate(1000):
+        fail("Beginner: the chart's peak does not say it is a 5 s figure")
+    win.set_beginner(False)
+
+
+def q1_focus_and_ink(win):
+    """a11y-R3-01/02/03: a chosen segment's focus ring reads 3:1 on its own fill; the alert's main button 4.5:1."""
+    for style, theme, *ux in LOOKS:
+        if not style:
+            continue
+        n5_look(win, style, theme, ux, False, 1440, 900)
+        b = next(x for x in win.segmented.findChildren(QtWidgets.QToolButton) if x.isChecked())
+        win.activateWindow(); win.btn_explain.setFocus(); pump(150)
+        rect = QtCore.QRect(b.mapTo(win, QtCore.QPoint(0, 0)), b.size())
+        before = win.grab(rect).toImage()
+        b.setFocus(QtCore.Qt.TabFocusReason); pump(300)
+        after = win.grab(rect).toImage()
+        best = max((qa_contrast(before.pixelColor(x, y), after.pixelColor(x, y))
+                    for x in range(0, after.width()) for y in range(0, after.height() // 3)), default=1)
+        if best < 3:
+            fail(f"{style}/{theme}: the focus ring of the chosen mode segment reaches only {best:.1f}:1 on its fill")
+        b.clearFocus(); pump(100)
+        win.goto("alerts"); pump(500)
+        act = win.tabs["alerts"].findChild(QtWidgets.QPushButton, "alertAct")
+        if act is not None and act.isVisible():
+            img = act.grab().toImage()
+            ink = act.palette().color(QtGui.QPalette.ButtonText); back = img.pixelColor(6, img.height() // 2)
+            def lm(c):
+                f = lambda v: v / 12.92 if v <= .03928 else ((v + .055) / 1.055) ** 2.4     # noqa: E731
+                return .2126 * f(c.redF()) + .7152 * f(c.greenF()) + .0722 * f(c.blueF())
+            a, z = sorted((lm(ink), lm(back)))
+            if (z + .05) / (a + .05) < 4.5:
+                fail(f"{style}/{theme}: the alert's main button is {(z + .05) / (a + .05):.1f}:1 ({ink.name()} on {back.name()})")
+
+
+def q1_empty_rhythm(win):
+    """imp-B-R3-04: an empty page's headline and sentence are as tall as their words, in every look and view."""
+    for style, theme, *ux in LOOKS:
+        if not style:
+            continue
+        n5_look(win, style, theme, ux, False, 1440, 900)
+        if win.ctl.data_mode == "demo":
+            win.toggle_demo(); pump(400)
+        win.stop_capture(); pump(300)
+        for n in ("remote", "map", "devices", "remote"):
+            win.goto(n); pump(400)
+            for e in win.tabs[n].findChildren(qa.EmptyState):
+                if e.isVisible():      # a height left over from a longer text or a bigger face must not stick
+                    e.body.setFixedHeight(e.body.height() + 40); e._size_art(); pump(100)
+                for w in (e.title, e.body) if e.isVisible() else ():
+                    lines = w.fontMetrics().boundingRect(QtCore.QRect(0, 0, w.width(), 2000), QtCore.Qt.TextWordWrap, w.text()).height()
+                    if w.height() > lines + w.fontMetrics().height() * .6:
+                        fail(f"{style}/{theme}/{n}: empty state {w.objectName()} is {w.height()} px for {lines} px of words")
+    win.toggle_demo(); pump(600)
+
+
+def q1_legacy_column(win):
+    """imp-C-R3-03: in a wide window the Classic look's view names stay inside the page's column."""
+    n5_look(win, "", "Light", ["Old"], False, 2560, 1440)
+    win.goto("help"); pump(600)
+    right = win.btn_advanced.mapTo(win, QtCore.QPoint(0, 0)).x() + win.btn_advanced.width()
+    out = [b.text() for b in win.nav.buttons.values() if b.isVisible() and b.mapTo(win, QtCore.QPoint(0, 0)).x() + b.width() > right + 2]
+    if out and win.width() >= 2500:
+        fail(f"Legacy at 2560: views run past the column's right edge: {out}")
+    cfg.set("appearance.mode", "Modern")
+
+
+def q1_legacy_messages(win):
+    """imp-C-R3-04: the Classic look's "Messages" button keeps room for its chevron when there is no count."""
+    n5_look(win, "", "Light", ["Old"], False, 1024, 700)
+    b = win.msg_btn
+    keep = b.text(); b.setText(qa.T("Messages")); b.setIcon(QtGui.QIcon()); pump(150)
+    need = b.fontMetrics().horizontalAdvance(b.text()) + 30      # its own padding, the chevron and air between
+    if b.width() < need:
+        fail(f"Legacy: the Messages button is {b.width()} px for its word and chevron ({need} px)")
+    b.setText(keep)
+    cfg.set("appearance.mode", "Modern")
+
+
+def q1_min_header(win):
+    """sizes-R3-05: at 880x560 the capture row is one row (the two mono looks, when they need two, have Export and Demo on the second line)."""
+    for style, theme, *ux in LOOKS:
+        if not style:
+            continue
+        n5_look(win, style, theme, ux, False, 880, 560)
+        win.goto("devices"); pump(300)
+        mid = lambda w: w.mapTo(win, w.rect().center()).y()      # noqa: E731
+        ys = [mid(w) for w in (win.iface_box, win.cap_filter) if w.isVisible()]
+        if win.width() > 880:
+            fail(f"{style}/{theme}: the window will not go to 880 wide ({win.width()})")
+        if len(ys) == 2 and abs(ys[0] - ys[1]) > 6:
+            if style not in ("Root", "Phosphor"):
+                fail(f"{style}/{theme}/880x560: the capture filter takes a row of its own")
+            if abs(mid(win.export_btn) - ys[1]) > 6:
+                fail(f"{style}/{theme}/880x560: Export stands between the two rows")
+
+
+def q1_min_window(win):
+    """880x560 (1366x768 at 150 %) with the demo running: in every look no two controls of the shell lie on each other or
+    leave the window, the dashboard keeps a readable height, and nothing on it is drawn over anything else."""
+    for style, theme, *ux in LOOKS:
+        for beg in (False, True):
+            n5_look(win, style, theme, ux, beg, 880, 560)
+            win.goto("dash"); pump(300)
+            with qa.gate():
+                win.tabs["dash"].refresh()
+            pump(100)
+            tag = f"{style or 'Legacy'}/{theme}/880x560{'/beginner' if beg else ''}"
+            if win.width() > 880 or win.height() > 560:
+                fail(f"{tag}: the window will not go that small ({win.width()}x{win.height()})")
+            items = []
+            for root in (win.header, win.capture_bar, win.nav, getattr(win, "rail_run", None), win.status):
+                if root is None or not root.isVisible():
+                    continue
+                for c in root.findChildren(QtWidgets.QWidget):
+                    if isinstance(c, (QtWidgets.QAbstractButton, QtWidgets.QLineEdit, QtWidgets.QComboBox, QtWidgets.QLabel)) \
+                            and c.isVisible() and not isinstance(c.parentWidget(), (QtWidgets.QAbstractButton, QtWidgets.QLineEdit, QtWidgets.QComboBox)) \
+                            and c not in [i[0] for i in items]:
+                        r = _visible_rect(c)
+                        if r.width() > 2 and r.height() > 2:
+                            items.append((c, r))
+            name = lambda c: getattr(c, "text", lambda: "")() or c.objectName() or type(c).__name__      # noqa: E731
+            for i, (a, ra) in enumerate(items):
+                for b, rb in items[i + 1:]:
+                    x = ra.intersected(rb)
+                    if x.width() > 2 and x.height() > 2 and not a.isAncestorOf(b) and not b.isAncestorOf(a):
+                        fail(f"{tag}: {name(a)!r} and {name(b)!r} are painted over each other ({x.width()}x{x.height()} px)")
+            for c in (win.start_btn, win.stop_btn, win.nav.buttons.get("dash")):
+                if c is not None and c.isVisible() and _visible_rect(c).height() < c.height() - 1:
+                    fail(f"{tag}: {name(c)!r} is cut ({_visible_rect(c).height()} of {c.height()} px)")
+            seen = _visible_rect(win.tabs["dash"]).height()
+            if seen < 220:
+                fail(f"{tag}: only {seen} px of the dashboard are on screen")
+            overlap_checks(win, tag, "dash")
+
+
+def q1_tall_devices(win):
+    """fed-A-R3-01: on a 2560x1440 screen no Dashboard holds a device back ("N more") beside empty page."""
+    tail = mw.translate_text("%d more on the Devices page").split("%d")[-1]
+    for style, theme, *ux in LOOKS:
+        if not style:
+            continue
+        said = [s for s, *_ in _n5_texts(win, style, theme, 2560, 1440, False) if tail in s]
+        if said:
+            fail(f"{style}/{theme}/2560x1440: {said[0]!r} with room for every device")
+
+
+def q1_plain_words(win):
+    """usr-beg-R3-02 / 06: a Beginner's "What was seen" lists no protocols, and the Classic lists give "Used by" whole names."""
+    for sure in ("High", "Medium"):
+        said = mw.beginner_plain("A device appeared that wasn't here before. How sure MiniWireshark is of what it is: "
+                                 f"{sure} (MAC seen locally, ARP reply, DHCP lease).")
+        if "ARP" in said or "DHCP" in said or mw.translate_text(said) == said and mw.CURRENT_LOCALE != "en":
+            fail(f"Beginner 'What was seen' ({sure}): {said!r}")
+    import classic_pack as cp
+    fit = getattr(cp, "_names_fit", None)
+    fm = QtGui.QFontMetrics(QtGui.QFont())
+    names = "This computer, Alex-iPhone, Living Room TV"
+    got = fit(names, fm, fm.horizontalAdvance("This computer, Alex-iPhone +1") + 2) if fit else names
+    if got != "This computer, Alex-iPhone +1":
+        fail(f"Classic 'Used by' cuts a name instead of counting the rest: {got!r}")
+
+
+
+
+def q1_loader_box(win):
+    """fed-C-R3-06, imp-C-R3-09, hal-C-R3-06: Root's and Legacy's loading screens are balanced round what they draw;
+    Legacy's step and bar share a left edge; Phosphor's bar is the readout's block cells."""
+    import tkinter as tk
+    keep = {k: cfg.get(k, None) for k in ("appearance.mode", "appearance.modern_style", "appearance.theme")}
+    try:
+        for mode, style in (("Modern", "Root"), ("Legacy", "Sleek"), ("Modern", "Phosphor")):
+            cfg.set("appearance.mode", mode); cfg.set("appearance.modern_style", style); cfg.set("appearance.theme", "Dark")
+            root = tk.Tk(); root.geometry("666x500")
+            try:
+                lw = mw.LoaderWindow(root, cfg); lw.pack(fill="both", expand=True)
+                for _ in range(20):
+                    root.update(); time.sleep(.03)
+                lw._balance(); root.update()
+                top = lambda w: w.winfo_rooty() - lw.winfo_rooty()
+                end = top(lw.progress) + lw.progress.winfo_height()
+                if style == "Root":
+                    above, below = top(lw.left), lw.winfo_height() - end
+                    if abs(above - below) > 16:
+                        fail(f"Root loader: {above} px above the block, {below} px under it")
+                elif mode == "Legacy":
+                    above = top(lw.status_lbl) - top(lw.body)
+                    below = top(lw.body) + lw.body.winfo_height() - end
+                    if abs(above - below) > 10:
+                        fail(f"Legacy loader: {above} px above the step, {below} px under the bar")
+                    if abs(lw.status_lbl.winfo_rootx() - lw.progress.winfo_rootx()) > 1 or int(str(lw.status_lbl.cget("padx"))) or int(str(lw.status_lbl.cget("bd"))):
+                        fail("Legacy loader: the step and the bar do not share a left edge")
+                elif lw.progress.kind != "blocks":
+                    fail(f"Phosphor loader: the bar is {lw.progress.kind!r}, not block cells")
+            finally:
+                root.destroy()
+    finally:
+        for k, v in keep.items():
+            cfg.set(k, v)
+
+
+def q1_first_devices(win):
+    """hal-A-R3-02: a Beginner's low window (1024x700, the demo banner up) still shows a device on the Dashboard's first screen."""
+    eng = qa.load_style_engine()
+    for style, theme in (("Signal / Voltage", "Light"), ("Sleek", "Light"), ("Atlas", "Light")):
+        if style not in [x[0] for x in LOOKS]:
+            continue
+        cfg.set("appearance.mode", "Modern"); cfg.set("appearance.modern_style", style); cfg.set("appearance.theme", theme)
+        mw.set_modern("Modern", style); win.apply_style(); win.resize(1024, 700); pump(150); win.set_beginner(True); win.resize(1024, 700)
+        win.goto("dash"); pump(500)
+        names = {d["name"] for d in eng.data_from_model(win.model, win.device_label)["devices"]}
+        ys, was = [], eng.text
+
+        def rec(p, x, y, s_, *a, **k):
+            if str(s_) in names:
+                ys.append(y)
+            return was(p, x, y, s_, *a, **k)
+        eng.text = rec
+        try:
+            win.tabs["dash"].canvas.grab()
+        finally:
+            eng.text = was
+        vh = eng.STATE.get("vh") or 0
+        if not ys or (vh and min(ys) + 18 > vh):
+            fail(f"{style}/1024x700/beginner/dash: no device on the first screen (rows at {sorted(ys)[:2]}, fold {vh})")
+        win.set_beginner(False); pump(100)
+
+
+def q1_dial_needle(win):
+    """A Scope needle near the start of its dial never runs through the figure under the hub, in either mode."""
+    eng = qa.load_style_engine()
+    if "Scope" not in [x[0] for x in LOOKS]:
+        return
+    real = eng._gauge
+    eng._gauge = lambda p, cx, cy, r, frac, *a, **k: real(p, cx, cy, r, .01, *a, **k)
+    try:
+        for beg in (False, True):
+            n4_look(win, "Scope", "Dark", [], beg)
+            win.resize(1440, 900); win.goto("dash"); pump(400); win.grab()
+            overlap_checks(win, f"Scope/1440x900{'/beginner' if beg else ''}/low needle", "dash")
+    finally:
+        eng._gauge = real
+        win.set_beginner(False)
+
+
+Q1_CHECKS = [q1_dial_needle, q1_first_devices, q1_loader_box, q1_tall_devices, q1_plain_words, q1_min_window, q1_min_header, q1_legacy_messages, q1_legacy_column, q1_empty_rhythm, q1_focus_and_ink, q1_dash_marks, q1_dash_amounts, q1_legacy_unencrypted, q1_open_for, q1_legacy_low, q1_beginner_nav, q1_new_to_you, q1_scope_reasons]
+
+
+def q1_checks(win):
+    """MW_Q1_ONLY=1 (MW_Q1_PICK=q1_x,q1_y narrows)."""
+    for f in Q1_CHECKS:
+        if not os.environ.get("MW_Q1_PICK") or f.__name__ in os.environ["MW_Q1_PICK"].split(","):
+            try:
+                f(win)
+            except Exception as e:      # noqa: BLE001
+                import traceback; traceback.print_exc()
+                fail(f"{f.__name__} raised {e!r}")
+
+
 def n2_idle_start(win):
     """R2 (brutal-R2-14): before anything is watched, the empty Devices, Map and Websites pages offer Start watching and
     the demo beside it, and their body does not repeat the headline. Leaves the demo, so it runs last."""
@@ -5914,7 +6373,7 @@ def p2_scope_gutter(win):
 
     def said(p, x, y, s_, f, *a, **k):
         if re.fullmatch(r"\d{2,}[\s\xa0]*[kMG]?[Bo]/s", str(s_)):
-            ends.append(x + QtGui.QFontMetricsF(f).horizontalAdvance(str(s_)))
+            ends.append((x, x + QtGui.QFontMetricsF(f).horizontalAdvance(str(s_))))
         return text(p, x, y, s_, f, *a, **k)
     eng.nice_top, eng.text = (lambda v: 300000), said
     eng.hover_plot = lambda p, D, t, st_, rect, *a, **k: (starts.append(rect[0]), hover(p, D, t, st_, rect, *a, **k))[1]
@@ -5925,8 +6384,10 @@ def p2_scope_gutter(win):
             win.resize(w, h); win.goto("dash"); pump(400); win.grab()
             if not ends or not starts:
                 fail(f"Scope/{w}x{h}/dash: no axis figure or plot was painted, so nothing was checked")
-            elif max(x for x in ends if x < min(starts) + 100) > min(starts):
-                fail(f"Scope/{w}x{h}/dash: the plot starts at {min(starts):.0f}, under an axis figure that ends at {max(x for x in ends if x < min(starts) + 100):.0f}")
+            else:                                    # an axis figure starts left of the plot; a figure that starts inside it is a label on the chart
+                over = [e for x0, e in ends if x0 < min(starts) < e]
+                if over:
+                    fail(f"Scope/{w}x{h}/dash: the plot starts at {min(starts):.0f}, under an axis figure that ends at {max(over):.0f}")
     finally:
         eng.nice_top, eng.text, eng.hover_plot = top, text, hover
 
@@ -6160,6 +6621,10 @@ def check(win):
             n2_idle_start(win)
         app.quit()
         return
+    if os.environ.get("MW_Q1_ONLY"):
+        q1_checks(win)
+        app.quit()
+        return
     if os.environ.get("MW_N5_ONLY"):
         n5_checks(win)
         app.quit()
@@ -6277,6 +6742,7 @@ def check(win):
     sources_below_checks(win)
     legacy_dash_fit_checks(win)
     n5_checks(win)
+    q1_checks(win)
     n6_checks(win)
     for f in N2_CHECKS:
         f(win)
