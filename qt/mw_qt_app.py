@@ -5112,8 +5112,8 @@ def chrome_qss(k, look):
             background:{mix(bg, fg, .04)}; border:1px solid {k['border']}; }}
         {HB} {{ background:transparent; border:1px solid transparent;
             color:{k['muted']}; }}
-        {H} QToolButton#segment:checked {{ background:{fg}; color:{bg};
-            border:1px solid {fg}; }}
+        {H} QToolButton#segment:checked {{ background:{mix(bg, fg, .16)}; color:{fg};
+            border:1px solid {mix(bg, fg, .16)}; }}
         """,
         "Signal / Voltage": f"""
         {H} {{ background:{fg}; border:0; border-bottom:4px solid {acc}; }}
