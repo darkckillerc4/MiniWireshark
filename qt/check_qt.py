@@ -4522,7 +4522,99 @@ def n5_legacy_fit(win):
     legacy_dash_fit_checks(win)      # (defined further down)
 
 
-N5_CHECKS = [n5_chrome_overlap, n5_fade, n5_untested, n5_site_count, n5_ok_footer, n5_capture_hints, header_one_voice_checks, n5_tagline, n5_dash_words, studio_labels_checks, empty_art_checks, empty_art_distinct, dash_said_once_checks, first_start_dash_checks, scope_dash_checks, n5_legacy_dash, legacy_dash_checks, n5_legacy_fit]
+def n5_empty_buttons(win):
+    """uxp-C-R2-12: before anything is watched every empty view offers Start watching and Try Demo Mode."""
+    n5_look(win, "Sleek", "Light", [], True, 1024, 700)
+    if win.ctl.data_mode == "demo":
+        win.toggle_demo(); pump(400)
+    win.stop_capture(); pump(200)
+    if win.data_mode != "idle":
+        return
+    for name in ("alerts", "feed", "security"):
+        if name not in win.visible_names():
+            continue
+        win.goto(name); pump(400)
+        shown = [e for e in win.tabs[name].findChildren(QtWidgets.QWidget, "emptyState") if e.isVisible()]
+        for e in shown:
+            demo = getattr(e, "demo2", None)
+            if not e.button.isVisible() or demo is None or not demo.isVisible():
+                fail(f"empty {name}: not both Start watching and Try Demo Mode are offered")
+        if not shown:
+            fail(f"empty {name}: no empty state before anything is watched")
+
+
+def n5_header_still(win):
+    """uxp-A-R2-06, uxp-A-01, uxp-A-20: Start watching and the search box do not move with the Beginner / Advanced
+    switch; Swiss orders its header buttons like the others."""
+    for style, theme in (("Sleek", "Light"), ("Atlas", "Light"), ("Scope", "Dark")):
+        for w, what in ((1024, "start"), (1440, "search")):
+            seen = []
+            for beg in (True, False):
+                n5_look(win, style, theme, [], beg, w, 700)
+                c = win.start_btn if what == "start" else win.search
+                q = c.mapTo(win, QtCore.QPoint(0, 0)); seen.append((q.x(), q.y()))
+            if abs(seen[0][0] - seen[1][0]) > 2 or abs(seen[0][1] - seen[1][1]) > 2:
+                fail(f"{style}/{w}: the {what} moves with the mode: {seen[0]} / {seen[1]}")
+    n5_look(win, "Swiss", "Light", [], False, 1440, 900)
+    if not win.btn_help.mapTo(win, QtCore.QPoint(0, 0)).x() < win.btn_explain.mapTo(win, QtCore.QPoint(0, 0)).x() < win.btn_settings.mapTo(win, QtCore.QPoint(0, 0)).x():
+        fail("Swiss: the header buttons are not Help, What's this?, Settings")
+
+
+def n5_plain_words(win):
+    """fed-B-R2-06, uxp-B-R2-04: a stopped source is not "still measuring"; the help names a button that exists."""
+    if mw.VANTAGE_TEXT["unknown"][0] == "Still measuring":
+        fail('Sources says "Still measuring" while nothing is watched')
+    if "Inspector" in mw.QUICK_START_MODERN:
+        fail('"Start here" names the Inspector; the button says Details')
+
+
+def n5_root_calm(win):
+    """hal-C-16: in Root a "good to know" mark, a note on the page head and the chosen view are not red."""
+    n5_look(win, "Root", "Dark", [], False, 1024, 700)
+    eng = qa.load_style_engine()
+    t = eng.palette("Root", True)
+    if t["info"] == t["accent"]:
+        fail("Root: the information colour is the red")
+    if win.level_colour("notice") == win.theme.get("accent"):
+        fail("Root: a note on the page head is red")
+
+
+def n5_tk_axis(win):
+    """sizes-R2-04: a Tk chart on a tiny scale never labels two gridlines alike."""
+    import tkinter as tk
+    root = tk.Tk(); root.withdraw()
+    try:
+        c = tk.Canvas(root, width=600, height=300); c.pack()
+        t = dict(text_fg="#000000", muted_fg="#555555", grid="#dddddd", card_bg="#ffffff", border="#cccccc", accent="#0000ff")
+        mw.Charts.line(c, 0, 0, 600, 300, [("a", [0, 1, 0], "#000000")], t, fmt=lambda v: f"{v:.0f}")
+        ticks = [c.itemcget(i, "text") for i in c.find_all() if c.type(i) == "text" and c.itemcget(i, "anchor") == "e"]
+        if len(ticks) != len(set(ticks)):
+            fail(f"Tk chart: gridlines labelled {ticks}")
+    finally:
+        root.destroy()
+
+
+def n5_loader(win):
+    """hal-C-R2-03: Root's loading screen is not red for a healthy start and ends with no step still running."""
+    import tkinter as tk
+    root = tk.Tk(); root.withdraw()
+    keep = {k: cfg.get(k, None) for k in ("appearance.mode", "appearance.modern_style", "appearance.theme")}
+    try:
+        cfg.set("appearance.mode", "Modern"); cfg.set("appearance.modern_style", "Root"); cfg.set("appearance.theme", "Dark")
+        lw = mw.LoaderWindow(root, cfg)
+        lw._note_boot("Opening MiniWireshark")
+        lw.progress.set(100)
+        if lw._boot[-1][1] != "ok":
+            fail("Root loader: the bar is full and the last step still runs")
+        if str(lw.boot_txt.tag_cget("run", "foreground")).lower() == str(lw.accent).lower():
+            fail("Root loader: the running step is the danger red")
+    finally:
+        root.destroy()
+        for k, v in keep.items():
+            cfg.set(k, v)
+
+
+N5_CHECKS = [n5_chrome_overlap, n5_fade, n5_untested, n5_site_count, n5_ok_footer, n5_capture_hints, header_one_voice_checks, n5_tagline, n5_dash_words, studio_labels_checks, empty_art_checks, empty_art_distinct, dash_said_once_checks, first_start_dash_checks, scope_dash_checks, n5_legacy_dash, legacy_dash_checks, n5_legacy_fit, n5_empty_buttons, n5_header_still, n5_plain_words, n5_root_calm, n5_tk_axis, n5_loader]
 
 
 def n5_checks(win):
