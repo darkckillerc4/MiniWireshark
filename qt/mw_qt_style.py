@@ -2382,7 +2382,7 @@ def root(p, D, t, dark, st, w, h):
         text(p, x0, yb, L_(T_("Busiest second"), fmt_rate(D.max)), f, ink, raw=True)      # (the speeds right now are the head's line: never twice)
     else:
         text(p, x0, yb, (T_("down") + " %-10s " + T_("up") + " %-10s " + T_("max") + " %s   " + T_("up scale") + " %s") % (fmt_rate(D.now_down), fmt_rate(D.now_up), fmt_rate(D.max), fmt_rate(txtop)), f, ink, raw=True)
-    text(p, x0, yb + lh, T_("Each column = 5 seconds"), f, dim, raw=True)
+    text(p, x0, yb + lh, T_("Each bar = 5 seconds" if beg else "Each column = 5 seconds"), f, dim, raw=True)
     # ---- devices: an iftop table: name, rx, tx, share
     inner = int((dv[2] - 28) / ch)
     vsum = max(sum(d["up"] + d["down"] for d in D.busy()), 1)

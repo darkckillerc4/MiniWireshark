@@ -4433,8 +4433,8 @@ def n5_dash_words(win):
         if not pcs or sum(pcs) > 104:
             fail(f"Root dash: the devices' SHARE is not a share of the total (figures {pcs})")
         beg = words("Root", beg=True)
-        if not any(s_.startswith(t_("Busiest second")) for s_ in beg) or t_("Each column = 5 seconds") not in beg:
-            fail("Root dash (Beginner): 'busiest' is not told apart from the graph's 5 s columns")
+        if not any(s_.startswith(t_("Busiest second")) for s_ in beg) or t_("Each bar = 5 seconds") not in beg:
+            fail("Root dash (Beginner): 'busiest' is not told apart from the graph's 5 s bars")
         if sum(1 for s_ in beg if re.fullmatch(r"[\d.,]+[\s\xa0]*[kMG]?[Bo]/s", s_)) < 2:
             fail("Root dash (Beginner): the upload rows have no scale")
     if "Studio" in have:
