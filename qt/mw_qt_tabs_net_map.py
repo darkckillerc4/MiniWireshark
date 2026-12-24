@@ -465,7 +465,12 @@ class Fiber(M):
         ink.rect(QRectF(x - 34 * k, y - 16 * k, 68 * k, 32 * k), t["surf"], c, 1.5, 8)
         glyph(ink, x, y, n["kind"], 18 * k, c, None, 1.6 * k)
         sel_ring(ink, x, y, 20 * k, sel)
-        lab(ink, n, x + 34 * k + 8, y - 8 * k, "l", round(12 * k), None, None, 190 * k)
+        lab(ink, n, x + 34 * k + 8, y - 15 * k, "l", round(12 * k), None, None, 190 * k)
+        if n["w"]:
+            ptx(ink, x + 34 * k + 8, y + 2 * k, ink.e.fmt_size(n["w"]), round(12 * k), t["muted"])
+
+    def fg(self, ink, W, H, r):                                     # the key: what a cable's width means (dvz-B-R3-02)
+        ink.tx(20, H - 30, T("Thicker line = more data"), 12, ink.t["muted"])
 
     def router(self, ink, r):
         t = ink.t; k = self.k
