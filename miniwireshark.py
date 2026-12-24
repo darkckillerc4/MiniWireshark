@@ -3887,7 +3887,7 @@ _LOADER_SHAPE = {
     "Atlas": ("line", False, 4), "Scope": ("scope", False, 44),
     "Fiber": ("trace", True, 8), "Blueprint": ("dim", False, 6),
     "Studio": ("meter", True, 22), "Swiss": ("line", False, 8),
-    "Root": ("cells", False, 10), "Phosphor": ("raster", False, 6)}
+    "Root": ("cells", False, 10), "Phosphor": ("blocks", False, 12)}
 # styles whose look carries a soft light (the bar gets a faint halo)
 _LOADER_GLOW = ("Scope",)
 _LOADER_MONO = ("Root", "Phosphor")
@@ -4211,15 +4211,16 @@ class _LoaderBar(tk.Frame):
                     x = min(w - 1, i * (w - 1) / 4)
                     c.create_line(x, y0 + h + px(3), x, y0 + h + px(7),
                                   fill=lk["muted"])
-        elif k == "raster":              # Phosphor: a thin line of raster scans
-            step, lit = px(3), max(1, px(1))
-            x = 0
-            while x < w:
-                on = x < w * frac
-                c.create_rectangle(x, y0, x + (lit if not on else px(2)),
-                                   y0 + h, width=0,
-                                   fill=lk["accent"] if on else self.track)
-                x += step
+        elif k == "blocks":              # Phosphor: the readout meter's block cells (10 px, 2 px gap)
+            g = px(2)
+            n = max(8, int((w + g) // px(12)))
+            cw = (w - g * (n - 1)) / n
+            full = int(round(frac * n))
+            for i in range(n):
+                x0 = i * (cw + g)
+                c.create_rectangle(x0, y0, x0 + cw, y0 + h, width=0,
+                                   fill=lk["accent"] if i < full
+                                   else self.track)
         elif k == "ticks":               # Signal: a row of slim lamps, like a level readout
             g = px(3)
             n = max(8, int((w + g) // px(7)))
@@ -4701,6 +4702,7 @@ class LoaderWindow(tk.Frame):
         self.speed_lbl = tk.Label(body, textvariable=self.speed_var,
                                   bg=self.bg, fg=self.muted, anchor="w",
                                   font=fn["small"])
+        self.speed_var.trace_add("write", lambda *_: self._speed_changed())
         self.card = tk.Frame(body, bg=self.bg)
         self.card.pack(fill="both", expand=True, pady=(px(6), px(4)))
         if self.phos and self.booting:
@@ -4748,6 +4750,11 @@ class LoaderWindow(tk.Frame):
         self._footer_shown = False
 
     # ---- composition ---------------------------------------------------------------
+    def _speed_changed(self):
+        with contextlib.suppress(tk.TclError, AttributeError):
+            if self.speed_var.get() and not self.speed_lbl.winfo_manager():
+                self.speed_lbl.pack(fill="x", before=self.card)
+
     def _sub_changed(self):
         with contextlib.suppress(tk.TclError):
             if self.sub_var.get():
@@ -4905,6 +4912,7 @@ class LoaderWindow(tk.Frame):
             self.status_lbl.configure(anchor="w", justify="left",
                                       font=self._font_names["status"], fg=self.fg)
             self.status_lbl.pack(fill="x", before=self.card)
+            self.status_lbl.configure(padx=0, bd=0)       # one left edge with the bar under it
             self.progress.pack(fill="x", pady=(12, 0), before=self.card)
             self.card.pack_configure(expand=False, pady=0)    # no empty strip under the bar inside the framed box
         elif boot and not (self.term or self.swiss):
@@ -4952,7 +4960,9 @@ class LoaderWindow(tk.Frame):
                 else "center")
         else:
             self.speed_lbl.configure(anchor="w")
-        self.speed_lbl.pack(fill="x", before=self.card)
+        # Legacy and Root's boot screen: no empty line under the bar (the box and the card hung from the top)
+        if not (boot and (self.term or not self.look)) or self.speed_var.get():
+            self.speed_lbl.pack(fill="x", before=self.card)
         self._sub_changed()
         self.after_idle(self._balance)
 
@@ -5049,8 +5059,13 @@ class LoaderWindow(tk.Frame):
                 with contextlib.suppress(tk.TclError):      # Legacy: the navy band is not free space: balance what is under it
                     if self.lg_band.winfo_manager():
                         block += self.lg_band.winfo_reqheight()
-                top = max(px(18), int((H - block) * (
-                    0.44 if self.term else 0.5)))
+                top = max(px(18), int((H - block) * 0.5))
+                if self.term and self.progress.winfo_height() > 1:
+                    # Root: centre what is drawn (name to bar), not the empty card under it
+                    above = self.left.winfo_y()
+                    ink = (self.hdr.winfo_height() - above
+                           + self.progress.winfo_y() + self.progress.winfo_height())
+                    top = max(px(18), (H - ink) // 2 - above)
                 if self.lg_band.winfo_manager():      # Legacy: the tagline follows its header
                     top = px(16)
             if top != self._top:
@@ -36779,7 +36794,7 @@ Time check (NTP) ¦ Mise à l'heure (NTP) ¦ Consulta de la hora (NTP)
 fastest %s ¦ maximum %s ¦ máximo %s
 Fastest moment ¦ Instant le plus rapide ¦ Momento más rápido
 A full bar means %s, or %s ¦ Barre pleine : %s, ou %s ¦ Barra llena: %s, o %s
-full bar = %s or %s ¦ plein = %s ou %s ¦ lleno = %s o %s
+full bar = %s or %s ¦ barre pleine = %s ou %s ¦ lleno = %s o %s
 off scale ¦ dépassé ¦ excedido
 %s down, %s up, %d packets/s ¦ %s reçus, %s envoyés, %d paquets/s ¦ %s recibidos, %s enviados, %d paquetes/s
 Card: ¦ Carte : ¦ Tarjeta:

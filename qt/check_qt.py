@@ -3305,7 +3305,7 @@ def studio_labels_checks(win):
         fail("Studio dash: the packet ladder prints no full scale")
     if mw.translate_text("Balance") in wide:
         fail("Studio dash: the balance scope is drawn")
-    if "pkt/s" not in _dash_words(win, "Studio", "Dark", 1024, 690):
+    if mw.translate_text("pkt/s") not in _dash_words(win, "Studio", "Dark", 1024, 690):
         fail("Studio dash at 1024: the packet figure is gone")
 
 
@@ -5345,7 +5345,72 @@ def q1_plain_words(win):
         fail(f"Classic 'Used by' cuts a name instead of counting the rest: {got!r}")
 
 
-Q1_CHECKS = [q1_tall_devices, q1_plain_words, q1_min_window, q1_min_header, q1_legacy_messages, q1_legacy_column, q1_empty_rhythm, q1_focus_and_ink, q1_dash_marks, q1_dash_amounts, q1_legacy_unencrypted, q1_open_for, q1_legacy_low, q1_beginner_nav, q1_new_to_you, q1_scope_reasons]
+
+
+def q1_loader_box(win):
+    """fed-C-R3-06, imp-C-R3-09, hal-C-R3-06: Root's and Legacy's loading screens are balanced round what they draw;
+    Legacy's step and bar share a left edge; Phosphor's bar is the readout's block cells."""
+    import tkinter as tk
+    keep = {k: cfg.get(k, None) for k in ("appearance.mode", "appearance.modern_style", "appearance.theme")}
+    try:
+        for mode, style in (("Modern", "Root"), ("Legacy", "Sleek"), ("Modern", "Phosphor")):
+            cfg.set("appearance.mode", mode); cfg.set("appearance.modern_style", style); cfg.set("appearance.theme", "Dark")
+            root = tk.Tk(); root.geometry("666x500")
+            try:
+                lw = mw.LoaderWindow(root, cfg); lw.pack(fill="both", expand=True)
+                for _ in range(20):
+                    root.update(); time.sleep(.03)
+                lw._balance(); root.update()
+                top = lambda w: w.winfo_rooty() - lw.winfo_rooty()
+                end = top(lw.progress) + lw.progress.winfo_height()
+                if style == "Root":
+                    above, below = top(lw.left), lw.winfo_height() - end
+                    if abs(above - below) > 16:
+                        fail(f"Root loader: {above} px above the block, {below} px under it")
+                elif mode == "Legacy":
+                    above = top(lw.status_lbl) - top(lw.body)
+                    below = top(lw.body) + lw.body.winfo_height() - end
+                    if abs(above - below) > 10:
+                        fail(f"Legacy loader: {above} px above the step, {below} px under the bar")
+                    if abs(lw.status_lbl.winfo_rootx() - lw.progress.winfo_rootx()) > 1 or int(str(lw.status_lbl.cget("padx"))) or int(str(lw.status_lbl.cget("bd"))):
+                        fail("Legacy loader: the step and the bar do not share a left edge")
+                elif lw.progress.kind != "blocks":
+                    fail(f"Phosphor loader: the bar is {lw.progress.kind!r}, not block cells")
+            finally:
+                root.destroy()
+    finally:
+        for k, v in keep.items():
+            cfg.set(k, v)
+
+
+def q1_first_devices(win):
+    """hal-A-R3-02: a Beginner's low window (1024x700, the demo banner up) still shows a device on the Dashboard's first screen."""
+    eng = qa.load_style_engine()
+    for style, theme in (("Signal / Voltage", "Light"), ("Sleek", "Light"), ("Atlas", "Light")):
+        if style not in [x[0] for x in LOOKS]:
+            continue
+        cfg.set("appearance.mode", "Modern"); cfg.set("appearance.modern_style", style); cfg.set("appearance.theme", theme)
+        mw.set_modern("Modern", style); win.apply_style(); win.resize(1024, 700); pump(150); win.set_beginner(True); win.resize(1024, 700)
+        win.goto("dash"); pump(500)
+        names = {d["name"] for d in eng.data_from_model(win.model, win.device_label)["devices"]}
+        ys, was = [], eng.text
+
+        def rec(p, x, y, s_, *a, **k):
+            if str(s_) in names:
+                ys.append(y)
+            return was(p, x, y, s_, *a, **k)
+        eng.text = rec
+        try:
+            win.tabs["dash"].canvas.grab()
+        finally:
+            eng.text = was
+        vh = eng.STATE.get("vh") or 0
+        if not ys or (vh and min(ys) + 18 > vh):
+            fail(f"{style}/1024x700/beginner/dash: no device on the first screen (rows at {sorted(ys)[:2]}, fold {vh})")
+        win.set_beginner(False); pump(100)
+
+
+Q1_CHECKS = [q1_first_devices, q1_loader_box, q1_tall_devices, q1_plain_words, q1_min_window, q1_min_header, q1_legacy_messages, q1_legacy_column, q1_empty_rhythm, q1_focus_and_ink, q1_dash_marks, q1_dash_amounts, q1_legacy_unencrypted, q1_open_for, q1_legacy_low, q1_beginner_nav, q1_new_to_you, q1_scope_reasons]
 
 
 def q1_checks(win):
@@ -6291,7 +6356,7 @@ def p2_scope_gutter(win):
 
     def said(p, x, y, s_, f, *a, **k):
         if re.fullmatch(r"\d{2,}[\s\xa0]*[kMG]?[Bo]/s", str(s_)):
-            ends.append(x + QtGui.QFontMetricsF(f).horizontalAdvance(str(s_)))
+            ends.append((x, x + QtGui.QFontMetricsF(f).horizontalAdvance(str(s_))))
         return text(p, x, y, s_, f, *a, **k)
     eng.nice_top, eng.text = (lambda v: 300000), said
     eng.hover_plot = lambda p, D, t, st_, rect, *a, **k: (starts.append(rect[0]), hover(p, D, t, st_, rect, *a, **k))[1]
@@ -6302,8 +6367,10 @@ def p2_scope_gutter(win):
             win.resize(w, h); win.goto("dash"); pump(400); win.grab()
             if not ends or not starts:
                 fail(f"Scope/{w}x{h}/dash: no axis figure or plot was painted, so nothing was checked")
-            elif max(x for x in ends if x < min(starts) + 100) > min(starts):
-                fail(f"Scope/{w}x{h}/dash: the plot starts at {min(starts):.0f}, under an axis figure that ends at {max(x for x in ends if x < min(starts) + 100):.0f}")
+            else:                                    # an axis figure starts left of the plot; a figure that starts inside it is a label on the chart
+                over = [e for x0, e in ends if x0 < min(starts) < e]
+                if over:
+                    fail(f"Scope/{w}x{h}/dash: the plot starts at {min(starts):.0f}, under an axis figure that ends at {max(over):.0f}")
     finally:
         eng.nice_top, eng.text, eng.hover_plot = top, text, hover
 

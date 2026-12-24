@@ -1187,7 +1187,7 @@ def _empty_art(p, cx, top, style, t):
         for k in range(3):
             hline(p, cx - 160, cx + 160, top + 40 + k * 32, t["text"], 1, .35)
         hline(p, cx - 160, cx + 160, top + 8, t["text"], 2)
-        box(p, (cx - 40, top + 118, 80, 8), t["accent"])
+        box(p, (cx - 40, top + 118, 80, 8), t["text"])      # black: red means danger or an open alert
     elif style == "Atlas":
         hline(p, cx - 120, cx + 120, top + 2, t["text"], 1); hline(p, cx - 120, cx + 120, top + 6, t["text"], 1)
     elif style == "Blueprint":
@@ -1313,7 +1313,7 @@ def sleek(p, D, t, dark, st, w, h):
     # hero card + the "Right now" column
     cwid = w - 2 * m
     if narrow:
-        ch, dh = _narrow_fill(y, 232, 8 + 44 + 3 * 40, 124, 120)       # the chart and the device card share what is left above the fold
+        ch, dh = _narrow_fill(y, 232, 8 + 44 + 3 * 40, 124, 120, shrink=80)       # the chart and the device card share what is left above the fold
         hero = (m, y, cwid, ch); side = None; dev = (m, y + ch + g, cwid, dh)
     else:
         r2 = SLEEK_R2
@@ -1321,9 +1321,10 @@ def sleek(p, D, t, dark, st, w, h):
         cw = int((cwid - g) * .64); sw = cwid - g - cw
         sh_ = 164 if ch - 164 - g >= 150 else (ch - g) // 2       # "Right now" is as tall as its three figures: the rest of the column lists devices
         hero = (m, y, cw, ch); side = (m + cw + g, y, sw, sh_); dev = (m + cw + g, y + sh_ + g, sw, ch - sh_ - g)
-    paint_card(p, hero, st, t, "Speed right now" if narrow else None, dark=dark)
+    squat = narrow and hero[3] < 200      # a very low window: the legend alone heads the chart, so that devices are on the first screen
+    paint_card(p, hero, st, t, "Speed right now" if narrow and not squat else None, dark=dark)
     pad = 24
-    py0 = 80 if narrow else 112      # under 1100 px the figure is the legend's: the plot gets its room (a 45 px plot read as a flat line)
+    py0 = (48 if squat else 80) if narrow else 112      # under 1100 px the figure is the legend's: the plot gets its room (a 45 px plot read as a flat line)
     if not narrow:
         v, u = split_rate(D.now_down)
         stat(p, hero[0] + pad, hero[1] + 18, "Speed right now", v, u, st, t, 24)
@@ -1420,8 +1421,12 @@ def signal(p, D, t, dark, st, w, h):
         text(p, cx_ + cw, yy, D.span_label(), font(st, T12), t["muted"], "r", raw=True)
         hline(p, cx_, cx_ + cw, yy + 22, ink, 2)
         sh, vh_ = SIGNAL_STRIP, STATE.get("vh") or 0
-        if vh_ and yy + 70 + sh + 188 > vh_:      # not even three board rows end above the fold: the chart takes the room left there
-            sh = max(sh, min(200, int(vh_ - yy - 70)))
+        two = 30 + 2 * 44 + 26      # the board's head, two devices and the "more" line
+        if vh_ and yy + 70 + sh + 188 > vh_:      # three board rows do not end above the fold
+            if vh_ - yy - 70 - two >= 72:           # two do, over a lower strip: a first screen without one device says too little
+                sh = min(sh, int(vh_ - yy - 70 - two))
+            else:                                   # not even two: the chart takes the room left there
+                sh = max(sh, min(200, int(vh_ - yy - 70)))
         mirror(p, (cx_ + 56, yy + 34, cw - 56, sh), D, t, dark, st, line=2, step=True, fill=0, band=False, dn_col=t["s1"], up_col=t["s2"], up_strip=True, legend_on=False)
         rec((m, yy - 4, w - 2 * m, 34 + sh + 30), True)
         yy += 34 + sh + 36
@@ -1441,7 +1446,7 @@ def signal(p, D, t, dark, st, w, h):
     avail = h - yy - 56 - 40
     nrows = 8 if not narrow else 5
     vh_ = STATE.get("vh") or 0      # narrow: as many rows as end above the fold (a board that crosses it is pushed out whole)
-    nrows = max(3, min(nrows, int(avail // rowh))) if not narrow else max(3, min(5, int((vh_ - yy - 30 - 26) // rowh))) if vh_ else 5
+    nrows = max(3, min(nrows, int(avail // rowh))) if not narrow else max(2, min(5, int((vh_ - yy - 30 - 26) // rowh))) if vh_ else 5
     if not narrow and vh_:      # a taller head must not push the last row across the fold
         fit_ = int((vh_ - yy - 30) // rowh)
         if fit_ < len(D.devices):           # "1 more on the Devices page" needs its own line above the fold too
@@ -1451,11 +1456,11 @@ def signal(p, D, t, dark, st, w, h):
     for i, d in enumerate(D.busy()[:nrows]):
         ry = yy + 30 + i * rowh
         if i % 2 == 0: box(p, (bx, ry - 4, bw, rowh), t["surf"])
-        text(p, bx + 12, ry + 2, fit(d["name"], fr, int(bw * .5) - 20), fr, ink, raw=True)
+        text(p, bx + 12, ry + (2 if _sub_word(d) else 6), fit(d["name"], fr, int(bw * .5) - 20), fr, ink, raw=True)      # one line: on the figures' line
         if _sub_word(d):
             text(p, bx + 12, ry + 21, _sub_word(d), font(st, FLOOR), t["muted"], raw=True)
         if d.get("unnamed"):
-            text(p, bx + 12 + tw_(d["name"], fr, True) + 8, ry + 4, "New", font(st, FLOOR, True), t["warn"])
+            text(p, bx + 12 + tw_(d["name"], fr, True) + 8, ry + (4 if _sub_word(d) else 8), "New", font(st, FLOOR, True), t["warn"])
         if d["state"] != "ACTIVE":
             text(p, bx + int(bw * .52), ry + 6, "idle" if D.live else "last seen", fv, t["muted"])
         text(p, bx + int(bw * .80), ry + 6, fmt_size(d["down"]), fv, ink, "r", raw=True)
@@ -1518,8 +1523,14 @@ def atlas(p, D, t, dark, st, w, h):
     # the first screen ends on a card boundary: when the page scrolls, the first plate grows to the foot of the viewport
     # (never a half-cut card under the action buttons); the next plate starts below the fold
     fill = (min(max(vh - y - 14, 0), 560) if vh and narrow and vh < _atlas_base(w) - 60 else 0)
+    dev_h = 24 + 44 + 3 * 34        # narrow: the Devices plate
     if narrow:
-        ph = max(270, fill); p1 = (m, y, w - 2 * m, ph)
+        ph = max(270, fill)
+        for hd, least in ((dev_h, 210), (dev_h - 34, 210), (dev_h - 34, 160)):      # a short window: the traffic plate gives up height so that devices are on the first screen
+            if vh and least <= vh - y - g - hd - 6 < ph:
+                ph, dev_h = int(vh - y - g - hd - 6), hd
+                break
+        p1 = (m, y, w - 2 * m, ph)
     else:
         dh_ = _atlas_dev_h(w)
         ph = max(216 if dh_ == ATLAS_DEV_H else 196, min(h - y - g - dh_ - 14, 560))     # both rows fit the first screen: no page scrollbar inside the parchment
@@ -1533,8 +1544,9 @@ def atlas(p, D, t, dark, st, w, h):
     if not D.live:
         said_ = T_("Last reading") + "   " + said_
     text(p, p1[0] + p1[2] - 22, p1[1] + 14, said_, num_font(st, 14, True, role="serif"), ink if D.live else t["muted"], "r", raw=True)
-    gy = p1[1] + 84; gh = p1[3] - 84 - 56
-    mid_est = mirror(p, (px, gy, pw_, gh), D, t, dark, st, line=1.75, fill=0, f=sans(T12), up_strip=True, legend_vals=False)      # the figures are in the plate's head
+    squat = narrow and p1[3] < 210      # a very low plate: the head's two figures stand for the legend
+    gy = p1[1] + (56 if squat else 84); gh = p1[3] - (56 + 36 if squat else 84 + 56)
+    mid_est = mirror(p, (px, gy, pw_, gh), D, t, dark, st, line=1.75, fill=0, f=sans(T12), up_strip=True, legend_vals=False, legend_on=not squat)      # the figures are in the plate's head
     # engraving: hatch under the trace only where data exists
     for k in range(1, 10):   # graticule ticks outside the neatline
         vline(p, px + pw_ * k / 10, gy - 4, gy, ink, 1, .5)
@@ -1543,7 +1555,7 @@ def atlas(p, D, t, dark, st, w, h):
     p.drawRect(QRectF(px, gy, pw_, mid_est - gy)); p.restore()
     # protocols plate
     if narrow:
-        p3 = (m, p1[1] + ph + g, w - 2 * m, 24 + 44 + 3 * 34); p2 = (m, p3[1] + p3[3] + g, w - 2 * m, 170)
+        p3 = (m, p1[1] + ph + g, w - 2 * m, dev_h); p2 = (m, p3[1] + p3[3] + g, w - 2 * m, 170)
     else:
         p2 = (p1[0] + p1[2] + g, y, w - m - (p1[0] + p1[2] + g), ph); p3y = y + ph + g
         p3 = (m, p3y, w - 2 * m, dh_)
@@ -1555,7 +1567,7 @@ def atlas(p, D, t, dark, st, w, h):
     paint_card(p, p3, st, t, "Devices", dark=dark)
     f = serif(T14); fm = QFontMetricsF(f); ncol = 2 if not narrow else 1
     cwid = (p3[2] - 44 - 32 * (ncol - 1)) / ncol
-    nrows = int((p3[3] - 64) // 34) if not narrow else 3
+    nrows = int((p3[3] - 64) // 34) if not narrow else 3 if dev_h == 24 + 44 + 3 * 34 else 2
     if len(D.busy()) > ncol * nrows and not narrow:      # the "N more" line has a row of its own: whole lines, descenders included, inside the card
         nrows = max(1, int((p3[3] - 64 - 24) // 34))
     devs = D.busy()[:ncol * nrows]
@@ -1657,7 +1669,8 @@ def scope(p, D, t, dark, st, w, h):
         strip = ((T_("1 device active") if _na == 1 else T_("%d devices active") % _na),
                  D.things_txt())      # the two speeds are the readouts right below
     sx = ix
-    for si, s in enumerate(strip):
+    cramped = bool(vh_) and narrow and vh_ < 600 and inner.y() + ih - (iy + 34 + 68) - 30 < 134      # long reasons over a low window: the trace keeps its height
+    for si, s in enumerate(() if cramped else strip):
         if si == len(strip) - 1:      # the last segment takes what is left, whole or elided (never cut by the panel edge)
             fn_, room = num_font(st, T14, True, role="mono"), max(40, ix + iw - sx - 16)
             if STATE.get("beginner") and tw_(s, fn_, True) > room and ": " in s:
@@ -1665,7 +1678,7 @@ def scope(p, D, t, dark, st, w, h):
             s = fit(s, fn_, room)
         sw_ = text(p, sx, iy, s, num_font(st, T14, True, role="mono"), t["text"], raw=True); sx += sw_ + 24
         if si < len(strip) - 1: vline(p, sx - 12, iy, iy + 18, t["border"], 1)      # 12 px of air on each side
-    iy += 34
+    iy += 0 if cramped else 34
     # gauges
     short = 0 < (STATE.get("vh") or 0) < 600      # a window under 800 px high: the dials become one line and the trace gets the height
     lead = 1.35      # Download leads: its column, dial and figure are this much larger than the other two
