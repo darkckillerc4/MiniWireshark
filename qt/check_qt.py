@@ -6005,8 +6005,8 @@ def q2_evicted(win):
     n4_look(win, "Sleek", "Light", []); win.resize(1440, 900); win.goto("packets"); pump(600)
     v = win.tabs["packets"]
     v.follow.setChecked(False)
+    d = v.model_.rows[0]                  # taken as it is picked: on a full list a live row can push it out during the pump
     v.table.selectRow(0); pump(100)
-    d = v.model_.rows[0]
     was, v.ctl.max_rows = v.ctl.max_rows, v.model_.rowCount()
     v.on_rows(list(v.model_.rows[-5:]))
     v.ctl.max_rows = was
@@ -6673,6 +6673,30 @@ def p2_scope_gutter(win):
                     fail(f"Scope/{w}x{h}/dash: the plot starts at {left:.0f}, under an axis figure that ends at {max(over):.0f}")
     finally:
         eng.nice_top, eng.text, eng.hover_plot = top, text, hover
+
+
+def r1_scope_sweep(win):
+    """The sweep that runs across Scope's chart when data arrives starts at the plot, not over the axis numbers."""
+    eng = qa.load_style_engine()
+    clock, line, hover = eng._clock, eng.vline, eng.hover_plot
+    xs, starts = [], []
+
+    def vl(p, x, y0, y1, col, *a, **k):
+        if a[:1] == (2,):
+            xs.append(x)
+        return line(p, x, y0, y1, col, *a, **k)
+    eng._clock, eng.vline = (lambda: (0.01, clock()[1])), vl
+    eng.hover_plot = lambda p, D, t, st_, rect, *a, **k: (starts.append(rect[0]), hover(p, D, t, st_, rect, *a, **k))[1]
+    try:
+        n4_look(win, "Scope", "Dark", [])
+        win.resize(1440, 900); win.goto("dash"); pump(400); del xs[:], starts[:]
+        win.tabs["dash"].canvas.grab()
+        if not xs or not starts:
+            fail("Scope/dash: no sweep or plot was painted, so nothing was checked")
+        elif min(xs) < min(starts):
+            fail(f"Scope/dash: the sweep runs at x={min(xs):.0f}, over the axis numbers (the plot starts at {min(starts):.0f})")
+    finally:
+        eng._clock, eng.vline, eng.hover_plot = clock, line, hover
 
 
 def p2_dial_word(win):
@@ -7869,7 +7893,7 @@ def r1_fields_snap(win):
         fail(f"Signal/1440x800/packets: the fields pane stays {d.viewport().height() % rh} px into a row")
 
 
-P1_CHECKS = [p1_security_first, p1_alerts_end, p1_packet_panes, r1_fields_snap]
+P1_CHECKS = [p1_security_first, p1_alerts_end, p1_packet_panes, r1_fields_snap, r1_scope_sweep]
 
 
 def p1_checks(win):

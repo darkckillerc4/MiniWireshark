@@ -1778,7 +1778,7 @@ def scope(p, D, t, dark, st, w, h):
     p.strokePath(trace(upl, D, D.sw(iw - gx_), linear=True), pen(t["s2"], 1.6, DASH))
     el, now = _clock()
     if el < .8 and not reduced_motion():
-        bx = ix + iw * (el / .8); vline(p, bx, iy, iy + th, t["accent"], 2, .8); _live(p, 33)
+        bx = ix + gx_ + (iw - gx_) * (el / .8); vline(p, bx, iy, iy + th, t["accent"], 2, .8); _live(p, 33)      # over the plot, never the axis numbers
     ul_ = up_title() + "  " + fmt_axis(UPTOP)      # the lower half: its name and its own top value, on a plate over the traces
     p.fillRect(QRectF(ix + 3, cen + UPTOP * usc - fh_ - 2, tw_(ul_, fa_, True) + 6, fh_ + 2), C(t["screen"]))
     text(p, ix + 6, cen + UPTOP * usc - fh_ - 1, ul_, fa_, t["muted"], raw=True)
