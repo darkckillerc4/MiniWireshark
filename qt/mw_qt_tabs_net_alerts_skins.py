@@ -127,6 +127,8 @@ class Sleek(Base):
         ink.e.paint_elevation(ink.p, r, ink.style, t, 1 if s else 0, 12, ink.dark)
         ink.rect(r, t["warn_bg"] if s and e["sev"] == "WARNING" else t["danger_bg"] if s else t["surf"],
                  t["select"] if st.sel else t["border"], 2 if st.sel else 1, 12)
+        if st.sel:                                    # a bar as well as the ring: a pale ring alone is 1.1:1 (hal-A-R2-03)
+            ink.rect(QRectF(r.x() + 1, r.y() + 8, 4, r.height() - 16), t["accent"], None, 1, 2)
         one = not s and not meta(e)                       # a one-line row: its mark and time sit level with the title
         cy = r.y() + (15 if one else 22)
         ink.chev(r.x() + 20, cy, e.get("open"), t["muted"]) if e.get("group") else ink.sev(r.x() + 14, cy, e["sev"])
@@ -572,6 +574,9 @@ class Phosphor(Base):
     m, gap, head_h, top, row = 22, 0, 28, 52, 26
 
     _beg = False
+
+    def top_of(self, board):                # a Beginner has no key hint: no empty line kept for it
+        return 8 if board.ctx.get("beg") else self.top
 
     def _tx(self):
         return words_w(14, True, "mono", True, 140) + 10 if self._beg else 76

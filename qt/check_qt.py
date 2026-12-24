@@ -3066,7 +3066,7 @@ def m2c_alert_checks(win):
         elif cp.x() < lp.x() + v.list.width() - 2:
             fail(f"{style} alerts: the detail is not a pane at the right")
         words = [b.text() for b in (v.ackb, v.review, card.ackb)]
-        if words[0] != mw.translate_text("Mark as seen") or words[1] != mw.translate_text("Newest warning") \
+        if words[0] != mw.translate_text("Mark as seen") or words[1] != mw.translate_text("Go to newest") \
                 or words[2] not in (mw.translate_text("Mark as seen"), mw.translate_text("Seen")):
             fail(f"{style} alerts: the buttons read {words}")
 
@@ -4675,7 +4675,43 @@ def n7_health_words(win):
         fail("Legacy/health: the sentence beside Run checks now breaks with room to spare")
 
 
-N7_CHECKS = [n7_health_words, n7_named_marks, n7_short_column, n7_painted_words, n7_map_room, n7_map_live, n7_share_bars, n7_share_closes, n7_menu_arrows, n7_studio_hosts, n7_alert_evidence, n7_scope_dials]
+def n7_alert_said_once(win):
+    """hal-A-R2-03, fed-A-R2-05, fed-C-10, fed-C-R2-05, uns-B-24, uxp-A-R2-04, uns-B-R2-06: the sheet says each thing
+    once and follows its list; the severity filter names itself."""
+    import mw_qt_tabs_net_alerts_skins as AS
+    n4_look(win, "Sleek", "Light", [])
+    win.resize(1440, 900); win.goto("alerts"); pump(700)
+    v = win.tabs["alerts"]
+    if "How sure" in v.card.sure.text() and "How sure MiniWireshark" in v.card.seen.text():
+        fail("Sleek/alerts: how sure is said twice on one card")
+    if v.sev.itemText(0) == "All" or v.review.text() == "Newest warning":
+        fail("alerts: the filter says only All, the button only Newest warning")
+    n4_look(win, "Sleek", "Light", [], True)
+    win.goto("alerts"); pump(600)
+    if v.card.sure.text():
+        fail("alerts: a Beginner reads a confidence grade")
+    n4_look(win, "", "Light", ["Old"])
+    win.resize(1440, 900); win.goto("alerts"); pump(600)
+    if AS.ROW_BUTTONS:
+        fail("Legacy/alerts: rows repeat the buttons the pane beside them holds")
+    n4_look(win, "Signal / Voltage", "Light", [])
+    win.resize(2560, 1440); win.goto("alerts"); pump(800)
+    gap = v.card.mapTo(v, v.card.rect().topLeft()).y() - v.list.mapTo(v, v.list.rect().topLeft()).y() - max(320, v.list.total)
+    if gap > 40:
+        fail(f"Signal/2560/alerts: {gap} px of nothing between the list and its sheet")
+    if "Phosphor" in AS.SKINS:
+        class B:
+            ctx = dict(beg=True)
+        if AS.SKINS["Phosphor"]().top_of(B()) > 16:
+            fail("Phosphor/beginner/alerts: an empty hint line is kept above the list")
+    n4_look(win, "Blueprint", "Light", [])
+    win.resize(1024, 700); win.goto("alerts"); pump(700)
+    if v.card.lay.verticalSpacing() < 10:
+        fail("Blueprint/alerts: the title touches the rule under it")
+    win.set_beginner(False)
+
+
+N7_CHECKS = [n7_alert_said_once, n7_health_words, n7_named_marks, n7_short_column, n7_painted_words, n7_map_room, n7_map_live, n7_share_bars, n7_share_closes, n7_menu_arrows, n7_studio_hosts, n7_alert_evidence, n7_scope_dials]
 
 
 def n7_checks(win):

@@ -37089,6 +37089,8 @@ Which programs use the network ¦ Quels programmes utilisent le réseau ¦ Qué 
 Full bar = busiest site (%d visits). ¦ Barre pleine = site le plus visité (%d visites). ¦ Barra llena = sitio más visitado (%d visitas).
 Full bar = busiest site (contacted %d times). ¦ Barre pleine = site le plus contacté (%d fois). ¦ Barra llena = sitio más contactado (%d veces).
 Busiest devices are larger and joined by a thicker line. ¦ Les appareils les plus actifs sont plus gros et reliés par un trait plus épais. ¦ Los dispositivos más activos son más grandes y se unen con una línea más gruesa.
+Go to newest ¦ Aller à la dernière ¦ Ir a la última
+All severities ¦ Toutes les gravités ¦ Todas las gravedades
 """
 
 I18N = {"fr": {}, "es": {}}
