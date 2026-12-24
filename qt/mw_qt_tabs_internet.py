@@ -65,9 +65,10 @@ class WebsitesView(NetView):
     def toolbar(self, fl):
         self.q = self.search(fl, "Search: site name", "Search websites")
         self.dev_combo(fl, "Who used it:")
-        self.src = self.combo(fl, "Seen via:", ["Any source", "DNS", "TLS SNI", "QUIC first packet", "HTTP Host"], "Seen via",
+        self.src = self.combo(fl, "Found by:", ["Any source", "DNS", "TLS SNI", "QUIC first packet", "HTTP Host"], "Found by",
                               shown=self.VIA, adv=True)
-        self.ev = self.combo(fl, "Evidence:", ["Any evidence", "Connected", "Looked up only", "Possibly"], "Evidence", adv=True)
+        self.ev = self.combo(fl, "Did it connect:", ["Any evidence", "Connected", "Looked up only", "Possibly"], "Did it connect",
+                             shown={"Any evidence": "Any"}, adv=True)
         self.enc = self.combo(fl, "Security:", ["Any", "Encrypted", "Not encrypted"], "Security", adv=True)
         self.cat = self.combo(fl, "Category:", ["Any category", "Advertising", "Analytics", "Tracking", "Social", "CDN",
                                                 "Content", "Uncategorised"], "Category", adv=True)

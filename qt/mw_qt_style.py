@@ -1175,9 +1175,10 @@ def _empty_art(p, cx, top, style, t):
             return
         pre = {"Root": "$ watch --live", "Phosphor": "> WAITING_"}[style]
         f = font(style, T18, True, role="mono"); x = cx - (tw_(pre, f, True) + 14) / 2
-        text(p, x, top + 2, pre, f, t["accent"], raw=True)
+        ink_ = t["muted"] if style == "Root" else t["accent"]      # Root's red is a problem or the main action: a waiting prompt is neither
+        text(p, x, top + 2, pre, f, ink_, raw=True)
         if int(time.monotonic() * 2) % 2 == 0 or reduced_motion():
-            p.fillRect(QRectF(x + tw_(pre, f, True) + 4, top + 4, 10, 20), C(t["accent"]))
+            p.fillRect(QRectF(x + tw_(pre, f, True) + 4, top + 4, 10, 20), C(ink_))
     elif style == "Scope":      # a flat trace: nothing has arrived yet
         box(p, (cx - 160, top + 1, 320, 64), None, t["border"], 1)
         for k in range(1, 8):

@@ -4621,6 +4621,21 @@ def n5_root_calm(win):
         fail("Root: the information colour is the red")
     if win.level_colour("notice") == win.theme.get("accent"):
         fail("Root: a note on the page head is red")
+    inks, was = {}, eng.text
+
+    def rec(p, x, y, s_, f, col, *a, **k):
+        inks[str(s_)] = col
+        return was(p, x, y, s_, f, col, *a, **k)
+    img = QtGui.QImage(600, 200, QtGui.QImage.Format_ARGB32_Premultiplied); q = QtGui.QPainter(img)
+    eng.text = rec
+    try:
+        eng.paint_empty(q, QtCore.QRectF(0, 0, 600, 200), "Root", t, "nodata", "No devices yet", "", False)
+    finally:
+        eng.text = was; q.end()
+    if not inks:
+        fail("Root: the idle prompt was not painted, so nothing was checked")
+    elif any(str(c).lower() == str(t["accent"]).lower() for c in inks.values()):
+        fail("Root: the idle prompt is red")
 
 
 def n5_swiss_calm(win):

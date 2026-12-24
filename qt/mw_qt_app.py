@@ -3967,7 +3967,7 @@ class Window(QtWidgets.QMainWindow):
             # sheet, Scope channel): Swiss's "X" read as a mark and Signal's
             # "XIII" counted nothing the navigation shows
             "Atlas": "" if self.beginner_mode else T("Plate") + f" {self._roman(n)}",
-            "Scope": "" if self.beginner_mode else "CH " + self._roman(n),
+            "Scope": "" if self.beginner_mode else f"CH{n}",      # one form, as the navigation writes it
             "Fiber": T("port") + f" {self._roman(n)}",
             "Blueprint": "" if self.beginner_mode else T("Sheet") + f" {self._roman(n)}/"
                          f"{self._roman(total)}",
