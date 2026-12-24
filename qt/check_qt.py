@@ -5022,7 +5022,23 @@ def q1_legacy_low(win):
     cfg.set("appearance.mode", "Modern")
 
 
-Q1_CHECKS = [q1_legacy_low]
+def q1_beginner_nav(win):
+    """usr-beg-R3-04, usr-beg-R3-11: in Root and Phosphor, Beginner, 1024, all ten views stand in the bar (no group tabs);
+    "What's this?" is a button in the header in every look, never only a menu entry."""
+    for style, theme, *ux in LOOKS:
+        if not style:
+            continue
+        n5_look(win, style, theme, ux, True, 1024, 700)
+        if not win.btn_explain.isVisible() or _visible_rect(win.btn_explain).width() < win.btn_explain.width():
+            fail(f"{style}/1024 Beginner: What's this? is not in the header")
+        if style in ("Root", "Phosphor"):
+            out = [n for n in win.visible_names() if n not in win.nav.buttons or not win.nav.buttons[n].isVisible()
+                   or _visible_rect(win.nav.buttons[n]).width() < win.nav.buttons[n].width()]
+            if out:
+                fail(f"{style}/1024 Beginner: views hidden behind group tabs or cut: {out}")
+
+
+Q1_CHECKS = [q1_legacy_low, q1_beginner_nav]
 
 
 def q1_checks(win):

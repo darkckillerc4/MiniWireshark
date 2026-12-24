@@ -1316,13 +1316,14 @@ class NavBar(QtWidgets.QFrame):
 
     # ---- building ------------------------------------------------------
     def set_form(self, kind, mark, names, captions=True, rows=1,
-                 joined=False, icons=True, tight=False):
+                 joined=False, icons=True, tight=False, bare=False):
         """kind: top / line / tmux (one row), side (a column); rows=2 is
         the narrow form of a bar (design §4): the four groups, then the
         shown group's views, every name whole: on one row (joined) when
         that fits, else the views on a second row."""
         self.kind, self.mark, self.rows = kind, mark, rows
         self.icons, self.tight = icons, tight
+        self.bare = bare          # no group dividers either: a terminal look's ten Beginner names on one row
         self.setProperty("navTight", tight)
         self.setProperty("mwStyle", self.win.style_name())
         self.joined = joined and rows == 2 and kind != "side"
@@ -1445,7 +1446,7 @@ class NavBar(QtWidgets.QFrame):
             gi = mw.tab_group_of(name)
             if rows == 2 and not side:
                 pass                              # the first row names it
-            elif gi != last and kind != "tmux":
+            elif gi != last and kind != "tmux" and not bare:
                 if side:
                     if captions:
                         row.addWidget(self._caption(gi))
@@ -1740,13 +1741,14 @@ class NavBar(QtWidgets.QFrame):
         if look in ("Root", "Phosphor"):
             beg = getattr(self.win, "beginner_mode", False)
             text = text if beg else text.lower()      # Beginner: sentence case as the label is written      # Beginner: words only, no numbers, brackets or key letters
+            pad = "" if getattr(self, "bare", False) else " "
             if look == "Root" and self.kind == "tmux" and not beg:
                 num = self.order.index(name) + 1 if name in self.order else index + 1
                 text = f"{num}:{text}" + ("*" if on else "")
             elif look == "Root":
-                text = (f"> {text}*" if on else f"  {text}") if not beg else f" {text} "
+                text = (f"> {text}*" if on else f"  {text}") if not beg else f"{pad}{text}{pad}"
             elif look == "Phosphor":
-                text = (f"> {text}" if on else f"  {text}") if not beg else f" {text} "
+                text = (f"> {text}" if on else f"  {text}") if not beg else f"{pad}{text}{pad}"
         if n:
             text += {"Root": f" ({n})", "Phosphor": f" [{n}]"}.get(
                 look, f"  {n}") if not getattr(self.win, "beginner_mode", False) else f"  {n}"
@@ -2997,8 +2999,10 @@ class Window(QtWidgets.QMainWindow):
             # without captions (the dividers stay); 8 px each side; only
             # then the two rows (design §4: the groups, then the shown
             # group's views, on one row when that fits)
+            flat = [dict(icons=False, captions=False, tight=True, bare=True)] \
+                if self.beginner_mode and self.style_name() in ("Root", "Phosphor") else []
             for form in (dict(icons=False), dict(icons=False, captions=False),
-                         dict(icons=False, captions=False, tight=True),
+                         dict(icons=False, captions=False, tight=True), *flat,
                          dict(rows=2, joined=True), dict(rows=2)):
                 if self.nav.need_width() <= room:
                     break
@@ -3242,15 +3246,17 @@ class Window(QtWidgets.QMainWindow):
         icons = False
         ov = self._chrome_level >= 1 and bool(self.style_name())
         self.btn_overflow.setVisible(ov)
-        self.btn_explain.setVisible(not ov)
+        keep_help = bool(getattr(self, "beginner_mode", False))      # the beginner's help button never goes into a menu
+        self.btn_explain.setVisible(not ov or keep_help)
         self.btn_settings.setVisible(not ov)
         self.overflow_menu.clear()
         self.overflow_menu.addAction(help_t,
                                      self.open_help)
-        ex = self.overflow_menu.addAction(T("What's this?"))
-        ex.setCheckable(True)
-        ex.setChecked(self.explain_on())
-        ex.toggled.connect(self.btn_explain.setChecked)
+        if not keep_help:
+            ex = self.overflow_menu.addAction(T("What's this?"))
+            ex.setCheckable(True)
+            ex.setChecked(self.explain_on())
+            ex.toggled.connect(self.btn_explain.setChecked)
         self.overflow_menu.addAction(set_t, self.open_settings)
         for b, text, icon in ((self.btn_help, help_t, "help"),
                               (self.btn_settings, set_t, "settings")):
