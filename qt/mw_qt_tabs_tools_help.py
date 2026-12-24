@@ -210,6 +210,8 @@ class QuickCard(QtWidgets.QAbstractButton):
         if self.compact and f in COMPACT_FORMS:
             lines = [self._short_lines(c, q) for q in (self, *self.peers) if q.width() > 100]     # side by side: one height
             return COMPACT_FORMS[f][0] + 18 * max([len(x) for x in lines] or [1])
+        if f == "vnode":            # the title's lines, the body's, and "Open" under them (fr: two and two, over each other)
+            return max(104, 52 + 19 * n(self.title, c.f(15, True), W - 34, 2) + 16 * n(self.body, c.f(12), W - 34, 2))
         if f == "ask":
             return 40 if n(self.title, c.f(13, True), W - 44, 2) == 1 else 58
         if f == "pill":
