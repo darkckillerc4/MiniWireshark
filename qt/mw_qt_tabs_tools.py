@@ -1188,6 +1188,8 @@ class DetailTree(QtWidgets.QTreeWidget):
                 self.setMaximumHeight(cap)
                 self.resize(self.width(), cap)
             self._snap_h = self.height()
+            if getattr(self, "peer", None) is not None:
+                self.peer.setMaximumHeight(self.height())
         finally:
             self._in_snap = False
 
@@ -2129,8 +2131,11 @@ class PacketsView(QtTab):
         self.split = top
         if short and mode in ("stack", "drawing"):       # the page head says "Packets": the line buys a row (M-175)
             f_tab.title = ""
-        self.fr_comb.title = "" if mode == "drawing" else T("Details and bytes")      # (the drawing's columns name themselves; the line buys a field row)
+        # (a window too short for it buys a field row with the title line; a tall one says what the two panes are, uns-B-R2-05)
+        self.fr_comb.title = "" if mode == "drawing" and self.win.height() < 860 else T("Details and bytes")
         self.fr_comb.restyle()
+        self.detail.peer = self.hex if mode == "drawing" else None      # one sheet: its two panes end on one line
+        self.hex.setMaximumHeight(16777215)
         self.detail.setStyleSheet("QTreeView::item { height: 18px; padding-top: 0; padding-bottom: 0; }" if short else "")
         self.detail.header().setVisible(not (mode == "drawing" or short))
         if short and mode == "rail":            # the page head says "packets"; the count sits beside the tabs

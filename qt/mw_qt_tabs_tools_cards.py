@@ -258,22 +258,27 @@ def tally(n):
 
 
 def big_mark(p, c, x, y, s_, sev, ink):
-    """The severity as one large shape in the slot a finding number used to fill (M-085): triangle = check this,
-    square = worth a look, circle with a tick = fine, circle with an i = good to know."""
+    """The severity as one large shape in the slot a finding number used to fill (M-085), the same shapes Alerts,
+    Health and Timeline use (hal-A-R2-06: a square read as Stop): filled triangle = check this, outlined triangle =
+    worth a look, circle with a tick = fine, circle with an i = good to know."""
     p.save()
     p.setRenderHint(QtGui.QPainter.Antialiasing)
     col = QtGui.QColor(ink)
     cx, cy, q = x + s_ / 2, y + s_ / 2, s_ / 2
     p.setPen(QtGui.QPen(col, 2.2))
     p.setBrush(Qt.NoBrush)
-    if sev == "danger":
+    if sev in ("danger", "warning"):
         path = QtGui.QPainterPath(QtCore.QPointF(cx, cy - q))
         path.lineTo(cx + q, cy + q * .82)
         path.lineTo(cx - q, cy + q * .82)
         path.closeSubpath()
-        p.fillPath(path, col)
-    elif sev == "warning":
-        p.fillRect(QRectF(cx - q * .72, cy - q * .72, q * 1.44, q * 1.44), col)
+        if sev == "danger":
+            p.fillPath(path, col)
+        else:
+            p.setPen(QtGui.QPen(col, 2.4, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+            p.drawPath(path)
+            p.drawLine(QtCore.QPointF(cx, cy - q * .2), QtCore.QPointF(cx, cy + q * .25))
+            p.drawPoint(QtCore.QPointF(cx, cy + q * .57))
     else:
         p.drawEllipse(QtCore.QPointF(cx, cy), q * .82, q * .82)
         if sev == "ok":
@@ -328,7 +333,11 @@ def k_atlas(c, p, r, it, m, sp, sel):
         c.eng.box(p, r, t["select"])
     c.eng.vline(p, r.x() + 92, r.y(), r.bottom(), t["text"], 1)
     c.eng.vline(p, r.x() + 95, r.y(), r.bottom(), t["text"], 1)
-    big_mark(p, c, r.x() + 48, r.y() + 12, 28, it["sev"], t["text"])      # an engraved mark in the margin, no second numbering (M-228)
+    worry = it["sev"] in ("warning", "danger")
+    ink = (t["warn"] if it["sev"] == "warning" else t["danger"]) if worry else t["text"]
+    if worry:                                                             # the ochre outline round what needs a look (hal-A-R2-06)
+        c.eng.box(p, QRectF(r.x() + 42, r.y() + 8, 40, 38), None, ink, 1)
+    big_mark(p, c, r.x() + 48, r.y() + 12, 28, it["sev"], ink)      # an engraved mark in the margin, no second numbering (M-228)
     c.eng.hline(p, r.x() + 98, r.right() - 16, r.bottom() - .5, t["border"], 1, dash=[1, 3])
     draw_text(c, p, r, it, m, sp)
     f = c.serif(14)
@@ -546,7 +555,7 @@ def hero(c, p, r, it, sel, hov, row):
         tx(c, p, r.x() + 20, r.y() + 22, T("%d checks") % sum(n.values()), c.f(13, True), t["muted"])
         sev_cells(c, p, QRectF(r.x() + 20, r.y() + 40, min(560, r.width() - 40), 14), n)
         x = r.x() + 20                                   # each count behind a dot in its cells' colour: the key (usr-adv-12)
-        for k, lbl in (("ok", "Fine"), ("warning", "Worth a look"), ("danger", "Check this"), ("info", "Good to know")):
+        for k, lbl in (("danger", "Check this"), ("warning", "Worth a look"), ("info", "Good to know"), ("ok", "Fine")):   # the cells' order
             if k != "info" or n[k]:
                 words = "%d %s" % (n[k], T(lbl).lower())
                 e.dot(p, x + 5, r.y() + 74, 5, t["good"] if k == "ok" else sev_col(c, k))
@@ -574,7 +583,7 @@ def hero(c, p, r, it, sel, hov, row):
                 tx(c, p, x, y0 + 58 + 14 * j, ln, c.f(12, True), t["muted"], 126)
             e.dot(p, x + 10, y0 + 8, 3, cc)
             x += 134
-        tx(c, p, x + 10, y0 + 22, head, c.f(16, True), t["text"], r.right() - x - 30)
+        # (the page head over it says the count: not twice, hal-B-06)
     elif st == "Swiss":
         e.hline(p, r.x() + 8, r.right() - 8, r.y() + 2, t["text"], 3)
         tx(c, p, r.x() + 16, r.y() + 34, head, c.disp(24), t["text"], r.width() - 32)

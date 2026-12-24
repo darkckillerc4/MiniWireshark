@@ -4593,8 +4593,35 @@ def n6_toolbar_words(win):
         fail("Sleek/packets: the pick-a-packet hint is printed under the header that already says it")
 
 
+def n6_security_marks(win):
+    """hal-A-R2-06: "worth a look" is a triangle as on Alerts, never a square; hal-B-06: Studio says the count once;
+    uns-B-R2-08: Fiber's key runs in the order of its cells."""
+    cm = sys.modules["mw_qt_tabs_tools_cards"]
+    im = QtGui.QImage(60, 60, QtGui.QImage.Format_ARGB32)
+    im.fill(QtGui.QColor("white"))
+    p = QtGui.QPainter(im)
+    cm.big_mark(p, None, 10, 10, 40, "warning", "#000000")
+    p.end()
+    if QtGui.QColor(im.pixel(17, 17)).lightness() < 128:
+        fail("security: the mark for worth a look fills a square's corner: it reads as Stop (hal-A-R2-06)")
+    for style, theme in (("Studio", "Dark"), ("Fiber", "Dark")):
+        n4_look(win, style, theme, [])
+        win.resize(1440, 900); win.goto("security"); pump(700)
+        v = win.tabs["security"]
+        said = n6_painted(v.text.viewport())
+        here = v.text.pm.items[0]["headline"]
+        if style == "Studio" and here in said:
+            fail(f"Studio/security: the counter card repeats the page head: {here!r}")
+        if style == "Fiber":
+            keys = [next((i for i, x in enumerate(said) if x.endswith(" " + w.lower())), -1) for w in
+                    ("Check this", "Worth a look", "Good to know", "Fine")]
+            keys = [i for i in keys if i >= 0]
+            if keys != sorted(keys):
+                fail(f"Fiber/security: the key is in another order than the cells: {said[:6]}")
+
+
 N6_CHECKS = [n6_idle_packets, n6_security_says, n6_help_layout, n6_filter_rows, n6_root_flags, n6_timeline_words, n6_time_axes, n6_packet_names,
-             n6_small_help, n6_whole_findings, n6_sources, n6_toolbar_words]
+             n6_small_help, n6_whole_findings, n6_sources, n6_toolbar_words, n6_security_marks]
 
 
 def n6_checks(win):
