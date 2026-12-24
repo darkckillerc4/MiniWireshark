@@ -5563,7 +5563,30 @@ def q2_ring(win):
             fail(f"ring {st}:{th}: the figure has no word for what it counts {said[:6]}")
 
 
-Q2_CHECKS = [q2_ring, q2_security, q2_packets, q2_help, q2_bar, q2_evicted, q2_sources]
+def q2_tiny(win):
+    """880x560 (1366x768 at 150%): the Sources list and its button never overlap, the Timeline shows whole events."""
+    for st, th, ux in q2_looks(win):
+        name = f"880 {st or 'Legacy'}:{th}"
+        n4_look(win, st, th, ux); win.resize(880, 560); win.goto("sources"); pump(900)
+        v = win.tabs["sources"]
+
+        def box(x):
+            return QtCore.QRect(x.mapTo(v, QtCore.QPoint(0, 0)), x.size())
+        for other in (v.classic_btn, v.recon_frame):
+            if other.isVisibleTo(v) and box(v.tree).intersects(box(other)):
+                fail(f"{name}: the source list lies under {other.objectName() or type(other).__name__}")
+        if box(v.classic_btn).bottom() > v.height():
+            fail(f"{name}: the button is off the page")
+        win.goto("timeline"); pump(900)
+        v = win.tabs["timeline"]
+        if v.tree.pm.rowCount():
+            first = v.tree.item_h(v.tree.pm.items[0])
+            have = v.tree.viewport().height()
+            if have < min(first * 2, 60):
+                fail(f"{name}: the events get {have} px (a row is {first})")
+
+
+Q2_CHECKS = [q2_tiny, q2_ring, q2_security, q2_packets, q2_help, q2_bar, q2_evicted, q2_sources]
 
 
 def q2_checks(win):

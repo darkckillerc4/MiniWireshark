@@ -794,6 +794,8 @@ class TimelineView(QtTab):
         flow = self.bar.flow
         cells = [flow.itemAt(i).widget() for i in range(flow.count())]
         cells = [w for w in cells if w is not None and not w.isHidden()]
+        self.intro.setVisible(self.win.height() >= 640)     # the smallest windows give the height to the events
+        self.strip.sync()
         self.intro.ensurePolished()
         self.intro.setMaximumWidth(self.intro.fontMetrics().horizontalAdvance(self.intro.text()) + 8)     # (uns-C-R2-02)
         # where no step fits (a narrow window), two rows at full size beat two rows of squeezed boxes
@@ -940,7 +942,7 @@ class Strip(QtWidgets.QWidget):
     def sync(self):
         d = self.compute()
         self.data = d
-        self.setVisible(d is not None)
+        self.setVisible(d is not None and self.view.win.height() >= 640)     # the smallest windows: whole rows before the chart
         self.update()
 
     def compute(self):
@@ -2821,6 +2823,9 @@ class SourcesView(QtTab):
             shape = "Root short"
         if form == "Atlas" and 0 < self.height() < 640:
             shape = "Atlas short"
+        tiny = self.win.height() < 640
+        if tiny:                # the list says each source's facts itself, so the "About" card gives way
+            shape = "tiny"
         # Studio draws a card 12 px inside its frame: the register starts where the bus's card does (fed-B-16)
         self.listbox.layout().setContentsMargins(0, 12 if form == "Studio" else 0, 0, 0)
         if form != self._form or shape != self._shape:
@@ -2828,9 +2833,9 @@ class SourcesView(QtTab):
             h.compose(self.stage, self.parts, h.SRC_FORMS[shape])
             if getattr(self, "rows_", None):
                 self._about()
-        self.detail_frame.setVisible(form in h.SRC_ABOUT)
-        w = h.SRC_W.get(form, 0)
-        self.recon_frame.setMinimumWidth(280 if shape in ("Swiss", "Atlas") else 0)      # "Reported vs observed" whole in fr/es
+        self.detail_frame.setVisible(form in h.SRC_ABOUT and not tiny)
+        w = 0 if tiny else h.SRC_W.get(form, 0)
+        self.recon_frame.setMinimumWidth(240 if tiny else 280 if shape in ("Swiss", "Atlas") else 0)      # "Reported vs observed" whole in fr/es
         self.detail_frame.setMinimumWidth(w)
         self.detail_frame.setMaximumWidth(w or 16777215)
         c = sk().ctx(self.win)                  # the check reads in the look's own type, never a second system
@@ -2842,7 +2847,7 @@ class SourcesView(QtTab):
         self.recon.document().setDefaultFont(f)
         self.recon.setStyleSheet("QTextBrowser { border:0; background:transparent; }")
         self.detail_frame.setMinimumHeight(150)         # its text scrolls: a short window shrinks the card, never lets it ride over the list
-        self.joins.setVisible(form == "Fiber")
+        self.joins.setVisible(form == "Fiber" and not tiny)
 
     def _about(self):
         """The selected source in plain words (Sleek's right-hand pane)."""
@@ -2976,6 +2981,8 @@ class SourcesView(QtTab):
             room = self.stage.height() - self.recon_frame.sizeHint().height() - 64
             least = min(least, max(first + self.tree.head_h() + 4, room))
         self.tree.setMinimumHeight(full if self.height() >= 480 and full <= self.height() * .45 else least)
+        if self.win.height() < 640:         # the list scrolls in what is left: its button never lies over it
+            self.tree.setMinimumHeight(min(full, 60))
         self.tree.want_h = full
         self.tree.updateGeometry()
         doc = self.recon.document()
