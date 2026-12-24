@@ -4620,8 +4620,19 @@ def n6_security_marks(win):
                 fail(f"Fiber/security: the key is in another order than the cells: {said[:6]}")
 
 
+def n6_sheet_panes(win):
+    """uns-B-R2-05: Blueprint's fields and bytes are one titled sheet and end on one line."""
+    n4_look(win, "Blueprint", "Light", [])
+    win.resize(1440, 900); win.goto("packets"); pump(1500)
+    v = win.tabs["packets"]
+    if not v.fr_comb.title:
+        fail("Blueprint/1440/packets: the fields and bytes have no title")
+    if abs(v.detail.height() - v.hex.height()) > 3:
+        fail(f"Blueprint/1440/packets: the fields pane is {v.detail.height()} px high, the bytes pane {v.hex.height()}")
+
+
 N6_CHECKS = [n6_idle_packets, n6_security_says, n6_help_layout, n6_filter_rows, n6_root_flags, n6_timeline_words, n6_time_axes, n6_packet_names,
-             n6_small_help, n6_whole_findings, n6_sources, n6_toolbar_words, n6_security_marks]
+             n6_small_help, n6_whole_findings, n6_sources, n6_toolbar_words, n6_security_marks, n6_sheet_panes]
 
 
 def n6_checks(win):
