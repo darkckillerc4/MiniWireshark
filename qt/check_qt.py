@@ -6546,6 +6546,12 @@ def n7_health_words(win):
     n = win.tabs["health"].note
     if n.text() and n.height() > n.fontMetrics().height() * 1.6:
         fail("Legacy/health: the sentence beside Run checks now breaks with room to spare")
+    v = win.tabs["health"]
+    want = v.note.minimumWidth()
+    v.note.setMinimumWidth(420)                      # the words set before the page had its width: a resize fits them again
+    QtWidgets.QApplication.sendEvent(v, QtGui.QResizeEvent(v.size(), QtCore.QSize(500, v.height())))
+    if v.note.minimumWidth() < want:
+        fail("Legacy/health: the sentence beside Run checks now is not fitted again when the page gets its width")
 
 
 def n7_alert_said_once(win):

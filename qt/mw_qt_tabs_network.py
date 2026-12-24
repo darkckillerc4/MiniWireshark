@@ -327,6 +327,15 @@ class HealthView(QtTab):
         self.app = CoreApp(self.win)
         self._sig = None; self._open = False; self._why = ""
 
+    def _fit_note(self):
+        self.note.ensurePolished()                  # the look's own font, or a sentence breaks with room to spare
+        room = max(420, self.width() - self.run.sizeHint().width() - 80)
+        self.note.setMinimumWidth(max(420, min(room, self.note.fontMetrics().horizontalAdvance(self.note.text()) + 12)))
+
+    def resizeEvent(self, ev):
+        super().resizeEvent(ev)
+        self._fit_note()      # also when the page gets its width after the words were set
+
     def _toggle(self, _k):
         self._open = not self._open
         self._sig = None; self.refresh()
@@ -355,9 +364,7 @@ class HealthView(QtTab):
         self.run.setEnabled(not self._why)
         self.run.setToolTip(self._why or T("Check the router, DNS and the Internet now (a few tiny test connections)."))
         self.note.setText(self._why or (T(note) if note else ""))
-        self.note.ensurePolished()                  # the look's own font, or a sentence breaks with room to spare
-        room = max(420, self.width() - self.run.sizeHint().width() - 80)
-        self.note.setMinimumWidth(max(420, min(room, self.note.fontMetrics().horizontalAdvance(self.note.text()) + 12)))
+        self._fit_note()
         rows = [(k, self.SEV.get(st, "unknown"), txt_) for k, (st, txt_) in res.items() if k in labels and k != "overall"]
         live = self.win.is_live() if hasattr(self.win, "is_live") else True
         age = getattr(self.win, "last_reading_age", None)
