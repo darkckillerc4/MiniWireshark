@@ -1150,7 +1150,7 @@ class DetailTree(QtWidgets.QTreeWidget):
     def resizeEvent(self, ev):
         super().resizeEvent(ev)
         w = ev.size().width()
-        self.setColumnWidth(0, int(max(120, min(260, w * .46))))
+        self.setColumnWidth(0, int(max(120, min(150, w * .54), min(260, w * .46))))
         if self.isVisible() and not getattr(self, "_in_snap", False) and self.maximumHeight() == 16777215:
             self._snap()        # a pane that was just given a height ends on a whole row at once, not a tick later
 
@@ -1846,7 +1846,7 @@ class PacketsView(QtTab):
     def _first_sizes(self):
         """The panes open 55/45 (list over details), never a 190 px strip; the user's drag is kept after that."""
         sp = self.split
-        if sp is None or getattr(self, "_sized", True) or sp.height() < 240 or sp.width() < 400:
+        if sp is None or getattr(self, "_sized", True) or sp.height() < (100 if getattr(self, "_tiny_now", False) else 240) or sp.width() < 400:
             return
         self._sized = True
         W, H = sp.width(), sp.height()
@@ -1874,16 +1874,18 @@ class PacketsView(QtTab):
             if isinstance(sp.widget(1), QtWidgets.QSplitter):
                 sp.widget(1).setSizes([int(W * .45), int(W * .55)])
         elif mode == "log":
-            sp.setSizes([int(H * .5), int(H * .5)])
-            sp.widget(1).setSizes([int(W * .45), int(W * .55)])
+            k = .6 if self._tiny_now else .5        # 880x560: a second packet before a third field
+            sp.setSizes([int(H * k), int(H * (1 - k))])
+            if isinstance(sp.widget(1), QtWidgets.QSplitter):
+                sp.widget(1).setSizes([int(W * .45), int(W * .55)])
         elif mode in ("tabs", "comb"):
             sp.setSizes([int(H * .58), int(H * .42)])
             if mode == "comb":
                 self.comb_split.setSizes([int(W * .45), int(W * .55)])
         elif mode == "mail":
-            k = .6 if W < 1100 else .45 if self._tier_now == "short" else .4      # narrow: both names whole in the list
+            k = .63 if self._tiny_now else .6 if W < 1100 else .45 if self._tier_now == "short" else .4   # narrow: both names whole in the list
             sp.setSizes([int(W * k), int(W * (1 - k))])
-            if self._tier_now == "short":
+            if self._tier_now == "short" and isinstance(sp.widget(1), QtWidgets.QSplitter):
                 sp.widget(1).setSizes([1, H])       # the header card at its own height, the rest to the tabs
         elif mode == "board":
             k = .55 if self._tier_now == "short" else .6
@@ -1989,7 +1991,8 @@ class PacketsView(QtTab):
             self.frames[2].setMinimumWidth(360 if narrow else 500)
             self._sized = False
             QtCore.QTimer.singleShot(0, self._first_sizes)
-        if self.split is not None and (self._tier() != getattr(self, "_tier_now", "") or self._wide() != getattr(self, "_wide_now", False)):
+        if self.split is not None and (self._tier() != getattr(self, "_tier_now", "") or self._wide() != getattr(self, "_wide_now", False)
+                                       or (self.win.height() < 640) != getattr(self, "_tiny_now", False)):
             self._relayout()
             self._table_mode(self._mode)
             self._frame_margins()
@@ -2003,11 +2006,11 @@ class PacketsView(QtTab):
     def _relayout(self):
         """Each look arranges the three panes its own way."""
         mode, tier = self.LAYOUT.get(self.win.style_name(), "stack"), self._tier()
-        wide = self._wide()
-        if (getattr(self, "_mode", None) == mode and self.split is not None and tier == getattr(self, "_tier_now", "")
+        wide, tiny = self._wide(), self.win.height() < 640
+        if (tiny == getattr(self, "_tiny_now", False) and getattr(self, "_mode", None) == mode and self.split is not None and tier == getattr(self, "_tier_now", "")
                 and wide == getattr(self, "_wide_now", False)):
             return
-        self._mode, self._tier_now, self._wide_now = mode, tier, wide
+        self._mode, self._tier_now, self._wide_now, self._tiny_now = mode, tier, wide, tiny
         short = tier == "short"
         # a short window never gives the bytes less than six lines (M-147: Scope's strip left them 2 px short)
         self._hex_floor()
@@ -2031,7 +2034,7 @@ class PacketsView(QtTab):
             old_desk.deleteLater()
             self._desk = None
         st_ = self.win.style_name()
-        f_tab.title = "" if st_ == "Swiss" else T("Captured packets") if st_ == "Atlas" else T("Packets")   # the page head already says it (M-175)
+        f_tab.title = "" if st_ == "Swiss" or (tiny and mode == "log") else T("Captured packets") if st_ == "Atlas" else T("Packets")   # the page head already says it (M-175)
         self.apply_btn.setStyleSheet("QPushButton { border:1px solid %s; min-height:26px; max-height:26px; padding:0 12px; text-decoration:none; }"
                                      % self.win.tok("muted") if st_ in ("Atlas", "Swiss") else "")      # a button, not an underlined word
         quiet_head(self, "Every packet, with its fields and bytes.")
@@ -2057,7 +2060,14 @@ class PacketsView(QtTab):
         self.lab_det.setVisible(not short)
         self.lab_hex.setVisible(not short)
         self.ticket.set_strip(short and mode == "board")
-        if mode == "mail" and short:            # the header card over one box with two tabs: both panes keep six rows
+        if mode in ("mail", "log") and tiny:    # 880x560: one box with two tabs; a header card or a second column was cut to pieces
+            self.tabs_w.addTab(f_det.inner, T("Details"))
+            self.tabs_w.addTab(f_hex.inner, T("Bytes"))
+            self.fr_tabs.show()
+            top = sp(V if mode == "log" else H, f_tab, self.fr_tabs)
+            top.setStretchFactor(0, 1)
+            top.setStretchFactor(1, 1)
+        elif mode == "mail" and short:            # the header card over one box with two tabs: both panes keep six rows
             self.tabs_w.addTab(f_det.inner, T("Details"))
             self.tabs_w.addTab(f_hex.inner, T("Bytes"))
             self.fr_read.show()

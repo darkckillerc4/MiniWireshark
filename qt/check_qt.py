@@ -5428,8 +5428,9 @@ def q2_packets(win):
             t, m = v.table, v.model_
             row = max(0, m.rowCount() - 4)
             t.selectRow(row); t.scrollTo(m.index(row, 0)); pump(700)
-            y = t.rowViewportPosition(row)
-            if not 0 <= y <= t.viewport().height() - t.rowHeight(row) + 1:
+            cur = t.currentIndex().row()        # (a full list drops its oldest rows: the packet keeps its mark, not its number)
+            y = t.rowViewportPosition(cur)
+            if cur >= 0 and not 0 <= y <= t.viewport().height() - t.rowHeight(cur) + 1:
                 fail(f"{name} {w}x{h}: the selected packet is out of view (at {y} of {t.viewport().height()})")
             if w != 1024:
                 continue
@@ -5577,6 +5578,16 @@ def q2_tiny(win):
                 fail(f"{name}: the source list lies under {other.objectName() or type(other).__name__}")
         if box(v.classic_btn).bottom() > v.height():
             fail(f"{name}: the button is off the page")
+        win.goto("packets"); pump(1200)
+        v = win.tabs["packets"]
+        if v.detail.isVisibleTo(v) and v.hex.isVisibleTo(v) and box(v.detail).intersects(box(v.hex)):
+            fail(f"{name}: fields and bytes lie over each other")
+        if v.detail.isVisibleTo(v) and v.detail.width() < 220:
+            fail(f"{name}: the fields get {v.detail.width()} px")
+        if v.summary.isVisibleTo(v) and v.summary.visibleRegion().boundingRect().height() < v.summary.height():
+            fail(f"{name}: the selected packet's card is cut")
+        if v.table.viewport().height() < v.table.verticalHeader().defaultSectionSize():
+            fail(f"{name}: no whole packet row")
         win.goto("timeline"); pump(900)
         v = win.tabs["timeline"]
         if v.tree.pm.rowCount():
