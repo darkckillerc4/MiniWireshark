@@ -6089,7 +6089,32 @@ def q3_map_small(win):
         fails[had:] = [f_ for f_ in fails[had:] if "scroll area" not in f_]      # the fold of a drawing that scrolls
 
 
-Q3_CHECKS = [q3_open, q3_alerts_small, q3_map_small]
+def q3_map_words(win):
+    """dvz-C-R3-03/04, usr-beg-R3-05, hal-C-R3-02: a NAS is not smart home; off looks off; "lines are logical" only over
+    lines; Root's flagged rows keep their words."""
+    import mw_qt_tabs_net_map as maps
+    if maps.GROUPS.get("nas") != "storage" or maps.GROUPS.get("unknown", "other") != "other":
+        fail(f"map groups: nas={maps.GROUPS.get('nas')!r}")
+    for style, theme, *ux in LOOKS:
+        n4_look(win, style, theme, ux)
+        tag = f"{style or 'Legacy'}/map"
+        said = {}; orig = win.set_head
+        win.set_head = lambda key, title, msg="", *a: (said.__setitem__(key, str(msg)), orig(key, title, msg, *a))[1]
+        try:
+            win.resize(1024, 700); win.goto("dash"); pump(100); win.goto("map"); pump(700)
+            win.tabs["map"].reset(); win.tabs["map"].refresh(); pump(100)
+        finally:
+            del win.set_head
+        lines = maps.T("Lines are logical: they show who uses the router, not the cables.")
+        if win.tabs["map"].canvas.nodes and (" ".join(lines.split()) in " ".join(said.get("map", "").split())) == (style == "Root"):
+            fail(f"{tag}: the lines sentence is {'said over a list' if style == 'Root' else 'missing'}: {said.get('map')!r}")
+        win.goto("health"); pump(500)
+        run = win.tabs["health"].run; css = run.styleSheet()
+        if not run.isEnabled() and not ("dashed" in css and "color:" in css):
+            fail(f"{tag}: the disabled Run checks now is not drawn as off: {css!r}")
+
+
+Q3_CHECKS = [q3_open, q3_alerts_small, q3_map_small, q3_map_words]
 
 
 def q3_checks(win):

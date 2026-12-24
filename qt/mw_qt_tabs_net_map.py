@@ -721,16 +721,26 @@ class Root(M):
         return {"iot": T("Smart-home"), "tv": T("TV"), "computer": T("Computer"), "phone": T("Phone"), "printer": T("Printer"),
                 "camera": T("Camera"), "nas": "NAS", "storage": "NAS", "server": T("Server"), "other": T("Other")}.get(k, k)
 
-    def cols(self):
-        """x of the TYPE, STATE, MOVED columns and the share bar: the data sits right of the tree, like `ls -l`."""
+    def body(self, n):
+        """(the row's words, its offline and alert flags as they are written)."""
+        name = ("%s %s" % ({"H": "\u25cf", "M": "\u25d0", "L": "\u25cb"}.get(n["letter"], "?"), n["label"]) if self.beg else "[%s] %s" % (n["letter"], n["label"].lower()))
+        return name + (("  " + T("Needs a look") if self.beg else "  !! " + T("open alert")) if n["alert"] else "") + (
+            ("  " if self.beg else "  (") + T("offline") + ("" if self.beg else ")") if n["hollow"] else "")
+
+    def cols(self, ink):
+        """x of the TYPE, STATE, MOVED columns and the share bar: the data sits right of the tree, like `ls -l`.
+        They start right of the longest flagged row, so what "!!" means is never cut (hal-C-R3-02)."""
         W = getattr(self, "W", 1000)
         x0 = max(430, min(W * .42, 620))
+        lead = 56 + 8 if self.beg else 24 + ink.tw("    |-- ", 14, False, "mono")
+        need = max([lead + ink.tw(self.body(l[2]), 14, True, "mono") + 16 for l in self.lines if l[2] and l[2]["alert"]] + [0])
+        x0 = max(x0, min(need, W - 462))
         return x0, x0 + 150, x0 + 262, x0 + 342, max(110, min(W - x0 - 412, 420))
 
     def router(self, ink, r):
         t = ink.t
         ink.tx(24, 34, T("Devices on your network") if self.beg else "$ tree --net lan", 14, t["muted"], True, "mono")
-        c = self.cols()
+        c = self.cols(ink)
         cw = (lambda w: w.capitalize()) if self.beg else (lambda w: w)
         ink.tx(c[0], 34, cw(T("type")), 14, t["muted"], False, "mono"); ink.tx(c[1], 34, cw(T("state")), 14, t["muted"], False, "mono")
         ink.tx(c[3] - 20, 34, cw(T("moved")), 14, t["muted"], False, "mono", align="r"); ink.tx(c[3], 34, cw(T("share")), 14, t["muted"], False, "mono")
@@ -781,12 +791,12 @@ class Root(M):
         grp_last = not any(l[0] == 1 for l in self.lines[idx + 1:])
         pre = "" if self.beg else ("    " if grp_last else "|   ") + ("`-- " if last else "|-- ")
         col = t["danger"] if n["alert"] else t["muted"] if n["hollow"] else t["text"]
-        body = ("%s %s" % ({"H": "\u25cf", "M": "\u25d0", "L": "\u25cb"}.get(n["letter"], "?"), n["label"]) if self.beg else "[%s] %s" % (n["letter"], n["label"].lower())) + (("  " + T("Needs a look") if self.beg else "  !! " + T("open alert")) if n["alert"] else "") + (("  " if self.beg else "  (") + T("offline") + ("" if self.beg else ")") if n["hollow"] else "")
+        body = self.body(n)
         w0 = ink.tw(pre, 14, False, "mono")
         if sel:
             ink.rect(QRectF(x - 4, y - 1, w0 + ink.tw(body, 14, False, "mono") + 12, 22), t["text"]); col = t["bg"]
         ink.tx(x, y, pre, 14, t["muted"] if not sel else t["bg"], False, "mono")
-        c = self.cols()
+        c = self.cols(ink)
         room = max(120, c[0] - x - w0 - 16)
         if n["alert"] and ink.tw(body, 14, True, "mono") > room:          # the mark stays, the two words give way
             body = body.replace("  !! " + T("open alert"), "  !!")
