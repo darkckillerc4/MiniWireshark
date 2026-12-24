@@ -1213,9 +1213,8 @@ def _empty_art(p, cx, top, style, t):
             p.setPen(pen(t["muted"], 1.5)); p.drawEllipse(QPointF(cx + dx, top + 32 + dy), 4, 4)
         p.setBrush(C(t["surf"])); p.setPen(pen(t["muted"], 2)); p.drawEllipse(hub, 11, 11)
     elif style == "Studio":         # a level meter at zero, left and right
-        for row, ch in enumerate(("L", "R")):
+        for row in range(2):      # no "L"/"R": nothing in a network is left or right (hal-B-R3-03)
             y = top + 10 + row * 26
-            text(p, cx - 178, y + 1, ch, font(style, FLOOR, True), t["muted"], raw=True)
             for k in range(28):
                 box(p, (cx - 160 + k * 12, y, 9, 18), None, t["border"] if k else t["muted"], 1)
     else:
@@ -1807,7 +1806,7 @@ def fiber(p, D, t, dark, st, w, h):
     y += 20
     g = 16
     low = narrow and 0 < (STATE.get("vh") or 0) < 600      # a short window: one node fewer, so nothing stands under the fade at the foot
-    th = (262 if low else 300) if narrow else max(300, h - y - 28 - g - 108)        # fills the viewport; the KPI row ends above the bar, never under it
+    th = (262 if low else 300) if narrow else max(300, h - y - 28 - g - 56)        # fills the viewport; the figures' line ends above the bar, never under it
     tw0 = w - 2 * m if narrow else int((w - 2 * m) * .62)
     box_ = (m, y, tw0, th)
     paint_card(p, box_, st, t, "Your network", dark=dark)
@@ -1885,18 +1884,19 @@ def fiber(p, D, t, dark, st, w, h):
     stat(p, sx + 20 + (sw_ - 40) / 2, sy + 44, "Upload", v2, u2, st, t, 24, num_col=t["s2"])
     ax_ = max(56, int(tw_(fmt_axis(D.top), font(st, T12)) + 30))      # the axis number sits whole inside the card, off its edge
     mirror(p, (sx + ax_, sy + 150, sw_ - ax_ - 20, sh - 150 - 50), D, t, dark, st, line=2.5, fill=.30, under=True, up_strip=True)
-    # bottom row of KPIs
+    # three short figures on one slim line: three cards of one number each were four fifths blank (uns-B-R3-10)
     by = (sy + sh + g) if narrow else (y + th + g)
-    kw = (w - 2 * m - 2 * g) / 3
-    for i, (lab, val, sub) in enumerate((("Devices online", str(D.active()), T_("%d seen") % len(D.devices)), (pk_stat(D)[0], pk_stat(D)[1], ""), ("Busiest second", fmt_rate(D.max), ""))):
-        r = (m + i * (kw + g), by, kw, 108 if not narrow else 100)
-        paint_card(p, r, st, t, None, dark=dark)
-        a_, b_ = (val.split(" ", 1) + [""])[:2]
-        stat(p, r[0] + 28, r[1] + 18, lab, a_, b_, st, t, 24)
+    kw = (w - 2 * m) / 3
+    paint_card(p, (m, by, w - 2 * m, 56), st, t, None, dark=dark)
+    for i, (lab, val) in enumerate((("Devices online", str(D.active())), (pk_stat(D)[0], pk_stat(D)[1]), ("Busiest second", fmt_rate(D.max)))):
+        x0 = m + i * kw + 24
+        lw_ = text(p, x0, by + 20, lab, font(st, T14), t["muted"])
+        fv = num_font(st, T18, True)
+        text(p, x0 + lw_ + 12, by + 17, fit(val, fv, kw - lw_ - 48), fv, t["text"], raw=True)
 
 
 def need_fiber(w):
-    return (16 + 90 + 20 + 300 + 16 + 270 + 16 + 100 + 56) if w < 1100 else (32 + 120 + 20 + 300 + 16 + 108 + 28)
+    return (16 + 90 + 20 + 300 + 16 + 270 + 16 + 56 + 56) if w < 1100 else (32 + 120 + 20 + 300 + 16 + 56 + 28)
 
 
 # ---------------------------------------------------------------- Blueprint: a drawing sheet with a title block and a schedule band
@@ -2082,7 +2082,7 @@ def studio(p, D, t, dark, st, w, h):
     hi = nice(max(D.max, D.up_peak, 1000))
     pos = lambda b: max(0.0, min(1.0, math.log10(max(b, 100) / 100.0) / math.log10(max(hi / 100.0, 10))))
     tall = not narrow and (STATE.get("vh") or 0) >= 1000      # 2560x1440: a taller desk, bigger needles, wider rows
-    ph = (420 if tall else 300) if not narrow else 190
+    ph = (380 if tall else 260) if not narrow else 190
     bridge = (m, y, w - 2 * m, ph)
     box(p, bridge, t["panel"], t["panel_edge"], 1, radius=6); rec(bridge)
     for cx, cy in ((bridge[0] + 10, bridge[1] + 10), (bridge[0] + bridge[2] - 10, bridge[1] + 10), (bridge[0] + 10, bridge[1] + ph - 10), (bridge[0] + bridge[2] - 10, bridge[1] + ph - 10)):
@@ -2101,17 +2101,10 @@ def studio(p, D, t, dark, st, w, h):
         if idle:      # needle at zero; the mark on the arc holds the last value
             fr, pf = 0.0, pos(v)
         _vu(p, cx, cy, r_, fr, pf, t, T_(lab), fmt_rate(v), st, t["accent"])
-    # log meter under each needle: labelled
-    my = bridge[1] + 24 + r_ * 1.15 + 76
-    if not narrow:
-        for k, (lab, v, pk) in enumerate((("Download", D.now_down, D.max), ("Upload", D.now_up, D.up_peak))):
-            mx = pin + cwid * k + 16; mw = cwid - 70; segs = 28; sw_ = mw / segs; fr = lev.get(lab, 0)
-            for s in range(segs):
-                on_ = (s + .5) / segs < fr
-                box(p, (mx + s * sw_, my, sw_ - 3, 12), t["rail"] if idle or not on_ else t["panel_text"], t["panel_text"] if idle and on_ else None, radius=1)
-            dec = 100.0
-            while dec <= hi:
-                xx = mx + mw * pos(dec); vline(p, xx, my + 16, my + 21, t["panel_text"], 1, .6); text(p, xx, my + 22, fmt_axis(dec), f12, t["panel_text"], "c", raw=True); dec *= 10
+    if not narrow:      # one picture per rate: the dial says its scale; no lamp ladder repeating the needle (uns-B-R3-03)
+        for k in range(2):
+            cx = pin + cwid * (k + .5); cy = bridge[1] + 24 + r_ * 1.15
+            text(p, cx, cy + 52, fit(T_("log scale, top %s") % fmt_rate(hi), f12, cwid - 8), f12, t["panel_text"], "c", raw=True)
         _packets_module(p, D, t, st, pin + cwid * 2 + 16, bridge[1] + 28, cwid - 16, ph, ball)
         text(p, pin, bridge[1] + ph - 26, "Log scale, each tick x10. Tick on the arc = busiest second.", f12, t["panel_text"])
     else:          # the number stands for the module
@@ -2140,6 +2133,8 @@ def studio(p, D, t, dark, st, w, h):
     devs = D.busy(); vmax = (devs[0]["up"] + devs[0]["down"] or 1) if devs else 1
     nrows = max(3, min(8, int((h - cy0 - 56 - 40) // 28))) if not narrow else 4
     nrows = min(nrows, max(3, len(D.devices)))
+    if not narrow and len(D.devices) <= 8 and cy0 + 34 + 28 * len(D.devices) <= h - 6:      # all of them fit: no "1 more" over blank desk (fed-A-R3-01)
+        nrows = max(nrows, len(D.devices))
     pitch = max(28, min(52, int((h - cy0 - 120) // max(nrows, 1)))) if tall else 28
     longest = max((tw_(d["name"], font(st, T14), raw=True) for d in devs[:nrows]), default=0) + 14
     nw_ = 220 if not narrow else max(130, min(220, longest)); bx = m + nw_; bw = w - 2 * m - nw_ - 110      # the names whole, the bar takes the rest (lang-R2-07)
@@ -2159,7 +2154,7 @@ def studio(p, D, t, dark, st, w, h):
 
 
 def need_studio(w):
-    return (16 + 100 + 190 + 20 + 34 + 4 * 28 + 80) if w < 1100 else (32 + 100 + 250 + 20 + 34 + 5 * 28 + 40 + 56)
+    return (16 + 100 + 190 + 20 + 34 + 4 * 28 + 80) if w < 1100 else (32 + 100 + 210 + 20 + 34 + 5 * 28 + 40 + 56)
 
 
 # ---------------------------------------------------------------- Swiss: grid, one red rule, big figures, a ledger
