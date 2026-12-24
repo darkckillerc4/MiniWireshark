@@ -1730,7 +1730,7 @@ def scope(p, D, t, dark, st, w, h):
         text(p, ix + 6, mid_y - fh_ - 1, fmt_axis(2 * DIVV), fa_, t["muted"], raw=True)
     hline(p, ix, ix + iw, cen + UPTOP / 2 * usc, t["text"], 1, .30, [1, 4]); hline(p, ix, ix + iw, cen + UPTOP * usc, t["text"], 1, .30, [1, 4])
     text(p, ix + 6, cen - fh_ - 2, "0", fa_, t["muted"], raw=True)      # above the centre line: the traces run on and under it
-    gx_ = 46      # the axis numbers have their own gutter at the left: a trace starts after it and never runs through a number
+    gx_ = max(46, max(tw_(fmt_axis(k_ * DIVV), fa_) for k_ in (2, 4)) + 14)      # the axis numbers have their own gutter at the left, as wide as the widest (75 kB/s ran under the trace at 46)
     dn = [(D.X(ix + gx_, iw - gx_, i), iy + th * .5 - min(v, STOP) / STOP * th * .46) for i, v in enumerate(D.dn_mean)]
     # no hatch and no 'No data' beside a live trace (round 21): the plot simply starts where the first sample is
     tr = trace(dn, D, D.sw(iw - gx_), linear=True)

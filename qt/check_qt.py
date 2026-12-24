@@ -5899,6 +5899,40 @@ def n7_checks(win):
                 fail(f"{f.__name__} raised {e!r}")
 
 
+def p2_scope_gutter(win):
+    """The Scope chart's widest axis figure ("75 kB/s") ends before the plot begins: the trace never runs under it."""
+    eng = qa.load_style_engine()
+    top, text, hover = eng.nice_top, eng.text, eng.hover_plot
+    ends, starts = [], []
+
+    def said(p, x, y, s_, f, *a, **k):
+        if re.fullmatch(r"\d{2,}[\s\xa0]*[kMG]?[Bo]/s", str(s_)):
+            ends.append(x + QtGui.QFontMetricsF(f).horizontalAdvance(str(s_)))
+        return text(p, x, y, s_, f, *a, **k)
+    eng.nice_top, eng.text = (lambda v: 300000), said
+    eng.hover_plot = lambda p, D, t, st_, rect, *a, **k: (starts.append(rect[0]), hover(p, D, t, st_, rect, *a, **k))[1]
+    try:
+        n4_look(win, "Scope", "Dark", [])
+        for w, h in ((1440, 800), (1024, 690)):
+            del ends[:], starts[:]
+            win.resize(w, h); win.goto("dash"); pump(400); win.grab()
+            if not ends or not starts:
+                fail(f"Scope/{w}x{h}/dash: no axis figure or plot was painted, so nothing was checked")
+            elif max(x for x in ends if x < min(starts) + 100) > min(starts):
+                fail(f"Scope/{w}x{h}/dash: the plot starts at {min(starts):.0f}, under an axis figure that ends at {max(x for x in ends if x < min(starts) + 100):.0f}")
+    finally:
+        eng.nice_top, eng.text, eng.hover_plot = top, text, hover
+
+
+P2_CHECKS = [p2_scope_gutter]
+
+
+def p2_checks(win):
+    for f in P2_CHECKS:
+        if not os.environ.get("MW_P2_PICK") or f.__name__ in os.environ["MW_P2_PICK"].split(","):
+            f(win)
+
+
 def n4_connections(win):
     """usr-adv-14/16: the search box shows its whole hint; Status and Sort never leave one of them alone on a line;
     Classic's Purpose cell keeps "not encrypted" when it has to cut."""
@@ -6050,6 +6084,11 @@ N4_CHECKS = [n4_french_marks, n4_share, n4_map, n4_sleek_rows, n4_connections, n
 
 
 def check(win):
+    if os.environ.get("MW_P2_ONLY"):
+        pump(int(float(os.environ.get("MW_SETTLE", "0")) * 1000))
+        p2_checks(win)
+        app.quit()
+        return
     if os.environ.get("MW_N6_ONLY"):
         pump(int(float(os.environ.get("MW_SETTLE", "0")) * 1000))
         n6_checks(win)
@@ -6209,6 +6248,7 @@ def check(win):
         f(win)
     n7_checks(win)
     o1_checks(win)
+    p2_checks(win)
     pump(int(float(os.environ.get("MW_SETTLE", "0")) * 1000))      # the demo's late device (45 s) joins before any look is judged: the 7-tile Map is the tight one
     for style, theme, *ux in LOOKS:
         cfg.set("appearance.ux", ux[0] if ux else "Old")
