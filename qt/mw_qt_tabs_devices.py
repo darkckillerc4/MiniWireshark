@@ -916,6 +916,11 @@ class RowsView(QtTab):
                 th = self._fill_rows(spec, -(-n_ // cols))                        # (hal-A-R3-04, uns-A-R3-06)
             elif st_ == "Sleek" and self.kind == "website" and n_:
                 self.cols.setVisible(self.height() >= 420)      # a very short page: a whole card before the line over them
+                full = self.list.viewport().height() + self.list.viewportMargins().bottom()
+                k_ = int((full - 4) // spec.h)
+                if -(-n_ // cols) > k_ >= 1 and full - k_ * spec.h >= 60:      # no blank under a list that scrolls: one more row of
+                    t_ = int((full - 4) // (k_ + 1))                            # slightly lower cards, else these share the room
+                    th = t_ if t_ >= 110 else int((full - 4) // k_)
             size = QtCore.QSize(cw, th)
             self.list.setViewMode(QtWidgets.QListView.IconMode)
             self.list.setFlow(QtWidgets.QListView.LeftToRight)
