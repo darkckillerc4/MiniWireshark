@@ -4073,6 +4073,8 @@ def n2_list_cuts(win):
         out = real_rows(self)
         for d, w, q in zip(out, ("Remote terminal (encrypted)", "Secure web browsing", "Secure web"), ("", "", "?")):
             d["cls"] = qa.T(w) + q
+        if len(out) > 3:      # one finished connection: Signal's State column is there and the purpose has less room
+            out[3].update(open=False)
         return out
     inet.ConnectionsView.rows = long_rows
     try:
