@@ -32999,7 +32999,7 @@ Evidence you can check — Every statement says how it's known (◉ observed, �
 Show the Welcome Center at startup ¦ Afficher l'accueil au démarrage ¦ Mostrar la bienvenida al iniciar
 Something wrong? Repair ¦ Un souci ? Réparer ¦ ¿Algo falla? Reparar
 Enter = Start Monitoring · Tab moves between choices · new networks start in Quiet Mode ¦ Entrée = commencer la surveillance · Tab passe d'un choix à l'autre · les nouveaux réseaux démarrent en mode discret ¦ Intro = empezar a vigilar · Tab cambia de opción · las redes nuevas empiezan en modo silencioso
-Your network, explained in plain English ¦ Votre réseau, expliqué simplement ¦ Su red, explicada con palabras sencillas
+Your network, explained in plain English ¦ Votre réseau, expliqué simplement ¦ Su red, explicada con claridad
 Settings ¦ Paramètres ¦ Ajustes
 Help / About ¦ Aide / À propos ¦ Ayuda / Acerca de
 View ¦ Affichage ¦ Vista
