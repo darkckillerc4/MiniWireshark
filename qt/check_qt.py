@@ -3730,6 +3730,7 @@ def device_box_checks(win):
         cfg.set("appearance.theme", theme)
         mw.set_modern("Modern" if style else "Legacy", style or "Sleek"); win.apply_style()
         win.set_beginner(False); win.resize(1024, 700); win.goto("timeline"); pump(250)
+        win.grab(); pump(250)      # on a busy machine pump() ends on the bar's first paint in the new look: let it measure again
         box = win.tabs["timeline"].dev_box
         opt = QtWidgets.QStyleOptionComboBox()
         box.initStyleOption(opt)
