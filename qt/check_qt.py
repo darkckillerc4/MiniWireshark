@@ -4746,8 +4746,9 @@ def n7_room_and_repeats(win):
         n = win.tabs["hosts" if "hosts" in win.tabs else "remote"].geo_note
         if n.width() < n.fontMetrics().horizontalAdvance(n.text()):
             fail("Legacy/hosts: the lookup sentence breaks with room to spare")
-        if not NM.MAPS["Studio"].grows:
-            fail("Studio/map: nothing grows with a large canvas")
+        m = NM.Studio(); m.place([dict(key=str(i), label="d", w=1, kind="iot") for i in range(6)], 1600, 1100)
+        if m.TH > 160 * m.k:
+            fail("Studio/map: tiles taller than their rows, the cards stand mostly empty on a large canvas")
         n4_look(win, "Sleek", "Light", [])
         win.resize(1024, 700); win.goto("map"); pump(700)
         c = win.tabs["map"].canvas

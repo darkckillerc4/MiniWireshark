@@ -497,10 +497,9 @@ class Blueprint(M):
 class Studio(M):
     """A patch bay: the router is a rack unit, every device a big channel tile; the group is centred in the canvas."""
     TW, TH, SP, k = 132, 108, 148, 1.0
-    grows = True                 # a large canvas enlarges the whole rack (fed-B-55); in place() k stays 1
 
     def place(self, nodes, W, H):
-        n = len(nodes); self.W = W; k = self.k = 1.0
+        n = len(nodes); self.W = W; k = self.k = zoom(W, H)
         per0 = max(1, min(max(n, 1), int((W - 80) // 148))); low = 148; room = W - 80
         if n > per0 and n <= int((W - 24) // 128):                # nearly fits: narrower tiles, so no cable runs behind a tile
             per0, low, room = n, 128, W - 24
