@@ -3747,7 +3747,10 @@ def atlas_address_checks(win):
     win.resize(1024, 700); pump(600)          # dragged narrower, not only opened narrow
     t = win.tabs["packets"].table
     need = t.fontMetrics().horizontalAdvance("192.168.255.255") + 12
-    for col in (2, 3):
+    cols = (2, 3)
+    if win.tabs["packets"].model_.merged:      # fed-B-R2-02: where two names do not fit, both share one column
+        cols, need = (2,), t.fontMetrics().horizontalAdvance("192.168.255.255  \u2192  192.168.255.255") + 12
+    for col in cols:
         if t.columnWidth(col) < need:
             fail(f"Atlas packets 1024: column {col} is {t.columnWidth(col)} px, an address needs {need}")
     if t.columnWidth(7) < 120:
@@ -6007,6 +6010,11 @@ def check(win):
         n6_checks(win)
         app.quit()
         return
+    if os.environ.get("MW_P1_ONLY"):
+        pump(int(float(os.environ.get("MW_SETTLE", "0")) * 1000))
+        p1_checks(win)
+        app.quit()
+        return
     if os.environ.get("MW_O1_ONLY"):
         pump(int(float(os.environ.get("MW_SETTLE", "0")) * 1000))
         o1_checks(win)
@@ -6161,6 +6169,7 @@ def check(win):
         f(win)
     n7_checks(win)
     o1_checks(win)
+    p1_checks(win)
     pump(int(float(os.environ.get("MW_SETTLE", "0")) * 1000))      # the demo's late device (45 s) joins before any look is judged: the 7-tile Map is the tight one
     for style, theme, *ux in LOOKS:
         cfg.set("appearance.ux", ux[0] if ux else "Old")
@@ -6443,6 +6452,81 @@ def timeline_bar_checks(win):
     finally:
         tm.alert_marks, tm.round_ticks = real_marks, real_ticks
     win.set_beginner(False)
+
+
+def p1_alert(win):
+    """One warning that names a device, as the full run has by the time it judges these pages."""
+    m = win.model
+    if not m.cleartext_seen["FTP"]:
+        key, dev = next((k, d) for k, d in m.registry.by_key.items() if d.ip and d.ip != m.gateway_ip)
+        with qa.gate():
+            m.cleartext_seen["FTP"] += 1
+            m.alerts.cleartext(dev.display_name(), key, "FTP", "203.0.113.9", True)
+
+
+def p1_security_first(win):
+    """In a short window the first finding shows whole under the summary; the list never ends on the summary alone."""
+    p1_alert(win)
+    for style, theme, *_ in [x for x in LOOKS if x[0]]:
+        n4_look(win, style, theme, [])
+        for _ in range(2):
+            win.resize(1024, 690); pump(250)
+        win.goto("security"); pump(600)
+        overlap_checks(win, f"{style}/{theme}/1024x690", "security")
+
+
+def p1_alerts_end(win):
+    """Alerts scrolled to the end (where choosing the last alert puts it) cuts no row at the top edge."""
+    p1_alert(win)
+    for style, theme, *_ in [x for x in LOOKS if x[0]]:
+        n4_look(win, style, theme, [])
+        for w, h in ((1024, 690), (1440, 900)):
+            for _ in range(2):
+                win.resize(w, h); pump(250)
+            win.goto("alerts"); pump(500)
+            sb = win.tabs["alerts"].list.verticalScrollBar()
+            sb.setValue(sb.maximum()); pump(150)
+            overlap_checks(win, f"{style}/{theme}/{w}x{h}/scrolled to the end", "alerts")
+
+
+def p1_packet_panes(win):
+    """The packet list is laid out again when rows arrive or its width changes, not without end; and the fields pane
+    ends on a whole row."""
+    for style, theme in (("Atlas", "Light"), ("Swiss", "Light"), ("Sleek", "Light")):
+        n4_look(win, style, theme, [])
+        for w, h in ((1440, 900), (1440, 800), (1024, 700)):
+            win.resize(w, h); win.goto("packets"); pump(900)
+            v = win.tabs["packets"]
+            v.follow.setChecked(False); v.table.selectRow(max(0, v.model_.rowCount() - 4)); pump(400)      # fields to show
+            d = v.detail
+            rh = d.sizeHintForRow(0)
+            if d.isVisible() and rh > 3 and d.verticalScrollBar().maximum() > 0 and d.viewport().height() % rh:
+                fail(f"{style}/{w}x{h}/packets: the fields pane ends {d.viewport().height() % rh} px into a row")
+            n = {"_squeeze": 0, "_count": 0}
+            for name in n:
+                def wrap(*a, _f=getattr(v, name), _n=name):
+                    n[_n] += 1
+                    return _f(*a)
+                setattr(v, name, wrap)
+            pump(1500)
+            for name in n:
+                delattr(v, name)
+            if n["_squeeze"] > n["_count"] + 2:
+                fail(f"{style}/{w}x{h}/packets: the columns were laid out {n['_squeeze']} times for {n['_count']} row batches")
+
+
+P1_CHECKS = [p1_security_first, p1_alerts_end, p1_packet_panes]
+
+
+def p1_checks(win):
+    """MW_P1_ONLY=1 (MW_P1_PICK=p1_x,p1_y narrows)."""
+    for f in P1_CHECKS:
+        if not os.environ.get("MW_P1_PICK") or f.__name__ in os.environ["MW_P1_PICK"].split(","):
+            try:
+                f(win)
+            except Exception as e:      # noqa: BLE001
+                import traceback; traceback.print_exc()
+                fail(f"{f.__name__} raised {e!r}")
 
 
 def words_checks(win):
