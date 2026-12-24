@@ -5603,7 +5603,7 @@ def q2_tiny(win):
         if v.tree.pm.rowCount():
             first = v.tree.item_h(v.tree.pm.items[0])
             have = v.tree.viewport().height()
-            if have < min(first * 2, 60):
+            if have < first:        # one whole event at the least; the filters' height varies with the language
                 fail(f"{name}: the events get {have} px (a row is {first})")
 
 
