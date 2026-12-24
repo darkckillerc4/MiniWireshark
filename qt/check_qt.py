@@ -4346,6 +4346,11 @@ def n5_ok_footer(win):
         for name in ("devices", "connections", "websites"):
             saw.clear(); win.goto(name); pump(500); win.grab()
             feet = [x for x in saw if x.startswith("top - ")]
+            if name == "websites":      # no foot under this list since uns-C-05 (the counts were said twice): the line under it is the one that sums up
+                total = sum(d.get("req", 0) for d in win.tabs[name].rows())
+                want = qa.T("Together these sites had %d visits.") % total
+                feet = [x.text() for x in win.tabs[name].findChildren(QtWidgets.QLabel) if x.isVisible() and x.text().startswith(want)]
+                feet += [x for x in saw if x.startswith("top - ")]
             if not feet:
                 fail(f"footer/{name}: no footer was painted, so nothing was checked")
             for x in feet:
@@ -5695,8 +5700,9 @@ def n7_named_marks(win):
         if "closer" in look_at("Sleek", "map"):
             fail("Sleek/map: the caption claims distance ranks devices; a stretched ellipse does not")
         look_at("Sleek", "devices")
-        if dots:
-            fail(f"Sleek/devices: {len(dots)} status dots though every device is in the usual state")
+        odd = sum(1 for d in win.tabs["devices"].rows_now if not (d["active"] and L1.on(d)))     # a demo left running: one goes idle
+        if len(dots) != odd:
+            fail(f"Sleek/devices: {len(dots)} status dots for {odd} devices that are not in the usual state")
         look_at("Signal / Voltage", "connections")
         if 22 in boxes:
             fail("Signal/connections: the usual state Open is boxed on every row")
@@ -5748,6 +5754,7 @@ def n7_health_words(win):
         Ink.tx = orig
     n4_look(win, "", "Light", ["Old"])
     win.resize(1440, 900); win.goto("health"); pump(500)
+    win.grab(); pump(300)      # on a busy machine pump() ends on the bar's first paint in the new look: let it measure again
     n = win.tabs["health"].note
     if n.text() and n.height() > n.fontMetrics().height() * 1.6:
         fail("Legacy/health: the sentence beside Run checks now breaks with room to spare")
