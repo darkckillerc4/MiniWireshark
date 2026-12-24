@@ -1161,6 +1161,16 @@ class DetailTree(QtWidgets.QTreeWidget):
             self.verticalScrollBar().rangeChanged.connect(lambda *_: QtCore.QTimer.singleShot(0, self._snap))
         QtCore.QTimer.singleShot(0, self._snap)
 
+    _tried = None
+
+    def updateGeometries(self):
+        super().updateGeometries()      # (also when the header comes or goes: the cap was for the other frame)
+        rh = self.sizeHintForRow(0) if self.isVisible() and not getattr(self, "_in_snap", False) else 0
+        state = (self.height(), self.viewport().height())
+        if rh > 3 and self.verticalScrollBar().maximum() > 0 and state[1] % rh and state != self._tried:
+            self._tried = state
+            QtCore.QTimer.singleShot(0, self._snap)
+
     def eventFilter(self, obj, ev):
         if ev.type() == QtCore.QEvent.Resize and obj is self.parentWidget() and not getattr(self, "_in_snap", False):
             QtCore.QTimer.singleShot(0, self._snap)
@@ -1177,7 +1187,8 @@ class DetailTree(QtWidgets.QTreeWidget):
         try:
             # what the frame and header really take: frameWidth() says 2 where the look's sheet draws 1 (Swiss), and the
             # row under the last whole one was cut by those 2 px
-            chrome = self.height() - self.viewport().height()
+            # (from where the viewport stands, not its height, which lags a resize)
+            chrome = self.viewport().y() + self.viewport().x() + self.viewportMargins().bottom()
             self.setMaximumHeight(16777215)
             if par.layout() is not None:
                 par.layout().activate()
@@ -1581,13 +1592,14 @@ class PacketsView(QtTab):
 
     def eventFilter(self, obj, ev):
         # width only: the squeeze itself sends the viewport a resize of the same width, which ran it again, without end
-        if ev.type() == QtCore.QEvent.Resize and obj is self.table.viewport() and ev.size().width() != ev.oldSize().width():
+        if ev.type() == QtCore.QEvent.Resize and obj is self.table.viewport() and ev.size().width() != self._squeezed_at:
             QtCore.QTimer.singleShot(0, self._squeeze)
         if ev.type() == QtCore.QEvent.Resize and obj is self.tabs_w:
             QtCore.QTimer.singleShot(0, self._fit_ticket)
         return super().eventFilter(obj, ev)
 
     _base = {}
+    _squeezed_at = -1
     _num_w = {}
     _dropped = ()
 
@@ -1597,6 +1609,7 @@ class PacketsView(QtTab):
         then Conn., Length and Time step out (all in the packet's details), then Source and Destination share one
         column, then No. goes too (fed-B-R2-02)."""
         t = self.table
+        self._squeezed_at = t.viewport().width()
         if self._mode in self.ONE_COL or not self._base:
             return
         self._merge(False)
@@ -2264,6 +2277,7 @@ class PacketsView(QtTab):
         if mode == "console":
             t.setColumnHidden(6, True)           # the desk list is the narrower pane
             t.setItemDelegateForColumn(5, self.dl_meter)
+        QtCore.QTimer.singleShot(0, self._squeeze)      # the look's base widths again: fit them to the names, rows or no rows
 
     def on_style(self):
         c = sk().ctx(self.win)
