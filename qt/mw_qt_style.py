@@ -1486,6 +1486,8 @@ def signal(p, D, t, dark, st, w, h):
     ky = cy + 68 + chh + 52
     if ky + 52 <= min(h, STATE.get("vh") or h) - 4:      # the three figures show whole or not at all (a short window drops them: the head and the chart say the same)
         for i, (lab, val) in enumerate((("Devices online", str(D.active())), pk_stat(D)[:2], ("Busiest second", fmt_rate(D.max)))):
+            if i == 1 and tw_(T_(lab), font(st, T12), True) > cw / 3 - 8:
+                lab = "Traffic"      # "Tráfico comparado con lo habitual" ran into the next figure: the value says the comparison
             stat(p, cx_ + i * (cw / 3), ky, lab, val.split(" ")[0], " ".join(val.split(" ")[1:]), st, t, 24)
 
 
