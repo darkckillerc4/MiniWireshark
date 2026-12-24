@@ -4,6 +4,7 @@ The rows are the core's own words (DevicesTab.values) and visibility rules
 (DevicesTab._visible); the style engine paints each row in its style's form.
 The full detail of a device is one Enter away, in the Inspector.
 """
+import collections
 import sys
 import time
 import types
@@ -100,6 +101,27 @@ def ctx_beg(owner):
     return bool(getattr(owner.win, "beginner_mode", False))
 
 
+def share_parts(kind, rows, eng):
+    """The band's (label, value) pairs, biggest first, and the note under each. Connections are summed by host and device, and a
+    host used by two devices names the device, so no two parts read the same (usr-adv-R3-04). Websites: always visits, whatever
+    the sort (bytes under "Most traffic")."""
+    m = paint_mod()
+    hosts = collections.Counter(n for n, _ip in {(d["name"], d.get("ip", "")) for d in rows}) if kind == "flow" else {}
+    tot, subs = {}, {}
+    for d in rows:
+        name = d["name"]
+        if hosts.get(name, 0) > 1:
+            name = "%s \u00b7 %s" % (name, d.get("ip", ""))
+        tot[name] = tot.get(name, 0) + max(0, d.get("req", 0) if kind == "website" else m.total(d))
+        ip = d.get("ip", "")
+        if kind == "website" and ip and ip != "\u2014":
+            me = eng.T_("This computer")
+            subs[name] = eng.T_("Used by") + " " + ip.replace(me, me[:1].lower() + me[1:])     # mid-sentence (uns-C-R3-06)
+        else:
+            subs[name] = " \u00b7 ".join(x for x in (eng.T_(d["cls"]) if d.get("cls") else "", ip if kind != "website" else "") if x)
+    return sorted(tot.items(), key=lambda x: -x[1]), subs
+
+
 def share_rows(tot, keep=6):
     """(name, value) pairs, biggest first, as the band draws them: at most `keep`, the rest summed in "Other (n)"."""
     if len(tot) <= keep:
@@ -127,16 +149,14 @@ class ShareBand(QtWidgets.QWidget):
     def paintEvent(self, _ev):
         o = self.owner; eng, k, dark = look()
         rows = [d for d in (o.rows_now or [])]
-        if eng is None or not rows or self.height() < 64 or (k == "Sleek" and o.kind == "website"):
-            return                               # Sleek's website cards already compare the sites: no second chart (uns-A-R3-03)
-        m = paint_mod(); t = eng.palette(k, dark)
-        tot = [(d["name"], max(0, d.get("req", 0) if o.kind == "website" else m.total(d))) for d in rows]   # websites: always visits, whatever the sort (bytes under "Most traffic")
-        tot.sort(key=lambda x: -x[1]); whole = sum(v for _n, v in tot)
-        subs = {d["name"]: (eng.T_("Used by") + " " + d["ip"] if o.kind == "website" and d.get("ip") and d["ip"] != "\u2014" else
-                            " \u00b7 ".join(x for x in (eng.T_(d["cls"]) if d.get("cls") else "", d.get("ip", "") if o.kind != "website" else "") if x))
-                for d in rows}
-        if o.kind == "device" and k in ("Phosphor", "Root"):     # both are columns of the table right above (uns-C-R2-04)
-            subs = dict.fromkeys(subs, "")
+        if eng is None or not rows or self.height() < 64 or (k == "Sleek" and o.kind == "website") or (k == "Blueprint" and o.kind == "device"):
+            return                               # Sleek's website cards already compare the sites: no second chart (uns-A-R3-03);
+                                                 # Blueprint's device list has a share column of its own (dvz-B-R3-09)
+        t = eng.palette(k, dark)
+        tot, subs = share_parts(o.kind, rows, eng)
+        whole = sum(v for _n, v in tot)
+        if k == "Root" or k == "Phosphor" and o.kind == "device":   # columns of the table right above (uns-C-R2-04, fed-C-R3-03,
+            subs = dict.fromkeys(subs, "")                           # uns-C-R3-04)
         p = QtGui.QPainter(self)
         p.setRenderHint(QtGui.QPainter.Antialiasing); p.setRenderHint(QtGui.QPainter.TextAntialiasing)
         p.setClipRect(self.rect())
@@ -145,7 +165,7 @@ class ShareBand(QtWidgets.QWidget):
         sys.modules["mw_qt_tabs_lists_paint"].BEG = bool(getattr(o.win, "beginner_mode", False))
         try:
             W, Hh = self.width(), self.height()
-            ctx = dict(kind=o.kind, p=p, e=eng, k=k, t=t, W=W, H=Hh, x0=8, w=W - 16, tot=share_rows(tot), all=tot, n_all=len(tot), whole=whole, top=max([v for _n, v in tot] + [1]), subs=subs,
+            ctx = dict(kind=o.kind, p=p, e=eng, k=k, t=t, W=W, H=Hh, cell=o.cell.height(), x0=8, w=W - 16, tot=share_rows(tot), all=tot, n_all=len(tot), whole=whole, top=max([v for _n, v in tot] + [1]), subs=subs,
                        f=eng.font(k, 13), fb=eng.font(k, 13, True), fm=eng.font(k, 12, role="mono"),
                        val=lambda v: (eng.fmt_size(v) if o.kind != "website" else sys.modules["mw_qt_tabs_lists_paint"].visits(v)),
                        cols=[t["accent"], t["text"], t["muted"], eng.C(t["muted"], .6), eng.C(t["muted"], .4), eng.C(t["muted"], .3)])
@@ -224,14 +244,14 @@ def form_sleek(c, title):
         return
     tall = c["H"] - 8
     if c["H"] >= 170:                  # the card closes on its rows, never an empty box under them (uns-A-R3-04)
-        tall = min(tall, 84 + 56 * len(c["tot"]) + 8)
+        tall = min(tall, 84 + _row_cap(c, 28, 40) * len(c["tot"]) + 16)
     e.box(p, QtCore.QRectF(0, 4, c["W"], tall), t["raised"] if "raised" in t else t["surf"], t["border"], 1, radius=12)
     _head(c, title, 16, left=20); c["x0"] = 20; c["w"] = c["W"] - 40
     _segments(c, 46, 18, radius=9, gap=3)
     if c["H"] >= 170:                  # a tall card is a ranked list: dot, name, its own bar, value and share
         y = 84; bx = 20 + min(280, c["w"] * .3); bw = c["w"] - (bx - 20) - _value_room(c)
         n_ = max(1, len(c["tot"]))
-        pitch = max(28, min(56, (c["H"] - 84 - 12) / n_)); th = 14
+        pitch = max(28, min(_row_cap(c, 28, 40), (c["H"] - 84 - 12) / n_)); th = 14
         for i, (n, v) in enumerate(c["tot"]):
             if y + pitch > c["H"] - 8 + 1:
                 break
@@ -435,9 +455,17 @@ def form_fiber(c, title):
         x += ww
 
 
+def _row_cap(c, per_min, per_max):
+    """A share row is no taller than a row of the list above it (44 where it has a note under the name): spare height stays
+    empty, never spread between the rows (hal-C-R3-04, fed-C-R3-02)."""
+    note = 46 if any(c["subs"].values()) else 0
+    return max(per_min, min(per_max, max(c["cell"], note)))
+
+
 def _pitch(c, top, per_min, per_max, foot=8):
     """How many rows fit under `top` and how tall each is: a short list's band grows its rows to fill the page."""
     n = len(c["tot"]); room = c["H"] - top - foot
+    per_max = _row_cap(c, per_min, per_max)
     fit = max(1, min(n, int(room // per_min)))
     return fit, max(per_min, min(per_max, room / fit))
 
@@ -449,7 +477,9 @@ def form_blueprint(c, title):
         return
     _head(c, title, 6)
     fit, pitch = _pitch(c, 34, 40, 68)
-    lw = min(230, c["w"] * .26); x0 = 8 + lw + 14; x1 = 8 + c["w"] - 90
+    fb_, f_ = QtGui.QFontMetricsF(c["fb"]), QtGui.QFontMetricsF(c["f"])          # as wide as its captions (usr-adv-R3-05)
+    want = max([max(fb_.horizontalAdvance("9  " + nm) + 24, f_.horizontalAdvance(c["subs"].get(nm, "")) + 4) for nm, _v in c["tot"]])
+    lw = min(want, max(230, c["w"] * .34)); lw = max(lw, min(230, c["w"] * .26)); x0 = 8 + lw + 14; x1 = 8 + c["w"] - 90
     for i, (nm, v) in enumerate(c["tot"][:fit]):
         y = 34 + pitch * i + pitch * .42
         beg_ = sys.modules["mw_qt_tabs_lists_paint"].BEG          # Beginner: the name alone, no drawing-sheet letter
@@ -767,6 +797,7 @@ class RowsView(QtTab):
         lay.addWidget(self.foot)
         self.totals = qa.note("", max_w=900); self.totals.setContentsMargins(16, 8, 16, 8)
         lay.addWidget(self.totals)
+        lay.addStretch(0)                   # takes the height a capped rack leaves (sizes-17)
         self.frame = SheetFrame(self)
         self.empty = self.win.empty_state(self, "nodata", T(self.empty_title), "")
         self.empty.hide()
@@ -863,6 +894,14 @@ class RowsView(QtTab):
                 if st_ == "Scope" and rows_ * low > full - 4:
                     low = 84            # a short page: the dials lie down beside their words, so every device still shows
                 th = int(max(low, min(high, (full - 4) / min(rows_, max(1, int((full - 4) // low))))))     # rows that cannot all show share the height: no blank under them
+                # room for every row at its tallest: the frame closes on them, no empty rack under them (sizes-17). Judged by
+                # the page's height, not the list's, which this very cap decides
+                room = self.height() - self.list.y() - (self.foot.height() if self.foot.isVisibleTo(self) else 0)
+                if room > rows_ * high + 48:
+                    th = high
+                    self.list.setMaximumHeight(rows_ * high + self.list.viewportMargins().bottom() + 8)
+                else:
+                    self.list.setMaximumHeight(16777215)
             elif n_:
                 th = self._fill_rows(spec, -(-n_ // cols))
             size = QtCore.QSize(cw, th)
@@ -1023,7 +1062,8 @@ class RowsView(QtTab):
             short = False                  # these strips and dials carry the shares themselves and fill the page: no second list under them
         if short and getattr(spec, "foot", None) and room - need < 150:
             short = False                  # the band would be a sliver (a blank strip above the foot): the list fills the page
-        self.list.setMaximumHeight(int(need) if short else 16777215)
+        if not (self.kind == "device" and look()[1] in ("Studio", "Scope")):     # the rack sets its own (fit_grid)
+            self.list.setMaximumHeight(int(need) if short else 16777215)
         self.list.setMinimumHeight(int(need) if short else 0)     # a list's own size hint is ~190 px: never let it cut a short list
         lay = self.layout()
         lay.setStretchFactor(self.list, 0 if short else 1)
@@ -1049,6 +1089,10 @@ class RowsView(QtTab):
 
     def totals_text(self, rows):
         return ""
+
+    def draws_total(self):
+        """Root and Phosphor print a total line of their own under the list, and Legacy's band heads with it."""
+        return self.win.style_name() in ("Root", "Phosphor", "")
 
     def filtering(self):
         return bool(getattr(self, "q", None) and self.q.text().strip())
@@ -1136,8 +1180,9 @@ class DevicesView(RowsView):
         top = max(rows, key=lambda d: d["up"] + d["down"]) if rows else None
         if not top:
             return ""
-        return (T("Together these devices moved %s. The busiest is %s.") % (qa.mw._human_bytes(sum(d["up"] + d["down"] for d in rows)), top["name"])
-                + " " + (T("Click one for its details.") if self.win.beginner_mode and self.win.style_name() in ("Root", "Phosphor")
+        said = (T("The busiest is %s.") % top["name"] if self.draws_total() else          # uns-C-R3-01: the total once
+                T("Together these devices moved %s. The busiest is %s.") % (qa.mw._human_bytes(sum(d["up"] + d["down"] for d in rows)), top["name"]))
+        return (said + " " + (T("Click one for its details.") if self.win.beginner_mode and self.win.style_name() in ("Root", "Phosphor")
                          else T("Select one and press Enter for details.")))
 
     # the core's DevicesTab, read with this view in place of its Tk widgets

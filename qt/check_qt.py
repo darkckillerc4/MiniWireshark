@@ -6177,7 +6177,62 @@ def q3_health_form(win):
             fail(f"{style}/health: {narrow} of {len(rows)} checks are cards in a grid, not units of the rack")
 
 
-Q3_CHECKS = [q3_open, q3_alerts_small, q3_map_small, q3_map_words, q3_join_fold, q3_share_other, q3_purpose, q3_health_form]
+def q3_share(win):
+    """hal-C-R3-04, fed-C-R3-02: a share row is no taller than a row above it; usr-adv-R3-04: no two parts read the same;
+    fed-C-R3-03, uns-C-R3-04: Root has no sub-lines; dvz-B-R3-09: no second share chart under Blueprint's devices;
+    uns-C-R3-01: the total is not said again in the sentence of a look that draws it."""
+    eng = qa.load_style_engine()
+    for style, theme, *ux in LOOKS:
+        if not style:
+            continue
+        n4_look(win, style, theme, ux)
+        win.resize(2560, 1440)
+        for name in ("devices", "websites", "remote", "connections"):
+            win.goto(name); pump(400)
+            v = win.tabs[name]; tag = f"{style}/{name}"
+            band = getattr(v, "_gap", None)
+            if v.totals.isVisible() and (style in ("Root", "Phosphor") or style == "Blueprint" and name == "websites"):
+                said = v.totals.text()
+                if name == "devices" and qa.mw._human_bytes(sum(d["up"] + d["down"] for d in v.rows_now)) in said or \
+                        name == "websites" and str(sum(d.get("req", 0) for d in v.rows_now)) in said.split():
+                    fail(f"{tag}: the sentence says the total again: {said!r}")
+            if not band or not band.isVisible():
+                continue
+            heard, orig = [], eng.text
+            eng.text = lambda p, x, y, s_, *a, **k: (heard.append((x, y, str(s_))), orig(p, x, y, s_, *a, **k))[1]
+            try:
+                band.grab()
+            finally:
+                eng.text = orig
+            if style == "Blueprint" and name == "devices" and heard:
+                fail(f"{tag}: a second share chart under the share column")
+            if style == "Root" and any(s_.startswith("`- ") or s_.startswith(qa.T("Used by")) for _x, _y, s_ in heard):
+                fail(f"{tag}: a share row has a sub-line")
+            if style in ("Root", "Studio", "Blueprint", "Phosphor", "Sleek") and heard:
+                col = {}
+                for x, y, s_ in heard:
+                    if s_.endswith("%"):
+                        col.setdefault(round(x), []).append(y)
+                ys = sorted(max(col.values(), key=len)) if col else []
+                gap = max([b - a for a, b in zip(ys, ys[1:])] + [0])
+                if len(ys) > 2 and gap > max(v.cell.height(), 46) + 2:
+                    fail(f"{tag}: share rows {gap:.0f} px apart, the list's are {v.cell.height()}")
+    for style, theme, *ux in LOOKS:                     # sizes-17: at 2560 the rack's frame closes on its tiles
+        if style not in ("Studio", "Scope"):
+            continue
+        n4_look(win, style, theme, ux)
+        win.resize(2560, 1440); win.goto("devices"); pump(700)
+        lst = win.tabs["devices"].list
+        low = max((lst.visualRect(lst.model().index(i, 0)).bottom() for i in range(lst.model().rowCount())), default=0)
+        if low and lst.viewport().height() - low > 60:
+            fail(f"{style}/devices: {lst.viewport().height() - low} px of empty frame under the tiles")
+    parts, _s = sys.modules["mw_qt_tabs_devices"].share_parts(
+        "flow", [dict(name="h", ip=i, cls="", up=1, down=n) for i, n in (("a", 3), ("b", 2), ("a", 1))], eng)
+    if sorted(n for n, _v in parts) != ["h \u00b7 a", "h \u00b7 b"]:
+        fail(f"connections share: parts read {[n for n, _v in parts]}")
+
+
+Q3_CHECKS = [q3_open, q3_alerts_small, q3_map_small, q3_map_words, q3_join_fold, q3_share_other, q3_purpose, q3_health_form, q3_share]
 
 
 def q3_checks(win):

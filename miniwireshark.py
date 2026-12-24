@@ -37137,6 +37137,7 @@ Full bar = busiest site (contacted %d times). ¦ Barre pleine = site le plus con
 Busiest devices are larger and joined by a thicker line. ¦ Les appareils les plus actifs sont plus gros et reliés par un trait plus épais. ¦ Los dispositivos más activos son más grandes y se unen con una línea más gruesa.
 Go to newest ¦ Voir la dernière ¦ Ir a la última
 All severities ¦ Toutes gravités ¦ Toda gravedad
+The busiest is %s. ¦ Le plus actif est %s. ¦ El más activo es %s.
 """
 
 I18N = {"fr": {}, "es": {}}

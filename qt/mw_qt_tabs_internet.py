@@ -147,8 +147,10 @@ class WebsitesView(NetView):
         return "Websites"
 
     def totals_text(self, rows):
-        return T("These sites were contacted %d times in all." if self.win.beginner_mode else "Together these sites had %d visits.") % sum(d.get("req", 0) for d in rows) + " " + \
-            T("Open a website on a phone and it shows up here.")
+        hint = T("Open a website on a phone and it shows up here.")
+        if self.draws_total() or self.win.style_name() == "Blueprint":      # said once already (uns-C-R3-01, uns-B-R3-04)
+            return hint
+        return T("These sites were contacted %d times in all." if self.win.beginner_mode else "Together these sites had %d visits.") % sum(d.get("req", 0) for d in rows) + " " + hint
 
     def filtering(self):
         return bool(self.q.text().strip()) or any(c.currentIndex() for c in (self.dev, self.src, self.ev, self.enc, self.cat))
