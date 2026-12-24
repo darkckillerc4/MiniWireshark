@@ -5249,7 +5249,19 @@ def q1_legacy_column(win):
     cfg.set("appearance.mode", "Modern")
 
 
-Q1_CHECKS = [q1_legacy_column, q1_empty_rhythm, q1_focus_and_ink, q1_dash_marks, q1_dash_amounts, q1_legacy_unencrypted, q1_open_for, q1_legacy_low, q1_beginner_nav, q1_new_to_you, q1_scope_reasons]
+def q1_legacy_messages(win):
+    """imp-C-R3-04: the Classic look's "Messages" button keeps room for its chevron when there is no count."""
+    n5_look(win, "", "Light", ["Old"], False, 1024, 700)
+    b = win.msg_btn
+    keep = b.text(); b.setText(qa.T("Messages")); b.setIcon(QtGui.QIcon()); pump(150)
+    need = b.fontMetrics().horizontalAdvance(b.text()) + 30      # its own padding, the chevron and air between
+    if b.width() < need:
+        fail(f"Legacy: the Messages button is {b.width()} px for its word and chevron ({need} px)")
+    b.setText(keep)
+    cfg.set("appearance.mode", "Modern")
+
+
+Q1_CHECKS = [q1_legacy_messages, q1_legacy_column, q1_empty_rhythm, q1_focus_and_ink, q1_dash_marks, q1_dash_amounts, q1_legacy_unencrypted, q1_open_for, q1_legacy_low, q1_beginner_nav, q1_new_to_you, q1_scope_reasons]
 
 
 def q1_checks(win):

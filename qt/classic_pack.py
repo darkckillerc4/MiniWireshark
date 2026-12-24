@@ -266,6 +266,7 @@ def classic_shell_qss(k, assets=None):
     /* the Messages chevron sat 4 px under the text: lifted onto its middle */
     QToolButton#statusButton::menu-indicator {{ subcontrol-origin:padding;
         subcontrol-position:right center; right:6px; top:1px; }}
+    QFrame#statusBar QToolButton#statusButton {{ padding-right:20px; }}      /* the chevron's own room: with no count it lay on the last "s" */
 
     /* the state line: Tk's own colours per mode */
     QFrame#stateLine {{ background:{k['mode_quiet_bg']}; border:0;
