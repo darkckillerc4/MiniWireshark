@@ -5447,11 +5447,34 @@ def q2_packets(win):
                          f"({t.columnWidth(i)} < {v.head_need(i)})")
 
 
+def q2_help(win):
+    """brutal-R3-02, sizes-R3-04, imp-B-R3-02/03: the article's first paragraph is on screen at 880x560; Root's topic list
+    stands beside the page on a wide window; side-by-side question cards share a height."""
+    for st, th, ux in q2_looks(win):
+        name = f"help {st or 'Legacy'}:{th}"
+        for w, h in ((880, 560), (1440, 900)):
+            n4_look(win, st, th, ux); win.resize(w, h); win.goto("help"); pump(900)
+            v = win.tabs["help"]
+            v.open_topic("Start here"); pump(600)
+            need, have = v._article_need(), v.text.viewport().height()
+            need -= 24          # (_article_need keeps a margin under the words)
+            if need > have + 4:
+                fail(f"{name} {w}x{h}: the first paragraph is cut ({need} px of words, {have} shown)")
+            if w == 1440 and st == "Root":
+                top = lambda x: x.mapTo(v, QtCore.QPoint(0, 0)).y()      # noqa: E731
+                if abs(top(v.toc_part) - top(v.art_part)) > 8:
+                    fail(f"{name}: the topic list is stacked over the page on a wide window")
+            if w == 1440 and v.cards.isVisibleTo(v):
+                row = [c for c in v.quick_cards if c.form == "card"]
+                if row and len({c.y() for c in row}) == 1 and len({c.height() for c in row}) > 1:
+                    fail(f"{name}: question cards of different heights {[c.height() for c in row]}")
+
+
 def tsk():
     return sys.modules["mw_qt_tabs_tools_skin"]
 
 
-Q2_CHECKS = [q2_security, q2_packets]
+Q2_CHECKS = [q2_security, q2_packets, q2_help]
 
 
 def q2_checks(win):

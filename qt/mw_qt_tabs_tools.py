@@ -1627,7 +1627,7 @@ class PacketsView(QtTab):
         for i, w in self._base.items():
             if not t.isColumnHidden(i):
                 t.setColumnWidth(i, w)
-        hdr, avail = t.horizontalHeader(), t.viewport().width()
+        avail = t.viewport().width()
         info = [i for i in range(t.model().columnCount()) if not t.isColumnHidden(i)][-1]
         need = {i: self.text_need(i) for i in (2, 3) if not t.isColumnHidden(i)}
         if info != 7 or len(need) < 2:
@@ -3139,6 +3139,7 @@ class HelpView(QtTab):
         self.trouble_btn.setMenu(menu)
         tr.addWidget(self.trouble_btn)
         col.addLayout(tr)
+        self.trouble_label = trl
         col.addStretch(1)
         holder = self.art_part = QtWidgets.QWidget()
         holder.setLayout(col)
@@ -3177,7 +3178,7 @@ class HelpView(QtTab):
         self._wrap_article()
         # the questions, the index and the article are one block with one pair of edges, in the middle of a wide page
         # (imp-B-R2-09, hal-A-R2-05)
-        block = {"Sleek": 1012, "Signal / Voltage": 1136, "Atlas": 1124, "Blueprint": 1112, "Studio": 1084}
+        block = {"Sleek": 1012, "Scope": 1090, "Signal / Voltage": 1136, "Atlas": 1124, "Blueprint": 1112, "Studio": 1084}
         self._block = block.get(form, 0)
         self._centre()
         self.art_part.layout().setContentsMargins(0 if form == "Root" else 8, 0, 0, 0)      # Root: one left edge (hal-C-14)
@@ -3189,7 +3190,12 @@ class HelpView(QtTab):
 
     def _centre(self):
         extra = max(0, self.width() - self._block) if getattr(self, "_block", 0) else 0
-        self.stage.setContentsMargins(extra // 2, 0, extra - extra // 2, 0)
+        left = extra // 2
+        if getattr(self, "_form", "") == "Root" and self.width() >= 1150:      # one left edge: the column and the page beside it
+            left, extra = 0, max(0, self.width() - 300 - 16 - 820)
+        self.stage.setContentsMargins(left, 0, extra - left, 0)
+        # the smallest window: the version line and its Demo button (both said at the foot too) give the article their row
+        self.bar.setVisible(not self._tiny())
 
     def _wrap_article(self):
         """Lines of about 70 characters where the look's article box is wider than that (M-104, M-164); returns the width."""
@@ -3211,6 +3217,8 @@ class HelpView(QtTab):
         t.setMaximumWidth(big)
         t.setMinimumHeight(0)
         t.setMaximumHeight(big)
+        if self._tiny():
+            tw = min(tw or 240, 240)
         if form == "Root":
             t.setMaximumHeight(210)
             t.setMinimumHeight(88)             # a short window: the topic list scrolls, never covers the article
@@ -3222,11 +3230,16 @@ class HelpView(QtTab):
 
     def _root_cards(self):
         """Root shows the three questions as lines above the list in Advanced; in Beginner the list's own first group carries them (one place, five rows)."""
-        return self.win.style_name() == "Root" and not self.win.beginner_mode
+        return self.win.style_name() == "Root" and not self.win.beginner_mode and not self._tiny()
+
+    def _tiny(self):
+        """The smallest windows (880x560 is allowed): the article needs the whole page (sizes-R3-04)."""
+        return self.win.height() < 640
 
     def _sync_cards(self):
-        if self.win.style_name() == "Root" and self.cards.isVisibleTo(self) == self.win.beginner_mode:
-            self.cards.setVisible(not self.win.beginner_mode)
+        want = not self._tiny() and not (self.win.style_name() == "Root" and self.win.beginner_mode)
+        if self.cards.isHidden() == want:        # hidden cards' questions are listed with the topics (refill)
+            self.cards.setVisible(want)
             self.refill()
             QtCore.QTimer.singleShot(0, self._fit_root)
             QtCore.QTimer.singleShot(150, self._fit_root)
@@ -3234,6 +3247,9 @@ class HelpView(QtTab):
     def _fit_text(self, size=None):
         self._support_buttons()
         self._sync_cards()
+        margin = 8 if self._tiny() or self._tight else 20
+        if self.text.document().documentMargin() != margin:
+            self.text.document().setDocumentMargin(margin)
         QtCore.QTimer.singleShot(0, self._swiss_shape)     # (composing inside the article's layout signal left two compositions on top of each other)
         self._sleek_reader()
         doc = self.text.document()
@@ -3253,9 +3269,16 @@ class HelpView(QtTab):
 
     def _support_buttons(self):
         """Beginner, and a window too small for them: the two support actions fold under one button."""
-        fold = bool(self.win.beginner_mode) or self._tight
+        fold = bool(self.win.beginner_mode) or self._tight or self._tiny()
         for b, shown in ((self.folder_btn, not fold), (self.logs_btn, not fold), (self.trouble_btn, fold)):
             b.setVisible(shown)
+        # the smallest window: "More" stands beside the Show me buttons, not on a row of its own
+        self.trouble_label.setVisible(not self._tiny())
+        home, other = (self.show_bar, self.trouble) if self._tiny() else (self.trouble, self.show_bar)
+        if other.indexOf(self.trouble_btn) >= 0:
+            other.takeAt(other.indexOf(self.trouble_btn))
+            home.addWidget(self.trouble_btn)
+            self.art_part.updateGeometry()
 
     def _top_of_article(self):
         """In a pane squeezed for a moment (a look or size change) Qt scrolls to keep its cursor in view; no one did,
@@ -3298,7 +3321,7 @@ class HelpView(QtTab):
             rows = sum(self.list.item_h(it) for it in self.list.pm.items[:7]) + self.q.sizeHint().height() + 14
             qh = (sum(full) if self._root_cards() else 0) + rows
         short = self.stage.height() - qh - 14 - buttons < self._article_need()
-        want = "Root short" if short and self._form == "Root" else self._form
+        want = "Root short" if self._form == "Root" and (short or self.width() >= 1150) else self._form
         if want != self._shape:
             self._shape = want
             h = hm()
@@ -3343,7 +3366,7 @@ class HelpView(QtTab):
             h = hm()
             h.compose(self.stage, self.parts, h.HELP_FORMS[want])
         # a small window: the index gives up width, so the buttons stand two to a line and the article keeps its height
-        tw = hm().HELP_T["Swiss"]
+        tw = min(hm().HELP_T["Swiss"], 240 if self._tiny() else 9999)
         if want == "Swiss short":
             tw = min(tw, max(220, int(self.stage.width() * .4)))
         if self.toc_part.width() != tw or self.toc_part.maximumWidth() != tw:
@@ -3378,7 +3401,7 @@ class HelpView(QtTab):
             lst.setMaximumHeight(16777215)
             t.setMinimumHeight(0)
             t.setMaximumHeight(16777215)
-            t.setFixedWidth(300)
+            t.setFixedWidth(240 if self._tiny() else 300)
             self.text.setMinimumHeight(self.ROOT_TEXT_MIN)
             return
         t.setMinimumWidth(0)
@@ -3425,6 +3448,9 @@ class HelpView(QtTab):
 
     def resizeEvent(self, ev):
         super().resizeEvent(ev)
+        if self._form and self._tiny() != getattr(self, "_tiny_was", False):
+            self._tiny_was = self._tiny()
+            self._toc_size()
         self._centre()
         QtCore.QTimer.singleShot(0, self._fit_text)
 
@@ -3532,7 +3558,7 @@ class HelpView(QtTab):
 
     def on_style(self):
         self._compose()
-        self.cards.setVisible(self._form != "Root" or not self.win.beginner_mode)
+        self._sync_cards()
         self.refill()                                # Root leaves the three quick answers out of the list
         QtCore.QTimer.singleShot(0, self._fit_root)
         QtCore.QTimer.singleShot(200, self._fit_root)
@@ -3589,7 +3615,7 @@ class HelpView(QtTab):
                         % (mono, esc(T("SEE ALSO")), mono, esc(", ".join("%s(1)" % t for t in dict.fromkeys(refs)))))
         while self.show_bar.count():
             w = self.show_bar.takeAt(0).widget()
-            if w is not None:
+            if w is not None and w is not self.trouble_btn:
                 w.hide()
                 w.setParent(None)
                 w.deleteLater()
@@ -3603,6 +3629,8 @@ class HelpView(QtTab):
             btn.setObjectName("helpAction")          # a button looks like one in every look (Root and Phosphor draw bare words otherwise)
             btn.clicked.connect(lambda _b=False, tab=tab: self._go(tab))
             self.show_bar.addWidget(btn)
+        if self._tiny():
+            self.show_bar.addWidget(self.trouble_btn)
         acc = self.win.tok("accent")
         link = qa.reach(acc, self.win.tok("text_fg"),
                         self.win.tok("card_bg"), 4.5)

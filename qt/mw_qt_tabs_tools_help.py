@@ -264,11 +264,11 @@ class QuickCard(QtWidgets.QAbstractButton):
 
     def fit_height(self):
         h = self._need()
-        if h and self.form == "strip" and not self.compact:          # channels side by side share the tallest
-            floor = 112 if self.win.style_name() == "Studio" else 128
+        if h and self.form in ("strip", "card") and not self.compact:          # side by side they share the tallest (imp-B-R3-02)
+            floor = 96 if self.form == "card" else 112 if self.win.style_name() == "Studio" else 128
             h = max([floor] + [q._need() for q in self.peers])
             for q in self.peers:
-                if q.form == "strip" and q.height() != h:
+                if q.form == self.form and q.height() != h:
                     q.setFixedHeight(h)
             return
         if h and h != self.height():
