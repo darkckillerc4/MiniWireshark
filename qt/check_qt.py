@@ -5500,7 +5500,33 @@ def s1_phosphor_readout(win):
     win.set_beginner(False)
 
 
-S1_CHECKS = [s1_phosphor_readout]
+def s1_fiber_narrow(win):
+    """dvz-B-R4-01, uns-B-R4-02: on a narrow Fiber Dashboard the two total speeds stand on the card title's line, clear
+    of the first device; the card takes what the first screen has left and holds every device that fits (none cut)."""
+    eng = qa.load_style_engine()
+    for beg in (False, True):
+        for w, h in ((1024, 700), (880, 560)):
+            n5_look(win, "Fiber", "Dark", [], beg, w, h); win.goto("dash"); pump(400)
+            vh = win.tabs["dash"].scroll.viewport().height()
+            got = _n5_texts(win, "Fiber", "Dark", w, h, beg)
+            tag = f"Fiber/{w}x{h}{'/beginner' if beg else ''}"
+            head = [x for x in got if x[0].startswith(eng.T_("Download")) and eng.T_("Upload") in x[0]]
+            title = [x for x in got if x[0] in ("Your network", eng.T_("Your network"))]
+            if not head or not title or abs(head[0][2] - title[0][2]) > 4:
+                fail(f"{tag}: the total speeds are not on the title's line")
+            elif any(x[0] == "Alex-iPhone" and x[2] - head[0][2] < 16 for x in got):
+                fail(f"{tag}: the total speeds stand right over the first device")
+            if h == 700:
+                names = [x for x in got if x[0] in ("Alex-iPhone", "Living Room TV", "Brother HL-L2350DW", "family-nas", "ESP_6A1B2C",
+                                                    eng.T_("This computer"), eng.T_("Living Room TV"))]
+                low = max((x[2] for x in got if x[1] > w * .5 and x[2] < vh + 40), default=0)
+                if len(names) < 6 and vh - low > 50:
+                    fail(f"{tag}: {len(names)} devices drawn with {vh - low:.0f} px left under them")
+                if low > vh - 8:
+                    fail(f"{tag}: a device line at {low:.0f} is cut by the fold at {vh}")
+
+
+S1_CHECKS = [s1_phosphor_readout, s1_fiber_narrow]
 
 
 def s1_checks(win):
