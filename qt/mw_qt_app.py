@@ -3153,7 +3153,7 @@ class Window(QtWidgets.QMainWindow):
         outer.setAlignment(self.session_box, Qt.AlignVCenter)
         small = not one and self.width() < 960      # 880x560: the air between the groups gives way before the filter wraps
         outer.setSpacing(8 if small else 24)
-        if small:      # where a wide mono face still wraps (Root), Export and Demo stand on the second row's line
+        if small:      # where a wide mono face still wraps (Root, Phosphor), Export and Demo stand on the second row's line
             outer.setAlignment(self.session_box, Qt.AlignBottom)
         if not one:
             outer.setContentsMargins(*((8, 6, 8, 6) if small else (16, 6, 16, 6)))
@@ -5294,6 +5294,7 @@ def chrome_qss(k, look):
         QLabel#headerTitle {{ font-size:15px; font-weight:700; color:{acc}; }}
         {H} QWidget, {cap} QWidget, QFrame#statusBar QWidget {{ {mono} }}
         {H} QLabel#headerSubtitle {{ font-family:'Inter','Segoe UI Variable Text','Segoe UI',sans-serif; font-size:12px; }}
+        QLabel#pageDetail {{ {mono} }}
         {cap} {{ background:{bg}; border:0; }}
         {quiet_in}
         QPushButton, QToolButton {{ background:transparent; border:1px solid transparent;
@@ -5328,6 +5329,7 @@ def chrome_qss(k, look):
         {H} {{ background:{bg}; border:0; border-bottom:1px solid
             {mix(bg, acc, .5)}; }}
         {strip} {{ background:{bg}; }}
+        {H} QWidget, {cap} QWidget, QFrame#statusBar QWidget, QLabel#pageDetail {{ {mono} }}
         QLabel#headerTitle {{ font-size:15px; letter-spacing:3px;
             color:{acc}; }}
         {cap} {{ background:{bg}; border:0; }}

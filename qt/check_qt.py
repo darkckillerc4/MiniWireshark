@@ -5262,7 +5262,7 @@ def q1_legacy_messages(win):
 
 
 def q1_min_header(win):
-    """sizes-R3-05: at 880x560 the capture row is one row (Root's two have Export and Demo on the second's line)."""
+    """sizes-R3-05: at 880x560 the capture row is one row (the two mono looks, when they need two, have Export and Demo on the second line)."""
     for style, theme, *ux in LOOKS:
         if not style:
             continue
@@ -5273,7 +5273,7 @@ def q1_min_header(win):
         if win.width() > 880:
             fail(f"{style}/{theme}: the window will not go to 880 wide ({win.width()})")
         if len(ys) == 2 and abs(ys[0] - ys[1]) > 6:
-            if style != "Root":
+            if style not in ("Root", "Phosphor"):
                 fail(f"{style}/{theme}/880x560: the capture filter takes a row of its own")
             if abs(mid(win.export_btn) - ys[1]) > 6:
                 fail(f"{style}/{theme}/880x560: Export stands between the two rows")
