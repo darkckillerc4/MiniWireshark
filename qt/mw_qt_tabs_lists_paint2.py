@@ -196,12 +196,12 @@ def studio_device(p, r, d, i, vmax, sel, t, dark, st):
     kind, kw = sub_of(d, "device"), w - 16
     if any(QFontMetricsF(fk).horizontalAdvance(s_) > kw for s_ in kind.split()):      # "(almacenamiento": a size down, never a cut word
         fk, kw = e.font(st, 10), w - 8
-    for s in e.wrap(kind, fk, kw, 2):
+    for s in e.wrap(kind, fk, kw, 3):
         put(p, x + w / 2, cyy, s, fk, t["muted"], "c", w - 6)
         cyy += 16
     whole = d.get("_sum", 0)
     if whole:
-        put(p, x + w / 2, y + 124, L.pct(total(d), whole), e.num_font(st, 15, True), t["text"], "c", w - 12)
+        put(p, x + w / 2, y + 134, L.pct(total(d), whole), e.num_font(st, 15, True), t["text"], "c", w - 12)
     top = y + 154                                               # the meters start on one line across the rack
     my, mh = top + 18, max(30, h - 154 - 18 - 48)
     n = max(8, int(mh // 5))
@@ -406,8 +406,8 @@ def root_cols(w, ch):
     """Character columns of Root's Devices (ps): the speed meter takes what the width allows; the legend uses the same."""
     cw = w / ch
     kw = 30 if cw >= 150 else 22 if cw >= 126 else 0      # the kind, where the page has room for it (its longest word whole)
-    if not kw and cw >= 100:      # no room for both: the Total bar repeats the share column, the kind says something new
-        return dict(kind=28, ip=50, bar=68, nbar=0, rx=68, tx=84, pc=98)
+    if not kw and cw >= 108:      # no room for both: the Total bar repeats the share column, the kind says something new
+        return dict(kind=28, ip=55, bar=73, nbar=0, rx=73, tx=89, pc=103)
     bar = 52 + kw
     n = int(max(6, min(40, cw - bar - 52)))
     return dict(kind=28 if kw else 0, ip=28 + kw + (6 if not kw else 0), bar=bar, nbar=n, rx=bar + n + 4, tx=bar + n + 20, pc=bar + n + 34)
