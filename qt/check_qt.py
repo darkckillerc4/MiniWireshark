@@ -4539,8 +4539,62 @@ def n6_sources(win):
             fail(f"{tag}: About this source scrolls inside its pane (uns-A-R2-11)")
 
 
+def n6_toolbar_words(win):
+    """uns-B-R2-12: Happening's search hint is whole; uns-C-R2-02: the Timeline's description wraps only when the row is
+    full; uxp-C-R2-04: a Beginner reads "Device:", never "--device"; fed-A-R2-04 / uxp-B-R2-02: the Packets hint is said once;
+    hal-B-R2-05 / uns-B-R2-04: a Beginner's rows name their kind in words."""
+    sk = sys.modules["mw_qt_tabs_tools_skin"]
+    for style, theme, *ux in LOOKS:
+        if style not in ("Scope", "Fiber", "Studio", "Root", "Phosphor", "", "Sleek"):
+            continue
+        n4_look(win, style, theme, ux, True)
+        win.resize(1440, 900); win.goto("feed"); pump(500)
+        v = win.tabs["feed"]; q = v.q
+        tag = f"{style or 'Legacy'}"
+        if q.fontMetrics().horizontalAdvance(q.placeholderText()) > q.width() - 36:
+            fail(f"{tag}/feed: the search hint is cut ({q.width()} px)")
+        win.goto("timeline"); pump(600)
+        v = win.tabs["timeline"]
+        intro = max((x for x in v.findChildren(QtWidgets.QLabel) if x.isVisible()), key=lambda x: len(x.text()))
+        need = intro.fontMetrics().horizontalAdvance(intro.text())
+        if intro.width() < need <= v.width() - v.status.width() - v.go_btn.width() - 60:
+            fail(f"{tag}/timeline: the description wraps at {intro.width()} of {need} px with room to spare")
+        if style in ("Root", "Phosphor"):
+            win.goto("map"); pump(600)
+            said = [x.text() for x in win.tabs["map"].findChildren(QtWidgets.QLabel) if x.isVisible()]
+            if any(x.startswith("--") or x.endswith("=") for x in said):
+                fail(f"{tag}/map Beginner: a command flag for a label: {said}")
+    n4_look(win, "Scope", "Dark", [], True)
+    win.resize(1440, 900); win.goto("feed"); pump(500)
+    words = {sk.kind_word(k) for k in sk.LANES}
+    at = []
+    orig = sk.tx
+
+    def tx(c, p, x, y, s_, *a, **k):
+        if str(s_) in words:
+            at.append(x)
+        return orig(c, p, x, y, s_, *a, **k)
+    sk.tx = tx
+    try:
+        win.tabs["feed"].tree.viewport().grab()
+    finally:
+        sk.tx = orig
+    if at and min(at) > 200:      # lanes without heads stood between the time and the word
+        fail(f"Scope/feed Beginner: the kind stands {min(at):.0f} px in, past five lanes with no heads")
+    n4_look(win, "Blueprint", "Light", [], True)
+    win.goto("timeline"); pump(600)
+    if "\u2013" in n6_painted(win.tabs["timeline"].tree):
+        fail("Blueprint/timeline Beginner: a dash where the kind should be named")
+    n4_look(win, "Sleek", "Light", [])
+    win.goto("packets"); pump(400)
+    v = win.tabs["packets"]
+    v.table.clearSelection(); v.table.setCurrentIndex(QtCore.QModelIndex()); v._picked(QtCore.QModelIndex(), None); pump(200)
+    if v.detail.topLevelItemCount():
+        fail("Sleek/packets: the pick-a-packet hint is printed under the header that already says it")
+
+
 N6_CHECKS = [n6_idle_packets, n6_security_says, n6_help_layout, n6_filter_rows, n6_root_flags, n6_timeline_words, n6_time_axes, n6_packet_names,
-             n6_small_help, n6_whole_findings, n6_sources]
+             n6_small_help, n6_whole_findings, n6_sources, n6_toolbar_words]
 
 
 def n6_checks(win):

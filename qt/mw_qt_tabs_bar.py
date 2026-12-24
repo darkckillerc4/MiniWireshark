@@ -609,6 +609,8 @@ class StyleBar(QtWidgets.QWidget):
 
     def _cap_text(self, orig, k):
         s = orig.rstrip(":： ").strip()
+        if self._beg and k in ("Root", "Phosphor"):       # no "--device" or "device=" for a Beginner (uxp-C-R2-04)
+            return orig
         if k == "Root":
             return "--" + re.sub(r"\s+", "-", s.lower())
         if k == "Phosphor":

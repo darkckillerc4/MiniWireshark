@@ -497,8 +497,8 @@ def f_scope(c, p, r, it, sel, hov, row):
     cy = r.center().y()
     tx(c, p, r.x() + 12, cy, it["when"], c.mono(13), t["muted"])
     gx = r.x() + 100
-    lw = lane_w(c)
-    for i in range(len(LANES)):
+    lw = 0 if c.beg else lane_w(c)          # a Beginner reads the word; diamonds in lanes with no heads said nothing (hal-B-R2-05)
+    for i in range(0 if c.beg else len(LANES)):
         c.eng.vline(p, gx + i * lw + lw / 2, r.y(), r.bottom(),
                     t["border"], 1, .7)
     lane = LANE_OF.get(it["tag"], 3)
@@ -510,9 +510,10 @@ def f_scope(c, p, r, it, sel, hov, row):
     path.lineTo(px_, cy + s)
     path.lineTo(px_ - s, cy)
     path.closeSubpath()
-    p.setPen(Qt.NoPen)
-    p.setBrush(QtGui.QColor(it["kc"]))
-    p.drawPath(path)
+    if not c.beg:
+        p.setPen(Qt.NoPen)
+        p.setBrush(QtGui.QColor(it["kc"]))
+        p.drawPath(path)
     x = gx + len(LANES) * lw + 14
     if c.beg:
         tx(c, p, x, cy, kind_word(it["tag"]), c.mono(13), t["muted"], 90)
@@ -569,8 +570,8 @@ def f_blueprint(c, p, r, it, sel, hov, row):
     c.eng.vline(p, r.right() - 12, r.y(), r.bottom(), ink, 1, .35)
     if c.beg:
         tx(c, p, xs[0] + 8, cy, it["when"], c.mono(12), ink)
-        kw = beg_kind(it["tag"])         # a ruled register: an empty cell says "nothing to say", not "data missing" (M-129)
-        tx(c, p, xs[1] + 8, cy, kw or "\u2013", c.mono(12, True), ink if kw else t["muted"], cols[1] - 12)
+        kw = beg_kind(it["tag"])         # the catch-all says "General", as Scope does: a dash read as data missing (uns-B-R2-04)
+        tx(c, p, xs[1] + 8, cy, kw or kind_word(it["tag"]), c.mono(12, True), ink if kw else t["muted"], cols[1] - 12)
     else:
         tx(c, p, xs[0] + 8, cy, "R-%04d" % it.get("n", 0), c.mono(12), t["muted"])
         tx(c, p, xs[1] + 8, cy, it["when"], c.mono(12), ink)
@@ -809,7 +810,7 @@ def head_feed(c, p, r, heads=("Who", "What happened"), view=None):
         tx(c, p, r.x() + 12, cy, T("Time").upper(), f, t["muted"])
         lw = lane_w(c)
         if c.beg:                                   # initials mean nothing to a beginner: the kind is a word on every row
-            tx(c, p, gx + len(LANES) * lw + 14, cy, T("What kind, and who"), f, t["accent"])
+            tx(c, p, gx + 14, cy, T("What kind, and who"), f, t["accent"])
         else:
             for i, ln in enumerate(LANES):
                 tx(c, p, gx + i * lw + lw / 2, cy,

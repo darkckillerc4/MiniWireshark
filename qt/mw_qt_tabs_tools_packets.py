@@ -149,7 +149,7 @@ class Summary(QtWidgets.QWidget):
         W, H = self.width(), self.height()
         i = v.table.currentIndex()
         if not i.isValid() or i.row() >= len(v.model_.rows):
-            tx(c, p, 4, H / 2, T("Select a packet above to see its fields."), c.f(14), t["muted"], W - 8)
+            tx(c, p, 4, H / 2, T("Select a packet in the list to see its fields."), c.f(14), t["muted"], W - 8)
             p.end()
             return
         d = v.model_.rows[i.row()]

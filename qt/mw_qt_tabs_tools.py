@@ -558,6 +558,17 @@ class FeedView(QtTab):
     def on_style(self):
         self.tree.restyle()
         self._rebuild()
+        QtCore.QTimer.singleShot(0, self._fit_hint)
+
+    def showEvent(self, ev):
+        super().showEvent(ev)
+        QtCore.QTimer.singleShot(0, self._fit_hint)
+
+    def _fit_hint(self):
+        """The search field shows its whole hint (es cut "Nombre, palabra o dire…", uns-B-R2-12)."""
+        q = self.q
+        q.ensurePolished()
+        q.setFixedWidth(max(180, q.fontMetrics().horizontalAdvance(q.placeholderText()) + 52))
 
     def _activated(self, idx):
         it = idx.data(Qt.UserRole)
@@ -602,7 +613,7 @@ class TimelineView(QtTab):
         intro = label("Devices joining and leaving, name changes, first "
                       "visits to websites, alerts, in order. Double-click a "
                       "row to jump to it.", True)
-        intro.setMaximumWidth(720)
+        self.intro = intro                   # as wide as its words (fit in showEvent): it wrapped with room to spare
         head.addWidget(intro, 100)
         self.status = empty_line()
         self.status.setWordWrap(False)
@@ -782,6 +793,8 @@ class TimelineView(QtTab):
         flow = self.bar.flow
         cells = [flow.itemAt(i).widget() for i in range(flow.count())]
         cells = [w for w in cells if w is not None and not w.isHidden()]
+        self.intro.ensurePolished()
+        self.intro.setMaximumWidth(self.intro.fontMetrics().horizontalAdvance(self.intro.text()) + 8)     # (uns-C-R2-02)
         # where no step fits (a narrow window), two rows at full size beat two rows of squeezed boxes
         for short, search, lo, hi, snug in self.FILTER_FITS + self.FILTER_FITS[1:2]:
             self.pause.setText(T("pause") if short else T("Pause live updates"))
@@ -1209,7 +1222,6 @@ class TrafficStrip(QtWidgets.QWidget):
                 bins[max(0, min(n - 1, int((d["time"] - t0) / span * n)))] += 1      # a late packet can be older than the first
             top = max(bins) or 1
             bw = (W - 16) / n
-            rate = top / (span / n)
             for i, b in enumerate(bins):
                 if b:
                     h = (H - 30) * b / top      # the bars keep clear of the caption line above them
@@ -1224,7 +1236,9 @@ class TrafficStrip(QtWidgets.QWidget):
                     right = x < W - 120
                     sk().tx(c, p, x + (5 if right else -5), 28, T("selected"), c.mono(11), t["text"], None, "l" if right else "r")
             f = c.mono(11)
-            sk().tx(c, p, 10, 11, T("Packets per second (peak %d)") % round(rate), f, t["muted"])
+            each = span / n              # a bar is a slice of the capture, not a second: say which (dvz-B-R2-03, dvz-B-16)
+            slice_ = "%d ms" % round(each * 1000) if each < 1 else "%d s" % round(each)
+            sk().tx(c, p, 10, 11, T("Packets over time (tallest bar: %d packets in %s)") % (top, slice_), f, t["muted"])
             sk().tx(c, p, W - 10, 11, "-%.0f s \u2192 " % span + T("now"), f, t["muted"], None, "r")
         p.end()
 
@@ -1860,8 +1874,9 @@ class PacketsView(QtTab):
                             T("Packets appear here as they arrive."))
 
     def _hint(self):
-        it = QtWidgets.QTreeWidgetItem([T("Select a packet above to see "
-                                          "its fields."), ""])
+        if self.win.style_name() == "Sleek":        # the pane's header over the tree says it: once (fed-A-R2-04)
+            return
+        it = QtWidgets.QTreeWidgetItem([T("Select a packet in the list to see its fields."), ""])
         it.setForeground(0, QtGui.QBrush(QtGui.QColor(
             self.win.tok("muted_fg"))))
         self.detail.addTopLevelItem(it)
