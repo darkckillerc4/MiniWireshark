@@ -4842,7 +4842,37 @@ def o1_swiss_edge(win):
         win.set_beginner(False); win.resize(1440, 900)
 
 
-O1_CHECKS = [o1_scope_lead, o1_studio_orange, o1_scope_wedge, o1_health_edge, o1_swiss_edge]
+def o1_root_scale(win):
+    """Root Dashboard: every meter's scale figure says what it is ("/44 pkt/s", as "/60.0 kB/s" does)."""
+    import re as re_
+    import mw_qt_style as st_
+    said = []
+    t0 = st_.text
+
+    def tx(p, x, y, s, *a, **kw):
+        said.append(str(s))
+        return t0(p, x, y, s, *a, **kw)
+    st_.text = tx
+    was = mw.CURRENT_LOCALE
+    try:
+        for lang_ in ("en", "fr", "es"):
+            mw.set_locale(lang_)
+            n4_look(win, "Root", "Dark", [])
+            for w, h in ((1024, 690), (1440, 900)):
+                win.resize(w, h); win.goto("dash"); pump(600)
+                del said[:]
+                win.grab()
+                scales = [s.split("  /", 1)[1] for s in said if "  /" in s]
+                bare = [s for s in scales if re_.fullmatch(r"[\d.,\s]+", s)]
+                if len(scales) < 3 or bare:
+                    fail(f"Root/{lang_}/{w}/dash: scale figures without a unit {bare} of {scales}")
+    finally:
+        st_.text = t0
+        mw.set_locale(was)
+        win.resize(1440, 900)
+
+
+O1_CHECKS = [o1_scope_lead, o1_studio_orange, o1_scope_wedge, o1_health_edge, o1_swiss_edge, o1_root_scale]
 
 
 def o1_checks(win):

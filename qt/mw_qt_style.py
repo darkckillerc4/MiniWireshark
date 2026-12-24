@@ -2315,7 +2315,7 @@ def root(p, D, t, dark, st, w, h):
     up_top = nice(max(D.up_mean + [1]) * 1.1)     # upload's own scale, the one the graph below states; every meter prints what a full bar is
     mets = ((w_dn, D.now_down / max(D.top, 1), fmt_rate(D.now_down) + "  /" + fmt_rate(D.top), ink),
             (w_up, D.now_up / max(up_top, 1), fmt_rate(D.now_up) + "  /" + fmt_rate(up_top), tx),
-            (w_pk, D.now_pk / tot_pk, (T_("%d packets/s") % D.now_pk + "  /%d" % tot_pk) if not STATE.get("beginner") else pk_word(D), ink))
+            (w_pk, D.now_pk / tot_pk, (T_("%d packets/s") % D.now_pk + "  /%d pkt/s" % tot_pk) if not STATE.get("beginner") else pk_word(D), ink))
     lw_ = max(6, max(len(m[0]) for m in mets) + 1)     # the label column fits the longest word (fr: réception)
     mw_ = max(8, mw_ - (lw_ - 6))
     room_ = cwid / (1 if narrow else 3)      # name, [bar], value and scale stay inside their own third: the bar takes what is left
