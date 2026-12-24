@@ -6337,7 +6337,6 @@ def q3_small_bits(win):
 
 def q3_blueprint_block(win):
     """uns-B-R3-04: no empty cell in the title block; usr-beg-20: no "How we know" column that says one thing on every row."""
-    import mw_qt_tabs_lists_paint as L
     eng = qa.load_style_engine()
     for style, theme, *ux in LOOKS:
         if style != "Blueprint":
