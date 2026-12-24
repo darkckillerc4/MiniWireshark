@@ -346,6 +346,7 @@ class HealthView(QtTab):
         self.run.setEnabled(not self._why)
         self.run.setToolTip(self._why or T("Check the router, DNS and the Internet now (a few tiny test connections)."))
         self.note.setText(self._why or (T(note) if note else ""))
+        self.note.setMinimumWidth(max(420, min(640, self.note.fontMetrics().horizontalAdvance(self.note.text()) + 8)))
         rows = [(k, self.SEV.get(st, "unknown"), txt_) for k, (st, txt_) in res.items() if k in labels and k != "overall"]
         live = self.win.is_live() if hasattr(self.win, "is_live") else True
         age = getattr(self.win, "last_reading_age", None)
@@ -457,6 +458,7 @@ class HealthView(QtTab):
 
     def on_style(self):
         self._sig = None; self.list.skins = {}
+        self.run.setStyleSheet("QPushButton#primary:disabled { border:1px solid %s; }" % self.win.tok("muted"))     # off, but a button
         self.refresh(); self.list.relayout()
 
     def controls(self):

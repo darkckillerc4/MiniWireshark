@@ -4626,7 +4626,56 @@ def n7_named_marks(win):
         st_.text, st_.box, st_.dot, L2.put = text, box, dot, put2
 
 
-N7_CHECKS = [n7_named_marks, n7_short_column, n7_painted_words, n7_map_room, n7_map_live, n7_share_bars, n7_share_closes, n7_menu_arrows, n7_studio_hosts, n7_alert_evidence, n7_scope_dials]
+def n7_health_words(win):
+    """fed-B-38, uns-B-R2-07, uns-B-20, hal-B-13, uxp-B-R2-03, uxp-A-13, uns-C-R2-02: no state word that repeats its
+    heading, no capital headings in Fiber and Studio, no meter before anything ran, a button that looks like one when off."""
+    from mw_qt_tabs_net_a0board import Ink
+    import mw_qt_tabs_net_health_skins as HS
+    said = []
+    orig = Ink.tx
+    Ink.tx = lambda self, x, y, s, *a, **kw: (said.append(str(s)), orig(self, x, y, s, *a, **kw))[1]
+    try:
+        for style in ("Fiber", "Studio", "Atlas", "Scope"):
+            n4_look(win, style, "Light" if style == "Atlas" else "Dark", [])
+            win.resize(1440, 900); win.goto("health"); pump(600)
+            v = win.tabs["health"]; del said[:]; v.list.viewport().grab()
+            bad = sorted({s for s in said if s.lower() in ("fine", "not checked", "not checked yet")})
+            if bad:
+                fail(f"{style}/health: a state word repeats its group heading: {bad}")
+            if style in ("Fiber", "Studio") and any(s.startswith(("NEEDS ", "FINE (", "NOT CHECKED")) for s in said):
+                fail(f"{style}/health: the group headings are in capitals, the Alerts ones are not")
+        for style in ("Atlas", "Swiss"):
+            n4_look(win, style, "Light", [])
+            win.goto("health"); pump(400)
+            v = win.tabs["health"]; b = v.run
+            img = b.grab().toImage()
+            if not b.isEnabled() and len({img.pixelColor(img.width() // 2, y).name() for y in (0, 1, img.height() // 4)}) < 2:
+                fail(f"{style}/health: the disabled Run checks now has no edge")
+        if HS.Fiber().rh({"kind": "group"}, 800, None) < 60:
+            fail("Fiber/health: the folded Fine row sits inside Needs attention with no break")
+        t = HS.Fiber(); t._tally = ["unknown"] * 15; t._first = "x"
+
+        class R:
+            def right(self):
+                return 900
+        if t.rule_end(None, R(), {"title": "y"}, 0) != 900:
+            fail("health: tally")
+        t._first = "y"
+        r = QtCore.QRectF(0, 0, 900, 30)
+        if t.rule_end(None, r, {"title": "y"}, 0) != r.right():
+            fail("health: fifteen empty boxes are drawn before any check ran")
+    except AttributeError as e:
+        fail(f"health: fifteen empty boxes are drawn before any check ran ({e})")
+    finally:
+        Ink.tx = orig
+    n4_look(win, "", "Light", ["Old"])
+    win.resize(1440, 900); win.goto("health"); pump(500)
+    n = win.tabs["health"].note
+    if n.text() and n.height() > n.fontMetrics().height() * 1.6:
+        fail("Legacy/health: the sentence beside Run checks now breaks with room to spare")
+
+
+N7_CHECKS = [n7_health_words, n7_named_marks, n7_short_column, n7_painted_words, n7_map_room, n7_map_live, n7_share_bars, n7_share_closes, n7_menu_arrows, n7_studio_hosts, n7_alert_evidence, n7_scope_dials]
 
 
 def n7_checks(win):
