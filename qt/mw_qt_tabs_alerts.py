@@ -572,11 +572,10 @@ class AlertsView(QtTab):
                         if gk in done:
                             continue
                         done.add(gk)
-                        if gk not in self._auto:             # a folded group opens once, so the page is not a blank with one line
-                            self._auto.add(gk)
+                        if gk not in self._auto:             # until the reader opens or shuts it: open, so the page is not a blank
+                            # a Beginner with a warning above reads one line, not six joins, even when the warning came after them (usr-beg-13)
                             busy = sec["att"] and getattr(getattr(self, "win", None), "beginner_mode", False)
-                            if len(grp) <= 12 and not busy:      # a Beginner with a warning above reads one line, not six joins (usr-beg-13)
-                                self._open_groups.add(gk)
+                            (self._open_groups.add if len(grp) <= 12 and not busy else self._open_groups.discard)(gk)
                         n += 1
                         newest = max(grp, key=lambda x: x["ts"])
                         out.append(dict(kind="group", key=gk, sev="INFO", i=n, n=n, akind=r["akind"], count=len(grp), group=True,
@@ -835,7 +834,7 @@ class AlertsView(QtTab):
         return int(r.height() + sk.top_of(self.list)) + 38 if r is not None else 0     # its margins and the "N more below" line
 
     def _toggle_group(self, key):
-        self._open_groups ^= {key}
+        self._open_groups ^= {key}; self._auto.add(key)
         self._sig = None; self.rebuild()
 
     def _acted(self, key, act):

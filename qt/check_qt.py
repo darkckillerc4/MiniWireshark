@@ -6114,7 +6114,23 @@ def q3_map_words(win):
             fail(f"{tag}: the disabled Run checks now is not drawn as off: {css!r}")
 
 
-Q3_CHECKS = [q3_open, q3_alerts_small, q3_map_small, q3_map_words]
+def q3_join_fold(win):
+    """usr-beg-13: joins that arrive before the warning still fold once it is there, in Beginner."""
+    v = win.tabs["alerts"]
+    was = win.beginner_mode; saved = (set(v._open_groups), set(v._auto))
+    rows = [dict(kind="row", tgt="none", title="t", who="", meaning="", conf="", status="", key=f"j{i}", sev="INFO", akind="new_device", ack=False, ts=i, when="now") for i in range(6)]
+    warn = dict(kind="row", tgt="none", title="t", who="", meaning="", conf="", status="", key="w", sev="WARNING", akind="port_scan", ack=False, ts=9, when="now")
+    try:
+        win.beginner_mode = True; v._open_groups, v._auto = set(), set()
+        v._entries([dict(r) for r in rows])
+        out = v._entries([dict(warn)] + [dict(r) for r in rows])
+        if any(e["kind"] == "row" and e["key"].startswith("j") for e in out):
+            fail("alerts: a Beginner with a warning still reads every join under the group row")
+    finally:
+        win.beginner_mode = was; v._open_groups, v._auto = saved
+
+
+Q3_CHECKS = [q3_open, q3_alerts_small, q3_map_small, q3_map_words, q3_join_fold]
 
 
 def q3_checks(win):
