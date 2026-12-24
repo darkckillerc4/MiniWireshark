@@ -827,9 +827,18 @@ class EmptyState(QtWidgets.QWidget):
         lay.addWidget(self.title, 0, Qt.AlignHCenter)
         lay.addWidget(self.body, 0, Qt.AlignHCenter)
         lay.addSpacing(6)
-        lay.addWidget(self.button, 0, Qt.AlignHCenter)
+        row = QtWidgets.QHBoxLayout()
+        row.setSpacing(8)
+        row.addStretch(1)
+        row.addWidget(self.button)
+        self.demo2 = QtWidgets.QPushButton()      # beside Start watching, before anything is watched
+        self.demo2.clicked.connect(win.toggle_demo)
+        self.demo2.hide()
+        row.addWidget(self.demo2)
+        row.addStretch(1)
+        lay.addLayout(row)
         lay.addStretch(6)
-        self._fn = None
+        self._fn = self._last = None
         self.set(title, body, action)
 
     def _default_action(self):
@@ -845,7 +854,19 @@ class EmptyState(QtWidgets.QWidget):
             self.title.setText(T(title))
         if body is not None:
             self.body.setText(T(body))
-        if action is None:
+        self._last = action
+        self._buttons(action)
+        self.setAccessibleName(self.title.text())
+        self.setAccessibleDescription(self.body.text())
+        self._size_art()
+        self.update()
+
+    def _buttons(self, action):
+        """Before anything is watched every empty view offers the same two: Start watching and the demo."""
+        idle = self.win.data_mode == "idle" and self.kind != "filtered"
+        if idle:
+            action = (T("Start watching"), self.win.start_capture)
+        elif action is None:
             action = self._default_action()
         if action:
             label, fn = action
@@ -853,10 +874,8 @@ class EmptyState(QtWidgets.QWidget):
                                 else label)
             self._fn = fn
         self.button.setVisible(bool(action))
-        self.setAccessibleName(self.title.text())
-        self.setAccessibleDescription(self.body.text())
-        self._size_art()
-        self.update()
+        self.demo2.setText(T("Try Demo Mode"))
+        self.demo2.setVisible(idle)
 
     def _act(self):
         if self._fn:
@@ -891,6 +910,7 @@ class EmptyState(QtWidgets.QWidget):
 
     def showEvent(self, ev):
         super().showEvent(ev)
+        self._buttons(self._last)
         self._size_art()
 
     def changeEvent(self, ev):
@@ -1181,6 +1201,92 @@ class PendingTab(QtTab):
 # ---------------------------------------------------------------------------
 #  navigation: each style's own form (MODERN_NAV in the core)
 # ---------------------------------------------------------------------------
+class PageVeil(QtWidgets.QWidget):
+    """A sheet of the ground colour over a freshly shown page, thinning to
+    nothing. Its clock starts when it is first painted, with the page under
+    it: a fade never runs while the page is still being built."""
+
+    def __init__(self, page, ground, alpha, ms):
+        super().__init__(page)
+        self.ground = QtGui.QColor(ground)
+        self.ground.setAlphaF(alpha)
+        self.alpha = alpha
+        self.setAttribute(Qt.WA_TransparentForMouseEvents)
+        self.ms = ms
+        self.clock = QtCore.QElapsedTimer()      # not the animation driver: a flood of packets starved it at 0 ms
+        self.tick = QtCore.QTimer(self)
+        self.tick.setInterval(15)
+        self.tick.timeout.connect(self._step)
+        self.setGeometry(page.rect())
+        page.installEventFilter(self)
+        self.show()
+        self.raise_()
+
+    def eventFilter(self, obj, ev):
+        if obj is self.parentWidget() and ev.type() == QtCore.QEvent.Resize:
+            self.setGeometry(obj.rect())
+        return False
+
+    def _step(self):
+        done = self.clock.elapsed() / self.ms
+        if done >= 1:
+            self.end()
+            return
+        self.ground.setAlphaF(self.alpha * (1 - done))
+        self.update()
+
+    def paintEvent(self, ev):
+        QtGui.QPainter(self).fillRect(self.rect(), self.ground)
+        if not self.clock.isValid():
+            self.clock.start()
+            self.tick.start()
+
+    def end(self):
+        self.tick.stop()
+        self.hide()
+        self.setParent(None)
+        self.deleteLater()
+
+
+class RailScroll(QtWidgets.QScrollArea):
+    """The rail's view names under its fixed Start / Stop blocks: as wide as
+    the names, and scrolling only when the window is too short for them all
+    (at 1440x900 scaled to 150 % they were painted over each other)."""
+
+    def __init__(self):
+        super().__init__()
+        self.setObjectName("navScroll")
+        self.setFrameShape(QtWidgets.QFrame.NoFrame)
+        self.setWidgetResizable(True)
+        self.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.setFocusPolicy(Qt.NoFocus)
+        self.names = QtWidgets.QWidget()
+        self.names.setObjectName("navNames")
+        self.setWidget(self.names)
+        self.viewport().setAutoFillBackground(False)
+        self.names.setAutoFillBackground(False)
+        self.names.installEventFilter(self)
+
+    def sizeHint(self):
+        s = self.names.sizeHint()
+        w = s.width()
+        if self.names.minimumSizeHint().height() > self.height() > 0:
+            w += self.verticalScrollBar().sizeHint().width()
+        return QtCore.QSize(w, s.height())
+
+    def minimumSizeHint(self):
+        return QtCore.QSize(self.sizeHint().width(), 60)
+
+    def resizeEvent(self, ev):
+        super().resizeEvent(ev)
+        self.updateGeometry()
+
+    def eventFilter(self, obj, ev):
+        if obj is self.names and ev.type() == QtCore.QEvent.LayoutRequest:
+            self.updateGeometry()
+        return super().eventFilter(obj, ev)
+
+
 class NavBar(QtWidgets.QFrame):
     """The views as one row (top / line / tmux) or a column (side). One
     Tab stop: the shown view; Left / Right (Up / Down in the column),
@@ -1247,6 +1353,8 @@ class NavBar(QtWidgets.QFrame):
         # name fit one above the other without touching
         short_rail = side and self.win.height() < 800
         self.setProperty("navShort", short_rail)
+        self.setProperty("navDense", side and self.win.height() < 680)     # 1366x768 at 125 %: every name still fits
+        self.rail_scroll = None
         if kind == "wrap":
             self._wrap_form(captions)
             return
@@ -1259,7 +1367,6 @@ class NavBar(QtWidgets.QFrame):
             lay.setContentsMargins(8, 6, 8, 6)
             lay.setSpacing(0)
             arrows.addStretch(1)
-            row = lay
             if getattr(self.win, "_run_in_rail", False):
                 lay.addWidget(self.win.rail_run)
                 self.win.rail_run.setProperty("short", short_rail)
@@ -1269,6 +1376,10 @@ class NavBar(QtWidgets.QFrame):
                 self.win.rail_run.layout().setSpacing(6 if short_rail else 8)
                 self.win.rail_run.layout().setContentsMargins(
                     8, 0, 0, 6 if short_rail else 12)      # on the names' x
+            self.rail_scroll = RailScroll()
+            row = QtWidgets.QVBoxLayout(self.rail_scroll.names)
+            row.setContentsMargins(0, 0, 0, 0)
+            row.setSpacing(0)
         elif rows == 2 and self.joined:
             lay = QtWidgets.QHBoxLayout(self)
             lay.setContentsMargins(4, 2, 4, 2)
@@ -1290,6 +1401,8 @@ class NavBar(QtWidgets.QFrame):
             lay.setSpacing(2)
             row = lay
         (top if rows == 2 and not side else lay).addLayout(arrows)
+        if side:
+            lay.addWidget(self.rail_scroll, 1)
         self._swiss_rail = side and self.win.style_name() == "Swiss"
         self.back.setVisible(not self._swiss_rail)
         self.fwd.setVisible(not self._swiss_rail)
@@ -1335,7 +1448,7 @@ class NavBar(QtWidgets.QFrame):
             elif gi != last and kind != "tmux":
                 if side:
                     if captions:
-                        row.addWidget(self._caption(gi), 0, Qt.AlignVCenter)
+                        row.addWidget(self._caption(gi))
                 else:       # a flat row: a divider, then a quiet caption that
                     if last is not None:          # nobody takes for a tab
                         row.addSpacing(8 if tight else 20)
@@ -1378,6 +1491,12 @@ class NavBar(QtWidgets.QFrame):
             if self.layout() is not None:
                 self.layout().activate()
 
+    def reveal(self, name):
+        """Rail that scrolls: the shown view's name is on screen."""
+        b = self.buttons.get(name)
+        if self.rail_scroll is not None and b is not None:
+            self.rail_scroll.ensureWidgetVisible(b, 0, 4)
+
     def _fit_arrows(self):
         """Swiss rail: the back / forward pair shows only when the column
         has the room for it (a squeezed column drew it over Stop);
@@ -1388,9 +1507,12 @@ class NavBar(QtWidgets.QFrame):
             b.setVisible(True)
         lay = self.layout()
         lay.activate()
-        if lay.minimumSize().height() > self.height():
+        sc = self.rail_scroll
+        cut = sc is not None and sc.names.minimumSizeHint().height() > sc.height()
+        if lay.minimumSize().height() > self.height() or cut:
             for b in (self.back, self.fwd):
                 b.setVisible(False)
+        self.reveal(self.win.current_name())
 
     def resizeEvent(self, ev):
         super().resizeEvent(ev)
@@ -2404,7 +2526,7 @@ class Window(QtWidgets.QMainWindow):
         """Capture cluster order: Studio / Sleek / Signal lead with the
         transport (Start, Stop); the others with the network card."""
         look = self.style_name()
-        lead_run = look in ("Studio", "Sleek", "Signal / Voltage", "Fiber")
+        lead_run = bool(look)      # every Modern look: Start / Stop first, at one x in both modes
         order = ([self.run_group, self.card_group, self.filter_group]
                  if lead_run else
                  [self.card_group, self.filter_group, self.run_group])
@@ -2759,13 +2881,16 @@ class Window(QtWidgets.QMainWindow):
         if arg is not None and hasattr(tab, "set_arg"):
             tab.set_arg(arg)
         self.config.set("appearance.last_tab", name)
+        built = time.monotonic()
         with gate():
             with contextlib.suppress(Exception):
                 tab.refresh()
+        built = time.monotonic() - built
         self.nav.sync()
+        self.nav.reveal(name)
         self._sync_folio()
         self._sync_banner()        # the example-data note lives on the Dash
-        if prev and prev != name:
+        if prev and prev != name and built < .1:      # a slow page is a hard cut: a veil would only sit on it
             self._fade_in(tab)      # last: a fade started before the page is built shows nothing while it builds
             self.crt.boot(["[ OK ] " + self.tab_label(name).lower()
                            .split(" ", 1)[-1]], 200, 300)
@@ -2785,45 +2910,24 @@ class Window(QtWidgets.QMainWindow):
     FADE_FROM = 0.6
 
     def _fade_in(self, w, ms=120):
-        """The new page fades in; the opacity effect is removed after, so
-        a painted canvas is never left on the slow path."""
+        """The new page fades in under a veil of the window's ground. Only
+        the new page is ever drawn: an opacity effect on the page itself
+        was blended over what the old page had left on the screen."""
         if not self._motion_ok():
             return
-        eff = QtWidgets.QGraphicsOpacityEffect(w)
-        eff.setOpacity(self.FADE_FROM)      # from a readable start: a busy first frame is the page, never a blank
-        w.setGraphicsEffect(eff)
-        anim = QtCore.QPropertyAnimation(eff, b"opacity", eff)
-        anim.setDuration(ms)
-        anim.setStartValue(self.FADE_FROM)
-        anim.setEndValue(1.0)
+        self._veil(w, ms, "_fade_anim")
 
-        def done():
-            with contextlib.suppress(RuntimeError):
-                w.setGraphicsEffect(None)
-        anim.finished.connect(done)
-        anim.start(QtCore.QAbstractAnimation.DeleteWhenStopped)
-        self._fade_anim = anim
+    def _veil(self, w, ms, slot):
+        old = getattr(self, slot, None)
+        with contextlib.suppress(RuntimeError, AttributeError):
+            old.end()
+        setattr(self, slot, PageVeil(w, self.shell_k["bg"], 1.0 - self.FADE_FROM, ms))
 
     def _cross_fade(self, before, ms=120):
-        """A style change: the old frame (a grab) over the new one, fading
-        out, so the switch is not a flash."""
-        if before is None or before.isNull() or not self._motion_ok():
-            return
-        ov = QtWidgets.QLabel(self.centralWidget())
-        ov.setPixmap(before)
-        ov.setGeometry(self.centralWidget().rect())
-        ov.setAttribute(Qt.WA_TransparentForMouseEvents)
-        ov.show()
-        ov.raise_()
-        eff = QtWidgets.QGraphicsOpacityEffect(ov)
-        ov.setGraphicsEffect(eff)
-        anim = QtCore.QPropertyAnimation(eff, b"opacity", ov)
-        anim.setDuration(ms)
-        anim.setStartValue(1.0)
-        anim.setEndValue(0.0)
-        anim.finished.connect(ov.deleteLater)
-        anim.start(QtCore.QAbstractAnimation.DeleteWhenStopped)
-        self._xfade_anim = anim
+        """A style change: the new look fades in the same way, so the
+        switch is not a flash (and never two looks at once)."""
+        if before and self._motion_ok():
+            self._veil(self.centralWidget(), ms, "_xfade_anim")
 
     def transitions_running(self):
         """True while a page fade or a style cross-fade is on screen (a
@@ -2831,8 +2935,7 @@ class Window(QtWidgets.QMainWindow):
         for name in ("_fade_anim", "_xfade_anim"):
             a = getattr(self, name, None)
             try:
-                if a is not None and \
-                        a.state() == QtCore.QAbstractAnimation.Running:
+                if a is not None and a.isVisible():      # until it is gone
                     return True
             except RuntimeError:            # deleted when it stopped
                 setattr(self, name, None)
@@ -2887,6 +2990,8 @@ class Window(QtWidgets.QMainWindow):
         extra = self._column_extra()          # the bar lives in the column
         room = self.width() - (2 * (page_margin(self.width()) + extra)
                                if extra else 8)
+        if extra and not self.style_name():
+            room += extra
         if kind not in ("side", "wrap"):
             # one measuring rule for every bar: as built; without icons;
             # without captions (the dividers stay); 8 px each side; only
@@ -2974,13 +3079,12 @@ class Window(QtWidgets.QMainWindow):
         self._chrome_column()
 
     def _merged_row(self):
-        """Beginner puts the capture controls in the brand row only where
-        height is short (under 1280 px wide) or the style is a terminal
-        command line; a wide window keeps two intentional rows."""
+        """Beginner puts the capture controls in the brand row where the
+        style is a terminal command line or Swiss; elsewhere the header
+        keeps Advanced's two rows, so Start and Stop stay where they were."""
         if not (self.modern_on() and self.beginner_mode):
             return False
-        return self.width() < 1280 or self.style_name() in (
-            "Root", "Phosphor", "Swiss")
+        return self.style_name() in ("Root", "Phosphor", "Swiss")
 
     def _row_min(self, one):
         """What the header row really needs (its layout's own minimum, with
@@ -3045,9 +3149,11 @@ class Window(QtWidgets.QMainWindow):
             *((12, 8, 16, 8) if one else (16, 8, 16, 8)))
         if one == inside and getattr(self, "_header_form", None) == \
                 (self.style_name(), one):
+            self._show_tagline(one)
             return
         self.root_layout.removeWidget(bar)
         self._arrange_header(one)
+        self._show_tagline(one)
         bar.layout().setContentsMargins(*((4, 0, 4, 0) if one else
                                           (16, 6, 16, 6)))
         bar.setProperty("inHeader", one)
@@ -3067,6 +3173,9 @@ class Window(QtWidgets.QMainWindow):
                   self.session_btn):
             w.setVisible(not beg)
         self.more_btn.setVisible(beg)
+        sp = self.btn_help.sizePolicy()      # Beginner keeps Help's room: the search box does not move
+        sp.setRetainSizeWhenHidden(beg and self._chrome_level < 1 and not self._merged_row())      # the one row has no room to spare
+        self.btn_help.setSizePolicy(sp)
         self.btn_help.setVisible(not beg and self._chrome_level < 1)
         self.cap_sep.setVisible(not beg)
         wide = self.width() >= 1280 and self._chrome_level < 1
@@ -3077,23 +3186,44 @@ class Window(QtWidgets.QMainWindow):
                                   "Filter:")):
             lbl.setText(T(full if wide else short))
             lbl.setVisible(True)
-        self.cap_filter.setPlaceholderText(T("e.g. port 443"))
         # Legacy at 1024 in French: the long "Start" word needs the room, or it drops to a row of its own and costs the page one
         tight = not self.style_name() and self.width() < 1100 and mw.CURRENT_LOCALE != "en"
         self.cap_filter.setFixedWidth(240 if wide else 96 if tight else 120)      # a filter expression needs room to be read
+        self._fit_capture_hints()
+        QtCore.QTimer.singleShot(0, self._fit_capture_hints)      # again in the look's own face
         self.iface_box.setMaximumWidth(150 if tight else 16777215)
         lead = getattr(self, "_lead", "")
         self.state_lead.setText(lead)
+
+    def _fit_capture_hints(self):
+        """The capture filter's example whole or the bare example, never a cut one ("p. ex. port 4…" at 1024)."""
+        f = self.cap_filter
+        f.ensurePolished()
+        opt = QtWidgets.QStyleOptionFrame()
+        f.initStyleOption(opt)
+        inside = f.style().subElementRect(QtWidgets.QStyle.SE_LineEditContents, opt, f).width()
+        inside -= f.textMargins().left() + f.textMargins().right() + 6      # the cursor's own margin
+        full = T("e.g. port 443")
+        f.setPlaceholderText(full if f.fontMetrics().horizontalAdvance(full) <= inside else "port 443")
+        box = self.iface_box                      # the default card's words whole too (Classic at 1024 in French)
+        box.ensurePolished()
+        full = T("Chosen automatically")
+        room = min(box.maximumWidth(), max(box.width(), box.minimumWidth())) - 44      # the frame and the chevron
+        box.setItemText(0, full if box.fontMetrics().horizontalAdvance(full) <= room else T("Automatic"))
+
+    def _show_tagline(self, one):
+        """Asked again once the row's parts are arranged: after Beginner's
+        one row, the old list of parts had left the tagline hidden."""
+        self.hdr_subtitle.setVisible(self.width() >= 1100 and not one and
+                                     "sub" in getattr(self, "_hdr_tokens", {"sub"}))
 
     def _fit_header(self):
         """Narrow window: the key hints leave the header buttons (they stay
         in the tooltips), so nothing is cut."""
         one = self._merged_row()                        # the one row
         wide = self.width() >= 1180 and bool(self.style_name())  # Tk: none
-        tk = getattr(self, "_hdr_tokens", {"key", "sub"})
         self.search_key.setVisible(False)       # Ctrl+K stays in the tooltip
-        self.hdr_subtitle.setVisible(self.width() >= 1100 and not one and
-                                     "sub" in tk)
+        self._show_tagline(one)
         self.hdr_title.setVisible(self._chrome_level < 2)
         sk = self.shortcut_text("settings") or "Ctrl+,"
         legacy = not self.style_name()      # Tk's own words there
@@ -3147,7 +3277,7 @@ class Window(QtWidgets.QMainWindow):
         """The whole hint or the short one, never a cut one."""
         full = T("Search devices, sites, alerts")
         need = self.search.fontMetrics().horizontalAdvance(full) + 52
-        wide = self.width() >= 1280                  # a window with room gives every look the same, whole hint
+        wide = self.width() >= 1280 and not self._merged_row()      # a window with room gives every look the same, whole hint; the one row lets the field give way
         self.search.setMaximumWidth(max(260, need) if wide else 260)
         self.search.setMinimumWidth(need if wide else 100)
         if self.search.width() < need and wide:
@@ -3219,8 +3349,8 @@ class Window(QtWidgets.QMainWindow):
                     self._placing_nav = False
             QtCore.QTimer.singleShot(0, self._place_nav)     # again once the layout has settled
         elif want == "side" and self.modern_on() and \
-                getattr(self, "_placed_short", None) != (self.height() < 800):
-            self._placed_short = self.height() < 800   # the rail's rows
+                getattr(self, "_placed_short", None) != (self.height() < 800, self.height() < 680):
+            self._placed_short = (self.height() < 800, self.height() < 680)   # the rail's rows
             QtCore.QTimer.singleShot(0, self._place_nav)
 
     def _settle_layouts(self):
@@ -3247,8 +3377,8 @@ class Window(QtWidgets.QMainWindow):
 
     def _column_extra(self):
         """The margin, past the page's own, that centres a column of
-        COLUMN_W in a wide window (none in Legacy or beside Swiss's rail)."""
-        if self.style_name() in ("", "Swiss"):
+        COLUMN_W in a wide window (none beside Swiss's rail)."""
+        if self.style_name() == "Swiss":
             return 0
         pm = page_margin(self.width())
         return max(0, (self.width() - 2 * pm - self.COLUMN_W) // 2)
@@ -3271,9 +3401,10 @@ class Window(QtWidgets.QMainWindow):
                                getattr(self, "nav_kind_now", "") == "side"):
                 continue
             x = edge - inset if edge else usual
+            x2 = usual if lay is self.nav.layout() and not self.style_name() else x      # Legacy's bold names run on past the column: never a second row for it
             m = lay.contentsMargins()
-            if (m.left(), m.right()) != (x, x):
-                lay.setContentsMargins(x, m.top(), x, m.bottom())
+            if (m.left(), m.right()) != (x, x2):
+                lay.setContentsMargins(x, m.top(), x2, m.bottom())
 
     # ---- the view mode, explain, Inspector -------------------------------
     def _on_view_mode(self, btn):
@@ -3538,7 +3669,6 @@ class Window(QtWidgets.QMainWindow):
         vis = self.visible_names()
         n = list(mw.TAB_ORDER).index(name) + 1 \
             if name in mw.TAB_ORDER else 0       # stable in Beginner too
-        total = len(mw.TAB_ORDER)
         now = time.strftime("%H:%M")
         head = self._heads.get(name)
         title = head[0] if head else label
@@ -3596,13 +3726,12 @@ class Window(QtWidgets.QMainWindow):
             "Root": (f"{label.lower()}  {now}" if self.beginner_mode
                      else f"[mw] {label.lower()}  {now}"),
             "Phosphor": f"{label.upper()} ▮  {now}",
-            "Scope": now if self.beginner_mode else f"CH {self._roman(n)}  {now}",
+            "Scope": now,      # the channel number stands on the page badge and the tab, not a third time
             "Studio": (T("Watching for") + " {:02d}:{:02d}:{:02d}".format(
                 up_s // 3600, up_s // 60 % 60, up_s % 60)
                 if self.ctl.data_mode == "live" else ""),
             "Blueprint": (T("Page %d of %d") % (vis.index(name) + 1, len(vis))   # the views this mode has
-                          if name in vis else "") if self.beginner_mode else T("MiniWireshark") + f" · {T('Sheet')} "
-                         f"{self._roman(n)}/{self._roman(total)}",
+                          if name in vis else "") if self.beginner_mode else "",      # the badge and the title block number the sheet
             "": T({"live": "Watching",      # Tk's state; idle: "Not watching" beside it is the one word
                    "demo": "Demo data",
                    "offline": "Reading a file, not live",
@@ -3640,7 +3769,8 @@ class Window(QtWidgets.QMainWindow):
 
     def level_colour(self, level):
         t = self.theme
-        return {"ok": t.get("good_fg"), "notice": t.get("accent"),
+        note = t.get("muted_fg" if self.style_name() == "Root" else "accent")      # Root's accent is red: a note is no problem
+        return {"ok": t.get("good_fg"), "notice": note,
                 "warn": t.get("warn_fg"), "danger": t.get("danger_fg"),
                 "unknown": t.get("muted_fg")}.get(level) or \
             t.get("text_fg", "#222222")
@@ -3978,8 +4108,7 @@ class Window(QtWidgets.QMainWindow):
         """The palette, the header texts, the navigation's form; then the
         style engine (mw_qt_style.apply), when it is installed, draws the
         style's own look over the shell's plain one."""
-        before = self.centralWidget().grab() if self._motion_ok() and \
-            self.theme else None
+        before = bool(self._motion_ok() and self.theme)      # not the first look
         self.setUpdatesEnabled(False)
         try:
             self._apply_style()
@@ -4446,8 +4575,8 @@ HEADER_ORDER = {        # (two rows, one merged row) per style
                   "mark title bar search key ov help explain settings seg"),
     "Studio": ("mark title sub * * search key ov help explain settings seg",
                "mark title bar search key ov help explain settings seg"),
-    "Swiss": ("mark title sub * search key ov settings help explain seg",
-              "mark title bar search key ov settings help explain seg"),
+    "Swiss": ("mark title sub * search key ov help explain settings seg",
+              "mark title bar search key ov help explain settings seg"),
     "Root": ("title sub * search key ov help explain settings seg",
              "title bar search key ov help explain settings seg"),
     "Phosphor": ("title sub * search key ov help explain settings seg",
@@ -4461,6 +4590,8 @@ def base_qss(t, look):
     the selection mark, the page head, the corners, the type voice.
     Selectors use object names (see CONTRACT.md)."""
     k = shell_tokens(t, look)
+    if look == "Root":      # the chosen view is not a problem: its rule is not red
+        k["mark"] = k["fg"]
     mono = look in ("Root", "Phosphor")
     font = "font-family:'Cascadia Mono','Consolas','DejaVu Sans Mono'," \
         "monospace;" if mono else ""
@@ -4569,7 +4700,7 @@ def base_qss(t, look):
         border:0; padding:4px 12px; font-weight:600; font-size:10.5pt;
         {("color:" + k['fg'] + "; font-weight:800;") if look == "Studio" else ""} }}
     QToolButton#navGroup:checked {{ color:{k['fg']}; border-bottom:2px solid
-        {k['accent']}; }}
+        {k['mark']}; }}
     QToolButton#navArrow {{ padding:2px 7px; }}
     {legacy_arrows}
     QFrame#navSep {{ background:{k['border']}; }}
@@ -5124,6 +5255,12 @@ def chrome_qss(k, look):
             max-height:26px; }}
         QFrame#nav[navShort="true"] QLabel#navCaption {{
             padding:8px 6px 2px 5px; }}
+        QFrame#nav[navDense="true"] QPushButton#navItem {{ min-height:22px;
+            max-height:22px; font-size:12px; }}
+        QFrame#nav[navDense="true"] QLabel#navCaption {{
+            padding:4px 6px 0 5px; font-size:11px; }}
+        QScrollArea#navScroll, QWidget#navNames {{ background:transparent;
+            border:0; }}
         QWidget#railRun[short="true"] QPushButton {{ min-height:34px;
             max-height:34px; }}
         QWidget#railRun QPushButton {{ min-height:40px; max-height:40px;
@@ -5844,7 +5981,7 @@ def forms_qss(k, look):
         color:{fg}; }}
     QScrollBar:vertical {{ width:6px; }} QScrollBar:horizontal {{
         height:6px; }}
-    QScrollBar::handle {{ background:{mix(bg, accent, .5)};
+    QScrollBar::handle {{ background:{mix(bg, fg, .28)};
         border-radius:3px; }}
     QScrollBar::handle:hover {{ background:{accent}; }}
     QGroupBox {{ border:1px solid {mix(bg, accent, .35)}; border-radius:12px;
@@ -5980,6 +6117,9 @@ def forms_qss(k, look):
     QScrollBar::handle {{ background:{mix(bg, accent, .55)};
         border-radius:0; margin:1px; }}
     QScrollBar::handle:hover {{ background:{accent}; }}
+    QPushButton:disabled, QToolButton:disabled {{ background:transparent;
+        border:1px dashed {mix(bg, accent, .35)};
+        color:{mix(bg, accent, .5)}; }}
     QGroupBox {{ border:1px solid {mix(bg, accent, .5)}; border-radius:0;
         margin-top:12px; padding:10px; font-family:{mono}; }}
     QGroupBox::title {{ subcontrol-origin:margin; left:8px; padding:0 4px;

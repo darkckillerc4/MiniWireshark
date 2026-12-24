@@ -1520,10 +1520,7 @@ def bare_button_checks(win, tag, name, view):
     img = None
     if win.style_name() not in ("Root", "Phosphor", "Scope"):      # the terse looks draw a stock button as bare text; the others give every button a ground of its own (a faint one in Sleek)
         return
-    for _ in range(100):                        # a page still fading in gives pale pixels: wait until the fade is gone
-        if view.graphicsEffect() is None:
-            break
-        pump(20)
+    settle(win, f"{tag}/{name}")                # a page still fading in gives pale pixels: wait until the fade is gone
     for b in view.findChildren(QtWidgets.QPushButton):
         if not b.isVisibleTo(view) or not b.isVisible() or b.objectName() != "helpAction" or b.width() < 20:
             continue
@@ -3294,20 +3291,20 @@ def _dash_words(win, style, theme, w, h, beg=False):
 
 
 def studio_labels_checks(win):
-    """Studio's instruments say what they measure: Download / Upload, the ladder's full scale, the balance scope's two
-    ends; no scope for a Beginner; a narrow window keeps the packet figure as a tile."""
+    """Studio's instruments say what they measure: Download / Upload, the ladder's full scale; no balance scope (a third,
+    unlabelled display of the two rates, uns-B-R2-09); a narrow window keeps the packet figure as a tile."""
     if "Studio" not in [x[0] for x in LOOKS]:
         return
     wide = _dash_words(win, "Studio", "Dark", 1440, 900)
-    for need in ("Download", "Upload", "Balance", "more upload", "more download", "last 30 readings, bright = now"):
+    for need in ("Download", "Upload"):
         if mw.translate_text(need) not in " ".join(wide):
             fail(f"Studio dash: {need!r} is not drawn")
     if "Receive" in wide or "Send" in wide:
         fail("Studio dash: the old Receive / Send labels are drawn")
     if not any(w_.startswith(mw.translate_text("top = %d pkt/s").split("%")[0]) for w_ in wide):
         fail("Studio dash: the packet ladder prints no full scale")
-    if mw.translate_text("Balance") in _dash_words(win, "Studio", "Dark", 1440, 900, beg=True):
-        fail("Studio dash (Beginner): the balance scope is drawn")
+    if mw.translate_text("Balance") in wide:
+        fail("Studio dash: the balance scope is drawn")
     if "pkt/s" not in _dash_words(win, "Studio", "Dark", 1024, 690):
         fail("Studio dash at 1024: the packet figure is gone")
 
@@ -4241,6 +4238,396 @@ def n2_list_blank(win):
                     fail(f"{style}/{name}: {h - end} px of nothing under the last whole row of a scrolling list")
 
 
+def n5_look(win, style, theme, ux, beg=False, w=1440, h=900):
+    n4_look(win, style, theme, ux, beg)
+    win.resize(w, h); pump(200); win.resize(w, h); pump(250)
+
+
+def n5_chrome_overlap(win):
+    """dvz-A-R2-05: no two controls of the header, the capture row, the rail and the status bar are painted over each
+    other, and Start / Stop and the shown view's name are whole, at the laptop sizes a scaled screen gives."""
+    for style, theme, *ux in LOOKS:
+        for w, h in ((1093, 614), (1280, 620), (960, 600)):
+            for beg in (False, True):
+                n5_look(win, style, theme, ux, beg, w, h)
+                win.goto("help" if "help" in win.visible_names() else "dash"); pump(300)
+                tag = f"{style or 'Legacy'}/{theme}/{w}x{h}{'/beginner' if beg else ''}"
+                items = []
+                for root in (win.header, win.capture_bar, win.nav, getattr(win, "rail_run", None), win.status):
+                    if root is None or not root.isVisible():
+                        continue
+                    for c in root.findChildren(QtWidgets.QWidget):
+                        if isinstance(c, (QtWidgets.QAbstractButton, QtWidgets.QLineEdit, QtWidgets.QComboBox, QtWidgets.QLabel)) \
+                                and c.isVisible() and not isinstance(c.parentWidget(), (QtWidgets.QAbstractButton, QtWidgets.QLineEdit, QtWidgets.QComboBox)) \
+                                and c not in [i[0] for i in items]:
+                            r = _visible_rect(c)
+                            if r.width() > 2 and r.height() > 2:
+                                items.append((c, r))
+                def named(c):
+                    return getattr(c, "text", lambda: "")() or c.objectName() or type(c).__name__
+                for i, (a, ra) in enumerate(items):
+                    for b, rb in items[i + 1:]:
+                        x = ra.intersected(rb)
+                        if x.width() > 2 and x.height() > 2 and not a.isAncestorOf(b) and not b.isAncestorOf(a):
+                            fail(f"{tag}: {named(a)!r} and {named(b)!r} are painted over each other ({x.width()}x{x.height()} px)")
+                cur = win.nav.buttons.get(win.current_name())
+                for c in (win.start_btn, win.stop_btn, cur):
+                    if c is not None and c.isVisible() and _visible_rect(c).height() < c.height() - 1:
+                        fail(f"{tag}: {named(c)!r} is cut ({_visible_rect(c).height()} of {c.height()} px)")
+
+
+def n5_fade(win):
+    """imp-B-R2-01: a view change shows one page. The old opacity effect was blended over what the old page had left on
+    the screen; the new page now carries no effect, only a veil of the ground colour that starts once it is painted."""
+    n5_look(win, "Scope", "Dark", [], False, 1024, 690)
+    qa.reduced_motion, keep = (lambda: False), qa.reduced_motion
+    try:
+        win.goto("timeline"); pump(600)
+        for name in ("packets", "devices", "security"):
+            win.goto(name)
+            v = win.tabs[name]
+            if v.graphicsEffect() is not None:
+                fail(f"fade/{name}: the page is drawn through a graphics effect, so the old page's pixels show through it")
+            elif not win.transitions_running():
+                fail(f"fade/{name}: no fade at all, or it was over before the page was painted")
+            settle(win, f"fade/{name}")      # 3 s: a busy Packets turn alone can take one
+    finally:
+        qa.reduced_motion = keep
+
+
+def n5_untested(win):
+    """hal-B-R2-02: a check that tested nothing (no switch ever announced itself, no Wi-Fi signal read) is "not checked",
+    never one of the fine ones."""
+    n5_look(win, "Scope", "Dark", [])
+    win.goto("health"); pump(300)
+    h = qa._HealthProxy(win); h.data_mode = "live"; h._wifi_view = lambda: None
+    res = h.health_summary()
+    for key, words in (("switch", "No switch has announced"), ("wifi", "Not on Wi-Fi")):
+        st, said = res.get(key, ("", ""))
+        if not said.startswith(words):
+            continue
+        if st != "Unknown":
+            fail(f"health/{key}: {said!r} is filed as {st!r}, so it counts as fine though nothing was tested")
+    if not res["switch"][1].startswith("No switch has announced"):
+        fail("health/switch: the check could not see the no-switch case")
+
+
+def n5_site_count(win):
+    """uxp-B-R2-01: Security's "N websites" is the Websites page's N (sites, not host names)."""
+    n5_look(win, "Sleek", "Light", [])
+    if win.ctl.demo is None:
+        win.toggle_demo()
+    win.goto("websites")
+    for _ in range(90):                      # the demo visits a second name of a site after a while
+        pump(500)
+        page = len(win.tabs["websites"].rows())
+        if page < len(win.model.websites):
+            break
+    if page == len(win.model.websites):
+        fail("site count: the demo has no site with two names, so the check sees nothing")
+    win.goto("security"); pump(700)
+    said = str(win.tabs["security"]._page()[0].parts)
+    seen = {int(x) for x in re.findall(r"(\d+)\s(?:websites?|sites?|sitios?)\b", said)}
+    page = len(win.tabs["websites"].rows())
+    if not seen:
+        fail("site count: no 'N websites' found on Security")
+    elif seen != {len(win.tabs["websites"].rows())}:
+        fail(f"site count: Security says {sorted(seen)} websites, the Websites page lists {len(win.tabs['websites'].rows())}")
+
+
+def n5_ok_footer(win):
+    """Root's list footer says what it counted (online, open), never "N ok": nothing was judged, and a device with an
+    open alert was among the "ok"."""
+    n5_look(win, "Root", "Dark", [])
+    eng = qa.load_style_engine()
+    saw, orig = [], eng.text
+    eng.text = lambda p, x, y, s, *a, **k: (saw.append(str(s)), orig(p, x, y, s, *a, **k))[1]
+    try:
+        for name in ("devices", "connections", "websites"):
+            saw.clear(); win.goto(name); pump(500); win.grab()
+            feet = [x for x in saw if x.startswith("top - ")]
+            if not feet:
+                fail(f"footer/{name}: no footer was painted, so nothing was checked")
+            for x in feet:
+                if re.search(r"\b\d+ ok\b", x):
+                    fail(f"footer/{name}: {x!r} counts 'ok' things though nothing was judged")
+    finally:
+        eng.text = orig
+
+
+def n5_capture_hints(win):
+    """The capture filter's example and the default card's words are whole in every look at 1024 and 1440."""
+    for style, theme, *ux in LOOKS:
+        for w, h in ((1024, 690), (1440, 900)):
+            n5_look(win, style, theme, ux, False, w, h)
+            tag = f"{style or 'Legacy'}{ux[0] if ux and not style else ''}/{theme}/{w}"
+            f, box = win.cap_filter, win.iface_box
+            if not f.isVisible():
+                continue
+            opt = QtWidgets.QStyleOptionFrame(); f.initStyleOption(opt)
+            inside = f.style().subElementRect(QtWidgets.QStyle.SE_LineEditContents, opt, f).width() - 4
+            need = f.fontMetrics().horizontalAdvance(f.placeholderText())
+            if need > inside:
+                fail(f"{tag}: the capture filter hint {f.placeholderText()!r} is cut ({need} px in {inside})")
+            o = QtWidgets.QStyleOptionComboBox(); box.initStyleOption(o)
+            field = box.style().subControlRect(QtWidgets.QStyle.CC_ComboBox, o, QtWidgets.QStyle.SC_ComboBoxEditField, box).width()
+            need = box.fontMetrics().horizontalAdvance(box.currentText())
+            if box.currentIndex() == 0 and need > field:
+                fail(f"{tag}: the card box cuts {box.currentText()!r} ({need} px in {field})")
+
+
+def n5_tagline(win):
+    """A look applied in Beginner and then switched to Advanced shows its tagline at 1440 (Root's was missing)."""
+    for style, theme in (("Root", "Dark"), ("Phosphor", "Dark"), ("Swiss", "Light"), ("Sleek", "Light")):
+        n5_look(win, style, theme, []); win.goto("devices"); pump(300)
+        for look, beg in (("Sleek", None), (None, True), (style, None), (None, False)):      # no turn of the event loop between
+            if look:
+                cfg.set("appearance.modern_style", look); cfg.set("appearance.theme", theme if look == style else "Light")
+                mw.set_modern("Modern", look); win.apply_style()
+            else:
+                win.set_beginner(beg)
+        pump(500)
+        sub = win.hdr_subtitle
+        if not sub.isVisible() or sub.width() < sub.fontMetrics().horizontalAdvance(sub.text()):
+            fail(f"{style}/{theme}: the header's tagline is missing after Beginner to Advanced at 1440 ({sub.width()} px)")
+
+
+def _n5_texts(win, look, theme, w, h, beg=False, live=None):
+    """Every text the dashboard painter draws, as (string, x, y, font size, colour name)."""
+    cfg.set("appearance.mode", "Modern"); cfg.set("appearance.modern_style", look); cfg.set("appearance.theme", theme)
+    mw.set_modern("Modern", look); win.apply_style(); win.resize(w, h); pump(150); win.set_beginner(beg); win.resize(w, h)
+    win.goto("dash"); pump(500)
+    eng = qa.load_style_engine(); was = eng.text; seen = []
+    def rec(p, x, y, s_, f, col, *a, **k):
+        r_ = p.clipBoundingRect()
+        if not p.hasClipping() or r_.top() <= y < r_.bottom():      # (a pushed block is drawn twice, clipped: count what shows)
+            seen.append((str(s_), x, p.transform().map(x * 1.0, y * 1.0)[1], f.pixelSize() if f.pixelSize() > 0 else f.pointSizeF()))
+        return was(p, x, y, s_, f, col, *a, **k)
+    eng.text = rec
+    try:
+        win.tabs["dash"].canvas.grab()
+    finally:
+        eng.text = was
+        if beg:
+            win.set_beginner(False); pump(150)
+    return seen
+
+
+def n5_dash_words(win):
+    """What each look's dashboard says: every reason, every scale, shares of the total, one mark for one verdict."""
+    eng = qa.load_style_engine(); t_ = lambda s: mw.translate_text(s); W = 1440
+    have = [x[0] for x in LOOKS]
+    def words(look, theme="Dark", w=W, h=900, beg=False):
+        return [s_[0] for s_ in _n5_texts(win, look, theme, w, h, beg)]
+    if "Root" in have:
+        seen = _n5_texts(win, "Root", "Dark", 1440, 900)
+        big = [s_ for s_ in seen if s_[3] >= 17]
+        if not any(s_[0] in ("!!", "ok", "--") for s_ in big):
+            fail("Root dash: the verdict has no large line with a state mark")
+        pcs = [int(s_[0].strip("<%")) for s_ in seen if re.fullmatch(r"<?\d+%", s_[0]) and s_[1] > 700 and s_[2] < 400]
+        if not pcs or sum(pcs) > 104:
+            fail(f"Root dash: the devices' SHARE is not a share of the total (figures {pcs})")
+        beg = words("Root", beg=True)
+        if not any(s_.startswith(t_("Busiest second")) for s_ in beg) or t_("Each column = 5 seconds") not in beg:
+            fail("Root dash (Beginner): 'busiest' is not told apart from the graph's 5 s columns")
+        if sum(1 for s_ in beg if re.fullmatch(r"[\d.,]+[\s\xa0]*[kMG]?[Bo]/s", s_)) < 2:
+            fail("Root dash (Beginner): the upload rows have no scale")
+    if "Studio" in have:
+        if not any(s_.startswith(t_("log scale, top %s").split("%")[0]) for s_ in words("Studio", w=1024, h=690)):
+            fail("Studio dash at 1024: the dials state no scale")
+        if t_("usual") not in words("Studio", beg=True):
+            fail("Studio dash (Beginner): the ladder has no 'usual' mark")
+    if "Scope" in have:
+        if t_("usual") not in words("Scope", beg=True):
+            fail("Scope dash (Beginner): the 'As usual' dial has no 'usual' at its middle")
+        nar = words("Scope", w=1024, h=690, beg=True)
+        if any(s_.startswith(t_("dial goes to %s").split("%")[0]) for s_ in nar):
+            fail("Scope dash at 1024 (Beginner): 'dial goes to' under a straight bar")
+        if any(t_("Speed right now") in s_ for s_ in nar):
+            fail("Scope dash at 1024 (Beginner): the two speeds are said twice")
+    if "Phosphor" in have:
+        bars = [s_ for s_ in _n5_texts(win, "Phosphor", "Dark", 1440, 900) if s_[1] > 900 and len(s_[0]) > 8 and not s_[0].strip("\u2588\u2591")]
+        if len(bars) != 3:      # down, up, packets: the busiest second is a figure
+            fail(f"Phosphor dash: {len(bars)} bars in 'Right now', the busiest second still has one")
+    if "Atlas" in have:      # 1366x768: the Devices plate's rows stand on the first screen (hal-A-R2-02)
+        d_ = _n5_texts(win, "Atlas", "Light", 1366, 768)
+        vh_ = eng.STATE.get("vh") or 0
+        row = [s_[2] for s_ in d_ if s_[0] == "Living Room TV" or s_[0] == t_("Living Room TV")]
+        if not row or max(row) + 20 > vh_:
+            fail(f"Atlas at 1366x768: the Devices plate is below the fold (row at {row}, fold {vh_})")
+    if "Signal / Voltage" in have:      # 1280x720: the chart's time labels stand whole above the fold (hal-A-R2-08)
+        d_ = _n5_texts(win, "Signal / Voltage", "Light", 1280, 720)
+        vh_ = eng.STATE.get("vh") or 0
+        at = [s_[2] for s_ in d_ if s_[0] in ("now", t_("now"))]
+        if not at or max(at) + 16 > vh_:
+            fail(f"Signal at 1280x720: the time axis is cut by the fold (at {at}, fold {vh_})")
+    if "Studio" in have:      # 2560x1440: the device rows take the room
+        d_ = _n5_texts(win, "Studio", "Dark", 2560, 1440)
+        rows = sorted(s_[2] for s_ in d_ if s_[0] in ("Alex-iPhone", "Living Room TV", t_("Living Room TV")))
+        if len(rows) < 2 or rows[1] - rows[0] < 34:
+            fail(f"Studio at 2560x1440: the dashboard does not grow with the window (rows at {rows})")
+    if "Swiss" in have:      # three and more reasons: the status column names every one it counts
+        names = ["Printer out of reach", "Camera sends a lot", "Router is slow", "Unknown gadget here"]
+        was = eng.Data.__init__
+        def many(self, d):
+            was(self, d)
+            self.warn = [{"sev": "WARNING", "text": n_, "kind": "alert"} for n_ in names]
+        eng.Data.__init__ = many
+        try:
+            d_ = " ".join(words("Swiss", "Light", w=1920, h=1080))
+        finally:
+            eng.Data.__init__ = was
+        for n_ in names:
+            if n_ not in d_:
+                fail(f"Swiss dash: a reason the headline counts is not listed ({n_!r})")
+
+
+def n5_legacy_dash(win):
+    """The Classic-look Dashboard names who uses the network at every width, shows Download among the figures, never
+    prints "0%" for a share that is not nothing, and keeps one column at 2560."""
+    eng = qa.load_style_engine(); cp = eng._classic()
+    cfg.set("appearance.ux", "Old"); cfg.set("appearance.mode", "Legacy"); cfg.set("appearance.theme", "Light")
+    mw.set_modern("Legacy", "Sleek"); win.apply_style(); pump(200)
+    drawn = []
+    class Rec(QtGui.QPainter):
+        def drawText(self, *a):
+            drawn.extend(x for x in a if isinstance(x, str))
+            return super().drawText(*a)
+    devs = [dict(name=f"dev{i}", up=0, down=n_, state="ACTIVE") for i, n_ in enumerate((900000, 80000, 4000, 300), 1)]
+    d = dict(bytes_down=[5000] * 40, bytes_up=[700] * 40, packets=[9] * 40, devices=devs, protocols=[["TLS", 5000]], status={})
+    for w_, h_ in ((990, 560), (1400, 720)):      # the page inside a 1024x700 and a 1440x900 window
+        drawn.clear()
+        img = QtGui.QImage(w_, h_, QtGui.QImage.Format_ARGB32_Premultiplied); q = Rec(img)
+        was = cp._live
+        try:
+            cp._live = lambda: True
+            cp.paint_dashboard(q, w_, h_, d)
+        finally:
+            cp._live = was; q.end()
+        if not any(t_.startswith("dev1") for t_ in drawn) or not any(t_.startswith("dev3") for t_ in drawn):
+            fail(f"Legacy dash at {w_}: the busiest devices are not listed")
+        if mw.translate_text("Download") not in drawn:
+            fail(f"Legacy dash at {w_}: no Download among the figures")
+        if any(t_.endswith("   0%") for t_ in drawn):
+            fail(f"Legacy dash at {w_}: a share that is not nothing is printed 0%")
+    win.resize(2560, 1440); pump(250); win.goto("devices"); pump(200)
+    if win.width() == 2560 and win.tabs["devices"].width() > 1600:
+        fail(f"Legacy at 2560: the page is {win.tabs['devices'].width()} px wide")
+    if win.width() == 2560 and win.nav.rows != 1:
+        fail("Legacy at 2560: the view names take a second row")
+    cfg.set("appearance.mode", "Modern")
+
+
+def n5_legacy_fit(win):
+    legacy_dash_fit_checks(win)      # (defined further down)
+
+
+def n5_empty_buttons(win):
+    """uxp-C-R2-12: before anything is watched every empty view offers Start watching and Try Demo Mode."""
+    n5_look(win, "Sleek", "Light", [], True, 1024, 700)
+    if win.ctl.data_mode == "demo":
+        win.toggle_demo(); pump(400)
+    win.stop_capture(); pump(200)
+    if win.data_mode != "idle":
+        return
+    for name in ("alerts", "feed", "security"):
+        if name not in win.visible_names():
+            continue
+        win.goto(name); pump(400)
+        shown = [e for e in win.tabs[name].findChildren(QtWidgets.QWidget, "emptyState") if e.isVisible()]
+        for e in shown:
+            demo = getattr(e, "demo2", None)
+            if not e.button.isVisible() or demo is None or not demo.isVisible():
+                fail(f"empty {name}: not both Start watching and Try Demo Mode are offered")
+        if not shown:
+            fail(f"empty {name}: no empty state before anything is watched")
+
+
+def n5_header_still(win):
+    """uxp-A-R2-06, uxp-A-01, uxp-A-20: Start watching and the search box do not move with the Beginner / Advanced
+    switch; Swiss orders its header buttons like the others."""
+    for style, theme in (("Sleek", "Light"), ("Atlas", "Light"), ("Scope", "Dark")):
+        for w, what in ((1024, "start"), (1440, "search")):
+            seen = []
+            for beg in (True, False):
+                n5_look(win, style, theme, [], beg, w, 700)
+                c = win.start_btn if what == "start" else win.search
+                q = c.mapTo(win, QtCore.QPoint(0, 0)); seen.append((q.x(), q.y()))
+            if abs(seen[0][0] - seen[1][0]) > 2 or abs(seen[0][1] - seen[1][1]) > 2:
+                fail(f"{style}/{w}: the {what} moves with the mode: {seen[0]} / {seen[1]}")
+    n5_look(win, "Swiss", "Light", [], False, 1440, 900)
+    if not win.btn_help.mapTo(win, QtCore.QPoint(0, 0)).x() < win.btn_explain.mapTo(win, QtCore.QPoint(0, 0)).x() < win.btn_settings.mapTo(win, QtCore.QPoint(0, 0)).x():
+        fail("Swiss: the header buttons are not Help, What's this?, Settings")
+
+
+def n5_plain_words(win):
+    """fed-B-R2-06, uxp-B-R2-04: a stopped source is not "still measuring"; the help names a button that exists."""
+    if mw.VANTAGE_TEXT["unknown"][0] == "Still measuring":
+        fail('Sources says "Still measuring" while nothing is watched')
+    if "Inspector" in mw.QUICK_START_MODERN:
+        fail('"Start here" names the Inspector; the button says Details')
+
+
+def n5_root_calm(win):
+    """hal-C-16: in Root a "good to know" mark, a note on the page head and the chosen view are not red."""
+    n5_look(win, "Root", "Dark", [], False, 1024, 700)
+    eng = qa.load_style_engine()
+    t = eng.palette("Root", True)
+    if t["info"] == t["accent"]:
+        fail("Root: the information colour is the red")
+    if win.level_colour("notice") == win.theme.get("accent"):
+        fail("Root: a note on the page head is red")
+
+
+def n5_tk_axis(win):
+    """sizes-R2-04: a Tk chart on a tiny scale never labels two gridlines alike."""
+    import tkinter as tk
+    root = tk.Tk(); root.withdraw()
+    try:
+        c = tk.Canvas(root, width=600, height=300); c.pack()
+        t = dict(text_fg="#000000", muted_fg="#555555", grid="#dddddd", card_bg="#ffffff", border="#cccccc", accent="#0000ff")
+        mw.Charts.line(c, 0, 0, 600, 300, [("a", [0, 1, 0], "#000000")], t, fmt=lambda v: f"{v:.0f}")
+        ticks = [c.itemcget(i, "text") for i in c.find_all() if c.type(i) == "text" and c.itemcget(i, "anchor") == "e"]
+        if len(ticks) != len(set(ticks)):
+            fail(f"Tk chart: gridlines labelled {ticks}")
+    finally:
+        root.destroy()
+
+
+def n5_loader(win):
+    """hal-C-R2-03: Root's loading screen is not red for a healthy start and ends with no step still running."""
+    import tkinter as tk
+    root = tk.Tk(); root.withdraw()
+    keep = {k: cfg.get(k, None) for k in ("appearance.mode", "appearance.modern_style", "appearance.theme")}
+    try:
+        cfg.set("appearance.mode", "Modern"); cfg.set("appearance.modern_style", "Root"); cfg.set("appearance.theme", "Dark")
+        lw = mw.LoaderWindow(root, cfg)
+        lw._note_boot("Opening MiniWireshark")
+        lw.progress.set(100)
+        if lw._boot[-1][1] != "ok":
+            fail("Root loader: the bar is full and the last step still runs")
+        if str(lw.boot_txt.tag_cget("run", "foreground")).lower() == str(lw.accent).lower():
+            fail("Root loader: the running step is the danger red")
+    finally:
+        root.destroy()
+        for k, v in keep.items():
+            cfg.set(k, v)
+
+
+N5_CHECKS = [n5_chrome_overlap, n5_fade, n5_untested, n5_site_count, n5_ok_footer, n5_capture_hints, header_one_voice_checks, n5_tagline, n5_dash_words, studio_labels_checks, empty_art_checks, empty_art_distinct, dash_said_once_checks, first_start_dash_checks, scope_dash_checks, n5_legacy_dash, legacy_dash_checks, n5_legacy_fit, n5_empty_buttons, n5_header_still, n5_plain_words, n5_root_calm, n5_tk_axis, n5_loader]
+
+
+def n5_checks(win):
+    """MW_N5_ONLY=1 (MW_N5_PICK=n5_x,n5_y narrows)."""
+    for f in N5_CHECKS:
+        if not os.environ.get("MW_N5_PICK") or f.__name__ in os.environ["MW_N5_PICK"].split(","):
+            try:
+                f(win)
+            except Exception as e:      # noqa: BLE001
+                import traceback; traceback.print_exc()
+                fail(f"{f.__name__} raised {e!r}")
+
+
 def n2_idle_start(win):
     """R2 (brutal-R2-14): before anything is watched, the empty Devices, Map and Websites pages offer Start watching and
     the demo beside it, and their body does not repeat the headline. Leaves the demo, so it runs last."""
@@ -4442,6 +4829,10 @@ def check(win):
                 f(win)
         if os.environ.get("MW_N2_PICK") in (None, "", "n2_idle_start"):
             n2_idle_start(win)
+        app.quit()
+        return
+    if os.environ.get("MW_N5_ONLY"):
+        n5_checks(win)
         app.quit()
         return
     if os.environ.get("MW_N3_ONLY"):
@@ -4970,8 +5361,8 @@ def craft_checks(win):
             fail("Root/sources: the About box scrolls at 1440x900, where all of it fits")
         if "\u2014" in v.detail.toPlainText():
             fail(f"{style}/sources: a bare dash in the About box")
-        win.goto("dashboard"); pump(400)
-        v = win.tabs["dashboard"]
+        win.goto("dash"); pump(400)
+        v = win.tabs["dash"]
         said = [b for b in win.findChildren(QtWidgets.QAbstractButton) if b.objectName() in ("navItem", "navGroup") and b.isVisible()]
         for b in said + [win.hdr_subtitle]:
             b.ensurePolished()

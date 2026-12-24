@@ -4106,6 +4106,8 @@ class _LoaderBar(tk.Frame):
                              expand=not width)
         self.canvas.bind("<Configure>", lambda e: self._draw())
 
+    on_full = None       # told when the bar is full (the boot log's last line)
+
     def fit(self, width=None):
         """A fixed bar length (the start-up screen) or the full row."""
         if self.pct_at in ("above", "ring"):
@@ -4133,11 +4135,15 @@ class _LoaderBar(tk.Frame):
                 return
             self.shown = value           # a new job: start again, no glide
         self.target = value
+        if value >= 100 and self.on_full:
+            self.on_full()
         self.tick()
 
     def finish(self):
         """Full at once: what comes next leaves no time to ease."""
         self.target = self.shown = 100.0
+        if self.on_full:
+            self.on_full()
         self._draw()
 
     def tick(self):
@@ -4628,6 +4634,8 @@ class LoaderWindow(tk.Frame):
             "bg": self.bg, "line": self.line, "accent": self.accent,
             "muted": self.muted}
         blook["text"] = self.fg
+        if self.term:            # red is Root's danger colour: a healthy start is off-white, only its prompt is red
+            blook["accent"] = self.fg
         blook["glow"] = style in _LOADER_GLOW
         blook["shape"] = _LOADER_SHAPE.get(style, ("line", False, 8))
         # each look's own pieces: Atlas plate rules, a hairline (Signal,
@@ -4677,6 +4685,7 @@ class LoaderWindow(tk.Frame):
             reduce_motion=bool(self.config.get(
                 "appearance.reduce_motion", False)) if self.config
             else False)
+        self.progress.on_full = self._boot_done
         # the terminal looks narrate the start-up as a boot log
         self._boot = [(translate_text("Starting up"), "run")]
         self.boot_txt = tk.Text(
@@ -4684,7 +4693,7 @@ class LoaderWindow(tk.Frame):
             font=fn["boot"], relief="flat", bd=0, highlightthickness=0,
             wrap="word", cursor="arrow", takefocus=0, padx=0, pady=0,
             spacing1=3)
-        self.boot_txt.tag_configure("run", foreground=self.accent)
+        self.boot_txt.tag_configure("run", foreground=self.fg)
         self.boot_txt.tag_configure("ok", foreground=self.muted)
         self.boot_txt.tag_configure("fail", foreground=self.bad)
         self._boot_draw()
@@ -4886,14 +4895,13 @@ class LoaderWindow(tk.Frame):
             self.progress.pack(fill="x", pady=(px(36), 6), before=self.card)
             self.status_lbl.pack(fill="x", pady=(2, 0), before=self.card)
         elif boot and not self.look:
-            # Legacy: navy band with the name, the tagline over a framed panel
-            # holding the step and the bar, the state band along the bottom
+            # Legacy: navy band with the name, then the tagline, the step and
+            # the bar on one left edge, the state band along the bottom
             self.lg_band.pack(fill="x", before=self.hdr)
             self.left.pack(anchor="w", fill="x")
             self.sub_lbl.configure(anchor="w", padx=0)
-            self.body.configure(highlightthickness=1, highlightbackground=self.line,
-                                highlightcolor=self.line, padx=20, pady=16)
-            self.body.pack_configure(fill="x", expand=False, padx=28, pady=(0, 0))
+            self.body.configure(padx=side, pady=8)
+            self.body.pack_configure(fill="x", expand=False)
             self.status_lbl.configure(anchor="w", justify="left",
                                       font=self._font_names["status"], fg=self.fg)
             self.status_lbl.pack(fill="x", before=self.card)
@@ -5043,6 +5051,8 @@ class LoaderWindow(tk.Frame):
                         block += self.lg_band.winfo_reqheight()
                 top = max(px(18), int((H - block) * (
                     0.44 if self.term else 0.5)))
+                if self.lg_band.winfo_manager():      # Legacy: the tagline follows its header
+                    top = px(16)
             if top != self._top:
                 self._top = top
                 self.hdr.pack_configure(pady=(top, 0))
@@ -5103,6 +5113,13 @@ class LoaderWindow(tk.Frame):
         self._boot.append((line, "fail" if fail else "run"))
         del self._boot[:-8]
         self._boot_draw()
+
+    def _boot_done(self):
+        """A full bar leaves no step still running."""
+        boot = getattr(self, "_boot", None)
+        if boot and boot[-1][1] == "run":
+            boot[-1] = (boot[-1][0], "ok")
+            self._boot_draw()
 
     def _set_footer(self, text):
         """The hint line at the bottom exists only while it has something
@@ -11273,6 +11290,15 @@ def domain_category(host):
         if h == suf or h.endswith("." + suf):
             return "CDN", "built-in CDN list"
     return "", ""
+
+
+def site_count(websites, config):
+    """What “N websites” counts everywhere: sites as the Websites page lists
+    them (one row for a domain's names, unless that grouping is off)."""
+    recs = list(websites.values())
+    if not config.get("websites.group_subdomains", True):
+        return len(recs)
+    return len({w.registrable or w.domain for w in recs})
 
 
 def registrable_domain(name):
@@ -24430,7 +24456,7 @@ class LookupCorrelator:
 #  "not seen" means "didn't happen".
 # ============================================================================
 VANTAGE_TEXT = {
-    "unknown": ("Still measuring", "Not enough traffic yet to tell what "
+    "unknown": ("Not known yet", "Not enough traffic yet to tell what "
                 "this computer can see."),
     "endpoint": ("This computer's view", "I see this computer's own "
                  "traffic plus broadcasts and announcements from everyone. "
@@ -32973,7 +32999,7 @@ Evidence you can check — Every statement says how it's known (◉ observed, �
 Show the Welcome Center at startup ¦ Afficher l'accueil au démarrage ¦ Mostrar la bienvenida al iniciar
 Something wrong? Repair ¦ Un souci ? Réparer ¦ ¿Algo falla? Reparar
 Enter = Start Monitoring · Tab moves between choices · new networks start in Quiet Mode ¦ Entrée = commencer la surveillance · Tab passe d'un choix à l'autre · les nouveaux réseaux démarrent en mode discret ¦ Intro = empezar a vigilar · Tab cambia de opción · las redes nuevas empiezan en modo silencioso
-Your network, explained in plain English ¦ Votre réseau, expliqué simplement ¦ Su red, explicada con palabras sencillas
+Your network, explained in plain English ¦ Votre réseau, expliqué simplement ¦ Su red, explicada con claridad
 Settings ¦ Paramètres ¦ Ajustes
 Help / About ¦ Aide / À propos ¦ Ayuda / Acerca de
 View ¦ Affichage ¦ Vista
@@ -33667,7 +33693,7 @@ Username ¦ Nom d'utilisateur ¦ Usuario
 Check the certificate (https) ¦ Vérifier le certificat (https) ¦ Comprobar el certificado (https)
 Trust this certificate ¦ Faire confiance à ce certificat ¦ Confiar en este certificado
 Save ¦ Enregistrer ¦ Guardar
-Start here. The Dashboard opens with what needs a look, then live traffic, devices and protocols. Click any row to see it in the Inspector. ¦ Commencez ici. Le tableau de bord s'ouvre sur ce qui mérite un coup d'œil, puis le trafic en direct, les appareils et les protocoles. Cliquez sur une ligne pour la voir dans l'inspecteur. ¦ Empiece aquí. El panel se abre con lo que conviene revisar, después el tráfico en directo, los dispositivos y los protocolos. Haga clic en una fila para verla en el inspector.
+Start here. The Dashboard opens with what needs a look, then live traffic, devices and protocols. Click any row, then Details, to read about it. ¦ Commencez ici. Le tableau de bord s'ouvre sur ce qui mérite un coup d'œil, puis le trafic en direct, les appareils et les protocoles. Cliquez sur une ligne, puis sur Détails, pour lire ce qui la concerne. ¦ Empiece aquí. El panel se abre con lo que conviene revisar, después el tráfico en directo, los dispositivos y los protocolos. Haga clic en una fila y luego en Detalles para leer sobre ella.
 Start here. Three questions sit at the top: Is anything wrong? Who is using the Internet? What is new? Each answer has a “Show me” link. The cards below show what's happening right now; click any card to dig in. ¦ Commencez ici. Trois questions sont en haut : Y a-t-il un problème ? Qui utilise Internet ? Quoi de neuf ? Chaque réponse a un lien « Montrer ». Les cartes en dessous montrent ce qui se passe maintenant ; cliquez sur une carte pour approfondir. ¦ Empiece aquí. Arriba hay tres preguntas: ¿Algo va mal? ¿Quién usa Internet? ¿Qué hay de nuevo? Cada respuesta tiene un enlace «Muéstrame». Las tarjetas de abajo muestran lo que pasa ahora mismo; haga clic en una tarjeta para profundizar.
 Back ¦ Retour ¦ Atrás
 Show me ¦ Montrer ¦ Muéstrame
@@ -34733,7 +34759,7 @@ Tables ¦ Tableaux ¦ Tablas
 A table ¦ Un tableau ¦ Una tabla
 Workspaces ¦ Espaces de travail ¦ Espacios de trabajo
 Explanations (the ? button) ¦ Explications (le bouton ?) ¦ Explicaciones (el botón ?)
-The ? button ¦ Le bouton ? ¦ El botón ?
+The What's this? button ¦ Le bouton « Qu'est-ce que c'est ? » ¦ El botón «¿Qué es esto?»
 Keyboard map ¦ Raccourcis clavier ¦ Mapa del teclado
 ARP ¦ ARP ¦ ARP
 Glossary A–Z ¦ Glossaire A–Z ¦ Glosario A–Z
@@ -34765,7 +34791,7 @@ A warning was raised. A 1-minute tour shows how to read it. ¦ Un avertissement 
 Read the reason ¦ Lisez la raison ¦ Lea el motivo
 Each alert says what was seen, in one line. It means “worth a look”, never “hacked”. ¦ Chaque alerte dit ce qui a été vu, en une ligne. Elle veut dire « à regarder », jamais « piraté ». ¦ Cada alerta dice lo que se vio, en una línea. Significa «vale la pena mirarlo», nunca «hackeado».
 What it usually means ¦ Ce que cela veut dire d'habitude ¦ Lo que suele significar
-The ? button (F1) adds what this kind usually means and what to check, under the list. ¦ Le bouton ? (F1) ajoute sous la liste ce que ce type veut dire d'habitude et quoi vérifier. ¦ El botón ? (F1) añade bajo la lista lo que suele significar este tipo y qué comprobar.
+“What's this?” (F1) adds what this kind usually means and what to check, under the list. ¦ « Qu'est-ce que c'est ? » (F1) ajoute sous la liste ce que ce type veut dire d'habitude et quoi vérifier. ¦ «¿Qué es esto?» (F1) añade bajo la lista lo que suele significar este tipo y qué comprobar.
 Check, then decide ¦ Vérifiez, puis décidez ¦ Compruebe y luego decida
 Open it for innocent explanations and the packets behind it. Acknowledge it when you've looked, or mute the kind. ¦ Ouvrez-la pour voir les explications innocentes et les paquets à l'origine. Marquez-la comme vue une fois vérifiée, ou mettez ce type en sourdine. ¦ Ábrala para ver explicaciones inocentes y los paquetes que hay detrás. Márquela como vista cuando la haya revisado, o silencie ese tipo.
 Full Power is on. A 1-minute tour shows what it adds. ¦ La pleine puissance est activée. Une visite d'une minute montre ce qu'elle ajoute. ¦ La potencia máxima está activada. Un recorrido de un minuto muestra lo que añade.
@@ -34863,7 +34889,7 @@ Search help ¦ Rechercher dans l'aide ¦ Buscar en la ayuda
 Open: ¦ Ouvrir : ¦ Abrir:
 🐢  The window fell behind a few times in the last minute. If it keeps happening, Settings → Performance → Low CPU can help. A freeze report is now being kept for Help → Diagnostics → Export debug bundle. ¦ 🐢  La fenêtre a pris du retard plusieurs fois au cours de la dernière minute. Si cela continue, Paramètres → Performances → Faible CPU peut aider. Un rapport de blocage est maintenant conservé pour Aide → Diagnostics → Exporter le paquet de débogage. ¦ 🐢  La ventana se retrasó varias veces en el último minuto. Si sigue pasando, Configuración → Rendimiento → Bajo uso de CPU puede ayudar. Ahora se guarda un informe de bloqueos para Ayuda → Diagnóstico → Exportar paquete de depuración.
 Explain inline on / off ¦ Explications sur place oui / non ¦ Explicaciones en el sitio sí / no
-Shows what marks, states and alerts mean right under them (the Inspector, the selected row of a table, the Dashboard cards). Off: they stay in tooltips. The ? button in the header and F1 switch it too. ¦ Affiche ce que veulent dire les marques, les états et les alertes juste en dessous (l'inspecteur, la ligne sélectionnée d'un tableau, les cartes du tableau de bord). Désactivé : elles restent dans les infobulles. Le bouton ? de l'en-tête et F1 l'activent aussi. ¦ Muestra lo que significan las marcas, los estados y las alertas justo debajo (el inspector, la fila seleccionada de una tabla, las tarjetas del panel). Desactivado: se quedan en las descripciones emergentes. El botón ? de la cabecera y F1 también lo cambian.
+Shows what marks, states and alerts mean right under them (the Inspector, the selected row of a table, the Dashboard cards). Off: they stay in tooltips. “What's this?” in the header and F1 switch it too. ¦ Affiche ce que veulent dire les marques, les états et les alertes juste en dessous (l'inspecteur, la ligne sélectionnée d'un tableau, les cartes du tableau de bord). Désactivé : elles restent dans les infobulles. « Qu'est-ce que c'est ? » de l'en-tête et F1 l'activent aussi. ¦ Muestra lo que significan las marcas, los estados y las alertas justo debajo (el inspector, la fila seleccionada de una tabla, las tarjetas del panel). Desactivado: se quedan en las descripciones emergentes. «¿Qué es esto?» de la cabecera y F1 también lo cambian.
 Write explanations out in place ¦ Écrire les explications sur place ¦ Escribir las explicaciones en el sitio
 %d blind spots ¦ %d angles morts ¦ %d puntos ciegos
 %d of 30 active minutes ¦ %d sur 30 minutes actives ¦ %d de 30 minutos activos
@@ -36761,6 +36787,9 @@ From → to, protocol and what it is ¦ De → vers, protocole et ce que c'est �
 websites ¦ sites web ¦ sitios web
 1 more device is listed on the Devices page. ¦ 1 autre appareil figure dans la page Appareils. ¦ Otro dispositivo aparece en la página Dispositivos.
 %d more ¦ %d de plus ¦ %d más
+log scale, top %s ¦ échelle log., max. %s ¦ escala log., máx. %s
+mark = busiest second ¦ repère = seconde de pointe ¦ marca = segundo punta
+usual ¦ d’habitude ¦ habitual
 Other (%d) ¦ Autres (%d) ¦ Otros (%d)
 Every device is one hop from your router. ¦ Chaque appareil est à un saut de votre box. ¦ Cada dispositivo está a un salto de su router.
 Red marks a device with an open alert. ¦ Le rouge signale un appareil avec une alerte ouverte. ¦ El rojo marca un dispositivo con una alerta abierta.
@@ -37083,6 +37112,8 @@ Open selected ¦ Ouvrir la sélection ¦ Abrir la selección
 Address given ¦ Adresse attribuée ¦ Dirección asignada
 Keys: ↑↓ move, F2 details, Ctrl+K search ¦ Touches : ↑↓ se déplacer, F2 détails, Ctrl+K rechercher ¦ Teclas: ↑↓ moverse, F2 detalles, Ctrl+K buscar
 Which programs use the network ¦ Quels programmes utilisent le réseau ¦ Qué programas usan la red
+Turn Active Scanning off ¦ Désactiver l'analyse active ¦ Desactivar la exploración activa
+Not known yet ¦ Pas encore connu ¦ Aún no se sabe
 """
 
 I18N = {"fr": {}, "es": {}}
@@ -41783,7 +41814,7 @@ SETTINGS_PAGES = [
               "help": "Shows what marks, states and alerts mean right under "
                       "them (the Inspector, the selected row of a table, "
                       "the Dashboard cards). Off: they stay in tooltips. "
-                      "The ? button in the header and F1 switch it too."},
+                      "“What's this?” in the header and F1 switch it too."},
              {"key": "general.tips", "type": "bool",
               "label": "Tips and catch-up lines",
               "help": "One line when you come back after a while (what "
@@ -46064,6 +46095,9 @@ class Charts:
         # as many grid lines as fit without their labels touching
         steps = max(1, min(4, int(ph // (fs.metrics("linespace") + 4))))
         labels = [fmt(nm * i / steps) for i in range(steps + 1)]
+        while steps > 1 and len(set(labels)) < len(labels):
+            steps -= 1          # never "1 B/s" twice on a tiny scale
+            labels = [fmt(nm * i / steps) for i in range(steps + 1)]
         left = x + max(30, max(fs.measure(s) for s in labels) + 10)
         pw = max(40, x + w - left - 4)
         for i in range(steps + 1):
@@ -53748,7 +53782,7 @@ class SecurityTab(BaseTab):
                 "browse the web for a minute to get real results.")
         else:
             devs = translate_text(plural(len(m.registry.by_key), "device"))
-            sites = translate_text(plural(len(m.websites), "website"))
+            sites = translate_text(plural(site_count(m.websites, app.config), "website"))
             if not getattr(app, "beginner_mode", False):     # M-018: a Beginner has no use for the packet count
                 devs = "%s, %s" % (translate_text(plural(m.count, "packet")), devs)
             body(f"I've seen {devs} and {sites}.")
@@ -58035,11 +58069,11 @@ HELP_USING = (
      "and selection. Session → Workspaces opens one, saves the current "
      "view, renames or deletes yours.", ()),
     ("Explanations (the ? button)",
-     "The ? button at the top right (F1, or Settings → General → "
+     "The “What's this?” button at the top right (F1, or Settings → General → "
      "Explanations) adds a short explanation under each fact in the "
      "Inspector and cards, under the table for the selected row, and "
      "under each Dashboard card. Off by default.",
-     (("The ? button", "app", "explain_btn"),)),
+     (("The What's this? button", "app", "explain_btn"),)),
     ("Messages",
      "Short messages appear in the line under the header and go away "
      "after a while; warnings stay until closed. The ✉ button in the "
@@ -58247,7 +58281,7 @@ TOURS = OrderedDict((
                "it.", (
         ("Read the reason", "Each alert says what was seen, in one line. "
          "It means “worth a look”, never “hacked”.", "alerts", "tree"),
-        ("What it usually means", "The ? button (F1) adds what this kind "
+        ("What it usually means", "“What's this?” (F1) adds what this kind "
          "usually means and what to check, under the list.",
          "app", "explain_btn"),
         ("Check, then decide", "Open it for innocent explanations and the "
@@ -58653,8 +58687,8 @@ REPAIR_STEPS = (
 
 QUICK_START_MODERN = (
     "Start here. The Dashboard opens with what needs a look, then live "
-    "traffic, devices and protocols. Click any row to see it in the "
-    "Inspector.")
+    "traffic, devices and protocols. Click any row, then Details, "
+    "to read about it.")
 QUICK_START = (
     ("The Dashboard", "Start here. Three questions sit at the top: Is "
      "anything wrong? Who is using the Internet? What is new? Each answer "
@@ -60964,7 +60998,7 @@ class MiniWireshark:
         self.explain_var = tk.BooleanVar(
             value=bool(self.config.get("appearance.explain_inline", False)))
         self.explain_btn = ttk.Checkbutton(
-            header, text="?", variable=self.explain_var,
+            header, text="What's this?", variable=self.explain_var,
             style="View.Toolbutton", command=lambda: self.set_explain(
                 self.explain_var.get()))
         self.explain_btn.pack(side="right", padx=(0, 4))
@@ -61844,7 +61878,7 @@ class MiniWireshark:
             if not live:
                 text += ("  (Nothing is being sent right now: not capturing "
                          "live.)")
-            btn_text = ("Switch to Quiet Mode" if wanted else
+            btn_text = ("Turn Active Scanning off" if wanted else
                         "Switch to Active Scanning")
         # the pieces are joined with two spaces; each has its own
         # translation (the joined sentence had none)
@@ -61885,7 +61919,9 @@ class MiniWireshark:
                             "Return to live capture", self._return_to_live))
         if prof is not None and not prof.get("trusted") and wanted:
             actions.append(("Trust this network", self.trust_network))
-        actions.append(("Switch to Quiet Mode" if wanted else
+        running = (live and prof is not None and prof.get("trusted"))
+        actions.append((("Switch to Quiet Mode" if running else
+                         "Turn Active Scanning off") if wanted else
                         "Switch to Active Scanning",
                         self._toggle_active_scanning))
         if LEDGER.killed:
@@ -71066,7 +71102,7 @@ proc ::mw_explicit_fonts {top names} {
         return (tr_(f"👀 Watching “{self.current_iface_label}”.") + "  " +
                 ", ".join((n_(self.count, "packet", "packets"),
                            n_(len(m.registry.by_key), "device", "devices"),
-                           n_(len(m.websites), "website", "websites"),
+                           n_(site_count(m.websites, self.config), "website", "websites"),
                            n_(len(m.flows.active), "open connection",
                               "open connections"))) +
                 (tr_(d) if d else "") + (tr_(perf) if perf else ""))
@@ -71367,7 +71403,7 @@ proc ::mw_explicit_fonts {top names} {
             status, _word, why, facts = ws
             out["wifi"] = (status, f"{facts}. {why}")
         elif live:
-            out["wifi"] = ("Info", "Not on Wi-Fi (or the system didn't "
+            out["wifi"] = ("Unknown", "Not on Wi-Fi (or the system didn't "       # no signal was read
                                    "report it).")
         elif self.data_mode == "demo":
             out["wifi"] = ("Info", "Simulated.")
@@ -71395,7 +71431,7 @@ proc ::mw_explicit_fonts {top names} {
                              + ("" if sw["fresh"] else
                                 " — not heard recently"))
         else:
-            out["switch"] = ("Info", "No switch has announced itself on "
+            out["switch"] = ("Unknown", "No switch has announced itself on "      # nothing was tested: not "fine"
                                      "this link (normal on Wi-Fi and with "
                                      "most home routers).")
         worst = "Healthy"
@@ -76600,7 +76636,7 @@ class ReportBuilder:
         now = m.now()
         c = m.alerts.counts(include_ack=True)
         cards = [("Packets", m.count), ("Devices", len(m.registry.by_key)),
-                 ("Websites", len(m.websites)),
+                 ("Websites", site_count(m.websites, app.config)),
                  ("Remote hosts", len(m.remote_hosts)),
                  ("Connections", m.flows.total_flows or
                   len(m.flows.all_flows())),
