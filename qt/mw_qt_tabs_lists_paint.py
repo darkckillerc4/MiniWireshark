@@ -355,7 +355,7 @@ def _avatar(p, cx, cy_, rad, d, t, dot=True):
 def sleek_device(p, r, d, i, vmax, sel, t, dark, st):
     e = E(); x, y, w, h = r.x() + 6, r.y() + 4, r.width() - 12, r.height() - 8
     _card(p, x, y, w, h, sel, t, dark)
-    _avatar(p, x + 34, y + h / 2, 18, d, t)
+    _avatar(p, x + 34, y + h / 2, 18, d, t, dot=not (d["active"] and on(d)))
     fn, f = e.font(st, 15, True), e.font(st, 13)
     ex = news(d)
     nw = w * .34
@@ -365,7 +365,7 @@ def sleek_device(p, r, d, i, vmax, sel, t, dark, st):
         chip(p, x + 66 + a + 10, top + 10, e.T_(ex), e.font(st, 12), t["warn"], t["warn_bg"], radius=9)
     sub = " · ".join(s for s in (sub_of(d, "device"), d["ip"]) if s)
     put(p, x + 66, top + 33, sub, f, t["muted"], w=nw)
-    bx, bw = x + w * .56, w * .24
+    bx, bw = x + w * .44, w * .38
     e.box(p, QRectF(bx, y + h / 2 - 3, bw, 6), t["border"], radius=3)
     e.box(p, QRectF(bx, y + h / 2 - 3, max(6, bw * share(d, vmax)), 6), t["s1"], radius=3)
     put(p, x + w - 20, cy(QRectF(x, y, w, h), 14), e.fmt_size(total(d)), e.num_font(st, 14, True), t["text"], "r")
@@ -387,17 +387,15 @@ def scale_head(lane):
 def sleek_website(p, r, d, i, vmax, sel, t, dark, st):
     e = E(); x, y, w, h = r.x() + 6, r.y() + 6, r.width() - 12, r.height() - 12
     _card(p, x, y, w, h, sel, t, dark)
-    e.box(p, QRectF(x + 16, y + 16, 40, 40), e.C(t["accent"], .12), radius=12)
-    put(p, x + 36, y + 24, ini(d), e.font(st, 20, True), t["accent"], "c")
-    fn, f = e.font(st, 15, True), e.font(st, 13)
+    fn, f = e.font(st, 15, True), e.font(st, 13)          # no letter tile: four sites can share a letter (uns-A-09)
     size_w = tw(e.fmt_size(d["down"]), e.num_font(st, 13)) if d["active"] else tw(e.T_("Not encrypted"), e.font(st, 12)) + 20
     name, line = d["name"], visited(d)
     nm, _s, tail = name.partition("  \u00b7 ")
-    if tail and tw(name, fn) > w - 70 - size_w - 28:         # "site.example" whole; its "2 addresses" opens line two
+    if tail and tw(name, fn) > w - 16 - size_w - 28:         # "site.example" whole; its "2 addresses" opens line two
         name, line = nm, tail + " \u00b7 " + line
-    put(p, x + 70, y + 16, name, fn, t["text"], w=w - 70 - size_w - 28)
-    for k, part in enumerate(e.wrap(who_fit(line, f, 2 * (w - 86) - 60), f, w - 86, 2)):     # who used it, on two lines
-        put(p, x + 70, y + 38 + 18 * k, part, f, t["muted"], w=w - 86)
+    put(p, x + 16, y + 16, name, fn, t["text"], w=w - 16 - size_w - 28)
+    for k, part in enumerate(e.wrap(who_fit(line, f, 2 * (w - 32) - 60), f, w - 32, 2)):     # who used it, on two lines
+        put(p, x + 16, y + 38 + 18 * k, part, f, t["muted"], w=w - 32)
     by = y + h - 22
     e.box(p, QRectF(x + 16, by, w - 32, 4), t["border"], radius=2)
     e.box(p, QRectF(x + 16, by, max(4, (w - 32) * share(d, vmax)), 4), t["s1"], radius=2)
@@ -405,6 +403,13 @@ def sleek_website(p, r, d, i, vmax, sel, t, dark, st):
         chip(p, x + w - 16, y + 12, e.T_("Not encrypted"), e.font(st, 12), t["warn"], t["warn_bg"], right=True)
     else:
         put(p, x + w - 16, y + 16, e.fmt_size(d["down"]), e.num_font(st, 13), t["muted"], "r")
+
+
+def sleek_website_head(p, w, h, ctx):
+    """The bar is the visits, not the data in the corner: say so, with what a full one stands for."""
+    e = E(); t = ctx["t"]; st = ctx["st"]
+    said = "Full bar = busiest site (contacted %d times)." if BEG else "Full bar = busiest site (%d visits)."
+    e.text(p, 22, h / 2 - 8, e.T_(said) % ctx["vmax"], e.font(st, 12), t["muted"], raw=True)
 
 
 def sleek_flow(p, r, d, i, vmax, sel, t, dark, st):
@@ -498,8 +503,10 @@ def signal_row(kind):
                 bad = (not d["active"]) or (kind == "flow" and d["status"] and not d["active"])
                 code = s
                 col = t["warn"] if bad else (t["good"] if (kind != "flow" or d.get("open")) and not d.get("idle") else t["muted"])
-                bw = tw(code, fm) + 14
-                e.box(p, QRectF(xx, r.y() + r.height() / 2 - 11, bw, 22), None, col, 1.5)
+                if kind == "flow" and d.get("open") and not bad:         # the usual state of a connection: no box
+                    col = t["muted"]
+                else:
+                    e.box(p, QRectF(xx, r.y() + r.height() / 2 - 11, tw(code, fm) + 14, 22), None, col, 1.5)
                 put(p, xx + 7, cy(r, 13), code, fm, col, w=cw)
             elif cid == "times":                        # one flap plate per number, its digits together, one hinge across
                 num = s.split()[0] if s and s != "once" else "1"
@@ -507,7 +514,8 @@ def signal_row(kind):
                 plate = QRectF(xx - bw, r.y() + r.height() / 2 - 11, bw, 22)
                 e.box(p, plate, t["text"])
                 put(p, plate.center().x(), cy(r, 14), num, fn, t["bg"], "c")
-                e.hline(p, plate.x(), plate.right(), plate.center().y() + .5, t["bg"], 1, .4)
+                for hx in (plate.x(), plate.right() - 2):          # the hinge: two notches, clear of the digits
+                    e.box(p, QRectF(hx, plate.center().y() - .5, 2, 2), t["bg"])
             elif cid == "name":
                 put(p, xx, y, short_name(s, f, cw - 12), f, t["text"], w=cw - 12)
             elif cid in ("how", "kind"):
@@ -933,8 +941,8 @@ def fiber_remote(p, r, d, i, vmax, sel, t, dark, st):
 
 
 def register():
-    reg("Sleek", "device", Spec("rows", 64, sleek_device, head=(26, scale_head(lambda w: (6 + (w - 12) * .56, (w - 12) * .24, w - 26)))))
-    reg("Sleek", "website", Spec("tiles", 114, sleek_website, w=330))
+    reg("Sleek", "device", Spec("rows", 64, sleek_device, head=(26, scale_head(lambda w: (6 + (w - 12) * .44, (w - 12) * .38, w - 26)))))
+    reg("Sleek", "website", Spec("tiles", 114, sleek_website, w=330, head=(26, sleek_website_head)))
     reg("Sleek", "flow", Spec("rows", 56, sleek_flow, head=(26, sleek_flow_head)))
     reg("Sleek", "remote", Spec("tiles", 88, sleek_remote, w=300))
     for k, h in (("device", 36), ("website", 36), ("flow", 36), ("remote", 36)):

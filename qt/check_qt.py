@@ -4583,7 +4583,50 @@ def n7_short_column(win):
         win.set_beginner(False)
 
 
-N7_CHECKS = [n7_short_column, n7_painted_words, n7_map_room, n7_map_live, n7_share_bars, n7_share_closes, n7_menu_arrows, n7_studio_hosts, n7_alert_evidence, n7_scope_dials]
+def n7_named_marks(win):
+    """dvz-A-R2-02/03/04/08, uns-A-08, uns-A-R2-05: every bar and line says what it measures, a value stands once, and
+    the usual state is not marked."""
+    import mw_qt_tabs_lists_paint as L1
+    import mw_qt_tabs_lists_paint2 as L2
+    st_ = L1.E()
+    text, box, dot, put2 = st_.text, st_.box, st_.dot, L2.put
+    said, boxes, dots = [], [], []
+    st_.text = lambda p, x, y, s, *a, **kw: (said.append(str(s)), text(p, x, y, s, *a, **kw))[1]
+    st_.box = lambda p, r, *a, **kw: (boxes.append(r[3] if isinstance(r, tuple) else r.height()), box(p, r, *a, **kw))[1]
+    st_.dot = lambda *a, **kw: (dots.append(1), dot(*a, **kw))[1]
+    L2.put = lambda p, x, y, s, *a, **kw: (said.append(str(s)), put2(p, x, y, s, *a, **kw))[1]
+
+    def look_at(style, tab, w=1440):
+        n4_look(win, style, "Dark" if style == "Scope" else "Light", [])
+        win.resize(w, 900); win.goto(tab); pump(600)
+        v = win.tabs[tab]
+        del said[:], boxes[:], dots[:]
+        (v.canvas if tab == "map" else v).grab()
+        return " | ".join(said)
+    try:
+        if "Full bar = busiest site" not in look_at("Sleek", "websites"):
+            fail("Sleek/websites: the bar under each site is not named")
+        if re.search(r"\d+ visits by", look_at("Swiss", "websites")):
+            fail("Swiss/websites: the visit count is printed twice on a row")
+        for style in ("Atlas", "Signal / Voltage", "Scope"):
+            s = look_at(style, "map")
+            if "Thicker line = more data" not in s:
+                fail(f"{style}/map: line weight has no key")
+            if style == "Atlas" and not re.search(r"\d (B|kB|MB)\b", s):
+                fail("Atlas/map: no amount beside any device")
+        if "closer" in look_at("Sleek", "map"):
+            fail("Sleek/map: the caption claims distance ranks devices; a stretched ellipse does not")
+        look_at("Sleek", "devices")
+        if dots:
+            fail(f"Sleek/devices: {len(dots)} status dots though every device is in the usual state")
+        look_at("Signal / Voltage", "connections")
+        if 22 in boxes:
+            fail("Signal/connections: the usual state Open is boxed on every row")
+    finally:
+        st_.text, st_.box, st_.dot, L2.put = text, box, dot, put2
+
+
+N7_CHECKS = [n7_named_marks, n7_short_column, n7_painted_words, n7_map_room, n7_map_live, n7_share_bars, n7_share_closes, n7_menu_arrows, n7_studio_hosts, n7_alert_evidence, n7_scope_dials]
 
 
 def n7_checks(win):

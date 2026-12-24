@@ -354,7 +354,8 @@ def swiss_website(p, r, d, i, vmax, sel, t, dark, st):
     e.hline(p, x, x + w, r.bottom() - .5, ink, 1)
     put(p, x, r.y() + 11, L.rank_no(d, i), e.num_font(st, 14), t["muted"])
     put(p, x + col * 1.2, r.y() + 8, d["name"], e.font(st, 20, True), ink, w=col * 7)
-    put(p, x + col * 1.2, r.y() + 34, visited(d), e.font(st, 13), t["muted"], w=col * 8)
+    who = d.get("ip", "")                                 # the count stands once, in its column
+    put(p, x + col * 1.2, r.y() + 34, e.T_("Used by") + " " + who if who and who != "\u2014" else "", e.font(st, 13), t["muted"], w=col * 8)
     put(p, x + w - 4, r.y() + 10, d["pair"][1] if d.get("pair") else "", e.num_font(st, 18, True), ink, "r")
     if not d["active"]:
         put(p, x + w - 4, r.y() + 34, e.T_("Not encrypted"), e.font(st, 13), ink, "r", raw=True)

@@ -211,7 +211,7 @@ class Sleek(M):
 
     def fg(self, ink, W, H, r):
         t = ink.t; pw = self._pw(W)
-        ink.tx(24, H - 32, T("Busiest devices are larger, closer and joined by a thicker line."), 12, t["muted"])
+        ink.tx(24, H - 32, T("Busiest devices are larger and joined by a thicker line."), 12, t["muted"])
         if not pw:
             return
         x0, y0, w = W - pw + 10, 24, pw - 34
@@ -286,6 +286,7 @@ class Signal(M):
         """The traffic column: each line's total, with a bar to the busiest line."""
         t = ink.t; x0 = W - 250; w = 210
         ink.tx(x0, 14, T("Data moved"), 12, t["muted"], True)
+        ink.tx(x0, H - 62, T("Thicker line = more data"), 12, t["muted"], w=w)
         ink.hl(x0, x0 + w, 34, t["text"], 2)
         top = max([sum(n["w"] for n in ns) for _g, ns in self.lanes] + [1])
         for li, (g, ns) in enumerate(self.lanes):
@@ -327,7 +328,10 @@ class Atlas(M):
         pa = QPainterPath(QPointF(x, y - 8)); pa.lineTo(x + 7, y); pa.lineTo(x, y + 8); pa.lineTo(x - 7, y); pa.closeSubpath()
         ink.p.setPen(ink.e.pen(c, 1.6)); ink.p.setBrush(ink.e.C(t["surf"]) if not n["hollow"] else Qt.NoBrush); ink.p.drawPath(pa); ink.p.setBrush(Qt.NoBrush)
         sel_ring(ink, x, y, 8, sel)
-        lab(ink, n, x + (12 if x >= r[0] else -12), y - 8, "l" if x >= r[0] else "r", 13, "serif")
+        side, ax = ("l", x + 12) if x >= r[0] else ("r", x - 12)
+        lab(ink, n, ax, y - 8, side, 13, "serif")
+        if n["w"]:
+            ptx(ink, ax, y + 9, ink.e.fmt_size(n["w"]), 12, t["muted"], False, "serif", align=side)
 
     def router(self, ink, r):
         t = ink.t
@@ -336,7 +340,7 @@ class Atlas(M):
         ptx(ink, r[0], r[1] + 20, T("Router"), 15, t["text"], True, "serif", align="c")
 
     def fg(self, ink, W, H, r):
-        ink.tx(28, H - 36, T("Every device is one hop from your router."), 13, ink.t["muted"], False, "serif", w=max(200, W - 100))
+        ink.tx(28, H - 36, T("Every device is one hop from your router.") + "  " + T("Thicker line = more data"), 13, ink.t["muted"], False, "serif", w=max(200, W - 100))
 
 
 # ------------------------------------------------------------------ Scope: radar with sweep and range rings
@@ -356,6 +360,9 @@ class Scope(M):
         for k in range(12):                                         # the sweep wedge, fading behind the beam
             c = ink.e.C(t["accent"], .20 * (1 - k / 12.0)); p.setBrush(c); p.drawPie(QRectF(r[0] - R, r[1] - R, 2 * R, 2 * R), a + k * 16 * 2, 2 * 16)
         p.setBrush(Qt.NoBrush)
+
+    def fg(self, ink, W, H, r):
+        ink.tx(20, H - 30, T("Thicker line = more data"), 12, ink.t["muted"], False, "mono")
 
     def edges(self, ink, nodes, r, sel):
         for n in nodes:
@@ -442,14 +449,14 @@ class Blueprint(M):
                 # the figure sits where no other device's name or balloon is: try along the line from the middle outwards
                 def clear(mx, my, n=n):
                     b = QRectF(mx - 22, my - 16, 60, 16)
-                    if abs(mx - r[0]) < 40 and abs(my - r[1]) < 30:      # not on the router
+                    if b.intersects(QRectF(r[0] - 24, r[1] - 24, 48, 48)):      # 8 px clear of the router box
                         return False
                     for o in nodes:
                         if o["x"] - 80 < b.right() and o["x"] + 80 > b.left() and o["y"] - 18 < b.bottom() and o["y"] + 40 > b.top():
                             return False
                     return True
                 pos = None
-                for f in (.5, .42, .58, .34, .66, .26, .74, .18, .82, .12, .88):
+                for f in (.6, .55, .66, .5, .72, .45, .78, .38, .84, .3, .88):
                     mx, my = r[0] + (n["x"] - r[0]) * f, r[1] + (n["y"] - r[1]) * f
                     if clear(mx, my):
                         pos = (mx, my); break
@@ -911,7 +918,7 @@ def paint(ink, style, nodes, r, sel, W, H, legend=False, beg=False):
     qw = ink.tw(lab_, 12, True) + 26
     qx = 30 if style == "Blueprint" else W - qw - 14                             # Blueprint: the title block has the right corner
     if style == "Sleek":                                                         # the key stands beside the caption it completes
-        qx = 24 + ink.tw(T("Busiest devices are larger, closer and joined by a thicker line."), 12) + 16
+        qx = 24 + ink.tw(T("Busiest devices are larger and joined by a thicker line."), 12) + 16
     q = QRectF(min(qx, W - qw - 14), H - 40, qw, 28)
     ink.rect(q, t["bg"], t["edge"], 1.5, 0 if style in ("Root", "Phosphor", "Swiss", "Signal", "Blueprint", "Atlas") else 14); ink.tx(q.center().x(), q.y() + 6, lab_, 12, t["text"], True, align="c")
     ink.hot.append((q, "legend", "legend"))

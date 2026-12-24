@@ -37086,6 +37086,9 @@ Open selected ¦ Ouvrir la sélection ¦ Abrir la selección
 Address given ¦ Adresse attribuée ¦ Dirección asignada
 Keys: ↑↓ move, F2 details, Ctrl+K search ¦ Touches : ↑↓ se déplacer, F2 détails, Ctrl+K rechercher ¦ Teclas: ↑↓ moverse, F2 detalles, Ctrl+K buscar
 Which programs use the network ¦ Quels programmes utilisent le réseau ¦ Qué programas usan la red
+Full bar = busiest site (%d visits). ¦ Barre pleine = site le plus visité (%d visites). ¦ Barra llena = sitio más visitado (%d visitas).
+Full bar = busiest site (contacted %d times). ¦ Barre pleine = site le plus contacté (%d fois). ¦ Barra llena = sitio más contactado (%d veces).
+Busiest devices are larger and joined by a thicker line. ¦ Les appareils les plus actifs sont plus gros et reliés par un trait plus épais. ¦ Los dispositivos más activos son más grandes y se unen con una línea más gruesa.
 """
 
 I18N = {"fr": {}, "es": {}}
