@@ -46078,6 +46078,9 @@ class Charts:
         # as many grid lines as fit without their labels touching
         steps = max(1, min(4, int(ph // (fs.metrics("linespace") + 4))))
         labels = [fmt(nm * i / steps) for i in range(steps + 1)]
+        while steps > 1 and len(set(labels)) < len(labels):
+            steps -= 1          # never "1 B/s" twice on a tiny scale
+            labels = [fmt(nm * i / steps) for i in range(steps + 1)]
         left = x + max(30, max(fs.measure(s) for s in labels) + 10)
         pw = max(40, x + w - left - 4)
         for i in range(steps + 1):
