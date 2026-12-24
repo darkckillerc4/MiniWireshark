@@ -280,7 +280,7 @@ def form_signal(c, title):
     def key(rows):                       # each entry: its swatch, then its words; a narrow page wraps, never clips one
         out, x, y = [], 8, 78
         for i, (n, v) in enumerate(rows):
-            s = "%s  %s" % (e.fit(n, c["f"], 190), pct(v, c["whole"]))
+            s = "%s  %s" % (e.fit(n, c["f"], min(360, c["W"] - 90)), pct(v, c["whole"]))     # a key entry is read whole (dvz-A-R3-06)
             wd = 18 + fm.horizontalAdvance(s)
             if x > 8 and x + wd > c["W"] - 8:
                 x, y = 8, y + 22

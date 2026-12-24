@@ -6297,7 +6297,45 @@ def q3_health_idle(win):
             win.ctl.data_mode = was; win.last_reading_age = age; v.reset(); v.refresh()
 
 
-Q3_CHECKS = [q3_open, q3_alerts_small, q3_map_small, q3_map_words, q3_join_fold, q3_share_other, q3_purpose, q3_health_form, q3_share, q3_list_marks, q3_health_idle]
+def q3_small_bits(win):
+    """fed-A-R3-02: Swiss's alerts line counts notices, never "other"; uns-C-R3-03: Root's map does not list its alerts twice;
+    dvz-A-R3-06: a key entry under a share bar is read whole."""
+    eng = qa.load_style_engine()
+    for style, theme, *ux in LOOKS:
+        if style not in ("Swiss", "Root", "Signal / Voltage"):
+            continue
+        n4_look(win, style, theme, ux)
+        win.resize(1440, 900)
+        heard, orig = [], eng.text
+        said = {}; head = win.set_head
+        win.set_head = lambda key, title, msg="", *a: (said.__setitem__(key, str(msg)), head(key, title, msg, *a))[1]
+        eng.text = lambda p, x, y, s_, *a, **k: (heard.append(str(s_)), orig(p, x, y, s_, *a, **k))[1]
+        try:
+            if style == "Swiss":
+                win.goto("dash"); pump(100); win.goto("alerts"); pump(600)
+                win.tabs["alerts"].reset() if hasattr(win.tabs["alerts"], "reset") else None
+                win.tabs["alerts"].refresh(); pump(100)
+                if said.get("alerts", "").startswith(qa.T("%d other notices.").split("%d")[1].strip()) or \
+                        qa.T("%d other notices.").split("%d")[1].strip() in said.get("alerts", ""):
+                    fail(f"Swiss/alerts: the head says {said.get('alerts')!r} over a warning mark")
+            elif style == "Root":
+                win.goto("map"); pump(700); win.tabs["map"].grab()
+                if any("grep" in s_ for s_ in heard):
+                    fail("Root/map: the open alerts are listed a second time under the legend")
+            else:
+                win.goto("websites"); pump(600)
+                band = getattr(win.tabs["websites"], "_gap", None)
+                heard.clear()
+                if band and band.isVisible():
+                    band.grab()
+                    cut = [s_ for s_ in heard if "\u2026" in s_]
+                    if cut:
+                        fail(f"Signal/websites: the key is cut: {cut}")
+        finally:
+            eng.text = orig; del win.set_head
+
+
+Q3_CHECKS = [q3_open, q3_alerts_small, q3_map_small, q3_map_words, q3_join_fold, q3_share_other, q3_purpose, q3_health_form, q3_share, q3_list_marks, q3_health_idle, q3_small_bits]
 
 
 def q3_checks(win):

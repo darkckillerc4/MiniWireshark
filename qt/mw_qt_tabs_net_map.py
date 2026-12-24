@@ -687,7 +687,7 @@ class Swiss(M):
         if n["hollow"]:                                             # only the exception is printed
             ink.tx(q.right() - 80, q.y() + 10, T("Offline"), 12, t["muted"], align="r")
         by = q.bottom() - 16
-        ink.rect(QRectF(q.x(), by, q.width(), 6), t["line"], None, 1, 0, .5)
+        ink.rect(QRectF(q.x(), by, q.width(), 6), t["text"], None, 1, 0, .15)      # a recessive track (dvz-A-R3-04)
         if n["w"]:
             ink.rect(QRectF(q.x(), by, max(3, q.width() * n["w"] / self.top_w), 6), col)
         if n["letter"] != "H":
@@ -761,7 +761,6 @@ class Root(M):
         # below the tree the page uses its full width: the legend in three columns, then what the "!!" marks are about;
         # each block is drawn only when it fits whole (the "?" popover holds the legend anyway), never as a cut line
         H = getattr(self, "H", 99999) - 6
-        cw3 = max(260, (c[3] + c[4] - 24) / 3)
         cur = yb + 40
         if cur + 68 <= H:                          # two lines: how sure, and the marks
             ink.tx(24, cur, T("What the marks mean") if self.beg else "$ cat legend", 14, t["muted"], True, "mono")
@@ -773,17 +772,6 @@ class Root(M):
             ink.tx(24, cur + 48, said[0], 14, t["danger"], True, "mono")
             ink.tx(24 + ink.tw(said[0], 14, True, "mono") + 28, cur + 48, said[1], 14, t["muted"], False, "mono")
             cur += 70
-        hot = [l[2] for l in self.lines if l[2] and l[2]["alert"]]
-        k = max(1, min(4, len(hot)))
-        while k > 1 and cur + 26 + (k - 1) * 22 + 16 > H:
-            k -= 1
-        if not self.beg and cur + 26 + 16 <= H:          # in Beginner the rows already say "Needs a look": no second list
-            ink.tx(24, cur, labelled(T("Open alerts")) if getattr(self, "beg", False) else "$ grep '!!' lan", 14, t["muted"], True, "mono")
-            for j, n_ in enumerate(hot[:k]):
-                ink.tx(24, cur + 26 + j * 22, n_["label"] if self.beg else "!! " + n_["label"].lower(), 14, t["danger"], True, "mono", w=cw3 * 1.5)
-                ink.tx(24 + cw3 * 1.5, cur + 26 + j * 22, T("open alert"), 14, t["muted"], False, "mono", w=cw3)
-            if not hot:
-                ink.tx(24, cur + 26, ("" if self.beg else "# ") + T("No open alerts on these devices."), 14, t["muted"], False, "mono", w=cw3 * 2)
         for i, (ind, s, n) in enumerate(self.lines):
             y = 64 + i * self.LH
             if ind == 0:

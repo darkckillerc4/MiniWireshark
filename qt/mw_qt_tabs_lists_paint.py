@@ -567,8 +567,6 @@ def signal_row(kind):
                 plate = QRectF(xx - bw, r.y() + r.height() / 2 - 11, bw, 22)
                 e.box(p, plate, t["text"])
                 put(p, plate.center().x(), cy(r, 14), num, fn, t["bg"], "c")
-                for hx in (plate.x(), plate.right() - 2):          # the hinge: two notches, clear of the digits
-                    e.box(p, QRectF(hx, plate.center().y() - .5, 2, 2), t["bg"])
             elif cid == "name":
                 put(p, xx, y, short_name(s, f, cw - 12), f, t["text"], w=cw - 12)
             elif cid in ("how", "kind"):

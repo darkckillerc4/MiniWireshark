@@ -341,10 +341,10 @@ def swiss_device(p, r, d, i, vmax, sel, t, dark, st):
 
 def swiss_head(p, w, h, ctx):
     e = E(); t = ctx["t"]; st = ctx["st"]; ink = t["text"]; f = e.font(st, 12, True); x = 8; ww = w - 16; col = ww / 12
-    e.hline(p, x, x + ww, h - 1, ink, 2)
     kind = ctx["kind"]
     if kind == "device":
         ww = min(1200, ww); col = ww / 12
+    e.hline(p, 0, w if kind != "device" else x + ww + 8, h - 1, ink, 2)   # one rule, edge to edge of its sheet (imp-A-R3-03)
     heads = dict(device=((0, "name", "l"), (5, "down", "l"), (12, "total", "r")),
                  website=((1.2, "name", "l"), (12, "times", "r")),
                  flow=((0, "who", "l"), (3, "name", "l"), (8.8, "dur", "r"), (8.95, "kind", "l"), (12, "data", "r")),

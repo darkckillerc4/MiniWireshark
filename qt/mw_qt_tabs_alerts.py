@@ -258,7 +258,7 @@ class DetailCard(QtWidgets.QFrame):
         pad = eng.card_metrics(st)["pad"] if eng else 16
         pad = max(pad, 14)
         self.lay.setContentsMargins(pad, 6 if short else pad, pad, 2 if short else 6)
-        self.lay.setVerticalSpacing(12 if st == "Blueprint" else 2 if short else 8)      # Blueprint rules between title and cells: 6 px each side
+        self.lay.setVerticalSpacing(2 if short else 12 if st == "Blueprint" else 16 if st == "Root" else 8)      # a rule between title and cells: room both sides (hal-C-R3-03)
         self.foot.setContentsMargins(pad, 2 if short else 4, pad, 4 if short else 8); self.under.setContentsMargins(pad, 0, pad, 8)
 
     def paint_rules(self, sheet):
@@ -294,7 +294,7 @@ class DetailCard(QtWidgets.QFrame):
                 p.setPen(QtGui.QPen(C(t["edge"]), 1, Qt.DashLine))
                 for k in ("means", "do", "seen"):
                     if not self.parts[k].isHidden():
-                        y = self.parts[k].geometry().top() - 4
+                        y = self.parts[k].geometry().top() - max(2, self.lay.verticalSpacing() // 2)
                         p.drawLine(14, y, W - 14, y)
         finally:
             p.end()
@@ -616,8 +616,8 @@ class AlertsView(QtTab):
         st = self.win.overall_status()
         parts = parts_text(st)
         others = max(0, len(new) - len(serious))
-        if parts and look_now() == "Swiss":         # the big numeral and its two lines say the count already
-            detail = (T("1 other notice.") if others == 1 else T("%d other notices.") % others) if others else ""
+        if parts and look_now() == "Swiss":         # the big numeral says the warnings: this line counts the notices, and
+            detail = (T("1 notice.") if others == 1 else T("%d notices.") % others) if others else ""       # claims no warning (fed-A-R3-02)
         elif parts:                                 # "2 alerts + 1 health check = 3 things to check"
             detail = parts + (". " + (T("%d other notices.") % others) if others else "")
         elif serious:
@@ -629,7 +629,7 @@ class AlertsView(QtTab):
         else:
             detail = st.headline if st.level != "ok" else T("Nothing urgent.")
         title = qa.split_emoji(self.win.tab_label("alerts"))[1] if hasattr(qa, "split_emoji") else T("Alerts")
-        self.win.set_head("alerts", title, detail, st.level if serious or st.level in ("warn", "danger") else (
+        self.win.set_head("alerts", title, detail, "notice" if parts and look_now() == "Swiss" else st.level if serious or st.level in ("warn", "danger") else (
             "notice" if new and st.level == "ok" else st.level))
 
     def rebuild(self):
