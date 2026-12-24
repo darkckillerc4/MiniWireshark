@@ -314,7 +314,7 @@ class DetailCard(QtWidgets.QFrame):
                   "QPushButton:disabled{color:%s;border-color:%s;}" % (acc, acc, mut, mut))
         key_ = text if st in ("Root", "Swiss") else acc       # red is for danger there: the main action is an ink key
         look += ("QPushButton#alertAct{background:%s;color:%s;border:1px solid %s;font-weight:bold;font-style:normal;"
-                 "text-decoration:none;font-size:13px;padding:4px 12px;margin:0;}" % (key_, g("bg"), key_))
+                 "text-decoration:none;font-size:13px;padding:4px 12px;margin:0;}" % (key_, g("on_accent") if key_ == acc else g("bg"), key_))
         self.setStyleSheet(look)
 
     def classic(self):

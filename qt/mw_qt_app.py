@@ -6214,6 +6214,26 @@ def apply_table_spec(root, look):
         tr.setUniformRowHeights(True)
 
 
+def _lum_of(c):
+    def ch(v):
+        return v / 12.92 if v <= .03928 else ((v + .055) / 1.055) ** 2.4
+    return .2126 * ch(c.redF()) + .7152 * ch(c.greenF()) + .0722 * ch(c.blueF())
+
+
+def ring_on_fill(w, col, k):
+    """The focus ring of a chosen segment is drawn ON its fill: 3:1 against that fill, or the darkest / lightest ink that is
+    (Root's green on its grey was 1.1:1, Sleek's blue on a white pill 1.8:1)."""
+    img = w.grab().toImage()
+    fill = img.pixelColor(int(6 * img.devicePixelRatio()), img.height() // 2)
+
+    def ratio(c):
+        a, b = sorted((_lum_of(c), _lum_of(fill)))
+        return (b + .05) / (a + .05)
+    if ratio(col) >= 3:
+        return col
+    return max((QtGui.QColor(c) for c in (k["bg"], k["fg"], "#000000", "#ffffff")), key=ratio)
+
+
 class FocusRing(QtWidgets.QWidget):
     """The one keyboard focus ring: a transparent overlay that follows the
     focused widget and paints the style's ring around it (solid, dotted or
@@ -6335,6 +6355,8 @@ class FocusRing(QtWidgets.QWidget):
             col = win.btn_settings.palette().color(QtGui.QPalette.ButtonText)
         elif primary:                     # contrasts with the fill AND the page
             col = QtGui.QColor(k["fg"])
+        if w.objectName() == "segment" and w.isChecked() and not inverted:
+            col = ring_on_fill(w, col, k)
         pen = QtGui.QPen(col, ring["w"])
         pen.setJoinStyle(Qt.MiterJoin)
         if ring["kind"] == "dotted":
@@ -6347,7 +6369,7 @@ class FocusRing(QtWidgets.QWidget):
             d = ring["w"]
             rr = rr.adjusted(d, d, -d, -d)
             if w.isChecked():
-                p.setPen(pen := QtGui.QPen(QtGui.QColor(k["fg"]), ring["w"])); pen.setJoinStyle(Qt.MiterJoin); p.setPen(pen)
+                p.setPen(pen := QtGui.QPen(ring_on_fill(w, QtGui.QColor(k["fg"]), k), ring["w"])); pen.setJoinStyle(Qt.MiterJoin); p.setPen(pen)
         rad = metrics(look)["radius"] + ring["offset"] if \
             ring["kind"] == "solid" else 0
         if w.objectName() in ("primary",) or isinstance(

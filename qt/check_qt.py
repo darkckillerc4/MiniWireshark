@@ -5187,7 +5187,37 @@ def q1_dash_marks(win):
     win.set_beginner(False)
 
 
-Q1_CHECKS = [q1_dash_marks, q1_dash_amounts, q1_legacy_unencrypted, q1_open_for, q1_legacy_low, q1_beginner_nav, q1_new_to_you, q1_scope_reasons]
+def q1_focus_and_ink(win):
+    """a11y-R3-01/02/03: a chosen segment's focus ring reads 3:1 on its own fill; the alert's main button 4.5:1."""
+    for style, theme, *ux in LOOKS:
+        if not style:
+            continue
+        n5_look(win, style, theme, ux, False, 1440, 900)
+        b = next(x for x in win.segmented.findChildren(QtWidgets.QToolButton) if x.isChecked())
+        win.activateWindow(); win.btn_explain.setFocus(); pump(150)
+        rect = QtCore.QRect(b.mapTo(win, QtCore.QPoint(0, 0)), b.size())
+        before = win.grab(rect).toImage()
+        b.setFocus(QtCore.Qt.TabFocusReason); pump(300)
+        after = win.grab(rect).toImage()
+        best = max((qa_contrast(before.pixelColor(x, y), after.pixelColor(x, y))
+                    for x in range(0, after.width()) for y in range(0, after.height() // 3)), default=1)
+        if best < 3:
+            fail(f"{style}/{theme}: the focus ring of the chosen mode segment reaches only {best:.1f}:1 on its fill")
+        b.clearFocus(); pump(100)
+        win.goto("alerts"); pump(500)
+        act = win.tabs["alerts"].findChild(QtWidgets.QPushButton, "alertAct")
+        if act is not None and act.isVisible():
+            img = act.grab().toImage()
+            ink = act.palette().color(QtGui.QPalette.ButtonText); back = img.pixelColor(6, img.height() // 2)
+            def lm(c):
+                f = lambda v: v / 12.92 if v <= .03928 else ((v + .055) / 1.055) ** 2.4     # noqa: E731
+                return .2126 * f(c.redF()) + .7152 * f(c.greenF()) + .0722 * f(c.blueF())
+            a, z = sorted((lm(ink), lm(back)))
+            if (z + .05) / (a + .05) < 4.5:
+                fail(f"{style}/{theme}: the alert's main button is {(z + .05) / (a + .05):.1f}:1 ({ink.name()} on {back.name()})")
+
+
+Q1_CHECKS = [q1_focus_and_ink, q1_dash_marks, q1_dash_amounts, q1_legacy_unencrypted, q1_open_for, q1_legacy_low, q1_beginner_nav, q1_new_to_you, q1_scope_reasons]
 
 
 def q1_checks(win):
