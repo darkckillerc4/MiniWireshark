@@ -530,7 +530,7 @@ def root_foot(p, w, h, ctx):
     if kind == "website":                        # the head counts the sites, the line under the list the contacts (uns-C-05)
         return e.hline(p, 0, w, 1, t["border"], 1)
     tot = e.fmt_size(sum(total(d) for d in rows)) if kind != "website" else L.visits(sum(d.get("req", 0) for d in rows))
-    on = sum(1 for d in rows if L.on(d))
+    on = sum(1 for d in rows if (L.is_open if kind == "flow" else L.on)(d))
     e.hline(p, 0, w, 1, t["border"], 1)
     now = "%d %s, " % (on, e.T_("online")) if kind == "device" else e.T_("%d open right now") % on + ", " if kind == "flow" else ""
     s = "top - %d %s, %s%s" % (len(rows), e.T_(ctx["noun"]), now, tot)      # what is counted, never "ok": it judged nothing

@@ -231,7 +231,7 @@ class ConnectionsView(NetView):
         return bool(self.q.text().strip()) or bool(self.st.currentIndex() or self.dev.currentIndex())
 
     def headline(self, rows):
-        n = len(rows); bad = sum(not d["active"] for d in rows); live = sum(d["open"] for d in rows)
+        n = len(rows); bad = sum(not d["active"] for d in rows); live = sum(map(sys.modules["mw_qt_tabs_lists_paint"].is_open, rows))
         title = T("1 connection") if n == 1 else T("%d connections") % n
         if not self.win.is_live() and n:         # stopped: these are the last reading, not a live count
             title = T("1 connection at the last reading") if n == 1 else T("%d connections at the last reading") % n

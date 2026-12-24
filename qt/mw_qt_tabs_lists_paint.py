@@ -109,6 +109,11 @@ def state_word(d, kind):
     return news(d) or e.T_("Secure")
 
 
+def is_open(d):
+    """The one meaning of "open" for the head, the foot and the rows: not closed, not reset, and read now."""
+    return bool(d.get("open")) and bool(d["active"]) and not d.get("idle")
+
+
 def open_word(n=1):
     """A connection's state "Open" (Ouverte, Abierta; a total: Ouvertes, Abiertas), not the verb a button says."""
     key = "Open (state)" if n == 1 else "Open (total)"
