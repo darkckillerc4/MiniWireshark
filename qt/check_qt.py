@@ -4066,6 +4066,14 @@ def n2_list_cuts(win):
             got.setdefault(s, cur[0])
         return r
     eng.fit = fit
+    real_rows = inet.ConnectionsView.rows
+
+    def long_rows(self):      # the longest purposes, which the demo alone shows only now and then
+        out = real_rows(self)
+        for d, w, q in zip(out, ("Remote terminal (encrypted)", "Secure web browsing", "Secure web"), ("", "", "?")):
+            d["cls"] = qa.T(w) + q
+        return out
+    inet.ConnectionsView.rows = long_rows
     try:
         for style, theme, *ux in LOOKS:
             if not style:
@@ -4089,6 +4097,7 @@ def n2_list_cuts(win):
             win.set_beginner(False); pump(100)
     finally:
         eng.fit = orig
+        inet.ConnectionsView.rows = real_rows
     for s, where in list(got.items())[:40]:
         fail(f"{where}: a list cell is cut: {s!r}")
 

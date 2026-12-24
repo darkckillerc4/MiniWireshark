@@ -17,6 +17,9 @@ BP_FR = dict(device=(.25, .10, .27, .18, .10, .10), website=(.27, .20, .22, .15,
 NO_W = 46
 
 
+BP_FLOW = (.20, .04, .26, .26, .12, .12)      # device, arrow, to, purpose (the longest words), time, data
+
+
 def blueprint_row(kind):
     def paint(p, r, d, i, vmax, sel, t, dark, st):
         e = E(); ink = t["text"]; f = e.font(st, 13); x0, w = r.x() + 8, r.width() - 16
@@ -55,7 +58,7 @@ def blueprint_flow(p, r, d, i, vmax, sel, t, dark, st):
     if sel:
         e.box(p, r, e.C(t["accent"], .14))
     e.hline(p, x0, x0 + w, r.bottom() - .5, ink, .6)
-    fr = (.22, .05, .26, .20, .13, .14)
+    fr = BP_FLOW
     put(p, x0 + 23, cy(r, 13), ("%d" if L.BEG else "C-%03d") % (i + 1), e.num_font(st, 12), t["muted"], "c")
     e.vline(p, x0, r.y(), r.bottom(), ink, .6); e.vline(p, x0 + w, r.y(), r.bottom(), ink, .6); e.vline(p, x0 + NO_W, r.y(), r.bottom(), ink, .6)
     cells = [(d["ip"], "l", ink), (None, "c", ink), (d["name"], "l", ink), (sub_of(d, "flow"), "l", t["muted"]),
@@ -138,7 +141,7 @@ def blueprint_head(p, w, h, ctx):
     fr = BP_FR[kind]
     cols = COLS[kind]
     if kind == "flow":
-        fr = (.22, .05, .26, .20, .13, .14)
+        fr = BP_FLOW
         cols = [("who", "Device", "l"), ("x", "", "c"), ("name", "Connected to", "l"), ("kind", "Purpose", "l"), ("dur", "Open for", "r"), ("data", "Data", "r")]
     for (cid, lab, al), (cx, cw) in zip(cols, widths(fr, w - 16 - NO_W)):
         cx += x0 + NO_W
@@ -335,7 +338,7 @@ def swiss_head(p, w, h, ctx):
         ww = min(1200, ww); col = ww / 12
     heads = dict(device=((0, "name", "l"), (5, "down", "l"), (12, "total", "r")),
                  website=((1.2, "name", "l"), (12, "times", "r")),
-                 flow=((0, "who", "l"), (3, "name", "l"), (8.8, "dur", "r"), (9.1, "kind", "l"), (12, "data", "r")),
+                 flow=((0, "who", "l"), (3, "name", "l"), (8.8, "dur", "r"), (8.95, "kind", "l"), (12, "data", "r")),
                  remote=())[kind]
     for c, cid, al in heads:
         lab = ctx["words"].get(cid, dict((a, b) for a, b, _ in COLS[kind]).get(cid, ""))
@@ -376,8 +379,12 @@ def swiss_flow(p, r, d, i, vmax, sel, t, dark, st):
     put(p, nx, cy(r, 14), d["name"], f, ink, w=col * 3.9)
     put(p, x + col * 8.8, cy(r, 14), d.get("dur", ""), e.num_font(st, 14), ink, "r")
     plain = e.T_("not encrypted") in d.get("cls", "")
-    put(p, x + col * 9.1, cy(r, 13), sub_of(d, "flow"), e.font(st, 13, plain), t["warn"] if plain else t["muted"], w=col * 1.8)
-    put(p, x + w - 4, cy(r, 14), e.fmt_size(total(d)), e.num_font(st, 14, True), ink, "r")
+    amount, fa = e.fmt_size(total(d)), e.num_font(st, 14, True)
+    px, fp = x + col * 8.95, e.font(st, 13, plain)
+    lines = e.wrap(sub_of(d, "flow"), fp, x + w - 4 - L.tw(amount, fa) - 8 - px)      # up to this row's own figure; a longer purpose takes two lines
+    for n, line in enumerate(lines):
+        put(p, px, cy(r, 13) + (17 * n - 8 if len(lines) > 1 else 0), line, fp, t["warn"] if plain else t["muted"])
+    put(p, x + w - 4, cy(r, 14), amount, fa, ink, "r")
 
 
 def swiss_remote(p, r, d, i, vmax, sel, t, dark, st):
@@ -621,7 +628,14 @@ def phos_row(kind):
             put(p, x + ch * g["state"], y, e.T_("Last seen").upper() if seen else ("CONNECT" if d.get("open") else "HANGUP") if d["active"] else "NO CARRIER", f, mute if seen else ink if d["active"] else (ink if sel else t["warn"]), w=ch * 11)
             put(p, x + ch * g["dev"], y, d["ip"], f, mute, w=ch * g["ndev"])
             if g["npur"]:
-                put(p, x + ch * g["pur"], y, L.sub_of(d, "flow"), f, t["bg"] if sel else (t["warn"] if unencrypted(d) else mute), w=ch * g["npur"])
+                what, how = L.sub_of(d, "flow"), t["bg"] if sel else (t["warn"] if unencrypted(d) else mute)
+                if QFontMetricsF(f).horizontalAdvance(what) <= ch * g["npur"]:
+                    put(p, x + ch * g["pur"], y, what, f, how, w=ch * g["npur"])
+                else:                  # a long purpose: two small lines inside the row, never cut
+                    small = e.font(st, 11, role="mono")
+                    lines = e.wrap(what, small, ch * g["npur"])
+                    for n, line in enumerate(lines):
+                        put(p, x + ch * g["pur"], r.y() + (1 + 13 * n if len(lines) > 1 else 7), line, small, how)
             put(p, x + w, y, e.fmt_size(total(d)), f, ink, "r")
         else:                          # BBS node list
             put(p, x, y, "NODE %s" % num, f, mute)

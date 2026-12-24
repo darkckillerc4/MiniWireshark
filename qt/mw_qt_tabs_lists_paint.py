@@ -457,7 +457,7 @@ def sleek_remote(p, r, d, i, vmax, sel, t, dark, st):
 
 # ---- Signal: departure board --------------------------------------------------------------------------
 SIG_FR = dict(device=(.04, .23, .10, .25, .14, .14, .10), website=(.04, .30, .17, .22, .12, .15),
-              flow=(.04, .09, .28, .17, .21, .10, .11), remote=(.04, .27, .17, .17, .22, .13))
+              flow=(.04, .09, .27, .20, .19, .10, .11), remote=(.04, .27, .17, .17, .22, .13))
 
 
 def _sig_cols(kind):  # (index, ...) the leading 4% column is the index numeral
