@@ -37056,6 +37056,8 @@ full bar = %s ¦ barre pleine = %s ¦ barra llena = %s
 Full meter = busiest host (%s). ¦ Vu-mètre plein = hôte le plus actif (%s). ¦ Medidor lleno = equipo más activo (%s).
 has an open alert ¦ a une alerte ouverte ¦ tiene una alerta abierta
 full bar = %s, square-root scale ¦ barre pleine = %s, échelle en racine carrée ¦ barra llena = %s, escala de raíz cuadrada
+Download %s, upload %s ¦ Téléchargement %s, envoi %s ¦ Descarga %s, subida %s
+Full meter = busiest device. Upload has its own scale. ¦ Vu-mètre plein = appareil le plus actif. « Envoi » a sa propre échelle. ¦ Medidor lleno = el dispositivo más activo. «Subida» tiene su propia escala.
 (off the scale) ¦ (hors échelle) ¦ (fuera de escala)
 Was fine at the last check ¦ Était bien lors de la dernière vérification ¦ Estaba bien en la última comprobación
 visits, log scale ¦ visites, échelle logarithmique ¦ visitas, escala logarítmica

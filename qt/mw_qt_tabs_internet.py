@@ -245,7 +245,7 @@ class ConnectionsView(NetView):
             title = T("1 connection at the last reading") if n == 1 else T("%d connections at the last reading") % n
         size = qa.mw._human_bytes
         now = T("%d open right now") % live if self.win.is_live() else self.win.stale_text()    # empty before the first capture
-        detail = " · ".join(x for x in (now, T("%s received, %s sent") % (
+        detail = " · ".join(x for x in (now, T("Download %s, upload %s") % (
             size(sum(d["down"] for d in rows)), size(sum(d["up"] for d in rows)))) if x)
         if bad:
             detail += ", " + (T("1 was reset") if bad == 1 else T("%d were reset") % bad)

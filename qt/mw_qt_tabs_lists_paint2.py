@@ -181,7 +181,7 @@ def _plate(p, x, y, w, h, sel, t, st):
 
 
 def studio_device(p, r, d, i, vmax, sel, t, dark, st):
-    """A mixer channel strip: name, address, kind and share on top; an In and an Out meter, each with its number under it.
+    """A mixer channel strip: name, address, kind and share on top; a Download and an Upload meter, each with its number under it.
     In is full for the busiest download, Out for the busiest upload (its own scale, the head says so)."""
     e = E(); x, y, w, h = r.x() + 6, r.y() + 6, r.width() - 12, r.height() - 12
     _plate(p, x, y, w, h, sel, t, st)
@@ -213,11 +213,18 @@ def studio_device(p, r, d, i, vmax, sel, t, dark, st):
     n = max(8, int(mh // 5))
     on_ = t["muted"] if d.get("idle") else t["text"]        # stopped: the last reading, not lit
     half = w / 2
-    for k, (key, word, mx) in enumerate((("down", e.T_("Received") if L.BEG else e.T_("In"), d.get("_md", vmax)),
-                                         ("up", e.T_("Sent") if L.BEG else e.T_("Out"), d.get("_mu", vmax)))):
+    fw = e.font(st, 11)          # "Téléchargement" is wider than half a plate: the two words then stand on two lines
+    centred = max(L.tw(e.T_(s_), fw) for s_ in ("Download", "Upload")) <= half - 2
+    if not centred:
+        my, mh = my + 12, max(30, mh - 12); n = max(8, int(mh // 5))
+    for k, (key, word, mx) in enumerate((("down", e.T_("Download"), d.get("_md", vmax)),
+                                         ("up", e.T_("Upload"), d.get("_mu", vmax)))):
         cx = x + half * k + half / 2
         lit = n * L.part_of(d[key], max(1, mx))
-        put(p, cx, top, word, e.font(st, 11), t["muted"], "c", half - 2)
+        if centred:
+            put(p, cx, top, word, fw, t["muted"], "c")
+        else:
+            put(p, x + 5 if k == 0 else x + w - 5, top + 12 * k, word, fw, t["muted"], "l" if k == 0 else "r")
         L.vsegs(p, cx - 11, my, 22, mh, n, lit, on_, t["surf"], 2, 1)
         put(p, cx, my + mh + 4, e.fmt_size(d[key]), e.num_font(st, 12, True), t["text"], "c", half - 2)
     if not d["active"] or d.get("idle"):                        # a word only when it is news: not Active
@@ -227,7 +234,7 @@ def studio_device(p, r, d, i, vmax, sel, t, dark, st):
 
 def studio_device_head(p, w, h, ctx):
     e = E(); t = ctx["t"]; st = ctx["st"]
-    s = e.T_("Full meter = busiest device. Sent is measured separately.") if L.BEG else e.T_("Full meter = busiest device. Out has its own scale.")
+    s = e.T_("Full meter = busiest device. Upload has its own scale.")
     e.text(p, 16, h / 2 - 8, s, e.font(st, 12), t["muted"], raw=True)
 
 

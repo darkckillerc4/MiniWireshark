@@ -811,7 +811,7 @@ def scope_head(p, w, h, ctx):
     e.text(p, 16, h / 2 - 8, s_, f, t["muted"], raw=True)
     if kind == "flow":                                   # the key to the two-sided bars, over their centre line
         cx = w * .48
-        rv, sn = e.T_("Received"), e.T_("Sent")
+        rv, sn = e.T_("Download"), e.T_("Upload")
         e.box(p, QRectF(cx - 18, h / 2 - 4, 12, 8), t["s1"])
         e.text(p, cx - 22, h / 2 - 8, rv, f, t["muted"], "r", raw=True)
         e.box(p, QRectF(cx + 6, h / 2 - 4, 12, 8), t["s2"])
