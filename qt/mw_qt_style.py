@@ -1414,6 +1414,7 @@ def signal(p, D, t, dark, st, w, h):
         text(p, hx, ty + 34 + i * 20, ln, font(st, T14), ink, raw=True)
     yy += max(fm.height() + 6, ty - yy + 34 + len(lines) * 20 + 10)     # the rule clears the last line of text
     hline(p, m, w - m, yy, acc, 2); yy += 18
+    least = 2      # board rows in the first view; one, when a banner leaves no room for two
     if narrow:      # a short window: the traffic is a strip ABOVE the board, so it is in the first view
         cx_, cw = m, w - 2 * m
         kx = m + text(p, m, yy, "Traffic", font(st, T14, True), ink) + 24
@@ -1423,9 +1424,12 @@ def signal(p, D, t, dark, st, w, h):
         sh, vh_ = SIGNAL_STRIP, STATE.get("vh") or 0
         two = 30 + 2 * 44 + 26      # the board's head, two devices and the "more" line
         if vh_ and yy + 70 + sh + 188 > vh_:      # three board rows do not end above the fold
-            if vh_ - yy - 70 - two >= 72:           # two do, over a lower strip: a first screen without one device says too little
-                sh = min(sh, int(vh_ - yy - 70 - two))
-            else:                                   # not even two: the chart takes the room left there
+            for n_ in (2, 1):                       # two do, or one, over a lower strip: a first screen without one device says too little
+                room_ = vh_ - yy - 70 - two + (2 - n_) * 44
+                if room_ >= 72:
+                    sh, least = min(sh, int(room_)), n_
+                    break
+            else:                                   # not even one: the chart takes the room left there
                 sh = max(sh, min(200, int(vh_ - yy - 70)))
         mirror(p, (cx_ + 56, yy + 34, cw - 56, sh), D, t, dark, st, line=2, step=True, fill=0, band=False, dn_col=t["s1"], up_col=t["s2"], up_strip=True, legend_on=False)
         rec((m, yy - 4, w - 2 * m, 34 + sh + 30), True)
@@ -1446,7 +1450,7 @@ def signal(p, D, t, dark, st, w, h):
     avail = h - yy - 56 - 40
     nrows = 8 if not narrow else 5
     vh_ = STATE.get("vh") or 0      # narrow: as many rows as end above the fold (a board that crosses it is pushed out whole)
-    nrows = max(3, min(nrows, int(avail // rowh))) if not narrow else max(2, min(5, int((vh_ - yy - 30 - 26) // rowh))) if vh_ else 5
+    nrows = max(3, min(nrows, int(avail // rowh))) if not narrow else max(least, min(5, int((vh_ - yy - 30 - 26) // rowh))) if vh_ else 5
     if not narrow and vh_:      # a taller head must not push the last row across the fold
         fit_ = int((vh_ - yy - 30) // rowh)
         if fit_ < len(D.devices):           # "1 more on the Devices page" needs its own line above the fold too
