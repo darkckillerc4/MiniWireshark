@@ -24439,7 +24439,7 @@ class LookupCorrelator:
 #  "not seen" means "didn't happen".
 # ============================================================================
 VANTAGE_TEXT = {
-    "unknown": ("Still measuring", "Not enough traffic yet to tell what "
+    "unknown": ("Not known yet", "Not enough traffic yet to tell what "
                 "this computer can see."),
     "endpoint": ("This computer's view", "I see this computer's own "
                  "traffic plus broadcasts and announcements from everyone. "
@@ -33676,7 +33676,7 @@ Username ¦ Nom d'utilisateur ¦ Usuario
 Check the certificate (https) ¦ Vérifier le certificat (https) ¦ Comprobar el certificado (https)
 Trust this certificate ¦ Faire confiance à ce certificat ¦ Confiar en este certificado
 Save ¦ Enregistrer ¦ Guardar
-Start here. The Dashboard opens with what needs a look, then live traffic, devices and protocols. Click any row to see it in the Inspector. ¦ Commencez ici. Le tableau de bord s'ouvre sur ce qui mérite un coup d'œil, puis le trafic en direct, les appareils et les protocoles. Cliquez sur une ligne pour la voir dans l'inspecteur. ¦ Empiece aquí. El panel se abre con lo que conviene revisar, después el tráfico en directo, los dispositivos y los protocolos. Haga clic en una fila para verla en el inspector.
+Start here. The Dashboard opens with what needs a look, then live traffic, devices and protocols. Click any row, then Details, to read about it. ¦ Commencez ici. Le tableau de bord s'ouvre sur ce qui mérite un coup d'œil, puis le trafic en direct, les appareils et les protocoles. Cliquez sur une ligne, puis sur Détails, pour lire ce qui la concerne. ¦ Empiece aquí. El panel se abre con lo que conviene revisar, después el tráfico en directo, los dispositivos y los protocolos. Haga clic en una fila y luego en Detalles para leer sobre ella.
 Start here. Three questions sit at the top: Is anything wrong? Who is using the Internet? What is new? Each answer has a “Show me” link. The cards below show what's happening right now; click any card to dig in. ¦ Commencez ici. Trois questions sont en haut : Y a-t-il un problème ? Qui utilise Internet ? Quoi de neuf ? Chaque réponse a un lien « Montrer ». Les cartes en dessous montrent ce qui se passe maintenant ; cliquez sur une carte pour approfondir. ¦ Empiece aquí. Arriba hay tres preguntas: ¿Algo va mal? ¿Quién usa Internet? ¿Qué hay de nuevo? Cada respuesta tiene un enlace «Muéstrame». Las tarjetas de abajo muestran lo que pasa ahora mismo; haga clic en una tarjeta para profundizar.
 Back ¦ Retour ¦ Atrás
 Show me ¦ Montrer ¦ Muéstrame
@@ -34742,7 +34742,7 @@ Tables ¦ Tableaux ¦ Tablas
 A table ¦ Un tableau ¦ Una tabla
 Workspaces ¦ Espaces de travail ¦ Espacios de trabajo
 Explanations (the ? button) ¦ Explications (le bouton ?) ¦ Explicaciones (el botón ?)
-The ? button ¦ Le bouton ? ¦ El botón ?
+The What's this? button ¦ Le bouton « Qu'est-ce que c'est ? » ¦ El botón «¿Qué es esto?»
 Keyboard map ¦ Raccourcis clavier ¦ Mapa del teclado
 ARP ¦ ARP ¦ ARP
 Glossary A–Z ¦ Glossaire A–Z ¦ Glosario A–Z
@@ -34774,7 +34774,7 @@ A warning was raised. A 1-minute tour shows how to read it. ¦ Un avertissement 
 Read the reason ¦ Lisez la raison ¦ Lea el motivo
 Each alert says what was seen, in one line. It means “worth a look”, never “hacked”. ¦ Chaque alerte dit ce qui a été vu, en une ligne. Elle veut dire « à regarder », jamais « piraté ». ¦ Cada alerta dice lo que se vio, en una línea. Significa «vale la pena mirarlo», nunca «hackeado».
 What it usually means ¦ Ce que cela veut dire d'habitude ¦ Lo que suele significar
-The ? button (F1) adds what this kind usually means and what to check, under the list. ¦ Le bouton ? (F1) ajoute sous la liste ce que ce type veut dire d'habitude et quoi vérifier. ¦ El botón ? (F1) añade bajo la lista lo que suele significar este tipo y qué comprobar.
+“What's this?” (F1) adds what this kind usually means and what to check, under the list. ¦ « Qu'est-ce que c'est ? » (F1) ajoute sous la liste ce que ce type veut dire d'habitude et quoi vérifier. ¦ «¿Qué es esto?» (F1) añade bajo la lista lo que suele significar este tipo y qué comprobar.
 Check, then decide ¦ Vérifiez, puis décidez ¦ Compruebe y luego decida
 Open it for innocent explanations and the packets behind it. Acknowledge it when you've looked, or mute the kind. ¦ Ouvrez-la pour voir les explications innocentes et les paquets à l'origine. Marquez-la comme vue une fois vérifiée, ou mettez ce type en sourdine. ¦ Ábrala para ver explicaciones inocentes y los paquetes que hay detrás. Márquela como vista cuando la haya revisado, o silencie ese tipo.
 Full Power is on. A 1-minute tour shows what it adds. ¦ La pleine puissance est activée. Une visite d'une minute montre ce qu'elle ajoute. ¦ La potencia máxima está activada. Un recorrido de un minuto muestra lo que añade.
@@ -34872,7 +34872,7 @@ Search help ¦ Rechercher dans l'aide ¦ Buscar en la ayuda
 Open: ¦ Ouvrir : ¦ Abrir:
 🐢  The window fell behind a few times in the last minute. If it keeps happening, Settings → Performance → Low CPU can help. A freeze report is now being kept for Help → Diagnostics → Export debug bundle. ¦ 🐢  La fenêtre a pris du retard plusieurs fois au cours de la dernière minute. Si cela continue, Paramètres → Performances → Faible CPU peut aider. Un rapport de blocage est maintenant conservé pour Aide → Diagnostics → Exporter le paquet de débogage. ¦ 🐢  La ventana se retrasó varias veces en el último minuto. Si sigue pasando, Configuración → Rendimiento → Bajo uso de CPU puede ayudar. Ahora se guarda un informe de bloqueos para Ayuda → Diagnóstico → Exportar paquete de depuración.
 Explain inline on / off ¦ Explications sur place oui / non ¦ Explicaciones en el sitio sí / no
-Shows what marks, states and alerts mean right under them (the Inspector, the selected row of a table, the Dashboard cards). Off: they stay in tooltips. The ? button in the header and F1 switch it too. ¦ Affiche ce que veulent dire les marques, les états et les alertes juste en dessous (l'inspecteur, la ligne sélectionnée d'un tableau, les cartes du tableau de bord). Désactivé : elles restent dans les infobulles. Le bouton ? de l'en-tête et F1 l'activent aussi. ¦ Muestra lo que significan las marcas, los estados y las alertas justo debajo (el inspector, la fila seleccionada de una tabla, las tarjetas del panel). Desactivado: se quedan en las descripciones emergentes. El botón ? de la cabecera y F1 también lo cambian.
+Shows what marks, states and alerts mean right under them (the Inspector, the selected row of a table, the Dashboard cards). Off: they stay in tooltips. “What's this?” in the header and F1 switch it too. ¦ Affiche ce que veulent dire les marques, les états et les alertes juste en dessous (l'inspecteur, la ligne sélectionnée d'un tableau, les cartes du tableau de bord). Désactivé : elles restent dans les infobulles. « Qu'est-ce que c'est ? » de l'en-tête et F1 l'activent aussi. ¦ Muestra lo que significan las marcas, los estados y las alertas justo debajo (el inspector, la fila seleccionada de una tabla, las tarjetas del panel). Desactivado: se quedan en las descripciones emergentes. «¿Qué es esto?» de la cabecera y F1 también lo cambian.
 Write explanations out in place ¦ Écrire les explications sur place ¦ Escribir las explicaciones en el sitio
 %d blind spots ¦ %d angles morts ¦ %d puntos ciegos
 %d of 30 active minutes ¦ %d sur 30 minutes actives ¦ %d de 30 minutos activos
@@ -37095,6 +37095,8 @@ Open selected ¦ Ouvrir la sélection ¦ Abrir la selección
 Address given ¦ Adresse attribuée ¦ Dirección asignada
 Keys: ↑↓ move, F2 details, Ctrl+K search ¦ Touches : ↑↓ se déplacer, F2 détails, Ctrl+K rechercher ¦ Teclas: ↑↓ moverse, F2 detalles, Ctrl+K buscar
 Which programs use the network ¦ Quels programmes utilisent le réseau ¦ Qué programas usan la red
+Turn Active Scanning off ¦ Désactiver l'analyse active ¦ Desactivar la exploración activa
+Not known yet ¦ Pas encore connu ¦ Aún no se sabe
 """
 
 I18N = {"fr": {}, "es": {}}
@@ -41795,7 +41797,7 @@ SETTINGS_PAGES = [
               "help": "Shows what marks, states and alerts mean right under "
                       "them (the Inspector, the selected row of a table, "
                       "the Dashboard cards). Off: they stay in tooltips. "
-                      "The ? button in the header and F1 switch it too."},
+                      "“What's this?” in the header and F1 switch it too."},
              {"key": "general.tips", "type": "bool",
               "label": "Tips and catch-up lines",
               "help": "One line when you come back after a while (what "
@@ -58047,11 +58049,11 @@ HELP_USING = (
      "and selection. Session → Workspaces opens one, saves the current "
      "view, renames or deletes yours.", ()),
     ("Explanations (the ? button)",
-     "The ? button at the top right (F1, or Settings → General → "
+     "The “What's this?” button at the top right (F1, or Settings → General → "
      "Explanations) adds a short explanation under each fact in the "
      "Inspector and cards, under the table for the selected row, and "
      "under each Dashboard card. Off by default.",
-     (("The ? button", "app", "explain_btn"),)),
+     (("The What's this? button", "app", "explain_btn"),)),
     ("Messages",
      "Short messages appear in the line under the header and go away "
      "after a while; warnings stay until closed. The ✉ button in the "
@@ -58259,7 +58261,7 @@ TOURS = OrderedDict((
                "it.", (
         ("Read the reason", "Each alert says what was seen, in one line. "
          "It means “worth a look”, never “hacked”.", "alerts", "tree"),
-        ("What it usually means", "The ? button (F1) adds what this kind "
+        ("What it usually means", "“What's this?” (F1) adds what this kind "
          "usually means and what to check, under the list.",
          "app", "explain_btn"),
         ("Check, then decide", "Open it for innocent explanations and the "
@@ -58665,8 +58667,8 @@ REPAIR_STEPS = (
 
 QUICK_START_MODERN = (
     "Start here. The Dashboard opens with what needs a look, then live "
-    "traffic, devices and protocols. Click any row to see it in the "
-    "Inspector.")
+    "traffic, devices and protocols. Click any row, then Details, "
+    "to read about it.")
 QUICK_START = (
     ("The Dashboard", "Start here. Three questions sit at the top: Is "
      "anything wrong? Who is using the Internet? What is new? Each answer "
@@ -60976,7 +60978,7 @@ class MiniWireshark:
         self.explain_var = tk.BooleanVar(
             value=bool(self.config.get("appearance.explain_inline", False)))
         self.explain_btn = ttk.Checkbutton(
-            header, text="?", variable=self.explain_var,
+            header, text="What's this?", variable=self.explain_var,
             style="View.Toolbutton", command=lambda: self.set_explain(
                 self.explain_var.get()))
         self.explain_btn.pack(side="right", padx=(0, 4))
@@ -61856,7 +61858,7 @@ class MiniWireshark:
             if not live:
                 text += ("  (Nothing is being sent right now: not capturing "
                          "live.)")
-            btn_text = ("Switch to Quiet Mode" if wanted else
+            btn_text = ("Turn Active Scanning off" if wanted else
                         "Switch to Active Scanning")
         # the pieces are joined with two spaces; each has its own
         # translation (the joined sentence had none)
@@ -61897,7 +61899,9 @@ class MiniWireshark:
                             "Return to live capture", self._return_to_live))
         if prof is not None and not prof.get("trusted") and wanted:
             actions.append(("Trust this network", self.trust_network))
-        actions.append(("Switch to Quiet Mode" if wanted else
+        running = (live and prof is not None and prof.get("trusted"))
+        actions.append((("Switch to Quiet Mode" if running else
+                         "Turn Active Scanning off") if wanted else
                         "Switch to Active Scanning",
                         self._toggle_active_scanning))
         if LEDGER.killed:
