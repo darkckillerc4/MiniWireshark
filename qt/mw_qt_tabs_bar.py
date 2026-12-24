@@ -507,15 +507,16 @@ class StyleBar(QtWidgets.QWidget):
                 QtWidgets.QWidget.setTabOrder(a, b)
 
     def _relayout(self):
-        v = self
-        while v is not None and not hasattr(v, "_fit_hint"):
-            v = v.parentWidget()
-        if v is not None:         # the search field's width follows the new look's font, or it jumps on the next rebuild
-            v._fit_hint()
         for it in self.items:
             it["w"].updateGeometry()
         for c in self.cells:
             c.updateGeometry()
+        v = self
+        while v is not None and not isinstance(v, qa.QtTab):
+            v = v.parentWidget()
+        for name in ("_fit_hint", "_fit_filters"):      # widths a view measured itself, before this look was on its boxes
+            if hasattr(v, name):
+                getattr(v, name)()
         self.flow.invalidate(); self._fit_rows(); self.updateGeometry(); self.update()
         self._chain_tab()       # again once every item is shown and in its cell
         pw = self.parentWidget()
