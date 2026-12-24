@@ -389,7 +389,7 @@ class Scope(M):
             x, y = n["x"], n["y"]
             boxes.append(QRectF(x - 11, y - 11, 22, 22))
             f = ink.f(12, False, "mono"); w = min(170, QFontMetricsF(f).horizontalAdvance(n["label"])) + 14
-            h = QFontMetricsF(f).height() + 4
+            h = QFontMetricsF(f).height() * 2 + 4
             boxes.append(QRectF(x + 8 if x >= r[0] else x - 12 - (w - 14) - 4, y - 10, w + 4, h))
         word_ = T("Router") if self.beg else T("Router").upper()
         boxes.append(QRectF(r[0] + 11, r[1] + 7, ink.tw(word_, 12, True, "mono") + 6, ink.lh(12, "mono") + 2))
@@ -419,13 +419,16 @@ class Scope(M):
 
     def edges(self, ink, nodes, r, sel):
         for n in nodes:
-            edge_line(ink, r, n, ink.t["accent"], .25, [2, 4], .8)
+            edge_line(ink, r, n, ink.t["accent"], .7, [3, 3] if n["hollow"] else None, 1.5)     # 3:1 and 1.5 px at least (dvz-B-R3-01)
 
     def node(self, ink, n, r, sel):
         t = ink.t; x, y = n["x"], n["y"]; c = t["danger"] if n["alert"] else t["muted"] if n["hollow"] else t["accent"]
         ink.dot(x, y, 9, c, None, .15); ink.dot(x, y, 4.5, c)
         sel_ring(ink, x, y, 9, sel)
-        lab(ink, n, x + 12, y - 8, "l", 12, "mono") if x >= r[0] else lab(ink, n, x - 12, y - 8, "r", 12, "mono")
+        side, ax = ("l", x + 12) if x >= r[0] else ("r", x - 12)
+        lab(ink, n, ax, y - 8, side, 12, "mono")
+        if n["w"]:                                                  # the figure the line's weight stands for
+            ptx(ink, ax, y + 11, ink.e.fmt_size(n["w"]), 12, t["muted"], False, "mono", align=side)
 
     def router(self, ink, r):
         t = ink.t; ink.dot(r[0], r[1], 7, t["accent"]); ink.p.setPen(ink.e.pen(t["accent"], 1.5)); ink.p.drawEllipse(QPointF(*r), 11, 11)
