@@ -976,13 +976,13 @@ def paint(ink, style, nodes, r, sel, W, H, legend=False, beg=False):
     if style == "Sleek":                                                         # the key stands beside the caption it completes
         qx = 24 + ink.tw(T("Busiest devices are larger and joined by a thicker line."), 12) + 16
     q = QRectF(min(qx, W - qw - 14), H - 40, qw, 28)
-    ink.rect(q, t["bg"], t["edge"], 1.5, 0 if style in ("Root", "Phosphor", "Swiss", "Signal", "Blueprint", "Atlas") else 14); ink.tx(q.center().x(), q.y() + 6, lab_, 12, t["text"], True, align="c")
+    ink.rect(q, t["bg"], t["edge"], 1.5, 0 if style in ("", "Root", "Phosphor", "Swiss", "Signal", "Blueprint", "Atlas") else 14); ink.tx(q.center().x(), q.y() + 6, lab_, 12, t["text"], True, align="c")
     ink.hot.append((q, "legend", "legend"))
     if legend:
         items = [(T("A letter-less name: a device we are sure about"), None), (T("Half dot: probably real"), "M"), (T("Hollow dot: not sure"), "L"), (T("Question mark: not confirmed"), "?"),
                  (T("Dashed line: guessed link, not a cable"), None), (T("Red frame: an open alert"), None), (T("Grey name: offline"), None)]
         w = 330; h = 22 * len(items) + 16; x0, y0 = (30 if style == "Blueprint" else min(W - w - 20, q.x()) if style == "Sleek" else W - w - 20), H - 50 - h
-        ink.rect(QRectF(x0, y0, w, h), t["surf"], t["edge"], 1.5, 6 if style not in ("Root", "Phosphor", "Swiss", "Signal", "Blueprint", "Atlas") else 0)
+        ink.rect(QRectF(x0, y0, w, h), t["surf"], t["edge"], 1.5, 6 if style not in ("", "Root", "Phosphor", "Swiss", "Signal", "Blueprint", "Atlas") else 0)
         for i, (s, k) in enumerate(items):
             y = y0 + 10 + i * 22
             if k:
