@@ -3736,8 +3736,7 @@ class Window(QtWidgets.QMainWindow):
             "Studio": (T("Watching for") + " {:02d}:{:02d}:{:02d}".format(
                 up_s // 3600, up_s // 60 % 60, up_s % 60)
                 if self.ctl.data_mode == "live" else ""),
-            "Blueprint": (T("Page %d of %d") % (vis.index(name) + 1, len(vis))   # the views this mode has
-                          if name in vis else "") if self.beginner_mode else "",      # the badge and the title block number the sheet
+            "Blueprint": "",      # a page number reads as a list that pages: the tabs are the pages (usr-beg-R3-08)
             "": T({"live": "Watching",      # Tk's state; idle: "Not watching" beside it is the one word
                    "demo": "Demo data",
                    "offline": "Reading a file, not live",
