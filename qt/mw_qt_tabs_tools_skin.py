@@ -1097,7 +1097,7 @@ class CardList(PaintView):
             return h
         if it.get("kind") == "card":
             return int(cm.measure(self.c(), it, self.viewport().width())["h"])
-        if self.win.height() < 760 and self.key() in cm.SRC_LOW:     # a short window: two-line records, more of them on screen
+        if self.win.height() < (1000 if self.key() == "Phosphor" else 760) and self.key() in cm.SRC_LOW:     # a short window (Phosphor: under four full records): two-line records
             low_ = cm.SRC_LOW[self.key()]
             return low_ + (cm.ADD_SUB_H if it.get("first_add") and self.key() in cm.ADD_SUB else 0)
         if it.get("kind") == "add":

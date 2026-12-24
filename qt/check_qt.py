@@ -5542,6 +5542,16 @@ def q2_sources(win):
                 fail(f"{name}: the register starts at {a}, the bus at {b}")
 
 
+def q2_register(win):
+    """brutal-R2-04: Phosphor's Sources shows every record at 1440x900."""
+    for st, th, ux in q2_looks(win):
+        if st != "Phosphor":
+            continue
+        n4_look(win, st, th, ux); win.resize(1440, 900); win.goto("sources"); pump(900)
+        if win.tabs["sources"].tree.verticalScrollBar().maximum() > 0:
+            fail(f"sources {st}:{th} 1440x900: a record is under the fold")
+
+
 def q2_ring(win):
     """uns-A-R3-05: the figure in Sleek's half ring says what it counts."""
     import mw_qt_tabs_tools as tools
@@ -5597,7 +5607,7 @@ def q2_tiny(win):
                 fail(f"{name}: the events get {have} px (a row is {first})")
 
 
-Q2_CHECKS = [q2_tiny, q2_ring, q2_security, q2_packets, q2_help, q2_bar, q2_evicted, q2_sources]
+Q2_CHECKS = [q2_tiny, q2_ring, q2_security, q2_packets, q2_help, q2_bar, q2_evicted, q2_sources, q2_register]
 
 
 def q2_checks(win):

@@ -1872,7 +1872,7 @@ class PacketsView(QtTab):
             sp.setSizes([int(W * k), int(W * (1 - k))])
             sp.widget(1).setSizes([int(H * .58), int(H * .42)])
         elif mode == "rail":
-            sp.setSizes([int(H * .5), int(H * .5)] if self._tier_now == "short" else [int(H * .62), int(H * .38)])
+            sp.setSizes([int(H * .5), int(H * .5)] if self._tier_now == "short" else [int(H * .68), int(H * .32)])      # (the list, not a pane of zeros, takes the height: fed-B-09)
             if isinstance(sp.widget(1), QtWidgets.QSplitter):
                 sp.widget(1).setSizes([int(W * .45), int(W * .55)])
         elif mode == "log":
