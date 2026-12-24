@@ -903,7 +903,7 @@ def _glow_path(p, x0, x1, y, frac, t, st, a=1.0, fade=0):
 
 def kind_of(d):
     """A device's picture group from its plain-English class."""
-    c = (d.get("cls") or "").lower()
+    c = (d.get("cls0") or d.get("cls") or "").lower()      # the class itself, not a Beginner's words for it
     for g, words in (("router", ("router", "gateway", "modem")), ("phone", ("phone", "ipad", "tablet", "android")),
                      ("tv", ("tv", "stream", "console", "speaker")), ("printer", ("printer", "scanner")),
                      ("camera", ("camera", "doorbell")), ("computer", ("computer", "pc", "laptop", "mac", "windows", "nas", "server"))):

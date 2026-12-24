@@ -37143,6 +37143,8 @@ Busiest host: %s ¦ Hôte le plus actif : %s ¦ Equipo más activo: %s
 Sort within device: ¦ Trier par appareil : ¦ Ordenar por dispositivo:
 Nothing to report for a cable connection. This is normal on Wi-Fi. ¦ Rien à signaler pour une connexion par câble. C’est normal en Wi-Fi. ¦ Nada que señalar en una conexión por cable. Es normal con Wi-Fi.
 1 notice. ¦ 1 information. ¦ 1 aviso.
+file storage ¦ boîte de stockage ¦ almacén de archivos
+smart gadget ¦ objet connecté ¦ aparato conectado
 """
 
 I18N = {"fr": {}, "es": {}}

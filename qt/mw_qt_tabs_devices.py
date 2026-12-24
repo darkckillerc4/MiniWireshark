@@ -1206,7 +1206,12 @@ class DevicesView(RowsView):
             if not tab._visible(sh, dev):
                 continue
             v = tab.values(sh, dev)
-            out.append(dict(key=key, name=mw.translate_text(str(v[1])), cls=str(v[2]),
+            cls = str(v[2])
+            if beg:                  # a Beginner is not told "NAS" or "IoT" (usr-beg-06)
+                cls = T(cls)
+                for jargon, plain in (("NAS", "file storage"), ("Smart-home/IoT", "smart gadget")):
+                    cls = cls.replace(T(jargon), T(plain))
+            out.append(dict(key=key, name=mw.translate_text(str(v[1])), cls=cls, cls0=str(v[2]),
                             ip="" if beg else str(v[3]), mac="" if beg else str(v[4]), status=mw.translate_text(str(v[8])),
                             last=str(v[10]), up=dev.bytes_up, down=dev.bytes_down, seen=dev.last_seen or 0,
                             active=dev.state == mw.STATE_ACTIVE))

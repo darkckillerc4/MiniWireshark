@@ -6374,7 +6374,27 @@ def q3_swiss_width(win):
             fail("Swiss/devices: the margin of a wide window stayed in a narrow one")
 
 
-Q3_CHECKS = [q3_open, q3_alerts_small, q3_map_small, q3_map_words, q3_join_fold, q3_share_other, q3_purpose, q3_health_form, q3_share, q3_list_marks, q3_health_idle, q3_small_bits, q3_blueprint_block, q3_swiss_width]
+def q3_plain_kinds(win):
+    """usr-beg-06: a Beginner's device list says no "NAS" and no "IoT"."""
+    eng = qa.load_style_engine()
+    for style, theme, *ux in LOOKS:
+        if not style:
+            continue
+        n4_look(win, style, theme, ux, beg=True)
+        win.resize(1440, 900); win.goto("devices"); pump(500)
+        v = win.tabs["devices"]
+        heard, orig = [], eng.text
+        eng.text = lambda p, x, y, s_, *a, **k: (heard.append(str(s_)), orig(p, x, y, s_, *a, **k))[1]
+        try:
+            v.list.viewport().grab()
+        finally:
+            eng.text = orig
+        bad = [s_ for s_ in heard if re.search(r"\bNAS\b|\bIoT\b", s_) and "family-nas" not in s_.lower()]
+        if bad:
+            fail(f"{style}/devices: a Beginner reads {bad[:2]}")
+
+
+Q3_CHECKS = [q3_open, q3_alerts_small, q3_map_small, q3_map_words, q3_join_fold, q3_share_other, q3_purpose, q3_health_form, q3_share, q3_list_marks, q3_health_idle, q3_small_bits, q3_blueprint_block, q3_swiss_width, q3_plain_kinds]
 
 
 def q3_checks(win):
