@@ -2933,6 +2933,9 @@ class SourcesView(QtTab):
         doc.setTextWidth(d.viewport().width())
         d.verticalScrollBar().setValue(0)
         vp, total = d.viewport().height(), doc.size().height()
+        if self._form == "Swiss" and 0 < total - vp <= 24:      # a line short: the list above gives it, nothing scrolls (uns-A-R2-11)
+            d.setMinimumHeight(int(total + .999) + d.height() - vp)
+            return
         if total <= vp + 1:
             d.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
             return
