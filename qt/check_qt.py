@@ -5238,7 +5238,18 @@ def q1_empty_rhythm(win):
     win.toggle_demo(); pump(600)
 
 
-Q1_CHECKS = [q1_empty_rhythm, q1_focus_and_ink, q1_dash_marks, q1_dash_amounts, q1_legacy_unencrypted, q1_open_for, q1_legacy_low, q1_beginner_nav, q1_new_to_you, q1_scope_reasons]
+def q1_legacy_column(win):
+    """imp-C-R3-03: in a wide window the Classic look's view names stay inside the page's column."""
+    n5_look(win, "", "Light", ["Old"], False, 2560, 1440)
+    win.goto("help"); pump(600)
+    right = win.btn_advanced.mapTo(win, QtCore.QPoint(0, 0)).x() + win.btn_advanced.width()
+    out = [b.text() for b in win.nav.buttons.values() if b.isVisible() and b.mapTo(win, QtCore.QPoint(0, 0)).x() + b.width() > right + 2]
+    if out and win.width() >= 2500:
+        fail(f"Legacy at 2560: views run past the column's right edge: {out}")
+    cfg.set("appearance.mode", "Modern")
+
+
+Q1_CHECKS = [q1_legacy_column, q1_empty_rhythm, q1_focus_and_ink, q1_dash_marks, q1_dash_amounts, q1_legacy_unencrypted, q1_open_for, q1_legacy_low, q1_beginner_nav, q1_new_to_you, q1_scope_reasons]
 
 
 def q1_checks(win):

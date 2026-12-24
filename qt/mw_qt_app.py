@@ -3409,7 +3409,7 @@ class Window(QtWidgets.QMainWindow):
                                getattr(self, "nav_kind_now", "") == "side"):
                 continue
             x = edge - inset if edge else usual
-            x2 = usual if lay is self.nav.layout() and not self.style_name() else x      # Legacy's bold names run on past the column: never a second row for it
+            x2 = x      # the view names keep the column too (Legacy's wrap onto a second row inside it)
             m = lay.contentsMargins()
             if (m.left(), m.right()) != (x, x2):
                 lay.setContentsMargins(x, m.top(), x2, m.bottom())
