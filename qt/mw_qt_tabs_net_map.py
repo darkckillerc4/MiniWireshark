@@ -716,7 +716,7 @@ class Root(M):
             if n:
                 n["x"], n["y"] = 60, 64 + i * self.LH + 11
         self.W = W; self.H = H
-        self.need_h = 64 + len(self.lines) * self.LH + 8 + 20 + 48      # its rows and, clear of them, the key's button
+        self.need_h = 64 + len(self.lines) * self.LH + 8 + 40           # its rows; the key's button stands beside the sum under them
         return (30, 40)
 
     def group_word(self, k):
