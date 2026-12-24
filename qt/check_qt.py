@@ -5704,8 +5704,22 @@ def n7_named_marks(win):
         if len(dots) != odd:
             fail(f"Sleek/devices: {len(dots)} status dots for {odd} devices that are not in the usual state")
         look_at("Signal / Voltage", "connections")
-        if 22 in boxes:
-            fail("Signal/connections: the usual state Open is boxed on every row")
+        d = win.tabs["connections"].rows_now[0]      # with every one open the column goes, so paint a row of each state with it
+        put1, words, frames, box1 = L1.put, [], [], st_.box
+        L1.put = lambda p, x, y, s, *a, **kw: (words.append(str(s)), put1(p, x, y, s, *a, **kw))[1]
+        st_.box = lambda p, r, *a, **kw: (None if isinstance(r, tuple) or r.height() != 22 else frames.append(1), box1(p, r, *a, **kw))[1]
+        img = QtGui.QImage(1400, 60, QtGui.QImage.Format_ARGB32); p = QtGui.QPainter(img)
+        try:
+            for is_open, word, want in ((True, L1.open_word(), 0), (False, st_.T_("Finished"), 1)):
+                del words[:], frames[:]
+                row = dict(d, open=is_open, active=True, idle=False, _hide=(), status="")
+                L1.signal_row("flow")(p, QtCore.QRectF(0, 0, 1400, 44), row, 0, 1, False, st_.palette("Signal / Voltage", False), False, "Signal / Voltage")
+                if word not in words:
+                    fail(f"Signal/connections: no {word!r} row was painted, so nothing was checked")
+                elif len(frames) != want:
+                    fail("Signal/connections: the usual state Open is boxed on every row" if is_open else "Signal/connections: the state that differs has no box")
+        finally:
+            p.end(); L1.put, st_.box = put1, box1
     finally:
         st_.text, st_.box, st_.dot, L2.put = text, box, dot, put2
 
