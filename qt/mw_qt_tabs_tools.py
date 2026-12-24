@@ -1186,12 +1186,20 @@ class DetailTree(QtWidgets.QTreeWidget):
         QtCore.QTimer.singleShot(0, self._snap)
 
     _tries = 0
+    _chrome = None
+
+    def chrome(self):
+        """What the frame and header really take: frameWidth() says 2 where the look's sheet draws 1 (Swiss), and the row
+        under the last whole one was cut by those 2 px (from where the viewport stands, not its height, which lags a resize)."""
+        return self.viewport().y() + self.viewport().x() + self.viewportMargins().bottom()
 
     def updateGeometries(self):
         super().updateGeometries()      # (also when the header comes or goes: the cap was for the other frame)
         rh = self.sizeHintForRow(0) if self.isVisible() and not getattr(self, "_in_snap", False) else 0
         if rh < 4 or self.verticalScrollBar().maximum() <= 0:
             return
+        if self._chrome != self.chrome():      # the last snap measured another frame (a header just hidden): try afresh
+            self._tries = 0
         if not self.viewport().height() % rh:
             self._tries = 0
         elif self._tries < 3:           # a few goes only: a snap that cannot land must not go round for ever
@@ -1212,10 +1220,7 @@ class DetailTree(QtWidgets.QTreeWidget):
             return
         self._in_snap = True
         try:
-            # what the frame and header really take: frameWidth() says 2 where the look's sheet draws 1 (Swiss), and the
-            # row under the last whole one was cut by those 2 px
-            # (from where the viewport stands, not its height, which lags a resize)
-            chrome = self.viewport().y() + self.viewport().x() + self.viewportMargins().bottom()
+            chrome = self._chrome = self.chrome()
             self.setMaximumHeight(16777215)
             if par.layout() is not None:
                 par.layout().activate()

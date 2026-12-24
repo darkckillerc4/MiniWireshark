@@ -7836,7 +7836,25 @@ def p1_packet_panes(win):
                 fail(f"{style}/{w}x{h}/packets: the columns were laid out {n['_squeeze']} times for {n['_count']} row batches")
 
 
-P1_CHECKS = [p1_security_first, p1_alerts_end, p1_packet_panes]
+def r1_fields_snap(win):
+    """A fields pane capped for a header that has since gone ("ends on a cut row, viewport ends at 172") is snapped again,
+    also after three earlier tries."""
+    n4_look(win, "Signal / Voltage", "Light", [])
+    win.resize(1440, 800); win.goto("packets"); pump(900)
+    v = win.tabs["packets"]
+    v.follow.setChecked(False); v.table.selectRow(max(0, v.model_.rowCount() - 4)); pump(600)
+    d = v.detail
+    rh = d.sizeHintForRow(0)
+    if not d.isVisible() or rh < 4 or d.verticalScrollBar().maximum() <= 0:
+        fail("Signal/1440x800/packets: no scrolling fields pane, so nothing was checked")
+        return
+    d._tries, d._chrome = 3, -1
+    d.setMaximumHeight(d.height() + 4); d.resize(d.width(), d.height() + 4); pump(600)
+    if d.viewport().height() % rh:
+        fail(f"Signal/1440x800/packets: the fields pane stays {d.viewport().height() % rh} px into a row")
+
+
+P1_CHECKS = [p1_security_first, p1_alerts_end, p1_packet_panes, r1_fields_snap]
 
 
 def p1_checks(win):
