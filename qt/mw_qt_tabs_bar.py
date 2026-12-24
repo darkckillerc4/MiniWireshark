@@ -511,6 +511,12 @@ class StyleBar(QtWidgets.QWidget):
             it["w"].updateGeometry()
         for c in self.cells:
             c.updateGeometry()
+        v = self
+        while v is not None and not isinstance(v, qa.QtTab):
+            v = v.parentWidget()
+        for name in ("_fit_hint", "_fit_filters"):      # widths a view measured itself, before this look was on its boxes
+            if hasattr(v, name):
+                getattr(v, name)()
         self.flow.invalidate(); self._fit_rows(); self.updateGeometry(); self.update()
         self._chain_tab()       # again once every item is shown and in its cell
         pw = self.parentWidget()

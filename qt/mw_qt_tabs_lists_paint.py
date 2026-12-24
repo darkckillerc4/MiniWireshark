@@ -457,7 +457,7 @@ def sleek_remote(p, r, d, i, vmax, sel, t, dark, st):
 
 # ---- Signal: departure board --------------------------------------------------------------------------
 SIG_FR = dict(device=(.04, .23, .10, .25, .14, .14, .10), website=(.04, .30, .17, .22, .12, .15),
-              flow=(.04, .09, .28, .17, .21, .10, .11), remote=(.04, .27, .17, .17, .22, .13))
+              flow=(.04, .09, .27, .20, .19, .10, .11), remote=(.04, .27, .17, .17, .22, .13))
 
 
 def _sig_cols(kind):  # (index, ...) the leading 4% column is the index numeral
@@ -522,7 +522,9 @@ def signal_row(kind):
                 up_ = s.upper() if cid == "how" and not BEG else s      # M-089: a kind of device is a sentence, not a code
                 if tw(up_, fm) > cw - 12:       # caps are wider: keep the words whole instead of eliding them
                     up_ = s
-                put(p, xx, y, up_, fm, t["muted"], w=cw - 12, raw=True)
+                lines = e.wrap(up_, fm, cw - 12) if kind == "flow" else [up_]      # a long purpose takes two lines
+                for k_, line in enumerate(lines):
+                    put(p, xx, y + (16 * k_ - 8 if len(lines) > 1 else 0), line, fm, t["muted"], w=cw - 12, raw=True)
             else:
                 put(p, xx, y, s, fm, t["text"] if cid in ("down", "up", "data", "addr", "dur") else t["muted"], al, cw - 12)
     return paint

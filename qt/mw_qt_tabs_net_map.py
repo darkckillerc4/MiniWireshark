@@ -179,18 +179,23 @@ class Sleek(M):
             k = 14 + 30 * sh ** .55 + 10
             lw = 7.0 * (len(n["label"]) + 9)                                          # the word under the mark, with its figure
 
-            def at(f, k=k, a=a, lw=lw):
-                x, y = cx + self.rx * f * math.cos(a), cy + self.ry * f * math.sin(a)
-                ly = y - k - 22 if y < cy and abs(x - cx) < lw / 2 + 20 else y + k + 6
+            def at(f, size=1.0, turn=0.0, flip=False, k=k, a=a, lw=lw):
+                k *= size
+                x, y = cx + self.rx * f * math.cos(a + turn), cy + self.ry * f * math.sin(a + turn)
+                above = (y < cy and abs(x - cx) < lw / 2 + 20) != flip
+                ly = y - k - 22 if above else y + k + 6
                 return x, y, [QRectF(x - k, y - k, 2 * k, 2 * k), QRectF(x - lw / 2, ly - 2, lw, 18)]
 
-            def free(f, k=k, at=at):
-                x, y, boxes = at(f)
-                return (math.hypot(x - cx, y - cy) >= k + 44 and max(b.bottom() for b in boxes) < H - 36 and min(b.top() for b in boxes) > 2
+            def free(pos, size=1.0, k=k):
+                x, y, boxes = pos
+                return (math.hypot(x - cx, y - cy) >= k * size + 44 and max(b.bottom() for b in boxes) < H - 36 and min(b.top() for b in boxes) > 2
                         and not any(b.intersects(o) for b in boxes for o in taken))
-            # M-110: a mark never covers the router, another mark or a word; it moves along its own ray
-            f = next((rank + d for d in (0, .08, -.08, .16, -.16, .24, -.24, .32, -.32, .4) if free(rank + d)), rank)
-            n["x"], n["y"], boxes = at(f)
+            # M-110: a mark never covers the router, another mark or a word; it moves along its own ray, then puts its
+            # word on the other side, then turns inside its own slot, and only then draws smaller
+            found = next(((at(rank + d, z, u, fl), z) for z in (1.0, .8, .65, .5) for u in (0, .12, -.12, .24, -.24, .36, -.36)
+                          for d in (0, .08, -.08, .16, -.16, .24, -.24, .32, -.32, .4) for fl in (False, True)
+                          if free(at(rank + d, z, u, fl), z)), (at(rank), 1.0))
+            (n["x"], n["y"], boxes), n["size"] = found
             n["label_y"] = boxes[1].top() + 2
             taken += boxes
         return (cx, cy)
@@ -204,7 +209,7 @@ class Sleek(M):
 
     def node(self, ink, n, r, sel):
         t = ink.t; c = kcol(ink, n["kind"]); x, y = n["x"], n["y"]
-        k = 14 + 30 * n.get("share", 0) ** .55                      # radius: a bigger mark is a busier device
+        k = (14 + 30 * n.get("share", 0) ** .55) * n.get("size", 1)          # radius: a bigger mark is a busier device
         ink.dot(x, y, k + 10, c, None, .10)
         ink.rect(QRectF(x - k, y - k, 2 * k, 2 * k), t["surf"], t["danger"] if n["alert"] else c, 2 if not n["hollow"] else 1.2, k)
         glyph(ink, x, y, n["kind"], k * .8, c if not n["hollow"] else t["muted"])
@@ -248,7 +253,8 @@ class Signal(M):
             for g, ns in groups.items():
                 for i in range(0, len(ns), cap):
                     lanes.append((g, ns[i:i + cap]))
-        self.lanes = lanes; nl = max(1, len(lanes)); step = min(120, (H - 100) / nl)
+        self.lanes = lanes; nl = max(1, len(lanes)); step = min(120, (H - 138) / max(1, nl - 1))      # names from y 38, the key under H - 68
+        ry = H / 2 - 9
         self.W = W; sx = min(260, (W - 560) / max(1, max([len(l[1]) for l in lanes] + [1])))
         for li, (g, ns) in enumerate(lanes):
             y = ry + (li - (nl - 1) / 2) * step

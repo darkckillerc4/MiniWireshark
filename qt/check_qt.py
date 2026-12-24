@@ -3730,6 +3730,7 @@ def device_box_checks(win):
         cfg.set("appearance.theme", theme)
         mw.set_modern("Modern" if style else "Legacy", style or "Sleek"); win.apply_style()
         win.set_beginner(False); win.resize(1024, 700); win.goto("timeline"); pump(250)
+        win.grab(); pump(250)      # on a busy machine pump() ends on the bar's first paint in the new look: let it measure again
         box = win.tabs["timeline"].dev_box
         opt = QtWidgets.QStyleOptionComboBox()
         box.initStyleOption(opt)
@@ -4069,6 +4070,16 @@ def n2_list_cuts(win):
             got.setdefault(s, cur[0])
         return r
     eng.fit = fit
+    real_rows = inet.ConnectionsView.rows
+
+    def long_rows(self):      # the longest purposes, which the demo alone shows only now and then
+        out = real_rows(self)
+        for d, w, q in zip(out, ("Remote terminal (encrypted)", "Secure web browsing", "Secure web"), ("", "", "?")):
+            d["cls"] = qa.T(w) + q
+        if len(out) > 3:      # one finished connection: Signal's State column is there and the purpose has less room
+            out[3].update(open=False)
+        return out
+    inet.ConnectionsView.rows = long_rows
     try:
         for style, theme, *ux in LOOKS:
             if not style:
@@ -4092,6 +4103,7 @@ def n2_list_cuts(win):
             win.set_beginner(False); pump(100)
     finally:
         eng.fit = orig
+        inet.ConnectionsView.rows = real_rows
     for s, where in list(got.items())[:40]:
         fail(f"{where}: a list cell is cut: {s!r}")
 
@@ -4286,14 +4298,32 @@ def n5_fade(win):
     qa.reduced_motion, keep = (lambda: False), qa.reduced_motion
     try:
         win.goto("timeline"); pump(600)
+        faded = 0
         for name in ("packets", "devices", "security"):
-            win.goto(name)
             v = win.tabs[name]
+            took, real = [], v.refresh
+
+            def timed(real=real, took=took):
+                t0 = time.monotonic()
+                try:
+                    return real()
+                finally:
+                    took.append(time.monotonic() - t0)
+            v.refresh = timed
+            try:
+                win.goto(name)
+            finally:
+                del v.refresh
+            slow = bool(took) and took[0] >= .09      # goto(): a page that takes 0.1 s to build is a hard cut, no veil (imp-B-R2-01)
             if v.graphicsEffect() is not None:
                 fail(f"fade/{name}: the page is drawn through a graphics effect, so the old page's pixels show through it")
-            elif not win.transitions_running():
+            elif win.transitions_running():
+                faded += 1
+            elif not slow:
                 fail(f"fade/{name}: no fade at all, or it was over before the page was painted")
             settle(win, f"fade/{name}")      # 3 s: a busy Packets turn alone can take one
+        if not faded:
+            fail("fade: every page took too long to build to fade, so nothing was checked")
     finally:
         qa.reduced_motion = keep
 
@@ -4349,8 +4379,13 @@ def n5_ok_footer(win):
         for name in ("devices", "connections", "websites"):
             saw.clear(); win.goto(name); pump(500); win.grab()
             feet = [x for x in saw if x.startswith("top - ")]
+            if name == "websites":      # no foot under this list since uns-C-05 (the counts were said twice): the line under it is the one that sums up
+                want = qa.T("Together these sites had %d visits.").split("%d")[0]      # not the figure: the demo adds visits as we look
+                feet = [x.text() for x in win.tabs[name].findChildren(QtWidgets.QLabel) if x.isVisible() and x.text().startswith(want)]
+                feet += [x for x in saw if x.startswith("top - ")]
             if not feet:
-                fail(f"footer/{name}: no footer was painted, so nothing was checked")
+                under = [x.text()[:60] for x in win.tabs[name].findChildren(QtWidgets.QLabel) if x.isVisible()]
+                fail(f"footer/{name}: no footer was painted, so nothing was checked (labels {under}, beginner {win.beginner_mode})")
             for x in feet:
                 if re.search(r"\b\d+ ok\b", x):
                     fail(f"footer/{name}: {x!r} counts 'ok' things though nothing was judged")
@@ -4427,12 +4462,13 @@ def n5_dash_words(win):
         big = [s_ for s_ in seen if s_[3] >= 17]
         if not any(s_[0] in ("!!", "ok", "--") for s_ in big):
             fail("Root dash: the verdict has no large line with a state mark")
-        pcs = [int(s_[0].strip("<%")) for s_ in seen if re.fullmatch(r"<?\d+%", s_[0]) and s_[1] > 700 and s_[2] < 400]
+        pcs = [0 if s_[0].startswith("<") else int(s_[0].strip("%"))      # "<1%" is under 1: five of them are not 5
+               for s_ in seen if re.fullmatch(r"<?\d+%", s_[0]) and s_[1] > 700 and s_[2] < 400]
         if not pcs or sum(pcs) > 104:
             fail(f"Root dash: the devices' SHARE is not a share of the total (figures {pcs})")
         beg = words("Root", beg=True)
-        if not any(s_.startswith(t_("Busiest second")) for s_ in beg) or t_("Each column = 5 seconds") not in beg:
-            fail("Root dash (Beginner): 'busiest' is not told apart from the graph's 5 s columns")
+        if not any(s_.startswith(t_("Busiest second")) for s_ in beg) or t_("Each bar = 5 seconds") not in beg:
+            fail("Root dash (Beginner): 'busiest' is not told apart from the graph's 5 s bars")
         if sum(1 for s_ in beg if re.fullmatch(r"[\d.,]+[\s\xa0]*[kMG]?[Bo]/s", s_)) < 2:
             fail("Root dash (Beginner): the upload rows have no scale")
     if "Studio" in have:
@@ -5698,11 +5734,26 @@ def n7_named_marks(win):
         if "closer" in look_at("Sleek", "map"):
             fail("Sleek/map: the caption claims distance ranks devices; a stretched ellipse does not")
         look_at("Sleek", "devices")
-        if dots:
-            fail(f"Sleek/devices: {len(dots)} status dots though every device is in the usual state")
+        odd = sum(1 for d in win.tabs["devices"].rows_now if not (d["active"] and L1.on(d)))     # a demo left running: one goes idle
+        if len(dots) != odd:
+            fail(f"Sleek/devices: {len(dots)} status dots for {odd} devices that are not in the usual state")
         look_at("Signal / Voltage", "connections")
-        if 22 in boxes:
-            fail("Signal/connections: the usual state Open is boxed on every row")
+        d = win.tabs["connections"].rows_now[0]      # with every one open the column goes, so paint a row of each state with it
+        put1, words, frames, box1 = L1.put, [], [], st_.box
+        L1.put = lambda p, x, y, s, *a, **kw: (words.append(str(s)), put1(p, x, y, s, *a, **kw))[1]
+        st_.box = lambda p, r, *a, **kw: (None if isinstance(r, tuple) or r.height() != 22 else frames.append(1), box1(p, r, *a, **kw))[1]
+        img = QtGui.QImage(1400, 60, QtGui.QImage.Format_ARGB32); p = QtGui.QPainter(img)
+        try:
+            for is_open, word, want in ((True, L1.open_word(), 0), (False, st_.T_("Finished"), 1)):
+                del words[:], frames[:]
+                row = dict(d, open=is_open, active=True, idle=False, _hide=(), status="")
+                L1.signal_row("flow")(p, QtCore.QRectF(0, 0, 1400, 44), row, 0, 1, False, st_.palette("Signal / Voltage", False), False, "Signal / Voltage")
+                if word not in words:
+                    fail(f"Signal/connections: no {word!r} row was painted, so nothing was checked")
+                elif len(frames) != want:
+                    fail("Signal/connections: the usual state Open is boxed on every row" if is_open else "Signal/connections: the state that differs has no box")
+        finally:
+            p.end(); L1.put, st_.box = put1, box1
     finally:
         st_.text, st_.box, st_.dot, L2.put = text, box, dot, put2
 
@@ -5751,6 +5802,7 @@ def n7_health_words(win):
         Ink.tx = orig
     n4_look(win, "", "Light", ["Old"])
     win.resize(1440, 900); win.goto("health"); pump(500)
+    win.grab(); pump(300)      # on a busy machine pump() ends on the bar's first paint in the new look: let it measure again
     n = win.tabs["health"].note
     if n.text() and n.height() > n.fontMetrics().height() * 1.6:
         fail("Legacy/health: the sentence beside Run checks now breaks with room to spare")
@@ -5852,6 +5904,62 @@ def n7_checks(win):
                 f(win)
             except Exception as e:                   # noqa: BLE001
                 fail(f"{f.__name__} raised {e!r}")
+
+
+def p2_scope_gutter(win):
+    """The Scope chart's widest axis figure ("75 kB/s") ends before the plot begins: the trace never runs under it."""
+    eng = qa.load_style_engine()
+    top, text, hover = eng.nice_top, eng.text, eng.hover_plot
+    ends, starts = [], []
+
+    def said(p, x, y, s_, f, *a, **k):
+        if re.fullmatch(r"\d{2,}[\s\xa0]*[kMG]?[Bo]/s", str(s_)):
+            ends.append(x + QtGui.QFontMetricsF(f).horizontalAdvance(str(s_)))
+        return text(p, x, y, s_, f, *a, **k)
+    eng.nice_top, eng.text = (lambda v: 300000), said
+    eng.hover_plot = lambda p, D, t, st_, rect, *a, **k: (starts.append(rect[0]), hover(p, D, t, st_, rect, *a, **k))[1]
+    try:
+        n4_look(win, "Scope", "Dark", [])
+        for w, h in ((1440, 800), (1024, 690)):
+            del ends[:], starts[:]
+            win.resize(w, h); win.goto("dash"); pump(400); win.grab()
+            if not ends or not starts:
+                fail(f"Scope/{w}x{h}/dash: no axis figure or plot was painted, so nothing was checked")
+            elif max(x for x in ends if x < min(starts) + 100) > min(starts):
+                fail(f"Scope/{w}x{h}/dash: the plot starts at {min(starts):.0f}, under an axis figure that ends at {max(x for x in ends if x < min(starts) + 100):.0f}")
+    finally:
+        eng.nice_top, eng.text, eng.hover_plot = top, text, hover
+
+
+def p2_dial_word(win):
+    """The Beginner packets dial's word ("Plus actif") stays between the dial's end ticks."""
+    eng = qa.load_style_engine()
+    real_word, real_text = eng.pk_word, eng.text
+    seen = []
+
+    def said(p, x, y, s_, f, *a, **k):
+        if str(s_) == "Plus\xa0actif!!":
+            seen.append(QtGui.QFontMetricsF(f).horizontalAdvance(str(s_)))
+        return real_text(p, x, y, s_, f, *a, **k)
+    eng.pk_word, eng.text = (lambda D: "Plus\xa0actif!!"), said
+    try:
+        n4_look(win, "Scope", "Dark", [], True)
+        win.resize(1440, 900); win.goto("dash"); pump(400); win.grab()
+        if not seen:
+            fail("Scope/beginner/dash: the packets dial was not painted, so nothing was checked")
+        overlap_checks(win, "Scope/1440x900/beginner/dial", "dash")
+    finally:
+        eng.pk_word, eng.text = real_word, real_text
+        win.set_beginner(False)
+
+
+P2_CHECKS = [p2_scope_gutter, p2_dial_word]
+
+
+def p2_checks(win):
+    for f in P2_CHECKS:
+        if not os.environ.get("MW_P2_PICK") or f.__name__ in os.environ["MW_P2_PICK"].split(","):
+            f(win)
 
 
 def n4_connections(win):
@@ -6005,6 +6113,11 @@ N4_CHECKS = [n4_french_marks, n4_share, n4_map, n4_sleek_rows, n4_connections, n
 
 
 def check(win):
+    if os.environ.get("MW_P2_ONLY"):
+        pump(int(float(os.environ.get("MW_SETTLE", "0")) * 1000))
+        p2_checks(win)
+        app.quit()
+        return
     if os.environ.get("MW_N6_ONLY"):
         pump(int(float(os.environ.get("MW_SETTLE", "0")) * 1000))
         n6_checks(win)
@@ -6170,6 +6283,7 @@ def check(win):
     n7_checks(win)
     o1_checks(win)
     p1_checks(win)
+    p2_checks(win)
     pump(int(float(os.environ.get("MW_SETTLE", "0")) * 1000))      # the demo's late device (45 s) joins before any look is judged: the 7-tile Map is the tight one
     for style, theme, *ux in LOOKS:
         cfg.set("appearance.ux", ux[0] if ux else "Old")

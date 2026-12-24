@@ -1607,6 +1607,8 @@ def _gauge(p, cx, cy, r, frac, label, value, unit, st, t, peak=None, col=None, t
         text(p, cx, cy + 46, (T_("dial goes to %s") if STATE.get("beginner") else T_("full scale %s")) % top, font(st, 12, role="mono"), t["muted"], "c", raw=True)
     fv = num_font(st, big, True, role="mono")
     wv = tw_(value, fv, True); fu = font(st, T14, role="mono"); wu = tw_(unit, fu, True)
+    while wv + wu + 4 > 2 * (.94 * (r + 8) - 6) and big > 14:      # a word ("Plus actif") stays between the dial's end ticks
+        big -= 2; fv = num_font(st, big, True, role="mono"); wv = tw_(value, fv, True)
     base_ = cy + 14 + QFontMetricsF(num_font(st, 24, True, role="mono")).ascent() + 4      # one baseline for the three figures, whatever their size
     text(p, cx - (wv + wu + 4) / 2, base_ - QFontMetricsF(fv).ascent(), value, fv, t["text"], raw=True); text(p, cx - (wv + wu + 4) / 2 + wv + 4, base_ - QFontMetricsF(fu).ascent(), unit, fu, t["muted"], raw=True)
     text(p, cx, cy + 70, label, font(st, T14, True, role="mono"), col if st == "Scope" else t["accent"], "c", raw=True)
@@ -1730,7 +1732,7 @@ def scope(p, D, t, dark, st, w, h):
         text(p, ix + 6, mid_y - fh_ - 1, fmt_axis(2 * DIVV), fa_, t["muted"], raw=True)
     hline(p, ix, ix + iw, cen + UPTOP / 2 * usc, t["text"], 1, .30, [1, 4]); hline(p, ix, ix + iw, cen + UPTOP * usc, t["text"], 1, .30, [1, 4])
     text(p, ix + 6, cen - fh_ - 2, "0", fa_, t["muted"], raw=True)      # above the centre line: the traces run on and under it
-    gx_ = 46      # the axis numbers have their own gutter at the left: a trace starts after it and never runs through a number
+    gx_ = max(46, max(tw_(fmt_axis(k_ * DIVV), fa_) for k_ in (2, 4)) + 14)      # the axis numbers have their own gutter at the left, as wide as the widest (75 kB/s ran under the trace at 46)
     dn = [(D.X(ix + gx_, iw - gx_, i), iy + th * .5 - min(v, STOP) / STOP * th * .46) for i, v in enumerate(D.dn_mean)]
     # no hatch and no 'No data' beside a live trace (round 21): the plot simply starts where the first sample is
     tr = trace(dn, D, D.sw(iw - gx_), linear=True)
@@ -2382,7 +2384,7 @@ def root(p, D, t, dark, st, w, h):
         text(p, x0, yb, L_(T_("Busiest second"), fmt_rate(D.max)), f, ink, raw=True)      # (the speeds right now are the head's line: never twice)
     else:
         text(p, x0, yb, (T_("down") + " %-10s " + T_("up") + " %-10s " + T_("max") + " %s   " + T_("up scale") + " %s") % (fmt_rate(D.now_down), fmt_rate(D.now_up), fmt_rate(D.max), fmt_rate(txtop)), f, ink, raw=True)
-    text(p, x0, yb + lh, T_("Each column = 5 seconds"), f, dim, raw=True)
+    text(p, x0, yb + lh, T_("Each bar = 5 seconds" if beg else "Each column = 5 seconds"), f, dim, raw=True)
     # ---- devices: an iftop table: name, rx, tx, share
     inner = int((dv[2] - 28) / ch)
     vsum = max(sum(d["up"] + d["down"] for d in D.busy()), 1)
