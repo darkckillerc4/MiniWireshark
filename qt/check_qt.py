@@ -6357,7 +6357,24 @@ def q3_blueprint_block(win):
             fail("Blueprint/websites: \"How we know\" is a column of one repeated phrase")
 
 
-Q3_CHECKS = [q3_open, q3_alerts_small, q3_map_small, q3_map_words, q3_join_fold, q3_share_other, q3_purpose, q3_health_form, q3_share, q3_list_marks, q3_health_idle, q3_small_bits, q3_blueprint_block]
+def q3_swiss_width(win):
+    """dvz-A-R3-05, imp-A-R3-04: Swiss's device and host lists, their sheet and their share band end together."""
+    for style, theme, *ux in LOOKS:
+        if style != "Swiss":
+            continue
+        n4_look(win, style, theme, ux)
+        win.resize(2560, 1440)
+        for name in ("devices", "remote"):
+            win.goto(name); pump(500)
+            v = win.tabs[name]
+            if v.list.width() > 1232 or v.width() > 1232 and v.list.width() < 1200:
+                fail(f"Swiss/{name}: the sheet is {v.list.width()} px wide, its rows stop at 1216")
+        win.resize(1024, 700); win.goto("devices"); pump(400)
+        if win.tabs["devices"].layout().contentsMargins().right():
+            fail("Swiss/devices: the margin of a wide window stayed in a narrow one")
+
+
+Q3_CHECKS = [q3_open, q3_alerts_small, q3_map_small, q3_map_words, q3_join_fold, q3_share_other, q3_purpose, q3_health_form, q3_share, q3_list_marks, q3_health_idle, q3_small_bits, q3_blueprint_block, q3_swiss_width]
 
 
 def q3_checks(win):

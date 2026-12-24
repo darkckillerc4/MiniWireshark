@@ -854,11 +854,16 @@ class RowsView(QtTab):
         super().resizeEvent(ev)
         if getattr(self, "frame", None):
             self.frame.setGeometry(self.rect()); self.frame.raise_()
+        if ev.oldSize().width() != ev.size().width():
+            self._sheet(look()[1])
 
     def _sheet(self, k):
         """Blueprint draws its page as a bordered sheet: inset the content, show the frame."""
         on = k == "Blueprint"
-        self.layout().setContentsMargins(*((26, 24, 26, 24) if on else (0, 0, 0, 0)))
+        wide = 0                  # Swiss's measured lists stop at 1216 px: so do their sheet and share band (imp-A-R3-04)
+        if k == "Swiss" and self.kind in ("device", "remote"):
+            wide = max(0, self.width() - 1232)
+        self.layout().setContentsMargins(*((26, 24, 26, 24) if on else (0, 0, wide, 0)))
         self.frame.setVisible(on); self.frame.raise_(); self.frame.setGeometry(self.rect()); self.frame.update()
 
     def _fill_rows(self, spec, rows):
