@@ -5410,7 +5410,24 @@ def q1_first_devices(win):
         win.set_beginner(False); pump(100)
 
 
-Q1_CHECKS = [q1_first_devices, q1_loader_box, q1_tall_devices, q1_plain_words, q1_min_window, q1_min_header, q1_legacy_messages, q1_legacy_column, q1_empty_rhythm, q1_focus_and_ink, q1_dash_marks, q1_dash_amounts, q1_legacy_unencrypted, q1_open_for, q1_legacy_low, q1_beginner_nav, q1_new_to_you, q1_scope_reasons]
+def q1_dial_needle(win):
+    """A Scope needle near the start of its dial never runs through the figure under the hub, in either mode."""
+    eng = qa.load_style_engine()
+    if "Scope" not in [x[0] for x in LOOKS]:
+        return
+    real = eng._gauge
+    eng._gauge = lambda p, cx, cy, r, frac, *a, **k: real(p, cx, cy, r, .01, *a, **k)
+    try:
+        for beg in (False, True):
+            n4_look(win, "Scope", "Dark", [], beg)
+            win.resize(1440, 900); win.goto("dash"); pump(400); win.grab()
+            overlap_checks(win, f"Scope/1440x900{'/beginner' if beg else ''}/low needle", "dash")
+    finally:
+        eng._gauge = real
+        win.set_beginner(False)
+
+
+Q1_CHECKS = [q1_dial_needle, q1_first_devices, q1_loader_box, q1_tall_devices, q1_plain_words, q1_min_window, q1_min_header, q1_legacy_messages, q1_legacy_column, q1_empty_rhythm, q1_focus_and_ink, q1_dash_marks, q1_dash_amounts, q1_legacy_unencrypted, q1_open_for, q1_legacy_low, q1_beginner_nav, q1_new_to_you, q1_scope_reasons]
 
 
 def q1_checks(win):

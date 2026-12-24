@@ -1619,7 +1619,11 @@ def _gauge(p, cx, cy, r, frac, label, value, unit, st, t, peak=None, col=None, t
         p.setPen(QPen(C(t["muted"]), 3, Qt.SolidLine, Qt.FlatCap))
         p.drawArc(rect.adjusted(-6.5, -6.5, 6.5, 6.5), int((a0 - span * band[0]) * 16), int(-span * (band[1] - band[0]) * 16))
     ang = math.radians(a0 - span * max(0, min(frac, 1)))
-    p.setPen(pen(t["text"], 2)); p.drawLine(QPointF(cx, cy), QPointF(cx + (r - 6) * math.cos(ang), cy - (r - 6) * math.sin(ang)))
+    d0 = 0      # a needle near either end dips under the hub, through the figure: there it is a pointer at the rim
+    if -(r - 6) * math.sin(ang) > 12:
+        hw = (tw_(value, num_font(st, big, True, role="mono"), True) + tw_(unit, font(st, T14, role="mono"), True) + 4) / 2
+        d0 = min(r - 18, (hw + 4) / max(abs(math.cos(ang)), .1))
+    p.setPen(pen(t["text"], 2)); p.drawLine(QPointF(cx + d0 * math.cos(ang), cy - d0 * math.sin(ang)), QPointF(cx + (r - 6) * math.cos(ang), cy - (r - 6) * math.sin(ang)))
     dot(p, cx, cy, 4, t["text"])
     if peak is not None:
         ang = math.radians(a0 - span * max(0, min(peak, 1))); p.setPen(pen(t["text"], 2))   # the session peak is a neutral tick: warn colours are reserved for status
