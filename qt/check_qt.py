@@ -4535,7 +4535,7 @@ def n7_short_column(win):
     Ink.para = para
     was = mw.CURRENT_LOCALE
     try:
-        mw.set_locale("es")
+        mw.set_locale("es" if was == "en" else was)     # the language the pages were built in
         n4_look(win, "Swiss", "Light", [])
         win.resize(1024, 700); win.goto("alerts"); pump(900); del seen[:]
         b = win.tabs["alerts"].list; b.viewport().repaint(); pump(100)
@@ -4604,15 +4604,15 @@ def n7_named_marks(win):
         (v.canvas if tab == "map" else v).grab()
         return " | ".join(said)
     try:
-        if "Full bar = busiest site" not in look_at("Sleek", "websites"):
+        if qa.T("Full bar = busiest site (%d visits).").split("(")[0] not in look_at("Sleek", "websites"):
             fail("Sleek/websites: the bar under each site is not named")
         if re.search(r"\d+ visits by", look_at("Swiss", "websites")):
             fail("Swiss/websites: the visit count is printed twice on a row")
         for style in ("Atlas", "Signal / Voltage", "Scope"):
             s = look_at(style, "map")
-            if "Thicker line = more data" not in s:
+            if qa.T("Thicker line = more data") not in s:
                 fail(f"{style}/map: line weight has no key")
-            if style == "Atlas" and not re.search(r"\d (B|kB|MB)\b", s):
+            if style == "Atlas" and not re.search(r"\d\s(B|kB|MB|o|ko|Mo)\b", s):
                 fail("Atlas/map: no amount beside any device")
         if "closer" in look_at("Sleek", "map"):
             fail("Sleek/map: the caption claims distance ranks devices; a stretched ellipse does not")
@@ -4730,7 +4730,7 @@ def n7_room_and_repeats(win):
         win.tabs[tab].grab()
         return said
     try:
-        if "Purpose" not in look_at("Fiber", "connections"):
+        if qa.T("Purpose") not in look_at("Fiber", "connections"):
             fail("Fiber/connections: no column heads")
         if any(re.match(r"(Connections|Open) \d", s.split("   |")[0]) for s in look_at("Scope", "connections")):
             fail("Scope/connections: the readout repeats the counts in the page head")
@@ -4740,7 +4740,7 @@ def n7_room_and_repeats(win):
         if any(" \u00b7 192.168." in s for s in look_at("Phosphor", "devices", 2560, 1440)):
             fail("Phosphor/devices: the share block repeats kind and address")
         s = look_at("Root", "devices", 1024, 690)
-        if "KIND" not in s:
+        if qa.T("Kind").upper() not in s:
             fail("Root/1024/devices: the kind is dropped while the total is said twice")
         look_at("", "hosts" if "hosts" in win.tabs else "remote")
         n = win.tabs["hosts" if "hosts" in win.tabs else "remote"].geo_note

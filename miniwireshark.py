@@ -36820,7 +36820,7 @@ Red tick and bar: an open alert ¦ Trait et barre rouges : une alerte ouverte �
 Thicker line = more data ¦ Trait plus épais = plus de données ¦ Línea más gruesa = más datos
 Red box = open alert ¦ Cadre rouge = alerte ouverte ¦ Recuadro rojo = alerta abierta
 Inner or outer ring means nothing ¦ Cercle intérieur ou extérieur : sans signification ¦ El anillo interior o exterior no significa nada
-Show seen ¦ Afficher les alertes vues ¦ Ver las vistas
+Show seen ¦ Alertes vues ¦ Ver las vistas
 Newest warning ¦ Dernière alerte ¦ Último aviso
 Go to the newest warning you have not seen ¦ Aller au dernier avertissement que vous n'avez pas vu ¦ Ir al último aviso que no ha visto
 Already seen ¦ Déjà vu ¦ Ya visto
@@ -37089,8 +37089,8 @@ Which programs use the network ¦ Quels programmes utilisent le réseau ¦ Qué 
 Full bar = busiest site (%d visits). ¦ Barre pleine = site le plus visité (%d visites). ¦ Barra llena = sitio más visitado (%d visitas).
 Full bar = busiest site (contacted %d times). ¦ Barre pleine = site le plus contacté (%d fois). ¦ Barra llena = sitio más contactado (%d veces).
 Busiest devices are larger and joined by a thicker line. ¦ Les appareils les plus actifs sont plus gros et reliés par un trait plus épais. ¦ Los dispositivos más activos son más grandes y se unen con una línea más gruesa.
-Go to newest ¦ Aller à la dernière ¦ Ir a la última
-All severities ¦ Toutes les gravités ¦ Todas las gravedades
+Go to newest ¦ Voir la dernière ¦ Ir a la última
+All severities ¦ Toutes gravités ¦ Toda gravedad
 """
 
 I18N = {"fr": {}, "es": {}}

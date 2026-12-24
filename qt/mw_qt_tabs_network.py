@@ -346,7 +346,7 @@ class HealthView(QtTab):
         self.run.setEnabled(not self._why)
         self.run.setToolTip(self._why or T("Check the router, DNS and the Internet now (a few tiny test connections)."))
         self.note.setText(self._why or (T(note) if note else ""))
-        self.note.setMinimumWidth(max(420, min(640, self.note.fontMetrics().horizontalAdvance(self.note.text()) + 8)))
+        self.note.setMinimumWidth(max(420, min(760, self.note.fontMetrics().horizontalAdvance(self.note.text()) + 8)))
         rows = [(k, self.SEV.get(st, "unknown"), txt_) for k, (st, txt_) in res.items() if k in labels and k != "overall"]
         live = self.win.is_live() if hasattr(self.win, "is_live") else True
         age = getattr(self.win, "last_reading_age", None)
