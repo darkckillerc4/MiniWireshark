@@ -491,9 +491,11 @@ class Studio(M):
 
     def place(self, nodes, W, H):
         n = len(nodes); self.W = W; k = self.k = zoom(W, H)
-        per0 = max(1, min(max(n, 1), int((W - 80) // 148)))
-        sp = max(148, min(230 * k, (W - 80) / max(1, per0)))      # tiles grow to the width they are given
-        self.SP = sp; self.TW = sp - 16; self.TH = int(min(sp * k, 210 * k))
+        per0 = max(1, min(max(n, 1), int((W - 80) // 148))); low = 148; room = W - 80
+        if n > per0 and n <= int((W - 24) // 128):                # nearly fits: narrower tiles, so no cable runs behind a tile
+            per0, low, room = n, 128, W - 24
+        sp = max(low, min(230 * k, room / max(1, per0)))          # tiles grow to the width they are given
+        self.SP = sp; self.TW = sp - (16 if low == 148 else 8); self.TH = int(min(sp * k, 210 * k))
         self.top_w = max([x["w"] for x in nodes] + [1])
         per = per0
         if n > per:

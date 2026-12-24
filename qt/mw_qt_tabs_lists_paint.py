@@ -778,11 +778,7 @@ def scope_website(p, r, d, i, vmax, sel, t, dark, st):
         e.box(p, r, e.C(t["accent"], .12))
     x0, x1 = r.x() + 16 + w * .26, r.right() - 130           # 130: the value ("60 visits") keeps clear of the marker
     top = scope_top(vmax)
-    if BEG:                                             # one chart only (the share bar below): here just the name and the visits
-        put(p, r.x() + 16, cy(r, 13), d["name"], f, t["text"], w=w * .6)
-        put(p, r.right() - 16, cy(r, 13), d["pair"][1] if d.get("pair") else "", e.num_font(st, 13, role="mono"), t["text"], "r")
-        return
-    for k in range(5):
+    for k in range(5 if not BEG else 0):                # a Beginner keeps the traces, without the numbered grid
         e.vline(p, x0 + (x1 - x0) * k / 4, r.y(), r.bottom(), t["text"], 1, .12, [1, 3])
     put(p, r.x() + 16, cy(r, 13), d["name"], f, t["text"], w=w * .26 - 14)
     v = max(total(d), 1)

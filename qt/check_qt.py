@@ -4521,7 +4521,69 @@ def n7_painted_words(win):
         Ink.tx = orig
 
 
-N7_CHECKS = [n7_painted_words, n7_map_room, n7_map_live, n7_share_bars, n7_share_closes, n7_menu_arrows, n7_studio_hosts, n7_alert_evidence, n7_scope_dials]
+def n7_short_column(win):
+    """uns-A-R2-09, imp-B-R2-04, dvz-B-R2-07: Swiss alerts' count is explained at 1024 es; Studio's strips line up and no
+    second row of tiles hides a cable at 1024."""
+    from mw_qt_tabs_net_a0board import Ink
+    seen = []
+    orig_para = Ink.para
+
+    def para(self, x, y, s, *a, **kw):
+        h = orig_para(self, x, y, s, *a, **kw)
+        seen.append((str(s), y + h, self.p.device().height()))
+        return h
+    Ink.para = para
+    was = mw.CURRENT_LOCALE
+    try:
+        mw.set_locale("es")
+        n4_look(win, "Swiss", "Light", [])
+        win.resize(1024, 700); win.goto("alerts"); pump(900); del seen[:]
+        b = win.tabs["alerts"].list; b.viewport().repaint(); pump(100)
+        hit = [(y, H) for s, y, H in seen if qa.T("1 health check") in s or qa.T("plus 1 health check") in s]
+        if not hit or hit[-1][0] > b.viewport().height():
+            fail(f"Swiss/1024x700/alerts es: the health check in the big count is not explained on screen ({hit[-1:]})")
+        n4_look(win, "Studio", "Dark", [])
+        win.resize(1024, 700); win.goto("map"); pump(600)
+        v = win.tabs["map"]; v._sig = None; v.refresh()
+        rows = {round(n["y"]) for n in v.canvas.nodes}
+        if len(v.canvas.nodes) <= 7 and len(rows) > 1:
+            fail(f"Studio/1024/map: {len(v.canvas.nodes)} devices in {len(rows)} rows, cables run behind tiles")
+    finally:
+        Ink.para = orig_para
+        mw.set_locale(was)
+    # imp-B-R2-04: every Studio strip prints its share on one baseline; imp-B-R2-07: a Scope Beginner keeps the bars
+    import mw_qt_tabs_lists_paint as L1
+    import mw_qt_tabs_lists_paint2 as L2
+    st_ = L1.E()
+    put2, line = L2.put, st_.hline
+    ys, lines = set(), []
+
+    def p2(p, x, y, s, *a, **kw):
+        if str(s).endswith("%"):
+            ys.add(round(y))
+        return put2(p, x, y, s, *a, **kw)
+    L2.put = p2
+    try:
+        n4_look(win, "Studio", "Dark", [])
+        win.resize(1024, 700); win.goto("devices"); pump(600)
+        win.tabs["devices"].grab()
+        if len(ys) != 1:
+            fail(f"Studio/1024/devices: the shares sit on {len(ys)} baselines {sorted(ys)}")
+    finally:
+        L2.put = put2
+    st_.hline = lambda *a, **kw: (lines.append(len(a) > 5 and a[5] == 2), line(*a, **kw))[1]
+    try:
+        n4_look(win, "Scope", "Dark", [], True)
+        win.resize(1440, 900); win.goto("websites"); pump(600); del lines[:]
+        win.tabs["websites"].grab()
+        if sum(lines) < 3:
+            fail("Scope/beginner/websites: the list has no bars")
+    finally:
+        st_.hline = line
+        win.set_beginner(False)
+
+
+N7_CHECKS = [n7_short_column, n7_painted_words, n7_map_room, n7_map_live, n7_share_bars, n7_share_closes, n7_menu_arrows, n7_studio_hosts, n7_alert_evidence, n7_scope_dials]
 
 
 def n7_checks(win):

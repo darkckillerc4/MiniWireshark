@@ -186,22 +186,22 @@ def studio_device(p, r, d, i, vmax, sel, t, dark, st):
     ln = e.wrap(name, f, w - 16, 3)
     if any(QFontMetricsF(f).horizontalAdvance(s_) > w - 16 for s_ in ln):         # one long word ("DESKTOP-GUEST7Q"): a size down, never a cut name
         f = e.font(st, 11, True); ln = e.wrap(name, f, w - 10, 3)
-    cyy = y + 10
+    cyy = y + 10                                                  # fixed slots: every strip's address, kind and share line up
     for s in ln:
         put(p, x + w / 2, cyy, s, f, t["text"], "c", w - 10)
         cyy += 17
-    put(p, x + w / 2, cyy + 2, d["ip"], e.num_font(st, 12), t["muted"], "c", w - 12)
-    cyy += 20
+    put(p, x + w / 2, y + 63, d["ip"], e.num_font(st, 12), t["muted"], "c", w - 12)
+    cyy = y + 83
     fk = e.font(st, 12)
     kind, kw = sub_of(d, "device"), w - 16
     if any(QFontMetricsF(fk).horizontalAdvance(s_) > kw for s_ in kind.split()):      # "(almacenamiento": a size down, never a cut word
         fk, kw = e.font(st, 10), w - 8
-    for s in e.wrap(kind, fk, kw, 3):
+    for s in e.wrap(kind, fk, kw, 2):
         put(p, x + w / 2, cyy, s, fk, t["muted"], "c", w - 6)
         cyy += 16
     whole = d.get("_sum", 0)
     if whole:
-        put(p, x + w / 2, cyy + 2, L.pct(total(d), whole), e.num_font(st, 15, True), t["text"], "c", w - 12)
+        put(p, x + w / 2, y + 124, L.pct(total(d), whole), e.num_font(st, 15, True), t["text"], "c", w - 12)
     top = y + 154                                               # the meters start on one line across the rack
     my, mh = top + 18, max(30, h - 154 - 18 - 48)
     n = max(8, int(mh // 5))
