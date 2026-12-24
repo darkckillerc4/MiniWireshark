@@ -854,7 +854,7 @@ class Phosphor(M):
 
     def router(self, ink, r):
         t = ink.t; ink.p.setPen(ink.e.pen(t["accent"], 2)); ink.p.drawRect(QRectF(r[0] - 8, r[1] - 8, 16, 16))
-        word_ = T("Router") if self.beg else "ROUTER"
+        word_ = T("Router") if self.beg else T("Router").upper()
         ink.rect(QRectF(r[0] + 11, r[1] + 7, ink.tw(word_, 12, True, "mono") + 6, ink.lh(12, "mono") + 2), t["bg"])      # a link never runs through the word
         ink.tx(r[0] + 14, r[1] + 8, word_, 12, t["accent"], True, "mono")
 
