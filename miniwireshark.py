@@ -37133,6 +37133,17 @@ Busiest devices are larger and joined by a thicker line. ¦ Les appareils les pl
 Go to newest ¦ Voir la dernière ¦ Ir a la última
 All severities ¦ Toutes gravités ¦ Toda gravedad
 The router port check (UPnP), the list of what MiniWireshark sent and the privacy summary are in the classic window. ¦ Le test des ports de la box (UPnP), la liste de ce que MiniWireshark a envoyé et le résumé de confidentialité sont dans la fenêtre classique. ¦ La comprobación de puertos del router (UPnP), la lista de lo que envió MiniWireshark y el resumen de privacidad están en la ventana clásica.
+Range: ¦ Période : ¦ Periodo:
+--lookups ¦ --recherches ¦ --consultas
+--left ¦ --partis ¦ --ausentes
+--old ¦ --anciens ¦ --antiguos
+--seen ¦ --vues ¦ --vistas
+--pause ¦ --pause ¦ --pausa
+--country ¦ --pays ¦ --país
+--offline ¦ --hors-ligne ¦ --desconectados
+--all ¦ --tout ¦ --todo
+--follow ¦ --suivre ¦ --seguir
+Pause ¦ Pause ¦ Pausa
 """
 
 I18N = {"fr": {}, "es": {}}

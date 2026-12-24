@@ -614,10 +614,10 @@ class TimelineView(QtTab):
                       "visits to websites, alerts, in order. Double-click a "
                       "row to jump to it.", True)
         self.intro = intro                   # as wide as its words (fit in showEvent): it wrapped with room to spare
-        head.addWidget(intro, 100)
+        head.addWidget(intro, 100, Qt.AlignBottom)
         self.status = empty_line()
         self.status.setWordWrap(False)
-        head.addWidget(self.status, 0, Qt.AlignLeft | Qt.AlignTop)        # the count follows the description's last line (uns-A-R2-06)
+        head.addWidget(self.status, 0, Qt.AlignLeft | Qt.AlignBottom)     # the count shares the description's last baseline (imp-B-R3-01)
         head.addStretch(1)
         self.go_btn = QtWidgets.QPushButton(T("Open selected"))       # names what it opens (usr-beg-R2-10); one click selects, this (or Enter, or a double-click) goes there (M-260)
         self.go_btn.setToolTip(T("Go to what the selected event is about"))
@@ -627,7 +627,6 @@ class TimelineView(QtTab):
         bar = self.bar = toolbar(lay)
         self.q = QtWidgets.QLineEdit()
         self.q.setClearButtonEnabled(True)
-        self.q.setFixedWidth(176)        # the hint whole in Fiber's round field too
         self.q.setPlaceholderText(T("Name or word"))       # a blank pill read as a loading skeleton (uns-A-R2-06)
         bar.addWidget(qa.field(T("Search:"), self.q))
         self.q.setAccessibleName(T("Search"))
@@ -642,7 +641,7 @@ class TimelineView(QtTab):
         for text, box in (("Type:", self.type_box),
                           ("Severity:", self.sev_box),
                           ("Device:", self.dev_box),
-                          ("Show:", self.zoom_box)):
+                          ("Range:", self.zoom_box)):
             box.setAccessibleName(T(text).rstrip(":").rstrip())
             if box is not self.dev_box:
                 qa.fit_combo(box)
@@ -651,7 +650,7 @@ class TimelineView(QtTab):
             bar.addWidget(qa.field(T(text), box))
             box.currentIndexChanged.connect(lambda _i: self.rebuild())
         bar.keep_together(self.dev_box.parentWidget(), self.zoom_box.parentWidget())      # never "Show" alone on row 2 (imp-A-15)
-        self.pause = bars().Toggle(T("Pause live updates"), T("pause"))
+        self.pause = bars().Toggle(T("Pause live updates"), T("Pause"))
         bar.addWidget(self.pause)
         self._soon = QtCore.QTimer(self, singleShot=True, interval=150)
         self._soon.timeout.connect(self.rebuild)
@@ -790,6 +789,8 @@ class TimelineView(QtTab):
         """One row of filters where it can be one (M-080, also in French and Spanish): the words and boxes tighten
         step by step before anything wraps. Nothing is hidden."""
         self.bar.sync()
+        self.q.ensurePolished()
+        hint = self.q.fontMetrics().horizontalAdvance(self.q.placeholderText()) + 56     # the hint whole (a11y-R3-04)
         flow = self.bar.flow
         cells = [flow.itemAt(i).widget() for i in range(flow.count())]
         cells = [w for w in cells if w is not None and not w.isHidden()]
@@ -797,9 +798,9 @@ class TimelineView(QtTab):
         self.intro.setMaximumWidth(self.intro.fontMetrics().horizontalAdvance(self.intro.text()) + 8)     # (uns-C-R2-02)
         # where no step fits (a narrow window), two rows at full size beat two rows of squeezed boxes
         for short, search, lo, hi, snug in self.FILTER_FITS + self.FILTER_FITS[1:2]:
-            self.pause.setText(T("pause") if short else T("Pause live updates"))
+            self.pause.setText(T("Pause") if short else T("Pause live updates"))
             self.pause.setAccessibleName(T("Pause live updates"))
-            self.q.setFixedWidth(search)
+            self.q.setFixedWidth(max(search, hint))
             need = self._box_need(self.dev_box, self.dev_box.itemText(0))
             for box, most in ((self.type_box, 180), (self.sev_box, 16777215), (self.zoom_box, 16777215)):
                 if snug:       # the chosen words whole, no room for the longest of the others (imp-A-15: "Show" alone on row 2)

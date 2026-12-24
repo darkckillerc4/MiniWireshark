@@ -5112,8 +5112,11 @@ def n6_root_flags(win):
             if not t.isVisibleTo(v):
                 continue
             words = t._words("Root").partition("  # ")[0]
-            if words.count("-") > 2 or "(" in words or not words.isascii():
+            if words.count("-") > 3 or "(" in words:
                 fail(f"Root/{name}: the flag reads {words!r}")
+            if mw.CURRENT_LOCALE != "en" and words in ("--lookups", "--left", "--old", "--seen", "--country", "--offline", "--all",
+                                                       "--follow"):
+                fail(f"Root/{name}: the flag {words!r} is still English (lang-R3-04)")
 
 
 def n6_painted(view):
@@ -5470,11 +5473,32 @@ def q2_help(win):
                     fail(f"{name}: question cards of different heights {[c.height() for c in row]}")
 
 
+def q2_bar(win):
+    """lang-R2-04, lang-R2-11, uxp-A-R3-04, a11y-R3-04, dvz-C-R3-07: the filter bar says each label once, French keeps the
+    space before the colon, the Timeline's hint is whole and Pause keeps its capital."""
+    for st, th, ux in q2_looks(win):
+        name = f"bar {st or 'Legacy'}:{th}"
+        n4_look(win, st, th, ux); win.resize(1024, 700); win.goto("timeline"); pump(600)
+        v = win.tabs["timeline"]
+        need = v.q.fontMetrics().horizontalAdvance(v.q.placeholderText()) + 24
+        if v.q.width() < need:
+            fail(f"{name}: the search hint is cut ({v.q.width()} < {need})")
+        if v.pause.text()[:1].islower():
+            fail(f"{name}: the switch reads {v.pause.text()!r}")
+        said = [x.text() for x in v.bar.findChildren(QtWidgets.QLabel) if x.isVisibleTo(v)]
+        if st == "Phosphor" and any(x.endswith(">") for x in said) and any(x.startswith(qa.T("Search:").rstrip(" :\xa0")) for x in said):
+            fail(f"{name}: two labels before one field {said}")
+        if st == "Atlas" and mw.CURRENT_LOCALE == "fr":
+            bad = [x for x in said if x.endswith(":") and not x.endswith(("\xa0:", " :", "\u202f:"))]
+            if bad:
+                fail(f"{name}: no space before the colon {bad}")
+
+
 def tsk():
     return sys.modules["mw_qt_tabs_tools_skin"]
 
 
-Q2_CHECKS = [q2_security, q2_packets, q2_help]
+Q2_CHECKS = [q2_security, q2_packets, q2_help, q2_bar]
 
 
 def q2_checks(win):
