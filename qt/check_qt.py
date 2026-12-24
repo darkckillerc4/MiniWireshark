@@ -4816,7 +4816,33 @@ def o1_health_edge(win):
     win.set_beginner(False)
 
 
-O1_CHECKS = [o1_scope_lead, o1_studio_orange, o1_scope_wedge, o1_health_edge]
+def o1_swiss_edge(win):
+    """Swiss Dashboard at 1024: every rule of the page, the Devices list's too, ends on one right edge."""
+    import mw_qt_style as st_
+    ends = []
+    h0 = st_.hline
+
+    def hl(p, x0, x1, y, *a, **kw):
+        ends.append((round(x0), round(x1), round(y)))
+        return h0(p, x0, x1, y, *a, **kw)
+    st_.hline = hl
+    try:
+        for beg in (False, True):
+            n4_look(win, "Swiss", "Light", [], beg)
+            win.resize(1024, 690); win.goto("dash"); pump(600)
+            del ends[:]
+            win.grab()
+            left = min((a for a, b, y in ends if b - a > 300), default=0)
+            wide = max((b - a for a, b, y in ends if a == left), default=0)
+            rows = sorted({b for a, b, y in ends if a == left and b - a > wide * .6})      # (the half-width plot baselines are not page rules)
+            if len(rows) != 1:
+                fail(f"Swiss/1024{'/beginner' if beg else ''}/dash: the page's rules end at {rows}, not on one right edge")
+    finally:
+        st_.hline = h0
+        win.set_beginner(False); win.resize(1440, 900)
+
+
+O1_CHECKS = [o1_scope_lead, o1_studio_orange, o1_scope_wedge, o1_health_edge, o1_swiss_edge]
 
 
 def o1_checks(win):

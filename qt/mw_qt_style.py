@@ -2217,7 +2217,7 @@ def swiss(p, D, t, dark, st, w, h):
     for c in range(lc):
         x0 = gx(c * lspan); wd = cspan(c * lspan, lspan)
         if narrow:
-            wd = min(wd, 560)       # one column: the value stays near its name, not a page away (imp-A-12)
+            wd = w - 2 * m          # one column, as wide as the headline and the page rule above it: one right edge
         title = (T_("Devices"), T_("Protocols"), T_("Events"))[c]
         hline(p, x0, x0 + wd, y, ink, 2); text(p, x0, y + 8, title, font(st, T14, True), ink, raw=True)
         n = max(2 if narrow else 3, min(5, int((min(h, STATE.get("vh") or h) - y - 56 - 40 - 20) // 48)))      # one 48 px row pitch in every column: the fold cuts between rows; 20 px for "N more"
