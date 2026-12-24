@@ -4617,6 +4617,321 @@ def n5_loader(win):
 N5_CHECKS = [n5_chrome_overlap, n5_fade, n5_untested, n5_site_count, n5_ok_footer, n5_capture_hints, header_one_voice_checks, n5_tagline, n5_dash_words, studio_labels_checks, empty_art_checks, empty_art_distinct, dash_said_once_checks, first_start_dash_checks, scope_dash_checks, n5_legacy_dash, legacy_dash_checks, n5_legacy_fit, n5_empty_buttons, n5_header_still, n5_plain_words, n5_root_calm, n5_tk_axis, n5_loader]
 
 
+# ---- round 8a (o1)
+def o1_scope_lead(win):
+    """uns-B-02: on the Scope dashboard Download leads (about 1.35 times the other two) and the figures share one baseline."""
+    import mw_qt_style as st_
+    dials, figs = [], []
+    g0, t0 = st_._gauge, st_.text
+
+    def g(p, cx, cy, r, *a, **kw):
+        dials.append(r)
+
+        def t(p_, x, y, s, f, *b, **k):
+            if f.pixelSize() >= 20 or f.pointSizeF() >= 15:
+                figs.append(y + QtGui.QFontMetricsF(f).ascent())
+            return t0(p_, x, y, s, f, *b, **k)
+        st_.text = t
+        try:
+            return g0(p, cx, cy, r, *a, **kw)
+        finally:
+            st_.text = t0
+    st_._gauge = g
+    was = mw.CURRENT_LOCALE
+    try:
+        for lang_ in ("en", "fr", "es"):
+            mw.set_locale(lang_)
+            for beg in (False, True):
+                n4_look(win, "Scope", "Dark", [], beg)
+                for w, h in ((1024, 690), (1024, 900), (1440, 900), (2560, 1440)):
+                    tag = f"Scope/{lang_}/{w}{'/beginner' if beg else ''}"
+                    win.resize(w, h); win.goto("dash"); pump(400)
+                    del dials[:]; del figs[:]
+                    win.grab()
+                    if len(dials) < 3:
+                        if h == 690 and not dials:      # a short window: three bars, the first column the widest
+                            bars = []
+                            b0 = st_.box
+
+                            def bx(p_, r_, fill, *a, **k):
+                                q = QtCore.QRectF(*r_) if isinstance(r_, tuple) else QtCore.QRectF(r_)
+                                if q.height() == 6:
+                                    bars.append(q.width())
+                                return b0(p_, r_, fill, *a, **k)
+                            st_.box = bx
+                            win.tabs["dash"].grab(); win.grab()
+                            st_.box = b0
+                            tracks = bars[:6:2]      # each column paints its track, then its fill
+                            if len(tracks) < 3 or tracks[0] < 1.25 * tracks[1]:
+                                fail(f"{tag}: the Download bar is not the widest {[round(v) for v in tracks]}")
+                            continue
+                        fail(f"{tag}: {len(dials)} dials painted"); continue
+                    a, b, c = dials[-3:]
+                    if not (1.25 <= a / b <= 1.45 and abs(b - c) < 1):
+                        fail(f"{tag}: dial radii {a:.0f}/{b:.0f}/{c:.0f}, Download does not lead by about 1.35")
+                    if len(figs) >= 3 and max(figs[-3:]) - min(figs[-3:]) > 1.5:
+                        fail(f"{tag}: the three figures are not on one baseline {[round(v) for v in figs[-3:]]}")
+    finally:
+        st_._gauge = g0
+        mw.set_locale(was); win.set_beginner(False); win.resize(1440, 900)
+
+
+def _o1_orange(img):
+    """Orange pixels per row of an image (Studio's accent hue, dimmed tones too; the amber warning is not)."""
+    img = img.convertToFormat(QtGui.QImage.Format_RGB32)
+    memo, rows = {}, []
+    for y in range(img.height()):
+        n = 0
+        for x in range(img.width()):
+            c = img.pixel(x, y)
+            v = memo.get(c)
+            if v is None:
+                h, sat, val, _a = QtGui.QColor(c).getHsvF()
+                v = memo[c] = .03 <= h <= .093 and sat > .45 and val > .4
+            n += v
+        rows.append(n)
+    return rows
+
+
+def o1_studio_orange(win):
+    """uns-B-03: in Studio, orange is the main action, the active tab, the live needle and the busiest device; not the
+    header rule, the mode switch, the meter arcs, the packet ladder or the other devices' bars."""
+    for beg in (False, True):
+        n4_look(win, "Studio", "Dark", [], beg)
+        win.resize(1440, 900); win.goto("dash"); pump(600)
+        tag = f"Studio/1440{'/beginner' if beg else ''}"
+        rows = _o1_orange(win.grab().toImage())
+        wide = [y for y, n in enumerate(rows[:140]) if n > 600]
+        if wide:
+            fail(f"{tag}: an orange rule runs across the header (row {wide[0]})")
+        seg = [f for f in win.header.findChildren(QtWidgets.QFrame) if f.objectName() == "segmented" and f.isVisible()]
+        if seg and sum(_o1_orange(seg[0].grab().toImage())) > 8:
+            fail(f"{tag}: the mode switch has an orange line")
+        v = win.tabs["dash"]
+        pix = v.grab()
+        pp = QtGui.QPainter(pix)      # the page's one filled button is the main action
+        for b in v.findChildren(QtWidgets.QAbstractButton):
+            if b.isVisible():
+                pp.fillRect(QtCore.QRect(b.mapTo(v, QtCore.QPoint(0, 0)), b.size()), QtGui.QColor("black"))
+        pp.end()
+        rows = _o1_orange(pix.toImage())
+        bands, cur = [], 0
+        for n in rows + [0]:
+            if n > 200:
+                cur += n
+            elif cur:
+                bands.append(cur); cur = 0
+        rest = sum(rows) - max(bands or [0])
+        if len(bands) != 1 or rest > 1500:
+            fail(f"{tag}: {len(bands)} long orange rows and {rest} other orange pixels on the dashboard (one busiest device and two needles)")
+    win.set_beginner(False)
+
+
+def o1_scope_wedge(win):
+    """uns-B-18: no device dot or name lies under the Scope map's sweep wedge, for 1 to 12 devices."""
+    import math
+    import mw_qt_tabs_net_map as nm
+    n4_look(win, "Scope", "Dark", [])
+    labs, wedge, seen = [], [], []
+    lab0, bg0 = nm.lab, nm.Scope.bg
+
+    def lab(ink, n, x, y, align="c", *a, **kw):
+        tw = lab0(ink, n, x, y, align, *a, **kw)
+        labs.append((n["label"], QtCore.QRectF(x if align == "l" else x - tw if align == "r" else x - tw / 2, y, tw, 14)))
+        return tw
+
+    class Tap:
+        def __init__(self, p):
+            self.p = p
+
+        def __getattr__(self, k):
+            return getattr(self.p, k)
+
+        def drawPie(self, q, a, s):
+            wedge.append((q, a / 16, s / 16))
+            return self.p.drawPie(q, a, s)
+
+    def bg(self, ink, W, H, r):
+        seen.append(r)
+        p = ink.p
+        ink.p = Tap(p)
+        try:
+            bg0(self, ink, W, H, r)
+        finally:
+            ink.p = p
+    names = ["This computer", "Living Room TV", "Alex-iPhone", "Brother HL-L2350DW", "family-nas", "ESP_6A1B2C", "Your router"]
+    nm.lab, nm.Scope.bg = lab, bg
+    try:
+        for w, h in ((1024, 690), (1440, 900), (2560, 1440)):
+            win.resize(w, h); win.goto("map"); pump(600)
+            v = win.tabs["map"]; c = v.canvas
+            base = dict(c.nodes[0])
+            for n in range(1, 13):
+                for turn in (0, 1):      # "This computer" first, then last: two places on the ring
+                    who = [names[(i + 3 * turn) % len(names)] for i in range(n)]
+                    nodes = [dict(base, key="o1-%d" % i, label=who[i], alert=False, hit=None) for i in range(n)]
+                    c.nodes = nodes
+                    c.centre = nm.place("Scope", nodes, c.width(), v.scroll.viewport().height())
+                    del labs[:]; del wedge[:]; del seen[:]
+                    c.grab()
+                    if not wedge:
+                        fail(f"Scope/{w}/map {n} devices: no sweep wedge"); continue
+                    r = seen[-1]; R = wedge[0][0].width() / 2
+                    a0 = min(x[1] for x in wedge); span = sum(x[2] for x in wedge)
+                    boxes = labs + [(d["label"], QtCore.QRectF(d["x"] - 5, d["y"] - 5, 10, 10)) for d in nodes]
+                    for name, q in boxes:
+                        under = False
+                        for i in range(13):
+                            for j in range(5):
+                                px, py = q.left() + q.width() * i / 12, q.top() + q.height() * j / 4
+                                if math.hypot(px - r[0], py - r[1]) <= R and (math.degrees(math.atan2(r[1] - py, px - r[0])) - a0) % 360 <= span:
+                                    under = True
+                        if under:
+                            fail(f"Scope/{w}/map {n} devices: the sweep lies over {name!r}")
+                            break
+    finally:
+        nm.lab, nm.Scope.bg = lab0, bg0
+        win.tabs["map"]._sig = None
+        win.resize(1440, 900)
+
+
+def o1_health_edge(win):
+    """imp-B-05: on Fiber Health the heading, the "Run checks now" box and the trunk's marks start on one left edge."""
+    n4_look(win, "Fiber", "Dark", [])
+    for w, h in ((1024, 690), (1440, 900)):
+        for beg in (False, True):
+            win.set_beginner(beg); win.resize(w, h); win.goto("health"); pump(600)
+            v = win.tabs["health"]
+            tag = f"Fiber/{w}{'/beginner' if beg else ''}/health"
+            head = [l for l in win.findChildren(QtWidgets.QLabel) if l.isVisible() and l.objectName() == "pageName"]
+            x = head[0].mapTo(win, QtCore.QPoint(0, 0)).x()
+            bx = v.run.mapTo(win, QtCore.QPoint(0, 0)).x()
+            if abs(bx - x) > 2:
+                fail(f"{tag}: the button starts at {bx}, the heading at {x}")
+            img = v.list.viewport().grab().toImage()
+            ink_ = [i for i in range(60) if sum(img.pixel(i, y) != img.pixel(img.width() - 20, y) for y in range(img.height())) > 6]
+            rx = v.list.viewport().mapTo(win, QtCore.QPoint(0, 0)).x() + (ink_[0] if ink_ else 999)
+            if abs(rx - x) > 2:
+                fail(f"{tag}: the trunk's marks start at {rx}, the heading at {x}")
+    win.set_beginner(False)
+
+
+def o1_swiss_edge(win):
+    """Swiss Dashboard at 1024: every rule of the page, the Devices list's too, ends on one right edge."""
+    import mw_qt_style as st_
+    ends = []
+    h0 = st_.hline
+
+    def hl(p, x0, x1, y, *a, **kw):
+        ends.append((round(x0), round(x1), round(y)))
+        return h0(p, x0, x1, y, *a, **kw)
+    st_.hline = hl
+    try:
+        for beg in (False, True):
+            n4_look(win, "Swiss", "Light", [], beg)
+            win.resize(1024, 690); win.goto("dash"); pump(600)
+            del ends[:]
+            win.grab()
+            left = min((a for a, b, y in ends if b - a > 300), default=0)
+            wide = max((b - a for a, b, y in ends if a == left), default=0)
+            rows = sorted({b for a, b, y in ends if a == left and b - a > wide * .6})      # (the half-width plot baselines are not page rules)
+            if len(rows) != 1:
+                fail(f"Swiss/1024{'/beginner' if beg else ''}/dash: the page's rules end at {rows}, not on one right edge")
+    finally:
+        st_.hline = h0
+        win.set_beginner(False); win.resize(1440, 900)
+
+
+def o1_root_scale(win):
+    """Root Dashboard: every meter's scale figure says what it is ("/44 pkt/s", as "/60.0 kB/s" does)."""
+    import re as re_
+    import mw_qt_style as st_
+    said = []
+    t0 = st_.text
+
+    def tx(p, x, y, s, *a, **kw):
+        said.append(str(s))
+        return t0(p, x, y, s, *a, **kw)
+    st_.text = tx
+    was = mw.CURRENT_LOCALE
+    try:
+        for lang_ in ("en", "fr", "es"):
+            mw.set_locale(lang_)
+            n4_look(win, "Root", "Dark", [])
+            for w, h in ((1024, 690), (1440, 900)):
+                win.resize(w, h); win.goto("dash"); pump(600)
+                del said[:]
+                win.grab()
+                scales = [s.split("  /", 1)[1] for s in said if "  /" in s]
+                bare = [s for s in scales if re_.fullmatch(r"[\d.,\s]+", s)]
+                if len(scales) < 3 or bare:
+                    fail(f"Root/{lang_}/{w}/dash: scale figures without a unit {bare} of {scales}")
+    finally:
+        st_.text = t0
+        mw.set_locale(was)
+        win.resize(1440, 900)
+
+
+def o1_bar_states(win):
+    """Root's chosen Map half is not red; Phosphor's greyed bar button is told apart by a dashed edge."""
+    n4_look(win, "Root", "Dark", [])
+    win.resize(1440, 900); win.goto("map"); pump(600)
+    radios = [r for r in win.tabs["map"].findChildren(QtWidgets.QRadioButton) if r.isVisible() and r.isChecked()]
+    if not radios:
+        fail("Root/map: no checked segment to look at")
+    else:
+        img = radios[0].grab().toImage()
+        red = 0
+        for x in range(img.width()):
+            for y in range(img.height()):
+                c = img.pixelColor(x, y)
+                red += c.red() > 150 and c.green() < 110 and c.blue() < 110
+        if red > 5:
+            fail(f"Root/map: the chosen segment is written in red ({red} px)")
+    n4_look(win, "Phosphor", "Dark", [])
+    win.goto("devices"); pump(600)
+    off = [b for b in win.tabs["devices"].bar.findChildren(QtWidgets.QPushButton) if b.isVisible() and not b.isEnabled()]
+    if not off:
+        fail("Phosphor/devices: no greyed button to look at")
+    else:
+        img = off[0].grab().toImage()
+        ground = img.pixel(3, 3)
+        edge = max(sum(img.pixel(x, y) != ground for x in range(img.width())) for y in (0, 1))
+        if edge > img.width() * .85:
+            fail(f"Phosphor/devices: {off[0].text()!r} is greyed but keeps a solid edge")
+
+
+def o1_no_vpn(win):
+    """A Beginner with no VPN reads "No VPN in use.", never that the VPN looks fine."""
+    was = mw.CURRENT_LOCALE
+    try:
+        for lang_, want in (("en", "No VPN in use."), ("fr", "Aucun VPN en service."), ("es", "No hay ninguna VPN en uso.")):
+            mw.set_locale(lang_)
+            n4_look(win, "Sleek", "Light", [], True)
+            win.resize(1440, 900); win.goto("health"); pump(500)
+            v = win.tabs["health"]; v._open = True; v._sig = None; v.refresh(); pump(200)
+            got = [e["detail"] for e in v.list.entries if e.get("key") == "vpn"]
+            if got != [want]:
+                fail(f"health/{lang_} Beginner with no VPN: the VPN row says {got}")
+            v._open = False; v._sig = None
+    finally:
+        mw.set_locale(was); win.set_beginner(False)
+
+
+O1_CHECKS = [o1_scope_lead, o1_studio_orange, o1_scope_wedge, o1_health_edge, o1_swiss_edge, o1_root_scale, o1_bar_states, o1_no_vpn]
+
+
+def o1_checks(win):
+    """MW_O1_ONLY=1 (MW_O1_PICK=o1_x,o1_y narrows)."""
+    for f in O1_CHECKS:
+        if not os.environ.get("MW_O1_PICK") or f.__name__ in os.environ["MW_O1_PICK"].split(","):
+            try:
+                f(win)
+            except Exception as e:      # noqa: BLE001
+                import traceback; traceback.print_exc()
+                fail(f"{f.__name__} raised {e!r}")
+
+
 def n5_checks(win):
     """MW_N5_ONLY=1 (MW_N5_PICK=n5_x,n5_y narrows)."""
     for f in N5_CHECKS:
@@ -5692,6 +6007,11 @@ def check(win):
         n6_checks(win)
         app.quit()
         return
+    if os.environ.get("MW_O1_ONLY"):
+        pump(int(float(os.environ.get("MW_SETTLE", "0")) * 1000))
+        o1_checks(win)
+        app.quit()
+        return
     if os.environ.get("MW_N7_ONLY"):
         pump(int(float(os.environ.get("MW_SETTLE", "0")) * 1000))
         n7_checks(win)
@@ -5840,6 +6160,7 @@ def check(win):
     for f in N2_CHECKS:
         f(win)
     n7_checks(win)
+    o1_checks(win)
     pump(int(float(os.environ.get("MW_SETTLE", "0")) * 1000))      # the demo's late device (45 s) joins before any look is judged: the 7-tile Map is the tight one
     for style, theme, *ux in LOOKS:
         cfg.set("appearance.ux", ux[0] if ux else "Old")

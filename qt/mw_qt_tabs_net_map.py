@@ -358,10 +358,43 @@ class Scope(M):
         ink.hl(r[0] - R, r[0] + R, r[1], t["border"], 1); ink.vl(r[0], r[1] - R, r[1] + R, t["border"], 1)
         if not LIVE[0]:
             return                                                  # idle: rings only, no live sweep
-        a = -50 * 16; p.setPen(Qt.NoPen)
+        start, span = self.free_sector(ink, r, R)
+        a = int(start * 16); step = int(span * 16 / 12); p.setPen(Qt.NoPen)
         for k in range(12):                                         # the sweep wedge, fading behind the beam
-            c = ink.e.C(t["accent"], .20 * (1 - k / 12.0)); p.setBrush(c); p.drawPie(QRectF(r[0] - R, r[1] - R, 2 * R, 2 * R), a + k * 16 * 2, 2 * 16)
+            c = ink.e.C(t["accent"], .20 * (1 - k / 12.0)); p.setBrush(c); p.drawPie(QRectF(r[0] - R, r[1] - R, 2 * R, 2 * R), a + k * step, step)
         p.setBrush(Qt.NoBrush)
+
+    def free_sector(self, ink, r, R):
+        """(start, span) in Qt degrees of the widest sector with no dot and no name in it, 24 degrees at most."""
+        boxes = []
+        for n in getattr(self, "nodes", None) or []:
+            x, y = n["x"], n["y"]
+            boxes.append(QRectF(x - 11, y - 11, 22, 22))
+            f = ink.f(12, False, "mono"); w = min(170, QFontMetricsF(f).horizontalAdvance(n["label"])) + 14
+            h = QFontMetricsF(f).height() + 4
+            boxes.append(QRectF(x + 8 if x >= r[0] else x - 12 - (w - 14) - 4, y - 10, w + 4, h))
+        word_ = T("Router") if self.beg else T("Router").upper()
+        boxes.append(QRectF(r[0] + 11, r[1] + 7, ink.tw(word_, 12, True, "mono") + 6, ink.lh(12, "mono") + 2))
+        busy = []
+        for q in boxes:
+            if math.hypot(max(q.left() - r[0], 0, r[0] - q.right()), max(q.top() - r[1], 0, r[1] - q.bottom())) > R:
+                continue
+            mid = math.degrees(math.atan2(r[1] - q.center().y(), q.center().x() - r[0]))
+            off = [(math.degrees(math.atan2(r[1] - c.y(), c.x() - r[0])) - mid + 180) % 360 - 180
+                   for c in (q.topLeft(), q.topRight(), q.bottomLeft(), q.bottomRight())]
+            lo, hi = (mid + min(off)) % 360, max(off) - min(off)
+            busy += [(lo, lo + hi), (lo - 360, lo + hi - 360)]
+        if not busy:
+            return -50.0, 24.0
+        busy.sort()
+        best, end = (0.0, -50.0), busy[0][1]
+        for lo, hi in busy[1:]:
+            if lo - end > best[0]:
+                best = (lo - end, end)
+            end = max(end, hi)
+        gap, at = best
+        span = max(3.0, min(24.0, gap - 4))
+        return at + (gap - span) / 2, span
 
     def fg(self, ink, W, H, r):
         ink.tx(20, H - 30, T("Thicker line = more data"), 12, ink.t["muted"], False, "mono")

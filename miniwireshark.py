@@ -33196,6 +33196,7 @@ No switch has announced itself on this link (normal on Wi-Fi and with most home 
 Capture driver ¦ Pilote de capture ¦ Controlador de captura
 Built-in packet capture. ¦ Capture de paquets intégrée. ¦ Captura de paquetes integrada.
 No VPN detected. ¦ Aucun VPN détecté. ¦ No se ha detectado VPN.
+No VPN in use. ¦ Aucun VPN en service. ¦ No hay ninguna VPN en uso.
 Your connection ¦ Votre connexion ¦ Su conexión
 DNS servers seen ¦ Serveurs DNS vus ¦ Servidores DNS vistos
 Server ¦ Serveur ¦ Servidor
@@ -37124,7 +37125,7 @@ Not checked. Open the classic window to run this check. It asks your router only
 Show background messages ¦ Afficher les messages de fond ¦ Mostrar los mensajes de fondo
 Name or word ¦ Nom ou mot ¦ Nombre o palabra
 HISTORY ¦ HISTORIQUE ¦ HISTORIAL
-Packets over time (tallest bar: %d packets in %s) ¦ Paquets au fil du temps (barre la plus haute : %d paquets en %s) ¦ Paquetes en el tiempo (barra más alta: %d paquetes en %s)
+Packets over time (tallest bar: %d packets in %s) ¦ Paquets au fil du temps (barre la plus haute : %d paquets en %s) ¦ Paquetes en el tiempo (barra más alta: %d paquetes en %s)
 Full bar = busiest site (%d visits). ¦ Barre pleine = site le plus visité (%d visites). ¦ Barra llena = sitio más visitado (%d visitas).
 Full bar = busiest site (contacted %d times). ¦ Barre pleine = site le plus contacté (%d fois). ¦ Barra llena = sitio más contactado (%d veces).
 Busiest devices are larger and joined by a thicker line. ¦ Les appareils les plus actifs sont plus gros et reliés par un trait plus épais. ¦ Los dispositivos más activos son más grandes y se unen con una línea más gruesa.

@@ -5215,8 +5215,8 @@ def chrome_qss(k, look):
         """,
         "Studio": f"""
         {H} {{ background:{mix(bg, fg, .08) if k['dark'] else '#2a2825'};
-            border:0; border-bottom:3px solid {acc}; }}
-        {strip} {{ background:{acc}; }}
+            border:0; }}
+        {strip} {{ background:#55514a; }}
         {H} QLabel {{ color:#f2f2f2; }}
         QLabel#headerTitle {{ font-size:15px; font-weight:800;
             color:#f2f2f2; }}
@@ -5226,7 +5226,7 @@ def chrome_qss(k, look):
         {H} QToolButton#segment {{ color:#d8d2c8; background:transparent;
             border:0; }}
         {H} QToolButton#segment:checked {{ color:#fff; background:#3a3733;
-            border-bottom:3px solid {acc}; }}
+            border-bottom:3px solid #b9b3a8; }}
         {cap} {{ background:{mix(bg, fg, .13)}; border:0;
             border-bottom:1px solid {k['border']}; }}
         {quiet_in}
