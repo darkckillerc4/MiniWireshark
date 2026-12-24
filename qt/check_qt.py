@@ -6143,7 +6143,25 @@ def q3_share_other(win):
         fail("share band: with room for six, five parts and Other are not drawn")
 
 
-Q3_CHECKS = [q3_open, q3_alerts_small, q3_map_small, q3_map_words, q3_join_fold, q3_share_other]
+def q3_purpose(win):
+    """usr-adv-R3-02: the unencrypted FTP row keeps the protocol's name beside the warning."""
+    from mw_qt_tabs_net_map import T as maps_T
+    for style, theme, *ux in LOOKS:
+        if not style:
+            continue
+        n4_look(win, style, theme, ux)
+        for w, h in ((1024, 700), (1440, 900)):
+            win.resize(w, h); win.goto("connections"); pump(150)
+            v = win.tabs["connections"]; v.rebuild()
+            d = dict(v.rows_now[0], cls=maps_T("File transfer (FTP)") + " \u00b7 " + maps_T("not encrypted"), name="192.168.50.20")
+            v.rows_now = [d] + v.rows_now[1:]; i = 0
+            said, _pal = _q3_said(win, v, i, max(300, v.list.viewport().width()))
+            words = " ".join(s_ for s_, _c in said)
+            if "FTP" not in words:
+                fail(f"{style}/{w}/connections: the FTP row lost its protocol: {words!r}")
+
+
+Q3_CHECKS = [q3_open, q3_alerts_small, q3_map_small, q3_map_words, q3_join_fold, q3_share_other, q3_purpose]
 
 
 def q3_checks(win):
