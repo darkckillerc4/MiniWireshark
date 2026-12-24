@@ -1578,7 +1578,8 @@ class PacketsView(QtTab):
         self.on_style()
 
     def eventFilter(self, obj, ev):
-        if ev.type() == QtCore.QEvent.Resize and obj is self.table.viewport():
+        # width only: the squeeze itself sends the viewport a resize of the same width, which ran it again, without end
+        if ev.type() == QtCore.QEvent.Resize and obj is self.table.viewport() and ev.size().width() != ev.oldSize().width():
             QtCore.QTimer.singleShot(0, self._squeeze)
         if ev.type() == QtCore.QEvent.Resize and obj is self.tabs_w:
             QtCore.QTimer.singleShot(0, self._fit_ticket)
