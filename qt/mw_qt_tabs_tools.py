@@ -2757,6 +2757,14 @@ class SourcesView(QtTab):
                 if d.get("observed") else
                 T("A helper told us this. It is shown beside what this computer sees, never added to it."))
         brk, gap = ("&nbsp; ", 1) if self._form == "Root" else ("<br>", 10)     # a man page: a fact a line, and it all fits (M-186, imp-C-13)
+        if self._shape == "Swiss narrow":       # beside the check, three facts to a line: nothing to scroll (uns-A-R2-11)
+            cells = [f"<td width='33%' style='padding:0 8px 6px 0'><span style='color:{self.win.tok('muted_fg')}'>{esc(k)}"
+                     f"</span><br><b>{esc(str(v))}</b></td>" for k, v in ln if v and v != "\u2014"]
+            self.detail.setHtml(f"<div style='{face}'><b style='font-size:15px'>{esc(d.get('name', ''))}</b>"
+                                "<table width='100%' cellspacing='0' cellpadding='0'>"
+                                + "".join("<tr>%s</tr>" % "".join(cells[i:i + 3]) for i in range(0, len(cells), 3))
+                                + "</table></div>")
+            return
         body = "".join(f"<p style='margin:0 0 {gap}px 0'><span style='color:{self.win.tok('muted_fg')}'>"
                        f"{esc(k)}</span>{brk}<b>{esc(str(v))}</b></p>" for k, v in ln if v and v != "—")
         self.detail.setHtml(f"{div}<h3>{esc(d.get('name', ''))}</h3>{body}"
@@ -2784,7 +2792,7 @@ class SourcesView(QtTab):
                                "offline": "Reading a file, not live",
                                "session": "Saved session, not live",
                                "demo": "Demo data"}.get(mode, mode)),
-                    live=mode in ("live", "demo"),
+                    live=mode in ("live", "demo"), demo=mode == "demo",
                     updated=T("now") if mode in ("live", "demo") else "—",
                     details=tr(m.VANTAGE_TEXT.get(v, ("",))[0]))]
         pm = app.procmap
@@ -2890,6 +2898,14 @@ class SourcesView(QtTab):
         d = self.detail
         if not d.isVisible():
             return
+        if self._form == "Studio" and self.recon_frame.isVisible():
+            # the left bus starts with the register and ends with the check under it (imp-B-R2-02, M-115)
+            h = self.recon_frame.mapTo(self.stage, QtCore.QPoint(0, self.recon_frame.height())).y()
+            if h > 150:
+                d.setMaximumHeight(16777215)
+                self.detail_frame.setMaximumHeight(h)
+                self.detail_frame.setMinimumHeight(h)
+                self.detail_frame.layout().activate()
         d.setViewportMargins(0, 0, 0, 0)
         if d.viewport().height() < 30:
             return

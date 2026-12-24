@@ -4509,8 +4509,38 @@ def n6_whole_findings(win):
         fail(f"Swiss/1024/security: a finding keeps {len(shown.split())} of its {len(said.split())} words")
 
 
+def n6_sources(win):
+    """imp-B-R2-02: Studio's About pane starts with the register and ends with the check; hal-B-09: Fiber prints no lone
+    dash; imp-B-04: what a source gives is whole in Fiber fr; dvz-A-11: demo data does not wear "Available"'s colour;
+    uns-A-R2-11: Swiss at 1024 shows About this source without scrolling."""
+    cm = sys.modules["mw_qt_tabs_tools_cards"]
+    for style, theme, w, h in (("Studio", "Dark", 1440, 900), ("Fiber", "Dark", 1024, 700), ("Swiss", "Light", 1024, 700),
+                               ("Sleek", "Light", 1440, 900)):
+        n4_look(win, style, theme, [])
+        win.resize(w, h); win.goto("sources"); pump(1200)
+        v, tag = win.tabs["sources"], f"{style}/{w}/sources"
+        card, os_ = v.rows_[0], v.rows_[1]
+        c = cm.sk().ctx(win)
+        if win.data_mode == "demo" and cm.src_status_col(c, card) == cm.src_status_col(c, os_) and os_["live"]:
+            fail(f"{tag}: Demo data wears the same colour as Available (dvz-A-11)")
+        if style == "Studio":
+            top = lambda w_: w_.mapTo(v, QtCore.QPoint(0, 0)).y()          # noqa: E731
+            a, b = top(v.detail_frame), top(v.listbox)
+            e, f = a + v.detail_frame.height(), top(v.recon_frame) + v.recon_frame.height()
+            if abs(a - b) > 4 or abs(e - f) > 4:
+                fail(f"{tag}: About this source spans {a}-{e}, the register and check {b}-{f} (imp-B-R2-02)")
+        if style == "Fiber":
+            said = n6_painted(v.tree)
+            if any(x.endswith("\u2014") for x in said):
+                fail(f"{tag}: a lone dash is printed after the evidence (hal-B-09)")
+            if not all(word_ in " ".join(said) for word_ in os_["gives"].split()):
+                fail(f"{tag}: what the operating system gives is cut: {os_['gives']!r}")
+        if style == "Swiss" and v.detail.verticalScrollBar().maximum() > 0:
+            fail(f"{tag}: About this source scrolls inside its pane (uns-A-R2-11)")
+
+
 N6_CHECKS = [n6_idle_packets, n6_security_says, n6_help_layout, n6_filter_rows, n6_root_flags, n6_timeline_words, n6_time_axes, n6_packet_names,
-             n6_small_help, n6_whole_findings]
+             n6_small_help, n6_whole_findings, n6_sources]
 
 
 def n6_checks(win):

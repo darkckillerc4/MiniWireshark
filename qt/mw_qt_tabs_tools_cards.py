@@ -629,6 +629,8 @@ def lines_(c, p, x, y, text, f, col, w, n=2, lh=17):
 
 def src_status_col(c, it):
     t = c.t
+    if it.get("demo"):              # example data is not "Available": the status bar's amber (dvz-A-11)
+        return t["warn"]
     return t["good"] if it.get("live") else t["muted"]
 
 
@@ -771,6 +773,17 @@ def r_scope(c, p, r, it, sel, hov, row):
     sk().tx(c, p, sx + 14, cr.y() + 20, it["status"].upper(), c.mono(12, True), t["text"], sw)
 
 
+def _fiber_lines(c, it, width):
+    w = width - 60 - 48 - max(150, twid(c, it["status"], c.f(12, True)) + 40)
+    return w, c.eng.wrap(it["gives"], c.f(13), max(120, w), 2)
+
+
+def fiber_h(c, it, width):
+    """A node grows by the second line of what it gives (imp-B-04: fr cut "cache ARP,…")."""
+    name = c.eng.wrap(it["name"], c.f(15, True), max(120, _fiber_lines(c, it, width)[0]), 2)
+    return SRC_H["Fiber"] + (17 if len(_fiber_lines(c, it, width)[1]) > 1 and len(name) > 1 else 0)
+
+
 def r_fiber(c, p, r, it, sel, hov, row):
     """A node: its card, a line out of it to a port; the page joins the ports to one hub."""
     t = c.t
@@ -780,15 +793,18 @@ def r_fiber(c, p, r, it, sel, hov, row):
     c.eng.hline(p, cr.right(), r.right() - 14, r.center().y(), t["accent"], 2, .6)
     c.eng.dot(p, r.right() - 14, r.center().y(), 7, col, ring=t["bg"])
     x = cr.x() + 24                       # one dot per node: the port on the line (M-194)
-    w = cr.width() - 48 - max(150, twid(c, it["status"], c.f(12, True)) + 40)
+    w, gives = _fiber_lines(c, it, r.width())
     f = c.f(15, True)
     name = c.eng.wrap(it["name"], f, w, 2)
     y = cr.y() + (20 if len(name) > 1 else 24)
     for ln in name:
         sk().tx(c, p, x, y, ln, f, t["text"], w)
         y += 19
-    sk().tx(c, p, x, y + 4, it["gives"], c.f(13), t["muted"], w)
-    sk().tx(c, p, x, y + 22, "%s  \u00b7  %s" % (it["evidence"], it["updated"] or "\u2014"), c.f(12), t["muted"], w)
+    for ln in gives:
+        sk().tx(c, p, x, y + 4, ln, c.f(13), t["muted"], w)
+        y += 17
+    when = it["updated"] if it["updated"] not in ("", "\u2014") else ""
+    sk().tx(c, p, x, y + 5, "  \u00b7  ".join(x_ for x_ in (it["evidence"], when) if x_), c.f(12), t["muted"], w)
     src_chip(c, p, cr.right() - 18, r.center().y(), it)
 
 

@@ -581,10 +581,10 @@ SRC_FORMS = {
     # drawing sheet: the schedule over two panels, the title block (the check) at the bottom edge
     "Blueprint": ("v", [("h", ["L", "D"], [3, 1], 16), "R", None], [0, 0, 1], 12),
     # desk: the selected source's detail in a left bus, register over the check on the right
-    "Studio": ("h", ["D", ("v", ["L", "R", None], [0, 0, 1], 12)], [0, 1], 14),
+    "Studio": ("h", [("v", ["D", None], [0, 1]), ("v", ["L", "R", None], [0, 0, 1], 12)], [0, 1], 14),
     # grid: the check as a left third, register in the middle, the detail in a right third; no boxes
     "Swiss": ("h", [("v", ["R", None], [0, 1]), ("v", ["L", None], [0, 1]), ("v", ["D", None], [0, 1])], [2, 5, 2], 24),
-    "Swiss narrow": ("v", ["L", ("h", ["R", "D"], [1, 1], 24), None], [0, 0, 1], 12),
+    "Swiss narrow": ("v", ["L", ("h", ["R", "D"], [1, 2], 24), None], [0, 0, 1], 12),
     # terminal: register, check, then the selected record as a man page
     "Root": ("v", ["L", "R", "D", None], [0, 0, 0, 1], 8),
     # a short window: the check and the man page side by side under the register, so the page is not cut (M-186)
