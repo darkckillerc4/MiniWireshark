@@ -133,6 +133,7 @@ def zoom(W, H):
 class M:
     beg = False
     pad = 24
+    grows, k_ = False, 1.0       # grows: the whole drawing is enlarged with a large canvas (place() and paint() do it)
 
     def place(self, nodes, W, H):
         return ring_place(nodes, W, H)
@@ -180,15 +181,17 @@ class Sleek(M):
 
             def at(f, k=k, a=a, lw=lw):
                 x, y = cx + self.rx * f * math.cos(a), cy + self.ry * f * math.sin(a)
-                return x, y, [QRectF(x - k, y - k, 2 * k, 2 * k), QRectF(x - lw / 2, y + k - 4, lw, 18)]
+                ly = y - k - 22 if y < cy and abs(x - cx) < lw / 2 + 20 else y + k + 6
+                return x, y, [QRectF(x - k, y - k, 2 * k, 2 * k), QRectF(x - lw / 2, ly - 2, lw, 18)]
 
             def free(f, k=k, at=at):
                 x, y, boxes = at(f)
-                return (math.hypot(x - cx, y - cy) >= k + 44 and boxes[1].bottom() < H - 36 and boxes[0].top() > 2
+                return (math.hypot(x - cx, y - cy) >= k + 44 and max(b.bottom() for b in boxes) < H - 36 and min(b.top() for b in boxes) > 2
                         and not any(b.intersects(o) for b in boxes for o in taken))
             # M-110: a mark never covers the router, another mark or a word; it moves along its own ray
             f = next((rank + d for d in (0, .08, -.08, .16, -.16, .24, -.24, .32, -.32, .4) if free(rank + d)), rank)
             n["x"], n["y"], boxes = at(f)
+            n["label_y"] = boxes[1].top() + 2
             taken += boxes
         return (cx, cy)
 
@@ -206,11 +209,11 @@ class Sleek(M):
         ink.rect(QRectF(x - k, y - k, 2 * k, 2 * k), t["surf"], t["danger"] if n["alert"] else c, 2 if not n["hollow"] else 1.2, k)
         glyph(ink, x, y, n["kind"], k * .8, c if not n["hollow"] else t["muted"])
         sel_ring(ink, x, y, k, sel)
-        lab(ink, n, x, y + k + 6, text="%s  %s" % (n["label"], ink.e.fmt_size(n["w"])) if n["w"] else None)
+        lab(ink, n, x, n.get("label_y", y + k + 6), text="%s  %s" % (n["label"], ink.e.fmt_size(n["w"])) if n["w"] else None)
 
     def fg(self, ink, W, H, r):
         t = ink.t; pw = self._pw(W)
-        ink.tx(24, H - 32, T("Busiest devices are larger, closer and joined by a thicker line."), 12, t["muted"])
+        ink.tx(24, H - 32, T("Busiest devices are larger and joined by a thicker line."), 12, t["muted"])
         if not pw:
             return
         x0, y0, w = W - pw + 10, 24, pw - 34
@@ -285,6 +288,7 @@ class Signal(M):
         """The traffic column: each line's total, with a bar to the busiest line."""
         t = ink.t; x0 = W - 250; w = 210
         ink.tx(x0, 14, T("Data moved"), 12, t["muted"], True)
+        ink.tx(x0, H - 62, T("Thicker line = more data"), 12, t["muted"], w=w)
         ink.hl(x0, x0 + w, 34, t["text"], 2)
         top = max([sum(n["w"] for n in ns) for _g, ns in self.lanes] + [1])
         for li, (g, ns) in enumerate(self.lanes):
@@ -326,7 +330,10 @@ class Atlas(M):
         pa = QPainterPath(QPointF(x, y - 8)); pa.lineTo(x + 7, y); pa.lineTo(x, y + 8); pa.lineTo(x - 7, y); pa.closeSubpath()
         ink.p.setPen(ink.e.pen(c, 1.6)); ink.p.setBrush(ink.e.C(t["surf"]) if not n["hollow"] else Qt.NoBrush); ink.p.drawPath(pa); ink.p.setBrush(Qt.NoBrush)
         sel_ring(ink, x, y, 8, sel)
-        lab(ink, n, x + (12 if x >= r[0] else -12), y - 8, "l" if x >= r[0] else "r", 13, "serif")
+        side, ax = ("l", x + 12) if x >= r[0] else ("r", x - 12)
+        lab(ink, n, ax, y - 8, side, 13, "serif")
+        if n["w"]:
+            ptx(ink, ax, y + 9, ink.e.fmt_size(n["w"]), 12, t["muted"], False, "serif", align=side)
 
     def router(self, ink, r):
         t = ink.t
@@ -335,7 +342,7 @@ class Atlas(M):
         ptx(ink, r[0], r[1] + 20, T("Router"), 15, t["text"], True, "serif", align="c")
 
     def fg(self, ink, W, H, r):
-        ink.tx(28, H - 36, T("Every device is one hop from your router."), 13, ink.t["muted"], False, "serif", w=max(200, W - 100))
+        ink.tx(28, H - 36, T("Every device is one hop from your router.") + "  " + T("Thicker line = more data"), 13, ink.t["muted"], False, "serif", w=max(200, W - 100))
 
 
 # ------------------------------------------------------------------ Scope: radar with sweep and range rings
@@ -355,6 +362,9 @@ class Scope(M):
         for k in range(12):                                         # the sweep wedge, fading behind the beam
             c = ink.e.C(t["accent"], .20 * (1 - k / 12.0)); p.setBrush(c); p.drawPie(QRectF(r[0] - R, r[1] - R, 2 * R, 2 * R), a + k * 16 * 2, 2 * 16)
         p.setBrush(Qt.NoBrush)
+
+    def fg(self, ink, W, H, r):
+        ink.tx(20, H - 30, T("Thicker line = more data"), 12, ink.t["muted"], False, "mono")
 
     def edges(self, ink, nodes, r, sel):
         for n in nodes:
@@ -441,14 +451,14 @@ class Blueprint(M):
                 # the figure sits where no other device's name or balloon is: try along the line from the middle outwards
                 def clear(mx, my, n=n):
                     b = QRectF(mx - 22, my - 16, 60, 16)
-                    if abs(mx - r[0]) < 40 and abs(my - r[1]) < 30:      # not on the router
+                    if b.intersects(QRectF(r[0] - 24, r[1] - 24, 48, 48)):      # 8 px clear of the router box
                         return False
                     for o in nodes:
                         if o["x"] - 80 < b.right() and o["x"] + 80 > b.left() and o["y"] - 18 < b.bottom() and o["y"] + 40 > b.top():
                             return False
                     return True
                 pos = None
-                for f in (.5, .42, .58, .34, .66, .26, .74, .18, .82, .12, .88):
+                for f in (.6, .55, .66, .5, .72, .45, .78, .38, .84, .3, .88):
                     mx, my = r[0] + (n["x"] - r[0]) * f, r[1] + (n["y"] - r[1]) * f
                     if clear(mx, my):
                         pos = (mx, my); break
@@ -490,9 +500,11 @@ class Studio(M):
 
     def place(self, nodes, W, H):
         n = len(nodes); self.W = W; k = self.k = zoom(W, H)
-        per0 = max(1, min(max(n, 1), int((W - 80) // 148)))
-        sp = max(148, min(230 * k, (W - 80) / max(1, per0)))      # tiles grow to the width they are given
-        self.SP = sp; self.TW = sp - 16; self.TH = int(min(sp * k, 210 * k))
+        per0 = max(1, min(max(n, 1), int((W - 80) // 148))); low = 148; room = W - 80
+        if n > per0 and n <= int((W - 24) // 128):                # nearly fits: narrower tiles, so no cable runs behind a tile
+            per0, low, room = n, 128, W - 24
+        sp = max(low, min(230 * k, room / max(1, per0)))          # tiles grow to the width they are given
+        self.SP = sp; self.TW = sp - (16 if low == 148 else 8); self.TH = int(min(sp * k, 160 * k))        # no taller than its four rows need
         self.top_w = max([x["w"] for x in nodes] + [1])
         per = per0
         if n > per:
@@ -561,6 +573,7 @@ class Swiss(M):
     """A schematic: the router block at the top, one black trunk down from it, the devices hanging left and right in turn, each a
     ruled row with a tick to the trunk. It shows who hangs on the router (not cables). A long list makes a taller page."""
     TOP = 108
+    grows = True
 
     def place(self, nodes, W, H):
         cx = W / 2
@@ -580,7 +593,10 @@ class Swiss(M):
                 nd["x"], nd["y"] = x + rw / 2, y + rh / 2
             y += rh + 12
         self.need_h = int(y + 56)
-        return (cx, 48)
+        self.off = off = max(0, (H - self.need_h) * .4)          # a short list sits in the middle of a tall page
+        for nd in nodes:
+            nd["hit"].translate(0, off); nd["y"] += off
+        return (cx, 48 + off)
 
     def name_lines(self, nd, rw):
         eng = B().eng()
@@ -626,6 +642,7 @@ class Swiss(M):
 # ------------------------------------------------------------------ Root: tree
 class Root(M):
     LH = 22
+    grows = True
 
     def place(self, nodes, W, H):
         order = sorted(nodes, key=lambda n: (GROUPS.get(n["kind"], "iot"), n["label"].lower()))
@@ -677,18 +694,21 @@ class Root(M):
         if cur + 68 <= H:                          # two lines: how sure, and the marks
             ink.tx(24, cur, T("What the marks mean") if self.beg else "$ cat legend", 14, t["muted"], True, "mono")
             bm = ("\u25cf", "\u25d0", "\u25cb", "?") if self.beg else ("[H]", "[M]", "[L]", "[?]")
-            marks = (T("Alert") if self.beg else "!!", T("Offline") if self.beg else "(%s)" % T("offline"))
+            said = (labelled(T("Needs a look")) + " " + T("has an open alert"), labelled(T("Offline")) + " " + T("not seen lately")) if self.beg else (
+                "!! " + T("an open alert"), "(%s) %s" % (T("offline"), T("not seen lately")))       # the marks as the rows draw them
             conf_ = "   ".join("%s %s" % (m_, T(w_)) for m_, w_ in zip(bm, ("sure it is a real device", "probably real", "not sure", "not confirmed")))
             ink.tx(24, cur + 26, conf_, 14, t["muted"], False, "mono", w=c[3] + c[4] - 24)
-            ink.tx(24, cur + 48, "%s %s" % (marks[0], T("an open alert")), 14, t["danger"], True, "mono")
-            ink.tx(24 + ink.tw("%s %s" % (marks[0], T("an open alert")), 14, True, "mono") + 28, cur + 48,
-                   "%s %s" % (marks[1], T("not seen lately")), 14, t["muted"], False, "mono")
+            ink.tx(24, cur + 48, said[0], 14, t["danger"], True, "mono")
+            ink.tx(24 + ink.tw(said[0], 14, True, "mono") + 28, cur + 48, said[1], 14, t["muted"], False, "mono")
             cur += 70
         hot = [l[2] for l in self.lines if l[2] and l[2]["alert"]]
         k = max(1, min(4, len(hot)))
         while k > 1 and cur + 26 + (k - 1) * 22 + 16 > H:
             k -= 1
-        if cur + 26 + 16 <= H:
+        if self.beg:                               # the rows already say "Needs a look": no second list
+            if cur + 16 <= H:
+                ink.tx(24, cur, T("Lines are logical: they show who uses the router, not the cables."), 14, t["muted"], False, "mono", w=c[3] + c[4] - 24)
+        elif cur + 26 + 16 <= H:
             ink.tx(24, cur, labelled(T("Open alerts")) if getattr(self, "beg", False) else "$ grep '!!' lan", 14, t["muted"], True, "mono")
             for j, n_ in enumerate(hot[:k]):
                 ink.tx(24, cur + 26 + j * 22, n_["label"] if self.beg else "!! " + n_["label"].lower(), 14, t["danger"], True, "mono", w=cw3 * 1.5)
@@ -732,7 +752,7 @@ class Root(M):
         frac = (n["w"] or 0) / tot
         ink.rect(QRectF(c[3], y + 6, c[4], 8), None, t["edge"], 1, 0, .6)
         if frac > 0:
-            ink.rect(QRectF(c[3], y + 6, max(3, c[4] * min(1.0, frac * 1.6)), 8), t["muted"])
+            ink.rect(QRectF(c[3], y + 6, max(2, c[4] * min(1.0, frac)), 8), t["muted"])
 
 
 # ------------------------------------------------------------------ Phosphor: a vector CRT radar
@@ -854,7 +874,21 @@ def place(style, nodes, W, H):
     m = get(style); m.nodes = nodes
     for i, n in enumerate(nodes):
         n["i"] = i + 1
-    return m.place(nodes, W, H)
+    k = m.k_ = zoom(W, H) if m.grows else 1.0
+    r = m.place(nodes, W / k, H / k)
+    if k > 1:
+        for n in nodes:
+            _scale(n, k)
+        if getattr(m, "need_h", 0):
+            m.need_h = int(m.need_h * k)
+    return (r[0] * k, r[1] * k)
+
+
+def _scale(n, k):
+    n["x"] *= k; n["y"] *= k
+    q = n.get("hit")
+    if q is not None:
+        n["hit"] = QRectF(q.x() * k, q.y() * k, q.width() * k, q.height() * k)
 
 
 def paint(ink, style, nodes, r, sel, W, H, legend=False, beg=False):
@@ -862,18 +896,31 @@ def paint(ink, style, nodes, r, sel, W, H, legend=False, beg=False):
         ink.t = dict(ink.t, accent=ink.t["muted"])
     t = ink.t; m = get(style); m.nodes = nodes; m.beg = beg
     ink.rect(QRectF(0, 0, W, H), t["bg"])
-    m.bg(ink, W, H, r)
-    m.edges(ink, nodes, r, sel)
-    m.router(ink, r)
+    k = m.k_ if m.grows else 1.0
+    screen = [(n, n["x"], n["y"], n.get("hit")) for n in nodes]
+    ink.p.save()
+    if k > 1:                                              # drawn in the layout's own units; the canvas keeps screen ones
+        ink.p.scale(k, k)
+        for n in nodes:
+            _scale(n, 1.0 / k)
+    lw, lh, lr = W / k, H / k, (r[0] / k, r[1] / k)
+    m.bg(ink, lw, lh, lr)
+    m.edges(ink, nodes, lr, sel)
+    m.router(ink, lr)
     for n in sorted(nodes, key=lambda n: n["key"] == sel):
-        m.node(ink, n, r, n["key"] == sel)
-    m.fg(ink, W, H, r)
+        m.node(ink, n, lr, n["key"] == sel)
+    m.fg(ink, lw, lh, lr)
+    ink.p.restore()
+    for n, x, y, hit in screen:
+        n["x"], n["y"] = x, y
+        if hit is not None:
+            n["hit"] = hit
     # the legend is one small "?" on the map (a popover), never a paragraph under it
     lab_ = "?  " + T("How to read this map")
     qw = ink.tw(lab_, 12, True) + 26
     qx = 30 if style == "Blueprint" else W - qw - 14                             # Blueprint: the title block has the right corner
     if style == "Sleek":                                                         # the key stands beside the caption it completes
-        qx = 24 + ink.tw(T("Busiest devices are larger, closer and joined by a thicker line."), 12) + 16
+        qx = 24 + ink.tw(T("Busiest devices are larger and joined by a thicker line."), 12) + 16
     q = QRectF(min(qx, W - qw - 14), H - 40, qw, 28)
     ink.rect(q, t["bg"], t["edge"], 1.5, 0 if style in ("Root", "Phosphor", "Swiss", "Signal", "Blueprint", "Atlas") else 14); ink.tx(q.center().x(), q.y() + 6, lab_, 12, t["text"], True, align="c")
     ink.hot.append((q, "legend", "legend"))

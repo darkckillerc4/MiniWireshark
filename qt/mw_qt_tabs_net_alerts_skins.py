@@ -127,6 +127,8 @@ class Sleek(Base):
         ink.e.paint_elevation(ink.p, r, ink.style, t, 1 if s else 0, 12, ink.dark)
         ink.rect(r, t["warn_bg"] if s and e["sev"] == "WARNING" else t["danger_bg"] if s else t["surf"],
                  t["select"] if st.sel else t["border"], 2 if st.sel else 1, 12)
+        if st.sel:                                    # a bar as well as the ring: a pale ring alone is 1.1:1 (hal-A-R2-03)
+            ink.rect(QRectF(r.x() + 1, r.y() + 8, 4, r.height() - 16), t["accent"], None, 1, 2)
         one = not s and not meta(e)                       # a one-line row: its mark and time sit level with the title
         cy = r.y() + (15 if one else 22)
         ink.chev(r.x() + 20, cy, e.get("open"), t["muted"]) if e.get("group") else ink.sev(r.x() + 14, cy, e["sev"])
@@ -470,16 +472,22 @@ class Swiss(Base):
         t = ink.t; c = board.ctx
         n = c.get("n_alert", 0)                      # the big number is the headline's number (alerts + health checks); the lines under it add up to it
         total = "%d" % (n + c.get("n_health", 0))
-        px = 120
+        nh = c.get("n_health", 0)
+        short = board.viewport().height() < 300     # a short column: a smaller numeral, so the lines that explain it are all on screen
+        tight = board.viewport().height() < 240      # a warning's taller sheet under a long language: smaller again
+        d = 64 if tight else 48 if short else 0
+        px = 56 if tight else 72 if short else 120
         while px > 56 and ink.tw(total, px, True, num=True) > self.left - 30:
             px -= 4
-        ink.tx(self.m, 8 + (120 - px), total, px, t["text"], True, num=True)
-        ink.rect(QRectF(self.m, 136, 96, 8), t["accent"] if n + c.get("n_health", 0) else t["muted"])
-        nh = c.get("n_health", 0)
-        y = 156 + ink.para(self.m, 156, T("Things to check"), 14, t["text"], self.left - 40, 2, True) + 4      # what the big number counts
-        h = ink.para(self.m, y, T("1 alert") if n == 1 else T("%d alerts") % n, 13, t["muted"], self.left - 40, 4, False)
-        if nh and y + h + 48 < board.viewport().height():      # what else makes the one number on the other pages; never a line cut in half
-            ink.para(self.m, y + 4 + h, T("plus 1 health check") if nh == 1 else T("plus %d health checks") % nh, 13, t["muted"], self.left - 40, 3, False)
+        ink.tx(self.m, 8 + (120 - d - px), total, px, t["text"], True, num=True)
+        ink.rect(QRectF(self.m, 136 - d, 96, 8), t["accent"] if n + nh else t["muted"])
+        y = 156 - d + ink.para(self.m, 156 - d, T("Things to check"), 14, t["text"], self.left - 40, 2, True) + 4      # what the big number counts
+        if n or not nh:                             # no "0 alerts" line over the one thing that is counted
+            y += ink.para(self.m, y, T("1 alert") if n == 1 else T("%d alerts") % n, 13, t["muted"], self.left - 40, 4, False) + 4
+        if nh:                                      # what else makes the one number on the other pages
+            said = (T("1 health check") if nh == 1 else T("%d health checks") % nh) if not n else (
+                T("plus 1 health check") if nh == 1 else T("plus %d health checks") % nh)
+            ink.para(self.m, y, said, 13, t["muted"], self.left - 40, 3, False)
 
     def head_paint(self, ink, r, e, st):
         t = ink.t
@@ -568,6 +576,9 @@ class Phosphor(Base):
 
     _beg = False
 
+    def top_of(self, board):                # a Beginner has no key hint: no empty line kept for it
+        return 8 if board.ctx.get("beg") else self.top
+
     def _tx(self):
         return words_w(14, True, "mono", True, 140) + 10 if self._beg else 76
 
@@ -598,12 +609,12 @@ class Phosphor(Base):
                 ink.tx(r.x() - 6, y + 4, ">", 14, t["accent"], True, "mono")
         elif e["sev"] == "INFO":
             fg = t["muted"]
-        tag = "[!]" if e["sev"] == "DANGER" else "[?]" if e["sev"] == "WARNING" else "[i]"
+        tag = "[!!]" if e["sev"] == "DANGER" else "[!]" if e["sev"] == "WARNING" else "[i]"
         if self._beg:                        # a plain word, not a list number and a bracket code
             ink.tx(r.x(), y + 4, (T("Seen") if e["ack"] else wordof(e)).upper(), 14, fg, True, "mono", w=self._tx() - 10)
         else:
             ink.tx(r.x(), y + 4, "%02d" % e.get("num", e["n"]), 14, fg, False, "mono", num=True)
-            ink.tx(r.x() + 34, y + 4, tag, 14, fg, True, "mono")
+            ink.tx(r.x() + 34, y + 4, tag, 14, fg if st.sel or e["sev"] == "INFO" else t["danger"] if e["sev"] == "DANGER" else t["warn"], True, "mono")
         title = e["title"]
         ink.tx(r.right(), y + 4, e["when"], 14, fg if st.sel else t["muted"], False, "mono", align="r", num=True)
         if s:

@@ -132,6 +132,8 @@ class DetailCard(QtWidgets.QFrame):
             self.setMinimumHeight(0); self.setMaximumHeight(16777215)
         else:
             self.setMinimumWidth(0); self.setMaximumWidth(16777215)
+            if place == "inline":            # a sheet's fixed height from the last look must not hold the opened card
+                self.setMinimumHeight(0); self.setMaximumHeight(16777215)
         if grid is self._grid:
             return
         self._grid = grid
@@ -171,7 +173,9 @@ class DetailCard(QtWidgets.QFrame):
         if h <= 0:
             return
         fixed = self.foot.heightForWidth(max(200, self.width() - 4)) + 16      # margins, gaps and the note's foot margin
-        if h + fixed > self.height() and self.height() > 100:
+        if self.place == "bottom" and self.height() < h + fixed <= int(.5 * self.view.height()):
+            self.setFixedHeight(h + fixed)      # the words settled taller than measured: the sheet grows before any are dropped
+        elif h + fixed > self.height() and self.height() > 100:
             seen.setVisible(False); self._spread(True); self.lay.invalidate()   # the steps take its column: fewer lines
             h = self.lay.totalHeightForWidth(w)
         self._room(h, fixed)
@@ -223,7 +227,7 @@ class DetailCard(QtWidgets.QFrame):
         pad = eng.card_metrics(st)["pad"] if eng else 16
         pad = max(pad, 14)
         self.lay.setContentsMargins(pad, 6 if short else pad, pad, 2 if short else 6)
-        self.lay.setVerticalSpacing(2 if short else 8)
+        self.lay.setVerticalSpacing(12 if st == "Blueprint" else 2 if short else 8)      # Blueprint rules between title and cells: 6 px each side
         self.foot.setContentsMargins(pad, 2 if short else 4, pad, 4 if short else 8); self.under.setContentsMargins(pad, 0, pad, 8)
 
     def paint_rules(self, sheet):
@@ -361,7 +365,9 @@ class DetailCard(QtWidgets.QFrame):
     def show_entry(self, e, steps, meaning, seen, act, ackd):
         self.key = e["key"]
         self.sev.setText(T({"DANGER": "Check this", "WARNING": "Worth a look", "INFO": "Good to know"}[e["sev"]]) + "  ·  " + e["ago"])
-        sure = T("How sure: %s") % T(e["conf"]) if e["conf"] else ""
+        # said once: not above a "What was seen" that says how sure the identification is; a Beginner gets no grade
+        sure = T("How sure: %s") % T(e["conf"]) if e["conf"] and not self.view.win.beginner_mode \
+            and "How sure MiniWireshark" not in (seen or "") else ""
         if self.place == "bottom" and sure:          # a sheet is short: one line, not two
             self.sev.setText(self.sev.text() + "  ·  " + sure)
         self.title.setText(e["title"])
@@ -406,7 +412,7 @@ class AlertsView(QtTab):
     name = "alerts"
     page_head = True
 
-    SEVS = (("All", "All"), ("DANGER", "Check this"), ("WARNING", "Worth a look"), ("INFO", "Good to know"))
+    SEVS = (("All", "All severities"), ("DANGER", "Check this"), ("WARNING", "Worth a look"), ("INFO", "Good to know"))
 
     def build(self):
         lay = QtWidgets.QVBoxLayout(self)
@@ -428,7 +434,7 @@ class AlertsView(QtTab):
         fl.addWidget(self.q)
         self.inv = QtWidgets.QPushButton(T("Investigate…")); self.inv.setEnabled(False); self.inv.setToolTip(T(CLASSIC))
         self.inv.hide()                              # not wired yet: it lives in the More menu, not as a dead button in the bar
-        self.review = QtWidgets.QPushButton(T("Newest warning")); self.review.setToolTip(T("Go to the newest warning you have not seen"))
+        self.review = QtWidgets.QPushButton(T("Go to newest")); self.review.setToolTip(T("Go to the newest warning you have not seen"))
         self.review.clicked.connect(self._review); fl.addWidget(self.review)
         self.ackb = QtWidgets.QPushButton(T("Mark as seen")); self.ackb.clicked.connect(self._acknowledge); fl.addWidget(self.ackb)
         self.details = QtWidgets.QPushButton(T("Details")); self.details.clicked.connect(self._open); fl.addWidget(self.details)
@@ -444,7 +450,7 @@ class AlertsView(QtTab):
         self.list.setContextMenuPolicy(Qt.CustomContextMenu)
         self.list.customContextMenuRequested.connect(lambda pos: self._more_menu().exec(self.list.viewport().mapToGlobal(pos)))
         bl.addWidget(self.list, 1)
-        self.card = DetailCard(self); bl.addWidget(self.card, 0)
+        self.card = DetailCard(self); bl.addWidget(self.card, 0); bl.addStretch(0)         # takes what a short list and its sheet leave
         self.card.setContentsMargins(0, 0, 0, 0)
         self.split = bl; self._place = "right"
         lay.addWidget(body, 1)
@@ -605,6 +611,7 @@ class AlertsView(QtTab):
         st = self.win.overall_status()
         beg = bool(self.win.beginner_mode)
         self.bar.set_beginner(beg)
+        sys.modules["mw_qt_tabs_devices"].menu_arrow(self.more, T("More"))
         self._narrow_bar()
         self.review.setEnabled(bool(serious))
         sig = (tuple((d["key"], d["when"], d["count"], d["ack"]) for d in rows), frozenset(self._open_groups), beg,
@@ -688,7 +695,7 @@ class AlertsView(QtTab):
             place = "bottom"                    # never a hidden drawer: what it means and what to do stay on the page
         skins = sys.modules.get("mw_qt_tabs_net_alerts_skins")
         if skins is not None:
-            skins.ROW_BUTTONS = place == "inline" or not st
+            skins.ROW_BUTTONS = place == "inline"       # Legacy too: the pane holds them (fed-C-10)
         card = self.card
         if place != self._place:
             self._place = place
@@ -698,7 +705,7 @@ class AlertsView(QtTab):
             if place == "inline":
                 card.setParent(self.list.viewport()); self.list.inline = card
             else:
-                card.setParent(self.body); self.split.addWidget(card, 0)
+                card.setParent(self.body); self.split.insertWidget(1, card, 0)
             prev = self.list
             for b in (card.primary, card.ackb, card.copy, card.more):
                 QtWidgets.QWidget.setTabOrder(prev, b); prev = b
@@ -751,12 +758,15 @@ class AlertsView(QtTab):
             if full > cap:
                 card.arrange("bottom", st, True); card.set_margins(True)
                 full = card.needed(self.width())
-            if full > cap:                  # capped: the evidence may go, what it means and what to do never are cut
-                full = max(card.needed(self.width(), False, False), min(card.needed(self.width(), False), cap))
+            if full > cap:                  # the disclaimer steps aside; the evidence may take up to half the page (hal-B-R2-03)
+                whole = card.needed(self.width(), False)
+                full = whole if whole <= int(.5 * self.height()) else max(card.needed(self.width(), False, False), min(whole, cap))
             card.setFixedHeight(max(120, full))
         else:
             card.set_margins()
         self.list.relayout()
+        # a sheet follows a short list instead of standing at the foot of an empty page (fed-A-R2-05)
+        self.list.setMaximumHeight(max(320, self.list.total + 4) if self._place == "bottom" else 16777215)
         card.fit_text()
         if self._place == "inline":
             self.list._reveal()

@@ -36849,7 +36849,7 @@ Red tick and bar: an open alert ¦ Trait et barre rouges : une alerte ouverte �
 Thicker line = more data ¦ Trait plus épais = plus de données ¦ Línea más gruesa = más datos
 Red box = open alert ¦ Cadre rouge = alerte ouverte ¦ Recuadro rojo = alerta abierta
 Inner or outer ring means nothing ¦ Cercle intérieur ou extérieur : sans signification ¦ El anillo interior o exterior no significa nada
-Show seen ¦ Afficher les alertes vues ¦ Ver las vistas
+Show seen ¦ Alertes vues ¦ Ver las vistas
 Newest warning ¦ Dernière alerte ¦ Último aviso
 Go to the newest warning you have not seen ¦ Aller au dernier avertissement que vous n'avez pas vu ¦ Ir al último aviso que no ha visto
 Already seen ¦ Déjà vu ¦ Ya visto
@@ -37051,6 +37051,9 @@ Never checked ¦ Jamais vérifié ¦ Nunca comprobado
 Peaks above %s are cut off ¦ Les pics au-dessus de %s sont coupés ¦ Los picos por encima de %s se recortan
 %d more devices are listed on the Devices page. ¦ %d autres appareils figurent dans la page Appareils. ¦ Otros %d dispositivos aparecen en la página Dispositivos.
 full bar = %s ¦ barre pleine = %s ¦ barra llena = %s
+Full meter = busiest host (%s). ¦ Vu-mètre plein = hôte le plus actif (%s). ¦ Medidor lleno = equipo más activo (%s).
+has an open alert ¦ a une alerte ouverte ¦ tiene una alerta abierta
+full bar = %s, square-root scale ¦ barre pleine = %s, échelle en racine carrée ¦ barra llena = %s, escala de raíz cuadrada
 (off the scale) ¦ (hors échelle) ¦ (fuera de escala)
 Was fine at the last check ¦ Était bien lors de la dernière vérification ¦ Estaba bien en la última comprobación
 visits, log scale ¦ visites, échelle logarithmique ¦ visitas, escala logarítmica
@@ -37122,6 +37125,11 @@ Show background messages ¦ Afficher les messages de fond ¦ Mostrar los mensaje
 Name or word ¦ Nom ou mot ¦ Nombre o palabra
 HISTORY ¦ HISTORIQUE ¦ HISTORIAL
 Packets over time (tallest bar: %d packets in %s) ¦ Paquets au fil du temps (barre la plus haute : %d paquets en %s) ¦ Paquetes en el tiempo (barra más alta: %d paquetes en %s)
+Full bar = busiest site (%d visits). ¦ Barre pleine = site le plus visité (%d visites). ¦ Barra llena = sitio más visitado (%d visitas).
+Full bar = busiest site (contacted %d times). ¦ Barre pleine = site le plus contacté (%d fois). ¦ Barra llena = sitio más contactado (%d veces).
+Busiest devices are larger and joined by a thicker line. ¦ Les appareils les plus actifs sont plus gros et reliés par un trait plus épais. ¦ Los dispositivos más activos son más grandes y se unen con una línea más gruesa.
+Go to newest ¦ Voir la dernière ¦ Ir a la última
+All severities ¦ Toutes gravités ¦ Toda gravedad
 """
 
 I18N = {"fr": {}, "es": {}}

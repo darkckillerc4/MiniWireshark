@@ -3063,7 +3063,7 @@ def m2c_alert_checks(win):
         elif cp.x() < lp.x() + v.list.width() - 2:
             fail(f"{style} alerts: the detail is not a pane at the right")
         words = [b.text() for b in (v.ackb, v.review, card.ackb)]
-        if words[0] != mw.translate_text("Mark as seen") or words[1] != mw.translate_text("Newest warning") \
+        if words[0] != mw.translate_text("Mark as seen") or words[1] != mw.translate_text("Go to newest") \
                 or words[2] not in (mw.translate_text("Mark as seen"), mw.translate_text("Seen")):
             fail(f"{style} alerts: the buttons read {words}")
 
@@ -5034,6 +5034,508 @@ def n4_look(win, style, theme, ux, beg=False):
     mw.set_modern("Modern" if style else "Legacy", style or "Sleek"); win.apply_style(); win.set_beginner(beg); pump(150)
 
 
+def n7_map_live(win):
+    """uxp-A-R2-01: the Map redraws when only the bytes or only the alerts change."""
+    n4_look(win, "Sleek", "Light", [])
+    win.resize(1440, 900); win.goto("map"); pump(600)
+    v = win.tabs["map"]; c = v.canvas
+    v.refresh()
+    key = c.nodes[0]["key"]; d = win.model.registry.by_key[key]
+    was_w = next(n["w"] for n in c.nodes if n["key"] == key)
+    d.bytes_down = (d.bytes_down or 0) + 50_000_000
+    v.refresh()
+    if next(n["w"] for n in c.nodes if n["key"] == key) == was_w:
+        fail("map: a device moved 50 MB and the drawing kept its old figure")
+    al = [a for a in win.model.alerts.alerts.values() if a.severity in ("WARNING", "DANGER")]
+    if not al:
+        fail("map: the demo has no open alert to test with")
+        return
+    was = [bool(getattr(a, "acknowledged", False)) for a in al]
+    try:
+        for val in (True, False):
+            for a in al:
+                a.acknowledged = val
+            v.refresh()
+            red = any(n["alert"] for n in c.nodes)
+            if red == val:
+                fail(f"map: alerts {'seen' if val else 'open'}, yet {'a device is' if red else 'no device is'} marked red")
+    finally:
+        for a, w_ in zip(al, was):
+            a.acknowledged = w_
+        v.refresh()
+
+
+def _n7_boxes(win, view, idx, width=1200):
+    """The rectangles row `idx` of a list view fills when painted 1200 px wide, and the texts it writes."""
+    import mw_qt_tabs_lists_paint as L
+    import mw_qt_tabs_devices as devs
+    spec = devs.spec_of(view.kind); eng = L.E(); style = devs.look()[1]
+    d = view.rows_now[idx]; boxes, said = [], []
+    orig, origt = eng.box, eng.text
+
+    def box(p, r, *a, **k):
+        boxes.append((QtCore.QRectF(r), str(a[0] if a else k.get("fill"))))
+        return orig(p, r, *a, **k)
+
+    def text(p, x, y, s_, *a, **k):
+        said.append(str(s_))
+        return origt(p, x, y, s_, *a, **k)
+    img = QtGui.QImage(width, spec.h, QtGui.QImage.Format_ARGB32); p = QtGui.QPainter(img)
+    eng.box, eng.text = box, text
+    try:
+        spec.paint(p, QtCore.QRectF(0, 0, width, spec.h), d, idx, view._vmax, False, eng.palette(style, False), False, style)
+    finally:
+        eng.box, eng.text = orig, origt; p.end()
+    return boxes, said
+
+
+def n7_share_bars(win):
+    """dvz-C-04, dvz-C-R2-01: a bar beside a share is that share long; dvz-C-R2-03, dvz-B-R2-10: never "0%" for some data."""
+    import mw_qt_tabs_devices as devs
+    import mw_qt_tabs_net_map as maps
+    n4_look(win, "Phosphor", "Dark", [])
+    win.resize(1440, 900); win.goto("devices"); pump(500)
+    v = win.tabs["devices"]
+    boxes, said = _n7_boxes(win, v, 0)
+    d = v.rows_now[0]; part = (d["up"] + d["down"]) / d["_sum"]
+    ink = str(qa.load_style_engine().palette("Phosphor", False)["text"])
+    cells = [b for b in boxes if abs(b[0].height() - 15) < .1]
+    if cells:
+        n = len({round(b[0].x()) for b in cells})
+        lit = sum(b[0].width() for b in cells if b[1] == ink) / cells[0][0].width()
+        if abs(lit / n - part) > 1.5 / n:
+            fail(f"Phosphor/devices: {lit / n:.0%} of the busiest device's bar is lit beside {part:.0%}")
+    else:
+        fail("Phosphor/devices: no share cells seen")
+    if devs.pct(1, 1000) == "0%":
+        fail("devices: a share of 0.1% is written 0%")
+    n4_look(win, "Root", "Dark", [])
+    win.resize(1440, 900); win.goto("map"); pump(600)
+    v = win.tabs["map"]; m = maps.get("Root")
+    got = []
+    board = sys.modules["mw_qt_tabs_net_a0board"]
+    orect = board.Ink.rect
+
+    def rect(self, r, fill, *a, **k):
+        if abs(r.height() - 8) < .1 and fill:
+            got.append(r.width())
+        return orect(self, r, fill, *a, **k)
+    board.Ink.rect = rect
+    try:
+        v.canvas.grab()
+    finally:
+        board.Ink.rect = orect
+    tot = sum(n["w"] for n in v.canvas.nodes) or 1
+    want = sorted(n["w"] / tot * m.cols()[4] for n in v.canvas.nodes if n["w"] / tot * m.cols()[4] > 4)
+    have = sorted(w for w in got if w > 4)
+    if not have or abs(have[-1] - want[-1]) > 2:
+        fail(f"Root/map: the longest share bar is {have[-1] if have else 0:.0f} px for a share of {want[-1]:.0f} px")
+
+
+def n7_share_closes(win):
+    """hal-A-R2-01, hal-B-R2-04, dvz-A-R2-01, dvz-C-R2-02, uxp-C-R2-01: the figures a share band prints add up to the whole:
+    no part is dropped or left without a name, whatever the height."""
+    import types
+    import mw_qt_tabs_devices as devs
+    eng = qa.load_style_engine()
+    names = ["photocloud.example", "streamflix.example", "familychat.example", "news.example.org", "example.org", "example.net",
+             "weathernow.example", "dailynews.example", "updates.example"]
+    rows = [dict(name=nm, cls="", ip="This computer", up=0, down=0, req=v) for nm, v in zip(names, (40, 33, 31, 25, 19, 17, 12, 8, 5))]
+    for style, theme, *ux in LOOKS:
+        if theme != LOOKS[[x[0] for x in LOOKS].index(style)][1]:
+            continue                                     # one mode: the figures do not depend on the palette
+        n4_look(win, style, theme, ux)
+        band = devs.ShareBand(types.SimpleNamespace(kind="website", rows_now=rows, win=win))
+        for w, h in ((1400, 90), (1400, 120), (1400, 180), (1400, 260), (1400, 420), (760, 130), (760, 300)):
+            band.resize(w, h)
+            said, orig = [], eng.text
+
+            def text(p, x, y, s_, *a, **k):
+                said.append(str(s_))
+                return orig(p, x, y, s_, *a, **k)
+            eng.text = text
+            try:
+                band.grab()
+            finally:
+                eng.text = orig
+            figs = [s_ for s_ in said if re.search(r"\d\s?%", s_)]
+            if style in ("Atlas", "Scope"):               # their 0..100 scale is not a figure of any part
+                figs = [s_ for s_ in figs if not re.fullmatch(r"(0|25|50|75|100)%", s_)]
+            if style.startswith("Signal") and figs:
+                figs = [s_ for s_ in figs if not re.fullmatch(r"(<1|\d+)%", s_)]      # the big numeral says the first entry again
+            if not figs:
+                continue                                  # nothing drawn: no unnamed part either
+            total_ = sum(int(m) for s_ in figs for m in re.findall(r"(?<![<\d])(\d+)\s?%", s_))
+            if not 95 <= total_ <= 105 or any(re.search(r"^\d+ (more|de plus|más)$", s_) for s_ in said):
+                fail(f"{style or 'Legacy'}/share {w}x{h}: the parts named add to {total_}%: {figs}")
+        band.deleteLater()
+
+
+def n7_menu_arrows(win):
+    """uns-A-R2-01, uns-A-R2-03: a menu button shows one arrow: Qt's own, or a typed one where Qt's is hidden."""
+    for style, theme, *ux in LOOKS:
+        n4_look(win, style, theme, ux)
+        for view, attr in (("map", "view_btn"), ("alerts", "more"), ("websites", "more_menu_btn")):
+            win.resize(1440, 900); win.goto(view); pump(300)
+            b = getattr(win.tabs[view], attr, None)
+            if b is None:
+                continue
+            sheets = app.styleSheet() + win.styleSheet() + b.styleSheet()
+            hidden = bool(re.search(r"(^|[,}/])\s*QPushButton::menu-indicator\s*\{\s*image\s*:\s*none", sheets))
+            typed = "\u25be" in b.text()
+            if typed != hidden:
+                fail(f"{style or 'Legacy'}/{view}: the {b.text()!r} button shows {'two arrows' if typed else 'no arrow'}")
+
+
+def n7_studio_hosts(win):
+    """imp-B-R2-03, dvz-B-R2-02: every Studio host prints its amount, and the head says what a full meter stands for."""
+    import mw_qt_tabs_devices as devs
+    n4_look(win, "Studio", "Dark", [])
+    win.resize(1440, 900); win.goto("remote"); pump(500)
+    v = win.tabs["remote"]; eng = qa.load_style_engine()
+    d = v.rows_now[0]
+    _b, said = _n7_boxes(win, v, 0, 340)
+    fig = eng.fmt_size(d.get("v", d["up"] + d["down"]))
+    if fig not in said:
+        fail(f"Studio/remote: the busiest host's card does not print {fig}: {said}")
+    spec = devs.spec_of("remote")
+    if not spec.head or not v.cols.isVisibleTo(v):
+        fail("Studio/remote: no caption says what a full meter stands for")
+
+
+def n7_alert_evidence(win):
+    """hal-B-R2-03: at 1024x700 every alert's card keeps "What was seen"."""
+    for style, theme, *ux in LOOKS:
+        n4_look(win, style, theme, ux)
+        win.resize(1024, 700); win.goto("dash"); pump(60); win.goto("alerts"); pump(500)
+        v = win.tabs["alerts"]
+        for e in [c[1] for c in v.list.cells if c[1]["kind"] == "row"]:
+            a = win.model.alerts.alerts.get(e["key"])
+            if a is None or not (a.observed or "").strip():
+                continue
+            v.list.cur, v.list.sel = e["key"], {e["key"]}; v._picked = True; v._sel_changed(); pump(250)
+            if not v.card.parts["seen"].isVisibleTo(v):
+                fail(f"{style or 'Legacy'}/1024/alerts: {e['title'][:40]!r} has no \"What was seen\" "
+                     f"(card {v.card.height()} of {v.height()}, needs {v.card.needed(v.width(), False)}, list {v.list.viewport().height()}, {v.card.place}, rows {[round(r.height()) for r, x in v.list.cells if x.get('key') == e['key']]})")
+                break
+
+
+def n7_scope_dials(win):
+    """brutal-R2-04: every Scope device dial is on screen at 1024, also under a filter row that wrapped (fr)."""
+    n4_look(win, "Scope", "Dark", [])
+    was = mw.CURRENT_LOCALE
+    for lang in ("en", "fr"):
+        mw.set_locale(lang)
+        for h in (690, 700):
+            win.resize(1024, h); win.goto("dash"); pump(60); win.goto("devices"); pump(600)
+            v = win.tabs["devices"]; lv = v.list; n = lv.model().rowCount()
+            room = lv.viewport().height() + lv.viewportMargins().bottom()
+            hid = [i for i in range(n) if lv.visualRect(lv.model().index(i, 0)).bottom() > room + 2]
+            if hid:
+                fail(f"Scope/1024x{h}/devices: {len(hid)} of {n} dials are out of sight ({v.cell.width()}x{v.cell.height()} in {room})")
+    mw.set_locale(was)
+
+
+def n7_map_room(win):
+    """sizes-17: on a 2560 screen the Swiss and Root maps grow with the room."""
+    for style, theme, *ux in LOOKS:
+        if style not in ("Swiss", "Root"):
+            continue
+        n4_look(win, style, theme, ux)
+        win.resize(2560, 1440); win.goto("map"); pump(600)
+        v = win.tabs["map"]; v._sig = None; v.refresh(); pump(500)
+        h = v.scroll.viewport().height()
+        low = max((n["y"] for n in v.canvas.nodes), default=0)
+        if low < h * .36:
+            fail("%s/2560/map: the drawing stays in the top of the page (%d of %d)" % (style, low, h))
+    win.resize(1440, 900)
+
+
+def n7_painted_words(win):
+    """uxp-C-R2-06/10, uxp-C-R2-05, hal-C-16, imp: what three looks paint: alert marks, Phosphor's website columns, Root's legend and red."""
+    from mw_qt_tabs_net_a0board import Ink
+    seen = []
+    orig = Ink.tx
+
+    def tx(self, x, y, s, px=14, col=None, *a, **kw):
+        seen.append((str(s), qa.QColor(col).name() if col and hasattr(qa, "QColor") else str(col)))
+        return orig(self, x, y, s, px, col, *a, **kw)
+    Ink.tx = tx
+    try:
+        n4_look(win, "Phosphor", "Dark", [])
+        win.resize(1440, 900); win.goto("alerts"); pump(700); win.tabs["alerts"].grab()
+        if any(s == "[?]" for s, _c in seen):
+            fail("Phosphor/alerts: 'Worth a look' is marked [?], which reads as unknown")
+        n4_look(win, "Root", "Dark", [], True)
+        del seen[:]
+        win.goto("map"); pump(600); win.tabs["map"].canvas.grab()
+        if any(s.startswith(("Alert an ", "Open alerts")) for s, _c in seen):
+            fail("Root/map Beginner: the legend defines a word with itself, or lists the marked rows twice")
+        n4_look(win, "Root", "Dark", [])
+        del seen[:]
+        win.goto("health"); pump(700); win.tabs["health"].grab()
+        red = str(qa.load_style_engine().palette("Root", True)["accent"]).lower()
+        bad = [s for s, c in seen if (s.startswith("-- ") or s.startswith("$ ")) and str(c).lower() == red]
+        if bad:
+            fail(f"Root/health: red section captions {bad[:2]}")
+        elif not any(s.startswith("-- ") for s, _c in seen):
+            fail("Root/health: no section caption was painted (the check sees nothing)")
+    finally:
+        Ink.tx = orig
+
+
+def n7_short_column(win):
+    """uns-A-R2-09, imp-B-R2-04, dvz-B-R2-07: Swiss alerts' count is explained at 1024 es; Studio's strips line up and no
+    second row of tiles hides a cable at 1024."""
+    from mw_qt_tabs_net_a0board import Ink
+    seen = []
+    orig_para = Ink.para
+
+    def para(self, x, y, s, *a, **kw):
+        h = orig_para(self, x, y, s, *a, **kw)
+        seen.append((str(s), y + h, self.p.device().height()))
+        return h
+    Ink.para = para
+    was = mw.CURRENT_LOCALE
+    try:
+        mw.set_locale("es" if was == "en" else was)     # the language the pages were built in
+        n4_look(win, "Swiss", "Light", [])
+        win.resize(1024, 700); win.goto("alerts"); pump(900); del seen[:]
+        b = win.tabs["alerts"].list; b.viewport().repaint(); pump(100)
+        hit = [(y, H) for s, y, H in seen if qa.T("1 health check") in s or qa.T("plus 1 health check") in s]
+        if not hit or hit[-1][0] > b.viewport().height():
+            fail(f"Swiss/1024x700/alerts es: the health check in the big count is not explained on screen ({hit[-1:]})")
+        n4_look(win, "Studio", "Dark", [])
+        win.resize(1024, 700); win.goto("map"); pump(600)
+        v = win.tabs["map"]; v._sig = None; v.refresh()
+        rows = {round(n["y"]) for n in v.canvas.nodes}
+        if len(v.canvas.nodes) <= 7 and len(rows) > 1:
+            fail(f"Studio/1024/map: {len(v.canvas.nodes)} devices in {len(rows)} rows, cables run behind tiles")
+    finally:
+        Ink.para = orig_para
+        mw.set_locale(was)
+    # imp-B-R2-04: every Studio strip prints its share on one baseline; imp-B-R2-07: a Scope Beginner keeps the bars
+    import mw_qt_tabs_lists_paint as L1
+    import mw_qt_tabs_lists_paint2 as L2
+    st_ = L1.E()
+    put2, line = L2.put, st_.hline
+    ys, lines = set(), []
+
+    def p2(p, x, y, s, *a, **kw):
+        if str(s).endswith("%"):
+            ys.add(round(y))
+        return put2(p, x, y, s, *a, **kw)
+    L2.put = p2
+    try:
+        n4_look(win, "Studio", "Dark", [])
+        win.resize(1024, 700); win.goto("devices"); pump(600)
+        win.tabs["devices"].grab()
+        if len(ys) != 1:
+            fail(f"Studio/1024/devices: the shares sit on {len(ys)} baselines {sorted(ys)}")
+    finally:
+        L2.put = put2
+    st_.hline = lambda *a, **kw: (lines.append(len(a) > 5 and a[5] == 2), line(*a, **kw))[1]
+    try:
+        n4_look(win, "Scope", "Dark", [], True)
+        win.resize(1440, 900); win.goto("websites"); pump(600); del lines[:]
+        win.tabs["websites"].grab()
+        if sum(lines) < 3:
+            fail("Scope/beginner/websites: the list has no bars")
+    finally:
+        st_.hline = line
+        win.set_beginner(False)
+
+
+def n7_named_marks(win):
+    """dvz-A-R2-02/03/04/08, uns-A-08, uns-A-R2-05: every bar and line says what it measures, a value stands once, and
+    the usual state is not marked."""
+    import mw_qt_tabs_lists_paint as L1
+    import mw_qt_tabs_lists_paint2 as L2
+    st_ = L1.E()
+    text, box, dot, put2 = st_.text, st_.box, st_.dot, L2.put
+    said, boxes, dots = [], [], []
+    st_.text = lambda p, x, y, s, *a, **kw: (said.append(str(s)), text(p, x, y, s, *a, **kw))[1]
+    st_.box = lambda p, r, *a, **kw: (boxes.append(r[3] if isinstance(r, tuple) else r.height()), box(p, r, *a, **kw))[1]
+    st_.dot = lambda *a, **kw: (dots.append(1), dot(*a, **kw))[1]
+    L2.put = lambda p, x, y, s, *a, **kw: (said.append(str(s)), put2(p, x, y, s, *a, **kw))[1]
+
+    def look_at(style, tab, w=1440):
+        n4_look(win, style, "Dark" if style == "Scope" else "Light", [])
+        win.resize(w, 900); win.goto(tab); pump(600)
+        v = win.tabs[tab]
+        del said[:], boxes[:], dots[:]
+        (v.canvas if tab == "map" else v).grab()
+        return " | ".join(said)
+    try:
+        if qa.T("Full bar = busiest site (%d visits).").split("(")[0] not in look_at("Sleek", "websites"):
+            fail("Sleek/websites: the bar under each site is not named")
+        if re.search(r"\d+ visits by", look_at("Swiss", "websites")):
+            fail("Swiss/websites: the visit count is printed twice on a row")
+        for style in ("Atlas", "Signal / Voltage", "Scope"):
+            s = look_at(style, "map")
+            if qa.T("Thicker line = more data") not in s:
+                fail(f"{style}/map: line weight has no key")
+            if style == "Atlas" and not re.search(r"\d\s(B|kB|MB|o|ko|Mo)\b", s):
+                fail("Atlas/map: no amount beside any device")
+        if "closer" in look_at("Sleek", "map"):
+            fail("Sleek/map: the caption claims distance ranks devices; a stretched ellipse does not")
+        look_at("Sleek", "devices")
+        if dots:
+            fail(f"Sleek/devices: {len(dots)} status dots though every device is in the usual state")
+        look_at("Signal / Voltage", "connections")
+        if 22 in boxes:
+            fail("Signal/connections: the usual state Open is boxed on every row")
+    finally:
+        st_.text, st_.box, st_.dot, L2.put = text, box, dot, put2
+
+
+def n7_health_words(win):
+    """fed-B-38, uns-B-R2-07, uns-B-20, hal-B-13, uxp-B-R2-03, uxp-A-13, uns-C-R2-02: no state word that repeats its
+    heading, no capital headings in Fiber and Studio, no meter before anything ran, a button that looks like one when off."""
+    from mw_qt_tabs_net_a0board import Ink
+    import mw_qt_tabs_net_health_skins as HS
+    said = []
+    orig = Ink.tx
+    Ink.tx = lambda self, x, y, s, *a, **kw: (said.append(str(s)), orig(self, x, y, s, *a, **kw))[1]
+    try:
+        for style in ("Fiber", "Studio", "Atlas", "Scope"):
+            n4_look(win, style, "Light" if style == "Atlas" else "Dark", [])
+            win.resize(1440, 900); win.goto("health"); pump(600)
+            v = win.tabs["health"]; del said[:]; v.list.viewport().grab()
+            bad = sorted({s for s in said if s.lower() in ("fine", "not checked", "not checked yet")})
+            if bad:
+                fail(f"{style}/health: a state word repeats its group heading: {bad}")
+            if style in ("Fiber", "Studio") and any(s.startswith(("NEEDS ", "FINE (", "NOT CHECKED")) for s in said):
+                fail(f"{style}/health: the group headings are in capitals, the Alerts ones are not")
+        for style in ("Atlas", "Swiss"):
+            n4_look(win, style, "Light", [])
+            win.goto("health"); pump(400)
+            v = win.tabs["health"]; b = v.run
+            img = b.grab().toImage()
+            if not b.isEnabled() and len({img.pixelColor(img.width() // 2, y).name() for y in (0, 1, img.height() // 4)}) < 2:
+                fail(f"{style}/health: the disabled Run checks now has no edge")
+        if HS.Fiber().rh({"kind": "group"}, 800, None) < 60:
+            fail("Fiber/health: the folded Fine row sits inside Needs attention with no break")
+        t = HS.Fiber(); t._tally = ["unknown"] * 15; t._first = "x"
+
+        class R:
+            def right(self):
+                return 900
+        if t.rule_end(None, R(), {"title": "y"}, 0) != 900:
+            fail("health: tally")
+        t._first = "y"
+        r = QtCore.QRectF(0, 0, 900, 30)
+        if t.rule_end(None, r, {"title": "y"}, 0) != r.right():
+            fail("health: fifteen empty boxes are drawn before any check ran")
+    except AttributeError as e:
+        fail(f"health: fifteen empty boxes are drawn before any check ran ({e})")
+    finally:
+        Ink.tx = orig
+    n4_look(win, "", "Light", ["Old"])
+    win.resize(1440, 900); win.goto("health"); pump(500)
+    n = win.tabs["health"].note
+    if n.text() and n.height() > n.fontMetrics().height() * 1.6:
+        fail("Legacy/health: the sentence beside Run checks now breaks with room to spare")
+
+
+def n7_alert_said_once(win):
+    """hal-A-R2-03, fed-A-R2-05, fed-C-10, fed-C-R2-05, uns-B-24, uxp-A-R2-04, uns-B-R2-06: the sheet says each thing
+    once and follows its list; the severity filter names itself."""
+    import mw_qt_tabs_net_alerts_skins as AS
+    n4_look(win, "Sleek", "Light", [])
+    win.resize(1440, 900); win.goto("alerts"); pump(700)
+    v = win.tabs["alerts"]
+    if "How sure" in v.card.sure.text() and "How sure MiniWireshark" in v.card.seen.text():
+        fail("Sleek/alerts: how sure is said twice on one card")
+    if v.sev.itemText(0) == "All" or v.review.text() == "Newest warning":
+        fail("alerts: the filter says only All, the button only Newest warning")
+    n4_look(win, "Sleek", "Light", [], True)
+    win.goto("alerts"); pump(600)
+    if v.card.sure.text():
+        fail("alerts: a Beginner reads a confidence grade")
+    n4_look(win, "", "Light", ["Old"])
+    win.resize(1440, 900); win.goto("alerts"); pump(600)
+    if AS.ROW_BUTTONS:
+        fail("Legacy/alerts: rows repeat the buttons the pane beside them holds")
+    n4_look(win, "Signal / Voltage", "Light", [])
+    win.resize(2560, 1440); win.goto("alerts"); pump(800)
+    gap = v.card.mapTo(v, v.card.rect().topLeft()).y() - v.list.mapTo(v, v.list.rect().topLeft()).y() - max(320, v.list.total)
+    if gap > 40:
+        fail(f"Signal/2560/alerts: {gap} px of nothing between the list and its sheet")
+    if "Phosphor" in AS.SKINS:
+        class B:
+            ctx = dict(beg=True)
+        if AS.SKINS["Phosphor"]().top_of(B()) > 16:
+            fail("Phosphor/beginner/alerts: an empty hint line is kept above the list")
+    n4_look(win, "Blueprint", "Light", [])
+    win.resize(1024, 700); win.goto("alerts"); pump(700)
+    if v.card.lay.verticalSpacing() < 10:
+        fail("Blueprint/alerts: the title touches the rule under it")
+    win.set_beginner(False)
+
+
+def n7_room_and_repeats(win):
+    """fed-A-48, fed-B-55, fed-B-R2-07, uns-B-R2-02, uns-C-05, uns-C-R2-02/04, uxp-C-R2-09."""
+    import mw_qt_tabs_lists_paint as L1
+    import mw_qt_tabs_lists_paint2 as L2
+    import mw_qt_tabs_net_map as NM
+    st_ = L1.E()
+    text, put2, put1 = st_.text, L2.put, L1.put
+    said = []
+    st_.text = lambda p, x, y, s, *a, **kw: (said.append(str(s)), text(p, x, y, s, *a, **kw))[1]
+    L2.put = lambda p, x, y, s, *a, **kw: (said.append(str(s)), put2(p, x, y, s, *a, **kw))[1]
+    L1.put = lambda p, x, y, s, *a, **kw: (said.append(str(s)), put1(p, x, y, s, *a, **kw))[1]
+
+    def look_at(style, tab, w=1440, h=900, beg=False):
+        n4_look(win, style, "Light" if style in ("", "Sleek") else "Dark", ["Old"] if not style else [], beg)
+        win.resize(w, h); win.goto(tab); pump(700)
+        del said[:]
+        win.tabs[tab].grab()
+        return said
+    try:
+        if qa.T("Purpose") not in look_at("Fiber", "connections"):
+            fail("Fiber/connections: no column heads")
+        if any(re.match(r"(Connections|Open) \d", s.split("   |")[0]) for s in look_at("Scope", "connections")):
+            fail("Scope/connections: the readout repeats the counts in the page head")
+        if any("websites, contacted" in s for s in look_at("Root", "websites", beg=True)):
+            fail("Root/beginner/websites: the counts are said again under the table")
+        win.set_beginner(False)
+        if any(" \u00b7 192.168." in s for s in look_at("Phosphor", "devices", 2560, 1440)):
+            fail("Phosphor/devices: the share block repeats kind and address")
+        s = look_at("Root", "devices", 1024, 690)
+        if qa.T("Kind").upper() not in s:
+            fail("Root/1024/devices: the kind is dropped while the total is said twice")
+        look_at("", "hosts" if "hosts" in win.tabs else "remote")
+        n = win.tabs["hosts" if "hosts" in win.tabs else "remote"].geo_note
+        if n.width() < n.fontMetrics().horizontalAdvance(n.text()):
+            fail("Legacy/hosts: the lookup sentence breaks with room to spare")
+        m = NM.Studio(); m.place([dict(key=str(i), label="d", w=1, kind="iot") for i in range(6)], 1600, 1100)
+        if m.TH > 160 * m.k:
+            fail("Studio/map: tiles taller than their rows, the cards stand mostly empty on a large canvas")
+        n4_look(win, "Sleek", "Light", [])
+        win.resize(1024, 700); win.goto("map"); pump(700)
+        c = win.tabs["map"].canvas
+        cx = c.width() / 2 - NM.Sleek.PW / 2 * (c.width() >= 980)
+        for nd in c.nodes:
+            if nd["y"] < c.height() / 2 - 60 and abs(nd["x"] - cx) < 40 and nd.get("label_y", 1e9) > nd["y"]:
+                fail("Sleek/map: the link to the top device runs through its name")
+    finally:
+        st_.text, L2.put, L1.put = text, put2, put1
+        win.set_beginner(False)
+
+
+N7_CHECKS = [n7_room_and_repeats, n7_alert_said_once, n7_health_words, n7_named_marks, n7_short_column, n7_painted_words, n7_map_room, n7_map_live, n7_share_bars, n7_share_closes, n7_menu_arrows, n7_studio_hosts, n7_alert_evidence, n7_scope_dials]
+
+
+def n7_checks(win):
+    for f in N7_CHECKS:
+        if not os.environ.get("MW_N7_PICK") or f.__name__ in os.environ["MW_N7_PICK"].split(","):
+            try:
+                f(win)
+            except Exception as e:                   # noqa: BLE001
+                fail(f"{f.__name__} raised {e!r}")
+
+
 def n4_connections(win):
     """usr-adv-14/16: the search box shows its whole hint; Status and Sort never leave one of them alone on a line;
     Classic's Purpose cell keeps "not encrypted" when it has to cut."""
@@ -5190,6 +5692,11 @@ def check(win):
         n6_checks(win)
         app.quit()
         return
+    if os.environ.get("MW_N7_ONLY"):
+        pump(int(float(os.environ.get("MW_SETTLE", "0")) * 1000))
+        n7_checks(win)
+        app.quit()
+        return
     if os.environ.get("MW_N4_ONLY"):
         pump(int(float(os.environ.get("MW_SETTLE", "0")) * 1000))
         for f in N4_CHECKS:
@@ -5331,6 +5838,7 @@ def check(win):
     n6_checks(win)
     for f in N2_CHECKS:
         f(win)
+    n7_checks(win)
     pump(int(float(os.environ.get("MW_SETTLE", "0")) * 1000))      # the demo's late device (45 s) joins before any look is judged: the 7-tile Map is the tight one
     for style, theme, *ux in LOOKS:
         cfg.set("appearance.ux", ux[0] if ux else "Old")

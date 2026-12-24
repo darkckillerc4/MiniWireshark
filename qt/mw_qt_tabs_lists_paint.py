@@ -75,11 +75,17 @@ def part_of(v, mx):
 
 
 def share(d, vmax):
-    """A bar's length: linear, the busiest device is a full bar, so lengths are honest (a 4% floor keeps a quiet device visible; the header says 'full bar = busiest')."""
+    """A bar's length: linear, the busiest device is a full bar. No floor in the value: each painter keeps a tick of a few px."""
     v = total(d)
     if v <= 0 or vmax <= 0:
         return 0
-    return max(.04, min(1.0, v / vmax))
+    return min(1.0, v / vmax)
+
+
+def pct(v, whole):
+    """A share as written everywhere: never "0%" for something that is not nothing."""
+    part = v / whole if whole else 0
+    return "<1%" if 0 < part < .005 else "%d%%" % round(100 * part)
 
 
 def news(d):
@@ -349,7 +355,7 @@ def _avatar(p, cx, cy_, rad, d, t, dot=True):
 def sleek_device(p, r, d, i, vmax, sel, t, dark, st):
     e = E(); x, y, w, h = r.x() + 6, r.y() + 4, r.width() - 12, r.height() - 8
     _card(p, x, y, w, h, sel, t, dark)
-    _avatar(p, x + 34, y + h / 2, 18, d, t)
+    _avatar(p, x + 34, y + h / 2, 18, d, t, dot=not (d["active"] and on(d)))
     fn, f = e.font(st, 15, True), e.font(st, 13)
     ex = news(d)
     nw = w * .34
@@ -359,7 +365,7 @@ def sleek_device(p, r, d, i, vmax, sel, t, dark, st):
         chip(p, x + 66 + a + 10, top + 10, e.T_(ex), e.font(st, 12), t["warn"], t["warn_bg"], radius=9)
     sub = " · ".join(s for s in (sub_of(d, "device"), d["ip"]) if s)
     put(p, x + 66, top + 33, sub, f, t["muted"], w=nw)
-    bx, bw = x + w * .56, w * .24
+    bx, bw = x + w * .44, w * .38
     e.box(p, QRectF(bx, y + h / 2 - 3, bw, 6), t["border"], radius=3)
     e.box(p, QRectF(bx, y + h / 2 - 3, max(6, bw * share(d, vmax)), 6), t["s1"], radius=3)
     put(p, x + w - 20, cy(QRectF(x, y, w, h), 14), e.fmt_size(total(d)), e.num_font(st, 14, True), t["text"], "r")
@@ -381,17 +387,15 @@ def scale_head(lane):
 def sleek_website(p, r, d, i, vmax, sel, t, dark, st):
     e = E(); x, y, w, h = r.x() + 6, r.y() + 6, r.width() - 12, r.height() - 12
     _card(p, x, y, w, h, sel, t, dark)
-    e.box(p, QRectF(x + 16, y + 16, 40, 40), e.C(t["accent"], .12), radius=12)
-    put(p, x + 36, y + 24, ini(d), e.font(st, 20, True), t["accent"], "c")
-    fn, f = e.font(st, 15, True), e.font(st, 13)
+    fn, f = e.font(st, 15, True), e.font(st, 13)          # no letter tile: four sites can share a letter (uns-A-09)
     size_w = tw(e.fmt_size(d["down"]), e.num_font(st, 13)) if d["active"] else tw(e.T_("Not encrypted"), e.font(st, 12)) + 20
     name, line = d["name"], visited(d)
     nm, _s, tail = name.partition("  \u00b7 ")
-    if tail and tw(name, fn) > w - 70 - size_w - 28:         # "site.example" whole; its "2 addresses" opens line two
+    if tail and tw(name, fn) > w - 16 - size_w - 28:         # "site.example" whole; its "2 addresses" opens line two
         name, line = nm, tail + " \u00b7 " + line
-    put(p, x + 70, y + 16, name, fn, t["text"], w=w - 70 - size_w - 28)
-    for k, part in enumerate(e.wrap(who_fit(line, f, 2 * (w - 86) - 60), f, w - 86, 2)):     # who used it, on two lines
-        put(p, x + 70, y + 38 + 18 * k, part, f, t["muted"], w=w - 86)
+    put(p, x + 16, y + 16, name, fn, t["text"], w=w - 16 - size_w - 28)
+    for k, part in enumerate(e.wrap(who_fit(line, f, 2 * (w - 32) - 60), f, w - 32, 2)):     # who used it, on two lines
+        put(p, x + 16, y + 38 + 18 * k, part, f, t["muted"], w=w - 32)
     by = y + h - 22
     e.box(p, QRectF(x + 16, by, w - 32, 4), t["border"], radius=2)
     e.box(p, QRectF(x + 16, by, max(4, (w - 32) * share(d, vmax)), 4), t["s1"], radius=2)
@@ -399,6 +403,13 @@ def sleek_website(p, r, d, i, vmax, sel, t, dark, st):
         chip(p, x + w - 16, y + 12, e.T_("Not encrypted"), e.font(st, 12), t["warn"], t["warn_bg"], right=True)
     else:
         put(p, x + w - 16, y + 16, e.fmt_size(d["down"]), e.num_font(st, 13), t["muted"], "r")
+
+
+def sleek_website_head(p, w, h, ctx):
+    """The bar is the visits, not the data in the corner: say so, with what a full one stands for."""
+    e = E(); t = ctx["t"]; st = ctx["st"]
+    said = "Full bar = busiest site (contacted %d times)." if BEG else "Full bar = busiest site (%d visits)."
+    e.text(p, 22, h / 2 - 8, e.T_(said) % ctx["vmax"], e.font(st, 12), t["muted"], raw=True)
 
 
 def sleek_flow(p, r, d, i, vmax, sel, t, dark, st):
@@ -492,8 +503,10 @@ def signal_row(kind):
                 bad = (not d["active"]) or (kind == "flow" and d["status"] and not d["active"])
                 code = s
                 col = t["warn"] if bad else (t["good"] if (kind != "flow" or d.get("open")) and not d.get("idle") else t["muted"])
-                bw = tw(code, fm) + 14
-                e.box(p, QRectF(xx, r.y() + r.height() / 2 - 11, bw, 22), None, col, 1.5)
+                if kind == "flow" and d.get("open") and not bad:         # the usual state of a connection: no box
+                    col = t["muted"]
+                else:
+                    e.box(p, QRectF(xx, r.y() + r.height() / 2 - 11, tw(code, fm) + 14, 22), None, col, 1.5)
                 put(p, xx + 7, cy(r, 13), code, fm, col, w=cw)
             elif cid == "times":                        # one flap plate per number, its digits together, one hinge across
                 num = s.split()[0] if s and s != "once" else "1"
@@ -501,7 +514,8 @@ def signal_row(kind):
                 plate = QRectF(xx - bw, r.y() + r.height() / 2 - 11, bw, 22)
                 e.box(p, plate, t["text"])
                 put(p, plate.center().x(), cy(r, 14), num, fn, t["bg"], "c")
-                e.hline(p, plate.x(), plate.right(), plate.center().y() + .5, t["bg"], 1, .4)
+                for hx in (plate.x(), plate.right() - 2):          # the hinge: two notches, clear of the digits
+                    e.box(p, QRectF(hx, plate.center().y() - .5, 2, 2), t["bg"])
             elif cid == "name":
                 put(p, xx, y, short_name(s, f, cw - 12), f, t["text"], w=cw - 12)
             elif cid in ("how", "kind"):
@@ -679,6 +693,20 @@ def scope_device(p, r, d, i, vmax, sel, t, dark, st):
     e = E(); x, y, w, h = r.x() + 4, r.y() + 4, r.width() - 8, r.height() - 8
     e.box(p, QRectF(x, y, w, h), t["surf"], t["accent"] if sel else t["border"], 2 if sel else 1)
     f = e.font(st, 13, role="mono")
+    if h < 150:                                   # a short page: a small dial at the left, the words beside it
+        rad = min(34, (h - 30) / 2)
+        _arc(p, x + 16 + rad, y + h / 2, rad, share(d, vmax), t, st, width=5)
+        tx = x + 2 * rad + 36; tw_ = x + w - 8 - tx
+        fnm = e.font(st, 13, True, role="mono")
+        lines = e.wrap(d["name"], fnm, tw_, 2) if h >= 92 else [d["name"]]
+        top = y + h / 2 - (len(lines) * 17 + 34) / 2
+        for k, s_ in enumerate(lines):
+            put(p, tx, top + 17 * k, s_, fnm, t["text"], w=tw_)
+        top += 17 * len(lines)
+        put(p, tx, top, e.fmt_size(total(d)), e.num_font(st, 15, True, role="mono"), t["text"], w=tw_)
+        put(p, tx, top + 18, d["ip"], f, t["muted"], w=tw_)
+        e.box(p, QRectF(x + 8, y + 8, 7, 7), (t["good"] if on(d) else t["muted"]) if d["active"] else t["warn"])
+        return
     rad = min(w * .30, (h - 76) / 2 + 6)
     gx, gy = x + w / 2, y + 22 + rad + 8
     _arc(p, gx, gy, rad, share(d, vmax), t, st)
@@ -697,20 +725,15 @@ def scope_foot(p, w, h, ctx):
     e = E(); t = ctx["t"]; st = ctx["st"]; f = e.font(st, 12, role="mono")
     e.box(p, QRectF(0, 4, w, h - 8), t["surf"], t["border"], 1)
     rows = ctx["rows"]; kind = ctx["kind"]
-    on = sum(1 for d in rows if d["active"] and not d.get("idle")); n = len(rows)
-    lab = dict(device=("Devices", "Online", "Peak"), website=("Websites", "Secure", "Peak"),
-               flow=("Connections", "Open", "Peak"), remote=("Hosts", "", "Peak"))[kind]
     pk = e.fmt_size(max([total(d) for d in rows] + [0])) if kind != "website" else "%d" % max([total(d) for d in rows] + [0])
-    parts = ["%s %d" % (e.T_(lab[0]), n)]
-    idle = bool(rows) and rows[0].get("idle") and kind in ("device", "flow")
-    if idle:                                            # nothing is online "now": say how old the reading is
-        parts.append(ctx.get("stale") or e.T_("Last seen"))
-    elif lab[1]:
-        parts.append("%s %d" % (open_word(sum(1 for d in rows if d.get("open"))) if lab[1] == "Open" else e.T_(lab[1]), sum(1 for d in rows if (d.get("open") if kind == "flow" else d["active"])) if kind == "flow" else on))
+    parts = []                                          # the page head has the counts: only the scale is new here (uns-B-R2-02)
+    if bool(rows) and rows[0].get("idle") and kind in ("device", "flow"):
+        parts.append(ctx.get("stale") or e.T_("Last seen"))      # nothing is online "now": say how old the reading is
+    idle = bool(parts)
     if kind == "flow":                                  # what a full bar stands for: the busiest connection
-        parts.append(e.T_("full bar = %s") % e.fmt_size(max(ctx["vmax"], 1)))
+        parts.append(e.T_("full bar = %s, square-root scale") % e.fmt_size(max(ctx["vmax"], 1)))
     elif not idle:
-        parts.append("%s %s" % (e.T_(lab[2]), pk))
+        parts.append("%s %s" % (e.T_("Peak"), pk))
     e.text(p, 16, h / 2 - 8, "   |   ".join(parts), f, t["text"], raw=True)
 
 
@@ -758,11 +781,7 @@ def scope_website(p, r, d, i, vmax, sel, t, dark, st):
         e.box(p, r, e.C(t["accent"], .12))
     x0, x1 = r.x() + 16 + w * .26, r.right() - 130           # 130: the value ("60 visits") keeps clear of the marker
     top = scope_top(vmax)
-    if BEG:                                             # one chart only (the share bar below): here just the name and the visits
-        put(p, r.x() + 16, cy(r, 13), d["name"], f, t["text"], w=w * .6)
-        put(p, r.right() - 16, cy(r, 13), d["pair"][1] if d.get("pair") else "", e.num_font(st, 13, role="mono"), t["text"], "r")
-        return
-    for k in range(5):
+    for k in range(5 if not BEG else 0):                # a Beginner keeps the traces, without the numbered grid
         e.vline(p, x0 + (x1 - x0) * k / 4, r.y(), r.bottom(), t["text"], 1, .12, [1, 3])
     put(p, r.x() + 16, cy(r, 13), d["name"], f, t["text"], w=w * .26 - 14)
     v = max(total(d), 1)
@@ -783,7 +802,7 @@ def scope_flow(p, r, d, i, vmax, sel, t, dark, st):
     put(p, r.x() + 16, cy(r, 13), d["name"], f, t["text"], w=w * .23)
     cx = r.x() + w * .48; half = w * .06            # the bars end before the next column begins
     e.vline(p, cx, r.y() + 3, r.bottom() - 3, t["text"], 1, .4)
-    wd = lambda b: max(2, half * min(1, b / vmax)) if b and vmax else 0      # linear, as the key says; 2 px so little is not none
+    wd = lambda b: max(2, half * min(1, b / vmax) ** .5) if b and vmax else 0      # square root, as the key says: one huge link would flatten the rest
     e.box(p, QRectF(cx - wd(d["down"]), cyy - 4, wd(d["down"]), 8), t["s1"])
     e.box(p, QRectF(cx, cyy - 4, wd(d["up"]), 8), t["s2"])
     put(p, r.x() + w * .25 + 8, cy(r, 13), d["ip"], f, t["muted"], w=cx - half - 8 - (r.x() + w * .25 + 8))
@@ -898,6 +917,16 @@ def fiber_flow(p, r, d, i, vmax, sel, t, dark, st):
     put(p, r.right() - 20, cy(r, 13), (e.T_(d["status"]) if not d["active"] else sub_of(d, "flow")), e.font(st, 12), t["warn"] if not d["active"] else t["muted"], "r", pw, raw=False)
 
 
+def fiber_flow_head(p, w, h, ctx):
+    """What stands where on a link: nothing else says that the second figure is how long it has been open (fed-B-R2-07)."""
+    e = E(); t = ctx["t"]; st = ctx["st"]; f = e.font(st, 12, True); pw = max(170, w * .18)
+    a1, b0 = w * .21, w * .46
+    put(p, 32, h - 20, e.T_("Device"), f, t["muted"])
+    put(p, (a1 + b0) / 2, h - 20, e.T_("Data") + " \u00b7 " + e.T_("Open for"), f, t["muted"], "c", b0 - a1)
+    put(p, b0 + 12, h - 20, e.T_("Website"), f, t["muted"])
+    put(p, w - 20, h - 20, e.T_("Purpose"), f, t["muted"], "r", pw)
+
+
 def fiber_remote(p, r, d, i, vmax, sel, t, dark, st):
     """A vertical path: a spine down the left, a node and a branch to each host."""
     e = E(); w = r.width(); cyy = r.y() + r.height() / 2; sx = r.x() + 26
@@ -917,8 +946,8 @@ def fiber_remote(p, r, d, i, vmax, sel, t, dark, st):
 
 
 def register():
-    reg("Sleek", "device", Spec("rows", 64, sleek_device, head=(26, scale_head(lambda w: (6 + (w - 12) * .56, (w - 12) * .24, w - 26)))))
-    reg("Sleek", "website", Spec("tiles", 114, sleek_website, w=330))
+    reg("Sleek", "device", Spec("rows", 64, sleek_device, head=(26, scale_head(lambda w: (6 + (w - 12) * .44, (w - 12) * .38, w - 26)))))
+    reg("Sleek", "website", Spec("tiles", 114, sleek_website, w=330, head=(26, sleek_website_head)))
     reg("Sleek", "flow", Spec("rows", 56, sleek_flow, head=(26, sleek_flow_head)))
     reg("Sleek", "remote", Spec("tiles", 88, sleek_remote, w=300))
     for k, h in (("device", 36), ("website", 36), ("flow", 36), ("remote", 36)):
@@ -933,7 +962,7 @@ def register():
     reg("Scope", "remote", Spec("tiles", 92, scope_remote, w=230, head=(26, scope_head), foot=(32, scope_foot)))
     reg("Fiber", "device", Spec("rows", 68, fiber_device, head=(26, scale_head(lambda w: (w * .36 + 6, w - 110 - w * .36 - 12, w - 24)))))
     reg("Fiber", "website", Spec("rows", 44, fiber_website))
-    reg("Fiber", "flow", Spec("rows", 52, fiber_flow))
+    reg("Fiber", "flow", Spec("rows", 52, fiber_flow, head=(26, fiber_flow_head)))
     reg("Fiber", "remote", Spec("rows", 60, fiber_remote))
     p2 = sys.modules.get("mw_qt_tabs_lists_paint2")
     if p2 is not None:

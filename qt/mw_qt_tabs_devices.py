@@ -57,6 +57,19 @@ def _registries():
     return (m.ROW_PAINTERS, m.CELL_PAINTERS) if m else ({}, {})
 
 
+# looks whose sheet hides Qt's menu arrow, and Atlas, whose flat text button has it painted over the last letter
+TYPED_ARROW = ("Swiss", "Atlas", "Root", "Phosphor")
+
+
+def menu_arrow(b, word):
+    """One arrow on a button that opens a menu: typed where Qt's own is hidden or lands on the word, else Qt's alone."""
+    typed = look()[1] in TYPED_ARROW
+    text = word + (" \u25be" if typed else "")
+    if b.text() != text or bool(b.styleSheet()) != typed:
+        b.setText(text)
+        b.setStyleSheet("QPushButton::menu-indicator { image: none; width: 0; }" if typed else "")
+
+
 class SearchBox(QtWidgets.QLineEdit):
     """A search field wide enough for its own hint, whatever padding the style gives it (usr-adv-14)."""
     def sizeHint(self):
@@ -122,6 +135,8 @@ class ShareBand(QtWidgets.QWidget):
         subs = {d["name"]: (eng.T_("Used by") + " " + d["ip"] if o.kind == "website" and d.get("ip") and d["ip"] != "\u2014" else
                             " \u00b7 ".join(x for x in (eng.T_(d["cls"]) if d.get("cls") else "", d.get("ip", "") if o.kind != "website" else "") if x))
                 for d in rows}
+        if o.kind == "device" and k in ("Phosphor", "Root"):     # both are columns of the table right above (uns-C-R2-04)
+            subs = dict.fromkeys(subs, "")
         p = QtGui.QPainter(self)
         p.setRenderHint(QtGui.QPainter.Antialiasing); p.setRenderHint(QtGui.QPainter.TextAntialiasing)
         p.setClipRect(self.rect())
@@ -130,7 +145,7 @@ class ShareBand(QtWidgets.QWidget):
         sys.modules["mw_qt_tabs_lists_paint"].BEG = bool(getattr(o.win, "beginner_mode", False))
         try:
             W, Hh = self.width(), self.height()
-            ctx = dict(kind=o.kind, p=p, e=eng, k=k, t=t, W=W, H=Hh, x0=8, w=W - 16, tot=share_rows(tot), n_all=len(tot), whole=whole, top=max([v for _n, v in tot] + [1]), subs=subs,
+            ctx = dict(kind=o.kind, p=p, e=eng, k=k, t=t, W=W, H=Hh, x0=8, w=W - 16, tot=share_rows(tot), all=tot, n_all=len(tot), whole=whole, top=max([v for _n, v in tot] + [1]), subs=subs,
                        f=eng.font(k, 13), fb=eng.font(k, 13, True), fm=eng.font(k, 12, role="mono"),
                        val=lambda v: (eng.fmt_size(v) if o.kind != "website" else sys.modules["mw_qt_tabs_lists_paint"].visits(v)),
                        cols=[t["accent"], t["text"], t["muted"], eng.C(t["muted"], .6), eng.C(t["muted"], .4), eng.C(t["muted"], .3)])
@@ -146,8 +161,17 @@ class ShareBand(QtWidgets.QWidget):
             p.end()
 
 
+def _fold(c, room):
+    """The parts the form can NAME: at most `room`, the tail summed in "Other (n)", so the bar and its key close at 100%.
+    False when not even two can be named: then nothing is drawn, never a bar with unnamed parts."""
+    if room < min(2, len(c["all"])):
+        return False
+    c["tot"] = share_rows(c["all"], min(6, room))
+    return True
+
+
 def pct(v, whole):
-    return "%d%%" % round(100 * v / whole)
+    return paint_mod().pct(v, whole)
 
 
 def _head(c, title, y=8, upper=False, mono=False, left=8):
@@ -180,6 +204,20 @@ def _value_room(c):
 def form_sleek(c, title):
     """A card: a rounded pill split by share, one chip per row under it."""
     e, p, t = c["e"], c["p"], c["t"]
+    fm = QtGui.QFontMetricsF(c["f"])
+
+    def chip_step(n, v):                 # a long name must not run under the next dot
+        return max(190, 16 + fm.horizontalAdvance("%s  %s" % (e.fit(n, c["f"], 150), pct(v, c["whole"]))) + 24)
+    if c["H"] >= 170:
+        room = int((c["H"] - 84 - 7) // 32)
+    else:
+        room = 0
+        for k_ in range(min(4, len(c["all"])), 1, -1) if c["H"] >= 112 else ():
+            if 20 + sum(chip_step(*nv) for nv in share_rows(c["all"], k_)) - 24 <= c["W"] - 10:
+                room = k_
+                break
+    if not _fold(c, room):
+        return
     e.box(p, QtCore.QRectF(0, 4, c["W"], c["H"] - 8), t["raised"] if "raised" in t else t["surf"], t["border"], 1, radius=12)
     _head(c, title, 16, left=20); c["x0"] = 20; c["w"] = c["W"] - 40
     _segments(c, 46, 18, radius=9, gap=3)
@@ -199,20 +237,36 @@ def form_sleek(c, title):
             y += pitch
     elif c["H"] >= 112:
         x = 20
-        fm = QtGui.QFontMetricsF(c["f"])
-        for i, (n, v) in enumerate(c["tot"][:4]):
+        for i, (n, v) in enumerate(c["tot"]):
             s = "%s  %s" % (e.fit(n, c["f"], 150), pct(v, c["whole"]))
-            step = max(190, 16 + fm.horizontalAdvance(s) + 24)     # a long name must not run under the next dot
-            if x + step > c["W"] - 10:
-                break
+            step = chip_step(n, v)
             e.box(p, QtCore.QRectF(x, 84, 10, 10), c["cols"][i], radius=5)
             e.text(p, x + 16, 79, s, c["f"], t["muted"], raw=True)
             x += step
 
 
 def form_signal(c, title):
-    """Typographic: the biggest share as a large numeral, hairline segments, a ranked line of the rest."""
+    """Typographic: the biggest share as a large numeral, hairline segments, a key that wraps under them."""
     e, p, t = c["e"], c["p"], c["t"]
+    fm = QtGui.QFontMetricsF(c["f"])
+
+    def key(rows):                       # each entry: its swatch, then its words; a narrow page wraps, never clips one
+        out, x, y = [], 8, 78
+        for i, (n, v) in enumerate(rows):
+            s = "%s  %s" % (e.fit(n, c["f"], 190), pct(v, c["whole"]))
+            wd = 18 + fm.horizontalAdvance(s)
+            if x > 8 and x + wd > c["W"] - 8:
+                x, y = 8, y + 22
+            out.append((x, y, i, s))
+            x += wd + 32
+        return out
+    room = 0
+    for k_ in range(min(6, len(c["all"])), 1, -1) if c["H"] >= 112 else ():
+        if key(share_rows(c["all"], k_))[-1][1] + 20 <= c["H"]:
+            room = k_
+            break
+    if not _fold(c, room):
+        return
     n0, v0 = c["tot"][0]
     big = e.num_font(c["k"], 40, True)
     e.text(p, 8, 4, pct(v0, c["whole"]), big, t["accent"], raw=True)
@@ -220,34 +274,40 @@ def form_signal(c, title):
     e.text(p, tx, 12, e.fit(n0, c["fb"], c["W"] - tx - 260), c["fb"], t["text"], raw=True)
     e.text(p, tx, 34, title, c["f"], t["muted"], raw=True)
     e.text(p, c["x0"] + c["w"], 12, c["val"](c["whole"]), c["f"], t["muted"], "r", raw=True)
-    if c["H"] >= 90:
-        _segments(c, 62, 4, gap=1)
-    if c["H"] >= 112:
-        x, y = 8, 78                    # each entry as wide as its words; a narrow page wraps, never clips one
-        fm = QtGui.QFontMetricsF(c["f"])
-        for i, (n, v) in enumerate(c["tot"][:4]):
-            s = "%02d  %s  %s" % (i + 1, e.fit(n, c["f"], 190), pct(v, c["whole"]))
-            wd = fm.horizontalAdvance(s)
-            if x > 8 and x + wd > c["W"] - 8:
-                x, y = 8, y + 22
-            if y + 20 > c["H"]:
-                break
-            e.text(p, x, y, s, c["f"], t["muted"], raw=True)
-            x += max(300 if c["W"] >= 1216 else 0, wd + 32)
+    _segments(c, 60, 8, gap=2)
+    for x, y, i, s in key(c["tot"]):
+        e.box(p, QtCore.QRectF(x, y + 4, 10, 10), c["cols"][i])
+        e.text(p, x + 18, y, s, c["f"], t["muted"], raw=True)
 
 
 def form_atlas(c, title):
     """A survey plate: a ruled scale 0-100 with hatched, outlined plots between ticks."""
     e, p, t = c["e"], c["p"], c["t"]
+    y = 38
+    keyed = c["H"] >= y + 80                   # room for the key under the scale: number each plot there, else name it inside
+    if keyed:
+        fm = QtGui.QFontMetricsF(c["f"])
+        for k_ in range(min(6, len(c["all"])), 0, -1):
+            kx, ky = 0, y + 60
+            for i, (n, v) in enumerate(share_rows(c["all"], k_)):
+                wd = fm.horizontalAdvance("%d  %s %s" % (i + 1, n, pct(v, c["whole"])))
+                if kx + wd > c["w"] and kx > 0:
+                    kx, ky = 0, ky + 18
+                kx += wd + 24
+            if ky + 16 <= c["H"]:
+                break
+        if not _fold(c, k_):
+            return
+    else:
+        return
     _head(c, title.upper(), 8, mono=False)
-    y = 38; e.hline(p, c["x0"], c["x0"] + c["w"], y + 34, t["text"], 1)
+    e.hline(p, c["x0"], c["x0"] + c["w"], y + 34, t["text"], 1)
     for i in range(0, 101, 10):
         x = c["x0"] + c["w"] * i / 100
         e.vline(p, x, y + (28 if i % 50 else 24), y + 34, t["text"], 1)
         if i % 25 == 0 and c["H"] >= 90:
             e.text(p, x, y + 38, "%d%%" % i, c["f"], t["muted"], "c" if 0 < i < 100 else ("l" if i == 0 else "r"), raw=True)
     x = c["x0"]; key = []
-    keyed = c["H"] >= y + 80                   # room for the key under the scale: number each plot there, else name it inside
     for i, (n, v) in enumerate(c["tot"]):
         ww = c["w"] * v / c["whole"]
         if ww < 1:
@@ -282,51 +342,77 @@ def form_atlas(c, title):
 def form_scope(c, title):
     """A graticule: one 100% bar on a 0-100 scale, each row a labelled segment (scale ticks every quarter)."""
     e, p, t = c["e"], c["p"], c["t"]
+    fm_ = QtGui.QFontMetricsF(c["fm"])
+    host_fit = sys.modules["mw_qt_tabs_lists_paint"].host_fit
+    w = c["w"]
+    bh = 34 if c["H"] >= 110 else 22
+    ay = 34 + bh + 4
+
+    def narrow(nm, v):
+        return not (w * v / c["whole"] > 60 and fm_.horizontalAdvance("%s  %s" % (pct(v, c["whole"]), nm)) <= w * v / c["whole"] - 14)
+
+    def key(rows):                       # a key only for the segments too narrow to name themselves
+        out, kx, ky = [], 8, ay + 32
+        for i, (nm, v) in enumerate(rows):
+            if not narrow(nm, v):
+                continue
+            s = "%d  %s  %s" % (i + 1, pct(v, c["whole"]), e.fit(host_fit(nm, c["fm"], 190), c["fm"], 190))
+            sw_ = fm_.horizontalAdvance(s) + 38
+            if kx > 8 and kx + sw_ > 8 + w:
+                kx, ky = 8, ky + 20
+            out.append((kx, ky, i, s))
+            kx += sw_
+        return out
+    for room in range(min(6, len(c["all"])), 1, -1):
+        rows = share_rows(c["all"], room)
+        k_ = key(rows)
+        if not any(narrow(*nv) for nv in rows) or (c["H"] >= 130 and k_[-1][1] + 16 <= c["H"]):
+            break
+    else:
+        room = 0
+    if not _fold(c, room):
+        return
     e.text(p, 8, 6, title.upper(), c["fm"], t["muted"], raw=True)
     e.text(p, c["x0"] + c["w"], 6, c["val"](c["whole"]), c["fm"], t["text"], "r", raw=True)
-    x0, w = 8, c["w"]
-    bh = 34 if c["H"] >= 110 else 22
+    x0 = 8
     y = 34
+    shade = (.7, .5, .36, .24, .15, .08)
     e.box(p, QtCore.QRectF(x0, y, w, bh), t["surf"], t["border"], 1)
     x = x0
     for i, (nm, v) in enumerate(c["tot"]):
         ww = w * v / c["whole"]
         if ww < 1:
             continue
-        a = .55 if i == 0 else .32 if i == 1 else .2
-        e.box(p, QtCore.QRectF(x + 1, y + 1, max(1, ww - 2), bh - 2), e.C(t["accent"], a), t["accent"], 1)
+        e.box(p, QtCore.QRectF(x + 1, y + 1, max(1, ww - 2), bh - 2), e.C(t["accent"], shade[i] * .8), t["accent"], 1)
         lab = "%s  %s" % (pct(v, c["whole"]), nm)
-        if ww > 60:                                  # the whole label or just the per cent (the key below names it): never a cut name
-            whole_ok = QtGui.QFontMetricsF(c["fm"]).horizontalAdvance(lab) <= ww - 14
-            e.text(p, x + 8, y + bh / 2 - 8, lab if whole_ok else pct(v, c["whole"]), c["fm"], t["text"], raw=True)
+        if not narrow(nm, v):
+            e.text(p, x + 8, y + bh / 2 - 8, lab, c["fm"], t["text"], raw=True)
+        elif ww > fm_.horizontalAdvance(str(i + 1)) + 8:     # its number, as the key below lists it
+            e.text(p, x + ww / 2, y + bh / 2 - 8, str(i + 1), c["fm"], t["text"], "c", raw=True)
         x += ww
-    ay = y + bh + 4                                  # the scale: 0 to 100 per cent of all the visits
-    for i in range(5):
+    for i in range(5):                                   # the scale: 0 to 100 per cent of all the visits
         tx = x0 + w * i / 4
         e.vline(p, tx, ay, ay + 5, t["muted"], 1)
         e.text(p, min(max(tx, x0 + 14), x0 + w - 14), ay + 7, "%d%%" % (i * 25), c["fm"], t["muted"], "c", raw=True)
-    fm_ = QtGui.QFontMetricsF(c["fm"])
-    narrow = lambda nm, v: not (w * v / c["whole"] > 60 and fm_.horizontalAdvance("%s  %s" % (pct(v, c["whole"]), nm)) <= w * v / c["whole"] - 14)
-    if c["H"] >= 130 and any(narrow(_n, v) for _n, v in c["tot"]):   # a key only for the segments too narrow to name themselves
-        ky = ay + 32
-        kx = x0
-        for i, (nm, v) in enumerate(c["tot"]):
-            if not narrow(nm, v):
-                continue
-            s = "%s  %s" % (pct(v, c["whole"]), e.fit(sys.modules["mw_qt_tabs_lists_paint"].host_fit(nm, c["fm"], 190), c["fm"], 190))
-            sw_ = fm_.horizontalAdvance(s) + 38
-            if kx > x0 and kx + sw_ > x0 + w:
-                kx, ky = x0, ky + 20
-            if ky + 16 > c["H"]:
-                break
-            e.box(p, QtCore.QRectF(kx, ky + 4, 10, 10), e.C(t["accent"], .55 if i == 0 else .32 if i == 1 else .2), t["accent"], 1)
-            e.text(p, kx + 16, ky, s, c["fm"], t["muted"], raw=True)
-            kx += sw_
+    for kx, ky, i, s in key(c["tot"]):
+        e.box(p, QtCore.QRectF(kx, ky + 4, 10, 10), e.C(t["accent"], shade[i] * .8), t["accent"], 1)
+        e.text(p, kx + 16, ky, s, c["fm"], t["muted"], raw=True)
 
 
 def form_fiber(c, title):
     """A light path: a glowing rounded line whose joints are the shares."""
     e, p, t = c["e"], c["p"], c["t"]
+    fm = QtGui.QFontMetricsF(c["f"])
+    room = 0
+    for k_ in range(min(6, len(c["all"])), 1, -1) if c["H"] >= 100 else ():
+        rows = share_rows(c["all"], k_)          # a name under each light path needs its own width
+        if all(c["w"] * v / c["whole"] >= fm.horizontalAdvance(pct(v, c["whole"]) + "  " + n[:8]) + 16 for n, v in rows):
+            room = k_
+            break
+    if c["H"] >= 100 and len(c["all"]) > 1:
+        room = max(2, room)
+    if not _fold(c, room):
+        return
     _head(c, title, 8)
     y = 52; x = c["x0"]
     for i, (nm, v) in enumerate(c["tot"]):
@@ -337,7 +423,7 @@ def form_fiber(c, title):
         e.box(p, QtCore.QRectF(x, y - 7, ww - 6, 14), e.C(col, .18), radius=7)
         e.box(p, QtCore.QRectF(x, y - 2, ww - 6, 4), col, radius=2)
         e.box(p, QtCore.QRectF(x + ww - 12, y - 5, 10, 10), col, radius=5)
-        if c["H"] >= 100:
+        if ww >= 40:
             e.text(p, x, y + 16, pct(v, c["whole"]) + "  " + e.fit(nm, c["f"], max(20, ww - 40)), c["f"], t["muted"], raw=True)
         x += ww
 
@@ -352,6 +438,8 @@ def _pitch(c, top, per_min, per_max, foot=8):
 def form_blueprint(c, title):
     """Dimension lines: one per row, witness lines and arrowheads, its share written in a gap of the line, the row's note under it."""
     e, p, t = c["e"], c["p"], c["t"]; ink = t["text"]
+    if not _fold(c, int((c["H"] - 34 - 8) // 40)):
+        return
     _head(c, title, 6)
     fit, pitch = _pitch(c, 34, 40, 68)
     lw = min(230, c["w"] * .26); x0 = 8 + lw + 14; x1 = 8 + c["w"] - 90
@@ -371,7 +459,9 @@ def form_blueprint(c, title):
             p.setPen(Qt.NoPen); p.setBrush(QtGui.QColor(ink))
             p.drawPolygon(QtGui.QPolygonF([QtCore.QPointF(sx, y), QtCore.QPointF(sx + dx * 9, y - 3.5), QtCore.QPointF(sx + dx * 9, y + 3.5)])); p.setBrush(Qt.NoBrush)
         mid = (x0 + xe) / 2
-        e.box(p, QtCore.QRectF(mid - 28, y - 10, 56, 20), t["bg"] if "bg" in t else t["surf"], None)
+        if xe - x0 < 76:                                   # too short to write in: the figure goes past the end tick
+            mid = xe + 30
+        e.box(p, QtCore.QRectF(mid - 24, y - 10, 48, 20), t["bg"] if "bg" in t else t["surf"], None)
         e.text(p, mid, y - 8, pct(v, c["whole"]), c["f"], ink, "c", raw=True)
         e.text(p, c["x0"] + c["w"], y - 8, c["val"](v), c["fm"], t["muted"], "r", raw=True)
 
@@ -379,6 +469,8 @@ def form_blueprint(c, title):
 def form_studio(c, title):
     """A meter bridge: one LED channel strip per row, lit to its percentage of the whole; names and the value in the strip."""
     e, p, t = c["e"], c["p"], c["t"]
+    if not _fold(c, int((c["H"] - 36 - 8) // 34)):
+        return
     _head(c, title, 6)
     fit, pitch = _pitch(c, 36, 34, 58)
     lw = min(340, c["w"] * .3); x0 = 8 + lw + 10; x1 = 8 + c["w"] - 110
@@ -406,6 +498,8 @@ def form_studio(c, title):
 def form_swiss(c, title):
     """Type only: a heavy rule, then the shares as large figures in a grid, names beneath."""
     e, p, t = c["e"], c["p"], c["t"]
+    if not _fold(c, 4 if c["H"] >= 100 else 0):
+        return
     e.hline(p, 8, 8 + c["w"], 6, t["text"], 4)
     e.text(p, 8, 14, title, c["fb"], t["text"], raw=True)
     e.text(p, c["x0"] + c["w"], 14, c["val"](c["whole"]), c["f"], t["muted"], "r", raw=True)
@@ -429,6 +523,8 @@ def form_root(c, title):
     """A shell table: `% [meter] name` lines, a dim `used by` line under each, as many as fit."""
     e, p, t = c["e"], c["p"], c["t"]
     beg = sys.modules["mw_qt_tabs_lists_paint"].BEG              # Beginner: sentences, no shell comment marks
+    if not _fold(c, int((c["H"] - 26 - 8) // 20)):
+        return
     e.text(p, 8, 4, title if beg else "# " + title.lower(), c["fm"], t["muted"], raw=True)
     fm = c["fm"]; fit, pitch = _pitch(c, 26, 20, 70)
     for i, (nm, v) in enumerate(c["tot"][:fit]):
@@ -436,14 +532,14 @@ def form_root(c, title):
         k = int(round(24 * v / c["whole"]))
         if beg:                                  # Beginner: a drawn bar, not "[====....]" characters
             cw = QtGui.QFontMetricsF(fm).horizontalAdvance("M"); bh = QtGui.QFontMetricsF(fm).height()
-            e.text(p, 8, y, "%d%%" % round(100 * v / c["whole"]), fm, t["text"] if i == 0 else t["muted"], raw=True)
+            e.text(p, 8, y, pct(v, c["whole"]), fm, t["text"] if i == 0 else t["muted"], raw=True)
             bx, bw = 8 + cw * 5, cw * 24
             e.box(p, QtCore.QRectF(bx, y + 3, bw, bh - 6), e.C(t["muted"], .25))
             if k:
                 e.box(p, QtCore.QRectF(bx, y + 3, bw * k / 24, bh - 6), t["muted"])
             e.text(p, bx + bw + cw * 2, y, e.fit(nm, fm, max(60, c["w"] - 330)), fm, t["text"] if i == 0 else t["muted"], raw=True)
         else:
-            s = "%3d%% [%s%s] %s" % (round(100 * v / c["whole"]), "=" * k, "." * (24 - k), e.fit(nm, fm, max(60, c["w"] - 330)))
+            s = "%s [%s%s] %s" % (pct(v, c["whole"]).rjust(4), "=" * k, "." * (24 - k), e.fit(nm, fm, max(60, c["w"] - 330)))
             e.text(p, 8, y, s, fm, t["text"] if i == 0 else t["muted"], raw=True)
         e.text(p, c["x0"] + c["w"], y, c["val"](v), fm, t["muted"], "r", raw=True)
         sub = c["subs"].get(nm, "")
@@ -455,6 +551,8 @@ def form_phosphor(c, title):
     """A terminal bar chart: each row a two-line block bar drawn in character cells, lettered, with its share and a note."""
     e, p, t = c["e"], c["p"], c["t"]; fm = c["fm"]
     beg = sys.modules["mw_qt_tabs_lists_paint"].BEG
+    if not _fold(c, int((c["H"] - 32 - 8) // 30)):
+        return
     e.text(p, 8, 6, title.upper() if beg else "> " + title.upper(), fm, t["accent"], raw=True)
     cw = max(1, QtGui.QFontMetricsF(fm).horizontalAdvance("M"))
     fit, pitch = _pitch(c, 32, 30, 84)
@@ -482,20 +580,16 @@ def form_classic(c, title):
     e, p, t = c["e"], c["p"], c["t"]
     if c["kind"] == "device":           # M-074: the Dashboard's bar is relative to the busiest; this one is a share of the total
         title = e.T_("How the data is shared (download + upload)")
+    if not _fold(c, int((c["H"] - 32) // 24)):
+        return
     _head(c, title, 6)
     y = 32; bx = 8 + min(240, c["w"] * .3); bw = max(40, c["w"] - (bx - 8) - _value_room(c))
-    rows = list(c["tot"]); drawn = 0
-    room = int((c["H"] - y) // 24)
-    if c.get("n_all", len(rows)) > room > 0:
-        room -= 1                       # the last line says how many rows are not drawn
-    for n, v in rows[:max(room, 0)]:
+    for n, v in c["tot"]:
         e.text(p, 8, y, e.fit(n, c["f"], bx - 16), c["f"], t["text"], raw=True)
         e.box(p, QtCore.QRectF(bx, y + 5, bw, 8), t["border"])
         e.box(p, QtCore.QRectF(bx, y + 5, max(2, bw * v / c["whole"]), 8), c["cols"][0])
         e.text(p, c["x0"] + c["w"], y, "%s   %s" % (c["val"](v), pct(v, c["whole"])), c["f"], t["muted"], "r", raw=True)
-        y += 24; drawn += 1
-    if drawn and c.get("n_all", drawn) > drawn:
-        e.text(p, 8, y, e.T_("%d more") % (c["n_all"] - drawn), c["f"], t["muted"], raw=True)
+        y += 24
 
 
 FORMS = dict(Sleek=form_sleek, Signal=form_signal, Atlas=form_atlas, Scope=form_scope, Fiber=form_fiber, Blueprint=form_blueprint,
@@ -703,6 +797,8 @@ class RowsView(QtTab):
         for label in labels:
             m.addAction(T("%s: open the classic window") % T(label).rstrip("\u2026."), self.win.open_classic)
         b.setMenu(m); fl.addWidget(b); self.adv.append(b)
+        self.more_menu_btn = b
+        menu_arrow(b, T("More"))
         return b
 
     def tip(self, d):
@@ -757,6 +853,8 @@ class RowsView(QtTab):
                 low, high = (268, 520) if st_ == "Studio" else (164, 320)
                 # the full height, without the strip the row snap may have taken: else the two chase each other for ever
                 full = self.list.viewport().height() + self.list.viewportMargins().bottom()
+                if st_ == "Scope" and rows_ * low > full - 4:
+                    low = 84            # a short page: the dials lie down beside their words, so every device still shows
                 th = int(max(low, min(high, (full - 4) / min(rows_, max(1, int((full - 4) // low))))))     # rows that cannot all show share the height: no blank under them
             elif n_:
                 th = self._fill_rows(spec, -(-n_ // cols))
@@ -811,6 +909,8 @@ class RowsView(QtTab):
         if (k, dark) != self._lk:
             self._lk = (k, dark); self._sig = None
             self._sheet(k)
+            if getattr(self, "more_menu_btn", None):
+                menu_arrow(self.more_menu_btn, T("More"))
         rows = self.rows()
         live = self.win.is_live()
         for d in rows:                     # figures from a stopped session are a last reading, never "active now"

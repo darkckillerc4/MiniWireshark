@@ -32,6 +32,11 @@ def loud(e):
     return e["sev"] in ("danger", "warning")
 
 
+def said(e):
+    """A row prints its state word only where the heading does not already say it: a problem, or an old reading (M-115)."""
+    return loud(e) or bool(e.get("stale"))
+
+
 def col(ink, e):
     return B().sevcol(ink.t, e["sev"])
 
@@ -98,7 +103,7 @@ class Tally:
         cells = getattr(self, "_tally", [])
         cw, gap = 9, 2
         x = r.right() - len(cells) * (cw + gap)
-        if e["title"] != self._first or not cells or x < r.x() + title_w + 40:
+        if e["title"] != self._first or not any(k != "unknown" for k in cells) or x < r.x() + title_w + 40:
             return r.right()
         t = ink.t
         for i, k in enumerate(cells):
@@ -191,16 +196,17 @@ class Atlas(Base):
         ink.hl(r.x(), r.right(), r.bottom() - 4, t["text"], 1.5); ink.hl(r.x(), r.right(), r.bottom() - 1, t["text"], .8)
 
     def row_paint(self, ink, r, e, st):
-        t = ink.t; c = col(ink, e)
+        t = ink.t
         if st.sel:
             ink.rect(r, t["select"], None, 1, 0, .3)
-        w = ink.tw(word(e), 14, True, "serif")
+        w = ink.tw(word(e), 14, True, "serif") if said(e) else 0
         ink.tx(r.x() + 6, r.y() + 6, e["title"], 16, t["text"], loud(e), "serif", w=r.width() - w - 60)
         x0 = r.x() + 12 + ink.tw(e["title"], 16, loud(e), "serif"); x1 = r.right() - w - 30
         if x1 > x0 + 20:
             ink.hl(x0, x1, r.y() + 20, t["muted"], 1.2, None, [1, 4])
         ink.sev(r.right() - w - 26, r.y() + 14, e["sev"], False, 16)
-        ink.tx(r.right() - 4, r.y() + 6, word(e), 14, c if False else t["text"], True, "serif", align="r")
+        if said(e):
+            ink.tx(r.right() - 4, r.y() + 6, word(e), 14, t["text"], True, "serif", align="r")
         dl = self.wrapped(None, e["detail"], 13, r.width() - 20, 3, "serif")
         self.multi(ink, r.x() + 6, r.y() + 30, dl, 13, t["muted"], 18, False, "serif")
         if tail(e):
@@ -212,7 +218,7 @@ class Atlas(Base):
 class Scope(Tally, Base):
     compact_idle = 'card'
     idle_radius = 3
-    """Readout panels. One state chip per card (FINE, or what is wrong): the card says it once, the section title groups it; the
+    """Readout panels. A state chip on a problem only: the section title groups and names the rest; the
     chip is the only lamp, no dial, because nothing here is measured on a continuous range."""
     m, gap, head_h, minw = 14, 8, 24, 260
     idle_minw = 420            # the not-live chips hold whole check names: 3 across, not 5 cut ones
@@ -238,8 +244,8 @@ class Scope(Tally, Base):
 
     @staticmethod
     def _bare(e):
-        """A check that has not run carries no state chip: the section title says so once (a chip on every tile reads as a button)."""
-        return e["sev"] == "unknown"
+        """Only a problem carries a state chip: the section title says "fine" or "not checked" once."""
+        return not loud(e)
 
     def rh(self, e, cw, board):
         dl, hl, tl = self._ls(e, cw)
@@ -254,20 +260,10 @@ class Scope(Tally, Base):
     def row_paint(self, ink, r, e, st):
         t = ink.t; c = col(ink, e)
         ink.rect(r, t["raised"], t["select"] if st.sel else t["border"], 2, 3); ink.rect(r.adjusted(4, 4, -4, -4), None, t["border"], 1)
-        k = e["sev"]
-        labs = (T("Fine").upper(),)
-        if e.get("beg") and k != "unknown":      # a Beginner reads one plain word, not an OK / CHECK / FIX instrument
+        if not self._bare(e):      # only a problem carries a chip: the section title says the rest (M-115)
             wd = word(e).upper(); q = QRectF(r.x() + 14, r.y() + 12, ink.tw(wd, 12, True, "mono") + 20, 22)
-            ink.rect(q, c if loud(e) else None, c, 1, 2)      # only a problem is filled: twelve solid "Fine" chips outshone it
-            ink.tx(q.center().x(), q.y() + 4, wd, 12, t["bg"] if loud(e) else c, True, "mono", align="c")
-        if k != "unknown" and not e.get("beg"):          # one state per card: only the lit word, never three chips (the other two say nothing)
-            lab = word(e).upper() if loud(e) else labs[0]     # "NEEDS ATTENTION", not "FIX": a chip is not a button
-            q = QRectF(r.x() + 14, r.y() + 12, ink.tw(lab, 12, True, "mono") + 20, 22)
-            ink.rect(q, c if loud(e) else None, c, 1, 2)
-            ink.tx(q.center().x(), q.y() + 4, lab, 12, t["bg"] if loud(e) else c, True, "mono", align="c")
-        if k == "unknown" and not self._bare(e):
-            q = QRectF(r.x() + 14, r.y() + 12, min(r.width() - 28, ink.tw(word(e).upper(), 12, False, "mono") + 20), 22)
-            ink.rect(q, None, t["border"], 1, 2); ink.tx(q.center().x(), q.y() + 4, word(e).upper(), 12, t["muted"], False, "mono", align="c")
+            ink.rect(q, c, c, 1, 2)
+            ink.tx(q.center().x(), q.y() + 4, wd, 12, t["bg"], True, "mono", align="c")
         dl, hl, tl = self._ls(e, r.width())
         y = r.y() + 12 + (0 if self._bare(e) else 32)
         for ln in hl:
@@ -302,9 +298,9 @@ class Fiber(Tally, Base):
 
     def rh(self, e, cw, board):
         if e["kind"] == "group":
-            return 48
+            return 64                           # a gap and a rule: the folded row is not part of the group above
         tl, dl, td = self._ls(e, cw)
-        return int(16 + max(20 * len(tl), 20 + 18 * len(dl) + (6 + 18 * len(td) if td else 0)) + 10)
+        return int(16 + max(20 * len(tl), (20 if said(e) else 0) + 18 * len(dl) + (6 + 18 * len(td) if td else 0)) + 10)
 
     def _trunk(self, ink, r, y0=None, y1=None):
         ink.vl(r.x() + 12, r.y() if y0 is None else y0, r.bottom() if y1 is None else y1, ink.t["accent"], 2, .55)
@@ -313,8 +309,8 @@ class Fiber(Tally, Base):
         t = ink.t
         self._trunk(ink, r, r.y() + 16)
         ink.rect(QRectF(r.x() + 6, r.y() + 10, 12, 12), t["accent"], None, 1, 2)             # a section is a square splice box
-        ink.tx(r.x() + self.TX, r.y() + 8, e["title"].upper(), 12, t["accent"], True)
-        self.rule_end(ink, r.adjusted(0, 3, -12, 0), e, self.TX + ink.tw(e["title"].upper(), 12, True))
+        ink.tx(r.x() + self.TX, r.y() + 8, e["title"], 13, t["accent"], True)
+        self.rule_end(ink, r.adjusted(0, 3, -12, 0), e, self.TX + ink.tw(e["title"], 13, True))
 
     def idle_paint(self, ink, r, e, st):
         t = ink.t
@@ -326,7 +322,9 @@ class Fiber(Tally, Base):
     def row_paint(self, ink, r, e, st):
         t = ink.t; c = col(ink, e); x = r.x(); sp = self._split(r.width())
         if e["kind"] == "group":                             # the fine checks, folded into one node on the fibre
-            self._trunk(ink, r, None, None if e["open"] else r.center().y())
+            ink.hl(r.x() + self.TX, r.right(), r.y() + 8, t["accent"], 1, .5)
+            whole, r = r, r.adjusted(0, 16, 0, 0)
+            self._trunk(ink, whole, None, None if e["open"] else r.center().y())
             ink.dot(x + 12, r.center().y(), 11, c, None, .18); ink.dot(x + 12, r.center().y(), 6, c)
             ink.tx(x + self.TX, r.center().y() - 10, e["title"], 15, t["text"], True)
             x2 = x + self.TX + max(sp, ink.tw(e["title"], 15, True) + 24)
@@ -343,8 +341,10 @@ class Fiber(Tally, Base):
         tl, dl, td = self._ls(e, r.width())
         self.multi(ink, x + self.TX, r.y() + 14, tl, 15, t["text"], 20, True)
         x2 = x + self.TX + sp
-        ink.tx(x2, r.y() + 14, word(e) or "--", 13, c if loud(e) else t["text"], True)
-        y = r.y() + 34
+        y = r.y() + 14
+        if said(e):
+            ink.tx(x2, y, word(e) or "--", 13, c if loud(e) else t["text"], True)
+            y += 20
         self.multi(ink, x2, y, dl, 13, t["muted"] if not loud(e) else t["text"], 18)
         y += 18 * len(dl) + 6
         self.multi(ink, x2, y, td, 13, t["text"], 18, True)
@@ -445,13 +445,13 @@ class Studio(Tally, Base):
 
     def rh(self, e, cw, board):
         tl, dl, ol = self._ls(e, cw)
-        said = 0 if e["sev"] == "ok" else 28
-        return 12 + 18 * len(tl) + 8 + said + 16 * len(dl) + (6 + 16 * len(ol) if ol else 0) + 12
+        word_h = 28 if said(e) else 0
+        return 12 + 18 * len(tl) + 8 + word_h + 16 * len(dl) + (6 + 16 * len(ol) if ol else 0) + 12
 
     def head_paint(self, ink, r, e, st):
         t = ink.t
-        ink.tx(r.x(), r.y() + 5, e["title"].upper(), 12, t["muted"], True)
-        tw_ = ink.tw(e["title"].upper(), 12, True)
+        ink.tx(r.x(), r.y() + 5, e["title"], 13, t["muted"], True)
+        tw_ = ink.tw(e["title"], 13, True)
         ink.hl(r.x() + tw_ + 10, self.rule_end(ink, r, e, tw_), r.y() + 13, t["rail"], 2)
 
     def row_paint(self, ink, r, e, st):
@@ -464,8 +464,8 @@ class Studio(Tally, Base):
             ink.tx(r.x() + 12, y, ln, 13, t["text"], True); y += 18
         ink.sev(r.right() - 24, r.y() + 20, k, False, 16)
         y += 8
-        if k != "ok":                       # M-126: a fine card leads with its finding; the tick already says "fine"
-            ink.tx(r.x() + 12, y, word(e) if k != "unknown" else (word(e) if e.get("stale") else T("Not checked yet")), 13, c if loud(e) else t["muted"], True)
+        if said(e):                         # M-126: a fine card leads with its finding; the tick already says "fine"
+            ink.tx(r.x() + 12, y, word(e), 13, c if loud(e) else t["muted"], True)
             y += 28                         # the state in words, then the sentence: a strip that only repeated the word carried no data
         self.multi(ink, r.x() + 12, y, dl, 12, t["muted"] if not loud(e) else t["text"], 16)
         y += 16 * len(dl) + 6
@@ -562,9 +562,9 @@ class Root(Base):
 
     def head_paint(self, ink, r, e, st):
         if e.get("beg"):                    # a plain word, not a command
-            ink.tx(r.x(), r.y() + 5, "-- %s --" % e["title"], 14, ink.t["accent"], True, "mono"); return
+            ink.tx(r.x(), r.y() + 5, "-- %s --" % e["title"], 14, ink.t["muted"], True, "mono"); return       # red is for a problem
         ink.tx(r.x(), r.y() + 5, "$ systemctl status --failed" if e["key"] == "h:att" else "-- %s --" % e["title"], 14,
-               ink.t["muted"] if e.get("stale") else ink.t["accent"], True, "mono")      # "Not live" is a calm state, not an alarm
+               ink.t["muted"], True, "mono")      # a caption, never red: red marks the failing check itself
 
     def row_paint(self, ink, r, e, st):
         t = ink.t; k = e["sev"]; y = r.y() + (4 if e.get("idle") else 0)
