@@ -148,7 +148,7 @@ class WebsitesView(NetView):
 
     def totals_text(self, rows):
         hint = T("Open a website on a phone and it shows up here.")
-        if self.draws_total() or self.win.style_name() == "Blueprint":      # said once already (uns-C-R3-01, uns-B-R3-04)
+        if self.win.style_name() in ("", "Phosphor", "Blueprint"):   # said once already (uns-C-R3-01, uns-B-R3-04); Root has no foot here
             return hint
         return T("These sites were contacted %d times in all." if self.win.beginner_mode else "Together these sites had %d visits.") % sum(d.get("req", 0) for d in rows) + " " + hint
 

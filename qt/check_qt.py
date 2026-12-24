@@ -6191,7 +6191,7 @@ def q3_share(win):
             win.goto(name); pump(400)
             v = win.tabs[name]; tag = f"{style}/{name}"
             band = getattr(v, "_gap", None)
-            if v.totals.isVisible() and (style in ("Root", "Phosphor") or style == "Blueprint" and name == "websites"):
+            if v.totals.isVisible() and (style == "Phosphor" or style == "Root" and name == "devices" or style == "Blueprint" and name == "websites"):
                 said = v.totals.text()
                 if name == "devices" and qa.mw._human_bytes(sum(d["up"] + d["down"] for d in v.rows_now)) in said or \
                         name == "websites" and str(sum(d.get("req", 0) for d in v.rows_now)) in said.split():
@@ -6393,7 +6393,21 @@ def q3_plain_kinds(win):
             fail(f"{style}/devices: a Beginner reads {bad[:2]}")
 
 
-Q3_CHECKS = [q3_open, q3_alerts_small, q3_map_small, q3_map_words, q3_join_fold, q3_share_other, q3_purpose, q3_health_form, q3_share, q3_list_marks, q3_health_idle, q3_small_bits, q3_blueprint_block, q3_swiss_width, q3_plain_kinds]
+def q3_small_views(win):
+    """The smallest window (880x560): nothing on top of anything on Devices, Health, Websites, Connections and hosts."""
+    for style, theme, *ux in LOOKS:
+        if not style:
+            continue
+        n4_look(win, style, theme, ux)
+        win.resize(880, 560)
+        for name in ("devices", "health", "websites", "connections", "remote"):
+            win.goto(name); pump(400); win.resize(880, 560); pump(150)
+            had = len(fails)
+            overlap_checks(win, f"{style}/880x560/{name}", name)
+            fails[had:] = [f_ for f_ in fails[had:] if "scroll area" not in f_]          # lists that scroll
+
+
+Q3_CHECKS = [q3_open, q3_alerts_small, q3_map_small, q3_map_words, q3_join_fold, q3_share_other, q3_purpose, q3_health_form, q3_share, q3_list_marks, q3_health_idle, q3_small_bits, q3_blueprint_block, q3_swiss_width, q3_plain_kinds, q3_small_views]
 
 
 def q3_checks(win):
