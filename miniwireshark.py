@@ -36383,6 +36383,8 @@ A name lookup ¦ Une recherche de nom ¦ Una búsqueda de nombre
 A plain web page ¦ Une page web simple ¦ Una página web sin cifrar
 A secure connection ¦ Une connexion sécurisée ¦ Una conexión segura
 Any way ¦ N'importe comment ¦ De cualquier forma
+Found by ¦ Trouvé par ¦ Detectado por
+Did it connect ¦ Connexion ¦ Conexión
 Data moved ¦ Données échangées ¦ Datos movidos
 Hosts ¦ Hôtes ¦ Servidores
 Items ¦ Éléments ¦ Elementos

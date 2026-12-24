@@ -4621,6 +4621,45 @@ def n5_root_calm(win):
         fail("Root: the information colour is the red")
     if win.level_colour("notice") == win.theme.get("accent"):
         fail("Root: a note on the page head is red")
+    inks, was = {}, eng.text
+
+    def rec(p, x, y, s_, f, col, *a, **k):
+        inks[str(s_)] = col
+        return was(p, x, y, s_, f, col, *a, **k)
+    img = QtGui.QImage(600, 200, QtGui.QImage.Format_ARGB32_Premultiplied); q = QtGui.QPainter(img)
+    eng.text = rec
+    try:
+        eng.paint_empty(q, QtCore.QRectF(0, 0, 600, 200), "Root", t, "nodata", "No devices yet", "", False)
+    finally:
+        eng.text = was; q.end()
+    if not inks:
+        fail("Root: the idle prompt was not painted, so nothing was checked")
+    elif any(str(c).lower() == str(t["accent"]).lower() for c in inks.values()):
+        fail("Root: the idle prompt is red")
+
+
+def n5_swiss_calm(win):
+    """imp-A-R3-05: Swiss's "good to know" mark on a page head is not red; its Alerts numeral counts a warning that
+    stands beside it, never a health check alone over "good to know" rows."""
+    from mw_qt_tabs_net_a0board import Ink
+    n5_look(win, "Swiss", "Light", [], False, 1024, 700)
+    if win.level_colour("notice") == win.theme.get("accent"):
+        fail("Swiss: a note on the page head is red")
+    win.goto("alerts"); pump(600)
+    lst = win.tabs["alerts"].list
+    was, orig, said = dict(lst.ctx), Ink.tx, []
+
+    def tx(self, x, y, s_, px, *a, **k):
+        said.append((str(s_), px))
+        return orig(self, x, y, s_, px, *a, **k)
+    Ink.tx = tx
+    try:
+        lst.ctx.update(n_alert=0, n_health=1)
+        lst.viewport().repaint(); pump(50)
+        if any(px >= 48 and s_.isdigit() for s_, px in said):
+            fail("Swiss/alerts: a big numeral over good-to-know rows counts only a health check")
+    finally:
+        Ink.tx = orig; lst.ctx.clear(); lst.ctx.update(was)
 
 
 def n5_tk_axis(win):
@@ -4658,7 +4697,7 @@ def n5_loader(win):
             cfg.set(k, v)
 
 
-N5_CHECKS = [n5_chrome_overlap, n5_fade, n5_untested, n5_site_count, n5_ok_footer, n5_capture_hints, header_one_voice_checks, n5_tagline, n5_dash_words, studio_labels_checks, empty_art_checks, empty_art_distinct, dash_said_once_checks, first_start_dash_checks, scope_dash_checks, n5_legacy_dash, legacy_dash_checks, n5_legacy_fit, n5_empty_buttons, n5_header_still, n5_plain_words, n5_root_calm, n5_tk_axis, n5_loader]
+N5_CHECKS = [n5_chrome_overlap, n5_fade, n5_untested, n5_site_count, n5_ok_footer, n5_capture_hints, header_one_voice_checks, n5_tagline, n5_dash_words, studio_labels_checks, empty_art_checks, empty_art_distinct, dash_said_once_checks, first_start_dash_checks, scope_dash_checks, n5_legacy_dash, legacy_dash_checks, n5_legacy_fit, n5_empty_buttons, n5_header_still, n5_plain_words, n5_root_calm, n5_swiss_calm, n5_tk_axis, n5_loader]
 
 
 # ---- round 8a (o1)
@@ -5966,8 +6005,8 @@ def q2_evicted(win):
     n4_look(win, "Sleek", "Light", []); win.resize(1440, 900); win.goto("packets"); pump(600)
     v = win.tabs["packets"]
     v.follow.setChecked(False)
+    d = v.model_.rows[0]                  # taken as it is picked: on a full list a live row can push it out during the pump
     v.table.selectRow(0); pump(100)
-    d = v.model_.rows[0]
     was, v.ctl.max_rows = v.ctl.max_rows, v.model_.rowCount()
     v.on_rows(list(v.model_.rows[-5:]))
     v.ctl.max_rows = was
@@ -6507,6 +6546,12 @@ def n7_health_words(win):
     n = win.tabs["health"].note
     if n.text() and n.height() > n.fontMetrics().height() * 1.6:
         fail("Legacy/health: the sentence beside Run checks now breaks with room to spare")
+    v = win.tabs["health"]
+    want = v.note.minimumWidth()
+    v.note.setMinimumWidth(420)                      # the words set before the page had its width: a resize fits them again
+    QtWidgets.QApplication.sendEvent(v, QtGui.QResizeEvent(v.size(), QtCore.QSize(500, v.height())))
+    if v.note.minimumWidth() < want:
+        fail("Legacy/health: the sentence beside Run checks now is not fitted again when the page gets its width")
 
 
 def n7_alert_said_once(win):
@@ -6608,17 +6653,18 @@ def n7_checks(win):
 
 
 def p2_scope_gutter(win):
-    """The Scope chart's widest axis figure ("75 kB/s") ends before the plot begins: the trace never runs under it."""
+    """The Scope chart's widest axis figure ("75 kB/s") ends before the plot begins: the trace never runs under it. An axis
+    figure stands at the plot's height: a low window's "Download 401 kB/s" line above the plot is not one."""
     eng = qa.load_style_engine()
     top, text, hover = eng.nice_top, eng.text, eng.hover_plot
     ends, starts = [], []
 
     def said(p, x, y, s_, f, *a, **k):
         if re.fullmatch(r"\d{2,}[\s\xa0]*[kMG]?[Bo]/s", str(s_)):
-            ends.append((x, x + QtGui.QFontMetricsF(f).horizontalAdvance(str(s_))))
+            ends.append((x, x + QtGui.QFontMetricsF(f).horizontalAdvance(str(s_)), y))
         return text(p, x, y, s_, f, *a, **k)
     eng.nice_top, eng.text = (lambda v: 300000), said
-    eng.hover_plot = lambda p, D, t, st_, rect, *a, **k: (starts.append(rect[0]), hover(p, D, t, st_, rect, *a, **k))[1]
+    eng.hover_plot = lambda p, D, t, st_, rect, *a, **k: (starts.append(tuple(rect)), hover(p, D, t, st_, rect, *a, **k))[1]
     try:
         n4_look(win, "Scope", "Dark", [])
         for w, h in ((1440, 800), (1024, 690)):
@@ -6627,11 +6673,36 @@ def p2_scope_gutter(win):
             if not ends or not starts:
                 fail(f"Scope/{w}x{h}/dash: no axis figure or plot was painted, so nothing was checked")
             else:                                    # an axis figure starts left of the plot; a figure that starts inside it is a label on the chart
-                over = [e for x0, e in ends if x0 < min(starts) < e]
+                left, top, _w, tall = min(starts)
+                over = [e for x0, e, y in ends if x0 < left < e and top <= y < top + tall]
                 if over:
-                    fail(f"Scope/{w}x{h}/dash: the plot starts at {min(starts):.0f}, under an axis figure that ends at {max(over):.0f}")
+                    fail(f"Scope/{w}x{h}/dash: the plot starts at {left:.0f}, under an axis figure that ends at {max(over):.0f}")
     finally:
         eng.nice_top, eng.text, eng.hover_plot = top, text, hover
+
+
+def r1_scope_sweep(win):
+    """The sweep that runs across Scope's chart when data arrives starts at the plot, not over the axis numbers."""
+    eng = qa.load_style_engine()
+    clock, line, hover = eng._clock, eng.vline, eng.hover_plot
+    xs, starts = [], []
+
+    def vl(p, x, y0, y1, col, *a, **k):
+        if a[:1] == (2,):
+            xs.append(x)
+        return line(p, x, y0, y1, col, *a, **k)
+    eng._clock, eng.vline = (lambda: (0.01, clock()[1])), vl
+    eng.hover_plot = lambda p, D, t, st_, rect, *a, **k: (starts.append(rect[0]), hover(p, D, t, st_, rect, *a, **k))[1]
+    try:
+        n4_look(win, "Scope", "Dark", [])
+        win.resize(1440, 900); win.goto("dash"); pump(400); del xs[:], starts[:]
+        win.tabs["dash"].canvas.grab()
+        if not xs or not starts:
+            fail("Scope/dash: no sweep or plot was painted, so nothing was checked")
+        elif min(xs) < min(starts):
+            fail(f"Scope/dash: the sweep runs at x={min(xs):.0f}, over the axis numbers (the plot starts at {min(starts):.0f})")
+    finally:
+        eng._clock, eng.vline, eng.hover_plot = clock, line, hover
 
 
 def p2_dial_word(win):
@@ -7810,7 +7881,25 @@ def p1_packet_panes(win):
                 fail(f"{style}/{w}x{h}/packets: the columns were laid out {n['_squeeze']} times for {n['_count']} row batches")
 
 
-P1_CHECKS = [p1_security_first, p1_alerts_end, p1_packet_panes]
+def r1_fields_snap(win):
+    """A fields pane capped for a header that has since gone ("ends on a cut row, viewport ends at 172") is snapped again,
+    also after three earlier tries."""
+    n4_look(win, "Signal / Voltage", "Light", [])
+    win.resize(1440, 800); win.goto("packets"); pump(900)
+    v = win.tabs["packets"]
+    v.follow.setChecked(False); v.table.selectRow(max(0, v.model_.rowCount() - 4)); pump(600)
+    d = v.detail
+    rh = d.sizeHintForRow(0)
+    if not d.isVisible() or rh < 4 or d.verticalScrollBar().maximum() <= 0:
+        fail("Signal/1440x800/packets: no scrolling fields pane, so nothing was checked")
+        return
+    d._tries, d._chrome = 3, -1
+    d.setMaximumHeight(d.height() + 4); d.resize(d.width(), d.height() + 4); pump(600)
+    if d.viewport().height() % rh:
+        fail(f"Signal/1440x800/packets: the fields pane stays {d.viewport().height() % rh} px into a row")
+
+
+P1_CHECKS = [p1_security_first, p1_alerts_end, p1_packet_panes, r1_fields_snap, r1_scope_sweep]
 
 
 def p1_checks(win):

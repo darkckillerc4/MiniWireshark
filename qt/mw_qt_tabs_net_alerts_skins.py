@@ -475,6 +475,9 @@ class Swiss(Base):
         n = c.get("n_alert", 0)                      # the big number is the headline's number (alerts + health checks); the lines under it add up to it
         total = "%d" % (n + c.get("n_health", 0))
         nh = c.get("n_health", 0)
+        if nh and not n:                             # no warning stands beside it: a numeral over notices counted nothing on this page
+            ink.para(self.m, 16, T("1 health check") if nh == 1 else T("%d health checks") % nh, 14, t["text"], self.left - 40, 3, True)
+            return
         short = board.viewport().height() < 300     # a short column: a smaller numeral, so the lines that explain it are all on screen
         tight = board.viewport().height() < 240      # a warning's taller sheet under a long language: smaller again
         d = 64 if tight else 48 if short else 0

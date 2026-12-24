@@ -1367,7 +1367,7 @@ class NavBar(QtWidgets.QFrame):
         arrows.addWidget(self.fwd)
         if side:
             lay = QtWidgets.QVBoxLayout(self)
-            lay.setContentsMargins(8, 6, 8, 6)
+            lay.setContentsMargins(8, 2 if short_rail else 6, 8, 2 if short_rail else 6)      # short: "Help" whole at 1024x690
             lay.setSpacing(0)
             arrows.addStretch(1)
             if getattr(self.win, "_run_in_rail", False):
@@ -3783,7 +3783,7 @@ class Window(QtWidgets.QMainWindow):
 
     def level_colour(self, level):
         t = self.theme
-        note = t.get("muted_fg" if self.style_name() == "Root" else "accent")      # Root's accent is red: a note is no problem
+        note = t.get("muted_fg" if self.style_name() == "Root" else "text_fg" if self.style_name() == "Swiss" else "accent")      # Root's and Swiss's accent is red: a note is no problem
         return {"ok": t.get("good_fg"), "notice": note,
                 "warn": t.get("warn_fg"), "danger": t.get("danger_fg"),
                 "unknown": t.get("muted_fg")}.get(level) or \
@@ -3967,7 +3967,7 @@ class Window(QtWidgets.QMainWindow):
             # sheet, Scope channel): Swiss's "X" read as a mark and Signal's
             # "XIII" counted nothing the navigation shows
             "Atlas": "" if self.beginner_mode else T("Plate") + f" {self._roman(n)}",
-            "Scope": "" if self.beginner_mode else "CH " + self._roman(n),
+            "Scope": "" if self.beginner_mode else f"CH{n}",      # one form, as the navigation writes it
             "Fiber": T("port") + f" {self._roman(n)}",
             "Blueprint": "" if self.beginner_mode else T("Sheet") + f" {self._roman(n)}/"
                          f"{self._roman(total)}",

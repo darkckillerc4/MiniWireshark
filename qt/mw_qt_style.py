@@ -1175,9 +1175,10 @@ def _empty_art(p, cx, top, style, t):
             return
         pre = {"Root": "$ watch --live", "Phosphor": "> WAITING_"}[style]
         f = font(style, T18, True, role="mono"); x = cx - (tw_(pre, f, True) + 14) / 2
-        text(p, x, top + 2, pre, f, t["accent"], raw=True)
+        ink_ = t["muted"] if style == "Root" else t["accent"]      # Root's red is a problem or the main action: a waiting prompt is neither
+        text(p, x, top + 2, pre, f, ink_, raw=True)
         if int(time.monotonic() * 2) % 2 == 0 or reduced_motion():
-            p.fillRect(QRectF(x + tw_(pre, f, True) + 4, top + 4, 10, 20), C(t["accent"]))
+            p.fillRect(QRectF(x + tw_(pre, f, True) + 4, top + 4, 10, 20), C(ink_))
     elif style == "Scope":      # a flat trace: nothing has arrived yet
         box(p, (cx - 160, top + 1, 320, 64), None, t["border"], 1)
         for k in range(1, 8):
@@ -1414,6 +1415,7 @@ def signal(p, D, t, dark, st, w, h):
         text(p, hx, ty + 34 + i * 20, ln, font(st, T14), ink, raw=True)
     yy += max(fm.height() + 6, ty - yy + 34 + len(lines) * 20 + 10)     # the rule clears the last line of text
     hline(p, m, w - m, yy, acc, 2); yy += 18
+    least = 2      # board rows in the first view; one, when a banner leaves no room for two
     if narrow:      # a short window: the traffic is a strip ABOVE the board, so it is in the first view
         cx_, cw = m, w - 2 * m
         kx = m + text(p, m, yy, "Traffic", font(st, T14, True), ink) + 24
@@ -1423,9 +1425,12 @@ def signal(p, D, t, dark, st, w, h):
         sh, vh_ = SIGNAL_STRIP, STATE.get("vh") or 0
         two = 30 + 2 * 44 + 26      # the board's head, two devices and the "more" line
         if vh_ and yy + 70 + sh + 188 > vh_:      # three board rows do not end above the fold
-            if vh_ - yy - 70 - two >= 72:           # two do, over a lower strip: a first screen without one device says too little
-                sh = min(sh, int(vh_ - yy - 70 - two))
-            else:                                   # not even two: the chart takes the room left there
+            for n_ in (2, 1):                       # two do, or one, over a lower strip: a first screen without one device says too little
+                room_ = vh_ - yy - 70 - two + (2 - n_) * 44
+                if room_ >= 72:
+                    sh, least = min(sh, int(room_)), n_
+                    break
+            else:                                   # not even one: the chart takes the room left there
                 sh = max(sh, min(200, int(vh_ - yy - 70)))
         mirror(p, (cx_ + 56, yy + 34, cw - 56, sh), D, t, dark, st, line=2, step=True, fill=0, band=False, dn_col=t["s1"], up_col=t["s2"], up_strip=True, legend_on=False)
         rec((m, yy - 4, w - 2 * m, 34 + sh + 30), True)
@@ -1446,7 +1451,7 @@ def signal(p, D, t, dark, st, w, h):
     avail = h - yy - 56 - 40
     nrows = 8 if not narrow else 5
     vh_ = STATE.get("vh") or 0      # narrow: as many rows as end above the fold (a board that crosses it is pushed out whole)
-    nrows = max(3, min(nrows, int(avail // rowh))) if not narrow else max(2, min(5, int((vh_ - yy - 30 - 26) // rowh))) if vh_ else 5
+    nrows = max(3, min(nrows, int(avail // rowh))) if not narrow else max(least, min(5, int((vh_ - yy - 30 - 26) // rowh))) if vh_ else 5
     if not narrow and vh_:      # a taller head must not push the last row across the fold
         fit_ = int((vh_ - yy - 30) // rowh)
         if fit_ < len(D.devices):           # "1 more on the Devices page" needs its own line above the fold too
@@ -1481,6 +1486,8 @@ def signal(p, D, t, dark, st, w, h):
     ky = cy + 68 + chh + 52
     if ky + 52 <= min(h, STATE.get("vh") or h) - 4:      # the three figures show whole or not at all (a short window drops them: the head and the chart say the same)
         for i, (lab, val) in enumerate((("Devices online", str(D.active())), pk_stat(D)[:2], ("Busiest second", fmt_rate(D.max)))):
+            if i == 1 and tw_(T_(lab), font(st, T12), True) > cw / 3 - 8:
+                lab = "Traffic"      # "Tráfico comparado con lo habitual" ran into the next figure: the value says the comparison
             stat(p, cx_ + i * (cw / 3), ky, lab, val.split(" ")[0], " ".join(val.split(" ")[1:]), st, t, 24)
 
 
@@ -1773,7 +1780,7 @@ def scope(p, D, t, dark, st, w, h):
     p.strokePath(trace(upl, D, D.sw(iw - gx_), linear=True), pen(t["s2"], 1.6, DASH))
     el, now = _clock()
     if el < .8 and not reduced_motion():
-        bx = ix + iw * (el / .8); vline(p, bx, iy, iy + th, t["accent"], 2, .8); _live(p, 33)
+        bx = ix + gx_ + (iw - gx_) * (el / .8); vline(p, bx, iy, iy + th, t["accent"], 2, .8); _live(p, 33)      # over the plot, never the axis numbers
     ul_ = up_title() + "  " + fmt_axis(UPTOP)      # the lower half: its name and its own top value, on a plate over the traces
     p.fillRect(QRectF(ix + 3, cen + UPTOP * usc - fh_ - 2, tw_(ul_, fa_, True) + 6, fh_ + 2), C(t["screen"]))
     text(p, ix + 6, cen + UPTOP * usc - fh_ - 1, ul_, fa_, t["muted"], raw=True)

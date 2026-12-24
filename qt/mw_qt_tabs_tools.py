@@ -1186,12 +1186,20 @@ class DetailTree(QtWidgets.QTreeWidget):
         QtCore.QTimer.singleShot(0, self._snap)
 
     _tries = 0
+    _chrome = None
+
+    def chrome(self):
+        """What the frame and header really take: frameWidth() says 2 where the look's sheet draws 1 (Swiss), and the row
+        under the last whole one was cut by those 2 px (from where the viewport stands, not its height, which lags a resize)."""
+        return self.viewport().y() + self.viewport().x() + self.viewportMargins().bottom()
 
     def updateGeometries(self):
         super().updateGeometries()      # (also when the header comes or goes: the cap was for the other frame)
         rh = self.sizeHintForRow(0) if self.isVisible() and not getattr(self, "_in_snap", False) else 0
         if rh < 4 or self.verticalScrollBar().maximum() <= 0:
             return
+        if self._chrome != self.chrome():      # the last snap measured another frame (a header just hidden): try afresh
+            self._tries = 0
         if not self.viewport().height() % rh:
             self._tries = 0
         elif self._tries < 3:           # a few goes only: a snap that cannot land must not go round for ever
@@ -1212,10 +1220,7 @@ class DetailTree(QtWidgets.QTreeWidget):
             return
         self._in_snap = True
         try:
-            # what the frame and header really take: frameWidth() says 2 where the look's sheet draws 1 (Swiss), and the
-            # row under the last whole one was cut by those 2 px
-            # (from where the viewport stands, not its height, which lags a resize)
-            chrome = self.viewport().y() + self.viewport().x() + self.viewportMargins().bottom()
+            chrome = self._chrome = self.chrome()
             self.setMaximumHeight(16777215)
             if par.layout() is not None:
                 par.layout().activate()
@@ -1688,7 +1693,8 @@ class PacketsView(QtTab):
         used = sum(t.columnWidth(i) for i in fig if not t.isColumnHidden(i))
         room = avail - used - keep
         if sum(need.values()) > room:                       # the sentence gives before a name is cut: it repeats the protocol
-            keep = max(110, keep - (sum(need.values()) - room))      # (under 100 the last column overflows the list)
+            least_ = 180 if self.win.width() >= 1440 else 120       # a wide window keeps room for a sentence (M-118)
+            keep = max(least_, keep - (sum(need.values()) - room))      # (under 120 it no longer reads; under 100 it overflows the list)
             room = avail - used - keep
         if sum(need.values()) > room:                       # even then: the names share what there is
             if 3 in need:
@@ -1760,7 +1766,7 @@ class PacketsView(QtTab):
         if self.ticket.strip and self.tabs_w.cornerWidget(Qt.TopRightCorner) is self.ticket:
             bar = self.tabs_w.tabBar()
             self.ticket.setFixedSize(max(200, self.tabs_w.width() - bar.sizeHint().width() - 12), bar.sizeHint().height())
-            QtCore.QCoreApplication.postEvent(self.tabs_w, QtCore.QEvent(QtCore.QEvent.LayoutRequest))   # (placed for its old width)
+            QtCore.QCoreApplication.sendEvent(self.tabs_w, QtCore.QEvent(QtCore.QEvent.LayoutRequest))   # now: it was placed for its old width, half outside the window until a later turn
 
     def controls(self):
         return [("packets.filter", self.expr), ("packets.apply",
