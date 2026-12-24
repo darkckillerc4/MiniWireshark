@@ -5485,6 +5485,35 @@ def q1_checks(win):
                 fail(f"{f.__name__} raised {e!r}")
 
 
+# ---- round 10b (s1)
+def s1_phosphor_readout(win):
+    """imp-C-R4-01: in the Phosphor readout no group touches the next one: at least 10 px between a meter and the next label."""
+    eng = qa.load_style_engine()
+    for beg in (False, True):
+        for w, h in ((1440, 900), (1280, 800), (1366, 768), (1920, 1080)):
+            n5_look(win, "Phosphor", "Dark", [], beg, w, h)
+            win.goto("dash"); pump(400); win.tabs["dash"].canvas.grab()
+            g = sorted(eng.STATE.get("ph_groups") or [])
+            tight = [round(b[0] - a[1]) for a, b in zip(g, g[1:]) if b[0] - a[1] < 10]
+            if len(g) < 3 or tight:
+                fail(f"Phosphor/{w}x{h}{'/beginner' if beg else ''} readout: groups {tight} px apart ({len(g)} drawn)")
+    win.set_beginner(False)
+
+
+S1_CHECKS = [s1_phosphor_readout]
+
+
+def s1_checks(win):
+    """MW_S1_ONLY=1 (MW_S1_PICK=s1_x,s1_y narrows)."""
+    for f in S1_CHECKS:
+        if not os.environ.get("MW_S1_PICK") or f.__name__ in os.environ["MW_S1_PICK"].split(","):
+            try:
+                f(win)
+            except Exception as e:      # noqa: BLE001
+                import traceback; traceback.print_exc()
+                fail(f"{f.__name__} raised {e!r}")
+
+
 def n2_idle_start(win):
     """R2 (brutal-R2-14): before anything is watched, the empty Devices, Map and Websites pages offer Start watching and
     the demo beside it, and their body does not repeat the headline. Leaves the demo, so it runs last."""
@@ -7405,6 +7434,10 @@ def check(win):
             n2_idle_start(win)
         app.quit()
         return
+    if os.environ.get("MW_S1_ONLY"):
+        s1_checks(win)
+        app.quit()
+        return
     if os.environ.get("MW_Q1_ONLY"):
         q1_checks(win)
         app.quit()
@@ -7527,6 +7560,7 @@ def check(win):
     legacy_dash_fit_checks(win)
     n5_checks(win)
     q1_checks(win)
+    s1_checks(win)
     n6_checks(win)
     q2_checks(win)
     for f in N2_CHECKS:

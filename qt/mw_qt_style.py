@@ -2558,29 +2558,39 @@ def phosphor(p, D, t, dark, st, w, h):
             (T_("BUSIEST SECOND"), D.max, fmt_rate(D.max), max(D.top, 1)), (T_("Packets per second") if beg else T_("PACKETS / S"), D.now_pk, str(D.now_pk), max(max(D.pk_mean + [1]), 1)))
     if beg: mets = (mets[0], mets[1], (T_("Fastest moment"),) + mets[2][1:], mets[3])
     idx = 0 if reduced_motion() or not D.live else int(now / 5) % 4
+    STATE["ph_groups"] = []
     bw_ = QFontMetricsF(fm).horizontalAdvance("█") or 8
     full = (fmt_rate(mets[0][3]), (T_("%d packets/s") if beg else T_("%d pkt/s")) % mets[3][3])
     note = (T_("A full bar means %s, or %s") if beg else T_("full bar = %s or %s")) % tuple(full)     # said once, at the panel's foot
-    rh = (ro[3] - 28 - 22) / 4
-    under = rh >= 56      # tall enough: each bar runs the panel's width under its value
+    lh_ = QFontMetricsF(fm).height(); bh_ = QFontMetricsF(font(st, 24)).height()
+    rh = (ro[3] - 28 - 22) / len(mets)
+    drop = rh < lh_ + bh_ + 4          # no room for four groups with a gap: the busiest second (a figure with no meter) goes
+    if drop:
+        mets, idx_ = mets[:2] + mets[3:], {0: 0, 1: 1, 2: 1, 3: 2}
+        idx = idx_[idx]; rh = (ro[3] - 28 - 22) / len(mets)
+    under = rh >= 24 + bh_ + lh_ + 10      # tall enough: each bar runs the panel's width under its value, 10 px clear of the next group
+    big = rh >= 17 + bh_ + 10      # else a smaller figure, so that the gap between groups stays larger than the gap inside one
     for i, (lab, v, val, mx) in enumerate(mets):
         y = ro[1] + 24 + i * rh
         if beg and lab.isupper(): lab = lab.capitalize()
-        col = idle_tint(t["s1"] if i != 1 else t["s2"], t)
+        up_ = lab == mets[1][0]
+        col = idle_tint(t["s2"] if up_ else t["s1"], t)
         text(p, ro[0] + 14, y, lab, fm, ink if i == idx or beg else dim, raw=True)
-        text(p, ro[0] + 14, y + 17 if not under else y + 20, val, font(st, 24 if rh >= 42 else 18), t["s1"] if i != 1 else t["s2"], raw=True)
+        text(p, ro[0] + 14, y + 16 if not under else y + 20, val, font(st, 24 if big or under else 18), t["s2"] if up_ else t["s1"], raw=True)
         cells = max(8, int((ro[2] - 28) / bw_)) if under else max(8, int((ro[2] - 28) / bw_ * .5))
         frac = v / mx      # a bar's length is its value: a trace of traffic is a 2 px tick, never a floor of 6 %
-        if i == 2:      # the busiest single second is a figure: against the averaged columns' scale its bar was always full
+        if len(mets) == 4 and i == 2:      # the busiest single second is a figure: against the averaged columns' scale its bar was always full
             continue
+        yb = y + 20 + bh_ - 2 if under else y + 21
         bar_ = _blocks(frac, cells)
-        if under: text(p, ro[0] + 14, y + 49, bar_, fm, col, raw=True)
-        else: text(p, ro[0] + ro[2] - 14, y + 22, bar_, fm, col, "r", raw=True)
+        if under: text(p, ro[0] + 14, yb, bar_, fm, col, raw=True)
+        else: text(p, ro[0] + ro[2] - 14, yb, bar_, fm, col, "r", raw=True)
         if v > 0 and frac * cells < 1:
             bx_ = ro[0] + 14 if under else ro[0] + ro[2] - 14 - QFontMetricsF(fm).horizontalAdvance(bar_)
-            p.fillRect(QRectF(bx_, (y + 49 if under else y + 22) + 2, 2, QFontMetricsF(fm).height() - 4), C(col))
+            p.fillRect(QRectF(bx_, yb + 2, 2, lh_ - 4), C(col))
         if v > mx * 1.001:      # a clipped bar says so beside its own label
             text(p, ro[0] + ro[2] - 14, y + 2, T_("off scale"), fs, dim, "r", raw=True)
+        STATE.setdefault("ph_groups", []).append((y, yb + lh_ if under else y + 16 + QFontMetricsF(font(st, 24 if big else 18)).height()))
     text(p, ro[0] + 14, ro[1] + ro[3] - 22, fit(note, fs, ro[2] - 28), fs, dim, raw=True)
     if narrow:      # the readout is under the fold here: its figures in one line on the scope
         line_ = T_("Download %s, upload %s, %d packets/s") % (fmt_rate(D.now_down), fmt_rate(D.now_up), D.now_pk)
