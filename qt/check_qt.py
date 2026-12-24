@@ -4982,6 +4982,60 @@ def n5_checks(win):
                 fail(f"{f.__name__} raised {e!r}")
 
 
+# ---- round 9 (q1)
+def q1_legacy_low(win):
+    """imp-C-R3-01, imp-C-R3-02, dvz-C-R3-06: the Classic-look Dashboard ends on a whole panel at 1366x768 and 1280x800,
+    its chart shares the right edge of the boxes under it, and an empty panel says why."""
+    for theme in ("Light", "Dark"):
+        n5_look(win, "", theme, ["Old"], False, 1366, 768)
+        for w, h in ((1366, 768), (1280, 800)):
+            for beg in (False, True):
+                win.set_beginner(beg); win.resize(w, h); pump(200); win.resize(w, h); win.goto("dash"); pump(700)
+                v = win.tabs["dash"]
+                if v.canvas.height() > v.scroll.viewport().height():
+                    fail(f"Legacy/{theme}/{w}x{h}{'/beginner' if beg else ''}/dash: the page is {v.canvas.height()} px in a "
+                         f"{v.scroll.viewport().height()} px view: a panel is cut through")
+        win.set_beginner(False)
+    eng = qa.load_style_engine(); cp = eng._classic()
+    boxes, drawn, was = [], [], cp._box
+    cp._box = lambda p, r, k, fill=None: (boxes.append(r), was(p, r, k, fill))[1]
+    class Rec(QtGui.QPainter):
+        def drawText(self, *a):
+            drawn.extend(x for x in a if isinstance(x, str))
+            return super().drawText(*a)
+    d = dict(bytes_down=[0] * 40, bytes_up=[0] * 40, packets=[0] * 40, devices=[], protocols=[], status={})
+    live = cp._live
+    try:
+        cp._live = lambda: False
+        img = QtGui.QImage(992, 520, QtGui.QImage.Format_ARGB32_Premultiplied); q = Rec(img)
+        cp.paint_dashboard(q, 992, 520, d); q.end()
+    finally:
+        cp._box, cp._live = was, live
+    rights = {round(r[0] + r[2]) for r in boxes}
+    if max(rights) - min(r[0] + r[2] for r in boxes if r[0] < 100 and r[2] > 600) > 1:
+        fail(f"Legacy dash at 992: the boxes end at {sorted(rights)}, not on one edge")
+    for t_ in ("No devices yet", "Nothing seen yet"):
+        if mw.translate_text(t_) not in drawn:
+            fail(f"Legacy dash before Start: an empty panel does not say {t_!r}")
+    if mw.translate_text("Bars are relative to the busiest.") in drawn:
+        fail("Legacy dash before Start: a note about bars with no bars")
+    cfg.set("appearance.mode", "Modern")
+
+
+Q1_CHECKS = [q1_legacy_low]
+
+
+def q1_checks(win):
+    """MW_Q1_ONLY=1 (MW_Q1_PICK=q1_x,q1_y narrows)."""
+    for f in Q1_CHECKS:
+        if not os.environ.get("MW_Q1_PICK") or f.__name__ in os.environ["MW_Q1_PICK"].split(","):
+            try:
+                f(win)
+            except Exception as e:      # noqa: BLE001
+                import traceback; traceback.print_exc()
+                fail(f"{f.__name__} raised {e!r}")
+
+
 def n2_idle_start(win):
     """R2 (brutal-R2-14): before anything is watched, the empty Devices, Map and Websites pages offer Start watching and
     the demo beside it, and their body does not repeat the headline. Leaves the demo, so it runs last."""
@@ -6160,6 +6214,10 @@ def check(win):
             n2_idle_start(win)
         app.quit()
         return
+    if os.environ.get("MW_Q1_ONLY"):
+        q1_checks(win)
+        app.quit()
+        return
     if os.environ.get("MW_N5_ONLY"):
         n5_checks(win)
         app.quit()
@@ -6277,6 +6335,7 @@ def check(win):
     sources_below_checks(win)
     legacy_dash_fit_checks(win)
     n5_checks(win)
+    q1_checks(win)
     n6_checks(win)
     for f in N2_CHECKS:
         f(win)
