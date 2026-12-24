@@ -914,6 +914,8 @@ class RowsView(QtTab):
                     self.list.setMaximumHeight(16777215)
             elif n_ and not (st_ == "Sleek" and self.kind == "website"):     # its cards are as tall as their words
                 th = self._fill_rows(spec, -(-n_ // cols))                        # (hal-A-R3-04, uns-A-R3-06)
+            elif st_ == "Sleek" and self.kind == "website" and n_:
+                self.cols.setVisible(self.height() >= 420)      # a very short page: a whole card before the line over them
             size = QtCore.QSize(cw, th)
             self.list.setViewMode(QtWidgets.QListView.IconMode)
             self.list.setFlow(QtWidgets.QListView.LeftToRight)
