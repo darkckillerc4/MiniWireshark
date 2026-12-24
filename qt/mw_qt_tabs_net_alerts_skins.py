@@ -474,8 +474,9 @@ class Swiss(Base):
         total = "%d" % (n + c.get("n_health", 0))
         nh = c.get("n_health", 0)
         short = board.viewport().height() < 300     # a short column: a smaller numeral, so the lines that explain it are all on screen
-        d = 48 if short else 0
-        px = 72 if short else 120
+        tight = board.viewport().height() < 240      # a warning's taller sheet under a long language: smaller again
+        d = 64 if tight else 48 if short else 0
+        px = 56 if tight else 72 if short else 120
         while px > 56 and ink.tw(total, px, True, num=True) > self.left - 30:
             px -= 4
         ink.tx(self.m, 8 + (120 - d - px), total, px, t["text"], True, num=True)
