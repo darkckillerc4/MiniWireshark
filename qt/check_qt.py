@@ -5261,7 +5261,25 @@ def q1_legacy_messages(win):
     cfg.set("appearance.mode", "Modern")
 
 
-Q1_CHECKS = [q1_legacy_messages, q1_legacy_column, q1_empty_rhythm, q1_focus_and_ink, q1_dash_marks, q1_dash_amounts, q1_legacy_unencrypted, q1_open_for, q1_legacy_low, q1_beginner_nav, q1_new_to_you, q1_scope_reasons]
+def q1_min_header(win):
+    """sizes-R3-05: at 880x560 the capture row is one row (Root's two have Export and Demo on the second's line)."""
+    for style, theme, *ux in LOOKS:
+        if not style:
+            continue
+        n5_look(win, style, theme, ux, False, 880, 560)
+        win.goto("devices"); pump(300)
+        mid = lambda w: w.mapTo(win, w.rect().center()).y()      # noqa: E731
+        ys = [mid(w) for w in (win.iface_box, win.cap_filter) if w.isVisible()]
+        if win.width() > 880:
+            fail(f"{style}/{theme}: the window will not go to 880 wide ({win.width()})")
+        if len(ys) == 2 and abs(ys[0] - ys[1]) > 6:
+            if style != "Root":
+                fail(f"{style}/{theme}/880x560: the capture filter takes a row of its own")
+            if abs(mid(win.export_btn) - ys[1]) > 6:
+                fail(f"{style}/{theme}/880x560: Export stands between the two rows")
+
+
+Q1_CHECKS = [q1_min_header, q1_legacy_messages, q1_legacy_column, q1_empty_rhythm, q1_focus_and_ink, q1_dash_marks, q1_dash_amounts, q1_legacy_unencrypted, q1_open_for, q1_legacy_low, q1_beginner_nav, q1_new_to_you, q1_scope_reasons]
 
 
 def q1_checks(win):

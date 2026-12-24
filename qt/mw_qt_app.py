@@ -3138,7 +3138,7 @@ class Window(QtWidgets.QMainWindow):
         # one width per width class: it never breathes as the row changes
         self.search.setFixedWidth(self.SEARCH_MIN if self.width() < 1280 else
                                   220 if self.width() < 1600 else 260)
-        self.iface_box.setMinimumWidth(140 if one else 160)
+        self.iface_box.setMinimumWidth(140 if one else 120 if self.width() < 960 else 160)
         # in the row the bar never holds the window wide: a narrower
         # window puts it back under the header instead (resizeEvent)
         # (its own parts keep their width, the Search field gives way: its
@@ -3151,6 +3151,13 @@ class Window(QtWidgets.QMainWindow):
             bar.setMinimumWidth(0)
         outer = bar.layout()
         outer.setAlignment(self.session_box, Qt.AlignVCenter)
+        small = not one and self.width() < 960      # 880x560: the air between the groups gives way before the filter wraps
+        outer.setSpacing(8 if small else 24)
+        if small:      # where a wide mono face still wraps (Root), Export and Demo stand on the second row's line
+            outer.setAlignment(self.session_box, Qt.AlignBottom)
+        if not one:
+            outer.setContentsMargins(*((8, 6, 8, 6) if small else (16, 6, 16, 6)))
+        row_margins = (4, 0, 4, 0) if one else (8, 6, 8, 6) if small else (16, 6, 16, 6)
         self.header.layout().setContentsMargins(
             *((12, 8, 16, 8) if one else (16, 8, 16, 8)))
         if one == inside and getattr(self, "_header_form", None) == \
@@ -3160,8 +3167,7 @@ class Window(QtWidgets.QMainWindow):
         self.root_layout.removeWidget(bar)
         self._arrange_header(one)
         self._show_tagline(one)
-        bar.layout().setContentsMargins(*((4, 0, 4, 0) if one else
-                                          (16, 6, 16, 6)))
+        bar.layout().setContentsMargins(*row_margins)
         bar.setProperty("inHeader", one)
         self._repolish(bar)
         for c in bar.findChildren(QtWidgets.QWidget):   # `[inHeader] Child`
@@ -3193,11 +3199,12 @@ class Window(QtWidgets.QMainWindow):
             lbl.setText(T(full if wide else short))
             lbl.setVisible(True)
         # Legacy at 1024 in French: the long "Start" word needs the room, or it drops to a row of its own and costs the page one
-        tight = not self.style_name() and self.width() < 1100 and mw.CURRENT_LOCALE != "en"
-        self.cap_filter.setFixedWidth(240 if wide else 96 if tight else 120)      # a filter expression needs room to be read
+        # and in the smallest windows of every look (880x560 is 1366x768 at 150 %): the filter must not take a row of its own
+        tight = self.width() < 960 or not self.style_name() and self.width() < 1100 and mw.CURRENT_LOCALE != "en"
+        self.cap_filter.setFixedWidth(240 if wide else (80 if self.width() < 960 else 96) if tight else 120)      # a filter expression needs room to be read
         self._fit_capture_hints()
         QtCore.QTimer.singleShot(0, self._fit_capture_hints)      # again in the look's own face
-        self.iface_box.setMaximumWidth(150 if tight else 16777215)
+        self.iface_box.setMaximumWidth((120 if self.width() < 960 else 150) if tight else 16777215)
         lead = getattr(self, "_lead", "")
         self.state_lead.setText(lead)
 
