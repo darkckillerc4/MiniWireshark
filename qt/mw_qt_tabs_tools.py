@@ -1857,6 +1857,8 @@ class PacketsView(QtTab):
             top = int(H * .44) if self._tier_now == "short" else six
             sp.setSizes([top, H - top])
             self.comb_split.setSizes([int(W * .5), int(W * .5)])
+        elif mode in ("type", "stack") and self._tiny_now:
+            sp.setSizes([int(H * .55), int(H * .45)])
         elif mode == "type":
             sp.setSizes([int(H * .56), int(H * .44)])
             sp.widget(1).setSizes([int(W * .42), int(W * .58)])
@@ -2060,11 +2062,11 @@ class PacketsView(QtTab):
         self.lab_det.setVisible(not short)
         self.lab_hex.setVisible(not short)
         self.ticket.set_strip(short and mode == "board")
-        if mode in ("mail", "log") and tiny:    # 880x560: one box with two tabs; a header card or a second column was cut to pieces
+        if mode in ("mail", "log", "type", "stack") and tiny:    # 880x560: one box with two tabs; a header card or a second column was cut to pieces
             self.tabs_w.addTab(f_det.inner, T("Details"))
             self.tabs_w.addTab(f_hex.inner, T("Bytes"))
             self.fr_tabs.show()
-            top = sp(V if mode == "log" else H, f_tab, self.fr_tabs)
+            top = sp(H if mode == "mail" else V, f_tab, self.fr_tabs)
             top.setStretchFactor(0, 1)
             top.setStretchFactor(1, 1)
         elif mode == "mail" and short:            # the header card over one box with two tabs: both panes keep six rows
