@@ -459,9 +459,9 @@ CARD = {"Sleek": k_sleek, "Signal / Voltage": k_signal, "Atlas": k_atlas,
 
 
 # ---- the hero, one per look ----------------------------------------------------
-HERO_H = {"Sleek": 150, "Signal / Voltage": 96, "Atlas": 112, "Scope": 132,
-          "Fiber": 100, "Blueprint": 118, "Studio": 112, "Swiss": 112,
-          "Root": 72, "Phosphor": 74, "": 76}
+HERO_H = {"Sleek": 150, "Signal / Voltage": 96, "Atlas": 58, "Scope": 132,
+          "Fiber": 100, "Blueprint": 118, "Studio": 112, "Swiss": 72,
+          "Root": 52, "Phosphor": 74, "": 76}
 HERO_ONE = 40     # the summary as one line of counts, where the first finding would not fit under it
 HERO_LOW = {"Sleek": 100, "Studio": 94, "Blueprint": 108}     # a short list: the summary closes up, so the first card under it is whole
 
@@ -486,7 +486,7 @@ def chips_of(n):
 def hero(c, p, r, it, sel, hov, row):
     st = key_of(c)
     t = c.t
-    n, head = it["n"], it["headline"]
+    n = it["n"]                                # the page head over the summary says the verdict: not twice
     watch = n["danger"] + n["warning"]
     level = "danger" if n["danger"] else "warning" if n["warning"] else "ok"
     col = sev_col(c, level)
@@ -510,7 +510,7 @@ def hero(c, p, r, it, sel, hov, row):
         cx, cy, rad = (r.x() + 100, r.y() + 66, 50) if low else (r.x() + 100, r.y() + 112, 70)
         p.setBrush(Qt.NoBrush)
         rect = QRectF(cx - rad, cy - rad, rad * 2, rad * 2)
-        kinds = ["danger"] * n["danger"] + ["warning"] * n["warning"] + ["ok"] * (n["ok"] + n["info"])
+        kinds = ["danger"] * n["danger"] + ["warning"] * n["warning"] + ["info"] * n["info"] + ["ok"] * n["ok"]     # the chips' colours
         total = len(kinds)
         gap = 3.0 if total > 1 else 0.0
         step = 180.0 / max(1, total)
@@ -519,12 +519,13 @@ def hero(c, p, r, it, sel, hov, row):
             p.setPen(QtGui.QPen(QtGui.QColor(cc), 9 if low else 12, Qt.SolidLine, Qt.FlatCap))
             p.drawArc(rect, int(round((180 - i * step - gap / 2) * 16)), int(round(-(step - gap) * 16)))
         tx(c, p, cx, cy - (12 if low else 22), str(watch) if total else "\u2014", c.nf(26 if low else 34, True), t["text"], al="c")
-        tx(c, p, cx, cy + (14 if low else 4), T("of %d checks") % total if total else T("to look at"), c.f(12), t["muted"], al="c")
-        tx(c, p, r.x() + 210, r.y() + (28 if low else 44), head, c.disp(24), t["text"], r.width() - 230)
+        said = [T("to look at")] + ([T("of %d checks") % total] if total else [])      # says what it counts (uns-A-R3-05)
+        for i, line in enumerate(said):
+            tx(c, p, cx, cy + (8 if low else 4) + i * (16 if low else 18), line, c.f(12), t["muted"], al="c")
         x = r.x() + 210
         for lbl, k, sv in chips:
             w = twid(c, "%d  %s" % (k, lbl), c.f(13, True)) + 34
-            ch = QRectF(x, r.y() + (56 if low else 78), w, 28)
+            ch = QRectF(x, r.y() + (36 if low else 60), w, 28)
             if k:
                 sk().tint(p, ch, sev_col(c, sv), .12, 14)
                 e.box(p, ch, None, sev_col(c, sv), 1, radius=14)
@@ -538,13 +539,11 @@ def hero(c, p, r, it, sel, hov, row):
         e.box(p, r.adjusted(0, 4, 0, -4), t["surf"], t["border"], 1)
         e.box(p, QRectF(r.x(), r.y() + 4, 6, r.height() - 8), col)
         tx(c, p, r.x() + 24, r.center().y(), word_, c.f(36, True), t["text"])
-        tx(c, p, r.right() - 20, r.y() + 34, head, c.mono(14, True), t["text"], r.width() - 340, "r")
-        tx(c, p, r.right() - 20, r.y() + 64, tally(n), c.mono(13), t["muted"], r.width() - 340, "r")
+        tx(c, p, r.right() - 20, r.center().y(), tally(n), c.mono(14), t["muted"], r.width() - 340, "r")
     elif st == "Atlas":
         e.hline(p, r.x(), r.right(), r.y() + 4, t["text"], 1.5)
         e.hline(p, r.x(), r.right(), r.y() + 8, t["text"], 1)
-        tx(c, p, r.x() + 20, r.y() + 40, head, c.serif(24, True), t["text"], r.width() - 40)
-        tx(c, p, r.x() + 20, r.y() + 74, ", ".join("%d %s" % (k, a.lower()) for a, k, _s in chips if k), c.serif(15), t["muted"], r.width() - 40)
+        tx(c, p, r.x() + 20, r.y() + 30, ", ".join("%d %s" % (k, a.lower()) for a, k, _s in chips if k), c.serif(18, True), t["text"], r.width() - 40)
         e.hline(p, r.x(), r.right(), r.bottom() - 6, t["text"], 1)
     elif st == "Scope":
         cw = (r.width() - 16 - 8 * len(chips)) / len(chips)
@@ -597,20 +596,19 @@ def hero(c, p, r, it, sel, hov, row):
         # (the page head over it says the count: not twice, hal-B-06)
     elif st == "Swiss":
         e.hline(p, r.x() + 8, r.right() - 8, r.y() + 2, t["text"], 3)
-        tx(c, p, r.x() + 16, r.y() + 34, head, c.disp(24), t["text"], r.width() - 32)
         total, x, full = max(1, sum(n.values())), r.x() + 16, min(640, r.width() - 32)
         for k, fill in (("ok", t["text"]), ("warning", t["warn_dot"]), ("danger", t["danger"]), ("info", t["muted"])):
             w = full * n[k] / total
             if w:
-                e.box(p, QRectF(x, r.y() + 58, max(2, w - 3), 12), fill)
+                e.box(p, QRectF(x, r.y() + 18, max(2, w - 3), 12), fill)
             x += w
-        tx(c, p, r.x() + 16, r.y() + 90, tally(n), c.f(14), t["muted"], r.width() - 32)
+        tx(c, p, r.x() + 16, r.y() + 50, tally(n), c.f(14), t["muted"], r.width() - 32)
     elif st == "Root":
         tx(c, p, r.x() + 8, r.y() + 16, "" if c.beg else "$ mw-security --summary", c.mono(13), t["muted"])
-        tx(c, p, r.x() + 8, r.y() + 38, head if c.beg else "%s   %s" % (tally(n), head), c.mono(13, True), t["text"], r.width() - 16)
+        tx(c, p, r.x() + 8, r.y() + 34, tally(n), c.mono(13, True), t["text"], r.width() - 16)
     elif st == "Phosphor":
         tx(c, p, r.x() + 10, r.y() + 18, ("" if c.beg else "> ") + T("SECURITY CHECK DONE"), c.mono(13, True), t["accent"])
-        tx(c, p, r.x() + 10, r.y() + 44, head.upper() if c.beg else "%s  |  %s" % (tally(n).upper(), head.upper()), c.mono(13), t["text"], r.width() - 20)
+        tx(c, p, r.x() + 10, r.y() + 44, tally(n).upper(), c.mono(13), t["text"], r.width() - 20)
     else:
         e.box(p, r.adjusted(0, 3, 0, -3), t["raised"], t["border"], 1)
         sev_mark(c, p, r.x() + 14, r.center().y(), level)

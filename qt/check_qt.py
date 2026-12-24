@@ -5571,8 +5571,11 @@ def n6_root_flags(win):
             if not t.isVisibleTo(v):
                 continue
             words = t._words("Root").partition("  # ")[0]
-            if words.count("-") > 2 or "(" in words or not words.isascii():
+            if words.count("-") > 3 or "(" in words:
                 fail(f"Root/{name}: the flag reads {words!r}")
+            if mw.CURRENT_LOCALE != "en" and words in ("--lookups", "--left", "--old", "--seen", "--country", "--offline", "--all",
+                                                       "--follow"):
+                fail(f"Root/{name}: the flag {words!r} is still English (lang-R3-04)")
 
 
 def n6_painted(view):
@@ -5838,6 +5841,239 @@ N6_CHECKS = [n6_idle_packets, n6_security_says, n6_help_layout, n6_filter_rows, 
 def n6_checks(win):
     for f in N6_CHECKS:
         if not os.environ.get("MW_N6_PICK") or f.__name__ in os.environ["MW_N6_PICK"].split(","):
+            f(win)
+
+
+Q2_LOOKS = [("Sleek", "Light", []), ("Sleek", "Dark", []), ("Signal / Voltage", "Light", []), ("Signal / Voltage", "Dark", []),
+            ("Atlas", "Light", []), ("Scope", "Dark", []), ("Fiber", "Dark", []), ("Blueprint", "Light", []), ("Studio", "Dark", []),
+            ("Swiss", "Light", []), ("Root", "Dark", []), ("Phosphor", "Dark", []), ("", "Light", ["Old"]), ("", "Dark", ["Old"])]
+
+
+def q2_looks(win):
+    """Every look, or those named in MW_LOOKS ("Sleek:Light,Root:Dark")."""
+    pick = os.environ.get("MW_LOOKS")
+    for st, th, ux in Q2_LOOKS:
+        if not pick or f"{st or 'Legacy'}:{th}" in pick.split(","):
+            yield st, th, ux
+
+
+def q2_security(win):
+    """usr-beg-R3-01 / brutal +1 / usr-adv-R3-03 and the ruling: no greyed buttons on Security; Advanced has one
+    sentence naming the three checks and one enabled button; Beginner has nothing of it."""
+    note = qa.T("The router port check (UPnP), the list of what MiniWireshark sent and the privacy summary are in the classic window.")
+    for st, th, ux in q2_looks(win):
+        for beg in (False, True):
+            n4_look(win, st, th, ux, beg); win.resize(1024, 700); win.goto("security"); pump(500)
+            v = win.tabs["security"]
+            shown = [b for b in v.findChildren(QtWidgets.QAbstractButton) if b.isVisibleTo(v)]
+            said = " ".join(x.text() for x in v.findChildren(QtWidgets.QLabel) if x.isVisibleTo(v))
+            dead = [b.text() for b in shown if not b.isEnabled()]
+            classic = [b for b in shown if b.text() == qa.T("Open the classic window")]
+            if dead:
+                fail(f"security {st or 'Legacy'}:{th} beg={beg}: buttons that cannot be pressed {dead}")
+            if (len(classic), note in said) != ((0, False) if beg else (1, True)):
+                fail(f"security {st or 'Legacy'}:{th} beg={beg}: {len(classic)} classic-window button(s), sentence shown: {note in said}")
+
+
+def q2_packets(win):
+    """brutal-R3-01, imp-A-R3-02, lang-R3-01, imp-A-R3-01: at 1024 the names and column heads of the packet list are
+    whole, No. or Time is there, and the selected row stays in sight when the panes under the list are laid out."""
+    for st, th, ux in q2_looks(win):
+        name = f"packets {st or 'Legacy'}:{th}"
+        for w, h in ((1024, 700), (1440, 900), (1280, 800)):
+            n4_look(win, st, th, ux); win.resize(w, h); win.goto("packets"); pump(500)
+            v = win.tabs["packets"]
+            v.follow.setChecked(False)
+            t, m = v.table, v.model_
+            row = max(0, m.rowCount() - 4)
+            t.selectRow(row); t.scrollTo(m.index(row, 0)); pump(700)
+            for _ in range(4):              # (a full list is slow to draw: one turn of the loop can outlast the pump, and the
+                app.processEvents()         # scroll that follows a height change is one turn later)
+            cur = t.currentIndex().row()        # (a full list drops its oldest rows: the packet keeps its mark, not its number)
+            y = t.rowViewportPosition(cur)
+            if cur >= 0 and not 0 <= y <= t.viewport().height() - t.rowHeight(cur) + 1:
+                fail(f"{name} {w}x{h}: the selected packet is out of view (at {y} of {t.viewport().height()})")
+            if w != 1024:
+                continue
+            if v._mode == "mail":
+                c = tsk().ctx(win)
+                wide = max(tsk().twid(v.addr(d["src_ip"], d["src_mac"]), c.f(13)) +
+                           tsk().twid(v.addr(d["dst_ip"], d["dst_mac"]), c.f(13, True)) for d in m.rows[-40:])
+                if wide + 190 > t.viewport().width():
+                    fail(f"{name} 1024: names cut ({wide:.0f} px of names in a list {t.viewport().width()} wide)")
+                continue
+            if v._mode in v.ONE_COL:
+                continue
+            if t.isColumnHidden(0) and t.isColumnHidden(1):
+                fail(f"{name} 1024: neither No. nor Time: rows cannot be told apart")
+            for i in range(8):
+                if not t.isColumnHidden(i) and i < 7 and t.columnWidth(i) < v.head_need(i):
+                    fail(f"{name} 1024: column head {m.headerData(i, QtCore.Qt.Horizontal)!r} sliced "
+                         f"({t.columnWidth(i)} < {v.head_need(i)})")
+
+
+def q2_help(win):
+    """brutal-R3-02, sizes-R3-04, imp-B-R3-02/03: the article's first paragraph is on screen at 880x560; Root's topic list
+    stands beside the page on a wide window; side-by-side question cards share a height."""
+    for st, th, ux in q2_looks(win):
+        name = f"help {st or 'Legacy'}:{th}"
+        for w, h in ((880, 560), (1440, 900)):
+            n4_look(win, st, th, ux); win.resize(w, h); win.goto("help"); pump(900)
+            v = win.tabs["help"]
+            v.open_topic("Start here"); pump(600)
+            need, have = v._article_need(), v.text.viewport().height()
+            need -= 24          # (_article_need keeps a margin under the words)
+            if need > have + 4:
+                fail(f"{name} {w}x{h}: the first paragraph is cut ({need} px of words, {have} shown)")
+            if w == 1440 and st == "Root":
+                top = lambda x: x.mapTo(v, QtCore.QPoint(0, 0)).y()      # noqa: E731
+                if abs(top(v.toc_part) - top(v.art_part)) > 8:
+                    fail(f"{name}: the topic list is stacked over the page on a wide window")
+            if w == 1440 and v.cards.isVisibleTo(v):
+                row = [c for c in v.quick_cards if c.form == "card"]
+                if row and len({c.y() for c in row}) == 1 and len({c.height() for c in row}) > 1:
+                    fail(f"{name}: question cards of different heights {[c.height() for c in row]}")
+
+
+def q2_bar(win):
+    """lang-R2-04, lang-R2-11, uxp-A-R3-04, a11y-R3-04, dvz-C-R3-07: the filter bar says each label once, French keeps the
+    space before the colon, the Timeline's hint is whole and Pause keeps its capital."""
+    for st, th, ux in q2_looks(win):
+        name = f"bar {st or 'Legacy'}:{th}"
+        n4_look(win, st, th, ux); win.resize(1024, 700); win.goto("timeline"); pump(600)
+        v = win.tabs["timeline"]
+        need = v.q.fontMetrics().horizontalAdvance(v.q.placeholderText()) + 24
+        if v.q.width() < need:
+            fail(f"{name}: the search hint is cut ({v.q.width()} < {need})")
+        if v.pause.text()[:1].islower():
+            fail(f"{name}: the switch reads {v.pause.text()!r}")
+        said = [x.text() for x in v.bar.findChildren(QtWidgets.QLabel) if x.isVisibleTo(v)]
+        if st == "Phosphor" and any(x.endswith(">") for x in said) and any(x.startswith(qa.T("Search:").rstrip(" :\xa0")) for x in said):
+            fail(f"{name}: two labels before one field {said}")
+        if st == "Atlas" and mw.CURRENT_LOCALE == "fr":
+            bad = [x for x in said if x.endswith(":") and not x.endswith(("\xa0:", " :", "\u202f:"))]
+            if bad:
+                fail(f"{name}: no space before the colon {bad}")
+
+
+def q2_evicted(win):
+    """usr-adv-R3-07: the open packet leaves a full list; its fields stay, no other row is lit, a line says why."""
+    n4_look(win, "Sleek", "Light", []); win.resize(1440, 900); win.goto("packets"); pump(600)
+    v = win.tabs["packets"]
+    v.follow.setChecked(False)
+    v.table.selectRow(0); pump(100)
+    d = v.model_.rows[0]
+    was, v.ctl.max_rows = v.ctl.max_rows, v.model_.rowCount()
+    v.on_rows(list(v.model_.rows[-5:]))
+    v.ctl.max_rows = was
+    pump(200)
+    kept = v.shown_packet()
+    if kept is not d or v.table.selectionModel().hasSelection() or not v.detail.topLevelItemCount() or v.err.isHidden():
+        fail(f"packets: the open packet was replaced when it left the list (shows {kept and kept['no']}, opened {d['no']})")
+    v.table.selectRow(2); pump(100)
+    if v.kept is not None or not v.err.isHidden():
+        fail("packets: the note about a packet that left stays after another is chosen")
+
+
+def tsk():
+    return sys.modules["mw_qt_tabs_tools_skin"]
+
+
+def q2_sources(win):
+    """uns-A-R2-11, imp-C-R3-07, fed-B-16: "About this source" needs no scrolling on a short Atlas page, Root's values stand in one
+    column, Studio's two columns start level."""
+    for st, th, ux in q2_looks(win):
+        if st not in ("Atlas", "Root", "Studio"):
+            continue
+        name = f"sources {st}:{th}"
+        n4_look(win, st, th, ux); win.resize(1024, 700); win.goto("sources"); pump(900)
+        v = win.tabs["sources"]
+        if st == "Atlas" and v.detail.verticalScrollBar().maximum() > 0:
+            fail(f"{name}: About this source scrolls ({v.detail.document().size().height():.0f} px in {v.detail.viewport().height()})")
+        if st == "Root":
+            keys = tuple(qa.T(k) for k in ("Gives", "Evidence", "Status", "Updated", "Details"))
+            lines = [x.replace("\xa0", " ") for x in v.detail.toPlainText().splitlines() if x.startswith(keys)]
+            at = {m.end() for m in (re.match(r".*?\S\s{2,}", x) for x in lines) if m}
+            if not lines or len(at) > 1:
+                fail(f"{name}: the values start in {len(at)} columns: {lines}")
+        if st == "Studio":
+            a = v.tree.mapTo(v.stage, QtCore.QPoint(0, 0)).y()
+            b = v.detail_frame.mapTo(v.stage, QtCore.QPoint(0, 0)).y() + 12       # (the card is drawn 12 px inside its frame)
+            if abs(a - b) > 4:
+                fail(f"{name}: the register starts at {a}, the bus at {b}")
+
+
+def q2_register(win):
+    """brutal-R2-04: Phosphor's Sources shows every record at 1440x900."""
+    for st, th, ux in q2_looks(win):
+        if st != "Phosphor":
+            continue
+        n4_look(win, st, th, ux); win.resize(1440, 900); win.goto("sources"); pump(900)
+        if win.tabs["sources"].tree.verticalScrollBar().maximum() > 0:
+            fail(f"sources {st}:{th} 1440x900: a record is under the fold")
+
+
+def q2_ring(win):
+    """uns-A-R3-05: the figure in Sleek's half ring says what it counts."""
+    import mw_qt_tabs_tools as tools
+    kit = tools.sk()
+    for st, th, ux in q2_looks(win):
+        if st != "Sleek":
+            continue
+        n4_look(win, st, th, ux); win.resize(1024, 700); win.goto("security"); pump(900)
+        said, real = [], kit.tx
+
+        def tx(c, p, x, y, text, *a, **k):
+            said.append(str(text))
+            return real(c, p, x, y, text, *a, **k)
+        kit.tx = tx
+        try:
+            win.tabs["security"].grab()
+        finally:
+            kit.tx = real
+        if qa.T("to look at") not in said:
+            fail(f"ring {st}:{th}: the figure has no word for what it counts {said[:6]}")
+
+
+def q2_tiny(win):
+    """880x560 (1366x768 at 150%): the Sources list and its button never overlap, the Timeline shows whole events."""
+    for st, th, ux in q2_looks(win):
+        name = f"880 {st or 'Legacy'}:{th}"
+        n4_look(win, st, th, ux); win.resize(880, 560); win.goto("sources"); pump(900)
+        v = win.tabs["sources"]
+
+        def box(x):
+            return QtCore.QRect(x.mapTo(v, QtCore.QPoint(0, 0)), x.size())
+        for other in (v.classic_btn, v.recon_frame):
+            if other.isVisibleTo(v) and box(v.tree).intersects(box(other)):
+                fail(f"{name}: the source list lies under {other.objectName() or type(other).__name__}")
+        if box(v.classic_btn).bottom() > v.height():
+            fail(f"{name}: the button is off the page")
+        win.goto("packets"); pump(1200)
+        v = win.tabs["packets"]
+        if v.detail.isVisibleTo(v) and v.hex.isVisibleTo(v) and box(v.detail).intersects(box(v.hex)):
+            fail(f"{name}: fields and bytes lie over each other")
+        if v.detail.isVisibleTo(v) and v.detail.width() < 220:
+            fail(f"{name}: the fields get {v.detail.width()} px")
+        if v.summary.isVisibleTo(v) and v.summary.visibleRegion().boundingRect().height() < v.summary.height():
+            fail(f"{name}: the selected packet's card is cut")
+        if v.table.viewport().height() < v.table.verticalHeader().defaultSectionSize():
+            fail(f"{name}: no whole packet row")
+        win.goto("timeline"); pump(900)
+        v = win.tabs["timeline"]
+        if v.tree.pm.rowCount():
+            first = v.tree.item_h(v.tree.pm.items[0])
+            have = v.tree.viewport().height()
+            if have < first:        # one whole event at the least; the filters' height varies with the language
+                fail(f"{name}: the events get {have} px (a row is {first})")
+
+
+Q2_CHECKS = [q2_tiny, q2_ring, q2_security, q2_packets, q2_help, q2_bar, q2_evicted, q2_sources, q2_register]
+
+
+def q2_checks(win):
+    for f in Q2_CHECKS:
+        if not os.environ.get("MW_Q2_PICK") or f.__name__ in os.environ["MW_Q2_PICK"].split(","):
             f(win)
 
 
@@ -6579,6 +6815,11 @@ def check(win):
         p2_checks(win)
         app.quit()
         return
+    if os.environ.get("MW_Q2_ONLY"):
+        pump(int(float(os.environ.get("MW_SETTLE", "0")) * 1000))
+        q2_checks(win)
+        app.quit()
+        return
     if os.environ.get("MW_N6_ONLY"):
         pump(int(float(os.environ.get("MW_SETTLE", "0")) * 1000))
         n6_checks(win)
@@ -6744,6 +6985,7 @@ def check(win):
     n5_checks(win)
     q1_checks(win)
     n6_checks(win)
+    q2_checks(win)
     for f in N2_CHECKS:
         f(win)
     n7_checks(win)

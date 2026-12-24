@@ -436,7 +436,8 @@ def f_sleek(c, p, r, it, sel, hov, row, rail=False):
         tx(c, p, x, cy, it["text_do"], c.f(14), t["text"], right - x)
     else:
         w = tx(c, p, x, cy, it["who"] + it.get("sep", ""), c.f(14, True), t["text"], 220)
-        tx(c, p, x + w + 8, cy, it["text_do"], c.f(14), t["text"], right - x - w - 8)
+        gap = 8 if it["who"] else 0                # a grouped line has no name: it starts on the names' edge (fed-A-R3-03)
+        tx(c, p, x + w + gap, cy, it["text_do"], c.f(14), t["text"], right - x - w - gap)
 
 
 def f_signal(c, p, r, it, sel, hov, row):
@@ -649,19 +650,21 @@ def f_studio(c, p, r, it, sel, hov, row, view):
     tx(c, p, r.x() + 20, cy, it["who"], c.f(13, True), t["text"], nw - 22)
     lane = QRectF(lx, r.y() + 3, lw, r.height() - 6)
     c.eng.box(p, lane, t["raised"] if (sel or hov) else t["surf"], t["accent"] if sel else t["border"], 2 if sel else 1, radius=3)
-    for k in range(1, 8):
-        c.eng.vline(p, lx + lw * k / 8, r.y() + 4, r.bottom() - 4, t["border"], 1, .5)
     frac = studio_frac(view, it)
     x = lx + 3 + (lw - 14) * max(0.0, frac)
-    c.eng.box(p, QRectF(x, r.y() + 8, 9, r.height() - 16), it["kc"], radius=4)
     f = c.f(13)
     s = ("\u2039 " if frac < 0 else "") + it["text_do"]      # a chevron: older than the lane
-    right, left = lane.right() - 6 - (x + 15), x - 7 - (lx + 8)
-    if twid(s, f) <= right or right >= left:
-        tx(c, p, x + 15, cy, s, f, t["text"], right)
-    else:
-        w = min(left, twid(s, f) + 1)
-        tx(c, p, x - 7 - w, cy, s, f, t["text"], w)
+    room = lane.width() - 16
+    end = lx + 8 + min(room, twid(s, f))
+    for k in range(1, 8):                                    # the grid only where no words are
+        if lx + lw * k / 8 > end + 6:
+            c.eng.vline(p, lx + lw * k / 8, r.y() + 4, r.bottom() - 4, t["border"], 1, .5)
+    # every sentence starts on one edge (a burst set them all against one tick, brutal-R3-05); the mark stands at its
+    # time on the lane's foot, on a thin leader, under the words and never over them
+    foot = lane.bottom() - 4
+    c.eng.hline(p, lx + 8, x, foot, it["kc"], 1, .45)
+    c.eng.box(p, QRectF(x, foot - 4, 9, 6), it["kc"], radius=2)
+    tx(c, p, lx + 8, cy - 3, s, f, t["text"], room)
     tx(c, p, r.right() - STUDIO_MARK, cy, it["when"], c.nf(12), t["text"], al="r")
 
 
@@ -685,7 +688,7 @@ def f_swiss(c, p, r, it, sel, hov, row, new_minute=True):
         tx(c, p, r.x() + 16, cy, it["when"], c.nf(20, True), ink, 190)
     x = r.x() + 220
     word_ = kind_word(it["tag"])
-    alone = "ev" in it and not c.beg            # the Timeline says its Type once, above the sentence (uns-A-R2-02)
+    alone = "ev" in it and (not c.beg or bool(type_word(c, it)))    # the Timeline says its Type once, above the sentence (uns-A-R2-02)
     if alone:
         word_ = it["who"]
     tx(c, p, x, r.y() + 20, word_[:1].upper() + word_[1:].lower() if not alone else word_, c.f(12, True),
@@ -828,6 +831,11 @@ def head_feed(c, p, r, heads=("Who", "What happened"), view=None):
         c.eng.box(p, r, t["raised"])
         nw, lx, lw, tw = studio_geo(view, c, r)
         f = c.nf(12)
+        if view.strip is not None:                     # the chart right above carries the key and the clock: once (fed-B-R3-01)
+            tx(c, p, r.right() - STUDIO_MARK, r.center().y(), T("Time"), c.f(12, True), t["muted"], al="r")
+            tx(c, p, r.x() + 14, r.center().y(), T(heads[0]), c.f(12, True), t["muted"])
+            tx(c, p, lx + 8, r.center().y(), T(heads[1]), c.f(12, True), t["muted"])
+            return
         x = lx
         for tag in ("device", "dns", "secure", "other", "alert"):      # the key to the pills' colours
             c.eng.box(p, QRectF(x, r.y() + 6, 6, 12), c.kc(tag), radius=3)
@@ -938,6 +946,8 @@ class FeedList(PaintView):
         return FEED_H.get(self._k, 40)
 
     def head_h(self):
+        if self.key() == "Studio" and self.strip is not None:
+            return 26
         return HEAD_H.get(self.key(), 0)
 
     def paint_head(self, c, p, r):
@@ -1087,7 +1097,7 @@ class CardList(PaintView):
             return h
         if it.get("kind") == "card":
             return int(cm.measure(self.c(), it, self.viewport().width())["h"])
-        if self.win.height() < 760 and self.key() in cm.SRC_LOW:     # a short window: two-line records, more of them on screen
+        if self.win.height() < (1000 if self.key() == "Phosphor" else 760) and self.key() in cm.SRC_LOW:     # a short window (Phosphor: under four full records): two-line records
             low_ = cm.SRC_LOW[self.key()]
             return low_ + (cm.ADD_SUB_H if it.get("first_add") and self.key() in cm.ADD_SUB else 0)
         if it.get("kind") == "add":

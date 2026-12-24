@@ -264,11 +264,11 @@ class QuickCard(QtWidgets.QAbstractButton):
 
     def fit_height(self):
         h = self._need()
-        if h and self.form == "strip" and not self.compact:          # channels side by side share the tallest
-            floor = 112 if self.win.style_name() == "Studio" else 128
+        if h and self.form in ("strip", "card") and not self.compact:          # side by side they share the tallest (imp-B-R3-02)
+            floor = 96 if self.form == "card" else 112 if self.win.style_name() == "Studio" else 128
             h = max([floor] + [q._need() for q in self.peers])
             for q in self.peers:
-                if q.form == "strip" and q.height() != h:
+                if q.form == self.form and q.height() != h:
                     q.setFixedHeight(h)
             return
         if h and h != self.height():
@@ -576,6 +576,10 @@ SRC_FORMS = {
     "Signal / Voltage": ("v", ["R", "L", None], [0, 0, 1], 12),
     # plate: a wide ledger of numbered plates, a narrow marginal-note column beside it carrying the detail and the check
     "Atlas": ("h", ["L", ("v", ["D", "R", None], [0, 0, 1], 18)], [3, 1], 28),
+    # a short plate: the check under the ledger, so the marginal note has the column's height and nothing scrolls (uns-A-R2-11)
+    "Atlas short": ("h", [("v", ["L", "R"], [1, 0], 12), ("v", ["D", None], [0, 1])], [3, 1], 28),
+    # the smallest windows (880x560): the list keeps the height, the check stands beside it, nothing is laid over anything
+    "tiny": ("h", ["L", ("v", ["R", None], [0, 1])], [2, 1], 12),
     # instrument: register and the selected record side by side, the check under them
     "Scope": ("v", [("h", ["L", "D"], [3, 1], 12), "R", None], [0, 0, 1], 12),
     # nodes: every source a node, lines join them to one hub (the check), the selected node's detail under the hub

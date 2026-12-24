@@ -31,9 +31,9 @@ CAPTION_INLINE = ("Sleek", "Signal", "Atlas", "Swiss", "Fiber")
 SHORT_TOGGLES = ("Signal", "Atlas", "Scope", "Fiber", "Blueprint", "Studio", "Swiss", "Root", "Phosphor")
 
 
-# the Root command line's switch names: short, fixed and never translated (a flag made of glued French words, with a live
-# count inside, read as a string-building fault: uns-C-R2-01). Keyed by the toggle's English short form.
-FLAGS = {"lookups": "lookups", "devices that left": "left", "old devices": "old", "Show seen": "seen", "pause": "pause",
+# the Root command line's switch names: one short word each, without the live count (glued French phrases read as a
+# string-building fault: uns-C-R2-01), translated as the captions beside them are (lang-R3-04). Keyed by the toggle's English short form.
+FLAGS = {"lookups": "lookups", "devices that left": "left", "old devices": "old", "Show seen": "seen", "Pause": "pause",
          "country lookup": "country", "offline devices": "offline", "Show background messages": "all",
          "Follow new packets": "follow"}
 
@@ -41,7 +41,7 @@ FLAGS = {"lookups": "lookups", "devices that left": "left", "old devices": "old"
 def flag_name(short):
     for en, flag in FLAGS.items():
         if short in (en, T(en)):
-            return flag
+            return T("--" + flag).lstrip("-")
     return re.sub(r"\s+", "-", short.strip().lower())
 
 
@@ -130,6 +130,8 @@ class Toggle(QtWidgets.QCheckBox):
         p.setRenderHint(QtGui.QPainter.Antialiasing); p.setRenderHint(QtGui.QPainter.TextAntialiasing)
         on, dis, foc = self.isChecked(), not self.isEnabled(), self.hasFocus()
         r = QtCore.QRectF(self.rect()).adjusted(.5, .5, -.5, -.5)
+        if dis:
+            p.setOpacity(.5)              # a switch that cannot be pressed does not look like the live ones (uxp-A-R3-02)
         text = col(t, "muted" if dis else "text"); acc = col(t, "accent"); line = col(t, "edge"); onacc = col(t, "on_accent")
         p.setFont(f)
         cy = r.center().y()
@@ -206,6 +208,8 @@ class Toggle(QtWidgets.QCheckBox):
         else:                                             # Root, Phosphor: text glyphs
             mark = "[x] " if k == "Root" else "[X] "
             glyph = (mark if on else "[ ] ")
+            if k == "Root":
+                acc = text                      # red is a problem or the main action, not a ticked box (hal-C-16)
             p.setPen(acc if on else col(t, "muted"))
             p.drawText(r, Qt.AlignVCenter | Qt.AlignLeft, glyph)
             adv = QtGui.QFontMetrics(f).horizontalAdvance(glyph)
@@ -403,10 +407,8 @@ class StyleBar(QtWidgets.QWidget):
             c.deleteLater()
         self.setStyleSheet((bar_qss(t, k, eng) + segmented_qss(t, k)) if k else "")
         m = {"Sleek": (0, 8, 0, 8), "Signal": (16, 8, 12, 8), "Atlas": (2, 8, 2, 10), "Scope": (0, 6, 0, 8),
-             "Fiber": (10, 6, 0, 10), "Blueprint": (0, 6, 0, 6), "Studio": (16, 6, 16, 7), "Swiss": (0, 10, 0, 8),
+             "Fiber": (0, 6, 0, 10), "Blueprint": (0, 6, 0, 6), "Studio": (16, 6, 16, 7), "Swiss": (0, 10, 0, 8),
              "Root": (0, 4, 0, 4), "Phosphor": (0, 4, 0, 6)}.get(k, (0, 0, 0, 0))
-        if k == "Fiber" and getattr(self.view, "name", "") == "health":
-            m = (0,) + m[1:]          # the button's box, the heading and the trunk share the page's left edge (imp-B-05)
         self.flow.setContentsMargins(*m)
         sp = {"Blueprint": 8, "Studio": 10, "Root": 14, "Phosphor": 14, "Swiss": 22, "Atlas": 16}.get(k, 10)
         self.flow._sp = self._sp0 = sp
@@ -442,8 +444,9 @@ class StyleBar(QtWidgets.QWidget):
             if role == "filter" and k in CAPTION_STACK:
                 cap = T("Filter") if k != "Studio" else ""        # Studio: the field's own placeholder says what it is: one row
             if role == "toggle" and k == "Blueprint":
-                cap = " " if said_show else T("Show")          # one caption over the switches, not "SHOW" twice (uxp-B-08)
-                said_show = True
+                pause = getattr(w, "short", "") in ("Pause", T("Pause"))       # "SHOW: Pause" says nothing (uxp-B-R3-01)
+                cap = " " if said_show or pause else T("Show")          # one caption over the switches, not "SHOW" twice (uxp-B-08)
+                said_show = said_show or not pause
             if role in ("action", "count") and k in CAPTION_STACK:
                 cap = ""
             use_frame = frame and role not in ("action", "count")
@@ -563,6 +566,9 @@ class StyleBar(QtWidgets.QWidget):
                     continue
                 lay.setDirection(way)
                 lay.setSpacing(1 if on else 10 if look()[1] == "Scope" else 6)
+                if look()[1] == "Phosphor" and not self._beg:       # a "=" with its value on the next line points at nothing (hal-C-R3-05)
+                    text = w.field_label.text().rstrip("=")
+                    w.field_label.setText(text if on else text + "=")
                 stale(w)
             self.flow.invalidate()
 
@@ -591,6 +597,10 @@ class StyleBar(QtWidgets.QWidget):
             stack(True)
         if self.rows() > 2:
             tight(True)
+        elif self.rows() == 2:          # one button alone on row 2 (sizes-R3-06): closer gaps may bring it back up
+            tight(True)
+            if self.rows() != 1:
+                tight(False)
 
     def resizeEvent(self, ev):
         super().resizeEvent(ev)
@@ -611,6 +621,13 @@ class StyleBar(QtWidgets.QWidget):
             return qa.labelled(T("Find"))                       # Beginner: no shell commands
         if self.lead and k in self.lead:
             return self.lead[k]
+        if k in ("Phosphor", "Atlas"):
+            hints = [i["w"].findChild(QtWidgets.QLineEdit) or i["w"] for i in self.items if i["role"] == "filter"]
+            said = tuple(T(x) for x in ("Find", "Filter", "Search"))
+            if k == "Phosphor" and any(i["role"] == "filter" and i["cap"] for i in self.items):
+                return ""                                 # "FIND> Search:" (lang-R2-04)
+            if k == "Atlas" and any(str(getattr(h, "placeholderText", str)()).startswith(said) for h in hints):
+                return ""                                 # "Find — Find" (uxp-A-R3-04)
         return {"Root": "$ grep -i", "Phosphor": T("FIND") + ">", "Atlas": T("Find") + " —",      # a plain word, not the book's "Index"
                
                 "Signal": T("Filter")}.get(k, "")
@@ -624,7 +641,7 @@ class StyleBar(QtWidgets.QWidget):
         if k == "Phosphor":
             return s.lower() + "="
         if k == "Atlas":
-            return s.lower() + ":"
+            return qa.labelled(s.lower())                 # French: a space before the colon (lang-R2-11)
         if k == "Swiss":
             return s
         return orig
@@ -696,8 +713,9 @@ def bar_qss(t, k, eng):
             "QLineEdit{background:transparent;border:none;border-bottom:1px dashed %s;border-radius:0;padding:1px 2px;"
             "font-family:%s;min-height:22px;min-width:180px;}"
             "QComboBox{background:transparent;border:none;border-radius:0;font-family:%s;padding:0 2px;color:%s;}"
-            "QPushButton{background:transparent;border:1px dashed %s;border-radius:0;font-family:%s;color:%s;padding:2px 8px;}"
-            "QLabel{font-family:%s;color:%s;}QLabel#sblead{color:%s;}" % (mut, mono, mono, g("link"), mut, mono, g("link"), mono, mut, text)) + dis
+            "QPushButton{background:transparent;border:1px solid %s;border-radius:0;font-family:%s;color:%s;padding:2px 8px;}"
+            "QLabel{font-family:%s;color:%s;}QLabel#sblead{color:%s;}" % (mut, mono, mono, g("link"), mut, mono, g("link"), mono, mut, text)) + dis + (
+            "QPushButton:disabled{border:1px dashed %s;}" % mut)
     if k == "Phosphor":
         return base + (
             "QLineEdit{background:transparent;border:none;border-bottom:1px solid %s;border-radius:0;padding:1px 2px;"

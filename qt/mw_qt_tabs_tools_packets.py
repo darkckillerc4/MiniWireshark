@@ -10,7 +10,6 @@
 A helper module of mw_qt_tabs_tools (the views stay there)."""
 from __future__ import annotations
 
-import itertools
 import sys
 
 from PySide6 import QtCore, QtGui, QtWidgets
@@ -147,12 +146,14 @@ class Summary(QtWidgets.QWidget):
         p = QtGui.QPainter(self)
         p.setRenderHint(QtGui.QPainter.Antialiasing)
         W, H = self.width(), self.height()
-        i = v.table.currentIndex()
-        if not i.isValid() or i.row() >= len(v.model_.rows):
+        d = v.shown_packet()
+        if d is None:
             tx(c, p, 4, H / 2, T("Select a packet in the list to see its fields."), c.f(14), t["muted"], W - 8)
             p.end()
             return
-        d = v.model_.rows[i.row()]
+        two = sk().twid(arrow_text(v, d), c.f(16, True)) > W - 8
+        if self.height() != (106 if two else 84):
+            self.setFixedHeight(106 if two else 84)
         col = kind_col(c, d["proto"])
         proto = str(d["proto"])
         pf = c.f(13, True)
@@ -160,8 +161,14 @@ class Summary(QtWidgets.QWidget):
         e.box(p, QRectF(4, 10, cw, 24), mix(t["bg"], col, .18), None, 1, 12)
         tx(c, p, 4 + cw / 2, 22, proto, pf, t["text"], cw - 6, "c")
         tx(c, p, 4 + cw + 12, 22, "#%s" % d["no"], c.nf(14, True), t["muted"])
-        tx(c, p, 4, 52, arrow_text(v, d), c.f(16, True), t["text"], W - 8)
-        tx(c, p, 4, 74, "%s %s  ·  %s %s" % (T("Length"), d["length"], T("Time"), v.time_text(d)),
+        y = 74
+        if two:                             # a narrow pane: who and to whom on their own lines, both whole
+            tx(c, p, 4, 52, v.addr(d["src_ip"], d["src_mac"]) + "  \u2192", c.f(16, True), t["text"], W - 8)
+            tx(c, p, 4, 74, v.addr(d["dst_ip"], d["dst_mac"]), c.f(16, True), t["text"], W - 8)
+            y = 96
+        else:
+            tx(c, p, 4, 52, arrow_text(v, d), c.f(16, True), t["text"], W - 8)
+        tx(c, p, 4, y, "%s %s  ·  %s %s" % (T("Length"), d["length"], T("Time"), v.time_text(d)),
            c.nf(13), t["muted"], W - 8)
         p.end()
 
@@ -238,11 +245,10 @@ class Ticket(QtWidgets.QWidget):
         ink = t["bg"] if not c.dark else t["text"]
         tile = t["text"] if not c.dark else t["surf"]
         c.eng.box(p, QRectF(0.5, 0.5, W - 1, H - 1), tile, t["border"] if c.dark else None, 1, 2)
-        i = v.table.currentIndex()
-        if not i.isValid() or i.row() >= len(v.model_.rows):
+        d = v.shown_packet()
+        if d is None:
             tx(c, p, 12, H / 2, T("No packet selected"), c.mono(12, True), ink, W - 24)
             return
-        d = v.model_.rows[i.row()]
         head = "%s %s   %s   %s %s" % (T("No."), d["no"], str(d["proto"]).upper(), d["length"], byte_unit())
         hw = sk().twid(head, c.mono(13, True))
         tx(c, p, 10, H / 2, head, c.mono(13, True), ink, hw + 4)
@@ -266,12 +272,11 @@ class Ticket(QtWidgets.QWidget):
         for y in range(10, H - 8, 12):              # the perforation along the right edge
             e.dot(p, W - 1, y, 2.2, t["bg"])
         mu = mix(ink, tile, .35)
-        i = v.table.currentIndex()
-        if not i.isValid() or i.row() >= len(v.model_.rows):
+        d = v.shown_packet()
+        if d is None:
             tx(c, p, 16, H / 2, T("No packet selected"), c.mono(13, True), mu, W - 40)
             p.end()
             return
-        d = v.model_.rows[i.row()]
         k = kind_col(c, d["proto"])
         tx(c, p, 16, 20, T("No."), c.mono(12, True), mu)
         tx(c, p, 16, 48, str(d["no"]), c.mono(28, True), ink, W - 140)
@@ -312,7 +317,7 @@ class Bridge(QtWidgets.QWidget):
 
     def counts(self):
         v = self.view
-        rows = list(itertools.islice(reversed(v.ctl.all_rows), 1500))
+        rows = list(v.ctl.all_rows)          # every listed packet: a share of the last 1,500 was not said (dvz-B-R3-03)
         out = {}
         for d in rows:
             out[d["proto"]] = out.get(d["proto"], 0) + 1
@@ -345,7 +350,7 @@ class Bridge(QtWidgets.QWidget):
             name = str(proto).upper()
             tx(c, p, r.x() + 10, cy, name, c.f(12, True), t["text"], r.width() - 20)
             x = r.x() + 18 + sk().twid(name, c.f(12, True))
-            pct = "%d%%" % round(100 * n / total)
+            pct = "<1%" if n / total < .01 else "%d%%" % round(100 * n / total)      # something is never "0%" (dvz-B-R3-07)
             tx(c, p, x, cy, pct, c.nf(13, True), t["text"], r.right() - x - 6)
             x += 8 + sk().twid(pct, c.nf(13, True))
             if sk().twid("%d" % n, c.nf(12)) <= r.right() - x - 8:
