@@ -4283,14 +4283,32 @@ def n5_fade(win):
     qa.reduced_motion, keep = (lambda: False), qa.reduced_motion
     try:
         win.goto("timeline"); pump(600)
+        faded = 0
         for name in ("packets", "devices", "security"):
-            win.goto(name)
             v = win.tabs[name]
+            took, real = [], v.refresh
+
+            def timed(real=real, took=took):
+                t0 = time.monotonic()
+                try:
+                    return real()
+                finally:
+                    took.append(time.monotonic() - t0)
+            v.refresh = timed
+            try:
+                win.goto(name)
+            finally:
+                del v.refresh
+            slow = bool(took) and took[0] >= .09      # goto(): a page that takes 0.1 s to build is a hard cut, no veil (imp-B-R2-01)
             if v.graphicsEffect() is not None:
                 fail(f"fade/{name}: the page is drawn through a graphics effect, so the old page's pixels show through it")
-            elif not win.transitions_running():
+            elif win.transitions_running():
+                faded += 1
+            elif not slow:
                 fail(f"fade/{name}: no fade at all, or it was over before the page was painted")
             settle(win, f"fade/{name}")      # 3 s: a busy Packets turn alone can take one
+        if not faded:
+            fail("fade: every page took too long to build to fade, so nothing was checked")
     finally:
         qa.reduced_motion = keep
 
