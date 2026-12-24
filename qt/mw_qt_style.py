@@ -255,6 +255,9 @@ def text(p, x, y, s, f, col, align="l", w=None, raw=False):
     if align == "r": x -= tw
     elif align == "c": x -= tw / 2
     p.drawText(QPointF(x, y + fm.ascent()), s)
+    if STATE.get("lines") is not None and s.strip():
+        r_ = p.worldTransform().mapRect(QRectF(x, y, tw, fm.height()))
+        STATE["lines"].append((r_.top(), r_.bottom()))
     if STATE.get("holes") is not None and p.opacity() > .99 and s.strip():   # the greyed last reading keeps its text at full strength
         lr = QRectF(x, y, tw, fm.height())
         if not p.hasClipping() or p.clipBoundingRect().intersects(lr):
@@ -1679,6 +1682,8 @@ def scope(p, D, t, dark, st, w, h):
         if short:      # name, figure and a bar against its own full scale
             x0 = ix + off_; cl = t["s1"] if k == 0 else t["s2"] if k == 1 else t["text"]
             if idle: p.setOpacity(1)      # only the bar is old news: the figures stay readable (they were 1.5:1)
+            if k == 2 and tw_(T_(lab), font(st, T12, True, role="mono"), True) + 10 + tw_("%s %s" % (v_, u_), num_font(st, T14, True, role="mono"), True) > cw_ - 12:
+                lab = "Traffic"      # "Trafic comparé à d'habitude  Habituel" is wider than its column: the value says the comparison
             nw_ = text(p, x0, iy, T_(lab), font(st, T12, True, role="mono"), cl, raw=True)
             vw_ = text(p, x0 + nw_ + 10, iy - 2, "%s %s" % (v_, u_), num_font(st, T14, True, role="mono"), t["text"], raw=True)
             peak_ = T_("peak %s") % fmt_rate(D.max) + (", " + T_("off scale") if D.max > mx else "") if k == 0 and D.max else ""      # never pinned past the bar's end unmarked
@@ -2201,7 +2206,7 @@ def swiss(p, D, t, dark, st, w, h):
     series = (("Download", D.dn_mean, D.now_down, 2, False), ("Upload", D.up_mean, D.now_up, 2, False), (pk_stat(D)[0], D.pk_mean, D.now_pk, 2, False))     # rates: one stroke (2 px, solid); the scale caption says what differs
     sh_ = max(96, min(360, int(h - y - 28 - 58 - 380))) if not narrow else 40      # a tall window's room goes to the plots (sizes-17)
     vm = nice_top(max(D.dn_mean + [1]) * 1.1); vp = math.ceil(nice_top(max(D.pk_mean + [1]) * 1.1))     # each plot fills its own printed top
-    pad_ = 58 if not narrow else 38
+    pad_ = 58 if not narrow or STATE.get("beginner") else 44      # a caption on its own line stays clear of the next rule (dvz-A-R2-07, uxp-A-R3-01)
     rec((m, y - 8, w - 2 * m, 28 + sh_ + pad_), True)       # the small multiples move as one
     span = 4 if not narrow else 2
     for i, (lab, vals, now, lw, dsh) in enumerate(series):
@@ -2514,7 +2519,7 @@ def phosphor(p, D, t, dark, st, w, h):
     pts = [(D.X(sx, sw, i), sy + sh - min(v, D.top) / D.top * sh) for i, v in enumerate(D.dn_mean)]
     tr = trace(pts, D, D.sw(sw), linear=True, step=True)
     g1 = idle_tint(t["s1"], t); g2 = idle_tint(t["s2"], t)
-    p.save(); p.setClipRect(QRectF(sx, sy, sw, sh))      # the beam stays inside the screen: never out over the axis numbers
+    p.save(); p.setClipRect(QRectF(sx, sy, sw, sh), Qt.IntersectClip)      # the beam stays inside the screen: never out over the axis numbers
     p.strokePath(tr, pen(g1, 9, a=.10)); p.strokePath(tr, pen(g1, 5, a=.20)); p.strokePath(tr, pen(g1, 2))
     ups = [(D.X(sx, sw, i), sy + sh - min(v, D.top) / D.top * sh) for i, v in enumerate(D.up_mean)]
     p.strokePath(trace(ups, D, D.sw(sw), linear=True, step=True), pen(g2, 1.5, DASH))
@@ -2780,6 +2785,27 @@ def _gap(p, k, w, y0, y1, t):
 
 
 FLEX_ROW1 = ("Sleek", "Fiber", "Root", "Phosphor")
+
+
+def whole_line_fold(d, w, vh):
+    """A very short first screen (880x560) ends between two lines of text, never through one: the height to show, at most vh."""
+    from PySide6.QtGui import QPicture
+    pic = QPicture(); q = QPainter(pic)
+    was = STATE.get("vh")
+    STATE["lines"] = []
+    try:
+        STATE["vh"] = vh
+        paint_dashboard(q, w, page_height(w, vh, d), d)
+    except Exception:   # noqa: BLE001
+        STATE["lines"] = []
+    finally:
+        q.end(); lines = STATE.pop("lines"); STATE["vh"] = was
+    y = int(vh)
+    while True:
+        cut = [a for a, b in lines if a < y - 1 and b > y + 1]
+        if not cut:
+            return y if y >= vh * .55 else int(vh)
+        y = int(min(cut)) - 2
 
 
 def nothing_seen(d):

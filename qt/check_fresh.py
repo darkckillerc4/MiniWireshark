@@ -1,4 +1,4 @@
-"""Fresh start walk: every look, no demo and no capture, every view, Advanced and Beginner, at three window sizes.
+"""Fresh start walk: every look, no demo and no capture, every view, Advanced and Beginner, at four window sizes.
 
 check_qt.py starts the demo first, so an error that only the untouched app has (a chart with no time span yet) went unseen; the first
 one ended the process. Each look runs in a process of its own: a crash is a failure with the look's name on it, not the end of the run.
@@ -12,7 +12,7 @@ import time
 HERE = os.path.dirname(os.path.abspath(__file__))
 LOOKS = ["Sleek/Light", "Sleek/Dark", "Signal / Voltage/Light", "Signal / Voltage/Dark", "Atlas/Light", "Scope/Dark", "Fiber/Dark",
          "Blueprint/Light", "Studio/Dark", "Swiss/Light", "Root/Dark", "Phosphor/Dark", "Legacy/Light"]
-SIZES = [(1440, 900), (1024, 700), (1093, 614)]
+SIZES = [(1440, 900), (1024, 700), (1093, 614), (880, 560)]
 
 
 def walk(look):

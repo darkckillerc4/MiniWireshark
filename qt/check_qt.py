@@ -5279,7 +5279,46 @@ def q1_min_header(win):
                 fail(f"{style}/{theme}/880x560: Export stands between the two rows")
 
 
-Q1_CHECKS = [q1_min_header, q1_legacy_messages, q1_legacy_column, q1_empty_rhythm, q1_focus_and_ink, q1_dash_marks, q1_dash_amounts, q1_legacy_unencrypted, q1_open_for, q1_legacy_low, q1_beginner_nav, q1_new_to_you, q1_scope_reasons]
+def q1_min_window(win):
+    """880x560 (1366x768 at 150 %) with the demo running: in every look no two controls of the shell lie on each other or
+    leave the window, the dashboard keeps a readable height, and nothing on it is drawn over anything else."""
+    for style, theme, *ux in LOOKS:
+        for beg in (False, True):
+            n5_look(win, style, theme, ux, beg, 880, 560)
+            win.goto("dash"); pump(300)
+            with qa.gate():
+                win.tabs["dash"].refresh()
+            pump(100)
+            tag = f"{style or 'Legacy'}/{theme}/880x560{'/beginner' if beg else ''}"
+            if win.width() > 880 or win.height() > 560:
+                fail(f"{tag}: the window will not go that small ({win.width()}x{win.height()})")
+            items = []
+            for root in (win.header, win.capture_bar, win.nav, getattr(win, "rail_run", None), win.status):
+                if root is None or not root.isVisible():
+                    continue
+                for c in root.findChildren(QtWidgets.QWidget):
+                    if isinstance(c, (QtWidgets.QAbstractButton, QtWidgets.QLineEdit, QtWidgets.QComboBox, QtWidgets.QLabel)) \
+                            and c.isVisible() and not isinstance(c.parentWidget(), (QtWidgets.QAbstractButton, QtWidgets.QLineEdit, QtWidgets.QComboBox)) \
+                            and c not in [i[0] for i in items]:
+                        r = _visible_rect(c)
+                        if r.width() > 2 and r.height() > 2:
+                            items.append((c, r))
+            name = lambda c: getattr(c, "text", lambda: "")() or c.objectName() or type(c).__name__      # noqa: E731
+            for i, (a, ra) in enumerate(items):
+                for b, rb in items[i + 1:]:
+                    x = ra.intersected(rb)
+                    if x.width() > 2 and x.height() > 2 and not a.isAncestorOf(b) and not b.isAncestorOf(a):
+                        fail(f"{tag}: {name(a)!r} and {name(b)!r} are painted over each other ({x.width()}x{x.height()} px)")
+            for c in (win.start_btn, win.stop_btn, win.nav.buttons.get("dash")):
+                if c is not None and c.isVisible() and _visible_rect(c).height() < c.height() - 1:
+                    fail(f"{tag}: {name(c)!r} is cut ({_visible_rect(c).height()} of {c.height()} px)")
+            seen = _visible_rect(win.tabs["dash"]).height()
+            if seen < 220:
+                fail(f"{tag}: only {seen} px of the dashboard are on screen")
+            overlap_checks(win, tag, "dash")
+
+
+Q1_CHECKS = [q1_min_window, q1_min_header, q1_legacy_messages, q1_legacy_column, q1_empty_rhythm, q1_focus_and_ink, q1_dash_marks, q1_dash_amounts, q1_legacy_unencrypted, q1_open_for, q1_legacy_low, q1_beginner_nav, q1_new_to_you, q1_scope_reasons]
 
 
 def q1_checks(win):

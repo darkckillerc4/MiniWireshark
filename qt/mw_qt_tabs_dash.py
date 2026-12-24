@@ -137,11 +137,23 @@ class DashboardView(QtTab):
         w = self.scroll.viewport().width(); vh = self.scroll.viewport().height()
         if self._fit_first_start(eng, w):
             return
+        avail = self.height() - self.strip.sizeHint().height() - self.layout().spacing()
+        short = 0 < avail < 360 and self.canvas.data is not None and self.win.style_name()
+        if short:      # lay the page out for the room there is, then end the screen between two lines
+            frame = 2 * self.scroll.frameWidth()      # not height minus viewport: that reads stale in the middle of a resize
+            vh = avail - frame
         need = max(200, eng.page_height(w, vh, self.canvas.data))
         # the page fills the viewport exactly when it fits (no scroll, no fade over the last row); taller content gets air under
         # its last card, and the first screen ends on a whole card (the style engine pushes the card the fold would cut below it)
         h = need if need <= vh else need + 20
         self.clean = need <= vh or (eng.fold_shift(self.canvas.data, w, vh)[2] if self.canvas.data else False)
+        top = 16777215
+        if short and need > vh:
+            top = eng.whole_line_fold(self.canvas.data, w, vh) + frame
+            eng.STATE["vh"] = vh
+            self.clean = True
+        if self.scroll.maximumHeight() != top:
+            self.scroll.setMaximumHeight(top)
         self.fade.place()
         # the buttons start where the cards start: one left edge (the engine's own margin for each look)
         st = self.win.style_name()
