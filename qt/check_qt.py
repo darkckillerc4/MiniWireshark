@@ -5428,6 +5428,8 @@ def q2_packets(win):
             t, m = v.table, v.model_
             row = max(0, m.rowCount() - 4)
             t.selectRow(row); t.scrollTo(m.index(row, 0)); pump(700)
+            for _ in range(4):              # (a full list is slow to draw: one turn of the loop can outlast the pump, and the
+                app.processEvents()         # scroll that follows a height change is one turn later)
             cur = t.currentIndex().row()        # (a full list drops its oldest rows: the packet keeps its mark, not its number)
             y = t.rowViewportPosition(cur)
             if cur >= 0 and not 0 <= y <= t.viewport().height() - t.rowHeight(cur) + 1:

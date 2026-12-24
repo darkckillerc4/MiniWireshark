@@ -1081,6 +1081,10 @@ class WholeRowsTable(QtWidgets.QTableView):
 
     _seen = None
 
+    def scrollTo(self, index, hint=QtWidgets.QAbstractItemView.EnsureVisible):
+        super().scrollTo(index, hint)
+        self._hold_selected(self.currentIndex())     # seen now: the pane may change height before the next paint
+
     def _hold_selected(self, cur):
         """A selected row that was whole in view stays so when the pane or the rows change height (not when the user
         scrolls away from it)."""
