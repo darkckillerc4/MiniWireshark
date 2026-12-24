@@ -112178,7 +112178,9 @@ def gt_m6_understand(app, ctx):
               if d.key != m.my_device_key()]
     assert not any(n in text for n in others if len(n) > 3), text
     # while you were away: exactly one line after 31 minutes
-    n0 = len(app.messages)
+    # (the list keeps the last 50: on CI's Windows with Python 3.14 it was
+    # full here, so its length could not grow; compare what it holds)
+    before = [x[2] for x in app.messages]
     mode = app.data_mode
     app.note_focus_lost(now=10000.0)
     assert app.note_focus_back(now=10000.0 + 31 * 60) is None  # a file
@@ -112188,7 +112190,8 @@ def gt_m6_understand(app, ctx):
         line = app.note_focus_back(now=10000.0 + 31 * 60)
         assert line and "background" in line, line
         assert app.note_focus_back(now=10000.0 + 40 * 60) is None
-        assert len(app.messages) == n0 + 1
+        held = [x[2] for x in app.messages]
+        assert held == (before + [line])[-app.MESSAGES_KEPT:], held
         app.note_focus_lost(now=20000.0)
         assert app.note_focus_back(now=20000.0 + 10 * 60) is None
     finally:
