@@ -1693,7 +1693,8 @@ class PacketsView(QtTab):
         used = sum(t.columnWidth(i) for i in fig if not t.isColumnHidden(i))
         room = avail - used - keep
         if sum(need.values()) > room:                       # the sentence gives before a name is cut: it repeats the protocol
-            keep = max(120, keep - (sum(need.values()) - room))      # (under 120 it no longer reads; under 100 it overflows the list)
+            least_ = 180 if self.win.width() >= 1440 else 120       # a wide window keeps room for a sentence (M-118)
+            keep = max(least_, keep - (sum(need.values()) - room))      # (under 120 it no longer reads; under 100 it overflows the list)
             room = avail - used - keep
         if sum(need.values()) > room:                       # even then: the names share what there is
             if 3 in need:
