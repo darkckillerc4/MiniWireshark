@@ -1635,7 +1635,7 @@ class PacketsView(QtTab):
             return
         head = {i: self.head_need(i) for i in range(8)}
         need = {i: max(n, head[i]) for i, n in need.items()}
-        keep = min(200, max(160, self.text_need(info, .75)))
+        keep = min(200, max(160, self.text_need(info, .75))) if t.model().rowCount() else head[info]     # no rows: the heads alone
         fig = [i for i in (0, 1, 4, 5, 6) if not t.isColumnHidden(i)]
         floor = {i: head[i] for i in fig}
         for i in (0, 1):
@@ -1656,6 +1656,12 @@ class PacketsView(QtTab):
             t.setColumnHidden(3, True)
             self._dropped.append(3)
             need = {2: self.pair_need()}
+        wide = self.text_need(info, .9) - (avail - sum(need.values()) - sum(t.columnWidth(i) for i in fig if not t.isColumnHidden(i)))
+        for i in (6, 5, 4, 1, 0):            # the sentence takes the figure columns' spare width before it is cut (fed-C-20)
+            if i in floor and wide > 0 and not t.isColumnHidden(i):
+                give = min(wide, max(0, t.columnWidth(i) - floor[i]))
+                t.setColumnWidth(i, t.columnWidth(i) - give)
+                wide -= give
         used = sum(t.columnWidth(i) for i in fig if not t.isColumnHidden(i))
         room = avail - used - keep
         if sum(need.values()) > room:                       # the sentence gives before a name is cut: it repeats the protocol
@@ -1685,11 +1691,16 @@ class PacketsView(QtTab):
         """A column head whole: the looks that set capitals in bold are wider than the section's own size hint says (lang-R3-01)."""
         hdr = self.table.horizontalHeader()
         need = hdr.sectionSizeFromContents(col).width() + 4
-        if self._mode != "board":
+        if self._mode not in ("board", "strip"):
             return need
+        hdr.ensurePolished()
         f = QtGui.QFont(hdr.font())
         f.setBold(True)
-        return max(need, QtGui.QFontMetrics(f).horizontalAdvance(str(self.model_.headerData(col, Qt.Horizontal)).upper()) + 26)
+        text = str(self.model_.headerData(col, Qt.Horizontal))
+        if self._mode == "board":
+            return max(need, QtGui.QFontMetrics(f).horizontalAdvance(text.upper()) + 26)
+        f = QtGui.QFont(sk().ctx(self.win).mono(12, True))        # Scope's heads are mono, wider than the section says (dvz-B-R3-12)
+        return max(need, QtGui.QFontMetrics(f).horizontalAdvance(text) + 22)
 
     def cell_metrics(self, col):
         """The face that draws a column's words: Signal's flaps are mono, wider than the table's own font."""
@@ -1773,6 +1784,10 @@ class PacketsView(QtTab):
             self.ctx._alert_cache = None
             new = [d for d in rows if self._keep(d)]
         top = -1 if self.follow.isChecked() else self.table.rowAt(1)
+        i = self.table.currentIndex()
+        if new and not self.follow.isChecked() and i.isValid() and self.table.selectionModel().isSelected(i) \
+                and i.row() < self.model_.rowCount() + len(new) - self.ctl.max_rows:
+            self._keep_open(self.model_.rows[i.row()])     # the packet being read is leaving the list: it stays open (usr-adv-R3-07)
         gone = self.model_.append(new, self.ctl.max_rows)
         if new and self.follow.isChecked() and self.is_shown():
             self._to_end()
@@ -1780,6 +1795,27 @@ class PacketsView(QtTab):
             self.table.scrollTo(self.model_.index(max(0, top - gone), 0), QtWidgets.QAbstractItemView.PositionAtTop)
         if new:
             self._count()                   # the counter keeps up
+
+    kept = None              # the open packet, once it has left the list
+
+    def _keep_open(self, d):
+        """Its fields and bytes stay; no row is lit, and a line says why. Left alone, the selection moved on to the next
+        packet by itself."""
+        sm = self.table.selectionModel()
+        sm.blockSignals(True)
+        sm.clear()
+        sm.blockSignals(False)
+        self.kept = d
+        self.err.setText(T("Packet %d is no longer in the list; its details stay open.") % d["no"])
+        self.err.show()
+        self.table.viewport().update()
+
+    def shown_packet(self):
+        """The packet the panes show: the selected row's, or the one kept after it left the list."""
+        i = self.table.currentIndex()
+        if i.isValid() and i.row() < len(self.model_.rows):
+            return self.model_.rows[i.row()]
+        return self.kept
 
     def _to_end(self):
         """Follow: the newest packet in view, every row whole."""
@@ -1852,12 +1888,14 @@ class PacketsView(QtTab):
             sp.setSizes([int(H * k), int(H * (1 - k))])
         elif mode == "console":
             inner = self._desk
-            inner.setSizes([int(W * .4), int(W * .6)])
+            k = .34 if W < 1100 else .4              # narrow: the list needs both names whole
+            inner.setSizes([int(W * k), int(W * (1 - k))])
             if isinstance(inner.widget(0), QtWidgets.QSplitter):
                 inner.widget(0).setSizes([int(H * .5), int(H * .5)])
         elif mode == "strip":
             inner = sp.layout().itemAt(sp.layout().count() - 1).widget()
-            inner.setSizes([int(W * .62), int(W * .38)])
+            k = .66 if W < 1100 else .62
+            inner.setSizes([int(W * k), int(W * (1 - k))])
             inner.widget(1).setSizes([int(H * .43), int(H * .57)])
         elif mode == "stack":
             sp.setSizes([int(H * .58), int(H * .42)])
@@ -1900,6 +1938,9 @@ class PacketsView(QtTab):
 
     def _count(self):
         shown, total = self.model_.rowCount(), self.ctl.count
+        for strip in (self.strip, self.bridge):      # no empty frame over an empty list (hal-B-R3-02, uns-B-R3-05)
+            if strip.parentWidget() is not None and strip.isHidden() == bool(total):
+                strip.setVisible(bool(total))
         self.count.setText(qa.count_text(shown, max(total, shown),
                                          "packet", "packets"))
         self.count_inline.setText(self.count.text())
@@ -2209,8 +2250,9 @@ class PacketsView(QtTab):
         f_det.setMinimumHeight(84); f_hex.setMinimumHeight(72); f_tab.setMinimumHeight(110)   # short windows: the panes shrink and scroll inside their frames
         # 16 bytes a row and their letters, whole: a sideways scroll bar lay over the last line; a field and its value
         line = QtGui.QFontMetrics(self.hex.font()).horizontalAdvance("0" * 71) + 44
-        narrow = short and mode == "strip" or mode in ("margin", "mail") and self.width() < 1100    # 8 bytes a row there (HexView), so the list keeps its addresses whole
-        f_hex.setMinimumWidth(max(500, line) if mode == "log" else 360 if narrow else 500); f_det.setMinimumWidth(320)
+        narrow = short and mode == "strip" or mode in ("margin", "mail", "console") and self.width() < 1100    # 8 bytes a row there (HexView), so the list keeps its addresses whole
+        f_hex.setMinimumWidth(max(500, line) if mode == "log" else 300 if narrow and mode == "console" else 360 if narrow else 500)
+        f_det.setMinimumWidth(300 if narrow and mode == "console" else 320)
         self._narrow_now = mode in ("margin", "mail") and self.width() < 1100
         for f in (f_det, f_hex):                # Root, short: the rows start right under the frame's title
             f.tight = short and mode == "log"
@@ -2363,6 +2405,9 @@ class PacketsView(QtTab):
                 f.lay.setContentsMargins(7, 23, 7, 7)
 
     def _picked(self, cur, _prev):
+        if self.kept is not None:
+            self.kept = None
+            self.err.hide()
         self.detail.clear()
         if not cur.isValid():
             self._hint()
@@ -2465,6 +2510,8 @@ class PacketsView(QtTab):
 
     def reset(self):
         self.ctx = mw().FilterContext(self.ctl)
+        self.kept = None
+        self.err.hide()
         self.model_.set_rows([])
         self.detail.clear()
         self.hex.clear()

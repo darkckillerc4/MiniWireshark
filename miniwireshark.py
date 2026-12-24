@@ -37144,6 +37144,7 @@ Range: ¦ Période : ¦ Periodo:
 --all ¦ --tout ¦ --todo
 --follow ¦ --suivre ¦ --seguir
 Pause ¦ Pause ¦ Pausa
+Packet %d is no longer in the list; its details stay open. ¦ Le paquet %d n'est plus dans la liste ; ses détails restent ouverts. ¦ El paquete %d ya no está en la lista; sus detalles siguen abiertos.
 """
 
 I18N = {"fr": {}, "es": {}}

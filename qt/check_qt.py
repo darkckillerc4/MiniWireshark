@@ -5494,11 +5494,30 @@ def q2_bar(win):
                 fail(f"{name}: no space before the colon {bad}")
 
 
+def q2_evicted(win):
+    """usr-adv-R3-07: the open packet leaves a full list; its fields stay, no other row is lit, a line says why."""
+    n4_look(win, "Sleek", "Light", []); win.resize(1440, 900); win.goto("packets"); pump(600)
+    v = win.tabs["packets"]
+    v.follow.setChecked(False)
+    v.table.selectRow(0); pump(100)
+    d = v.model_.rows[0]
+    was, v.ctl.max_rows = v.ctl.max_rows, v.model_.rowCount()
+    v.on_rows(list(v.model_.rows[-5:]))
+    v.ctl.max_rows = was
+    pump(200)
+    kept = v.shown_packet()
+    if kept is not d or v.table.selectionModel().hasSelection() or not v.detail.topLevelItemCount() or v.err.isHidden():
+        fail(f"packets: the open packet was replaced when it left the list (shows {kept and kept['no']}, opened {d['no']})")
+    v.table.selectRow(2); pump(100)
+    if v.kept is not None or not v.err.isHidden():
+        fail("packets: the note about a packet that left stays after another is chosen")
+
+
 def tsk():
     return sys.modules["mw_qt_tabs_tools_skin"]
 
 
-Q2_CHECKS = [q2_security, q2_packets, q2_help, q2_bar]
+Q2_CHECKS = [q2_security, q2_packets, q2_help, q2_bar, q2_evicted]
 
 
 def q2_checks(win):
