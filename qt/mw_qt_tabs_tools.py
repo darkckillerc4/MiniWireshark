@@ -1785,7 +1785,8 @@ class PacketsView(QtTab):
         with gate():
             self.ctx._alert_cache = None
             new = [d for d in rows if self._keep(d)]
-        top = -1 if self.follow.isChecked() else self.table.rowAt(1)
+        sb = self.table.verticalScrollBar()
+        was = sb.value()
         i = self.table.currentIndex()
         if new and not self.follow.isChecked() and i.isValid() and self.table.selectionModel().isSelected(i) \
                 and i.row() < self.model_.rowCount() + len(new) - self.ctl.max_rows:
@@ -1793,8 +1794,10 @@ class PacketsView(QtTab):
         gone = self.model_.append(new, self.ctl.max_rows)
         if new and self.follow.isChecked() and self.is_shown():
             self._to_end()
-        elif gone and top >= 0:      # Follow off: the oldest rows left the top, so the view goes up with its row, not on past it
-            self.table.scrollTo(self.model_.index(max(0, top - gone), 0), QtWidgets.QAbstractItemView.PositionAtTop)
+        elif gone:      # Follow off: the oldest rows left the top, so the view goes up with its row, not on past it (to the pixel: a
+            px = self.table.verticalScrollMode() == QtWidgets.QAbstractItemView.ScrollPerPixel    # part row at the top stays a part row)
+            self.table.updateGeometries()
+            sb.setValue(max(0, was - gone * (self.table.rowHeight(0) if px else 1)))
         if new:
             self._count()                   # the counter keeps up
 
