@@ -314,6 +314,9 @@ class Signal(M):
 
 # ------------------------------------------------------------------ Atlas: a plate with graticule, contours, compass, scale bar
 class Atlas(M):
+    def place(self, nodes, W, H):
+        return ring_place(nodes, W, H - 40, W / 2, (H - 40) / 2)      # the caption's row at the foot stays free
+
     def bg(self, ink, W, H, r):
         t = ink.t; p = ink.p
         for x in range(80, int(W) - 16, 80):              # the graticule stops at the neatline, as on a printed plate
@@ -348,10 +351,16 @@ class Atlas(M):
         ptx(ink, r[0], r[1] + 20, T("Router"), 15, t["text"], True, "serif", align="c")
 
     def fg(self, ink, W, H, r):
-        ink.tx(28, H - 36, T("Every device is one hop from your router.") + "  " + T("Thicker line = more data"), 13, ink.t["muted"], False, "serif", w=max(200, W - 100))
+        said = [T("Every device is one hop from your router."), T("Thicker line = more data")]
+        if 28 + ink.tw("  ".join(said), 13, False, "serif") > W - 260:        # the key's button has the right corner
+            for i, s in enumerate(said):
+                ink.tx(28, H - 52 + 17 * i, s, 13, ink.t["muted"], False, "serif", w=max(200, W - 270))
+        else:
+            ink.tx(28, H - 36, "  ".join(said), 13, ink.t["muted"], False, "serif")
 
 
 # ------------------------------------------------------------------ Scope: radar with sweep and range rings
+LOW = 360              # the least height a drawing is laid out in: below it marks, names and the key collide
 LIVE = [True]          # False after Stop: no sweep, nothing moves
 
 
@@ -557,6 +566,7 @@ class Studio(M):
         for i, nd in enumerate(nodes):
             r_, c = divmod(i, per); cnt = min(per, n - r_ * per)
             nd["x"] = W / 2 + (c - (cnt - 1) / 2) * self.SP; nd["y"] = top + off + r_ * (self.TH + 16)
+        self.need_h = int(top + off + (rows - 1) * (self.TH + 16) - 18 + self.TH + 72)      # the last tiles, then the scale's line
         return (W / 2, top + 30 * k)
 
     def edges(self, ink, nodes, r, sel):
@@ -695,6 +705,7 @@ class Root(M):
             if n:
                 n["x"], n["y"] = 60, 64 + i * self.LH + 11
         self.W = W; self.H = H
+        self.need_h = 64 + len(self.lines) * self.LH + 8 + 20 + 48      # its rows and, clear of them, the key's button
         return (30, 40)
 
     def group_word(self, k):

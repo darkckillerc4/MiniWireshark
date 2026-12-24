@@ -6075,7 +6075,21 @@ def q3_alerts_small(win):
                 fail(f"{tag}: {hidden} rows are below the list and it says {said!r}")
 
 
-Q3_CHECKS = [q3_open, q3_alerts_small]
+def q3_map_small(win):
+    """sizes-R3-01/02: at the smallest window the drawing keeps its least height (the page scrolls) and no words cross."""
+    import mw_qt_tabs_net_map as maps
+    for style, theme, *ux in LOOKS:
+        n4_look(win, style, theme, ux)
+        win.resize(880, 560); win.goto("dash"); pump(100); win.goto("map"); pump(600); win.resize(880, 560); pump(400)
+        v = win.tabs["map"]; tag = f"{style or 'Legacy'}/880x560/map"
+        if v.canvas.height() < getattr(maps, "LOW", 360):
+            fail(f"{tag}: the drawing is squeezed into {v.canvas.height()} px")
+        had = len(fails)
+        overlap_checks(win, tag, "map")
+        fails[had:] = [f_ for f_ in fails[had:] if "scroll area" not in f_]      # the fold of a drawing that scrolls
+
+
+Q3_CHECKS = [q3_open, q3_alerts_small, q3_map_small]
 
 
 def q3_checks(win):
