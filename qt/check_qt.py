@@ -4676,7 +4676,58 @@ def o1_scope_lead(win):
         mw.set_locale(was); win.set_beginner(False); win.resize(1440, 900)
 
 
-O1_CHECKS = [o1_scope_lead]
+def _o1_orange(img):
+    """Orange pixels per row of an image (Studio's accent hue, dimmed tones too; the amber warning is not)."""
+    img = img.convertToFormat(QtGui.QImage.Format_RGB32)
+    memo, rows = {}, []
+    for y in range(img.height()):
+        n = 0
+        for x in range(img.width()):
+            c = img.pixel(x, y)
+            v = memo.get(c)
+            if v is None:
+                h, sat, val, _a = QtGui.QColor(c).getHsvF()
+                v = memo[c] = .03 <= h <= .093 and sat > .45 and val > .4
+            n += v
+        rows.append(n)
+    return rows
+
+
+def o1_studio_orange(win):
+    """uns-B-03: in Studio, orange is the main action, the active tab, the live needle and the busiest device; not the
+    header rule, the mode switch, the meter arcs, the packet ladder or the other devices' bars."""
+    for beg in (False, True):
+        n4_look(win, "Studio", "Dark", [], beg)
+        win.resize(1440, 900); win.goto("dash"); pump(600)
+        tag = f"Studio/1440{'/beginner' if beg else ''}"
+        rows = _o1_orange(win.grab().toImage())
+        wide = [y for y, n in enumerate(rows[:140]) if n > 600]
+        if wide:
+            fail(f"{tag}: an orange rule runs across the header (row {wide[0]})")
+        seg = [f for f in win.header.findChildren(QtWidgets.QFrame) if f.objectName() == "segmented" and f.isVisible()]
+        if seg and sum(_o1_orange(seg[0].grab().toImage())) > 8:
+            fail(f"{tag}: the mode switch has an orange line")
+        v = win.tabs["dash"]
+        pix = v.grab()
+        pp = QtGui.QPainter(pix)      # the page's one filled button is the main action
+        for b in v.findChildren(QtWidgets.QAbstractButton):
+            if b.isVisible():
+                pp.fillRect(QtCore.QRect(b.mapTo(v, QtCore.QPoint(0, 0)), b.size()), QtGui.QColor("black"))
+        pp.end()
+        rows = _o1_orange(pix.toImage())
+        bands, cur = [], 0
+        for n in rows + [0]:
+            if n > 200:
+                cur += n
+            elif cur:
+                bands.append(cur); cur = 0
+        rest = sum(rows) - max(bands or [0])
+        if len(bands) != 1 or rest > 1500:
+            fail(f"{tag}: {len(bands)} long orange rows and {rest} other orange pixels on the dashboard (one busiest device and two needles)")
+    win.set_beginner(False)
+
+
+O1_CHECKS = [o1_scope_lead, o1_studio_orange]
 
 
 def o1_checks(win):

@@ -2007,13 +2007,14 @@ def _vu(p, cx, cy, r, frac, peak, t, label, value, st, col):
     a0, a1 = 150, 30
     p.setPen(pen(t["panel_edge"], 1)); rect = QRectF(cx - r, cy - r, 2 * r, 2 * r)
     p.setPen(QPen(C(t["rail"]), 6, Qt.SolidLine, Qt.FlatCap)); p.drawArc(rect, a1 * 16, (a0 - a1) * 16)
-    p.setPen(QPen(C(col), 6, Qt.SolidLine, Qt.FlatCap)); p.drawArc(rect, int((a0 - (a0 - a1) * max(.01, min(frac, 1))) * 16), int((a0 - a1) * max(.01, min(frac, 1)) * 16))
+    p.setPen(QPen(C(t["panel_text"], .55), 6, Qt.SolidLine, Qt.FlatCap)); p.drawArc(rect, int((a0 - (a0 - a1) * max(.01, min(frac, 1))) * 16), int((a0 - a1) * max(.01, min(frac, 1)) * 16))
     for k in range(0, 11):
         ang = math.radians(a0 - (a0 - a1) * k / 10); r1, r2 = r + 6, r + (12 if k % 5 == 0 else 9)
         p.setPen(pen(t["panel_text"], 1, a=.6)); p.drawLine(QPointF(cx + r1 * math.cos(ang), cy - r1 * math.sin(ang)), QPointF(cx + r2 * math.cos(ang), cy - r2 * math.sin(ang)))
     ang = math.radians(a0 - (a0 - a1) * max(0, min(frac, 1)))
-    p.setPen(pen(t["panel_text"], 2)); p.drawLine(QPointF(cx, cy), QPointF(cx + (r - 4) * math.cos(ang), cy - (r - 4) * math.sin(ang)))
-    dot(p, cx, cy, 4, t["panel_text"])
+    nc_ = t["panel_text"] if STATE.get("idle") else col      # the live needle is the one orange thing on the bridge
+    p.setPen(pen(nc_, 2)); p.drawLine(QPointF(cx, cy), QPointF(cx + (r - 4) * math.cos(ang), cy - (r - 4) * math.sin(ang)))
+    dot(p, cx, cy, 4, nc_)
     pa = math.radians(a0 - (a0 - a1) * max(0, min(peak, 1))); p.setPen(pen(t["warn_dot"], 3))
     p.drawLine(QPointF(cx + (r - 2) * math.cos(pa), cy - (r - 2) * math.sin(pa)), QPointF(cx + (r + 6) * math.cos(pa), cy - (r + 6) * math.sin(pa)))
     p.restore()
@@ -2034,7 +2035,7 @@ def _packets_module(p, D, t, st, lx, ly, cw, ph, ball):
     if not beg:          # full scale, half and zero, each at its tick
         text(p, lx, top_ - 2, T_("top = %d pkt/s") % int(mxp), f12, tx, raw=True); top_ += 22; lh -= 14; step = lh / 10
     for s_ in range(10):
-        box(p, (lx, top_ + (9 - s_) * step, 40, step - 4), t["rail"] if idle or s_ >= lit else t["accent"], t["accent"] if idle and s_ < lit else None, radius=1)
+        box(p, (lx, top_ + (9 - s_) * step, 40, step - 4), t["rail"] if idle or s_ >= lit else t["panel_text"], t["panel_text"] if idle and s_ < lit else None, radius=1)
     if not beg:
         for frac, v in ((1, int(mxp)), (.5, int(mxp / 2)), (0, 0)):
             yy = top_ + (1 - frac) * (lh - 4)
@@ -2132,7 +2133,7 @@ def studio(p, D, t, dark, st, w, h):
         for s in range(segs):
             box(p, (bx + s * sw_, yy + 4, sw_ - 3, 10), t["rail"], radius=1)
             if s < lit:      # the last cell is filled as far as the value goes: a sliver is not a whole cell
-                box(p, (bx + s * sw_, yy + 4, max(2.0, (sw_ - 3) * min(1.0, lit - s)), 10), t["accent"] if i == 0 else C(t["accent"], .55), radius=1)
+                box(p, (bx + s * sw_, yy + 4, max(2.0, (sw_ - 3) * min(1.0, lit - s)), 10), t["accent"] if i == 0 else C(t["text"], .45), radius=1)
         if idle: p.restore()
         text(p, bx + bw + 14, yy, fmt_size(d["up"] + d["down"]), num_font(st, T14), t["muted"], raw=True)
     more_line(p, m, cy0 + 34 + min(nrows, len(devs)) * pitch + 4, nrows, D, st, t)
