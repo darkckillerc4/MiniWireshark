@@ -5797,7 +5797,7 @@ class LoaderWindow(tk.Frame):
             # stays the card it was, centred on a plain sheet
             w, h = self.winfo_width(), self.winfo_height()
             if w < 200 or h < 150:
-                w, h = px(640), px(340)
+                w, h = px(640), px(220)
             if getattr(self, "_sheet", None) is None:
                 self._sheet = tk.Frame(self.master, bg=self.bg)
                 self.bind("<Destroy>", lambda e: _suppress_tcl(
@@ -122866,12 +122866,13 @@ def main():
     root.configure(background=loader.bg)
     loader.pack(fill="both", expand=True)
     if not loader.look:
-        # Legacy: the navy band + tagline + framed box is a ~190 px block;
-        # in 480 px it left ~110 px empty above and below. The window is
-        # set to the block's size once, here (never from a <Configure>).
-        root.minsize(px(520), px(320))
+        # Legacy: the navy band + tagline + step + bar is a ~190 px block;
+        # in a taller window it hung from the top. The window is set to the
+        # block's size once, here (never from a <Configure>); a question or
+        # the Welcome Center grows it (_grow).
+        root.minsize(px(520), px(200))
         _center_window(root, min(px(640), int(sw * 0.9)),
-                       min(px(340), int(sh * 0.85)))
+                       min(px(220), int(sh * 0.85)))
     if rolled:
         # audit 2026-11-12 (#12): never a message box here, which held the
         # start until it was clicked: the log, the loading screen and the
