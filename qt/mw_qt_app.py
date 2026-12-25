@@ -3030,18 +3030,16 @@ class Window(QtWidgets.QMainWindow):
             return
         one = self._merged_row()
         self._chrome_level = 0
-        for level in range(4):
-            self._chrome_level = level
-            self._fit_header()
-            self._fit_controls()
-            if self._row_min(one) <= self.width():
-                break
-        else:
-            if one:            # even the tightest one row does not fit
-                one = False    # (wide mono type, a long language): the
-                               # controls keep their own row, nothing cut
+        for one in ((True, False) if one else (False,)):
+            for level in range(4):
+                self._chrome_level = level
                 self._fit_header()
                 self._fit_controls()
+                if self._row_min(one) <= self.width():
+                    break
+            else:      # even the tightest row does not fit (wide mono type, a
+                continue      # long language): the controls take their own row, and
+            break             # the header row is measured again: name and doors back
         self._seat_capture_bar(one)
         self._chrome_column()
 
@@ -3216,7 +3214,8 @@ class Window(QtWidgets.QMainWindow):
         icons = False
         ov = self._chrome_level >= 1 and bool(self.style_name())
         self.btn_overflow.setVisible(ov)
-        keep_help = bool(getattr(self, "beginner_mode", False))      # the beginner's help button never goes into a menu
+        # "What's this?" never goes into a menu for a beginner, and for anyone else only when nothing else gives the room
+        keep_help = bool(getattr(self, "beginner_mode", False)) or self._chrome_level < 3
         self.btn_explain.setVisible(not ov or keep_help)
         self.btn_settings.setVisible(not ov)
         self.overflow_menu.clear()
@@ -3249,16 +3248,24 @@ class Window(QtWidgets.QMainWindow):
         if w is not None and self.isAncestorOf(w):
             w.clearFocus()
 
+    def eventFilter(self, obj, ev):
+        if obj is getattr(self, "search", None) and ev.type() == QtCore.QEvent.Resize:
+            QtCore.QTimer.singleShot(0, self._fit_placeholder)
+        return super().eventFilter(obj, ev)
+
     def _fit_placeholder(self):
         """The whole hint or the short one, never a cut one."""
         full = T("Search devices, sites, alerts")
         need = self.search.fontMetrics().horizontalAdvance(full) + 52
-        wide = self.width() >= 1280 and not self._merged_row()      # a window with room gives every look the same, whole hint; the one row lets the field give way
+        wide = self.width() >= 1280      # a window with room gives every look and mode the same, whole hint
         self.search.setMaximumWidth(max(260, need) if wide else 260)
         self.search.setMinimumWidth(need if wide else 100)
         if self.search.width() < need and wide:
             QtCore.QTimer.singleShot(0, self._fit_placeholder)      # the layout has not moved yet
             return
+        if not getattr(self, "_hint_watch", False):      # a field resized later asks again: never a cut hint left over
+            self._hint_watch = True
+            self.search.installEventFilter(self)
         room = self.search.width() - 48           # icon, clear button
         self.search.setPlaceholderText(
             full if self.search.fontMetrics().horizontalAdvance(full) <= room

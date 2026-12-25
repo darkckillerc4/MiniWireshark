@@ -5586,7 +5586,33 @@ def s1_status_covered(win):
             fail(f"Signal/{theme}: the state dot is {r:.1f}:1 on its chip")
 
 
-S1_CHECKS = [s1_phosphor_readout, s1_fiber_narrow, s1_studio_empty, s1_quiet_nodata, s1_tab_counts, s1_status_covered]
+def s1_header(win):
+    """fed-A-R4-01, hal-A-R4-03, usr-beg-R4-08: the search hint is whole (the full one from 1280 up), "What's this?"
+    stays out of the menu at 1024, and Root / Phosphor keep the product's name."""
+    was = mw.CURRENT_LOCALE
+    try:
+        for lang in ("en", "fr", "es"):
+            mw.set_locale(lang); cfg.set("general.language", lang)
+            for look, theme in (("Swiss", "Light"), ("Atlas", "Light"), ("Root", "Dark"), ("Phosphor", "Dark")):
+                for beg in (True, False):
+                    for w, h in ((1024, 700), (1440, 900), (1920, 1080)):
+                        n5_look(win, look, theme, [], beg, w, h); pump(250)
+                        tag = f"{look}/{lang}/{w}x{h}{'/beginner' if beg else ''}"
+                        f = win.search; hint = f.placeholderText()
+                        if f.fontMetrics().horizontalAdvance(hint) > f.width() - 40:
+                            fail(f"{tag}: the search hint {hint!r} is cut in {f.width()} px")
+                        if w >= 1280 and hint == qa.T("Search"):
+                            fail(f"{tag}: only the short search hint in a wide window")
+                        if not win.btn_explain.isVisible():
+                            fail(f"{tag}: 'What's this?' is folded away")
+                        if look in ("Root", "Phosphor") and win.header.property("rowForm") == "two" and not win.hdr_title.isVisible():
+                            fail(f"{tag}: no product name in the header")
+    finally:
+        mw.set_locale(was); cfg.set("general.language", was)
+        win.set_beginner(False)
+
+
+S1_CHECKS = [s1_header, s1_phosphor_readout, s1_fiber_narrow, s1_studio_empty, s1_quiet_nodata, s1_tab_counts, s1_status_covered]
 
 
 def s1_checks(win):
