@@ -5573,7 +5573,7 @@ def n6_help_layout(win):
                            if not it.get("cap") and 0 <= lst.visualRect(lst.pm.index(i)).bottom() <= port)
                 if seen < 6:
                     fail(f"{tag}: {seen} topics in sight")
-            if style in ("Sleek", "Signal / Voltage", "Atlas", "Blueprint", "Studio"):
+            if style in ("Sleek", "Signal / Voltage", "Atlas", "Blueprint"):     # (Studio: keys over the index, hal-B-R4-04)
                 x = lambda wd: (wd.mapTo(v, wd.rect().topLeft()).x(), wd.mapTo(v, wd.rect().topRight()).x())  # noqa: E731
                 cards = [x(c) for c in v.quick_cards if c.isVisible()]
                 under = [x(v.toc_part), x(v.art_part)]
