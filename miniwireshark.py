@@ -38559,18 +38559,6 @@ I18N_PATTERNS += [
      r"veces, más o menos una vez cada \3."),
     (r"Server: (.+)", r"Serveur : \1", r"Servidor: \1"),
     (r"Contacts: (\d+)", r"Contacts : \1", r"Contactos: \1"),
-    (r"Every ~(\d+)s I check that your router answers \(up to three connection "
-     r"attempts, on ports 53, 80 and 443\), then make one to (\S+) and one DNS "
-     r"lookup — a few hundred bytes\.",
-     "Toutes les \\1 s environ, je vérifie que votre box répond (jusqu'à trois "
-     "tentatives de connexion, sur les ports 53, 80 et 443), puis je fais une "
-     "tentative vers \\2 et une recherche DNS — quelques centaines d'octets.",
-     "Cada \\1 s aproximadamente compruebo que su router responde (hasta tres "
-     "intentos de conexión, en los puertos 53, 80 y 443), luego hago uno a \\2 "
-     "y una búsqueda DNS — unos cientos de bytes."),
-    (r"They're labelled “MiniWireshark health check” in Connections\.",
-     "Elles portent le nom « MiniWireshark health check » dans Connexions.",
-     "Aparecen como «MiniWireshark health check» en Conexiones."),
     (r"Every: (.+)", r"Intervalle : \1", r"Intervalo: \1"),
     (r"In (\d+) minutes it looked up (\d+) different long, random-looking "
      r"names under (\S+), such as (.+)\.",
@@ -38672,6 +38660,18 @@ I18N_PATTERNS += [
 # 5.3.4 crowd test: the places where the app contradicted itself (in
 # front: the generic "(.+) — (.+)." would take them first)
 I18N_PATTERNS[:0] = [
+    (r"Every ~(\d+)s I check that your router answers \(up to three connection "
+     r"attempts, on ports 53, 80 and 443\), then make one to (\S+) and one DNS "
+     r"lookup — a few hundred bytes\. They're labelled “MiniWireshark health "
+     r"check” in Connections\.",
+     "Toutes les \\1 s environ, je vérifie que votre box répond (jusqu'à trois "
+     "tentatives de connexion, sur les ports 53, 80 et 443), puis je fais une "
+     "tentative vers \\2 et une recherche DNS — quelques centaines d'octets. "
+     "Elles portent le nom « MiniWireshark health check » dans Connexions.",
+     "Cada \\1 s aproximadamente compruebo que su router responde (hasta tres "
+     "intentos de conexión, en los puertos 53, 80 y 443), luego hago uno a \\2 "
+     "y una búsqueda DNS — unos cientos de bytes. "
+     "Aparecen como «MiniWireshark health check» en Conexiones."),
     (r"No unusual behaviour, but (\d+) open warnings need a look\.",
      r"Aucun comportement inhabituel, mais \1 avertissements ouverts "
      r"méritent un coup d'œil.",
