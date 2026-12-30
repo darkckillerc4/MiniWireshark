@@ -1965,7 +1965,8 @@ class PacketsView(QtTab):
             if isinstance(inner.widget(0), QtWidgets.QSplitter):
                 inner.widget(0).setSizes([int(H * .5), int(H * .5)])
         elif mode == "strip" and getattr(self, "_shape_now", (False, False))[1]:
-            sp.layout().itemAt(sp.layout().count() - 1).widget().setSizes([int(H * .6), int(H * .4)])
+            k = .53 if self._tier_now == "short" else .6      # short: six packets over six fields (M-147)
+            sp.layout().itemAt(sp.layout().count() - 1).widget().setSizes([int(H * k), int(H * (1 - k))])
         elif mode == "strip":
             inner = sp.layout().itemAt(sp.layout().count() - 1).widget()
             k = .66 if W < 1100 else .62
@@ -2315,7 +2316,7 @@ class PacketsView(QtTab):
             for i, k in enumerate((5, 3, 3)):
                 top.setStretchFactor(i, k)
         self.split = top
-        if short and mode in ("stack", "drawing"):       # the page head says "Packets": the line buys a row (M-175)
+        if short and (mode in ("stack", "drawing") or narrow_scope):       # the page head says "Packets": the line buys a row (M-175)
             f_tab.title = ""
         # (a window too short for it buys a field row with the title line; a tall one says what the two panes are, uns-B-R2-05)
         self.fr_comb.title = "" if mode == "drawing" and self.win.height() < 860 else T("Details and bytes")
@@ -2345,7 +2346,7 @@ class PacketsView(QtTab):
         self.leader.raise_()
         if mode == "drawing":                   # Blueprint: no head row on the fields and 20 px rows, so six of them show (M-117 M-183)
             self.detail.setStyleSheet("QTreeView::item { min-height: 20px; height: 20px; padding-top: 0; padding-bottom: 0; }")
-        if short and mode == "log":             # Root, short: the fields' frame closes up round six of them
+        if short and (mode == "log" or narrow_scope):      # Root, Scope's tabs, short: the fields' frame closes up round six of them
             self.detail.setStyleSheet("QTreeView::item { min-height: 20px; height: 20px; padding-top: 0; padding-bottom: 0; }")
         mm = self.fr_comb.lay.contentsMargins()
         self.fr_comb.setMinimumHeight(6 * 22 + mm.top() + mm.bottom() + 6 if mode == "drawing" and not short else 0)
@@ -2410,6 +2411,8 @@ class PacketsView(QtTab):
         if getattr(self, "_tier_now", "") == "short" and mode in ("console", "rail", "board"):
             base = 28
         self.dl_rail.ROW = base if mode == "rail" else self.dl_rail.ROW
+        if mode == "strip" and self._narrow_scope():
+            base = 24                          # six packets over six fields at 1024x700 (M-147)
         if mode == "drawing":
             base = 24                          # Blueprint: at least 12 rows of the schedule at 1440x900 (M-117)
         if mode == "type" and not self.win.beginner_mode:

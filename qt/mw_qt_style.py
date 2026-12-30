@@ -2489,7 +2489,7 @@ def root(p, D, t, dark, st, w, h):
     cols_n = max(10, int((tr_[2] - 28 - lbw0 * ch) / ch)); n2 = cols_n * 2
     compact = narrow and tr_[3] < 220
     tx_rows = 0 if compact else 3
-    rows_n = 4 if compact else max(4, min(24, int((tr_[3] - 16 - 2 * 14 - tx_rows * 17 - 3 * lh - 14) // 17)))
+    rows_n = (4 if tr_[3] >= 106 else 3) if compact else max(4, min(24, int((tr_[3] - 16 - 2 * 14 - tx_rows * 17 - 3 * lh - 14) // 17)))
     fbr = font(st, 14, families=["Cascadia Mono", "DejaVu Sans Mono", "Segoe UI Symbol", "Consolas", "monospace"])
     lbw = max(6, len(w_dn) + 1) if beg else 6
     gx0 = x0 + lbw * ch; gy = y0
@@ -2573,7 +2573,7 @@ def _root_ha(PY):
     return int(max(220, min(380, vh - 6 - PY))) if vh else 300
 
 
-_ROOT_COMPACT = 106      # four rows of graph and its axis (from 126, the busiest second under them)
+_ROOT_COMPACT = 89      # three rows of graph and its axis (from 106 four rows, from 126 the busiest second under them)
 
 
 def need_root(w):

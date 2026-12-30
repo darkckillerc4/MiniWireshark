@@ -4449,6 +4449,7 @@ def _n5_texts(win, look, theme, w, h, beg=False, live=None):
         return was(p, x, y, s_, f, col, *a, **k)
     eng.text = rec
     try:
+        _n5_texts.vh = win.tabs["dash"].scroll.viewport().height()      # the first screen in this mode, before Advanced comes back
         win.tabs["dash"].canvas.grab()
     finally:
         eng.text = was
@@ -5518,8 +5519,8 @@ def s1_fiber_narrow(win):
             elif any(x[0] == "Alex-iPhone" and x[2] - head[0][2] < 16 for x in got):
                 fail(f"{tag}: the total speeds stand right over the first device")
             if h == 700:
-                names = [x for x in got if x[0] in ("Alex-iPhone", "Living Room TV", "Brother HL-L2350DW", "family-nas", "ESP_6A1B2C",
-                                                    eng.T_("This computer"), eng.T_("Living Room TV"))]
+                known = {eng.T_("This computer")} | {d.display_name() for d in win.model.registry.visible_devices()}
+                names = [x for x in got if x[0] in known]      # every device, the one that joins late too
                 low = max((x[2] for x in got if x[1] > w * .5 and x[2] < vh + 40), default=0)
                 if len(names) < 6 and vh - low > 50:
                     fail(f"{tag}: {len(names)} devices drawn with {vh - low:.0f} px left under them")
@@ -5656,12 +5657,11 @@ def s1_root_dash(win):
                     if any(s.startswith("-- ") and mw.translate_text("devices") in s for s in seen):
                         fail(f"{tag}: the device count is printed twice")
                 else:
-                    v = win.tabs["dash"]
                     if not any(len(s) > 3 and all("\u2800" <= c <= "\u28ff" for c in s) for s in seen):
                         fail(f"{tag}: no graph drawn")
                     ys = [t[2] for t in got if len(t[0]) > 3 and all("\u2800" <= c <= "\u28ff" for c in t[0])]
-                    if ys and min(ys) > v.scroll.viewport().height() - 4 * 17:
-                        fail(f"{tag}: the traffic box is under the fold ({min(ys):.0f} of {v.scroll.viewport().height()})")
+                    if ys and max(ys) + 17 > _n5_texts.vh:
+                        fail(f"{tag}: the traffic box is under the fold ({max(ys):.0f} of {_n5_texts.vh})")
     finally:
         mw.set_locale(was); cfg.set("general.language", was); win.set_beginner(False)
 
