@@ -27,10 +27,10 @@ Everything in MiniWireshark can be reached without a mouse. This page is the sho
 
 1. From the search box, `Tab` reaches the first control of a tab in about six presses: one stop for the tabs, one for the sub-views and one for the toolbar. Inside each stop the arrow keys move along, and `Left` / `Right` / `Home` / `End` work on the tabs and sub-views.
 2. `Ctrl+Tab` and `Ctrl+Shift+Tab` change tab. `Ctrl+1` … `Ctrl+4` change tab group.
-6. With **UX: Modern** (Settings → Appearance), the views are a list at the left instead of tabs in a row. The list is the same single stop: `Up` / `Down` / `Home` / `End` move along it and show each view, `Enter` or `Space` shows the one with the focus, and every other key above works the same.
 3. In a table, `Enter` opens the selected row, `Home` / `End` jump to the first or last row, and `Ctrl+A` selects all rows.
 4. The `Menu` key or `Shift+F10` opens the selected row's menu. `Alt+Down` opens the column menu. To sort, press `Shift+Left` or `Shift+Right` to pick a column, then `Shift+Enter`.
 5. The Inspector, Help and detail text can be focused and scrolled with the keys. `Ctrl+Shift+arrows` move a divider.
+6. With **UX: Modern** (Settings → Appearance), the views are a list at the left instead of tabs in a row. The list is the same single stop: `Up` / `Down` / `Home` / `End` move along it and show each view, `Enter` or `Space` shows the one with the focus, and every other key above works the same.
 
 ## Changing keys
 

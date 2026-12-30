@@ -73,7 +73,9 @@ flowchart TD
     B -- Yes --> D{Windows?}
     D -- Yes --> E[Is Npcap installed? Ready? in the Welcome Center tells you]
     D -- No --> F[Accept the password prompt when capture starts]
-    E --> G{Only your own traffic?}
+    E -- No --> N[Install it: MiniWireshark offers to]
+    E -- Yes --> G{Only your own traffic?}
+    N --> G
     F --> G
     G -- Yes --> H[Normal on Wi-Fi and most switches. See the vantage meter]
     G -- No --> I[Pick another Network card at the top of the window]
@@ -118,9 +120,9 @@ Open an [issue](https://github.com/darkckillerc4/MiniWireshark/issues/new/choose
 On the [releases page](https://github.com/darkckillerc4/MiniWireshark/releases). Each release has the `.py` file and a `.sha256` file. The [version index](VERSIONS.md) lists the checksum of every release.
 
 **Why do new versions take so long now?**
-Because a version is not published until it has passed more checks than before. In practice that means:
-- More automated tests: the self-test and the GUI test grew with each version, and a release waits for all of them.
-- Several systems: continuous integration runs them on Linux, Windows and macOS, on more than one Python version, and a failure on any one of them holds the version back.
+Because more checking goes into each version than before. In practice that means:
+- More automated tests: the self-test and the GUI test grew with each version.
+- Several systems: continuous integration runs them on Linux, Windows and macOS, on more than one Python version, and failures are meant to be fixed before a version is merged and published.
 - Repeated audits: the code went through several security and interface audits, and each round's findings were fixed and given a test before the next round.
 - Honest limits: a few things can only be checked on a real PC (a long capture on Windows, a VPN, a real Wi-Fi roam). They are listed under *Known limits* in the [changelog](../CHANGELOG.md) instead of being claimed.
 

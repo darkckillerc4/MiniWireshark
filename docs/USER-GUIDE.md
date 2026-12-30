@@ -132,7 +132,7 @@ Each investigation lists the likely causes on a board, with the evidence for and
 |---|---|
 | `Ctrl+R` | Start watching |
 | `Ctrl+.` | Stop watching |
-| `Ctrl+L` | Clear collected data. You can undo it for 30 seconds; it asks first only if **Settings → General → Ask before clearing data** is on |
+| `Ctrl+L` | Clear collected data. It asks first (turn that off in **Settings → General → Ask before clearing data**). While watching live you can undo it for 30 seconds; in a file, saved session or demo you cannot |
 | `Ctrl+E` | Export |
 | `Ctrl+F` | Find |
 | `Ctrl+Z` | Undo |
@@ -141,6 +141,7 @@ Each investigation lists the likely causes on a board, with the evidence for and
 | `Ctrl+1` … `Ctrl+4` | Tab groups |
 | `Ctrl+Tab` / `Ctrl+Shift+Tab` | Next / previous tab |
 | `Alt+Left` / `Alt+Right` | Back / forward |
+| `Ctrl+,` | Open Settings (new in 6.0) |
 | `F1` | Explain this |
 | `F2` | Show or hide the inspector |
 | `F5` | Refresh this tab |

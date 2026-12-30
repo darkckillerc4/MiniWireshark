@@ -84,7 +84,7 @@ The security and health engine raises these alerts. Each one says *why it was fl
 | Several DNS servers in use | Info |
 | Unusual download spike | Info |
 
-Thresholds that compare against "normal" wait for a baseline first, so a fresh start doesn't flood you with alerts. The baseline keeps a day and a night profile for each device and starts from what is normal for its kind, so a device is judged after about 5 minutes instead of waiting for its own history (15 minutes by default, which you can change). What it learned more than 14 days ago is forgotten, and the device card says what it has learned.
+Thresholds that compare against "normal" wait for a baseline first, so a fresh start doesn't flood you with alerts. The baseline keeps a day and a night profile for each device and starts from what is normal for its kind, so a new device is judged from about 5 minutes in against what is typical for its kind, and once it has 15 minutes of its own history (the default, which you can change) that history takes over. What it learned more than 14 days ago is forgotten, and the device card says what it has learned.
 
 - **Unusual activity** at the top of the Security tab: one card per unusual finding (the top two, with a count of the rest), with *Could be a problem* and *Could be normal* side by side, what was seen, the evidence and one next step. A Dashboard card opens it.
 - **Snooze** an alert type for 1 hour, 1 day or until tomorrow, for one device or for all. A DANGER snooze lasts a day at most, and the Alerts tab counts what mute and snooze hold back.
@@ -135,7 +135,7 @@ Thresholds that compare against "normal" wait for a baseline first, so a fresh s
 - **Packet ring:** an optional, size-capped store of recent packets.
 - **Flight recorder** for the minutes before a problem.
 - **Story mode** in the Timeline: what changed, in plain sentences, grouped by day, with repeats folded and a line for what is new since you last looked. A traffic spike on this computer names the program, in live capture.
-- **Exports:** CSV tables, a device inventory and a self-contained HTML report with inline charts, with optional redaction.
+- **Exports:** CSV tables, a device inventory and a self-contained HTML report with inline charts, and the Shareable report hides personal details (the full report has no redaction option).
 - **Network check-up:** a one-page, plain-English HTML summary (readiness, what changed, unusual activity, the seven questions, devices) to print or send. Names and addresses are hidden by default.
 
 ## Connected helpers (optional)
