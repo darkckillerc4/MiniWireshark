@@ -135,8 +135,9 @@ def make_toc(win):
             text = it["text"].upper() if k == "Phosphor" and not c.beg else it["text"]
             room = self.viewport().width() - {"Sleek": 30, "Atlas": 70, "Fiber": 50, "Studio": 44, "Swiss": 34, "Phosphor": 20, "Scope": 40}.get(k, 28)
             f = c.mono(13, k == "Phosphor") if mono else c.serif(14, True) if k == "Atlas" else c.f(14 if k == "Swiss" else 13, k in ("Signal / Voltage", "Studio"))
-            two = self.viewport().width() > 80 and sk().twid(text, f) > room
-            return TOC_H.get(k, 32) + (14 if two else 0)
+            said = "[99] " + text if k == "Phosphor" and not c.beg else text      # as drawn, with its number
+            two = self.viewport().width() > 80 and sk().twid(said, f) > room
+            return TOC_H.get(k, 32) + ((18 if k == "Phosphor" else 14) if two else 0)
 
         def paint_back(self, c, p, r):
             toc_back(c, p, r)
@@ -152,6 +153,7 @@ COMPACT_FORMS = {
     "card": (22, lambda c: c.serif(15, True) if c.st == "Atlas" else c.mono(13, True) if c.st == "Blueprint" else c.f(14, True), 26),
     "strip": (20, lambda c: c.mono(13, True) if c.st == "Scope" else c.f(14, True), 26),
     "tile": (24, lambda c: c.f(14, True), 28),
+    "menu": (8, lambda c: c.mono(12, True), 20),         # Phosphor's lines in a short window: one row each, the index keeps the room
 }
 
 
@@ -219,7 +221,7 @@ class QuickCard(QtWidgets.QAbstractButton):
         if f == "line" and st == "Swiss":
             k = max(n(self.title, c.f(15, True), W * .42, 3), n(self.body, c.f(13), W * .58 - 30, 3))
             return 20 + 18 * k
-        if f == "line" and st == "Phosphor":
+        if f in ("line", "menu") and st == "Phosphor":
             return 24 + 17 * n(self.title if c.beg else self.title.upper(), c.mono(13, True), W - 30, 2) + 15 * n(self.body, c.mono(11), W - 30, 3)
         if f == "strip":
             mono = st == "Scope"
@@ -564,7 +566,7 @@ HELP_FORMS = {
 HELP_Q = {"": "ask", "Sleek": "pill", "Signal / Voltage": "tile", "Atlas": "card",
           "Scope": "strip", "Fiber": "vnode", "Blueprint": "card",
           "Studio": "strip", "Swiss": "line", "Root": "line",
-          "Phosphor": "line"}
+          "Phosphor": "menu"}
 HELP_T = {"": 280, "Signal / Voltage": 300, "Atlas": 340, "Scope": 250, "Fiber": 260,
           "Blueprint": 280, "Studio": 250, "Swiss": 340, "Root": 0,
           "Phosphor": 320, "Sleek": 268}

@@ -3308,7 +3308,7 @@ class HelpView(QtTab):
         block = {"Sleek": 1012, "Scope": 1090, "Signal / Voltage": 1136, "Atlas": 1124, "Blueprint": 1112, "Studio": 1084}
         self._block = block.get(form, 0)
         self._centre()
-        self.art_part.layout().setContentsMargins(0 if form == "Root" else 8, 0, 0, 0)      # Root: one left edge (hal-C-14)
+        self.art_part.layout().setContentsMargins(0, 0, 0, 0)      # one left edge with the questions over it (hal-C-14, imp-B-R4-03)
         if form == "Fiber":
             self.cards.setFixedWidth(250)
         else:
@@ -3432,6 +3432,14 @@ class HelpView(QtTab):
     def _short_window(self):
         """When the questions, a readable article and its buttons do not fit one column, the questions close up to
         their titles (and Root puts its topic list beside the page): the article never shows its title alone."""
+        if self._form == "Phosphor" and self.stage.height():      # hal-C-R4-01: four topics showed under three tall answers
+            short = self.stage.height() < 560
+            if short != self.quick_cards[0].compact:
+                for card in self.quick_cards:
+                    card.compact = short
+                for card in self.quick_cards:
+                    card.set_form(card.form)
+            return
         if self._form not in self.STACKED or not self.stage.height() or self.text.width() < 100:
             return
         cards = self.quick_cards
