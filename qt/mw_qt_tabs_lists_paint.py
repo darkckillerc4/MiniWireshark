@@ -973,8 +973,14 @@ def fiber_device(p, r, d, i, vmax, sel, t, dark, st):
     if not (d["active"] and on(d)):                   # the state that differs (uns-B-R3-02)
         e.dot(p, x + 40, cyy - 12, 3.5, t["border"] if d["active"] else t["warn"])
     fn, f = e.font(st, 14, True), e.font(st, 12)
-    put(p, x + 52, cyy - 18, d["name"], fn, t["text"], w=w * .36 - 92)
-    put(p, x + 52, cyy + 2, " · ".join(s for s in (d["ip"], news(d) or sub_of(d, "device")) if s), f, t["muted"], w=w * .36 - 92)
+    bits = [b for b in (d["ip"], news(d) or sub_of(d, "device")) if b]
+    if len(bits) == 2 and tw(" · ".join(bits), f) > w * .36 - 92:       # a third line, the guess in its words (hal-B-R5-04)
+        put(p, x + 52, cyy - 24, d["name"], fn, t["text"], w=w * .36 - 92)
+        put(p, x + 52, cyy - 4, bits[0], f, t["muted"], w=w * .36 - 92)
+        put(p, x + 52, cyy + 13, bits[1], f, t["muted"], w=w * .36 - 92)
+    else:
+        put(p, x + 52, cyy - 18, d["name"], fn, t["text"], w=w * .36 - 92)
+        put(p, x + 52, cyy + 2, " · ".join(bits), f, t["muted"], w=w * .36 - 92)
     lx0, lx1 = r.x() + w * .36, r.right() - 110
     e.box(p, QRectF(lx0 - 8, cyy - 15, lx1 - lx0 + 16, 30), t["raised"], t["border"], 1, radius=15)     # the lane
     _glow_path(p, lx0 + 6, lx0 + 6 + (lx1 - lx0 - 12) * share(d, vmax), cyy, share(d, vmax), t, st)
