@@ -139,7 +139,7 @@ def parse(parts, beginner, marked=False):
         if sev in ("warning", "danger") and nxt:       # a finding to look at says what to do about it (M-266)
             body.append(T("What to do:") + " " + T(nxt))
         if beginner and marked:                              # colour alone said which card was which (uxp-C-R4-03)
-            ti = "%s: %s" % (ti, word(sev).lower())      # plain words, no terminal brackets
+            ti = qa.labelled(ti, word(sev).lower())       # plain words, no terminal brackets; fr "Titre : mot" (uxp-C-R5-03)
         cards.append(dict(kind="card", title=ti, raw=title, key=key, sev=sev, lead=lead,
                           body=body, a11y=qa.labelled(ti, f"{word(sev)}. {lead}"),
                           tip=" ".join([lead] + body)))
@@ -274,6 +274,9 @@ def counted(n, label):
     """"2 worth a look": the Spanish verb agrees with the count (lang-R4-09)."""
     words = label.lower()
     return "%d %s" % (n, words if n == 1 else words.replace("merece un vistazo", "merecen un vistazo"))
+
+
+SWISS_NOTE = ("#8c8c8c", "#8a8a8a")      # "good to know" on the Swiss share bar (light, dark): grey, 3:1 on the page and on black
 
 
 def tally(n):
@@ -627,12 +630,16 @@ def hero(c, p, r, it, sel, hov, row):
     elif st == "Swiss":
         e.hline(p, r.x() + 8, r.right() - 8, r.y() + 2, t["text"], 3)
         total, x, full = max(1, sum(n.values())), r.x() + 16, min(640, r.width() - 32)
-        for k, fill in (("ok", t["text"]), ("warning", t["warn_dot"]), ("danger", t["danger"]), ("info", t["muted"])):
+        inks = (("ok", t["text"]), ("warning", t["warn_dot"]), ("danger", t["danger"]), ("info", SWISS_NOTE[bool(c.dark)]))
+        for k, fill in inks:                     # near-black beside near-black said nothing apart (dvz-A-R5-03)
             w = full * n[k] / total
             if w:
                 e.box(p, QRectF(x, r.y() + 18, max(2, w - 3), 12), fill)
             x += w
-        tx(c, p, r.x() + 16, r.y() + 50, tally(n), c.f(14), t["muted"], r.width() - 32)
+        x = r.x() + 16
+        for (k, fill), said_ in zip(inks, tally(n).split("  /  ")):      # the key shows each segment's own mark
+            e.box(p, QRectF(x, r.y() + 45, 10, 10), fill)
+            x += 16 + tx(c, p, x + 16, r.y() + 50, said_, c.f(14), t["muted"]) + 18
     elif st == "Root":
         tx(c, p, r.x() + 8, r.y() + 16, "" if c.beg else "$ mw-security --summary", c.mono(13), t["muted"])
         tx(c, p, r.x() + 8, r.y() + 34, tally(n), c.mono(13, True), t["text"], r.width() - 16)

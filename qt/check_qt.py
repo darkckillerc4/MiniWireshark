@@ -6418,7 +6418,7 @@ def q2_looks(win):
 def q2_security(win):
     """usr-beg-R3-01 / brutal +1 / usr-adv-R3-03 and the ruling: no greyed buttons on Security; Advanced has one
     sentence naming the three checks and one enabled button; Beginner has nothing of it."""
-    note = qa.T("The router port check (UPnP), the list of what MiniWireshark sent and the privacy summary are in the classic window.")
+    note = qa.T("The list of what MiniWireshark sent and the privacy summary are in the classic window.")
     for st, th, ux in q2_looks(win):
         for beg in (False, True):
             n4_look(win, st, th, ux, beg); win.resize(1024, 700); win.goto("security"); pump(500)
@@ -6951,7 +6951,19 @@ def u2_labels(win):
         mw.set_locale(was)
 
 
-U2_CHECKS = [u2_labels, u2_sources, u2_once, u2_words, u2_security, u2_timeline, u2_kind_column, u2_packets]
+def u2_cut(win):
+    """imp-C-R5-02 / uns-B-R5-09 / uns-A-R4-02: a Security list cut by the window leaves no blank band over 60 px."""
+    for st, th, ux in q2_looks(win):
+        for w, h in ((1024, 700), (1366, 768), (1440, 900)):
+            n4_look(win, st, th, ux); win.resize(w, h); win.goto("security"); pump(900)
+            v = win.tabs["security"].text
+            more = v.verticalScrollBar().maximum() > 0
+            blank = v.viewportMargins().bottom()
+            if more and blank > 60:
+                fail(f"security {st or 'Legacy'}:{th} {w}x{h}: {blank} px blank under a cut list")
+
+
+U2_CHECKS = [u2_cut, u2_labels, u2_sources, u2_once, u2_words, u2_security, u2_timeline, u2_kind_column, u2_packets]
 
 
 def u2_checks(win):

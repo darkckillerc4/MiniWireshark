@@ -2760,8 +2760,8 @@ class SecurityView(QtTab):
         away = QtWidgets.QHBoxLayout(self.away)
         away.setContentsMargins(0, 0, 0, 0)
         away.setSpacing(8)
-        self.away_note = QtWidgets.QLabel(T("The router port check (UPnP), the list of what MiniWireshark sent and "
-                                            "the privacy summary are in the classic window."))
+        self.away_note = QtWidgets.QLabel(T("The list of what MiniWireshark sent and the privacy summary are in "
+                                            "the classic window."))      # the router port check has its own card (uns-C-R5-05)
         self.away_note.setProperty("muted", True)
         self.away_note.setWordWrap(True)
         self.away_note.setSizePolicy(QtWidgets.QSizePolicy.Preferred, QtWidgets.QSizePolicy.Preferred)

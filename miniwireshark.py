@@ -37213,7 +37213,7 @@ Full bar = busiest site (contacted %d times). ¦ Barre pleine = site le plus con
 Busiest devices are larger and joined by a thicker line. ¦ Les appareils les plus actifs sont plus gros et reliés par un trait plus épais. ¦ Los dispositivos más activos son más grandes y se unen con una línea más gruesa.
 Go to newest ¦ Voir la dernière ¦ Ir a la última
 All severities ¦ Toutes gravités ¦ Toda gravedad
-The router port check (UPnP), the list of what MiniWireshark sent and the privacy summary are in the classic window. ¦ Le test des ports de la box (UPnP), la liste de ce que MiniWireshark a envoyé et le résumé de confidentialité sont dans la fenêtre classique. ¦ La comprobación de puertos del router (UPnP), la lista de lo que envió MiniWireshark y el resumen de privacidad están en la ventana clásica.
+The list of what MiniWireshark sent and the privacy summary are in the classic window. ¦ La liste de ce que MiniWireshark a envoyé et le résumé de confidentialité sont dans la fenêtre classique. ¦ La lista de lo que envió MiniWireshark y el resumen de privacidad están en la ventana clásica.
 Range: ¦ Période : ¦ Periodo:
 --lookups ¦ --recherches ¦ --consultas
 --left ¦ --partis ¦ --ausentes

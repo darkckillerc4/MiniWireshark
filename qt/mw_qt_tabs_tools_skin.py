@@ -1142,8 +1142,9 @@ class CardList(PaintView):
 
     @property
     def snap_blank(self):
-        """Most a whole-card ending may leave empty under Sleek's security cards (else the next card runs under the edge)."""
-        return 64 if self.kind == "security" and self.key() == "Sleek" else 1 << 20
+        """Most a whole-card ending may leave empty under the security cards, in any look: past it the next card runs under
+        the edge, so a cut list is seen to go on (imp-C-R5-02, uns-B-R5-09)."""
+        return 56 if self.kind == "security" else 1 << 20
 
     def resizeEvent(self, ev):
         # the summary's height follows the list's height, and a list view keeps the heights it was first told
