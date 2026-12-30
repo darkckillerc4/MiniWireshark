@@ -7785,20 +7785,25 @@ def q3_blueprint_block(win):
 
 
 def q3_swiss_width(win):
-    """dvz-A-R3-05, imp-A-R3-04: Swiss's device and host lists, their sheet and their share band end together."""
+    """dvz-A-R3-05, imp-A-R3-04, imp-A-R4-03: every Swiss list tab, its sheet and its share band end on one edge."""
     for style, theme, *ux in LOOKS:
         if style != "Swiss":
             continue
         n4_look(win, style, theme, ux)
         win.resize(2560, 1440)
-        for name in ("devices", "remote"):
+        wide = {}
+        for name in ("devices", "remote", "websites", "connections", "alerts", "sources", "feed", "packets", "security"):
             win.goto(name); pump(500)
             v = win.tabs[name]
-            if v.list.width() > 1232 or v.width() > 1232 and v.list.width() < 1200:
-                fail(f"Swiss/{name}: the sheet is {v.list.width()} px wide, its rows stop at 1216")
+            wide[name] = v.width()
+            if name in ("devices", "remote", "websites", "connections") and not 1200 <= v.list.width() <= v.width():
+                fail(f"Swiss/{name}: the sheet is {v.list.width()} px wide in a page of {v.width()}")
+        if set(wide.values()) != {1232}:
+            fail(f"Swiss at 2560: the list tabs are {wide} px wide, not one column of 1232")
         win.resize(1024, 700); win.goto("devices"); pump(400)
-        if win.tabs["devices"].layout().contentsMargins().right():
-            fail("Swiss/devices: the margin of a wide window stayed in a narrow one")
+        v = win.tabs["devices"]
+        if v.layout().contentsMargins().right() or v.width() != win.stack.width():
+            fail("Swiss/devices: a narrow window does not give the page its whole width")
 
 
 def q3_plain_kinds(win):
@@ -8396,7 +8401,37 @@ def t1_swiss_alert_mark(win):
         nm.warn_tri = real
 
 
-T1_CHECKS = [t1_sort_within, t1_country_lookup, t1_health_head, t1_kind_case, t1_swiss_alert_mark]
+def t1_swiss_edge(win):
+    """imp-A-R4-03: in Swiss every list tab is one column: the same right edge at 1440 and 2560, as widgets and as ink."""
+    tabs = ("devices", "remote", "websites", "connections", "alerts", "sources", "feed", "packets", "security")
+
+    def ink_edge(img):
+        ground = img.pixel(img.width() - 3, img.height() // 2)
+        for x in range(img.width() - 1, 0, -1):          # the rightmost column with something drawn in it
+            if sum(img.pixel(x, y) != ground for y in range(110, img.height() - 45, 3)) > 1:
+                return x
+        return 0
+    for beg in (False, True):
+        n4_look(win, "Swiss", "Light", [], beg)
+        for w in (1440, 2560):
+            win.resize(w, 900 if w == 1440 else 1440); pump(250)
+            edges, ink = {}, {}
+            for name in tabs:
+                if name not in win.visible_names():
+                    continue
+                win.goto(name); pump(600)
+                v = win.tabs[name]
+                edges[name] = v.mapTo(win, QtCore.QPoint(v.width(), 0)).x()
+                ink[name] = ink_edge(win.grab().toImage())
+            tag = f"Swiss/{w}{'/beginner' if beg else ''}"
+            if max(edges.values()) - min(edges.values()) > 1:
+                fail(f"{tag}: the list tabs end at different widths: {edges}")
+            if max(ink.values()) - min(ink.values()) > 24:
+                fail(f"{tag}: what the list tabs draw ends at different places: {ink}")
+    win.set_beginner(False)
+
+
+T1_CHECKS = [t1_sort_within, t1_country_lookup, t1_health_head, t1_kind_case, t1_swiss_alert_mark, t1_swiss_edge]
 
 
 def t1_checks(win):
