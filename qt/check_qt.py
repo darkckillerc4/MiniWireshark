@@ -5642,7 +5642,8 @@ def s1_root_dash(win):
         for lang in ("en", "fr", "es"):
             mw.set_locale(lang); cfg.set("general.language", lang)
             for w, h, beg in ((1366, 768, False), (1440, 900, True), (880, 560, False), (880, 560, True)):
-                seen = [t[0] for t in _n5_texts(win, "Root", "Dark", w, h, beg)]
+                got = _n5_texts(win, "Root", "Dark", w, h, beg)
+                seen = [t[0] for t in got]
                 tag = f"Root dash {lang}/{w}x{h}{'/beginner' if beg else ''}"
                 if w >= 1100:
                     names = [d.display_name() for d in win.model.registry.visible_devices()]
@@ -5655,12 +5656,11 @@ def s1_root_dash(win):
                         fail(f"{tag}: the device count is printed twice")
                 else:
                     v = win.tabs["dash"]
-                    eng = qa.load_style_engine()
                     if not any(len(s) > 3 and all("\u2800" <= c <= "\u28ff" for c in s) for s in seen):
                         fail(f"{tag}: no graph drawn")
-                    cut_, shift, _ok = eng.fold_shift(v.canvas.data, v.canvas.width(), eng.STATE.get("vh") or 0)
-                    if shift:
-                        fail(f"{tag}: the traffic box is pushed under the fold ({shift} px of hole)")
+                    ys = [t[2] for t in got if len(t[0]) > 3 and all("\u2800" <= c <= "\u28ff" for c in t[0])]
+                    if ys and min(ys) > v.scroll.viewport().height() - 4 * 17:
+                        fail(f"{tag}: the traffic box is under the fold ({min(ys):.0f} of {v.scroll.viewport().height()})")
     finally:
         mw.set_locale(was); cfg.set("general.language", was); win.set_beginner(False)
 

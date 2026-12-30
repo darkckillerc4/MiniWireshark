@@ -3738,14 +3738,14 @@ class Window(QtWidgets.QMainWindow):
                 ).lower()
         if ft and not look and (ft in said or self.ctl.data_mode == "demo"):      # the state chip says it (fr/es words differ)
             self.folio.setText("")
-        self.folio.setVisible(bool(self.folio.text()))
-        self._fit_footer()
+        self._fit_footer()      # shows or hides it, once: shown first and hidden after, the message kept the narrow width
 
     def _fit_footer(self):
         """The footer's count stays whole: the sheet / clock segment (Blueprint 'Sheet VII/XIV . REV', Root '[mw] ...') gives
         way first when the bar is narrow."""
         st = getattr(self, "status_text", None)
         if st is None or not self.folio.text():
+            self.folio.setVisible(False)
             return
         need = st.fontMetrics().horizontalAdvance(st.alt or st.text()) + 8
         # the room the message would have beside the segment, counted from the other parts' own widths: st.width() is stale
@@ -3758,8 +3758,9 @@ class Window(QtWidgets.QMainWindow):
         want = need <= room_with
         if want and self.style_name() == "Blueprint" and self.width() < 1100:
             want = False        # the drawing sheet's number and revision are dead weight on a narrow bar: the count keeps the room
-        if want != self.folio.isVisible():
+        if want == self.folio.isHidden():
             self.folio.setVisible(want)
+            lay.invalidate(); lay.activate()      # the message takes the room now, not a turn later
 
     # ---- one status for the whole window (SH-01) --------------------------
     def central_widget(self):
