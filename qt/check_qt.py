@@ -5764,7 +5764,22 @@ def s1_min_window(win):
                 fail(f"{tag}: the demo line {lab.text()!r} is cut")
 
 
-S1_CHECKS = [s1_header, s1_phosphor_readout, s1_fiber_narrow, s1_studio_empty, s1_quiet_nodata, s1_tab_counts, s1_status_covered, s1_lang_r4, s1_root_dash, s1_studio_dash, s1_signal_tall, s1_time_axis, s1_min_window]
+def s1_min_rail(win):
+    """sizes-R4-09: at 880x560 every name of the Swiss rail is whole on screen, and no other side rail cuts one."""
+    for style, theme, *ux in LOOKS:
+        for beg in (False, True):
+            n5_look(win, style, theme, ux, beg, 880, 560); win.goto("dash"); pump(300)
+            sc = getattr(win.nav, "rail_scroll", None)
+            if win.nav.kind != "side" or sc is None or not sc.isVisible():
+                continue
+            cut = [b.text() for b in win.nav.buttons.values()
+                   if b.isVisibleTo(win.nav) and not sc.viewport().rect().contains(QtCore.QRect(b.mapTo(sc.viewport(), QtCore.QPoint(0, 0)), b.size()))]
+            if cut:
+                fail(f"{style}/{theme}/880x560{'/beginner' if beg else ''}: rail names cut or off screen: {cut}")
+    win.set_beginner(False)
+
+
+S1_CHECKS = [s1_header, s1_phosphor_readout, s1_fiber_narrow, s1_studio_empty, s1_quiet_nodata, s1_tab_counts, s1_status_covered, s1_lang_r4, s1_root_dash, s1_studio_dash, s1_signal_tall, s1_time_axis, s1_min_window, s1_min_rail]
 
 
 def s1_checks(win):

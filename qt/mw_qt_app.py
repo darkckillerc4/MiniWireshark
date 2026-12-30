@@ -1407,7 +1407,10 @@ class NavBar(QtWidgets.QFrame):
                 pass                              # the first row names it
             elif gi != last and kind != "tmux" and not bare:
                 if side:
-                    if captions:
+                    if captions and self.win.height() < 600:      # the minimum window: a gap for each caption, so every name is whole (sizes-R4-09)
+                        if last is not None:
+                            row.addSpacing(6)
+                    elif captions:
                         row.addWidget(self._caption(gi))
                 else:       # a flat row: a divider, then a quiet caption that
                     if last is not None:          # nobody takes for a tab
@@ -1433,6 +1436,8 @@ class NavBar(QtWidgets.QFrame):
             b.installEventFilter(self)
             if tight:
                 b.setStyleSheet(self._compact_css())
+            elif side and self.win.height() < 600 and not self.win.style_name():      # Legacy's rail: every name whole at 880x560
+                b.setStyleSheet("min-height:20px; max-height:20px; padding-top:0; padding-bottom:0;")
             self.buttons[name] = b
             row.addWidget(b)
         row.addStretch(1)
@@ -3338,8 +3343,8 @@ class Window(QtWidgets.QMainWindow):
                     self._placing_nav = False
             QtCore.QTimer.singleShot(0, self._place_nav)     # again once the layout has settled
         elif want == "side" and self.modern_on() and \
-                getattr(self, "_placed_short", None) != (self.height() <= 800, self.height() < 680):
-            self._placed_short = (self.height() <= 800, self.height() < 680)   # the rail's rows
+                getattr(self, "_placed_short", None) != (self.height() <= 800, self.height() < 680, self.height() < 600):
+            self._placed_short = (self.height() <= 800, self.height() < 680, self.height() < 600)   # the rail's rows
             QtCore.QTimer.singleShot(0, self._place_nav)
 
     def _settle_layouts(self):
