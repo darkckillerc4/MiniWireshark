@@ -764,6 +764,7 @@ class AlertsView(QtTab):
         return place
 
     def _sel_changed(self, *_a):
+        self.list.chosen = getattr(self, "_picked", False)
         keys = self._selected_keys()
         al = self.model.alerts.alerts
         fresh = any(not al[x].acknowledged for x in keys)
@@ -822,9 +823,10 @@ class AlertsView(QtTab):
                 full = whole if whole <= int(.5 * self.height()) else max(card.needed(self.width(), False, False), min(whole, cap))
             row = self._row_room()
             avail = self.height() - max(self.bar.height(), self.body.y())
-            # brutal-R3-04: every warning is on the first screen while the sheet's buttons still fit under them
+            # brutal-R3-04: as the page opens, every warning is on the first screen while the sheet's buttons still fit under
+            # them; an alert the reader chose gets its room back, "What was seen" included (hal-B-R2-03)
             floor = card.foot.heightForWidth(max(200, self.width() - 4)) + 32
-            for r_ in reversed(self.list.attention()):
+            for r_ in reversed([] if getattr(self, "_picked", False) else self.list.attention()):
                 if int(r_.bottom()) + 24 <= avail - floor:
                     row = max(row, int(r_.bottom()) + 24)
                     break

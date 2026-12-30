@@ -303,6 +303,8 @@ class Board(QtWidgets.QAbstractScrollArea):
         self._say_below()
         self.viewport().update()
 
+    chosen = False                # the reader picked a row (the view says so)
+
     def attention(self, cells=None):
         """The warnings not yet seen: their rectangles, top to bottom."""
         return [r for r, e in (self.cells if cells is None else cells)
@@ -312,7 +314,7 @@ class Board(QtWidgets.QAbstractScrollArea):
         """brutal-R4-01: a card opened under its row gives height back (it scrolls) until every warning is on the first
         screen; returns how much the rows under it moved up."""
         i = next((n for n, (_r, e) in enumerate(cells) if e["kind"] == "detail"), None)
-        att = self.attention(cells) if self.view == "alerts" else []
+        att = self.attention(cells) if self.view == "alerts" and not self.chosen else []      # the reader's own pick keeps its room
         if i is None or not att:
             return 0
         r, e = cells[i]
