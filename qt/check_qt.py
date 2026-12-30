@@ -3633,7 +3633,8 @@ def m4a_timeline_checks(win):
             fail(f"timeline: a Beginner's chart of an hour is titled {said!r}")
     skin = sys.modules["mw_qt_tabs_tools_skin"]
     c = skin.ctx(win)
-    if skin.type_word(c, {"ev": 1, "tag": "alert", "who": qa.T("Alert")}) or not skin.type_word(c, {"ev": 1, "tag": "dns", "who": qa.T("Website")}):
+    if skin.type_word(c, {"ev": 1, "tag": "alert", "who": qa.T("Alert")}) or skin.type_word(c, {"ev": 1, "tag": "dns", "who": qa.T("Website")}) \
+            or not skin.type_word(c, {"ev": 1, "tag": "other", "who": qa.T("Device")}):      # (a name lookup's plate already says "Website")
         fail("timeline: a Beginner's Type column repeats the Kind, or lost a Type that says more")
     win.set_beginner(False); pump(150)
 
