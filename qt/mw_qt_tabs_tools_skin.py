@@ -1126,6 +1126,9 @@ class CardList(PaintView):
             low_ = cm.SRC_LOW[self.key()]
             return low_ + (cm.ADD_SUB_H if it.get("first_add") and self.key() in cm.ADD_SUB else 0)
         if it.get("kind") == "add":
+            if self.key() == "Scope" and self.viewport().width() > 420:       # as tall as its words: "Read-only" was cut off
+                lines = len(self.c().eng.wrap(it["gives"], self.c().mono(12), self.viewport().width() - 8 - 320, 9))
+                return max(cm.ADD_H["Scope"], 56 + 16 * lines)
             return cm.ADD_H.get(self.key(), 56) + (cm.ADD_SUB_H if it.get("first_add") and self.key() in cm.ADD_SUB else 0)
         if self.key() == "Swiss" and self.viewport().width() > 100:
             return cm.swiss_h(self.c(), it, self.viewport().width())

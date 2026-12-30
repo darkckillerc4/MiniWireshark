@@ -2825,6 +2825,7 @@ class SourcesView(QtTab):
         self.recon.setAccessibleName(T("Reported vs observed"))
         self.recon.setFrameShape(QtWidgets.QFrame.NoFrame)      # the card is the frame: no box in a box
         self.recon.setStyleSheet("QTextBrowser { border:0; background:transparent; }")
+        self.recon.document().setDocumentMargin(0)      # its words start under the card's heading (imp-C-R4-04)
         self.recon_frame = sk().cards().CardFrame(
             self.win, T("Reported vs observed"), self.recon)
         self.detail = _WantsHeight()
@@ -2886,9 +2887,12 @@ class SourcesView(QtTab):
             shape = "Atlas short"
         tiny = self.win.height() < 640
         if tiny:                # the list says each source's facts itself, so the "About" card gives way
-            shape = "tiny"
+            shape = "tiny stacked" if form in ("Sleek", "Atlas") else "tiny"      # their titles were cut beside the check (sizes-R4-04)
         # Studio draws a card 12 px inside its frame: the register starts where the bus's card does (fed-B-16)
-        self.listbox.layout().setContentsMargins(0, 12 if form == "Studio" else 0, 0, 0)
+        # the list's cards and the pane beside them share a top edge (fed-B-16, fed-A-R4-05)
+        self.listbox.layout().setContentsMargins(0, {"Studio": 12, "Sleek": 6, "Atlas": 11}.get(form, 0), 0, 0)
+        self.tree.setStyleSheet("QListView { border:0; background:transparent; }" if form == "Sleek" else "")      # no square box round round cards (imp-A-R4-07)
+        self.recon_frame.setMaximumHeight(104 if shape == "tiny stacked" else 16777215)
         if form != self._form or shape != self._shape:
             self._form, self._shape = form, shape
             h.compose(self.stage, self.parts, h.SRC_FORMS[shape])

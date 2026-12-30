@@ -1045,7 +1045,7 @@ def add_row(c, p, r, it, sel, row):
         _dash_box(c, p, cr, t["border"], 3)
         sk().tx(c, p, cr.x() + 22, cr.y() + 18, "IN %d" % (row + 1), c.mono(12, True), mu)
         sk().tx(c, p, cr.x() + 80, cr.y() + 18, n, c.mono(14, True), t["text"], cr.width() - 420)
-        for j, ln in enumerate(e.wrap(why, c.mono(12), cr.width() - 320, 2)):
+        for j, ln in enumerate(e.wrap(why, c.mono(12), cr.width() - 320, 9)):
             sk().tx(c, p, cr.x() + 80, cr.y() + 40 + j * 16, ln, c.mono(12), mu, cr.width() - 320)
         e.dot(p, cr.right() - 224, cr.y() + 20, 5, t["muted"])
         sk().tx(c, p, cr.right() - 210, cr.y() + 20, it["status"].upper(), c.mono(12, True), mu, 196)
@@ -1098,8 +1098,12 @@ def add_row(c, p, r, it, sel, row):
         sk().tx(c, p, cr.x() + 20, cr.y() + (26 if r.height() <= SRC_LOW["Phosphor"] else 34), why, c.mono(12), t["text"], cr.width() - 40)
         low_ = r.height() <= SRC_LOW["Phosphor"]
         sk().tx(c, p, cr.x() + 20, cr.y() + (45 if low_ else 56), T("Status:").lower() + " " + it["status"], c.mono(12), mu, cr.width() - 40)
-    else:
-        sk().tx(c, p, x + 10, r.center().y(), n + " \u2014 " + why, c.f(13), mu, W - 20)
+    else:                                   # Classic's table: a row like the others, under the same columns (uns-C-R4-05)
+        cols = {k: (x + (cx if cx > 1 else cx * W), W * cw) for cx, k, cw in PLAIN_COLS}
+        for k, said, wide in (("name", n, 0), ("gives", why, cols["evidence"][1]), ("status", it["status"], 0)):
+            xx, w = cols[k]
+            lines = len(c.eng.wrap(str(said), c.f(13), w + wide - 8, 3))
+            lines_(c, p, xx, r.center().y() - 8 * (lines - 1), said, c.f(13), mu, w + wide - 8, 3)
 
 
 def r_plain(c, p, r, it, sel, hov, row):
