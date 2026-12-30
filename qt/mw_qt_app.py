@@ -3027,16 +3027,16 @@ class Window(QtWidgets.QMainWindow):
         """Modern. Beginner: ONE row (brand, Start/Stop, Search, What's
         this?, the mode, Settings, More). Advanced: the header row and the
         capture row under it, in three clusters (capture | session | view).
-        When the row does not fit, in this order: the product name goes,
-        then Help and Settings become their icons (named in the tooltip and
-        to a screen reader); Start/Stop, Search, the mode control and the
-        state line are never dropped. Legacy keeps its own two rows."""
+        When the row does not fit, in this order: "Help / About" says
+        "Help", then Help and Settings go into "Menu", then "What's this?" (both named there); the product name,
+        Start/Stop, Search, the mode control and the state line are never
+        dropped. Legacy keeps its own two rows."""
         if not hasattr(self, "capture_bar"):
             return
         one = self._merged_row()
         self._chrome_level = 0
         for one in ((True, False) if one else (False,)):
-            for level in range(4):
+            for level in range(5):
                 self._chrome_level = level
                 self._fit_header()
                 self._fit_controls()
@@ -3150,9 +3150,9 @@ class Window(QtWidgets.QMainWindow):
             w.setVisible(not beg)
         self.more_btn.setVisible(beg)
         sp = self.btn_help.sizePolicy()      # Beginner keeps Help's room: the search box does not move
-        sp.setRetainSizeWhenHidden(beg and self._chrome_level < 1 and not self._merged_row())      # the one row has no room to spare
+        sp.setRetainSizeWhenHidden(beg and self._chrome_level < 2 and not self._merged_row())      # the one row has no room to spare
         self.btn_help.setSizePolicy(sp)
-        self.btn_help.setVisible(not beg and self._chrome_level < 1)
+        self.btn_help.setVisible(not beg and self._chrome_level < 2)
         self.cap_sep.setVisible(not beg)
         if self.width() < 1366:      # the key hint of a wider window never squeezes the demo line after a resize (sizes-R4-10)
             self.key_hint.setVisible(False)
@@ -3167,10 +3167,15 @@ class Window(QtWidgets.QMainWindow):
         # Legacy at 1024 in French: the long "Start" word needs the room, or it drops to a row of its own and costs the page one
         # and in the smallest windows of every look (880x560 is 1366x768 at 150 %): the filter must not take a row of its own
         tight = self.width() < 960 or not self.style_name() and self.width() < 1100 and mw.CURRENT_LOCALE != "en"
-        self.cap_filter.setFixedWidth(240 if wide else (80 if self.width() < 960 else 96) if tight else 120)      # a filter expression needs room to be read
+        self.cap_filter.setFixedWidth(240 if wide else (72 if self.width() < 960 else 96) if tight else 120)      # a filter expression needs room to be read
         self._fit_capture_hints()
         QtCore.QTimer.singleShot(0, self._fit_capture_hints)      # again in the look's own face
-        self.iface_box.setMaximumWidth((120 if self.width() < 960 else 150) if tight else 16777215)
+        most = 120 if self.width() < 960 else 150
+        if tight:      # never a cut choice: room for the one shown ("Automatiqu" at 880, sizes-R5-06)
+            self.iface_box.ensurePolished()
+            said = T("Automatic") if self.iface_box.currentIndex() == 0 else self.iface_box.currentText()
+            most = max(most, self.iface_box.fontMetrics().horizontalAdvance(said) + 48)
+        self.iface_box.setMaximumWidth(most if tight else 16777215)
         lead = getattr(self, "_lead", "")
         self.state_lead.setText(lead)
 
@@ -3207,7 +3212,7 @@ class Window(QtWidgets.QMainWindow):
         wide = self.width() >= 1180 and bool(self.style_name())  # Tk: none
         self.search_key.setVisible(False)       # Ctrl+K stays in the tooltip
         self._show_tagline(one)
-        self.hdr_title.setVisible(self._chrome_level < 2)
+        self.hdr_title.setVisible(True)      # ruled (sizes-R5-01, uns-C-R5-02): the product name is never hidden
         sk = self.shortcut_text("settings") or "Ctrl+,"
         legacy = not self.style_name()      # Tk's own words there
         help_t = T(str(mw.tr("btn_help")))
@@ -3223,10 +3228,10 @@ class Window(QtWidgets.QMainWindow):
         set_t = split_emoji(T(mw.tr("btn_settings")))[1]
         k = getattr(self, "shell_k", None)
         icons = False
-        ov = self._chrome_level >= 1 and bool(self.style_name())
+        ov = self._chrome_level >= 2 and bool(self.style_name())
         self.btn_overflow.setVisible(ov)
-        # "What's this?" never goes into a menu for a beginner, and for anyone else only when nothing else gives the room
-        keep_help = bool(getattr(self, "beginner_mode", False)) or self._chrome_level < 3
+        # "What's this?" folds before anything that names the app or runs it does
+        keep_help = self._chrome_level < 3
         self.btn_explain.setVisible(not ov or keep_help)
         self.btn_settings.setVisible(not ov)
         self.overflow_menu.clear()
@@ -3238,7 +3243,8 @@ class Window(QtWidgets.QMainWindow):
             ex.setChecked(self.explain_on())
             ex.toggled.connect(self.btn_explain.setChecked)
         self.overflow_menu.addAction(set_t, self.open_settings)
-        for b, text, icon in ((self.btn_help, help_t, "help"),
+        short_help = T("Help") if self._chrome_level == 1 and not legacy else help_t      # hal-A-R4-03: two doors stay, one word shorter
+        for b, text, icon in ((self.btn_help, short_help, "help"),
                               (self.btn_settings, set_t, "settings")):
             ic = pack_icon(icon, k["fg"], 18) if icons else None
             b.setText("" if ic is not None else text)

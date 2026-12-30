@@ -3006,7 +3006,9 @@ def fold_shift(d, w, vh):
         if os.environ.get("MW_FOLD_DEBUG"):
             print("FOLD", k, w, vh, h0, sorted(set(blocks)), flush=True)
         cut = [a for a, b in blocks if a < fold < b - 1]
-        if cut:
+        if cut and min(cut) == min(a for a, _b in blocks) and min(cut) < 200:
+            out = (0, 0, False)      # sizes-R5-02 (ruled): the first block of data starts under the headline, cut, never a hole
+        elif cut:
             top = min(cut)
             out = (int(top - 6), int(vh - top + 6 + (10 if w >= 1100 and k in FLEX_ROW1 else 0)), True) if top >= vh * .4 else (0, 0, False)      # a growing first row leaves 10 px more: never a sliver of the second row at the foot
     if len(_FOLD) > 200:

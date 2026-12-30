@@ -8634,7 +8634,33 @@ def u1_first_frame(win):
     win.set_beginner(False)
 
 
-U1_CHECKS = [u1_first_frame, u1_no_orphan_head, u1_first_screen, u1_beginner_dials, u1_empty_art, u1_certainty, u1_sentences]
+def u1_small_window(win):
+    """sizes-R5-01/02/06, uns-C-R5-02 (ruled): the product name is never hidden; the chosen network card is whole; at
+    880x560 the dashboard's data starts right under the headline."""
+    for style, theme, *ux in LOOKS:
+        if not style:
+            continue
+        for w, h in ((880, 560), (1024, 700)):
+            for beg in (True, False):
+                got = _n5_texts(win, style, theme, w, h, beg)
+                vh = _n5_texts.vh
+                n5_look(win, style, theme, ux, beg, w, h); win.goto("dash"); pump(300)
+                tag = f"{style}/{theme}/{w}x{h}{'/beginner' if beg else ''}"
+                if not win.hdr_title.isVisible() or win.hdr_title.width() < win.hdr_title.sizeHint().width():
+                    fail(f"{tag}: the product name is hidden or cut")
+                box = win.iface_box
+                if box.isVisible():
+                    opt = QtWidgets.QStyleOptionComboBox(); opt.initFrom(box); opt.currentText = box.currentText()
+                    room = box.style().subControlRect(QtWidgets.QStyle.CC_ComboBox, opt, QtWidgets.QStyle.SC_ComboBoxEditField, box).width()
+                    if box.fontMetrics().horizontalAdvance(box.currentText()) > room:
+                        fail(f"{tag}: the network card reads cut: {box.currentText()!r} in {room} px")
+                below = [t[2] for t in got if 100 < t[2] < vh - 12]
+                if vh > 200 and not below:
+                    fail(f"{tag}: nothing drawn under the headline on the first screen ({vh} px)")
+    win.set_beginner(False)
+
+
+U1_CHECKS = [u1_small_window, u1_first_frame, u1_no_orphan_head, u1_first_screen, u1_beginner_dials, u1_empty_art, u1_certainty, u1_sentences]
 
 
 def u1_checks(win):
