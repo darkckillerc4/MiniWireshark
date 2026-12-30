@@ -42,6 +42,7 @@ class Ink:
     def __init__(self, p, e, style, dark, t, hot=None):
         self.p, self.e, self.style, self.dark, self.t = p, e, style, dark, t
         self.beg = False                              # set by the board: Beginner draws no shell brackets
+        self.edge = None                              # a row running under the list's edge: no line is sliced there
         self.hot = hot if hot is not None else []     # clickable rects painted this frame: (QRectF, key, action)
 
     def btn(self, x, y, label, key, act, primary=False, h=26, w_max=None):
@@ -78,6 +79,8 @@ class Ink:
         if not s:
             return 0
         f = self.f(px, bold, role, num)
+        if self.edge is not None and y + QFontMetricsF(f).height() > self.edge:
+            return 0
         if w is not None:
             s = self.e.fit(s, f, w)
         if align == "r":
@@ -89,7 +92,8 @@ class Ink:
         f = self.f(px, bold, role)
         lh = lh or QFontMetricsF(f).height() + 2
         for i, ln in enumerate(self.e.wrap(s, f, w, n)):
-            self.e.text(self.p, x, y + i * lh, ln, f, col, raw=True)
+            if self.edge is None or y + i * lh + QFontMetricsF(f).height() <= self.edge:
+                self.e.text(self.p, x, y + i * lh, ln, f, col, raw=True)
         return lh * len(self.e.wrap(s, f, w, n))
 
     def tw(self, s, px, bold=False, role=None, num=False):
@@ -456,7 +460,9 @@ class Board(QtWidgets.QAbstractScrollArea):
                 else:
                     st = types.SimpleNamespace(sel=en["key"] in self.sel, cur=(en["key"] == self.cur), focus=focus,
                                                hover=(en["key"] == self.hover), W=W, board=self, i=en.get("i", 0), ctx=self.ctx)
+                    ink.edge = off + H if runs else None
                     sk.row_paint(ink, r, en, st)
+                    ink.edge = None
                     bar = getattr(sk, "sel_bar", None)      # a tint alone is 1.0 to 1.1 : 1 in some looks: a solid edge bar
                     if bar and st.sel:
                         ink.rect(QRectF(max(0, r.x() + bar[1]), r.y() + 2, 4, r.height() - 5), t[bar[0]], None, 1, 0, 1)

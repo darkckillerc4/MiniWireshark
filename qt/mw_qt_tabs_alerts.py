@@ -201,6 +201,9 @@ class DetailCard(QtWidgets.QFrame):
                 return
             part.hide()
             self._say_where()
+        self.lay.invalidate()
+        if self.lay.totalHeightForWidth(w) > room:      # still short: the margins give way before the steps do
+            self.set_margins(True)
 
     def _say_where(self):
         """One line, where a section gave way to a short window: Details has it."""
@@ -209,10 +212,10 @@ class DetailCard(QtWidgets.QFrame):
         self.where.setText(T("More under Details.") if means or seen else ""); self.where.setVisible(means or seen)
 
     def least(self, width):
-        """An opened card at its smallest: the first step under its heading (the rest scrolls), and the buttons."""
-        m = self.lay.contentsMargins(); w = max(200, width - 4 - m.left() - m.right())
-        return self.h2.sizeHint().height() + self.steps.fontMetrics().lineSpacing() + self.foot.heightForWidth(max(200, width - 4)) \
-            + m.top() + m.bottom() + 8      # "where" is in the foot
+        """An opened card at its smallest: the steps under their heading and the buttons, at the short margins."""
+        m = self.lay.contentsMargins(); w = max(200, width - 4 - m.left() - m.right()); f = self.foot.contentsMargins()
+        steps = min(self.steps.heightForWidth(w), 2 * self.steps.fontMetrics().lineSpacing())      # longer ones scroll
+        return self.h2.sizeHint().height() + steps + self.foot.heightForWidth(max(200, width - 4)) - f.top() - f.bottom() + 6 + 22      # margins and gaps around the three
 
     def stub(self):
         """The least a compact sheet can be: title, severity, "What to do" and its first line, the buttons. The rest
