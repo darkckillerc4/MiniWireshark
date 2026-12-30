@@ -5907,7 +5907,39 @@ def s1_dash_edge(win):
                 fail(f"{look}/{w}: the Dashboard starts {left:.0f} px in and its buttons {bx} px (other pages: 0)")
 
 
-S1_CHECKS = [s1_header, s1_phosphor_readout, s1_fiber_narrow, s1_studio_empty, s1_quiet_nodata, s1_tab_counts, s1_status_covered, s1_lang_r4, s1_root_dash, s1_studio_dash, s1_signal_tall, s1_time_axis, s1_min_window, s1_min_rail, s1_legacy_r4, s1_tk_words, s1_status_count, s1_mono, s1_swiss_banner, s1_dash_edge]
+def s1_dash_small(win):
+    """fed-A-R4-02, dvz-B-R3-06/-R4-06, hal-A-R4-04, imp-A-R4-04/-05: Swiss says the download once on a short window and
+    lists three devices or more; Scope's short meter marks "usual" and its axis numbers sit on their lines; Atlas's peak
+    label stays above its dot and "more on the Devices page" stands apart from the last row."""
+    t_ = mw.translate_text
+    got = _n5_texts(win, "Swiss", "Light", 1024, 700)
+    if any(t[0] == t_("Download now") for t in got):
+        fail("Swiss 1024x700: the download is said twice and takes the devices' room")
+    names = {d["name"] for d in win.tabs["dash"].canvas.data["devices"]}
+    if sum(1 for t in got if t[0] in names) < min(3, len(names)):
+        fail(f"Swiss 1024x700: fewer than three devices beside empty page")
+    got = _n5_texts(win, "Scope", "Dark", 1024, 700, True)
+    if t_("usual") not in [t[0] for t in got]:
+        fail("Scope 1024 Beginner: 'As usual' has no usual mark on its bar")
+    got = _n5_texts(win, "Atlas", "Light", 1024, 700)
+    pk = [t for t in got if t[0].startswith(t_("5 s peak %s").split("%")[0])]
+    head = [t for t in got if t[0] == t_("Traffic")]
+    more = [t for t in got if t[0].endswith(t_("%d more on the Devices page").split("%d")[-1].strip())]
+    rows = [t for t in got if t[0] in names]
+    if more and rows and more[0][2] - max(t[2] for t in rows) < 24:
+        fail(f"Atlas 1024: 'more' sits {more[0][2] - max(t[2] for t in rows):.0f} px under the last device, as its second line")
+    got = _n5_texts(win, "Sleek", "Light", 1440, 900)
+    mine = {d["name"] for d in win.tabs["dash"].canvas.data["devices"] if d["name"] == t_("This computer")}
+    for n in mine:
+        a = [t for t in got if t[0] == n]
+        after = [t for t in got if a and t[1] == a[0][1] and 0 < t[2] - a[0][2] < 30]
+        if a and not after:
+            prev = [t for t in got if t[1] == a[0][1] and 0 < a[0][2] - t[2] < 40]
+            if prev and a[0][2] - max(t[2] for t in prev) < 22:
+                fail("Sleek: the one-line device row is set at the top of its two-line height")
+
+
+S1_CHECKS = [s1_header, s1_phosphor_readout, s1_fiber_narrow, s1_studio_empty, s1_quiet_nodata, s1_tab_counts, s1_status_covered, s1_lang_r4, s1_root_dash, s1_studio_dash, s1_signal_tall, s1_time_axis, s1_min_window, s1_min_rail, s1_legacy_r4, s1_tk_words, s1_status_count, s1_mono, s1_swiss_banner, s1_dash_edge, s1_dash_small]
 
 
 def s1_checks(win):

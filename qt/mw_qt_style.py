@@ -854,7 +854,7 @@ def mirror(p, r, D, t, dark, st, line=2.0, step=False, linear=False, fill=.22, b
                 k0_ = max(range(D.nb), key=lambda i: D.dn_mean[i])
                 bx0_, by0_ = D.X(x, w, k0_), mid - min(D.dn_mean[k0_], top) * ppb
                 lw0_ = tw_(peak_words(D.dn_mean[k0_]), f, True)
-                lx0_ = min(max(bx0_, x + lw0_ / 2), x + w - lw0_ / 2); ly0_ = by0_ - 24 if by0_ - 24 > y - 14 else by0_ + 10
+                lx0_ = min(max(bx0_, x + lw0_ / 2), x + w - lw0_ / 2); ly0_ = by0_ - 24 if by0_ - 24 > y - 14 else by0_ - 19
                 pk_ = QRectF(lx0_ - lw0_ / 2 - 6, ly0_ - 4, lw0_ + 12, QFontMetricsF(f).height() + 8)
             for ny_ in (y + 4, mid - nh_ - 6, y + h / 2):
                 if pk_ is None or not pk_.intersects(QRectF(x + 6, ny_, nw_, nh_)):
@@ -904,7 +904,7 @@ def mirror(p, r, D, t, dark, st, line=2.0, step=False, linear=False, fill=.22, b
                 k_ = max(range(D.nb), key=lambda i: D.dn_mean[i])
                 bx_, by_ = D.X(x, w, k_), mid - min(D.dn_mean[k_], top) * ppb
                 lw2_ = tw_(peak_words(D.dn_mean[k_]), f, True)
-                lx_ = min(max(bx_, x + lw2_ / 2), x + w - lw2_ / 2); ly_ = by_ - 24 if by_ - 24 > y - 14 else by_ + 10
+                lx_ = min(max(bx_, x + lw2_ / 2), x + w - lw2_ / 2); ly_ = by_ - 24 if by_ - 24 > y - 14 else by_ - 19
                 pr_ = QRectF(lx_ - lw2_ / 2 - 3, ly_ - 1, lw2_ + 6, QFontMetricsF(f).height() + 2)
                 if pr_.intersects(QRectF(x + 4, cy_, ulw + 10, QFontMetricsF(fs_).height() + 2)):
                     cy_ = max(cy_, mid + lower - QFontMetricsF(fs_).height() - 4)
@@ -934,7 +934,7 @@ def mirror(p, r, D, t, dark, st, line=2.0, step=False, linear=False, fill=.22, b
         lab = peak_words(D.dn_mean[k])
         lw_ = tw_(lab, f, True)
         lx = min(max(bx, x + lw_ / 2), x + w - lw_ / 2)      # the label sits right on its dot, never a long drop line
-        ly = by - 24 if by - 24 > y - 14 else by + 10       # (the 28 px above the plot hold it: below the dot the line crossed it)
+        ly = by - 24 if by - 24 > y - 14 else by - 19       # never under the dot: there it erased the drop it names (hal-A-R4-04)
         p.fillRect(QRectF(lx - lw_ / 2 - 3, ly - 1, lw_ + 6, QFontMetricsF(f).height() + 2), C(t["surf"], .85))
         text(p, lx, ly, lab, f, t["text"], "c", raw=True)
         vline(p, bx, ly + QFontMetricsF(f).height() + 1 if ly < by else by + 5, by - 5 if ly < by else ly - 1, t["text"], 1, .6)
@@ -1289,16 +1289,16 @@ def dev_rows(p, x, y, w, D, st, t, n, rh, bar=True, num_role=None, mono=False, c
         vw = tw_(fmt_size(tot), fv, True) + 12
         chip = d.get("unnamed")
         cw = (tw_("New", f2) + 14) if chip else 0
-        text(p, ix, yy + 2, fit(d["name"], f, w - (ix - x) - vw - cw - 8), f, t["text"], raw=True)
+        sub = "  ·  ".join(filter(None, (_sub_word(d), "" if d["state"] == "ACTIVE" else T_("idle")))) if rh >= 40 else ""
+        ty = yy + (10 if rh >= 40 and not sub else 2)      # no second line: the name and its figure sit in the middle (imp-A-R4-04)
+        text(p, ix, ty, fit(d["name"], f, w - (ix - x) - vw - cw - 8), f, t["text"], raw=True)
         if chip:
             nx = ix + min(tw_(d["name"], f, True), w - (ix - x) - vw - cw - 8) + 8
-            box(p, (nx, yy + 3, cw, 16), t["warn_bg"], t["warn_dot"], 1, radius=2 if st not in ("Sleek", "Fiber") else 8)
-            text(p, nx + 7, yy + 4, "New", f2, t["text"])
-        if rh >= 40:
-            sub = "  ·  ".join(filter(None, (_sub_word(d), "" if d["state"] == "ACTIVE" else T_("idle"))))
-            if sub:
-                text(p, ix, yy + 21, fit(sub, f2, w - (ix - x) - vw), f2, t["muted"], raw=True)
-        text(p, x + w, yy + 2, fmt_size(tot), fv, t["text"], "r", raw=True)
+            box(p, (nx, ty + 1, cw, 16), t["warn_bg"], t["warn_dot"], 1, radius=2 if st not in ("Sleek", "Fiber") else 8)
+            text(p, nx + 7, ty + 2, "New", f2, t["text"])
+        if sub:
+            text(p, ix, yy + 21, fit(sub, f2, w - (ix - x) - vw), f2, t["muted"], raw=True)
+        text(p, x + w, ty, fmt_size(tot), fv, t["text"], "r", raw=True)
         if bar and rh >= 46:
             by = yy + rh - 10
             hline(p, ix, x + w, by, t["border"], 2); hline(p, ix, ix + (x + w - ix) * tot / vmax, by, col, 2)
@@ -1611,7 +1611,7 @@ def atlas(p, D, t, dark, st, w, h):
     cwid = (p3[2] - 44 - 32 * (ncol - 1)) / ncol
     nrows = int((p3[3] - 64) // 34) if not narrow else 3 if dev_h == 24 + 44 + 3 * 34 else 2
     if len(D.busy()) > ncol * nrows and not narrow:      # the "N more" line has a row of its own: whole lines, descenders included, inside the card
-        nrows = max(1, int((p3[3] - 64 - 24) // 34))
+        nrows = max(1, int((p3[3] - 64 - 30) // 34))
     devs = D.busy()[:ncol * nrows]
     for i, d in enumerate(devs):
         cx_ = p3[0] + 22 + (i // nrows) * (cwid + 32); yy = p3[1] + 54 + (i % nrows) * 34
@@ -1619,7 +1619,8 @@ def atlas(p, D, t, dark, st, w, h):
         a = text(p, cx_, yy, nm, f, ink, raw=True); b = fm.horizontalAdvance(v); dots = ""
         while fm.horizontalAdvance(dots + " .") < cwid - a - b - 14: dots += " ."
         text(p, cx_ + a + 4, yy, dots, f, t["muted"], raw=True); text(p, cx_ + cwid, yy, v, num_font(st, T14, role="serif"), ink, "r", raw=True)
-    more_line(p, p3[0] + 22, min(p3[1] + p3[3] - 28, p3[1] + 54 + min(nrows, len(devs)) * 34 - 4), len(devs), D, st, t)
+    # under a hairline and at the right, so it does not read as the last device's second line (imp-A-R4-05)
+    more_line(p, p3[0] + 22, min(p3[1] + p3[3] - 22, p3[1] + 54 + min(nrows, len(devs)) * 34 + 2), len(devs), D, st, t, rule=p3[2] - 44)
 
 
 ATLAS_DEV_H = 190      # the Devices plate: three rows in two columns, and the "more" line
@@ -1750,8 +1751,12 @@ def scope(p, D, t, dark, st, w, h):
                 peak_ = ""
             if idle: p.setOpacity(.42)
             box(p, (x0, iy + 22, cw_ - 20, 6), t["border"])
-            bw_ = (cw_ - 20) * max(0.01, min(val / mx if mx else 0, 1))
+            bw_ = (cw_ - 20) * max(0.01, min(val / mx if mx else 0, 1)) if not (k == 2 and STATE.get("beginner")) else 0
             box(p, (x0, iy + 22, bw_, 6), None if idle else cl, cl if idle else None)
+            if k == 2 and STATE.get("beginner"):      # against the usual: the bar's middle, marked and named (dvz-B-R3-06)
+                box(p, (x0, iy + 22, (cw_ - 20) * pk_level(D), 6), None if idle else cl, cl if idle else None)
+                vline(p, x0 + (cw_ - 20) / 2, iy + 19, iy + 31, t["text"], 2)
+                text(p, x0 + (cw_ - 20) / 2, iy + 32, T_("usual"), font(st, FLOOR, role="mono"), t["muted"], "c", raw=True)
             if idle: p.setOpacity(1)
             full = (fmt_rate(mx) if k < 2 else None if STATE.get("beginner") else T_("%d pkt/s") % mx)
             if full:
@@ -1800,11 +1805,15 @@ def scope(p, D, t, dark, st, w, h):
     # the y axis: a short chart carries ONE scale number (the top of the download scale, inside the frame) and the zero; only a
     # tall one adds the half-way number. Numbers never leave the frame and never share a line with the next (round 20).
     top_y, mid_y = cen - 4 * DIVV * sc_, cen - 2 * DIVV * sc_
-    text(p, ix + 6, max(iy + 2, top_y + 1), fmt_axis(4 * DIVV), fa_, t["muted"], raw=True)
-    if mid_y - (top_y + fh_ + 2) > fh_ + 2 and cen - 5 - (mid_y + fh_) > 2:
-        text(p, ix + 6, mid_y - fh_ - 1, fmt_axis(2 * DIVV), fa_, t["muted"], raw=True)
+    def on_line(yl, said):      # every number centred on its own gridline, on a patch of the screen (dvz-B-R4-06)
+        ty = max(iy + 1, yl - fh_ / 2)
+        box(p, (ix + 4, ty, tw_(said, fa_, True) + 4, fh_), t["screen"])
+        text(p, ix + 6, ty, said, fa_, t["muted"], raw=True)
+    on_line(top_y, fmt_axis(4 * DIVV))
+    if mid_y - fh_ / 2 > max(iy + 1, top_y - fh_ / 2) + fh_ + 1 and mid_y + fh_ / 2 < cen - fh_ / 2 - 1:
+        on_line(mid_y, fmt_axis(2 * DIVV))
     hline(p, ix, ix + iw, cen + UPTOP / 2 * usc, t["text"], 1, .30, [1, 4]); hline(p, ix, ix + iw, cen + UPTOP * usc, t["text"], 1, .30, [1, 4])
-    text(p, ix + 6, cen - fh_ - 2, "0", fa_, t["muted"], raw=True)      # above the centre line: the traces run on and under it
+    on_line(cen, "0")
     gx_ = max(46, max(tw_(fmt_axis(k_ * DIVV), fa_) for k_ in (2, 4)) + 14)      # the axis numbers have their own gutter at the left, as wide as the widest (75 kB/s ran under the trace at 46)
     dn = [(D.X(ix + gx_, iw - gx_, i), iy + th * .5 - min(v, STOP) / STOP * th * .46) for i, v in enumerate(D.dn_mean)]
     # no hatch and no 'No data' beside a live trace (round 21): the plot simply starts where the first sample is
@@ -2256,11 +2265,16 @@ def swiss(p, D, t, dark, st, w, h):
         text(p, gx(3), y, "Status", font(st, T14), ink)
         ft_ = head_font(st, 30, True)      # the page's title, in the first columns, level with the verdict
         text(p, gx(0), y + 28, fit(T_("Dashboard"), ft_, cspan(0, 3)), ft_, ink, raw=True)
-    text(p, nx, y, "Download now", font(st, T14), ink)
-    y += 28
-    wv = text(p, nx, y, v, fb, ink, raw=True)
-    text(p, nx + wv + 8, y + QFontMetricsF(fb).ascent() - QFontMetricsF(fu).ascent(), u, fu, ink, raw=True)
-    if narrow:
+    once = narrow and 0 < (STATE.get("vh") or 0) < 640      # a short window says the download on its chart's head only, and lists more devices (fed-A-R4-02)
+    wv = 0
+    if not once:
+        text(p, nx, y, "Download now", font(st, T14), ink)
+        y += 28
+        wv = text(p, nx, y, v, fb, ink, raw=True)
+        text(p, nx + wv + 8, y + QFontMetricsF(fb).ascent() - QFontMetricsF(fu).ascent(), u, fu, ink, raw=True)
+    if once:
+        y -= 8
+    elif narrow:
         y += QFontMetricsF(fb).height() + 8
     else:
         fs = head_font(st, 24, True); sw_ = cspan(3, 5) - gut
