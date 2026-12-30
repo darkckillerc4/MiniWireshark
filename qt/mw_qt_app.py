@@ -5174,6 +5174,7 @@ def chrome_qss(k, look):
             border:0; font-weight:800; }}
         {H} QLineEdit#search {{ background:{bg}; color:{fg};
             border:1px solid {bg}; border-radius:0; }}
+        QWidget#toolbar QLabel#muted {{ color:{mix(k['muted'], fg, .2)}; }}
         {H} QPushButton:disabled, {H} QToolButton:disabled,
         {H} QPushButton#stop:disabled {{
             background:transparent; color:{mix(fg, bg, .45)};

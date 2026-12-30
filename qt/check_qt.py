@@ -8660,7 +8660,25 @@ def u1_small_window(win):
     win.set_beginner(False)
 
 
-U1_CHECKS = [u1_small_window, u1_first_frame, u1_no_orphan_head, u1_first_screen, u1_beginner_dials, u1_empty_art, u1_certainty, u1_sentences]
+def u1_bar_reason(win):
+    """a11y-R5-02: the Signal Health page's reason line reads at 4.5:1 on its tinted strip (it was 4.3)."""
+    for theme in ("Light", "Dark"):
+        n5_look(win, "Signal / Voltage", theme, ["Old"], False, 1440, 900)
+        win.goto("health"); pump(600)
+        note = win.tabs["health"].note
+        if not note.isVisible() or not note.text():
+            continue
+        img = note.window().grab().toImage()
+        at = note.mapTo(win, QtCore.QPoint(0, 0))
+        back = img.pixelColor(at.x() + note.width() - 2, at.y() + 1).name()
+        note.ensurePolished()
+        ink = note.palette().color(note.foregroundRole()).name()
+        got = mw.wcag_contrast(ink, back)
+        if got < 4.5:
+            fail(f"Signal/{theme}/health: the reason is {got:.2f}:1 ({ink} on {back})")
+
+
+U1_CHECKS = [u1_bar_reason, u1_small_window, u1_first_frame, u1_no_orphan_head, u1_first_screen, u1_beginner_dials, u1_empty_art, u1_certainty, u1_sentences]
 
 
 def u1_checks(win):
