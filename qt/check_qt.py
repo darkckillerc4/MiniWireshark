@@ -7001,7 +7001,20 @@ def u2_help(win):
         fail(f"help, Phosphor 1024: the questions are {gap} px apart")
 
 
-U2_CHECKS = [u2_help, u2_numbers, u2_cut, u2_labels, u2_sources, u2_once, u2_words, u2_security, u2_timeline, u2_kind_column, u2_packets]
+def u2_sheet(win):
+    """uns-B-R2-05: Blueprint's short sheet names its panes and still shows six field rows; Swiss light has six too."""
+    for st in ("Blueprint", "Swiss"):
+        n4_look(win, st, "Light", []); win.resize(1024, 700); win.goto("packets"); pump(1800)
+        v = win.tabs["packets"]; v.follow.setChecked(False); v.table.selectRow(v.model_.rowCount() - 1); pump(500)
+        got = v.detail.viewport().height() // max(1, v.detail.sizeHintForRow(0))
+        if got < 6:
+            fail(f"packets, {st} 1024x700: {got} rows of fields, under six")
+        if st == "Blueprint" and not (v.fr_comb.title or v.fr_comb.legend):
+            fail("packets, Blueprint 1024x700: the panes have no title")
+        v.follow.setChecked(True)
+
+
+U2_CHECKS = [u2_sheet, u2_help, u2_numbers, u2_cut, u2_labels, u2_sources, u2_once, u2_words, u2_security, u2_timeline, u2_kind_column, u2_packets]
 
 
 def u2_checks(win):

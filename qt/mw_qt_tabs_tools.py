@@ -2369,8 +2369,10 @@ class PacketsView(QtTab):
             f_tab.title = ""
         if short and (mode in ("stack", "drawing") or narrow_scope):       # the page head says "Packets": the line buys a row (M-175)
             f_tab.title = ""
-        # (a window too short for it buys a field row with the title line; a tall one says what the two panes are, uns-B-R2-05)
-        self.fr_comb.title = "" if mode == "drawing" and self.win.height() < 860 else T("Details and bytes")
+        # a short sheet names its two panes on its own top rule, which costs no field row (uns-B-R2-05)
+        low = mode == "drawing" and self.win.height() < 860
+        self.fr_comb.title = "" if low else T("Details and bytes")
+        self.fr_comb.legend = T("Details and bytes") if low and self.win.height() >= 640 else ""
         self.fr_comb.restyle()
         self.detail.peer = self.hex if mode == "drawing" else None      # one sheet: its two panes end on one line
         self.hex.setMaximumHeight(16777215)
@@ -2548,7 +2550,7 @@ class PacketsView(QtTab):
                 f.lay.setContentsMargins(min(m.left(), 10), top, min(m.right(), 10), min(m.bottom(), 4 if self._mode == "rail" else 6))
         if self._tier_now == "short" and self._mode == "drawing":      # Blueprint: the sheet's air goes to the field rows
             m = self.fr_comb.lay.contentsMargins()
-            self.fr_comb.lay.setContentsMargins(m.left(), 8, m.right(), 8)
+            self.fr_comb.lay.setContentsMargins(m.left(), 20 if self.fr_comb.legend else 8, m.right(), 6)
         if self._tier_now == "short" and self._mode == "board":        # Signal: the boards' air goes to the field rows
             for f in (self.frames[0], self.fr_tabs):
                 m = f.lay.contentsMargins()
@@ -2648,7 +2650,7 @@ class PacketsView(QtTab):
             for f in fields:
                 w = f"  ⚠ {f.warning}" if f.warning else ""
                 name = str(f.name)          # "Source" the sender's address, not a news source
-                it = QtWidgets.QTreeWidgetItem([T("Source address" if name == "Source" else name),
+                it = QtWidgets.QTreeWidgetItem([T("Source address" if name == "Source" and mw().CURRENT_LOCALE != "en" else name),
                                                 said(f.value) + w])
                 it.setData(0, Qt.UserRole, (f.offset, f.length))
                 it.setSizeHint(0, QtCore.QSize(0, 22))

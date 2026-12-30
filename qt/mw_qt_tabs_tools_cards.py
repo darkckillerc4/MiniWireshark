@@ -1168,6 +1168,7 @@ class CardFrame(QtWidgets.QWidget):
         self.restyle()
 
     tight = False         # a short window: no blank band between the title and the first row
+    legend = ""           # a short plate's name, set into its top rule (no line of its own)
     SW_HEAD = 30          # Swiss: a section title is 14 px bold over a 1 px rule, never a display heading
 
     def _title_arg(self, c):
@@ -1196,6 +1197,11 @@ class CardFrame(QtWidgets.QWidget):
                                 self._title_arg(c), dark=c.dark)
         if self._title_arg(c) is None and self.title:
             sk().tx(c, p, cont.x(), cont.y() + 12, self.title, c.f(14, True), c.t["text"], cont.width())
+        if self.legend:
+            f = c.f(12, True)
+            w = sk().twid(self.legend, f) + 12
+            p.fillRect(QRectF(14, 4, w, 16), QtGui.QColor(c.t["bg"]))
+            sk().tx(c, p, 20, 12, self.legend, f, c.t["text"], w)
         if c.st == "Phosphor" and self.title:   # the legend sits on the frame: clear a gap behind it, as the record legends have
             e = c.eng
             f = e.font(c.st, e.T12, role="mono")
