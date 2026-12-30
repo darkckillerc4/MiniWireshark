@@ -5779,7 +5779,37 @@ def s1_min_rail(win):
     win.set_beginner(False)
 
 
-S1_CHECKS = [s1_header, s1_phosphor_readout, s1_fiber_narrow, s1_studio_empty, s1_quiet_nodata, s1_tab_counts, s1_status_covered, s1_lang_r4, s1_root_dash, s1_studio_dash, s1_signal_tall, s1_time_axis, s1_min_window, s1_min_rail]
+def s1_legacy_r4(win):
+    """brutal-R4-02, fed-C-R4-01, uxp-C-R4-04: Legacy drops a Websites column that never differs, lists more than three
+    busiest devices at 1920x1080, and marks "Not watching" with a ring, not the alarm square."""
+    import classic_pack as cp
+    L1 = sys.modules.get("mw_qt_tabs_lists_paint")
+    for ux in (["Old"], ["Modern"]):
+        n5_look(win, "", "Light", ux, False, 1920, 1080); win.goto("websites"); pump(700)
+        if cp._one_way() and any(c[0] == "how" for c, _ in cp._table_cols(L1 or sys.modules["mw_qt_tabs_lists_paint"], "website", 1200)):
+            fail("Legacy websites: 'How we know' is drawn although every row says the same")
+        rows, real = [], cp._bars
+        def bars(p, k, x, y, w, r, *a, **kw):
+            if kw.get("share"):
+                rows.append(len(r))
+            return real(p, k, x, y, w, r, *a, **kw)
+        cp._bars = bars
+        try:
+            win.goto("dash"); pump(500); win.tabs["dash"].canvas.grab()
+        finally:
+            cp._bars = real
+        have = len(win.model.registry.visible_devices())
+        if rows and rows[-1] < min(5, have):
+            fail(f"Legacy/{ux[0]} dash 1920x1080: {rows[-1]} of {have} busiest devices listed")
+        data = dict(win.tabs["dash"].canvas.data, status={"level": "unknown", "headline": "Not watching", "detail": ""})
+        img = QtGui.QImage(1000, 700, QtGui.QImage.Format_RGB32); p = QtGui.QPainter(img)
+        cp.paint_dashboard(p, 1000, 700, data); p.end()
+        bad = QtGui.QColor(cp.classic_tokens().get("danger_fg", "#b3261e")).rgb()
+        if any(img.pixel(x, y) == bad for x in range(24, 36) for y in range(24, 52)):
+            fail(f"Legacy/{ux[0]} dash: 'Not watching' stands after a mark in the alarm colour")
+
+
+S1_CHECKS = [s1_header, s1_phosphor_readout, s1_fiber_narrow, s1_studio_empty, s1_quiet_nodata, s1_tab_counts, s1_status_covered, s1_lang_r4, s1_root_dash, s1_studio_dash, s1_signal_tall, s1_time_axis, s1_min_window, s1_min_rail, s1_legacy_r4]
 
 
 def s1_checks(win):
