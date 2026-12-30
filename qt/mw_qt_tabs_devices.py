@@ -1202,6 +1202,22 @@ class DevicesView(RowsView):
     def _hint(self):
         return "Name or maker…" if ctx_beg(self) else "Filter: name, IP, MAC, maker…"
 
+    def resizeEvent(self, ev):
+        self._short_bar()
+        super().resizeEvent(ev)
+
+    def fit_grid(self):
+        self._short_bar()
+        super().fit_grid()
+
+    def _short_bar(self):
+        short = self.window().height() < 640             # sizes-R4-07: the filters on one row, so four devices show
+        self.details.setVisible(not short)               # (Enter, a double click and the row's menu open the details)
+        self.q.setMaximumWidth(150 if short else 16777215)
+        if self.q.parentWidget() is not None and self.q.parentWidget().findChildren(QtWidgets.QLineEdit) == [self.q] and \
+                not self.q.parentWidget().findChildren(QtWidgets.QComboBox):     # the look's own box round the search
+            self.q.parentWidget().setMaximumWidth(176 if short else 16777215)
+
     def refresh(self):
         self.q.setPlaceholderText(T(self._hint()))
         super().refresh()

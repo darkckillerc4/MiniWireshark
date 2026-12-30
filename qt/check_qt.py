@@ -7436,7 +7436,7 @@ def s3_small_rows(win):
             v = win.tabs[view]
             whole = sum(1 for i in range(v.items.rowCount()) if v.list.visualRect(v.items.index(i, 0)).bottom() <= v.list.viewport().height())
             if whole < min(4, v.items.rowCount()):
-                fail(f"{style}/880x560/{view}: {whole} of {v.items.rowCount()} rows are on the first screen")
+                fail(f"{style}/880x560/{view}: {whole} of {v.items.rowCount()} rows are on the first screen (list {v.list.viewport().height()} of {v.height()}, row {v.cell.height()})")
 
 
 S3_CHECKS = [s3_small_rows, s3_alerts_need, s3_devices, s3_words_apart, s3_share_key, s3_map_words, s3_alerts_form, s3_health_words]
