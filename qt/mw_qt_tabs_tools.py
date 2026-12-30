@@ -3329,10 +3329,12 @@ class HelpView(QtTab):
         qf = h.HELP_Q.get(form, "card")
         cl = self.cards.layout()
         across = qf in ("card", "tile", "pill", "node", "strip", "ask")
+        across = across and form != "Studio"
         cl.setDirection(QtWidgets.QBoxLayout.LeftToRight if across
                         else QtWidgets.QBoxLayout.TopToBottom)
-        cl.setSpacing(12 if across else 0)
+        cl.setSpacing(12 if across else 4 if form == "Studio" else 0)
         for card in self.quick_cards:
+            card.compact = form == "Studio"          # preset keys: the question alone
             card.set_form(qf)
         self.cards.setMinimumHeight(0)          # (Swiss short's floor stayed on every look chosen after it and took the article's room)
         self.art_part.setMinimumWidth(0)
@@ -3453,7 +3455,7 @@ class HelpView(QtTab):
         if snap is not None and sb.value() == 0:
             snap.soon()
 
-    STACKED = ("", "Sleek", "Signal / Voltage", "Atlas", "Scope", "Blueprint", "Studio", "Root")   # the questions stand over the article
+    STACKED = ("", "Sleek", "Signal / Voltage", "Atlas", "Scope", "Blueprint", "Root")   # the questions stand over the article
 
     def _article_need(self):
         """The article's height up to the end of its first real paragraph (the title alone is no article)."""
@@ -3517,6 +3519,8 @@ class HelpView(QtTab):
         bare = "border:0; background:transparent;" if sleek else ""
         for w, sel in ((self.text, "QTextBrowser"), (self.list, "QAbstractScrollArea")):
             want = "%s { %s }" % (sel, bare) if bare else ""
+            if self._form == "Atlas" and w is self.text:
+                want = "QTextBrowser { padding-bottom:10px; }"          # the last line clears the plate's rule (hal-A-R4-05)
             if w.styleSheet() != want:
                 w.setStyleSheet(want)
 

@@ -552,8 +552,9 @@ HELP_FORMS = {
     "Fiber": ("h", [("v", ["Q", None], [0, 1], 0), "A", "T"], [0, 1, 0], 22),
     # drawing sheet: article and schedule side by side, the legend strip below both
     "Blueprint": ("v", ["Q", ("h", ["A", "T"], [1, 0])], [0, 1], 12),
-    # mixing desk: question channel strips at the left, the article, a topic bus at the right
-    "Studio": ("v", ["Q", ("h", ["T", "A"], [0, 1], 14)], [0, 1], 14),
+    # mixing desk: a bank of preset keys (the questions) over the topic bus at the left, the article in all the rest
+    # (hal-B-R4-04: three cards across over an article was Blueprint's page too)
+    "Studio": ("h", [("v", ["Q", "T"], [0, 1], 8), "A"], [0, 1], 16),
     # grid: a wide numbered index in the left third; ruled questions over the article
     "Swiss": ("h", ["T", ("v", ["Q", "A"], [0, 1], 6)], [0, 1], 28),
     # man page: questions as shell lines, a full-width ls band, then the page
