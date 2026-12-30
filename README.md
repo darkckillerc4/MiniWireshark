@@ -45,9 +45,14 @@ Under the beginner view is a real analysis workstation, with packet dissection, 
 
 ### Three steps to your first answer
 
-| 1. Download | 2. Run | 3. Look |
-|:---:|:---:|:---:|
-| One `.py` file from the [latest release](https://github.com/darkckillerc4/MiniWireshark/releases/latest) | `python miniwireshark.py` <br> (or add `--demo` to just explore) | The dashboard says what is connected and whether anything looks wrong |
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/anim/steps-dark.svg">
+    <img src="docs/assets/anim/steps-light.svg" alt="Three steps: download one .py file, run python miniwireshark.py or add --demo to explore, then look at what is connected and whether anything looks wrong" width="100%">
+  </picture>
+</p>
+
+<p align="center"><a href="https://github.com/darkckillerc4/MiniWireshark/releases/latest"><b>Get the latest release</b></a> · <a href="#quick-start">Quick start</a></p>
 
 <sub>The first start on a new computer takes longer: it checks your setup and asks before installing anything.</sub>
 
@@ -55,26 +60,39 @@ Under the beginner view is a real analysis workstation, with packet dissection, 
 
 ## Contents
 
-- [Highlights](#highlights)
-- [How the engine works](#how-the-engine-works)
-- [Screenshots](#screenshots)
-- [Download](#download)
-- [Quick start](#quick-start)
-- [Documentation](#documentation)
-- [Requirements](#requirements)
-- [Privacy and safety](#privacy-and-safety)
-- [Your data and uninstalling](#your-data-and-uninstalling)
-- [Troubleshooting](#troubleshooting)
-- [Testing](#testing)
-- [Versions and downloads](#versions-and-downloads)
-- [Project layout](#project-layout)
-- [Roadmap](#roadmap)
-- [Contributing](#contributing)
-- [License](#license)
+<p align="center">
+  <a href="#highlights">Highlights</a> ·
+  <a href="#how-the-engine-works">How the engine works</a> ·
+  <a href="#screenshots">Screenshots</a> ·
+  <a href="#download">Download</a> ·
+  <a href="#quick-start">Quick start</a> ·
+  <a href="#documentation">Documentation</a> ·
+  <a href="#requirements">Requirements</a> ·
+  <a href="#privacy-and-safety">Privacy and safety</a> ·
+  <a href="#your-data-and-uninstalling">Your data and uninstalling</a> ·
+  <a href="#troubleshooting">Troubleshooting</a> ·
+  <a href="#testing">Testing</a> ·
+  <a href="#versions-and-downloads">Versions and downloads</a> ·
+  <a href="#project-layout">Project layout</a> ·
+  <a href="#roadmap">Roadmap</a> ·
+  <a href="#contributing">Contributing</a> ·
+  <a href="#license">License</a>
+</p>
 
 <p align="center"><img src="docs/assets/anim/divider-highlights.svg" alt="" width="100%"></p>
 
 ## Highlights
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/anim/highlights-dark.svg">
+    <img src="docs/assets/anim/highlights-light.svg" alt="Nine highlights: plain-English answers, devices kept apart from websites and hosts, honest coverage, deep analysis, investigations, a security engine, history and reports, accessibility in three languages, and self-maintenance" width="100%">
+  </picture>
+</p>
+
+<details>
+<summary><b>Read more about each one</b></summary>
+<br>
 
 | | | |
 |---|---|---|
@@ -87,6 +105,15 @@ Under the beginner view is a real analysis workstation, with packet dissection, 
 | <img src="docs/assets/icons/history.svg" width="36" alt=""> | **History and reports** | An optional SQLite history (WAL, migrations with backups), saved sessions, a crash-safe journal and a flight recorder. A one-page **Network check-up** a beginner can print or send, with names and addresses hidden by default. |
 | <img src="docs/assets/icons/accessibility.svg" width="36" alt=""> | **Accessible and multilingual** | English, French and Spanish. Light and dark themes, colour-blind palettes, adjustable text size, full keyboard control and a command palette (`Ctrl+K`). |
 | <img src="docs/assets/icons/self-maintaining.svg" width="36" alt=""> | **Self-maintaining** | Installs its own dependencies into a private folder and never into your system Python. Offers to install Npcap on Windows, picks the best network card, heals a capture that dies, and checks Ed25519-signed updates. |
+
+</details>
+
+<p align="center">
+  <a href="docs/TRUST.md#6-honest-limits"><picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/anim/limits-dark.svg">
+    <img src="docs/assets/anim/limits-light.svg" alt="What MiniWireshark can't do: it sees only what reaches this computer, it can't read encrypted traffic, device types are guesses shown with their confidence, and it is not a replacement for Wireshark" width="100%">
+  </picture></a>
+</p>
 
 The engineering underneath (a self-installing private Python runtime, its own fast packet decoder, pure-Python AES and Ed25519 fallbacks, 522 self-tests) is described in [Under the hood](docs/UNDER-THE-HOOD.md).
 
@@ -112,7 +139,7 @@ MiniWireshark does not wait for a packet library to build an object for every pa
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/anim/speed-dark.svg">
-    <img src="docs/assets/anim/speed-light.svg" alt="Fast wire decoder about 267,000 packets per second, reference scapy decoder about 5,600" width="100%">
+    <img src="docs/assets/anim/speed-light.svg" alt="Packets decoded per second in one benchmark run: the fast decoder about 267,000, the scapy reference about 5,600, about 47 times faster" width="100%">
   </picture>
 </p>
 
@@ -283,6 +310,13 @@ More answers are in the [FAQ](docs/FAQ.md). To report a problem, open an [issue]
 
 ## Testing
 
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/anim/tests-dark.svg">
+    <img src="docs/assets/anim/tests-light.svg" alt="How 5.3.4 is tested: 522 self-tests inside the file, 128 window steps through every tab, 4,000 damaged frames thrown at the decoder. The self-tests run on Windows, Linux and macOS" width="100%">
+  </picture>
+</p>
+
 ```bash
 python miniwireshark.py --self-test               # 522 tests, about 5 to 10 minutes
 xvfb-run -a python miniwireshark.py --gui-test    # Linux without a display
@@ -308,6 +342,13 @@ Continuous integration runs a syntax check and the self-test on every pull reque
 ## Versions and downloads
 
 Every release is a single `.py` file attached to its [GitHub release](https://github.com/darkckillerc4/MiniWireshark/releases), with a `.sha256` file to check it. New versions are published automatically as soon as they land on `main`. The full list, with SHA-256 checksums, is in [docs/VERSIONS.md](docs/VERSIONS.md). The changes are in [CHANGELOG.md](CHANGELOG.md).
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/anim/timeline-dark.svg">
+    <img src="docs/assets/anim/timeline-light.svg" alt="MiniWireshark in 2026: 3.0 and 4.0 on 19 October, 5.0 on 20 October, 5.2.3 on 24 October, 5.3.4 on 27 November (latest), 6.0 next" width="100%">
+  </picture>
+</p>
 
 | Version | Date | Highlights |
 |---|---|---|

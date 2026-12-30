@@ -25,7 +25,7 @@ A hub with four devices, and the traffic wave from the banner.
 | File | Use |
 |---|---|
 | [`banner.svg`](assets/banner.svg) and [`banner-light.svg`](assets/banner-light.svg) | The top of the README, for the dark and light themes |
-| [`anim/`](assets/anim) | The README animations: demo GIFs, section dividers and the engine, speed and privacy cards |
+| [`anim/`](assets/anim) | The README animations: demo GIFs, section dividers and the cards (steps, highlights, limits, engine, speed, privacy, tests and timeline), each for the dark and light themes |
 | [`social-preview.png`](assets/social-preview.png) | The card shown when the repository link is shared (1280×640) |
 | [`social-preview.svg`](assets/social-preview.svg) | The editable source of that card (export it to PNG at 1280×640) |
 
