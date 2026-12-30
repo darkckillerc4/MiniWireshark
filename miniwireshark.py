@@ -48093,8 +48093,8 @@ class DashboardTab(BaseTab):
         self.vars["up"].set(human_rate(up))
         self.vars["pps"].set(f"{m.metrics.current('packets', now):.0f}")
         c = m.alerts.counts()
-        self.vars["alerts"].set(re.sub(     # a word and its count never part
-            r" (\d)", "\u00a0\\1", translate_text(alerts_card_text(c))))
+        self.vars["alerts"].set(            # one count a line: a wrapped tile left a "·" hanging (imp-C-R5-04)
+            translate_text(alerts_card_text(c)).replace(" \u00b7 ", "\n"))
         self.vars["capture"].set(app.capture_status_short())
         self.vars["internet"].set(app.internet_status_short())
         self.vars["dns"].set(app.dns_status_short())
