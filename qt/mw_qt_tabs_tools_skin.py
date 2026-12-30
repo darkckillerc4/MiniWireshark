@@ -347,7 +347,7 @@ class PaintView(QtWidgets.QListView):
 
     def _place(self):
         # the header ends where the rows end: never under the scroll bar
-        self.band.setGeometry(0, 0, self.viewport().width(), self.head_h())
+        self.band.setGeometry(self.viewport().x(), 0, self.viewport().width(), self.head_h())      # over the rows, not the frame (imp-B-R5-03)
 
     SNAP_MAX = 48               # a list scrolls by whole rows; the strip left under the last whole row stays under this many px
 
@@ -1174,6 +1174,11 @@ class CardList(PaintView):
         if self.win.height() < (1000 if self.key() == "Phosphor" else 760) and self.key() in cm.SRC_LOW:     # a short window (Phosphor: under four full records): two-line records
             low_ = cm.SRC_LOW[self.key()]
             return low_ + (cm.ADD_SUB_H if it.get("first_add") and self.key() in cm.ADD_SUB else 0)
+        if self.key() == "Blueprint" and self.viewport().width() > 100:
+            if it.get("kind") != "add":
+                return cm.blueprint_h(self.c(), it, self.viewport().width())
+            two = len(self.c().eng.wrap(T("Not connected").upper() + " \u00b7 " + it["gives"], self.c().mono(12), self.viewport().width() - 120, 2))
+            return 40 + 15 * two
         if it.get("kind") == "add":
             if self.key() == "Scope" and self.viewport().width() > 420:       # as tall as its words: "Read-only" was cut off
                 lines = len(self.c().eng.wrap(it["gives"], self.c().mono(12), self.viewport().width() - 8 - 320, 9))

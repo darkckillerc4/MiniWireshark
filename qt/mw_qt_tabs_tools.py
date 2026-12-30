@@ -2994,7 +2994,8 @@ class SourcesView(QtTab):
             shape = "tiny stacked" if form in ("Sleek", "Atlas") else "tiny"      # their titles were cut beside the check (sizes-R4-04)
         # Studio draws a card 12 px inside its frame: the register starts where the bus's card does (fed-B-16)
         # the list's cards and the pane beside them share a top edge (fed-B-16, fed-A-R4-05)
-        self.listbox.layout().setContentsMargins(0, {"Studio": 12, "Sleek": 6, "Atlas": 11}.get(form, 0), 0, 0)
+        top = {"Studio": 12, "Sleek": 6, "Atlas": 11, "Swiss": 8 if shape == "Swiss" else 0}.get(form, 0)      # (imp-A-R5-03)
+        self.listbox.layout().setContentsMargins(0, top, 0, 0)
         self.tree.setStyleSheet("QListView { border:0; background:transparent; }" if form == "Sleek" else "")      # no square box round round cards (imp-A-R4-07)
         self.recon_frame.setMaximumHeight(104 if shape == "tiny stacked" else 16777215)
         if form != self._form or shape != self._shape:
@@ -3051,14 +3052,18 @@ class SourcesView(QtTab):
                                 + "</table></div>")
             return
         short = self._form == "Atlas" and 0 < self.height() < 640     # a short plate: a fact a line, nothing to scroll (uns-A-R2-11)
-        if short:
-            brk, gap = "&nbsp; ", 1
+        if short:       # ...label and value in two columns: run together, the value wrapped back under the label (fed-A-R5-04)
+            rows_html = "".join(f"<tr><td style='padding:0 10px 3px 0; color:{self.win.tok('muted_fg')}'>{esc(k)}</td>"
+                                f"<td style='padding:0 0 3px 0'><b>{esc(str(v))}</b></td></tr>" for k, v in ln if v and v != "\u2014")
+            self.detail.setHtml(f"{div}<p style='margin:0 0 4px 0'><b>{esc(d.get('name', ''))}</b></p>"
+                                f"<table cellspacing='0' cellpadding='0'>{rows_html}</table>"
+                                f"<p style='color:{self.win.tok('muted_fg')}'>{esc(said)}</p></div>")
+            return
         wide = max(len(k) for k, _v in ln)
         pad = (lambda k: "&nbsp;" * (wide - len(k))) if self._form == "Root" else (lambda k: "")     # a mono page: values in one column (imp-C-R3-07)
         body = "".join(f"<p style='margin:0 0 {gap}px 0'><span style='color:{self.win.tok('muted_fg')}'>"
                        f"{esc(k)}</span>{pad(k)}{brk}<b>{esc(str(v))}</b></p>" for k, v in ln if v and v != "—")
-        head = (f"<p style='margin:0 0 4px 0'><b>{esc(d.get('name', ''))}</b></p>" if short
-                else f"<h3>{esc(d.get('name', ''))}</h3>")
+        head = f"<h3>{esc(d.get('name', ''))}</h3>"
         self.detail.setHtml(f"{div}{head}{body}"
                             f"<p style='color:{self.win.tok('muted_fg')}'>{esc(said)}</p></div>")
 
@@ -3146,9 +3151,9 @@ class SourcesView(QtTab):
         self.tree.setMaximumHeight(full)                    # whole rows when there is room, a scrolling list (never a panel riding over it) when there is not
         # every source on screen: the list is only squeezed when it would take over half the page (the detail card scrolls first)
         least = min(full, 2 * first + self.tree.head_h() + 4)
-        if self._form == "Phosphor":            # tall records: two of them, the check and the button under the list did not all fit at 1024
-            room = self.stage.height() - self.recon_frame.sizeHint().height() - 64
-            least = min(least, max(first + self.tree.head_h() + 4, room))
+        if self._form in ("Phosphor", "Blueprint"):     # stacked: the list takes what the check under it leaves (fed-C-R5-02, hal-B-R5-03)
+            room = self.stage.height() - self.recon_frame.sizeHint().height() - 46
+            least = max(first + self.tree.head_h() + 4, min(full, room))
         self.tree.setMinimumHeight(full if self.height() >= 480 and full <= self.height() * .45 else least)
         if self.win.height() < 640:         # the list scrolls in what is left: its button never lies over it
             self.tree.setMinimumHeight(min(full, 60))

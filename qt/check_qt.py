@@ -6908,7 +6908,23 @@ def u2_once(win):
                 fail("Root Beginner feed: a connecting row has no kind word")
 
 
-U2_CHECKS = [u2_once, u2_words, u2_security, u2_timeline, u2_kind_column, u2_packets]
+def u2_sources(win):
+    """fed-A-R5-02 / uxp-A-R5-04: what is connected carries a filled mark, what is not carries no radio-like ring;
+    hal-B-R5-03 / fed-C-R5-02: Blueprint and Phosphor show three of the four at 1024x700; uxp-B-R5-02: "Not connected"."""
+    for st, th in (("Sleek", "Light"), ("Atlas", "Light"), ("Swiss", "Light"), ("Blueprint", "Light"), ("Phosphor", "Dark")):
+        n4_look(win, st, th, []); win.resize(1024, 700); win.goto("sources"); pump(1200)
+        v = win.tabs["sources"]
+        said = [str(x) for x in n6_painted(v.tree)]
+        if st == "Blueprint" and (any(qa.T("RESERVED") in x for x in said) or not any(qa.T("Not connected").upper() in x for x in said)):
+            fail(f"sources, Blueprint: the empty rows do not say they are not connected: {said}")
+        if st in ("Blueprint", "Phosphor"):
+            vp = v.tree.viewport().rect()
+            seen = sum(1 for r in range(v.tree.pm.rowCount()) if vp.contains(v.tree.visualRect(v.tree.pm.index(r, 0))))
+            if seen < 3:
+                fail(f"sources, {st} 1024x700: {seen} whole records of {v.tree.pm.rowCount()}")
+
+
+U2_CHECKS = [u2_sources, u2_once, u2_words, u2_security, u2_timeline, u2_kind_column, u2_packets]
 
 
 def u2_checks(win):
