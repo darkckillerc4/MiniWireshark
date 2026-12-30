@@ -824,6 +824,12 @@ def legend(p, x, y, items, f, t, style):
     return cx
 
 
+def axis_gutter(D, st, least=56):
+    """The room left of a plot for its scale: the longest label whole ("200 kB/s"), never past the page's edge."""
+    f = font(st, T12); up_top = nice(max(D.up_max + [1]) * 1.1)
+    return max(least, int(max(tw_(fmt_axis(v), f, True) for v in (D.top, D.top * .5, up_top))) + 10)
+
+
 def mirror(p, r, D, t, dark, st, line=2.0, step=False, linear=False, fill=.22, band=False, grid=True, labels=True,
            ink=None, up_col=None, dn_col=None, f=None, legend_on=True, under=False, ticks=3, area_hatch=False, up_label=True, smooth=False, up_strip=False, legend_vals=True):
     """Download above zero, upload below, same scale, on the honest axis (fills in from the right).
@@ -1354,7 +1360,8 @@ def sleek(p, D, t, dark, st, w, h):
     if not narrow:
         v, u = split_rate(D.now_down)
         stat(p, hero[0] + pad, hero[1] + 18, "Speed right now", v, u, st, t, 24)
-    mirror(p, (hero[0] + pad + 56, hero[1] + py0, hero[2] - 2 * pad - 56, hero[3] - py0 - 38 - (6 if narrow else 14)), D, t, dark, st, line=2, fill=.12, linear=True, up_strip=True)
+    ag_ = axis_gutter(D, st)
+    mirror(p, (hero[0] + pad + ag_, hero[1] + py0, hero[2] - 2 * pad - ag_, hero[3] - py0 - 38 - (6 if narrow else 14)), D, t, dark, st, line=2, fill=.12, linear=True, up_strip=True)
     if side:
         paint_card(p, side, st, t, "Right now", dark=dark)
         rows = ((T_("Devices online"), str(D.active())), (T_("Upload"), fmt_rate(D.now_up)), (pk_stat(D)[0], pk_stat(D)[1]))
@@ -1457,7 +1464,8 @@ def signal(p, D, t, dark, st, w, h):
                     break
             else:                                   # not even one: the chart takes the room left there
                 sh = max(sh, min(200, int(vh_ - yy - 70)))
-        mirror(p, (cx_ + 56, yy + 34, cw - 56, sh), D, t, dark, st, line=2, step=True, fill=0, band=False, dn_col=t["s1"], up_col=t["s2"], up_strip=True, legend_on=False)
+        ag_ = axis_gutter(D, st)
+        mirror(p, (cx_ + ag_, yy + 34, cw - ag_, sh), D, t, dark, st, line=2, step=True, fill=0, band=False, dn_col=t["s1"], up_col=t["s2"], up_strip=True, legend_on=False)
         rec((m, yy - 4, w - 2 * m, 34 + sh + 30), True)
         yy += 34 + sh + 36
     # the board (left) and the chart (right)
@@ -1507,7 +1515,8 @@ def signal(p, D, t, dark, st, w, h):
     chh = max(200, min(h - cy - 68 - 56 - 130, SIGNAL_PLOT))      # a time series stays wider than tall (sizes-R4-08)
     if vh_:      # a short window (1280x720): the time labels stand whole above the fold
         chh = max(120, min(chh, int(vh_ - cy - 68 - 34)))
-    mirror(p, (cx_ + 64, cy + 68, cw - 64, chh), D, t, dark, st, line=2, step=True, fill=0, band=False, dn_col=t["s1"], up_col=t["s2"], up_strip=True)
+    ag_ = axis_gutter(D, st, 64)
+    mirror(p, (cx_ + ag_, cy + 68, cw - ag_, chh), D, t, dark, st, line=2, step=True, fill=0, band=False, dn_col=t["s1"], up_col=t["s2"], up_strip=True)
     ky = cy + 68 + chh + 52
     if ky + 52 <= min(h, STATE.get("vh") or h) - 4:      # the three figures show whole or not at all (a short window drops them: the head and the chart say the same)
         for i, (lab, val) in enumerate((("Devices online", str(D.active())), pk_stat(D)[:2], ("Busiest second", fmt_rate(D.max)))):
