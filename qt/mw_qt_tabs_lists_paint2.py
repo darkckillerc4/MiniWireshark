@@ -117,8 +117,8 @@ def blueprint_device(p, r, d, i, vmax, sel, t, dark, st):
         x += 56
     nw = max(120, w * .40 - (x - x0) - 8)
     put(p, x, r.y() + 6, d["name"], fb, ink, w=nw)
-    ex = news(d)
-    put(p, x, r.y() + 24, " \u00b7 ".join(s_ for s_ in (val(d, "device", "kind")[0] if val(d, "device", "kind")[0] != d["name"] else "", d["ip"]) if s_), fs, t["muted"], w=nw, raw=True)
+    # "Idle" closes this line: in the share column it sat on the dimension line, in the ink that means danger (uns-B-R5-01)
+    put(p, x, r.y() + 24, " \u00b7 ".join(s_ for s_ in (val(d, "device", "kind")[0] if val(d, "device", "kind")[0] != d["name"] else "", d["ip"], news(d)) if s_), fs, t["muted"], w=nw, raw=True)
     dx0, dx1 = x0 + w * .40, x0 + w * .64
     y = r.center().y(); part = L.part_of(total(d), d.get("_sum", 0))
     e.hline(p, dx0, dx1, y, ink, 1, .3, [2, 3])
@@ -128,8 +128,6 @@ def blueprint_device(p, r, d, i, vmax, sel, t, dark, st):
     if d.get("_sum"):
         pc = L.pct(total(d), d["_sum"])
         put(p, dx1 + 10, cy(r, 13), pc, e.num_font(st, 12), ink, w=48)
-    if ex:
-        put(p, dx0, r.y() + 3, ex, fs, t["danger"], w=dx1 - dx0, raw=False)
     put(p, x0 + w * .84, cy(r, 13), e.fmt_size(d["down"]), e.num_font(st, 13), ink, "r", w * .12)
     put(p, x0 + w - 8, cy(r, 13), e.fmt_size(d["up"]), e.num_font(st, 13), t["muted"], "r", w * .12)
 
@@ -290,8 +288,7 @@ def studio_website(p, r, d, i, vmax, sel, t, dark, st):
 
 def studio_website_head(p, w, h, ctx):
     e = E(); t = ctx["t"]; st = ctx["st"]                  # M-060: what a full meter stands for, as on Devices
-    said = "Full meter = busiest site (contacted %d times)." if L.BEG else "Full meter = busiest site (%d visits)."
-    e.text(p, 16, h / 2 - 8, e.T_(said) % ctx["vmax"], e.font(st, 12), t["muted"], raw=True)
+    e.text(p, 16, h / 2 - 8, e.T_("Full meter = busiest site (%s).") % L.visits(ctx["vmax"]), e.font(st, 12), t["muted"], raw=True)
 
 
 def studio_cols(x, w):

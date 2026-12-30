@@ -968,6 +968,8 @@ class RowsView(QtTab):
             self.cell = size
             self.items.layoutChanged.emit()
             self.list.doItemsLayout()
+        if not self.rows_now:
+            self.cols.hide()      # no key to marks that are not there: "Full meter = 1 visit" over no websites (hal-B-R5-01)
         self.list.viewport().update()
 
     def ctx(self, t, k):

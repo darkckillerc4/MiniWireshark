@@ -172,7 +172,7 @@ def visits(n):
     e = E()
     if BEG:
         return e.T_("contacted once") if n == 1 else e.T_("contacted %d times") % n
-    return e.T_("%d visits") % n
+    return e.T_("1 visit") if n == 1 else e.T_("%d visits") % n
 
 
 def visited(d):
@@ -462,8 +462,7 @@ def sleek_website(p, r, d, i, vmax, sel, t, dark, st):
 def sleek_website_head(p, w, h, ctx):
     """The bar is the visits, not the data in the corner: say so, with what a full one stands for."""
     e = E(); t = ctx["t"]; st = ctx["st"]
-    said = "Full bar = busiest site (contacted %d times)." if BEG else "Full bar = busiest site (%d visits)."
-    e.text(p, 22, h / 2 - 8, e.T_(said) % ctx["vmax"], e.font(st, 12), t["muted"], raw=True)
+    e.text(p, 22, h / 2 - 8, e.T_("Full bar = busiest site (%s).") % visits(ctx["vmax"]), e.font(st, 12), t["muted"], raw=True)
 
 
 def sleek_flow(p, r, d, i, vmax, sel, t, dark, st):
@@ -908,11 +907,11 @@ def scope_remote(p, r, d, i, vmax, sel, t, dark, st):
 
 
 # ---- Fiber: lanes and rails ----------------------------------------------------------------------------
-def _glow_path(p, x0, x1, y, frac, t, st, a=1.0, fade=0):
+def _glow_path(p, x0, x1, y, frac, t, st, a=1.0):
     e = E(); wd = 1.5 + 7 * min(1, frac ** .5)
     from PySide6.QtGui import QLinearGradient, QBrush
     g = QLinearGradient(x0, 0, x1, 0)
-    g.setColorAt(0, e.C(t["s1"], .95 * a)); g.setColorAt(1, e.C(t["s3"], fade))
+    g.setColorAt(0, e.C(t["s1"], .95 * a)); g.setColorAt(1, e.C(t["s3"], a))      # the value end is crisp: length is read there (dvz-B-R5-01)
     pn = e.pen(t["s1"], wd); pn.setBrush(QBrush(g)); pn.setCapStyle(Qt.RoundCap)
     p.setPen(e.pen(t["s1"], wd + 5, a=.10)); p.drawLine(QPointF(x0, y), QPointF(x1, y))
     p.setPen(pn); p.drawLine(QPointF(x0, y), QPointF(x1, y))
@@ -975,7 +974,7 @@ def fiber_website(p, r, d, i, vmax, sel, t, dark, st):
     put(p, x, r.y() + 6, d["name"], fn, t["text"], w=w * .4)
     put(p, r.right() - 20, r.y() + 8, d["pair"][1] if d.get("pair") else "", f, t["muted"], "r", w * .2)
     e.hline(p, x, r.right() - 20, ly, t["border"], 1)
-    _glow_path(p, x, x + max(12, (r.right() - 20 - x) * share(d, vmax)), ly, share(d, vmax), t, st, fade=.55)
+    _glow_path(p, x, x + max(12, (r.right() - 20 - x) * share(d, vmax)), ly, share(d, vmax), t, st)
     e.dot(p, x, ly, 3.5, t["s3"])
 
 

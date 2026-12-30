@@ -36786,7 +36786,7 @@ contacted %d times ¦ contacté %d fois ¦ contactado %d veces
 times contacted ¦ nombre de contacts ¦ veces contactado
 These sites were contacted %d times in all. ¦ Ces sites ont été contactés %d fois en tout. ¦ Estos sitios se contactaron %d veces en total.
 Full bar = %s ¦ Barre pleine = %s ¦ Barra llena = %s
-Full meter = busiest site (%d visits). ¦ Vu-mètre plein = site le plus visité (%d visites). ¦ Medidor lleno = sitio más visitado (%d visitas).
+Full meter = busiest site (%s). ¦ Vu-mètre plein = site le plus visité (%s). ¦ Medidor lleno = sitio más visitado (%s).
 Test lookup service ¦ Tester le service de recherche ¦ Probar el servicio de consulta
 Mail only ¦ E-mail seulement ¦ Solo correo
 Up/Down select, Enter open ¦ Haut/Bas pour choisir, Entrée pour ouvrir ¦ Arriba/Abajo para elegir, Intro para abrir
@@ -36814,7 +36814,6 @@ Do you use remote access on this computer? Then press Mark as seen. ¦ Utilisez-
 If not, turn it off in this computer's settings. ¦ Sinon, désactivez-le dans les réglages de cet ordinateur. ¦ Si no, desactívelo en los ajustes de este equipo.
 Likely %s ¦ %s probable ¦ %s probable
 Possibly %s ¦ %s possible ¦ %s posible
-Full meter = busiest site (contacted %d times). ¦ Vu-mètre plein = site le plus contacté (%d fois). ¦ Medidor lleno = sitio más contactado (%d veces).
 Open (total) ¦ Ouvertes ¦ Abiertas
 No websites yet ¦ Aucun site web pour l'instant ¦ Aún no hay sitios web
 No connections yet ¦ Aucune connexion pour l'instant ¦ Aún no hay conexiones
@@ -37208,8 +37207,7 @@ Show background messages ¦ Afficher les messages de fond ¦ Mostrar los mensaje
 Name or word ¦ Nom ou mot ¦ Nombre o palabra
 HISTORY ¦ HISTORIQUE ¦ HISTORIAL
 Packets over time (tallest bar: %d packets in %s) ¦ Paquets au fil du temps (barre la plus haute : %d paquets en %s) ¦ Paquetes en el tiempo (barra más alta: %d paquetes en %s)
-Full bar = busiest site (%d visits). ¦ Barre pleine = site le plus visité (%d visites). ¦ Barra llena = sitio más visitado (%d visitas).
-Full bar = busiest site (contacted %d times). ¦ Barre pleine = site le plus contacté (%d fois). ¦ Barra llena = sitio más contactado (%d veces).
+Full bar = busiest site (%s). ¦ Barre pleine = site le plus visité (%s). ¦ Barra llena = sitio más visitado (%s).
 Busiest devices are larger and joined by a thicker line. ¦ Les appareils les plus actifs sont plus gros et reliés par un trait plus épais. ¦ Los dispositivos más activos son más grandes y se unen con una línea más gruesa.
 Go to newest ¦ Voir la dernière ¦ Ir a la última
 All severities ¦ Toutes gravités ¦ Toda gravedad

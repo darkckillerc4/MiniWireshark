@@ -7116,7 +7116,7 @@ def n7_named_marks(win):
         (v.canvas if tab == "map" else v).grab()
         return " | ".join(said)
     try:
-        if qa.T("Full bar = busiest site (%d visits).").split("(")[0] not in look_at("Sleek", "websites"):
+        if qa.T("Full bar = busiest site (%s).").split("(")[0] not in look_at("Sleek", "websites"):
             fail("Sleek/websites: the bar under each site is not named")
         if re.search(r"\d+ visits by", look_at("Swiss", "websites")):
             fail("Swiss/websites: the visit count is printed twice on a row")
@@ -8533,7 +8533,78 @@ def u3_alerts_sheet(win):
                     fail(f"{tag}: \"What it means\" is gone and nothing says where it is")
 
 
-U3_CHECKS = [u3_alerts_sheet]
+def u3_contrast(a, b):
+    def lum(c):
+        v = [c.redF(), c.greenF(), c.blueF()]
+        v = [x / 12.92 if x <= .03928 else ((x + .055) / 1.055) ** 2.4 for x in v]
+        return .2126 * v[0] + .7152 * v[1] + .0722 * v[2]
+    x, y = sorted((lum(a), lum(b)), reverse=True)
+    return (x + .05) / (y + .05)
+
+
+def u3_texts(widget):
+    """What `widget` writes when painted: (x, words) through the style engine."""
+    eng = qa.load_style_engine(); orig, said = eng.text, []
+
+    def text(p, x, y, s_, *a, **k):
+        said.append((x, str(s_)))
+        return orig(p, x, y, s_, *a, **k)
+    eng.text = text
+    try:
+        widget.grab()
+    finally:
+        eng.text = orig
+    return said
+
+
+def u3_marks(win):
+    """uns-B-R5-01 / brutal-R5-01: Blueprint's "Idle" is in the device's own line, not on the share line; dvz-B-R5-01: a
+    Fiber bar is as clear at its value end as at its start; hal-B-R5-01: no key to meters while there are none."""
+    import mw_qt_tabs_lists_paint as L
+    n4_look(win, "Blueprint", "Light", [])
+    win.resize(1440, 900); win.goto("devices"); pump(500)
+    v = win.tabs["devices"]
+    import mw_qt_tabs_devices as devs
+    it = v.items.item(v.items.rowCount() - 1)
+    was = it.data(devs.ROW)
+    it.setData(dict(was, active=False, status="\u25cc Idle"), devs.ROW)
+    try:
+        said = u3_texts(v.list.viewport())
+        at = [(x, w_) for x, w_ in said if "Idle" in w_]
+        if not at or any(x > v.list.viewport().width() * .3 for x, _w in at):
+            fail(f"Blueprint/devices: \"Idle\" is not in the device's line: {at}")
+    finally:
+        it.setData(was, devs.ROW)
+    n4_look(win, "Fiber", "Dark", [])
+    win.resize(1440, 900); win.goto("dash"); pump(60); win.goto("devices"); pump(600)
+    r = v.list.visualRect(v.items.index(0, 0))
+    img = v.list.viewport().grab().toImage()
+    y = r.y() + r.height() // 2
+    end = int(r.x() + r.width() - 1 - 110 - 6 - 3)      # the busiest device's bar fills the lane: just inside its end
+    lane = img.pixelColor(end, y - 11)
+    if u3_contrast(img.pixelColor(end, y), lane) < 3:
+        fail(f"Fiber/devices: the value end of the longest bar is {u3_contrast(img.pixelColor(end, y), lane):.1f}:1 on its lane")
+    if L.visits(1) != qa.T("1 visit") and not L.BEG:
+        fail(f"one visit is said {L.visits(1)!r}")
+    win.stop_capture(); pump(200)
+    try:
+        for style in ("Studio", "Sleek"):
+            n4_look(win, style, "Dark" if style == "Studio" else "Light", [])
+            for w, h in ((1440, 900), (1024, 700)):
+                win.resize(w, h); win.goto("websites")
+                v = win.tabs["websites"]
+                rows_was, v.rows = v.rows, lambda: []
+                try:
+                    v._sig = None; v.rebuild(); v.fit_grid(); pump(400)
+                    if v.cols.isVisibleTo(v):
+                        fail(f"{style}/{w}/websites: a key to the meters is shown over no websites")
+                finally:
+                    v.rows = rows_was; v._sig = None; v.rebuild()
+    finally:
+        win.ctl.start_demo(); pump(1500)
+
+
+U3_CHECKS = [u3_alerts_sheet, u3_marks]
 
 
 def u3_checks(win):
