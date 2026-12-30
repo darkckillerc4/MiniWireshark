@@ -315,7 +315,7 @@ class FeedView(QtTab):
         m = mw()
         did, times = REPEATS.match(str(did)).groups()      # "... (×2)": translate the sentence, keep the count
         if self.win.beginner_mode:
-            got = DHCP_SAID.match(did)
+            got = DHCP_SAID.match(strip_symbol(did))       # the real rows begin with a symbol ("\U0001f50c accepting ...")
             if got:                                             # "accepting the offer": what offer? (usr-beg-R4-02)
                 return T(DHCP_PLAIN[got.group(1)]) + (times or "")
             did = m.beginner_plain(did)

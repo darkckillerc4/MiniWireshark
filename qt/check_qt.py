@@ -6777,6 +6777,37 @@ def s2_checks(win):
             f(win)
 
 
+def u2_words(win):
+    """usr-beg-R4-02: the engine's DHCP rows begin with a symbol; the Beginner's words replace them all the same."""
+    n4_look(win, "Atlas", "Light", [], True); win.goto("feed"); pump(300)
+    feed = win.tabs["feed"]
+    real = [str(r[2]) for r in feed.rows] + [f"\U0001f50c {said} as \u201cdesk\u201d got 192.168.50.9 for 1 d 0 h" for said in mw.DHCP_MSG.values()]
+    seen = 0
+    for did in real:
+        plain = qa.split_emoji(did)[1]
+        if not plain.startswith(tuple(mw.DHCP_MSG.values())) or "as \u201c" not in did and " got " not in did:
+            continue
+        seen += 1
+        got = feed.shown(did)
+        if "as \u201c" in got or "offer\u201d" in got or "accepting the offer" in got or "confirmed got" in got:
+            fail(f"feed, Beginner: a DHCP row still reads {got!r}")
+    if not seen:
+        fail("feed: no DHCP row was judged")
+
+
+U2_CHECKS = [u2_words]
+
+
+def u2_checks(win):
+    """MW_U2_ONLY=1 (MW_U2_PICK=u2_x,u2_y narrows)."""
+    for f in U2_CHECKS:
+        if not os.environ.get("MW_U2_PICK") or f.__name__ in os.environ["MW_U2_PICK"].split(","):
+            try:
+                f(win)
+            except Exception as e:                   # noqa: BLE001
+                fail(f"{f.__name__} raised {e!r}")
+
+
 def n4_look(win, style, theme, ux, beg=False):
     cfg.set("appearance.ux", ux[0] if ux else "Old"); cfg.set("appearance.mode", "Modern" if style else "Legacy")
     cfg.set("appearance.modern_style", style or "Sleek"); cfg.set("appearance.theme", theme)
@@ -8489,7 +8520,7 @@ def t1_checks(win):
 
 def check(win):
     settle = int(float(os.environ.get("MW_SETTLE", "0")) * 1000)      # the demo's late device joins after 45 s
-    for key, group in (("P2", p2_checks), ("S2", s2_checks), ("Q2", q2_checks), ("N6", n6_checks), ("P1", p1_checks), ("O1", o1_checks),
+    for key, group in (("U2", u2_checks), ("P2", p2_checks), ("S2", s2_checks), ("Q2", q2_checks), ("N6", n6_checks), ("P1", p1_checks), ("O1", o1_checks),
                        ("T1", t1_checks), ("S3", s3_checks), ("Q3", q3_checks), ("N7", n7_checks), ("S1", s1_checks), ("Q1", q1_checks), ("N5", n5_checks)):
         if os.environ.get(f"MW_{key}_ONLY"):
             pump(settle)
@@ -8649,6 +8680,7 @@ def check(win):
         q3_checks(win)
         s3_checks(win)
         t1_checks(win)
+        u2_checks(win)
         o1_checks(win)
         p1_checks(win)
         p2_checks(win)
