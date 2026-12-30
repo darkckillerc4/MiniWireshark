@@ -168,7 +168,8 @@ class Summary(QtWidgets.QWidget):
             y = 96
         else:
             tx(c, p, 4, 52, arrow_text(v, d), c.f(16, True), t["text"], W - 8)
-        tx(c, p, 4, y, "%s %s  ·  %s %s" % (T("Length"), d["length"], T("Time"), v.time_text(d)),
+        t_ = v.time_text(d)                                     # with units, as the list beside it has (usr-adv-R4-07)
+        tx(c, p, 4, y, "%s %s %s  ·  %s %s" % (T("Length"), d["length"], byte_unit(), T("Time"), t_ if ":" in t_ else t_ + " s"),
            c.nf(13), t["muted"], W - 8)
         p.end()
 

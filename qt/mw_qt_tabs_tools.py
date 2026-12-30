@@ -201,6 +201,19 @@ CHATTER = _re.compile(
     r"multicast|announced itself|router advertisement|keep-?alive", _re.I)
 
 
+DHCP_PLAIN = {      # the address messages (mw.DHCP_MSG) in a newcomer's words
+    "asking for an address": "is joining and asking for a network address",
+    "offering an address": "is offering a network address",
+    "accepting the offer": "is joining and asking for a network address",
+    "declining": "turned down the network address it was offered",
+    "confirmed": "gave a device its network address",
+    "refused": "refused a request for a network address",
+    "releasing": "is leaving and giving back its network address",
+    "asking for info": "is asking for network settings",
+}
+DHCP_SAID = re.compile("^(%s)(?: as \u201c.*?\u201d)?(?: got [0-9.]+)?(?: for .*)?$" % "|".join(DHCP_PLAIN))
+
+
 @register_tab
 class FeedView(QtTab):
     name = "feed"
@@ -302,6 +315,9 @@ class FeedView(QtTab):
         m = mw()
         did, times = REPEATS.match(str(did)).groups()      # "... (×2)": translate the sentence, keep the count
         if self.win.beginner_mode:
+            got = DHCP_SAID.match(did)
+            if got:                                             # "accepting the offer": what offer? (usr-beg-R4-02)
+                return T(DHCP_PLAIN[got.group(1)]) + (times or "")
             did = m.beginner_plain(did)
         out = m.translate_event(did)
         if self.win.beginner_mode:
@@ -2383,7 +2399,8 @@ class PacketsView(QtTab):
             t.setShowGrid(False)
             for i, w_ in enumerate((60, 84, 210, 210, 78, 84, 64)):
                 head = str(self.model_.headerData(i, Qt.Horizontal))
-                t.setColumnWidth(i, max(w_, int(hdr.fontMetrics().horizontalAdvance(head) * 1.25) + 24))
+                t.setColumnWidth(i, max(w_, int(hdr.fontMetrics().horizontalAdvance(head) * 1.25) + 24,
+                                        self._num_w.get(i, 0)))          # never "151..." past 9999 packets (sizes-R4-01)
             self._base = {i: t.columnWidth(i) for i in range(7)}
             t.setItemDelegateForColumn(1, self.dl_left_end)
             t.setItemDelegateForColumn(7, self.dl_left_end)
@@ -2734,7 +2751,7 @@ class SecurityView(QtTab):
         self.plain_btn.setChecked(closed)
         self.fold_btn.setChecked(not closed)
         self.fold_btn.setToolTip(fold.lstrip("\u25b8\u25be ") if closed else "")      # how much more there is
-        cards = cm().parse(shim.parts, bool(self.win.beginner_mode))
+        cards = cm().parse(shim.parts, bool(self.win.beginner_mode), self.win.style_name() == "Root")
         for d in cards:                 # M-250: a finding about a device this page knows gets a button to it
             if d["sev"] in ("warning", "danger"):
                 d["device"] = finding_device(self.model, d["raw"])
@@ -3718,11 +3735,13 @@ class HelpView(QtTab):
         html = [head_,
                 "".join("<p style='white-space:pre-wrap;line-height:150%%;margin:0 0 12px 0;%s'>%s</p>" % (voice, esc(para))
                         for para in re.split(r"\n\s*\n", body.strip()) if para.strip())]
-        refs = [t for _l, t, _a in (tp.get("show") or ()) if t != "tour"]
+        # named as the buttons under it name the places: "dash(1), do(1)" are keys nobody can read (uns-C-R4-01)
+        refs = [re.sub(r"\s+", "-", re.sub(r"^(the|le|la|el)\s+|^l['\u2019]", "", m.translate_text(l_).strip().lower()))
+                for l_, t, _a in (tp.get("show") or ()) if t != "tour"]
         if c.st == "Root" and not c.beg and refs:       # a man page ends by naming where to go next (M-004); the buttons under it go there
             mono = c.eng.rich_css(c.st, "mono")
             html.append("<div style='font-family:%s;font-size:13px;font-weight:700'>%s</div><p style='margin-left:32px;font-family:%s;font-size:14px'>%s</p>"
-                        % (mono, esc(T("SEE ALSO")), mono, esc(", ".join("%s(1)" % t for t in dict.fromkeys(refs)))))
+                        % (mono, esc(T("SEE ALSO")), mono, esc(", ".join("%s(1)" % r_ for r_ in dict.fromkeys(refs)))))
         while self.show_bar.count():
             w = self.show_bar.takeAt(0).widget()
             if w is not None and w is not self.trouble_btn:

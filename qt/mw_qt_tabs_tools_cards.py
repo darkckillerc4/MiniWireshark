@@ -82,8 +82,27 @@ NEXT = {    # the core's section title -> the next step
 }
 
 
-def parse(parts, beginner):
-    """The core's page parts -> cards [dict] worst-first; the intro
+def plain_titles(secs):
+    """Beginner titles that name the thing: the first calm check under "Nothing to report" keeps its own title
+    (uns-C-R4-06), and a warning titled "Other ..." points at nothing (usr-beg-R4-06)."""
+    out = []
+    for title, lines in secs:
+        heads = [i for i, (_x, ts) in enumerate(lines) if "fold_h" in ts]
+        if title in ("Nothing to report", T("Nothing to report")) and heads:
+            title = lines[heads[0]][0].strip()          # the card says one check (a Beginner's card has room for one)
+            if title in ("Your gateway / router", T("Your gateway / router")):
+                title = "Your router"
+            lines = lines[heads[0] + 1:heads[1] if len(heads) > 1 else None]
+        elif title in ("Other unencrypted protocols", T("Other unencrypted protocols")) and \
+                sev_of({t for _x, ts in lines for t in ts}) in ("warning", "danger"):
+            title = "A device sent data without encryption"
+        out.append([title, lines])
+    return out
+
+
+def parse(parts, beginner, marked=False):
+    """`marked`: the look shows a finding's state by colour alone for a Beginner (Root), so its title says it too.
+    The core's page parts -> cards [dict] worst-first; the intro
     section is dropped (the page says it in its own words)."""
     secs, cur = [], None
     for text, tags in parts:
@@ -94,7 +113,7 @@ def parse(parts, beginner):
             cur[1].append((text, tags))
     cards = []
     intro = {"What is this?", T("What is this?").strip()}     # the core writes its titles translated
-    for title, lines in secs:
+    for title, lines in (plain_titles(secs) if beginner else secs):
         if title in intro:
             continue
         tags = {t for _x, ts in lines for t in ts}
@@ -118,6 +137,8 @@ def parse(parts, beginner):
         nxt = next((v for k, v in NEXT.items() if title in (k, T(k))), None)     # the core writes its titles translated
         if sev in ("warning", "danger") and nxt:       # a finding to look at says what to do about it (M-266)
             body.append(T("What to do:") + " " + T(nxt))
+        if beginner and marked:                              # colour alone said which card was which (uxp-C-R4-03)
+            ti = "%s [%s]" % (ti, word(sev).lower())
         cards.append(dict(kind="card", title=ti, raw=title, sev=sev, lead=lead,
                           body=body, a11y=qa.labelled(ti, f"{word(sev)}. {lead}"),
                           tip=" ".join([lead] + body)))
@@ -248,10 +269,15 @@ def sev_cells(c, p, rc, n, gap=4):
         sk().tint(p, QRectF(rc.x() + i * (w + gap), rc.y(), w, rc.height()), sev_col(c, k) if k != "ok" else c.t["good"], 1.0, 2)
 
 
+def counted(n, label):
+    """"2 worth a look": the Spanish verb agrees with the count (lang-R4-09)."""
+    words = label.lower()
+    return "%d %s" % (n, words if n == 1 else words.replace("merece un vistazo", "merecen un vistazo"))
+
+
 def tally(n):
     """"7 fine  /  1 worth a look  /  0 check this": the three counts that matter, and the notes when there are some."""
-    out = ["%d %s" % (n["ok"], T("Fine").lower()), "%d %s" % (n["warning"], T("Worth a look").lower()),
-           "%d %s" % (n["danger"], T("Check this").lower())]
+    out = [counted(n["ok"], T("Fine")), counted(n["warning"], T("Worth a look")), counted(n["danger"], T("Check this"))]
     if n["info"]:
         out.append("%d %s" % (n["info"], T("Good to know").lower()))
     return "  /  ".join(out)
@@ -543,7 +569,7 @@ def hero(c, p, r, it, sel, hov, row):
     elif st == "Atlas":
         e.hline(p, r.x(), r.right(), r.y() + 4, t["text"], 1.5)
         e.hline(p, r.x(), r.right(), r.y() + 8, t["text"], 1)
-        tx(c, p, r.x() + 20, r.y() + 30, ", ".join("%d %s" % (k, a.lower()) for a, k, _s in chips if k), c.serif(18, True), t["text"], r.width() - 40)
+        tx(c, p, r.x() + 20, r.y() + 30, ", ".join(counted(k, a) for a, k, _s in chips if k), c.serif(18, True), t["text"], r.width() - 40)
         e.hline(p, r.x(), r.right(), r.bottom() - 6, t["text"], 1)
     elif st == "Scope":
         cw = (r.width() - 16 - 8 * len(chips)) / len(chips)
@@ -567,7 +593,7 @@ def hero(c, p, r, it, sel, hov, row):
         x = r.x() + 20                                   # each count behind a dot in its cells' colour: the key (usr-adv-12)
         for k, lbl in (("danger", "Check this"), ("warning", "Worth a look"), ("info", "Good to know"), ("ok", "Fine")):   # the cells' order
             if k != "info" or n[k]:
-                words = "%d %s" % (n[k], T(lbl).lower())
+                words = counted(n[k], T(lbl))
                 e.dot(p, x + 5, r.y() + 74, 5, t["good"] if k == "ok" else sev_col(c, k))
                 tx(c, p, x + 16, r.y() + 74, words, c.f(14), t["text"])
                 x += 40 + twid(c, words, c.f(14))
@@ -1083,8 +1109,8 @@ def r_plain(c, p, r, it, sel, hov, row):
     W = r.width()
     for x, k, w in PLAIN_COLS:
         xx = r.x() + (x if x > 1 else x * W)
-        if k == "updated" and it[k] in ("", "—"):
-            it = dict(it, updated=T("never"))            # a lone dash in a column says nothing
+        if k == "updated" and it[k] in ("", "—"):         # a lone dash says nothing; "never" beside "Available" read as broken
+            it = dict(it, updated=T("when asked") if it.get("status") == T("Available") else T("never"))
         n = len(c.eng.wrap(str(it[k]), c.f(13), W * w - 8, 2))
         lines_(c, p, xx, cy - 8 * (n - 1), it[k], c.f(13), t["text"], W * w - 8)
 

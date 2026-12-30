@@ -33360,6 +33360,16 @@ Other ¦ Autre ¦ Otro
 %d online. ¦ %d en ligne. ¦ %d en línea.
 Storage and servers ¦ Stockage et serveurs ¦ Almacenamiento y servidores
 Other devices ¦ Autres appareils ¦ Otros dispositivos
+when asked ¦ à la demande ¦ al consultar
+A device sent data without encryption ¦ Un appareil a envoyé des données non chiffrées ¦ Un dispositivo envió datos sin cifrar
+is joining and asking for a network address ¦ arrive et demande une adresse réseau ¦ se está conectando y pide una dirección de red
+is offering a network address ¦ propose une adresse réseau ¦ ofrece una dirección de red
+turned down the network address it was offered ¦ a refusé l'adresse réseau proposée ¦ rechazó la dirección de red que le ofrecieron
+gave a device its network address ¦ a donné son adresse réseau à un appareil ¦ dio a un dispositivo su dirección de red
+refused a request for a network address ¦ a refusé une demande d'adresse réseau ¦ rechazó una petición de dirección de red
+is leaving and giving back its network address ¦ s'en va et rend son adresse réseau ¦ se va y devuelve su dirección de red
+is asking for network settings ¦ demande les réglages du réseau ¦ pide los ajustes de red
+Connecting ¦ Connexion ¦ Conectando
 Picked when you start ¦ Choisie au démarrage ¦ Se elige al empezar
 Plate ¦ Planche ¦ Lámina
 Secure ¦ Sécurisé ¦ Seguro
@@ -36629,8 +36639,8 @@ Edit or clear the display filter to see packets again. ¦ Modifiez ou effacez le
 Start watching and every packet is listed here, with its fields and bytes. ¦ Lancez la surveillance : chaque paquet sera listé ici avec ses champs et ses octets. ¦ Inicie la vigilancia y cada paquete se listará aquí con sus campos y bytes.
 No packets yet ¦ Aucun paquet pour l'instant ¦ Aún no hay paquetes
 Packets appear here as they arrive. ¦ Les paquets apparaissent ici à leur arrivée. ¦ Los paquetes aparecen aquí a medida que llegan.
-Packet bytes ¦ Octets du paquet ¦ Bytes del paquet
-The packet's bytes appear here. ¦ Les octets du paquet apparaissent ici. ¦ Los bytes del paquet aparecen aquí.
+Packet bytes ¦ Octets du paquet ¦ Bytes del paquete
+The packet's bytes appear here. ¦ Les octets du paquet apparaissent ici. ¦ Los bytes del paquete aparecen aquí.
 Latest first ¦ Plus récent d'abord ¦ Más reciente primero
 Date ¦ Date ¦ Fecha
 Entry ¦ Entrée ¦ Entrada
