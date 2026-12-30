@@ -8779,7 +8779,6 @@ def u1_one_row_search(win):
 
 def u1_root_min_head(win):
     """sizes-R5-02: Root at 880x560 with a two-line head (several findings) keeps its graph on the first screen."""
-    was = mw.CURRENT_LOCALE
     eng = qa.load_style_engine()
     detail, status = eng.Data.detail, eng.Data.status
     long = "This computer offers remote access (SSH) · Brother HL-L2350DW used an unencrypted protocol (FTP) · Your Wi-Fi signal is weak"
