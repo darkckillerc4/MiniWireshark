@@ -1234,9 +1234,11 @@ class DetailTree(QtWidgets.QTreeWidget):
     def showEvent(self, ev):
         super().showEvent(ev)
         par = self.parentWidget()
-        if par is not None and not getattr(self, "_watching", False):
-            self._watching = True
+        if par is not None and par is not getattr(self, "_watched", None):     # (a look change moves the pane: watch the new holder)
+            self._watched = par
             par.installEventFilter(self)
+        if not getattr(self, "_watching", False):
+            self._watching = True
             # rows arrive (a packet is picked) after the first snap: whenever the scroll range changes, snap again
             self.verticalScrollBar().rangeChanged.connect(lambda *_: QtCore.QTimer.singleShot(0, self._snap))
         QtCore.QTimer.singleShot(0, self._snap)
@@ -3605,7 +3607,7 @@ class HelpView(QtTab):
         room = self.stage.height() - qh - 14 - buttons
         short = room < self._article_need()
         whole = int(self.text.document().size().height()) + 4
-        if not short and self._form != "Root" and room < whole:     # closing the questions up shows the whole article (hal-A-R5-02)
+        if not short and self._form == "Atlas" and room < whole:     # closing the questions up shows the whole article (hal-A-R5-02)
             for card in cards:
                 card.compact = True
             small = [card._need() or card.height() for card in cards]
