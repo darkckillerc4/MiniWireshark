@@ -7325,8 +7325,8 @@ def p2_scope_gutter(win):
             if not ends or not starts:
                 fail(f"Scope/{w}x{h}/dash: no axis figure or plot was painted, so nothing was checked")
             else:                                    # an axis figure starts left of the plot; a figure that starts inside it is a label on the chart
-                left, top, _w, tall = min(starts)
-                over = [e for x0, e, y in ends if x0 < left < e and top <= y < top + tall]
+                left, ptop, _w, tall = min(starts)      # never "top": that name holds the engine's nice_top, put back below
+                over = [e for x0, e, y in ends if x0 < left < e and ptop <= y < ptop + tall]
                 if over:
                     fail(f"Scope/{w}x{h}/dash: the plot starts at {left:.0f}, under an axis figure that ends at {max(over):.0f}")
     finally:
@@ -7785,20 +7785,25 @@ def q3_blueprint_block(win):
 
 
 def q3_swiss_width(win):
-    """dvz-A-R3-05, imp-A-R3-04: Swiss's device and host lists, their sheet and their share band end together."""
+    """dvz-A-R3-05, imp-A-R3-04, imp-A-R4-03: every Swiss list tab, its sheet and its share band end on one edge."""
     for style, theme, *ux in LOOKS:
         if style != "Swiss":
             continue
         n4_look(win, style, theme, ux)
         win.resize(2560, 1440)
-        for name in ("devices", "remote"):
+        wide = {}
+        for name in ("devices", "remote", "websites", "connections", "alerts", "sources", "feed", "packets", "security"):
             win.goto(name); pump(500)
             v = win.tabs[name]
-            if v.list.width() > 1232 or v.width() > 1232 and v.list.width() < 1200:
-                fail(f"Swiss/{name}: the sheet is {v.list.width()} px wide, its rows stop at 1216")
+            wide[name] = v.width()
+            if name in ("devices", "remote", "websites", "connections") and not 1200 <= v.list.width() <= v.width():
+                fail(f"Swiss/{name}: the sheet is {v.list.width()} px wide in a page of {v.width()}")
+        if set(wide.values()) != {1232}:
+            fail(f"Swiss at 2560: the list tabs are {wide} px wide, not one column of 1232")
         win.resize(1024, 700); win.goto("devices"); pump(400)
-        if win.tabs["devices"].layout().contentsMargins().right():
-            fail("Swiss/devices: the margin of a wide window stayed in a narrow one")
+        v = win.tabs["devices"]
+        if v.layout().contentsMargins().right() or v.width() != win.stack.width():
+            fail("Swiss/devices: a narrow window does not give the page its whole width")
 
 
 def q3_plain_kinds(win):
@@ -8280,6 +8285,204 @@ def n4_french_marks(win):
 N4_CHECKS = [n4_french_marks, n4_share, n4_map, n4_sleek_rows, n4_connections, n4_alert_pane, n4_health]
 
 
+def t1_sort_within(win):
+    """uxp-A-R4-03: "Sort within device:" is not said as "Sort by device" in French or Spanish."""
+    was = mw.CURRENT_LOCALE
+    try:
+        for lang, word in (("en", "within"), ("fr", "Dans chaque appareil"), ("es", "Dentro de cada dispositivo")):
+            mw.set_locale(lang)
+            said = qa.T("Sort within device:")
+            if word not in said:
+                fail(f"{lang}: the sort box inside a device is labelled {said!r}")
+    finally:
+        mw.set_locale(was)
+
+
+def t1_country_lookup(win):
+    """uxp-B-R4-01: the switch is called a country lookup in French and Spanish, not "online country"."""
+    was = mw.CURRENT_LOCALE
+    try:
+        for lang, want in (("en", "country lookup"), ("fr", "Recherche de pays"), ("es", "Búsqueda de país")):
+            mw.set_locale(lang)
+            if qa.T("country lookup") != want:
+                fail(f"{lang}: the country lookup switch reads {qa.T('country lookup')!r}")
+    finally:
+        mw.set_locale(was)
+
+
+def t1_health_head(win):
+    """uxp-A-R4-06: before Start there is no "Run checks now" button, and the Health head line does not name it."""
+    was_lang = mw.CURRENT_LOCALE
+    try:
+        for lang, run in (("en", "Run checks now"), ("fr", "Lancer les vérifications"), ("es", "Comprobar ahora")):
+            mw.set_locale(lang); cfg.set("general.language", lang)
+            for style, theme in (("Scope", "Dark"), ("Swiss", "Light")):
+                n4_look(win, style, theme, [])
+                win.resize(1440, 900); win.goto("health"); pump(400)
+                v = win.tabs["health"]; was = win.ctl.data_mode; age = getattr(win, "last_reading_age", None)
+                head, said = win.set_head, []
+                win.set_head = lambda key, title, msg="", *a: (said.append(str(msg)) if key == "health" else None, head(key, title, msg, *a))[1]
+                try:
+                    win.ctl.data_mode = "idle"; win.last_reading_age = lambda: None; v.reset(); v.refresh(); pump(150)
+                    tag = f"{style}/{lang}/health idle"
+                    if win.is_live() or not said or v.run.isVisible():
+                        fail(f"{tag}: could not stage the idle page")
+                    elif run in said[-1]:
+                        fail(f"{tag}: the head line names a button that is not there: {said[-1]!r}")
+                    elif not said[-1].endswith("."):
+                        fail(f"{tag}: the head line has no end: {said[-1]!r}")
+                finally:
+                    win.set_head = head; win.ctl.data_mode = was; win.last_reading_age = age; v.reset(); v.refresh()
+    finally:
+        mw.set_locale(was_lang); cfg.set("general.language", was_lang)
+
+
+def t1_kind_case(win):
+    """uxp-A-R4-04: "Likely router", not "Likely Router": the kind is lower-case unless it starts with a name."""
+    proper = ("iPhone", "Windows", "Linux", "Mac", "Android", "NAS", "TV")
+    def bad(text):
+        return [m.group(0) for m in re.finditer(r"\b(?:Likely|Possibly) ([A-Z][\w-]*)", text) if m.group(1) not in proper]
+    for beg in (False, True):
+        for style, theme in (("Swiss", "Light"), ("Sleek", "Light")):
+            n4_look(win, style, theme, [], beg)
+            win.resize(1440, 900); win.goto("devices"); pump(500)
+            tag = f"{style}{'/beginner' if beg else ''}"
+            rows = win.tabs["devices"].rows_now
+            said = [d["cls"] for d in rows]
+            if not any(re.match(r"(Likely|Possibly) [a-z]", s_) for s_ in said) and mw.CURRENT_LOCALE == "en":
+                fail(f"{tag}/devices: no guessed kind to test with: {said}")
+            for s_ in said:
+                if mw.CURRENT_LOCALE == "en" and (bad(s_) or (beg and ("smart-home" in s_.lower() or "IoT" in s_))):
+                    fail(f"{tag}/devices: a row reads {s_!r}")
+            for d in rows:                                # Details, from the list and the map alike
+                win.inspect("device", d["key"]); pump(30)
+                text = win.inspector.view.toPlainText()
+                if mw.CURRENT_LOCALE == "en" and bad(text):
+                    fail(f"{tag}/details of {d['name']}: {bad(text)}")
+            win.toggle_inspector(False)
+    win.set_beginner(False)
+    was = mw.CURRENT_LOCALE
+    try:
+        for lang, want in (("en", "Likely router"), ("fr", "Router probable"), ("es", "Router probable")):
+            mw.set_locale(lang)
+            got = mw.translate_cell(mw.kind_words("Likely", "Router"))
+            if got != (want if lang == "en" else mw.translate_cell("Likely Router")) or (lang != "en" and got == "Likely Router"):
+                fail(f"{lang}: a likely router is called {got!r}")
+        mw.set_locale("en")
+        for cls, want in (("NAS", "Possibly NAS"), ("iPhone", "Possibly iPhone"), ("Smart TV", "Possibly smart TV")):
+            if mw.kind_words("Possibly", cls) != want:
+                fail(f"kind_words: {cls} reads {mw.kind_words('Possibly', cls)!r}")
+    finally:
+        mw.set_locale(was)
+
+
+def t1_swiss_alert_mark(win):
+    """a11y-R4-02: on the Swiss map an open alert is marked by a shape too, on its row and in both legends."""
+    import mw_qt_tabs_net_map as nm
+    real, at = nm.warn_tri, []
+    nm.warn_tri = lambda ink, x, y, col: (at.append((x, y)), real(ink, x, y, col))[1]
+    try:
+        n4_look(win, "Swiss", "Light", [])
+        win.resize(1440, 900); win.goto("map"); pump(600)
+        c = win.tabs["map"].canvas
+        if not any(n["alert"] for n in c.nodes):
+            c.nodes[0]["alert"] = True
+        n_alert = sum(n["alert"] for n in c.nodes)
+        del at[:]; c.grab()
+        if len(at) != n_alert + 1:
+            fail(f"Swiss/map: {n_alert} rows with an open alert and {len(at)} triangles (one each and one in the key are due)")
+        del at[:]
+        c.legend = True
+        c.grab()
+        if len(at) != n_alert + 2:
+            fail("Swiss/map: the opened key does not show the triangle")
+        c.legend = False
+    finally:
+        nm.warn_tri = real
+
+
+def t1_swiss_edge(win):
+    """imp-A-R4-03: in Swiss every list tab is one column: the same right edge at 1440 and 2560, as widgets and as ink."""
+    tabs = ("devices", "remote", "websites", "connections", "alerts", "sources", "feed", "packets", "security")
+
+    def ink_edge(img):
+        ground = img.pixel(img.width() - 3, img.height() // 2)
+        for x in range(img.width() - 1, 0, -1):          # the rightmost column with something drawn in it
+            if sum(img.pixel(x, y) != ground for y in range(110, img.height() - 45, 3)) > 1:
+                return x
+        return 0
+    for beg in (False, True):
+        n4_look(win, "Swiss", "Light", [], beg)
+        for w in (1440, 2560):
+            win.resize(w, 900 if w == 1440 else 1440); pump(250)
+            edges, ink = {}, {}
+            for name in tabs:
+                if name not in win.visible_names():
+                    continue
+                win.goto(name); pump(600)
+                v = win.tabs[name]
+                edges[name] = v.mapTo(win, QtCore.QPoint(v.width(), 0)).x()
+                ink[name] = ink_edge(win.grab().toImage())
+            tag = f"Swiss/{w}{'/beginner' if beg else ''}"
+            if max(edges.values()) - min(edges.values()) > 1:
+                fail(f"{tag}: the list tabs end at different widths: {edges}")
+            if max(ink.values()) - min(ink.values()) > 24:
+                fail(f"{tag}: what the list tabs draw ends at different places: {ink}")
+    win.set_beginner(False)
+
+
+def t1_blueprint_axis(win):
+    """Blueprint Dashboard with minutes of traffic behind it (the demo after a while, so the axis starts at -270s or -300s):
+    nothing crosses a label of the time axis."""
+    eng = qa.load_style_engine()
+    real = eng.data_from_model
+
+    span = [300]
+
+    def minutes(*a, **k):
+        d = real(*a, **k)
+        for name in ("bytes_down", "bytes_up", "packets"):
+            s = list(d[name][-20:]) or [0]
+            d[name] = (s * 300)[-span[0]:]
+        return d
+    eng.data_from_model = minutes
+    try:
+        for beg in (True, False):
+            n4_look(win, "Blueprint", "Light", [], beg)
+            for w, h in ((1440, 900), (1024, 700)):
+                for span[0] in (220, 300):
+                    win.resize(w, h); win.goto("devices"); pump(100); win.goto("dash"); pump(700); win.resize(w, h); pump(400)
+                    overlap_checks(win, f"Blueprint/{w}x{h}{'/beginner' if beg else ''}/{span[0]} s", "dash")
+    finally:
+        eng.data_from_model = real
+        win.set_beginner(False)
+
+
+def t1_checks_leave_engine(win):
+    """p2_scope_gutter puts the style engine back as it found it (it left nice_top a number, so no dashboard painted
+    after it and p2_dial_word failed in one order only)."""
+    eng = qa.load_style_engine()
+    was = (eng.nice_top, eng.text, eng.hover_plot)
+    p2_scope_gutter(win)
+    if (eng.nice_top, eng.text, eng.hover_plot) != was:
+        fail(f"p2_scope_gutter left the style engine changed: nice_top is {eng.nice_top!r}")
+        eng.nice_top, eng.text, eng.hover_plot = was
+    p2_dial_word(win)
+
+
+T1_CHECKS = [t1_sort_within, t1_country_lookup, t1_health_head, t1_kind_case, t1_swiss_alert_mark, t1_swiss_edge, t1_blueprint_axis, t1_checks_leave_engine]
+
+
+def t1_checks(win):
+    """MW_T1_ONLY=1 (MW_T1_PICK=t1_x,t1_y narrows)."""
+    for f in T1_CHECKS:
+        if not os.environ.get("MW_T1_PICK") or f.__name__ in os.environ["MW_T1_PICK"].split(","):
+            try:
+                f(win)
+            except Exception as e:                   # noqa: BLE001
+                fail(f"{f.__name__} raised {e!r}")
+
+
 def check(win):
     if os.environ.get("MW_P2_ONLY"):
         pump(int(float(os.environ.get("MW_SETTLE", "0")) * 1000))
@@ -8309,6 +8512,11 @@ def check(win):
     if os.environ.get("MW_O1_ONLY"):
         pump(int(float(os.environ.get("MW_SETTLE", "0")) * 1000))
         o1_checks(win)
+        app.quit()
+        return
+    if os.environ.get("MW_T1_ONLY"):
+        pump(int(float(os.environ.get("MW_SETTLE", "0")) * 1000))
+        t1_checks(win)
         app.quit()
         return
     if os.environ.get("MW_S3_ONLY"):
@@ -8482,6 +8690,7 @@ def check(win):
     n7_checks(win)
     q3_checks(win)
     s3_checks(win)
+    t1_checks(win)
     o1_checks(win)
     p1_checks(win)
     p2_checks(win)

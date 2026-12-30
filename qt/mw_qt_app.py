@@ -4090,6 +4090,9 @@ class Window(QtWidgets.QMainWindow):
         return bool(mw.MODERN_STATE.get("on")) and not bool(
             self.config.get("appearance.high_contrast", False))
 
+    SWISS_LIST_W = 1232          # Swiss's device rows are measured to 1216 px: their name stays near its figure
+    SWISS_LISTS = ("devices", "remote", "websites", "connections", "alerts", "sources", "feed", "packets", "security")
+
     def style_name(self):
         return mw.MODERN_STATE.get("style", "Sleek") if self.modern_on() \
             else ""
@@ -4197,6 +4200,8 @@ class Window(QtWidgets.QMainWindow):
         self.sync_state()
         self._sync_msgs()
         self._sync_folio()
+        for name, tab in self.tabs.items():     # Swiss: one column for every list tab, so the right edge stays put (imp-A-R4-03)
+            tab.setMaximumWidth(self.SWISS_LIST_W if look == "Swiss" and name in self.SWISS_LISTS else 16777215)
         for tab in self.tabs.values():          # colours drawn into rows
             fn = getattr(tab, "on_style", None)
             if fn is not None:

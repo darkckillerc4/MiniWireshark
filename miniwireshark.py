@@ -10974,6 +10974,20 @@ CLASS_TO_TYPE = {
     "Virtual machine": "vm", "Container/virtual interface": "vm",
     "This computer": "this-pc", "Unknown": "unknown",
 }
+# Classes that start with a name keep their capital inside "Likely ...".
+PROPER_CLASSES = ("iPhone", "Windows PC", "Linux PC", "Mac", "Android phone",
+                  "NAS")
+
+
+def kind_words(word, cls):
+    """"Likely router", "Possibly NAS": the confidence word and the kind, in
+    sentence case. English only; the other languages translate the whole
+    phrase, which is looked up with the class name as it is."""
+    if word and CURRENT_LOCALE == "en" and cls not in PROPER_CLASSES:
+        cls = cls[:1].lower() + cls[1:]
+    return f"{word} {cls}".strip()
+
+
 DEVICE_ICONS.update({"nas": "🗄️", "server": "🗄️", "vm": "🧩",
                      "access-point": "📶"})
 
@@ -24678,7 +24692,7 @@ def device_claims(model, dev):
                    ("dhcp_request", "dhcp_ack", "mdns", "nbns", "ssdp")))
     if dev.device_class != "Unknown":
         claims.append(("Kind of device",
-                       f"{dev.class_confidence} {dev.device_class}".strip(),
+                       kind_words(dev.class_confidence, dev.device_class),
                        LV_INFERRED, "; ".join(dev.class_reasons[:3]) or
                        "Combined weak hints.", ()))
     else:
@@ -29555,7 +29569,7 @@ class NetworkModel:
                 self.registry.ra_routers, self.registry.gw_macs, peers,
                 unsure)
             if dev.user_class:
-                auto = f"{word} {cls}".strip()
+                auto = kind_words(word, cls)
                 reasons = ["You set this type"] + (
                     [f"Detection alone suggests: {auto}"]
                     if cls not in ("Unknown", dev.user_class) else [])
@@ -36436,6 +36450,7 @@ Filter: name, IP, MAC, maker… ¦ Filtrer : nom, IP, MAC, fabricant… ¦ Filt
 Group by… ¦ Regrouper par… ¦ Agrupar por…
 Data ¦ Données ¦ Datos
 %d not checked yet ¦ %d pas encore vérifiés ¦ %d sin comprobar todavía
+%d of %d checks haven't run. ¦ %d vérifications sur %d n'ont pas encore été faites. ¦ %d de %d comprobaciones aún no se han hecho.
 %d of %d checks haven't run. Start watching, then Run checks now. ¦ %d vérifications sur %d n'ont pas encore été faites. Commencez à observer, puis « Lancer les vérifications ». ¦ %d de %d comprobaciones aún no se han hecho. Inicie la vigilancia y pulse «Comprobar ahora».
 %d of %d fine ¦ %d sur %d sont en ordre ¦ %d de %d están bien
 %d other notices. ¦ %d autres avis. ¦ %d avisos más.
@@ -36721,7 +36736,7 @@ left ¦ parti ¦ ausentes
 expired ¦ expiré ¦ caducados
 handled ¦ traitées ¦ tratadas
 lookups ¦ recherches ¦ búsquedas
-country lookup ¦ pays en ligne ¦ país en línea
+country lookup ¦ Recherche de pays ¦ Búsqueda de país
 pause ¦ pause ¦ pausa
 chatter ¦ bavardage ¦ ruido de fondo
 follow ¦ suivre ¦ seguir
@@ -37213,7 +37228,7 @@ Packet %d is no longer in the list; its details stay open. ¦ Le paquet %d n'est
 The busiest is %s. ¦ Le plus actif est %s. ¦ El más activo es %s.
 Busiest site: %s ¦ Site le plus actif : %s ¦ Sitio más activo: %s
 Busiest host: %s ¦ Hôte le plus actif : %s ¦ Equipo más activo: %s
-Sort within device: ¦ Trier par appareil : ¦ Ordenar por dispositivo:
+Sort within device: ¦ Dans chaque appareil : ¦ Dentro de cada dispositivo:
 Nothing to report for a cable connection. This is normal on Wi-Fi. ¦ Rien à signaler pour une connexion par câble. C'est normal en Wi-Fi. ¦ Nada que señalar en una conexión por cable. Es normal con Wi-Fi.
 1 notice. ¦ 1 information. ¦ 1 aviso.
 file storage ¦ boîte de stockage ¦ almacén de archivos
@@ -49275,7 +49290,7 @@ class DevicesTab(BaseTab):
         label = app.device_label(dev)
         if dev.mine:
             label = "★ " + label
-        cls = (f"{dev.class_confidence} {dev.device_class}".strip()
+        cls = (kind_words(dev.class_confidence, dev.device_class)
                if dev.device_class != "Unknown" else "Unknown")
         conf = f"{CONFIDENCE_ICON.get(dev.confidence, '')} {dev.confidence}"
         status = STATE_LABEL.get(dev.state, dev.state)
@@ -52528,7 +52543,7 @@ class MapTab(BaseTab):
             hollow = dev.live and dev.state not in (STATE_ACTIVE, STATE_IDLE)
             letter = dev.confidence[:1] if dev.confidence != \
                 CONFIDENCE_UNCONFIRMED else "?"
-            info = (f"{dev.class_confidence} {dev.device_class}".strip() +
+            info = (kind_words(dev.class_confidence, dev.device_class) +
                     f" · {dev.ip or dev.mac} · "
                     f"{dev.confidence} confidence · "
                     f"{STATE_LABEL.get(dev.state, dev.state)} · "
@@ -52549,8 +52564,7 @@ class MapTab(BaseTab):
                     dev.live:
                 stars.append((X, Y, R, dev.key))
             self._list_rows.append((dev.key, label.strip(),
-                                    f"{dev.class_confidence} "
-                                    f"{dev.device_class}".strip(),
+                                    kind_words(dev.class_confidence, dev.device_class),
                                     dev.ip or dev.mac, via,
                                     STATE_LABEL.get(dev.state, dev.state),
                                     LEVEL_WORD.get(device_weakest(m, dev),
@@ -71975,7 +71989,7 @@ proc ::mw_explicit_fonts {top names} {
         hours = translate_text("still learning") if b is None or             b.n < 30 else b.usual_hours_text()
         open_ = sum(1 for a in dev.alert_ids if a in m.alerts.alerts and
                     not m.alerts.alerts[a].acknowledged)
-        cls = (f"{dev.class_confidence} {dev.device_class}".strip()
+        cls = (kind_words(dev.class_confidence, dev.device_class)
                if dev.device_class != "Unknown" else "Unknown")
         return [("Kind", cls),
                 ("Online this session", span_words(online) if online
@@ -72368,7 +72382,7 @@ proc ::mw_explicit_fonts {top names} {
         guidance = self.config.get("general.beginner_explanations", True)
         m = self.model
         now = m.now()
-        cls = (f"{dev.class_confidence} {dev.device_class}".strip()
+        cls = (kind_words(dev.class_confidence, dev.device_class)
                if dev.device_class != "Unknown" else
                "I cannot determine this from passive traffic alone yet")
         sections = [("What is it?",
@@ -74260,7 +74274,7 @@ proc ::mw_explicit_fonts {top names} {
         if not path:
             return
         rows = [[self.device_label(d),
-                 f"{d.class_confidence} {d.device_class}".strip(), d.ip,
+                 kind_words(d.class_confidence, d.device_class), d.ip,
                  " ".join(sorted(d.ipv6)), d.mac, d.vendor, d.confidence,
                  d.score, d.state, fmt_clock(d.first_seen, True),
                  fmt_clock(d.last_seen, True), d.bytes_up, d.bytes_down,
@@ -76617,8 +76631,7 @@ def inventory_rows(model, namer=None):
                     key=lambda d: (not d.mine, namer(d).lower())):
         lvl = device_weakest(model, d)
         out.append({
-            "name": namer(d), "kind": (f"{d.class_confidence} "
-                                       f"{d.device_class}").strip(),
+            "name": namer(d), "kind": kind_words(d.class_confidence, d.device_class),
             "maker": d.vendor or "—", "ip": d.ip or "—",
             "ipv6": " ".join(sorted(d.ipv6)[:2]) or "—",
             "mac": d.mac or "—", "first": fmt_clock(d.first_seen, True),
@@ -76846,7 +76859,7 @@ class ReportBuilder:
             evid = ", ".join(d.evidence_summary())
             rows.append(
                 f"<tr><td>{e(app.device_label(d))}</td><td>"
-                f"{e((d.class_confidence + ' ' + d.device_class).strip())}"
+                f"{e(kind_words(d.class_confidence, d.device_class))}"
                 f"</td><td>{e(d.ip or '')}</td><td>{e(d.mac or '')}</td>"
                 f"<td>{e(d.vendor or ('private address' if d.randomized_mac else ''))}"
                 f"</td><td>{e(d.confidence)} ({d.score})</td>" +
