@@ -5118,6 +5118,8 @@ def modern_qss(k, look):
         alternate-background-color:{zebra}; {table_border}
         gridline-color:{grid}; border-radius:0px; outline:0;
         selection-background-color:{tint}; selection-color:{fg}; }}
+    QPlainTextEdit#packetHex {{ background:{card}; {table_border} border-radius:0px; }}
+    QPlainTextEdit#packetHex[mwKbd="true"]:focus {{ border:1px solid {k['focus'] if 'focus' in k else accent}; }}
     QTableView::item, QTreeView::item, QListView::item {{ padding:0 8px; }}
     QTableView::item:selected, QTreeView::item:selected,
     QListView::item:selected {{ {sel_row} }}

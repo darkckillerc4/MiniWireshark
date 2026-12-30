@@ -10140,8 +10140,7 @@ def p1_packet_panes(win):
 
 
 def r1_fields_snap(win):
-    """A fields pane capped for a header that has since gone ("ends on a cut row, viewport ends at 172") is snapped again,
-    also after three earlier tries."""
+    """A fields pane capped for a header that has since gone ("ends on a cut row, viewport ends at 172") is whole again."""
     n4_look(win, "Signal / Voltage", "Light", [])
     win.resize(1440, 800); win.goto("packets"); pump(900)
     v = win.tabs["packets"]
@@ -10151,15 +10150,13 @@ def r1_fields_snap(win):
     if not d.isVisible() or rh < 4 or d.verticalScrollBar().maximum() <= 0:
         fail("Signal/1440x800/packets: no scrolling fields pane, so nothing was checked")
         return
-    d._tries, d._chrome = 3, -1
-    d.setMaximumHeight(d.height() + 4); d.resize(d.width(), d.height() + 4); pump(600)
+    d.resize(d.width(), d.height() + 4); pump(600)
     if d.viewport().height() % rh:
         fail(f"Signal/1440x800/packets: the fields pane stays {d.viewport().height() % rh} px into a row")
     # a splitter moved again and again, looked at before any timer has run: the cut was there in 2 of 8 runs on a busy machine
     cut = []
     for k in range(60):
-        d._tries, d._snaps = 3, 13
-        d.setMaximumHeight(16777215); d.resize(d.width(), 170 + 7 * k % 97)
+        d.resize(d.width(), 170 + 7 * k % 97)
         QtWidgets.QApplication.sendPostedEvents()
         if d.verticalScrollBar().maximum() > 0 and d.viewport().height() % rh:
             cut.append((k, d.height(), d.viewport().height(), d.viewportMargins().bottom(), rh, d.sizeHintForRow(0)))

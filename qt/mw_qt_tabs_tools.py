@@ -1228,36 +1228,18 @@ class DetailTree(QtWidgets.QTreeWidget):
         self.setColumnWidth(0, int(max(120, min(150, w * .54), min(260, w * .46))))
         if self.hint is not None:
             self.hint.setGeometry(self.viewport().rect())
-        if self.isVisible() and not getattr(self, "_in_snap", False) and self.maximumHeight() == 16777215:
-            self._snap()        # a pane that was just given a height ends on a whole row at once, not a tick later
 
     def showEvent(self, ev):
         super().showEvent(ev)
-        par = self.parentWidget()
-        if par is not None and par is not getattr(self, "_watched", None):     # (a look change moves the pane: watch the new holder)
-            self._watched = par
-            par.installEventFilter(self)
         if not getattr(self, "_watching", False):
             self._watching = True
-            # rows arrive (a packet is picked) after the first snap: whenever the scroll range changes, snap again
-            self.verticalScrollBar().rangeChanged.connect(lambda *_: (self._whole(), QtCore.QTimer.singleShot(0, self._snap)))
-        QtCore.QTimer.singleShot(0, self._snap)
-
-    _tries = 0
-    _chrome = None
-    _snap_t, _snaps = 0.0, 0
-
-    def chrome(self):
-        """What the frame and header really take: frameWidth() says 2 where the look's sheet draws 1 (Swiss), and the row
-        under the last whole one was cut by those 2 px (from where the viewport stands at the side: its top and height lag a
-        header that was just hidden, and one frame of the pane ended 4 px into a row)."""
-        side, head = self.viewport().x(), 0 if self.header().isHidden() else self.header().height()
-        top = self.viewport().y() - head          # Swiss: a 2 px rule over the fields and none at the sides
-        return side + (top if 0 <= top <= 4 else side) + head
+            self.verticalScrollBar().rangeChanged.connect(lambda *_: self._whole())     # rows arrive after the pane was sized
+        self._whole()
 
     def _whole(self):
-        """The viewport itself ends on a whole row, whatever height the splitter just gave the pane: the rest is margin.
-        The snap then trims the frame to it. On a busy machine the snap alone could give up with 4 px of a row showing."""
+        """The viewport ends on a whole row, whatever height the splitter gives the pane: the rest is margin inside the frame, so
+        panes side by side keep one top and one foot. (Capping the pane's own height could give up on a busy machine with 4 px
+        of a row showing, answer the splitter without end, and left the pane floating in its box.)"""
         rh = self.sizeHintForRow(0)
         if rh < 4 or getattr(self, "_in_whole", False):
             return
@@ -1282,55 +1264,6 @@ class DetailTree(QtWidgets.QTreeWidget):
             return
         super().updateGeometries()      # (also when the header comes or goes: the cap was for the other frame)
         if self.isVisible():
-            self._whole()
-        rh = self.sizeHintForRow(0) if self.isVisible() and not getattr(self, "_in_snap", False) else 0
-        if rh < 4 or self.verticalScrollBar().maximum() <= 0:
-            return
-        if self._chrome != self.chrome():      # the last snap measured another frame (a header just hidden): try afresh
-            self._tries = 0
-        if not self.viewportMargins().bottom():
-            self._tries = 0
-        elif self._tries < 3:           # a few goes only: a snap that cannot land must not go round for ever
-            self._tries += 1
-            QtCore.QTimer.singleShot(0, self._snap)
-
-    def eventFilter(self, obj, ev):
-        if ev.type() == QtCore.QEvent.Resize and obj is self.parentWidget() and not getattr(self, "_in_snap", False):
-            QtCore.QTimer.singleShot(0, self._snap)
-        return super().eventFilter(obj, ev)
-
-    def _snap(self):
-        """Whole rows: the tree ends on its last whole row, never through one (the strip below it stays empty)."""
-        par = self.parentWidget()
-        if par is None or not self.isVisible():      # the parent may be a splitter (no layout): it gives the pane its height, we only cap it
-            return
-        if getattr(self, "_in_snap", False):
-            return
-        now = time.monotonic()           # a splitter and the cap could answer each other without end (the whole window hung)
-        if now - self._snap_t > 1:
-            self._snap_t, self._snaps = now, 0
-        self._snaps += 1
-        if self._snaps > 12:
-            return
-        self._in_snap = True
-        try:
-            chrome = self._chrome = self.chrome()
-            self.setMaximumHeight(16777215)
-            if par.layout() is not None:
-                par.layout().activate()
-            rh = self.sizeHintForRow(0)
-            if rh < 4:
-                return
-            vh = self.height() - chrome
-            if self.verticalScrollBar().maximum() > 0 and vh % rh and vh > 0:
-                cap = self.height() - vh % rh
-                self.setMaximumHeight(cap)
-                self.resize(self.width(), cap)
-            self._snap_h = self.height()
-            if getattr(self, "peer", None) is not None:
-                self.peer.setMaximumHeight(self.height())
-        finally:
-            self._in_snap = False
             self._whole()
 
 
@@ -1856,6 +1789,17 @@ class PacketsView(QtTab):
             self.leader.raise_()
             QtCore.QTimer.singleShot(0, self._retier)
             QtCore.QTimer.singleShot(0, self._fit_ticket)
+            self._gutters()
+
+    def _gutters(self):
+        """Boxes side by side stand as far apart as boxes one over the other (17 px, 5 before); a narrow window keeps the room.
+        Blueprint's one sheet stays joined."""
+        if self.split is None:
+            return
+        gap = 16 if self.win.width() >= 1280 else 5
+        for w in [self.split] + self.split.findChildren(QtWidgets.QSplitter):
+            if isinstance(w, QtWidgets.QSplitter) and w is not self.comb_split and w.orientation() == Qt.Horizontal and w.handleWidth() != gap:
+                w.setHandleWidth(gap)
 
     def first_focus(self):
         return self.table
@@ -2404,6 +2348,7 @@ class PacketsView(QtTab):
             for i, k in enumerate((5, 3, 3)):
                 top.setStretchFactor(i, k)
         self.split = top
+        self._gutters()
         if tiny:
             f_tab.title = ""
         if short and (mode in ("stack", "drawing") or narrow_scope):       # the page head says "Packets": the line buys a row (M-175)
@@ -2413,8 +2358,6 @@ class PacketsView(QtTab):
         self.fr_comb.title = "" if low else T("Details and bytes")
         self.fr_comb.legend = T("Details and bytes") if low and self.win.height() >= 640 else ""
         self.fr_comb.restyle()
-        self.detail.peer = self.hex if mode == "drawing" else None      # one sheet: its two panes end on one line
-        self.hex.setMaximumHeight(16777215)
         self.detail.setStyleSheet("QTreeView::item { height: 18px; padding-top: 0; padding-bottom: 0; }" if short else "")
         self.detail.header().setVisible(not (mode in ("drawing", "rail") or short))      # (Fiber: that line is one more packet)
         if mode == "rail":                      # the page head says "packets"
