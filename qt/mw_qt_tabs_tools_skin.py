@@ -130,16 +130,32 @@ def icon(c, p, name, cx, cy, size, col):
 KIND_ICON = {"dns": "globe", "secure": "shield", "device": "devices",
              "other": "pulse", "alert": "bell", "unsecure": "bell"}
 KIND_WORD = {"dns": "Lookup", "secure": "Secure", "unsecure": "Not secure",
-             "device": "Device", "other": "General", "alert": "Alert"}
+             "device": "Device", "other": "Other", "alert": "Alert"}
 KIND_CODE = {"dns": "DNS", "secure": "SEC", "unsecure": "SEC",
              "device": "DEV", "other": "GEN", "alert": "ALR"}
 LANES = ("device", "dns", "secure", "other", "alert")
+TL_LANES = ("device", "dns", "alert")       # the Timeline holds joins and names, first visits and alerts: no other lane can fill (usr-beg-R5-01)
+
+
+def tl_lane(tag):
+    return 1 if tag == "dns" else 2 if tag == "alert" else 0
+
+
+def lanes_of(view):
+    """(the lanes, the lane of a tag) for this list: the Timeline's three, or Happening's five."""
+    if getattr(view, "strip", None) is not None:
+        return TL_LANES, tl_lane
+    return LANES, lambda tag: LANE_OF.get(tag, 3)
+
+
+def lane_word(view, tag):
+    return T("Website") if tag == "dns" and getattr(view, "strip", None) is not None else kind_word(tag)
 LANE_OF = {"device": 0, "dns": 1, "secure": 2, "unsecure": 2, "other": 3,
            "alert": 4}
 
 
 def kind_word(tag):
-    return T(KIND_WORD.get(tag, "General"))
+    return T(KIND_WORD.get(tag, "Other"))
 
 
 def beg_kind(tag):
@@ -153,13 +169,13 @@ def website_row(it):
 
 
 def kind_of(c, it):
-    """The kind a row is labelled with. Beginner: never "General"; a connecting line says so (usr-beg-R4-07)."""
+    """The kind a row is labelled with. A connecting line says so in both modes, never "General" (usr-beg-R4-07)."""
     if website_row(it):
         return it["who"]
-    if not c.beg:
-        return kind_word(it["tag"])
     if it["tag"] == "other" and "row" in it and "connect" in str(it["row"][2]).lower():
         return T("Connecting")
+    if not c.beg:
+        return kind_word(it["tag"])
     return beg_kind(it["tag"])
 
 
@@ -174,7 +190,16 @@ def type_word(c, it):
     """The Type beside a Kind column; a Beginner's Timeline drops one that only says the Kind again (M-146)."""
     again = c.beg and ("ev" in it and it["who"].casefold() == kind_word(it["tag"]).casefold() or website_row(it)
                        or bool(it["who"]) and it["who"].casefold() in str(it.get("text_do", "")).casefold() and "ev" in it)
-    return "" if again or c.beg and it.get("said") else it["who"]
+    return "" if again or it.get("said") else it["who"]
+
+
+def once(c, it):
+    """The type to print before a sentence, in any mode: nothing when the sentence, or the kind beside it, says it
+    already (usr-beg-22, uns-C-R5-11)."""
+    who = type_word(c, it)
+    if "ev" in it and who and (who.casefold() == kind_word(it["tag"]).casefold() or who.casefold() in it["text_do"].casefold()):
+        return ""
+    return who
 
 
 def clock_secs(s):
@@ -322,7 +347,7 @@ class PaintView(QtWidgets.QListView):
 
     def _place(self):
         # the header ends where the rows end: never under the scroll bar
-        self.band.setGeometry(0, 0, self.viewport().width(), self.head_h())
+        self.band.setGeometry(self.viewport().x(), 0, self.viewport().width(), self.head_h())      # over the rows, not the frame (imp-B-R5-03)
 
     SNAP_MAX = 48               # a list scrolls by whole rows; the strip left under the last whole row stays under this many px
 
@@ -448,7 +473,7 @@ def f_sleek(c, p, r, it, sel, hov, row, rail=False):
     x = cx + 26
     right = text_right(r, it) - 20
     if rail:
-        w = tx(c, p, x, cy, it["who"], c.f(12, True), t["muted"], 130)
+        w = tx(c, p, x, cy, once(c, it), c.f(12, True), t["muted"], 130)
         x += max(110, w + 14)
         tx(c, p, x, cy, it["text_do"], c.f(14), t["text"], right - x)
     else:
@@ -497,7 +522,8 @@ def f_atlas(c, p, r, it, sel, hov, row):
     c.eng.hline(p, mx + 3, r.right() - 16, r.bottom() - 0.5, t["border"], 1,
                 dash=[1, 3])
     x = mx + 18
-    w1 = tx(c, p, x, cy, it["who"] + it.get("sep", ""), c.serif(15, True), t["text"], 200)
+    who = once(c, it) if "ev" in it else it["who"]
+    w1 = tx(c, p, x, cy, who + it.get("sep", ""), c.serif(15, True), t["text"], 200) if who else -8
     tx(c, p, x + w1 + 8, cy, it["text_do"], c.serif(15), t["text"],
        text_right(r, it) - x - w1 - 28)
 
@@ -507,7 +533,7 @@ LANE_W = 60
 
 def lane_w(c):
     """A Scope lane is as wide as the longest kind word over it needs, in this language ("Appare… Recher…" named nothing)."""
-    return LANE_W if c.beg else max(LANE_W, int(max(twid(kind_word(ln), c.mono(11)) for ln in LANES)) + 8)
+    return LANE_W if c.beg else max(LANE_W, int(max(twid(kind_word(ln), c.mono(11)) for ln in LANES)) + 16)
 
 
 def scope_words(c, r):
@@ -516,7 +542,7 @@ def scope_words(c, r):
     return c.beg or r.width() < 1100
 
 
-def f_scope(c, p, r, it, sel, hov, row):
+def f_scope(c, p, r, it, sel, hov, row, lanes=(LANES, None)):
     t = c.t
     if sel:
         c.eng.box(p, r, t["select"])
@@ -524,11 +550,12 @@ def f_scope(c, p, r, it, sel, hov, row):
     tx(c, p, r.x() + 12, cy, it["when"], c.mono(13), t["muted"])
     gx = r.x() + 100
     words = scope_words(c, r)
+    names, lane_of = lanes
     lw = 0 if words else lane_w(c)          # a Beginner reads the word; diamonds in lanes with no heads said nothing (hal-B-R2-05)
-    for i in range(0 if words else len(LANES)):
+    for i in range(0 if words else len(names)):
         c.eng.vline(p, gx + i * lw + lw / 2, r.y(), r.bottom(),
                     t["border"], 1, .7)
-    lane = LANE_OF.get(it["tag"], 3)
+    lane = lane_of(it["tag"]) if lane_of else LANE_OF.get(it["tag"], 3)
     px_ = gx + lane * lw + lw / 2
     s = 5
     path = QtGui.QPainterPath()
@@ -541,7 +568,7 @@ def f_scope(c, p, r, it, sel, hov, row):
         p.setPen(Qt.NoPen)
         p.setBrush(QtGui.QColor(it["kc"]))
         p.drawPath(path)
-    x = gx + len(LANES) * lw + 14
+    x = gx + len(names) * lw + 14
     if words:
         tx(c, p, x, cy, kind_of(c, it), c.mono(13), t["muted"], 90)
         x += 100
@@ -565,8 +592,9 @@ def f_fiber(c, p, r, it, sel, hov, row):
     cr = QRectF(x, r.y() + 6, r.right() - x - 20, r.height() - 12)
     c.eng.box(p, cr, t["raised"] if (sel or hov) else t["surf"],
               col if sel else t["border"], 1.5 if sel else 1, radius=10)
-    w1 = tx(c, p, x + 14, cy, it["who"] + it.get("sep", ""), c.f(14, True),
-            t["text"], 200)
+    who = once(c, it) if "ev" in it else it["who"]
+    w1 = tx(c, p, x + 14, cy, who + it.get("sep", ""), c.f(14, True),
+            t["text"], 200) if who else -8
     tx(c, p, x + 14 + w1 + 8, cy, it["text_do"], c.f(14), t["text"],
        cr.width() - w1 - 38)
 
@@ -576,7 +604,9 @@ def blueprint_cols(c):
     ("CATÉGORIE" ran into "DESCRIPTION"). Beginner: When | Kind in words | What happened; no register numbers or codes."""
     cols = ((84, "When"), (84, "Kind")) if c.beg else ((74, "No."), (84, "When"), (54, "Kind"))
     fm = QtGui.QFontMetrics(c.mono(12, True))
-    return [(max(w, fm.horizontalAdvance(T(s).upper()) + 16), s) for w, s in cols]
+    words = [T(x) for x in list(KIND_WORD.values()) + ["Connecting", "Website"]] if c.beg else []      # the words the column holds, not only its head
+    return [(max(w, fm.horizontalAdvance(T(s).upper()) + 16, *([fm.horizontalAdvance(x) + 22 for x in words] if s == "Kind" else [0])), s)
+            for w, s in cols]
 
 
 def f_blueprint(c, p, r, it, sel, hov, row):
@@ -672,7 +702,8 @@ def f_studio(c, p, r, it, sel, hov, row, view):
     hr = QRectF(r.x() + 6, r.y() + 3, nw, r.height() - 6)
     c.eng.box(p, hr, t["raised"], t["border"], 1, radius=4)
     c.eng.box(p, QRectF(hr.x(), hr.y(), 5, hr.height()), it["kc"], radius=2)
-    tx(c, p, r.x() + 20, cy, it["who"], c.f(13, True), t["text"], nw - 22)
+    name = once(c, it) or lane_word(view, it["tag"]) if "ev" in it else it["who"]      # "Joined | X joined": the lane instead
+    tx(c, p, r.x() + 20, cy, name, c.f(13, True), t["text"], nw - 22)
     lane = QRectF(lx, r.y() + 3, lw, r.height() - 6)
     c.eng.box(p, lane, t["raised"] if (sel or hov) else t["surf"], t["accent"] if sel else t["border"], 2 if sel else 1, radius=3)
     frac = studio_frac(view, it)
@@ -740,10 +771,14 @@ def f_root(c, p, r, it, sel, hov, row):
         dim = t["muted"]
     x = r.x() + 8
     x += tx(c, p, x, cy, it["when"], f, dim) + 10
-    code = beg_kind(it["tag"]) if c.beg else "[%s]" % KIND_CODE.get(it["tag"], "GEN").lower()
-    if code:
-        x += tx(c, p, x, cy, code, c.mono(13, True), fg if sel else it["kc"]) + 10
-    who = type_word(c, it)
+    if c.beg:                   # one column of plain words, "Connecting" and "Website" as the others say (uns-C-R5-08)
+        bold = c.mono(13, True)
+        col = max(twid(T(w), bold) for w in list(KIND_WORD.values()) + ["Connecting", "Website"])
+        tx(c, p, x, cy, kind_of(c, it), bold, fg if sel else it["kc"], col + 4)
+        x += col + 12
+    else:
+        x += tx(c, p, x, cy, "[%s]" % KIND_CODE.get(it["tag"], "GEN").lower(), c.mono(13, True), fg if sel else it["kc"]) + 10
+    who = once(c, it) if "ev" in it else type_word(c, it)
     mark = ":" if "ev" in it else it.get("sep", "")          # no colon between a subject and its verb (lang-05)
     w1 = tx(c, p, x, cy, (qa.labelled(who) if mark == ":" else who + mark), c.mono(13, True), fg, 220) if who else -8
     tx(c, p, x + w1 + 8, cy, it["text_do"], f, fg, text_right(r, it) - x - w1 - 24)
@@ -763,7 +798,9 @@ def f_phosphor(c, p, r, it, sel, hov, row):
         kw = kind_of(c, it) if c.beg else kind_word(it["tag"])
         if kw:
             x += tx(c, p, x, cy, kw.upper(), c.mono(13, True), ac) + 12
-        tx(c, p, x, cy, beg_text(it) if c.beg else it["text"], f, t["text"], text_right(r, it) - x - 40)
+        who = once(c, it)
+        said = qa.labelled(who, it["text_do"]) if who and not website_row(it) else it["text_do"]
+        tx(c, p, x, cy, said, f, t["text"], text_right(r, it) - x - 40)
         return
     y1, y2 = r.y() + 13, r.y() + 32
     tx(c, p, r.x() + 10, y1, ">", c.mono(13, True), ac)
@@ -845,9 +882,9 @@ def head_feed(c, p, r, heads=("Who", "What happened"), view=None):
         if scope_words(c, r):                       # initials mean nothing to a beginner: the kind is a word on every row
             tx(c, p, gx + 14, cy, T("What kind, and who"), f, t["accent"])
         else:
-            for i, ln in enumerate(LANES):
+            for i, ln in enumerate(lanes_of(view)[0]):
                 tx(c, p, gx + i * lw + lw / 2, cy,
-                   kind_word(ln), c.mono(11), t["accent"], lw - 3, al="c")
+                   lane_word(view, ln), c.mono(11), t["accent"], lw - 3, al="c")
         c.eng.hline(p, r.x(), r.right(), r.bottom() - .5, t["accent"], 1, .6)
     elif st == "Blueprint":
         x = r.x() + 12
@@ -867,9 +904,9 @@ def head_feed(c, p, r, heads=("Who", "What happened"), view=None):
             tx(c, p, lx + 8, r.center().y(), T(heads[1]), c.f(12, True), t["muted"])
             return
         x = lx
-        for tag in ("device", "dns", "secure", "other", "alert"):      # the key to the pills' colours
+        for tag in lanes_of(view)[0]:                                  # the key to the pills' colours
             c.eng.box(p, QRectF(x, r.y() + 6, 6, 12), c.kc(tag), radius=3)
-            x += 12 + tx(c, p, x + 11, r.y() + 12, kind_word(tag), c.f(12), t["muted"]) + 14
+            x += 12 + tx(c, p, x + 11, r.y() + 12, lane_word(view, tag), c.f(12), t["muted"]) + 14
         dom = studio_domain(view)
         span = dom[1] - dom[0] if dom else STUDIO_SPAN
         fm = QtGui.QFontMetricsF(f)
@@ -1004,7 +1041,10 @@ class FeedList(PaintView):
             f_swiss(c, p, r, it, sel, hov, row,
                     r.y() < 1 or prev.get("digest") or str(prev.get("when", ""))[:5] != str(it.get("when", ""))[:5])
         else:
-            FEED_PAINT[k](c, p, r, it, sel, hov, row)
+            if k == "Scope":
+                f_scope(c, p, r, it, sel, hov, row, lanes_of(self))
+            else:
+                FEED_PAINT[k](c, p, r, it, sel, hov, row)
         if it.get("sev") in ("WARNING", "DANGER"):      # shape + tone, in its own column: never over the time
             x = r.right() - (PLAIN_MARK if k == "" else 26 if k == "Studio" else 34)
             c.eng.paint_sev(p, QRectF(x, r.center().y() - 8, 16, 16), it["sev"],
@@ -1102,8 +1142,9 @@ class CardList(PaintView):
 
     @property
     def snap_blank(self):
-        """Most a whole-card ending may leave empty under Sleek's security cards (else the next card runs under the edge)."""
-        return 64 if self.kind == "security" and self.key() == "Sleek" else 1 << 20
+        """Most a whole-card ending may leave empty under the security cards, in any look: past it the next card runs under
+        the edge, so a cut list is seen to go on (imp-C-R5-02, uns-B-R5-09)."""
+        return 56 if self.kind == "security" else 1 << 20
 
     def resizeEvent(self, ev):
         # the summary's height follows the list's height, and a list view keeps the heights it was first told
@@ -1134,6 +1175,11 @@ class CardList(PaintView):
         if self.win.height() < (1000 if self.key() == "Phosphor" else 760) and self.key() in cm.SRC_LOW:     # a short window (Phosphor: under four full records): two-line records
             low_ = cm.SRC_LOW[self.key()]
             return low_ + (cm.ADD_SUB_H if it.get("first_add") and self.key() in cm.ADD_SUB else 0)
+        if self.key() == "Blueprint" and self.viewport().width() > 100:
+            if it.get("kind") != "add":
+                return cm.blueprint_h(self.c(), it, self.viewport().width())
+            two = len(self.c().eng.wrap(T("Not connected").upper() + " \u00b7 " + it["gives"], self.c().mono(12), self.viewport().width() - 120, 2))
+            return 40 + 15 * two
         if it.get("kind") == "add":
             if self.key() == "Scope" and self.viewport().width() > 420:       # as tall as its words: "Read-only" was cut off
                 lines = len(self.c().eng.wrap(it["gives"], self.c().mono(12), self.viewport().width() - 8 - 320, 9))
@@ -1173,6 +1219,22 @@ class CardList(PaintView):
                 holder.setAutoFillBackground(False)
 
     def paint_item(self, c, p, r, it, sel, hov, row):
+        edge = self.viewport().height()
+        if self.kind != "security" or r.bottom() <= edge:
+            return self._paint_card(c, p, r, it, sel, hov, row)
+        whole = c.eng.text          # a card that runs under the edge: no line of it is drawn cut through
+
+        def text(p_, x, y, s_, f, *a, **k):
+            if y < edge < y + QtGui.QFontMetricsF(f).height():
+                return twid(s_, f)
+            return whole(p_, x, y, s_, f, *a, **k)
+        c.eng.text = text
+        try:
+            self._paint_card(c, p, r, it, sel, hov, row)
+        finally:
+            c.eng.text = whole
+
+    def _paint_card(self, c, p, r, it, sel, hov, row):
         cm = cards()
         k = self.key()
         if it.get("kind") == "hero":

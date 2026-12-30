@@ -3633,7 +3633,8 @@ def m4a_timeline_checks(win):
             fail(f"timeline: a Beginner's chart of an hour is titled {said!r}")
     skin = sys.modules["mw_qt_tabs_tools_skin"]
     c = skin.ctx(win)
-    if skin.type_word(c, {"ev": 1, "tag": "alert", "who": qa.T("Alert")}) or not skin.type_word(c, {"ev": 1, "tag": "dns", "who": qa.T("Website")}):
+    if skin.type_word(c, {"ev": 1, "tag": "alert", "who": qa.T("Alert")}) or skin.type_word(c, {"ev": 1, "tag": "dns", "who": qa.T("Website")}) \
+            or not skin.type_word(c, {"ev": 1, "tag": "other", "who": qa.T("Device")}):      # (a name lookup's plate already says "Website")
         fail("timeline: a Beginner's Type column repeats the Kind, or lost a Type that says more")
     win.set_beginner(False); pump(150)
 
@@ -6189,8 +6190,8 @@ def n6_time_axes(win):
         fail(f"Studio/feed: {dom[1] - dom[0]} s of lane and every mark in the last {100 * (1 - min(fr)):.0f} %")
     win.goto("timeline"); pump(700)
     h = win.tabs["timeline"].strip.height()
-    if (h - 44) / len(sk.LANES) < 18:
-        fail(f"Studio/1024/timeline: {(h - 44) / len(sk.LANES):.0f} px a lane")
+    if (h - 44) / len(sk.TL_LANES) < 18:
+        fail(f"Studio/1024/timeline: {(h - 44) / len(sk.TL_LANES):.0f} px a lane")
     n4_look(win, "Fiber", "Dark", [])
     win.goto("timeline"); pump(700)
     eng = qa.load_style_engine()
@@ -6418,7 +6419,7 @@ def q2_looks(win):
 def q2_security(win):
     """usr-beg-R3-01 / brutal +1 / usr-adv-R3-03 and the ruling: no greyed buttons on Security; Advanced has one
     sentence naming the three checks and one enabled button; Beginner has nothing of it."""
-    note = qa.T("The router port check (UPnP), the list of what MiniWireshark sent and the privacy summary are in the classic window.")
+    note = qa.T("The list of what MiniWireshark sent and the privacy summary are in the classic window.")
     for st, th, ux in q2_looks(win):
         for beg in (False, True):
             n4_look(win, st, th, ux, beg); win.resize(1024, 700); win.goto("security"); pump(500)
@@ -6775,6 +6776,256 @@ def s2_checks(win):
     for f in S2_CHECKS:
         if not os.environ.get("MW_S2_PICK") or f.__name__ in os.environ["MW_S2_PICK"].split(","):
             f(win)
+
+
+def u2_words(win):
+    """usr-beg-R4-02: the engine's DHCP rows begin with a symbol; the Beginner's words replace them all the same."""
+    n4_look(win, "Atlas", "Light", [], True); win.goto("feed"); pump(300)
+    feed = win.tabs["feed"]
+    real = [str(r[2]) for r in feed.rows] + [f"\U0001f50c {said} as \u201cdesk\u201d got 192.168.50.9 for 1 d 0 h" for said in mw.DHCP_MSG.values()]
+    seen = 0
+    for did in real:
+        plain = qa.split_emoji(did)[1]
+        if not plain.startswith(tuple(mw.DHCP_MSG.values())) or "as \u201c" not in did and " got " not in did:
+            continue
+        seen += 1
+        got = feed.shown(did)
+        if "as \u201c" in got or "offer\u201d" in got or "accepting the offer" in got or "confirmed got" in got:
+            fail(f"feed, Beginner: a DHCP row still reads {got!r}")
+    if not seen:
+        fail("feed: no DHCP row was judged")
+
+
+def u2_security(win):
+    """uxp-A-R5-01: a Beginner's finding to look at says what to do, and leads to the device where it is known."""
+    for beg in (True, False):
+        n4_look(win, "Signal / Voltage", "Light", [], beg); win.goto("security"); pump(900)
+        hot = [it for it in win.tabs["security"].text.pm.items if it.get("kind") == "card" and it["sev"] in ("warning", "danger")]
+        if not hot:
+            fail("security: the demo has no finding to judge")
+        for it in hot:
+            tag = f"security{' Beginner' if beg else ''}: {it['title']!r}"
+            if not any(x.startswith(qa.T("What to do:")) for x in it["body"]):
+                fail(f"{tag} gives no next step")
+            if "unencrypted" in it["key"].lower() and not it.get("device"):
+                fail(f"{tag} has no button to the device")
+
+
+def u2_blend(a, fg, bg):
+    f, b = QtGui.QColor(fg), QtGui.QColor(bg)
+    return QtGui.QColor(*(round(a * x + (1 - a) * y) for x, y in zip((f.red(), f.green(), f.blue()), (b.red(), b.green(), b.blue()))))
+
+
+def u2_timeline(win):
+    """usr-beg-R5-01: the Timeline's lanes are the ones that can fill; dvz-B-R5-02: its faintest and its alert marks are 3:1."""
+    import mw_qt_tabs_tools_skin as skin
+    import mw_qt_tabs_tools_time as tm
+    for st, th in (("Blueprint", "Light"), ("Studio", "Dark"), ("Fiber", "Dark"), ("Scope", "Dark")):
+        n4_look(win, st, th, []); win.resize(1440, 900); win.goto("timeline"); pump(900)
+        v = win.tabs["timeline"]
+        v.strip.grab()
+        d = v.strip.data
+        if d is None or len(d.lanes) != 3:
+            fail(f"{st}/timeline: {d and len(d.lanes)} lanes")
+        names = skin.lanes_of(v.tree)[0]
+        if names != ("device", "dns", "alert") or [skin.lane_word(v.tree, x) for x in names][1] != qa.T("Website"):
+            fail(f"{st}/timeline: the lanes are {names}")
+        if any(i["tag"] not in names for i in v.tree.pm.items):
+            fail(f"{st}/timeline: a row has no lane: {set(i['tag'] for i in v.tree.pm.items)}")
+        c = skin.ctx(win)
+        if st == "Studio":
+            segs, step = tm.studio_segments(d.plot[0], max(d.peak, 1))
+            if segs * step < d.peak:
+                fail(f"Studio/timeline: the columns stop at {segs * step}, the busiest slot has {d.peak}")
+        for tag in names:
+            ink = c.kc(tag) if st == "Studio" else c.t["danger"] if tag == "alert" else c.t["text"]
+            got = qa_contrast(u2_blend(tm.SHADES[0] if st == "Blueprint" and tag != "alert" else 1.0, ink, c.t["surf"]), QtGui.QColor(c.t["surf"]))
+            if got < 3:
+                fail(f"{st}/timeline: the {tag} marks are {got:.1f}:1")
+
+
+def u2_kind_column(win):
+    """fed-B-R5-01: Blueprint's Kind column holds its longest word whole for a Beginner, in this language."""
+    import mw_qt_tabs_tools_skin as skin
+    n4_look(win, "Blueprint", "Light", [], True); win.resize(1024, 700); win.goto("feed"); pump(400)
+    c = skin.ctx(win)
+    room = skin.blueprint_cols(c)[1][0] - 12
+    for x in ("Connecting", "Website", "Device", "Alert", "Not secure", "Lookup"):
+        if skin.twid(qa.T(x), c.mono(12, True)) > room:
+            fail(f"feed, Blueprint Beginner: {qa.T(x)!r} is cut in the Kind column ({room} px)")
+
+
+def u2_packets(win):
+    """sizes-R5-03: at 880x560 the panes are a tab line until a row is opened and four packets show; uns-B-R5-02: Fiber's
+    list has the page at 1440x900; uxp-C-R5-01: the fields' hint is never cut and asks for no packet that is not there."""
+    looks = [x for x in q2_looks(win)]
+    for st, th, ux in looks:
+        n4_look(win, st, th, ux); win.resize(880, 560); win.goto("packets"); pump(1500)
+        v = win.tabs["packets"]; t = v.table
+        v._open_panes(False); pump(300)
+        tag = f"{st or 'Legacy'}:{th}/880x560 packets"
+        rows = t.viewport().height() // max(1, t.rowHeight(0))
+        if rows < 4:
+            fail(f"{tag}: {rows} packet rows ({t.viewport().height()} px of {t.rowHeight(0)}; split {v.split.sizes()} view {v.height()} holder {v.split.y()} head {t.horizontalHeader().height() if t.horizontalHeader().isVisible() else 0}, tabs max {v.fr_tabs.maximumHeight()}, {t.viewportMargins().bottom()})")
+        if v.detail.visibleRegion().boundingRect().height() > 30:
+            fail(f"{tag}: the fields are open before a row is")
+        v.follow.setChecked(False); v.table.selectRow(v.model_.rowCount() - 1); v.table.clicked.emit(v.table.currentIndex()); pump(500)
+        if v.detail.visibleRegion().boundingRect().height() < 40:
+            fail(f"{tag}: opening a row shows no fields ({v.detail.visibleRegion().boundingRect().height()} px)")
+        v.follow.setChecked(True)
+    n4_look(win, "Fiber", "Dark", []); win.resize(1440, 900); win.goto("packets"); pump(1500)
+    t = win.tabs["packets"].table
+    if t.viewport().height() // t.rowHeight(0) < 12:
+        fail(f"packets, Fiber 1440x900: {t.viewport().height() // t.rowHeight(0)} rows")
+    n4_look(win, "Root", "Dark", []); win.resize(1024, 700); pump(300)
+    v = win.tabs["packets"]
+    v.table.selectionModel().clear(); v.detail.clear(); v._hint(); pump(300)
+    h = v.detail.hint
+    if h is None or not h.isVisible() or h.heightForWidth(h.width()) > h.height():
+        fail("packets, Root 1024: the fields' hint is missing or cut")
+
+
+def u2_once(win):
+    """usr-beg-22, uns-C-R5-08/11: a Timeline row says its kind once; Root's Beginner kinds are words in one column."""
+    for st, th in (("Atlas", "Light"), ("Fiber", "Dark"), ("Studio", "Dark"), ("Sleek", "Light"), ("Root", "Dark"), ("Phosphor", "Dark")):
+        for beg in (False, True):
+            n4_look(win, st, th, [], beg); win.resize(1440, 900); win.goto("timeline"); pump(700)
+            said = [str(x) for x in n6_painted(win.tabs["timeline"].tree)]
+            tag = f"{st}/timeline{' Beginner' if beg else ''}"
+            for x in said:
+                low = x.lower()
+                for word in (qa.T("Alert"), qa.T("Joined"), qa.T("Website")):
+                    if low.startswith(word.lower()) and low.count(word.lower()) > 1:
+                        fail(f"{tag}: {x!r}")
+            joins = [i for i in win.tabs["timeline"].tree.pm.items if "joined" in i["text_do"].lower()]
+            if qa.T("Joined") in said or qa.T("Joined") + ":" in said:
+                fail(f"{tag}: 'Joined' stands beside a sentence that says it ({len(joins)} rows)")
+        if st == "Root":
+            win.set_beginner(True); win.goto("feed"); pump(500)
+            said = n6_painted(win.tabs["feed"].tree)
+            if qa.T("Connecting") not in said:
+                fail("Root Beginner feed: a connecting row has no kind word")
+
+
+def u2_sources(win):
+    """fed-A-R5-02 / uxp-A-R5-04: what is connected carries a filled mark, what is not carries no radio-like ring;
+    hal-B-R5-03 / fed-C-R5-02: Blueprint and Phosphor show three of the four at 1024x700; uxp-B-R5-02: "Not connected"."""
+    for st, th in (("Sleek", "Light"), ("Atlas", "Light"), ("Swiss", "Light"), ("Blueprint", "Light"), ("Phosphor", "Dark")):
+        n4_look(win, st, th, []); win.resize(1024, 700); win.goto("sources"); pump(1200)
+        v = win.tabs["sources"]
+        said = [str(x) for x in n6_painted(v.tree)]
+        if st == "Blueprint" and (any(qa.T("RESERVED") in x for x in said) or not any(qa.T("Not connected").upper() in x for x in said)):
+            fail(f"sources, Blueprint: the empty rows do not say they are not connected: {said}")
+        if st in ("Blueprint", "Phosphor"):
+            vp = v.tree.viewport().rect()
+            seen = sum(1 for r in range(v.tree.pm.rowCount()) if vp.contains(v.tree.visualRect(v.tree.pm.index(r, 0))))
+            if seen < 3:
+                fail(f"sources, {st} 1024x700: {seen} whole records of {v.tree.pm.rowCount()}")
+
+
+def u2_labels(win):
+    """uxp-B-R5-01: a filter's label keeps its capital after Atlas; imp-B-R5-05: Blueprint captions it once;
+    fed-A-R5-03: Atlas puts no second label before "Filtrar: ..."."""
+    n4_look(win, "Atlas", "Light", []); win.resize(1440, 900); win.goto("timeline"); pump(500); win.goto("feed"); pump(500)
+    for st, th in (("Fiber", "Dark"), ("Scope", "Dark"), ("Studio", "Dark"), ("Blueprint", "Light")):
+        n4_look(win, st, th, [])
+        for name in ("timeline", "feed"):
+            win.goto(name); pump(600)
+            bar = win.tabs[name].bar
+            words = [x.text().strip() for x in bar.findChildren(QtWidgets.QLabel) if x.isVisible() and x.text().strip()]
+            low = [x for x in words if x[:1].islower()]
+            if low:
+                fail(f"{st}/{name}: a label starts in small letters: {low}")
+            if st == "Blueprint" and qa.T("Filter").upper() in words:
+                fail(f"Blueprint/{name}: the search cell has two labels: {words}")
+    n4_look(win, "Atlas", "Light", [])
+    was = mw.CURRENT_LOCALE
+    try:
+        mw.set_locale("es"); win.goto("devices"); pump(300)
+        bar = win.tabs["devices"].bar
+        bar._lk = None; bar.sync(); pump(400)
+        leads = [x.text() for x in bar.findChildren(QtWidgets.QLabel) if x.objectName() == "sblead" and x.isVisible()]
+        box = bar.findChild(QtWidgets.QLineEdit)
+        if box is not None and box.placeholderText().startswith("Filtrar:") and leads:
+            fail(f"devices, Atlas es: {leads} stands before {box.placeholderText()!r}")
+    finally:
+        mw.set_locale(was)
+
+
+def u2_cut(win):
+    """imp-C-R5-02 / uns-B-R5-09 / uns-A-R4-02: a Security list cut by the window leaves no blank band over 60 px."""
+    for st, th, ux in q2_looks(win):
+        for w, h in ((1024, 700), (1366, 768), (1440, 900)):
+            n4_look(win, st, th, ux); win.resize(w, h); win.goto("security"); pump(900)
+            v = win.tabs["security"].text
+            more = v.verticalScrollBar().maximum() > 0
+            blank = v.viewportMargins().bottom()
+            if more and blank > 60:
+                fail(f"security {st or 'Legacy'}:{th} {w}x{h}: {blank} px blank under a cut list")
+
+
+def u2_numbers(win):
+    """hal-A-R5-03: packet times carry the language's decimal mark; usr-adv-R5-03: with their unit;
+    lang-R5-02: the Details tree's generic words and units are in the screen's language."""
+    n4_look(win, "Sleek", "Light", []); win.resize(1440, 900); win.goto("packets"); pump(1500)
+    v = win.tabs["packets"]
+    v.follow.setChecked(False); v.table.selectRow(v.model_.rowCount() - 1); v.table.clicked.emit(v.table.currentIndex()); pump(700)
+    loc = v.model_.rows[-1]
+    mark = "," if qa.T("Frame") != "Frame" else "."
+    if v.ctx.time_zero() and mark not in v.time_text(loc):
+        fail(f"packets: time {v.time_text(loc)!r} without the decimal mark {mark!r}")
+    top = v.detail.topLevelItem(0)
+    words = [top.text(0)] + [top.child(i).text(k) for i in range(top.childCount()) for k in (0, 1)]
+    english = [w for w in words if mark == "," and ("bytes" in w or w in ("Frame length", "Link type") or w.startswith("Frame:"))]
+    if english:
+        fail(f"packets: English left in the fields: {english}")
+    v.follow.setChecked(True)
+
+
+def u2_help(win):
+    """hal-A-R5-02: Atlas shows the whole first page at 1024x700; uxp-C-R5-05: no bare SEE ALSO heading;
+    uxp-C-R5-06: Phosphor's questions stand 8 px apart."""
+    n4_look(win, "Atlas", "Light", []); win.resize(1024, 700); win.goto("help"); pump(2000)
+    v = win.tabs["help"]; t = v.text
+    if t.document().size().height() > t.viewport().height() + 4:
+        fail(f"help, Atlas 1024x700: {int(t.document().size().height())} px of words in {t.viewport().height()} px")
+    n4_look(win, "Root", "Dark", []); win.resize(1024, 700); pump(1500)
+    blk, see = v.text.document().begin(), qa.T("SEE ALSO")
+    while blk.isValid():
+        if blk.text().strip() == see:
+            fail("help, Root: SEE ALSO stands in a block of its own, a short page ends on it")
+        blk = blk.next()
+    n4_look(win, "Phosphor", "Dark", []); win.resize(1024, 700); pump(1500)
+    a, b = v.quick_cards[0], v.quick_cards[1]
+    gap = b.mapTo(v, QtCore.QPoint(0, 0)).y() - a.mapTo(v, QtCore.QPoint(0, a.height())).y()
+    if gap < 8:
+        fail(f"help, Phosphor 1024: the questions are {gap} px apart")
+
+
+def u2_sheet(win):
+    """uns-B-R2-05: Blueprint's short sheet names its panes and still shows six field rows; Swiss light has six too."""
+    for st in ("Blueprint", "Swiss"):
+        n4_look(win, st, "Light", []); win.resize(1024, 700); win.goto("packets"); pump(1800)
+        v = win.tabs["packets"]; v.follow.setChecked(False); v.table.selectRow(v.model_.rowCount() - 1); pump(500)
+        got = v.detail.viewport().height() // max(1, v.detail.sizeHintForRow(0))
+        if got < 6:
+            fail(f"packets, {st} 1024x700: {got} rows of fields, under six")
+        if st == "Blueprint" and not (v.fr_comb.title or v.fr_comb.legend):
+            fail("packets, Blueprint 1024x700: the panes have no title")
+        v.follow.setChecked(True)
+
+
+U2_CHECKS = [u2_sheet, u2_help, u2_numbers, u2_cut, u2_labels, u2_sources, u2_once, u2_words, u2_security, u2_timeline, u2_kind_column, u2_packets]
+
+
+def u2_checks(win):
+    """MW_U2_ONLY=1 (MW_U2_PICK=u2_x,u2_y narrows)."""
+    for f in U2_CHECKS:
+        if not os.environ.get("MW_U2_PICK") or f.__name__ in os.environ["MW_U2_PICK"].split(","):
+            try:
+                f(win)
+            except Exception as e:                   # noqa: BLE001
+                fail(f"{f.__name__} raised {e!r}")
 
 
 def n4_look(win, style, theme, ux, beg=False):
@@ -8817,7 +9068,7 @@ def u1_checks(win):
 
 def check(win):
     settle = int(float(os.environ.get("MW_SETTLE", "0")) * 1000)      # the demo's late device joins after 45 s
-    for key, group in (("P2", p2_checks), ("S2", s2_checks), ("Q2", q2_checks), ("N6", n6_checks), ("P1", p1_checks), ("O1", o1_checks),
+    for key, group in (("U2", u2_checks), ("P2", p2_checks), ("S2", s2_checks), ("Q2", q2_checks), ("N6", n6_checks), ("P1", p1_checks), ("O1", o1_checks),
                        ("U1", u1_checks), ("T1", t1_checks), ("S3", s3_checks), ("Q3", q3_checks), ("N7", n7_checks), ("S1", s1_checks), ("Q1", q1_checks), ("N5", n5_checks)):
         if os.environ.get(f"MW_{key}_ONLY"):
             pump(settle)
@@ -8978,6 +9229,7 @@ def check(win):
         s3_checks(win)
         t1_checks(win)
         u1_checks(win)
+        u2_checks(win)
         o1_checks(win)
         p1_checks(win)
         p2_checks(win)

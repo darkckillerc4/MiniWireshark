@@ -91,9 +91,9 @@ def toc_item(c, p, r, it, sel, hov, row):
             e.box(p, r.adjusted(8, 1, -8, -1), None, ink, 1.5)
         name(c, p, r.x() + 16, cy, text, c.mono(13, on), ink, r.width() - 28)
     elif st == "Studio":
-        e.dot(p, r.x() + 18, cy, 4, t["accent"] if on else t["border"])
-        if on:
+        if on:                                   # the lit row is the selection: no dot that says nothing (uns-B-R5-04)
             e.box(p, r.adjusted(4, 2, -4, -2), t["raised"], t["border"], 1, radius=3)
+            e.dot(p, r.x() + 18, cy, 4, t["accent"])
         name(c, p, r.x() + 34, cy, text, c.f(13, True), ink if on else t["muted"], r.width() - 44)
     elif st == "Swiss":
         if on:
@@ -275,6 +275,12 @@ class QuickCard(QtWidgets.QAbstractButton):
             return
         if h and h != self.height():
             self.setFixedHeight(h)
+        if h and self.form == "line" and self.win.style_name() == "Swiss":      # the column that holds them grows with them
+            box = self.parentWidget()
+            need = sum(q.maximumHeight() for q in self.peers)
+            if box.minimumHeight() != need:
+                box.setMinimumHeight(need)
+                box.updateGeometry()
 
     def resizeEvent(self, ev):
         super().resizeEvent(ev)

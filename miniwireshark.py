@@ -36707,6 +36707,7 @@ No packets yet ¦ Aucun paquet pour l'instant ¦ Aún no hay paquetes
 Packets appear here as they arrive. ¦ Les paquets apparaissent ici à leur arrivée. ¦ Los paquetes aparecen aquí a medida que llegan.
 Packet bytes ¦ Octets du paquet ¦ Bytes del paquete
 The packet's bytes appear here. ¦ Les octets du paquet apparaissent ici. ¦ Los bytes del paquete aparecen aquí.
+The packet's fields appear here. ¦ Les champs du paquet apparaissent ici. ¦ Los campos del paquete aparecen aquí.
 Latest first ¦ Plus récent d'abord ¦ Más reciente primero
 Date ¦ Date ¦ Fecha
 Entry ¦ Entrée ¦ Entrada
@@ -37135,6 +37136,55 @@ This computer or sender ¦ Cet ordinateur ou l'expéditeur ¦ Este equipo o el r
 Other device or receiver ¦ Autre appareil ou destinataire ¦ Otro dispositivo o destinatario
 What was said, and which way ¦ Ce qui a été dit, et dans quel sens ¦ Qué se dijo y en qué sentido
 bytes ¦ octets ¦ bytes
+broadcast ¦ diffusion ¦ difusión
+multicast ¦ multidiffusion ¦ multidifusión
+yes ¦ oui ¦ sí
+no ¦ non ¦ no
+not checked ¦ non vérifiée ¦ sin comprobar
+Frame ¦ Trame ¦ Trama
+Frame length ¦ Longueur de la trame ¦ Longitud de la trama
+Link type ¦ Type de liaison ¦ Tipo de enlace
+Hardware type ¦ Type de matériel ¦ Tipo de hardware
+Protocol type ¦ Type de protocole ¦ Tipo de protocolo
+Operation ¦ Opération ¦ Operación
+Sender MAC address ¦ Adresse MAC de l'émetteur ¦ Dirección MAC del emisor
+Sender IP address ¦ Adresse IP de l'émetteur ¦ Dirección IP del emisor
+Target MAC address ¦ Adresse MAC visée ¦ Dirección MAC de destino
+Target IP address ¦ Adresse IP visée ¦ Dirección IP de destino
+Header length ¦ Longueur de l'en-tête ¦ Longitud de la cabecera
+Differentiated services (priority marking) ¦ Services différenciés (priorité) ¦ Servicios diferenciados (prioridad)
+Total length ¦ Longueur totale ¦ Longitud total
+Identification ¦ Identification ¦ Identificación
+Don't fragment ¦ Ne pas fragmenter ¦ No fragmentar
+More fragments follow ¦ D'autres fragments suivent ¦ Siguen más fragmentos
+Fragment offset ¦ Position du fragment ¦ Posición del fragmento
+Time to live ¦ Durée de vie ¦ Tiempo de vida
+Header checksum ¦ Somme de contrôle de l'en-tête ¦ Suma de control de la cabecera
+Checksum check ¦ Vérification de la somme ¦ Comprobación de la suma
+Source address ¦ Adresse source ¦ Dirección de origen
+Destination address ¦ Adresse de destination ¦ Dirección de destino
+Options ¦ Options ¦ Opciones
+Traffic class (priority marking) ¦ Classe de trafic (priorité) ¦ Clase de tráfico (prioridad)
+Flow label ¦ Étiquette de flux ¦ Etiqueta de flujo
+Payload length ¦ Longueur des données ¦ Longitud de los datos
+Next header ¦ En-tête suivant ¦ Cabecera siguiente
+Hop limit ¦ Limite de sauts ¦ Límite de saltos
+Extension header ¦ En-tête d'extension ¦ Cabecera de extensión
+Fragment identification ¦ Identification du fragment ¦ Identificación del fragmento
+Source port ¦ Port source ¦ Puerto de origen
+Destination port ¦ Port de destination ¦ Puerto de destino
+Checksum ¦ Somme de contrôle ¦ Suma de control
+Sequence number ¦ Numéro de séquence ¦ Número de secuencia
+Acknowledgment number ¦ Numéro d'acquittement ¦ Número de confirmación
+Flags ¦ Indicateurs ¦ Indicadores
+Window ¦ Fenêtre ¦ Ventana
+Urgent pointer ¦ Pointeur urgent ¦ Puntero urgente
+Maximum segment size ¦ Taille maximale de segment ¦ Tamaño máximo de segmento
+Window scale ¦ Échelle de fenêtre ¦ Escala de ventana
+Selective acknowledgments allowed ¦ Acquittements sélectifs permis ¦ Confirmaciones selectivas permitidas
+Selective acknowledgment blocks ¦ Blocs d'acquittement sélectif ¦ Bloques de confirmación selectiva
+Timestamp value ¦ Valeur d'horodatage ¦ Valor de la marca de tiempo
+Timestamp echo reply ¦ Écho d'horodatage ¦ Eco de la marca de tiempo
 From > to ¦ De > vers ¦ De > a
 Each line is one row; the bar is its part of the whole. ¦ Chaque ligne est une ligne du tableau ; la barre est sa part du total. ¦ Cada línea es una fila; la barra es su parte del total.
 Click one for its details. ¦ Cliquez sur un appareil pour ses détails. ¦ Haga clic en uno para ver sus detalles.
@@ -37250,7 +37300,7 @@ Full bar = busiest site (contacted %d times). ¦ Barre pleine = site le plus con
 Busiest devices are larger and joined by a thicker line. ¦ Les appareils les plus actifs sont plus gros et reliés par un trait plus épais. ¦ Los dispositivos más activos son más grandes y se unen con una línea más gruesa.
 Go to newest ¦ Voir la dernière ¦ Ir a la última
 All severities ¦ Toutes gravités ¦ Toda gravedad
-The router port check (UPnP), the list of what MiniWireshark sent and the privacy summary are in the classic window. ¦ Le test des ports de la box (UPnP), la liste de ce que MiniWireshark a envoyé et le résumé de confidentialité sont dans la fenêtre classique. ¦ La comprobación de puertos del router (UPnP), la lista de lo que envió MiniWireshark y el resumen de privacidad están en la ventana clásica.
+The list of what MiniWireshark sent and the privacy summary are in the classic window. ¦ La liste de ce que MiniWireshark a envoyé et le résumé de confidentialité sont dans la fenêtre classique. ¦ La lista de lo que envió MiniWireshark y el resumen de privacidad están en la ventana clásica.
 Range: ¦ Période : ¦ Periodo:
 --lookups ¦ --recherches ¦ --consultas
 --left ¦ --partis ¦ --ausentes

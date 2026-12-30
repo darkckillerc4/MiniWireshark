@@ -148,7 +148,9 @@ class Summary(QtWidgets.QWidget):
         W, H = self.width(), self.height()
         d = v.shown_packet()
         if d is None:
-            tx(c, p, 4, H / 2, T("Select a packet in the list to see its fields."), c.f(14), t["muted"], W - 8)
+            lines = e.wrap(T("Select a packet in the list to see its fields."), c.f(14), W - 8, 3)      # whole (uxp-C-R5-01)
+            for k, ln in enumerate(lines):
+                tx(c, p, 4, H / 2 + (k - (len(lines) - 1) / 2) * 19, ln, c.f(14), t["muted"], W - 8)
             p.end()
             return
         two = sk().twid(arrow_text(v, d), c.f(16, True)) > W - 8
@@ -295,7 +297,7 @@ class Ticket(QtWidgets.QWidget):
             y += 50
         e.hline(p, 16, W - 24, y - 8, mu, 1, .6, dash=[3, 3])
         tx(c, p, 16, y + 12, T("Time").upper(), c.mono(12, True), mu)
-        tx(c, p, W - 28, y + 12, v.time_text(d), c.mono(14, True), ink, 160, "r")
+        tx(c, p, W - 28, y + 12, v.time_text(d) + (" s" if v.ctx.time_zero() else ""), c.mono(14, True), ink, 160, "r")
         p.end()
 
 

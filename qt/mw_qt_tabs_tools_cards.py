@@ -87,6 +87,7 @@ def plain_titles(secs):
     (uns-C-R4-06), and a warning titled "Other ..." points at nothing (usr-beg-R4-06)."""
     out = []
     for title, lines in secs:
+        key = title                                     # the core's own title: the next step and the device go by it
         heads = [i for i, (_x, ts) in enumerate(lines) if "fold_h" in ts]
         if title in ("Nothing to report", T("Nothing to report")) and heads:
             title = lines[heads[0]][0].strip()          # the card says one check (a Beginner's card has room for one)
@@ -96,7 +97,7 @@ def plain_titles(secs):
         elif title in ("Other unencrypted protocols", T("Other unencrypted protocols")) and \
                 sev_of({t for _x, ts in lines for t in ts}) in ("warning", "danger"):
             title = "A device sent data without encryption"
-        out.append([title, lines])
+        out.append([title, lines, key])
     return out
 
 
@@ -113,7 +114,7 @@ def parse(parts, beginner, marked=False):
             cur[1].append((text, tags))
     cards = []
     intro = {"What is this?", T("What is this?").strip()}     # the core writes its titles translated
-    for title, lines in (plain_titles(secs) if beginner else secs):
+    for title, lines, key in (plain_titles(secs) if beginner else [(t_, ln, t_) for t_, ln in secs]):
         if title in intro:
             continue
         tags = {t for _x, ts in lines for t in ts}
@@ -134,12 +135,12 @@ def parse(parts, beginner, marked=False):
             body.insert(0, gloss[:1].upper() + gloss[1:] + ".")
         if beginner:
             body = body[:1]
-        nxt = next((v for k, v in NEXT.items() if title in (k, T(k))), None)     # the core writes its titles translated
+        nxt = next((v for k, v in NEXT.items() if key in (k, T(k))), None)       # the core writes its titles translated
         if sev in ("warning", "danger") and nxt:       # a finding to look at says what to do about it (M-266)
             body.append(T("What to do:") + " " + T(nxt))
         if beginner and marked:                              # colour alone said which card was which (uxp-C-R4-03)
-            ti = "%s: %s" % (ti, word(sev).lower())      # plain words, no terminal brackets
-        cards.append(dict(kind="card", title=ti, raw=title, sev=sev, lead=lead,
+            ti = qa.labelled(ti, word(sev).lower())       # plain words, no terminal brackets; fr "Titre : mot" (uxp-C-R5-03)
+        cards.append(dict(kind="card", title=ti, raw=title, key=key, sev=sev, lead=lead,
                           body=body, a11y=qa.labelled(ti, f"{word(sev)}. {lead}"),
                           tip=" ".join([lead] + body)))
     cards.sort(key=lambda d: RANK[d["sev"]])
@@ -174,7 +175,7 @@ def fonts(c, sp):
 def shown_title(c, it):
     st = key_of(c)
     tt = it["title"]
-    tag = {"danger": "WARN", "warning": "WARN", "ok": " OK ", "info": "INFO"}[
+    tag = {"danger": T("WARN"), "warning": T("WARN"), "ok": " OK ", "info": "INFO"}[     # (lang-R5-03)
         it["sev"]]
     if c.beg and st in ("Root", "Phosphor"):        # Beginner: the title, not a log line or a finding code
         return tt.upper() if st == "Phosphor" else tt
@@ -273,6 +274,9 @@ def counted(n, label):
     """"2 worth a look": the Spanish verb agrees with the count (lang-R4-09)."""
     words = label.lower()
     return "%d %s" % (n, words if n == 1 else words.replace("merece un vistazo", "merecen un vistazo"))
+
+
+SWISS_NOTE = ("#8c8c8c", "#8a8a8a")      # "good to know" on the Swiss share bar (light, dark): grey, 3:1 on the page and on black
 
 
 def tally(n):
@@ -626,12 +630,16 @@ def hero(c, p, r, it, sel, hov, row):
     elif st == "Swiss":
         e.hline(p, r.x() + 8, r.right() - 8, r.y() + 2, t["text"], 3)
         total, x, full = max(1, sum(n.values())), r.x() + 16, min(640, r.width() - 32)
-        for k, fill in (("ok", t["text"]), ("warning", t["warn_dot"]), ("danger", t["danger"]), ("info", t["muted"])):
+        inks = (("ok", t["text"]), ("warning", t["warn_dot"]), ("danger", t["danger"]), ("info", SWISS_NOTE[bool(c.dark)]))
+        for k, fill in inks:                     # near-black beside near-black said nothing apart (dvz-A-R5-03)
             w = full * n[k] / total
             if w:
                 e.box(p, QRectF(x, r.y() + 18, max(2, w - 3), 12), fill)
             x += w
-        tx(c, p, r.x() + 16, r.y() + 50, tally(n), c.f(14), t["muted"], r.width() - 32)
+        x = r.x() + 16
+        for (k, fill), said_ in zip(inks, tally(n).split("  /  ")):      # the key shows each segment's own mark
+            e.box(p, QRectF(x, r.y() + 45, 10, 10), fill)
+            x += 16 + tx(c, p, x + 16, r.y() + 50, said_, c.f(14), t["muted"]) + 18
     elif st == "Root":
         tx(c, p, r.x() + 8, r.y() + 16, "" if c.beg else "$ mw-security --summary", c.mono(13), t["muted"])
         tx(c, p, r.x() + 8, r.y() + 34, tally(n), c.mono(13, True), t["text"], r.width() - 16)
@@ -796,6 +804,7 @@ def r_atlas(c, p, r, it, sel, hov, row):
     if sel:
         c.eng.box(p, r, t["select"])
     c.eng.hline(p, r.x() + 16, r.right() - 16, r.bottom() - .5, t["border"], 1, dash=[1, 3])
+    c.eng.dot(p, r.x() + 34, r.y() + 20, 8, src_status_col(c, it))
     f = c.serif(17, True)
     sk().tx(c, p, r.x() + 64, r.y() + 20, it["name"], f, t["text"], r.width() - 300)
     fi = c.serif(14)
@@ -872,6 +881,16 @@ def head_blueprint(c, p, r, labels=None):
         sk().tx(c, p, x + 10, cr.center().y(), lab.upper(), c.mono(12, True), ink, 200)
 
 
+def blueprint_h(c, it, width):
+    """A schedule row is as tall as its tallest cell, so four sources fit where two did (hal-B-R5-03)."""
+    xs = _bp_xs(0, width - 20)
+    w1, w2 = xs[2] - xs[1] - 20, xs[3] - xs[2] - 20
+    n = lambda s, f, w: len(c.eng.wrap(str(s), f, w, 2)) if s else 0      # noqa: E731
+    left = 16 * n(it["name"], c.mono(13, True), w1) + 15 * n(it["gives"], c.mono(12), w1)
+    mid = 16 * n(it["evidence"], c.mono(13), w2) + 15 * n(it["details"], c.mono(12), w2)
+    return max(56, 17 + max(left, mid) + 7 + 8)
+
+
 def r_blueprint(c, p, r, it, sel, hov, row):
     t = c.t
     ink = t["text"]
@@ -881,7 +900,7 @@ def r_blueprint(c, p, r, it, sel, hov, row):
     for x in xs[1:]:
         c.eng.vline(p, x, cr.y(), cr.bottom(), ink, 1, .5)
     f = c.mono(13)
-    sk().tx(c, p, xs[0] + 8, cr.center().y(), "S-%02d" % (row + 1), c.mono(12, True), ink)
+    sk().tx(c, p, xs[0] + 8, cr.y() + 17, "S-%02d" % (row + 1), c.mono(12, True), ink)
     w1, w2 = xs[2] - xs[1] - 20, xs[3] - xs[2] - 20
     n = lines_(c, p, xs[1] + 10, cr.y() + 17, it["name"], c.mono(13, True), ink, w1, 2, 16)
     lines_(c, p, xs[1] + 10, cr.y() + 20 + 18 * n + 4, it["gives"], c.mono(12), t["muted"], w1, 2, 15)
@@ -921,6 +940,7 @@ def r_swiss(c, p, r, it, sel, hov, row):
     t = c.t
     c.eng.hline(p, r.x() + 8, r.right() - 8, r.y() + 1, t["text"], 2 if row == 0 else 1, None if row == 0 else .4)
     x = r.x() + 100
+    c.eng.dot(p, r.x() + 34, r.y() + (22 if r.height() <= SRC_LOW["Swiss"] else 26), 9, src_status_col(c, it))
     if r.height() <= SRC_LOW["Swiss"]:              # a short window: the name, and under it what it gives and its state
         sk().tx(c, p, x, r.y() + 22, it["name"], c.f(17, True), t["text"], r.width() - 120)
         when = it["updated"] if it["updated"] not in ("", "\u2014") else ""
@@ -1020,7 +1040,6 @@ def add_row(c, p, r, it, sel, row):
         cr = r.adjusted(0, 6, 0, -6)
         _dash_box(c, p, cr, t["border"], 14)
         cx, cy = cr.x() + 46, cr.center().y()
-        e.dot(p, cx, cy, 16, t["surf"], ring=t["border"])
         sk().tx(c, p, cx + 40, cy - 14, n, c.f(17, True), t["text"], W - 200)
         sk().tx(c, p, cx + 40, cy + 12, why, c.f(14), mu, W - 200)
     elif st == "Signal / Voltage":
@@ -1033,7 +1052,6 @@ def add_row(c, p, r, it, sel, row):
         _flap_text(c, p, rest, why, c.f(13), mu)
     elif st == "Atlas":
         e.hline(p, x + 16, x + W - 16, r.bottom() - .5, t["border"], 1, dash=[1, 3])
-        e.dot(p, x + 34, r.y() + 20, 7, t["bg"], ring=t["border"])
         sk().tx(c, p, x + 64, r.y() + 20, n, c.serif(17, True), t["text"], W - 300)      # the same name as an occupied row; no "vacant", no italic placeholder
         fi = c.serif(14)
         fi.setItalic(True)
@@ -1052,34 +1070,31 @@ def add_row(c, p, r, it, sel, row):
     elif st == "Fiber":
         cr = QRectF(x + 4, r.y() + 8, W - 56, r.height() - 16)
         _dash_box(c, p, cr, t["border"], 12)
-        e.dot(p, cr.x() + 30, r.center().y(), 7, t["surf"], ring=t["border"])
         sk().tx(c, p, cr.x() + 56, cr.y() + 28, n, c.f(16, True), t["text"], cr.width() - 90)
         for j, ln in enumerate(e.wrap(why, c.f(13), cr.width() - 76, 2)):
             sk().tx(c, p, cr.x() + 56, cr.y() + 52 + j * 17, ln, c.f(13), mu, cr.width() - 76)
     elif st == "Blueprint":
         cr = r.adjusted(10, 0, -10, 0)
         e.box(p, cr, None, mu, 1)
-        sk().tx(c, p, cr.x() + 8, cr.center().y(), "S-%02d" % (row + 1), c.mono(12, True), mu)
-        _dash_box(c, p, QRectF(cr.x() + 58, cr.y() + 8, cr.width() - 68, cr.height() - 16), mu)
-        sk().tx(c, p, cr.x() + 72, cr.y() + 24, n, c.mono(13, True), t["text"], cr.width() - 100)
-        sk().tx(c, p, cr.x() + 72, cr.y() + 48, T("RESERVED") + " \u00b7 " + why, c.mono(12), mu, cr.width() - 100)
+        sk().tx(c, p, cr.x() + 8, cr.y() + 19, "S-%02d" % (row + 1), c.mono(12, True), mu)
+        _dash_box(c, p, QRectF(cr.x() + 58, cr.y() + 6, cr.width() - 68, cr.height() - 12), mu)
+        sk().tx(c, p, cr.x() + 72, cr.y() + 19, n, c.mono(13, True), t["text"], cr.width() - 100)
+        for j, ln in enumerate(e.wrap(T("Not connected").upper() + " \u00b7 " + why, c.mono(12), cr.width() - 100, 2)):
+            sk().tx(c, p, cr.x() + 72, cr.y() + 37 + j * 15, ln, c.mono(12), mu, cr.width() - 100)
     elif st == "Studio":
         cr = r.adjusted(0, 4, 0, -4)
         _dash_box(c, p, cr, t["border"], 6)
-        e.dot(p, cr.x() + 32, cr.center().y(), 10, t["bg"], ring=t["border"])
         sk().tx(c, p, cr.x() + 64, cr.y() + 18, n, c.f(15, True), mu, cr.width() - 270)
         for j, ln in enumerate(e.wrap(why, c.f(13), cr.width() - 270, 2)):
             sk().tx(c, p, cr.x() + 64, cr.y() + 40 + j * 16, ln, c.f(13), mu, cr.width() - 270)
         sk().tx(c, p, cr.right() - 108, cr.center().y(), it["status"].upper(), c.f(12, True), mu, 176, "c")
     elif st == "Swiss" and r.height() <= SRC_LOW["Swiss"]:
         e.hline(p, x + 8, x + W - 8, r.y() + 1, t["text"], 1, .4)
-        e.dot(p, x + 34, r.center().y(), 11, t["bg"], ring=t["border"])
         sk().tx(c, p, x + 100, r.y() + 22, n, c.f(17, True), t["text"], W - 120)
         sk().tx(c, p, x + 100, r.y() + 46, why, c.f(13), mu, W - 120)
 
     elif st == "Swiss":
         e.hline(p, x + 8, x + W - 8, r.y() + 1, t["text"], 1, .4)
-        e.dot(p, x + 34, r.y() + 30, 13, t["bg"], ring=t["border"])
         sk().tx(c, p, x + 100, r.y() + 20, n, c.f(19, True), t["text"], W - 120)
         for i, ln in enumerate(e.wrap(why, c.f(14), W - 120, 2)):
             sk().tx(c, p, x + 100, r.y() + 47 + i * 20, ln, c.f(14), mu, W - 120)
@@ -1095,9 +1110,10 @@ def add_row(c, p, r, it, sel, row):
         tw = min(cr.width() - 220, sk().twid(title, f))
         e.box(p, QRectF(cr.x() + 14, cr.y() - 8, tw + 4, 16), t["bg"])
         sk().tx(c, p, cr.x() + 16, cr.y(), title, f, mu, tw)
-        sk().tx(c, p, cr.x() + 20, cr.y() + (26 if r.height() <= SRC_LOW["Phosphor"] else 34), why, c.mono(12), t["text"], cr.width() - 40)
-        low_ = r.height() <= SRC_LOW["Phosphor"]
-        sk().tx(c, p, cr.x() + 20, cr.y() + (45 if low_ else 56), T("Status:").lower() + " " + it["status"], c.mono(12), mu, cr.width() - 40)
+        y = cr.y() + (19 if r.height() <= SRC_LOW["Phosphor"] else 28)      # the same lines and key column as the boxes above (imp-C-R5-01)
+        sk().tx(c, p, cr.x() + 20, y, why, c.mono(12), t["text"], cr.width() - 40)
+        sk().tx(c, p, cr.x() + 20, y + 20, qa.labelled(T("Status").lower()), c.mono(12), t["muted"], 120)
+        sk().tx(c, p, cr.x() + 150, y + 20, it["status"], c.mono(12), t["text"], cr.width() - 170)
     else:                                   # Classic's table: a row like the others, under the same columns (uns-C-R4-05)
         cols = {k: (x + (cx if cx > 1 else cx * W), W * cw) for cx, k, cw in PLAIN_COLS}
         for k, said, wide in (("name", n, 0), ("gives", why, cols["evidence"][1]), ("status", it["status"], 0)):
@@ -1152,6 +1168,7 @@ class CardFrame(QtWidgets.QWidget):
         self.restyle()
 
     tight = False         # a short window: no blank band between the title and the first row
+    legend = ""           # a short plate's name, set into its top rule (no line of its own)
     SW_HEAD = 30          # Swiss: a section title is 14 px bold over a 1 px rule, never a display heading
 
     def _title_arg(self, c):
@@ -1180,6 +1197,11 @@ class CardFrame(QtWidgets.QWidget):
                                 self._title_arg(c), dark=c.dark)
         if self._title_arg(c) is None and self.title:
             sk().tx(c, p, cont.x(), cont.y() + 12, self.title, c.f(14, True), c.t["text"], cont.width())
+        if self.legend:
+            f = c.f(12, True)
+            w = sk().twid(self.legend, f) + 12
+            p.fillRect(QRectF(14, 4, w, 16), QtGui.QColor(c.t["bg"]))
+            sk().tx(c, p, 20, 12, self.legend, f, c.t["text"], w)
         if c.st == "Phosphor" and self.title:   # the legend sits on the frame: clear a gap behind it, as the record legends have
             e = c.eng
             f = e.font(c.st, e.T12, role="mono")

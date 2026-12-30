@@ -441,17 +441,18 @@ class StyleBar(QtWidgets.QWidget):
                 stack = k in CAPTION_STACK
                 lab.setVisible(not stack)
                 lab.setText(self._cap_text(orig, k))
-            if role == "filter" and k == "Atlas" and hasattr(w, "field_label"):     # one case for every label (fed-A-R4-04)
-                lab = w.field_label
+            if role == "filter" and hasattr(w, "field_label"):     # Atlas writes it small (fed-A-R4-04); every other look as written:
+                lab = w.field_label                                 # the small letters stayed after Atlas ("search:", uxp-B-R5-01)
                 lab._orig = getattr(lab, "_orig", lab.text())
-                lab.setText(self._cap_text(lab._orig, k))
+                lab.setText(self._cap_text(lab._orig, k) if k == "Atlas" else lab._orig)
+                lab.setVisible(k != "Blueprint")
             cap = it["cap"].rstrip(":： ") if role == "choice" else ""
             if role == "toggle" and k in CAPTION_STACK and frame:
                 cap = ""
             if role == "filter" and k == "Scope":
                 cap = "" if it["cap"] else T("Filter")            # one label, left of the field
-            if role == "filter" and k in CAPTION_STACK:
-                cap = T("Filter") if k != "Studio" else ""        # Studio: the field's own placeholder says what it is: one row
+            if role == "filter" and k in CAPTION_STACK:      # one label a cell: the field's own word is the caption (imp-B-R5-05)
+                cap = "" if k == "Studio" else (it["cap"].rstrip(":\uff1a ") or T("Filter"))
             if role == "toggle" and k == "Blueprint":
                 pause = getattr(w, "short", "") in ("Pause", T("Pause"))       # "SHOW: Pause" says nothing (uxp-B-R3-01)
                 cap = " " if said_show or pause else T("Show")          # one caption over the switches, not "SHOW" twice (uxp-B-08)
@@ -608,6 +609,10 @@ class StyleBar(QtWidgets.QWidget):
             tight(True)
         elif self.rows() == 2:          # one button alone on row 2 (sizes-R3-06): closer gaps may bring it back up
             tight(True)
+            if self.rows() != 1 and look()[1] == "Scope":     # Scope's brackets are wide: captions over their choices make one line
+                stack(True)                                   # where Sort and More stood alone on a second (fed-B-R5-04)
+                if self.rows() != 1:
+                    stack(False)
             if self.rows() != 1:
                 tight(False)
 
@@ -635,7 +640,9 @@ class StyleBar(QtWidgets.QWidget):
             said = tuple(T(x) for x in ("Find", "Filter", "Search"))
             if k == "Phosphor" and any(i["role"] == "filter" and i["cap"] for i in self.items):
                 return ""                                 # "FIND> Search:" (lang-R2-04)
-            if k == "Atlas" and any(str(getattr(h, "placeholderText", str)()).startswith(said) for h in hints):
+            own = [str(getattr(h, "placeholderText", str)()) for h in hints]
+            said_here = any(x.startswith(said) or ":" in x[:14] for x in own)      # "Filtrar: ..." says it too (fed-A-R5-03)
+            if k == "Atlas" and said_here:
                 return ""                                 # "Find — Find" (uxp-A-R3-04)
             if k == "Signal" and any(i["role"] == "filter" and (i["cap"] or str(getattr(h, "placeholderText", str)()).startswith(said))
                                      for i, h in zip([i for i in self.items if i["role"] == "filter"], hints)):
@@ -713,7 +720,7 @@ def bar_qss(t, k, eng):
         return base + (
             "QLineEdit{background:transparent;border:none;border-radius:0;padding:1px 2px;font-family:%s;min-height:22px;}"
             "QComboBox{background:transparent;border:none;border-radius:0;padding:0 2px;font-family:%s;}"
-            "QPushButton{background:transparent;border:1px solid %s;border-radius:0;padding:5px 10px;margin-left:8px;font-family:%s;}"
+            "QPushButton{background:transparent;border:1px solid %s;border-radius:0;padding:5px 10px;font-family:%s;}"
             "QLabel#sbcap{font-family:%s;font-size:12px;color:%s;}" % (mono, mono, text, mono, mono, acc)) + dis
     if k == "Studio":
         return base + (
