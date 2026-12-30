@@ -449,6 +449,8 @@ def folio_checks(win, tag, name):
     version after REV, a 1:1 scale and a running time)."""
     import re
     f = win.view_folio(name)
+    if win.style_name() == "Scope":      # ruled: "CH7" is the channel, written the same in the navigation (RULINGS, page numerals)
+        f = re.sub(r"\bCH\d+\b", "", f)
     if re.search(r"\d", f):
         fail(f"{tag}: {name}: folio {f!r} reads as a number")
     if win.current_name() == name:
@@ -456,6 +458,8 @@ def folio_checks(win, tag, name):
         shown = re.sub(r"((?:REV|%s)\s*\S+|1:1|\d+:\d+:\d+|\d+:\d+)" % rev,
                        "", win.page_folio.text())
         shown = re.sub(r"<[^>]*>", "", shown)
+        if win.style_name() == "Scope":
+            shown = re.sub(r"\bCH\d+\b", "", shown)
         if re.search(r"\d", shown):
             fail(f"{tag}: {name}: page folio {win.page_folio.text()!r} "
                  f"reads as a number")

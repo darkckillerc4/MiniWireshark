@@ -1219,8 +1219,9 @@ class DetailTree(QtWidgets.QTreeWidget):
 
     def chrome(self):
         """What the frame and header really take: frameWidth() says 2 where the look's sheet draws 1 (Swiss), and the row
-        under the last whole one was cut by those 2 px (from where the viewport stands, not its height, which lags a resize)."""
-        return self.viewport().y() + self.viewport().x() + self.viewportMargins().bottom()
+        under the last whole one was cut by those 2 px (from where the viewport stands at the side: its top and height lag a
+        header that was just hidden, and one frame of the pane ended 4 px into a row)."""
+        return 2 * self.viewport().x() + self.viewportMargins().bottom() + (0 if self.header().isHidden() else self.header().height())
 
     def updateGeometries(self):
         super().updateGeometries()      # (also when the header comes or goes: the cap was for the other frame)

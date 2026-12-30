@@ -138,7 +138,7 @@ def parse(parts, beginner, marked=False):
         if sev in ("warning", "danger") and nxt:       # a finding to look at says what to do about it (M-266)
             body.append(T("What to do:") + " " + T(nxt))
         if beginner and marked:                              # colour alone said which card was which (uxp-C-R4-03)
-            ti = "%s [%s]" % (ti, word(sev).lower())
+            ti = "%s: %s" % (ti, word(sev).lower())      # plain words, no terminal brackets
         cards.append(dict(kind="card", title=ti, raw=title, sev=sev, lead=lead,
                           body=body, a11y=qa.labelled(ti, f"{word(sev)}. {lead}"),
                           tip=" ".join([lead] + body)))
