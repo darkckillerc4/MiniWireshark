@@ -870,14 +870,14 @@ class RowsView(QtTab):
         super().resizeEvent(ev)
         if getattr(self, "frame", None):
             self.frame.setGeometry(self.rect()); self.frame.raise_()
-        if ev.oldSize().width() != ev.size().width():
+        if ev.oldSize().width() != ev.size().width() or (ev.oldSize().height() < 440) != (ev.size().height() < 440):
             self._sheet(look()[1])
         if look()[1] == "Blueprint" and getattr(self, "foot", None):     # a very short page: the list before the title block
             self.foot.setVisible(self.has_rows and self.height() >= 420)
 
     def _sheet(self, k):
         """Blueprint draws its page as a bordered sheet: inset the content, show the frame."""
-        on = k == "Blueprint"
+        on = k == "Blueprint" and not 0 < self.height() < 440          # a very short page: the rows take the frame's room
         wide = 0                  # Swiss's measured lists stop at 1216 px: so do their sheet and share band (imp-A-R3-04)
         if k == "Swiss" and self.kind in ("device", "remote"):
             wide = max(0, self.width() - 1232)
@@ -955,6 +955,10 @@ class RowsView(QtTab):
                     rh = self._fill_rows(spec, n)          # it scrolls: whole rows only, as in the other looks
             elif n and spec.h >= 60:
                 rh = self._fill_rows(spec, n)
+            if self.window().height() < 640:       # sizes-R4-07: at the smallest window the data keeps four rows
+                rh = min(rh, {("Blueprint", "device"): 43, ("Studio", "website"): 46}.get((look()[1], self.kind), 52))
+            if look()[1] == "Studio" and self.kind == "website":
+                self.cols.setVisible(self.window().height() >= 640)      # its line about the meters: a row instead
             size = QtCore.QSize(vw, rh)
             self.list.setViewMode(QtWidgets.QListView.ListMode)
             self.list.setFlow(QtWidgets.QListView.TopToBottom)

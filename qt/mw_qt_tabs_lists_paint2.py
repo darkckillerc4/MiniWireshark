@@ -262,6 +262,17 @@ def studio_website(p, r, d, i, vmax, sel, t, dark, st):
     _plate(p, x, y, w, h, sel, t, st)
     nm, _s, tail = d["name"].partition(" \u00b7 ")
     lw = min(360, w * .34)
+    if h < 60:                                     # the smallest window: one short strip, site over who used it
+        who = d.get("ip", "")
+        put(p, x + 16, y + 4, nm, e.font(st, 14, True), t["text"], "l", lw - 16, raw=True)
+        put(p, x + 16, y + 22, (e.T_("Used by") + " " + who) if who and who != "\u2014" else "", e.font(st, 11), t["muted"], "l", lw - 16, raw=True)
+        nf = e.num_font(st, 13, True)
+        x0, x1 = x + lw + 16, x + w - 130
+        n = max(8, int((x1 - x0) // 17))
+        L.segs(p, x0, y + h / 2 - 7, x1 - x0, 14, n, n * L.part_of(total(d), vmax), t["accent"], e.C(t["muted"], .22), 3, 2)
+        said = e.T_("Not encrypted") if not d["active"] else L.visits(d.get("req", 0)) if d.get("req") is not None else d.get("big", "")
+        put(p, x + w - 12, y + h / 2 - 9, said, nf, t["warn"] if not d["active"] else t["text"], "r", 112, raw=True)
+        return
     put(p, x + 16, y + 16, nm, e.font(st, 16, True), t["text"], "l", lw - 16, raw=True)
     who = d.get("ip", "")
     sub = (e.T_("Used by") + " " + who) if who and who != "\u2014" else ""

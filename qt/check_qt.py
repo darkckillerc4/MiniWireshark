@@ -7425,7 +7425,21 @@ def s3_health_words(win):
                 fail("Signal/health: the check column is headed with the chip's word")
 
 
-S3_CHECKS = [s3_alerts_need, s3_devices, s3_words_apart, s3_share_key, s3_map_words, s3_alerts_form, s3_health_words]
+def s3_small_rows(win):
+    """sizes-R4-07: at 880x560 Devices and Websites show at least four rows where they have them, in every list look."""
+    for style, theme in (("Blueprint", "Light"), ("Studio", "Dark"), ("Fiber", "Dark"), ("Sleek", "Light")):
+        n4_look(win, style, theme, [])
+        for view in ("devices", "websites"):
+            if view == "devices" and style == "Studio" or view == "websites" and style == "Sleek":
+                continue                          # tiles: every device in one rack; website cards are as tall as their words
+            win.resize(880, 560); win.goto("dash"); pump(100); win.goto(view); pump(700); win.resize(880, 560); pump(400)
+            v = win.tabs[view]
+            whole = sum(1 for i in range(v.items.rowCount()) if v.list.visualRect(v.items.index(i, 0)).bottom() <= v.list.viewport().height())
+            if whole < min(4, v.items.rowCount()):
+                fail(f"{style}/880x560/{view}: {whole} of {v.items.rowCount()} rows are on the first screen")
+
+
+S3_CHECKS = [s3_small_rows, s3_alerts_need, s3_devices, s3_words_apart, s3_share_key, s3_map_words, s3_alerts_form, s3_health_words]
 
 
 def s3_checks(win):
