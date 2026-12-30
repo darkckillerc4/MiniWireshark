@@ -1921,7 +1921,7 @@ class PacketsView(QtTab):
                 or sp.orientation() != Qt.Vertical or not t.isVisible() or getattr(self, "_tiny_now", False):
             return
         rail = self._mode == "rail" and not self._tier_now       # Fiber, tall: the list is the page; four field rows (uns-B-R5-02)
-        short = 6 * max(t.base_rh, 20) - t.viewport().height() - t.viewportMargins().bottom()
+        short = 6 * max(t.base_rh, 20) + (6 if self._mode == "type" else 0) - t.viewport().height() - t.viewportMargins().bottom()
         sizes = sp.sizes()
         own = next((i for i in range(sp.count()) if sp.widget(i).isAncestorOf(t)), None)
         if short <= 0 and self.detail.isVisible() and self.detail.model().rowCount():      # the list has rows to spare: the fields
@@ -2455,6 +2455,8 @@ class PacketsView(QtTab):
             base = 24                          # Blueprint: at least 12 rows of the schedule at 1440x900 (M-117)
         if mode == "type" and not self.win.beginner_mode:
             base = 30                          # Advanced Swiss: compact one-line rows (a pro scans a capture), see type_compact
+            if getattr(self, "_tier_now", "") == "short":
+                base = 24                      # six packets at 1024x700, in every language
         self.dl_type.ROW = base if mode == "type" else self.dl_type.ROW
         # Sleek's list stands in a card: a second frame inside it was a box in a box (imp-A-04)
         t.setStyleSheet("QTableView { border:0; }" if mode == "mail" else "")
