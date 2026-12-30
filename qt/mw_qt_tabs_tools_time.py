@@ -264,7 +264,7 @@ def ch_fiber(c, p, r, d, T):
         x = plot.x() + (i + .5) * bw
         rad = bead_r(plot, n, peak)
         col = t["danger"] if b[2] else t["warn_dot"] if b[1] else t["accent"]
-        c.eng.dot(p, x, mid, int(2 * rad), col, ring=t["bg"], a=1)
+        c.eng.dot(p, x, mid, rad, col, ring=t["bg"], a=1)
         if b[1] or b[2]:
             d.marks.append((i, mid - rad - 3))
     if d.top >= 0:                       # the busiest slot says its count; the others are read against it
