@@ -445,12 +445,14 @@ def sleek_website(p, r, d, i, vmax, sel, t, dark, st):
     nm, _s, tail = name.partition("  \u00b7 ")
     if tail and tw(name, fn) > w - 16 - size_w - 28:         # "site.example" whole; its "2 addresses" opens line two
         name, line = nm, tail + " \u00b7 " + line
-    said = e.wrap(who_fit(line, f, 2 * (w - 32) - 60), f, w - 32, 2)          # who used it, on two lines
-    top = y + max(16, (h - (22 + 18 * len(said) + 16)) / 2)
+    low = h < 88                                             # a short card: one line of who used it, no spare room
+    n_ = 1 if low else 2
+    said = e.wrap(who_fit(line, f, n_ * (w - 32) - 60 * (n_ - 1)), f, w - 32, n_)          # who used it, on two lines
+    top = y + max(5 if low else 16, (h - (22 + 18 * len(said) + (6 if low else 16))) / 2)
     put(p, x + 16, top, name, fn, t["text"], w=w - 16 - size_w - 28)
     for k, part in enumerate(said):
         put(p, x + 16, top + 22 + 18 * k, part, f, t["muted"], w=w - 32)
-    by = top + 22 + 18 * len(said) + 10
+    by = top + 22 + 18 * len(said) + (2 if low else 10)
     e.box(p, QRectF(x + 16, by, w - 32, 4), t["border"], radius=2)
     e.box(p, QRectF(x + 16, by, max(4, (w - 32) * share(d, vmax)), 4), t["s1"], radius=2)
     if not d["active"]:
@@ -538,6 +540,16 @@ def signal_cols(kind, hide=()):
     return cols, fr
 
 
+def fit_address(cols, fr, total_w, longest, f):
+    """An address is whole or it names nothing: it takes its room from Kind, which has words to spare (sizes-R5-04)."""
+    ids = [c[0] for c in cols]
+    if longest and "addr" in ids and "kind" in ids:
+        short = tw(longest, f) + 14 - fr[ids.index("addr")] * total_w
+        if short > 0:
+            fr[ids.index("addr")] += short / total_w; fr[ids.index("kind")] -= short / total_w
+    return fr
+
+
 def signal_lead(kind, d):
     """The "#" column's room: only where the rows are numbered (hosts are not; nor connections listed by time)."""
     return 44 if kind != "remote" and rank_no(d, 0) else 0
@@ -559,6 +571,7 @@ def signal_row(kind):
         if lead:
             put(p, r.x() + x0, y, rank_no(d, i), f, t["accent"] if sel else t["muted"])
         cols, fr = signal_cols(kind, d.get("_hide", ()))
+        fr = fit_address(cols, fr, w - 2 * x0 - lead, d.get("_longip", ""), fm)
         for n, ((cid, _l, al), (cx, cw)) in enumerate(zip(cols, widths(fr, w - 2 * x0 - lead))):
             s, raw = val(d, kind, cid)
             xx = r.x() + x0 + lead + (cx if al == "l" else cx + cw - 12)
@@ -598,6 +611,7 @@ def signal_head(p, w, h, ctx):
     f = e.font(st, 12, True, role="mono")
     rows = ctx["rows"]; lead = signal_lead(kind, rows[0] if rows else {})
     cols, fr = signal_cols(kind, rows[0].get("_hide", ()) if rows else ())
+    fr = fit_address(cols, fr, w - 32 - lead, rows[0].get("_longip", "") if rows else "", e.font(st, 13, role="mono"))
     for (cid, lab, al), (cx, cw) in zip(cols, widths(fr, w - 32 - lead)):
         lab = e.T_(ctx["words"].get(cid, lab))
         x = 16 + lead + (cx if al == "l" else cx + cw - 12)

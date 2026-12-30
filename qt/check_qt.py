@@ -8705,7 +8705,30 @@ def u3_below(win):
                     fail(f"{tag}: nothing says the list goes on")
 
 
-U3_CHECKS = [u3_alerts_sheet, u3_marks, u3_map, u3_hosts, u3_below]
+def u3_small_lists(win):
+    """sizes-R5-04: Signal's addresses are whole at 880x560 and its search hint fits; sizes-R5-09: Sleek shows four
+    sites there."""
+    for lang in u3_langs(win):
+        for theme in ("Light", "Dark"):
+            n4_look(win, "Signal / Voltage", theme, [])
+            win.resize(880, 560); win.goto("dash"); pump(60); win.goto("devices"); pump(600)
+            v = win.tabs["devices"]
+            said = [w_ for _x, w_ in u3_texts(v.list.viewport())]
+            cut = [w_ for w_ in said if w_.startswith("192.168.") and "\u2026" in w_]
+            if cut:
+                fail(f"Signal/{theme}/{lang}/880x560/devices: an address is cut: {cut[0]!r}")
+            if v.q.fontMetrics().horizontalAdvance(v.q.placeholderText()) + 16 > v.q.width():
+                fail(f"Signal/{theme}/{lang}/880x560/devices: the search hint {v.q.placeholderText()!r} is cut")
+        n4_look(win, "Sleek", "Light", [])
+        win.resize(880, 560); win.goto("dash"); pump(60); win.goto("websites"); pump(600)
+        v = win.tabs["websites"]
+        vp = v.list.viewport().rect()
+        n = sum(1 for i in range(v.items.rowCount()) if vp.contains(v.list.visualRect(v.items.index(i, 0)).adjusted(0, 4, 0, -4)))
+        if n < 4:
+            fail(f"Sleek/{lang}/880x560/websites: {n} sites on the first screen")
+
+
+U3_CHECKS = [u3_alerts_sheet, u3_marks, u3_map, u3_hosts, u3_below, u3_small_lists]
 
 
 def u3_checks(win):

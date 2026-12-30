@@ -935,6 +935,8 @@ class RowsView(QtTab):
                 if -(-n_ // cols) > k_ >= 1 and full - k_ * spec.h >= 60:      # no blank under a list that scrolls: one more row of
                     t_ = int((full - 4) // (k_ + 1))                            # slightly lower cards, else these share the room
                     th = t_ if t_ >= 110 else int((full - 4) // k_)
+                if self.window().height() < 640:       # sizes-R5-09: short cards, so two rows of sites show
+                    th = int(max(72, min(spec.h, (full - 4) // 2)))
             size = QtCore.QSize(cw, th)
             self.list.setViewMode(QtWidgets.QListView.IconMode)
             self.list.setFlow(QtWidgets.QListView.LeftToRight)
@@ -1001,9 +1003,11 @@ class RowsView(QtTab):
             d["idle"] = (not live) and self.kind in ("device", "flow")
         self.rows_now = rows
         whole = sum(d.get("up", 0) + d.get("down", 0) for d in rows)
+        longip = max((str(d.get("ip", "")) for d in rows), key=len, default="") if self.kind == "device" else ""
         md = max([d.get("down", 0) for d in rows] + [1]); mu = max([d.get("up", 0) for d in rows] + [1])
         for d in rows:
             d["_sum"] = whole; d["_md"] = md; d["_mu"] = mu
+            d["_longip"] = longip
             if k in ("Signal", "Blueprint") and self.kind == "website" and len(rows) > 1 and len({x.get("cls") for x in rows}) == 1:
                 d["_hide"] = ("how",)                # a column that says the same on every row goes; "Used by" takes its room
         if k == "Signal" and self.kind == "device" and all(d["active"] and not d["idle"] for d in rows):
@@ -1200,6 +1204,8 @@ class DevicesView(RowsView):
         fl.keep_together(self.details, self.merge)          # never "More" alone on a line
 
     def _hint(self):
+        if self.window().height() < 640:       # the short box beside the switches: a hint that fits it (sizes-R5-04)
+            return "Search"
         return "Name or maker…" if ctx_beg(self) else "Filter: name, IP, MAC, maker…"
 
     def resizeEvent(self, ev):
@@ -1212,6 +1218,8 @@ class DevicesView(RowsView):
 
     def _short_bar(self):
         short = self.window().height() < 640             # sizes-R4-07: the filters on one row, so four devices show
+        if self.q.placeholderText() != T(self._hint()):
+            self.q.setPlaceholderText(T(self._hint()))
         self.details.setVisible(not short)               # (Enter, a double click and the row's menu open the details)
         self.q.setMaximumWidth(150 if short else 16777215)
         if self.q.parentWidget() is not None and self.q.parentWidget().findChildren(QtWidgets.QLineEdit) == [self.q] and \
