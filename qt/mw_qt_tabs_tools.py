@@ -2565,7 +2565,7 @@ class PacketsView(QtTab):
                 m = f.lay.contentsMargins()
                 f.lay.setContentsMargins(min(m.left(), 8), top, min(m.right(), 8), 3)
         if phos:                                   # no empty line under a box's caption, 6 px inside its rules
-            for f in self.frames:
+            for f in self.frames[1 if getattr(self, "_tiny_now", False) else 0:]:      # (880x560: the list has no caption)
                 f.lay.setContentsMargins(7, 23, 7, 7)
 
     def _picked(self, cur, _prev):
