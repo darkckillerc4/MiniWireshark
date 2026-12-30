@@ -7217,7 +7217,7 @@ def n7_alert_said_once(win):
     n4_look(win, "Sleek", "Light", [])
     win.resize(1440, 900); win.goto("alerts"); pump(700)
     v = win.tabs["alerts"]
-    if "How sure" in v.card.sure.text() and "How sure MiniWireshark" in v.card.seen.text():
+    if "How sure" in v.card.sure.text() and "How sure of" in v.card.seen.text():
         fail("Sleek/alerts: how sure is said twice on one card")
     if v.sev.itemText(0) == "All" or v.review.text() == "Newest warning":
         fail("alerts: the filter says only All, the button only Newest warning")
@@ -7537,7 +7537,7 @@ def q3_map_words(win):
             win.tabs["map"].reset(); win.tabs["map"].refresh(); pump(100)
         finally:
             del win.set_head
-        lines = maps.T("Lines are logical: they show who uses the router, not the cables.")
+        lines = maps.T("Lines show who uses the router. They are not real cables.")
         if win.tabs["map"].canvas.nodes and (" ".join(lines.split()) in " ".join(said.get("map", "").split())) == (style == "Root"):
             fail(f"{tag}: the lines sentence is {'said over a list' if style == 'Root' else 'missing'}: {said.get('map')!r}")
         win.goto("health"); pump(500)

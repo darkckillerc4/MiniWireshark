@@ -438,7 +438,7 @@ class DetailCard(QtWidgets.QFrame):
         self.sev.setText(T({"DANGER": "Check this", "WARNING": "Worth a look", "INFO": "Good to know"}[e["sev"]]) + "  ·  " + e["ago"])
         # said once: not above a "What was seen" that says how sure the identification is; a Beginner gets no grade
         sure = T("How sure: %s") % T(e["conf"]) if e["conf"] and not self.view.win.beginner_mode \
-            and "How sure MiniWireshark" not in (seen or "") else ""
+            and "How sure of" not in (seen or "") else ""
         if self.place == "bottom" and sure:          # a sheet is short: one line, not two
             self.sev.setText(self.sev.text() + "  ·  " + sure)
         self.title.setText(e["title"])

@@ -36312,7 +36312,7 @@ not encrypted ¦ non chiffré ¦ sin cifrar
 %d names ¦ %d noms ¦ %d nombres
 Letter = how sure a device is real: H high, M medium, L low, ? unconfirmed · hollow = offline · dashed line = logical (inferred) · ring = open alert ¦ Lettre = degré de certitude qu'un appareil existe : H élevé, M moyen, L faible, ? non confirmé · creux = hors ligne · trait en pointillés = lien logique (déduit) · anneau = alerte ouverte ¦ Letra = qué tan seguro es que un dispositivo existe: H alta, M media, L baja, ? sin confirmar · hueco = sin conexión · línea discontinua = lógica (deducida) · anillo = alerta abierta
 1 device around your router ¦ 1 appareil autour de votre box ¦ 1 dispositivo alrededor de su router
-%d online. Lines are logical: they show who uses the router, not the cables. ¦ %d en ligne. Les traits sont logiques : ils montrent qui utilise la box, pas les câbles. ¦ %d en línea. Las líneas son lógicas: muestran quién usa el router, no los cables.
+%d online. Lines show who uses the router. They are not real cables. ¦ %d en ligne. Les traits montrent qui utilise la box. Ce ne sont pas de vrais câbles. ¦ %d en línea. Las líneas muestran quién usa el router. No son cables de verdad.
 Network health checks ¦ Vérifications de l'état du réseau ¦ Comprobaciones de salud de la red
 Your network looks healthy ¦ Votre réseau semble en bonne santé ¦ Su red parece estar sana
 %d devices around your router ¦ %d appareils autour de votre box ¦ %d dispositivos alrededor de su router
@@ -36927,7 +36927,7 @@ If you do not recognise it, press Mark as seen only after checking the device. �
 Last reading ¦ Dernière lecture ¦ Última lectura
 Checks only run while watching ¦ Les vérifications ne tournent qu'en observation ¦ Las comprobaciones solo se ejecutan mientras se observa
 %d of %d were fine when you stopped ¦ %d sur %d étaient en ordre quand vous avez arrêté ¦ %d de %d estaban bien cuando se detuvo
-Lines are logical: they show who uses the router, not the cables. ¦ Les traits sont logiques : ils montrent qui utilise la box, pas les câbles. ¦ Las líneas son lógicas: muestran quién usa el router, no los cables.
+Lines show who uses the router. They are not real cables. ¦ Les traits montrent qui utilise la box. Ce ne sont pas de vrais câbles. ¦ Las líneas muestran quién usa el router. No son cables de verdad.
 I know this ¦ Je sais ce que c'est ¦ Lo conozco
 Devices seen ¦ Appareils vus ¦ Dispositivos vistos
 Download, last reading ¦ Réception, dernière lecture ¦ Descarga, última lectura

@@ -236,11 +236,11 @@ class MapView(QtTab):
         maps().LIVE[0] = live
         lines = bool(nodes) and style != "Root"      # usr-beg-R3-05: said only over a drawing that has lines
         if live:
-            msg = what + ". " + (T("%d online. Lines are logical: they show who uses the router, not the cables.") if lines else T("%d online.")) % on
+            msg = what + ". " + (T("%d online. Lines show who uses the router. They are not real cables.") if lines else T("%d online.")) % on
         else:                                        # nothing is watched: no "online"
             msg = what + ". " + (self.win.stale_text() or T("Not watching")) + "."
             if lines:
-                msg += " " + T("Lines are logical: they show who uses the router, not the cables.")
+                msg += " " + T("Lines show who uses the router. They are not real cables.")
         if alerted & {n["key"] for n in nodes}:
             msg += " " + T("Red marks a device with an open alert.")
         self.win.set_head("map", title, msg,
