@@ -5917,13 +5917,25 @@ def s1_dash_small(win):
         fail("Swiss 1024x700: the download is said twice and takes the devices' room")
     names = {d["name"] for d in win.tabs["dash"].canvas.data["devices"]}
     if sum(1 for t in got if t[0] in names) < min(3, len(names)):
-        fail(f"Swiss 1024x700: fewer than three devices beside empty page")
+        fail("Swiss 1024x700: fewer than three devices beside empty page")
     got = _n5_texts(win, "Scope", "Dark", 1024, 700, True)
     if t_("usual") not in [t[0] for t in got]:
         fail("Scope 1024 Beginner: 'As usual' has no usual mark on its bar")
     got = _n5_texts(win, "Atlas", "Light", 1024, 700)
-    pk = [t for t in got if t[0].startswith(t_("5 s peak %s").split("%")[0])]
-    head = [t for t in got if t[0] == t_("Traffic")]
+    eng = qa.load_style_engine(); real, dots = eng.dot, []
+    def dot(p, x, y, r, *a, **k):
+        dots.append((x, y))
+        return real(p, x, y, r, *a, **k)
+    eng.dot = dot
+    try:
+        got = _n5_texts(win, "Atlas", "Light", 1024, 700)
+    finally:
+        eng.dot = real
+    for t in got:      # the peak's label ends above its dot
+        if t[0].startswith(t_("5 s peak %s").split("%")[0]):
+            under = [d for d in dots if abs(d[0] - t[1]) < 90 and t[2] > d[1] + 2 and t[2] < d[1] + 24]
+            if under:
+                fail(f"Atlas 1024: the peak label stands under its dot, over the trace ({t[2]:.0f} against {under[0][1]:.0f})")
     more = [t for t in got if t[0].endswith(t_("%d more on the Devices page").split("%d")[-1].strip())]
     rows = [t for t in got if t[0] in names]
     if more and rows and more[0][2] - max(t[2] for t in rows) < 24:
