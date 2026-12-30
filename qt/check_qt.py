@@ -5692,7 +5692,22 @@ def s1_studio_dash(win):
         mw.set_locale(was); cfg.set("general.language", was); win.set_beginner(False)
 
 
-S1_CHECKS = [s1_header, s1_phosphor_readout, s1_fiber_narrow, s1_studio_empty, s1_quiet_nodata, s1_tab_counts, s1_status_covered, s1_lang_r4, s1_root_dash, s1_studio_dash]
+def s1_signal_tall(win):
+    """sizes-R4-08: on a large window Signal's traffic plot stays wider than tall and the room under the board is used."""
+    for w, h in ((1920, 1080), (2560, 1440)):
+        for beg in (False, True):
+            got = _n5_texts(win, "Signal / Voltage", "Light", w, h, beg)
+            tag = f"Signal dash {w}x{h}{'/beginner' if beg else ''}"
+            now = [t for t in got if t[0] == mw.translate_text("now")]
+            head = [t for t in got if t[0] == mw.translate_text("Traffic")]
+            if now and head and min(t[2] for t in now) - head[0][2] > 360 + 130:
+                fail(f"{tag}: the traffic plot is a tower ({min(t[2] for t in now) - head[0][2]:.0f} px)")
+            if h >= 1440 and not any(t[0] == mw.translate_text("Kinds of traffic" if beg else "Protocols") for t in got):
+                fail(f"{tag}: the room under the board is blank")
+    win.set_beginner(False)
+
+
+S1_CHECKS = [s1_header, s1_phosphor_readout, s1_fiber_narrow, s1_studio_empty, s1_quiet_nodata, s1_tab_counts, s1_status_covered, s1_lang_r4, s1_root_dash, s1_studio_dash, s1_signal_tall]
 
 
 def s1_checks(win):

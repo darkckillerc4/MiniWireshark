@@ -1492,7 +1492,7 @@ def signal(p, D, t, dark, st, w, h):
     text(p, cx_, cy, "Traffic", font(st, T14, True), ink)
     text(p, cx_ + cw, cy, D.span_label(), font(st, T12), t["muted"], "r", raw=True)
     hline(p, cx_, cx_ + cw, cy + 22, ink, 2)
-    chh = max(200, min(h - cy - 68 - 56 - 130, 860))      # a tall window's room goes to the chart (sizes-17)
+    chh = max(200, min(h - cy - 68 - 56 - 130, SIGNAL_PLOT))      # a time series stays wider than tall (sizes-R4-08)
     if vh_:      # a short window (1280x720): the time labels stand whole above the fold
         chh = max(120, min(chh, int(vh_ - cy - 68 - 34)))
     mirror(p, (cx_ + 64, cy + 68, cw - 64, chh), D, t, dark, st, line=2, step=True, fill=0, band=False, dn_col=t["s1"], up_col=t["s2"], up_strip=True)
@@ -1502,6 +1502,24 @@ def signal(p, D, t, dark, st, w, h):
             if i == 1 and tw_(T_(lab), font(st, T12), True) > cw / 3 - 8:
                 lab = "Traffic"      # "Tráfico comparado con lo habitual" ran into the next figure: the value says the comparison
             stat(p, cx_ + i * (cw / 3), ky, lab, val.split(" ")[0], " ".join(val.split(" ")[1:]), st, t, 24)
+    # a tall window: the room under the board and the chart shows what the traffic is made of
+    py = max(yy + 30 + nrows * rowh + 24, ky + 52) + 32
+    rows = D.protocols[:int((min(h, vh_ or h) - py - 44) // 32)]
+    if len(rows) >= 3:
+        text(p, m, py, "Kinds of traffic" if STATE.get("beginner") else "Protocols", font(st, T14, True), ink)
+        hline(p, m, w - m, py + 22, ink, 2)
+        total = max(sum(b for _n, b in D.protocols), 1); top = max(b for _n, b in D.protocols) or 1
+        nw_ = min(260, int(max(tw_(n_, fr, True) for n_, _b in rows)) + 36); barw = w - 2 * m - nw_ - 190
+        for i, (n_, b) in enumerate(rows):
+            ry = py + 30 + i * 32
+            if i % 2 == 0: box(p, (m, ry - 4, w - 2 * m, 32), t["surf"])
+            text(p, m + 12, ry + 2, fit(n_, fr, nw_ - 24), fr, ink, raw=True)
+            box(p, (m + nw_, ry + 7, max(2.0, barw * b / top), 10), t["s1"])
+            text(p, w - m - 80, ry + 2, fmt_size(b), fv, ink, "r", raw=True)
+            text(p, w - m - 12, ry + 2, "%d%%" % round(100 * b / total) if not b or 100 * b / total >= .5 else "<1%", fv, t["muted"], "r", raw=True)
+
+
+SIGNAL_PLOT = 360
 
 
 def need_signal(w):
