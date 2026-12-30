@@ -6182,7 +6182,7 @@ def forms_qss(k, look):
         if mw.wcag_contrast(hint, field) >= 4.5:
             break
         hint = mix(muted, fg, i / 10)
-    out.append(f"QLineEdit {{ placeholder-text-color:{hint}; }}")
+    out.append(f"QLineEdit, QPlainTextEdit {{ placeholder-text-color:{hint}; }}")
     out.append(_demo_look(look, k, bg, fg, accent, mix))
     # a field's box is CONTROL_H high whatever borders its form draws
     bw = {"Signal / Voltage": 4, "Atlas": 1, "Scope": 0, "Root": 1,
