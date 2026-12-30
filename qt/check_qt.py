@@ -8484,55 +8484,17 @@ def t1_checks(win):
 
 
 def check(win):
-    if os.environ.get("MW_P2_ONLY"):
-        pump(int(float(os.environ.get("MW_SETTLE", "0")) * 1000))
-        p2_checks(win)
-        app.quit()
-        return
-    if os.environ.get("MW_S2_ONLY"):
-        pump(int(float(os.environ.get("MW_SETTLE", "0")) * 1000))
-        s2_checks(win)
-        app.quit()
-        return
-    if os.environ.get("MW_Q2_ONLY"):
-        pump(int(float(os.environ.get("MW_SETTLE", "0")) * 1000))
-        q2_checks(win)
-        app.quit()
-        return
-    if os.environ.get("MW_N6_ONLY"):
-        pump(int(float(os.environ.get("MW_SETTLE", "0")) * 1000))
-        n6_checks(win)
-        app.quit()
-        return
-    if os.environ.get("MW_P1_ONLY"):
-        pump(int(float(os.environ.get("MW_SETTLE", "0")) * 1000))
-        p1_checks(win)
-        app.quit()
-        return
-    if os.environ.get("MW_O1_ONLY"):
-        pump(int(float(os.environ.get("MW_SETTLE", "0")) * 1000))
-        o1_checks(win)
-        app.quit()
-        return
-    if os.environ.get("MW_T1_ONLY"):
-        pump(int(float(os.environ.get("MW_SETTLE", "0")) * 1000))
-        t1_checks(win)
-        app.quit()
-        return
-    if os.environ.get("MW_S3_ONLY"):
-        pump(int(float(os.environ.get("MW_SETTLE", "0")) * 1000))
-        s3_checks(win)
-        app.quit()
-        return
-    if os.environ.get("MW_Q3_ONLY"):
-        q3_checks(win)
-        app.quit()
-        return
-    if os.environ.get("MW_N7_ONLY"):
-        pump(int(float(os.environ.get("MW_SETTLE", "0")) * 1000))
-        n7_checks(win)
-        app.quit()
-        return
+    settle = int(float(os.environ.get("MW_SETTLE", "0")) * 1000)      # the demo's late device joins after 45 s
+    for key, group in (("P2", p2_checks), ("S2", s2_checks), ("Q2", q2_checks), ("N6", n6_checks), ("P1", p1_checks), ("O1", o1_checks),
+                       ("T1", t1_checks), ("S3", s3_checks), ("Q3", q3_checks), ("N7", n7_checks), ("S1", s1_checks), ("Q1", q1_checks), ("N5", n5_checks)):
+        if os.environ.get(f"MW_{key}_ONLY"):
+            pump(settle)
+            group(win)
+            app.quit()
+            return
+    # The whole run takes hours, so it can be shared out: MW_PART=looks is the walk through MW_LOOKS, MW_PART=misc the checks that
+    # choose their looks themselves, and each MW_<ID>_ONLY above is one more part. Without MW_PART everything runs.
+    part = os.environ.get("MW_PART", "")
     if os.environ.get("MW_N4_ONLY"):
         pump(int(float(os.environ.get("MW_SETTLE", "0")) * 1000))
         for f in N4_CHECKS:
@@ -8555,18 +8517,6 @@ def check(win):
             n2_idle_start(win)
         app.quit()
         return
-    if os.environ.get("MW_S1_ONLY"):
-        s1_checks(win)
-        app.quit()
-        return
-    if os.environ.get("MW_Q1_ONLY"):
-        q1_checks(win)
-        app.quit()
-        return
-    if os.environ.get("MW_N5_ONLY"):
-        n5_checks(win)
-        app.quit()
-        return
     if os.environ.get("MW_N3_ONLY"):
         for f in N3_CHECKS:
             if not os.environ.get("MW_N3_PICK") or f.__name__ in os.environ["MW_N3_PICK"].split(","):
@@ -8578,18 +8528,19 @@ def check(win):
             f(win)
         app.quit()
         return
-    try:
-        m2c_list_checks(win)
-        m2c_map_checks()
-        m3c_checks()
-        m4b_checks(win)
-        m2c_alert_checks(win)
-    except Exception as e:      # noqa: BLE001
-        fail(f"m2c alert checks raised {e!r}")
-    try:
-        m1c_checks(win)
-    except Exception as e:      # noqa: BLE001
-        fail(f"m1c checks raised {e!r}")
+    if part != "looks":
+        try:
+            m2c_list_checks(win)
+            m2c_map_checks()
+            m3c_checks()
+            m4b_checks(win)
+            m2c_alert_checks(win)
+        except Exception as e:      # noqa: BLE001
+            fail(f"m2c alert checks raised {e!r}")
+        try:
+            m1c_checks(win)
+        except Exception as e:      # noqa: BLE001
+            fail(f"m1c checks raised {e!r}")
     if os.environ.get("MW_OVERLAP_ONLY"):
         return overlap_only(win)
     if os.environ.get("MW_JARGON_ONLY"):      # just the Beginner jargon guard, every look and size
@@ -8638,63 +8589,70 @@ def check(win):
         return guard_only(win)
     if os.environ.get("MW_LEGACY_ONLY"):
         return legacy_only(win)
-    dash_window_checks()
-    empty_art_distinct(win)
-    empty_art_checks(win)
-    protocol_scale_checks(win)
-    event_language_checks(win)
-    legacy_alert_column_checks(win)
-    upload_chart_checks(win)
-    beginner_protocol_checks(win)
-    phosphor_readout_checks(win)
-    dash_said_once_checks(win)
-    narrow_list_checks(win)
-    legacy_dash_checks(win)
-    header_focus_checks(win)
-    hint_contrast_checks(win)
-    first_start_dash_checks(win)
-    tab_order_checks(win)
-    root_scale_checks(win)
-    fiber_router_checks(win)
-    packets_fit_checks(win)
-    bytes_columns_checks(win)
-    help_fit_checks(win)
-    tools_palette_checks(win)
+    if part != "looks":
+        dash_window_checks()
+        empty_art_distinct(win)
+        empty_art_checks(win)
+        protocol_scale_checks(win)
+        event_language_checks(win)
+        legacy_alert_column_checks(win)
+        upload_chart_checks(win)
+        beginner_protocol_checks(win)
+        phosphor_readout_checks(win)
+        dash_said_once_checks(win)
+        narrow_list_checks(win)
+        legacy_dash_checks(win)
+        header_focus_checks(win)
+        hint_contrast_checks(win)
+        first_start_dash_checks(win)
+        tab_order_checks(win)
+        root_scale_checks(win)
+        fiber_router_checks(win)
+        packets_fit_checks(win)
+        bytes_columns_checks(win)
+        help_fit_checks(win)
+        tools_palette_checks(win)
 
 
-    state_contrast_checks(win)
-    one_numbering_checks(win)
-    swiss_one_red_checks(win)
-    studio_labels_checks(win)
-    nav_bar_checks(win)
-    root_beginner_nav_checks(win)
-    scope_filter_row_checks(win)
-    root_red_checks(win)
-    target_size_checks(win)
-    header_one_voice_checks(win)
-    banner_checks(win)
-    filter_count_ink_checks(win)
-    switch_stays_put_checks(win)
-    terminal_chrome_checks(win)
-    scope_dash_checks(win)
-    sources_below_checks(win)
-    legacy_dash_fit_checks(win)
-    n5_checks(win)
-    q1_checks(win)
-    s1_checks(win)
-    n6_checks(win)
-    q2_checks(win)
-    s2_checks(win)
-    for f in N2_CHECKS:
-        f(win)
-    n7_checks(win)
-    q3_checks(win)
-    s3_checks(win)
-    t1_checks(win)
-    o1_checks(win)
-    p1_checks(win)
-    p2_checks(win)
-    pump(int(float(os.environ.get("MW_SETTLE", "0")) * 1000))      # the demo's late device (45 s) joins before any look is judged: the 7-tile Map is the tight one
+        state_contrast_checks(win)
+        one_numbering_checks(win)
+        swiss_one_red_checks(win)
+        studio_labels_checks(win)
+        nav_bar_checks(win)
+        root_beginner_nav_checks(win)
+        scope_filter_row_checks(win)
+        root_red_checks(win)
+        target_size_checks(win)
+        header_one_voice_checks(win)
+        banner_checks(win)
+        filter_count_ink_checks(win)
+        switch_stays_put_checks(win)
+        terminal_chrome_checks(win)
+        scope_dash_checks(win)
+        sources_below_checks(win)
+        legacy_dash_fit_checks(win)
+    pump(settle)      # every device has joined before a look is judged: the 7-tile Map is the tight one
+    if not part:
+        n5_checks(win)
+        q1_checks(win)
+        s1_checks(win)
+        n6_checks(win)
+        q2_checks(win)
+        s2_checks(win)
+        for f in N2_CHECKS:
+            f(win)
+        n7_checks(win)
+        q3_checks(win)
+        s3_checks(win)
+        t1_checks(win)
+        o1_checks(win)
+        p1_checks(win)
+        p2_checks(win)
+    if part == "misc":
+        looks_end(win)
+        n2_idle_start(win)
+        app.quit()
+        return
     for style, theme, *ux in LOOKS:
         cfg.set("appearance.ux", ux[0] if ux else "Old")
         cfg.set("appearance.mode", "Modern" if style else "Legacy")
@@ -8862,6 +8820,22 @@ def check(win):
     if len(ACK_WORDS) > 1:
         fail("the Alerts 'show handled' toggle has more than one wording across the looks: " +
              "; ".join(f"{k!r} in {v[0]}" for k, v in ACK_WORDS.items()))
+    if not part:
+        looks_end(win)
+    warn_untranslated()
+    similarity_report()
+    print(f"focus ring probed on {FOCUS_STATS['tested']} of "
+          f"{FOCUS_STATS['asked']} view controls", flush=True)
+    if FOCUS_STATS["tested"] < 0.5 * FOCUS_STATS["asked"]:
+        fail("the focus-ring probe could not run on half of the controls "
+             "(is the window active?)")
+    if not part:
+        n2_idle_start(win)
+    app.quit()
+
+
+def looks_end(win):
+    """The checks that follow the walk and choose their looks themselves."""
     try:
         wide_nav_checks(win)
     except Exception as e:                   # noqa: BLE001
@@ -8889,15 +8863,6 @@ def check(win):
         show_speed_checks(win)
     except Exception as e:                   # noqa: BLE001
         fail(f"speed checks raised {e!r}")
-    warn_untranslated()
-    similarity_report()
-    print(f"focus ring probed on {FOCUS_STATS['tested']} of "
-          f"{FOCUS_STATS['asked']} view controls", flush=True)
-    if FOCUS_STATS["tested"] < 0.5 * FOCUS_STATS["asked"]:
-        fail("the focus-ring probe could not run on half of the controls "
-             "(is the window active?)")
-    n2_idle_start(win)
-    app.quit()
 
 
 N2_CHECKS = [n2_list_cuts, n2_alert_selected, n2_alert_words, n2_list_controls, n2_alert_marked, n2_health_head, n2_list_blank]
