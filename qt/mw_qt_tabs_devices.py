@@ -385,18 +385,16 @@ def form_scope(c, title):
         for i, (nm, v) in enumerate(rows):
             if not narrow(nm, v):
                 continue
-            s = "%d  %s  %s" % (i + 1, pct(v, c["whole"]), nm if whole_row else e.fit(host_fit(nm, c["fm"], 190), c["fm"], 190))
+            room_ = w - 100          # the key wraps: a name is cut only when one entry is wider than the card (usr-adv-R5-01)
+            s = "%d  %s  %s" % (i + 1, pct(v, c["whole"]), e.fit(host_fit(nm, c["fm"], room_), c["fm"], room_))
             sw_ = fm_.horizontalAdvance(s) + 38
             if kx > 8 and kx + sw_ > 8 + w:
                 kx, ky = 8, ky + 20
             out.append((kx, ky, i, s))
             kx += sw_
         return out
-    whole_row = False
     for room in range(min(6, len(c["all"])), 1, -1):
         rows = share_rows(c["all"], room)
-        whole_row = sum(fm_.horizontalAdvance("%d  %s  %s" % (i + 1, pct(v, c["whole"]), nm)) + 38
-                        for i, (nm, v) in enumerate(rows) if narrow(nm, v)) <= w
         k_ = key(rows)
         if not any(narrow(*nv) for nv in rows) or (c["H"] >= 130 and k_[-1][1] + 16 <= c["H"]):
             break
@@ -635,7 +633,8 @@ def form_classic(c, title):
     if not _fold(c, int((c["H"] - 32) // 24)):
         return
     _head(c, title, 6)
-    y = 32; bx = 8 + min(240, c["w"] * .3); bw = max(40, c["w"] - (bx - 8) - _value_room(c))
+    longest = max([QtGui.QFontMetricsF(c["f"]).horizontalAdvance(n) for n, _v in c["tot"]] + [0])
+    y = 32; bx = 8 + min(longest + 20, c["w"] * .35); bw = max(40, c["w"] - (bx - 8) - _value_room(c))
     for n, v in c["tot"]:
         e.text(p, 8, y, e.fit(n, c["f"], bx - 16), c["f"], t["text"], raw=True)
         e.box(p, QtCore.QRectF(bx, y + 5, bw, 8), t["border"])

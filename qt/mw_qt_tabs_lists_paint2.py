@@ -504,12 +504,12 @@ def root_row(kind):
             put(p, c(g["pc"] + 5), y, L.pct(total(d), d["_sum"]) if d.get("_sum") else "", f, mute, "r", ch * 5)
         elif kind == "website":        # netstat: Proto Local Foreign State
             put(p, c(0), y, d["name"], f, ink, w=ch * 34)
-            put(p, c(36), y, (d["pair"][1] if d.get("pair") else ""), f, ink, w=ch * 12)
+            put(p, c(46), y, (d["pair"][1] if d.get("pair") else ""), f, ink, "r", ch * 12)       # figures end together (usr-adv-R5-02)
             put(p, c(50), y, d["ip"], f, mute if d["active"] else t["danger"], w=max(ch * 20, w - ch * 62))
             put(p, x + w, y, d["pair"][0] if d.get("pair") else "", f, ink, "r")
         elif kind == "flow":           # tcpdump: dur  dev > host  state  purpose  data
             g = root_flow_cols(w, ch)
-            put(p, c(0), y, d.get("dur", ""), f, mute, "l", ch * 11)
+            put(p, c(10), y, d.get("dur", ""), f, mute, "r", ch * 10)
             put(p, c(12), y, d["ip"], f, ink, w=ch * 19)
             put(p, c(32), y, ">", f, mute)
             put(p, c(34), y, d["name"], f, ink, w=ch * g["nto"])
@@ -520,7 +520,7 @@ def root_row(kind):
                 put(p, c(g["pur"]), y, L.sub_of(d, "flow"), f, t["bg"] if sel else (t["warn"] if L.unencrypted(d) else mute), w=ch * g["npur"])
             put(p, x + w, y, e.fmt_size(total(d)), f, ink, "r")
         else:                          # ls -l: size  used-by (the owner)  host  address  provider
-            put(p, c(0), y, e.fmt_size(total(d)), f, ink, "l", ch * 10)
+            put(p, c(9), y, e.fmt_size(total(d)), f, ink, "r", ch * 9)
             put(p, c(11), y, d.get("who", ""), f, mute, w=ch * 28)
             put(p, c(40), y, d["name"], f, ink, w=ch * 34)
             put(p, c(75), y, d["ip"], f, mute, w=ch * 17)
@@ -542,12 +542,12 @@ def root_head(p, w, h, ctx):
     share_at = g["bar"] if g["nbar"] else g["pc"]
     lab = dict(device=((0, "ON"), (3, W("Name"))) + (((g["kind"], W("Kind")),) if g["kind"] else ()) + ((g["ip"], "IP"), (share_at, W("Share"))) if not L.BEG else
                ((3, e.T_("Name")),) + (((g["kind"], e.T_("Kind")),) if g["kind"] else ()) + ((share_at, e.T_("Share")),),
-               website=((0, W("Website")), (36, W("Visits")), (50, W("Used by"))),
-               flow=((0, W("Duration")), (12, W("Device")), (34, W("To")), (fg["state"], W("State"))) + (((fg["pur"], W("Purpose")),) if fg["npur"] else ()),
-               remote=((0, W("Size")), (11, W("Used by")), (40, W("Name")), (75, "IP")))[kind]
+               website=((0, W("Website")), (46, W("Visits"), "r"), (50, W("Used by"))),
+               flow=((10, W("Duration"), "r"), (12, W("Device")), (34, W("To")), (fg["state"], W("State"))) + (((fg["pur"], W("Purpose")),) if fg["npur"] else ()),
+               remote=((9, W("Size"), "r"), (11, W("Used by")), (40, W("Name")), (75, "IP")))[kind]
     e.box(p, QRectF(0, 2, w, h - 4), t["raised"])
-    for n, s in lab:
-        e.text(p, x + ch * n, h / 2 - 8, s, f, t["muted"], raw=True)
+    for n, s, *al in lab:
+        e.text(p, x + ch * n, h / 2 - 8, s, f, t["muted"], *al, raw=True)
     if kind == "device":
         for n, key in ((g["rx"], "Download"), (g["tx"], "Upload")):
             e.text(p, x + ch * (n + 10), h / 2 - 8, e.T_(key) if L.BEG else W(key), f, t["muted"], "r", raw=True)
@@ -660,7 +660,7 @@ def phos_row(kind):
                 put(p, x + w, y, d["pair"][1] if d.get("pair") else "", f, ink, "r")     # "122 visits": never read as open connections
         elif kind == "flow":           # call log: duration, to, status, device, purpose, data
             g = phos_flow_cols(w, ch)
-            put(p, x, y, d.get("dur", ""), f, mute, w=ch * 11)
+            put(p, x + ch * 10, y, d.get("dur", ""), f, mute, "r", ch * 10)        # figures end together (usr-adv-R5-02)
             put(p, x + ch * 12, y, d["name"], f, ink, w=ch * g["nto"])
             seen = bool(d.get("idle") and d["active"])
             put(p, x + ch * g["state"], y, e.T_("Last seen").upper() if seen else (L.open_word() if d.get("open") else e.T_("Finished")).upper() if d["active"] else d["status"].upper(), f, mute if seen else ink if d["active"] else (ink if sel else t["warn"]), w=ch * 11)
@@ -695,7 +695,7 @@ def phos_head(p, w, h, ctx):
     cols = dict(device=(((x, "No."),) if not L.BEG else ()) + ((x + (ch * 4 if L.BEG else ch * 8), "Name"),) + (((x + g["kind"], "Kind"),) if g["kind"] else ()) + (((x + g["ip"], "Address"),) if not L.BEG else ()) + (((x + g["bar"], "Share"),) if g.get("bar") else ())
                 + ((x + g["rx"], "Download", "r"), (x + g["tx"], "Upload", "r")),
                 website=(((x + ch * 2, "Website"), (x + wd * .5, "Used by"), (x + wd * .84, "Data", "r"), (x + wd, "Visits", "r")) if L.BEG else ((x, "No."), (x + ch * 4, "Website"), (x + wd * .52, "Used by"), (x + wd * .84, "Data", "r"), (x + wd, "Visits", "r"))),
-                flow=((x, "Duration"), (x + ch * 12, "To"), (x + ch * fg["state"], "Status"), (x + ch * fg["dev"], "Device")) + (((x + ch * fg["pur"], "Purpose"),) if fg["npur"] else ()) + ((x + wd, "Data", "r"),),
+                flow=((x + ch * 10, "Duration", "r"), (x + ch * 12, "To"), (x + ch * fg["state"], "Status"), (x + ch * fg["dev"], "Device")) + (((x + ch * fg["pur"], "Purpose"),) if fg["npur"] else ()) + ((x + wd, "Data", "r"),),
                 remote=((x, "No."), (x + ch * 9, "Address"), (x + wd * .33, "Name"), (x + wd * .63, "Used by"), (x + wd, "Data", "r")))[ctx["kind"]]
     for c in cols:
         e.text(p, c[0], y, U(c[1]), f, t["muted"], c[2] if len(c) > 2 else "l", raw=True)

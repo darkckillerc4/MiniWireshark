@@ -8948,7 +8948,49 @@ def u3_signal(win):
     win.stop_capture(); pump(200)
 
 
-U3_CHECKS = [u3_signal, u3_alert_one_card, u3_heads, u3_alerts_sheet, u3_marks, u3_map, u3_hosts, u3_below, u3_small_lists, u3_swiss_ends, u3_root_devices, u3_health_before_start]
+def u3_columns(win):
+    """usr-adv-R4-03 / R5-01: a share key or list cuts no host name that has room; R5-02: Root's and Phosphor's figure
+    columns end together."""
+    from PySide6 import QtWidgets
+    win.ctl.start_demo()
+    pump(int(os.environ.get("MW_SETTLE", "45")) * 1000)
+    import mw_qt_tabs_devices as devs
+    for lang in u3_langs(win):
+        for style, theme, ux in (("Scope", "Dark", []), ("", "Light", ["Old"])):
+            n4_look(win, style, theme, ux)
+            win.resize(1440, 900); win.goto("dash"); pump(60); win.goto("connections"); pump(400)
+            v = win.tabs["connections"]; box = v.findChildren(QtWidgets.QLineEdit)[0]
+            box.setText("mail"); pump(1200)
+            band = v.findChildren(devs.ShareBand)[0]
+            said = [w_ for _x, w_ in u3_texts(band) if "mail" in w_]
+            if not said or any("\u2026" in w_ for w_ in said):
+                fail(f"{lang} {style or 'Legacy'}/connections: the share names are cut: {said}")
+            box.setText("")
+        import mw_qt_tabs_lists_paint2 as L2
+        for style, view in (("Root", "websites"), ("Root", "connections"), ("Root", "remote"), ("Phosphor", "connections")):
+            n4_look(win, style, "Dark", [])
+            win.resize(1440, 900); win.goto("dash"); pump(60); win.goto(view); pump(500)
+            v = win.tabs[view]
+            said = []
+            put = L2.put
+
+            def spy(p_, x, y, s_, f, col, al="l", *a, **k):
+                said.append((al, str(s_)))
+                return put(p_, x, y, s_, f, col, al, *a, **k)
+            L2.put = spy
+            try:
+                v.list.viewport().grab()
+            finally:
+                L2.put = put
+            want = re.compile({"websites": r"^\d+ (visit|visita)", "connections": r"^<?\d+ (s|min)$",
+                               "remote": r"^[\d.,]+\s(B|o|[kKMG][Bo])$"}[view])
+            cells = [al for al, w_ in said if want.search(w_)]
+            if not cells or any(al != "r" for al in cells):
+                fail(f"{lang} {style}/{view}: the figures are not set to the right ({len(cells)} read)")
+    win.stop_capture(); pump(200)
+
+
+U3_CHECKS = [u3_columns, u3_signal, u3_alert_one_card, u3_heads, u3_alerts_sheet, u3_marks, u3_map, u3_hosts, u3_below, u3_small_lists, u3_swiss_ends, u3_root_devices, u3_health_before_start]
 
 
 def u3_checks(win):
