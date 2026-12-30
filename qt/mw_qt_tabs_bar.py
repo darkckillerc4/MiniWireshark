@@ -111,7 +111,7 @@ class Toggle(QtWidgets.QCheckBox):
         if not k:
             return super().sizeHint()
         fm = QtGui.QFontMetrics(f)
-        pad = {"Signal": 24, "Scope": 28, "Studio": 36}.get(k, 4)
+        pad = {"Signal": 39, "Scope": 28, "Studio": 36}.get(k, 4)
         if k in ("Root", "Phosphor"):
             return QtCore.QSize(fm.horizontalAdvance("[x] " + words) + 8, 28)
         return QtCore.QSize(self._lead(k) + fm.horizontalAdvance(words) + pad, 32 if k == "Scope" else 30)
@@ -155,11 +155,14 @@ class Toggle(QtWidgets.QCheckBox):
             p.setPen(Qt.NoPen)
             p.drawEllipse(QtCore.QPointF(tr.right() - 8 if on else tr.left() + 8, cy), 6, 6)
             label(r.left() + 38); ring(tr, 8)
-        elif k == "Signal":                               # a chip: filled when on, square
+        elif k == "Signal":                               # a chip: filled when on, square, with a box that says "switch"
             p.setPen(QtGui.QPen(acc if on else line, 2)); p.setBrush(acc if on else Qt.NoBrush)
             chip = r.adjusted(1, 3, -1, -3)
             p.drawRect(chip)
-            label(r.left() + 12, onacc if on else text, Qt.AlignVCenter | Qt.AlignLeft); ring(chip)
+            box_ = QtCore.QRectF(r.left() + 10, cy - 5, 10, 10)       # off it was a fainter button, nothing said it toggles (uxp-A-R4-01)
+            p.setPen(QtGui.QPen(onacc if on else text, 1.5)); p.setBrush(onacc if on else Qt.NoBrush)
+            p.drawRect(box_)
+            label(r.left() + 27, onacc if on else text, Qt.AlignVCenter | Qt.AlignLeft); ring(chip)
         elif k == "Atlas":                                # a hairline box with a pen tick
             b = QtCore.QRectF(r.left() + 2, cy - 6, 12, 12)
             p.setBrush(Qt.NoBrush); p.setPen(QtGui.QPen(text, 1)); p.drawRect(b)
@@ -627,13 +630,16 @@ class StyleBar(QtWidgets.QWidget):
             return qa.labelled(T("Find"))                       # Beginner: no shell commands
         if self.lead and k in self.lead:
             return self.lead[k]
-        if k in ("Phosphor", "Atlas"):
+        if k in ("Phosphor", "Atlas", "Signal"):
             hints = [i["w"].findChild(QtWidgets.QLineEdit) or i["w"] for i in self.items if i["role"] == "filter"]
             said = tuple(T(x) for x in ("Find", "Filter", "Search"))
             if k == "Phosphor" and any(i["role"] == "filter" and i["cap"] for i in self.items):
                 return ""                                 # "FIND> Search:" (lang-R2-04)
             if k == "Atlas" and any(str(getattr(h, "placeholderText", str)()).startswith(said) for h in hints):
                 return ""                                 # "Find — Find" (uxp-A-R3-04)
+            if k == "Signal" and any(i["role"] == "filter" and (i["cap"] or str(getattr(h, "placeholderText", str)()).startswith(said))
+                                     for i, h in zip([i for i in self.items if i["role"] == "filter"], hints)):
+                return ""                                 # "Filter  Filter:" (uxp-A-R4-02)
         return {"Root": "$ grep -i", "Phosphor": T("FIND") + ">", "Atlas": T("Find") + " —",      # a plain word, not the book's "Index"
                
                 "Signal": T("Filter")}.get(k, "")

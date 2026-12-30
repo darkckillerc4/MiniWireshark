@@ -33360,6 +33360,11 @@ Other ¦ Autre ¦ Otro
 %d online. ¦ %d en ligne. ¦ %d en línea.
 Storage and servers ¦ Stockage et serveurs ¦ Almacenamiento y servidores
 Other devices ¦ Autres appareils ¦ Otros dispositivos
+1 more on the Alerts page ¦ 1 autre sur la page Alertes ¦ 1 más en la página Alertas
+%d more on the Alerts page ¦ %d autres sur la page Alertes ¦ %d más en la página Alertas
+1 more on the Health page ¦ 1 autre sur la page Santé ¦ 1 más en la página Salud
+%d more on the Health page ¦ %d autres sur la page Santé ¦ %d más en la página Salud
+%d more on the Alerts and Health pages ¦ %d autres sur les pages Alertes et Santé ¦ %d más en las páginas Alertas y Salud
 when asked ¦ à la demande ¦ al consultar
 A device sent data without encryption ¦ Un appareil a envoyé des données non chiffrées ¦ Un dispositivo envió datos sin cifrar
 is joining and asking for a network address ¦ arrive et demande une adresse réseau ¦ se está conectando y pide una dirección de red

@@ -4450,6 +4450,8 @@ def shell_tokens(t, look):
     border = g("border", mix(bg, fg, 0.2))
     sel = mw.nav_color(t, "nav_sel") if look else accent
     sel_fg = mw.nav_color(t, "nav_sel_fg") if look else "#ffffff"
+    if not look and mw.wcag_contrast(sel, sel_fg) < 4.5:      # Classic Light's chosen row: white on the accent was 4.0:1
+        sel = mix(sel, "#000000", .12)
     acc_fg = max(("#000000", "#ffffff"),
                  key=lambda c: mw.wcag_contrast(accent, c))
     return {

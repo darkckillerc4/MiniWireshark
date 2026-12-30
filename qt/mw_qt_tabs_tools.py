@@ -1181,6 +1181,19 @@ class LeftText(QtWidgets.QStyledItemDelegate):
         option.textElideMode = self.elide
 
 
+class SelectedBar(QtWidgets.QStyledItemDelegate):
+    """A table's first cell with an accent bar down its left edge while its row is chosen."""
+
+    def __init__(self, view):
+        super().__init__(view.table)
+        self.view = view
+
+    def paint(self, p, opt, idx):
+        super().paint(p, opt, idx)
+        if opt.state & QtWidgets.QStyle.State_Selected:
+            p.fillRect(QtCore.QRect(opt.rect.x(), opt.rect.y(), 3, opt.rect.height()), QtGui.QColor(sk().ctx(self.view.win).t["accent"]))
+
+
 class DetailTree(QtWidgets.QTreeWidget):
     """Field names take about half the pane, never a fixed 260 px, so a value keeps room."""
 
@@ -1599,6 +1612,7 @@ class PacketsView(QtTab):
         self.dl_proto = sk().ProtoDelegate(self)
         self.dl_pair = P.pair_delegate(self, LeftText)
         self.dl_left = LeftText(self.table)
+        self.dl_first = SelectedBar(self)
         self.dl_left_end = LeftText(self.table, Qt.ElideRight)   # Phosphor: a name is cut at its end, never in the middle
         self.read_box = QtWidgets.QWidget()                    # Sleek: summary, fields, bytes in one card
         self.read_lay = QtWidgets.QVBoxLayout(self.read_box)
@@ -2425,6 +2439,8 @@ class PacketsView(QtTab):
             return
         t.setAlternatingRowColors(mode != "tty")
         t.setItemDelegateForColumn(4, self.dl_proto)
+        if mode == "strip":                      # Scope: the chosen row has a bar, not only a third zebra shade (usr-adv-R4-01)
+            t.setItemDelegateForColumn(0, self.dl_first)
         for col in (2, 3):
             t.setItemDelegateForColumn(col, self.dl_left_end)      # a long name is cut at its end, never in the middle
         if mode == "tty":                        # terminal lines with a mono header row that names every column
@@ -2801,7 +2817,13 @@ class SecurityView(QtTab):
         here = head
         other = stt.count - own_n                     # the rest of the overall count lives on other pages: say so, not "N in all"
         if stt.count and other > 0 and not never:
-            head += " · " + (T("1 more on other pages") if other == 1 else T("%d more on other pages") % other)
+            n_al = getattr(stt, "n_alert", 0)          # "1 more" of what, and where? name the pages (uxp-A-R4-05)
+            if n_al >= other:
+                head += " · " + (T("1 more on the Alerts page") if other == 1 else T("%d more on the Alerts page") % other)
+            elif not n_al:
+                head += " · " + (T("1 more on the Health page") if other == 1 else T("%d more on the Health page") % other)
+            else:
+                head += " · " + T("%d more on the Alerts and Health pages") % other
         # the head's mark is this page's own result: an amber triangle beside "Nothing to look at here" said two things
         level = stt.level if never else "danger" if own["danger"] else "warn" if own["warning"] else "ok"
         if self.win._heads.get("security", ("", "", "", ""))[1:] != (head, level):      # the page head states the same count as the card under it, never the overall total beside it

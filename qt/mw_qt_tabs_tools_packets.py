@@ -209,7 +209,7 @@ class FlapDelegate(QtWidgets.QStyledItemDelegate):
         txt = str(idx.data() or "")
         al = "r" if col in (0, 1, 5, 6) else "l"
         f = c.mono(13, col in (4, 5)) if col != 7 else c.f(13)        # mono for numbers, addresses, hosts; prose in the sans
-        if col == 4:
+        if col == 4 and not sel:          # on the chosen row's tint the kind colour fell to 4.0:1 (a11y-R4-01)
             k = kind_col(c, txt)
             ink = k if c.dark else mix(k, "#ffffff", .35)
         x = r.right() - 10 if al == "r" else r.x() + 10

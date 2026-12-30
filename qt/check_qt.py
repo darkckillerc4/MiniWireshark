@@ -6213,7 +6213,7 @@ def s2_words(win):
             fail(f"timeline, Beginner: a row is labelled {kind!r} / {who!r} before {it['text_do']!r}")
             break
     win.goto("security"); pump(600)
-    words = [qa.T(x).lower() for x in ("fine", "worth a look", "check this", "good to know")]
+    words = [qa.T(x).lower() for x in ("Fine", "Worth a look", "Check this", "Good to know")]
     for it in win.tabs["security"].text.pm.items:
         if it.get("kind") != "card":
             continue
