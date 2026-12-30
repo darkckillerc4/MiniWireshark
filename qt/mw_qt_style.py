@@ -1550,7 +1550,7 @@ def signal(p, D, t, dark, st, w, h):
             stat(p, cx_ + i * (cw / 3), ky, lab, val.split(" ")[0], " ".join(val.split(" ")[1:]), st, t, 24)
     # a tall window: the room under the board and the chart shows what the traffic is made of
     py = max(yy + 30 + nrows * rowh + 24, ky + 52) + 32
-    rows = D.protocols[:int((min(h, vh_ or h) - py - 44) // 32)]
+    rows = D.protocols[:max(0, int((min(h, vh_ or h) - py - 44) // 32))]      # never a negative slice: it drew the heading with no room (uns-A-R5-01)
     if len(rows) >= 3:
         text(p, m, py, "Kinds of traffic" if STATE.get("beginner") else "Protocols", font(st, T14, True), ink)
         hline(p, m, w - m, py + 22, ink, 2)
@@ -2798,7 +2798,7 @@ def phosphor(p, D, t, dark, st, w, h):
     listed = any(tw_(nm, fs, True) > pw_ - 2 for nm, _b in prs)     # names too long to stand under their columns (a beginner's): one row each
     if listed:
         lh_ = QFontMetricsF(fs).height() + 3; vw_ = max([tw_(fmt_size(b), fs, True) for _n, b in prs] + [0])
-        for i, (nm, b) in enumerate(prs[:int((sp[3] - 36) // lh_)]):
+        for i, (nm, b) in enumerate(prs[:max(0, int((sp[3] - 36) // lh_))]):
             y = sp[1] + 28 + i * lh_; nw_ = min(max(tw_(n_, fs, True) for n_, _b in prs) + 8, sp[2] - 28 - vw_ - 40)
             col = ink if i == 0 else dim; bx = sp[0] + 14 + nw_; bwide = sp[2] - 28 - nw_ - vw_ - 10
             text(p, sp[0] + 14, y, fit(nm, fs, nw_ - 8), fs, col, raw=True)

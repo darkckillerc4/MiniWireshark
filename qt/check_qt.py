@@ -8602,7 +8602,22 @@ def u1_beginner_dials(win):
     win.set_beginner(False)
 
 
-U1_CHECKS = [u1_first_screen, u1_beginner_dials, u1_empty_art, u1_certainty, u1_sentences]
+def u1_no_orphan_head(win):
+    """uns-A-R5-01, uxp-A-R5-03: "Kinds of traffic" stands only over rows that show."""
+    for theme in ("Light", "Dark"):
+        for w, h in ((1440, 900), (1440, 860), (1440, 960), (1920, 1080)):
+            for beg in (True, False):
+                got = _n5_texts(win, "Signal / Voltage", theme, w, h, beg)
+                word = mw.translate_text("Kinds of traffic" if beg else "Protocols")
+                for t in got:
+                    if t[0] == word and t[2] < _n5_texts.vh:
+                        under = [u for u in got if u[0].endswith("%") and t[2] + 20 < u[2] < _n5_texts.vh]
+                        if len(under) < 2:
+                            fail(f"Signal/{theme}/{w}x{h}: {word!r} with {len(under)} rows under it")
+    win.set_beginner(False)
+
+
+U1_CHECKS = [u1_no_orphan_head, u1_first_screen, u1_beginner_dials, u1_empty_art, u1_certainty, u1_sentences]
 
 
 def u1_checks(win):
