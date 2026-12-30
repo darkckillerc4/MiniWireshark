@@ -51,11 +51,33 @@ class Base(B().Skin):
 
     def __init_subclass__(cls, **kw):
         super().__init_subclass__(**kw)
+        if "_planned" not in cls.__dict__:          # before Start every look lists the checks without a state or a count
+            rh1, paint1, decor1 = cls.rh, cls.row_paint, cls.decor
+            cls.rh = lambda self, e, cw, board: self.plan_rh(e, cw) if e.get("plan") else rh1(self, e, cw, board)
+            cls.row_paint = lambda self, ink, r, e, st: self.plan_paint(ink, r, e, st) if e.get("plan") else paint1(self, ink, r, e, st)
+            cls.decor = lambda self, ink, board, W, H: None if board.ctx.get("plan") else decor1(self, ink, board, W, H)
+            cls._planned = True
         if not cls.__dict__.get("compact_idle"):
             return
         rh0, paint0 = cls.rh, cls.row_paint
         cls.rh = lambda self, e, cw, board: self.idle_rh(e, cw) if e.get("idle") else rh0(self, e, cw, board)
         cls.row_paint = lambda self, ink, r, e, st: self.idle_paint(ink, r, e, st) if e.get("idle") else paint0(self, ink, r, e, st)
+
+    def plan_rh(self, e, cw):
+        return 28 + 16 * max(1, self.nlines(None, e, 12, cw - 28)) + 8
+
+    def plan_paint(self, ink, r, e, st):
+        """A check before Start: its name over what it looks at, on the look's own card or rule."""
+        t = ink.t; _eng, style, _d, _t = B().look(); mono = "mono" if style in ("Root", "Phosphor") else None
+        if self.compact_idle == "card" or style == "Studio":
+            ink.rect(r.adjusted(0, 1, 0, -1), t["surf"], t["select"] if st.sel else t["border"], 1, self.idle_radius if self.compact_idle else 2)
+        else:
+            ink.hl(r.x(), r.right(), r.bottom() - .5, t["border"], 1, 1)
+            if st.sel:
+                ink.rect(r, t["select"], None, 1, 0, .3)
+        x = r.x() + 12
+        ink.tx(x, r.y() + 8, e["title"], 13, t["text"], True, mono, w=r.width() - 24)
+        self.multi(ink, x, r.y() + 28, self.wrapped(None, e["detail"], 12, r.width() - 28, 2, mono), 12, t["muted"], 16, False, mono)
 
     def idle_rh(self, e, cw):
         return 50

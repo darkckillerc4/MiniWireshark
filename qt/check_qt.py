@@ -7542,8 +7542,8 @@ def q3_map_words(win):
             fail(f"{tag}: the lines sentence is {'said over a list' if style == 'Root' else 'missing'}: {said.get('map')!r}")
         win.goto("health"); pump(500)
         run = win.tabs["health"].run; css = run.styleSheet()
-        if not run.isEnabled() and not ("dashed" in css and "color:" in css):
-            fail(f"{tag}: the disabled Run checks now is not drawn as off: {css!r}")
+        if "dashed" in css:
+            fail(f"{tag}: Run checks now has a dashed box of its own: {css!r}")
 
 
 def q3_join_fold(win):
@@ -8773,7 +8773,44 @@ def u3_root_devices(win):
     win.set_beginner(False)
 
 
-U3_CHECKS = [u3_alerts_sheet, u3_marks, u3_map, u3_hosts, u3_below, u3_small_lists, u3_swiss_ends, u3_root_devices]
+def u3_health_before_start(win):
+    """uns-A-R5-06 and the ruling: before Start the check list shows each check's name and what it looks at; no state per
+    row or count block, in every look; uns-A-R5-03: the off button is the look's own, not a dashed box."""
+    from mw_qt_tabs_net_a0board import Ink
+    win.stop_capture(); pump(500)
+    try:
+        for style, theme, *ux in LOOKS:
+            n4_look(win, style, theme, ux)
+            win.resize(1440, 900); win.goto("dash"); pump(60); win.goto("health"); pump(600)
+            v = win.tabs["health"]
+            if v.start.isHidden():
+                fail(f"{style or 'Legacy'}/health before Start: the page offers no Start (is a last reading left?)")
+                continue
+            said = []
+            orig = Ink.tx
+
+            def tx(self, x, y, s_, *a, **kw):
+                said.append(str(s_)); return orig(self, x, y, s_, *a, **kw)
+            Ink.tx = tx
+            try:
+                v.list.viewport().grab()
+            finally:
+                Ink.tx = orig
+            tag = f"{style or 'Legacy'}/1440/health before Start"
+            rows = [c[1] for c in v.list.cells if c[1]["kind"] == "row"]
+            if not rows or any(not e["detail"] for e in rows):
+                fail(f"{tag}: a check does not say what it looks at")
+            states = [s_ for s_ in said if s_ in (qa.T("Not checked"), qa.T("Never checked"), "--", "15") or "(15)" in s_
+                      or s_.upper() == qa.T("Not checked").upper()]
+            if states:
+                fail(f"{tag}: the state is said again in the list: {states[:3]}")
+            if "dashed" in v.run.styleSheet():
+                fail(f"{tag}: Run checks now has a dashed box")
+    finally:
+        win.ctl.start_demo(); pump(1500)
+
+
+U3_CHECKS = [u3_alerts_sheet, u3_marks, u3_map, u3_hosts, u3_below, u3_small_lists, u3_swiss_ends, u3_root_devices, u3_health_before_start]
 
 
 def u3_checks(win):

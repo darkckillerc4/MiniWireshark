@@ -370,7 +370,7 @@ class HealthView(QtTab):
         age = getattr(self.win, "last_reading_age", None)
         never = not live and age is not None and age() is None  # nothing was ever read: there was no "last check"
         if never:
-            rows = [(k, "unknown", "") for k, _sev, _txt in rows]
+            rows = [(k, "unknown", "") for k, _sev, _t in rows]
         offer = never and self.ctl.data_mode == "idle"
         self.start.setVisible(offer); self.demo.setVisible(offer); self.run.setVisible(not offer)
         stale_ok = 0; self._stale = set(); self._last = {}
@@ -424,6 +424,13 @@ class HealthView(QtTab):
         self._sig = sig
         beg = bool(self.win.beginner_mode)
         ents = []; i = 0
+        if offer:              # before Start: each check's name over what it looks at; the head says the state, once
+            ents = [dict(kind="row", key=k, sev="unknown", title=T(_txt().BEG_TITLE[k]) if beg and k in _txt().BEG_TITLE else T(labels[k]),
+                         detail=T(_txt().WATCHES.get(k, "")), todo="", n=n_, i=n_, beg=beg, stale=False, never=True, idle=False, last="", plan=True,
+                         tip=T(_txt().WATCHES.get(k, ""))) for n_, k in enumerate(sorted((r[0] for r in rows), key=list(labels).index), 1)]
+            self.list.set_entries(ents, dict(counts=cnt, total=n, stale=0, last_ok=0, plan=True))
+            self.body_show(bool(rows))
+            return
         def mk(k, sev, txt_):
             nonlocal i
             i += 1
@@ -486,8 +493,7 @@ class HealthView(QtTab):
 
     def on_style(self):
         self._sig = None; self.list.skins = {}
-        m = board().look()[3]["muted"]               # dvz-C-R3-04: off looks off (dim words, dashed edge, no fill)
-        self.run.setStyleSheet("QPushButton#primary:disabled { border:1px dashed %s; color:%s; background:transparent; }" % (m, m))
+        # Run checks now, when off, is the look's own disabled button: a dashed box read as a drop zone (uns-A-R5-03)
         self.refresh(); self.list.relayout()
 
     def controls(self):

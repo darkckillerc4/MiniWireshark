@@ -35063,6 +35063,21 @@ Category of ¦ Catégorie de ¦ Categoría de
 As of ¦ État au ¦ Datos de
 %d of %d ¦ %d sur %d ¦ %d de %d
 What was seen ¦ Ce qui a été vu ¦ Lo que se vio
+How strong this computer's Wi-Fi signal is. ¦ La force du signal Wi-Fi de cet ordinateur. ¦ La fuerza de la señal wifi de este equipo.
+Whether your router answers. ¦ Si votre box répond. ¦ Si su router responde.
+Whether the Internet can be reached. ¦ Si Internet est accessible. ¦ Si se puede llegar a Internet.
+How fast website names are found. ¦ La rapidité à trouver les noms de sites. ¦ Lo rápido que se encuentran los nombres de sitios.
+Whether data gets lost on the way. ¦ Si des données se perdent en route. ¦ Si se pierden datos por el camino.
+How long the Internet takes to answer. ¦ Le temps de réponse d'Internet. ¦ Lo que tarda Internet en responder.
+Connections that are cut off suddenly. ¦ Les connexions coupées brusquement. ¦ Las conexiones que se cortan de golpe.
+Data that has to be sent again. ¦ Les données qu'il faut renvoyer. ¦ Los datos que hay que volver a enviar.
+What hands out addresses on your network. ¦ Qui distribue les adresses sur votre réseau. ¦ Quién reparte las direcciones en su red.
+Two devices using the same address. ¦ Deux appareils avec la même adresse. ¦ Dos dispositivos con la misma dirección.
+Devices that keep dropping off. ¦ Les appareils qui se déconnectent souvent. ¦ Los dispositivos que se desconectan a menudo.
+This computer's own network connection. ¦ La connexion réseau de cet ordinateur. ¦ La conexión de red de este equipo.
+The port of a wired network switch. ¦ Le port d'un commutateur filaire. ¦ El puerto de un conmutador con cable.
+The tool that lets MiniWireshark watch. ¦ L'outil qui permet à MiniWireshark d'observer. ¦ La herramienta con la que MiniWireshark observa.
+Whether a VPN is in use and working. ¦ Si un VPN est utilisé et fonctionne. ¦ Si hay una VPN en uso y funciona.
 More under Details. ¦ La suite dans « Détails ». ¦ El resto en «Detalles».
 What it might mean ¦ Ce que cela pourrait signifier ¦ Lo que podría significar
 Usually ¦ D'habitude ¦ Normalmente
