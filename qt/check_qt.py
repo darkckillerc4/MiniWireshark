@@ -5853,7 +5853,33 @@ def s1_status_count(win):
         mw.set_locale(was); cfg.set("general.language", was)
 
 
-S1_CHECKS = [s1_header, s1_phosphor_readout, s1_fiber_narrow, s1_studio_empty, s1_quiet_nodata, s1_tab_counts, s1_status_covered, s1_lang_r4, s1_root_dash, s1_studio_dash, s1_signal_tall, s1_time_axis, s1_min_window, s1_min_rail, s1_legacy_r4, s1_tk_words, s1_status_count]
+def s1_mono(win):
+    """imp-C-R3-08 (ruled): Root and Phosphor set every visible word in a monospaced face, both modes."""
+    seen = {}
+    for look in ("Root", "Phosphor"):
+        for beg in (False, True):
+            n5_look(win, look, "Dark", [], beg, 1440, 900)
+            for tab in ("dash", "feed", "devices", "sources", "security", "help", "alerts"):
+                if beg and tab not in win.visible_names():
+                    continue
+                win.goto(tab); pump(350)
+                for w in win.findChildren(QtWidgets.QWidget):
+                    if not isinstance(w, (QtWidgets.QAbstractButton, QtWidgets.QLabel, QtWidgets.QLineEdit, QtWidgets.QComboBox)) or not w.isVisible():
+                        continue
+                    text = getattr(w, "text", None)
+                    text = w.currentText() if isinstance(w, QtWidgets.QComboBox) else (text() if text else "")
+                    if not any(c.isalpha() for c in text):
+                        continue
+                    f = QtGui.QFontInfo(w.font())
+                    m = QtGui.QFontMetricsF(w.font())
+                    if not f.fixedPitch() and abs(m.horizontalAdvance("iiii") - m.horizontalAdvance("MMMM")) > 1:
+                        seen.setdefault((look, f.family()), set()).add(f"{tab}:{type(w).__name__}#{w.objectName()}:{text[:28]!r}")
+    for k, v in seen.items():
+        fail(f"{k[0]}: {len(v)} words in {k[1]} (not mono): {sorted(v)[:8]}")
+    win.set_beginner(False)
+
+
+S1_CHECKS = [s1_header, s1_phosphor_readout, s1_fiber_narrow, s1_studio_empty, s1_quiet_nodata, s1_tab_counts, s1_status_covered, s1_lang_r4, s1_root_dash, s1_studio_dash, s1_signal_tall, s1_time_axis, s1_min_window, s1_min_rail, s1_legacy_r4, s1_tk_words, s1_status_count, s1_mono]
 
 
 def s1_checks(win):

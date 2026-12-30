@@ -4115,6 +4115,18 @@ class Window(QtWidgets.QMainWindow):
         self._cross_fade(before)
         QtCore.QTimer.singleShot(0, self._unfocus_search)
 
+    def _app_face(self, look):
+        """Root and Phosphor are mono everywhere (imp-C-R3-08): a view's own sheet that sets a size alone takes the family
+        from the application's font, so that is the mono one too; every other look keeps the system's."""
+        app = QtWidgets.QApplication.instance()
+        if not hasattr(self, "_sys_font"):
+            self._sys_font = app.font()
+        f = QtGui.QFont(self._sys_font)
+        if look in ("Root", "Phosphor"):
+            f.setFamilies(["Cascadia Mono", "Consolas", "DejaVu Sans Mono", "monospace"])
+        if app.font().families() != f.families():
+            app.setFont(f)
+
     def _unfocus_search(self):
         """A restyle or a mode change must not leave a caret in Search (Qt
         hands the focus to the first field when the focused one hides)."""
@@ -4156,6 +4168,7 @@ class Window(QtWidgets.QMainWindow):
         self.setProperty("mwStyle", look or "Legacy")
         self.shell_k = shell_tokens(self.theme, look)
         apply_palette(QtWidgets.QApplication.instance(), self.shell_k)
+        self._app_face(look)
         self.setStyleSheet(base_qss(self.theme, look))
         classic = load_addon("classic_pack")        # the Classic thread's
         if classic is not None:
@@ -5276,9 +5289,8 @@ def chrome_qss(k, look):
             {k['border']}; }}
         {strip} {{ background:{bg}; }}
         QLabel#headerTitle {{ font-size:15px; font-weight:700; color:{acc}; }}
-        {H} QWidget, {cap} QWidget, QFrame#statusBar QWidget {{ {mono} }}
-        {H} QLabel#headerSubtitle {{ font-family:'Inter','Segoe UI Variable Text','Segoe UI',sans-serif; font-size:12px; }}
-        QLabel#pageDetail {{ {mono} }}
+        QWidget, {H} QWidget, {cap} QWidget, QFrame#statusBar QWidget, QLabel#pageDetail {{ {mono} }}
+        {H} QLabel#headerSubtitle {{ font-size:12px; }}
         {cap} {{ background:{bg}; border:0; }}
         {quiet_in}
         QPushButton, QToolButton {{ background:transparent; border:1px solid transparent;
@@ -5313,7 +5325,7 @@ def chrome_qss(k, look):
         {H} {{ background:{bg}; border:0; border-bottom:1px solid
             {mix(bg, acc, .5)}; }}
         {strip} {{ background:{bg}; }}
-        {H} QWidget, {cap} QWidget, QFrame#statusBar QWidget, QLabel#pageDetail {{ {mono} }}
+        QWidget, {H} QWidget, {cap} QWidget, QFrame#statusBar QWidget, QLabel#pageDetail {{ {mono} }}
         QLabel#headerTitle {{ font-size:15px; letter-spacing:3px;
             color:{acc}; }}
         {cap} {{ background:{bg}; border:0; }}

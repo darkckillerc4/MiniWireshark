@@ -119,6 +119,8 @@ def font_stack(style, role="sans"):
     want = "monospace" if role == "mono" else "serif" if role == "serif" else "sans-serif"
     if want not in out and not any(x in ("monospace", "sans-serif", "serif") for x in out):
         out.append(want)
+    if role == "mono" and style in ("Root", "Phosphor") and "DejaVu Sans Mono" not in out:      # Linux without Cascadia or Consolas: Qt drops a bare "monospace" and the words fell to the sans (imp-C-R3-08)
+        out.insert(next((i for i, x in enumerate(out) if x in _GENERIC), len(out)), "DejaVu Sans Mono")
     return out
 
 
