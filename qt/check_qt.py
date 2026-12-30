@@ -8810,7 +8810,55 @@ def u3_health_before_start(win):
         win.ctl.start_demo(); pump(1500)
 
 
-U3_CHECKS = [u3_alerts_sheet, u3_marks, u3_map, u3_hosts, u3_below, u3_small_lists, u3_swiss_ends, u3_root_devices, u3_health_before_start]
+def u3_heads(win):
+    """brutal-R5-04: Scope names the device column of Connections; uns-B-R5-03: Blueprint's title block holds only what the
+    page head does not say; uxp-B-R5-04: its websites head uses the cells' word; uns-B-R5-10: Scope says no stray total;
+    dvz-A-R5-05: every Sleek host card has its figure at the same height."""
+    for lang in u3_langs(win):
+        for style, theme, view, beg in (("Scope", "Dark", "connections", False), ("Blueprint", "Light", "websites", True),
+                                        ("Scope", "Dark", "websites", True), ("Sleek", "Light", "remote", False)):
+            n4_look(win, style, theme, [], beg)
+            win.resize(1024 if view == "remote" else 1440, 900); win.goto(view); pump(600)
+            v = win.tabs[view]
+            if style == "Scope" and view == "connections":
+                said = [w_ for _x, w_ in u3_texts(v.list.header_widget)] if hasattr(v.list, "header_widget") else \
+                    [w_ for _x, w_ in u3_texts(v)]
+                if not any(qa.T("Device").upper() in w_ for w_ in said):
+                    fail(f"{lang} Scope/connections: the device column has no head")
+            elif style == "Blueprint":
+                said = [w_ for _x, w_ in u3_texts(v)]
+                if qa.T("Items") in said:
+                    fail(f"{lang} Blueprint/websites: the title block counts the items again")
+                if qa.T("Times contacted") not in said:
+                    fail(f"{lang} Blueprint/websites: the head does not say \"Times contacted\"")
+            elif view == "websites":
+                rows = [dict(name="a.example", visits=2, size=10)]
+                if v.totals_text(rows):
+                    fail(f"{lang} Scope/websites: a stray total line: {v.totals_text(rows)!r}")
+            else:
+                import mw_qt_tabs_lists_paint as L
+                said = []
+                put = L.put
+
+                def spy(p_, x, y, s_, *a, **k):
+                    said.append((y, str(s_)))
+                    return put(p_, x, y, s_, *a, **k)
+                L.put = spy
+                try:
+                    v.list.viewport().grab()
+                finally:
+                    L.put = put
+                rows = {}
+                for i in range(v.items.rowCount()):
+                    r = v.list.visualRect(v.items.index(i, 0))
+                    for y, w_ in said:
+                        if r.y() <= y < r.y() + r.height() and w_[-1:] in ("B", "o"):
+                            rows[i] = y - r.y()
+                if len(set(rows.values())) > 1:
+                    fail(f"{lang} Sleek/remote: the cards' figures stand at {sorted(set(rows.values()))}")
+
+
+U3_CHECKS = [u3_heads, u3_alerts_sheet, u3_marks, u3_map, u3_hosts, u3_below, u3_small_lists, u3_swiss_ends, u3_root_devices, u3_health_before_start]
 
 
 def u3_checks(win):

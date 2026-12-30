@@ -504,11 +504,10 @@ def sleek_remote(p, r, d, i, vmax, sel, t, dark, st):
     _card(p, x, y, w, h, sel, t, dark)
     fig, nf = e.fmt_size(total(d)), e.num_font(st, 15, True)
     fn = e.font(st, 15, True)
-    long = tw(d["name"], fn) > w - 44 - tw(fig, nf)          # the host whole: its figure moves down to the address line
-    put(p, x + 16, y + 14, d["name"], fn, t["text"], w=w - 32 if long else w - 44 - tw(fig, nf))
-    put(p, x + w - 16, y + (36 if long else 14), fig, nf, t["text"], "r")
+    put(p, x + 16, y + 14, d["name"], fn, t["text"], w=w - 32)          # the host whole
+    put(p, x + w - 16, y + 36, fig, nf, t["text"], "r")          # the figure in one place on every card (dvz-A-R5-05)
     sub = " · ".join(s for s in (d["ip"], sub_of(d, "remote")) if s and s != d["name"])
-    put(p, x + 16, y + 38, sub, e.font(st, 12), t["muted"], w=w - 44 - tw(fig, nf) if long else w - 32)
+    put(p, x + 16, y + 38, sub, e.font(st, 12), t["muted"], w=w - 44 - tw(fig, nf))
     e.box(p, QRectF(x + 16, y + h - 16, w - 32, 3), t["border"], radius=1.5)
     e.box(p, QRectF(x + 16, y + h - 16, max(1, (w - 32) * part_of(total(d), vmax)), 3), t["s1"], radius=1.5)
 
@@ -834,6 +833,9 @@ def scope_head(p, w, h, ctx):
             e.text(p, xx, h / 2 - 8, "%d" % (top * k // 4), f, t["muted"], "c" if k else "l", raw=True)
     if kind == "device":
         s_ = e.T_(hm).upper() + "   " + e.T_("full ring = busiest device, %s") % e.fmt_size(max(ctx["vmax"], 1))
+    elif kind == "flow":                                  # each column named: the site's end and this network's (brutal-R5-04)
+        s_ = e.T_("Connected to").upper()
+        e.text(p, 16 + w * .25 - 8 + 8, h / 2 - 8, e.T_("Device").upper(), f, t["muted"], raw=True)
     else:
         s_ = e.T_(hm).upper() + ("  \u00b7  " + (e.T_("times contacted") if BEG else e.T_("visits")) if kind == "website" else "")
         if kind == "website" and QFontMetricsF(f).horizontalAdvance(s_) >= w * .26 - 14:

@@ -157,28 +157,24 @@ def blueprint_head(p, w, h, ctx):
         cx += x0 + NO_W
         e.vline(p, cx, 2, h - 2, ink, .6)
         if lab:
+            if cid == "times" and L.BEG:         # the cells say "26 times": the head uses that word (uxp-B-R5-04)
+                lab = "Times contacted"
             e.text(p, cx + (8 if al == "l" else cw - 8), h / 2 - 8, e.fit(e.T_(ctx["words"].get(cid, lab)), f, cw - 16), f, ink, al, raw=True)
     e.vline(p, x0 + NO_W, 2, h - 2, ink, .6)
 
 
 def blueprint_foot(p, w, h, ctx):
-    """The title block: the drawing's own corner box. No empty cell that reads as a missing value (uns-B-R3-04)."""
+    """The title block: the drawing's own corner box, with the one figure the page's head has not said (uns-B-R5-03):
+    the sheet and the count of items stand there already."""
     e = E(); t = ctx["t"]; st = ctx["st"]; ink = t["text"]; f = e.font(st, 12); fb = e.font(st, 13, True)
-    bw = min(w - 16, 350)
-    cells = [(e.T_("Items"), bw * .28), (e.T_("Data moved") if ctx["kind"] != "website" else e.T_("Visits"), bw * .40), (e.T_("Sheet"), bw * .32)]
-    if L.BEG:                                        # Beginner: no sheet number, a plain summary strip
-        cells = [(cells[0][0], bw * .40), (cells[1][0], bw * .60)]
+    bw = min(w - 16, 180)
     x0 = w - 8 - bw
     e.box(p, QRectF(x0, 8, bw, h - 12), None, ink, 1)
-    vals = ["%d" % len(ctx["rows"]), e.fmt_size(sum(total(d) for d in ctx["rows"])) if ctx["kind"] != "website" else "%d" % sum(total(d) for d in ctx["rows"]),
-            ctx["folio"].replace("Sheet ", "").replace("Feuille ", "").replace("Hoja ", "")]
-    x = x0
-    for (lab, cw), v in zip(cells, vals):
-        if x > x0:
-            e.vline(p, x, 8, h - 4, ink, .6)
-        e.text(p, x + 8, 12, lab, f, t["muted"], raw=True)
-        put(p, x + 8, 30, v, fb, ink, w=cw - 14)
-        x += cw
+    visits = ctx["kind"] == "website"
+    lab = e.T_("Times contacted" if L.BEG else "Visits") if visits else e.T_("Data moved")
+    tot = sum(total(d) for d in ctx["rows"])
+    e.text(p, x0 + 8, 12, lab, f, t["muted"], raw=True)
+    put(p, x0 + 8, 30, "%d" % tot if visits else e.fmt_size(tot), fb, ink, w=bw - 14)
 
 
 # ---- Studio: channel strips, patch bay -------------------------------------------------------------------

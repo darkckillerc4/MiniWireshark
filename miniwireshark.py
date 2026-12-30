@@ -36799,6 +36799,7 @@ contacted %s by %s ¦ contacté %s par %s ¦ contactado %s por %s
 contacted once ¦ contacté 1 fois ¦ contactado 1 vez
 contacted %d times ¦ contacté %d fois ¦ contactado %d veces
 times contacted ¦ nombre de contacts ¦ veces contactado
+Times contacted ¦ Nombre de contacts ¦ Veces contactado
 These sites were contacted %d times in all. ¦ Ces sites ont été contactés %d fois en tout. ¦ Estos sitios se contactaron %d veces en total.
 Full bar = %s ¦ Barre pleine = %s ¦ Barra llena = %s
 Full meter = busiest site (%s). ¦ Vu-mètre plein = site le plus visité (%s). ¦ Medidor lleno = sitio más visitado (%s).

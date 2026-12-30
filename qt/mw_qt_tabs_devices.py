@@ -251,20 +251,18 @@ def form_sleek(c, title):
     e.box(p, QtCore.QRectF(0, 4, c["W"], tall), t["raised"] if "raised" in t else t["surf"], t["border"], 1, radius=12)
     _head(c, title, 16, left=20); c["x0"] = 20; c["w"] = c["W"] - 40
     _segments(c, 46, 18, radius=9, gap=3)
-    if c["H"] >= 170:                  # a tall card is a ranked list: dot, name, its own bar, value and share
+    if c["H"] >= 170:          # a tall card is a ranked legend: dot, name, value and share; the bar above draws them once (uns-A-R5-04)
         longest = max([QtGui.QFontMetricsF(c["fb"]).horizontalAdvance(n) for n, _v in c["tot"]] + [0])
-        y = 84; bx = 20 + max(min(280, c["w"] * .3), min(longest + 56, c["w"] * .35)); bw = c["w"] - (bx - 20) - _value_room(c)
+        y = 84; bx = 20 + min(longest + 56, c["w"] * .5)
         n_ = max(1, len(c["tot"]))
-        pitch = max(28, min(_row_cap(c, 28, 40), (c["H"] - 84 - 12) / n_)); th = 14
+        pitch = max(28, min(_row_cap(c, 28, 40), (c["H"] - 84 - 12) / n_))
         for i, (n, v) in enumerate(c["tot"]):
             if y + pitch > c["H"] - 8 + 1:
                 break
             my = y + pitch / 2
             e.box(p, QtCore.QRectF(20, my - 5, 10, 10), c["cols"][i], radius=5)
             e.text(p, 38, my - 9, e.fit(n, c["fb"], bx - 52), c["fb"], t["text"], raw=True)
-            e.box(p, QtCore.QRectF(bx, my - th / 2, bw, th), t["border"], radius=th / 2)
-            e.box(p, QtCore.QRectF(bx, my - th / 2, max(th, bw * v / c["whole"]), th), c["cols"][i], radius=th / 2)
-            e.text(p, c["x0"] + c["w"], my - 9, "%s   %s" % (c["val"](v), pct(v, c["whole"])), c["f"], t["muted"], "r", raw=True)
+            e.text(p, min(c["x0"] + c["w"], bx + _value_room(c)), my - 9, "%s   %s" % (c["val"](v), pct(v, c["whole"])), c["f"], t["muted"], "r", raw=True)
             y += pitch
     elif c["H"] >= 112:
         x = 20
