@@ -1219,8 +1219,22 @@ class CardList(PaintView):
                 holder.setAutoFillBackground(False)
 
     def paint_item(self, c, p, r, it, sel, hov, row):
-        if self.kind == "security":      # a card that runs under the edge is cut by the edge, its last line with it
-            p.setClipRect(QRectF(self.viewport().rect()), Qt.IntersectClip)
+        edge = self.viewport().height()
+        if self.kind != "security" or r.bottom() <= edge:
+            return self._paint_card(c, p, r, it, sel, hov, row)
+        whole = c.eng.text          # a card that runs under the edge: no line of it is drawn cut through
+
+        def text(p_, x, y, s_, f, *a, **k):
+            if y < edge < y + QtGui.QFontMetricsF(f).height():
+                return twid(s_, f)
+            return whole(p_, x, y, s_, f, *a, **k)
+        c.eng.text = text
+        try:
+            self._paint_card(c, p, r, it, sel, hov, row)
+        finally:
+            c.eng.text = whole
+
+    def _paint_card(self, c, p, r, it, sel, hov, row):
         cm = cards()
         k = self.key()
         if it.get("kind") == "hero":
