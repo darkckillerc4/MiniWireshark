@@ -9005,7 +9005,22 @@ def u3_map_fits(win):
     win.stop_capture(); pump(200)
 
 
-U3_CHECKS = [u3_map_fits, u3_columns, u3_signal, u3_alert_one_card, u3_heads, u3_alerts_sheet, u3_marks, u3_map, u3_hosts, u3_below, u3_small_lists, u3_swiss_ends, u3_root_devices, u3_health_before_start]
+def u3_words(win):
+    """lang-R5-03: Root's and Phosphor's FAIL, WARN and CRIT are in the reader's language; hal-C-R3-03: Root's alert card
+    keeps room around its dashed rule in a short window."""
+    for lang in u3_langs(win):
+        if lang != "en":
+            for word in ("FAIL", "WARN", "CRIT"):
+                if qa.T(word) == word:
+                    fail(f"{lang}: {word} is not translated")
+        n4_look(win, "Root", "Dark", [])
+        win.resize(1024, 700); win.goto("dash"); pump(60); win.goto("alerts"); pump(600)
+        card = win.tabs["alerts"].card
+        if card.lay.verticalSpacing() < 18:
+            fail(f"{lang} Root/alerts: {card.lay.verticalSpacing()} px between the title, the rule and the next heading")
+
+
+U3_CHECKS = [u3_words, u3_map_fits, u3_columns, u3_signal, u3_alert_one_card, u3_heads, u3_alerts_sheet, u3_marks, u3_map, u3_hosts, u3_below, u3_small_lists, u3_swiss_ends, u3_root_devices, u3_health_before_start]
 
 
 def u3_checks(win):
