@@ -8733,7 +8733,34 @@ def u1_classic_selection(win):
             fail(f"Legacy/Light: the chosen switch {b.text()!r} has {ink} ink")
 
 
-U1_CHECKS = [u1_classic_selection, u1_loader_holds, u1_bar_reason, u1_small_window, u1_first_frame, u1_no_orphan_head, u1_first_screen, u1_beginner_dials, u1_empty_art, u1_certainty, u1_sentences]
+def u1_classic_devices(win):
+    """fed-C-R4-01: Classic at 1920x1080 lists nine devices: no "more on the Devices page" beside spare room."""
+    import classic_pack as cp
+    said, was = [], cp._more
+    cp._more = lambda p, k, x, y, n: (said.append(n), was(p, k, x, y, n))[1]
+    eng = qa.load_style_engine()
+    read = eng.data_from_model
+
+    def nine(*a_, **kw):
+        d = read(*a_, **kw)
+        ds = d.get("devices") or []
+        if ds:
+            d["devices"] = (ds * 9)[:9]
+        return d
+    eng.data_from_model = nine
+    try:
+        n5_look(win, "", "Light", ["Old"], False, 1920, 1080)
+        win.goto("dash"); pump(700)
+        del said[:]
+        win.tabs["dash"].canvas.grab()
+        if said:
+            fail(f"Legacy 1920x1080: {max(said)} devices left out")
+    finally:
+        cp._more = was
+        eng.data_from_model = read
+
+
+U1_CHECKS = [u1_classic_devices, u1_classic_selection, u1_loader_holds, u1_bar_reason, u1_small_window, u1_first_frame, u1_no_orphan_head, u1_first_screen, u1_beginner_dials, u1_empty_art, u1_certainty, u1_sentences]
 
 
 def u1_checks(win):
