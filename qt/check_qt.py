@@ -6121,6 +6121,87 @@ def q2_checks(win):
             f(win)
 
 
+def _s2_ink(win, b):
+    """The contrast of a button's words with the pixels behind them: the button is grabbed with its words and without,
+    and each pixel the words change is held against what was there behind it. None: the words change nothing."""
+    r = QtCore.QRect(b.mapTo(win, QtCore.QPoint(0, 0)), b.size())
+    a = win.grab(r).toImage()
+    said = b.text()
+    drawn = hasattr(b, "_words")            # a switch that paints its own words (--flags in Root), not text()
+    if drawn:
+        b._words = lambda _k: ""          # (Legacy's box paints text() after all: take both)
+    b.setText("\xa0")
+    try:
+        z = win.grab(r).toImage()
+    finally:
+        if drawn:
+            del b._words
+        b.setText(said)
+    if a.size() != z.size():
+        return None
+    got = []
+    for y in range(a.height()):
+        for x in range(a.width()):
+            p, q = a.pixel(x, y), z.pixel(x, y)
+            if p != q:
+                got.append(qa_contrast(QtGui.QColor(p), QtGui.QColor(q)))
+    if len(got) < 8:
+        return None
+    got.sort()
+    return got[int(len(got) * .95)]         # the core of the letters; the soft edges around it are fainter by design
+
+
+def _s2_buttons(win, where, seen):
+    win.grab()                              # (a painted card sizes its button as it paints)
+    for b in win.findChildren(QtWidgets.QAbstractButton):
+        if not (b.isVisibleTo(win) and b.isEnabled() and str(b.text()).strip()):
+            continue
+        if b.visibleRegion().boundingRect() != b.rect():          # off the page or under something: other checks' business
+            continue
+        c = _s2_ink(win, b)
+        seen[0] += 1
+        if c is None or c < S2_INK:         # a page still fading in, the boot line over the status bar: look again
+            pump(900)
+            if not b.isVisibleTo(win) or not str(b.text()).strip():
+                continue
+            c = _s2_ink(win, b)
+        if c is None or c < S2_INK:
+            fail(f"{where}: the button {b.text()!r} ({type(b).__name__} {b.objectName()!r}) reads at "
+                 f"{'nothing' if c is None else '%.1f:1' % c}")
+
+
+S2_INK = 4.5
+
+
+def s2_button_words(win):
+    """uns-A-R4-01 (P0): every visible, enabled button's words are 4.5:1 on the pixels behind them, in every look and
+    view, in the demo and before Start."""
+    for idle in (False, True):
+        if idle:
+            win.stop_capture(); pump(600)
+        elif win.ctl.data_mode == "idle":
+            win.ctl.start_demo(); pump(2500)
+        for st, th, ux in q2_looks(win):
+            for beg in (False, True):
+                n4_look(win, st, th, ux, beg); win.resize(1440, 900); pump(150)
+                seen = [0]
+                for name in [n for n in win.tabs if not beg or n in win.visible_names()]:
+                    win.goto(name); pump(220)
+                    win.setFocus(); app.processEvents()
+                    _s2_buttons(win, f"{st or 'Legacy'}:{th}{' beginner' if beg else ''} {'before Start' if idle else 'demo'} {name}", seen)
+                if not seen[0]:
+                    fail(f"{st or 'Legacy'}:{th}: no button was judged")
+
+
+S2_CHECKS = [s2_button_words]
+
+
+def s2_checks(win):
+    for f in S2_CHECKS:
+        if not os.environ.get("MW_S2_PICK") or f.__name__ in os.environ["MW_S2_PICK"].split(","):
+            f(win)
+
+
 def n4_look(win, style, theme, ux, beg=False):
     cfg.set("appearance.ux", ux[0] if ux else "Old"); cfg.set("appearance.mode", "Modern" if style else "Legacy")
     cfg.set("appearance.modern_style", style or "Sleek"); cfg.set("appearance.theme", theme)
@@ -7354,6 +7435,11 @@ def check(win):
         p2_checks(win)
         app.quit()
         return
+    if os.environ.get("MW_S2_ONLY"):
+        pump(int(float(os.environ.get("MW_SETTLE", "0")) * 1000))
+        s2_checks(win)
+        app.quit()
+        return
     if os.environ.get("MW_Q2_ONLY"):
         pump(int(float(os.environ.get("MW_SETTLE", "0")) * 1000))
         q2_checks(win)
@@ -7529,6 +7615,7 @@ def check(win):
     q1_checks(win)
     n6_checks(win)
     q2_checks(win)
+    s2_checks(win)
     for f in N2_CHECKS:
         f(win)
     n7_checks(win)

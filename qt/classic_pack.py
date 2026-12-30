@@ -115,7 +115,7 @@ def classic_qt_tokens(t, palette=None, name=""):
         k["hdr_edge"] = _mix(k["header_bg"], "#ffffff", .26)
         k["hdr_hover"] = _mix(k["header_bg"], "#ffffff", .18)
         # the chosen mode: a lifted pill with a white underline, never a white slab
-        k["hdr_sel_bg"], k["hdr_sel_fg"] = _mix(k["header_bg"], "#ffffff", .26), "#ffffff"
+        k["hdr_sel_bg"], k["hdr_sel_fg"] = _mix(k["header_bg"], "#ffffff", .21), "#ffffff"
     elif not hc and " HC" not in f" {name}":
         # Classic light: a mid blue band, so the Light theme does not open on a near-black strip
         k["header_bg"] = "#385587"

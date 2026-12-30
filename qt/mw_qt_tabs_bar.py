@@ -658,6 +658,13 @@ def bar_qss(t, k, eng):
     mono, serif = fam("mono"), fam("serif")
     base = "QLabel{background:transparent;}"
     dis = "QPushButton:disabled{color:%s;border-color:%s;background:transparent;text-decoration:none;}" % (mut, line)
+    # The page's main button keeps its fill AND its ink: the rules below name every QPushButton, which took the app's
+    # accent ground from #primary and left the ink that was made for it (uns-A-R4-01: white on paper, black on black).
+    fill, ink = (text, bg) if k == "Root" else (acc, g("on_accent", bg))
+    main = ("QPushButton#primary{background:%s;color:%s;border:1px solid %s;text-decoration:none;font-weight:bold;padding:4px 14px;}"
+            "QPushButton#primary:focus{border:2px solid %s;}"
+            "QPushButton#primary:disabled{background:transparent;color:%s;border:1px solid %s;}" % (fill, ink, fill, text, mut, line))
+    dis += main
     if k == "Sleek":
         return base + (
             "QLineEdit{background:%s;border:1px solid %s;border-radius:16px;padding:4px 14px;min-height:22px;}"
