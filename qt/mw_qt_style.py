@@ -830,6 +830,17 @@ def axis_gutter(D, st, least=56):
     return max(least, int(max(tw_(fmt_axis(v), f, True) for v in (D.top, D.top * .5, up_top))) + 10)
 
 
+def peak_at(D, x, y, w, mid, f):
+    """Where the chart's peak label goes: (dot x, dot y, label centre x, label top, label width, words). It sits on its dot, never
+    reaching higher than 9 px over the plot, where a section's head rule runs (imp-A-R5-02)."""
+    k = max(range(D.nb), key=lambda i: D.dn_mean[i])
+    bx, by = D.X(x, w, k), mid - min(D.dn_mean[k], D.top) * (mid - y) / D.top
+    lab = peak_words(D.dn_mean[k]); lw = tw_(lab, f, True)
+    lx = min(max(bx, x + lw / 2), x + w - lw / 2)
+    ly = by - 24 if by - 24 >= y - 9 else max(by - 19, y - 9)      # never under the dot: there it erased the drop it names (hal-A-R4-04)
+    return bx, by, lx, ly, lw, lab
+
+
 def mirror(p, r, D, t, dark, st, line=2.0, step=False, linear=False, fill=.22, band=False, grid=True, labels=True,
            ink=None, up_col=None, dn_col=None, f=None, legend_on=True, under=False, ticks=3, area_hatch=False, up_label=True, smooth=False, up_strip=False, legend_vals=True):
     """Download above zero, upload below, same scale, on the honest axis (fills in from the right).
@@ -857,10 +868,7 @@ def mirror(p, r, D, t, dark, st, line=2.0, step=False, linear=False, fill=.22, b
             fn_ = font(st, FLOOR); nw_ = tw_("no data before this", fn_) + 4; nh_ = QFontMetricsF(fn_).height()
             pk_ = None      # where the peak label will sit: the note keeps clear of it
             if D.max > D.top * 0.0 and labels:
-                k0_ = max(range(D.nb), key=lambda i: D.dn_mean[i])
-                bx0_, by0_ = D.X(x, w, k0_), mid - min(D.dn_mean[k0_], top) * ppb
-                lw0_ = tw_(peak_words(D.dn_mean[k0_]), f, True)
-                lx0_ = min(max(bx0_, x + lw0_ / 2), x + w - lw0_ / 2); ly0_ = by0_ - 24 if by0_ - 24 > y - 14 else by0_ - 19
+                _bx, _by, lx0_, ly0_, lw0_, _l = peak_at(D, x, y, w, mid, f)
                 pk_ = QRectF(lx0_ - lw0_ / 2 - 6, ly0_ - 4, lw0_ + 12, QFontMetricsF(f).height() + 8)
             for ny_ in (y + 4, mid - nh_ - 6, y + h / 2):
                 if pk_ is None or not pk_.intersects(QRectF(x + 6, ny_, nw_, nh_)):
@@ -907,10 +915,7 @@ def mirror(p, r, D, t, dark, st, line=2.0, step=False, linear=False, fill=.22, b
         else:
             cy_ = mid + 5
             if D.max > D.top * 0.0 and labels:      # the peak label may sit here (a low peak labels below its dot): then the note drops to the foot of the strip
-                k_ = max(range(D.nb), key=lambda i: D.dn_mean[i])
-                bx_, by_ = D.X(x, w, k_), mid - min(D.dn_mean[k_], top) * ppb
-                lw2_ = tw_(peak_words(D.dn_mean[k_]), f, True)
-                lx_ = min(max(bx_, x + lw2_ / 2), x + w - lw2_ / 2); ly_ = by_ - 24 if by_ - 24 > y - 14 else by_ - 19
+                _bx, _by, lx_, ly_, lw2_, _l = peak_at(D, x, y, w, mid, f)
                 pr_ = QRectF(lx_ - lw2_ / 2 - 3, ly_ - 1, lw2_ + 6, QFontMetricsF(f).height() + 2)
                 if pr_.intersects(QRectF(x + 4, cy_, ulw + 10, QFontMetricsF(fs_).height() + 2)):
                     cy_ = max(cy_, mid + lower - QFontMetricsF(fs_).height() - 4)
@@ -935,12 +940,7 @@ def mirror(p, r, D, t, dark, st, line=2.0, step=False, linear=False, fill=.22, b
     if legend_on and labels:
         legend(p, x, y - 32, (("Download", dn_col, False, fmt_rate(D.now_down) if legend_vals else ""), ("Upload", up_col, True, fmt_rate(D.now_up) if legend_vals else "")), f, t, st)
     if D.max > D.top * 0.0 and labels:  # peak: a dot ON the plotted line at its highest point, 1 px leader up to its label
-        k = max(range(D.nb), key=lambda i: D.dn_mean[i])
-        bx, by = D.X(x, w, k), mid - min(D.dn_mean[k], top) * ppb
-        lab = peak_words(D.dn_mean[k])
-        lw_ = tw_(lab, f, True)
-        lx = min(max(bx, x + lw_ / 2), x + w - lw_ / 2)      # the label sits right on its dot, never a long drop line
-        ly = by - 24 if by - 24 > y - 14 else by - 19       # never under the dot: there it erased the drop it names (hal-A-R4-04)
+        bx, by, lx, ly, lw_, lab = peak_at(D, x, y, w, mid, f)
         p.fillRect(QRectF(lx - lw_ / 2 - 3, ly - 1, lw_ + 6, QFontMetricsF(f).height() + 2), C(t["surf"], .85))
         text(p, lx, ly, lab, f, t["text"], "c", raw=True)
         vline(p, bx, ly + QFontMetricsF(f).height() + 1 if ly < by else by + 5, by - 5 if ly < by else ly - 1, t["text"], 1, .6)
@@ -1632,8 +1632,11 @@ def atlas(p, D, t, dark, st, w, h):
     gy = p1[1] + (56 if squat else 84); gh = p1[3] - (56 + 36 if squat else 84 + 56)
     mid_est = mirror(p, (px, gy, pw_, gh), D, t, dark, st, line=1.75, fill=0, f=sans(T12), up_strip=True, legend_vals=False, legend_on=not squat)      # the figures are in the plate's head
     # engraving: hatch under the trace only where data exists
-    for k in range(1, 10):   # graticule ticks outside the neatline
-        vline(p, px + pw_ * k / 10, gy - 4, gy, ink, 1, .5)
+    _bx, _by, lx_, ly_, lw_, _l = peak_at(D, px, gy, pw_, mid_est, sans(T12))
+    for k in range(1, 10):   # graticule ticks outside the neatline, none through the peak label (dvz-A-R5-04)
+        x_ = px + pw_ * k / 10
+        if not (D.max > 0 and abs(x_ - lx_) < lw_ / 2 + 6 and ly_ < gy + 1):
+            vline(p, x_, gy - 4, gy, ink, 1, .5)
     pts = [(D.X(px, pw_, i), mid_est - min(v, D.top) * (mid_est - gy) / D.top) for i, v in enumerate(D.dn_mean)]
     p.save(); p.setClipPath(close_to(trace(pts, D, D.sw(pw_), linear=False), mid_est), Qt.IntersectClip); p.setBrush(QBrush(C(t["s1"], .35), Qt.BDiagPattern)); p.setPen(Qt.NoPen)
     p.drawRect(QRectF(px, gy, pw_, mid_est - gy)); p.restore()
@@ -1796,6 +1799,8 @@ def scope(p, D, t, dark, st, w, h):
                 peak_ = ""
             if idle: p.setOpacity(.42)
             box(p, (x0, iy + 22, cw_ - 20, 6), t["border"])
+            if k == 2 and STATE.get("beginner"):      # the stretch the word "as usual" covers, as the dials draw it (dvz-B-R5-03)
+                box(p, (x0 + (cw_ - 20) * USUAL_BAND[0], iy + 19, (cw_ - 20) * (USUAL_BAND[1] - USUAL_BAND[0]), 12), t["muted"], a=.45)
             bw_ = (cw_ - 20) * max(0.01, min(val / mx if mx else 0, 1)) if not (k == 2 and STATE.get("beginner")) else 0
             box(p, (x0, iy + 22, bw_, 6), None if idle else cl, cl if idle else None)
             if k == 2 and STATE.get("beginner"):      # against the usual: the bar's middle, marked and named (dvz-B-R3-06)
@@ -2381,6 +2386,13 @@ def swiss(p, D, t, dark, st, w, h):
         text(p, x1, y, fmt_rate(now) if i < 2 else pk_stat(D)[1], num_font(st, T14), ink, "r", raw=True)
         pts = [(D.X(x0, x1 - x0, k), y + 28 + sh_ - min(vv, sc) / sc * sh_) for k, vv in enumerate(vals)]
         p.strokePath(trace(pts, D, D.sw(x1 - x0), linear=True), pen(ink, lw, DASH if dsh else None)); hline(p, x0, x1, y + 28 + sh_, ink, 2)
+        if i == 2 and STATE.get("beginner") and D.pk_mean:      # "as usual" against what: the usual value, drawn and named (dvz-A-R5-01)
+            yu = y + 28 + sh_ - min(sorted(D.pk_mean)[len(D.pk_mean) // 2], sc) / sc * sh_
+            hline(p, x0, x1, yu, ink, 1, .7, [4, 3])
+            fu_ = font(st, T12); wu_ = tw_("usual", fu_) + 6; hu_ = QFontMetricsF(fu_).height()
+            ty_ = yu - hu_ - 1 if yu - hu_ - 1 >= y + 18 else yu + 2
+            p.fillRect(QRectF(x1 - wu_, ty_, wu_, hu_), C(t["bg"]))
+            text(p, x1, ty_, "usual", fu_, ink, "r")
         hover_plot(p, D, t, st, (x0, y + 28, x1 - x0, sh_), [(lab, vals, (fmt_rate if i < 2 else (lambda v: str(int(v)))), ink, y + 28 + sh_, sh_ / sc)])
         f12 = font(st, T12); sl_ = D.span_label()
         text(p, x0, y + 34 + sh_, sl_, f12, t["muted"])
