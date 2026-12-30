@@ -446,11 +446,14 @@ def root_cols(w, ch):
     """Character columns of Root's Devices (ps): the speed meter takes what the width allows; the legend uses the same."""
     cw = w / ch
     kw = 30 if cw >= 150 else 22 if cw >= 126 else 0      # the kind, where the page has room for it (its longest word whole)
-    if not kw and cw >= 108:      # no room for both: the Total bar repeats the share column, the kind says something new
-        return dict(kind=28, ip=55, bar=73, nbar=0, rx=73, tx=89, pc=103)
+    # the share's figure sits right after its bar, under one head; Download and Upload follow, each 10 wide and set to the
+    # right (dvz-C-R5-01, imp-C-R5-03, uxp-C-R5-04)
+    if not kw and cw >= 108:      # no room for both: the bar repeats the share figure, the kind says something new
+        return dict(kind=28, ip=55, bar=73, nbar=0, pc=73, rx=81, tx=93)
     bar = 52 + kw
-    n = int(max(6, min(40, cw - bar - 52)))
-    return dict(kind=28 if kw else 0, ip=28 + kw + (6 if not kw else 0), bar=bar, nbar=n, rx=bar + n + 4, tx=bar + n + 20, pc=bar + n + 34)
+    n = int(max(6, min(40, cw - bar - 44)))
+    pc = bar + n + 3
+    return dict(kind=28 if kw else 0, ip=28 + kw + (6 if not kw else 0), bar=bar, nbar=n, pc=pc, rx=pc + 7, tx=pc + 19)
 
 
 def root_flow_cols(w, ch):
@@ -500,9 +503,9 @@ def root_row(kind):
                 put(p, c(g["bar"]), y, "\u2588" * lit, f, mute if not sel else ink)
             else:
                 put(p, c(g["bar"]), y, "[" + "|" * lit + " " * (n - lit) + "]", f, mute if not sel else ink)
-            put(p, c(g["rx"]), y, e.fmt_size(d["down"]), f, ink, "l", ch * 10)
-            put(p, c(g["tx"]), y, e.fmt_size(d["up"]), f, ink, "l", ch * 10)
-            put(p, c(g["pc"]), y, L.pct(total(d), d["_sum"]) if d.get("_sum") else "", f, mute, "l", ch * 5)
+            put(p, c(g["rx"] + 10), y, e.fmt_size(d["down"]), f, ink, "r", ch * 10)
+            put(p, c(g["tx"] + 10), y, e.fmt_size(d["up"]), f, ink, "r", ch * 10)
+            put(p, c(g["pc"] + 5), y, L.pct(total(d), d["_sum"]) if d.get("_sum") else "", f, mute, "r", ch * 5)
         elif kind == "website":        # netstat: Proto Local Foreign State
             put(p, c(0), y, d["name"], f, ink, w=ch * 34)
             put(p, c(36), y, (d["pair"][1] if d.get("pair") else ""), f, ink, w=ch * 12)
@@ -540,16 +543,18 @@ def root_head(p, w, h, ctx):
     W = lambda k: e.T_(k).upper()                  # noqa: E731  (S, IP, RX, TX, PROTO, MODE stay command-style)
     g = root_cols(w - 24, ch)
     fg = root_flow_cols(w - 24, ch)
-    lab = dict(device=((0, "ON"), (3, W("Name"))) + (((g["kind"], W("Kind")),) if g["kind"] else ()) + ((g["ip"], "IP"), (g["bar"], W("Total")), (g["rx"], W("Download")), (g["tx"], W("Upload")), (g["pc"], "%")) if not L.BEG else
-               ((3, e.T_("Name")),) + (((g["kind"], e.T_("Kind")),) if g["kind"] else ()) + ((g["bar"], e.T_("Share")), (g["rx"], e.T_("Download")), (g["tx"], e.T_("Upload"))),
+    share_at = g["bar"] if g["nbar"] else g["pc"]
+    lab = dict(device=((0, "ON"), (3, W("Name"))) + (((g["kind"], W("Kind")),) if g["kind"] else ()) + ((g["ip"], "IP"), (share_at, W("Share"))) if not L.BEG else
+               ((3, e.T_("Name")),) + (((g["kind"], e.T_("Kind")),) if g["kind"] else ()) + ((share_at, e.T_("Share")),),
                website=((0, W("Website")), (36, W("Visits")), (50, W("Used by"))),
                flow=((0, W("Duration")), (12, W("Device")), (34, W("To")), (fg["state"], W("State"))) + (((fg["pur"], W("Purpose")),) if fg["npur"] else ()),
                remote=((0, W("Size")), (11, W("Used by")), (40, W("Name")), (75, "IP")))[kind]
     e.box(p, QRectF(0, 2, w, h - 4), t["raised"])
-    if kind == "device" and not g["nbar"]:
-        lab = tuple(x for x in lab if x[1] not in (W("Total"), e.T_("Share")))
     for n, s in lab:
         e.text(p, x + ch * n, h / 2 - 8, s, f, t["muted"], raw=True)
+    if kind == "device":
+        for n, key in ((g["rx"], "Download"), (g["tx"], "Upload")):
+            e.text(p, x + ch * (n + 10), h / 2 - 8, e.T_(key) if L.BEG else W(key), f, t["muted"], "r", raw=True)
     if kind in ("flow", "website"):
         e.text(p, w - 12, h / 2 - 8, W("Data"), f, t["muted"], "r", raw=True)
 

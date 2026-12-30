@@ -8749,7 +8749,31 @@ def u3_swiss_ends(win):
             v.setMaximumWidth(was)
 
 
-U3_CHECKS = [u3_alerts_sheet, u3_marks, u3_map, u3_hosts, u3_below, u3_small_lists, u3_swiss_ends]
+def u3_root_devices(win):
+    """dvz-C-R5-01, uxp-C-R5-04, imp-C-R5-03: Root's Devices heads the share "Share" wherever its figure shows, and sets
+    Download and Upload to the right. uns-C-R5-04: a Beginner is told to click, never to press Enter."""
+    for beg in (False, True):
+        for w, h in ((1440, 900), (1024, 700)):
+            n4_look(win, "Root", "Dark", [], beg)
+            win.resize(w, h); win.goto("dash"); pump(60); win.goto("devices"); pump(500)
+            v = win.tabs["devices"]
+            heads = [w_.lower() for _x, w_ in u3_texts(v.cols)]
+            tag = f"Root/{w}{'/beginner' if beg else ''}/devices"
+            if "share" not in heads or "total" in heads or "%" in heads:
+                fail(f"{tag}: the column heads are {heads}")
+            sizes = [(x, w_) for x, w_ in u3_texts(v.list.viewport()) if w_.endswith((" kB", " MB", " B"))]
+            if len({round(x) for x, _w in sizes}) > 2:
+                fail(f"{tag}: the amounts are not set to one edge each: {sorted({round(x) for x, _w in sizes})}")
+    for style, theme, *ux in (("", "Light", "Old"), ("Sleek", "Light")):
+        n4_look(win, style, theme, ux, True)
+        win.resize(1440, 900); win.goto("dash"); pump(60); win.goto("devices"); pump(500)
+        said = win.tabs["devices"].totals.text()
+        if "Enter" in said:
+            fail(f"{style or 'Legacy'}/devices Beginner: {said!r}")
+    win.set_beginner(False)
+
+
+U3_CHECKS = [u3_alerts_sheet, u3_marks, u3_map, u3_hosts, u3_below, u3_small_lists, u3_swiss_ends, u3_root_devices]
 
 
 def u3_checks(win):

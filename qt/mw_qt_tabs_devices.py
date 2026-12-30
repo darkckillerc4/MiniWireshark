@@ -1246,7 +1246,7 @@ class DevicesView(RowsView):
                 T("Together these devices moved %s. The busiest is %s.") % (qa.mw._human_bytes(sum(d["up"] + d["down"] for d in rows)), top["name"]))
         if self.win.style_name() == "Phosphor" and not self.win.beginner_mode:
             return said                              # its own foot says "Press Enter for details." (uns-C-R4-04)
-        return (said + " " + (T("Click one for its details.") if self.win.beginner_mode and self.win.style_name() in ("Root", "Phosphor")
+        return (said + " " + (T("Click one for its details.") if self.win.beginner_mode               # one instruction, in the reader's words (uns-C-R5-04)
                          else T("Select one and press Enter for details.")))
 
     # the core's DevicesTab, read with this view in place of its Tk widgets
