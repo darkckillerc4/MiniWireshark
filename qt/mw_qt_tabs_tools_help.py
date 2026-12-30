@@ -275,6 +275,12 @@ class QuickCard(QtWidgets.QAbstractButton):
             return
         if h and h != self.height():
             self.setFixedHeight(h)
+        if h and self.form == "line" and self.win.style_name() == "Swiss":      # the column that holds them grows with them
+            box = self.parentWidget()
+            need = sum(q.maximumHeight() for q in self.peers)
+            if box.minimumHeight() != need:
+                box.setMinimumHeight(need)
+                box.updateGeometry()
 
     def resizeEvent(self, ev):
         super().resizeEvent(ev)
