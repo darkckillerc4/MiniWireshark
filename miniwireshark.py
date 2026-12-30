@@ -32975,9 +32975,8 @@ STRINGS = {
                        "also sending harmless discovery probes "
                        "(ARP/mDNS/SSDP) on your own local network to find "
                        "quiet devices.",
-        "mode_quiet": "\U0001F535 QUIET MODE \u2014 PASSIVE ONLY \u2014 "
-                     "MiniWireshark is only listening to traffic that "
-                     "already exists; it is not sending anything itself.",
+        "mode_quiet": "\U0001F535 Quiet mode: MiniWireshark only listens "
+                     "and sends nothing.",
     },
 }
 CURRENT_LOCALE = "en"
@@ -33837,7 +33836,7 @@ Something wrong? Settings → Repair MiniWireshark checks and fixes the usual pr
 DEMO DATA — NOT LIVE TRAFFIC. Everything shown is simulated sample data. ¦ DONNÉES DE DÉMO — PAS DU TRAFIC RÉEL. Tout ce qui est affiché est simulé. ¦ DATOS DE DEMOSTRACIÓN — NO ES TRÁFICO REAL. Todo lo que se muestra es simulado.
 OFFLINE CAPTURE — not live. You're looking at packets from a file. ¦ CAPTURE HORS LIGNE — pas en direct. Vous regardez des paquets issus d'un fichier. ¦ CAPTURA SIN CONEXIÓN — no en directo. Está viendo paquetes de un archivo.
 SAVED SESSION — not live. You're looking at a previously saved session. ¦ SESSION ENREGISTRÉE — pas en direct. Vous regardez une session enregistrée. ¦ SESIÓN GUARDADA — no en directo. Está viendo una sesión guardada anteriormente.
-QUIET MODE — PASSIVE ONLY — MiniWireshark is only listening to traffic that already exists; it is not sending anything itself. ¦ MODE DISCRET — ÉCOUTE SEULE — MiniWireshark écoute seulement le trafic existant ; il n'envoie rien lui-même. ¦ MODO SILENCIOSO — SOLO ESCUCHA — MiniWireshark solo escucha el tráfico que ya existe; no envía nada por sí mismo.
+Quiet mode: MiniWireshark only listens and sends nothing. ¦ Mode discret : MiniWireshark écoute seulement et n'envoie rien. ¦ Modo silencioso: MiniWireshark solo escucha y no envía nada.
 ACTIVE SCANNING — MiniWireshark is also sending harmless discovery probes (ARP/mDNS/SSDP) on your own local network to find quiet devices. ¦ ANALYSE ACTIVE — MiniWireshark envoie aussi des sondes de découverte inoffensives (ARP/mDNS/SSDP) sur votre propre réseau local pour trouver les appareils discrets. ¦ EXPLORACIÓN ACTIVA — MiniWireshark también envía sondas de descubrimiento inofensivas (ARP/mDNS/SSDP) en su propia red local para encontrar dispositivos silenciosos.
 Last 5 minutes ¦ 5 dernières minutes ¦ Últimos 5 minutos
 Last hour ¦ Dernière heure ¦ Última hora
@@ -62072,9 +62071,6 @@ class MiniWireshark:
             if wanted:
                 text += ("  Active Scanning starts only on a network you "
                          "trust.")
-            if not live:
-                text += ("  (Nothing is being sent right now: not capturing "
-                         "live.)")
             btn_text = ("Stay in Quiet Mode" if wanted else
                         "Switch to Active Scanning")
         # the pieces are joined with two spaces; each has its own
@@ -62161,9 +62157,6 @@ class MiniWireshark:
             if wanted:
                 text += ("  Active Scanning starts only on a network you "
                          "trust.")
-            if not live:
-                text += ("  (Nothing is being sent right now: not capturing "
-                         "live.)")
             colors = ("mode_quiet_bg", "mode_quiet_fg")
         if getattr(self, "_overload_shown", False):
             # 5.3.4 (M13, IP-025): an honest line while only counting
@@ -112136,7 +112129,7 @@ def gt_m4_shell(app, ctx):
     # the state line: shown and truthful in seven states
     saved_mode, saved_prof = app.data_mode, app.network_profile
     saved_kill = LEDGER.killed
-    expect = {"idle": "not capturing live", "live": None,
+    expect = {"idle": "sends nothing", "live": None,
               "offline": "OFFLINE CAPTURE", "session": "SAVED SESSION",
               "demo": "DEMO DATA", "kill": "KILL SWITCH",
               "untrusted": "CafeWiFi"}
