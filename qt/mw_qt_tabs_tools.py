@@ -1900,7 +1900,7 @@ class PacketsView(QtTab):
         if mode == "drawing":                   # the drawing takes a third, the schedule the rest (M-117)
             m_ = self.fr_comb.lay.contentsMargins()
             six = 6 * 22 + m_.top() + m_.bottom() + 2 * self.detail.frameWidth() + 4     # six field rows (22 px with their line) and their frame
-            top = int(H * .44) if self._tier_now == "short" else six
+            top = int(H * .3) if self._tiny_now else int(H * .44) if self._tier_now == "short" else six
             sp.setSizes([top, H - top])
             self.comb_split.setSizes([int(W * .5), int(W * .5)])
         elif mode == "strip" and self._tiny_now:
@@ -1919,6 +1919,8 @@ class PacketsView(QtTab):
             k = .66 if W < 1100 else .6                   # narrow: the list needs both addresses whole
             sp.setSizes([int(W * k), int(W * (1 - k))])
             sp.widget(1).setSizes([int(H * .58), int(H * .42)])
+        elif mode == "rail" and self._tiny_now:     # 880x560: the list keeps the room (sizes-R4-07)
+            sp.setSizes([int(H * .7), int(H * .3)])
         elif mode == "rail":
             sp.setSizes([int(H * .5), int(H * .5)] if self._tier_now == "short" else [int(H * .68), int(H * .32)])      # (the list, not a pane of zeros, takes the height: fed-B-09)
             if isinstance(sp.widget(1), QtWidgets.QSplitter):
@@ -2334,6 +2336,12 @@ class PacketsView(QtTab):
         mm = self.fr_comb.lay.contentsMargins()
         self.fr_comb.setMinimumHeight(6 * 22 + mm.top() + mm.bottom() + 6 if mode == "drawing" and not short else 0)
         f_det.setMinimumHeight(84); f_hex.setMinimumHeight(72); f_tab.setMinimumHeight(110)   # short windows: the panes shrink and scroll inside their frames
+        if tiny and mode in ("rail", "drawing"):     # 880x560: at least four packets; the two panes scroll (sizes-R4-07)
+            f_det.setMinimumHeight(48); f_hex.setMinimumHeight(48)
+            self.tabs_w.setMaximumHeight(96 if mode == "rail" else 16777215)
+            f_tab.setMinimumHeight(176 if mode == "drawing" else 200)
+        else:
+            self.tabs_w.setMaximumHeight(16777215)
         # 16 bytes a row and their letters, whole: a sideways scroll bar lay over the last line; a field and its value
         line = QtGui.QFontMetrics(self.hex.font()).horizontalAdvance("0" * 71) + 44
         narrow = short and mode == "strip" or mode in ("margin", "mail", "console") and self.width() < 1100    # 8 bytes a row there (HexView), so the list keeps its addresses whole

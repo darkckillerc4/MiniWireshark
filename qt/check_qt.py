@@ -5671,7 +5671,7 @@ def n6_time_axes(win):
     v = win.tabs["feed"].tree
     dom = sk.studio_domain(v)
     fr = [sk.studio_frac(v, i) for i in v.pm.items[:v.viewport().height() // sk.FEED_H["Studio"]] if not i.get("digest")]
-    if dom and dom[1] - dom[0] > 16 and fr and min(fr) > .5:
+    if dom and dom[1] - dom[0] > 32 and fr and min(fr) > .5:      # (32 s is the floor: at least 30, by ruling)
         fail(f"Studio/feed: {dom[1] - dom[0]} s of lane and every mark in the last {100 * (1 - min(fr)):.0f} %")
     win.goto("timeline"); pump(700)
     h = win.tabs["timeline"].strip.height()
@@ -6193,7 +6193,68 @@ def s2_button_words(win):
                     fail(f"{st or 'Legacy'}:{th}: no button was judged")
 
 
-S2_CHECKS = [s2_button_words]
+def s2_words(win):
+    """Plain words (usr-beg-R4-02/06/07, usr-beg-22, uns-A-R4-03/04, uns-C-R4-01/06, uxp-C-R4-03, sizes-R4-01)."""
+    import mw_qt_tabs_tools_skin as skin
+    n4_look(win, "Root", "Dark", [], True); win.goto("feed"); pump(300)
+    feed = win.tabs["feed"]
+    for code, said in mw.DHCP_MSG.items():
+        got = feed.shown(f"{said} as \u201cdesk\u201d got 192.168.50.9 for 1 d")
+        if "offer" in got.split() or "as \u201c" in got or got == said or got.startswith(said + " as"):
+            fail(f"feed, Beginner: the DHCP message {code} still reads {got!r}")
+    win.goto("timeline"); pump(600)
+    c = skin.ctx(win)
+    for it in win.tabs["timeline"].tree.pm.items:
+        if "ev" not in it:
+            continue
+        kind, who = skin.kind_of(c, it), skin.type_word(c, it)
+        if kind == qa.T("General") or (who and who.casefold() in it["text_do"].casefold()):
+            fail(f"timeline, Beginner: a row is labelled {kind!r} / {who!r} before {it['text_do']!r}")
+            break
+    win.goto("security"); pump(600)
+    words = [qa.T(x).lower() for x in ("fine", "worth a look", "check this", "good to know")]
+    for it in win.tabs["security"].text.pm.items:
+        if it.get("kind") != "card":
+            continue
+        if not it["title"].lower().endswith(tuple(f"[{w}]" for w in words)):
+            fail(f"security, Root Beginner: {it['title']!r} says its state by colour alone")
+        if it["raw"] in ("Nothing to report", qa.T("Nothing to report")):
+            fail("security, Beginner: a card is still titled 'Nothing to report'")
+    n4_look(win, "Root", "Dark", [], False); win.goto("help"); pump(400)
+    body = win.tabs["help"].text.toPlainText()
+    if re.search(r"\b(dash|do|net)\(1\)", body):
+        fail("help, Root: SEE ALSO prints internal tab keys")
+    n4_look(win, "Phosphor", "Dark", [], False); win.resize(880, 600); win.goto("packets"); pump(700)
+    t = win.tabs["packets"].table
+    if t.columnWidth(0) < QtGui.QFontMetrics(win.tabs["packets"].num_font).horizontalAdvance("99999") + 8:
+        fail(f"packets, Phosphor: the No. column is {t.columnWidth(0)} px: five digits are cut")
+
+
+def s2_room(win):
+    """Lists keep the room (uns-A-R4-02, hal-C-R4-01, hal-A-R4-01)."""
+    for st, th in (("Sleek", "Light"), ("Sleek", "Dark")):
+        for w, h in ((1024, 700), (1366, 768)):
+            n4_look(win, st, th, []); win.resize(w, h); win.goto("security"); pump(900)
+            v = win.tabs["security"].text
+            blank = v.viewportMargins().bottom()
+            if blank > 64:
+                fail(f"security {st}:{th} {w}x{h}: {blank} px of blank box under the last whole card")
+    n4_look(win, "Phosphor", "Dark", []); win.resize(1024, 700); win.goto("help"); pump(900)
+    toc = win.tabs["help"].list
+    rows = sum(1 for i in range(toc.pm.rowCount()) if not toc.pm.items[i].get("cap")
+               and toc.viewport().rect().contains(toc.visualRect(toc.pm.index(i, 0))))
+    if rows < 8:
+        fail(f"help, Phosphor 1024x700: {rows} whole topics in the index")
+    shown = []
+    for w, h in ((1280, 800), (1440, 900)):
+        n4_look(win, "Signal / Voltage", "Light", []); win.resize(w, h); win.goto("packets"); pump(900)
+        t = win.tabs["packets"].table
+        shown.append(t.viewport().height() // max(1, t.rowHeight(0)))
+    if shown[1] < shown[0]:
+        fail(f"packets, Signal: {shown[1]} rows at 1440x900, {shown[0]} at 1280x800")
+
+
+S2_CHECKS = [s2_button_words, s2_words, s2_room]
 
 
 def s2_checks(win):

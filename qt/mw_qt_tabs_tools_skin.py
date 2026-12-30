@@ -608,7 +608,7 @@ def f_blueprint(c, p, r, it, sel, hov, row):
 
 
 STUDIO_SPAN = 120           # the feed's lanes: the last two minutes, ending now
-STUDIO_SPANS = (16, 24, 40, 64, 80, STUDIO_SPAN)     # seconds: each divides into the ruler's eight steps
+STUDIO_SPANS = (32, 40, 64, 80, STUDIO_SPAN)     # seconds, never under 30: each divides into the ruler's eight steps
 STUDIO_MARK = 34            # the column the severity mark sits in, right of the clock time
 
 
@@ -1093,15 +1093,17 @@ class CardList(PaintView):
     def __init__(self, win, name, kind):
         super().__init__(win, name)
         self.kind = kind
-        if kind == "security":
-            self.snap_blank = 64        # most a whole-card ending may leave empty
-
     want_h = 0
     SNAP_MAX = 130              # cards are tall: a gap under the last whole card is better than a card cut through
 
     def _snap(self):
         if self.kind == "sources" or self.findChild(qa.RowSnap) is not None:      # the security list scrolls by pixel unless the shell's RowSnap manages it
             super()._snap()
+
+    @property
+    def snap_blank(self):
+        """Most a whole-card ending may leave empty under Sleek's security cards (else the next card runs under the edge)."""
+        return 64 if self.kind == "security" and self.key() == "Sleek" else 1 << 20
 
     def resizeEvent(self, ev):
         # the summary's height follows the list's height, and a list view keeps the heights it was first told
