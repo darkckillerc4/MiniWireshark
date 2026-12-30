@@ -391,7 +391,8 @@ class HealthView(QtTab):
             detail = ("" if said else T("Checks only run while watching") + ". ") + (T("%d of %d were fine at the last check") % (stale_ok, n))
             level = "notice"
         elif not rows or (cnt["unknown"] == n):
-            detail = T("Nothing checked yet") + ". " + (T("%d of %d checks haven't run. Start watching, then Run checks now.") % (cnt["unknown"], n) if n else "")
+            left = T("%d of %d checks haven't run.") if offer else T("%d of %d checks haven't run. Start watching, then Run checks now.")     # uxp-A-R4-06: no button by that name before Start
+            detail = T("Nothing checked yet") + ". " + (left % (cnt["unknown"], n) if n else "")
             level = "unknown"
         else:
             fine = cnt["ok"] + cnt["info"]

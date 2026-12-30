@@ -36436,6 +36436,7 @@ Filter: name, IP, MAC, maker… ¦ Filtrer : nom, IP, MAC, fabricant… ¦ Filt
 Group by… ¦ Regrouper par… ¦ Agrupar por…
 Data ¦ Données ¦ Datos
 %d not checked yet ¦ %d pas encore vérifiés ¦ %d sin comprobar todavía
+%d of %d checks haven't run. ¦ %d vérifications sur %d n'ont pas encore été faites. ¦ %d de %d comprobaciones aún no se han hecho.
 %d of %d checks haven't run. Start watching, then Run checks now. ¦ %d vérifications sur %d n'ont pas encore été faites. Commencez à observer, puis « Lancer les vérifications ». ¦ %d de %d comprobaciones aún no se han hecho. Inicie la vigilancia y pulse «Comprobar ahora».
 %d of %d fine ¦ %d sur %d sont en ordre ¦ %d de %d están bien
 %d other notices. ¦ %d autres avis. ¦ %d avisos más.

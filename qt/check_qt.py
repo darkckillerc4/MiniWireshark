@@ -8305,7 +8305,34 @@ def t1_country_lookup(win):
         mw.set_locale(was)
 
 
-T1_CHECKS = [t1_sort_within, t1_country_lookup]
+def t1_health_head(win):
+    """uxp-A-R4-06: before Start there is no "Run checks now" button, and the Health head line does not name it."""
+    was_lang = mw.CURRENT_LOCALE
+    try:
+        for lang, run in (("en", "Run checks now"), ("fr", "Lancer les vérifications"), ("es", "Comprobar ahora")):
+            mw.set_locale(lang); cfg.set("general.language", lang)
+            for style, theme in (("Scope", "Dark"), ("Swiss", "Light")):
+                n4_look(win, style, theme, [])
+                win.resize(1440, 900); win.goto("health"); pump(400)
+                v = win.tabs["health"]; was = win.ctl.data_mode; age = getattr(win, "last_reading_age", None)
+                head, said = win.set_head, []
+                win.set_head = lambda key, title, msg="", *a: (said.append(str(msg)) if key == "health" else None, head(key, title, msg, *a))[1]
+                try:
+                    win.ctl.data_mode = "idle"; win.last_reading_age = lambda: None; v.reset(); v.refresh(); pump(150)
+                    tag = f"{style}/{lang}/health idle"
+                    if win.is_live() or not said or v.run.isVisible():
+                        fail(f"{tag}: could not stage the idle page")
+                    elif run in said[-1]:
+                        fail(f"{tag}: the head line names a button that is not there: {said[-1]!r}")
+                    elif not said[-1].endswith("."):
+                        fail(f"{tag}: the head line has no end: {said[-1]!r}")
+                finally:
+                    win.set_head = head; win.ctl.data_mode = was; win.last_reading_age = age; v.reset(); v.refresh()
+    finally:
+        mw.set_locale(was_lang); cfg.set("general.language", was_lang)
+
+
+T1_CHECKS = [t1_sort_within, t1_country_lookup, t1_health_head]
 
 
 def t1_checks(win):
