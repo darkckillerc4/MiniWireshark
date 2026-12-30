@@ -239,6 +239,8 @@ class Cell(QtWidgets.QWidget):
         pad = {"Blueprint": (8, 3, 8, 4), "Scope": (7, 7, 7, 7), "Studio": (4, 2, 4, 4)}.get(k, (0, 0, 0, 0))
         if k == "Scope" and not frame:
             pad = (0, 0, 0, 0)          # only a field stands inside brackets
+        if k == "Blueprint" and not frame and getattr(bar.view, "name", "") in ("health", "help"):
+            pad = (0,) + pad[1:]        # a lone button stands on the page's left edge, under the sheet box (imp-B-R4-04)
         lay.setContentsMargins(*pad); lay.setSpacing(1 if stack else 10 if k == "Scope" else 6)
         self.cap = None
         if stack or (caption and k == "Scope" and not hasattr(widget, "field_label")):
@@ -436,6 +438,10 @@ class StyleBar(QtWidgets.QWidget):
                 stack = k in CAPTION_STACK
                 lab.setVisible(not stack)
                 lab.setText(self._cap_text(orig, k))
+            if role == "filter" and k == "Atlas" and hasattr(w, "field_label"):     # one case for every label (fed-A-R4-04)
+                lab = w.field_label
+                lab._orig = getattr(lab, "_orig", lab.text())
+                lab.setText(self._cap_text(lab._orig, k))
             cap = it["cap"].rstrip(":： ") if role == "choice" else ""
             if role == "toggle" and k in CAPTION_STACK and frame:
                 cap = ""
