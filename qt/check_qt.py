@@ -8280,6 +8280,32 @@ def n4_french_marks(win):
 N4_CHECKS = [n4_french_marks, n4_share, n4_map, n4_sleek_rows, n4_connections, n4_alert_pane, n4_health]
 
 
+def t1_sort_within(win):
+    """uxp-A-R4-03: "Sort within device:" is not said as "Sort by device" in French or Spanish."""
+    was = mw.CURRENT_LOCALE
+    try:
+        for lang, word in (("en", "within"), ("fr", "Dans chaque appareil"), ("es", "Dentro de cada dispositivo")):
+            mw.set_locale(lang)
+            said = qa.T("Sort within device:")
+            if word not in said:
+                fail(f"{lang}: the sort box inside a device is labelled {said!r}")
+    finally:
+        mw.set_locale(was)
+
+
+T1_CHECKS = [t1_sort_within]
+
+
+def t1_checks(win):
+    """MW_T1_ONLY=1 (MW_T1_PICK=t1_x,t1_y narrows)."""
+    for f in T1_CHECKS:
+        if not os.environ.get("MW_T1_PICK") or f.__name__ in os.environ["MW_T1_PICK"].split(","):
+            try:
+                f(win)
+            except Exception as e:                   # noqa: BLE001
+                fail(f"{f.__name__} raised {e!r}")
+
+
 def check(win):
     if os.environ.get("MW_P2_ONLY"):
         pump(int(float(os.environ.get("MW_SETTLE", "0")) * 1000))
@@ -8309,6 +8335,11 @@ def check(win):
     if os.environ.get("MW_O1_ONLY"):
         pump(int(float(os.environ.get("MW_SETTLE", "0")) * 1000))
         o1_checks(win)
+        app.quit()
+        return
+    if os.environ.get("MW_T1_ONLY"):
+        pump(int(float(os.environ.get("MW_SETTLE", "0")) * 1000))
+        t1_checks(win)
         app.quit()
         return
     if os.environ.get("MW_S3_ONLY"):
@@ -8482,6 +8513,7 @@ def check(win):
     n7_checks(win)
     q3_checks(win)
     s3_checks(win)
+    t1_checks(win)
     o1_checks(win)
     p1_checks(win)
     p2_checks(win)
