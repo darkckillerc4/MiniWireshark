@@ -7391,7 +7391,41 @@ def s3_alerts_form(win):
         fail(f"Blueprint/alerts: {first - 30:.0f} px of empty strip under the table head")
 
 
-S3_CHECKS = [s3_alerts_need, s3_devices, s3_words_apart, s3_share_key, s3_map_words, s3_alerts_form]
+def s3_health_words(win):
+    """hal-B-R4-03, lang-R3-08, imp-A-19: Blueprint never cuts "What to do"; Signal's check column is not headed by the
+    chip's word; Atlas rows start where the page head does."""
+    eng = qa.load_style_engine()
+    for style, theme in (("Blueprint", "Light"), ("Signal / Voltage", "Dark"), ("Atlas", "Light")):
+        n4_look(win, style, theme, [])
+        win.resize(910, 600); win.goto("dash"); pump(100); win.goto("health"); pump(800)
+        lst = win.tabs["health"].list
+        heard, text = [], eng.text
+        eng.text = lambda p, x, y, s_, *a, **k: (heard.append((x, str(s_))), text(p, x, y, s_, *a, **k))[1]
+        try:
+            lst.viewport().grab()
+        finally:
+            eng.text = text
+        if not heard:
+            fail(f"{style}/health: nothing was drawn")
+            continue
+        if style == "Blueprint":
+            said = " ".join(w for _x, w in heard)
+            todo = [e["todo"] for _c, e in lst.cells if e["kind"] == "row" and e.get("todo") and _c.bottom() <= lst.viewport().height()]
+            for t_ in todo:
+                if t_.split()[-1] not in said:
+                    fail(f"Blueprint/910/health: the advice is cut: {t_!r}")
+        elif style == "Atlas":
+            inset = min(x for x, _w in heard)
+            if inset > 3:
+                fail(f"Atlas/health: the rows' words start {inset:.0f} px in, past the page head's edge")
+        else:
+            words = [w for _x, w in heard]
+            from mw_qt_tabs_net_map import T as maps_T
+            if maps_T("CHECK") != maps_T("Check").upper() and words.count(maps_T("CHECK")) and maps_T("Check").upper() not in words:
+                fail("Signal/health: the check column is headed with the chip's word")
+
+
+S3_CHECKS = [s3_alerts_need, s3_devices, s3_words_apart, s3_share_key, s3_map_words, s3_alerts_form, s3_health_words]
 
 
 def s3_checks(win):

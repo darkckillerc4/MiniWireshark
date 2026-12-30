@@ -167,7 +167,7 @@ class Signal(Base):
     def decor(self, ink, board, W, H):
         t = ink.t
         ink.rect(QRectF(0, 0, W, 28), t["text"])
-        for x, s in ((18, T("STATUS")), (170, T("CHECK")), (self.found_at(W)[0], T("WHAT WE FOUND"))):
+        for x, s in ((18, T("STATUS")), (170, T("Check").upper()), (self.found_at(W)[0], T("WHAT WE FOUND"))):
             ink.tx(x, 6, s, 12, t["bg"], True, "mono")
 
     def head_paint(self, ink, r, e, st):
@@ -191,14 +191,14 @@ class Signal(Base):
 
 # ---------------------------------------------------------------- Atlas: a gazetteer under double rules
 class Atlas(Base):
-    m, gap, head_h, top = 10, 0, 38, 8          # the rows' words start under the page head's (imp-A-19)
+    m, gap, head_h, top = 0, 0, 38, 8          # the rows' words start under the page head's (imp-A-19)
 
     def rh(self, e, cw, board):
         return 36 + 18 * max(1, len(self.wrapped(None, e["detail"], 13, cw - 20, 3, "serif"))) + (20 if tail(e) else 0)
 
     def head_paint(self, ink, r, e, st):
         t = ink.t
-        ink.tx(r.x() + 6, r.y() + 12, e["title"].upper(), 12, t["text"], True, "serif")
+        ink.tx(r.x() + 2, r.y() + 12, e["title"].upper(), 12, t["text"], True, "serif")
         ink.hl(r.x(), r.right(), r.bottom() - 4, t["text"], 1.5); ink.hl(r.x(), r.right(), r.bottom() - 1, t["text"], .8)
 
     def row_paint(self, ink, r, e, st):
@@ -206,17 +206,17 @@ class Atlas(Base):
         if st.sel:
             ink.rect(r, t["select"], None, 1, 0, .3)
         w = ink.tw(word(e), 14, True, "serif") if said(e) else 0
-        ink.tx(r.x() + 6, r.y() + 6, e["title"], 16, t["text"], loud(e), "serif", w=r.width() - w - 60)
-        x0 = r.x() + 12 + ink.tw(e["title"], 16, loud(e), "serif"); x1 = r.right() - w - 30
+        ink.tx(r.x() + 2, r.y() + 6, e["title"], 16, t["text"], loud(e), "serif", w=r.width() - w - 60)
+        x0 = r.x() + 8 + ink.tw(e["title"], 16, loud(e), "serif"); x1 = r.right() - w - 30
         if x1 > x0 + 20:
             ink.hl(x0, x1, r.y() + 20, t["muted"], 1.2, None, [1, 4])
         ink.sev(r.right() - w - 26, r.y() + 14, e["sev"], False, 16)
         if said(e):
             ink.tx(r.right() - 4, r.y() + 6, word(e), 14, t["text"], True, "serif", align="r")
         dl = self.wrapped(None, e["detail"], 13, r.width() - 20, 3, "serif")
-        self.multi(ink, r.x() + 6, r.y() + 30, dl, 13, t["muted"], 18, False, "serif")
+        self.multi(ink, r.x() + 2, r.y() + 30, dl, 13, t["muted"], 18, False, "serif")
         if tail(e):
-            ink.tx(r.x() + 6, r.y() + 32 + 18 * len(dl), labelled(T("What to do"), e["todo"]), 13, t["text"], True, "serif", w=r.width() - 20)
+            ink.tx(r.x() + 2, r.y() + 32 + 18 * len(dl), labelled(T("What to do"), e["todo"]), 13, t["text"], True, "serif", w=r.width() - 20)
         ink.hl(r.x(), r.right(), r.bottom() - 1, t["border"], 1)
 
 
@@ -390,7 +390,14 @@ class Blueprint(Base):
     def rh(self, e, cw, board):
         self._mode(board)
         tl, dl = self._ls(e, cw + 2 * self.m)
-        return 20 + 18 * max(1, len(tl), len(dl)) + (22 if tail(e) else 0)
+        return 20 + 18 * max(1, len(tl), len(dl)) + (4 + 18 * len(self._todo(e, cw + 2 * self.m)) if tail(e) else 0)
+
+    def _todo(self, e, W):
+        """"What to do" whole, on as many lines as the finding column needs (hal-B-R4-03)."""
+        c = self.cx(W); fi = self._cols()[2]
+        if fi is None or not tail(e):
+            return []
+        return self.wrapped(None, labelled(T("What to do"), e["todo"]), 13, c[fi + 1] - c[fi] - 14, 4, None, True)
 
     def decor(self, ink, board, W, H):
         self._mode(board)
@@ -431,7 +438,7 @@ class Blueprint(Base):
         if fi is not None:
             self.multi(ink, c[fi] + 8, r.y() + 10, dl, 13, t["text"], 18)
             if tail(e):
-                ink.tx(c[fi] + 8, r.y() + 12 + 18 * max(1, len(tl), len(dl)), labelled(T("What to do"), e["todo"]), 13, t["text"], True, w=c[fi + 1] - c[fi] - 14)
+                self.multi(ink, c[fi] + 8, r.y() + 12 + 18 * max(1, len(tl), len(dl)), self._todo(e, st.W), 13, t["text"], 18, True)
 
 
 # ---------------------------------------------------------------- Studio: a patch bay, one rack unit per check
