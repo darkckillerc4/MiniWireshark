@@ -56369,12 +56369,12 @@ class SideNav:
             self.width = w
             self.narrow = narrow
             # the narrow list gives its room to the names (Spanish
-            # “Equipos de Internet” needs 163 of 176 px)
+            # “Equipos de Internet” is 6 px wider with Ubuntu 24.04's fonts)
             pad = 4 if narrow else 8
             with contextlib.suppress(tk.TclError):
                 self.inner.configure(padx=pad)
                 for _row, _tk, lbl, _b in self.tabs.values():
-                    lbl.configure(padx=6 if narrow else 8)
+                    lbl.configure(padx=2 if narrow else 8)
             self._paint_badges()
             with contextlib.suppress(tk.TclError):
                 self.frame.configure(width=w)
