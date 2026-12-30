@@ -2296,7 +2296,7 @@ def swiss(p, D, t, dark, st, w, h):
     hline(p, m, w - m, y + 3, t["border"], 1); box(p, (nx, y + 1, wv, 3), ink); y += 28     # a grey hair rule across, a black rule under the big figure: red stays for the action
     # small multiples: ONE shared scale, so the upload really is small
     series = (("Download", D.dn_mean, D.now_down, 2, False), ("Upload", D.up_mean, D.now_up, 2, False), (pk_stat(D)[0], D.pk_mean, D.now_pk, 2, False))     # rates: one stroke (2 px, solid); the scale caption says what differs
-    sh_ = max(96, min(360, int(h - y - 28 - 58 - 380))) if not narrow else 40      # a tall window's room goes to the plots (sizes-17)
+    sh_ = max(96, min(360, int(h - y - 28 - 58 - 380))) if not narrow else (34 if once else 40)      # a tall window's room goes to the plots (sizes-17)
     vm = nice_top(max(D.dn_mean + [1]) * 1.1); vp = math.ceil(nice_top(max(D.pk_mean + [1]) * 1.1))     # each plot fills its own printed top
     pad_ = 58 if not narrow or STATE.get("beginner") else 44      # a caption on its own line stays clear of the next rule (dvz-A-R2-07, uxp-A-R3-01)
     rec((m, y - 8, w - 2 * m, 28 + sh_ + pad_), True)       # the small multiples move as one
@@ -2339,7 +2339,7 @@ def swiss(p, D, t, dark, st, w, h):
             nd = min(len(D.devices), max(1, int(vfit // RP)))      # every device that fits: rows are never withheld beside empty page
             if len(D.devices) > nd:
                 nd = min(nd, max(1, int((vfit - 18) // RP)))
-            rec((m, y - 4, w - 2 * m, ry - y + 4), True)
+            rec((m, y - 4, w - 2 * m, ry - y + 4 + (RP - 4 if nd else 0)), True)      # the heading never stays without its first row
             for i in range(nd):
                 rec((m, ry + i * RP - 4, w - 2 * m, RP), True)
             rec((m, ry + nd * RP - 4, w - 2 * m, 18), True) if len(D.devices) > nd else None
