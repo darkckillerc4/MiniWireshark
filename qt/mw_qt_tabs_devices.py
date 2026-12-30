@@ -956,7 +956,8 @@ class RowsView(QtTab):
             elif n and spec.h >= 60:
                 rh = self._fill_rows(spec, n)
             if self.window().height() < 640:       # sizes-R4-07: at the smallest window the data keeps four rows
-                rh = min(rh, {("Blueprint", "device"): 43, ("Studio", "website"): 46}.get((look()[1], self.kind), 52))
+                four = (self.list.viewport().height() + self.list.viewportMargins().bottom() - 4) // 4
+                rh = min(rh, max(40, four), {("Blueprint", "device"): 43, ("Studio", "website"): 46}.get((look()[1], self.kind), 52))
             if look()[1] == "Studio" and self.kind == "website":
                 self.cols.setVisible(self.window().height() >= 640)      # its line about the meters: a row instead
             size = QtCore.QSize(vw, rh)
