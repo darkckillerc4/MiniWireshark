@@ -8845,7 +8845,7 @@ def u3_heads(win):
                     return put(p_, x, y, s_, *a, **k)
                 import mw_qt_tabs_devices as devs
                 it = v.items.item(0); was = it.data(devs.ROW)
-                it.setData(dict(was, name="a-very-long-host-name." * 3 + "example"), devs.ROW)
+                it.setData(dict(was, name="a-very-long-host-name." * 9 + "example"), devs.ROW)
                 L.put = spy
                 try:
                     v.list.viewport().grab()
