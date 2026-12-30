@@ -3748,8 +3748,13 @@ class Window(QtWidgets.QMainWindow):
         if st is None or not self.folio.text():
             return
         need = st.fontMetrics().horizontalAdvance(st.alt or st.text()) + 8
-        fw = self.folio.sizeHint().width() + 8
-        room_with = st.width() if self.folio.isVisible() else st.width() - fw
+        # the room the message would have beside the segment, counted from the other parts' own widths: st.width() is stale
+        # right after the segment was shown or hidden, and a hidden name then kept its room (lang-R4-04, fed-C-R4-03)
+        lay = self.status.layout()
+        others = [w for w in (self.state_line, self.msg_btn, self.job_text, self.key_hint, self.footer, self.insp_btn) if not w.isHidden()]
+        m = lay.contentsMargins()
+        room_with = (self.status.width() - m.left() - m.right() - sum(w.sizeHint().width() for w in others)
+                     - self.folio.sizeHint().width() - lay.spacing() * (len(others) + 1))
         want = need <= room_with
         if want and self.style_name() == "Blueprint" and self.width() < 1100:
             want = False        # the drawing sheet's number and revision are dead weight on a narrow bar: the count keeps the room

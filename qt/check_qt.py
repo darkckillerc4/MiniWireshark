@@ -5831,7 +5831,29 @@ def s1_tk_words(win):
         mw.set_locale(was)
 
 
-S1_CHECKS = [s1_header, s1_phosphor_readout, s1_fiber_narrow, s1_studio_empty, s1_quiet_nodata, s1_tab_counts, s1_status_covered, s1_lang_r4, s1_root_dash, s1_studio_dash, s1_signal_tall, s1_time_axis, s1_min_window, s1_min_rail, s1_legacy_r4, s1_tk_words]
+def s1_status_count(win):
+    """lang-R4-04, fed-C-R4-03: the status bar's count of things to check is whole while the view's name can give way, also
+    right after the name was shown again."""
+    was = mw.CURRENT_LOCALE
+    try:
+        for lang in ("fr", "es"):
+            mw.set_locale(lang); cfg.set("general.language", lang)
+            for look in ("Phosphor", "Root"):
+                n5_look(win, look, "Dark", [], False, 1024, 700)
+                for tab in ("remote", "websites", "dash"):
+                    win.goto(tab); pump(500)
+                    said = mw.translate_text("%d things to check") % 3
+                    for _ in range(3):
+                        win.status_text.setText(said); win.status_text.alt = said
+                        win._sync_folio(); pump(300)
+                        if win.status_text.elided() not in (win.status_text.text(), win.status_text.alt):
+                            fail(f"{look}/{lang}/{tab}: the status bar cuts the count: {win.status_text.elided()!r}")
+                            break
+    finally:
+        mw.set_locale(was); cfg.set("general.language", was)
+
+
+S1_CHECKS = [s1_header, s1_phosphor_readout, s1_fiber_narrow, s1_studio_empty, s1_quiet_nodata, s1_tab_counts, s1_status_covered, s1_lang_r4, s1_root_dash, s1_studio_dash, s1_signal_tall, s1_time_axis, s1_min_window, s1_min_rail, s1_legacy_r4, s1_tk_words, s1_status_count]
 
 
 def s1_checks(win):
