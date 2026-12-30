@@ -8728,7 +8728,28 @@ def u3_small_lists(win):
             fail(f"Sleek/{lang}/880x560/websites: {n} sites on the first screen")
 
 
-U3_CHECKS = [u3_alerts_sheet, u3_marks, u3_map, u3_hosts, u3_below, u3_small_lists]
+def u3_swiss_ends(win):
+    """imp-A-R5-04: on a 1600 px Swiss page the tables' head rule and row rules run to the page's edge, not to 1216."""
+    n4_look(win, "Swiss", "Light", [])
+    win.resize(2560, 1440)
+    for tab in ("devices", "remote"):
+        win.goto(tab); pump(200)
+        v = win.tabs[tab]
+        was = v.maximumWidth(); v.setMaximumWidth(1600); pump(600)
+        try:
+            vp = v.list.viewport()
+            img = vp.grab().toImage()
+            r = v.list.visualRect(v.items.index(0, 0))
+            y = r.bottom()
+            ground = img.pixelColor(vp.width() - 1, r.y() + 2)
+            end = max([x for x in range(vp.width()) if any(u3_contrast(img.pixelColor(x, yy), ground) > 2 for yy in (y - 1, y))] or [0])
+            if end < vp.width() - 24:
+                fail(f"Swiss/{tab}: the row rule ends at {end} of {vp.width()}")
+        finally:
+            v.setMaximumWidth(was)
+
+
+U3_CHECKS = [u3_alerts_sheet, u3_marks, u3_map, u3_hosts, u3_below, u3_small_lists, u3_swiss_ends]
 
 
 def u3_checks(win):
