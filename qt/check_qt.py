@@ -6981,7 +6981,27 @@ def u2_numbers(win):
     v.follow.setChecked(True)
 
 
-U2_CHECKS = [u2_numbers, u2_cut, u2_labels, u2_sources, u2_once, u2_words, u2_security, u2_timeline, u2_kind_column, u2_packets]
+def u2_help(win):
+    """hal-A-R5-02: Atlas shows the whole first page at 1024x700; uxp-C-R5-05: no bare SEE ALSO heading;
+    uxp-C-R5-06: Phosphor's questions stand 8 px apart."""
+    n4_look(win, "Atlas", "Light", []); win.resize(1024, 700); win.goto("help"); pump(2000)
+    v = win.tabs["help"]; t = v.text
+    if t.document().size().height() > t.viewport().height() + 4:
+        fail(f"help, Atlas 1024x700: {int(t.document().size().height())} px of words in {t.viewport().height()} px")
+    n4_look(win, "Root", "Dark", []); win.resize(1024, 700); pump(1500)
+    blk, see = v.text.document().begin(), qa.T("SEE ALSO")
+    while blk.isValid():
+        if blk.text().strip() == see:
+            fail("help, Root: SEE ALSO stands in a block of its own, a short page ends on it")
+        blk = blk.next()
+    n4_look(win, "Phosphor", "Dark", []); win.resize(1024, 700); pump(1500)
+    a, b = v.quick_cards[0], v.quick_cards[1]
+    gap = b.mapTo(v, QtCore.QPoint(0, 0)).y() - a.mapTo(v, QtCore.QPoint(0, a.height())).y()
+    if gap < 8:
+        fail(f"help, Phosphor 1024: the questions are {gap} px apart")
+
+
+U2_CHECKS = [u2_help, u2_numbers, u2_cut, u2_labels, u2_sources, u2_once, u2_words, u2_security, u2_timeline, u2_kind_column, u2_packets]
 
 
 def u2_checks(win):

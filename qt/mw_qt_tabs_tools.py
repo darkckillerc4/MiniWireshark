@@ -3426,7 +3426,7 @@ class HelpView(QtTab):
         across = across and form != "Studio"
         cl.setDirection(QtWidgets.QBoxLayout.LeftToRight if across
                         else QtWidgets.QBoxLayout.TopToBottom)
-        cl.setSpacing(12 if across else 4 if form == "Studio" else 0)
+        cl.setSpacing(12 if across else {"Studio": 4, "Phosphor": 8}.get(form, 0))     # (uxp-C-R5-06)
         for card in self.quick_cards:
             card.compact = form == "Studio"          # preset keys: the question alone
             card.set_form(qf)
@@ -3506,7 +3506,7 @@ class HelpView(QtTab):
     def _fit_text(self, size=None):
         self._support_buttons()
         self._sync_cards()
-        margin = 8 if self._tiny() or self._tight else 20
+        margin = 8 if self._tiny() or self._tight else 14 if self._form == "Atlas" and self.win.height() < 760 else 20
         if self.text.document().documentMargin() != margin:
             self.text.document().setDocumentMargin(margin)
         QtCore.QTimer.singleShot(0, self._swiss_shape)     # (composing inside the article's layout signal left two compositions on top of each other)
@@ -3587,7 +3587,16 @@ class HelpView(QtTab):
         if self._form == "Root":                # the topic list stands between: the search field, a heading and six topics
             rows = sum(self.list.item_h(it) for it in self.list.pm.items[:7]) + self.q.sizeHint().height() + 14
             qh = (sum(full) if self._root_cards() else 0) + rows
-        short = self.stage.height() - qh - 14 - buttons < self._article_need()
+        room = self.stage.height() - qh - 14 - buttons
+        short = room < self._article_need()
+        whole = int(self.text.document().size().height()) + 4
+        if not short and self._form != "Root" and room < whole:     # closing the questions up shows the whole article (hal-A-R5-02)
+            for card in cards:
+                card.compact = True
+            small = [card._need() or card.height() for card in cards]
+            for card in cards:
+                card.compact = was
+            short = room + qh - max(small) >= whole
         want = "Root short" if self._form == "Root" and (short or self.win.width() >= 1024) else self._form
         if want != self._shape:
             self._shape = want
@@ -3882,8 +3891,9 @@ class HelpView(QtTab):
                 for l_, t, _a in (tp.get("show") or ()) if t != "tour"]
         if c.st == "Root" and not c.beg and refs:       # a man page ends by naming where to go next (M-004); the buttons under it go there
             mono = c.eng.rich_css(c.st, "mono")
-            html.append("<div style='font-family:%s;font-size:13px;font-weight:700'>%s</div><p style='margin-left:32px;font-family:%s;font-size:14px'>%s</p>"
-                        % (mono, esc(T("SEE ALSO")), mono, esc(", ".join("%s(1)" % r_ for r_ in dict.fromkeys(refs)))))
+            # one paragraph, so a short page never ends on the bare heading (uxp-C-R5-05)
+            html.append("<p style='margin:0 0 0 32px;text-indent:-32px;font-family:%s;font-size:14px'><b>%s</b><br>%s</p>"
+                        % (mono, esc(T("SEE ALSO")), esc(", ".join("%s(1)" % r_ for r_ in dict.fromkeys(refs)))))
         while self.show_bar.count():
             w = self.show_bar.takeAt(0).widget()
             if w is not None and w is not self.trouble_btn:
