@@ -285,7 +285,7 @@ def studio_website_head(p, w, h, ctx):
 
 def studio_cols(x, w):
     """Device | jack ~ jack | Website over its purpose | Data | Open for."""
-    return dict(dev=x, dev_w=w * .19, a=x + w * .22, b=x + w * .47, site=x + w * .47 + 20, site_w=w * .30 - 20, data=x + w * .88, dur=x + w)
+    return dict(dev=x, dev_w=w * .19, a=x + w * .22, b=x + w * .31, site=x + w * .31 + 20, site_w=w * .46 - 20, data=x + w * .88, dur=x + w)
 
 
 def studio_flow_head(p, w, h, ctx):
@@ -480,7 +480,7 @@ def root_row(kind):
             g = root_cols(w, ch)
             put(p, c(0), y, "\u25cf" if L.on(d) else "\u25cb", f, ink)
             ex = news(d)
-            room = ch * ((g["kind"] or g["ip"]) - 4) - (tw(ex, f) + ch * 2 if ex else 0)
+            room = ch * ((g["kind"] or g["ip"]) - 4) - (L.tw(ex, f) + ch * 2 if ex else 0)
             a = put(p, c(3), y, d["name"], f, ink, w=room)
             if ex:
                 put(p, c(3) + a + ch * 2, y, ex, f, ink if sel else mute, raw=False)      # idle is no warning; no stray column
@@ -557,11 +557,12 @@ def root_foot(p, w, h, ctx):
     on = sum(1 for d in rows if (L.is_open if kind == "flow" else L.on)(d))
     e.hline(p, 0, w, 1, t["border"], 1)
     now = "%d %s, " % (on, e.T_("online")) if kind == "device" else e.T_("%d open right now") % on + ", " if kind == "flow" else ""
-    s = "top - %d %s, %s%s" % (len(rows), e.T_(ctx["noun"]), now, tot)      # what is counted, never "ok": it judged nothing
+    noun = mid_noun(e, ctx["noun"])
+    s = "top - %d %s, %s%s" % (len(rows), noun, now, tot)      # what is counted, never "ok": it judged nothing
     if rows and rows[0].get("idle"):
-        s = "top - %d %s, %s, %s" % (len(rows), e.T_(ctx["noun"]), tot, ctx.get("stale") or e.T_("Last seen"))
+        s = "top - %d %s, %s, %s" % (len(rows), noun, tot, ctx.get("stale") or e.T_("Last seen"))
     if L.BEG:                                    # plain words, no prompt, no cursor
-        s = "%d %s, %s" % (len(rows), e.T_(ctx["noun"]), (e.T_("%s used") % tot) if kind != "website" else tot)
+        s = "%d %s, %s" % (len(rows), noun, (e.T_("%s used") % tot) if kind != "website" else tot)
         if rows and rows[0].get("idle") and ctx.get("stale"):
             s += ", " + ctx["stale"]
         e.text(p, 12, 8, s, f, t["muted"], raw=True)
@@ -632,10 +633,13 @@ def phos_row(kind):
             if ex and not g.get("bar"):
                 put(p, x + w * .5, y, ex, f, ink, w=w * .12, raw=False)
         elif kind == "website":        # dial-up directory
+            data = d["pair"][0] if d.get("pair") else ""
+            def room(at):                   # up to the data figure, two characters clear: "+1" never joins "78.9 kB"
+                return w * (.84 - at) - L.tw(data, f) - ch * 2
             if L.BEG:                  # plain: the site, who used it, how often
                 put(p, x, y, (">" if sel else " "), f, ink)
                 put(p, x + ch * 2, y, d["name"], f, ink, w=w * .45)
-                put(p, x + w * .5, y, d.get("ip", "") if d.get("ip") != "\u2014" else "", f, ink, w=w * .3)
+                put(p, x + w * .5, y, d.get("ip", "") if d.get("ip") != "\u2014" else "", f, ink, w=room(.5))
                 put(p, x + w * .84, y, d["pair"][0] if d.get("pair") else "", f, ink, "r", w * .1)
                 put(p, x + w, y, d["pair"][1] if d.get("pair") else "", f, ink, "r")
             else:
@@ -644,7 +648,7 @@ def phos_row(kind):
                 if not L.BEG:
                     put(p, x + ch * 4, y, "ATDT", f, mute, raw=True)                # the dialling prefix, dim: texture, not data
                 put(p, x + ch * nx, y, d["name"], f, ink, w=w * .5 - ch * (nx + 1), raw=True)
-                put(p, x + w * .52, y, d.get("ip", "") if d.get("ip") != "\u2014" else "", f, ink, w=w * .24)      # used by
+                put(p, x + w * .52, y, d.get("ip", "") if d.get("ip") != "\u2014" else "", f, ink, w=room(.52))      # used by
                 put(p, x + w * .84, y, d["pair"][0] if d.get("pair") else "", f, ink, "r", w * .1)
                 put(p, x + w, y, d["pair"][1] if d.get("pair") else "", f, ink, "r")     # "122 visits": never read as open connections
         elif kind == "flow":           # call log: duration, to, status, device, purpose, data
@@ -689,15 +693,24 @@ def phos_head(p, w, h, ctx):
         e.text(p, c[0], y, U(c[1]), f, t["muted"], c[2] if len(c) > 2 else "l", raw=True)
 
 
+def mid_noun(e, noun):
+    """"9 equipos de Internet": the catalog's title-cased noun, in mid-sentence; English "Internet hosts" keeps its I."""
+    s = e.T_(noun)
+    return s if s.startswith("Internet") or len(s) < 2 else s[0].lower() + s[1:]
+
+
 def phos_foot(p, w, h, ctx):
     e = E(); t = ctx["t"]; st = ctx["st"]; f = e.font(st, 13, role="mono")
     e.hline(p, 8, w - 8, 4, t["text"], 1, .7, [3, 3])
     rows = ctx["rows"]; kind = ctx["kind"]
     tot = sum(total(d) for d in rows)
     visits = L.visits(sum(d.get("req", 0) for d in rows))
-    sig = "\u03a3 %d %s, %s" % (len(rows), e.T_(ctx["noun"]), e.fmt_size(tot) if kind != "website" else visits)
+    noun = mid_noun(e, ctx["noun"])
+    sig = "\u03a3 %d %s, %s" % (len(rows), noun, e.fmt_size(tot) if kind != "website" else visits)
     if L.BEG:
-        sig = "%d %s, %s" % (len(rows), e.T_(ctx["noun"]), (e.T_("%s used") % e.fmt_size(tot)) if kind != "website" else visits)
+        sig = "%d %s, %s" % (len(rows), noun, (e.T_("%s used") % e.fmt_size(tot)) if kind != "website" else visits)
+        if kind == "website" and len(rows) > 1:          # one sentence, so "contacted" agrees with the sites
+            sig = e.T_("%d websites, contacted %d times") % (len(rows), sum(d.get("req", 0) for d in rows))
     if rows and rows[0].get("idle") and ctx.get("stale"):
         sig += ", " + ctx["stale"]
     e.text(p, 20, 12, sig, f, t["text"], raw=True)

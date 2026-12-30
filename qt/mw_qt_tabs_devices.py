@@ -172,6 +172,8 @@ class ShareBand(QtWidgets.QWidget):
             if not o.win.is_live():                  # stopped: nothing is lit, every bar is the quiet grey of the last reading
                 ctx["cols"] = [eng.C(t["muted"], a) for a in (.9, .75, .6, .5, .4, .3)]
             title = eng.T_("How often each site was contacted" if o.kind == "website" and ctx_beg(o) else share_title(o.kind))
+            if k == "Sleek":                        # accent and text are one ink here: a ramp, one step per part (dvz-A-R4-01)
+                ctx["cols"] = [eng.C(t["text"], a) for a in (1, .72, .56, .43, .32, .23)]
             if whole <= 0:
                 eng.text(p, 8, 8, title, ctx["fb"], t["text"], raw=True)
                 eng.text(p, 8, 32, eng.T_("No data has moved yet."), ctx["f"], t["muted"], raw=True)

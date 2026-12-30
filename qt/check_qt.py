@@ -7252,7 +7252,45 @@ def s3_devices(win):
         paint.vsegs = vsegs
 
 
-S3_CHECKS = [s3_alerts_need, s3_devices]
+def _s3_words(win, view, style, theme, w, h, beg=False):
+    """Every word a list draws, as boxes in the list's own pixels."""
+    n4_look(win, style, theme, [], beg)
+    win.resize(w, h); win.goto("dash"); pump(100); win.goto(view); pump(600)
+    v = win.tabs[view]
+    eng = sys.modules["mw_qt_tabs_lists_paint"].E()
+    got, text = [], eng.text
+
+    def rec(p, x, y, s_, f, col, al="l", *a, **k):
+        wd = text(p, x, y, s_, f, col, al, *a, **k)
+        if s_ and wd:
+            x0 = x - (wd if al == "r" else wd / 2 if al == "c" else 0)
+            at = p.transform().map(QtCore.QPointF(x0, y))
+            got.append((at.x(), at.y(), at.x() + wd, str(s_)))
+        return wd
+    eng.text = rec
+    try:
+        v.list.viewport().grab()
+    finally:
+        eng.text = text
+    return v, sorted(set(got), key=lambda b: (round(b[1]), b[0]))
+
+
+def s3_words_apart(win):
+    """usr-beg-R4-01, lang-R4-05, uns-B-R4-03, sizes-R4-05: two words on one line of a list never touch."""
+    for style, theme, view in (("Phosphor", "Dark", "websites"), ("Phosphor", "Dark", "devices"), ("Root", "Dark", "devices"),
+                               ("Scope", "Dark", "remote"), ("Sleek", "Light", "remote")):
+        for beg in ((False, True) if view != "remote" else (False,)):
+            for w, h in ((1024, 690), (880, 560)):
+                _v, got = _s3_words(win, view, style, theme, w, h, beg)
+                if not got:
+                    fail(f"{style}/{w}/{view}: no words were drawn, so nothing was checked")
+                for a, b in zip(got, got[1:]):
+                    if abs(a[1] - b[1]) < 4 and b[0] < a[2] + 4:
+                        fail(f"{style}/{w}x{h}/{view}{'/beginner' if beg else ''}: {a[3]!r} runs into {b[3]!r}")
+                        break
+
+
+S3_CHECKS = [s3_alerts_need, s3_devices, s3_words_apart]
 
 
 def s3_checks(win):
