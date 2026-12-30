@@ -36343,10 +36343,11 @@ The Modern window could not be downloaded, so the classic window stays. Try agai
 %s per division ¦ %s par division ¦ %s por división
 1 device seen, nothing unusual ¦ 1 appareil vu, rien d'inhabituel ¦ 1 dispositivo visto, nada inusual
 1 thing to check ¦ 1 point à vérifier ¦ 1 cosa por revisar
-BUSIEST SECOND ¦ SECONDE LA PLUS CHARGÉE ¦ SEGUNDO MÁS ACTIVO
+BUSIEST SECOND ¦ SECONDE LA PLUS CHARGÉE ¦ PICO EN 1 S
 Bars are relative to the busiest. ¦ Les barres sont relatives à la plus grande. ¦ Las barras son relativas a la más grande.
 Busiest devices ¦ Appareils les plus actifs ¦ Dispositivos más activos
-Busiest second ¦ Seconde la plus chargée ¦ Segundo más activo
+Busiest second ¦ Seconde la plus chargée ¦ Pico en 1 s
+No traffic recorded yet — start watching to see the chart. ¦ Aucun trafic enregistré pour l'instant : lancez la surveillance pour voir le graphique. ¦ Aún no hay tráfico registrado: empiece a observar para ver el gráfico.
 Click Start watching to see your network live, or turn on Demo Mode. ¦ Cliquez sur « Commencer à observer » pour voir votre réseau en direct, ou activez le mode démo. ¦ Pulse «Empezar a observar» para ver su red en directo, o active el modo demo.
 Data received ¦ Données reçues ¦ Datos recibidos
 Devices online ¦ Appareils en ligne ¦ Dispositivos en línea
@@ -36355,7 +36356,7 @@ Each bar = 5 seconds ¦ Chaque barre = 5 secondes ¦ Cada barra = 5 segundos
 Events ¦ Événements ¦ Eventos
 FULL SCALE ¦ PLEINE ÉCHELLE ¦ ESCALA COMPLETA
 INSTRUMENTS ¦ INSTRUMENTS ¦ INSTRUMENTOS
-Log scale, each tick x10. Tick on the arc = busiest second. ¦ Échelle logarithmique, chaque graduation ×10. Le repère sur l'arc = la seconde la plus chargée. ¦ Escala logarítmica, cada marca ×10. La marca en el arco = el segundo más activo.
+Log scale, each tick x10. Tick on the arc = busiest second. ¦ Échelle logarithmique, chaque graduation ×10. Le repère sur l'arc = la seconde la plus chargée. ¦ Escala logarítmica, cada marca ×10. La marca en el arco = pico en 1 s.
 NO DATA ¦ AUCUNE DONNÉE ¦ SIN DATOS
 Nothing seen yet ¦ Rien vu pour l'instant ¦ Nada visto todavía
 PACKETS / S ¦ PAQUETS / S ¦ PAQUETES / S

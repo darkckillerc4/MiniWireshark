@@ -5612,7 +5612,29 @@ def s1_header(win):
         win.set_beginner(False)
 
 
-S1_CHECKS = [s1_header, s1_phosphor_readout, s1_fiber_narrow, s1_studio_empty, s1_quiet_nodata, s1_tab_counts, s1_status_covered]
+def s1_lang_r4(win):
+    """lang-R4-01/02/06: the classic chart's empty sentence is in the catalog, Spanish does not call the busiest second the
+    second most active, and Root's French Beginner line keeps the no-break space before its colon."""
+    was = mw.CURRENT_LOCALE
+    try:
+        for lang in ("fr", "es"):
+            mw.set_locale(lang); cfg.set("general.language", lang)
+            s = "No traffic recorded yet \u2014 start watching to see the chart."
+            if mw.translate_text(s) == s:
+                fail(f"{lang}: the classic chart's empty sentence is English")
+        if "Segundo" in mw.translate_text("Busiest second"):
+            fail("es: 'Busiest second' reads as 'second most active'")
+        mw.set_locale("fr"); cfg.set("general.language", "fr")
+        said = [t[0] for t in _n5_texts(win, "Root", "Dark", 1440, 900, True)]
+        now = mw.translate_text("Speed right now")
+        line = [t for t in said if t.startswith(now) and ":" in t]
+        if not line or not line[0].startswith(now + "\xa0:"):
+            fail(f"fr Root Beginner: the speed line has no no-break space before the colon ({line[:1]})")
+    finally:
+        mw.set_locale(was); cfg.set("general.language", was); win.set_beginner(False)
+
+
+S1_CHECKS = [s1_header, s1_phosphor_readout, s1_fiber_narrow, s1_studio_empty, s1_quiet_nodata, s1_tab_counts, s1_status_covered, s1_lang_r4]
 
 
 def s1_checks(win):

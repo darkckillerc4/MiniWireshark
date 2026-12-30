@@ -2374,7 +2374,7 @@ def root(p, D, t, dark, st, w, h):
     said_ = 0 if D.live else len(T_("last:")) + 1
     mw_ = max(6, min(mw_, int(room_ / ch) - lw_ - 5 - said_ - max(len(m[2]) for m in mets)))
     if beg:      # Beginner: one plain sentence, no meters, no scale
-        text(p, L, sy, fit(T_("Speed right now") + ":  " + T_("Download") + " " + fmt_rate(D.now_down) + "   " + T_("Upload") + " " + fmt_rate(D.now_up), fb, cwid), fb, ink, raw=True)
+        text(p, L, sy, fit(L_(T_("Speed right now"), " " + T_("Download") + " " + fmt_rate(D.now_down) + "   " + T_("Upload") + " " + fmt_rate(D.now_up)), fb, cwid), fb, ink, raw=True)
         mets = ()
     for i, (nm, fr, val, col) in enumerate(mets):
         x = L + (0 if narrow else i * cwid / 3); y = sy + (i * lh if narrow else 0)
