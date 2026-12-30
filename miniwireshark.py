@@ -36343,10 +36343,11 @@ The Modern window could not be downloaded, so the classic window stays. Try agai
 %s per division ¦ %s par division ¦ %s por división
 1 device seen, nothing unusual ¦ 1 appareil vu, rien d'inhabituel ¦ 1 dispositivo visto, nada inusual
 1 thing to check ¦ 1 point à vérifier ¦ 1 cosa por revisar
-BUSIEST SECOND ¦ SECONDE LA PLUS CHARGÉE ¦ SEGUNDO MÁS ACTIVO
+BUSIEST SECOND ¦ SECONDE LA PLUS CHARGÉE ¦ PICO EN 1 S
 Bars are relative to the busiest. ¦ Les barres sont relatives à la plus grande. ¦ Las barras son relativas a la más grande.
 Busiest devices ¦ Appareils les plus actifs ¦ Dispositivos más activos
-Busiest second ¦ Seconde la plus chargée ¦ Segundo más activo
+Busiest second ¦ Seconde la plus chargée ¦ Pico en 1 s
+No traffic recorded yet — start watching to see the chart. ¦ Aucun trafic enregistré pour l'instant : lancez la surveillance pour voir le graphique. ¦ Aún no hay tráfico registrado: empiece a observar para ver el gráfico.
 Click Start watching to see your network live, or turn on Demo Mode. ¦ Cliquez sur « Commencer à observer » pour voir votre réseau en direct, ou activez le mode démo. ¦ Pulse «Empezar a observar» para ver su red en directo, o active el modo demo.
 Data received ¦ Données reçues ¦ Datos recibidos
 Devices online ¦ Appareils en ligne ¦ Dispositivos en línea
@@ -36355,7 +36356,7 @@ Each bar = 5 seconds ¦ Chaque barre = 5 secondes ¦ Cada barra = 5 segundos
 Events ¦ Événements ¦ Eventos
 FULL SCALE ¦ PLEINE ÉCHELLE ¦ ESCALA COMPLETA
 INSTRUMENTS ¦ INSTRUMENTS ¦ INSTRUMENTOS
-Log scale, each tick x10. Tick on the arc = busiest second. ¦ Échelle logarithmique, chaque graduation ×10. Le repère sur l'arc = la seconde la plus chargée. ¦ Escala logarítmica, cada marca ×10. La marca en el arco = el segundo más activo.
+Log scale, each tick x10. Tick on the arc = busiest second. ¦ Échelle logarithmique, chaque graduation ×10. Le repère sur l'arc = la seconde la plus chargée. ¦ Escala logarítmica, cada marca ×10. La marca en el arco = pico en 1 s.
 NO DATA ¦ AUCUNE DONNÉE ¦ SIN DATOS
 Nothing seen yet ¦ Rien vu pour l'instant ¦ Nada visto todavía
 PACKETS / S ¦ PAQUETS / S ¦ PAQUETES / S
@@ -36371,6 +36372,7 @@ What's using the network ¦ Ce qui utilise le réseau ¦ Qué está usando la re
 active ¦ actif ¦ activo
 idle ¦ inactif ¦ inactivo
 last %d min ¦ %d dernières minutes ¦ últimos %d min
+last %s ¦ sur %s ¦ últimos %s
 linear scale, busiest = full ¦ échelle linéaire, le plus actif = plein ¦ escala lineal, el más activo = lleno
 no data before this ¦ pas de données avant ceci ¦ sin datos antes de esto
 no soundings yet ¦ aucun sondage pour l'instant ¦ aún no hay sondeos
@@ -36877,7 +36879,7 @@ Red tick and bar: an open alert ¦ Trait et barre rouges : une alerte ouverte �
 Thicker line = more data ¦ Trait plus épais = plus de données ¦ Línea más gruesa = más datos
 Red box = open alert ¦ Cadre rouge = alerte ouverte ¦ Recuadro rojo = alerta abierta
 Inner or outer ring means nothing ¦ Cercle intérieur ou extérieur : sans signification ¦ El anillo interior o exterior no significa nada
-Show seen ¦ Alertes vues ¦ Ver las vistas
+Show seen ¦ Alertes vues ¦ Alertas ya vistas
 Newest warning ¦ Dernière alerte ¦ Último aviso
 Go to the newest warning you have not seen ¦ Aller au dernier avertissement que vous n'avez pas vu ¦ Ir al último aviso que no ha visto
 Already seen ¦ Déjà vu ¦ Ya visto
@@ -37158,6 +37160,9 @@ Address given ¦ Adresse attribuée ¦ Dirección asignada
 Keys: ↑↓ move, F2 details, Ctrl+K search ¦ Touches : ↑↓ se déplacer, F2 détails, Ctrl+K rechercher ¦ Teclas: ↑↓ moverse, F2 detalles, Ctrl+K buscar
 Which programs use the network ¦ Quels programmes utilisent le réseau ¦ Qué programas usan la red
 Turn Active Scanning off ¦ Désactiver l'analyse active ¦ Desactivar la exploración activa
+not known until you start watching ¦ inconnu tant que la surveillance n'a pas commencé ¦ no se sabe hasta que empiece a observar
+Welcome! Press Start watching when you're ready. I'll explain everything in plain English. ¦ Bienvenue ! Appuyez sur « Commencer à observer » quand vous voulez. J'expliquerai tout simplement. ¦ ¡Bienvenido! Pulse «Empezar a observar» cuando quiera. Se lo explicaré todo con palabras sencillas.
+Move closer to the router. ¦ Rapprochez-vous de la box. ¦ Acérquese al router.
 Not known yet ¦ Pas encore connu ¦ Aún no se sabe
 These open in the classic window. ¦ Ceux-ci s'ouvrent dans la fenêtre classique. ¦ Estos se abren en la ventana clásica.
 Not checked. Open the classic window to run this check. It asks your router only, and every request appears in the ledger. ¦ Non vérifié. Ouvrez la fenêtre classique pour lancer cette vérification. Seule votre box est interrogée, et chaque requête apparaît dans le registre. ¦ Sin comprobar. Abra la ventana clásica para hacer esta comprobación. Solo se pregunta a su router y cada petición aparece en el registro.
@@ -37192,6 +37197,9 @@ Sort within device: ¦ Trier par appareil : ¦ Ordenar por dispositivo:
 Nothing to report for a cable connection. This is normal on Wi-Fi. ¦ Rien à signaler pour une connexion par câble. C'est normal en Wi-Fi. ¦ Nada que señalar en una conexión por cable. Es normal con Wi-Fi.
 1 notice. ¦ 1 information. ¦ 1 aviso.
 file storage ¦ boîte de stockage ¦ almacén de archivos
+top of the dial: %s ¦ haut du cadran : %s ¦ tope del dial: %s
+The mark on the arc is the busiest second. ¦ Le repère sur l'arc montre la seconde la plus chargée. ¦ La marca en el arco es el segundo con más tráfico.
+a full bar = the busiest ¦ barre pleine = le plus actif ¦ barra llena = el más activo
 smart gadget ¦ objet connecté ¦ aparato conectado
 Full meter = busiest device. Upload is measured separately. ¦ Vu-mètre plein = appareil le plus actif. L'envoi est mesuré à part. ¦ Medidor lleno = el dispositivo más activo. La subida se mide aparte.
 """
@@ -39145,6 +39153,15 @@ def beginner_plain(text):
         if rx.match(text):
             return rx.sub(out, text, count=1)
     return text
+
+
+def welcome_text(cfg):
+    """The first banner says what will happen: it promises to start watching only when that is the setting."""
+    if cfg.get("general.auto_start_capture", True):
+        return ("👋  Welcome! I'll pick your network card and start "
+                "watching. I'll explain everything in plain English.")
+    return ("👋  Welcome! Press Start watching when you're ready. I'll "
+            "explain everything in plain English.")
 
 
 def beginner_heading(text, beginner):
@@ -61201,8 +61218,7 @@ class MiniWireshark:
         self.banner.pack(fill="x")
         self.banner_lbl = tk.Label(
             self.banner,
-            text="👋  Welcome! I'll pick your network card and start "
-                 "watching. I'll explain everything in plain English.",
+            text=welcome_text(self.config),
             bg="#e8f0fe", fg="#1a3a6b", anchor="w", justify="left",
             wraplength=1200, font=mw_font(11))
         self.banner_close = tk.Label(self.banner, text="✕", bg="#e8f0fe",
@@ -62018,7 +62034,7 @@ class MiniWireshark:
             actions.append(("Trust this network", self.trust_network))
         running = (live and prof is not None and prof.get("trusted"))
         actions.append((("Switch to Quiet Mode" if running else
-                         "Turn Active Scanning off") if wanted else
+                         "Stay in Quiet Mode") if wanted else
                         "Switch to Active Scanning",
                         self._toggle_active_scanning))
         if LEDGER.killed:
@@ -63545,6 +63561,11 @@ class MiniWireshark:
         except Exception:                            # noqa: BLE001
             LOG.debug("health verdict for the answer", exc_info=True)
             worst, why = "", ""
+        if worst in ("Needs attention", "Degraded") and self.beginner_mode and \
+                (why or "").startswith(("Likely culprit: Wi-Fi", "Worth a look: Wi-Fi")):
+            # one plain claim and what to do, not dBm, channels and two hedges
+            return (tr("Your Wi-Fi signal is weak, so things may be slow.") + " " +
+                    tr("Move closer to the router."), "warn", lambda: self.goto("health"))
         if worst in ("Needs attention", "Degraded"):
             # (#8) "Possibly: Likely culprit: …" hedged twice
             lead = "" if why.startswith(("Likely culprit:",
@@ -63677,6 +63698,8 @@ class MiniWireshark:
         tr = translate_text
         # third audit (UI): French puts a space before the colon ("D'ici:")
         colon = " : " if CURRENT_LOCALE == "fr" else ": "
+        if self.data_mode == "idle" and not self.model.count:      # nothing read yet: no "no known blind spots" beside "not known"
+            return tr("From here") + colon + tr("not known until you start watching") + "  ›"
         return (tr("From here") + colon + tr(VANTAGE_TEXT[v][0]) +
                 (" · " + (tr("1 blind spot") if len(spots) == 1 else
                           tr("%d blind spots") % len(spots))
@@ -63774,6 +63797,8 @@ class MiniWireshark:
             narrow = False
         # on a narrow window the legend and the F2 hint give way, so the
         # status line on the left keeps room
+        if self.data_mode == "idle" and not self.model.count:      # "Not known yet" alone had no subject
+            return pill
         return ((pill + "  ·  ") if pill else "") + (
                 f"{tr(VANTAGE_TEXT[v][0])}"
                 f"{' · ' + tr('blind spots:') + ' ' + str(len(spots)) if spots else ''}"

@@ -845,8 +845,6 @@ class EmptyState(QtWidgets.QWidget):
         w = self.win
         if self.kind == "idle":
             return (T("Start watching"), w.start_capture)
-        if self.kind == "nodata":
-            return (T("Try Demo Mode"), w.toggle_demo)
         return None
 
     def set(self, title=None, body=None, action=None):
@@ -953,39 +951,7 @@ class CrtLayer(QtWidgets.QWidget):
         self.setAttribute(Qt.WA_TransparentForMouseEvents)
         self.setFocusPolicy(Qt.NoFocus)
         self._cache = None
-        self._boot, self._shown = [], 0
-        self._timer = QtCore.QTimer(self)
-        self._timer.timeout.connect(self._step)
-        self._fade = QtCore.QTimer(self)
-        self._fade.setSingleShot(True)
-        self._fade.timeout.connect(self._end_boot)
         self.hide()
-
-    def boot(self, lines, stagger_ms, hold_ms):
-        """Boot lines, one after another (`[ OK ] capture engine`), then
-        gone. Not under reduced motion; not when the layer is off."""
-        if not self.wanted() or self.win.config.get(
-                "appearance.crt_boot", True) is False:
-            return
-        self._boot, self._shown, self._hold = list(lines), 0, hold_ms
-        self._timer.start(max(10, int(stagger_ms)))
-        self._fade.stop()
-        self.update()
-
-    def _step(self):
-        self._shown += 1
-        if self._shown >= len(self._boot):
-            self._timer.stop()
-            self._fade.start(self._hold)
-        self.update()
-
-    def _end_boot(self):
-        self._boot, self._shown = [], 0
-        self.update()
-
-    def boot_rect(self):
-        bar = self.win.status
-        return QtCore.QRect(bar.mapTo(self.parentWidget(), QtCore.QPoint(0, 0)), bar.size())
 
     def wanted(self):
         w = self.win
@@ -1000,8 +966,6 @@ class CrtLayer(QtWidgets.QWidget):
             self.raise_()
             self._cache = None
             self.update()
-        elif self._boot:
-            self._end_boot()
         self._glow(on)
 
     def _glow(self, on):
@@ -1059,13 +1023,6 @@ class CrtLayer(QtWidgets.QWidget):
         p.drawPixmap(0, 0, self._cache)
         p.setRenderHint(QtGui.QPainter.TextAntialiasing)
         self._fringe(p)
-        if self._boot:
-            f = QtGui.QFont("DejaVu Sans Mono", 10)
-            p.setFont(f)
-            r = self.boot_rect()      # in the status bar, on its own ground: over a list's total both read through each other (imp-C-R2-08)
-            p.fillRect(r, QtGui.QColor(self.win.tok("window_bg")))
-            p.setPen(QtGui.QColor(self.win.shell_k["accent"]))
-            p.drawText(r.adjusted(12, 0, -8, 0), int(Qt.AlignVCenter | Qt.AlignLeft), self._boot[min(self._shown, len(self._boot) - 1)])
         p.end()
 
 
@@ -1450,7 +1407,10 @@ class NavBar(QtWidgets.QFrame):
                 pass                              # the first row names it
             elif gi != last and kind != "tmux" and not bare:
                 if side:
-                    if captions:
+                    if captions and self.win.height() < 600:      # the minimum window: a gap for each caption, so every name is whole (sizes-R4-09)
+                        if last is not None:
+                            row.addSpacing(6)
+                    elif captions:
                         row.addWidget(self._caption(gi))
                 else:       # a flat row: a divider, then a quiet caption that
                     if last is not None:          # nobody takes for a tab
@@ -1476,6 +1436,8 @@ class NavBar(QtWidgets.QFrame):
             b.installEventFilter(self)
             if tight:
                 b.setStyleSheet(self._compact_css())
+            elif side and self.win.height() < 600 and not self.win.style_name():      # Legacy's rail: every name whole at 880x560
+                b.setStyleSheet("min-height:20px; max-height:20px; padding-top:0; padding-bottom:0;")
             self.buttons[name] = b
             row.addWidget(b)
         row.addStretch(1)
@@ -1751,9 +1713,15 @@ class NavBar(QtWidgets.QFrame):
                 text = (f"> {text}*" if on else f"  {text}") if not beg else f"{pad}{text}{pad}"
             elif look == "Phosphor":
                 text = (f"> {text}" if on else f"  {text}") if not beg else f"{pad}{text}{pad}"
-        if n:
-            text += {"Root": f" ({n})", "Phosphor": f" [{n}]"}.get(
-                look, f"  {n}") if not getattr(self.win, "beginner_mode", False) else f"  {n}"
+        if n:      # Root and Phosphor have no badge box: the count stands close to its own name, never between two
+            beg_ = getattr(self.win, "beginner_mode", False)
+            if look in ("Root", "Phosphor"):
+                text = text.rstrip(" ")
+                text += f" {n}" if beg_ else {"Root": f" ({n})", "Phosphor": f" [{n}]"}[look]
+                if beg_ and not getattr(self, "bare", False):
+                    text += " "
+            else:
+                text += f"  {n}"
         return text
 
     def badge_name(self, name, n):
@@ -2896,8 +2864,6 @@ class Window(QtWidgets.QMainWindow):
         self._sync_banner()        # the example-data note lives on the Dash
         if prev and prev != name and built < .1:      # a slow page is a hard cut: a veil would only sit on it
             self._fade_in(tab)      # last: a fade started before the page is built shows nothing while it builds
-            self.crt.boot(["[ OK ] " + self.tab_label(name).lower()
-                           .split(" ", 1)[-1]], 200, 300)
 
     def _blink(self):
         if self.style_name() == "Phosphor" and not reduced_motion() \
@@ -3069,18 +3035,16 @@ class Window(QtWidgets.QMainWindow):
             return
         one = self._merged_row()
         self._chrome_level = 0
-        for level in range(4):
-            self._chrome_level = level
-            self._fit_header()
-            self._fit_controls()
-            if self._row_min(one) <= self.width():
-                break
-        else:
-            if one:            # even the tightest one row does not fit
-                one = False    # (wide mono type, a long language): the
-                               # controls keep their own row, nothing cut
+        for one in ((True, False) if one else (False,)):
+            for level in range(4):
+                self._chrome_level = level
                 self._fit_header()
                 self._fit_controls()
+                if self._row_min(one) <= self.width():
+                    break
+            else:      # even the tightest row does not fit (wide mono type, a
+                continue      # long language): the controls take their own row, and
+            break             # the header row is measured again: name and doors back
         self._seat_capture_bar(one)
         self._chrome_column()
 
@@ -3190,6 +3154,8 @@ class Window(QtWidgets.QMainWindow):
         self.btn_help.setSizePolicy(sp)
         self.btn_help.setVisible(not beg and self._chrome_level < 1)
         self.cap_sep.setVisible(not beg)
+        if self.width() < 1366:      # the key hint of a wider window never squeezes the demo line after a resize (sizes-R4-10)
+            self.key_hint.setVisible(False)
         wide = self.width() >= 1280 and self._chrome_level < 1
         # a narrow row keeps a noun on each box ("Chosen automatically" and
         # "e.g. port 443" alone say nothing about what they set)
@@ -3217,7 +3183,11 @@ class Window(QtWidgets.QMainWindow):
         inside = f.style().subElementRect(QtWidgets.QStyle.SE_LineEditContents, opt, f).width()
         inside -= f.textMargins().left() + f.textMargins().right() + 6      # the cursor's own margin
         full = T("e.g. port 443")
-        f.setPlaceholderText(full if f.fontMetrics().horizontalAdvance(full) <= inside else "port 443")
+        said = full if f.fontMetrics().horizontalAdvance(full) <= inside else "port 443"
+        f.setPlaceholderText(said)
+        short_by = f.fontMetrics().horizontalAdvance(said) - inside      # the narrowest window: the box grows to its example, never "port 4…" (sizes-R4-11)
+        if short_by > 0:
+            f.setFixedWidth(f.width() + int(short_by) + 2)
         box = self.iface_box                      # the default card's words whole too (Classic at 1024 in French)
         box.ensurePolished()
         full = T("Chosen automatically")
@@ -3255,7 +3225,8 @@ class Window(QtWidgets.QMainWindow):
         icons = False
         ov = self._chrome_level >= 1 and bool(self.style_name())
         self.btn_overflow.setVisible(ov)
-        keep_help = bool(getattr(self, "beginner_mode", False))      # the beginner's help button never goes into a menu
+        # "What's this?" never goes into a menu for a beginner, and for anyone else only when nothing else gives the room
+        keep_help = bool(getattr(self, "beginner_mode", False)) or self._chrome_level < 3
         self.btn_explain.setVisible(not ov or keep_help)
         self.btn_settings.setVisible(not ov)
         self.overflow_menu.clear()
@@ -3288,16 +3259,24 @@ class Window(QtWidgets.QMainWindow):
         if w is not None and self.isAncestorOf(w):
             w.clearFocus()
 
+    def eventFilter(self, obj, ev):
+        if obj is getattr(self, "search", None) and ev.type() == QtCore.QEvent.Resize:
+            QtCore.QTimer.singleShot(0, self._fit_placeholder)
+        return super().eventFilter(obj, ev)
+
     def _fit_placeholder(self):
         """The whole hint or the short one, never a cut one."""
         full = T("Search devices, sites, alerts")
         need = self.search.fontMetrics().horizontalAdvance(full) + 52
-        wide = self.width() >= 1280 and not self._merged_row()      # a window with room gives every look the same, whole hint; the one row lets the field give way
+        wide = self.width() >= 1280      # a window with room gives every look and mode the same, whole hint
         self.search.setMaximumWidth(max(260, need) if wide else 260)
         self.search.setMinimumWidth(need if wide else 100)
         if self.search.width() < need and wide:
             QtCore.QTimer.singleShot(0, self._fit_placeholder)      # the layout has not moved yet
             return
+        if not getattr(self, "_hint_watch", False):      # a field resized later asks again: never a cut hint left over
+            self._hint_watch = True
+            self.search.installEventFilter(self)
         room = self.search.width() - 48           # icon, clear button
         self.search.setPlaceholderText(
             full if self.search.fontMetrics().horizontalAdvance(full) <= room
@@ -3364,8 +3343,8 @@ class Window(QtWidgets.QMainWindow):
                     self._placing_nav = False
             QtCore.QTimer.singleShot(0, self._place_nav)     # again once the layout has settled
         elif want == "side" and self.modern_on() and \
-                getattr(self, "_placed_short", None) != (self.height() <= 800, self.height() < 680):
-            self._placed_short = (self.height() <= 800, self.height() < 680)   # the rail's rows
+                getattr(self, "_placed_short", None) != (self.height() <= 800, self.height() < 680, self.height() < 600):
+            self._placed_short = (self.height() <= 800, self.height() < 680, self.height() < 600)   # the rail's rows
             QtCore.QTimer.singleShot(0, self._place_nav)
 
     def _settle_layouts(self):
@@ -3759,23 +3738,29 @@ class Window(QtWidgets.QMainWindow):
                 ).lower()
         if ft and not look and (ft in said or self.ctl.data_mode == "demo"):      # the state chip says it (fr/es words differ)
             self.folio.setText("")
-        self.folio.setVisible(bool(self.folio.text()))
-        self._fit_footer()
+        self._fit_footer()      # shows or hides it, once: shown first and hidden after, the message kept the narrow width
 
     def _fit_footer(self):
         """The footer's count stays whole: the sheet / clock segment (Blueprint 'Sheet VII/XIV . REV', Root '[mw] ...') gives
         way first when the bar is narrow."""
         st = getattr(self, "status_text", None)
         if st is None or not self.folio.text():
+            self.folio.setVisible(False)
             return
         need = st.fontMetrics().horizontalAdvance(st.alt or st.text()) + 8
-        fw = self.folio.sizeHint().width() + 8
-        room_with = st.width() if self.folio.isVisible() else st.width() - fw
+        # the room the message would have beside the segment, counted from the other parts' own widths: st.width() is stale
+        # right after the segment was shown or hidden, and a hidden name then kept its room (lang-R4-04, fed-C-R4-03)
+        lay = self.status.layout()
+        others = [w for w in (self.state_line, self.msg_btn, self.job_text, self.key_hint, self.footer, self.insp_btn) if not w.isHidden()]
+        m = lay.contentsMargins()
+        room_with = (self.status.width() - m.left() - m.right() - sum(w.sizeHint().width() for w in others)
+                     - self.folio.sizeHint().width() - lay.spacing() * (len(others) + 1))
         want = need <= room_with
         if want and self.style_name() == "Blueprint" and self.width() < 1100:
             want = False        # the drawing sheet's number and revision are dead weight on a narrow bar: the count keeps the room
-        if want != self.folio.isVisible():
+        if want == self.folio.isHidden():
             self.folio.setVisible(want)
+            lay.invalidate(); lay.activate()      # the message takes the room now, not a turn later
 
     # ---- one status for the whole window (SH-01) --------------------------
     def central_widget(self):
@@ -4131,6 +4116,18 @@ class Window(QtWidgets.QMainWindow):
         self._cross_fade(before)
         QtCore.QTimer.singleShot(0, self._unfocus_search)
 
+    def _app_face(self, look):
+        """Root and Phosphor are mono everywhere (imp-C-R3-08): a view's own sheet that sets a size alone takes the family
+        from the application's font, so that is the mono one too; every other look keeps the system's."""
+        app = QtWidgets.QApplication.instance()
+        if not hasattr(self, "_sys_font"):
+            self._sys_font = app.font()
+        f = QtGui.QFont(self._sys_font)
+        if look in ("Root", "Phosphor"):
+            f.setFamilies(["Cascadia Mono", "Consolas", "DejaVu Sans Mono", "monospace"])
+        if app.font().families() != f.families():
+            app.setFont(f)
+
     def _unfocus_search(self):
         """A restyle or a mode change must not leave a caret in Search (Qt
         hands the focus to the first field when the focused one hides)."""
@@ -4172,6 +4169,7 @@ class Window(QtWidgets.QMainWindow):
         self.setProperty("mwStyle", look or "Legacy")
         self.shell_k = shell_tokens(self.theme, look)
         apply_palette(QtWidgets.QApplication.instance(), self.shell_k)
+        self._app_face(look)
         self.setStyleSheet(base_qss(self.theme, look))
         classic = load_addon("classic_pack")        # the Classic thread's
         if classic is not None:
@@ -5292,9 +5290,8 @@ def chrome_qss(k, look):
             {k['border']}; }}
         {strip} {{ background:{bg}; }}
         QLabel#headerTitle {{ font-size:15px; font-weight:700; color:{acc}; }}
-        {H} QWidget, {cap} QWidget, QFrame#statusBar QWidget {{ {mono} }}
-        {H} QLabel#headerSubtitle {{ font-family:'Inter','Segoe UI Variable Text','Segoe UI',sans-serif; font-size:12px; }}
-        QLabel#pageDetail {{ {mono} }}
+        QWidget, {H} QWidget, {cap} QWidget, QFrame#statusBar QWidget, QLabel#pageDetail {{ {mono} }}
+        {H} QLabel#headerSubtitle {{ font-size:12px; }}
         {cap} {{ background:{bg}; border:0; }}
         {quiet_in}
         QPushButton, QToolButton {{ background:transparent; border:1px solid transparent;
@@ -5329,7 +5326,7 @@ def chrome_qss(k, look):
         {H} {{ background:{bg}; border:0; border-bottom:1px solid
             {mix(bg, acc, .5)}; }}
         {strip} {{ background:{bg}; }}
-        {H} QWidget, {cap} QWidget, QFrame#statusBar QWidget, QLabel#pageDetail {{ {mono} }}
+        QWidget, {H} QWidget, {cap} QWidget, QFrame#statusBar QWidget, QLabel#pageDetail {{ {mono} }}
         QLabel#headerTitle {{ font-size:15px; letter-spacing:3px;
             color:{acc}; }}
         {cap} {{ background:{bg}; border:0; }}
@@ -5730,8 +5727,8 @@ def _demo_look(look, k, bg, fg, accent, mix):
                       f"border-radius:0;",
                       f"background:transparent; border:1px dashed {accent};"
                       f"border-radius:0;"),
-        "Swiss": (f"background:transparent; border:0; border-top:2px solid "
-                  f"{accent}; border-bottom:1px solid {fg}; "
+        "Swiss": (f"background:transparent; border:0; border-top:2px solid "      # a notice, not a warning: black, red is for danger (hal-A-R4-06)
+                  f"{fg}; border-bottom:1px solid {fg}; "
                   f"border-radius:0;",
                   f"background:transparent; border:0; border-left:4px solid"
                   f" {accent}; border-radius:0;"),
@@ -5763,7 +5760,9 @@ def _demo_look(look, k, bg, fg, accent, mix):
     if look == "Signal / Voltage":
         signal_exit = (f"{D} QPushButton#stateButton {{ color:{afg}; }}\n"
                        f"    {D} QPushButton#stateButton:hover {{ color:{afg};"
-                       f" background:{mix(accent, fg, .08)}; }}")
+                       f" background:{mix(accent, fg, .08)}; }}\n"
+                       # the state dot too: amber on the lime was 1.2:1
+                       f"    {D} QLabel#stateDot {{ background:{afg}; }}")
     return f"""
     QFrame#firstRun {{ {banner} }}
     {D} {{ {pill} }}

@@ -1332,9 +1332,14 @@ def paint_dashboard(p, w, h, d):
     bfm = QtGui.QFontMetrics(fb)
     lines = _two_lines(detail, bfm, int(w - 2 * m - 18))      # the sentence that says what is wrong is never cut mid-word
     extra = max(0, len(lines) - 1) * bfm.lineSpacing()
-    p.setBrush(_hex(tone))
-    p.setPen(Qt.NoPen)
-    p.drawRect(QtCore.QRectF(m, m + fm.ascent() - 10, 10, 10))
+    if lv in ("unknown", "idle", "none"):      # nothing is being watched: the dashed ring of every other page, never the alarm colour (uxp-C-R4-04)
+        p.setBrush(Qt.NoBrush)
+        p.setPen(QtGui.QPen(_hex(k["muted_fg"]), 1.5, Qt.DashLine))
+        p.drawEllipse(QtCore.QRectF(m, m + fm.ascent() - 11, 11, 11))
+    else:
+        p.setBrush(_hex(tone))
+        p.setPen(Qt.NoPen)
+        p.drawRect(QtCore.QRectF(m, m + fm.ascent() - 10, 10, 10))
     p.setFont(ft)
     p.setPen(_hex(k["heading_fg"]))
     p.drawText(QtCore.QPointF(m + 18, m + fm.ascent()),
@@ -1351,6 +1356,8 @@ def paint_dashboard(p, w, h, d):
         ch = max(190, int(h - y - 12 - NARROW_PAIR_H - 16))
     elif wide:
         ch = max(250, min(322, int(h - y - 12 - 200 - 24)))      # (322: the device box keeps three rows under "Right now")
+        need_dev = 140 + 60 + 36 * len(d.get("devices") or [])      # who is using it is not cut while the protocols have spare height (fed-C-R4-01)
+        ch = max(ch, min(need_dev, int(h - y - 12 - 260 - 24)))
         if h >= 1000:      # 2560x1440: the protocols box keeps its five rows, the chart and the device list take the rest
             ch = int(min(760, h - y - 12 - 340 - 24))
     else:
@@ -1667,6 +1674,17 @@ def _cols(kind, w, lead=12):
     return out
 
 
+def _one_way():
+    """True when every website listed was learned the same way: a column that never differs is not drawn."""
+    try:
+        v = sys.modules["mw_qt_app"]._WINDOW[0].tabs["websites"]
+        role = sys.modules["mw_qt_tabs_devices"].ROW
+        said = [v.items.index(r, 0).data(role) for r in range(v.items.rowCount())]
+        return len(said) > 1 and len({d.get("cls") for d in said if d}) == 1
+    except Exception:                                # noqa: BLE001
+        return False
+
+
 def _table_cols(L1, kind, w):
     """(column, (x, width)) pairs. A Beginner's Devices table has no Address
     column (M-107): its share goes to the name and the kind."""
@@ -1681,7 +1699,7 @@ def _table_cols(L1, kind, w):
             out.append((c, (x, cw)))
             x += cw
         return out
-    if kind == "website" and L1.BEG:      # "How we know" says the same thing on every row: "Used by" takes it (usr-beg-R3-06)
+    if kind == "website" and (L1.BEG or _one_way()):      # "How we know" says the same thing on every row: "Used by" takes it (usr-beg-R3-06, brutal-R4-02)
         spare = next(cw for c, (_x, cw) in pairs if c[0] == "how")
         out, x = [], pairs[0][1][0]
         for c, (_x, cw) in pairs:
