@@ -7225,7 +7225,34 @@ def s3_alerts_need(win):
                     fail(f"{tag}: the first step of 'What to do' is cut ({line} of {card.scroll.viewport().height()})")
 
 
-S3_CHECKS = [s3_alerts_need]
+def s3_devices(win):
+    """dvz-B-R4-02, sizes-R4-05, hal-B-R4-02, dvz-C-R4-04, uns-C-R4-04, usr-adv-R3-02: one scale on Studio's two meters,
+    no chart that repeats Root's share column, "press Enter" said once, the time check keeps its protocol."""
+    paint = sys.modules["mw_qt_tabs_lists_paint"]
+    got = paint.clue_fit(qa.T("Checking the time") + " \u00b7 " + paint.E().T_("not encrypted"), QtGui.QFont(),
+                         QtGui.QFontMetricsF(QtGui.QFont()).horizontalAdvance("NTP \u00b7 " + qa.T("not encrypted")) + 4)
+    if not got.startswith("NTP"):
+        fail(f"a time check cut short reads {got!r}, without its protocol")
+    n4_look(win, "Phosphor", "Dark", [])
+    win.goto("devices"); pump(500)
+    v = win.tabs["devices"]
+    if qa.T("Select one and press Enter for details.") in v.totals_text(v.rows_now):
+        fail("Phosphor/devices: 'press Enter for details' is said twice (the foot has it)")
+    seen = []
+    vsegs = paint.vsegs
+    paint.vsegs = lambda p, x, y, w, h, n, lit, *a: (seen.append(lit / n), vsegs(p, x, y, w, h, n, lit, *a))
+    try:
+        n4_look(win, "Studio", "Dark", [])
+        win.resize(1440, 900); win.goto("devices"); pump(600); seen.clear(); v.list.viewport().grab()
+        rows = v.rows_now
+        mx = max(max(d["up"], d["down"]) for d in rows)
+        if sum(1 for x in seen if x > .999) > sum(1 for d in rows for k in ("up", "down") if d[k] >= mx * .999):
+            fail(f"Studio/devices: {sum(1 for x in seen if x > .999)} meters are full: Upload is on a scale of its own")
+    finally:
+        paint.vsegs = vsegs
+
+
+S3_CHECKS = [s3_alerts_need, s3_devices]
 
 
 def s3_checks(win):

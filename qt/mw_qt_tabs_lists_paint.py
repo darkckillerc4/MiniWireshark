@@ -271,8 +271,10 @@ def clue_fit(s, f, w):
     e = E()
     bare = e.T_("not encrypted")
     if s.endswith(" \u00b7 " + bare):          # the protocol before the warning is lost: "FTP \u00b7 not encrypted"
-        short = re.search(r"\(([A-Z]{2,6})\)$", s[:-len(bare) - 3])
-        short = short.group(1) + " \u00b7 " + bare if short else bare
+        said = s[:-len(bare) - 3]
+        short = re.search(r"\(([A-Z]{2,6})\)$", said)
+        short = short.group(1) if short else "NTP" if said.endswith(e.T_("Checking the time")) else ""
+        short = short + " \u00b7 " + bare if short else bare
         return short if tw(short, f) <= w else bare
     if " \u2014 " in s:                                  # "203.0.113.29 — time server": the address whole
         return s.split(" \u2014 ")[0]
@@ -750,11 +752,15 @@ def scope_device(p, r, d, i, vmax, sel, t, dark, st):
     e.box(p, QRectF(x, y, w, h), t["surf"], t["accent"] if sel else t["border"], 2 if sel else 1)
     f = e.font(st, 13, role="mono")
     if h < 150:                                   # a short page: a small dial at the left, the words beside it
-        rad = min(34, (h - 30) / 2)
+        need = tw(d["ip"], f) + 2                 # the address is never cut: the dial gives it the room (hal-B-R4-02)
+        rad = max(16, min(34, (h - 30) / 2, (w - 44 - need) / 2))
         _arc(p, x + 16 + rad, y + h / 2, rad, share(d, vmax), t, st, width=5)
         tx = x + 2 * rad + 36; tw_ = x + w - 8 - tx
         fnm = e.font(st, 13, True, role="mono")
-        lines = e.wrap(d["name"], fnm, tw_, 2) if h >= 92 else [d["name"]]
+        nm = d["name"]
+        if " / " in nm and tw(nm, fnm) > tw_:
+            nm = nm.split(" / ")[0]                # the first name whole, never a cut word (lang-R4-11)
+        lines = e.wrap(nm, fnm, tw_, 2) if h >= 92 else [nm]
         top = y + h / 2 - (len(lines) * 17 + 34) / 2
         for k, s_ in enumerate(lines):
             put(p, tx, top + 17 * k, s_, fnm, t["text"], w=tw_)

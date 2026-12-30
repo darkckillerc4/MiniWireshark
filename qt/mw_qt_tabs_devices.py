@@ -149,7 +149,7 @@ class ShareBand(QtWidgets.QWidget):
     def paintEvent(self, _ev):
         o = self.owner; eng, k, dark = look()
         rows = [d for d in (o.rows_now or [])]
-        if eng is None or not rows or self.height() < 64 or (k == "Sleek" and o.kind == "website") or (k == "Blueprint" and o.kind == "device"):
+        if eng is None or not rows or self.height() < 64 or (k == "Sleek" and o.kind == "website") or (k in ("Blueprint", "Root") and o.kind == "device"):
             return                               # Sleek's website cards already compare the sites: no second chart (uns-A-R3-03);
                                                  # Blueprint's device list has a share column of its own (dvz-B-R3-09)
         t = eng.palette(k, dark)
@@ -1199,6 +1199,8 @@ class DevicesView(RowsView):
             return ""
         said = (T("The busiest is %s.") % top["name"] if self.draws_total() else          # uns-C-R3-01: the total once
                 T("Together these devices moved %s. The busiest is %s.") % (qa.mw._human_bytes(sum(d["up"] + d["down"] for d in rows)), top["name"]))
+        if self.win.style_name() == "Phosphor" and not self.win.beginner_mode:
+            return said                              # its own foot says "Press Enter for details." (uns-C-R4-04)
         return (said + " " + (T("Click one for its details.") if self.win.beginner_mode and self.win.style_name() in ("Root", "Phosphor")
                          else T("Select one and press Enter for details.")))
 
