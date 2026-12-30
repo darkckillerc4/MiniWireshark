@@ -2,6 +2,8 @@
 
 All notable changes to MiniWireshark. Versions follow `MAJOR.MINOR.PATCH`; each release is one `.py` file attached to its [GitHub release](https://github.com/darkckillerc4/MiniWireshark/releases). Checksums are in [docs/VERSIONS.md](docs/VERSIONS.md).
 
+**Jump to:** [Unreleased](#unreleased--60) · [5.3.4](#534--2026-11-27) · [5.2.3](#523--2026-10-24) · [5.1.2](#512--2026-10-24) · [5.0.2](#502--2026-10-21) · [5.0.1](#501--2026-10-20) · [5.0.0](#500--2026-10-20) · [4.0.0](#400--2026-10-19) · [3.0.0](#300) · [2.0.0 and 1.x](#200-and-1x)
+
 ## [Unreleased] — 6.0
 
 **UX: Old / Modern**

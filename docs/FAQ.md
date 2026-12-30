@@ -1,4 +1,10 @@
+<p align="center"><a href="../README.md"><img src="assets/anim/page-header.svg" alt="MiniWireshark home" width="100%"></a></p>
+
+<p align="center"><a href="../README.md">Home</a> · <a href="README.md">All docs</a> · <a href="INSTALL.md">Install</a> · <a href="USER-GUIDE.md">User guide</a> · <a href="TRUST.md">Trust</a> · <a href="FAQ.md">FAQ</a> · <a href="GLOSSARY.md">Glossary</a></p>
+
 # FAQ and troubleshooting
+
+**On this page:** [General](#general) · [Privacy](#privacy) · [If you're skeptical](#if-youre-skeptical) · [It doesn't capture anything](#it-doesnt-capture-anything) · [It doesn't start, or it is slow](#it-doesnt-start-or-it-is-slow) · [Reporting a problem](#reporting-a-problem) · [Versions](#versions)
 
 ## General
 
@@ -58,6 +64,23 @@ Please [open an issue](https://github.com/darkckillerc4/MiniWireshark/issues/new
 
 ## It doesn't capture anything
 
+Follow the arrows:
+
+```mermaid
+flowchart TD
+    A[No packets?] --> B{Did you press Start watching?}
+    B -- No --> C[Press Start watching]
+    B -- Yes --> D{Windows?}
+    D -- Yes --> E[Is Npcap installed? Ready? in the Welcome Center tells you]
+    D -- No --> F[Accept the password prompt when capture starts]
+    E -- No --> N[Install it: MiniWireshark offers to]
+    E -- Yes --> G{Only your own traffic?}
+    N --> G
+    F --> G
+    G -- Yes --> H[Normal on Wi-Fi and most switches. See the vantage meter]
+    G -- No --> I[Pick another Network card at the top of the window]
+```
+
 **Windows: "no capture driver" or limited mode.**
 Install [Npcap](https://npcap.com/). MiniWireshark offers to do it on the loading screen. Then restart MiniWireshark.
 
@@ -97,9 +120,9 @@ Open an [issue](https://github.com/darkckillerc4/MiniWireshark/issues/new/choose
 On the [releases page](https://github.com/darkckillerc4/MiniWireshark/releases). Each release has the `.py` file and a `.sha256` file. The [version index](VERSIONS.md) lists the checksum of every release.
 
 **Why do new versions take so long now?**
-Because a version is not published until it has passed more checks than before. In practice that means:
-- More automated tests: the self-test and the GUI test grew with each version, and a release waits for all of them.
-- Several systems: continuous integration runs them on Linux, Windows and macOS, on more than one Python version, and a failure on any one of them holds the version back.
+Because more checking goes into each version than before. In practice that means:
+- More automated tests: the self-test and the GUI test grew with each version.
+- Several systems: continuous integration runs them on Linux, Windows and macOS, on more than one Python version, and failures are meant to be fixed before a version is merged and published.
 - Repeated audits: the code went through several security and interface audits, and each round's findings were fixed and given a test before the next round.
 - Honest limits: a few things can only be checked on a real PC (a long capture on Windows, a VPN, a real Wi-Fi roam). They are listed under *Known limits* in the [changelog](../CHANGELOG.md) instead of being claimed.
 
@@ -107,3 +130,7 @@ The price is slower releases; the aim is that a version you download has been te
 
 **Can two versions share a folder?**
 Yes. Copies in the same folder share `miniwireshark_data/` next to the script. To keep them fully apart, put each in its own folder. From 5.2.3, copies sharing a folder can no longer damage each other's files.
+
+<p align="center"><img src="assets/anim/divider-docs.svg" alt="" width="100%"></p>
+
+<p align="center">← <a href="TRUST.md">Can I trust it?</a> &nbsp;|&nbsp; <a href="README.md">All docs</a> &nbsp;|&nbsp; <a href="GLOSSARY.md">Glossary</a> →</p>

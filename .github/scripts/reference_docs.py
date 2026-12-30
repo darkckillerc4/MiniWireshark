@@ -226,10 +226,20 @@ def render_fields(protos, named):
     return "\n".join(out)
 
 
+HEADER = '<p align="center"><a href="../README.md"><img src="assets/anim/page-header.svg" alt="MiniWireshark home" width="100%"></a></p>\n\n<p align="center"><a href="../README.md">Home</a> · <a href="README.md">All docs</a> · <a href="INSTALL.md">Install</a> · <a href="USER-GUIDE.md">User guide</a> · <a href="TRUST.md">Trust</a> · <a href="FAQ.md">FAQ</a> · <a href="GLOSSARY.md">Glossary</a></p>\n\n'
+
+
+def dressed(text, i):
+    """The same header and footer as the hand-written pages."""
+    mark, rest = text.split("\n\n", 1)
+    foot = ['\n<p align="center"><img src="assets/anim/divider-docs.svg" alt="" width="100%"></p>\n\n<p align="center">← <a href="GLOSSARY.md">Glossary</a> &nbsp;|&nbsp; <a href="README.md">All docs</a> &nbsp;|&nbsp; <a href="FIELDS.md">Packet filter fields</a> →</p>\n', '\n<p align="center"><img src="assets/anim/divider-docs.svg" alt="" width="100%"></p>\n\n<p align="center">← <a href="ALERTS.md">Alerts reference</a> &nbsp;|&nbsp; <a href="README.md">All docs</a> &nbsp;|&nbsp; <a href="UNDER-THE-HOOD.md">Under the hood</a> →</p>\n'][i]
+    return mark + "\n\n" + HEADER + rest.rstrip("\n") + "\n" + foot
+
+
 def pages():
     protos, named = read_fields(SOURCE)
-    return {"docs/ALERTS.md": render(read_tables(SOURCE)),
-            "docs/FIELDS.md": render_fields(protos, named)}
+    return {"docs/ALERTS.md": dressed(render(read_tables(SOURCE)), 0),
+            "docs/FIELDS.md": dressed(render_fields(protos, named), 1)}
 
 
 def main(argv):

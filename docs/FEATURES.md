@@ -1,12 +1,25 @@
+<p align="center"><a href="../README.md"><img src="assets/anim/page-header.svg" alt="MiniWireshark home" width="100%"></a></p>
+
+<p align="center"><a href="../README.md">Home</a> · <a href="README.md">All docs</a> · <a href="INSTALL.md">Install</a> · <a href="USER-GUIDE.md">User guide</a> · <a href="TRUST.md">Trust</a> · <a href="FAQ.md">FAQ</a> · <a href="GLOSSARY.md">Glossary</a></p>
+
 # Features
 
 What MiniWireshark 5.3.4 can do, grouped by the question it answers. For how to reach each feature, see the [user guide](USER-GUIDE.md).
+
+**On this page:** [Am I ready?](#am-i-ready) · [What is on my network?](#what-is-on-my-network) · [Who is using the Internet, and for what?](#who-is-using-the-internet-and-for-what) · [Is anything wrong?](#is-anything-wrong) · [Why is it slow?](#why-is-it-slow) · [What can't it see?](#what-cant-it-see) · [Deep analysis](#deep-analysis) · [Keeping a record](#keeping-a-record) · [Connected helpers (optional)](#connected-helpers-optional) · [Privacy](#privacy) · [Looking after itself](#looking-after-itself) · [Accessibility and languages](#accessibility-and-languages)
 
 ## Am I ready?
 
 - **Ready?** in the Welcome Center: one list for Python, the capture driver, capture permission, the network card, the data folder, history, signed updates and what leaves this computer. Each line says whether it is ready, with a fix button where one exists. `--boot-check` prints the same list.
 
 ## What is on my network?
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/screens/dark-devices.png">
+    <img src="assets/screens/light-devices.png" alt="The Devices tab, with demo data" width="88%">
+  </picture>
+</p>
 
 - **Device discovery** on your own subnet only, from ARP, mDNS, SSDP, DHCP and ordinary traffic. Active probes never leave your subnet, and Quiet Mode turns them off on networks you haven't trusted.
 - **Device identity:** type (phone, TV, printer, console, speaker, router …), maker from the hardware address, names announced by the device, and a confidence level with the evidence behind it. Every rule is one row of a signature table. Apple model codes are read as product names ("MacBook Pro"), and a "But:" line shows evidence that disagrees. Accuracy is measured on a synthetic test set of 65 devices (64 right).
@@ -16,6 +29,13 @@ What MiniWireshark 5.3.4 can do, grouped by the question it answers. For how to 
 
 ## Who is using the Internet, and for what?
 
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/screens/dark-websites.png">
+    <img src="assets/screens/light-websites.png" alt="The Websites tab, with demo data" width="88%">
+  </picture>
+</p>
+
 - **Websites** from DNS, TLS SNI, HTTP Host and QUIC Initial packets, grouped by site, with known trackers marked.
 - **Remote hosts:** public addresses, with the network owner (from an optional data pack) and the country (when you turn that lookup on).
 - **Connections:** every flow, with bytes, packets, duration and the device on each end.
@@ -24,6 +44,13 @@ What MiniWireshark 5.3.4 can do, grouped by the question it answers. For how to 
 - **Bandwidth:** which devices, and on this computer which programs, use the most.
 
 ## Is anything wrong?
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/screens/dark-alerts.png">
+    <img src="assets/screens/light-alerts.png" alt="The Alerts tab, with demo data" width="88%">
+  </picture>
+</p>
 
 The security and health engine raises these alerts. Each one says *why it was flagged*, *what innocent explanations exist* and *what to check*. The [Alerts reference](ALERTS.md) gives that text for every alert. Each kind can be turned off, and its threshold changed, in **Settings → Alerts**.
 
@@ -57,7 +84,7 @@ The security and health engine raises these alerts. Each one says *why it was fl
 | Several DNS servers in use | Info |
 | Unusual download spike | Info |
 
-Thresholds that compare against "normal" wait for a baseline first, so a fresh start doesn't flood you with alerts. The baseline keeps a day and a night profile for each device and starts from what is normal for its kind, so a device is judged after about 5 minutes instead of waiting for its own history (15 minutes by default, which you can change). What it learned more than 14 days ago is forgotten, and the device card says what it has learned.
+Thresholds that compare against "normal" wait for a baseline first, so a fresh start doesn't flood you with alerts. The baseline keeps a day and a night profile for each device and starts from what is normal for its kind, so a new device is judged from about 5 minutes in against what is typical for its kind, and once it has 15 minutes of its own history (the default, which you can change) that history takes over. What it learned more than 14 days ago is forgotten, and the device card says what it has learned.
 
 - **Unusual activity** at the top of the Security tab: one card per unusual finding (the top two, with a count of the rest), with *Could be a problem* and *Could be normal* side by side, what was seen, the evidence and one next step. A Dashboard card opens it.
 - **Snooze** an alert type for 1 hour, 1 day or until tomorrow, for one device or for all. A DANGER snooze lasts a day at most, and the Alerts tab counts what mute and snooze hold back.
@@ -65,6 +92,13 @@ Thresholds that compare against "normal" wait for a baseline first, so a fresh s
 - **Notifications while minimised** (off by default; only Danger alerts count unless you also choose Warning): a count in the window title, a flashing taskbar button on Windows (the Dock on macOS) and an optional silent Windows notification, at most one a minute.
 
 ## Why is it slow?
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/screens/dark-health.png">
+    <img src="assets/screens/light-health.png" alt="The Health tab, with demo data" width="88%">
+  </picture>
+</p>
 
 - **Network Health:** Wi-Fi, router reachability, DNS speed, packet loss and Internet checks, on a schedule you choose.
 - **Seven investigations:** *Why is my Internet slow?*, *What is using my bandwidth?*, *Is my DNS working?*, *Is IPv6 working?*, *Why can't this device connect?*, *Is it my Wi-Fi or the Internet?* and *Why does my call stutter?* Each ranks the likely causes with the evidence for and against, never gives a verdict, and says "Can't tell from here" when the evidence is missing. All of them are passive: they send nothing.
@@ -77,6 +111,13 @@ Thresholds that compare against "normal" wait for a baseline first, so a fresh s
 - **Evidence levels** on every claim: Observed, Reported, Correlated, Inferred or Unknown. See [Architecture](ARCHITECTURE.md#claims-carry-evidence).
 
 ## Deep analysis
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/screens/dark-packets.png">
+    <img src="assets/screens/light-packets.png" alt="The Packets tab, with demo data" width="88%">
+  </picture>
+</p>
 
 - **Packet workspace:** packet list, dissection tree with byte ranges, hex view, and a registry of 166 fields (listed in [Packet filter fields](FIELDS.md)).
 - **Reassembly:** IP defragmentation and TCP stream reassembly.
@@ -94,7 +135,7 @@ Thresholds that compare against "normal" wait for a baseline first, so a fresh s
 - **Packet ring:** an optional, size-capped store of recent packets.
 - **Flight recorder** for the minutes before a problem.
 - **Story mode** in the Timeline: what changed, in plain sentences, grouped by day, with repeats folded and a line for what is new since you last looked. A traffic spike on this computer names the program, in live capture.
-- **Exports:** CSV tables, a device inventory and a self-contained HTML report with inline charts, with optional redaction.
+- **Exports:** CSV tables, a device inventory and a self-contained HTML report with inline charts, and the Shareable report hides personal details (the full report has no redaction option).
 - **Network check-up:** a one-page, plain-English HTML summary (readiness, what changed, unusual activity, the seven questions, devices) to print or send. Names and addresses are hidden by default.
 
 ## Connected helpers (optional)
@@ -124,3 +165,7 @@ Thresholds that compare against "normal" wait for a baseline first, so a fresh s
 - Full keyboard control and a command palette (`Ctrl+K`).
 - A beginner view that hides the technical tabs until you want them, and says what happened instead of naming ARP, QUIC or MAC.
 - Grey text meets the WCAG AA contrast level in every palette. On Windows the title bar follows the dark theme.
+
+<p align="center"><img src="assets/anim/divider-docs.svg" alt="" width="100%"></p>
+
+<p align="center">← <a href="KEYBOARD.md">Keyboard only</a> &nbsp;|&nbsp; <a href="README.md">All docs</a> &nbsp;|&nbsp; <a href="SCREENSHOTS.md">Screenshots</a> →</p>

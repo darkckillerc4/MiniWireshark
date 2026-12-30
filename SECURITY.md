@@ -35,4 +35,9 @@ Official releases are published only at <https://github.com/darkckillerc4/MiniWi
 
 ## Supported versions
 
-Only the latest release receives fixes. Older versions are kept on the Releases page for reference.
+| Version | Security fixes |
+|---|---|
+| Latest release | Yes |
+| Anything older | No: update to the latest release |
+
+Older versions stay on the Releases page for reference.

@@ -1,5 +1,9 @@
 <!-- Written by .github/scripts/reference_docs.py from the alert tables in miniwireshark.py. Edit the tables, then run the script; CI fails when this page is out of date. -->
 
+<p align="center"><a href="../README.md"><img src="assets/anim/page-header.svg" alt="MiniWireshark home" width="100%"></a></p>
+
+<p align="center"><a href="../README.md">Home</a> · <a href="README.md">All docs</a> · <a href="INSTALL.md">Install</a> · <a href="USER-GUIDE.md">User guide</a> · <a href="TRUST.md">Trust</a> · <a href="FAQ.md">FAQ</a> · <a href="GLOSSARY.md">Glossary</a></p>
+
 # Alerts reference
 
 Every alert MiniWireshark can raise, in the words the app uses. An alert means *worth a look*, not *hacked*. **Danger** is kept for strong, specific evidence, never for "unusual" alone.
@@ -400,3 +404,7 @@ There are 30 kinds:
 ## Something here is wrong
 
 If an alert fired when it shouldn't have, or the advice didn't help, please [open an issue](https://github.com/darkckillerc4/MiniWireshark/issues/new/choose). Attach a debug bundle from **Diagnostics**: it masks addresses and secrets.
+
+<p align="center"><img src="assets/anim/divider-docs.svg" alt="" width="100%"></p>
+
+<p align="center">← <a href="GLOSSARY.md">Glossary</a> &nbsp;|&nbsp; <a href="README.md">All docs</a> &nbsp;|&nbsp; <a href="FIELDS.md">Packet filter fields</a> →</p>

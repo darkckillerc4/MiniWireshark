@@ -1,3 +1,5 @@
+<p align="center"><img src="assets/anim/page-header.svg" alt="MiniWireshark" width="100%"></p>
+
 <p align="center"><img src="assets/logo.svg" width="96" alt="MiniWireshark logo"></p>
 
 # MiniWireshark documentation
@@ -20,6 +22,7 @@ MiniWireshark is a single-file network monitor that explains your network in pla
 | [FAQ and troubleshooting](FAQ.md) | Fix a problem, or check what MiniWireshark does with your data |
 | [Logo and images](BRANDING.md) | Use the logo, icons, Windows icon or social preview |
 | [Version index](VERSIONS.md) | Download an older version and check its SHA-256 |
+| [Publishing to PyPI](PUBLISHING.md) | Set up `pipx install` (maintainer only) |
 
 Elsewhere in the repository:
 
@@ -27,3 +30,5 @@ Elsewhere in the repository:
 - [CHANGELOG](../CHANGELOG.md): what changed in each version.
 - [CONTRIBUTING](../CONTRIBUTING.md): house rules and the checks to run before a pull request.
 - [SECURITY](../SECURITY.md): how to report a vulnerability.
+- [SUPPORT](../SUPPORT.md): where to get help.
+- [Code of conduct](../CODE_OF_CONDUCT.md).

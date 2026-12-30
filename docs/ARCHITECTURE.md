@@ -1,6 +1,12 @@
+<p align="center"><a href="../README.md"><img src="assets/anim/page-header.svg" alt="MiniWireshark home" width="100%"></a></p>
+
+<p align="center"><a href="../README.md">Home</a> · <a href="README.md">All docs</a> · <a href="INSTALL.md">Install</a> · <a href="USER-GUIDE.md">User guide</a> · <a href="TRUST.md">Trust</a> · <a href="FAQ.md">FAQ</a> · <a href="GLOSSARY.md">Glossary</a></p>
+
 # Architecture
 
 MiniWireshark is about 115,000 lines in a single file, `miniwireshark.py`. It is one file on purpose: it is easy to download, check and run, and it can't break because one of its parts went missing. Only files the program creates at run time (logs, sessions, history, caches) live elsewhere, in the [data folder](INSTALL.md#where-it-keeps-its-files).
+
+**On this page:** [The map of the file](#the-map-of-the-file) · [How it starts](#how-it-starts) · [How a packet becomes an answer](#how-a-packet-becomes-an-answer) · [The models keep things apart](#the-models-keep-things-apart) · [Claims carry evidence](#claims-carry-evidence) · [Settings are one table](#settings-are-one-table) · [Privacy is enforced in code](#privacy-is-enforced-in-code) · [Testing](#testing)
 
 ## The map of the file
 
@@ -59,6 +65,13 @@ From 5.1.2 the compiled code is cached per Python version in the data folder. La
 
 ## How a packet becomes an answer
 
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/anim/engine-dark.svg">
+    <img src="assets/anim/engine-light.svg" alt="Network card, capture thread, ring buffer, fast decoder, model" width="100%">
+  </picture>
+</p>
+
 ```
  network card
      │  raw bytes, time, link type
@@ -76,7 +89,7 @@ From 5.1.2 the compiled code is cached per Python version in the data folder. La
 - **Capture threads never parse.** They append to the ring buffer and go straight back to the socket, so a busy network can't starve them.
 - **One analysis worker** decodes and feeds the model.
 - **The GuiGate** is a re-entrant lock shared by the worker and the Tk thread. Every Tk callback takes it automatically, and the worker gives the window its turn often, so the window stays responsive.
-- **Full Power** adds a deep pass in worker processes (`--mw-worker`): every dissector, TCP reassembly, IP defragmentation and protocol exchanges.
+- **Full Power** adds a deep pass in worker processes (`--mw-worker`): every dissector (in a thread instead where that is faster), TCP reassembly, IP defragmentation and protocol exchanges.
 - **Slow work** (exports, history queries, session loads) runs as background jobs on one jobs thread (18c). A job never touches Tk; its result comes back through a queue.
 
 ## The models keep things apart
@@ -124,3 +137,7 @@ All test traffic comes from **replay scenarios** (20a): a scripted home network 
 | `--release-gate` | All of the above plus pictures of every tab |
 
 CI runs on every pull request and every push to `main` ([`ci.yml`](../.github/workflows/ci.yml)): the self-test on Python 3.8, 3.12 and 3.13, the GUI test on Linux and Windows, the self-test on macOS, a privacy check and a docs check.
+
+<p align="center"><img src="assets/anim/divider-docs.svg" alt="" width="100%"></p>
+
+<p align="center">← <a href="UNDER-THE-HOOD.md">Under the hood</a> &nbsp;|&nbsp; <a href="README.md">All docs</a> &nbsp;|&nbsp; <a href="VERSIONS.md">Version index</a> →</p>

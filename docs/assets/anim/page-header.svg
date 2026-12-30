@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="90" viewBox="0 0 1000 90" role="img" aria-label="MiniWireshark documentation">
+<style>text{font-family:Segoe UI, Inter, Helvetica Neue, Arial, sans-serif}.run{stroke-dasharray:60 1200;animation:r 4s linear infinite}@keyframes r{from{stroke-dashoffset:1260}to{stroke-dashoffset:0}}@media (prefers-reduced-motion: reduce){*{animation:none!important}.run{display:none}}</style>
+<rect width="1000" height="90" rx="14" fill="#12213a"/>
+<path d="M300 52H470l14-16 16 30 18-38 16 36 12-12H720l10-8 12 16 10-8H968" fill="none" stroke="#4ea1ff" stroke-opacity=".55" stroke-width="2.5" stroke-linejoin="round"/>
+<path class="run" d="M300 52H470l14-16 16 30 18-38 16 36 12-12H720l10-8 12 16 10-8H968" fill="none" stroke="#ffffff" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="30" y="55" font-size="30" font-weight="700" fill="#ffffff">Mini<tspan fill="#7fbaff">Wireshark</tspan></text>
+</svg>

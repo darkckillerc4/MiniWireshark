@@ -1,5 +1,8 @@
 <p align="center">
-  <img src="docs/assets/banner.svg" alt="MiniWireshark: your network, explained in plain English" width="100%">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/banner.svg">
+    <img src="docs/assets/banner-light.svg" alt="MiniWireshark: your network, explained in plain English" width="100%">
+  </picture>
 </p>
 
 <p align="center">
@@ -8,6 +11,14 @@
   <img alt="Platforms" src="https://img.shields.io/badge/platform-Windows%20%7C%20Linux%20%7C%20macOS-555">
   <img alt="Single file" src="https://img.shields.io/badge/distribution-one%20.py%20file-7fbaff">
   <a href="LICENSE"><img alt="MIT License" src="https://img.shields.io/badge/license-MIT-green"></a>
+</p>
+
+<p align="center">
+  <a href="#download"><img alt="Download" src="https://img.shields.io/badge/%E2%AC%87-Download-1f6fd1?style=for-the-badge"></a>
+  <a href="docs/TRUST.md"><img alt="Can I trust it?" src="https://img.shields.io/badge/%E2%9C%94-Can%20I%20trust%20it%3F-1c8a55?style=for-the-badge"></a>
+  <a href="#how-the-engine-works"><img alt="How the engine works" src="https://img.shields.io/badge/%E2%9A%99-The%20engine-7445d6?style=for-the-badge"></a>
+  <a href="docs/FAQ.md"><img alt="FAQ" src="https://img.shields.io/badge/%3F-FAQ-555555?style=for-the-badge"></a>
+  <a href="docs/KEYBOARD.md"><img alt="Keyboard only" src="https://img.shields.io/badge/%E2%8C%A8-Keyboard-555555?style=for-the-badge"></a>
 </p>
 
 **MiniWireshark** is a network monitor for people who are not network engineers. It watches the traffic on your own computer and home or office network, then tells you in plain sentences what is connected, who is using the Internet, which websites are being reached, and whether anything looks wrong. It never presents a guess as a fact.
@@ -22,11 +33,30 @@ Under the beginner view is a real analysis workstation, with packet dissection, 
   <br><sub>The dashboard showing the built-in <b>demo data</b> (simulated, <code>example.com</code> names). Nothing is captured in Demo Mode.</sub>
 </p>
 
+### See it move
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/anim/demo-dark.gif">
+    <img src="docs/assets/anim/demo-light.gif" alt="Animation of the dashboard, devices, map and health views with demo data" width="92%">
+  </picture>
+</p>
+<p align="center"><sub>Four views of 5.3.4 in Demo Mode: dashboard, devices, map and health. Simulated data, nothing captured.</sub></p>
+
+### Three steps to your first answer
+
+| 1. Download | 2. Run | 3. Look |
+|:---:|:---:|:---:|
+| One `.py` file from the [latest release](https://github.com/darkckillerc4/MiniWireshark/releases/latest) | `python miniwireshark.py` <br> (or add `--demo` to just explore) | The dashboard says what is connected and whether anything looks wrong |
+
+<sub>The first start on a new computer takes longer: it checks your setup and asks before installing anything.</sub>
+
 ---
 
 ## Contents
 
 - [Highlights](#highlights)
+- [How the engine works](#how-the-engine-works)
 - [Screenshots](#screenshots)
 - [Download](#download)
 - [Quick start](#quick-start)
@@ -42,6 +72,8 @@ Under the beginner view is a real analysis workstation, with packet dissection, 
 - [Contributing](#contributing)
 - [License](#license)
 
+<p align="center"><img src="docs/assets/anim/divider-highlights.svg" alt="" width="100%"></p>
+
 ## Highlights
 
 | | | |
@@ -49,14 +81,44 @@ Under the beginner view is a real analysis workstation, with packet dissection, 
 | <img src="docs/assets/icons/investigate.svg" width="36" alt=""> | **Plain-English answers** | The dashboard answers three questions: "Is anything wrong?", "Who is using the Internet?" and "What is new?" Every card opens the evidence behind it. A **Ready?** list at start says what works and how to fix what doesn't, and **Story mode** tells what changed, day by day. |
 | <img src="docs/assets/icons/devices.svg" width="36" alt=""> | **Devices, websites and remote hosts kept apart** | A website is a name and never a device. A public address is a remote host and never a device. Each device carries confidence levels and the evidence for them. |
 | <img src="docs/assets/icons/map.svg" width="36" alt=""> | **Honest coverage** | A vantage meter, blind spots and a coverage report say what MiniWireshark *can't* see from where it sits. |
-| <img src="docs/assets/icons/packets.svg" width="36" alt=""> | **Deep analysis when you want it** | Full Power mode runs every dissector in worker processes and adds TCP reassembly, expert findings, protocol exchanges (DNS, DHCP, TLS, HTTP, SMB, SSH, MQTT, SIP and more), Follow stream, I/O graphs, conversations and a filter language. |
+| <img src="docs/assets/icons/packets.svg" width="36" alt=""> | **Deep analysis when you want it** | Full Power mode runs every dissector in worker processes (or a thread, where that is faster) and adds TCP reassembly, expert findings, protocol exchanges (DNS, DHCP, TLS, HTTP, SMB, SSH, MQTT, SIP and more), Follow stream, I/O graphs, conversations and a filter language. |
 | <img src="docs/assets/icons/health.svg" width="36" alt=""> | **Investigations** | Seven guided questions, from "Why is my Internet slow?" to "Is it my Wi-Fi or the Internet?" and "Why does my call stutter?". Each weighs the evidence for and against, and says when it can't tell from here. Call quality (loss and jitter) is read from packet headers only. |
 | <img src="docs/assets/icons/alerts.svg" width="36" alt=""> | **Security engine** | Alerts for a fake router, rogue IPv6 router adverts, logins sent without encryption, new services, port scans and unusual traffic. **Unusual activity** shows the worrying and the innocent reading side by side. A day-and-night baseline per device, alert snooze, your own blocklist, and opt-in notifications while minimised. |
 | <img src="docs/assets/icons/history.svg" width="36" alt=""> | **History and reports** | An optional SQLite history (WAL, migrations with backups), saved sessions, a crash-safe journal and a flight recorder. A one-page **Network check-up** a beginner can print or send, with names and addresses hidden by default. |
 | <img src="docs/assets/icons/accessibility.svg" width="36" alt=""> | **Accessible and multilingual** | English, French and Spanish. Light and dark themes, colour-blind palettes, adjustable text size, full keyboard control and a command palette (`Ctrl+K`). |
 | <img src="docs/assets/icons/self-maintaining.svg" width="36" alt=""> | **Self-maintaining** | Installs its own dependencies into a private folder and never into your system Python. Offers to install Npcap on Windows, picks the best network card, heals a capture that dies, and checks Ed25519-signed updates. |
 
-The engineering underneath (a self-installing private Python runtime, a decoder 15× faster than the obvious one, pure-Python AES and Ed25519 fallbacks, 522 self-tests) is described in [Under the hood](docs/UNDER-THE-HOOD.md).
+The engineering underneath (a self-installing private Python runtime, its own fast packet decoder, pure-Python AES and Ed25519 fallbacks, 522 self-tests) is described in [Under the hood](docs/UNDER-THE-HOOD.md).
+
+<p align="center"><img src="docs/assets/anim/divider-engine.svg" alt="" width="100%"></p>
+
+## How the engine works
+
+MiniWireshark does not wait for a packet library to build an object for every packet. It has **its own wire decoder**, written in plain Python, that reads the bytes directly.
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/anim/engine-dark.svg">
+    <img src="docs/assets/anim/engine-light.svg" alt="Network card to capture thread to ring buffer to fast decoder, with scapy only for frames it declines, then the model and plain English" width="100%">
+  </picture>
+</p>
+
+- **Capture never waits.** The capture thread only puts raw bytes in a ring buffer. If a burst is too big, the dropped packets are counted and shown, not hidden.
+- **The fast decoder does the common work**: Ethernet and VLAN, ARP, IPv4 and IPv6, TCP, UDP, ICMP, DNS, DHCP, QUIC, TLS, HTTP and more.
+- **Nothing is lost by being fast.** A frame it does not understand goes to scapy, and if a packet still cannot be read you get a row that says so.
+- **It is checked against the slow way.** A self-test decodes the same test traffic with both decoders and fails on any difference, and requires the fast path to handle at least 98% of it. A fuzz test feeds it 4,000 damaged frames.
+- **The details come later.** The full packet view is built only when you open a packet, and **Full Power** mode does deep analysis in separate processes.
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/anim/speed-dark.svg">
+    <img src="docs/assets/anim/speed-light.svg" alt="Fast wire decoder about 267,000 packets per second, reference scapy decoder about 5,600" width="100%">
+  </picture>
+</p>
+
+These figures are from 30 December 2026. Measure it yourself with `python miniwireshark.py --bench` (look for `fast_decode_per_s` and `reference_decode_per_s`). The gap depends a lot on the traffic and the computer. The full story is in [Under the hood](docs/UNDER-THE-HOOD.md#a-packet-decoder-built-for-speed).
+
+<p align="center"><img src="docs/assets/anim/divider-screenshots.svg" alt="" width="100%"></p>
 
 ## Screenshots
 
@@ -76,6 +138,8 @@ All taken with 5.3.4 in Demo Mode (simulated data, nothing captured), and they f
 <td width="50%"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/screens/dark-story.png"><img src="docs/assets/screens/light-story.png" alt="Timeline in Story mode"></picture><p align="center"><b>Story mode</b>: what changed, in plain sentences (new in 5.3.4)</p></td>
 </tr>
 </table>
+
+<p align="center"><img src="docs/assets/anim/divider-download.svg" alt="" width="100%"></p>
 
 ## Download
 
@@ -115,7 +179,22 @@ Useful switches:
 
 The full list, including the developer switches, is in [Installation](docs/INSTALL.md#command-line-switches).
 
+<p align="center"><img src="docs/assets/anim/divider-docs.svg" alt="" width="100%"></p>
+
 ## Documentation
+
+### Which page do I read?
+
+| If you want to... | Read |
+|---|---|
+| Install it | [Installation](docs/INSTALL.md) |
+| Find your way around the window | [User guide](docs/USER-GUIDE.md) |
+| Understand an alert | [Alerts reference](docs/ALERTS.md) |
+| Look up a network word | [Glossary](docs/GLOSSARY.md) |
+| Decide whether to trust it | [Can I trust it?](docs/TRUST.md) |
+| Fix a problem | [FAQ](docs/FAQ.md) |
+
+### Everything
 
 | | |
 |---|---|
@@ -136,7 +215,7 @@ The full list, including the developer switches, is in [Installation](docs/INSTA
 
 ## Requirements
 
-- **Python 3.8 or newer** with Tk (included with the python.org and Microsoft Store installers on Windows and macOS; on Linux, `sudo apt install python3-tk`).
+- **Python 3.8 or newer** with Tk (included with the python.org installers on Windows and macOS, and the Microsoft Store one on Windows; on Linux, `sudo apt install python3-tk`).
 - **Packet capture:**
   - **Windows:** [Npcap](https://npcap.com/). MiniWireshark offers to install it. With Npcap in its default mode, capture works without administrator rights.
   - **Linux:** root or `CAP_NET_RAW`. MiniWireshark asks for the password only when capture starts, and not at all when the capability is set.
@@ -145,13 +224,22 @@ The full list, including the developer switches, is in [Installation](docs/INSTA
 
 Without a capture driver, MiniWireshark still opens in limited mode, so you can explore saved sessions, capture files and the demo.
 
+<p align="center"><img src="docs/assets/anim/divider-privacy.svg" alt="" width="100%"></p>
+
 ## Privacy and safety
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/anim/privacy-dark.svg">
+    <img src="docs/assets/anim/privacy-light.svg" alt="Privacy at a glance: no telemetry, one outbound gate, a kill switch, reports and history leave out passwords, history off by default, Demo Mode captures nothing" width="100%">
+  </picture>
+</p>
 
 MiniWireshark is a **defensive** tool for networks you own or are allowed to monitor.
 
 - **No telemetry.** Everything MiniWireshark itself sends goes through one gate, `outbound()`, and is listed in a self-traffic ledger. A kill switch blocks all of it.
 - **Updates only from the official GitHub page.** Once a day MiniWireshark makes one request to `api.github.com` for the latest release of [darkckillerc4/MiniWireshark](https://github.com/darkckillerc4/MiniWireshark/releases). Nothing about you is sent, and it only ever points you to that GitHub page: other download sites may be fake. Turn it off in **Settings → Updates & Dependencies**.
-- **Secrets are dropped inside the parsers.** Mail logins, passwords and message bodies are never stored. A canary test checks reports, sessions, CSV files, logs, history and the clipboard for leaks.
+- **Secrets are dropped inside the parsers.** Mail logins, passwords and message bodies are kept out of reports, sessions, CSV files, logs, history and the clipboard, and a canary test checks that. The two raw-packet options (off unless you turn them on) save packets unchanged, so those files can contain secrets.
 - **Your data folder is private.** It is closed to other users, and administrator rights are asked for only when capture starts (Linux and macOS).
 - **Redaction.** Reports and exports can replace real names and addresses with documentation-range pseudonyms.
 - **Active scanning stays on your own subnet,** and Quiet Mode turns it off on networks you haven't trusted.
@@ -178,6 +266,19 @@ To uninstall, delete `miniwireshark.py`, the data folder and `miniwireshark_conf
 | The wrong network card | Pick the right one in **Network card** at the top of the window, then press **Start watching**. |
 | It starts slowly the first time | The first start checks your setup and may install packages into its own folder. Later starts are faster. |
 
+<details>
+<summary><b>Quick questions</b> (click to open)</summary>
+
+**Is it Wireshark?** No. It is an independent project, not affiliated with the Wireshark project. It borrows the idea of looking at packets and puts plain sentences on top.
+
+**Can it see what everyone on my network does?** Usually not. On Wi-Fi and most switches a computer sees mainly its own traffic and broadcasts. The vantage meter says what can be seen from where you sit.
+
+**Can it read my passwords or messages?** The decoders drop them, so they are not in reports, sessions or history. If you turn on one of the raw-packet options, the saved packets are unchanged and can contain them.
+
+**Do I need to be an administrator?** Only for live capture on some systems. Files, saved sessions and the demo open without it.
+
+</details>
+
 More answers are in the [FAQ](docs/FAQ.md). To report a problem, open an [issue](https://github.com/darkckillerc4/MiniWireshark/issues/new/choose).
 
 ## Testing
@@ -202,7 +303,7 @@ What to expect from `--self-test` on 5.3.4, measured on Linux under `xvfb-run`. 
 - On 3.8, 19 more tests are skipped: they need a Tk that can draw, and the 3.8 build we test with can't.
 - A few tests have tight time limits (see Known limits in the [changelog](CHANGELOG.md)). On a very busy machine one can fail; run it again alone with `--self-test NAME`. In some of our 3.8 runs, `call decoder fuzz` failed this way (one frame over its 50 ms limit) and then passed 3 times out of 3 alone.
 
-Continuous integration runs a syntax check and the self-test on every push and pull request (see [`.github/workflows/ci.yml`](.github/workflows/ci.yml)).
+Continuous integration runs a syntax check and the self-test on every pull request and every push to `main` (see [`.github/workflows/ci.yml`](.github/workflows/ci.yml)).
 
 ## Versions and downloads
 
@@ -235,11 +336,13 @@ The file's docstring lists every region in order (bootstrap, capture pipeline, p
 
 **5.3.4** is the latest release (2026-11-27). It is a medium release: every finding of the 5.2.3 security audit fixed in the code (four of the fixes still need a check on real hardware), a Ready? list, Story mode, Unusual activity, seven guided questions, call quality, notifications and a one-page check-up. See the [changelog](CHANGELOG.md).
 
-No later release is planned yet. Waiting for measurements on a real Windows PC: a lower Windows memory limit. The single `.py` file stays until 6.0, which is not opened.
+Work on **6.0** has started on the main branch (a new *UX: Old / Modern* setting); none of it is released yet.
+
+Waiting for measurements on a real Windows PC: a lower Windows memory limit. The single `.py` file stays for the 5.x releases.
 
 ## Contributing
 
-Issues and suggestions are welcome; see [CONTRIBUTING.md](CONTRIBUTING.md). The house rules are short: one file, no new dependencies without a reason, every fix comes with a regression test, and privacy defaults never get weaker.
+Stuck or curious? See [Getting help](SUPPORT.md). Issues and suggestions are welcome; see [CONTRIBUTING.md](CONTRIBUTING.md). The house rules are short: one file, no new dependencies without a reason, every fix comes with a regression test, and privacy defaults never get weaker.
 
 ## License
 

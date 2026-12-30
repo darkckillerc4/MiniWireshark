@@ -1,8 +1,16 @@
+<p align="center"><a href="../README.md"><img src="assets/anim/page-header.svg" alt="MiniWireshark home" width="100%"></a></p>
+
+<p align="center"><a href="../README.md">Home</a> · <a href="README.md">All docs</a> · <a href="INSTALL.md">Install</a> · <a href="USER-GUIDE.md">User guide</a> · <a href="TRUST.md">Trust</a> · <a href="FAQ.md">FAQ</a> · <a href="GLOSSARY.md">Glossary</a></p>
+
 # Under the hood
 
 MiniWireshark looks simple on purpose. Underneath, it is one Python file that installs and repairs its own runtime, decodes packets fast enough to keep up with a busy network, verifies its own updates with hand-checked cryptography, and tests itself. This page is a tour of the engineering. For the map of the file, see [Architecture](ARCHITECTURE.md).
 
-## <img src="assets/icons/self-maintaining.svg" width="28" alt=""> A private Python runtime that installs, tests and repairs itself
+**On this page:** [A private Python runtime that installs, tests and repairs itself](#a-private-python-runtime-that-installs-tests-and-repairs-itself) · [A capture pipeline that never makes the window wait](#a-capture-pipeline-that-never-makes-the-window-wait) · [A packet decoder built for speed](#a-packet-decoder-built-for-speed) · [Reading site names from HTTP/3, honestly](#reading-site-names-from-http3-honestly) · [Signed updates with a hand-checked Ed25519](#signed-updates-with-a-hand-checked-ed25519) · [Privacy that is enforced, not promised](#privacy-that-is-enforced-not-promised) · [Crash safety at every layer](#crash-safety-at-every-layer) · [A window that tests and measures itself](#a-window-that-tests-and-measures-itself) · [Faster starts from a cached compiled copy](#faster-starts-from-a-cached-compiled-copy) · [Claims that can't overclaim](#claims-that-cant-overclaim)
+
+<img src="assets/icons/self-maintaining.svg" width="28" alt="">
+
+## A private Python runtime that installs, tests and repairs itself
 
 People run MiniWireshark on whatever Python they have: an old 3.8, a Store build without Tk, a Linux distribution's system Python that refuses `pip`. Instead of asking them to fix it, MiniWireshark can bring its own interpreter. The **RuntimeManager** (region 2d) works in two layers.
 
@@ -19,7 +27,9 @@ People run MiniWireshark on whatever Python they have: an old 3.8, a Store build
 
 Your system Python, PATH and file associations are never touched.
 
-## <img src="assets/icons/capture.svg" width="28" alt=""> A capture pipeline that never makes the window wait
+<img src="assets/icons/capture.svg" width="28" alt="">
+
+## A capture pipeline that never makes the window wait
 
 ```
 capture thread ──raw bytes──▶ RawRing ──▶ AnalysisWorker ──▶ NetworkModel
@@ -33,11 +43,13 @@ capture thread ──raw bytes──▶ RawRing ──▶ AnalysisWorker ──�
 - **A watchdog** notices a capture that died and restarts it. Faults are classified, and each one comes with a fix in plain English.
 - **Full Power** runs a second, deeper pass in worker processes, so heavy dissection uses other cores and never the window's.
 
-## <img src="assets/icons/packets.svg" width="28" alt=""> A packet decoder fifteen times faster than the obvious one
+<img src="assets/icons/packets.svg" width="28" alt="">
+
+## A packet decoder built for speed
 
 The obvious way to decode packets in Python is to build a scapy object for each one. MiniWireshark's **fast wire decoder** (region 5b) reads the bytes directly with `struct`, for the frames that make up nearly all real traffic: Ethernet and VLAN, ARP, IPv4 and IPv6, TCP, UDP, ICMP and neighbour discovery, DNS, mDNS, LLMNR, DHCP, SSDP, NBNS, NTP, QUIC, TLS and HTTP.
 
-- It is meant to be far faster than the scapy path (the code comment puts it at roughly 15 to 20 times). In 5.3.4 a profile-driven pass took the whole analysis path from 87 to 69 microseconds per packet (see the [changelog](../CHANGELOG.md)). Run `--bench-gui` to measure it on your own computer.
+- It is meant to be far faster than the scapy path (the code comment puts it at roughly 15 to 20 times). In 5.3.4 a profile-driven pass took the whole analysis path from 87 to 69 microseconds per packet (see the [changelog](../CHANGELOG.md)). One `--bench` run on 30 December 2026 (4-core cloud machine, Python 3.12) decoded about 267,000 packets a second, against 5,600 for the reference path. Run `python miniwireshark.py --bench` to measure your own computer.
 - It produces **exactly the same result** as the scapy decoder. A differential self-test replays a scenario through both and compares them field by field, and a differential fuzzer compares them on unusual and damaged frames.
 - **Call headers only:** STUN, RTP and RTCP headers (never the media) feed a per-call tracker that computes loss and jitter as RFC 3550 does. A stream counts as a call only after a STUN exchange.
 - Anything it doesn't understand goes to scapy, so coverage never shrinks.
@@ -45,7 +57,9 @@ The obvious way to decode packets in Python is to build a scapy object for each 
 
 Behind it sit a protocol registry of 166 fields, dissectors with byte ranges for the hex view, IP defragmentation, TCP reassembly, and a pcap and pcapng reader written with the standard library only.
 
-## <img src="assets/icons/websites.svg" width="28" alt=""> Reading site names from HTTP/3, honestly
+<img src="assets/icons/websites.svg" width="28" alt="">
+
+## Reading site names from HTTP/3, honestly
 
 A browser's first QUIC packet is encrypted with keys anyone can derive from the packet itself (RFC 9001 §5.2). MiniWireshark derives them to read the site name, the same thing every network middlebox may do. It is not "decrypting a connection": once the handshake moves on, real secret keys take over and nothing else is readable.
 
@@ -53,7 +67,9 @@ A browser's first QUIC packet is encrypted with keys anyone can derive from the 
 - The work is budgeted, so a flood of fake Initial packets can't eat the CPU.
 - The name is labelled as "read from the first packet", and **Encrypted Client Hello** is detected and said out loud.
 
-## <img src="assets/icons/shield.svg" width="28" alt=""> Signed updates with a hand-checked Ed25519
+<img src="assets/icons/shield.svg" width="28" alt="">
+
+## Signed updates with a hand-checked Ed25519
 
 An update is installed only when its manifest is signed by a release key, its SHA-256 and size match, and it is newer than the running version, so downgrades are refused. With no release key configured, updates are check-only. If an update fails to start, the next start rolls it back.
 
@@ -61,7 +77,9 @@ An update is installed only when its manifest is signed by a release key, its SH
 
 Verification uses `cryptography` when present, and otherwise **a pure-Python Ed25519 (RFC 8032)**, checked against the RFC's own test vectors. Optional reference lists are checked with their own keys.
 
-## <img src="assets/icons/privacy.svg" width="28" alt=""> Privacy that is enforced, not promised
+<img src="assets/icons/privacy.svg" width="28" alt="">
+
+## Privacy that is enforced, not promised
 
 - **One gate for everything it sends.** Downloads (including the private runtime's `pip` downloads), the daily update check (one request to `api.github.com`), health checks, discovery probes, reverse lookups and the router check all pass through `outbound()`. Each send is written to a self-traffic ledger you can read, and the kill switch stops all of it.
 - **A test that reads the source.** A self-test parses the file and fails if any network send bypasses the gate, including subprocess launches, URL openers and sends hidden in helper functions or threads.
@@ -70,7 +88,9 @@ Verification uses `cryptography` when present, and otherwise **a pure-Python Ed2
 - **Redaction you can trust.** The Network check-up hides names and addresses by default; a canary test plants names, addresses and Wi-Fi names in every part of the page, including chart labels and SVG titles, and checks that none survives.
 - **Secret scrubbing.** Known secrets are masked in logs, copied details and debug bundles.
 
-## <img src="assets/icons/history.svg" width="28" alt=""> Crash safety at every layer
+<img src="assets/icons/history.svg" width="28" alt="">
+
+## Crash safety at every layer
 
 - **Boot receipts** record how far each start got. Two starts in a row that never reach the window switch the next one to **Safe Mode**.
 - **A crash-safe session journal** lets you restore an interrupted session. The format is versioned, and older journals still restore.
@@ -79,7 +99,9 @@ Verification uses `cryptography` when present, and otherwise **a pure-Python Ed2
 - **Atomic writes** for settings and state, and copies of MiniWireshark sharing a folder are kept from damaging each other's files.
 - **One-click Repair** checks components, reference lists, history, settings and the capture engine, and says what it fixed.
 
-## <img src="assets/icons/tests.svg" width="28" alt=""> A window that tests and measures itself
+<img src="assets/icons/tests.svg" width="28" alt="">
+
+## A window that tests and measures itself
 
 - **522 self-tests** run without capture or admin rights (40 of them need scapy or psutil and are skipped without them), driven by **replay scenarios**: a scripted home network made of ordinary packets with `example.com`, `.org` and `.net` names. The same frames drive the fuzzers, the GUI test and the benchmarks.
 - **Fuzzers** throw malformed packets at the decoders, the call decoder and the model; a run of a million mutated frames with a fixed seed raises no error.
@@ -91,12 +113,20 @@ Verification uses `cryptography` when present, and otherwise **a pure-Python Ed2
 - **The settings are one table.** Every option is declared once, the Settings window is generated from it, and the tests prove that nothing is orphaned or phantom.
 - **The table of contents is tested.** The file's docstring lists every region, and a self-test fails when it drifts from the banners.
 
-## <img src="assets/icons/speed.svg" width="28" alt=""> Faster starts from a cached compiled copy
+<img src="assets/icons/speed.svg" width="28" alt="">
+
+## Faster starts from a cached compiled copy
 
 Started as `python miniwireshark.py`, Python compiles the whole file (more than 100,000 lines) first. That costs a few seconds and about 150 MB that the process keeps for its whole life. From 5.1.2, the compiled code is cached in the data folder, one file per Python version and checked against the script's time and size like any `.pyc`. Later processes load it, and the loading screen does the first-time work, so the window appears finished.
 
 From 5.3.4 the cached copy carries an HMAC made with a per-install key that only you can read, it is kept only in a folder that belongs to you and is closed to others, and a process running as root never writes or loads it. From 5.3.4 Windows uses it too: the copy is written in the same process, and the window starts from it. Measured on a Windows PC, the first start went from about 14 s to under 5 s and the window's memory from about 440 MB to about 220 MB.
 
-## <img src="assets/icons/investigate.svg" width="28" alt=""> Claims that can't overclaim
+<img src="assets/icons/investigate.svg" width="28" alt="">
+
+## Claims that can't overclaim
 
 Every statement in the window carries an **evidence level**: Observed, Reported, Correlated, Inferred or Unknown. Unknown is never shown as "no". A **vantage meter** measures how much of other devices' traffic this computer can actually see, and every view uses it to say what it can't know. Inferences come with their innocent explanations. See [Architecture](ARCHITECTURE.md#claims-carry-evidence).
+
+<p align="center"><img src="assets/anim/divider-docs.svg" alt="" width="100%"></p>
+
+<p align="center">← <a href="FIELDS.md">Packet filter fields</a> &nbsp;|&nbsp; <a href="README.md">All docs</a> &nbsp;|&nbsp; <a href="ARCHITECTURE.md">Architecture</a> →</p>

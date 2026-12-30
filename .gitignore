@@ -238,3 +238,8 @@ listening.json
 *.pfx
 # Local working folders
 scratch/
+
+# Copied in by the PyPI build
+packaging/pypi/miniwireshark.py
+packaging/pypi/LICENSE
+packaging/pypi/*.egg-info/

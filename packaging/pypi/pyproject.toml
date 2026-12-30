@@ -1,0 +1,41 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "miniwireshark"
+description = "A network monitor that explains your network in plain English"
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "darkckillerc4" }]
+requires-python = ">=3.8"
+dependencies = ["scapy", "psutil"]
+keywords = ["network-monitor", "packet-analyzer", "privacy", "tkinter", "home-network"]
+classifiers = [
+    "Environment :: MacOS X",
+    "Environment :: Win32 (MS Windows)",
+    "Environment :: X11 Applications",
+    "Intended Audience :: End Users/Desktop",
+    "Operating System :: MacOS",
+    "Operating System :: Microsoft :: Windows",
+    "Operating System :: POSIX :: Linux",
+    "Programming Language :: Python :: 3",
+    "Topic :: System :: Networking :: Monitoring",
+]
+dynamic = ["version"]
+
+[project.urls]
+Homepage = "https://github.com/darkckillerc4/MiniWireshark"
+Documentation = "https://github.com/darkckillerc4/MiniWireshark/tree/main/docs"
+Changelog = "https://github.com/darkckillerc4/MiniWireshark/blob/main/CHANGELOG.md"
+Issues = "https://github.com/darkckillerc4/MiniWireshark/issues"
+
+[project.scripts]
+miniwireshark = "miniwireshark_launcher:main"
+
+[tool.setuptools]
+py-modules = ["miniwireshark", "miniwireshark_launcher"]
+
+[tool.setuptools.dynamic]
+version = { attr = "miniwireshark.SCRIPT_VERSION" }

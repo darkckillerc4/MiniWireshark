@@ -1,0 +1,59 @@
+name: Publish to PyPI
+
+# Run by hand only (Actions > Publish to PyPI > Run workflow). It packages the
+# miniwireshark.py of a released tag, so PyPI never gets unreleased code.
+# Setup, once: docs/PUBLISHING.md.
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to publish, for example v5.3.4"
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Copy the released program into the package
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          git show "refs/tags/$TAG:miniwireshark.py" > packaging/pypi/miniwireshark.py
+          cp LICENSE packaging/pypi/LICENSE
+      - name: Build
+        run: |
+          python -m pip install build twine
+          python -m build packaging/pypi --outdir dist
+          python -m twine check dist/*
+      - name: Install the wheel and run it
+        run: |
+          python -m venv /tmp/try
+          /tmp/try/bin/pip install dist/*.whl
+          /tmp/try/bin/miniwireshark --version
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist
+          path: dist/
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    environment: pypi
+    permissions:
+      id-token: write   # PyPI trusted publishing: no password or token stored
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist
+          path: dist/
+      - uses: pypa/gh-action-pypi-publish@release/v1

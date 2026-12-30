@@ -1,5 +1,9 @@
 <!-- Written by .github/scripts/reference_docs.py from the field tables in miniwireshark.py. Edit the tables, then run the script; CI fails when this page is out of date. -->
 
+<p align="center"><a href="../README.md"><img src="assets/anim/page-header.svg" alt="MiniWireshark home" width="100%"></a></p>
+
+<p align="center"><a href="../README.md">Home</a> · <a href="README.md">All docs</a> · <a href="INSTALL.md">Install</a> · <a href="USER-GUIDE.md">User guide</a> · <a href="TRUST.md">Trust</a> · <a href="FAQ.md">FAQ</a> · <a href="GLOSSARY.md">Glossary</a></p>
+
 # Packet filter fields
 
 Every field the **Packets** tab's field filter understands, grouped by protocol: 19 protocols and 166 fields, plus 11 shortcut fields. The same names appear in the packet details tree, so you can also right-click a value there and choose **Copy as filter**. For the friendly search tokens (`site:`, `port:` …) see [Filtering](USER-GUIDE.md#filtering).
@@ -376,3 +380,7 @@ This layer has no filter name of its own; filter on its fields.
 | Field | Type | Meaning |
 |---|---|---|
 | `data.len` | number, in bytes | Bytes not decoded further |
+
+<p align="center"><img src="assets/anim/divider-docs.svg" alt="" width="100%"></p>
+
+<p align="center">← <a href="ALERTS.md">Alerts reference</a> &nbsp;|&nbsp; <a href="README.md">All docs</a> &nbsp;|&nbsp; <a href="UNDER-THE-HOOD.md">Under the hood</a> →</p>

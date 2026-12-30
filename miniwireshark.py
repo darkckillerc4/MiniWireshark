@@ -51578,7 +51578,8 @@ class PacketsTab(BaseTab):
         button, then Clear filter (an emptied box and Enter clear it
         too). They come back when there's room. When even that is not
         enough (a smaller window, larger text) the filter rows stay whole
-        and the list and details take what is left."""
+        and the list and details take what is left, unless the message
+        line can step aside (App.fold_message_line)."""
         self._rows_job = None
         vert = self.vert_pane
         view = vert.master
@@ -51624,7 +51625,10 @@ class PacketsTab(BaseTab):
             # the list and details ask for PANE_MIN, or what the rows
             # leave when even the last step is not enough (Tk would
             # otherwise leave the filter row out)
-            ask = px(self.PANE_MIN) if height - rows(level) >= need else \
+            short = height - rows(level) < need
+            if short and self.app.fold_message_line():
+                return          # the view grows: <Configure> fits again
+            ask = px(self.PANE_MIN) if not short else \
                 max(1, height - rows(level) - pad)
             if _int(vert.cget("height")) != ask:
                 vert.configure(height=ask)
@@ -56369,12 +56373,12 @@ class SideNav:
             self.width = w
             self.narrow = narrow
             # the narrow list gives its room to the names (Spanish
-            # “Equipos de Internet” needs 163 of 176 px)
+            # “Equipos de Internet” is 6 px wider with Ubuntu 24.04's fonts)
             pad = 4 if narrow else 8
             with contextlib.suppress(tk.TclError):
                 self.inner.configure(padx=pad)
                 for _row, _tk, lbl, _b in self.tabs.values():
-                    lbl.configure(padx=6 if narrow else 8)
+                    lbl.configure(padx=2 if narrow else 8)
             self._paint_badges()
             with contextlib.suppress(tk.TclError):
                 self.frame.configure(width=w)
@@ -57572,7 +57576,10 @@ class MiniWireshark:
             menu.grab_release()
 
     # ---- banners --------------------------------------------------------------
-    def _set_banner(self, text, kind="info", action=None):
+    def _set_banner(self, text, kind="info", action=None, offer=False):
+        """`offer`: a tour is only offered; the line may step aside when a
+        short window needs its room (fold_message_line)."""
+        self._banner_offer = bool(offer)
         self._remember_message(text, kind)
         self._banner_action(action)
         colors = {"info": ("#e8f0fe", "#1a3a6b"),
@@ -57663,6 +57670,27 @@ class MiniWireshark:
             translate_text("No messages yet.")
         DetailDialog(self, "Messages", [("The last 50 messages, newest "
                                          "first", text)], size="620x480")
+
+    def fold_message_line(self):
+        """6.0 (CI windows, a 1024x768 screen): with the offline line and
+        the device tour's offer the Packets list and details were left 177
+        of their 200 pixels after every Packets row had stepped aside.
+        Then the offer steps aside too: its text stays in Messages (the ✉
+        button counts it as unread) and the tours stay in Help. Anything
+        else (a warning, an Undo, a result) stays until it is closed or
+        its time is up. True when the offer stepped aside."""
+        bar = getattr(self, "banner", None)
+        try:
+            if not getattr(self, "_banner_offer", False) or bar is None \
+                    or not bar.winfo_manager():
+                return False
+        except tk.TclError:
+            return False
+        if getattr(self, "_banner_job", None):
+            with contextlib.suppress(tk.TclError):
+                self.root.after_cancel(self._banner_job)
+        self._hide_banner()
+        return True
 
     def _hide_banner(self):
         self._banner_job = None
@@ -60827,7 +60855,7 @@ class MiniWireshark:
         title, offer, _steps = TOURS[name]
         self._set_banner("\U0001F9ED  " + translate_text(offer), "info",
                          action=(translate_text("Take the tour"),
-                                 lambda n=name: self.run_tour(n)))
+                                 lambda n=name: self.run_tour(n)), offer=True)
         return True
 
     def _tours_check(self):
@@ -104394,6 +104422,36 @@ def _kbd_packet_row(app, ctx):
     if app.current_tab_name() == "packets":
         _kbd_room(root, app.tabs["packets"].vert_pane)
     return row
+
+
+@gui_test_step("short window: the message line steps aside for the Packets "
+               "list, warnings and an Undo stay")
+def gt_message_line_folds(app, ctx):
+    """6.0 (CI windows): a tour offer in the message line left the Packets
+    list 177 of its 200 pixels on a 1024x768 screen."""
+    root = app.root
+    ptab = app._select_tab("packets")
+    ptab.show_subview("Packets")
+    _gui_pump(root, 0.3)
+    for kind, act in (("info", ("Undo", lambda: None)), ("warn", None),
+                      ("good", None)):
+        app._set_banner(f"Stays: {kind}", kind, action=act)
+        _gui_pump(root, 0.2)
+        assert not app.fold_message_line(), f"{kind} was folded away"
+        assert app.banner.winfo_manager(), f"the {kind} line was hidden"
+    unread = getattr(app, "_unread", 0)
+    app._set_banner("A tour offer", "info",
+                    action=(translate_text("Take the tour"), lambda: None),
+                    offer=True)
+    # (a short window folds it by itself; a tall one when asked)
+    _gui_pump(root, 0.2)
+    assert app.fold_message_line() or not app.banner.winfo_manager(), \
+        "the tour offer did not step aside"
+    assert not app.banner.winfo_manager()
+    assert getattr(app, "_unread", 0) >= unread + 1, \
+        "the folded message is not kept in Messages"
+    assert app.messages[-1][2] == "A tour offer"
+    _kbd_room(root, ptab.vert_pane)
 
 
 @gui_test_step("keyboard B: read-only text panes are in the Tab chain, "

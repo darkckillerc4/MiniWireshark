@@ -1,6 +1,12 @@
+<p align="center"><a href="../README.md"><img src="assets/anim/page-header.svg" alt="MiniWireshark home" width="100%"></a></p>
+
+<p align="center"><a href="../README.md">Home</a> · <a href="README.md">All docs</a> · <a href="INSTALL.md">Install</a> · <a href="USER-GUIDE.md">User guide</a> · <a href="TRUST.md">Trust</a> · <a href="FAQ.md">FAQ</a> · <a href="GLOSSARY.md">Glossary</a></p>
+
 # User guide
 
 This guide walks through the MiniWireshark window. Everything here also works in Demo Mode (`--demo`), which is the safest way to learn it.
+
+**On this page:** [The Welcome Center](#the-welcome-center) · [The tabs](#the-tabs) · [The command palette](#the-command-palette) · [Filtering](#filtering) · [Investigations](#investigations) · [Sessions, files and reports](#sessions-files-and-reports) · [Keyboard shortcuts](#keyboard-shortcuts) · [Settings](#settings) · [Languages and accessibility](#languages-and-accessibility)
 
 ## The Welcome Center
 
@@ -16,6 +22,13 @@ A coloured health line says whether MiniWireshark is ready, or running degraded 
 Below it, the **Ready?** list checks Python, the capture driver, capture permission, the network card, the data folder, history, signed updates and what leaves this PC. Each line shows *checking…* until it answers, then says whether it is ready, with a fix button where one exists. `--boot-check` prints the same list.
 
 ## The tabs
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/screens/dark-dash.png">
+    <img src="assets/screens/light-dash.png" alt="The dashboard, with demo data" width="88%">
+  </picture>
+</p>
 
 The tabs are in four groups. `Ctrl+1` to `Ctrl+4` jump to a group, `Ctrl+Tab` moves to the next tab, and `Alt+Left` / `Alt+Right` go back and forward through the views you visited.
 
@@ -119,7 +132,7 @@ Each investigation lists the likely causes on a board, with the evidence for and
 |---|---|
 | `Ctrl+R` | Start watching |
 | `Ctrl+.` | Stop watching |
-| `Ctrl+L` | Clear collected data. You can undo it for 30 seconds; it asks first only if **Settings → General → Ask before clearing data** is on |
+| `Ctrl+L` | Clear collected data. It asks first (turn that off in **Settings → General → Ask before clearing data**). While watching live you can undo it for 30 seconds; in a file, saved session or demo you cannot |
 | `Ctrl+E` | Export |
 | `Ctrl+F` | Find |
 | `Ctrl+Z` | Undo |
@@ -128,6 +141,7 @@ Each investigation lists the likely causes on a board, with the evidence for and
 | `Ctrl+1` … `Ctrl+4` | Tab groups |
 | `Ctrl+Tab` / `Ctrl+Shift+Tab` | Next / previous tab |
 | `Alt+Left` / `Alt+Right` | Back / forward |
+| `Ctrl+,` | Open Settings (new in 6.0) |
 | `F1` | Explain this |
 | `F2` | Show or hide the inspector |
 | `F5` | Refresh this tab |
@@ -174,3 +188,7 @@ The Settings window is grouped by what you are trying to do. Each option has a s
 - English, French and Spanish (**Settings → General**).
 - Light and dark themes, high contrast, colour-blind palettes and four text sizes.
 - Every action can be reached from the keyboard, and the command palette reaches all of them.
+
+<p align="center"><img src="assets/anim/divider-docs.svg" alt="" width="100%"></p>
+
+<p align="center">← <a href="INSTALL.md">Installation</a> &nbsp;|&nbsp; <a href="README.md">All docs</a> &nbsp;|&nbsp; <a href="KEYBOARD.md">Keyboard only</a> →</p>

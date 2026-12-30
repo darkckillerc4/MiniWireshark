@@ -1,0 +1,53 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="320" viewBox="0 0 1280 320" role="img" aria-labelledby="t d">
+  <title id="t">MiniWireshark</title>
+  <desc id="d">MiniWireshark: your network, explained in plain English.</desc>
+  <style>.run{stroke-dasharray:90 1900;animation:run 4s linear infinite}@keyframes run{from{stroke-dashoffset:1990}to{stroke-dashoffset:0}}.n{animation:p 3s ease-in-out infinite}.n2{animation-delay:.6s}.n3{animation-delay:1.2s}.n4{animation-delay:1.8s}.n5{animation-delay:2.4s}@keyframes p{0%,100%{stroke-opacity:1}50%{stroke-opacity:.25}}@media (prefers-reduced-motion: reduce){*{animation:none!important}.run{display:none}}</style>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#f4f8fd"/>
+      <stop offset="1" stop-color="#dce9fb"/>
+    </linearGradient>
+    <linearGradient id="wave" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#4ea1ff" stop-opacity="0"/>
+      <stop offset="0.25" stop-color="#4ea1ff" stop-opacity="0.9"/>
+      <stop offset="0.75" stop-color="#b48cff" stop-opacity="0.9"/>
+      <stop offset="1" stop-color="#b48cff" stop-opacity="0"/>
+    </linearGradient>
+    <pattern id="grid" width="32" height="32" patternUnits="userSpaceOnUse">
+      <path d="M32 0H0V32" fill="none" stroke="#1b3354" stroke-opacity="0.06"/>
+    </pattern>
+  </defs>
+  <rect width="1280" height="320" fill="url(#bg)"/>
+  <rect width="1280" height="320" fill="url(#grid)"/>
+
+  <!-- network graph motif -->
+  <g stroke="#4ea1ff" stroke-opacity="0.35" stroke-width="2">
+    <line x1="980" y1="90" x2="1090" y2="150"/>
+    <line x1="1090" y1="150" x2="1200" y2="95"/>
+    <line x1="1090" y1="150" x2="1060" y2="250"/>
+    <line x1="1090" y1="150" x2="1190" y2="235"/>
+    <line x1="980" y1="90" x2="940" y2="200"/>
+  </g>
+  <g fill="#f4f8fd" stroke="#1f6fd1" stroke-width="3">
+    <circle cx="1090" cy="150" r="18"/>
+    <circle class="n n1" cx="980" cy="90" r="11"/>
+    <circle class="n n2" cx="1200" cy="95" r="11"/>
+    <circle class="n n3" cx="1060" cy="250" r="11"/>
+    <circle class="n n4" cx="1190" cy="235" r="11"/>
+    <circle class="n n5" cx="940" cy="200" r="11"/>
+  </g>
+  <circle cx="1090" cy="150" r="6" fill="#1f6fd1"/>
+
+  <!-- traffic wave -->
+  <path d="M0 268 L120 268 L140 250 L160 284 L180 240 L200 276 L230 268 L420 268 L440 236 L455 290 L470 252 L490 268 L700 268 L715 256 L730 280 L745 262 L760 268 L1280 268"
+        fill="none" stroke="url(#wave)" stroke-width="3" stroke-linejoin="round"/>
+
+  <path class="run" d="M0 268 L120 268 L140 250 L160 284 L180 240 L200 276 L230 268 L420 268 L440 236 L455 290 L470 252 L490 268 L700 268 L715 256 L730 280 L745 262 L760 268 L1280 268" fill="none" stroke="#1f6fd1" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+
+  <!-- wordmark -->
+  <g font-family="Segoe UI, Inter, Helvetica Neue, Arial, sans-serif">
+    <text x="72" y="140" font-size="76" font-weight="700" fill="#10203a" letter-spacing="-1">Mini<tspan fill="#1f6fd1">Wireshark</tspan></text>
+    <text x="76" y="192" font-size="28" fill="#2c4266">Your network, explained in plain English.</text>
+    <text x="76" y="230" font-size="18" fill="#51668a">Single-file · Python + Tk · Windows · Linux · macOS · Defensive by design</text>
+  </g>
+</svg>

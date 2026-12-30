@@ -1,3 +1,7 @@
+<p align="center"><a href="../README.md"><img src="assets/anim/page-header.svg" alt="MiniWireshark home" width="100%"></a></p>
+
+<p align="center"><a href="../README.md">Home</a> · <a href="README.md">All docs</a> · <a href="INSTALL.md">Install</a> · <a href="USER-GUIDE.md">User guide</a> · <a href="TRUST.md">Trust</a> · <a href="FAQ.md">FAQ</a> · <a href="GLOSSARY.md">Glossary</a></p>
+
 # Logo and images
 
 Everything here is in [`assets/`](assets/), drawn as SVG in the app's own palette (the PNG and ICO files are exported from the SVGs) (navy `#0f1b2d` to `#1b3354`, accent `#7fbaff`, wave `#4ea1ff` to `#b48cff`). Use them freely when you write about MiniWireshark. They are released under the repository's MIT License (see [LICENSE](../LICENSE)).
@@ -20,7 +24,8 @@ A hub with four devices, and the traffic wave from the banner.
 
 | File | Use |
 |---|---|
-| [`banner.svg`](assets/banner.svg) | The top of the README |
+| [`banner.svg`](assets/banner.svg) and [`banner-light.svg`](assets/banner-light.svg) | The top of the README, for the dark and light themes |
+| [`anim/`](assets/anim) | The README animations: demo GIFs, section dividers and the engine, speed and privacy cards |
 | [`social-preview.png`](assets/social-preview.png) | The card shown when the repository link is shared (1280×640) |
 | [`social-preview.svg`](assets/social-preview.svg) | The editable source of that card (export it to PNG at 1280×640) |
 
@@ -43,3 +48,7 @@ One icon for each area of the app, 48×48 SVG. They are used in the README, in [
 ```bash
 xvfb-run -a python miniwireshark.py --release-gate
 ```
+
+<p align="center"><img src="assets/anim/divider-docs.svg" alt="" width="100%"></p>
+
+<p align="center">← <a href="VERSIONS.md">Version index</a> &nbsp;|&nbsp; <a href="README.md">All docs</a></p>
