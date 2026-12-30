@@ -252,7 +252,8 @@ def form_sleek(c, title):
     _head(c, title, 16, left=20); c["x0"] = 20; c["w"] = c["W"] - 40
     _segments(c, 46, 18, radius=9, gap=3)
     if c["H"] >= 170:                  # a tall card is a ranked list: dot, name, its own bar, value and share
-        y = 84; bx = 20 + min(280, c["w"] * .3); bw = c["w"] - (bx - 20) - _value_room(c)
+        longest = max([QtGui.QFontMetricsF(c["fb"]).horizontalAdvance(n) for n, _v in c["tot"]] + [0])
+        y = 84; bx = 20 + max(min(280, c["w"] * .3), min(longest + 56, c["w"] * .35)); bw = c["w"] - (bx - 20) - _value_room(c)
         n_ = max(1, len(c["tot"]))
         pitch = max(28, min(_row_cap(c, 28, 40), (c["H"] - 84 - 12) / n_)); th = 14
         for i, (n, v) in enumerate(c["tot"]):

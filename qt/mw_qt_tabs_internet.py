@@ -212,7 +212,8 @@ class ConnectionsView(NetView):
         self.dns.setText(T("Show name lookups") + f" ({len(look)})")
         box = self.sort.parentWidget()         # Swiss groups by device, so the sort works inside one (uxp-A-R3-03)
         if getattr(box, "field_label", None) is not None:
-            box.field_label.setText(T("Sort within device:") if style == "Swiss" else T("Sort:"))
+            said = T("Sort within device:") if style == "Swiss" else T("Sort:")
+            box.field_label.setText(said.lower() if style == "Atlas" else said)        # one case in one row (fed-A-R4-04)
         if not self.dns.isChecked():
             flows = [f for f in flows if not (f.remote_port == 53 and not f.remote_public)]
         s = self.sort.currentIndex()

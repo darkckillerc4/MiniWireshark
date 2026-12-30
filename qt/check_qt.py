@@ -7439,7 +7439,33 @@ def s3_small_rows(win):
                 fail(f"{style}/880x560/{view}: {whole} of {v.items.rowCount()} rows are on the first screen (list {v.list.viewport().height()} of {v.height()}, row {v.cell.height()})")
 
 
-S3_CHECKS = [s3_small_rows, s3_alerts_need, s3_devices, s3_words_apart, s3_share_key, s3_map_words, s3_alerts_form, s3_health_words]
+def s3_names_and_case(win):
+    """usr-adv-R4-03, fed-A-R4-04: a wide share list cuts no name; Atlas's "Sort:" stays in the row's one case."""
+    eng = qa.load_style_engine()
+    n4_look(win, "Atlas", "Light", [])
+    win.resize(1440, 900); win.goto("connections"); pump(700)
+    box = win.tabs["connections"].sort.parentWidget()
+    said = getattr(box, "field_label", None)
+    if said is not None and said.text() != said.text().lower():
+        fail(f"Atlas/connections: {said.text()!r} beside lower-case labels")
+    import mw_qt_tabs_devices as devs
+    longest = "mail.example.com \u00b7 Living Room TV"
+    heard, text = [], eng.text
+    eng.text = lambda p, x, y, s_, *a, **k: (heard.append(str(s_)), text(p, x, y, s_, *a, **k))[1]
+    img = QtGui.QImage(1400, 400, QtGui.QImage.Format_ARGB32)
+    p = QtGui.QPainter(img)
+    try:
+        t = eng.palette("Sleek", False); f = eng.font("Sleek", 13); fb = eng.font("Sleek", 13, True)
+        tot = [(longest, 9), ("a.example", 3)]
+        devs.form_sleek(dict(p=p, e=eng, t=t, f=f, fb=fb, H=300, W=1400, w=1384, x0=8, all=tot, tot=tot, whole=12, cell=44,
+                             cols=[t["accent"], t["text"]], val=lambda v: "%d" % v, fm=f, subs={}, kind="flow"), "t")
+    finally:
+        p.end(); eng.text = text
+    if longest not in heard:
+        fail("share list: the longest name is cut on a 1400 px card")
+
+
+S3_CHECKS = [s3_names_and_case, s3_small_rows, s3_alerts_need, s3_devices, s3_words_apart, s3_share_key, s3_map_words, s3_alerts_form, s3_health_words]
 
 
 def s3_checks(win):
