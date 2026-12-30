@@ -1076,6 +1076,8 @@ class WholeRowsTable(QtWidgets.QTableView):
         inner = self.height() - 2 * self.frameWidth() - m.top()
         if self.horizontalScrollBar().isVisible():
             inner -= self.horizontalScrollBar().height()
+        if self.isVisible() and 0 < self.viewport().height() + m.bottom() - inner <= 4:    # a sheet's 1 px frame: frameWidth() still says 2
+            inner = self.viewport().height() + m.bottom()
         # rows share the height exactly (a few px taller than the look's row), so no blank strip is left under the last one
         n = max(1, inner // base) if inner > 0 else 1
         rh = max(base, inner // n)
@@ -1241,12 +1243,15 @@ class DetailTree(QtWidgets.QTreeWidget):
 
     _tries = 0
     _chrome = None
+    _snap_t, _snaps = 0.0, 0
 
     def chrome(self):
         """What the frame and header really take: frameWidth() says 2 where the look's sheet draws 1 (Swiss), and the row
         under the last whole one was cut by those 2 px (from where the viewport stands at the side: its top and height lag a
         header that was just hidden, and one frame of the pane ended 4 px into a row)."""
-        return 2 * self.viewport().x() + self.viewportMargins().bottom() + (0 if self.header().isHidden() else self.header().height())
+        side, head = self.viewport().x(), 0 if self.header().isHidden() else self.header().height()
+        top = self.viewport().y() - head          # Swiss: a 2 px rule over the fields and none at the sides
+        return side + (top if 0 <= top <= 4 else side) + self.viewportMargins().bottom() + head
 
     def updateGeometries(self):
         super().updateGeometries()      # (also when the header comes or goes: the cap was for the other frame)
@@ -1272,6 +1277,12 @@ class DetailTree(QtWidgets.QTreeWidget):
         if par is None or not self.isVisible():      # the parent may be a splitter (no layout): it gives the pane its height, we only cap it
             return
         if getattr(self, "_in_snap", False):
+            return
+        now = time.monotonic()           # a splitter and the cap could answer each other without end (the whole window hung)
+        if now - self._snap_t > 1:
+            self._snap_t, self._snaps = now, 0
+        self._snaps += 1
+        if self._snaps > 12:
             return
         self._in_snap = True
         try:
@@ -1921,7 +1932,7 @@ class PacketsView(QtTab):
                 or sp.orientation() != Qt.Vertical or not t.isVisible() or getattr(self, "_tiny_now", False):
             return
         rail = self._mode == "rail" and not self._tier_now       # Fiber, tall: the list is the page; four field rows (uns-B-R5-02)
-        short = 6 * max(t.base_rh, 20) + (6 if self._mode == "type" else 0) - t.viewport().height() - t.viewportMargins().bottom()
+        short = 6 * max(t.base_rh, 20) - t.viewport().height() - t.viewportMargins().bottom()
         sizes = sp.sizes()
         own = next((i for i in range(sp.count()) if sp.widget(i).isAncestorOf(t)), None)
         if short <= 0 and self.detail.isVisible() and self.detail.model().rowCount():      # the list has rows to spare: the fields
