@@ -3176,6 +3176,7 @@ class Window(QtWidgets.QMainWindow):
             said = T("Automatic") if self.iface_box.currentIndex() == 0 else self.iface_box.currentText()
             most = max(most, self.iface_box.fontMetrics().horizontalAdvance(said) + 48)
         self.iface_box.setMaximumWidth(most if tight else 16777215)
+        self.cap_flow._sp = 3 if self.width() < 960 else 8      # the smallest window: the air gives way before the filter wraps
         lead = getattr(self, "_lead", "")
         self.state_lead.setText(lead)
 
