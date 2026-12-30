@@ -275,7 +275,7 @@ class DetailCard(QtWidgets.QFrame):
         pad = eng.card_metrics(st)["pad"] if eng else 16
         pad = max(pad, 14)
         self.lay.setContentsMargins(pad, 6 if short else pad, pad, 2 if short else 6)
-        self.lay.setVerticalSpacing(12 if st == "Blueprint" else 2 if short else 16 if st == "Root" else 8)      # a rule between title and cells: room both sides (hal-C-R3-03)
+        self.lay.setVerticalSpacing(12 if st == "Blueprint" else 2 if short else 20 if st == "Root" else 8)      # a rule between title and cells: room both sides (hal-C-R3-03)
         self.foot.setContentsMargins(pad, 2 if short else 4, pad, 4 if short else 8); self.under.setContentsMargins(pad, 0, pad, 8)
 
     def paint_rules(self, sheet):
@@ -731,7 +731,8 @@ class AlertsView(QtTab):
         list in French)."""
         show = not self.narrow()
         self.q.setPlaceholderText(T("Search alerts") if show else T("Search"))    # whole in the short box
-        self.q.setMinimumWidth(160 if show else 100)
+        hint = self.q.fontMetrics().horizontalAdvance(self.q.placeholderText()) + 48
+        self.q.setMinimumWidth(max(160, hint) if show else 100)
         self.q.setMaximumWidth(16777215 if show else 115)
         if self.details.isVisibleTo(self) != show:
             self.details.setVisible(show)
@@ -806,7 +807,7 @@ class AlertsView(QtTab):
         card.is_compact = False; card.limit = 0; card.h2.show(); card.parts["do"].show(); card.scroll.show()
         if self._place == "inline":      # opened under its row: in a short window "How sure" gives up its two lines
             r = next((c[0].height() for c in self.list.cells if c[1].get("key") == self.list.cur and c[1]["kind"] == "row"), 0)
-            card.parts["head"].setVisible(True)
+            card.parts["head"].setVisible(not all(w.isHidden() for w in (card.sev, card.title, card.sure)))      # an empty slot adds a gap
             if card.needed(self.list.viewport().width()) + 16 > self.list.viewport().height() - r - 24:
                 card.parts["head"].setVisible(False)
         if self._place == "bottom":

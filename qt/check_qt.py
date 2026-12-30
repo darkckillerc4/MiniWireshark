@@ -7352,7 +7352,46 @@ def s3_map_words(win):
                 fail(f"{tag}: a Beginner reads 'NAS'")
 
 
-S3_CHECKS = [s3_alerts_need, s3_devices, s3_words_apart, s3_share_key, s3_map_words]
+def s3_alerts_form(win):
+    """uns-B-R4-07, imp-A-R4-06, imp-B-R4-06: Scope never cuts a warning's title; an opened card holds no empty slot
+    above its first words; Blueprint's table head meets its first row."""
+    eng = qa.load_style_engine()
+    n4_look(win, "Scope", "Dark", [])
+    win.resize(1280, 800); win.goto("dash"); pump(100); win.goto("alerts"); pump(800)
+    v = win.tabs["alerts"]
+    titles = [e["title"] for _c, e in v.list.cells if e["kind"] == "row" and e.get("sev") in ("DANGER", "WARNING")]
+    if not titles:
+        fail("Scope/alerts: no warnings, so nothing was checked (MW_SETTLE=45)")
+        return
+    heard, text = [], eng.text
+    eng.text = lambda p, x, y, s_, *a, **k: (heard.append(str(s_)), text(p, x, y, s_, *a, **k))[1]
+    try:
+        v.list.viewport().grab()
+    finally:
+        eng.text = text
+    said = " ".join(heard)
+    for title in titles:
+        if title.split()[-1] not in said:
+            fail(f"Scope/alerts: the title {title!r} is cut")
+    n4_look(win, "Sleek", "Dark", [], True)
+    win.resize(1440, 900); win.goto("dash"); pump(100); win.goto("alerts"); pump(800)
+    v = win.tabs["alerts"]
+    att = [e for _c, e in v.list.cells if e["kind"] == "row" and e.get("sev") in ("DANGER", "WARNING")]
+    if att:
+        v.list.cur = att[0]["key"]; v.list.relayout(); v._sel_changed(); pump(800)
+        card = v.card
+        top = min(b.y() for b in card.parts.values() if not b.isHidden() and b.height() > 0)
+        if top > card.lay.contentsMargins().top() + 2:
+            fail(f"Sleek/alerts: {top} px above the opened card's first words ({card.lay.contentsMargins().top()} is its padding)")
+    n4_look(win, "Blueprint", "Light", [])
+    win.resize(1440, 900); win.goto("dash"); pump(100); win.goto("alerts"); pump(800)
+    lst = win.tabs["alerts"].list
+    first = min((c.y() for c, _e in lst.cells), default=None)
+    if first is not None and first > 31:
+        fail(f"Blueprint/alerts: {first - 30:.0f} px of empty strip under the table head")
+
+
+S3_CHECKS = [s3_alerts_need, s3_devices, s3_words_apart, s3_share_key, s3_map_words, s3_alerts_form]
 
 
 def s3_checks(win):
