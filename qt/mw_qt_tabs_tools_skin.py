@@ -510,6 +510,12 @@ def lane_w(c):
     return LANE_W if c.beg else max(LANE_W, int(max(twid(kind_word(ln), c.mono(11)) for ln in LANES)) + 8)
 
 
+def scope_words(c, r):
+    """Scope's list without lanes (the kind as a word): for a Beginner, and under 1100 px, where the lanes took half the
+    line and cut every sentence (hal-B-R4-01)."""
+    return c.beg or r.width() < 1100
+
+
 def f_scope(c, p, r, it, sel, hov, row):
     t = c.t
     if sel:
@@ -517,8 +523,9 @@ def f_scope(c, p, r, it, sel, hov, row):
     cy = r.center().y()
     tx(c, p, r.x() + 12, cy, it["when"], c.mono(13), t["muted"])
     gx = r.x() + 100
-    lw = 0 if c.beg else lane_w(c)          # a Beginner reads the word; diamonds in lanes with no heads said nothing (hal-B-R2-05)
-    for i in range(0 if c.beg else len(LANES)):
+    words = scope_words(c, r)
+    lw = 0 if words else lane_w(c)          # a Beginner reads the word; diamonds in lanes with no heads said nothing (hal-B-R2-05)
+    for i in range(0 if words else len(LANES)):
         c.eng.vline(p, gx + i * lw + lw / 2, r.y(), r.bottom(),
                     t["border"], 1, .7)
     lane = LANE_OF.get(it["tag"], 3)
@@ -530,15 +537,15 @@ def f_scope(c, p, r, it, sel, hov, row):
     path.lineTo(px_, cy + s)
     path.lineTo(px_ - s, cy)
     path.closeSubpath()
-    if not c.beg:
+    if not words:
         p.setPen(Qt.NoPen)
         p.setBrush(QtGui.QColor(it["kc"]))
         p.drawPath(path)
     x = gx + len(LANES) * lw + 14
-    if c.beg:
+    if words:
         tx(c, p, x, cy, kind_of(c, it), c.mono(13), t["muted"], 90)
         x += 100
-    who = type_word(c, it)
+    who = "" if words and website_row(it) else type_word(c, it)       # the column already says "Website"
     w1 = tx(c, p, x, cy, who + it.get("sep", ""), c.mono(13, True), t["accent"], 170) if who else -8
     tx(c, p, x + w1 + 8, cy, it["text_do"], c.mono(13), t["text"],
        text_right(r, it) - x - w1 - 20)
@@ -835,7 +842,7 @@ def head_feed(c, p, r, heads=("Who", "What happened"), view=None):
         f = c.mono(12, True)
         tx(c, p, r.x() + 12, cy, T("Time").upper(), f, t["muted"])
         lw = lane_w(c)
-        if c.beg:                                   # initials mean nothing to a beginner: the kind is a word on every row
+        if scope_words(c, r):                       # initials mean nothing to a beginner: the kind is a word on every row
             tx(c, p, gx + 14, cy, T("What kind, and who"), f, t["accent"])
         else:
             for i, ln in enumerate(LANES):

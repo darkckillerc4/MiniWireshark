@@ -1273,7 +1273,7 @@ class TrafficStrip(QtWidgets.QWidget):
         p.setRenderHint(QtGui.QPainter.Antialiasing)
         W, H = self.width(), self.height()
         e.box(p, QtCore.QRectF(0.5, 0.5, W - 1, H - 1), t["bg"], t["border"], 1)
-        rows = v.model_.rows[-600:]
+        rows = v.model_.rows                    # every listed packet: the strip is "packets over time", not the last 600 (dvz-B-R4-05)
         for gy in (H * .25, H * .5, H * .75):          # graticule
             e.hline(p, 1, W - 1, gy, t["border"], 1, .5, dash=[2, 4])
         if len(rows) > 2:
@@ -1934,6 +1934,8 @@ class PacketsView(QtTab):
                 self.comb_split.setSizes([int(W * .45), int(W * .55)])
         elif mode == "mail":
             k = .63 if self._tiny_now else .6 if W < 1100 else .45 if self._tier_now == "short" else .4   # narrow: both names whole in the list
+            if W >= 1100:
+                k = max(k, min(.5, 660 / W))        # both names of a pair whole before the card gets empty room (imp-A-R4-02)
             sp.setSizes([int(W * k), int(W * (1 - k))])
             if self._tier_now == "short" and isinstance(sp.widget(1), QtWidgets.QSplitter):
                 sp.widget(1).setSizes([1, H])       # the header card at its own height, the rest to the tabs
@@ -1946,6 +1948,8 @@ class PacketsView(QtTab):
             inner.setSizes([int(W * k), int(W * (1 - k))])
             if isinstance(inner.widget(0), QtWidgets.QSplitter):
                 inner.widget(0).setSizes([int(H * .5), int(H * .5)])
+        elif mode == "strip" and getattr(self, "_shape_now", (False, False))[1]:
+            sp.layout().itemAt(sp.layout().count() - 1).widget().setSizes([int(H * .6), int(H * .4)])
         elif mode == "strip":
             inner = sp.layout().itemAt(sp.layout().count() - 1).widget()
             k = .66 if W < 1100 else .62
@@ -2016,6 +2020,8 @@ class PacketsView(QtTab):
     def _hint(self):
         if self.win.style_name() == "Sleek":        # the pane's header over the tree says it: once (fed-A-R2-04)
             return
+        self.detail.setWordWrap(True)           # in a narrow pane the sentence takes a second line (dvz-B-R4-09, sizes-R4-11)
+        self.detail.setUniformRowHeights(False)
         it = QtWidgets.QTreeWidgetItem([T("Select a packet in the list to see its fields."), ""])
         it.setForeground(0, QtGui.QBrush(QtGui.QColor(
             self.win.tok("muted_fg"))))
@@ -2042,12 +2048,22 @@ class PacketsView(QtTab):
             self._sized = False
             QtCore.QTimer.singleShot(0, self._first_sizes)
         if self.split is not None and (self._tier() != getattr(self, "_tier_now", "") or self._wide() != getattr(self, "_wide_now", False)
-                                       or (self.win.height() < 640) != getattr(self, "_tiny_now", False)):
+                                       or (self.win.height() < 640) != getattr(self, "_tiny_now", False)
+                                       or (self._strip_pass(), self._narrow_scope()) != getattr(self, "_shape_now", (False, False))):
             self._relayout()
             self._table_mode(self._mode)
             self._frame_margins()
             QtCore.QTimer.singleShot(0, self._first_sizes)
             QtCore.QTimer.singleShot(0, self.table.updateGeometries)
+
+    def _strip_pass(self):
+        """Signal under 1000 px: the pass stays one line beside the tabs, so a bigger window never lists fewer packets
+        than a smaller one (hal-A-R4-01)."""
+        return self.LAYOUT.get(self.win.style_name()) == "board" and self.win.height() < 1000 and not self._wide()
+
+    def _narrow_scope(self):
+        """Scope under 1100 px: the fields and bytes share tabs under the list, so both ends of a row are read (usr-adv-R4-06)."""
+        return self.LAYOUT.get(self.win.style_name()) == "strip" and self.width() < 1100 and self.win.height() >= 640
 
     def _wide(self):
         """Signal on a wide page: Details and Bytes side by side, both in sight (usr-adv-09)."""
@@ -2058,8 +2074,10 @@ class PacketsView(QtTab):
         mode, tier = self.LAYOUT.get(self.win.style_name(), "stack"), self._tier()
         wide, tiny = self._wide(), self.win.height() < 640
         if (tiny == getattr(self, "_tiny_now", False) and getattr(self, "_mode", None) == mode and self.split is not None and tier == getattr(self, "_tier_now", "")
-                and wide == getattr(self, "_wide_now", False)):
+                and wide == getattr(self, "_wide_now", False)
+                and (self._strip_pass(), self._narrow_scope()) == getattr(self, "_shape_now", (False, False))):
             return
+        self._shape_now = passed, narrow_scope = self._strip_pass(), self._narrow_scope()
         self._mode, self._tier_now, self._wide_now, self._tiny_now = mode, tier, wide, tiny
         short = tier == "short"
         # a short window never gives the bytes less than six lines (M-147: Scope's strip left them 2 px short)
@@ -2109,7 +2127,7 @@ class PacketsView(QtTab):
         V, H = Qt.Vertical, Qt.Horizontal
         self.lab_det.setVisible(not short)
         self.lab_hex.setVisible(not short)
-        self.ticket.set_strip(short and mode == "board")
+        self.ticket.set_strip(passed)
         if mode in ("mail", "log", "type", "stack", "strip") and tiny:    # 880x560: one box with two tabs; a header card or a second column was cut to pieces
             self.tabs_w.addTab(f_det.inner, T("Details"))
             self.tabs_w.addTab(f_hex.inner, T("Bytes"))
@@ -2139,7 +2157,7 @@ class PacketsView(QtTab):
             if not wide:
                 self.tabs_w.addTab(f_det.inner, T("Details"))
                 self.tabs_w.addTab(f_hex.inner, T("Bytes"))
-            if short:                           # the pass becomes one line beside the tabs
+            if passed:                          # the pass becomes one line beside the tabs
                 self.tabs_w.setCornerWidget(self.ticket, Qt.TopRightCorner)
                 f_tab.title = ""
                 QtCore.QTimer.singleShot(0, self._fit_ticket)
@@ -2187,7 +2205,13 @@ class PacketsView(QtTab):
             if not short:                       # under 800 px the strip leaves its room to the panes
                 cl.addWidget(self.strip)
                 self.strip.show()
-            cl.addWidget(sp(H, f_tab, sp(V, f_hex, f_det)), 1)
+            if narrow_scope:
+                self.tabs_w.addTab(f_det.inner, T("Details"))
+                self.tabs_w.addTab(f_hex.inner, T("Bytes"))
+                self.fr_tabs.show()
+                cl.addWidget(sp(V, f_tab, self.fr_tabs), 1)
+            else:
+                cl.addWidget(sp(H, f_tab, sp(V, f_hex, f_det)), 1)
             top = col
         elif mode == "comb":
             self.comb_split.addWidget(f_det.inner)
