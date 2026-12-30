@@ -22,6 +22,7 @@ MiniWireshark is a single-file network monitor that explains your network in pla
 | [FAQ and troubleshooting](FAQ.md) | Fix a problem, or check what MiniWireshark does with your data |
 | [Logo and images](BRANDING.md) | Use the logo, icons, Windows icon or social preview |
 | [Version index](VERSIONS.md) | Download an older version and check its SHA-256 |
+| [Publishing to PyPI](PUBLISHING.md) | Set up `pipx install` (maintainer only) |
 
 Elsewhere in the repository:
 
