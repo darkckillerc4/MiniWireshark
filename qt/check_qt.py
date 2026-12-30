@@ -8678,7 +8678,31 @@ def u1_bar_reason(win):
             fail(f"Signal/{theme}/health: the reason is {got:.2f}:1 ({ink} on {back})")
 
 
-U1_CHECKS = [u1_bar_reason, u1_small_window, u1_first_frame, u1_no_orphan_head, u1_first_screen, u1_beginner_dials, u1_empty_art, u1_certainty, u1_sentences]
+def u1_loader_holds(win):
+    """fed-C-R5-03: the Classic loading card holds its place on the screen when the window grows under it."""
+    import tkinter as tk
+    keep = {k: cfg.get(k, None) for k in ("appearance.mode", "appearance.theme")}
+    cfg.set("appearance.mode", "Legacy"); cfg.set("appearance.theme", "Light")
+    root = tk.Tk(); root.geometry("640x480+400+210")
+    try:
+        lw = mw.LoaderWindow(root, cfg); lw.pack(fill="both", expand=True)
+
+        def settle():
+            for _ in range(20):
+                root.update(); time.sleep(.03)
+        settle()
+        was = (lw.winfo_rootx(), lw.winfo_rooty())
+        lw.cover(); root.geometry("1400x820+20+30"); settle()
+        now = (lw.winfo_rootx(), lw.winfo_rooty())
+        if max(abs(was[0] - now[0]), abs(was[1] - now[1])) > 4:
+            fail(f"Legacy loader: the card moved from {was} to {now} as the window grew")
+    finally:
+        root.destroy()
+        for k, v in keep.items():
+            cfg.set(k, v)
+
+
+U1_CHECKS = [u1_loader_holds, u1_bar_reason, u1_small_window, u1_first_frame, u1_no_orphan_head, u1_first_screen, u1_beginner_dials, u1_empty_art, u1_certainty, u1_sentences]
 
 
 def u1_checks(win):

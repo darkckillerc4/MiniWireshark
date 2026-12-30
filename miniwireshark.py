@@ -5803,6 +5803,8 @@ class LoaderWindow(tk.Frame):
                 self.bind("<Destroy>", lambda e: _suppress_tcl(
                     self._sheet.destroy) if e.widget is self else None,
                     add="+")
+            at = (self.winfo_rootx(), self.winfo_rooty()) \
+                if not self.look and self.winfo_ismapped() else None
             self.pack_forget()
             self._sheet.place(x=0, y=0, relwidth=1, relheight=1)
             if not self.look:
@@ -5810,6 +5812,19 @@ class LoaderWindow(tk.Frame):
                                highlightbackground=self.line)
             self.place(relx=.5, rely=.45, anchor="center", width=w,
                        height=h)
+            if at:
+                # Classic: the card holds its place on the screen while the
+                # window grows round it (fed-C-R5-03: it jumped 62 px)
+                def hold(_e=None):
+                    with contextlib.suppress(tk.TclError):
+                        sheet = self._sheet
+                        x = min(at[0] - sheet.winfo_rootx(),
+                                sheet.winfo_width() - w)
+                        y = min(at[1] - sheet.winfo_rooty(),
+                                sheet.winfo_height() - h)
+                        self.place(relx=0, rely=0, anchor="nw",
+                                   x=max(0, x), y=max(0, y))
+                self._sheet.bind("<Configure>", hold)
             self.raise_cover()
 
     def raise_cover(self):
