@@ -4470,6 +4470,8 @@ def shell_tokens(t, look):
     fg = g("text_fg", "#222222")
     dark = mw._hex_lum(bg) < 0.4
     accent = g("accent", "#2b6cb0")
+    if not look and accent.lower() == "#2b7de9":      # Classic Light's fills: white on it was 4.0:1 and some took black (a11y-R4-01, uns-C-R5-03)
+        accent = mw.ACCENT_BUTTON_BG
     card = g("card_bg", bg)
     field = g("text_bg", card)
     border = g("border", mix(bg, fg, 0.2))

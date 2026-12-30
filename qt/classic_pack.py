@@ -126,6 +126,8 @@ def classic_qt_tokens(t, palette=None, name=""):
     # links as text need 4.5:1 (accent is 3.8:1 light, 2.9:1 dark)
     k["link_fg"] = t["accent"] if hc else ("#8ab4f8" if dark else "#1f66c7")
     k["dark"], k["hc"] = dark, hc
+    if k["accent"].lower() == "#2b7de9":      # the chosen row and switch: white ink at 4.5:1, the Start button's blue (a11y-R4-01, uns-C-R5-03)
+        k["accent"] = "#1f66c7"
     for _key in ("caption_fg",):         # captions (the nav's group names, page folios) read at 4.5:1 on the window, in every palette
         _n = 0
         while contrast(k[_key], k["window_bg"]) < 4.6 and _n < 12:

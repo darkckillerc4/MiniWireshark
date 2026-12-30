@@ -8702,7 +8702,38 @@ def u1_loader_holds(win):
             cfg.set(k, v)
 
 
-U1_CHECKS = [u1_loader_holds, u1_bar_reason, u1_small_window, u1_first_frame, u1_no_orphan_head, u1_first_screen, u1_beginner_dials, u1_empty_art, u1_certainty, u1_sentences]
+def u1_classic_selection(win):
+    """a11y-R4-01, uns-C-R5-03: Classic Light's selected rows and switch are white ink on a blue that carries it."""
+    n5_look(win, "", "Light", ["Old"], False, 1440, 900)
+    for page, find in (("help", lambda: win.tabs["help"].list), ("packets", lambda: win.tabs["packets"].table)):
+        win.goto(page); pump(600)
+        view = find()
+        if page == "packets" and view.model().rowCount():
+            view.selectRow(0); pump(100)
+        idx = view.currentIndex()
+        if not idx.isValid():
+            continue
+        rect = view.visualRect(idx)
+        img = view.viewport().grab(rect).toImage()
+        seen = {}
+        for x in range(0, img.width()):
+            for y in range(0, img.height()):
+                c = img.pixelColor(x, y).name()
+                seen[c] = seen.get(c, 0) + 1
+        back = max(seen, key=seen.get)
+        if mw.wcag_contrast("#ffffff", back) < 4.5:
+            fail(f"Legacy/Light/{page}: the chosen row is {back}, white on it {mw.wcag_contrast('#ffffff', back):.2f}:1")
+        if seen.get("#000000", 0) > 4:
+            fail(f"Legacy/Light/{page}: black ink on the chosen row ({back})")
+    seg = win.findChildren(QtWidgets.QToolButton, "segment")
+    for b in [b for b in seg if b.isVisible() and b.isChecked()]:
+        b.ensurePolished()
+        ink = b.palette().color(b.foregroundRole()).name()
+        if ink != "#ffffff":
+            fail(f"Legacy/Light: the chosen switch {b.text()!r} has {ink} ink")
+
+
+U1_CHECKS = [u1_classic_selection, u1_loader_holds, u1_bar_reason, u1_small_window, u1_first_frame, u1_no_orphan_head, u1_first_screen, u1_beginner_dials, u1_empty_art, u1_certainty, u1_sentences]
 
 
 def u1_checks(win):
