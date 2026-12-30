@@ -5726,8 +5726,8 @@ def _demo_look(look, k, bg, fg, accent, mix):
                       f"border-radius:0;",
                       f"background:transparent; border:1px dashed {accent};"
                       f"border-radius:0;"),
-        "Swiss": (f"background:transparent; border:0; border-top:2px solid "
-                  f"{accent}; border-bottom:1px solid {fg}; "
+        "Swiss": (f"background:transparent; border:0; border-top:2px solid "      # a notice, not a warning: black, red is for danger (hal-A-R4-06)
+                  f"{fg}; border-bottom:1px solid {fg}; "
                   f"border-radius:0;",
                   f"background:transparent; border:0; border-left:4px solid"
                   f" {accent}; border-radius:0;"),

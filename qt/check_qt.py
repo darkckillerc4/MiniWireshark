@@ -5879,7 +5879,21 @@ def s1_mono(win):
     win.set_beginner(False)
 
 
-S1_CHECKS = [s1_header, s1_phosphor_readout, s1_fiber_narrow, s1_studio_empty, s1_quiet_nodata, s1_tab_counts, s1_status_covered, s1_lang_r4, s1_root_dash, s1_studio_dash, s1_signal_tall, s1_time_axis, s1_min_window, s1_min_rail, s1_legacy_r4, s1_tk_words, s1_status_count, s1_mono]
+def s1_swiss_banner(win):
+    """hal-A-R4-06: the example-data notice has no red rule in Swiss."""
+    n5_look(win, "Swiss", "Light", [], True, 1440, 900); cfg.set("ui.first_run_banner", False); win._sync_banner(); win.goto("dash"); pump(500)
+    b = win.banner
+    if not b.isVisible():
+        fail("Swiss: the example-data notice is not shown (check cannot run)")
+    else:
+        img = b.grab().toImage()
+        c = img.pixelColor(img.width() // 2, 0 if img.pixelColor(img.width() // 2, 0).alpha() else 1)
+        if c.red() > 120 and c.green() < 90:
+            fail(f"Swiss: a red rule ({c.name()}) heads the example-data notice")
+    win.set_beginner(False)
+
+
+S1_CHECKS = [s1_header, s1_phosphor_readout, s1_fiber_narrow, s1_studio_empty, s1_quiet_nodata, s1_tab_counts, s1_status_covered, s1_lang_r4, s1_root_dash, s1_studio_dash, s1_signal_tall, s1_time_axis, s1_min_window, s1_min_rail, s1_legacy_r4, s1_tk_words, s1_status_count, s1_mono, s1_swiss_banner]
 
 
 def s1_checks(win):
