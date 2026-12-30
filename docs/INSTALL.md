@@ -110,7 +110,7 @@ If you installed Npcap only for MiniWireshark, remove it from Windows' *Installe
 | Switch | What it does |
 |---|---|
 | `--demo` | Start in Demo Mode |
-| `--safe` | Safe Mode: no auto-capture, no history, no update checks, no automatic downloads |
+| `--safe` | Safe Mode: no auto-capture, no history, no update checks, no automatic downloads (except a Weekly reference-list refresh if you turned that on) |
 | `--boot-check` | Check this computer's setup and exit, without opening the window. It works on a Python without Tk too, and says how to install it |
 | `--no-elevate` | Never ask for administrator rights |
 | `--yes` | Accept the download list without asking (unattended start) |

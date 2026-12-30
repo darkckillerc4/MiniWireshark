@@ -6,7 +6,7 @@
 
 MiniWireshark looks simple on purpose. Underneath, it is one Python file that installs and repairs its own runtime, decodes packets fast enough to keep up with a busy network, verifies its own updates with hand-checked cryptography, and tests itself. This page is a tour of the engineering. For the map of the file, see [Architecture](ARCHITECTURE.md).
 
-**On this page:** [A private Python runtime that installs, tests and repairs itself](#a-private-python-runtime-that-installs-tests-and-repairs-itself) · [A capture pipeline that never makes the window wait](#a-capture-pipeline-that-never-makes-the-window-wait) · [A packet decoder fifteen times faster than the obvious one](#a-packet-decoder-fifteen-times-faster-than-the-obvious-one) · [Reading site names from HTTP/3, honestly](#reading-site-names-from-http3-honestly) · [Signed updates with a hand-checked Ed25519](#signed-updates-with-a-hand-checked-ed25519) · [Privacy that is enforced, not promised](#privacy-that-is-enforced-not-promised) · [Crash safety at every layer](#crash-safety-at-every-layer) · [A window that tests and measures itself](#a-window-that-tests-and-measures-itself) · [Faster starts from a cached compiled copy](#faster-starts-from-a-cached-compiled-copy) · [Claims that can't overclaim](#claims-that-cant-overclaim)
+**On this page:** [A private Python runtime that installs, tests and repairs itself](#a-private-python-runtime-that-installs-tests-and-repairs-itself) · [A capture pipeline that never makes the window wait](#a-capture-pipeline-that-never-makes-the-window-wait) · [A packet decoder built for speed](#a-packet-decoder-built-for-speed) · [Reading site names from HTTP/3, honestly](#reading-site-names-from-http3-honestly) · [Signed updates with a hand-checked Ed25519](#signed-updates-with-a-hand-checked-ed25519) · [Privacy that is enforced, not promised](#privacy-that-is-enforced-not-promised) · [Crash safety at every layer](#crash-safety-at-every-layer) · [A window that tests and measures itself](#a-window-that-tests-and-measures-itself) · [Faster starts from a cached compiled copy](#faster-starts-from-a-cached-compiled-copy) · [Claims that can't overclaim](#claims-that-cant-overclaim)
 
 <img src="assets/icons/self-maintaining.svg" width="28" alt="">
 
@@ -45,11 +45,11 @@ capture thread ──raw bytes──▶ RawRing ──▶ AnalysisWorker ──�
 
 <img src="assets/icons/packets.svg" width="28" alt="">
 
-## A packet decoder fifteen times faster than the obvious one
+## A packet decoder built for speed
 
 The obvious way to decode packets in Python is to build a scapy object for each one. MiniWireshark's **fast wire decoder** (region 5b) reads the bytes directly with `struct`, for the frames that make up nearly all real traffic: Ethernet and VLAN, ARP, IPv4 and IPv6, TCP, UDP, ICMP and neighbour discovery, DNS, mDNS, LLMNR, DHCP, SSDP, NBNS, NTP, QUIC, TLS and HTTP.
 
-- It is meant to be far faster than the scapy path (the code comment puts it at roughly 15 to 20 times). In 5.3.4 a profile-driven pass took the whole analysis path from 87 to 69 microseconds per packet (see the [changelog](../CHANGELOG.md)). Run `--bench-gui` to measure it on your own computer.
+- It is meant to be far faster than the scapy path (the code comment puts it at roughly 15 to 20 times). In 5.3.4 a profile-driven pass took the whole analysis path from 87 to 69 microseconds per packet (see the [changelog](../CHANGELOG.md)). One `--bench` run on 30 December 2026 (4-core cloud machine, Python 3.12) decoded about 267,000 packets a second, against 5,600 for the reference path. Run `python miniwireshark.py --bench` to measure your own computer.
 - It produces **exactly the same result** as the scapy decoder. A differential self-test replays a scenario through both and compares them field by field, and a differential fuzzer compares them on unusual and damaged frames.
 - **Call headers only:** STUN, RTP and RTCP headers (never the media) feed a per-call tracker that computes loss and jitter as RFC 3550 does. A stream counts as a call only after a STUN exchange.
 - Anything it doesn't understand goes to scapy, so coverage never shrinks.

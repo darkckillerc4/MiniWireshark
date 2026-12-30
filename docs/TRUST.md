@@ -12,7 +12,7 @@ A network monitor sees everything your computer sends, so you should be skeptica
 
 | Claim | How to check it |
 |---|---|
-| It is one readable Python file, with no installer and no compiled code. | Open `miniwireshark.py` in any text editor. Its docstring lists every region in order. |
+| It is one readable Python file, with no installer and no compiled code in the download (at run time it caches a compiled copy in its data folder). | Open `miniwireshark.py` in any text editor. Its docstring lists every region in order. |
 | The file you downloaded is the published one. | Compare its SHA-256 with the `.sha256` file on the release and with the [version index](VERSIONS.md). |
 | It has no telemetry. Everything it sends goes through one gate and is listed. | Open **Security → What MiniWireshark sent**. Turn on the **kill switch** and watch it block everything. |
 | It never phones home for updates from anywhere but GitHub. | Read [SECURITY.md](../SECURITY.md#where-updates-come-from). Search the file for `OFFICIAL_UPDATE_REPO`. |
@@ -41,11 +41,11 @@ MiniWireshark mostly *listens*. It sends something in the following cases, each 
 | What | When | Where it goes |
 |---|---|---|
 | Update check | Once a day, unless you turn it off. The first check runs about 4 seconds after the main window first opens, before you have done anything. It is skipped in Safe Mode, in Demo Mode, while a capture file or saved session is open, and with the kill switch on. | `api.github.com`, for the latest release number only |
-| Reference lists | Only when you ask: Get or Check now in the Components Center, Refresh now in Settings, or Updates set to *Weekly* (the default is *Manual*; with Weekly a missing list is fetched at start, and a list more than 30 days old again) | `wireshark.org` (vendor names), `publicsuffix.org`, and each optional list you turn on there (`iana.org`, `iptoasn.com`, `raw.githubusercontent.com`, `feodotracker.abuse.ch`, `spamhaus.org`). Plain file downloads. |
+| Reference lists | Only when you ask: Get or Check now in the Components Center, Refresh now in Settings, or Updates set to *Weekly* (the default is *Manual*; with Weekly a missing list is fetched at start, and an old one again: the vendor and suffix lists after 30 days, IP-to-network and DNS-resolver lists after 14, tracker and threat lists after 7) | `wireshark.org` (vendor names), `publicsuffix.org`, and each optional list you turn on there (`iana.org`, `iptoasn.com`, `raw.githubusercontent.com`, `feodotracker.abuse.ch`, `spamhaus.org`). Plain file downloads. |
 | Private Python and packages | Only when you approve the download list, and when you press the *Newer Python* check | `github.com` (a standalone Python build, pinned by SHA-256), `python.org` (the Windows fallback installer, checked for its signature) and the Python Package Index (`pypi.org`, `files.pythonhosted.org`) |
 | Self-update | Only if you turn on *Offer to install updates*, and only for a signed release | `github.com` release files |
 | Npcap (Windows) | Only when you choose to install it | `npcap.com` |
-| Health checks | Every 30 seconds while watching live, but only on a network you marked as yours, with Active Scanning on (never in Quiet Mode). Turn them off in **Settings → Network Health**. | Your router, your DNS server, and one test address: `1.1.1.1` port 443 (Cloudflare) unless you change it there |
+| Health checks | Every 30 seconds (the default) while watching live, but only on a network you marked as yours, with Active Scanning on (never in Quiet Mode). Turn them off in **Settings → Network Health**. | Your router, your DNS server, and one test address: `1.1.1.1` port 443 (Cloudflare) unless you change it there |
 | Device discovery (Active Mode) | Only on your own subnet, and never on a network you haven't trusted | Devices on your local network |
 | Country lookup | **Off** by default; only for addresses seen while watching live | An online lookup service over HTTPS (`ipwho.is`, `get.geojs.io` or `ipapi.co`), only if you turn it on |
 | Pi-hole / AdGuard Home | Only if you add one | The helper you added, on your network |
@@ -69,7 +69,7 @@ Everything it writes goes in one data folder (see [Installation](INSTALL.md#wher
 - With history on, the last session is also saved when you close (**Open last autosave**), unless history is set to *Session only*.
 - Your device names and notes, the networks you marked as yours and the list of programs on this computer that wait for connections are kept either way.
 - **Clear history** in **Settings → History**, answered with *Yes* (delete ALL), deletes all of it: the history, saved packets, the autosave, crash copies, your device names and notes, the remembered networks, the list of programs that wait for connections, and the settings that name what was seen (recent filters, places on the Map, website categories you chose, alert rules for one device or address).
-- Passwords, mail logins and message bodies are dropped inside the decoders and never stored. A canary self-test plants fake secrets and checks every report, session, CSV, log, history row and clipboard copy for them.
+- Passwords, mail logins and message bodies are dropped inside the decoders. A canary self-test plants fake secrets and checks every report, session, CSV, log, history row and clipboard copy for them. The exception is the two raw-packet options (**Keep recent packets on disk** and **Also save raw packets when closing**, both off by default): they save packets unchanged, so those files can contain private information. **Clear history** removes them.
 - On Linux and macOS the data folder is closed to other users.
 - **Storage used…** in the command palette (`Ctrl+K`) shows what each part takes. Deleting the folder removes everything, except passwords for connected helpers that you saved in the system keychain on macOS or Linux (see [Uninstalling](INSTALL.md#uninstalling)).
 - Shareable reports and the Network check-up can replace names and addresses with pseudonyms.
@@ -85,7 +85,7 @@ You can always say no. It then opens in limited mode, where you can still use ca
 
 - **Self-test:** 522 tests built into the file (`--self-test`). They cover the decoders, the alert rules, the privacy canary, the outbound gate, corrupt files and clock jumps. Without scapy and psutil, 40 of them are skipped; the [README](../README.md#testing) lists what each setup gives.
 - **GUI test:** `--gui-test` drives the real window through every tab, in 128 steps. On Linux 127 pass and 1 is skipped (live capture, which runs only with `--live`); on Windows 125 pass and 3 are skipped (live capture, and two steps that need Linux: the 500-round soak reads /proc and the font check needs X11).
-- **CI:** every push and pull request runs the self-test on Python 3.8, 3.12 and 3.13, the GUI test on two Ubuntu versions, the self-test and GUI test on Windows, the self-test on macOS, and a [privacy check](../.github/scripts/privacy_check.py) that keeps captures, personal data and keys out of this public repository. Results are on the [Actions page](https://github.com/darkckillerc4/MiniWireshark/actions).
+- **CI:** every pull request and every push to `main` runs the self-test on Python 3.8, 3.12 and 3.13, the GUI test on two Ubuntu versions, the self-test and GUI test on Windows, the self-test on macOS, and a [privacy check](../.github/scripts/privacy_check.py) that keeps captures, personal data and keys out of this public repository. Results are on the [Actions page](https://github.com/darkckillerc4/MiniWireshark/actions).
 - **Long runs:** a fast replay test tracks memory, threads and Tk interpreters over many simulated hours. 5.3.4 was not re-run for 8 hours on a real PC; the [changelog](../CHANGELOG.md) lists that under Known limits.
 - **Screenshots** in these docs are taken from Demo Mode: simulated data with reserved `example.com`, `.org` and `.net` names. Nothing in them is real traffic.
 

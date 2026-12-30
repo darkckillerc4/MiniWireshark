@@ -43,7 +43,7 @@ Under the beginner view is a real analysis workstation, with packet dissection, 
 </p>
 <p align="center"><sub>Four views of 5.3.4 in Demo Mode: dashboard, devices, map and health. Simulated data, nothing captured.</sub></p>
 
-### 30 seconds to your first answer
+### Three steps to your first answer
 
 | 1. Download | 2. Run | 3. Look |
 |:---:|:---:|:---:|
@@ -81,14 +81,14 @@ Under the beginner view is a real analysis workstation, with packet dissection, 
 | <img src="docs/assets/icons/investigate.svg" width="36" alt=""> | **Plain-English answers** | The dashboard answers three questions: "Is anything wrong?", "Who is using the Internet?" and "What is new?" Every card opens the evidence behind it. A **Ready?** list at start says what works and how to fix what doesn't, and **Story mode** tells what changed, day by day. |
 | <img src="docs/assets/icons/devices.svg" width="36" alt=""> | **Devices, websites and remote hosts kept apart** | A website is a name and never a device. A public address is a remote host and never a device. Each device carries confidence levels and the evidence for them. |
 | <img src="docs/assets/icons/map.svg" width="36" alt=""> | **Honest coverage** | A vantage meter, blind spots and a coverage report say what MiniWireshark *can't* see from where it sits. |
-| <img src="docs/assets/icons/packets.svg" width="36" alt=""> | **Deep analysis when you want it** | Full Power mode runs every dissector in worker processes and adds TCP reassembly, expert findings, protocol exchanges (DNS, DHCP, TLS, HTTP, SMB, SSH, MQTT, SIP and more), Follow stream, I/O graphs, conversations and a filter language. |
+| <img src="docs/assets/icons/packets.svg" width="36" alt=""> | **Deep analysis when you want it** | Full Power mode runs every dissector in worker processes (or a thread, where that is faster) and adds TCP reassembly, expert findings, protocol exchanges (DNS, DHCP, TLS, HTTP, SMB, SSH, MQTT, SIP and more), Follow stream, I/O graphs, conversations and a filter language. |
 | <img src="docs/assets/icons/health.svg" width="36" alt=""> | **Investigations** | Seven guided questions, from "Why is my Internet slow?" to "Is it my Wi-Fi or the Internet?" and "Why does my call stutter?". Each weighs the evidence for and against, and says when it can't tell from here. Call quality (loss and jitter) is read from packet headers only. |
 | <img src="docs/assets/icons/alerts.svg" width="36" alt=""> | **Security engine** | Alerts for a fake router, rogue IPv6 router adverts, logins sent without encryption, new services, port scans and unusual traffic. **Unusual activity** shows the worrying and the innocent reading side by side. A day-and-night baseline per device, alert snooze, your own blocklist, and opt-in notifications while minimised. |
 | <img src="docs/assets/icons/history.svg" width="36" alt=""> | **History and reports** | An optional SQLite history (WAL, migrations with backups), saved sessions, a crash-safe journal and a flight recorder. A one-page **Network check-up** a beginner can print or send, with names and addresses hidden by default. |
 | <img src="docs/assets/icons/accessibility.svg" width="36" alt=""> | **Accessible and multilingual** | English, French and Spanish. Light and dark themes, colour-blind palettes, adjustable text size, full keyboard control and a command palette (`Ctrl+K`). |
 | <img src="docs/assets/icons/self-maintaining.svg" width="36" alt=""> | **Self-maintaining** | Installs its own dependencies into a private folder and never into your system Python. Offers to install Npcap on Windows, picks the best network card, heals a capture that dies, and checks Ed25519-signed updates. |
 
-The engineering underneath (a self-installing private Python runtime, a decoder 15× faster than the obvious one, pure-Python AES and Ed25519 fallbacks, 522 self-tests) is described in [Under the hood](docs/UNDER-THE-HOOD.md).
+The engineering underneath (a self-installing private Python runtime, its own fast packet decoder, pure-Python AES and Ed25519 fallbacks, 522 self-tests) is described in [Under the hood](docs/UNDER-THE-HOOD.md).
 
 <p align="center"><img src="docs/assets/anim/divider-engine.svg" alt="" width="100%"></p>
 
@@ -116,7 +116,7 @@ MiniWireshark does not wait for a packet library to build an object for every pa
   </picture>
 </p>
 
-Measure it yourself with `python miniwireshark.py --bench` (look for `fast_decode_per_s` and `reference_decode_per_s`). The gap depends a lot on the traffic and the computer. The full story is in [Under the hood](docs/UNDER-THE-HOOD.md#a-packet-decoder-fifteen-times-faster-than-the-obvious-one).
+These figures are from 30 December 2026. Measure it yourself with `python miniwireshark.py --bench` (look for `fast_decode_per_s` and `reference_decode_per_s`). The gap depends a lot on the traffic and the computer. The full story is in [Under the hood](docs/UNDER-THE-HOOD.md#a-packet-decoder-built-for-speed).
 
 <p align="center"><img src="docs/assets/anim/divider-screenshots.svg" alt="" width="100%"></p>
 
@@ -215,7 +215,7 @@ The full list, including the developer switches, is in [Installation](docs/INSTA
 
 ## Requirements
 
-- **Python 3.8 or newer** with Tk (included with the python.org and Microsoft Store installers on Windows and macOS; on Linux, `sudo apt install python3-tk`).
+- **Python 3.8 or newer** with Tk (included with the python.org installers on Windows and macOS, and the Microsoft Store one on Windows; on Linux, `sudo apt install python3-tk`).
 - **Packet capture:**
   - **Windows:** [Npcap](https://npcap.com/). MiniWireshark offers to install it. With Npcap in its default mode, capture works without administrator rights.
   - **Linux:** root or `CAP_NET_RAW`. MiniWireshark asks for the password only when capture starts, and not at all when the capability is set.
@@ -231,7 +231,7 @@ Without a capture driver, MiniWireshark still opens in limited mode, so you can 
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/anim/privacy-dark.svg">
-    <img src="docs/assets/anim/privacy-light.svg" alt="Privacy at a glance: no telemetry, one outbound gate, a kill switch, secrets not stored, history off by default, Demo Mode captures nothing" width="100%">
+    <img src="docs/assets/anim/privacy-light.svg" alt="Privacy at a glance: no telemetry, one outbound gate, a kill switch, reports and history leave out passwords, history off by default, Demo Mode captures nothing" width="100%">
   </picture>
 </p>
 
@@ -239,7 +239,7 @@ MiniWireshark is a **defensive** tool for networks you own or are allowed to mon
 
 - **No telemetry.** Everything MiniWireshark itself sends goes through one gate, `outbound()`, and is listed in a self-traffic ledger. A kill switch blocks all of it.
 - **Updates only from the official GitHub page.** Once a day MiniWireshark makes one request to `api.github.com` for the latest release of [darkckillerc4/MiniWireshark](https://github.com/darkckillerc4/MiniWireshark/releases). Nothing about you is sent, and it only ever points you to that GitHub page: other download sites may be fake. Turn it off in **Settings → Updates & Dependencies**.
-- **Secrets are dropped inside the parsers.** Mail logins, passwords and message bodies are never stored. A canary test checks reports, sessions, CSV files, logs, history and the clipboard for leaks.
+- **Secrets are dropped inside the parsers.** Mail logins, passwords and message bodies are kept out of reports, sessions, CSV files, logs, history and the clipboard, and a canary test checks that. The two raw-packet options (off unless you turn them on) save packets unchanged, so those files can contain secrets.
 - **Your data folder is private.** It is closed to other users, and administrator rights are asked for only when capture starts (Linux and macOS).
 - **Redaction.** Reports and exports can replace real names and addresses with documentation-range pseudonyms.
 - **Active scanning stays on your own subnet,** and Quiet Mode turns it off on networks you haven't trusted.
@@ -273,7 +273,7 @@ To uninstall, delete `miniwireshark.py`, the data folder and `miniwireshark_conf
 
 **Can it see what everyone on my network does?** Usually not. On Wi-Fi and most switches a computer sees mainly its own traffic and broadcasts. The vantage meter says what can be seen from where you sit.
 
-**Can it read my passwords or messages?** It drops them inside the decoders and does not store them.
+**Can it read my passwords or messages?** The decoders drop them, so they are not in reports, sessions or history. If you turn on one of the raw-packet options, the saved packets are unchanged and can contain them.
 
 **Do I need to be an administrator?** Only for live capture on some systems. Files, saved sessions and the demo open without it.
 
@@ -303,7 +303,7 @@ What to expect from `--self-test` on 5.3.4, measured on Linux under `xvfb-run`. 
 - On 3.8, 19 more tests are skipped: they need a Tk that can draw, and the 3.8 build we test with can't.
 - A few tests have tight time limits (see Known limits in the [changelog](CHANGELOG.md)). On a very busy machine one can fail; run it again alone with `--self-test NAME`. In some of our 3.8 runs, `call decoder fuzz` failed this way (one frame over its 50 ms limit) and then passed 3 times out of 3 alone.
 
-Continuous integration runs a syntax check and the self-test on every push and pull request (see [`.github/workflows/ci.yml`](.github/workflows/ci.yml)).
+Continuous integration runs a syntax check and the self-test on every pull request and every push to `main` (see [`.github/workflows/ci.yml`](.github/workflows/ci.yml)).
 
 ## Versions and downloads
 

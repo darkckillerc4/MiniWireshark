@@ -89,7 +89,7 @@ From 5.1.2 the compiled code is cached per Python version in the data folder. La
 - **Capture threads never parse.** They append to the ring buffer and go straight back to the socket, so a busy network can't starve them.
 - **One analysis worker** decodes and feeds the model.
 - **The GuiGate** is a re-entrant lock shared by the worker and the Tk thread. Every Tk callback takes it automatically, and the worker gives the window its turn often, so the window stays responsive.
-- **Full Power** adds a deep pass in worker processes (`--mw-worker`): every dissector, TCP reassembly, IP defragmentation and protocol exchanges.
+- **Full Power** adds a deep pass in worker processes (`--mw-worker`): every dissector (in a thread instead where that is faster), TCP reassembly, IP defragmentation and protocol exchanges.
 - **Slow work** (exports, history queries, session loads) runs as background jobs on one jobs thread (18c). A job never touches Tk; its result comes back through a queue.
 
 ## The models keep things apart
