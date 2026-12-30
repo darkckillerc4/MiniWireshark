@@ -3027,16 +3027,16 @@ class Window(QtWidgets.QMainWindow):
         """Modern. Beginner: ONE row (brand, Start/Stop, Search, What's
         this?, the mode, Settings, More). Advanced: the header row and the
         capture row under it, in three clusters (capture | session | view).
-        When the row does not fit, in this order: the product name goes,
-        then Help and Settings become their icons (named in the tooltip and
-        to a screen reader); Start/Stop, Search, the mode control and the
-        state line are never dropped. Legacy keeps its own two rows."""
+        When the row does not fit, in this order: "Help / About" says
+        "Help", then Help and Settings go into "Menu", then "What's this?" (both named there); the product name,
+        Start/Stop, Search, the mode control and the state line are never
+        dropped. Legacy keeps its own two rows."""
         if not hasattr(self, "capture_bar"):
             return
         one = self._merged_row()
         self._chrome_level = 0
         for one in ((True, False) if one else (False,)):
-            for level in range(4):
+            for level in range(3 if one else 5):      # "What's this?" takes a second row before it folds
                 self._chrome_level = level
                 self._fit_header()
                 self._fit_controls()
@@ -3066,6 +3066,17 @@ class Window(QtWidgets.QMainWindow):
         hl.activate()
         return max(hl.minimumSize().width(), self._one_row_need(one))
 
+    def _search_need(self):
+        """What the header keeps for Search: its whole hint from 1280 up (see _fit_placeholder), else SEARCH_MIN."""
+        if self.width() < 1280:
+            return self.SEARCH_MIN
+        self.search.ensurePolished()
+        return self.search.fontMetrics().horizontalAdvance(T("Search devices, sites, alerts")) + 52
+
+    def _bar_gap(self, one):
+        """Between the capture controls and Export; the one row under 1600 px has no air to spare."""
+        return 8 if one and self.width() < 1600 else 24
+
     def _one_row_need(self, one=True):
         """The width of the header (and, in the one row, the controls),
         every shown name whole."""
@@ -3081,12 +3092,12 @@ class Window(QtWidgets.QMainWindow):
                     w is self.hdr_subtitle:
                 continue
             w.ensurePolished()
-            ws.append(self.SEARCH_MIN if w is self.search else
+            ws.append(self._search_need() if w is self.search else
                       w.sizeHint().width())
         if one:
             self.session_box.ensurePolished()
             ws.append(self.session_box.sizeHint().width())
-            ws.append(self.cap_flow.line_width() + 24)
+            ws.append(self.cap_flow.line_width() + self._bar_gap(one))
         m = hl.contentsMargins()
         return sum(ws) + (len(ws) - 1) * hl.spacing() + m.left() + m.right()
 
@@ -3109,21 +3120,21 @@ class Window(QtWidgets.QMainWindow):
         # floor is SEARCH_MIN, and _place_chrome counted exactly that)
         if one:
             self.session_box.ensurePolished()
-            bar.setMinimumWidth(self.cap_flow.line_width() + 24 +
+            bar.setMinimumWidth(self.cap_flow.line_width() + self._bar_gap(one) +
                                 self.session_box.sizeHint().width() + 8)
         else:
             bar.setMinimumWidth(0)
         outer = bar.layout()
         outer.setAlignment(self.session_box, Qt.AlignVCenter)
         small = not one and self.width() < 960      # 880x560: the air between the groups gives way before the filter wraps
-        outer.setSpacing(8 if small else 24)
+        outer.setSpacing(8 if small else self._bar_gap(one))
         if small:      # where a wide mono face still wraps (Root, Phosphor), Export and Demo stand on the second row's line
             outer.setAlignment(self.session_box, Qt.AlignBottom)
         if not one:
             outer.setContentsMargins(*((8, 6, 8, 6) if small else (16, 6, 16, 6)))
         row_margins = (4, 0, 4, 0) if one else (8, 6, 8, 6) if small else (16, 6, 16, 6)
         self.header.layout().setContentsMargins(
-            *((12, 8, 16, 8) if one else (16, 8, 16, 8)))
+            *(((8, 8, 8, 8) if self.width() < 1600 else (12, 8, 16, 8)) if one else (16, 8, 16, 8)))
         if one == inside and getattr(self, "_header_form", None) == \
                 (self.style_name(), one):
             self._show_tagline(one)
@@ -3150,9 +3161,9 @@ class Window(QtWidgets.QMainWindow):
             w.setVisible(not beg)
         self.more_btn.setVisible(beg)
         sp = self.btn_help.sizePolicy()      # Beginner keeps Help's room: the search box does not move
-        sp.setRetainSizeWhenHidden(beg and self._chrome_level < 1 and not self._merged_row())      # the one row has no room to spare
+        sp.setRetainSizeWhenHidden(beg and self._chrome_level < 2 and not self._merged_row())      # the one row has no room to spare
         self.btn_help.setSizePolicy(sp)
-        self.btn_help.setVisible(not beg and self._chrome_level < 1)
+        self.btn_help.setVisible(not beg and self._chrome_level < 2)
         self.cap_sep.setVisible(not beg)
         if self.width() < 1366:      # the key hint of a wider window never squeezes the demo line after a resize (sizes-R4-10)
             self.key_hint.setVisible(False)
@@ -3167,10 +3178,16 @@ class Window(QtWidgets.QMainWindow):
         # Legacy at 1024 in French: the long "Start" word needs the room, or it drops to a row of its own and costs the page one
         # and in the smallest windows of every look (880x560 is 1366x768 at 150 %): the filter must not take a row of its own
         tight = self.width() < 960 or not self.style_name() and self.width() < 1100 and mw.CURRENT_LOCALE != "en"
-        self.cap_filter.setFixedWidth(240 if wide else (80 if self.width() < 960 else 96) if tight else 120)      # a filter expression needs room to be read
+        self.cap_filter.setFixedWidth(240 if wide else (72 if self.width() < 960 else 96) if tight else 120)      # a filter expression needs room to be read
         self._fit_capture_hints()
         QtCore.QTimer.singleShot(0, self._fit_capture_hints)      # again in the look's own face
-        self.iface_box.setMaximumWidth((120 if self.width() < 960 else 150) if tight else 16777215)
+        most = 120 if self.width() < 960 else 150
+        if tight:      # never a cut choice: room for the one shown ("Automatiqu" at 880, sizes-R5-06)
+            self.iface_box.ensurePolished()
+            said = T("Automatic") if self.iface_box.currentIndex() == 0 else self.iface_box.currentText()
+            most = max(most, self.iface_box.fontMetrics().horizontalAdvance(said) + 48)
+        self.iface_box.setMaximumWidth(most if tight else 16777215)
+        self.cap_flow._sp = 3 if self.width() < 960 else 8      # the smallest window: the air gives way before the filter wraps
         lead = getattr(self, "_lead", "")
         self.state_lead.setText(lead)
 
@@ -3207,7 +3224,7 @@ class Window(QtWidgets.QMainWindow):
         wide = self.width() >= 1180 and bool(self.style_name())  # Tk: none
         self.search_key.setVisible(False)       # Ctrl+K stays in the tooltip
         self._show_tagline(one)
-        self.hdr_title.setVisible(self._chrome_level < 2)
+        self.hdr_title.setVisible(True)      # ruled (sizes-R5-01, uns-C-R5-02): the product name is never hidden
         sk = self.shortcut_text("settings") or "Ctrl+,"
         legacy = not self.style_name()      # Tk's own words there
         help_t = T(str(mw.tr("btn_help")))
@@ -3223,10 +3240,10 @@ class Window(QtWidgets.QMainWindow):
         set_t = split_emoji(T(mw.tr("btn_settings")))[1]
         k = getattr(self, "shell_k", None)
         icons = False
-        ov = self._chrome_level >= 1 and bool(self.style_name())
+        ov = self._chrome_level >= 2 and bool(self.style_name())
         self.btn_overflow.setVisible(ov)
-        # "What's this?" never goes into a menu for a beginner, and for anyone else only when nothing else gives the room
-        keep_help = bool(getattr(self, "beginner_mode", False)) or self._chrome_level < 3
+        # "What's this?" folds before anything that names the app or runs it does
+        keep_help = self._chrome_level < 3
         self.btn_explain.setVisible(not ov or keep_help)
         self.btn_settings.setVisible(not ov)
         self.overflow_menu.clear()
@@ -3238,7 +3255,8 @@ class Window(QtWidgets.QMainWindow):
             ex.setChecked(self.explain_on())
             ex.toggled.connect(self.btn_explain.setChecked)
         self.overflow_menu.addAction(set_t, self.open_settings)
-        for b, text, icon in ((self.btn_help, help_t, "help"),
+        short_help = T("Help") if self._chrome_level == 1 and not legacy else help_t      # hal-A-R4-03: two doors stay, one word shorter
+        for b, text, icon in ((self.btn_help, short_help, "help"),
                               (self.btn_settings, set_t, "settings")):
             ic = pack_icon(icon, k["fg"], 18) if icons else None
             b.setText("" if ic is not None else text)
@@ -3346,6 +3364,22 @@ class Window(QtWidgets.QMainWindow):
                 getattr(self, "_placed_short", None) != (self.height() <= 800, self.height() < 680, self.height() < 600):
             self._placed_short = (self.height() <= 800, self.height() < 680, self.height() < 600)   # the rail's rows
             QtCore.QTimer.singleShot(0, self._place_nav)
+
+    def lay_out_now(self):
+        """The header, the tabs and every row placed at this size now, not on a later turn of the event loop: a first
+        frame painted before that showed the tabs' words piled at the top left, over the header."""
+        self.ensurePolished()
+        for w in self.findChildren(QtWidgets.QWidget):
+            w.ensurePolished()
+        self._place_chrome()
+        self._apply_margins()
+        self._place_nav()
+        for _ in range(4):      # outermost first: each pass gives the next level its size
+            for w in (self, *self.findChildren(QtWidgets.QWidget)):
+                lay = w.layout()
+                if lay is not None:
+                    lay.activate()
+        self._settle_layouts()
 
     def _settle_layouts(self):
         for _ in range(3):              # each pass lays out one more level
@@ -4012,11 +4046,11 @@ class Window(QtWidgets.QMainWindow):
             self._sync_folio()          # Studio's timecode runs
 
     def _idle_line(self):
-        """The status bar's words for a window that is not watching: 'Getting ready'
-        only before anything was ever read; after a Stop, that the last reading
+        """The status bar's words for a window that is not watching: what to
+        click before anything was ever read (nothing is "getting ready"); after a Stop, that the last reading
         is still on screen. They go the moment watching starts."""
-        picking = T("Getting ready — pick a network card and click Start "
-                    "watching.")
+        picking = T("Click Start watching to see your network live. To use "
+                    "another card, pick it above.")
         plain = T("Click Start watching to see your network live.")
         # a Beginner's window has no card picker to pick from
         ready = picking if self.card_group.isVisibleTo(self) else plain
@@ -4090,8 +4124,7 @@ class Window(QtWidgets.QMainWindow):
         return bool(mw.MODERN_STATE.get("on")) and not bool(
             self.config.get("appearance.high_contrast", False))
 
-    SWISS_LIST_W = 1232          # Swiss's device rows are measured to 1216 px: their name stays near its figure
-    SWISS_LISTS = ("devices", "remote", "websites", "connections", "alerts", "sources", "feed", "packets", "security")
+    SWISS_W = 1600      # ruled (imp-A-R5-04): ONE measure for every Swiss page, min(page width, 1600)
 
     def style_name(self):
         return mw.MODERN_STATE.get("style", "Sleek") if self.modern_on() \
@@ -4200,8 +4233,8 @@ class Window(QtWidgets.QMainWindow):
         self.sync_state()
         self._sync_msgs()
         self._sync_folio()
-        for name, tab in self.tabs.items():     # Swiss: one column for every list tab, so the right edge stays put (imp-A-R4-03)
-            tab.setMaximumWidth(self.SWISS_LIST_W if look == "Swiss" and name in self.SWISS_LISTS else 16777215)
+        for tab in self.tabs.values():     # Swiss: one column for every page, so the right edge stays put (imp-A-R4-03)
+            tab.setMaximumWidth(self.SWISS_W if look == "Swiss" else 16777215)
         for tab in self.tabs.values():          # colours drawn into rows
             fn = getattr(tab, "on_style", None)
             if fn is not None:
@@ -4448,6 +4481,8 @@ def shell_tokens(t, look):
     fg = g("text_fg", "#222222")
     dark = mw._hex_lum(bg) < 0.4
     accent = g("accent", "#2b6cb0")
+    if not look and accent.lower() == "#2b7de9":      # Classic Light's fills: white on it was 4.0:1 and some took black (a11y-R4-01, uns-C-R5-03)
+        accent = mw.ACCENT_BUTTON_BG
     card = g("card_bg", bg)
     field = g("text_bg", card)
     border = g("border", mix(bg, fg, 0.2))
@@ -5152,6 +5187,7 @@ def chrome_qss(k, look):
             border:0; font-weight:800; }}
         {H} QLineEdit#search {{ background:{bg}; color:{fg};
             border:1px solid {bg}; border-radius:0; }}
+        QWidget#toolbar QLabel#muted {{ color:{mix(k['muted'], fg, .2)}; }}
         {H} QPushButton:disabled, {H} QToolButton:disabled,
         {H} QPushButton#stop:disabled {{
             background:transparent; color:{mix(fg, bg, .45)};
@@ -6161,7 +6197,7 @@ def forms_qss(k, look):
         if mw.wcag_contrast(hint, field) >= 4.5:
             break
         hint = mix(muted, fg, i / 10)
-    out.append(f"QLineEdit {{ placeholder-text-color:{hint}; }}")
+    out.append(f"QLineEdit, QPlainTextEdit {{ placeholder-text-color:{hint}; }}")
     out.append(_demo_look(look, k, bg, fg, accent, mix))
     # a field's box is CONTROL_H high whatever borders its form draws
     bw = {"Signal / Voltage": 4, "Atlas": 1, "Scope": 0, "Root": 1,
@@ -6515,8 +6551,9 @@ def run(core, config, identity=None, action=None, argv=None,
         not os.environ.get("MW_QT_DEMO") and bool(win.style_name())   # no fade in Legacy
     if fade:
         win.setWindowOpacity(0.0)
+    win.lay_out_now()     # placed before it is shown: the first frame is clean (hal-C-R5-01)
     win.show()
-    win._place_nav()      # the tabs are in the first painted frame
+    win.lay_out_now()
     QtCore.QTimer.singleShot(0, win.focus_view)   # the same start focus
                                                   # in every look
 

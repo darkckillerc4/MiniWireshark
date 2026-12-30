@@ -830,6 +830,17 @@ def axis_gutter(D, st, least=56):
     return max(least, int(max(tw_(fmt_axis(v), f, True) for v in (D.top, D.top * .5, up_top))) + 10)
 
 
+def peak_at(D, x, y, w, mid, f):
+    """Where the chart's peak label goes: (dot x, dot y, label centre x, label top, label width, words). It sits on its dot, never
+    reaching higher than 9 px over the plot, where a section's head rule runs (imp-A-R5-02)."""
+    k = max(range(D.nb), key=lambda i: D.dn_mean[i])
+    bx, by = D.X(x, w, k), mid - min(D.dn_mean[k], D.top) * (mid - y) / D.top
+    lab = peak_words(D.dn_mean[k]); lw = tw_(lab, f, True)
+    lx = min(max(bx, x + lw / 2), x + w - lw / 2)
+    ly = by - 24 if by - 24 >= y - 9 else max(by - 19, y - 9)      # never under the dot: there it erased the drop it names (hal-A-R4-04)
+    return bx, by, lx, ly, lw, lab
+
+
 def mirror(p, r, D, t, dark, st, line=2.0, step=False, linear=False, fill=.22, band=False, grid=True, labels=True,
            ink=None, up_col=None, dn_col=None, f=None, legend_on=True, under=False, ticks=3, area_hatch=False, up_label=True, smooth=False, up_strip=False, legend_vals=True):
     """Download above zero, upload below, same scale, on the honest axis (fills in from the right).
@@ -857,10 +868,7 @@ def mirror(p, r, D, t, dark, st, line=2.0, step=False, linear=False, fill=.22, b
             fn_ = font(st, FLOOR); nw_ = tw_("no data before this", fn_) + 4; nh_ = QFontMetricsF(fn_).height()
             pk_ = None      # where the peak label will sit: the note keeps clear of it
             if D.max > D.top * 0.0 and labels:
-                k0_ = max(range(D.nb), key=lambda i: D.dn_mean[i])
-                bx0_, by0_ = D.X(x, w, k0_), mid - min(D.dn_mean[k0_], top) * ppb
-                lw0_ = tw_(peak_words(D.dn_mean[k0_]), f, True)
-                lx0_ = min(max(bx0_, x + lw0_ / 2), x + w - lw0_ / 2); ly0_ = by0_ - 24 if by0_ - 24 > y - 14 else by0_ - 19
+                _bx, _by, lx0_, ly0_, lw0_, _l = peak_at(D, x, y, w, mid, f)
                 pk_ = QRectF(lx0_ - lw0_ / 2 - 6, ly0_ - 4, lw0_ + 12, QFontMetricsF(f).height() + 8)
             for ny_ in (y + 4, mid - nh_ - 6, y + h / 2):
                 if pk_ is None or not pk_.intersects(QRectF(x + 6, ny_, nw_, nh_)):
@@ -907,10 +915,7 @@ def mirror(p, r, D, t, dark, st, line=2.0, step=False, linear=False, fill=.22, b
         else:
             cy_ = mid + 5
             if D.max > D.top * 0.0 and labels:      # the peak label may sit here (a low peak labels below its dot): then the note drops to the foot of the strip
-                k_ = max(range(D.nb), key=lambda i: D.dn_mean[i])
-                bx_, by_ = D.X(x, w, k_), mid - min(D.dn_mean[k_], top) * ppb
-                lw2_ = tw_(peak_words(D.dn_mean[k_]), f, True)
-                lx_ = min(max(bx_, x + lw2_ / 2), x + w - lw2_ / 2); ly_ = by_ - 24 if by_ - 24 > y - 14 else by_ - 19
+                _bx, _by, lx_, ly_, lw2_, _l = peak_at(D, x, y, w, mid, f)
                 pr_ = QRectF(lx_ - lw2_ / 2 - 3, ly_ - 1, lw2_ + 6, QFontMetricsF(f).height() + 2)
                 if pr_.intersects(QRectF(x + 4, cy_, ulw + 10, QFontMetricsF(fs_).height() + 2)):
                     cy_ = max(cy_, mid + lower - QFontMetricsF(fs_).height() - 4)
@@ -935,12 +940,7 @@ def mirror(p, r, D, t, dark, st, line=2.0, step=False, linear=False, fill=.22, b
     if legend_on and labels:
         legend(p, x, y - 32, (("Download", dn_col, False, fmt_rate(D.now_down) if legend_vals else ""), ("Upload", up_col, True, fmt_rate(D.now_up) if legend_vals else "")), f, t, st)
     if D.max > D.top * 0.0 and labels:  # peak: a dot ON the plotted line at its highest point, 1 px leader up to its label
-        k = max(range(D.nb), key=lambda i: D.dn_mean[i])
-        bx, by = D.X(x, w, k), mid - min(D.dn_mean[k], top) * ppb
-        lab = peak_words(D.dn_mean[k])
-        lw_ = tw_(lab, f, True)
-        lx = min(max(bx, x + lw_ / 2), x + w - lw_ / 2)      # the label sits right on its dot, never a long drop line
-        ly = by - 24 if by - 24 > y - 14 else by - 19       # never under the dot: there it erased the drop it names (hal-A-R4-04)
+        bx, by, lx, ly, lw_, lab = peak_at(D, x, y, w, mid, f)
         p.fillRect(QRectF(lx - lw_ / 2 - 3, ly - 1, lw_ + 6, QFontMetricsF(f).height() + 2), C(t["surf"], .85))
         text(p, lx, ly, lab, f, t["text"], "c", raw=True)
         vline(p, bx, ly + QFontMetricsF(f).height() + 1 if ly < by else by + 5, by - 5 if ly < by else ly - 1, t["text"], 1, .6)
@@ -1171,7 +1171,7 @@ def paint_sev(p, rect, sev, style, t, word=True, dark=False):
 
 
 # the height of each style's idle/empty picture: EmptyState reserves exactly this, so the picture never sits under its words
-EMPTY_ART_H = {"Root": 30, "Phosphor": 30, "Scope": 66, "Swiss": 132, "Atlas": 48, "Blueprint": 122}
+EMPTY_ART_H = {"Root": 30, "Phosphor": 30, "Scope": 66, "Swiss": 132, "Blueprint": 104, "": 0}
 
 
 def empty_art_height(style):
@@ -1179,51 +1179,78 @@ def empty_art_height(style):
 
 
 def _empty_art(p, cx, top, style, t):
-    """The picture alone, drawn inside top .. top + empty_art_height(style)."""
-    if style in ("Root", "Phosphor"):
-        if STATE.get("beginner"):      # no shell syntax for a beginner: each look's own waiting mark instead (hal-C-R4-02)
-            on = int(time.monotonic() * 2) % 2 == 0 or reduced_motion()
-            h_ = empty_art_height(style)
-            if style == "Root":      # an empty block cursor on a short prompt rule
-                hline(p, cx - 48, cx + 48, top + h_ - 8, t["muted"], 1)
-                box(p, (cx - 6, top + h_ - 32, 12, 20), t["muted"] if on else None, t["muted"], 1)
-            else:      # the loader's cells, not lit yet, and one blinking block
-                for k in range(12):
-                    box(p, (cx - 96 + k * 16, top + h_ - 26, 12, 16), t["accent"] if k == 0 and on else None, t["accent"] if k == 0 else t["border"], 1)
-            return
-        pre = {"Root": "$ watch --live", "Phosphor": "> WAITING_"}[style]
-        f = font(style, T18, True, role="mono"); x = cx - (tw_(pre, f, True) + 14) / 2
-        ink_ = t["muted"] if style == "Root" else t["accent"]      # Root's red is a problem or the main action: a waiting prompt is neither
-        text(p, x, top + 2, pre, f, ink_, raw=True)
-        if int(time.monotonic() * 2) % 2 == 0 or reduced_motion():
-            p.fillRect(QRectF(x + tw_(pre, f, True) + 4, top + 4, 10, 20), C(ink_))
+    """The picture alone, drawn inside top .. top + empty_art_height(style): each look's own dashboard with nothing in it, so it
+    says something and cannot be taken for a missing font, a stray rule or a failed load. Legacy has none."""
+    if not style:
+        return
+    if style == "Root":      # a prompt and its block cursor
+        f = font(style, T18, True, role="mono")
+        x = cx - (tw_("> ", f, True) + 11) / 2
+        text(p, x, top + 3, "> ", f, t["muted"], raw=True)      # Root's red is a problem or the main action: a prompt is neither
+        p.fillRect(QRectF(x + tw_("> ", f, True), top + 5, 11, 20), C(t["muted"]))
+    elif style == "Phosphor":      # the loader's cells, dim and solid: none hollow (hollow ones read as a missing font)
+        for k in range(12):
+            box(p, (cx - 96 + k * 16, top + 7, 12, 16), t["accent"], a=1 if k == 0 else .32)
     elif style == "Scope":      # a flat trace: nothing has arrived yet
         box(p, (cx - 160, top + 1, 320, 64), None, t["border"], 1)
         for k in range(1, 8):
             vline(p, cx - 160 + k * 40, top + 1, top + 65, t["muted"], 1, .25, [1, 4])
         hline(p, cx - 160, cx + 160, top + 33, t["accent"], 2)
-    elif style == "Swiss":      # an empty ledger: rules, and no numeral (a big "0" read as "0 problems")
-        for k in range(3):
-            hline(p, cx - 160, cx + 160, top + 40 + k * 32, t["text"], 1, .35)
-        hline(p, cx - 160, cx + 160, top + 8, t["text"], 2)
-        box(p, (cx - 40, top + 118, 80, 8), t["text"])      # black: red means danger or an open alert
-    elif style == "Atlas":
-        hline(p, cx - 120, cx + 120, top + 2, t["text"], 1); hline(p, cx - 120, cx + 120, top + 6, t["text"], 1)
-    elif style == "Blueprint":
-        box(p, (cx - 28, top + 44, 56, 34), None, t["text"], 1.5)      # the router, and blank balloons for the devices to come
-        for dx, dy in ((-150, -30), (-150, 36), (150, -30), (150, 36)):
-            x, y = cx + dx, top + 61 + dy
-            p.setPen(pen(t["muted"], 1, [6, 4])); p.drawLine(QPointF(cx + (28 if dx > 0 else -28), top + 61), QPointF(x - (16 if dx > 0 else -16), y))
-            p.setBrush(Qt.NoBrush); p.setPen(pen(t["text"], 1)); p.drawEllipse(QPointF(x, y), 16, 16)
-    elif style == "Sleek":          # the Dashboard's ring, with nothing in it yet
-        p.setBrush(Qt.NoBrush)
-        p.setPen(pen(t["border"], 10, a=1)); p.drawEllipse(QPointF(cx, top + 32), 26, 26)
-        p.setPen(pen(t["muted"], 1)); p.drawEllipse(QPointF(cx, top + 32), 31, 31); p.drawEllipse(QPointF(cx, top + 32), 21, 21)
-    elif style in ("Signal", "Signal / Voltage"):   # one departure-board row, every flap blank
+    elif style == "Swiss":      # one large light nought over one black rule
+        f = font(style, 112, role="display"); f.setWeight(QFont.Light)
+        text(p, cx, top + 62 - QFontMetricsF(f).capHeight() / 2 - (QFontMetricsF(f).ascent() - QFontMetricsF(f).capHeight()), "0", f,
+             t["text"], "c", raw=True)
+        hline(p, cx - 160, cx + 160, top + 126, t["text"], 3)
+    elif style == "Atlas":      # a blank map plate: double frame, faint graticule, the router's mark
+        w_, h_ = 208, 62
+        x0, y0 = cx - w_ / 2, top + 1
+        box(p, (x0, y0, w_, h_), t["surf"], t["text"], 1.2)
+        box(p, (x0 + 4, y0 + 4, w_ - 8, h_ - 8), None, t["muted"], 1)
+        for k in range(1, 6):
+            vline(p, x0 + 4 + k * 33.3, y0 + 4, y0 + h_ - 4, t["muted"], 1, .3)
+        for k in (1, 2):
+            hline(p, x0 + 4, x0 + w_ - 4, y0 + 4 + k * 18, t["muted"], 1, .3)
+        p.setBrush(C(t["surf"])); p.setPen(pen(t["text"], 1.5)); p.drawEllipse(QPointF(cx, y0 + h_ / 2), 8, 8)
+        dot(p, cx, y0 + h_ / 2, 3, t["text"])
+    elif style == "Blueprint":      # the router box, drawn and dimensioned
+        x0, y0, w_, h_ = cx - 80, top + 34, 160, 42
+        box(p, (x0, y0, w_, h_), None, t["text"], 1.5)
+        for x in (x0 + 16, x0 + w_ - 16):      # two aerials
+            vline(p, x, top + 6, y0, t["text"], 1.5)
+        for k in range(4):      # its ports
+            box(p, (x0 + 40 + k * 22, y0 + 20, 14, 11), None, t["text"], 1)
+        yd, xd = y0 + h_ + 18, x0 + w_ + 22      # the dimension lines: width below, height at the side
+        for x in (x0, x0 + w_):
+            vline(p, x, y0 + h_ + 4, yd + 5, t["muted"], 1)
+        hline(p, x0, x0 + w_, yd, t["muted"], 1)
+        for y in (y0, y0 + h_):
+            hline(p, x0 + w_ + 4, xd + 5, y, t["muted"], 1)
+        vline(p, xd, y0, y0 + h_, t["muted"], 1)
+        for x, y in ((x0, yd), (x0 + w_, yd), (xd, y0), (xd, y0 + h_)):
+            p.setPen(pen(t["muted"], 1.5)); p.drawLine(QPointF(x - 3, y + 3), QPointF(x + 3, y - 3))
+    elif style == "Sleek":          # the Dashboard's dial at rest: scale ticks, the needle at zero
+        cy, rad = top + 34, 31
+        p.setBrush(Qt.NoBrush); p.setPen(pen(t["border"], 6))
+        p.drawArc(QRectF(cx - rad, cy - rad, rad * 2, rad * 2), 225 * 16, -270 * 16)
+        for k in range(11):
+            a_ = math.radians(225 - 27 * k)
+            r0 = rad - (11 if k % 5 == 0 else 8)
+            p.setPen(pen(t["muted"], 1.5 if k % 5 == 0 else 1))
+            p.drawLine(QPointF(cx + math.cos(a_) * r0, cy - math.sin(a_) * r0),
+                       QPointF(cx + math.cos(a_) * (rad - 5), cy - math.sin(a_) * (rad - 5)))
+        a_ = math.radians(225)
+        p.setPen(pen(t["text"], 2.5)); p.drawLine(QPointF(cx, cy), QPointF(cx + math.cos(a_) * (rad - 4), cy - math.sin(a_) * (rad - 4)))
+        dot(p, cx, cy, 4, t["text"])
+    elif style in ("Signal", "Signal / Voltage"):   # one departure-board row that spells the word, on solid flaps
+        word = T_("WAITING").upper()[:12]
+        lead = (12 - len(word)) // 2
+        f = font(style, 26, True, role="mono")
         for k in range(12):
             x = cx - 198 + k * 33
-            box(p, (x, top + 10, 30, 44), t["surf"], t["muted"], 1, radius=2)
-            hline(p, x + 1, x + 29, top + 32, t["muted"], 1)
+            box(p, (x, top + 10, 30, 44), t["border"], radius=2)
+            hline(p, x, x + 30, top + 32, t["bg"], 1)
+            if lead <= k < lead + len(word) and word[k - lead] != " ":
+                text(p, x + 15, top + 32 - QFontMetricsF(f).height() / 2, word[k - lead], f, t["text"], "c", raw=True)
     elif style == "Fiber":          # the hub, its fibres unlit
         hub = QPointF(cx, top + 32)
         for dx, dy in ((-170, -24), (-170, 24), (170, -24), (170, 24)):
@@ -1231,18 +1258,16 @@ def _empty_art(p, cx, top, style, t):
             p.setBrush(Qt.NoBrush); p.setPen(pen(t["muted"], 1.5, [2, 4])); p.drawPath(path)
             p.setPen(pen(t["muted"], 1.5)); p.drawEllipse(QPointF(cx + dx, top + 32 + dy), 4, 4)
         p.setBrush(C(t["surf"])); p.setPen(pen(t["muted"], 2)); p.drawEllipse(hub, 11, 11)
-    elif style == "Studio":         # a level meter: two rows of lamps in a bezel over its scale, the first few lit
+    elif style == "Studio":         # a level meter at rest: every segment unlit, one dim power lamp
         box(p, (cx - 176, top, 352, 63), t["surf"], t["border"], 1, radius=4)
         for row in range(2):      # no "L"/"R": nothing in a network is left or right (hal-B-R3-03)
             y = top + 10 + row * 18
             for k in range(28):      # filled, never outlines: hollow 9 x 18 boxes read as a font that failed
-                box(p, (cx - 167 + k * 12, y, 9, 12), t["muted"] if k < 4 else t["border"], radius=1)
+                box(p, (cx - 167 + k * 12, y, 9, 12), t["border"], radius=1)
         for k in range(8):
             x = cx - 167 + k * 48
             vline(p, x, top + 50, top + (58 if k % 7 == 0 else 55), t["muted"], 1)
-    else:
-        hline(p, cx - 180, cx + 180, top + 62, t["muted"], 1.5, .6, [6, 5])
-        vline(p, cx - 180, top + 2, top + 62, t["muted"], 1, .5)
+        dot(p, cx, top + 54, 3.5, t["good"], a=.6)
 
 
 def paint_empty(p, rect, style, t, kind, title, body, words=True):
@@ -1447,6 +1472,7 @@ def signal(p, D, t, dark, st, w, h):
         text(p, hx, ty + 34 + i * 20, ln, font(st, T14), ink, raw=True)
     yy += max(fm.height() + 6, ty - yy + 34 + len(lines) * 20 + 10)     # the rule clears the last line of text
     hline(p, m, w - m, yy, acc, 2); yy += 18
+    rowh = 44
     least = 2      # board rows in the first view; one, when a banner leaves no room for two
     if narrow:      # a short window: the traffic is a strip ABOVE the board, so it is in the first view
         cx_, cw = m, w - 2 * m
@@ -1455,12 +1481,12 @@ def signal(p, D, t, dark, st, w, h):
         text(p, cx_ + cw, yy, D.span_label(), font(st, T12), t["muted"], "r", raw=True)
         hline(p, cx_, cx_ + cw, yy + 22, ink, 2)
         sh, vh_ = SIGNAL_STRIP, STATE.get("vh") or 0
-        two = 30 + 2 * 44 + 26      # the board's head, two devices and the "more" line
         if vh_ and yy + 70 + sh + 188 > vh_:      # three board rows do not end above the fold
-            for n_ in (2, 1):                       # two do, or one, over a lower strip: a first screen without one device says too little
-                room_ = vh_ - yy - 70 - two + (2 - n_) * 44
+            # two devices do (their type lines given up if need be: a long reason line took the second row), or one
+            for n_, rh_ in ((2, 44), (2, 32), (1, 44)):
+                room_ = vh_ - yy - 70 - (30 + n_ * rh_ + 26)
                 if room_ >= 72:
-                    sh, least = min(sh, int(room_)), n_
+                    sh, least, rowh = min(sh, int(room_)), n_, rh_
                     break
             else:                                   # not even one: the chart takes the room left there
                 sh = max(sh, min(200, int(vh_ - yy - 70)))
@@ -1473,7 +1499,6 @@ def signal(p, D, t, dark, st, w, h):
         bx, bw = m, w - 2 * m
     else:
         bw = int((w - 2 * m) * .56); bx = m; cx_ = m + bw + 32; cw = w - m - cx_
-    rowh = 44
     cols = (("Device", bx + 12), ("State", bx + int(bw * .52)), ("Download", bx + int(bw * .80)), ("Upload", bx + bw))
     quiet = any(d["state"] != "ACTIVE" for d in D.busy()[:8])      # "active" on every row says nothing: the column shows only what differs
     for lab, x in cols:
@@ -1494,11 +1519,12 @@ def signal(p, D, t, dark, st, w, h):
     for i, d in enumerate(D.busy()[:nrows]):
         ry = yy + 30 + i * rowh
         if i % 2 == 0: box(p, (bx, ry - 4, bw, rowh), t["surf"])
-        text(p, bx + 12, ry + (2 if _sub_word(d) else 6), fit(d["name"], fr, int(bw * .5) - 20), fr, ink, raw=True)      # one line: on the figures' line
-        if _sub_word(d):
+        sub = _sub_word(d) if rowh == 44 else ""
+        text(p, bx + 12, ry + (2 if sub else 6 if rowh == 44 else 2), fit(d["name"], fr, int(bw * .5) - 20), fr, ink, raw=True)      # one line: on the figures' line
+        if sub:
             text(p, bx + 12, ry + 21, _sub_word(d), font(st, FLOOR), t["muted"], raw=True)
         if d.get("unnamed"):
-            text(p, bx + 12 + tw_(d["name"], fr, True) + 8, ry + (4 if _sub_word(d) else 8), "New", font(st, FLOOR, True), t["warn"])
+            text(p, bx + 12 + tw_(d["name"], fr, True) + 8, ry + (4 if sub or rowh < 44 else 8), "New", font(st, FLOOR, True), t["warn"])
         if d["state"] != "ACTIVE":
             text(p, bx + int(bw * .52), ry + 6, "idle" if D.live else "last seen", fv, t["muted"])
         text(p, bx + int(bw * .80), ry + 6, fmt_size(d["down"]), fv, ink, "r", raw=True)
@@ -1525,7 +1551,7 @@ def signal(p, D, t, dark, st, w, h):
             stat(p, cx_ + i * (cw / 3), ky, lab, val.split(" ")[0], " ".join(val.split(" ")[1:]), st, t, 24)
     # a tall window: the room under the board and the chart shows what the traffic is made of
     py = max(yy + 30 + nrows * rowh + 24, ky + 52) + 32
-    rows = D.protocols[:int((min(h, vh_ or h) - py - 44) // 32)]
+    rows = D.protocols[:max(0, int((min(h, vh_ or h) - py - 44) // 32))]      # never a negative slice: it drew the heading with no room (uns-A-R5-01)
     if len(rows) >= 3:
         text(p, m, py, "Kinds of traffic" if STATE.get("beginner") else "Protocols", font(st, T14, True), ink)
         hline(p, m, w - m, py + 22, ink, 2)
@@ -1585,7 +1611,7 @@ def atlas(p, D, t, dark, st, w, h):
     dev_h = 24 + 44 + 3 * 34        # narrow: the Devices plate
     if narrow:
         ph = max(270, fill)
-        for hd, least in ((dev_h, 210), (dev_h - 34, 210), (dev_h - 34, 160)):      # a short window: the traffic plate gives up height so that devices are on the first screen
+        for hd, least in ((dev_h, 210), (dev_h - 34, 210), (dev_h - 34, 160), (dev_h - 34, 140)):      # a short window: the traffic plate gives up height so that devices are on the first screen
             if vh and least <= vh - y - g - hd - 6 < ph:
                 ph, dev_h = int(vh - y - g - hd - 6), hd
                 break
@@ -1607,8 +1633,11 @@ def atlas(p, D, t, dark, st, w, h):
     gy = p1[1] + (56 if squat else 84); gh = p1[3] - (56 + 36 if squat else 84 + 56)
     mid_est = mirror(p, (px, gy, pw_, gh), D, t, dark, st, line=1.75, fill=0, f=sans(T12), up_strip=True, legend_vals=False, legend_on=not squat)      # the figures are in the plate's head
     # engraving: hatch under the trace only where data exists
-    for k in range(1, 10):   # graticule ticks outside the neatline
-        vline(p, px + pw_ * k / 10, gy - 4, gy, ink, 1, .5)
+    _bx, _by, lx_, ly_, lw_, _l = peak_at(D, px, gy, pw_, mid_est, sans(T12))
+    for k in range(1, 10):   # graticule ticks outside the neatline, none through the peak label (dvz-A-R5-04)
+        x_ = px + pw_ * k / 10
+        if not (D.max > 0 and abs(x_ - lx_) < lw_ / 2 + 6 and ly_ < gy + 1):
+            vline(p, x_, gy - 4, gy, ink, 1, .5)
     pts = [(D.X(px, pw_, i), mid_est - min(v, D.top) * (mid_est - gy) / D.top) for i, v in enumerate(D.dn_mean)]
     p.save(); p.setClipPath(close_to(trace(pts, D, D.sw(pw_), linear=False), mid_est), Qt.IntersectClip); p.setBrush(QBrush(C(t["s1"], .35), Qt.BDiagPattern)); p.setPen(Qt.NoPen)
     p.drawRect(QRectF(px, gy, pw_, mid_est - gy)); p.restore()
@@ -1705,6 +1734,9 @@ def _gauge(p, cx, cy, r, frac, label, value, unit, st, t, peak=None, col=None, t
 
 
 def scope(p, D, t, dark, st, w, h):
+    if STATE.get("beginner"):      # usr-beg-R5-02: a Beginner's dial (and its trace) reaches the busiest second: nothing is "off scale"
+        D.top = max(D.top, nice_top(max(D.max, 1)))
+    peak_word = T_("Busiest: %s") if STATE.get("beginner") else T_("peak %s")
     m = _gm(w); narrow = w < 1100; mono = lambda px, b=False: font(st, px, b, role="mono")
     y = m
     status_mark(p, m + 6, y + 12, 14, st, D.level, t, tone_of(D, t))
@@ -1762,12 +1794,14 @@ def scope(p, D, t, dark, st, w, h):
                 lab = "Traffic"      # "Trafic comparé à d'habitude  Habituel" is wider than its column: the value says the comparison
             nw_ = text(p, x0, iy, T_(lab), font(st, T12, True, role="mono"), cl, raw=True)
             vw_ = text(p, x0 + nw_ + 10, iy - 2, "%s %s" % (v_, u_), num_font(st, T14, True, role="mono"), t["text"], raw=True)
-            peak_ = T_("peak %s") % fmt_rate(D.max) + (", " + T_("off scale") if D.max > mx else "") if k == 0 and D.max else ""      # never pinned past the bar's end unmarked
+            peak_ = peak_word % fmt_rate(D.max) + (", " + T_("off scale") if D.max > mx else "") if k == 0 and D.max else ""      # never pinned past the bar's end unmarked
             if peak_ and nw_ + 10 + vw_ + 8 + tw_(peak_, font(st, FLOOR, role="mono"), True) <= cw_ - 20:      # at the far end of the download bar, when it fits there
                 text(p, x0 + cw_ - 20, iy, peak_, font(st, FLOOR, role="mono"), t["muted"], "r", raw=True)
                 peak_ = ""
             if idle: p.setOpacity(.42)
             box(p, (x0, iy + 22, cw_ - 20, 6), t["border"])
+            if k == 2 and STATE.get("beginner"):      # the stretch the word "as usual" covers, as the dials draw it (dvz-B-R5-03)
+                box(p, (x0 + (cw_ - 20) * USUAL_BAND[0], iy + 19, (cw_ - 20) * (USUAL_BAND[1] - USUAL_BAND[0]), 12), t["muted"], a=.45)
             bw_ = (cw_ - 20) * max(0.01, min(val / mx if mx else 0, 1)) if not (k == 2 and STATE.get("beginner")) else 0
             box(p, (x0, iy + 22, bw_, 6), None if idle else cl, cl if idle else None)
             if k == 2 and STATE.get("beginner"):      # against the usual: the bar's middle, marked and named (dvz-B-R3-06)
@@ -1786,7 +1820,7 @@ def scope(p, D, t, dark, st, w, h):
             pk = val
         frac_ = val / mx if mx else 0
         mark_ = min(pk / mx, 1) if pk else None
-        said_ = (T_("peak %s") % fmt_rate(D.max) + (", " + T_("off scale") if D.max > mx else "")) if k == 0 and D.max else None
+        said_ = (peak_word % fmt_rate(D.max) + (", " + T_("off scale") if D.max > mx else "")) if k == 0 and D.max else None
         if k == 2 and STATE.get("beginner"):      # against the usual, which is the middle of this dial
             frac_, mark_, said_ = pk_level(D), .5, T_("usual")
         _gauge(p, ix + off_ + cw_ / 2, iy + gr + 24, gr if k == 0 else gr / lead, 0 if idle else frac_, T_(lab), v_, u_, st, t, peak=mark_, col=t["s1"] if k == 0 else t["s2"] if k == 1 else t["text"],
@@ -1800,14 +1834,17 @@ def scope(p, D, t, dark, st, w, h):
     # trace strip: kept small, the graticule is the point
     rem = inner.y() + ih - iy
     show_dev = not wide_short
+    named2 = False      # the short form: two names and the count of the rest, over a lower trace
     if narrow and vh_:
         show_dev = rem - 26 - 56 >= (140 if short else 96)          # the three busiest devices only when the trace keeps a decent height
-        th = max(70, rem - 30 - (56 if show_dev else 0))
+        if not show_dev and len(D.devices) > 2 and rem - 30 - 46 >= 56:      # the first screen names who is using the network (round 11)
+            show_dev = named2 = True
+        th = max(56 if named2 else 70, rem - 30 - ((46 if named2 else 74 if len(D.devices) > 3 else 56) if show_dev else 0))
     else:
-        th = max(100 if wide_short else 110, ih - (iy - inner.y()) - (100 if show_dev else 26)) if not narrow else 100
+        th = max(100 if wide_short else 110, ih - (iy - inner.y()) - (118 if show_dev else 26)) if not narrow else 100
     over_ = (iy + th + 24) - (inner.y() + ih)      # the caption line under the chart must sit inside the frame (fr is longer)
     if over_ > 0:
-        th = max(80, th - over_)
+        th = max(56 if named2 else 80, th - over_)
     box(p, (ix, iy, iw, th), t["screen"], t["border"], 1)
     for i in range(1, 10): vline(p, ix + iw * i / 10, iy, iy + th, t["text"], 1, .30, [1, 4])
     hline(p, ix, ix + iw, iy + th / 2, t["text"], 1, .45); vline(p, ix + iw / 2, iy, iy + th, t["text"], 1, .45)
@@ -1852,7 +1889,13 @@ def scope(p, D, t, dark, st, w, h):
     # busiest devices in three columns
     ly = iy + th + 34
     cwid = iw / 3
-    for i, d in enumerate(D.busy()[:3] if show_dev else []):
+    shown = D.busy()[:2 if named2 else 3] if show_dev else []
+    if named2:      # the third column counts the rest
+        more_line(p, ix + 2 * cwid, ly, 2, D, st, t)
+    elif show_dev and len(D.devices) > len(shown):      # said what these names are (uns-B-R5-06)
+        text(p, ix, ly, T_("Busiest devices (%d of %d)") % (len(shown), len(D.devices)), font(st, FLOOR, role="mono"), t["muted"], raw=True)
+        ly += 18
+    for i, d in enumerate(shown):
         x0 = ix + i * cwid
         text(p, x0, ly, fit(d["name"], mono(T14, True), cwid - 24), mono(T14, True), t["text"], raw=True)
         text(p, x0, ly + 20, "  ·  ".join(filter(None, (fmt_size(d["up"] + d["down"]), _sub_word(d), T_("New") if d.get("unnamed") else ""))),      # the figure under its own name
@@ -2027,9 +2070,31 @@ def _blueprint(p, D, t, dark, st, w, h):
     top = yy + 10
     # plot, title block, schedule band
     band_h = 40 + 3 * 28 + 16 if not narrow else 0
+    short = narrow and 0 < (STATE.get("vh") or 0) < 600
+    cells = (("Download now", fmt_rate(D.now_down)), ("Upload now", fmt_rate(D.now_up)), ("Devices", str(len(D.devices))), ("Busiest second", fmt_rate(D.max)))
+    if short:
+        # fed-B-R5-02: a short window answers first: the speeds and who is using the network, then the drawing
+        box(p, (ix, top, iw, 48), t["bg"], ink, 2)
+        for k_, (lab, val) in enumerate(cells):
+            x = ix + iw * k_ / 4
+            if k_: vline(p, x, top, top + 48, ink)
+            text(p, x + 14, top + 5, lab, font(st, T12), t["muted"]); text(p, x + 14, top + 23, val, num_font(st, 14, True, role="mono"), ink, raw=True)
+        rec((ix, top, iw, 48), True)
+        by_ = top + 56
+        label(ix, by_, "Devices", head)
+        devs = D.busy()[:2]
+        cw_ = (iw - 16) / 2
+        for k_, d in enumerate(devs):
+            x = ix + k_ * (cw_ + 16)
+            box(p, (x, by_ + 26, cw_, 30), t["bg"], ink, 1)
+            text(p, x + 12, by_ + 32, fit(d["name"], body, cw_ - 130), body, ink, raw=True)
+            text(p, x + cw_ - 16, by_ + 32, fmt_size(d["up"] + d["down"]), num_font(st, T14, role="mono"), ink, "r", raw=True)
+        more_line(p, ix, by_ + 62, len(devs), D, st, t)
+        rec((ix, by_ - 4, iw, 84), True)
+        top = by_ + 86
     if narrow:
         gx, gw = ix + 70, iw - 90; gy = top + 40
-        gh = 132 if 0 < (STATE.get("vh") or 0) < 600 else 220      # a short window: the title block stays in the first view
+        gh = 132 if short else 220
     else:
         gw = int(iw * .60); gx = ix + 70; gy = top + 40
         vh_ = STATE.get("vh") or 0
@@ -2067,6 +2132,10 @@ def _blueprint(p, D, t, dark, st, w, h):
     for ax, sg in ((gx, 1), (gx + gw - 70, -1)):
         a = QPainterPath(); a.moveTo(ax, dy); a.lineTo(ax + 10 * sg, dy - 4); a.lineTo(ax + 10 * sg, dy + 4); a.closeSubpath(); p.fillPath(a, C(ink))
     label(gx + (gw - 70) / 2, dy - 10, fmt_duration(D.axis_s), mono, ink, "c")
+    if short:
+        rec((ix, top - 4, iw, dy + 36 - top), True)      # the plot whole or under the fold, never through a scale figure
+        text(p, sx0 + sw0 - 6, sy0 + sh0 + 8, D.folio or "", mono, t["muted"], "r", raw=True)
+        return
     # title block
     if narrow:
         tx, ty, tw_b, th_b = ix, dy + 42, iw, 100
@@ -2075,9 +2144,8 @@ def _blueprint(p, D, t, dark, st, w, h):
     box(p, (tx, ty, tw_b, th_b), t["bg"], ink, 2)
     if narrow: rec((ix, top - 4, iw, dy + 36 - top), True); rec((tx, ty - 6, tw_b, th_b + 6), True)      # the plot, then the title block
     half = tw_b / 2; hline(p, tx, tx + tw_b, ty + th_b / 2, ink); vline(p, tx + half, ty, ty + th_b, ink)
-    cells = (("Download now", fmt_rate(D.now_down), tx + 14, ty + 8), ("Upload now", fmt_rate(D.now_up), tx + half + 14, ty + 8),
-             ("Devices", str(len(D.devices)), tx + 14, ty + th_b / 2 + 8), ("Busiest second", fmt_rate(D.max), tx + half + 14, ty + th_b / 2 + 8))
-    for lab, val, x, y_ in cells:
+    at_ = ((tx + 14, ty + 8), (tx + half + 14, ty + 8), (tx + 14, ty + th_b / 2 + 8), (tx + half + 14, ty + th_b / 2 + 8))
+    for (lab, val), (x, y_) in zip(cells, at_):
         text(p, x, y_, lab, font(st, T12), t["muted"]); text(p, x, y_ + 18, val, num_font(st, 18 if not narrow else 14, True, role="mono"), ink, raw=True)
     if not narrow:
         py_ = ty + th_b + 16
@@ -2177,6 +2245,8 @@ def studio(p, D, t, dark, st, w, h):
         lev[k] = cur; return cur
     hi = nice(max(D.max, D.up_peak, 1000))
     pos = lambda b: max(0.0, min(1.0, math.log10(max(b, 100) / 100.0) / math.log10(max(hi / 100.0, 10))))
+    if STATE.get("beginner"):      # imp-B-R5-04: a Beginner reads a dial as linear, so it is one (the top holds the busiest second)
+        pos = lambda b: max(0.0, min(1.0, b / float(hi)))
     tall = not narrow and (STATE.get("vh") or 0) >= 1000      # 2560x1440: a taller desk, bigger needles, wider rows
     ph = (380 if tall else 260) if not narrow else 190
     bridge = (m, y, w - 2 * m, ph)
@@ -2318,6 +2388,13 @@ def swiss(p, D, t, dark, st, w, h):
         text(p, x1, y, fmt_rate(now) if i < 2 else pk_stat(D)[1], num_font(st, T14), ink, "r", raw=True)
         pts = [(D.X(x0, x1 - x0, k), y + 28 + sh_ - min(vv, sc) / sc * sh_) for k, vv in enumerate(vals)]
         p.strokePath(trace(pts, D, D.sw(x1 - x0), linear=True), pen(ink, lw, DASH if dsh else None)); hline(p, x0, x1, y + 28 + sh_, ink, 2)
+        if i == 2 and STATE.get("beginner") and D.pk_mean:      # "as usual" against what: the usual value, drawn and named (dvz-A-R5-01)
+            yu = y + 28 + sh_ - min(sorted(D.pk_mean)[len(D.pk_mean) // 2], sc) / sc * sh_
+            hline(p, x0, x1, yu, ink, 1, .7, [4, 3])
+            fu_ = font(st, T12); wu_ = tw_("usual", fu_) + 6; hu_ = QFontMetricsF(fu_).height()
+            ty_ = yu - hu_ - 1 if yu - hu_ - 1 >= y + 18 else yu + 2
+            p.fillRect(QRectF(x1 - wu_, ty_, wu_, hu_), C(t["bg"]))
+            text(p, x1, ty_, "usual", fu_, ink, "r")
         hover_plot(p, D, t, st, (x0, y + 28, x1 - x0, sh_), [(lab, vals, (fmt_rate if i < 2 else (lambda v: str(int(v)))), ink, y + 28 + sh_, sh_ / sc)])
         f12 = font(st, T12); sl_ = D.span_label()
         text(p, x0, y + 34 + sh_, sl_, f12, t["muted"])
@@ -2433,7 +2510,7 @@ def root(p, D, t, dark, st, w, h):
     if D.warn and D.head_n <= 1 and tw_(L_(line, D.warn[0]["text"]), hf, True) <= R_ - mx_ - 24:
         line = L_(line, D.warn[0]["text"])
     elif D.warn or (D.level in ("warn", "danger") and D.detail()):
-        items = wrap(D.detail(), f, cwid - 24 - 3 * ch, 1 if short else 2)
+        items = wrap(D.detail(), f, cwid - 24 - 3 * ch, 2)      # whole: a finding cut with "…" hides what it is (sizes-R5-07)
     nshow = len(line) if reduced_motion() else min(len(line), int(elt / min(.025, .5 / max(len(line), 1))))   # typed in half a second at most
     text(p, L, TOP - 4, mark_, hf, mcol, raw=True)
     text(p, mx_, TOP - 4, fit(line[:nshow], hf, R_ - mx_ - 24) + (cursor if nshow >= len(line) and not D.warn else ""), hf, ink, raw=True)      # no blinking caret on a headline that names a problem
@@ -2469,7 +2546,10 @@ def root(p, D, t, dark, st, w, h):
     cnt_line = ("%d %s, %d %s   %s" % (len(D.devices), T_("devices"), act, D.act_word(), D.things_txt())) if beg else \
         ("%d %s, %d %s   %s %s   %s %s" % (len(D.devices), T_("devices"), act, D.act_word(), T_("alerts"), D.alert_txt,
                                           T_("window"), fmt_duration(D.axis_s)))      # the scale: on the meter and the axis, not a third time
-    text(p, L, sy2, cnt_line + ("" if D.live else "   [" + D.stale + "]"), f, dim, raw=True)
+    if short and (STATE.get("vh") or 0) - 6 - (sy2 + 28) < _ROOT_COMPACT:
+        sy2 -= 20      # the minimum window under a two-line head: the count line gives way, or the graph leaves the screen
+    else:
+        text(p, L, sy2, cnt_line + ("" if D.live else "   [" + D.stale + "]"), f, dim, raw=True)
     hline(p, L, R_, sy2 + (21 if short else 24), t["border"], 1, dash=[2, 3])
     PY = sy2 + (28 if short else 36)
     foot = 56 if narrow else 22      # wide: the panels run down to the buttons, no empty band above them
@@ -2477,7 +2557,14 @@ def root(p, D, t, dark, st, w, h):
     if narrow:
         fl = cwid; hb = 200
         ha = _root_ha(PY)
-        tr_ = (L, PY, cwid, ha); dv = (L, PY + ha + gap, cwid, 240); ev = (L, PY + ha + 240 + 2 * gap, cwid, 200); pr_ = (L, PY + ha + 440 + 3 * gap, cwid, 220)
+        dh = 240
+        vh_ = STATE.get("vh") or 0
+        if vh_ and PY + ha + gap + 112 > vh_ - 6:      # fed-C-R5-01: the first screen names who is using the network
+            for n_ in (3, 2):      # a shorter graph over the devices box, cut to the top three (or two) and its "more" line
+                if vh_ - 6 - PY - gap - (72 + 20 * n_) >= _ROOT_COMPACT:
+                    dh = 72 + 20 * n_; ha = vh_ - 6 - PY - gap - dh
+                    break
+        tr_ = (L, PY, cwid, ha); dv = (L, PY + ha + gap, cwid, dh); ev = (L, PY + ha + dh + 2 * gap, cwid, 200); pr_ = (L, PY + ha + dh + 200 + 3 * gap, cwid, 220)
     else:
         fl = int((cwid - gap) * .56)
         h_dn_, h_up_ = T_("Download").upper(), T_("Upload").upper()      # the devices box takes width from the graph before it cuts a name
@@ -2728,7 +2815,7 @@ def phosphor(p, D, t, dark, st, w, h):
     listed = any(tw_(nm, fs, True) > pw_ - 2 for nm, _b in prs)     # names too long to stand under their columns (a beginner's): one row each
     if listed:
         lh_ = QFontMetricsF(fs).height() + 3; vw_ = max([tw_(fmt_size(b), fs, True) for _n, b in prs] + [0])
-        for i, (nm, b) in enumerate(prs[:int((sp[3] - 36) // lh_)]):
+        for i, (nm, b) in enumerate(prs[:max(0, int((sp[3] - 36) // lh_))]):
             y = sp[1] + 28 + i * lh_; nw_ = min(max(tw_(n_, fs, True) for n_, _b in prs) + 8, sp[2] - 28 - vw_ - 40)
             col = ink if i == 0 else dim; bx = sp[0] + 14 + nw_; bwide = sp[2] - 28 - nw_ - vw_ - 10
             text(p, sp[0] + 14, y, fit(nm, fs, nw_ - 8), fs, col, raw=True)
@@ -2924,7 +3011,9 @@ def fold_shift(d, w, vh):
         if os.environ.get("MW_FOLD_DEBUG"):
             print("FOLD", k, w, vh, h0, sorted(set(blocks)), flush=True)
         cut = [a for a, b in blocks if a < fold < b - 1]
-        if cut:
+        if cut and min(cut) == min(a for a, _b in blocks) and min(cut) < 200:
+            out = (0, 0, False)      # sizes-R5-02 (ruled): the first block of data starts under the headline, cut, never a hole
+        elif cut:
             top = min(cut)
             out = (int(top - 6), int(vh - top + 6 + (10 if w >= 1100 and k in FLEX_ROW1 else 0)), True) if top >= vh * .4 else (0, 0, False)      # a growing first row leaves 10 px more: never a sliver of the second row at the foot
     if len(_FOLD) > 200:

@@ -5803,6 +5803,8 @@ class LoaderWindow(tk.Frame):
                 self.bind("<Destroy>", lambda e: _suppress_tcl(
                     self._sheet.destroy) if e.widget is self else None,
                     add="+")
+            at = (self.winfo_rootx(), self.winfo_rooty()) \
+                if not self.look and self.winfo_ismapped() else None
             self.pack_forget()
             self._sheet.place(x=0, y=0, relwidth=1, relheight=1)
             if not self.look:
@@ -5810,6 +5812,19 @@ class LoaderWindow(tk.Frame):
                                highlightbackground=self.line)
             self.place(relx=.5, rely=.45, anchor="center", width=w,
                        height=h)
+            if at:
+                # Classic: the card holds its place on the screen while the
+                # window grows round it (fed-C-R5-03: it jumped 62 px)
+                def hold(_e=None):
+                    with contextlib.suppress(tk.TclError):
+                        sheet = self._sheet
+                        x = min(at[0] - sheet.winfo_rootx(),
+                                sheet.winfo_width() - w)
+                        y = min(at[1] - sheet.winfo_rooty(),
+                                sheet.winfo_height() - h)
+                        self.place(relx=0, rely=0, anchor="nw",
+                                   x=max(0, x), y=max(0, y))
+                self._sheet.bind("<Configure>", hold)
             self.raise_cover()
 
     def raise_cover(self):
@@ -20432,6 +20447,18 @@ def _explain_alerts():
         EXPLAIN[("alert", kind)] = (title, ALERT_MEANS.get(kind, ""))
 
 
+def new_device_seen(dev):
+    """"What was seen" of a joined device. How sure it is of the TYPE, with the
+    same word the Devices page uses ("Likely", "Possibly"): a second grade,
+    of the evidence that the device is there, read as a contradiction. No
+    grade where the page shows none."""
+    said = "A device appeared that wasn't here before."
+    if not dev.class_confidence:
+        return said
+    return (f"{said} How sure of the device type: {dev.class_confidence} "
+            f"({', '.join(dev.evidence_summary()) or 'little evidence'}).")
+
+
 class AlertEngine:
     def __init__(self, config, now_fn=None):
         self.config = config
@@ -20559,18 +20586,20 @@ class AlertEngine:
     def new_device(self, dev):
         if dev.expected:
             return None
-        # second audit (#40): "High" confidence (a new device did appear)
-        # next to "low-confidence identity evidence" read as a
-        # contradiction; what it is and how sure that is are told apart
         return self._add(
             "new_device", "INFO", dev.key,
             f"{dev.display_name()} joined your network",
-            f"A device appeared that wasn't here before. How sure "
-            f"MiniWireshark is of what it is: {dev.confidence} ("
-            f"{', '.join(dev.evidence_summary()) or 'little evidence'}).",
+            new_device_seen(dev),
             "This is a new local device on your network.",
             "Normal if you just added a device (phone, guest, smart-home "
             "gadget). Worth checking if you don't recognize it.")
+
+    def retype(self, dev):
+        """The device's type was judged (again): its "joined" alert says the
+        grade the Devices page shows."""
+        for a in self.alerts.values():
+            if a.kind == "new_device" and a.device_key == dev.key:
+                a.observed = new_device_seen(dev)
 
     def gateway_change(self, gw_ip, n_macs):
         if self._debounced(f"gw:{gw_ip}", 120):
@@ -28206,10 +28235,13 @@ class NetworkModel:
                 if sp in REMOTE_ACCESS_PORTS and src_dev is not None and \
                         src_dev.live:
                     svc = REMOTE_ACCESS_PORTS[sp]
+                    peer = self.registry.by_key.get(
+                        self.registry.ip_to_key.get(dip, ""))
+                    named = peer.display_name() if peer else dip
                     self._alert(self.alerts.remote_access(
                         src_dev.display_name(), src_dev.key, svc,
                         f"It accepted {'an' if svc == 'SSH' else 'a'} {svc} connection (port {sp}) from "
-                        f"{dip}."))
+                        + (f"{named} ({dip})." if named != dip else f"{dip}.")))
             if fl & 0x01:
                 if out_dir:
                     f.fin_out = True
@@ -29169,6 +29201,7 @@ class NetworkModel:
         ("Unsecured web request: ", "sent an unsecured web request: "),
         ("Announced itself: ", "announced itself: "),
         ("Who has ", "asked who has "),
+        ("Checking the time ", "checked the time "),
     )
     _FEED_IS_AT = re.compile(r"\A(\W*)(\S+ is at )")
 
@@ -29586,6 +29619,7 @@ class NetworkModel:
             if cls != dev.device_class or word != dev.class_confidence:
                 dev.device_class, dev.class_confidence = cls, word
                 dev.class_reasons = reasons
+                self.alerts.retype(dev)
                 dev.type = CLASS_TO_TYPE.get(cls, "unknown")
                 if dev.type == "unknown" and dev.type_hint:
                     dev.type = dev.type_hint
@@ -32941,9 +32975,8 @@ STRINGS = {
                        "also sending harmless discovery probes "
                        "(ARP/mDNS/SSDP) on your own local network to find "
                        "quiet devices.",
-        "mode_quiet": "\U0001F535 QUIET MODE \u2014 PASSIVE ONLY \u2014 "
-                     "MiniWireshark is only listening to traffic that "
-                     "already exists; it is not sending anything itself.",
+        "mode_quiet": "\U0001F535 Quiet mode: MiniWireshark only listens "
+                     "and sends nothing.",
     },
 }
 CURRENT_LOCALE = "en"
@@ -33358,7 +33391,7 @@ Display filter: ¦ Filtre d'affichage : ¦ Filtro de visualización:
 Events per ¦ Événements par ¦ Eventos por
 Explain ¦ Expliquer ¦ Explicar
 Follow new packets ¦ Suivre les nouveaux paquets ¦ Seguir los paquetes nuevos
-Getting ready — pick a network card and click Start watching. ¦ Préparation — choisissez une carte réseau et cliquez sur Commencer à observer. ¦ Preparando — elija una tarjeta de red y haga clic en Empezar a observar.
+Click Start watching to see your network live. To use another card, pick it above. ¦ Cliquez sur Commencer à observer pour voir votre réseau en direct. Pour utiliser une autre carte, choisissez-la ci-dessus. ¦ Haga clic en Empezar a observar para ver su red en directo. Para usar otra tarjeta, elíjala arriba.
 Greyed buttons open in the classic window for now. ¦ Les boutons grisés s'ouvrent pour l'instant dans la fenêtre classique. ¦ Por ahora, los botones en gris se abren en la ventana clásica.
 In the classic window for now (Settings → Appearance → Window engine: Tk). ¦ Dans la fenêtre classique pour l'instant (Paramètres → Apparence → Moteur de fenêtre : Tk). ¦ En la ventana clásica por ahora (Ajustes → Apariencia → Motor de ventana: Tk).
 Kill switch on. ¦ Arrêt d'urgence activé. ¦ Interruptor de corte activado.
@@ -33803,7 +33836,7 @@ Something wrong? Settings → Repair MiniWireshark checks and fixes the usual pr
 DEMO DATA — NOT LIVE TRAFFIC. Everything shown is simulated sample data. ¦ DONNÉES DE DÉMO — PAS DU TRAFIC RÉEL. Tout ce qui est affiché est simulé. ¦ DATOS DE DEMOSTRACIÓN — NO ES TRÁFICO REAL. Todo lo que se muestra es simulado.
 OFFLINE CAPTURE — not live. You're looking at packets from a file. ¦ CAPTURE HORS LIGNE — pas en direct. Vous regardez des paquets issus d'un fichier. ¦ CAPTURA SIN CONEXIÓN — no en directo. Está viendo paquetes de un archivo.
 SAVED SESSION — not live. You're looking at a previously saved session. ¦ SESSION ENREGISTRÉE — pas en direct. Vous regardez une session enregistrée. ¦ SESIÓN GUARDADA — no en directo. Está viendo una sesión guardada anteriormente.
-QUIET MODE — PASSIVE ONLY — MiniWireshark is only listening to traffic that already exists; it is not sending anything itself. ¦ MODE DISCRET — ÉCOUTE SEULE — MiniWireshark écoute seulement le trafic existant ; il n'envoie rien lui-même. ¦ MODO SILENCIOSO — SOLO ESCUCHA — MiniWireshark solo escucha el tráfico que ya existe; no envía nada por sí mismo.
+Quiet mode: MiniWireshark only listens and sends nothing. ¦ Mode discret : MiniWireshark écoute seulement et n'envoie rien. ¦ Modo silencioso: MiniWireshark solo escucha y no envía nada.
 ACTIVE SCANNING — MiniWireshark is also sending harmless discovery probes (ARP/mDNS/SSDP) on your own local network to find quiet devices. ¦ ANALYSE ACTIVE — MiniWireshark envoie aussi des sondes de découverte inoffensives (ARP/mDNS/SSDP) sur votre propre réseau local pour trouver les appareils discrets. ¦ EXPLORACIÓN ACTIVA — MiniWireshark también envía sondas de descubrimiento inofensivas (ARP/mDNS/SSDP) en su propia red local para encontrar dispositivos silenciosos.
 Last 5 minutes ¦ 5 dernières minutes ¦ Últimos 5 minutos
 Last hour ¦ Dernière heure ¦ Última hora
@@ -35623,6 +35656,9 @@ opened a secure connection (HTTP/3 — site name not visible) ¦ a ouvert une co
 Checking the time (NTP request) ¦ Mise à l'heure (requête NTP) ¦ Consulta de la hora (petición NTP)
 Checking the time (NTP reply) ¦ Mise à l'heure (réponse NTP) ¦ Consulta de la hora (respuesta NTP)
 Checking the time (NTP message) ¦ Mise à l'heure (message NTP) ¦ Consulta de la hora (mensaje NTP)
+checked the time (NTP request) ¦ a mis son horloge à l'heure (requête NTP) ¦ consultó la hora (petición NTP)
+checked the time (NTP reply) ¦ a mis son horloge à l'heure (réponse NTP) ¦ consultó la hora (respuesta NTP)
+checked the time (NTP message) ¦ a mis son horloge à l'heure (message NTP) ¦ consultó la hora (mensaje NTP)
 File transfer (FTP, not encrypted) ¦ Transfert de fichiers (FTP, non chiffré) ¦ Transferencia de archivos (FTP, sin cifrar)
 Remote terminal (Telnet, not encrypted) ¦ Terminal à distance (Telnet, non chiffré) ¦ Terminal remoto (Telnet, sin cifrar)
 Smart home messaging (MQTT, not encrypted) ¦ Messagerie de maison connectée (MQTT, non chiffrée) ¦ Mensajería del hogar conectado (MQTT, sin cifrar)
@@ -36375,6 +36411,7 @@ The Modern window could not be downloaded, so the classic window stays. Try agai
 BUSIEST SECOND ¦ SECONDE LA PLUS CHARGÉE ¦ PICO EN 1 S
 Bars are relative to the busiest. ¦ Les barres sont relatives à la plus grande. ¦ Las barras son relativas a la más grande.
 Busiest devices ¦ Appareils les plus actifs ¦ Dispositivos más activos
+Busiest devices (%d of %d) ¦ Appareils les plus actifs (%d sur %d) ¦ Dispositivos más activos (%d de %d)
 Busiest second ¦ Seconde la plus chargée ¦ Pico en 1 s
 No traffic recorded yet — start watching to see the chart. ¦ Aucun trafic enregistré pour l'instant : lancez la surveillance pour voir le graphique. ¦ Aún no hay tráfico registrado: empiece a observar para ver el gráfico.
 Click Start watching to see your network live, or turn on Demo Mode. ¦ Cliquez sur « Commencer à observer » pour voir votre réseau en direct, ou activez le mode démo. ¦ Pulse «Empezar a observar» para ver su red en directo, o active el modo demo.
@@ -36388,6 +36425,7 @@ INSTRUMENTS ¦ INSTRUMENTS ¦ INSTRUMENTOS
 Log scale, each tick x10. Tick on the arc = busiest second. ¦ Échelle logarithmique, chaque graduation ×10. Le repère sur l'arc = la seconde la plus chargée. ¦ Escala logarítmica, cada marca ×10. La marca en el arco = pico en 1 s.
 NO DATA ¦ AUCUNE DONNÉE ¦ SIN DATOS
 Nothing seen yet ¦ Rien vu pour l'instant ¦ Nada visto todavía
+WAITING ¦ EN ATTENTE ¦ EN ESPERA
 PACKETS / S ¦ PAQUETS / S ¦ PAQUETES / S
 Protocols ¦ Protocoles ¦ Protocolos
 RECEIVING ¦ RÉCEPTION ¦ RECIBIENDO
@@ -36411,6 +36449,7 @@ linear scale, busiest = full ¦ échelle linéaire, le plus actif = plein ¦ esc
 no data before this ¦ pas de données avant ceci ¦ sin datos antes de esto
 no soundings yet ¦ aucun sondage pour l'instant ¦ aún no hay sondeos
 peak %s ¦ pic %s ¦ pico %s
+Busiest: %s ¦ Maximum : %s ¦ Máximo: %s
 same scale as download ¦ même échelle que la réception ¦ misma escala que la descarga
 top %s ¦ max. %s ¦ máx. %s
 x%.2f of download ¦ ×%.2f de la réception ¦ ×%.2f de la descarga
@@ -36853,7 +36892,7 @@ websites ¦ sites web ¦ sitios web
 1 more device is listed on the Devices page. ¦ 1 autre appareil figure dans la page Appareils. ¦ Otro dispositivo aparece en la página Dispositivos.
 %d more ¦ %d de plus ¦ %d más
 log scale, top %s ¦ échelle log., max. %s ¦ escala log., máx. %s
-mark = busiest second ¦ repère = seconde de pointe ¦ marca = segundo punta
+mark = busiest second ¦ repère = seconde de pointe ¦ marca = pico en 1 s
 usual ¦ d’habitude ¦ habitual
 Other (%d) ¦ Autres (%d) ¦ Otros (%d)
 Every device is one hop from your router. ¦ Chaque appareil est à un saut de votre box. ¦ Cada dispositivo está a un salto de su router.
@@ -37048,8 +37087,7 @@ Adding, editing, pausing and removing sources is not in this window yet. Switch 
 Nothing is connected yet. Adding a helper is not in this window yet; switch to Legacy to do it. ¦ Rien n'est encore connecté. L'ajout d'un assistant n'est pas encore possible dans cette fenêtre ; passez à Legacy pour le faire. ¦ Todavía no hay nada conectado. Añadir un ayudante aún no se puede hacer en esta ventana; cambie a Legacy para hacerlo.
 Checked only while watching ¦ Vérifié seulement pendant la surveillance ¦ Se comprueba solo mientras observa
 top %d pkt/s ¦ max. %d paquets/s ¦ máx. %d paquetes/s
-A device appeared that wasn't here before. MiniWireshark is sure what kind of device this is. ¦ Un appareil est apparu qui n'était pas là avant. MiniWireshark est sûr du type d'appareil. ¦ Apareció un dispositivo que antes no estaba. MiniWireshark está seguro de qué tipo de dispositivo es.
-A device appeared that wasn't here before. MiniWireshark is not yet sure what kind of device this is. ¦ Un appareil est apparu qui n'était pas là avant. MiniWireshark n'est pas encore sûr du type d'appareil. ¦ Apareció un dispositivo que antes no estaba. MiniWireshark aún no está seguro de qué tipo de dispositivo es.
+A device appeared that wasn't here before. ¦ Un appareil est apparu qui n'était pas là avant. ¦ Apareció un dispositivo que antes no estaba.
 Kinds of traffic ¦ Types de trafic ¦ Tipos de tráfico
 Share ¦ Part ¦ Parte
 %s used ¦ %s utilisés ¦ %s usados
@@ -38249,7 +38287,7 @@ EVENT_PATTERNS = [
      r"Petición web no segura: \1"),
     (r"Who has (\S+)\? Tell (\S+)", r"Qui a \1 ? Répondre à \2",
      r"¿Quién tiene \1? Avisar a \2"),
-    (r"connecting to (.+) \((.+)\)", r"se connecte à \1 ({t2})",
+    (r"connecting to (\S+) \((.+)\)", r"se connecte à \1 ({t2})",
      r"se conecta con \1 ({t2})"),
     # "<device> ...": the most specific endings first
     (r"(.+) is unusually active right now", r"\1 est anormalement actif en "
@@ -38350,12 +38388,12 @@ EVENT_PATTERNS += [
 ]
 I18N_PATTERNS += EVENT_PATTERNS[-10:]
 I18N_PATTERNS += [
-    (r"A device appeared that wasn't here before\. How sure MiniWireshark "
-     r"is of what it is: (\w+) \((.+)\)\.",
-     "Un appareil est apparu qui n'était pas là avant. Ce que "
-     "MiniWireshark sait de ce qu'il est : {t1} ({t2}).",
-     "Apareció un dispositivo que antes no estaba. Lo seguro que está "
-     "MiniWireshark de qué es: {t1} ({t2})."),
+    (r"A device appeared that wasn't here before\. How sure of the device "
+     r"type: (\w+) \((.+)\)\.",
+     "Un appareil est apparu qui n'était pas là avant. Certitude sur le "
+     "type d'appareil\u00a0: {t1} ({t2}).",
+     "Apareció un dispositivo que antes no estaba. Certeza sobre el tipo "
+     "de dispositivo: {t1} ({t2})."),
     # (#40) the existing alerts' "what we saw" sentences
     (r"In one minute it uploaded (.+); its usual minute is about (.+)\."
      r"((?: .+)?)",
@@ -38695,9 +38733,17 @@ _A4_TEXT = [
     (r"Unencrypted (\S+) traffic with (.+) was observed\.",
      r"Du trafic \1 non chiffré avec \2 a été observé.",
      r"Se observó tráfico \1 sin cifrar con \2."),
-    (r"It accepted an? (.+) connection \(port (\d+)\) from (\S+)\.",
+    (r"It accepted an? (.+) connection \(port (\d+)\) from (.+)\.",
      "Il a accepté une connexion {t1} (port \\2) depuis \\3.",
      "Aceptó una conexión {t1} (puerto \\2) desde \\3."),
+    (r"It accepted an? (.+) connection from a device on your network "
+     r"\((\S+)\)\.",
+     "Il a accepté une connexion {t1} depuis un appareil de votre réseau "
+     "(\\2).",
+     "Aceptó una conexión {t1} desde un aparato de su red (\\2)."),
+    (r"It accepted an? (.+) connection from (.+)\.",
+     "Il a accepté une connexion {t1} depuis \\2.",
+     "Aceptó una conexión {t1} desde \\2."),
     (r"It advertises the remote-access service “(.+)” over (.+)\.",
      r"Il annonce le service d'accès à distance « \1 » via \2.",
      r"Anuncia el servicio de acceso remoto «\1» mediante \2."),
@@ -39161,14 +39207,17 @@ BEGINNER_PLAIN = [
     (r"opened a fast secure connection \(QUIC\)",
      r"opened a fast secure connection"),
     # usr-beg-R3-02: a Beginner's "What was seen" lists no protocols
-    (r"A device appeared that wasn't here before\. How sure MiniWireshark "
-     r"is of what it is: High \(.+\)\.",
-     r"A device appeared that wasn't here before. MiniWireshark is sure "
-     r"what kind of device this is."),
-    (r"A device appeared that wasn't here before\. How sure MiniWireshark "
-     r"is of what it is: (?:Medium|Low) \(.+\)\.",
-     r"A device appeared that wasn't here before. MiniWireshark is not yet "
-     r"sure what kind of device this is."),
+    (r"A device appeared that wasn't here before\. How sure of the device "
+     r"type: \w+ \(.+\)\.",
+     r"A device appeared that wasn't here before."),
+    # usr-beg-R5-04: who connected is a name, or says it is at home
+    (r"It accepted (an?) (.+) connection \(port \d+\) from (.+) \(\S+\)\.",
+     r"It accepted \1 \2 connection from \3."),
+    (r"It accepted (an?) (.+) connection \(port \d+\) from "
+     r"((?:10\.|192\.168\.|172\.(?:1[6-9]|2\d|3[01])\.|fe80:|f[cd])\S+)\.",
+     r"It accepted \1 \2 connection from a device on your network (\3)."),
+    (r"It accepted (an?) (.+) connection \(port \d+\) from (\S+)\.",
+     r"It accepted \1 \2 connection from \3."),
 ]
 _BEGINNER_RX = []
 BEGINNER_HEADINGS = {"MAC address": "Hardware address"}
@@ -48044,8 +48093,8 @@ class DashboardTab(BaseTab):
         self.vars["up"].set(human_rate(up))
         self.vars["pps"].set(f"{m.metrics.current('packets', now):.0f}")
         c = m.alerts.counts()
-        self.vars["alerts"].set(re.sub(     # a word and its count never part
-            r" (\d)", "\u00a0\\1", translate_text(alerts_card_text(c))))
+        self.vars["alerts"].set(            # one count a line: a wrapped tile left a "·" hanging (imp-C-R5-04)
+            translate_text(alerts_card_text(c)).replace(" \u00b7 ", "\n"))
         self.vars["capture"].set(app.capture_status_short())
         self.vars["internet"].set(app.internet_status_short())
         self.vars["dns"].set(app.dns_status_short())
@@ -62022,9 +62071,6 @@ class MiniWireshark:
             if wanted:
                 text += ("  Active Scanning starts only on a network you "
                          "trust.")
-            if not live:
-                text += ("  (Nothing is being sent right now: not capturing "
-                         "live.)")
             btn_text = ("Stay in Quiet Mode" if wanted else
                         "Switch to Active Scanning")
         # the pieces are joined with two spaces; each has its own
@@ -62111,9 +62157,6 @@ class MiniWireshark:
             if wanted:
                 text += ("  Active Scanning starts only on a network you "
                          "trust.")
-            if not live:
-                text += ("  (Nothing is being sent right now: not capturing "
-                         "live.)")
             colors = ("mode_quiet_bg", "mode_quiet_fg")
         if getattr(self, "_overload_shown", False):
             # 5.3.4 (M13, IP-025): an honest line while only counting
@@ -112086,7 +112129,7 @@ def gt_m4_shell(app, ctx):
     # the state line: shown and truthful in seven states
     saved_mode, saved_prof = app.data_mode, app.network_profile
     saved_kill = LEDGER.killed
-    expect = {"idle": "not capturing live", "live": None,
+    expect = {"idle": "sends nothing", "live": None,
               "offline": "OFFLINE CAPTURE", "session": "SAVED SESSION",
               "demo": "DEMO DATA", "kill": "KILL SWITCH",
               "untrusted": "CafeWiFi"}

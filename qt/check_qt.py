@@ -3554,7 +3554,7 @@ def terminal_chrome_checks(win):
 
 
 def scope_dash_checks(win):
-    """Scope's strip repeats no dial; a short window gets one-line readouts and a trace of 140 px or more."""
+    """Scope's strip repeats no dial; a short window gets one-line readouts and a trace of 90 px or more over two named devices."""
     if "Scope" not in [x[0] for x in LOOKS]:
         return
     eng = qa.load_style_engine(); was = eng.hover_plot; high = []
@@ -3570,7 +3570,7 @@ def scope_dash_checks(win):
         _dash_words(win, "Scope", "Dark", 1024, 690)
     finally:
         eng.hover_plot = was
-    if not high or min(high) < 130:
+    if not high or min(high) < 90:      # 130 until round 11's ruling: the first screen also names two devices, under a lower trace
         fail(f"Scope dash at 1024x690: the trace is {min(high or [0]):.0f} px high")
 
 
@@ -5381,10 +5381,10 @@ def q1_tall_devices(win):
 
 def q1_plain_words(win):
     """usr-beg-R3-02 / 06: a Beginner's "What was seen" lists no protocols, and the Classic lists give "Used by" whole names."""
-    for sure in ("High", "Medium"):
-        said = mw.beginner_plain("A device appeared that wasn't here before. How sure MiniWireshark is of what it is: "
+    for sure in ("Likely", "Possibly"):
+        said = mw.beginner_plain("A device appeared that wasn't here before. How sure of the device type: "
                                  f"{sure} (MAC seen locally, ARP reply, DHCP lease).")
-        if "ARP" in said or "DHCP" in said or mw.translate_text(said) == said and mw.CURRENT_LOCALE != "en":
+        if said != "A device appeared that wasn't here before." or (mw.translate_text(said) == said and mw.CURRENT_LOCALE != "en"):
             fail(f"Beginner 'What was seen' ({sure}): {said!r}")
     import classic_pack as cp
     fit = getattr(cp, "_names_fit", None)
@@ -5533,7 +5533,7 @@ def s1_fiber_narrow(win):
 
 
 def s1_studio_empty(win):
-    """imp-B-R4-01: Studio's empty picture is a meter: filled segments, some lit, never rows of hollow boxes."""
+    """imp-B-R4-01, hal-B-R5-02: Studio's empty picture is a meter at rest: filled segments, none lit, never rows of hollow boxes."""
     eng = qa.load_style_engine()
     for theme in ("Dark", "Light"):
         n5_look(win, "Studio", theme, [], False, 1440, 900); win.goto("dash"); pump(300)
@@ -5545,8 +5545,8 @@ def s1_studio_empty(win):
         ground = img.pixelColor(cx - 167 + 9 + 1, 16).name()
         if ground in mid:
             fail(f"Studio/{theme} empty picture: hollow segments (the middle of one is the ground, {ground})")
-        if len(set(mid)) < 2:
-            fail(f"Studio/{theme} empty picture: no segment is lit, so it does not read as a meter")
+        if len(set(mid)) > 1:      # ruled, round 11 (hal-B-R5-02): a lit segment before Start is an invented reading
+            fail(f"Studio/{theme} empty picture: a segment is lit before anything was measured")
 
 
 def s1_quiet_nodata(win):
@@ -7217,7 +7217,7 @@ def n7_alert_said_once(win):
     n4_look(win, "Sleek", "Light", [])
     win.resize(1440, 900); win.goto("alerts"); pump(700)
     v = win.tabs["alerts"]
-    if "How sure" in v.card.sure.text() and "How sure MiniWireshark" in v.card.seen.text():
+    if "How sure" in v.card.sure.text() and "How sure of" in v.card.seen.text():
         fail("Sleek/alerts: how sure is said twice on one card")
     if v.sev.itemText(0) == "All" or v.review.text() == "Newest warning":
         fail("alerts: the filter says only All, the button only Newest warning")
@@ -7802,8 +7802,8 @@ def q3_swiss_width(win):
             wide[name] = v.width()
             if name in ("devices", "remote", "websites", "connections") and not 1200 <= v.list.width() <= v.width():
                 fail(f"Swiss/{name}: the sheet is {v.list.width()} px wide in a page of {v.width()}")
-        if set(wide.values()) != {1232}:
-            fail(f"Swiss at 2560: the list tabs are {wide} px wide, not one column of 1232")
+        if set(wide.values()) != {min(win.stack.width(), 1600)}:
+            fail(f"Swiss at 2560: the list tabs are {wide} px wide, not one column of min(page, 1600)")
         win.resize(1024, 700); win.goto("devices"); pump(400)
         v = win.tabs["devices"]
         if v.layout().contentsMargins().right() or v.width() != win.stack.width():
@@ -8406,8 +8406,9 @@ def t1_swiss_alert_mark(win):
 
 
 def t1_swiss_edge(win):
-    """imp-A-R4-03: in Swiss every list tab is one column: the same right edge at 1440 and 2560, as widgets and as ink."""
-    tabs = ("devices", "remote", "websites", "connections", "alerts", "sources", "feed", "packets", "security")
+    """imp-A-R4-03, imp-A-R5-04: in Swiss every page, Dashboard and Health included, is one column of min(page, 1600): the
+    same right edge at 1440 and 2560, as widgets and as ink."""
+    tabs = ("dash", "health", "devices", "remote", "websites", "connections", "alerts", "sources", "feed", "packets", "security")
 
     def ink_edge(img):
         ground = img.pixel(img.width() - 3, img.height() // 2)
@@ -8428,6 +8429,8 @@ def t1_swiss_edge(win):
                 edges[name] = v.mapTo(win, QtCore.QPoint(v.width(), 0)).x()
                 ink[name] = ink_edge(win.grab().toImage())
             tag = f"Swiss/{w}{'/beginner' if beg else ''}"
+            if {win.tabs[n_].width() for n_ in edges} != {min(win.stack.width(), 1600)}:
+                fail(f"{tag}: not every page is min(page, 1600) wide: {[(n_, win.tabs[n_].width()) for n_ in edges]}")
             if max(edges.values()) - min(edges.values()) > 1:
                 fail(f"{tag}: the list tabs end at different widths: {edges}")
             if max(ink.values()) - min(ink.values()) > 24:
@@ -8487,10 +8490,335 @@ def t1_checks(win):
                 fail(f"{f.__name__} raised {e!r}")
 
 
+def u1_empty_art(win):
+    """The r5 empty-state findings: Legacy has no picture; Signal's flaps spell WAITING; Studio's meter is all unlit; no look
+    draws hollow cells that read as a missing font."""
+    eng = qa.load_style_engine()
+    if eng.empty_art_height("") != 0:
+        fail("Legacy: room is still kept for an empty-state picture")
+    for style, theme in (("Signal", "Light"), ("Phosphor", "Dark"), ("Root", "Dark"), ("Studio", "Dark")):
+        for beg in (True, False):
+            n5_look(win, style, theme, [], beg, 1440, 900)
+            t = eng.tokens()
+            img = QtGui.QImage(480, 160, QtGui.QImage.Format_RGB32); img.fill(QtGui.QColor(t["bg"]))
+            said = []
+            orig = eng.text
+            eng.text = lambda p, x, y, s_, *a, **k: (said.append(str(s_)), orig(p, x, y, s_, *a, **k))[1]
+            q = QtGui.QPainter(img)
+            try:
+                eng._empty_art(q, 240, 10, style, t)
+            finally:
+                q.end(); eng.text = orig
+            if style == "Signal" and "".join(said) != mw.translate_text("WAITING").replace(" ", ""):
+                fail(f"Signal empty flaps spell {''.join(said)!r}, not the word for WAITING")
+            if style == "Phosphor" and any(img.pixelColor(144 + k * 16 + 6, 25).name() == QtGui.QColor(t["bg"]).name() for k in range(12)):
+                fail("Phosphor empty page: a cell is hollow")
+    win.set_beginner(False)
+
+
+def u1_certainty(win):
+    """uxp-A-R5-02, uxp-B-R5-06, lang-R5-04: one grade for a device's type, the Devices page's, in words that mean it."""
+    for d in win.ctl.model.registry.by_key.values() if hasattr(win.ctl.model, "registry") else []:
+        for a in win.ctl.model.alerts.alerts.values():
+            if a.kind == "new_device" and a.device_key == d.key and "How sure" in a.observed \
+                    and f"type: {d.class_confidence} (" not in a.observed:
+                fail(f"{d.display_name()}: the alert grades the type {a.observed!r}, the Devices page {d.class_confidence!r}")
+            if a.kind == "new_device" and "How sure MiniWireshark" in a.observed:
+                fail(f"{d.display_name()}: the old certainty sentence: {a.observed!r}")
+    said = "A device appeared that wasn't here before. How sure of the device type: Possibly (ARP reply)."
+    for loc, want in (("fr", "Certitude sur le type d'appareil"), ("es", "Certeza sobre el tipo de dispositivo")):
+        got = mw.translate_text(said, loc)
+        if want not in got or "Possibly" in got:
+            fail(f"{loc}: {got!r}")
+
+
+def u1_sentences(win):
+    """lang-R5-01, uxp-A-R5-06, usr-beg-R5-04: the core's sentences read whole in fr and es, one grammar in the feed, and a
+    Beginner is told who connected."""
+    for loc, word in (("fr", "se connecte"), ("es", "se conecta")):
+        got = mw.translate_text("connecting to chat.example (File transfer (FTP))", loc)
+        if not got.startswith(word) or "File transfer" in got:
+            fail(f"{loc}: {got!r}")
+        if "checked the time" in mw.translate_event("checked the time (NTP request)") and mw.CURRENT_LOCALE != "en":
+            fail("the time check stays English")
+    fake = dict(proto="NTP", text="Checking the time (NTP request)")
+    did = "🕑 " + fake["text"]
+    for noun, verb in type(win.ctl.model)._FEED_VERBS:
+        did = did.replace(noun, verb)
+    if did != "🕑 checked the time (NTP request)":
+        fail(f"the feed row of a time check reads {did!r}")
+    for said, want in (("It accepted an SSH connection (port 22) from Alex-iPhone (192.168.50.23).",
+                        "It accepted an SSH connection from Alex-iPhone."),
+                       ("It accepted an SSH connection (port 22) from 192.168.50.23.",
+                        "It accepted an SSH connection from a device on your network (192.168.50.23).")):
+        got = mw.beginner_plain(said)
+        if got != want:
+            fail(f"Beginner: {got!r}, not {want!r}")
+        for loc in ("fr", "es"):
+            if mw.translate_text(got, loc) == got:
+                fail(f"{loc}: {got!r} stays English")
+
+
+def u1_idle_status(win):
+    """uxp-B-R5-05: before Start nothing is "getting ready"."""
+    n5_look(win, "Sleek", "Light", [], False, 1440, 900)
+    was = win.data_mode
+    win.stop_capture(); pump(500); win._idle_line()
+    if "Getting ready" in win.status_text.text() or mw.translate_text("Getting ready") in win.status_text.text():
+        fail(f"status bar before Start: {win.status_text.text()!r}")
+    if was == "demo" and win.data_mode != "demo":
+        win.toggle_demo(); pump(1500)
+
+
+def u1_first_screen(win):
+    """fed-B-R5-02, fed-C-R5-01, sizes-R5-02 (ruled): at 1024x700 the first screen has the speeds, two device names and the
+    "more" line, in every look."""
+    for style, theme, *ux in LOOKS:
+        if not style:
+            continue
+        for beg in (True, False):
+            n5_look(win, style, theme, ux, beg, 1024, 700); win.goto("devices"); pump(100); win.goto("dash"); pump(700)
+            got = _n5_texts(win, style, theme, 1024, 700, beg)
+            seen_h = _n5_texts.vh
+            top = [t for t in got if t[2] + 12 <= seen_h]
+            # every device the demo knows by then (the busiest two change as it runs; four fixed names missed the rest)
+            known = {d["name"] for d in qa.load_style_engine().data_from_model(win.model, win.device_label)["devices"]}
+            names = {d for d in known
+                     if any(t[0].upper().endswith(mw.translate_text(d).upper()) for t in top)}
+            rest = [s_ for s_ in ("%d more on the Devices page", "%d more not shown")
+                    if any(t[0].endswith(mw.translate_text(s_).split("%d")[-1].strip()) for t in top)]
+            tag = f"{style}/{theme}/1024x700{'/beginner' if beg else ''} dash"
+            if len(names) < 2:
+                fail(f"{tag}: only {sorted(names)} named on the first screen ({seen_h} px)")
+            if not rest and style not in ("Fiber",):      # Fiber draws every device
+                fail(f"{tag}: no 'more' line on the first screen")
+    win.set_beginner(False)
+
+
+def u1_beginner_dials(win):
+    """imp-B-R5-04, usr-beg-R5-02: a Beginner's dial top holds the busiest second and nothing is "off scale"."""
+    for style, theme in (("Scope", "Dark"), ("Studio", "Dark")):
+        for w, h in ((1440, 900), (1024, 700)):
+            got = [t[0] for t in _n5_texts(win, style, theme, w, h, True)]
+            if any(mw.translate_text("off scale") in s for s in got):
+                fail(f"{style}/{w} (Beginner): a dial says 'off scale'")
+            if any(s.startswith(mw.translate_text("log scale, top %s").split("%")[0]) for s in got):
+                fail(f"{style}/{w} (Beginner): a log dial")
+    win.set_beginner(False)
+
+
+def u1_no_orphan_head(win):
+    """uns-A-R5-01, uxp-A-R5-03: "Kinds of traffic" stands only over rows that show."""
+    for theme in ("Light", "Dark"):
+        for w, h in ((1440, 900), (1440, 860), (1440, 960), (1920, 1080)):
+            for beg in (True, False):
+                got = _n5_texts(win, "Signal / Voltage", theme, w, h, beg)
+                word = mw.translate_text("Kinds of traffic" if beg else "Protocols")
+                for t in got:
+                    if t[0] == word and t[2] < _n5_texts.vh:
+                        under = [u for u in got if u[0].endswith("%") and t[2] + 20 < u[2] < _n5_texts.vh]
+                        if len(under) < 2:
+                            fail(f"Signal/{theme}/{w}x{h}: {word!r} with {len(under)} rows under it")
+    win.set_beginner(False)
+
+
+def u1_first_frame(win):
+    """hal-C-R5-01 (ruled): the window is laid out before it is shown, so no first frame has the tabs over the header."""
+    for look in ("Fiber", "Root", "Phosphor"):
+        n4_look(win, look, "Dark", [], True)
+        win.hide(); win.resize(1180, 760); win.lay_out_now()      # no turn of the event loop in between
+        foot = win.header.mapTo(win, QtCore.QPoint(0, win.header.height())).y()
+        bad = [b for b in win.nav.findChildren(QtWidgets.QAbstractButton)
+               if b.isVisibleTo(win) and b.mapTo(win, QtCore.QPoint(0, 0)).y() < foot]
+        win.show(); pump(200)
+        if bad:
+            fail(f"{look}: {len(bad)} tab(s) over the header before the window is shown")
+    win.set_beginner(False)
+
+
+def u1_small_window(win):
+    """sizes-R5-01/02/06, uns-C-R5-02 (ruled): the product name is never hidden; the chosen network card is whole; at
+    880x560 the dashboard's data starts right under the headline."""
+    for style, theme, *ux in LOOKS:
+        if not style:
+            continue
+        for w, h in ((880, 560), (1024, 700)):
+            for beg in (True, False):
+                got = _n5_texts(win, style, theme, w, h, beg)
+                vh = _n5_texts.vh
+                n5_look(win, style, theme, ux, beg, w, h); win.goto("dash"); pump(300)
+                tag = f"{style}/{theme}/{w}x{h}{'/beginner' if beg else ''}"
+                if not win.hdr_title.isVisible() or win.hdr_title.width() < win.hdr_title.sizeHint().width():
+                    fail(f"{tag}: the product name is hidden or cut")
+                box = win.iface_box
+                if box.isVisible():
+                    opt = QtWidgets.QStyleOptionComboBox(); opt.initFrom(box); opt.currentText = box.currentText()
+                    room = box.style().subControlRect(QtWidgets.QStyle.CC_ComboBox, opt, QtWidgets.QStyle.SC_ComboBoxEditField, box).width()
+                    if box.fontMetrics().horizontalAdvance(box.currentText()) > room:
+                        fail(f"{tag}: the network card reads cut: {box.currentText()!r} in {room} px")
+                below = [t[2] for t in got if 100 < t[2] < vh - 12]
+                if vh > 200 and not below:
+                    fail(f"{tag}: nothing drawn under the headline on the first screen ({vh} px)")
+    win.set_beginner(False)
+
+
+def u1_bar_reason(win):
+    """a11y-R5-02: the Signal Health page's reason line reads at 4.5:1 on its tinted strip (it was 4.3)."""
+    for theme in ("Light", "Dark"):
+        n5_look(win, "Signal / Voltage", theme, ["Old"], False, 1440, 900)
+        win.goto("health"); pump(600)
+        note = win.tabs["health"].note
+        if not note.isVisible() or not note.text():
+            continue
+        img = note.window().grab().toImage()
+        at = note.mapTo(win, QtCore.QPoint(0, 0))
+        back = img.pixelColor(at.x() + note.width() - 2, at.y() + 1).name()
+        note.ensurePolished()
+        ink = note.palette().color(note.foregroundRole()).name()
+        got = mw.wcag_contrast(ink, back)
+        if got < 4.5:
+            fail(f"Signal/{theme}/health: the reason is {got:.2f}:1 ({ink} on {back})")
+
+
+def u1_loader_holds(win):
+    """fed-C-R5-03: the Classic loading card holds its place on the screen when the window grows under it."""
+    import tkinter as tk
+    keep = {k: cfg.get(k, None) for k in ("appearance.mode", "appearance.theme")}
+    cfg.set("appearance.mode", "Legacy"); cfg.set("appearance.theme", "Light")
+    root = tk.Tk(); root.geometry("640x480+400+210")
+    try:
+        lw = mw.LoaderWindow(root, cfg); lw.pack(fill="both", expand=True)
+
+        def settle():
+            for _ in range(20):
+                root.update(); time.sleep(.03)
+        settle()
+        was = (lw.winfo_rootx(), lw.winfo_rooty())
+        lw.cover(); root.geometry("1400x820+20+30"); settle()
+        now = (lw.winfo_rootx(), lw.winfo_rooty())
+        if max(abs(was[0] - now[0]), abs(was[1] - now[1])) > 4:
+            fail(f"Legacy loader: the card moved from {was} to {now} as the window grew")
+    finally:
+        root.destroy()
+        for k, v in keep.items():
+            cfg.set(k, v)
+
+
+def u1_classic_selection(win):
+    """a11y-R4-01, uns-C-R5-03: Classic Light's selected rows and switch are white ink on a blue that carries it."""
+    n5_look(win, "", "Light", ["Old"], False, 1440, 900)
+    for page, find in (("help", lambda: win.tabs["help"].list), ("packets", lambda: win.tabs["packets"].table)):
+        win.goto(page); pump(600)
+        view = find()
+        if page == "packets" and view.model().rowCount():
+            view.selectRow(0); pump(100)
+        idx = view.currentIndex()
+        if not idx.isValid():
+            continue
+        view.scrollTo(idx); pump(100)
+        rect = view.visualRect(idx)
+        img = view.viewport().grab(rect).toImage()
+        seen = {}
+        for x in range(0, img.width()):
+            for y in range(0, img.height()):
+                c = img.pixelColor(x, y).name()
+                seen[c] = seen.get(c, 0) + 1
+        if not seen:
+            fail(f"Legacy/Light/{page}: the chosen row is not on screen")
+            continue
+        back = max(seen, key=seen.get)
+        if mw.wcag_contrast("#ffffff", back) < 4.5:
+            fail(f"Legacy/Light/{page}: the chosen row is {back}, white on it {mw.wcag_contrast('#ffffff', back):.2f}:1")
+        if seen.get("#000000", 0) > 4:
+            fail(f"Legacy/Light/{page}: black ink on the chosen row ({back})")
+    seg = win.findChildren(QtWidgets.QToolButton, "segment")
+    for b in [b for b in seg if b.isVisible() and b.isChecked()]:
+        b.ensurePolished()
+        ink = b.palette().color(b.foregroundRole()).name()
+        if ink != "#ffffff":
+            fail(f"Legacy/Light: the chosen switch {b.text()!r} has {ink} ink")
+
+
+def u1_classic_devices(win):
+    """fed-C-R4-01: Classic at 1920x1080 lists nine devices: no "more on the Devices page" beside spare room."""
+    import classic_pack as cp
+    said, was = [], cp._more
+    cp._more = lambda p, k, x, y, n: (said.append(n), was(p, k, x, y, n))[1]
+    eng = qa.load_style_engine()
+    read = eng.data_from_model
+
+    def nine(*a_, **kw):
+        d = read(*a_, **kw)
+        ds = d.get("devices") or []
+        if ds:
+            d["devices"] = (ds * 9)[:9]
+        return d
+    eng.data_from_model = nine
+    try:
+        n5_look(win, "", "Light", ["Old"], False, 1920, 1080)
+        win.goto("dash"); pump(700)
+        del said[:]
+        win.tabs["dash"].canvas.grab()
+        if said:
+            fail(f"Legacy 1920x1080: {max(said)} devices left out")
+    finally:
+        cp._more = was
+        eng.data_from_model = read
+
+
+def u1_one_row_search(win):
+    """Beginner's one row (Root, Phosphor, Swiss): the search field never runs under "More views" now the name stays."""
+    for style, theme in (("Phosphor", "Dark"), ("Root", "Dark"), ("Swiss", "Light")):
+        for w in (1280, 1440):
+            n5_look(win, style, theme, ["Simplified"], True, w, 900)
+            win.goto("dash"); pump(400)
+            a, b = win.more_btn, win.search
+            if a.isVisible() and b.isVisible():
+                ra = QtCore.QRect(a.mapTo(win, QtCore.QPoint(0, 0)), a.size())
+                rb = QtCore.QRect(b.mapTo(win, QtCore.QPoint(0, 0)), b.size())
+                if ra.intersects(rb):
+                    fail(f"{style}/{w}/beginner: search {rb.x()}..{rb.right()} runs under More views {ra.x()}..{ra.right()}")
+    win.set_beginner(False)
+
+
+def u1_root_min_head(win):
+    """sizes-R5-02: Root at 880x560 with a two-line head (several findings) keeps its graph on the first screen."""
+    eng = qa.load_style_engine()
+    detail, status = eng.Data.detail, eng.Data.status
+    long = "This computer offers remote access (SSH) · Brother HL-L2350DW used an unencrypted protocol (FTP) · Your Wi-Fi signal is weak"
+
+    def warned(d):
+        d.level, d.warn = "warn", [{"text": long}] * 3
+        return "3 things to check"
+    eng.Data.status = warned
+    eng.Data.detail = lambda d: long
+    try:
+        got = _n5_texts(win, "Root", "Dark", 880, 560, False)
+        ys = [t[2] for t in got if len(t[0]) > 3 and all("\u2800" <= c <= "\u28ff" for c in t[0])]
+        if not ys or max(ys) + 17 > _n5_texts.vh:
+            fail(f"Root/880x560: the graph is under the fold ({max(ys or [0]):.0f} of {_n5_texts.vh})")
+    finally:
+        eng.Data.detail, eng.Data.status = detail, status
+
+
+U1_CHECKS = [u1_root_min_head, u1_one_row_search, u1_classic_devices, u1_classic_selection, u1_loader_holds, u1_bar_reason, u1_small_window, u1_first_frame, u1_no_orphan_head, u1_first_screen, u1_beginner_dials, u1_empty_art, u1_certainty, u1_sentences]
+
+
+def u1_checks(win):
+    """MW_U1_ONLY=1 (MW_U1_PICK=u1_x,u1_y narrows)."""
+    for f in U1_CHECKS:
+        if not os.environ.get("MW_U1_PICK") or f.__name__ in os.environ["MW_U1_PICK"].split(","):
+            try:
+                f(win)
+            except Exception as e:      # noqa: BLE001
+                import traceback; traceback.print_exc()
+                fail(f"{f.__name__} raised {e!r}")
+
+
 def check(win):
     settle = int(float(os.environ.get("MW_SETTLE", "0")) * 1000)      # the demo's late device joins after 45 s
     for key, group in (("P2", p2_checks), ("S2", s2_checks), ("Q2", q2_checks), ("N6", n6_checks), ("P1", p1_checks), ("O1", o1_checks),
-                       ("T1", t1_checks), ("S3", s3_checks), ("Q3", q3_checks), ("N7", n7_checks), ("S1", s1_checks), ("Q1", q1_checks), ("N5", n5_checks)):
+                       ("U1", u1_checks), ("T1", t1_checks), ("S3", s3_checks), ("Q3", q3_checks), ("N7", n7_checks), ("S1", s1_checks), ("Q1", q1_checks), ("N5", n5_checks)):
         if os.environ.get(f"MW_{key}_ONLY"):
             pump(settle)
             group(win)
@@ -8649,6 +8977,7 @@ def check(win):
         q3_checks(win)
         s3_checks(win)
         t1_checks(win)
+        u1_checks(win)
         o1_checks(win)
         p1_checks(win)
         p2_checks(win)

@@ -126,6 +126,8 @@ def classic_qt_tokens(t, palette=None, name=""):
     # links as text need 4.5:1 (accent is 3.8:1 light, 2.9:1 dark)
     k["link_fg"] = t["accent"] if hc else ("#8ab4f8" if dark else "#1f66c7")
     k["dark"], k["hc"] = dark, hc
+    if k["accent"].lower() == "#2b7de9":      # the chosen row and switch: white ink at 4.5:1, the Start button's blue (a11y-R4-01, uns-C-R5-03)
+        k["accent"] = "#1f66c7"
     for _key in ("caption_fg",):         # captions (the nav's group names, page folios) read at 4.5:1 on the window, in every palette
         _n = 0
         while contrast(k[_key], k["window_bg"]) < 4.6 and _n < 12:
@@ -1435,7 +1437,11 @@ def paint_dashboard(p, w, h, d):
             p.drawText(QtCore.QRectF(rx, yy, rw - 16, 20),
                        Qt.AlignRight | Qt.AlignVCenter, val)
         by = y + 128 + 12
-        _busiest(p, k, rx, by, rw, ch - 140, devices, pitch=36 if ch - 140 >= 150 else 30)
+        # more devices than stand beside the chart: the list runs down the right side and the protocols keep to
+        # the chart's width, rather than "2 more" beside 50 px of spare rows (fed-C-R4-01)
+        tall = not low and h < 1000 and (ch - 140 - 40) // 36 < len(devices)
+        dev_h = y + ch + 12 + max(200, int(h - y - ch - 12 - 24)) - by if tall else ch - 140
+        _busiest(p, k, rx, by, rw, dev_h, devices, pitch=36 if dev_h >= 150 else 30)
     else:                       # narrow: the figures in a strip, then who is using the network
         y += ch + 12
         _box(p, (m, y, w - 2 * m, 52), k)
@@ -1461,7 +1467,7 @@ def paint_dashboard(p, w, h, d):
     py = y + ch + 12
     tight = low or not wide
     ph = max(NARROW_PAIR_H if tight else 200, int(h - py - (16 if tight else 24)))    # the box takes the rest of the page: no half-empty Dashboard
-    bx_, bw_ = m, w - 2 * m
+    bx_, bw_ = m, cw if wide and tall else w - 2 * m
     if not wide:      # who is using the network stands beside what is using it
         half = int((bw_ - 12) / 2)
         _busiest(p, k, m, py, half, ph, d.get("devices") or [], pitch=30, title=_tr("Busiest devices"))
@@ -1475,7 +1481,7 @@ def paint_dashboard(p, w, h, d):
     if not d.get("protocols"):
         _empty(p, k, bx_ + 16, py + 36, _tr("Nothing seen yet"))
     elif wide:
-        p.drawText(QtCore.QPointF(w - m - 16 - QtGui.QFontMetrics(f12)
+        p.drawText(QtCore.QPointF(bx_ + bw_ - 16 - QtGui.QFontMetrics(f12)
                                   .horizontalAdvance(note), py + 24), note)
     cols = 2 if wide else 1
     gap_ = 30 if tight else (50 if ph >= 214 else 44)
