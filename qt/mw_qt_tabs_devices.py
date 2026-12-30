@@ -118,7 +118,8 @@ def share_parts(kind, rows, eng):
             me = eng.T_("This computer")
             subs[name] = eng.T_("Used by") + " " + ip.replace(me, me[:1].lower() + me[1:])     # mid-sentence (uns-C-R3-06)
         else:
-            subs[name] = " \u00b7 ".join(x for x in (eng.T_(d["cls"]) if d.get("cls") else "", ip if kind != "website" else "") if x)
+            subs[name] = " \u00b7 ".join(x for x in (eng.T_(d["cls"]) if d.get("cls") else "",
+                                                     ip if kind != "website" and not name.endswith(" \u00b7 " + ip) else "") if x)
     return sorted(tot.items(), key=lambda x: -x[1]), subs
 
 
@@ -149,7 +150,7 @@ class ShareBand(QtWidgets.QWidget):
     def paintEvent(self, _ev):
         o = self.owner; eng, k, dark = look()
         rows = [d for d in (o.rows_now or [])]
-        if eng is None or not rows or self.height() < 64 or (k == "Sleek" and o.kind == "website") or (k == "Blueprint" and o.kind == "device"):
+        if eng is None or not rows or self.height() < 64 or (k == "Sleek" and o.kind == "website") or (k in ("Blueprint", "Root") and o.kind == "device"):
             return                               # Sleek's website cards already compare the sites: no second chart (uns-A-R3-03);
                                                  # Blueprint's device list has a share column of its own (dvz-B-R3-09)
         t = eng.palette(k, dark)
@@ -172,6 +173,8 @@ class ShareBand(QtWidgets.QWidget):
             if not o.win.is_live():                  # stopped: nothing is lit, every bar is the quiet grey of the last reading
                 ctx["cols"] = [eng.C(t["muted"], a) for a in (.9, .75, .6, .5, .4, .3)]
             title = eng.T_("How often each site was contacted" if o.kind == "website" and ctx_beg(o) else share_title(o.kind))
+            if k == "Sleek":                        # accent and text are one ink here: a ramp, one step per part (dvz-A-R4-01)
+                ctx["cols"] = [eng.C(t["text"], a) for a in (1, .72, .56, .43, .32, .23)]
             if whole <= 0:
                 eng.text(p, 8, 8, title, ctx["fb"], t["text"], raw=True)
                 eng.text(p, 8, 32, eng.T_("No data has moved yet."), ctx["f"], t["muted"], raw=True)
@@ -249,7 +252,8 @@ def form_sleek(c, title):
     _head(c, title, 16, left=20); c["x0"] = 20; c["w"] = c["W"] - 40
     _segments(c, 46, 18, radius=9, gap=3)
     if c["H"] >= 170:                  # a tall card is a ranked list: dot, name, its own bar, value and share
-        y = 84; bx = 20 + min(280, c["w"] * .3); bw = c["w"] - (bx - 20) - _value_room(c)
+        longest = max([QtGui.QFontMetricsF(c["fb"]).horizontalAdvance(n) for n, _v in c["tot"]] + [0])
+        y = 84; bx = 20 + max(min(280, c["w"] * .3), min(longest + 56, c["w"] * .35)); bw = c["w"] - (bx - 20) - _value_room(c)
         n_ = max(1, len(c["tot"]))
         pitch = max(28, min(_row_cap(c, 28, 40), (c["H"] - 84 - 12) / n_)); th = 14
         for i, (n, v) in enumerate(c["tot"]):
@@ -383,15 +387,18 @@ def form_scope(c, title):
         for i, (nm, v) in enumerate(rows):
             if not narrow(nm, v):
                 continue
-            s = "%d  %s  %s" % (i + 1, pct(v, c["whole"]), e.fit(host_fit(nm, c["fm"], 190), c["fm"], 190))
+            s = "%d  %s  %s" % (i + 1, pct(v, c["whole"]), nm if whole_row else e.fit(host_fit(nm, c["fm"], 190), c["fm"], 190))
             sw_ = fm_.horizontalAdvance(s) + 38
             if kx > 8 and kx + sw_ > 8 + w:
                 kx, ky = 8, ky + 20
             out.append((kx, ky, i, s))
             kx += sw_
         return out
+    whole_row = False
     for room in range(min(6, len(c["all"])), 1, -1):
         rows = share_rows(c["all"], room)
+        whole_row = sum(fm_.horizontalAdvance("%d  %s  %s" % (i + 1, pct(v, c["whole"]), nm)) + 38
+                        for i, (nm, v) in enumerate(rows) if narrow(nm, v)) <= w
         k_ = key(rows)
         if not any(narrow(*nv) for nv in rows) or (c["H"] >= 130 and k_[-1][1] + 16 <= c["H"]):
             break
@@ -427,17 +434,26 @@ def form_scope(c, title):
 
 
 def form_fiber(c, title):
-    """A light path: a glowing rounded line whose joints are the shares."""
+    """A light path: a glowing rounded line whose joints are the shares, and under it a key that flows like text: every
+    entry whole, never held to the width of its own slice (usr-adv-R4-02)."""
     e, p, t = c["e"], c["p"], c["t"]
     fm = QtGui.QFontMetricsF(c["f"])
+
+    def key(rows):
+        out, kx, ky = [], 0, 68
+        for i, (nm, v) in enumerate(rows):
+            s = pct(v, c["whole"]) + "  " + e.fit(nm, c["f"], c["w"] - 60)
+            sw_ = fm.horizontalAdvance(s) + 36
+            if kx and kx + sw_ > c["w"]:
+                kx, ky = 0, ky + 20
+            out.append((c["x0"] + kx, ky, i, s))
+            kx += sw_
+        return out
     room = 0
     for k_ in range(min(6, len(c["all"])), 1, -1) if c["H"] >= 100 else ():
-        rows = share_rows(c["all"], k_)          # a name under each light path needs its own width
-        if all(c["w"] * v / c["whole"] >= fm.horizontalAdvance(pct(v, c["whole"]) + "  " + n[:8]) + 16 for n, v in rows):
+        if key(share_rows(c["all"], k_))[-1][1] + 18 <= c["H"]:
             room = k_
             break
-    if c["H"] >= 100 and len(c["all"]) > 1:
-        room = max(2, room)
     if not _fold(c, room):
         return
     _head(c, title, 8)
@@ -450,9 +466,10 @@ def form_fiber(c, title):
         e.box(p, QtCore.QRectF(x, y - 7, ww - 6, 14), e.C(col, .18), radius=7)
         e.box(p, QtCore.QRectF(x, y - 2, ww - 6, 4), col, radius=2)
         e.box(p, QtCore.QRectF(x + ww - 12, y - 5, 10, 10), col, radius=5)
-        if ww >= 40:
-            e.text(p, x, y + 16, pct(v, c["whole"]) + "  " + e.fit(nm, c["f"], max(20, ww - 40)), c["f"], t["muted"], raw=True)
         x += ww
+    for kx, ky, i, s_ in key(c["tot"]):
+        e.box(p, QtCore.QRectF(kx, ky + 4, 9, 9), c["cols"][i], radius=4.5)
+        e.text(p, kx + 15, ky, s_, c["f"], t["muted"], raw=True)
 
 
 def _row_cap(c, per_min, per_max):
@@ -854,14 +871,14 @@ class RowsView(QtTab):
         super().resizeEvent(ev)
         if getattr(self, "frame", None):
             self.frame.setGeometry(self.rect()); self.frame.raise_()
-        if ev.oldSize().width() != ev.size().width():
+        if ev.oldSize().width() != ev.size().width() or (ev.oldSize().height() < 440) != (ev.size().height() < 440):
             self._sheet(look()[1])
         if look()[1] == "Blueprint" and getattr(self, "foot", None):     # a very short page: the list before the title block
             self.foot.setVisible(self.has_rows and self.height() >= 420)
 
     def _sheet(self, k):
         """Blueprint draws its page as a bordered sheet: inset the content, show the frame."""
-        on = k == "Blueprint"
+        on = k == "Blueprint" and not 0 < self.height() < 440          # a very short page: the rows take the frame's room
         wide = 0                  # Swiss's measured lists stop at 1216 px: so do their sheet and share band (imp-A-R3-04)
         if k == "Swiss" and self.kind in ("device", "remote"):
             wide = max(0, self.width() - 1232)
@@ -939,6 +956,11 @@ class RowsView(QtTab):
                     rh = self._fill_rows(spec, n)          # it scrolls: whole rows only, as in the other looks
             elif n and spec.h >= 60:
                 rh = self._fill_rows(spec, n)
+            if self.window().height() < 640:       # sizes-R4-07: at the smallest window the data keeps four rows
+                four = (self.list.viewport().height() + self.list.viewportMargins().bottom() - 4) // 4
+                rh = min(rh, max(40, four), {("Blueprint", "device"): 43, ("Studio", "website"): 46}.get((look()[1], self.kind), 52))
+            if look()[1] == "Studio" and self.kind == "website":
+                self.cols.setVisible(self.window().height() >= 640)      # its line about the meters: a row instead
             size = QtCore.QSize(vw, rh)
             self.list.setViewMode(QtWidgets.QListView.ListMode)
             self.list.setFlow(QtWidgets.QListView.TopToBottom)
@@ -1181,6 +1203,22 @@ class DevicesView(RowsView):
     def _hint(self):
         return "Name or maker…" if ctx_beg(self) else "Filter: name, IP, MAC, maker…"
 
+    def resizeEvent(self, ev):
+        self._short_bar()
+        super().resizeEvent(ev)
+
+    def fit_grid(self):
+        self._short_bar()
+        super().fit_grid()
+
+    def _short_bar(self):
+        short = self.window().height() < 640             # sizes-R4-07: the filters on one row, so four devices show
+        self.details.setVisible(not short)               # (Enter, a double click and the row's menu open the details)
+        self.q.setMaximumWidth(150 if short else 16777215)
+        if self.q.parentWidget() is not None and self.q.parentWidget().findChildren(QtWidgets.QLineEdit) == [self.q] and \
+                not self.q.parentWidget().findChildren(QtWidgets.QComboBox):     # the look's own box round the search
+            self.q.parentWidget().setMaximumWidth(176 if short else 16777215)
+
     def refresh(self):
         self.q.setPlaceholderText(T(self._hint()))
         super().refresh()
@@ -1199,6 +1237,8 @@ class DevicesView(RowsView):
             return ""
         said = (T("The busiest is %s.") % top["name"] if self.draws_total() else          # uns-C-R3-01: the total once
                 T("Together these devices moved %s. The busiest is %s.") % (qa.mw._human_bytes(sum(d["up"] + d["down"] for d in rows)), top["name"]))
+        if self.win.style_name() == "Phosphor" and not self.win.beginner_mode:
+            return said                              # its own foot says "Press Enter for details." (uns-C-R4-04)
         return (said + " " + (T("Click one for its details.") if self.win.beginner_mode and self.win.style_name() in ("Root", "Phosphor")
                          else T("Select one and press Enter for details.")))
 

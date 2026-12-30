@@ -247,8 +247,14 @@ class Scope(Base):
     def top_of(self, board):
         return self.top if self.lane(board) else 0
 
+    def _title(self, e, cw):
+        """A serious alert's title wraps to a second line: what it names is never cut (uns-B-R4-07)."""
+        eng, style, _d, _t = B().look()
+        f = eng.font(style, 13, serious(e), role="mono")
+        return eng.wrap(e["title"], f, cw - 108 - cw * .2 - 24, 2 if serious(e) else 1)
+
     def rh(self, e, cw, board):
-        return 30 if not serious(e) else 30 + 18 * self.wrapn(board, e, 13, cw - 40, 2, "mono") + 36
+        return 30 if not serious(e) else 30 + 18 * self.wrapn(board, e, 13, cw - 40, 2, "mono") + 36 + 18 * (len(self._title(e, cw)) - 1)
 
     def decor(self, ink, board, W, H):
         t = ink.t; c = board.ctx
@@ -293,11 +299,14 @@ class Scope(Base):
         else:
             ink.sev(r.x() + 10, r.y() + 15, e["sev"], size=14)
         ink.tx(r.x() + 34, r.y() + 6, e["ago"], 13, t["muted"], False, "mono", num=True, w=70)
-        ink.tx(r.x() + 108, r.y() + 6, e["title"], 13, t["text"], s, "mono", w=r.width() * .6 - 108)
-        ink.tx(r.right() - 8, r.y() + 6, e["who"], 13, t["muted"], False, "mono", align="r", w=r.width() * .3)
+        title = self._title(e, r.width())
+        for k, line in enumerate(title):
+            ink.tx(r.x() + 108, r.y() + 6 + 18 * k, line, 13, t["text"], s, "mono", w=r.width() * .8 - 132)
+        ink.tx(r.right() - 8, r.y() + 6, e["who"], 13, t["muted"], False, "mono", align="r", w=r.width() * .2)
         if s:
-            h = ink.para(r.x() + 108, r.y() + 30, e["meaning"], 13, t["text"], r.width() - 130, 2, False, "mono")
-            buttons(ink, r.x() + 108, r.y() + 34 + h, e, r.width())
+            below = r.y() + 18 * (len(title) - 1)
+            h = ink.para(r.x() + 108, below + 30, e["meaning"], 13, t["text"], r.width() - 130, 2, False, "mono")
+            buttons(ink, r.x() + 108, below + 34 + h, e, r.width())
         ink.hl(r.x(), r.right(), r.bottom() - 1, t["border"], 1, 0.6, [1, 3])
 
 
@@ -342,7 +351,7 @@ class Fiber(Base):
 # --------------------------------------------------------------------------- Blueprint: a revision register
 class Blueprint(Base):
     sel_bar = ("accent", 0)
-    m, gap, head_h, top = 12, 0, 28, 30
+    m, gap, head_h, top = 12, 0, 28, 24          # top + m/2 = the foot of the head band: no sliver under it
 
     def rh(self, e, cw, board):
         if not serious(e):
@@ -484,10 +493,10 @@ class Swiss(Base):
         px = 56 if tight else 72 if short else 120
         while px > 56 and ink.tw(total, px, True, num=True) > self.left - 30:
             px -= 4
+        if board.viewport().height() < 200:          # no room for the words under it: no bare numeral either, the head says it
+            return
         ink.tx(self.m, 8 + (120 - d - px), total, px, t["text"], True, num=True)
         ink.rect(QRectF(self.m, 136 - d, 96, 8), t["accent"] if n + nh else t["muted"])
-        if board.viewport().height() < 200:          # no room for the words under it: the page head says the same
-            return
         y = 156 - d + ink.para(self.m, 156 - d, T("Things to check"), 14, t["text"], self.left - 40, 2, True) + 4      # what the big number counts
         if n or not nh:                             # no "0 alerts" line over the one thing that is counted
             y += ink.para(self.m, y, T("1 alert") if n == 1 else T("%d alerts") % n, 13, t["muted"], self.left - 40, 4, False) + 4

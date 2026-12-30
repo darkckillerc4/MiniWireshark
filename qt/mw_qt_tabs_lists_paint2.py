@@ -192,7 +192,7 @@ def _plate(p, x, y, w, h, sel, t, st):
 
 def studio_device(p, r, d, i, vmax, sel, t, dark, st):
     """A mixer channel strip: name, address, kind and share on top; a Download and an Upload meter, each with its number under it.
-    In is full for the busiest download, Out for the busiest upload (its own scale, the head says so)."""
+    Both meters share one scale, full for the largest figure on the page (dvz-B-R4-02); a small one keeps a lit segment."""
     e = E(); x, y, w, h = r.x() + 6, r.y() + 6, r.width() - 12, r.height() - 12
     _plate(p, x, y, w, h, sel, t, st)
     f = e.font(st, 13, True)
@@ -232,18 +232,16 @@ def studio_device(p, r, d, i, vmax, sel, t, dark, st):
     n = max(8, int(mh // 5))
     on_ = t["muted"] if d.get("idle") else t["text"]        # stopped: the last reading, not lit
     half = w / 2
-    fw = e.font(st, 11)          # "Téléchargement" is wider than half a plate: the two words then stand on two lines
-    centred = max(L.tw(e.T_(s_), fw) for s_ in ("Download", "Upload")) <= half - 2
-    if not centred:
-        my, mh = my + 12, max(30, mh - 12); n = max(8, int(mh // 5))
-    for k, (key, word, mx) in enumerate((("down", e.T_("Download"), d.get("_md", vmax)),
-                                         ("up", e.T_("Upload"), d.get("_mu", vmax)))):
+    fw = e.font(st, 11)          # a plate too narrow for both words: arrows, and the line over the rack says which is which
+    centred = sum(L.tw(e.T_(s_), fw) for s_ in ("Download", "Upload")) + 8 <= w and max(
+        L.tw(e.T_(s_), fw) for s_ in ("Download", "Upload")) <= half - 2
+    mx = max(1, d.get("_md", vmax), d.get("_mu", vmax))
+    for k, (key, word) in enumerate((("down", e.T_("Download")), ("up", e.T_("Upload")))):
         cx = x + half * k + half / 2
-        lit = n * L.part_of(d[key], max(1, mx))
-        if centred:
-            put(p, cx, top, word, fw, t["muted"], "c")
-        else:
-            put(p, x + 5 if k == 0 else x + w - 5, top + 12 * k, word, fw, t["muted"], "l" if k == 0 else "r")
+        lit = n * L.part_of(d[key], mx)
+        if d[key]:
+            lit = max(1, lit)
+        put(p, cx, top, word if centred else "\u2193\u2191"[k], fw, t["muted"], "c")
         L.vsegs(p, cx - 11, my, 22, mh, n, lit, on_, t["surf"], 2, 1)
         put(p, cx, my + mh + 4, e.fmt_size(d[key]), e.num_font(st, 12, True), t["text"], "c", half - 2)
     if not d["active"] or d.get("idle"):                        # a word only when it is news: not Active
@@ -253,7 +251,7 @@ def studio_device(p, r, d, i, vmax, sel, t, dark, st):
 
 def studio_device_head(p, w, h, ctx):
     e = E(); t = ctx["t"]; st = ctx["st"]
-    s = e.T_("Full meter = busiest device. Upload is measured separately." if L.BEG else "Full meter = busiest device. Upload has its own scale.")
+    s = "\u2193 %s  \u2191 %s  \u00b7  %s" % (e.T_("Download"), e.T_("Upload"), e.T_("One scale for both meters. % = share of all traffic."))
     e.text(p, 16, h / 2 - 8, s, e.font(st, 12), t["muted"], raw=True)
 
 
@@ -264,6 +262,17 @@ def studio_website(p, r, d, i, vmax, sel, t, dark, st):
     _plate(p, x, y, w, h, sel, t, st)
     nm, _s, tail = d["name"].partition(" \u00b7 ")
     lw = min(360, w * .34)
+    if h < 60:                                     # the smallest window: one short strip, site over who used it
+        who = d.get("ip", "")
+        put(p, x + 16, y + (h - 32) / 2, nm, e.font(st, 13, True), t["text"], "l", lw - 16, raw=True)
+        put(p, x + 16, y + (h - 32) / 2 + 17, (e.T_("Used by") + " " + who) if who and who != "\u2014" else "", e.font(st, 11), t["muted"], "l", lw - 16, raw=True)
+        nf = e.num_font(st, 13, True)
+        x0, x1 = x + lw + 16, x + w - 130
+        n = max(8, int((x1 - x0) // 17))
+        L.segs(p, x0, y + h / 2 - 7, x1 - x0, 14, n, n * L.part_of(total(d), vmax), t["accent"], e.C(t["muted"], .22), 3, 2)
+        said = e.T_("Not encrypted") if not d["active"] else L.visits(d.get("req", 0)) if d.get("req") is not None else d.get("big", "")
+        put(p, x + w - 12, y + h / 2 - 9, said, nf, t["warn"] if not d["active"] else t["text"], "r", 112, raw=True)
+        return
     put(p, x + 16, y + 16, nm, e.font(st, 16, True), t["text"], "l", lw - 16, raw=True)
     who = d.get("ip", "")
     sub = (e.T_("Used by") + " " + who) if who and who != "\u2014" else ""
@@ -287,7 +296,7 @@ def studio_website_head(p, w, h, ctx):
 
 def studio_cols(x, w):
     """Device | jack ~ jack | Website over its purpose | Data | Open for."""
-    return dict(dev=x, dev_w=w * .19, a=x + w * .22, b=x + w * .47, site=x + w * .47 + 20, site_w=w * .30 - 20, data=x + w * .88, dur=x + w)
+    return dict(dev=x, dev_w=w * .19, a=x + w * .22, b=x + w * .31, site=x + w * .31 + 20, site_w=w * .46 - 20, data=x + w * .88, dur=x + w)
 
 
 def studio_flow_head(p, w, h, ctx):
@@ -349,8 +358,8 @@ def swiss_device(p, r, d, i, vmax, sel, t, dark, st):
         e.box(p, r, e.C(t["accent"], .12))
     e.hline(p, x, x + w, r.bottom() - .5, ink, 1)
     col = w / 12
-    put(p, x, r.y() + 9, d["name"], e.font(st, 17, True), ink, w=col * 5 - 12)
     sub = "  \u00b7  ".join(s for s in (d["ip"], sub_of(d, "device"), news(d)) if s)
+    put(p, x, r.y() + (9 if sub else 17), d["name"], e.font(st, 17, True), ink, w=col * 5 - 12)
     put(p, x, r.y() + 32, sub, e.font(st, 13), t["muted"], w=col * 5 - 12)
     put(p, x + w - 4, r.y() + 18, e.fmt_size(total(d)), e.num_font(st, 17, True), ink, "r")
     bx, bw = x + col * 5, col * 5.4                    # a bar to the busiest device; the figure at the right is its value
@@ -481,7 +490,11 @@ def root_row(kind):
         if kind == "device":           # ps: STAT NAME IP [bar] SIZE
             g = root_cols(w, ch)
             put(p, c(0), y, "\u25cf" if L.on(d) else "\u25cb", f, ink)
-            put(p, c(3), y, d["name"], f, ink, w=ch * ((g["kind"] or g["ip"]) - 4))
+            ex = news(d)
+            room = ch * ((g["kind"] or g["ip"]) - 4) - (L.tw(ex, f) + ch * 2 if ex else 0)
+            a = put(p, c(3), y, d["name"], f, ink, w=room)
+            if ex:
+                put(p, c(3) + a + ch * 2, y, ex, f, ink if sel else mute, raw=False)      # idle is no warning; no stray column
             if g["kind"]:
                 put(p, c(g["kind"]), y, val(d, "device", "kind")[0], f, mute, w=ch * ((g["bar"] if L.BEG else g["ip"]) - g["kind"] - 1))
             put(p, c(g["ip"]), y, d["ip"], f, mute, w=ch * 16)
@@ -495,9 +508,6 @@ def root_row(kind):
             put(p, c(g["rx"]), y, e.fmt_size(d["down"]), f, ink, "l", ch * 10)
             put(p, c(g["tx"]), y, e.fmt_size(d["up"]), f, ink, "l", ch * 10)
             put(p, c(g["pc"]), y, L.pct(total(d), d["_sum"]) if d.get("_sum") else "", f, mute, "l", ch * 5)
-            ex = news(d)
-            if ex:
-                put(p, x + w, y, ex, f, ink if sel else mute, "r", w - ch * (g["pc"] + 6), raw=False)      # idle is no warning
         elif kind == "website":        # netstat: Proto Local Foreign State
             put(p, c(0), y, d["name"], f, ink, w=ch * 34)
             put(p, c(36), y, (d["pair"][1] if d.get("pair") else ""), f, ink, w=ch * 12)
@@ -536,13 +546,13 @@ def root_head(p, w, h, ctx):
     g = root_cols(w - 24, ch)
     fg = root_flow_cols(w - 24, ch)
     lab = dict(device=((0, "ON"), (3, W("Name"))) + (((g["kind"], W("Kind")),) if g["kind"] else ()) + ((g["ip"], "IP"), (g["bar"], W("Total")), (g["rx"], W("Download")), (g["tx"], W("Upload")), (g["pc"], "%")) if not L.BEG else
-               ((3, e.T_("Name")),) + (((g["kind"], e.T_("Kind")),) if g["kind"] else ()) + ((g["bar"], e.T_("Total")), (g["rx"], e.T_("Download")), (g["tx"], e.T_("Upload")), (g["pc"], e.T_("Share"))),
+               ((3, e.T_("Name")),) + (((g["kind"], e.T_("Kind")),) if g["kind"] else ()) + ((g["bar"], e.T_("Share")), (g["rx"], e.T_("Download")), (g["tx"], e.T_("Upload"))),
                website=((0, W("Website")), (36, W("Visits")), (50, W("Used by"))),
                flow=((0, W("Duration")), (12, W("Device")), (34, W("To")), (fg["state"], W("State"))) + (((fg["pur"], W("Purpose")),) if fg["npur"] else ()),
                remote=((0, W("Size")), (11, W("Used by")), (40, W("Name")), (75, "IP")))[kind]
     e.box(p, QRectF(0, 2, w, h - 4), t["raised"])
     if kind == "device" and not g["nbar"]:
-        lab = tuple(x for x in lab if x[1] not in (W("Total"), e.T_("Total")))
+        lab = tuple(x for x in lab if x[1] not in (W("Total"), e.T_("Share")))
     for n, s in lab:
         e.text(p, x + ch * n, h / 2 - 8, s, f, t["muted"], raw=True)
     if kind in ("flow", "website"):
@@ -558,11 +568,12 @@ def root_foot(p, w, h, ctx):
     on = sum(1 for d in rows if (L.is_open if kind == "flow" else L.on)(d))
     e.hline(p, 0, w, 1, t["border"], 1)
     now = "%d %s, " % (on, e.T_("online")) if kind == "device" else e.T_("%d open right now") % on + ", " if kind == "flow" else ""
-    s = "top - %d %s, %s%s" % (len(rows), e.T_(ctx["noun"]), now, tot)      # what is counted, never "ok": it judged nothing
+    noun = mid_noun(e, ctx["noun"])
+    s = "top - %d %s, %s%s" % (len(rows), noun, now, tot)      # what is counted, never "ok": it judged nothing
     if rows and rows[0].get("idle"):
-        s = "top - %d %s, %s, %s" % (len(rows), e.T_(ctx["noun"]), tot, ctx.get("stale") or e.T_("Last seen"))
+        s = "top - %d %s, %s, %s" % (len(rows), noun, tot, ctx.get("stale") or e.T_("Last seen"))
     if L.BEG:                                    # plain words, no prompt, no cursor
-        s = "%d %s, %s" % (len(rows), e.T_(ctx["noun"]), (e.T_("%s used") % tot) if kind != "website" else tot)
+        s = "%d %s, %s" % (len(rows), noun, (e.T_("%s used") % tot) if kind != "website" else tot)
         if rows and rows[0].get("idle") and ctx.get("stale"):
             s += ", " + ctx["stale"]
         e.text(p, 12, 8, s, f, t["muted"], raw=True)
@@ -611,6 +622,8 @@ def phos_row(kind):
             a = put(p, x + nx, y, L.short_name(d["name"], f, end - ch - nx), f, ink, w=end - ch - nx)
             if g["kind"]:
                 end_ = (g.get("bar") or g["rx"] - ch * 10) if L.BEG else g["ip"]       # no address column for a Beginner
+                if (news(d) or d.get("idle")) and not g.get("bar"):
+                    end_ = min(end_, w * .5)             # the state word stands there
                 put(p, x + g["kind"], y, val(d, "device", "kind")[0], f, mute, w=end_ - g["kind"] - ch)
             put(p, x + g["ip"], y, d["ip"], f, ink, "l", ch * 16)
             lx0 = x + nx + a + ch; lx1 = x + end - ch
@@ -631,10 +644,13 @@ def phos_row(kind):
             if ex and not g.get("bar"):
                 put(p, x + w * .5, y, ex, f, ink, w=w * .12, raw=False)
         elif kind == "website":        # dial-up directory
+            data = d["pair"][0] if d.get("pair") else ""
+            def room(at):                   # up to the data figure, two characters clear: "+1" never joins "78.9 kB"
+                return w * (.84 - at) - L.tw(data, f) - ch * 2
             if L.BEG:                  # plain: the site, who used it, how often
                 put(p, x, y, (">" if sel else " "), f, ink)
                 put(p, x + ch * 2, y, d["name"], f, ink, w=w * .45)
-                put(p, x + w * .5, y, d.get("ip", "") if d.get("ip") != "\u2014" else "", f, ink, w=w * .3)
+                put(p, x + w * .5, y, d.get("ip", "") if d.get("ip") != "\u2014" else "", f, ink, w=room(.5))
                 put(p, x + w * .84, y, d["pair"][0] if d.get("pair") else "", f, ink, "r", w * .1)
                 put(p, x + w, y, d["pair"][1] if d.get("pair") else "", f, ink, "r")
             else:
@@ -643,7 +659,7 @@ def phos_row(kind):
                 if not L.BEG:
                     put(p, x + ch * 4, y, "ATDT", f, mute, raw=True)                # the dialling prefix, dim: texture, not data
                 put(p, x + ch * nx, y, d["name"], f, ink, w=w * .5 - ch * (nx + 1), raw=True)
-                put(p, x + w * .52, y, d.get("ip", "") if d.get("ip") != "\u2014" else "", f, ink, w=w * .24)      # used by
+                put(p, x + w * .52, y, d.get("ip", "") if d.get("ip") != "\u2014" else "", f, ink, w=room(.52))      # used by
                 put(p, x + w * .84, y, d["pair"][0] if d.get("pair") else "", f, ink, "r", w * .1)
                 put(p, x + w, y, d["pair"][1] if d.get("pair") else "", f, ink, "r")     # "122 visits": never read as open connections
         elif kind == "flow":           # call log: duration, to, status, device, purpose, data
@@ -688,15 +704,24 @@ def phos_head(p, w, h, ctx):
         e.text(p, c[0], y, U(c[1]), f, t["muted"], c[2] if len(c) > 2 else "l", raw=True)
 
 
+def mid_noun(e, noun):
+    """"9 equipos de Internet": the catalog's title-cased noun, in mid-sentence; English "Internet hosts" keeps its I."""
+    s = e.T_(noun)
+    return s if s.startswith("Internet") or len(s) < 2 else s[0].lower() + s[1:]
+
+
 def phos_foot(p, w, h, ctx):
     e = E(); t = ctx["t"]; st = ctx["st"]; f = e.font(st, 13, role="mono")
     e.hline(p, 8, w - 8, 4, t["text"], 1, .7, [3, 3])
     rows = ctx["rows"]; kind = ctx["kind"]
     tot = sum(total(d) for d in rows)
     visits = L.visits(sum(d.get("req", 0) for d in rows))
-    sig = "\u03a3 %d %s, %s" % (len(rows), e.T_(ctx["noun"]), e.fmt_size(tot) if kind != "website" else visits)
+    noun = mid_noun(e, ctx["noun"])
+    sig = "\u03a3 %d %s, %s" % (len(rows), noun, e.fmt_size(tot) if kind != "website" else visits)
     if L.BEG:
-        sig = "%d %s, %s" % (len(rows), e.T_(ctx["noun"]), (e.T_("%s used") % e.fmt_size(tot)) if kind != "website" else visits)
+        sig = "%d %s, %s" % (len(rows), noun, (e.T_("%s used") % e.fmt_size(tot)) if kind != "website" else visits)
+        if kind == "website" and len(rows) > 1:          # one sentence, so "contacted" agrees with the sites
+            sig = e.T_("%d websites, contacted %d times") % (len(rows), sum(d.get("req", 0) for d in rows))
     if rows and rows[0].get("idle") and ctx.get("stale"):
         sig += ", " + ctx["stale"]
     e.text(p, 20, 12, sig, f, t["text"], raw=True)

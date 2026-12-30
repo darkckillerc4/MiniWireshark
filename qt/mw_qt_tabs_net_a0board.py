@@ -267,13 +267,16 @@ class Board(QtWidgets.QAbstractScrollArea):
                 cells.append((QRectF(x0, y - sk.gap + 2, inner, hh), dict(kind="detail", key="detail", of=e["key"])))
                 y += hh + 2
         flush()
+        y -= self._make_room(cells)
         self.total = int(y + sk.bottom)
         self.cells = cells
         # the first screen ends on a card boundary: a half-drawn last card reads as cut-off, so the viewport gives up
         # the few pixels under the last whole card (only while the list scrolls, and only a little)
         full = self.viewport().height() + self._pad
         pad = 0
-        if self.total > full + 4 and not any(c[1]["kind"] == "detail" for c in cells):
+        if self.total > full + 4 and self.view == "alerts" and any(c[1]["kind"] == "detail" for c in cells):
+            pad = 20                                        # the line, under an opened card too (brutal-R4-01)
+        elif self.total > full + 4 and not any(c[1]["kind"] == "detail" for c in cells):
             said = 20 if self.view == "alerts" else 0           # the line that says how many alerts are below
             fit = max([c[0].bottom() for c in cells if c[0].bottom() <= full - said] or [0])
             if fit > 0.5 * full and 2 <= full - fit < min(220, 0.45 * full):
@@ -299,6 +302,30 @@ class Board(QtWidgets.QAbstractScrollArea):
         self._place_inline()
         self._say_below()
         self.viewport().update()
+
+    chosen = False                # the reader picked a row (the view says so)
+
+    def attention(self, cells=None):
+        """The warnings not yet seen: their rectangles, top to bottom."""
+        return [r for r, e in (self.cells if cells is None else cells)
+                if e["kind"] == "row" and not e.get("ack") and e.get("sev") in ("DANGER", "WARNING")]
+
+    def _make_room(self, cells):
+        """brutal-R4-01: a card opened under its row gives height back (it scrolls) until every warning is on the first
+        screen; returns how much the rows under it moved up."""
+        i = next((n for n, (_r, e) in enumerate(cells) if e["kind"] == "detail"), None)
+        att = self.attention(cells) if self.view == "alerts" and not self.chosen else []      # the reader's own pick keeps its room
+        if i is None or not att:
+            return 0
+        r, e = cells[i]
+        over = att[-1].bottom() - (self.viewport().height() + self._pad - 22)
+        cut = min(over, r.height() - 110)
+        if cut <= 0 or over > cut:                       # too many warnings to fit anyway: the card keeps its room
+            return 0
+        cells[i] = (QRectF(r.x(), r.y(), r.width(), r.height() - cut), e)
+        for n in range(i + 1, len(cells)):
+            cells[n] = (cells[n][0].translated(0, -cut), cells[n][1])
+        return cut
 
     def _say_below(self):
         """brutal-R3-04: empty room under the last whole alert read as the end of the list, with a warning below it."""

@@ -148,10 +148,9 @@ class WebsitesView(NetView):
         return "Websites"
 
     def totals_text(self, rows):
-        hint = T("Open a website on a phone and it shows up here.")
         if self.win.style_name() in ("", "Phosphor", "Blueprint"):   # said once already (uns-C-R3-01, uns-B-R3-04); Root has no foot here
-            return hint
-        return T("These sites were contacted %d times in all." if self.win.beginner_mode else "Together these sites had %d visits.") % sum(d.get("req", 0) for d in rows) + " " + hint
+            return ""
+        return T("These sites were contacted %d times in all." if self.win.beginner_mode else "Together these sites had %d visits.") % sum(d.get("req", 0) for d in rows)
 
     def filtering(self):
         return bool(self.q.text().strip()) or any(c.currentIndex() for c in (self.dev, self.src, self.ev, self.enc, self.cat))
@@ -213,7 +212,8 @@ class ConnectionsView(NetView):
         self.dns.setText(T("Show name lookups") + f" ({len(look)})")
         box = self.sort.parentWidget()         # Swiss groups by device, so the sort works inside one (uxp-A-R3-03)
         if getattr(box, "field_label", None) is not None:
-            box.field_label.setText(T("Sort within device:") if style == "Swiss" else T("Sort:"))
+            said = T("Sort within device:") if style == "Swiss" else T("Sort:")
+            box.field_label.setText(said.lower() if style == "Atlas" else said)        # one case in one row (fed-A-R4-04)
         if not self.dns.isChecked():
             flows = [f for f in flows if not (f.remote_port == 53 and not f.remote_public)]
         s = self.sort.currentIndex()

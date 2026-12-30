@@ -296,7 +296,8 @@ class Signal(M):
     def fg(self, ink, W, H, r):
         """The traffic column: each line's total, with a bar to the busiest line."""
         t = ink.t; x0 = W - 250; w = 210
-        ink.tx(x0, 14, T("Data moved"), 12, t["muted"], True)
+        top_row = min([ns[0]["y"] for _g, ns in self.lanes if ns] or [0])     # the head stands over its column (dvz-A-R4-02)
+        ink.tx(x0, max(14, top_row - 56), T("Data moved"), 12, t["muted"], True)
         ink.tx(x0, H - 62, T("Thicker line = more data"), 12, t["muted"], w=w)
         ink.hl(x0, x0 + w, 34, t["text"], 2)
         top = max([sum(n["w"] for n in ns) for _g, ns in self.lanes] + [1])
@@ -505,7 +506,8 @@ class Blueprint(M):
         t = ink.t
         for n in nodes:
             ink.p.setPen(ink.e.pen(t["text"], edge_w(n), [6, 3] if not n["hollow"] else [2, 3], .75)); ink.p.drawLine(QPointF(*r), QPointF(n["x"], n["y"]))
-        for n in nodes:              # every figure after every line: no later line runs through a figure
+        figures = []                 # all of them or none (dvz-B-R4-07): two of seven reads as five missing
+        for n in nodes:
             if n.get("w"):
                 # the figure sits where no other device's name or balloon is: try along the line from the middle outwards
                 def clear(mx, my, n=n):
@@ -521,9 +523,10 @@ class Blueprint(M):
                     mx, my = r[0] + (n["x"] - r[0]) * f, r[1] + (n["y"] - r[1]) * f
                     if clear(mx, my):
                         pos = (mx, my); break
-                if pos is None:      # no spot is clear of every name: leave the figure out (the Data column lists it)
-                    continue
-                ptx(ink, pos[0] - 20, pos[1] - 14, ink.e.fmt_size(n["w"]), 12, t["muted"], False, "mono")
+                figures.append((pos, n["w"]))
+        if all(pos for pos, _w in figures):                  # else the Data column beside the plan lists them all
+            for pos, moved in figures:       # every figure after every line: no later line runs through a figure
+                ptx(ink, pos[0] - 20, pos[1] - 14, ink.e.fmt_size(moved), 12, t["muted"], False, "mono")
 
     def node(self, ink, n, r, sel):
         t = ink.t; x, y = n["x"], n["y"]; c = t["danger"] if n["alert"] else t["text"]
@@ -726,12 +729,15 @@ class Root(M):
 
     def type_word(self, k):
         """The type column's word, translated in both modes (a French table has no English column)."""
-        return {"iot": T("Smart-home"), "tv": T("TV"), "computer": T("Computer"), "phone": T("Phone"), "printer": T("Printer"),
-                "camera": T("Camera"), "nas": "NAS", "storage": "NAS", "server": T("Server"), "other": T("Other")}.get(k, k)
+        said = {"iot": T("Smart-home"), "tv": T("TV"), "computer": T("Computer"), "phone": T("Phone"), "printer": T("Printer"),
+                "camera": T("Camera"), "nas": "NAS", "storage": "NAS", "server": T("Server"), "other": T("Other")}
+        if self.beg:                 # plain device kinds everywhere (usr-beg-06)
+            said.update(nas=T("file storage").capitalize(), storage=T("file storage").capitalize(), iot=T("smart gadget").capitalize())
+        return said.get(k, k)
 
     def body(self, n):
         """(the row's words, its offline and alert flags as they are written)."""
-        name = ("%s %s" % ({"H": "\u25cf", "M": "\u25d0", "L": "\u25cb"}.get(n["letter"], "?"), n["label"]) if self.beg else "[%s] %s" % (n["letter"], n["label"].lower()))
+        name = ("%s %s" % ({"H": "\u25cf", "M": "\u25d0", "L": "\u25cb"}.get(n["letter"], "?"), n["label"]) if self.beg else "[%s] %s" % (n["letter"], n["label"]))
         return name + (("  " + T("Needs a look") if self.beg else "  !! " + T("open alert")) if n["alert"] else "") + (
             ("  " if self.beg else "  (") + T("offline") + ("" if self.beg else ")") if n["hollow"] else "")
 
@@ -760,7 +766,7 @@ class Root(M):
         self.tot = tot
         n_all = sum(1 for l in self.lines if l[2])
         yb = 64 + len(self.lines) * self.LH + 8
-        ink.tx(24, yb, "%d %s, %s %s" % (n_all, T("devices"), ink.e.fmt_size(tot), T("moved")), 14, t["muted"], False, "mono")
+        ink.tx(24, yb, T("%d devices, %s moved") % (n_all, ink.e.fmt_size(tot)), 14, t["muted"], False, "mono")
         # below the tree the page uses its full width: the legend in three columns, then what the "!!" marks are about;
         # each block is drawn only when it fits whole (the "?" popover holds the legend anyway), never as a cut line
         H = getattr(self, "H", 99999) - 6
@@ -983,9 +989,14 @@ def paint(ink, style, nodes, r, sel, W, H, legend=False, beg=False):
     ink.rect(q, t["bg"], t["edge"], 1.5, 0 if style in ("", "Root", "Phosphor", "Swiss", "Signal", "Blueprint", "Atlas") else 14); ink.tx(q.center().x(), q.y() + 6, lab_, 12, t["text"], True, align="c")
     ink.hot.append((q, "legend", "legend"))
     if legend:
-        items = [(T("A letter-less name: a device we are sure about"), None), (T("Half dot: probably real"), "M"), (T("Hollow dot: not sure"), "L"), (T("Question mark: not confirmed"), "?"),
+        items = [(T("A name with no mark: a device we are sure about"), None), (T("Half dot: probably real"), "M"), (T("Hollow dot: not sure"), "L"), (T("Question mark: not confirmed"), "?"),
                  (T("Dashed line: guessed link, not a cable"), None), (T("Red frame: an open alert"), None), (T("Grey name: offline"), None)]
-        w = 330; h = 22 * len(items) + 16; x0, y0 = (30 if style == "Blueprint" else min(W - w - 20, q.x()) if style == "Sleek" else W - w - 20), H - 50 - h
+        if style == "Root":          # the tree draws its own marks: none of dots, dashed lines or frames
+            bm = ("\u25cf", "\u25d0", "\u25cb", "?") if beg else ("[H]", "[M]", "[L]", "[?]")
+            items = [("%s  %s" % (mk, T(said)), None) for mk, said in zip(bm, ("sure it is a real device", "probably real", "not sure", "not confirmed"))]
+            items += [(labelled(T("Needs a look")) + " " + T("has an open alert"), None), (labelled(T("Offline")) + " " + T("not seen lately"), None)] if beg else [
+                ("!!  " + T("an open alert"), None), ("(%s)  %s" % (T("offline"), T("not seen lately")), None)]
+        w = min(W - 40, max([330] + [ink.tw(s, 12) + 44 for s, _k in items])); h = 22 * len(items) + 16; x0, y0 = (30 if style == "Blueprint" else min(W - w - 20, q.x()) if style == "Sleek" else W - w - 20), H - 50 - h
         ink.rect(QRectF(x0, y0, w, h), t["surf"], t["edge"], 1.5, 6 if style not in ("", "Root", "Phosphor", "Swiss", "Signal", "Blueprint", "Atlas") else 0)
         for i, (s, k) in enumerate(items):
             y = y0 + 10 + i * 22

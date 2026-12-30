@@ -7850,6 +7850,286 @@ def q3_checks(win):
                 fail(f"{f.__name__} raised {e!r}")
 
 
+def s3_alerts_need(win):
+    """brutal-R3-04, brutal-R4-01: at the smallest window every warning is on the first screen, in every look; rows
+    under the list's edge are counted in a line; the opened card keeps the first step whole."""
+    for style, theme, *ux in LOOKS:
+        n4_look(win, style, theme, ux)
+        for w, h in ((1024, 690), (1024, 700)):
+            win.resize(w, h); win.goto("dash"); pump(100); win.goto("alerts"); pump(700); win.resize(w, h); pump(400)
+            v = win.tabs["alerts"]; lst = v.list; tag = f"{style or 'Legacy'}/{w}x{h}/alerts"
+            att = [c for c, e in lst.cells if e["kind"] == "row" and not e.get("ack") and e.get("sev") in ("DANGER", "WARNING")]
+            if len(att) < 2:
+                fail(f"{tag}: {len(att)} warnings, so nothing was checked (MW_SETTLE=45)")
+                continue
+            top = lst.verticalScrollBar().value(); end = top + lst.viewport().height()
+            for n, r in enumerate(att):
+                if r.bottom() > end + 1 or r.top() < top - 1:
+                    fail(f"{tag}: warning {n + 1} ({r.top():.0f}+{r.height():.0f}) is not on the first screen of a list {top}..{end}")
+            hidden = sum(1 for c, e in lst.cells if e["kind"] in ("row", "group") and c.bottom() > end + .5)
+            if hidden and not (lst.below.isVisible() and lst.below.text().startswith(qa.T("%d more below") % hidden)):
+                fail(f"{tag}: {hidden} rows are below the list and no line says so")
+            card = v.card
+            if card.isVisible() and card.parts["do"].isVisible() and card.scroll.isVisible():
+                lab = card.steps
+                line = lab.mapTo(card.scroll.viewport(), QtCore.QPoint(0, 0)).y() + lab.fontMetrics().lineSpacing()
+                if line > card.scroll.viewport().height() + 1:
+                    fail(f"{tag}: the first step of 'What to do' is cut ({line} of {card.scroll.viewport().height()})")
+
+
+def s3_devices(win):
+    """dvz-B-R4-02, sizes-R4-05, hal-B-R4-02, dvz-C-R4-04, uns-C-R4-04, usr-adv-R3-02: one scale on Studio's two meters,
+    no chart that repeats Root's share column, "press Enter" said once, the time check keeps its protocol."""
+    paint = sys.modules["mw_qt_tabs_lists_paint"]
+    got = paint.clue_fit(qa.T("Checking the time") + " \u00b7 " + paint.E().T_("not encrypted"), QtGui.QFont(),
+                         QtGui.QFontMetricsF(QtGui.QFont()).horizontalAdvance("NTP \u00b7 " + qa.T("not encrypted")) + 4)
+    if not got.startswith("NTP"):
+        fail(f"a time check cut short reads {got!r}, without its protocol")
+    n4_look(win, "Phosphor", "Dark", [])
+    win.goto("devices"); pump(500)
+    v = win.tabs["devices"]
+    if qa.T("Select one and press Enter for details.") in v.totals_text(v.rows_now):
+        fail("Phosphor/devices: 'press Enter for details' is said twice (the foot has it)")
+    seen = []
+    vsegs = paint.vsegs
+    paint.vsegs = lambda p, x, y, w, h, n, lit, *a: (seen.append(lit / n), vsegs(p, x, y, w, h, n, lit, *a))
+    try:
+        n4_look(win, "Studio", "Dark", [])
+        win.resize(1440, 900); win.goto("devices"); pump(600); seen.clear(); v.list.viewport().grab()
+        rows = v.rows_now
+        mx = max(max(d["up"], d["down"]) for d in rows)
+        if sum(1 for x in seen if x > .999) > sum(1 for d in rows for k in ("up", "down") if d[k] >= mx * .999):
+            fail(f"Studio/devices: {sum(1 for x in seen if x > .999)} meters are full: Upload is on a scale of its own")
+    finally:
+        paint.vsegs = vsegs
+
+
+def _s3_words(win, view, style, theme, w, h, beg=False):
+    """Every word a list draws, as boxes in the list's own pixels."""
+    n4_look(win, style, theme, [], beg)
+    win.resize(w, h); win.goto("dash"); pump(100); win.goto(view); pump(600)
+    v = win.tabs[view]
+    eng = sys.modules["mw_qt_tabs_lists_paint"].E()
+    got, text = [], eng.text
+
+    def rec(p, x, y, s_, f, col, al="l", *a, **k):
+        wd = text(p, x, y, s_, f, col, al, *a, **k)
+        if s_ and wd:
+            x0 = x - (wd if al == "r" else wd / 2 if al == "c" else 0)
+            at = p.transform().map(QtCore.QPointF(x0, y))
+            got.append((at.x(), at.y(), at.x() + wd, str(s_)))
+        return wd
+    eng.text = rec
+    try:
+        v.list.viewport().grab()
+    finally:
+        eng.text = text
+    return v, sorted(set(got), key=lambda b: (round(b[1]), b[0]))
+
+
+def s3_words_apart(win):
+    """usr-beg-R4-01, lang-R4-05, uns-B-R4-03, sizes-R4-05: two words on one line of a list never touch."""
+    for style, theme, view in (("Phosphor", "Dark", "websites"), ("Phosphor", "Dark", "devices"), ("Root", "Dark", "devices"),
+                               ("Scope", "Dark", "remote"), ("Sleek", "Light", "remote")):
+        for beg in ((False, True) if view != "remote" else (False,)):
+            for w, h in ((1024, 690), (880, 560)):
+                _v, got = _s3_words(win, view, style, theme, w, h, beg)
+                if not got:
+                    fail(f"{style}/{w}/{view}: no words were drawn, so nothing was checked")
+                for a, b in zip(got, got[1:]):
+                    if abs(a[1] - b[1]) < 4 and b[0] < a[2] + 4:
+                        fail(f"{style}/{w}x{h}/{view}{'/beginner' if beg else ''}: {a[3]!r} runs into {b[3]!r}")
+                        break
+
+
+def s3_share_key(win):
+    """usr-adv-R4-02/04, imp-B-R4-05: the key under a share bar names every part whole, and the device once."""
+    import mw_qt_tabs_devices as devs
+    eng = qa.load_style_engine()
+    rows = [dict(name="mail.example.com", ip=who, up=1, down=n, cls="Secure web connection") for who, n in (("This computer", 9), ("Living Room TV", 8))]
+    tot, subs = devs.share_parts("flow", rows, eng)
+    for name, _v in tot:
+        who = name.split(" \u00b7 ")[-1]
+        if who in subs[name]:
+            fail(f"share key: {who!r} is said twice for one part ({name!r} over {subs[name]!r})")
+    for style, theme in (("Fiber", "Dark"), ("Scope", "Dark")):
+        n4_look(win, style, theme, [])
+        win.resize(1440, 1300 if style == "Fiber" else 900); win.goto("dash"); pump(100); win.goto("remote"); pump(700)
+        band = getattr(win.tabs["remote"], "_gap", None)
+        if not band or not band.isVisible():
+            fail(f"{style}/remote: no share band, so nothing was checked")
+            continue
+        heard, text = [], eng.text
+        eng.text = lambda p, x, y, s_, *a, **k: (heard.append(str(s_)), text(p, x, y, s_, *a, **k))[1]
+        try:
+            band.grab()
+        finally:
+            eng.text = text
+        cut = [w for w in heard if "\u2026" in w]
+        if cut:
+            fail(f"{style}/remote: the share key cuts {cut[:2]} on a 1440 page")
+
+
+def s3_map_words(win):
+    """uxp-C-R4-01/02, uns-C-R4-08, usr-beg-06, lang-R4-07: the "?" key is whole and names the marks the map draws; Root
+    keeps a device's own name and a Beginner reads no "NAS"."""
+    for style, theme, beg in (("Root", "Dark", False), ("Root", "Dark", True), ("Phosphor", "Dark", False), ("Sleek", "Light", False)):
+        n4_look(win, style, theme, [], beg)
+        win.resize(1024, 690); win.goto("dash"); pump(100); win.goto("map"); pump(700)
+        cv = next((c for c in win.tabs["map"].findChildren(QtWidgets.QWidget) if hasattr(c, "legend") and hasattr(c, "hot")), None)
+        tag = f"{style}{'/beginner' if beg else ''}/map"
+        if cv is None:
+            fail(f"{tag}: no canvas, so nothing was checked")
+            continue
+        eng = qa.load_style_engine()
+        heard, text = [], eng.text
+        eng.text = lambda p, x, y, s_, *a, **k: (heard.append(str(s_)), text(p, x, y, s_, *a, **k))[1]
+        cv.legend = True
+        try:
+            cv.grab()
+        finally:
+            eng.text = text; cv.legend = False
+        if any(w.startswith(qa.T("A name with no mark: a device we are sure about")[:12]) and "\u2026" in w for w in heard) \
+                or any("\u2026" in w for w in heard[-8:]):
+            fail(f"{tag}: the key to the map is cut: {[w for w in heard if chr(8230) in w][:2]}")
+        if style == "Root":
+            words = " ".join(heard)
+            if ("\u25cf" if beg else "[H]") not in words or qa.T("Dashed line: guessed link, not a cable") in heard:
+                fail(f"{tag}: the key describes marks the tree does not draw")
+            names = [n["label"] for n in cv.nodes]
+            gone = [n for n in names if n != n.lower() and any(n.lower() in w for w in heard)]
+            if gone:
+                fail(f"{tag}: a device's name is rewritten in lower case: {gone[0]!r}")
+            if beg and any(w.strip() == "NAS" for w in heard):
+                fail(f"{tag}: a Beginner reads 'NAS'")
+
+
+def s3_alerts_form(win):
+    """uns-B-R4-07, imp-A-R4-06, imp-B-R4-06: Scope never cuts a warning's title; an opened card holds no empty slot
+    above its first words; Blueprint's table head meets its first row."""
+    eng = qa.load_style_engine()
+    n4_look(win, "Scope", "Dark", [])
+    win.resize(1280, 800); win.goto("dash"); pump(100); win.goto("alerts"); pump(800)
+    v = win.tabs["alerts"]
+    titles = [e["title"] for _c, e in v.list.cells if e["kind"] == "row" and e.get("sev") in ("DANGER", "WARNING")]
+    if not titles:
+        fail("Scope/alerts: no warnings, so nothing was checked (MW_SETTLE=45)")
+        return
+    heard, text = [], eng.text
+    eng.text = lambda p, x, y, s_, *a, **k: (heard.append(str(s_)), text(p, x, y, s_, *a, **k))[1]
+    try:
+        v.list.viewport().grab()
+    finally:
+        eng.text = text
+    said = " ".join(heard)
+    for title in titles:
+        if title.split()[-1] not in said:
+            fail(f"Scope/alerts: the title {title!r} is cut")
+    n4_look(win, "Sleek", "Dark", [], True)
+    win.resize(1440, 900); win.goto("dash"); pump(100); win.goto("alerts"); pump(800)
+    v = win.tabs["alerts"]
+    att = [e for _c, e in v.list.cells if e["kind"] == "row" and e.get("sev") in ("DANGER", "WARNING")]
+    if att:
+        v.list.cur = att[0]["key"]; v.list.relayout(); v._sel_changed(); pump(800)
+        card = v.card
+        top = min(b.y() for b in card.parts.values() if not b.isHidden() and b.height() > 0)
+        if top > card.lay.contentsMargins().top() + 2:
+            fail(f"Sleek/alerts: {top} px above the opened card's first words ({card.lay.contentsMargins().top()} is its padding)")
+    n4_look(win, "Blueprint", "Light", [])
+    win.resize(1440, 900); win.goto("dash"); pump(100); win.goto("alerts"); pump(800)
+    lst = win.tabs["alerts"].list
+    first = min((c.y() for c, _e in lst.cells), default=None)
+    if first is not None and first > 31:
+        fail(f"Blueprint/alerts: {first - 30:.0f} px of empty strip under the table head")
+
+
+def s3_health_words(win):
+    """hal-B-R4-03, lang-R3-08, imp-A-19: Blueprint never cuts "What to do"; Signal's check column is not headed by the
+    chip's word; Atlas rows start where the page head does."""
+    eng = qa.load_style_engine()
+    for style, theme in (("Blueprint", "Light"), ("Signal / Voltage", "Dark"), ("Atlas", "Light")):
+        n4_look(win, style, theme, [])
+        win.resize(910, 600); win.goto("dash"); pump(100); win.goto("health"); pump(800)
+        lst = win.tabs["health"].list
+        heard, text = [], eng.text
+        eng.text = lambda p, x, y, s_, *a, **k: (heard.append((x, str(s_))), text(p, x, y, s_, *a, **k))[1]
+        try:
+            lst.viewport().grab()
+        finally:
+            eng.text = text
+        if not heard:
+            fail(f"{style}/health: nothing was drawn")
+            continue
+        if style == "Blueprint":
+            said = " ".join(w for _x, w in heard)
+            todo = [e["todo"] for _c, e in lst.cells if e["kind"] == "row" and e.get("todo") and _c.bottom() <= lst.viewport().height()]
+            for t_ in todo:
+                if t_.split()[-1] not in said:
+                    fail(f"Blueprint/910/health: the advice is cut: {t_!r}")
+        elif style == "Atlas":
+            inset = min(x for x, _w in heard)
+            if inset > 3:
+                fail(f"Atlas/health: the rows' words start {inset:.0f} px in, past the page head's edge")
+        else:
+            words = [w for _x, w in heard]
+            from mw_qt_tabs_net_map import T as maps_T
+            if maps_T("CHECK") != maps_T("Check").upper() and words.count(maps_T("CHECK")) and maps_T("Check").upper() not in words:
+                fail("Signal/health: the check column is headed with the chip's word")
+
+
+def s3_small_rows(win):
+    """sizes-R4-07: at 880x560 Devices and Websites show at least four rows where they have them, in every list look."""
+    for style, theme in (("Blueprint", "Light"), ("Studio", "Dark"), ("Fiber", "Dark"), ("Sleek", "Light")):
+        n4_look(win, style, theme, [])
+        for view in ("devices", "websites"):
+            if view == "devices" and style == "Studio" or view == "websites" and style == "Sleek":
+                continue                          # tiles: every device in one rack; website cards are as tall as their words
+            win.resize(880, 560); win.goto("dash"); pump(100); win.goto(view); pump(700); win.resize(880, 560); pump(400)
+            v = win.tabs[view]
+            whole = sum(1 for i in range(v.items.rowCount()) if v.list.visualRect(v.items.index(i, 0)).bottom() <= v.list.viewport().height())
+            if whole < min(4, v.items.rowCount()):
+                fail(f"{style}/880x560/{view}: {whole} of {v.items.rowCount()} rows are on the first screen (list {v.list.viewport().height()} of {v.height()}, row {v.cell.height()})")
+
+
+def s3_names_and_case(win):
+    """usr-adv-R4-03, fed-A-R4-04: a wide share list cuts no name; Atlas's "Sort:" stays in the row's one case."""
+    eng = qa.load_style_engine()
+    n4_look(win, "Atlas", "Light", [])
+    win.resize(1440, 900); win.goto("connections"); pump(700)
+    box = win.tabs["connections"].sort.parentWidget()
+    said = getattr(box, "field_label", None)
+    if said is not None and said.text() != said.text().lower():
+        fail(f"Atlas/connections: {said.text()!r} beside lower-case labels")
+    import mw_qt_tabs_devices as devs
+    longest = "mail.example.com \u00b7 Living Room TV"
+    heard, text = [], eng.text
+    eng.text = lambda p, x, y, s_, *a, **k: (heard.append(str(s_)), text(p, x, y, s_, *a, **k))[1]
+    img = QtGui.QImage(1400, 400, QtGui.QImage.Format_ARGB32)
+    p = QtGui.QPainter(img)
+    try:
+        t = eng.palette("Sleek", False); f = eng.font("Sleek", 13); fb = eng.font("Sleek", 13, True)
+        tot = [(longest, 9), ("a.example", 3)]
+        devs.form_sleek(dict(p=p, e=eng, t=t, f=f, fb=fb, H=300, W=1400, w=1384, x0=8, all=tot, tot=tot, whole=12, cell=44,
+                             cols=[t["accent"], t["text"]], val=lambda v: "%d" % v, fm=f, subs={}, kind="flow"), "t")
+    finally:
+        p.end(); eng.text = text
+    if longest not in heard:
+        fail("share list: the longest name is cut on a 1400 px card")
+
+
+S3_CHECKS = [s3_names_and_case, s3_small_rows, s3_alerts_need, s3_devices, s3_words_apart, s3_share_key, s3_map_words, s3_alerts_form, s3_health_words]
+
+
+def s3_checks(win):
+    """MW_S3_ONLY=1 (MW_S3_PICK=s3_x,s3_y narrows; MW_SETTLE=45 lets the demo's warnings arrive)."""
+    for f in S3_CHECKS:
+        if not os.environ.get("MW_S3_PICK") or f.__name__ in os.environ["MW_S3_PICK"].split(","):
+            try:
+                f(win)
+            except Exception as e:                   # noqa: BLE001
+                fail(f"{f.__name__} raised {e!r}")
+
+
 def n4_connections(win):
     """usr-adv-14/16: the search box shows its whole hint; Status and Sort never leave one of them alone on a line;
     Classic's Purpose cell keeps "not encrypted" when it has to cut."""
@@ -8031,6 +8311,11 @@ def check(win):
         o1_checks(win)
         app.quit()
         return
+    if os.environ.get("MW_S3_ONLY"):
+        pump(int(float(os.environ.get("MW_SETTLE", "0")) * 1000))
+        s3_checks(win)
+        app.quit()
+        return
     if os.environ.get("MW_Q3_ONLY"):
         q3_checks(win)
         app.quit()
@@ -8196,6 +8481,7 @@ def check(win):
         f(win)
     n7_checks(win)
     q3_checks(win)
+    s3_checks(win)
     o1_checks(win)
     p1_checks(win)
     p2_checks(win)
