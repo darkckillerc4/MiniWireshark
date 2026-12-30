@@ -5381,10 +5381,10 @@ def q1_tall_devices(win):
 
 def q1_plain_words(win):
     """usr-beg-R3-02 / 06: a Beginner's "What was seen" lists no protocols, and the Classic lists give "Used by" whole names."""
-    for sure in ("High", "Medium"):
-        said = mw.beginner_plain("A device appeared that wasn't here before. How sure MiniWireshark is of what it is: "
+    for sure in ("Likely", "Possibly"):
+        said = mw.beginner_plain("A device appeared that wasn't here before. How sure of the device type: "
                                  f"{sure} (MAC seen locally, ARP reply, DHCP lease).")
-        if "ARP" in said or "DHCP" in said or mw.translate_text(said) == said and mw.CURRENT_LOCALE != "en":
+        if said != "A device appeared that wasn't here before." or (mw.translate_text(said) == said and mw.CURRENT_LOCALE != "en"):
             fail(f"Beginner 'What was seen' ({sure}): {said!r}")
     import classic_pack as cp
     fit = getattr(cp, "_names_fit", None)
@@ -7217,7 +7217,7 @@ def n7_alert_said_once(win):
     n4_look(win, "Sleek", "Light", [])
     win.resize(1440, 900); win.goto("alerts"); pump(700)
     v = win.tabs["alerts"]
-    if "How sure" in v.card.sure.text() and "How sure MiniWireshark" in v.card.seen.text():
+    if "How sure" in v.card.sure.text() and "How sure of" in v.card.seen.text():
         fail("Sleek/alerts: how sure is said twice on one card")
     if v.sev.itemText(0) == "All" or v.review.text() == "Newest warning":
         fail("alerts: the filter says only All, the button only Newest warning")
@@ -8513,7 +8513,23 @@ def u1_empty_art(win):
     win.set_beginner(False)
 
 
-U1_CHECKS = [u1_empty_art]
+def u1_certainty(win):
+    """uxp-A-R5-02, uxp-B-R5-06, lang-R5-04: one grade for a device's type, the Devices page's, in words that mean it."""
+    for d in win.ctl.model.registry.by_key.values() if hasattr(win.ctl.model, "registry") else []:
+        for a in win.ctl.model.alerts.alerts.values():
+            if a.kind == "new_device" and a.device_key == d.key and "How sure" in a.observed \
+                    and f"type: {d.class_confidence} (" not in a.observed:
+                fail(f"{d.display_name()}: the alert grades the type {a.observed!r}, the Devices page {d.class_confidence!r}")
+            if a.kind == "new_device" and "How sure MiniWireshark" in a.observed:
+                fail(f"{d.display_name()}: the old certainty sentence: {a.observed!r}")
+    said = "A device appeared that wasn't here before. How sure of the device type: Possibly (ARP reply)."
+    for loc, want in (("fr", "Certitude sur le type d'appareil"), ("es", "Certeza sobre el tipo de dispositivo")):
+        got = mw.translate_text(said, loc)
+        if want not in got or "Possibly" in got:
+            fail(f"{loc}: {got!r}")
+
+
+U1_CHECKS = [u1_empty_art, u1_certainty]
 
 
 def u1_checks(win):

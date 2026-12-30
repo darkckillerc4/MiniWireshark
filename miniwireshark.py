@@ -20432,6 +20432,18 @@ def _explain_alerts():
         EXPLAIN[("alert", kind)] = (title, ALERT_MEANS.get(kind, ""))
 
 
+def new_device_seen(dev):
+    """"What was seen" of a joined device. How sure it is of the TYPE, with the
+    same word the Devices page uses ("Likely", "Possibly"): a second grade,
+    of the evidence that the device is there, read as a contradiction. No
+    grade where the page shows none."""
+    said = "A device appeared that wasn't here before."
+    if not dev.class_confidence:
+        return said
+    return (f"{said} How sure of the device type: {dev.class_confidence} "
+            f"({', '.join(dev.evidence_summary()) or 'little evidence'}).")
+
+
 class AlertEngine:
     def __init__(self, config, now_fn=None):
         self.config = config
@@ -20559,18 +20571,20 @@ class AlertEngine:
     def new_device(self, dev):
         if dev.expected:
             return None
-        # second audit (#40): "High" confidence (a new device did appear)
-        # next to "low-confidence identity evidence" read as a
-        # contradiction; what it is and how sure that is are told apart
         return self._add(
             "new_device", "INFO", dev.key,
             f"{dev.display_name()} joined your network",
-            f"A device appeared that wasn't here before. How sure "
-            f"MiniWireshark is of what it is: {dev.confidence} ("
-            f"{', '.join(dev.evidence_summary()) or 'little evidence'}).",
+            new_device_seen(dev),
             "This is a new local device on your network.",
             "Normal if you just added a device (phone, guest, smart-home "
             "gadget). Worth checking if you don't recognize it.")
+
+    def retype(self, dev):
+        """The device's type was judged (again): its "joined" alert says the
+        grade the Devices page shows."""
+        for a in self.alerts.values():
+            if a.kind == "new_device" and a.device_key == dev.key:
+                a.observed = new_device_seen(dev)
 
     def gateway_change(self, gw_ip, n_macs):
         if self._debounced(f"gw:{gw_ip}", 120):
@@ -29586,6 +29600,7 @@ class NetworkModel:
             if cls != dev.device_class or word != dev.class_confidence:
                 dev.device_class, dev.class_confidence = cls, word
                 dev.class_reasons = reasons
+                self.alerts.retype(dev)
                 dev.type = CLASS_TO_TYPE.get(cls, "unknown")
                 if dev.type == "unknown" and dev.type_hint:
                     dev.type = dev.type_hint
@@ -37049,8 +37064,7 @@ Adding, editing, pausing and removing sources is not in this window yet. Switch 
 Nothing is connected yet. Adding a helper is not in this window yet; switch to Legacy to do it. ¦ Rien n'est encore connecté. L'ajout d'un assistant n'est pas encore possible dans cette fenêtre ; passez à Legacy pour le faire. ¦ Todavía no hay nada conectado. Añadir un ayudante aún no se puede hacer en esta ventana; cambie a Legacy para hacerlo.
 Checked only while watching ¦ Vérifié seulement pendant la surveillance ¦ Se comprueba solo mientras observa
 top %d pkt/s ¦ max. %d paquets/s ¦ máx. %d paquetes/s
-A device appeared that wasn't here before. MiniWireshark is sure what kind of device this is. ¦ Un appareil est apparu qui n'était pas là avant. MiniWireshark est sûr du type d'appareil. ¦ Apareció un dispositivo que antes no estaba. MiniWireshark está seguro de qué tipo de dispositivo es.
-A device appeared that wasn't here before. MiniWireshark is not yet sure what kind of device this is. ¦ Un appareil est apparu qui n'était pas là avant. MiniWireshark n'est pas encore sûr du type d'appareil. ¦ Apareció un dispositivo que antes no estaba. MiniWireshark aún no está seguro de qué tipo de dispositivo es.
+A device appeared that wasn't here before. ¦ Un appareil est apparu qui n'était pas là avant. ¦ Apareció un dispositivo que antes no estaba.
 Kinds of traffic ¦ Types de trafic ¦ Tipos de tráfico
 Share ¦ Part ¦ Parte
 %s used ¦ %s utilisés ¦ %s usados
@@ -38351,12 +38365,12 @@ EVENT_PATTERNS += [
 ]
 I18N_PATTERNS += EVENT_PATTERNS[-10:]
 I18N_PATTERNS += [
-    (r"A device appeared that wasn't here before\. How sure MiniWireshark "
-     r"is of what it is: (\w+) \((.+)\)\.",
-     "Un appareil est apparu qui n'était pas là avant. Ce que "
-     "MiniWireshark sait de ce qu'il est : {t1} ({t2}).",
-     "Apareció un dispositivo que antes no estaba. Lo seguro que está "
-     "MiniWireshark de qué es: {t1} ({t2})."),
+    (r"A device appeared that wasn't here before\. How sure of the device "
+     r"type: (\w+) \((.+)\)\.",
+     "Un appareil est apparu qui n'était pas là avant. Certitude sur le "
+     "type d'appareil\u00a0: {t1} ({t2}).",
+     "Apareció un dispositivo que antes no estaba. Certeza sobre el tipo "
+     "de dispositivo: {t1} ({t2})."),
     # (#40) the existing alerts' "what we saw" sentences
     (r"In one minute it uploaded (.+); its usual minute is about (.+)\."
      r"((?: .+)?)",
@@ -39162,14 +39176,9 @@ BEGINNER_PLAIN = [
     (r"opened a fast secure connection \(QUIC\)",
      r"opened a fast secure connection"),
     # usr-beg-R3-02: a Beginner's "What was seen" lists no protocols
-    (r"A device appeared that wasn't here before\. How sure MiniWireshark "
-     r"is of what it is: High \(.+\)\.",
-     r"A device appeared that wasn't here before. MiniWireshark is sure "
-     r"what kind of device this is."),
-    (r"A device appeared that wasn't here before\. How sure MiniWireshark "
-     r"is of what it is: (?:Medium|Low) \(.+\)\.",
-     r"A device appeared that wasn't here before. MiniWireshark is not yet "
-     r"sure what kind of device this is."),
+    (r"A device appeared that wasn't here before\. How sure of the device "
+     r"type: \w+ \(.+\)\.",
+     r"A device appeared that wasn't here before."),
 ]
 _BEGINNER_RX = []
 BEGINNER_HEADINGS = {"MAC address": "Hardware address"}
