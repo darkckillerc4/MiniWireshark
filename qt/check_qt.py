@@ -8556,6 +8556,17 @@ def u1_sentences(win):
                 fail(f"{loc}: {got!r} stays English")
 
 
+def u1_idle_status(win):
+    """uxp-B-R5-05: before Start nothing is "getting ready"."""
+    n5_look(win, "Sleek", "Light", [], False, 1440, 900)
+    was = win.data_mode
+    win.stop_capture(); pump(500); win._idle_line()
+    if "Getting ready" in win.status_text.text() or mw.translate_text("Getting ready") in win.status_text.text():
+        fail(f"status bar before Start: {win.status_text.text()!r}")
+    if was == "demo" and win.data_mode != "demo":
+        win.toggle_demo(); pump(1500)
+
+
 U1_CHECKS = [u1_empty_art, u1_certainty, u1_sentences]
 
 

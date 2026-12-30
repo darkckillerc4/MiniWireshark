@@ -4012,11 +4012,11 @@ class Window(QtWidgets.QMainWindow):
             self._sync_folio()          # Studio's timecode runs
 
     def _idle_line(self):
-        """The status bar's words for a window that is not watching: 'Getting ready'
-        only before anything was ever read; after a Stop, that the last reading
+        """The status bar's words for a window that is not watching: what to
+        click before anything was ever read (nothing is "getting ready"); after a Stop, that the last reading
         is still on screen. They go the moment watching starts."""
-        picking = T("Getting ready — pick a network card and click Start "
-                    "watching.")
+        picking = T("Click Start watching to see your network live. To use "
+                    "another card, pick it above.")
         plain = T("Click Start watching to see your network live.")
         # a Beginner's window has no card picker to pick from
         ready = picking if self.card_group.isVisibleTo(self) else plain
