@@ -8332,7 +8332,46 @@ def t1_health_head(win):
         mw.set_locale(was_lang); cfg.set("general.language", was_lang)
 
 
-T1_CHECKS = [t1_sort_within, t1_country_lookup, t1_health_head]
+def t1_kind_case(win):
+    """uxp-A-R4-04: "Likely router", not "Likely Router": the kind is lower-case unless it starts with a name."""
+    proper = ("iPhone", "Windows", "Linux", "Mac", "Android", "NAS", "TV")
+    def bad(text):
+        return [m.group(0) for m in re.finditer(r"\b(?:Likely|Possibly) ([A-Z][\w-]*)", text) if m.group(1) not in proper]
+    for beg in (False, True):
+        for style, theme in (("Swiss", "Light"), ("Sleek", "Light")):
+            n4_look(win, style, theme, [], beg)
+            win.resize(1440, 900); win.goto("devices"); pump(500)
+            tag = f"{style}{'/beginner' if beg else ''}"
+            rows = win.tabs["devices"].rows_now
+            said = [d["cls"] for d in rows]
+            if not any(re.match(r"(Likely|Possibly) [a-z]", s_) for s_ in said) and mw.CURRENT_LOCALE == "en":
+                fail(f"{tag}/devices: no guessed kind to test with: {said}")
+            for s_ in said:
+                if mw.CURRENT_LOCALE == "en" and (bad(s_) or (beg and ("smart-home" in s_.lower() or "IoT" in s_))):
+                    fail(f"{tag}/devices: a row reads {s_!r}")
+            for d in rows:                                # Details, from the list and the map alike
+                win.inspect("device", d["key"]); pump(30)
+                text = win.inspector.view.toPlainText()
+                if mw.CURRENT_LOCALE == "en" and bad(text):
+                    fail(f"{tag}/details of {d['name']}: {bad(text)}")
+            win.toggle_inspector(False)
+    win.set_beginner(False)
+    was = mw.CURRENT_LOCALE
+    try:
+        for lang, want in (("en", "Likely router"), ("fr", "Router probable"), ("es", "Router probable")):
+            mw.set_locale(lang)
+            got = mw.translate_cell(mw.kind_words("Likely", "Router"))
+            if got != (want if lang == "en" else mw.translate_cell("Likely Router")) or (lang != "en" and got == "Likely Router"):
+                fail(f"{lang}: a likely router is called {got!r}")
+        mw.set_locale("en")
+        for cls, want in (("NAS", "Possibly NAS"), ("iPhone", "Possibly iPhone"), ("Smart TV", "Possibly smart TV")):
+            if mw.kind_words("Possibly", cls) != want:
+                fail(f"kind_words: {cls} reads {mw.kind_words('Possibly', cls)!r}")
+    finally:
+        mw.set_locale(was)
+
+
+T1_CHECKS = [t1_sort_within, t1_country_lookup, t1_health_head, t1_kind_case]
 
 
 def t1_checks(win):

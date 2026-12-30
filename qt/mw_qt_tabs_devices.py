@@ -1262,7 +1262,8 @@ class DevicesView(RowsView):
             if beg:                  # a Beginner is not told "NAS" or "IoT" (usr-beg-06)
                 cls = T(cls)
                 for jargon, plain in (("NAS", "file storage"), ("Smart-home/IoT", "smart gadget")):
-                    cls = cls.replace(T(jargon), T(plain))
+                    for said in (T(jargon), T(jargon)[:1].lower() + T(jargon)[1:]):     # "Possibly smart-home/IoT" too
+                        cls = cls.replace(said, T(plain))
             out.append(dict(key=key, name=mw.translate_text(str(v[1])), cls=cls, cls0=str(v[2]),
                             ip="" if beg else str(v[3]), mac="" if beg else str(v[4]), status=mw.translate_text(str(v[8])),
                             last=str(v[10]), up=dev.bytes_up, down=dev.bytes_down, seen=dev.last_seen or 0,
