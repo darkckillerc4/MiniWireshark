@@ -175,7 +175,7 @@ def fonts(c, sp):
 def shown_title(c, it):
     st = key_of(c)
     tt = it["title"]
-    tag = {"danger": "WARN", "warning": "WARN", "ok": " OK ", "info": "INFO"}[
+    tag = {"danger": T("WARN"), "warning": T("WARN"), "ok": " OK ", "info": "INFO"}[     # (lang-R5-03)
         it["sev"]]
     if c.beg and st in ("Root", "Phosphor"):        # Beginner: the title, not a log line or a finding code
         return tt.upper() if st == "Phosphor" else tt
