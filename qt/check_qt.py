@@ -8487,10 +8487,71 @@ def t1_checks(win):
                 fail(f"{f.__name__} raised {e!r}")
 
 
+def u3_langs(win):
+    """fr, es, en in turn; the window's own language is put back."""
+    was = mw.CURRENT_LOCALE
+    try:
+        for lang in ("fr", "es", "en"):
+            mw.set_locale(lang)
+            yield lang
+    finally:
+        mw.set_locale(was)
+
+
+def u3_shows(card, w):
+    """The widget is shown, and inside what the card's scrolling text has on screen."""
+    if not w.isVisibleTo(card):
+        return False
+    r = QtCore.QRect(w.mapTo(card, QtCore.QPoint(0, 0)), w.size())
+    vp = card.scroll.viewport()
+    seen = QtCore.QRect(vp.mapTo(card, QtCore.QPoint(0, 0)), vp.size())
+    return r.top() >= seen.top() - 1 and r.top() + min(r.height(), w.fontMetrics().height()) <= seen.bottom() + 2 \
+        and r.bottom() <= card.height()
+
+
+def u3_alerts_sheet(win):
+    """fed-A-R5-01 / hal-A-R5-01 / uns-B-R5-05, and the ruling: as Alerts opens in a small window, the sheet keeps the
+    title and the severity line and heads the steps "What to do", in every look and language."""
+    for lang in u3_langs(win):
+        for style, theme, *ux in LOOKS:
+            n4_look(win, style, theme, ux)
+            for w, h in ((1024, 700), (880, 560)):
+                win.resize(w, h); win.goto("dash"); pump(60); win.goto("alerts")
+                v = win.tabs["alerts"]; v.reset(); v.list.cur = None; v._picked = False; v.rebuild(); pump(400)
+                card = v.card
+                tag = f"{style or 'Legacy'}/{lang}/{w}x{h}/alerts"
+                if card.isHidden():
+                    fail(f"{tag}: no alert is open")
+                    continue
+                if card.place == "bottom":
+                    for what, lab in (("title", card.title), ("severity line", card.sev)):
+                        if not u3_shows(card, lab):
+                            fail(f"{tag}: the sheet has no {what}")
+                if not card.scroll.isHidden() and not card.h2.isVisibleTo(card) or card.parts["do"].isHidden():
+                    fail(f"{tag}: the steps have no \"What to do\" over them")
+                if card.place == "bottom" and card.parts["means"].isHidden() and not card.where.isVisibleTo(card):
+                    fail(f"{tag}: \"What it means\" is gone and nothing says where it is")
+
+
+U3_CHECKS = [u3_alerts_sheet]
+
+
+def u3_checks(win):
+    """MW_U3_ONLY=1 (MW_U3_PICK=u3_x,u3_y narrows)."""
+    for f in U3_CHECKS:
+        if not os.environ.get("MW_U3_PICK") or f.__name__ in os.environ["MW_U3_PICK"].split(","):
+            try:
+                f(win)
+            except Exception as e:                   # noqa: BLE001
+                import traceback
+                traceback.print_exc()
+                fail(f"{f.__name__} raised {e!r}")
+
+
 def check(win):
     settle = int(float(os.environ.get("MW_SETTLE", "0")) * 1000)      # the demo's late device joins after 45 s
     for key, group in (("P2", p2_checks), ("S2", s2_checks), ("Q2", q2_checks), ("N6", n6_checks), ("P1", p1_checks), ("O1", o1_checks),
-                       ("T1", t1_checks), ("S3", s3_checks), ("Q3", q3_checks), ("N7", n7_checks), ("S1", s1_checks), ("Q1", q1_checks), ("N5", n5_checks)):
+                       ("U3", u3_checks), ("T1", t1_checks), ("S3", s3_checks), ("Q3", q3_checks), ("N7", n7_checks), ("S1", s1_checks), ("Q1", q1_checks), ("N5", n5_checks)):
         if os.environ.get(f"MW_{key}_ONLY"):
             pump(settle)
             group(win)
@@ -8649,6 +8710,7 @@ def check(win):
         q3_checks(win)
         s3_checks(win)
         t1_checks(win)
+        u3_checks(win)
         o1_checks(win)
         p1_checks(win)
         p2_checks(win)

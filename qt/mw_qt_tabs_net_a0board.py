@@ -319,7 +319,8 @@ class Board(QtWidgets.QAbstractScrollArea):
             return 0
         r, e = cells[i]
         over = att[-1].bottom() - (self.viewport().height() + self._pad - 22)
-        cut = min(over, r.height() - 110)
+        floor = self.inline.least(int(r.width())) if hasattr(self.inline, "least") else 110
+        cut = min(over, r.height() - floor)
         if cut <= 0 or over > cut:                       # too many warnings to fit anyway: the card keeps its room
             return 0
         cells[i] = (QRectF(r.x(), r.y(), r.width(), r.height() - cut), e)

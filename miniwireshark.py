@@ -35063,6 +35063,7 @@ Category of ¦ Catégorie de ¦ Categoría de
 As of ¦ État au ¦ Datos de
 %d of %d ¦ %d sur %d ¦ %d de %d
 What was seen ¦ Ce qui a été vu ¦ Lo que se vio
+More under Details. ¦ La suite dans « Détails ». ¦ El resto en «Detalles».
 What it might mean ¦ Ce que cela pourrait signifier ¦ Lo que podría significar
 Usually ¦ D'habitude ¦ Normalmente
 Set its category… ¦ Définir sa catégorie… ¦ Definir su categoría…

@@ -90,6 +90,7 @@ class DetailCard(QtWidgets.QFrame):
         self.h1 = self._h(T("What it means")); self.means = self._body()
         self.h2 = self._h(T("What to do")); self.steps = self._body()
         self.h3 = self._h(T("What was seen")); self.seen = self._body(); self.seen.setObjectName("muted")
+        self.where = QtWidgets.QLabel(); self.where.setObjectName("muted"); self.where.hide()      # what Details has, beside it
         self.primary = QtWidgets.QPushButton(); self.primary.setObjectName("alertAct")      # the card's own look, never the loud solid CTA
         self.ackb = QtWidgets.QPushButton(T("Mark as seen"))
         self.copy = QtWidgets.QPushButton(T("Copy report"))
@@ -108,6 +109,7 @@ class DetailCard(QtWidgets.QFrame):
         foot = qa.FlowLayout(spacing=8); foot.setContentsMargins(14, 4, 14, 8)
         for b in (self.primary, self.ackb, self.copy, self.more):
             b.setMinimumHeight(30); foot.addWidget(b)
+        self.where.setMinimumHeight(30); foot.addWidget(self.where)
         outer.addLayout(foot); self.foot = foot
         under = QtWidgets.QVBoxLayout(); under.setContentsMargins(14, 0, 14, 8); under.addWidget(self.note); self.under = under
         outer.addLayout(under); outer.addStretch(1)
@@ -167,7 +169,7 @@ class DetailCard(QtWidgets.QFrame):
         for box in self.parts.values():         # each section keeps its own height cache: the last alert's words, else
             box.layout().invalidate()
         short = getattr(self, "is_compact", False)         # a very short window: "What was seen" is under Details
-        seen.setVisible(not short); self._spread(short); self.lay.invalidate()
+        seen.setVisible(not short); self._spread(short); self._say_where(); self.lay.invalidate()
         w = max(200, self.width() - 4)          # from the card: the scroll area inside may still have its old width
         if self.place == "inline":
             self._inline_fit(w)
@@ -179,17 +181,17 @@ class DetailCard(QtWidgets.QFrame):
         if self.place == "bottom" and self.height() < h + fixed <= min(int(.5 * self.view.height()), getattr(self, "limit", 0) or 9999):
             self.setFixedHeight(h + fixed)      # the words settled taller than measured: the sheet grows before any are dropped
         elif h + fixed > self.height() and self.height() > 100:
-            seen.setVisible(False); self._spread(True); self.lay.invalidate()   # the steps take its column: fewer lines
+            seen.setVisible(False); self._spread(True); self._say_where(); self.lay.invalidate()   # the steps take its column: fewer lines
             h = self.lay.totalHeightForWidth(w)
         self._room(h, fixed)
         QtCore.QTimer.singleShot(0, lambda: self._settle(fixed))
 
     def _inline_fit(self, w):
         """An opened card that gave height to the warnings under it keeps the steps whole: the evidence (Details has
-        it), how sure, then the heading over the steps step aside."""
+        it), then how sure step aside. "What to do" keeps its heading."""
         self.h2.show()
         room = self.height() - self.foot.heightForWidth(max(200, self.width() - 4)) - 16
-        for part in (self.parts["seen"], self.parts["head"], self.h2):
+        for part in (self.parts["seen"], self.parts["head"]):
             if self.height() <= 100:
                 return
             for box in self.parts.values():
@@ -198,23 +200,44 @@ class DetailCard(QtWidgets.QFrame):
             if self.lay.totalHeightForWidth(w) <= room:
                 return
             part.hide()
+            self._say_where()
 
-    def compact(self, e):
-        """The sheet without what the chosen row already says (its title; a warning's meaning): what to do and the
-        buttons. Returns the smallest height that still shows two lines of it."""
+    def _say_where(self):
+        """One line, where a section gave way to a short window: Details has it."""
+        means = self.parts["means"].isHidden() and not (self.place == "inline")
+        seen = self.parts["seen"].isHidden() and bool(self.seen.text())
+        self.where.setText(T("More under Details.") if means or seen else ""); self.where.setVisible(means or seen)
+
+    def least(self, width):
+        """An opened card at its smallest: the steps under their heading, and the buttons."""
+        m = self.lay.contentsMargins(); w = max(200, width - 4 - m.left() - m.right())
+        return self.h2.sizeHint().height() + self.steps.heightForWidth(w) + self.foot.heightForWidth(max(200, width - 4)) \
+            + self.where.fontMetrics().lineSpacing() + m.top() + m.bottom() + 24
+
+    def uncompact(self, st):
+        self.is_compact = False; self.where.hide()
+        for box in self.parts.values():
+            box.layout().setSpacing(5)
+        self.parts["means"].show(); self.parts["seen"].setVisible(bool(self.seen.text()))
+        self._grid = None; self.arrange("bottom", st, True)
+
+    def compact(self, e, means=True):
+        """The sheet for a very short window: the title and how serious it is stay, always, then what to do. The
+        disclaimer goes first (_room), then "What it means" (a warning's row says it), then "What was seen"; a line
+        says Details has them. Returns the height that shows it all."""
         self.is_compact = True
-        self.parts["head"].setVisible(False)
-        self.parts["means"].setVisible(not (e and e["sev"] in ("DANGER", "WARNING")))
-        first = self.parts["means"] if not self.parts["means"].isHidden() else self.parts["do"]
-        grid = {"means": (1, 0, 3), "do": (2, 0, 3), "head": (0, 0, 3), "seen": (3, 0, 3)}
+        self.parts["head"].setVisible(True); self.sev.setVisible(True); self.title.setVisible(True); self.sure.hide()
+        self.parts["means"].setVisible(means and not (e and e["sev"] in ("DANGER", "WARNING")))
+        grid = {"head": (0, 0, 3), "means": (1, 0, 3), "do": (2, 0, 3), "seen": (3, 0, 3)}
         for box in self.parts.values():
             self.lay.removeWidget(box)
         for name, (r, c, span) in grid.items():
             self.lay.addWidget(self.parts[name], r, c, 1, span, Qt.AlignTop)
         self._grid = grid
-        line = self.means.fontMetrics().lineSpacing()
-        return first.layout().itemAt(0).widget().sizeHint().height() + 2 * line \
-            + self.foot.heightForWidth(max(200, self.width() - 4)) + 28
+        self.parts["seen"].setVisible(False); self._say_where()
+        for box in self.parts.values():
+            box.layout().setSpacing(1)
+        return self.needed(self.width(), False, False)
 
     def _whole_lines(self, most):
         """The tallest height up to `most` that no line of the sheet's text crosses."""
@@ -805,7 +828,10 @@ class AlertsView(QtTab):
         for name in ("head", "means"):
             if self._place == "bottom":
                 card.parts[name].setVisible(True)
-        card.is_compact = False; card.limit = 0; card.h2.show(); card.parts["do"].show(); card.scroll.show()
+        card.is_compact = False; card.limit = 0; card.h2.show(); card.parts["do"].show(); card.scroll.show(); card.where.hide()
+        for box in card.parts.values():
+            box.layout().setSpacing(5)
+        card.parts["seen"].setVisible(bool(card.seen.text()))
         if self._place == "inline":      # opened under its row: in a short window "How sure" gives up its two lines
             r = next((c[0].height() for c in self.list.cells if c[1].get("key") == self.list.cur and c[1]["kind"] == "row"), 0)
             card.parts["head"].setVisible(not all(w.isHidden() for w in (card.sev, card.title, card.sure)))      # an empty slot adds a gap
@@ -825,7 +851,8 @@ class AlertsView(QtTab):
             avail = self.height() - max(self.bar.height(), self.body.y())
             # brutal-R3-04: as the page opens, every warning is on the first screen while the sheet's buttons still fit under
             # them; an alert the reader chose gets its room back, "What was seen" included (hal-B-R2-03)
-            floor = card.foot.heightForWidth(max(200, self.width() - 4)) + 32
+            floor = card.compact(self._rows.get(self.list.cur), False)      # the smallest sheet: title, steps, buttons
+            card.uncompact(st)
             for r_ in reversed([] if getattr(self, "_picked", False) else self.list.attention()):
                 if int(r_.bottom()) + 24 <= avail - floor:
                     row = max(row, int(r_.bottom()) + 24)
@@ -834,13 +861,10 @@ class AlertsView(QtTab):
             if row and full > most:
                 card.arrange("bottom", st, True); card.set_margins(True)
                 full = card.needed(self.width(), False, False)
-                if full > most:                 # a very short window: the row above says the title and what it means
+                if full > most:                 # a very short window: what gives way is said in compact()
                     full = card.compact(self._rows.get(self.list.cur))
-                    if full > most:          # still too tall: the numbered steps say what they are
-                        card.h2.hide(); full -= card.h2.sizeHint().height() + 5
-                    e_ = self._rows.get(self.list.cur)
-                    if full > most and e_ and e_["sev"] in ("DANGER", "WARNING"):      # the buttons alone: Details has the rest
-                        card.parts["do"].hide(); card.scroll.hide(); full = card.foot.heightForWidth(max(200, self.width() - 4)) + 24
+                    if full > most:
+                        full = card.compact(self._rows.get(self.list.cur), False)
                     full = max(full, most)
             self.list.setMinimumHeight(min(row, max(0, avail - max(56, full))))
             card.limit = avail - self.list.minimumHeight()      # fit_text never grows the sheet into the row
