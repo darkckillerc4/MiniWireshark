@@ -7290,7 +7290,35 @@ def s3_words_apart(win):
                         break
 
 
-S3_CHECKS = [s3_alerts_need, s3_devices, s3_words_apart]
+def s3_share_key(win):
+    """usr-adv-R4-02/04, imp-B-R4-05: the key under a share bar names every part whole, and the device once."""
+    import mw_qt_tabs_devices as devs
+    eng = qa.load_style_engine()
+    rows = [dict(name="mail.example.com", ip=who, up=1, down=n, cls="Secure web connection") for who, n in (("This computer", 9), ("Living Room TV", 8))]
+    tot, subs = devs.share_parts("flow", rows, eng)
+    for name, _v in tot:
+        who = name.split(" \u00b7 ")[-1]
+        if who in subs[name]:
+            fail(f"share key: {who!r} is said twice for one part ({name!r} over {subs[name]!r})")
+    for style, theme in (("Fiber", "Dark"), ("Scope", "Dark")):
+        n4_look(win, style, theme, [])
+        win.resize(1440, 1300 if style == "Fiber" else 900); win.goto("dash"); pump(100); win.goto("remote"); pump(700)
+        band = getattr(win.tabs["remote"], "_gap", None)
+        if not band or not band.isVisible():
+            fail(f"{style}/remote: no share band, so nothing was checked")
+            continue
+        heard, text = [], eng.text
+        eng.text = lambda p, x, y, s_, *a, **k: (heard.append(str(s_)), text(p, x, y, s_, *a, **k))[1]
+        try:
+            band.grab()
+        finally:
+            eng.text = text
+        cut = [w for w in heard if "\u2026" in w]
+        if cut:
+            fail(f"{style}/remote: the share key cuts {cut[:2]} on a 1440 page")
+
+
+S3_CHECKS = [s3_alerts_need, s3_devices, s3_words_apart, s3_share_key]
 
 
 def s3_checks(win):

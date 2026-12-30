@@ -118,7 +118,8 @@ def share_parts(kind, rows, eng):
             me = eng.T_("This computer")
             subs[name] = eng.T_("Used by") + " " + ip.replace(me, me[:1].lower() + me[1:])     # mid-sentence (uns-C-R3-06)
         else:
-            subs[name] = " \u00b7 ".join(x for x in (eng.T_(d["cls"]) if d.get("cls") else "", ip if kind != "website" else "") if x)
+            subs[name] = " \u00b7 ".join(x for x in (eng.T_(d["cls"]) if d.get("cls") else "",
+                                                     ip if kind != "website" and not name.endswith(" \u00b7 " + ip) else "") if x)
     return sorted(tot.items(), key=lambda x: -x[1]), subs
 
 
@@ -385,15 +386,18 @@ def form_scope(c, title):
         for i, (nm, v) in enumerate(rows):
             if not narrow(nm, v):
                 continue
-            s = "%d  %s  %s" % (i + 1, pct(v, c["whole"]), e.fit(host_fit(nm, c["fm"], 190), c["fm"], 190))
+            s = "%d  %s  %s" % (i + 1, pct(v, c["whole"]), nm if whole_row else e.fit(host_fit(nm, c["fm"], 190), c["fm"], 190))
             sw_ = fm_.horizontalAdvance(s) + 38
             if kx > 8 and kx + sw_ > 8 + w:
                 kx, ky = 8, ky + 20
             out.append((kx, ky, i, s))
             kx += sw_
         return out
+    whole_row = False
     for room in range(min(6, len(c["all"])), 1, -1):
         rows = share_rows(c["all"], room)
+        whole_row = sum(fm_.horizontalAdvance("%d  %s  %s" % (i + 1, pct(v, c["whole"]), nm)) + 38
+                        for i, (nm, v) in enumerate(rows) if narrow(nm, v)) <= w
         k_ = key(rows)
         if not any(narrow(*nv) for nv in rows) or (c["H"] >= 130 and k_[-1][1] + 16 <= c["H"]):
             break
@@ -429,17 +433,26 @@ def form_scope(c, title):
 
 
 def form_fiber(c, title):
-    """A light path: a glowing rounded line whose joints are the shares."""
+    """A light path: a glowing rounded line whose joints are the shares, and under it a key that flows like text: every
+    entry whole, never held to the width of its own slice (usr-adv-R4-02)."""
     e, p, t = c["e"], c["p"], c["t"]
     fm = QtGui.QFontMetricsF(c["f"])
+
+    def key(rows):
+        out, kx, ky = [], 0, 68
+        for i, (nm, v) in enumerate(rows):
+            s = pct(v, c["whole"]) + "  " + e.fit(nm, c["f"], c["w"] - 60)
+            sw_ = fm.horizontalAdvance(s) + 36
+            if kx and kx + sw_ > c["w"]:
+                kx, ky = 0, ky + 20
+            out.append((c["x0"] + kx, ky, i, s))
+            kx += sw_
+        return out
     room = 0
     for k_ in range(min(6, len(c["all"])), 1, -1) if c["H"] >= 100 else ():
-        rows = share_rows(c["all"], k_)          # a name under each light path needs its own width
-        if all(c["w"] * v / c["whole"] >= fm.horizontalAdvance(pct(v, c["whole"]) + "  " + n[:8]) + 16 for n, v in rows):
+        if key(share_rows(c["all"], k_))[-1][1] + 18 <= c["H"]:
             room = k_
             break
-    if c["H"] >= 100 and len(c["all"]) > 1:
-        room = max(2, room)
     if not _fold(c, room):
         return
     _head(c, title, 8)
@@ -452,9 +465,10 @@ def form_fiber(c, title):
         e.box(p, QtCore.QRectF(x, y - 7, ww - 6, 14), e.C(col, .18), radius=7)
         e.box(p, QtCore.QRectF(x, y - 2, ww - 6, 4), col, radius=2)
         e.box(p, QtCore.QRectF(x + ww - 12, y - 5, 10, 10), col, radius=5)
-        if ww >= 40:
-            e.text(p, x, y + 16, pct(v, c["whole"]) + "  " + e.fit(nm, c["f"], max(20, ww - 40)), c["f"], t["muted"], raw=True)
         x += ww
+    for kx, ky, i, s_ in key(c["tot"]):
+        e.box(p, QtCore.QRectF(kx, ky + 4, 9, 9), c["cols"][i], radius=4.5)
+        e.text(p, kx + 15, ky, s_, c["f"], t["muted"], raw=True)
 
 
 def _row_cap(c, per_min, per_max):
