@@ -8671,7 +8671,41 @@ def u3_hosts(win):
                 fail(f"Phosphor/{tab}: the share band repeats the column: {sub[:1]}")
 
 
-U3_CHECKS = [u3_alerts_sheet, u3_marks, u3_map, u3_hosts]
+def u3_below(win):
+    """fed-B-R5-03, uns-C-R5-10 and the ruling: a Health or Alerts list the window cuts says how many are below, or lets
+    the next one run under the edge; never a blank band over 60 px."""
+    for style, theme, *ux in LOOKS:
+        n4_look(win, style, theme, ux)
+        for w, h in ((1024, 700), (880, 560), (1440, 900)):
+            for tab in ("health", "alerts"):
+                win.resize(w, h); win.goto("dash"); pump(60); win.goto(tab); pump(500)
+                lst = win.tabs[tab].list
+                H = lst.viewport().height()
+                if lst.total <= H + 4 or lst.verticalScrollBar().value():
+                    continue
+                sk = lst.skin(); drawn = []
+                orig = sk.row_paint, sk.head_paint
+
+                def row(ink, r, *a):
+                    drawn.append(r.bottom()); return orig[0](ink, r, *a)
+
+                def head(ink, r, *a):
+                    drawn.append(r.bottom()); return orig[1](ink, r, *a)
+                sk.row_paint, sk.head_paint = row, head
+                try:
+                    lst.viewport().grab()
+                finally:
+                    del sk.row_paint, sk.head_paint
+                last = max([min(b, H) for b in drawn] or [0])
+                last = max([last] + [min(c[0].bottom(), H) for c in lst.cells if c[1]["kind"] == "detail"])
+                tag = f"{style or 'Legacy'}/{w}x{h}/{tab}"
+                if H - last > 60:
+                    fail(f"{tag}: a blank band of {int(H - last)} px under a list with more below")
+                if not lst.below.isVisibleTo(lst) and not any(b > H + .5 for b in drawn):
+                    fail(f"{tag}: nothing says the list goes on")
+
+
+U3_CHECKS = [u3_alerts_sheet, u3_marks, u3_map, u3_hosts, u3_below]
 
 
 def u3_checks(win):
