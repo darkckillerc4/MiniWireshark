@@ -82,8 +82,27 @@ NEXT = {    # the core's section title -> the next step
 }
 
 
-def parse(parts, beginner):
-    """The core's page parts -> cards [dict] worst-first; the intro
+def plain_titles(secs):
+    """Beginner titles that name the thing: the first calm check under "Nothing to report" keeps its own title
+    (uns-C-R4-06), and a warning titled "Other ..." points at nothing (usr-beg-R4-06)."""
+    out = []
+    for title, lines in secs:
+        heads = [i for i, (_x, ts) in enumerate(lines) if "fold_h" in ts]
+        if title in ("Nothing to report", T("Nothing to report")) and heads:
+            title = lines[heads[0]][0].strip()          # the card says one check (a Beginner's card has room for one)
+            if title in ("Your gateway / router", T("Your gateway / router")):
+                title = "Your router"
+            lines = lines[heads[0] + 1:heads[1] if len(heads) > 1 else None]
+        elif title in ("Other unencrypted protocols", T("Other unencrypted protocols")) and \
+                sev_of({t for _x, ts in lines for t in ts}) in ("warning", "danger"):
+            title = "A device sent data without encryption"
+        out.append([title, lines])
+    return out
+
+
+def parse(parts, beginner, marked=False):
+    """`marked`: the look shows a finding's state by colour alone for a Beginner (Root), so its title says it too.
+    The core's page parts -> cards [dict] worst-first; the intro
     section is dropped (the page says it in its own words)."""
     secs, cur = [], None
     for text, tags in parts:
@@ -94,7 +113,7 @@ def parse(parts, beginner):
             cur[1].append((text, tags))
     cards = []
     intro = {"What is this?", T("What is this?").strip()}     # the core writes its titles translated
-    for title, lines in secs:
+    for title, lines in (plain_titles(secs) if beginner else secs):
         if title in intro:
             continue
         tags = {t for _x, ts in lines for t in ts}
@@ -118,6 +137,8 @@ def parse(parts, beginner):
         nxt = next((v for k, v in NEXT.items() if title in (k, T(k))), None)     # the core writes its titles translated
         if sev in ("warning", "danger") and nxt:       # a finding to look at says what to do about it (M-266)
             body.append(T("What to do:") + " " + T(nxt))
+        if beginner and marked:                              # colour alone said which card was which (uxp-C-R4-03)
+            ti = "%s [%s]" % (ti, word(sev).lower())
         cards.append(dict(kind="card", title=ti, raw=title, sev=sev, lead=lead,
                           body=body, a11y=qa.labelled(ti, f"{word(sev)}. {lead}"),
                           tip=" ".join([lead] + body)))
@@ -248,10 +269,15 @@ def sev_cells(c, p, rc, n, gap=4):
         sk().tint(p, QRectF(rc.x() + i * (w + gap), rc.y(), w, rc.height()), sev_col(c, k) if k != "ok" else c.t["good"], 1.0, 2)
 
 
+def counted(n, label):
+    """"2 worth a look": the Spanish verb agrees with the count (lang-R4-09)."""
+    words = label.lower()
+    return "%d %s" % (n, words if n == 1 else words.replace("merece un vistazo", "merecen un vistazo"))
+
+
 def tally(n):
     """"7 fine  /  1 worth a look  /  0 check this": the three counts that matter, and the notes when there are some."""
-    out = ["%d %s" % (n["ok"], T("Fine").lower()), "%d %s" % (n["warning"], T("Worth a look").lower()),
-           "%d %s" % (n["danger"], T("Check this").lower())]
+    out = [counted(n["ok"], T("Fine")), counted(n["warning"], T("Worth a look")), counted(n["danger"], T("Check this"))]
     if n["info"]:
         out.append("%d %s" % (n["info"], T("Good to know").lower()))
     return "  /  ".join(out)
@@ -505,6 +531,9 @@ def hero(c, p, r, it, sel, hov, row):
             x = r.x() + 14 + mark_w(c, level) + 24
             tx(c, p, x, r.center().y(), tally(n), c.f(14, True), t["text"], r.right() - x - 16)
         return
+    off = (r.width() - min(r.width(), SPEC[st].get("maxw", 99999))) / 2 if st in ("Sleek", "Fiber") else 0
+    if off:             # one column, one left edge: the summary starts where the cards do (fed-A-R4-03, fed-B-R4-02)
+        r = QRectF(r).adjusted(max(0, off - (30 if st == "Sleek" else 20)), 0, -off, 0)
     if st == "Sleek":
         low = r.height() < HERO_H["Sleek"]
         cx, cy, rad = (r.x() + 100, r.y() + 66, 50) if low else (r.x() + 100, r.y() + 112, 70)
@@ -543,7 +572,7 @@ def hero(c, p, r, it, sel, hov, row):
     elif st == "Atlas":
         e.hline(p, r.x(), r.right(), r.y() + 4, t["text"], 1.5)
         e.hline(p, r.x(), r.right(), r.y() + 8, t["text"], 1)
-        tx(c, p, r.x() + 20, r.y() + 30, ", ".join("%d %s" % (k, a.lower()) for a, k, _s in chips if k), c.serif(18, True), t["text"], r.width() - 40)
+        tx(c, p, r.x() + 20, r.y() + 30, ", ".join(counted(k, a) for a, k, _s in chips if k), c.serif(18, True), t["text"], r.width() - 40)
         e.hline(p, r.x(), r.right(), r.bottom() - 6, t["text"], 1)
     elif st == "Scope":
         cw = (r.width() - 16 - 8 * len(chips)) / len(chips)
@@ -567,7 +596,7 @@ def hero(c, p, r, it, sel, hov, row):
         x = r.x() + 20                                   # each count behind a dot in its cells' colour: the key (usr-adv-12)
         for k, lbl in (("danger", "Check this"), ("warning", "Worth a look"), ("info", "Good to know"), ("ok", "Fine")):   # the cells' order
             if k != "info" or n[k]:
-                words = "%d %s" % (n[k], T(lbl).lower())
+                words = counted(n[k], T(lbl))
                 e.dot(p, x + 5, r.y() + 74, 5, t["good"] if k == "ok" else sev_col(c, k))
                 tx(c, p, x + 16, r.y() + 74, words, c.f(14), t["text"])
                 x += 40 + twid(c, words, c.f(14))
@@ -586,12 +615,12 @@ def hero(c, p, r, it, sel, hov, row):
         e.paint_card(p, r.adjusted(0, 4, 0, -4), c.st, t, dark=c.dark)
         x, y0 = r.x() + 30, r.y() + (14 if r.height() < HERO_H["Studio"] else 24)
         for lbl, k, sv in chips:
-            cc = sev_col(c, sv)
+            cc = sev_col(c, sv) if k else t["muted"]                # a zero is not a state: no red "00" (dvz-B-R4-08)
             e.box(p, QRectF(x, y0, 110, 44), t["bg"], t["border"], 1, radius=3)
             tx(c, p, x + 100, y0 + 22, "%02d" % k, c.nf(28, True), cc, al="r")
             for j, ln in enumerate(e.wrap(lbl.upper(), c.f(12, True), 126, 2)):      # "MERECE UN VISTA" on two lines
                 tx(c, p, x, y0 + 58 + 14 * j, ln, c.f(12, True), t["muted"], 126)
-            e.dot(p, x + 10, y0 + 8, 3, cc)
+            e.dot(p, x + 10, y0 + 8, 3, cc if k else t["border"])
             x += 134
         # (the page head over it says the count: not twice, hal-B-06)
     elif st == "Swiss":
@@ -1016,7 +1045,7 @@ def add_row(c, p, r, it, sel, row):
         _dash_box(c, p, cr, t["border"], 3)
         sk().tx(c, p, cr.x() + 22, cr.y() + 18, "IN %d" % (row + 1), c.mono(12, True), mu)
         sk().tx(c, p, cr.x() + 80, cr.y() + 18, n, c.mono(14, True), t["text"], cr.width() - 420)
-        for j, ln in enumerate(e.wrap(why, c.mono(12), cr.width() - 320, 2)):
+        for j, ln in enumerate(e.wrap(why, c.mono(12), cr.width() - 320, 9)):
             sk().tx(c, p, cr.x() + 80, cr.y() + 40 + j * 16, ln, c.mono(12), mu, cr.width() - 320)
         e.dot(p, cr.right() - 224, cr.y() + 20, 5, t["muted"])
         sk().tx(c, p, cr.right() - 210, cr.y() + 20, it["status"].upper(), c.mono(12, True), mu, 196)
@@ -1069,8 +1098,12 @@ def add_row(c, p, r, it, sel, row):
         sk().tx(c, p, cr.x() + 20, cr.y() + (26 if r.height() <= SRC_LOW["Phosphor"] else 34), why, c.mono(12), t["text"], cr.width() - 40)
         low_ = r.height() <= SRC_LOW["Phosphor"]
         sk().tx(c, p, cr.x() + 20, cr.y() + (45 if low_ else 56), T("Status:").lower() + " " + it["status"], c.mono(12), mu, cr.width() - 40)
-    else:
-        sk().tx(c, p, x + 10, r.center().y(), n + " \u2014 " + why, c.f(13), mu, W - 20)
+    else:                                   # Classic's table: a row like the others, under the same columns (uns-C-R4-05)
+        cols = {k: (x + (cx if cx > 1 else cx * W), W * cw) for cx, k, cw in PLAIN_COLS}
+        for k, said, wide in (("name", n, 0), ("gives", why, cols["evidence"][1]), ("status", it["status"], 0)):
+            xx, w = cols[k]
+            lines = len(c.eng.wrap(str(said), c.f(13), w + wide - 8, 3))
+            lines_(c, p, xx, r.center().y() - 8 * (lines - 1), said, c.f(13), mu, w + wide - 8, 3)
 
 
 def r_plain(c, p, r, it, sel, hov, row):
@@ -1083,8 +1116,8 @@ def r_plain(c, p, r, it, sel, hov, row):
     W = r.width()
     for x, k, w in PLAIN_COLS:
         xx = r.x() + (x if x > 1 else x * W)
-        if k == "updated" and it[k] in ("", "—"):
-            it = dict(it, updated=T("never"))            # a lone dash in a column says nothing
+        if k == "updated" and it[k] in ("", "—"):         # a lone dash says nothing; "never" beside "Available" read as broken
+            it = dict(it, updated=T("when asked") if it.get("status") == T("Available") else T("never"))
         n = len(c.eng.wrap(str(it[k]), c.f(13), W * w - 8, 2))
         lines_(c, p, xx, cy - 8 * (n - 1), it[k], c.f(13), t["text"], W * w - 8)
 

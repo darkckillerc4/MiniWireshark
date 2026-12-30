@@ -405,15 +405,14 @@ def ch_root(c, p, r, d, T):
             if sm and not lvl:
                 lvl = 1
             sub = lvl - 8 * (1 - rowi)
-            if rowi == 1 and lvl == 0:
-                g = "\u2581"; col = t["muted"]
-            elif sub <= 0:
+            if sub <= 0:            # nothing happened: no mark (a zero drew half as tall as one event, dvz-C-R4-02)
                 continue
             else:
                 g = glyphs[min(8, sub)]
                 col = t["danger"] if d.bins[j][2] else t["warn_dot"] if d.bins[j][1] else t["text"]
             sk().tx(c, p, x0 + j * cw, top + rowi * lh - (0 if rowi else 0), g, f, col)
     by = top + 2 * lh + 4
+    c.eng.hline(p, x0, x0 + span, by - 6, t["muted"], 1, .45)
     sk().tx(c, p, r.x() + 40, top + lh + fm.height() / 2 - 7, "0", f0, t["muted"], al="r")
     sk().tx(c, p, r.x() + 40, top - fm.height() / 2 + 7, str(ymax), f0, t["muted"], al="r")
     sk().tx(c, p, x0, by, clock(d.t0), f0, t["muted"])

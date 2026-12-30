@@ -135,8 +135,9 @@ def make_toc(win):
             text = it["text"].upper() if k == "Phosphor" and not c.beg else it["text"]
             room = self.viewport().width() - {"Sleek": 30, "Atlas": 70, "Fiber": 50, "Studio": 44, "Swiss": 34, "Phosphor": 20, "Scope": 40}.get(k, 28)
             f = c.mono(13, k == "Phosphor") if mono else c.serif(14, True) if k == "Atlas" else c.f(14 if k == "Swiss" else 13, k in ("Signal / Voltage", "Studio"))
-            two = self.viewport().width() > 80 and sk().twid(text, f) > room
-            return TOC_H.get(k, 32) + (14 if two else 0)
+            said = "[99] " + text if k == "Phosphor" and not c.beg else text      # as drawn, with its number
+            two = self.viewport().width() > 80 and sk().twid(said, f) > room
+            return TOC_H.get(k, 32) + ((18 if k == "Phosphor" else 14) if two else 0)
 
         def paint_back(self, c, p, r):
             toc_back(c, p, r)
@@ -152,6 +153,7 @@ COMPACT_FORMS = {
     "card": (22, lambda c: c.serif(15, True) if c.st == "Atlas" else c.mono(13, True) if c.st == "Blueprint" else c.f(14, True), 26),
     "strip": (20, lambda c: c.mono(13, True) if c.st == "Scope" else c.f(14, True), 26),
     "tile": (24, lambda c: c.f(14, True), 28),
+    "menu": (8, lambda c: c.mono(12, True), 20),         # Phosphor's lines in a short window: one row each, the index keeps the room
 }
 
 
@@ -219,7 +221,7 @@ class QuickCard(QtWidgets.QAbstractButton):
         if f == "line" and st == "Swiss":
             k = max(n(self.title, c.f(15, True), W * .42, 3), n(self.body, c.f(13), W * .58 - 30, 3))
             return 20 + 18 * k
-        if f == "line" and st == "Phosphor":
+        if f in ("line", "menu") and st == "Phosphor":
             return 24 + 17 * n(self.title if c.beg else self.title.upper(), c.mono(13, True), W - 30, 2) + 15 * n(self.body, c.mono(11), W - 30, 3)
         if f == "strip":
             mono = st == "Scope"
@@ -550,8 +552,9 @@ HELP_FORMS = {
     "Fiber": ("h", [("v", ["Q", None], [0, 1], 0), "A", "T"], [0, 1, 0], 22),
     # drawing sheet: article and schedule side by side, the legend strip below both
     "Blueprint": ("v", ["Q", ("h", ["A", "T"], [1, 0])], [0, 1], 12),
-    # mixing desk: question channel strips at the left, the article, a topic bus at the right
-    "Studio": ("v", ["Q", ("h", ["T", "A"], [0, 1], 14)], [0, 1], 14),
+    # mixing desk: a bank of preset keys (the questions) over the topic bus at the left, the article in all the rest
+    # (hal-B-R4-04: three cards across over an article was Blueprint's page too)
+    "Studio": ("h", [("v", ["Q", "T"], [0, 1], 8), "A"], [0, 1], 16),
     # grid: a wide numbered index in the left third; ruled questions over the article
     "Swiss": ("h", ["T", ("v", ["Q", "A"], [0, 1], 6)], [0, 1], 28),
     # man page: questions as shell lines, a full-width ls band, then the page
@@ -564,7 +567,7 @@ HELP_FORMS = {
 HELP_Q = {"": "ask", "Sleek": "pill", "Signal / Voltage": "tile", "Atlas": "card",
           "Scope": "strip", "Fiber": "vnode", "Blueprint": "card",
           "Studio": "strip", "Swiss": "line", "Root": "line",
-          "Phosphor": "line"}
+          "Phosphor": "menu"}
 HELP_T = {"": 280, "Signal / Voltage": 300, "Atlas": 340, "Scope": 250, "Fiber": 260,
           "Blueprint": 280, "Studio": 250, "Swiss": 340, "Root": 0,
           "Phosphor": 320, "Sleek": 268}
@@ -580,6 +583,7 @@ SRC_FORMS = {
     "Atlas short": ("h", [("v", ["L", "R"], [1, 0], 12), ("v", ["D", None], [0, 1])], [3, 1], 28),
     # the smallest windows (880x560): the list keeps the height, the check stands beside it, nothing is laid over anything
     "tiny": ("h", ["L", ("v", ["R", None], [0, 1])], [2, 1], 12),
+    "tiny stacked": ("v", ["L", "R"], [1, 0], 8),
     # instrument: register and the selected record side by side, the check under them
     "Scope": ("v", [("h", ["L", "D"], [3, 1], 12), "R", None], [0, 0, 1], 12),
     # nodes: every source a node, lines join them to one hub (the check), the selected node's detail under the hub

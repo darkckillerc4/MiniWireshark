@@ -147,16 +147,33 @@ def beg_kind(tag):
     return "" if tag not in KIND_WORD or tag == "other" else T(KIND_WORD[tag])
 
 
+def website_row(it):
+    """A Timeline name lookup: its plate says the Timeline's own word, "Website", not "Lookup" (uns-A-R4-03, uxp-B-R4-04)."""
+    return "ev" in it and it["tag"] == "dns"
+
+
+def kind_of(c, it):
+    """The kind a row is labelled with. Beginner: never "General"; a connecting line says so (usr-beg-R4-07)."""
+    if website_row(it):
+        return it["who"]
+    if not c.beg:
+        return kind_word(it["tag"])
+    if it["tag"] == "other" and "row" in it and "connect" in str(it["row"][2]).lower():
+        return T("Connecting")
+    return beg_kind(it["tag"])
+
+
 def beg_text(it):
     """The sentence without a leading "Alert: " the kind column already says."""
-    s = it["text"]; k = beg_kind(it["tag"])
+    s = it["text"]; k = it["who"] if website_row(it) else beg_kind(it["tag"])
     head = qa.labelled(k) if k else ""
     return s[len(head):].lstrip() if k and s.startswith(head) else s
 
 
 def type_word(c, it):
     """The Type beside a Kind column; a Beginner's Timeline drops one that only says the Kind again (M-146)."""
-    again = c.beg and "ev" in it and it["who"].casefold() == kind_word(it["tag"]).casefold()
+    again = c.beg and ("ev" in it and it["who"].casefold() == kind_word(it["tag"]).casefold() or website_row(it)
+                       or bool(it["who"]) and it["who"].casefold() in str(it.get("text_do", "")).casefold() and "ev" in it)
     return "" if again or c.beg and it.get("said") else it["who"]
 
 
@@ -451,14 +468,16 @@ def f_signal(c, p, r, it, sel, hov, row):
     tx(c, p, r.x() + 16, cy, it["when"], c.nf(14, True), t["text"])
     x = r.x() + 130
     w = 96
-    if it["tag"] in ("alert", "unsecure"):      # only a warning is filled; the other kinds are framed words, not five colours (M-177)
+    if not kind_of(c, it):
+        ink = t["text"]
+    elif it["tag"] in ("alert", "unsecure"):      # only a warning is filled; the other kinds are framed words, not five colours (M-177)
         col = it["kc"]
         c.eng.box(p, QRectF(x, cy - 12, w, 24), col)
         ink = max((t["on_accent"], t["text"], t["bg"]), key=lambda k: c.eng.contrast(k, col))
     else:
         c.eng.box(p, QRectF(x, cy - 12, w, 24), None, t["text"], 1)
         ink = t["text"]
-    tx(c, p, x + w / 2, cy, kind_word(it["tag"]).upper(), c.f(12, True), ink, al="c")
+    tx(c, p, x + w / 2, cy, kind_of(c, it).upper(), c.f(12, True), ink, al="c")
     x += w + 16
     if "ev" not in it:                  # the Timeline's Kind says it: no Type column that repeats it (fed-A-R2-03)
         tx(c, p, x, cy, type_word(c, it), c.f(14, True), t["text"], 170)
@@ -491,6 +510,12 @@ def lane_w(c):
     return LANE_W if c.beg else max(LANE_W, int(max(twid(kind_word(ln), c.mono(11)) for ln in LANES)) + 8)
 
 
+def scope_words(c, r):
+    """Scope's list without lanes (the kind as a word): for a Beginner, and under 1100 px, where the lanes took half the
+    line and cut every sentence (hal-B-R4-01)."""
+    return c.beg or r.width() < 1100
+
+
 def f_scope(c, p, r, it, sel, hov, row):
     t = c.t
     if sel:
@@ -498,8 +523,9 @@ def f_scope(c, p, r, it, sel, hov, row):
     cy = r.center().y()
     tx(c, p, r.x() + 12, cy, it["when"], c.mono(13), t["muted"])
     gx = r.x() + 100
-    lw = 0 if c.beg else lane_w(c)          # a Beginner reads the word; diamonds in lanes with no heads said nothing (hal-B-R2-05)
-    for i in range(0 if c.beg else len(LANES)):
+    words = scope_words(c, r)
+    lw = 0 if words else lane_w(c)          # a Beginner reads the word; diamonds in lanes with no heads said nothing (hal-B-R2-05)
+    for i in range(0 if words else len(LANES)):
         c.eng.vline(p, gx + i * lw + lw / 2, r.y(), r.bottom(),
                     t["border"], 1, .7)
     lane = LANE_OF.get(it["tag"], 3)
@@ -511,15 +537,15 @@ def f_scope(c, p, r, it, sel, hov, row):
     path.lineTo(px_, cy + s)
     path.lineTo(px_ - s, cy)
     path.closeSubpath()
-    if not c.beg:
+    if not words:
         p.setPen(Qt.NoPen)
         p.setBrush(QtGui.QColor(it["kc"]))
         p.drawPath(path)
     x = gx + len(LANES) * lw + 14
-    if c.beg:
-        tx(c, p, x, cy, kind_word(it["tag"]), c.mono(13), t["muted"], 90)
+    if words:
+        tx(c, p, x, cy, kind_of(c, it), c.mono(13), t["muted"], 90)
         x += 100
-    who = type_word(c, it)
+    who = "" if words and website_row(it) else type_word(c, it)       # the column already says "Website"
     w1 = tx(c, p, x, cy, who + it.get("sep", ""), c.mono(13, True), t["accent"], 170) if who else -8
     tx(c, p, x + w1 + 8, cy, it["text_do"], c.mono(13), t["text"],
        text_right(r, it) - x - w1 - 20)
@@ -571,8 +597,7 @@ def f_blueprint(c, p, r, it, sel, hov, row):
     c.eng.vline(p, r.right() - 12, r.y(), r.bottom(), ink, 1, .35)
     if c.beg:
         tx(c, p, xs[0] + 8, cy, it["when"], c.mono(12), ink)
-        kw = beg_kind(it["tag"])         # the catch-all says "General", as Scope does: a dash read as data missing (uns-B-R2-04)
-        tx(c, p, xs[1] + 8, cy, kw or kind_word(it["tag"]), c.mono(12, True), ink if kw else t["muted"], cols[1] - 12)
+        tx(c, p, xs[1] + 8, cy, kind_of(c, it), c.mono(12, True), ink, cols[1] - 12)
     else:
         tx(c, p, xs[0] + 8, cy, "R-%04d" % it.get("n", 0), c.mono(12), t["muted"])
         tx(c, p, xs[1] + 8, cy, it["when"], c.mono(12), ink)
@@ -583,7 +608,7 @@ def f_blueprint(c, p, r, it, sel, hov, row):
 
 
 STUDIO_SPAN = 120           # the feed's lanes: the last two minutes, ending now
-STUDIO_SPANS = (16, 24, 40, 64, 80, STUDIO_SPAN)     # seconds: each divides into the ruler's eight steps
+STUDIO_SPANS = (32, 40, 64, 80, STUDIO_SPAN)     # seconds, never under 30: each divides into the ruler's eight steps
 STUDIO_MARK = 34            # the column the severity mark sits in, right of the clock time
 
 
@@ -686,8 +711,8 @@ def f_swiss(c, p, r, it, sel, hov, row, new_minute=True):
         tx(c, p, x, cy + 8, it["when"][5:], c.nf(14), t["muted"])
     else:
         tx(c, p, r.x() + 16, cy, it["when"], c.nf(20, True), ink, 190)
-    x = r.x() + 220
-    word_ = kind_word(it["tag"])
+    x = r.x() + swiss_x(r, it)
+    word_ = kind_of(c, it)
     alone = "ev" in it and (not c.beg or bool(type_word(c, it)))    # the Timeline says its Type once, above the sentence (uns-A-R2-02)
     if alone:
         word_ = it["who"]
@@ -695,6 +720,11 @@ def f_swiss(c, p, r, it, sel, hov, row, new_minute=True):
        t["accent"] if it.get("sev") in ("WARNING", "DANGER") else t["muted"])
     said = it["text_do"] if alone else beg_text(it) if c.beg and "ev" in it else it["text"]
     tx(c, p, x, r.y() + 42, said, c.f(17), ink, text_right(r, it) - x - 24)
+
+
+def swiss_x(r, it=None):
+    """Where the Swiss sentence starts: under a narrow list the big clock keeps only its own room (usr-beg-R4-03)."""
+    return 150 if r.width() < 1100 and (it is None or len(it["when"]) == 8) else 220
 
 
 def f_root(c, p, r, it, sel, hov, row):
@@ -730,7 +760,7 @@ def f_phosphor(c, p, r, it, sel, hov, row):
         x = r.x() + 10
         x += tx(c, p, x, cy, it["when"], f, t["muted"]) + 10
         x += tx(c, p, x, cy, "├─", f, ac) + 8
-        kw = beg_kind(it["tag"]) if c.beg else kind_word(it["tag"])
+        kw = kind_of(c, it) if c.beg else kind_word(it["tag"])
         if kw:
             x += tx(c, p, x, cy, kw.upper(), c.mono(13, True), ac) + 12
         tx(c, p, x, cy, beg_text(it) if c.beg else it["text"], f, t["text"], text_right(r, it) - x - 40)
@@ -739,7 +769,7 @@ def f_phosphor(c, p, r, it, sel, hov, row):
     tx(c, p, r.x() + 10, y1, ">", c.mono(13, True), ac)
     x = r.x() + 28
     x += tx(c, p, x, y1, it["when"], f, t["muted"]) + 14
-    kw = beg_kind(it["tag"]) if c.beg else kind_word(it["tag"])
+    kw = kind_of(c, it)
     if kw:
         x += tx(c, p, x, y1, kw.upper(), c.mono(13, True), ac) + 14
     if not (c.beg and it["who"] == kw):
@@ -771,7 +801,7 @@ def f_plain(c, p, r, it, sel, hov, row):
         from mw_qt_tabs_tools_help import row_ink
         ink = quiet = row_ink(c, t["select"])
     c.eng.dot(p, r.x() + 14, cy, 5, ink if sel else it["kc"])
-    tx(c, p, r.x() + 28, cy, kind_word(it["tag"]), c.f(13), ink, 90)
+    tx(c, p, r.x() + 28, cy, kind_of(c, it), c.f(13), ink, 90)
     at = 340
     if c.beg and "ev" in it:            # Classic Beginner's Timeline: Kind says it (uxp-C-R2-13)
         at = 130
@@ -812,7 +842,7 @@ def head_feed(c, p, r, heads=("Who", "What happened"), view=None):
         f = c.mono(12, True)
         tx(c, p, r.x() + 12, cy, T("Time").upper(), f, t["muted"])
         lw = lane_w(c)
-        if c.beg:                                   # initials mean nothing to a beginner: the kind is a word on every row
+        if scope_words(c, r):                       # initials mean nothing to a beginner: the kind is a word on every row
             tx(c, p, gx + 14, cy, T("What kind, and who"), f, t["accent"])
         else:
             for i, ln in enumerate(LANES):
@@ -864,9 +894,9 @@ def head_feed(c, p, r, heads=("Who", "What happened"), view=None):
     elif st == "Swiss":
         c.eng.hline(p, r.x() + 8, r.right() - 8, r.bottom() - 1, t["text"], 3)
         tx(c, p, r.x() + 16, cy, T("Time"), c.f(12, True), t["muted"])
-        tx(c, p, r.x() + 220, cy, T(heads[1]), c.f(12, True), t["muted"])
+        tx(c, p, r.x() + swiss_x(r), cy, T(heads[1]), c.f(12, True), t["muted"])
     elif st == "Atlas":
-        tx(c, p, r.x() + 106, cy, T("Date"), c.serif(13), t["muted"],
+        tx(c, p, r.x() + 106, cy, T("Time"), c.serif(13), t["muted"],
            al="r")
         tx(c, p, r.x() + 138, cy, T(heads[0]) + " / " + T(heads[1]),
            c.serif(13), t["muted"])
@@ -1063,13 +1093,17 @@ class CardList(PaintView):
     def __init__(self, win, name, kind):
         super().__init__(win, name)
         self.kind = kind
-
     want_h = 0
     SNAP_MAX = 130              # cards are tall: a gap under the last whole card is better than a card cut through
 
     def _snap(self):
         if self.kind == "sources" or self.findChild(qa.RowSnap) is not None:      # the security list scrolls by pixel unless the shell's RowSnap manages it
             super()._snap()
+
+    @property
+    def snap_blank(self):
+        """Most a whole-card ending may leave empty under Sleek's security cards (else the next card runs under the edge)."""
+        return 64 if self.kind == "security" and self.key() == "Sleek" else 1 << 20
 
     def resizeEvent(self, ev):
         # the summary's height follows the list's height, and a list view keeps the heights it was first told
@@ -1101,6 +1135,9 @@ class CardList(PaintView):
             low_ = cm.SRC_LOW[self.key()]
             return low_ + (cm.ADD_SUB_H if it.get("first_add") and self.key() in cm.ADD_SUB else 0)
         if it.get("kind") == "add":
+            if self.key() == "Scope" and self.viewport().width() > 420:       # as tall as its words: "Read-only" was cut off
+                lines = len(self.c().eng.wrap(it["gives"], self.c().mono(12), self.viewport().width() - 8 - 320, 9))
+                return max(cm.ADD_H["Scope"], 56 + 16 * lines)
             return cm.ADD_H.get(self.key(), 56) + (cm.ADD_SUB_H if it.get("first_add") and self.key() in cm.ADD_SUB else 0)
         if self.key() == "Swiss" and self.viewport().width() > 100:
             return cm.swiss_h(self.c(), it, self.viewport().width())

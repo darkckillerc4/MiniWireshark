@@ -4305,6 +4305,8 @@ class RowSnap(QtCore.QObject):
                     ends.append((r, y))
                 else:
                     extra = 0                            # every row fits
+            if extra > getattr(v, "snap_blank", extra):  # tall cards: a blank box reads as a list that failed to load; let
+                extra = 0                                # the next card run under the edge (uns-A-R4-02)
             v.setViewportMargins(0, head, 0, extra)
             if old != extra:
                 v.setProperty("snapBottom", extra)
@@ -4446,6 +4448,8 @@ def shell_tokens(t, look):
     border = g("border", mix(bg, fg, 0.2))
     sel = mw.nav_color(t, "nav_sel") if look else accent
     sel_fg = mw.nav_color(t, "nav_sel_fg") if look else "#ffffff"
+    if not look and mw.wcag_contrast(sel, sel_fg) < 4.5:      # Classic Light's chosen row: white on the accent was 4.0:1
+        sel = mix(sel, "#000000", .12)
     acc_fg = max(("#000000", "#ffffff"),
                  key=lambda c: mw.wcag_contrast(accent, c))
     return {
@@ -5314,7 +5318,7 @@ def chrome_qss(k, look):
         QFrame#nav QPushButton#navItem:checked,
         QFrame#nav[navBeg="true"][navKind="tmux"] QPushButton#navItem:checked {{
             background:{mix(fg, bg, .24)}; color:{bg}; }}
-        QToolButton#segment:!checked {{ border:1px solid {mix(bg, fg, .5)}; }}
+        QToolButton#segment:!checked {{ border:1px solid {mix(bg, fg, .5)}; color:{mix(bg, fg, .8)}; }}
         QLineEdit#search, QLineEdit#capFilter {{ background:transparent;
             border:1px solid transparent; border-bottom:1px solid {fg};
             border-radius:0;
@@ -5341,7 +5345,7 @@ def chrome_qss(k, look):
         QPushButton#helpAction {{ border:1px solid {mix(bg, acc, .5)}; padding:0 10px; }}
         QToolButton#segment:checked {{ background:{mix(bg, acc, .32)}; color:{acc};
             border:1px solid {acc}; font-weight:700; }}
-        QToolButton#segment:!checked {{ border:1px solid {mix(bg, acc, .5)}; }}
+        QToolButton#segment:!checked {{ border:1px solid {mix(bg, acc, .5)}; color:{acc}; }}
         QLineEdit#search, QLineEdit#capFilter {{ background:transparent;
             border:1px solid transparent;
             border-bottom:1px solid {mix(bg, acc, .6)};

@@ -1740,7 +1740,8 @@ def _itemview_cut_checks(tag, name, view):
         idx = v.indexAt(QtCore.QPoint(8, h - 1))
         if idx.isValid():
             vr = v.visualRect(idx)
-            if vr.bottom() > h - 1 and vr.top() < h - 3:
+            # tall cards: where ending on a whole one would leave a blank box, the next runs under the edge (uns-A-R4-02)
+            if vr.bottom() > h - 1 and vr.top() < h - 3 and h - vr.top() <= getattr(v, "snap_blank", h):
                 fail(f"{tag}/{name}: {type(v).__name__} {v.objectName() or ''} ends on a cut row "
                      f"(row y {vr.top()}-{vr.bottom()}, viewport ends at {h}); size it to whole rows or let the page scroll")
         sb.setValue(keep)
@@ -6081,7 +6082,7 @@ def n6_help_layout(win):
                            if not it.get("cap") and 0 <= lst.visualRect(lst.pm.index(i)).bottom() <= port)
                 if seen < 6:
                     fail(f"{tag}: {seen} topics in sight")
-            if style in ("Sleek", "Signal / Voltage", "Atlas", "Blueprint", "Studio"):
+            if style in ("Sleek", "Signal / Voltage", "Atlas", "Blueprint"):     # (Studio: keys over the index, hal-B-R4-04)
                 x = lambda wd: (wd.mapTo(v, wd.rect().topLeft()).x(), wd.mapTo(v, wd.rect().topRight()).x())  # noqa: E731
                 cards = [x(c) for c in v.quick_cards if c.isVisible()]
                 under = [x(v.toc_part), x(v.art_part)]
@@ -6180,7 +6181,7 @@ def n6_time_axes(win):
     v = win.tabs["feed"].tree
     dom = sk.studio_domain(v)
     fr = [sk.studio_frac(v, i) for i in v.pm.items[:v.viewport().height() // sk.FEED_H["Studio"]] if not i.get("digest")]
-    if dom and dom[1] - dom[0] > 16 and fr and min(fr) > .5:
+    if dom and dom[1] - dom[0] > 32 and fr and min(fr) > .5:      # (32 s is the floor: at least 30, by ruling)
         fail(f"Studio/feed: {dom[1] - dom[0]} s of lane and every mark in the last {100 * (1 - min(fr)):.0f} %")
     win.goto("timeline"); pump(700)
     h = win.tabs["timeline"].strip.height()
@@ -6627,6 +6628,148 @@ Q2_CHECKS = [q2_tiny, q2_ring, q2_security, q2_packets, q2_help, q2_bar, q2_evic
 def q2_checks(win):
     for f in Q2_CHECKS:
         if not os.environ.get("MW_Q2_PICK") or f.__name__ in os.environ["MW_Q2_PICK"].split(","):
+            f(win)
+
+
+def _s2_ink(win, b):
+    """The contrast of a button's words with the pixels behind them: the button is grabbed with its words and without,
+    and each pixel the words change is held against what was there behind it. None: the words change nothing."""
+    r = QtCore.QRect(b.mapTo(win, QtCore.QPoint(0, 0)), b.size())
+    a = win.grab(r).toImage()
+    said = b.text()
+    drawn = hasattr(b, "_words")            # a switch that paints its own words (--flags in Root), not text()
+    if drawn:
+        b._words = lambda _k: ""          # (Legacy's box paints text() after all: take both)
+    b.setText("\xa0")
+    try:
+        z = win.grab(r).toImage()
+    finally:
+        if drawn:
+            del b._words
+        b.setText(said)
+    if a.size() != z.size():
+        return None
+    got = []
+    for y in range(a.height()):
+        for x in range(a.width()):
+            p, q = a.pixel(x, y), z.pixel(x, y)
+            if p != q:
+                got.append(qa_contrast(QtGui.QColor(p), QtGui.QColor(q)))
+    if len(got) < 8:
+        return None
+    got.sort()
+    return got[int(len(got) * .95)]         # the core of the letters; the soft edges around it are fainter by design
+
+
+def _s2_buttons(win, where, seen):
+    win.grab()                              # (a painted card sizes its button as it paints)
+    for b in win.findChildren(QtWidgets.QAbstractButton):
+        if not (b.isVisibleTo(win) and b.isEnabled() and str(b.text()).strip()):
+            continue
+        if b.visibleRegion().boundingRect() != b.rect():          # off the page or under something: other checks' business
+            continue
+        c = _s2_ink(win, b)
+        seen[0] += 1
+        if c is None or c < S2_INK:         # a page still fading in, the boot line over the status bar: look again
+            pump(900)
+            if not b.isVisibleTo(win) or not str(b.text()).strip():
+                continue
+            c = _s2_ink(win, b)
+        if c is None or c < S2_INK:
+            fail(f"{where}: the button {b.text()!r} ({type(b).__name__} {b.objectName()!r}) reads at "
+                 f"{'nothing' if c is None else '%.1f:1' % c}")
+
+
+S2_INK = 4.5
+
+
+def s2_button_words(win):
+    """uns-A-R4-01 (P0): every visible, enabled button's words are 4.5:1 on the pixels behind them, in every look and
+    view, in the demo and before Start."""
+    for idle in (False, True):
+        if idle:
+            win.stop_capture(); pump(600)
+        elif win.ctl.data_mode == "idle":
+            win.ctl.start_demo(); pump(2500)
+        for st, th, ux in q2_looks(win):
+            for beg in (False, True):
+                n4_look(win, st, th, ux, beg); win.resize(1440, 900); pump(150)
+                seen = [0]
+                for name in [n for n in win.tabs if not beg or n in win.visible_names()]:
+                    win.goto(name); pump(220)
+                    win.setFocus(); app.processEvents()
+                    _s2_buttons(win, f"{st or 'Legacy'}:{th}{' beginner' if beg else ''} {'before Start' if idle else 'demo'} {name}", seen)
+                if not seen[0]:
+                    fail(f"{st or 'Legacy'}:{th}: no button was judged")
+
+
+def s2_words(win):
+    """Plain words (usr-beg-R4-02/06/07, usr-beg-22, uns-A-R4-03/04, uns-C-R4-01/06, uxp-C-R4-03, sizes-R4-01)."""
+    import mw_qt_tabs_tools_skin as skin
+    n4_look(win, "Root", "Dark", [], True); win.goto("feed"); pump(300)
+    feed = win.tabs["feed"]
+    for code, said in mw.DHCP_MSG.items():
+        got = feed.shown(f"{said} as \u201cdesk\u201d got 192.168.50.9 for 1 d")
+        if "offer" in got.split() or "as \u201c" in got or got == said or got.startswith(said + " as"):
+            fail(f"feed, Beginner: the DHCP message {code} still reads {got!r}")
+    win.goto("timeline"); pump(600)
+    c = skin.ctx(win)
+    for it in win.tabs["timeline"].tree.pm.items:
+        if "ev" not in it:
+            continue
+        kind, who = skin.kind_of(c, it), skin.type_word(c, it)
+        if kind == qa.T("General") or (who and who.casefold() in it["text_do"].casefold()):
+            fail(f"timeline, Beginner: a row is labelled {kind!r} / {who!r} before {it['text_do']!r}")
+            break
+    win.goto("security"); pump(600)
+    words = [qa.T(x).lower() for x in ("Fine", "Worth a look", "Check this", "Good to know")]
+    for it in win.tabs["security"].text.pm.items:
+        if it.get("kind") != "card":
+            continue
+        if not it["title"].lower().endswith(tuple(f"[{w}]" for w in words)):
+            fail(f"security, Root Beginner: {it['title']!r} says its state by colour alone")
+        if it["raw"] in ("Nothing to report", qa.T("Nothing to report")):
+            fail("security, Beginner: a card is still titled 'Nothing to report'")
+    n4_look(win, "Root", "Dark", [], False); win.goto("help"); pump(400)
+    body = win.tabs["help"].text.toPlainText()
+    if re.search(r"\b(dash|do|net)\(1\)", body):
+        fail("help, Root: SEE ALSO prints internal tab keys")
+    n4_look(win, "Phosphor", "Dark", [], False); win.resize(880, 600); win.goto("packets"); pump(700)
+    t = win.tabs["packets"].table
+    if t.columnWidth(0) < QtGui.QFontMetrics(win.tabs["packets"].num_font).horizontalAdvance("99999") + 8:
+        fail(f"packets, Phosphor: the No. column is {t.columnWidth(0)} px: five digits are cut")
+
+
+def s2_room(win):
+    """Lists keep the room (uns-A-R4-02, hal-C-R4-01, hal-A-R4-01)."""
+    for st, th in (("Sleek", "Light"), ("Sleek", "Dark")):
+        for w, h in ((1024, 700), (1366, 768)):
+            n4_look(win, st, th, []); win.resize(w, h); win.goto("security"); pump(900)
+            v = win.tabs["security"].text
+            blank = v.viewportMargins().bottom()
+            if blank > 64:
+                fail(f"security {st}:{th} {w}x{h}: {blank} px of blank box under the last whole card")
+    n4_look(win, "Phosphor", "Dark", []); win.resize(1024, 700); win.goto("help"); pump(900)
+    toc = win.tabs["help"].list
+    rows = sum(1 for i in range(toc.pm.rowCount()) if not toc.pm.items[i].get("cap")
+               and toc.viewport().rect().contains(toc.visualRect(toc.pm.index(i, 0))))
+    if rows < 8:
+        fail(f"help, Phosphor 1024x700: {rows} whole topics in the index")
+    shown = []
+    for w, h in ((1280, 800), (1440, 900)):
+        n4_look(win, "Signal / Voltage", "Light", []); win.resize(w, h); win.goto("packets"); pump(900)
+        t = win.tabs["packets"].table
+        shown.append(t.viewport().height() // max(1, t.rowHeight(0)))
+    if shown[1] < shown[0]:
+        fail(f"packets, Signal: {shown[1]} rows at 1440x900, {shown[0]} at 1280x800")
+
+
+S2_CHECKS = [s2_button_words, s2_words, s2_room]
+
+
+def s2_checks(win):
+    for f in S2_CHECKS:
+        if not os.environ.get("MW_S2_PICK") or f.__name__ in os.environ["MW_S2_PICK"].split(","):
             f(win)
 
 
@@ -7863,6 +8006,11 @@ def check(win):
         p2_checks(win)
         app.quit()
         return
+    if os.environ.get("MW_S2_ONLY"):
+        pump(int(float(os.environ.get("MW_SETTLE", "0")) * 1000))
+        s2_checks(win)
+        app.quit()
+        return
     if os.environ.get("MW_Q2_ONLY"):
         pump(int(float(os.environ.get("MW_SETTLE", "0")) * 1000))
         q2_checks(win)
@@ -8043,6 +8191,7 @@ def check(win):
     s1_checks(win)
     n6_checks(win)
     q2_checks(win)
+    s2_checks(win)
     for f in N2_CHECKS:
         f(win)
     n7_checks(win)

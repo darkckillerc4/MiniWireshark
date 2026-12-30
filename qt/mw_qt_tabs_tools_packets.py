@@ -168,7 +168,8 @@ class Summary(QtWidgets.QWidget):
             y = 96
         else:
             tx(c, p, 4, 52, arrow_text(v, d), c.f(16, True), t["text"], W - 8)
-        tx(c, p, 4, y, "%s %s  ·  %s %s" % (T("Length"), d["length"], T("Time"), v.time_text(d)),
+        t_ = v.time_text(d)                                     # with units, as the list beside it has (usr-adv-R4-07)
+        tx(c, p, 4, y, "%s %s %s  ·  %s %s" % (T("Length"), d["length"], byte_unit(), T("Time"), t_ if ":" in t_ else t_ + " s"),
            c.nf(13), t["muted"], W - 8)
         p.end()
 
@@ -208,7 +209,7 @@ class FlapDelegate(QtWidgets.QStyledItemDelegate):
         txt = str(idx.data() or "")
         al = "r" if col in (0, 1, 5, 6) else "l"
         f = c.mono(13, col in (4, 5)) if col != 7 else c.f(13)        # mono for numbers, addresses, hosts; prose in the sans
-        if col == 4:
+        if col == 4 and not sel:          # on the chosen row's tint the kind colour fell to 4.0:1 (a11y-R4-01)
             k = kind_col(c, txt)
             ink = k if c.dark else mix(k, "#ffffff", .35)
         x = r.right() - 10 if al == "r" else r.x() + 10
