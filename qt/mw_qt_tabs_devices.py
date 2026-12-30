@@ -156,8 +156,8 @@ class ShareBand(QtWidgets.QWidget):
         t = eng.palette(k, dark)
         tot, subs = share_parts(o.kind, rows, eng)
         whole = sum(v for _n, v in tot)
-        if k == "Root" or k == "Phosphor" and o.kind == "device":   # columns of the table right above (uns-C-R2-04, fed-C-R3-03,
-            subs = dict.fromkeys(subs, "")                           # uns-C-R3-04)
+        if k == "Root" or k == "Phosphor":            # the table right above has these columns (uns-C-R2-04, fed-C-R3-03,
+            subs = dict.fromkeys(subs, "")                           # uns-C-R3-04, uns-C-R5-07)
         p = QtGui.QPainter(self)
         p.setRenderHint(QtGui.QPainter.Antialiasing); p.setRenderHint(QtGui.QPainter.TextAntialiasing)
         p.setClipRect(self.rect())

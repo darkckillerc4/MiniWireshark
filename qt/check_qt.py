@@ -8650,7 +8650,28 @@ def u3_map(win):
         mw.set_locale(was)
 
 
-U3_CHECKS = [u3_alerts_sheet, u3_marks, u3_map]
+def u3_hosts(win):
+    """uns-C-R5-01: Phosphor's Internet hosts says who used each one; uns-C-R5-07: its share band repeats no column."""
+    import mw_qt_tabs_devices as devs
+    n4_look(win, "Phosphor", "Dark", [])
+    win.resize(1920, 1080); win.goto("remote"); pump(700)
+    v = win.tabs["remote"]
+    said = [w_ for _x, w_ in u3_texts(v.cols)] + [w_ for _x, w_ in u3_texts(v.list.viewport())]
+    if not any(w_ == qa.T("Used by").upper() for w_ in said):
+        fail("Phosphor/remote: no \"Used by\" column")
+    who = v.rows_now[0].get("who", "")
+    if not any(w_.startswith(who[:8]) for w_ in said):
+        fail(f"Phosphor/remote: the first host's users {who!r} are not on its row")
+    for tab in ("remote", "websites"):
+        win.goto(tab); pump(600)
+        band = win.tabs[tab].findChild(devs.ShareBand)
+        if band is not None and band.isVisibleTo(win):
+            sub = [w_ for _x, w_ in u3_texts(band) if w_.startswith(qa.T("Used by"))]
+            if sub:
+                fail(f"Phosphor/{tab}: the share band repeats the column: {sub[:1]}")
+
+
+U3_CHECKS = [u3_alerts_sheet, u3_marks, u3_map, u3_hosts]
 
 
 def u3_checks(win):

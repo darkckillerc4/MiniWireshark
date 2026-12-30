@@ -676,10 +676,11 @@ def phos_row(kind):
                     for n, line in enumerate(lines):
                         put(p, x + ch * g["pur"], r.y() + (1 + 13 * n if len(lines) > 1 else 7), line, small, how)
             put(p, x + w, y, e.fmt_size(total(d)), f, ink, "r")
-        else:                          # BBS node list
+        else:                          # BBS node list; who talked to the host, as the other looks say (uns-C-R5-01)
             put(p, x, y, "NODE %s" % num, f, mute)
             put(p, x + ch * 9, y, d["ip"], f, ink, w=w * .22)
-            put(p, x + w * .36, y, d["name"], f, ink, w=w * .36)
+            put(p, x + w * .33, y, d["name"], f, ink, w=w * .28)
+            put(p, x + w * .63, y, d.get("who", ""), f, ink, w=w * .37 - L.tw(e.fmt_size(total(d)), f) - ch * 2)
             put(p, x + w, y, e.fmt_size(total(d)), f, ink, "r")
     return paint
 
@@ -696,7 +697,7 @@ def phos_head(p, w, h, ctx):
                 + ((x + g["rx"], "Download", "r"), (x + g["tx"], "Upload", "r")),
                 website=(((x + ch * 2, "Website"), (x + wd * .5, "Used by"), (x + wd * .84, "Data", "r"), (x + wd, "Visits", "r")) if L.BEG else ((x, "No."), (x + ch * 4, "Website"), (x + wd * .52, "Used by"), (x + wd * .84, "Data", "r"), (x + wd, "Visits", "r"))),
                 flow=((x, "Duration"), (x + ch * 12, "To"), (x + ch * fg["state"], "Status"), (x + ch * fg["dev"], "Device")) + (((x + ch * fg["pur"], "Purpose"),) if fg["npur"] else ()) + ((x + wd, "Data", "r"),),
-                remote=((x, "No."), (x + ch * 9, "Address"), (x + wd * .36, "Name"), (x + wd, "Data", "r")))[ctx["kind"]]
+                remote=((x, "No."), (x + ch * 9, "Address"), (x + wd * .33, "Name"), (x + wd * .63, "Used by"), (x + wd, "Data", "r")))[ctx["kind"]]
     for c in cols:
         e.text(p, c[0], y, U(c[1]), f, t["muted"], c[2] if len(c) > 2 else "l", raw=True)
 
