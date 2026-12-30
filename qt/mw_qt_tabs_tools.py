@@ -1240,7 +1240,7 @@ class DetailTree(QtWidgets.QTreeWidget):
         if not getattr(self, "_watching", False):
             self._watching = True
             # rows arrive (a packet is picked) after the first snap: whenever the scroll range changes, snap again
-            self.verticalScrollBar().rangeChanged.connect(lambda *_: QtCore.QTimer.singleShot(0, self._snap))
+            self.verticalScrollBar().rangeChanged.connect(lambda *_: (self._whole(), QtCore.QTimer.singleShot(0, self._snap)))
         QtCore.QTimer.singleShot(0, self._snap)
 
     _tries = 0
@@ -1253,16 +1253,42 @@ class DetailTree(QtWidgets.QTreeWidget):
         header that was just hidden, and one frame of the pane ended 4 px into a row)."""
         side, head = self.viewport().x(), 0 if self.header().isHidden() else self.header().height()
         top = self.viewport().y() - head          # Swiss: a 2 px rule over the fields and none at the sides
-        return side + (top if 0 <= top <= 4 else side) + self.viewportMargins().bottom() + head
+        return side + (top if 0 <= top <= 4 else side) + head
+
+    def _whole(self):
+        """The viewport itself ends on a whole row, whatever height the splitter just gave the pane: the rest is margin.
+        The snap then trims the frame to it. On a busy machine the snap alone could give up with 4 px of a row showing."""
+        rh = self.sizeHintForRow(0)
+        if rh < 4 or getattr(self, "_in_whole", False):
+            return
+        sb = self.verticalScrollBar()
+        self._in_whole = True
+        try:
+            for _ in range(3):          # (the margin can bring a header's or a bar's change with it: measure again)
+                m = self.viewportMargins()
+                full = self.viewport().height() + m.bottom()
+                rest = full % rh if sb.maximum() > 0 and full > rh else 0
+                if rest == m.bottom():
+                    break
+                m.setBottom(rest)
+                self.setViewportMargins(m)
+                if self.verticalScrollMode() == QtWidgets.QAbstractItemView.ScrollPerPixel:
+                    sb.setMaximum(sb.maximum() + rest)      # the last row can still be brought fully into view
+        finally:
+            self._in_whole = False
 
     def updateGeometries(self):
+        if getattr(self, "_in_whole", False):
+            return
         super().updateGeometries()      # (also when the header comes or goes: the cap was for the other frame)
+        if self.isVisible():
+            self._whole()
         rh = self.sizeHintForRow(0) if self.isVisible() and not getattr(self, "_in_snap", False) else 0
         if rh < 4 or self.verticalScrollBar().maximum() <= 0:
             return
         if self._chrome != self.chrome():      # the last snap measured another frame (a header just hidden): try afresh
             self._tries = 0
-        if not self.viewport().height() % rh:
+        if not self.viewportMargins().bottom():
             self._tries = 0
         elif self._tries < 3:           # a few goes only: a snap that cannot land must not go round for ever
             self._tries += 1
@@ -1305,6 +1331,7 @@ class DetailTree(QtWidgets.QTreeWidget):
                 self.peer.setMaximumHeight(self.height())
         finally:
             self._in_snap = False
+            self._whole()
 
 
 class TrafficStrip(QtWidgets.QWidget):
@@ -1933,13 +1960,12 @@ class PacketsView(QtTab):
         if not isinstance(sp, QtWidgets.QSplitter) \
                 or sp.orientation() != Qt.Vertical or not t.isVisible() or getattr(self, "_tiny_now", False):
             return
-        rail = self._mode == "rail" and not self._tier_now       # Fiber, tall: the list is the page; four field rows (uns-B-R5-02)
         short = 6 * max(t.base_rh, 20) - t.viewport().height() - t.viewportMargins().bottom()
         sizes = sp.sizes()
         own = next((i for i in range(sp.count()) if sp.widget(i).isAncestorOf(t)), None)
         if short <= 0 and self.detail.isVisible() and self.detail.model().rowCount():      # the list has rows to spare: the fields
             row = max(18, self.detail.sizeHintForRow(0))                                    # take them, up to six of their own
-            short = -min(-short, max(0, (3 if rail else 6) * row + 2 - self.detail.viewport().height()))
+            short = -min(-short, max(0, 6 * row + 2 - self.detail.viewport().height()))
         if short and len(sizes) == 2 and own is not None:
             sizes[own] += short
             sizes[1 - own] -= short
@@ -2390,7 +2416,7 @@ class PacketsView(QtTab):
         self.detail.peer = self.hex if mode == "drawing" else None      # one sheet: its two panes end on one line
         self.hex.setMaximumHeight(16777215)
         self.detail.setStyleSheet("QTreeView::item { height: 18px; padding-top: 0; padding-bottom: 0; }" if short else "")
-        self.detail.header().setVisible(not (mode == "drawing" or short))
+        self.detail.header().setVisible(not (mode in ("drawing", "rail") or short))      # (Fiber: that line is one more packet)
         if mode == "rail":                      # the page head says "packets"
             f_tab.title = ""
         inline = short and mode in ("log", "board", "stack", "rail") or tiny   # short: the count ends the filter line; its own row cost the fields one

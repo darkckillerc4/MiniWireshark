@@ -36429,7 +36429,7 @@ Bars are relative to the busiest. ¦ Les barres sont relatives à la plus grande
 Busiest devices ¦ Appareils les plus actifs ¦ Dispositivos más activos
 Busiest devices (%d of %d) ¦ Appareils les plus actifs (%d sur %d) ¦ Dispositivos más activos (%d de %d)
 Busiest second ¦ Seconde la plus chargée ¦ Pico en 1 s
-No traffic recorded yet — start watching to see the chart. ¦ Aucun trafic enregistré pour l'instant : lancez la surveillance pour voir le graphique. ¦ Aún no hay tráfico registrado: empiece a observar para ver el gráfico.
+No traffic recorded yet — start watching to see the chart. ¦ Aucun trafic enregistré pour l'instant : lancez la surveillance pour voir le graphique. ¦ Aún no hay tráfico registrado: empiece a observar para ver el gráfico.
 Click Start watching to see your network live, or turn on Demo Mode. ¦ Cliquez sur « Commencer à observer » pour voir votre réseau en direct, ou activez le mode démo. ¦ Pulse «Empezar a observar» para ver su red en directo, o active el modo demo.
 Data received ¦ Données reçues ¦ Datos recibidos
 Devices online ¦ Appareils en ligne ¦ Dispositivos en línea
@@ -36459,13 +36459,13 @@ One scale for both meters. % = share of all traffic. ¦ Même échelle pour les 
 Full bar = busiest host (%s). ¦ Barre pleine = hôte le plus actif (%s). ¦ Barra llena = el equipo más activo (%s).
 %d websites, contacted %d times ¦ %d sites web, contactés %d fois ¦ %d sitios web, contactados %d veces
 %d devices, %s moved ¦ %d appareils, %s échangés ¦ %d dispositivos, %s movidos
-A name with no mark: a device we are sure about ¦ Un nom sans marque : un appareil dont nous sommes sûrs ¦ Un nombre sin marca: un dispositivo del que estamos seguros
+A name with no mark: a device we are sure about ¦ Un nom sans marque : un appareil dont nous sommes sûrs ¦ Un nombre sin marca: un dispositivo del que estamos seguros
 last %s ¦ sur %s ¦ últimos %s
 linear scale, busiest = full ¦ échelle linéaire, le plus actif = plein ¦ escala lineal, el más activo = lleno
 no data before this ¦ pas de données avant ceci ¦ sin datos antes de esto
 no soundings yet ¦ aucun sondage pour l'instant ¦ aún no hay sondeos
 peak %s ¦ pic %s ¦ pico %s
-Busiest: %s ¦ Maximum : %s ¦ Máximo: %s
+Busiest: %s ¦ Maximum : %s ¦ Máximo: %s
 same scale as download ¦ même échelle que la réception ¦ misma escala que la descarga
 top %s ¦ max. %s ¦ máx. %s
 x%.2f of download ¦ ×%.2f de la réception ¦ ×%.2f de la descarga
@@ -37126,7 +37126,7 @@ Your network now ¦ Votre réseau en ce moment ¦ Su red ahora mismo
 %s alerts ¦ %s alertes ¦ %s alertas
 No alerts kept ¦ Aucune alerte conservée ¦ Ninguna alerta guardada
 Your Wi-Fi signal is weak ¦ Votre signal Wi-Fi est faible ¦ Su señal Wi-Fi es débil
-Solid line: download. Dashed line: upload. ¦ Trait plein : téléchargement. Trait en pointillés : envoi. ¦ Línea continua: descarga. Línea discontinua: subida.
+Solid line: download. Dashed line: upload. ¦ Trait plein : téléchargement. Trait en pointillés : envoi. ¦ Línea continua: descarga. Línea discontinua: subida.
 SOLID = DOWNLOAD · DASHED = UPLOAD ¦ PLEIN = TÉLÉCHARGEMENT · POINTILLÉS = ENVOI ¦ CONTINUA = DESCARGA · DISCONTINUA = SUBIDA
 Download %s, upload %s, %d packets/s ¦ Téléchargement %s, envoi %s, %d paquets/s ¦ Descarga %s, subida %s, %d paquetes/s
 last %d s ¦ %d dernières s ¦ últimos %d s
@@ -37134,7 +37134,7 @@ pkt/s ¦ paq./s ¦ paq./s
 %d pkt/s ¦ %d paq./s ¦ %d paq./s
 LAST DOWNLOAD ¦ DERNIER TÉLÉCHARGEMENT ¦ ÚLTIMA DESCARGA
 LAST UPLOAD ¦ DERNIER ENVOI ¦ ÚLTIMA SUBIDA
-fastest 5 s: %s ¦ maximum sur 5 s : %s ¦ máximo en 5 s: %s
+fastest 5 s: %s ¦ maximum sur 5 s : %s ¦ máximo en 5 s: %s
 1 device is new to you ¦ 1 appareil est nouveau pour vous ¦ 1 dispositivo es nuevo para usted
 %d devices are new to you ¦ %d appareils sont nouveaux pour vous ¦ %d dispositivos son nuevos para usted
 SECURITY CHECK DONE ¦ VÉRIFICATION DE SÉCURITÉ TERMINÉE ¦ REVISIÓN DE SEGURIDAD TERMINADA
@@ -37303,7 +37303,7 @@ Keys: ↑↓ move, F2 details, Ctrl+K search ¦ Touches : ↑↓ se déplacer, 
 Which programs use the network ¦ Quels programmes utilisent le réseau ¦ Qué programas usan la red
 Turn Active Scanning off ¦ Désactiver l'analyse active ¦ Desactivar la exploración activa
 not known until you start watching ¦ inconnu tant que la surveillance n'a pas commencé ¦ no se sabe hasta que empiece a observar
-Welcome! Press Start watching when you're ready. I'll explain everything in plain English. ¦ Bienvenue ! Appuyez sur « Commencer à observer » quand vous voulez. J'expliquerai tout simplement. ¦ ¡Bienvenido! Pulse «Empezar a observar» cuando quiera. Se lo explicaré todo con palabras sencillas.
+Welcome! Press Start watching when you're ready. I'll explain everything in plain English. ¦ Bienvenue ! Appuyez sur « Commencer à observer » quand vous voulez. J'expliquerai tout simplement. ¦ ¡Bienvenido! Pulse «Empezar a observar» cuando quiera. Se lo explicaré todo con palabras sencillas.
 Move closer to the router. ¦ Rapprochez-vous de la box. ¦ Acérquese al router.
 Not known yet ¦ Pas encore connu ¦ Aún no se sabe
 These open in the classic window. ¦ Ceux-ci s'ouvrent dans la fenêtre classique. ¦ Estos se abren en la ventana clásica.
@@ -37319,7 +37319,7 @@ Busiest devices are larger and joined by a thicker line. ¦ Les appareils les pl
 Go to newest ¦ Voir la dernière ¦ Ir a la última
 All severities ¦ Toutes gravités ¦ Toda gravedad
 The list of what MiniWireshark sent and the privacy summary are in the classic window. ¦ La liste de ce que MiniWireshark a envoyé et le résumé de confidentialité sont dans la fenêtre classique. ¦ La lista de lo que envió MiniWireshark y el resumen de privacidad están en la ventana clásica.
-Range: ¦ Période : ¦ Periodo:
+Range: ¦ Période : ¦ Periodo:
 --lookups ¦ --recherches ¦ --consultas
 --left ¦ --partis ¦ --ausentes
 --old ¦ --anciens ¦ --antiguos
@@ -37330,7 +37330,7 @@ Range: ¦ Période : ¦ Periodo:
 --all ¦ --tout ¦ --todo
 --follow ¦ --suivre ¦ --seguir
 Pause ¦ Pause ¦ Pausa
-Packet %d is no longer in the list; its details stay open. ¦ Le paquet %d n'est plus dans la liste ; ses détails restent ouverts. ¦ El paquete %d ya no está en la lista; sus detalles siguen abiertos.
+Packet %d is no longer in the list; its details stay open. ¦ Le paquet %d n'est plus dans la liste ; ses détails restent ouverts. ¦ El paquete %d ya no está en la lista; sus detalles siguen abiertos.
 The busiest is %s. ¦ Le plus actif est %s. ¦ El más activo es %s.
 Busiest site: %s ¦ Site le plus actif : %s ¦ Sitio más activo: %s
 Busiest host: %s ¦ Hôte le plus actif : %s ¦ Equipo más activo: %s
@@ -37338,7 +37338,7 @@ Sort within device: ¦ Dans chaque appareil : ¦ Dentro de cada dispositivo:
 Nothing to report for a cable connection. This is normal on Wi-Fi. ¦ Rien à signaler pour une connexion par câble. C'est normal en Wi-Fi. ¦ Nada que señalar en una conexión por cable. Es normal con Wi-Fi.
 1 notice. ¦ 1 information. ¦ 1 aviso.
 file storage ¦ boîte de stockage ¦ almacén de archivos
-top of the dial: %s ¦ haut du cadran : %s ¦ tope del dial: %s
+top of the dial: %s ¦ haut du cadran : %s ¦ tope del dial: %s
 The mark on the arc is the busiest second. ¦ Le repère sur l'arc montre la seconde la plus chargée. ¦ La marca en el arco es el segundo con más tráfico.
 a full bar = the busiest ¦ barre pleine = le plus actif ¦ barra llena = el más activo
 smart gadget ¦ objet connecté ¦ aparato conectado
@@ -37803,7 +37803,7 @@ I18N_PATTERNS = [
     (r"Typical lookup (\d+) ms", r"Recherche habituelle \1 ms",
      r"Búsqueda típica \1 ms"),
     (r"Typical lookup (\d+) ms over (\d+) recent lookups?; (\d+)% failed\.",
-     r"Recherche habituelle \1 ms sur \2 recherches récentes ; \3 % en échec.",
+     r"Recherche habituelle \1 ms sur \2 recherches récentes ; \3 % en échec.",
      r"Búsqueda típica \1 ms en \2 búsquedas recientes; \3 % fallidas."),
     (r"Typical lookup (\d+) ms over (\d+) recent lookups?; (\S+) failed\.",
      r"Recherche habituelle \1 ms sur \2 recherches récentes ; \3 en échec.",
@@ -38667,7 +38667,7 @@ I18N_PATTERNS[:0] = [
      "Toutes les \\1 s environ, je vérifie que votre box répond (jusqu'à trois "
      "tentatives de connexion, sur les ports 53, 80 et 443), puis je fais une "
      "tentative vers \\2 et une recherche DNS — quelques centaines d'octets. "
-     "Elles portent le nom « MiniWireshark health check » dans Connexions.",
+     "Elles portent le nom « MiniWireshark health check » dans Connexions.",
      "Cada \\1 s aproximadamente compruebo que su router responde (hasta tres "
      "intentos de conexión, en los puertos 53, 80 y 443), luego hago uno a \\2 "
      "y una búsqueda DNS — unos cientos de bytes. "

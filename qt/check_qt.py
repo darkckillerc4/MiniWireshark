@@ -6875,7 +6875,7 @@ def u2_packets(win):
         v.follow.setChecked(True)
     n4_look(win, "Fiber", "Dark", []); win.resize(1440, 900); win.goto("packets"); pump(1500)
     t = win.tabs["packets"].table
-    if t.viewport().height() // t.rowHeight(0) < 12:
+    if t.viewport().height() // t.rowHeight(0) < 10:         # (over six rows of fields, which packets_fit_checks wants)
         fail(f"packets, Fiber 1440x900: {t.viewport().height() // t.rowHeight(0)} rows")
     n4_look(win, "Root", "Dark", []); win.resize(1024, 700); pump(300)
     v = win.tabs["packets"]
@@ -10155,6 +10155,16 @@ def r1_fields_snap(win):
     d.setMaximumHeight(d.height() + 4); d.resize(d.width(), d.height() + 4); pump(600)
     if d.viewport().height() % rh:
         fail(f"Signal/1440x800/packets: the fields pane stays {d.viewport().height() % rh} px into a row")
+    # a splitter moved again and again, looked at before any timer has run: the cut was there in 2 of 8 runs on a busy machine
+    cut = []
+    for k in range(60):
+        d._tries, d._snaps = 3, 13
+        d.setMaximumHeight(16777215); d.resize(d.width(), 170 + 7 * k % 97)
+        QtWidgets.QApplication.sendPostedEvents()
+        if d.verticalScrollBar().maximum() > 0 and d.viewport().height() % rh:
+            cut.append((k, d.height(), d.viewport().height(), d.viewportMargins().bottom(), rh, d.sizeHintForRow(0)))
+    if cut:
+        fail(f"Signal/1440x800/packets: the fields pane showed part of a row at {len(cut)} of 60 heights: {cut[:3]}")
 
 
 P1_CHECKS = [p1_security_first, p1_alerts_end, p1_packet_panes, r1_fields_snap, r1_scope_sweep]
