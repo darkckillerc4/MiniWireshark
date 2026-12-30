@@ -2334,6 +2334,15 @@ def _meter(frac, n):
     return "[" + "|" * k + " " * (n - k) + "]"
 
 
+def _root_cols(h_dn, h_up):
+    return max(11, len(h_dn) + 2), max(10, len(h_up) + 2)
+
+
+def _root_name_need(D, beg):
+    """Characters the longest name of the devices box takes, its "new" mark included."""
+    return max([10] + [len(d["name"]) + ((len(T_("new") if beg else "[new]") + 1) if d.get("unnamed") else 0) for d in D.busy()]) + 1
+
+
 def root(p, D, t, dark, st, w, h):
     narrow = w < 1100
     f = font(st, 14, role="mono"); fb = font(st, 14, True, role="mono"); fm = QFontMetricsF(f)
@@ -2348,11 +2357,14 @@ def root(p, D, t, dark, st, w, h):
     hf = font(st, 18, True, role="mono")      # the verdict is the page's one large line; its mark says the state
     mark_, mcol = ("!!", t["warn"]) if D.level in ("warn", "danger") else ("ok", t["good"]) if D.level == "ok" else ("--", dim)
     mx_ = L + QFontMetricsF(hf).horizontalAdvance(mark_ + " ")
+    short = narrow and 0 < (STATE.get("vh") or 0) < 340      # the minimum window: the head closes up so the graph is on the first screen
+    if short:
+        TOP = 22
     items = []       # every item the headline counts, named (never one of three): inline when it all fits, else on lines of its own below
     if D.warn and D.head_n <= 1 and tw_(L_(line, D.warn[0]["text"]), hf, True) <= R_ - mx_ - 24:
         line = L_(line, D.warn[0]["text"])
     elif D.warn or (D.level in ("warn", "danger") and D.detail()):
-        items = wrap(D.detail(), f, cwid - 24 - 3 * ch, 2)
+        items = wrap(D.detail(), f, cwid - 24 - 3 * ch, 1 if short else 2)
     nshow = len(line) if reduced_motion() else min(len(line), int(elt / min(.025, .5 / max(len(line), 1))))   # typed in half a second at most
     text(p, L, TOP - 4, mark_, hf, mcol, raw=True)
     text(p, mx_, TOP - 4, fit(line[:nshow], hf, R_ - mx_ - 24) + (cursor if nshow >= len(line) and not D.warn else ""), hf, ink, raw=True)      # no blinking caret on a headline that names a problem
@@ -2362,7 +2374,7 @@ def root(p, D, t, dark, st, w, h):
         if i_ == 0 and not beg: text(p, L, TOP + 22, "->", f, dim, raw=True)
     TOP += 20 * len(items) + (4 if items else 0)
     mw_ = max(8, min(26, int((cwid / (1 if narrow else 3) - 26 * ch) / ch)))
-    sy = TOP + 36
+    sy = TOP + (26 if short else 36)
     w_dn, w_up, w_pk = (T_("Download").lower(), T_("Upload").lower(), T_("Packets").lower() if beg else T_("pkts"))
     up_top = nice(max(D.up_mean + [1]) * 1.1)     # upload's own scale, the one the graph below states; every meter prints what a full bar is
     mets = ((w_dn, D.now_down / max(D.top, 1), fmt_rate(D.now_down) + "  /" + fmt_rate(D.top), ink),
@@ -2386,11 +2398,11 @@ def root(p, D, t, dark, st, w, h):
     sy2 = sy + (lh if beg else 3 * lh if narrow else lh)
     act = D.active()
     cnt_line = ("%d %s, %d %s   %s" % (len(D.devices), T_("devices"), act, D.act_word(), D.things_txt())) if beg else \
-        ("%d %s, %d %s   %s %s   %s %s   %s %s" % (len(D.devices), T_("devices"), act, D.act_word(), T_("alerts"), D.alert_txt,
-                                                   T_("window"), fmt_duration(D.axis_s), T_("scale"), fmt_rate(D.top)))
+        ("%d %s, %d %s   %s %s   %s %s" % (len(D.devices), T_("devices"), act, D.act_word(), T_("alerts"), D.alert_txt,
+                                          T_("window"), fmt_duration(D.axis_s)))      # the scale: on the meter and the axis, not a third time
     text(p, L, sy2, cnt_line + ("" if D.live else "   [" + D.stale + "]"), f, dim, raw=True)
-    hline(p, L, R_, sy2 + 24, t["border"], 1, dash=[2, 3])
-    PY = sy2 + 36
+    hline(p, L, R_, sy2 + (21 if short else 24), t["border"], 1, dash=[2, 3])
+    PY = sy2 + (28 if short else 36)
     foot = 56 if narrow else 22      # wide: the panels run down to the buttons, no empty band above them
     avail = h - PY - foot
     if narrow:
@@ -2398,7 +2410,10 @@ def root(p, D, t, dark, st, w, h):
         ha = _root_ha(PY)
         tr_ = (L, PY, cwid, ha); dv = (L, PY + ha + gap, cwid, 240); ev = (L, PY + ha + 240 + 2 * gap, cwid, 200); pr_ = (L, PY + ha + 440 + 3 * gap, cwid, 220)
     else:
-        fl = int((cwid - gap) * .56); hb = int(max(170, min(320, (avail - STATE.get("xs", 0)) * .38)))
+        fl = int((cwid - gap) * .56)
+        h_dn_, h_up_ = T_("Download").upper(), T_("Upload").upper()      # the devices box takes width from the graph before it cuts a name
+        need_dv = int(sum(_root_cols(h_dn_, h_up_)) + _root_name_need(D, beg) + 7 + 7) + 1
+        fl = int(max((cwid - gap) * .4, min(fl, cwid - gap - (need_dv * ch + 28)))); hb = int(max(170, min(320, (avail - STATE.get("xs", 0)) * .38)))
         ha = max(210, avail - hb - gap)
         tr_ = (L, PY, fl, ha); dv = (L + fl + gap, PY, cwid - fl - gap, ha)
         ev = (L, PY + ha + gap, fl, hb); pr_ = (L + fl + gap, PY + ha + gap, cwid - fl - gap, hb)
@@ -2412,8 +2427,9 @@ def root(p, D, t, dark, st, w, h):
     x0, y0 = tr_[0] + 14, tr_[1] + 16
     lbw0 = max(6, len(w_dn) + 1) if beg else 6
     cols_n = max(10, int((tr_[2] - 28 - lbw0 * ch) / ch)); n2 = cols_n * 2
-    tx_rows = 3
-    rows_n = max(4, min(24, int((tr_[3] - 16 - 2 * 14 - tx_rows * 17 - 3 * lh - 14) // 17)))
+    compact = narrow and tr_[3] < 220
+    tx_rows = 0 if compact else 3
+    rows_n = 4 if compact else max(4, min(24, int((tr_[3] - 16 - 2 * 14 - tx_rows * 17 - 3 * lh - 14) // 17)))
     fbr = font(st, 14, families=["Cascadia Mono", "DejaVu Sans Mono", "Segoe UI Symbol", "Consolas", "monospace"])
     lbw = max(6, len(w_dn) + 1) if beg else 6
     gx0 = x0 + lbw * ch; gy = y0
@@ -2421,27 +2437,31 @@ def root(p, D, t, dark, st, w, h):
     text(p, x0, gy, fmt_axis(dtop), f, dim, raw=True); text(p, x0, gy + (rows_n - 1) * 17, w_dn, f, dim, raw=True)
     for r_, s_ in enumerate(_braille(_samples(D.dn_mean, D, n2), dtop, cols_n, rows_n)):
         text(p, gx0, gy + r_ * 17, s_, fbr, idle_tint(ink, t), raw=True)
-    ty = gy + rows_n * 17 + 8
-    hline(p, x0, tr_[0] + tr_[2] - 14, ty - 4, t["border"], 1, dash=[1, 3])
-    text(p, x0, ty + (tx_rows - 1) * 17, w_up, f, dim, raw=True)
     txtop = nice(max(D.up_mean + [1]) * 1.1)
-    text(p, x0, ty, fmt_axis(txtop), f, dim, raw=True)      # upload is on its own scale: said on its own rows
-    for r_, s_ in enumerate(_braille(_samples(D.up_mean, D, n2), txtop, cols_n, tx_rows)):
-        text(p, gx0, ty + r_ * 17, s_, fbr, idle_tint(tx, t), raw=True)
-    yb = ty + tx_rows * 17 + 2 + lh
-    text(p, gx0, yb - lh, "-" + fmt_duration(D.axis_s), f, dim, raw=True); text(p, gx0 + cols_n * ch, yb - lh, T_("now"), f, dim, "r", raw=True)
-    if beg:
-        text(p, x0, yb, L_(T_("Busiest second"), fmt_rate(D.max)), f, ink, raw=True)      # (the speeds right now are the head's line: never twice)
+    if compact:
+        yb = gy + rows_n * 17 + lh
     else:
-        text(p, x0, yb, (T_("Download").lower() + " %-10s " + T_("Upload").lower() + " %-10s " + T_("max") + " %s   " + T_("up scale") + " %s") % (fmt_rate(D.now_down), fmt_rate(D.now_up), fmt_rate(D.max), fmt_rate(txtop)), f, ink, raw=True)
-    text(p, x0, yb + lh, T_("Each bar = 5 seconds" if beg else "Each column = 5 seconds"), f, dim, raw=True)
+        ty = gy + rows_n * 17 + 8
+        hline(p, x0, tr_[0] + tr_[2] - 14, ty - 4, t["border"], 1, dash=[1, 3])
+        text(p, x0, ty + (tx_rows - 1) * 17, w_up, f, dim, raw=True)
+        text(p, x0, ty, fmt_axis(txtop), f, dim, raw=True)      # upload is on its own scale: said on its own rows
+        for r_, s_ in enumerate(_braille(_samples(D.up_mean, D, n2), txtop, cols_n, tx_rows)):
+            text(p, gx0, ty + r_ * 17, s_, fbr, idle_tint(tx, t), raw=True)
+        yb = ty + tx_rows * 17 + 2 + lh
+    text(p, gx0, yb - lh, "-" + fmt_duration(D.axis_s), f, dim, raw=True); text(p, gx0 + cols_n * ch, yb - lh, T_("now"), f, dim, "r", raw=True)
+    busiest = L_(T_("Busiest second"), fmt_rate(D.max))      # the busiest single second (the graph shows 5 s means); the speeds now are in the head
+    if not compact or tr_[3] >= 126:
+        text(p, x0, yb, fit(busiest, f, tr_[2] - 28), f, ink, raw=True)
+    if not compact:
+        text(p, x0, yb + lh, T_("Each bar = 5 seconds" if beg else "Each column = 5 seconds"), f, dim, raw=True)
     # ---- devices: an iftop table: name, rx, tx, share
-    inner = int((dv[2] - 28) / ch)
     vsum = max(sum(d["up"] + d["down"] for d in D.busy()), 1)
     h_dn, h_up = T_("Download").upper(), T_("Upload").upper()
-    cw_n = max(11, len(h_dn) + 2, len(h_up) + 2)      # a figure column holds its head (fr: TÉLÉCHARGEMENT)
-    nw_ = max(10, inner - 2 * cw_n - 19); bw = max(6, inner - nw_ - 2 * cw_n - 8)      # the share bar and its figure end inside the panel
-    text(p, dv[0] + 14, dv[1] + 16, "%-*s%*s%*s  %s" % (nw_, T_("NAME"), cw_n, h_dn, cw_n, h_up, T_("SHARE")), f, dim, raw=True)
+    cw_dn, cw_up = _root_cols(h_dn, h_up)
+    inner = int((dv[2] - 28) / ch); need_n = _root_name_need(D, beg)
+    bw = max(7, min(11, inner - need_n - cw_dn - cw_up - 7))      # the share bar shortens (to five cells) before a name is cut
+    nw_ = max(10, inner - cw_dn - cw_up - bw - 7)      # a figure column holds its head (fr: TÉLÉCHARGEMENT); the figure ends inside the panel
+    text(p, dv[0] + 14, dv[1] + 16, "%-*s%*s%*s  %s" % (nw_, T_("NAME"), cw_dn, h_dn, cw_up, h_up, T_("SHARE")), f, dim, raw=True)
     nrows = int((dv[3] - 58) // lh)
     busy = D.busy()
     for i, d in enumerate(busy[:nrows]):
@@ -2449,14 +2469,15 @@ def root(p, D, t, dark, st, w, h):
         new = "!" if d.get("unnamed") else ""
         text(p, dv[0] + 14, y, fit(d["name"], f, (nw_ - (6 if new else 1)) * ch), f, ink, raw=True)
         if new: text(p, dv[0] + 14 + (nw_ - 6) * ch, y, T_("new") if beg else "[new]", f, t["warn"], raw=True)
-        text(p, dv[0] + 14 + (nw_ + cw_n) * ch, y, fmt_size(d["down"]), f, ink, "r", raw=True)
-        text(p, dv[0] + 14 + (nw_ + 2 * cw_n) * ch, y, fmt_size(d["up"]), f, tx, "r", raw=True)
+        text(p, dv[0] + 14 + (nw_ + cw_dn) * ch, y, fmt_size(d["down"]), f, ink, "r", raw=True)
+        text(p, dv[0] + 14 + (nw_ + cw_dn + cw_up) * ch, y, fmt_size(d["up"]), f, tx, "r", raw=True)
         tot = d["up"] + d["down"]; pc = 100 * tot / vsum; n = int(round(tot / vsum * (bw - 2)))
-        text(p, dv[0] + 14 + (nw_ + 2 * cw_n) * ch + 2 * ch, y, "[" + "#" * n + " " * (bw - 2 - n) + "]", f, idle_tint(ink, t), raw=True)
-        text(p, dv[0] + 14 + (nw_ + 2 * cw_n + 2 + bw + 5) * ch, y, "%d%%" % round(pc) if not tot or pc >= .5 else "<1%", f, dim, "r", raw=True)
+        text(p, dv[0] + 14 + (nw_ + cw_dn + cw_up) * ch + 2 * ch, y, "[" + "#" * n + " " * (bw - 2 - n) + "]", f, idle_tint(ink, t), raw=True)
+        text(p, dv[0] + 14 + (nw_ + cw_dn + cw_up + 2 + bw + 5) * ch, y, "%d%%" % round(pc) if not tot or pc >= .5 else "<1%", f, dim, "r", raw=True)
     rest = len(busy) - nrows
     yy = dv[1] + dv[3] - lh - 8
-    text(p, dv[0] + 14, yy, (T_("%d more not shown") % rest) if rest > 0 else "-- %d %s, %d %s --" % (len(busy), T_("devices"), act, D.act_word()), f, dim, raw=True)
+    if rest > 0:      # (with every row shown, the head's line already has the count)
+        text(p, dv[0] + 14, yy, T_("%d more not shown") % rest, f, dim, raw=True)
     # ---- events: a journal, loud only when it is news
     nev = int((ev[3] - 40) // lh)
     if not D.alerts:
@@ -2487,7 +2508,12 @@ def root(p, D, t, dark, st, w, h):
 def _root_ha(PY):
     """Narrow Root: the traffic pane ends exactly at the fold (never a pane cut in half, never a gap under it)."""
     vh = STATE.get("vh") or 0
+    if vh and _ROOT_COMPACT <= vh - 6 - PY < 220:      # sizes-R4-02: a short window keeps a smaller graph, never a hole
+        return int(vh - 6 - PY)
     return int(max(220, min(380, vh - 6 - PY))) if vh else 300
+
+
+_ROOT_COMPACT = 106      # four rows of graph and its axis (from 126, the busiest second under them)
 
 
 def need_root(w):

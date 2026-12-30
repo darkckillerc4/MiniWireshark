@@ -5634,7 +5634,38 @@ def s1_lang_r4(win):
         mw.set_locale(was); cfg.set("general.language", was); win.set_beginner(False)
 
 
-S1_CHECKS = [s1_header, s1_phosphor_readout, s1_fiber_narrow, s1_studio_empty, s1_quiet_nodata, s1_tab_counts, s1_status_covered, s1_lang_r4]
+def s1_root_dash(win):
+    """uxp-C-R4-05, uns-C-R4-11/-02, dvz-C-R4-03, sizes-R4-02: Root's devices box never cuts a name on a wide page, the
+    maximum is named, no figure is printed twice, and at 880x560 the first screen still has its graph."""
+    was = mw.CURRENT_LOCALE
+    try:
+        for lang in ("en", "fr", "es"):
+            mw.set_locale(lang); cfg.set("general.language", lang)
+            for w, h, beg in ((1366, 768, False), (1440, 900, True), (880, 560, False), (880, 560, True)):
+                seen = [t[0] for t in _n5_texts(win, "Root", "Dark", w, h, beg)]
+                tag = f"Root dash {lang}/{w}x{h}{'/beginner' if beg else ''}"
+                if w >= 1100:
+                    names = [d.display_name() for d in win.model.registry.visible_devices()]
+                    cut = [s for s in seen if s.endswith("\u2026") and len(s) > 4 and any(n.startswith(s[:-1].rstrip()) and n != s for n in names)]
+                    if cut:
+                        fail(f"{tag}: names cut in the devices box: {cut}")
+                    if any(s.startswith(mw.translate_text("max") + " ") or f"   {mw.translate_text('max')} " in s for s in seen):
+                        fail(f"{tag}: 'max' beside an axis that stops below it")
+                    if any(s.startswith("-- ") and mw.translate_text("devices") in s for s in seen):
+                        fail(f"{tag}: the device count is printed twice")
+                else:
+                    v = win.tabs["dash"]
+                    eng = qa.load_style_engine()
+                    if not any(len(s) > 3 and all("\u2800" <= c <= "\u28ff" for c in s) for s in seen):
+                        fail(f"{tag}: no graph drawn")
+                    cut_, shift, _ok = eng.fold_shift(v.canvas.data, v.canvas.width(), eng.STATE.get("vh") or 0)
+                    if shift:
+                        fail(f"{tag}: the traffic box is pushed under the fold ({shift} px of hole)")
+    finally:
+        mw.set_locale(was); cfg.set("general.language", was); win.set_beginner(False)
+
+
+S1_CHECKS = [s1_header, s1_phosphor_readout, s1_fiber_narrow, s1_studio_empty, s1_quiet_nodata, s1_tab_counts, s1_status_covered, s1_lang_r4, s1_root_dash]
 
 
 def s1_checks(win):
