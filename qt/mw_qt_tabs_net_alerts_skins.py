@@ -112,9 +112,14 @@ class Base(B().Skin):
 class Sleek(Base):
     m, gap, head_h = 16, 8, 34
 
+    @staticmethod
+    def opened(e, board):
+        """The row whose card is open under it: the two are one card (uns-A-R5-05)."""
+        return board is not None and e["key"] == board.cur and board.inline is not None and not board.inline.isHidden()
+
     def rh(self, e, cw, board):
-        if serious(e):
-            return 30 + 8 + 20 * self.wrapn(board, e, 13, cw - 64) + 42
+        if serious(e):         # opened, its buttons stand with the card's own, in one row at the bottom
+            return 30 + 8 + 20 * self.wrapn(board, e, 13, cw - 64) + (6 if self.opened(e, board) else 42)
         return 44
 
     def head_paint(self, ink, r, e, st):
@@ -124,8 +129,10 @@ class Sleek(Base):
 
     def row_paint(self, ink, r, e, st):
         t = ink.t; s = serious(e)
-        ink.e.paint_elevation(ink.p, r, ink.style, t, 1 if s else 0, 12, ink.dark)
-        ink.rect(r, t["warn_bg"] if s and e["sev"] == "WARNING" else t["danger_bg"] if s else t["surf"],
+        under = next((c for c, en in st.board.cells if en.get("of") == e["key"]), None) if self.opened(e, st.board) else None
+        ground = r if under is None else QRectF(r.x(), r.y(), r.width(), under.bottom() - r.y())
+        ink.e.paint_elevation(ink.p, ground, ink.style, t, 1 if s else 0, 12, ink.dark)
+        ink.rect(ground, t["warn_bg"] if s and e["sev"] == "WARNING" else t["danger_bg"] if s else t["surf"],
                  t["select"] if st.sel else t["border"], 2 if st.sel else 1, 12)
         if st.sel:                                    # a bar as well as the ring: a pale ring alone is 1.1:1 (hal-A-R2-03)
             ink.rect(QRectF(r.x() + 1, r.y() + 8, 4, r.height() - 16), t["accent"], None, 1, 2)
@@ -136,7 +143,8 @@ class Sleek(Base):
         ink.tx(r.right() - 14, r.y() + (7 if one else 12), e["ago"], 12, t["muted"], align="r", num=True)
         if s:
             h = ink.para(r.x() + 44, r.y() + 36, e["meaning"], 13, t["text"], r.width() - 64, 2)
-            buttons(ink, r.x() + 44, r.y() + 40 + h, e, r.width() - 60)
+            if under is None:
+                buttons(ink, r.x() + 44, r.y() + 40 + h, e, r.width() - 60)
         elif meta(e):
             ink.tx(r.x() + 44, r.y() + 26, meta(e), 12, t["muted"], w=r.width() - 60)
 
@@ -374,9 +382,8 @@ class Blueprint(Base):
             ink.tx(x + 8, 9, s.upper(), 12, t["text"], True, w=c[i + 1] - x - 10)
         for x in (c[2:5] if not self._beg else c[3:5]):
             ink.vl(x, 4, 30, t["text"], 1)
-        yb = max([q[0].bottom() for q in board.cells] or [0]) + 1       # the register ends on its last row: a ruled stub under it reads as a cut-off row
-        if not 0 < H - 26 - yb < 44:
-            yb = max(H - 26, 30)
+        # the register ends on its last record: ruled room under it reads as a row that failed to load (uns-B-R5-07)
+        yb = max([q[0].bottom() for q in board.cells] or [max(H - 26, 30)]) + 1
         ink.rect(QRectF(c[0], 30, W - 2 * self.m, max(yb - 30, 0)), None, t["text"], 1.2)
         for x in (c[2:5] if not self._beg else c[3:5]):
             ink.vl(x, 30, max(yb, 30), t["text"], 0.8, 0.6)

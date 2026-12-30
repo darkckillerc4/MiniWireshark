@@ -429,7 +429,7 @@ class DetailCard(QtWidgets.QFrame):
                 p.fillRect(QtCore.QRectF(0, 0, w, h), C(t["panel"])); p.setPen(QtGui.QPen(C(t["accent"]), 1))
                 for (x, y, dx, dy) in ((1, 1, 1, 1), (w - 2, 1, -1, 1), (1, h - 2, 1, -1), (w - 2, h - 2, -1, -1)):
                     p.drawLine(x, y, x + dx * 10, y); p.drawLine(x, y, x, y + dy * 10)
-            else:
+            elif not (st == "Sleek" and self.place == "inline"):     # there the list's row card goes on under it
                 eng.paint_card(p, QtCore.QRectF(1, 1, w - 2, h - 2), st, t, None, None, False, dark)
         finally:
             p.end()
@@ -457,7 +457,8 @@ class DetailCard(QtWidgets.QFrame):
         shown = under and e["sev"] in ("DANGER", "WARNING") and not ackd
         self.sev.setVisible(not under); self.title.setVisible(not under)
         self.parts["means"].setVisible(not shown)
-        self.primary.setVisible(not shown); self.ackb.setVisible(not shown)
+        twice = shown and self.view.win.style_name() != "Sleek"      # Sleek's opened row hands them down (uns-A-R5-05)
+        self.primary.setVisible(not twice); self.ackb.setVisible(not twice)
         if under:           # an empty half is not kept: without the meaning, "What to do" takes the left column
             self.lay.removeWidget(self.parts["do"])
             self.lay.addWidget(self.parts["do"], 1, 0 if shown else 1, 1, 2 if shown else 1, Qt.AlignTop)

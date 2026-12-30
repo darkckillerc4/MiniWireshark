@@ -8860,7 +8860,47 @@ def u3_heads(win):
                     fail(f"{lang} Sleek/remote: the cards' figures stand at {sorted(at)}")
 
 
-U3_CHECKS = [u3_heads, u3_alerts_sheet, u3_marks, u3_map, u3_hosts, u3_below, u3_small_lists, u3_swiss_ends, u3_root_devices, u3_health_before_start]
+def u3_alert_one_card(win):
+    """uns-A-R5-05: Sleek's opened warning is one card with one row of buttons; uns-B-R5-07: Blueprint's register ends on
+    its last record."""
+    win.ctl.start_demo()
+    pump(int(os.environ.get("MW_SETTLE", "45")) * 1000)
+    for lang in u3_langs(win):
+        n4_look(win, "Sleek", "Dark", [])
+        win.resize(1440, 900); win.goto("dash"); pump(60); win.goto("alerts"); pump(900)
+        v = win.tabs["alerts"]; board, card = v.list, v.card
+        e = next((en for _r, en in board.cells if en.get("key") == board.cur), None)
+        if e is None or e.get("sev") not in ("DANGER", "WARNING") or board.inline is not card:
+            fail(f"{lang} Sleek/alerts: no warning opened to look at")
+            continue
+        if not card.primary.isVisibleTo(card) or not card.ackb.isVisibleTo(card):
+            fail(f"{lang} Sleek/alerts: the opened card does not hold the two actions with the other buttons")
+        board.viewport().grab()
+        if any(key == board.cur for _r, key, _a in board.hot):
+            fail(f"{lang} Sleek/alerts: the row repeats buttons above the card's own")
+        img = board.viewport().grab().toImage()
+        row = next(r for r, en in board.cells if en.get("key") == board.cur)
+        d = next(r for r, en in board.cells if en["kind"] == "detail")
+        off = board.verticalScrollBar().value()
+        a = img.pixelColor(int(row.right()) - 40, int(row.y() + 4) - off)
+        b = img.pixelColor(int(d.right()) - 40, int(min(d.bottom() - 4, off + board.viewport().height() - 2)) - off)
+        if a.rgb() != b.rgb():
+            fail(f"{lang} Sleek/alerts: the card under the row stands on another ground ({a.name()} / {b.name()})")
+        n4_look(win, "Blueprint", "Light", [], True)
+        win.resize(1440, 900); win.goto("dash"); pump(60); win.goto("alerts"); pump(900)
+        board = win.tabs["alerts"].list
+        last = max(r.bottom() for r, _e in board.cells)
+        img = board.viewport().grab().toImage()
+        x = int(board.skin().cx(board.viewport().width())[0])
+        under = int(last - board.verticalScrollBar().value()) + 12
+        if under < img.height():
+            ground = img.pixelColor(2, under).rgb()
+            if any(img.pixelColor(x + dx, under).rgb() != ground for dx in (-1, 0, 1)):
+                fail(f"{lang} Blueprint/alerts: the register runs on under its last record")
+    win.stop_capture(); pump(200)
+
+
+U3_CHECKS = [u3_alert_one_card, u3_heads, u3_alerts_sheet, u3_marks, u3_map, u3_hosts, u3_below, u3_small_lists, u3_swiss_ends, u3_root_devices, u3_health_before_start]
 
 
 def u3_checks(win):
