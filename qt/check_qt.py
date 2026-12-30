@@ -7318,7 +7318,41 @@ def s3_share_key(win):
             fail(f"{style}/remote: the share key cuts {cut[:2]} on a 1440 page")
 
 
-S3_CHECKS = [s3_alerts_need, s3_devices, s3_words_apart, s3_share_key]
+def s3_map_words(win):
+    """uxp-C-R4-01/02, uns-C-R4-08, usr-beg-06, lang-R4-07: the "?" key is whole and names the marks the map draws; Root
+    keeps a device's own name and a Beginner reads no "NAS"."""
+    for style, theme, beg in (("Root", "Dark", False), ("Root", "Dark", True), ("Phosphor", "Dark", False), ("Sleek", "Light", False)):
+        n4_look(win, style, theme, [], beg)
+        win.resize(1024, 690); win.goto("dash"); pump(100); win.goto("map"); pump(700)
+        cv = next((c for c in win.tabs["map"].findChildren(QtWidgets.QWidget) if hasattr(c, "legend") and hasattr(c, "hot")), None)
+        tag = f"{style}{'/beginner' if beg else ''}/map"
+        if cv is None:
+            fail(f"{tag}: no canvas, so nothing was checked")
+            continue
+        eng = qa.load_style_engine()
+        heard, text = [], eng.text
+        eng.text = lambda p, x, y, s_, *a, **k: (heard.append(str(s_)), text(p, x, y, s_, *a, **k))[1]
+        cv.legend = True
+        try:
+            cv.grab()
+        finally:
+            eng.text = text; cv.legend = False
+        if any(w.startswith(qa.T("A name with no mark: a device we are sure about")[:12]) and "\u2026" in w for w in heard) \
+                or any("\u2026" in w for w in heard[-8:]):
+            fail(f"{tag}: the key to the map is cut: {[w for w in heard if chr(8230) in w][:2]}")
+        if style == "Root":
+            words = " ".join(heard)
+            if ("\u25cf" if beg else "[H]") not in words or qa.T("Dashed line: guessed link, not a cable") in heard:
+                fail(f"{tag}: the key describes marks the tree does not draw")
+            names = [n["label"] for n in cv.nodes]
+            gone = [n for n in names if n != n.lower() and any(n.lower() in w for w in heard)]
+            if gone:
+                fail(f"{tag}: a device's name is rewritten in lower case: {gone[0]!r}")
+            if beg and any(w.strip() == "NAS" for w in heard):
+                fail(f"{tag}: a Beginner reads 'NAS'")
+
+
+S3_CHECKS = [s3_alerts_need, s3_devices, s3_words_apart, s3_share_key, s3_map_words]
 
 
 def s3_checks(win):
