@@ -5809,7 +5809,29 @@ def s1_legacy_r4(win):
             fail(f"Legacy/{ux[0]} dash: 'Not watching' stands after a mark in the alarm colour")
 
 
-S1_CHECKS = [s1_header, s1_phosphor_readout, s1_fiber_narrow, s1_studio_empty, s1_quiet_nodata, s1_tab_counts, s1_status_covered, s1_lang_r4, s1_root_dash, s1_studio_dash, s1_signal_tall, s1_time_axis, s1_min_window, s1_min_rail, s1_legacy_r4]
+def s1_tk_words(win):
+    """imp-C-R4-03, uns-C-R3-09, uns-C-R4-09/-10: the classic window's sentences say what will really happen."""
+    class Off:
+        def get(self, k, d=None):
+            return False
+    said = mw.welcome_text(Off())
+    if "start watching." in said or "Press Start watching" not in said:
+        fail(f"Tk welcome with auto start off still promises: {said!r}")
+    src = open(mw.__file__, encoding="utf-8").read()
+    if '"Turn Active Scanning off") if wanted' in src:
+        fail("the Quiet Mode state line's button still reads 'Turn Active Scanning off'")
+    was = mw.CURRENT_LOCALE
+    try:
+        for lang in ("fr", "es"):
+            mw.set_locale(lang)
+            for s in (said, "not known until you start watching", "Move closer to the router."):
+                if mw.translate_text(s) == s:
+                    fail(f"{lang}: {s!r} is English")
+    finally:
+        mw.set_locale(was)
+
+
+S1_CHECKS = [s1_header, s1_phosphor_readout, s1_fiber_narrow, s1_studio_empty, s1_quiet_nodata, s1_tab_counts, s1_status_covered, s1_lang_r4, s1_root_dash, s1_studio_dash, s1_signal_tall, s1_time_axis, s1_min_window, s1_min_rail, s1_legacy_r4, s1_tk_words]
 
 
 def s1_checks(win):
