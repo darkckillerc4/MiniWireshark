@@ -36879,7 +36879,7 @@ Red tick and bar: an open alert ¦ Trait et barre rouges : une alerte ouverte �
 Thicker line = more data ¦ Trait plus épais = plus de données ¦ Línea más gruesa = más datos
 Red box = open alert ¦ Cadre rouge = alerte ouverte ¦ Recuadro rojo = alerta abierta
 Inner or outer ring means nothing ¦ Cercle intérieur ou extérieur : sans signification ¦ El anillo interior o exterior no significa nada
-Show seen ¦ Alertes vues ¦ Ver las vistas
+Show seen ¦ Alertes vues ¦ Alertas ya vistas
 Newest warning ¦ Dernière alerte ¦ Último aviso
 Go to the newest warning you have not seen ¦ Aller au dernier avertissement que vous n'avez pas vu ¦ Ir al último aviso que no ha visto
 Already seen ¦ Déjà vu ¦ Ya visto

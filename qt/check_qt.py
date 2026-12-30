@@ -5957,7 +5957,18 @@ def s1_art_and_readout(win):
     win.set_beginner(False)
 
 
-S1_CHECKS = [s1_header, s1_phosphor_readout, s1_fiber_narrow, s1_studio_empty, s1_quiet_nodata, s1_tab_counts, s1_status_covered, s1_lang_r4, s1_root_dash, s1_studio_dash, s1_signal_tall, s1_time_axis, s1_min_window, s1_min_rail, s1_legacy_r4, s1_tk_words, s1_status_count, s1_mono, s1_swiss_banner, s1_dash_edge, s1_dash_small, s1_art_and_readout]
+def s1_es_seen(win):
+    """lang-R4-03: in Spanish "vistas" means views, so the toggle for seen alerts says alerts."""
+    was = mw.CURRENT_LOCALE
+    try:
+        mw.set_locale("es")
+        if mw.translate_text("Show seen") in ("Ver las vistas", "Show seen"):
+            fail("es: the seen-alerts toggle reads as 'See the views'")
+    finally:
+        mw.set_locale(was)
+
+
+S1_CHECKS = [s1_header, s1_phosphor_readout, s1_fiber_narrow, s1_studio_empty, s1_quiet_nodata, s1_tab_counts, s1_status_covered, s1_lang_r4, s1_root_dash, s1_studio_dash, s1_signal_tall, s1_time_axis, s1_min_window, s1_min_rail, s1_legacy_r4, s1_tk_words, s1_status_count, s1_mono, s1_swiss_banner, s1_dash_edge, s1_dash_small, s1_art_and_readout, s1_es_seen]
 
 
 def s1_checks(win):
