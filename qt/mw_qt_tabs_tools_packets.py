@@ -295,7 +295,7 @@ class Ticket(QtWidgets.QWidget):
             y += 50
         e.hline(p, 16, W - 24, y - 8, mu, 1, .6, dash=[3, 3])
         tx(c, p, 16, y + 12, T("Time").upper(), c.mono(12, True), mu)
-        tx(c, p, W - 28, y + 12, v.time_text(d), c.mono(14, True), ink, 160, "r")
+        tx(c, p, W - 28, y + 12, v.time_text(d) + (" s" if v.ctx.time_zero() else ""), c.mono(14, True), ink, 160, "r")
         p.end()
 
 

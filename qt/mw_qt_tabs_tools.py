@@ -1843,7 +1843,7 @@ class PacketsView(QtTab):
 
     def time_text(self, d):
         t0 = self.ctx.time_zero()
-        return f"{d['time'] - t0:.3f}" if t0 else mw().fmt_clock(d["time"])
+        return f"{d['time'] - t0:.3f}".replace(".", mw()._decimal_mark()) if t0 else mw().fmt_clock(d["time"])
 
     def _keep(self, d):
         return self.filter is None or self.filter.match(d, self.ctx)
@@ -2631,19 +2631,36 @@ class PacketsView(QtTab):
         """The core's Dissection (nodes of fields with children) as a
         tree; the same tree as Dissection.text(), which the Tk pane
         shows."""
+        def said(v):
+            """The generic words and the byte unit in the screen's
+            language (lang-R5-02); protocol names stay as they are."""
+            v = str(v)
+            if v in ("yes", "no", "not checked"):
+                return T(v)
+            for word in ("(broadcast)", "(multicast)"):
+                if v.endswith(word):
+                    return v[:-len(word)] + "(%s)" % T(word[1:-1])
+            return re.sub(r"\b(\d+) bytes\b",
+                          lambda g: mw().format_size(int(g[1])) if int(g[1]) < 1000
+                          else "%s %s" % (g[1], mw().format_size(1).split()[1]), v)
+
         def add(parent, fields):
             for f in fields:
                 w = f"  ⚠ {f.warning}" if f.warning else ""
-                it = QtWidgets.QTreeWidgetItem([str(f.name),
-                                                f"{f.value}{w}"])
+                name = str(f.name)          # "Source" the sender's address, not a news source
+                it = QtWidgets.QTreeWidgetItem([T("Source address" if name == "Source" else name),
+                                                said(f.value) + w])
                 it.setData(0, Qt.UserRole, (f.offset, f.length))
                 it.setSizeHint(0, QtCore.QSize(0, 22))
-                it.setToolTip(1, str(f.value))
+                it.setToolTip(1, said(f.value))
                 parent.addChild(it)
                 add(it, f.children)
         out = []
         for n in dis.nodes:
-            head = n.title + (f"  [{n.how}]" if n.how else "")
+            title = said(n.title)
+            if title.startswith("Frame: "):
+                title = qa.labelled(T("Frame"), title[7:])
+            head = title + (f"  [{n.how}]" if n.how else "")
             if n.warning:
                 head += f"  ⚠ {n.warning}"
             top = QtWidgets.QTreeWidgetItem([head, ""])

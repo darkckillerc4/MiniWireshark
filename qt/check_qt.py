@@ -6963,7 +6963,25 @@ def u2_cut(win):
                 fail(f"security {st or 'Legacy'}:{th} {w}x{h}: {blank} px blank under a cut list")
 
 
-U2_CHECKS = [u2_cut, u2_labels, u2_sources, u2_once, u2_words, u2_security, u2_timeline, u2_kind_column, u2_packets]
+def u2_numbers(win):
+    """hal-A-R5-03: packet times carry the language's decimal mark; usr-adv-R5-03: with their unit;
+    lang-R5-02: the Details tree's generic words and units are in the screen's language."""
+    n4_look(win, "Sleek", "Light", []); win.resize(1440, 900); win.goto("packets"); pump(1500)
+    v = win.tabs["packets"]
+    v.follow.setChecked(False); v.table.selectRow(v.model_.rowCount() - 1); v.table.clicked.emit(v.table.currentIndex()); pump(700)
+    loc = v.model_.rows[-1]
+    mark = "," if qa.T("Frame") != "Frame" else "."
+    if v.ctx.time_zero() and mark not in v.time_text(loc):
+        fail(f"packets: time {v.time_text(loc)!r} without the decimal mark {mark!r}")
+    top = v.detail.topLevelItem(0)
+    words = [top.text(0)] + [top.child(i).text(k) for i in range(top.childCount()) for k in (0, 1)]
+    english = [w for w in words if mark == "," and ("bytes" in w or w in ("Frame length", "Link type") or w.startswith("Frame:"))]
+    if english:
+        fail(f"packets: English left in the fields: {english}")
+    v.follow.setChecked(True)
+
+
+U2_CHECKS = [u2_numbers, u2_cut, u2_labels, u2_sources, u2_once, u2_words, u2_security, u2_timeline, u2_kind_column, u2_packets]
 
 
 def u2_checks(win):
