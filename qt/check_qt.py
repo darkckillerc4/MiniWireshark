@@ -8371,7 +8371,32 @@ def t1_kind_case(win):
         mw.set_locale(was)
 
 
-T1_CHECKS = [t1_sort_within, t1_country_lookup, t1_health_head, t1_kind_case]
+def t1_swiss_alert_mark(win):
+    """a11y-R4-02: on the Swiss map an open alert is marked by a shape too, on its row and in both legends."""
+    import mw_qt_tabs_net_map as nm
+    real, at = nm.warn_tri, []
+    nm.warn_tri = lambda ink, x, y, col: (at.append((x, y)), real(ink, x, y, col))[1]
+    try:
+        n4_look(win, "Swiss", "Light", [])
+        win.resize(1440, 900); win.goto("map"); pump(600)
+        c = win.tabs["map"].canvas
+        if not any(n["alert"] for n in c.nodes):
+            c.nodes[0]["alert"] = True
+        n_alert = sum(n["alert"] for n in c.nodes)
+        del at[:]; c.grab()
+        if len(at) != n_alert + 1:
+            fail(f"Swiss/map: {n_alert} rows with an open alert and {len(at)} triangles (one each and one in the key are due)")
+        del at[:]
+        c.legend = True
+        c.grab()
+        if len(at) != n_alert + 2:
+            fail("Swiss/map: the opened key does not show the triangle")
+        c.legend = False
+    finally:
+        nm.warn_tri = real
+
+
+T1_CHECKS = [t1_sort_within, t1_country_lookup, t1_health_head, t1_kind_case, t1_swiss_alert_mark]
 
 
 def t1_checks(win):

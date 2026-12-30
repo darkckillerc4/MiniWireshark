@@ -631,6 +631,15 @@ class Studio(M):
             ink.dot(self.jack(r, i, len(self.nodes)), r[1] + 24 * k, 3.5 * k, t["bg"], t["rail"])
 
 
+def warn_tri(ink, x, y, col):
+    """A warning triangle with its "!", 14 px wide, centred on x, y: a mark by shape, read without colour."""
+    path = QPainterPath(QPointF(x, y - 7))
+    path.lineTo(x + 7.5, y + 6); path.lineTo(x - 7.5, y + 6); path.closeSubpath()
+    ink.p.fillPath(path, ink.e.C(col))
+    ink.rect(QRectF(x - 1, y - 3, 2, 5), ink.t["bg"])
+    ink.rect(QRectF(x - 1, y + 3, 2, 2), ink.t["bg"])
+
+
 # ------------------------------------------------------------------ Swiss: a trunk with stops
 class Swiss(M):
     """A schematic: the router block at the top, one black trunk down from it, the devices hanging left and right in turn, each a
@@ -663,7 +672,7 @@ class Swiss(M):
 
     def name_lines(self, nd, rw):
         eng = B().eng()
-        room = rw - 86 - (64 if nd["hollow"] else 0)               # the size sits at the right of the first line
+        room = rw - 86 - (64 if nd["hollow"] else 0) - (22 if nd["alert"] else 0)      # the size (and the alert's triangle) sit at the right of the first line
         return eng.wrap(nd["label"], eng.font("Swiss", 16, True), room, 3)
 
     def bg(self, ink, W, H, r):
@@ -672,7 +681,7 @@ class Swiss(M):
             last = max(n["y"] for n in self.nodes)
             ink.rect(QRectF(r[0] - 1.5, r[1] + 26, 3, last - r[1] - 26 + 1.5), t["text"])    # the trunk ends at the last device
         if any(n["alert"] for n in self.nodes):
-            ink.rect(QRectF(36, H - 30, 14, 4), t["danger"])
+            warn_tri(ink, 43, H - 29, t["danger"])                       # the mark as the rows draw it (a11y-R4-02)
             ink.tx(58, H - 37, T("Red tick and bar: an open alert"), 13, t["text"], w=W - 130)
 
     def node(self, ink, n, r, sel):
@@ -687,8 +696,12 @@ class Swiss(M):
             ink.tx(q.x(), q.y() + 8 + 20 * i, line, 16, t["muted"] if n["hollow"] else t["text"], True)
         size = ink.e.fmt_size(n["w"]) if n["w"] else "-"
         ink.tx(q.right(), q.y() + 8, size, 16, t["muted"] if n["hollow"] else t["text"], True, align="r", num=True)
+        left_of = q.right() - ink.tw(size, 16, True, num=True) - 8
+        if n["alert"]:                                              # not by hue alone (a11y-R4-02)
+            warn_tri(ink, left_of - 7.5, q.y() + 18, t["danger"])
+            left_of -= 23
         if n["hollow"]:                                             # only the exception is printed
-            ink.tx(q.right() - 80, q.y() + 10, T("Offline"), 12, t["muted"], align="r")
+            ink.tx(min(q.right() - 80, left_of), q.y() + 10, T("Offline"), 12, t["muted"], align="r")
         by = q.bottom() - 16
         ink.rect(QRectF(q.x(), by, q.width(), 6), t["text"], None, 1, 0, .15)      # a recessive track (dvz-A-R3-04)
         if n["w"]:
@@ -996,10 +1009,14 @@ def paint(ink, style, nodes, r, sel, W, H, legend=False, beg=False):
             items = [("%s  %s" % (mk, T(said)), None) for mk, said in zip(bm, ("sure it is a real device", "probably real", "not sure", "not confirmed"))]
             items += [(labelled(T("Needs a look")) + " " + T("has an open alert"), None), (labelled(T("Offline")) + " " + T("not seen lately"), None)] if beg else [
                 ("!!  " + T("an open alert"), None), ("(%s)  %s" % (T("offline"), T("not seen lately")), None)]
+        if style == "Swiss":         # its own alert mark, not a frame it does not draw
+            items[5] = (T("an open alert"), "tri")
         w = min(W - 40, max([330] + [ink.tw(s, 12) + 44 for s, _k in items])); h = 22 * len(items) + 16; x0, y0 = (30 if style == "Blueprint" else min(W - w - 20, q.x()) if style == "Sleek" else W - w - 20), H - 50 - h
         ink.rect(QRectF(x0, y0, w, h), t["surf"], t["edge"], 1.5, 6 if style not in ("", "Root", "Phosphor", "Swiss", "Signal", "Blueprint", "Atlas") else 0)
         for i, (s, k) in enumerate(items):
             y = y0 + 10 + i * 22
-            if k:
+            if k == "tri":
+                warn_tri(ink, x0 + 14, y + 8, t["danger"])
+            elif k:
                 conf(ink, x0 + 14, y + 8, k, t["text"])
             ink.tx(x0 + 28, y, s, 12, t["text"], w=w - 36)
