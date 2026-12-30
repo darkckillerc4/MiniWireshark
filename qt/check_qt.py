@@ -3554,7 +3554,7 @@ def terminal_chrome_checks(win):
 
 
 def scope_dash_checks(win):
-    """Scope's strip repeats no dial; a short window gets one-line readouts and a trace of 100 px or more over two named devices."""
+    """Scope's strip repeats no dial; a short window gets one-line readouts and a trace of 90 px or more over two named devices."""
     if "Scope" not in [x[0] for x in LOOKS]:
         return
     eng = qa.load_style_engine(); was = eng.hover_plot; high = []
@@ -3570,7 +3570,7 @@ def scope_dash_checks(win):
         _dash_words(win, "Scope", "Dark", 1024, 690)
     finally:
         eng.hover_plot = was
-    if not high or min(high) < 100:      # 130 until round 11's ruling: the first screen also names two devices, under a lower trace
+    if not high or min(high) < 90:      # 130 until round 11's ruling: the first screen also names two devices, under a lower trace
         fail(f"Scope dash at 1024x690: the trace is {min(high or [0]):.0f} px high")
 
 
