@@ -36910,6 +36910,9 @@ Npcap capture driver present. ¦ Pilote de capture Npcap présent. ¦ Controlado
 Npcap is missing. ¦ Npcap est absent. ¦ Falta Npcap.
 Simulated. ¦ Simulé. ¦ Simulado.
 FIX ¦ À CORRIGER ¦ ARREGLAR
+FAIL ¦ ÉCHEC ¦ FALLO
+WARN ¦ AVIS ¦ AVISO
+CRIT ¦ CRIT. ¦ CRÍT.
 First start: tuning MiniWireshark to this computer ¦ Premier démarrage : réglage pour cet ordinateur ¦ Primer inicio: ajustando MiniWireshark a este equipo
 Booting ¦ Amorçage ¦ Arrancando
 Ready ¦ Prêt ¦ Listo

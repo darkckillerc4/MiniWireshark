@@ -565,7 +565,7 @@ class Root(Base):
         if e.get("group"):
             section_line(ink, r, e, st, 22)
             return
-        lvl = {"DANGER": "CRIT", "WARNING": "WARN", "INFO": "info"}[e["sev"]]
+        lvl = {"DANGER": T("CRIT"), "WARNING": T("WARN"), "INFO": "info"}[e["sev"]]      # in the reader's language (lang-R5-03)
         col = {"DANGER": t["danger"], "WARNING": t["warn"], "INFO": t["muted"]}[e["sev"]]
         if st.sel:
             ink.rect(QRectF(r.x() - 4, y, r.width() + 8, 22), t["text"]); col = t["bg"]; fg = t["bg"]

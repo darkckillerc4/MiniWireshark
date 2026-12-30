@@ -614,7 +614,7 @@ class Root(Base):
         if st.sel:
             ink.rect(QRectF(r.x() - 4, y, r.width() + 8, r.height()), t["text"]); c = fg = t["bg"]
         ink.dot(r.x() + 7, y + 11, 5, c) if k in ("ok", "info") else (ink.rect(QRectF(r.x() + 2, y + 6, 10, 10), None, c, 1.5) if k == "unknown" else ink.dot(r.x() + 7, y + 11, 5, c))
-        wd = {"danger": "FAIL", "warning": "warn", "ok": "ok", "info": "ok", "unknown": "--"}[k]     # as a unit list prints them
+        wd = {"danger": T("FAIL"), "warning": T("WARN").lower(), "ok": "ok", "info": "ok", "unknown": "--"}[k]     # as a unit list prints them
         if e.get("beg"):
             wd = word(e)
         elif e.get("stale") and k == "unknown":
@@ -665,7 +665,7 @@ class Phosphor(Base):
 
     def row_paint(self, ink, r, e, st):
         t = ink.t; k = e["sev"]; y = r.y()
-        tag = {"danger": "[FAIL]", "warning": "[WARN]", "ok": "[ OK ]", "info": "[INFO]", "unknown": "[ -- ]"}[k]
+        tag = {"danger": "[%s]" % T("FAIL"), "warning": "[%s]" % T("WARN"), "ok": "[ OK ]", "info": "[INFO]", "unknown": "[ -- ]"}[k]
         if k == "unknown" and e.get("stale") and e.get("last"):
             tag = "[ ok ]"                            # fine at its last check (lower case: a reading, not live) vs "[ -- ]": never checked
         if e.get("beg"):                              # plain words for a beginner, not a log level
