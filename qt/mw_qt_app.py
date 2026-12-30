@@ -3347,6 +3347,22 @@ class Window(QtWidgets.QMainWindow):
             self._placed_short = (self.height() <= 800, self.height() < 680, self.height() < 600)   # the rail's rows
             QtCore.QTimer.singleShot(0, self._place_nav)
 
+    def lay_out_now(self):
+        """The header, the tabs and every row placed at this size now, not on a later turn of the event loop: a first
+        frame painted before that showed the tabs' words piled at the top left, over the header."""
+        self.ensurePolished()
+        for w in self.findChildren(QtWidgets.QWidget):
+            w.ensurePolished()
+        self._place_chrome()
+        self._apply_margins()
+        self._place_nav()
+        for _ in range(4):      # outermost first: each pass gives the next level its size
+            for w in (self, *self.findChildren(QtWidgets.QWidget)):
+                lay = w.layout()
+                if lay is not None:
+                    lay.activate()
+        self._settle_layouts()
+
     def _settle_layouts(self):
         for _ in range(3):              # each pass lays out one more level
             QtWidgets.QApplication.sendPostedEvents(None, QtCore.QEvent.LayoutRequest)
@@ -6514,8 +6530,9 @@ def run(core, config, identity=None, action=None, argv=None,
         not os.environ.get("MW_QT_DEMO") and bool(win.style_name())   # no fade in Legacy
     if fade:
         win.setWindowOpacity(0.0)
+    win.lay_out_now()     # placed before it is shown: the first frame is clean (hal-C-R5-01)
     win.show()
-    win._place_nav()      # the tabs are in the first painted frame
+    win.lay_out_now()
     QtCore.QTimer.singleShot(0, win.focus_view)   # the same start focus
                                                   # in every look
 

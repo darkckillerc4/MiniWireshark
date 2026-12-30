@@ -8620,7 +8620,21 @@ def u1_no_orphan_head(win):
     win.set_beginner(False)
 
 
-U1_CHECKS = [u1_no_orphan_head, u1_first_screen, u1_beginner_dials, u1_empty_art, u1_certainty, u1_sentences]
+def u1_first_frame(win):
+    """hal-C-R5-01 (ruled): the window is laid out before it is shown, so no first frame has the tabs over the header."""
+    for look in ("Fiber", "Root", "Phosphor"):
+        n4_look(win, look, "Dark", [], True)
+        win.hide(); win.resize(1180, 760); win.lay_out_now()      # no turn of the event loop in between
+        foot = win.header.mapTo(win, QtCore.QPoint(0, win.header.height())).y()
+        bad = [b for b in win.nav.findChildren(QtWidgets.QAbstractButton)
+               if b.isVisibleTo(win) and b.mapTo(win, QtCore.QPoint(0, 0)).y() < foot]
+        win.show(); pump(200)
+        if bad:
+            fail(f"{look}: {len(bad)} tab(s) over the header before the window is shown")
+    win.set_beginner(False)
+
+
+U1_CHECKS = [u1_first_frame, u1_no_orphan_head, u1_first_screen, u1_beginner_dials, u1_empty_art, u1_certainty, u1_sentences]
 
 
 def u1_checks(win):
