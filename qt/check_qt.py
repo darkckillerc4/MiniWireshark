@@ -8604,7 +8604,53 @@ def u3_marks(win):
         win.ctl.start_demo(); pump(1500)
 
 
-U3_CHECKS = [u3_alerts_sheet, u3_marks]
+def u3_map(win):
+    """imp-B-R5-01/02: each Studio cable is plugged into its port, and none is orange; uxp-C-R5-02: Root's Type column
+    holds its longest word."""
+    n4_look(win, "Studio", "Dark", [])
+    win.resize(1440, 900); win.goto("map"); pump(700)
+    c = win.tabs["map"].canvas
+    m = sys.modules["mw_qt_tabs_net_map"].get("Studio")
+    k = m.k_ if m.grows else 1.0
+    img = c.grab().toImage()
+    t = qa.load_style_engine().palette("Studio", True)
+    surf = QtGui.QColor(t["surf"])
+    r = (c.centre[0] / k, c.centre[1] / k)
+    for i, n in enumerate(c.nodes):
+        x = int(m.jack(r, i, len(c.nodes)) * k)
+        y = (r[1] + 30 * m.k) * k                    # below the port, still inside the rack
+        if max(u3_contrast(img.pixelColor(x + dx, int(y)), surf) for dx in (-1, 0, 1)) < 1.5:
+            fail(f"Studio/map: no cable under the port of {n['label']!r}")
+        if not n["alert"] and img.pixelColor(x, int((r[1] + 24 * m.k) * k)) == QtGui.QColor(t["accent"]):
+            fail(f"Studio/map: {n['label']!r} has an orange cable the page does not explain")
+    was = mw.CURRENT_LOCALE
+    try:
+        for lang in u3_langs(win):
+            n4_look(win, "Root", "Dark", [], True)
+            for w, h in ((1440, 900), (1024, 700)):
+                win.resize(w, h); win.goto("dash"); pump(60); win.goto("map"); pump(500)
+                c = win.tabs["map"].canvas; m = sys.modules["mw_qt_tabs_net_map"].get("Root")
+                said = []
+                from mw_qt_tabs_net_a0board import Ink
+                orig = Ink.tx
+
+                def tx(self, x, y, s_, px=14, col=None, *a, **kw):
+                    if kw.get("w") is not None and self.tw(str(s_), px, False, "mono") > kw["w"]:
+                        said.append(str(s_))
+                    return orig(self, x, y, s_, px, col, *a, **kw)
+                Ink.tx = tx
+                try:
+                    c.grab()
+                finally:
+                    Ink.tx = orig
+                cut = [s_ for s_ in said if s_ in {m.type_cell(n) for n in c.nodes}]
+                if cut:
+                    fail(f"Root/{lang}/{w}/map: the Type column cuts {cut[:2]}")
+    finally:
+        mw.set_locale(was)
+
+
+U3_CHECKS = [u3_alerts_sheet, u3_marks, u3_map]
 
 
 def u3_checks(win):
