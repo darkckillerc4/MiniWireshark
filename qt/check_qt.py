@@ -6189,8 +6189,8 @@ def n6_time_axes(win):
         fail(f"Studio/feed: {dom[1] - dom[0]} s of lane and every mark in the last {100 * (1 - min(fr)):.0f} %")
     win.goto("timeline"); pump(700)
     h = win.tabs["timeline"].strip.height()
-    if (h - 44) / len(sk.LANES) < 18:
-        fail(f"Studio/1024/timeline: {(h - 44) / len(sk.LANES):.0f} px a lane")
+    if (h - 44) / len(sk.TL_LANES) < 18:
+        fail(f"Studio/1024/timeline: {(h - 44) / len(sk.TL_LANES):.0f} px a lane")
     n4_look(win, "Fiber", "Dark", [])
     win.goto("timeline"); pump(700)
     eng = qa.load_style_engine()
@@ -6810,7 +6810,40 @@ def u2_security(win):
                 fail(f"{tag} has no button to the device")
 
 
-U2_CHECKS = [u2_words, u2_security]
+def u2_blend(a, fg, bg):
+    f, b = QtGui.QColor(fg), QtGui.QColor(bg)
+    return QtGui.QColor(*(round(a * x + (1 - a) * y) for x, y in zip((f.red(), f.green(), f.blue()), (b.red(), b.green(), b.blue()))))
+
+
+def u2_timeline(win):
+    """usr-beg-R5-01: the Timeline's lanes are the ones that can fill; dvz-B-R5-02: its faintest and its alert marks are 3:1."""
+    import mw_qt_tabs_tools_skin as skin
+    import mw_qt_tabs_tools_time as tm
+    for st, th in (("Blueprint", "Light"), ("Studio", "Dark"), ("Fiber", "Dark"), ("Scope", "Dark")):
+        n4_look(win, st, th, []); win.resize(1440, 900); win.goto("timeline"); pump(900)
+        v = win.tabs["timeline"]
+        v.strip.grab()
+        d = v.strip.data
+        if d is None or len(d.lanes) != 3:
+            fail(f"{st}/timeline: {d and len(d.lanes)} lanes")
+        names = skin.lanes_of(v.tree)[0]
+        if names != ("device", "dns", "alert") or [skin.lane_word(v.tree, x) for x in names][1] != qa.T("Website"):
+            fail(f"{st}/timeline: the lanes are {names}")
+        if any(i["tag"] not in names for i in v.tree.pm.items):
+            fail(f"{st}/timeline: a row has no lane: {set(i['tag'] for i in v.tree.pm.items)}")
+        c = skin.ctx(win)
+        if st == "Studio":
+            segs, step = tm.studio_segments(d.plot[0], max(d.peak, 1))
+            if segs * step < d.peak:
+                fail(f"Studio/timeline: the columns stop at {segs * step}, the busiest slot has {d.peak}")
+        for tag in names:
+            ink = c.kc(tag) if st == "Studio" else c.t["danger"] if tag == "alert" else c.t["text"]
+            got = qa_contrast(u2_blend(tm.SHADES[0] if st == "Blueprint" and tag != "alert" else 1.0, ink, c.t["surf"]), QtGui.QColor(c.t["surf"]))
+            if got < 3:
+                fail(f"{st}/timeline: the {tag} marks are {got:.1f}:1")
+
+
+U2_CHECKS = [u2_words, u2_security, u2_timeline]
 
 
 def u2_checks(win):

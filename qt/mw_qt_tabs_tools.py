@@ -715,6 +715,8 @@ class TimelineView(QtTab):
         old = e.get("live", True) is False and time.time() - e["when"] > 86400
         sev = e["severity"]
         tag = event_kind(e["kind"], sev)
+        if tag == "other":          # a network, identity or service event is news about a device: the Timeline has no "Other" (usr-beg-R5-01)
+            tag = "device"
         what = strip_symbol(m.translate_event(m.timeline_text(self.model, e)))
         if self.win.beginner_mode:
             what = m.plain_event_text(what)
@@ -751,7 +753,7 @@ class TimelineView(QtTab):
         prev = None
         for it in items:
             it["prev_lane"] = prev
-            prev = sk().LANE_OF.get(it["tag"], 3)
+            prev = sk().tl_lane(it["tag"])
         if items:
             top = max(i["t"] for i in items)
             span = max(60, top - min(i["t"] for i in items))
@@ -976,14 +978,14 @@ class Strip(QtWidgets.QWidget):
         width = window / self.BINS
         n = self.BINS
         bins = [[0, 0, 0] for _ in range(n)]
-        lanes = [[0] * n for _ in sk().LANES]
+        lanes = [[0] * n for _ in sk().TL_LANES]
         rank = {"INFO": 0, "WARNING": 1, "DANGER": 2}
         for e in tl:
             i = int((e["when"] - t0) // width)
             if not 0 <= i < n:
                 continue
             bins[i][rank.get(e["severity"], 0)] += 1
-            lanes[sk().LANE_OF.get(event_kind(e["kind"], e["severity"]), 3)][i] += 1
+            lanes[sk().tl_lane(event_kind(e["kind"], e["severity"]))][i] += 1
         return tmod("mw_qt_tabs_tools_time").Data(bins, lanes, t0, now, width)
 
     def paintEvent(self, _ev):
@@ -1010,7 +1012,7 @@ class Strip(QtWidgets.QWidget):
             x0 = tree.viewport().mapTo(self.view, QtCore.QPoint(int(lx) + 7, 0)).x() - self.x()
             d.edges = (x0, x0 + lw - 14)
         tm.CHART.get(key, tm.ch_signal)(c, p, r, d, T)
-        if key not in ("", "Root", "Studio", "Blueprint"):        # (those four print their own key)
+        if key not in ("", "Root", "Blueprint"):        # (those three print their own key)
             right = r.right() - 10
             if key == "Swiss":
                 right -= sk().twid(tm.cap_text(d, T, c.beg), c.f(12)) + 24
@@ -1026,10 +1028,9 @@ class Strip(QtWidgets.QWidget):
         d = self.data
         if d is None:
             return None
-        left = 34 if sk().ctx(self.view.win).st not in (
-            "Blueprint", "Studio") else 100
-        w = max(1, self.width() - left - 10)
-        i = int((x - left) / (w / len(d.bins)))
+        plot = getattr(d, "plot", None)        # the chart as it was drawn
+        left, w = (plot[0].x(), plot[0].width()) if plot else (34, self.width() - 44)
+        i = int((x - left) / (max(1, w) / len(d.bins)))
         return i if 0 <= i < len(d.bins) else None
 
     def mouseMoveEvent(self, ev):

@@ -130,16 +130,32 @@ def icon(c, p, name, cx, cy, size, col):
 KIND_ICON = {"dns": "globe", "secure": "shield", "device": "devices",
              "other": "pulse", "alert": "bell", "unsecure": "bell"}
 KIND_WORD = {"dns": "Lookup", "secure": "Secure", "unsecure": "Not secure",
-             "device": "Device", "other": "General", "alert": "Alert"}
+             "device": "Device", "other": "Other", "alert": "Alert"}
 KIND_CODE = {"dns": "DNS", "secure": "SEC", "unsecure": "SEC",
              "device": "DEV", "other": "GEN", "alert": "ALR"}
 LANES = ("device", "dns", "secure", "other", "alert")
+TL_LANES = ("device", "dns", "alert")       # the Timeline holds joins and names, first visits and alerts: no other lane can fill (usr-beg-R5-01)
+
+
+def tl_lane(tag):
+    return 1 if tag == "dns" else 2 if tag == "alert" else 0
+
+
+def lanes_of(view):
+    """(the lanes, the lane of a tag) for this list: the Timeline's three, or Happening's five."""
+    if getattr(view, "strip", None) is not None:
+        return TL_LANES, tl_lane
+    return LANES, lambda tag: LANE_OF.get(tag, 3)
+
+
+def lane_word(view, tag):
+    return T("Website") if tag == "dns" and getattr(view, "strip", None) is not None else kind_word(tag)
 LANE_OF = {"device": 0, "dns": 1, "secure": 2, "unsecure": 2, "other": 3,
            "alert": 4}
 
 
 def kind_word(tag):
-    return T(KIND_WORD.get(tag, "General"))
+    return T(KIND_WORD.get(tag, "Other"))
 
 
 def beg_kind(tag):
@@ -153,13 +169,13 @@ def website_row(it):
 
 
 def kind_of(c, it):
-    """The kind a row is labelled with. Beginner: never "General"; a connecting line says so (usr-beg-R4-07)."""
+    """The kind a row is labelled with. A connecting line says so in both modes, never "General" (usr-beg-R4-07)."""
     if website_row(it):
         return it["who"]
-    if not c.beg:
-        return kind_word(it["tag"])
     if it["tag"] == "other" and "row" in it and "connect" in str(it["row"][2]).lower():
         return T("Connecting")
+    if not c.beg:
+        return kind_word(it["tag"])
     return beg_kind(it["tag"])
 
 
@@ -507,7 +523,7 @@ LANE_W = 60
 
 def lane_w(c):
     """A Scope lane is as wide as the longest kind word over it needs, in this language ("Appare… Recher…" named nothing)."""
-    return LANE_W if c.beg else max(LANE_W, int(max(twid(kind_word(ln), c.mono(11)) for ln in LANES)) + 8)
+    return LANE_W if c.beg else max(LANE_W, int(max(twid(kind_word(ln), c.mono(11)) for ln in LANES)) + 16)
 
 
 def scope_words(c, r):
@@ -516,7 +532,7 @@ def scope_words(c, r):
     return c.beg or r.width() < 1100
 
 
-def f_scope(c, p, r, it, sel, hov, row):
+def f_scope(c, p, r, it, sel, hov, row, lanes=(LANES, None)):
     t = c.t
     if sel:
         c.eng.box(p, r, t["select"])
@@ -524,11 +540,12 @@ def f_scope(c, p, r, it, sel, hov, row):
     tx(c, p, r.x() + 12, cy, it["when"], c.mono(13), t["muted"])
     gx = r.x() + 100
     words = scope_words(c, r)
+    names, lane_of = lanes
     lw = 0 if words else lane_w(c)          # a Beginner reads the word; diamonds in lanes with no heads said nothing (hal-B-R2-05)
-    for i in range(0 if words else len(LANES)):
+    for i in range(0 if words else len(names)):
         c.eng.vline(p, gx + i * lw + lw / 2, r.y(), r.bottom(),
                     t["border"], 1, .7)
-    lane = LANE_OF.get(it["tag"], 3)
+    lane = lane_of(it["tag"]) if lane_of else LANE_OF.get(it["tag"], 3)
     px_ = gx + lane * lw + lw / 2
     s = 5
     path = QtGui.QPainterPath()
@@ -541,7 +558,7 @@ def f_scope(c, p, r, it, sel, hov, row):
         p.setPen(Qt.NoPen)
         p.setBrush(QtGui.QColor(it["kc"]))
         p.drawPath(path)
-    x = gx + len(LANES) * lw + 14
+    x = gx + len(names) * lw + 14
     if words:
         tx(c, p, x, cy, kind_of(c, it), c.mono(13), t["muted"], 90)
         x += 100
@@ -845,9 +862,9 @@ def head_feed(c, p, r, heads=("Who", "What happened"), view=None):
         if scope_words(c, r):                       # initials mean nothing to a beginner: the kind is a word on every row
             tx(c, p, gx + 14, cy, T("What kind, and who"), f, t["accent"])
         else:
-            for i, ln in enumerate(LANES):
+            for i, ln in enumerate(lanes_of(view)[0]):
                 tx(c, p, gx + i * lw + lw / 2, cy,
-                   kind_word(ln), c.mono(11), t["accent"], lw - 3, al="c")
+                   lane_word(view, ln), c.mono(11), t["accent"], lw - 3, al="c")
         c.eng.hline(p, r.x(), r.right(), r.bottom() - .5, t["accent"], 1, .6)
     elif st == "Blueprint":
         x = r.x() + 12
@@ -867,9 +884,9 @@ def head_feed(c, p, r, heads=("Who", "What happened"), view=None):
             tx(c, p, lx + 8, r.center().y(), T(heads[1]), c.f(12, True), t["muted"])
             return
         x = lx
-        for tag in ("device", "dns", "secure", "other", "alert"):      # the key to the pills' colours
+        for tag in lanes_of(view)[0]:                                  # the key to the pills' colours
             c.eng.box(p, QRectF(x, r.y() + 6, 6, 12), c.kc(tag), radius=3)
-            x += 12 + tx(c, p, x + 11, r.y() + 12, kind_word(tag), c.f(12), t["muted"]) + 14
+            x += 12 + tx(c, p, x + 11, r.y() + 12, lane_word(view, tag), c.f(12), t["muted"]) + 14
         dom = studio_domain(view)
         span = dom[1] - dom[0] if dom else STUDIO_SPAN
         fm = QtGui.QFontMetricsF(f)
@@ -1004,7 +1021,10 @@ class FeedList(PaintView):
             f_swiss(c, p, r, it, sel, hov, row,
                     r.y() < 1 or prev.get("digest") or str(prev.get("when", ""))[:5] != str(it.get("when", ""))[:5])
         else:
-            FEED_PAINT[k](c, p, r, it, sel, hov, row)
+            if k == "Scope":
+                f_scope(c, p, r, it, sel, hov, row, lanes_of(self))
+            else:
+                FEED_PAINT[k](c, p, r, it, sel, hov, row)
         if it.get("sev") in ("WARNING", "DANGER"):      # shape + tone, in its own column: never over the time
             x = r.right() - (PLAIN_MARK if k == "" else 26 if k == "Studio" else 34)
             c.eng.paint_sev(p, QRectF(x, r.center().y() - 8, 16, 16), it["sev"],

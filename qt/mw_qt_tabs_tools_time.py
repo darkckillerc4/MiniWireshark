@@ -28,7 +28,7 @@ class Data:
 
 def height_for(st, short=False):
     """The chart's height; a short window gives some of it to the events under it (M-174)."""
-    h = {"Blueprint": 150, "Studio": 150, "Root": 132, "Phosphor": 140}.get(st, 124)
+    h = {"Blueprint": 130, "Studio": 130, "Root": 132, "Phosphor": 140}.get(st, 124)
     return h - (16 if st == "Studio" else 24) if short else h     # Studio keeps 18 px a lane (imp-B-R2-06)
 
 
@@ -130,7 +130,8 @@ def alert_marks(c, p, r, d, T, right):
     bw = plot.width() / len(d.bins)
     for i, b in hit:
         col = c.t["danger"] if b[2] else c.t["warn_dot"]
-        warn_mark(c, p, plot.x() + (i + .5) * bw, max(r.y() + 19, plot.bottom() - plot.height() * d.sums[i] / ymax - 7), col)
+        y = dict(getattr(d, "marks", ())).get(i, plot.bottom() - plot.height() * d.sums[i] / ymax - 7)
+        warn_mark(c, p, plot.x() + (i + .5) * bw, max(r.y() + 19, y), col)
     f = c.f(12)
     s = T("Includes an alert")
     sk().tx(c, p, right, r.y() + 10, s, f, c.t["muted"], al="r")
@@ -239,32 +240,40 @@ def ch_scope(c, p, r, d, T):
     ring_peak(c, p, plot, ymax, bw, d, t["accent"])
 
 
+def bead_r(plot, n, peak):
+    """A bead's radius: its area grows with the count, 3 px for one event."""
+    top = min(11.0, plot.height() / 2 - 6)
+    return 3.0 + (top - 3.0) * ((n - 1) / max(1, peak - 1)) ** .5
+
+
 def ch_fiber(c, p, r, d, T):
+    """Events as beads on one horizontal fibre: where the bead sits is when, how big it is is how many (hal-B-R5-05)."""
     t = c.t
-    plot, ymax = frame(c, p, r, d, grid=True)
-    path, bw, y = step_path(plot, ymax, d)          # counts per slice are steps: a curve drew half events between them (dvz-B-R2-12)
-    fill = QtGui.QPainterPath(path)
-    fill.lineTo(plot.right(), plot.bottom())
-    fill.lineTo(plot.x(), plot.bottom())
-    fill.closeSubpath()
-    g = QtGui.QLinearGradient(0, plot.y(), 0, plot.bottom())
-    a = QtGui.QColor(t["accent"])
-    a.setAlphaF(.35)
-    b = QtGui.QColor(t["accent"])
-    b.setAlphaF(0)
-    g.setColorAt(0, a)
-    g.setColorAt(1, b)
-    p.setPen(Qt.NoPen)
-    p.setBrush(QtGui.QBrush(g))
-    p.drawPath(fill)
-    p.setBrush(Qt.NoBrush)
-    p.setPen(c.eng.pen(t["accent"], 2.2))
-    p.drawPath(path)
-    for i, b_ in enumerate(d.bins):
-        if b_[2] or b_[1]:
-            c.eng.dot(p, plot.x() + (i + .5) * bw, y(d.sums[i]), 4, t["danger"] if b_[2]
-                      else t["warn_dot"], ring=t["bg"])
-    ring_peak(c, p, plot, ymax, bw, d, t["accent"])
+    plot = QRectF(r.x() + 22, r.y() + 24, r.width() - 44, r.height() - 44)
+    mid = plot.center().y()
+    d.plot = (plot, 1)
+    bw = plot.width() / len(d.bins)
+    peak = max(d.peak, 1)
+    c.eng.hline(p, plot.x() - 10, plot.right() + 10, mid, t["accent"], 2, .5)
+    f = c.nf(12)
+    d.marks = []
+    for i, n in enumerate(d.sums):
+        if not n:
+            continue
+        b = d.bins[i]
+        x = plot.x() + (i + .5) * bw
+        rad = bead_r(plot, n, peak)
+        col = t["danger"] if b[2] else t["warn_dot"] if b[1] else t["accent"]
+        c.eng.dot(p, x, mid, int(2 * rad), col, ring=t["bg"], a=1)
+        if b[1] or b[2]:
+            d.marks.append((i, mid - rad - 3))
+    if d.top >= 0:                       # the busiest slot says its count; the others are read against it
+        rad = bead_r(plot, d.peak, peak)
+        sk().tx(c, p, plot.x() + (d.top + .5) * bw, mid + rad + 9, str(d.peak), f, t["text"], al="c")
+    for k in range(4):
+        x = plot.x() + plot.width() * k / 3
+        s = clock(d.t0 + (d.t1 - d.t0) * k / 3) if k < 3 else sk().T("now")
+        sk().tx(c, p, x if k < 3 else plot.right(), r.bottom() - 9, s, f, t["muted"], al="l" if k == 0 else "r" if k == 3 else "c")
 
 
 def lanes_geom(c, r, d, left=96, top=24, bottom=20, n=5):
@@ -273,7 +282,7 @@ def lanes_geom(c, r, d, left=96, top=24, bottom=20, n=5):
     return plot, plot.height() / n
 
 
-SHADES = (.4, .68, 1.0)      # 1 event, 2 to 4, 5 or more
+SHADES = (.62, .8, 1.0)      # 1 event, 2 to 4, 5 or more; the faintest still 3:1 (dvz-B-R5-02)
 
 
 def shade(n):
@@ -298,18 +307,23 @@ def ch_blueprint(c, p, r, d, T):
     """A Gantt schedule: one row per kind, a span where it happened."""
     t = c.t
     ink = t["text"]
-    plot, lh = lanes_geom(c, r, d)
+    plot, lh = lanes_geom(c, r, d, n=len(sk().TL_LANES))
+    d.plot = (plot, 1)
     f = c.mono(12)
     bw = plot.width() / len(d.bins)
-    for k, ln in enumerate(sk().LANES):
+    for k, ln in enumerate(sk().TL_LANES):
         y = plot.y() + k * lh
         c.eng.hline(p, r.x() + 8, plot.right(), y, ink, 1, .3)
-        sk().tx(c, p, r.x() + 12, y + lh / 2, sk().kind_word(ln), f, ink,
+        sk().tx(c, p, r.x() + 12, y + lh / 2, sk().T("Website") if ln == "dns" else sk().kind_word(ln), f, ink,
                 80)
         for i, n in enumerate(d.lanes[k]):
             if n:
                 rc = QRectF(plot.x() + i * bw, y + 4, bw, lh - 8)
-                sk().tint(p, rc, t["danger"] if ln == "alert" else ink, shade(n))
+                if ln == "alert":       # the thing to find: full strength, with the warning triangle
+                    sk().tint(p, rc, t["danger"], 1.0)
+                    warn_mark(c, p, rc.center().x(), rc.y() - 1, t["danger"])
+                else:
+                    sk().tint(p, rc, ink, shade(n))
     shade_key(c, p, r, ink, T)
     c.eng.hline(p, r.x() + 8, plot.right(), plot.bottom(), ink, 1.5)
     for k in range(4):
@@ -320,40 +334,48 @@ def ch_blueprint(c, p, r, d, T):
                 t["muted"], al="l" if k == 0 else "r" if k == 3 else "c")
 
 
+def studio_segments(plot, total):
+    """(segments in the column's full height, events one segment stands for)."""
+    most = max(3, int(plot.height() // 7))
+    step = max(1, -(-total // most))
+    return max(1, -(-total // step)), step
+
+
 def ch_studio(c, p, r, d, T):
-    """A DAW: lanes per kind with event blocks, a playhead at now."""
+    """A mixing desk's level meters: one column of lamps per time slot, a lamp per event; a playhead at now (hal-B-R5-05)."""
     t = c.t
-    plot, lh = lanes_geom(c, r, d, left=104)
+    plot = QRectF(r.x() + 44, r.y() + 26, r.width() - 54, r.height() - 46)
     if getattr(d, "edges", None):                      # the lanes of the list under it: one time scale, one left and right edge
         plot = QRectF(d.edges[0], plot.y(), d.edges[1] - d.edges[0], plot.height())
     bw = plot.width() / len(d.bins)
-    f = c.f(12, True)
-    for k, ln in enumerate(sk().LANES):
-        y = plot.y() + k * lh
-        c.eng.box(p, QRectF(r.x() + 8, y + 1, 90, lh - 2), t["raised"],
-                  t["border"], 1, radius=3)
-        c.eng.box(p, QRectF(r.x() + 8, y + 1, 4, lh - 2), c.kc(ln), radius=2)
-        sk().tx(c, p, r.x() + 20, y + lh / 2, sk().kind_word(ln), f,
-                t["text"], 74)
-        c.eng.box(p, QRectF(plot.x(), y + 1, plot.width(), lh - 2),
-                  t["surf"], t["border"], 1, radius=2)
-        for i, n in enumerate(d.lanes[k]):
-            if n:
-                rc = QRectF(plot.x() + i * bw, y + 3, max(3, bw - 1), lh - 6)
-                sk().tint(p, rc, c.kc(ln), shade(n), 2)
-    nf, last = c.nf(12), plot.right() - sk().twid(sk().T("now"), c.nf(12)) - 12
+    segs, step = studio_segments(plot, max(d.peak, 1))
+    sh = plot.height() / segs
+    d.plot = (plot, segs * step)
+    c.eng.box(p, QRectF(plot.x() - 4, plot.y() - 3, plot.width() + 8, plot.height() + 6), t["surf"], t["border"], 1, radius=3)
+    for i, b in enumerate(d.bins):
+        x = plot.x() + i * bw
+        lamps = [lvl for lvl, v in enumerate(b) for _ in range(v)]          # info at the bottom, alerts on top
+        for n in range(segs):
+            rc = QRectF(x + 1, plot.bottom() - (n + 1) * sh + 1, max(2.0, bw - 2), max(2.0, sh - 2))
+            here = lamps[n * step:(n + 1) * step]
+            if here:
+                sk().tint(p, rc, (t["s1"], t["warn_dot"], t["danger"])[max(here)], 1.0, 1)
+            else:
+                sk().tint(p, rc, t["text"], .07, 1)         # an unlit lamp
+    nf = c.nf(12)
+    sk().tx(c, p, plot.x() - 10, plot.y() + 5, str(segs * step), nf, t["muted"], al="r")
+    sk().tx(c, p, plot.x() - 10, plot.bottom() - 5, "0", nf, t["muted"], al="r")
+    last = plot.right() - sk().twid(sk().T("now"), nf) - 12
     for tick in round_ticks(d.t0, d.t1):
         x = plot.x() + plot.width() * (tick - d.t0) / (d.t1 - d.t0)
         s = clock(tick)
         half = sk().twid(s, nf) / 2
-        c.eng.vline(p, x, plot.bottom(), plot.bottom() + 4, t["muted"], 1)
+        c.eng.vline(p, x, plot.bottom() + 3, plot.bottom() + 6, t["muted"], 1)
         if plot.x() <= x - half and x + half < last:
-            sk().tx(c, p, x, plot.bottom() + 12, s, nf, t["muted"], al="c")
-    sk().tx(c, p, plot.right(), plot.bottom() + 12, sk().T("now"), nf, t["muted"], al="r")
-    shade_key(c, p, QRectF(r.x(), r.y(), plot.right() - r.x() - 8, r.height()), t["text"], T)
-    c.eng.vline(p, plot.right() - 1, plot.y() - 6, plot.bottom(),
-                t["danger"], 2)
-    c.eng.box(p, QRectF(plot.right() - 7, plot.y() - 10, 12, 6), t["danger"])
+            sk().tx(c, p, x, plot.bottom() + 13, s, nf, t["muted"], al="c")
+    sk().tx(c, p, plot.right(), plot.bottom() + 13, sk().T("now"), nf, t["muted"], al="r")
+    c.eng.vline(p, plot.right() + 3, plot.y() - 6, plot.bottom() + 3, t["danger"], 2)
+    c.eng.box(p, QRectF(plot.right() - 3, plot.y() - 9, 12, 5), t["danger"])
 
 
 def ch_swiss(c, p, r, d, T):
