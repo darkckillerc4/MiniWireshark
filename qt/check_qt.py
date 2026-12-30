@@ -6886,7 +6886,6 @@ def u2_packets(win):
 
 def u2_once(win):
     """usr-beg-22, uns-C-R5-08/11: a Timeline row says its kind once; Root's Beginner kinds are words in one column."""
-    import mw_qt_tabs_tools_skin as skin
     for st, th in (("Atlas", "Light"), ("Fiber", "Dark"), ("Studio", "Dark"), ("Sleek", "Light"), ("Root", "Dark"), ("Phosphor", "Dark")):
         for beg in (False, True):
             n4_look(win, st, th, [], beg); win.resize(1440, 900); win.goto("timeline"); pump(700)
