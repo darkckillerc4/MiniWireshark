@@ -1,3 +1,7 @@
+<p align="center"><a href="../README.md"><img src="assets/anim/page-header.svg" alt="MiniWireshark home" width="100%"></a></p>
+
+<p align="center"><a href="../README.md">Home</a> · <a href="README.md">All docs</a> · <a href="INSTALL.md">Install</a> · <a href="USER-GUIDE.md">User guide</a> · <a href="TRUST.md">Trust</a> · <a href="FAQ.md">FAQ</a> · <a href="GLOSSARY.md">Glossary</a></p>
+
 # Glossary
 
 The words MiniWireshark and these pages use, in plain English. Terms marked *(app)* are MiniWireshark features; the rest are general network terms.
@@ -91,3 +95,7 @@ Every claim MiniWireshark makes carries one of these levels. The definitions are
 | ? Unknown | Nothing seen either way. Not seeing something does not mean it didn't happen. |
 
 See also [Architecture: claims carry evidence](ARCHITECTURE.md#claims-carry-evidence).
+
+<p align="center"><img src="assets/anim/divider-docs.svg" alt="" width="100%"></p>
+
+<p align="center">← <a href="FAQ.md">FAQ</a> &nbsp;|&nbsp; <a href="README.md">All docs</a> &nbsp;|&nbsp; <a href="ALERTS.md">Alerts reference</a> →</p>

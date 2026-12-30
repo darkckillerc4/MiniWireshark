@@ -1,6 +1,12 @@
+<p align="center"><a href="../README.md"><img src="assets/anim/page-header.svg" alt="MiniWireshark home" width="100%"></a></p>
+
+<p align="center"><a href="../README.md">Home</a> · <a href="README.md">All docs</a> · <a href="INSTALL.md">Install</a> · <a href="USER-GUIDE.md">User guide</a> · <a href="TRUST.md">Trust</a> · <a href="FAQ.md">FAQ</a> · <a href="GLOSSARY.md">Glossary</a></p>
+
 # Architecture
 
 MiniWireshark is about 115,000 lines in a single file, `miniwireshark.py`. It is one file on purpose: it is easy to download, check and run, and it can't break because one of its parts went missing. Only files the program creates at run time (logs, sessions, history, caches) live elsewhere, in the [data folder](INSTALL.md#where-it-keeps-its-files).
+
+**On this page:** [The map of the file](#the-map-of-the-file) · [How it starts](#how-it-starts) · [How a packet becomes an answer](#how-a-packet-becomes-an-answer) · [The models keep things apart](#the-models-keep-things-apart) · [Claims carry evidence](#claims-carry-evidence) · [Settings are one table](#settings-are-one-table) · [Privacy is enforced in code](#privacy-is-enforced-in-code) · [Testing](#testing)
 
 ## The map of the file
 
@@ -58,6 +64,13 @@ If a step that only capture needs fails, MiniWireshark continues in *limited mod
 From 5.1.2 the compiled code is cached per Python version in the data folder. Later processes of the same file (the private-Python hand-off, the Full Power workers and, from 5.3.4, the window itself on Windows) load that copy, which saves a few seconds and about 150 MB. From 5.3.4 the copy is signed with a per-install HMAC key and never used by a process running as root.
 
 ## How a packet becomes an answer
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/anim/engine-dark.svg">
+    <img src="assets/anim/engine-light.svg" alt="Network card, capture thread, ring buffer, fast decoder, model" width="100%">
+  </picture>
+</p>
 
 ```
  network card
@@ -124,3 +137,7 @@ All test traffic comes from **replay scenarios** (20a): a scripted home network 
 | `--release-gate` | All of the above plus pictures of every tab |
 
 CI runs on every pull request and every push to `main` ([`ci.yml`](../.github/workflows/ci.yml)): the self-test on Python 3.8, 3.12 and 3.13, the GUI test on Linux and Windows, the self-test on macOS, a privacy check and a docs check.
+
+<p align="center"><img src="assets/anim/divider-docs.svg" alt="" width="100%"></p>
+
+<p align="center">← <a href="UNDER-THE-HOOD.md">Under the hood</a> &nbsp;|&nbsp; <a href="README.md">All docs</a> &nbsp;|&nbsp; <a href="VERSIONS.md">Version index</a> →</p>

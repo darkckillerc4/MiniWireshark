@@ -1,3 +1,7 @@
+<p align="center"><a href="../README.md"><img src="assets/anim/page-header.svg" alt="MiniWireshark home" width="100%"></a></p>
+
+<p align="center"><a href="../README.md">Home</a> · <a href="README.md">All docs</a> · <a href="INSTALL.md">Install</a> · <a href="USER-GUIDE.md">User guide</a> · <a href="TRUST.md">Trust</a> · <a href="FAQ.md">FAQ</a> · <a href="GLOSSARY.md">Glossary</a></p>
+
 # Version index
 
 Every MiniWireshark release is a single Python file. The table lists each archived version with its SHA-256 checksum, so any copy can be checked with `sha256sum` (Linux/macOS) or `Get-FileHash -Algorithm SHA256` (Windows PowerShell).
@@ -44,3 +48,7 @@ The **Release** workflow ([`release.yml`](../.github/workflows/release.yml)) run
 It then creates the tag and the release with `miniwireshark-x.y.z.py` and its `.sha256`, using `.github/release-notes/vx.y.z.md` as the notes when that file exists, or else the changelog section. Finally it commits the new row to this table, the README badge and version table, and `.github/archive-releases.json`. A version with a `-` in it (`5.3.0-rc.1`) becomes a pre-release and doesn't change *latest*.
 
 So releasing is: set `SCRIPT_VERSION`, turn `[Unreleased]` into `[x.y.z]` in the changelog, and merge; the release adds the date. To check first, run **Actions → Release → Run workflow** with **dry run** ticked.
+
+<p align="center"><img src="assets/anim/divider-docs.svg" alt="" width="100%"></p>
+
+<p align="center">← <a href="ARCHITECTURE.md">Architecture</a> &nbsp;|&nbsp; <a href="README.md">All docs</a> &nbsp;|&nbsp; <a href="BRANDING.md">Logo and images</a> →</p>

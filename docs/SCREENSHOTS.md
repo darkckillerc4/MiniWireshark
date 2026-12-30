@@ -1,3 +1,7 @@
+<p align="center"><a href="../README.md"><img src="assets/anim/page-header.svg" alt="MiniWireshark home" width="100%"></a></p>
+
+<p align="center"><a href="../README.md">Home</a> · <a href="README.md">All docs</a> · <a href="INSTALL.md">Install</a> · <a href="USER-GUIDE.md">User guide</a> · <a href="TRUST.md">Trust</a> · <a href="FAQ.md">FAQ</a> · <a href="GLOSSARY.md">Glossary</a></p>
+
 # Screenshots
 
 Every tab of MiniWireshark **5.3.4**, plus the screens new in 5.3.4, taken in **Demo Mode** at 1440×900. The data is simulated and every website is a reserved `example.com`, `.org` or `.net` name. Nothing was captured.
@@ -160,3 +164,7 @@ Seven questions, such as *Why is my Internet slow?*, *Is it my Wi-Fi or the Inte
   <source media="(prefers-color-scheme: dark)" srcset="assets/screens/dark-investigate.png">
   <img src="assets/screens/light-investigate.png" alt="Why is my Internet slow? investigation window, demo data" width="100%">
 </picture>
+
+<p align="center"><img src="assets/anim/divider-docs.svg" alt="" width="100%"></p>
+
+<p align="center">← <a href="FEATURES.md">Features</a> &nbsp;|&nbsp; <a href="README.md">All docs</a> &nbsp;|&nbsp; <a href="TRUST.md">Can I trust it?</a> →</p>

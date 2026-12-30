@@ -342,7 +342,7 @@ Waiting for measurements on a real Windows PC: a lower Windows memory limit. The
 
 ## Contributing
 
-Issues and suggestions are welcome; see [CONTRIBUTING.md](CONTRIBUTING.md). The house rules are short: one file, no new dependencies without a reason, every fix comes with a regression test, and privacy defaults never get weaker.
+Stuck or curious? See [Getting help](SUPPORT.md). Issues and suggestions are welcome; see [CONTRIBUTING.md](CONTRIBUTING.md). The house rules are short: one file, no new dependencies without a reason, every fix comes with a regression test, and privacy defaults never get weaker.
 
 ## License
 

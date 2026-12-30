@@ -1,3 +1,7 @@
+<p align="center"><a href="../README.md"><img src="assets/anim/page-header.svg" alt="MiniWireshark home" width="100%"></a></p>
+
+<p align="center"><a href="../README.md">Home</a> · <a href="README.md">All docs</a> · <a href="INSTALL.md">Install</a> · <a href="USER-GUIDE.md">User guide</a> · <a href="TRUST.md">Trust</a> · <a href="FAQ.md">FAQ</a> · <a href="GLOSSARY.md">Glossary</a></p>
+
 # Using MiniWireshark with the keyboard only
 
 Everything in MiniWireshark can be reached without a mouse. This page is the short walkthrough; the full key table is in the [User guide](USER-GUIDE.md#keyboard-shortcuts).
@@ -37,3 +41,7 @@ Every shortcut can be changed in **Settings → Keyboard Shortcuts**. Settings r
 The GUI test (`python miniwireshark.py --gui-test`) presses these keys in a real window and checks where the focus lands, including a step that follows the `Tab` order across the Dashboard cards. Continuous integration runs it on Linux and Windows; see [Trust](TRUST.md). The focus ring on drop-down lists, number boxes and Dashboard cards is checked too.
 
 What it does not prove: it has not been tested with a screen reader. If something in the keyboard path is missing or out of order, [open an issue](https://github.com/darkckillerc4/MiniWireshark/issues).
+
+<p align="center"><img src="assets/anim/divider-docs.svg" alt="" width="100%"></p>
+
+<p align="center">← <a href="USER-GUIDE.md">User guide</a> &nbsp;|&nbsp; <a href="README.md">All docs</a> &nbsp;|&nbsp; <a href="FEATURES.md">Features</a> →</p>

@@ -1,6 +1,12 @@
+<p align="center"><a href="../README.md"><img src="assets/anim/page-header.svg" alt="MiniWireshark home" width="100%"></a></p>
+
+<p align="center"><a href="../README.md">Home</a> · <a href="README.md">All docs</a> · <a href="INSTALL.md">Install</a> · <a href="USER-GUIDE.md">User guide</a> · <a href="TRUST.md">Trust</a> · <a href="FAQ.md">FAQ</a> · <a href="GLOSSARY.md">Glossary</a></p>
+
 # Installation
 
 MiniWireshark is one Python file. There is no installer: you download `miniwireshark.py` and run it. On its first start it prepares everything else itself and asks before it downloads anything.
+
+**On this page:** [1. Get Python](#1-get-python) · [2. Download MiniWireshark](#2-download-miniwireshark) · [3. Start it](#3-start-it) · [Capture permissions](#capture-permissions) · [Try it without capturing](#try-it-without-capturing) · [Where it keeps its files](#where-it-keeps-its-files) · [Updating](#updating) · [Uninstalling](#uninstalling) · [Command-line switches](#command-line-switches)
 
 ## 1. Get Python
 
@@ -124,3 +130,7 @@ If you installed Npcap only for MiniWireshark, remove it from Windows' *Installe
 An unknown switch, or a switch missing its value, ends with a one-line explanation before anything starts.
 
 Two failed starts in a row switch the next start to Safe Mode automatically.
+
+<p align="center"><img src="assets/anim/divider-docs.svg" alt="" width="100%"></p>
+
+<p align="center"><a href="README.md">All docs</a> &nbsp;|&nbsp; <a href="USER-GUIDE.md">User guide</a> →</p>

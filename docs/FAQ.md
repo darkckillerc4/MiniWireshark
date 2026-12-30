@@ -1,4 +1,10 @@
+<p align="center"><a href="../README.md"><img src="assets/anim/page-header.svg" alt="MiniWireshark home" width="100%"></a></p>
+
+<p align="center"><a href="../README.md">Home</a> · <a href="README.md">All docs</a> · <a href="INSTALL.md">Install</a> · <a href="USER-GUIDE.md">User guide</a> · <a href="TRUST.md">Trust</a> · <a href="FAQ.md">FAQ</a> · <a href="GLOSSARY.md">Glossary</a></p>
+
 # FAQ and troubleshooting
+
+**On this page:** [General](#general) · [Privacy](#privacy) · [If you're skeptical](#if-youre-skeptical) · [It doesn't capture anything](#it-doesnt-capture-anything) · [It doesn't start, or it is slow](#it-doesnt-start-or-it-is-slow) · [Reporting a problem](#reporting-a-problem) · [Versions](#versions)
 
 ## General
 
@@ -58,6 +64,21 @@ Please [open an issue](https://github.com/darkckillerc4/MiniWireshark/issues/new
 
 ## It doesn't capture anything
 
+Follow the arrows:
+
+```mermaid
+flowchart TD
+    A[No packets?] --> B{Did you press Start watching?}
+    B -- No --> C[Press Start watching]
+    B -- Yes --> D{Windows?}
+    D -- Yes --> E[Is Npcap installed? Ready? in the Welcome Center tells you]
+    D -- No --> F[Accept the password prompt when capture starts]
+    E --> G{Only your own traffic?}
+    F --> G
+    G -- Yes --> H[Normal on Wi-Fi and most switches. See the vantage meter]
+    G -- No --> I[Pick another Network card at the top of the window]
+```
+
 **Windows: "no capture driver" or limited mode.**
 Install [Npcap](https://npcap.com/). MiniWireshark offers to do it on the loading screen. Then restart MiniWireshark.
 
@@ -107,3 +128,7 @@ The price is slower releases; the aim is that a version you download has been te
 
 **Can two versions share a folder?**
 Yes. Copies in the same folder share `miniwireshark_data/` next to the script. To keep them fully apart, put each in its own folder. From 5.2.3, copies sharing a folder can no longer damage each other's files.
+
+<p align="center"><img src="assets/anim/divider-docs.svg" alt="" width="100%"></p>
+
+<p align="center">← <a href="TRUST.md">Can I trust it?</a> &nbsp;|&nbsp; <a href="README.md">All docs</a> &nbsp;|&nbsp; <a href="GLOSSARY.md">Glossary</a> →</p>

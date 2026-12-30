@@ -1,8 +1,12 @@
-<p align="center"><img src="assets/icons/shield.svg" width="72" alt=""></p>
+<p align="center"><a href="../README.md"><img src="assets/anim/page-header.svg" alt="MiniWireshark home" width="100%"></a></p>
+
+<p align="center"><a href="../README.md">Home</a> · <a href="README.md">All docs</a> · <a href="INSTALL.md">Install</a> · <a href="USER-GUIDE.md">User guide</a> · <a href="TRUST.md">Trust</a> · <a href="FAQ.md">FAQ</a> · <a href="GLOSSARY.md">Glossary</a></p>
 
 # Can I trust MiniWireshark? Check for yourself
 
 A network monitor sees everything your computer sends, so you should be skeptical about it. This page doesn't ask you to take anything on faith. Each claim below comes with a way to check it yourself.
+
+**On this page:** [In short](#in-short) · [1. Check the download](#1-check-the-download) · [2. Check what it sends](#2-check-what-it-sends) · [3. Check what it keeps](#3-check-what-it-keeps) · [4. Check the permissions it asks for](#4-check-the-permissions-it-asks-for) · [5. Check how it is tested](#5-check-how-it-is-tested) · [6. Honest limits](#6-honest-limits) · [7. Found a problem?](#7-found-a-problem)
 
 ## In short
 
@@ -99,3 +103,7 @@ You can always say no. It then opens in limited mode, where you can still use ca
 Security issues: please use private reporting, as described in [SECURITY.md](../SECURITY.md). Anything else: [open an issue](https://github.com/darkckillerc4/MiniWireshark/issues/new/choose). If you checked one of the claims above and it didn't hold, that is exactly what we want to hear.
 
 MiniWireshark is an independent project. It is not affiliated with or endorsed by the Wireshark Foundation or the Wireshark project.
+
+<p align="center"><img src="assets/anim/divider-docs.svg" alt="" width="100%"></p>
+
+<p align="center">← <a href="SCREENSHOTS.md">Screenshots</a> &nbsp;|&nbsp; <a href="README.md">All docs</a> &nbsp;|&nbsp; <a href="FAQ.md">FAQ</a> →</p>

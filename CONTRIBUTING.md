@@ -1,6 +1,8 @@
 # Contributing to MiniWireshark
 
-Thanks for helping. A few rules keep a 103,000-line single-file app healthy.
+Thanks for helping. A few rules keep a 115,000-line single-file app healthy.
+
+Good places to start: a sentence in the docs that confused you, a missing translation, or a network word the [Glossary](docs/GLOSSARY.md) doesn't explain. By taking part you agree to the [code of conduct](CODE_OF_CONDUCT.md).
 
 ## House rules
 

@@ -31,10 +31,11 @@ EXPLICIT_ANCHOR = re.compile(r"<a\s+(?:name|id)=\"([^\"]+)\"", re.I)
 def slug(text):
     """GitHub's heading anchor: lower case, markup removed, spaces to
     hyphens, punctuation other than hyphens and underscores dropped."""
+    text = text.strip()
     text = re.sub(r"<[^>]+>", "", text)
     text = re.sub(r"!?\[([^\]]*)\]\([^)]*\)", r"\1", text)
     text = text.replace("`", "").replace("*", "")
-    text = text.strip().lower()
+    text = text.rstrip().lower()
     out = []
     for ch in text:
         cat = unicodedata.category(ch)
