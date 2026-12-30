@@ -1740,7 +1740,8 @@ def _itemview_cut_checks(tag, name, view):
         idx = v.indexAt(QtCore.QPoint(8, h - 1))
         if idx.isValid():
             vr = v.visualRect(idx)
-            if vr.bottom() > h - 1 and vr.top() < h - 3:
+            # tall cards: where ending on a whole one would leave a blank box, the next runs under the edge (uns-A-R4-02)
+            if vr.bottom() > h - 1 and vr.top() < h - 3 and h - vr.top() <= getattr(v, "snap_blank", h):
                 fail(f"{tag}/{name}: {type(v).__name__} {v.objectName() or ''} ends on a cut row "
                      f"(row y {vr.top()}-{vr.bottom()}, viewport ends at {h}); size it to whole rows or let the page scroll")
         sb.setValue(keep)
