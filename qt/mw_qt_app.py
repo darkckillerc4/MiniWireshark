@@ -3275,7 +3275,9 @@ class Window(QtWidgets.QMainWindow):
         """The whole hint or the short one, never a cut one."""
         full = T("Search devices, sites, alerts")
         need = self.search.fontMetrics().horizontalAdvance(full) + 52
-        wide = self.width() >= 1280      # a window with room gives every look and mode the same, whole hint
+        # a window with room gives every look and mode the same, whole hint; in Beginner's one row the field
+        # yields instead: forced wide it ran under "More views", now that the product name stays
+        wide = self.width() >= 1280 and not self._merged_row()
         self.search.setMaximumWidth(max(260, need) if wide else 260)
         self.search.setMinimumWidth(need if wide else 100)
         if self.search.width() < need and wide:

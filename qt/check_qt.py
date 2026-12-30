@@ -8760,7 +8760,22 @@ def u1_classic_devices(win):
         eng.data_from_model = read
 
 
-U1_CHECKS = [u1_classic_devices, u1_classic_selection, u1_loader_holds, u1_bar_reason, u1_small_window, u1_first_frame, u1_no_orphan_head, u1_first_screen, u1_beginner_dials, u1_empty_art, u1_certainty, u1_sentences]
+def u1_one_row_search(win):
+    """Beginner's one row (Root, Phosphor, Swiss): the search field never runs under "More views" now the name stays."""
+    for style, theme in (("Phosphor", "Dark"), ("Root", "Dark"), ("Swiss", "Light")):
+        for w in (1280, 1440):
+            n5_look(win, style, theme, ["Simplified"], True, w, 900)
+            win.goto("dash"); pump(400)
+            a, b = win.more_btn, win.search
+            if a.isVisible() and b.isVisible():
+                ra = QtCore.QRect(a.mapTo(win, QtCore.QPoint(0, 0)), a.size())
+                rb = QtCore.QRect(b.mapTo(win, QtCore.QPoint(0, 0)), b.size())
+                if ra.intersects(rb):
+                    fail(f"{style}/{w}/beginner: search {rb.x()}..{rb.right()} runs under More views {ra.x()}..{ra.right()}")
+    win.set_beginner(False)
+
+
+U1_CHECKS = [u1_one_row_search, u1_classic_devices, u1_classic_selection, u1_loader_holds, u1_bar_reason, u1_small_window, u1_first_frame, u1_no_orphan_head, u1_first_screen, u1_beginner_dials, u1_empty_art, u1_certainty, u1_sentences]
 
 
 def u1_checks(win):
