@@ -612,12 +612,12 @@ def hero(c, p, r, it, sel, hov, row):
         e.paint_card(p, r.adjusted(0, 4, 0, -4), c.st, t, dark=c.dark)
         x, y0 = r.x() + 30, r.y() + (14 if r.height() < HERO_H["Studio"] else 24)
         for lbl, k, sv in chips:
-            cc = sev_col(c, sv)
+            cc = sev_col(c, sv) if k else t["muted"]                # a zero is not a state: no red "00" (dvz-B-R4-08)
             e.box(p, QRectF(x, y0, 110, 44), t["bg"], t["border"], 1, radius=3)
             tx(c, p, x + 100, y0 + 22, "%02d" % k, c.nf(28, True), cc, al="r")
             for j, ln in enumerate(e.wrap(lbl.upper(), c.f(12, True), 126, 2)):      # "MERECE UN VISTA" on two lines
                 tx(c, p, x, y0 + 58 + 14 * j, ln, c.f(12, True), t["muted"], 126)
-            e.dot(p, x + 10, y0 + 8, 3, cc)
+            e.dot(p, x + 10, y0 + 8, 3, cc if k else t["border"])
             x += 134
         # (the page head over it says the count: not twice, hal-B-06)
     elif st == "Swiss":

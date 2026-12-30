@@ -1086,6 +1086,8 @@ class CardList(PaintView):
     def __init__(self, win, name, kind):
         super().__init__(win, name)
         self.kind = kind
+        if kind == "security":
+            self.snap_blank = 64        # most a whole-card ending may leave empty
 
     want_h = 0
     SNAP_MAX = 130              # cards are tall: a gap under the last whole card is better than a card cut through

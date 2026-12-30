@@ -4307,6 +4307,8 @@ class RowSnap(QtCore.QObject):
                     ends.append((r, y))
                 else:
                     extra = 0                            # every row fits
+            if extra > getattr(v, "snap_blank", extra):  # tall cards: a blank box reads as a list that failed to load; let
+                extra = 0                                # the next card run under the edge (uns-A-R4-02)
             v.setViewportMargins(0, head, 0, extra)
             if old != extra:
                 v.setProperty("snapBottom", extra)
