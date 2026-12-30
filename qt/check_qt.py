@@ -3747,6 +3747,12 @@ def device_box_checks(win):
         box.initStyleOption(opt)
         field = box.style().subControlRect(QtWidgets.QStyle.CC_ComboBox, opt, QtWidgets.QStyle.SC_ComboBoxEditField, box)
         need = box.fontMetrics().horizontalAdvance(box.itemText(0))
+        end = time.monotonic() + 3      # the bar measures again a turn after the look's own face arrives: judge what stays
+        while field.width() < need and time.monotonic() < end:
+            pump(100)
+            box.initStyleOption(opt)
+            field = box.style().subControlRect(QtWidgets.QStyle.CC_ComboBox, opt, QtWidgets.QStyle.SC_ComboBoxEditField, box)
+            need = box.fontMetrics().horizontalAdvance(box.itemText(0))
         if box.isVisible() and box.currentIndex() == 0 and field.width() < need:
             fail(f"{style or 'Legacy'}-{theme} timeline 1024: '{box.itemText(0)}' cut, {field.width()} of {need} px")
 

@@ -3420,7 +3420,13 @@ class Window(QtWidgets.QMainWindow):
             return
         extra = self._column_extra()
         edge = page_margin(self.width()) + extra if extra else 0
-        parts = [(self.header.layout(), 16, 0), (self.status.layout(), 10, 0),
+        hl = self.header.layout()
+        side = 16
+        if self.capture_bar.property("inHeader") is True:      # the one row was measured with 8 px at its ends: 16 only where they
+            m = hl.contentsMargins()                           # fit, or "More views" runs under the search field (fr, Phosphor)
+            if max(hl.minimumSize().width() - m.left() - m.right(), self._one_row_need(True) - m.left() - m.right()) + 32 > self.width():
+                side = 8
+        parts = [(hl, side, 0), (self.status.layout(), 10, 0),
                  (self.nav.layout(), 4, 4)]
         if self.capture_bar.property("inHeader") is not True:
             parts.append((self.capture_bar.layout(), 16, 0))

@@ -593,11 +593,17 @@ class StyleBar(QtWidgets.QWidget):
                         continue
                     if on:
                         if not hasattr(box, "_width0"):
-                            box._width0 = (box.minimumWidth(), box.maximumWidth())
+                            box._width0 = None
                             box.currentTextChanged.connect(lambda *_: QtCore.QTimer.singleShot(0, self._fit_rows))
-                        box.setFixedWidth(box.fontMetrics().horizontalAdvance(box.currentText()) + 52)
-                    elif hasattr(box, "_width0"):
-                        box.setMinimumWidth(box._width0[0]); box.setMaximumWidth(box._width0[1])
+                        if box._width0 is None or (box.minimumWidth(), box.maximumWidth()) != (box._width1,) * 2:
+                            box._width0 = (box.minimumWidth(), box.maximumWidth())
+                        box._width1 = box.fontMetrics().horizontalAdvance(box.currentText()) + 52
+                        box.setFixedWidth(box._width1)
+                    elif getattr(box, "_width0", None):
+                        # only while the box still has the width set here: its view may have measured it again for another look
+                        if (box.minimumWidth(), box.maximumWidth()) == (box._width1,) * 2:
+                            box.setMinimumWidth(box._width0[0]); box.setMaximumWidth(box._width0[1])
+                        box._width0 = None
                 stale(it["w"])
             self.flow.invalidate()
 
