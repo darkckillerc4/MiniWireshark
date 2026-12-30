@@ -5533,7 +5533,7 @@ def s1_fiber_narrow(win):
 
 
 def s1_studio_empty(win):
-    """imp-B-R4-01: Studio's empty picture is a meter: filled segments, some lit, never rows of hollow boxes."""
+    """imp-B-R4-01, hal-B-R5-02: Studio's empty picture is a meter at rest: filled segments, none lit, never rows of hollow boxes."""
     eng = qa.load_style_engine()
     for theme in ("Dark", "Light"):
         n5_look(win, "Studio", theme, [], False, 1440, 900); win.goto("dash"); pump(300)
@@ -5545,8 +5545,8 @@ def s1_studio_empty(win):
         ground = img.pixelColor(cx - 167 + 9 + 1, 16).name()
         if ground in mid:
             fail(f"Studio/{theme} empty picture: hollow segments (the middle of one is the ground, {ground})")
-        if len(set(mid)) < 2:
-            fail(f"Studio/{theme} empty picture: no segment is lit, so it does not read as a meter")
+        if len(set(mid)) > 1:      # ruled, round 11 (hal-B-R5-02): a lit segment before Start is an invented reading
+            fail(f"Studio/{theme} empty picture: a segment is lit before anything was measured")
 
 
 def s1_quiet_nodata(win):
@@ -8487,10 +8487,50 @@ def t1_checks(win):
                 fail(f"{f.__name__} raised {e!r}")
 
 
+def u1_empty_art(win):
+    """The r5 empty-state findings: Legacy has no picture; Signal's flaps spell WAITING; Studio's meter is all unlit; no look
+    draws hollow cells that read as a missing font."""
+    eng = qa.load_style_engine()
+    if eng.empty_art_height("") != 0:
+        fail("Legacy: room is still kept for an empty-state picture")
+    for style, theme in (("Signal", "Light"), ("Phosphor", "Dark"), ("Root", "Dark"), ("Studio", "Dark")):
+        for beg in (True, False):
+            n5_look(win, style, theme, [], beg, 1440, 900)
+            t = eng.tokens()
+            img = QtGui.QImage(480, 160, QtGui.QImage.Format_RGB32); img.fill(QtGui.QColor(t["bg"]))
+            said = []
+            orig = eng.text
+            eng.text = lambda p, x, y, s_, *a, **k: (said.append(str(s_)), orig(p, x, y, s_, *a, **k))[1]
+            q = QtGui.QPainter(img)
+            try:
+                eng._empty_art(q, 240, 10, style, t)
+            finally:
+                q.end(); eng.text = orig
+            if style == "Signal" and "".join(said) != mw.translate_text("WAITING").replace(" ", ""):
+                fail(f"Signal empty flaps spell {''.join(said)!r}, not the word for WAITING")
+            if style == "Phosphor" and any(img.pixelColor(144 + k * 16 + 6, 25).name() == QtGui.QColor(t["bg"]).name() for k in range(12)):
+                fail("Phosphor empty page: a cell is hollow")
+    win.set_beginner(False)
+
+
+U1_CHECKS = [u1_empty_art]
+
+
+def u1_checks(win):
+    """MW_U1_ONLY=1 (MW_U1_PICK=u1_x,u1_y narrows)."""
+    for f in U1_CHECKS:
+        if not os.environ.get("MW_U1_PICK") or f.__name__ in os.environ["MW_U1_PICK"].split(","):
+            try:
+                f(win)
+            except Exception as e:      # noqa: BLE001
+                import traceback; traceback.print_exc()
+                fail(f"{f.__name__} raised {e!r}")
+
+
 def check(win):
     settle = int(float(os.environ.get("MW_SETTLE", "0")) * 1000)      # the demo's late device joins after 45 s
     for key, group in (("P2", p2_checks), ("S2", s2_checks), ("Q2", q2_checks), ("N6", n6_checks), ("P1", p1_checks), ("O1", o1_checks),
-                       ("T1", t1_checks), ("S3", s3_checks), ("Q3", q3_checks), ("N7", n7_checks), ("S1", s1_checks), ("Q1", q1_checks), ("N5", n5_checks)):
+                       ("U1", u1_checks), ("T1", t1_checks), ("S3", s3_checks), ("Q3", q3_checks), ("N7", n7_checks), ("S1", s1_checks), ("Q1", q1_checks), ("N5", n5_checks)):
         if os.environ.get(f"MW_{key}_ONLY"):
             pump(settle)
             group(win)
@@ -8649,6 +8689,7 @@ def check(win):
         q3_checks(win)
         s3_checks(win)
         t1_checks(win)
+        u1_checks(win)
         o1_checks(win)
         p1_checks(win)
         p2_checks(win)

@@ -1171,7 +1171,7 @@ def paint_sev(p, rect, sev, style, t, word=True, dark=False):
 
 
 # the height of each style's idle/empty picture: EmptyState reserves exactly this, so the picture never sits under its words
-EMPTY_ART_H = {"Root": 30, "Phosphor": 30, "Scope": 66, "Swiss": 132, "Atlas": 48, "Blueprint": 122}
+EMPTY_ART_H = {"Root": 30, "Phosphor": 30, "Scope": 66, "Swiss": 132, "Blueprint": 104, "": 0}
 
 
 def empty_art_height(style):
@@ -1179,51 +1179,78 @@ def empty_art_height(style):
 
 
 def _empty_art(p, cx, top, style, t):
-    """The picture alone, drawn inside top .. top + empty_art_height(style)."""
-    if style in ("Root", "Phosphor"):
-        if STATE.get("beginner"):      # no shell syntax for a beginner: each look's own waiting mark instead (hal-C-R4-02)
-            on = int(time.monotonic() * 2) % 2 == 0 or reduced_motion()
-            h_ = empty_art_height(style)
-            if style == "Root":      # an empty block cursor on a short prompt rule
-                hline(p, cx - 48, cx + 48, top + h_ - 8, t["muted"], 1)
-                box(p, (cx - 6, top + h_ - 32, 12, 20), t["muted"] if on else None, t["muted"], 1)
-            else:      # the loader's cells, not lit yet, and one blinking block
-                for k in range(12):
-                    box(p, (cx - 96 + k * 16, top + h_ - 26, 12, 16), t["accent"] if k == 0 and on else None, t["accent"] if k == 0 else t["border"], 1)
-            return
-        pre = {"Root": "$ watch --live", "Phosphor": "> WAITING_"}[style]
-        f = font(style, T18, True, role="mono"); x = cx - (tw_(pre, f, True) + 14) / 2
-        ink_ = t["muted"] if style == "Root" else t["accent"]      # Root's red is a problem or the main action: a waiting prompt is neither
-        text(p, x, top + 2, pre, f, ink_, raw=True)
-        if int(time.monotonic() * 2) % 2 == 0 or reduced_motion():
-            p.fillRect(QRectF(x + tw_(pre, f, True) + 4, top + 4, 10, 20), C(ink_))
+    """The picture alone, drawn inside top .. top + empty_art_height(style): each look's own dashboard with nothing in it, so it
+    says something and cannot be taken for a missing font, a stray rule or a failed load. Legacy has none."""
+    if not style:
+        return
+    if style == "Root":      # a prompt and its block cursor
+        f = font(style, T18, True, role="mono")
+        x = cx - (tw_("> ", f, True) + 11) / 2
+        text(p, x, top + 3, "> ", f, t["muted"], raw=True)      # Root's red is a problem or the main action: a prompt is neither
+        p.fillRect(QRectF(x + tw_("> ", f, True), top + 5, 11, 20), C(t["muted"]))
+    elif style == "Phosphor":      # the loader's cells, dim and solid: none hollow (hollow ones read as a missing font)
+        for k in range(12):
+            box(p, (cx - 96 + k * 16, top + 7, 12, 16), t["accent"], a=1 if k == 0 else .32)
     elif style == "Scope":      # a flat trace: nothing has arrived yet
         box(p, (cx - 160, top + 1, 320, 64), None, t["border"], 1)
         for k in range(1, 8):
             vline(p, cx - 160 + k * 40, top + 1, top + 65, t["muted"], 1, .25, [1, 4])
         hline(p, cx - 160, cx + 160, top + 33, t["accent"], 2)
-    elif style == "Swiss":      # an empty ledger: rules, and no numeral (a big "0" read as "0 problems")
-        for k in range(3):
-            hline(p, cx - 160, cx + 160, top + 40 + k * 32, t["text"], 1, .35)
-        hline(p, cx - 160, cx + 160, top + 8, t["text"], 2)
-        box(p, (cx - 40, top + 118, 80, 8), t["text"])      # black: red means danger or an open alert
-    elif style == "Atlas":
-        hline(p, cx - 120, cx + 120, top + 2, t["text"], 1); hline(p, cx - 120, cx + 120, top + 6, t["text"], 1)
-    elif style == "Blueprint":
-        box(p, (cx - 28, top + 44, 56, 34), None, t["text"], 1.5)      # the router, and blank balloons for the devices to come
-        for dx, dy in ((-150, -30), (-150, 36), (150, -30), (150, 36)):
-            x, y = cx + dx, top + 61 + dy
-            p.setPen(pen(t["muted"], 1, [6, 4])); p.drawLine(QPointF(cx + (28 if dx > 0 else -28), top + 61), QPointF(x - (16 if dx > 0 else -16), y))
-            p.setBrush(Qt.NoBrush); p.setPen(pen(t["text"], 1)); p.drawEllipse(QPointF(x, y), 16, 16)
-    elif style == "Sleek":          # the Dashboard's ring, with nothing in it yet
-        p.setBrush(Qt.NoBrush)
-        p.setPen(pen(t["border"], 10, a=1)); p.drawEllipse(QPointF(cx, top + 32), 26, 26)
-        p.setPen(pen(t["muted"], 1)); p.drawEllipse(QPointF(cx, top + 32), 31, 31); p.drawEllipse(QPointF(cx, top + 32), 21, 21)
-    elif style in ("Signal", "Signal / Voltage"):   # one departure-board row, every flap blank
+    elif style == "Swiss":      # one large light nought over one black rule
+        f = font(style, 112, role="display"); f.setWeight(QFont.Light)
+        text(p, cx, top + 62 - QFontMetricsF(f).capHeight() / 2 - (QFontMetricsF(f).ascent() - QFontMetricsF(f).capHeight()), "0", f,
+             t["text"], "c", raw=True)
+        hline(p, cx - 160, cx + 160, top + 126, t["text"], 3)
+    elif style == "Atlas":      # a blank map plate: double frame, faint graticule, the router's mark
+        w_, h_ = 208, 62
+        x0, y0 = cx - w_ / 2, top + 1
+        box(p, (x0, y0, w_, h_), t["surf"], t["text"], 1.2)
+        box(p, (x0 + 4, y0 + 4, w_ - 8, h_ - 8), None, t["muted"], 1)
+        for k in range(1, 6):
+            vline(p, x0 + 4 + k * 33.3, y0 + 4, y0 + h_ - 4, t["muted"], 1, .3)
+        for k in (1, 2):
+            hline(p, x0 + 4, x0 + w_ - 4, y0 + 4 + k * 18, t["muted"], 1, .3)
+        p.setBrush(C(t["surf"])); p.setPen(pen(t["text"], 1.5)); p.drawEllipse(QPointF(cx, y0 + h_ / 2), 8, 8)
+        dot(p, cx, y0 + h_ / 2, 3, t["text"])
+    elif style == "Blueprint":      # the router box, drawn and dimensioned
+        x0, y0, w_, h_ = cx - 80, top + 34, 160, 42
+        box(p, (x0, y0, w_, h_), None, t["text"], 1.5)
+        for x in (x0 + 16, x0 + w_ - 16):      # two aerials
+            vline(p, x, top + 6, y0, t["text"], 1.5)
+        for k in range(4):      # its ports
+            box(p, (x0 + 40 + k * 22, y0 + 20, 14, 11), None, t["text"], 1)
+        yd, xd = y0 + h_ + 18, x0 + w_ + 22      # the dimension lines: width below, height at the side
+        for x in (x0, x0 + w_):
+            vline(p, x, y0 + h_ + 4, yd + 5, t["muted"], 1)
+        hline(p, x0, x0 + w_, yd, t["muted"], 1)
+        for y in (y0, y0 + h_):
+            hline(p, x0 + w_ + 4, xd + 5, y, t["muted"], 1)
+        vline(p, xd, y0, y0 + h_, t["muted"], 1)
+        for x, y in ((x0, yd), (x0 + w_, yd), (xd, y0), (xd, y0 + h_)):
+            p.setPen(pen(t["muted"], 1.5)); p.drawLine(QPointF(x - 3, y + 3), QPointF(x + 3, y - 3))
+    elif style == "Sleek":          # the Dashboard's dial at rest: scale ticks, the needle at zero
+        cy, rad = top + 34, 31
+        p.setBrush(Qt.NoBrush); p.setPen(pen(t["border"], 6))
+        p.drawArc(QRectF(cx - rad, cy - rad, rad * 2, rad * 2), 225 * 16, -270 * 16)
+        for k in range(11):
+            a_ = math.radians(225 - 27 * k)
+            r0 = rad - (11 if k % 5 == 0 else 8)
+            p.setPen(pen(t["muted"], 1.5 if k % 5 == 0 else 1))
+            p.drawLine(QPointF(cx + math.cos(a_) * r0, cy - math.sin(a_) * r0),
+                       QPointF(cx + math.cos(a_) * (rad - 5), cy - math.sin(a_) * (rad - 5)))
+        a_ = math.radians(225)
+        p.setPen(pen(t["text"], 2.5)); p.drawLine(QPointF(cx, cy), QPointF(cx + math.cos(a_) * (rad - 4), cy - math.sin(a_) * (rad - 4)))
+        dot(p, cx, cy, 4, t["text"])
+    elif style in ("Signal", "Signal / Voltage"):   # one departure-board row that spells the word, on solid flaps
+        word = T_("WAITING").upper()[:12]
+        lead = (12 - len(word)) // 2
+        f = font(style, 26, True, role="mono")
         for k in range(12):
             x = cx - 198 + k * 33
-            box(p, (x, top + 10, 30, 44), t["surf"], t["muted"], 1, radius=2)
-            hline(p, x + 1, x + 29, top + 32, t["muted"], 1)
+            box(p, (x, top + 10, 30, 44), t["border"], radius=2)
+            hline(p, x, x + 30, top + 32, t["bg"], 1)
+            if lead <= k < lead + len(word) and word[k - lead] != " ":
+                text(p, x + 15, top + 32 - QFontMetricsF(f).height() / 2, word[k - lead], f, t["text"], "c", raw=True)
     elif style == "Fiber":          # the hub, its fibres unlit
         hub = QPointF(cx, top + 32)
         for dx, dy in ((-170, -24), (-170, 24), (170, -24), (170, 24)):
@@ -1231,18 +1258,16 @@ def _empty_art(p, cx, top, style, t):
             p.setBrush(Qt.NoBrush); p.setPen(pen(t["muted"], 1.5, [2, 4])); p.drawPath(path)
             p.setPen(pen(t["muted"], 1.5)); p.drawEllipse(QPointF(cx + dx, top + 32 + dy), 4, 4)
         p.setBrush(C(t["surf"])); p.setPen(pen(t["muted"], 2)); p.drawEllipse(hub, 11, 11)
-    elif style == "Studio":         # a level meter: two rows of lamps in a bezel over its scale, the first few lit
+    elif style == "Studio":         # a level meter at rest: every segment unlit, one dim power lamp
         box(p, (cx - 176, top, 352, 63), t["surf"], t["border"], 1, radius=4)
         for row in range(2):      # no "L"/"R": nothing in a network is left or right (hal-B-R3-03)
             y = top + 10 + row * 18
             for k in range(28):      # filled, never outlines: hollow 9 x 18 boxes read as a font that failed
-                box(p, (cx - 167 + k * 12, y, 9, 12), t["muted"] if k < 4 else t["border"], radius=1)
+                box(p, (cx - 167 + k * 12, y, 9, 12), t["border"], radius=1)
         for k in range(8):
             x = cx - 167 + k * 48
             vline(p, x, top + 50, top + (58 if k % 7 == 0 else 55), t["muted"], 1)
-    else:
-        hline(p, cx - 180, cx + 180, top + 62, t["muted"], 1.5, .6, [6, 5])
-        vline(p, cx - 180, top + 2, top + 62, t["muted"], 1, .5)
+        dot(p, cx, top + 54, 3.5, t["good"], a=.6)
 
 
 def paint_empty(p, rect, style, t, kind, title, body, words=True):

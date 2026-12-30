@@ -36388,6 +36388,7 @@ INSTRUMENTS ¦ INSTRUMENTS ¦ INSTRUMENTOS
 Log scale, each tick x10. Tick on the arc = busiest second. ¦ Échelle logarithmique, chaque graduation ×10. Le repère sur l'arc = la seconde la plus chargée. ¦ Escala logarítmica, cada marca ×10. La marca en el arco = pico en 1 s.
 NO DATA ¦ AUCUNE DONNÉE ¦ SIN DATOS
 Nothing seen yet ¦ Rien vu pour l'instant ¦ Nada visto todavía
+WAITING ¦ EN ATTENTE ¦ EN ESPERA
 PACKETS / S ¦ PAQUETS / S ¦ PAQUETES / S
 Protocols ¦ Protocoles ¦ Protocolos
 RECEIVING ¦ RÉCEPTION ¦ RECIBIENDO
