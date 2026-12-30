@@ -6923,7 +6923,36 @@ def u2_sources(win):
                 fail(f"sources, {st} 1024x700: {seen} whole records of {v.tree.pm.rowCount()}")
 
 
-U2_CHECKS = [u2_sources, u2_once, u2_words, u2_security, u2_timeline, u2_kind_column, u2_packets]
+def u2_labels(win):
+    """uxp-B-R5-01: a filter's label keeps its capital after Atlas; imp-B-R5-05: Blueprint captions it once;
+    fed-A-R5-03: Atlas puts no second label before "Filtrar: ..."."""
+    n4_look(win, "Atlas", "Light", []); win.resize(1440, 900); win.goto("timeline"); pump(500); win.goto("feed"); pump(500)
+    for st, th in (("Fiber", "Dark"), ("Scope", "Dark"), ("Studio", "Dark"), ("Blueprint", "Light")):
+        n4_look(win, st, th, [])
+        for name in ("timeline", "feed"):
+            win.goto(name); pump(600)
+            bar = win.tabs[name].bar
+            words = [x.text().strip() for x in bar.findChildren(QtWidgets.QLabel) if x.isVisible() and x.text().strip()]
+            low = [x for x in words if x[:1].islower()]
+            if low:
+                fail(f"{st}/{name}: a label starts in small letters: {low}")
+            if st == "Blueprint" and qa.T("Filter").upper() in words:
+                fail(f"Blueprint/{name}: the search cell has two labels: {words}")
+    n4_look(win, "Atlas", "Light", [])
+    was = mw.CURRENT_LOCALE
+    try:
+        mw.set_locale("es"); win.goto("devices"); pump(300)
+        bar = win.tabs["devices"].bar
+        bar._lk = None; bar.sync(); pump(400)
+        leads = [x.text() for x in bar.findChildren(QtWidgets.QLabel) if x.objectName() == "sblead" and x.isVisible()]
+        box = bar.findChild(QtWidgets.QLineEdit)
+        if box is not None and box.placeholderText().startswith("Filtrar:") and leads:
+            fail(f"devices, Atlas es: {leads} stands before {box.placeholderText()!r}")
+    finally:
+        mw.set_locale(was)
+
+
+U2_CHECKS = [u2_labels, u2_sources, u2_once, u2_words, u2_security, u2_timeline, u2_kind_column, u2_packets]
 
 
 def u2_checks(win):
