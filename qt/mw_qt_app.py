@@ -3149,6 +3149,8 @@ class Window(QtWidgets.QMainWindow):
         self.btn_help.setSizePolicy(sp)
         self.btn_help.setVisible(not beg and self._chrome_level < 1)
         self.cap_sep.setVisible(not beg)
+        if self.width() < 1366:      # the key hint of a wider window never squeezes the demo line after a resize (sizes-R4-10)
+            self.key_hint.setVisible(False)
         wide = self.width() >= 1280 and self._chrome_level < 1
         # a narrow row keeps a noun on each box ("Chosen automatically" and
         # "e.g. port 443" alone say nothing about what they set)
@@ -3176,7 +3178,11 @@ class Window(QtWidgets.QMainWindow):
         inside = f.style().subElementRect(QtWidgets.QStyle.SE_LineEditContents, opt, f).width()
         inside -= f.textMargins().left() + f.textMargins().right() + 6      # the cursor's own margin
         full = T("e.g. port 443")
-        f.setPlaceholderText(full if f.fontMetrics().horizontalAdvance(full) <= inside else "port 443")
+        said = full if f.fontMetrics().horizontalAdvance(full) <= inside else "port 443"
+        f.setPlaceholderText(said)
+        short_by = f.fontMetrics().horizontalAdvance(said) - inside      # the narrowest window: the box grows to its example, never "port 4…" (sizes-R4-11)
+        if short_by > 0:
+            f.setFixedWidth(f.width() + int(short_by) + 2)
         box = self.iface_box                      # the default card's words whole too (Classic at 1024 in French)
         box.ensurePolished()
         full = T("Chosen automatically")

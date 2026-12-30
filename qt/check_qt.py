@@ -5746,7 +5746,25 @@ def s1_time_axis(win):
         mw.set_locale(was); cfg.set("general.language", was)
 
 
-S1_CHECKS = [s1_header, s1_phosphor_readout, s1_fiber_narrow, s1_studio_empty, s1_quiet_nodata, s1_tab_counts, s1_status_covered, s1_lang_r4, s1_root_dash, s1_studio_dash, s1_signal_tall, s1_time_axis]
+def s1_min_window(win):
+    """sizes-R4-10/-11: at 880x560 the capture filter's example is whole and, after a wider window, the demo line too."""
+    for style, theme, *ux in LOOKS:
+        n5_look(win, style, theme, ux, False, 1440, 900); win.goto("packets"); pump(200)
+        win.resize(880, 560); pump(250); win.resize(880, 560); pump(300)
+        tag = f"{style or 'Legacy'}/{theme}/880x560"
+        f = win.cap_filter
+        opt = QtWidgets.QStyleOptionFrame(); f.initStyleOption(opt)
+        inside = f.style().subElementRect(QtWidgets.QStyle.SE_LineEditContents, opt, f).width() - f.textMargins().left() - f.textMargins().right()
+        if f.isVisible() and f.fontMetrics().horizontalAdvance(f.placeholderText()) > inside - 2:
+            fail(f"{tag}: the capture filter's example {f.placeholderText()!r} is cut in {inside} px")
+        if win.key_hint.isVisible():
+            fail(f"{tag}: the key hint of the wide window stays in the status bar")
+        for lab in (win.state_lead,):
+            if lab.isVisible() and lab.fontMetrics().horizontalAdvance(lab.text()) > lab.width() + 1:
+                fail(f"{tag}: the demo line {lab.text()!r} is cut")
+
+
+S1_CHECKS = [s1_header, s1_phosphor_readout, s1_fiber_narrow, s1_studio_empty, s1_quiet_nodata, s1_tab_counts, s1_status_covered, s1_lang_r4, s1_root_dash, s1_studio_dash, s1_signal_tall, s1_time_axis, s1_min_window]
 
 
 def s1_checks(win):
