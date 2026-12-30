@@ -169,6 +169,8 @@ class DetailCard(QtWidgets.QFrame):
         short = getattr(self, "is_compact", False)         # a very short window: "What was seen" is under Details
         seen.setVisible(not short); self._spread(short); self.lay.invalidate()
         w = max(200, self.width() - 4)          # from the card: the scroll area inside may still have its old width
+        if self.place == "inline":
+            self._inline_fit(w)
         h = max(self.lay.totalHeightForWidth(w), self.inner.height() if self.inner.height() > self.scroll.viewport().height()
                 and abs(self.inner.width() - w) <= self.scroll.verticalScrollBar().sizeHint().width() + 2 else 0)      # the sheet as laid out, where that is already taller
         if h <= 0:
@@ -181,6 +183,21 @@ class DetailCard(QtWidgets.QFrame):
             h = self.lay.totalHeightForWidth(w)
         self._room(h, fixed)
         QtCore.QTimer.singleShot(0, lambda: self._settle(fixed))
+
+    def _inline_fit(self, w):
+        """An opened card that gave height to the warnings under it keeps the steps whole: the evidence (Details has
+        it), how sure, then the heading over the steps step aside."""
+        self.h2.show()
+        room = self.height() - self.foot.heightForWidth(max(200, self.width() - 4)) - 16
+        for part in (self.parts["seen"], self.parts["head"], self.h2):
+            if self.height() <= 100:
+                return
+            for box in self.parts.values():
+                box.layout().invalidate()
+            self.lay.invalidate()
+            if self.lay.totalHeightForWidth(w) <= room:
+                return
+            part.hide()
 
     def compact(self, e):
         """The sheet without what the chosen row already says (its title; a warning's meaning): what to do and the
@@ -804,6 +821,12 @@ class AlertsView(QtTab):
                 full = whole if whole <= int(.5 * self.height()) else max(card.needed(self.width(), False, False), min(whole, cap))
             row = self._row_room()
             avail = self.height() - max(self.bar.height(), self.body.y())
+            # brutal-R3-04: every warning is on the first screen while the sheet's buttons still fit under them
+            floor = card.foot.heightForWidth(max(200, self.width() - 4)) + 32
+            for r_ in reversed(self.list.attention()):
+                if int(r_.bottom()) + 24 <= avail - floor:
+                    row = max(row, int(r_.bottom()) + 24)
+                    break
             most = avail - row      # sizes-R3-03: the chosen alert's row is not the sheet's to take
             if row and full > most:
                 card.arrange("bottom", st, True); card.set_margins(True)

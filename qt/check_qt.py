@@ -7198,6 +7198,46 @@ def q3_checks(win):
                 fail(f"{f.__name__} raised {e!r}")
 
 
+def s3_alerts_need(win):
+    """brutal-R3-04, brutal-R4-01: at the smallest window every warning is on the first screen, in every look; rows
+    under the list's edge are counted in a line; the opened card keeps the first step whole."""
+    for style, theme, *ux in LOOKS:
+        n4_look(win, style, theme, ux)
+        for w, h in ((1024, 690), (1024, 700)):
+            win.resize(w, h); win.goto("dash"); pump(100); win.goto("alerts"); pump(700); win.resize(w, h); pump(400)
+            v = win.tabs["alerts"]; lst = v.list; tag = f"{style or 'Legacy'}/{w}x{h}/alerts"
+            att = [c for c, e in lst.cells if e["kind"] == "row" and not e.get("ack") and e.get("sev") in ("DANGER", "WARNING")]
+            if len(att) < 2:
+                fail(f"{tag}: {len(att)} warnings, so nothing was checked (MW_SETTLE=45)")
+                continue
+            top = lst.verticalScrollBar().value(); end = top + lst.viewport().height()
+            for n, r in enumerate(att):
+                if r.bottom() > end + 1 or r.top() < top - 1:
+                    fail(f"{tag}: warning {n + 1} ({r.top():.0f}+{r.height():.0f}) is not on the first screen of a list {top}..{end}")
+            hidden = sum(1 for c, e in lst.cells if e["kind"] in ("row", "group") and c.bottom() > end + .5)
+            if hidden and not (lst.below.isVisible() and lst.below.text().startswith(qa.T("%d more below") % hidden)):
+                fail(f"{tag}: {hidden} rows are below the list and no line says so")
+            card = v.card
+            if card.isVisible() and card.parts["do"].isVisible() and card.scroll.isVisible():
+                lab = card.steps
+                line = lab.mapTo(card.scroll.viewport(), QtCore.QPoint(0, 0)).y() + lab.fontMetrics().lineSpacing()
+                if line > card.scroll.viewport().height() + 1:
+                    fail(f"{tag}: the first step of 'What to do' is cut ({line} of {card.scroll.viewport().height()})")
+
+
+S3_CHECKS = [s3_alerts_need]
+
+
+def s3_checks(win):
+    """MW_S3_ONLY=1 (MW_S3_PICK=s3_x,s3_y narrows; MW_SETTLE=45 lets the demo's warnings arrive)."""
+    for f in S3_CHECKS:
+        if not os.environ.get("MW_S3_PICK") or f.__name__ in os.environ["MW_S3_PICK"].split(","):
+            try:
+                f(win)
+            except Exception as e:                   # noqa: BLE001
+                fail(f"{f.__name__} raised {e!r}")
+
+
 def n4_connections(win):
     """usr-adv-14/16: the search box shows its whole hint; Status and Sort never leave one of them alone on a line;
     Classic's Purpose cell keeps "not encrypted" when it has to cut."""
@@ -7374,6 +7414,11 @@ def check(win):
         o1_checks(win)
         app.quit()
         return
+    if os.environ.get("MW_S3_ONLY"):
+        pump(int(float(os.environ.get("MW_SETTLE", "0")) * 1000))
+        s3_checks(win)
+        app.quit()
+        return
     if os.environ.get("MW_Q3_ONLY"):
         q3_checks(win)
         app.quit()
@@ -7533,6 +7578,7 @@ def check(win):
         f(win)
     n7_checks(win)
     q3_checks(win)
+    s3_checks(win)
     o1_checks(win)
     p1_checks(win)
     p2_checks(win)
