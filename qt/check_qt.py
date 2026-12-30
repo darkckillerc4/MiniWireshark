@@ -7325,8 +7325,8 @@ def p2_scope_gutter(win):
             if not ends or not starts:
                 fail(f"Scope/{w}x{h}/dash: no axis figure or plot was painted, so nothing was checked")
             else:                                    # an axis figure starts left of the plot; a figure that starts inside it is a label on the chart
-                left, top, _w, tall = min(starts)
-                over = [e for x0, e, y in ends if x0 < left < e and top <= y < top + tall]
+                left, ptop, _w, tall = min(starts)      # never "top": that name holds the engine's nice_top, put back below
+                over = [e for x0, e, y in ends if x0 < left < e and ptop <= y < ptop + tall]
                 if over:
                     fail(f"Scope/{w}x{h}/dash: the plot starts at {left:.0f}, under an axis figure that ends at {max(over):.0f}")
     finally:
@@ -8458,7 +8458,19 @@ def t1_blueprint_axis(win):
         win.set_beginner(False)
 
 
-T1_CHECKS = [t1_sort_within, t1_country_lookup, t1_health_head, t1_kind_case, t1_swiss_alert_mark, t1_swiss_edge, t1_blueprint_axis]
+def t1_checks_leave_engine(win):
+    """p2_scope_gutter puts the style engine back as it found it (it left nice_top a number, so no dashboard painted
+    after it and p2_dial_word failed in one order only)."""
+    eng = qa.load_style_engine()
+    was = (eng.nice_top, eng.text, eng.hover_plot)
+    p2_scope_gutter(win)
+    if (eng.nice_top, eng.text, eng.hover_plot) != was:
+        fail(f"p2_scope_gutter left the style engine changed: nice_top is {eng.nice_top!r}")
+        eng.nice_top, eng.text, eng.hover_plot = was
+    p2_dial_word(win)
+
+
+T1_CHECKS = [t1_sort_within, t1_country_lookup, t1_health_head, t1_kind_case, t1_swiss_alert_mark, t1_swiss_edge, t1_blueprint_axis, t1_checks_leave_engine]
 
 
 def t1_checks(win):
