@@ -673,6 +673,8 @@ class Data:
     def span_label(self):
         if self.axis_s < 60:      # the head and the axis under it name one range
             return T_("last %d s") % self.axis_s
+        if self.axis_s % 60:      # "last 2 min" over an axis of 1 min 30 s: the head says the span the axis has (dvz-A-R3-01)
+            return T_("last %s") % fmt_duration(self.axis_s)
         return T_("last minute") if self.win == 1 else T_("last %d min") % self.win
 
     def ago(self, i):
@@ -2024,17 +2026,19 @@ def _blueprint(p, D, t, dark, st, w, h):
         yk = mid - (mid - gy) * k; hline(p, gx - 6, gx, yk, ink, 1); label(gx - 10, yk - 8, fmt_axis(v), mono, t["muted"], "r")
     # ticks every 30 s
     n30 = int(D.axis_s // 30)
+    ends_off = D.axis_s - n30 * 30 >= 12
+    end_w = tw_("-" + fmt_duration(D.axis_s), mono, True) / 2 if ends_off else 0
     for k in range(n30 + 1):
         xk = gx + (gw - 70) * (1 - k * 30 / max(D.axis_s, 1)); vline(p, xk, base_ - 4, base_ + 2, ink, 1)
-        if k % (1 if (gw - 70) / max(n30, 1) >= 56 else 2 if n30 <= 8 else 4) == 0: label(xk, base_ + 5, "-%ds" % (k * 30) if k else "now", mono, t["muted"], "c")
-    if D.axis_s - n30 * 30 >= 12:      # the window does not end on a 30 s tick: its far end is named too, so the ruler and the dimension line say the same
+        if k % (1 if (gw - 70) / max(n30, 1) >= 56 else 2 if n30 <= 8 else 4) == 0 and not (ends_off and k and xk - gx < end_w + tw_("-%ds" % (k * 30), mono, True) / 2 + 8):      # never against the far end's label (sizes-R4-06)
+            label(xk, base_ + 5, "-%ds" % (k * 30) if k else "now", mono, t["muted"], "c")
+    if ends_off:      # the window does not end on a 30 s tick: its far end is named too, so the ruler and the dimension line say the same
         vline(p, gx, base_ - 4, base_ + 2, ink, 1); label(gx, base_ + 5, "-" + fmt_duration(D.axis_s), mono, t["muted"], "c")
     dy = base_ + 34
     hline(p, gx, gx + gw - 70, dy, ink, .8); vline(p, gx, dy - 8, dy + 8, ink, .8); vline(p, gx + gw - 70, dy - 8, dy + 8, ink, .8)
     for ax, sg in ((gx, 1), (gx + gw - 70, -1)):
         a = QPainterPath(); a.moveTo(ax, dy); a.lineTo(ax + 10 * sg, dy - 4); a.lineTo(ax + 10 * sg, dy + 4); a.closeSubpath(); p.fillPath(a, C(ink))
     label(gx + (gw - 70) / 2, dy - 10, fmt_duration(D.axis_s), mono, ink, "c")
-    label(gx, dy + 12, up_cap(nice(max(D.up_max + [1]) * 1.1)), mono, t["muted"], "l")      # under the dimension line: never on a time tick
     # title block
     if narrow:
         tx, ty, tw_b, th_b = ix, dy + 42, iw, 100

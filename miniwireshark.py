@@ -36372,6 +36372,7 @@ What's using the network ¦ Ce qui utilise le réseau ¦ Qué está usando la re
 active ¦ actif ¦ activo
 idle ¦ inactif ¦ inactivo
 last %d min ¦ %d dernières minutes ¦ últimos %d min
+last %s ¦ sur %s ¦ últimos %s
 linear scale, busiest = full ¦ échelle linéaire, le plus actif = plein ¦ escala lineal, el más activo = lleno
 no data before this ¦ pas de données avant ceci ¦ sin datos antes de esto
 no soundings yet ¦ aucun sondage pour l'instant ¦ aún no hay sondeos

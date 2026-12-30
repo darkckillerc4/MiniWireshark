@@ -5707,7 +5707,46 @@ def s1_signal_tall(win):
     win.set_beginner(False)
 
 
-S1_CHECKS = [s1_header, s1_phosphor_readout, s1_fiber_narrow, s1_studio_empty, s1_quiet_nodata, s1_tab_counts, s1_status_covered, s1_lang_r4, s1_root_dash, s1_studio_dash, s1_signal_tall]
+def s1_time_axis(win):
+    """sizes-R4-06, uns-B-R4-04, dvz-A-R3-01: no two time labels collide on Blueprint's ruler, the upload scale is not
+    captioned a second time there, and a head never rounds its span up."""
+    eng = qa.load_style_engine()
+    was = mw.CURRENT_LOCALE
+    try:
+        for lang in ("en", "fr", "es"):
+            mw.set_locale(lang); cfg.set("general.language", lang)
+            eng._TR.clear()
+            got = _n5_texts(win, "Blueprint", "Light", 880, 560)
+            if any(t[0].startswith(mw.translate_text("Upload, its own scale: 0 to %s").split("%")[0]) for t in got):
+                fail(f"{lang}: Blueprint captions the upload scale under its ruler again")
+            for secs in (90, 295, 610):
+                base = dict(win.tabs["dash"].canvas.data)
+                for k in ("bytes_down", "bytes_up", "packets"):
+                    base[k] = [1000] * secs
+                eng.STATE["vh"] = 0
+                said = []
+                real = eng.text
+                def tx(p, x, y, s_, f, col, align="l", *a, **k):
+                    said.append((str(s_), x, y, eng.tw_(str(s_), f, True), align))
+                    return real(p, x, y, s_, f, col, align, *a, **k)
+                eng.text = tx
+                pm = QtGui.QPixmap(880, 900); p = QtGui.QPainter(pm)
+                try:
+                    st = eng.STATE["style"]; D = eng.Data(base)
+                    eng._blueprint(p, D, eng.tokens(), False, st, 880, 900)
+                finally:
+                    p.end(); eng.text = real
+                ticks = sorted((t for t in said if t[4] == "c" and t[0].startswith("-")), key=lambda t: t[1])
+                for a, b in zip(ticks, ticks[1:]):
+                    if a[2] == b[2] and b[1] - a[1] < (a[3] + b[3]) / 2 + 3:
+                        fail(f"{lang} {secs} s: time labels {a[0]!r} and {b[0]!r} collide")
+                if D.axis_s % 60 and D.span_label() == eng.T_("last %d min") % D.win:
+                    fail(f"{lang}: the head says {D.span_label()!r} over an axis of {D.axis_s} s")
+    finally:
+        mw.set_locale(was); cfg.set("general.language", was)
+
+
+S1_CHECKS = [s1_header, s1_phosphor_readout, s1_fiber_narrow, s1_studio_empty, s1_quiet_nodata, s1_tab_counts, s1_status_covered, s1_lang_r4, s1_root_dash, s1_studio_dash, s1_signal_tall, s1_time_axis]
 
 
 def s1_checks(win):
