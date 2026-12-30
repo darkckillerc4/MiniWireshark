@@ -1611,7 +1611,7 @@ def atlas(p, D, t, dark, st, w, h):
     dev_h = 24 + 44 + 3 * 34        # narrow: the Devices plate
     if narrow:
         ph = max(270, fill)
-        for hd, least in ((dev_h, 210), (dev_h - 34, 210), (dev_h - 34, 160)):      # a short window: the traffic plate gives up height so that devices are on the first screen
+        for hd, least in ((dev_h, 210), (dev_h - 34, 210), (dev_h - 34, 160), (dev_h - 34, 140)):      # a short window: the traffic plate gives up height so that devices are on the first screen
             if vh and least <= vh - y - g - hd - 6 < ph:
                 ph, dev_h = int(vh - y - g - hd - 6), hd
                 break
