@@ -8900,7 +8900,55 @@ def u3_alert_one_card(win):
     win.stop_capture(); pump(200)
 
 
-U3_CHECKS = [u3_alert_one_card, u3_heads, u3_alerts_sheet, u3_marks, u3_map, u3_hosts, u3_below, u3_small_lists, u3_swiss_ends, u3_root_devices, u3_health_before_start]
+def u3_signal(win):
+    """imp-A-R5-01: a Signal health row holds every line of its finding; a11y-R5-02: the reason beside the disabled button
+    reads at 4.5:1 on its strip; dvz-A-R5-02: the map's "Data moved" rule goes with its head."""
+    win.ctl.start_demo(); pump(6000)
+    for lang in u3_langs(win):
+        for theme in ("Light", "Dark"):
+            n4_look(win, "Signal / Voltage", theme, [])
+            win.resize(1024, 700); win.goto("dash"); pump(60); win.goto("health"); pump(700)
+            v = win.tabs["health"]; board = v.list; sk = board.skin()
+            eng = qa.load_style_engine()
+            for r, e in board.cells:
+                if e["kind"] != "row" or not e.get("detail"):
+                    continue
+                x = sk.found_at(board.viewport().width())[0]
+                n = len(eng.wrap(e["detail"], eng.font("Signal / Voltage", 13, False), board.viewport().width() - x - 20, 3))
+                if r.height() < 20 * n + 24:
+                    fail(f"{lang} Signal/health: {e['title']!r} has {n} lines in {r.height():.0f} px")
+            img = v.grab().toImage()
+            at = v.note.mapTo(v, QtCore.QPoint(2, 2))
+            v.note.ensurePolished()
+            ink = v.note.palette().color(v.note.foregroundRole())
+            if u3_contrast(ink, img.pixelColor(at)) < 4.5:
+                fail(f"Signal {theme}/health: the reason is {u3_contrast(ink, img.pixelColor(at)):.2f}:1 on its strip")
+    n4_look(win, "Signal / Voltage", "Dark", [])
+    win.resize(2560, 1440); win.goto("dash"); pump(60); win.goto("map"); pump(700)
+    c = win.tabs["map"].canvas
+    said = []
+    ink_cls = sys.modules["mw_qt_tabs_net_a0board"].Ink
+    tx, hl = ink_cls.tx, ink_cls.hl
+
+    def spy_tx(self, x, y, s_, *a, **k):
+        said.append(("t", x, y, str(s_)))
+        return tx(self, x, y, s_, *a, **k)
+
+    def spy_hl(self, x1, x2, y, *a, **k):
+        said.append(("l", x1, y, x2))
+        return hl(self, x1, x2, y, *a, **k)
+    ink_cls.tx, ink_cls.hl = spy_tx, spy_hl
+    try:
+        c.grab()
+    finally:
+        ink_cls.tx, ink_cls.hl = tx, hl
+    head = next((q for q in said if q[0] == "t" and q[3] == qa.T("Data moved")), None)
+    if head is None or not any(q[0] == "l" and q[1] == head[1] and 0 < q[2] - head[2] <= 24 for q in said):
+        fail(f"Signal/map: no rule just under \"Data moved\" ({head})")
+    win.stop_capture(); pump(200)
+
+
+U3_CHECKS = [u3_signal, u3_alert_one_card, u3_heads, u3_alerts_sheet, u3_marks, u3_map, u3_hosts, u3_below, u3_small_lists, u3_swiss_ends, u3_root_devices, u3_health_before_start]
 
 
 def u3_checks(win):

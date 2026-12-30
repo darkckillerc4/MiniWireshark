@@ -495,6 +495,11 @@ class HealthView(QtTab):
         self._sig = None; self.list.skins = {}
         # Run checks now, when off, is the look's own disabled button: a dashed box read as a drop zone (uns-A-R5-03)
         self.refresh(); self.list.relayout()
+        # Signal's controls stand on a tinted strip, where the muted ink reads under 4.5:1: the reason takes one
+        # step stronger (a11y-R5-02)
+        dark = bool(qa.load_style_engine().STATE.get("dark"))
+        self.note.setStyleSheet("color:%s;" % ("#a9a9a2" if dark else "#4a463c")
+                                if self.win.style_name() == "Signal / Voltage" else "")
 
     def controls(self):
         return [("health.run", self.run), ("health.list", self.list)]

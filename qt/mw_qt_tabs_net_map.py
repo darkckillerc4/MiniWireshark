@@ -297,9 +297,10 @@ class Signal(M):
         """The traffic column: each line's total, with a bar to the busiest line."""
         t = ink.t; x0 = W - 250; w = 210
         top_row = min([ns[0]["y"] for _g, ns in self.lanes if ns] or [0])     # the head stands over its column (dvz-A-R4-02)
-        ink.tx(x0, max(14, top_row - 56), T("Data moved"), 12, t["muted"], True)
+        head = max(14, top_row - 56)
+        ink.tx(x0, head, T("Data moved"), 12, t["muted"], True)
         ink.tx(x0, H - 62, T("Thicker line = more data"), 12, t["muted"], w=w)
-        ink.hl(x0, x0 + w, 34, t["text"], 2)
+        ink.hl(x0, x0 + w, head + 20, t["text"], 2)          # the rule goes with its head (dvz-A-R5-02)
         top = max([sum(n["w"] for n in ns) for _g, ns in self.lanes] + [1])
         for li, (g, ns) in enumerate(self.lanes):
             if not ns:

@@ -184,7 +184,8 @@ class Signal(Base):
     def rh(self, e, cw, board):
         x, tw_ = self.found_at(cw)
         tl = len(self.wrapped(None, e["title"], 15, tw_, 2, None, True))
-        return 24 + 20 * max(1, self.nlines(board, e, 13, cw - x + 70), tl) + (22 if tail(e) else 0)
+        # the finding measured at the width and the line cap it is painted with (imp-A-R5-01)
+        return 24 + 20 * max(1, self.nlines(board, e, 13, cw - x - 20, 3), tl) + (22 if tail(e) else 0)
 
     def decor(self, ink, board, W, H):
         t = ink.t
