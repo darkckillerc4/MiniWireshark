@@ -6902,7 +6902,6 @@ def u2_once(win):
                 fail(f"{tag}: 'Joined' stands beside a sentence that says it ({len(joins)} rows)")
         if st == "Root":
             win.set_beginner(True); win.goto("feed"); pump(500)
-            c = skin.ctx(win)
             said = n6_painted(win.tabs["feed"].tree)
             if qa.T("Connecting") not in said:
                 fail("Root Beginner feed: a connecting row has no kind word")
