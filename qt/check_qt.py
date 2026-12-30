@@ -6795,7 +6795,22 @@ def u2_words(win):
         fail("feed: no DHCP row was judged")
 
 
-U2_CHECKS = [u2_words]
+def u2_security(win):
+    """uxp-A-R5-01: a Beginner's finding to look at says what to do, and leads to the device where it is known."""
+    for beg in (True, False):
+        n4_look(win, "Signal / Voltage", "Light", [], beg); win.goto("security"); pump(900)
+        hot = [it for it in win.tabs["security"].text.pm.items if it.get("kind") == "card" and it["sev"] in ("warning", "danger")]
+        if not hot:
+            fail("security: the demo has no finding to judge")
+        for it in hot:
+            tag = f"security{' Beginner' if beg else ''}: {it['title']!r}"
+            if not any(x.startswith(qa.T("What to do:")) for x in it["body"]):
+                fail(f"{tag} gives no next step")
+            if "unencrypted" in it["key"].lower() and not it.get("device"):
+                fail(f"{tag} has no button to the device")
+
+
+U2_CHECKS = [u2_words, u2_security]
 
 
 def u2_checks(win):

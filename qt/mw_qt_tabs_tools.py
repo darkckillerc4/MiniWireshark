@@ -2806,7 +2806,7 @@ class SecurityView(QtTab):
         cards = cm().parse(shim.parts, bool(self.win.beginner_mode), self.win.style_name() == "Root")
         for d in cards:                 # M-250: a finding about a device this page knows gets a button to it
             if d["sev"] in ("warning", "danger"):
-                d["device"] = finding_device(self.model, d["raw"])
+                d["device"] = finding_device(self.model, d.get("key", d["raw"]))
         never = self.win.data_mode == "idle" and self.win.last_reading_age() is None
         if never:                       # nothing was ever read: no verdict about it (M-277)
             cards = []

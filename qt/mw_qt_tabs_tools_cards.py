@@ -87,6 +87,7 @@ def plain_titles(secs):
     (uns-C-R4-06), and a warning titled "Other ..." points at nothing (usr-beg-R4-06)."""
     out = []
     for title, lines in secs:
+        key = title                                     # the core's own title: the next step and the device go by it
         heads = [i for i, (_x, ts) in enumerate(lines) if "fold_h" in ts]
         if title in ("Nothing to report", T("Nothing to report")) and heads:
             title = lines[heads[0]][0].strip()          # the card says one check (a Beginner's card has room for one)
@@ -96,7 +97,7 @@ def plain_titles(secs):
         elif title in ("Other unencrypted protocols", T("Other unencrypted protocols")) and \
                 sev_of({t for _x, ts in lines for t in ts}) in ("warning", "danger"):
             title = "A device sent data without encryption"
-        out.append([title, lines])
+        out.append([title, lines, key])
     return out
 
 
@@ -113,7 +114,7 @@ def parse(parts, beginner, marked=False):
             cur[1].append((text, tags))
     cards = []
     intro = {"What is this?", T("What is this?").strip()}     # the core writes its titles translated
-    for title, lines in (plain_titles(secs) if beginner else secs):
+    for title, lines, key in (plain_titles(secs) if beginner else [(t_, ln, t_) for t_, ln in secs]):
         if title in intro:
             continue
         tags = {t for _x, ts in lines for t in ts}
@@ -134,12 +135,12 @@ def parse(parts, beginner, marked=False):
             body.insert(0, gloss[:1].upper() + gloss[1:] + ".")
         if beginner:
             body = body[:1]
-        nxt = next((v for k, v in NEXT.items() if title in (k, T(k))), None)     # the core writes its titles translated
+        nxt = next((v for k, v in NEXT.items() if key in (k, T(k))), None)       # the core writes its titles translated
         if sev in ("warning", "danger") and nxt:       # a finding to look at says what to do about it (M-266)
             body.append(T("What to do:") + " " + T(nxt))
         if beginner and marked:                              # colour alone said which card was which (uxp-C-R4-03)
             ti = "%s: %s" % (ti, word(sev).lower())      # plain words, no terminal brackets
-        cards.append(dict(kind="card", title=ti, raw=title, sev=sev, lead=lead,
+        cards.append(dict(kind="card", title=ti, raw=title, key=key, sev=sev, lead=lead,
                           body=body, a11y=qa.labelled(ti, f"{word(sev)}. {lead}"),
                           tip=" ".join([lead] + body)))
     cards.sort(key=lambda d: RANK[d["sev"]])
