@@ -2228,10 +2228,11 @@ def studio(p, D, t, dark, st, w, h):
     if not narrow and len(D.devices) <= 8 and cy0 + 34 + 28 * len(D.devices) <= hv - 6:      # all of them fit: no "1 more" over blank desk (fed-A-R3-01)
         nrows = max(nrows, len(D.devices))
     pitch = max(28, min(52, int((h - cy0 - 120) // max(nrows, 1)))) if tall else 28
+    rt = 28 if narrow and cy0 + 34 + nrows * 28 + 19 > hv else 34      # no room for one row fewer: the rows move up under the heading, the "more" line stays whole
     longest = max((tw_(d["name"], font(st, T14), raw=True) for d in devs[:nrows]), default=0) + 14
     nw_ = 220 if not narrow else max(130, min(220, longest)); bx = m + nw_; bw = w - 2 * m - nw_ - 110      # the names whole, the bar takes the rest (lang-R2-07)
     for i, d in enumerate(devs[:nrows]):
-        yy = cy0 + 34 + i * pitch; rec((m, yy - 2, w - 2 * m, 26), True)      # a row starts at its own text: the fold's cut line never slices the row above
+        yy = cy0 + rt + i * pitch; rec((m, yy - 2, w - 2 * m, 26), True)      # a row starts at its own text: the fold's cut line never slices the row above
         if i: hline(p, m, w - m, yy + 9 - pitch / 2 - 1, t["border"], 1)
         text(p, m, yy, fit(d["name"], font(st, T14), nw_ - 12), font(st, T14), t["text"], raw=True)
         fr = (d["up"] + d["down"]) / vmax; segs = 36; sw_ = bw / segs; lit = segs * fr
@@ -2242,7 +2243,7 @@ def studio(p, D, t, dark, st, w, h):
                 box(p, (bx + s * sw_, yy + 4, max(2.0, (sw_ - 3) * min(1.0, lit - s)), 10), t["accent"] if i == 0 else C(t["text"], .45), radius=1)
         if idle: p.restore()
         text(p, bx + bw + 14, yy, fmt_size(d["up"] + d["down"]), num_font(st, T14), t["muted"], raw=True)
-    more_line(p, m, cy0 + 34 + min(nrows, len(devs)) * pitch + 4, nrows, D, st, t)
+    more_line(p, m, cy0 + rt + min(nrows, len(devs)) * pitch + 4, nrows, D, st, t)
 
 
 def need_studio(w):
