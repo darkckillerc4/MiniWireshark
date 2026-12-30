@@ -8293,7 +8293,19 @@ def t1_sort_within(win):
         mw.set_locale(was)
 
 
-T1_CHECKS = [t1_sort_within]
+def t1_country_lookup(win):
+    """uxp-B-R4-01: the switch is called a country lookup in French and Spanish, not "online country"."""
+    was = mw.CURRENT_LOCALE
+    try:
+        for lang, want in (("en", "country lookup"), ("fr", "Recherche de pays"), ("es", "Búsqueda de país")):
+            mw.set_locale(lang)
+            if qa.T("country lookup") != want:
+                fail(f"{lang}: the country lookup switch reads {qa.T('country lookup')!r}")
+    finally:
+        mw.set_locale(was)
+
+
+T1_CHECKS = [t1_sort_within, t1_country_lookup]
 
 
 def t1_checks(win):

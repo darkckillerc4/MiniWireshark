@@ -36721,7 +36721,7 @@ left ¦ parti ¦ ausentes
 expired ¦ expiré ¦ caducados
 handled ¦ traitées ¦ tratadas
 lookups ¦ recherches ¦ búsquedas
-country lookup ¦ pays en ligne ¦ país en línea
+country lookup ¦ Recherche de pays ¦ Búsqueda de país
 pause ¦ pause ¦ pausa
 chatter ¦ bavardage ¦ ruido de fondo
 follow ¦ suivre ¦ seguir
