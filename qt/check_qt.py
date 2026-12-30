@@ -2229,7 +2229,7 @@ def empty_art_checks(win):
             for lbl in (es.title, es.body):
                 if lbl.height() < lbl.heightForWidth(lbl.width()):
                     fail(f"{name}/{theme}: empty state text cut at {wide}x{tall}: {lbl.text()[:30]!r}")
-            if es.title.geometry().intersects(es.body.geometry()) or es.body.geometry().intersects(es.button.geometry()) \
+            if es.title.geometry().intersects(es.body.geometry()) or (es.button.isVisibleTo(es) and es.body.geometry().intersects(es.button.geometry())) \
                     or (es.art.height() and es.art.geometry().intersects(es.title.geometry())):
                 fail(f"{name}/{theme}: empty state parts overlap at {wide}x{tall}")
         holder.hide(); holder.deleteLater()
