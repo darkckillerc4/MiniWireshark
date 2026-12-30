@@ -724,7 +724,10 @@ class TimelineView(QtTab):
         if str(e["kind"]).lower() == "alert" and sev == "INFO":      # "device joined": an info tone, never a red Alert
             typ = T("Joined") if "joined" in str(e.get("text", "")).lower() else T("Notice")
         beg = self.win.beginner_mode
-        said = beg and ("joined" in str(e.get("text", "")).lower() or str(e["kind"]).lower().startswith("dhcp"))     # the sentence says it: no "Joined:" (usr-beg-22)
+        joined = "joined" in str(e.get("text", "")).lower()
+        if joined and str(e["kind"]).lower() == "new device":
+            typ = T("Joined")                                    # one word for one thing, as the alert has it (uxp-A-R5-05)
+        said = joined or beg and str(e["kind"]).lower().startswith("dhcp")     # the sentence says it: no "Joined:" (usr-beg-22)
         if beg and str(e["kind"]).lower().startswith("dhcp"):
             typ = T("Address given")                                  # not the protocol's own "DHCP lease"
         when = m.fmt_clock(e["when"], with_date=old)

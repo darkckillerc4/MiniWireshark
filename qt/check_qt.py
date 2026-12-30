@@ -6884,7 +6884,31 @@ def u2_packets(win):
         fail("packets, Root 1024: the fields' hint is missing or cut")
 
 
-U2_CHECKS = [u2_words, u2_security, u2_timeline, u2_kind_column, u2_packets]
+def u2_once(win):
+    """usr-beg-22, uns-C-R5-08/11: a Timeline row says its kind once; Root's Beginner kinds are words in one column."""
+    import mw_qt_tabs_tools_skin as skin
+    for st, th in (("Atlas", "Light"), ("Fiber", "Dark"), ("Studio", "Dark"), ("Sleek", "Light"), ("Root", "Dark"), ("Phosphor", "Dark")):
+        for beg in (False, True):
+            n4_look(win, st, th, [], beg); win.resize(1440, 900); win.goto("timeline"); pump(700)
+            said = [str(x) for x in n6_painted(win.tabs["timeline"].tree)]
+            tag = f"{st}/timeline{' Beginner' if beg else ''}"
+            for x in said:
+                low = x.lower()
+                for word in (qa.T("Alert"), qa.T("Joined"), qa.T("Website")):
+                    if low.startswith(word.lower()) and low.count(word.lower()) > 1:
+                        fail(f"{tag}: {x!r}")
+            joins = [i for i in win.tabs["timeline"].tree.pm.items if "joined" in i["text_do"].lower()]
+            if qa.T("Joined") in said or qa.T("Joined") + ":" in said:
+                fail(f"{tag}: 'Joined' stands beside a sentence that says it ({len(joins)} rows)")
+        if st == "Root":
+            win.set_beginner(True); win.goto("feed"); pump(500)
+            c = skin.ctx(win)
+            said = n6_painted(win.tabs["feed"].tree)
+            if qa.T("Connecting") not in said:
+                fail("Root Beginner feed: a connecting row has no kind word")
+
+
+U2_CHECKS = [u2_once, u2_words, u2_security, u2_timeline, u2_kind_column, u2_packets]
 
 
 def u2_checks(win):

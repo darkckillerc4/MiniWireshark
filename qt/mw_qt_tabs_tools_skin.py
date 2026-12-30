@@ -190,7 +190,16 @@ def type_word(c, it):
     """The Type beside a Kind column; a Beginner's Timeline drops one that only says the Kind again (M-146)."""
     again = c.beg and ("ev" in it and it["who"].casefold() == kind_word(it["tag"]).casefold() or website_row(it)
                        or bool(it["who"]) and it["who"].casefold() in str(it.get("text_do", "")).casefold() and "ev" in it)
-    return "" if again or c.beg and it.get("said") else it["who"]
+    return "" if again or it.get("said") else it["who"]
+
+
+def once(c, it):
+    """The type to print before a sentence, in any mode: nothing when the sentence, or the kind beside it, says it
+    already (usr-beg-22, uns-C-R5-11)."""
+    who = type_word(c, it)
+    if "ev" in it and who and (who.casefold() == kind_word(it["tag"]).casefold() or who.casefold() in it["text_do"].casefold()):
+        return ""
+    return who
 
 
 def clock_secs(s):
@@ -464,7 +473,7 @@ def f_sleek(c, p, r, it, sel, hov, row, rail=False):
     x = cx + 26
     right = text_right(r, it) - 20
     if rail:
-        w = tx(c, p, x, cy, it["who"], c.f(12, True), t["muted"], 130)
+        w = tx(c, p, x, cy, once(c, it), c.f(12, True), t["muted"], 130)
         x += max(110, w + 14)
         tx(c, p, x, cy, it["text_do"], c.f(14), t["text"], right - x)
     else:
@@ -513,7 +522,8 @@ def f_atlas(c, p, r, it, sel, hov, row):
     c.eng.hline(p, mx + 3, r.right() - 16, r.bottom() - 0.5, t["border"], 1,
                 dash=[1, 3])
     x = mx + 18
-    w1 = tx(c, p, x, cy, it["who"] + it.get("sep", ""), c.serif(15, True), t["text"], 200)
+    who = once(c, it) if "ev" in it else it["who"]
+    w1 = tx(c, p, x, cy, who + it.get("sep", ""), c.serif(15, True), t["text"], 200) if who else -8
     tx(c, p, x + w1 + 8, cy, it["text_do"], c.serif(15), t["text"],
        text_right(r, it) - x - w1 - 28)
 
@@ -582,8 +592,9 @@ def f_fiber(c, p, r, it, sel, hov, row):
     cr = QRectF(x, r.y() + 6, r.right() - x - 20, r.height() - 12)
     c.eng.box(p, cr, t["raised"] if (sel or hov) else t["surf"],
               col if sel else t["border"], 1.5 if sel else 1, radius=10)
-    w1 = tx(c, p, x + 14, cy, it["who"] + it.get("sep", ""), c.f(14, True),
-            t["text"], 200)
+    who = once(c, it) if "ev" in it else it["who"]
+    w1 = tx(c, p, x + 14, cy, who + it.get("sep", ""), c.f(14, True),
+            t["text"], 200) if who else -8
     tx(c, p, x + 14 + w1 + 8, cy, it["text_do"], c.f(14), t["text"],
        cr.width() - w1 - 38)
 
@@ -691,7 +702,8 @@ def f_studio(c, p, r, it, sel, hov, row, view):
     hr = QRectF(r.x() + 6, r.y() + 3, nw, r.height() - 6)
     c.eng.box(p, hr, t["raised"], t["border"], 1, radius=4)
     c.eng.box(p, QRectF(hr.x(), hr.y(), 5, hr.height()), it["kc"], radius=2)
-    tx(c, p, r.x() + 20, cy, it["who"], c.f(13, True), t["text"], nw - 22)
+    name = once(c, it) or lane_word(view, it["tag"]) if "ev" in it else it["who"]      # "Joined | X joined": the lane instead
+    tx(c, p, r.x() + 20, cy, name, c.f(13, True), t["text"], nw - 22)
     lane = QRectF(lx, r.y() + 3, lw, r.height() - 6)
     c.eng.box(p, lane, t["raised"] if (sel or hov) else t["surf"], t["accent"] if sel else t["border"], 2 if sel else 1, radius=3)
     frac = studio_frac(view, it)
@@ -759,10 +771,14 @@ def f_root(c, p, r, it, sel, hov, row):
         dim = t["muted"]
     x = r.x() + 8
     x += tx(c, p, x, cy, it["when"], f, dim) + 10
-    code = beg_kind(it["tag"]) if c.beg else "[%s]" % KIND_CODE.get(it["tag"], "GEN").lower()
-    if code:
-        x += tx(c, p, x, cy, code, c.mono(13, True), fg if sel else it["kc"]) + 10
-    who = type_word(c, it)
+    if c.beg:                   # one column of plain words, "Connecting" and "Website" as the others say (uns-C-R5-08)
+        bold = c.mono(13, True)
+        col = max(twid(T(w), bold) for w in list(KIND_WORD.values()) + ["Connecting", "Website"])
+        tx(c, p, x, cy, kind_of(c, it), bold, fg if sel else it["kc"], col + 4)
+        x += col + 12
+    else:
+        x += tx(c, p, x, cy, "[%s]" % KIND_CODE.get(it["tag"], "GEN").lower(), c.mono(13, True), fg if sel else it["kc"]) + 10
+    who = once(c, it) if "ev" in it else type_word(c, it)
     mark = ":" if "ev" in it else it.get("sep", "")          # no colon between a subject and its verb (lang-05)
     w1 = tx(c, p, x, cy, (qa.labelled(who) if mark == ":" else who + mark), c.mono(13, True), fg, 220) if who else -8
     tx(c, p, x + w1 + 8, cy, it["text_do"], f, fg, text_right(r, it) - x - w1 - 24)
@@ -782,7 +798,9 @@ def f_phosphor(c, p, r, it, sel, hov, row):
         kw = kind_of(c, it) if c.beg else kind_word(it["tag"])
         if kw:
             x += tx(c, p, x, cy, kw.upper(), c.mono(13, True), ac) + 12
-        tx(c, p, x, cy, beg_text(it) if c.beg else it["text"], f, t["text"], text_right(r, it) - x - 40)
+        who = once(c, it)
+        said = qa.labelled(who, it["text_do"]) if who and not website_row(it) else it["text_do"]
+        tx(c, p, x, cy, said, f, t["text"], text_right(r, it) - x - 40)
         return
     y1, y2 = r.y() + 13, r.y() + 32
     tx(c, p, r.x() + 10, y1, ">", c.mono(13, True), ac)
