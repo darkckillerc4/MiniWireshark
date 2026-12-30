@@ -1730,6 +1730,9 @@ def _gauge(p, cx, cy, r, frac, label, value, unit, st, t, peak=None, col=None, t
 
 
 def scope(p, D, t, dark, st, w, h):
+    if STATE.get("beginner"):      # usr-beg-R5-02: a Beginner's dial (and its trace) reaches the busiest second: nothing is "off scale"
+        D.top = max(D.top, nice_top(max(D.max, 1)))
+    peak_word = T_("Busiest: %s") if STATE.get("beginner") else T_("peak %s")
     m = _gm(w); narrow = w < 1100; mono = lambda px, b=False: font(st, px, b, role="mono")
     y = m
     status_mark(p, m + 6, y + 12, 14, st, D.level, t, tone_of(D, t))
@@ -1787,7 +1790,7 @@ def scope(p, D, t, dark, st, w, h):
                 lab = "Traffic"      # "Trafic comparé à d'habitude  Habituel" is wider than its column: the value says the comparison
             nw_ = text(p, x0, iy, T_(lab), font(st, T12, True, role="mono"), cl, raw=True)
             vw_ = text(p, x0 + nw_ + 10, iy - 2, "%s %s" % (v_, u_), num_font(st, T14, True, role="mono"), t["text"], raw=True)
-            peak_ = T_("peak %s") % fmt_rate(D.max) + (", " + T_("off scale") if D.max > mx else "") if k == 0 and D.max else ""      # never pinned past the bar's end unmarked
+            peak_ = peak_word % fmt_rate(D.max) + (", " + T_("off scale") if D.max > mx else "") if k == 0 and D.max else ""      # never pinned past the bar's end unmarked
             if peak_ and nw_ + 10 + vw_ + 8 + tw_(peak_, font(st, FLOOR, role="mono"), True) <= cw_ - 20:      # at the far end of the download bar, when it fits there
                 text(p, x0 + cw_ - 20, iy, peak_, font(st, FLOOR, role="mono"), t["muted"], "r", raw=True)
                 peak_ = ""
@@ -1811,7 +1814,7 @@ def scope(p, D, t, dark, st, w, h):
             pk = val
         frac_ = val / mx if mx else 0
         mark_ = min(pk / mx, 1) if pk else None
-        said_ = (T_("peak %s") % fmt_rate(D.max) + (", " + T_("off scale") if D.max > mx else "")) if k == 0 and D.max else None
+        said_ = (peak_word % fmt_rate(D.max) + (", " + T_("off scale") if D.max > mx else "")) if k == 0 and D.max else None
         if k == 2 and STATE.get("beginner"):      # against the usual, which is the middle of this dial
             frac_, mark_, said_ = pk_level(D), .5, T_("usual")
         _gauge(p, ix + off_ + cw_ / 2, iy + gr + 24, gr if k == 0 else gr / lead, 0 if idle else frac_, T_(lab), v_, u_, st, t, peak=mark_, col=t["s1"] if k == 0 else t["s2"] if k == 1 else t["text"],
@@ -1825,14 +1828,17 @@ def scope(p, D, t, dark, st, w, h):
     # trace strip: kept small, the graticule is the point
     rem = inner.y() + ih - iy
     show_dev = not wide_short
+    named2 = False      # the short form: two names and the count of the rest, over a lower trace
     if narrow and vh_:
         show_dev = rem - 26 - 56 >= (140 if short else 96)          # the three busiest devices only when the trace keeps a decent height
-        th = max(70, rem - 30 - (56 if show_dev else 0))
+        if not show_dev and len(D.devices) > 2 and rem - 30 - 46 >= 56:      # the first screen names who is using the network (round 11)
+            show_dev = named2 = True
+        th = max(56 if named2 else 70, rem - 30 - ((46 if named2 else 74 if len(D.devices) > 3 else 56) if show_dev else 0))
     else:
-        th = max(100 if wide_short else 110, ih - (iy - inner.y()) - (100 if show_dev else 26)) if not narrow else 100
+        th = max(100 if wide_short else 110, ih - (iy - inner.y()) - (118 if show_dev else 26)) if not narrow else 100
     over_ = (iy + th + 24) - (inner.y() + ih)      # the caption line under the chart must sit inside the frame (fr is longer)
     if over_ > 0:
-        th = max(80, th - over_)
+        th = max(56 if named2 else 80, th - over_)
     box(p, (ix, iy, iw, th), t["screen"], t["border"], 1)
     for i in range(1, 10): vline(p, ix + iw * i / 10, iy, iy + th, t["text"], 1, .30, [1, 4])
     hline(p, ix, ix + iw, iy + th / 2, t["text"], 1, .45); vline(p, ix + iw / 2, iy, iy + th, t["text"], 1, .45)
@@ -1877,7 +1883,13 @@ def scope(p, D, t, dark, st, w, h):
     # busiest devices in three columns
     ly = iy + th + 34
     cwid = iw / 3
-    for i, d in enumerate(D.busy()[:3] if show_dev else []):
+    shown = D.busy()[:2 if named2 else 3] if show_dev else []
+    if named2:      # the third column counts the rest
+        more_line(p, ix + 2 * cwid, ly, 2, D, st, t)
+    elif show_dev and len(D.devices) > len(shown):      # said what these names are (uns-B-R5-06)
+        text(p, ix, ly, T_("Busiest devices (%d of %d)") % (len(shown), len(D.devices)), font(st, FLOOR, role="mono"), t["muted"], raw=True)
+        ly += 18
+    for i, d in enumerate(shown):
         x0 = ix + i * cwid
         text(p, x0, ly, fit(d["name"], mono(T14, True), cwid - 24), mono(T14, True), t["text"], raw=True)
         text(p, x0, ly + 20, "  ·  ".join(filter(None, (fmt_size(d["up"] + d["down"]), _sub_word(d), T_("New") if d.get("unnamed") else ""))),      # the figure under its own name
@@ -2052,9 +2064,31 @@ def _blueprint(p, D, t, dark, st, w, h):
     top = yy + 10
     # plot, title block, schedule band
     band_h = 40 + 3 * 28 + 16 if not narrow else 0
+    short = narrow and 0 < (STATE.get("vh") or 0) < 600
+    cells = (("Download now", fmt_rate(D.now_down)), ("Upload now", fmt_rate(D.now_up)), ("Devices", str(len(D.devices))), ("Busiest second", fmt_rate(D.max)))
+    if short:
+        # fed-B-R5-02: a short window answers first: the speeds and who is using the network, then the drawing
+        box(p, (ix, top, iw, 48), t["bg"], ink, 2)
+        for k_, (lab, val) in enumerate(cells):
+            x = ix + iw * k_ / 4
+            if k_: vline(p, x, top, top + 48, ink)
+            text(p, x + 14, top + 5, lab, font(st, T12), t["muted"]); text(p, x + 14, top + 23, val, num_font(st, 14, True, role="mono"), ink, raw=True)
+        rec((ix, top, iw, 48), True)
+        by_ = top + 56
+        label(ix, by_, "Devices", head)
+        devs = D.busy()[:2]
+        cw_ = (iw - 16) / 2
+        for k_, d in enumerate(devs):
+            x = ix + k_ * (cw_ + 16)
+            box(p, (x, by_ + 26, cw_, 30), t["bg"], ink, 1)
+            text(p, x + 12, by_ + 32, fit(d["name"], body, cw_ - 130), body, ink, raw=True)
+            text(p, x + cw_ - 16, by_ + 32, fmt_size(d["up"] + d["down"]), num_font(st, T14, role="mono"), ink, "r", raw=True)
+        more_line(p, ix, by_ + 62, len(devs), D, st, t)
+        rec((ix, by_ - 4, iw, 84), True)
+        top = by_ + 86
     if narrow:
         gx, gw = ix + 70, iw - 90; gy = top + 40
-        gh = 132 if 0 < (STATE.get("vh") or 0) < 600 else 220      # a short window: the title block stays in the first view
+        gh = 132 if short else 220
     else:
         gw = int(iw * .60); gx = ix + 70; gy = top + 40
         vh_ = STATE.get("vh") or 0
@@ -2092,6 +2126,9 @@ def _blueprint(p, D, t, dark, st, w, h):
     for ax, sg in ((gx, 1), (gx + gw - 70, -1)):
         a = QPainterPath(); a.moveTo(ax, dy); a.lineTo(ax + 10 * sg, dy - 4); a.lineTo(ax + 10 * sg, dy + 4); a.closeSubpath(); p.fillPath(a, C(ink))
     label(gx + (gw - 70) / 2, dy - 10, fmt_duration(D.axis_s), mono, ink, "c")
+    if short:
+        text(p, sx0 + sw0 - 6, sy0 + sh0 + 8, D.folio or "", mono, t["muted"], "r", raw=True)
+        return
     # title block
     if narrow:
         tx, ty, tw_b, th_b = ix, dy + 42, iw, 100
@@ -2100,9 +2137,8 @@ def _blueprint(p, D, t, dark, st, w, h):
     box(p, (tx, ty, tw_b, th_b), t["bg"], ink, 2)
     if narrow: rec((ix, top - 4, iw, dy + 36 - top), True); rec((tx, ty - 6, tw_b, th_b + 6), True)      # the plot, then the title block
     half = tw_b / 2; hline(p, tx, tx + tw_b, ty + th_b / 2, ink); vline(p, tx + half, ty, ty + th_b, ink)
-    cells = (("Download now", fmt_rate(D.now_down), tx + 14, ty + 8), ("Upload now", fmt_rate(D.now_up), tx + half + 14, ty + 8),
-             ("Devices", str(len(D.devices)), tx + 14, ty + th_b / 2 + 8), ("Busiest second", fmt_rate(D.max), tx + half + 14, ty + th_b / 2 + 8))
-    for lab, val, x, y_ in cells:
+    at_ = ((tx + 14, ty + 8), (tx + half + 14, ty + 8), (tx + 14, ty + th_b / 2 + 8), (tx + half + 14, ty + th_b / 2 + 8))
+    for (lab, val), (x, y_) in zip(cells, at_):
         text(p, x, y_, lab, font(st, T12), t["muted"]); text(p, x, y_ + 18, val, num_font(st, 18 if not narrow else 14, True, role="mono"), ink, raw=True)
     if not narrow:
         py_ = ty + th_b + 16
@@ -2202,6 +2238,8 @@ def studio(p, D, t, dark, st, w, h):
         lev[k] = cur; return cur
     hi = nice(max(D.max, D.up_peak, 1000))
     pos = lambda b: max(0.0, min(1.0, math.log10(max(b, 100) / 100.0) / math.log10(max(hi / 100.0, 10))))
+    if STATE.get("beginner"):      # imp-B-R5-04: a Beginner reads a dial as linear, so it is one (the top holds the busiest second)
+        pos = lambda b: max(0.0, min(1.0, b / float(hi)))
     tall = not narrow and (STATE.get("vh") or 0) >= 1000      # 2560x1440: a taller desk, bigger needles, wider rows
     ph = (380 if tall else 260) if not narrow else 190
     bridge = (m, y, w - 2 * m, ph)
@@ -2458,7 +2496,7 @@ def root(p, D, t, dark, st, w, h):
     if D.warn and D.head_n <= 1 and tw_(L_(line, D.warn[0]["text"]), hf, True) <= R_ - mx_ - 24:
         line = L_(line, D.warn[0]["text"])
     elif D.warn or (D.level in ("warn", "danger") and D.detail()):
-        items = wrap(D.detail(), f, cwid - 24 - 3 * ch, 1 if short else 2)
+        items = wrap(D.detail(), f, cwid - 24 - 3 * ch, 2)      # whole: a finding cut with "…" hides what it is (sizes-R5-07)
     nshow = len(line) if reduced_motion() else min(len(line), int(elt / min(.025, .5 / max(len(line), 1))))   # typed in half a second at most
     text(p, L, TOP - 4, mark_, hf, mcol, raw=True)
     text(p, mx_, TOP - 4, fit(line[:nshow], hf, R_ - mx_ - 24) + (cursor if nshow >= len(line) and not D.warn else ""), hf, ink, raw=True)      # no blinking caret on a headline that names a problem
@@ -2502,7 +2540,14 @@ def root(p, D, t, dark, st, w, h):
     if narrow:
         fl = cwid; hb = 200
         ha = _root_ha(PY)
-        tr_ = (L, PY, cwid, ha); dv = (L, PY + ha + gap, cwid, 240); ev = (L, PY + ha + 240 + 2 * gap, cwid, 200); pr_ = (L, PY + ha + 440 + 3 * gap, cwid, 220)
+        dh = 240
+        vh_ = STATE.get("vh") or 0
+        if vh_ and PY + ha + gap + 112 > vh_ - 6:      # fed-C-R5-01: the first screen names who is using the network
+            for n_ in (3, 2):      # a shorter graph over the devices box, cut to the top three (or two) and its "more" line
+                if vh_ - 6 - PY - gap - (72 + 20 * n_) >= _ROOT_COMPACT:
+                    dh = 72 + 20 * n_; ha = vh_ - 6 - PY - gap - dh
+                    break
+        tr_ = (L, PY, cwid, ha); dv = (L, PY + ha + gap, cwid, dh); ev = (L, PY + ha + dh + 2 * gap, cwid, 200); pr_ = (L, PY + ha + dh + 200 + 3 * gap, cwid, 220)
     else:
         fl = int((cwid - gap) * .56)
         h_dn_, h_up_ = T_("Download").upper(), T_("Upload").upper()      # the devices box takes width from the graph before it cuts a name

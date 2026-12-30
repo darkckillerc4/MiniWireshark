@@ -8567,7 +8567,42 @@ def u1_idle_status(win):
         win.toggle_demo(); pump(1500)
 
 
-U1_CHECKS = [u1_empty_art, u1_certainty, u1_sentences]
+def u1_first_screen(win):
+    """fed-B-R5-02, fed-C-R5-01, sizes-R5-02 (ruled): at 1024x700 the first screen has the speeds, two device names and the
+    "more" line, in every look."""
+    for style, theme, *ux in LOOKS:
+        if not style:
+            continue
+        for beg in (True, False):
+            n5_look(win, style, theme, ux, beg, 1024, 700); win.goto("devices"); pump(100); win.goto("dash"); pump(700)
+            got = _n5_texts(win, style, theme, 1024, 700, beg)
+            seen_h = _n5_texts.vh
+            top = [t for t in got if t[2] + 12 <= seen_h]
+            names = {d for d in ("Alex-iPhone", "Living Room TV", "This computer", "Your router")
+                     if any(t[0].upper().endswith(mw.translate_text(d).upper()) for t in top)}
+            rest = [s_ for s_ in ("%d more on the Devices page", "%d more not shown")
+                    if any(t[0].endswith(mw.translate_text(s_).split("%d")[-1].strip()) for t in top)]
+            tag = f"{style}/{theme}/1024x700{'/beginner' if beg else ''} dash"
+            if len(names) < 2:
+                fail(f"{tag}: only {sorted(names)} named on the first screen ({seen_h} px)")
+            if not rest and style not in ("Fiber",):      # Fiber draws every device
+                fail(f"{tag}: no 'more' line on the first screen")
+    win.set_beginner(False)
+
+
+def u1_beginner_dials(win):
+    """imp-B-R5-04, usr-beg-R5-02: a Beginner's dial top holds the busiest second and nothing is "off scale"."""
+    for style, theme in (("Scope", "Dark"), ("Studio", "Dark")):
+        for w, h in ((1440, 900), (1024, 700)):
+            got = [t[0] for t in _n5_texts(win, style, theme, w, h, True)]
+            if any(mw.translate_text("off scale") in s for s in got):
+                fail(f"{style}/{w} (Beginner): a dial says 'off scale'")
+            if any(s.startswith(mw.translate_text("log scale, top %s").split("%")[0]) for s in got):
+                fail(f"{style}/{w} (Beginner): a log dial")
+    win.set_beginner(False)
+
+
+U1_CHECKS = [u1_first_screen, u1_beginner_dials, u1_empty_art, u1_certainty, u1_sentences]
 
 
 def u1_checks(win):

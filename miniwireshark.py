@@ -36397,6 +36397,7 @@ The Modern window could not be downloaded, so the classic window stays. Try agai
 BUSIEST SECOND ¦ SECONDE LA PLUS CHARGÉE ¦ PICO EN 1 S
 Bars are relative to the busiest. ¦ Les barres sont relatives à la plus grande. ¦ Las barras son relativas a la más grande.
 Busiest devices ¦ Appareils les plus actifs ¦ Dispositivos más activos
+Busiest devices (%d of %d) ¦ Appareils les plus actifs (%d sur %d) ¦ Dispositivos más activos (%d de %d)
 Busiest second ¦ Seconde la plus chargée ¦ Pico en 1 s
 No traffic recorded yet — start watching to see the chart. ¦ Aucun trafic enregistré pour l'instant : lancez la surveillance pour voir le graphique. ¦ Aún no hay tráfico registrado: empiece a observar para ver el gráfico.
 Click Start watching to see your network live, or turn on Demo Mode. ¦ Cliquez sur « Commencer à observer » pour voir votre réseau en direct, ou activez le mode démo. ¦ Pulse «Empezar a observar» para ver su red en directo, o active el modo demo.
@@ -36434,6 +36435,7 @@ linear scale, busiest = full ¦ échelle linéaire, le plus actif = plein ¦ esc
 no data before this ¦ pas de données avant ceci ¦ sin datos antes de esto
 no soundings yet ¦ aucun sondage pour l'instant ¦ aún no hay sondeos
 peak %s ¦ pic %s ¦ pico %s
+Busiest: %s ¦ Maximum : %s ¦ Máximo: %s
 same scale as download ¦ même échelle que la réception ¦ misma escala que la descarga
 top %s ¦ max. %s ¦ máx. %s
 x%.2f of download ¦ ×%.2f de la réception ¦ ×%.2f de la descarga
