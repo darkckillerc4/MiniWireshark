@@ -36387,6 +36387,11 @@ What's using the network ¦ Ce qui utilise le réseau ¦ Qué está usando la re
 active ¦ actif ¦ activo
 idle ¦ inactif ¦ inactivo
 last %d min ¦ %d dernières minutes ¦ últimos %d min
+One scale for both meters. % = share of all traffic. ¦ Même échelle pour les deux vu-mètres. % = part de tout le trafic. ¦ Misma escala para los dos medidores. % = parte de todo el tráfico.
+Full bar = busiest host (%s). ¦ Barre pleine = hôte le plus actif (%s). ¦ Barra llena = el equipo más activo (%s).
+%d websites, contacted %d times ¦ %d sites web, contactés %d fois ¦ %d sitios web, contactados %d veces
+%d devices, %s moved ¦ %d appareils, %s échangés ¦ %d dispositivos, %s movidos
+A name with no mark: a device we are sure about ¦ Un nom sans marque : un appareil dont nous sommes sûrs ¦ Un nombre sin marca: un dispositivo del que estamos seguros
 last %s ¦ sur %s ¦ últimos %s
 linear scale, busiest = full ¦ échelle linéaire, le plus actif = plein ¦ escala lineal, el más activo = lleno
 no data before this ¦ pas de données avant ceci ¦ sin datos antes de esto
