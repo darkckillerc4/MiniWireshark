@@ -209,10 +209,17 @@ class DetailCard(QtWidgets.QFrame):
         self.where.setText(T("More under Details.") if means or seen else ""); self.where.setVisible(means or seen)
 
     def least(self, width):
-        """An opened card at its smallest: the steps under their heading, and the buttons."""
+        """An opened card at its smallest: the first step under its heading (the rest scrolls), and the buttons."""
         m = self.lay.contentsMargins(); w = max(200, width - 4 - m.left() - m.right())
-        return self.h2.sizeHint().height() + self.steps.heightForWidth(w) + self.foot.heightForWidth(max(200, width - 4)) \
-            + self.where.fontMetrics().lineSpacing() + m.top() + m.bottom() + 24
+        return self.h2.sizeHint().height() + self.steps.fontMetrics().lineSpacing() + self.foot.heightForWidth(max(200, width - 4)) \
+            + m.top() + m.bottom() + 8      # "where" is in the foot
+
+    def stub(self):
+        """The least a compact sheet can be: title, severity, "What to do" and its first line, the buttons. The rest
+        of the steps scrolls, so the chosen row and every warning keep their room (sizes-R3-03, brutal-R4-01)."""
+        m = self.lay.contentsMargins(); w = max(200, self.width() - 4 - m.left() - m.right())
+        return m.top() + m.bottom() + self.parts["head"].layout().totalHeightForWidth(w) + max(0, self.lay.verticalSpacing()) \
+            + self.h2.sizeHint().height() + self.steps.fontMetrics().lineSpacing() + self.foot.heightForWidth(max(200, self.width() - 4)) + 14
 
     def uncompact(self, st):
         self.is_compact = False; self.where.hide()
@@ -853,7 +860,8 @@ class AlertsView(QtTab):
             avail = self.height() - max(self.bar.height(), self.body.y())
             # brutal-R3-04: as the page opens, every warning is on the first screen while the sheet's buttons still fit under
             # them; an alert the reader chose gets its room back, "What was seen" included (hal-B-R2-03)
-            floor = card.compact(self._rows.get(self.list.cur), False)      # the smallest sheet: title, steps, buttons
+            card.compact(self._rows.get(self.list.cur), False)      # the smallest sheet: title, first step, buttons
+            floor = card.stub()
             card.uncompact(st)
             for r_ in reversed([] if getattr(self, "_picked", False) else self.list.attention()):
                 if int(r_.bottom()) + 24 <= avail - floor:
@@ -867,7 +875,7 @@ class AlertsView(QtTab):
                     full = card.compact(self._rows.get(self.list.cur))
                     if full > most:
                         full = card.compact(self._rows.get(self.list.cur), False)
-                    full = max(full, most)
+                    full = max(most, card.stub()) if full > most else most
             self.list.setMinimumHeight(min(row, max(0, avail - max(56, full))))
             card.limit = avail - self.list.minimumHeight()      # fit_text never grows the sheet into the row
             card.setFixedHeight(max(56, full))

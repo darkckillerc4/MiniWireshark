@@ -7723,7 +7723,8 @@ def q3_health_idle(win):
                 fail(f"{style}/health: could not stage the idle page")
             elif not (v.start.isVisible() and v.demo.isVisible()):
                 fail(f"{style}/health: idle, and no Start watching and Try Demo Mode")
-            elif any(e.get("detail") for _r, e in v.list.cells if e["kind"] == "row"):
+            elif (lambda d: len(d) != len(set(d)))([e["detail"] for _r, e in v.list.cells if e["kind"] == "row" and e.get("detail")]):
+                # each row may say what it looks at (uns-A-R5-06); the one state is said in the head, not row by row
                 fail(f"{style}/health: idle, every row repeats why it was not checked")
         finally:
             win.ctl.data_mode = was; win.last_reading_age = age; v.reset(); v.refresh()
@@ -9020,7 +9021,7 @@ def u3_words(win):
             fail(f"{lang} Root/alerts: {card.lay.verticalSpacing()} px between the title, the rule and the next heading")
 
 
-U3_CHECKS = [u3_words, u3_map_fits, u3_columns, u3_signal, u3_alert_one_card, u3_heads, u3_alerts_sheet, u3_marks, u3_map, u3_hosts, u3_below, u3_small_lists, u3_swiss_ends, u3_root_devices, u3_health_before_start]
+U3_CHECKS = [u3_alerts_sheet, u3_heads, u3_marks, u3_map, u3_hosts, u3_below, u3_small_lists, u3_swiss_ends, u3_root_devices, u3_health_before_start, u3_alert_one_card, u3_signal, u3_columns, u3_map_fits, u3_words]
 
 
 def u3_checks(win):

@@ -505,7 +505,7 @@ def sleek_remote(p, r, d, i, vmax, sel, t, dark, st):
     fig, nf = e.fmt_size(total(d)), e.num_font(st, 15, True)
     fn = e.font(st, 15, True)
     put(p, x + 16, y + 14, d["name"], fn, t["text"], w=w - 32)          # the host whole
-    put(p, x + w - 16, y + 36, fig, nf, t["text"], "r")          # the figure in one place on every card (dvz-A-R5-05)
+    put(p, x + w - 16, y + 38, fig, nf, t["text"], "r")          # the figure in one place on every card (dvz-A-R5-05)
     sub = " · ".join(s for s in (d["ip"], sub_of(d, "remote")) if s and s != d["name"])
     put(p, x + 16, y + 38, sub, e.font(st, 12), t["muted"], w=w - 44 - tw(fig, nf))
     e.box(p, QRectF(x + 16, y + h - 16, w - 32, 3), t["border"], radius=1.5)
