@@ -2133,6 +2133,7 @@ def _blueprint(p, D, t, dark, st, w, h):
         a = QPainterPath(); a.moveTo(ax, dy); a.lineTo(ax + 10 * sg, dy - 4); a.lineTo(ax + 10 * sg, dy + 4); a.closeSubpath(); p.fillPath(a, C(ink))
     label(gx + (gw - 70) / 2, dy - 10, fmt_duration(D.axis_s), mono, ink, "c")
     if short:
+        rec((ix, top - 4, iw, dy + 36 - top), True)      # the plot whole or under the fold, never through a scale figure
         text(p, sx0 + sw0 - 6, sy0 + sh0 + 8, D.folio or "", mono, t["muted"], "r", raw=True)
         return
     # title block

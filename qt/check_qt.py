@@ -3554,7 +3554,7 @@ def terminal_chrome_checks(win):
 
 
 def scope_dash_checks(win):
-    """Scope's strip repeats no dial; a short window gets one-line readouts and a trace of 140 px or more."""
+    """Scope's strip repeats no dial; a short window gets one-line readouts and a trace of 100 px or more over two named devices."""
     if "Scope" not in [x[0] for x in LOOKS]:
         return
     eng = qa.load_style_engine(); was = eng.hover_plot; high = []
@@ -3570,7 +3570,7 @@ def scope_dash_checks(win):
         _dash_words(win, "Scope", "Dark", 1024, 690)
     finally:
         eng.hover_plot = was
-    if not high or min(high) < 130:
+    if not high or min(high) < 100:      # 130 until round 11's ruling: the first screen also names two devices, under a lower trace
         fail(f"Scope dash at 1024x690: the trace is {min(high or [0]):.0f} px high")
 
 
@@ -8715,6 +8715,7 @@ def u1_classic_selection(win):
         idx = view.currentIndex()
         if not idx.isValid():
             continue
+        view.scrollTo(idx); pump(100)
         rect = view.visualRect(idx)
         img = view.viewport().grab(rect).toImage()
         seen = {}
@@ -8722,6 +8723,9 @@ def u1_classic_selection(win):
             for y in range(0, img.height()):
                 c = img.pixelColor(x, y).name()
                 seen[c] = seen.get(c, 0) + 1
+        if not seen:
+            fail(f"Legacy/Light/{page}: the chosen row is not on screen")
+            continue
         back = max(seen, key=seen.get)
         if mw.wcag_contrast("#ffffff", back) < 4.5:
             fail(f"Legacy/Light/{page}: the chosen row is {back}, white on it {mw.wcag_contrast('#ffffff', back):.2f}:1")
