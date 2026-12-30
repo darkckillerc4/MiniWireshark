@@ -8431,7 +8431,34 @@ def t1_swiss_edge(win):
     win.set_beginner(False)
 
 
-T1_CHECKS = [t1_sort_within, t1_country_lookup, t1_health_head, t1_kind_case, t1_swiss_alert_mark, t1_swiss_edge]
+def t1_blueprint_axis(win):
+    """Blueprint Dashboard with minutes of traffic behind it (the demo after a while, so the axis starts at -270s or -300s):
+    nothing crosses a label of the time axis."""
+    eng = qa.load_style_engine()
+    real = eng.data_from_model
+
+    span = [300]
+
+    def minutes(*a, **k):
+        d = real(*a, **k)
+        for name in ("bytes_down", "bytes_up", "packets"):
+            s = list(d[name][-20:]) or [0]
+            d[name] = (s * 300)[-span[0]:]
+        return d
+    eng.data_from_model = minutes
+    try:
+        for beg in (True, False):
+            n4_look(win, "Blueprint", "Light", [], beg)
+            for w, h in ((1440, 900), (1024, 700)):
+                for span[0] in (220, 300):
+                    win.resize(w, h); win.goto("devices"); pump(100); win.goto("dash"); pump(700); win.resize(w, h); pump(400)
+                    overlap_checks(win, f"Blueprint/{w}x{h}{'/beginner' if beg else ''}/{span[0]} s", "dash")
+    finally:
+        eng.data_from_model = real
+        win.set_beginner(False)
+
+
+T1_CHECKS = [t1_sort_within, t1_country_lookup, t1_health_head, t1_kind_case, t1_swiss_alert_mark, t1_swiss_edge, t1_blueprint_axis]
 
 
 def t1_checks(win):
