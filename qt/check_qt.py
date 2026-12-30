@@ -8852,14 +8852,12 @@ def u3_heads(win):
                 finally:
                     L.put = put
                     it.setData(was, devs.ROW)
-                rows = {}
+                at = set()
                 for i in range(v.items.rowCount()):
                     r = v.list.visualRect(v.items.index(i, 0))
-                    for y, w_ in said:
-                        if r.y() <= y < r.y() + r.height() and w_[-1:] in ("B", "o"):
-                            rows[i] = y - r.y()
-                if len(set(rows.values())) > 1:
-                    fail(f"{lang} Sleek/remote: the cards' figures stand at {sorted(set(rows.values()))}")
+                    at |= {y - r.y() for y, w_ in said if r.y() <= y < r.y() + r.height() and w_[-1:] in ("B", "o")}
+                if len(at) != 1:
+                    fail(f"{lang} Sleek/remote: the cards' figures stand at {sorted(at)}")
 
 
 U3_CHECKS = [u3_heads, u3_alerts_sheet, u3_marks, u3_map, u3_hosts, u3_below, u3_small_lists, u3_swiss_ends, u3_root_devices, u3_health_before_start]
