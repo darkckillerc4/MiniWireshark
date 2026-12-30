@@ -1226,7 +1226,7 @@ def _empty_art(p, cx, top, style, t):
             p.setPen(pen(t["muted"], 1.5)); p.drawEllipse(QPointF(cx + dx, top + 32 + dy), 4, 4)
         p.setBrush(C(t["surf"])); p.setPen(pen(t["muted"], 2)); p.drawEllipse(hub, 11, 11)
     elif style == "Studio":         # a level meter: two rows of lamps in a bezel over its scale, the first few lit
-        box(p, (cx - 176, top, 352, 66), t["surf"], t["border"], 1, radius=4)
+        box(p, (cx - 176, top, 352, 63), t["surf"], t["border"], 1, radius=4)
         for row in range(2):      # no "L"/"R": nothing in a network is left or right (hal-B-R3-03)
             y = top + 10 + row * 18
             for k in range(28):      # filled, never outlines: hollow 9 x 18 boxes read as a font that failed
