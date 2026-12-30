@@ -8777,7 +8777,28 @@ def u1_one_row_search(win):
     win.set_beginner(False)
 
 
-U1_CHECKS = [u1_one_row_search, u1_classic_devices, u1_classic_selection, u1_loader_holds, u1_bar_reason, u1_small_window, u1_first_frame, u1_no_orphan_head, u1_first_screen, u1_beginner_dials, u1_empty_art, u1_certainty, u1_sentences]
+def u1_root_min_head(win):
+    """sizes-R5-02: Root at 880x560 with a two-line head (several findings) keeps its graph on the first screen."""
+    was = mw.CURRENT_LOCALE
+    eng = qa.load_style_engine()
+    detail, status = eng.Data.detail, eng.Data.status
+    long = "This computer offers remote access (SSH) · Brother HL-L2350DW used an unencrypted protocol (FTP) · Your Wi-Fi signal is weak"
+
+    def warned(d):
+        d.level, d.warn = "warn", [{"text": long}] * 3
+        return "3 things to check"
+    eng.Data.status = warned
+    eng.Data.detail = lambda d: long
+    try:
+        got = _n5_texts(win, "Root", "Dark", 880, 560, False)
+        ys = [t[2] for t in got if len(t[0]) > 3 and all("\u2800" <= c <= "\u28ff" for c in t[0])]
+        if not ys or max(ys) + 17 > _n5_texts.vh:
+            fail(f"Root/880x560: the graph is under the fold ({max(ys or [0]):.0f} of {_n5_texts.vh})")
+    finally:
+        eng.Data.detail, eng.Data.status = detail, status
+
+
+U1_CHECKS = [u1_root_min_head, u1_one_row_search, u1_classic_devices, u1_classic_selection, u1_loader_holds, u1_bar_reason, u1_small_window, u1_first_frame, u1_no_orphan_head, u1_first_screen, u1_beginner_dials, u1_empty_art, u1_certainty, u1_sentences]
 
 
 def u1_checks(win):

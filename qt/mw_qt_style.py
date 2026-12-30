@@ -2545,7 +2545,10 @@ def root(p, D, t, dark, st, w, h):
     cnt_line = ("%d %s, %d %s   %s" % (len(D.devices), T_("devices"), act, D.act_word(), D.things_txt())) if beg else \
         ("%d %s, %d %s   %s %s   %s %s" % (len(D.devices), T_("devices"), act, D.act_word(), T_("alerts"), D.alert_txt,
                                           T_("window"), fmt_duration(D.axis_s)))      # the scale: on the meter and the axis, not a third time
-    text(p, L, sy2, cnt_line + ("" if D.live else "   [" + D.stale + "]"), f, dim, raw=True)
+    if short and (STATE.get("vh") or 0) - 6 - (sy2 + 28) < _ROOT_COMPACT:
+        sy2 -= 20      # the minimum window under a two-line head: the count line gives way, or the graph leaves the screen
+    else:
+        text(p, L, sy2, cnt_line + ("" if D.live else "   [" + D.stale + "]"), f, dim, raw=True)
     hline(p, L, R_, sy2 + (21 if short else 24), t["border"], 1, dash=[2, 3])
     PY = sy2 + (28 if short else 36)
     foot = 56 if narrow else 22      # wide: the panels run down to the buttons, no empty band above them

@@ -3036,7 +3036,7 @@ class Window(QtWidgets.QMainWindow):
         one = self._merged_row()
         self._chrome_level = 0
         for one in ((True, False) if one else (False,)):
-            for level in range(5):
+            for level in range(3 if one else 5):      # "What's this?" takes a second row before it folds
                 self._chrome_level = level
                 self._fit_header()
                 self._fit_controls()
@@ -3066,6 +3066,17 @@ class Window(QtWidgets.QMainWindow):
         hl.activate()
         return max(hl.minimumSize().width(), self._one_row_need(one))
 
+    def _search_need(self):
+        """What the header keeps for Search: its whole hint from 1280 up (see _fit_placeholder), else SEARCH_MIN."""
+        if self.width() < 1280:
+            return self.SEARCH_MIN
+        self.search.ensurePolished()
+        return self.search.fontMetrics().horizontalAdvance(T("Search devices, sites, alerts")) + 52
+
+    def _bar_gap(self, one):
+        """Between the capture controls and Export; the one row under 1600 px has no air to spare."""
+        return 8 if one and self.width() < 1600 else 24
+
     def _one_row_need(self, one=True):
         """The width of the header (and, in the one row, the controls),
         every shown name whole."""
@@ -3081,12 +3092,12 @@ class Window(QtWidgets.QMainWindow):
                     w is self.hdr_subtitle:
                 continue
             w.ensurePolished()
-            ws.append(self.SEARCH_MIN if w is self.search else
+            ws.append(self._search_need() if w is self.search else
                       w.sizeHint().width())
         if one:
             self.session_box.ensurePolished()
             ws.append(self.session_box.sizeHint().width())
-            ws.append(self.cap_flow.line_width() + 24)
+            ws.append(self.cap_flow.line_width() + self._bar_gap(one))
         m = hl.contentsMargins()
         return sum(ws) + (len(ws) - 1) * hl.spacing() + m.left() + m.right()
 
@@ -3109,21 +3120,21 @@ class Window(QtWidgets.QMainWindow):
         # floor is SEARCH_MIN, and _place_chrome counted exactly that)
         if one:
             self.session_box.ensurePolished()
-            bar.setMinimumWidth(self.cap_flow.line_width() + 24 +
+            bar.setMinimumWidth(self.cap_flow.line_width() + self._bar_gap(one) +
                                 self.session_box.sizeHint().width() + 8)
         else:
             bar.setMinimumWidth(0)
         outer = bar.layout()
         outer.setAlignment(self.session_box, Qt.AlignVCenter)
         small = not one and self.width() < 960      # 880x560: the air between the groups gives way before the filter wraps
-        outer.setSpacing(8 if small else 24)
+        outer.setSpacing(8 if small else self._bar_gap(one))
         if small:      # where a wide mono face still wraps (Root, Phosphor), Export and Demo stand on the second row's line
             outer.setAlignment(self.session_box, Qt.AlignBottom)
         if not one:
             outer.setContentsMargins(*((8, 6, 8, 6) if small else (16, 6, 16, 6)))
         row_margins = (4, 0, 4, 0) if one else (8, 6, 8, 6) if small else (16, 6, 16, 6)
         self.header.layout().setContentsMargins(
-            *((12, 8, 16, 8) if one else (16, 8, 16, 8)))
+            *(((8, 8, 8, 8) if self.width() < 1600 else (12, 8, 16, 8)) if one else (16, 8, 16, 8)))
         if one == inside and getattr(self, "_header_form", None) == \
                 (self.style_name(), one):
             self._show_tagline(one)
@@ -3275,9 +3286,7 @@ class Window(QtWidgets.QMainWindow):
         """The whole hint or the short one, never a cut one."""
         full = T("Search devices, sites, alerts")
         need = self.search.fontMetrics().horizontalAdvance(full) + 52
-        # a window with room gives every look and mode the same, whole hint; in Beginner's one row the field
-        # yields instead: forced wide it ran under "More views", now that the product name stays
-        wide = self.width() >= 1280 and not self._merged_row()
+        wide = self.width() >= 1280      # a window with room gives every look and mode the same, whole hint
         self.search.setMaximumWidth(max(260, need) if wide else 260)
         self.search.setMinimumWidth(need if wide else 100)
         if self.search.width() < need and wide:
