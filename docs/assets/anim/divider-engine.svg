@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="48" viewBox="0 0 1000 48" role="img" aria-label="">
+<style>text{font-family:Segoe UI, Inter, Helvetica Neue, Arial, sans-serif}.run{stroke-dasharray:40 600;animation:r 3.6s linear infinite}.r2{animation-delay:1.8s}@keyframes r{from{stroke-dashoffset:640}to{stroke-dashoffset:0}}@media (prefers-reduced-motion: reduce){*{animation:none!important}.run{display:none}}</style>
+<path d="M20 24H470M530 24H980" stroke="#4e8fe0" stroke-opacity=".45" stroke-width="2" fill="none"/><path class="run" d="M20 24H470" stroke="#7fbaff" stroke-width="4" stroke-linecap="round" fill="none"/><path class="run r2" d="M530 24H980" stroke="#b48cff" stroke-width="4" stroke-linecap="round" fill="none"/><g transform="translate(480 4) scale(.8333)"><rect width="48" height="48" rx="12" fill="#1b3354"/>
+  <g transform="translate(6 6) scale(0.75)" fill="none" stroke="#7fbaff" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M8 34a16 16 0 1 1 32 0"/><path d="M24 34l9-11"/><circle cx="24" cy="34" r="2.5"/>
+  </g></g>
+</svg>
