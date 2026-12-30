@@ -222,7 +222,7 @@ class MapView(QtTab):
         _e, style, _d, _t = board().look()
         c.nodes = nodes
         room = self.scroll.viewport().height()
-        low = maps().LOW if nodes else 0        # sizes-R3-01/02: a short window scrolls; the drawing is never squeezed
+        low = (getattr(maps().get(style), "low", 0) or maps().LOW) if nodes else 0        # sizes-R3-01/02: a short window scrolls; the drawing is never squeezed
         c.centre = maps().place(style, nodes, c.width(), max(room, low)) if nodes else (cx, cy)
         tall = max(low, getattr(maps().get(style), "need_h", 0)) if nodes else 0
         if tall != c.minimumHeight():

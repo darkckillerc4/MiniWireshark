@@ -7512,7 +7512,7 @@ def q3_map_small(win):
         n4_look(win, style, theme, ux)
         win.resize(880, 560); win.goto("dash"); pump(100); win.goto("map"); pump(600); win.resize(880, 560); pump(400)
         v = win.tabs["map"]; tag = f"{style or 'Legacy'}/880x560/map"
-        if v.canvas.height() < getattr(maps, "LOW", 360):
+        if v.canvas.height() < (getattr(maps.get(style), "low", 0) or maps.LOW):      # a bare ring may be lower (uxp-C-R5-07)
             fail(f"{tag}: the drawing is squeezed into {v.canvas.height()} px")
         FOLD_OK[0] = True
         try:
@@ -8990,7 +8990,22 @@ def u3_columns(win):
     win.stop_capture(); pump(200)
 
 
-U3_CHECKS = [u3_columns, u3_signal, u3_alert_one_card, u3_heads, u3_alerts_sheet, u3_marks, u3_map, u3_hosts, u3_below, u3_small_lists, u3_swiss_ends, u3_root_devices, u3_health_before_start]
+def u3_map_fits(win):
+    """uxp-C-R5-07: at 960x600 (150 %) the ring and its key are on screen together: no scrolling for them."""
+    win.ctl.start_demo(); pump(8000)
+    for lang in u3_langs(win):
+        for style, theme, *ux in (("Phosphor", "Dark"), ("", "Light", "Old"), ("Sleek", "Light")):
+            if lang != "en" and style != "Phosphor":     # longer words take more rows above: there the page scrolls
+                continue
+            n4_look(win, style, theme, ux)
+            win.resize(960, 600); win.goto("dash"); pump(60); win.goto("map"); pump(700)
+            v = win.tabs["map"]
+            if v.canvas.height() > v.scroll.viewport().height():
+                fail(f"{lang} {style or 'Legacy'}/map: the drawing is {v.canvas.height()} px in {v.scroll.viewport().height()} px")
+    win.stop_capture(); pump(200)
+
+
+U3_CHECKS = [u3_map_fits, u3_columns, u3_signal, u3_alert_one_card, u3_heads, u3_alerts_sheet, u3_marks, u3_map, u3_hosts, u3_below, u3_small_lists, u3_swiss_ends, u3_root_devices, u3_health_before_start]
 
 
 def u3_checks(win):

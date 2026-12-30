@@ -134,6 +134,7 @@ def zoom(W, H):
 
 
 class M:
+    low = 0        # a drawing with its own least height (over or under LOW) says so
     beg = False
     pad = 24
     grows, k_ = False, 1.0       # grows: the whole drawing is enlarged with a large canvas (place() and paint() do it)
@@ -244,6 +245,7 @@ class Sleek(M):
 
 # ------------------------------------------------------------------ Signal: a schematic transit map
 class Signal(M):
+    low = 360      # a figure and its bar beside every line: closer lines overprint
     def place(self, nodes, W, H):
         rx, ry = 90, H / 2
         groups = {}
@@ -365,7 +367,7 @@ class Atlas(M):
 
 
 # ------------------------------------------------------------------ Scope: radar with sweep and range rings
-LOW = 360              # the least height a drawing is laid out in: below it marks, names and the key collide
+LOW = 320              # the least height a drawing is laid out in: below it marks, names and the key collide
 LIVE = [True]          # False after Stop: no sweep, nothing moves
 
 
@@ -483,6 +485,7 @@ class Fiber(M):
 
 # ------------------------------------------------------------------ Blueprint: a floor plan sheet with balloons and dimensions
 class Blueprint(M):
+    low = 360      # balloons and their names stand around the router: less puts a name on it
     def place(self, nodes, W, H):
         k = .46
         if len(nodes) <= 14:              # balloon above, name below: the whole ring inside the room's frame (brutal-R2-17)
@@ -843,6 +846,7 @@ class Root(M):
 
 # ------------------------------------------------------------------ Phosphor: a vector CRT radar
 class Phosphor(M):
+    low = 285      # a bare ring and its words: it fits a 150 % screen (uxp-C-R5-07)
     RINGS = 12                       # up to here every device sits on one ring; then two rings, in turn
 
     def radius(self, W, H):
