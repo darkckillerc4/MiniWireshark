@@ -5939,7 +5939,25 @@ def s1_dash_small(win):
                 fail("Sleek: the one-line device row is set at the top of its two-line height")
 
 
-S1_CHECKS = [s1_header, s1_phosphor_readout, s1_fiber_narrow, s1_studio_empty, s1_quiet_nodata, s1_tab_counts, s1_status_covered, s1_lang_r4, s1_root_dash, s1_studio_dash, s1_signal_tall, s1_time_axis, s1_min_window, s1_min_rail, s1_legacy_r4, s1_tk_words, s1_status_count, s1_mono, s1_swiss_banner, s1_dash_edge, s1_dash_small]
+def s1_art_and_readout(win):
+    """hal-C-R4-02, fed-C-R4-02: Root and Phosphor draw a mark of their own on a Beginner's empty page, and a tall
+    Phosphor readout keeps its groups together."""
+    eng = qa.load_style_engine()
+    for look in ("Root", "Phosphor"):
+        n5_look(win, look, "Dark", [], True, 1440, 900)
+        img = QtGui.QImage(400, 80, QtGui.QImage.Format_RGB32); img.fill(0)
+        t = eng.tokens(); eng.STATE["beginner"] = True
+        p = QtGui.QPainter(img); eng._empty_art(p, 200, 4, eng.STATE["style"], t); p.end()
+        if all(img.pixel(x, y) == img.pixel(0, 0) for x in range(0, 400, 2) for y in range(0, 80, 2)):
+            fail(f"{look} Beginner: the empty page has no picture")
+    got = _n5_texts(win, "Phosphor", "Dark", 2560, 1440)
+    labs = [t for t in got if t[0] in (mw.translate_text("Download").upper(), mw.translate_text("Upload").upper())]
+    if len(labs) >= 2 and labs[1][2] - labs[0][2] > 110:
+        fail(f"Phosphor 2560: the readout's groups are {labs[1][2] - labs[0][2]:.0f} px apart")
+    win.set_beginner(False)
+
+
+S1_CHECKS = [s1_header, s1_phosphor_readout, s1_fiber_narrow, s1_studio_empty, s1_quiet_nodata, s1_tab_counts, s1_status_covered, s1_lang_r4, s1_root_dash, s1_studio_dash, s1_signal_tall, s1_time_axis, s1_min_window, s1_min_rail, s1_legacy_r4, s1_tk_words, s1_status_count, s1_mono, s1_swiss_banner, s1_dash_edge, s1_dash_small, s1_art_and_readout]
 
 
 def s1_checks(win):

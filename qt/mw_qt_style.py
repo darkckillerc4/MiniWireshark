@@ -1175,7 +1175,15 @@ def empty_art_height(style):
 def _empty_art(p, cx, top, style, t):
     """The picture alone, drawn inside top .. top + empty_art_height(style)."""
     if style in ("Root", "Phosphor"):
-        if STATE.get("beginner"):      # no shell syntax for a beginner: the plain title says it
+        if STATE.get("beginner"):      # no shell syntax for a beginner: each look's own waiting mark instead (hal-C-R4-02)
+            on = int(time.monotonic() * 2) % 2 == 0 or reduced_motion()
+            h_ = empty_art_height(style)
+            if style == "Root":      # an empty block cursor on a short prompt rule
+                hline(p, cx - 48, cx + 48, top + h_ - 8, t["muted"], 1)
+                box(p, (cx - 6, top + h_ - 32, 12, 20), t["muted"] if on else None, t["muted"], 1)
+            else:      # the loader's cells, not lit yet, and one blinking block
+                for k in range(12):
+                    box(p, (cx - 96 + k * 16, top + h_ - 26, 12, 16), t["accent"] if k == 0 and on else None, t["accent"] if k == 0 else t["border"], 1)
             return
         pre = {"Root": "$ watch --live", "Phosphor": "> WAITING_"}[style]
         f = font(style, T18, True, role="mono"); x = cx - (tw_(pre, f, True) + 14) / 2
@@ -2653,11 +2661,12 @@ def phosphor(p, D, t, dark, st, w, h):
     full = (fmt_rate(mets[0][3]), (T_("%d packets/s") if beg else T_("%d pkt/s")) % mets[3][3])
     note = (T_("A full bar means %s, or %s") if beg else T_("full bar = %s or %s")) % tuple(full)     # said once, at the panel's foot
     lh_ = QFontMetricsF(fm).height(); bh_ = QFontMetricsF(font(st, 24)).height()
-    rh = (ro[3] - 28 - 22) / len(mets)
+    cap_h = bh_ + lh_ + 20 + 32      # a group and at most 32 px of air after it: a tall panel does not scatter the readings (fed-C-R4-02)
+    rh = min(cap_h, (ro[3] - 28 - 22) / len(mets))
     drop = rh < lh_ + bh_ + 4          # no room for four groups with a gap: the busiest second (a figure with no meter) goes
     if drop:
         mets, idx_ = mets[:2] + mets[3:], {0: 0, 1: 1, 2: 1, 3: 2}
-        idx = idx_[idx]; rh = (ro[3] - 28 - 22) / len(mets)
+        idx = idx_[idx]; rh = min(cap_h, (ro[3] - 28 - 22) / len(mets))
     under = rh >= 24 + bh_ + lh_ + 10      # tall enough: each bar runs the panel's width under its value, 10 px clear of the next group
     big = rh >= 17 + bh_ + 10      # else a smaller figure, so that the gap between groups stays larger than the gap inside one
     for i, (lab, v, val, mx) in enumerate(mets):
@@ -2681,7 +2690,7 @@ def phosphor(p, D, t, dark, st, w, h):
         if v > mx * 1.001:      # a clipped bar says so beside its own label
             text(p, ro[0] + ro[2] - 14, y + 2, T_("off scale"), fs, dim, "r", raw=True)
         STATE.setdefault("ph_groups", []).append((y, yb + lh_ if under else y + 16 + QFontMetricsF(font(st, 24 if big else 18)).height()))
-    text(p, ro[0] + 14, ro[1] + ro[3] - 22, fit(note, fs, ro[2] - 28), fs, dim, raw=True)
+    text(p, ro[0] + 14, min(ro[1] + ro[3] - 22, ro[1] + 24 + len(mets) * rh + 4), fit(note, fs, ro[2] - 28), fs, dim, raw=True)      # right under the last bar
     if narrow:      # the readout is under the fold here: its figures in one line on the scope
         line_ = T_("Download %s, upload %s, %d packets/s") % (fmt_rate(D.now_down), fmt_rate(D.now_up), D.now_pk)
         text(p, sc[0] + sc[2] - 16, sc[1] + 10, fit(line_, fs, sc[2] * .7), fs, ink, "r", raw=True)
