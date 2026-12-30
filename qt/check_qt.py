@@ -8529,7 +8529,34 @@ def u1_certainty(win):
             fail(f"{loc}: {got!r}")
 
 
-U1_CHECKS = [u1_empty_art, u1_certainty]
+def u1_sentences(win):
+    """lang-R5-01, uxp-A-R5-06, usr-beg-R5-04: the core's sentences read whole in fr and es, one grammar in the feed, and a
+    Beginner is told who connected."""
+    for loc, word in (("fr", "se connecte"), ("es", "se conecta")):
+        got = mw.translate_text("connecting to chat.example (File transfer (FTP))", loc)
+        if not got.startswith(word) or "File transfer" in got:
+            fail(f"{loc}: {got!r}")
+        if "checked the time" in mw.translate_event("checked the time (NTP request)") and mw.CURRENT_LOCALE != "en":
+            fail("the time check stays English")
+    fake = dict(proto="NTP", text="Checking the time (NTP request)")
+    did = "🕑 " + fake["text"]
+    for noun, verb in type(win.ctl.model)._FEED_VERBS:
+        did = did.replace(noun, verb)
+    if did != "🕑 checked the time (NTP request)":
+        fail(f"the feed row of a time check reads {did!r}")
+    for said, want in (("It accepted an SSH connection (port 22) from Alex-iPhone (192.168.50.23).",
+                        "It accepted an SSH connection from Alex-iPhone."),
+                       ("It accepted an SSH connection (port 22) from 192.168.50.23.",
+                        "It accepted an SSH connection from a device on your network (192.168.50.23).")):
+        got = mw.beginner_plain(said)
+        if got != want:
+            fail(f"Beginner: {got!r}, not {want!r}")
+        for loc in ("fr", "es"):
+            if mw.translate_text(got, loc) == got:
+                fail(f"{loc}: {got!r} stays English")
+
+
+U1_CHECKS = [u1_empty_art, u1_certainty, u1_sentences]
 
 
 def u1_checks(win):

@@ -28220,10 +28220,13 @@ class NetworkModel:
                 if sp in REMOTE_ACCESS_PORTS and src_dev is not None and \
                         src_dev.live:
                     svc = REMOTE_ACCESS_PORTS[sp]
+                    peer = self.registry.by_key.get(
+                        self.registry.ip_to_key.get(dip, ""))
+                    named = peer.display_name() if peer else dip
                     self._alert(self.alerts.remote_access(
                         src_dev.display_name(), src_dev.key, svc,
                         f"It accepted {'an' if svc == 'SSH' else 'a'} {svc} connection (port {sp}) from "
-                        f"{dip}."))
+                        + (f"{named} ({dip})." if named != dip else f"{dip}.")))
             if fl & 0x01:
                 if out_dir:
                     f.fin_out = True
@@ -29183,6 +29186,7 @@ class NetworkModel:
         ("Unsecured web request: ", "sent an unsecured web request: "),
         ("Announced itself: ", "announced itself: "),
         ("Who has ", "asked who has "),
+        ("Checking the time ", "checked the time "),
     )
     _FEED_IS_AT = re.compile(r"\A(\W*)(\S+ is at )")
 
@@ -35638,6 +35642,9 @@ opened a secure connection (HTTP/3 — site name not visible) ¦ a ouvert une co
 Checking the time (NTP request) ¦ Mise à l'heure (requête NTP) ¦ Consulta de la hora (petición NTP)
 Checking the time (NTP reply) ¦ Mise à l'heure (réponse NTP) ¦ Consulta de la hora (respuesta NTP)
 Checking the time (NTP message) ¦ Mise à l'heure (message NTP) ¦ Consulta de la hora (mensaje NTP)
+checked the time (NTP request) ¦ a mis son horloge à l'heure (requête NTP) ¦ consultó la hora (petición NTP)
+checked the time (NTP reply) ¦ a mis son horloge à l'heure (réponse NTP) ¦ consultó la hora (respuesta NTP)
+checked the time (NTP message) ¦ a mis son horloge à l'heure (message NTP) ¦ consultó la hora (mensaje NTP)
 File transfer (FTP, not encrypted) ¦ Transfert de fichiers (FTP, non chiffré) ¦ Transferencia de archivos (FTP, sin cifrar)
 Remote terminal (Telnet, not encrypted) ¦ Terminal à distance (Telnet, non chiffré) ¦ Terminal remoto (Telnet, sin cifrar)
 Smart home messaging (MQTT, not encrypted) ¦ Messagerie de maison connectée (MQTT, non chiffrée) ¦ Mensajería del hogar conectado (MQTT, sin cifrar)
@@ -36869,7 +36876,7 @@ websites ¦ sites web ¦ sitios web
 1 more device is listed on the Devices page. ¦ 1 autre appareil figure dans la page Appareils. ¦ Otro dispositivo aparece en la página Dispositivos.
 %d more ¦ %d de plus ¦ %d más
 log scale, top %s ¦ échelle log., max. %s ¦ escala log., máx. %s
-mark = busiest second ¦ repère = seconde de pointe ¦ marca = segundo punta
+mark = busiest second ¦ repère = seconde de pointe ¦ marca = pico en 1 s
 usual ¦ d’habitude ¦ habitual
 Other (%d) ¦ Autres (%d) ¦ Otros (%d)
 Every device is one hop from your router. ¦ Chaque appareil est à un saut de votre box. ¦ Cada dispositivo está a un salto de su router.
@@ -38264,7 +38271,7 @@ EVENT_PATTERNS = [
      r"Petición web no segura: \1"),
     (r"Who has (\S+)\? Tell (\S+)", r"Qui a \1 ? Répondre à \2",
      r"¿Quién tiene \1? Avisar a \2"),
-    (r"connecting to (.+) \((.+)\)", r"se connecte à \1 ({t2})",
+    (r"connecting to (\S+) \((.+)\)", r"se connecte à \1 ({t2})",
      r"se conecta con \1 ({t2})"),
     # "<device> ...": the most specific endings first
     (r"(.+) is unusually active right now", r"\1 est anormalement actif en "
@@ -38710,9 +38717,17 @@ _A4_TEXT = [
     (r"Unencrypted (\S+) traffic with (.+) was observed\.",
      r"Du trafic \1 non chiffré avec \2 a été observé.",
      r"Se observó tráfico \1 sin cifrar con \2."),
-    (r"It accepted an? (.+) connection \(port (\d+)\) from (\S+)\.",
+    (r"It accepted an? (.+) connection \(port (\d+)\) from (.+)\.",
      "Il a accepté une connexion {t1} (port \\2) depuis \\3.",
      "Aceptó una conexión {t1} (puerto \\2) desde \\3."),
+    (r"It accepted an? (.+) connection from a device on your network "
+     r"\((\S+)\)\.",
+     "Il a accepté une connexion {t1} depuis un appareil de votre réseau "
+     "(\\2).",
+     "Aceptó una conexión {t1} desde un aparato de su red (\\2)."),
+    (r"It accepted an? (.+) connection from (.+)\.",
+     "Il a accepté une connexion {t1} depuis \\2.",
+     "Aceptó una conexión {t1} desde \\2."),
     (r"It advertises the remote-access service “(.+)” over (.+)\.",
      r"Il annonce le service d'accès à distance « \1 » via \2.",
      r"Anuncia el servicio de acceso remoto «\1» mediante \2."),
@@ -39179,6 +39194,14 @@ BEGINNER_PLAIN = [
     (r"A device appeared that wasn't here before\. How sure of the device "
      r"type: \w+ \(.+\)\.",
      r"A device appeared that wasn't here before."),
+    # usr-beg-R5-04: who connected is a name, or says it is at home
+    (r"It accepted (an?) (.+) connection \(port \d+\) from (.+) \(\S+\)\.",
+     r"It accepted \1 \2 connection from \3."),
+    (r"It accepted (an?) (.+) connection \(port \d+\) from "
+     r"((?:10\.|192\.168\.|172\.(?:1[6-9]|2\d|3[01])\.|fe80:|f[cd])\S+)\.",
+     r"It accepted \1 \2 connection from a device on your network (\3)."),
+    (r"It accepted (an?) (.+) connection \(port \d+\) from (\S+)\.",
+     r"It accepted \1 \2 connection from \3."),
 ]
 _BEGINNER_RX = []
 BEGINNER_HEADINGS = {"MAC address": "Hardware address"}
