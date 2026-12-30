@@ -593,7 +593,9 @@ def blueprint_cols(c):
     ("CATÉGORIE" ran into "DESCRIPTION"). Beginner: When | Kind in words | What happened; no register numbers or codes."""
     cols = ((84, "When"), (84, "Kind")) if c.beg else ((74, "No."), (84, "When"), (54, "Kind"))
     fm = QtGui.QFontMetrics(c.mono(12, True))
-    return [(max(w, fm.horizontalAdvance(T(s).upper()) + 16), s) for w, s in cols]
+    words = [T(x) for x in list(KIND_WORD.values()) + ["Connecting", "Website"]] if c.beg else []      # the words the column holds, not only its head
+    return [(max(w, fm.horizontalAdvance(T(s).upper()) + 16, *([fm.horizontalAdvance(x) + 22 for x in words] if s == "Kind" else [0])), s)
+            for w, s in cols]
 
 
 def f_blueprint(c, p, r, it, sel, hov, row):

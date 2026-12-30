@@ -6843,7 +6843,18 @@ def u2_timeline(win):
                 fail(f"{st}/timeline: the {tag} marks are {got:.1f}:1")
 
 
-U2_CHECKS = [u2_words, u2_security, u2_timeline]
+def u2_kind_column(win):
+    """fed-B-R5-01: Blueprint's Kind column holds its longest word whole for a Beginner, in this language."""
+    import mw_qt_tabs_tools_skin as skin
+    n4_look(win, "Blueprint", "Light", [], True); win.resize(1024, 700); win.goto("feed"); pump(400)
+    c = skin.ctx(win)
+    room = skin.blueprint_cols(c)[1][0] - 12
+    for x in ("Connecting", "Website", "Device", "Alert", "Not secure", "Lookup"):
+        if skin.twid(qa.T(x), c.mono(12, True)) > room:
+            fail(f"feed, Blueprint Beginner: {qa.T(x)!r} is cut in the Kind column ({room} px)")
+
+
+U2_CHECKS = [u2_words, u2_security, u2_timeline, u2_kind_column]
 
 
 def u2_checks(win):
