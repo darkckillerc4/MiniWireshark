@@ -8843,11 +8843,15 @@ def u3_heads(win):
                 def spy(p_, x, y, s_, *a, **k):
                     said.append((y, str(s_)))
                     return put(p_, x, y, s_, *a, **k)
+                import mw_qt_tabs_devices as devs
+                it = v.items.item(0); was = it.data(devs.ROW)
+                it.setData(dict(was, name="a-very-long-host-name." * 3 + "example"), devs.ROW)
                 L.put = spy
                 try:
                     v.list.viewport().grab()
                 finally:
                     L.put = put
+                    it.setData(was, devs.ROW)
                 rows = {}
                 for i in range(v.items.rowCount()):
                     r = v.list.visualRect(v.items.index(i, 0))
