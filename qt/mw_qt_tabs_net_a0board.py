@@ -42,6 +42,7 @@ class Ink:
     def __init__(self, p, e, style, dark, t, hot=None):
         self.p, self.e, self.style, self.dark, self.t = p, e, style, dark, t
         self.beg = False                              # set by the board: Beginner draws no shell brackets
+        self.edge = None                              # a row running under the list's edge: no line is sliced there
         self.hot = hot if hot is not None else []     # clickable rects painted this frame: (QRectF, key, action)
 
     def btn(self, x, y, label, key, act, primary=False, h=26, w_max=None):
@@ -78,6 +79,8 @@ class Ink:
         if not s:
             return 0
         f = self.f(px, bold, role, num)
+        if self.edge is not None and y + QFontMetricsF(f).height() > self.edge:
+            return 0
         if w is not None:
             s = self.e.fit(s, f, w)
         if align == "r":
@@ -89,7 +92,8 @@ class Ink:
         f = self.f(px, bold, role)
         lh = lh or QFontMetricsF(f).height() + 2
         for i, ln in enumerate(self.e.wrap(s, f, w, n)):
-            self.e.text(self.p, x, y + i * lh, ln, f, col, raw=True)
+            if self.edge is None or y + i * lh + QFontMetricsF(f).height() <= self.edge:
+                self.e.text(self.p, x, y + i * lh, ln, f, col, raw=True)
         return lh * len(self.e.wrap(s, f, w, n))
 
     def tw(self, s, px, bold=False, role=None, num=False):
@@ -274,14 +278,15 @@ class Board(QtWidgets.QAbstractScrollArea):
         # the few pixels under the last whole card (only while the list scrolls, and only a little)
         full = self.viewport().height() + self._pad
         pad = 0
-        if self.total > full + 4 and self.view == "alerts" and any(c[1]["kind"] == "detail" for c in cells):
+        if self.total > full + 4 and any(c[1]["kind"] == "detail" for c in cells):
             pad = 20                                        # the line, under an opened card too (brutal-R4-01)
-        elif self.total > full + 4 and not any(c[1]["kind"] == "detail" for c in cells):
-            said = 20 if self.view == "alerts" else 0           # the line that says how many alerts are below
+        elif self.total > full + 4:
+            said = 20                                       # the line that says how many are below
             fit = max([c[0].bottom() for c in cells if c[0].bottom() <= full - said] or [0])
-            if fit > 0.5 * full and 2 <= full - fit < min(220, 0.45 * full):
+            # never a blank band over 60 px (fed-B-R5-03, uns-C-R5-10): past that the next one runs under the edge
+            if fit > 0.5 * full and said <= full - fit <= 60:
                 pad = int(full - fit)
-            elif said and full > 3 * said:
+            elif full > 3 * said:
                 pad = said
         if pad != self._pad:
             self._pad = pad
@@ -319,7 +324,8 @@ class Board(QtWidgets.QAbstractScrollArea):
             return 0
         r, e = cells[i]
         over = att[-1].bottom() - (self.viewport().height() + self._pad - 22)
-        cut = min(over, r.height() - 110)
+        floor = self.inline.least(int(r.width())) if hasattr(self.inline, "least") else 110
+        cut = min(over, r.height() - floor)
         if cut <= 0 or over > cut:                       # too many warnings to fit anyway: the card keeps its room
             return 0
         cells[i] = (QRectF(r.x(), r.y(), r.width(), r.height() - cut), e)
@@ -328,9 +334,7 @@ class Board(QtWidgets.QAbstractScrollArea):
         return cut
 
     def _say_below(self):
-        """brutal-R3-04: empty room under the last whole alert read as the end of the list, with a warning below it."""
-        if self.view != "alerts":
-            return
+        """brutal-R3-04: empty room under the last whole one read as the end of the list, with more below it."""
         end = self.verticalScrollBar().value() + self.viewport().height()
         n = sum(1 for r, en in self.cells if en["kind"] in ("row", "group") and r.bottom() > end + .5)
         if not n or self._pad < 16:
@@ -436,24 +440,29 @@ class Board(QtWidgets.QAbstractScrollArea):
             focus = self.hasFocus()
             H = self.viewport().height(); scrolls = self.total > H + 4
             cells = self.cells
+            # whole rows only, unless that leaves a blank band over 60 px: then the next one runs under the edge
+            under = scrolls and off + H - max([c[0].bottom() for c in cells if c[0].bottom() <= off + H + .5 and c[1]["kind"] != "head"] or [off]) > 60
             for i, (r, en) in enumerate(cells):
                 if not r.intersects(vis):
                     continue
                 if en["kind"] == "detail":
                     sk.detail_paint(ink, r)
                     continue
-                if scrolls and not self._shown(r, off, H):
+                runs = under and r.top() >= off - 1 and r.top() < off + H        # it runs under the edge, cut
+                if scrolls and not runs and not self._shown(r, off, H):
                     continue
                 if scrolls and en["kind"] == "head":      # a heading never ends the list without its first row
                     nxt = next((c for c in cells[i + 1:] if c[1]["kind"] != "head"), None)
-                    if nxt is not None and not self._shown(nxt[0], off, H):
+                    if nxt is not None and not under and not self._shown(nxt[0], off, H):
                         continue
                 if en["kind"] == "head":
                     sk.head_paint(ink, r, en, None)
                 else:
                     st = types.SimpleNamespace(sel=en["key"] in self.sel, cur=(en["key"] == self.cur), focus=focus,
                                                hover=(en["key"] == self.hover), W=W, board=self, i=en.get("i", 0), ctx=self.ctx)
+                    ink.edge = off + H if runs else None
                     sk.row_paint(ink, r, en, st)
+                    ink.edge = None
                     bar = getattr(sk, "sel_bar", None)      # a tint alone is 1.0 to 1.1 : 1 in some looks: a solid edge bar
                     if bar and st.sel:
                         ink.rect(QRectF(max(0, r.x() + bar[1]), r.y() + 2, 4, r.height() - 5), t[bar[0]], None, 1, 0, 1)

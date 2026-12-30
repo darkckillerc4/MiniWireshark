@@ -35096,6 +35096,22 @@ Category of ¦ Catégorie de ¦ Categoría de
 As of ¦ État au ¦ Datos de
 %d of %d ¦ %d sur %d ¦ %d de %d
 What was seen ¦ Ce qui a été vu ¦ Lo que se vio
+How strong this computer's Wi-Fi signal is. ¦ La force du signal Wi-Fi de cet ordinateur. ¦ La fuerza de la señal wifi de este equipo.
+Whether your router answers. ¦ Si votre box répond. ¦ Si su router responde.
+Whether the Internet can be reached. ¦ Si Internet est accessible. ¦ Si se puede llegar a Internet.
+How fast website names are found. ¦ La rapidité à trouver les noms de sites. ¦ Lo rápido que se encuentran los nombres de sitios.
+Whether data gets lost on the way. ¦ Si des données se perdent en route. ¦ Si se pierden datos por el camino.
+How long the Internet takes to answer. ¦ Le temps de réponse d'Internet. ¦ Lo que tarda Internet en responder.
+Connections that are cut off suddenly. ¦ Les connexions coupées brusquement. ¦ Las conexiones que se cortan de golpe.
+Data that has to be sent again. ¦ Les données qu'il faut renvoyer. ¦ Los datos que hay que volver a enviar.
+What hands out addresses on your network. ¦ Qui distribue les adresses sur votre réseau. ¦ Quién reparte las direcciones en su red.
+Two devices using the same address. ¦ Deux appareils avec la même adresse. ¦ Dos dispositivos con la misma dirección.
+Devices that keep dropping off. ¦ Les appareils qui se déconnectent souvent. ¦ Los dispositivos que se desconectan a menudo.
+This computer's own network connection. ¦ La connexion réseau de cet ordinateur. ¦ La conexión de red de este equipo.
+The port of a wired network switch. ¦ Le port d'un commutateur filaire. ¦ El puerto de un conmutador con cable.
+The tool that lets MiniWireshark watch. ¦ L'outil qui permet à MiniWireshark d'observer. ¦ La herramienta con la que MiniWireshark observa.
+Whether a VPN is in use and working. ¦ Si un VPN est utilisé et fonctionne. ¦ Si hay una VPN en uso y funciona.
+More under Details. ¦ La suite dans « Détails ». ¦ El resto en «Detalles».
 What it might mean ¦ Ce que cela pourrait signifier ¦ Lo que podría significar
 Usually ¦ D'habitude ¦ Normalmente
 Set its category… ¦ Définir sa catégorie… ¦ Definir su categoría…
@@ -36347,7 +36363,7 @@ not encrypted ¦ non chiffré ¦ sin cifrar
 %d names ¦ %d noms ¦ %d nombres
 Letter = how sure a device is real: H high, M medium, L low, ? unconfirmed · hollow = offline · dashed line = logical (inferred) · ring = open alert ¦ Lettre = degré de certitude qu'un appareil existe : H élevé, M moyen, L faible, ? non confirmé · creux = hors ligne · trait en pointillés = lien logique (déduit) · anneau = alerte ouverte ¦ Letra = qué tan seguro es que un dispositivo existe: H alta, M media, L baja, ? sin confirmar · hueco = sin conexión · línea discontinua = lógica (deducida) · anillo = alerta abierta
 1 device around your router ¦ 1 appareil autour de votre box ¦ 1 dispositivo alrededor de su router
-%d online. Lines are logical: they show who uses the router, not the cables. ¦ %d en ligne. Les traits sont logiques : ils montrent qui utilise la box, pas les câbles. ¦ %d en línea. Las líneas son lógicas: muestran quién usa el router, no los cables.
+%d online. Lines show who uses the router. They are not real cables. ¦ %d en ligne. Les traits montrent qui utilise la box. Ce ne sont pas de vrais câbles. ¦ %d en línea. Las líneas muestran quién usa el router. No son cables de verdad.
 Network health checks ¦ Vérifications de l'état du réseau ¦ Comprobaciones de salud de la red
 Your network looks healthy ¦ Votre réseau semble en bonne santé ¦ Su red parece estar sana
 %d devices around your router ¦ %d appareils autour de votre box ¦ %d dispositivos alrededor de su router
@@ -36823,9 +36839,10 @@ contacted %s by %s ¦ contacté %s par %s ¦ contactado %s por %s
 contacted once ¦ contacté 1 fois ¦ contactado 1 vez
 contacted %d times ¦ contacté %d fois ¦ contactado %d veces
 times contacted ¦ nombre de contacts ¦ veces contactado
+Times contacted ¦ Nombre de contacts ¦ Veces contactado
 These sites were contacted %d times in all. ¦ Ces sites ont été contactés %d fois en tout. ¦ Estos sitios se contactaron %d veces en total.
 Full bar = %s ¦ Barre pleine = %s ¦ Barra llena = %s
-Full meter = busiest site (%d visits). ¦ Vu-mètre plein = site le plus visité (%d visites). ¦ Medidor lleno = sitio más visitado (%d visitas).
+Full meter = busiest site (%s). ¦ Vu-mètre plein = site le plus visité (%s). ¦ Medidor lleno = sitio más visitado (%s).
 Test lookup service ¦ Tester le service de recherche ¦ Probar el servicio de consulta
 Mail only ¦ E-mail seulement ¦ Solo correo
 Up/Down select, Enter open ¦ Haut/Bas pour choisir, Entrée pour ouvrir ¦ Arriba/Abajo para elegir, Intro para abrir
@@ -36853,7 +36870,6 @@ Do you use remote access on this computer? Then press Mark as seen. ¦ Utilisez-
 If not, turn it off in this computer's settings. ¦ Sinon, désactivez-le dans les réglages de cet ordinateur. ¦ Si no, desactívelo en los ajustes de este equipo.
 Likely %s ¦ %s probable ¦ %s probable
 Possibly %s ¦ %s possible ¦ %s posible
-Full meter = busiest site (contacted %d times). ¦ Vu-mètre plein = site le plus contacté (%d fois). ¦ Medidor lleno = sitio más contactado (%d veces).
 Open (total) ¦ Ouvertes ¦ Abiertas
 No websites yet ¦ Aucun site web pour l'instant ¦ Aún no hay sitios web
 No connections yet ¦ Aucune connexion pour l'instant ¦ Aún no hay conexiones
@@ -36935,6 +36951,9 @@ Npcap capture driver present. ¦ Pilote de capture Npcap présent. ¦ Controlado
 Npcap is missing. ¦ Npcap est absent. ¦ Falta Npcap.
 Simulated. ¦ Simulé. ¦ Simulado.
 FIX ¦ À CORRIGER ¦ ARREGLAR
+FAIL ¦ ÉCHEC ¦ FALLO
+WARN ¦ AVIS ¦ AVISO
+CRIT ¦ CRIT. ¦ CRÍT.
 First start: tuning MiniWireshark to this computer ¦ Premier démarrage : réglage pour cet ordinateur ¦ Primer inicio: ajustando MiniWireshark a este equipo
 Booting ¦ Amorçage ¦ Arrancando
 Ready ¦ Prêt ¦ Listo
@@ -36966,7 +36985,7 @@ If you do not recognise it, press Mark as seen only after checking the device. �
 Last reading ¦ Dernière lecture ¦ Última lectura
 Checks only run while watching ¦ Les vérifications ne tournent qu'en observation ¦ Las comprobaciones solo se ejecutan mientras se observa
 %d of %d were fine when you stopped ¦ %d sur %d étaient en ordre quand vous avez arrêté ¦ %d de %d estaban bien cuando se detuvo
-Lines are logical: they show who uses the router, not the cables. ¦ Les traits sont logiques : ils montrent qui utilise la box, pas les câbles. ¦ Las líneas son lógicas: muestran quién usa el router, no los cables.
+Lines show who uses the router. They are not real cables. ¦ Les traits montrent qui utilise la box. Ce ne sont pas de vrais câbles. ¦ Las líneas muestran quién usa el router. No son cables de verdad.
 I know this ¦ Je sais ce que c'est ¦ Lo conozco
 Devices seen ¦ Appareils vus ¦ Dispositivos vistos
 Download, last reading ¦ Réception, dernière lecture ¦ Descarga, última lectura
@@ -37295,8 +37314,7 @@ Show background messages ¦ Afficher les messages de fond ¦ Mostrar los mensaje
 Name or word ¦ Nom ou mot ¦ Nombre o palabra
 HISTORY ¦ HISTORIQUE ¦ HISTORIAL
 Packets over time (tallest bar: %d packets in %s) ¦ Paquets au fil du temps (barre la plus haute : %d paquets en %s) ¦ Paquetes en el tiempo (barra más alta: %d paquetes en %s)
-Full bar = busiest site (%d visits). ¦ Barre pleine = site le plus visité (%d visites). ¦ Barra llena = sitio más visitado (%d visitas).
-Full bar = busiest site (contacted %d times). ¦ Barre pleine = site le plus contacté (%d fois). ¦ Barra llena = sitio más contactado (%d veces).
+Full bar = busiest site (%s). ¦ Barre pleine = site le plus visité (%s). ¦ Barra llena = sitio más visitado (%s).
 Busiest devices are larger and joined by a thicker line. ¦ Les appareils les plus actifs sont plus gros et reliés par un trait plus épais. ¦ Los dispositivos más activos son más grandes y se unen con una línea más gruesa.
 Go to newest ¦ Voir la dernière ¦ Ir a la última
 All severities ¦ Toutes gravités ¦ Toda gravedad

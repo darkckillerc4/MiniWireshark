@@ -7367,7 +7367,7 @@ def n7_named_marks(win):
         (v.canvas if tab == "map" else v).grab()
         return " | ".join(said)
     try:
-        if qa.T("Full bar = busiest site (%d visits).").split("(")[0] not in look_at("Sleek", "websites"):
+        if qa.T("Full bar = busiest site (%s).").split("(")[0] not in look_at("Sleek", "websites"):
             fail("Sleek/websites: the bar under each site is not named")
         if re.search(r"\d+ visits by", look_at("Swiss", "websites")):
             fail("Swiss/websites: the visit count is printed twice on a row")
@@ -7763,7 +7763,7 @@ def q3_map_small(win):
         n4_look(win, style, theme, ux)
         win.resize(880, 560); win.goto("dash"); pump(100); win.goto("map"); pump(600); win.resize(880, 560); pump(400)
         v = win.tabs["map"]; tag = f"{style or 'Legacy'}/880x560/map"
-        if v.canvas.height() < getattr(maps, "LOW", 360):
+        if v.canvas.height() < (getattr(maps.get(style), "low", 0) or maps.LOW):      # a bare ring may be lower (uxp-C-R5-07)
             fail(f"{tag}: the drawing is squeezed into {v.canvas.height()} px")
         FOLD_OK[0] = True
         try:
@@ -7788,13 +7788,13 @@ def q3_map_words(win):
             win.tabs["map"].reset(); win.tabs["map"].refresh(); pump(100)
         finally:
             del win.set_head
-        lines = maps.T("Lines are logical: they show who uses the router, not the cables.")
+        lines = maps.T("Lines show who uses the router. They are not real cables.")
         if win.tabs["map"].canvas.nodes and (" ".join(lines.split()) in " ".join(said.get("map", "").split())) == (style == "Root"):
             fail(f"{tag}: the lines sentence is {'said over a list' if style == 'Root' else 'missing'}: {said.get('map')!r}")
         win.goto("health"); pump(500)
         run = win.tabs["health"].run; css = run.styleSheet()
-        if not run.isEnabled() and not ("dashed" in css and "color:" in css):
-            fail(f"{tag}: the disabled Run checks now is not drawn as off: {css!r}")
+        if "dashed" in css:
+            fail(f"{tag}: Run checks now has a dashed box of its own: {css!r}")
 
 
 def q3_join_fold(win):
@@ -7974,7 +7974,8 @@ def q3_health_idle(win):
                 fail(f"{style}/health: could not stage the idle page")
             elif not (v.start.isVisible() and v.demo.isVisible()):
                 fail(f"{style}/health: idle, and no Start watching and Try Demo Mode")
-            elif any(e.get("detail") for _r, e in v.list.cells if e["kind"] == "row"):
+            elif (lambda d: len(d) != len(set(d)))([e["detail"] for _r, e in v.list.cells if e["kind"] == "row" and e.get("detail")]):
+                # each row may say what it looks at (uns-A-R5-06); the one state is said in the head, not row by row
                 fail(f"{style}/health: idle, every row repeats why it was not checked")
         finally:
             win.ctl.data_mode = was; win.last_reading_age = age; v.reset(); v.refresh()
@@ -9066,10 +9067,558 @@ def u1_checks(win):
                 fail(f"{f.__name__} raised {e!r}")
 
 
+def u3_langs(win):
+    """fr, es, en in turn; the window's own language is put back."""
+    was = mw.CURRENT_LOCALE
+    try:
+        for lang in ("fr", "es", "en"):
+            mw.set_locale(lang)
+            yield lang
+    finally:
+        mw.set_locale(was)
+
+
+def u3_shows(card, w):
+    """The widget is shown, and inside what the card's scrolling text has on screen."""
+    if not w.isVisibleTo(card):
+        return False
+    r = QtCore.QRect(w.mapTo(card, QtCore.QPoint(0, 0)), w.size())
+    vp = card.scroll.viewport()
+    seen = QtCore.QRect(vp.mapTo(card, QtCore.QPoint(0, 0)), vp.size())
+    return r.top() >= seen.top() - 1 and r.top() + min(r.height(), w.fontMetrics().height()) <= seen.bottom() + 2 \
+        and r.bottom() <= card.height()
+
+
+def u3_alerts_sheet(win):
+    """fed-A-R5-01 / hal-A-R5-01 / uns-B-R5-05, and the ruling: as Alerts opens in a small window, the sheet keeps the
+    title and the severity line and heads the steps "What to do", in every look and language."""
+    for lang in u3_langs(win):
+        for style, theme, *ux in LOOKS:
+            n4_look(win, style, theme, ux)
+            for w, h in ((1024, 700), (880, 560)):
+                win.resize(w, h); win.goto("dash"); pump(60); win.goto("alerts")
+                v = win.tabs["alerts"]; v.reset(); v.list.cur = None; v._picked = False; v.rebuild(); pump(400)
+                card = v.card
+                tag = f"{style or 'Legacy'}/{lang}/{w}x{h}/alerts"
+                if card.isHidden():
+                    fail(f"{tag}: no alert is open")
+                    continue
+                if card.place == "bottom":
+                    for what, lab in (("title", card.title), ("severity line", card.sev)):
+                        if not u3_shows(card, lab):
+                            fail(f"{tag}: the sheet has no {what}")
+                if not card.scroll.isHidden() and not card.h2.isVisibleTo(card) or card.parts["do"].isHidden():
+                    fail(f"{tag}: the steps have no \"What to do\" over them")
+                if card.place == "bottom" and card.parts["means"].isHidden() and not card.where.isVisibleTo(card):
+                    fail(f"{tag}: \"What it means\" is gone and nothing says where it is")
+
+
+def u3_contrast(a, b):
+    def lum(c):
+        v = [c.redF(), c.greenF(), c.blueF()]
+        v = [x / 12.92 if x <= .03928 else ((x + .055) / 1.055) ** 2.4 for x in v]
+        return .2126 * v[0] + .7152 * v[1] + .0722 * v[2]
+    x, y = sorted((lum(a), lum(b)), reverse=True)
+    return (x + .05) / (y + .05)
+
+
+def u3_texts(widget):
+    """What `widget` writes when painted: (x, words) through the style engine."""
+    eng = qa.load_style_engine(); orig, said = eng.text, []
+
+    def text(p, x, y, s_, *a, **k):
+        said.append((x, str(s_)))
+        return orig(p, x, y, s_, *a, **k)
+    eng.text = text
+    try:
+        widget.grab()
+    finally:
+        eng.text = orig
+    return said
+
+
+def u3_marks(win):
+    """uns-B-R5-01 / brutal-R5-01: Blueprint's "Idle" is in the device's own line, not on the share line; dvz-B-R5-01: a
+    Fiber bar is as clear at its value end as at its start; hal-B-R5-01: no key to meters while there are none."""
+    import mw_qt_tabs_lists_paint as L
+    n4_look(win, "Blueprint", "Light", [])
+    win.resize(1440, 900); win.goto("devices"); pump(500)
+    v = win.tabs["devices"]
+    import mw_qt_tabs_devices as devs
+    it = v.items.item(v.items.rowCount() - 1)
+    was = it.data(devs.ROW)
+    it.setData(dict(was, active=False, status="\u25cc Idle"), devs.ROW)
+    try:
+        said = u3_texts(v.list.viewport())
+        at = [(x, w_) for x, w_ in said if "Idle" in w_]
+        if not at or any(x > v.list.viewport().width() * .3 for x, _w in at):
+            fail(f"Blueprint/devices: \"Idle\" is not in the device's line: {at}")
+    finally:
+        it.setData(was, devs.ROW)
+    n4_look(win, "Fiber", "Dark", [])
+    win.resize(1440, 900); win.goto("dash"); pump(60); win.goto("devices"); pump(600)
+    r = v.list.visualRect(v.items.index(0, 0))
+    img = v.list.viewport().grab().toImage()
+    y = r.y() + r.height() // 2
+    end = int(r.x() + r.width() - 1 - 110 - 6 - 3)      # the busiest device's bar fills the lane: just inside its end
+    lane = img.pixelColor(end, y - 11)
+    if u3_contrast(img.pixelColor(end, y), lane) < 3:
+        fail(f"Fiber/devices: the value end of the longest bar is {u3_contrast(img.pixelColor(end, y), lane):.1f}:1 on its lane")
+    if L.visits(1) != qa.T("1 visit") and not L.BEG:
+        fail(f"one visit is said {L.visits(1)!r}")
+    win.stop_capture(); pump(200)
+    try:
+        for style in ("Studio", "Sleek"):
+            n4_look(win, style, "Dark" if style == "Studio" else "Light", [])
+            for w, h in ((1440, 900), (1024, 700)):
+                win.resize(w, h); win.goto("websites")
+                v = win.tabs["websites"]
+                rows_was, v.rows = v.rows, lambda: []
+                try:
+                    v._sig = None; v.rebuild(); v.fit_grid(); pump(400)
+                    if v.cols.isVisibleTo(v):
+                        fail(f"{style}/{w}/websites: a key to the meters is shown over no websites")
+                finally:
+                    v.rows = rows_was; v._sig = None; v.rebuild()
+    finally:
+        win.ctl.start_demo(); pump(1500)
+
+
+def u3_map(win):
+    """imp-B-R5-01/02: each Studio cable is plugged into its port, and none is orange; uxp-C-R5-02: Root's Type column
+    holds its longest word."""
+    n4_look(win, "Studio", "Dark", [])
+    win.resize(1440, 900); win.goto("map"); pump(700)
+    c = win.tabs["map"].canvas
+    m = sys.modules["mw_qt_tabs_net_map"].get("Studio")
+    k = m.k_ if m.grows else 1.0
+    img = c.grab().toImage()
+    t = qa.load_style_engine().palette("Studio", True)
+    surf = QtGui.QColor(t["surf"])
+    r = (c.centre[0] / k, c.centre[1] / k)
+    for i, n in enumerate(c.nodes):
+        x = int(m.jack(r, i, len(c.nodes)) * k)
+        y = (r[1] + 30 * m.k) * k                    # below the port, still inside the rack
+        if max(u3_contrast(img.pixelColor(x + dx, int(y)), surf) for dx in (-1, 0, 1)) < 1.5:
+            fail(f"Studio/map: no cable under the port of {n['label']!r}")
+        if not n["alert"] and img.pixelColor(x, int((r[1] + 24 * m.k) * k)) == QtGui.QColor(t["accent"]):
+            fail(f"Studio/map: {n['label']!r} has an orange cable the page does not explain")
+    was = mw.CURRENT_LOCALE
+    try:
+        for lang in u3_langs(win):
+            n4_look(win, "Root", "Dark", [], True)
+            for w, h in ((1440, 900), (1024, 700)):
+                win.resize(w, h); win.goto("dash"); pump(60); win.goto("map"); pump(500)
+                c = win.tabs["map"].canvas; m = sys.modules["mw_qt_tabs_net_map"].get("Root")
+                said = []
+                from mw_qt_tabs_net_a0board import Ink
+                orig = Ink.tx
+
+                def tx(self, x, y, s_, px=14, col=None, *a, **kw):
+                    if kw.get("w") is not None and self.tw(str(s_), px, False, "mono") > kw["w"]:
+                        said.append(str(s_))
+                    return orig(self, x, y, s_, px, col, *a, **kw)
+                Ink.tx = tx
+                try:
+                    c.grab()
+                finally:
+                    Ink.tx = orig
+                cut = [s_ for s_ in said if s_ in {m.type_cell(n) for n in c.nodes}]
+                if cut:
+                    fail(f"Root/{lang}/{w}/map: the Type column cuts {cut[:2]}")
+    finally:
+        mw.set_locale(was)
+
+
+def u3_hosts(win):
+    """uns-C-R5-01: Phosphor's Internet hosts says who used each one; uns-C-R5-07: its share band repeats no column."""
+    import mw_qt_tabs_devices as devs
+    n4_look(win, "Phosphor", "Dark", [])
+    win.resize(1920, 1080); win.goto("remote"); pump(700)
+    v = win.tabs["remote"]
+    said = [w_ for _x, w_ in u3_texts(v.cols)] + [w_ for _x, w_ in u3_texts(v.list.viewport())]
+    if not any(w_ == qa.T("Used by").upper() for w_ in said):
+        fail("Phosphor/remote: no \"Used by\" column")
+    who = v.rows_now[0].get("who", "")
+    if not any(w_.startswith(who[:8]) for w_ in said):
+        fail(f"Phosphor/remote: the first host's users {who!r} are not on its row")
+    for tab in ("remote", "websites"):
+        win.goto(tab); pump(600)
+        band = win.tabs[tab].findChild(devs.ShareBand)
+        if band is not None and band.isVisibleTo(win):
+            sub = [w_ for _x, w_ in u3_texts(band) if w_.startswith(qa.T("Used by"))]
+            if sub:
+                fail(f"Phosphor/{tab}: the share band repeats the column: {sub[:1]}")
+
+
+def u3_below(win):
+    """fed-B-R5-03, uns-C-R5-10 and the ruling: a Health or Alerts list the window cuts says how many are below, or lets
+    the next one run under the edge; never a blank band over 60 px."""
+    for style, theme, *ux in LOOKS:
+        n4_look(win, style, theme, ux)
+        for w, h in ((1024, 700), (880, 560), (1440, 900)):
+            for tab in ("health", "alerts"):
+                win.resize(w, h); win.goto("dash"); pump(60); win.goto(tab); pump(500)
+                lst = win.tabs[tab].list
+                H = lst.viewport().height()
+                if lst.total <= H + 4 or lst.verticalScrollBar().value():
+                    continue
+                sk = lst.skin(); drawn = []
+                orig = sk.row_paint, sk.head_paint
+
+                def row(ink, r, *a):
+                    drawn.append(r.bottom()); return orig[0](ink, r, *a)
+
+                def head(ink, r, *a):
+                    drawn.append(r.bottom()); return orig[1](ink, r, *a)
+                sk.row_paint, sk.head_paint = row, head
+                try:
+                    lst.viewport().grab()
+                finally:
+                    del sk.row_paint, sk.head_paint
+                last = max([min(b, H) for b in drawn] or [0])
+                last = max([last] + [min(c[0].bottom(), H) for c in lst.cells if c[1]["kind"] == "detail"])
+                tag = f"{style or 'Legacy'}/{w}x{h}/{tab}"
+                if H - last > 60:
+                    fail(f"{tag}: a blank band of {int(H - last)} px under a list with more below")
+                if not lst.below.isVisibleTo(lst) and not any(b > H + .5 for b in drawn):
+                    fail(f"{tag}: nothing says the list goes on")
+
+
+def u3_small_lists(win):
+    """sizes-R5-04: Signal's addresses are whole at 880x560 and its search hint fits; sizes-R5-09: Sleek shows four
+    sites there."""
+    for lang in u3_langs(win):
+        for theme in ("Light", "Dark"):
+            n4_look(win, "Signal / Voltage", theme, [])
+            win.resize(880, 560); win.goto("dash"); pump(60); win.goto("devices"); pump(600)
+            v = win.tabs["devices"]
+            said = [w_ for _x, w_ in u3_texts(v.list.viewport())]
+            cut = [w_ for w_ in said if w_.startswith("192.168.") and "\u2026" in w_]
+            if cut:
+                fail(f"Signal/{theme}/{lang}/880x560/devices: an address is cut: {cut[0]!r}")
+            if v.q.fontMetrics().horizontalAdvance(v.q.placeholderText()) + 16 > v.q.width():
+                fail(f"Signal/{theme}/{lang}/880x560/devices: the search hint {v.q.placeholderText()!r} is cut")
+        n4_look(win, "Sleek", "Light", [])
+        win.resize(880, 560); win.goto("dash"); pump(60); win.goto("websites"); pump(600)
+        v = win.tabs["websites"]
+        vp = v.list.viewport().rect()
+        n = sum(1 for i in range(v.items.rowCount()) if vp.contains(v.list.visualRect(v.items.index(i, 0)).adjusted(0, 4, 0, -4)))
+        if n < 4:
+            fail(f"Sleek/{lang}/880x560/websites: {n} sites on the first screen")
+
+
+def u3_swiss_ends(win):
+    """imp-A-R5-04: on a 1600 px Swiss page the tables' head rule and row rules run to the page's edge, not to 1216."""
+    n4_look(win, "Swiss", "Light", [])
+    win.resize(2560, 1440)
+    for tab in ("devices", "remote"):
+        win.goto(tab); pump(200)
+        v = win.tabs[tab]
+        was = v.maximumWidth(); v.setMaximumWidth(1600); pump(600)
+        try:
+            vp = v.list.viewport()
+            img = vp.grab().toImage()
+            r = v.list.visualRect(v.items.index(0, 0))
+            y = r.bottom()
+            ground = img.pixelColor(vp.width() - 1, r.y() + 2)
+            end = max([x for x in range(vp.width()) if any(u3_contrast(img.pixelColor(x, yy), ground) > 2 for yy in (y - 1, y))] or [0])
+            if end < vp.width() - 24:
+                fail(f"Swiss/{tab}: the row rule ends at {end} of {vp.width()}")
+        finally:
+            v.setMaximumWidth(was)
+
+
+def u3_root_devices(win):
+    """dvz-C-R5-01, uxp-C-R5-04, imp-C-R5-03: Root's Devices heads the share "Share" wherever its figure shows, and sets
+    Download and Upload to the right. uns-C-R5-04: a Beginner is told to click, never to press Enter."""
+    for beg in (False, True):
+        for w, h in ((1440, 900), (1024, 700)):
+            n4_look(win, "Root", "Dark", [], beg)
+            win.resize(w, h); win.goto("dash"); pump(60); win.goto("devices"); pump(500)
+            v = win.tabs["devices"]
+            heads = [w_.lower() for _x, w_ in u3_texts(v.cols)]
+            tag = f"Root/{w}{'/beginner' if beg else ''}/devices"
+            if "share" not in heads or "total" in heads or "%" in heads:
+                fail(f"{tag}: the column heads are {heads}")
+            sizes = [(x, w_) for x, w_ in u3_texts(v.list.viewport()) if w_.endswith((" kB", " MB", " B"))]
+            if len({round(x) for x, _w in sizes}) > 2:
+                fail(f"{tag}: the amounts are not set to one edge each: {sorted({round(x) for x, _w in sizes})}")
+    for style, theme, *ux in (("", "Light", "Old"), ("Sleek", "Light")):
+        n4_look(win, style, theme, ux, True)
+        win.resize(1440, 900); win.goto("dash"); pump(60); win.goto("devices"); pump(500)
+        said = win.tabs["devices"].totals.text()
+        if "Enter" in said:
+            fail(f"{style or 'Legacy'}/devices Beginner: {said!r}")
+    win.set_beginner(False)
+
+
+def u3_health_before_start(win):
+    """uns-A-R5-06 and the ruling: before Start the check list shows each check's name and what it looks at; no state per
+    row or count block, in every look; uns-A-R5-03: the off button is the look's own, not a dashed box."""
+    from mw_qt_tabs_net_a0board import Ink
+    win.stop_capture(); pump(500)
+    try:
+        for style, theme, *ux in LOOKS:
+            n4_look(win, style, theme, ux)
+            win.resize(1440, 900); win.goto("dash"); pump(60); win.goto("health"); pump(600)
+            v = win.tabs["health"]
+            if v.start.isHidden():
+                fail(f"{style or 'Legacy'}/health before Start: the page offers no Start (is a last reading left?)")
+                continue
+            said = []
+            orig = Ink.tx
+
+            def tx(self, x, y, s_, *a, **kw):
+                said.append(str(s_)); return orig(self, x, y, s_, *a, **kw)
+            Ink.tx = tx
+            try:
+                v.list.viewport().grab()
+            finally:
+                Ink.tx = orig
+            tag = f"{style or 'Legacy'}/1440/health before Start"
+            rows = [c[1] for c in v.list.cells if c[1]["kind"] == "row"]
+            if not rows or any(not e["detail"] for e in rows):
+                fail(f"{tag}: a check does not say what it looks at")
+            states = [s_ for s_ in said if s_ in (qa.T("Not checked"), qa.T("Never checked"), "--", "15") or "(15)" in s_
+                      or s_.upper() == qa.T("Not checked").upper()]
+            if states:
+                fail(f"{tag}: the state is said again in the list: {states[:3]}")
+            if "dashed" in v.run.styleSheet():
+                fail(f"{tag}: Run checks now has a dashed box")
+    finally:
+        win.ctl.start_demo(); pump(1500)
+
+
+def u3_heads(win):
+    """brutal-R5-04: Scope names the device column of Connections; uns-B-R5-03: Blueprint's title block holds only what the
+    page head does not say; uxp-B-R5-04: its websites head uses the cells' word; uns-B-R5-10: Scope says no stray total;
+    dvz-A-R5-05: every Sleek host card has its figure at the same height."""
+    for lang in u3_langs(win):
+        for style, theme, view, beg in (("Scope", "Dark", "connections", False), ("Blueprint", "Light", "websites", True),
+                                        ("Scope", "Dark", "websites", True), ("Sleek", "Light", "remote", False)):
+            n4_look(win, style, theme, [], beg)
+            win.resize(1024 if view == "remote" else 1440, 900); win.goto(view); pump(600)
+            v = win.tabs[view]
+            if style == "Scope" and view == "connections":
+                said = [w_ for _x, w_ in u3_texts(v.list.header_widget)] if hasattr(v.list, "header_widget") else \
+                    [w_ for _x, w_ in u3_texts(v)]
+                if not any(qa.T("Device").upper() in w_ for w_ in said):
+                    fail(f"{lang} Scope/connections: the device column has no head")
+            elif style == "Blueprint":
+                said = [w_ for _x, w_ in u3_texts(v)]
+                if qa.T("Items") in said:
+                    fail(f"{lang} Blueprint/websites: the title block counts the items again")
+                if qa.T("Times contacted") not in said:
+                    fail(f"{lang} Blueprint/websites: the head does not say \"Times contacted\"")
+            elif view == "websites":
+                rows = [dict(name="a.example", visits=2, size=10)]
+                if v.totals_text(rows):
+                    fail(f"{lang} Scope/websites: a stray total line: {v.totals_text(rows)!r}")
+            else:
+                import mw_qt_tabs_lists_paint as L
+                said = []
+                put = L.put
+
+                def spy(p_, x, y, s_, *a, **k):
+                    said.append((y, str(s_)))
+                    return put(p_, x, y, s_, *a, **k)
+                import mw_qt_tabs_devices as devs
+                it = v.items.item(0); was = it.data(devs.ROW)
+                it.setData(dict(was, name="a-very-long-host-name." * 9 + "example"), devs.ROW)
+                L.put = spy
+                try:
+                    v.list.viewport().grab()
+                finally:
+                    L.put = put
+                    it.setData(was, devs.ROW)
+                at = set()
+                for i in range(v.items.rowCount()):
+                    r = v.list.visualRect(v.items.index(i, 0))
+                    at |= {y - r.y() for y, w_ in said if r.y() <= y < r.y() + r.height() and w_[-1:] in ("B", "o")}
+                if len(at) != 1:
+                    fail(f"{lang} Sleek/remote: the cards' figures stand at {sorted(at)}")
+
+
+def u3_alert_one_card(win):
+    """uns-A-R5-05: Sleek's opened warning is one card with one row of buttons; uns-B-R5-07: Blueprint's register ends on
+    its last record."""
+    win.ctl.start_demo()
+    pump(int(os.environ.get("MW_SETTLE", "45")) * 1000)
+    for lang in u3_langs(win):
+        n4_look(win, "Sleek", "Dark", [])
+        win.resize(1440, 900); win.goto("dash"); pump(60); win.goto("alerts"); pump(900)
+        v = win.tabs["alerts"]; board, card = v.list, v.card
+        e = next((en for _r, en in board.cells if en.get("key") == board.cur), None)
+        if e is None or e.get("sev") not in ("DANGER", "WARNING") or board.inline is not card:
+            fail(f"{lang} Sleek/alerts: no warning opened to look at")
+            continue
+        if not card.primary.isVisibleTo(card) or not card.ackb.isVisibleTo(card):
+            fail(f"{lang} Sleek/alerts: the opened card does not hold the two actions with the other buttons")
+        board.viewport().grab()
+        if any(key == board.cur for _r, key, _a in board.hot):
+            fail(f"{lang} Sleek/alerts: the row repeats buttons above the card's own")
+        img = board.viewport().grab().toImage()
+        row = next(r for r, en in board.cells if en.get("key") == board.cur)
+        d = next(r for r, en in board.cells if en["kind"] == "detail")
+        off = board.verticalScrollBar().value()
+        a = img.pixelColor(int(row.right()) - 40, int(row.y() + 4) - off)
+        b = img.pixelColor(int(d.right()) - 40, int(min(d.bottom() - 4, off + board.viewport().height() - 2)) - off)
+        if a.rgb() != b.rgb():
+            fail(f"{lang} Sleek/alerts: the card under the row stands on another ground ({a.name()} / {b.name()})")
+        n4_look(win, "Blueprint", "Light", [], True)
+        win.resize(1440, 900); win.goto("dash"); pump(60); win.goto("alerts"); pump(900)
+        board = win.tabs["alerts"].list
+        last = max(r.bottom() for r, _e in board.cells)
+        img = board.viewport().grab().toImage()
+        x = int(board.skin().cx(board.viewport().width())[0])
+        under = int(last - board.verticalScrollBar().value()) + 12
+        if under < img.height():
+            ground = img.pixelColor(2, under).rgb()
+            if any(img.pixelColor(x + dx, under).rgb() != ground for dx in (-1, 0, 1)):
+                fail(f"{lang} Blueprint/alerts: the register runs on under its last record")
+    win.stop_capture(); pump(200)
+
+
+def u3_signal(win):
+    """imp-A-R5-01: a Signal health row holds every line of its finding; a11y-R5-02: the reason beside the disabled button
+    reads at 4.5:1 on its strip; dvz-A-R5-02: the map's "Data moved" rule goes with its head."""
+    win.ctl.start_demo(); pump(6000)
+    for lang in u3_langs(win):
+        for theme in ("Light", "Dark"):
+            n4_look(win, "Signal / Voltage", theme, [])
+            win.resize(1024, 700); win.goto("dash"); pump(60); win.goto("health"); pump(700)
+            v = win.tabs["health"]; board = v.list; sk = board.skin()
+            eng = qa.load_style_engine()
+            for r, e in board.cells:
+                if e["kind"] != "row" or not e.get("detail"):
+                    continue
+                x = sk.found_at(board.viewport().width())[0]
+                n = len(eng.wrap(e["detail"], eng.font("Signal / Voltage", 13, False), board.viewport().width() - x - 20, 3))
+                if r.height() < 20 * n + 24:
+                    fail(f"{lang} Signal/health: {e['title']!r} has {n} lines in {r.height():.0f} px")
+            img = v.grab().toImage()
+            at = v.note.mapTo(v, QtCore.QPoint(2, 2))
+            v.note.ensurePolished()
+            ink = v.note.palette().color(v.note.foregroundRole())
+            if u3_contrast(ink, img.pixelColor(at)) < 4.5:
+                fail(f"Signal {theme}/health: the reason is {u3_contrast(ink, img.pixelColor(at)):.2f}:1 on its strip")
+    n4_look(win, "Signal / Voltage", "Dark", [])
+    win.resize(2560, 1440); win.goto("dash"); pump(60); win.goto("map"); pump(700)
+    c = win.tabs["map"].canvas
+    said = []
+    ink_cls = sys.modules["mw_qt_tabs_net_a0board"].Ink
+    tx, hl = ink_cls.tx, ink_cls.hl
+
+    def spy_tx(self, x, y, s_, *a, **k):
+        said.append(("t", x, y, str(s_)))
+        return tx(self, x, y, s_, *a, **k)
+
+    def spy_hl(self, x1, x2, y, *a, **k):
+        said.append(("l", x1, y, x2))
+        return hl(self, x1, x2, y, *a, **k)
+    ink_cls.tx, ink_cls.hl = spy_tx, spy_hl
+    try:
+        c.grab()
+    finally:
+        ink_cls.tx, ink_cls.hl = tx, hl
+    head = next((q for q in said if q[0] == "t" and q[3] == qa.T("Data moved")), None)
+    if head is None or not any(q[0] == "l" and q[1] == head[1] and 0 < q[2] - head[2] <= 24 for q in said):
+        fail(f"Signal/map: no rule just under \"Data moved\" ({head})")
+    win.stop_capture(); pump(200)
+
+
+def u3_columns(win):
+    """usr-adv-R4-03 / R5-01: a share key or list cuts no host name that has room; R5-02: Root's and Phosphor's figure
+    columns end together."""
+    from PySide6 import QtWidgets
+    win.ctl.start_demo()
+    pump(int(os.environ.get("MW_SETTLE", "45")) * 1000)
+    import mw_qt_tabs_devices as devs
+    for lang in u3_langs(win):
+        for style, theme, ux in (("Scope", "Dark", []), ("", "Light", ["Old"])):
+            n4_look(win, style, theme, ux)
+            win.resize(1440, 900); win.goto("dash"); pump(60); win.goto("connections"); pump(400)
+            v = win.tabs["connections"]; box = v.findChildren(QtWidgets.QLineEdit)[0]
+            box.setText("mail"); pump(1200)
+            band = v.findChildren(devs.ShareBand)[0]
+            said = [w_ for _x, w_ in u3_texts(band) if "mail" in w_]
+            if not said or any("\u2026" in w_ for w_ in said):
+                fail(f"{lang} {style or 'Legacy'}/connections: the share names are cut: {said}")
+            box.setText("")
+        import mw_qt_tabs_lists_paint2 as L2
+        for style, view in (("Root", "websites"), ("Root", "connections"), ("Root", "remote"), ("Phosphor", "connections")):
+            n4_look(win, style, "Dark", [])
+            win.resize(1440, 900); win.goto("dash"); pump(60); win.goto(view); pump(500)
+            v = win.tabs[view]
+            said = []
+            put = L2.put
+
+            def spy(p_, x, y, s_, f, col, al="l", *a, **k):
+                said.append((al, str(s_)))
+                return put(p_, x, y, s_, f, col, al, *a, **k)
+            L2.put = spy
+            try:
+                v.list.viewport().grab()
+            finally:
+                L2.put = put
+            want = re.compile({"websites": r"^\d+ (visit|visita)", "connections": r"^<?\d+ (s|min)$",
+                               "remote": r"^[\d.,]+\s(B|o|[kKMG][Bo])$"}[view])
+            cells = [al for al, w_ in said if want.search(w_)]
+            if not cells or any(al != "r" for al in cells):
+                fail(f"{lang} {style}/{view}: the figures are not set to the right ({len(cells)} read)")
+    win.stop_capture(); pump(200)
+
+
+def u3_map_fits(win):
+    """uxp-C-R5-07: at 960x600 (150 %) the ring and its key are on screen together: no scrolling for them."""
+    win.ctl.start_demo(); pump(8000)
+    for lang in u3_langs(win):
+        for style, theme, *ux in (("Phosphor", "Dark"), ("", "Light", "Old"), ("Sleek", "Light")):
+            if lang != "en" and style != "Phosphor":     # longer words take more rows above: there the page scrolls
+                continue
+            n4_look(win, style, theme, ux)
+            win.resize(960, 600); win.goto("dash"); pump(60); win.goto("map"); pump(700)
+            v = win.tabs["map"]
+            if v.canvas.height() > v.scroll.viewport().height():
+                fail(f"{lang} {style or 'Legacy'}/map: the drawing is {v.canvas.height()} px in {v.scroll.viewport().height()} px")
+    win.stop_capture(); pump(200)
+
+
+def u3_words(win):
+    """lang-R5-03: Root's and Phosphor's FAIL, WARN and CRIT are in the reader's language; hal-C-R3-03: Root's alert card
+    keeps room around its dashed rule in a short window."""
+    for lang in u3_langs(win):
+        if lang != "en":
+            for word in ("FAIL", "WARN", "CRIT"):
+                if qa.T(word) == word:
+                    fail(f"{lang}: {word} is not translated")
+        n4_look(win, "Root", "Dark", [])
+        win.resize(1024, 700); win.goto("dash"); pump(60); win.goto("alerts"); pump(600)
+        card = win.tabs["alerts"].card
+        if card.lay.verticalSpacing() < 18:
+            fail(f"{lang} Root/alerts: {card.lay.verticalSpacing()} px between the title, the rule and the next heading")
+
+
+U3_CHECKS = [u3_alerts_sheet, u3_heads, u3_marks, u3_map, u3_hosts, u3_below, u3_small_lists, u3_swiss_ends, u3_root_devices, u3_health_before_start, u3_alert_one_card, u3_signal, u3_columns, u3_map_fits, u3_words]
+
+
+def u3_checks(win):
+    """MW_U3_ONLY=1 (MW_U3_PICK=u3_x,u3_y narrows)."""
+    for f in U3_CHECKS:
+        if not os.environ.get("MW_U3_PICK") or f.__name__ in os.environ["MW_U3_PICK"].split(","):
+            try:
+                f(win)
+            except Exception as e:                   # noqa: BLE001
+                import traceback
+                traceback.print_exc()
+                fail(f"{f.__name__} raised {e!r}")
+
+
 def check(win):
     settle = int(float(os.environ.get("MW_SETTLE", "0")) * 1000)      # the demo's late device joins after 45 s
     for key, group in (("U2", u2_checks), ("P2", p2_checks), ("S2", s2_checks), ("Q2", q2_checks), ("N6", n6_checks), ("P1", p1_checks), ("O1", o1_checks),
-                       ("U1", u1_checks), ("T1", t1_checks), ("S3", s3_checks), ("Q3", q3_checks), ("N7", n7_checks), ("S1", s1_checks), ("Q1", q1_checks), ("N5", n5_checks)):
+                       ("U3", u3_checks), ("U1", u1_checks), ("T1", t1_checks), ("S3", s3_checks), ("Q3", q3_checks), ("N7", n7_checks), ("S1", s1_checks), ("Q1", q1_checks), ("N5", n5_checks)):
         if os.environ.get(f"MW_{key}_ONLY"):
             pump(settle)
             group(win)
@@ -9230,6 +9779,7 @@ def check(win):
         t1_checks(win)
         u1_checks(win)
         u2_checks(win)
+        u3_checks(win)
         o1_checks(win)
         p1_checks(win)
         p2_checks(win)

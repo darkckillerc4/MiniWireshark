@@ -101,6 +101,26 @@ HEALTH_DO = {
 }
 
 
+# Health before Start: each check's name over what it looks at (uns-A-R5-06)
+WATCHES = {
+    "wifi": "How strong this computer's Wi-Fi signal is.",
+    "gateway": "Whether your router answers.",
+    "internet": "Whether the Internet can be reached.",
+    "dns": "How fast website names are found.",
+    "loss": "Whether data gets lost on the way.",
+    "latency": "How long the Internet takes to answer.",
+    "resets": "Connections that are cut off suddenly.",
+    "retrans": "Data that has to be sent again.",
+    "dhcp": "What hands out addresses on your network.",
+    "dupip": "Two devices using the same address.",
+    "reconnects": "Devices that keep dropping off.",
+    "link": "This computer's own network connection.",
+    "switch": "The port of a wired network switch.",
+    "driver": "The tool that lets MiniWireshark watch.",
+    "vpn": "Whether a VPN is in use and working.",
+}
+
+
 # Beginner Health: plain titles and one plain sentence per check (no figures, no protocol names).
 BEG_TITLE = {
     "wifi": "Wi-Fi signal", "dns": "Finding websites", "loss": "Lost data", "latency": "Internet reply time",

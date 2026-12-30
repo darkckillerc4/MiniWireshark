@@ -156,8 +156,8 @@ class ShareBand(QtWidgets.QWidget):
         t = eng.palette(k, dark)
         tot, subs = share_parts(o.kind, rows, eng)
         whole = sum(v for _n, v in tot)
-        if k == "Root" or k == "Phosphor" and o.kind == "device":   # columns of the table right above (uns-C-R2-04, fed-C-R3-03,
-            subs = dict.fromkeys(subs, "")                           # uns-C-R3-04)
+        if k == "Root" or k == "Phosphor":            # the table right above has these columns (uns-C-R2-04, fed-C-R3-03,
+            subs = dict.fromkeys(subs, "")                           # uns-C-R3-04, uns-C-R5-07)
         p = QtGui.QPainter(self)
         p.setRenderHint(QtGui.QPainter.Antialiasing); p.setRenderHint(QtGui.QPainter.TextAntialiasing)
         p.setClipRect(self.rect())
@@ -251,20 +251,18 @@ def form_sleek(c, title):
     e.box(p, QtCore.QRectF(0, 4, c["W"], tall), t["raised"] if "raised" in t else t["surf"], t["border"], 1, radius=12)
     _head(c, title, 16, left=20); c["x0"] = 20; c["w"] = c["W"] - 40
     _segments(c, 46, 18, radius=9, gap=3)
-    if c["H"] >= 170:                  # a tall card is a ranked list: dot, name, its own bar, value and share
+    if c["H"] >= 170:          # a tall card is a ranked legend: dot, name, value and share; the bar above draws them once (uns-A-R5-04)
         longest = max([QtGui.QFontMetricsF(c["fb"]).horizontalAdvance(n) for n, _v in c["tot"]] + [0])
-        y = 84; bx = 20 + max(min(280, c["w"] * .3), min(longest + 56, c["w"] * .35)); bw = c["w"] - (bx - 20) - _value_room(c)
+        y = 84; bx = 20 + min(longest + 56, c["w"] * .5)
         n_ = max(1, len(c["tot"]))
-        pitch = max(28, min(_row_cap(c, 28, 40), (c["H"] - 84 - 12) / n_)); th = 14
+        pitch = max(28, min(_row_cap(c, 28, 40), (c["H"] - 84 - 12) / n_))
         for i, (n, v) in enumerate(c["tot"]):
             if y + pitch > c["H"] - 8 + 1:
                 break
             my = y + pitch / 2
             e.box(p, QtCore.QRectF(20, my - 5, 10, 10), c["cols"][i], radius=5)
             e.text(p, 38, my - 9, e.fit(n, c["fb"], bx - 52), c["fb"], t["text"], raw=True)
-            e.box(p, QtCore.QRectF(bx, my - th / 2, bw, th), t["border"], radius=th / 2)
-            e.box(p, QtCore.QRectF(bx, my - th / 2, max(th, bw * v / c["whole"]), th), c["cols"][i], radius=th / 2)
-            e.text(p, c["x0"] + c["w"], my - 9, "%s   %s" % (c["val"](v), pct(v, c["whole"])), c["f"], t["muted"], "r", raw=True)
+            e.text(p, min(c["x0"] + c["w"], bx + _value_room(c)), my - 9, "%s   %s" % (c["val"](v), pct(v, c["whole"])), c["f"], t["muted"], "r", raw=True)
             y += pitch
     elif c["H"] >= 112:
         x = 20
@@ -387,18 +385,16 @@ def form_scope(c, title):
         for i, (nm, v) in enumerate(rows):
             if not narrow(nm, v):
                 continue
-            s = "%d  %s  %s" % (i + 1, pct(v, c["whole"]), nm if whole_row else e.fit(host_fit(nm, c["fm"], 190), c["fm"], 190))
+            room_ = w - 100          # the key wraps: a name is cut only when one entry is wider than the card (usr-adv-R5-01)
+            s = "%d  %s  %s" % (i + 1, pct(v, c["whole"]), e.fit(host_fit(nm, c["fm"], room_), c["fm"], room_))
             sw_ = fm_.horizontalAdvance(s) + 38
             if kx > 8 and kx + sw_ > 8 + w:
                 kx, ky = 8, ky + 20
             out.append((kx, ky, i, s))
             kx += sw_
         return out
-    whole_row = False
     for room in range(min(6, len(c["all"])), 1, -1):
         rows = share_rows(c["all"], room)
-        whole_row = sum(fm_.horizontalAdvance("%d  %s  %s" % (i + 1, pct(v, c["whole"]), nm)) + 38
-                        for i, (nm, v) in enumerate(rows) if narrow(nm, v)) <= w
         k_ = key(rows)
         if not any(narrow(*nv) for nv in rows) or (c["H"] >= 130 and k_[-1][1] + 16 <= c["H"]):
             break
@@ -637,7 +633,8 @@ def form_classic(c, title):
     if not _fold(c, int((c["H"] - 32) // 24)):
         return
     _head(c, title, 6)
-    y = 32; bx = 8 + min(240, c["w"] * .3); bw = max(40, c["w"] - (bx - 8) - _value_room(c))
+    longest = max([QtGui.QFontMetricsF(c["f"]).horizontalAdvance(n) for n, _v in c["tot"]] + [0])
+    y = 32; bx = 8 + min(longest + 20, c["w"] * .35); bw = max(40, c["w"] - (bx - 8) - _value_room(c))
     for n, v in c["tot"]:
         e.text(p, 8, y, e.fit(n, c["f"], bx - 16), c["f"], t["text"], raw=True)
         e.box(p, QtCore.QRectF(bx, y + 5, bw, 8), t["border"])
@@ -935,6 +932,8 @@ class RowsView(QtTab):
                 if -(-n_ // cols) > k_ >= 1 and full - k_ * spec.h >= 60:      # no blank under a list that scrolls: one more row of
                     t_ = int((full - 4) // (k_ + 1))                            # slightly lower cards, else these share the room
                     th = t_ if t_ >= 110 else int((full - 4) // k_)
+                if self.window().height() < 640:       # sizes-R5-09: short cards, so two rows of sites show
+                    th = int(max(72, min(spec.h, (full - 4) // 2)))
             size = QtCore.QSize(cw, th)
             self.list.setViewMode(QtWidgets.QListView.IconMode)
             self.list.setFlow(QtWidgets.QListView.LeftToRight)
@@ -968,6 +967,8 @@ class RowsView(QtTab):
             self.cell = size
             self.items.layoutChanged.emit()
             self.list.doItemsLayout()
+        if not self.rows_now:
+            self.cols.hide()      # no key to marks that are not there: "Full meter = 1 visit" over no websites (hal-B-R5-01)
         self.list.viewport().update()
 
     def ctx(self, t, k):
@@ -999,9 +1000,11 @@ class RowsView(QtTab):
             d["idle"] = (not live) and self.kind in ("device", "flow")
         self.rows_now = rows
         whole = sum(d.get("up", 0) + d.get("down", 0) for d in rows)
+        longip = max((str(d.get("ip", "")) for d in rows), key=len, default="") if self.kind == "device" else ""
         md = max([d.get("down", 0) for d in rows] + [1]); mu = max([d.get("up", 0) for d in rows] + [1])
         for d in rows:
             d["_sum"] = whole; d["_md"] = md; d["_mu"] = mu
+            d["_longip"] = longip
             if k in ("Signal", "Blueprint") and self.kind == "website" and len(rows) > 1 and len({x.get("cls") for x in rows}) == 1:
                 d["_hide"] = ("how",)                # a column that says the same on every row goes; "Used by" takes its room
         if k == "Signal" and self.kind == "device" and all(d["active"] and not d["idle"] for d in rows):
@@ -1198,6 +1201,8 @@ class DevicesView(RowsView):
         fl.keep_together(self.details, self.merge)          # never "More" alone on a line
 
     def _hint(self):
+        if self.window().height() < 640:       # the short box beside the switches: a hint that fits it (sizes-R5-04)
+            return "Search"
         return "Name or maker…" if ctx_beg(self) else "Filter: name, IP, MAC, maker…"
 
     def resizeEvent(self, ev):
@@ -1210,6 +1215,8 @@ class DevicesView(RowsView):
 
     def _short_bar(self):
         short = self.window().height() < 640             # sizes-R4-07: the filters on one row, so four devices show
+        if self.q.placeholderText() != T(self._hint()):
+            self.q.setPlaceholderText(T(self._hint()))
         self.details.setVisible(not short)               # (Enter, a double click and the row's menu open the details)
         self.q.setMaximumWidth(150 if short else 16777215)
         if self.q.parentWidget() is not None and self.q.parentWidget().findChildren(QtWidgets.QLineEdit) == [self.q] and \
@@ -1236,7 +1243,7 @@ class DevicesView(RowsView):
                 T("Together these devices moved %s. The busiest is %s.") % (qa.mw._human_bytes(sum(d["up"] + d["down"] for d in rows)), top["name"]))
         if self.win.style_name() == "Phosphor" and not self.win.beginner_mode:
             return said                              # its own foot says "Press Enter for details." (uns-C-R4-04)
-        return (said + " " + (T("Click one for its details.") if self.win.beginner_mode and self.win.style_name() in ("Root", "Phosphor")
+        return (said + " " + (T("Click one for its details.") if self.win.beginner_mode               # one instruction, in the reader's words (uns-C-R5-04)
                          else T("Select one and press Enter for details.")))
 
     # the core's DevicesTab, read with this view in place of its Tk widgets

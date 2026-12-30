@@ -134,6 +134,7 @@ def zoom(W, H):
 
 
 class M:
+    low = 0        # a drawing with its own least height (over or under LOW) says so
     beg = False
     pad = 24
     grows, k_ = False, 1.0       # grows: the whole drawing is enlarged with a large canvas (place() and paint() do it)
@@ -244,6 +245,7 @@ class Sleek(M):
 
 # ------------------------------------------------------------------ Signal: a schematic transit map
 class Signal(M):
+    low = 360      # a figure and its bar beside every line: closer lines overprint
     def place(self, nodes, W, H):
         rx, ry = 90, H / 2
         groups = {}
@@ -297,9 +299,10 @@ class Signal(M):
         """The traffic column: each line's total, with a bar to the busiest line."""
         t = ink.t; x0 = W - 250; w = 210
         top_row = min([ns[0]["y"] for _g, ns in self.lanes if ns] or [0])     # the head stands over its column (dvz-A-R4-02)
-        ink.tx(x0, max(14, top_row - 56), T("Data moved"), 12, t["muted"], True)
+        head = max(14, top_row - 56)
+        ink.tx(x0, head, T("Data moved"), 12, t["muted"], True)
         ink.tx(x0, H - 62, T("Thicker line = more data"), 12, t["muted"], w=w)
-        ink.hl(x0, x0 + w, 34, t["text"], 2)
+        ink.hl(x0, x0 + w, head + 20, t["text"], 2)          # the rule goes with its head (dvz-A-R5-02)
         top = max([sum(n["w"] for n in ns) for _g, ns in self.lanes] + [1])
         for li, (g, ns) in enumerate(self.lanes):
             if not ns:
@@ -364,7 +367,7 @@ class Atlas(M):
 
 
 # ------------------------------------------------------------------ Scope: radar with sweep and range rings
-LOW = 360              # the least height a drawing is laid out in: below it marks, names and the key collide
+LOW = 320              # the least height a drawing is laid out in: below it marks, names and the key collide
 LIVE = [True]          # False after Stop: no sweep, nothing moves
 
 
@@ -482,6 +485,7 @@ class Fiber(M):
 
 # ------------------------------------------------------------------ Blueprint: a floor plan sheet with balloons and dimensions
 class Blueprint(M):
+    low = 360      # balloons and their names stand around the router: less puts a name on it
     def place(self, nodes, W, H):
         k = .46
         if len(nodes) <= 14:              # balloon above, name below: the whole ring inside the room's frame (brutal-R2-17)
@@ -583,16 +587,15 @@ class Studio(M):
         self.need_h = int(top + off + (rows - 1) * (self.TH + 16) - 18 + self.TH + 72)      # the last tiles, then the scale's line
         return (W / 2, top + 30 * k)
 
+    def cable(self, r, i, n, node):
+        """From the port itself (imp-B-R5-01): straight down out of the rack, then slack to the device's tile."""
+        jx = self.jack(r, i, n); edge = r[1] + 34 * self.k; sag = 24 + (i % 3) * 10
+        pa = QPainterPath(QPointF(jx, r[1] + 24 * self.k)); pa.lineTo(jx, edge)
+        pa.cubicTo(QPointF(jx, edge + sag), QPointF(node["x"], node["y"] - 24 - sag * .4), QPointF(node["x"], node["y"] - 18))
+        return pa
+
     def edges(self, ink, nodes, r, sel):
-        t = ink.t; p = ink.p
-        top_w = max([x["w"] for x in nodes] + [1])
-        for i, n in enumerate(nodes):
-            jx = self.jack(r, i, len(nodes))
-            jy = r[1] + 26 * self.k
-            pa = QPainterPath(QPointF(jx, jy)); sag = 30 + (i % 3) * 12
-            pa.cubicTo(QPointF(jx, jy + sag), QPointF(n["x"], n["y"] - 24 - sag * .4), QPointF(n["x"], n["y"] - 18))
-            p.setBrush(Qt.NoBrush); kc = t["danger"] if n["alert"] else t["accent"] if (n["w"] and n["w"] >= top_w) else t["muted"]    # colour means something: an alert, or the busiest
-            p.setPen(ink.e.pen(kc, 3, [5, 4] if n["hollow"] else None, .85 if kc != t["muted"] else .55)); p.drawPath(pa)
+        pass                                  # the cables lie over the rack: router() draws them
 
     @staticmethod
     def jack(r, i, n):
@@ -627,8 +630,13 @@ class Studio(M):
         for sx in (-w / 2 + 10, w / 2 - 10):
             ink.dot(r[0] + sx, r[1], 3, t["rail"])
         ink.tx(r[0] - w / 2 + 28, r[1] - 9 * k, T("Router"), round(14 * k), t["muted"], True)
-        for i in range(len(self.nodes)):                      # the jacks the cables leave from: one per device
-            ink.dot(self.jack(r, i, len(self.nodes)), r[1] + 24 * k, 3.5 * k, t["bg"], t["rail"])
+        p = ink.p; many = len(self.nodes)
+        for i, n in enumerate(self.nodes):                    # one jack per device, its cable plugged into it
+            kc = t["danger"] if n["alert"] else t["muted"]    # colour means an alert, which the head says (imp-B-R5-02)
+            ink.dot(self.jack(r, i, many), r[1] + 24 * k, 4.5 * k, t["bg"], t["rail"])
+            p.setBrush(Qt.NoBrush); p.setPen(ink.e.pen(kc, 3, [5, 4] if n["hollow"] else None, .85 if n["alert"] else .55))
+            p.drawPath(self.cable(r, i, many, n))
+            ink.dot(self.jack(r, i, many), r[1] + 24 * k, 2.6 * k, kc)      # the plug
 
 
 def warn_tri(ink, x, y, col):
@@ -748,6 +756,10 @@ class Root(M):
             said.update(nas=T("file storage").capitalize(), storage=T("file storage").capitalize(), iot=T("smart gadget").capitalize())
         return said.get(k, k)
 
+    def type_cell(self, n):
+        g_ = n["kind"] if n["kind"] in ("nas", "server") else GROUPS.get(n["kind"], "other")
+        return self.type_word(g_) if self.beg else self.type_word(g_).lower()
+
     def body(self, n):
         """(the row's words, its offline and alert flags as they are written)."""
         name = ("%s %s" % ({"H": "\u25cf", "M": "\u25d0", "L": "\u25cb"}.get(n["letter"], "?"), n["label"]) if self.beg else "[%s] %s" % (n["letter"], n["label"]))
@@ -763,8 +775,10 @@ class Root(M):
         x0 = max(430, min(W * .42, 620))
         lead = 56 + 8 if self.beg else 24 + ink.tw("    |-- ", 14, False, "mono")
         need = max([lead + ink.tw(self.body(l[2]), 14, True, "mono") + 16 for l in self.lines if l[2] and l[2]["alert"]] + [0])
-        x0 = max(x0, min(need, W - 462))
-        self.drawn = x0, x0 + 150, x0 + 262, x0 + 342, max(110, min(W - x0 - 412, 420))
+        # the Type column is as wide as its longest word; the room comes from the gap on its left (uxp-C-R5-02)
+        kinds = max([ink.tw(self.type_cell(l[2]), 14, False, "mono") + 14 for l in self.lines if l[2]] + [150])
+        x0 = max(min(x0, W - 312 - kinds), min(need, W - 312 - kinds))
+        self.drawn = x0, x0 + kinds, x0 + kinds + 112, x0 + kinds + 192, max(110, min(W - x0 - kinds - 262, 420))
         return self.drawn
 
     def router(self, ink, r):
@@ -820,8 +834,7 @@ class Root(M):
             body = body.replace("  !! " + T("open alert"), "  !!")
         ink.tx(x + w0, y, body, 14, col, bool(n["alert"]), "mono", w=room)
         dim = t["muted"] if not n["alert"] else t["danger"]
-        g_ = n["kind"] if n["kind"] in ("nas", "server") else GROUPS.get(n["kind"], "other")
-        ink.tx(c[0], y, self.type_word(g_) if self.beg else self.type_word(g_).lower(), 14, dim, False, "mono", w=c[1] - c[0] - 8)
+        ink.tx(c[0], y, self.type_cell(n), 14, dim, False, "mono", w=c[1] - c[0] - 8)
         ink.tx(c[1], y, ((T("Offline") if self.beg else T("offline")) if n["hollow"] else ((T("Online") if self.beg else T("online")) if LIVE[0] else T("last seen"))), 14, t["muted"] if n["hollow"] or not LIVE[0] else t["text"], False, "mono", w=c[2] - c[1] - 8)
         ink.tx(c[3] - 20, y, ink.e.fmt_size(n["w"]) if n["w"] else "-", 14, col if not sel else t["text"], False, "mono", align="r", w=80, num=True)
         tot = getattr(self, "tot", 1) or 1
@@ -833,6 +846,7 @@ class Root(M):
 
 # ------------------------------------------------------------------ Phosphor: a vector CRT radar
 class Phosphor(M):
+    low = 285      # a bare ring and its words: it fits a 150 % screen (uxp-C-R5-07)
     RINGS = 12                       # up to here every device sits on one ring; then two rings, in turn
 
     def radius(self, W, H):

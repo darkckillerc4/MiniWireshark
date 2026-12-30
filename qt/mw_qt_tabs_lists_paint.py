@@ -172,7 +172,7 @@ def visits(n):
     e = E()
     if BEG:
         return e.T_("contacted once") if n == 1 else e.T_("contacted %d times") % n
-    return e.T_("%d visits") % n
+    return e.T_("1 visit") if n == 1 else e.T_("%d visits") % n
 
 
 def visited(d):
@@ -445,12 +445,14 @@ def sleek_website(p, r, d, i, vmax, sel, t, dark, st):
     nm, _s, tail = name.partition("  \u00b7 ")
     if tail and tw(name, fn) > w - 16 - size_w - 28:         # "site.example" whole; its "2 addresses" opens line two
         name, line = nm, tail + " \u00b7 " + line
-    said = e.wrap(who_fit(line, f, 2 * (w - 32) - 60), f, w - 32, 2)          # who used it, on two lines
-    top = y + max(16, (h - (22 + 18 * len(said) + 16)) / 2)
+    low = h < 88                                             # a short card: one line of who used it, no spare room
+    n_ = 1 if low else 2
+    said = e.wrap(who_fit(line, f, n_ * (w - 32) - 60 * (n_ - 1)), f, w - 32, n_)          # who used it, on two lines
+    top = y + max(5 if low else 16, (h - (22 + 18 * len(said) + (6 if low else 16))) / 2)
     put(p, x + 16, top, name, fn, t["text"], w=w - 16 - size_w - 28)
     for k, part in enumerate(said):
         put(p, x + 16, top + 22 + 18 * k, part, f, t["muted"], w=w - 32)
-    by = top + 22 + 18 * len(said) + 10
+    by = top + 22 + 18 * len(said) + (2 if low else 10)
     e.box(p, QRectF(x + 16, by, w - 32, 4), t["border"], radius=2)
     e.box(p, QRectF(x + 16, by, max(4, (w - 32) * share(d, vmax)), 4), t["s1"], radius=2)
     if not d["active"]:
@@ -462,8 +464,7 @@ def sleek_website(p, r, d, i, vmax, sel, t, dark, st):
 def sleek_website_head(p, w, h, ctx):
     """The bar is the visits, not the data in the corner: say so, with what a full one stands for."""
     e = E(); t = ctx["t"]; st = ctx["st"]
-    said = "Full bar = busiest site (contacted %d times)." if BEG else "Full bar = busiest site (%d visits)."
-    e.text(p, 22, h / 2 - 8, e.T_(said) % ctx["vmax"], e.font(st, 12), t["muted"], raw=True)
+    e.text(p, 22, h / 2 - 8, e.T_("Full bar = busiest site (%s).") % visits(ctx["vmax"]), e.font(st, 12), t["muted"], raw=True)
 
 
 def sleek_flow(p, r, d, i, vmax, sel, t, dark, st):
@@ -503,11 +504,10 @@ def sleek_remote(p, r, d, i, vmax, sel, t, dark, st):
     _card(p, x, y, w, h, sel, t, dark)
     fig, nf = e.fmt_size(total(d)), e.num_font(st, 15, True)
     fn = e.font(st, 15, True)
-    long = tw(d["name"], fn) > w - 44 - tw(fig, nf)          # the host whole: its figure moves down to the address line
-    put(p, x + 16, y + 14, d["name"], fn, t["text"], w=w - 32 if long else w - 44 - tw(fig, nf))
-    put(p, x + w - 16, y + (36 if long else 14), fig, nf, t["text"], "r")
+    put(p, x + 16, y + 14, d["name"], fn, t["text"], w=w - 32)          # the host whole
+    put(p, x + w - 16, y + 38, fig, nf, t["text"], "r")          # the figure in one place on every card (dvz-A-R5-05)
     sub = " · ".join(s for s in (d["ip"], sub_of(d, "remote")) if s and s != d["name"])
-    put(p, x + 16, y + 38, sub, e.font(st, 12), t["muted"], w=w - 44 - tw(fig, nf) if long else w - 32)
+    put(p, x + 16, y + 38, sub, e.font(st, 12), t["muted"], w=w - 44 - tw(fig, nf))
     e.box(p, QRectF(x + 16, y + h - 16, w - 32, 3), t["border"], radius=1.5)
     e.box(p, QRectF(x + 16, y + h - 16, max(1, (w - 32) * part_of(total(d), vmax)), 3), t["s1"], radius=1.5)
 
@@ -539,6 +539,16 @@ def signal_cols(kind, hide=()):
     return cols, fr
 
 
+def fit_address(cols, fr, total_w, longest, f):
+    """An address is whole or it names nothing: it takes its room from Kind, which has words to spare (sizes-R5-04)."""
+    ids = [c[0] for c in cols]
+    if longest and "addr" in ids and "kind" in ids:
+        short = tw(longest, f) + 14 - fr[ids.index("addr")] * total_w
+        if short > 0:
+            fr[ids.index("addr")] += short / total_w; fr[ids.index("kind")] -= short / total_w
+    return fr
+
+
 def signal_lead(kind, d):
     """The "#" column's room: only where the rows are numbered (hosts are not; nor connections listed by time)."""
     return 44 if kind != "remote" and rank_no(d, 0) else 0
@@ -560,6 +570,7 @@ def signal_row(kind):
         if lead:
             put(p, r.x() + x0, y, rank_no(d, i), f, t["accent"] if sel else t["muted"])
         cols, fr = signal_cols(kind, d.get("_hide", ()))
+        fr = fit_address(cols, fr, w - 2 * x0 - lead, d.get("_longip", ""), fm)
         for n, ((cid, _l, al), (cx, cw)) in enumerate(zip(cols, widths(fr, w - 2 * x0 - lead))):
             s, raw = val(d, kind, cid)
             xx = r.x() + x0 + lead + (cx if al == "l" else cx + cw - 12)
@@ -599,6 +610,7 @@ def signal_head(p, w, h, ctx):
     f = e.font(st, 12, True, role="mono")
     rows = ctx["rows"]; lead = signal_lead(kind, rows[0] if rows else {})
     cols, fr = signal_cols(kind, rows[0].get("_hide", ()) if rows else ())
+    fr = fit_address(cols, fr, w - 32 - lead, rows[0].get("_longip", "") if rows else "", e.font(st, 13, role="mono"))
     for (cid, lab, al), (cx, cw) in zip(cols, widths(fr, w - 32 - lead)):
         lab = e.T_(ctx["words"].get(cid, lab))
         x = 16 + lead + (cx if al == "l" else cx + cw - 12)
@@ -821,6 +833,9 @@ def scope_head(p, w, h, ctx):
             e.text(p, xx, h / 2 - 8, "%d" % (top * k // 4), f, t["muted"], "c" if k else "l", raw=True)
     if kind == "device":
         s_ = e.T_(hm).upper() + "   " + e.T_("full ring = busiest device, %s") % e.fmt_size(max(ctx["vmax"], 1))
+    elif kind == "flow":                                  # each column named: the site's end and this network's (brutal-R5-04)
+        s_ = e.T_("Connected to").upper()
+        e.text(p, 16 + w * .25 - 8 + 8, h / 2 - 8, e.T_("Device").upper(), f, t["muted"], raw=True)
     else:
         s_ = e.T_(hm).upper() + ("  \u00b7  " + (e.T_("times contacted") if BEG else e.T_("visits")) if kind == "website" else "")
         if kind == "website" and QFontMetricsF(f).horizontalAdvance(s_) >= w * .26 - 14:
@@ -908,11 +923,11 @@ def scope_remote(p, r, d, i, vmax, sel, t, dark, st):
 
 
 # ---- Fiber: lanes and rails ----------------------------------------------------------------------------
-def _glow_path(p, x0, x1, y, frac, t, st, a=1.0, fade=0):
+def _glow_path(p, x0, x1, y, frac, t, st, a=1.0):
     e = E(); wd = 1.5 + 7 * min(1, frac ** .5)
     from PySide6.QtGui import QLinearGradient, QBrush
     g = QLinearGradient(x0, 0, x1, 0)
-    g.setColorAt(0, e.C(t["s1"], .95 * a)); g.setColorAt(1, e.C(t["s3"], fade))
+    g.setColorAt(0, e.C(t["s1"], .95 * a)); g.setColorAt(1, e.C(t["s3"], a))      # the value end is crisp: length is read there (dvz-B-R5-01)
     pn = e.pen(t["s1"], wd); pn.setBrush(QBrush(g)); pn.setCapStyle(Qt.RoundCap)
     p.setPen(e.pen(t["s1"], wd + 5, a=.10)); p.drawLine(QPointF(x0, y), QPointF(x1, y))
     p.setPen(pn); p.drawLine(QPointF(x0, y), QPointF(x1, y))
@@ -958,8 +973,14 @@ def fiber_device(p, r, d, i, vmax, sel, t, dark, st):
     if not (d["active"] and on(d)):                   # the state that differs (uns-B-R3-02)
         e.dot(p, x + 40, cyy - 12, 3.5, t["border"] if d["active"] else t["warn"])
     fn, f = e.font(st, 14, True), e.font(st, 12)
-    put(p, x + 52, cyy - 18, d["name"], fn, t["text"], w=w * .36 - 92)
-    put(p, x + 52, cyy + 2, " · ".join(s for s in (d["ip"], news(d) or sub_of(d, "device")) if s), f, t["muted"], w=w * .36 - 92)
+    bits = [b for b in (d["ip"], news(d) or sub_of(d, "device")) if b]
+    if len(bits) == 2 and tw(" · ".join(bits), f) > w * .36 - 92:       # a third line, the guess in its words (hal-B-R5-04)
+        put(p, x + 52, cyy - 24, d["name"], fn, t["text"], w=w * .36 - 92)
+        put(p, x + 52, cyy - 4, bits[0], f, t["muted"], w=w * .36 - 92)
+        put(p, x + 52, cyy + 13, bits[1], f, t["muted"], w=w * .36 - 92)
+    else:
+        put(p, x + 52, cyy - 18, d["name"], fn, t["text"], w=w * .36 - 92)
+        put(p, x + 52, cyy + 2, " · ".join(bits), f, t["muted"], w=w * .36 - 92)
     lx0, lx1 = r.x() + w * .36, r.right() - 110
     e.box(p, QRectF(lx0 - 8, cyy - 15, lx1 - lx0 + 16, 30), t["raised"], t["border"], 1, radius=15)     # the lane
     _glow_path(p, lx0 + 6, lx0 + 6 + (lx1 - lx0 - 12) * share(d, vmax), cyy, share(d, vmax), t, st)
@@ -975,7 +996,7 @@ def fiber_website(p, r, d, i, vmax, sel, t, dark, st):
     put(p, x, r.y() + 6, d["name"], fn, t["text"], w=w * .4)
     put(p, r.right() - 20, r.y() + 8, d["pair"][1] if d.get("pair") else "", f, t["muted"], "r", w * .2)
     e.hline(p, x, r.right() - 20, ly, t["border"], 1)
-    _glow_path(p, x, x + max(12, (r.right() - 20 - x) * share(d, vmax)), ly, share(d, vmax), t, st, fade=.55)
+    _glow_path(p, x, x + max(12, (r.right() - 20 - x) * share(d, vmax)), ly, share(d, vmax), t, st)
     e.dot(p, x, ly, 3.5, t["s3"])
 
 
