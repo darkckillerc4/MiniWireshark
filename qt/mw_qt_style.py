@@ -1472,6 +1472,7 @@ def signal(p, D, t, dark, st, w, h):
         text(p, hx, ty + 34 + i * 20, ln, font(st, T14), ink, raw=True)
     yy += max(fm.height() + 6, ty - yy + 34 + len(lines) * 20 + 10)     # the rule clears the last line of text
     hline(p, m, w - m, yy, acc, 2); yy += 18
+    rowh = 44
     least = 2      # board rows in the first view; one, when a banner leaves no room for two
     if narrow:      # a short window: the traffic is a strip ABOVE the board, so it is in the first view
         cx_, cw = m, w - 2 * m
@@ -1480,12 +1481,12 @@ def signal(p, D, t, dark, st, w, h):
         text(p, cx_ + cw, yy, D.span_label(), font(st, T12), t["muted"], "r", raw=True)
         hline(p, cx_, cx_ + cw, yy + 22, ink, 2)
         sh, vh_ = SIGNAL_STRIP, STATE.get("vh") or 0
-        two = 30 + 2 * 44 + 26      # the board's head, two devices and the "more" line
         if vh_ and yy + 70 + sh + 188 > vh_:      # three board rows do not end above the fold
-            for n_ in (2, 1):                       # two do, or one, over a lower strip: a first screen without one device says too little
-                room_ = vh_ - yy - 70 - two + (2 - n_) * 44
+            # two devices do (their type lines given up if need be: a long reason line took the second row), or one
+            for n_, rh_ in ((2, 44), (2, 32), (1, 44)):
+                room_ = vh_ - yy - 70 - (30 + n_ * rh_ + 26)
                 if room_ >= 72:
-                    sh, least = min(sh, int(room_)), n_
+                    sh, least, rowh = min(sh, int(room_)), n_, rh_
                     break
             else:                                   # not even one: the chart takes the room left there
                 sh = max(sh, min(200, int(vh_ - yy - 70)))
@@ -1498,7 +1499,6 @@ def signal(p, D, t, dark, st, w, h):
         bx, bw = m, w - 2 * m
     else:
         bw = int((w - 2 * m) * .56); bx = m; cx_ = m + bw + 32; cw = w - m - cx_
-    rowh = 44
     cols = (("Device", bx + 12), ("State", bx + int(bw * .52)), ("Download", bx + int(bw * .80)), ("Upload", bx + bw))
     quiet = any(d["state"] != "ACTIVE" for d in D.busy()[:8])      # "active" on every row says nothing: the column shows only what differs
     for lab, x in cols:
@@ -1519,11 +1519,12 @@ def signal(p, D, t, dark, st, w, h):
     for i, d in enumerate(D.busy()[:nrows]):
         ry = yy + 30 + i * rowh
         if i % 2 == 0: box(p, (bx, ry - 4, bw, rowh), t["surf"])
-        text(p, bx + 12, ry + (2 if _sub_word(d) else 6), fit(d["name"], fr, int(bw * .5) - 20), fr, ink, raw=True)      # one line: on the figures' line
-        if _sub_word(d):
+        sub = _sub_word(d) if rowh == 44 else ""
+        text(p, bx + 12, ry + (2 if sub else 6 if rowh == 44 else 2), fit(d["name"], fr, int(bw * .5) - 20), fr, ink, raw=True)      # one line: on the figures' line
+        if sub:
             text(p, bx + 12, ry + 21, _sub_word(d), font(st, FLOOR), t["muted"], raw=True)
         if d.get("unnamed"):
-            text(p, bx + 12 + tw_(d["name"], fr, True) + 8, ry + (4 if _sub_word(d) else 8), "New", font(st, FLOOR, True), t["warn"])
+            text(p, bx + 12 + tw_(d["name"], fr, True) + 8, ry + (4 if sub or rowh < 44 else 8), "New", font(st, FLOOR, True), t["warn"])
         if d["state"] != "ACTIVE":
             text(p, bx + int(bw * .52), ry + 6, "idle" if D.live else "last seen", fv, t["muted"])
         text(p, bx + int(bw * .80), ry + 6, fmt_size(d["down"]), fv, ink, "r", raw=True)

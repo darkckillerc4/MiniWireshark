@@ -8581,7 +8581,9 @@ def u1_first_screen(win):
             got = _n5_texts(win, style, theme, 1024, 700, beg)
             seen_h = _n5_texts.vh
             top = [t for t in got if t[2] + 12 <= seen_h]
-            names = {d for d in ("Alex-iPhone", "Living Room TV", "This computer", "Your router")
+            # every device the demo knows by then (the busiest two change as it runs; four fixed names missed the rest)
+            known = {d["name"] for d in qa.load_style_engine().data_from_model(win.model, win.device_label)["devices"]}
+            names = {d for d in known
                      if any(t[0].upper().endswith(mw.translate_text(d).upper()) for t in top)}
             rest = [s_ for s_ in ("%d more on the Devices page", "%d more not shown")
                     if any(t[0].endswith(mw.translate_text(s_).split("%d")[-1].strip()) for t in top)]
