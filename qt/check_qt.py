@@ -6854,7 +6854,37 @@ def u2_kind_column(win):
             fail(f"feed, Blueprint Beginner: {qa.T(x)!r} is cut in the Kind column ({room} px)")
 
 
-U2_CHECKS = [u2_words, u2_security, u2_timeline, u2_kind_column]
+def u2_packets(win):
+    """sizes-R5-03: at 880x560 the panes are a tab line until a row is opened and four packets show; uns-B-R5-02: Fiber's
+    list has the page at 1440x900; uxp-C-R5-01: the fields' hint is never cut and asks for no packet that is not there."""
+    looks = [x for x in q2_looks(win)]
+    for st, th, ux in looks:
+        n4_look(win, st, th, ux); win.resize(880, 560); win.goto("packets"); pump(1500)
+        v = win.tabs["packets"]; t = v.table
+        v._open_panes(False); pump(300)
+        tag = f"{st or 'Legacy'}:{th}/880x560 packets"
+        rows = t.viewport().height() // max(1, t.rowHeight(0))
+        if rows < 4:
+            fail(f"{tag}: {rows} packet rows ({t.viewport().height()} px of {t.rowHeight(0)}; split {v.split.sizes()} view {v.height()} holder {v.split.y()} head {t.horizontalHeader().height() if t.horizontalHeader().isVisible() else 0}, tabs max {v.fr_tabs.maximumHeight()}, {t.viewportMargins().bottom()})")
+        if v.detail.visibleRegion().boundingRect().height() > 30:
+            fail(f"{tag}: the fields are open before a row is")
+        v.follow.setChecked(False); v.table.selectRow(v.model_.rowCount() - 1); v.table.clicked.emit(v.table.currentIndex()); pump(500)
+        if v.detail.visibleRegion().boundingRect().height() < 40:
+            fail(f"{tag}: opening a row shows no fields ({v.detail.visibleRegion().boundingRect().height()} px)")
+        v.follow.setChecked(True)
+    n4_look(win, "Fiber", "Dark", []); win.resize(1440, 900); win.goto("packets"); pump(1500)
+    t = win.tabs["packets"].table
+    if t.viewport().height() // t.rowHeight(0) < 12:
+        fail(f"packets, Fiber 1440x900: {t.viewport().height() // t.rowHeight(0)} rows")
+    n4_look(win, "Root", "Dark", []); win.resize(1024, 700); pump(300)
+    v = win.tabs["packets"]
+    v.table.selectionModel().clear(); v.detail.clear(); v._hint(); pump(300)
+    h = v.detail.hint
+    if h is None or not h.isVisible() or h.heightForWidth(h.width()) > h.height():
+        fail("packets, Root 1024: the fields' hint is missing or cut")
+
+
+U2_CHECKS = [u2_words, u2_security, u2_timeline, u2_kind_column, u2_packets]
 
 
 def u2_checks(win):

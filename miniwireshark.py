@@ -36668,6 +36668,7 @@ No packets yet ¦ Aucun paquet pour l'instant ¦ Aún no hay paquetes
 Packets appear here as they arrive. ¦ Les paquets apparaissent ici à leur arrivée. ¦ Los paquetes aparecen aquí a medida que llegan.
 Packet bytes ¦ Octets du paquet ¦ Bytes del paquete
 The packet's bytes appear here. ¦ Les octets du paquet apparaissent ici. ¦ Los bytes del paquete aparecen aquí.
+The packet's fields appear here. ¦ Les champs du paquet apparaissent ici. ¦ Los campos del paquete aparecen aquí.
 Latest first ¦ Plus récent d'abord ¦ Más reciente primero
 Date ¦ Date ¦ Fecha
 Entry ¦ Entrée ¦ Entrada
