@@ -531,6 +531,9 @@ def hero(c, p, r, it, sel, hov, row):
             x = r.x() + 14 + mark_w(c, level) + 24
             tx(c, p, x, r.center().y(), tally(n), c.f(14, True), t["text"], r.right() - x - 16)
         return
+    off = (r.width() - min(r.width(), SPEC[st].get("maxw", 99999))) / 2 if st in ("Sleek", "Fiber") else 0
+    if off:             # one column, one left edge: the summary starts where the cards do (fed-A-R4-03, fed-B-R4-02)
+        r = QRectF(r).adjusted(max(0, off - (30 if st == "Sleek" else 20)), 0, -off, 0)
     if st == "Sleek":
         low = r.height() < HERO_H["Sleek"]
         cx, cy, rad = (r.x() + 100, r.y() + 66, 50) if low else (r.x() + 100, r.y() + 112, 70)
