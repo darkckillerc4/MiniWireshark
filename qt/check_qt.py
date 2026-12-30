@@ -5893,7 +5893,21 @@ def s1_swiss_banner(win):
     win.set_beginner(False)
 
 
-S1_CHECKS = [s1_header, s1_phosphor_readout, s1_fiber_narrow, s1_studio_empty, s1_quiet_nodata, s1_tab_counts, s1_status_covered, s1_lang_r4, s1_root_dash, s1_studio_dash, s1_signal_tall, s1_time_axis, s1_min_window, s1_min_rail, s1_legacy_r4, s1_tk_words, s1_status_count, s1_mono, s1_swiss_banner]
+def s1_dash_edge(win):
+    """imp-A-02 (ruled): the Dashboard starts on the other pages' left edge, but where a frame is part of the look."""
+    eng = qa.load_style_engine()
+    for look in ("Sleek", "Signal / Voltage", "Atlas", "Fiber", "Swiss", "Root", "Phosphor"):
+        for w in (1024, 1440):
+            got = _n5_texts(win, look, "Light" if look not in ("Root", "Phosphor", "Fiber") else "Dark", w, 900)
+            v = win.tabs["dash"]
+            left = min(t[1] for t in got) - eng.edge_pull(eng.STATE["style"], v.canvas.width())
+            btn = [b for b in v.strip.findChildren(QtWidgets.QPushButton) if b.isVisible()]
+            bx = btn[0].mapTo(v, QtCore.QPoint(0, 0)).x() if btn else 0
+            if left > 26 or bx > 2:
+                fail(f"{look}/{w}: the Dashboard starts {left:.0f} px in and its buttons {bx} px (other pages: 0)")
+
+
+S1_CHECKS = [s1_header, s1_phosphor_readout, s1_fiber_narrow, s1_studio_empty, s1_quiet_nodata, s1_tab_counts, s1_status_covered, s1_lang_r4, s1_root_dash, s1_studio_dash, s1_signal_tall, s1_time_axis, s1_min_window, s1_min_rail, s1_legacy_r4, s1_tk_words, s1_status_count, s1_mono, s1_swiss_banner, s1_dash_edge]
 
 
 def s1_checks(win):

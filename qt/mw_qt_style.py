@@ -2831,8 +2831,28 @@ def data_from_model(model, label, status=None, folio=None, live=True, age=None, 
     return out
 
 
+EDGE_AIR = 8
+
+
+def edge_pull(k, w):
+    """How far a look's own page margin is pulled off the canvas, so the Dashboard starts on the other pages' left edge
+    (imp-A-02). Not where a frame is part of the look: Blueprint's sheet, Scope's and Studio's panels."""
+    if k in ("Blueprint", "Scope", "Studio"):
+        return 0
+    if k == "Root":
+        return 15
+    wide, narrow = (64, 24) if k == "Swiss" else (32, 16)
+    return wide - 1 if w + 2 * (wide - 1) - EDGE_AIR >= 1100 else narrow - 1
+
+
 def _draw(p, D, t, dark, k, w, h):
-    DRAW[k](p, D, t, dark, k, w, h)
+    g = edge_pull(k, w)      # one pixel stays, for a card's own left and right stroke
+    p.save()
+    try:
+        p.translate(-g, 0)
+        DRAW[k](p, D, t, dark, k, w + 2 * g - (EDGE_AIR if g else 0), h)      # a little air before the scroll bar
+    finally:
+        p.restore()
 
 
 _FOLD = {}
