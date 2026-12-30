@@ -7802,8 +7802,8 @@ def q3_swiss_width(win):
             wide[name] = v.width()
             if name in ("devices", "remote", "websites", "connections") and not 1200 <= v.list.width() <= v.width():
                 fail(f"Swiss/{name}: the sheet is {v.list.width()} px wide in a page of {v.width()}")
-        if set(wide.values()) != {1232}:
-            fail(f"Swiss at 2560: the list tabs are {wide} px wide, not one column of 1232")
+        if set(wide.values()) != {min(win.stack.width(), 1600)}:
+            fail(f"Swiss at 2560: the list tabs are {wide} px wide, not one column of min(page, 1600)")
         win.resize(1024, 700); win.goto("devices"); pump(400)
         v = win.tabs["devices"]
         if v.layout().contentsMargins().right() or v.width() != win.stack.width():
@@ -8406,8 +8406,9 @@ def t1_swiss_alert_mark(win):
 
 
 def t1_swiss_edge(win):
-    """imp-A-R4-03: in Swiss every list tab is one column: the same right edge at 1440 and 2560, as widgets and as ink."""
-    tabs = ("devices", "remote", "websites", "connections", "alerts", "sources", "feed", "packets", "security")
+    """imp-A-R4-03, imp-A-R5-04: in Swiss every page, Dashboard and Health included, is one column of min(page, 1600): the
+    same right edge at 1440 and 2560, as widgets and as ink."""
+    tabs = ("dash", "health", "devices", "remote", "websites", "connections", "alerts", "sources", "feed", "packets", "security")
 
     def ink_edge(img):
         ground = img.pixel(img.width() - 3, img.height() // 2)
@@ -8428,6 +8429,8 @@ def t1_swiss_edge(win):
                 edges[name] = v.mapTo(win, QtCore.QPoint(v.width(), 0)).x()
                 ink[name] = ink_edge(win.grab().toImage())
             tag = f"Swiss/{w}{'/beginner' if beg else ''}"
+            if {win.tabs[n_].width() for n_ in edges} != {min(win.stack.width(), 1600)}:
+                fail(f"{tag}: not every page is min(page, 1600) wide: {[(n_, win.tabs[n_].width()) for n_ in edges]}")
             if max(edges.values()) - min(edges.values()) > 1:
                 fail(f"{tag}: the list tabs end at different widths: {edges}")
             if max(ink.values()) - min(ink.values()) > 24:
