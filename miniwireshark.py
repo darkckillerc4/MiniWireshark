@@ -33529,7 +33529,7 @@ Hide tiny one-off connections in Beginner view ¦ Masquer les petites connexions
 Checks that your router, DNS and Internet are working. ¦ Vérifie que votre box, le DNS et Internet fonctionnent. ¦ Comprueba que su router, el DNS e Internet funcionan.
 Active checks ¦ Vérifications actives ¦ Comprobaciones activas
 Run small, periodic health checks ¦ Effectuer de petites vérifications de santé régulières ¦ Hacer pequeñas comprobaciones de salud periódicas
-A TCP connection attempt to your router, one to an Internet address, and one DNS lookup — a few hundred bytes each time. Never run in Quiet Mode or while viewing offline/saved/demo data. ¦ Une tentative de connexion TCP vers votre box, une vers une adresse Internet et une recherche DNS — quelques centaines d'octets à chaque fois. Jamais en mode discret ni pendant la consultation de données hors ligne, enregistrées ou de démo. ¦ Un intento de conexión TCP a su router, otro a una dirección de Internet y una búsqueda DNS — unos cientos de bytes cada vez. Nunca en modo silencioso ni al ver datos sin conexión, guardados o de demostración.
+Up to three TCP connection attempts to your router (ports 53, 80 and 443), one to an Internet address, and one DNS lookup — a few hundred bytes each time. Never run in Quiet Mode or while viewing offline/saved/demo data. ¦ Jusqu'à trois tentatives de connexion TCP vers votre box (ports 53, 80 et 443), une vers une adresse Internet et une recherche DNS — quelques centaines d'octets à chaque fois. Jamais en mode discret ni pendant la consultation de données hors ligne, enregistrées ou de démo. ¦ Hasta tres intentos de conexión TCP a su router (puertos 53, 80 y 443), otro a una dirección de Internet y una búsqueda DNS — unos cientos de bytes cada vez. Nunca en modo silencioso ni al ver datos sin conexión, guardados o de demostración.
 Check every ¦ Vérifier toutes les ¦ Comprobar cada
 How often the checks run. ¦ Fréquence des vérifications. ¦ Con qué frecuencia se hacen las comprobaciones.
 seconds ¦ secondes ¦ segundos
@@ -38559,6 +38559,18 @@ I18N_PATTERNS += [
      r"veces, más o menos una vez cada \3."),
     (r"Server: (.+)", r"Serveur : \1", r"Servidor: \1"),
     (r"Contacts: (\d+)", r"Contacts : \1", r"Contactos: \1"),
+    (r"Every ~(\d+)s I check that your router answers \(up to three connection "
+     r"attempts, on ports 53, 80 and 443\), then make one to (\S+) and one DNS "
+     r"lookup — a few hundred bytes\.",
+     "Toutes les \\1 s environ, je vérifie que votre box répond (jusqu'à trois "
+     "tentatives de connexion, sur les ports 53, 80 et 443), puis je fais une "
+     "tentative vers \\2 et une recherche DNS — quelques centaines d'octets.",
+     "Cada \\1 s aproximadamente compruebo que su router responde (hasta tres "
+     "intentos de conexión, en los puertos 53, 80 y 443), luego hago uno a \\2 "
+     "y una búsqueda DNS — unos cientos de bytes."),
+    (r"They're labelled “MiniWireshark health check” in Connections\.",
+     "Elles portent le nom « MiniWireshark health check » dans Connexions.",
+     "Aparecen como «MiniWireshark health check» en Conexiones."),
     (r"Every: (.+)", r"Intervalle : \1", r"Intervalo: \1"),
     (r"In (\d+) minutes it looked up (\d+) different long, random-looking "
      r"names under (\S+), such as (.+)\.",
@@ -42352,7 +42364,8 @@ SETTINGS_PAGES = [
          {"title": "Active checks", "controls": [
              {"key": "health.active_checks", "type": "bool",
               "label": "Run small, periodic health checks",
-              "help": "A TCP connection attempt to your router, one to an "
+              "help": "Up to three TCP connection attempts to your router "
+                      "(ports 53, 80 and 443), one to an "
                       "Internet address, and one DNS lookup — a few "
                       "hundred bytes each time. Never run in Quiet Mode or "
                       "while viewing offline/saved/demo data."},
@@ -71514,7 +71527,8 @@ proc ::mw_explicit_fonts {top names} {
         if not self.config.get("health.active_checks", True):
             return "Active checks are switched off in Settings → Network "\
                    "Health; passive indicators only."
-        return ("Every ~{}s I make one connection attempt to your router, one "
+        return ("Every ~{}s I check that your router answers (up to three "
+                "connection attempts, on ports 53, 80 and 443), then make one "
                 "to {} and one DNS lookup — a few hundred bytes. "
                 "They're labelled “MiniWireshark health check” in "
                 "Connections.").format(
@@ -95242,6 +95256,13 @@ def t_update_source_default_and_migration(ctx):
     assert c.get("updates.check_automatically") is False
     # Safe Mode still turns the check off
     assert SAFE_MODE_OVERRIDES["updates.check_automatically"] is False
+    # ... and the weekly download of the reference lists (--safe promises "no
+    # downloads"; the components policy was not overridden until V6)
+    c = load(None)
+    c.set("components.policy", "Weekly")
+    assert c.get("components.policy", "Manual") == "Weekly"
+    c.overrides = dict(SAFE_MODE_OVERRIDES)
+    assert c.get("components.policy", "Manual") == "Manual"
     assert "auto_update_check" in FEATURES and \
         "auto_update_check" in FEATURE_HELP
 
@@ -123364,6 +123385,7 @@ def base_ttk_style():
 
 SAFE_MODE_OVERRIDES = {
     "general.auto_start_capture": False,
+    "components.policy": "Manual",      # Weekly fetched the reference lists in Safe Mode too
     "history.enabled": False,
     "connectors.list": [],
     "updates.check_automatically": False,
