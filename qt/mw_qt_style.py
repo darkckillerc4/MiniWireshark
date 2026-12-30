@@ -1252,8 +1252,17 @@ def _gm(w):
     return 16 if w < 1100 else 32
 
 
+_PLAIN_KINDS = {"NAS": "file storage", "Smart-home/IoT": "smart gadget"}      # a Beginner is not told "NAS" or "IoT" (usr-beg-06)
+
+
 def _kind_word(d):
-    return T_(d.get("cls") or "Device") if d.get("cls") not in (None, "", "Unknown") else T_("Device")
+    k = d.get("cls")
+    if k in (None, "", "Unknown"):
+        return T_("Device")
+    if STATE.get("beginner") and k in _PLAIN_KINDS:
+        k = T_(_PLAIN_KINDS[k])
+        return k[:1].upper() + k[1:]
+    return T_(k)
 
 
 def _sub_word(d):
@@ -2138,12 +2147,14 @@ def studio(p, D, t, dark, st, w, h):
         if idle:      # needle at zero; the mark on the arc holds the last value
             fr, pf = 0.0, pos(v)
         _vu(p, cx, cy, r_, fr, pf, t, T_(lab), fmt_rate(v), st, t["accent"])
+    beg = bool(STATE.get("beginner"))      # Beginner: the dial's top in plain words, no scale talk (usr-beg-R4-05)
+    scale_words = T_("top of the dial: %s") if beg else T_("log scale, top %s")
     if not narrow:      # one picture per rate: the dial says its scale; no lamp ladder repeating the needle (uns-B-R3-03)
         for k in range(2):
             cx = pin + cwid * (k + .5); cy = bridge[1] + 24 + r_ * 1.15
-            text(p, cx, cy + 52, fit(T_("log scale, top %s") % fmt_rate(hi), f12, cwid - 8), f12, t["panel_text"], "c", raw=True)
+            text(p, cx, cy + 52, fit(scale_words % fmt_rate(hi), f12, cwid - 8), f12, t["panel_text"], "c", raw=True)
         _packets_module(p, D, t, st, pin + cwid * 2 + 16, bridge[1] + 28, cwid - 16, ph, ball)
-        text(p, pin, bridge[1] + ph - 26, "Log scale, each tick x10. Tick on the arc = busiest second.", f12, t["panel_text"])
+        text(p, pin, bridge[1] + ph - 26, "The mark on the arc is the busiest second." if beg else "Log scale, each tick x10. Tick on the arc = busiest second.", f12, t["panel_text"])
     else:          # the number stands for the module
         lab_, val_, unit_ = pk_stat(D); tx_ = pin + cwid * 2 + 8; ty_ = bridge[1] + 44
         vline(p, tx_ - 4, bridge[1] + 20, bridge[1] + ph - 20, t["panel_edge"], 1)
@@ -2154,7 +2165,7 @@ def studio(p, D, t, dark, st, w, h):
             text(p, tx_ + 8, ty_ + 74, unit_, font(st, T12), t["panel_text"], raw=True)
         for k in range(2):      # a narrow window has no room for the log meters: the dials still say their scale
             cx = pin + cwid * (k + .5); cy = bridge[1] + 24 + r_ * 1.15
-            text(p, cx, cy + 52, fit(T_("log scale, top %s") % fmt_rate(hi), f12, cwid - 8), f12, t["panel_text"], "c", raw=True)
+            text(p, cx, cy + 52, fit(scale_words % fmt_rate(hi), f12, cwid - 8), f12, t["panel_text"], "c", raw=True)
             text(p, cx, cy + 68, fit(T_("mark = busiest second"), f12, cwid - 8), f12, t["panel_text"], "c", raw=True)
     if idle:
         p.restore()
@@ -2166,10 +2177,12 @@ def studio(p, D, t, dark, st, w, h):
     cy0 = y + ph + 20
     rec((m, cy0 - 4, w - 2 * m, 34), True)
     dw_ = text(p, m, cy0, "Devices", head_font(st, T18, True), t["text"])
-    text(p, m + max(100, dw_ + 16), cy0 + 4, "linear scale, busiest = full", font(st, T12), t["muted"])
+    text(p, m + max(100, dw_ + 16), cy0 + 4, "a full bar = the busiest" if beg else "linear scale, busiest = full", font(st, T12), t["muted"])
     devs = D.busy(); vmax = (devs[0]["up"] + devs[0]["down"] or 1) if devs else 1
     hv = min(h, STATE.get("vh") or h)      # the fold: rows are counted to what shows, not to the page's length
     nrows = max(3, min(8, int((hv - cy0 - 56 - 40) // 28))) if not narrow else 4
+    if narrow and hv < h + 1 and cy0 + 34 + 4 * 28 + 22 > hv:      # the lead took two lines (fr): one row fewer, the "more" line whole (imp-B-R4-02)
+        nrows = max(2, int((hv - cy0 - 34 - 22) // 28))
     nrows = min(nrows, max(3, len(D.devices)))
     if not narrow and len(D.devices) <= 8 and cy0 + 34 + 28 * len(D.devices) <= hv - 6:      # all of them fit: no "1 more" over blank desk (fed-A-R3-01)
         nrows = max(nrows, len(D.devices))

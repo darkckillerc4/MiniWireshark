@@ -37193,6 +37193,9 @@ Sort within device: ¦ Trier par appareil : ¦ Ordenar por dispositivo:
 Nothing to report for a cable connection. This is normal on Wi-Fi. ¦ Rien à signaler pour une connexion par câble. C'est normal en Wi-Fi. ¦ Nada que señalar en una conexión por cable. Es normal con Wi-Fi.
 1 notice. ¦ 1 information. ¦ 1 aviso.
 file storage ¦ boîte de stockage ¦ almacén de archivos
+top of the dial: %s ¦ haut du cadran : %s ¦ tope del dial: %s
+The mark on the arc is the busiest second. ¦ Le repère sur l'arc montre la seconde la plus chargée. ¦ La marca en el arco es el segundo con más tráfico.
+a full bar = the busiest ¦ barre pleine = le plus actif ¦ barra llena = el más activo
 smart gadget ¦ objet connecté ¦ aparato conectado
 Full meter = busiest device. Upload is measured separately. ¦ Vu-mètre plein = appareil le plus actif. L'envoi est mesuré à part. ¦ Medidor lleno = el dispositivo más activo. La subida se mide aparte.
 """

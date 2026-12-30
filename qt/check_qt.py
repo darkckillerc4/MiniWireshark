@@ -5665,7 +5665,34 @@ def s1_root_dash(win):
         mw.set_locale(was); cfg.set("general.language", was); win.set_beginner(False)
 
 
-S1_CHECKS = [s1_header, s1_phosphor_readout, s1_fiber_narrow, s1_studio_empty, s1_quiet_nodata, s1_tab_counts, s1_status_covered, s1_lang_r4, s1_root_dash]
+def s1_studio_dash(win):
+    """imp-B-R4-02, usr-beg-R4-05, usr-beg-06: Studio's "more" line is whole at short heights in fr, a Beginner reads no
+    scale talk, and no dashboard says "NAS" or "IoT" to a Beginner."""
+    eng = qa.load_style_engine(); was = mw.CURRENT_LOCALE
+    try:
+        for lang in ("en", "fr", "es"):
+            mw.set_locale(lang); cfg.set("general.language", lang)
+            more = mw.translate_text("%d more on the Devices page").split("%d")[-1].strip()
+            for h in (660, 680, 700):
+                got = [t for t in _n5_texts(win, "Studio", "Dark", 1024, h) if t[0].endswith(more)]
+                v = win.tabs["dash"]
+                for t in got:
+                    seen_h = v.scroll.viewport().height()
+                    if t[2] < seen_h < t[2] + 14:
+                        fail(f"Studio dash {lang}/1024x{h}: {t[0]!r} is sliced by the fold")
+            beg = [t[0] for t in _n5_texts(win, "Studio", "Dark", 1440, 900, True)]
+            for bad in ("log scale, top %s", "linear scale, busiest = full"):
+                if any(s.startswith(mw.translate_text(bad).split("%")[0]) for s in beg):
+                    fail(f"Studio dash {lang} (Beginner): {bad!r} is still said")
+        eng.STATE["beginner"] = True
+        for k in ("NAS", "Smart-home/IoT"):
+            if eng._kind_word({"cls": k}) in (k, mw.translate_text(k)):
+                fail(f"a Beginner's dashboard still says {k!r}")
+    finally:
+        mw.set_locale(was); cfg.set("general.language", was); win.set_beginner(False)
+
+
+S1_CHECKS = [s1_header, s1_phosphor_readout, s1_fiber_narrow, s1_studio_empty, s1_quiet_nodata, s1_tab_counts, s1_status_covered, s1_lang_r4, s1_root_dash, s1_studio_dash]
 
 
 def s1_checks(win):
