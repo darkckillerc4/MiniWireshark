@@ -178,12 +178,12 @@ def shown_title(c, it):
     tag = {"danger": T("WARN"), "warning": T("WARN"), "ok": " OK ", "info": "INFO"}[     # (lang-R5-03)
         it["sev"]]
     if c.beg and st in ("Root", "Phosphor"):        # Beginner: the title, not a log line or a finding code
-        return tt.upper() if st == "Phosphor" else tt
+        return tt
     if st == "Root":
         return "== %s [%s] ==" % (tt, tag) if it["sev"] != "danger" else \
             "== %s [!!] ==" % tt
     if st == "Phosphor":
-        return "> SEC-%02d %s" % (it["n"], tt.upper())
+        return "> SEC-%02d %s" % (it["n"], tt)
     return tt
 
 
@@ -579,9 +579,9 @@ def hero(c, p, r, it, sel, hov, row):
         tx(c, p, r.x() + 20, r.y() + 30, ", ".join(counted(k, a) for a, k, _s in chips if k), c.serif(18, True), t["text"], r.width() - 40)
         e.hline(p, r.x(), r.right(), r.bottom() - 6, t["text"], 1)
     elif st == "Scope":
-        cw = (r.width() - 16 - 8 * len(chips)) / len(chips)
+        cw = (r.width() - 8 * (len(chips) - 1)) / len(chips)
         for i, (lbl, k, sv) in enumerate(chips):
-            g = QRectF(r.x() + 12 + i * (cw + 8), r.y() + 8, cw, r.height() - 16)
+            g = QRectF(r.x() + i * (cw + 8), r.y() + 8, cw, r.height() - 16)      # the finding cards' two edges (imp-B-R6-03)
             e.paint_card(p, g, c.st, t, dark=c.dark)
             cc = sev_col(c, sv)
             tx(c, p, g.x() + 22, g.y() + 22, lbl.upper(), c.mono(12, True), t["muted"], g.width() - 44)
@@ -628,8 +628,7 @@ def hero(c, p, r, it, sel, hov, row):
             x += 134
         # (the page head over it says the count: not twice, hal-B-06)
     elif st == "Swiss":
-        e.hline(p, r.x() + 8, r.right() - 8, r.y() + 2, t["text"], 3)
-        total, x, full = max(1, sum(n.values())), r.x() + 16, min(640, r.width() - 32)
+        total, x, full = max(1, sum(n.values())), r.x() + 16, r.width() - 32          # the bar spans its whole, to the rows' edge (dvz-A-R6-03)
         inks = (("ok", t["text"]), ("warning", t["warn_dot"]), ("danger", t["danger"]), ("info", SWISS_NOTE[bool(c.dark)]))
         for k, fill in inks:                     # near-black beside near-black said nothing apart (dvz-A-R5-03)
             w = full * n[k] / total
@@ -666,6 +665,19 @@ ADD_H = {"Sleek": 100, "Signal / Voltage": 56, "Atlas": 96, "Scope": 76,
          "Fiber": 104, "Blueprint": 76, "Studio": 80, "Swiss": 84,
          "Root": 46, "Phosphor": 100, "": 56}
 SRC_LOW = {"Phosphor": 70, "Swiss": 64}       # a record's height in a window under 760 px
+def low_words(c, it, width):
+    """The words of a two-line record that may need a third in a narrow window (fr, es), and their lines."""
+    if c.st == "Swiss":
+        when = it["updated"] if it["updated"] not in ("", "\u2014") else ""
+        s = it["gives"] if it.get("kind") == "add" else "  /  ".join(x for x in (it["status"], it["gives"], it["evidence"], when) if x)
+        return c.eng.wrap(s, c.f(13), max(120, width - 120), 3)
+    if c.st == "Phosphor" and it.get("kind") == "add":
+        return c.eng.wrap(it["gives"], c.mono(12), max(120, width - 44), 3)      # the box is 4 px in, its words 20 px
+    if c.st == "Root":
+        return c.eng.wrap(it["gives"], c.mono(12), max(120, width - 60), 3) if it.get("kind") == "add" else [""]
+    return [""]
+
+
 PLAIN_COLS = ((10, "name", .26), (.28, "gives", .24), (.54, "evidence", .14), (.69, "status", .13), (.83, "updated", .14))
 SRC_HEAD_H = {"Signal / Voltage": 34, "Blueprint": 30, "": 28}      # the looks whose register has a header band
 
@@ -806,9 +818,10 @@ def r_atlas(c, p, r, it, sel, hov, row):
     c.eng.hline(p, r.x() + 16, r.right() - 16, r.bottom() - .5, t["border"], 1, dash=[1, 3])
     c.eng.dot(p, r.x() + 34, r.y() + 20, 8, src_status_col(c, it))
     f = c.serif(17, True)
-    sk().tx(c, p, r.x() + 64, r.y() + 20, it["name"], f, t["text"], r.width() - 300)
     fi = c.serif(14)
     fi.setItalic(True)
+    # the name has all the room its state word leaves
+    sk().tx(c, p, r.x() + 64, r.y() + 20, it["name"], f, t["text"], r.width() - 64 - 36 - twid(c, it["status"].lower(), fi))
     lines_(c, p, r.x() + 64, r.y() + 44, "%s. %s." % (it["gives"], it["evidence"]), fi, t["muted"], r.width() - 240, 2, 19)
     sk().tx(c, p, r.right() - 20, r.y() + 20, it["status"].lower(), fi, t["text"], al="r")
     if it["updated"] not in ("", "—"):
@@ -871,7 +884,7 @@ def _bp_xs(x0, w):
 def head_blueprint(c, p, r, labels=None):
     t = c.t
     ink = t["text"]
-    cr = r.adjusted(10, 0, -10, 0)
+    cr = r.adjusted(2, 0, -2, 0)
     c.eng.box(p, cr, None, ink, 1)
     c.eng.box(p, QRectF(cr.x(), cr.y(), cr.width(), cr.height()), t["raised"], ink, 1)
     xs = _bp_xs(cr.x(), cr.width())
@@ -883,7 +896,7 @@ def head_blueprint(c, p, r, labels=None):
 
 def blueprint_h(c, it, width):
     """A schedule row is as tall as its tallest cell, so four sources fit where two did (hal-B-R5-03)."""
-    xs = _bp_xs(0, width - 20)
+    xs = _bp_xs(0, width - 4)
     w1, w2 = xs[2] - xs[1] - 20, xs[3] - xs[2] - 20
     n = lambda s, f, w: len(c.eng.wrap(str(s), f, w, 2)) if s else 0      # noqa: E731
     left = 16 * n(it["name"], c.mono(13, True), w1) + 15 * n(it["gives"], c.mono(12), w1)
@@ -894,7 +907,7 @@ def blueprint_h(c, it, width):
 def r_blueprint(c, p, r, it, sel, hov, row):
     t = c.t
     ink = t["text"]
-    cr = r.adjusted(10, 0, -10, 0)
+    cr = r.adjusted(2, 0, -2, 0)
     c.eng.box(p, cr, t["select"] if sel else None, ink, 1)
     xs = _bp_xs(cr.x(), cr.width())
     for x in xs[1:]:
@@ -938,14 +951,15 @@ def swiss_h(c, it, width):
 
 def r_swiss(c, p, r, it, sel, hov, row):
     t = c.t
-    c.eng.hline(p, r.x() + 8, r.right() - 8, r.y() + 1, t["text"], 2 if row == 0 else 1, None if row == 0 else .4)
+    if row:                                        # the list's own top rule heads the first record: one rule per edge (imp-A-R6-04)
+        c.eng.hline(p, r.x() + 8, r.right() - 8, r.y() + 1, t["text"], 1, .4)
     x = r.x() + 100
-    c.eng.dot(p, r.x() + 34, r.y() + (22 if r.height() <= SRC_LOW["Swiss"] else 26), 9, src_status_col(c, it))
-    if r.height() <= SRC_LOW["Swiss"]:              # a short window: the name, and under it what it gives and its state
+    c.eng.dot(p, r.x() + 34, r.y() + (22 if it.get("_low") else 26), 9, src_status_col(c, it))
+    if it.get("_low"):                               # a short window: the name, and under it what it gives and its state
         sk().tx(c, p, x, r.y() + 22, it["name"], c.f(17, True), t["text"], r.width() - 120)
         when = it["updated"] if it["updated"] not in ("", "\u2014") else ""
-        line = "  /  ".join(x_ for x_ in (it["status"], it["gives"], it["evidence"], when) if x_)
-        sk().tx(c, p, x, r.y() + 46, line, c.f(13), t["muted"], r.width() - 120)
+        for j, ln in enumerate(low_words(c, it, r.width())):
+            sk().tx(c, p, x, r.y() + 46 + 17 * j, ln, c.f(13), t["muted"], r.width() - 120)
         return
     wide, w, name, lines = _swiss_lines(c, it, r.width())
     f = c.f(19, True)
@@ -985,7 +999,7 @@ def r_phosphor(c, p, r, it, sel, hov, row):
     cr = r.adjusted(2, 8, -2, -6)
     e.box(p, cr, t["select"] if sel else None, t["accent"], 1)
     e.box(p, cr.adjusted(3, 3, -3, -3), None, t["border"], 1)
-    title = " [%d] %s " % (row + 1, it["name"].upper())
+    title = " [%d] %s " % (row + 1, it["name"])
     f = c.mono(13, True)
     tw = min(cr.width() - 220, sk().twid(title, f))
     e.box(p, QRectF(cr.x() + 14, cr.y() - 8, tw + 4, 16), t["bg"])
@@ -995,7 +1009,7 @@ def r_phosphor(c, p, r, it, sel, hov, row):
     e.box(p, QRectF(cr.right() - sw - 18, cr.y() - 8, sw + 4, 16), t["bg"])
     sk().tx(c, p, cr.right() - sw - 16, cr.y(), st, c.mono(12, True), src_status_col(c, it))
     y = cr.y() + 28
-    if r.height() <= SRC_LOW["Phosphor"]:           # a short window: two lines a record (its state stands in the top edge)
+    if it.get("_low"):                              # a short window: two lines a record (its state stands in the top edge)
         y = cr.y() + 19
         sk().tx(c, p, cr.x() + 20, y, qa.labelled(T("Gives").lower()), c.mono(12), t["muted"], 120)
         sk().tx(c, p, cr.x() + 150, y, it["gives"], c.mono(12), t["text"], cr.width() - 170)
@@ -1020,6 +1034,23 @@ def _dash_box(c, p, rc, col, radius=0):
     p.restore()
 
 
+def _dash_ring(c, p, x, y, rad, col):
+    p.save()
+    p.setPen(c.eng.pen(col, 1.4, [4, 3]))
+    p.setBrush(Qt.NoBrush)
+    p.drawEllipse(QtCore.QPointF(x, y), rad, rad)
+    p.restore()
+
+
+def r_note(c, p, r, it):
+    """The check under the sources, in a window too short for its own card: the list's last row, in the same scroll."""
+    t = c.t
+    f = c.f(13, True)
+    sk().tx(c, p, r.x() + 16, r.y() + 16, T("Reported vs observed"), f, t["text"], r.width() - 32)
+    for j, ln in enumerate(c.eng.wrap(it["text"], c.f(13), r.width() - 32, 9)):
+        sk().tx(c, p, r.x() + 16, r.y() + 36 + j * 17, ln, c.f(13), t["muted"], r.width() - 32)
+
+
 ADD_SUB = ("Signal / Voltage", "Atlas", "Swiss")      # one subhead over the rows that are not connected
 ADD_SUB_H = 30
 
@@ -1040,8 +1071,11 @@ def add_row(c, p, r, it, sel, row):
         cr = r.adjusted(0, 6, 0, -6)
         _dash_box(c, p, cr, t["border"], 14)
         cx, cy = cr.x() + 46, cr.center().y()
-        sk().tx(c, p, cx + 40, cy - 14, n, c.f(17, True), t["text"], W - 200)
-        sk().tx(c, p, cx + 40, cy + 12, why, c.f(14), mu, W - 200)
+        _dash_ring(c, p, cx, cy, 18, mu)                    # where a source has its mark: the slot stands empty, not blank
+        sk().tx(c, p, cx + 40, cy - 14, n, c.f(17, True), t["text"], W - 260)
+        for j, ln in enumerate(e.wrap(why, c.f(14), W - 260, 2)):
+            sk().tx(c, p, cx + 40, cy + 8 + j * 17, ln, c.f(14), mu, W - 260)
+        src_chip(c, p, cr.right() - 28, cr.y() + 24, it)        # said in words, where a source says its state (fed-B-R6-01)
     elif st == "Signal / Voltage":
         cy = r.center().y()
         name = QRectF(x + 14, cy - 23, W * .31 - 20, 46)
@@ -1070,11 +1104,13 @@ def add_row(c, p, r, it, sel, row):
     elif st == "Fiber":
         cr = QRectF(x + 4, r.y() + 8, W - 56, r.height() - 16)
         _dash_box(c, p, cr, t["border"], 12)
-        sk().tx(c, p, cr.x() + 56, cr.y() + 28, n, c.f(16, True), t["text"], cr.width() - 90)
-        for j, ln in enumerate(e.wrap(why, c.f(13), cr.width() - 76, 2)):
-            sk().tx(c, p, cr.x() + 56, cr.y() + 52 + j * 17, ln, c.f(13), mu, cr.width() - 76)
+        pw = twid(c, it["status"], c.f(12, True)) + 32
+        sk().tx(c, p, cr.x() + 24, cr.y() + 28, n, c.f(16, True), t["text"], cr.width() - 60 - pw)
+        for j, ln in enumerate(e.wrap(why, c.f(13), cr.width() - 60 - pw, 3)):
+            sk().tx(c, p, cr.x() + 24, cr.y() + 52 + j * 17, ln, c.f(13), mu, cr.width() - 60 - pw)
+        src_chip(c, p, cr.right() - 18, cr.center().y(), it)
     elif st == "Blueprint":
-        cr = r.adjusted(10, 0, -10, 0)
+        cr = r.adjusted(2, 0, -2, 0)
         e.box(p, cr, None, mu, 1)
         sk().tx(c, p, cr.x() + 8, cr.y() + 19, "S-%02d" % (row + 1), c.mono(12, True), mu)
         _dash_box(c, p, QRectF(cr.x() + 58, cr.y() + 6, cr.width() - 68, cr.height() - 12), mu)
@@ -1088,10 +1124,11 @@ def add_row(c, p, r, it, sel, row):
         for j, ln in enumerate(e.wrap(why, c.f(13), cr.width() - 270, 2)):
             sk().tx(c, p, cr.x() + 64, cr.y() + 40 + j * 16, ln, c.f(13), mu, cr.width() - 270)
         sk().tx(c, p, cr.right() - 108, cr.center().y(), it["status"].upper(), c.f(12, True), mu, 176, "c")
-    elif st == "Swiss" and r.height() <= SRC_LOW["Swiss"]:
+    elif st == "Swiss" and it.get("_low"):
         e.hline(p, x + 8, x + W - 8, r.y() + 1, t["text"], 1, .4)
         sk().tx(c, p, x + 100, r.y() + 22, n, c.f(17, True), t["text"], W - 120)
-        sk().tx(c, p, x + 100, r.y() + 46, why, c.f(13), mu, W - 120)
+        for j, ln in enumerate(low_words(c, it, W)):
+            sk().tx(c, p, x + 100, r.y() + 46 + 17 * j, ln, c.f(13), mu, W - 120)
 
     elif st == "Swiss":
         e.hline(p, x + 8, x + W - 8, r.y() + 1, t["text"], 1, .4)
@@ -1100,18 +1137,22 @@ def add_row(c, p, r, it, sel, row):
             sk().tx(c, p, x + 100, r.y() + 47 + i * 20, ln, c.f(14), mu, W - 120)
 
     elif st == "Root":
-        sk().tx(c, p, x + 8, r.y() + 12, "%-2d \u251c\u2500 [ -- ]  %s" % (row + 1, n), c.mono(13, True), mu, W - 16)
-        sk().tx(c, p, x + 40, r.y() + 32, why, c.mono(12), mu, W - 60)
+        sk().tx(c, p, x + 8, r.y() + 12, "%-2d \u251c\u2500 [%s]  %s" % (row + 1, it["status"], n), c.mono(13, True), mu, W - 16)
+        for j, ln in enumerate(low_words(c, it, W)):
+            sk().tx(c, p, x + 40, r.y() + 32 + 15 * j, ln, c.mono(12), mu, W - 60)
     elif st == "Phosphor":
         cr = r.adjusted(2, 8, -2, -6)
         _dash_box(c, p, cr, t["accent"])
-        title = " [%d] %s " % (row + 1, n.upper())
+        title = " [%d] %s " % (row + 1, n)
         f = c.mono(13, True)
         tw = min(cr.width() - 220, sk().twid(title, f))
         e.box(p, QRectF(cr.x() + 14, cr.y() - 8, tw + 4, 16), t["bg"])
         sk().tx(c, p, cr.x() + 16, cr.y(), title, f, mu, tw)
-        y = cr.y() + (19 if r.height() <= SRC_LOW["Phosphor"] else 28)      # the same lines and key column as the boxes above (imp-C-R5-01)
-        sk().tx(c, p, cr.x() + 20, y, why, c.mono(12), t["text"], cr.width() - 40)
+        y = cr.y() + (19 if it.get("_low") else 28)      # the same lines and key column as the boxes above (imp-C-R5-01)
+        ws = low_words(c, it, W)
+        for j, ln in enumerate(ws):
+            sk().tx(c, p, cr.x() + 20, y + 16 * j, ln, c.mono(12), t["text"], cr.width() - 40)
+        y += 16 * (len(ws) - 1)
         sk().tx(c, p, cr.x() + 20, y + 20, qa.labelled(T("Status").lower()), c.mono(12), t["muted"], 120)
         sk().tx(c, p, cr.x() + 150, y + 20, it["status"], c.mono(12), t["text"], cr.width() - 170)
     else:                                   # Classic's table: a row like the others, under the same columns (uns-C-R4-05)

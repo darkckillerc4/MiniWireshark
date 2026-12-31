@@ -76,13 +76,18 @@ def frame(c, p, r, d, left=34, right=10, top=22, bottom=20, grid=True,
     return plot, ymax
 
 
-def cap_text(d, T, beg=False):
+def cap_text(d, T, beg=False, mark=""):
     secs = d.width
     per = "%d min" % round(secs / 60) if secs >= 60 else "%d s" % round(secs)
     if beg:                              # M-146: what is on the chart and what a bar is
         mins = round((d.t1 - d.t0) / 60)
-        return (T("Activity in the last minute (each bar = %s)") % per if mins == 1 else
-                T("Activity in the last %d minutes (each bar = %s)") % (mins, per))
+        # what one slice is drawn as, in this look; what is counted (dvz-B-R6-02, dvz-A-R6-06)
+        one, many = {"Fiber": ("Events in the last minute (each dot = %s, bigger = more)",
+                               "Events in the last %d minutes (each dot = %s, bigger = more)"),
+                     "Blueprint": ("Events in the last minute (each square = %s)",
+                                   "Events in the last %d minutes (each square = %s)")}.get(
+                         mark, ("Events in the last minute (each bar = %s)", "Events in the last %d minutes (each bar = %s)"))
+        return T(one) % per if mins == 1 else T(many) % (mins, per)
     return T("Events per %s (peak %d)") % (per, d.peak)
 
 

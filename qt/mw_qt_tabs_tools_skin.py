@@ -132,7 +132,7 @@ KIND_ICON = {"dns": "globe", "secure": "shield", "device": "devices",
 KIND_WORD = {"dns": "Lookup", "secure": "Secure", "unsecure": "Not secure",
              "device": "Device", "other": "Other", "alert": "Alert"}
 KIND_CODE = {"dns": "DNS", "secure": "SEC", "unsecure": "SEC",
-             "device": "DEV", "other": "GEN", "alert": "ALR"}
+             "device": "DEV", "other": "OTH", "alert": "ALR"}
 LANES = ("device", "dns", "secure", "other", "alert")
 TL_LANES = ("device", "dns", "alert")       # the Timeline holds joins and names, first visits and alerts: no other lane can fill (usr-beg-R5-01)
 
@@ -473,7 +473,7 @@ def f_sleek(c, p, r, it, sel, hov, row, rail=False):
     x = cx + 26
     right = text_right(r, it) - 20
     if rail:
-        w = tx(c, p, x, cy, once(c, it), c.f(12, True), t["muted"], 130)
+        w = tx(c, p, x, cy, it["who"], c.f(12, True), t["muted"], 130)      # a column: every row names its type (fed-A-R6-04)
         x += max(110, w + 14)
         tx(c, p, x, cy, it["text_do"], c.f(14), t["text"], right - x)
     else:
@@ -522,8 +522,10 @@ def f_atlas(c, p, r, it, sel, hov, row):
     c.eng.hline(p, mx + 3, r.right() - 16, r.bottom() - 0.5, t["border"], 1,
                 dash=[1, 3])
     x = mx + 18
-    who = once(c, it) if "ev" in it else it["who"]
-    w1 = tx(c, p, x, cy, who + it.get("sep", ""), c.serif(15, True), t["text"], 200) if who else -8
+    if "ev" in it:              # the Timeline's columns, "Type | What happened": every row names its type (uxp-A-R6-01)
+        w1 = max(120, tx(c, p, x, cy, it["who"], c.serif(15, True), t["text"], 200) + 6)
+    else:
+        w1 = tx(c, p, x, cy, it["who"] + it.get("sep", ""), c.serif(15, True), t["text"], 200) if it["who"] else -8
     tx(c, p, x + w1 + 8, cy, it["text_do"], c.serif(15), t["text"],
        text_right(r, it) - x - w1 - 28)
 
@@ -572,7 +574,9 @@ def f_scope(c, p, r, it, sel, hov, row, lanes=(LANES, None)):
     if words:
         tx(c, p, x, cy, kind_of(c, it), c.mono(13), t["muted"], 90)
         x += 100
-    who = "" if words and website_row(it) else type_word(c, it)       # the column already says "Website"
+    # the kind's word is in the row: it is not said a second time before the sentence (uxp-B-R6-03)
+    who = (once(c, it) if "ev" in it else type_word(c, it)) if words else type_word(c, it)
+    who = "" if words and website_row(it) else who
     w1 = tx(c, p, x, cy, who + it.get("sep", ""), c.mono(13, True), t["accent"], 170) if who else -8
     tx(c, p, x + w1 + 8, cy, it["text_do"], c.mono(13), t["text"],
        text_right(r, it) - x - w1 - 20)
@@ -602,9 +606,9 @@ def f_fiber(c, p, r, it, sel, hov, row):
 def blueprint_cols(c):
     """Head and rows share these: (width, heading) per ruled column, each at least as wide as its translated heading
     ("CATÉGORIE" ran into "DESCRIPTION"). Beginner: When | Kind in words | What happened; no register numbers or codes."""
-    cols = ((84, "When"), (84, "Kind")) if c.beg else ((74, "No."), (84, "When"), (54, "Kind"))
+    cols = ((84, "When"), (84, "Kind")) if c.beg else ((74, "No."), (84, "When"), (84, "Kind"))
     fm = QtGui.QFontMetrics(c.mono(12, True))
-    words = [T(x) for x in list(KIND_WORD.values()) + ["Connecting", "Website"]] if c.beg else []      # the words the column holds, not only its head
+    words = [T(x) for x in list(KIND_WORD.values()) + ["Connecting", "Website"]]      # the words the column holds, not only its head
     return [(max(w, fm.horizontalAdvance(T(s).upper()) + 16, *([fm.horizontalAdvance(x) + 22 for x in words] if s == "Kind" else [0])), s)
             for w, s in cols]
 
@@ -631,9 +635,11 @@ def f_blueprint(c, p, r, it, sel, hov, row):
     else:
         tx(c, p, xs[0] + 8, cy, "R-%04d" % it.get("n", 0), c.mono(12), t["muted"])
         tx(c, p, xs[1] + 8, cy, it["when"], c.mono(12), ink)
-        tx(c, p, xs[2] + 8, cy, KIND_CODE.get(it["tag"], "GEN"),
-           c.mono(12, True), ink)
-    tx(c, p, xs[-1] + 10, cy, beg_text(it) if c.beg else it["text"], c.mono(13), ink,
+        tx(c, p, xs[2] + 8, cy, kind_of(c, it), c.mono(12, True), ink, cols[2] - 12)
+    said, head = beg_text(it) if c.beg else it["text"], qa.labelled(kind_of(c, it))
+    if said.startswith(head):                        # the Kind column says it: once (uxp-B-R6-03)
+        said = said[len(head):].lstrip()
+    tx(c, p, xs[-1] + 10, cy, said, c.mono(13), ink,
        text_right(r, it) - xs[-1] - 26)
 
 
@@ -732,7 +738,7 @@ def f_swiss(c, p, r, it, sel, hov, row, new_minute=True):
     if new_minute:                       # a full rule opens a minute; inside it the rule starts at the words
         c.eng.hline(p, r.x() + 8, r.right() - 8, r.y() + 1, ink, 2 if row == 0 else 1, None if row == 0 else .6)
     else:
-        c.eng.hline(p, r.x() + 220, r.right() - 8, r.y() + 1, ink, 1, .25)
+        c.eng.hline(p, r.x() + swiss_x(r, it), r.right() - 8, r.y() + 1, ink, 1, .25)      # on the words' edge (usr-beg-R6-03)
     cy = r.y() + 33
     if it["when"].count(":") == 2 and len(it["when"]) == 8:
         big = c.nf(34, True)
@@ -750,7 +756,13 @@ def f_swiss(c, p, r, it, sel, hov, row, new_minute=True):
     tx(c, p, x, r.y() + 20, word_[:1].upper() + word_[1:].lower() if not alone else word_, c.f(12, True),
        t["accent"] if it.get("sev") in ("WARNING", "DANGER") else t["muted"])
     said = it["text_do"] if alone else beg_text(it) if c.beg and "ev" in it else it["text"]
-    tx(c, p, x, r.y() + 42, said, c.f(17), ink, text_right(r, it) - x - 24)
+    room, f = text_right(r, it) - x - 24, c.f(17)
+    if twid(said, f) <= room:
+        tx(c, p, x, r.y() + 42, said, f, ink, room)
+    else:                                    # the row has room for a second line: the sentence is never cut (uxp-A-R6-03)
+        f = c.f(14)
+        for j, ln in enumerate(c.eng.wrap(said, f, room, 2)):
+            tx(c, p, x, r.y() + 38 + 17 * j, ln, f, ink, room)
 
 
 def swiss_x(r, it=None):
@@ -777,7 +789,7 @@ def f_root(c, p, r, it, sel, hov, row):
         tx(c, p, x, cy, kind_of(c, it), bold, fg if sel else it["kc"], col + 4)
         x += col + 12
     else:
-        x += tx(c, p, x, cy, "[%s]" % KIND_CODE.get(it["tag"], "GEN").lower(), c.mono(13, True), fg if sel else it["kc"]) + 10
+        x += tx(c, p, x, cy, "[%s]" % ("con" if kind_of(c, it) == T("Connecting") else KIND_CODE.get(it["tag"], "oth").lower()), c.mono(13, True), fg if sel else it["kc"]) + 10
     who = once(c, it) if "ev" in it else type_word(c, it)
     mark = ":" if "ev" in it else it.get("sep", "")          # no colon between a subject and its verb (lang-05)
     w1 = tx(c, p, x, cy, (qa.labelled(who) if mark == ":" else who + mark), c.mono(13, True), fg, 220) if who else -8
@@ -843,7 +855,8 @@ def f_plain(c, p, r, it, sel, hov, row):
     if c.beg and "ev" in it:            # Classic Beginner's Timeline: Kind says it (uxp-C-R2-13)
         at = 130
     else:
-        tx(c, p, r.x() + 130, cy, type_word(c, it), c.f(13), ink, 200)
+        word = type_word(c, it)      # Tk's columns: Type stays, and is empty where it only says the Kind again (uns-C-R6-04)
+        tx(c, p, r.x() + 130, cy, "" if word.casefold() == kind_of(c, it).casefold() else word, c.f(13), ink, 200)
     tx(c, p, r.x() + at, cy, it["text_do"], c.f(13), ink, r.width() - at - PLAIN_MARK - 8)
     tx(c, p, r.right() - 10, cy, it["when"], c.nf(13), quiet, al="r")
 
@@ -1142,9 +1155,9 @@ class CardList(PaintView):
 
     @property
     def snap_blank(self):
-        """Most a whole-card ending may leave empty under the security cards, in any look: past it the next card runs under
-        the edge, so a cut list is seen to go on (imp-C-R5-02, uns-B-R5-09)."""
-        return 56 if self.kind == "security" else 1 << 20
+        """Most a whole-card ending may leave empty under the cards or the sources, in any look: past it the next one runs
+        under the edge, so a cut list is seen to go on (imp-C-R5-02, uns-B-R5-09, imp-C-R6-03)."""
+        return 56
 
     def resizeEvent(self, ev):
         # the summary's height follows the list's height, and a list view keeps the heights it was first told
@@ -1172,8 +1185,14 @@ class CardList(PaintView):
             return h
         if it.get("kind") == "card":
             return int(cm.measure(self.c(), it, self.viewport().width())["h"])
-        if self.win.height() < (1000 if self.key() == "Phosphor" else 760) and self.key() in cm.SRC_LOW:     # a short window (Phosphor: under four full records): two-line records
+        if it.get("kind") == "note":
+            c = self.c()
+            return 34 + 17 * len(c.eng.wrap(it["text"], c.f(13), max(120, self.viewport().width() - 40), 9))
+        it["_low"] = self.win.height() < (1000 if self.key() == "Phosphor" else 760) and self.key() in cm.SRC_LOW
+        if it["_low"]:          # a short window (Phosphor: under four full records): two-line records
             low_ = cm.SRC_LOW[self.key()]
+            if self.viewport().width() > 100:
+                low_ += (16 if self.key() == "Phosphor" else 17) * (len(cm.low_words(self.c(), it, self.viewport().width())) - 1)
             return low_ + (cm.ADD_SUB_H if it.get("first_add") and self.key() in cm.ADD_SUB else 0)
         if self.key() == "Blueprint" and self.viewport().width() > 100:
             if it.get("kind") != "add":
@@ -1184,7 +1203,8 @@ class CardList(PaintView):
             if self.key() == "Scope" and self.viewport().width() > 420:       # as tall as its words: "Read-only" was cut off
                 lines = len(self.c().eng.wrap(it["gives"], self.c().mono(12), self.viewport().width() - 8 - 320, 9))
                 return max(cm.ADD_H["Scope"], 56 + 16 * lines)
-            return cm.ADD_H.get(self.key(), 56) + (cm.ADD_SUB_H if it.get("first_add") and self.key() in cm.ADD_SUB else 0)
+            more = 15 * (len(cm.low_words(self.c(), it, max(200, self.viewport().width()))) - 1) if self.key() in ("Root", "Phosphor") else 0
+            return more + cm.ADD_H.get(self.key(), 56) + (cm.ADD_SUB_H if it.get("first_add") and self.key() in cm.ADD_SUB else 0)
         if self.key() == "Swiss" and self.viewport().width() > 100:
             return cm.swiss_h(self.c(), it, self.viewport().width())
         if self.key() == "Fiber" and self.viewport().width() > 100:
@@ -1220,7 +1240,7 @@ class CardList(PaintView):
 
     def paint_item(self, c, p, r, it, sel, hov, row):
         edge = self.viewport().height()
-        if self.kind != "security" or r.bottom() <= edge:
+        if r.bottom() <= edge:
             return self._paint_card(c, p, r, it, sel, hov, row)
         whole = c.eng.text          # a card that runs under the edge: no line of it is drawn cut through
 
@@ -1252,6 +1272,8 @@ class CardList(PaintView):
                     btn.move(at)
         elif it.get("kind") == "add":
             cm.add_row(c, p, r, it, sel, row)
+        elif it.get("kind") == "note":
+            cm.r_note(c, p, r, it)
         else:
             cm.SRC[k](c, p, r, it, sel, hov, row)
 

@@ -3901,7 +3901,7 @@ def m4a_timeline_checks(win):
         finally:
             tl[0]["when"] = first
         said = sys.modules["mw_qt_tabs_tools_time"].cap_text(d, qa.T, True)
-        if said != qa.T("Activity in the last %d minutes (each bar = %s)") % (5, "5 s"):
+        if said != qa.T("Events in the last %d minutes (each bar = %s)") % (5, "5 s"):
             fail(f"timeline: a Beginner's chart of an hour is titled {said!r}")
     skin = sys.modules["mw_qt_tabs_tools_skin"]
     c = skin.ctx(win)
@@ -10581,9 +10581,313 @@ def v6_checks(win):
                 fail(f"{f.__name__} raised {e!r}")
 
 
+def v4_painted(widget):
+    """Every line the looks' text painter draws for `widget`, as (shown, given)."""
+    eng = qa.load_style_engine()
+    was_t, was_f = eng.text, eng.fit
+    seen, cut = [], {}
+    def fit(s_, f, w):
+        got = was_f(s_, f, w)
+        cut[got] = s_
+        return got
+    def text(p, x, y, s_, *a, **k):
+        seen.append((str(s_), str(cut.get(s_, s_))))
+        return was_t(p, x, y, s_, *a, **k)
+    eng.fit, eng.text = fit, text
+    try:
+        widget.grab()
+    finally:
+        eng.fit, eng.text = was_f, was_t
+    return seen
+
+
+def v4_broken_words(browser):
+    """The lines of a text view that end inside a word."""
+    out = []
+    blk = browser.document().begin()
+    while blk.isValid():
+        lay, s_ = blk.layout(), blk.text()
+        for i in range(lay.lineCount() - 1):
+            at = lay.lineAt(i + 1).textStart()
+            if 0 < at < len(s_) and s_[at - 1].isalnum() and s_[at].isalnum():
+                out.append(s_[:at] + "|" + s_[at:])
+        blk = blk.next()
+    return out
+
+
+def v4_looks(win, sizes, view, langs=("en",), beg=False):
+    """Each look at each size on `view`, in each language: yields (tag, style, w, h)."""
+    was = mw.CURRENT_LOCALE
+    try:
+        for lang in langs:
+            mw.set_locale(lang)
+            for style, theme, *ux in LOOKS:
+                if os.environ.get("MW_V4_LOOKS") and (style or "Legacy").split()[0] not in os.environ["MW_V4_LOOKS"]:
+                    continue
+                for w, h in sizes:
+                    n5_look(win, style, theme, ux, beg, w, h)
+                    win.goto("dash"); pump(50); win.goto(view); pump(700)
+                    yield f"{style or 'Legacy'}/{theme}/{w}x{h}/{lang} {view}", style, w, h
+    finally:
+        mw.set_locale(was)
+
+
+def v4_sources(win):
+    """fed-B-R6-01, imp-A-R6-01, sizes-R5-05/-08, sizes-R6-03, imp-C-R6-03, imp-B-R6-01: a source not connected says so in
+    words, no word or line is cut in a small window, the check yields to the list, the side pane starts level with the list."""
+    tr = mw.translate_text
+    for tag, style, w, h in v4_looks(win, ((880, 560), (1024, 690), (1440, 900)), "sources", ("en", "fr", "es")):
+        v = win.tabs["sources"]
+        pump(300)
+        got = v4_painted(v.tree.viewport())
+        if style:
+            adds = [it for it in v.rows_ if it.get("kind") == "add"]
+            shown = [it for i, it in enumerate(v.rows_) if it.get("kind") == "add"
+                     and v.tree.visualRect(v.tree.pm.index(i, 0)).bottom() <= v.tree.viewport().height()]
+            said = " ".join(g for g, _f in got).lower()
+            heads = sum(1 for it in adds if it.get("first_add")) if style in ("Signal / Voltage", "Atlas", "Swiss") else len(shown)
+            if shown and heads and tr("Not connected").lower() not in said:
+                fail(f"{tag}: a source that is not connected does not say so")
+            if len(shown) == 2 and style in ("Sleek", "Fiber") and said.count(tr("Not connected").lower()) < 2:
+                fail(f"{tag}: each empty card states that it is not connected")
+        if h == 560:
+            if v.recon_frame.isVisible():
+                fail(f"{tag}: the check takes room from the sources")
+            if v.tree.viewport().height() < v.tree.head_h() + v.tree.item_h(v.tree.pm.items[0]):
+                fail(f"{tag}: not one whole source")
+            cut = [g for g, f_ in got if g != f_ and g.endswith("\u2026")]
+            if cut and style:
+                fail(f"{tag}: cut in a source: {cut[:3]}")
+        if v.detail_frame.isVisible():
+            for bad in v4_broken_words(v.detail):
+                fail(f"{tag}: About breaks a word: {bad!r}")
+            if style in ("Scope", "Blueprint") and w == 1440:
+                a = v.tree.mapTo(v.stage, QtCore.QPoint(0, 0)).y()
+                b = v.detail_frame.mapTo(v.stage, QtCore.QPoint(0, 0)).y() + 12
+                if abs(a - b) > 6:
+                    fail(f"{tag}: the side pane starts at {b}, the list at {a}")
+        if style in ("Phosphor",) and h == 690:
+            n = v.tree.pm.rowCount()
+            last = max(v.tree.visualRect(v.tree.pm.index(i, 0)).top() for i in range(n))
+            rect_b = [v.tree.visualRect(v.tree.pm.index(i, 0)).bottom() for i in range(n)]
+            room = v.tree.viewport().height()
+            whole = [b for b in rect_b if b <= room + 1]
+            if len(whole) < n and whole and room - max(whole) > 60 and last > room:
+                fail(f"{tag}: {room - max(whole)} px empty over a source that is held back")
+
+    for style, theme, *ux in LOOKS:         # sizes-R5-05: the open window, made small: nothing lies on the list
+        n5_look(win, style, theme, ux, False, 1440, 900); win.goto("sources"); pump(500)
+        for w, h in ((880, 560), (2560, 1440), (880, 560)):
+            win.resize(w, h); pump(40)
+            v = win.tabs["sources"]
+            for ms in (300, 700):
+                pump(ms)
+                end = v.tree.mapTo(v, QtCore.QPoint(0, v.tree.height())).y()
+                top = v.classic_btn.mapTo(v, QtCore.QPoint(0, 0)).y()
+                if h == 560 and top < end:
+                    fail(f"{style or 'Legacy'} sources resized to 880x560: the button is painted over the list ({top} < {end}; tree {v.tree.height()} min {v.tree.minimumHeight()} box {v.listbox.height()} stage {v.stage.height()} {v._shape} ms {ms})")
+
+
+def v4_timeline(win):
+    """fed-A-R6-04, uxp-A-R6-01, dvz-B-R6-02, dvz-A-R6-06, uxp-B-R6-02/-03, uns-C-R6-04: every row names its type where the
+    list has that column, the caption names what is drawn and counted, no code "GEN", one "Alert" a row."""
+    tr = mw.translate_text
+    for beg in (False, True):
+        for tag, style, w, h in v4_looks(win, ((1024, 690), (1440, 900)), "timeline", ("en", "es"), beg):
+            v = win.tabs["timeline"]
+            v.rebuild(); pump(300)
+            if not v.tree.pm.items:
+                fail(f"{tag}: no events"); continue
+            rows = v4_painted(v.tree.viewport())
+            said = [g for g, _f in rows]
+            if any(g in ("GEN", "[gen]") for g in said):
+                fail(f"{tag}: GEN")
+            if style in ("Sleek", "Atlas"):
+                seen = [i for n, i in enumerate(v.tree.pm.items)
+                        if v.tree.visualRect(v.tree.pm.index(n, 0)).bottom() <= v.tree.viewport().height()]
+                types = sum(1 for g in said if g in {i["who"] for i in seen})
+                if types < len(seen):
+                    fail(f"{tag}: {len(seen) - types} rows of {len(seen)} name no type")
+            if style in ("Scope", "Blueprint"):
+                for a, b in zip(said, said[1:]):
+                    if a in (tr("Alert"), tr("Website")) and (b.rstrip(" :") == a or b.startswith(a + ":") or b.startswith(a + "\u00a0:")):
+                        fail(f"{tag}: a row says {a!r} twice: {b!r}")
+                        break
+            if not style:
+                for a, b in zip(said, said[1:]):
+                    if a == b and a in (tr("Website"), tr("Alert"), tr("Device")):
+                        fail(f"{tag}: Kind and Type both say {a!r}")
+                        break
+            cap = [g for g, _f in v4_painted(v.strip)]
+            head = tr("Events in the last minute (each bar = %s)").split("(")[0].strip()[:6]
+            if beg and style:
+                line = " ".join(cap)
+                word = {"Fiber": "Events in the last minute (each dot = %s, bigger = more)",
+                        "Blueprint": "Events in the last minute (each square = %s)"}.get(
+                            style, "Events in the last minute (each bar = %s)")
+                mark = tr(word).split("(")[1].split("%s")[0].strip()
+                if mark not in line or head not in line:
+                    fail(f"{tag}: the chart's caption does not name its events and its mark: {line[:90]!r}")
+    win.set_beginner(False)
+
+
+def v4_feed(win):
+    """uxp-A-R6-03, usr-beg-R6-03, -04: a Swiss sentence is never cut while its row has a second line, its rules stand on the
+    words' edge, and before Start there is nothing to pause."""
+    skin = sys.modules["mw_qt_tabs_tools_skin"]
+    for beg in (False, True):
+        for tag, style, w, h in v4_looks(win, ((1024, 690), (1440, 900)), "feed", ("en", "fr", "es"), beg):
+            if style != "Swiss":
+                continue
+            v = win.tabs["feed"]
+            pump(1500)
+            eng = qa.load_style_engine()
+            was, lines = eng.hline, []
+            eng.hline = lambda p, x0, x1, y, *a, **k: (lines.append(x0), was(p, x0, x1, y, *a, **k))[1]
+            try:
+                got = v4_painted(v.tree.viewport())
+            finally:
+                eng.hline = was
+            for g, f_ in got:
+                if g != f_ and len(f_) > 20:
+                    fail(f"{tag}: cut: {g!r}")
+                    break
+            left = v.tree.visualRect(v.tree.pm.index(0, 0)).x()
+            words = {left + skin.swiss_x(QtCore.QRectF(v.tree.visualRect(v.tree.pm.index(0, 0))), i) for i in v.tree.pm.items
+                     if not i.get("digest")}
+            inner = {x for x in lines if x > left + 40}
+            if inner - words:
+                fail(f"{tag}: a rule starts at {sorted(inner - words)}, the words at {sorted(words)}")
+    win.set_beginner(False)
+    for tag, style, w, h in v4_looks(win, ((1440, 900),), "feed", ("en",), True):
+        v = win.tabs["feed"]
+        win.stop_capture(); pump(400); v.refresh()
+        if v.pause_btn.isEnabled():
+            fail(f"{tag}: before Start the feed can be paused")
+        win.toggle_demo(); pump(600); v.refresh()
+        if win.data_mode != "idle" and not v.pause_btn.isEnabled():
+            fail(f"{tag}: the running feed cannot be paused")
+    win.set_beginner(False)
+
+
+def v4_security(win):
+    """brutal-R6-03, dvz-A-R6-03, imp-B-R6-03: a finding's title keeps its case; Swiss's share band spans the rows; Scope's
+    counters share the cards' two edges."""
+    eng = qa.load_style_engine()
+    for tag, style, w, h in v4_looks(win, ((1440, 900),), "security", ("en",)):
+        v = win.tabs["security"]
+        lst = v.findChild(sys.modules["mw_qt_tabs_tools_skin"].CardList)
+        if lst is None or not lst.isVisible():
+            continue
+        boxes, painted = [], []
+        was_b, was_c = eng.box, eng.paint_card
+        eng.box = lambda p, r, *a, **k: (boxes.append(QtCore.QRectF(*r) if isinstance(r, tuple) else QtCore.QRectF(r)), was_b(p, r, *a, **k))[1]
+        eng.paint_card = lambda p, r, *a, **k: (painted.append(QtCore.QRectF(r)), was_c(p, r, *a, **k))[1]
+        try:
+            said = [g for g, _f in v4_painted(lst.viewport())]
+        finally:
+            eng.box, eng.paint_card = was_b, was_c
+        for it in lst.pm.items:
+            if it.get("kind") == "card" and style == "Phosphor" and any(it["title"].upper() in g and it["title"] not in g for g in said):
+                fail(f"{tag}: a title is re-cased: {it['title'].upper()!r}")
+        wide = lst.viewport().width()
+        if style == "Swiss":
+            band = [b for b in boxes if abs(b.height() - 12) < 1 and b.width() > 20]
+            if band and max(b.right() for b in band) < wide - 40:
+                fail(f"{tag}: the share band stops at {max(b.right() for b in band):.0f} of {wide}")
+        if style == "Scope" and len(painted) > 5:
+            low = min(b.top() for b in painted)
+            tiles = [b for b in painted if abs(b.top() - low) < 1]
+            rest = [b for b in painted if b.top() > low + 40]
+            if len(tiles) > 2 and rest and (abs(max(b.right() for b in tiles) - rest[0].right()) > 2
+                                            or abs(min(b.left() for b in tiles) - rest[0].left()) > 2):
+                fail(f"{tag}: the counters end at {max(b.right() for b in tiles):.0f}, the cards at {rest[0].right():.0f}")
+
+
+def v4_help(win):
+    """fed-A-R6-05, uns-A-R6-09, imp-B-R6-03, imp-B-R4-04: each question card keeps its sentence; Scope's questions and
+    article share a right edge; Blueprint's lone button stands on the page's left edge."""
+    for tag, style, w, h in v4_looks(win, ((1024, 690), (1440, 900)), "help", ("en", "fr", "es")):
+        v = win.tabs["help"]
+        pump(300)
+        if style in ("Sleek", "Atlas", "Scope", "Blueprint"):
+            for card in v.quick_cards:
+                said = " ".join(g for g, _f in v4_painted(card))
+                if card.isVisible() and card.body.split()[-1] not in said:
+                    fail(f"{tag}: a question card has no sentence: {card.title!r} ({card.form}, {card.width()}x{card.height()})")
+                    break
+        if style == "Scope" and w == 1440:
+            a = max(c.mapTo(v, QtCore.QPoint(c.width(), 0)).x() for c in v.quick_cards)
+            b = v.text.mapTo(v, QtCore.QPoint(v.text.width(), 0)).x()
+            if abs(a - b) > 2:
+                fail(f"{tag}: the questions end at {a}, the article at {b}")
+        if style == "Blueprint" and v.demo_btn.isVisible():
+            x = v.demo_btn.mapTo(v, QtCore.QPoint(0, 0)).x()
+            if x > v.stage.mapTo(v, QtCore.QPoint(0, 0)).x() + 2 and x > 2:
+                fail(f"{tag}: the Demo button starts {x} px in from the page's edge")
+
+
+def v4_bar(win):
+    """fed-B-R6-03, sizes-R6-02: at 1024 never three rows and, in Scope, one caption position to a row; under 640 px of
+    height the Websites choices fold into "Filters", which changes them."""
+    for view in ("websites", "connections", "timeline"):
+        for tag, style, w, h in v4_looks(win, ((1024, 690), (880, 560)), view, ("en", "fr", "es")):
+            v = win.tabs[view]
+            pump(300)
+            bar = v.bar
+            spans, rows = [], {}            # (as n6 counts them: an item on a line it overlaps is on that line)
+            for i in range(bar.flow.count()):
+                x = bar.flow.itemAt(i).widget()
+                if x is None or x.isHidden():
+                    continue
+                g = x.geometry()
+                n = next((k for k, (a, z) in enumerate(spans) if a <= g.center().y() <= z or g.top() <= (a + z) // 2 <= g.bottom()), None)
+                if n is None:
+                    n = len(spans)
+                    spans.append((g.top(), g.bottom()))
+                rows.setdefault(n, []).append(x)
+            if style and len(rows) > 2:
+                fail(f"{tag}: the filters take {len(rows)} rows")
+            if style == "Scope":
+                for line in rows.values():
+                    ways = set()
+                    for x in line:
+                        for part in [x] + x.findChildren(QtWidgets.QWidget):
+                            lay = part.layout()
+                            lab = getattr(part, "field_label", None) or getattr(part, "cap", None)
+                            if lab is not None and isinstance(lay, QtWidgets.QBoxLayout) and lab.isVisible():
+                                ways.add(lay.direction())
+                    if len(ways) > 1:
+                        fail(f"{tag}: captions beside and above their fields in one row")
+            if view == "websites" and h == 560 and not win.beginner_mode:
+                folded = [b for b in bar.findChildren(QtWidgets.QPushButton) if b.isVisible() and hasattr(b, "_menu")]
+                if not folded:
+                    fail(f"{tag}: the five filters are not folded")
+                    continue
+                menu = folded[0]._menu
+                menu.aboutToShow.emit()
+                subs = [a.menu() for a in menu.actions() if a.menu() is not None]
+                if len(subs) < 4:
+                    fail(f"{tag}: the Filters menu holds {len(subs)} choices")
+
+
+V4_CHECKS = [v4_sources, v4_timeline, v4_feed, v4_security, v4_help, v4_bar]
+
+
+def v4_checks(win):
+    """MW_V4_ONLY=1 (MW_V4_PICK=v4_x,v4_y narrows; MW_V4_LOOKS=Sleek,Swiss narrows the looks)."""
+    for f in V4_CHECKS:
+        if not os.environ.get("MW_V4_PICK") or f.__name__ in os.environ["MW_V4_PICK"].split(","):
+            try:
+                f(win)
+            except Exception as e:      # noqa: BLE001
+                import traceback; traceback.print_exc()
+                fail(f"{f.__name__} raised {e!r}")
+
+
 def check(win):
     settle = int(float(os.environ.get("MW_SETTLE", "0")) * 1000)      # the demo's late device joins after 45 s
-    for key, group in (("V6", v6_checks), ("V3", v3_checks), ("V2", v2_checks), ("V1", v1_checks), ("U2", u2_checks), ("P2", p2_checks), ("S2", s2_checks), ("Q2", q2_checks), ("N6", n6_checks), ("P1", p1_checks), ("O1", o1_checks),
+    for key, group in (("V4", v4_checks), ("V6", v6_checks), ("V3", v3_checks), ("V2", v2_checks), ("V1", v1_checks), ("U2", u2_checks), ("P2", p2_checks), ("S2", s2_checks), ("Q2", q2_checks), ("N6", n6_checks), ("P1", p1_checks), ("O1", o1_checks),
                        ("U3", u3_checks), ("U1", u1_checks), ("T1", t1_checks), ("S3", s3_checks), ("Q3", q3_checks), ("N7", n7_checks), ("S1", s1_checks), ("Q1", q1_checks), ("N5", n5_checks)):
         if os.environ.get(f"MW_{key}_ONLY"):
             pump(settle)
@@ -10747,6 +11051,7 @@ def check(win):
         v1_checks(win)
         v2_checks(win)
         v3_checks(win)
+        v4_checks(win)
         u2_checks(win)
         u3_checks(win)
         v6_checks(win)
