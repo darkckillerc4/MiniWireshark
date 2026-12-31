@@ -36368,6 +36368,10 @@ Nothing needs attention ¦ Rien à signaler ¦ Nada requiere atención
 %d shown ¦ %d affichés ¦ %d mostrados
 %d need attention ¦ %d demandent votre attention ¦ %d requieren atención
 No alerts match. ¦ Aucune alerte ne correspond. ¦ Ninguna alerta coincide.
+No alerts. ¦ Aucune alerte. ¦ Sin alertas.
+1 thing to check on the Health page. ¦ 1 point à vérifier sur la page Santé. ¦ 1 cosa por revisar en la página Salud.
+%d things to check on the Health page. ¦ %d points à vérifier sur la page Santé. ¦ %d cosas por revisar en la página Salud.
+Open Health ¦ Ouvrir Santé ¦ Abrir Salud
 No alerts. Anything unusual on your network shows up here. ¦ Aucune alerte. Tout ce qui sort de l'ordinaire sur votre réseau apparaît ici. ¦ Sin alertas. Todo lo inusual en su red aparece aquí.
 Dashboard: your network at a glance ¦ Tableau de bord : votre réseau en un coup d'œil ¦ Panel: su red de un vistazo
 Sort devices ¦ Trier les appareils ¦ Ordenar dispositivos
@@ -36702,6 +36706,7 @@ Unplug it and see if the alert goes away. ¦ Débranchez-le et voyez si l'alerte
 Up/Down: choose   Enter: open   Space: mark ¦ Haut/Bas : choisir   Entrée : ouvrir   Espace : marquer ¦ Arriba/Abajo: elegir   Intro: abrir   Espacio: marcar
 WHAT HAPPENED ¦ CE QUI S'EST PASSÉ ¦ QUÉ PASÓ
 WHAT WE FOUND ¦ CE QUE NOUS AVONS TROUVÉ ¦ LO QUE ENCONTRAMOS
+What it checks ¦ Ce qui est vérifié ¦ Qué comprueba
 WHEN ¦ QUAND ¦ CUÁNDO
 WHERE ¦ OÙ ¦ DÓNDE
 Website lookups are slow, which makes everything feel slow. ¦ Les recherches de sites sont lentes, ce qui ralentit tout. ¦ Las consultas de sitios son lentas, lo que hace que todo parezca lento.
@@ -37301,6 +37306,7 @@ Full meter = busiest device. Upload has its own scale. ¦ Vu-mètre plein = appa
 Was fine at the last check ¦ Était bien lors de la dernière vérification ¦ Estaba bien en la última comprobación
 visits, log scale ¦ visites, échelle logarithmique ¦ visitas, escala logarítmica
 Things to check ¦ À vérifier ¦ Cosas por revisar
+Thing to check ¦ À vérifier ¦ Cosa por revisar
 visits ¦ visites ¦ visitas
 full bar %s, off scale ¦ barre pleine %s, hors échelle ¦ barra llena %s, fuera de escala
 Example: port:443 ¦ Exemple : port:443 ¦ Ejemplo: port:443

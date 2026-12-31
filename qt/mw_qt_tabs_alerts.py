@@ -155,7 +155,7 @@ class DetailCard(QtWidgets.QFrame):
         for box in self.parts.values():         # each section keeps its own height cache: the last alert's words, else
             box.layout().invalidate()
         seen.setVisible(evidence); self._spread(not evidence); self.lay.invalidate()
-        h = self.lay.totalHeightForWidth(w) + self.foot.heightForWidth(w) + 4 + 4 * 2 + (0 if note else 8)
+        h = self.lay.totalHeightForWidth(w) + self.foot.heightForWidth(w) + 4 + 4 * 2 + (0 if note or self.place == "inline" else 8)
         seen.setVisible(was); self._spread(not was)
         if note:
             h += self.note.heightForWidth(w - 28) + 8
@@ -260,13 +260,17 @@ class DetailCard(QtWidgets.QFrame):
                 continue
             top = lab.mapTo(self.inner, QtCore.QPoint(0, 0)).y(); line = lab.fontMetrics().lineSpacing()
             spans += [(top + i * line, top + (i + 1) * line) for i in range(max(1, round(lab.height() / line)))]
-        while most > 0 and any(a + 2 < most < b - 1 for a, b in spans):
+        if not (self.parts["do"].isHidden() or self.h2.isHidden()):      # a heading never ends the sheet by itself
+            a = self.h2.mapTo(self.inner, QtCore.QPoint(0, 0)).y()
+            spans.append((a, self.steps.mapTo(self.inner, QtCore.QPoint(0, 0)).y() + self.steps.fontMetrics().lineSpacing()))
+        while most > 0 and any(a < most < b - 1 for a, b in spans):
             most -= 1
         return most
 
     def _room(self, h, fixed):
         room = self.height() - fixed
-        self.scroll.setMaximumHeight(self._whole_lines(room) + 2 if 0 < room < h else h + 2)
+        whole = self._whole_lines(room) if 0 < room < h else h
+        self.scroll.setMaximumHeight(whole if whole < min(room, h) else whole + 2)
         self.note.setVisible(self.height() >= h + 2 + fixed + self.note.heightForWidth(max(200, self.width() - 32)) + 12)
 
     def _settle(self, fixed):
@@ -277,6 +281,10 @@ class DetailCard(QtWidgets.QFrame):
         h = self.lay.totalHeightForWidth(max(200, self.scroll.viewport().width()))
         # a section hidden a moment ago can still be in the inner height: the second step was cut though it had room (Fiber, 1024)
         self._room(h if 0 < h <= self.height() - fixed else max(h, self.inner.height()), fixed)
+        self.layout().activate()
+        have = self.scroll.height(); whole = self._whole_lines(have)     # the layout can give less than was reckoned
+        if 0 < whole < have:
+            self.scroll.setMaximumHeight(whole)
 
     def _spread(self, on):
         """In a three-column sheet, "What to do" takes the column of the hidden "What was seen"."""
@@ -314,7 +322,12 @@ class DetailCard(QtWidgets.QFrame):
         eng = load_style_engine(); st = (eng.STATE.get("style") or "") if eng else ""
         pad = eng.card_metrics(st)["pad"] if eng else 16
         pad = max(pad, 14)
-        self.lay.setContentsMargins(pad, 6 if short else pad, pad, 2 if short else 6)
+        top = 6 if short else pad
+        if self.place == "inline":      # the row above already ends in its own air (imp-A-R6-05)
+            top = min(top, 4)
+        elif self.place == "bottom" and st in ("Signal", "Atlas"):
+            top = max(top, 12)          # words do not hug the sheet's heavy top rule (imp-A-R6-06)
+        self.lay.setContentsMargins(pad, top, pad, 2 if short else 6)
         # a rule between title and cells: room both sides, in a short window too (hal-C-R3-03)
         self.lay.setVerticalSpacing(12 if st == "Blueprint" else 18 if st == "Root" else 2 if short else 8)
         self.foot.setContentsMargins(pad, 2 if short else 4, pad, 4 if short else 8); self.under.setContentsMargins(pad, 0, pad, 8)
@@ -381,8 +394,8 @@ class DetailCard(QtWidgets.QFrame):
             w.setText({"Root": "-- %s --" % b.lower(), "Phosphor": "== %s ==" % b.upper(), "Blueprint": b.upper(),
                        "Swiss": b, "Atlas": b}.get(st, b))
         look = {
-            "Root": "QLabel{font-family:%s;} QPushButton{background:transparent;border:1px dashed %s;font-family:%s;color:%s;padding:2px 8px;}"
-                    "QPushButton:disabled{color:%s;}" % (mono, g("edge"), mono, text, mut),
+            "Root": "QLabel{font-family:%s;} QPushButton{background:transparent;border:1px solid %s;font-family:%s;color:%s;padding:2px 8px;}"
+                    "QPushButton:disabled{color:%s;border-style:dashed;}" % (mono, mut, mono, text, mut),      # dashed says "off" (uns-C-R6-01)
             "Phosphor": "QLabel{font-family:%s;} QPushButton{background:transparent;border:none;font-family:%s;color:%s;padding:2px 4px;}"
                         "QPushButton:disabled{color:%s;}" % (mono, mono, acc, mut),
             "Swiss": "QPushButton{background:transparent;border:1px solid %s;border-radius:0;color:%s;font-weight:bold;padding:3px 12px;}"
@@ -646,7 +659,7 @@ class AlertsView(QtTab):
                                         tip=T("Click to show or hide them")))
                         if gk in self._open_groups:
                             for m in grp:
-                                n += 1; out.append(dict(m, i=n, n=n))
+                                n += 1; out.append(dict(m, i=n, n=n, member=True))
                         continue
                     n += 1; out.append(dict(r, i=n, n=n))
             else:
@@ -706,7 +719,7 @@ class AlertsView(QtTab):
         self._narrow_bar()
         self.review.setEnabled(bool(serious))
         sig = (tuple((d["key"], d["when"], d["count"], d["ack"]) for d in rows), frozenset(self._open_groups), beg,
-               qa.mw.CURRENT_LOCALE if hasattr(qa.mw, "CURRENT_LOCALE") else "")
+               qa.mw.CURRENT_LOCALE if hasattr(qa.mw, "CURRENT_LOCALE") else "", st.n_health, self.ctl.data_mode)
         if sig == self._sig:
             return
         self._sig = sig
@@ -731,6 +744,11 @@ class AlertsView(QtTab):
             if self.q.text().strip() or self.sev.currentIndex():
                 self.empty.kind = "filtered"
                 self.empty.set("No alerts match.", "Clear the search or pick All severities.", (T("Clear filters"), self._clear))
+            elif st.n_health and self.ctl.data_mode in ("live", "demo"):      # never "all clear" over an open check (fed-B-R6-04)
+                self.empty.kind = "nodata"
+                self.empty.set("No alerts.", T("1 thing to check on the Health page.") if st.n_health == 1
+                               else T("%d things to check on the Health page.") % st.n_health,
+                               (T("Open Health"), lambda: self.win.goto("health")))
             else:
                 self.empty.kind = "nodata" if self.ctl.data_mode in ("live", "demo") else "idle"
                 self.empty.set("All clear" if self.ctl.data_mode in ("live", "demo") else "Not watching yet",
@@ -778,6 +796,15 @@ class AlertsView(QtTab):
         self.q.setMaximumWidth(16777215 if show else 115)
         if self.details.isVisibleTo(self) != show:
             self.details.setVisible(show)
+        self._one_row()
+
+    def _one_row(self):
+        """sizes-R6-01: a narrow page whose sheet holds "Mark as seen" (More has it too) gives up the bar's own before
+        the bar takes a second row from the list."""
+        self.ackb.setVisible(True)
+        if self.narrow() and PLACE.get(look_now(), "right") != "inline" and self.width() > 200 \
+                and self.bar.flow.heightForWidth(self.width()) > 2 * self.more.sizeHint().height():
+            self.ackb.setVisible(False)
 
     def _put_card(self):
         """The one detail card goes where this look shows it."""
@@ -867,7 +894,7 @@ class AlertsView(QtTab):
                 whole = card.needed(self.width(), False)
                 full = whole if whole <= int(.5 * self.height()) else max(card.needed(self.width(), False, False), min(whole, cap))
             row = self._row_room()
-            avail = self.height() - max(self.bar.height(), self.body.y())
+            avail = self.height() - (self.bar.flow.heightForWidth(self.width()) or max(self.bar.height(), self.body.y()))     # the bar as it is about to stand
             # brutal-R3-04: as the page opens, every warning is on the first screen while the sheet's buttons still fit under
             # them; an alert the reader chose gets its room back, "What was seen" included (hal-B-R2-03)
             card.compact(self._rows.get(self.list.cur), False)      # the smallest sheet: title, first step, buttons
@@ -877,6 +904,8 @@ class AlertsView(QtTab):
                 if int(r_.bottom()) + 24 <= avail - floor:
                     row = max(row, int(r_.bottom()) + 24)
                     break
+            if row > avail - card.stub():       # no room for both as they are: the chosen row alone, not its section's head
+                row = min(row, self._row_room(True))
             most = avail - row      # sizes-R3-03: the chosen alert's row is not the sheet's to take
             if row and full > most:
                 card.arrange("bottom", st, True); card.set_margins(True)
@@ -885,7 +914,8 @@ class AlertsView(QtTab):
                     full = card.compact(self._rows.get(self.list.cur))
                     if full > most:
                         full = card.compact(self._rows.get(self.list.cur), False)
-                    full = max(most, card.stub()) if full > most else most
+                    full = most             # sizes-R6-01: the row is whole; the sheet scrolls in what is left
+                    full = max(full, card.foot.heightForWidth(max(200, self.width() - 4)) + 58)      # the title, over the buttons
             self.list.setMinimumHeight(min(row, max(0, avail - max(56, full))))
             card.limit = avail - self.list.minimumHeight()      # fit_text never grows the sheet into the row
             card.setFixedHeight(max(56, full))
@@ -899,10 +929,12 @@ class AlertsView(QtTab):
         if self._place == "inline":
             self.list._reveal()
 
-    def _row_room(self):
-        """What the list needs to show the chosen row whole."""
+    def _row_room(self, tight=False):
+        """What the list needs to show the chosen row whole; tight: the row scrolled to the top, and the line under it."""
         r = next((c[0] for c in self.list.cells if c[1].get("key") == self.list.cur and c[1]["kind"] in ("row", "group")), None)
         sk = self.list.skin()
+        if tight and r is not None:
+            return int(r.height()) + 34
         return int(r.height() + sk.top_of(self.list)) + 38 if r is not None else 0     # its margins and the "N more below" line
 
     def _toggle_group(self, key):

@@ -110,7 +110,7 @@ class Base(B().Skin):
 
 # --------------------------------------------------------------------------- Sleek: cards under sticky-style headers
 class Sleek(Base):
-    m, gap, head_h = 16, 8, 34
+    m, gap, head_h, indent = 16, 8, 34, 24
 
     @staticmethod
     def opened(e, board):
@@ -135,7 +135,7 @@ class Sleek(Base):
         ink.rect(ground, t["warn_bg"] if s and e["sev"] == "WARNING" else t["danger_bg"] if s else t["surf"],
                  t["select"] if st.sel else t["border"], 2 if st.sel else 1, 12)
         if st.sel:                                    # a bar as well as the ring: a pale ring alone is 1.1:1 (hal-A-R2-03)
-            ink.rect(QRectF(r.x() + 1, r.y() + 8, 4, r.height() - 16), t["accent"], None, 1, 2)
+            ink.rect(QRectF(r.x() + 1, r.y() + 8, 4, ground.height() - 16), t["accent"], None, 1, 2)      # the whole card (uxp-A-R6-05)
         one = not s and not meta(e)                       # a one-line row: its mark and time sit level with the title
         cy = r.y() + (15 if one else 22)
         ink.chev(r.x() + 20, cy, e.get("open"), t["muted"]) if e.get("group") else ink.sev(r.x() + 14, cy, e["sev"])
@@ -378,7 +378,7 @@ class Blueprint(Base):
     def decor(self, ink, board, W, H):
         t = ink.t; self._beg = bool(board.ctx.get("beg")); c = self.cx(W)
         ink.rect(QRectF(c[0], 4, W - 2 * self.m, 26), t["raised"], t["text"], 1.2)
-        for i, (x, s) in enumerate(zip(c[:5], ("" if self._beg else T("No."), "", T("Status"), T("What happened"), T("Where / when")))):
+        for i, (x, s) in enumerate(zip(c[:5], ("" if self._beg else T("No."), "", T("Status"), T("What happened"), T("When")))):
             ink.tx(x + 8, 9, s.upper(), 12, t["text"], True, w=c[i + 1] - x - 10)
         for x in (c[2:5] if not self._beg else c[3:5]):
             ink.vl(x, 4, 30, t["text"], 1)
@@ -437,6 +437,8 @@ class Studio(Base):
         eng, style, _d, _t = B().look()
         n1 = len(eng.wrap(e["title"], eng.font(style, 15, True), c1 - 16, 4))
         n2 = len(eng.wrap(e.get("meaning") or "", eng.font(style, 13), c2 - 20, 6)) if e.get("meaning") else 0
+        if not ROW_BUTTONS:                                # no action row: a short window keeps its room for the sheet
+            return int(max(70, 32 + max(n1 * 20, n2 * 18) + 10)) + 32      # Base takes the 32 off again
         return int(max(110, 38 + max(n1 * 20, n2 * 18) + 52))
 
     def head_paint(self, ink, r, e, st):
@@ -461,15 +463,16 @@ class Studio(Base):
         ink.e.paint_elevation(ink.p, r, ink.style, t, 1, 6, ink.dark)
         ink.rect(r, t["surf"], t["select"] if st.sel else t["border"], 2 if st.sel else 1.2, 6)
         ink.rect(QRectF(r.x() + 1, r.y() + 1, r.width() - 2, 3), c if not e["ack"] else t["rail"], None, 1, 1)   # a thin edge: the title is what is read
-        ink.tx(r.x() + 12, r.y() + 16, wordof(e) if not e.get("group") else T("Joined"), 12, t["muted"], True)
+        top, word = (38, 16) if ROW_BUTTONS else (32, 12)
+        ink.tx(r.x() + 12, r.y() + word, wordof(e) if not e.get("group") else T("Joined"), 12, t["muted"], True)
         c1, c2 = self._cols(r.width())
-        ink.para(r.x() + 12, r.y() + 38, e["title"], 15, t["text"], c1 - 16, 4, True)
+        ink.para(r.x() + 12, r.y() + top, e["title"], 15, t["text"], c1 - 16, 4, True)
         ink.vl(r.x() + c1 + 8, r.y() + 30, r.bottom() - 12, t["rail"], 1)
-        ink.para(r.x() + c1 + 22, r.y() + 38, e.get("meaning") or "", 13, t["muted"], c2 - 20, 6)
+        ink.para(r.x() + c1 + 22, r.y() + top, e.get("meaning") or "", 13, t["muted"], c2 - 20, 6)
         if ROW_BUTTONS:
             ink.tx(r.x() + 12, r.bottom() - 28, e["ago"], 12, t["muted"], num=True)
         else:                                              # no action row under it: the time sits beside the word
-            ink.tx(r.right() - 12, r.y() + 16, e["ago"], 12, t["muted"], num=True, align="r")
+            ink.tx(r.right() - 12, r.y() + word, e["ago"], 12, t["muted"], num=True, align="r")
         buttons(ink, r.x() + c1 + 22, r.bottom() - 40, e, c2)
 
 
@@ -484,16 +487,13 @@ class Swiss(Base):
             eng, style, _d, _t = B().look()
             n = len(eng.wrap(e["title"], eng.font(style, 17, True), cw - 24, 2))
             return 64 + 22 * (n - 1)
-        return 54 + 22 * (self.titn(e, 17, cw - 8, 4) - 1) + 20 * self.wrapn(board, e, 14, cw - 8, 4) + 40 + (32 if cw < 420 else 0)
+        return 54 + 22 * (self.titn(e, 17, cw - 8, 4) - 1) + 20 * self.wrapn(board, e, 14, cw - 8, 4) + 40 + (32 if cw < 420 and ROW_BUTTONS else 0)      # buttons on two lines in a narrow row
 
     def decor(self, ink, board, W, H):
         t = ink.t; c = board.ctx
         n = c.get("n_alert", 0)                      # the big number is the headline's number (alerts + health checks); the lines under it add up to it
         total = "%d" % (n + c.get("n_health", 0))
         nh = c.get("n_health", 0)
-        if nh and not n:                             # no warning stands beside it: a numeral over notices counted nothing on this page
-            ink.para(self.m, 16, T("1 health check") if nh == 1 else T("%d health checks") % nh, 14, t["text"], self.left - 40, 3, True)
-            return
         short = board.viewport().height() < 300     # a short column: a smaller numeral, so the lines that explain it are all on screen
         tight = board.viewport().height() < 240      # a warning's taller sheet under a long language: smaller again
         d = 64 if tight else 48 if short else 0
@@ -504,7 +504,7 @@ class Swiss(Base):
             return
         ink.tx(self.m, 8 + (120 - d - px), total, px, t["text"], True, num=True)
         ink.rect(QRectF(self.m, 136 - d, 96, 8), t["accent"] if n + nh else t["muted"])
-        y = 156 - d + ink.para(self.m, 156 - d, T("Things to check"), 14, t["text"], self.left - 40, 2, True) + 4      # what the big number counts
+        y = 156 - d + ink.para(self.m, 156 - d, T("Things to check") if n + nh != 1 else T("Thing to check"), 14, t["text"], self.left - 40, 2, True) + 4      # what the big number counts
         if n or not nh:                             # no "0 alerts" line over the one thing that is counted
             y += ink.para(self.m, y, T("1 alert") if n == 1 else T("%d alerts") % n, 13, t["muted"], self.left - 40, 4, False) + 4
         if nh:                                      # what else makes the one number on the other pages

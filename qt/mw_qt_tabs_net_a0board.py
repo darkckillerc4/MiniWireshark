@@ -140,6 +140,7 @@ class Ink:
 
 class Skin:
     """Geometry + painters for one (view, style). Subclass and override."""
+    indent = 0           # how far the members of an open group stand in from their header
     m = 16               # side margin
     gap = 8
     head_h = 34
@@ -237,7 +238,7 @@ class Board(QtWidgets.QAbstractScrollArea):
     def relayout(self):
         sk = self.skin()
         W = max(self.viewport().width(), 100)
-        sk.board_idle = bool(self.ctx.get("stale"))
+        sk.board_idle = bool(self.ctx.get("stale")); sk.board_plan = bool(self.ctx.get("plan"))
         cols = sk.cols(W)
         inner = W - 2 * sk.m - sk.left
         cw = (inner - sk.gap * (cols - 1)) / cols
@@ -249,7 +250,8 @@ class Board(QtWidgets.QAbstractScrollArea):
             if line:
                 hh = max(h for _r, _e, h in line)
                 for i, (_r, e, _h) in enumerate(line):
-                    cells.append((QRectF(x0 + i * (cw + sk.gap), y, cw, hh), e))
+                    in_ = sk.indent if e.get("member") else 0      # nesting is shown by position
+                    cells.append((QRectF(x0 + i * (cw + sk.gap) + in_, y, cw - in_, hh), e))
                 y += hh + sk.gap
                 line = []
         for e in self.entries:
@@ -267,7 +269,7 @@ class Board(QtWidgets.QAbstractScrollArea):
             if self.inline is not None and e["kind"] == "row" and e["key"] == self.cur and not self.inline.isHidden():
                 flush()
                 room = self.viewport().height() + self._pad - cells[-1][0].height() - 24
-                hh = max(140, min(self.inline.needed(int(inner)), room))
+                hh = max(140, min(self.inline.needed(int(inner), False), room))
                 cells.append((QRectF(x0, y - sk.gap + 2, inner, hh), dict(kind="detail", key="detail", of=e["key"])))
                 y += hh + 2
         flush()
@@ -277,17 +279,23 @@ class Board(QtWidgets.QAbstractScrollArea):
         # the first screen ends on a card boundary: a half-drawn last card reads as cut-off, so the viewport gives up
         # the few pixels under the last whole card (only while the list scrolls, and only a little)
         full = self.viewport().height() + self._pad
-        pad = 0
+        pad, said0 = 0, 20
         if self.total > full + 4 and any(c[1]["kind"] == "detail" for c in cells):
             pad = 20                                        # the line, under an opened card too (brutal-R4-01)
         elif self.total > full + 4:
             said = 20                                       # the line that says how many are below
             fit = max([c[0].bottom() for c in cells if c[0].bottom() <= full - said] or [0])
+            if self.view == "health" and 0 < full - said - fit:
+                fit = self._share_out(cells, fit, full - said)
             # never a blank band over 60 px (fed-B-R5-03, uns-C-R5-10): past that the next one runs under the edge
             if fit > 0.5 * full and said <= full - fit <= 60:
                 pad = int(full - fit)
             elif full > 3 * said:
                 pad = said
+        if pad > said0 and self.view == "alerts":      # sizes-R6-01: never at the price of the chosen row
+            own = next((r.height() for r, e in cells if e["key"] == self.cur and e["kind"] == "row"), 0)
+            if own:
+                pad = max(said0, min(pad, int(full - own - 10)))
         if pad != self._pad:
             self._pad = pad
             self.setViewportMargins(0, 0, 0, pad)
@@ -307,6 +315,20 @@ class Board(QtWidgets.QAbstractScrollArea):
         self._place_inline()
         self._say_below()
         self.viewport().update()
+
+    def _share_out(self, cells, fit, end):
+        """uns-A-R6-04: the first screen of Health ends on a whole card. The lines of cards above share the room the
+        next one would have been sliced in (no card cut, no blank band); returns where the last whole one now ends."""
+        slack = end - fit
+        tops = sorted({r.top() for r, e in cells if e["kind"] in ("row", "group") and r.bottom() <= fit + .5})
+        if not tops or slack > 120 * len(tops):
+            return fit
+        more = slack / len(tops)
+        for i, (r, e) in enumerate(cells):
+            over = sum(1 for t in tops if t < r.top())
+            cells[i] = (QRectF(r.x(), r.y() + over * more, r.width(), r.height() + (more if r.top() in tops else 0)), e)
+        self.total += int(slack)
+        return end
 
     chosen = False                # the reader picked a row (the view says so)
 

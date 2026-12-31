@@ -10325,9 +10325,265 @@ def u3_checks(win):
                 fail(f"{f.__name__} raised {e!r}")
 
 
+def v6_alerts(win, w, h, advanced=True):
+    """Alerts at this size, as it opens."""
+    win.resize(w, h); (win.btn_advanced if advanced else win.btn_beginner).click(); win.goto("dash"); pump(60); win.goto("alerts")
+    v = win.tabs["alerts"]; v.reset(); v.list.cur = None; v._picked = False; v._sig = None; v.rebuild(); pump(400)
+    return v
+
+
+def v6_solid(w):
+    """How much of the widget's top edge is inked, 0..1."""
+    img = w.grab().toImage(); bg = img.pixelColor(img.width() // 2, 3)
+    best = 0.0
+    for y in (0, 1):
+        n = sum(u3_contrast(img.pixelColor(x, y), bg) > 1.3 for x in range(4, img.width() - 4))
+        best = max(best, n / max(1, img.width() - 8))
+    return best
+
+
+def v6_root_buttons(win):
+    """uns-C-R6-01: Root's live buttons under an alert are framed solid; dashed is how it draws a disabled one."""
+    n4_look(win, "Root", "Dark", [])
+    card = v6_alerts(win, 1024, 700).card
+    for b in (card.ackb, card.copy, card.more):
+        if not b.isEnabled() or v6_solid(b) < .97:
+            fail(f"Root/alerts: the live button {b.text()!r} is framed {v6_solid(b):.0%} of its edge")
+
+
+def v6_sliced(card):
+    """The sheet's labels of which the viewport shows only the top of a line."""
+    vp = card.scroll.viewport(); out = []
+    if card.scroll.isHidden():
+        return out
+    end = vp.height()
+    for lab in (card.sev, card.title, card.h2, card.steps, card.means, card.h1):
+        if not lab.isVisibleTo(card):
+            continue
+        top = lab.mapTo(vp, QtCore.QPoint(0, 0)).y(); line = lab.fontMetrics().lineSpacing()
+        over = (end - top) % line
+        if top < end < top + lab.height() and 4 < over < line - 3:
+            out.append(f"{lab.text()[:30]!r} ({over} of {line} px)")
+    return out
+
+
+def v6_alerts_row(win):
+    """sizes-R6-01, uns-B-R6-01: in a small window, in every language, the chosen alert's row is whole and no line of
+    the sheet is sliced over its buttons."""
+    for lang in u3_langs(win):
+        for style, theme, *ux in LOOKS:
+            n4_look(win, style, theme, ux)
+            for w, h in ((880, 560), (1024, 700)):
+                v = v6_alerts(win, w, h); lst = v.list; tag = f"{style or 'Legacy'}/{lang}/{w}x{h}/alerts"
+                pump(300)
+                r = next((c[0] for c in lst.cells if c[1].get("key") == lst.cur and c[1]["kind"] == "row"), None)
+                if r is None:
+                    fail(f"{tag}: no chosen alert, so nothing was checked")
+                    continue
+                top = r.top() - lst.verticalScrollBar().value()
+                if top < -1 or top + r.height() > lst.viewport().height() + 1:
+                    fail(f"{tag}: the chosen row {top:.0f}+{r.height():.0f} is not whole in a list {lst.viewport().height()} high")
+                if v._place == "bottom" and v6_sliced(v.card):
+                    fail(f"{tag}: the sheet slices {v6_sliced(v.card)}")
+
+
+def v6_health_before_start(win):
+    """hal-B-R6-02, hal-C-R6-02, uns-A-R6-05: before Start Health is drawn by each look's own painter (its table, its
+    rail, its title), and Swiss keeps no empty column for a count it does not show."""
+    from mw_qt_tabs_net_a0board import Ink
+    win.stop_capture(); win.ctl.data_mode = "idle"; pump(300)
+    marks = {"Blueprint": qa.T("Item").upper(), "Signal / Voltage": qa.T("STATUS"),
+             "Phosphor": "== " + qa.T("SYSTEM DIAGNOSTICS") + " ==", "Root": "wifi.check"}
+    try:
+        for style, theme, *ux in LOOKS:
+            n4_look(win, style, theme, ux)
+            win.resize(1440, 900); win.goto("dash"); pump(60); win.goto("health"); pump(600)
+            v = win.tabs["health"]; said = []; orig = Ink.tx
+
+            def tx(self, x, y, s_, *a, **kw):
+                said.append(str(s_)); return orig(self, x, y, s_, *a, **kw)
+            Ink.tx = tx
+            try:
+                v.list.viewport().grab()
+            finally:
+                Ink.tx = orig
+            want = marks.get(style)
+            if want and want not in said:
+                fail(f"{style}/health before Start: not this look's own page, {want!r} is missing: {said[:4]}")
+            first = next((r for r, e in v.list.cells if e["kind"] == "row"), None)
+            if style == "Swiss" and (first is None or first.left() > 60):
+                fail(f"Swiss/health before Start: the grid starts {first and first.left():.0f} px in, beside nothing")
+    finally:
+        win.ctl.start_demo(); pump(1500)
+
+
+def v6_alerts_form(win):
+    """imp-A-R6-05, -06, uxp-A-R6-04, -05, usr-adv-R6-04: Sleek's opened card has no blank block above or below its
+    words and its members stand in; Signal's and Atlas's sheet keeps words off its top rule; Blueprint's column says
+    what it holds."""
+    from mw_qt_tabs_net_a0board import Ink
+    n4_look(win, "Sleek", "Light", [])
+    v = v6_alerts(win, 1440, 900); lst = v.list; card = v.card
+    for gk in [e["key"] for e in lst.entries if e["kind"] == "group" and not e["open"]]:
+        v._toggle_group(gk)
+    pump(500)
+    head = next((r for r, e in lst.cells if e["kind"] == "group"), None)
+    member = next((r for r, e in lst.cells if e.get("member")), None)
+    if head is None or member is None or member.left() - head.left() < 20:
+        fail(f"Sleek/alerts: the group's members stand at {member and member.left()}, its header at {head and head.left()}")
+    if v._place == "inline" and card.isVisible():
+        under = card.height() - (card.more.mapTo(card, QtCore.QPoint(0, card.more.height())).y())
+        if under > 24:
+            fail(f"Sleek/alerts: {under} px blank under the opened card's buttons")
+        if card.lay.contentsMargins().top() > 8:
+            fail(f"Sleek/alerts: {card.lay.contentsMargins().top()} px of padding over the opened card's words")
+    for style in ("Signal / Voltage", "Atlas"):
+        n4_look(win, style, "Light", [])
+        card = v6_alerts(win, 1024, 700).card
+        if card.lay.contentsMargins().top() < 12:
+            fail(f"{style}/alerts: the sheet's words start {card.lay.contentsMargins().top()} px under its rule")
+    n4_look(win, "Blueprint", "Light", [])
+    v = v6_alerts(win, 1440, 900); said = []; orig = Ink.tx
+
+    def tx(self, x, y, s_, *a, **kw):
+        said.append(str(s_)); return orig(self, x, y, s_, *a, **kw)
+    Ink.tx = tx
+    try:
+        v.list.viewport().grab()
+    finally:
+        Ink.tx = orig
+    if qa.T("When").upper() not in said or qa.T("Where / when").upper() in said:
+        fail(f"Blueprint/alerts: the time column is headed {said[:6]}")
+
+
+def v6_one_check(win):
+    """fed-B-R6-04, imp-A-R6-03: with an open health check and no warning, Swiss counts it under a numeral; with no
+    alert at all the page says so and points at Health, never "all clear"."""
+    from mw_qt_tabs_net_a0board import Ink
+    n4_look(win, "Swiss", "Light", [])
+    win.resize(1440, 900); win.goto("alerts"); pump(300)
+    v = win.tabs["alerts"]; al = win.model.alerts.alerts; was = dict(al)
+    try:
+        for k in [k for k, a in al.items() if a.severity in ("WARNING", "DANGER")]:
+            del al[k]
+        st = win.overall_status(force=True)      # the verdict is cached for a tick
+        if st.n_health != 1 or st.n_alert:
+            fail(f"one health check is wanted here: {st.n_health} checks, {st.n_alert} alerts")
+            return
+        v._sig = None; v.rebuild(); pump(300)
+        said = []; orig, orig_para = Ink.tx, Ink.para
+
+        def tx(self, x, y, s_, *a, **kw):
+            said.append(str(s_)); return orig(self, x, y, s_, *a, **kw)
+
+        def para(self, x, y, s_, *a, **kw):
+            said.append(str(s_)); return orig_para(self, x, y, s_, *a, **kw)
+        Ink.tx, Ink.para = tx, para
+        try:
+            v.list.viewport().grab()
+        finally:
+            Ink.tx, Ink.para = orig, orig_para
+        if "1" not in said or not any(qa.T("Thing to check") in x for x in said):
+            fail(f"Swiss/alerts: one health check and no numeral over its words: {said[:6]}")
+        al.clear(); win.overall_status(force=True); v.rebuild(); pump(300)       # no forced redraw: the empty page follows the health check by itself
+        words = v.empty.title.text() + " " + v.empty.body.text()
+        if v.empty.isHidden() or qa.T("1 thing to check on the Health page.") not in words or not v.empty.button.isVisibleTo(v):
+            fail(f"alerts, a health check open and no alert: {words!r}")
+    finally:
+        al.clear(); al.update(was); v._sig = None; v.rebuild()
+
+
+def v6_every_card(win):
+    """Every check of a Health grid has its own cell, and the head's mark takes the worst level on the page (dvz-A-R6-05)."""
+    for style, theme, *ux in LOOKS:
+        n4_look(win, style, theme, ux)
+        win.resize(1440, 900); said = {}; orig = win.set_head
+        win.set_head = lambda key, title, msg="", level=None, *a: (said.__setitem__(key, level), orig(key, title, msg, level, *a))[1]
+        try:
+            win.goto("dash"); pump(60); win.goto("health"); pump(500)
+            v = win.tabs["health"]; v._sig = None; v.refresh(); pump(200)
+        finally:
+            del win.set_head
+        lst = v.list
+        rows = [e["key"] for e in lst.entries if e["kind"] == "row"]
+        lost = set(rows) - {e["key"] for _r, e in lst.cells}
+        if lost:
+            fail(f"{style or 'Legacy'}/health: checks with no cell: {sorted(lost)}")
+        if any(e.get("sev") == "danger" for e in lst.entries if e["kind"] == "row") and said.get("health") != "danger":
+            fail(f"{style or 'Legacy'}/health: a \"Check this\" card under a head marked {said.get('health')!r}")
+
+
+def v6_health_whole(win):
+    """uns-A-R6-04: Health's first screen ends on whole cards: the line says how many are below, none is sliced."""
+    for style, theme, *ux in LOOKS:
+        n4_look(win, style, theme, ux)
+        for w, h in ((1024, 700), (1440, 900), (1024, 640)):
+            win.resize(w, h); win.goto("dash"); pump(60); win.goto("health"); pump(500)
+            lst = win.tabs["health"].list; lst.verticalScrollBar().setValue(0); pump(100)
+            end = lst.viewport().height()
+            cut = [e["key"] for r, e in lst.cells if e["kind"] in ("row", "group") and r.top() + 6 < end < r.bottom() - 6]
+            if cut:
+                fail(f"{style or 'Legacy'}/{w}x{h}/health: sliced under the list's edge: {cut[:3]}")
+
+
+def v6_map_form(win):
+    """uxp-C-R6-01, dvz-B-R6-04, -05: the device filter's arrow stays by its words, one colour for a device (purple is
+    "lookup" elsewhere), and Blueprint says what a line's weight means."""
+    from mw_qt_tabs_net_a0board import Ink
+    for style, theme, *ux in LOOKS:
+        n4_look(win, style, theme, ux)
+        win.resize(1440, 900); win.goto("dash"); pump(60); win.goto("map"); pump(500)
+        v = win.tabs["map"]; d = v.dev
+        room = d.width() - d.fontMetrics().horizontalAdvance(d.currentText())
+        if style and room > 90:
+            fail(f"{style}/map: {room} px between the chosen device and the box's end")
+        if style == "Fiber":
+            said = []; orig = Ink.rect
+
+            def rect(self, r, fill=None, line=None, *a, **kw):
+                if line and r.height() and abs(r.width() / r.height() - 68 / 32) < .02 and r.width() < 120:
+                    said.append(QtGui.QColor(line).name())
+                return orig(self, r, fill, line, *a, **kw)
+            Ink.rect = rect
+            try:
+                v.canvas.grab()
+            finally:
+                Ink.rect = orig
+            red = QtGui.QColor(qa.load_style_engine().palette("Fiber", True)["danger"]).name()
+            if len(set(said) - {red}) != 1:
+                fail(f"Fiber/map: device boxes in {sorted(set(said))}")
+        if style == "Blueprint":
+            said = []; orig = Ink.tx
+
+            def tx(self, x, y, s_, *a, **kw):
+                said.append(str(s_)); return orig(self, x, y, s_, *a, **kw)
+            Ink.tx = tx
+            try:
+                v.canvas.grab()
+            finally:
+                Ink.tx = orig
+            if qa.T("Thicker line = more data") not in said:
+                fail("Blueprint/map: nothing says what a thicker line means")
+
+
+V6_CHECKS = [v6_root_buttons, v6_alerts_row, v6_health_before_start, v6_alerts_form, v6_one_check, v6_every_card, v6_health_whole, v6_map_form]
+
+
+def v6_checks(win):
+    """MW_V6_ONLY=1 (MW_V6_PICK=v6_x,v6_y narrows)."""
+    for f in V6_CHECKS:
+        if not os.environ.get("MW_V6_PICK") or f.__name__ in os.environ["MW_V6_PICK"].split(","):
+            try:
+                f(win)
+            except Exception as e:                   # noqa: BLE001
+                import traceback
+                traceback.print_exc()
+                fail(f"{f.__name__} raised {e!r}")
+
+
 def check(win):
     settle = int(float(os.environ.get("MW_SETTLE", "0")) * 1000)      # the demo's late device joins after 45 s
-    for key, group in (("V3", v3_checks), ("V2", v2_checks), ("V1", v1_checks), ("U2", u2_checks), ("P2", p2_checks), ("S2", s2_checks), ("Q2", q2_checks), ("N6", n6_checks), ("P1", p1_checks), ("O1", o1_checks),
+    for key, group in (("V6", v6_checks), ("V3", v3_checks), ("V2", v2_checks), ("V1", v1_checks), ("U2", u2_checks), ("P2", p2_checks), ("S2", s2_checks), ("Q2", q2_checks), ("N6", n6_checks), ("P1", p1_checks), ("O1", o1_checks),
                        ("U3", u3_checks), ("U1", u1_checks), ("T1", t1_checks), ("S3", s3_checks), ("Q3", q3_checks), ("N7", n7_checks), ("S1", s1_checks), ("Q1", q1_checks), ("N5", n5_checks)):
         if os.environ.get(f"MW_{key}_ONLY"):
             pump(settle)
@@ -10493,6 +10749,7 @@ def check(win):
         v3_checks(win)
         u2_checks(win)
         u3_checks(win)
+        v6_checks(win)
         o1_checks(win)
         p1_checks(win)
         p2_checks(win)
@@ -10630,7 +10887,10 @@ def check(win):
                 if style and name in ("devices", "alerts", "map"):
                     stock_checks(win, tag, name)
                 if style and name == "alerts" and getattr(tab, "ack", None) is not None and tab.ack.isVisibleTo(tab):
-                    ACK_WORDS.setdefault(re.sub(r"[^a-z]+", " ", tab.ack._words(style.split(" ")[0]).lower()).strip(), []).append(f"{tag}")
+                    said_ = re.sub(r"[^a-z]+", " ", tab.ack._words(style.split(" ")[0]).lower()).strip()
+                    if style == "Root" and said_ == "seen":      # Root's command line names its switches in one word (uns-C-R2-01)
+                        said_ = "show seen"
+                    ACK_WORDS.setdefault(said_, []).append(f"{tag}")
                 for cname, c in tab.controls():
                     if c is None:
                         fail(f"{tag}: {cname} is missing")

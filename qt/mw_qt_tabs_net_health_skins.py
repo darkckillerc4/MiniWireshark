@@ -22,6 +22,8 @@ def short(k):
 
 def word(k):
     if isinstance(k, dict):                  # an old result shown after Stop is "Not live", never "Not checked"
+        if k.get("plan"):      # before Start the head says the state once: a row shows the look's neutral mark
+            return ""
         if k.get("stale") and k["sev"] == "unknown":
             return T("Was fine") if k.get("last") else ""      # the section title says "not checked now" once; a row shows its last result, dimmed
         k = k["sev"]
@@ -51,33 +53,11 @@ class Base(B().Skin):
 
     def __init_subclass__(cls, **kw):
         super().__init_subclass__(**kw)
-        if "_planned" not in cls.__dict__:          # before Start every look lists the checks without a state or a count
-            rh1, paint1, decor1 = cls.rh, cls.row_paint, cls.decor
-            cls.rh = lambda self, e, cw, board: self.plan_rh(e, cw) if e.get("plan") else rh1(self, e, cw, board)
-            cls.row_paint = lambda self, ink, r, e, st: self.plan_paint(ink, r, e, st) if e.get("plan") else paint1(self, ink, r, e, st)
-            cls.decor = lambda self, ink, board, W, H: None if board.ctx.get("plan") else decor1(self, ink, board, W, H)
-            cls._planned = True
         if not cls.__dict__.get("compact_idle"):
             return
         rh0, paint0 = cls.rh, cls.row_paint
         cls.rh = lambda self, e, cw, board: self.idle_rh(e, cw) if e.get("idle") else rh0(self, e, cw, board)
         cls.row_paint = lambda self, ink, r, e, st: self.idle_paint(ink, r, e, st) if e.get("idle") else paint0(self, ink, r, e, st)
-
-    def plan_rh(self, e, cw):
-        return 28 + 16 * max(1, self.nlines(None, e, 12, cw - 28)) + 8
-
-    def plan_paint(self, ink, r, e, st):
-        """A check before Start: its name over what it looks at, on the look's own card or rule."""
-        t = ink.t; _eng, style, _d, _t = B().look(); mono = "mono" if style in ("Root", "Phosphor") else None
-        if self.compact_idle == "card" or style == "Studio":
-            ink.rect(r.adjusted(0, 1, 0, -1), t["surf"], t["select"] if st.sel else t["border"], 1, self.idle_radius if self.compact_idle else 2)
-        else:
-            ink.hl(r.x(), r.right(), r.bottom() - .5, t["border"], 1, 1)
-            if st.sel:
-                ink.rect(r, t["select"], None, 1, 0, .3)
-        x = r.x() + 12
-        ink.tx(x, r.y() + 8, e["title"], 13, t["text"], True, mono, w=r.width() - 24)
-        self.multi(ink, x, r.y() + 28, self.wrapped(None, e["detail"], 12, r.width() - 28, 2, mono), 12, t["muted"], 16, False, mono)
 
     def idle_rh(self, e, cw):
         return 50
@@ -190,7 +170,8 @@ class Signal(Base):
     def decor(self, ink, board, W, H):
         t = ink.t
         ink.rect(QRectF(0, 0, W, 28), t["text"])
-        for x, s in ((18, T("STATUS")), (170, T("Check").upper()), (self.found_at(W)[0], T("WHAT WE FOUND"))):
+        found = T("What it checks").upper() if board.ctx.get("plan") else T("WHAT WE FOUND")
+        for x, s in ((18, T("STATUS")), (170, T("Check").upper()), (self.found_at(W)[0], found)):
             ink.tx(x, 6, s, 12, t["bg"], True, "mono")
 
     def head_paint(self, ink, r, e, st):
@@ -424,14 +405,15 @@ class Blueprint(Base):
 
     def decor(self, ink, board, W, H):
         self._mode(board)
-        t = ink.t; c = self.cx(W)
+        t = ink.t; c = self.cx(W); plan = board.ctx.get("plan")
+        found = T("What it checks") if plan else T("Finding")
         ink.rect(QRectF(c[0], 4, W - 2 * self.m, 26), t["raised"], t["text"], 1.2)
         if self._idle:
             labs = (T("Item"), T("Status"), T("Check"))
         elif self._beg:
-            labs = (T("Status"), T("Check"), T("What we found"))
+            labs = (T("Status"), T("Check"), found if plan else T("What we found"))
         else:
-            labs = (T("Item"), T("Status"), T("Check"), T("Finding"))
+            labs = (T("Item"), T("Status"), T("Check"), found)
         for i, (x, s_) in enumerate(zip(c, labs)):
             ink.tx(x + 8, 9, s_.upper(), 12, t["text"], True, w=c[i + 1] - x - 10)
         for x in c[1:-1]:
@@ -517,7 +499,12 @@ class Studio(Base):
 class Swiss(Base):
     compact_idle = 'rule'
     """A big count on the left (how many need a look), the checks as a ruled two-column grid on the right."""
-    m, gap, head_h, minw, left = 24, 32, 44, 340, 230
+    m, gap, head_h, minw = 24, 32, 44, 340
+    board_plan = False
+
+    @property
+    def left(self):          # before Start there is no count: the grid starts at the page's edge (uns-A-R6-05)
+        return 0 if self.board_plan else 230
 
     def span(self, e):
         return loud(e)                 # the problem takes the whole column: its advice is read in full
@@ -542,6 +529,8 @@ class Swiss(Base):
         return c
 
     def decor(self, ink, board, W, H):
+        if board.ctx.get("plan"):
+            return
         t = ink.t; c = self._counts(board); n = c.get("danger", 0) + c.get("warning", 0)
         stale = board.ctx.get("stale", 0)
         nothing = not n and not c.get("ok") and not c.get("info") and c.get("unknown")     # no live verdict: "0 need a look" would read as all fine
@@ -616,7 +605,7 @@ class Root(Base):
             ink.rect(QRectF(r.x() - 4, y, r.width() + 8, r.height()), t["text"]); c = fg = t["bg"]
         ink.dot(r.x() + 7, y + 11, 5, c) if k in ("ok", "info") else (ink.rect(QRectF(r.x() + 2, y + 6, 10, 10), None, c, 1.5) if k == "unknown" else ink.dot(r.x() + 7, y + 11, 5, c))
         wd = {"danger": T("FAIL"), "warning": T("WARN").lower(), "ok": "ok", "info": "ok", "unknown": "--"}[k]     # as a unit list prints them
-        if e.get("beg"):
+        if e.get("beg") or e.get("plan"):
             wd = word(e)
         elif e.get("stale") and k == "unknown":
             wd = T("was fine") if e.get("last") else T("not run yet")
@@ -669,7 +658,7 @@ class Phosphor(Base):
         tag = {"danger": "[%s]" % T("FAIL"), "warning": "[%s]" % T("WARN"), "ok": "[ OK ]", "info": "[INFO]", "unknown": "[ -- ]"}[k]
         if k == "unknown" and e.get("stale") and e.get("last"):
             tag = "[ ok ]"                            # fine at its last check (lower case: a reading, not live) vs "[ -- ]": never checked
-        if e.get("beg"):                              # plain words for a beginner, not a log level
+        if e.get("beg") and not e.get("plan"):        # plain words for a beginner, not a log level
             tag = {"danger": T("Check this"), "warning": T("Worth a look"), "ok": T("Fine"), "info": T("Good to know"),
                    "unknown": (T("Was fine") if e.get("last") else T("Never checked")) if e.get("stale") else T("Not checked")}[k].upper()
         fg = t["text"]
