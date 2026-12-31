@@ -147,6 +147,10 @@ class WebsitesView(NetView):
     def list_title(self):
         return "Websites"
 
+    def words(self):
+        # a Beginner reads contacts, not "Visits": they are not pages somebody opened (usr-beg-R6-02)
+        return {"times": "Times contacted"} if self.win.beginner_mode else {}
+
     def totals_text(self, rows):
         if self.win.style_name() in ("", "Phosphor", "Blueprint", "Scope"):   # said once already (uns-C-R3-01, uns-B-R3-04, uns-B-R5-10); Root has no foot here
             return ""

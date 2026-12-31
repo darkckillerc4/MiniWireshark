@@ -545,7 +545,7 @@ def root_head(p, w, h, ctx):
     share_at = g["bar"] if g["nbar"] else g["pc"]
     lab = dict(device=((0, "ON"), (3, W("Name"))) + (((g["kind"], W("Kind")),) if g["kind"] else ()) + ((g["ip"], "IP"), (share_at, W("Share"))) if not L.BEG else
                ((3, e.T_("Name")),) + (((g["kind"], e.T_("Kind")),) if g["kind"] else ()) + ((share_at, e.T_("Share")),),
-               website=((0, W("Website")), (46, W("Visits"), "r"), (50, W("Used by"))),
+               website=((0, W("Website")), (46, W("Times contacted" if L.BEG else "Visits"), "r"), (50, W("Used by"))),
                flow=((10, W("Duration"), "r"), (12, W("Device")), (34, W("To")), (fg["state"], W("State"))) + (((fg["pur"], W("Purpose")),) if fg["npur"] else ()),
                remote=((9, W("Size"), "r"), (11, W("Used by")), (40, W("Name")), (75, "IP")))[kind]
     e.box(p, QRectF(0, 2, w, h - 4), t["raised"])
@@ -697,7 +697,7 @@ def phos_head(p, w, h, ctx):
     fg = phos_flow_cols(wd, ch)
     cols = dict(device=(((x, "No."),) if not L.BEG else ()) + ((x + (ch * 4 if L.BEG else ch * 8), "Name"),) + (((x + g["kind"], "Kind"),) if g["kind"] else ()) + (((x + g["ip"], "Address"),) if not L.BEG else ()) + (((x + g["bar"], "Share"),) if g.get("bar") else ())
                 + ((x + g["rx"], "Download", "r"), (x + g["tx"], "Upload", "r")),
-                website=(((x + ch * 2, "Website"), (x + wd * .5, "Used by"), (x + wd * .84, "Data", "r"), (x + wd, "Visits", "r")) if L.BEG else ((x, "No."), (x + ch * 4, "Website"), (x + wd * .52, "Used by"), (x + wd * .84, "Data", "r"), (x + wd, "Visits", "r"))),
+                website=(((x + ch * 2, "Website"), (x + wd * .5, "Used by"), (x + wd * .84, "Data", "r"), (x + wd, "Times contacted", "r")) if L.BEG else ((x, "No."), (x + ch * 4, "Website"), (x + wd * .52, "Used by"), (x + wd * .84, "Data", "r"), (x + wd, "Visits", "r"))),
                 flow=((x + ch * 10, "Duration", "r"), (x + ch * 12, "To"), (x + ch * fg["state"], "Status"), (x + ch * fg["dev"], "Device")) + (((x + ch * fg["pur"], "Purpose"),) if fg["npur"] else ()) + ((x + wd, "Data", "r"),),
                 remote=((x, "No."), (x + ch * 9, "Address"), (x + wd * .33, "Name"), (x + wd * .63, "Used by"), (x + wd, "Data", "r")))[ctx["kind"]]
     for c in cols:

@@ -9713,7 +9713,30 @@ def v5_root_share_whole(win):
                 fail(f"Root/{'beginner' if beg else 'advanced'}/{w}: the share bar of a '<1%' device shows no track up to its figure")
 
 
-V5_CHECKS = [v5_heads_apart, v5_root_share_whole]
+def v5_count_named(win):
+    """usr-beg-R6-02 / uxp-B-R6-01: the count of a site list has its name over it, or in the row; a Beginner never reads "Visits"."""
+    for lang in u3_langs(win):
+        for style, theme, *ux in LOOKS:
+            if style in ("Sleek", "Studio"):          # their rows say what is counted ("contacted 36 times", "Full bar = ...")
+                continue
+            for beg in (True, False):
+                v5_show(win, style, theme, ux, "websites", 1440, 900, beg)
+                v = win.tabs["websites"]
+                said = [s_ for s_, _r in v5_texts(win, "websites")] if style else \
+                    [mw.translate_text(v.words().get("times") or "Visits")]
+                if not style:           # Classic draws its own head: the column holds the word whole
+                    import classic_pack as cp
+                    for word in said:
+                        w_ = next(cw for c, (_x, cw) in cp._table_cols(sys.modules["mw_qt_tabs_lists_paint"], "website", v.cols.width()) if c[0] == "times")
+                        if QtGui.QFontMetrics(cp._font(13, True)).horizontalAdvance(word) > w_ - 8:
+                            fail(f"Legacy/{lang}/{'beginner' if beg else 'advanced'}/websites: the head {word!r} is cut ({w_:.0f} px)")
+                said = " | ".join(said).lower()
+                want = [mw.translate_text(x).lower() for x in (("Times contacted", "times contacted") if beg else ("Visits", "visits"))]
+                if not any(x in said for x in want):
+                    fail(f"{style or 'Legacy'}/{lang}/{'beginner' if beg else 'advanced'}/websites: no head names the count ({said!r})")
+
+
+V5_CHECKS = [v5_heads_apart, v5_root_share_whole, v5_count_named]
 
 
 def v5_checks(win):

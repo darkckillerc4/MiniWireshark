@@ -1003,6 +1003,16 @@ def fiber_website(p, r, d, i, vmax, sel, t, dark, st):
     e.dot(p, x, ly, 3.5, t["s3"])
 
 
+def website_head(left, right):
+    """The heads of a site list with no columns to speak of (Atlas, Fiber): a bare "26 times" names what it counts (uxp-B-R6-01).
+    left / right: the rows' own margins."""
+    def paint(p, w, h, ctx):
+        e = E(); t = ctx["t"]; f = e.font(ctx["st"], 12)
+        e.text(p, left, h - 20, e.T_("Website"), f, t["muted"], raw=True)
+        e.text(p, w - right, h - 20, e.T_("Times contacted" if BEG else "Visits"), f, t["muted"], "r", raw=True)
+    return paint
+
+
 def fiber_flow(p, r, d, i, vmax, sel, t, dark, st):
     """Two nodes and the link between them: device, link with the amount, host."""
     e = E(); w = r.width(); f = e.font(st, 13); cyy = r.y() + r.height() / 2
@@ -1061,7 +1071,7 @@ def register():
     for k, h in (("device", 36), ("website", 36), ("flow", 36), ("remote", 36)):
         reg("Signal", k, Spec("rows", h, signal_row(k), head=(32, signal_head)))
     reg("Atlas", "device", Spec("rows", 44, atlas_device, head=(46, atlas_head_device)))
-    reg("Atlas", "website", Spec("rows", 50, atlas_website))
+    reg("Atlas", "website", Spec("rows", 50, atlas_website, head=(26, website_head(48, 28))))
     reg("Atlas", "flow", Spec("rows", 54, atlas_flow, head=(26, atlas_flow_head)))
     reg("Atlas", "remote", Spec("tiles", 100, atlas_remote, w=285))
     reg("Scope", "device", Spec("tiles", 190, scope_device, w=210, head=(26, scope_head), foot=(32, scope_foot)))
@@ -1069,7 +1079,7 @@ def register():
     reg("Scope", "flow", Spec("rows", 32, scope_flow, head=(26, scope_head), foot=(32, scope_foot)))
     reg("Scope", "remote", Spec("tiles", 92, scope_remote, w=230, head=(26, scope_head), foot=(32, scope_foot)))
     reg("Fiber", "device", Spec("rows", 68, fiber_device, head=(26, scale_head(lambda w: (w * .36 + 6, w - 110 - w * .36 - 12, w - 24)))))
-    reg("Fiber", "website", Spec("rows", 44, fiber_website))
+    reg("Fiber", "website", Spec("rows", 44, fiber_website, head=(26, website_head(20, 20))))
     reg("Fiber", "flow", Spec("rows", 52, fiber_flow, head=(26, fiber_flow_head)))
     reg("Fiber", "remote", Spec("rows", 60, fiber_remote))
     p2 = sys.modules.get("mw_qt_tabs_lists_paint2")
