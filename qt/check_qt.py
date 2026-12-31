@@ -8841,7 +8841,32 @@ def v1_no_hole(win):
     win.set_beginner(False)
 
 
-V1_CHECKS = [v1_no_hole, v1_blueprint_dash, v1_root_dash]
+def v1_empty_pages(win):
+    """hal-A-R6-02: Swiss draws its large 0 only where the page head counts something, else a dash; fed-C-R6-04: the dash's
+    first-start sentence breaks in no look with a word or two left over; fed-B-R6-02: before Start it is "Not watching yet"."""
+    eng = qa.load_style_engine()
+    orig = eng.text
+    for style, theme in (("Swiss", "Light"), ("Root", "Dark"), ("Phosphor", "Dark"), ("Scope", "Dark")):
+        n4_look(win, style, theme, [])
+        t = eng.tokens()
+        for title, want in (("Nothing checked yet", "\u2013"), ("Not watching yet", "\u2013"), ("No devices yet", "0")):
+            said = []
+            eng.text = lambda p, x, y, s_, *a, **k: (said.append((str(s_), y)), orig(p, x, y, s_, *a, **k))[1]
+            img = QtGui.QImage(1000, 600, QtGui.QImage.Format_RGB32); q = QtGui.QPainter(img)
+            try:
+                eng.paint_empty(q, QtCore.QRectF(0, 0, 1000, 600), style, t, "idle", mw.translate_text(title),
+                                "Click Start watching to see your network live, or turn on Demo Mode.")
+            finally:
+                q.end(); eng.text = orig
+            if style == "Swiss" and want not in [s_ for s_, _y in said]:
+                fail(f"Swiss empty page {title!r}: the large mark is not {want!r}: {[s_ for s_, _y in said][:2]}")
+            at = [y for _s, y in said]
+            body = [s_ for s_, y in said if y > max(at) - 30]
+            if len(body) == 1 and len([y for y in at if y >= max(at) - 30]) == 1 and len(said) > 2 and len(said[-1][0]) < 24:
+                fail(f"{style} first start: {said[-1][0]!r} is left alone on the last line")
+
+
+V1_CHECKS = [v1_empty_pages, v1_no_hole, v1_blueprint_dash, v1_root_dash]
 
 
 def v1_checks(win):
@@ -8876,8 +8901,10 @@ def u1_empty_art(win):
                 q.end(); eng.text = orig
             if style == "Signal" and "".join(said) != mw.translate_text("WAITING").replace(" ", ""):
                 fail(f"Signal empty flaps spell {''.join(said)!r}, not the word for WAITING")
-            if style == "Phosphor" and any(img.pixelColor(144 + k * 16 + 6, 25).name() == QtGui.QColor(t["bg"]).name() for k in range(12)):
-                fail("Phosphor empty page: a cell is hollow")
+            # (ruled in round 12: no cells at all, they read as a stuck loading bar; a radar with a centre mark)
+            if style == "Phosphor" and (img.pixelColor(240, 10 + 32) == QtGui.QColor(t["bg"]) or
+                                        sum(img.pixelColor(144 + k * 16 + 6, 25) != QtGui.QColor(t["bg"]) for k in range(12)) > 4):
+                fail("Phosphor empty page: not the radar with its centre mark")
     win.set_beginner(False)
 
 

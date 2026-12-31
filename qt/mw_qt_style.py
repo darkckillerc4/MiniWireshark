@@ -1171,14 +1171,17 @@ def paint_sev(p, rect, sev, style, t, word=True, dark=False):
 
 
 # the height of each style's idle/empty picture: EmptyState reserves exactly this, so the picture never sits under its words
-EMPTY_ART_H = {"Root": 30, "Phosphor": 30, "Scope": 66, "Swiss": 132, "Blueprint": 104, "": 0}
+_COUNTED_EMPTY = ("No devices yet", "No websites yet", "No connections yet", "No Internet hosts yet")
+
+
+EMPTY_ART_H = {"Root": 30, "Phosphor": 64, "Scope": 66, "Swiss": 132, "Blueprint": 104, "": 0}
 
 
 def empty_art_height(style):
     return EMPTY_ART_H.get(style, 64)
 
 
-def _empty_art(p, cx, top, style, t):
+def _empty_art(p, cx, top, style, t, counts=True):
     """The picture alone, drawn inside top .. top + empty_art_height(style): each look's own dashboard with nothing in it, so it
     says something and cannot be taken for a missing font, a stray rule or a failed load. Legacy has none."""
     if not style:
@@ -1188,9 +1191,13 @@ def _empty_art(p, cx, top, style, t):
         x = cx - (tw_("> ", f, True) + 11) / 2
         text(p, x, top + 3, "> ", f, t["muted"], raw=True)      # Root's red is a problem or the main action: a prompt is neither
         p.fillRect(QRectF(x + tw_("> ", f, True), top + 5, 11, 20), C(t["muted"]))
-    elif style == "Phosphor":      # the loader's cells, dim and solid: none hollow (hollow ones read as a missing font)
-        for k in range(12):
-            box(p, (cx - 96 + k * 16, top + 7, 12, 16), t["accent"], a=1 if k == 0 else .32)
+    elif style == "Phosphor":      # an unlit radar, as on its Map: two rings, the cross, one dim centre mark. Never a row of cells
+        cy = top + 32      # (that is the loader's bar, and an idle page looked stuck loading)
+        p.setBrush(Qt.NoBrush); p.setPen(pen(t["accent"], 1.2, a=.45))
+        for r_ in (30, 16):
+            p.drawEllipse(QPointF(cx, cy), r_, r_)
+        hline(p, cx - 40, cx + 40, cy, t["accent"], 1, .3); vline(p, cx, cy - 32, cy + 32, t["accent"], 1, .3)
+        dot(p, cx, cy, 3.5, t["accent"], a=.6)
     elif style == "Scope":      # a flat trace: nothing has arrived yet
         box(p, (cx - 160, top + 1, 320, 64), None, t["border"], 1)
         for k in range(1, 8):
@@ -1198,8 +1205,8 @@ def _empty_art(p, cx, top, style, t):
         hline(p, cx - 160, cx + 160, top + 33, t["accent"], 2)
     elif style == "Swiss":      # one large light nought over one black rule
         f = font(style, 112, role="display"); f.setWeight(QFont.Light)
-        text(p, cx, top + 62 - QFontMetricsF(f).capHeight() / 2 - (QFontMetricsF(f).ascent() - QFontMetricsF(f).capHeight()), "0", f,
-             t["text"], "c", raw=True)
+        text(p, cx, top + 62 - QFontMetricsF(f).capHeight() / 2 - (QFontMetricsF(f).ascent() - QFontMetricsF(f).capHeight()),
+             "0" if counts else "\u2013", f, t["text"], "c", raw=True)      # hal-A-R6-02: a nought only where the head counts something
         hline(p, cx - 160, cx + 160, top + 126, t["text"], 3)
     elif style == "Atlas":      # a blank map plate: double frame, faint graticule, the router's mark
         w_, h_ = 208, 62
@@ -1275,16 +1282,19 @@ def paint_empty(p, rect, style, t, kind, title, body, words=True):
     labels and buttons for the rest). words=True (the Dashboard canvas): picture, headline and body; returns the y after them."""
     r = _r(rect); cx = r.center().x()
     p.save(); p.setRenderHint(QPainter.Antialiasing)
+    counts = title in [T_(x) for x in _COUNTED_EMPTY]
     if not words:
-        _empty_art(p, cx, r.y(), style, t)
+        _empty_art(p, cx, r.y(), style, t, counts)
         p.restore()
         return r.y() + empty_art_height(style)
     y0 = r.y() + max(24, r.height() * .22)
-    _empty_art(p, cx, y0, style, t)
+    _empty_art(p, cx, y0, style, t, counts)
     y = y0 + empty_art_height(style) + 24
-    ft = head_font(style, T24 if style not in ("Root", "Phosphor", "Scope") else T18, True); fb = font(style, T14)
+    role = "sans" if style == "Scope" else None      # fed-B-R6-02: Scope's other empty pages are in sans, so is this one
+    ft = font(style, T18, True, role=role) if style == "Scope" else head_font(style, T24 if style not in ("Root", "Phosphor") else T18, True)
+    fb = font(style, T14, role=role)
     text(p, cx, y, title, ft, t["text"], "c"); y += 40
-    for ln in wrap(T_(body), fb, min(r.width() - 48, 520), 3):
+    for ln in wrap(T_(body), fb, min(r.width() - 48, max(520, tw_("n" * 72, fb, True))), 3):      # fed-C-R6-04: no word left alone
         text(p, cx, y, ln, fb, t["muted"], "c", raw=True); y += 22
     p.restore()
     return y + 12
@@ -3102,9 +3112,9 @@ def nothing_seen(d):
     return sum(d["bytes_down"]) + sum(d["bytes_up"]) == 0 and not d["devices"]
 
 
-def paint_nothing_seen(p, w, avail, k, t):
+def paint_nothing_seen(p, w, avail, k, t, live=False):
     """The first-start page. Returns where its words end: the two buttons go right under them."""
-    return paint_empty(p, QRectF(0, 0, w, min(avail, 560)), k, t, "idle", T_("Nothing seen yet"),
+    return paint_empty(p, QRectF(0, 0, w, min(avail, 560)), k, t, "idle", T_("Nothing seen yet" if live else "Not watching yet"),
                        "Click Start watching to see your network live, or turn on Demo Mode.")
 
 
@@ -3130,7 +3140,7 @@ def paint_dashboard(p, w, h, d):
     p.fillRect(QRectF(0, 0, w, h), C(t["bg"]))
     p.setRenderHint(QPainter.Antialiasing); p.setRenderHint(QPainter.TextAntialiasing)
     if nothing_seen(d):
-        paint_nothing_seen(p, w, STATE.get("vh") or h, k, t)
+        paint_nothing_seen(p, w, STATE.get("vh") or h, k, t, bool(d.get("live")))
         return
     D = Data(d)
     STATE["idle"] = not D.live; STATE["end"] = D.end
