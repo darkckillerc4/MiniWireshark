@@ -8671,7 +8671,7 @@ def t1_swiss_edge(win):
     def ink_edge(img):
         ground = img.pixel(img.width() - 3, img.height() // 2)
         for x in range(img.width() - 1, 0, -1):          # the rightmost column with something drawn in it
-            if sum(img.pixel(x, y) != ground for y in range(110, img.height() - 45, 3)) > 1:
+            if sum(img.pixel(x, y) != ground for y in range(110, img.height() - 45)) > 1:
                 return x
         return 0
     for beg in (False, True):
@@ -8969,6 +8969,7 @@ def u1_classic_selection(win):
         win.goto(page); pump(600)
         view = find()
         if page == "packets" and view.model().rowCount():
+            win.tabs["packets"].follow.setChecked(False)       # following scrolls the list back to its end
             view.selectRow(0); pump(100)
         idx = view.currentIndex()
         if not idx.isValid():

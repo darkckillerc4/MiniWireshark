@@ -3113,7 +3113,7 @@ class Window(QtWidgets.QMainWindow):
         # one width per width class: it never breathes as the row changes
         self.search.setFixedWidth(self.SEARCH_MIN if self.width() < 1280 else
                                   220 if self.width() < 1600 else 260)
-        self.iface_box.setMinimumWidth(140 if one else 120 if self.width() < 960 else 160)
+        self.iface_box.setMinimumWidth(140 if one else 120 if self.width() < 1000 else 160)
         # in the row the bar never holds the window wide: a narrower
         # window puts it back under the header instead (resizeEvent)
         # (its own parts keep their width, the Search field gives way: its
@@ -3126,7 +3126,7 @@ class Window(QtWidgets.QMainWindow):
             bar.setMinimumWidth(0)
         outer = bar.layout()
         outer.setAlignment(self.session_box, Qt.AlignVCenter)
-        small = not one and self.width() < 960      # 880x560: the air between the groups gives way before the filter wraps
+        small = not one and self.width() < 1000      # 880x560: the air between the groups gives way before the filter wraps
         outer.setSpacing(8 if small else self._bar_gap(one))
         if small:      # where a wide mono face still wraps (Root, Phosphor), Export and Demo stand on the second row's line
             outer.setAlignment(self.session_box, Qt.AlignBottom)
@@ -3177,17 +3177,17 @@ class Window(QtWidgets.QMainWindow):
             lbl.setVisible(True)
         # Legacy at 1024 in French: the long "Start" word needs the room, or it drops to a row of its own and costs the page one
         # and in the smallest windows of every look (880x560 is 1366x768 at 150 %): the filter must not take a row of its own
-        tight = self.width() < 960 or not self.style_name() and self.width() < 1100 and mw.CURRENT_LOCALE != "en"
-        self.cap_filter.setFixedWidth(240 if wide else (72 if self.width() < 960 else 96) if tight else 120)      # a filter expression needs room to be read
+        tight = self.width() < 1000 or not self.style_name() and self.width() < 1100 and mw.CURRENT_LOCALE != "en"
+        self.cap_filter.setFixedWidth(240 if wide else (72 if self.width() < 1000 else 96) if tight else 120)      # a filter expression needs room to be read
         self._fit_capture_hints()
         QtCore.QTimer.singleShot(0, self._fit_capture_hints)      # again in the look's own face
-        most = 120 if self.width() < 960 else 150
+        most = 120 if self.width() < 1000 else 150
         if tight:      # never a cut choice: room for the one shown ("Automatiqu" at 880, sizes-R5-06)
             self.iface_box.ensurePolished()
             said = T("Automatic") if self.iface_box.currentIndex() == 0 else self.iface_box.currentText()
             most = max(most, self.iface_box.fontMetrics().horizontalAdvance(said) + 48)
         self.iface_box.setMaximumWidth(most if tight else 16777215)
-        self.cap_flow._sp = 3 if self.width() < 960 else 8      # the smallest window: the air gives way before the filter wraps
+        self.cap_flow._sp = 3 if self.width() < 1000 else 8      # the smallest window: the air gives way before the filter wraps
         lead = getattr(self, "_lead", "")
         self.state_lead.setText(lead)
 

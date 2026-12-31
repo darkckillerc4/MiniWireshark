@@ -900,7 +900,7 @@ class Phosphor(M):
         if len(self.nodes) > self.RINGS:
             lines.append(T("Inner or outer ring means nothing"))
         for i, s_ in enumerate(lines):
-            ink.tx(30, H - 26 - 18 * (len(lines) - i), s_, 12, t["muted"], False, "mono", w=max(150, W / 2 - 200))
+            ink.tx(30, H - 26 - 18 * (len(lines) - i), s_, 12, t["muted"], False, "mono", w=max(150, W / 2 - 160))
 
 
 # ------------------------------------------------------------------ Classic (Legacy): flat, square, no fill, straight lines
