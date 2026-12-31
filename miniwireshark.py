@@ -36451,7 +36451,6 @@ Everything shown is simulated sample data. ¦ Tout ce qui est affiché est un ex
 Not watching ¦ Pas de surveillance ¦ Sin observar
 Click “Start watching” to watch your network, or try Demo Mode from the Demo menu. ¦ Cliquez sur « Commencer à observer » pour observer votre réseau, ou essayez le mode démo dans le menu Démo. ¦ Pulse «Empezar a observar» para observar su red, o pruebe el modo demo desde el menú Demo.
 Stop watching ¦ Arrêter la surveillance ¦ Dejar de observar
-Click Exit demo to watch your own network. ¦ Cliquez sur « Quitter la démo » pour surveiller votre propre réseau. ¦ Haga clic en «Salir de la demo» para observar su propia red.
 Stop watching (demo data: use Exit demo to leave) ¦ Arrêter la surveillance (données de démo : utilisez « Quitter la démo ») ¦ Dejar de observar (datos de demo: use «Salir de la demo»)
 Show or hide the Details panel: what MiniWireshark knows about the thing you picked, and how it knows (F2) ¦ Afficher ou masquer le panneau Détails : ce que MiniWireshark sait de l'élément choisi, et comment il le sait (F2) ¦ Mostrar u ocultar el panel Detalles: lo que MiniWireshark sabe del elemento elegido y cómo lo sabe (F2)
 Select any row to see what it means ¦ Sélectionnez une ligne pour voir ce qu'elle signifie ¦ Seleccione una fila para ver qué significa
@@ -73975,8 +73974,8 @@ proc ::mw_explicit_fonts {top names} {
         self._banner_action(None)
         self._hide_banner()
         # ST-04: the "I'll pick a network card" line is not true here
-        # uns-C-R6-05: the banner says what this is; here the way out
-        self.status_var.set("Click Exit demo to watch your own network.")
+        self.status_var.set("Demo Mode — showing made-up traffic. Nothing "
+                            "is being captured.")
         self.goto("dash")
         LOG.info("demo mode started")
 
