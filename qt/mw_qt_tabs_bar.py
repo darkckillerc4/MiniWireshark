@@ -682,7 +682,10 @@ def bar_qss(t, k, eng):
         return eng.font_css(k, role) if eng else "sans-serif"
     mono, serif = fam("mono"), fam("serif")
     base = "QLabel{background:transparent;}"
-    dis = "QPushButton:disabled{color:%s;border-color:%s;background:transparent;text-decoration:none;}" % (mut, line)
+    # a button that is off is paler than every enabled one: in the muted ink alone it read as one more button (usr-beg-R6-04)
+    a_, b_ = QtGui.QColor(mut), QtGui.QColor(bg)
+    off = QtGui.QColor(*(int(a_.getRgb()[i] * .68 + b_.getRgb()[i] * .32) for i in range(3))).name()
+    dis = "QPushButton:disabled{color:%s;border-color:%s;background:transparent;text-decoration:none;}" % (off, line)
     # The page's main button keeps its fill AND its ink: the rules below name every QPushButton, which took the app's
     # accent ground from #primary and left the ink that was made for it (uns-A-R4-01: white on paper, black on black).
     fill, ink = (text, bg) if k == "Root" else (acc, g("on_accent", bg))

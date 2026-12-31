@@ -9772,7 +9772,46 @@ def v4_timeline(win):
     win.set_beginner(False)
 
 
-V4_CHECKS = [v4_sources, v4_timeline]
+def v4_feed(win):
+    """uxp-A-R6-03, usr-beg-R6-03, -04: a Swiss sentence is never cut while its row has a second line, its rules stand on the
+    words' edge, and before Start there is nothing to pause."""
+    skin = sys.modules["mw_qt_tabs_tools_skin"]
+    for beg in (False, True):
+        for tag, style, w, h in v4_looks(win, ((1024, 690), (1440, 900)), "feed", ("en", "fr", "es"), beg):
+            if style != "Swiss":
+                continue
+            v = win.tabs["feed"]
+            pump(1500)
+            eng = qa.load_style_engine()
+            was, lines = eng.hline, []
+            eng.hline = lambda p, x0, x1, y, *a, **k: (lines.append(x0), was(p, x0, x1, y, *a, **k))[1]
+            try:
+                got = v4_painted(v.tree.viewport())
+            finally:
+                eng.hline = was
+            for g, f_ in got:
+                if g != f_ and len(f_) > 20:
+                    fail(f"{tag}: cut: {g!r}")
+                    break
+            left = v.tree.visualRect(v.tree.pm.index(0, 0)).x()
+            words = {left + skin.swiss_x(QtCore.QRectF(v.tree.visualRect(v.tree.pm.index(0, 0))), i) for i in v.tree.pm.items
+                     if not i.get("digest")}
+            inner = {x for x in lines if x > left + 40}
+            if inner - words:
+                fail(f"{tag}: a rule starts at {sorted(inner - words)}, the words at {sorted(words)}")
+    win.set_beginner(False)
+    for tag, style, w, h in v4_looks(win, ((1440, 900),), "feed", ("en",), True):
+        v = win.tabs["feed"]
+        win.stop_capture(); pump(400); v.refresh()
+        if v.pause_btn.isEnabled():
+            fail(f"{tag}: before Start the feed can be paused")
+        win.toggle_demo(); pump(600); v.refresh()
+        if win.data_mode != "idle" and not v.pause_btn.isEnabled():
+            fail(f"{tag}: the running feed cannot be paused")
+    win.set_beginner(False)
+
+
+V4_CHECKS = [v4_sources, v4_timeline, v4_feed]
 
 
 def v4_checks(win):

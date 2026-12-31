@@ -738,7 +738,7 @@ def f_swiss(c, p, r, it, sel, hov, row, new_minute=True):
     if new_minute:                       # a full rule opens a minute; inside it the rule starts at the words
         c.eng.hline(p, r.x() + 8, r.right() - 8, r.y() + 1, ink, 2 if row == 0 else 1, None if row == 0 else .6)
     else:
-        c.eng.hline(p, r.x() + 220, r.right() - 8, r.y() + 1, ink, 1, .25)
+        c.eng.hline(p, r.x() + swiss_x(r, it), r.right() - 8, r.y() + 1, ink, 1, .25)      # on the words' edge (usr-beg-R6-03)
     cy = r.y() + 33
     if it["when"].count(":") == 2 and len(it["when"]) == 8:
         big = c.nf(34, True)
@@ -756,7 +756,13 @@ def f_swiss(c, p, r, it, sel, hov, row, new_minute=True):
     tx(c, p, x, r.y() + 20, word_[:1].upper() + word_[1:].lower() if not alone else word_, c.f(12, True),
        t["accent"] if it.get("sev") in ("WARNING", "DANGER") else t["muted"])
     said = it["text_do"] if alone else beg_text(it) if c.beg and "ev" in it else it["text"]
-    tx(c, p, x, r.y() + 42, said, c.f(17), ink, text_right(r, it) - x - 24)
+    room, f = text_right(r, it) - x - 24, c.f(17)
+    if twid(said, f) <= room:
+        tx(c, p, x, r.y() + 42, said, f, ink, room)
+    else:                                    # the row has room for a second line: the sentence is never cut (uxp-A-R6-03)
+        f = c.f(14)
+        for j, ln in enumerate(c.eng.wrap(said, f, room, 2)):
+            tx(c, p, x, r.y() + 38 + 17 * j, ln, f, ink, room)
 
 
 def swiss_x(r, it=None):

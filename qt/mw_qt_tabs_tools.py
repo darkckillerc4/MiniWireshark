@@ -475,6 +475,10 @@ class FeedView(QtTab):
         if len(self.buffer) > 1500:
             del self.buffer[:-1500]
 
+    def _can_pause(self):
+        """Before Start there is no feed to pause (usr-beg-R6-04)."""
+        self.pause_btn.setEnabled(self.paused or self.ctl.data_mode != "idle")
+
     def toggle_pause(self):
         self.paused = not self.paused
         self.update_pause_label()
@@ -487,6 +491,7 @@ class FeedView(QtTab):
         else:
             text = strip_symbol(T("⏸  Pause feed"))
         self.pause_btn.setText(text)
+        self._can_pause()
         if self.holding() and not self.paused:
             self.hint.setText(T(
                 "Paused while the pointer is over the list — move it away "
@@ -537,6 +542,7 @@ class FeedView(QtTab):
     def refresh(self):
         if hasattr(self, "bar"):
             self.bar.set_beginner(bool(self.win.beginner_mode))
+        self._can_pause()
         if bool(self.win.beginner_mode) != self._beg:    # the mode changed
             self._beg = bool(self.win.beginner_mode)
             self.speed_hint.setVisible(not self._beg)
