@@ -8866,7 +8866,48 @@ def v1_empty_pages(win):
                 fail(f"{style} first start: {said[-1][0]!r} is left alone on the last line")
 
 
-V1_CHECKS = [v1_empty_pages, v1_no_hole, v1_blueprint_dash, v1_root_dash]
+def v1_chart_words(win):
+    """dvz-C-R6-06: Phosphor says what a step is; dvz-A-R6-01: the upload strip has its own zero, clear of the download's;
+    dvz-A-R6-02: Swiss's "usual" key is not on the plot; dvz-A-R6-07: one precision for the Swiss download; dvz-B-R6-03:
+    Fiber's upload figure is ink; uxp-A-R6-02: Sleek's chart is titled in a short window."""
+    eng = qa.load_style_engine()
+    t_ = mw.translate_text
+    words = lambda got: [t[0] for t in got]
+    got = words(_n5_texts(win, "Phosphor", "Dark", 1440, 900))
+    if not any(t_("one step = 5 s").upper() in x for x in got):
+        fail("Phosphor dash: nothing says what a step is")
+    got = _n5_texts(win, "Atlas", "Light", 1440, 900)
+    zeros = sorted(t[2] for t in got if t[0] == "0")
+    if len(zeros) < 2:
+        fail("Atlas dash: the upload strip has no zero of its own")
+    got = words(_n5_texts(win, "Swiss", "Light", 1440, 900))
+    big = got.index(t_("Download now")) if t_("Download now") in got else got.index("Download now")
+    fig = got[big + 1]
+    if not any(x.startswith(fig + " ") for x in got):
+        fail(f"Swiss dash: the large figure {fig!r} is not written as the plot's head writes it")
+    for beg in (True, False):
+        got = words(_n5_texts(win, "Sleek", "Light", 1024, 700, beg))
+        if not any(x in got for x in ("Speed right now", t_("Speed right now"))):
+            fail(f"Sleek/1024x700{'/beginner' if beg else ''}: the traffic chart has no title")
+    got = _n5_texts(win, "Swiss", "Light", 1440, 900, True)
+    key = [t for t in got if t[0] in ("usual", t_("usual"))]
+    head = [t for t in got if t[0] in (t_("Download"), "Download")]
+    if key and head and min(abs(key[0][2] - h[2]) for h in head) > 6:
+        fail("Swiss dash (Beginner): 'usual' stands on the plot, not on its head line")
+    cols = []
+    orig = eng.text
+    eng.text = lambda p, x, y, s_, f, col, *a, **k: (cols.append((str(s_), QtGui.QColor(col).name())), orig(p, x, y, s_, f, col, *a, **k))[1]
+    try:
+        _n5_texts(win, "Fiber", "Dark", 1440, 900)
+    finally:
+        eng.text = orig
+    s2 = QtGui.QColor(eng.tokens()["s2"]).name()
+    if any(c == s2 and x[:1].isdigit() for x, c in cols):
+        fail("Fiber dash: a figure is written in the upload line's colour")
+    win.set_beginner(False)
+
+
+V1_CHECKS = [v1_chart_words, v1_empty_pages, v1_no_hole, v1_blueprint_dash, v1_root_dash]
 
 
 def v1_checks(win):

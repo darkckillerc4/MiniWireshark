@@ -898,8 +898,8 @@ def mirror(p, r, D, t, dark, st, line=2.0, step=False, linear=False, fill=.22, b
     hline(p, x, x + w, mid, t["text"], 1, .35)
     if up_strip:
         hline(p, x, x + w, mid + lower - 4, t["text"], 1, .35)
-    if labels:
-        text(p, x - 8, mid - 6 if mid - y >= 24 else mid + 3, "0", f, ink, "r", raw=True)      # a very short plot: the zero goes under its line, clear of the top number
+    if labels:      # (up_strip: the zero sits a little high, so it and the strip's top figure read as two scales: dvz-A-R6-01)
+        text(p, x - 8, mid - (11 if up_strip else 6) if mid - y >= 24 else mid + 3, "0", f, ink, "r", raw=True)      # a very short plot: the zero goes under its line, clear of the top number
     ul_pos = None
     if up_strip:      # a second small chart: its own name and its own top value, so 500 B/s cannot pass for 40 kB/s
         st_y = mid + lower - 4 - (lower - 22)
@@ -907,6 +907,7 @@ def mirror(p, r, D, t, dark, st, line=2.0, step=False, linear=False, fill=.22, b
         text(p, x + 4, mid + 2, up_title(), font(st, FLOOR), t["muted"], raw=True)
         if labels:
             text(p, x - 8, st_y - 7, fmt_axis(up_top), f, ink, "r", raw=True)
+            text(p, x - 8, mid + lower - 4 - 8, "0", f, ink, "r", raw=True)      # every scale says where its own zero is
     elif up_label:    # the upload strip says its own scale (a different one from the download plot)
         fs_ = font(st, FLOOR); ul = up_cap(up_top); ulw = tw_(ul, fs_, True)
         gap_r = max(44, tw_(T_("now"), f) + 14)      # clear of the "now" label, whatever the language (fr: "maintenant")
@@ -1396,7 +1397,10 @@ def sleek(p, D, t, dark, st, w, h):
         v, u = split_rate(D.now_down)
         stat(p, hero[0] + pad, hero[1] + 18, "Speed right now", v, u, st, t, 24)
     ag_ = axis_gutter(D, st)
-    mirror(p, (hero[0] + pad + ag_, hero[1] + py0, hero[2] - 2 * pad - ag_, hero[3] - py0 - 38 - (6 if narrow else 14)), D, t, dark, st, line=2, fill=.12, linear=True, up_strip=True)
+    if squat:      # uxp-A-R6-02: every chart is titled: here the title and the legend share one line
+        tx_ = hero[0] + pad + text(p, hero[0] + pad, hero[1] + py0 - 32, "Speed right now", font(st, T14, True), t["text"]) + 24
+        legend(p, tx_, hero[1] + py0 - 32, (("Download", t["s1"], False, fmt_rate(D.now_down)), ("Upload", t["s2"], True, fmt_rate(D.now_up))), font(st, T12), t, st)
+    mirror(p, (hero[0] + pad + ag_, hero[1] + py0, hero[2] - 2 * pad - ag_, hero[3] - py0 - 38 - (6 if narrow else 14)), D, t, dark, st, line=2, fill=.12, linear=True, up_strip=True, legend_on=not squat)
     if side:
         paint_card(p, side, st, t, "Right now", dark=dark)
         rows = ((T_("Devices online"), str(D.active())), (T_("Upload"), fmt_rate(D.now_up)), (pk_stat(D)[0], pk_stat(D)[1]))
@@ -2040,7 +2044,7 @@ def fiber(p, D, t, dark, st, w, h):
     paint_card(p, (sx, sy, sw_, sh), st, t, "Speed right now", dark=dark)
     v, u = split_rate(D.now_down)
     stat(p, sx + 20, sy + 44, "Download", v, u, st, t, 24); v2, u2 = split_rate(D.now_up)
-    stat(p, sx + 20 + (sw_ - 40) / 2, sy + 44, "Upload", v2, u2, st, t, 24, num_col=t["s2"])
+    stat(p, sx + 20 + (sw_ - 40) / 2, sy + 44, "Upload", v2, u2, st, t, 24)      # dvz-B-R6-03: pink read as an alarm; the legend has the colour
     ax_ = max(56, int(tw_(fmt_axis(D.top), font(st, T12)) + 30))      # the axis number sits whole inside the card, off its edge
     mirror(p, (sx + ax_, sy + 150, sw_ - ax_ - 20, sh - 150 - 50), D, t, dark, st, line=2.5, fill=.30, under=True, up_strip=True)
     # three short figures on one slim line: three cards of one number each were four fifths blank (uns-B-R3-10)
@@ -2379,7 +2383,7 @@ def swiss(p, D, t, dark, st, w, h):
     hline(p, m, w - m, tm, ink, 2)
     y = tm + 16          # the heavy rule only: column ticks measured nothing, so they went
     hs = 72 if not narrow else 40
-    fb = head_font(st, hs, True); v, u = split_rate(D.now_down)
+    fb = head_font(st, hs, True); v, u = (fmt_rate(D.now_down).rsplit(" ", 1) + [""])[:2]      # dvz-A-R6-07: the figure the plot's head writes
     fu = head_font(st, 24, True)
     nx = gx(0 if narrow else 8)          # title, then the verdict, then the number: the verdict is read first
     if narrow:
@@ -2431,10 +2435,10 @@ def swiss(p, D, t, dark, st, w, h):
         if i == 2 and STATE.get("beginner") and D.pk_mean:      # "as usual" against what: the usual value, drawn and named (dvz-A-R5-01)
             yu = y + 28 + sh_ - min(sorted(D.pk_mean)[len(D.pk_mean) // 2], sc) / sc * sh_
             hline(p, x0, x1, yu, ink, 1, .7, [4, 3])
-            fu_ = font(st, T12); wu_ = tw_("usual", fu_) + 6; hu_ = QFontMetricsF(fu_).height()
-            ty_ = yu - hu_ - 1 if yu - hu_ - 1 >= y + 18 else yu + 2
-            p.fillRect(QRectF(x1 - wu_, ty_, wu_, hu_), C(t["bg"]))
-            text(p, x1, ty_, "usual", fu_, ink, "r")
+            fu_ = font(st, T12); kx_ = x0 + tw_(lab, font(st, T14, True)) + 16      # dvz-A-R6-02: its key, by the head: on the plot it cut the line
+            if kx_ + 24 + tw_("usual", fu_) + tw_(pk_stat(D)[1], num_font(st, T14), True) + 8 <= x1:
+                hline(p, kx_, kx_ + 18, y + 9, ink, 1, .7, [4, 3])
+                text(p, kx_ + 24, y + 1, "usual", fu_, ink)
         hover_plot(p, D, t, st, (x0, y + 28, x1 - x0, sh_), [(lab, vals, (fmt_rate if i < 2 else (lambda v: str(int(v)))), ink, y + 28 + sh_, sh_ / sc)])
         f12 = font(st, T12); sl_ = D.span_label()
         text(p, x0, y + 34 + sh_, sl_, f12, t["muted"])
@@ -2796,7 +2800,12 @@ def phosphor(p, D, t, dark, st, w, h):
     if STATE.get("beginner"):
         text(p, sc[0] + 16, sc[1] + sc[3] - 26, T_("Solid line: download. Dashed line: upload."), fs, dim, raw=True)
     else:
-        text(p, sc[0] + 16, sc[1] + sc[3] - 26, T_("SOLID = DOWNLOAD · DASHED = UPLOAD"), fs, dim, raw=True)
+        key_ = T_("SOLID = DOWNLOAD · DASHED = UPLOAD"); step_ = T_("one step = 5 s")      # dvz-C-R6-06: what a step is
+        if tw_(key_ + "   ·   " + step_.upper(), fs, True) <= sc[2] - 48 - tw_(T_("FULL SCALE") + " " + fmt_rate(D.top), fs, True):
+            text(p, sc[0] + 16, sc[1] + sc[3] - 26, key_ + "   ·   " + step_.upper(), fs, dim, raw=True)
+        else:      # a narrow scope: two lines
+            text(p, sc[0] + 16, sc[1] + sc[3] - 40, key_, fs, dim, raw=True)
+            text(p, sc[0] + 16, sc[1] + sc[3] - 24, step_.upper(), fs, dim, raw=True)
         text(p, sc[0] + sc[2] - 16, sc[1] + sc[3] - 26, T_("FULL SCALE") + " " + fmt_rate(D.top), fs, dim, "r", raw=True)
     # ---- readout: all four meters at once; the one being read out (moves every 5 s) is bright, the rest dim. Speeds share ONE full scale (the
     # scope's, so equal bars mean equal speeds); packets per second are another unit and say their own.
