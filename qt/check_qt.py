@@ -5180,6 +5180,27 @@ def v2_words(win):
                 fail(f"{loc}: {got!r}")
 
 
+def v2_loader_steps(win):
+    """uxp-C-R6-05: the Qt window tells the loading screen how far its build is, and says "full" only as it shows."""
+    import subprocess
+    code = ("import os, sys; sys.path[:0] = [%r, %r]\n"
+            "import miniwireshark as mw, mw_qt_app as qa\n"
+            "from PySide6 import QtCore, QtWidgets\n"
+            "got = []\n"
+            "def step(f):\n"
+            "    got.append((round(f, 3), any(w.isVisible() for w in QtWidgets.QApplication.topLevelWidgets() if isinstance(w, qa.Window))))\n"
+            "qa.run(mw, mw.AppConfig(), None, progress=step, on_shown=lambda: (print('GOT', got), QtWidgets.QApplication.quit()))\n"
+            ) % (os.path.dirname(HERE), HERE)
+    d = tempfile.mkdtemp()
+    env = dict(os.environ, MINIWIRESHARK_DATA=os.path.join(d, "data"), MINIWIRESHARK_CONFIG=os.path.join(d, "c.json"), QT_QPA_PLATFORM="offscreen")
+    out = subprocess.run([sys.executable, "-c", code], env=env, capture_output=True, text=True, timeout=120).stdout
+    line = next((x for x in out.splitlines() if x.startswith("GOT ")), "")
+    got = eval(line[4:]) if line else []
+    fr = [f for f, _v in got]
+    if len(fr) < 5 or fr != sorted(fr) or fr[-1] != 1.0 or fr.count(1.0) != 1 or any(v for _f, v in got):
+        fail(f"the loading screen's steps: {got}")
+
+
 def v2_tk_empty_chart(win):
     """dvz-C-R6-07: the classic window's chart with nothing measured draws its words and no invented scale."""
     root = mw.tk.Tk()
@@ -5230,7 +5251,7 @@ def v2_tk_no_cream_bevel(win):
         root.destroy()
 
 
-V2_CHECKS = (v2_head_wrap, v2_legacy_busiest, v2_empty_words, v2_hex_hint, v2_axis_one_unit, v2_tk_empty_chart, v2_demo_said_once, v2_tk_no_cream_bevel, v2_status_idle_whole, v2_beginner_feed, v2_words)
+V2_CHECKS = (v2_head_wrap, v2_legacy_busiest, v2_empty_words, v2_hex_hint, v2_axis_one_unit, v2_tk_empty_chart, v2_demo_said_once, v2_tk_no_cream_bevel, v2_status_idle_whole, v2_beginner_feed, v2_words, v2_loader_steps)
 
 
 def v2_checks(win):

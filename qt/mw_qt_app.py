@@ -2174,7 +2174,9 @@ class Window(QtWidgets.QMainWindow):
         self._cursor_timer.timeout.connect(self._blink)
         self._cursor_timer.start(472)        # 1.06 Hz, Phosphor's cursor
         self._build()
+        _step(.65)
         self.apply_style()
+        _step(.8)
         ctl.events.connect(self._on_events)
         ctl.rows.connect(self._on_rows)
         ctl.tick.connect(self._on_tick)
@@ -2187,6 +2189,7 @@ class Window(QtWidgets.QMainWindow):
                 first not in self.tabs:
             first = "feed"           # open on a view that is here
         self.goto(first)
+        _step(.9)
 
     # ---- the core's app interface (the borrowed Inspector code calls it) --
     @property
@@ -6510,31 +6513,44 @@ def load_style_engine():
     return load_addon("mw_qt_style")
 
 
+_PROGRESS = [None]     # run(progress=...): the loading screen's bar, told how far the build is (0..1)
+
+
+def _step(frac):
+    if _PROGRESS[0] is not None:
+        with contextlib.suppress(Exception):
+            _PROGRESS[0](frac)
+
+
 def load_views():
     """Every mw_qt_tabs_*.py beside this file registers its views."""
-    for fn in sorted(os.listdir(QT_DIR)):
-        if fn.startswith("mw_qt_tabs_") and fn.endswith(".py"):
-            name = fn[:-3]
-            try:
-                spec = importlib.util.spec_from_file_location(
-                    name, os.path.join(QT_DIR, fn))
-                mod = importlib.util.module_from_spec(spec)
-                sys.modules[name] = mod
-                spec.loader.exec_module(mod)
-            except Exception:                        # noqa: BLE001
-                mw.LOG.exception("Qt views %s failed to load", fn)
+    names = [fn for fn in sorted(os.listdir(QT_DIR)) if fn.startswith("mw_qt_tabs_") and fn.endswith(".py")]
+    for i, fn in enumerate(names):
+        _step(.1 + .4 * i / len(names))
+        name = fn[:-3]
+        try:
+            spec = importlib.util.spec_from_file_location(
+                name, os.path.join(QT_DIR, fn))
+            mod = importlib.util.module_from_spec(spec)
+            sys.modules[name] = mod
+            spec.loader.exec_module(mod)
+        except Exception:                            # noqa: BLE001
+            mw.LOG.exception("Qt views %s failed to load", fn)
 
 
 # ---------------------------------------------------------------------------
 #  entry point
 # ---------------------------------------------------------------------------
 def run(core, config, identity=None, action=None, argv=None,
-        on_shown=None, start_geometry=None):
+        on_shown=None, start_geometry=None, progress=None):
     """Start the Qt window. -> exit code. Raises before the window shows
     when Qt can't start (the caller then opens the Tk window).
     start_geometry=(x, y, w, h): the loader's rectangle; the window opens
     centred on it, fades in over 140 ms after its first paint, then
-    on_shown() runs. A missing start_geometry is fine."""
+    on_shown() runs. A missing start_geometry is fine. progress(frac) is
+    called between the stages of the build; 1.0 only when the window is
+    about to show."""
+    _PROGRESS[0] = progress
     global mw
     mw = core
     sys.modules.setdefault("mw_qt_app", sys.modules[__name__])
@@ -6559,6 +6575,7 @@ def run(core, config, identity=None, action=None, argv=None,
     app.setApplicationName("MiniWireshark")
     app.setStyle("Fusion")          # draws from the palette on every OS
     load_views()
+    _step(.5)
     ctl = Controller(config, identity)
     win = Window(ctl)               # style, state line, folio: set in here
     size = _initial_size(app)
@@ -6583,6 +6600,8 @@ def run(core, config, identity=None, action=None, argv=None,
     if fade:
         win.setWindowOpacity(0.0)
     win.lay_out_now()     # placed before it is shown: the first frame is clean (hal-C-R5-01)
+    _step(1.0)
+    _PROGRESS[0] = None
     win.show()
     win.lay_out_now()
     QtCore.QTimer.singleShot(0, win.focus_view)   # the same start focus

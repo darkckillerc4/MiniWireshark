@@ -6264,12 +6264,30 @@ def _import_qt_beside_loader(loader):
     th.start()
     pct = 10.0
     while th.is_alive():
-        pct = min(70.0, pct + 1.0)
+        pct = min(40.0, pct + 1.0)      # the window's own build takes the rest
         loader.post_progress(pct)
         loader.pump()
         th.join(0.03)
     if err:
         raise err[0]
+
+
+def _qt_build_progress(loader):
+    """-> progress(frac) for the Qt window's build: it holds the thread, so
+    each step is put on the bar and drawn at once (no easing timer runs)."""
+    bar = loader.progress
+    start = bar.target
+
+    def step(frac):
+        with contextlib.suppress(tk.TclError):
+            if frac >= 1:
+                bar.finish()
+            else:
+                bar.set(start + (99.0 - start) * max(0.0, frac))
+                bar.shown = bar.target
+                bar._draw()
+            loader.update_idletasks()
+    return step
 
 
 def run_qt_window(root, loader, cfg, ident, action, folder):
@@ -6295,11 +6313,14 @@ def run_qt_window(root, loader, cfg, ident, action, folder):
         loader.build_step("Qt import", 10)
         _import_qt_beside_loader(loader)
         mod = importlib.import_module(QT_ADDON_MODULE)
-        # full before the window covers it (building it takes the thread,
-        # so this is the last picture the loader draws)
-        loader.progress.finish()
-        loader.build_step("Qt window", 100)
+        loader.build_step("Qt window", 45)
         kw = {"on_shown": on_shown}
+        if _accepts_kwarg(mod.run, "progress"):
+            # uxp-C-R6-05: the bar counts the build and is full only when
+            # the window is about to show
+            kw["progress"] = _qt_build_progress(loader)
+        else:
+            loader.progress.finish()
         geo = _loader_geometry(root)
         if geo and _accepts_kwarg(mod.run, "start_geometry"):
             kw["start_geometry"] = geo       # the Qt window opens on it
