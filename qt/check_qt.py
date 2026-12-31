@@ -2180,7 +2180,7 @@ def dash_window_checks():
         dur = eng.fmt_duration(D.axis_s)
         if not any(x == dur for x in saw):
             fail(f"dash window ({n} samples): the dimension line does not say {dur!r}")
-        if not any(x in ("-%ds" % D.axis_s, "-" + dur) for x in saw):
+        if not any(x in ("\u2212%d s" % D.axis_s, "\u2212" + dur) for x in saw):
             fail(f"dash window ({n} samples): the axis does not name its far end ({D.axis_s} s)")
 
 
@@ -5710,11 +5710,12 @@ def s1_signal_tall(win):
         for beg in (False, True):
             got = _n5_texts(win, "Signal / Voltage", "Light", w, h, beg)
             tag = f"Signal dash {w}x{h}{'/beginner' if beg else ''}"
-            now = [t for t in got if t[0] == mw.translate_text("now")]
-            head = [t for t in got if t[0] == mw.translate_text("Traffic")]
+            now = [t for t in got if t[0] in ("now", mw.translate_text("now"))]
+            head = [t for t in got if t[0] in ("Traffic", mw.translate_text("Traffic"))]
             if now and head and min(t[2] for t in now) - head[0][2] > 360 + 130:
                 fail(f"{tag}: the traffic plot is a tower ({min(t[2] for t in now) - head[0][2]:.0f} px)")
-            if h >= 1440 and not any(t[0] == mw.translate_text("Kinds of traffic" if beg else "Protocols") for t in got):
+            word = "Kinds of traffic" if beg else "Protocols"      # (the painter's own word, or its translation: fr failed on a drawn list)
+            if h >= 1440 and not any(t[0] in (word, mw.translate_text(word)) for t in got):
                 fail(f"{tag}: the room under the board is blank")
     win.set_beginner(False)
 
@@ -8748,6 +8749,178 @@ def t1_checks(win):
                 fail(f"{f.__name__} raised {e!r}")
 
 
+def v1_blueprint_dash(win):
+    """dvz-B-R6-01 / uns-B-R6-02: Blueprint's traffic chart is on the first screen of a 1024x700 window (the example-data
+    banner or a longer headline once dropped it); dvz-B-R6-06: one way to write seconds; uns-B-R6-05: steps at every width."""
+    now = mw.translate_text("now")
+    for beg in (True, False):
+        got = _n5_texts(win, "Blueprint", "Light", 1024, 700, beg)
+        vh = _n5_texts.vh
+        tag = f"Blueprint/1024x700{'/beginner' if beg else ''} dash"
+        if not any(t[0] == now and t[2] + 14 <= vh for t in got):
+            fail(f"{tag}: the traffic chart is not on the first screen ({vh} px)")
+        if any(re.fullmatch(r"-\d+s", t[0]) for t in got):
+            fail(f"{tag}: an axis writes seconds as '-30s'")
+    eng = qa.load_style_engine()
+    steps = []
+    orig = eng.trace
+    eng.trace = lambda pts, D, sw, linear=False, step=False, smooth=False: (steps.append(step), orig(pts, D, sw, linear, step, smooth))[1]
+    try:
+        _n5_texts(win, "Blueprint", "Light", 2560, 1440, False)
+    finally:
+        eng.trace = orig
+    if not steps or not all(steps):
+        fail(f"Blueprint/2560: the chart is not drawn in steps ({steps.count(False)} of {len(steps)} traces sloped)")
+    win.set_beginner(False)
+
+
+def v1_root_dash(win):
+    """dvz-C-R6-01: every series Root's traffic panel names is drawn, and it says what a column is; dvz-C-R6-02: a meter on
+    its own scale is never amber; fed-C-R6-06 / uxp-C-R6-03: one unit, one spelling; the "more" line says where."""
+    eng = qa.load_style_engine()
+    t_ = mw.translate_text
+    orig = eng.text
+    meters = []
+    for w, h in ((1024, 700), (880, 560), (1440, 900)):
+        eng.text = lambda p, x, y, s_, f, col, *a, **k: (meters.append((str(s_), QtGui.QColor(col).name())), orig(p, x, y, s_, f, col, *a, **k))[1]
+        try:
+            got = _n5_texts(win, "Root", "Dark", w, h, False)
+        finally:
+            eng.text = orig
+        words = [x[0] for x in got]
+        tag = f"Root/{w}x{h} dash"
+        up = t_("Upload").lower()
+        if any(x.strip() == t_("traffic") + "  " + t_("Download").lower() + " / " + up for x in words) and words.count(up) < 2:
+            fail(f"{tag}: the panel names {up!r} and draws no upload graph")
+        if not any(t_("1 column = 5 s") == x or t_("Each column = 5 seconds") == x for x in words):
+            fail(f"{tag}: nothing says what a column of the graph is")
+        if any("pkt/s" in x or "paq./s" in x for x in words):
+            fail(f"{tag}: the packet rate is spelled two ways")
+    del meters[:]
+    nice_ = eng.nice
+    eng.nice = lambda v: max(1, v / 8)      # every meter at its end, so the colour of a "full" one is seen
+    eng.text = lambda p, x, y, s_, f, col, *a, **k: (meters.append((str(s_), QtGui.QColor(col).name())), orig(p, x, y, s_, f, col, *a, **k))[1]
+    try:
+        _n5_texts(win, "Root", "Dark", 1440, 900, False)
+    finally:
+        eng.text, eng.nice = orig, nice_
+    if any(s_.startswith("[|") and c == QtGui.QColor(eng.tokens()["warn"]).name() for s_, c in meters):
+        fail("Root dash: a meter on its own scale is drawn in the warning colour")
+    win.set_beginner(False)
+
+
+def _v1_dash(win, look, w, h, beg):
+    """(texts, lowest drawn y, viewport height, the page scrolls) of a look's dashboard: its words, boxes and cards; a
+    frame nearly as tall as the screen is the page's own (Blueprint's sheet), not a block."""
+    eng = qa.load_style_engine()
+    low = []
+    box_, card_ = eng.box, eng.paint_card
+
+    def seen(p, r):
+        r = eng._r(r)
+        low.append((p.transform().map(QtCore.QPointF(0, r.bottom())).y(), r.height()))
+    eng.box = lambda p, r, *a, **k: (seen(p, r), box_(p, r, *a, **k))[1]
+    eng.paint_card = lambda p, r, *a, **k: (seen(p, r), card_(p, r, *a, **k))[1]
+    try:
+        got = _n5_texts(win, look, "Dark" if look in ("Root", "Phosphor", "Scope", "Fiber", "Studio") else "Light", w, h, beg)
+    finally:
+        eng.box, eng.paint_card = box_, card_
+    vh = _n5_texts.vh
+    foot = max([t[2] + t[3] * 1.3 for t in got] + [y for y, hh in low if hh < vh * .8])
+    return got, foot, vh, win.tabs["dash"].canvas.height() > vh + 1
+
+
+def v1_no_hole(win):
+    """hal-A-R6-01 (ruled): at every size, no hole of more than 80 px over the buttons of a dashboard that fits its window."""
+    for w, h in ((1280, 800), (1366, 768), (1440, 900), (1920, 1080), (2560, 1440)):
+        for look in ("Sleek", "Signal / Voltage", "Atlas", "Scope", "Fiber", "Blueprint", "Studio", "Swiss", "Root", "Phosphor"):
+            for beg in (False, True):
+                _got, foot, vh, scrolls = _v1_dash(win, look, w, h, beg)
+                if not scrolls and vh - foot > 80:
+                    fail(f"{look} dash {w}x{h}{'/beginner' if beg else ''}: {vh - foot:.0f} px of nothing over the buttons")
+    win.set_beginner(False)
+
+
+def v1_empty_pages(win):
+    """hal-A-R6-02: Swiss draws its large 0 only where the page head counts something, else a dash; fed-C-R6-04: the dash's
+    first-start sentence breaks in no look with a word or two left over; fed-B-R6-02: before Start it is "Not watching yet"."""
+    eng = qa.load_style_engine()
+    orig = eng.text
+    for style, theme in (("Swiss", "Light"), ("Root", "Dark"), ("Phosphor", "Dark"), ("Scope", "Dark")):
+        n4_look(win, style, theme, [])
+        t = eng.tokens()
+        for title, want in (("Nothing checked yet", "\u2013"), ("Not watching yet", "\u2013"), ("No devices yet", "0")):
+            said = []
+            eng.text = lambda p, x, y, s_, *a, **k: (said.append((str(s_), y)), orig(p, x, y, s_, *a, **k))[1]
+            img = QtGui.QImage(1000, 600, QtGui.QImage.Format_RGB32); q = QtGui.QPainter(img)
+            try:
+                eng.paint_empty(q, QtCore.QRectF(0, 0, 1000, 600), style, t, "idle", mw.translate_text(title),
+                                "Click Start watching to see your network live, or turn on Demo Mode.")
+            finally:
+                q.end(); eng.text = orig
+            if style == "Swiss" and want not in [s_ for s_, _y in said]:
+                fail(f"Swiss empty page {title!r}: the large mark is not {want!r}: {[s_ for s_, _y in said][:2]}")
+            at = [y for _s, y in said]
+            body = [s_ for s_, y in said if y > max(at) - 30]
+            if len(body) == 1 and len([y for y in at if y >= max(at) - 30]) == 1 and len(said) > 2 and len(said[-1][0]) < 24:
+                fail(f"{style} first start: {said[-1][0]!r} is left alone on the last line")
+
+
+def v1_chart_words(win):
+    """dvz-C-R6-06: Phosphor says what a step is; dvz-A-R6-01: the upload strip has its own zero, clear of the download's;
+    dvz-A-R6-02: Swiss's "usual" key is not on the plot; dvz-A-R6-07: one precision for the Swiss download; dvz-B-R6-03:
+    Fiber's upload figure is ink; uxp-A-R6-02: Sleek's chart is titled in a short window."""
+    eng = qa.load_style_engine()
+    t_ = mw.translate_text
+    words = lambda got: [t[0] for t in got]
+    got = words(_n5_texts(win, "Phosphor", "Dark", 1440, 900))
+    if not any(t_("one step = 5 s").upper() in x for x in got):
+        fail("Phosphor dash: nothing says what a step is")
+    got = _n5_texts(win, "Atlas", "Light", 1440, 900)
+    zeros = sorted(t[2] for t in got if t[0] == "0")
+    if len(zeros) < 2:
+        fail("Atlas dash: the upload strip has no zero of its own")
+    got = words(_n5_texts(win, "Swiss", "Light", 1440, 900))
+    big = got.index(t_("Download now")) if t_("Download now") in got else got.index("Download now")
+    fig = got[big + 1]
+    if not any(x.startswith(fig + " ") for x in got):
+        fail(f"Swiss dash: the large figure {fig!r} is not written as the plot's head writes it")
+    for beg in (True, False):
+        got = words(_n5_texts(win, "Sleek", "Light", 1024, 700, beg))
+        if not any(x in got for x in ("Speed right now", t_("Speed right now"))):
+            fail(f"Sleek/1024x700{'/beginner' if beg else ''}: the traffic chart has no title")
+    got = _n5_texts(win, "Swiss", "Light", 1440, 900, True)
+    key = [t for t in got if t[0] in ("usual", t_("usual"))]
+    head = [t for t in got if t[0] in (t_("Download"), "Download")]
+    if key and head and min(abs(key[0][2] - h[2]) for h in head) > 6:
+        fail("Swiss dash (Beginner): 'usual' stands on the plot, not on its head line")
+    cols = []
+    orig = eng.text
+    eng.text = lambda p, x, y, s_, f, col, *a, **k: (cols.append((str(s_), QtGui.QColor(col).name())), orig(p, x, y, s_, f, col, *a, **k))[1]
+    try:
+        _n5_texts(win, "Fiber", "Dark", 1440, 900)
+    finally:
+        eng.text = orig
+    s2 = QtGui.QColor(eng.tokens()["s2"]).name()
+    if any(c == s2 and x[:1].isdigit() for x, c in cols):
+        fail("Fiber dash: a figure is written in the upload line's colour")
+    win.set_beginner(False)
+
+
+V1_CHECKS = [v1_chart_words, v1_empty_pages, v1_no_hole, v1_blueprint_dash, v1_root_dash]
+
+
+def v1_checks(win):
+    """MW_V1_ONLY=1 (MW_V1_PICK=v1_x,v1_y narrows; MW_SETTLE=45 lets the demo's late device join)."""
+    for f in V1_CHECKS:
+        if not os.environ.get("MW_V1_PICK") or f.__name__ in os.environ["MW_V1_PICK"].split(","):
+            try:
+                f(win)
+            except Exception as e:      # noqa: BLE001
+                import traceback; traceback.print_exc()
+                fail(f"{f.__name__} raised {e!r}")
+
+
 def u1_empty_art(win):
     """The r5 empty-state findings: Legacy has no picture; Signal's flaps spell WAITING; Studio's meter is all unlit; no look
     draws hollow cells that read as a missing font."""
@@ -8769,8 +8942,10 @@ def u1_empty_art(win):
                 q.end(); eng.text = orig
             if style == "Signal" and "".join(said) != mw.translate_text("WAITING").replace(" ", ""):
                 fail(f"Signal empty flaps spell {''.join(said)!r}, not the word for WAITING")
-            if style == "Phosphor" and any(img.pixelColor(144 + k * 16 + 6, 25).name() == QtGui.QColor(t["bg"]).name() for k in range(12)):
-                fail("Phosphor empty page: a cell is hollow")
+            # (ruled in round 12: no cells at all, they read as a stuck loading bar; a radar with a centre mark)
+            if style == "Phosphor" and (img.pixelColor(240, 10 + 32) == QtGui.QColor(t["bg"]) or
+                                        sum(img.pixelColor(144 + k * 16 + 6, 25) != QtGui.QColor(t["bg"]) for k in range(12)) > 4):
+                fail("Phosphor empty page: not the radar with its centre mark")
     win.set_beginner(False)
 
 
@@ -8871,9 +9046,10 @@ def u1_no_orphan_head(win):
         for w, h in ((1440, 900), (1440, 860), (1440, 960), (1920, 1080)):
             for beg in (True, False):
                 got = _n5_texts(win, "Signal / Voltage", theme, w, h, beg)
-                word = mw.translate_text("Kinds of traffic" if beg else "Protocols")
+                said = "Kinds of traffic" if beg else "Protocols"
+                word = mw.translate_text(said)
                 for t in got:
-                    if t[0] == word and t[2] < _n5_texts.vh:
+                    if t[0] in (said, word) and t[2] < _n5_texts.vh:
                         under = [u for u in got if u[0].endswith("%") and t[2] + 20 < u[2] < _n5_texts.vh]
                         if len(under) < 2:
                             fail(f"Signal/{theme}/{w}x{h}: {word!r} with {len(under)} rows under it")
@@ -9624,7 +9800,7 @@ def u3_checks(win):
 
 def check(win):
     settle = int(float(os.environ.get("MW_SETTLE", "0")) * 1000)      # the demo's late device joins after 45 s
-    for key, group in (("U2", u2_checks), ("P2", p2_checks), ("S2", s2_checks), ("Q2", q2_checks), ("N6", n6_checks), ("P1", p1_checks), ("O1", o1_checks),
+    for key, group in (("V1", v1_checks), ("U2", u2_checks), ("P2", p2_checks), ("S2", s2_checks), ("Q2", q2_checks), ("N6", n6_checks), ("P1", p1_checks), ("O1", o1_checks),
                        ("U3", u3_checks), ("U1", u1_checks), ("T1", t1_checks), ("S3", s3_checks), ("Q3", q3_checks), ("N7", n7_checks), ("S1", s1_checks), ("Q1", q1_checks), ("N5", n5_checks)):
         if os.environ.get(f"MW_{key}_ONLY"):
             pump(settle)
@@ -9785,6 +9961,7 @@ def check(win):
         s3_checks(win)
         t1_checks(win)
         u1_checks(win)
+        v1_checks(win)
         u2_checks(win)
         u3_checks(win)
         o1_checks(win)
