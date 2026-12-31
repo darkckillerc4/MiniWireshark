@@ -1594,6 +1594,7 @@ class PacketsView(QtTab):
         self.frames = [sk().cards().CardFrame(self.win, T(t), w) for t, w in (
             ("Packets", self.table), ("Details", self.detail),
             ("Bytes", self.hex))]
+        self.frames[0].installEventFilter(self)
         self.tabs_w = QtWidgets.QTabWidget()                  # Signal: details | bytes
         self.tabs_w.setObjectName("packetTabs")
         self.tabs_w.setAccessibleName(T("Details and bytes"))
@@ -1656,9 +1657,8 @@ class PacketsView(QtTab):
         self.on_style()
 
     def eventFilter(self, obj, ev):
-        if ev.type() == QtCore.QEvent.Paint and obj is getattr(self, "fr_tabs", None) \
-                and getattr(self, "_tiny_now", False) and not self._opened:
-            return True                          # the closed line is its two tabs: no empty frame round nothing
+        if ev.type() == QtCore.QEvent.Paint and isinstance(obj, QtWidgets.QWidget) and self._crossed(obj):
+            return True
         # width only: the squeeze itself sends the viewport a resize of the same width, which ran it again, without end
         if ev.type() == QtCore.QEvent.Resize and obj is self.table.viewport() and ev.size().width() != self._squeezed_at:
             QtCore.QTimer.singleShot(0, self._squeeze)
@@ -1742,6 +1742,16 @@ class PacketsView(QtTab):
             more = min(max(0, self._base[i] - w), max(0, spare)) if 3 in need else 0
             spare -= more
             t.setColumnWidth(i, w + more)
+
+    def _crossed(self, card):
+        """A card with no title whose content starts above its own top edge is not drawn: the edge ran through the column
+        heads and the tabs (uns-A-R6-01, fed-A-R6-01). Nor is one round the closed tab line (hal-B-R6-01)."""
+        frames = getattr(self, "frames", None)
+        if not frames or card not in (frames[0], getattr(self, "fr_tabs", None)) or card.title or card.legend:
+            return False
+        if card is self.fr_tabs and getattr(self, "_tiny_now", False):
+            return True
+        return card.lay.contentsMargins().top() < 13           # (the card's edge stands 12 px down)
 
     def _merge(self, on):
         """Source and Destination in one column, or each in its own."""
@@ -2609,6 +2619,9 @@ class PacketsView(QtTab):
             for f, top in ((self.frames[0], 4), (self.fr_tabs, 3)):
                 m = f.lay.contentsMargins()
                 f.lay.setContentsMargins(min(m.left(), 8), top, min(m.right(), 8), 3)
+        if self._mode == "margin" and self._tier_now == "short" and not getattr(self, "_tiny_now", False):
+            m = self.fr_tabs.lay.contentsMargins()          # Atlas: the tabs stand under the double rule, not on it (fed-A-R6-02)
+            self.fr_tabs.lay.setContentsMargins(m.left(), 24, m.right(), m.bottom())
         if phos:                                   # no empty line under a box's caption, 6 px inside its rules
             for f in self.frames[1 if getattr(self, "_tiny_now", False) else 0:]:      # (880x560: the list has no caption)
                 f.lay.setContentsMargins(7, 23, 7, 7)

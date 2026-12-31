@@ -2756,7 +2756,32 @@ def v3_packet_rows(win):
             count("a row clicked", 4, 3)
 
 
-V3_CHECKS = [v3_packet_rows]
+def v3_heads_clear(win):
+    """uns-A-R6-01, fed-A-R6-01/02: no card edge or rule of the list's card or the tabs' card runs under the column heads
+    or the tabs: what the card itself paints behind them is one flat ground."""
+    for style, theme, *_ux in LOOKS:
+        v3_look(win, style, theme)
+        for w, h in ((910, 580), (1024, 700), (1440, 900)):
+            for _ in range(2):
+                win.resize(w, h); pump(200)
+            win.goto("dash"); pump(100); win.goto("packets"); pump(600)
+            v = win.tabs["packets"]
+            v._open_panes(False); pump(200)
+            head = v.table.horizontalHeader() if v.type_head.isHidden() else v.type_head
+            for card, over, what in ((v.frames[0], head, "column heads"), (v.fr_tabs, v.tabs_w.tabBar(), "tabs")):
+                if not (over.isVisible() and card.isVisible() and card.isAncestorOf(over)):
+                    continue
+                img = QtGui.QImage(card.size(), QtGui.QImage.Format_ARGB32)
+                img.fill(QtGui.QColor(win.tok("bg")))
+                card.render(img, QtCore.QPoint(), QtGui.QRegion(), QtWidgets.QWidget.DrawWindowBackground)
+                at = over.mapTo(card, QtCore.QPoint(0, 0))
+                x = min(img.width() - 20, at.x() + over.width() // 2)
+                inks = [img.pixelColor(x, y).lightness() for y in range(at.y() + 3, min(img.height(), at.y() + over.height() - 3))]
+                if inks and max(inks) - min(inks) > 16:
+                    fail(f"{style or 'Legacy'}/{theme}/{w}x{h}/packets: the card draws a rule under the {what}")
+
+
+V3_CHECKS = [v3_packet_rows, v3_heads_clear]
 
 
 def v3_checks(win):
