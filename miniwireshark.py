@@ -37304,8 +37304,12 @@ How to write a filter ¦ Comment écrire un filtre ¦ Cómo escribir un filtro
 Captured packets ¦ Paquets capturés ¦ Paquetes capturados
 Go to what the selected event is about ¦ Aller à ce que concerne l'événement choisi ¦ Ir a lo que trata el suceso elegido
 Name or maker… ¦ Nom ou fabricant… ¦ Nombre o fabricante…
-Activity in the last minute (each bar = %s) ¦ Activité de la dernière minute (une barre = %s) ¦ Actividad del último minuto (cada barra = %s)
-Activity in the last %d minutes (each bar = %s) ¦ Activité des %d dernières minutes (une barre = %s) ¦ Actividad de los últimos %d minutos (cada barra = %s)
+Events in the last minute (each bar = %s) ¦ Événements de la dernière minute (une barre = %s) ¦ Sucesos del último minuto (cada barra = %s)
+Events in the last %d minutes (each bar = %s) ¦ Événements des %d dernières minutes (une barre = %s) ¦ Sucesos de los últimos %d minutos (cada barra = %s)
+Events in the last minute (each dot = %s, bigger = more) ¦ Événements de la dernière minute (un point = %s, plus gros = plus) ¦ Sucesos del último minuto (cada punto = %s, mayor = más)
+Events in the last %d minutes (each dot = %s, bigger = more) ¦ Événements des %d dernières minutes (un point = %s, plus gros = plus) ¦ Sucesos de los últimos %d minutos (cada punto = %s, mayor = más)
+Events in the last minute (each square = %s) ¦ Événements de la dernière minute (un carré = %s) ¦ Sucesos del último minuto (cada cuadrado = %s)
+Events in the last %d minutes (each square = %s) ¦ Événements des %d dernières minutes (un carré = %s) ¦ Sucesos de los últimos %d minutos (cada cuadrado = %s)
 Show me which device ¦ Montrer de quel appareil il s’agit ¦ Muéstreme de qué aparato se trata
 Built-in packet capture ¦ Capture de paquets intégrée ¦ Captura de paquetes integrada
 Npcap capture driver installed ¦ Pilote de capture Npcap installé ¦ Controlador de captura Npcap instalado

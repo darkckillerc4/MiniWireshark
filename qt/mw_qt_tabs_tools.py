@@ -1003,11 +1003,11 @@ class Strip(QtWidgets.QWidget):
         r = QtCore.QRectF(self.rect())
         sk().back_for(c, p, r)
         key = "" if c.legacy else c.st
-        sk().tx(c, p, r.x() + 8, r.y() + 10, tm.cap_text(d, T, c.beg), c.f(12),
+        sk().tx(c, p, r.x() + 8, r.y() + 10, tm.cap_text(d, T, c.beg, key), c.f(12),
                 c.t["muted"], r.width() - 16) if key not in (
                     "Swiss", "Root") else None
         if key == "Swiss":
-            sk().tx(c, p, r.right() - 10, r.y() + 10, tm.cap_text(d, T, c.beg),
+            sk().tx(c, p, r.right() - 10, r.y() + 10, tm.cap_text(d, T, c.beg, key),
                     c.f(12), c.t["muted"], al="r")
         tree = self.view.tree
         if key == "Studio" and tree.isVisible():              # the chart's plot stands exactly over the list's lanes
@@ -1018,7 +1018,7 @@ class Strip(QtWidgets.QWidget):
         if key not in ("", "Root", "Blueprint"):        # (those three print their own key)
             right = r.right() - 10
             if key == "Swiss":
-                right -= sk().twid(tm.cap_text(d, T, c.beg), c.f(12)) + 24
+                right -= sk().twid(tm.cap_text(d, T, c.beg, key), c.f(12)) + 24
             tm.alert_marks(c, p, r, d, T, right)
         c.eng.hline(p, r.x(), r.right(), r.bottom() - .5, c.t["border"], 1)
         if self.hasFocus():
@@ -2994,13 +2994,17 @@ class SourcesView(QtTab):
             shape = "Atlas short"
         tiny = self.win.height() < 640
         if tiny:                # the list says each source's facts itself, so the "About" card gives way
-            shape = "tiny stacked" if form in ("Sleek", "Atlas") else "tiny"      # their titles were cut beside the check (sizes-R4-04)
+            shape = "tiny stacked"      # their titles and words were cut beside the check (sizes-R4-04, sizes-R5-08)
+        if tiny:            # before the layout runs: the tall window's floor held the list over its button for a frame (sizes-R5-05)
+            self.tree.setMinimumHeight(min(60, self.tree.minimumHeight()))
         # Studio draws a card 12 px inside its frame: the register starts where the bus's card does (fed-B-16)
         # the list's cards and the pane beside them share a top edge (fed-B-16, fed-A-R4-05)
-        top = {"Studio": 12, "Sleek": 6, "Atlas": 11, "Swiss": 8 if shape == "Swiss" else 0}.get(form, 0)      # (imp-A-R5-03)
+        top = {"Studio": 12, "Sleek": 6, "Atlas": 11, "Scope": 12, "Blueprint": 12, "Fiber": 4, "Swiss": 8 if shape == "Swiss" else 0}.get(form, 0)      # (imp-A-R5-03)
         self.listbox.layout().setContentsMargins(0, top, 0, 0)
         self.tree.setStyleSheet("QListView { border:0; background:transparent; }" if form == "Sleek" else "")      # no square box round round cards (imp-A-R4-07)
-        self.recon_frame.setMaximumHeight(104 if shape == "tiny stacked" else 16777215)
+        # a window too short for both: the check is the list's last row, so the sources come first (sizes-R6-03)
+        self.recon_frame.setVisible(shape != "tiny stacked")
+        self.recon_frame.setMaximumHeight(16777215)
         if form != self._form or shape != self._shape:
             self._form, self._shape = form, shape
             h.compose(self.stage, self.parts, h.SRC_FORMS[shape])
@@ -3008,8 +3012,8 @@ class SourcesView(QtTab):
                 self._about()
         self.detail_frame.setVisible(form in h.SRC_ABOUT and not tiny)
         w = 0 if tiny else h.SRC_W.get(form, 0)
-        self.recon_frame.setMinimumWidth(240 if tiny else 280 if shape in ("Swiss", "Atlas") else 0)      # "Reported vs observed" whole in fr/es
-        self.detail_frame.setMinimumWidth(w)
+        self.recon_frame.setMinimumWidth(280 if shape in ("Swiss", "Atlas") else 0)      # "Reported vs observed" whole in fr/es
+        self.detail_frame.setMinimumWidth(w or (280 if form == "Atlas" else 0))      # no word is broken in its values (imp-A-R6-01)
         self.detail_frame.setMaximumWidth(w or 16777215)
         c = sk().ctx(self.win)                  # the check reads in the look's own type, never a second system
         mono = form in ("Root", "Phosphor", "Scope", "Blueprint", "Signal / Voltage")
@@ -3136,12 +3140,13 @@ class SourcesView(QtTab):
         rows = self.rows()
         text = mw().translate_lines(self.win.reconciliation_text())
         sig = (tuple(tuple(r.items()) for r in rows), text,
-               self.win.style_name())
+               self.win.style_name(), self._shape)
         if sig == self._sig:
             return
         self._sig = sig
         self.rows_ = rows
-        self.tree.set_items(rows)
+        note = [dict(kind="note", text=text, name=T("Reported vs observed"), a11y=text, tip="")]
+        self.tree.set_items(rows + (note if self._shape == "tiny stacked" else []))
         self._about()
         self.recon.setPlainText(text)
         self._fit()
@@ -3162,6 +3167,9 @@ class SourcesView(QtTab):
             self.tree.setMinimumHeight(min(full, 60))
         self.tree.want_h = full
         self.tree.updateGeometry()
+        lay = self.listbox.layout()         # now, not one event later: a list kept at its tall height ran over its button (sizes-R5-05)
+        lay.invalidate()
+        lay.activate()
         doc = self.recon.document()
         doc.setTextWidth(self.recon.viewport().width() or 800)
         need = min(220, int(doc.size().height()) + 14)

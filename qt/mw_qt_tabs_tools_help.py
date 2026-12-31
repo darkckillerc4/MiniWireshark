@@ -587,8 +587,7 @@ SRC_FORMS = {
     "Atlas": ("h", ["L", ("v", ["D", "R", None], [0, 0, 1], 18)], [3, 1], 28),
     # a short plate: the check under the ledger, so the marginal note has the column's height and nothing scrolls (uns-A-R2-11)
     "Atlas short": ("h", [("v", ["L", "R"], [1, 0], 12), ("v", ["D", None], [0, 1])], [3, 1], 28),
-    # the smallest windows (880x560): the list keeps the height, the check stands beside it, nothing is laid over anything
-    "tiny": ("h", ["L", ("v", ["R", None], [0, 1])], [2, 1], 12),
+    # the smallest windows (880x560): the list has the whole width and the check is its last row
     "tiny stacked": ("v", ["L", "R"], [1, 0], 8),
     # instrument: register and the selected record side by side, the check under them
     "Scope": ("v", [("h", ["L", "D"], [3, 1], 12), "R", None], [0, 0, 1], 12),
