@@ -5201,6 +5201,24 @@ def v2_loader_steps(win):
         fail(f"the loading screen's steps: {got}")
 
 
+def v2_no_stray_windows(win):
+    """uxp-C-R6-06 / hal-C-R5-01: building the tabs twice in one turn (as the first layout does) opens no tab as a window
+    of its own over the header."""
+    for style, theme, *ux in LOOKS:
+        n4_look(win, style, theme, ux)
+        win.resize(1440, 900); pump(150)
+        win._place_nav(); win._place_nav()
+        stray = set()
+        for _ in range(12):
+            app.processEvents()
+            stray |= {f"{type(w).__name__} {w.objectName()!r}" for w in app.topLevelWidgets()
+                      if w.isVisible() and w is not win and isinstance(w, (QtWidgets.QAbstractButton, QtWidgets.QLabel, QtWidgets.QFrame, QtWidgets.QWidget))
+                      and (w.objectName() in ("navItem", "navCaption", "navArrow", "navGroup", "navGroupBox", "navSep", "railRun", "nav"))}
+        if stray:
+            fail(f"{style or 'Legacy'}: parts of the tab bar opened as windows: {sorted(stray)[:4]}")
+    n4_look(win, "Sleek", "Light", [])
+
+
 def v2_tk_empty_chart(win):
     """dvz-C-R6-07: the classic window's chart with nothing measured draws its words and no invented scale."""
     root = mw.tk.Tk()
@@ -5251,7 +5269,7 @@ def v2_tk_no_cream_bevel(win):
         root.destroy()
 
 
-V2_CHECKS = (v2_head_wrap, v2_legacy_busiest, v2_empty_words, v2_hex_hint, v2_axis_one_unit, v2_tk_empty_chart, v2_demo_said_once, v2_tk_no_cream_bevel, v2_status_idle_whole, v2_beginner_feed, v2_words, v2_loader_steps)
+V2_CHECKS = (v2_head_wrap, v2_legacy_busiest, v2_empty_words, v2_hex_hint, v2_axis_one_unit, v2_tk_empty_chart, v2_demo_said_once, v2_tk_no_cream_bevel, v2_status_idle_whole, v2_beginner_feed, v2_words, v2_loader_steps, v2_no_stray_windows)
 
 
 def v2_checks(win):

@@ -1314,11 +1314,19 @@ class NavBar(QtWidgets.QFrame):
         for w in list(self.buttons.values()) + self.captions + \
                 list(getattr(self, "group_buttons", [])) + \
                 list(getattr(self, "group_boxes", [])):
+            # hidden first (hal-C-R5-01, uxp-C-R6-06): a child added to a
+            # shown bar has a queued show, and once it has no parent that
+            # show opens it as a window of its own at the top left, over the
+            # header, for one frame
+            w.hide()
             w.setParent(None)
             w.deleteLater()
+        self.back.hide()
         self.back.setParent(None)          # kept: re-added below
         if hasattr(self.win, "rail_run"):
+            self.win.rail_run.hide()
             self.win.rail_run.setParent(None)   # kept for the Swiss rail
+        self.fwd.hide()
         self.fwd.setParent(None)
         old = self.layout()
         if old is not None:
@@ -1350,6 +1358,7 @@ class NavBar(QtWidgets.QFrame):
             arrows.addStretch(1)
             if getattr(self.win, "_run_in_rail", False):
                 lay.addWidget(self.win.rail_run)
+                self.win.rail_run.show()
                 self.win.rail_run.setProperty("short", short_rail)
                 self.win._repolish(self.win.rail_run)
                 self.win.rail_run.setFixedHeight(
@@ -1541,6 +1550,8 @@ class NavBar(QtWidgets.QFrame):
         al.addWidget(self.back)
         al.addWidget(self.fwd)
         lay.addWidget(arrows)
+        self.back.show()
+        self.fwd.show()
         self.group_boxes = []
         box, last = None, None
         for name in self.order:
@@ -2560,6 +2571,7 @@ class Window(QtWidgets.QMainWindow):
             gl.addWidget(self.stop_btn)
             self.run_group.show()
             if hasattr(self, "rail_run"):
+                self.rail_run.hide()
                 self.rail_run.setParent(None)
         for b in (self.start_btn, self.stop_btn):
             b.show()
