@@ -9811,7 +9811,65 @@ def v4_feed(win):
     win.set_beginner(False)
 
 
-V4_CHECKS = [v4_sources, v4_timeline, v4_feed]
+def v4_security(win):
+    """brutal-R6-03, dvz-A-R6-03, imp-B-R6-03: a finding's title keeps its case; Swiss's share band spans the rows; Scope's
+    counters share the cards' two edges."""
+    eng = qa.load_style_engine()
+    cards = sys.modules["mw_qt_tabs_tools_cards"]
+    for tag, style, w, h in v4_looks(win, ((1440, 900),), "security", ("en",)):
+        v = win.tabs["security"]
+        lst = v.findChild(sys.modules["mw_qt_tabs_tools_skin"].CardList)
+        if lst is None or not lst.isVisible():
+            continue
+        boxes, painted = [], []
+        was_b, was_c = eng.box, eng.paint_card
+        eng.box = lambda p, r, *a, **k: (boxes.append(QtCore.QRectF(*r) if isinstance(r, tuple) else QtCore.QRectF(r)), was_b(p, r, *a, **k))[1]
+        eng.paint_card = lambda p, r, *a, **k: (painted.append(QtCore.QRectF(r)), was_c(p, r, *a, **k))[1]
+        try:
+            said = [g for g, _f in v4_painted(lst.viewport())]
+        finally:
+            eng.box, eng.paint_card = was_b, was_c
+        for it in lst.pm.items:
+            if it.get("kind") == "card" and style == "Phosphor" and any(it["title"].upper() in g and it["title"] not in g for g in said):
+                fail(f"{tag}: a title is re-cased: {it['title'].upper()!r}")
+        wide = lst.viewport().width()
+        if style == "Swiss":
+            band = [b for b in boxes if abs(b.height() - 12) < 1 and b.width() > 20]
+            if band and max(b.right() for b in band) < wide - 40:
+                fail(f"{tag}: the share band stops at {max(b.right() for b in band):.0f} of {wide}")
+        if style == "Scope" and len(painted) > 5:
+            low = min(b.top() for b in painted)
+            tiles = [b for b in painted if abs(b.top() - low) < 1]
+            rest = [b for b in painted if b.top() > low + 40]
+            if len(tiles) > 2 and rest and (abs(max(b.right() for b in tiles) - rest[0].right()) > 2
+                                            or abs(min(b.left() for b in tiles) - rest[0].left()) > 2):
+                fail(f"{tag}: the counters end at {max(b.right() for b in tiles):.0f}, the cards at {rest[0].right():.0f}")
+
+
+def v4_help(win):
+    """fed-A-R6-05, uns-A-R6-09, imp-B-R6-03, imp-B-R4-04: each question card keeps its sentence; Scope's questions and
+    article share a right edge; Blueprint's lone button stands on the page's left edge."""
+    for tag, style, w, h in v4_looks(win, ((1024, 690), (1440, 900)), "help", ("en", "fr")):
+        v = win.tabs["help"]
+        pump(300)
+        if style in ("Sleek", "Atlas", "Scope", "Blueprint"):
+            for card in v.quick_cards:
+                said = " ".join(g for g, _f in v4_painted(card))
+                if card.isVisible() and card.body.split()[-1] not in said:
+                    fail(f"{tag}: a question card has no sentence: {card.title!r} ({card.form}, {card.width()}x{card.height()})")
+                    break
+        if style == "Scope" and w == 1440:
+            a = max(c.mapTo(v, QtCore.QPoint(c.width(), 0)).x() for c in v.quick_cards)
+            b = v.text.mapTo(v, QtCore.QPoint(v.text.width(), 0)).x()
+            if abs(a - b) > 2:
+                fail(f"{tag}: the questions end at {a}, the article at {b}")
+        if style == "Blueprint" and v.demo_btn.isVisible():
+            x = v.demo_btn.mapTo(v, QtCore.QPoint(0, 0)).x()
+            if x > v.stage.mapTo(v, QtCore.QPoint(0, 0)).x() + 2 and x > 2:
+                fail(f"{tag}: the Demo button starts {x} px in from the page's edge")
+
+
+V4_CHECKS = [v4_sources, v4_timeline, v4_feed, v4_security, v4_help]
 
 
 def v4_checks(win):

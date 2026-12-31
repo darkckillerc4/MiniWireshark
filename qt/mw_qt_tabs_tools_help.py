@@ -210,8 +210,9 @@ class QuickCard(QtWidgets.QAbstractButton):
         st = self.win.style_name()
         n = lambda s, font, w, m: len(e.wrap(s, font, max(40, w), m))      # noqa: E731
         if self.compact and f in COMPACT_FORMS:
-            lines = [self._short_lines(c, q) for q in (self, *self.peers) if q.width() > 100]     # side by side: one height
-            return COMPACT_FORMS[f][0] + 18 * max([len(x) for x in lines] or [1])
+            side = [q for q in (self, *self.peers) if q.width() > 100] or [self]                  # side by side: one height
+            said = max(len(self._short_body(c, q)) for q in side)
+            return COMPACT_FORMS[f][0] + 18 * max(len(self._short_lines(c, q)) for q in side) + (16 * said + 4 if said else 0)
         if f == "vnode":            # the title's lines, the body's, and "Open" under them (fr: two and two, over each other)
             return max(104, 52 + 19 * n(self.title, c.f(15, True), W - 34, 2) + 16 * n(self.body, c.f(12), W - 34, 2))
         if f == "ask":
@@ -240,6 +241,15 @@ class QuickCard(QtWidgets.QAbstractButton):
         f, pad = COMPACT_FORMS[self.form][1:]
         return c.eng.wrap(card.title, f(c), max(40, card.width() - pad), 2)
 
+    def _short_face(self, c):
+        return c.mono(12) if c.st == "Blueprint" else c.serif(13) if c.st == "Atlas" else c.f(13)
+
+    def _short_body(self, c, card):
+        """A compact card still says its sentence, over two lines at most: a title alone in a box read as a tab head."""
+        if self.form != "card":
+            return []
+        return c.eng.wrap(card.body, self._short_face(c), max(40, card.width() - COMPACT_FORMS[self.form][2]), 2)
+
     def _paint_compact(self, p, c):
         e, t = c.eng, c.t
         W, H = self.width(), self.height()
@@ -255,10 +265,15 @@ class QuickCard(QtWidgets.QAbstractButton):
                 ink = t["on_accent"]
         else:
             e.paint_card(p, QRectF(1, 1, W - 2, H - 2), c.st, t, selected=hov, dark=c.dark)
-        y = H / 2 - 9 * (len(lines) - 1)
+        said = self._short_body(c, self)
+        y = H / 2 - 9 * (len(lines) - 1) - (8 * len(said) + 2 if said else 0)
         for ln in lines:
             sk().tx(c, p, x, y, ln, font, ink, W - x - 10)
             y += 18
+        y += 3
+        for ln in said:
+            sk().tx(c, p, x, y, ln, self._short_face(c), t["muted"], W - x - 10)
+            y += 16
         if self.hasFocus():
             p.setPen(QtGui.QPen(QtGui.QColor(self.win.tok("focus")), 2))
             p.setBrush(Qt.NoBrush)
@@ -570,7 +585,7 @@ HELP_FORMS = {
     # menu screen: questions over the menu on the left, the text on the right
     "Phosphor": ("h", [("v", ["Q", "T"], [0, 1], 8), "A"], [0, 1], 14),
 }
-HELP_Q = {"": "ask", "Sleek": "pill", "Signal / Voltage": "tile", "Atlas": "card",
+HELP_Q = {"": "ask", "Sleek": "card", "Signal / Voltage": "tile", "Atlas": "card",
           "Scope": "strip", "Fiber": "vnode", "Blueprint": "card",
           "Studio": "strip", "Swiss": "line", "Root": "line",
           "Phosphor": "menu"}

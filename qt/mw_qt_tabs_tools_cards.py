@@ -178,12 +178,12 @@ def shown_title(c, it):
     tag = {"danger": T("WARN"), "warning": T("WARN"), "ok": " OK ", "info": "INFO"}[     # (lang-R5-03)
         it["sev"]]
     if c.beg and st in ("Root", "Phosphor"):        # Beginner: the title, not a log line or a finding code
-        return tt.upper() if st == "Phosphor" else tt
+        return tt
     if st == "Root":
         return "== %s [%s] ==" % (tt, tag) if it["sev"] != "danger" else \
             "== %s [!!] ==" % tt
     if st == "Phosphor":
-        return "> SEC-%02d %s" % (it["n"], tt.upper())
+        return "> SEC-%02d %s" % (it["n"], tt)
     return tt
 
 
@@ -579,9 +579,9 @@ def hero(c, p, r, it, sel, hov, row):
         tx(c, p, r.x() + 20, r.y() + 30, ", ".join(counted(k, a) for a, k, _s in chips if k), c.serif(18, True), t["text"], r.width() - 40)
         e.hline(p, r.x(), r.right(), r.bottom() - 6, t["text"], 1)
     elif st == "Scope":
-        cw = (r.width() - 16 - 8 * len(chips)) / len(chips)
+        cw = (r.width() - 8 * (len(chips) - 1)) / len(chips)
         for i, (lbl, k, sv) in enumerate(chips):
-            g = QRectF(r.x() + 12 + i * (cw + 8), r.y() + 8, cw, r.height() - 16)
+            g = QRectF(r.x() + i * (cw + 8), r.y() + 8, cw, r.height() - 16)      # the finding cards' two edges (imp-B-R6-03)
             e.paint_card(p, g, c.st, t, dark=c.dark)
             cc = sev_col(c, sv)
             tx(c, p, g.x() + 22, g.y() + 22, lbl.upper(), c.mono(12, True), t["muted"], g.width() - 44)
@@ -628,8 +628,7 @@ def hero(c, p, r, it, sel, hov, row):
             x += 134
         # (the page head over it says the count: not twice, hal-B-06)
     elif st == "Swiss":
-        e.hline(p, r.x() + 8, r.right() - 8, r.y() + 2, t["text"], 3)
-        total, x, full = max(1, sum(n.values())), r.x() + 16, min(640, r.width() - 32)
+        total, x, full = max(1, sum(n.values())), r.x() + 16, r.width() - 32          # the bar spans its whole, to the rows' edge (dvz-A-R6-03)
         inks = (("ok", t["text"]), ("warning", t["warn_dot"]), ("danger", t["danger"]), ("info", SWISS_NOTE[bool(c.dark)]))
         for k, fill in inks:                     # near-black beside near-black said nothing apart (dvz-A-R5-03)
             w = full * n[k] / total
@@ -1000,7 +999,7 @@ def r_phosphor(c, p, r, it, sel, hov, row):
     cr = r.adjusted(2, 8, -2, -6)
     e.box(p, cr, t["select"] if sel else None, t["accent"], 1)
     e.box(p, cr.adjusted(3, 3, -3, -3), None, t["border"], 1)
-    title = " [%d] %s " % (row + 1, it["name"].upper())
+    title = " [%d] %s " % (row + 1, it["name"])
     f = c.mono(13, True)
     tw = min(cr.width() - 220, sk().twid(title, f))
     e.box(p, QRectF(cr.x() + 14, cr.y() - 8, tw + 4, 16), t["bg"])
@@ -1144,7 +1143,7 @@ def add_row(c, p, r, it, sel, row):
     elif st == "Phosphor":
         cr = r.adjusted(2, 8, -2, -6)
         _dash_box(c, p, cr, t["accent"])
-        title = " [%d] %s " % (row + 1, n.upper())
+        title = " [%d] %s " % (row + 1, n)
         f = c.mono(13, True)
         tw = min(cr.width() - 220, sk().twid(title, f))
         e.box(p, QRectF(cr.x() + 14, cr.y() - 8, tw + 4, 16), t["bg"])

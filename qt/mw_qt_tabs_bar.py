@@ -242,7 +242,10 @@ class Cell(QtWidgets.QWidget):
         pad = {"Blueprint": (8, 3, 8, 4), "Scope": (7, 7, 7, 7), "Studio": (4, 2, 4, 4)}.get(k, (0, 0, 0, 0))
         if k == "Scope" and not frame:
             pad = (0, 0, 0, 0)          # only a field stands inside brackets
-        if k == "Blueprint" and not frame and getattr(bar.view, "name", "") in ("health", "help"):
+        view = bar
+        while view is not None and not isinstance(view, qa.QtTab):     # (the tool views' bars are made without their view)
+            view = view.parentWidget()
+        if k == "Blueprint" and not frame and getattr(view or bar.view, "name", "") in ("health", "help"):
             pad = (0,) + pad[1:]        # a lone button stands on the page's left edge, under the sheet box (imp-B-R4-04)
         lay.setContentsMargins(*pad); lay.setSpacing(1 if stack else 10 if k == "Scope" else 6)
         self.cap = None

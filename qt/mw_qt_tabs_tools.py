@@ -3433,7 +3433,7 @@ class HelpView(QtTab):
         self.cards.setMinimumHeight(0)          # (Swiss short's floor stayed on every look chosen after it and took the article's room)
         self.art_part.setMinimumWidth(0)
         self._toc_size()
-        self.art_part.setMaximumWidth({"": 1120, "Sleek": 680, "Atlas": 760, "Swiss": 760}.get(form, 820))      # a readable measure
+        self.art_part.setMaximumWidth({"": 1120, "Sleek": 680, "Atlas": 760, "Swiss": 760, "Scope": 828}.get(form, 820))      # a readable measure
         self._wrap_article()
         # the questions, the index and the article are one block with one pair of edges, in the middle of a wide page
         # (imp-B-R2-09, hal-A-R2-05)
