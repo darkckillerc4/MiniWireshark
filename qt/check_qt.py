@@ -9823,7 +9823,47 @@ def v6_health_whole(win):
                 fail(f"{style or 'Legacy'}/{w}x{h}/health: sliced under the list's edge: {cut[:3]}")
 
 
-V6_CHECKS = [v6_root_buttons, v6_alerts_row, v6_health_before_start, v6_alerts_form, v6_one_check, v6_every_card, v6_health_whole]
+def v6_map_form(win):
+    """uxp-C-R6-01, dvz-B-R6-04, -05: the device filter's arrow stays by its words, one colour for a device (purple is
+    "lookup" elsewhere), and Blueprint says what a line's weight means."""
+    from mw_qt_tabs_net_a0board import Ink
+    for style, theme, *ux in LOOKS:
+        n4_look(win, style, theme, ux)
+        win.resize(1440, 900); win.goto("dash"); pump(60); win.goto("map"); pump(500)
+        v = win.tabs["map"]; d = v.dev
+        room = d.width() - d.fontMetrics().horizontalAdvance(d.currentText())
+        if style and room > 90:
+            fail(f"{style}/map: {room} px between the chosen device and the box's end")
+        if style == "Fiber":
+            said = []; orig = Ink.rect
+
+            def rect(self, r, fill=None, line=None, *a, **kw):
+                if line and r.height() and abs(r.width() / r.height() - 68 / 32) < .02 and r.width() < 120:
+                    said.append(QtGui.QColor(line).name())
+                return orig(self, r, fill, line, *a, **kw)
+            Ink.rect = rect
+            try:
+                v.canvas.grab()
+            finally:
+                Ink.rect = orig
+            red = QtGui.QColor(qa.load_style_engine().palette("Fiber", True)["danger"]).name()
+            if len(set(said) - {red}) != 1:
+                fail(f"Fiber/map: device boxes in {sorted(set(said))}")
+        if style == "Blueprint":
+            said = []; orig = Ink.tx
+
+            def tx(self, x, y, s_, *a, **kw):
+                said.append(str(s_)); return orig(self, x, y, s_, *a, **kw)
+            Ink.tx = tx
+            try:
+                v.canvas.grab()
+            finally:
+                Ink.tx = orig
+            if qa.T("Thicker line = more data") not in said:
+                fail("Blueprint/map: nothing says what a thicker line means")
+
+
+V6_CHECKS = [v6_root_buttons, v6_alerts_row, v6_health_before_start, v6_alerts_form, v6_one_check, v6_every_card, v6_health_whole, v6_map_form]
 
 
 def v6_checks(win):

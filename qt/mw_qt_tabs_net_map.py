@@ -124,8 +124,7 @@ def ring_place(nodes, W, H, cx=None, cy=None, k=.42):
 def kcol(ink, kind):
     if not LIVE[0]:
         return ink.t["muted"]                              # after Stop a device's colour would read as "online now"
-    ks = ink.e.kind_set(ink.style, ink.dark); g = GROUPS.get(kind, "other")
-    return {"phone": ks["device"], "computer": ks["device"], "tv": ks["other"] or ks["device"], "printer": ks["lookup"], "camera": ks["secure"], "iot": ks["other"] or ks["lookup"], "storage": ks["device"], "other": ks["other"] or ks["lookup"]}.get(g, ks["device"])
+    return ink.e.kind_set(ink.style, ink.dark)["device"]      # one colour: the glyph tells the kind, and purple means "lookup" elsewhere (dvz-B-R6-04)
 
 
 def zoom(W, H):
@@ -321,6 +320,7 @@ class Signal(M):
 
 # ------------------------------------------------------------------ Atlas: a plate with graticule, contours, compass, scale bar
 class Atlas(M):
+    low = 270      # fits a 880x560 window: a topology is read whole (sizes-R6-05)
     def place(self, nodes, W, H):
         return ring_place(nodes, W, H - 40, W / 2, (H - 40) / 2)      # the caption's row at the foot stays free
 
@@ -471,7 +471,8 @@ class Fiber(M):
         sel_ring(ink, x, y, 20 * k, sel)
         lab(ink, n, x + 34 * k + 8, y - 15 * k, "l", round(12 * k), None, None, 190 * k)
         if n["w"]:
-            ptx(ink, x + 34 * k + 8, y + 2 * k, ink.e.fmt_size(n["w"]), round(12 * k), t["muted"])
+            ptx(ink, x + 34 * k + 8, y + (4 if n["alert"] else 2) * k,      # clear of the alerted box's edge (dvz-B-R6-07)
+                 ink.e.fmt_size(n["w"]), round(12 * k), t["muted"])
 
     def fg(self, ink, W, H, r):                                     # the key: what a cable's width means (dvz-B-R3-02)
         ink.tx(20, H - 30, T("Thicker line = more data"), 12, ink.t["muted"])
@@ -557,6 +558,8 @@ class Blueprint(M):
             ink.tx(x0 + 242, y0 + 30 + k * 20, ink.e.fmt_size(n["w"]) if n["w"] else "-", 12, c, False, "mono", align="r", w=64, num=True)
         ink.rect(QRectF(W - 276, H - 62, 250, 36), None, t["text"], 1.2)
         ink.tx(W - 268, H - 58, T("Map of your network"), 12, t["text"], True, w=236); ink.tx(W - 268, H - 42, T("Scale: not to scale"), 12, t["muted"], False, w=236)
+        kx = 30 + ink.tw("?  " + T("How to read this map"), 12, True) + 42      # beside the "?" button: what the weights say (dvz-B-R6-05)
+        ink.tx(kx, H - 32, T("Thicker line = more data"), 12, t["muted"], False, w=max(60, W - 290 - kx))
 
 
 # ------------------------------------------------------------------ Studio: a patch bay
@@ -891,8 +894,12 @@ class Phosphor(M):
     def router(self, ink, r):
         t = ink.t; ink.p.setPen(ink.e.pen(t["accent"], 2)); ink.p.drawRect(QRectF(r[0] - 8, r[1] - 8, 16, 16))
         word_ = T("Router") if self.beg else T("Router").upper()
-        ink.rect(QRectF(r[0] + 11, r[1] + 7, ink.tw(word_, 12, True, "mono") + 6, ink.lh(12, "mono") + 2), t["bg"])      # a link never runs through the word
-        ink.tx(r[0] + 14, r[1] + 8, word_, 12, t["accent"], True, "mono")
+        w, h = ink.tw(word_, 12, True, "mono") + 6, ink.lh(12, "mono") + 2
+        spots = [(r[0] + 11, r[1] + 7), (r[0] - 11 - w, r[1] + 7), (r[0] + 11, r[1] - 7 - h), (r[0] - 11 - w, r[1] - 7 - h), (r[0] - w / 2, r[1] + 12)]
+        at = next((q for q in (QRectF(x, y, w, h) for x, y in spots)      # no device's cross stands on the word
+                   if not any(q.intersects(QRectF(n["x"] - 8, n["y"] - 8, 16, 16)) for n in self.nodes)), QRectF(*spots[0], w, h))
+        ink.rect(at, t["bg"])      # a link never runs through the word
+        ink.tx(at.x() + 3, at.y() + 1, word_, 12, t["accent"], True, "mono")
 
     def fg(self, ink, W, H, r):                               # the key: what a line and a box mean
         t = ink.t

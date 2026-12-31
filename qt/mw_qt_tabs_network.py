@@ -152,10 +152,10 @@ class MapView(QtTab):
         self.topo.setObjectName("segFirst"); self.conn.setObjectName("segLast")
         fl.addWidget(self.topo); fl.addWidget(self.conn)
         self.dev = QtWidgets.QComboBox(); self.dev.setAccessibleName(T("Show one device"))
-        self.dev.setSizeAdjustPolicy(QtWidgets.QComboBox.AdjustToContents)      # the longest choice whole, in any language
         self.dev.addItem(T("All devices"), "All devices"); self._choices = ["All devices"]
         self.dev.currentIndexChanged.connect(self.relayout)
-        fl.addWidget(qa.field(T("Device:"), self.dev))
+        self.devf = qa.field(T("Device:"), self.dev)
+        fl.addWidget(self.devf)
         self.off = base.bars().Toggle(T("Show offline devices"), T("offline devices")); self.off.toggled.connect(self.relayout)
         fl.addWidget(self.off)
         # the four classic-only commands live in one "View" menu: shown, explained, not live yet
@@ -175,6 +175,16 @@ class MapView(QtTab):
         lay.addWidget(self.empty, 1); self.empty.hide()
         self._sig = None
 
+    def _fit_dev(self, *_a):
+        """As wide as the chosen words, so the arrow stays by them (uxp-C-R6-01); the open list keeps the longest whole."""
+        d = self.dev; d.ensurePolished(); fm = d.fontMetrics()
+        d.view().setMinimumWidth(max(fm.horizontalAdvance(d.itemText(i)) for i in range(d.count())) + 32)
+        d.setSizeAdjustPolicy(QtWidgets.QComboBox.AdjustToMinimumContentsLengthWithIcon)
+        d.setMaximumWidth(16777215); d.setMinimumContentsLength(1)
+        d.setFixedWidth(max(120, fm.horizontalAdvance(d.currentText()) + 56))
+        self.devf.setMaximumWidth(16777215); self.devf.ensurePolished()
+        self.devf.setMaximumWidth(self.devf.sizeHint().width())
+
     def _shim(self):
         mw = qa.mw
         sh = types.SimpleNamespace(KIND_ORDER=mw.MapTab.KIND_ORDER, _ui_scale=lambda: 1.0,
@@ -193,6 +203,7 @@ class MapView(QtTab):
                 self.dev.addItem(T(c) if c == "All devices" else c, c)
             self.dev.setCurrentIndex(max(0, self.dev.findData(cur))); self.dev.blockSignals(False)
             self._choices = ch
+        self._fit_dev()
         key = mw.BaseTab.device_key_from_choice(sh, self.dev.currentData())
         devs = [d for d in m.registry.by_key.values()
                 if (not d.live) or d.state in (mw.STATE_ACTIVE, mw.STATE_IDLE) or
