@@ -5087,18 +5087,16 @@ def v2_empty_words(win):
     """fed-C-R6-02 / -04: Legacy's empty title stands over its sentence (bigger, bold); no look leaves a word or two on a
     second line of that sentence."""
     was = win.data_mode
-    for style, theme, *ux in LOOKS:
-        if style not in ("Root", "Phosphor", ""):
-            continue
+    for lang, (style, theme, *ux) in [(g, x) for g in u3_langs(win) for x in LOOKS]:
         n4_look(win, style, theme, ux)
         for w, h in ((1024, 700), (1440, 900)):
             win.resize(w, h); win.stop_capture(); pump(150)
-            for name in ("devices", "map", "alerts", "feed", "websites", "security"):
+            for name in ("devices", "map", "alerts", "feed", "websites", "security", "packets"):
                 win.goto("dash"); pump(30); win.goto(name); pump(250)
                 for e in win.findChildren(qa.EmptyState):
                     if not e.isVisible():
                         continue
-                    tag = f"{style or 'Legacy'}/{theme}/{w}x{h}/{name}"
+                    tag = f"{style or 'Legacy'}/{theme}/{lang}/{w}x{h}/{name}"
                     t, b = e.title, e.body
                     if not style and (t.fontInfo().pixelSize() <= b.fontInfo().pixelSize() or not t.fontInfo().bold()):
                         fail(f"{tag}: the empty state's title ({t.fontInfo().pixelSize()} px) does not stand over its sentence")
@@ -5141,6 +5139,19 @@ def v2_axis_one_unit(win):
         units = {re.sub(r"[-\d ]+", " ", lab).strip() for _x, lab in ticks if lab != "now"}
         if len(units) > 1 or any(":" in lab for _x, lab in ticks):
             fail(f"a {span} s axis mixes its units: {[t[1] for t in ticks]}")
+
+
+def v2_status_idle_whole(win):
+    """lang-R6-01: before Start the status bar's sentence is never cut: whole, or its shorter whole form."""
+    for lang in u3_langs(win):
+        for style, theme, *ux in LOOKS:
+            n4_look(win, style, theme, ux)
+            win.resize(1024, 700); win.stop_capture(); win.goto("packets"); pump(300)
+            lab = win.status_text
+            if lab.isVisible() and lab.elided().endswith("\u2026"):
+                fail(f"{style or 'Legacy'}/{lang}/1024: the status bar says {lab.elided()!r}")
+    n4_look(win, "Sleek", "Light", [])
+    win.toggle_demo(); pump(500)
 
 
 def v2_tk_empty_chart(win):
@@ -5193,7 +5204,7 @@ def v2_tk_no_cream_bevel(win):
         root.destroy()
 
 
-V2_CHECKS = (v2_head_wrap, v2_legacy_busiest, v2_empty_words, v2_hex_hint, v2_axis_one_unit, v2_tk_empty_chart, v2_demo_said_once, v2_tk_no_cream_bevel)
+V2_CHECKS = (v2_head_wrap, v2_legacy_busiest, v2_empty_words, v2_hex_hint, v2_axis_one_unit, v2_tk_empty_chart, v2_demo_said_once, v2_tk_no_cream_bevel, v2_status_idle_whole)
 
 
 def v2_checks(win):

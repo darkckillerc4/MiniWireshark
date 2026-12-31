@@ -33416,6 +33416,7 @@ Display filter: ¦ Filtre d'affichage : ¦ Filtro de visualización:
 Events per ¦ Événements par ¦ Eventos por
 Explain ¦ Expliquer ¦ Explicar
 Follow new packets ¦ Suivre les nouveaux paquets ¦ Seguir los paquetes nuevos
+Another card: pick it above. ¦ Autre carte : choisissez-la en haut. ¦ Otra tarjeta: elíjala arriba.
 Click Start watching to see your network live. To use another card, pick it above. ¦ Cliquez sur Commencer à observer pour voir votre réseau en direct. Pour utiliser une autre carte, choisissez-la ci-dessus. ¦ Haga clic en Empezar a observar para ver su red en directo. Para usar otra tarjeta, elíjala arriba.
 Greyed buttons open in the classic window for now. ¦ Les boutons grisés s'ouvrent pour l'instant dans la fenêtre classique. ¦ Por ahora, los botones en gris se abren en la ventana clásica.
 In the classic window for now (Settings → Appearance → Window engine: Tk). ¦ Dans la fenêtre classique pour l'instant (Paramètres → Apparence → Moteur de fenêtre : Tk). ¦ En la ventana clásica por ahora (Ajustes → Apariencia → Motor de ventana: Tk).

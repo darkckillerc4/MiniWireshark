@@ -882,6 +882,21 @@ class EmptyState(QtWidgets.QWidget):
     def first_focus(self):
         return self.button if self.button.isVisible() else None
 
+    @staticmethod
+    def _widow(label, width):
+        """At this width the label's last line holds only a word or two."""
+        lay = QtGui.QTextLayout(label.text(), label.font())
+        lay.beginLayout()
+        last, n = "", 0
+        while True:
+            line = lay.createLine()
+            if not line.isValid():
+                break
+            line.setLineWidth(width)
+            last, n = label.text()[line.textStart():line.textStart() + line.textLength()], n + 1
+        lay.endLayout()
+        return n > 1 and len(last.split()) <= 2
+
     def _size_art(self):
         """Room for the style's picture above the words; none when the
         view is too short for both."""
@@ -890,7 +905,12 @@ class EmptyState(QtWidgets.QWidget):
         for w in (self.title, self.body):      # a wrapped label centred by its own size hint is narrow, and its lines were cut
             w.setMinimumSize(0, 0); w.setMaximumSize(16777215, 16777215)      # heightForWidth never answers under the minimum: an old height stuck
             w.ensurePolished()
-            w.setFixedSize(wide, max(0, w.heightForWidth(wide)))
+            width = wide
+            while width > wide * 2 // 3 and self._widow(w, width):      # balanced: never a word or two on a line of their own
+                width -= 16
+            if self._widow(w, width):
+                width = wide
+            w.setFixedSize(width, max(0, w.heightForWidth(width)))
         eng = load_style_engine()
         high = getattr(eng, "empty_art_height", None) if eng else None
         if high is None:
@@ -4071,6 +4091,8 @@ class Window(QtWidgets.QMainWindow):
         want = stopped if self.last_reading_age() is not None else ready
         if cur in ("", picking, plain, stopped) and cur != want:
             self.status_text.setText(want)
+        if self.status_text.text() == picking:      # lang-R6-01: too long for a mono bar at 1024: the second half, whole
+            self.status_text.alt = T("Another card: pick it above.")
 
     @gated
     def _badges(self):
