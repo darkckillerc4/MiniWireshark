@@ -2874,7 +2874,36 @@ def v3_mail_sentence(win):
                 fail(f"{tag}: one line of {t.viewport().width()} px cannot hold the names and {longest} px of sentence")
 
 
-V3_CHECKS = [v3_packet_rows, v3_heads_clear, v3_packet_cols, v3_field_names, v3_mail_sentence]
+def v3_time_words(win):
+    """usr-adv-R6-03: the list's seconds since the capture began are headed with a duration word, never the clock's."""
+    import mw_qt_tabs_tools_skin as S
+    if mw.CURRENT_LOCALE == "en":
+        return
+    real, said = S.tx, []
+
+    def tx(c, p, x, y, text, *a, **k):
+        said.append(str(text))
+        return real(c, p, x, y, text, *a, **k)
+    for style, theme in (("Signal / Voltage", "Light"), ("Sleek", "Light"), ("Swiss", "Light"), ("Root", "Dark"), ("Fiber", "Dark")):
+        v3_look(win, style, theme)
+        win.resize(1440, 900); win.goto("packets"); pump(600)
+        v = win.tabs["packets"]
+        v.follow.setChecked(False); v.table.selectRow(max(0, v.model_.rowCount() - 4)); pump(400)
+        del said[:]
+        S.tx = tx
+        try:
+            for w in (v, v.ticket, v.summary, v.type_head):
+                w.repaint()
+            win.grab()
+        finally:
+            S.tx = real
+        said.append(str(v.model_.headerData(1, QtCore.Qt.Horizontal)))
+        bad = [x for x in said if re.match(r"(heure|hora)\b", x, re.I)]
+        if bad and v.ctx.time_zero():
+            fail(f"{style}/packets/{mw.CURRENT_LOCALE}: seconds are headed {sorted(set(bad))}")
+
+
+V3_CHECKS = [v3_packet_rows, v3_heads_clear, v3_packet_cols, v3_field_names, v3_mail_sentence, v3_time_words]
 
 
 def v3_checks(win):

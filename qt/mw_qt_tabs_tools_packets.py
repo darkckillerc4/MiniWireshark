@@ -194,7 +194,7 @@ class Summary(QtWidgets.QWidget):
         else:
             tx(c, p, 4, 52, arrow_text(v, d), c.f(16, True), t["text"], W - 8)
         t_ = v.time_text(d)                                     # with units, as the list beside it has (usr-adv-R4-07)
-        tx(c, p, 4, y, "%s %s %s  ·  %s %s" % (T("Length"), d["length"], byte_unit(), T("Time"), t_ if ":" in t_ else t_ + " s"),
+        tx(c, p, 4, y, "%s %s %s  ·  %s %s" % (T("Length"), d["length"], byte_unit(), v.time_word(), t_ if ":" in t_ else t_ + " s"),
            c.nf(13), t["muted"], W - 8)
         p.end()
 
@@ -319,7 +319,7 @@ class Ticket(QtWidgets.QWidget):
             tx(c, p, 16, y + 20, str(val), c.mono(14, True), ink, W - 44)
             y += 50
         e.hline(p, 16, W - 24, y - 8, mu, 1, .6, dash=[3, 3])
-        tx(c, p, 16, y + 12, T("Time").upper(), c.mono(12, True), mu)
+        tx(c, p, 16, y + 12, v.time_word().upper(), c.mono(12, True), mu)
         tx(c, p, W - 28, y + 12, v.time_text(d) + (" s" if v.ctx.time_zero() else ""), c.mono(14, True), ink, 160, "r")
         p.end()
 
@@ -605,7 +605,7 @@ class TypeHead(QtWidgets.QWidget):
             tx(c, p, x1 - 12, y, T("This computer or sender"), f, mu, x1 - 84 - 24, "r")
             tx(c, p, x1 + 14, y, T("What was said, and which way"), f, mu, x2 - x1 - 28 - LANE_FIGS)
             tx(c, p, x2 - 14 - LANE_TIME, y, T("Length"), f, mu, LANE_FIGS - LANE_TIME, "r")
-            tx(c, p, x2 - 14, y, T("Time"), f, mu, LANE_TIME - 8, "r")
+            tx(c, p, x2 - 14, y, v.time_head(), f, mu, LANE_TIME - 8, "r")
             tx(c, p, x2 + 12, y, T("Other device or receiver"), f, mu, rw - 12)
             c.eng.hline(p, 0, W, self.height() - .5, t["border"], 1)
             p.end()
@@ -615,7 +615,7 @@ class TypeHead(QtWidgets.QWidget):
             w = W - 8
             x2 = 8 + 132 + min(w * .36, 360) + 10
             tx(c, p, 52, y, T("No."), f, mu, 46, "r")
-            tx(c, p, 64, y, T("Time") + (" (s)" if v.ctx.time_zero() else ""), f, mu, 76)
+            tx(c, p, 64, y, v.time_head(), f, mu, 76)
             tx(c, p, 140, y, T("From > to"), f, mu, 120)
             tx(c, p, x2, y, T("Protocol"), f, mu, 76)          # "Protocol" read "Protoc..." at 56
             tx(c, p, x2 + 124, y, T("Bytes"), f, mu, 54, "r")
@@ -624,7 +624,7 @@ class TypeHead(QtWidgets.QWidget):
             p.end()
             return
         tx(c, p, 70, y, T("No."), f, mu, 66, "r")
-        tm = T("Time") + (" (s)" if v.ctx.time_zero() else "")
+        tm = v.time_head()
         if type_compact(v):        # Advanced: one line per packet, a column each, so a screenful of packets can be scanned
             x0, w1, xm, wm, xl, xt = type_geo(W, v)
             tx(c, p, x0, y, T("From \u2192 to"), f, mu, w1)

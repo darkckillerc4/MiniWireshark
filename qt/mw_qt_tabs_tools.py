@@ -1441,8 +1441,8 @@ class PacketModel(QtCore.QAbstractTableModel):
         if orient != Qt.Horizontal:
             return None
         if role == Qt.DisplayRole:
-            if s == 1 and self.view.ctx.time_zero():
-                return T("Time") + " (s)"
+            if s == 1:
+                return self.view.time_head()
             if s == 2 and self.merged:
                 return T("From \u2192 to")
             return T(self.COLS[s])
@@ -1909,6 +1909,13 @@ class PacketsView(QtTab):
         if ip:
             return self.ctl.model.cache.get(ip) or ip
         return mac or ""
+
+    def time_head(self):
+        """Seconds since the capture began are not a clock time: "Hora (s)" read "hour (seconds)" (usr-adv-R6-03)."""
+        return T("Time (s)") if self.ctx.time_zero() else T("Time")
+
+    def time_word(self):
+        return T("Elapsed time") if self.ctx.time_zero() else T("Time")
 
     def time_text(self, d):
         t0 = self.ctx.time_zero()
