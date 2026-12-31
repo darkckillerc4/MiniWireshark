@@ -5154,6 +5154,18 @@ def v2_status_idle_whole(win):
     win.toggle_demo(); pump(500)
 
 
+def v2_beginner_feed(win):
+    """usr-beg-R6-01: a Beginner's Happening row is a sentence with a verb: no server banner, no brackets inside brackets."""
+    for lang in u3_langs(win):
+        for did in ("\U0001f517 Remote terminal (SSH) connection starting: SSH-2.0-OpenSSH_9.6", "File transfer (FTP, not encrypted)",
+                    "\U0001f517 connecting to chat.example (File transfer (FTP))"):
+            got = mw.plain_event_text(mw.translate_event(mw.beginner_plain(did)))
+            depth = re.search(r"\([^()]*\(", got)
+            if "OpenSSH" in got or depth or re.search(r"File transfer|Remote terminal", got) \
+                    or (lang != "en" and re.search(r"\b(started|used|connecting)\b", got)):
+                fail(f"beginner feed/{lang}: {got!r}")
+
+
 def v2_tk_empty_chart(win):
     """dvz-C-R6-07: the classic window's chart with nothing measured draws its words and no invented scale."""
     root = mw.tk.Tk()
@@ -5204,7 +5216,7 @@ def v2_tk_no_cream_bevel(win):
         root.destroy()
 
 
-V2_CHECKS = (v2_head_wrap, v2_legacy_busiest, v2_empty_words, v2_hex_hint, v2_axis_one_unit, v2_tk_empty_chart, v2_demo_said_once, v2_tk_no_cream_bevel, v2_status_idle_whole)
+V2_CHECKS = (v2_head_wrap, v2_legacy_busiest, v2_empty_words, v2_hex_hint, v2_axis_one_unit, v2_tk_empty_chart, v2_demo_said_once, v2_tk_no_cream_bevel, v2_status_idle_whole, v2_beginner_feed)
 
 
 def v2_checks(win):

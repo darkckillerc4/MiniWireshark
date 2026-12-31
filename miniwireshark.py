@@ -35702,6 +35702,11 @@ checked the time (NTP request) ¦ a mis son horloge à l'heure (requête NTP) ¦
 checked the time (NTP reply) ¦ a mis son horloge à l'heure (réponse NTP) ¦ consultó la hora (respuesta NTP)
 checked the time (NTP message) ¦ a mis son horloge à l'heure (message NTP) ¦ consultó la hora (mensaje NTP)
 File transfer (FTP, not encrypted) ¦ Transfert de fichiers (FTP, non chiffré) ¦ Transferencia de archivos (FTP, sin cifrar)
+started a remote control (SSH) connection ¦ a lancé une connexion de contrôle à distance (SSH) ¦ inició una conexión de control remoto (SSH)
+used unencrypted file transfer (FTP) ¦ a utilisé un transfert de fichiers non chiffré (FTP) ¦ usó una transferencia de archivos sin cifrar (FTP)
+used an unencrypted remote terminal (Telnet) ¦ a utilisé un terminal à distance non chiffré (Telnet) ¦ usó un terminal remoto sin cifrar (Telnet)
+used Windows file sharing (SMB) ¦ a utilisé le partage de fichiers Windows (SMB) ¦ usó el uso compartido de archivos de Windows (SMB)
+used remote desktop (RDP) ¦ a utilisé le bureau à distance (RDP) ¦ usó el escritorio remoto (RDP)
 Remote terminal (Telnet, not encrypted) ¦ Terminal à distance (Telnet, non chiffré) ¦ Terminal remoto (Telnet, sin cifrar)
 Smart home messaging (MQTT, not encrypted) ¦ Messagerie de maison connectée (MQTT, non chiffrée) ¦ Mensajería del hogar conectado (MQTT, sin cifrar)
 Checking email (IMAP, not encrypted) ¦ Relève du courrier (IMAP, non chiffré) ¦ Consulta del correo (IMAP, sin cifrar)
@@ -39218,6 +39223,9 @@ def timeline_text(model, e):
 _JARGON_PAREN = re.compile(
     r"\s*[(\[][^()\[\]]*\b(?:HTTP/3|QUIC|mDNS|SSDP|LLDP|CDP|DHCP|ARP|"
     r"SNI|TLS)\b[^()\[\]]*[)\]]", re.I)
+_PLAIN_SERVICE = re.compile(
+    r"((?:connecting to|se connecte à|se conecta con) \S+) "
+    r"\(([^()]+?)(?: \([^()]*\))?\)")
 _PLAIN_LEASE = (
     (re.compile(r"\A(.+) got address (\S+) from DHCP\Z"),
      r"\1 was given the network address \2"),
@@ -39237,6 +39245,9 @@ def plain_event_text(text):
     if not isinstance(text, str):
         return text
     out = _JARGON_PAREN.sub("", text)
+    out = _PLAIN_SERVICE.sub(          # "(File transfer (FTP))" -> "(file transfer)"
+        lambda m: m.group(1) + " (" + m.group(2)[:1].lower() +
+        m.group(2)[1:] + ")", out)
     for rx, say in _PLAIN_LEASE:           # M-146: "got address X from DHCP"
         out = rx.sub(say, out)
     out = re.sub(r"\s{2,}", " ", re.sub(r"\s+([,.;:])", r"\1", out)).strip()
@@ -39301,6 +39312,15 @@ def translate_event(text):
 # naming the protocol (ARP, QUIC, MAC). English in, English out; the
 # result goes through translate_event like any feed line.
 BEGINNER_PLAIN = [
+    # usr-beg-R6-01: a verb like every row around it, never a server banner
+    (r"Remote terminal \(SSH\) connection starting: .+",
+     r"started a remote control (SSH) connection"),
+    (r"File transfer \(FTP, not encrypted\)",
+     r"used unencrypted file transfer (FTP)"),
+    (r"Remote terminal \(Telnet, not encrypted\)",
+     r"used an unencrypted remote terminal (Telnet)"),
+    (r"Windows file sharing \(SMB\)", r"used Windows file sharing (SMB)"),
+    (r"Remote desktop \(RDP\)", r"used remote desktop (RDP)"),
     # M-205: the same three, as a feed line says them (a verb first)
     (r"said (\S+) is at (?:[0-9a-fA-F]{2}:){5}[0-9a-fA-F]{2}(?: \(IPv6\))?",
      r"said which device it is"),
