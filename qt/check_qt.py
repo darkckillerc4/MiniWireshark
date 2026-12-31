@@ -5174,7 +5174,26 @@ def v2_demo_said_once(win):
             fail(f"classic demo banner/{lang}: {said!r}")
 
 
-V2_CHECKS = (v2_head_wrap, v2_legacy_busiest, v2_empty_words, v2_hex_hint, v2_axis_one_unit, v2_tk_empty_chart, v2_demo_said_once)
+def v2_tk_no_cream_bevel(win):
+    """hal-C-R6-03: in the dark classic window no ttk box is edged with clam's cream bevel."""
+    root = mw.tk.Tk()
+    try:
+        root.withdraw()
+        st = mw.ttk.Style(root); st.theme_use("clam")
+        app = mw.MiniWireshark.__new__(mw.MiniWireshark)
+        app.root, app._modern_restore_layouts, app._restyle_check = root, lambda: None, lambda: None
+        app._restyle_ttk(True)
+        for w in ("TButton", "TMenubutton", "TEntry", "TCombobox", "TNotebook", "Treeview"):
+            for part in ("bordercolor", "lightcolor", "darkcolor"):
+                c = str(st.lookup(w, part))
+                r, g, b = (x / 65535 for x in root.winfo_rgb(c)) if c else (1, 1, 1)
+                if .2126 * r + .7152 * g + .0722 * b > .5:
+                    fail(f"Tk dark: {w} {part} is {c or 'the toolkit default'}")
+    finally:
+        root.destroy()
+
+
+V2_CHECKS = (v2_head_wrap, v2_legacy_busiest, v2_empty_words, v2_hex_hint, v2_axis_one_unit, v2_tk_empty_chart, v2_demo_said_once, v2_tk_no_cream_bevel)
 
 
 def v2_checks(win):

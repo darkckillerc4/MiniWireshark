@@ -66701,6 +66701,16 @@ proc ::mw_retheme {w map fgnew deffg} {
         style.map("Treeview.Heading",
                   background=[("active", bg)], foreground=[("active", fg)])
         style.configure("TMenubutton", background=bg, foreground=fg)
+        # hal-C-R6-03: clam draws every box with a cream bevel (#eeebe7 /
+        # #dcdad5) of its own; on a dark ground it was the brightest line
+        # on screen and a disabled Stop looked as live as the rest
+        for w in ("TButton", "TMenubutton", "TEntry", "TCombobox",
+                  "TSpinbox", "TNotebook", "TNotebook.Tab", "Treeview",
+                  "Treeview.Heading", "TLabelframe", "Accent.TButton"):
+            edge = THEMES[pal]["border"] if dark else "#9e9a91"
+            style.configure(w, bordercolor=edge,
+                            lightcolor=bg if dark else "#eeebe7",
+                            darkcolor=bg if dark else "#cfcdc8")
         self._check_colours = (field, "#000000" if hc and not dark else (
             "#ffffff" if hc else ("#8a93a3" if dark else "#6b7280")),
             fg if hc else focus, "#7a808c" if dark else "#a0a4ab")
