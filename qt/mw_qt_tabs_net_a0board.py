@@ -251,7 +251,7 @@ class Board(QtWidgets.QAbstractScrollArea):
                 hh = max(h for _r, _e, h in line)
                 for i, (_r, e, _h) in enumerate(line):
                     in_ = sk.indent if e.get("member") else 0      # nesting is shown by position
-                cells.append((QRectF(x0 + i * (cw + sk.gap) + in_, y, cw - in_, hh), e))
+                    cells.append((QRectF(x0 + i * (cw + sk.gap) + in_, y, cw - in_, hh), e))
                 y += hh + sk.gap
                 line = []
         for e in self.entries:

@@ -403,7 +403,7 @@ class HealthView(QtTab):
             if bad:                                  # what needs a look comes first, its name right beside it (not after "not checked")
                 names = [T(labels[r[0]]) for r in rows if r[1] in ("danger", "warning")][:2]
                 detail = qa.labelled(own, ", ".join(names)) + " \u00b7 " + " \u00b7 ".join(counts)
-                level = st.level if st.level in ("warn", "danger") else "warn"
+                level = "danger" if cnt["danger"] else "warn"      # the worst level it counts (dvz-A-R6-05)
                 if st.n_alert:
                     detail += ". " + (T("1 more thing is on the Alerts page") if st.n_alert == 1 else T("%d more things are on the Alerts page") % st.n_alert)
             elif st.n_alert:                         # the open items are alerts, not health checks

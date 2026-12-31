@@ -9768,15 +9768,18 @@ def v6_one_check(win):
             fail(f"one health check is wanted here: {st.n_health} checks, {st.n_alert} alerts")
             return
         v._sig = None; v.rebuild(); pump(300)
-        said = []; orig = Ink.tx
+        said = []; orig, orig_para = Ink.tx, Ink.para
 
         def tx(self, x, y, s_, *a, **kw):
             said.append(str(s_)); return orig(self, x, y, s_, *a, **kw)
-        Ink.tx = tx
+
+        def para(self, x, y, s_, *a, **kw):
+            said.append(str(s_)); return orig_para(self, x, y, s_, *a, **kw)
+        Ink.tx, Ink.para = tx, para
         try:
             v.list.viewport().grab()
         finally:
-            Ink.tx = orig
+            Ink.tx, Ink.para = orig, orig_para
         if "1" not in said or not any(qa.T("Thing to check") in x for x in said):
             fail(f"Swiss/alerts: one health check and no numeral over its words: {said[:6]}")
         al.clear(); v.rebuild(); pump(300)       # no forced redraw: the empty page follows the health check by itself
@@ -9787,7 +9790,27 @@ def v6_one_check(win):
         al.clear(); al.update(was); v._sig = None; v.rebuild()
 
 
-V6_CHECKS = [v6_root_buttons, v6_alerts_row, v6_health_before_start, v6_alerts_form, v6_one_check]
+def v6_every_card(win):
+    """Every check of a Health grid has its own cell, and the head's mark takes the worst level on the page (dvz-A-R6-05)."""
+    for style, theme, *ux in LOOKS:
+        n4_look(win, style, theme, ux)
+        win.resize(1440, 900); said = {}; orig = win.set_head
+        win.set_head = lambda key, title, msg="", level=None, *a: (said.__setitem__(key, level), orig(key, title, msg, level, *a))[1]
+        try:
+            win.goto("dash"); pump(60); win.goto("health"); pump(500)
+            v = win.tabs["health"]; v._sig = None; v.refresh(); pump(200)
+        finally:
+            del win.set_head
+        lst = v.list
+        rows = [e["key"] for e in lst.entries if e["kind"] == "row"]
+        lost = set(rows) - {e["key"] for _r, e in lst.cells}
+        if lost:
+            fail(f"{style or 'Legacy'}/health: checks with no cell: {sorted(lost)}")
+        if any(e.get("sev") == "danger" for e in lst.entries if e["kind"] == "row") and said.get("health") != "danger":
+            fail(f"{style or 'Legacy'}/health: a \"Check this\" card under a head marked {said.get('health')!r}")
+
+
+V6_CHECKS = [v6_root_buttons, v6_alerts_row, v6_health_before_start, v6_alerts_form, v6_one_check, v6_every_card]
 
 
 def v6_checks(win):
