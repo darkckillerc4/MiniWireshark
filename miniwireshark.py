@@ -31187,6 +31187,10 @@ def _zero_free_pages(con):
         LOG.warning("history free pages not overwritten: %s", e)
 
 
+class _BackupDropped(Exception):
+    """The nightly copy of a history that is being deleted."""
+
+
 class Store:
     """Durable, optional history in one SQLite file (WAL mode).
 
@@ -31388,14 +31392,25 @@ class Store:
             age = 1e9
         if age < 20 * 3600:
             return
+
+        def step(_status, _left, _total):
+            # V6 CI (Windows): "Delete ALL history" waited in the queue
+            # until the whole old file was copied (11 s on a slow disk),
+            # only to delete that copy with the rest
+            if self._clearing:
+                raise _BackupDropped("the history is being deleted")
         try:
             tmp = _tmp_name(bak)       # round 6: swept if cut short
             dst = sqlite3.connect(tmp)
             try:
-                con.backup(dst)
+                con.backup(dst, pages=512, progress=step)
             finally:
                 dst.close()
             os.replace(tmp, bak)
+        except _BackupDropped:
+            for f in (tmp, tmp + "-journal"):
+                with contextlib.suppress(OSError):
+                    os.remove(f)
         except (sqlite3.Error, OSError) as e:
             LOG.info("history backup skipped: %s", e)
 
@@ -31667,8 +31682,12 @@ class Store:
                         "ended < ?", (cutoff,))
         return self.submit(job)
 
+    _clearing = False           # a whole clear waits: drop the backup
+
     def clear(self, device_key=None):
         def job(con):
+            if not device_key:
+                self._clearing = False
             if device_key:
                 for t, col in (("devices", "key"), ("presence", "device_key"),
                                ("traffic", "device_key"),
@@ -31724,7 +31743,13 @@ class Store:
                 with contextlib.suppress(sqlite3.Error):
                     con.execute("PRAGMA wal_checkpoint(TRUNCATE)")
                 self.remove_copies()
-        return self.submit(job)
+        if device_key:
+            return self.submit(job)
+        self._clearing = True
+        done = self.submit(job)
+        if not done:                    # the queue is full: nothing waits
+            self._clearing = False
+        return done
 
     def remove_copies(self):
         """Delete every copy of the history next to the live file."""
@@ -104127,6 +104152,42 @@ def t_s14_long_history(ctx):
 
 
 @self_test()
+def t_v6_ci_clear_drops_the_backup(ctx):
+    """V6 CI (Windows): "Delete ALL history" pressed while the nightly
+    backup is being made no longer waits for the whole copy of what is
+    being deleted (the clear took 6 to 11 s on a slow disk), and leaves
+    no part of that copy."""
+    path = ctx.path("clear_backup.sqlite3")
+    s14_history_db(path)
+    size = os.path.getsize(path)
+    assert size > 20 * 1024 * 1024, size
+    seen = []
+    con = sqlite3.connect(path)
+    try:
+        class Slow:                 # the first step, then the clear comes
+            def backup(self, dst, pages, progress):
+                def step(status, left, total):
+                    seen.append(left)
+                    owner._clearing = True
+                    progress(status, left, total)
+                con.backup(dst, pages=pages, progress=step)
+        owner = types.SimpleNamespace(path=path, _clearing=False)
+        Store._backup_if_due(owner, Slow())
+    finally:
+        con.close()
+    assert len(seen) == 1 and seen[0] > 0, seen
+    assert not [f for f in os.listdir(os.path.dirname(path))
+                if f.startswith("clear_backup.sqlite3.bak")]
+    st = Store(path, session_id=10 ** 6)
+    try:
+        st.clear()
+        assert st.flush_now(30) and not st._clearing
+        assert st.query("SELECT COUNT(*) FROM observations")[0][0] == 0
+    finally:
+        st.stop(5)
+
+
+@self_test()
 def t_534_ci_clear_all_writes_little(ctx):
     """5.3.4 CI (Windows): "Delete ALL history" no longer writes zeros
     over every freed page before VACUUM drops them (2.7 s on a Windows
@@ -118971,11 +119032,12 @@ def t_r4_stale_temp_files_swept(ctx):
     import sqlite3
 
     class CutShort:
-        def backup(self, dst):
+        def backup(self, dst, **_kw):
             dst.execute("CREATE TABLE t(x)")
             raise sqlite3.Error("cut short")
     hist = os.path.join(d2, "history.sqlite3")
-    Store._backup_if_due(types.SimpleNamespace(path=hist), CutShort())
+    Store._backup_if_due(types.SimpleNamespace(path=hist, _clearing=False),
+                         CutShort())
     left = [f_ for f_ in os.listdir(d2) if f_.startswith("history")]
     assert len(left) == 1 and _STALE_TMP_RE.search(left[0]) and \
         _STALE_TMP_RE.search(left[0]).group(1) == str(os.getpid()), left
