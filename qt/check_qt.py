@@ -2844,7 +2844,37 @@ def v3_field_names(win):
                 fail(f"{tag}: {cut[:3]} cut at {d.columnWidth(0)} px with {d.viewport().width() - name - value} px to spare")
 
 
-V3_CHECKS = [v3_packet_rows, v3_heads_clear, v3_packet_cols, v3_field_names]
+def v3_mail_sentence(win):
+    """usr-adv-R6-02: Sleek's list has the larger share under 1600 px, and each row's sentence stands whole, behind the
+    names or on a second line."""
+    for theme in ("Light", "Dark"):
+        v3_look(win, "Sleek", theme)
+        for w, h in ((880, 560), (1024, 700), (1366, 768), (1440, 900), (1920, 1080)):
+            for _ in range(2):
+                win.resize(w, h); pump(200)
+            win.goto("dash"); pump(100); win.goto("packets"); pump(900)
+            v = win.tabs["packets"]
+            v._open_panes(False); pump(200)
+            t = v.table
+            tag = f"Sleek/{theme}/{w}x{h}/packets/{mw.CURRENT_LOCALE}"
+            if 600 <= h and w < 1600 and v.frames[0].width() < v.split.width() * .55:
+                fail(f"{tag}: the list has {v.frames[0].width()} of {v.split.width()} px")
+            c = v.win
+            fm = QtGui.QFontMetrics(sys.modules["mw_qt_tabs_tools_skin"].ctx(c).f(12))
+            said = [str(v.model_.data(v.model_.index(i, 7))) for i in range(max(0, v.model_.rowCount() - 60), v.model_.rowCount())]
+            if not said:
+                fail(f"{tag}: no packets"); continue
+            said.sort(key=fm.horizontalAdvance)
+            longest = fm.horizontalAdvance(said[(len(said) - 1) * 9 // 10])
+            high = t.rowHeight(0)
+            if high >= 42:
+                if longest > t.viewport().width() - 108:
+                    fail(f"{tag}: the sentence needs {longest} px on its own line, the row has {t.viewport().width() - 108}")
+            elif longest + 190 + 200 > t.viewport().width():          # (two names are 200 px at the least)
+                fail(f"{tag}: one line of {t.viewport().width()} px cannot hold the names and {longest} px of sentence")
+
+
+V3_CHECKS = [v3_packet_rows, v3_heads_clear, v3_packet_cols, v3_field_names, v3_mail_sentence]
 
 
 def v3_checks(win):

@@ -74,6 +74,25 @@ def pair_delegate(view, base):
 #  Sleek: a mail-style list row (one line: chip, from to, info, time)
 # ---------------------------------------------------------------------------
 MAIL_ROW = 30
+MAIL_TWO = 44                   # the sentence on its own line
+
+
+def mail_need(view):
+    """The width one line needs: chip, both names, the sentence and the time, for nine rows in ten of the newest."""
+    rows = view.model_.rows
+    key = (len(rows), rows[0]["no"] if rows else 0, rows[-1]["no"] if rows else 0, sk().ctx(view.win).f(13).key())
+    if getattr(view, "_mail_need", (None,))[0] != key:
+        c = sk().ctx(view.win)
+        f, b, small = c.f(13), c.f(13, True), c.f(12)
+        got = []
+        for i in range(max(0, len(rows) - 200), len(rows)):
+            d = rows[i]
+            got.append(sk().twid(view.addr(d["src_ip"], d["src_mac"]) + "  \u2192  ", f)
+                       + sk().twid(view.addr(d["dst_ip"], d["dst_mac"]), b)
+                       + sk().twid(str(view.model_.data(view.model_.index(i, 7))), small))
+        got.sort()                          # 14 + 68 + 10 | names | 14 | sentence | time (58) + 10 + 14
+        view._mail_need = (key, got[(len(got) - 1) * 9 // 10] + 190 if got else 0)
+    return view._mail_need[1]
 
 
 class MailDelegate(QtWidgets.QStyledItemDelegate):
@@ -97,7 +116,8 @@ class MailDelegate(QtWidgets.QStyledItemDelegate):
         if sel:
             p.fillRect(QRectF(r.x(), r.y(), 3, r.height()), QtGui.QColor(t["accent"]))
         e.hline(p, r.x() + 12, r.right() - 12, r.bottom() - .5, t["border"], 1, .6)
-        x, right, cy = r.x() + 14, r.right() - 14, r.center().y()
+        two = r.height() >= MAIL_TWO - 2
+        x, right, cy = r.x() + 14, r.right() - 14, r.center().y() - (8 if two else 0)
         col = kind_col(c, d["proto"])
         proto = str(d["proto"])
         pf = c.f(12, True)
@@ -121,9 +141,12 @@ class MailDelegate(QtWidgets.QStyledItemDelegate):
         tx(c, p, x, cy, src, f, t["text"], sw)
         tx(c, p, x + sw, cy, arrow, f, t["muted"])
         tx(c, p, x + sw + aw, cy, dst, b, t["text"], dw)
-        x += sw + aw + dw + 14
-        if right - x > 80:                      # the info only where there is room for some words of it
-            tx(c, p, x, cy, str(v.model_.data(idx.siblingAtColumn(7))), c.f(12), t["muted"], right - x)
+        said = str(v.model_.data(idx.siblingAtColumn(7)))
+        if two:                                 # under the names, to the row's end: whole
+            tx(c, p, r.x() + 14 + cw + 10, cy + 18, said, c.f(12), t["muted"], r.right() - 14 - (r.x() + 14 + cw + 10))
+        elif right - (x + sw + aw + dw + 14) > 80:      # the info only where there is room for some words of it
+            x += sw + aw + dw + 14
+            tx(c, p, x, cy, said, c.f(12), t["muted"], right - x)
         p.restore()
 
     def sizeHint(self, opt, idx):

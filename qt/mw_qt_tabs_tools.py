@@ -1721,6 +1721,8 @@ class PacketsView(QtTab):
         From 1280 px of window Time and Length always stay. A name is cut while another column has room only past that."""
         t = self.table
         self._squeezed_at = t.viewport().width()
+        if self._mode == "mail":
+            self._mail_rows()
         if self._mode in self.ONE_COL or not self._base:
             return
         self._merge(False)
@@ -1796,6 +1798,17 @@ class PacketsView(QtTab):
             back = min(max(0, self._base[i] - w), max(0, spare)) if 3 in need else 0
             spare -= back
             t.setColumnWidth(i, w + back)
+
+    def _mail_rows(self):
+        """Sleek: one line a packet while the newest rows' sentences fit behind the names, else two, the sentence on the
+        second (usr-adv-R6-02)."""
+        t, P = self.table, pk()
+        high = P.MAIL_TWO if P.mail_need(self) > t.viewport().width() else P.MAIL_ROW
+        if t.base_rh != high:
+            t.base_rh = high
+            t.verticalHeader().setDefaultSectionSize(high)
+            t.updateGeometries()
+            QtCore.QTimer.singleShot(0, self._show_selected)
 
     def _crossed(self, card):
         """A card with no title whose content starts above its own top edge is not drawn: the edge ran through the column
@@ -2054,8 +2067,8 @@ class PacketsView(QtTab):
             if mode == "comb":
                 self.comb_split.setSizes([int(W * .45), int(W * .55)])
         elif mode == "mail":
-            k = .6 if W < 1100 else .45 if self._tier_now == "short" else .4   # narrow: both names whole in the list
-            if W >= 1100:
+            k = .58 if W < 1600 else .45 if self._tier_now == "short" else .4   # the list's words first (usr-adv-R6-02)
+            if W >= 1600:
                 k = max(k, min(.5, 660 / W))        # both names of a pair whole before the card gets empty room (imp-A-R4-02)
             sp.setSizes([int(W * k), int(W * (1 - k))])
             if self._tier_now == "short" and isinstance(sp.widget(1), QtWidgets.QSplitter):
