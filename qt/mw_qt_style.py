@@ -2532,7 +2532,7 @@ def root(p, D, t, dark, st, w, h):
     up_top = nice(max(D.up_mean + [1]) * 1.1)     # upload's own scale, the one the graph below states; every meter prints what a full bar is
     mets = ((w_dn, D.now_down / max(D.top, 1), fmt_rate(D.now_down) + "  /" + fmt_rate(D.top), ink),
             (w_up, D.now_up / max(up_top, 1), fmt_rate(D.now_up) + "  /" + fmt_rate(up_top), tx),
-            (w_pk, D.now_pk / tot_pk, (T_("%d packets/s") % D.now_pk + "  /" + T_("%d pkt/s") % tot_pk) if not STATE.get("beginner") else pk_word(D), ink))
+            (w_pk, D.now_pk / tot_pk, (T_("%d packets/s") % D.now_pk + "  /" + T_("%d packets/s") % tot_pk) if not STATE.get("beginner") else pk_word(D), ink))
     lw_ = max(6, max(len(m[0]) for m in mets) + 1)     # the label column fits the longest word (fr: réception)
     mw_ = max(8, mw_ - (lw_ - 6))
     room_ = cwid / (1 if narrow else 3)      # name, [bar], value and scale stay inside their own third: the bar takes what is left
@@ -2546,7 +2546,7 @@ def root(p, D, t, dark, st, w, h):
         text(p, x, y, nm, fb, dim, raw=True)
         if not D.live:      # an empty meter and the past tense: nothing flows now
             fr, val = 0, T_("last:") + " " + val
-        text(p, x + lw_ * ch, y, _meter(fr, mw_), f, idle_tint(t["warn"] if fr > .85 else col, t), raw=True)
+        text(p, x + lw_ * ch, y, _meter(fr, mw_), f, idle_tint(col, t), raw=True)      # the scale is the meter's own: nothing to be warned of near its end
         text(p, x + (lw_ + 1 + mw_ + 2) * ch, y, val, f, ink, raw=True)
     sy2 = sy + (lh if beg else 3 * lh if narrow else lh)
     act = D.active()
@@ -2585,14 +2585,16 @@ def root(p, D, t, dark, st, w, h):
     if beg:
         pane(tr_, T_("Speed")); pane(dv, T_("Busiest devices")); pane(ev, T_("What happened")); pane(pr_, T_("Kinds of traffic"))
     else:
-        pane(tr_, T_("traffic") + "  " + w_dn + " / " + w_up); pane(dv, T_("devices")); pane(ev, T_("events")); pane(pr_, T_("protocols"))
+        pane(tr_, T_("traffic") + "  " + w_dn + " / " + w_up if _root_tx_shown(tr_[3], w, lh) else T_("traffic") + "  " + w_dn); pane(dv, T_("devices")); pane(ev, T_("events")); pane(pr_, T_("protocols"))
     # ---- traffic: rx graph (text ink), tx graph (green) under it, one shared scale
     x0, y0 = tr_[0] + 14, tr_[1] + 16
     lbw0 = max(6, len(w_dn) + 1) if beg else 6
     cols_n = max(10, int((tr_[2] - 28 - lbw0 * ch) / ch)); n2 = cols_n * 2
     compact = narrow and tr_[3] < 220
-    tx_rows = 0 if compact else 3
-    rows_n = (4 if tr_[3] >= 106 else 3) if compact else max(4, min(24, int((tr_[3] - 16 - 2 * 14 - tx_rows * 17 - 3 * lh - 14) // 17)))
+    # dvz-C-R6-01: every series the title names is drawn: a short panel gives the upload two of its rows, with its own scale
+    tx_rows = (2 if tr_[3] >= 16 + 2 * 17 + 8 + 2 * 17 + 2 + lh else 0) if compact else 3
+    rows_n = max(2, min(4 if tx_rows else (4 if tr_[3] >= 106 else 3), int((tr_[3] - 16 - 2 - lh - (tx_rows * 17 + 8 if tx_rows else 0)) // 17))) if compact \
+        else max(4, min(24, int((tr_[3] - 16 - 2 * 14 - tx_rows * 17 - 3 * lh - 14) // 17)))
     fbr = font(st, 14, families=["Cascadia Mono", "DejaVu Sans Mono", "Segoe UI Symbol", "Consolas", "monospace"])
     lbw = max(6, len(w_dn) + 1) if beg else 6
     gx0 = x0 + lbw * ch; gy = y0
@@ -2601,7 +2603,7 @@ def root(p, D, t, dark, st, w, h):
     for r_, s_ in enumerate(_braille(_samples(D.dn_mean, D, n2), dtop, cols_n, rows_n)):
         text(p, gx0, gy + r_ * 17, s_, fbr, idle_tint(ink, t), raw=True)
     txtop = nice(max(D.up_mean + [1]) * 1.1)
-    if compact:
+    if not tx_rows:
         yb = gy + rows_n * 17 + lh
     else:
         ty = gy + rows_n * 17 + 8
@@ -2612,8 +2614,12 @@ def root(p, D, t, dark, st, w, h):
             text(p, gx0, ty + r_ * 17, s_, fbr, idle_tint(tx, t), raw=True)
         yb = ty + tx_rows * 17 + 2 + lh
     text(p, gx0, yb - lh, "-" + fmt_duration(D.axis_s), f, dim, raw=True); text(p, gx0 + cols_n * ch, yb - lh, T_("now"), f, dim, "r", raw=True)
+    if compact:      # the graph says what a column is, between the two ends of its own axis
+        every = T_("1 bar = 5 s" if beg else "1 column = 5 s")
+        if tw_(every, f, True) + tw_("-" + fmt_duration(D.axis_s), f, True) + tw_(T_("now"), f, True) + 4 * ch < cols_n * ch:
+            text(p, gx0 + cols_n * ch / 2, yb - lh, every, f, dim, "c", raw=True)
     busiest = L_(T_("Busiest second"), fmt_rate(D.max))      # the busiest single second (the graph shows 5 s means); the speeds now are in the head
-    if not compact or tr_[3] >= 126:
+    if not compact or yb + lh <= tr_[1] + tr_[3] - 4:
         text(p, x0, yb, fit(busiest, f, tr_[2] - 28), f, ink, raw=True)
     if not compact:
         text(p, x0, yb + lh, T_("Each bar = 5 seconds" if beg else "Each column = 5 seconds"), f, dim, raw=True)
@@ -2640,7 +2646,7 @@ def root(p, D, t, dark, st, w, h):
     rest = len(busy) - nrows
     yy = dv[1] + dv[3] - lh - 8
     if rest > 0:      # (with every row shown, the head's line already has the count)
-        text(p, dv[0] + 14, yy, T_("%d more not shown") % rest, f, dim, raw=True)
+        text(p, dv[0] + 14, yy, T_("%d more on the Devices page") % rest, f, dim, raw=True)
     # ---- events: a journal, loud only when it is news
     nev = int((ev[3] - 40) // lh)
     if not D.alerts:
@@ -2666,6 +2672,11 @@ def root(p, D, t, dark, st, w, h):
         text(p, pr_[0] + 14 + (nc + 1) * ch, y, "[" + "#" * k + " " * (pb - 2 - k) + "]", f, idle_tint(ink, t), raw=True)
         text(p, pr_[0] + pr_[2] - 14 - 5 * ch, y, fmt_size(b), f, ink, "r", raw=True)
         text(p, pr_[0] + pr_[2] - 14, y, "%d%%" % round(100 * b / ptot) if not b or 100 * b / ptot >= .5 else "<1%", f, dim, "r", raw=True)
+
+
+def _root_tx_shown(ha, w, lh):
+    """The narrow short traffic panel has no room for the upload graph below this height."""
+    return not (w < 1100 and ha < 220) or ha >= 16 + 2 * 17 + 8 + 2 * 17 + 2 + lh
 
 
 def _root_ha(PY):
@@ -2762,7 +2773,7 @@ def phosphor(p, D, t, dark, st, w, h):
     idx = 0 if reduced_motion() or not D.live else int(now / 5) % 4
     STATE["ph_groups"] = []
     bw_ = QFontMetricsF(fm).horizontalAdvance("█") or 8
-    full = (fmt_rate(mets[0][3]), (T_("%d packets/s") if beg else T_("%d pkt/s")) % mets[3][3])
+    full = (fmt_rate(mets[0][3]), T_("%d packets/s") % mets[3][3])
     note = (T_("A full bar means %s, or %s") if beg else T_("full bar = %s or %s")) % tuple(full)     # said once, at the panel's foot
     lh_ = QFontMetricsF(fm).height(); bh_ = QFontMetricsF(font(st, 24)).height()
     cap_h = bh_ + lh_ + 20 + 32      # a group and at most 32 px of air after it: a tall panel does not scatter the readings (fed-C-R4-02)
@@ -2809,7 +2820,7 @@ def phosphor(p, D, t, dark, st, w, h):
     for i, d in enumerate(D.busy()[:nrows]):
         y = dv[1] + 30 + i * 22; tot = d["up"] + d["down"]
         if not beg: text(p, dv[0] + 14, y, "%02d" % (i + 1), fm, dim, raw=True)
-        text(p, dv[0] + 14 + (0 if beg else 3) * chw, y, fit(d["name"] if beg else d["name"].upper(), fm, dv[2] - 28 - (bw + 14) * chw - (0 if beg else 3) * chw), fm, ink if i == 0 or beg else dim, raw=True)
+        text(p, dv[0] + 14 + (0 if beg else 3) * chw, y, fit(d["name"], fm, dv[2] - 28 - (bw + 14) * chw - (0 if beg else 3) * chw), fm, ink if i == 0 or beg else dim, raw=True)
         text(p, dv[0] + dv[2] - 14 - (bw + 1) * chw, y, fmt_size(tot), num_font(st, T14), ink, "r", raw=True)
         text(p, dv[0] + dv[2] - 14, y, _blocks(tot / vmax, bw), fm, idle_tint(t["s1"], t) if i == 0 else dim, "r", raw=True)
     # ---- protocols: a spectrum of vertical bars, the biggest first

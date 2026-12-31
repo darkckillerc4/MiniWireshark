@@ -8773,7 +8773,42 @@ def v1_blueprint_dash(win):
     win.set_beginner(False)
 
 
-V1_CHECKS = [v1_blueprint_dash]
+def v1_root_dash(win):
+    """dvz-C-R6-01: every series Root's traffic panel names is drawn, and it says what a column is; dvz-C-R6-02: a meter on
+    its own scale is never amber; fed-C-R6-06 / uxp-C-R6-03: one unit, one spelling; the "more" line says where."""
+    eng = qa.load_style_engine()
+    t_ = mw.translate_text
+    orig = eng.text
+    meters = []
+    for w, h in ((1024, 700), (880, 560), (1440, 900)):
+        eng.text = lambda p, x, y, s_, f, col, *a, **k: (meters.append((str(s_), QtGui.QColor(col).name())), orig(p, x, y, s_, f, col, *a, **k))[1]
+        try:
+            got = _n5_texts(win, "Root", "Dark", w, h, False)
+        finally:
+            eng.text = orig
+        words = [x[0] for x in got]
+        tag = f"Root/{w}x{h} dash"
+        up = t_("Upload").lower()
+        if any(x.strip() == t_("traffic") + "  " + t_("Download").lower() + " / " + up for x in words) and words.count(up) < 2:
+            fail(f"{tag}: the panel names {up!r} and draws no upload graph")
+        if not any(t_("1 column = 5 s") == x or t_("Each column = 5 seconds") == x for x in words):
+            fail(f"{tag}: nothing says what a column of the graph is")
+        if any("pkt/s" in x or "paq./s" in x for x in words):
+            fail(f"{tag}: the packet rate is spelled two ways")
+    del meters[:]
+    nice_ = eng.nice
+    eng.nice = lambda v: max(1, v / 8)      # every meter at its end, so the colour of a "full" one is seen
+    eng.text = lambda p, x, y, s_, f, col, *a, **k: (meters.append((str(s_), QtGui.QColor(col).name())), orig(p, x, y, s_, f, col, *a, **k))[1]
+    try:
+        _n5_texts(win, "Root", "Dark", 1440, 900, False)
+    finally:
+        eng.text, eng.nice = orig, nice_
+    if any(s_.startswith("[|") and c == QtGui.QColor(eng.tokens()["warn"]).name() for s_, c in meters):
+        fail("Root dash: a meter on its own scale is drawn in the warning colour")
+    win.set_beginner(False)
+
+
+V1_CHECKS = [v1_blueprint_dash, v1_root_dash]
 
 
 def v1_checks(win):

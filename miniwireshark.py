@@ -36460,6 +36460,8 @@ Data received ¦ Données reçues ¦ Datos recibidos
 Devices online ¦ Appareils en ligne ¦ Dispositivos en línea
 Each column = 5 seconds ¦ Chaque colonne = 5 secondes ¦ Cada columna = 5 segundos
 Each bar = 5 seconds ¦ Chaque barre = 5 secondes ¦ Cada barra = 5 segundos
+1 column = 5 s ¦ 1 colonne = 5 s ¦ 1 columna = 5 s
+1 bar = 5 s ¦ 1 barre = 5 s ¦ 1 barra = 5 s
 Events ¦ Événements ¦ Eventos
 FULL SCALE ¦ PLEINE ÉCHELLE ¦ ESCALA COMPLETA
 INSTRUMENTS ¦ INSTRUMENTS ¦ INSTRUMENTOS
