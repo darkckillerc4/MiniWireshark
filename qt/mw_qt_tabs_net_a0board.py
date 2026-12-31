@@ -237,7 +237,7 @@ class Board(QtWidgets.QAbstractScrollArea):
     def relayout(self):
         sk = self.skin()
         W = max(self.viewport().width(), 100)
-        sk.board_idle = bool(self.ctx.get("stale"))
+        sk.board_idle = bool(self.ctx.get("stale")); sk.board_plan = bool(self.ctx.get("plan"))
         cols = sk.cols(W)
         inner = W - 2 * sk.m - sk.left
         cw = (inner - sk.gap * (cols - 1)) / cols

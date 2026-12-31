@@ -9684,7 +9684,37 @@ def v6_alerts_row(win):
                     fail(f"{tag}: the sheet slices {v6_sliced(v.card)}")
 
 
-V6_CHECKS = [v6_root_buttons, v6_alerts_row]
+def v6_health_before_start(win):
+    """hal-B-R6-02, hal-C-R6-02, uns-A-R6-05: before Start Health is drawn by each look's own painter (its table, its
+    rail, its title), and Swiss keeps no empty column for a count it does not show."""
+    from mw_qt_tabs_net_a0board import Ink
+    win.stop_capture(); win.ctl.data_mode = "idle"; pump(300)
+    marks = {"Blueprint": qa.T("Item").upper(), "Signal / Voltage": qa.T("STATUS"),
+             "Phosphor": "== " + qa.T("SYSTEM DIAGNOSTICS") + " ==", "Root": "wifi.check"}
+    try:
+        for style, theme, *ux in LOOKS:
+            n4_look(win, style, theme, ux)
+            win.resize(1440, 900); win.goto("dash"); pump(60); win.goto("health"); pump(600)
+            v = win.tabs["health"]; said = []; orig = Ink.tx
+
+            def tx(self, x, y, s_, *a, **kw):
+                said.append(str(s_)); return orig(self, x, y, s_, *a, **kw)
+            Ink.tx = tx
+            try:
+                v.list.viewport().grab()
+            finally:
+                Ink.tx = orig
+            want = marks.get(style)
+            if want and want not in said:
+                fail(f"{style}/health before Start: not this look's own page, {want!r} is missing: {said[:4]}")
+            first = next((r for r, e in v.list.cells if e["kind"] == "row"), None)
+            if style == "Swiss" and (first is None or first.left() > 60):
+                fail(f"Swiss/health before Start: the grid starts {first and first.left():.0f} px in, beside nothing")
+    finally:
+        win.ctl.start_demo(); pump(1500)
+
+
+V6_CHECKS = [v6_root_buttons, v6_alerts_row, v6_health_before_start]
 
 
 def v6_checks(win):

@@ -36670,6 +36670,7 @@ Unplug it and see if the alert goes away. ¦ Débranchez-le et voyez si l'alerte
 Up/Down: choose   Enter: open   Space: mark ¦ Haut/Bas : choisir   Entrée : ouvrir   Espace : marquer ¦ Arriba/Abajo: elegir   Intro: abrir   Espacio: marcar
 WHAT HAPPENED ¦ CE QUI S'EST PASSÉ ¦ QUÉ PASÓ
 WHAT WE FOUND ¦ CE QUE NOUS AVONS TROUVÉ ¦ LO QUE ENCONTRAMOS
+What it checks ¦ Ce qui est vérifié ¦ Qué comprueba
 WHEN ¦ QUAND ¦ CUÁNDO
 WHERE ¦ OÙ ¦ DÓNDE
 Website lookups are slow, which makes everything feel slow. ¦ Les recherches de sites sont lentes, ce qui ralentit tout. ¦ Las consultas de sitios son lentas, lo que hace que todo parezca lento.
