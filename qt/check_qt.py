@@ -10596,7 +10596,37 @@ def v6_quiet_ink(win):
             fail(f"Legacy/{theme}/alerts: the selected alert's quiet words are not {want}, 4.5:1 on {tint.name()} (drawn: {sorted(inks)})")
 
 
-V6_CHECKS = [v6_quiet_ink, v6_root_buttons, v6_alerts_row, v6_health_before_start, v6_alerts_form, v6_one_check, v6_every_card, v6_health_whole, v6_map_form]
+def v6_blueprint_box(win):
+    """Blueprint's filter row is one title block: every cell as high as its neighbours, each field with a caption, no double gap;
+    the alerts table and the sheet under it share both edges; no search box is cut at its cell's end."""
+    for lang in u3_langs(win):
+        for w, h in ((880, 560), (1024, 690), (1440, 900)):
+            for name in ("alerts", "devices", "websites"):
+                v5_show(win, "Blueprint", "Light", [], name, w, h); pump(200)
+                bar = win.tabs[name].bar
+                cells = [c for c in bar.cells if c.isVisible() and c.width()]
+                tall = {c.height() for c in cells}
+                if len(tall) > 1:
+                    fail(f"Blueprint/{lang}/{w}x{h}/{name}: the filter boxes have {len(tall)} heights {sorted(tall)}")
+                if [c for c in cells if c.frame and not (c.cap and (c.cap.text().strip() or c.widget.metaObject().className() == "Toggle"))]:      # (one SHOW over two switches)
+                    fail(f"Blueprint/{lang}/{w}x{h}/{name}: a field of the title block has no caption")
+                if {c.cap.y() for c in cells if c.cap} - {3}:
+                    fail(f"Blueprint/{lang}/{w}x{h}/{name}: the captions are not on one line")
+            v5_show(win, "Blueprint", "Light", [], "alerts", w, h); pump(200)
+            v = win.tabs["alerts"]
+            if v.list.cells and v.card.isVisible():
+                x = v.list.viewport().mapTo(v, QtCore.QPoint(0, 0)).x() + v.list.cells[0][0].x()
+                if abs(x - v.card.mapTo(v, QtCore.QPoint(0, 0)).x()) > 1.5:
+                    fail(f"Blueprint/{lang}/{w}x{h}/alerts: the table starts {x:.0f} px in, the sheet under it at {v.card.x()}")
+        for style, theme, *ux in LOOKS:
+            for w, h in ((880, 560), (1440, 900)):
+                v5_show(win, style, theme, ux, "devices", w, h); pump(120)
+                q = win.tabs["devices"].q; box = q.parentWidget()
+                if q.isVisible() and q.geometry().right() > box.rect().right():
+                    fail(f"{style or 'Legacy'}/{lang}/{w}x{h}/devices: the search box is cut {q.geometry().right() - box.rect().right()} px")
+
+
+V6_CHECKS = [v6_blueprint_box, v6_quiet_ink, v6_root_buttons, v6_alerts_row, v6_health_before_start, v6_alerts_form, v6_one_check, v6_every_card, v6_health_whole, v6_map_form]
 
 
 def v6_checks(win):

@@ -242,16 +242,14 @@ class Cell(QtWidgets.QWidget):
         pad = {"Blueprint": (8, 3, 8, 4), "Scope": (7, 7, 7, 7), "Studio": (4, 2, 4, 4)}.get(k, (0, 0, 0, 0))
         if k == "Scope" and not frame:
             pad = (0, 0, 0, 0)          # only a field stands inside brackets
-        view = bar
-        while view is not None and not isinstance(view, qa.QtTab):     # (the tool views' bars are made without their view)
-            view = view.parentWidget()
-        if k == "Blueprint" and not frame and getattr(view or bar.view, "name", "") in ("health", "help"):
-            pad = (0,) + pad[1:]        # a lone button stands on the page's left edge, under the sheet box (imp-B-R4-04)
+        if k == "Blueprint" and not frame:
+            pad = (0, 0, 0, 0)          # a button is its own box: on the page's left edge when alone (imp-B-R4-04), one gap to its neighbours
         lay.setContentsMargins(*pad); lay.setSpacing(1 if stack else 10 if k == "Scope" else 6)
         self.cap = None
         if stack or (caption and k == "Scope" and not hasattr(widget, "field_label")):
             self.cap = QtWidgets.QLabel(caption.upper() if k == "Blueprint" else caption)
             self.cap.setObjectName("sbcap"); lay.addWidget(self.cap)
+            self.cap.setSizePolicy(QtWidgets.QSizePolicy.Preferred, QtWidgets.QSizePolicy.Fixed)      # a higher cell keeps its caption at the top
         lay.addWidget(widget)
 
     def release(self):
@@ -465,11 +463,14 @@ class StyleBar(QtWidgets.QWidget):
             if it in folded:
                 w.hide()
                 if it is folded[0]:
-                    more = QtWidgets.QPushButton(T("Filters") + "  \u25be", self)
+                    typed = k in ("Swiss", "Atlas", "Root", "Phosphor")          # one arrow, drawn as on "More" (menu_arrow)
+                    more = QtWidgets.QPushButton(T("Filters") + (" \u25be" if typed else ""), self)
+                    if typed:
+                        more.setStyleSheet("QPushButton::menu-indicator { image: none; width: 0; }")
                     more.setAccessibleName(T("Filters"))
                     menu = QtWidgets.QMenu(more)
                     menu.aboutToShow.connect(lambda m=menu, f=folded: self._fold_menu(m, f))
-                    more.clicked.connect(lambda _c=False, b=more, m=menu: m.popup(b.mapToGlobal(QtCore.QPoint(0, b.height()))))
+                    more.setMenu(menu)
                     more._menu = menu
                     self.deco.append(more); self.flow.addWidget(more); more.show()
                 continue
@@ -488,6 +489,8 @@ class StyleBar(QtWidgets.QWidget):
                 lab.setText(self._cap_text(lab._orig, k) if k == "Atlas" else lab._orig)
                 lab.setVisible(k != "Blueprint")
             cap = it["cap"].rstrip(":： ") if role == "choice" else ""
+            if role == "choice" and not cap and k == "Blueprint":
+                cap = w.accessibleName()                          # every field of the title block has its caption
             if role == "toggle" and k in CAPTION_STACK and frame:
                 cap = ""
             if role == "filter" and k == "Scope":
@@ -571,11 +574,24 @@ class StyleBar(QtWidgets.QWidget):
         for name in ("_fit_hint", "_fit_filters"):      # widths a view measured itself, before this look was on its boxes
             if hasattr(v, name):
                 getattr(v, name)()
+        self._one_height()
         self.flow.invalidate(); self._fit_rows(); self.updateGeometry(); self.update()
         self._chain_tab()       # again once every item is shown and in its cell
         pw = self.parentWidget()
         if pw is not None and pw.layout() is not None:
             pw.layout().invalidate()
+
+    def _one_height(self):
+        """Blueprint's title block: every box of the row is as high as the highest, a captioned field, a choice and a button alike."""
+        if look()[1] != "Blueprint":
+            return
+        for c in self.cells:
+            c.setMinimumHeight(0); c.layout().invalidate()
+        h = max((c.sizeHint().height() for c in self.cells if not c.widget.isHidden()), default=0)
+        for c in self.cells:                     # a button the view shows later stands as high too
+            c.setMinimumHeight(h)
+            if not c.frame and isinstance(c.widget, QtWidgets.QAbstractButton):
+                c.widget.setSizePolicy(c.widget.sizePolicy().horizontalPolicy(), QtWidgets.QSizePolicy.Expanding)
 
     def rows(self):
         """How many lines the controls take at this width (FlowLayout's own wrap rule)."""

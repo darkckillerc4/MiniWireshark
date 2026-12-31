@@ -1095,7 +1095,7 @@ def register():
     reg("Scope", "device", Spec("tiles", 190, scope_device, w=210, head=(26, scope_head), foot=(32, scope_foot)))
     reg("Scope", "website", Spec("rows", 30, scope_website, head=(26, scope_head), foot=(32, scope_foot)))
     reg("Scope", "flow", Spec("rows", 32, scope_flow, head=(26, scope_head), foot=(32, scope_foot)))
-    reg("Scope", "remote", Spec("tiles", 92, scope_remote, w=230, head=(26, scope_head), foot=(32, scope_foot)))
+    reg("Scope", "remote", Spec("tiles", 92, scope_remote, w=250, head=(26, scope_head), foot=(32, scope_foot)))
     reg("Fiber", "device", Spec("rows", 68, fiber_device, head=(26, scale_head(lambda w: (w * .36 + 6, w - 110 - w * .36 - 12, w - 24)))))
     reg("Fiber", "website", Spec("rows", 44, fiber_website, head=(26, website_head(20, 20))))
     reg("Fiber", "flow", Spec("rows", 52, fiber_flow, head=(26, fiber_flow_head)))

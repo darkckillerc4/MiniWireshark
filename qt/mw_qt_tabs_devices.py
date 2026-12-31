@@ -1243,10 +1243,17 @@ class DevicesView(RowsView):
             self.q.setPlaceholderText(T(self._hint()))
         self.details.setVisible(not short)               # (Enter, a double click and the row's menu open the details)
         short = short or self.tight()                    # Blueprint under 760 px: Details and More stay on the filter row
+        wide = getattr(self, "_q_min", None)             # the look's least width gives way too, or the box is cut at its cell's end
+        if short and self.q.minimumWidth() > 150:
+            self._q_min = self.q.minimumWidth(); self.q.setMinimumWidth(150)
+        elif not short and wide is not None:
+            self._q_min = None
+            self.q.setMinimumWidth(max(wide, self.q.minimumWidth()))
         self.q.setMaximumWidth(150 if short else 16777215)
         if self.q.parentWidget() is not None and self.q.parentWidget().findChildren(QtWidgets.QLineEdit) == [self.q] and \
                 not self.q.parentWidget().findChildren(QtWidgets.QComboBox):     # the look's own box round the search
-            self.q.parentWidget().setMaximumWidth(176 if short else 16777215)
+            box = self.q.parentWidget()
+            box.setMaximumWidth(max(176, box.layout().minimumSize().width() if box.layout() is not None else 0) if short else 16777215)
 
     def refresh(self):
         self.q.setPlaceholderText(T(self._hint()))

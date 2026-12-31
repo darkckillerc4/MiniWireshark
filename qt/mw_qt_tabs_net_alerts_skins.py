@@ -359,7 +359,7 @@ class Fiber(Base):
 # --------------------------------------------------------------------------- Blueprint: a revision register
 class Blueprint(Base):
     sel_bar = ("accent", 0)
-    m, gap, head_h, top = 12, 0, 28, 24          # top + m/2 = the foot of the head band: no sliver under it
+    m, gap, head_h, top = 1, 0, 28, 29.5         # the table shares its edges with the sheet under it; top + m/2 = the foot of the head band
 
     def rh(self, e, cw, board):
         if not serious(e):
