@@ -42,7 +42,7 @@ if "MINIWIRESHARK_DATA" not in os.environ:      # never the real settings
 
 import miniwireshark as mw  # noqa: E402
 import mw_qt_app as qa  # noqa: E402
-from PySide6 import QtCore, QtGui, QtWidgets  # noqa: E402
+from PySide6 import QtCore, QtGui, QtTest, QtWidgets  # noqa: E402
 
 LOOKS = [("Sleek", "Light"), ("Sleek", "Dark"), ("Signal / Voltage", "Light"),
          ("Signal / Voltage", "Dark"),
@@ -2695,6 +2695,79 @@ def fiber_router_checks(win):
         q.end(); eng.text = orig
     if any(x.startswith(gw[0]["name"][:10]) for x in said):
         fail(f"Fiber: the router is drawn a second time as {gw[0]['name']!r}")
+
+
+def v3_look(win, style, theme):
+    cfg.set("appearance.mode", "Modern" if style else "Legacy")
+    if style:
+        cfg.set("appearance.modern_style", style)
+    else:
+        cfg.set("appearance.ux", "Old")
+    cfg.set("appearance.theme", theme)
+    mw.set_modern("Modern" if style else "Legacy", style or "Sleek"); win.apply_style(); win.set_beginner(False); pump(200)
+
+
+def v3_rows(wd, rh):
+    """Whole rows of a list or tree that can be seen."""
+    if not wd.isVisible() or rh < 4 or wd.visibleRegion().isEmpty():
+        return 0
+    return wd.viewport().height() // rh
+
+
+def v3_packet_rows(win):
+    """hal-B-R6-01 / uns-A-R6-02: from 600 px of height the fields are open from the start with three rows and the list keeps
+    five; below, the panes are one line of two tabs with no frame, and a tab or a row opens four rows of fields over three."""
+    for style, theme, *_ux in LOOKS:
+        v3_look(win, style, theme)
+        for w, h in ((880, 560), (910, 580), (960, 600), (1093, 614), (1024, 640)):
+            for _ in range(2):
+                win.resize(w, h); pump(200)
+            win.goto("dash"); pump(100); win.goto("packets"); pump(600)
+            v = win.tabs["packets"]
+            t, d = v.table, v.detail
+            v._open_panes(False); pump(200)
+            tag = f"{style or 'Legacy'}/{theme}/{w}x{h}/packets/{mw.CURRENT_LOCALE}"
+            v.follow.setChecked(False)
+            if v.model_.rowCount() < 8:
+                fail(f"{tag}: no packets to count"); continue
+            row = v.model_.index(v.model_.rowCount() - 4, 0)
+
+            def count(how, fields, listed):
+                got = v3_rows(d, d.sizeHintForRow(0)), v3_rows(t, t.rowHeight(row.row()))
+                if got[0] < fields or got[1] < listed:
+                    fail(f"{tag}: {how}: {got[0]} rows of fields (want {fields}), {got[1]} of packets (want {listed})")
+            t.selectRow(row.row()); pump(500)
+            if h >= 600:
+                count("from the start", 3, 5)
+                continue
+            bar = v.tabs_w.tabBar()
+            if v3_rows(d, 4) or v.fr_tabs.height() > bar.sizeHint().height() + 2:
+                fail(f"{tag}: the closed panes are {v.fr_tabs.height()} px, their tabs {bar.sizeHint().height()}")
+            shot = win.grab(QtCore.QRect(v.fr_tabs.mapTo(win, QtCore.QPoint(0, 0)), v.fr_tabs.size())).toImage()
+            x = shot.width() - 3             # right of the tabs: the page, not a frame's edge
+            inks = [shot.pixelColor(x, y).lightness() for y in range(shot.height() // 3, shot.height() - 2)]
+            if inks and max(inks) - min(inks) > 16:          # (Phosphor's scan lines differ by less)
+                fail(f"{tag}: a frame is drawn round the closed tab line")
+            QtTest.QTest.mouseClick(bar, QtCore.Qt.LeftButton, pos=bar.tabRect(0).center()); pump(500)
+            count("a tab clicked", 4, 3)
+            QtTest.QTest.mouseClick(bar, QtCore.Qt.LeftButton, pos=bar.tabRect(0).center()); pump(300)
+            t.scrollTo(row); pump(200)
+            QtTest.QTest.mouseClick(t.viewport(), QtCore.Qt.LeftButton, pos=t.visualRect(row).center()); pump(500)
+            count("a row clicked", 4, 3)
+
+
+V3_CHECKS = [v3_packet_rows]
+
+
+def v3_checks(win):
+    """MW_V3_ONLY=1 (MW_V3_PICK=v3_x,v3_y narrows)."""
+    for f in V3_CHECKS:
+        if not os.environ.get("MW_V3_PICK") or f.__name__ in os.environ["MW_V3_PICK"].split(","):
+            try:
+                f(win)
+            except Exception as e:      # noqa: BLE001
+                import traceback; traceback.print_exc()
+                fail(f"{f.__name__} raised {e!r}")
 
 
 def packets_fit_checks(win):
@@ -9625,7 +9698,7 @@ def u3_checks(win):
 def check(win):
     settle = int(float(os.environ.get("MW_SETTLE", "0")) * 1000)      # the demo's late device joins after 45 s
     for key, group in (("U2", u2_checks), ("P2", p2_checks), ("S2", s2_checks), ("Q2", q2_checks), ("N6", n6_checks), ("P1", p1_checks), ("O1", o1_checks),
-                       ("U3", u3_checks), ("U1", u1_checks), ("T1", t1_checks), ("S3", s3_checks), ("Q3", q3_checks), ("N7", n7_checks), ("S1", s1_checks), ("Q1", q1_checks), ("N5", n5_checks)):
+                       ("U3", u3_checks), ("V3", v3_checks), ("U1", u1_checks), ("T1", t1_checks), ("S3", s3_checks), ("Q3", q3_checks), ("N7", n7_checks), ("S1", s1_checks), ("Q1", q1_checks), ("N5", n5_checks)):
         if os.environ.get(f"MW_{key}_ONLY"):
             pump(settle)
             group(win)
@@ -9785,6 +9858,7 @@ def check(win):
         s3_checks(win)
         t1_checks(win)
         u1_checks(win)
+        v3_checks(win)
         u2_checks(win)
         u3_checks(win)
         o1_checks(win)
