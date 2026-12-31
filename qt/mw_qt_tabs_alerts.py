@@ -155,7 +155,7 @@ class DetailCard(QtWidgets.QFrame):
         for box in self.parts.values():         # each section keeps its own height cache: the last alert's words, else
             box.layout().invalidate()
         seen.setVisible(evidence); self._spread(not evidence); self.lay.invalidate()
-        h = self.lay.totalHeightForWidth(w) + self.foot.heightForWidth(w) + 4 + 4 * 2 + (0 if note else 8)
+        h = self.lay.totalHeightForWidth(w) + self.foot.heightForWidth(w) + 4 + 4 * 2 + (0 if note or self.place == "inline" else 8)
         seen.setVisible(was); self._spread(not was)
         if note:
             h += self.note.heightForWidth(w - 28) + 8
@@ -322,7 +322,12 @@ class DetailCard(QtWidgets.QFrame):
         eng = load_style_engine(); st = (eng.STATE.get("style") or "") if eng else ""
         pad = eng.card_metrics(st)["pad"] if eng else 16
         pad = max(pad, 14)
-        self.lay.setContentsMargins(pad, 6 if short else pad, pad, 2 if short else 6)
+        top = 6 if short else pad
+        if self.place == "inline":      # the row above already ends in its own air (imp-A-R6-05)
+            top = min(top, 4)
+        elif self.place == "bottom" and st in ("Signal", "Atlas"):
+            top = max(top, 12)          # words do not hug the sheet's heavy top rule (imp-A-R6-06)
+        self.lay.setContentsMargins(pad, top, pad, 2 if short else 6)
         # a rule between title and cells: room both sides, in a short window too (hal-C-R3-03)
         self.lay.setVerticalSpacing(12 if st == "Blueprint" else 18 if st == "Root" else 2 if short else 8)
         self.foot.setContentsMargins(pad, 2 if short else 4, pad, 4 if short else 8); self.under.setContentsMargins(pad, 0, pad, 8)
@@ -654,7 +659,7 @@ class AlertsView(QtTab):
                                         tip=T("Click to show or hide them")))
                         if gk in self._open_groups:
                             for m in grp:
-                                n += 1; out.append(dict(m, i=n, n=n))
+                                n += 1; out.append(dict(m, i=n, n=n, member=True))
                         continue
                     n += 1; out.append(dict(r, i=n, n=n))
             else:

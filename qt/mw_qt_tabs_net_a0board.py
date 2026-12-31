@@ -140,6 +140,7 @@ class Ink:
 
 class Skin:
     """Geometry + painters for one (view, style). Subclass and override."""
+    indent = 0           # how far the members of an open group stand in from their header
     m = 16               # side margin
     gap = 8
     head_h = 34
@@ -249,7 +250,8 @@ class Board(QtWidgets.QAbstractScrollArea):
             if line:
                 hh = max(h for _r, _e, h in line)
                 for i, (_r, e, _h) in enumerate(line):
-                    cells.append((QRectF(x0 + i * (cw + sk.gap), y, cw, hh), e))
+                    in_ = sk.indent if e.get("member") else 0      # nesting is shown by position
+                cells.append((QRectF(x0 + i * (cw + sk.gap) + in_, y, cw - in_, hh), e))
                 y += hh + sk.gap
                 line = []
         for e in self.entries:
@@ -267,7 +269,7 @@ class Board(QtWidgets.QAbstractScrollArea):
             if self.inline is not None and e["kind"] == "row" and e["key"] == self.cur and not self.inline.isHidden():
                 flush()
                 room = self.viewport().height() + self._pad - cells[-1][0].height() - 24
-                hh = max(140, min(self.inline.needed(int(inner)), room))
+                hh = max(140, min(self.inline.needed(int(inner), False), room))
                 cells.append((QRectF(x0, y - sk.gap + 2, inner, hh), dict(kind="detail", key="detail", of=e["key"])))
                 y += hh + 2
         flush()

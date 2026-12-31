@@ -9714,7 +9714,46 @@ def v6_health_before_start(win):
         win.ctl.start_demo(); pump(1500)
 
 
-V6_CHECKS = [v6_root_buttons, v6_alerts_row, v6_health_before_start]
+def v6_alerts_form(win):
+    """imp-A-R6-05, -06, uxp-A-R6-04, -05, usr-adv-R6-04: Sleek's opened card has no blank block above or below its
+    words and its members stand in; Signal's and Atlas's sheet keeps words off its top rule; Blueprint's column says
+    what it holds."""
+    from mw_qt_tabs_net_a0board import Ink
+    n4_look(win, "Sleek", "Light", [])
+    v = v6_alerts(win, 1440, 900); lst = v.list; card = v.card
+    for gk in [e["key"] for e in lst.entries if e["kind"] == "group" and not e["open"]]:
+        v._toggle_group(gk)
+    pump(500)
+    head = next((r for r, e in lst.cells if e["kind"] == "group"), None)
+    member = next((r for r, e in lst.cells if e.get("member")), None)
+    if head is None or member is None or member.left() - head.left() < 20:
+        fail(f"Sleek/alerts: the group's members stand at {member and member.left()}, its header at {head and head.left()}")
+    if v._place == "inline" and card.isVisible():
+        under = card.height() - (card.more.mapTo(card, QtCore.QPoint(0, card.more.height())).y())
+        if under > 24:
+            fail(f"Sleek/alerts: {under} px blank under the opened card's buttons")
+        if card.lay.contentsMargins().top() > 8:
+            fail(f"Sleek/alerts: {card.lay.contentsMargins().top()} px of padding over the opened card's words")
+    for style in ("Signal / Voltage", "Atlas"):
+        n4_look(win, style, "Light", [])
+        card = v6_alerts(win, 1024, 700).card
+        if card.lay.contentsMargins().top() < 12:
+            fail(f"{style}/alerts: the sheet's words start {card.lay.contentsMargins().top()} px under its rule")
+    n4_look(win, "Blueprint", "Light", [])
+    v = v6_alerts(win, 1440, 900); said = []; orig = Ink.tx
+
+    def tx(self, x, y, s_, *a, **kw):
+        said.append(str(s_)); return orig(self, x, y, s_, *a, **kw)
+    Ink.tx = tx
+    try:
+        v.list.viewport().grab()
+    finally:
+        Ink.tx = orig
+    if qa.T("When").upper() not in said or qa.T("Where / when").upper() in said:
+        fail(f"Blueprint/alerts: the time column is headed {said[:6]}")
+
+
+V6_CHECKS = [v6_root_buttons, v6_alerts_row, v6_health_before_start, v6_alerts_form]
 
 
 def v6_checks(win):

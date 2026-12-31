@@ -110,7 +110,7 @@ class Base(B().Skin):
 
 # --------------------------------------------------------------------------- Sleek: cards under sticky-style headers
 class Sleek(Base):
-    m, gap, head_h = 16, 8, 34
+    m, gap, head_h, indent = 16, 8, 34, 24
 
     @staticmethod
     def opened(e, board):
@@ -135,7 +135,7 @@ class Sleek(Base):
         ink.rect(ground, t["warn_bg"] if s and e["sev"] == "WARNING" else t["danger_bg"] if s else t["surf"],
                  t["select"] if st.sel else t["border"], 2 if st.sel else 1, 12)
         if st.sel:                                    # a bar as well as the ring: a pale ring alone is 1.1:1 (hal-A-R2-03)
-            ink.rect(QRectF(r.x() + 1, r.y() + 8, 4, r.height() - 16), t["accent"], None, 1, 2)
+            ink.rect(QRectF(r.x() + 1, r.y() + 8, 4, ground.height() - 16), t["accent"], None, 1, 2)      # the whole card (uxp-A-R6-05)
         one = not s and not meta(e)                       # a one-line row: its mark and time sit level with the title
         cy = r.y() + (15 if one else 22)
         ink.chev(r.x() + 20, cy, e.get("open"), t["muted"]) if e.get("group") else ink.sev(r.x() + 14, cy, e["sev"])
@@ -378,7 +378,7 @@ class Blueprint(Base):
     def decor(self, ink, board, W, H):
         t = ink.t; self._beg = bool(board.ctx.get("beg")); c = self.cx(W)
         ink.rect(QRectF(c[0], 4, W - 2 * self.m, 26), t["raised"], t["text"], 1.2)
-        for i, (x, s) in enumerate(zip(c[:5], ("" if self._beg else T("No."), "", T("Status"), T("What happened"), T("Where / when")))):
+        for i, (x, s) in enumerate(zip(c[:5], ("" if self._beg else T("No."), "", T("Status"), T("What happened"), T("When")))):
             ink.tx(x + 8, 9, s.upper(), 12, t["text"], True, w=c[i + 1] - x - 10)
         for x in (c[2:5] if not self._beg else c[3:5]):
             ink.vl(x, 4, 30, t["text"], 1)
