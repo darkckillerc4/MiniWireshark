@@ -1225,7 +1225,7 @@ class DevicesView(RowsView):
         fl.keep_together(self.details, self.merge)          # never "More" alone on a line
 
     def _hint(self):
-        if self.window().height() < 640:       # the short box beside the switches: a hint that fits it (sizes-R5-04)
+        if self.window().height() < 640 or self.tight():     # the short box beside the switches: a hint that fits it (sizes-R5-04)
             return "Search"
         return "Name or maker…" if ctx_beg(self) else "Filter: name, IP, MAC, maker…"
 
@@ -1241,7 +1241,8 @@ class DevicesView(RowsView):
         short = self.window().height() < 640             # sizes-R4-07: the filters on one row, so four devices show
         if self.q.placeholderText() != T(self._hint()):
             self.q.setPlaceholderText(T(self._hint()))
-        self.details.setVisible(not short and not self.tight())    # (Enter, a double click and the row's menu open the details)
+        self.details.setVisible(not short)               # (Enter, a double click and the row's menu open the details)
+        short = short or self.tight()                    # Blueprint under 760 px: Details and More stay on the filter row
         self.q.setMaximumWidth(150 if short else 16777215)
         if self.q.parentWidget() is not None and self.q.parentWidget().findChildren(QtWidgets.QLineEdit) == [self.q] and \
                 not self.q.parentWidget().findChildren(QtWidgets.QComboBox):     # the look's own box round the search

@@ -9846,6 +9846,9 @@ def v5_layout(win):
     for lang in u3_langs(win):
         v5_show(win, "Blueprint", "Light", [], "devices", 1024, 700)
         v = win.tabs["devices"]
+        ys = {w.mapTo(v, w.rect().center()).y() // 20 for w in (v.details, v.more_menu_btn, v.q) if w.isVisibleTo(v)}
+        if not v.details.isVisibleTo(v) or max(ys) - min(ys) > 1:
+            fail(f"Blueprint/{lang}/1024x700/devices: Details and More are not on the filter row")
         shown = v.list.viewport().height() // max(1, v.cell.height())
         if shown < min(6, v.items.rowCount()):
             fail(f"Blueprint/{lang}/1024x700/devices: {shown} of {v.items.rowCount()} devices in sight")
