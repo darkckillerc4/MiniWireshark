@@ -9810,7 +9810,20 @@ def v6_every_card(win):
             fail(f"{style or 'Legacy'}/health: a \"Check this\" card under a head marked {said.get('health')!r}")
 
 
-V6_CHECKS = [v6_root_buttons, v6_alerts_row, v6_health_before_start, v6_alerts_form, v6_one_check, v6_every_card]
+def v6_health_whole(win):
+    """uns-A-R6-04: Health's first screen ends on whole cards: the line says how many are below, none is sliced."""
+    for style, theme, *ux in LOOKS:
+        n4_look(win, style, theme, ux)
+        for w, h in ((1024, 700), (1440, 900), (1024, 640)):
+            win.resize(w, h); win.goto("dash"); pump(60); win.goto("health"); pump(500)
+            lst = win.tabs["health"].list; lst.verticalScrollBar().setValue(0); pump(100)
+            end = lst.viewport().height()
+            cut = [e["key"] for r, e in lst.cells if e["kind"] in ("row", "group") and r.top() + 6 < end < r.bottom() - 6]
+            if cut:
+                fail(f"{style or 'Legacy'}/{w}x{h}/health: sliced under the list's edge: {cut[:3]}")
+
+
+V6_CHECKS = [v6_root_buttons, v6_alerts_row, v6_health_before_start, v6_alerts_form, v6_one_check, v6_every_card, v6_health_whole]
 
 
 def v6_checks(win):

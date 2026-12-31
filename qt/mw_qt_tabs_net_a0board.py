@@ -285,6 +285,8 @@ class Board(QtWidgets.QAbstractScrollArea):
         elif self.total > full + 4:
             said = 20                                       # the line that says how many are below
             fit = max([c[0].bottom() for c in cells if c[0].bottom() <= full - said] or [0])
+            if self.view == "health" and 0 < full - said - fit:
+                fit = self._share_out(cells, fit, full - said)
             # never a blank band over 60 px (fed-B-R5-03, uns-C-R5-10): past that the next one runs under the edge
             if fit > 0.5 * full and said <= full - fit <= 60:
                 pad = int(full - fit)
@@ -313,6 +315,20 @@ class Board(QtWidgets.QAbstractScrollArea):
         self._place_inline()
         self._say_below()
         self.viewport().update()
+
+    def _share_out(self, cells, fit, end):
+        """uns-A-R6-04: the first screen of Health ends on a whole card. The lines of cards above share the room the
+        next one would have been sliced in (no card cut, no blank band); returns where the last whole one now ends."""
+        slack = end - fit
+        tops = sorted({r.top() for r, e in cells if e["kind"] in ("row", "group") and r.bottom() <= fit + .5})
+        if not tops or slack > 120 * len(tops):
+            return fit
+        more = slack / len(tops)
+        for i, (r, e) in enumerate(cells):
+            over = sum(1 for t in tops if t < r.top())
+            cells[i] = (QRectF(r.x(), r.y() + over * more, r.width(), r.height() + (more if r.top() in tops else 0)), e)
+        self.total += int(slack)
+        return end
 
     chosen = False                # the reader picked a row (the view says so)
 
