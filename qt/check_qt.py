@@ -5051,7 +5051,39 @@ def v2_head_wrap(win):
             lab.deleteLater()
 
 
-V2_CHECKS = (v2_head_wrap,)
+def v2_legacy_busiest(win):
+    """fed-C-R6-05: at 1366x768 and 1280x800 Legacy's "Busiest devices" lists at least 5 of them (never fewer than at 1024x700)."""
+    cp = sys.modules.get("classic_pack")
+    was, seen = cp._bars, []
+
+    def spy(p, k, x, y, w, rows, gap, tint, **kw):
+        if kw.get("share"):
+            seen.append(len(rows))
+        return was(p, k, x, y, w, rows, gap, tint, **kw)
+    cp._bars = spy
+    try:
+        for theme in ("Light", "Dark"):
+            for beg in (False, True):
+                n4_look(win, "", theme, ["Old"], beg)
+                shown = {}
+                for w, h in ((1024, 700), (1280, 800), (1366, 768)):
+                    win.resize(w, h); win.goto("dash"); pump(500)
+                    del seen[:]
+                    win.tabs["dash"].grab(); pump(50)
+                    if not seen:
+                        fail(f"Legacy/{theme}/{w}x{h}: the Dashboard drew no device list")
+                        return
+                    shown[w, h] = seen[-1]
+                have = len(win.model.registry.by_key)
+                for w, h in ((1280, 800), (1366, 768)):
+                    if shown[w, h] < min(5, have - 1, max(5, shown[1024, 700])) or shown[w, h] < shown[1024, 700]:
+                        fail(f"Legacy/{theme}/{w}x{h}{'/beginner' if beg else ''}: {shown[w, h]} busiest devices ({shown[1024, 700]} at 1024x700)")
+    finally:
+        cp._bars = was
+        n4_look(win, "Sleek", "Light", [])
+
+
+V2_CHECKS = (v2_head_wrap, v2_legacy_busiest)
 
 
 def v2_checks(win):

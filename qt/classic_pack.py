@@ -1439,8 +1439,9 @@ def paint_dashboard(p, w, h, d):
         by = y + 128 + 12
         # more devices than stand beside the chart: the list runs down the right side and the protocols keep to
         # the chart's width, rather than "2 more" beside 50 px of spare rows (fed-C-R4-01)
-        tall = not low and h < 1000 and (ch - 140 - 40) // 36 < len(devices)
-        dev_h = y + ch + 12 + max(200, int(h - y - ch - 12 - 24)) - by if tall else ch - 140
+        tall = h < 1000 and (ch - 140 - 40) // 36 < len(devices)      # (1366x768 too: two names of seven is no answer, fed-C-R6-05)
+        under = max(NARROW_PAIR_H, int(h - y - ch - 12 - 16)) if low else max(200, int(h - y - ch - 12 - 24))
+        dev_h = y + ch + 12 + under - by if tall else ch - 140
         _busiest(p, k, rx, by, rw, dev_h, devices, pitch=36 if dev_h >= 150 else 30)
     else:                       # narrow: the figures in a strip, then who is using the network
         y += ch + 12
