@@ -2936,7 +2936,7 @@ def v3_empty_panes(win):
             win.resize(1440, 900); pump(200)
         win.goto("packets"); pump(400)
         v = win.tabs["packets"]
-        kept, feed_in, v.on_rows = list(v.model_.rows), v.on_rows, lambda rows: None
+        kept, v.on_rows = list(v.model_.rows), lambda rows: None
         tag = f"{style or 'Legacy'}/{theme}/packets/{mw.CURRENT_LOCALE}"
         try:
             v.model_.set_rows([]); v.detail.clear(); v.hex.clear(); v._hint(); v._count(); pump(300)
