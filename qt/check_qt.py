@@ -9763,7 +9763,7 @@ def v6_one_check(win):
     try:
         for k in [k for k, a in al.items() if a.severity in ("WARNING", "DANGER")]:
             del al[k]
-        st = win.overall_status()
+        st = win.overall_status(force=True)      # the verdict is cached for a tick
         if st.n_health != 1 or st.n_alert:
             fail(f"one health check is wanted here: {st.n_health} checks, {st.n_alert} alerts")
             return
@@ -9782,7 +9782,7 @@ def v6_one_check(win):
             Ink.tx, Ink.para = orig, orig_para
         if "1" not in said or not any(qa.T("Thing to check") in x for x in said):
             fail(f"Swiss/alerts: one health check and no numeral over its words: {said[:6]}")
-        al.clear(); v.rebuild(); pump(300)       # no forced redraw: the empty page follows the health check by itself
+        al.clear(); win.overall_status(force=True); v.rebuild(); pump(300)       # no forced redraw: the empty page follows the health check by itself
         words = v.empty.title.text() + " " + v.empty.body.text()
         if v.empty.isHidden() or qa.T("1 thing to check on the Health page.") not in words or not v.empty.button.isVisibleTo(v):
             fail(f"alerts, a health check open and no alert: {words!r}")
