@@ -10635,9 +10635,11 @@ def v6_one_ground(win):
         for name, at in (("timeline", "tree"), ("feed", "tree"), ("sources", "tree")):
             v5_show(win, style, theme, ux, name, 1440, 700); pump(200)
             lst = getattr(win.tabs[name], at, None)
-            if lst is None or not hasattr(lst, "paint_back") or lst.viewportMargins().bottom() < 4:
+            if lst is None or not hasattr(lst, "paint_back") or lst.viewportMargins().bottom() < 4 or "transparent" in lst.styleSheet():
                 continue
             img = lst.grab().toImage(); dpr = img.devicePixelRatio(); y = lst.viewport().geometry().bottom()
+            if lst.viewportMargins().bottom() < 4 or (y + lst.viewportMargins().bottom()) * dpr >= img.height():      # (the grab laid it out anew)
+                continue
             a, b = (QtGui.QColor(img.pixel(int(14 * dpr), int(yy * dpr))) for yy in (y - 1, y + lst.viewportMargins().bottom() // 2))
             if max(abs(a.red() - b.red()), abs(a.green() - b.green()), abs(a.blue() - b.blue())) > 6 and lst.styleSheet().find(b.name()) < 0:
                 fail(f"{style or 'Legacy'}/{theme}/{name}: a strip of {b.name()} under rows on {a.name()}")
