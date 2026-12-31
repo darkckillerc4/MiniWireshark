@@ -9759,7 +9759,58 @@ def v5_words(win):
             fail(f"{lang}: the short guess is {short!r}")
 
 
-V5_CHECKS = [v5_heads_apart, v5_root_share_whole, v5_count_named, v5_words]
+def v5_drawn(win, tab):
+    """(text) of every line the share block under a list paints."""
+    v = win.tabs[tab]; band = getattr(v, "_gap", None)
+    if band is None or not band.isVisibleTo(v):
+        return []
+    eng = qa.load_style_engine(); was = eng.text; seen = []
+    def rec(p, x, y, s_, *a, **k):
+        seen.append(str(s_))
+        return was(p, x, y, s_, *a, **k)
+    eng.text = rec
+    try:
+        band.grab()
+    finally:
+        eng.text = was
+    return seen
+
+
+def v5_bars_named(win):
+    """dvz-A-R6-04, uns-A-R6-07 / -08, fed-A-R6-03, uns-C-R6-03: a bar column has its head, "Other" is never the largest
+    slice nor numbered like a tile, Atlas's arcs differ to the eye, Phosphor draws no second copy of its share column."""
+    v5_show(win, "Swiss", "Light", [], "remote", 1440, 900)
+    if len(v5_texts(win, "remote")) < 3:
+        fail("Swiss/remote: the bars have no column head")
+    for w, h in ((1440, 900), (2560, 1440)):
+        v5_show(win, "Swiss", "Light", [], "remote", w, h)
+        said = v5_drawn(win, "remote")
+        if any(x.startswith(mw.translate_text("Other (%d)").split("%")[0]) for x in said):
+            pcts = [int(x.strip("<%")) for x in said if x.endswith("%")]
+            if pcts and pcts[-1] >= max(pcts[:-1] or [101]):
+                fail(f"Swiss/{w}/remote: 'Other' is the largest slice ({pcts})")
+        v5_show(win, "Atlas", "Light", [], "remote", w, h)
+        said = v5_drawn(win, "remote")
+        for x in said:
+            if "  " + mw.translate_text("Other (%d)").split("%")[0] in x and x.split("  ")[0].isdigit():
+                fail(f"Atlas/{w}/remote: 'Other' is numbered like a tile ({x!r})")
+    v5_show(win, "Atlas", "Light", [], "connections", 1440, 900)
+    t, img = v5_texts(win, "connections", "rows", image=True)
+    v = win.tabs["connections"]; H = v.cell.height(); W = v.cell.width()
+    wide = []
+    for i, d in enumerate(v.rows_now):
+        x0, x1 = 24 + W * .20, W - 24 - W * .49
+        x = int((x0 + x1) / 2)
+        ys = range(i * H + H - 36, i * H + H - 26)
+        wide.append(sum(img.pixelColor(x, y).lightness() < 170 for y in ys))
+    if wide and max(wide) - min(wide) < 3:
+        fail(f"Atlas/connections: every arc looks alike ({min(wide)}..{max(wide)} px)")
+    v5_show(win, "Phosphor", "Dark", [], "devices", 2560, 1440)
+    if v5_drawn(win, "devices"):
+        fail("Phosphor/devices: the share block repeats the table's share column")
+
+
+V5_CHECKS = [v5_heads_apart, v5_root_share_whole, v5_count_named, v5_words, v5_bars_named]
 
 
 def v5_checks(win):

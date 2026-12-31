@@ -501,7 +501,10 @@ def sleek_flow_head(p, w, h, ctx):
 def atlas_flow_head(p, w, h, ctx):
     e = E(); t = ctx["t"]; f = e.font(ctx["st"], 12, families=["Segoe UI Variable Text", "Segoe UI"])
     x0, x1 = 24 + w * .20, w - 24 - w * .49
-    for s, x, al in (("Device", x0 - 12, "r"), ("Data", (x0 + x1) / 2, "c"), ("Connected to", x1 + 12, "l"), ("Purpose", w - 24, "r")):
+    mid = e.T_("Thicker line = more data")          # the arcs' key, where it clears its neighbours
+    mid = mid if tw(mid, f) <= x1 - x0 else e.T_("Data")
+    e.text(p, (x0 + x1) / 2, h - 20, mid, f, t["muted"], "c", raw=True)
+    for s, x, al in (("Device", x0 - 12, "r"), ("Connected to", x1 + 12, "l"), ("Purpose", w - 24, "r")):
         e.text(p, x, h - 20, e.T_(s), f, t["muted"], al, raw=True)
 
 
@@ -731,7 +734,7 @@ def atlas_flow(p, r, d, i, vmax, sel, t, dark, st):
     put(p, x0 - 12, cyy - 9, d["ip"], fn, t["text"], "r", w * .19)
     put(p, x1 + 12, cyy - 9, d["name"], fn, t["text"], w=w * .27)
     path = QPainterPath(); path.moveTo(x0, cyy); path.quadTo((x0 + x1) / 2, cyy - 30, x1, cyy)
-    wt = .8 + 3.2 * math.log1p(total(d)) / math.log1p(max(vmax, total(d), 1))         # M-097: heavier = more data
+    wt = 1 + 6 * math.sqrt(total(d) / max(vmax, total(d), 1))         # M-097: heavier = more data, seen as such (uns-A-R6-07)
     p.setPen(e.pen(t["text"], wt, None if d.get("open") else [1, 3], .85)); p.drawPath(path)
     for xx in (x0, x1):
         p.setBrush(e.C(t["bg"])); p.setPen(e.pen(t["text"], 1.6)); p.drawEllipse(QPointF(xx, cyy), 4, 4)

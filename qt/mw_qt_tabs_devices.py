@@ -153,6 +153,10 @@ class ShareBand(QtWidgets.QWidget):
         if eng is None or not rows or self.height() < 64 or (k == "Sleek" and o.kind == "website") or (k in ("Blueprint", "Root") and o.kind == "device"):
             return                               # Sleek's website cards already compare the sites: no second chart (uns-A-R3-03);
                                                  # Blueprint's device list has a share column of its own (dvz-B-R3-09)
+        if k == "Phosphor" and o.kind == "device":     # so does Phosphor's where the table has room for it (uns-C-R6-03)
+            m = sys.modules["mw_qt_tabs_lists_paint2"]; ch = m.QFontMetricsF_adv(eng.font(k, 15, role="mono"))
+            if m.phos_cols(o.list.viewport().width() - 40, ch).get("bar"):
+                return
         t = eng.palette(k, dark)
         tot, subs = share_parts(o.kind, rows, eng)
         whole = sum(v for _n, v in tot)
@@ -349,9 +353,10 @@ def form_atlas(c, title):
         p.restore()
         said = "%s %s" % (n, pct(v, c["whole"]))
         fm = QtGui.QFontMetricsF(c["f"])
-        if keyed:
-            key.append("%d  %s" % (i + 1, said))
-        mark = "%d" % (i + 1) if keyed else said
+        num = "\u2013" if i == len(c["tot"]) - 1 and len(c["all"]) > len(c["tot"]) else "%d" % (i + 1)   # "Other" is no
+        if keyed:                                                        # tile: a number would name one (fed-A-R6-03)
+            key.append("%s  %s" % (num, said))
+        mark = num if keyed else said
         mw_ = max(16, fm.horizontalAdvance(mark) + 8)
         if ww > mw_:
             e.box(p, QtCore.QRectF(x + 3, y + 3, mw_, 16), t["bg"] if "bg" in t else t["surf"])
@@ -548,20 +553,20 @@ def form_studio(c, title):
 def form_swiss(c, title):
     """Type only: a heavy rule, then the shares as large figures in a grid, names beneath."""
     e, p, t = c["e"], c["p"], c["t"]
-    if not _fold(c, 4 if c["H"] >= 100 else 0):
-        return
+    if not _fold(c, (6 if c["w"] >= 900 else 4) if c["H"] >= 100 else 0):     # five named where there is width:
+        return                                                          # "Other" is never the big one (uns-A-R6-08)
     e.hline(p, 8, 8 + c["w"], 6, t["text"], 4)
     e.text(p, 8, 14, title, c["fb"], t["text"], raw=True)
     e.text(p, c["x0"] + c["w"], 14, c["val"](c["whole"]), c["f"], t["muted"], "r", raw=True)
     # one 100 % bar in ink steps, then a column per part that carries its own step: the figure is read off the length
-    inks = [e.C(t["text"], a) for a in (1, .65, .42, .24)]
+    inks = [e.C(t["text"], a) for a in (1, .72, .52, .36, .24, .12)]
     x = 8
     for i, (nm, v) in enumerate(c["tot"]):
         ww = c["w"] * v / c["whole"]
-        e.box(p, QtCore.QRectF(x, 36, max(0, ww - 2), 16), inks[i] if i < 4 else e.C(t["text"], .12))
+        e.box(p, QtCore.QRectF(x, 36, max(0, ww - 2), 16), inks[i])
         x += ww
-    n = min(len(c["tot"]), 4); cw = c["w"] / 4
-    for i, (nm, v) in enumerate(c["tot"][:n]):
+    cw = c["w"] / max(4, len(c["tot"]))
+    for i, (nm, v) in enumerate(c["tot"]):
         x = 8 + cw * i
         e.box(p, QtCore.QRectF(x, 66, 12, 12), inks[i])
         e.text(p, x + 18, 62, pct(v, c["whole"]), e.num_font(c["k"], 16, True), t["text"], raw=True)   # red is for alerts only

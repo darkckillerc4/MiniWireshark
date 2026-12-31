@@ -368,10 +368,10 @@ def swiss_head(p, w, h, ctx):
     heads = dict(device=((0, "name", "l"), (5, "down", "l"), (12, "total", "r")),
                  website=((1.2, "name", "l"), (12, "times", "r")),
                  flow=((0, "who", "l"), (3, "name", "l"), (8.8, "dur", "r"), (8.95, "kind", "l"), (12, "data", "r")),
-                 remote=())[kind]
+                 remote=((0.7, "name", "l"), (5.8, "down", "l"), (12, "total", "r")))[kind]
     for c, cid, al in heads:
         lab = ctx["words"].get(cid, dict((a, b) for a, b, _ in COLS[kind]).get(cid, ""))
-        if kind == "device" and cid == "down":
+        if cid == "down":
             lab = ctx["words"].get("data", "Data moved")
         elif cid == "total":
             lab = "Total"
@@ -744,7 +744,7 @@ def register(L1):
     reg("Swiss", "device", Spec("rows", 58, swiss_device, head=(36, swiss_head)))
     reg("Swiss", "website", Spec("rows", 62, swiss_website, head=(36, swiss_head)))
     reg("Swiss", "flow", Spec("rows", 40, swiss_flow, head=(36, swiss_head)))
-    reg("Swiss", "remote", Spec("rows", 52, swiss_remote))
+    reg("Swiss", "remote", Spec("rows", 52, swiss_remote, head=(36, swiss_head)))
     for k in L1.KINDS:
         reg("Root", k, Spec("rows", 22, root_row(k), head=(24, root_head), foot=(52, root_foot)))
         reg("Phosphor", k, Spec("rows", 36 if k == "flow" else 26, phos_row(k), head=(30, phos_head), foot=(30, phos_foot)))
