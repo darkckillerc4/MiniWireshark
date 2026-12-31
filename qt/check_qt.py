@@ -3008,6 +3008,7 @@ def packets_fit_checks(win):
                 fail(f"{tag}: the protocol strip takes {v.bridge.height()} px (usr-adv-06)")
             if v._mode not in v.ONE_COL:           # usr-adv-03: no name is cut while the sentence column has room to spare
                 info = [i for i in range(t.model().columnCount()) if not t.isColumnHidden(i)][-1]
+                v._squeeze()        # (a batch that arrived during the last pump has its squeeze still to run)
                 spare = t.columnWidth(info) - v.text_need(info, .75)
                 cut = [i for i in (2, 3) if not t.isColumnHidden(i) and t.columnWidth(i) + 6 < v.text_need(i)]
                 if cut and spare > 40:
