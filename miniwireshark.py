@@ -46400,13 +46400,18 @@ class Charts:
         while steps > 1 and len(set(labels)) < len(labels):
             steps -= 1          # never "1 B/s" twice on a tiny scale
             labels = [fmt(nm * i / steps) for i in range(steps + 1)]
-        left = x + max(30, max(fs.measure(s) for s in labels) + 10)
+        # nothing measured: no scale at all (dvz-C-R6-07: "1 B/s" and "1"
+        # over an empty plot were invented), the baseline and why
+        ticks = range(steps + 1) if vmax > 0 else (0,)
+        left = x + max(30, max(fs.measure(s) for s in labels) + 10) \
+            if vmax > 0 else x + 4
         pw = max(40, x + w - left - 4)
-        for i in range(steps + 1):
+        for i in ticks:
             gy = top + ph - ph * i / steps
             c.create_line(left, gy, left + pw, gy, fill=t["grid"])
-            c.create_text(left - 6, gy, anchor="e", fill=t["muted_fg"],
-                          text=labels[i], font=small)
+            if vmax > 0:
+                c.create_text(left - 6, gy, anchor="e", fill=t["muted_fg"],
+                              text=labels[i], font=small)
         x0 = cls.elide(c, xlabels[0], small, pw / 2 - 4)
         x1 = cls.elide(c, xlabels[1], small, pw / 2 - 4)
         c.create_text(left, top + ph + 4, anchor="nw", fill=t["muted_fg"],
@@ -46414,7 +46419,9 @@ class Charts:
         c.create_text(left + pw, top + ph + 4, anchor="ne",
                       fill=t["muted_fg"], text=x1, font=small)
         if vmax <= 0:
-            c.create_text(left + pw / 2, top + ph / 2, text=empty,
+            c.create_text(left + pw / 2, top + ph / 2,
+                          text=translate_text(empty), width=max(40, pw - 8),
+                          justify="center",
                           fill=t["muted_fg"], font=default_font(9))
         if vmax > 0 and MODERN_STATE["on"] and cls.modern_plot(
                 c, left, top, pw, ph, nm, series, t):        # V6 Modern

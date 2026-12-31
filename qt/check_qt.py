@@ -5143,7 +5143,24 @@ def v2_axis_one_unit(win):
             fail(f"a {span} s axis mixes its units: {[t[1] for t in ticks]}")
 
 
-V2_CHECKS = (v2_head_wrap, v2_legacy_busiest, v2_empty_words, v2_hex_hint, v2_axis_one_unit)
+def v2_tk_empty_chart(win):
+    """dvz-C-R6-07: the classic window's chart with nothing measured draws its words and no invented scale."""
+    root = mw.tk.Tk()
+    try:
+        root.withdraw()
+        t = mw.THEMES["Light"]
+        for lang in u3_langs(win):
+            c = mw.tk.Canvas(root, width=600, height=300)
+            mw.Charts.line(c, 8, 4, 500, 280, [("Download", [0.0] * 30, t["chart_down"])], t, "Internet traffic",
+                           fmt=mw.human_rate, xlabels=("-1 min", "now"), empty="No packets yet")
+            said = [c.itemcget(i, "text") for i in c.find_all() if c.type(i) == "text"]
+            if any(x.startswith(("0 ", "1 ")) or x in ("0", "1") for x in said) or mw.translate_text("No packets yet") not in said:
+                fail(f"Tk chart/{lang}: with nothing measured it says {said}")
+    finally:
+        root.destroy()
+
+
+V2_CHECKS = (v2_head_wrap, v2_legacy_busiest, v2_empty_words, v2_hex_hint, v2_axis_one_unit, v2_tk_empty_chart)
 
 
 def v2_checks(win):
