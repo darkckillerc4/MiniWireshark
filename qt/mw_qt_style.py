@@ -2092,9 +2092,15 @@ def _blueprint(p, D, t, dark, st, w, h):
         more_line(p, ix, by_ + 62, len(devs), D, st, t)
         rec((ix, by_ - 4, iw, 84), True)
         top = by_ + 86
+    tight = False
     if narrow:
         gx, gw = ix + 70, iw - 90; gy = top + 40
         gh = 132 if short else 220
+        room = (STATE.get("vh") or 0) - 4 - top
+        if short and 144 <= room < 40 + gh - (_lower(gh) - 8) + 58:
+            # dvz-B-R6-01: the chart takes the height that is left, never a sheet of empty paper over a chart under the fold:
+            # a tighter head and no dimension line (the time ticks under the axis already say the window)
+            tight = True; gy = top + 30; gh = int(min(132, room - 56 + 32))
     else:
         gw = int(iw * .60); gx = ix + 70; gy = top + 40
         vh_ = STATE.get("vh") or 0
@@ -2102,14 +2108,14 @@ def _blueprint(p, D, t, dark, st, w, h):
         gh = max(160, min(760, vh_ - gy - 274)) if vh_ else max(280, h - gy - m - 40 - band_h - 70)
     label(ix, top + 4, T_("Download"), head)      # the window is said once, by the dimension line under the chart
     ph_ = gh - (_lower(gh) - 8)      # the plot and its upload strip; the time labels and the dimension line go under both
-    mid = mirror(p, (gx, gy, gw - 70, ph_), D, t, dark, st, line=1.4, linear=True, fill=0, band=False, grid=False, labels=False, ink=ink, dn_col=ink, legend_on=False, up_label=False, up_strip=True)
+    mid = mirror(p, (gx, gy, gw - 70, ph_), D, t, dark, st, line=1.4, step=True, fill=0, band=False, grid=False, labels=False, ink=ink, dn_col=ink, legend_on=False, up_label=False, up_strip=True)
     base_ = gy + ph_
     up_top_ = nice(max(D.up_max + [1]) * 1.1)
     for v_, y_ in (("0", base_ - 12), (fmt_axis(up_top_), base_ - 4 - (_lower(ph_) - 22) - 6)):
         label(gx - 10, y_, v_, mono, t["muted"], "r")
     # hatch under the trace, the drawing's one texture
     pts = [(D.X(gx, gw - 70, i), mid - min(v, D.top) * (mid - gy) / D.top) for i, v in enumerate(D.dn_mean)]
-    p.save(); p.setClipPath(close_to(trace(pts, D, D.sw(gw - 70), linear=True), mid), Qt.IntersectClip)
+    p.save(); p.setClipPath(close_to(trace(pts, D, D.sw(gw - 70), step=True), mid), Qt.IntersectClip)
     for k in range(-gh, gw + gh, 9):
         p.setPen(pen(t["s1"], .6, a=.32)); p.drawLine(QPointF(gx + k, mid), QPointF(gx + k + gh, mid - gh))
     p.restore()
@@ -2120,18 +2126,19 @@ def _blueprint(p, D, t, dark, st, w, h):
     # ticks every 30 s
     n30 = int(D.axis_s // 30)
     ends_off = D.axis_s - n30 * 30 >= 12
-    end_w = tw_("-" + fmt_duration(D.axis_s), mono, True) / 2 if ends_off else 0
+    end_w = tw_("\u2212" + fmt_duration(D.axis_s), mono, True) / 2 if ends_off else 0
     for k in range(n30 + 1):
         xk = gx + (gw - 70) * (1 - k * 30 / max(D.axis_s, 1)); vline(p, xk, base_ - 4, base_ + 2, ink, 1)
-        if k % (1 if (gw - 70) / max(n30, 1) >= 56 else 2 if n30 <= 8 else 4) == 0 and not (ends_off and k and xk - gx < end_w + tw_("-%ds" % (k * 30), mono, True) / 2 + 8):      # never against the far end's label (sizes-R4-06)
-            label(xk, base_ + 5, "-%ds" % (k * 30) if k else "now", mono, t["muted"], "c")
+        if k % (1 if (gw - 70) / max(n30, 1) >= 56 else 2 if n30 <= 8 else 4) == 0 and not (ends_off and k and xk - gx < end_w + tw_("\u2212%d s" % (k * 30), mono, True) / 2 + 8):      # never against the far end's label (sizes-R4-06)
+            label(xk, base_ + 5, "\u2212%d s" % (k * 30) if k else "now", mono, t["muted"], "c")
     if ends_off:      # the window does not end on a 30 s tick: its far end is named too, so the ruler and the dimension line say the same
-        vline(p, gx, base_ - 4, base_ + 2, ink, 1); label(gx, base_ + 5, "-" + fmt_duration(D.axis_s), mono, t["muted"], "c")
-    dy = base_ + 34
-    hline(p, gx, gx + gw - 70, dy, ink, .8); vline(p, gx, dy - 8, dy + 8, ink, .8); vline(p, gx + gw - 70, dy - 8, dy + 8, ink, .8)
-    for ax, sg in ((gx, 1), (gx + gw - 70, -1)):
-        a = QPainterPath(); a.moveTo(ax, dy); a.lineTo(ax + 10 * sg, dy - 4); a.lineTo(ax + 10 * sg, dy + 4); a.closeSubpath(); p.fillPath(a, C(ink))
-    label(gx + (gw - 70) / 2, dy - 10, fmt_duration(D.axis_s), mono, ink, "c")
+        vline(p, gx, base_ - 4, base_ + 2, ink, 1); label(gx, base_ + 5, "\u2212" + fmt_duration(D.axis_s), mono, t["muted"], "c")
+    dy = base_ + (-2 if tight else 34)
+    if not tight:
+        hline(p, gx, gx + gw - 70, dy, ink, .8); vline(p, gx, dy - 8, dy + 8, ink, .8); vline(p, gx + gw - 70, dy - 8, dy + 8, ink, .8)
+        for ax, sg in ((gx, 1), (gx + gw - 70, -1)):
+            a = QPainterPath(); a.moveTo(ax, dy); a.lineTo(ax + 10 * sg, dy - 4); a.lineTo(ax + 10 * sg, dy + 4); a.closeSubpath(); p.fillPath(a, C(ink))
+        label(gx + (gw - 70) / 2, dy - 10, fmt_duration(D.axis_s), mono, ink, "c")
     if short:
         rec((ix, top - 4, iw, dy + 36 - top), True)      # the plot whole or under the fold, never through a scale figure
         text(p, sx0 + sw0 - 6, sy0 + sh0 + 8, D.folio or "", mono, t["muted"], "r", raw=True)

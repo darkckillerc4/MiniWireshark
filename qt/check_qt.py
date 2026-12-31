@@ -2180,7 +2180,7 @@ def dash_window_checks():
         dur = eng.fmt_duration(D.axis_s)
         if not any(x == dur for x in saw):
             fail(f"dash window ({n} samples): the dimension line does not say {dur!r}")
-        if not any(x in ("-%ds" % D.axis_s, "-" + dur) for x in saw):
+        if not any(x in ("\u2212%d s" % D.axis_s, "\u2212" + dur) for x in saw):
             fail(f"dash window ({n} samples): the axis does not name its far end ({D.axis_s} s)")
 
 
@@ -8748,6 +8748,45 @@ def t1_checks(win):
                 fail(f"{f.__name__} raised {e!r}")
 
 
+def v1_blueprint_dash(win):
+    """dvz-B-R6-01 / uns-B-R6-02: Blueprint's traffic chart is on the first screen of a 1024x700 window (the example-data
+    banner or a longer headline once dropped it); dvz-B-R6-06: one way to write seconds; uns-B-R6-05: steps at every width."""
+    now = mw.translate_text("now")
+    for beg in (True, False):
+        got = _n5_texts(win, "Blueprint", "Light", 1024, 700, beg)
+        vh = _n5_texts.vh
+        tag = f"Blueprint/1024x700{'/beginner' if beg else ''} dash"
+        if not any(t[0] == now and t[2] + 14 <= vh for t in got):
+            fail(f"{tag}: the traffic chart is not on the first screen ({vh} px)")
+        if any(re.fullmatch(r"-\d+s", t[0]) for t in got):
+            fail(f"{tag}: an axis writes seconds as '-30s'")
+    eng = qa.load_style_engine()
+    steps = []
+    orig = eng.trace
+    eng.trace = lambda pts, D, sw, linear=False, step=False, smooth=False: (steps.append(step), orig(pts, D, sw, linear, step, smooth))[1]
+    try:
+        _n5_texts(win, "Blueprint", "Light", 2560, 1440, False)
+    finally:
+        eng.trace = orig
+    if not steps or not all(steps):
+        fail(f"Blueprint/2560: the chart is not drawn in steps ({steps.count(False)} of {len(steps)} traces sloped)")
+    win.set_beginner(False)
+
+
+V1_CHECKS = [v1_blueprint_dash]
+
+
+def v1_checks(win):
+    """MW_V1_ONLY=1 (MW_V1_PICK=v1_x,v1_y narrows; MW_SETTLE=45 lets the demo's late device join)."""
+    for f in V1_CHECKS:
+        if not os.environ.get("MW_V1_PICK") or f.__name__ in os.environ["MW_V1_PICK"].split(","):
+            try:
+                f(win)
+            except Exception as e:      # noqa: BLE001
+                import traceback; traceback.print_exc()
+                fail(f"{f.__name__} raised {e!r}")
+
+
 def u1_empty_art(win):
     """The r5 empty-state findings: Legacy has no picture; Signal's flaps spell WAITING; Studio's meter is all unlit; no look
     draws hollow cells that read as a missing font."""
@@ -9624,7 +9663,7 @@ def u3_checks(win):
 
 def check(win):
     settle = int(float(os.environ.get("MW_SETTLE", "0")) * 1000)      # the demo's late device joins after 45 s
-    for key, group in (("U2", u2_checks), ("P2", p2_checks), ("S2", s2_checks), ("Q2", q2_checks), ("N6", n6_checks), ("P1", p1_checks), ("O1", o1_checks),
+    for key, group in (("V1", v1_checks), ("U2", u2_checks), ("P2", p2_checks), ("S2", s2_checks), ("Q2", q2_checks), ("N6", n6_checks), ("P1", p1_checks), ("O1", o1_checks),
                        ("U3", u3_checks), ("U1", u1_checks), ("T1", t1_checks), ("S3", s3_checks), ("Q3", q3_checks), ("N7", n7_checks), ("S1", s1_checks), ("Q1", q1_checks), ("N5", n5_checks)):
         if os.environ.get(f"MW_{key}_ONLY"):
             pump(settle)
@@ -9785,6 +9824,7 @@ def check(win):
         s3_checks(win)
         t1_checks(win)
         u1_checks(win)
+        v1_checks(win)
         u2_checks(win)
         u3_checks(win)
         o1_checks(win)
