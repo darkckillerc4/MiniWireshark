@@ -9736,7 +9736,30 @@ def v5_count_named(win):
                     fail(f"{style or 'Legacy'}/{lang}/{'beginner' if beg else 'advanced'}/websites: no head names the count ({said!r})")
 
 
-V5_CHECKS = [v5_heads_apart, v5_root_share_whole, v5_count_named]
+def v5_words(win):
+    """lang-R6-04 / -06, uxp-C-R6-02: one language in the heads, one casing in the Kind column, each language's question marks."""
+    m = sys.modules["mw_qt_tabs_lists_paint"]
+    for lang in u3_langs(win):
+        if lang != "en":
+            v5_show(win, "Blueprint", "Light", [], "websites", 1440, 900)
+            said = [s_ for s_, _r in v5_texts(win, "websites")]
+            if "No." in said:
+                fail(f"Blueprint/{lang}/websites: the English head 'No.'")
+        for beg in (True, False):
+            v5_show(win, "Root", "Dark", [], "devices", 1440, 900, beg)
+            v = win.tabs["devices"]
+            low = [d["cls"] for d in v.rows_now if d["cls"][:2].islower()]
+            if low:
+                fail(f"{lang}/devices: a kind starts in lower case: {low}")
+        v5_show(win, "Root", "Dark", [], "devices", 1024, 700)
+        full = mw.translate_text("Possibly %s") % mw.translate_text("streaming device")
+        short = m.clue_fit(full, qa.load_style_engine().font("Root", 13, role="mono"), 190)
+        want = {"en": "Streaming device?", "fr": "\u00a0?", "es": "\u00bf"}[lang]
+        if short != full and want not in short:
+            fail(f"{lang}: the short guess is {short!r}")
+
+
+V5_CHECKS = [v5_heads_apart, v5_root_share_whole, v5_count_named, v5_words]
 
 
 def v5_checks(win):

@@ -1268,6 +1268,9 @@ class DevicesView(RowsView):
                 for jargon, plain in (("NAS", "file storage"), ("Smart-home/IoT", "smart gadget")):
                     for said in (T(jargon), T(jargon)[:1].lower() + T(jargon)[1:]):     # "Possibly smart-home/IoT" too
                         cls = cls.replace(said, T(plain))
+            word = mw.translate_text(cls)
+            if word[:2].islower() or word[1:2] == " " and word[:1].islower():     # one casing in the column; "iPhone" keeps its own
+                cls = word[0].upper() + word[1:]
             out.append(dict(key=key, name=mw.translate_text(str(v[1])), cls=cls, cls0=str(v[2]),
                             ip="" if beg else str(v[3]), mac="" if beg else str(v[4]), status=mw.translate_text(str(v[8])),
                             last=str(v[10]), up=dev.bytes_up, down=dev.bytes_down, seen=dev.last_seen or 0,

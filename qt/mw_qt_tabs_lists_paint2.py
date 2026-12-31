@@ -147,7 +147,7 @@ def blueprint_device_head(p, w, h, ctx):
 def blueprint_head(p, w, h, ctx):
     e = E(); t = ctx["t"]; st = ctx["st"]; ink = t["text"]; f = e.font(st, 12, True); kind = ctx["kind"]
     x0 = 8; e.box(p, QRectF(x0, 2, w - 16, h - 4), t["raised"], ink, .6)
-    e.text(p, x0 + NO_W / 2, h / 2 - 8, "#" if L.BEG else "No.", f, ink, "c", raw=True)
+    e.text(p, x0 + NO_W / 2, h / 2 - 8, "#" if L.BEG else e.T_("No."), f, ink, "c", raw=True)
     rows = ctx["rows"]
     cols, fr = bp_cols(kind, rows[0].get("_hide", ()) if rows else ())
     if kind == "flow":

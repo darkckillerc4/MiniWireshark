@@ -263,6 +263,12 @@ def host_fit(s, f, w):
     return s
 
 
+def asked(core):
+    """"Printer?": the short form of a guess, with each language's own question marks (uxp-C-R6-02)."""
+    w = E().T_("%s?")
+    return (w if "%s" in w else "%s?") % core
+
+
 def clue_fit(s, f, w):
     """A guess or a warning that does not fit keeps its meaning: "Likely Streaming device" -> "Streaming device?",
     "Checking the time · not encrypted" -> "not encrypted"."""
@@ -282,19 +288,19 @@ def clue_fit(s, f, w):
     likely = e.T_("(likely)")
     for n, part in enumerate(parts):
         if part.endswith(likely):
-            part = parts[n] = part[:-len(likely)].rstrip() + "?"
+            part = parts[n] = asked(part[:-len(likely)].rstrip())
         for guess in ("Likely %s", "Possibly %s"):
             lead, _m, trail = e.T_(guess).partition("%s")
             if part.startswith(lead) and part.endswith(trail) and len(part) > len(lead) + len(trail):
                 inner = part[len(lead):len(part) - len(trail)]
                 core = inner[:1].upper() + inner[1:]          # alone it starts the line; after "Likely" it keeps its own case
-                if tw(core + "?", f) > w:                     # "NAS (network storage)?" -> "Possibly NAS", "NAS?"; "IoT?"
+                if tw(asked(core), f) > w:                     # "NAS (network storage)?" -> "Possibly NAS", "NAS?"; "IoT?"
                     core = core.split(" (")[0].split(" / ")[-1]
                     said = e.T_(guess) % inner.split(" (")[0].split(" / ")[-1]                  # the guess in words while they fit (fed-A-R3-04, uxp-C-R3-02)
                     if len(parts) == 1 and tw(said, f) <= w:
                         parts[n] = said
                         continue
-                parts[n] = core + "?"
+                parts[n] = asked(core)
     s = " \u00b7 ".join(parts)
     return s.split(" / ")[0] if " / " in s and tw(s, f) > w else s
 
