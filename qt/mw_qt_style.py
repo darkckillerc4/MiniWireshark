@@ -1516,11 +1516,29 @@ def signal(p, D, t, dark, st, w, h):
             fit_ = int((vh_ - yy - 30 - 26) // rowh)
         nrows = max(3, min(nrows, fit_))
     fr = font(st, 14, True); fv = num_font(st, 14)
+    grow, pitch = 0, 32      # hal-A-R6-01: a tall window's spare height goes to the chart, the board and the list, never a hole over the buttons
+    if not narrow and vh_:
+        base_ = chart_ = max(200, min(h - yy - 68 - 56 - 130, SIGNAL_PLOT))
+        board_ = yy + 30 + nrows * 44 + 24
+        end_ = lambda ch: max(board_, yy + 68 + ch + 104) + 32 + 30      # where the list under them starts its rows
+        np_ = max(0, min(len(D.protocols), int((vh_ - 14 - end_(chart_)) // 32)))
+        if np_ < 3 <= len(D.protocols) and board_ + 62 + 96 + 14 <= vh_ and vh_ - 14 - 96 - 62 - 104 - 68 - yy >= 220:
+            chart_, np_ = int(vh_ - 14 - 96 - 62 - 104 - 68 - yy), 3      # a lower chart, and the list is there
+        if np_ >= 3:
+            spare = max(0, vh_ - 14 - end_(chart_) - np_ * 32)
+            up_ = min(40, spare)
+            chart_ += int(up_)
+            pitch = 32 + int(min(28, (spare - up_) // np_))
+            rowh = max(44, min(64, int((yy + 68 + chart_ + 104 - yy - 30 - 24) // max(nrows, 1))))
+        else:      # no list fits: the board and the chart take the height
+            rowh = max(44, min(64, int((vh_ - 8 - yy - 30 - 24) // max(nrows, 1))))
+            chart_ = int(max(chart_, min(SIGNAL_PLOT + 40, vh_ - 8 - yy - 68 - 104)))
+        grow = chart_ - base_
     for i, d in enumerate(D.busy()[:nrows]):
         ry = yy + 30 + i * rowh
         if i % 2 == 0: box(p, (bx, ry - 4, bw, rowh), t["surf"])
-        sub = _sub_word(d) if rowh == 44 else ""
-        text(p, bx + 12, ry + (2 if sub else 6 if rowh == 44 else 2), fit(d["name"], fr, int(bw * .5) - 20), fr, ink, raw=True)      # one line: on the figures' line
+        sub = _sub_word(d) if rowh >= 44 else ""
+        text(p, bx + 12, ry + (2 if sub else 6 if rowh >= 44 else 2), fit(d["name"], fr, int(bw * .5) - 20), fr, ink, raw=True)      # one line: on the figures' line
         if sub:
             text(p, bx + 12, ry + 21, _sub_word(d), font(st, FLOOR), t["muted"], raw=True)
         if d.get("unnamed"):
@@ -1540,7 +1558,7 @@ def signal(p, D, t, dark, st, w, h):
     hline(p, cx_, cx_ + cw, cy + 22, ink, 2)
     chh = max(200, min(h - cy - 68 - 56 - 130, SIGNAL_PLOT))      # a time series stays wider than tall (sizes-R4-08)
     if vh_:      # a short window (1280x720): the time labels stand whole above the fold
-        chh = max(120, min(chh, int(vh_ - cy - 68 - 34)))
+        chh = max(120, min(chh + grow, int(vh_ - cy - 68 - 34)))
     ag_ = axis_gutter(D, st, 64)
     mirror(p, (cx_ + ag_, cy + 68, cw - ag_, chh), D, t, dark, st, line=2, step=True, fill=0, band=False, dn_col=t["s1"], up_col=t["s2"], up_strip=True)
     ky = cy + 68 + chh + 52
@@ -1551,15 +1569,16 @@ def signal(p, D, t, dark, st, w, h):
             stat(p, cx_ + i * (cw / 3), ky, lab, val.split(" ")[0], " ".join(val.split(" ")[1:]), st, t, 24)
     # a tall window: the room under the board and the chart shows what the traffic is made of
     py = max(yy + 30 + nrows * rowh + 24, ky + 52) + 32
-    rows = D.protocols[:max(0, int((min(h, vh_ or h) - py - 44) // 32))]      # never a negative slice: it drew the heading with no room (uns-A-R5-01)
+    rows = D.protocols[:max(0, int((min(h, vh_ or h) - py - 44) // pitch))]      # never a negative slice: it drew the heading with no room (uns-A-R5-01)
     if len(rows) >= 3:
         text(p, m, py, "Kinds of traffic" if STATE.get("beginner") else "Protocols", font(st, T14, True), ink)
         hline(p, m, w - m, py + 22, ink, 2)
         total = max(sum(b for _n, b in D.protocols), 1); top = max(b for _n, b in D.protocols) or 1
         nw_ = min(260, int(max(tw_(n_, fr, True) for n_, _b in rows)) + 36); barw = w - 2 * m - nw_ - 190
         for i, (n_, b) in enumerate(rows):
-            ry = py + 30 + i * 32
-            if i % 2 == 0: box(p, (m, ry - 4, w - 2 * m, 32), t["surf"])
+            ry = py + 30 + i * pitch
+            if i % 2 == 0: box(p, (m, ry - 4, w - 2 * m, pitch), t["surf"])
+            ry += (pitch - 32) // 2
             text(p, m + 12, ry + 2, fit(n_, fr, nw_ - 24), fr, ink, raw=True)
             box(p, (m + nw_, ry + 7, max(2.0, barw * b / top), 10), t["s1"])
             text(p, w - m - 80, ry + 2, fmt_size(b), fv, ink, "r", raw=True)
@@ -1618,7 +1637,8 @@ def atlas(p, D, t, dark, st, w, h):
         p1 = (m, y, w - 2 * m, ph)
     else:
         dh_ = _atlas_dev_h(w)
-        ph = max(216 if dh_ == ATLAS_DEV_H else 196, min(h - y - g - dh_ - 14, 560))     # both rows fit the first screen: no page scrollbar inside the parchment
+        tall_ = max(560, int((w - 2 * m - g) * .64 * .8))      # hal-A-R6-01: the spare height is the Traffic plate's, while it stays wider than tall
+        ph = max(216 if dh_ == ATLAS_DEV_H else 196, min(h - y - g - dh_ - 14, tall_))     # both rows fit the first screen: no page scrollbar inside the parchment
         if vh and vh < _atlas_base(w):      # still too short (1280x720): the first row runs to the fold, the Devices plate starts under it
             ph = max(196, min(vh - y - 14, 560))
         dh_ = max(dh_, min(64 + 34 * ((len(D.devices) + 1) // 2), h - y - ph - g - 14))      # every device, when the window has the room
@@ -2254,8 +2274,12 @@ def studio(p, D, t, dark, st, w, h):
     pos = lambda b: max(0.0, min(1.0, math.log10(max(b, 100) / 100.0) / math.log10(max(hi / 100.0, 10))))
     if STATE.get("beginner"):      # imp-B-R5-04: a Beginner reads a dial as linear, so it is one (the top holds the busiest second)
         pos = lambda b: max(0.0, min(1.0, b / float(hi)))
-    tall = not narrow and (STATE.get("vh") or 0) >= 1000      # 2560x1440: a taller desk, bigger needles, wider rows
-    ph = (380 if tall else 260) if not narrow else 190
+    ph, pitch = (260 if not narrow else 190), 28
+    if not narrow and STATE.get("vh"):      # hal-A-R6-01: a tall window's room goes to the device rows, then to a taller desk with bigger needles
+        nd_ = max(3, min(8, len(D.devices)))
+        spare = max(0, min(h, STATE["vh"]) - (y + ph + 20 + 34 + nd_ * 28 + 30))
+        pitch = 28 + min(36, int(spare // nd_))
+        ph += int(max(0, min(260, spare - nd_ * (pitch - 28))))
     bridge = (m, y, w - 2 * m, ph)
     box(p, bridge, t["panel"], t["panel_edge"], 1, radius=6); rec(bridge)
     for cx, cy in ((bridge[0] + 10, bridge[1] + 10), (bridge[0] + bridge[2] - 10, bridge[1] + 10), (bridge[0] + 10, bridge[1] + ph - 10), (bridge[0] + bridge[2] - 10, bridge[1] + ph - 10)):
@@ -2263,7 +2287,7 @@ def studio(p, D, t, dark, st, w, h):
     pin = bridge[0] + 28; piw = bridge[2] - 56
     tile = 150 if narrow else 0          # a narrow window keeps the packet figure as a number tile
     cwid = (piw - tile) / (2 if narrow else 3)
-    r_ = min(130 if tall else 70, cwid / 2.8)
+    r_ = min(70 + (ph - 260) / 2 if not narrow else 70, cwid / 2.8)
     f12 = font(st, T12)
     idle = bool(STATE.get("idle"))
     if idle:      # after Stop the instruments are a photograph: dimmed, and each dial says so
@@ -2313,7 +2337,6 @@ def studio(p, D, t, dark, st, w, h):
     nrows = min(nrows, max(3, len(D.devices)))
     if not narrow and len(D.devices) <= 8 and cy0 + 34 + 28 * len(D.devices) <= hv - 6:      # all of them fit: no "1 more" over blank desk (fed-A-R3-01)
         nrows = max(nrows, len(D.devices))
-    pitch = max(28, min(52, int((h - cy0 - 120) // max(nrows, 1)))) if tall else 28
     rt = 28 if narrow and cy0 + 34 + nrows * 28 + 19 > hv else 34      # no room for one row fewer: the rows move up under the heading, the "more" line stays whole
     longest = max((tw_(d["name"], font(st, T14), raw=True) for d in devs[:nrows]), default=0) + 14
     nw_ = 220 if not narrow else max(130, min(220, longest)); bx = m + nw_; bw = w - 2 * m - nw_ - 110      # the names whole, the bar takes the rest (lang-R2-07)
@@ -2383,7 +2406,7 @@ def swiss(p, D, t, dark, st, w, h):
     hline(p, m, w - m, y + 3, t["border"], 1); box(p, (nx, y + 1, wv, 3), ink); y += 28     # a grey hair rule across, a black rule under the big figure: red stays for the action
     # small multiples: ONE shared scale, so the upload really is small
     series = (("Download", D.dn_mean, D.now_down, 2, False), ("Upload", D.up_mean, D.now_up, 2, False), (pk_stat(D)[0], D.pk_mean, D.now_pk, 2, False))     # rates: one stroke (2 px, solid); the scale caption says what differs
-    sh_ = max(96, min(360, int(h - y - 28 - 58 - 380))) if not narrow else (34 if once else 40)      # a tall window's room goes to the plots (sizes-17)
+    sh_ = max(96, min(max(360, int(cspan(0, 4) * .95)), int(h - y - 28 - 58 - 380))) if not narrow else (34 if once else 40)      # a tall window's room goes to the plots (sizes-17)
     vm = nice_top(max(D.dn_mean + [1]) * 1.1); vp = math.ceil(nice_top(max(D.pk_mean + [1]) * 1.1))     # each plot fills its own printed top
     pad_ = 58 if not narrow or STATE.get("beginner") else 44      # a caption on its own line stays clear of the next rule (dvz-A-R2-07, uxp-A-R3-01)
     rec((m, y - 8, w - 2 * m, 28 + sh_ + pad_), True)       # the small multiples move as one

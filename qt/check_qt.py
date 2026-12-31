@@ -5710,11 +5710,12 @@ def s1_signal_tall(win):
         for beg in (False, True):
             got = _n5_texts(win, "Signal / Voltage", "Light", w, h, beg)
             tag = f"Signal dash {w}x{h}{'/beginner' if beg else ''}"
-            now = [t for t in got if t[0] == mw.translate_text("now")]
-            head = [t for t in got if t[0] == mw.translate_text("Traffic")]
+            now = [t for t in got if t[0] in ("now", mw.translate_text("now"))]
+            head = [t for t in got if t[0] in ("Traffic", mw.translate_text("Traffic"))]
             if now and head and min(t[2] for t in now) - head[0][2] > 360 + 130:
                 fail(f"{tag}: the traffic plot is a tower ({min(t[2] for t in now) - head[0][2]:.0f} px)")
-            if h >= 1440 and not any(t[0] == mw.translate_text("Kinds of traffic" if beg else "Protocols") for t in got):
+            word = "Kinds of traffic" if beg else "Protocols"      # (the painter's own word, or its translation: fr failed on a drawn list)
+            if h >= 1440 and not any(t[0] in (word, mw.translate_text(word)) for t in got):
                 fail(f"{tag}: the room under the board is blank")
     win.set_beginner(False)
 
@@ -8808,7 +8809,39 @@ def v1_root_dash(win):
     win.set_beginner(False)
 
 
-V1_CHECKS = [v1_blueprint_dash, v1_root_dash]
+def _v1_dash(win, look, w, h, beg):
+    """(texts, lowest drawn y, viewport height, the page scrolls) of a look's dashboard: its words, boxes and cards; a
+    frame nearly as tall as the screen is the page's own (Blueprint's sheet), not a block."""
+    eng = qa.load_style_engine()
+    low = []
+    box_, card_ = eng.box, eng.paint_card
+
+    def seen(p, r):
+        r = eng._r(r)
+        low.append((p.transform().map(QtCore.QPointF(0, r.bottom())).y(), r.height()))
+    eng.box = lambda p, r, *a, **k: (seen(p, r), box_(p, r, *a, **k))[1]
+    eng.paint_card = lambda p, r, *a, **k: (seen(p, r), card_(p, r, *a, **k))[1]
+    try:
+        got = _n5_texts(win, look, "Dark" if look in ("Root", "Phosphor", "Scope", "Fiber", "Studio") else "Light", w, h, beg)
+    finally:
+        eng.box, eng.paint_card = box_, card_
+    vh = _n5_texts.vh
+    foot = max([t[2] + t[3] * 1.3 for t in got] + [y for y, hh in low if hh < vh * .8])
+    return got, foot, vh, win.tabs["dash"].canvas.height() > vh + 1
+
+
+def v1_no_hole(win):
+    """hal-A-R6-01 (ruled): at every size, no hole of more than 80 px over the buttons of a dashboard that fits its window."""
+    for w, h in ((1280, 800), (1366, 768), (1440, 900), (1920, 1080), (2560, 1440)):
+        for look in ("Sleek", "Signal / Voltage", "Atlas", "Scope", "Fiber", "Blueprint", "Studio", "Swiss", "Root", "Phosphor"):
+            for beg in (False, True):
+                _got, foot, vh, scrolls = _v1_dash(win, look, w, h, beg)
+                if not scrolls and vh - foot > 80:
+                    fail(f"{look} dash {w}x{h}{'/beginner' if beg else ''}: {vh - foot:.0f} px of nothing over the buttons")
+    win.set_beginner(False)
+
+
+V1_CHECKS = [v1_no_hole, v1_blueprint_dash, v1_root_dash]
 
 
 def v1_checks(win):
@@ -8945,9 +8978,10 @@ def u1_no_orphan_head(win):
         for w, h in ((1440, 900), (1440, 860), (1440, 960), (1920, 1080)):
             for beg in (True, False):
                 got = _n5_texts(win, "Signal / Voltage", theme, w, h, beg)
-                word = mw.translate_text("Kinds of traffic" if beg else "Protocols")
+                said = "Kinds of traffic" if beg else "Protocols"
+                word = mw.translate_text(said)
                 for t in got:
-                    if t[0] == word and t[2] < _n5_texts.vh:
+                    if t[0] in (said, word) and t[2] < _n5_texts.vh:
                         under = [u for u in got if u[0].endswith("%") and t[2] + 20 < u[2] < _n5_texts.vh]
                         if len(under) < 2:
                             fail(f"Signal/{theme}/{w}x{h}: {word!r} with {len(under)} rows under it")
