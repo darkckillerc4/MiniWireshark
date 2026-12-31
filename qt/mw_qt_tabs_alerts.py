@@ -183,9 +183,6 @@ class DetailCard(QtWidgets.QFrame):
         elif h + fixed > self.height() and self.height() > 100:
             seen.setVisible(False); self._spread(True); self._say_where(); self.lay.invalidate()   # the steps take its column: fewer lines
             h = self.lay.totalHeightForWidth(w)
-        if h + fixed > self.height() and self.where.isVisibleTo(self) and self.where.y() > self.more.y() + 8:
-            self.where.hide()       # a line of its own, in a sheet already short: its words give way to the steps
-            fixed = self.foot.heightForWidth(max(200, self.width() - 4)) + 16
         self._room(h, fixed)
         for lay in (self.lay, self.layout()):       # at once: the first frame showed the sheet as it was before a section stepped aside
             if lay is not None:
@@ -284,6 +281,10 @@ class DetailCard(QtWidgets.QFrame):
         h = self.lay.totalHeightForWidth(max(200, self.scroll.viewport().width()))
         # a section hidden a moment ago can still be in the inner height: the second step was cut though it had room (Fiber, 1024)
         self._room(h if 0 < h <= self.height() - fixed else max(h, self.inner.height()), fixed)
+        self.layout().activate()
+        have = self.scroll.height(); whole = self._whole_lines(have)     # the layout can give less than was reckoned
+        if 0 < whole < have:
+            self.scroll.setMaximumHeight(whole)
 
     def _spread(self, on):
         """In a three-column sheet, "What to do" takes the column of the hidden "What was seen"."""
@@ -904,10 +905,7 @@ class AlertsView(QtTab):
                     if full > most:
                         full = card.compact(self._rows.get(self.list.cur), False)
                     full = most             # sizes-R6-01: the row is whole; the sheet scrolls in what is left
-                    w_ = max(200, self.width() - 4)
-                    if card.foot.heightForWidth(w_) > 70:
-                        card.where.hide()       # it would take a line of the foot for itself
-                    full = max(full, card.foot.heightForWidth(w_) + 62)      # the title, over the buttons
+                    full = max(full, card.foot.heightForWidth(max(200, self.width() - 4)) + 58)      # the title, over the buttons
             self.list.setMinimumHeight(min(row, max(0, avail - max(56, full))))
             card.limit = avail - self.list.minimumHeight()      # fit_text never grows the sheet into the row
             card.setFixedHeight(max(56, full))

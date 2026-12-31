@@ -487,7 +487,7 @@ class Swiss(Base):
             eng, style, _d, _t = B().look()
             n = len(eng.wrap(e["title"], eng.font(style, 17, True), cw - 24, 2))
             return 64 + 22 * (n - 1)
-        return 54 + 22 * (self.titn(e, 17, cw - 8, 4) - 1) + 20 * self.wrapn(board, e, 14, cw - 8, 4) + 40 + (32 if cw < 420 else 0)
+        return 54 + 22 * (self.titn(e, 17, cw - 8, 4) - 1) + 20 * self.wrapn(board, e, 14, cw - 8, 4) + 40 + (32 if cw < 420 and ROW_BUTTONS else 0)      # buttons on two lines in a narrow row
 
     def decor(self, ink, board, W, H):
         t = ink.t; c = board.ctx
