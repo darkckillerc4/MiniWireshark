@@ -35807,6 +35807,7 @@ Live capture ¦ Capture en direct ¦ Captura en directo
 Live capture (stopped) ¦ Capture en direct (arrêtée) ¦ Captura en directo (detenida)
 Offline capture file (not live) ¦ Fichier de capture (pas en direct) ¦ Archivo de captura (no en directo)
 Saved session (not live) ¦ Session enregistrée (pas en direct) ¦ Sesión guardada (no en directo)
+Demo data, not live traffic. ¦ Données de démo, pas du trafic réel. ¦ Datos de demostración, no es tráfico real.
 Demo data, not live traffic ¦ Données de démo, pas du trafic réel ¦ Datos de demostración, no es tráfico real
 Personal details are hidden: device names, addresses, network names, user names and websites are replaced by stand-ins such as “Device 3” and “Network A”. ¦ Les détails personnels sont masqués : les noms d'appareils, les adresses, les noms de réseau, les noms d'utilisateur et les sites web sont remplacés par des substituts comme « Device 3 » et « Network A ». ¦ Los datos personales están ocultos: los nombres de dispositivos, las direcciones, los nombres de red, los nombres de usuario y los sitios web se sustituyen por marcadores como «Device 3» y «Network A».
 Personal details are shown. Turn hiding on before you send this page to anyone. ¦ Les détails personnels sont visibles. Activez le masquage avant d'envoyer cette page à qui que ce soit. ¦ Los datos personales están visibles. Active la ocultación antes de enviar esta página a nadie.
@@ -36422,6 +36423,7 @@ Everything shown is simulated sample data. ¦ Tout ce qui est affiché est un ex
 Not watching ¦ Pas de surveillance ¦ Sin observar
 Click “Start watching” to watch your network, or try Demo Mode from the Demo menu. ¦ Cliquez sur « Commencer à observer » pour observer votre réseau, ou essayez le mode démo dans le menu Démo. ¦ Pulse «Empezar a observar» para observar su red, o pruebe el modo demo desde el menú Demo.
 Stop watching ¦ Arrêter la surveillance ¦ Dejar de observar
+Click Exit demo to watch your own network. ¦ Cliquez sur « Quitter la démo » pour surveiller votre propre réseau. ¦ Haga clic en «Salir de la demo» para observar su propia red.
 Stop watching (demo data: use Exit demo to leave) ¦ Arrêter la surveillance (données de démo : utilisez « Quitter la démo ») ¦ Dejar de observar (datos de demo: use «Salir de la demo»)
 Show or hide the Details panel: what MiniWireshark knows about the thing you picked, and how it knows (F2) ¦ Afficher ou masquer le panneau Détails : ce que MiniWireshark sait de l'élément choisi, et comment il le sait (F2) ¦ Mostrar u ocultar el panel Detalles: lo que MiniWireshark sabe del elemento elegido y cómo lo sabe (F2)
 Select any row to see what it means ¦ Sélectionnez une ligne pour voir ce qu'elle signifie ¦ Seleccione una fila para ver qué significa
@@ -58981,8 +58983,7 @@ DATA_MODE_TEXT = {
                "packets from a file.",
     "session": "\U0001F4C2  SAVED SESSION — not live. You're looking at a "
                "previously saved session.",
-    "demo": "\U0001F3AE  DEMO DATA — NOT LIVE TRAFFIC. Everything shown is "
-            "simulated sample data.",
+    "demo": "\U0001F3AE  Demo data, not live traffic.",
 }
 
 
@@ -62242,7 +62243,8 @@ class MiniWireshark:
             # joined sentence was never in the catalog, so it stayed
             # English with "[simulated]" in French and Spanish)
             text = translate_text(data) + self._data_label_tag() + \
-                "  ·  " + translate_text("Nothing is being sent.")
+                ("  " if self.data_mode == "demo" else "  ·  ") + \
+                translate_text("Nothing is being sent.")
             colors = ("mode_quiet_bg", "mode_quiet_fg") if \
                 self.data_mode == "demo" else ("warn_bg", "warn_fg")
         elif wanted and live and prof is None:
@@ -62476,7 +62478,8 @@ class MiniWireshark:
 
     def _data_label_tag(self):
         lab = self.data_label
-        if not lab:
+        if not lab or (self.data_mode == "demo" and lab == "simulated"):
+            # uns-C-R6-05: "Demo data" already says it; no [simulated] tag
             return ""
         return f"   [{translate_text(lab) if lab == 'simulated' else lab}]"
 
@@ -62488,7 +62491,8 @@ class MiniWireshark:
             return
         text = translate_text(text) + self._data_label_tag()
         if getattr(self, "_mode_merged", False):
-            text = text + "  ·  " + translate_text("Nothing is being sent.")
+            text = text + ("  " if self.data_mode == "demo" else "  ·  ") + \
+                translate_text("Nothing is being sent.")
         bg, fg = ((t["mode_quiet_bg"], t["mode_quiet_fg"])
                   if self.data_mode == "demo" else
                   (t["warn_bg"], t["warn_fg"]))
@@ -73905,8 +73909,8 @@ proc ::mw_explicit_fonts {top names} {
         self._banner_action(None)
         self._hide_banner()
         # ST-04: the "I'll pick a network card" line is not true here
-        self.status_var.set("Demo Mode — showing made-up traffic. Nothing "
-                            "is being captured.")
+        # uns-C-R6-05: the banner says what this is; here the way out
+        self.status_var.set("Click Exit demo to watch your own network.")
         self.goto("dash")
         LOG.info("demo mode started")
 
@@ -112288,7 +112292,7 @@ def gt_m4_shell(app, ctx):
     saved_kill = LEDGER.killed
     expect = {"idle": "sends nothing", "live": None,
               "offline": "OFFLINE CAPTURE", "session": "SAVED SESSION",
-              "demo": "DEMO DATA", "kill": "KILL SWITCH",
+              "demo": "Demo data", "kill": "KILL SWITCH",
               "untrusted": "CafeWiFi"}
     try:
         for state, words in expect.items():
@@ -118149,7 +118153,7 @@ def gt_a3_demo_once_and_french(app, ctx):
                                (app.data_banner, app.data_lbl),
                                (app.banner, app.banner_lbl)):
                 if frame.winfo_manager() and \
-                        "DEMO DATA" in str(lbl.cget("text")):
+                        "Demo data" in str(lbl.cget("text")):
                     out.append(str(lbl.cget("text")))
             return out
         lines = demo_lines()

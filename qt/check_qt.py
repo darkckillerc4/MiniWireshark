@@ -5160,7 +5160,21 @@ def v2_tk_empty_chart(win):
         root.destroy()
 
 
-V2_CHECKS = (v2_head_wrap, v2_legacy_busiest, v2_empty_words, v2_hex_hint, v2_axis_one_unit, v2_tk_empty_chart)
+def v2_demo_said_once(win):
+    """uns-C-R6-05: the classic window's demo banner says it once: no capitals, no [simulated] tag."""
+    for lang in u3_langs(win):
+        app = mw.MiniWireshark.__new__(mw.MiniWireshark)
+        app.data_mode, app.data_label, app.network_profile = "demo", "simulated", None
+        app.config = cfg
+        app._kill_switch_off = app._return_to_live = app.trust_network = app._toggle_active_scanning = lambda *a: None
+        said = app.state_line_parts()[0]
+        want = mw.translate_text("Demo data, not live traffic.")
+        low = said.lower()
+        if "[" in said or want not in said or any(w.isupper() and len(w) > 3 for w in said.split()) or low.count("simul") > 0:
+            fail(f"classic demo banner/{lang}: {said!r}")
+
+
+V2_CHECKS = (v2_head_wrap, v2_legacy_busiest, v2_empty_words, v2_hex_hint, v2_axis_one_unit, v2_tk_empty_chart, v2_demo_said_once)
 
 
 def v2_checks(win):
