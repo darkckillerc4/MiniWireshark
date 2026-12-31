@@ -494,9 +494,6 @@ class Swiss(Base):
         n = c.get("n_alert", 0)                      # the big number is the headline's number (alerts + health checks); the lines under it add up to it
         total = "%d" % (n + c.get("n_health", 0))
         nh = c.get("n_health", 0)
-        if nh and not n:                             # no warning stands beside it: a numeral over notices counted nothing on this page
-            ink.para(self.m, 16, T("1 health check") if nh == 1 else T("%d health checks") % nh, 14, t["text"], self.left - 40, 3, True)
-            return
         short = board.viewport().height() < 300     # a short column: a smaller numeral, so the lines that explain it are all on screen
         tight = board.viewport().height() < 240      # a warning's taller sheet under a long language: smaller again
         d = 64 if tight else 48 if short else 0
@@ -507,7 +504,7 @@ class Swiss(Base):
             return
         ink.tx(self.m, 8 + (120 - d - px), total, px, t["text"], True, num=True)
         ink.rect(QRectF(self.m, 136 - d, 96, 8), t["accent"] if n + nh else t["muted"])
-        y = 156 - d + ink.para(self.m, 156 - d, T("Things to check"), 14, t["text"], self.left - 40, 2, True) + 4      # what the big number counts
+        y = 156 - d + ink.para(self.m, 156 - d, T("Things to check") if n + nh != 1 else T("Thing to check"), 14, t["text"], self.left - 40, 2, True) + 4      # what the big number counts
         if n or not nh:                             # no "0 alerts" line over the one thing that is counted
             y += ink.para(self.m, y, T("1 alert") if n == 1 else T("%d alerts") % n, 13, t["muted"], self.left - 40, 4, False) + 4
         if nh:                                      # what else makes the one number on the other pages

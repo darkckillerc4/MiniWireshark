@@ -719,7 +719,7 @@ class AlertsView(QtTab):
         self._narrow_bar()
         self.review.setEnabled(bool(serious))
         sig = (tuple((d["key"], d["when"], d["count"], d["ack"]) for d in rows), frozenset(self._open_groups), beg,
-               qa.mw.CURRENT_LOCALE if hasattr(qa.mw, "CURRENT_LOCALE") else "")
+               qa.mw.CURRENT_LOCALE if hasattr(qa.mw, "CURRENT_LOCALE") else "", st.n_health, self.ctl.data_mode)
         if sig == self._sig:
             return
         self._sig = sig
@@ -744,6 +744,11 @@ class AlertsView(QtTab):
             if self.q.text().strip() or self.sev.currentIndex():
                 self.empty.kind = "filtered"
                 self.empty.set("No alerts match.", "Clear the search or pick All severities.", (T("Clear filters"), self._clear))
+            elif st.n_health and self.ctl.data_mode in ("live", "demo"):      # never "all clear" over an open check (fed-B-R6-04)
+                self.empty.kind = "nodata"
+                self.empty.set("No alerts.", T("1 thing to check on the Health page.") if st.n_health == 1
+                               else T("%d things to check on the Health page.") % st.n_health,
+                               (T("Open Health"), lambda: self.win.goto("health")))
             else:
                 self.empty.kind = "nodata" if self.ctl.data_mode in ("live", "demo") else "idle"
                 self.empty.set("All clear" if self.ctl.data_mode in ("live", "demo") else "Not watching yet",

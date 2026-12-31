@@ -9753,7 +9753,41 @@ def v6_alerts_form(win):
         fail(f"Blueprint/alerts: the time column is headed {said[:6]}")
 
 
-V6_CHECKS = [v6_root_buttons, v6_alerts_row, v6_health_before_start, v6_alerts_form]
+def v6_one_check(win):
+    """fed-B-R6-04, imp-A-R6-03: with an open health check and no warning, Swiss counts it under a numeral; with no
+    alert at all the page says so and points at Health, never "all clear"."""
+    from mw_qt_tabs_net_a0board import Ink
+    n4_look(win, "Swiss", "Light", [])
+    win.resize(1440, 900); win.goto("alerts"); pump(300)
+    v = win.tabs["alerts"]; al = win.model.alerts.alerts; was = dict(al)
+    try:
+        for k in [k for k, a in al.items() if a.severity in ("WARNING", "DANGER")]:
+            del al[k]
+        st = win.overall_status()
+        if st.n_health != 1 or st.n_alert:
+            fail(f"one health check is wanted here: {st.n_health} checks, {st.n_alert} alerts")
+            return
+        v._sig = None; v.rebuild(); pump(300)
+        said = []; orig = Ink.tx
+
+        def tx(self, x, y, s_, *a, **kw):
+            said.append(str(s_)); return orig(self, x, y, s_, *a, **kw)
+        Ink.tx = tx
+        try:
+            v.list.viewport().grab()
+        finally:
+            Ink.tx = orig
+        if "1" not in said or not any(qa.T("Thing to check") in x for x in said):
+            fail(f"Swiss/alerts: one health check and no numeral over its words: {said[:6]}")
+        al.clear(); v.rebuild(); pump(300)       # no forced redraw: the empty page follows the health check by itself
+        words = v.empty.title.text() + " " + v.empty.body.text()
+        if v.empty.isHidden() or qa.T("1 thing to check on the Health page.") not in words or not v.empty.button.isVisibleTo(v):
+            fail(f"alerts, a health check open and no alert: {words!r}")
+    finally:
+        al.clear(); al.update(was); v._sig = None; v.rebuild()
+
+
+V6_CHECKS = [v6_root_buttons, v6_alerts_row, v6_health_before_start, v6_alerts_form, v6_one_check]
 
 
 def v6_checks(win):
