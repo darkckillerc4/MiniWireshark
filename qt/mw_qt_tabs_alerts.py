@@ -184,6 +184,9 @@ class DetailCard(QtWidgets.QFrame):
             seen.setVisible(False); self._spread(True); self._say_where(); self.lay.invalidate()   # the steps take its column: fewer lines
             h = self.lay.totalHeightForWidth(w)
         self._room(h, fixed)
+        for lay in (self.lay, self.layout()):       # at once: the first frame showed the sheet as it was before a section stepped aside
+            if lay is not None:
+                lay.activate()
         QtCore.QTimer.singleShot(0, lambda: self._settle(fixed))
 
     def _inline_fit(self, w):
@@ -268,8 +271,12 @@ class DetailCard(QtWidgets.QFrame):
 
     def _settle(self, fixed):
         """The sheet as Qt then laid it out (a scroll bar narrows it, fonts arrive late) can be taller than measured."""
-        if self.inner.height() > self.scroll.viewport().height():
-            self._room(self.inner.height(), fixed)
+        if self.inner.height() <= self.scroll.viewport().height():
+            return
+        self.lay.invalidate(); self.lay.activate()
+        h = self.lay.totalHeightForWidth(max(200, self.scroll.viewport().width()))
+        # a section hidden a moment ago can still be in the inner height: the second step was cut though it had room (Fiber, 1024)
+        self._room(h if 0 < h <= self.height() - fixed else max(h, self.inner.height()), fixed)
 
     def _spread(self, on):
         """In a three-column sheet, "What to do" takes the column of the hidden "What was seen"."""
