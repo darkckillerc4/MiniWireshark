@@ -1201,7 +1201,8 @@ class SelectedBar(QtWidgets.QStyledItemDelegate):
 
 
 class DetailTree(QtWidgets.QTreeWidget):
-    """Field names take about half the pane, never a fixed 260 px, so a value keeps room."""
+    """The field names' column takes its longest name while the values have their room; where both do not fit, both are
+    cut at their end, never in the middle (uns-B-R6-03, imp-A-R6-02)."""
 
     hint = None
 
@@ -1224,16 +1225,53 @@ class DetailTree(QtWidgets.QTreeWidget):
 
     def resizeEvent(self, ev):
         super().resizeEvent(ev)
-        w = ev.size().width()
-        self.setColumnWidth(0, int(max(120, min(150, w * .54), min(260, w * .46))))
+        self.fit_names()
         if self.hint is not None:
             self.hint.setGeometry(self.viewport().rect())
 
+    def fit_names(self):
+        """The first column: after the pane's width or the fields change, or a branch opens."""
+        w = self.viewport().width()
+        step = 12 if w < 320 else 20          # a narrow pane gives the branches' indent to the names
+        if self.indentation() != step:
+            self.setIndentation(step)
+        name = value = 0
+        it = QtWidgets.QTreeWidgetItemIterator(self)
+        while it.value():
+            item = it.value()
+            it += 1
+            if item.isFirstColumnSpanned():
+                continue
+            depth, up = 1, item.parent()
+            while up is not None:
+                if not up.isExpanded():
+                    break
+                depth, up = depth + 1, up.parent()
+            if up is not None:          # inside a closed branch
+                continue
+            name = max(name, self._words(item, 0) + depth * self.indentation())      # (not the size hint: it is 0 wide)
+            value = max(value, self._words(item, 1))
+        if not name:
+            self.setColumnWidth(0, int(max(120, min(150, w * .54), min(260, w * .46))))
+        elif name + value <= w:
+            self.setColumnWidth(0, max(name, min(int(w * .46), 260, w - value)))
+        else:                           # the name whole while a value keeps what it needs, or 40 % of the pane
+            self.setColumnWidth(0, min(name, max(w - value, int(w * .6))))
+
+    def _words(self, item, col):
+        """The width a cell's words need, with the cell's padding (a look's sheet may add to it)."""
+        f = item.data(col, Qt.FontRole)
+        pad = 2 * (self.style().pixelMetric(QtWidgets.QStyle.PM_FocusFrameHMargin, None, self) + 1) + 8
+        return QtGui.QFontMetrics(f if f is not None else self.font()).horizontalAdvance(item.text(col)) + pad
+
     def showEvent(self, ev):
         super().showEvent(ev)
+        QtCore.QTimer.singleShot(0, self.fit_names)     # the look's sheet is on it now
         if not getattr(self, "_watching", False):
             self._watching = True
             self.verticalScrollBar().rangeChanged.connect(lambda *_: self._whole())     # rows arrive after the pane was sized
+            self.itemExpanded.connect(lambda *_: self.fit_names())
+            self.itemCollapsed.connect(lambda *_: self.fit_names())
         self._whole()
 
     def _whole(self):
@@ -1576,8 +1614,8 @@ class PacketsView(QtTab):
         self.table.activated.connect(lambda *_: self._open_panes())
         self.detail = DetailTree()
         self.detail.setObjectName("packetDetail")
-        self.detail.setTextElideMode(Qt.ElideMiddle)
-        self.detail.setItemDelegateForColumn(1, LeftText(self.detail))
+        self.detail.setTextElideMode(Qt.ElideRight)
+        self.detail.setItemDelegateForColumn(1, LeftText(self.detail, Qt.ElideRight))
         self.detail.setHeaderLabels([T("Field"), T("Value")])
         self.detail.setColumnWidth(0, 260)
         self.detail.setUniformRowHeights(True)
@@ -1677,10 +1715,10 @@ class PacketsView(QtTab):
     _dropped = ()
 
     def _squeeze(self):
-        """No name is cut while another column has room to give (uxp-A-R2-02, fed-C-20, imp-A-R2-02) and the sentence
-        about the packet keeps 160 to 200 px (fed-B-R2-01). In this order: the figure columns go down to their words,
-        then Conn., Length and Time step out (all in the packet's details), then Source and Destination share one
-        column, then No. goes too (fed-B-R2-02)."""
+        """Who gives way, in order (usr-adv-R6-01): the figure columns go down to their words; the sentence about the
+        packet gives down to 180 px; the names give down to what nine rows in ten need; then Conn., Length and Time step
+        out (all in the packet's details), Source and Destination share one column, and No. goes last (fed-B-R2-02).
+        From 1280 px of window Time and Length always stay. A name is cut while another column has room only past that."""
         t = self.table
         self._squeezed_at = t.viewport().width()
         if self._mode in self.ONE_COL or not self._base:
@@ -1694,54 +1732,70 @@ class PacketsView(QtTab):
                 t.setColumnWidth(i, w)
         avail = t.viewport().width()
         info = [i for i in range(t.model().columnCount()) if not t.isColumnHidden(i)][-1]
-        need = {i: self.text_need(i) for i in (2, 3) if not t.isColumnHidden(i)}
-        if info != 7 or len(need) < 2:
+        names = [i for i in (2, 3) if not t.isColumnHidden(i)]
+        if info != 7 or len(names) < 2:
             return
         head = {i: self.head_need(i) for i in range(8)}
-        need = {i: max(n, head[i]) for i, n in need.items()}
-        keep = min(200, max(160, self.text_need(info, .75))) if t.model().rowCount() else head[info]     # no rows: the heads alone
+        full = {i: max(self.text_need(i), head[i]) for i in names}
+        need = {i: max(self.text_need(i, .9), head[i]) for i in names}
+        keep = 180 if t.model().rowCount() else head[info]     # no rows: the heads alone
         fig = [i for i in (0, 1, 4, 5, 6) if not t.isColumnHidden(i)]
         floor = {i: head[i] for i in fig}
         for i in (0, 1):
             floor[i] = max(head[i], self._num_w.get(i, 0))
         floor[4] = max(head[4], self.text_need(4) + 8)
 
+        def used():
+            return sum(t.columnWidth(i) for i in fig if not t.isColumnHidden(i))
+
         def short():
-            return sum(t.columnWidth(i) for i in fig if not t.isColumnHidden(i)) + sum(need.values()) + keep - avail
+            return used() + sum(need.values()) + keep - avail
+
+        def drop(i):
+            t.setColumnHidden(i, True)
+            self._dropped.append(i)
         for i in (6, 5, 4, 1, 0):
             if i in floor and short() > 0:
                 t.setColumnWidth(i, t.columnWidth(i) - min(short(), max(0, t.columnWidth(i) - floor[i])))
-        for i in (6, 5, 1):
+        stay = self.win.width() >= 1280
+        for i in (6,) if stay else (6, 5, 1):
             if i in fig and short() > 0:
-                t.setColumnHidden(i, True)
-                self._dropped.append(i)
+                drop(i)
         if short() > 0 and self._mode != "board":
             self._merge(True)
-            t.setColumnHidden(3, True)
-            self._dropped.append(3)
-            need = {2: self.pair_need()}
-        wide = self.text_need(info, .9) - (avail - sum(need.values()) - sum(t.columnWidth(i) for i in fig if not t.isColumnHidden(i)))
+            drop(3)
+            full = {2: self.pair_need()}
+            need = {2: self.pair_need(.9)}
+            for i in (1, 5, 6):             # one column for both ends can give back the room of a figure
+                if i in self._dropped and used() + t.columnWidth(i) + need[2] + keep <= avail:
+                    t.setColumnHidden(i, False)
+                    self._dropped.remove(i)
+        wide = self.text_need(info, .9) - (avail - sum(full.values()) - used())
         for i in (6, 5, 4, 1, 0):            # the sentence takes the figure columns' spare width before it is cut (fed-C-20)
             if i in floor and wide > 0 and not t.isColumnHidden(i):
                 give = min(wide, max(0, t.columnWidth(i) - floor[i]))
                 t.setColumnWidth(i, t.columnWidth(i) - give)
                 wide -= give
-        used = sum(t.columnWidth(i) for i in fig if not t.isColumnHidden(i))
-        room = avail - used - keep
+        room = avail - used() - keep
         if sum(need.values()) > room:                       # the sentence gives before a name is cut: it repeats the protocol
-            least_ = 180 if self.win.width() >= 1440 else 120       # a wide window keeps room for a sentence (M-118)
-            keep = max(least_, keep - (sum(need.values()) - room))      # (under 120 it no longer reads; under 100 it overflows the list)
-            room = avail - used - keep
+            keep = max(min(keep, 180 if stay else 120), keep - (sum(need.values()) - room))      # (under 120 it no longer reads)
+            room = avail - used() - keep
         if sum(need.values()) > room:                       # even then: the names share what there is
             if 3 in need:
                 need = dict(zip((2, 3), pk().pair_widths(need[2], need[3], room)))
             else:
                 need = {2: room}
-        spare = avail - used - sum(need.values()) - max(keep, self.text_need(info, .75))
+        else:                                               # the tenth row's longer name, while there is room
+            more = room - sum(need.values())
+            for i in need:
+                give = max(0, min(more, full[i] - need[i]))
+                need[i] += give
+                more -= give
+        spare = avail - used() - sum(need.values()) - max(keep, self.text_need(info, .75))
         for i, w in need.items():                           # room left over: the look's own widths come back
-            more = min(max(0, self._base[i] - w), max(0, spare)) if 3 in need else 0
-            spare -= more
-            t.setColumnWidth(i, w + more)
+            back = min(max(0, self._base[i] - w), max(0, spare)) if 3 in need else 0
+            spare -= back
+            t.setColumnWidth(i, w + back)
 
     def _crossed(self, card):
         """A card with no title whose content starts above its own top edge is not drawn: the edge ran through the column
@@ -1784,10 +1838,12 @@ class PacketsView(QtTab):
             return QtGui.QFontMetrics(c.mono(13, col in (4, 5)) if col != 7 else c.f(13))
         return self.table.fontMetrics()
 
-    def pair_need(self):
+    def pair_need(self, share=1.0):
+        """The width at which `share` of the newest rows have both ends of their line whole."""
         m, fm = self.model_, self.table.fontMetrics()
         n = m.rowCount()
-        return max([fm.horizontalAdvance(pk().arrow_text(self, m.rows[r])) for r in range(max(0, n - 200), n)] or [120]) + 34
+        got = sorted(fm.horizontalAdvance(pk().arrow_text(self, m.rows[r])) for r in range(max(0, n - 200), n))
+        return (got[int((len(got) - 1) * share)] if got else 120) + 34
 
     def text_need(self, col, share=1.0):
         """The width at which `share` of the newest rows' words in `col` are whole."""
@@ -1979,9 +2035,9 @@ class PacketsView(QtTab):
             sp.setSizes([int(H * .5), int(H * .5)] if self._tier_now == "short" else [int(H * .56), int(H * .44)])
             sp.widget(1).setSizes([int(W * .58), int(W * .42)])
         elif mode == "margin" and self._tier_now == "short":
-            sp.setSizes([int(W * .64), int(W * .36)])
+            sp.setSizes([int(W * .68), int(W * .32)])
         elif mode == "margin":
-            k = .66 if W < 1100 else .6                   # narrow: the list needs both addresses whole
+            k = .69 if W < 1600 else .6                   # narrow: the list needs both addresses, the time and the length
             sp.setSizes([int(W * k), int(W * (1 - k))])
             sp.widget(1).setSizes([int(H * .58), int(H * .42)])
         elif mode == "rail":
@@ -2009,7 +2065,7 @@ class PacketsView(QtTab):
             sp.setSizes([int(H * k), int(H * (1 - k))])
         elif mode == "console":
             inner = self._desk
-            k = .34 if W < 1100 else .4              # narrow: the list needs both names whole
+            k = .3 if W < 1600 else .4              # narrow: the list needs both names, the time and the length
             inner.setSizes([int(W * k), int(W * (1 - k))])
             if isinstance(inner.widget(0), QtWidgets.QSplitter):
                 inner.widget(0).setSizes([int(H * .5), int(H * .5)])
@@ -2018,7 +2074,7 @@ class PacketsView(QtTab):
             sp.layout().itemAt(sp.layout().count() - 1).widget().setSizes([int(H * k), int(H * (1 - k))])
         elif mode == "strip":
             inner = sp.layout().itemAt(sp.layout().count() - 1).widget()
-            k = .66 if W < 1100 else .62
+            k = .7 if W < 1600 else .62
             inner.setSizes([int(W * k), int(W * (1 - k))])
             inner.widget(1).setSizes([int(H * .43), int(H * .57)])
         elif mode == "stack":
@@ -2449,9 +2505,9 @@ class PacketsView(QtTab):
         f_det.setMinimumHeight(84); f_hex.setMinimumHeight(72); f_tab.setMinimumHeight(80 if tiny else 110)   # short windows: the panes shrink and scroll inside their frames
         # 16 bytes a row and their letters, whole: a sideways scroll bar lay over the last line; a field and its value
         line = QtGui.QFontMetrics(self.hex.font()).horizontalAdvance("0" * 71) + 44
-        narrow = short and mode == "strip" or mode in ("margin", "mail", "console") and self.width() < 1100    # 8 bytes a row there (HexView), so the list keeps its addresses whole
-        f_hex.setMinimumWidth(max(500, line) if mode == "log" else 300 if narrow and mode == "console" else 360 if narrow else 500)
-        f_det.setMinimumWidth(300 if narrow and mode == "console" else 320)
+        narrow = short and mode == "strip" or mode == "mail" and self.width() < 1100 or mode in ("margin", "console", "strip") and self.width() < 1600    # 8 bytes a row there (HexView), so the list keeps its addresses whole
+        f_hex.setMinimumWidth(max(500, line) if mode == "log" else 300 if narrow and mode in ("console", "strip") else 360 if narrow else 500)
+        f_det.setMinimumWidth(300 if narrow and mode in ("console", "strip") else 320)
         self._narrow_now = mode in ("margin", "mail") and self.width() < 1100
         for f in (f_det, f_hex):                # Root, short: the rows start right under the frame's title
             f.tight = short and mode == "log"
@@ -2555,8 +2611,8 @@ class PacketsView(QtTab):
             t.setItemDelegateForColumn(7, self.dl_left_end)
         if mode == "margin":
             t.setColumnHidden(6, True)           # Atlas: the connection number is in the details; its room goes to the addresses
-        if mode == "console":
-            t.setColumnHidden(6, True)           # the desk list is the narrower pane
+        if mode in ("console", "strip"):
+            t.setColumnHidden(6, True)           # a list beside its panes: never a column that a narrower window shows and a wider one not
             t.setItemDelegateForColumn(5, self.dl_meter)
         QtCore.QTimer.singleShot(0, self._squeeze)      # the look's base widths again: fit them to the names, rows or no rows
 
@@ -2576,8 +2632,7 @@ class PacketsView(QtTab):
         self.mono_font = c.mono(12) if phos else None
         self.detail.setFont(c.mono(12) if phos else self.table.font())
         self.detail.header().setFont(c.mono(12, True) if phos else self.table.font())
-        self.detail.setTextElideMode(Qt.ElideRight if phos else Qt.ElideMiddle)
-        self.detail.setItemDelegateForColumn(1, LeftText(self.detail, Qt.ElideRight if phos else Qt.ElideMiddle))
+        self.detail.setItemDelegateForColumn(1, LeftText(self.detail, Qt.ElideRight))
         self._relayout()
         self._table_mode(self._mode)
         QtCore.QTimer.singleShot(200, self._show_selected)
@@ -2659,6 +2714,7 @@ class PacketsView(QtTab):
                 it_ += 1
         self._row_hints()
         self.detail.expandToDepth(0)
+        self.detail.fit_names()
         self._raw = d.get("raw") or b""
         self.hex.show_bytes(self._raw)
 

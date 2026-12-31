@@ -2781,7 +2781,70 @@ def v3_heads_clear(win):
                     fail(f"{style or 'Legacy'}/{theme}/{w}x{h}/packets: the card draws a rule under the {what}")
 
 
-V3_CHECKS = [v3_packet_rows, v3_heads_clear]
+def v3_packet_cols(win):
+    """usr-adv-R6-01: a wider window never shows fewer columns than a narrower one; from 1280 px Time and Length are there
+    and the sentence has its 180 px."""
+    for style, theme, *_ux in LOOKS:
+        v3_look(win, style, theme)
+        had, at = set(), None
+        for w, h in ((1024, 700), (1280, 800), (1366, 768), (1440, 900), (1600, 900), (1920, 1080), (2560, 1440)):
+            for _ in range(2):
+                win.resize(w, h); pump(200)
+            win.goto("dash"); pump(100); win.goto("packets"); pump(800)
+            v = win.tabs["packets"]
+            t = v.table
+            if v._mode in v.ONE_COL or not v.model_.rowCount():
+                continue
+            got = {i for i in range(8) if not t.isColumnHidden(i)} | ({3} if v.model_.merged else set())
+            tag = f"{style or 'Legacy'}/{theme}/{w}x{h}/packets/{mw.CURRENT_LOCALE}"
+            if had - got:
+                fail(f"{tag}: columns {sorted(had - got)} shown at {at} are gone")
+            if w >= 1280 and not {1, 5} <= got:
+                fail(f"{tag}: no Time or no Length ({sorted(got)})")
+            if w >= 1280 and t.columnWidth(7) < 180:
+                fail(f"{tag}: the sentence has {t.columnWidth(7)} px")
+            had, at = got, f"{w}x{h}"
+
+
+def v3_field_names(win):
+    """uns-B-R6-03 / imp-A-R6-02: a field's name is never cut in the middle, and it is whole while the pane holds it
+    beside the longest value."""
+    for style, theme, *_ux in LOOKS:
+        v3_look(win, style, theme)
+        for w, h in ((1024, 700), (1440, 900)):
+            for _ in range(2):
+                win.resize(w, h); pump(200)
+            win.goto("dash"); pump(100); win.goto("packets"); pump(600)
+            v = win.tabs["packets"]
+            v.follow.setChecked(False)
+            tcp = next((i for i in range(v.model_.rowCount() - 1, -1, -1) if v.model_.rows[i]["proto"] in ("TCP", "TLS")), 0)
+            v.table.selectRow(tcp); pump(500)
+            d = v.detail
+            tag = f"{style or 'Legacy'}/{theme}/{w}x{h}/packets/{mw.CURRENT_LOCALE}"
+            if d.textElideMode() != QtCore.Qt.ElideRight:
+                fail(f"{tag}: field names are cut in the middle")
+            fm = QtGui.QFontMetrics(d.font())
+            rows, it = [], QtWidgets.QTreeWidgetItemIterator(d)
+            while it.value():
+                i = it.value(); it += 1
+                p, depth = i.parent(), 1
+                while p is not None and p.isExpanded():
+                    p, depth = p.parent(), depth + 1
+                if p is None and not i.isFirstColumnSpanned():
+                    f = QtGui.QFontMetrics(i.font(0)) if i.data(0, QtCore.Qt.FontRole) else fm
+                    rows.append((i.text(0), f.horizontalAdvance(i.text(0)) + depth * d.indentation() + 6,
+                                 f.horizontalAdvance(i.text(1)) + 6))
+            if not rows:
+                if d.isVisible():
+                    fail(f"{tag}: no fields to measure")
+                continue
+            name, value = max(r[1] for r in rows), max(r[2] for r in rows)
+            if name + value + 8 <= d.viewport().width() and d.columnWidth(0) < name:
+                cut = [r[0] for r in rows if r[1] > d.columnWidth(0)]
+                fail(f"{tag}: {cut[:3]} cut at {d.columnWidth(0)} px with {d.viewport().width() - name - value} px to spare")
+
+
+V3_CHECKS = [v3_packet_rows, v3_heads_clear, v3_packet_cols, v3_field_names]
 
 
 def v3_checks(win):
