@@ -5117,7 +5117,23 @@ def v2_empty_words(win):
         pump(500)
 
 
-V2_CHECKS = (v2_head_wrap, v2_legacy_busiest, v2_empty_words)
+def v2_hex_hint(win):
+    """a11y-R5-01: Legacy's hint in the bytes box reads at 4.5:1 on its own field."""
+    for theme in ("Light", "Dark"):
+        n4_look(win, "", theme, ["Old"])
+        win.resize(1440, 900); win.goto("packets"); pump(400)
+        hx = win.tabs["packets"].hex
+        hx.ensurePolished()
+        pal = hx.palette()
+        fg, bg = pal.color(QtGui.QPalette.PlaceholderText), pal.color(QtGui.QPalette.Base)
+        a = fg.alphaF()      # as painted over the field
+        fg = QtGui.QColor.fromRgbF(*(x * a + y * (1 - a) for x, y in ((fg.redF(), bg.redF()), (fg.greenF(), bg.greenF()), (fg.blueF(), bg.blueF()))))
+        if u3_contrast(fg, bg) < 4.5:
+            fail(f"Legacy/{theme}: the bytes hint {fg.name()} on {bg.name()} is {u3_contrast(fg, bg):.1f}:1")
+    n4_look(win, "Sleek", "Light", [])
+
+
+V2_CHECKS = (v2_head_wrap, v2_legacy_busiest, v2_empty_words, v2_hex_hint)
 
 
 def v2_checks(win):
