@@ -510,14 +510,14 @@ class HeadDetail(ElidedLabel):
         while words and len(out) < self.LINES:
             n = 1
             while n < len(words) and \
-                    fm.horizontalAdvance(" ".join(words[:n + 1])) <= wide:
+                    fm.horizontalAdvance(" ".join(words[:n + 1])) < wide:   # (the advance is rounded: a line "at" the width elides)
                 n += 1
             out.append(" ".join(words[:n]))
             words = words[n:]
         if out and words:
             out[-1] = fm.elidedText(out[-1] + " " + " ".join(words),
                                     Qt.ElideRight, wide)
-        return [fm.elidedText(x, Qt.ElideRight, wide) for x in out]
+        return [x if fm.horizontalAdvance(x) < wide or x.endswith("\u2026") else fm.elidedText(x, Qt.ElideRight, wide) for x in out]
 
     def _fit(self):
         if not self.width():

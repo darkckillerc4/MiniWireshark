@@ -5028,6 +5028,43 @@ def o1_checks(win):
                 fail(f"{f.__name__} raised {e!r}")
 
 
+def v2_head_wrap(win):
+    """imp-C-R6-02: the page head's sentence wraps between words; only its last line may be elided, and only when words are left over."""
+    for lang in u3_langs(win):
+        text = " ".join(qa.T(s) for s in ("Red marks a device with an open alert.", "Not watching yet")) + " " + qa.T("Red marks a device with an open alert.")
+        for style in ("Phosphor", "Root", "Sleek"):
+            n4_look(win, style, "Dark", [])
+            win.resize(1024, 700); win.goto("map"); pump(200)
+            lab = qa.HeadDetail(text); lab.setFont(win.findChildren(qa.HeadDetail)[0].font()); lab.ensurePolished()
+            fm = lab.fontMetrics()
+            for wide in range(260, 900):
+                lab.resize(wide, 40)
+                got = lab.lines()
+                cut = [x for x in got[:-1] if x.endswith("\u2026")]
+                whole = " ".join(got)
+                if cut or (got and not got[-1].endswith("\u2026") and whole != " ".join(text.split())):
+                    fail(f"{style}/{lang}/head at {wide} px: a wrapped line lost words: {got!r}")
+                    break
+                if fm.horizontalAdvance(text) < 1.6 * wide and "\u2026" in whole:
+                    fail(f"{style}/{lang}/head at {wide} px: elided with room on the second line: {got!r}")
+                    break
+            lab.deleteLater()
+
+
+V2_CHECKS = (v2_head_wrap,)
+
+
+def v2_checks(win):
+    """MW_V2_ONLY=1 (MW_V2_PICK=v2_x,v2_y narrows)."""
+    for f in V2_CHECKS:
+        if not os.environ.get("MW_V2_PICK") or f.__name__ in os.environ["MW_V2_PICK"].split(","):
+            try:
+                f(win)
+            except Exception as e:      # noqa: BLE001
+                import traceback; traceback.print_exc()
+                fail(f"{f.__name__} raised {e!r}")
+
+
 def n5_checks(win):
     """MW_N5_ONLY=1 (MW_N5_PICK=n5_x,n5_y narrows)."""
     for f in N5_CHECKS:
@@ -9625,7 +9662,7 @@ def u3_checks(win):
 def check(win):
     settle = int(float(os.environ.get("MW_SETTLE", "0")) * 1000)      # the demo's late device joins after 45 s
     for key, group in (("U2", u2_checks), ("P2", p2_checks), ("S2", s2_checks), ("Q2", q2_checks), ("N6", n6_checks), ("P1", p1_checks), ("O1", o1_checks),
-                       ("U3", u3_checks), ("U1", u1_checks), ("T1", t1_checks), ("S3", s3_checks), ("Q3", q3_checks), ("N7", n7_checks), ("S1", s1_checks), ("Q1", q1_checks), ("N5", n5_checks)):
+                       ("U3", u3_checks), ("U1", u1_checks), ("T1", t1_checks), ("S3", s3_checks), ("Q3", q3_checks), ("N7", n7_checks), ("S1", s1_checks), ("Q1", q1_checks), ("N5", n5_checks), ("V2", v2_checks)):
         if os.environ.get(f"MW_{key}_ONLY"):
             pump(settle)
             group(win)
@@ -9785,6 +9822,7 @@ def check(win):
         s3_checks(win)
         t1_checks(win)
         u1_checks(win)
+        v2_checks(win)
         u2_checks(win)
         u3_checks(win)
         o1_checks(win)
