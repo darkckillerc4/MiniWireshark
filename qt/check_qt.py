@@ -9626,7 +9626,7 @@ def u3_checks(win):
 V5_KINDS = ("devices", "websites", "connections", "remote")
 
 
-def v5_texts(win, tab, part="head"):
+def v5_texts(win, tab, part="head", image=False):
     """(text, rect) of every line the list's "head" or "foot" band paints, or its "rows" (every row, one under the other):
     the look's own painter, called as the view calls it."""
     v = win.tabs[tab]; m = sys.modules["mw_qt_tabs_devices"]
@@ -9665,7 +9665,7 @@ def v5_texts(win, tab, part="head"):
             getattr(spec, part)[1](q, W, H, v.ctx(t, k))
     finally:
         q.end(); eng.text = was
-    return seen
+    return (seen, img) if image else seen
 
 
 def v5_show(win, style, theme, ux, tab, w, h, beg=False):
@@ -9695,7 +9695,25 @@ def v5_heads_apart(win):
                                 fail(f"{style}/{lang}/{w}x{h}/{tab}: column heads {a!r} and {b!r} are {r.x() - l.right():.0f} px apart")
 
 
-V5_CHECKS = [v5_heads_apart]
+def v5_root_share_whole(win):
+    """dvz-C-R6-04: Root's share bar shows its whole (track or bracket) for a device with next to nothing, its figure beside it."""
+    for beg in (True, False):
+        for w in (1440, 2560):
+            v5_show(win, "Root", "Dark", [], "devices", w, 900, beg)
+            t, img = v5_texts(win, "devices", "rows", image=True)
+            v = win.tabs["devices"]
+            small = [r for s_, r in t if s_ == "<1%"]
+            if not small:
+                continue
+            r = small[-1]; y = int(r.center().y()); bg = img.pixelColor(int(r.x()) - 2, int(r.center().y()) - v.cell.height() // 2 + 1)
+            x = int(r.x()) - 2
+            while x > r.x() - 40 and dist(img.pixelColor(x, y), bg) < 10 and dist(img.pixelColor(x, y - 2), bg) < 10:
+                x -= 1
+            if x <= r.x() - 40:
+                fail(f"Root/{'beginner' if beg else 'advanced'}/{w}: the share bar of a '<1%' device shows no track up to its figure")
+
+
+V5_CHECKS = [v5_heads_apart, v5_root_share_whole]
 
 
 def v5_checks(win):

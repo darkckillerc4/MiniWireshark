@@ -448,7 +448,7 @@ def root_cols(w, ch):
         return dict(kind=28, ip=55, bar=73, nbar=0, pc=73, rx=84, tx=96)      # PART and TÉLÉCHARGEMENT never touch (hal-C-R6-01)
     bar = 52 + kw
     n = int(max(6, min(40, cw - bar - 44)))
-    pc = bar + n + 3
+    pc = bar + n + 2
     return dict(kind=28 if kw else 0, ip=28 + kw + (6 if not kw else 0), bar=bar, nbar=n, pc=pc, rx=pc + 7, tx=pc + 19)
 
 
@@ -495,8 +495,11 @@ def root_row(kind):
             n = g["nbar"]; part = total(d) / max(1, d.get("_sum", 1)); lit = round(part * n) if part >= .01 else 0
             if not n:
                 pass
-            elif L.BEG:                                  # plain: a bar of blocks, no shell brackets
-                put(p, c(g["bar"]), y, "\u2588" * lit, f, mute if not sel else ink)
+            elif L.BEG:                                  # plain: blocks on a track, so the whole is seen (dvz-C-R6-04)
+                bar = QRectF(c(g["bar"]), r.center().y() - 6, ch * n, 12)
+                e.box(p, bar, e.C(mute, .22))
+                if lit:
+                    bar.setWidth(ch * lit); e.box(p, bar, mute if not sel else ink)
             else:
                 put(p, c(g["bar"]), y, "[" + "|" * lit + " " * (n - lit) + "]", f, mute if not sel else ink)
             put(p, c(g["rx"] + 10), y, e.fmt_size(d["down"]), f, ink, "r", ch * 10)
