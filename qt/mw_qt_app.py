@@ -885,7 +885,8 @@ class EmptyState(QtWidgets.QWidget):
     def _size_art(self):
         """Room for the style's picture above the words; none when the
         view is too short for both."""
-        wide = max(120, min(self.width() - 48, 480))
+        # about 64 characters in the monospace looks: at 480 their sentences left one or two words on a second line
+        wide = max(120, min(self.width() - 48, 600 if self.win.style_name() in ("Root", "Phosphor") else 480))
         for w in (self.title, self.body):      # a wrapped label centred by its own size hint is narrow, and its lines were cut
             w.setMinimumSize(0, 0); w.setMaximumSize(16777215, 16777215)      # heightForWidth never answers under the minimum: an old height stuck
             w.ensurePolished()

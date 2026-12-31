@@ -5083,7 +5083,41 @@ def v2_legacy_busiest(win):
         n4_look(win, "Sleek", "Light", [])
 
 
-V2_CHECKS = (v2_head_wrap, v2_legacy_busiest)
+def v2_empty_words(win):
+    """fed-C-R6-02 / -04: Legacy's empty title stands over its sentence (bigger, bold); no look leaves a word or two on a
+    second line of that sentence."""
+    was = win.data_mode
+    for style, theme, *ux in LOOKS:
+        if style not in ("Root", "Phosphor", ""):
+            continue
+        n4_look(win, style, theme, ux)
+        for w, h in ((1024, 700), (1440, 900)):
+            win.resize(w, h); win.stop_capture(); pump(150)
+            for name in ("devices", "map", "alerts", "feed", "websites", "security"):
+                win.goto("dash"); pump(30); win.goto(name); pump(250)
+                for e in win.findChildren(qa.EmptyState):
+                    if not e.isVisible():
+                        continue
+                    tag = f"{style or 'Legacy'}/{theme}/{w}x{h}/{name}"
+                    t, b = e.title, e.body
+                    if not style and (t.fontInfo().pixelSize() <= b.fontInfo().pixelSize() or not t.fontInfo().bold()):
+                        fail(f"{tag}: the empty state's title ({t.fontInfo().pixelSize()} px) does not stand over its sentence")
+                    lay = QtGui.QTextLayout(b.text(), b.font()); lay.beginLayout(); lines = []
+                    while True:
+                        ln = lay.createLine()
+                        if not ln.isValid():
+                            break
+                        ln.setLineWidth(b.width()); lines.append(b.text()[ln.textStart():ln.textStart() + ln.textLength()].strip())
+                    lay.endLayout()
+                    if len(lines) > 1 and len(lines[-1].split()) <= 2:
+                        fail(f"{tag}: the empty sentence leaves {lines[-1]!r} on a line of its own")
+    n4_look(win, "Sleek", "Light", [])
+    if was != "idle":
+        win.toggle_demo()
+        pump(500)
+
+
+V2_CHECKS = (v2_head_wrap, v2_legacy_busiest, v2_empty_words)
 
 
 def v2_checks(win):

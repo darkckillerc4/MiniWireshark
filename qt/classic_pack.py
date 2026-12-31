@@ -397,6 +397,9 @@ def classic_shell_qss(k, assets=None):
     QLabel#muted, QLabel#intro, QLabel#statusFooter, QLabel#statusJob,
     QLabel#folio, QLabel#levelChip {{ color:{k['muted_fg']}; }}
     QLabel#levelChip, QLabel#keyHint {{ border-radius:0; }}
+    /* the empty state: a title one step up, its sentence quiet (not two equal lines) */
+    QWidget#emptyState QLabel#emptyTitle {{ color:{k['heading_fg']}; font-size:{ty['body'][0] + 2}px; font-weight:700; }}
+    QWidget#emptyState QLabel#emptyBody {{ color:{k['muted_fg']}; }}
     QFrame#inspector {{ background:{k['card_bg']}; border:1px solid
         {k['border']}; border-radius:0; }}
     QTextBrowser#inspectorText {{ background:{k['card_bg']}; }}
