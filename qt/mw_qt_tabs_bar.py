@@ -342,11 +342,37 @@ class StyleBar(QtWidgets.QWidget):
     # -- composition
     def sync(self):
         t, k, eng = tokens()
-        key = (k, t.get("accent"), t.get("bg"), self._beg, len(self.items), tuple(it["w"].isEnabled() for it in self.items))
+        key = (k, t.get("accent"), t.get("bg"), self._beg, len(self.items), tuple(it["w"].isEnabled() for it in self.items),
+               self._short())
         if key == self._lk:
             return
         self._lk = key
         self.compose(t, k, eng)
+
+    def _short(self):
+        return 0 < self.window().height() < 640
+
+    def _fold(self, items):
+        """A window under 640 px high: search and Sort stay, the other choices go into one "Filters" menu, so the controls
+        do not outweigh the list (sizes-R6-02)."""
+        choices = [it for it in items if it["role"] == "choice" and not it["cap"].startswith(T("Sort:").rstrip(": "))
+                   and not (self._beg and it["adv"])]
+        if not self._short() or len(choices) < 4:
+            return []
+        return choices
+
+    def _fold_menu(self, menu, folded):
+        menu.clear()
+        for it in folded:
+            w = it["w"]
+            box = w if isinstance(w, QtWidgets.QComboBox) else w.findChild(QtWidgets.QComboBox)
+            if box is None:
+                continue
+            sub = menu.addMenu("%s: %s" % (it["cap"].rstrip(":\uff1a "), box.currentText()))
+            for i in range(box.count()):
+                a = sub.addAction(box.itemText(i))
+                a.setCheckable(True); a.setChecked(i == box.currentIndex())
+                a.triggered.connect(lambda _c=False, box=box, i=i: box.setCurrentIndex(i))
 
     def showEvent(self, ev):
         super().showEvent(ev)
@@ -433,8 +459,20 @@ class StyleBar(QtWidgets.QWidget):
             lbl.setParent(self); self.flow.addWidget(lbl); lbl.show()
         seg_cell, said_show = None, False
         holders = {}                              # pair index -> the widget that holds both cells
+        folded = self._fold(items)
         for it in items:
             w, role = it["w"], it["role"]
+            if it in folded:
+                w.hide()
+                if it is folded[0]:
+                    more = QtWidgets.QPushButton(T("Filters") + "  \u25be", self)
+                    more.setAccessibleName(T("Filters"))
+                    menu = QtWidgets.QMenu(more)
+                    menu.aboutToShow.connect(lambda m=menu, f=folded: self._fold_menu(m, f))
+                    more.clicked.connect(lambda _c=False, b=more, m=menu: m.popup(b.mapToGlobal(QtCore.QPoint(0, b.height()))))
+                    more._menu = menu
+                    self.deco.append(more); self.flow.addWidget(more); more.show()
+                continue
             hidden = self._beg and role not in ("filter", "count") and not it["ess"]
             if it["adv"] and self._beg:
                 hidden = True
@@ -571,7 +609,8 @@ class StyleBar(QtWidgets.QWidget):
         def stack(on):
             for it in self.items:
                 w = it["w"]
-                if it["role"] != "choice" or not hasattr(w, "field_label") or not isinstance(w.layout(), QtWidgets.QBoxLayout):
+                roles = ("choice", "filter") if look()[1] == "Scope" else ("choice",)      # (Scope: the search's label too)
+                if it["role"] not in roles or not hasattr(w, "field_label") or not isinstance(w.layout(), QtWidgets.QBoxLayout):
                     continue
                 lay = w.layout()
                 way = QtWidgets.QBoxLayout.TopToBottom if on else QtWidgets.QBoxLayout.LeftToRight
@@ -583,6 +622,12 @@ class StyleBar(QtWidgets.QWidget):
                     text = w.field_label.text().rstrip("=")
                     w.field_label.setText(text if on else text + "=")
                 stale(w)
+            if look()[1] == "Scope":         # the captions its cells carry too: one label position to a row (fed-B-R6-03)
+                for cell in self.cells:
+                    if cell.cap is not None:
+                        cell.layout().setDirection(QtWidgets.QBoxLayout.TopToBottom if on else QtWidgets.QBoxLayout.LeftToRight)
+                        cell.layout().setSpacing(1 if on else 10)
+                        stale(cell)
             self.flow.invalidate()
 
         def tight(on):
@@ -612,7 +657,8 @@ class StyleBar(QtWidgets.QWidget):
 
         tight(False)
         stack(False)
-        if self.rows() > 2:
+        stacked = self.rows() > 2
+        if stacked:
             stack(True)
         if self.rows() > 2:
             tight(True)
@@ -620,15 +666,30 @@ class StyleBar(QtWidgets.QWidget):
             tight(True)
             if self.rows() != 1 and look()[1] == "Scope":     # Scope's brackets are wide: captions over their choices make one line
                 stack(True)                                   # where Sort and More stood alone on a second (fed-B-R5-04)
-                if self.rows() != 1:
+                if self.rows() != 1 and not stacked:          # never undo what kept a third row away
                     stack(False)
             if self.rows() != 1:
                 tight(False)
+                if self.rows() > 2:
+                    tight(True)
 
     def resizeEvent(self, ev):
         super().resizeEvent(ev)
         if ev.size().width() != ev.oldSize().width():
             QtCore.QTimer.singleShot(0, self._fit_rows)
+        QtCore.QTimer.singleShot(0, self.sync)          # (a short window folds its choices: see _fold)
+
+    _tried = None
+
+    def event(self, ev):
+        """A box measured again after the rows were fitted (its view does that for a new look or language) can push a
+        third row: fit once more for each new set of widths."""
+        if ev.type() == QtCore.QEvent.LayoutRequest and self.width() >= 100 and self.rows() > 2:
+            now = (self.width(), tuple(self.flow.itemAt(i).sizeHint().width() for i in range(self.flow.count())))
+            if now != self._tried:
+                self._tried = now
+                QtCore.QTimer.singleShot(0, self._fit_rows)
+        return super().event(ev)
 
     lead = None
     one_label = False

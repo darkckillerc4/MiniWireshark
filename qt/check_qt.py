@@ -9868,7 +9868,51 @@ def v4_help(win):
                 fail(f"{tag}: the Demo button starts {x} px in from the page's edge")
 
 
-V4_CHECKS = [v4_sources, v4_timeline, v4_feed, v4_security, v4_help]
+def v4_bar(win):
+    """fed-B-R6-03, sizes-R6-02: at 1024 never three rows and, in Scope, one caption position to a row; under 640 px of
+    height the Websites choices fold into "Filters", which changes them."""
+    for view in ("websites", "connections", "timeline"):
+        for tag, style, w, h in v4_looks(win, ((1024, 690), (880, 560)), view, ("en", "fr")):
+            v = win.tabs[view]
+            pump(300)
+            bar = v.bar
+            spans, rows = [], {}            # (as n6 counts them: an item on a line it overlaps is on that line)
+            for i in range(bar.flow.count()):
+                x = bar.flow.itemAt(i).widget()
+                if x is None or x.isHidden():
+                    continue
+                g = x.geometry()
+                n = next((k for k, (a, z) in enumerate(spans) if a <= g.center().y() <= z or g.top() <= (a + z) // 2 <= g.bottom()), None)
+                if n is None:
+                    n = len(spans)
+                    spans.append((g.top(), g.bottom()))
+                rows.setdefault(n, []).append(x)
+            if style and len(rows) > 2:
+                fail(f"{tag}: the filters take {len(rows)} rows")
+            if style == "Scope":
+                for line in rows.values():
+                    ways = set()
+                    for x in line:
+                        for part in [x] + x.findChildren(QtWidgets.QWidget):
+                            lay = part.layout()
+                            lab = getattr(part, "field_label", None) or getattr(part, "cap", None)
+                            if lab is not None and isinstance(lay, QtWidgets.QBoxLayout) and lab.isVisible():
+                                ways.add(lay.direction())
+                    if len(ways) > 1:
+                        fail(f"{tag}: captions beside and above their fields in one row")
+            if view == "websites" and h == 560 and not win.beginner_mode:
+                folded = [b for b in bar.findChildren(QtWidgets.QPushButton) if b.isVisible() and hasattr(b, "_menu")]
+                if not folded:
+                    fail(f"{tag}: the five filters are not folded")
+                    continue
+                menu = folded[0]._menu
+                menu.aboutToShow.emit()
+                subs = [a.menu() for a in menu.actions() if a.menu() is not None]
+                if len(subs) < 4:
+                    fail(f"{tag}: the Filters menu holds {len(subs)} choices")
+
+
+V4_CHECKS = [v4_sources, v4_timeline, v4_feed, v4_security, v4_help, v4_bar]
 
 
 def v4_checks(win):
