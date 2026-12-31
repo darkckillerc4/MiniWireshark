@@ -10388,7 +10388,9 @@ def v6_alerts_row(win):
                 if top < -1 or top + r.height() > lst.viewport().height() + 1:
                     fail(f"{tag}: the chosen row {top:.0f}+{r.height():.0f} is not whole in a list {lst.viewport().height()} high")
                 if v._place == "bottom" and v6_sliced(v.card):
-                    fail(f"{tag}: the sheet slices {v6_sliced(v.card)}")
+                    pump(600)             # the demo may just have put a newer alert on the sheet: judge it once that is laid out
+                    if v6_sliced(v.card):
+                        fail(f"{tag}: the sheet slices {v6_sliced(v.card)}")
 
 
 def v6_health_before_start(win):
