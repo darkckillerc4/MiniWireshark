@@ -74,6 +74,25 @@ def pair_delegate(view, base):
 #  Sleek: a mail-style list row (one line: chip, from to, info, time)
 # ---------------------------------------------------------------------------
 MAIL_ROW = 30
+MAIL_TWO = 44                   # the sentence on its own line
+
+
+def mail_need(view):
+    """The width one line needs: chip, both names, the sentence and the time, for nine rows in ten of the newest."""
+    rows = view.model_.rows
+    key = (len(rows), rows[0]["no"] if rows else 0, rows[-1]["no"] if rows else 0, sk().ctx(view.win).f(13).key())
+    if getattr(view, "_mail_need", (None,))[0] != key:
+        c = sk().ctx(view.win)
+        f, b, small = c.f(13), c.f(13, True), c.f(12)
+        got = []
+        for i in range(max(0, len(rows) - 200), len(rows)):
+            d = rows[i]
+            got.append(sk().twid(view.addr(d["src_ip"], d["src_mac"]) + "  \u2192  ", f)
+                       + sk().twid(view.addr(d["dst_ip"], d["dst_mac"]), b)
+                       + sk().twid(str(view.model_.data(view.model_.index(i, 7))), small))
+        got.sort()                          # 14 + 68 + 10 | names | 14 | sentence | time (58) + 10 + 14
+        view._mail_need = (key, got[(len(got) - 1) * 9 // 10] + 190 if got else 0)
+    return view._mail_need[1]
 
 
 class MailDelegate(QtWidgets.QStyledItemDelegate):
@@ -97,7 +116,8 @@ class MailDelegate(QtWidgets.QStyledItemDelegate):
         if sel:
             p.fillRect(QRectF(r.x(), r.y(), 3, r.height()), QtGui.QColor(t["accent"]))
         e.hline(p, r.x() + 12, r.right() - 12, r.bottom() - .5, t["border"], 1, .6)
-        x, right, cy = r.x() + 14, r.right() - 14, r.center().y()
+        two = r.height() >= MAIL_TWO - 2
+        x, right, cy = r.x() + 14, r.right() - 14, r.center().y() - (8 if two else 0)
         col = kind_col(c, d["proto"])
         proto = str(d["proto"])
         pf = c.f(12, True)
@@ -121,9 +141,12 @@ class MailDelegate(QtWidgets.QStyledItemDelegate):
         tx(c, p, x, cy, src, f, t["text"], sw)
         tx(c, p, x + sw, cy, arrow, f, t["muted"])
         tx(c, p, x + sw + aw, cy, dst, b, t["text"], dw)
-        x += sw + aw + dw + 14
-        if right - x > 80:                      # the info only where there is room for some words of it
-            tx(c, p, x, cy, str(v.model_.data(idx.siblingAtColumn(7))), c.f(12), t["muted"], right - x)
+        said = str(v.model_.data(idx.siblingAtColumn(7)))
+        if two:                                 # under the names, to the row's end: whole
+            tx(c, p, r.x() + 14 + cw + 10, cy + 18, said, c.f(12), t["muted"], r.right() - 14 - (r.x() + 14 + cw + 10))
+        elif right - (x + sw + aw + dw + 14) > 80:      # the info only where there is room for some words of it
+            x += sw + aw + dw + 14
+            tx(c, p, x, cy, said, c.f(12), t["muted"], right - x)
         p.restore()
 
     def sizeHint(self, opt, idx):
@@ -148,7 +171,8 @@ class Summary(QtWidgets.QWidget):
         W, H = self.width(), self.height()
         d = v.shown_packet()
         if d is None:
-            lines = e.wrap(T("Select a packet in the list to see its fields."), c.f(14), W - 8, 3)      # whole (uxp-C-R5-01)
+            lines = e.wrap(T("Select a packet in the list to see its fields.") if v.model_.rowCount()
+                           else T("Fields and bytes of a packet show here."), c.f(14), W - 8, 3)      # whole (uxp-C-R5-01)
             for k, ln in enumerate(lines):
                 tx(c, p, 4, H / 2 + (k - (len(lines) - 1) / 2) * 19, ln, c.f(14), t["muted"], W - 8)
             p.end()
@@ -171,7 +195,7 @@ class Summary(QtWidgets.QWidget):
         else:
             tx(c, p, 4, 52, arrow_text(v, d), c.f(16, True), t["text"], W - 8)
         t_ = v.time_text(d)                                     # with units, as the list beside it has (usr-adv-R4-07)
-        tx(c, p, 4, y, "%s %s %s  ·  %s %s" % (T("Length"), d["length"], byte_unit(), T("Time"), t_ if ":" in t_ else t_ + " s"),
+        tx(c, p, 4, y, "%s %s %s  ·  %s %s" % (T("Length"), d["length"], byte_unit(), v.time_word(), t_ if ":" in t_ else t_ + " s"),
            c.nf(13), t["muted"], W - 8)
         p.end()
 
@@ -296,7 +320,7 @@ class Ticket(QtWidgets.QWidget):
             tx(c, p, 16, y + 20, str(val), c.mono(14, True), ink, W - 44)
             y += 50
         e.hline(p, 16, W - 24, y - 8, mu, 1, .6, dash=[3, 3])
-        tx(c, p, 16, y + 12, T("Time").upper(), c.mono(12, True), mu)
+        tx(c, p, 16, y + 12, v.time_word().upper(), c.mono(12, True), mu)
         tx(c, p, W - 28, y + 12, v.time_text(d) + (" s" if v.ctx.time_zero() else ""), c.mono(14, True), ink, 160, "r")
         p.end()
 
@@ -582,18 +606,17 @@ class TypeHead(QtWidgets.QWidget):
             tx(c, p, x1 - 12, y, T("This computer or sender"), f, mu, x1 - 84 - 24, "r")
             tx(c, p, x1 + 14, y, T("What was said, and which way"), f, mu, x2 - x1 - 28 - LANE_FIGS)
             tx(c, p, x2 - 14 - LANE_TIME, y, T("Length"), f, mu, LANE_FIGS - LANE_TIME, "r")
-            tx(c, p, x2 - 14, y, T("Time"), f, mu, LANE_TIME - 8, "r")
+            tx(c, p, x2 - 14, y, v.time_head(), f, mu, LANE_TIME - 8, "r")
             tx(c, p, x2 + 12, y, T("Other device or receiver"), f, mu, rw - 12)
             c.eng.hline(p, 0, W, self.height() - .5, t["border"], 1)
             p.end()
             return
         if self.mode == "log":
             f = c.mono(11)
-            w = W - 8
-            x2 = 8 + 132 + min(w * .36, 360) + 10
+            x2 = log_geo(W, v)[1]
             tx(c, p, 52, y, T("No."), f, mu, 46, "r")
-            tx(c, p, 64, y, T("Time") + (" (s)" if v.ctx.time_zero() else ""), f, mu, 76)
-            tx(c, p, 140, y, T("From > to"), f, mu, 120)
+            tx(c, p, 64, y, v.time_head(), f, mu, 86)
+            tx(c, p, 8 + LOG_PAIR, y, T("From > to"), f, mu, 120)
             tx(c, p, x2, y, T("Protocol"), f, mu, 76)          # "Protocol" read "Protoc..." at 56
             tx(c, p, x2 + 124, y, T("Bytes"), f, mu, 54, "r")
             tx(c, p, x2 + 142, y, T("Info"), f, mu, 80)
@@ -601,7 +624,7 @@ class TypeHead(QtWidgets.QWidget):
             p.end()
             return
         tx(c, p, 70, y, T("No."), f, mu, 66, "r")
-        tm = T("Time") + (" (s)" if v.ctx.time_zero() else "")
+        tm = v.time_head()
         if type_compact(v):        # Advanced: one line per packet, a column each, so a screenful of packets can be scanned
             x0, w1, xm, wm, xl, xt = type_geo(W, v)
             tx(c, p, x0, y, T("From \u2192 to"), f, mu, w1)
@@ -663,6 +686,29 @@ class TypeDelegate(_OneCol):
         p.restore()
 
 
+LOG_PAIR = 144          # where "from > to" starts, after the number and the time ("Tiempo (s)" whole over it)
+
+
+def log_geo(W, view):
+    """Root's line: the width of "from > to" and where the protocol starts. The pair takes what its longest line needs
+    while the sentence still fits, never less than the look's share (imp-C-R6-05)."""
+    rows = view.model_.rows
+    c = sk().ctx(view.win)
+    f = c.mono(12)
+    key = (len(rows), rows[0]["no"] if rows else 0, rows[-1]["no"] if rows else 0, f.key())
+    if getattr(view, "_log_need", (None,))[0] != key:
+        new = range(max(0, len(rows) - 200), len(rows))
+        who = max([sk().twid("%s > %s" % (view.addr(rows[i]["src_ip"], rows[i]["src_mac"]),
+                                          view.addr(rows[i]["dst_ip"], rows[i]["dst_mac"])), f) for i in new] or [0]) + 4
+        said = sorted(sk().twid(str(view.model_.data(view.model_.index(i, 7))), f) for i in new)
+        view._log_need = (key, who, (said[(len(said) - 1) * 9 // 10] if said else 200) + 6)
+    who, what = view._log_need[1:]
+    w = W - 8
+    w1 = min(w * .36, 360)
+    w1 = max(w1, min(who, w - LOG_PAIR - 10 - 142 - what))
+    return w1, 8 + LOG_PAIR + w1 + 10
+
+
 class LogDelegate(_OneCol):
     """Root: one log line per packet, as the shell would print it."""
     ROW = 22
@@ -682,10 +728,10 @@ class LogDelegate(_OneCol):
         x = r.x() + 8
         tx(c, p, x + 44, cy, str(d["no"]), f, mu, 46, "r")
         tx(c, p, x + 56, cy, v.time_text(d), f, mu, 70)
-        w = r.width() - 8
-        tx(c, p, x + 132, cy, "%s > %s" % (v.addr(d["src_ip"], d["src_mac"]),
-                                           v.addr(d["dst_ip"], d["dst_mac"])), f, fg, min(w * .36, 360))
-        x2 = x + 132 + min(w * .36, 360) + 10
+        w1, x2 = log_geo(r.width(), v)
+        x2 += r.x()
+        tx(c, p, x + LOG_PAIR, cy, "%s > %s" % (v.addr(d["src_ip"], d["src_mac"]),
+                                           v.addr(d["dst_ip"], d["dst_mac"])), f, fg, w1)
         tx(c, p, x2, cy, str(d["proto"]).lower(), f, mu if sel else kind_col(c, d["proto"]), 54)
         tx(c, p, x2 + 124, cy, str(d["length"]), f, mu, 44, "r")      # right edge, as the "Bytes" heading
         info = v.model_.data(idx.siblingAtColumn(7))

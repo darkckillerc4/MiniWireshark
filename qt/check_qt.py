@@ -42,7 +42,7 @@ if "MINIWIRESHARK_DATA" not in os.environ:      # never the real settings
 
 import miniwireshark as mw  # noqa: E402
 import mw_qt_app as qa  # noqa: E402
-from PySide6 import QtCore, QtGui, QtWidgets  # noqa: E402
+from PySide6 import QtCore, QtGui, QtTest, QtWidgets  # noqa: E402
 
 LOOKS = [("Sleek", "Light"), ("Sleek", "Dark"), ("Signal / Voltage", "Light"),
          ("Signal / Voltage", "Dark"),
@@ -2697,6 +2697,277 @@ def fiber_router_checks(win):
         fail(f"Fiber: the router is drawn a second time as {gw[0]['name']!r}")
 
 
+def v3_look(win, style, theme):
+    cfg.set("appearance.mode", "Modern" if style else "Legacy")
+    if style:
+        cfg.set("appearance.modern_style", style)
+    else:
+        cfg.set("appearance.ux", "Old")
+    cfg.set("appearance.theme", theme)
+    mw.set_modern("Modern" if style else "Legacy", style or "Sleek"); win.apply_style(); win.set_beginner(False); pump(200)
+
+
+def v3_rows(wd, rh):
+    """Whole rows of a list or tree that can be seen."""
+    if not wd.isVisible() or rh < 4 or wd.visibleRegion().isEmpty():
+        return 0
+    return wd.viewport().height() // rh
+
+
+def v3_packet_rows(win):
+    """hal-B-R6-01 / uns-A-R6-02: from 600 px of height the fields are open from the start with three rows and the list keeps
+    five; below, the panes are one line of two tabs with no frame, and a tab or a row opens four rows of fields over three."""
+    for style, theme, *_ux in LOOKS:
+        v3_look(win, style, theme)
+        for w, h in ((880, 560), (910, 580), (960, 600), (1093, 614), (1024, 640)):
+            for _ in range(2):
+                win.resize(w, h); pump(200)
+            win.goto("dash"); pump(100); win.goto("packets"); pump(600)
+            v = win.tabs["packets"]
+            t, d = v.table, v.detail
+            v._open_panes(False); pump(200)
+            tag = f"{style or 'Legacy'}/{theme}/{w}x{h}/packets/{mw.CURRENT_LOCALE}"
+            v.follow.setChecked(False)
+            if v.model_.rowCount() < 8:
+                fail(f"{tag}: no packets to count"); continue
+            row = v.model_.index(v.model_.rowCount() - 4, 0)
+
+            def count(how, fields, listed):
+                got = v3_rows(d, d.sizeHintForRow(0)), v3_rows(t, t.rowHeight(row.row()))
+                if got[0] < fields or got[1] < listed:
+                    fail(f"{tag}: {how}: {got[0]} rows of fields (want {fields}), {got[1]} of packets (want {listed})")
+            t.selectRow(row.row()); pump(500)
+            if h >= 600:
+                count("from the start", 3, 5)
+                continue
+            bar = v.tabs_w.tabBar()
+            if v3_rows(d, 4) or v.fr_tabs.height() > bar.sizeHint().height() + 2:
+                fail(f"{tag}: the closed panes are {v.fr_tabs.height()} px, their tabs {bar.sizeHint().height()}")
+            shot = win.grab(QtCore.QRect(v.fr_tabs.mapTo(win, QtCore.QPoint(0, 0)), v.fr_tabs.size())).toImage()
+            x = shot.width() - 3             # right of the tabs: the page, not a frame's edge
+            inks = [shot.pixelColor(x, y).lightness() for y in range(shot.height() // 3, shot.height() - 2)]
+            if inks and max(inks) - min(inks) > 16:          # (Phosphor's scan lines differ by less)
+                fail(f"{tag}: a frame is drawn round the closed tab line")
+            QtTest.QTest.mouseClick(bar, QtCore.Qt.LeftButton, pos=bar.tabRect(0).center()); pump(500)
+            count("a tab clicked", 4, 3)
+            QtTest.QTest.mouseClick(bar, QtCore.Qt.LeftButton, pos=bar.tabRect(0).center()); pump(300)
+            t.scrollTo(row); pump(200)
+            QtTest.QTest.mouseClick(t.viewport(), QtCore.Qt.LeftButton, pos=t.visualRect(row).center()); pump(500)
+            count("a row clicked", 4, 3)
+
+
+def v3_heads_clear(win):
+    """uns-A-R6-01, fed-A-R6-01/02: no card edge or rule of the list's card or the tabs' card runs under the column heads
+    or the tabs: what the card itself paints behind them is one flat ground."""
+    for style, theme, *_ux in LOOKS:
+        v3_look(win, style, theme)
+        for w, h in ((910, 580), (1024, 700), (1440, 900)):
+            for _ in range(2):
+                win.resize(w, h); pump(200)
+            win.goto("dash"); pump(100); win.goto("packets"); pump(600)
+            v = win.tabs["packets"]
+            v._open_panes(False); pump(200)
+            head = v.table.horizontalHeader() if v.type_head.isHidden() else v.type_head
+            for card, over, what in ((v.frames[0], head, "column heads"), (v.fr_tabs, v.tabs_w.tabBar(), "tabs")):
+                if not (over.isVisible() and card.isVisible() and card.isAncestorOf(over)):
+                    continue
+                img = QtGui.QImage(card.size(), QtGui.QImage.Format_ARGB32)
+                img.fill(QtGui.QColor(win.tok("bg")))
+                card.render(img, QtCore.QPoint(), QtGui.QRegion(), QtWidgets.QWidget.DrawWindowBackground)
+                at = over.mapTo(card, QtCore.QPoint(0, 0))
+                x = min(img.width() - 20, at.x() + over.width() // 2)
+                inks = [img.pixelColor(x, y).lightness() for y in range(at.y() + 3, min(img.height(), at.y() + over.height() - 3))]
+                if inks and max(inks) - min(inks) > 16:
+                    fail(f"{style or 'Legacy'}/{theme}/{w}x{h}/packets: the card draws a rule under the {what}")
+
+
+def v3_packet_cols(win):
+    """usr-adv-R6-01: a wider window never shows fewer columns than a narrower one; from 1280 px Time and Length are there
+    and the sentence has its 180 px."""
+    for style, theme, *_ux in LOOKS:
+        v3_look(win, style, theme)
+        had, at = set(), None
+        for w, h in ((1024, 700), (1280, 800), (1366, 768), (1440, 900), (1600, 900), (1920, 1080), (2560, 1440)):
+            for _ in range(2):
+                win.resize(w, h); pump(200)
+            win.goto("dash"); pump(100); win.goto("packets"); pump(800)
+            v = win.tabs["packets"]
+            t = v.table
+            if v._mode in v.ONE_COL or not v.model_.rowCount():
+                continue
+            got = {i for i in range(8) if not t.isColumnHidden(i)} | ({3} if v.model_.merged else set())
+            tag = f"{style or 'Legacy'}/{theme}/{w}x{h}/packets/{mw.CURRENT_LOCALE}"
+            if had - got:
+                fail(f"{tag}: columns {sorted(had - got)} shown at {at} are gone")
+            if w >= 1280 and not {1, 5} <= got:
+                fail(f"{tag}: no Time or no Length ({sorted(got)})")
+            if w >= 1280 and t.columnWidth(7) < 180:
+                fail(f"{tag}: the sentence has {t.columnWidth(7)} px")
+            had, at = got, f"{w}x{h}"
+
+
+def v3_field_names(win):
+    """uns-B-R6-03 / imp-A-R6-02: a field's name is never cut in the middle, and it is whole while the pane holds it
+    beside the longest value."""
+    for style, theme, *_ux in LOOKS:
+        v3_look(win, style, theme)
+        for w, h in ((1024, 700), (1440, 900)):
+            for _ in range(2):
+                win.resize(w, h); pump(200)
+            win.goto("dash"); pump(100); win.goto("packets"); pump(600)
+            v = win.tabs["packets"]
+            v.follow.setChecked(False)
+            tcp = next((i for i in range(v.model_.rowCount() - 1, -1, -1) if v.model_.rows[i]["proto"] in ("TCP", "TLS")), 0)
+            v.table.selectRow(tcp); pump(500)
+            d = v.detail
+            tag = f"{style or 'Legacy'}/{theme}/{w}x{h}/packets/{mw.CURRENT_LOCALE}"
+            if d.textElideMode() != QtCore.Qt.ElideRight:
+                fail(f"{tag}: field names are cut in the middle")
+            fm = QtGui.QFontMetrics(d.font())
+            rows, it = [], QtWidgets.QTreeWidgetItemIterator(d)
+            while it.value():
+                i = it.value(); it += 1
+                p, depth = i.parent(), 1
+                while p is not None and p.isExpanded():
+                    p, depth = p.parent(), depth + 1
+                if p is None and not i.isFirstColumnSpanned():
+                    f = QtGui.QFontMetrics(i.font(0)) if i.data(0, QtCore.Qt.FontRole) else fm
+                    rows.append((i.text(0), f.horizontalAdvance(i.text(0)) + depth * d.indentation() + 6,
+                                 f.horizontalAdvance(i.text(1)) + 6))
+            if not rows:
+                if d.isVisible():
+                    fail(f"{tag}: no fields to measure")
+                continue
+            name, value = max(r[1] for r in rows), max(r[2] for r in rows)
+            if name + value + 8 <= d.viewport().width() and d.columnWidth(0) < name:
+                cut = [r[0] for r in rows if r[1] > d.columnWidth(0)]
+                fail(f"{tag}: {cut[:3]} cut at {d.columnWidth(0)} px with {d.viewport().width() - name - value} px to spare")
+
+
+def v3_mail_sentence(win):
+    """usr-adv-R6-02: Sleek's list has the larger share under 1600 px, and each row's sentence stands whole, behind the
+    names or on a second line."""
+    for theme in ("Light", "Dark"):
+        v3_look(win, "Sleek", theme)
+        for w, h in ((880, 560), (1024, 700), (1366, 768), (1440, 900), (1920, 1080)):
+            for _ in range(2):
+                win.resize(w, h); pump(200)
+            win.goto("dash"); pump(100); win.goto("packets"); pump(900)
+            v = win.tabs["packets"]
+            v._open_panes(False); pump(200)
+            t = v.table
+            tag = f"Sleek/{theme}/{w}x{h}/packets/{mw.CURRENT_LOCALE}"
+            if 600 <= h and w < 1600 and v.frames[0].width() < v.split.width() * .55:
+                fail(f"{tag}: the list has {v.frames[0].width()} of {v.split.width()} px")
+            c = v.win
+            fm = QtGui.QFontMetrics(sys.modules["mw_qt_tabs_tools_skin"].ctx(c).f(12))
+            said = [str(v.model_.data(v.model_.index(i, 7))) for i in range(max(0, v.model_.rowCount() - 60), v.model_.rowCount())]
+            if not said:
+                fail(f"{tag}: no packets"); continue
+            said.sort(key=fm.horizontalAdvance)
+            longest = fm.horizontalAdvance(said[(len(said) - 1) * 9 // 10])
+            high = t.rowHeight(0)
+            if high >= 42:
+                if longest > t.viewport().width() - 108:
+                    fail(f"{tag}: the sentence needs {longest} px on its own line, the row has {t.viewport().width() - 108}")
+            elif longest + 190 + 200 > t.viewport().width():          # (two names are 200 px at the least)
+                fail(f"{tag}: one line of {t.viewport().width()} px cannot hold the names and {longest} px of sentence")
+
+
+def v3_time_words(win):
+    """usr-adv-R6-03: the list's seconds since the capture began are headed with a duration word, never the clock's."""
+    import mw_qt_tabs_tools_skin as S
+    if mw.CURRENT_LOCALE == "en":
+        return
+    real, said = S.tx, []
+
+    def tx(c, p, x, y, text, *a, **k):
+        said.append(str(text))
+        return real(c, p, x, y, text, *a, **k)
+    for style, theme in (("Signal / Voltage", "Light"), ("Sleek", "Light"), ("Swiss", "Light"), ("Root", "Dark"), ("Fiber", "Dark")):
+        v3_look(win, style, theme)
+        win.resize(1440, 900); win.goto("packets"); pump(600)
+        v = win.tabs["packets"]
+        v.follow.setChecked(False); v.table.selectRow(max(0, v.model_.rowCount() - 4)); pump(400)
+        del said[:]
+        S.tx = tx
+        try:
+            for w in (v, v.ticket, v.summary, v.type_head):
+                w.repaint()
+            win.grab()
+        finally:
+            S.tx = real
+        said.append(str(v.model_.headerData(1, QtCore.Qt.Horizontal)))
+        bad = [x for x in said if re.match(r"(heure|hora)\b", x, re.I)]
+        if bad and v.ctx.time_zero():
+            fail(f"{style}/packets/{mw.CURRENT_LOCALE}: seconds are headed {sorted(set(bad))}")
+
+
+def v3_root_pair(win):
+    """imp-C-R6-05: Root's "from > to" is not cut while the line has room to spare."""
+    import mw_qt_tabs_tools_packets as P
+    import mw_qt_tabs_tools_skin as S
+    for w, h in ((1440, 900), (1920, 1080)):
+        v3_look(win, "Root", "Dark")
+        for _ in range(2):
+            win.resize(w, h); pump(200)
+        win.goto("packets"); pump(800)
+        v = win.tabs["packets"]
+        W = v.table.viewport().width()
+        c = S.ctx(win)
+        rows = v.model_.rows[-200:]
+        if not rows:
+            fail("Root/packets: no packets"); continue
+        who = max(S.twid("%s > %s" % (v.addr(d["src_ip"], d["src_mac"]), v.addr(d["dst_ip"], d["dst_mac"])), c.mono(12))
+                  for d in rows)
+        w1, x2 = P.log_geo(W, v)
+        said = sorted(S.twid(str(v.model_.data(v.model_.index(i, 7))), c.mono(12)) for i in range(v.model_.rowCount() - len(rows), v.model_.rowCount()))
+        spare = W - (x2 + 142) - said[(len(said) - 1) * 9 // 10]
+        if w1 < who and spare > 30:
+            fail(f"Root/{w}x{h}/packets/{mw.CURRENT_LOCALE}: the pair has {w1:.0f} of {who} px with {spare:.0f} px free after the sentence")
+
+
+def v3_empty_panes(win):
+    """uns-A-R6-06: with no packet there is no empty Field / Value table and no empty byte box, and nothing asks for a
+    selection."""
+    for style, theme, *_ux in LOOKS:
+        v3_look(win, style, theme)
+        for _ in range(2):
+            win.resize(1440, 900); pump(200)
+        win.goto("packets"); pump(400)
+        v = win.tabs["packets"]
+        kept, v.on_rows = list(v.model_.rows), lambda rows: None
+        tag = f"{style or 'Legacy'}/{theme}/packets/{mw.CURRENT_LOCALE}"
+        try:
+            v.model_.set_rows([]); v.detail.clear(); v.hex.clear(); v._hint(); v._count(); pump(300)
+            if v.hex.isVisible():
+                fail(f"{tag}: an empty byte box with no packet")
+            if v.detail.isVisible() and v.detail.header().isVisible():
+                fail(f"{tag}: an empty Field / Value table with no packet")
+            said = v.detail.hint.text() if v.detail.hint is not None and v.detail.hint.isVisible() else ""
+            if style != "Sleek" and said != T_("Fields and bytes of a packet show here."):
+                fail(f"{tag}: the empty pane says {said!r}")
+        finally:
+            del v.on_rows
+            v.model_.set_rows(kept); v._count(); pump(200)
+        if kept and not (v.hex.isVisible() or v.tabs_w.indexOf(v.frames[2].inner) >= 0):
+            fail(f"{tag}: the bytes did not come back with the packets")
+
+
+V3_CHECKS = [v3_packet_rows, v3_heads_clear, v3_packet_cols, v3_field_names, v3_mail_sentence, v3_time_words, v3_root_pair, v3_empty_panes]
+
+
+def v3_checks(win):
+    """MW_V3_ONLY=1 (MW_V3_PICK=v3_x,v3_y narrows)."""
+    for f in V3_CHECKS:
+        if not os.environ.get("MW_V3_PICK") or f.__name__ in os.environ["MW_V3_PICK"].split(","):
+            try:
+                f(win)
+            except Exception as e:      # noqa: BLE001
+                import traceback; traceback.print_exc()
+                fail(f"{f.__name__} raised {e!r}")
+
+
 def packets_fit_checks(win):
     """M-147: at 1024x700, 1366x768, 1440x900 and 1920x1080 the packet page shows six rows of packets, of fields and of bytes (a tab
     may hold two of them), in every look; Signal's pass is on screen with room for its destination."""
@@ -2737,6 +3008,7 @@ def packets_fit_checks(win):
                 fail(f"{tag}: the protocol strip takes {v.bridge.height()} px (usr-adv-06)")
             if v._mode not in v.ONE_COL:           # usr-adv-03: no name is cut while the sentence column has room to spare
                 info = [i for i in range(t.model().columnCount()) if not t.isColumnHidden(i)][-1]
+                v._squeeze()        # (a batch that arrived during the last pump has its squeeze still to run)
                 spare = t.columnWidth(info) - v.text_need(info, .75)
                 cut = [i for i in (2, 3) if not t.isColumnHidden(i) and t.columnWidth(i) + 6 < v.text_need(i)]
                 if cut and spare > 40:
@@ -10055,7 +10327,7 @@ def u3_checks(win):
 
 def check(win):
     settle = int(float(os.environ.get("MW_SETTLE", "0")) * 1000)      # the demo's late device joins after 45 s
-    for key, group in (("V2", v2_checks), ("V1", v1_checks), ("U2", u2_checks), ("P2", p2_checks), ("S2", s2_checks), ("Q2", q2_checks), ("N6", n6_checks), ("P1", p1_checks), ("O1", o1_checks),
+    for key, group in (("V3", v3_checks), ("V2", v2_checks), ("V1", v1_checks), ("U2", u2_checks), ("P2", p2_checks), ("S2", s2_checks), ("Q2", q2_checks), ("N6", n6_checks), ("P1", p1_checks), ("O1", o1_checks),
                        ("U3", u3_checks), ("U1", u1_checks), ("T1", t1_checks), ("S3", s3_checks), ("Q3", q3_checks), ("N7", n7_checks), ("S1", s1_checks), ("Q1", q1_checks), ("N5", n5_checks)):
         if os.environ.get(f"MW_{key}_ONLY"):
             pump(settle)
@@ -10218,6 +10490,7 @@ def check(win):
         u1_checks(win)
         v1_checks(win)
         v2_checks(win)
+        v3_checks(win)
         u2_checks(win)
         u3_checks(win)
         o1_checks(win)
