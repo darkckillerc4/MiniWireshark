@@ -5133,7 +5133,17 @@ def v2_hex_hint(win):
     n4_look(win, "Sleek", "Light", [])
 
 
-V2_CHECKS = (v2_head_wrap, v2_legacy_busiest, v2_empty_words, v2_hex_hint)
+def v2_axis_one_unit(win):
+    """dvz-C-R6-03: Legacy's time axis writes every tick in one unit."""
+    cp = sys.modules.get("classic_pack")
+    for span in (20, 61, 95, 119, 137, 150, 240, 300, 301, 600, 3000, 7200, 40000):
+        ticks, _lab = cp.rel_ticks(span, lambda s: s)
+        units = {re.sub(r"[-\d ]+", " ", lab).strip() for _x, lab in ticks if lab != "now"}
+        if len(units) > 1 or any(":" in lab for _x, lab in ticks):
+            fail(f"a {span} s axis mixes its units: {[t[1] for t in ticks]}")
+
+
+V2_CHECKS = (v2_head_wrap, v2_legacy_busiest, v2_empty_words, v2_hex_hint, v2_axis_one_unit)
 
 
 def v2_checks(win):

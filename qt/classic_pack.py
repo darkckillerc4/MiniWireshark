@@ -817,7 +817,8 @@ def time_ticks(span):
 
 
 def rel_ticks(span, tr):
-    """The same ticks read back from the right edge: "-30 s", "-15 s", "now" (nothing else says the right edge is now)."""
+    """The same ticks read back from the right edge: "-30 s", "-15 s", "now" (nothing else says the right edge is now).
+    One unit along the axis: seconds while the step is under a minute, then minutes (dvz-C-R6-03: "-2 min, -1:30, -1 min")."""
     step = next((s_ for s_ in (5, 10, 15, 20, 30, 60, 120, 300, 600, 900, 1800, 3600, 7200, 10800, 21600, 43200, 86400)
                  if span / s_ <= 5), 86400)
 
@@ -825,11 +826,11 @@ def rel_ticks(span, tr):
         a = int(round(a))
         if a <= 0:
             return tr("now")
-        if a < 60:
+        if step < 60:
             return f"-{a} s"
-        if a % 60 == 0 and a < 3600:
-            return f"-{a // 60} min"
-        return "-" + time_ticks(a)[1](a)
+        if step < 3600:      # (the hover's readout stands anywhere: its odd seconds are said)
+            return f"-{a // 60} min" + (f" {a % 60} s" if a % 60 else "")
+        return f"-{a // 3600} h" + (f" {a % 3600 // 60} min" if a % 3600 >= 60 else "")
     return [(span - a, lab(a)) for a in range(int(span) // step * step, -1, -step)], lab
 
 
