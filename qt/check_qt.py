@@ -5028,6 +5028,261 @@ def o1_checks(win):
                 fail(f"{f.__name__} raised {e!r}")
 
 
+def v2_head_wrap(win):
+    """imp-C-R6-02: the page head's sentence wraps between words; only its last line may be elided, and only when words are left over."""
+    for lang in u3_langs(win):
+        text = " ".join(qa.T(s) for s in ("Red marks a device with an open alert.", "Not watching yet")) + " " + qa.T("Red marks a device with an open alert.")
+        for style in ("Phosphor", "Root", "Sleek"):
+            n4_look(win, style, "Dark", [])
+            win.resize(1024, 700); win.goto("map"); pump(200)
+            lab = qa.HeadDetail(text); lab.setFont(win.findChildren(qa.HeadDetail)[0].font()); lab.ensurePolished()
+            fm = lab.fontMetrics()
+            for wide in range(260, 900):
+                lab.resize(wide, 40)
+                got = lab.lines()
+                cut = [x for x in got[:-1] if x.endswith("\u2026")]
+                whole = " ".join(got)
+                if cut or (got and not got[-1].endswith("\u2026") and whole != " ".join(text.split())):
+                    fail(f"{style}/{lang}/head at {wide} px: a wrapped line lost words: {got!r}")
+                    break
+                if fm.horizontalAdvance(text) < 1.6 * wide and "\u2026" in whole:
+                    fail(f"{style}/{lang}/head at {wide} px: elided with room on the second line: {got!r}")
+                    break
+            lab.deleteLater()
+
+
+def v2_legacy_busiest(win):
+    """fed-C-R6-05: at 1366x768 and 1280x800 Legacy's "Busiest devices" lists at least 5 of them (never fewer than at 1024x700)."""
+    cp = sys.modules.get("classic_pack")
+    was, seen = cp._bars, []
+
+    def spy(p, k, x, y, w, rows, gap, tint, **kw):
+        if kw.get("share"):
+            seen.append(len(rows))
+        return was(p, k, x, y, w, rows, gap, tint, **kw)
+    cp._bars = spy
+    try:
+        for theme in ("Light", "Dark"):
+            for beg in (False, True):
+                n4_look(win, "", theme, ["Old"], beg)
+                shown = {}
+                for w, h in ((1024, 700), (1280, 800), (1366, 768)):
+                    win.resize(w, h); win.goto("dash"); pump(500)
+                    del seen[:]
+                    win.tabs["dash"].grab(); pump(50)
+                    if not seen:
+                        fail(f"Legacy/{theme}/{w}x{h}: the Dashboard drew no device list")
+                        return
+                    shown[w, h] = seen[-1]
+                have = len(win.model.registry.by_key)
+                for w, h in ((1280, 800), (1366, 768)):
+                    if shown[w, h] < min(5, have - 1, max(5, shown[1024, 700])) or shown[w, h] < shown[1024, 700]:
+                        fail(f"Legacy/{theme}/{w}x{h}{'/beginner' if beg else ''}: {shown[w, h]} busiest devices ({shown[1024, 700]} at 1024x700)")
+    finally:
+        cp._bars = was
+        n4_look(win, "Sleek", "Light", [])
+
+
+def v2_empty_words(win):
+    """fed-C-R6-02 / -04: Legacy's empty title stands over its sentence (bigger, bold); no look leaves a word or two on a
+    second line of that sentence."""
+    was = win.data_mode
+    for lang, (style, theme, *ux) in [(g, x) for g in u3_langs(win) for x in LOOKS]:
+        n4_look(win, style, theme, ux)
+        for w, h in ((1024, 700), (1440, 900)):
+            win.resize(w, h); win.stop_capture(); pump(150)
+            for name in ("devices", "map", "alerts", "feed", "websites", "security", "packets"):
+                win.goto("dash"); pump(30); win.goto(name); pump(250)
+                for e in win.findChildren(qa.EmptyState):
+                    if not e.isVisible():
+                        continue
+                    tag = f"{style or 'Legacy'}/{theme}/{lang}/{w}x{h}/{name}"
+                    t, b = e.title, e.body
+                    if not style and (t.fontInfo().pixelSize() <= b.fontInfo().pixelSize() or not t.fontInfo().bold()):
+                        fail(f"{tag}: the empty state's title ({t.fontInfo().pixelSize()} px) does not stand over its sentence")
+                    lay = QtGui.QTextLayout(b.text(), b.font()); lay.beginLayout(); lines = []
+                    while True:
+                        ln = lay.createLine()
+                        if not ln.isValid():
+                            break
+                        ln.setLineWidth(b.width()); lines.append(b.text()[ln.textStart():ln.textStart() + ln.textLength()].strip())
+                    lay.endLayout()
+                    if len(lines) > 1 and len(lines[-1].split()) <= 2:
+                        fail(f"{tag}: the empty sentence leaves {lines[-1]!r} on a line of its own")
+    n4_look(win, "Sleek", "Light", [])
+    if was != "idle":
+        win.toggle_demo()
+        pump(500)
+
+
+def v2_hex_hint(win):
+    """a11y-R5-01: Legacy's hint in the bytes box reads at 4.5:1 on its own field."""
+    for theme in ("Light", "Dark"):
+        n4_look(win, "", theme, ["Old"])
+        win.resize(1440, 900); win.goto("packets"); pump(400)
+        hx = win.tabs["packets"].hex
+        hx.ensurePolished()
+        pal = hx.palette()
+        fg, bg = pal.color(QtGui.QPalette.PlaceholderText), pal.color(QtGui.QPalette.Base)
+        a = fg.alphaF()      # as painted over the field
+        fg = QtGui.QColor.fromRgbF(*(x * a + y * (1 - a) for x, y in ((fg.redF(), bg.redF()), (fg.greenF(), bg.greenF()), (fg.blueF(), bg.blueF()))))
+        if u3_contrast(fg, bg) < 4.5:
+            fail(f"Legacy/{theme}: the bytes hint {fg.name()} on {bg.name()} is {u3_contrast(fg, bg):.1f}:1")
+    n4_look(win, "Sleek", "Light", [])
+
+
+def v2_axis_one_unit(win):
+    """dvz-C-R6-03: Legacy's time axis writes every tick in one unit."""
+    cp = sys.modules.get("classic_pack")
+    for span in (20, 61, 95, 119, 137, 150, 240, 300, 301, 600, 3000, 7200, 40000):
+        ticks, _lab = cp.rel_ticks(span, lambda s: s)
+        units = {re.sub(r"[-\d ]+", " ", lab).strip() for _x, lab in ticks if lab != "now"}
+        if len(units) > 1 or any(":" in lab for _x, lab in ticks):
+            fail(f"a {span} s axis mixes its units: {[t[1] for t in ticks]}")
+
+
+def v2_status_idle_whole(win):
+    """lang-R6-01: before Start the status bar's sentence is never cut: whole, or its shorter whole form."""
+    for lang in u3_langs(win):
+        for style, theme, *ux in LOOKS:
+            n4_look(win, style, theme, ux)
+            win.resize(1024, 700); win.stop_capture(); win.goto("packets"); pump(300)
+            lab = win.status_text
+            if lab.isVisible() and lab.elided().endswith("\u2026"):
+                fail(f"{style or 'Legacy'}/{lang}/1024: the status bar says {lab.elided()!r}")
+    n4_look(win, "Sleek", "Light", [])
+    win.toggle_demo(); pump(500)
+
+
+def v2_beginner_feed(win):
+    """usr-beg-R6-01: a Beginner's Happening row is a sentence with a verb: no server banner, no brackets inside brackets."""
+    for lang in u3_langs(win):
+        for did in ("\U0001f517 Remote terminal (SSH) connection starting: SSH-2.0-OpenSSH_9.6", "File transfer (FTP, not encrypted)",
+                    "\U0001f517 connecting to chat.example (File transfer (FTP))"):
+            got = mw.plain_event_text(mw.translate_event(mw.beginner_plain(did)))
+            depth = re.search(r"\([^()]*\(", got)
+            if "OpenSSH" in got or depth or re.search(r"File transfer|Remote terminal", got) \
+                    or (lang != "en" and re.search(r"\b(started|used|connecting)\b", got)):
+                fail(f"beginner feed/{lang}: {got!r}")
+
+
+def v2_words(win):
+    """lang-R6-02, -03, -05, -07, -08: the fr and es words."""
+    said = "A device appeared that wasn't here before. How sure of the device type: %s (little evidence)."
+    for loc, want in (("fr", {"off scale": "hors échelle", "%d notices.": "%d avis.", "Elapsed time": "Temps"}),
+                      ("es", {"off scale": "fuera de escala", "Secure web": "Web segura", "Not watching yet": "Aún sin observar", "Elapsed time": "Tiempo"})):
+        for key, word in want.items():
+            if mw.translate_text(key, loc) != word:
+                fail(f"{loc}: {key!r} is {mw.translate_text(key, loc)!r}, not {word!r}")
+        for grade, fr, es in (("Possibly", "Faible", "Baja"), ("Likely", "Élevée", "Alta")):
+            got = mw.translate_text(said % grade, loc)
+            if f": {fr if loc == 'fr' else es} (" not in got:
+                fail(f"{loc}: {got!r}")
+
+
+def v2_loader_steps(win):
+    """uxp-C-R6-05: the Qt window tells the loading screen how far its build is, and says "full" only as it shows."""
+    import subprocess
+    code = ("import os, sys; sys.path[:0] = [%r, %r]\n"
+            "import miniwireshark as mw, mw_qt_app as qa\n"
+            "from PySide6 import QtCore, QtWidgets\n"
+            "got = []\n"
+            "def step(f):\n"
+            "    got.append((round(f, 3), any(w.isVisible() for w in QtWidgets.QApplication.topLevelWidgets() if isinstance(w, qa.Window))))\n"
+            "qa.run(mw, mw.AppConfig(), None, progress=step, on_shown=lambda: (print('GOT', got), QtWidgets.QApplication.quit()))\n"
+            ) % (os.path.dirname(HERE), HERE)
+    d = tempfile.mkdtemp()
+    env = dict(os.environ, MINIWIRESHARK_DATA=os.path.join(d, "data"), MINIWIRESHARK_CONFIG=os.path.join(d, "c.json"), QT_QPA_PLATFORM="offscreen")
+    out = subprocess.run([sys.executable, "-c", code], env=env, capture_output=True, text=True, timeout=120).stdout
+    line = next((x for x in out.splitlines() if x.startswith("GOT ")), "")
+    got = eval(line[4:]) if line else []
+    fr = [f for f, _v in got]
+    if len(fr) < 5 or fr != sorted(fr) or fr[-1] != 1.0 or fr.count(1.0) != 1 or any(v for _f, v in got):
+        fail(f"the loading screen's steps: {got}")
+
+
+def v2_no_stray_windows(win):
+    """uxp-C-R6-06 / hal-C-R5-01: building the tabs twice in one turn (as the first layout does) opens no tab as a window
+    of its own over the header."""
+    for style, theme, *ux in LOOKS:
+        n4_look(win, style, theme, ux)
+        win.resize(1440, 900); pump(150)
+        win._place_nav(); win._place_nav()
+        stray = set()
+        for _ in range(12):
+            app.processEvents()
+            stray |= {f"{type(w).__name__} {w.objectName()!r}" for w in app.topLevelWidgets()
+                      if w.isVisible() and w is not win and isinstance(w, (QtWidgets.QAbstractButton, QtWidgets.QLabel, QtWidgets.QFrame, QtWidgets.QWidget))
+                      and (w.objectName() in ("navItem", "navCaption", "navArrow", "navGroup", "navGroupBox", "navSep", "railRun", "nav"))}
+        if stray:
+            fail(f"{style or 'Legacy'}: parts of the tab bar opened as windows: {sorted(stray)[:4]}")
+    n4_look(win, "Sleek", "Light", [])
+
+
+def v2_tk_empty_chart(win):
+    """dvz-C-R6-07: the classic window's chart with nothing measured draws its words and no invented scale."""
+    root = mw.tk.Tk()
+    try:
+        root.withdraw()
+        t = mw.THEMES["Light"]
+        for lang in u3_langs(win):
+            c = mw.tk.Canvas(root, width=600, height=300)
+            mw.Charts.line(c, 8, 4, 500, 280, [("Download", [0.0] * 30, t["chart_down"])], t, "Internet traffic",
+                           fmt=mw.human_rate, xlabels=("-1 min", "now"), empty="No packets yet")
+            said = [c.itemcget(i, "text") for i in c.find_all() if c.type(i) == "text"]
+            if any(x.startswith(("0 ", "1 ")) or x in ("0", "1") for x in said) or mw.translate_text("No packets yet") not in said:
+                fail(f"Tk chart/{lang}: with nothing measured it says {said}")
+    finally:
+        root.destroy()
+
+
+def v2_demo_said_once(win):
+    """uns-C-R6-05: the classic window's demo banner says it once: no capitals, no [simulated] tag."""
+    for lang in u3_langs(win):
+        app = mw.MiniWireshark.__new__(mw.MiniWireshark)
+        app.data_mode, app.data_label, app.network_profile = "demo", "simulated", None
+        app.config = cfg
+        app._kill_switch_off = app._return_to_live = app.trust_network = app._toggle_active_scanning = lambda *a: None
+        said = app.state_line_parts()[0]
+        want = mw.translate_text("Demo data, not live traffic.")
+        low = said.lower()
+        if "[" in said or want not in said or any(w.isupper() and len(w) > 3 for w in said.split()) or low.count("simul") > 0:
+            fail(f"classic demo banner/{lang}: {said!r}")
+
+
+def v2_tk_no_cream_bevel(win):
+    """hal-C-R6-03: in the dark classic window no ttk box is edged with clam's cream bevel."""
+    root = mw.tk.Tk()
+    try:
+        root.withdraw()
+        st = mw.ttk.Style(root); st.theme_use("clam")
+        app = mw.MiniWireshark.__new__(mw.MiniWireshark)
+        app.root, app._modern_restore_layouts, app._restyle_check = root, lambda: None, lambda: None
+        app._restyle_ttk(True)
+        for w in ("TButton", "TMenubutton", "TEntry", "TCombobox", "TNotebook", "Treeview"):
+            for part in ("bordercolor", "lightcolor", "darkcolor"):
+                c = str(st.lookup(w, part))
+                r, g, b = (x / 65535 for x in root.winfo_rgb(c)) if c else (1, 1, 1)
+                if .2126 * r + .7152 * g + .0722 * b > .5:
+                    fail(f"Tk dark: {w} {part} is {c or 'the toolkit default'}")
+    finally:
+        root.destroy()
+
+
+V2_CHECKS = (v2_head_wrap, v2_legacy_busiest, v2_empty_words, v2_hex_hint, v2_axis_one_unit, v2_tk_empty_chart, v2_demo_said_once, v2_tk_no_cream_bevel, v2_status_idle_whole, v2_beginner_feed, v2_words, v2_loader_steps, v2_no_stray_windows)
+
+
+def v2_checks(win):
+    """MW_V2_ONLY=1 (MW_V2_PICK=v2_x,v2_y narrows)."""
+    for f in V2_CHECKS:
+        if not os.environ.get("MW_V2_PICK") or f.__name__ in os.environ["MW_V2_PICK"].split(","):
+            try:
+                f(win)
+            except Exception as e:      # noqa: BLE001
+                import traceback; traceback.print_exc()
+                fail(f"{f.__name__} raised {e!r}")
+
+
 def n5_checks(win):
     """MW_N5_ONLY=1 (MW_N5_PICK=n5_x,n5_y narrows)."""
     for f in N5_CHECKS:
@@ -9800,7 +10055,7 @@ def u3_checks(win):
 
 def check(win):
     settle = int(float(os.environ.get("MW_SETTLE", "0")) * 1000)      # the demo's late device joins after 45 s
-    for key, group in (("V1", v1_checks), ("U2", u2_checks), ("P2", p2_checks), ("S2", s2_checks), ("Q2", q2_checks), ("N6", n6_checks), ("P1", p1_checks), ("O1", o1_checks),
+    for key, group in (("V2", v2_checks), ("V1", v1_checks), ("U2", u2_checks), ("P2", p2_checks), ("S2", s2_checks), ("Q2", q2_checks), ("N6", n6_checks), ("P1", p1_checks), ("O1", o1_checks),
                        ("U3", u3_checks), ("U1", u1_checks), ("T1", t1_checks), ("S3", s3_checks), ("Q3", q3_checks), ("N7", n7_checks), ("S1", s1_checks), ("Q1", q1_checks), ("N5", n5_checks)):
         if os.environ.get(f"MW_{key}_ONLY"):
             pump(settle)
@@ -9962,6 +10217,7 @@ def check(win):
         t1_checks(win)
         u1_checks(win)
         v1_checks(win)
+        v2_checks(win)
         u2_checks(win)
         u3_checks(win)
         o1_checks(win)

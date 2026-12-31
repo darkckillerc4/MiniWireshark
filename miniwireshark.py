@@ -6264,12 +6264,30 @@ def _import_qt_beside_loader(loader):
     th.start()
     pct = 10.0
     while th.is_alive():
-        pct = min(70.0, pct + 1.0)
+        pct = min(40.0, pct + 1.0)      # the window's own build takes the rest
         loader.post_progress(pct)
         loader.pump()
         th.join(0.03)
     if err:
         raise err[0]
+
+
+def _qt_build_progress(loader):
+    """-> progress(frac) for the Qt window's build: it holds the thread, so
+    each step is put on the bar and drawn at once (no easing timer runs)."""
+    bar = loader.progress
+    start = bar.target
+
+    def step(frac):
+        with contextlib.suppress(tk.TclError):
+            if frac >= 1:
+                bar.finish()
+            else:
+                bar.set(start + (99.0 - start) * max(0.0, frac))
+                bar.shown = bar.target
+                bar._draw()
+            loader.update_idletasks()
+    return step
 
 
 def run_qt_window(root, loader, cfg, ident, action, folder):
@@ -6295,11 +6313,14 @@ def run_qt_window(root, loader, cfg, ident, action, folder):
         loader.build_step("Qt import", 10)
         _import_qt_beside_loader(loader)
         mod = importlib.import_module(QT_ADDON_MODULE)
-        # full before the window covers it (building it takes the thread,
-        # so this is the last picture the loader draws)
-        loader.progress.finish()
-        loader.build_step("Qt window", 100)
+        loader.build_step("Qt window", 45)
         kw = {"on_shown": on_shown}
+        if _accepts_kwarg(mod.run, "progress"):
+            # uxp-C-R6-05: the bar counts the build and is full only when
+            # the window is about to show
+            kw["progress"] = _qt_build_progress(loader)
+        else:
+            loader.progress.finish()
         geo = _loader_geometry(root)
         if geo and _accepts_kwarg(mod.run, "start_geometry"):
             kw["start_geometry"] = geo       # the Qt window opens on it
@@ -33416,6 +33437,7 @@ Display filter: ¦ Filtre d'affichage : ¦ Filtro de visualización:
 Events per ¦ Événements par ¦ Eventos por
 Explain ¦ Expliquer ¦ Explicar
 Follow new packets ¦ Suivre les nouveaux paquets ¦ Seguir los paquetes nuevos
+Another card: pick it above. ¦ Autre carte : choisissez-la en haut. ¦ Otra tarjeta: elíjala arriba.
 Click Start watching to see your network live. To use another card, pick it above. ¦ Cliquez sur Commencer à observer pour voir votre réseau en direct. Pour utiliser une autre carte, choisissez-la ci-dessus. ¦ Haga clic en Empezar a observar para ver su red en directo. Para usar otra tarjeta, elíjala arriba.
 Greyed buttons open in the classic window for now. ¦ Les boutons grisés s'ouvrent pour l'instant dans la fenêtre classique. ¦ Por ahora, los botones en gris se abren en la ventana clásica.
 In the classic window for now (Settings → Appearance → Window engine: Tk). ¦ Dans la fenêtre classique pour l'instant (Paramètres → Apparence → Moteur de fenêtre : Tk). ¦ En la ventana clásica por ahora (Ajustes → Apariencia → Motor de ventana: Tk).
@@ -33468,6 +33490,7 @@ Check this ¦ À vérifier ¦ Revisar
 Worth a look ¦ À regarder ¦ Merece un vistazo
 Fine ¦ Normal ¦ Bien
 Level ¦ Niveau ¦ Nivel
+Elapsed time ¦ Temps ¦ Tiempo
 Time (s) ¦ Temps (s) ¦ Tiempo (s)
 events so far, in the last two minutes. The chart fills in as the session goes on. ¦ événements jusqu'ici, au cours des deux dernières minutes. Le graphique se remplit au fil de la session. ¦ eventos hasta ahora, en los últimos dos minutos. El gráfico se completa a medida que avanza la sesión.
 V6: Modern draws its window with Qt, which gives smooth charts and sharp text. Automatic uses Qt for Modern when it is installed and the classic window otherwise. Legacy keeps the classic window until its Qt version can watch live and show the Dashboard. Tk always uses the classic window. Whenever Qt is missing or fails to start, the classic window opens instead. Takes effect at the next start. ¦ V6 : le mode Moderne dessine sa fenêtre avec Qt, pour des graphiques fluides et un texte net. Automatique utilise Qt pour Moderne quand il est installé, et la fenêtre classique sinon. Classique garde la fenêtre classique tant que sa version Qt ne peut pas observer en direct ni afficher le tableau de bord. Tk utilise toujours la fenêtre classique. Si Qt manque ou ne démarre pas, la fenêtre classique s'ouvre à sa place. Prend effet au prochain démarrage. ¦ V6: el modo Moderno dibuja su ventana con Qt, con gráficos suaves y texto nítido. Automático usa Qt para Moderno cuando está instalado, y la ventana clásica si no. Clásico mantiene la ventana clásica hasta que su versión Qt pueda observar en directo y mostrar el panel. Tk usa siempre la ventana clásica. Si Qt falta o no arranca, se abre la ventana clásica en su lugar. Se aplica en el próximo inicio.
@@ -35701,6 +35724,11 @@ checked the time (NTP request) ¦ a mis son horloge à l'heure (requête NTP) ¦
 checked the time (NTP reply) ¦ a mis son horloge à l'heure (réponse NTP) ¦ consultó la hora (respuesta NTP)
 checked the time (NTP message) ¦ a mis son horloge à l'heure (message NTP) ¦ consultó la hora (mensaje NTP)
 File transfer (FTP, not encrypted) ¦ Transfert de fichiers (FTP, non chiffré) ¦ Transferencia de archivos (FTP, sin cifrar)
+started a remote control (SSH) connection ¦ a lancé une connexion de contrôle à distance (SSH) ¦ inició una conexión de control remoto (SSH)
+used unencrypted file transfer (FTP) ¦ a utilisé un transfert de fichiers non chiffré (FTP) ¦ usó una transferencia de archivos sin cifrar (FTP)
+used an unencrypted remote terminal (Telnet) ¦ a utilisé un terminal à distance non chiffré (Telnet) ¦ usó un terminal remoto sin cifrar (Telnet)
+used Windows file sharing (SMB) ¦ a utilisé le partage de fichiers Windows (SMB) ¦ usó el uso compartido de archivos de Windows (SMB)
+used remote desktop (RDP) ¦ a utilisé le bureau à distance (RDP) ¦ usó el escritorio remoto (RDP)
 Remote terminal (Telnet, not encrypted) ¦ Terminal à distance (Telnet, non chiffré) ¦ Terminal remoto (Telnet, sin cifrar)
 Smart home messaging (MQTT, not encrypted) ¦ Messagerie de maison connectée (MQTT, non chiffrée) ¦ Mensajería del hogar conectado (MQTT, sin cifrar)
 Checking email (IMAP, not encrypted) ¦ Relève du courrier (IMAP, non chiffré) ¦ Consulta del correo (IMAP, sin cifrar)
@@ -35807,6 +35835,7 @@ Live capture ¦ Capture en direct ¦ Captura en directo
 Live capture (stopped) ¦ Capture en direct (arrêtée) ¦ Captura en directo (detenida)
 Offline capture file (not live) ¦ Fichier de capture (pas en direct) ¦ Archivo de captura (no en directo)
 Saved session (not live) ¦ Session enregistrée (pas en direct) ¦ Sesión guardada (no en directo)
+Demo data, not live traffic. ¦ Données de démo, pas du trafic réel. ¦ Datos de demostración, no es tráfico real.
 Demo data, not live traffic ¦ Données de démo, pas du trafic réel ¦ Datos de demostración, no es tráfico real
 Personal details are hidden: device names, addresses, network names, user names and websites are replaced by stand-ins such as “Device 3” and “Network A”. ¦ Les détails personnels sont masqués : les noms d'appareils, les adresses, les noms de réseau, les noms d'utilisateur et les sites web sont remplacés par des substituts comme « Device 3 » et « Network A ». ¦ Los datos personales están ocultos: los nombres de dispositivos, las direcciones, los nombres de red, los nombres de usuario y los sitios web se sustituyen por marcadores como «Device 3» y «Network A».
 Personal details are shown. Turn hiding on before you send this page to anyone. ¦ Les détails personnels sont visibles. Activez le masquage avant d'envoyer cette page à qui que ce soit. ¦ Los datos personales están visibles. Active la ocultación antes de enviar esta página a nadie.
@@ -36615,7 +36644,7 @@ Needs attention (%d) ¦ À surveiller (%d) ¦ Requiere atención (%d)
 No devices yet ¦ Aucun appareil pour l'instant ¦ Aún no hay dispositivos
 North: something is wrong ¦ Nord : quelque chose ne va pas ¦ Norte: algo va mal
 Not checked (%d) ¦ Pas encore vérifiés (%d) ¦ Sin comprobar (%d)
-Not watching yet ¦ Pas encore de surveillance ¦ Aún no se vigila
+Not watching yet ¦ Pas encore de surveillance ¦ Aún sin observar
 Nothing urgent. ¦ Rien d'urgent. ¦ Nada urgente.
 Nothing urgent. %d notices: %s. ¦ Rien d'urgent. %d avis : %s. ¦ Nada urgente. %d avisos: %s.
 Notices (%d) ¦ Avis (%d) ¦ Avisos (%d)
@@ -36746,7 +36775,7 @@ help page ¦ page d'aide ¦ página de ayuda
 SHEET ¦ FEUILLE ¦ HOJA
 No packet matches this filter ¦ Aucun paquet ne correspond à ce filtre ¦ Ningún paquete coincide con este filtro
 Edit or clear the display filter to see packets again. ¦ Modifiez ou effacez le filtre d'affichage pour revoir les paquets. ¦ Edite o borre el filtro de visualización para volver a ver paquetes.
-Start watching and every packet is listed here, with its fields and bytes. ¦ Lancez la surveillance : chaque paquet sera listé ici avec ses champs et ses octets. ¦ Inicie la vigilancia y cada paquete se listará aquí con sus campos y bytes.
+Start watching and every packet is listed here, with its fields and bytes. ¦ Lancez la surveillance : chaque paquet sera listé ici avec ses champs et ses octets. ¦ Empiece a observar y cada paquete aparecerá aquí con sus campos y bytes.
 No packets yet ¦ Aucun paquet pour l'instant ¦ Aún no hay paquetes
 Packets appear here as they arrive. ¦ Les paquets apparaissent ici à leur arrivée. ¦ Los paquetes aparecen aquí a medida que llegan.
 Packet bytes ¦ Octets du paquet ¦ Bytes del paquete
@@ -36834,7 +36863,7 @@ Display filter ¦ Filtre d'affichage ¦ Filtro de visualización
 See the advice ¦ Voir les conseils ¦ Ver los consejos
 See what needs attention ¦ Voir ce qui demande votre attention ¦ Ver lo que requiere su atención
 Notice ¦ Information ¦ Aviso
-%d notices. ¦ %d informations. ¦ %d avisos.
+%d notices. ¦ %d avis. ¦ %d avisos.
 Data used ¦ Données utilisées ¦ Datos usados
 Total ¦ Total ¦ Total
 need a look ¦ à vérifier ¦ por revisar
@@ -36921,7 +36950,7 @@ fastest %s ¦ maximum %s ¦ máximo %s
 Fastest moment ¦ Instant le plus rapide ¦ Momento más rápido
 A full bar means %s, or %s ¦ Barre pleine : %s, ou %s ¦ Barra llena: %s, o %s
 full bar = %s or %s ¦ barre pleine = %s ou %s ¦ lleno = %s o %s
-off scale ¦ dépassé ¦ excedido
+off scale ¦ hors échelle ¦ fuera de escala
 %s down, %s up, %d packets/s ¦ %s reçus, %s envoyés, %d paquets/s ¦ %s recibidos, %s enviados, %d paquetes/s
 Card: ¦ Carte : ¦ Tarjeta:
 Filter: ¦ Filtre : ¦ Filtro:
@@ -37143,7 +37172,7 @@ Share of traffic ¦ Part du trafic ¦ Parte del tráfico
 Show old devices ¦ Afficher les anciens appareils ¦ Mostrar los dispositivos antiguos
 devices that left ¦ appareils partis ¦ dispositivos que se fueron
 old devices ¦ anciens appareils ¦ dispositivos antiguos
-Secure web ¦ Web sécurisé ¦ Web seguro
+Secure web ¦ Web sécurisé ¦ Web segura
 offline devices ¦ appareils hors ligne ¦ dispositivos desconectados
 How to read this map ¦ Comment lire cette carte ¦ Cómo leer este mapa
 Share of all traffic ¦ Part de tout le trafic ¦ Parte de todo el tráfico
@@ -38484,6 +38513,19 @@ EVENT_PATTERNS += [
 ]
 I18N_PATTERNS += EVENT_PATTERNS[-10:]
 I18N_PATTERNS += [
+    # lang-R6-05: a grade of certainty, not an adverb ("Certeza: Posiblemente")
+    (r"A device appeared that wasn't here before\. How sure of the device "
+     r"type: Possibly \((.+)\)\.",
+     "Un appareil est apparu qui n'était pas là avant. Certitude sur le "
+     "type d'appareil\u00a0: Faible ({t1}).",
+     "Apareció un dispositivo que antes no estaba. Certeza sobre el tipo "
+     "de dispositivo: Baja ({t1})."),
+    (r"A device appeared that wasn't here before\. How sure of the device "
+     r"type: Likely \((.+)\)\.",
+     "Un appareil est apparu qui n'était pas là avant. Certitude sur le "
+     "type d'appareil\u00a0: Élevée ({t1}).",
+     "Apareció un dispositivo que antes no estaba. Certeza sobre el tipo "
+     "de dispositivo: Alta ({t1})."),
     (r"A device appeared that wasn't here before\. How sure of the device "
      r"type: (\w+) \((.+)\)\.",
      "Un appareil est apparu qui n'était pas là avant. Certitude sur le "
@@ -39218,6 +39260,9 @@ def timeline_text(model, e):
 _JARGON_PAREN = re.compile(
     r"\s*[(\[][^()\[\]]*\b(?:HTTP/3|QUIC|mDNS|SSDP|LLDP|CDP|DHCP|ARP|"
     r"SNI|TLS)\b[^()\[\]]*[)\]]", re.I)
+_PLAIN_SERVICE = re.compile(
+    r"((?:connecting to|se connecte à|se conecta con) \S+) "
+    r"\(([^()]+?)(?: \([^()]*\))?\)")
 _PLAIN_LEASE = (
     (re.compile(r"\A(.+) got address (\S+) from DHCP\Z"),
      r"\1 was given the network address \2"),
@@ -39237,6 +39282,9 @@ def plain_event_text(text):
     if not isinstance(text, str):
         return text
     out = _JARGON_PAREN.sub("", text)
+    out = _PLAIN_SERVICE.sub(          # "(File transfer (FTP))" -> "(file transfer)"
+        lambda m: m.group(1) + " (" + m.group(2)[:1].lower() +
+        m.group(2)[1:] + ")", out)
     for rx, say in _PLAIN_LEASE:           # M-146: "got address X from DHCP"
         out = rx.sub(say, out)
     out = re.sub(r"\s{2,}", " ", re.sub(r"\s+([,.;:])", r"\1", out)).strip()
@@ -39301,6 +39349,15 @@ def translate_event(text):
 # naming the protocol (ARP, QUIC, MAC). English in, English out; the
 # result goes through translate_event like any feed line.
 BEGINNER_PLAIN = [
+    # usr-beg-R6-01: a verb like every row around it, never a server banner
+    (r"Remote terminal \(SSH\) connection starting: .+",
+     r"started a remote control (SSH) connection"),
+    (r"File transfer \(FTP, not encrypted\)",
+     r"used unencrypted file transfer (FTP)"),
+    (r"Remote terminal \(Telnet, not encrypted\)",
+     r"used an unencrypted remote terminal (Telnet)"),
+    (r"Windows file sharing \(SMB\)", r"used Windows file sharing (SMB)"),
+    (r"Remote desktop \(RDP\)", r"used remote desktop (RDP)"),
     # M-205: the same three, as a feed line says them (a verb first)
     (r"said (\S+) is at (?:[0-9a-fA-F]{2}:){5}[0-9a-fA-F]{2}(?: \(IPv6\))?",
      r"said which device it is"),
@@ -46403,13 +46460,18 @@ class Charts:
         while steps > 1 and len(set(labels)) < len(labels):
             steps -= 1          # never "1 B/s" twice on a tiny scale
             labels = [fmt(nm * i / steps) for i in range(steps + 1)]
-        left = x + max(30, max(fs.measure(s) for s in labels) + 10)
+        # nothing measured: no scale at all (dvz-C-R6-07: "1 B/s" and "1"
+        # over an empty plot were invented), the baseline and why
+        ticks = range(steps + 1) if vmax > 0 else (0,)
+        left = x + max(30, max(fs.measure(s) for s in labels) + 10) \
+            if vmax > 0 else x + 4
         pw = max(40, x + w - left - 4)
-        for i in range(steps + 1):
+        for i in ticks:
             gy = top + ph - ph * i / steps
             c.create_line(left, gy, left + pw, gy, fill=t["grid"])
-            c.create_text(left - 6, gy, anchor="e", fill=t["muted_fg"],
-                          text=labels[i], font=small)
+            if vmax > 0:
+                c.create_text(left - 6, gy, anchor="e", fill=t["muted_fg"],
+                              text=labels[i], font=small)
         x0 = cls.elide(c, xlabels[0], small, pw / 2 - 4)
         x1 = cls.elide(c, xlabels[1], small, pw / 2 - 4)
         c.create_text(left, top + ph + 4, anchor="nw", fill=t["muted_fg"],
@@ -46417,7 +46479,9 @@ class Charts:
         c.create_text(left + pw, top + ph + 4, anchor="ne",
                       fill=t["muted_fg"], text=x1, font=small)
         if vmax <= 0:
-            c.create_text(left + pw / 2, top + ph / 2, text=empty,
+            c.create_text(left + pw / 2, top + ph / 2,
+                          text=translate_text(empty), width=max(40, pw - 8),
+                          justify="center",
                           fill=t["muted_fg"], font=default_font(9))
         if vmax > 0 and MODERN_STATE["on"] and cls.modern_plot(
                 c, left, top, pw, ph, nm, series, t):        # V6 Modern
@@ -58977,8 +59041,7 @@ DATA_MODE_TEXT = {
                "packets from a file.",
     "session": "\U0001F4C2  SAVED SESSION — not live. You're looking at a "
                "previously saved session.",
-    "demo": "\U0001F3AE  DEMO DATA — NOT LIVE TRAFFIC. Everything shown is "
-            "simulated sample data.",
+    "demo": "\U0001F3AE  Demo data, not live traffic.",
 }
 
 
@@ -62238,7 +62301,8 @@ class MiniWireshark:
             # joined sentence was never in the catalog, so it stayed
             # English with "[simulated]" in French and Spanish)
             text = translate_text(data) + self._data_label_tag() + \
-                "  ·  " + translate_text("Nothing is being sent.")
+                ("  " if self.data_mode == "demo" else "  ·  ") + \
+                translate_text("Nothing is being sent.")
             colors = ("mode_quiet_bg", "mode_quiet_fg") if \
                 self.data_mode == "demo" else ("warn_bg", "warn_fg")
         elif wanted and live and prof is None:
@@ -62472,7 +62536,8 @@ class MiniWireshark:
 
     def _data_label_tag(self):
         lab = self.data_label
-        if not lab:
+        if not lab or (self.data_mode == "demo" and lab == "simulated"):
+            # uns-C-R6-05: "Demo data" already says it; no [simulated] tag
             return ""
         return f"   [{translate_text(lab) if lab == 'simulated' else lab}]"
 
@@ -62484,7 +62549,8 @@ class MiniWireshark:
             return
         text = translate_text(text) + self._data_label_tag()
         if getattr(self, "_mode_merged", False):
-            text = text + "  ·  " + translate_text("Nothing is being sent.")
+            text = text + ("  " if self.data_mode == "demo" else "  ·  ") + \
+                translate_text("Nothing is being sent.")
         bg, fg = ((t["mode_quiet_bg"], t["mode_quiet_fg"])
                   if self.data_mode == "demo" else
                   (t["warn_bg"], t["warn_fg"]))
@@ -66693,6 +66759,16 @@ proc ::mw_retheme {w map fgnew deffg} {
         style.map("Treeview.Heading",
                   background=[("active", bg)], foreground=[("active", fg)])
         style.configure("TMenubutton", background=bg, foreground=fg)
+        # hal-C-R6-03: clam draws every box with a cream bevel (#eeebe7 /
+        # #dcdad5) of its own; on a dark ground it was the brightest line
+        # on screen and a disabled Stop looked as live as the rest
+        for w in ("TButton", "TMenubutton", "TEntry", "TCombobox",
+                  "TSpinbox", "TNotebook", "TNotebook.Tab", "Treeview",
+                  "Treeview.Heading", "TLabelframe", "Accent.TButton"):
+            edge = THEMES[pal]["border"] if dark else "#9e9a91"
+            style.configure(w, bordercolor=edge,
+                            lightcolor=bg if dark else "#eeebe7",
+                            darkcolor=bg if dark else "#cfcdc8")
         self._check_colours = (field, "#000000" if hc and not dark else (
             "#ffffff" if hc else ("#8a93a3" if dark else "#6b7280")),
             fg if hc else focus, "#7a808c" if dark else "#a0a4ab")
@@ -112284,7 +112360,7 @@ def gt_m4_shell(app, ctx):
     saved_kill = LEDGER.killed
     expect = {"idle": "sends nothing", "live": None,
               "offline": "OFFLINE CAPTURE", "session": "SAVED SESSION",
-              "demo": "DEMO DATA", "kill": "KILL SWITCH",
+              "demo": "Demo data", "kill": "KILL SWITCH",
               "untrusted": "CafeWiFi"}
     try:
         for state, words in expect.items():
@@ -118145,7 +118221,7 @@ def gt_a3_demo_once_and_french(app, ctx):
                                (app.data_banner, app.data_lbl),
                                (app.banner, app.banner_lbl)):
                 if frame.winfo_manager() and \
-                        "DEMO DATA" in str(lbl.cget("text")):
+                        "Demo data" in str(lbl.cget("text")):
                     out.append(str(lbl.cget("text")))
             return out
         lines = demo_lines()

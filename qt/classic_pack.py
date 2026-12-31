@@ -324,7 +324,7 @@ def classic_shell_qss(k, assets=None):
     QLineEdit, QComboBox {{ background:{k['text_bg']};
         color:{k['text_fg']}; border:1px solid {k['field_border']};
         border-radius:0; padding:3px 6px; min-height:20px; }}
-    QLineEdit {{ placeholder-text-color:{k['placeholder_fg']}; }}
+    QLineEdit, QPlainTextEdit {{ placeholder-text-color:{k['placeholder_fg']}; }}
     QComboBox::drop-down {{ border:0; border-left:1px solid
         {k['field_border']}; width:20px; background:{k['btn_bg']}; }}
     QComboBox::down-arrow {{ image:url({a.get('chevron', '')});
@@ -397,6 +397,9 @@ def classic_shell_qss(k, assets=None):
     QLabel#muted, QLabel#intro, QLabel#statusFooter, QLabel#statusJob,
     QLabel#folio, QLabel#levelChip {{ color:{k['muted_fg']}; }}
     QLabel#levelChip, QLabel#keyHint {{ border-radius:0; }}
+    /* the empty state: a title one step up, its sentence quiet (not two equal lines) */
+    QWidget#emptyState QLabel#emptyTitle {{ color:{k['heading_fg']}; font-size:{ty['body'][0] + 2}px; font-weight:700; }}
+    QWidget#emptyState QLabel#emptyBody {{ color:{k['muted_fg']}; }}
     QFrame#inspector {{ background:{k['card_bg']}; border:1px solid
         {k['border']}; border-radius:0; }}
     QTextBrowser#inspectorText {{ background:{k['card_bg']}; }}
@@ -814,7 +817,8 @@ def time_ticks(span):
 
 
 def rel_ticks(span, tr):
-    """The same ticks read back from the right edge: "-30 s", "-15 s", "now" (nothing else says the right edge is now)."""
+    """The same ticks read back from the right edge: "-30 s", "-15 s", "now" (nothing else says the right edge is now).
+    One unit along the axis: seconds while the step is under a minute, then minutes (dvz-C-R6-03: "-2 min, -1:30, -1 min")."""
     step = next((s_ for s_ in (5, 10, 15, 20, 30, 60, 120, 300, 600, 900, 1800, 3600, 7200, 10800, 21600, 43200, 86400)
                  if span / s_ <= 5), 86400)
 
@@ -822,11 +826,11 @@ def rel_ticks(span, tr):
         a = int(round(a))
         if a <= 0:
             return tr("now")
-        if a < 60:
+        if step < 60:
             return f"-{a} s"
-        if a % 60 == 0 and a < 3600:
-            return f"-{a // 60} min"
-        return "-" + time_ticks(a)[1](a)
+        if step < 3600:      # (the hover's readout stands anywhere: its odd seconds are said)
+            return f"-{a // 60} min" + (f" {a % 60} s" if a % 60 else "")
+        return f"-{a // 3600} h" + (f" {a % 3600 // 60} min" if a % 3600 >= 60 else "")
     return [(span - a, lab(a)) for a in range(int(span) // step * step, -1, -step)], lab
 
 
@@ -1439,8 +1443,9 @@ def paint_dashboard(p, w, h, d):
         by = y + 128 + 12
         # more devices than stand beside the chart: the list runs down the right side and the protocols keep to
         # the chart's width, rather than "2 more" beside 50 px of spare rows (fed-C-R4-01)
-        tall = not low and h < 1000 and (ch - 140 - 40) // 36 < len(devices)
-        dev_h = y + ch + 12 + max(200, int(h - y - ch - 12 - 24)) - by if tall else ch - 140
+        tall = h < 1000 and (ch - 140 - 40) // 36 < len(devices)      # (1366x768 too: two names of seven is no answer, fed-C-R6-05)
+        under = max(NARROW_PAIR_H, int(h - y - ch - 12 - 16)) if low else max(200, int(h - y - ch - 12 - 24))
+        dev_h = y + ch + 12 + under - by if tall else ch - 140
         _busiest(p, k, rx, by, rw, dev_h, devices, pitch=36 if dev_h >= 150 else 30)
     else:                       # narrow: the figures in a strip, then who is using the network
         y += ch + 12

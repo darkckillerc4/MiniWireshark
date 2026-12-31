@@ -510,14 +510,14 @@ class HeadDetail(ElidedLabel):
         while words and len(out) < self.LINES:
             n = 1
             while n < len(words) and \
-                    fm.horizontalAdvance(" ".join(words[:n + 1])) <= wide:
+                    fm.horizontalAdvance(" ".join(words[:n + 1])) < wide:   # (the advance is rounded: a line "at" the width elides)
                 n += 1
             out.append(" ".join(words[:n]))
             words = words[n:]
         if out and words:
             out[-1] = fm.elidedText(out[-1] + " " + " ".join(words),
                                     Qt.ElideRight, wide)
-        return [fm.elidedText(x, Qt.ElideRight, wide) for x in out]
+        return [x if fm.horizontalAdvance(x) < wide or x.endswith("\u2026") else fm.elidedText(x, Qt.ElideRight, wide) for x in out]
 
     def _fit(self):
         if not self.width():
@@ -882,14 +882,35 @@ class EmptyState(QtWidgets.QWidget):
     def first_focus(self):
         return self.button if self.button.isVisible() else None
 
+    @staticmethod
+    def _widow(label, width):
+        """At this width the label's last line holds only a word or two."""
+        lay = QtGui.QTextLayout(label.text(), label.font())
+        lay.beginLayout()
+        last, n = "", 0
+        while True:
+            line = lay.createLine()
+            if not line.isValid():
+                break
+            line.setLineWidth(width)
+            last, n = label.text()[line.textStart():line.textStart() + line.textLength()], n + 1
+        lay.endLayout()
+        return n > 1 and len(last.split()) <= 2
+
     def _size_art(self):
         """Room for the style's picture above the words; none when the
         view is too short for both."""
-        wide = max(120, min(self.width() - 48, 480))
+        # about 64 characters in the monospace looks: at 480 their sentences left one or two words on a second line
+        wide = max(120, min(self.width() - 48, 600 if self.win.style_name() in ("Root", "Phosphor") else 480))
         for w in (self.title, self.body):      # a wrapped label centred by its own size hint is narrow, and its lines were cut
             w.setMinimumSize(0, 0); w.setMaximumSize(16777215, 16777215)      # heightForWidth never answers under the minimum: an old height stuck
             w.ensurePolished()
-            w.setFixedSize(wide, max(0, w.heightForWidth(wide)))
+            width = wide
+            while width > wide * 2 // 3 and self._widow(w, width):      # balanced: never a word or two on a line of their own
+                width -= 16
+            if self._widow(w, width):
+                width = wide
+            w.setFixedSize(width, max(0, w.heightForWidth(width)))
         eng = load_style_engine()
         high = getattr(eng, "empty_art_height", None) if eng else None
         if high is None:
@@ -1293,11 +1314,19 @@ class NavBar(QtWidgets.QFrame):
         for w in list(self.buttons.values()) + self.captions + \
                 list(getattr(self, "group_buttons", [])) + \
                 list(getattr(self, "group_boxes", [])):
+            # hidden first (hal-C-R5-01, uxp-C-R6-06): a child added to a
+            # shown bar has a queued show, and once it has no parent that
+            # show opens it as a window of its own at the top left, over the
+            # header, for one frame
+            w.hide()
             w.setParent(None)
             w.deleteLater()
+        self.back.hide()
         self.back.setParent(None)          # kept: re-added below
         if hasattr(self.win, "rail_run"):
+            self.win.rail_run.hide()
             self.win.rail_run.setParent(None)   # kept for the Swiss rail
+        self.fwd.hide()
         self.fwd.setParent(None)
         old = self.layout()
         if old is not None:
@@ -1329,6 +1358,7 @@ class NavBar(QtWidgets.QFrame):
             arrows.addStretch(1)
             if getattr(self.win, "_run_in_rail", False):
                 lay.addWidget(self.win.rail_run)
+                self.win.rail_run.show()
                 self.win.rail_run.setProperty("short", short_rail)
                 self.win._repolish(self.win.rail_run)
                 self.win.rail_run.setFixedHeight(
@@ -1520,6 +1550,8 @@ class NavBar(QtWidgets.QFrame):
         al.addWidget(self.back)
         al.addWidget(self.fwd)
         lay.addWidget(arrows)
+        self.back.show()
+        self.fwd.show()
         self.group_boxes = []
         box, last = None, None
         for name in self.order:
@@ -2153,7 +2185,9 @@ class Window(QtWidgets.QMainWindow):
         self._cursor_timer.timeout.connect(self._blink)
         self._cursor_timer.start(472)        # 1.06 Hz, Phosphor's cursor
         self._build()
+        _step(.65)
         self.apply_style()
+        _step(.8)
         ctl.events.connect(self._on_events)
         ctl.rows.connect(self._on_rows)
         ctl.tick.connect(self._on_tick)
@@ -2166,6 +2200,7 @@ class Window(QtWidgets.QMainWindow):
                 first not in self.tabs:
             first = "feed"           # open on a view that is here
         self.goto(first)
+        _step(.9)
 
     # ---- the core's app interface (the borrowed Inspector code calls it) --
     @property
@@ -2536,6 +2571,7 @@ class Window(QtWidgets.QMainWindow):
             gl.addWidget(self.stop_btn)
             self.run_group.show()
             if hasattr(self, "rail_run"):
+                self.rail_run.hide()
                 self.rail_run.setParent(None)
         for b in (self.start_btn, self.stop_btn):
             b.show()
@@ -3134,7 +3170,7 @@ class Window(QtWidgets.QMainWindow):
             outer.setContentsMargins(*((8, 6, 8, 6) if small else (16, 6, 16, 6)))
         row_margins = (4, 0, 4, 0) if one else (8, 6, 8, 6) if small else (16, 6, 16, 6)
         self.header.layout().setContentsMargins(
-            *(((8, 8, 8, 8) if self.width() < 1600 else (12, 8, 16, 8)) if one else (16, 8, 16, 8)))
+            *(((8, 8, 8 if self.width() < 1000 else 16, 8) if self.width() < 1600 else (12, 8, 16, 8)) if one else (16, 8, 16, 8)))      # one right edge in both rows: the mode switch never moves when pressed
         if one == inside and getattr(self, "_header_form", None) == \
                 (self.style_name(), one):
             self._show_tagline(one)
@@ -4070,6 +4106,8 @@ class Window(QtWidgets.QMainWindow):
         want = stopped if self.last_reading_age() is not None else ready
         if cur in ("", picking, plain, stopped) and cur != want:
             self.status_text.setText(want)
+        if self.status_text.text() == picking:      # lang-R6-01: too long for a mono bar at 1024: the second half, whole
+            self.status_text.alt = T("Another card: pick it above.")
 
     @gated
     def _badges(self):
@@ -6487,31 +6525,44 @@ def load_style_engine():
     return load_addon("mw_qt_style")
 
 
+_PROGRESS = [None]     # run(progress=...): the loading screen's bar, told how far the build is (0..1)
+
+
+def _step(frac):
+    if _PROGRESS[0] is not None:
+        with contextlib.suppress(Exception):
+            _PROGRESS[0](frac)
+
+
 def load_views():
     """Every mw_qt_tabs_*.py beside this file registers its views."""
-    for fn in sorted(os.listdir(QT_DIR)):
-        if fn.startswith("mw_qt_tabs_") and fn.endswith(".py"):
-            name = fn[:-3]
-            try:
-                spec = importlib.util.spec_from_file_location(
-                    name, os.path.join(QT_DIR, fn))
-                mod = importlib.util.module_from_spec(spec)
-                sys.modules[name] = mod
-                spec.loader.exec_module(mod)
-            except Exception:                        # noqa: BLE001
-                mw.LOG.exception("Qt views %s failed to load", fn)
+    names = [fn for fn in sorted(os.listdir(QT_DIR)) if fn.startswith("mw_qt_tabs_") and fn.endswith(".py")]
+    for i, fn in enumerate(names):
+        _step(.1 + .4 * i / len(names))
+        name = fn[:-3]
+        try:
+            spec = importlib.util.spec_from_file_location(
+                name, os.path.join(QT_DIR, fn))
+            mod = importlib.util.module_from_spec(spec)
+            sys.modules[name] = mod
+            spec.loader.exec_module(mod)
+        except Exception:                            # noqa: BLE001
+            mw.LOG.exception("Qt views %s failed to load", fn)
 
 
 # ---------------------------------------------------------------------------
 #  entry point
 # ---------------------------------------------------------------------------
 def run(core, config, identity=None, action=None, argv=None,
-        on_shown=None, start_geometry=None):
+        on_shown=None, start_geometry=None, progress=None):
     """Start the Qt window. -> exit code. Raises before the window shows
     when Qt can't start (the caller then opens the Tk window).
     start_geometry=(x, y, w, h): the loader's rectangle; the window opens
     centred on it, fades in over 140 ms after its first paint, then
-    on_shown() runs. A missing start_geometry is fine."""
+    on_shown() runs. A missing start_geometry is fine. progress(frac) is
+    called between the stages of the build; 1.0 only when the window is
+    about to show."""
+    _PROGRESS[0] = progress
     global mw
     mw = core
     sys.modules.setdefault("mw_qt_app", sys.modules[__name__])
@@ -6536,6 +6587,7 @@ def run(core, config, identity=None, action=None, argv=None,
     app.setApplicationName("MiniWireshark")
     app.setStyle("Fusion")          # draws from the palette on every OS
     load_views()
+    _step(.5)
     ctl = Controller(config, identity)
     win = Window(ctl)               # style, state line, folio: set in here
     size = _initial_size(app)
@@ -6560,6 +6612,8 @@ def run(core, config, identity=None, action=None, argv=None,
     if fade:
         win.setWindowOpacity(0.0)
     win.lay_out_now()     # placed before it is shown: the first frame is clean (hal-C-R5-01)
+    _step(1.0)
+    _PROGRESS[0] = None
     win.show()
     win.lay_out_now()
     QtCore.QTimer.singleShot(0, win.focus_view)   # the same start focus
