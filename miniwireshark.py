@@ -33469,6 +33469,7 @@ Check this ¦ À vérifier ¦ Revisar
 Worth a look ¦ À regarder ¦ Merece un vistazo
 Fine ¦ Normal ¦ Bien
 Level ¦ Niveau ¦ Nivel
+Elapsed time ¦ Temps ¦ Tiempo
 Time (s) ¦ Temps (s) ¦ Tiempo (s)
 events so far, in the last two minutes. The chart fills in as the session goes on. ¦ événements jusqu'ici, au cours des deux dernières minutes. Le graphique se remplit au fil de la session. ¦ eventos hasta ahora, en los últimos dos minutos. El gráfico se completa a medida que avanza la sesión.
 V6: Modern draws its window with Qt, which gives smooth charts and sharp text. Automatic uses Qt for Modern when it is installed and the classic window otherwise. Legacy keeps the classic window until its Qt version can watch live and show the Dashboard. Tk always uses the classic window. Whenever Qt is missing or fails to start, the classic window opens instead. Takes effect at the next start. ¦ V6 : le mode Moderne dessine sa fenêtre avec Qt, pour des graphiques fluides et un texte net. Automatique utilise Qt pour Moderne quand il est installé, et la fenêtre classique sinon. Classique garde la fenêtre classique tant que sa version Qt ne peut pas observer en direct ni afficher le tableau de bord. Tk utilise toujours la fenêtre classique. Si Qt manque ou ne démarre pas, la fenêtre classique s'ouvre à sa place. Prend effet au prochain démarrage. ¦ V6: el modo Moderno dibuja su ventana con Qt, con gráficos suaves y texto nítido. Automático usa Qt para Moderno cuando está instalado, y la ventana clásica si no. Clásico mantiene la ventana clásica hasta que su versión Qt pueda observar en directo y mostrar el panel. Tk usa siempre la ventana clásica. Si Qt falta o no arranca, se abre la ventana clásica en su lugar. Se aplica en el próximo inicio.
@@ -36620,7 +36621,7 @@ Needs attention (%d) ¦ À surveiller (%d) ¦ Requiere atención (%d)
 No devices yet ¦ Aucun appareil pour l'instant ¦ Aún no hay dispositivos
 North: something is wrong ¦ Nord : quelque chose ne va pas ¦ Norte: algo va mal
 Not checked (%d) ¦ Pas encore vérifiés (%d) ¦ Sin comprobar (%d)
-Not watching yet ¦ Pas encore de surveillance ¦ Aún no se vigila
+Not watching yet ¦ Pas encore de surveillance ¦ Aún sin observar
 Nothing urgent. ¦ Rien d'urgent. ¦ Nada urgente.
 Nothing urgent. %d notices: %s. ¦ Rien d'urgent. %d avis : %s. ¦ Nada urgente. %d avisos: %s.
 Notices (%d) ¦ Avis (%d) ¦ Avisos (%d)
@@ -36751,7 +36752,7 @@ help page ¦ page d'aide ¦ página de ayuda
 SHEET ¦ FEUILLE ¦ HOJA
 No packet matches this filter ¦ Aucun paquet ne correspond à ce filtre ¦ Ningún paquete coincide con este filtro
 Edit or clear the display filter to see packets again. ¦ Modifiez ou effacez le filtre d'affichage pour revoir les paquets. ¦ Edite o borre el filtro de visualización para volver a ver paquetes.
-Start watching and every packet is listed here, with its fields and bytes. ¦ Lancez la surveillance : chaque paquet sera listé ici avec ses champs et ses octets. ¦ Inicie la vigilancia y cada paquete se listará aquí con sus campos y bytes.
+Start watching and every packet is listed here, with its fields and bytes. ¦ Lancez la surveillance : chaque paquet sera listé ici avec ses champs et ses octets. ¦ Empiece a observar y cada paquete aparecerá aquí con sus campos y bytes.
 No packets yet ¦ Aucun paquet pour l'instant ¦ Aún no hay paquetes
 Packets appear here as they arrive. ¦ Les paquets apparaissent ici à leur arrivée. ¦ Los paquetes aparecen aquí a medida que llegan.
 Packet bytes ¦ Octets du paquet ¦ Bytes del paquete
@@ -36839,7 +36840,7 @@ Display filter ¦ Filtre d'affichage ¦ Filtro de visualización
 See the advice ¦ Voir les conseils ¦ Ver los consejos
 See what needs attention ¦ Voir ce qui demande votre attention ¦ Ver lo que requiere su atención
 Notice ¦ Information ¦ Aviso
-%d notices. ¦ %d informations. ¦ %d avisos.
+%d notices. ¦ %d avis. ¦ %d avisos.
 Data used ¦ Données utilisées ¦ Datos usados
 Total ¦ Total ¦ Total
 need a look ¦ à vérifier ¦ por revisar
@@ -36926,7 +36927,7 @@ fastest %s ¦ maximum %s ¦ máximo %s
 Fastest moment ¦ Instant le plus rapide ¦ Momento más rápido
 A full bar means %s, or %s ¦ Barre pleine : %s, ou %s ¦ Barra llena: %s, o %s
 full bar = %s or %s ¦ barre pleine = %s ou %s ¦ lleno = %s o %s
-off scale ¦ dépassé ¦ excedido
+off scale ¦ hors échelle ¦ fuera de escala
 %s down, %s up, %d packets/s ¦ %s reçus, %s envoyés, %d paquets/s ¦ %s recibidos, %s enviados, %d paquetes/s
 Card: ¦ Carte : ¦ Tarjeta:
 Filter: ¦ Filtre : ¦ Filtro:
@@ -37148,7 +37149,7 @@ Share of traffic ¦ Part du trafic ¦ Parte del tráfico
 Show old devices ¦ Afficher les anciens appareils ¦ Mostrar los dispositivos antiguos
 devices that left ¦ appareils partis ¦ dispositivos que se fueron
 old devices ¦ anciens appareils ¦ dispositivos antiguos
-Secure web ¦ Web sécurisé ¦ Web seguro
+Secure web ¦ Web sécurisé ¦ Web segura
 offline devices ¦ appareils hors ligne ¦ dispositivos desconectados
 How to read this map ¦ Comment lire cette carte ¦ Cómo leer este mapa
 Share of all traffic ¦ Part de tout le trafic ¦ Parte de todo el tráfico
@@ -38489,6 +38490,19 @@ EVENT_PATTERNS += [
 ]
 I18N_PATTERNS += EVENT_PATTERNS[-10:]
 I18N_PATTERNS += [
+    # lang-R6-05: a grade of certainty, not an adverb ("Certeza: Posiblemente")
+    (r"A device appeared that wasn't here before\. How sure of the device "
+     r"type: Possibly \((.+)\)\.",
+     "Un appareil est apparu qui n'était pas là avant. Certitude sur le "
+     "type d'appareil\u00a0: Faible ({t1}).",
+     "Apareció un dispositivo que antes no estaba. Certeza sobre el tipo "
+     "de dispositivo: Baja ({t1})."),
+    (r"A device appeared that wasn't here before\. How sure of the device "
+     r"type: Likely \((.+)\)\.",
+     "Un appareil est apparu qui n'était pas là avant. Certitude sur le "
+     "type d'appareil\u00a0: Élevée ({t1}).",
+     "Apareció un dispositivo que antes no estaba. Certeza sobre el tipo "
+     "de dispositivo: Alta ({t1})."),
     (r"A device appeared that wasn't here before\. How sure of the device "
      r"type: (\w+) \((.+)\)\.",
      "Un appareil est apparu qui n'était pas là avant. Certitude sur le "

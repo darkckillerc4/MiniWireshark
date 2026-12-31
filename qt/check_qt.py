@@ -5166,6 +5166,20 @@ def v2_beginner_feed(win):
                 fail(f"beginner feed/{lang}: {got!r}")
 
 
+def v2_words(win):
+    """lang-R6-02, -03, -05, -07, -08: the fr and es words."""
+    said = "A device appeared that wasn't here before. How sure of the device type: %s (little evidence)."
+    for loc, want in (("fr", {"off scale": "hors échelle", "%d notices.": "%d avis.", "Elapsed time": "Temps"}),
+                      ("es", {"off scale": "fuera de escala", "Secure web": "Web segura", "Not watching yet": "Aún sin observar", "Elapsed time": "Tiempo"})):
+        for key, word in want.items():
+            if mw.translate_text(key, loc) != word:
+                fail(f"{loc}: {key!r} is {mw.translate_text(key, loc)!r}, not {word!r}")
+        for grade, fr, es in (("Possibly", "Faible", "Baja"), ("Likely", "Élevée", "Alta")):
+            got = mw.translate_text(said % grade, loc)
+            if f": {fr if loc == 'fr' else es} (" not in got:
+                fail(f"{loc}: {got!r}")
+
+
 def v2_tk_empty_chart(win):
     """dvz-C-R6-07: the classic window's chart with nothing measured draws its words and no invented scale."""
     root = mw.tk.Tk()
@@ -5216,7 +5230,7 @@ def v2_tk_no_cream_bevel(win):
         root.destroy()
 
 
-V2_CHECKS = (v2_head_wrap, v2_legacy_busiest, v2_empty_words, v2_hex_hint, v2_axis_one_unit, v2_tk_empty_chart, v2_demo_said_once, v2_tk_no_cream_bevel, v2_status_idle_whole, v2_beginner_feed)
+V2_CHECKS = (v2_head_wrap, v2_legacy_busiest, v2_empty_words, v2_hex_hint, v2_axis_one_unit, v2_tk_empty_chart, v2_demo_said_once, v2_tk_no_cream_bevel, v2_status_idle_whole, v2_beginner_feed, v2_words)
 
 
 def v2_checks(win):
