@@ -152,3 +152,191 @@ name fits whole; the same row
 without group captions; then two rows (the four groups, then the shown
 group's views). Swiss is a column. Root's tmux line sits above the status
 bar. No name is ever cut and there is no "More" menu.
+
+## Shell services for the views (ENG-SHELL, BACKLOG interface 1B)
+
+Reach them as `self.win.<name>` (window) or `qa.<name>` (`import mw_qt_app as qa`).
+Until a name exists in an older tree, guard with `getattr(obj, "name", None)`.
+
+| API | Meaning |
+|---|---|
+| `win.overall_status(force=False) -> Status` | `Status(level, headline, detail, count, items, target, n_alert, n_health)`. THE one verdict; see "One count" below. `items = [(kind, key, title, view)]`; headline already translated. Cached 700 ms; `win.status_changed` fires on change. |
+| `win.empty_state(parent, kind, title, body, action=None) -> EmptyState` | `kind` in `idle / nodata / filtered / pending`; `action=(label, callable)`; defaults: idle = Start watching, nodata = Try Demo Mode. `.set(title, body, action)`, `.button` (focusable). Painted by `eng.paint_empty` when the style engine has it. |
+| `win.set_head(view, title, detail="", level="ok")` | the page head's words and status mark for a view (default: tab label + the overall status). |
+| `win.view_folio(name) -> str` | the style's folio from the view's index in `TAB_ORDER` (Advanced only for Atlas plate, Blueprint sheet and Root prompt: empty in Beginner). |
+| `win.set_busy(text=None)` | 2 px indeterminate accent line under the toolbar + the words in the status bar; `None` clears. |
+| `qa.PAGE_MARGIN` (24), `qa.PAGE_MARGIN_NARROW` (16), `qa.page_margin(width)`, `qa.CONTROL_H` (32), `qa.PRIMARY_H` (36) | the one grid; the shell applies the margin to the view area. |
+| `qa.field(label, widget)`, `qa.fit_combo(combo, longest=None)`, `qa.note(text, max_w=640)`, `qa.count_text(shown, total, one, many)` | label+control as one flow item; combo sized to its longest item; wrapped 12 px note; "Showing 7 of 14" / "14 devices". |
+| `qa.NOT_YET`, `qa.later_button(layout, label)` | the one wording and the one disabled stub for controls that still open only in Legacy. |
+| `qa.kind_colours(dark, theme=None, adapted=False)` | the current look's kind set; keys `device dns lookup secure other alert`; `alert` is `None` (neutral ring, never amber). |
+| `qa.metrics(look)`, `qa.reduced_motion()` | radius + focus-ring spec per style (the style engine's `METRICS` win when present); the reduced-motion flag. |
+| `qa.run(core, cfg, identity, action, on_shown=cb, start_geometry=(x, y, w, h))` | the window opens centred on the loader's rectangle, fades in 140 ms after its first paint, then calls `on_shown()`; a missing `start_geometry` is fine. |
+
+What the shell owns, so views must NOT do it: control height (32 px), corner
+radius, hover / pressed / disabled / checked states, check boxes and radios,
+scroll bars, table skin (`TABLE_SPEC`), and the keyboard focus ring (the
+`FocusRing` overlay paints it around whatever has focus: offset outside a
+control, inset in a table, segment or text pane; a painted canvas keeps its
+own ring, drawn with `win.tok("focus")`). Object names added: `clusterSep`,
+`stateLine`, `stateDot`, `stateLead`, `stateButton` (the state line now lives at
+the left of the status bar), `segmented` (ONE frame holding the two mode
+segments), `pageDetail`, `emptyState`, `emptyTitle`, `emptyBody`.
+
+Beginner puts Start / Stop, Search, What's this?, the mode control, Settings and
+a "More" menu on ONE row; the network card, the capture filter, Export and Demo
+are in Advanced (and under More). The window never forces itself wider than the
+person made it (explicit 880 x 560 floor); the toolbar collapses instead.
+
+## Round 2: per-style chrome, messages, similarity guard
+
+* Header: `HEADER_ORDER[style] = (two rows, one merged row)` lists the header parts
+  in the style's own order (a centred search in Sleek, a masthead in Atlas, the
+  mode first in Scope and Studio, a text row in Swiss, a command line in Root and
+  Phosphor). Beginner puts the capture bar in the brand row only under 1280 px
+  wide, or in Swiss / Root / Phosphor; otherwise the capture row is its own band.
+  Help, What's this? and Settings collapse into one "…" overflow menu
+  (`win.btn_overflow`) before anything else is cut; Start/Stop, Search, the mode,
+  the state line, Messages and Details never move into it.
+* Swiss: Start and Stop (`win.rail_run`) are full-width blocks at the top of the
+  rail. Root: the window list and the status words are ONE 28 px bottom line
+  (width >= 1200). Phosphor: the bottom buttons read `F3 MSG` / `F2 DETAILS`.
+* `win.say(text)` writes the status bar's message line AND the Messages list (last
+  50); `win.unread` and the Messages button's dot show what has not been read.
+  Views should call `say()` instead of `status_text.setText()`.
+* First-run banner (`win.banner`) under the page head in Beginner on demo data;
+  dismissed with `config["ui.first_run_banner"]`.
+* Plain `QTableView`s get `TableDelegate`: numbers right-aligned in tabular
+  figures, a 3 px accent bar on the selected row. Painted lists do their own.
+* Page heads: Blueprint `DWG n/N | SCALE | REV`, Fiber `port 002 · link up` with an
+  LED, Studio `Session hh:mm:ss` (real capture time, hidden when idle), Root
+  `root@mw:~/view#` + `./view` + `# summary`, Phosphor `> TITLE_` (1.06 Hz cursor,
+  still under reduced motion).
+* Phosphor CRT layer: scanlines, vignette, a 0.4 px red/blue fringe and a 6 px
+  glow on headings, `[ OK ]` boot lines (not at start, the loading screen is the boot; 200 ms on a view
+  open); all off under `reduced_motion()` or `appearance.crt_layer = False`
+  (`appearance.crt_boot = False` mutes only the boot lines).
+* `qt/check_qt.py` prints a greyscale similarity score per view and size, the
+  highest over every pair of different styles (128 x 80 greyscale, max of the
+  luminance and edge-map correlation), and FAILS above `MW_SIM_LIMIT` (0.85).
+  `MW_SIM_ONLY=1` runs only that pass.
+
+
+## One count (the number of "things to check")
+
+`win.overall_status()` is the only place a verdict or a count is made. The
+Dashboard headline and its painted numeral, the Alerts nav badge (and its
+accessible name), the status-bar message, the window title, every page head
+and the Health/Alerts/Map headers read it; no view counts alerts or checks
+itself. A view that needs a number says `st.count`; a view that needs a
+sentence says `st.headline`.
+
+`count` = the number of open things to check:
+
+* open alerts: severity WARNING or DANGER, not acknowledged, one per
+  finding (alerts sharing the same `(kind, device_key)` count once);
+* plus failing health checks: status "Needs attention" or "Degraded"
+  (an "Unknown" / not-checked check never counts, and is never "healthy"),
+  minus any check whose title an open alert already names.
+
+`n_alert + n_health == count == len(items)`. Headline: count 0 gives "Your
+network looks fine" (or "Nothing checked yet" / "Nothing wrong so far" when
+nothing has run); only alerts gives "1 alert needs attention" / "N alerts
+need attention"; anything else gives "1 thing needs a look" / "N things to
+check", always with the same N as `count`. Round G: each nav badge is its OWN
+part of that count, never the whole: Alerts = `n_alert`, Health = `n_health`
+(no badge at 0), and the accessible name says what is counted ("Alerts: 2
+alerts", "Health: 1 health check"; `NavBar.badge_name`). The Alerts head
+explains the rest with `st.parts`. The status bar message repeats the headline
+only when it is new, and is replaced or cleared when the verdict changes.
+Counts of other things (devices, notices, "N shown") are different words and
+never say "alerts" or "things to check".
+
+`check_qt.py` (`count_checks`) enforces it on every view and every style:
+badge text = its part (alerts + health = count) = headline number = the number the Dashboard paints
+(`canvas.data["status"]`) = the window title; page heads that quote a count
+quote this one.
+
+## Parts, folios, live or last reading (round 4)
+
+* `Status.parts` explains the one count: "2 alerts + 1 health check"
+  (`n_alert` alerts + `n_health` health checks; empty when `count` is 0).
+  A page that shows only a part of the total says which part it is and may
+  quote `st.parts` ("2 alerts + 1 health check = 3 things to check"). The
+  Alerts badge is `n_alert` and the Health badge `n_health` (round G); a
+  view that shows only one part labels it, and the Alerts head explains the
+  rest with `parts`. `st.items` is `(kind, id, text, view)`; a view that
+  lists "what needs attention" lists every item (alerts and checks), or says
+  plainly which part it lists and links the rest to its view.
+* The folio / page index is never a number that could read as a count:
+  `view_folio(name)` is a roman numeral (Atlas "Plate IV", Blueprint
+  "Sheet IV/XV", Scope "CH IV", Fiber "port IV", Signal/Swiss/Studio "IV")
+  and the status bar carries no running "TC --:--:--". Painters must not
+  default the folio to "01"; use `D.folio` as given or draw none.
+* `win.is_live()` is True while watching or in demo; after Stop it is
+  False and `win.last_reading_age()` is the age in seconds (None when
+  live or nothing was ever read). `win.stale_text()` is "Last reading, N
+  min ago" ("" while live). `Status.live` mirrors it. Views and painters
+  grey the figures from the last session and show `stale_text()` beside
+  them (or clear them); they never show them as live. The headline is
+  "Not watching" (never "Nothing checked yet") while devices are listed.
+* `win._apply_margins()` recomputes the body margins for the current
+  width and look (called on resize and after a look change).
+
+## Round G: shell guards
+
+* `check_qt.control_guard` (every Modern look, Beginner and Advanced, 1024 and
+  1440; run the whole check with MW_LANG=fr / es too): no always-visible
+  control (header, capture row, status bar, navigation) may be cut by its
+  container or the window, be too narrow for its own text, be "empty" (its
+  text and icon indistinguishable from its fill in the rendered window), or
+  share pixels with another control. `MW_GUARD_ONLY=1` runs just this guard
+  (about a minute).
+* Swiss rail below 800 px of window height: `navShort` tightens the nav rows
+  and the Start / Stop blocks so Start, Stop, the four groups and every view
+  name fit at 1024 x 690 in en / fr / es; the rail is re-placed when the
+  height crosses 800.
+* A `[inHeader]` capture-bar rule styles descendants: when `inHeader`
+  flips, every child is re-polished (`_place_chrome`).
+* The example-data banner shows once, on the Dashboard only (the status bar's
+  "Demo data" pill is the permanent mark). The Ctrl+K chip is gone from the
+  header (the shortcut stays in the tooltip and the palette).
+
+## Not watching: the last reading (round H)
+
+After Stop nothing may look live. `win.is_live()` is False and `win.stale_text()`
+says "Last reading, N min ago". Views and painters follow one rule:
+
+* no "right now" words, no "online" counts, no green "Active" pills: say
+  "Last reading", "Devices seen", "last seen", and grey the figures;
+* the style engine does this for the Dashboard itself: `data_from_model(...,
+  live=win.is_live(), age=win.last_reading_age(), stale=win.stale_text())`
+  makes `Data.live` False; `text()` swaps the words in `_IDLE_WORDS`, the
+  live head dot, the breathing halo and every `_live()` repaint stop, the
+  figures below the headline are dimmed, and "now" is the last second that
+  carried traffic (not the empty seconds since Stop);
+* the status bar never says "Getting ready" after a Stop: it says the last
+  reading is still on screen (`Window._idle_line`);
+* `check_qt.py` (`idle_checks` / `idle_truth_checks`, or `MW_IDLE_ONLY=1` for
+  just these) stops the demo and fails on any "right now" label on any
+  view, any painted Dashboard word that says "right now", an "Active" pill
+  or cell, a "Getting ready" status bar or a live state pill.
+
+## Round 12 additions (N1)
+- `box(..., a=)`: `a` is the opacity of the fill as well as the line (it used to colour only the line, so a "quiet wash" drew as a solid slab and dim text sat on it).
+- `idle_tint(col, t)`: graphics (bars, traces, meters) drawn after Stop; text is never tinted.
+- `palette()`: kind colours (device/lookup/secure/alert) hold 4.5:1 on the selection fill, the surface and the page; Swiss's accent likewise.
+- `RowSnap` (mw_qt_app): Legacy lists end on a whole row (the remainder goes to a blank strip under the rows).
+- check_qt: `selected_row_checks` (first row of every list selected, text 4.5:1 on its fill; `MW_SEL_ONLY=1` runs only that);
+  `contrast_checks` now renders scroll-area viewports (boards were never inspected); `JARGON_WARN_PAIRS` / `SEL_WARN_PAIRS` list the
+  (look, view) pairs another owner still has to fix (warn only).
+- Beginner Root/Phosphor/Scope: no numbered nav strip, no F-keys or `[CHn ...]` chrome.
+
+
+## Beginner text guard (round P)
+No Beginner text on any view may start with `$ `, `> `, `./`, `# ` or contain a bracketed [word]; `check_qt.py` fails on every view (SHELLISH_ENFORCED = None). Look character in Beginner comes from type, layout and colour, not shell syntax or drawing-sheet codes. A device flagged new is said once in the view head ("N devices are new to you"), never as a chip per row.
+
+## Beginner jargon guard (round Q)
+check_qt `jargon_checks` also reads the shell's `page_head` (the page title is painted there, not in the view) and fails on
+numbered list marks "[1]", "CH1", "ATDT", "CONNECT x86", "proto", "DIV", file-permission strings and a trailing prompt cursor
+("TITLE_"). `MW_LOOKS=Root,Phosphor` limits the looks for a quick run; `MW_JARGON_DEBUG=all` prints every string found.
+`Data.things_txt()` is the Beginner sub-line that counts what the headline counts ("2 alerts + 1 health check").
