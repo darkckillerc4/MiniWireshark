@@ -10032,7 +10032,10 @@ def check(win):
                 if style and name in ("devices", "alerts", "map"):
                     stock_checks(win, tag, name)
                 if style and name == "alerts" and getattr(tab, "ack", None) is not None and tab.ack.isVisibleTo(tab):
-                    ACK_WORDS.setdefault(re.sub(r"[^a-z]+", " ", tab.ack._words(style.split(" ")[0]).lower()).strip(), []).append(f"{tag}")
+                    said_ = re.sub(r"[^a-z]+", " ", tab.ack._words(style.split(" ")[0]).lower()).strip()
+                    if style == "Root" and said_ == "seen":      # Root's command line names its switches in one word (uns-C-R2-01)
+                        said_ = "show seen"
+                    ACK_WORDS.setdefault(said_, []).append(f"{tag}")
                 for cname, c in tab.controls():
                     if c is None:
                         fail(f"{tag}: {cname} is missing")
