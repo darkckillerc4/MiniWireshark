@@ -183,6 +183,9 @@ class DetailCard(QtWidgets.QFrame):
         elif h + fixed > self.height() and self.height() > 100:
             seen.setVisible(False); self._spread(True); self._say_where(); self.lay.invalidate()   # the steps take its column: fewer lines
             h = self.lay.totalHeightForWidth(w)
+        if h + fixed > self.height() and self.where.isVisibleTo(self) and self.where.y() > self.more.y() + 8:
+            self.where.hide()       # a line of its own, in a sheet already short: its words give way to the steps
+            fixed = self.foot.heightForWidth(max(200, self.width() - 4)) + 16
         self._room(h, fixed)
         for lay in (self.lay, self.layout()):       # at once: the first frame showed the sheet as it was before a section stepped aside
             if lay is not None:
@@ -260,13 +263,17 @@ class DetailCard(QtWidgets.QFrame):
                 continue
             top = lab.mapTo(self.inner, QtCore.QPoint(0, 0)).y(); line = lab.fontMetrics().lineSpacing()
             spans += [(top + i * line, top + (i + 1) * line) for i in range(max(1, round(lab.height() / line)))]
-        while most > 0 and any(a + 2 < most < b - 1 for a, b in spans):
+        if not (self.parts["do"].isHidden() or self.h2.isHidden()):      # a heading never ends the sheet by itself
+            a = self.h2.mapTo(self.inner, QtCore.QPoint(0, 0)).y()
+            spans.append((a, self.steps.mapTo(self.inner, QtCore.QPoint(0, 0)).y() + self.steps.fontMetrics().lineSpacing()))
+        while most > 0 and any(a < most < b - 1 for a, b in spans):
             most -= 1
         return most
 
     def _room(self, h, fixed):
         room = self.height() - fixed
-        self.scroll.setMaximumHeight(self._whole_lines(room) + 2 if 0 < room < h else h + 2)
+        whole = self._whole_lines(room) if 0 < room < h else h
+        self.scroll.setMaximumHeight(whole if whole < min(room, h) else whole + 2)
         self.note.setVisible(self.height() >= h + 2 + fixed + self.note.heightForWidth(max(200, self.width() - 32)) + 12)
 
     def _settle(self, fixed):
@@ -778,6 +785,15 @@ class AlertsView(QtTab):
         self.q.setMaximumWidth(16777215 if show else 115)
         if self.details.isVisibleTo(self) != show:
             self.details.setVisible(show)
+        self._one_row()
+
+    def _one_row(self):
+        """sizes-R6-01: a narrow page whose sheet holds "Mark as seen" (More has it too) gives up the bar's own before
+        the bar takes a second row from the list."""
+        self.ackb.setVisible(True)
+        if self.narrow() and PLACE.get(look_now(), "right") != "inline" and self.width() > 200 \
+                and self.bar.flow.heightForWidth(self.width()) > 2 * self.more.sizeHint().height():
+            self.ackb.setVisible(False)
 
     def _put_card(self):
         """The one detail card goes where this look shows it."""
@@ -867,7 +883,7 @@ class AlertsView(QtTab):
                 whole = card.needed(self.width(), False)
                 full = whole if whole <= int(.5 * self.height()) else max(card.needed(self.width(), False, False), min(whole, cap))
             row = self._row_room()
-            avail = self.height() - max(self.bar.height(), self.body.y())
+            avail = self.height() - (self.bar.flow.heightForWidth(self.width()) or max(self.bar.height(), self.body.y()))     # the bar as it is about to stand
             # brutal-R3-04: as the page opens, every warning is on the first screen while the sheet's buttons still fit under
             # them; an alert the reader chose gets its room back, "What was seen" included (hal-B-R2-03)
             card.compact(self._rows.get(self.list.cur), False)      # the smallest sheet: title, first step, buttons
@@ -877,6 +893,8 @@ class AlertsView(QtTab):
                 if int(r_.bottom()) + 24 <= avail - floor:
                     row = max(row, int(r_.bottom()) + 24)
                     break
+            if row > avail - card.stub():       # no room for both as they are: the chosen row alone, not its section's head
+                row = min(row, self._row_room(True))
             most = avail - row      # sizes-R3-03: the chosen alert's row is not the sheet's to take
             if row and full > most:
                 card.arrange("bottom", st, True); card.set_margins(True)
@@ -885,7 +903,11 @@ class AlertsView(QtTab):
                     full = card.compact(self._rows.get(self.list.cur))
                     if full > most:
                         full = card.compact(self._rows.get(self.list.cur), False)
-                    full = max(most, card.stub()) if full > most else most
+                    full = most             # sizes-R6-01: the row is whole; the sheet scrolls in what is left
+                    w_ = max(200, self.width() - 4)
+                    if card.foot.heightForWidth(w_) > 70:
+                        card.where.hide()       # it would take a line of the foot for itself
+                    full = max(full, card.foot.heightForWidth(w_) + 62)      # the title, over the buttons
             self.list.setMinimumHeight(min(row, max(0, avail - max(56, full))))
             card.limit = avail - self.list.minimumHeight()      # fit_text never grows the sheet into the row
             card.setFixedHeight(max(56, full))
@@ -899,10 +921,12 @@ class AlertsView(QtTab):
         if self._place == "inline":
             self.list._reveal()
 
-    def _row_room(self):
-        """What the list needs to show the chosen row whole."""
+    def _row_room(self, tight=False):
+        """What the list needs to show the chosen row whole; tight: the row scrolled to the top, and the line under it."""
         r = next((c[0] for c in self.list.cells if c[1].get("key") == self.list.cur and c[1]["kind"] in ("row", "group")), None)
         sk = self.list.skin()
+        if tight and r is not None:
+            return int(r.height()) + 34
         return int(r.height() + sk.top_of(self.list)) + 38 if r is not None else 0     # its margins and the "N more below" line
 
     def _toggle_group(self, key):

@@ -9648,7 +9648,43 @@ def v6_root_buttons(win):
             fail(f"Root/alerts: the live button {b.text()!r} is framed {v6_solid(b):.0%} of its edge")
 
 
-V6_CHECKS = [v6_root_buttons]
+def v6_sliced(card):
+    """The sheet's labels of which the viewport shows only the top of a line."""
+    vp = card.scroll.viewport(); out = []
+    if card.scroll.isHidden():
+        return out
+    end = vp.height()
+    for lab in (card.sev, card.title, card.h2, card.steps, card.means, card.h1):
+        if not lab.isVisibleTo(card):
+            continue
+        top = lab.mapTo(vp, QtCore.QPoint(0, 0)).y(); line = lab.fontMetrics().lineSpacing()
+        over = (end - top) % line
+        if top < end < top + lab.height() and 4 < over < line - 3:
+            out.append(f"{lab.text()[:30]!r} ({over} of {line} px)")
+    return out
+
+
+def v6_alerts_row(win):
+    """sizes-R6-01, uns-B-R6-01: in a small window, in every language, the chosen alert's row is whole and no line of
+    the sheet is sliced over its buttons."""
+    for lang in u3_langs(win):
+        for style, theme, *ux in LOOKS:
+            n4_look(win, style, theme, ux)
+            for w, h in ((880, 560), (1024, 700)):
+                v = v6_alerts(win, w, h); lst = v.list; tag = f"{style or 'Legacy'}/{lang}/{w}x{h}/alerts"
+                pump(300)
+                r = next((c[0] for c in lst.cells if c[1].get("key") == lst.cur and c[1]["kind"] == "row"), None)
+                if r is None:
+                    fail(f"{tag}: no chosen alert, so nothing was checked")
+                    continue
+                top = r.top() - lst.verticalScrollBar().value()
+                if top < -1 or top + r.height() > lst.viewport().height() + 1:
+                    fail(f"{tag}: the chosen row {top:.0f}+{r.height():.0f} is not whole in a list {lst.viewport().height()} high")
+                if v._place == "bottom" and v6_sliced(v.card):
+                    fail(f"{tag}: the sheet slices {v6_sliced(v.card)}")
+
+
+V6_CHECKS = [v6_root_buttons, v6_alerts_row]
 
 
 def v6_checks(win):

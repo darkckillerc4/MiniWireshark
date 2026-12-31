@@ -437,6 +437,8 @@ class Studio(Base):
         eng, style, _d, _t = B().look()
         n1 = len(eng.wrap(e["title"], eng.font(style, 15, True), c1 - 16, 4))
         n2 = len(eng.wrap(e.get("meaning") or "", eng.font(style, 13), c2 - 20, 6)) if e.get("meaning") else 0
+        if not ROW_BUTTONS:                                # no action row: a short window keeps its room for the sheet
+            return int(max(70, 32 + max(n1 * 20, n2 * 18) + 10)) + 32      # Base takes the 32 off again
         return int(max(110, 38 + max(n1 * 20, n2 * 18) + 52))
 
     def head_paint(self, ink, r, e, st):
@@ -461,15 +463,16 @@ class Studio(Base):
         ink.e.paint_elevation(ink.p, r, ink.style, t, 1, 6, ink.dark)
         ink.rect(r, t["surf"], t["select"] if st.sel else t["border"], 2 if st.sel else 1.2, 6)
         ink.rect(QRectF(r.x() + 1, r.y() + 1, r.width() - 2, 3), c if not e["ack"] else t["rail"], None, 1, 1)   # a thin edge: the title is what is read
-        ink.tx(r.x() + 12, r.y() + 16, wordof(e) if not e.get("group") else T("Joined"), 12, t["muted"], True)
+        top, word = (38, 16) if ROW_BUTTONS else (32, 12)
+        ink.tx(r.x() + 12, r.y() + word, wordof(e) if not e.get("group") else T("Joined"), 12, t["muted"], True)
         c1, c2 = self._cols(r.width())
-        ink.para(r.x() + 12, r.y() + 38, e["title"], 15, t["text"], c1 - 16, 4, True)
+        ink.para(r.x() + 12, r.y() + top, e["title"], 15, t["text"], c1 - 16, 4, True)
         ink.vl(r.x() + c1 + 8, r.y() + 30, r.bottom() - 12, t["rail"], 1)
-        ink.para(r.x() + c1 + 22, r.y() + 38, e.get("meaning") or "", 13, t["muted"], c2 - 20, 6)
+        ink.para(r.x() + c1 + 22, r.y() + top, e.get("meaning") or "", 13, t["muted"], c2 - 20, 6)
         if ROW_BUTTONS:
             ink.tx(r.x() + 12, r.bottom() - 28, e["ago"], 12, t["muted"], num=True)
         else:                                              # no action row under it: the time sits beside the word
-            ink.tx(r.right() - 12, r.y() + 16, e["ago"], 12, t["muted"], num=True, align="r")
+            ink.tx(r.right() - 12, r.y() + word, e["ago"], 12, t["muted"], num=True, align="r")
         buttons(ink, r.x() + c1 + 22, r.bottom() - 40, e, c2)
 
 

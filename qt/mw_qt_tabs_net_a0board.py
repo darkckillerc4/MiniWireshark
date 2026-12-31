@@ -277,7 +277,7 @@ class Board(QtWidgets.QAbstractScrollArea):
         # the first screen ends on a card boundary: a half-drawn last card reads as cut-off, so the viewport gives up
         # the few pixels under the last whole card (only while the list scrolls, and only a little)
         full = self.viewport().height() + self._pad
-        pad = 0
+        pad, said0 = 0, 20
         if self.total > full + 4 and any(c[1]["kind"] == "detail" for c in cells):
             pad = 20                                        # the line, under an opened card too (brutal-R4-01)
         elif self.total > full + 4:
@@ -288,6 +288,10 @@ class Board(QtWidgets.QAbstractScrollArea):
                 pad = int(full - fit)
             elif full > 3 * said:
                 pad = said
+        if pad > said0 and self.view == "alerts":      # sizes-R6-01: never at the price of the chosen row
+            own = next((r.height() for r, e in cells if e["key"] == self.cur and e["kind"] == "row"), 0)
+            if own:
+                pad = max(said0, min(pad, int(full - own - 10)))
         if pad != self._pad:
             self._pad = pad
             self.setViewportMargins(0, 0, 0, pad)
