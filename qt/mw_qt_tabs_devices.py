@@ -873,14 +873,20 @@ class RowsView(QtTab):
         super().resizeEvent(ev)
         if getattr(self, "frame", None):
             self.frame.setGeometry(self.rect()); self.frame.raise_()
-        if ev.oldSize().width() != ev.size().width() or (ev.oldSize().height() < 440) != (ev.size().height() < 440):
+        if ev.oldSize().width() != ev.size().width() or (ev.oldSize().height() < 440) != (ev.size().height() < 440) or ev.oldSize().height() != ev.size().height():
             self._sheet(look()[1])
+        if ev.oldSize().height() != ev.size().height() and getattr(self, "has_rows", False):
+            self._anchor(self.rows_now)          # now, not at the next tick: an old minimum painted the foot over the rows (sizes-R6-04)
         if look()[1] == "Blueprint" and getattr(self, "foot", None):     # a very short page: the list before the title block
-            self.foot.setVisible(self.has_rows and self.height() >= 420)
+            self.foot.setVisible(self.has_rows and self.height() >= 420 and not self.tight())
+
+    def tight(self):
+        """Blueprint's Devices in a window under 760 px: the drawing's chrome gives its room to the list (brutal-R6-02)."""
+        return self.kind == "device" and look()[1] == "Blueprint" and 0 < self.window().height() < 760
 
     def _sheet(self, k):
         """Blueprint draws its page as a bordered sheet: inset the content, show the frame."""
-        on = k == "Blueprint" and not 0 < self.height() < 440          # a very short page: the rows take the frame's room
+        on = k == "Blueprint" and not 0 < self.height() < 440 and not self.tight()     # a short page: the rows take the frame's room
         self.layout().setContentsMargins(*((26, 24, 26, 24) if on else (0, 0, 0, 0)))
         self.frame.setVisible(on); self.frame.raise_(); self.frame.setGeometry(self.rect()); self.frame.update()
 
@@ -899,7 +905,13 @@ class RowsView(QtTab):
             return
         vw = max(self.list.viewport().width(), 200) - 4          # a little slack: IconMode wraps a cell that fills the row exactly
         if spec.mode == "tiles":
-            vw -= 16                                     # room for the scrollbar: a tile that would wrap because of it never does
+            n0 = len(self.rows_now or [])
+            low0 = {("Scope", "device"): 84, ("Studio", "device"): 110}.get((look()[1], self.kind), spec.h)
+            bar = -(-n0 // max(1, int(vw // spec.w))) * low0 > self.list.viewport().height() + self.list.viewportMargins().bottom() - 4
+            # Qt keeps a scrollbar's width free while one may come: where none can, it is off, and the grid sits evenly (imp-B-R6-02)
+            self.list.setVerticalScrollBarPolicy(Qt.ScrollBarAsNeeded if bar else Qt.ScrollBarAlwaysOff)
+            if bar:
+                vw -= 16                                 # room for it: a tile that would wrap because of it never does
             cols = max(1, int(vw // spec.w)); cw = int(vw // cols)
             th = spec.h
             n_ = len(self.rows_now or [])
@@ -948,6 +960,7 @@ class RowsView(QtTab):
             self.list.setSpacing(0)
             self.list.setGridSize(size)
         else:
+            self.list.setVerticalScrollBarPolicy(Qt.ScrollBarAsNeeded)
             rh = spec.h
             n = len(self.rows_now or [])
             if n and self.kind == "device" and look()[1] in ("Atlas", "Root", "Phosphor", "Sleek", "Fiber"):
@@ -1007,7 +1020,12 @@ class RowsView(QtTab):
         whole = sum(d.get("up", 0) + d.get("down", 0) for d in rows)
         longip = max((str(d.get("ip", "")) for d in rows), key=len, default="") if self.kind == "device" else ""
         md = max([d.get("down", 0) for d in rows] + [1]); mu = max([d.get("up", 0) for d in rows] + [1])
+        grow = 0                                    # characters Root's name column lacks for a name and its state word
+        if self.kind == "device":
+            news = sys.modules["mw_qt_tabs_lists_paint"].news
+            grow = max([len(d["name"]) + len(news(d)) + 2 - 24 for d in rows if news(d)] + [0])
         for d in rows:
+            d["_grow"] = grow
             d["_sum"] = whole; d["_md"] = md; d["_mu"] = mu
             d["_longip"] = longip
             if k in ("Signal", "Blueprint") and self.kind == "website" and len(rows) > 1 and len({x.get("cls") for x in rows}) == 1:
@@ -1068,7 +1086,7 @@ class RowsView(QtTab):
         has = bool(rows)
         self._anchor(rows)
         self.list.setVisible(has); self.cols.setVisible(has and self.cols.height() > 0)
-        self.foot.setVisible(has and self.foot.height() > 0 and (look()[1] != "Blueprint" or self.height() >= 420))
+        self.foot.setVisible(has and self.foot.height() > 0 and (look()[1] != "Blueprint" or self.height() >= 420 and not self.tight()))
         self.empty.setVisible(not has)
         self.totals.setVisible(has and bool(self.totals.text()))
         stale = has and self.ctl.data_mode == "idle"       # figures from the last session are greyed and say how old they are
@@ -1222,7 +1240,7 @@ class DevicesView(RowsView):
         short = self.window().height() < 640             # sizes-R4-07: the filters on one row, so four devices show
         if self.q.placeholderText() != T(self._hint()):
             self.q.setPlaceholderText(T(self._hint()))
-        self.details.setVisible(not short)               # (Enter, a double click and the row's menu open the details)
+        self.details.setVisible(not short and not self.tight())    # (Enter, a double click and the row's menu open the details)
         self.q.setMaximumWidth(150 if short else 16777215)
         if self.q.parentWidget() is not None and self.q.parentWidget().findChildren(QtWidgets.QLineEdit) == [self.q] and \
                 not self.q.parentWidget().findChildren(QtWidgets.QComboBox):     # the look's own box round the search
@@ -1291,8 +1309,10 @@ class DevicesView(RowsView):
         if not self.win.is_live():       # after Stop nothing is "online now": the figures are the last reading
             return (T("%d devices") % len(rows) if len(rows) != 1 else T("1 device"),
                     self.win.stale_text() or T("Not watching"), False)
-        return (T("%d devices") % len(rows) if len(rows) != 1 else T("1 device"),
-                T("%d online right now") % n_on + ("" if not self.q.text().strip() else T(", filtered")), False)
+        said = T("%d online right now") % n_on + ("" if not self.q.text().strip() else T(", filtered"))
+        if self.tight():                     # the title block is gone: its figure stands here (brutal-R6-02)
+            said += " \u00b7 %s %s" % (T("Data moved"), qa.mw._human_bytes(sum(d["up"] + d["down"] for d in rows)))
+        return (T("%d devices") % len(rows) if len(rows) != 1 else T("1 device"), said, False)
 
     def empty_text(self):
         return (T("No devices match the filter.") if self.q.text().strip() else

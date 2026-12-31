@@ -91,7 +91,7 @@ def pct(v, whole):
 
 def news(d):
     """State only when it is news; an online device says nothing."""
-    return "" if d["active"] else d["status"].lstrip("●◌○◉• ")
+    return "" if d["active"] else d["status"].lstrip("●◌○◉◐◑• ")
 
 
 def on(d):
@@ -470,7 +470,7 @@ def sleek_website(p, r, d, i, vmax, sel, t, dark, st):
 def sleek_website_head(p, w, h, ctx):
     """The bar is the visits, not the data in the corner: say so, with what a full one stands for."""
     e = E(); t = ctx["t"]; st = ctx["st"]
-    e.text(p, 22, h / 2 - 8, e.T_("Full bar = busiest site (%s).") % visits(ctx["vmax"]), e.font(st, 12), t["muted"], raw=True)
+    e.text(p, 0, h / 2 - 8, e.T_("Full bar = busiest site (%s).") % visits(ctx["vmax"]), e.font(st, 12), t["muted"], raw=True)
 
 
 def sleek_flow(p, r, d, i, vmax, sel, t, dark, st):
@@ -523,7 +523,7 @@ def sleek_remote(p, r, d, i, vmax, sel, t, dark, st):
 
 def sleek_remote_head(p, w, h, ctx):
     e = E(); t = ctx["t"]                     # one scale key on every page of bars (dvz-A-R4-03)
-    e.text(p, 22, h / 2 - 8, e.T_("Full bar = busiest host (%s).") % e.fmt_size(max(ctx["vmax"], 1)), e.font(ctx["st"], 12), t["muted"], raw=True)
+    e.text(p, 0, h / 2 - 8, e.T_("Full bar = busiest host (%s).") % e.fmt_size(max(ctx["vmax"], 1)), e.font(ctx["st"], 12), t["muted"], raw=True)
 
 
 # ---- Signal: departure board --------------------------------------------------------------------------

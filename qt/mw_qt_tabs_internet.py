@@ -309,7 +309,7 @@ class RemoteView(NetView):
     def build(self):
         super().build()
         # what the switch sends, said on the page, beside the way to change it
-        box = QtWidgets.QWidget(); h = QtWidgets.QHBoxLayout(box); h.setContentsMargins(16, 2, 16, 6); h.setSpacing(12)
+        box = QtWidgets.QWidget(); h = QtWidgets.QHBoxLayout(box); h.setContentsMargins(0, 2, 16, 6); h.setSpacing(12)      # the note has its own 16: one left edge (brutal-R6-01)
         self.geo_note = qa.note(T("When on, this sends the public addresses in this list to a lookup service. Change it in the classic window."))
         self.geo_note.setWordWrap(True)
         self.classic_btn = QtWidgets.QPushButton(T("Open the classic window")); self.classic_btn.setFlat(True)

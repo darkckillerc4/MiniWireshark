@@ -8450,7 +8450,7 @@ def n4_health(win):
             sb.setValue(0)
         finally:
             eng.wrap = orig
-        if style == "Sleek":
+        if style in ("Sleek", "Studio"):
             x = min(c[0].left() for c in v.list.cells)
             if x > 3:
                 fail(f"Sleek/health: cards start {x:.0f} px inside the page's left edge")
@@ -9810,7 +9810,66 @@ def v5_bars_named(win):
         fail("Phosphor/devices: the share block repeats the table's share column")
 
 
-V5_CHECKS = [v5_heads_apart, v5_root_share_whole, v5_count_named, v5_words, v5_bars_named]
+def v5_layout(win):
+    """brutal-R6-01 / -02, imp-B-R6-02, imp-C-R6-04, sizes-R6-04."""
+    for style, theme, *ux in LOOKS:            # one left edge for the note and the key line
+        v5_show(win, style, theme, ux, "remote", 1024, 700)
+        v = win.tabs["remote"]
+        pump(150); o = v.geo_note.mapTo(win, QtCore.QPoint(0, 0))
+        img = win.grab(QtCore.QRect(o, v.geo_note.size())).toImage(); bg = img.pixelColor(img.width() - 1, 0)
+        rows = [y for y in range(img.height()) if dist(img.pixelColor(img.width() - 1, y), bg) < 10]      # not a rule across
+        ink = next((x for x in range(img.width()) if sum(dist(img.pixelColor(x, y), bg) > 30 for y in rows) >= 4), 0)
+        left = v.geo_note.mapTo(v, QtCore.QPoint(0, 0)).x() + ink
+        edge = v.bar.mapTo(v, QtCore.QPoint(0, 0)).x()            # the view itself starts on the page's margin
+        if abs(left - edge) > 3:
+            fail(f"{style or 'Legacy'}/1024/remote: the note starts at {left}, the page at {edge}")
+        if style in ("Sleek", "Studio"):
+            x = [r.x() for _s, r in v5_texts(win, "remote")]
+            if x and abs(x[0] + v.cols.x() - edge) > 2:
+                fail(f"{style}/1024/remote: the key line starts at {x[0] + v.cols.x():.0f}, the page at {edge}")
+    for tab in ("devices", "remote"):          # Scope's grid sits evenly in its frame
+        v5_show(win, "Scope", "Dark", [], tab, 1440, 900)
+        v = win.tabs[tab]
+        xs = [v.list.visualRect(v.items.index(i, 0)) for i in range(v.items.rowCount())]
+        gap = v.list.viewport().width() - max([r.right() for r in xs] + [0]) - min([r.left() for r in xs] + [0])
+        if xs and gap > 12:
+            fail(f"Scope/1440/{tab}: {gap} px more on the right of the grid than on the left")
+    for style, theme in (("Blueprint", "Light"), ("Swiss", "Light"), ("Root", "Dark")):
+        v5_show(win, style, theme, [], "devices", 2560, 1440)
+        win.resize(880, 560); pump(30)
+        v = win.tabs["devices"]
+        lay = [w for w in (v.list, v.foot, v.totals) if w.isVisibleTo(v)]
+        for i, a in enumerate(lay):
+            for b in lay[i + 1:]:
+                x = a.geometry().intersected(b.geometry())
+                if x.height() > 0 and x.width() > 0:
+                    fail(f"{style}/devices resized to 880x560: {type(a).__name__} and {type(b).__name__} overlap by {x.height()} px")
+    for lang in u3_langs(win):
+        v5_show(win, "Blueprint", "Light", [], "devices", 1024, 700)
+        v = win.tabs["devices"]
+        shown = v.list.viewport().height() // max(1, v.cell.height())
+        if shown < min(6, v.items.rowCount()):
+            fail(f"Blueprint/{lang}/1024x700/devices: {shown} of {v.items.rowCount()} devices in sight")
+    v5_show(win, "Root", "Dark", [], "devices", 1440, 900)
+    v = win.tabs["devices"]
+    try:
+        for lang in u3_langs(win):
+            d = dict(v.rows_now[-1]); d.update(name="DESKTOP-GUEST7Q", active=False, status="\u25d0 " + mw.translate_text("Idle"))
+            keep = v.rows_now
+            v.rows = lambda d=d, keep=keep: [dict(x) for x in keep[:-1]] + [dict(d)]
+            v._sig = None; v.rebuild(); pump(100)
+            said = [s_ for s_, _r in v5_texts(win, "devices", "rows")]
+            del v.rows
+            if "DESKTOP-GUEST7Q" not in said:
+                fail(f"Root/{lang}/devices: an idle device's name is cut ({[x for x in said if x.startswith('DESK')]})")
+            if any(x.startswith("\u25d0") for x in said):
+                fail(f"Root/{lang}/devices: two state marks on an idle row")
+            v._sig = None; v.rebuild()
+    finally:
+        v.__dict__.pop("rows", None)
+
+
+V5_CHECKS = [v5_heads_apart, v5_root_share_whole, v5_count_named, v5_words, v5_bars_named, v5_layout]
 
 
 def v5_checks(win):

@@ -246,7 +246,7 @@ def studio_device(p, r, d, i, vmax, sel, t, dark, st):
 def studio_device_head(p, w, h, ctx):
     e = E(); t = ctx["t"]; st = ctx["st"]
     s = "\u2193 %s  \u2191 %s  \u00b7  %s" % (e.T_("Download"), e.T_("Upload"), e.T_("One scale for both meters. % = share of all traffic."))
-    e.text(p, 16, h / 2 - 8, s, e.font(st, 12), t["muted"], raw=True)
+    e.text(p, 0, h / 2 - 8, s, e.font(st, 12), t["muted"], raw=True)
 
 
 def studio_website(p, r, d, i, vmax, sel, t, dark, st):
@@ -284,7 +284,7 @@ def studio_website(p, r, d, i, vmax, sel, t, dark, st):
 
 def studio_website_head(p, w, h, ctx):
     e = E(); t = ctx["t"]; st = ctx["st"]                  # M-060: what a full meter stands for, as on Devices
-    e.text(p, 16, h / 2 - 8, e.T_("Full meter = busiest site (%s).") % L.visits(ctx["vmax"]), e.font(st, 12), t["muted"], raw=True)
+    e.text(p, 0, h / 2 - 8, e.T_("Full meter = busiest site (%s).") % L.visits(ctx["vmax"]), e.font(st, 12), t["muted"], raw=True)
 
 
 def studio_cols(x, w):
@@ -341,7 +341,7 @@ def studio_remote(p, r, d, i, vmax, sel, t, dark, st):
 
 def studio_remote_head(p, w, h, ctx):
     e = E(); t = ctx["t"]; st = ctx["st"]
-    e.text(p, 16, h / 2 - 8, e.T_("Full meter = busiest host (%s).") % e.fmt_size(ctx["vmax"]), e.font(st, 12), t["muted"], raw=True)
+    e.text(p, 0, h / 2 - 8, e.T_("Full meter = busiest host (%s).") % e.fmt_size(ctx["vmax"]), e.font(st, 12), t["muted"], raw=True)
 
 
 # ---- Swiss: grid, poster, ledger ------------------------------------------------------------------------
@@ -438,7 +438,7 @@ def _term_row(p, r, t, sel, f, e):
     return t["bg"] if sel else t["text"], t["bg"] if sel else t["muted"]
 
 
-def root_cols(w, ch):
+def root_cols(w, ch, grow=0):
     """Character columns of Root's Devices (ps): the speed meter takes what the width allows; the legend uses the same."""
     cw = w / ch
     kw = 30 if cw >= 150 else 22 if cw >= 126 else 0      # the kind, where the page has room for it (its longest word whole)
@@ -446,10 +446,11 @@ def root_cols(w, ch):
     # right (dvz-C-R5-01, imp-C-R5-03, uxp-C-R5-04)
     if not kw and cw >= 108:      # no room for both: the bar repeats the share figure, the kind says something new
         return dict(kind=28, ip=55, bar=73, nbar=0, pc=73, rx=84, tx=96)      # PART and TÉLÉCHARGEMENT never touch (hal-C-R6-01)
-    bar = 52 + kw
+    grow = int(max(0, min(grow, cw - 52 - kw - 44 - 6)))     # a name with its state word takes room from the share bar
+    bar = 52 + kw + grow
     n = int(max(6, min(40, cw - bar - 44)))
     pc = bar + n + 2
-    return dict(kind=28 if kw else 0, ip=28 + kw + (6 if not kw else 0), bar=bar, nbar=n, pc=pc, rx=pc + 7, tx=pc + 19)
+    return dict(kind=28 + grow if kw else 0, ip=28 + kw + (6 if not kw else 0) + grow, bar=bar, nbar=n, pc=pc, rx=pc + 7, tx=pc + 19)
 
 
 def root_flow_cols(w, ch):
@@ -482,7 +483,7 @@ def root_row(kind):
         def c(n):                      # n characters from the left
             return x + ch * n
         if kind == "device":           # ps: STAT NAME IP [bar] SIZE
-            g = root_cols(w, ch)
+            g = root_cols(w, ch, d.get("_grow", 0))
             put(p, c(0), y, "\u25cf" if L.on(d) else "\u25cb", f, ink)
             ex = news(d)
             room = ch * ((g["kind"] or g["ip"]) - 4) - (L.tw(ex, f) + ch * 2 if ex else 0)
@@ -540,7 +541,7 @@ def root_head(p, w, h, ctx):
     e = E(); t = ctx["t"]; st = ctx["st"]; f = e.font(st, 13, role="mono"); ch = QFontMetricsF_adv(f); kind = ctx["kind"]
     x = 12
     W = lambda k: e.T_(k).upper()                  # noqa: E731  (S, IP, RX, TX, PROTO, MODE stay command-style)
-    g = root_cols(w - 24, ch)
+    g = root_cols(w - 24, ch, max([d.get("_grow", 0) for d in ctx["rows"]] + [0]))
     fg = root_flow_cols(w - 24, ch)
     share_at = g["bar"] if g["nbar"] else g["pc"]
     lab = dict(device=((0, "ON"), (3, W("Name"))) + (((g["kind"], W("Kind")),) if g["kind"] else ()) + ((g["ip"], "IP"), (share_at, W("Share"))) if not L.BEG else
