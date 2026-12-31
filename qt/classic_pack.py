@@ -1671,7 +1671,7 @@ def list_cols(p, w, h, words=None):
 
 # ---- Devices / Websites / Connections / Internet hosts as Classic tables
 _FR = {"device": (.24, .10, .22, .15, .145, .145),
-       "website": (.27, .17, .36, .09, .11),
+       "website": (.26, .17, .31, .16, .10),      # the count column holds its head, "Nombre de contacts"
        "flow": (.085, .26, .235, .19, .10, .13),
        "remote": (.27, .15, .18, .29, .11)}      # an IP address needs little: the spare goes to the names (dvz-C-R3-05)
 
@@ -1755,7 +1755,7 @@ def _table_row(L1, kind):
             p.setPen(_hex(k["warn_fg"] if news else
                           k["text_fg"] if cid in ("name", "down", "up", "data",
                                                   "times") or al == "r"
-                          else k["muted_fg"]))
+                          else _mix(k["muted_fg"], k["text_fg"], .4) if sel else k["muted_fg"]))     # 4.5:1 on the tint (a11y-R6-01)
             pad = 8
             if al == "r":      # one right edge for every numeral in the column, measured in the face it is drawn in
                 s = fmn.elidedText(s, Qt.ElideRight, cw - pad)

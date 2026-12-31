@@ -91,7 +91,7 @@ def pct(v, whole):
 
 def news(d):
     """State only when it is news; an online device says nothing."""
-    return "" if d["active"] else d["status"].lstrip("●◌○◉• ")
+    return "" if d["active"] else d["status"].lstrip("●◌○◉◐◑• ")
 
 
 def on(d):
@@ -122,6 +122,15 @@ def done_word(d):
 
 def unencrypted(d):
     return E().T_("not encrypted") in d.get("cls", "")
+
+
+def sel_ink(t):
+    """The palette of a selected row: the tint under it takes contrast from the quiet ink, so it moves towards the
+    body ink (WCAG 4.5:1 on the row just picked, a11y-R6-01)."""
+    def toward(key, k):
+        a, b = E().C(t[key]), E().C(t["text"])
+        return "#%02x%02x%02x" % tuple(round(x + (y - x) * k) for x, y in zip(a.getRgb()[:3], b.getRgb()[:3]))
+    return dict(t, muted=toward("muted", .4), warn=toward("warn", .25))
 
 
 def purpose_put(p, x, y, d, f, t, w, al="l", done=True, lead="", warn=True):
@@ -263,6 +272,12 @@ def host_fit(s, f, w):
     return s
 
 
+def asked(core):
+    """"Printer?": the short form of a guess, with each language's own question marks (uxp-C-R6-02)."""
+    w = E().T_("%s?")
+    return (w if "%s" in w else "%s?") % core
+
+
 def clue_fit(s, f, w):
     """A guess or a warning that does not fit keeps its meaning: "Likely Streaming device" -> "Streaming device?",
     "Checking the time · not encrypted" -> "not encrypted"."""
@@ -282,19 +297,19 @@ def clue_fit(s, f, w):
     likely = e.T_("(likely)")
     for n, part in enumerate(parts):
         if part.endswith(likely):
-            part = parts[n] = part[:-len(likely)].rstrip() + "?"
+            part = parts[n] = asked(part[:-len(likely)].rstrip())
         for guess in ("Likely %s", "Possibly %s"):
             lead, _m, trail = e.T_(guess).partition("%s")
             if part.startswith(lead) and part.endswith(trail) and len(part) > len(lead) + len(trail):
                 inner = part[len(lead):len(part) - len(trail)]
                 core = inner[:1].upper() + inner[1:]          # alone it starts the line; after "Likely" it keeps its own case
-                if tw(core + "?", f) > w:                     # "NAS (network storage)?" -> "Possibly NAS", "NAS?"; "IoT?"
+                if tw(asked(core), f) > w:                     # "NAS (network storage)?" -> "Possibly NAS", "NAS?"; "IoT?"
                     core = core.split(" (")[0].split(" / ")[-1]
                     said = e.T_(guess) % inner.split(" (")[0].split(" / ")[-1]                  # the guess in words while they fit (fed-A-R3-04, uxp-C-R3-02)
                     if len(parts) == 1 and tw(said, f) <= w:
                         parts[n] = said
                         continue
-                parts[n] = core + "?"
+                parts[n] = asked(core)
     s = " \u00b7 ".join(parts)
     return s.split(" / ")[0] if " / " in s and tw(s, f) > w else s
 
@@ -464,7 +479,7 @@ def sleek_website(p, r, d, i, vmax, sel, t, dark, st):
 def sleek_website_head(p, w, h, ctx):
     """The bar is the visits, not the data in the corner: say so, with what a full one stands for."""
     e = E(); t = ctx["t"]; st = ctx["st"]
-    e.text(p, 22, h / 2 - 8, e.T_("Full bar = busiest site (%s).") % visits(ctx["vmax"]), e.font(st, 12), t["muted"], raw=True)
+    e.text(p, 0, h / 2 - 8, e.T_("Full bar = busiest site (%s).") % visits(ctx["vmax"]), e.font(st, 12), t["muted"], raw=True)
 
 
 def sleek_flow(p, r, d, i, vmax, sel, t, dark, st):
@@ -495,7 +510,10 @@ def sleek_flow_head(p, w, h, ctx):
 def atlas_flow_head(p, w, h, ctx):
     e = E(); t = ctx["t"]; f = e.font(ctx["st"], 12, families=["Segoe UI Variable Text", "Segoe UI"])
     x0, x1 = 24 + w * .20, w - 24 - w * .49
-    for s, x, al in (("Device", x0 - 12, "r"), ("Data", (x0 + x1) / 2, "c"), ("Connected to", x1 + 12, "l"), ("Purpose", w - 24, "r")):
+    mid = e.T_("Thicker line = more data")          # the arcs' key, where it clears its neighbours
+    mid = mid if tw(mid, f) <= x1 - x0 else e.T_("Data")
+    e.text(p, (x0 + x1) / 2, h - 20, mid, f, t["muted"], "c", raw=True)
+    for s, x, al in (("Device", x0 - 12, "r"), ("Connected to", x1 + 12, "l"), ("Purpose", w - 24, "r")):
         e.text(p, x, h - 20, e.T_(s), f, t["muted"], al, raw=True)
 
 
@@ -514,7 +532,7 @@ def sleek_remote(p, r, d, i, vmax, sel, t, dark, st):
 
 def sleek_remote_head(p, w, h, ctx):
     e = E(); t = ctx["t"]                     # one scale key on every page of bars (dvz-A-R4-03)
-    e.text(p, 22, h / 2 - 8, e.T_("Full bar = busiest host (%s).") % e.fmt_size(max(ctx["vmax"], 1)), e.font(ctx["st"], 12), t["muted"], raw=True)
+    e.text(p, 0, h / 2 - 8, e.T_("Full bar = busiest host (%s).") % e.fmt_size(max(ctx["vmax"], 1)), e.font(ctx["st"], 12), t["muted"], raw=True)
 
 
 # ---- Signal: departure board --------------------------------------------------------------------------
@@ -725,7 +743,7 @@ def atlas_flow(p, r, d, i, vmax, sel, t, dark, st):
     put(p, x0 - 12, cyy - 9, d["ip"], fn, t["text"], "r", w * .19)
     put(p, x1 + 12, cyy - 9, d["name"], fn, t["text"], w=w * .27)
     path = QPainterPath(); path.moveTo(x0, cyy); path.quadTo((x0 + x1) / 2, cyy - 30, x1, cyy)
-    wt = .8 + 3.2 * math.log1p(total(d)) / math.log1p(max(vmax, total(d), 1))         # M-097: heavier = more data
+    wt = 1 + 6 * math.sqrt(total(d) / max(vmax, total(d), 1))         # M-097: heavier = more data, seen as such (uns-A-R6-07)
     p.setPen(e.pen(t["text"], wt, None if d.get("open") else [1, 3], .85)); p.drawPath(path)
     for xx in (x0, x1):
         p.setBrush(e.C(t["bg"])); p.setPen(e.pen(t["text"], 1.6)); p.drawEllipse(QPointF(xx, cyy), 4, 4)
@@ -844,6 +862,9 @@ def scope_head(p, w, h, ctx):
     if kind == "flow":                                   # the key to the two-sided bars, over their centre line
         cx = w * .48
         rv, sn = e.T_("Download"), e.T_("Upload")
+        if (cx - 22 - tw(rv, f) < 16 + w * .25 + tw(e.T_("Device").upper(), f) + 10
+                or cx + 22 + tw(sn, f) > w * .63 - 4 - tw(e.T_("Data"), f) - 10):
+            rv, sn = "\u2193", "\u2191"                   # no room for the words (French at 880): arrows by their colours
         e.box(p, QRectF(cx - 18, h / 2 - 4, 12, 8), t["s1"])
         e.text(p, cx - 22, h / 2 - 8, rv, f, t["muted"], "r", raw=True)
         e.box(p, QRectF(cx + 6, h / 2 - 4, 12, 8), t["s2"])
@@ -1000,6 +1021,16 @@ def fiber_website(p, r, d, i, vmax, sel, t, dark, st):
     e.dot(p, x, ly, 3.5, t["s3"])
 
 
+def website_head(left, right):
+    """The heads of a site list with no columns to speak of (Atlas, Fiber): a bare "26 times" names what it counts (uxp-B-R6-01).
+    left / right: the rows' own margins."""
+    def paint(p, w, h, ctx):
+        e = E(); t = ctx["t"]; f = e.font(ctx["st"], 12)
+        e.text(p, left, h - 20, e.T_("Website"), f, t["muted"], raw=True)
+        e.text(p, w - right, h - 20, e.T_("Times contacted" if BEG else "Visits"), f, t["muted"], "r", raw=True)
+    return paint
+
+
 def fiber_flow(p, r, d, i, vmax, sel, t, dark, st):
     """Two nodes and the link between them: device, link with the amount, host."""
     e = E(); w = r.width(); f = e.font(st, 13); cyy = r.y() + r.height() / 2
@@ -1058,7 +1089,7 @@ def register():
     for k, h in (("device", 36), ("website", 36), ("flow", 36), ("remote", 36)):
         reg("Signal", k, Spec("rows", h, signal_row(k), head=(32, signal_head)))
     reg("Atlas", "device", Spec("rows", 44, atlas_device, head=(46, atlas_head_device)))
-    reg("Atlas", "website", Spec("rows", 50, atlas_website))
+    reg("Atlas", "website", Spec("rows", 50, atlas_website, head=(26, website_head(48, 28))))
     reg("Atlas", "flow", Spec("rows", 54, atlas_flow, head=(26, atlas_flow_head)))
     reg("Atlas", "remote", Spec("tiles", 100, atlas_remote, w=285))
     reg("Scope", "device", Spec("tiles", 190, scope_device, w=210, head=(26, scope_head), foot=(32, scope_foot)))
@@ -1066,7 +1097,7 @@ def register():
     reg("Scope", "flow", Spec("rows", 32, scope_flow, head=(26, scope_head), foot=(32, scope_foot)))
     reg("Scope", "remote", Spec("tiles", 92, scope_remote, w=230, head=(26, scope_head), foot=(32, scope_foot)))
     reg("Fiber", "device", Spec("rows", 68, fiber_device, head=(26, scale_head(lambda w: (w * .36 + 6, w - 110 - w * .36 - 12, w - 24)))))
-    reg("Fiber", "website", Spec("rows", 44, fiber_website))
+    reg("Fiber", "website", Spec("rows", 44, fiber_website, head=(26, website_head(20, 20))))
     reg("Fiber", "flow", Spec("rows", 52, fiber_flow, head=(26, fiber_flow_head)))
     reg("Fiber", "remote", Spec("rows", 60, fiber_remote))
     p2 = sys.modules.get("mw_qt_tabs_lists_paint2")

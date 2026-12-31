@@ -26,6 +26,7 @@ For every Modern style (light and dark where it has both) and Legacy, at
 Exit code 0 when all hold; each failure is printed. Uses a temporary
 data folder, never the real settings.
 """
+import collections
 import os
 import re
 import sys
@@ -8978,7 +8979,7 @@ def n4_health(win):
             sb.setValue(0)
         finally:
             eng.wrap = orig
-        if style == "Sleek":
+        if style in ("Sleek", "Studio"):
             x = min(c[0].left() for c in v.list.cells)
             if x > 3:
                 fail(f"Sleek/health: cards start {x:.0f} px inside the page's left edge")
@@ -10885,9 +10886,322 @@ def v4_checks(win):
                 fail(f"{f.__name__} raised {e!r}")
 
 
+# ---- round 12, engineer v5: Devices, Websites, Connections, Internet hosts ---------------------------------------
+V5_KINDS = ("devices", "websites", "connections", "remote")
+
+
+def v5_texts(win, tab, part="head", image=False):
+    """(text, rect) of every line the list's "head" or "foot" band paints, or its "rows" (every row, one under the other):
+    the look's own painter, called as the view calls it."""
+    v = win.tabs[tab]; m = sys.modules["mw_qt_tabs_devices"]
+    spec = m.spec_of(v.kind); eng, k, dark = m.look()
+    t = eng.palette(k, dark)
+    if part == "rows":
+        if not v.rows_now:
+            return []
+        W, H = v.cell.width(), v.cell.height() * len(v.rows_now)
+    else:
+        band = v.cols if part == "head" else v.foot
+        if not getattr(spec, part) or not band.isVisibleTo(v):
+            return []
+        W, H = band.width(), band.height()
+        if part == "head" and v.list.verticalScrollBar().isVisible():
+            W -= v.list.verticalScrollBar().width()
+    img = QtGui.QImage(max(1, W), max(1, H), QtGui.QImage.Format_ARGB32)
+    img.fill(QtGui.QColor("white"))
+    was = eng.text; seen = []
+    def rec(p, x, y, s_, f, col, align="l", w=None, raw=False):
+        wd = was(p, x, y, s_, f, col, align, w, raw)
+        said = str(s_) if raw else eng.T_(str(s_))
+        x0 = x - wd if align == "r" else x - wd / 2 if align == "c" else x
+        if said.strip():
+            seen.append((said, p.worldTransform().mapRect(QtCore.QRectF(x0, y, wd, QtGui.QFontMetricsF(f).height()))))
+        return wd
+    eng.text = rec
+    q = QtGui.QPainter(img)
+    try:
+        v.ctx(t, k)                  # sets BEG, as the view does before it paints
+        if part == "rows":
+            for i, d in enumerate(v.rows_now):
+                r = QtCore.QRectF(0, i * v.cell.height(), W, v.cell.height())
+                q.save(); spec.paint(q, r, d, i, max(v._vmax, 1), False, t, dark, k); q.restore()
+        else:
+            getattr(spec, part)[1](q, W, H, v.ctx(t, k))
+    finally:
+        q.end(); eng.text = was
+    return (seen, img) if image else seen
+
+
+def v5_show(win, style, theme, ux, tab, w, h, beg=False):
+    n4_look(win, style, theme, ux, beg)
+    win.resize(w, h); win.goto(tab)
+    pump(250)
+
+
+def v5_heads_apart(win):
+    """hal-C-R6-01 / dvz-C-R6-05, the French Scope heads at 880: two column heads on one line keep a clear gap."""
+    for lang in u3_langs(win):
+        for style, theme, *ux in LOOKS:
+            if not style:
+                continue
+            for w, h in ((880, 560), (1024, 700), (1440, 900)):
+                for tab in V5_KINDS:
+                    v5_show(win, style, theme, ux, tab, w, h)
+                    t = v5_texts(win, tab)
+                    for i, (a, ra) in enumerate(t):
+                        for b, rb in t[i + 1:]:
+                            if min(ra.bottom(), rb.bottom()) - max(ra.top(), rb.top()) < 4:
+                                continue
+                            l, r = sorted((ra, rb), key=lambda q: q.x())
+                            if r.x() - l.right() < 7:
+                                fail(f"{style}/{lang}/{w}x{h}/{tab}: column heads {a!r} and {b!r} are {r.x() - l.right():.0f} px apart")
+
+
+def v5_root_share_whole(win):
+    """dvz-C-R6-04: Root's share bar shows its whole (track or bracket) for a device with next to nothing, its figure beside it."""
+    for beg in (True, False):
+        for w in (1440, 2560):
+            v5_show(win, "Root", "Dark", [], "devices", w, 900, beg)
+            t, img = v5_texts(win, "devices", "rows", image=True)
+            v = win.tabs["devices"]
+            small = [r for s_, r in t if s_ == "<1%"]
+            if not small:
+                continue
+            r = small[-1]; y = int(r.center().y()); bg = img.pixelColor(int(r.x()) - 2, int(r.center().y()) - v.cell.height() // 2 + 1)
+            x = int(r.x()) - 2
+            while x > r.x() - 40 and dist(img.pixelColor(x, y), bg) < 10 and dist(img.pixelColor(x, y - 2), bg) < 10:
+                x -= 1
+            if x <= r.x() - 40:
+                fail(f"Root/{'beginner' if beg else 'advanced'}/{w}: the share bar of a '<1%' device shows no track up to its figure")
+
+
+def v5_count_named(win):
+    """usr-beg-R6-02 / uxp-B-R6-01: the count of a site list has its name over it, or in the row; a Beginner never reads "Visits"."""
+    for lang in u3_langs(win):
+        for style, theme, *ux in LOOKS:
+            if style in ("Sleek", "Studio"):          # their rows say what is counted ("contacted 36 times", "Full bar = ...")
+                continue
+            for beg in (True, False):
+                v5_show(win, style, theme, ux, "websites", 1440, 900, beg)
+                v = win.tabs["websites"]
+                said = [s_ for s_, _r in v5_texts(win, "websites")] if style else \
+                    [mw.translate_text(v.words().get("times") or "Visits")]
+                if not style:           # Classic draws its own head: the column holds the word whole
+                    import classic_pack as cp
+                    for word in said:
+                        w_ = next(cw for c, (_x, cw) in cp._table_cols(sys.modules["mw_qt_tabs_lists_paint"], "website", v.cols.width()) if c[0] == "times")
+                        if QtGui.QFontMetrics(cp._font(13, True)).horizontalAdvance(word) > w_ - 8:
+                            fail(f"Legacy/{lang}/{'beginner' if beg else 'advanced'}/websites: the head {word!r} is cut ({w_:.0f} px)")
+                said = " | ".join(said).lower()
+                want = [mw.translate_text(x).lower() for x in (("Times contacted", "times contacted") if beg else ("Visits", "visits"))]
+                if not any(x in said for x in want):
+                    fail(f"{style or 'Legacy'}/{lang}/{'beginner' if beg else 'advanced'}/websites: no head names the count ({said!r})")
+
+
+def v5_words(win):
+    """lang-R6-04 / -06, uxp-C-R6-02: one language in the heads, one casing in the Kind column, each language's question marks."""
+    m = sys.modules["mw_qt_tabs_lists_paint"]
+    for lang in u3_langs(win):
+        if lang != "en":
+            v5_show(win, "Blueprint", "Light", [], "websites", 1440, 900)
+            said = [s_ for s_, _r in v5_texts(win, "websites")]
+            if "No." in said:
+                fail(f"Blueprint/{lang}/websites: the English head 'No.'")
+        for beg in (True, False):
+            v5_show(win, "Root", "Dark", [], "devices", 1440, 900, beg)
+            v = win.tabs["devices"]
+            low = [d["cls"] for d in v.rows_now if d["cls"][:2].islower()]
+            if low:
+                fail(f"{lang}/devices: a kind starts in lower case: {low}")
+        v5_show(win, "Root", "Dark", [], "devices", 1024, 700)
+        full = mw.translate_text("Possibly %s") % mw.translate_text("streaming device")
+        short = m.clue_fit(full, qa.load_style_engine().font("Root", 13, role="mono"), 190)
+        want = {"en": "Streaming device?", "fr": "\u00a0?", "es": "\u00bf"}[lang]
+        if short != full and want not in short:
+            fail(f"{lang}: the short guess is {short!r}")
+
+
+def v5_drawn(win, tab):
+    """(text) of every line the share block under a list paints."""
+    v = win.tabs[tab]; band = getattr(v, "_gap", None)
+    if band is None or not band.isVisibleTo(v):
+        return []
+    eng = qa.load_style_engine(); was = eng.text; seen = []
+    def rec(p, x, y, s_, *a, **k):
+        seen.append(str(s_))
+        return was(p, x, y, s_, *a, **k)
+    eng.text = rec
+    try:
+        band.grab()
+    finally:
+        eng.text = was
+    return seen
+
+
+def v5_bars_named(win):
+    """dvz-A-R6-04, uns-A-R6-07 / -08, fed-A-R6-03, uns-C-R6-03: a bar column has its head, "Other" is never the largest
+    slice nor numbered like a tile, Atlas's arcs differ to the eye, Phosphor draws no second copy of its share column."""
+    v5_show(win, "Swiss", "Light", [], "remote", 1440, 900)
+    if len(v5_texts(win, "remote")) < 3:
+        fail("Swiss/remote: the bars have no column head")
+    for w, h in ((1440, 900), (2560, 1440)):
+        v5_show(win, "Swiss", "Light", [], "remote", w, h)
+        said = v5_drawn(win, "remote")
+        if any(x.startswith(mw.translate_text("Other (%d)").split("%")[0]) for x in said):
+            pcts = [int(x.strip("<%")) for x in said if x.endswith("%")]
+            if pcts and pcts[-1] >= max(pcts[:-1] or [101]):
+                fail(f"Swiss/{w}/remote: 'Other' is the largest slice ({pcts})")
+        v5_show(win, "Atlas", "Light", [], "remote", w, h)
+        said = v5_drawn(win, "remote")
+        for x in said:
+            if "  " + mw.translate_text("Other (%d)").split("%")[0] in x and x.split("  ")[0].isdigit():
+                fail(f"Atlas/{w}/remote: 'Other' is numbered like a tile ({x!r})")
+    v5_show(win, "Atlas", "Light", [], "connections", 1440, 900)
+    t, img = v5_texts(win, "connections", "rows", image=True)
+    v = win.tabs["connections"]; H = v.cell.height(); W = v.cell.width()
+    wide = []
+    for i, d in enumerate(v.rows_now):
+        x0, x1 = 24 + W * .20, W - 24 - W * .49
+        x = int((x0 + x1) / 2)
+        ys = range(i * H + H - 36, i * H + H - 26)
+        wide.append(sum(img.pixelColor(x, y).lightness() < 170 for y in ys))
+    if wide and max(wide) - min(wide) < 3:
+        fail(f"Atlas/connections: every arc looks alike ({min(wide)}..{max(wide)} px)")
+    v5_show(win, "Phosphor", "Dark", [], "devices", 2560, 1440)
+    if v5_drawn(win, "devices"):
+        fail("Phosphor/devices: the share block repeats the table's share column")
+
+
+def v5_layout(win):
+    """brutal-R6-01 / -02, imp-B-R6-02, imp-C-R6-04, sizes-R6-04."""
+    for style, theme, *ux in LOOKS:            # one left edge for the note and the key line
+        v5_show(win, style, theme, ux, "remote", 1024, 700)
+        v = win.tabs["remote"]
+        pump(150); o = v.geo_note.mapTo(win, QtCore.QPoint(0, 0))
+        img = win.grab(QtCore.QRect(o, v.geo_note.size())).toImage(); bg = img.pixelColor(img.width() - 1, 0)
+        rows = [y for y in range(img.height()) if dist(img.pixelColor(img.width() - 1, y), bg) < 10]      # not a rule across
+        ink = next((x for x in range(img.width()) if sum(dist(img.pixelColor(x, y), bg) > 30 for y in rows) >= 4), 0)
+        left = v.geo_note.mapTo(v, QtCore.QPoint(0, 0)).x() + ink
+        edge = v.bar.mapTo(v, QtCore.QPoint(0, 0)).x()            # the view itself starts on the page's margin
+        if abs(left - edge) > 3:
+            fail(f"{style or 'Legacy'}/1024/remote: the note starts at {left}, the page at {edge}")
+        if style in ("Sleek", "Studio"):
+            x = [r.x() for _s, r in v5_texts(win, "remote")]
+            if x and abs(x[0] + v.cols.x() - edge) > 2:
+                fail(f"{style}/1024/remote: the key line starts at {x[0] + v.cols.x():.0f}, the page at {edge}")
+    for tab in ("devices", "remote"):          # Scope's grid sits evenly in its frame
+        v5_show(win, "Scope", "Dark", [], tab, 1440, 900)
+        v = win.tabs[tab]
+        xs = [v.list.visualRect(v.items.index(i, 0)) for i in range(v.items.rowCount())]
+        gap = v.list.viewport().width() - max([r.right() for r in xs] + [0]) - min([r.left() for r in xs] + [0])
+        if xs and gap > 12:
+            fail(f"Scope/1440/{tab}: {gap} px more on the right of the grid than on the left")
+    for style, theme in (("Blueprint", "Light"), ("Swiss", "Light"), ("Root", "Dark")):
+        v5_show(win, style, theme, [], "devices", 2560, 1440)
+        win.resize(880, 560); pump(30)
+        v = win.tabs["devices"]
+        lay = [w for w in (v.list, v.foot, v.totals) if w.isVisibleTo(v)]
+        for i, a in enumerate(lay):
+            for b in lay[i + 1:]:
+                x = a.geometry().intersected(b.geometry())
+                if x.height() > 0 and x.width() > 0:
+                    fail(f"{style}/devices resized to 880x560: {type(a).__name__} and {type(b).__name__} overlap by {x.height()} px")
+    for lang in u3_langs(win):
+        v5_show(win, "Blueprint", "Light", [], "devices", 1024, 700)
+        v = win.tabs["devices"]
+        ys = {w.mapTo(v, w.rect().center()).y() // 20 for w in (v.details, v.more_menu_btn, v.q) if w.isVisibleTo(v)}
+        if not v.details.isVisibleTo(v) or max(ys) - min(ys) > 1:
+            fail(f"Blueprint/{lang}/1024x700/devices: Details and More are not on the filter row")
+        shown = v.list.viewport().height() // max(1, v.cell.height())
+        if shown < min(6, v.items.rowCount()):
+            fail(f"Blueprint/{lang}/1024x700/devices: {shown} of {v.items.rowCount()} devices in sight")
+    v5_show(win, "Root", "Dark", [], "devices", 1440, 900)
+    v = win.tabs["devices"]
+    try:
+        for lang in u3_langs(win):
+            d = dict(v.rows_now[-1]); d.update(name="DESKTOP-GUEST7Q", active=False, status="\u25d0 " + mw.translate_text("Idle"))
+            keep = v.rows_now
+            v.rows = lambda d=d, keep=keep: [dict(x) for x in keep[:-1]] + [dict(d)]
+            v._sig = None; v.rebuild(); pump(100)
+            said = [s_ for s_, _r in v5_texts(win, "devices", "rows")]
+            del v.rows
+            if "DESKTOP-GUEST7Q" not in said:
+                fail(f"Root/{lang}/devices: an idle device's name is cut ({[x for x in said if x.startswith('DESK')]})")
+            if any(x.startswith("\u25d0") for x in said):
+                fail(f"Root/{lang}/devices: two state marks on an idle row")
+            v._sig = None; v.rebuild()
+    finally:
+        v.__dict__.pop("rows", None)
+
+
+def v5_sel_contrast(win):
+    """a11y-R6-01: every word of a selected row reads at 4.5:1 or better, the quiet ones too."""
+    for style, theme, *ux in LOOKS:
+        for tab in V5_KINDS:
+            v5_show(win, style, theme, ux, tab, 1440, 900)
+            v = win.tabs[tab]
+            if not v.items.rowCount():
+                continue
+            if not style:
+                import classic_pack as cp
+                k = cp.classic_tokens()
+                bg = QtGui.QColor(cp._mix(k["tab_bg"], k["accent"], 0.18))
+                fg = QtGui.QColor(cp._mix(k["muted_fg"], k["text_fg"], .4))
+                if u3_contrast(fg, bg) < 4.5:
+                    fail(f"Legacy {theme}/{tab}: a selected row's quiet words are {u3_contrast(fg, bg):.2f}:1")
+                continue
+            eng = qa.load_style_engine(); was = eng.text
+            for i in range(min(4, v.items.rowCount())):
+                opt = QtWidgets.QStyleOptionViewItem(); W, H = v.cell.width(), v.cell.height()
+                opt.rect = QtCore.QRect(0, 0, W, H); opt.state = QtWidgets.QStyle.State_Enabled | QtWidgets.QStyle.State_Selected
+                img = QtGui.QImage(W, H, QtGui.QImage.Format_ARGB32)
+                img.fill(QtGui.QColor(eng.palette(style, theme == "Dark")["bg"]))
+                seen = []
+                def rec(p, x, y, s_, f, col, align="l", w=None, raw=False):
+                    wd = was(p, x, y, s_, f, col, align, w, raw)
+                    x0 = x - wd if align == "r" else x - wd / 2 if align == "c" else x
+                    seen.append((str(s_), p.worldTransform().mapRect(QtCore.QRectF(x0, y, wd, QtGui.QFontMetricsF(f).height())).toRect(), QtGui.QColor(eng.C(col) if isinstance(col, str) else col)))
+                    return wd
+                eng.text = rec
+                q = QtGui.QPainter(img)
+                try:
+                    v.list.itemDelegate().paint(q, opt, v.items.index(i, 0))
+                finally:
+                    q.end(); eng.text = was
+                for s_, r, col in seen:
+                    r = r.intersected(img.rect())
+                    if not s_.strip() or r.isEmpty() or col.alphaF() < .99:
+                        continue
+                    px = collections.Counter(img.pixel(x, y) for x in range(r.left(), r.right() + 1) for y in range(r.top(), r.bottom() + 1))
+                    bg = QtGui.QColor(px.most_common(1)[0][0])
+                    if bg == col and len(px) > 1:
+                        bg = QtGui.QColor(px.most_common(2)[1][0])
+                    c = u3_contrast(col, bg)
+                    if c < 4.5:
+                        fail(f"{style}/{theme}/{tab}: {s_[:30]!r} on a selected row is {c:.2f}:1 ({col.name()} on {bg.name()})")
+                        break
+
+
+V5_CHECKS = [v5_heads_apart, v5_root_share_whole, v5_count_named, v5_words, v5_bars_named, v5_layout, v5_sel_contrast]
+
+
+def v5_checks(win):
+    """MW_V5_ONLY=1 (MW_V5_PICK=v5_x,v5_y narrows)."""
+    was = (cfg.get("appearance.mode", None), cfg.get("appearance.modern_style", None), cfg.get("appearance.theme", None))
+    for f in V5_CHECKS:
+        if not os.environ.get("MW_V5_PICK") or f.__name__ in os.environ["MW_V5_PICK"].split(","):
+            try:
+                f(win)
+            except Exception as e:      # noqa: BLE001
+                import traceback; traceback.print_exc()
+                fail(f"{f.__name__} raised {e!r}")
+    n4_look(win, was[1] or "", was[2] or "Light", [], False) if was[0] == "Modern" else None
+    win.resize(1440, 900)
+
+
 def check(win):
     settle = int(float(os.environ.get("MW_SETTLE", "0")) * 1000)      # the demo's late device joins after 45 s
-    for key, group in (("V4", v4_checks), ("V6", v6_checks), ("V3", v3_checks), ("V2", v2_checks), ("V1", v1_checks), ("U2", u2_checks), ("P2", p2_checks), ("S2", s2_checks), ("Q2", q2_checks), ("N6", n6_checks), ("P1", p1_checks), ("O1", o1_checks),
+    for key, group in (("V5", v5_checks), ("V4", v4_checks), ("V6", v6_checks), ("V3", v3_checks), ("V2", v2_checks), ("V1", v1_checks), ("U2", u2_checks), ("P2", p2_checks), ("S2", s2_checks), ("Q2", q2_checks), ("N6", n6_checks), ("P1", p1_checks), ("O1", o1_checks),
                        ("U3", u3_checks), ("U1", u1_checks), ("T1", t1_checks), ("S3", s3_checks), ("Q3", q3_checks), ("N7", n7_checks), ("S1", s1_checks), ("Q1", q1_checks), ("N5", n5_checks)):
         if os.environ.get(f"MW_{key}_ONLY"):
             pump(settle)
@@ -11055,6 +11369,7 @@ def check(win):
         u2_checks(win)
         u3_checks(win)
         v6_checks(win)
+        v5_checks(win)
         o1_checks(win)
         p1_checks(win)
         p2_checks(win)
