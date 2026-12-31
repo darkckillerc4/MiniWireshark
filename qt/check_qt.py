@@ -7433,7 +7433,10 @@ def u2_once(win):
                     if low.startswith(word.lower()) and low.count(word.lower()) > 1:
                         fail(f"{tag}: {x!r}")
             joins = [i for i in win.tabs["timeline"].tree.pm.items if "joined" in i["text_do"].lower()]
-            if qa.T("Joined") in said or qa.T("Joined") + ":" in said:
+            if st in ("Atlas", "Sleek"):          # a type column: it names every row's type (fed-A-R6-04, uxp-A-R6-01)
+                if joins and not {qa.T("Joined"), qa.T("Joined") + ":"} & set(said):
+                    fail(f"{tag}: the type column is empty on {len(joins)} joined rows")
+            elif qa.T("Joined") in said or qa.T("Joined") + ":" in said:
                 fail(f"{tag}: 'Joined' stands beside a sentence that says it ({len(joins)} rows)")
         if st == "Root":
             win.set_beginner(True); win.goto("feed"); pump(500)
