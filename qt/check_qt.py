@@ -26,6 +26,7 @@ For every Modern style (light and dark where it has both) and Legacy, at
 Exit code 0 when all hold; each failure is printed. Uses a temporary
 data folder, never the real settings.
 """
+import collections
 import os
 import re
 import sys
@@ -9684,8 +9685,6 @@ def v5_heads_apart(win):
                 for tab in V5_KINDS:
                     v5_show(win, style, theme, ux, tab, w, h)
                     t = v5_texts(win, tab)
-                    if os.environ.get("MW_V5_SEE"):
-                        print("see", style, lang, w, tab, [(a, round(r.x()), round(r.width())) for a, r in t], flush=True)
                     for i, (a, ra) in enumerate(t):
                         for b, rb in t[i + 1:]:
                             if min(ra.bottom(), rb.bottom()) - max(ra.top(), rb.top()) < 4:
@@ -9869,7 +9868,55 @@ def v5_layout(win):
         v.__dict__.pop("rows", None)
 
 
-V5_CHECKS = [v5_heads_apart, v5_root_share_whole, v5_count_named, v5_words, v5_bars_named, v5_layout]
+def v5_sel_contrast(win):
+    """a11y-R6-01: every word of a selected row reads at 4.5:1 or better, the quiet ones too."""
+    for style, theme, *ux in LOOKS:
+        for tab in V5_KINDS:
+            v5_show(win, style, theme, ux, tab, 1440, 900)
+            v = win.tabs[tab]
+            if not v.items.rowCount():
+                continue
+            if not style:
+                import classic_pack as cp
+                k = cp.classic_tokens()
+                bg = QtGui.QColor(cp._mix(k["tab_bg"], k["accent"], 0.18))
+                fg = QtGui.QColor(cp._mix(k["muted_fg"], k["text_fg"], .4))
+                if u3_contrast(fg, bg) < 4.5:
+                    fail(f"Legacy {theme}/{tab}: a selected row's quiet words are {u3_contrast(fg, bg):.2f}:1")
+                continue
+            eng = qa.load_style_engine(); was = eng.text
+            for i in range(min(4, v.items.rowCount())):
+                opt = QtWidgets.QStyleOptionViewItem(); W, H = v.cell.width(), v.cell.height()
+                opt.rect = QtCore.QRect(0, 0, W, H); opt.state = QtWidgets.QStyle.State_Enabled | QtWidgets.QStyle.State_Selected
+                img = QtGui.QImage(W, H, QtGui.QImage.Format_ARGB32)
+                img.fill(QtGui.QColor(eng.palette(style, theme == "Dark")["bg"]))
+                seen = []
+                def rec(p, x, y, s_, f, col, align="l", w=None, raw=False):
+                    wd = was(p, x, y, s_, f, col, align, w, raw)
+                    x0 = x - wd if align == "r" else x - wd / 2 if align == "c" else x
+                    seen.append((str(s_), p.worldTransform().mapRect(QtCore.QRectF(x0, y, wd, QtGui.QFontMetricsF(f).height())).toRect(), QtGui.QColor(eng.C(col) if isinstance(col, str) else col)))
+                    return wd
+                eng.text = rec
+                q = QtGui.QPainter(img)
+                try:
+                    v.list.itemDelegate().paint(q, opt, v.items.index(i, 0))
+                finally:
+                    q.end(); eng.text = was
+                for s_, r, col in seen:
+                    r = r.intersected(img.rect())
+                    if not s_.strip() or r.isEmpty() or col.alphaF() < .99:
+                        continue
+                    px = collections.Counter(img.pixel(x, y) for x in range(r.left(), r.right() + 1) for y in range(r.top(), r.bottom() + 1))
+                    bg = QtGui.QColor(px.most_common(1)[0][0])
+                    if bg == col and len(px) > 1:
+                        bg = QtGui.QColor(px.most_common(2)[1][0])
+                    c = u3_contrast(col, bg)
+                    if c < 4.5:
+                        fail(f"{style}/{theme}/{tab}: {s_[:30]!r} on a selected row is {c:.2f}:1 ({col.name()} on {bg.name()})")
+                        break
+
+
+V5_CHECKS = [v5_heads_apart, v5_root_share_whole, v5_count_named, v5_words, v5_bars_named, v5_layout, v5_sel_contrast]
 
 
 def v5_checks(win):

@@ -124,6 +124,15 @@ def unencrypted(d):
     return E().T_("not encrypted") in d.get("cls", "")
 
 
+def sel_ink(t):
+    """The palette of a selected row: the tint under it takes contrast from the quiet ink, so it moves towards the
+    body ink (WCAG 4.5:1 on the row just picked, a11y-R6-01)."""
+    def toward(key, k):
+        a, b = E().C(t[key]), E().C(t["text"])
+        return "#%02x%02x%02x" % tuple(round(x + (y - x) * k) for x, y in zip(a.getRgb()[:3], b.getRgb()[:3]))
+    return dict(t, muted=toward("muted", .4), warn=toward("warn", .25))
+
+
 def purpose_put(p, x, y, d, f, t, w, al="l", done=True, lead="", warn=True):
     """A connection's purpose with what the row must not lose: the warning in its own colour, "Finished" for an ended
     one (never by line style alone), both whole: where one line does not hold them, two."""

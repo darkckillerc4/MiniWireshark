@@ -675,7 +675,8 @@ class CellDelegate(QtWidgets.QStyledItemDelegate):
         p.save(); p.setClipRect(r)
         p.setRenderHint(QtGui.QPainter.Antialiasing); p.setRenderHint(QtGui.QPainter.TextAntialiasing)
         try:
-            spec.paint(p, r, idx.data(ROW), idx.data(RANK), max(idx.data(VMAX) or 1, 1), sel, self._t, dark, k)
+            t_ = paint_mod().sel_ink(self._t) if sel else self._t
+            spec.paint(p, r, idx.data(ROW), idx.data(RANK), max(idx.data(VMAX) or 1, 1), sel, t_, dark, k)
         except Exception:                            # noqa: BLE001
             qa.mw.LOG.exception("list paint %s %s", k, o.kind)
         finally:

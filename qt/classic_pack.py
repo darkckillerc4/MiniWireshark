@@ -1750,7 +1750,7 @@ def _table_row(L1, kind):
             p.setPen(_hex(k["warn_fg"] if news else
                           k["text_fg"] if cid in ("name", "down", "up", "data",
                                                   "times") or al == "r"
-                          else k["muted_fg"]))
+                          else _mix(k["muted_fg"], k["text_fg"], .4) if sel else k["muted_fg"]))     # 4.5:1 on the tint (a11y-R6-01)
             pad = 8
             if al == "r":      # one right edge for every numeral in the column, measured in the face it is drawn in
                 s = fmn.elidedText(s, Qt.ElideRight, cw - pad)
