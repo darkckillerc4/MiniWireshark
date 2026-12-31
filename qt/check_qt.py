@@ -2903,7 +2903,31 @@ def v3_time_words(win):
             fail(f"{style}/packets/{mw.CURRENT_LOCALE}: seconds are headed {sorted(set(bad))}")
 
 
-V3_CHECKS = [v3_packet_rows, v3_heads_clear, v3_packet_cols, v3_field_names, v3_mail_sentence, v3_time_words]
+def v3_root_pair(win):
+    """imp-C-R6-05: Root's "from > to" is not cut while the line has room to spare."""
+    import mw_qt_tabs_tools_packets as P
+    import mw_qt_tabs_tools_skin as S
+    for w, h in ((1440, 900), (1920, 1080)):
+        v3_look(win, "Root", "Dark")
+        for _ in range(2):
+            win.resize(w, h); pump(200)
+        win.goto("packets"); pump(800)
+        v = win.tabs["packets"]
+        W = v.table.viewport().width()
+        c = S.ctx(win)
+        rows = v.model_.rows[-200:]
+        if not rows:
+            fail("Root/packets: no packets"); continue
+        who = max(S.twid("%s > %s" % (v.addr(d["src_ip"], d["src_mac"]), v.addr(d["dst_ip"], d["dst_mac"])), c.mono(12))
+                  for d in rows)
+        w1, x2 = P.log_geo(W, v)
+        said = sorted(S.twid(str(v.model_.data(v.model_.index(i, 7))), c.mono(12)) for i in range(v.model_.rowCount() - len(rows), v.model_.rowCount()))
+        spare = W - (x2 + 142) - said[(len(said) - 1) * 9 // 10]
+        if w1 < who and spare > 30:
+            fail(f"Root/{w}x{h}/packets/{mw.CURRENT_LOCALE}: the pair has {w1:.0f} of {who} px with {spare:.0f} px free after the sentence")
+
+
+V3_CHECKS = [v3_packet_rows, v3_heads_clear, v3_packet_cols, v3_field_names, v3_mail_sentence, v3_time_words, v3_root_pair]
 
 
 def v3_checks(win):

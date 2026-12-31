@@ -612,11 +612,10 @@ class TypeHead(QtWidgets.QWidget):
             return
         if self.mode == "log":
             f = c.mono(11)
-            w = W - 8
-            x2 = 8 + 132 + min(w * .36, 360) + 10
+            x2 = log_geo(W, v)[1]
             tx(c, p, 52, y, T("No."), f, mu, 46, "r")
-            tx(c, p, 64, y, v.time_head(), f, mu, 76)
-            tx(c, p, 140, y, T("From > to"), f, mu, 120)
+            tx(c, p, 64, y, v.time_head(), f, mu, 86)
+            tx(c, p, 8 + LOG_PAIR, y, T("From > to"), f, mu, 120)
             tx(c, p, x2, y, T("Protocol"), f, mu, 76)          # "Protocol" read "Protoc..." at 56
             tx(c, p, x2 + 124, y, T("Bytes"), f, mu, 54, "r")
             tx(c, p, x2 + 142, y, T("Info"), f, mu, 80)
@@ -686,6 +685,29 @@ class TypeDelegate(_OneCol):
         p.restore()
 
 
+LOG_PAIR = 144          # where "from > to" starts, after the number and the time ("Tiempo (s)" whole over it)
+
+
+def log_geo(W, view):
+    """Root's line: the width of "from > to" and where the protocol starts. The pair takes what its longest line needs
+    while the sentence still fits, never less than the look's share (imp-C-R6-05)."""
+    rows = view.model_.rows
+    c = sk().ctx(view.win)
+    f = c.mono(12)
+    key = (len(rows), rows[0]["no"] if rows else 0, rows[-1]["no"] if rows else 0, f.key())
+    if getattr(view, "_log_need", (None,))[0] != key:
+        new = range(max(0, len(rows) - 200), len(rows))
+        who = max([sk().twid("%s > %s" % (view.addr(rows[i]["src_ip"], rows[i]["src_mac"]),
+                                          view.addr(rows[i]["dst_ip"], rows[i]["dst_mac"])), f) for i in new] or [0]) + 4
+        said = sorted(sk().twid(str(view.model_.data(view.model_.index(i, 7))), f) for i in new)
+        view._log_need = (key, who, (said[(len(said) - 1) * 9 // 10] if said else 200) + 6)
+    who, what = view._log_need[1:]
+    w = W - 8
+    w1 = min(w * .36, 360)
+    w1 = max(w1, min(who, w - LOG_PAIR - 10 - 142 - what))
+    return w1, 8 + LOG_PAIR + w1 + 10
+
+
 class LogDelegate(_OneCol):
     """Root: one log line per packet, as the shell would print it."""
     ROW = 22
@@ -705,10 +727,10 @@ class LogDelegate(_OneCol):
         x = r.x() + 8
         tx(c, p, x + 44, cy, str(d["no"]), f, mu, 46, "r")
         tx(c, p, x + 56, cy, v.time_text(d), f, mu, 70)
-        w = r.width() - 8
-        tx(c, p, x + 132, cy, "%s > %s" % (v.addr(d["src_ip"], d["src_mac"]),
-                                           v.addr(d["dst_ip"], d["dst_mac"])), f, fg, min(w * .36, 360))
-        x2 = x + 132 + min(w * .36, 360) + 10
+        w1, x2 = log_geo(r.width(), v)
+        x2 += r.x()
+        tx(c, p, x + LOG_PAIR, cy, "%s > %s" % (v.addr(d["src_ip"], d["src_mac"]),
+                                           v.addr(d["dst_ip"], d["dst_mac"])), f, fg, w1)
         tx(c, p, x2, cy, str(d["proto"]).lower(), f, mu if sel else kind_col(c, d["proto"]), 54)
         tx(c, p, x2 + 124, cy, str(d["length"]), f, mu, 44, "r")      # right edge, as the "Bytes" heading
         info = v.model_.data(idx.siblingAtColumn(7))
