@@ -9815,7 +9815,6 @@ def v4_security(win):
     """brutal-R6-03, dvz-A-R6-03, imp-B-R6-03: a finding's title keeps its case; Swiss's share band spans the rows; Scope's
     counters share the cards' two edges."""
     eng = qa.load_style_engine()
-    cards = sys.modules["mw_qt_tabs_tools_cards"]
     for tag, style, w, h in v4_looks(win, ((1440, 900),), "security", ("en",)):
         v = win.tabs["security"]
         lst = v.findChild(sys.modules["mw_qt_tabs_tools_skin"].CardList)
