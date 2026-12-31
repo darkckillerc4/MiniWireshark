@@ -1848,22 +1848,23 @@ def alerts_skin(M):
             t = ink.t
             s = M.serious(e)
             y, W = r.y(), st.W
+            quiet = _mix(t["muted"], t["text"], .4) if st.sel else t["muted"]     # 4.5:1 on the tint too (a11y-R6-01)
             if st.sel:
                 ink.p.fillRect(QRectF(0, y, W, r.height()), ink.e.C(t["select"], 0.18))   # a tint: the severity mark stays visible on it
                 ink.p.fillRect(QRectF(0, y, 3, r.height()), ink.e.C(t["select"]))    # and a 3 px bar at the left edge says which row
             ink.hl(0, W, r.bottom() - 0.5, t["border"], 1, 0.6)
             if e.get("group"):
-                ink.chev(20, y + 17, e.get("open"), t["muted"])
+                ink.chev(20, y + 17, e.get("open"), quiet)
             else:
                 ink.sev(12, y + 17, e["sev"], True)
             x = self.text_x(ink) if not e.get("group") else 34
             ink.tx(x, y + 8, e["title"], 13, t["text"], s or e.get("group"),
                    w=W - x - 110)
-            ink.tx(W - 12, y + 9, e["ago"], 12, t["muted"], align="r",
+            ink.tx(W - 12, y + 9, e["ago"], 12, quiet, align="r",
                    num=True)
             if s:
                 h = ink.para(x, y + 32, e["meaning"], 13, t["text"], W - x - 24, 2)
                 M.buttons(ink, x, y + 36 + h, e, W - x)
             elif M.meta(e) and r.height() > 40:
-                ink.tx(x, y + 24, M.meta(e), 12, t["muted"], w=W - x - 24)
+                ink.tx(x, y + 24, M.meta(e), 12, quiet, w=W - x - 24)
     return Classic

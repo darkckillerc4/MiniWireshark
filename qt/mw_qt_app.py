@@ -5292,6 +5292,7 @@ def chrome_qss(k, look):
             border-bottom:1px solid {mix(bg, acc, .45)}; }}
         {strip} {{ background:{mix(bg, acc, .15)}; }}
         QFrame#statusBar {{ background:{mix(bg, acc, .18)}; }}
+        QFrame#statusBar QLabel#muted {{ color:{mix(k['muted'], fg, .25)}; }}
         QLabel#headerTitle {{ {mono} font-size:15px; color:{acc};
             font-weight:500; }}
         {cap} {{ background:{mix(bg, acc, .10)}; border:0;

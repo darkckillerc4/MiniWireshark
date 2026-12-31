@@ -10567,7 +10567,36 @@ def v6_map_form(win):
                 fail("Blueprint/map: nothing says what a thicker line means")
 
 
-V6_CHECKS = [v6_root_buttons, v6_alerts_row, v6_health_before_start, v6_alerts_form, v6_one_check, v6_every_card, v6_health_whole, v6_map_form]
+def v6_quiet_ink(win):
+    """a11y-R6-01: the status strip's key hint reads at 4.5:1 in every look; so do the quiet words of Classic's selected alert."""
+    for style, theme, *ux in LOOKS:
+        v5_show(win, style, theme, ux, "devices", 1440, 900)
+        lb = win.key_hint; bar = lb.parentWidget(); pump(60)
+        fg = lb.palette().color(QtGui.QPalette.WindowText); img = bar.grab().toImage()
+        bg = QtGui.QColor(collections.Counter(img.pixel(x, img.height() // 2) for x in range(img.width())).most_common(1)[0][0])
+        if u3_contrast(fg, bg) < 4.5:
+            fail(f"{style or 'Legacy'}/{theme}: the key hint is {u3_contrast(fg, bg):.2f}:1 ({fg.name()} on {bg.name()})")
+        if style:
+            continue
+        import classic_pack as cp
+        k = cp.classic_tokens(); tint = QtGui.QColor(cp._mix(k["tab_bg"], k["accent"], 0.18))
+        want = QtGui.QColor(cp._mix(k["muted_fg"], k["text_fg"], .4)).name()
+        v5_show(win, style, theme, ux, "alerts", 1440, 900); pump(200)
+        eng = qa.load_style_engine(); was = eng.text; seen = []
+        def rec(p, x, y, s_, f, col, *a, **kw):
+            seen.append((str(s_), QtGui.QColor(eng.C(col) if isinstance(col, str) else col).name()))
+            return was(p, x, y, s_, f, col, *a, **kw)
+        eng.text = rec
+        try:
+            win.tabs["alerts"].grab()
+        finally:
+            eng.text = was
+        inks = {c for s_, c in seen}
+        if want not in inks or u3_contrast(QtGui.QColor(want), tint) < 4.5:
+            fail(f"Legacy/{theme}/alerts: the selected alert's quiet words are not {want}, 4.5:1 on {tint.name()} (drawn: {sorted(inks)})")
+
+
+V6_CHECKS = [v6_quiet_ink, v6_root_buttons, v6_alerts_row, v6_health_before_start, v6_alerts_form, v6_one_check, v6_every_card, v6_health_whole, v6_map_form]
 
 
 def v6_checks(win):
