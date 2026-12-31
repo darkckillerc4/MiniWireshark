@@ -337,6 +337,12 @@ class PaintView(QtWidgets.QListView):
 
     # ---- plumbing
     def restyle(self):
+        # the frame round the rows (under the last whole row, beside the scroll bar) is the rows' own ground, not a paler strip
+        px = QtGui.QImage(16, 16, QtGui.QImage.Format_RGB32); px.fill(QtGui.QColor(self.c().t["bg"]))
+        q = QtGui.QPainter(px); self.paint_back(self.c(), q, QRectF(0, 0, 16, 16)); q.end()
+        ground = "QListView { background:%s; }" % px.pixelColor(9, 9).name()
+        if self.styleSheet() != ground:
+            self.setStyleSheet(ground)
         h = self.head_h()
         self.setViewportMargins(0, h, 0, 0)
         self.band.setVisible(h > 0)

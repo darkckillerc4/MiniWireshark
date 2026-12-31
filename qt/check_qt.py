@@ -10629,7 +10629,21 @@ def v6_blueprint_box(win):
                     fail(f"{style or 'Legacy'}/{lang}/{w}x{h}/devices: the search box is cut {q.geometry().right() - box.rect().right()} px")
 
 
-V6_CHECKS = [v6_blueprint_box, v6_quiet_ink, v6_root_buttons, v6_alerts_row, v6_health_before_start, v6_alerts_form, v6_one_check, v6_every_card, v6_health_whole, v6_map_form]
+def v6_one_ground(win):
+    """The strip under a painted list's last whole row has the rows' own colour, in every look."""
+    for style, theme, *ux in LOOKS:
+        for name, at in (("timeline", "tree"), ("feed", "tree"), ("sources", "tree")):
+            v5_show(win, style, theme, ux, name, 1440, 700); pump(200)
+            lst = getattr(win.tabs[name], at, None)
+            if lst is None or not hasattr(lst, "paint_back") or lst.viewportMargins().bottom() < 4:
+                continue
+            img = lst.grab().toImage(); dpr = img.devicePixelRatio(); y = lst.viewport().geometry().bottom()
+            a, b = (QtGui.QColor(img.pixel(int(14 * dpr), int(yy * dpr))) for yy in (y - 1, y + lst.viewportMargins().bottom() // 2))
+            if max(abs(a.red() - b.red()), abs(a.green() - b.green()), abs(a.blue() - b.blue())) > 6 and lst.styleSheet().find(b.name()) < 0:
+                fail(f"{style or 'Legacy'}/{theme}/{name}: a strip of {b.name()} under rows on {a.name()}")
+
+
+V6_CHECKS = [v6_one_ground, v6_blueprint_box, v6_quiet_ink, v6_root_buttons, v6_alerts_row, v6_health_before_start, v6_alerts_form, v6_one_check, v6_every_card, v6_health_whole, v6_map_form]
 
 
 def v6_checks(win):
