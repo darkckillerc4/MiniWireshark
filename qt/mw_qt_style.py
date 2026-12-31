@@ -2123,9 +2123,11 @@ def _blueprint(p, D, t, dark, st, w, h):
             box(p, (x, by_ + 26, cw_, 30), t["bg"], ink, 1)
             text(p, x + 12, by_ + 32, fit(d["name"], body, cw_ - 130), body, ink, raw=True)
             text(p, x + cw_ - 16, by_ + 32, fmt_size(d["up"] + d["down"]), num_font(st, T14, role="mono"), ink, "r", raw=True)
-        more_line(p, ix, by_ + 62, len(devs), D, st, t)
-        rec((ix, by_ - 4, iw, 84), True)
-        top = by_ + 86
+        # a two-line headline (fr) leaves no room for the chart: the "more" line moves up beside the heading
+        snug = (STATE.get("vh") or 0) - 4 - (by_ + 86) < 144
+        more_line(p, ix + iw if snug else ix, by_ + 2 if snug else by_ + 62, len(devs), D, st, t, align="r" if snug else "l")
+        rec((ix, by_ - 4, iw, 62 if snug else 84), True)
+        top = by_ + (64 if snug else 86)
     tight = False
     if narrow:
         gx, gw = ix + 70, iw - 90; gy = top + 40
