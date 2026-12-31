@@ -9677,7 +9677,7 @@ def v4_sources(win):
     """fed-B-R6-01, imp-A-R6-01, sizes-R5-05/-08, sizes-R6-03, imp-C-R6-03, imp-B-R6-01: a source not connected says so in
     words, no word or line is cut in a small window, the check yields to the list, the side pane starts level with the list."""
     tr = mw.translate_text
-    for tag, style, w, h in v4_looks(win, ((880, 560), (1024, 690), (1440, 900)), "sources", ("en", "fr")):
+    for tag, style, w, h in v4_looks(win, ((880, 560), (1024, 690), (1440, 900)), "sources", ("en", "fr", "es")):
         v = win.tabs["sources"]
         pump(300)
         got = v4_painted(v.tree.viewport())
@@ -9848,7 +9848,7 @@ def v4_security(win):
 def v4_help(win):
     """fed-A-R6-05, uns-A-R6-09, imp-B-R6-03, imp-B-R4-04: each question card keeps its sentence; Scope's questions and
     article share a right edge; Blueprint's lone button stands on the page's left edge."""
-    for tag, style, w, h in v4_looks(win, ((1024, 690), (1440, 900)), "help", ("en", "fr")):
+    for tag, style, w, h in v4_looks(win, ((1024, 690), (1440, 900)), "help", ("en", "fr", "es")):
         v = win.tabs["help"]
         pump(300)
         if style in ("Sleek", "Atlas", "Scope", "Blueprint"):
@@ -9872,7 +9872,7 @@ def v4_bar(win):
     """fed-B-R6-03, sizes-R6-02: at 1024 never three rows and, in Scope, one caption position to a row; under 640 px of
     height the Websites choices fold into "Filters", which changes them."""
     for view in ("websites", "connections", "timeline"):
-        for tag, style, w, h in v4_looks(win, ((1024, 690), (880, 560)), view, ("en", "fr")):
+        for tag, style, w, h in v4_looks(win, ((1024, 690), (880, 560)), view, ("en", "fr", "es")):
             v = win.tabs[view]
             pump(300)
             bar = v.bar
