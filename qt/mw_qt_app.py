@@ -3170,7 +3170,7 @@ class Window(QtWidgets.QMainWindow):
             outer.setContentsMargins(*((8, 6, 8, 6) if small else (16, 6, 16, 6)))
         row_margins = (4, 0, 4, 0) if one else (8, 6, 8, 6) if small else (16, 6, 16, 6)
         self.header.layout().setContentsMargins(
-            *(((8, 8, 8, 8) if self.width() < 1600 else (12, 8, 16, 8)) if one else (16, 8, 16, 8)))
+            *(((8, 8, 8 if self.width() < 1000 else 16, 8) if self.width() < 1600 else (12, 8, 16, 8)) if one else (16, 8, 16, 8)))      # one right edge in both rows: the mode switch never moves when pressed
         if one == inside and getattr(self, "_header_form", None) == \
                 (self.style_name(), one):
             self._show_tagline(one)
