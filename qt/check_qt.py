@@ -2927,7 +2927,34 @@ def v3_root_pair(win):
             fail(f"Root/{w}x{h}/packets/{mw.CURRENT_LOCALE}: the pair has {w1:.0f} of {who} px with {spare:.0f} px free after the sentence")
 
 
-V3_CHECKS = [v3_packet_rows, v3_heads_clear, v3_packet_cols, v3_field_names, v3_mail_sentence, v3_time_words, v3_root_pair]
+def v3_empty_panes(win):
+    """uns-A-R6-06: with no packet there is no empty Field / Value table and no empty byte box, and nothing asks for a
+    selection."""
+    for style, theme, *_ux in LOOKS:
+        v3_look(win, style, theme)
+        for _ in range(2):
+            win.resize(1440, 900); pump(200)
+        win.goto("packets"); pump(400)
+        v = win.tabs["packets"]
+        kept, feed_in, v.on_rows = list(v.model_.rows), v.on_rows, lambda rows: None
+        tag = f"{style or 'Legacy'}/{theme}/packets/{mw.CURRENT_LOCALE}"
+        try:
+            v.model_.set_rows([]); v.detail.clear(); v.hex.clear(); v._hint(); v._count(); pump(300)
+            if v.hex.isVisible():
+                fail(f"{tag}: an empty byte box with no packet")
+            if v.detail.isVisible() and v.detail.header().isVisible():
+                fail(f"{tag}: an empty Field / Value table with no packet")
+            said = v.detail.hint.text() if v.detail.hint is not None and v.detail.hint.isVisible() else ""
+            if style != "Sleek" and said != T_("Fields and bytes of a packet show here."):
+                fail(f"{tag}: the empty pane says {said!r}")
+        finally:
+            del v.on_rows
+            v.model_.set_rows(kept); v._count(); pump(200)
+        if kept and not (v.hex.isVisible() or v.tabs_w.indexOf(v.frames[2].inner) >= 0):
+            fail(f"{tag}: the bytes did not come back with the packets")
+
+
+V3_CHECKS = [v3_packet_rows, v3_heads_clear, v3_packet_cols, v3_field_names, v3_mail_sentence, v3_time_words, v3_root_pair, v3_empty_panes]
 
 
 def v3_checks(win):

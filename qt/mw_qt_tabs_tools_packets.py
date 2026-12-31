@@ -171,7 +171,8 @@ class Summary(QtWidgets.QWidget):
         W, H = self.width(), self.height()
         d = v.shown_packet()
         if d is None:
-            lines = e.wrap(T("Select a packet in the list to see its fields."), c.f(14), W - 8, 3)      # whole (uxp-C-R5-01)
+            lines = e.wrap(T("Select a packet in the list to see its fields.") if v.model_.rowCount()
+                           else T("Fields and bytes of a packet show here."), c.f(14), W - 8, 3)      # whole (uxp-C-R5-01)
             for k, ln in enumerate(lines):
                 tx(c, p, 4, H / 2 + (k - (len(lines) - 1) / 2) * 19, ln, c.f(14), t["muted"], W - 8)
             p.end()

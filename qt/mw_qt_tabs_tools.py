@@ -2184,6 +2184,7 @@ class PacketsView(QtTab):
         for strip in (self.strip, self.bridge):      # no empty frame over an empty list (hal-B-R3-02, uns-B-R3-05)
             if strip.parentWidget() is not None and strip.isHidden() == bool(total):
                 strip.setVisible(bool(total))
+        self._empty_panes()
         hint = self.detail.hint
         if hint is not None and not hint.isHidden():
             self._hint()
@@ -2205,12 +2206,31 @@ class PacketsView(QtTab):
             sk().show_empty(self.table, True, "nodata", T("No packets yet"),
                             T("Packets appear here as they arrive."))
 
+    def _empty_panes(self):
+        """With no packet there is nothing to select: no empty Field / Value table and no empty byte box, one sentence
+        instead (uns-A-R6-06)."""
+        if getattr(self, "frames", None) is None or self.split is None:
+            return
+        empty = not self.model_.rowCount()
+        self.detail.header().setVisible(not empty and self._head_wanted)
+        box = self.frames[2].inner
+        at = self.tabs_w.indexOf(box)
+        if at >= 0:
+            self.tabs_w.setTabVisible(at, not empty)
+        elif self.read_lay.indexOf(box) >= 0:               # Sleek's card: its header says the sentence
+            for w in (box, self.frames[1].inner, self.lab_det, self.lab_hex):
+                w.setVisible(not empty and (w not in (self.lab_det, self.lab_hex) or self._tier_now != "short"))
+        elif box.parentWidget() is self.comb_split:
+            box.setVisible(not empty)
+        else:
+            self.frames[2].setVisible(not empty)
+
     def _hint(self):
         """The fields pane's one sentence: wrapped, never cut, and with no packet it asks for no selection (uxp-C-R5-01)."""
         if self.win.style_name() == "Sleek":        # the pane's header over the tree says it: once (fed-A-R2-04)
             return
         self.detail.say(T("Select a packet in the list to see its fields.") if self.model_.rowCount()
-                        else T("The packet's fields appear here."), self.win.tok("muted_fg"))
+                        else T("Fields and bytes of a packet show here."), self.win.tok("muted_fg"))
 
     LAYOUT = {"Sleek": "mail", "Signal / Voltage": "board", "Atlas": "margin",
               "Scope": "strip", "Fiber": "rail", "Blueprint": "drawing",
@@ -2500,7 +2520,8 @@ class PacketsView(QtTab):
         self.fr_comb.legend = T("Details and bytes") if low and self.win.height() >= 600 else ""
         self.fr_comb.restyle()
         self.detail.setStyleSheet("QTreeView::item { height: 18px; padding-top: 0; padding-bottom: 0; }" if short else "")
-        self.detail.header().setVisible(not (mode in ("drawing", "rail") or short))      # (Fiber: that line is one more packet)
+        self._head_wanted = not (mode in ("drawing", "rail") or short)      # (Fiber: that line is one more packet)
+        self.detail.header().setVisible(self._head_wanted)
         if mode == "rail":                      # the page head says "packets"
             f_tab.title = ""
         inline = short and mode in ("log", "board", "stack", "rail") or tiny or self._low()   # short: the count ends the filter line; its own row cost the fields one
@@ -2535,6 +2556,7 @@ class PacketsView(QtTab):
         self._row_hints()
         self._sized = False
         self.holder.addWidget(top)
+        self._empty_panes()
 
     def _widths(self, mode=""):
         """Column widths; a header always fits its (translated, capitalised) words."""
