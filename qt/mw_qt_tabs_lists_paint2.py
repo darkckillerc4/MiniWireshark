@@ -445,7 +445,7 @@ def root_cols(w, ch):
     # the share's figure sits right after its bar, under one head; Download and Upload follow, each 10 wide and set to the
     # right (dvz-C-R5-01, imp-C-R5-03, uxp-C-R5-04)
     if not kw and cw >= 108:      # no room for both: the bar repeats the share figure, the kind says something new
-        return dict(kind=28, ip=55, bar=73, nbar=0, pc=73, rx=81, tx=93)
+        return dict(kind=28, ip=55, bar=73, nbar=0, pc=73, rx=84, tx=96)      # PART and TÉLÉCHARGEMENT never touch (hal-C-R6-01)
     bar = 52 + kw
     n = int(max(6, min(40, cw - bar - 44)))
     pc = bar + n + 3

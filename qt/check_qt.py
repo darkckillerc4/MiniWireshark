@@ -9622,10 +9622,100 @@ def u3_checks(win):
                 fail(f"{f.__name__} raised {e!r}")
 
 
+# ---- round 12, engineer v5: Devices, Websites, Connections, Internet hosts ---------------------------------------
+V5_KINDS = ("devices", "websites", "connections", "remote")
+
+
+def v5_texts(win, tab, part="head"):
+    """(text, rect) of every line the list's "head" or "foot" band paints, or its "rows" (every row, one under the other):
+    the look's own painter, called as the view calls it."""
+    v = win.tabs[tab]; m = sys.modules["mw_qt_tabs_devices"]
+    spec = m.spec_of(v.kind); eng, k, dark = m.look()
+    t = eng.palette(k, dark)
+    if part == "rows":
+        if not v.rows_now:
+            return []
+        W, H = v.cell.width(), v.cell.height() * len(v.rows_now)
+    else:
+        band = v.cols if part == "head" else v.foot
+        if not getattr(spec, part) or not band.isVisibleTo(v):
+            return []
+        W, H = band.width(), band.height()
+        if part == "head" and v.list.verticalScrollBar().isVisible():
+            W -= v.list.verticalScrollBar().width()
+    img = QtGui.QImage(max(1, W), max(1, H), QtGui.QImage.Format_ARGB32)
+    img.fill(QtGui.QColor("white"))
+    was = eng.text; seen = []
+    def rec(p, x, y, s_, f, col, align="l", w=None, raw=False):
+        wd = was(p, x, y, s_, f, col, align, w, raw)
+        said = str(s_) if raw else eng.T_(str(s_))
+        x0 = x - wd if align == "r" else x - wd / 2 if align == "c" else x
+        if said.strip():
+            seen.append((said, p.worldTransform().mapRect(QtCore.QRectF(x0, y, wd, QtGui.QFontMetricsF(f).height()))))
+        return wd
+    eng.text = rec
+    q = QtGui.QPainter(img)
+    try:
+        v.ctx(t, k)                  # sets BEG, as the view does before it paints
+        if part == "rows":
+            for i, d in enumerate(v.rows_now):
+                r = QtCore.QRectF(0, i * v.cell.height(), W, v.cell.height())
+                q.save(); spec.paint(q, r, d, i, max(v._vmax, 1), False, t, dark, k); q.restore()
+        else:
+            getattr(spec, part)[1](q, W, H, v.ctx(t, k))
+    finally:
+        q.end(); eng.text = was
+    return seen
+
+
+def v5_show(win, style, theme, ux, tab, w, h, beg=False):
+    n4_look(win, style, theme, ux, beg)
+    win.resize(w, h); win.goto(tab)
+    pump(250)
+
+
+def v5_heads_apart(win):
+    """hal-C-R6-01 / dvz-C-R6-05, the French Scope heads at 880: two column heads on one line keep a clear gap."""
+    for lang in u3_langs(win):
+        for style, theme, *ux in LOOKS:
+            if not style:
+                continue
+            for w, h in ((880, 560), (1024, 700), (1440, 900)):
+                for tab in V5_KINDS:
+                    v5_show(win, style, theme, ux, tab, w, h)
+                    t = v5_texts(win, tab)
+                    if os.environ.get("MW_V5_SEE"):
+                        print("see", style, lang, w, tab, [(a, round(r.x()), round(r.width())) for a, r in t], flush=True)
+                    for i, (a, ra) in enumerate(t):
+                        for b, rb in t[i + 1:]:
+                            if min(ra.bottom(), rb.bottom()) - max(ra.top(), rb.top()) < 4:
+                                continue
+                            l, r = sorted((ra, rb), key=lambda q: q.x())
+                            if r.x() - l.right() < 7:
+                                fail(f"{style}/{lang}/{w}x{h}/{tab}: column heads {a!r} and {b!r} are {r.x() - l.right():.0f} px apart")
+
+
+V5_CHECKS = [v5_heads_apart]
+
+
+def v5_checks(win):
+    """MW_V5_ONLY=1 (MW_V5_PICK=v5_x,v5_y narrows)."""
+    was = (cfg.get("appearance.mode", None), cfg.get("appearance.modern_style", None), cfg.get("appearance.theme", None))
+    for f in V5_CHECKS:
+        if not os.environ.get("MW_V5_PICK") or f.__name__ in os.environ["MW_V5_PICK"].split(","):
+            try:
+                f(win)
+            except Exception as e:      # noqa: BLE001
+                import traceback; traceback.print_exc()
+                fail(f"{f.__name__} raised {e!r}")
+    n4_look(win, was[1] or "", was[2] or "Light", [], False) if was[0] == "Modern" else None
+    win.resize(1440, 900)
+
+
 def check(win):
     settle = int(float(os.environ.get("MW_SETTLE", "0")) * 1000)      # the demo's late device joins after 45 s
     for key, group in (("U2", u2_checks), ("P2", p2_checks), ("S2", s2_checks), ("Q2", q2_checks), ("N6", n6_checks), ("P1", p1_checks), ("O1", o1_checks),
-                       ("U3", u3_checks), ("U1", u1_checks), ("T1", t1_checks), ("S3", s3_checks), ("Q3", q3_checks), ("N7", n7_checks), ("S1", s1_checks), ("Q1", q1_checks), ("N5", n5_checks)):
+                       ("V5", v5_checks), ("U3", u3_checks), ("U1", u1_checks), ("T1", t1_checks), ("S3", s3_checks), ("Q3", q3_checks), ("N7", n7_checks), ("S1", s1_checks), ("Q1", q1_checks), ("N5", n5_checks)):
         if os.environ.get(f"MW_{key}_ONLY"):
             pump(settle)
             group(win)
@@ -9787,6 +9877,7 @@ def check(win):
         u1_checks(win)
         u2_checks(win)
         u3_checks(win)
+        v5_checks(win)
         o1_checks(win)
         p1_checks(win)
         p2_checks(win)

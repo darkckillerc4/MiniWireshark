@@ -844,6 +844,9 @@ def scope_head(p, w, h, ctx):
     if kind == "flow":                                   # the key to the two-sided bars, over their centre line
         cx = w * .48
         rv, sn = e.T_("Download"), e.T_("Upload")
+        if (cx - 22 - tw(rv, f) < 16 + w * .25 + tw(e.T_("Device").upper(), f) + 10
+                or cx + 22 + tw(sn, f) > w * .63 - 4 - tw(e.T_("Data"), f) - 10):
+            rv, sn = "\u2193", "\u2191"                   # no room for the words (French at 880): arrows by their colours
         e.box(p, QRectF(cx - 18, h / 2 - 4, 12, 8), t["s1"])
         e.text(p, cx - 22, h / 2 - 8, rv, f, t["muted"], "r", raw=True)
         e.box(p, QRectF(cx + 6, h / 2 - 4, 12, 8), t["s2"])
