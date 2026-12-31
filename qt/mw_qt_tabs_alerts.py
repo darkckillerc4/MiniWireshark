@@ -381,8 +381,8 @@ class DetailCard(QtWidgets.QFrame):
             w.setText({"Root": "-- %s --" % b.lower(), "Phosphor": "== %s ==" % b.upper(), "Blueprint": b.upper(),
                        "Swiss": b, "Atlas": b}.get(st, b))
         look = {
-            "Root": "QLabel{font-family:%s;} QPushButton{background:transparent;border:1px dashed %s;font-family:%s;color:%s;padding:2px 8px;}"
-                    "QPushButton:disabled{color:%s;}" % (mono, g("edge"), mono, text, mut),
+            "Root": "QLabel{font-family:%s;} QPushButton{background:transparent;border:1px solid %s;font-family:%s;color:%s;padding:2px 8px;}"
+                    "QPushButton:disabled{color:%s;border-style:dashed;}" % (mono, mut, mono, text, mut),      # dashed says "off" (uns-C-R6-01)
             "Phosphor": "QLabel{font-family:%s;} QPushButton{background:transparent;border:none;font-family:%s;color:%s;padding:2px 4px;}"
                         "QPushButton:disabled{color:%s;}" % (mono, mono, acc, mut),
             "Swiss": "QPushButton{background:transparent;border:1px solid %s;border-radius:0;color:%s;font-weight:bold;padding:3px 12px;}"

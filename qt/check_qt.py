@@ -9622,9 +9622,50 @@ def u3_checks(win):
                 fail(f"{f.__name__} raised {e!r}")
 
 
+def v6_alerts(win, w, h, advanced=True):
+    """Alerts at this size, as it opens."""
+    win.resize(w, h); (win.btn_advanced if advanced else win.btn_beginner).click(); win.goto("dash"); pump(60); win.goto("alerts")
+    v = win.tabs["alerts"]; v.reset(); v.list.cur = None; v._picked = False; v._sig = None; v.rebuild(); pump(400)
+    return v
+
+
+def v6_solid(w):
+    """How much of the widget's top edge is inked, 0..1."""
+    img = w.grab().toImage(); bg = img.pixelColor(img.width() // 2, 3)
+    best = 0.0
+    for y in (0, 1):
+        n = sum(u3_contrast(img.pixelColor(x, y), bg) > 1.3 for x in range(4, img.width() - 4))
+        best = max(best, n / max(1, img.width() - 8))
+    return best
+
+
+def v6_root_buttons(win):
+    """uns-C-R6-01: Root's live buttons under an alert are framed solid; dashed is how it draws a disabled one."""
+    n4_look(win, "Root", "Dark", [])
+    card = v6_alerts(win, 1024, 700).card
+    for b in (card.ackb, card.copy, card.more):
+        if not b.isEnabled() or v6_solid(b) < .97:
+            fail(f"Root/alerts: the live button {b.text()!r} is framed {v6_solid(b):.0%} of its edge")
+
+
+V6_CHECKS = [v6_root_buttons]
+
+
+def v6_checks(win):
+    """MW_V6_ONLY=1 (MW_V6_PICK=v6_x,v6_y narrows)."""
+    for f in V6_CHECKS:
+        if not os.environ.get("MW_V6_PICK") or f.__name__ in os.environ["MW_V6_PICK"].split(","):
+            try:
+                f(win)
+            except Exception as e:                   # noqa: BLE001
+                import traceback
+                traceback.print_exc()
+                fail(f"{f.__name__} raised {e!r}")
+
+
 def check(win):
     settle = int(float(os.environ.get("MW_SETTLE", "0")) * 1000)      # the demo's late device joins after 45 s
-    for key, group in (("U2", u2_checks), ("P2", p2_checks), ("S2", s2_checks), ("Q2", q2_checks), ("N6", n6_checks), ("P1", p1_checks), ("O1", o1_checks),
+    for key, group in (("V6", v6_checks), ("U2", u2_checks), ("P2", p2_checks), ("S2", s2_checks), ("Q2", q2_checks), ("N6", n6_checks), ("P1", p1_checks), ("O1", o1_checks),
                        ("U3", u3_checks), ("U1", u1_checks), ("T1", t1_checks), ("S3", s3_checks), ("Q3", q3_checks), ("N7", n7_checks), ("S1", s1_checks), ("Q1", q1_checks), ("N5", n5_checks)):
         if os.environ.get(f"MW_{key}_ONLY"):
             pump(settle)
@@ -9787,6 +9828,7 @@ def check(win):
         u1_checks(win)
         u2_checks(win)
         u3_checks(win)
+        v6_checks(win)
         o1_checks(win)
         p1_checks(win)
         p2_checks(win)
